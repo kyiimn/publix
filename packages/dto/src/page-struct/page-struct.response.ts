@@ -1,0 +1,25 @@
+/**
+ * Response types for the page-struct domain.
+ * @module page-struct/page-struct.response
+ */
+
+/** Single page structure item. */
+export type PageStructResponse = {
+  uid: string;
+  mediaUid: string;
+  name: string;
+  paddingTop: number;
+  paddingBottom: number;
+  paddingLeft: number;
+  paddingRight: number;
+  height: number;
+  width: number;
+  sort: number;
+  isUse: boolean;
+};
+
+/** List wrapper for GET / */
+export type PageStructListResponse = {
+  items: PageStructResponse[];
+  total: number;
+};

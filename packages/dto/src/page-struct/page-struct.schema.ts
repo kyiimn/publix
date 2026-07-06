@@ -1,0 +1,35 @@
+import { z } from "zod";
+
+/**
+ * Schema for creating a page structure within a media.
+ * `name` is part of the unique key (mediaUid, name) and immutable after creation.
+ */
+export const createPageStructSchema = z.object({
+  name: z.string().min(1).max(128),
+  paddingTop: z.number().int().min(0),
+  paddingBottom: z.number().int().min(0),
+  paddingLeft: z.number().int().min(0),
+  paddingRight: z.number().int().min(0),
+  height: z.number().int().positive(),
+  width: z.number().int().positive(),
+  sort: z.number().int().default(0),
+  isUse: z.boolean().default(true),
+});
+
+/**
+ * Schema for updating a page structure.
+ * `name` is intentionally omitted — it is part of the unique key and immutable.
+ */
+export const updatePageStructSchema = z.object({
+  paddingTop: z.number().int().min(0).optional(),
+  paddingBottom: z.number().int().min(0).optional(),
+  paddingLeft: z.number().int().min(0).optional(),
+  paddingRight: z.number().int().min(0).optional(),
+  height: z.number().int().positive().optional(),
+  width: z.number().int().positive().optional(),
+  sort: z.number().int().optional(),
+  isUse: z.boolean().optional(),
+});
+
+export type CreatePageStructRequest = z.infer<typeof createPageStructSchema>;
+export type UpdatePageStructRequest = z.infer<typeof updatePageStructSchema>;

@@ -1,0 +1,57 @@
+import { prisma } from "@/lib/db";
+import { createLogger } from "@paper-gen/core";
+import { HttpError } from "@/lib/http-error";
+import { throwPrismaAsHttpError } from "@/lib/db-error";
+import type { CreateHolidayInput, UpdateHolidayInput } from "./holiday.types";
+
+const logger = createLogger("HolidayService");
+
+export class HolidayService {
+  getAll = async (mediaUid: string) => {
+    return prisma.holiday.findMany({
+      where: { mediaUid },
+      orderBy: { uid: "asc" },
+    });
+  };
+
+  getById = async (mediaUid: string, uid: string) => {
+    const entity = await prisma.holiday.findUnique({ where: { uid } });
+    if (!entity || entity.mediaUid !== mediaUid) {
+      throw new HttpError(404, "Holiday not found", "NOT_FOUND");
+    }
+    return entity;
+  };
+
+  create = async (mediaUid: string, dto: CreateHolidayInput) => {
+    try {
+      const entity = await prisma.holiday.create({
+        data: { ...dto, mediaUid },
+      });
+      logger.log("Holiday created", { uid: entity.uid });
+      return entity;
+    } catch (error) {
+      throwPrismaAsHttpError(error);
+    }
+  };
+
+  update = async (mediaUid: string, uid: string, dto: UpdateHolidayInput) => {
+    await this.getById(mediaUid, uid);
+    const data = Object.fromEntries(Object.entries(dto).filter(([, v]) => v !== undefined));
+    try {
+      const entity = await prisma.holiday.update({
+        where: { uid },
+        data,
+      });
+      logger.log("Holiday updated", { uid });
+      return entity;
+    } catch (error) {
+      throwPrismaAsHttpError(error);
+    }
+  };
+
+  delete = async (mediaUid: string, uid: string): Promise<void> => {
+    await this.getById(mediaUid, uid);
+    await prisma.holiday.delete({ where: { uid } });
+    logger.log("Holiday deleted", { uid });
+  };
+}

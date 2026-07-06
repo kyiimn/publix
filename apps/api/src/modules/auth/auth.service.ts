@@ -64,9 +64,10 @@ export class AuthService {
   }
 
   /**
-   * Verify an access token and return the authenticated user entity.
+   * Verify an access token and return the authenticated user entity
+   * with companyUid resolved through the user's department.
    * @param token - JWT access token
-   * @returns The authenticated user (without password)
+   * @returns The authenticated user (without password, with companyUid)
    * @throws Error if the token is invalid or the user no longer exists
    */
   async verifyAccessToken(token: string): Promise<AuthUserEntity> {
@@ -77,9 +78,12 @@ export class AuthService {
     const user = await prisma.userInfo.findUnique({
       where: { uid: userId },
       omit: { password: true },
+      include: { dept: { select: { companyUid: true } } },
     });
     if (!user) throw new Error("User not found");
-    return user;
+
+    const { dept, ...userFields } = user;
+    return { ...userFields, companyUid: dept.companyUid };
   }
 
   // ── Private helpers ─────────────────────────────────────────────────

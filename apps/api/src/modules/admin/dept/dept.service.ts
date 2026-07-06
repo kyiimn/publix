@@ -1,0 +1,61 @@
+import { prisma } from "@/lib/db";
+import { createLogger } from "@paper-gen/core";
+import { HttpError } from "@/lib/http-error";
+import { throwPrismaAsHttpError } from "@/lib/db-error";
+import type { CreateDeptInput, UpdateDeptInput } from "./dept.types";
+
+const logger = createLogger("DeptService");
+
+export class DeptService {
+  getAll = async (companyUid: string) => {
+    return prisma.deptInfo.findMany({
+      where: { companyUid },
+      orderBy: { sort: "asc" },
+    });
+  };
+
+  getById = async (companyUid: string, uid: string) => {
+    const dept = await prisma.deptInfo.findUnique({ where: { uid } });
+    if (!dept || dept.companyUid !== companyUid) {
+      throw new HttpError(404, "Dept not found", "NOT_FOUND");
+    }
+    return dept;
+  };
+
+  create = async (companyUid: string, dto: CreateDeptInput) => {
+    try {
+      const dept = await prisma.deptInfo.create({
+        data: { ...dto, companyUid },
+      });
+      logger.log("Dept created", { uid: dept.uid });
+      return dept;
+    } catch (error) {
+      throwPrismaAsHttpError(error, { deptId: "deptId", companyUid: "companyUid" });
+    }
+  };
+
+  update = async (companyUid: string, uid: string, dto: UpdateDeptInput) => {
+    await this.getById(companyUid, uid);
+    const data = {
+      ...(dto.name !== undefined && { name: dto.name }),
+      ...(dto.sort !== undefined && { sort: dto.sort }),
+      ...(dto.isUse !== undefined && { isUse: dto.isUse }),
+    };
+    try {
+      const dept = await prisma.deptInfo.update({
+        where: { uid },
+        data,
+      });
+      logger.log("Dept updated", { uid });
+      return dept;
+    } catch (error) {
+      throwPrismaAsHttpError(error, { deptId: "deptId", companyUid: "companyUid" });
+    }
+  };
+
+  delete = async (companyUid: string, uid: string): Promise<void> => {
+    await this.getById(companyUid, uid);
+    await prisma.deptInfo.delete({ where: { uid } });
+    logger.log("Dept deleted", { uid });
+  };
+}

@@ -1,7 +1,45 @@
 // Central re-export for all DTOs, Zod schemas, and API type definitions.
-// Add new domain exports here as packages/dto grows.
 // Each domain module re-exports: schema, inferred request types, response interfaces, enums.
 
-export * from "./company/company.schema";
-export * from "./company/company.response";
-export * from "./company/company.enum";
+// ── Shared ──────────────────────────────────────────────────────────
+export * from "./shared/scope.schema.js";
+
+// ── Company ─────────────────────────────────────────────────────────
+export * from "./company/company.schema.js";
+export * from "./company/company.response.js";
+export * from "./company/company.enum.js";
+
+// ── Admin: Company-scoped ────────────────────────────────────────────
+export * from "./dept/dept.schema.js";
+export * from "./dept/dept.response.js";
+
+export * from "./user/user.schema.js";
+export * from "./user/user.response.js";
+
+export * from "./media/media.schema.js";
+export * from "./media/media.response.js";
+
+// ── Admin: Media-scoped ─────────────────────────────────────────────
+export * from "./ad/ad.schema.js";
+export * from "./ad/ad.response.js";
+
+export * from "./ad-region/ad-region.schema.js";
+export * from "./ad-region/ad-region.response.js";
+
+export * from "./region/region.schema.js";
+export * from "./region/region.response.js";
+
+export * from "./page/page.schema.js";
+export * from "./page/page.response.js";
+
+export * from "./edition/edition.schema.js";
+export * from "./edition/edition.response.js";
+
+export * from "./section/section.schema.js";
+export * from "./section/section.response.js";
+
+export * from "./page-struct/page-struct.schema.js";
+export * from "./page-struct/page-struct.response.js";
+
+export * from "./holiday/holiday.schema.js";
+export * from "./holiday/holiday.response.js";

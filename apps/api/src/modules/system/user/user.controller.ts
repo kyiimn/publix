@@ -1,0 +1,97 @@
+import { Request, Response, NextFunction } from "express";
+import { UserService } from "@/modules/admin/user/user.service";
+import { createUserSchema, updateUserSchema, uidParamSchema } from "@/modules/admin/user/user.types";
+
+/**
+ * System-scoped User controller.
+ * Differs from Admin UserController: companyUid comes from URL param
+ * (validated by validateSystemCompanyScope middleware) instead of JWT.
+ */
+export class SystemUserController {
+  constructor(private readonly _service: UserService) {}
+
+  /**
+   * GET /system/company/:companyUid/user — List all users for a company.
+   * @param req - Express request with scopeCompany from middleware
+   * @param res - Express response
+   * @param next - Express next middleware
+   */
+  getAll = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+    try {
+      const companyUid = req.scopeCompany!.uid;
+      const items = await this._service.getAll(companyUid);
+      res.status(200).json({ ok: true, data: { items, total: items.length } });
+    } catch (error) {
+      next(error);
+    }
+  };
+
+  /**
+   * GET /system/company/:companyUid/user/:uid — Get a single user.
+   * @param req - Express request with scopeCompany and uid param
+   * @param res - Express response
+   * @param next - Express next middleware
+   */
+  getById = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+    try {
+      const companyUid = req.scopeCompany!.uid;
+      const { uid } = uidParamSchema.parse(req.params);
+      const user = await this._service.getById(companyUid, uid);
+      res.status(200).json({ ok: true, data: user });
+    } catch (error) {
+      next(error);
+    }
+  };
+
+  /**
+   * POST /system/company/:companyUid/user — Create a user under a company.
+   * @param req - Express request with scopeCompany and create body
+   * @param res - Express response
+   * @param next - Express next middleware
+   */
+  create = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+    try {
+      const companyUid = req.scopeCompany!.uid;
+      const dto = createUserSchema.parse(req.body);
+      const user = await this._service.create(companyUid, dto);
+      res.status(201).json({ ok: true, data: user });
+    } catch (error) {
+      next(error);
+    }
+  };
+
+  /**
+   * PATCH /system/company/:companyUid/user/:uid — Update a user.
+   * @param req - Express request with scopeCompany, uid param, and update body
+   * @param res - Express response
+   * @param next - Express next middleware
+   */
+  update = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+    try {
+      const companyUid = req.scopeCompany!.uid;
+      const { uid } = uidParamSchema.parse(req.params);
+      const dto = updateUserSchema.parse(req.body);
+      const user = await this._service.update(companyUid, uid, dto);
+      res.status(200).json({ ok: true, data: user });
+    } catch (error) {
+      next(error);
+    }
+  };
+
+  /**
+   * DELETE /system/company/:companyUid/user/:uid — Delete a user.
+   * @param req - Express request with scopeCompany and uid param
+   * @param res - Express response
+   * @param next - Express next middleware
+   */
+  delete = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+    try {
+      const companyUid = req.scopeCompany!.uid;
+      const { uid } = uidParamSchema.parse(req.params);
+      await this._service.delete(companyUid, uid);
+      res.status(204).send();
+    } catch (error) {
+      next(error);
+    }
+  };
+}

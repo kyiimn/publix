@@ -3,8 +3,11 @@ import { UserInfo, UserToken } from "@/generated/client";
 
 // ── Entities ────────────────────────────────────────────────────────
 
-/** User entity without password — safe to return in API responses */
-export type AuthUserEntity = Omit<UserInfo, "password">;
+/** User entity without password — safe to return in API responses.
+ * Includes companyUid resolved through the user's department. */
+export type AuthUserEntity = Omit<UserInfo, "password"> & {
+  companyUid: string;
+};
 
 // ── Token types ─────────────────────────────────────────────────────
 

@@ -1,0 +1,19 @@
+/**
+ * Response types for the page domain.
+ * @module page/page.response
+ */
+
+/** Single page item. */
+export type PageResponse = {
+  uid: string;
+  mediaUid: string;
+  name: string;
+  sort: number;
+  isUse: boolean;
+};
+
+/** List wrapper for GET / */
+export type PageListResponse = {
+  items: PageResponse[];
+  total: number;
+};
