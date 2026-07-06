@@ -6,5 +6,3 @@ allowBuilds:
   bcrypt: true
   esbuild: true
   prisma: true
-patchedDependencies:
-  typescript@7.0.1-rc: patches/typescript@7.0.1-rc.patch
