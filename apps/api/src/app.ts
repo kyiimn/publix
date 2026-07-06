@@ -1,8 +1,9 @@
 import express, { Application, Request, Response, NextFunction } from "express";
 import cors from "cors";
 import { createLogger } from "@paper-gen/core";
-import { allowIP } from "@/common/infrastructure/http/ip-filter.middleware";
-import authRouter from "@/modules/auth/infrastructure/http/auth.route";
+import { allowIP } from "@/middlewares/ip-filter.middleware";
+import authRouter from "@/modules/auth/auth.route";
+import systemRouter from "@/modules/system/system.route";
 
 const logger = createLogger("app");
 const app: Application = express();
@@ -11,7 +12,8 @@ app.use(express.json());
 app.use(express.urlencoded({ extended: true }));
 
 const ADMIN_ALLOWED_IPS = ["::1", "127.0.0.1"];
-app.use("/auth", allowIP(ADMIN_ALLOWED_IPS), authRouter);
+app.use("/auth", authRouter);
+app.use("/system", allowIP(ADMIN_ALLOWED_IPS), systemRouter);
 
 app.get("/ping", (_req: Request, res: Response) => {
   res.status(200).send("pong");

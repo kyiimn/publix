@@ -1,0 +1,43 @@
+import { z } from "zod";
+
+// ── Create ────────────────────────────────────────────────────────────
+
+/**
+ * Schema for creating a new company.
+ * `name` is required; role limits default to 0 (unlimited).
+ */
+export const createCompanySchema = z.object({
+  name: z.string().min(1).max(128),
+  userLimit: z.number().int().min(0).default(0),
+  mediaLimit: z.number().int().min(0).default(0),
+  pageLimit: z.number().int().min(0).default(0),
+});
+
+// ── Update ────────────────────────────────────────────────────────────
+
+/**
+ * Schema for updating a company and its role.
+ * All fields are optional — only provided fields are patched.
+ */
+export const updateCompanySchema = z.object({
+  name: z.string().min(1).max(128).optional(),
+  isUse: z.boolean().optional(),
+  userLimit: z.number().int().min(0).optional(),
+  mediaLimit: z.number().int().min(0).optional(),
+  pageLimit: z.number().int().min(0).optional(),
+});
+
+// ── Params ────────────────────────────────────────────────────────────
+
+/**
+ * Schema for route params containing a company UID.
+ */
+export const companyUidParamSchema = z.object({
+  uid: z.string().uuid(),
+});
+
+// ── Inferred types ────────────────────────────────────────────────────
+
+export type CreateCompanyRequest = z.infer<typeof createCompanySchema>;
+export type UpdateCompanyRequest = z.infer<typeof updateCompanySchema>;
+export type CompanyUidParam = z.infer<typeof companyUidParamSchema>;
