@@ -3,7 +3,9 @@ import ipRangeCheck from "ip-range-check";
 
 /**
  * IP whitelist middleware.
+ * Blocks requests from IPs outside the allowed CIDRs.
  * @param allowedCidrs - List of allowed CIDRs (e.g. ["127.0.0.1", "10.0.0.0/8"])
+ * @returns Express middleware that checks the client IP against the whitelist
  */
 export const allowIP = (allowedCidrs: string[]) => {
   return (req: Request, res: Response, next: NextFunction): void => {
