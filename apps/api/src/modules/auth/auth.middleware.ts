@@ -1,6 +1,11 @@
 import { Request, Response, NextFunction } from "express";
-import { AuthService } from "../../application/auth.service";
+import { AuthService } from "./auth.service";
 
+/**
+ * Creates an Express middleware that validates a Bearer access token.
+ * On success, attaches `req.user` (AuthUserEntity); on failure, responds 401.
+ * @param authService - The AuthService instance used to verify tokens
+ */
 export const createAuthenticate = (authService: AuthService) => {
   return async (
     req: Request,

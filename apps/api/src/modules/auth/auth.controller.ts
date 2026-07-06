@@ -1,14 +1,14 @@
 import { Request, Response, NextFunction } from "express";
-import { AuthService } from "../../application/auth.service";
-import { loginSchema, refreshSchema } from "../../domain/auth.validation";
+import { AuthService } from "./auth.service";
+import { loginSchema, refreshSchema } from "./auth.types";
 
 export class AuthController {
-  constructor(private readonly service: AuthService) {}
+  constructor(private readonly _service: AuthService) {}
 
   login = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     try {
       const dto = loginSchema.parse(req.body);
-      const tokens = await this.service.login(dto);
+      const tokens = await this._service.login(dto);
       res.status(200).json({ ok: true, data: tokens });
     } catch (error) {
       next(error);
@@ -18,7 +18,7 @@ export class AuthController {
   refresh = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     try {
       const { refreshToken } = refreshSchema.parse(req.body);
-      const result = await this.service.refresh(refreshToken);
+      const result = await this._service.refresh(refreshToken);
       res.status(200).json({ ok: true, data: result });
     } catch (error) {
       next(error);
@@ -28,7 +28,7 @@ export class AuthController {
   logout = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     try {
       const { refreshToken } = refreshSchema.parse(req.body);
-      await this.service.logout(refreshToken);
+      await this._service.logout(refreshToken);
       res.status(204).send();
     } catch (error) {
       next(error);

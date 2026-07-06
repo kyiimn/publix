@@ -1,4 +1,4 @@
-import { AuthUserEntity } from "../../domain/auth.repository.interface";
+import { AuthUserEntity } from "./auth.types";
 
 declare global {
   namespace Express {

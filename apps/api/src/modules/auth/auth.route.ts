@@ -1,12 +1,9 @@
 import { Router } from "express";
-import { prisma } from "@/lib/db";
-import { AuthRepository } from "../persistence/auth.repository";
-import { AuthService } from "../../application/auth.service";
+import { AuthService } from "./auth.service";
 import { AuthController } from "./auth.controller";
 import { createAuthenticate } from "./auth.middleware";
 
-const repository = new AuthRepository(prisma);
-export const authService = new AuthService(repository);
+const authService = new AuthService();
 const controller = new AuthController(authService);
 export const authenticate = createAuthenticate(authService);
 
