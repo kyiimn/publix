@@ -10,11 +10,11 @@
 
 ```
 paper-gen/
-├── apps/                    # Deployable apps (each has its own AGENTS.md)
+├── apps/
+│   └── api/                # API server (Express + DDD + Prisma)
 ├── packages/
 │   ├── core/                # Shared configs and libraries
 │   │   ├── tsconfig/        # Base tsconfig variants (base, app, react-lib)
-│   │   ├── eslint/          # ESLint flat config variants (base, react, node)
 │   │   └── src/             # Shared types/utils entry point
 │   └── dto/                 # Shared DTOs, Zod schemas, and API type definitions (single source of truth)
 │       └── src/             # DTO interfaces, Zod schemas, request/response types, enums
@@ -32,30 +32,6 @@ Import via package name. Never use relative paths across package boundaries.
 { "extends": "@paper-gen/core/tsconfig/app.json" }
 ```
 
-```javascript
-// Each package's eslint.config.js
-import base from '@paper-gen/core/eslint/node.js';
-
-export default [
-  ...base,
-  {
-    // projectService must point to THIS package's tsconfig.json.
-    files: ["**/*.ts"],
-    languageOptions: {
-      parserOptions: {
-        projectService: true,
-        tsconfigRootDir: import.meta.dirname,
-      },
-    },
-  },
-  {
-    // Config files at package root (vitest.config.ts, vite.config.ts, etc.)
-    // are outside tsconfig include — exclude them to prevent projectService errors.
-    ignores: ["dist/", "eslint.config.js", "vitest.config.ts", "vite.config.ts"],
-  },
-];
-```
-
 ---
 
 ## COMMANDS
@@ -65,7 +41,6 @@ export default [
 | Type check    | `pnpm tsc --noEmit`        | package dir           |
 | Test (single) | `pnpm vitest run {path}`   | package dir           |
 | Test (all)    | `pnpm vitest run`          | root                  |
-| Lint          | `pnpm eslint --fix {path}` | root                  |
 | Build         | `pnpm build`               | explicit request only |
 
 Type-check and test: run autonomously after implementation. Build/deploy: require user approval.
@@ -74,7 +49,7 @@ Type-check and test: run autonomously after implementation. Build/deploy: requir
 
 ## SAFETY & PERMISSIONS
 
-**Autonomous:** read files, `tsc --noEmit`, `eslint`, `prettier`, single test file.
+**Autonomous:** read files, `tsc --noEmit`, single test file.
 
 **Require approval:** `pnpm add/remove`, `git push`, branch/PR creation, file/directory deletion, full build/deploy.
 
@@ -84,7 +59,7 @@ Type-check and test: run autonomously after implementation. Build/deploy: requir
 
 - Branch: `feature/{task}` · `fix/{issue}` · `chore/{task}`
 - Commits: Conventional Commits (`feat:` `fix:` `chore:` `docs:` `refactor:` `test:`)
-- Pass `tsc --noEmit` and lint before PR.
+- Pass `tsc --noEmit` before PR.
 
 ---
 
