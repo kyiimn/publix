@@ -1,0 +1,21 @@
+{
+  "name": "paper-gen",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "pnpm -r build",
+    "dev": "pnpm -r dev",
+    "test": "pnpm -r test",
+    "lint": "pnpm -r lint",
+    "typecheck": "pnpm -r typecheck"
+  },
+  "devDependencies": {
+    "typescript": "^5",
+    "vite": "^6",
+    "vitest": "^3",
+    "@vitest/coverage-v8": "^3",
+    "eslint": "^9",
+    "typescript-eslint": "^8",
+    "@types/node": "^22"
+  }
+}
