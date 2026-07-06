@@ -1,0 +1,3 @@
+[submodule "packages/layout-element"]
+	path = packages/layout-element
+	url = git@github.com:kyiimn/layout-element.git
