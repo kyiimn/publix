@@ -10,11 +10,11 @@ datasource db {
 model UserInfo {
   uid       String   @id @default(uuid())
   deptUid   String   @map("dept_uid")
-  loginId   String   @unique @db.VarChar(128)
+  loginId   String   @unique @map("login_id") @db.VarChar(128)
   password  String   @db.VarChar(255)
   name      String   @db.VarChar(128)
   email     String?  @db.VarChar(255)
-  isUse     Boolean  @default(true)
+  isUse     Boolean  @default(true) @map("is_use")
   createdAt DateTime @default(now()) @map("created_at")
   updatedAt DateTime @updatedAt @map("updated_at")
 
@@ -59,17 +59,35 @@ model CompanyInfo {
   createdAt DateTime @default(now()) @map("created_at")
   updatedAt DateTime @updatedAt @map("updated_at")
 
-  mediaInfos MediaInfo[]
-  deptInfos  DeptInfo[]
+  companyRoles CompanyRole[]
+  mediaInfos   MediaInfo[]
+  deptInfos    DeptInfo[]
 
   @@map("company_info")
 }
 
+model CompanyRole {
+  uid        String  @id @default(uuid())
+  companyUid String  @map("company_uid")
+  mediaLimit Int
+  userLimit  Int
+  pageLimit  Int
+  isUse      Boolean @default(true)
+
+  company CompanyInfo @relation(fields: [companyUid], references: [uid])
+
+  @@unique([companyUid])
+  @@map("company_role")
+}
+
 model MediaInfo {
-  uid        String @id @default(uuid())
-  companyUid String @map("company_uid")
-  mediaId    Int    @map("media_id")
-  name       String @map("name") @db.VarChar(128)
+  uid           String    @id @default(uuid())
+  companyUid    String    @map("company_uid")
+  mediaId       Int       @map("media_id")
+  name          String    @map("name") @db.VarChar(128)
+  pressNum      Int       @default(0)
+  serverJobTime DateTime? @map("server_job_time")
+  isUse         Boolean   @default(true)
 
   company         CompanyInfo      @relation(fields: [companyUid], references: [uid], onDelete: Cascade)
   adRegionInfos   AdRegionInfo[]
@@ -268,6 +286,7 @@ model Ad {
   width          Int
   resolution     Int
   extension      String    @db.VarChar(4)
+  fileSize       Int       @map("file_size")
   colorType      ColorType @map("color_type")
   title          String    @db.VarChar(255)
   description    String?   @db.VarChar(4096)
@@ -286,6 +305,7 @@ model Ad {
   updatedUser UserInfo?    @relation("ad_updated_user", fields: [updatedUserUid], references: [uid], onDelete: SetNull)
 
   pageLayoutAds PageLayoutAd[]
+  weekPlans     WeekPlan[]
 
   @@map("ad")
 }
@@ -335,6 +355,7 @@ model Image {
   width          Int
   resolution     Int
   extension      String    @db.VarChar(4)
+  fileSize       Int       @map("file_size")
   colorType      ColorType @map("color_type")
   imageType      ImageType @map("image_type")
   title          String    @db.VarChar(255)
@@ -463,6 +484,7 @@ model WeekPlan {
   page          Int
   sectionPage   Int       @map("section_page")
   colorType     ColorType @map("color_type")
+  adUid         String?   @map("ad_uid")
   workerUserUid String?   @map("worker_user_uid")
 
   media      MediaInfo      @relation(fields: [mediaUid], references: [uid])
@@ -470,6 +492,7 @@ model WeekPlan {
   region     RegionInfo     @relation(fields: [regionUid], references: [uid])
   pageStruct PageStructInfo @relation(fields: [pageStructUid], references: [uid])
   workerUser UserInfo?      @relation("week_plan_worker", fields: [workerUserUid], references: [uid], onDelete: SetNull)
+  ad         Ad?            @relation(fields: [adUid], references: [uid])
 
   @@map("week_plan")
 }
