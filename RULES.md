@@ -30,6 +30,7 @@
 | Function/method | camelCase + verb-prefix enforced            | `getUserById()`, `validateEmail()` |
 | Constant        | SCREAMING_SNAKE_CASE                        | `MAX_RETRY_COUNT`            |
 | Enum            | PascalCase (name) / SCREAMING_SNAKE (value) | `Status.ACTIVE`              |
+| Private member  | `_` prefix + camelCase                      | `_service`, `_repository`   |
 
 ### Type definition style
 

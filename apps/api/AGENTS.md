@@ -9,10 +9,11 @@ This file covers only `apps/api`-specific rules. Everything else inherits from r
 | ------------------------ | -------------------------- |
 | TypeScript strict config | `/RULES.md#code-standards` |
 | Naming conventions       | `/RULES.md#code-standards` |
+| Private member `_` prefix | `/RULES.md#code-standards` |
 | Type / function style    | `/RULES.md#code-standards` |
 | Bundling rules           | `/RULES.md#code-standards` |
 
-**Package role:** Express REST API — DDD layered architecture + Prisma
+**Package role:** Express REST API — flat module architecture + Prisma
 **Package type:** API server app
 **Architecture:** [`ARCHITECTURE.md`](./ARCHITECTURE.md)
 
@@ -23,14 +24,16 @@ This file covers only `apps/api`-specific rules. Everything else inherits from r
 ```
 prisma/          # Prisma schema and migrations — outside src/
 src/
-├── lib/         # Prisma client singleton, shared utilities
-├── modules/     # Domain modules (DDD: domain / application / infrastructure)
-├── common/      # Shared infrastructure (middlewares, etc.)
-├── test/        # Integration test setup
-└── generated/   # Prisma client output — do not edit manually
+├── app.ts          # Express entry point
+├── lib/            # Prisma client singleton, shared utilities
+├── middlewares/     # Shared Express middlewares (IP filter, etc.)
+├── modules/        # Feature modules (flat structure per module)
+│   └── auth/      # Each module: types, service, controller, route, middleware
+├── test/           # Integration test setup
+└── generated/      # Prisma client output — do not edit manually
 ```
 
-Dependency direction: `infrastructure` → `application` → `domain`
+Dependency direction: `route → controller → service → (Prisma + types)`
 
 ---
 
@@ -67,7 +70,7 @@ Inherits from `/AGENTS.md`. Conventional Commits. Pass `tsc --noEmit` before PR.
 ```
 @apps/api/AGENTS.md      # this file
 @RULES.md                     # root coding rules (required)
-@apps/api/ARCHITECTURE.md # DDD layer rules + code templates
+@apps/api/ARCHITECTURE.md # Module layer rules + code templates
 ```
 
 | When              | Load                              |
