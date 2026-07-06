@@ -1,28 +1,28 @@
 import { PrismaClient } from "@/generated/client";
 import { IAuthRepository, AuthUserEntity } from "../../domain/auth.repository.interface";
-import { User, UserToken } from "@/generated/client";
+import { UserInfo, UserToken } from "@/generated/client";
 
 export class AuthRepository implements IAuthRepository {
-  constructor(private readonly prisma: PrismaClient) {}
+  constructor(private readonly prisma: PrismaClient) { }
 
-  async findUserByLoginId(loginId: string): Promise<User | null> {
-    return this.prisma.user.findUnique({ where: { loginId } });
+  async findUserByLoginId(loginId: string): Promise<UserInfo | null> {
+    return this.prisma.userInfo.findUnique({ where: { loginId } });
   }
 
-  async findUserById(id: string): Promise<AuthUserEntity | null> {
-    return this.prisma.user.findUnique({
-      where: { id },
+  async findUserByUid(uid: string): Promise<AuthUserEntity | null> {
+    return this.prisma.userInfo.findUnique({
+      where: { uid },
       omit: { password: true },
     });
   }
 
   async saveRefreshToken(
-    userId: string,
+    userUid: string,
     token: string,
     expiresAt: Date,
   ): Promise<void> {
     await this.prisma.userToken.create({
-      data: { userId, refreshToken: token, expiresAt },
+      data: { userUid, refreshToken: token, expiresAt },
     });
   }
 
@@ -36,7 +36,7 @@ export class AuthRepository implements IAuthRepository {
     await this.prisma.userToken.delete({ where: { refreshToken: token } });
   }
 
-  async deleteAllRefreshTokens(userId: string): Promise<void> {
-    await this.prisma.userToken.deleteMany({ where: { userId } });
+  async deleteAllRefreshTokens(userUid: string): Promise<void> {
+    await this.prisma.userToken.deleteMany({ where: { userUid } });
   }
 }

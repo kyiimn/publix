@@ -18,7 +18,7 @@ export interface TokenPair {
 }
 
 export class AuthService {
-  constructor(private readonly repository: IAuthRepository) {}
+  constructor(private readonly repository: IAuthRepository) { }
 
   async login(dto: LoginInput): Promise<TokenPair> {
     const user = await this.repository.findUserByLoginId(dto.loginId);
@@ -27,7 +27,7 @@ export class AuthService {
     const valid = await bcrypt.compare(dto.password, user.password);
     if (!valid) throw new Error("Invalid credentials");
 
-    return this.issueTokens(user.id);
+    return this.issueTokens(user.uid);
   }
 
   async refresh(token: string): Promise<{ accessToken: string }> {
@@ -42,7 +42,7 @@ export class AuthService {
       throw new Error("Invalid refresh token");
     }
 
-    const accessToken = await this.signAccess(record.userId);
+    const accessToken = await this.signAccess(record.userUid);
     return { accessToken };
   }
 
@@ -57,7 +57,7 @@ export class AuthService {
     const userId = payload.sub;
     if (!userId) throw new Error("Invalid token payload");
 
-    const user = await this.repository.findUserById(userId);
+    const user = await this.repository.findUserByUid(userId);
     if (!user) throw new Error("User not found");
     return user;
   }
