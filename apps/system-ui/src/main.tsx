@@ -10,7 +10,7 @@ import './index.css';
  * TanStack Router instance — file-based route tree is auto-generated.
  * @see ./routeTree.gen.ts
  */
-const router = createRouter({ routeTree });
+const router = createRouter({ routeTree, basepath: '/system' });
 
 declare module '@tanstack/react-router' {
   interface Register {
