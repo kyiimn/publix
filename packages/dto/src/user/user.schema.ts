@@ -22,7 +22,7 @@ export const updateUserSchema = z.object({
   deptUid: z.string().uuid().optional(),
   password: z.string().min(8).max(128).optional(),
   name: z.string().min(1).max(128).optional(),
-  email: z.string().email().optional(),
+  email: z.string().email().nullable().optional(),
   isUse: z.boolean().optional(),
 });
 

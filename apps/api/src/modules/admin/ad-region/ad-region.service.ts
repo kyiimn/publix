@@ -2,7 +2,7 @@ import { prisma } from "@/lib/db";
 import { createLogger } from "@paper-gen/core";
 import { HttpError } from "@/lib/http-error";
 import { throwPrismaAsHttpError } from "@/lib/db-error";
-import type { CreateAdRegionInput, UpdateAdRegionInput } from "./ad-region.types";
+import type { CreateAdRegionRequest, UpdateAdRegionRequest } from "@paper-gen/dto";
 
 const logger = createLogger("AdRegionService");
 
@@ -22,7 +22,7 @@ export class AdRegionService {
     return entity;
   };
 
-  create = async (mediaUid: string, dto: CreateAdRegionInput) => {
+  create = async (mediaUid: string, dto: CreateAdRegionRequest) => {
     try {
       const entity = await prisma.adRegionInfo.create({
         data: { ...dto, mediaUid },
@@ -34,7 +34,7 @@ export class AdRegionService {
     }
   };
 
-  update = async (mediaUid: string, uid: string, dto: UpdateAdRegionInput) => {
+  update = async (mediaUid: string, uid: string, dto: UpdateAdRegionRequest) => {
     await this.getByUid(mediaUid, uid);
     const data = {
       ...(dto.name !== undefined && { name: dto.name }),

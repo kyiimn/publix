@@ -2,7 +2,7 @@ import { prisma } from "@/lib/db";
 import { createLogger } from "@paper-gen/core";
 import { HttpError } from "@/lib/http-error";
 import { throwPrismaAsHttpError } from "@/lib/db-error";
-import type { CreatePageStructInput, UpdatePageStructInput } from "./page-struct.types";
+import type { CreatePageStructRequest, UpdatePageStructRequest } from "@paper-gen/dto";
 
 const logger = createLogger("PageStructService");
 
@@ -22,7 +22,7 @@ export class PageStructService {
     return entity;
   };
 
-  create = async (mediaUid: string, dto: CreatePageStructInput) => {
+  create = async (mediaUid: string, dto: CreatePageStructRequest) => {
     try {
       const entity = await prisma.pageStructInfo.create({
         data: { ...dto, mediaUid },
@@ -34,7 +34,7 @@ export class PageStructService {
     }
   };
 
-  update = async (mediaUid: string, uid: string, dto: UpdatePageStructInput) => {
+  update = async (mediaUid: string, uid: string, dto: UpdatePageStructRequest) => {
     await this.getByUid(mediaUid, uid);
     const data = {
       ...(dto.paddingTop !== undefined && { paddingTop: dto.paddingTop }),

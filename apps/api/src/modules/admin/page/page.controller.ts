@@ -1,6 +1,6 @@
 import { Request, Response, NextFunction } from "express";
 import { PageService } from "./page.service";
-import { createPageSchema, updatePageSchema, uidParamSchema } from "./page.types";
+import { createPageSchema, updatePageSchema, uidParamSchema } from "@paper-gen/dto";
 import { requireScopeMedia } from "@/lib/request-guards";
 
 export class PageController {

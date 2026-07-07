@@ -1,6 +1,6 @@
 import { Request, Response, NextFunction } from "express";
 import { RegionService } from "./region.service";
-import { createRegionSchema, updateRegionSchema, uidParamSchema } from "./region.types";
+import { createRegionSchema, updateRegionSchema, uidParamSchema } from "@paper-gen/dto";
 import { requireScopeMedia } from "@/lib/request-guards";
 
 export class RegionController {

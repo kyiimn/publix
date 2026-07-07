@@ -1,6 +1,6 @@
 import { Request, Response, NextFunction } from "express";
 import { CompanyService } from "./company.service";
-import { createCompanySchema, updateCompanySchema, companyUidParamSchema } from "./company.types";
+import { createCompanySchema, updateCompanySchema, companyUidParamSchema } from "@paper-gen/dto";
 import type { CompanyEntity } from "./company.types";
 
 /**

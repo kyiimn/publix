@@ -2,7 +2,7 @@ import { prisma } from "@/lib/db";
 import { createLogger } from "@paper-gen/core";
 import { HttpError } from "@/lib/http-error";
 import { throwPrismaAsHttpError } from "@/lib/db-error";
-import type { CreateSectionInput, UpdateSectionInput } from "./section.types";
+import type { CreateSectionRequest, UpdateSectionRequest } from "@paper-gen/dto";
 
 const logger = createLogger("SectionService");
 
@@ -22,7 +22,7 @@ export class SectionService {
     return entity;
   };
 
-  create = async (mediaUid: string, dto: CreateSectionInput) => {
+  create = async (mediaUid: string, dto: CreateSectionRequest) => {
     try {
       const entity = await prisma.sectionInfo.create({
         data: { ...dto, mediaUid },
@@ -34,7 +34,7 @@ export class SectionService {
     }
   };
 
-  update = async (mediaUid: string, uid: string, dto: UpdateSectionInput) => {
+  update = async (mediaUid: string, uid: string, dto: UpdateSectionRequest) => {
     await this.getByUid(mediaUid, uid);
     const data = {
       ...(dto.name !== undefined && { name: dto.name }),

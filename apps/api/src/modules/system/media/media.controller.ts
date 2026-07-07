@@ -1,6 +1,6 @@
 import { Request, Response, NextFunction } from "express";
 import { MediaService } from "@/modules/admin/media/media.service";
-import { createMediaSchema, updateMediaSchema } from "@/modules/admin/media/media.types";
+import { createMediaSchema, updateMediaSchema } from "@paper-gen/dto";
 import { requireScopeCompany, requireScopeMedia } from "@/lib/request-guards";
 
 /**

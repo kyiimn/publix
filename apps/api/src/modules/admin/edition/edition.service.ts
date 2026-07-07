@@ -2,7 +2,7 @@ import { prisma } from "@/lib/db";
 import { createLogger } from "@paper-gen/core";
 import { HttpError } from "@/lib/http-error";
 import { throwPrismaAsHttpError } from "@/lib/db-error";
-import type { CreateEditionInput, UpdateEditionInput } from "./edition.types";
+import type { CreateEditionRequest, UpdateEditionRequest } from "@paper-gen/dto";
 
 const logger = createLogger("EditionService");
 
@@ -22,7 +22,7 @@ export class EditionService {
     return entity;
   };
 
-  create = async (mediaUid: string, dto: CreateEditionInput) => {
+  create = async (mediaUid: string, dto: CreateEditionRequest) => {
     try {
       const entity = await prisma.editionInfo.create({
         data: { ...dto, mediaUid },
@@ -34,7 +34,7 @@ export class EditionService {
     }
   };
 
-  update = async (mediaUid: string, uid: string, dto: UpdateEditionInput) => {
+  update = async (mediaUid: string, uid: string, dto: UpdateEditionRequest) => {
     await this.getByUid(mediaUid, uid);
     const data = {
       ...(dto.name !== undefined && { name: dto.name }),

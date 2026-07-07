@@ -2,7 +2,7 @@ import { prisma } from "@/lib/db";
 import { createLogger } from "@paper-gen/core";
 import { HttpError } from "@/lib/http-error";
 import { throwPrismaAsHttpError } from "@/lib/db-error";
-import type { CreateHolidayInput, UpdateHolidayInput } from "./holiday.types";
+import type { CreateHolidayRequest, UpdateHolidayRequest } from "@paper-gen/dto";
 
 const logger = createLogger("HolidayService");
 
@@ -22,7 +22,7 @@ export class HolidayService {
     return entity;
   };
 
-  create = async (mediaUid: string, dto: CreateHolidayInput) => {
+  create = async (mediaUid: string, dto: CreateHolidayRequest) => {
     try {
       const entity = await prisma.holiday.create({
         data: { ...dto, mediaUid },
@@ -34,7 +34,7 @@ export class HolidayService {
     }
   };
 
-  update = async (mediaUid: string, uid: string, dto: UpdateHolidayInput) => {
+  update = async (mediaUid: string, uid: string, dto: UpdateHolidayRequest) => {
     await this.getByUid(mediaUid, uid);
     const data = {
       ...(dto.name !== undefined && { name: dto.name }),

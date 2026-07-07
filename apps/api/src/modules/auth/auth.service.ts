@@ -1,7 +1,8 @@
 import * as bcrypt from "bcrypt";
 import { SignJWT, jwtVerify } from "jose";
 import { prisma } from "@/lib/db";
-import type { AuthUserEntity, LoginInput, TokenPair } from "./auth.types";
+import type { AuthUserEntity, TokenPair } from "./auth.types";
+import type { LoginRequest } from "@paper-gen/dto";
 
 const ACCESS_SECRET = new TextEncoder().encode(
   process.env.JWT_ACCESS_SECRET ?? "change-me",
@@ -21,7 +22,7 @@ export class AuthService {
    * @returns Access and refresh tokens
    * @throws Error if credentials are invalid
    */
-  async login(dto: LoginInput): Promise<TokenPair> {
+  async login(dto: LoginRequest): Promise<TokenPair> {
     const user = await prisma.userInfo.findUnique({ where: { loginId: dto.loginId } });
     if (!user) throw new Error("Invalid credentials");
 

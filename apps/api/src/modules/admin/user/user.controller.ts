@@ -1,6 +1,6 @@
 import { Request, Response, NextFunction } from "express";
 import { UserService } from "./user.service";
-import { createUserSchema, updateUserSchema, uidParamSchema } from "./user.types";
+import { createUserSchema, updateUserSchema, uidParamSchema } from "@paper-gen/dto";
 import { requireUser } from "@/lib/request-guards";
 
 export class UserController {

@@ -3,7 +3,8 @@ import { prisma } from "@/lib/db";
 import { createLogger } from "@paper-gen/core";
 import { HttpError } from "@/lib/http-error";
 import { throwPrismaAsHttpError } from "@/lib/db-error";
-import type { CreateUserInput, UpdateUserInput, UserEntity } from "./user.types";
+import type { CreateUserRequest, UpdateUserRequest } from "@paper-gen/dto";
+import type { UserEntity } from "./user.types";
 
 const logger = createLogger("UserService");
 
@@ -32,7 +33,7 @@ export class UserService {
     return userFields;
   };
 
-  create = async (companyUid: string, dto: CreateUserInput): Promise<UserEntity> => {
+  create = async (companyUid: string, dto: CreateUserRequest): Promise<UserEntity> => {
     const dept = await prisma.deptInfo.findUnique({ where: { uid: dto.deptUid } });
     if (!dept || dept.companyUid !== companyUid) {
       throw new HttpError(422, "Dept does not belong to this company", "DEPT_SCOPE_MISMATCH");
@@ -59,7 +60,7 @@ export class UserService {
     }
   };
 
-  update = async (companyUid: string, uid: string, dto: UpdateUserInput): Promise<UserEntity> => {
+  update = async (companyUid: string, uid: string, dto: UpdateUserRequest): Promise<UserEntity> => {
     await this.getByUid(companyUid, uid);
 
     if (dto.deptUid !== undefined) {

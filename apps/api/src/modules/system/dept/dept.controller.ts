@@ -1,6 +1,6 @@
 import { Request, Response, NextFunction } from "express";
 import { DeptService } from "@/modules/admin/dept/dept.service";
-import { createDeptSchema, updateDeptSchema, uidParamSchema } from "@/modules/admin/dept/dept.types";
+import { createDeptSchema, updateDeptSchema, uidParamSchema } from "@paper-gen/dto";
 import { requireScopeCompany } from "@/lib/request-guards";
 
 /**

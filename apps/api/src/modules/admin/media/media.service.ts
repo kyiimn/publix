@@ -2,7 +2,7 @@ import { prisma } from "@/lib/db";
 import { createLogger } from "@paper-gen/core";
 import { HttpError } from "@/lib/http-error";
 import { throwPrismaAsHttpError } from "@/lib/db-error";
-import type { CreateMediaInput, UpdateMediaInput } from "./media.types";
+import type { CreateMediaRequest, UpdateMediaRequest } from "@paper-gen/dto";
 
 const logger = createLogger("MediaService");
 
@@ -22,7 +22,7 @@ export class MediaService {
     return media;
   };
 
-  create = async (companyUid: string, dto: CreateMediaInput) => {
+  create = async (companyUid: string, dto: CreateMediaRequest) => {
     try {
       const media = await prisma.mediaInfo.create({
         data: {
@@ -41,7 +41,7 @@ export class MediaService {
     }
   };
 
-  update = async (companyUid: string, uid: string, dto: UpdateMediaInput) => {
+  update = async (companyUid: string, uid: string, dto: UpdateMediaRequest) => {
     await this.getByUid(companyUid, uid);
     const data = {
       ...(dto.name !== undefined && { name: dto.name }),

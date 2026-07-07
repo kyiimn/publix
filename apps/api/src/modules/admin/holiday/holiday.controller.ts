@@ -1,6 +1,6 @@
 import { Request, Response, NextFunction } from "express";
 import { HolidayService } from "./holiday.service";
-import { createHolidaySchema, updateHolidaySchema, uidParamSchema } from "./holiday.types";
+import { createHolidaySchema, updateHolidaySchema, uidParamSchema } from "@paper-gen/dto";
 import { requireScopeMedia } from "@/lib/request-guards";
 
 export class HolidayController {

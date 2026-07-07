@@ -1,6 +1,6 @@
 import { Request, Response, NextFunction } from "express";
 import { MediaService } from "./media.service";
-import { createMediaSchema, updateMediaSchema } from "./media.types";
+import { createMediaSchema, updateMediaSchema } from "@paper-gen/dto";
 import { requireUser, requireScopeMedia } from "@/lib/request-guards";
 
 export class MediaController {

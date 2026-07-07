@@ -1,6 +1,6 @@
 import { Request, Response, NextFunction } from "express";
 import { AdRegionService } from "./ad-region.service";
-import { createAdRegionSchema, updateAdRegionSchema, uidParamSchema } from "./ad-region.types";
+import { createAdRegionSchema, updateAdRegionSchema, uidParamSchema } from "@paper-gen/dto";
 import { requireScopeMedia } from "@/lib/request-guards";
 
 export class AdRegionController {

@@ -1,6 +1,6 @@
 import { Request, Response, NextFunction } from "express";
 import { UserService } from "@/modules/admin/user/user.service";
-import { createUserSchema, updateUserSchema, uidParamSchema } from "@/modules/admin/user/user.types";
+import { createUserSchema, updateUserSchema, uidParamSchema } from "@paper-gen/dto";
 import { requireScopeCompany } from "@/lib/request-guards";
 
 /**

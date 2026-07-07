@@ -1,6 +1,6 @@
 import { Request, Response, NextFunction } from "express";
 import { AdService } from "./ad.service";
-import { createAdSchema, updateAdSchema, uidParamSchema } from "./ad.types";
+import { createAdSchema, updateAdSchema, uidParamSchema } from "@paper-gen/dto";
 import { requireScopeMedia } from "@/lib/request-guards";
 
 export class AdController {

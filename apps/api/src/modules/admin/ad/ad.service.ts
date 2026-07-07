@@ -2,7 +2,7 @@ import { prisma } from "@/lib/db";
 import { createLogger } from "@paper-gen/core";
 import { HttpError } from "@/lib/http-error";
 import { throwPrismaAsHttpError } from "@/lib/db-error";
-import type { CreateAdInput, UpdateAdInput } from "./ad.types";
+import type { CreateAdRequest, UpdateAdRequest } from "@paper-gen/dto";
 
 const logger = createLogger("AdService");
 
@@ -22,7 +22,7 @@ export class AdService {
     return ad;
   };
 
-  create = async (mediaUid: string, dto: CreateAdInput) => {
+  create = async (mediaUid: string, dto: CreateAdRequest) => {
     try {
       const ad = await prisma.adInfo.create({
         data: {
@@ -42,7 +42,7 @@ export class AdService {
     }
   };
 
-  update = async (mediaUid: string, uid: string, dto: UpdateAdInput) => {
+  update = async (mediaUid: string, uid: string, dto: UpdateAdRequest) => {
     await this.getByUid(mediaUid, uid);
     const data = {
       ...(dto.name !== undefined && { name: dto.name }),

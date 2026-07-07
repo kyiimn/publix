@@ -2,7 +2,7 @@ import { prisma } from "@/lib/db";
 import { createLogger } from "@paper-gen/core";
 import { HttpError } from "@/lib/http-error";
 import { throwPrismaAsHttpError } from "@/lib/db-error";
-import type { CreateDeptInput, UpdateDeptInput } from "./dept.types";
+import type { CreateDeptRequest, UpdateDeptRequest } from "@paper-gen/dto";
 
 const logger = createLogger("DeptService");
 
@@ -22,7 +22,7 @@ export class DeptService {
     return dept;
   };
 
-  create = async (companyUid: string, dto: CreateDeptInput) => {
+  create = async (companyUid: string, dto: CreateDeptRequest) => {
     try {
       const dept = await prisma.deptInfo.create({
         data: { ...dto, companyUid },
@@ -34,7 +34,7 @@ export class DeptService {
     }
   };
 
-  update = async (companyUid: string, uid: string, dto: UpdateDeptInput) => {
+  update = async (companyUid: string, uid: string, dto: UpdateDeptRequest) => {
     await this.getByUid(companyUid, uid);
     const data = {
       ...(dto.name !== undefined && { name: dto.name }),

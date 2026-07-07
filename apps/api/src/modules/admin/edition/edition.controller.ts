@@ -1,6 +1,6 @@
 import { Request, Response, NextFunction } from "express";
 import { EditionService } from "./edition.service";
-import { createEditionSchema, updateEditionSchema, uidParamSchema } from "./edition.types";
+import { createEditionSchema, updateEditionSchema, uidParamSchema } from "@paper-gen/dto";
 import { requireScopeMedia } from "@/lib/request-guards";
 
 export class EditionController {

@@ -8,6 +8,7 @@ import { z } from "zod";
  */
 export const createCompanySchema = z.object({
   name: z.string().min(1).max(128),
+  isUse: z.boolean().default(true),
   userLimit: z.number().int().min(0).default(0),
   mediaLimit: z.number().int().min(0).default(0),
   pageLimit: z.number().int().min(0).default(0),

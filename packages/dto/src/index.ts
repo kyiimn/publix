@@ -43,3 +43,6 @@ export * from "./page-struct/page-struct.response.js";
 
 export * from "./holiday/holiday.schema.js";
 export * from "./holiday/holiday.response.js";
+
+// ── Auth ─────────────────────────────────────────────────────────────
+export * from "./auth/auth.schema.js";

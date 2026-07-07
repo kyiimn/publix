@@ -1,6 +1,6 @@
 import { Request, Response, NextFunction } from "express";
 import { SectionService } from "./section.service";
-import { createSectionSchema, updateSectionSchema, uidParamSchema } from "./section.types";
+import { createSectionSchema, updateSectionSchema, uidParamSchema } from "@paper-gen/dto";
 import { requireScopeMedia } from "@/lib/request-guards";
 
 export class SectionController {

@@ -1,6 +1,7 @@
 import { prisma } from "@/lib/db";
 import { createLogger } from "@paper-gen/core";
-import type { CreateCompanyInput, UpdateCompanyInput, CompanyEntity } from "./company.types";
+import type { CreateCompanyRequest, UpdateCompanyRequest } from "@paper-gen/dto";
+import type { CompanyEntity } from "./company.types";
 
 const logger = createLogger("CompanyService");
 
@@ -72,7 +73,7 @@ export class CompanyService {
    * @param dto - Create company input
    * @returns Created company entity with role data
    */
-  create = async (dto: CreateCompanyInput): Promise<CompanyEntity> => {
+  create = async (dto: CreateCompanyRequest): Promise<CompanyEntity> => {
     const result = await prisma.$transaction(async (tx) => {
       const company = await tx.companyInfo.create({
         data: { name: dto.name },
@@ -84,7 +85,7 @@ export class CompanyService {
           userLimit: dto.userLimit,
           mediaLimit: dto.mediaLimit,
           pageLimit: dto.pageLimit,
-          isUse: dto.isUse,
+          isUse: dto.isUse ?? true,
         },
       });
 
@@ -112,7 +113,7 @@ export class CompanyService {
    * @returns Updated company entity with role data
    * @throws Error if company not found
    */
-  update = async (uid: string, dto: UpdateCompanyInput): Promise<CompanyEntity> => {
+  update = async (uid: string, dto: UpdateCompanyRequest): Promise<CompanyEntity> => {
     // Verify company exists
     const existing = await prisma.companyInfo.findUnique({ where: { uid } });
     if (!existing) throw new Error("Company not found");

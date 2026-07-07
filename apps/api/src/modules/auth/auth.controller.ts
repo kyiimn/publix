@@ -1,6 +1,6 @@
 import { Request, Response, NextFunction } from "express";
 import { AuthService } from "./auth.service";
-import { loginSchema, refreshSchema } from "./auth.types";
+import { loginSchema, refreshSchema } from "@paper-gen/dto";
 
 export class AuthController {
   constructor(private readonly _service: AuthService) {}

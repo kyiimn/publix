@@ -2,7 +2,7 @@ import { prisma } from "@/lib/db";
 import { createLogger } from "@paper-gen/core";
 import { HttpError } from "@/lib/http-error";
 import { throwPrismaAsHttpError } from "@/lib/db-error";
-import type { CreatePageInput, UpdatePageInput } from "./page.types";
+import type { CreatePageRequest, UpdatePageRequest } from "@paper-gen/dto";
 
 const logger = createLogger("PageService");
 
@@ -22,7 +22,7 @@ export class PageService {
     return entity;
   };
 
-  create = async (mediaUid: string, dto: CreatePageInput) => {
+  create = async (mediaUid: string, dto: CreatePageRequest) => {
     try {
       const entity = await prisma.pageInfo.create({
         data: { ...dto, mediaUid },
@@ -34,7 +34,7 @@ export class PageService {
     }
   };
 
-  update = async (mediaUid: string, uid: string, dto: UpdatePageInput) => {
+  update = async (mediaUid: string, uid: string, dto: UpdatePageRequest) => {
     await this.getByUid(mediaUid, uid);
     const data = {
       ...(dto.isUse !== undefined && { isUse: dto.isUse }),
