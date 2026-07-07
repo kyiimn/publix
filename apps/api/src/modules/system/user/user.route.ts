@@ -7,6 +7,7 @@ const controller = new SystemUserController(service);
 
 const router = Router({ mergeParams: true });
 
+router.get("/check-loginId", controller.checkLoginId);
 router.get("/", controller.getAll);
 router.get("/:uid", controller.getByUid);
 router.post("/", controller.create);

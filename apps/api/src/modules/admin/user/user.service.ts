@@ -202,4 +202,16 @@ export class UserService {
     await prisma.userInfo.delete({ where: { uid } });
     logger.log("User deleted", { uid });
   };
+
+  /**
+   * Check if a loginId is already taken.
+   * @param loginId - The loginId to check
+   * @param excludeUid - Optional user UID to exclude from the check (for update scenarios)
+   * @returns Object indicating whether the loginId is available
+   */
+  checkLoginId = async (loginId: string, excludeUid?: string): Promise<{ available: boolean }> => {
+    const where = { loginId, ...(excludeUid && { uid: { not: excludeUid } }) };
+    const existing = await prisma.userInfo.findFirst({ where, select: { uid: true } });
+    return { available: existing === null };
+  };
 }

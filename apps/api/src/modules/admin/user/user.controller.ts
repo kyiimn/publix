@@ -1,6 +1,6 @@
 import { Request, Response, NextFunction } from "express";
 import { UserService } from "./user.service";
-import { createUserSchema, updateUserSchema, uidParamSchema, userListQuerySchema } from "@paper-gen/dto";
+import { createUserSchema, updateUserSchema, uidParamSchema, userListQuerySchema, checkLoginIdSchema } from "@paper-gen/dto";
 import { requireUser } from "@/lib/request-guards";
 import type { UserEntity } from "./user.types";
 
@@ -76,6 +76,16 @@ export class UserController {
       const { uid } = uidParamSchema.parse(req.params);
       await this._service.delete(companyUid, uid);
       res.status(204).send();
+    } catch (error) {
+      next(error);
+    }
+  };
+
+  checkLoginId = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+    try {
+      const { loginId } = checkLoginIdSchema.parse(req.query);
+      const result = await this._service.checkLoginId(loginId);
+      res.status(200).json({ ok: true, data: result });
     } catch (error) {
       next(error);
     }

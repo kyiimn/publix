@@ -62,7 +62,16 @@ export const userListQuerySchema = paginationSchema.extend({
   isUse: z.coerce.boolean().optional(),
 }).merge(searchSchema);
 
+// ── Duplicate check ──────────────────────────────────────────────────
+
+/** Schema for checking loginId availability. */
+export const checkLoginIdSchema = z.object({
+  loginId: z.string().min(1).max(128),
+});
+
 export type UserListQuery = z.infer<typeof userListQuerySchema>;
+
+export type CheckLoginIdRequest = z.infer<typeof checkLoginIdSchema>;
 
 export type CreateUserRequest = z.infer<typeof createUserSchema>;
 export type UpdateUserRequest = z.infer<typeof updateUserSchema>;

@@ -1,6 +1,6 @@
 import { Request, Response, NextFunction } from "express";
 import { UserService } from "@/modules/admin/user/user.service";
-import { createUserSchema, updateUserSchema, uidParamSchema, userListQuerySchema } from "@paper-gen/dto";
+import { createUserSchema, updateUserSchema, uidParamSchema, userListQuerySchema, checkLoginIdSchema } from "@paper-gen/dto";
 import { requireScopeCompany } from "@/lib/request-guards";
 import type { UserEntity } from "@/modules/admin/user/user.types";
 
@@ -111,6 +111,22 @@ export class SystemUserController {
       const { uid } = uidParamSchema.parse(req.params);
       await this._service.delete(companyUid, uid);
       res.status(204).send();
+    } catch (error) {
+      next(error);
+    }
+  };
+
+  /**
+   * GET /system/company/:companyUid/user/check-loginId — Check loginId availability.
+   * @param req - Express request with loginId query param
+   * @param res - Express response
+   * @param next - Express next middleware
+   */
+  checkLoginId = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+    try {
+      const { loginId } = checkLoginIdSchema.parse(req.query);
+      const result = await this._service.checkLoginId(loginId);
+      res.status(200).json({ ok: true, data: result });
     } catch (error) {
       next(error);
     }

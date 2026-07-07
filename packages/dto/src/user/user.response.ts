@@ -32,3 +32,8 @@ export type UserListResponse = {
   page?: number;
   limit?: number;
 };
+
+/** Response for loginId availability check. */
+export type CheckLoginIdResponse = {
+  available: boolean;
+};
