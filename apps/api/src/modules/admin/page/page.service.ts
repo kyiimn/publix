@@ -14,7 +14,7 @@ export class PageService {
     });
   };
 
-  getById = async (mediaUid: string, uid: string) => {
+  getByUid = async (mediaUid: string, uid: string) => {
     const entity = await prisma.pageInfo.findUnique({ where: { uid } });
     if (!entity || entity.mediaUid !== mediaUid) {
       throw new HttpError(404, "Page not found", "NOT_FOUND");
@@ -35,8 +35,11 @@ export class PageService {
   };
 
   update = async (mediaUid: string, uid: string, dto: UpdatePageInput) => {
-    await this.getById(mediaUid, uid);
-    const data = Object.fromEntries(Object.entries(dto).filter(([, v]) => v !== undefined));
+    await this.getByUid(mediaUid, uid);
+    const data = {
+      ...(dto.isUse !== undefined && { isUse: dto.isUse }),
+      ...(dto.sort !== undefined && { sort: dto.sort }),
+    };
     try {
       const entity = await prisma.pageInfo.update({
         where: { uid },
@@ -50,7 +53,7 @@ export class PageService {
   };
 
   delete = async (mediaUid: string, uid: string): Promise<void> => {
-    await this.getById(mediaUid, uid);
+    await this.getByUid(mediaUid, uid);
     await prisma.pageInfo.delete({ where: { uid } });
     logger.log("Page deleted", { uid });
   };

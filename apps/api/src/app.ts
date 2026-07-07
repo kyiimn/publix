@@ -18,6 +18,12 @@ const ADMIN_ALLOWED_IPS = (process.env.ADMIN_ALLOWED_IPS ?? "127.0.0.1,::1")
   .map((s) => s.trim())
   .filter(Boolean);
 
+const TRUST_PROXY = process.env.TRUST_PROXY;
+if (TRUST_PROXY) {
+  app.set("trust proxy", TRUST_PROXY);
+  logger.log("Trust proxy enabled", { value: TRUST_PROXY });
+}
+
 app.use("/auth", authRouter);
 app.use("/system", allowIP(ADMIN_ALLOWED_IPS), systemRouter);
 app.use("/admin", allowIP(ADMIN_ALLOWED_IPS), adminRouter);

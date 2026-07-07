@@ -4,7 +4,7 @@ import { CompanyInfo, CompanyRole } from "@/generated/client";
 // ── Entities ────────────────────────────────────────────────────────
 
 /** Company entity with role data merged — safe for API responses */
-export type CompanyEntity = Omit<CompanyInfo, never> & {
+export type CompanyEntity = CompanyInfo & {
   role: Omit<CompanyRole, "uid" | "companyUid">;
 };
 

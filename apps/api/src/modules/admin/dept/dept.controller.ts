@@ -1,13 +1,14 @@
 import { Request, Response, NextFunction } from "express";
 import { DeptService } from "./dept.service";
 import { createDeptSchema, updateDeptSchema, uidParamSchema } from "./dept.types";
+import { requireUser } from "@/lib/request-guards";
 
 export class DeptController {
   constructor(private readonly _service: DeptService) {}
 
   getAll = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     try {
-      const companyUid = req.user!.companyUid;
+      const { companyUid } = requireUser(req);
       const items = await this._service.getAll(companyUid);
       res.status(200).json({ ok: true, data: { items, total: items.length } });
     } catch (error) {
@@ -15,11 +16,11 @@ export class DeptController {
     }
   };
 
-  getById = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+  getByUid = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     try {
-      const companyUid = req.user!.companyUid;
+      const { companyUid } = requireUser(req);
       const { uid } = uidParamSchema.parse(req.params);
-      const dept = await this._service.getById(companyUid, uid);
+      const dept = await this._service.getByUid(companyUid, uid);
       res.status(200).json({ ok: true, data: dept });
     } catch (error) {
       next(error);
@@ -28,7 +29,7 @@ export class DeptController {
 
   create = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     try {
-      const companyUid = req.user!.companyUid;
+      const { companyUid } = requireUser(req);
       const dto = createDeptSchema.parse(req.body);
       const dept = await this._service.create(companyUid, dto);
       res.status(201).json({ ok: true, data: dept });
@@ -39,7 +40,7 @@ export class DeptController {
 
   update = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     try {
-      const companyUid = req.user!.companyUid;
+      const { companyUid } = requireUser(req);
       const { uid } = uidParamSchema.parse(req.params);
       const dto = updateDeptSchema.parse(req.body);
       const dept = await this._service.update(companyUid, uid, dto);
@@ -51,7 +52,7 @@ export class DeptController {
 
   delete = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     try {
-      const companyUid = req.user!.companyUid;
+      const { companyUid } = requireUser(req);
       const { uid } = uidParamSchema.parse(req.params);
       await this._service.delete(companyUid, uid);
       res.status(204).send();

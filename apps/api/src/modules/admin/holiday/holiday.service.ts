@@ -14,7 +14,7 @@ export class HolidayService {
     });
   };
 
-  getById = async (mediaUid: string, uid: string) => {
+  getByUid = async (mediaUid: string, uid: string) => {
     const entity = await prisma.holiday.findUnique({ where: { uid } });
     if (!entity || entity.mediaUid !== mediaUid) {
       throw new HttpError(404, "Holiday not found", "NOT_FOUND");
@@ -35,8 +35,13 @@ export class HolidayService {
   };
 
   update = async (mediaUid: string, uid: string, dto: UpdateHolidayInput) => {
-    await this.getById(mediaUid, uid);
-    const data = Object.fromEntries(Object.entries(dto).filter(([, v]) => v !== undefined));
+    await this.getByUid(mediaUid, uid);
+    const data = {
+      ...(dto.name !== undefined && { name: dto.name }),
+      ...(dto.year !== undefined && { year: dto.year }),
+      ...(dto.month !== undefined && { month: dto.month }),
+      ...(dto.day !== undefined && { day: dto.day }),
+    };
     try {
       const entity = await prisma.holiday.update({
         where: { uid },
@@ -50,7 +55,7 @@ export class HolidayService {
   };
 
   delete = async (mediaUid: string, uid: string): Promise<void> => {
-    await this.getById(mediaUid, uid);
+    await this.getByUid(mediaUid, uid);
     await prisma.holiday.delete({ where: { uid } });
     logger.log("Holiday deleted", { uid });
   };

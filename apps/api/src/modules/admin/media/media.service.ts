@@ -1,5 +1,6 @@
 import { prisma } from "@/lib/db";
 import { createLogger } from "@paper-gen/core";
+import { HttpError } from "@/lib/http-error";
 import { throwPrismaAsHttpError } from "@/lib/db-error";
 import type { CreateMediaInput, UpdateMediaInput } from "./media.types";
 
@@ -11,6 +12,14 @@ export class MediaService {
       where: { companyUid },
       orderBy: [{ mediaId: "asc" }],
     });
+  };
+
+  getByUid = async (companyUid: string, uid: string) => {
+    const media = await prisma.mediaInfo.findUnique({ where: { uid } });
+    if (!media || media.companyUid !== companyUid) {
+      throw new HttpError(404, "Media not found", "NOT_FOUND");
+    }
+    return media;
   };
 
   create = async (companyUid: string, dto: CreateMediaInput) => {
@@ -32,7 +41,8 @@ export class MediaService {
     }
   };
 
-  update = async (mediaUid: string, dto: UpdateMediaInput) => {
+  update = async (companyUid: string, uid: string, dto: UpdateMediaInput) => {
+    await this.getByUid(companyUid, uid);
     const data = {
       ...(dto.name !== undefined && { name: dto.name }),
       ...(dto.pressNum !== undefined && { pressNum: dto.pressNum }),
@@ -41,18 +51,19 @@ export class MediaService {
     };
     try {
       const media = await prisma.mediaInfo.update({
-        where: { uid: mediaUid },
+        where: { uid },
         data,
       });
-      logger.log("Media updated", { uid: mediaUid });
+      logger.log("Media updated", { uid });
       return media;
     } catch (error) {
       throwPrismaAsHttpError(error);
     }
   };
 
-  delete = async (mediaUid: string): Promise<void> => {
-    await prisma.mediaInfo.delete({ where: { uid: mediaUid } });
-    logger.log("Media deleted", { uid: mediaUid });
+  delete = async (companyUid: string, uid: string): Promise<void> => {
+    await this.getByUid(companyUid, uid);
+    await prisma.mediaInfo.delete({ where: { uid } });
+    logger.log("Media deleted", { uid });
   };
 }

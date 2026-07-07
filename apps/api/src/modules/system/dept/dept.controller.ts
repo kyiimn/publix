@@ -1,6 +1,7 @@
 import { Request, Response, NextFunction } from "express";
 import { DeptService } from "@/modules/admin/dept/dept.service";
 import { createDeptSchema, updateDeptSchema, uidParamSchema } from "@/modules/admin/dept/dept.types";
+import { requireScopeCompany } from "@/lib/request-guards";
 
 /**
  * System-scoped Dept controller.
@@ -18,7 +19,7 @@ export class SystemDeptController {
    */
   getAll = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     try {
-      const companyUid = req.scopeCompany!.uid;
+      const { uid: companyUid } = requireScopeCompany(req);
       const items = await this._service.getAll(companyUid);
       res.status(200).json({ ok: true, data: { items, total: items.length } });
     } catch (error) {
@@ -32,11 +33,11 @@ export class SystemDeptController {
    * @param res - Express response
    * @param next - Express next middleware
    */
-  getById = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+  getByUid = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     try {
-      const companyUid = req.scopeCompany!.uid;
+      const { uid: companyUid } = requireScopeCompany(req);
       const { uid } = uidParamSchema.parse(req.params);
-      const dept = await this._service.getById(companyUid, uid);
+      const dept = await this._service.getByUid(companyUid, uid);
       res.status(200).json({ ok: true, data: dept });
     } catch (error) {
       next(error);
@@ -51,7 +52,7 @@ export class SystemDeptController {
    */
   create = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     try {
-      const companyUid = req.scopeCompany!.uid;
+      const { uid: companyUid } = requireScopeCompany(req);
       const dto = createDeptSchema.parse(req.body);
       const dept = await this._service.create(companyUid, dto);
       res.status(201).json({ ok: true, data: dept });
@@ -68,7 +69,7 @@ export class SystemDeptController {
    */
   update = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     try {
-      const companyUid = req.scopeCompany!.uid;
+      const { uid: companyUid } = requireScopeCompany(req);
       const { uid } = uidParamSchema.parse(req.params);
       const dto = updateDeptSchema.parse(req.body);
       const dept = await this._service.update(companyUid, uid, dto);
@@ -86,7 +87,7 @@ export class SystemDeptController {
    */
   delete = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     try {
-      const companyUid = req.scopeCompany!.uid;
+      const { uid: companyUid } = requireScopeCompany(req);
       const { uid } = uidParamSchema.parse(req.params);
       await this._service.delete(companyUid, uid);
       res.status(204).send();

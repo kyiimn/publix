@@ -1,13 +1,14 @@
 import { Request, Response, NextFunction } from "express";
 import { RegionService } from "./region.service";
 import { createRegionSchema, updateRegionSchema, uidParamSchema } from "./region.types";
+import { requireScopeMedia } from "@/lib/request-guards";
 
 export class RegionController {
   constructor(private readonly _service: RegionService) {}
 
   getAll = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     try {
-      const mediaUid = req.scopeMedia!.uid;
+      const { uid: mediaUid } = requireScopeMedia(req);
       const items = await this._service.getAll(mediaUid);
       res.status(200).json({ ok: true, data: { items, total: items.length } });
     } catch (error) {
@@ -15,11 +16,11 @@ export class RegionController {
     }
   };
 
-  getById = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+  getByUid = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     try {
-      const mediaUid = req.scopeMedia!.uid;
+      const { uid: mediaUid } = requireScopeMedia(req);
       const { uid } = uidParamSchema.parse(req.params);
-      const entity = await this._service.getById(mediaUid, uid);
+      const entity = await this._service.getByUid(mediaUid, uid);
       res.status(200).json({ ok: true, data: entity });
     } catch (error) {
       next(error);
@@ -28,7 +29,7 @@ export class RegionController {
 
   create = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     try {
-      const mediaUid = req.scopeMedia!.uid;
+      const { uid: mediaUid } = requireScopeMedia(req);
       const dto = createRegionSchema.parse(req.body);
       const entity = await this._service.create(mediaUid, dto);
       res.status(201).json({ ok: true, data: entity });
@@ -39,7 +40,7 @@ export class RegionController {
 
   update = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     try {
-      const mediaUid = req.scopeMedia!.uid;
+      const { uid: mediaUid } = requireScopeMedia(req);
       const { uid } = uidParamSchema.parse(req.params);
       const dto = updateRegionSchema.parse(req.body);
       const entity = await this._service.update(mediaUid, uid, dto);
@@ -51,7 +52,7 @@ export class RegionController {
 
   delete = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     try {
-      const mediaUid = req.scopeMedia!.uid;
+      const { uid: mediaUid } = requireScopeMedia(req);
       const { uid } = uidParamSchema.parse(req.params);
       await this._service.delete(mediaUid, uid);
       res.status(204).send();

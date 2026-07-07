@@ -1,6 +1,7 @@
 import { Request, Response, NextFunction } from "express";
 import { UserService } from "@/modules/admin/user/user.service";
 import { createUserSchema, updateUserSchema, uidParamSchema } from "@/modules/admin/user/user.types";
+import { requireScopeCompany } from "@/lib/request-guards";
 
 /**
  * System-scoped User controller.
@@ -18,7 +19,7 @@ export class SystemUserController {
    */
   getAll = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     try {
-      const companyUid = req.scopeCompany!.uid;
+      const { uid: companyUid } = requireScopeCompany(req);
       const items = await this._service.getAll(companyUid);
       res.status(200).json({ ok: true, data: { items, total: items.length } });
     } catch (error) {
@@ -32,11 +33,11 @@ export class SystemUserController {
    * @param res - Express response
    * @param next - Express next middleware
    */
-  getById = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+  getByUid = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     try {
-      const companyUid = req.scopeCompany!.uid;
+      const { uid: companyUid } = requireScopeCompany(req);
       const { uid } = uidParamSchema.parse(req.params);
-      const user = await this._service.getById(companyUid, uid);
+      const user = await this._service.getByUid(companyUid, uid);
       res.status(200).json({ ok: true, data: user });
     } catch (error) {
       next(error);
@@ -51,7 +52,7 @@ export class SystemUserController {
    */
   create = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     try {
-      const companyUid = req.scopeCompany!.uid;
+      const { uid: companyUid } = requireScopeCompany(req);
       const dto = createUserSchema.parse(req.body);
       const user = await this._service.create(companyUid, dto);
       res.status(201).json({ ok: true, data: user });
@@ -68,7 +69,7 @@ export class SystemUserController {
    */
   update = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     try {
-      const companyUid = req.scopeCompany!.uid;
+      const { uid: companyUid } = requireScopeCompany(req);
       const { uid } = uidParamSchema.parse(req.params);
       const dto = updateUserSchema.parse(req.body);
       const user = await this._service.update(companyUid, uid, dto);
@@ -86,7 +87,7 @@ export class SystemUserController {
    */
   delete = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     try {
-      const companyUid = req.scopeCompany!.uid;
+      const { uid: companyUid } = requireScopeCompany(req);
       const { uid } = uidParamSchema.parse(req.params);
       await this._service.delete(companyUid, uid);
       res.status(204).send();

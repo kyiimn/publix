@@ -14,7 +14,7 @@ export class AdRegionService {
     });
   };
 
-  getById = async (mediaUid: string, uid: string) => {
+  getByUid = async (mediaUid: string, uid: string) => {
     const entity = await prisma.adRegionInfo.findUnique({ where: { uid } });
     if (!entity || entity.mediaUid !== mediaUid) {
       throw new HttpError(404, "AdRegion not found", "NOT_FOUND");
@@ -35,8 +35,12 @@ export class AdRegionService {
   };
 
   update = async (mediaUid: string, uid: string, dto: UpdateAdRegionInput) => {
-    await this.getById(mediaUid, uid);
-    const data = Object.fromEntries(Object.entries(dto).filter(([, v]) => v !== undefined));
+    await this.getByUid(mediaUid, uid);
+    const data = {
+      ...(dto.name !== undefined && { name: dto.name }),
+      ...(dto.isUse !== undefined && { isUse: dto.isUse }),
+      ...(dto.sort !== undefined && { sort: dto.sort }),
+    };
     try {
       const entity = await prisma.adRegionInfo.update({
         where: { uid },
@@ -50,7 +54,7 @@ export class AdRegionService {
   };
 
   delete = async (mediaUid: string, uid: string): Promise<void> => {
-    await this.getById(mediaUid, uid);
+    await this.getByUid(mediaUid, uid);
     await prisma.adRegionInfo.delete({ where: { uid } });
     logger.log("AdRegion deleted", { uid });
   };

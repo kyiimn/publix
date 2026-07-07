@@ -49,10 +49,10 @@ export class CompanyController {
    * @param res - Express response
    * @param next - Express next middleware
    */
-  getById = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+  getByUid = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     try {
       const { uid } = companyUidParamSchema.parse(req.params);
-      const company = await this._service.getById(uid);
+      const company = await this._service.getByUid(uid);
       res.status(200).json({ ok: true, data: formatCompany(company) });
     } catch (error) {
       next(error);

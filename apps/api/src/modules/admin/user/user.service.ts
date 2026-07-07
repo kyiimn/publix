@@ -19,7 +19,7 @@ export class UserService {
     return users;
   };
 
-  getById = async (companyUid: string, uid: string): Promise<UserEntity> => {
+  getByUid = async (companyUid: string, uid: string): Promise<UserEntity> => {
     const user = await prisma.userInfo.findUnique({
       where: { uid },
       omit: { password: true },
@@ -60,7 +60,7 @@ export class UserService {
   };
 
   update = async (companyUid: string, uid: string, dto: UpdateUserInput): Promise<UserEntity> => {
-    await this.getById(companyUid, uid);
+    await this.getByUid(companyUid, uid);
 
     if (dto.deptUid !== undefined) {
       const dept = await prisma.deptInfo.findUnique({ where: { uid: dto.deptUid } });
@@ -73,12 +73,13 @@ export class UserService {
       ? await bcrypt.hash(dto.password, SALT_ROUNDS)
       : undefined;
 
-    const data: Record<string, unknown> = {};
-    if (dto.deptUid !== undefined) data.deptUid = dto.deptUid;
-    if (hashedPassword !== undefined) data.password = hashedPassword;
-    if (dto.name !== undefined) data.name = dto.name;
-    if (dto.email !== undefined) data.email = dto.email;
-    if (dto.isUse !== undefined) data.isUse = dto.isUse;
+    const data = {
+      ...(dto.deptUid !== undefined && { deptUid: dto.deptUid }),
+      ...(hashedPassword !== undefined && { password: hashedPassword }),
+      ...(dto.name !== undefined && { name: dto.name }),
+      ...(dto.email !== undefined && { email: dto.email ?? null }),
+      ...(dto.isUse !== undefined && { isUse: dto.isUse }),
+    };
 
     try {
       const user = await prisma.userInfo.update({
@@ -94,7 +95,7 @@ export class UserService {
   };
 
   delete = async (companyUid: string, uid: string): Promise<void> => {
-    await this.getById(companyUid, uid);
+    await this.getByUid(companyUid, uid);
     await prisma.userInfo.delete({ where: { uid } });
     logger.log("User deleted", { uid });
   };

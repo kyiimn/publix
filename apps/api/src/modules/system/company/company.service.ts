@@ -41,7 +41,7 @@ export class CompanyService {
    * @returns Company entity with role data
    * @throws Error if company not found
    */
-  getById = async (uid: string): Promise<CompanyEntity> => {
+  getByUid = async (uid: string): Promise<CompanyEntity> => {
     const company = await prisma.companyInfo.findUnique({
       where: { uid },
       include: { companyRoles: true },
@@ -119,23 +119,23 @@ export class CompanyService {
 
     const result = await prisma.$transaction(async (tx) => {
       // Update CompanyInfo fields if provided
-      const companyData: Record<string, unknown> = {};
-      if (dto.name !== undefined) companyData.name = dto.name;
-
-      const company = Object.keys(companyData).length > 0
-        ? await tx.companyInfo.update({ where: { uid }, data: companyData })
-        : await tx.companyInfo.findUniqueOrThrow({ where: { uid } });
+      const company = await tx.companyInfo.update({
+        where: { uid },
+        data: {
+          ...(dto.name !== undefined && { name: dto.name }),
+        },
+      });
 
       // Update CompanyRole fields if provided
-      const roleData: Record<string, unknown> = {};
-      if (dto.isUse !== undefined) roleData.isUse = dto.isUse;
-      if (dto.userLimit !== undefined) roleData.userLimit = dto.userLimit;
-      if (dto.mediaLimit !== undefined) roleData.mediaLimit = dto.mediaLimit;
-      if (dto.pageLimit !== undefined) roleData.pageLimit = dto.pageLimit;
-
-      const role = Object.keys(roleData).length > 0
-        ? await tx.companyRole.update({ where: { companyUid: uid }, data: roleData })
-        : await tx.companyRole.findUniqueOrThrow({ where: { companyUid: uid } });
+      const role = await tx.companyRole.update({
+        where: { companyUid: uid },
+        data: {
+          ...(dto.isUse !== undefined && { isUse: dto.isUse }),
+          ...(dto.userLimit !== undefined && { userLimit: dto.userLimit }),
+          ...(dto.mediaLimit !== undefined && { mediaLimit: dto.mediaLimit }),
+          ...(dto.pageLimit !== undefined && { pageLimit: dto.pageLimit }),
+        },
+      });
 
       return { company, role };
     });

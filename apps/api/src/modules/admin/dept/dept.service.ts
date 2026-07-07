@@ -14,7 +14,7 @@ export class DeptService {
     });
   };
 
-  getById = async (companyUid: string, uid: string) => {
+  getByUid = async (companyUid: string, uid: string) => {
     const dept = await prisma.deptInfo.findUnique({ where: { uid } });
     if (!dept || dept.companyUid !== companyUid) {
       throw new HttpError(404, "Dept not found", "NOT_FOUND");
@@ -35,7 +35,7 @@ export class DeptService {
   };
 
   update = async (companyUid: string, uid: string, dto: UpdateDeptInput) => {
-    await this.getById(companyUid, uid);
+    await this.getByUid(companyUid, uid);
     const data = {
       ...(dto.name !== undefined && { name: dto.name }),
       ...(dto.sort !== undefined && { sort: dto.sort }),
@@ -54,7 +54,7 @@ export class DeptService {
   };
 
   delete = async (companyUid: string, uid: string): Promise<void> => {
-    await this.getById(companyUid, uid);
+    await this.getByUid(companyUid, uid);
     await prisma.deptInfo.delete({ where: { uid } });
     logger.log("Dept deleted", { uid });
   };

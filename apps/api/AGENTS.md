@@ -79,5 +79,6 @@ Inherits from `/AGENTS.md`. Conventional Commits. Pass `tsc --noEmit` before PR.
 | Module/layer work | `ARCHITECTURE.md`                 |
 | Using the logger  | `RULES.md#logger`                 |
 | Implementing API  | `RULES.md#contract-compliance`    |
+| API endpoints     | `ENDPOINT.md`                     |
 | DB schema         | `prisma/schema.prisma`            |
 | Env vars          | `.env.example`                    |

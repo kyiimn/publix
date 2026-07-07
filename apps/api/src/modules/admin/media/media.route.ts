@@ -12,6 +12,6 @@ mediaListRouter.post("/", controller.create);
 
 // Single-item CRUD (:mediaUid resolved by validateMediaScope middleware)
 export const mediaItemRouter = Router({ mergeParams: true });
-mediaItemRouter.get("/", controller.getById);
+mediaItemRouter.get("/", controller.getByUid);
 mediaItemRouter.patch("/", controller.update);
 mediaItemRouter.delete("/", controller.delete);
