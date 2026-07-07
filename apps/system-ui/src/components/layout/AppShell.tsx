@@ -1,126 +1,113 @@
-import { type ReactNode, useState, type CSSProperties } from 'react';
-import { useMediaQuery } from '@astryxdesign/core/hooks';
+import { type ReactNode } from 'react';
+import { Link, useRouterState } from '@tanstack/react-router';
 import {
-  VStack,
-  HStack,
-  Layout,
-  LayoutContent,
-  LayoutPanel,
-} from '@astryxdesign/core/Layout';
-import { List, ListItem } from '@astryxdesign/core/List';
-import { Heading } from '@astryxdesign/core/Text';
-import { Toolbar } from '@astryxdesign/core/Toolbar';
-import { Button } from '@astryxdesign/core/Button';
-import { Icon } from '@astryxdesign/core/Icon';
+  Building2,
+  Users,
+  Landmark,
+  Newspaper,
+  FileText,
+  NewspaperIcon,
+} from 'lucide-react';
 import {
-  BuildingOfficeIcon,
-  DocumentTextIcon,
-  ChevronRightIcon,
-  ArrowLeftIcon,
-} from '@heroicons/react/24/outline';
+  Sidebar,
+  SidebarContent,
+  SidebarGroup,
+  SidebarGroupContent,
+  SidebarGroupLabel,
+  SidebarHeader,
+  SidebarMenu,
+  SidebarMenuButton,
+  SidebarMenuItem,
+  SidebarRail,
+  SidebarInset,
+} from '@/components/ui/sidebar';
+import { Separator } from '@/components/ui/separator';
+
+const MANAGEMENT_ITEMS = [
+  { label: '업체', icon: Building2, to: '/company' as const, requiresCompanyUid: false },
+  { label: '사용자', icon: Users, to: '/user' as const, requiresCompanyUid: true },
+  { label: '부서', icon: Landmark, to: '/dept' as const, requiresCompanyUid: true },
+  { label: '매체', icon: Newspaper, to: '/media' as const, requiresCompanyUid: true },
+] as const;
 
 interface AppShellProps {
   children: ReactNode;
 }
 
-const fillViewport: CSSProperties = {
-  minHeight: '100dvh',
-};
-
-const sideNavPadding: CSSProperties = {
-  paddingBlock: 'var(--spacing-4)',
-  paddingInline: 'var(--spacing-3)',
-};
-
-const sideNavHeading: CSSProperties = {
-  marginInline: 'var(--spacing-4)',
-};
-
-const NAV_ITEMS = [
-  { label: '업체 관리', icon: BuildingOfficeIcon },
-  { label: '시스템로그', icon: DocumentTextIcon },
-];
-
-export const AppShell = ({ children }: AppShellProps): React.ReactElement => {
-  const isNarrow = useMediaQuery('(max-width: 768px)');
-  const [mobileView, setMobileView] = useState<'nav' | 'detail'>('nav');
-  const [activeNav, setActiveNav] = useState('업체 관리');
-
-  const selectNav = (label: string) => {
-    setActiveNav(label);
-    setMobileView('detail');
-  };
-
-  const navList = (
-    <VStack gap={4} style={sideNavPadding}>
-      <Heading level={2} style={sideNavHeading}>
-        PaperGen System
-      </Heading>
-      <List density="spacious">
-        {NAV_ITEMS.map((item) => (
-          <ListItem
-            key={item.label}
-            label={item.label}
-            startContent={<Icon icon={item.icon} />}
-            endContent={
-              isNarrow ? (
-                <Icon icon={ChevronRightIcon} size="sm" color="secondary" />
-              ) : undefined
-            }
-            isSelected={!isNarrow && activeNav === item.label}
-            onClick={() => selectNav(item.label)}
-          />
-        ))}
-      </List>
-    </VStack>
-  );
-
-  if (isNarrow && mobileView === 'nav') {
-    return (
-      <Layout
-        height="fill"
-        style={fillViewport}
-        content={<LayoutContent padding={2}>{navList}</LayoutContent>}
-      />
-    );
-  }
+export function AppShell({ children }: AppShellProps): React.ReactElement {
+  const locationPath = useRouterState({ select: (s) => s.location.pathname });
+  const companyUid = useRouterState({
+    select: (s) => (s.location.search as Record<string, unknown>).companyUid as string | undefined,
+  }) ?? '';
 
   return (
-    <Layout
-      height="fill"
-      contentWidth={1200}
-      style={fillViewport}
-      start={
-        isNarrow ? undefined : (
-          <LayoutPanel hasDivider padding={0}>
-            {navList}
-          </LayoutPanel>
-        )
-      }
-      content={
-        <LayoutContent padding={4}>
-          {isNarrow && (
-            <Toolbar
-              label={`Back to PaperGen System — ${activeNav}`}
-              gap={2}
-              startContent={
-                <HStack gap={2} vAlign="center">
-                  <Button
-                    label="Back to PaperGen System"
-                    variant="ghost"
-                    size="sm"
-                    isIconOnly
-                    icon={<Icon icon={ArrowLeftIcon} size="sm" />}
-                    onClick={() => setMobileView('nav')}
-                  />
-                  <Heading level={2}>{activeNav}</Heading>
-                </HStack>
-              }
-            />
-          )}
+    <>
+      <Sidebar>
+        <SidebarHeader>
+          <SidebarMenu>
+            <SidebarMenuItem>
+              <SidebarMenuButton
+                size="lg"
+                render={
+                  <div>
+                    <div className="flex aspect-square size-8 items-center justify-center rounded-lg bg-primary text-primary-foreground">
+                      <NewspaperIcon className="size-4" />
+                    </div>
+                    <div className="grid flex-1 text-left text-sm leading-tight">
+                      <span className="truncate font-semibold">PaperGen</span>
+                      <span className="truncate text-xs">System</span>
+                    </div>
+                  </div>
+                }
+              />
+            </SidebarMenuItem>
+          </SidebarMenu>
+        </SidebarHeader>
+        <SidebarContent>
+          <SidebarGroup>
+            <SidebarGroupLabel>계정</SidebarGroupLabel>
+            <SidebarGroupContent>
+              <SidebarMenu className="space-y-2">
+                {MANAGEMENT_ITEMS.map((item) => {
+                  const linkProps = item.requiresCompanyUid && companyUid
+                    ? { to: item.to, search: { companyUid } }
+                    : { to: item.to };
+                  return (
+                    <SidebarMenuItem key={item.label}>
+                      <SidebarMenuButton
+                        isActive={locationPath === `/system${item.to}`}
+                        render={<Link {...linkProps} />}
+                      >
+                        <item.icon className="size-4" />
+                        <span>{item.label}</span>
+                      </SidebarMenuButton>
+                    </SidebarMenuItem>
+                  );
+                })}
+              </SidebarMenu>
+            </SidebarGroupContent>
+          </SidebarGroup>
+          <Separator />
+          <SidebarGroup>
+            <SidebarGroupContent>
+              <SidebarMenu>
+                <SidebarMenuItem>
+                  <SidebarMenuButton>
+                    <FileText className="size-4" />
+                    <span>로그</span>
+                  </SidebarMenuButton>
+                </SidebarMenuItem>
+              </SidebarMenu>
+            </SidebarGroupContent>
+          </SidebarGroup>
+        </SidebarContent>
+        <SidebarRail />
+      </Sidebar>
+      <SidebarInset>
+        <main className="flex-1 overflow-auto p-4">
           {children}
-        </LayoutContent>
-      }
-    />
+        </main>
+      </SidebarInset>
+    </>
   );
-};
+}

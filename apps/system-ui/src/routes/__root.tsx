@@ -1,33 +1,26 @@
-import { createRootRoute, Outlet } from '@tanstack/react-router';
-import { Theme } from '@astryxdesign/core/theme';
-import { neutralTheme } from '@astryxdesign/theme-neutral/built';
+import { createRootRoute, Link, Outlet } from '@tanstack/react-router';
+import { SidebarProvider } from '@/components/ui/sidebar';
+import { TooltipProvider } from '@/components/ui/tooltip';
 import { AppShell } from '../components/layout/AppShell';
-import { VStack } from '@astryxdesign/core/Layout';
-import { Heading } from '@astryxdesign/core/Text';
-import { Button } from '@astryxdesign/core/Button';
-import { useRouter } from '@tanstack/react-router';
 
 function NotFoundComponent(): React.ReactElement {
-  const router = useRouter();
   return (
-    <VStack gap={4} style={{ padding: 'var(--spacing-6)' }}>
-      <Heading level={1}>페이지를 찾을 수 없습니다</Heading>
-      <Button
-        label="홈으로 돌아가기"
-        variant="primary"
-        onClick={() => router.navigate({ to: '/' })}
-      />
-    </VStack>
+    <div className="flex flex-col items-center justify-center gap-4 p-6">
+      <h1 className="text-2xl font-bold">페이지를 찾을 수 없습니다</h1>
+      <Link to="/" className="text-primary underline">홈으로 돌아가기</Link>
+    </div>
   );
 }
 
 export const Route = createRootRoute({
   component: (): React.ReactElement => (
-    <Theme theme={neutralTheme} mode="system">
-      <AppShell>
-        <Outlet />
-      </AppShell>
-    </Theme>
+    <SidebarProvider>
+      <TooltipProvider>
+        <AppShell>
+          <Outlet />
+        </AppShell>
+      </TooltipProvider>
+    </SidebarProvider>
   ),
   notFoundComponent: NotFoundComponent,
 });

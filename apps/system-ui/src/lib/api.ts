@@ -4,6 +4,26 @@
  * Handles envelope unwrapping, 204 No Content, and 422 field errors.
  */
 
+/**
+ * Build a URL query string from an object, skipping undefined/null values.
+ *
+ * @example
+ * buildQueryString({ page: 1, limit: 20, search: undefined })
+ * // => '?page=1&limit=20'
+ */
+export const buildQueryString = (
+  params: Record<string, string | number | boolean | undefined | null>,
+): string => {
+  const searchParams = new URLSearchParams();
+  for (const [key, value] of Object.entries(params)) {
+    if (value !== undefined && value !== null) {
+      searchParams.set(key, String(value));
+    }
+  }
+  const qs = searchParams.toString();
+  return qs ? `?${qs}` : '';
+};
+
 const API_PATH = '/system';
 
 /** Lazily read so vi.stubEnv can override at test time. */

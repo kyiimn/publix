@@ -2,19 +2,12 @@ import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { createRouter, RouterProvider } from '@tanstack/react-router';
 import { routeTree } from './routeTree.gen';
-import '@astryxdesign/core/reset.css';
-import '@astryxdesign/theme-neutral/theme.css';
 import './index.css';
 
-/**
- * TanStack Router instance — file-based route tree is auto-generated.
- * @see ./routeTree.gen.ts
- */
 const router = createRouter({ routeTree, basepath: '/system' });
 
 declare module '@tanstack/react-router' {
   interface Register {
-     
     router: typeof router;
   }
 }
