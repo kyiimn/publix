@@ -11,7 +11,8 @@
 ```
 paper-gen/
 ├── apps/
-│   └── api/                # API server (Express + DDD + Prisma)
+│   ├── api/                # API server (Express + DDD + Prisma)
+│   └── system-ui/          # System admin frontend (React + Astryx + TanStack Router)
 ├── packages/
 │   ├── core/                # Shared configs and libraries
 │   │   ├── tsconfig/        # Base tsconfig variants (base, app, react-lib)
