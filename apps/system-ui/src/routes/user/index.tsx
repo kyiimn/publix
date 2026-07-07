@@ -2,7 +2,7 @@ import { createFileRoute, useNavigate } from '@tanstack/react-router';
 import * as React from 'react';
 import type { OnChangeFn, SortingState } from '@tanstack/react-table';
 import { z } from 'zod';
-import { columns } from './-columns';
+import { createColumns } from './-columns';
 import { UserDialog } from './-user-dialog';
 import type { UserResponse, UserListResponse, CompanyResponse, CompanyListResponse, DeptResponse, DeptListResponse } from '@paper-gen/dto';
 import { fetchApi, ApiError, buildQueryString } from '@/lib/api';
@@ -50,10 +50,15 @@ function UserPage(): React.ReactElement {
     limit: 20,
   });
   const [error, setError] = React.useState<string | null>(null);
-  const [sorting, setSorting] = React.useState<SortingState>([]);
+  const [sorting, setSorting] = React.useState<SortingState>([{ id: 'name', desc: false }]);
   const [inputValue, setInputValue] = React.useState(search);
   const [dialogOpen, setDialogOpen] = React.useState(false);
   const [editUser, setEditUser] = React.useState<UserResponse | undefined>(undefined);
+
+  const columns = React.useMemo(
+    () => createColumns((deptUid: string) => depts.find((d) => d.uid === deptUid)?.name),
+    [depts],
+  );
 
   const noCompanySelected = !companyUid;
 
@@ -62,7 +67,7 @@ function UserPage(): React.ReactElement {
     let cancelled = false;
     void (async () => {
       try {
-        const result = await fetchApi<CompanyListResponse>('/company?limit=1000');
+        const result = await fetchApi<CompanyListResponse>('/company?sortBy=name&sortOrder=asc');
         if (!cancelled && result) {
           setCompanies(result.items);
         }
@@ -86,7 +91,7 @@ function UserPage(): React.ReactElement {
     let cancelled = false;
     void (async () => {
       try {
-        const result = await fetchApi<DeptListResponse>(`/company/${companyUid}/dept?limit=1000`);
+        const result = await fetchApi<DeptListResponse>(`/company/${companyUid}/dept?sortBy=sort&sortOrder=asc`);
         if (!cancelled && result) {
           setDepts(result.items);
         }
@@ -217,11 +222,11 @@ function UserPage(): React.ReactElement {
         onPageIndexChange={handlePageIndexChange}
         pageSize={limit}
         onPageSizeChange={handlePageSizeChange}
-        onRowDoubleClick={noCompanySelected ? () => {} : (u) => { setEditUser(u); setDialogOpen(true); }}
+        onRowDoubleClick={noCompanySelected ? () => { } : (u) => { setEditUser(u); setDialogOpen(true); }}
         toolbar={() => (
           <div className="flex items-center gap-2">
             <Select value={companyUid} onValueChange={handleCompanyChange}>
-              <SelectTrigger className="w-[200px]">
+              <SelectTrigger className="w-[160px]">
                 <SelectValue placeholder="업체를 선택하세요">
                   {companies.find((c) => c.uid === companyUid)?.name ?? '업체를 선택하세요'}
                 </SelectValue>
@@ -235,7 +240,7 @@ function UserPage(): React.ReactElement {
               </SelectContent>
             </Select>
             <Select value={deptUid} onValueChange={handleDeptChange}>
-              <SelectTrigger className="w-[200px]" disabled={noCompanySelected}>
+              <SelectTrigger className="w-[160px]" disabled={noCompanySelected}>
                 <SelectValue placeholder="전체 부서">
                   {deptUid ? (depts.find((d) => d.uid === deptUid)?.name ?? '전체 부서') : '전체 부서'}
                 </SelectValue>
@@ -255,7 +260,7 @@ function UserPage(): React.ReactElement {
               onChange={(event) => {
                 setInputValue(event.target.value);
               }}
-              className="max-w-sm"
+              className="max-w-[160px]"
               disabled={noCompanySelected}
             />
             <Tabs value={isUse} onValueChange={(value) => handleIsUseChange(value as IsUseFilter)}>
@@ -277,6 +282,7 @@ function UserPage(): React.ReactElement {
         onOpenChange={setDialogOpen}
         onSaved={refreshData}
         companyUid={companyUid}
+        companyName={companies.find((c) => c.uid === companyUid)?.name ?? ''}
         user={editUser}
       />
     </div>

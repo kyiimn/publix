@@ -48,7 +48,7 @@ function MediaPage(): React.ReactElement {
     limit: 20,
   });
   const [error, setError] = React.useState<string | null>(null);
-  const [sorting, setSorting] = React.useState<SortingState>([]);
+  const [sorting, setSorting] = React.useState<SortingState>([{ id: 'mediaId', desc: false }]);
   const [inputValue, setInputValue] = React.useState(search);
   const [dialogOpen, setDialogOpen] = React.useState(false);
   const [editMedia, setEditMedia] = React.useState<MediaResponse | undefined>(undefined);
@@ -58,7 +58,7 @@ function MediaPage(): React.ReactElement {
     let cancelled = false;
     void (async () => {
       try {
-        const result = await fetchApi<CompanyListResponse>('/company?limit=1000');
+        const result = await fetchApi<CompanyListResponse>('/company?sortBy=name&sortOrder=asc');
         if (!cancelled && result) {
           setCompanies(result.items);
         }
@@ -189,7 +189,7 @@ function MediaPage(): React.ReactElement {
         toolbar={() => (
           <div className="flex items-center gap-2">
             <Select value={companyUid} onValueChange={handleCompanyChange}>
-              <SelectTrigger className="w-[200px]">
+              <SelectTrigger className="w-[160px]">
                 <SelectValue placeholder="업체를 선택하세요">
                   {companies.find((c) => c.uid === companyUid)?.name ?? '업체를 선택하세요'}
                 </SelectValue>
@@ -208,7 +208,7 @@ function MediaPage(): React.ReactElement {
               onChange={(event) => {
                 setInputValue(event.target.value);
               }}
-              className="max-w-sm"
+              className="max-w-[160px]"
               disabled={noCompanySelected}
             />
             <Tabs value={isUse} onValueChange={(value) => handleIsUseChange(value as IsUseFilter)}>
@@ -230,6 +230,7 @@ function MediaPage(): React.ReactElement {
         onOpenChange={setDialogOpen}
         onSaved={refreshData}
         companyUid={companyUid}
+        companyName={companies.find((c) => c.uid === companyUid)?.name ?? ''}
         media={editMedia}
       />
     </div>

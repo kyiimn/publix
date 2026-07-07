@@ -1,7 +1,7 @@
 import * as React from 'react';
 import { z } from 'zod';
 import type { CompanyResponse } from '@paper-gen/dto';
-import { fetchApi, ApiError } from '@/lib/api';
+import { fetchApi, ApiError, getErrorMessage } from '@/lib/api';
 import {
   AlertDialog,
   AlertDialogAction,
@@ -58,40 +58,40 @@ export function CompanyDialog({
     isUse: true,
   });
   const [fieldErrors, setFieldErrors] = React.useState<Record<string, string[]>>({});
+  const [error, setError] = React.useState<string | null>(null);
   const [submitting, setSubmitting] = React.useState(false);
   const [deleteAlertOpen, setDeleteAlertOpen] = React.useState(false);
+  const [loading, setLoading] = React.useState(false);
 
   React.useEffect(() => {
+    if (!open) return;
     if (company) {
-      setForm({
-        name: company.name,
-        mediaLimit: company.role.mediaLimit,
-        userLimit: company.role.userLimit,
-        pageLimit: company.role.pageLimit,
-        isUse: company.isUse,
-      });
+      setLoading(true);
+      void (async () => {
+        try {
+          const fresh = await fetchApi<CompanyResponse>(`/company/${company.uid}`);
+          if (fresh) {
+            setForm({
+              name: fresh.name,
+              userLimit: fresh.userLimit,
+              mediaLimit: fresh.mediaLimit,
+              pageLimit: fresh.pageLimit,
+              isUse: fresh.isUse,
+            });
+          }
+        } catch (err) {
+          setError(getErrorMessage(err));
+        } finally {
+          setLoading(false);
+        }
+      })();
     } else {
       setForm({ name: '', mediaLimit: 0, userLimit: 0, pageLimit: 0, isUse: true });
     }
     setFieldErrors({});
+    setError(null);
     setSubmitting(false);
-  }, [company, open]);
-
-  const resetForm = React.useCallback(() => {
-    if (company) {
-      setForm({
-        name: company.name,
-        mediaLimit: company.role.mediaLimit,
-        userLimit: company.role.userLimit,
-        pageLimit: company.role.pageLimit,
-        isUse: company.isUse,
-      });
-    } else {
-      setForm({ name: '', mediaLimit: 0, userLimit: 0, pageLimit: 0, isUse: true });
-    }
-    setFieldErrors({});
-    setSubmitting(false);
-  }, [company]);
+  }, [open, company]);
 
   const handleSubmit = React.useCallback(
     async (e: React.FormEvent) => {
@@ -102,6 +102,7 @@ export function CompanyDialog({
         return;
       }
       setFieldErrors({});
+      setError(null);
       setSubmitting(true);
       try {
         if (isEdit && company) {
@@ -120,6 +121,11 @@ export function CompanyDialog({
       } catch (err) {
         if (err instanceof ApiError && err.status === 422 && Object.keys(err.fieldErrors).length > 0) {
           setFieldErrors(err.fieldErrors);
+          if (err.code === 'DUPLICATE') {
+            setError(getErrorMessage(err));
+          }
+        } else {
+          setError(getErrorMessage(err));
         }
       } finally {
         setSubmitting(false);
@@ -140,9 +146,9 @@ export function CompanyDialog({
     } catch (err) {
       setDeleteAlertOpen(false);
       if (err instanceof ApiError) {
-        setFieldErrors({ name: [`삭제할 수 없습니다. (HTTP ${err.status})`] });
+        setError(getErrorMessage(err));
       } else {
-        setFieldErrors({ name: ['삭제할 수 없습니다.'] });
+        setError(getErrorMessage(err));
       }
     } finally {
       setSubmitting(false);
@@ -164,84 +170,91 @@ export function CompanyDialog({
               {isEdit ? '업체 정보를 수정합니다.' : '새로운 업체를 생성합니다.'}
             </DialogDescription>
           </DialogHeader>
-          <form id="company-form" onSubmit={handleSubmit} className="grid gap-4 py-2">
-            {isEdit && company && (
+          {error && (
+            <div className="rounded-md border border-destructive/50 bg-destructive/10 px-4 py-3 text-sm text-destructive">
+              {error}
+            </div>
+          )}
+          {loading ? (
+            <div className="flex items-center justify-center py-8 text-muted-foreground">불러오는 중...</div>
+          ) : (
+            <form id="company-form" onSubmit={handleSubmit} className="grid gap-4 py-2">
+              {isEdit && company && (
+                <div className="grid gap-2">
+                  <Label htmlFor="uid">UID</Label>
+                  <Input id="uid" value={company.uid} disabled />
+                </div>
+              )}
               <div className="grid gap-2">
-                <Label htmlFor="uid">UID</Label>
-                <Input id="uid" value={company.uid} disabled />
+                <Label htmlFor="name">업체명 <span className="text-destructive">*</span></Label>
+                <Input
+                  id="name"
+                  value={form.name}
+                  onChange={(e) => setForm((prev) => ({ ...prev, name: e.target.value }))}
+                  placeholder="업체명을 입력하세요"
+                />
+                {fieldErrors.name && (
+                  <p className="text-sm text-destructive">{fieldErrors.name.join(', ')}</p>
+                )}
               </div>
-            )}
-            <div className="grid gap-2">
-              <Label htmlFor="name">업체명 <span className="text-destructive">*</span></Label>
-              <Input
-                id="name"
-                value={form.name}
-                onChange={(e) => setForm((prev) => ({ ...prev, name: e.target.value }))}
-                placeholder="업체명을 입력하세요"
-              />
-              {fieldErrors.name && (
-                <p className="text-sm text-destructive">{fieldErrors.name.join(', ')}</p>
-              )}
-            </div>
 
-            <div className="border-t pt-4" />
+              <div className="border-t pt-4" />
 
-            <div className="grid gap-2">
-              <Label htmlFor="mediaLimit">매체 제한</Label>
-              <Input
-                id="mediaLimit"
-                type="number"
-                value={form.mediaLimit}
-                onChange={(e) => setForm((prev) => ({ ...prev, mediaLimit: Number(e.target.value) }))}
-                placeholder="0"
-              />
-              <p className="text-xs text-muted-foreground">0 이상의 정수를 입력하세요</p>
-              {fieldErrors.mediaLimit && (
-                <p className="text-sm text-destructive">{fieldErrors.mediaLimit.join(', ')}</p>
-              )}
-            </div>
-            <div className="grid gap-2">
-              <Label htmlFor="userLimit">사용자 제한</Label>
-              <Input
-                id="userLimit"
-                type="number"
-                value={form.userLimit}
-                onChange={(e) => setForm((prev) => ({ ...prev, userLimit: Number(e.target.value) }))}
-                placeholder="0"
-              />
-              <p className="text-xs text-muted-foreground">0 이상의 정수를 입력하세요</p>
-              {fieldErrors.userLimit && (
-                <p className="text-sm text-destructive">{fieldErrors.userLimit.join(', ')}</p>
-              )}
-            </div>
-            <div className="grid gap-2">
-              <Label htmlFor="pageLimit">부서 제한</Label>
-              <Input
-                id="pageLimit"
-                type="number"
-                value={form.pageLimit}
-                onChange={(e) => setForm((prev) => ({ ...prev, pageLimit: Number(e.target.value) }))}
-                placeholder="0"
-              />
-              <p className="text-xs text-muted-foreground">0 이상의 정수를 입력하세요</p>
-              {fieldErrors.pageLimit && (
-                <p className="text-sm text-destructive">{fieldErrors.pageLimit.join(', ')}</p>
-              )}
-            </div>
+              <div className="grid gap-2">
+                <Label htmlFor="mediaLimit">매체 제한</Label>
+                <Input
+                  id="mediaLimit"
+                  type="number"
+                  value={form.mediaLimit}
+                  onChange={(e) => setForm((prev) => ({ ...prev, mediaLimit: Number(e.target.value) }))}
+                  placeholder="0"
+                />
+                <p className="text-xs text-muted-foreground">0 이상의 정수를 입력하세요</p>
+                {fieldErrors.mediaLimit && (
+                  <p className="text-sm text-destructive">{fieldErrors.mediaLimit.join(', ')}</p>
+                )}
+              </div>
+              <div className="grid gap-2">
+                <Label htmlFor="userLimit">사용자 제한</Label>
+                <Input
+                  id="userLimit"
+                  type="number"
+                  value={form.userLimit}
+                  onChange={(e) => setForm((prev) => ({ ...prev, userLimit: Number(e.target.value) }))}
+                  placeholder="0"
+                />
+                <p className="text-xs text-muted-foreground">0 이상의 정수를 입력하세요</p>
+                {fieldErrors.userLimit && (
+                  <p className="text-sm text-destructive">{fieldErrors.userLimit.join(', ')}</p>
+                )}
+              </div>
+              <div className="grid gap-2">
+                <Label htmlFor="pageLimit">부서 제한</Label>
+                <Input
+                  id="pageLimit"
+                  type="number"
+                  value={form.pageLimit}
+                  onChange={(e) => setForm((prev) => ({ ...prev, pageLimit: Number(e.target.value) }))}
+                  placeholder="0"
+                />
+                <p className="text-xs text-muted-foreground">0 이상의 정수를 입력하세요</p>
+                {fieldErrors.pageLimit && (
+                  <p className="text-sm text-destructive">{fieldErrors.pageLimit.join(', ')}</p>
+                )}
+              </div>
 
-            <div className="border-t pt-4" />
-
-            <div className="flex items-center gap-2">
-              <input
-                id="isUse"
-                type="checkbox"
-                checked={form.isUse}
-                onChange={(e) => setForm((prev) => ({ ...prev, isUse: e.target.checked }))}
-                className="size-4 rounded border border-input"
-              />
-              <Label htmlFor="isUse">사용 여부</Label>
-            </div>
-          </form>
+              <div className="flex items-center gap-2">
+                <input
+                  id="isUse"
+                  type="checkbox"
+                  checked={form.isUse}
+                  onChange={(e) => setForm((prev) => ({ ...prev, isUse: e.target.checked }))}
+                  className="size-4 rounded border border-input"
+                />
+                <Label htmlFor="isUse">사용 여부</Label>
+              </div>
+            </form>
+          )}
           <DialogFooter>
             {isEdit && (
               <Button type="button" variant="destructive" onClick={() => setDeleteAlertOpen(true)} disabled={submitting} className="mr-auto">

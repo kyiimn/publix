@@ -1,7 +1,7 @@
 import * as React from 'react';
 import { z } from 'zod';
 import type { DeptResponse } from '@paper-gen/dto';
-import { fetchApi, ApiError } from '@/lib/api';
+import { fetchApi, ApiError, getErrorMessage } from '@/lib/api';
 import {
   AlertDialog,
   AlertDialogAction,
@@ -39,6 +39,7 @@ interface DeptDialogProps {
   onOpenChange: (open: boolean) => void;
   onSaved: () => void;
   companyUid: string;
+  companyName: string;
   dept?: DeptResponse | undefined;
 }
 
@@ -47,6 +48,7 @@ export function DeptDialog({
   onOpenChange,
   onSaved,
   companyUid,
+  companyName,
   dept,
 }: DeptDialogProps): React.ReactElement {
   const isEdit = dept !== undefined;
@@ -58,38 +60,39 @@ export function DeptDialog({
     isUse: true,
   });
   const [fieldErrors, setFieldErrors] = React.useState<Record<string, string[]>>({});
+  const [error, setError] = React.useState<string | null>(null);
   const [submitting, setSubmitting] = React.useState(false);
   const [deleteAlertOpen, setDeleteAlertOpen] = React.useState(false);
+  const [loading, setLoading] = React.useState(false);
 
   React.useEffect(() => {
+    if (!open) return;
     if (dept) {
-      setForm({
-        deptId: dept.deptId,
-        name: dept.name,
-        sort: dept.sort,
-        isUse: dept.isUse,
-      });
+      setLoading(true);
+      void (async () => {
+        try {
+          const fresh = await fetchApi<DeptResponse>(`/company/${companyUid}/dept/${dept.uid}`);
+          if (fresh) {
+            setForm({
+              deptId: fresh.deptId,
+              name: fresh.name,
+              sort: fresh.sort,
+              isUse: fresh.isUse,
+            });
+          }
+        } catch (err) {
+          setError(getErrorMessage(err));
+        } finally {
+          setLoading(false);
+        }
+      })();
     } else {
       setForm({ deptId: 1, name: '', sort: 0, isUse: true });
     }
     setFieldErrors({});
+    setError(null);
     setSubmitting(false);
-  }, [dept, open]);
-
-  const resetForm = React.useCallback(() => {
-    if (dept) {
-      setForm({
-        deptId: dept.deptId,
-        name: dept.name,
-        sort: dept.sort,
-        isUse: dept.isUse,
-      });
-    } else {
-      setForm({ deptId: 1, name: '', sort: 0, isUse: true });
-    }
-    setFieldErrors({});
-    setSubmitting(false);
-  }, [dept]);
+  }, [open, dept, companyUid]);
 
   const handleSubmit = React.useCallback(
     async (e: React.FormEvent) => {
@@ -100,6 +103,7 @@ export function DeptDialog({
         return;
       }
       setFieldErrors({});
+      setError(null);
       setSubmitting(true);
       try {
         if (isEdit && dept) {
@@ -118,6 +122,11 @@ export function DeptDialog({
       } catch (err) {
         if (err instanceof ApiError && err.status === 422 && Object.keys(err.fieldErrors).length > 0) {
           setFieldErrors(err.fieldErrors);
+          if (err.code === 'DUPLICATE') {
+            setError(getErrorMessage(err));
+          }
+        } else {
+          setError(getErrorMessage(err));
         }
       } finally {
         setSubmitting(false);
@@ -138,9 +147,9 @@ export function DeptDialog({
     } catch (err) {
       setDeleteAlertOpen(false);
       if (err instanceof ApiError) {
-        setFieldErrors({ name: [`삭제할 수 없습니다. (HTTP ${err.status})`] });
+        setError(getErrorMessage(err));
       } else {
-        setFieldErrors({ name: ['삭제할 수 없습니다.'] });
+        setError(getErrorMessage(err));
       }
     } finally {
       setSubmitting(false);
@@ -161,68 +170,82 @@ export function DeptDialog({
               {isEdit ? '부서 정보를 수정합니다.' : '새로운 부서를 생성합니다.'}
             </DialogDescription>
           </DialogHeader>
-          <form id="dept-form" onSubmit={handleSubmit} className="grid gap-4 py-2">
-            {isEdit && dept && (
+          {error && (
+            <div className="rounded-md border border-destructive/50 bg-destructive/10 px-4 py-3 text-sm text-destructive">
+              {error}
+            </div>
+          )}
+          {loading ? (
+            <div className="flex items-center justify-center py-8 text-muted-foreground">불러오는 중...</div>
+          ) : (
+            <form id="dept-form" onSubmit={handleSubmit} className="flex flex-col gap-4 py-2">
               <div className="grid gap-2">
-                <Label htmlFor="uid">UID</Label>
-                <Input id="uid" value={dept.uid} disabled />
+                <Label htmlFor="companyName">업체명</Label>
+                <Input id="companyName" value={companyName} disabled />
               </div>
-            )}
-            <div className="grid gap-2">
-              <Label htmlFor="deptId">부서 ID <span className="text-destructive">*</span></Label>
-              <Input
-                id="deptId"
-                type="number"
-                value={form.deptId}
-                onChange={(e) => setForm((prev) => ({ ...prev, deptId: Number(e.target.value) }))}
-                placeholder="1"
-                disabled={isEdit}
-              />
-              <p className="text-xs text-muted-foreground">1 이상의 정수를 입력하세요</p>
-              {fieldErrors.deptId && (
-                <p className="text-sm text-destructive">{fieldErrors.deptId.join(', ')}</p>
-              )}
-            </div>
-            <div className="grid gap-2">
-              <Label htmlFor="name">부서명 <span className="text-destructive">*</span></Label>
-              <Input
-                id="name"
-                value={form.name}
-                onChange={(e) => setForm((prev) => ({ ...prev, name: e.target.value }))}
-                placeholder="부서명을 입력하세요"
-              />
-              {fieldErrors.name && (
-                <p className="text-sm text-destructive">{fieldErrors.name.join(', ')}</p>
-              )}
-            </div>
 
-            <div className="border-t pt-4" />
+              <div className="border-t" />
 
-            <div className="grid gap-2">
-              <Label htmlFor="sort">정렬 순서</Label>
-              <Input
-                id="sort"
-                type="number"
-                value={form.sort}
-                onChange={(e) => setForm((prev) => ({ ...prev, sort: Number(e.target.value) }))}
-                placeholder="0"
-              />
-              <p className="text-xs text-muted-foreground">0 이상의 정수를 입력하세요</p>
-              {fieldErrors.sort && (
-                <p className="text-sm text-destructive">{fieldErrors.sort.join(', ')}</p>
+              {isEdit && dept && (
+                <div className="grid gap-2">
+                  <Label htmlFor="uid">UID</Label>
+                  <Input id="uid" value={dept.uid} disabled />
+                </div>
               )}
-            </div>
-            <div className="flex items-center gap-2">
-              <input
-                id="isUse"
-                type="checkbox"
-                checked={form.isUse}
-                onChange={(e) => setForm((prev) => ({ ...prev, isUse: e.target.checked }))}
-                className="size-4 rounded border border-input"
-              />
-              <Label htmlFor="isUse">사용 여부</Label>
-            </div>
-          </form>
+              <div className="grid gap-2">
+                <Label htmlFor="deptId">부서 ID <span className="text-destructive">*</span></Label>
+                <Input
+                  id="deptId"
+                  type="number"
+                  value={form.deptId}
+                  onChange={(e) => setForm((prev) => ({ ...prev, deptId: Number(e.target.value) }))}
+                  placeholder="1"
+                  disabled={isEdit}
+                />
+                <p className="text-xs text-muted-foreground">1 이상의 정수를 입력하세요</p>
+                {fieldErrors.deptId && (
+                  <p className="text-sm text-destructive">{fieldErrors.deptId.join(', ')}</p>
+                )}
+              </div>
+              <div className="grid gap-2">
+                <Label htmlFor="name">부서명 <span className="text-destructive">*</span></Label>
+                <Input
+                  id="name"
+                  value={form.name}
+                  onChange={(e) => setForm((prev) => ({ ...prev, name: e.target.value }))}
+                  placeholder="부서명을 입력하세요"
+                />
+                {fieldErrors.name && (
+                  <p className="text-sm text-destructive">{fieldErrors.name.join(', ')}</p>
+                )}
+              </div>
+
+              <div className="grid gap-2">
+                <Label htmlFor="sort">정렬 순서</Label>
+                <Input
+                  id="sort"
+                  type="number"
+                  value={form.sort}
+                  onChange={(e) => setForm((prev) => ({ ...prev, sort: Number(e.target.value) }))}
+                  placeholder="0"
+                />
+                <p className="text-xs text-muted-foreground">0 이상의 정수를 입력하세요</p>
+                {fieldErrors.sort && (
+                  <p className="text-sm text-destructive">{fieldErrors.sort.join(', ')}</p>
+                )}
+              </div>
+              <div className="flex items-center gap-2">
+                <input
+                  id="isUse"
+                  type="checkbox"
+                  checked={form.isUse}
+                  onChange={(e) => setForm((prev) => ({ ...prev, isUse: e.target.checked }))}
+                  className="size-4 rounded border border-input"
+                />
+                <Label htmlFor="isUse">사용 여부</Label>
+              </div>
+            </form>
+          )}
           <DialogFooter>
             {isEdit && (
               <Button type="button" variant="destructive" onClick={() => setDeleteAlertOpen(true)} disabled={submitting} className="mr-auto">

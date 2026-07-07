@@ -1,7 +1,7 @@
 import * as React from 'react';
 import { z } from 'zod';
 import type { MediaResponse } from '@paper-gen/dto';
-import { fetchApi, ApiError } from '@/lib/api';
+import { fetchApi, ApiError, getErrorMessage } from '@/lib/api';
 import {
   AlertDialog,
   AlertDialogAction,
@@ -41,6 +41,7 @@ interface MediaDialogProps {
   onOpenChange: (open: boolean) => void;
   onSaved: () => void;
   companyUid: string;
+  companyName: string;
   media?: MediaResponse | undefined;
 }
 
@@ -49,6 +50,7 @@ export function MediaDialog({
   onOpenChange,
   onSaved,
   companyUid,
+  companyName,
   media,
 }: MediaDialogProps): React.ReactElement {
   const isEdit = media !== undefined;
@@ -61,40 +63,40 @@ export function MediaDialog({
     isUse: true,
   });
   const [fieldErrors, setFieldErrors] = React.useState<Record<string, string[]>>({});
+  const [error, setError] = React.useState<string | null>(null);
   const [submitting, setSubmitting] = React.useState(false);
   const [deleteAlertOpen, setDeleteAlertOpen] = React.useState(false);
+  const [loading, setLoading] = React.useState(false);
 
   React.useEffect(() => {
+    if (!open) return;
     if (media) {
-      setForm({
-        mediaId: media.mediaId,
-        name: media.name,
-        pressNum: media.pressNum,
-        serverJobTime: media.serverJobTime ?? null,
-        isUse: media.isUse,
-      });
+      setLoading(true);
+      void (async () => {
+        try {
+          const fresh = await fetchApi<MediaResponse>(`/company/${companyUid}/media/${media.uid}`);
+          if (fresh) {
+            setForm({
+              mediaId: fresh.mediaId,
+              name: fresh.name,
+              pressNum: fresh.pressNum,
+              serverJobTime: fresh.serverJobTime ?? null,
+              isUse: fresh.isUse,
+            });
+          }
+        } catch (err) {
+          setError(getErrorMessage(err));
+        } finally {
+          setLoading(false);
+        }
+      })();
     } else {
       setForm({ mediaId: 1, name: '', pressNum: 0, serverJobTime: null, isUse: true });
     }
     setFieldErrors({});
+    setError(null);
     setSubmitting(false);
-  }, [media, open]);
-
-  const resetForm = React.useCallback(() => {
-    if (media) {
-      setForm({
-        mediaId: media.mediaId,
-        name: media.name,
-        pressNum: media.pressNum,
-        serverJobTime: media.serverJobTime ?? null,
-        isUse: media.isUse,
-      });
-    } else {
-      setForm({ mediaId: 1, name: '', pressNum: 0, serverJobTime: null, isUse: true });
-    }
-    setFieldErrors({});
-    setSubmitting(false);
-  }, [media]);
+  }, [open, media, companyUid]);
 
   const handleSubmit = React.useCallback(
     async (e: React.FormEvent) => {
@@ -105,6 +107,7 @@ export function MediaDialog({
         return;
       }
       setFieldErrors({});
+      setError(null);
       setSubmitting(true);
       try {
         const payload = {
@@ -128,6 +131,11 @@ export function MediaDialog({
       } catch (err) {
         if (err instanceof ApiError && err.status === 422 && Object.keys(err.fieldErrors).length > 0) {
           setFieldErrors(err.fieldErrors);
+          if (err.code === 'DUPLICATE') {
+            setError(getErrorMessage(err));
+          }
+        } else {
+          setError(getErrorMessage(err));
         }
       } finally {
         setSubmitting(false);
@@ -148,9 +156,9 @@ export function MediaDialog({
     } catch (err) {
       setDeleteAlertOpen(false);
       if (err instanceof ApiError) {
-        setFieldErrors({ name: [`삭제할 수 없습니다. (HTTP ${err.status})`] });
+        setError(getErrorMessage(err));
       } else {
-        setFieldErrors({ name: ['삭제할 수 없습니다.'] });
+        setError(getErrorMessage(err));
       }
     } finally {
       setSubmitting(false);
@@ -171,7 +179,21 @@ export function MediaDialog({
               {isEdit ? '매체 정보를 수정합니다.' : '새로운 매체를 생성합니다.'}
             </DialogDescription>
           </DialogHeader>
-          <form id="media-form" onSubmit={handleSubmit} className="grid gap-4 py-2">
+          {error && (
+            <div className="rounded-md border border-destructive/50 bg-destructive/10 px-4 py-3 text-sm text-destructive">
+              {error}
+            </div>
+          )}
+          {loading ? (
+            <div className="flex items-center justify-center py-8 text-muted-foreground">불러오는 중...</div>
+          ) : (
+          <form id="media-form" onSubmit={handleSubmit} className="flex flex-col gap-4 py-2">
+            <div className="grid gap-2">
+              <Label htmlFor="companyName">업체명</Label>
+              <Input id="companyName" value={companyName} disabled />
+            </div>
+
+            <div className="border-t" />
             {isEdit && media && (
               <div className="grid gap-2">
                 <Label htmlFor="uid">UID</Label>
@@ -244,6 +266,7 @@ export function MediaDialog({
               <Label htmlFor="isUse">사용 여부</Label>
             </div>
           </form>
+          )}
           <DialogFooter>
             {isEdit && (
               <Button type="button" variant="destructive" onClick={() => setDeleteAlertOpen(true)} disabled={submitting} className="mr-auto">

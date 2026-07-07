@@ -37,7 +37,7 @@ function CompanyPage(): React.ReactElement {
     limit: 20,
   });
   const [error, setError] = React.useState<string | null>(null);
-  const [sorting, setSorting] = React.useState<SortingState>([]);
+  const [sorting, setSorting] = React.useState<SortingState>([{ id: 'name', desc: false }]);
   const [inputValue, setInputValue] = React.useState(search);
   const [dialogOpen, setDialogOpen] = React.useState(false);
   const [editCompany, setEditCompany] = React.useState<CompanyResponse | undefined>(undefined);
@@ -145,7 +145,7 @@ function CompanyPage(): React.ReactElement {
               onChange={(event) => {
                 setInputValue(event.target.value);
               }}
-              className="max-w-sm"
+              className="max-w-[160px]"
             />
             <Tabs value={isUse} onValueChange={(value) => handleIsUseChange(value as IsUseFilter)}>
               <TabsList>

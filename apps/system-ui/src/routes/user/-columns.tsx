@@ -2,31 +2,47 @@ import { type ColumnDef } from '@tanstack/react-table';
 import type { UserResponse } from '@paper-gen/dto';
 import { DataTableColumnHeader } from '@/components/data-table/data-table-column-header';
 
-export const columns: ColumnDef<UserResponse>[] = [
-  {
-    accessorKey: 'loginId',
-    header: ({ column }) => (
-      <DataTableColumnHeader column={column} title="로그인 ID" />
-    ),
-  },
-  {
-    accessorKey: 'name',
-    header: ({ column }) => (
-      <DataTableColumnHeader column={column} title="이름" />
-    ),
-  },
-  {
-    accessorKey: 'email',
-    header: ({ column }) => (
-      <DataTableColumnHeader column={column} title="이메일" />
-    ),
-    cell: ({ row }) => row.getValue<string | null>('email') ?? '—',
-  },
-  {
-    accessorKey: 'isUse',
-    header: ({ column }) => (
-      <DataTableColumnHeader column={column} title="사용 여부" />
-    ),
-    cell: ({ row }) => (row.getValue('isUse') ? '활성' : '비활성'),
-  },
-];
+/**
+ * Column definitions for the user data table.
+ * @param deptNameLookup - Function that maps deptUid to department name.
+ */
+export function createColumns(
+  deptNameLookup: (deptUid: string) => string | undefined,
+): ColumnDef<UserResponse>[] {
+  return [
+    {
+      accessorKey: 'loginId',
+      header: ({ column }) => (
+        <DataTableColumnHeader column={column} title="로그인 ID" />
+      ),
+    },
+    {
+      accessorKey: 'name',
+      header: ({ column }) => (
+        <DataTableColumnHeader column={column} title="이름" />
+      ),
+    },
+    {
+      accessorKey: 'deptUid',
+      header: ({ column }) => (
+        <DataTableColumnHeader column={column} title="부서" />
+      ),
+      cell: ({ row }) => deptNameLookup(row.getValue('deptUid')) ?? '—',
+      enableSorting: false,
+    },
+    {
+      accessorKey: 'email',
+      header: ({ column }) => (
+        <DataTableColumnHeader column={column} title="이메일" />
+      ),
+      cell: ({ row }) => row.getValue<string | null>('email') ?? '—',
+    },
+    {
+      accessorKey: 'isUse',
+      header: ({ column }) => (
+        <DataTableColumnHeader column={column} title="사용 여부" />
+      ),
+      cell: ({ row }) => (row.original.isUse ? '활성' : '비활성'),
+    },
+  ];
+}

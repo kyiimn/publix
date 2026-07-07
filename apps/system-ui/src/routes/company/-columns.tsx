@@ -10,29 +10,41 @@ export const columns: ColumnDef<CompanyResponse>[] = [
     ),
   },
   {
+    accessorKey: 'userLimit',
+    header: ({ column }) => (
+      <DataTableColumnHeader column={column} title="사용자 제한" />
+    ),
+    cell: ({ row }) => {
+      const value = row.original.userLimit;
+      return value === 0 ? '무제한' : String(value);
+    },
+  },
+  {
+    accessorKey: 'mediaLimit',
+    header: ({ column }) => (
+      <DataTableColumnHeader column={column} title="매체 제한" />
+    ),
+    cell: ({ row }) => {
+      const value = row.original.mediaLimit;
+      return value === 0 ? '무제한' : String(value);
+    },
+  },
+  {
+    accessorKey: 'pageLimit',
+    header: ({ column }) => (
+      <DataTableColumnHeader column={column} title="페이지 제한" />
+    ),
+    cell: ({ row }) => {
+      const value = row.original.pageLimit;
+      return value === 0 ? '무제한' : String(value);
+    },
+  },
+  {
     accessorKey: 'isUse',
     header: ({ column }) => (
       <DataTableColumnHeader column={column} title="사용 여부" />
     ),
     cell: ({ row }) => (row.getValue('isUse') ? '활성' : '비활성'),
-  },
-  {
-    accessorKey: 'role.userLimit',
-    header: ({ column }) => (
-      <DataTableColumnHeader column={column} title="사용자 제한" />
-    ),
-  },
-  {
-    accessorKey: 'role.mediaLimit',
-    header: ({ column }) => (
-      <DataTableColumnHeader column={column} title="매체 제한" />
-    ),
-  },
-  {
-    accessorKey: 'role.pageLimit',
-    header: ({ column }) => (
-      <DataTableColumnHeader column={column} title="페이지 제한" />
-    ),
   },
   {
     accessorKey: 'createdAt',
