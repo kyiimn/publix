@@ -4,7 +4,15 @@
  * @module user/user.response
  */
 
-/** Single user item — password is excluded. */
+/** User role fields included in every user response. */
+export type UserRoleResponse = {
+  isAdmin: boolean;
+  isPlanner: boolean;
+  isEditor: boolean;
+  isUse: boolean;
+};
+
+/** Single user item — password is excluded, role is nested (1:1 UserInfo:UserRole). */
 export type UserResponse = {
   uid: string;
   deptUid: string;
@@ -14,12 +22,13 @@ export type UserResponse = {
   isUse: boolean;
   createdAt: string; // ISO 8601
   updatedAt: string; // ISO 8601
+  role: UserRoleResponse;
 };
 
 /** List wrapper for GET / */
 export type UserListResponse = {
   items: UserResponse[];
   total: number;
-  page: number;
-  limit: number;
+  page?: number;
+  limit?: number;
 };

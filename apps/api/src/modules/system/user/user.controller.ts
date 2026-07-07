@@ -2,6 +2,24 @@ import { Request, Response, NextFunction } from "express";
 import { UserService } from "@/modules/admin/user/user.service";
 import { createUserSchema, updateUserSchema, uidParamSchema, userListQuerySchema } from "@paper-gen/dto";
 import { requireScopeCompany } from "@/lib/request-guards";
+import type { UserEntity } from "@/modules/admin/user/user.types";
+
+const formatUser = (entity: UserEntity) => ({
+  uid: entity.uid,
+  deptUid: entity.deptUid,
+  loginId: entity.loginId,
+  name: entity.name,
+  email: entity.email,
+  isUse: entity.role.isUse,
+  createdAt: entity.createdAt.toISOString(),
+  updatedAt: entity.updatedAt.toISOString(),
+  role: {
+    isAdmin: entity.role.isAdmin,
+    isPlanner: entity.role.isPlanner,
+    isEditor: entity.role.isEditor,
+    isUse: entity.role.isUse,
+  },
+});
 
 /**
  * System-scoped User controller.
@@ -21,8 +39,9 @@ export class SystemUserController {
     try {
       const { uid: companyUid } = requireScopeCompany(req);
       const query = userListQuerySchema.parse(req.query);
-      const { items, total } = await this._service.getAll(companyUid, query);
-      res.status(200).json({ ok: true, data: { items, total, page: query.page, limit: query.limit } });
+      const { items, total, page, limit } = await this._service.getAll(companyUid, query);
+      const formatted = items.map(formatUser);
+      res.status(200).json({ ok: true, data: { items: formatted, total, ...(page && { page, limit }) } });
     } catch (error) {
       next(error);
     }
@@ -39,7 +58,7 @@ export class SystemUserController {
       const { uid: companyUid } = requireScopeCompany(req);
       const { uid } = uidParamSchema.parse(req.params);
       const user = await this._service.getByUid(companyUid, uid);
-      res.status(200).json({ ok: true, data: user });
+      res.status(200).json({ ok: true, data: formatUser(user) });
     } catch (error) {
       next(error);
     }
@@ -56,7 +75,7 @@ export class SystemUserController {
       const { uid: companyUid } = requireScopeCompany(req);
       const dto = createUserSchema.parse(req.body);
       const user = await this._service.create(companyUid, dto);
-      res.status(201).json({ ok: true, data: user });
+      res.status(201).json({ ok: true, data: formatUser(user) });
     } catch (error) {
       next(error);
     }
@@ -74,7 +93,7 @@ export class SystemUserController {
       const { uid } = uidParamSchema.parse(req.params);
       const dto = updateUserSchema.parse(req.body);
       const user = await this._service.update(companyUid, uid, dto);
-      res.status(200).json({ ok: true, data: user });
+      res.status(200).json({ ok: true, data: formatUser(user) });
     } catch (error) {
       next(error);
     }
