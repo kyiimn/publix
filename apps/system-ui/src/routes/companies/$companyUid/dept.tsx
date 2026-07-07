@@ -1,14 +1,15 @@
 import { createFileRoute } from '@tanstack/react-router';
-import { Text } from '@astryxdesign/core/Text';
+import { DeptTable } from '../../../components/dept/DeptTable';
 
 /**
  * Dept tab route — /system/companies/$companyUid/dept
- * Placeholder; full implementation comes in T6.
+ * Company-scoped department CRUD.
  */
 export const Route = createFileRoute('/companies/$companyUid/dept')({
   component: DeptPage,
 });
 
 function DeptPage(): React.ReactElement {
-  return <Text>Dept management</Text>;
+  const { companyUid } = Route.useParams();
+  return <DeptTable companyUid={companyUid} />;
 }
