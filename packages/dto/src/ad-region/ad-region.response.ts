@@ -7,6 +7,9 @@
 export type AdRegionResponse = {
   uid: string;
   mediaUid: string;
+  companyUid: string;
+  companyName: string;
+  mediaName: string;
   code: string;
   name: string;
   sort: number;
@@ -17,6 +20,6 @@ export type AdRegionResponse = {
 export type AdRegionListResponse = {
   items: AdRegionResponse[];
   total: number;
-  page: number;
-  limit: number;
+  page?: number;
+  limit?: number;
 };

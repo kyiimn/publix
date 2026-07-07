@@ -1,7 +1,11 @@
 import type { Request } from "express";
 import type { AuthUserEntity } from "@/modules/auth/auth.types";
-import type { CompanyInfo, MediaInfo } from "@/generated/client";
+import type { CompanyInfo } from "@/generated/client";
 import { HttpError } from "./http-error";
+
+type MediaInfoWithCompany = import("@/generated/client").MediaInfo & {
+  company: { name: string };
+};
 
 /**
  * Extract authenticated user from request, throwing 401 if missing.
@@ -32,10 +36,10 @@ export const requireScopeCompany = (req: Request): CompanyInfo => {
 /**
  * Extract media scope from request, throwing 500 if missing.
  * @param req - Express request with optional scopeMedia property
- * @returns The media scope entity
+ * @returns The media scope entity with company relation
  * @throws HttpError 500 if scopeMedia is not set (middleware ordering issue)
  */
-export const requireScopeMedia = (req: Request): MediaInfo => {
+export const requireScopeMedia = (req: Request): MediaInfoWithCompany => {
   if (!req.scopeMedia) {
     throw new HttpError(500, "Media scope not resolved", "SCOPE_MEDIA_MISSING");
   }

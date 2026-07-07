@@ -7,6 +7,7 @@
 export type DeptResponse = {
   uid: string;
   companyUid: string;
+  companyName: string;
   deptId: number;
   name: string;
   sort: number;
@@ -17,6 +18,6 @@ export type DeptResponse = {
 export type DeptListResponse = {
   items: DeptResponse[];
   total: number;
-  page: number;
-  limit: number;
+  page?: number;
+  limit?: number;
 };

@@ -2,14 +2,22 @@ import { prisma } from "@/lib/db";
 import { createLogger } from "@paper-gen/core";
 import { HttpError } from "@/lib/http-error";
 import { throwPrismaAsHttpError } from "@/lib/db-error";
+import { DEFAULT_LIMIT } from "@paper-gen/dto";
 import type { CreateDeptRequest, UpdateDeptRequest, DeptListQuery } from "@paper-gen/dto";
 
 const logger = createLogger("DeptService");
 
+const DEPT_INCLUDE = { company: { select: { name: true } } } as const;
+
+const formatDept = (dept: { company: { name: string }; [k: string]: unknown }) => {
+  const { company, ...rest } = dept;
+  return { ...rest, companyName: company.name };
+};
+
 export class DeptService {
   getAll = async (companyUid: string, query: DeptListQuery) => {
     const { page, limit, sortBy, sortOrder, search, isUse } = query;
-    const skip = (page - 1) * limit;
+    const effectiveLimit = page ? (limit ?? DEFAULT_LIMIT) : undefined;
 
     const where = {
       companyUid,
@@ -17,34 +25,41 @@ export class DeptService {
       ...(isUse !== undefined && { isUse }),
     };
 
-    const [items, total] = await Promise.all([
-      prisma.deptInfo.findMany({
-        where,
-        orderBy: { [sortBy]: sortOrder },
-        skip,
-        take: limit,
-      }),
-      prisma.deptInfo.count({ where }),
-    ]);
+    const items = effectiveLimit
+      ? await prisma.deptInfo.findMany({
+          where,
+          orderBy: { [sortBy]: sortOrder },
+          skip: (page! - 1) * effectiveLimit,
+          take: effectiveLimit,
+          include: DEPT_INCLUDE,
+        })
+      : await prisma.deptInfo.findMany({
+          where,
+          orderBy: { [sortBy]: sortOrder },
+          include: DEPT_INCLUDE,
+        });
 
-    return { items, total };
+    const total = await prisma.deptInfo.count({ where });
+
+    return { items: items.map(formatDept), total, page, limit: effectiveLimit };
   };
 
   getByUid = async (companyUid: string, uid: string) => {
-    const dept = await prisma.deptInfo.findUnique({ where: { uid } });
+    const dept = await prisma.deptInfo.findUnique({ where: { uid }, include: DEPT_INCLUDE });
     if (!dept || dept.companyUid !== companyUid) {
       throw new HttpError(404, "Dept not found", "NOT_FOUND");
     }
-    return dept;
+    return formatDept(dept);
   };
 
   create = async (companyUid: string, dto: CreateDeptRequest) => {
     try {
       const dept = await prisma.deptInfo.create({
         data: { ...dto, companyUid },
+        include: DEPT_INCLUDE,
       });
       logger.log("Dept created", { uid: dept.uid });
-      return dept;
+      return formatDept(dept);
     } catch (error) {
       throwPrismaAsHttpError(error, { deptId: "deptId", companyUid: "companyUid" });
     }
@@ -61,9 +76,10 @@ export class DeptService {
       const dept = await prisma.deptInfo.update({
         where: { uid },
         data,
+        include: DEPT_INCLUDE,
       });
       logger.log("Dept updated", { uid });
-      return dept;
+      return formatDept(dept);
     } catch (error) {
       throwPrismaAsHttpError(error, { deptId: "deptId", companyUid: "companyUid" });
     }

@@ -3,6 +3,11 @@ import { MediaService } from "@/modules/admin/media/media.service";
 import { createMediaSchema, updateMediaSchema, mediaListQuerySchema } from "@paper-gen/dto";
 import { requireScopeCompany, requireScopeMedia } from "@/lib/request-guards";
 
+const formatScopeMedia = (media: { company: { name: string }; [k: string]: unknown }) => {
+  const { company, ...rest } = media;
+  return { ...rest, companyName: company.name };
+};
+
 /**
  * System-scoped Media controller.
  * Differs from Admin MediaController: companyUid comes from URL param
@@ -21,8 +26,8 @@ export class SystemMediaController {
     try {
       const { uid: companyUid } = requireScopeCompany(req);
       const query = mediaListQuerySchema.parse(req.query);
-      const { items, total } = await this._service.getAll(companyUid, query);
-      res.status(200).json({ ok: true, data: { items, total, page: query.page, limit: query.limit } });
+      const { items, total, page, limit } = await this._service.getAll(companyUid, query);
+      res.status(200).json({ ok: true, data: { items, total, ...(page && { page, limit }) } });
     } catch (error) {
       next(error);
     }
@@ -38,7 +43,7 @@ export class SystemMediaController {
   getByUid = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     try {
       const media = requireScopeMedia(req);
-      res.status(200).json({ ok: true, data: media });
+      res.status(200).json({ ok: true, data: formatScopeMedia(media) });
     } catch (error) {
       next(error);
     }

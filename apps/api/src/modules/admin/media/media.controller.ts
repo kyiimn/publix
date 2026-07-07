@@ -3,6 +3,11 @@ import { MediaService } from "./media.service";
 import { createMediaSchema, updateMediaSchema, mediaListQuerySchema } from "@paper-gen/dto";
 import { requireUser, requireScopeMedia } from "@/lib/request-guards";
 
+const formatScopeMedia = (media: { company: { name: string }; [k: string]: unknown }) => {
+  const { company, ...rest } = media;
+  return { ...rest, companyName: company.name };
+};
+
 export class MediaController {
   constructor(private readonly _service: MediaService) {}
 
@@ -10,8 +15,8 @@ export class MediaController {
     try {
       const { companyUid } = requireUser(req);
       const query = mediaListQuerySchema.parse(req.query);
-      const { items, total } = await this._service.getAll(companyUid, query);
-      res.status(200).json({ ok: true, data: { items, total, page: query.page, limit: query.limit } });
+      const { items, total, page, limit } = await this._service.getAll(companyUid, query);
+      res.status(200).json({ ok: true, data: { items, total, ...(page && { page, limit }) } });
     } catch (error) {
       next(error);
     }
@@ -20,7 +25,7 @@ export class MediaController {
   getByUid = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     try {
       const media = requireScopeMedia(req);
-      res.status(200).json({ ok: true, data: media });
+      res.status(200).json({ ok: true, data: formatScopeMedia(media) });
     } catch (error) {
       next(error);
     }

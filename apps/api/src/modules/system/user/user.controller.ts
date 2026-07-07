@@ -7,18 +7,18 @@ import type { UserEntity } from "@/modules/admin/user/user.types";
 const formatUser = (entity: UserEntity) => ({
   uid: entity.uid,
   deptUid: entity.deptUid,
+  companyUid: entity.companyUid,
+  companyName: entity.companyName,
+  deptName: entity.deptName,
   loginId: entity.loginId,
   name: entity.name,
   email: entity.email,
-  isUse: entity.role.isUse,
+  isAdmin: entity.isAdmin,
+  isPlanner: entity.isPlanner,
+  isEditor: entity.isEditor,
+  isUse: entity.isUse,
   createdAt: entity.createdAt.toISOString(),
   updatedAt: entity.updatedAt.toISOString(),
-  role: {
-    isAdmin: entity.role.isAdmin,
-    isPlanner: entity.role.isPlanner,
-    isEditor: entity.role.isEditor,
-    isUse: entity.role.isUse,
-  },
 });
 
 /**

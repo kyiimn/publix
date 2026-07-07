@@ -2,14 +2,22 @@ import { prisma } from "@/lib/db";
 import { createLogger } from "@paper-gen/core";
 import { HttpError } from "@/lib/http-error";
 import { throwPrismaAsHttpError } from "@/lib/db-error";
+import { DEFAULT_LIMIT } from "@paper-gen/dto";
 import type { CreateAdRegionRequest, UpdateAdRegionRequest, AdRegionListQuery } from "@paper-gen/dto";
 
 const logger = createLogger("AdRegionService");
 
+const AD_REGION_INCLUDE = { media: { select: { companyUid: true, name: true, company: { select: { name: true } } } } } as const;
+
+const formatAdRegion = (adRegion: { media: { companyUid: string; name: string; company: { name: string } }; [k: string]: unknown }) => {
+  const { media, ...rest } = adRegion;
+  return { ...rest, companyUid: media.companyUid, companyName: media.company.name, mediaName: media.name };
+};
+
 export class AdRegionService {
   getAll = async (mediaUid: string, query: AdRegionListQuery) => {
     const { page, limit, sortBy, sortOrder, search } = query;
-    const skip = (page - 1) * limit;
+    const effectiveLimit = page ? (limit ?? DEFAULT_LIMIT) : undefined;
 
     const where = {
       mediaUid,
@@ -21,34 +29,41 @@ export class AdRegionService {
       }),
     };
 
-    const [items, total] = await Promise.all([
-      prisma.adRegionInfo.findMany({
-        where,
-        orderBy: { [sortBy]: sortOrder },
-        skip,
-        take: limit,
-      }),
-      prisma.adRegionInfo.count({ where }),
-    ]);
+    const items = effectiveLimit
+      ? await prisma.adRegionInfo.findMany({
+          where,
+          orderBy: { [sortBy]: sortOrder },
+          skip: (page! - 1) * effectiveLimit,
+          take: effectiveLimit,
+          include: AD_REGION_INCLUDE,
+        })
+      : await prisma.adRegionInfo.findMany({
+          where,
+          orderBy: { [sortBy]: sortOrder },
+          include: AD_REGION_INCLUDE,
+        });
 
-    return { items, total };
+    const total = await prisma.adRegionInfo.count({ where });
+
+    return { items: items.map(formatAdRegion), total, page, limit: effectiveLimit };
   };
 
   getByUid = async (mediaUid: string, uid: string) => {
-    const entity = await prisma.adRegionInfo.findUnique({ where: { uid } });
+    const entity = await prisma.adRegionInfo.findUnique({ where: { uid }, include: AD_REGION_INCLUDE });
     if (!entity || entity.mediaUid !== mediaUid) {
       throw new HttpError(404, "AdRegion not found", "NOT_FOUND");
     }
-    return entity;
+    return formatAdRegion(entity);
   };
 
   create = async (mediaUid: string, dto: CreateAdRegionRequest) => {
     try {
       const entity = await prisma.adRegionInfo.create({
         data: { ...dto, mediaUid },
+        include: AD_REGION_INCLUDE,
       });
       logger.log("AdRegion created", { uid: entity.uid });
-      return entity;
+      return formatAdRegion(entity);
     } catch (error) {
       throwPrismaAsHttpError(error, { code: "code" });
     }
@@ -65,9 +80,10 @@ export class AdRegionService {
       const entity = await prisma.adRegionInfo.update({
         where: { uid },
         data,
+        include: AD_REGION_INCLUDE,
       });
       logger.log("AdRegion updated", { uid });
-      return entity;
+      return formatAdRegion(entity);
     } catch (error) {
       throwPrismaAsHttpError(error);
     }

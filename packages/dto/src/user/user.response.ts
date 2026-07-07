@@ -1,28 +1,26 @@
 /**
  * Response types for the user domain.
  * `password` is NEVER included in any response.
+ * Role fields are flattened at top level (no nested `role` object).
  * @module user/user.response
  */
 
-/** User role fields included in every user response. */
-export type UserRoleResponse = {
+/** Single user item — password is excluded, role fields are flattened at top level. */
+export type UserResponse = {
+  uid: string;
+  deptUid: string;
+  companyUid: string;
+  companyName: string;
+  deptName: string;
+  loginId: string;
+  name: string;
+  email: string | null;
   isAdmin: boolean;
   isPlanner: boolean;
   isEditor: boolean;
   isUse: boolean;
-};
-
-/** Single user item — password is excluded, role is nested (1:1 UserInfo:UserRole). */
-export type UserResponse = {
-  uid: string;
-  deptUid: string;
-  loginId: string;
-  name: string;
-  email: string | null;
-  isUse: boolean;
   createdAt: string; // ISO 8601
   updatedAt: string; // ISO 8601
-  role: UserRoleResponse;
 };
 
 /** List wrapper for GET / */

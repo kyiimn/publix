@@ -10,8 +10,8 @@ export class AdController {
     try {
       const { uid: mediaUid } = requireScopeMedia(req);
       const query = adListQuerySchema.parse(req.query);
-      const { items, total } = await this._service.getAll(mediaUid, query);
-      res.status(200).json({ ok: true, data: { items, total, page: query.page, limit: query.limit } });
+      const { items, total, page, limit } = await this._service.getAll(mediaUid, query);
+      res.status(200).json({ ok: true, data: { items, total, ...(page && { page, limit }) } });
     } catch (error) {
       next(error);
     }

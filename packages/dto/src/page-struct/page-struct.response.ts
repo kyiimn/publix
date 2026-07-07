@@ -7,6 +7,9 @@
 export type PageStructResponse = {
   uid: string;
   mediaUid: string;
+  companyUid: string;
+  companyName: string;
+  mediaName: string;
   name: string;
   paddingTop: number;
   paddingBottom: number;
@@ -22,6 +25,6 @@ export type PageStructResponse = {
 export type PageStructListResponse = {
   items: PageStructResponse[];
   total: number;
-  page: number;
-  limit: number;
+  page?: number;
+  limit?: number;
 };

@@ -18,6 +18,8 @@ const getSingleRole = (userRoles: { isAdmin: boolean; isPlanner: boolean; isEdit
     : { isAdmin: userRoles[0].isAdmin, isPlanner: userRoles[0].isPlanner, isEditor: userRoles[0].isEditor, isUse: userRoles[0].isUse };
 };
 
+const DEFAULT_ROLE = { isAdmin: false, isPlanner: false, isEditor: false, isUse: true } as const;
+
 export class UserService {
   getAll = async (companyUid: string, query: UserListQuery) => {
     const { page, limit, sortBy, sortOrder, search, isUse } = query;
@@ -42,20 +44,29 @@ export class UserService {
           skip: (page! - 1) * effectiveLimit,
           take: effectiveLimit,
           omit: { password: true },
-          include: { userRoles: true },
+          include: {
+            userRoles: true,
+            dept: { select: { companyUid: true, name: true, company: { select: { name: true } } } },
+          },
         })
       : await prisma.userInfo.findMany({
           where,
           orderBy: { [sortBy]: sortOrder },
           omit: { password: true },
-          include: { userRoles: true },
+          include: {
+            userRoles: true,
+            dept: { select: { companyUid: true, name: true, company: { select: { name: true } } } },
+          },
         });
 
     const total = await prisma.userInfo.count({ where });
 
-    const formatted = items.map(({ userRoles, ...userFields }) => ({
+    const formatted = items.map(({ userRoles, dept, ...userFields }) => ({
       ...userFields,
-      role: getSingleRole(userRoles) ?? { isAdmin: false, isPlanner: false, isEditor: false, isUse: true },
+      companyUid: dept.companyUid,
+      companyName: dept.company.name,
+      deptName: dept.name,
+      ...(getSingleRole(userRoles) ?? DEFAULT_ROLE),
     }));
 
     return { items: formatted as UserEntity[], total, page, limit: effectiveLimit };
@@ -66,7 +77,7 @@ export class UserService {
       where: { uid },
       omit: { password: true },
       include: {
-        dept: { select: { companyUid: true } },
+        dept: { select: { companyUid: true, name: true, company: { select: { name: true } } } },
         userRoles: true,
       },
     });
@@ -74,11 +85,14 @@ export class UserService {
       throw new HttpError(404, "User not found", "NOT_FOUND");
     }
     const { dept, userRoles, ...userFields } = user;
-    return { ...userFields, role: getSingleRole(userRoles) ?? { isAdmin: false, isPlanner: false, isEditor: false, isUse: true } };
+    return { ...userFields, companyUid: dept.companyUid, companyName: dept.company.name, deptName: dept.name, ...(getSingleRole(userRoles) ?? DEFAULT_ROLE) };
   };
 
   create = async (companyUid: string, dto: CreateUserRequest): Promise<UserEntity> => {
-    const dept = await prisma.deptInfo.findUnique({ where: { uid: dto.deptUid } });
+    const dept = await prisma.deptInfo.findUnique({
+      where: { uid: dto.deptUid },
+      include: { company: { select: { name: true } } },
+    });
     if (!dept || dept.companyUid !== companyUid) {
       throw new HttpError(422, "Dept does not belong to this company", "DEPT_SCOPE_MISMATCH");
     }
@@ -101,10 +115,10 @@ export class UserService {
         const role = await tx.userRole.create({
           data: {
             userUid: user.uid,
-            isAdmin: dto.role.isAdmin,
-            isPlanner: dto.role.isPlanner,
-            isEditor: dto.role.isEditor,
-            isUse: dto.role.isUse,
+            isAdmin: dto.isAdmin,
+            isPlanner: dto.isPlanner,
+            isEditor: dto.isEditor,
+            isUse: dto.isUse ?? true,
           },
         });
 
@@ -115,12 +129,13 @@ export class UserService {
 
       return {
         ...result.user,
-        role: {
-          isAdmin: result.role.isAdmin,
-          isPlanner: result.role.isPlanner,
-          isEditor: result.role.isEditor,
-          isUse: result.role.isUse,
-        },
+        companyUid: dept.companyUid,
+        companyName: dept.company.name,
+        deptName: dept.name,
+        isAdmin: result.role.isAdmin,
+        isPlanner: result.role.isPlanner,
+        isEditor: result.role.isEditor,
+        isUse: result.role.isUse,
       };
     } catch (error) {
       throwPrismaAsHttpError(error, { loginId: "loginId" });
@@ -131,7 +146,10 @@ export class UserService {
     await this.getByUid(companyUid, uid);
 
     if (dto.deptUid !== undefined) {
-      const dept = await prisma.deptInfo.findUnique({ where: { uid: dto.deptUid } });
+      const dept = await prisma.deptInfo.findUnique({
+        where: { uid: dto.deptUid },
+        include: { company: { select: { name: true } } },
+      });
       if (!dept || dept.companyUid !== companyUid) {
         throw new HttpError(422, "Dept does not belong to this company", "DEPT_SCOPE_MISMATCH");
       }
@@ -162,10 +180,10 @@ export class UserService {
             });
 
         const roleData = {
-          ...(dto.role?.isAdmin !== undefined && { isAdmin: dto.role.isAdmin }),
-          ...(dto.role?.isPlanner !== undefined && { isPlanner: dto.role.isPlanner }),
-          ...(dto.role?.isEditor !== undefined && { isEditor: dto.role.isEditor }),
-          ...(dto.role?.isUse !== undefined && { isUse: dto.role.isUse }),
+          ...(dto.isAdmin !== undefined && { isAdmin: dto.isAdmin }),
+          ...(dto.isPlanner !== undefined && { isPlanner: dto.isPlanner }),
+          ...(dto.isEditor !== undefined && { isEditor: dto.isEditor }),
+          ...(dto.isUse !== undefined && { isUse: dto.isUse }),
         };
 
         const role = Object.keys(roleData).length > 0
@@ -182,14 +200,20 @@ export class UserService {
 
       logger.log("User updated", { uid });
 
+      const dept = await prisma.deptInfo.findUnique({
+        where: { uid: result.user.deptUid },
+        include: { company: { select: { name: true } } },
+      });
+
       return {
         ...result.user,
-        role: {
-          isAdmin: result.role.isAdmin,
-          isPlanner: result.role.isPlanner,
-          isEditor: result.role.isEditor,
-          isUse: result.role.isUse,
-        },
+        companyUid: dept!.companyUid,
+        companyName: dept!.company.name,
+        deptName: dept!.name,
+        isAdmin: result.role.isAdmin,
+        isPlanner: result.role.isPlanner,
+        isEditor: result.role.isEditor,
+        isUse: result.role.isUse,
       };
     } catch (error) {
       throwPrismaAsHttpError(error);

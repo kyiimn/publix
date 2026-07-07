@@ -7,6 +7,9 @@
 export type HolidayResponse = {
   uid: string;
   mediaUid: string | null;
+  companyUid: string | null;
+  companyName: string | null;
+  mediaName: string | null;
   name: string;
   year: number;
   month: number;
@@ -17,6 +20,6 @@ export type HolidayResponse = {
 export type HolidayListResponse = {
   items: HolidayResponse[];
   total: number;
-  page: number;
-  limit: number;
+  page?: number;
+  limit?: number;
 };

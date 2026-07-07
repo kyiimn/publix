@@ -2,14 +2,22 @@ import { prisma } from "@/lib/db";
 import { createLogger } from "@paper-gen/core";
 import { HttpError } from "@/lib/http-error";
 import { throwPrismaAsHttpError } from "@/lib/db-error";
+import { DEFAULT_LIMIT } from "@paper-gen/dto";
 import type { CreateMediaRequest, UpdateMediaRequest, MediaListQuery } from "@paper-gen/dto";
 
 const logger = createLogger("MediaService");
 
+const MEDIA_INCLUDE = { company: { select: { name: true } } } as const;
+
+const formatMedia = (media: { company: { name: string }; [k: string]: unknown }) => {
+  const { company, ...rest } = media;
+  return { ...rest, companyName: company.name };
+};
+
 export class MediaService {
   getAll = async (companyUid: string, query: MediaListQuery) => {
     const { page, limit, sortBy, sortOrder, search, isUse } = query;
-    const skip = (page - 1) * limit;
+    const effectiveLimit = page ? (limit ?? DEFAULT_LIMIT) : undefined;
 
     const where = {
       companyUid,
@@ -17,25 +25,31 @@ export class MediaService {
       ...(isUse !== undefined && { isUse }),
     };
 
-    const [items, total] = await Promise.all([
-      prisma.mediaInfo.findMany({
-        where,
-        orderBy: { [sortBy]: sortOrder },
-        skip,
-        take: limit,
-      }),
-      prisma.mediaInfo.count({ where }),
-    ]);
+    const items = effectiveLimit
+      ? await prisma.mediaInfo.findMany({
+          where,
+          orderBy: { [sortBy]: sortOrder },
+          skip: (page! - 1) * effectiveLimit,
+          take: effectiveLimit,
+          include: MEDIA_INCLUDE,
+        })
+      : await prisma.mediaInfo.findMany({
+          where,
+          orderBy: { [sortBy]: sortOrder },
+          include: MEDIA_INCLUDE,
+        });
 
-    return { items, total };
+    const total = await prisma.mediaInfo.count({ where });
+
+    return { items: items.map(formatMedia), total, page, limit: effectiveLimit };
   };
 
   getByUid = async (companyUid: string, uid: string) => {
-    const media = await prisma.mediaInfo.findUnique({ where: { uid } });
+    const media = await prisma.mediaInfo.findUnique({ where: { uid }, include: MEDIA_INCLUDE });
     if (!media || media.companyUid !== companyUid) {
       throw new HttpError(404, "Media not found", "NOT_FOUND");
     }
-    return media;
+    return formatMedia(media);
   };
 
   create = async (companyUid: string, dto: CreateMediaRequest) => {
@@ -49,9 +63,10 @@ export class MediaService {
           isUse: dto.isUse,
           companyUid,
         },
+        include: MEDIA_INCLUDE,
       });
       logger.log("Media created", { uid: media.uid });
-      return media;
+      return formatMedia(media);
     } catch (error) {
       throwPrismaAsHttpError(error, { mediaId: "mediaId", companyUid: "companyUid" });
     }
@@ -69,9 +84,10 @@ export class MediaService {
       const media = await prisma.mediaInfo.update({
         where: { uid },
         data,
+        include: MEDIA_INCLUDE,
       });
       logger.log("Media updated", { uid });
-      return media;
+      return formatMedia(media);
     } catch (error) {
       throwPrismaAsHttpError(error);
     }

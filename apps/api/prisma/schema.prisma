@@ -14,7 +14,6 @@ model UserInfo {
   password  String   @db.VarChar(255)
   name      String   @db.VarChar(128)
   email     String?  @db.VarChar(255)
-  isUse     Boolean  @default(true) @map("is_use")
   createdAt DateTime @default(now()) @map("created_at")
   updatedAt DateTime @updatedAt @map("updated_at")
 
@@ -36,9 +35,25 @@ model UserInfo {
   pageTemplatesUpdated PageTemplate[] @relation("page_template_updated_user")
   weekPlans            WeekPlan[]     @relation("week_plan_worker")
 
-  tokens UserToken[]
+  tokens    UserToken[]
+  userRoles UserRole[]
 
   @@map("user_info")
+}
+
+model UserRole {
+  uid       String  @id @default(uuid())
+  mediaUid  String? @map("media_uid")
+  userUid   String  @unique @map("user_uid")
+  isAdmin   Boolean @default(false) @map("is_admin")
+  isPlanner Boolean @default(false) @map("is_planner")
+  isEditor  Boolean @default(false) @map("is_editor")
+  isUse     Boolean @default(true) @map("is_use")
+
+  media MediaInfo? @relation(fields: [mediaUid], references: [uid], onDelete: Cascade)
+  user  UserInfo   @relation(fields: [userUid], references: [uid], onDelete: Cascade)
+
+  @@map("user_role")
 }
 
 model UserToken {
@@ -106,6 +121,7 @@ model MediaInfo {
   pagePatterns    PagePattern[]
   pageTemplates   PageTemplate[]
   weekPlans       WeekPlan[]
+  userRoles       UserRole[]
 
   @@unique([mediaId, companyUid])
   @@map("media_info")

@@ -7,6 +7,9 @@
 export type SectionResponse = {
   uid: string;
   mediaUid: string;
+  companyUid: string;
+  companyName: string;
+  mediaName: string;
   code: string;
   name: string;
   sort: number;
@@ -17,6 +20,6 @@ export type SectionResponse = {
 export type SectionListResponse = {
   items: SectionResponse[];
   total: number;
-  page: number;
-  limit: number;
+  page?: number;
+  limit?: number;
 };

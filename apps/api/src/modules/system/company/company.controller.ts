@@ -11,13 +11,10 @@ import type { CompanyEntity } from "./company.types";
 const formatCompany = (entity: CompanyEntity) => ({
   uid: entity.uid,
   name: entity.name,
-  isUse: entity.role.isUse,
-  role: {
-    userLimit: entity.role.userLimit,
-    mediaLimit: entity.role.mediaLimit,
-    pageLimit: entity.role.pageLimit,
-    isUse: entity.role.isUse,
-  },
+  isUse: entity.isUse,
+  userLimit: entity.userLimit,
+  mediaLimit: entity.mediaLimit,
+  pageLimit: entity.pageLimit,
   createdAt: entity.createdAt.toISOString(),
   updatedAt: entity.updatedAt.toISOString(),
 });
@@ -34,9 +31,9 @@ export class CompanyController {
   getAll = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     try {
       const query = companyListQuerySchema.parse(req.query);
-      const { items, total } = await this._service.getAll(query);
+      const { items, total, page, limit } = await this._service.getAll(query);
       const formatted = items.map(formatCompany);
-      res.status(200).json({ ok: true, data: { items: formatted, total, page: query.page, limit: query.limit } });
+      res.status(200).json({ ok: true, data: { items: formatted, total, ...(page && { page, limit }) } });
     } catch (error) {
       next(error);
     }

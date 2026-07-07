@@ -50,7 +50,10 @@ export const validateSystemMediaScope = async (
     if (!companyUid) {
       throw new HttpError(403, "Company context required", "COMPANY_REQUIRED");
     }
-    const media = await prisma.mediaInfo.findUnique({ where: { uid: mediaUid } });
+    const media = await prisma.mediaInfo.findUnique({
+      where: { uid: mediaUid },
+      include: { company: { select: { name: true } } },
+    });
     if (!media || media.companyUid !== companyUid) {
       throw new HttpError(404, "Media not found", "NOT_FOUND");
     }

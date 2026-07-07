@@ -7,6 +7,9 @@
 export type AdResponse = {
   uid: string;
   mediaUid: string;
+  companyUid: string;
+  companyName: string;
+  mediaName: string;
   name: string;
   description: string | null;
   height: number;
@@ -21,6 +24,6 @@ export type AdResponse = {
 export type AdListResponse = {
   items: AdResponse[];
   total: number;
-  page: number;
-  limit: number;
+  page?: number;
+  limit?: number;
 };

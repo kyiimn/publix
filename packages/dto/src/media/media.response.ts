@@ -7,6 +7,7 @@
 export type MediaResponse = {
   uid: string;
   companyUid: string;
+  companyName: string;
   mediaId: number;
   name: string;
   pressNum: number;
@@ -18,6 +19,6 @@ export type MediaResponse = {
 export type MediaListResponse = {
   items: MediaResponse[];
   total: number;
-  page: number;
-  limit: number;
+  page?: number;
+  limit?: number;
 };

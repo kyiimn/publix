@@ -2,48 +2,63 @@ import { prisma } from "@/lib/db";
 import { createLogger } from "@paper-gen/core";
 import { HttpError } from "@/lib/http-error";
 import { throwPrismaAsHttpError } from "@/lib/db-error";
+import { DEFAULT_LIMIT } from "@paper-gen/dto";
 import type { CreateEditionRequest, UpdateEditionRequest, EditionListQuery } from "@paper-gen/dto";
 
 const logger = createLogger("EditionService");
 
+const EDITION_INCLUDE = { media: { select: { companyUid: true, name: true, company: { select: { name: true } } } } } as const;
+
+const formatEdition = (edition: { media: { companyUid: string; name: string; company: { name: string } }; [k: string]: unknown }) => {
+  const { media, ...rest } = edition;
+  return { ...rest, companyUid: media.companyUid, companyName: media.company.name, mediaName: media.name };
+};
+
 export class EditionService {
   getAll = async (mediaUid: string, query: EditionListQuery) => {
     const { page, limit, sortBy, sortOrder, search } = query;
-    const skip = (page - 1) * limit;
+    const effectiveLimit = page ? (limit ?? DEFAULT_LIMIT) : undefined;
 
     const where = {
       mediaUid,
       ...(search !== undefined && { name: { contains: search, mode: "insensitive" as const } }),
     };
 
-    const [items, total] = await Promise.all([
-      prisma.editionInfo.findMany({
-        where,
-        orderBy: { [sortBy]: sortOrder },
-        skip,
-        take: limit,
-      }),
-      prisma.editionInfo.count({ where }),
-    ]);
+    const items = effectiveLimit
+      ? await prisma.editionInfo.findMany({
+          where,
+          orderBy: { [sortBy]: sortOrder },
+          skip: (page! - 1) * effectiveLimit,
+          take: effectiveLimit,
+          include: EDITION_INCLUDE,
+        })
+      : await prisma.editionInfo.findMany({
+          where,
+          orderBy: { [sortBy]: sortOrder },
+          include: EDITION_INCLUDE,
+        });
 
-    return { items, total };
+    const total = await prisma.editionInfo.count({ where });
+
+    return { items: items.map(formatEdition), total, page, limit: effectiveLimit };
   };
 
   getByUid = async (mediaUid: string, uid: string) => {
-    const entity = await prisma.editionInfo.findUnique({ where: { uid } });
+    const entity = await prisma.editionInfo.findUnique({ where: { uid }, include: EDITION_INCLUDE });
     if (!entity || entity.mediaUid !== mediaUid) {
       throw new HttpError(404, "Edition not found", "NOT_FOUND");
     }
-    return entity;
+    return formatEdition(entity);
   };
 
   create = async (mediaUid: string, dto: CreateEditionRequest) => {
     try {
       const entity = await prisma.editionInfo.create({
         data: { ...dto, mediaUid },
+        include: EDITION_INCLUDE,
       });
       logger.log("Edition created", { uid: entity.uid });
-      return entity;
+      return formatEdition(entity);
     } catch (error) {
       throwPrismaAsHttpError(error, { id: "id" });
     }
@@ -60,9 +75,10 @@ export class EditionService {
       const entity = await prisma.editionInfo.update({
         where: { uid },
         data,
+        include: EDITION_INCLUDE,
       });
       logger.log("Edition updated", { uid });
-      return entity;
+      return formatEdition(entity);
     } catch (error) {
       throwPrismaAsHttpError(error);
     }

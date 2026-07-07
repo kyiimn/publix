@@ -1,5 +1,6 @@
 import { prisma } from "@/lib/db";
 import { createLogger } from "@paper-gen/core";
+import { DEFAULT_LIMIT } from "@paper-gen/dto";
 import type { CreateCompanyRequest, UpdateCompanyRequest, CompanyListQuery } from "@paper-gen/dto";
 import type { CompanyEntity } from "./company.types";
 
@@ -12,23 +13,28 @@ export class CompanyService {
    */
   getAll = async (query: CompanyListQuery) => {
     const { page, limit, sortBy, sortOrder, search, isUse } = query;
-    const skip = (page - 1) * limit;
+    const effectiveLimit = page ? (limit ?? DEFAULT_LIMIT) : undefined;
 
     const where = {
       ...(search !== undefined && { name: { contains: search, mode: "insensitive" as const } }),
       ...(isUse !== undefined && { companyRoles: { some: { isUse } } }),
     };
 
-    const [companies, total] = await Promise.all([
-      prisma.companyInfo.findMany({
-        where,
-        include: { companyRoles: true },
-        orderBy: { [sortBy]: sortOrder },
-        skip,
-        take: limit,
-      }),
-      prisma.companyInfo.count({ where }),
-    ]);
+    const companies = effectiveLimit
+      ? await prisma.companyInfo.findMany({
+          where,
+          include: { companyRoles: true },
+          orderBy: { [sortBy]: sortOrder },
+          skip: (page! - 1) * effectiveLimit,
+          take: effectiveLimit,
+        })
+      : await prisma.companyInfo.findMany({
+          where,
+          include: { companyRoles: true },
+          orderBy: { [sortBy]: sortOrder },
+        });
+
+    const total = await prisma.companyInfo.count({ where });
 
     const items: CompanyEntity[] = companies.map((c) => {
       const { companyRoles, ...info } = c;
@@ -40,16 +46,14 @@ export class CompanyService {
       };
       return {
         ...info,
-        role: {
-          userLimit: role.userLimit,
-          mediaLimit: role.mediaLimit,
-          pageLimit: role.pageLimit,
-          isUse: role.isUse,
-        },
+        userLimit: role.userLimit,
+        mediaLimit: role.mediaLimit,
+        pageLimit: role.pageLimit,
+        isUse: role.isUse,
       };
     });
 
-    return { items, total };
+    return { items, total, page, limit: effectiveLimit };
   };
 
   /**
@@ -74,12 +78,10 @@ export class CompanyService {
     };
     return {
       ...info,
-      role: {
-        userLimit: role.userLimit,
-        mediaLimit: role.mediaLimit,
-        pageLimit: role.pageLimit,
-        isUse: role.isUse,
-      },
+      userLimit: role.userLimit,
+      mediaLimit: role.mediaLimit,
+      pageLimit: role.pageLimit,
+      isUse: role.isUse,
     };
   };
 
@@ -112,12 +114,10 @@ export class CompanyService {
 
     return {
       ...result.company,
-      role: {
-        userLimit: result.role.userLimit,
-        mediaLimit: result.role.mediaLimit,
-        pageLimit: result.role.pageLimit,
-        isUse: result.role.isUse,
-      },
+      userLimit: result.role.userLimit,
+      mediaLimit: result.role.mediaLimit,
+      pageLimit: result.role.pageLimit,
+      isUse: result.role.isUse,
     };
   };
 
@@ -161,12 +161,10 @@ export class CompanyService {
 
     return {
       ...result.company,
-      role: {
-        userLimit: result.role.userLimit,
-        mediaLimit: result.role.mediaLimit,
-        pageLimit: result.role.pageLimit,
-        isUse: result.role.isUse,
-      },
+      userLimit: result.role.userLimit,
+      mediaLimit: result.role.mediaLimit,
+      pageLimit: result.role.pageLimit,
+      isUse: result.role.isUse,
     };
   };
 

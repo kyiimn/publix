@@ -21,8 +21,8 @@ export class SystemDeptController {
     try {
       const { uid: companyUid } = requireScopeCompany(req);
       const query = deptListQuerySchema.parse(req.query);
-      const { items, total } = await this._service.getAll(companyUid, query);
-      res.status(200).json({ ok: true, data: { items, total, page: query.page, limit: query.limit } });
+      const { items, total, page, limit } = await this._service.getAll(companyUid, query);
+      res.status(200).json({ ok: true, data: { items, total, ...(page && { page, limit }) } });
     } catch (error) {
       next(error);
     }

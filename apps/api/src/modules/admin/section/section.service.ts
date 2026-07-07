@@ -2,14 +2,22 @@ import { prisma } from "@/lib/db";
 import { createLogger } from "@paper-gen/core";
 import { HttpError } from "@/lib/http-error";
 import { throwPrismaAsHttpError } from "@/lib/db-error";
+import { DEFAULT_LIMIT } from "@paper-gen/dto";
 import type { CreateSectionRequest, UpdateSectionRequest, SectionListQuery } from "@paper-gen/dto";
 
 const logger = createLogger("SectionService");
 
+const SECTION_INCLUDE = { media: { select: { companyUid: true, name: true, company: { select: { name: true } } } } } as const;
+
+const formatSection = (section: { media: { companyUid: string; name: string; company: { name: string } }; [k: string]: unknown }) => {
+  const { media, ...rest } = section;
+  return { ...rest, companyUid: media.companyUid, companyName: media.company.name, mediaName: media.name };
+};
+
 export class SectionService {
   getAll = async (mediaUid: string, query: SectionListQuery) => {
     const { page, limit, sortBy, sortOrder, search } = query;
-    const skip = (page - 1) * limit;
+    const effectiveLimit = page ? (limit ?? DEFAULT_LIMIT) : undefined;
 
     const where = {
       mediaUid,
@@ -21,34 +29,41 @@ export class SectionService {
       }),
     };
 
-    const [items, total] = await Promise.all([
-      prisma.sectionInfo.findMany({
-        where,
-        orderBy: { [sortBy]: sortOrder },
-        skip,
-        take: limit,
-      }),
-      prisma.sectionInfo.count({ where }),
-    ]);
+    const items = effectiveLimit
+      ? await prisma.sectionInfo.findMany({
+          where,
+          orderBy: { [sortBy]: sortOrder },
+          skip: (page! - 1) * effectiveLimit,
+          take: effectiveLimit,
+          include: SECTION_INCLUDE,
+        })
+      : await prisma.sectionInfo.findMany({
+          where,
+          orderBy: { [sortBy]: sortOrder },
+          include: SECTION_INCLUDE,
+        });
 
-    return { items, total };
+    const total = await prisma.sectionInfo.count({ where });
+
+    return { items: items.map(formatSection), total, page, limit: effectiveLimit };
   };
 
   getByUid = async (mediaUid: string, uid: string) => {
-    const entity = await prisma.sectionInfo.findUnique({ where: { uid } });
+    const entity = await prisma.sectionInfo.findUnique({ where: { uid }, include: SECTION_INCLUDE });
     if (!entity || entity.mediaUid !== mediaUid) {
       throw new HttpError(404, "Section not found", "NOT_FOUND");
     }
-    return entity;
+    return formatSection(entity);
   };
 
   create = async (mediaUid: string, dto: CreateSectionRequest) => {
     try {
       const entity = await prisma.sectionInfo.create({
         data: { ...dto, mediaUid },
+        include: SECTION_INCLUDE,
       });
       logger.log("Section created", { uid: entity.uid });
-      return entity;
+      return formatSection(entity);
     } catch (error) {
       throwPrismaAsHttpError(error, { code: "code" });
     }
@@ -65,9 +80,10 @@ export class SectionService {
       const entity = await prisma.sectionInfo.update({
         where: { uid },
         data,
+        include: SECTION_INCLUDE,
       });
       logger.log("Section updated", { uid });
-      return entity;
+      return formatSection(entity);
     } catch (error) {
       throwPrismaAsHttpError(error);
     }

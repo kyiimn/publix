@@ -2,48 +2,63 @@ import { prisma } from "@/lib/db";
 import { createLogger } from "@paper-gen/core";
 import { HttpError } from "@/lib/http-error";
 import { throwPrismaAsHttpError } from "@/lib/db-error";
+import { DEFAULT_LIMIT } from "@paper-gen/dto";
 import type { CreatePageStructRequest, UpdatePageStructRequest, PageStructListQuery } from "@paper-gen/dto";
 
 const logger = createLogger("PageStructService");
 
+const PAGE_STRUCT_INCLUDE = { media: { select: { companyUid: true, name: true, company: { select: { name: true } } } } } as const;
+
+const formatPageStruct = (pageStruct: { media: { companyUid: string; name: string; company: { name: string } }; [k: string]: unknown }) => {
+  const { media, ...rest } = pageStruct;
+  return { ...rest, companyUid: media.companyUid, companyName: media.company.name, mediaName: media.name };
+};
+
 export class PageStructService {
   getAll = async (mediaUid: string, query: PageStructListQuery) => {
     const { page, limit, sortBy, sortOrder, search } = query;
-    const skip = (page - 1) * limit;
+    const effectiveLimit = page ? (limit ?? DEFAULT_LIMIT) : undefined;
 
     const where = {
       mediaUid,
       ...(search !== undefined && { name: { contains: search, mode: "insensitive" as const } }),
     };
 
-    const [items, total] = await Promise.all([
-      prisma.pageStructInfo.findMany({
-        where,
-        orderBy: { [sortBy]: sortOrder },
-        skip,
-        take: limit,
-      }),
-      prisma.pageStructInfo.count({ where }),
-    ]);
+    const items = effectiveLimit
+      ? await prisma.pageStructInfo.findMany({
+          where,
+          orderBy: { [sortBy]: sortOrder },
+          skip: (page! - 1) * effectiveLimit,
+          take: effectiveLimit,
+          include: PAGE_STRUCT_INCLUDE,
+        })
+      : await prisma.pageStructInfo.findMany({
+          where,
+          orderBy: { [sortBy]: sortOrder },
+          include: PAGE_STRUCT_INCLUDE,
+        });
 
-    return { items, total };
+    const total = await prisma.pageStructInfo.count({ where });
+
+    return { items: items.map(formatPageStruct), total, page, limit: effectiveLimit };
   };
 
   getByUid = async (mediaUid: string, uid: string) => {
-    const entity = await prisma.pageStructInfo.findUnique({ where: { uid } });
+    const entity = await prisma.pageStructInfo.findUnique({ where: { uid }, include: PAGE_STRUCT_INCLUDE });
     if (!entity || entity.mediaUid !== mediaUid) {
       throw new HttpError(404, "PageStruct not found", "NOT_FOUND");
     }
-    return entity;
+    return formatPageStruct(entity);
   };
 
   create = async (mediaUid: string, dto: CreatePageStructRequest) => {
     try {
       const entity = await prisma.pageStructInfo.create({
         data: { ...dto, mediaUid },
+        include: PAGE_STRUCT_INCLUDE,
       });
       logger.log("PageStruct created", { uid: entity.uid });
-      return entity;
+      return formatPageStruct(entity);
     } catch (error) {
       throwPrismaAsHttpError(error, { name: "name" });
     }
@@ -65,9 +80,10 @@ export class PageStructService {
       const entity = await prisma.pageStructInfo.update({
         where: { uid },
         data,
+        include: PAGE_STRUCT_INCLUDE,
       });
       logger.log("PageStruct updated", { uid });
-      return entity;
+      return formatPageStruct(entity);
     } catch (error) {
       throwPrismaAsHttpError(error);
     }
