@@ -7,3 +7,4 @@ coverage/
 
 .omo
 .codegraph
+.playwright-mcp
