@@ -31,21 +31,31 @@ const getApiOrigin = (): string => import.meta.env.VITE_API_ORIGIN || '';
 
 /**
  * Error thrown for non-OK API responses.
- * On 422, `fieldErrors` contains per-field validation messages.
+ *
+ * - On 422, `fieldErrors` contains per-field validation messages.
+ * - `code` carries the server error code (e.g. `'DUPLICATE'`, `'NOT_FOUND'`) when available.
+ *
+ * @param status  - HTTP status code
+ * @param message - Human-readable error message extracted from the server response
+ * @param fieldErrors - Per-field validation messages (422 only)
+ * @param code   - Machine-readable error code from the server, or `undefined`
  */
 export class ApiError extends Error {
   readonly status: number;
   readonly fieldErrors: Record<string, string[]>;
+  readonly code: string | undefined;
 
   constructor(
     status: number,
     message: string,
     fieldErrors: Record<string, string[]> = {},
+    code?: string,
   ) {
     super(message);
     this.name = 'ApiError';
     this.status = status;
     this.fieldErrors = fieldErrors;
+    this.code = code;
   }
 }
 
@@ -62,6 +72,33 @@ export class ApiError extends Error {
  * @param endpoint - API path relative to `/system` (e.g. `/users`)
  * @param options - Fetch options
  */
+/**
+ * Maps an ApiError to a user-facing Korean message.
+ * Uses the server-provided `code` for known error codes, falling back
+ * to a generic message with the HTTP status.
+ *
+ * @param err - The caught error (may or may not be an ApiError)
+ * @param fallback - Default message when the error is not an ApiError
+ */
+export const getErrorMessage = (err: unknown, fallback = '요청을 처리할 수 없습니다. 잠시 후 다시 시도하세요.'): string => {
+  if (!(err instanceof ApiError)) return fallback;
+
+  const { status, code } = err;
+
+  if (code === 'DUPLICATE') return '이미 존재하는 값입니다.';
+  if (code === 'NOT_FOUND') return '대상을 찾을 수 없습니다.';
+  if (code === 'DEPT_SCOPE_MISMATCH') return '소속 업체의 부서가 아닙니다.';
+  if (code === 'AUTH_REQUIRED') return '인증이 필요합니다.';
+  if (status === 403) return '접근 권한이 없습니다.';
+
+  // 422 with field errors — the dialog handles per-field display
+  if (status === 422 && Object.keys(err.fieldErrors).length > 0) {
+    return err.fieldErrors['']?.[0] || '입력값을 확인해주세요.';
+  }
+
+  return err.message || `요청을 처리할 수 없습니다. (HTTP ${status})`;
+};
+
 export const fetchApi = async <T>(
   endpoint: string,
   options?: RequestInit,
@@ -80,26 +117,34 @@ export const fetchApi = async <T>(
   }
 
   if (!response.ok) {
-    if (response.status === 422) {
-      const body: unknown = await response.json().catch(() => null);
-      if (
-        typeof body === 'object' &&
-        body !== null &&
-        'errors' in body &&
-        typeof (body as Record<string, unknown>).errors === 'object' &&
-        (body as Record<string, unknown>).errors !== null
-      ) {
-        const { message, errors } = body as {
-          ok: false;
-          message: string;
-          errors: Record<string, string[]>;
-        };
-        throw new ApiError(422, message, errors);
+    const text = await response.text().catch(() => '');
+
+    // Try to parse structured error envelope: { ok, message, code?, errors? }
+    type ErrorEnvelope = { ok?: boolean; message?: string; code?: string; errors?: Record<string, string[]> };
+    let parsed: ErrorEnvelope | null = null;
+    try {
+      parsed = JSON.parse(text) as ErrorEnvelope | null;
+    } catch {
+      // Not JSON — fall through to plain-text handling
+    }
+
+    if (parsed && typeof parsed === 'object') {
+      const message = parsed.message || `HTTP ${response.status}`;
+      const code = parsed.code;
+      const errors = parsed.errors;
+
+      if (response.status === 422 && typeof errors === 'object' && errors !== null) {
+        throw new ApiError(422, message, errors, code);
       }
+
+      throw new ApiError(response.status, message, {}, code);
+    }
+
+    // Fallback: plain text or unparseable body
+    if (response.status === 422) {
       throw new ApiError(422, 'Validation error');
     }
 
-    const text = await response.text().catch(() => '');
     throw new ApiError(response.status, text || `HTTP ${response.status}`);
   }
 

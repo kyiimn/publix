@@ -23,6 +23,7 @@ import {
 } from '@/components/ui/table';
 
 import { DataTablePagination } from './data-table-pagination';
+import { cn } from '@/lib/utils';
 
 interface DataTableProps<TData, TValue> {
   columns: ColumnDef<TData, TValue>[];
@@ -81,46 +82,46 @@ export function DataTable<TData, TValue>({
     getCoreRowModel: getCoreRowModel(),
     ...(serverSide
       ? {
-          manualPagination: true,
-          manualSorting: true,
-          manualFiltering: true,
-          pageCount: pageCount ?? -1,
-          state: {
-            sorting,
-            columnFilters,
-            columnVisibility,
-            rowSelection,
-            pagination: {
-              pageIndex: controlledPageIndex ?? 0,
-              pageSize: controlledPageSize ?? 20,
-            },
+        manualPagination: true,
+        manualSorting: true,
+        manualFiltering: true,
+        pageCount: pageCount ?? -1,
+        state: {
+          sorting,
+          columnFilters,
+          columnVisibility,
+          rowSelection,
+          pagination: {
+            pageIndex: controlledPageIndex ?? 0,
+            pageSize: controlledPageSize ?? 20,
           },
-          onPaginationChange: (updater) => {
-            const next =
-              typeof updater === 'function'
-                ? updater({
-                    pageIndex: controlledPageIndex ?? 0,
-                    pageSize: controlledPageSize ?? 20,
-                  })
-                : updater;
-            if (next.pageIndex !== (controlledPageIndex ?? 0)) {
-              onPageIndexChange?.(next.pageIndex);
-            }
-            if (next.pageSize !== (controlledPageSize ?? 20)) {
-              onPageSizeChange?.(next.pageSize);
-            }
-          },
-        }
+        },
+        onPaginationChange: (updater) => {
+          const next =
+            typeof updater === 'function'
+              ? updater({
+                pageIndex: controlledPageIndex ?? 0,
+                pageSize: controlledPageSize ?? 20,
+              })
+              : updater;
+          if (next.pageIndex !== (controlledPageIndex ?? 0)) {
+            onPageIndexChange?.(next.pageIndex);
+          }
+          if (next.pageSize !== (controlledPageSize ?? 20)) {
+            onPageSizeChange?.(next.pageSize);
+          }
+        },
+      }
       : {
-          getPaginationRowModel: getPaginationRowModel(),
-          getSortedRowModel: getSortedRowModel(),
-          state: {
-            sorting,
-            columnFilters,
-            columnVisibility,
-            rowSelection,
-          },
-        }),
+        getPaginationRowModel: getPaginationRowModel(),
+        getSortedRowModel: getSortedRowModel(),
+        state: {
+          sorting,
+          columnFilters,
+          columnVisibility,
+          rowSelection,
+        },
+      }),
     getFilteredRowModel: getFilteredRowModel(),
     onColumnVisibilityChange: setColumnVisibility,
     onRowSelectionChange: setRowSelection,
@@ -131,17 +132,17 @@ export function DataTable<TData, TValue>({
       {toolbar?.(table)}
       <div className="overflow-hidden rounded-md border">
         <Table>
-          <TableHeader>
+          <TableHeader className="bg-gray-100">
             {table.getHeaderGroups().map((headerGroup) => (
               <TableRow key={headerGroup.id}>
-                {headerGroup.headers.map((header) => (
-                  <TableHead key={header.id}>
+                {headerGroup.headers.map((header, index) => (
+                  <TableHead key={header.id} className={cn(index === 0 ? 'pl-4' : undefined, 'h-8')}>
                     {header.isPlaceholder
                       ? null
                       : flexRender(
-                          header.column.columnDef.header,
-                          header.getContext(),
-                        )}
+                        header.column.columnDef.header,
+                        header.getContext(),
+                      )}
                   </TableHead>
                 ))}
               </TableRow>
@@ -151,13 +152,13 @@ export function DataTable<TData, TValue>({
             {table.getRowModel().rows?.length ? (
               table.getRowModel().rows.map((row) => (
                 <TableRow
-                   key={row.id}
-                   data-state={row.getIsSelected() && 'selected'}
-                   className={onRowDoubleClick ? 'cursor-pointer' : undefined}
-                   onDoubleClick={onRowDoubleClick ? () => onRowDoubleClick(row.original) : undefined}
-                 >
-                  {row.getVisibleCells().map((cell) => (
-                    <TableCell key={cell.id}>
+                  key={row.id}
+                  data-state={row.getIsSelected() && 'selected'}
+                  className={onRowDoubleClick ? 'cursor-pointer' : undefined}
+                  onDoubleClick={onRowDoubleClick ? () => onRowDoubleClick(row.original) : undefined}
+                >
+                  {row.getVisibleCells().map((cell, index) => (
+                    <TableCell key={cell.id} className={index === 0 ? 'pl-4' : undefined}>
                       {flexRender(cell.column.columnDef.cell, cell.getContext())}
                     </TableCell>
                   ))}
