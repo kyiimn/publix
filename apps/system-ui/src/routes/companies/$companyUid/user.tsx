@@ -1,14 +1,14 @@
 import { createFileRoute } from '@tanstack/react-router';
-import { Text } from '@astryxdesign/core/Text';
+import { UserTable } from '../../../components/user/UserTable';
 
 /**
  * User tab route — /system/companies/$companyUid/user
- * Placeholder; full implementation comes in T7.
  */
 export const Route = createFileRoute('/companies/$companyUid/user')({
   component: UserPage,
 });
 
 function UserPage(): React.ReactElement {
-  return <Text>User management</Text>;
+  const { companyUid } = Route.useParams();
+  return <UserTable companyUid={companyUid} />;
 }

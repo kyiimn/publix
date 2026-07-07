@@ -1,0 +1,200 @@
+import { type ReactNode, useState } from 'react';
+import { Dialog, DialogHeader } from '@astryxdesign/core/Dialog';
+import { Layout, LayoutContent, LayoutFooter, HStack } from '@astryxdesign/core/Layout';
+import { FormLayout } from '@astryxdesign/core/FormLayout';
+import { TextInput } from '@astryxdesign/core/TextInput';
+import { NumberInput } from '@astryxdesign/core/NumberInput';
+import { Switch } from '@astryxdesign/core/Switch';
+import { Button } from '@astryxdesign/core/Button';
+import { fetchApi, ApiError } from '../../lib/api';
+import { createMediaSchema } from '@paper-gen/dto';
+import type { MediaResponse } from '@paper-gen/dto';
+import type { InputStatus } from '@astryxdesign/core/Field';
+
+interface MediaCreateDialogProps {
+  companyUid: string;
+  isOpen: boolean;
+  onOpenChange: (isOpen: boolean) => void;
+  onCreated: () => void;
+}
+
+export function MediaCreateDialog({
+  companyUid,
+  isOpen,
+  onOpenChange,
+  onCreated,
+}: MediaCreateDialogProps): ReactNode {
+  const [mediaId, setMediaId] = useState(0);
+  const [name, setName] = useState('');
+  const [pressNum, setPressNum] = useState(0);
+  const [serverJobTime, setServerJobTime] = useState('');
+  const [isUse, setIsUse] = useState(true);
+
+  const [isSubmitting, setIsSubmitting] = useState(false);
+  const [fieldErrors, setFieldErrors] = useState<Record<string, string[]>>({});
+  const [generalError, setGeneralError] = useState<string | null>(null);
+
+  const resetForm = (): void => {
+    setMediaId(0);
+    setName('');
+    setPressNum(0);
+    setServerJobTime('');
+    setIsUse(true);
+    setFieldErrors({});
+    setGeneralError(null);
+  };
+
+  const handleClose = (open: boolean): void => {
+    if (!open) {
+      resetForm();
+    }
+    onOpenChange(open);
+  };
+
+  const handleSubmit = async (): Promise<void> => {
+    setFieldErrors({});
+    setGeneralError(null);
+
+    const parsed = createMediaSchema.safeParse({
+      mediaId,
+      name,
+      pressNum,
+      serverJobTime: serverJobTime === '' ? null : serverJobTime,
+      isUse,
+    });
+
+    if (!parsed.success) {
+      const errors: Record<string, string[]> = {};
+      for (const issue of parsed.error.issues) {
+        const key = issue.path.join('.');
+        const existing = errors[key] ?? [];
+        existing.push(issue.message);
+        errors[key] = existing;
+      }
+      setFieldErrors(errors);
+      return;
+    }
+
+    setIsSubmitting(true);
+    try {
+      await fetchApi<MediaResponse>(`/company/${companyUid}/media`, {
+        method: 'POST',
+        body: JSON.stringify(parsed.data),
+      });
+      resetForm();
+      onOpenChange(false);
+      onCreated();
+    } catch (err) {
+      if (err instanceof ApiError && err.status === 422) {
+        setFieldErrors(err.fieldErrors);
+      } else {
+        setGeneralError(err instanceof ApiError ? err.message : '미디어 생성에 실패했습니다.');
+      }
+    } finally {
+      setIsSubmitting(false);
+    }
+  };
+
+  const statusProps = (field: string): Record<string, InputStatus> =>
+    fieldErrors[field]?.[0] ? { status: { type: 'error' as const, message: fieldErrors[field][0] } } : {};
+
+  return (
+    <Dialog isOpen={isOpen} onOpenChange={handleClose} purpose="form">
+      <Layout
+        header={<DialogHeader title="미디어 추가" onOpenChange={handleClose} />}
+        content={
+          <LayoutContent padding={4}>
+            <FormLayout>
+              <NumberInput
+                label="미디어 ID"
+                value={mediaId}
+                onChange={setMediaId}
+                min={1}
+                isIntegerOnly
+                isRequired
+                {...statusProps('mediaId')}
+              />
+              <TextInput
+                label="이름"
+                htmlName="name"
+                value={name}
+                onChange={setName}
+                isRequired
+                {...statusProps('name')}
+              />
+              <NumberInput
+                label="인쇄 횟수"
+                value={pressNum}
+                onChange={setPressNum}
+                min={0}
+                isIntegerOnly
+                {...statusProps('pressNum')}
+              />
+              <div>
+                <label
+                  htmlFor="media-serverJobTime"
+                  style={{
+                    display: 'block',
+                    fontSize: 'var(--font-size-sm)',
+                    fontWeight: 'var(--font-weight-medium)',
+                    marginBottom: 4,
+                    color: 'var(--color-text-secondary)',
+                  }}
+                >
+                  작업 시간
+                </label>
+                <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+                  <input
+                    id="media-serverJobTime"
+                    type="datetime-local"
+                    value={serverJobTime}
+                    onChange={(e) => setServerJobTime(e.target.value)}
+                    style={{
+                      padding: '8px 12px',
+                      border: '1px solid var(--color-border)',
+                      borderRadius: 'var(--radius-md, 6px)',
+                      fontSize: 'var(--font-size-md)',
+                      backgroundColor: 'var(--color-surface)',
+                      color: 'var(--color-text)',
+                      width: '100%',
+                      maxWidth: 280,
+                    }}
+                  />
+                  {serverJobTime !== '' && (
+                    <Button
+                      label="지우기"
+                      variant="secondary"
+                      size="sm"
+                      clickAction={() => setServerJobTime('')}
+                    />
+                  )}
+                </div>
+                {fieldErrors['serverJobTime']?.[0] && (
+                  <div style={{ color: 'var(--color-error)', fontSize: 'var(--font-size-sm)', marginTop: 4 }}>
+                    {fieldErrors['serverJobTime'][0]}
+                  </div>
+                )}
+              </div>
+              <Switch
+                label="사용"
+                value={isUse}
+                onChange={setIsUse}
+              />
+            </FormLayout>
+            {generalError && (
+              <div style={{ color: 'var(--color-error)', marginTop: 8 }}>{generalError}</div>
+            )}
+          </LayoutContent>
+        }
+        footer={
+          <LayoutFooter hasDivider>
+            <HStack gap={2}>
+              <Button label="취소" variant="secondary" clickAction={() => handleClose(false)} />
+              <Button label="생성" variant="primary" isLoading={isSubmitting} clickAction={handleSubmit} />
+            </HStack>
+          </LayoutFooter>
+        }
+      />
+    </Dialog>
+  );
+}
