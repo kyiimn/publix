@@ -1,17 +1,16 @@
 import { type ReactNode, useEffect, useState } from 'react';
 import { Dialog, DialogHeader } from '@astryxdesign/core/Dialog';
 import { Layout, LayoutContent, LayoutFooter, HStack } from '@astryxdesign/core/Layout';
-import { FormLayout } from '@astryxdesign/core/FormLayout';
 import { TextInput } from '@astryxdesign/core/TextInput';
 import { NumberInput } from '@astryxdesign/core/NumberInput';
 import { Switch } from '@astryxdesign/core/Switch';
 import { Button } from '@astryxdesign/core/Button';
+import { Text } from '@astryxdesign/core/Text';
 import { fetchApi, ApiError } from '../../lib/api';
 import { updateMediaSchema } from '@paper-gen/dto';
 import type { MediaResponse } from '@paper-gen/dto';
 import type { InputStatus } from '@astryxdesign/core/Field';
 
-/** Convert ISO 8601 string to datetime-local input value (YYYY-MM-DDTHH:mm). */
 function isoToDatetimeLocal(iso: string | null): string {
   if (iso === null) return '';
   return iso.slice(0, 16);
@@ -103,20 +102,26 @@ export function MediaEditDialog({
   const statusProps = (field: string): Record<string, InputStatus> =>
     fieldErrors[field]?.[0] ? { status: { type: 'error' as const, message: fieldErrors[field][0] } } : {};
 
+  const datetimeInputStatus = fieldErrors['serverJobTime']?.[0]
+    ? ({ type: 'error' as const, message: fieldErrors['serverJobTime'][0] })
+    : undefined;
+
   return (
     <Dialog isOpen={isOpen} onOpenChange={handleClose} purpose="form">
       <Layout
         header={<DialogHeader title="미디어 수정" onOpenChange={handleClose} />}
         content={
           <LayoutContent padding={4}>
-            <FormLayout>
+            <HStack gap={4}>
               <NumberInput
+                size="lg"
                 label="미디어 ID"
                 value={media.mediaId}
                 onChange={() => {}}
                 isDisabled
               />
               <TextInput
+                size="lg"
                 label="이름"
                 htmlName="name"
                 value={name}
@@ -124,6 +129,7 @@ export function MediaEditDialog({
                 {...statusProps('name')}
               />
               <NumberInput
+                size="lg"
                 label="인쇄 횟수"
                 value={pressNum}
                 onChange={setPressNum}
@@ -166,14 +172,12 @@ export function MediaEditDialog({
                       label="지우기"
                       variant="secondary"
                       size="sm"
-                      clickAction={() => setServerJobTime('')}
+                      onClick={() => setServerJobTime('')}
                     />
                   )}
                 </div>
-                {fieldErrors['serverJobTime']?.[0] && (
-                  <div style={{ color: 'var(--color-error)', fontSize: 'var(--font-size-sm)', marginTop: 4 }}>
-                    {fieldErrors['serverJobTime'][0]}
-                  </div>
+                {datetimeInputStatus && (
+                  <Text type="body" color="accent">{datetimeInputStatus.message}</Text>
                 )}
               </div>
               <Switch
@@ -181,17 +185,28 @@ export function MediaEditDialog({
                 value={isUse}
                 onChange={setIsUse}
               />
-            </FormLayout>
-            {generalError && (
-              <div style={{ color: 'var(--color-error)', marginTop: 8 }}>{generalError}</div>
-            )}
+              {generalError && (
+                <Text type="body" color="accent">{generalError}</Text>
+              )}
+            </HStack>
           </LayoutContent>
         }
         footer={
           <LayoutFooter hasDivider>
-            <HStack gap={2}>
-              <Button label="취소" variant="secondary" clickAction={() => handleClose(false)} />
-              <Button label="수정" variant="primary" isLoading={isSubmitting} clickAction={handleSubmit} />
+            <HStack gap={2} hAlign="end">
+              <Button
+                label="취소"
+                variant="secondary"
+                size="md"
+                onClick={() => handleClose(false)}
+              />
+              <Button
+                label="수정"
+                variant="primary"
+                size="md"
+                isLoading={isSubmitting}
+                onClick={handleSubmit}
+              />
             </HStack>
           </LayoutFooter>
         }

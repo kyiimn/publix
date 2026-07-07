@@ -1,11 +1,12 @@
 import { type ReactNode, useEffect, useState } from 'react';
 import { Dialog, DialogHeader } from '@astryxdesign/core/Dialog';
 import { Layout, LayoutContent, LayoutFooter, HStack } from '@astryxdesign/core/Layout';
-import { FormLayout } from '@astryxdesign/core/FormLayout';
+import { Grid } from '@astryxdesign/core/Grid';
 import { TextInput } from '@astryxdesign/core/TextInput';
 import { NumberInput } from '@astryxdesign/core/NumberInput';
 import { Switch } from '@astryxdesign/core/Switch';
 import { Button } from '@astryxdesign/core/Button';
+import { Text } from '@astryxdesign/core/Text';
 import { fetchApi, ApiError } from '../../lib/api';
 import { updateCompanySchema } from '@paper-gen/dto';
 import type { CompanyResponse } from '@paper-gen/dto';
@@ -104,8 +105,9 @@ export function CompanyEditDialog({
         header={<DialogHeader title="회사 수정" onOpenChange={handleClose} />}
         content={
           <LayoutContent padding={4}>
-            <FormLayout>
+            <HStack gap={4}>
               <TextInput
+                size="lg"
                 label="이름"
                 htmlName="name"
                 value={name}
@@ -117,23 +119,28 @@ export function CompanyEditDialog({
                 value={isUse}
                 onChange={setIsUse}
               />
+              <Grid columns={2} gap={3}>
+                <NumberInput
+                  size="lg"
+                  label="사용자 제한"
+                  value={userLimit}
+                  onChange={setUserLimit}
+                  min={0}
+                  isIntegerOnly
+                  {...statusProps('userLimit')}
+                />
+                <NumberInput
+                  size="lg"
+                  label="미디어 제한"
+                  value={mediaLimit}
+                  onChange={setMediaLimit}
+                  min={0}
+                  isIntegerOnly
+                  {...statusProps('mediaLimit')}
+                />
+              </Grid>
               <NumberInput
-                label="사용자 제한"
-                value={userLimit}
-                onChange={setUserLimit}
-                min={0}
-                isIntegerOnly
-                {...statusProps('userLimit')}
-              />
-              <NumberInput
-                label="미디어 제한"
-                value={mediaLimit}
-                onChange={setMediaLimit}
-                min={0}
-                isIntegerOnly
-                {...statusProps('mediaLimit')}
-              />
-              <NumberInput
+                size="lg"
                 label="페이지 제한"
                 value={pageLimit}
                 onChange={setPageLimit}
@@ -141,17 +148,28 @@ export function CompanyEditDialog({
                 isIntegerOnly
                 {...statusProps('pageLimit')}
               />
-            </FormLayout>
-            {generalError && (
-              <div style={{ color: 'var(--color-error)', marginTop: 8 }}>{generalError}</div>
-            )}
+              {generalError && (
+                <Text type="body" color="accent">{generalError}</Text>
+              )}
+            </HStack>
           </LayoutContent>
         }
         footer={
           <LayoutFooter hasDivider>
-            <HStack gap={2}>
-              <Button label="취소" variant="secondary" clickAction={() => handleClose(false)} />
-              <Button label="수정" variant="primary" isLoading={isSubmitting} clickAction={handleSubmit} />
+            <HStack gap={2} hAlign="end">
+              <Button
+                label="취소"
+                variant="secondary"
+                size="md"
+                onClick={() => handleClose(false)}
+              />
+              <Button
+                label="수정"
+                variant="primary"
+                size="md"
+                isLoading={isSubmitting}
+                onClick={handleSubmit}
+              />
             </HStack>
           </LayoutFooter>
         }

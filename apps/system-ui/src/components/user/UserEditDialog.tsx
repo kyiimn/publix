@@ -1,12 +1,13 @@
 import { type ReactNode, useCallback, useEffect, useState } from 'react';
 import { Dialog, DialogHeader } from '@astryxdesign/core/Dialog';
 import { Layout, LayoutContent, LayoutFooter, HStack } from '@astryxdesign/core/Layout';
-import { FormLayout } from '@astryxdesign/core/FormLayout';
+import { Grid } from '@astryxdesign/core/Grid';
 import { TextInput } from '@astryxdesign/core/TextInput';
 import { Switch } from '@astryxdesign/core/Switch';
 import { Selector } from '@astryxdesign/core/Selector';
 import type { SelectorOptionData } from '@astryxdesign/core/Selector';
 import { Button } from '@astryxdesign/core/Button';
+import { Text } from '@astryxdesign/core/Text';
 import { fetchApi, ApiError } from '../../lib/api';
 import { updateUserSchema } from '@paper-gen/dto';
 import type { UserResponse, DeptListResponse } from '@paper-gen/dto';
@@ -87,14 +88,12 @@ export function UserEditDialog({
       isUse,
     };
 
-    // email: empty string → null (clear), non-empty → validate
     if (email.trim() === '') {
       payload.email = null;
     } else {
       payload.email = email.trim();
     }
 
-    // password: blank = unchanged, only include if provided
     if (password !== '') {
       payload.password = password;
     }
@@ -141,8 +140,9 @@ export function UserEditDialog({
         header={<DialogHeader title="사용자 수정" onOpenChange={handleClose} />}
         content={
           <LayoutContent padding={4}>
-            <FormLayout>
+            <HStack gap={4}>
               <Selector
+                size="lg"
                 label="부서"
                 options={deptOptions}
                 value={deptUid}
@@ -152,6 +152,7 @@ export function UserEditDialog({
                 {...statusProps('deptUid')}
               />
               <TextInput
+                size="lg"
                 label="로그인 ID"
                 htmlName="loginId"
                 value={user.loginId}
@@ -159,6 +160,7 @@ export function UserEditDialog({
                 isDisabled
               />
               <TextInput
+                size="lg"
                 label="비밀번호"
                 htmlName="password"
                 type="password"
@@ -168,37 +170,52 @@ export function UserEditDialog({
                 isOptional
                 {...statusProps('password')}
               />
-              <TextInput
-                label="이름"
-                htmlName="name"
-                value={name}
-                onChange={setName}
-                {...statusProps('name')}
-              />
-              <TextInput
-                label="이메일"
-                htmlName="email"
-                value={email}
-                onChange={setEmail}
-                isOptional
-                {...statusProps('email')}
-              />
+              <Grid columns={2} gap={3}>
+                <TextInput
+                  size="lg"
+                  label="이름"
+                  htmlName="name"
+                  value={name}
+                  onChange={setName}
+                  {...statusProps('name')}
+                />
+                <TextInput
+                  size="lg"
+                  label="이메일"
+                  htmlName="email"
+                  value={email}
+                  onChange={setEmail}
+                  isOptional
+                  {...statusProps('email')}
+                />
+              </Grid>
               <Switch
                 label="사용"
                 value={isUse}
                 onChange={setIsUse}
               />
-            </FormLayout>
-            {generalError && (
-              <div style={{ color: 'var(--color-error)', marginTop: 8 }}>{generalError}</div>
-            )}
+              {generalError && (
+                <Text type="body" color="accent">{generalError}</Text>
+              )}
+            </HStack>
           </LayoutContent>
         }
         footer={
           <LayoutFooter hasDivider>
-            <HStack gap={2}>
-              <Button label="취소" variant="secondary" clickAction={() => handleClose(false)} />
-              <Button label="수정" variant="primary" isLoading={isSubmitting} clickAction={handleSubmit} />
+            <HStack gap={2} hAlign="end">
+              <Button
+                label="취소"
+                variant="secondary"
+                size="md"
+                onClick={() => handleClose(false)}
+              />
+              <Button
+                label="수정"
+                variant="primary"
+                size="md"
+                isLoading={isSubmitting}
+                onClick={handleSubmit}
+              />
             </HStack>
           </LayoutFooter>
         }

@@ -1,11 +1,11 @@
 import { type ReactNode, useState } from 'react';
 import { Dialog, DialogHeader } from '@astryxdesign/core/Dialog';
 import { Layout, LayoutContent, LayoutFooter, HStack } from '@astryxdesign/core/Layout';
-import { FormLayout } from '@astryxdesign/core/FormLayout';
 import { TextInput } from '@astryxdesign/core/TextInput';
 import { NumberInput } from '@astryxdesign/core/NumberInput';
 import { Switch } from '@astryxdesign/core/Switch';
 import { Button } from '@astryxdesign/core/Button';
+import { Text } from '@astryxdesign/core/Text';
 import { fetchApi, ApiError } from '../../lib/api';
 import { createDeptSchema } from '@paper-gen/dto';
 import type { DeptResponse } from '@paper-gen/dto';
@@ -101,8 +101,9 @@ export function DeptCreateDialog({
         header={<DialogHeader title="부서 추가" onOpenChange={handleClose} />}
         content={
           <LayoutContent padding={4}>
-            <FormLayout>
+            <HStack gap={4}>
               <NumberInput
+                size="lg"
                 label="부서 ID"
                 value={deptId}
                 onChange={setDeptId}
@@ -112,6 +113,7 @@ export function DeptCreateDialog({
                 {...statusProps('deptId')}
               />
               <TextInput
+                size="lg"
                 label="이름"
                 htmlName="name"
                 value={name}
@@ -120,6 +122,7 @@ export function DeptCreateDialog({
                 {...statusProps('name')}
               />
               <NumberInput
+                size="lg"
                 label="정렬"
                 value={sort}
                 onChange={setSort}
@@ -132,17 +135,28 @@ export function DeptCreateDialog({
                 value={isUse}
                 onChange={setIsUse}
               />
-            </FormLayout>
-            {generalError && (
-              <div style={{ color: 'var(--color-error)', marginTop: 8 }}>{generalError}</div>
-            )}
+              {generalError && (
+                <Text type="body" color="accent">{generalError}</Text>
+              )}
+            </HStack>
           </LayoutContent>
         }
         footer={
           <LayoutFooter hasDivider>
-            <HStack gap={2}>
-              <Button label="취소" variant="secondary" clickAction={() => handleClose(false)} />
-              <Button label="생성" variant="primary" isLoading={isSubmitting} clickAction={handleSubmit} />
+            <HStack gap={2} hAlign="end">
+              <Button
+                label="취소"
+                variant="secondary"
+                size="md"
+                onClick={() => handleClose(false)}
+              />
+              <Button
+                label="생성"
+                variant="primary"
+                size="md"
+                isLoading={isSubmitting}
+                onClick={handleSubmit}
+              />
             </HStack>
           </LayoutFooter>
         }

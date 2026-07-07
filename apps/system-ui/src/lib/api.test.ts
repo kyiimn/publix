@@ -19,6 +19,8 @@ describe('fetchApi', () => {
       }),
     );
 
+    vi.stubEnv('VITE_API_ORIGIN', '');
+
     const result = await fetchApi<typeof responseData>('/users');
     expect(result).toEqual(responseData);
     expect(fetch).toHaveBeenCalledWith('/system/users', expect.objectContaining({
