@@ -18,10 +18,19 @@ const ADMIN_ALLOWED_IPS = (process.env.ADMIN_ALLOWED_IPS ?? "127.0.0.1,::1")
   .map((s) => s.trim())
   .filter(Boolean);
 
-const TRUST_PROXY = process.env.TRUST_PROXY;
-if (TRUST_PROXY) {
-  app.set("trust proxy", TRUST_PROXY);
-  logger.log("Trust proxy enabled", { value: TRUST_PROXY });
+const TRUST_PROXY_RAW = process.env.TRUST_PROXY;
+if (TRUST_PROXY_RAW) {
+  // Express trust proxy accepts: boolean, number, IP, CIDR, or comma-separated IPs/CIDRs.
+  // env vars are always strings, so "true"/"false" must be converted to actual booleans,
+  // otherwise proxy-addr throws "invalid IP address: true".
+  const TRUST_PROXY: boolean | string =
+    TRUST_PROXY_RAW === "true" ? true :
+    TRUST_PROXY_RAW === "false" ? false :
+    TRUST_PROXY_RAW;
+  if (TRUST_PROXY) {
+    app.set("trust proxy", TRUST_PROXY);
+    logger.log("Trust proxy enabled", { value: TRUST_PROXY });
+  }
 }
 
 app.use("/auth", authRouter);
