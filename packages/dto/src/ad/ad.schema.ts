@@ -24,5 +24,14 @@ export const updateAdSchema = z.object({
   sort: z.number().int().optional(),
 });
 
+import { paginationSchema, sortOrderSchema, searchSchema } from "../shared/pagination.schema.js";
+
+export const adListQuerySchema = paginationSchema.extend({
+  sortBy: z.enum(["sort", "name", "createdAt"]).default("sort"),
+  sortOrder: sortOrderSchema.default("asc"),
+}).merge(searchSchema);
+
+export type AdListQuery = z.infer<typeof adListQuerySchema>;
+
 export type CreateAdRequest = z.infer<typeof createAdSchema>;
 export type UpdateAdRequest = z.infer<typeof updateAdSchema>;

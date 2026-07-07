@@ -21,5 +21,14 @@ export const updateEditionSchema = z.object({
   isUse: z.boolean().optional(),
 });
 
+import { paginationSchema, sortOrderSchema, searchSchema } from "../shared/pagination.schema.js";
+
+export const editionListQuerySchema = paginationSchema.extend({
+  sortBy: z.enum(["sort", "name", "id"]).default("sort"),
+  sortOrder: sortOrderSchema.default("asc"),
+}).merge(searchSchema);
+
+export type EditionListQuery = z.infer<typeof editionListQuerySchema>;
+
 export type CreateEditionRequest = z.infer<typeof createEditionSchema>;
 export type UpdateEditionRequest = z.infer<typeof updateEditionSchema>;

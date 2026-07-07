@@ -17,4 +17,6 @@ export type DeptResponse = {
 export type DeptListResponse = {
   items: DeptResponse[];
   total: number;
+  page: number;
+  limit: number;
 };

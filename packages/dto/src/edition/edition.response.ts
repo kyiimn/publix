@@ -17,4 +17,6 @@ export type EditionResponse = {
 export type EditionListResponse = {
   items: EditionResponse[];
   total: number;
+  page: number;
+  limit: number;
 };

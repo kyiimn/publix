@@ -1,22 +1,36 @@
 import { prisma } from "@/lib/db";
 import { createLogger } from "@paper-gen/core";
-import type { CreateCompanyRequest, UpdateCompanyRequest } from "@paper-gen/dto";
+import type { CreateCompanyRequest, UpdateCompanyRequest, CompanyListQuery } from "@paper-gen/dto";
 import type { CompanyEntity } from "./company.types";
 
 const logger = createLogger("CompanyService");
 
 export class CompanyService {
   /**
-   * Get all companies with their roles.
-   * @returns Array of company entities with role data
+   * Get all companies with their roles, paginated.
+   * @returns Paginated result with items and total count
    */
-  getAll = async (): Promise<CompanyEntity[]> => {
-    const companies = await prisma.companyInfo.findMany({
-      include: { companyRoles: true },
-      orderBy: { createdAt: "desc" },
-    });
+  getAll = async (query: CompanyListQuery) => {
+    const { page, limit, sortBy, sortOrder, search, isUse } = query;
+    const skip = (page - 1) * limit;
 
-    return companies.map((c) => {
+    const where = {
+      ...(search !== undefined && { name: { contains: search, mode: "insensitive" as const } }),
+      ...(isUse !== undefined && { companyRoles: { some: { isUse } } }),
+    };
+
+    const [companies, total] = await Promise.all([
+      prisma.companyInfo.findMany({
+        where,
+        include: { companyRoles: true },
+        orderBy: { [sortBy]: sortOrder },
+        skip,
+        take: limit,
+      }),
+      prisma.companyInfo.count({ where }),
+    ]);
+
+    const items: CompanyEntity[] = companies.map((c) => {
       const { companyRoles, ...info } = c;
       const role = companyRoles[0] ?? {
         userLimit: 0,
@@ -34,6 +48,8 @@ export class CompanyService {
         },
       };
     });
+
+    return { items, total };
   };
 
   /**

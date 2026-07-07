@@ -21,5 +21,14 @@ export const updateSectionSchema = z.object({
   isUse: z.boolean().optional(),
 });
 
+import { paginationSchema, sortOrderSchema, searchSchema } from "../shared/pagination.schema.js";
+
+export const sectionListQuerySchema = paginationSchema.extend({
+  sortBy: z.enum(["sort", "name", "code"]).default("sort"),
+  sortOrder: sortOrderSchema.default("asc"),
+}).merge(searchSchema);
+
+export type SectionListQuery = z.infer<typeof sectionListQuerySchema>;
+
 export type CreateSectionRequest = z.infer<typeof createSectionSchema>;
 export type UpdateSectionRequest = z.infer<typeof updateSectionSchema>;

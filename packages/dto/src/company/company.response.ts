@@ -26,4 +26,6 @@ export type CompanyResponse = {
 export type CompanyListResponse = {
   items: CompanyResponse[];
   total: number;
+  page: number;
+  limit: number;
 };

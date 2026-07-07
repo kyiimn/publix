@@ -20,4 +20,6 @@ export type UserResponse = {
 export type UserListResponse = {
   items: UserResponse[];
   total: number;
+  page: number;
+  limit: number;
 };

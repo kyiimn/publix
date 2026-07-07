@@ -1,6 +1,6 @@
 import { Request, Response, NextFunction } from "express";
 import { DeptService } from "./dept.service";
-import { createDeptSchema, updateDeptSchema, uidParamSchema } from "@paper-gen/dto";
+import { createDeptSchema, updateDeptSchema, uidParamSchema, deptListQuerySchema } from "@paper-gen/dto";
 import { requireUser } from "@/lib/request-guards";
 
 export class DeptController {
@@ -9,8 +9,9 @@ export class DeptController {
   getAll = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     try {
       const { companyUid } = requireUser(req);
-      const items = await this._service.getAll(companyUid);
-      res.status(200).json({ ok: true, data: { items, total: items.length } });
+      const query = deptListQuerySchema.parse(req.query);
+      const { items, total } = await this._service.getAll(companyUid, query);
+      res.status(200).json({ ok: true, data: { items, total, page: query.page, limit: query.limit } });
     } catch (error) {
       next(error);
     }

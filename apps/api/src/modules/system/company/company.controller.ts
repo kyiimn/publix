@@ -1,6 +1,6 @@
 import { Request, Response, NextFunction } from "express";
 import { CompanyService } from "./company.service";
-import { createCompanySchema, updateCompanySchema, companyUidParamSchema } from "@paper-gen/dto";
+import { createCompanySchema, updateCompanySchema, companyUidParamSchema, companyListQuerySchema } from "@paper-gen/dto";
 import type { CompanyEntity } from "./company.types";
 
 /**
@@ -31,13 +31,12 @@ export class CompanyController {
    * @param res - Express response
    * @param next - Express next middleware
    */
-  getAll = async (_req: Request, res: Response, next: NextFunction): Promise<void> => {
+  getAll = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     try {
-      const items = await this._service.getAll();
-      res.status(200).json({
-        ok: true,
-        data: { items: items.map(formatCompany), total: items.length },
-      });
+      const query = companyListQuerySchema.parse(req.query);
+      const { items, total } = await this._service.getAll(query);
+      const formatted = items.map(formatCompany);
+      res.status(200).json({ ok: true, data: { items: formatted, total, page: query.page, limit: query.limit } });
     } catch (error) {
       next(error);
     }

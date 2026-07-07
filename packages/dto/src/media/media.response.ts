@@ -18,4 +18,6 @@ export type MediaResponse = {
 export type MediaListResponse = {
   items: MediaResponse[];
   total: number;
+  page: number;
+  limit: number;
 };

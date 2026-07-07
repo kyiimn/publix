@@ -2,16 +2,36 @@ import { prisma } from "@/lib/db";
 import { createLogger } from "@paper-gen/core";
 import { HttpError } from "@/lib/http-error";
 import { throwPrismaAsHttpError } from "@/lib/db-error";
-import type { CreateSectionRequest, UpdateSectionRequest } from "@paper-gen/dto";
+import type { CreateSectionRequest, UpdateSectionRequest, SectionListQuery } from "@paper-gen/dto";
 
 const logger = createLogger("SectionService");
 
 export class SectionService {
-  getAll = async (mediaUid: string) => {
-    return prisma.sectionInfo.findMany({
-      where: { mediaUid },
-      orderBy: { sort: "asc" },
-    });
+  getAll = async (mediaUid: string, query: SectionListQuery) => {
+    const { page, limit, sortBy, sortOrder, search } = query;
+    const skip = (page - 1) * limit;
+
+    const where = {
+      mediaUid,
+      ...(search !== undefined && {
+        OR: [
+          { name: { contains: search, mode: "insensitive" as const } },
+          { code: { contains: search, mode: "insensitive" as const } },
+        ],
+      }),
+    };
+
+    const [items, total] = await Promise.all([
+      prisma.sectionInfo.findMany({
+        where,
+        orderBy: { [sortBy]: sortOrder },
+        skip,
+        take: limit,
+      }),
+      prisma.sectionInfo.count({ where }),
+    ]);
+
+    return { items, total };
   };
 
   getByUid = async (mediaUid: string, uid: string) => {

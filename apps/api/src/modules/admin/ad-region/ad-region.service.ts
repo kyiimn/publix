@@ -2,16 +2,36 @@ import { prisma } from "@/lib/db";
 import { createLogger } from "@paper-gen/core";
 import { HttpError } from "@/lib/http-error";
 import { throwPrismaAsHttpError } from "@/lib/db-error";
-import type { CreateAdRegionRequest, UpdateAdRegionRequest } from "@paper-gen/dto";
+import type { CreateAdRegionRequest, UpdateAdRegionRequest, AdRegionListQuery } from "@paper-gen/dto";
 
 const logger = createLogger("AdRegionService");
 
 export class AdRegionService {
-  getAll = async (mediaUid: string) => {
-    return prisma.adRegionInfo.findMany({
-      where: { mediaUid },
-      orderBy: { sort: "asc" },
-    });
+  getAll = async (mediaUid: string, query: AdRegionListQuery) => {
+    const { page, limit, sortBy, sortOrder, search } = query;
+    const skip = (page - 1) * limit;
+
+    const where = {
+      mediaUid,
+      ...(search !== undefined && {
+        OR: [
+          { name: { contains: search, mode: "insensitive" as const } },
+          { code: { contains: search, mode: "insensitive" as const } },
+        ],
+      }),
+    };
+
+    const [items, total] = await Promise.all([
+      prisma.adRegionInfo.findMany({
+        where,
+        orderBy: { [sortBy]: sortOrder },
+        skip,
+        take: limit,
+      }),
+      prisma.adRegionInfo.count({ where }),
+    ]);
+
+    return { items, total };
   };
 
   getByUid = async (mediaUid: string, uid: string) => {

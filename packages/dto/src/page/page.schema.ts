@@ -19,5 +19,14 @@ export const updatePageSchema = z.object({
   isUse: z.boolean().optional(),
 });
 
+import { paginationSchema, sortOrderSchema, searchSchema } from "../shared/pagination.schema.js";
+
+export const pageListQuerySchema = paginationSchema.extend({
+  sortBy: z.enum(["sort", "name"]).default("sort"),
+  sortOrder: sortOrderSchema.default("asc"),
+}).merge(searchSchema);
+
+export type PageListQuery = z.infer<typeof pageListQuerySchema>;
+
 export type CreatePageRequest = z.infer<typeof createPageSchema>;
 export type UpdatePageRequest = z.infer<typeof updatePageSchema>;

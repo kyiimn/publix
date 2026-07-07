@@ -3,7 +3,7 @@ import { prisma } from "@/lib/db";
 import { createLogger } from "@paper-gen/core";
 import { HttpError } from "@/lib/http-error";
 import { throwPrismaAsHttpError } from "@/lib/db-error";
-import type { CreateUserRequest, UpdateUserRequest } from "@paper-gen/dto";
+import type { CreateUserRequest, UpdateUserRequest, UserListQuery } from "@paper-gen/dto";
 import type { UserEntity } from "./user.types";
 
 const logger = createLogger("UserService");
@@ -11,13 +11,34 @@ const logger = createLogger("UserService");
 const SALT_ROUNDS = Number(process.env.PASSWORD_HASH_SALT ?? 10);
 
 export class UserService {
-  getAll = async (companyUid: string): Promise<UserEntity[]> => {
-    const users = await prisma.userInfo.findMany({
-      where: { dept: { companyUid } },
-      orderBy: { createdAt: "desc" },
-      omit: { password: true },
-    });
-    return users;
+  getAll = async (companyUid: string, query: UserListQuery) => {
+    const { page, limit, sortBy, sortOrder, search, isUse } = query;
+    const skip = (page - 1) * limit;
+
+    const where = {
+      dept: { companyUid },
+      ...(isUse !== undefined && { isUse }),
+      ...(search !== undefined && {
+        OR: [
+          { name: { contains: search, mode: "insensitive" as const } },
+          { loginId: { contains: search, mode: "insensitive" as const } },
+          { email: { contains: search, mode: "insensitive" as const } },
+        ],
+      }),
+    };
+
+    const [items, total] = await Promise.all([
+      prisma.userInfo.findMany({
+        where,
+        orderBy: { [sortBy]: sortOrder },
+        skip,
+        take: limit,
+        omit: { password: true },
+      }),
+      prisma.userInfo.count({ where }),
+    ]);
+
+    return { items, total };
   };
 
   getByUid = async (companyUid: string, uid: string): Promise<UserEntity> => {

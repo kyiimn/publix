@@ -1,6 +1,6 @@
 import { Request, Response, NextFunction } from "express";
 import { AdRegionService } from "./ad-region.service";
-import { createAdRegionSchema, updateAdRegionSchema, uidParamSchema } from "@paper-gen/dto";
+import { createAdRegionSchema, updateAdRegionSchema, uidParamSchema, adRegionListQuerySchema } from "@paper-gen/dto";
 import { requireScopeMedia } from "@/lib/request-guards";
 
 export class AdRegionController {
@@ -9,8 +9,9 @@ export class AdRegionController {
   getAll = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     try {
       const { uid: mediaUid } = requireScopeMedia(req);
-      const items = await this._service.getAll(mediaUid);
-      res.status(200).json({ ok: true, data: { items, total: items.length } });
+      const query = adRegionListQuerySchema.parse(req.query);
+      const { items, total } = await this._service.getAll(mediaUid, query);
+      res.status(200).json({ ok: true, data: { items, total, page: query.page, limit: query.limit } });
     } catch (error) {
       next(error);
     }

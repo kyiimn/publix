@@ -2,16 +2,32 @@ import { prisma } from "@/lib/db";
 import { createLogger } from "@paper-gen/core";
 import { HttpError } from "@/lib/http-error";
 import { throwPrismaAsHttpError } from "@/lib/db-error";
-import type { CreateDeptRequest, UpdateDeptRequest } from "@paper-gen/dto";
+import type { CreateDeptRequest, UpdateDeptRequest, DeptListQuery } from "@paper-gen/dto";
 
 const logger = createLogger("DeptService");
 
 export class DeptService {
-  getAll = async (companyUid: string) => {
-    return prisma.deptInfo.findMany({
-      where: { companyUid },
-      orderBy: { sort: "asc" },
-    });
+  getAll = async (companyUid: string, query: DeptListQuery) => {
+    const { page, limit, sortBy, sortOrder, search, isUse } = query;
+    const skip = (page - 1) * limit;
+
+    const where = {
+      companyUid,
+      ...(search !== undefined && { name: { contains: search, mode: "insensitive" as const } }),
+      ...(isUse !== undefined && { isUse }),
+    };
+
+    const [items, total] = await Promise.all([
+      prisma.deptInfo.findMany({
+        where,
+        orderBy: { [sortBy]: sortOrder },
+        skip,
+        take: limit,
+      }),
+      prisma.deptInfo.count({ where }),
+    ]);
+
+    return { items, total };
   };
 
   getByUid = async (companyUid: string, uid: string) => {

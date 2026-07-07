@@ -1,6 +1,6 @@
 import { Request, Response, NextFunction } from "express";
 import { PageStructService } from "./page-struct.service";
-import { createPageStructSchema, updatePageStructSchema, uidParamSchema } from "@paper-gen/dto";
+import { createPageStructSchema, updatePageStructSchema, uidParamSchema, pageStructListQuerySchema } from "@paper-gen/dto";
 import { requireScopeMedia } from "@/lib/request-guards";
 
 export class PageStructController {
@@ -9,8 +9,9 @@ export class PageStructController {
   getAll = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     try {
       const { uid: mediaUid } = requireScopeMedia(req);
-      const items = await this._service.getAll(mediaUid);
-      res.status(200).json({ ok: true, data: { items, total: items.length } });
+      const query = pageStructListQuerySchema.parse(req.query);
+      const { items, total } = await this._service.getAll(mediaUid, query);
+      res.status(200).json({ ok: true, data: { items, total, page: query.page, limit: query.limit } });
     } catch (error) {
       next(error);
     }

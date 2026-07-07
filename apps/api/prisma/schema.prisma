@@ -74,7 +74,7 @@ model CompanyRole {
   pageLimit  Int
   isUse      Boolean @default(true)
 
-  company CompanyInfo @relation(fields: [companyUid], references: [uid])
+  company CompanyInfo @relation(fields: [companyUid], references: [uid], onDelete: Cascade)
 
   @@unique([companyUid])
   @@map("company_role")

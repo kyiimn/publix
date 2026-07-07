@@ -26,5 +26,15 @@ export const updateUserSchema = z.object({
   isUse: z.boolean().optional(),
 });
 
+import { paginationSchema, sortOrderSchema, searchSchema } from "../shared/pagination.schema.js";
+
+export const userListQuerySchema = paginationSchema.extend({
+  sortBy: z.enum(["name", "loginId", "createdAt"]).default("createdAt"),
+  sortOrder: sortOrderSchema.default("desc"),
+  isUse: z.coerce.boolean().optional(),
+}).merge(searchSchema);
+
+export type UserListQuery = z.infer<typeof userListQuerySchema>;
+
 export type CreateUserRequest = z.infer<typeof createUserSchema>;
 export type UpdateUserRequest = z.infer<typeof updateUserSchema>;

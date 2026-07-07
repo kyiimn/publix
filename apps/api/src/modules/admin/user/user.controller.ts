@@ -1,6 +1,6 @@
 import { Request, Response, NextFunction } from "express";
 import { UserService } from "./user.service";
-import { createUserSchema, updateUserSchema, uidParamSchema } from "@paper-gen/dto";
+import { createUserSchema, updateUserSchema, uidParamSchema, userListQuerySchema } from "@paper-gen/dto";
 import { requireUser } from "@/lib/request-guards";
 
 export class UserController {
@@ -9,8 +9,9 @@ export class UserController {
   getAll = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     try {
       const { companyUid } = requireUser(req);
-      const items = await this._service.getAll(companyUid);
-      res.status(200).json({ ok: true, data: { items, total: items.length } });
+      const query = userListQuerySchema.parse(req.query);
+      const { items, total } = await this._service.getAll(companyUid, query);
+      res.status(200).json({ ok: true, data: { items, total, page: query.page, limit: query.limit } });
     } catch (error) {
       next(error);
     }

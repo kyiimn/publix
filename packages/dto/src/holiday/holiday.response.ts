@@ -17,4 +17,6 @@ export type HolidayResponse = {
 export type HolidayListResponse = {
   items: HolidayResponse[];
   total: number;
+  page: number;
+  limit: number;
 };

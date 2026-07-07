@@ -2,16 +2,31 @@ import { prisma } from "@/lib/db";
 import { createLogger } from "@paper-gen/core";
 import { HttpError } from "@/lib/http-error";
 import { throwPrismaAsHttpError } from "@/lib/db-error";
-import type { CreateEditionRequest, UpdateEditionRequest } from "@paper-gen/dto";
+import type { CreateEditionRequest, UpdateEditionRequest, EditionListQuery } from "@paper-gen/dto";
 
 const logger = createLogger("EditionService");
 
 export class EditionService {
-  getAll = async (mediaUid: string) => {
-    return prisma.editionInfo.findMany({
-      where: { mediaUid },
-      orderBy: { sort: "asc" },
-    });
+  getAll = async (mediaUid: string, query: EditionListQuery) => {
+    const { page, limit, sortBy, sortOrder, search } = query;
+    const skip = (page - 1) * limit;
+
+    const where = {
+      mediaUid,
+      ...(search !== undefined && { name: { contains: search, mode: "insensitive" as const } }),
+    };
+
+    const [items, total] = await Promise.all([
+      prisma.editionInfo.findMany({
+        where,
+        orderBy: { [sortBy]: sortOrder },
+        skip,
+        take: limit,
+      }),
+      prisma.editionInfo.count({ where }),
+    ]);
+
+    return { items, total };
   };
 
   getByUid = async (mediaUid: string, uid: string) => {

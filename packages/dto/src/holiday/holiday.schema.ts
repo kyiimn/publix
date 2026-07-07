@@ -21,5 +21,14 @@ export const updateHolidaySchema = z.object({
   day: z.number().int().min(1).max(31).optional(),
 });
 
+import { paginationSchema, sortOrderSchema, searchSchema } from "../shared/pagination.schema.js";
+
+export const holidayListQuerySchema = paginationSchema.extend({
+  sortBy: z.enum(["year", "month", "day", "name"]).default("year"),
+  sortOrder: sortOrderSchema.default("asc"),
+}).merge(searchSchema);
+
+export type HolidayListQuery = z.infer<typeof holidayListQuerySchema>;
+
 export type CreateHolidayRequest = z.infer<typeof createHolidaySchema>;
 export type UpdateHolidayRequest = z.infer<typeof updateHolidaySchema>;

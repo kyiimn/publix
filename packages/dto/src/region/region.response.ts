@@ -17,4 +17,6 @@ export type RegionResponse = {
 export type RegionListResponse = {
   items: RegionResponse[];
   total: number;
+  page: number;
+  limit: number;
 };

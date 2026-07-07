@@ -2,16 +2,31 @@ import { prisma } from "@/lib/db";
 import { createLogger } from "@paper-gen/core";
 import { HttpError } from "@/lib/http-error";
 import { throwPrismaAsHttpError } from "@/lib/db-error";
-import type { CreatePageRequest, UpdatePageRequest } from "@paper-gen/dto";
+import type { CreatePageRequest, UpdatePageRequest, PageListQuery } from "@paper-gen/dto";
 
 const logger = createLogger("PageService");
 
 export class PageService {
-  getAll = async (mediaUid: string) => {
-    return prisma.pageInfo.findMany({
-      where: { mediaUid },
-      orderBy: { sort: "asc" },
-    });
+  getAll = async (mediaUid: string, query: PageListQuery) => {
+    const { page, limit, sortBy, sortOrder, search } = query;
+    const skip = (page - 1) * limit;
+
+    const where = {
+      mediaUid,
+      ...(search !== undefined && { name: { contains: search, mode: "insensitive" as const } }),
+    };
+
+    const [items, total] = await Promise.all([
+      prisma.pageInfo.findMany({
+        where,
+        orderBy: { [sortBy]: sortOrder },
+        skip,
+        take: limit,
+      }),
+      prisma.pageInfo.count({ where }),
+    ]);
+
+    return { items, total };
   };
 
   getByUid = async (mediaUid: string, uid: string) => {

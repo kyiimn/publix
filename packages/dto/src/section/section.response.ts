@@ -17,4 +17,6 @@ export type SectionResponse = {
 export type SectionListResponse = {
   items: SectionResponse[];
   total: number;
+  page: number;
+  limit: number;
 };

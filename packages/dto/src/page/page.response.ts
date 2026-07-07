@@ -16,4 +16,6 @@ export type PageResponse = {
 export type PageListResponse = {
   items: PageResponse[];
   total: number;
+  page: number;
+  limit: number;
 };

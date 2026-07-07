@@ -17,4 +17,6 @@ export type AdRegionResponse = {
 export type AdRegionListResponse = {
   items: AdRegionResponse[];
   total: number;
+  page: number;
+  limit: number;
 };

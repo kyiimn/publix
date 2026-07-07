@@ -39,6 +39,16 @@ export const companyUidParamSchema = z.object({
 
 // ── Inferred types ────────────────────────────────────────────────────
 
+import { paginationSchema, sortOrderSchema, searchSchema } from "../shared/pagination.schema.js";
+
+export const companyListQuerySchema = paginationSchema.extend({
+  sortBy: z.enum(["name", "createdAt"]).default("createdAt"),
+  sortOrder: sortOrderSchema.default("desc"),
+  isUse: z.coerce.boolean().optional(),
+}).merge(searchSchema);
+
+export type CompanyListQuery = z.infer<typeof companyListQuerySchema>;
+
 export type CreateCompanyRequest = z.infer<typeof createCompanySchema>;
 export type UpdateCompanyRequest = z.infer<typeof updateCompanySchema>;
 export type CompanyUidParam = z.infer<typeof companyUidParamSchema>;

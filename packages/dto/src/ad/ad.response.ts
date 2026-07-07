@@ -21,4 +21,6 @@ export type AdResponse = {
 export type AdListResponse = {
   items: AdResponse[];
   total: number;
+  page: number;
+  limit: number;
 };

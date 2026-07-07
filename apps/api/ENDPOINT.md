@@ -39,6 +39,48 @@ Delete endpoints return `204 No Content` with empty body on success.
 | `companyUid` | `uuid` | Company UID — resolved to `req.scopeCompany` by middleware |
 | `mediaUid`   | `uuid` | Media UID — resolved to `req.scopeMedia` by middleware |
 
+### Common Query Parameters (List Endpoints)
+
+All `GET` list endpoints support pagination, sorting, and search via query parameters.
+
+| Parameter   | Type     | Required | Default           | Description                                        |
+|-------------|----------|----------|-------------------|----------------------------------------------------|
+| `page`      | `int`    | no       | `1`               | Page number (1-based)                              |
+| `limit`     | `int`    | no       | `20`              | Items per page (1–100)                             |
+| `sortBy`    | `string` | no       | *(varies)*        | Sort field — see each endpoint for allowed values |
+| `sortOrder` | `string` | no       | *(varies)*        | `asc` or `desc`                                    |
+| `search`    | `string` | no       | —                 | Case-insensitive partial match on searchable fields |
+| `isUse`     | `boolean`| no       | —                 | Filter by active/inactive status (see table below) |
+
+**List response envelope** (all list endpoints):
+
+```json
+{
+  "ok": true,
+  "data": {
+    "items": [ ... ],
+    "total": 100,
+    "page": 1,
+    "limit": 20
+  }
+}
+```
+
+| Endpoint           | `sortBy` values                    | Default `sortBy` / `sortOrder` | Searchable fields        |
+|--------------------|------------------------------------|---------------------------------|--------------------------|
+| Company            | `name`, `createdAt`               | `createdAt` desc               | `name`                   | `isUse` (via role)       |
+| Department         | `sort`, `name`, `deptId`, `createdAt` | `sort` asc                 | `name`                   | `isUse`                  |
+| User               | `name`, `loginId`, `createdAt`    | `createdAt` desc               | `name`, `loginId`, `email` | `isUse`               |
+| Media              | `mediaId`, `name`, `createdAt`    | `mediaId` asc                   | `name`                   | `isUse`                  |
+| Ad                 | `sort`, `name`, `createdAt`        | `sort` asc                     | `name`                   |
+| Ad Region          | `sort`, `name`, `code`             | `sort` asc                     | `name`, `code`           |
+| Region             | `sort`, `name`, `code`             | `sort` asc                     | `name`, `code`           |
+| Page               | `sort`, `name`                     | `sort` asc                     | `name`                   |
+| Edition            | `sort`, `name`, `id`               | `sort` asc                     | `name`                   |
+| Section            | `sort`, `name`, `code`             | `sort` asc                     | `name`, `code`           |
+| Page Struct        | `sort`, `name`                     | `sort` asc                     | `name`                   |
+| Holiday            | `year`, `month`, `day`, `name`    | `year` asc                     | `name`                   |
+
 ### Middleware Quick Reference
 
 | Middleware                      | Scope  | Purpose                                                |
@@ -173,7 +215,18 @@ Middleware: `authenticate` → `requireCompanyScope`
 
 #### `GET /admin/dept`
 
-List all departments for the authenticated user's company.
+List departments for the authenticated user's company. Supports pagination, sorting, and search.
+
+**Query Parameters**
+
+| Parameter   | Type      | Required | Default | Description                              |
+|-------------|-----------|----------|---------|------------------------------------------|
+| `page`      | `int`     | no       | `1`     | Page number (1-based)                    |
+| `limit`     | `int`     | no       | `20`    | Items per page (1–100)                   |
+| `sortBy`    | `string`  | no       | `sort`  | `sort`, `name`, `deptId`, `createdAt`   |
+| `sortOrder` | `string`  | no       | `asc`   | `asc` or `desc`                          |
+| `search`    | `string`  | no       | —       | Case-insensitive partial match on `name` |
+| `isUse`     | `boolean` | no       | —       | Filter by active/inactive status         |
 
 **Response** `200`
 
@@ -181,8 +234,10 @@ List all departments for the authenticated user's company.
 {
   "ok": true,
   "data": {
-    "items": [ { "uid": "...", "deptId": 1, "name": "...", "sort": 0, "isUse": true } ],
-    "total": 1
+    "items": [ { "uid": "...", "companyUid": "...", "deptId": 1, "name": "...", "sort": 0, "isUse": true } ],
+    "total": 1,
+    "page": 1,
+    "limit": 20
   }
 }
 ```
@@ -235,7 +290,18 @@ Middleware: `authenticate` → `requireCompanyScope`
 
 #### `GET /admin/user`
 
-List all users for the authenticated user's company.
+List users for the authenticated user's company. Supports pagination, sorting, and search.
+
+**Query Parameters**
+
+| Parameter   | Type      | Required | Default       | Description                                    |
+|-------------|-----------|----------|---------------|------------------------------------------------|
+| `page`      | `int`     | no       | `1`           | Page number (1-based)                          |
+| `limit`     | `int`     | no       | `20`          | Items per page (1–100)                         |
+| `sortBy`    | `string`  | no       | `createdAt`   | `name`, `loginId`, `createdAt`                 |
+| `sortOrder` | `string`  | no       | `desc`        | `asc` or `desc`                                |
+| `search`    | `string`  | no       | —             | Case-insensitive partial match on `name`, `loginId`, `email` |
+| `isUse`     | `boolean` | no       | —             | Filter by active/inactive status               |
 
 #### `GET /admin/user/:uid`
 
@@ -291,7 +357,18 @@ Middleware: `authenticate` → `requireCompanyScope` (list/create) or `validateM
 
 #### `GET /admin/media`
 
-List all media for the authenticated user's company.
+List media for the authenticated user's company. Supports pagination, sorting, and search.
+
+**Query Parameters**
+
+| Parameter   | Type      | Required | Default    | Description                              |
+|-------------|-----------|----------|------------|------------------------------------------|
+| `page`      | `int`     | no       | `1`        | Page number (1-based)                    |
+| `limit`     | `int`     | no       | `20`       | Items per page (1–100)                   |
+| `sortBy`    | `string`  | no       | `mediaId`  | `mediaId`, `name`, `createdAt`          |
+| `sortOrder` | `string`  | no       | `asc`      | `asc` or `desc`                          |
+| `search`    | `string`  | no       | —          | Case-insensitive partial match on `name` |
+| `isUse`     | `boolean` | no       | —          | Filter by active/inactive status         |
 
 #### `POST /admin/media`
 
@@ -342,7 +419,8 @@ All media sub-resources follow the same pattern:
 - Base path: `/admin/media/:mediaUid/{sub-resource}`
 - Middleware: `authenticate` → `validateMediaScope`
 - Scope: `mediaUid` validated and `req.scopeMedia` set by middleware
-- CRUD: GET list, GET by uid, POST create, PATCH update, DELETE
+- CRUD: GET list (paginated), GET by uid, POST create, PATCH update, DELETE
+- All GET list endpoints support `page`, `limit`, `sortBy`, `sortOrder`, and `search` query parameters
 
 ---
 
@@ -561,7 +639,18 @@ No scope middleware — system admin can access any company.
 
 #### `GET /system/company`
 
-List all companies with their roles.
+List all companies with their roles. Supports pagination, sorting, and search.
+
+**Query Parameters**
+
+| Parameter   | Type      | Required | Default       | Description                              |
+|-------------|-----------|----------|---------------|------------------------------------------|
+| `page`      | `int`     | no       | `1`           | Page number (1-based)                    |
+| `limit`     | `int`     | no       | `20`          | Items per page (1–100)                   |
+| `sortBy`    | `string`  | no       | `createdAt`  | `name`, `createdAt`                     |
+| `sortOrder` | `string`  | no       | `desc`        | `asc` or `desc`                          |
+| `search`    | `string`  | no       | —             | Case-insensitive partial match on `name` |
+| `isUse`     | `boolean` | no       | —             | Filter by active/inactive status (via role) |
 
 **Response** `200`
 
@@ -579,7 +668,9 @@ List all companies with their roles.
         "updatedAt": "..."
       }
     ],
-    "total": 1
+    "total": 1,
+    "page": 1,
+    "limit": 20
   }
 }
 ```
@@ -635,7 +726,7 @@ Middleware: `validateSystemCompanyScope`
 
 `companyUid` comes from URL param (not JWT). Validated and set on `req.scopeCompany`.
 
-CRUD identical to Admin Department — same schemas, same response shapes.
+CRUD identical to Admin Department — same schemas, same response shapes. List endpoint supports pagination with `page`, `limit`, `sortBy` (`sort`, `name`, `deptId`, `createdAt`), `sortOrder`, and `search` on `name`.
 
 | Method   | Path                                              | Description          |
 |----------|---------------------------------------------------|----------------------|
@@ -652,7 +743,7 @@ CRUD identical to Admin Department — same schemas, same response shapes.
 Base path: `/system/company/:companyUid/user`
 Middleware: `validateSystemCompanyScope`
 
-CRUD identical to Admin User — same schemas, same response shapes.
+CRUD identical to Admin User — same schemas, same response shapes. List endpoint supports pagination with `page`, `limit`, `sortBy` (`name`, `loginId`, `createdAt`), `sortOrder`, and `search` on `name`, `loginId`, `email`.
 
 | Method   | Path                                              | Description          |
 |----------|---------------------------------------------------|----------------------|
@@ -669,7 +760,7 @@ CRUD identical to Admin User — same schemas, same response shapes.
 Base path: `/system/company/:companyUid/media`
 Middleware: `validateSystemCompanyScope` (list/create), `validateSystemCompanyScope` + `validateSystemMediaScope` (single item)
 
-CRUD identical to Admin Media — same schemas, same response shapes.
+CRUD identical to Admin Media — same schemas, same response shapes. List endpoint supports pagination with `page`, `limit`, `sortBy` (`mediaId`, `name`, `createdAt`), `sortOrder`, and `search` on `name`.
 
 | Method   | Path                                                        | Description          |
 |----------|-------------------------------------------------------------|----------------------|

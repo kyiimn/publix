@@ -23,5 +23,15 @@ export const updateMediaSchema = z.object({
   isUse: z.boolean().optional(),
 });
 
+import { paginationSchema, sortOrderSchema, searchSchema } from "../shared/pagination.schema.js";
+
+export const mediaListQuerySchema = paginationSchema.extend({
+  sortBy: z.enum(["mediaId", "name", "createdAt"]).default("mediaId"),
+  sortOrder: sortOrderSchema.default("asc"),
+  isUse: z.coerce.boolean().optional(),
+}).merge(searchSchema);
+
+export type MediaListQuery = z.infer<typeof mediaListQuerySchema>;
+
 export type CreateMediaRequest = z.infer<typeof createMediaSchema>;
 export type UpdateMediaRequest = z.infer<typeof updateMediaSchema>;

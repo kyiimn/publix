@@ -3,6 +3,7 @@
 
 // ── Shared ──────────────────────────────────────────────────────────
 export * from "./shared/scope.schema.js";
+export * from "./shared/pagination.schema.js";
 
 // ── Company ─────────────────────────────────────────────────────────
 export * from "./company/company.schema.js";

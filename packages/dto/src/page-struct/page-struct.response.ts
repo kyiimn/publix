@@ -22,4 +22,6 @@ export type PageStructResponse = {
 export type PageStructListResponse = {
   items: PageStructResponse[];
   total: number;
+  page: number;
+  limit: number;
 };
