@@ -24,8 +24,7 @@ system-ui/
 │   │   └── settings.tsx       # /system/settings
 │   ├── hooks/
 │   ├── lib/
-│   │   ├── api.ts             # API client (bigintFetch wrapper)
-│   │   └── bigint-fetch.ts    # BigInt-safe fetch utility
+│   │   └── api.ts             # API client (fetchApi + ApiError)
 │   ├── stores/
 │   └── types/
 │       └── index.ts            # Re-exports from @paper-gen/dto
@@ -57,7 +56,7 @@ User action
   → TanStack Router (file-based routes)
     → Route loader (data fetching)
       → API client (src/lib/api.ts)
-        → Backend (/system/api)
+        → Backend (VITE_API_ORIGIN || same-origin)
     → Component renders with loader data
       → Astryx UI components
         → State update (stores / forms)
@@ -115,7 +114,6 @@ const handleSubmit = (e: React.FormEvent): void => { /* ... */ };
 |---------|---------|--------|
 | Logger | `@paper-gen/core` | `import { createLogger, logger } from '@paper-gen/core'` |
 | DTO / Schemas | `@paper-gen/dto` | `import { UserSchema, type IUserResponse } from '@paper-gen/dto'` |
-| BigInt JSON | `@paper-gen/core` | `import { bigintJson } from '@paper-gen/core'` |
 
 ---
 
