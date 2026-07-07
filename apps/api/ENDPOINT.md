@@ -22,8 +22,11 @@ All endpoints return a consistent envelope:
 // Success
 { "ok": true, "data": { ... } }
 
-// Error
+// Error (generic)
 { "ok": false, "message": "Error description" }
+
+// Error (with machine-readable code)
+{ "ok": false, "message": "Error description", "code": "ERROR_CODE" }
 
 // Validation error (422)
 { "ok": false, "message": "Validation error", "errors": { ... } }
@@ -43,16 +46,28 @@ Delete endpoints return `204 No Content` with empty body on success.
 
 All `GET` list endpoints support pagination, sorting, and search via query parameters.
 
-| Parameter   | Type     | Required | Default           | Description                                        |
-|-------------|----------|----------|-------------------|----------------------------------------------------|
-| `page`      | `int`    | no       | `1`               | Page number (1-based)                              |
-| `limit`     | `int`    | no       | `20`              | Items per page (1–100)                             |
-| `sortBy`    | `string` | no       | *(varies)*        | Sort field — see each endpoint for allowed values |
-| `sortOrder` | `string` | no       | *(varies)*        | `asc` or `desc`                                    |
-| `search`    | `string` | no       | —                 | Case-insensitive partial match on searchable fields |
-| `isUse`     | `boolean`| no       | —                 | Filter by active/inactive status (see table below) |
+| Parameter   | Type      | Required | Default    | Description                                        |
+|-------------|----------|----------|------------|----------------------------------------------------|
+| `page`      | `int`    | no       | —          | Page number (1-based). Omit to return all rows.   |
+| `limit`     | `int`    | no       | `20`†      | Items per page (1–100). Only used when `page` is present. |
+| `sortBy`    | `string` | no       | *(varies)* | Sort field — see each endpoint for allowed values  |
+| `sortOrder` | `string` | no       | *(varies)* | `asc` or `desc`                                    |
+| `search`    | `string` | no       | —          | Case-insensitive partial match on searchable fields |
+| `isUse`     | `boolean`| no       | —          | Filter by active/inactive status (see table below) |
 
-**List response envelope** (all list endpoints):
+† `limit` defaults to `20` when `page` is provided but `limit` is omitted. When `page` is omitted, `limit` is ignored and all matching rows are returned.
+
+**Pagination behavior:**
+
+| Query string                  | Behavior                                         |
+|-------------------------------|--------------------------------------------------|
+| *(no parameters)*             | Return all rows, sorted by default field          |
+| `?page=1`                    | Return first 20 rows (default `limit`)           |
+| `?page=2&limit=50`           | Return rows 51–100                               |
+| `?search=abc`                | Return all matching rows, sorted by default field |
+| `?search=abc&page=1`        | Return first 20 matching rows                     |
+
+**List response envelope** — paginated:
 
 ```json
 {
@@ -62,6 +77,18 @@ All `GET` list endpoints support pagination, sorting, and search via query param
     "total": 100,
     "page": 1,
     "limit": 20
+  }
+}
+```
+
+**List response envelope** — all rows (no pagination):
+
+```json
+{
+  "ok": true,
+  "data": {
+    "items": [ ... ],
+    "total": 100
   }
 }
 ```
@@ -221,23 +248,37 @@ List departments for the authenticated user's company. Supports pagination, sort
 
 | Parameter   | Type      | Required | Default | Description                              |
 |-------------|-----------|----------|---------|------------------------------------------|
-| `page`      | `int`     | no       | `1`     | Page number (1-based)                    |
-| `limit`     | `int`     | no       | `20`    | Items per page (1–100)                   |
+| `page`      | `int`     | no       | —       | Page number (1-based). Omit for all rows. |
+| `limit`     | `int`     | no       | `20`†   | Items per page (1–100). Requires `page`.  |
 | `sortBy`    | `string`  | no       | `sort`  | `sort`, `name`, `deptId`, `createdAt`   |
 | `sortOrder` | `string`  | no       | `asc`   | `asc` or `desc`                          |
 | `search`    | `string`  | no       | —       | Case-insensitive partial match on `name` |
 | `isUse`     | `boolean` | no       | —       | Filter by active/inactive status         |
 
-**Response** `200`
+† Default applies only when `page` is provided.
+
+**Response** `200` — paginated (`page` provided)
 
 ```json
 {
   "ok": true,
   "data": {
-    "items": [ { "uid": "...", "companyUid": "...", "deptId": 1, "name": "...", "sort": 0, "isUse": true } ],
+    "items": [ { "uid": "...", "companyUid": "...", "companyName": "...", "deptId": 1, "name": "...", "sort": 0, "isUse": true } ],
     "total": 1,
     "page": 1,
     "limit": 20
+  }
+}
+```
+
+**Response** `200` — all rows (`page` omitted)
+
+```json
+{
+  "ok": true,
+  "data": {
+    "items": [ { "uid": "...", "companyUid": "...", "companyName": "...", "deptId": 1, "name": "...", "sort": 0, "isUse": true } ],
+    "total": 1
   }
 }
 ```
@@ -294,14 +335,16 @@ List users for the authenticated user's company. Supports pagination, sorting, a
 
 **Query Parameters**
 
-| Parameter   | Type      | Required | Default       | Description                                    |
-|-------------|-----------|----------|---------------|------------------------------------------------|
-| `page`      | `int`     | no       | `1`           | Page number (1-based)                          |
-| `limit`     | `int`     | no       | `20`          | Items per page (1–100)                         |
-| `sortBy`    | `string`  | no       | `createdAt`   | `name`, `loginId`, `createdAt`                 |
-| `sortOrder` | `string`  | no       | `desc`        | `asc` or `desc`                                |
-| `search`    | `string`  | no       | —             | Case-insensitive partial match on `name`, `loginId`, `email` |
-| `isUse`     | `boolean` | no       | —             | Filter by active/inactive status               |
+| Parameter   | Type      | Required | Default     | Description                                    |
+|-------------|-----------|----------|-------------|------------------------------------------------|
+| `page`      | `int`     | no       | —           | Page number (1-based). Omit for all rows.       |
+| `limit`     | `int`     | no       | `20`†       | Items per page (1–100). Requires `page`.        |
+| `sortBy`    | `string`  | no       | `createdAt` | `name`, `loginId`, `createdAt`                 |
+| `sortOrder` | `string`  | no       | `desc`      | `asc` or `desc`                                |
+| `search`    | `string`  | no       | —           | Case-insensitive partial match on `name`, `loginId`, `email` |
+| `isUse`     | `boolean` | no       | —           | Filter by active/inactive status               |
+
+† Default applies only when `page` is provided.
 
 #### `GET /admin/user/:uid`
 
@@ -313,14 +356,17 @@ Create a user.
 
 **Request Body**
 
-| Field      | Type      | Required | Default | Validation              |
-|------------|-----------|----------|---------|-------------------------|
-| `deptUid`  | `string`  | yes      | —       | `uuid()`                |
-| `loginId`  | `string`  | yes      | —       | `min(1).max(128)`       |
+| Field       | Type      | Required | Default | Validation              |
+|-------------|-----------|----------|---------|-------------------------|
+| `deptUid`   | `string`  | yes      | —       | `uuid()`                |
+| `loginId`   | `string`  | yes      | —       | `min(1).max(128)`       |
 | `password`  | `string`  | yes      | —       | `min(8).max(128)`       |
-| `name`     | `string`  | yes      | —       | `min(1).max(128)`       |
-| `email`    | `string`  | no       | —       | `.email()` (optional)   |
-| `isUse`    | `boolean` | no       | `true`  | —                       |
+| `name`      | `string`  | yes      | —       | `min(1).max(128)`       |
+| `email`     | `string`  | no       | —       | `.email()` (optional)   |
+| `isAdmin`   | `boolean` | no       | `false` | —                       |
+| `isPlanner` | `boolean` | no       | `false` | —                       |
+| `isEditor`  | `boolean` | no       | `false` | —                       |
+| `isUse`     | `boolean` | no       | `true`  | —                       |
 
 **Response** `201`
 
@@ -330,13 +376,16 @@ Update a user. Only provided fields are patched.
 
 **Request Body** (all optional)
 
-| Field      | Type      | Validation                    |
-|------------|-----------|-------------------------------|
-| `deptUid`  | `string`  | `uuid()`                      |
+| Field       | Type      | Validation                    |
+|-------------|-----------|-------------------------------|
+| `deptUid`   | `string`  | `uuid()`                      |
 | `password`  | `string`  | `min(8).max(128)`             |
-| `name`     | `string`  | `min(1).max(128)`             |
-| `email`    | `string`  | `.email().nullable()` or omit |
-| `isUse`    | `boolean` | —                             |
+| `name`      | `string`  | `min(1).max(128)`             |
+| `email`     | `string`  | `.email().nullable()` or omit |
+| `isAdmin`   | `boolean` | —                             |
+| `isPlanner` | `boolean` | —                             |
+| `isEditor`  | `boolean` | —                             |
+| `isUse`     | `boolean` | —                             |
 
 > **Note:** `email` accepts `null` to clear the field, or can be omitted entirely.
 
@@ -363,12 +412,14 @@ List media for the authenticated user's company. Supports pagination, sorting, a
 
 | Parameter   | Type      | Required | Default    | Description                              |
 |-------------|-----------|----------|------------|------------------------------------------|
-| `page`      | `int`     | no       | `1`        | Page number (1-based)                    |
-| `limit`     | `int`     | no       | `20`       | Items per page (1–100)                   |
+| `page`      | `int`     | no       | —          | Page number (1-based). Omit for all rows. |
+| `limit`     | `int`     | no       | `20`†      | Items per page (1–100). Requires `page`.  |
 | `sortBy`    | `string`  | no       | `mediaId`  | `mediaId`, `name`, `createdAt`          |
 | `sortOrder` | `string`  | no       | `asc`      | `asc` or `desc`                          |
 | `search`    | `string`  | no       | —          | Case-insensitive partial match on `name` |
 | `isUse`     | `boolean` | no       | —          | Filter by active/inactive status         |
+
+† Default applies only when `page` is provided.
 
 #### `POST /admin/media`
 
@@ -389,6 +440,8 @@ Create a media.
 #### `GET /admin/media/:mediaUid`
 
 Get a single media. The `:mediaUid` is validated by `validateMediaScope` middleware.
+
+Response includes `companyName` alongside `companyUid`.
 
 #### `PATCH /admin/media/:mediaUid`
 
@@ -420,7 +473,14 @@ All media sub-resources follow the same pattern:
 - Middleware: `authenticate` → `validateMediaScope`
 - Scope: `mediaUid` validated and `req.scopeMedia` set by middleware
 - CRUD: GET list (paginated), GET by uid, POST create, PATCH update, DELETE
-- All GET list endpoints support `page`, `limit`, `sortBy`, `sortOrder`, and `search` query parameters
+- All GET list endpoints support `page`, `limit`, `sortBy`, `sortOrder`, and `search` query parameters. When `page` is omitted, all matching rows are returned; when `page` is provided, `limit` defaults to 20.
+
+> **Response shape:** All media sub-resources include these derived fields from their parent media and company:
+> - `companyUid` — the company UID the media belongs to
+> - `companyName` — the company name
+> - `mediaName` — the media name
+>
+> For Holiday, these fields are `string | null` (since `mediaUid` is nullable).
 
 ---
 
@@ -643,16 +703,18 @@ List all companies with their roles. Supports pagination, sorting, and search.
 
 **Query Parameters**
 
-| Parameter   | Type      | Required | Default       | Description                              |
-|-------------|-----------|----------|---------------|------------------------------------------|
-| `page`      | `int`     | no       | `1`           | Page number (1-based)                    |
-| `limit`     | `int`     | no       | `20`          | Items per page (1–100)                   |
-| `sortBy`    | `string`  | no       | `createdAt`  | `name`, `createdAt`                     |
-| `sortOrder` | `string`  | no       | `desc`        | `asc` or `desc`                          |
-| `search`    | `string`  | no       | —             | Case-insensitive partial match on `name` |
-| `isUse`     | `boolean` | no       | —             | Filter by active/inactive status (via role) |
+| Parameter   | Type      | Required | Default      | Description                              |
+|-------------|-----------|----------|--------------|------------------------------------------|
+| `page`      | `int`     | no       | —            | Page number (1-based). Omit for all rows. |
+| `limit`     | `int`     | no       | `20`†        | Items per page (1–100). Requires `page`.  |
+| `sortBy`    | `string`  | no       | `createdAt` | `name`, `createdAt`                     |
+| `sortOrder` | `string`  | no       | `desc`       | `asc` or `desc`                          |
+| `search`    | `string`  | no       | —            | Case-insensitive partial match on `name` |
+| `isUse`     | `boolean` | no       | —            | Filter by active/inactive status (via role) |
 
-**Response** `200`
+† Default applies only when `page` is provided.
+
+**Response** `200` — paginated (`page` provided)
 
 ```json
 {
@@ -663,7 +725,9 @@ List all companies with their roles. Supports pagination, sorting, and search.
         "uid": "...",
         "name": "...",
         "isUse": true,
-        "role": { "userLimit": 0, "mediaLimit": 0, "pageLimit": 0, "isUse": true },
+        "userLimit": 0,
+        "mediaLimit": 0,
+        "pageLimit": 0,
         "createdAt": "...",
         "updatedAt": "..."
       }
@@ -671,6 +735,29 @@ List all companies with their roles. Supports pagination, sorting, and search.
     "total": 1,
     "page": 1,
     "limit": 20
+  }
+}
+```
+
+**Response** `200` — all rows (`page` omitted)
+
+```json
+{
+  "ok": true,
+  "data": {
+    "items": [
+      {
+        "uid": "...",
+        "name": "...",
+        "isUse": true,
+        "userLimit": 0,
+        "mediaLimit": 0,
+        "pageLimit": 0,
+        "createdAt": "...",
+        "updatedAt": "..."
+      }
+    ],
+    "total": 1
   }
 }
 ```
@@ -774,16 +861,72 @@ CRUD identical to Admin Media — same schemas, same response shapes. List endpo
 
 ## Error Responses
 
-| Status | Condition                              |
-|--------|----------------------------------------|
-| `400`  | Malformed request body                 |
-| `401`  | Missing or invalid Bearer token        |
-| `403`  | Missing company scope (admin)          |
-| `404`  | Resource not found / scope mismatch    |
-| `422`  | Zod validation error (field details)   |
-| `500`  | Internal server error                  |
+All error responses follow a consistent envelope:
 
-### 422 Validation Error Format
+```json
+{ "ok": false, "message": "Human-readable error description" }
+```
+
+When a machine-readable `code` is available:
+
+```json
+{ "ok": false, "message": "Human-readable error description", "code": "ERROR_CODE" }
+```
+
+### Error Codes
+
+| Status | Code                  | Condition                                              |
+|--------|-----------------------|--------------------------------------------------------|
+| `400`  | —                     | Malformed request body or generic database error       |
+| `401`  | `AUTH_REQUIRED`       | Missing, expired, or invalid Bearer token              |
+| `403`  | `IP_NOT_ALLOWED`      | Client IP not in whitelist (direct response, not envelope) |
+| `404`  | `NOT_FOUND`           | Resource not found or scope mismatch                   |
+| `422`  | —                     | Zod validation error (field details in `errors` object)|
+| `422`  | `DUPLICATE`           | Unique constraint violation (e.g. duplicate name/code)  |
+| `422`  | `DEPT_SCOPE_MISMATCH` | Dept does not belong to the authenticated company     |
+| `500`  | `SCOPE_COMPANY_MISSING` | Company scope not resolved (middleware ordering issue) |
+| `500`  | `SCOPE_MEDIA_MISSING`  | Media scope not resolved (middleware ordering issue)  |
+| `500`  | —                     | Internal server error (unhandled exceptions)           |
+
+### 401 Unauthorized
+
+Missing Bearer token (direct response from `authenticate` middleware):
+
+```json
+{ "ok": false, "message": "Unauthorized" }
+```
+
+Invalid or expired token (direct response from `authenticate` middleware):
+
+```json
+{ "ok": false, "message": "Invalid or expired token" }
+```
+
+Missing user context after authentication (thrown by `requireUser`):
+
+```json
+{ "ok": false, "message": "Authentication required", "code": "AUTH_REQUIRED" }
+```
+
+### 403 Forbidden — IP not allowed
+
+The IP filter middleware responds directly (not via the error envelope):
+
+```json
+{ "ok": false, "message": "IP not allowed", "ip": "1.2.3.4" }
+```
+
+### 404 Not Found
+
+```json
+{ "ok": false, "message": "Ad not found", "code": "NOT_FOUND" }
+```
+
+Returned when:
+- A resource UID does not exist
+- A sub-resource UID exists but does not belong to the scoped parent (scope mismatch)
+
+### 422 Validation Error (Zod)
 
 ```json
 {
@@ -793,6 +936,32 @@ CRUD identical to Admin Media — same schemas, same response shapes. List endpo
     "fieldName": ["Expected string, received number"]
   }
 }
+```
+
+### 422 Duplicate / Business Rule Violation
+
+```json
+{ "ok": false, "message": "Duplicate value for: name", "code": "DUPLICATE" }
+```
+
+```json
+{ "ok": false, "message": "Dept does not belong to this company", "code": "DEPT_SCOPE_MISMATCH" }
+```
+
+### 500 Internal Server Error
+
+```json
+{ "ok": false, "message": "Internal server error" }
+```
+
+Scope resolution errors (middleware ordering issues):
+
+```json
+{ "ok": false, "message": "Company scope not resolved", "code": "SCOPE_COMPANY_MISSING" }
+```
+
+```json
+{ "ok": false, "message": "Media scope not resolved", "code": "SCOPE_MEDIA_MISSING" }
 ```
 
 ---
