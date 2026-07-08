@@ -1,8 +1,8 @@
 # layout-ui — AGENTS.md
 
-**Stack:** TypeScript (strict) · React 19+ · Vite 8 · TanStack Router (file-based) · Base UI · Tailwind 4 · Zod 4
+**Stack:** TypeScript (strict) · React 19+ · Vite 8 · TanStack Router (file-based) · shadcn/ui (Base UI) · Tailwind 4 · Zod 4
 **Package Manager:** pnpm
-**UI:** Base UI (`@base-ui/react`) — copied from system-ui
+**UI:** shadcn/ui — Base UI (`@base-ui/react`) backend
 **Docs:** root [`RULES.md`](../../RULES.md) · [`ARCHITECTURE.md`](./ARCHITECTURE.md)
 
 ---
@@ -55,8 +55,8 @@ Load root `RULES.md` before any task. Load only the needed anchor.
 
 ## UI NOTES
 
-- **Base UI** (`@base-ui/react`) — copied from system-ui, not managed via shadcn CLI
-- Add components: copy from system-ui `src/components/ui/` or implement following system-ui patterns
-- Never modify Base UI components directly — wrap instead
+- **shadcn/ui** — this project uses shadcn/ui with Base UI (`@base-ui/react`) backend (same as system-ui)
+- Add components: copy from system-ui `src/components/ui/` to maintain consistency
+- Never modify shadcn/ui components directly — wrap instead
 - Icons: Lucide React — no separate icon library
 - Use `cn()` from `@/lib/utils` for conditional classes
