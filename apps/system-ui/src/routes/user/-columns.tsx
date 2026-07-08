@@ -31,11 +31,43 @@ export function createColumns(
       enableSorting: false,
     },
     {
+      accessorKey: 'mediaName',
+      header: ({ column }) => (
+        <DataTableColumnHeader column={column} title="매체" />
+      ),
+      cell: ({ row }) => row.original.mediaName ?? '—',
+      enableSorting: false,
+    },
+    {
       accessorKey: 'email',
       header: ({ column }) => (
         <DataTableColumnHeader column={column} title="이메일" />
       ),
       cell: ({ row }) => row.getValue<string | null>('email') ?? '—',
+    },
+    {
+      accessorKey: 'isPlanner',
+      header: ({ column }) => (
+        <DataTableColumnHeader column={column} title="계획자" />
+      ),
+      cell: ({ row }) => row.original.isPlanner ? '○' : '—',
+      enableSorting: false,
+    },
+    {
+      accessorKey: 'isEditor',
+      header: ({ column }) => (
+        <DataTableColumnHeader column={column} title="편집자" />
+      ),
+      cell: ({ row }) => row.original.isEditor ? '○' : '—',
+      enableSorting: false,
+    },
+    {
+      accessorKey: 'isAdmin',
+      header: ({ column }) => (
+        <DataTableColumnHeader column={column} title="관리자" />
+      ),
+      cell: ({ row }) => row.original.isAdmin ? '○' : '—',
+      enableSorting: false,
     },
     {
       accessorKey: 'isUse',

@@ -20,6 +20,7 @@ import {
 } from '@/components/ui/select';
 
 type IsUseFilter = 'all' | 'active' | 'inactive';
+type RoleFilter = 'all' | 'planner' | 'editor' | 'admin';
 
 const userSearchSchema = z.object({
   companyUid: z.string().default('').catch(''),
@@ -28,6 +29,7 @@ const userSearchSchema = z.object({
   page: z.coerce.number().int().min(1).default(1).catch(1),
   limit: z.coerce.number().int().min(1).max(100).default(20).catch(20),
   isUse: z.enum(['all', 'active', 'inactive']).default('all').catch('all'),
+  role: z.enum(['all', 'planner', 'editor', 'admin']).default('all').catch('all'),
 });
 
 export const Route = createFileRoute('/user/')({
@@ -36,7 +38,7 @@ export const Route = createFileRoute('/user/')({
 });
 
 function UserPage(): React.ReactElement {
-  const { companyUid, deptUid, search, page, limit, isUse } = Route.useSearch();
+  const { companyUid, deptUid, search, page, limit, isUse, role } = Route.useSearch();
   const navigate = useNavigate();
 
   const [companies, setCompanies] = React.useState<CompanyResponse[]>([]);
@@ -112,7 +114,7 @@ function UserPage(): React.ReactElement {
     const timer = setTimeout(() => {
       void navigate({
         to: '/user',
-        search: { companyUid, deptUid, search: inputValue, page: 1, limit, isUse },
+        search: { companyUid, deptUid, search: inputValue, page: 1, limit, isUse, role },
       });
     }, 1000);
 
@@ -120,6 +122,7 @@ function UserPage(): React.ReactElement {
   }, [inputValue]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const isUseApiParam = isUse === 'all' ? undefined : isUse === 'active';
+  const roleApiParam = role === 'all' ? undefined : role;
 
   const refreshData = React.useCallback(async (): Promise<void> => {
     if (!companyUid) return;
@@ -134,6 +137,7 @@ function UserPage(): React.ReactElement {
         sortOrder,
         search: search || undefined,
         isUse: isUseApiParam,
+        role: roleApiParam,
       });
       const endpoint = deptUid
         ? `/company/${companyUid}/user${qs}${qs ? '&' : '?'}deptUid=${deptUid}`
@@ -149,7 +153,7 @@ function UserPage(): React.ReactElement {
           : '사용자 목록을 불러올 수 없습니다.';
       setError(message);
     }
-  }, [companyUid, deptUid, page, limit, sorting, search, isUseApiParam]);
+  }, [companyUid, deptUid, page, limit, sorting, search, isUseApiParam, roleApiParam]);
 
   React.useEffect(() => {
     if (companyUid) {
@@ -163,7 +167,7 @@ function UserPage(): React.ReactElement {
     const next = typeof updater === 'function' ? updater(page - 1) : updater;
     void navigate({
       to: '/user',
-      search: { companyUid, deptUid, search, page: next + 1, limit, isUse },
+      search: { companyUid, deptUid, search, page: next + 1, limit, isUse, role },
     });
   }, [page, companyUid, deptUid, search, limit, isUse, navigate]);
 
@@ -171,31 +175,38 @@ function UserPage(): React.ReactElement {
     const next = typeof updater === 'function' ? updater(limit) : updater;
     void navigate({
       to: '/user',
-      search: { companyUid, deptUid, search, page: 1, limit: next, isUse },
+      search: { companyUid, deptUid, search, page: 1, limit: next, isUse, role },
     });
-  }, [companyUid, deptUid, search, limit, isUse, navigate]);
+  }, [companyUid, deptUid, search, limit, isUse, role, navigate]);
 
   const handleIsUseChange = React.useCallback((value: IsUseFilter) => {
     void navigate({
       to: '/user',
-      search: { companyUid, deptUid, search, page: 1, limit, isUse: value },
+      search: { companyUid, deptUid, search, page: 1, limit, isUse: value, role },
     });
-  }, [companyUid, deptUid, search, limit, navigate]);
+  }, [companyUid, deptUid, search, limit, role, navigate]);
+
+  const handleRoleChange = React.useCallback((value: RoleFilter) => {
+    void navigate({
+      to: '/user',
+      search: { companyUid, deptUid, search, page: 1, limit, isUse, role: value },
+    });
+  }, [companyUid, deptUid, search, limit, isUse, navigate]);
 
   const handleCompanyChange = React.useCallback((value: string | null) => {
     if (!value) return;
     void navigate({
       to: '/user',
-      search: { companyUid: value, deptUid: '', search: '', page: 1, limit, isUse: 'all' },
+      search: { companyUid: value, deptUid: '', search: '', page: 1, limit, isUse: 'all', role: 'all' },
     });
   }, [limit, navigate]);
 
   const handleDeptChange = React.useCallback((value: string | null) => {
     void navigate({
       to: '/user',
-      search: { companyUid, deptUid: value ?? '', search, page: 1, limit, isUse },
+      search: { companyUid, deptUid: value ?? '', search, page: 1, limit, isUse, role },
     });
-  }, [companyUid, search, limit, isUse, navigate]);
+  }, [companyUid, search, limit, isUse, role, navigate]);
 
   return (
     <div className="space-y-4">
@@ -268,6 +279,14 @@ function UserPage(): React.ReactElement {
                 <TabsTrigger value="all">전체</TabsTrigger>
                 <TabsTrigger value="active">활성</TabsTrigger>
                 <TabsTrigger value="inactive">비활성</TabsTrigger>
+              </TabsList>
+            </Tabs>
+            <Tabs value={role} onValueChange={(value) => handleRoleChange(value as RoleFilter)}>
+              <TabsList>
+                <TabsTrigger value="all">모두</TabsTrigger>
+                <TabsTrigger value="planner">계획자</TabsTrigger>
+                <TabsTrigger value="editor">편집자</TabsTrigger>
+                <TabsTrigger value="admin">관리자</TabsTrigger>
               </TabsList>
             </Tabs>
             <Button className="ml-auto" onClick={() => { setEditUser(undefined); setDialogOpen(true); }} disabled={noCompanySelected}>

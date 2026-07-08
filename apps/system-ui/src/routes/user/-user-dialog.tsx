@@ -1,6 +1,6 @@
 import * as React from 'react';
 import { z } from 'zod';
-import type { UserResponse, DeptResponse, DeptListResponse, CheckLoginIdResponse } from '@paper-gen/dto';
+import type { UserResponse, DeptResponse, DeptListResponse, CheckLoginIdResponse, MediaResponse, MediaListResponse } from '@paper-gen/dto';
 import { fetchApi, ApiError, getErrorMessage } from '@/lib/api';
 import {
   AlertDialog,
@@ -51,6 +51,7 @@ const userFormSchema = z.object({
   isPlanner: z.boolean().default(false),
   isEditor: z.boolean().default(false),
   isUse: z.boolean().default(true),
+  mediaUid: z.string().uuid().nullable().optional(),
 }).refine((data) => data.password === data.passwordConfirm, {
   message: '비밀번호가 일치하지 않습니다',
   path: ['passwordConfirm'],
@@ -66,6 +67,7 @@ const userEditFormSchema = z.object({
   isPlanner: z.boolean().optional(),
   isEditor: z.boolean().optional(),
   isUse: z.boolean().optional(),
+  mediaUid: z.string().uuid().nullable().optional(),
 }).refine(
   (data) => {
     if (data.password && data.password !== '') {
@@ -99,6 +101,7 @@ export function UserDialog({
   const isEdit = user !== undefined;
 
   const [depts, setDepts] = React.useState<DeptResponse[]>([]);
+  const [medias, setMedias] = React.useState<MediaResponse[]>([]);
   const [form, setForm] = React.useState<UserForm | UserEditForm>({
     deptUid: '',
     loginId: '',
@@ -110,6 +113,7 @@ export function UserDialog({
     isPlanner: false,
     isEditor: false,
     isUse: true,
+    mediaUid: null,
   });
   const [fieldErrors, setFieldErrors] = React.useState<Record<string, string[]>>({});
   const [error, setError] = React.useState<string | null>(null);
@@ -129,6 +133,16 @@ export function UserDialog({
         }
       } catch {
         // Dept list fetch failure is non-critical
+      }
+    })();
+    void (async () => {
+      try {
+        const result = await fetchApi<MediaListResponse>(`/company/${companyUid}/media?sortBy=mediaId&sortOrder=asc`);
+        if (!cancelled && result) {
+          setMedias(result.items);
+        }
+      } catch {
+        /* media list fetch failure is non-critical */
       }
     })();
     return () => { cancelled = true; };
@@ -153,6 +167,7 @@ export function UserDialog({
               isPlanner: fresh.isPlanner,
               isEditor: fresh.isEditor,
               isUse: fresh.isUse,
+              mediaUid: fresh.mediaUid ?? null,
             });
           }
         } catch (err) {
@@ -173,6 +188,7 @@ export function UserDialog({
         isPlanner: false,
         isEditor: false,
         isUse: true,
+        mediaUid: null,
       });
     }
     setFieldErrors({});
@@ -228,6 +244,7 @@ export function UserDialog({
           if (result.data.isPlanner !== undefined) payload.isPlanner = result.data.isPlanner;
           if (result.data.isEditor !== undefined) payload.isEditor = result.data.isEditor;
           if (result.data.isUse !== undefined) payload.isUse = result.data.isUse;
+          if (result.data.mediaUid !== undefined) payload.mediaUid = result.data.mediaUid ?? null;
 
           await fetchApi<UserResponse>(`/company/${companyUid}/user/${user!.uid}`, {
             method: 'PATCH',
@@ -267,6 +284,7 @@ export function UserDialog({
               isPlanner: result.data.isPlanner,
               isEditor: result.data.isEditor,
               isUse: result.data.isUse,
+              mediaUid: result.data.mediaUid ?? null,
             }),
           });
           onOpenChange(false);
@@ -331,15 +349,15 @@ export function UserDialog({
             <div className="flex items-center justify-center py-8 text-muted-foreground">불러오는 중...</div>
           ) : (
             <form id="user-form" onSubmit={handleSubmit} className="flex flex-col gap-4 py-2">
+              <div className="grid gap-2">
+                <Label htmlFor="companyName">업체명</Label>
+                <Input id="companyName" value={companyName} disabled />
+              </div>
+              <div className="border-t" />
               {/* Two-column layout */}
               <div className="grid grid-cols-2 gap-x-6 gap-y-4">
                 {/* Column 1: Account info */}
                 <div className="flex flex-col gap-4">
-                  <div className="grid gap-2">
-                    <Label htmlFor="companyName">업체명</Label>
-                    <Input id="companyName" value={companyName} disabled />
-                  </div>
-                  <div className="border-t" />
                   {isEdit && user && (
                     <div className="grid gap-2">
                       <Label htmlFor="uid">UID</Label>
@@ -391,7 +409,6 @@ export function UserDialog({
                   <div className="grid gap-2">
                     <Label htmlFor="password">
                       비밀번호 <span className="text-destructive">*</span>
-                      {isEdit && <span className="text-xs text-muted-foreground font-normal"> (변경 시에만 입력)</span>}
                     </Label>
                     <Input
                       id="password"
@@ -407,7 +424,6 @@ export function UserDialog({
                   <div className="grid gap-2">
                     <Label htmlFor="passwordConfirm">
                       비밀번호 확인 <span className="text-destructive">*</span>
-                      {isEdit && <span className="text-xs text-muted-foreground font-normal"> (변경 시에만 입력)</span>}
                     </Label>
                     <Input
                       id="passwordConfirm"
@@ -419,6 +435,23 @@ export function UserDialog({
                     {fieldErrors.passwordConfirm && (
                       <p className="text-sm text-destructive">{fieldErrors.passwordConfirm.join(', ')}</p>
                     )}
+                  </div>
+                  <div className="border-t" />
+                  <div className="flex items-center gap-2">
+                    <Checkbox
+                      id="isAdmin"
+                      checked={(form as UserForm).isAdmin}
+                      onCheckedChange={(checked) => setForm((prev) => ({ ...prev, isAdmin: checked === true }))}
+                    />
+                    <Label htmlFor="isAdmin">관리자</Label>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <Checkbox
+                      id="isUse"
+                      checked={(form as UserForm).isUse}
+                      onCheckedChange={(checked) => setForm((prev) => ({ ...prev, isUse: checked === true }))}
+                    />
+                    <Label htmlFor="isUse">사용 여부</Label>
                   </div>
                 </div>
 
@@ -460,7 +493,31 @@ export function UserDialog({
                     )}
                   </div>
                   <div className="grid gap-2">
-                    <Label htmlFor="email">이메일 <span className="text-xs text-muted-foreground font-normal">(선택)</span></Label>
+                    <Label htmlFor="mediaUid">매체</Label>
+                    <Select
+                      value={(form as UserForm).mediaUid ?? ''}
+                      onValueChange={(val) => setForm((prev) => ({ ...prev, mediaUid: val || null }))}
+                    >
+                      <SelectTrigger className="w-full">
+                        <SelectValue placeholder="매체를 선택하세요">
+                          {medias.find((m) => m.uid === (form as UserForm).mediaUid)?.name ?? '매체를 선택하세요'}
+                        </SelectValue>
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="">선택안함</SelectItem>
+                        {medias.map((media) => (
+                          <SelectItem key={media.uid} value={media.uid}>
+                            {media.name}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                    {fieldErrors.mediaUid && (
+                      <p className="text-sm text-destructive">{fieldErrors.mediaUid.join(', ')}</p>
+                    )}
+                  </div>
+                  <div className="grid gap-2">
+                    <Label htmlFor="email">이메일</Label>
                     <Input
                       id="email"
                       type="email"
@@ -490,24 +547,6 @@ export function UserDialog({
                       onCheckedChange={(checked) => setForm((prev) => ({ ...prev, isEditor: checked === true }))}
                     />
                     <Label htmlFor="isEditor">편집 권한</Label>
-                  </div>
-
-                  <div className="flex items-center gap-2">
-                    <Checkbox
-                      id="isAdmin"
-                      checked={(form as UserForm).isAdmin}
-                      onCheckedChange={(checked) => setForm((prev) => ({ ...prev, isAdmin: checked === true }))}
-                    />
-                    <Label htmlFor="isAdmin">관리자</Label>
-                  </div>
-                  <div className="border-t" />
-                  <div className="flex items-center gap-2">
-                    <Checkbox
-                      id="isUse"
-                      checked={(form as UserForm).isUse}
-                      onCheckedChange={(checked) => setForm((prev) => ({ ...prev, isUse: checked === true }))}
-                    />
-                    <Label htmlFor="isUse">사용 여부</Label>
                   </div>
                 </div>
               </div>
