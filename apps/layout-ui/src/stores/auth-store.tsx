@@ -5,6 +5,7 @@
 import { createContext, useContext, useState, useCallback, useEffect, useRef, type ReactNode } from 'react';
 import { authLogin, authRefresh, authLogout, authMe } from '@/lib/auth-api';
 import { setAccessTokenGetter, setRefreshTokenGetter, setOnRefreshFailure, setOnRefreshSuccess } from '@/lib/api';
+import { setAdminAccessTokenGetter, setAdminRefreshTokenGetter, setAdminOnRefreshFailure, setAdminOnRefreshSuccess } from '@/lib/admin-api';
 import type { AuthContextType, RedirectPath } from '@/types';
 import type { MeResponse } from '@paper-gen/dto';
 import type { AnyRouter } from '@tanstack/react-router';
@@ -99,6 +100,19 @@ export const AuthProvider = ({ children }: AuthProviderProps): ReactNode => {
       localStorage.removeItem(REFRESH_TOKEN_KEY);
     });
     setOnRefreshSuccess((newAccessToken: string, newRefreshToken: string): void => {
+      setAccessToken(newAccessToken);
+      localStorage.setItem(REFRESH_TOKEN_KEY, newRefreshToken);
+    });
+
+    // Also register admin API module interceptors (same tokens, same auth)
+    setAdminAccessTokenGetter((): string | null => accessToken);
+    setAdminRefreshTokenGetter((): string | null => localStorage.getItem(REFRESH_TOKEN_KEY));
+    setAdminOnRefreshFailure((): void => {
+      setAccessToken(null);
+      setUser(null);
+      localStorage.removeItem(REFRESH_TOKEN_KEY);
+    });
+    setAdminOnRefreshSuccess((newAccessToken: string, newRefreshToken: string): void => {
       setAccessToken(newAccessToken);
       localStorage.setItem(REFRESH_TOKEN_KEY, newRefreshToken);
     });

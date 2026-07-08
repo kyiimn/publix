@@ -1,6 +1,6 @@
 # layout-ui — ARCHITECTURE.md
 
-**Stack:** TypeScript (strict) · React 19+ · Vite 8 · TanStack Router (file-based) · shadcn/ui · Tailwind 4 · Zod 4
+**Stack:** TypeScript (strict) · React 19+ · Vite 8 · TanStack Router (file-based) · Base UI · Tailwind 4 · Zod 4
 **Package Manager:** pnpm
 
 ## Project Structure
@@ -13,7 +13,7 @@ layout-ui/
 │   │   ├── index.tsx          # Home page (/)
 │   │   └── ...                # File-based routes (auto-registered)
 │   ├── components/
-│   │   └── ui/                # shadcn/ui generated components
+│   │   └── ui/                # Base UI components (copied from system-ui)
 │   ├── pages/
 │   ├── hooks/
 │   ├── stores/
@@ -40,7 +40,7 @@ layout-ui/
 | API client | `src/lib/api.ts` |
 | State | `src/stores/` |
 | Shared types | `src/types/index.ts` |
-| shadcn utils | `src/lib/utils.ts` |
+| Base UI utils | `src/lib/utils.ts` |
 
 ## Data Flow
 
@@ -52,6 +52,6 @@ User action → Page → Custom hook → Store or Server Action → API → UI u
 |------|----------|--------|
 | 2025-07-08 | Initial setup | /init-ts-react |
 | 2025-07-08 | No client-side routing | Layout UI is a single-purpose app |
-| 2025-07-08 | shadcn/ui over custom components | Radix-based, accessible, well-maintained |
+| 2025-07-08 | Base UI components (copied from system-ui) | Consistent with system-ui, Base UI primitives |
 | 2025-07-08 | No ESLint | TypeScript 7 RC not yet supported by typescript-eslint |
 | 2025-07-08 | TanStack Router (file-based) added | Future pages/routes needed; file-based routing scales well |

@@ -1,0 +1,245 @@
+import { createFileRoute, useNavigate } from '@tanstack/react-router';
+import * as React from 'react';
+import type { OnChangeFn, SortingState } from '@tanstack/react-table';
+import { z } from 'zod';
+import { createColumns } from './-columns';
+import { UserDialog } from './-user-dialog';
+import type { UserResponse, UserListResponse, DeptResponse, DeptListResponse } from '@paper-gen/dto';
+import { fetchAdminApi, ApiError, buildQueryString } from '@/lib/admin-api';
+import { DataTable } from '@/components/data-table/data-table';
+import { Input } from '@/components/ui/input';
+import { Button } from '@/components/ui/button';
+import { Plus } from 'lucide-react';
+import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select';
+
+type IsUseFilter = 'all' | 'active' | 'inactive';
+type RoleFilter = 'all' | 'planner' | 'editor' | 'admin';
+
+const userSearchSchema = z.object({
+  deptUid: z.string().default('').catch(''),
+  search: z.string().default('').catch(''),
+  page: z.coerce.number().int().min(1).default(1).catch(1),
+  limit: z.coerce.number().int().min(1).max(100).default(20).catch(20),
+  isUse: z.enum(['all', 'active', 'inactive']).default('all').catch('all'),
+  role: z.enum(['all', 'planner', 'editor', 'admin']).default('all').catch('all'),
+});
+
+export const Route = createFileRoute('/admin/user/')({
+  validateSearch: userSearchSchema,
+  component: UserPage,
+});
+
+function UserPage(): React.ReactElement {
+  const { deptUid, search, page, limit, isUse, role } = Route.useSearch();
+  const navigate = useNavigate();
+
+  const [depts, setDepts] = React.useState<DeptResponse[]>([]);
+
+  const [data, setData] = React.useState<UserListResponse>({
+    items: [],
+    total: 0,
+    page: 1,
+    limit: 20,
+  });
+  const [error, setError] = React.useState<string | null>(null);
+  const [sorting, setSorting] = React.useState<SortingState>([{ id: 'name', desc: false }]);
+  const [inputValue, setInputValue] = React.useState(search);
+  const [dialogOpen, setDialogOpen] = React.useState(false);
+  const [editUser, setEditUser] = React.useState<UserResponse | undefined>(undefined);
+
+  const columns = React.useMemo(
+    () => createColumns((uid: string) => depts.find((d) => d.uid === uid)?.name),
+    [depts],
+  );
+
+  // Fetch departments for selector
+  React.useEffect(() => {
+    let cancelled = false;
+    void (async () => {
+      try {
+        const result = await fetchAdminApi<DeptListResponse>('/dept?sortBy=sort&sortOrder=asc');
+        if (!cancelled && result) {
+          setDepts(result.items);
+        }
+      } catch {
+        setDepts([]);
+      }
+    })();
+    return () => { cancelled = true; };
+  }, []);
+
+  // Sync local input when URL search param changes
+  React.useEffect(() => {
+    setInputValue(search);
+  }, [search]);
+
+  // Debounce: update URL search param 1 second after input stops
+  React.useEffect(() => {
+    const timer = setTimeout(() => {
+      void navigate({
+        to: '/admin/user',
+        search: { deptUid, search: inputValue, page: 1, limit, isUse, role },
+      });
+    }, 1000);
+
+    return () => clearTimeout(timer);
+  }, [inputValue]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const isUseApiParam = isUse === 'all' ? undefined : isUse === 'active';
+  const roleApiParam = role === 'all' ? undefined : role;
+
+  const refreshData = React.useCallback(async (): Promise<void> => {
+    try {
+      setError(null);
+      const sortBy = sorting[0]?.id;
+      const sortOrder = sorting[0]?.desc ? 'desc' : sorting[0] ? 'asc' : undefined;
+      const qs = buildQueryString({
+        page,
+        limit,
+        sortBy,
+        sortOrder,
+        search: search || undefined,
+        isUse: isUseApiParam,
+        role: roleApiParam,
+        ...(deptUid ? { deptUid } : {}),
+      });
+      const result = await fetchAdminApi<UserListResponse>(`/user${qs}`);
+      if (result) {
+        setData(result);
+      }
+    } catch (err) {
+      const message =
+        err instanceof ApiError
+          ? `사용자 목록을 불러올 수 없습니다. (HTTP ${err.status})`
+          : '사용자 목록을 불러올 수 없습니다.';
+      setError(message);
+    }
+  }, [deptUid, page, limit, sorting, search, isUseApiParam, roleApiParam]);
+
+  React.useEffect(() => {
+    void refreshData();
+  }, [refreshData]);
+
+  const pageCount = Math.ceil(data.total / limit);
+
+  const handlePageIndexChange = React.useCallback((updater: number | ((old: number) => number)) => {
+    const next = typeof updater === 'function' ? updater(page - 1) : updater;
+    void navigate({
+      to: '/admin/user',
+      search: { deptUid, search, page: next + 1, limit, isUse, role },
+    });
+  }, [page, deptUid, search, limit, isUse, role, navigate]);
+
+  const handlePageSizeChange: OnChangeFn<number> = React.useCallback((updater) => {
+    const next = typeof updater === 'function' ? updater(limit) : updater;
+    void navigate({
+      to: '/admin/user',
+      search: { deptUid, search, page: 1, limit: next, isUse, role },
+    });
+  }, [deptUid, search, limit, isUse, role, navigate]);
+
+  const handleIsUseChange = React.useCallback((value: IsUseFilter) => {
+    void navigate({
+      to: '/admin/user',
+      search: { deptUid, search, page: 1, limit, isUse: value, role },
+    });
+  }, [deptUid, search, limit, role, navigate]);
+
+  const handleRoleChange = React.useCallback((value: RoleFilter) => {
+    void navigate({
+      to: '/admin/user',
+      search: { deptUid, search, page: 1, limit, isUse, role: value },
+    });
+  }, [deptUid, search, limit, isUse, navigate]);
+
+  const handleDeptChange = React.useCallback((value: string | null) => {
+    void navigate({
+      to: '/admin/user',
+      search: { deptUid: value ?? '', search, page: 1, limit, isUse, role },
+    });
+  }, [search, limit, isUse, role, navigate]);
+
+  return (
+    <div className="space-y-4">
+      <h1 className="text-2xl font-bold">사용자 관리</h1>
+      {error && (
+        <div className="rounded-md border border-destructive/50 bg-destructive/10 px-4 py-3 text-sm text-destructive">
+          {error}
+        </div>
+      )}
+      <DataTable
+        columns={columns}
+        data={data.items}
+        serverSide
+        total={data.total}
+        pageCount={pageCount}
+        sorting={sorting}
+        onSortingChange={setSorting}
+        pageIndex={page - 1}
+        onPageIndexChange={handlePageIndexChange}
+        pageSize={limit}
+        onPageSizeChange={handlePageSizeChange}
+        onRowDoubleClick={(u) => { setEditUser(u); setDialogOpen(true); }}
+        toolbar={() => (
+          <div className="flex items-center gap-2">
+            <Select value={deptUid} onValueChange={handleDeptChange}>
+              <SelectTrigger className="w-[160px]">
+                <SelectValue placeholder="전체 부서">
+                  {deptUid ? (depts.find((d) => d.uid === deptUid)?.name ?? '전체 부서') : '전체 부서'}
+                </SelectValue>
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="">전체 부서</SelectItem>
+                {depts.map((dept) => (
+                  <SelectItem key={dept.uid} value={dept.uid}>
+                    {dept.name}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+            <Input
+              placeholder="이름 또는 로그인 ID로 검색..."
+              value={inputValue}
+              onChange={(event) => {
+                setInputValue(event.target.value);
+              }}
+              className="max-w-[160px]"
+            />
+            <Tabs value={isUse} onValueChange={(value) => handleIsUseChange(value as IsUseFilter)}>
+              <TabsList>
+                <TabsTrigger value="all">전체</TabsTrigger>
+                <TabsTrigger value="active">활성</TabsTrigger>
+                <TabsTrigger value="inactive">비활성</TabsTrigger>
+              </TabsList>
+            </Tabs>
+            <Tabs value={role} onValueChange={(value) => handleRoleChange(value as RoleFilter)}>
+              <TabsList>
+                <TabsTrigger value="all">모두</TabsTrigger>
+                <TabsTrigger value="planner">계획자</TabsTrigger>
+                <TabsTrigger value="editor">편집자</TabsTrigger>
+                <TabsTrigger value="admin">관리자</TabsTrigger>
+              </TabsList>
+            </Tabs>
+            <Button className="ml-auto" onClick={() => { setEditUser(undefined); setDialogOpen(true); }}>
+              <Plus />
+              사용자 추가
+            </Button>
+          </div>
+        )}
+      />
+      <UserDialog
+        open={dialogOpen}
+        onOpenChange={setDialogOpen}
+        onSaved={refreshData}
+        user={editUser}
+      />
+    </div>
+  );
+}
