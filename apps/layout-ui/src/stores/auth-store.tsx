@@ -2,7 +2,7 @@
  * Auth store — React Context + useState.
  * accessToken in React state (memory), refreshToken in localStorage.
  */
-import { createContext, useContext, useState, useCallback, useEffect, type ReactNode } from 'react';
+import { createContext, useContext, useState, useCallback, useEffect, useRef, type ReactNode } from 'react';
 import { authLogin, authRefresh, authLogout, authMe } from '@/lib/auth-api';
 import { setAccessTokenGetter, setRefreshTokenGetter, setOnRefreshFailure, setOnRefreshSuccess } from '@/lib/api';
 import type { AuthContextType, RedirectPath } from '@/types';
@@ -43,6 +43,16 @@ export const AuthProvider = ({ children }: AuthProviderProps): ReactNode => {
 
   const isAuthenticated = user !== null && accessToken !== null;
 
+  /** Invalidate router when auth state transitions from loading to ready,
+   *  so route guards re-evaluate with the final auth state. */
+  const prevIsLoading = useRef(isLoading);
+  useEffect(() => {
+    if (prevIsLoading.current && !isLoading) {
+      routerInstance?.invalidate();
+    }
+    prevIsLoading.current = isLoading;
+  }, [isLoading]);
+
   /** Restore session from localStorage refreshToken on mount. */
   useEffect(() => {
     const refreshToken = localStorage.getItem(REFRESH_TOKEN_KEY);
@@ -58,16 +68,17 @@ export const AuthProvider = ({ children }: AuthProviderProps): ReactNode => {
         const refreshResult = await authRefresh(refreshToken);
         if (cancelled) return;
         setAccessToken(refreshResult.accessToken);
+        localStorage.setItem(REFRESH_TOKEN_KEY, refreshResult.refreshToken);
         const meResult = await authMe(refreshResult.accessToken);
         if (cancelled) return;
         setUser(meResult);
       } catch {
-        // Refresh failed — clear stale token and start unauthenticated
+        if (cancelled) return;
         localStorage.removeItem(REFRESH_TOKEN_KEY);
         setAccessToken(null);
         setUser(null);
       } finally {
-        if (!cancelled) setIsLoading(false);
+        setIsLoading(false);
       }
     };
 
@@ -87,11 +98,9 @@ export const AuthProvider = ({ children }: AuthProviderProps): ReactNode => {
       setUser(null);
       localStorage.removeItem(REFRESH_TOKEN_KEY);
     });
-    setOnRefreshSuccess((newAccessToken: string, newRefreshToken?: string): void => {
+    setOnRefreshSuccess((newAccessToken: string, newRefreshToken: string): void => {
       setAccessToken(newAccessToken);
-      if (newRefreshToken) {
-        localStorage.setItem(REFRESH_TOKEN_KEY, newRefreshToken);
-      }
+      localStorage.setItem(REFRESH_TOKEN_KEY, newRefreshToken);
     });
   }, [accessToken]);
 
@@ -128,6 +137,7 @@ export const AuthProvider = ({ children }: AuthProviderProps): ReactNode => {
     }
     const refreshResult = await authRefresh(refreshToken);
     setAccessToken(refreshResult.accessToken);
+    localStorage.setItem(REFRESH_TOKEN_KEY, refreshResult.refreshToken);
   }, []);
 
   const loadUser = useCallback(async (): Promise<void> => {

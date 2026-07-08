@@ -86,7 +86,8 @@ export const authLogin = async (
   return (await unwrapEnvelope<LoginResponse>(response))!;
 };
 
-/** POST /auth/refresh — exchange a refresh token for a new access token. */
+/** POST /auth/refresh — exchange a refresh token for a new token pair (Refresh Token Rotation).
+ *  The old refresh token is invalidated; the client must store the new pair. */
 export const authRefresh = async (
   refreshToken: string,
 ): Promise<RefreshResponse> => {

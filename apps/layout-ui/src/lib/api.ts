@@ -17,7 +17,7 @@ let refreshTokenGetter: (() => string | null) | null = null;
 let onRefreshFailure: (() => void) | null = null;
 
 /** Module-level callback invoked when token refresh succeeds (set by AuthProvider). */
-let onRefreshSuccess: ((accessToken: string, newRefreshToken?: string) => void) | null = null;
+let onRefreshSuccess: ((accessToken: string, newRefreshToken: string) => void) | null = null;
 
 /** Single-in-flight refresh promise — concurrent 401s share one refresh call. */
 let refreshPromise: Promise<string> | null = null;
@@ -38,7 +38,7 @@ export const setOnRefreshFailure = (callback: () => void): void => {
 };
 
 /** Set the callback invoked when token refresh succeeds. AuthProvider calls this on mount. */
-export const setOnRefreshSuccess = (callback: (accessToken: string, newRefreshToken?: string) => void): void => {
+export const setOnRefreshSuccess = (callback: (accessToken: string, newRefreshToken: string) => void): void => {
   onRefreshSuccess = callback;
 };
 
@@ -61,8 +61,7 @@ const refreshAccessToken = async (): Promise<string> => {
 
   refreshPromise = authRefresh(refreshToken)
     .then((res) => {
-      const maybeRefreshToken = 'refreshToken' in res ? (res.refreshToken as string | undefined) : undefined;
-      onRefreshSuccess?.(res.accessToken, maybeRefreshToken);
+      onRefreshSuccess?.(res.accessToken, res.refreshToken);
       refreshPromise = null;
       return res.accessToken;
     })
