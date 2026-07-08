@@ -12,6 +12,7 @@
 paper-gen/
 ├── apps/
 │   ├── api/                # API server (Express + DDD + Prisma)
+│   ├── layout-ui/         # Layout UI frontend (React + shadcn/ui + Tailwind 4)
 │   └── system-ui/          # System admin frontend (React + Astryx + TanStack Router)
 ├── packages/
 │   ├── core/                # Shared configs and libraries
