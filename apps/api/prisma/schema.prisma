@@ -77,6 +77,8 @@ model CompanyInfo {
   companyRoles CompanyRole[]
   mediaInfos   MediaInfo[]
   deptInfos    DeptInfo[]
+  fontInfos    FontInfo[]
+  colorInfos   ColorInfo[]
 
   @@map("company_info")
 }
@@ -273,6 +275,44 @@ model PageStructInfo {
 
   @@unique([mediaUid, name])
   @@map("page_struct_info")
+}
+
+model FontInfo {
+  uid         String   @id @default(uuid())
+  companyUid  String   @map("company_uid")
+  name        String   @db.VarChar(128)
+  description String?  @db.VarChar(4096)
+  fileName    String   @map("file_name") @db.VarChar(256)
+  fileSize    Int      @map("file_size")
+  sort        Int
+  isUse       Boolean  @default(true) @map("is_map")
+  createdAt   DateTime @default(now()) @map("created_at")
+  updatedAt   DateTime @updatedAt @map("updated_at")
+
+  company CompanyInfo @relation(fields: [companyUid], references: [uid], onDelete: Cascade)
+
+  @@unique([companyUid, name])
+  @@map("font_info")
+}
+
+model ColorInfo {
+  uid         String   @id @default(uuid())
+  companyUid  String   @map("company_uid")
+  name        String   @db.VarChar(128)
+  description String?  @db.VarChar(4096)
+  cyan        Int
+  magenta     Int
+  yellow      Int
+  black       Int
+  sort        Int
+  isUse       Boolean  @default(true) @map("is_map")
+  createdAt   DateTime @default(now()) @map("created_at")
+  updatedAt   DateTime @updatedAt @map("updated_at")
+
+  company CompanyInfo @relation(fields: [companyUid], references: [uid], onDelete: Cascade)
+
+  @@unique([companyUid, name])
+  @@map("color_info")
 }
 
 model Holiday {

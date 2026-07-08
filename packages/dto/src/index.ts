@@ -20,6 +20,12 @@ export * from "./user/user.response.js";
 export * from "./media/media.schema.js";
 export * from "./media/media.response.js";
 
+export * from "./font-info/font-info.schema.js";
+export * from "./font-info/font-info.response.js";
+
+export * from "./color-info/color-info.schema.js";
+export * from "./color-info/color-info.response.js";
+
 // ── Admin: Media-scoped ─────────────────────────────────────────────
 export * from "./ad/ad.schema.js";
 export * from "./ad/ad.response.js";

@@ -12,6 +12,8 @@ import editionRouter from "./edition/edition.route";
 import sectionRouter from "./section/section.route";
 import pageStructRouter from "./page-struct/page-struct.route";
 import holidayRouter from "./holiday/holiday.route";
+import fontInfoRouter from "./font-info/font-info.route";
+import colorInfoRouter from "./color-info/color-info.route";
 
 const router = Router();
 router.use(authenticate);
@@ -20,6 +22,8 @@ router.use(authenticate);
 router.use("/dept", requireCompanyScope, deptRouter);
 router.use("/user", requireCompanyScope, userRouter);
 router.use("/media", requireCompanyScope, mediaListRouter);
+router.use("/font-info", requireCompanyScope, fontInfoRouter);
+router.use("/color-info", requireCompanyScope, colorInfoRouter);
 
 // Media-scoped: mediaUid from route params, validated + scope-checked by middleware
 router.use("/media/:mediaUid", validateMediaScope, mediaItemRouter);
