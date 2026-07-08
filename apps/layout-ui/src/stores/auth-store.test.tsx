@@ -14,6 +14,12 @@ vi.mock('@/lib/auth-api', () => ({
   authMe: vi.fn(),
 }));
 
+vi.mock('@/lib/api', () => ({
+  setAccessTokenGetter: vi.fn(),
+  setRefreshTokenGetter: vi.fn(),
+  setOnRefreshFailure: vi.fn(),
+}));
+
 import { authLogin, authRefresh, authLogout, authMe } from '@/lib/auth-api';
 
 const mockAuthLogin = vi.mocked(authLogin);

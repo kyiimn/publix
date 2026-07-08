@@ -4,6 +4,7 @@
  */
 import { createContext, useContext, useState, useCallback, useEffect, type ReactNode } from 'react';
 import { authLogin, authRefresh, authLogout, authMe } from '@/lib/auth-api';
+import { setAccessTokenGetter, setRefreshTokenGetter, setOnRefreshFailure } from '@/lib/api';
 import type { AuthContextType, RedirectPath } from '@/types';
 import type { MeResponse } from '@paper-gen/dto';
 import type { AnyRouter } from '@tanstack/react-router';
@@ -75,6 +76,17 @@ export const AuthProvider = ({ children }: AuthProviderProps): ReactNode => {
       cancelled = true;
     };
   }, []);
+
+  /** Register fetchApi interceptors so 401 auto-refresh can access current tokens. */
+  useEffect(() => {
+    setAccessTokenGetter((): string | null => accessToken);
+    setRefreshTokenGetter((): string | null => sessionStorage.getItem(REFRESH_TOKEN_KEY));
+    setOnRefreshFailure((): void => {
+      setAccessToken(null);
+      setUser(null);
+      sessionStorage.removeItem(REFRESH_TOKEN_KEY);
+    });
+  }, [accessToken]);
 
   const login = useCallback(async (loginId: string, password: string): Promise<void> => {
     const loginResult = await authLogin(loginId, password);
