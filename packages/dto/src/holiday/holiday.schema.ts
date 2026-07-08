@@ -2,9 +2,10 @@ import { z } from "zod";
 
 /**
  * Schema for creating a holiday within a media.
- * `mediaUid` comes from the route parameter, not the request body.
+ * `mediaUid` identifies the parent media (was previously from route param).
  */
 export const createHolidaySchema = z.object({
+  mediaUid: z.string().uuid(),
   name: z.string().min(1).max(128),
   year: z.number().int(),
   month: z.number().int().min(1).max(12),
@@ -26,6 +27,7 @@ import { paginationSchema, sortOrderSchema, searchSchema } from "../shared/pagin
 export const holidayListQuerySchema = paginationSchema.extend({
   sortBy: z.enum(["year", "month", "day", "name"]).default("year"),
   sortOrder: sortOrderSchema.default("asc"),
+  mediaUid: z.string().uuid().optional(),
 }).merge(searchSchema);
 
 export type HolidayListQuery = z.infer<typeof holidayListQuerySchema>;

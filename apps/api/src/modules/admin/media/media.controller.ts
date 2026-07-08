@@ -1,12 +1,7 @@
 import { Request, Response, NextFunction } from "express";
 import { MediaService } from "./media.service";
-import { createMediaSchema, updateMediaSchema, mediaListQuerySchema } from "@paper-gen/dto";
-import { requireUser, requireScopeMedia } from "@/lib/request-guards";
-
-const formatScopeMedia = (media: { company: { name: string }; [k: string]: unknown }) => {
-  const { company, ...rest } = media;
-  return { ...rest, companyName: company.name };
-};
+import { createMediaSchema, updateMediaSchema, mediaListQuerySchema, uidParamSchema } from "@paper-gen/dto";
+import { requireUser } from "@/lib/request-guards";
 
 export class MediaController {
   constructor(private readonly _service: MediaService) {}
@@ -24,8 +19,10 @@ export class MediaController {
 
   getByUid = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     try {
-      const media = requireScopeMedia(req);
-      res.status(200).json({ ok: true, data: formatScopeMedia(media) });
+      const { companyUid } = requireUser(req);
+      const { uid } = uidParamSchema.parse(req.params);
+      const media = await this._service.getByUid(companyUid, uid);
+      res.status(200).json({ ok: true, data: media });
     } catch (error) {
       next(error);
     }
@@ -45,9 +42,9 @@ export class MediaController {
   update = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     try {
       const { companyUid } = requireUser(req);
-      const { uid: mediaUid } = requireScopeMedia(req);
+      const { uid } = uidParamSchema.parse(req.params);
       const dto = updateMediaSchema.parse(req.body);
-      const media = await this._service.update(companyUid, mediaUid, dto);
+      const media = await this._service.update(companyUid, uid, dto);
       res.status(200).json({ ok: true, data: media });
     } catch (error) {
       next(error);
@@ -57,8 +54,8 @@ export class MediaController {
   delete = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     try {
       const { companyUid } = requireUser(req);
-      const { uid: mediaUid } = requireScopeMedia(req);
-      await this._service.delete(companyUid, mediaUid);
+      const { uid } = uidParamSchema.parse(req.params);
+      await this._service.delete(companyUid, uid);
       res.status(204).send();
     } catch (error) {
       next(error);

@@ -3,8 +3,10 @@ import { z } from "zod";
 /**
  * Schema for creating a page within a media.
  * `name` is part of the unique key (mediaUid, name) and immutable after creation.
+ * `mediaUid` identifies the parent media (was previously from route param).
  */
 export const createPageSchema = z.object({
+  mediaUid: z.string().uuid(),
   name: z.string().min(1).max(128),
   sort: z.number().int().default(0),
   isUse: z.boolean().default(true),
@@ -24,6 +26,7 @@ import { paginationSchema, sortOrderSchema, searchSchema } from "../shared/pagin
 export const pageListQuerySchema = paginationSchema.extend({
   sortBy: z.enum(["sort", "name"]).default("sort"),
   sortOrder: sortOrderSchema.default("asc"),
+  mediaUid: z.string().uuid().optional(),
 }).merge(searchSchema);
 
 export type PageListQuery = z.infer<typeof pageListQuerySchema>;

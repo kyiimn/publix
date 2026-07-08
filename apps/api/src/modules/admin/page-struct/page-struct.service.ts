@@ -15,12 +15,13 @@ const formatPageStruct = (pageStruct: { media: { companyUid: string; name: strin
 };
 
 export class PageStructService {
-  getAll = async (mediaUid: string, query: PageStructListQuery) => {
-    const { page, limit, sortBy, sortOrder, search } = query;
+  getAll = async (companyUid: string, query: PageStructListQuery) => {
+    const { page, limit, sortBy, sortOrder, search, mediaUid } = query;
     const effectiveLimit = page ? (limit ?? DEFAULT_LIMIT) : undefined;
 
     const where = {
-      mediaUid,
+      media: { companyUid },
+      ...(mediaUid !== undefined && { mediaUid }),
       ...(search !== undefined && { name: { contains: search, mode: "insensitive" as const } }),
     };
 
@@ -43,18 +44,18 @@ export class PageStructService {
     return { items: items.map(formatPageStruct), total, page, limit: effectiveLimit };
   };
 
-  getByUid = async (mediaUid: string, uid: string) => {
+  getByUid = async (companyUid: string, uid: string) => {
     const entity = await prisma.pageStructInfo.findUnique({ where: { uid }, include: PAGE_STRUCT_INCLUDE });
-    if (!entity || entity.mediaUid !== mediaUid) {
+    if (!entity || entity.media.companyUid !== companyUid) {
       throw new HttpError(404, "PageStruct not found", "NOT_FOUND");
     }
     return formatPageStruct(entity);
   };
 
-  create = async (mediaUid: string, dto: CreatePageStructRequest) => {
+  create = async (companyUid: string, dto: CreatePageStructRequest) => {
     try {
       const entity = await prisma.pageStructInfo.create({
-        data: { ...dto, mediaUid },
+        data: { ...dto, mediaUid: dto.mediaUid },
         include: PAGE_STRUCT_INCLUDE,
       });
       logger.log("PageStruct created", { uid: entity.uid });
@@ -64,8 +65,8 @@ export class PageStructService {
     }
   };
 
-  update = async (mediaUid: string, uid: string, dto: UpdatePageStructRequest) => {
-    await this.getByUid(mediaUid, uid);
+  update = async (companyUid: string, uid: string, dto: UpdatePageStructRequest) => {
+    await this.getByUid(companyUid, uid);
     const data = {
       ...(dto.paddingTop !== undefined && { paddingTop: dto.paddingTop }),
       ...(dto.paddingBottom !== undefined && { paddingBottom: dto.paddingBottom }),
@@ -89,8 +90,8 @@ export class PageStructService {
     }
   };
 
-  delete = async (mediaUid: string, uid: string): Promise<void> => {
-    await this.getByUid(mediaUid, uid);
+  delete = async (companyUid: string, uid: string): Promise<void> => {
+    await this.getByUid(companyUid, uid);
     await prisma.pageStructInfo.delete({ where: { uid } });
     logger.log("PageStruct deleted", { uid });
   };

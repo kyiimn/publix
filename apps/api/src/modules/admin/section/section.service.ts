@@ -15,12 +15,13 @@ const formatSection = (section: { media: { companyUid: string; name: string; com
 };
 
 export class SectionService {
-  getAll = async (mediaUid: string, query: SectionListQuery) => {
-    const { page, limit, sortBy, sortOrder, search } = query;
+  getAll = async (companyUid: string, query: SectionListQuery) => {
+    const { page, limit, sortBy, sortOrder, search, mediaUid } = query;
     const effectiveLimit = page ? (limit ?? DEFAULT_LIMIT) : undefined;
 
     const where = {
-      mediaUid,
+      media: { companyUid },
+      ...(mediaUid !== undefined && { mediaUid }),
       ...(search !== undefined && {
         OR: [
           { name: { contains: search, mode: "insensitive" as const } },
@@ -48,18 +49,18 @@ export class SectionService {
     return { items: items.map(formatSection), total, page, limit: effectiveLimit };
   };
 
-  getByUid = async (mediaUid: string, uid: string) => {
+  getByUid = async (companyUid: string, uid: string) => {
     const entity = await prisma.sectionInfo.findUnique({ where: { uid }, include: SECTION_INCLUDE });
-    if (!entity || entity.mediaUid !== mediaUid) {
+    if (!entity || entity.media.companyUid !== companyUid) {
       throw new HttpError(404, "Section not found", "NOT_FOUND");
     }
     return formatSection(entity);
   };
 
-  create = async (mediaUid: string, dto: CreateSectionRequest) => {
+  create = async (companyUid: string, dto: CreateSectionRequest) => {
     try {
       const entity = await prisma.sectionInfo.create({
-        data: { ...dto, mediaUid },
+        data: { ...dto, mediaUid: dto.mediaUid },
         include: SECTION_INCLUDE,
       });
       logger.log("Section created", { uid: entity.uid });
@@ -69,8 +70,8 @@ export class SectionService {
     }
   };
 
-  update = async (mediaUid: string, uid: string, dto: UpdateSectionRequest) => {
-    await this.getByUid(mediaUid, uid);
+  update = async (companyUid: string, uid: string, dto: UpdateSectionRequest) => {
+    await this.getByUid(companyUid, uid);
     const data = {
       ...(dto.name !== undefined && { name: dto.name }),
       ...(dto.isUse !== undefined && { isUse: dto.isUse }),
@@ -89,8 +90,8 @@ export class SectionService {
     }
   };
 
-  delete = async (mediaUid: string, uid: string): Promise<void> => {
-    await this.getByUid(mediaUid, uid);
+  delete = async (companyUid: string, uid: string): Promise<void> => {
+    await this.getByUid(companyUid, uid);
     await prisma.sectionInfo.delete({ where: { uid } });
     logger.log("Section deleted", { uid });
   };

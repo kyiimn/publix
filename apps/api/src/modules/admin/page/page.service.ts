@@ -15,12 +15,13 @@ const formatPage = (page: { media: { companyUid: string; name: string; company: 
 };
 
 export class PageService {
-  getAll = async (mediaUid: string, query: PageListQuery) => {
-    const { page, limit, sortBy, sortOrder, search } = query;
+  getAll = async (companyUid: string, query: PageListQuery) => {
+    const { page, limit, sortBy, sortOrder, search, mediaUid } = query;
     const effectiveLimit = page ? (limit ?? DEFAULT_LIMIT) : undefined;
 
     const where = {
-      mediaUid,
+      media: { companyUid },
+      ...(mediaUid !== undefined && { mediaUid }),
       ...(search !== undefined && { name: { contains: search, mode: "insensitive" as const } }),
     };
 
@@ -43,18 +44,18 @@ export class PageService {
     return { items: items.map(formatPage), total, page, limit: effectiveLimit };
   };
 
-  getByUid = async (mediaUid: string, uid: string) => {
+  getByUid = async (companyUid: string, uid: string) => {
     const entity = await prisma.pageInfo.findUnique({ where: { uid }, include: PAGE_INCLUDE });
-    if (!entity || entity.mediaUid !== mediaUid) {
+    if (!entity || entity.media.companyUid !== companyUid) {
       throw new HttpError(404, "Page not found", "NOT_FOUND");
     }
     return formatPage(entity);
   };
 
-  create = async (mediaUid: string, dto: CreatePageRequest) => {
+  create = async (companyUid: string, dto: CreatePageRequest) => {
     try {
       const entity = await prisma.pageInfo.create({
-        data: { ...dto, mediaUid },
+        data: { ...dto, mediaUid: dto.mediaUid },
         include: PAGE_INCLUDE,
       });
       logger.log("Page created", { uid: entity.uid });
@@ -64,8 +65,8 @@ export class PageService {
     }
   };
 
-  update = async (mediaUid: string, uid: string, dto: UpdatePageRequest) => {
-    await this.getByUid(mediaUid, uid);
+  update = async (companyUid: string, uid: string, dto: UpdatePageRequest) => {
+    await this.getByUid(companyUid, uid);
     const data = {
       ...(dto.isUse !== undefined && { isUse: dto.isUse }),
       ...(dto.sort !== undefined && { sort: dto.sort }),
@@ -83,8 +84,8 @@ export class PageService {
     }
   };
 
-  delete = async (mediaUid: string, uid: string): Promise<void> => {
-    await this.getByUid(mediaUid, uid);
+  delete = async (companyUid: string, uid: string): Promise<void> => {
+    await this.getByUid(companyUid, uid);
     await prisma.pageInfo.delete({ where: { uid } });
     logger.log("Page deleted", { uid });
   };

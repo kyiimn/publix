@@ -15,12 +15,13 @@ const formatEdition = (edition: { media: { companyUid: string; name: string; com
 };
 
 export class EditionService {
-  getAll = async (mediaUid: string, query: EditionListQuery) => {
-    const { page, limit, sortBy, sortOrder, search } = query;
+  getAll = async (companyUid: string, query: EditionListQuery) => {
+    const { page, limit, sortBy, sortOrder, search, mediaUid } = query;
     const effectiveLimit = page ? (limit ?? DEFAULT_LIMIT) : undefined;
 
     const where = {
-      mediaUid,
+      media: { companyUid },
+      ...(mediaUid !== undefined && { mediaUid }),
       ...(search !== undefined && { name: { contains: search, mode: "insensitive" as const } }),
     };
 
@@ -43,18 +44,18 @@ export class EditionService {
     return { items: items.map(formatEdition), total, page, limit: effectiveLimit };
   };
 
-  getByUid = async (mediaUid: string, uid: string) => {
+  getByUid = async (companyUid: string, uid: string) => {
     const entity = await prisma.editionInfo.findUnique({ where: { uid }, include: EDITION_INCLUDE });
-    if (!entity || entity.mediaUid !== mediaUid) {
+    if (!entity || entity.media.companyUid !== companyUid) {
       throw new HttpError(404, "Edition not found", "NOT_FOUND");
     }
     return formatEdition(entity);
   };
 
-  create = async (mediaUid: string, dto: CreateEditionRequest) => {
+  create = async (companyUid: string, dto: CreateEditionRequest) => {
     try {
       const entity = await prisma.editionInfo.create({
-        data: { ...dto, mediaUid },
+        data: { ...dto, mediaUid: dto.mediaUid },
         include: EDITION_INCLUDE,
       });
       logger.log("Edition created", { uid: entity.uid });
@@ -64,8 +65,8 @@ export class EditionService {
     }
   };
 
-  update = async (mediaUid: string, uid: string, dto: UpdateEditionRequest) => {
-    await this.getByUid(mediaUid, uid);
+  update = async (companyUid: string, uid: string, dto: UpdateEditionRequest) => {
+    await this.getByUid(companyUid, uid);
     const data = {
       ...(dto.name !== undefined && { name: dto.name }),
       ...(dto.isUse !== undefined && { isUse: dto.isUse }),
@@ -84,8 +85,8 @@ export class EditionService {
     }
   };
 
-  delete = async (mediaUid: string, uid: string): Promise<void> => {
-    await this.getByUid(mediaUid, uid);
+  delete = async (companyUid: string, uid: string): Promise<void> => {
+    await this.getByUid(companyUid, uid);
     await prisma.editionInfo.delete({ where: { uid } });
     logger.log("Edition deleted", { uid });
   };

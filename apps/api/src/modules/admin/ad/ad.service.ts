@@ -15,12 +15,13 @@ const formatAd = (ad: { media: { companyUid: string; name: string; company: { na
 };
 
 export class AdService {
-  getAll = async (mediaUid: string, query: AdListQuery) => {
-    const { page, limit, sortBy, sortOrder, search } = query;
+  getAll = async (companyUid: string, query: AdListQuery) => {
+    const { page, limit, sortBy, sortOrder, search, mediaUid } = query;
     const effectiveLimit = page ? (limit ?? DEFAULT_LIMIT) : undefined;
 
     const where = {
-      mediaUid,
+      media: { companyUid },
+      ...(mediaUid !== undefined && { mediaUid }),
       ...(search !== undefined && { name: { contains: search, mode: "insensitive" as const } }),
     };
 
@@ -43,15 +44,15 @@ export class AdService {
     return { items: items.map(formatAd), total, page, limit: effectiveLimit };
   };
 
-  getByUid = async (mediaUid: string, uid: string) => {
+  getByUid = async (companyUid: string, uid: string) => {
     const ad = await prisma.adInfo.findUnique({ where: { uid }, include: AD_INCLUDE });
-    if (!ad || ad.mediaUid !== mediaUid) {
+    if (!ad || ad.media.companyUid !== companyUid) {
       throw new HttpError(404, "Ad not found", "NOT_FOUND");
     }
     return formatAd(ad);
   };
 
-  create = async (mediaUid: string, dto: CreateAdRequest) => {
+  create = async (companyUid: string, dto: CreateAdRequest) => {
     try {
       const ad = await prisma.adInfo.create({
         data: {
@@ -61,7 +62,7 @@ export class AdService {
           width: dto.width,
           isUse: dto.isUse,
           sort: dto.sort,
-          mediaUid,
+          mediaUid: dto.mediaUid,
         },
         include: AD_INCLUDE,
       });
@@ -72,8 +73,8 @@ export class AdService {
     }
   };
 
-  update = async (mediaUid: string, uid: string, dto: UpdateAdRequest) => {
-    await this.getByUid(mediaUid, uid);
+  update = async (companyUid: string, uid: string, dto: UpdateAdRequest) => {
+    await this.getByUid(companyUid, uid);
     const data = {
       ...(dto.name !== undefined && { name: dto.name }),
       ...(dto.description !== undefined && { description: dto.description }),
@@ -95,8 +96,8 @@ export class AdService {
     }
   };
 
-  delete = async (mediaUid: string, uid: string): Promise<void> => {
-    await this.getByUid(mediaUid, uid);
+  delete = async (companyUid: string, uid: string): Promise<void> => {
+    await this.getByUid(companyUid, uid);
     await prisma.adInfo.delete({ where: { uid } });
     logger.log("Ad deleted", { uid });
   };

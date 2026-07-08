@@ -5,13 +5,12 @@ import { MediaController } from "./media.controller";
 const service = new MediaService();
 const controller = new MediaController(service);
 
-// List + create (no :mediaUid param — companyUid from JWT)
-export const mediaListRouter = Router({ mergeParams: true });
-mediaListRouter.get("/", controller.getAll);
-mediaListRouter.post("/", controller.create);
+const router = Router({ mergeParams: true });
 
-// Single-item CRUD (:mediaUid resolved by validateMediaScope middleware)
-export const mediaItemRouter = Router({ mergeParams: true });
-mediaItemRouter.get("/", controller.getByUid);
-mediaItemRouter.patch("/", controller.update);
-mediaItemRouter.delete("/", controller.delete);
+router.get("/", controller.getAll);
+router.post("/", controller.create);
+router.get("/:uid", controller.getByUid);
+router.patch("/:uid", controller.update);
+router.delete("/:uid", controller.delete);
+
+export default router;

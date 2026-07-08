@@ -2,8 +2,10 @@ import { z } from "zod";
 
 /**
  * Schema for creating an ad category within a media.
+ * `mediaUid` identifies the parent media (was previously from route param).
  */
 export const createAdSchema = z.object({
+  mediaUid: z.string().uuid(),
   name: z.string().min(1).max(128),
   description: z.string().max(4096).optional(),
   height: z.number().int().positive(),
@@ -29,6 +31,7 @@ import { paginationSchema, sortOrderSchema, searchSchema } from "../shared/pagin
 export const adListQuerySchema = paginationSchema.extend({
   sortBy: z.enum(["sort", "name", "createdAt"]).default("sort"),
   sortOrder: sortOrderSchema.default("asc"),
+  mediaUid: z.string().uuid().optional(),
 }).merge(searchSchema);
 
 export type AdListQuery = z.infer<typeof adListQuerySchema>;

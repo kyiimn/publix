@@ -1,9 +1,9 @@
 import { Router } from "express";
 import { authenticate } from "@/modules/auth/auth.route";
-import { requireCompanyScope, validateMediaScope } from "./admin.middleware";
+import { requireCompanyScope } from "./admin.middleware";
 import deptRouter from "./dept/dept.route";
 import userRouter from "./user/user.route";
-import { mediaListRouter, mediaItemRouter } from "./media/media.route";
+import mediaRouter from "./media/media.route";
 import adRouter from "./ad/ad.route";
 import adRegionRouter from "./ad-region/ad-region.route";
 import regionRouter from "./region/region.route";
@@ -21,19 +21,16 @@ router.use(authenticate);
 // Company-scoped: companyUid from JWT (req.user.companyUid)
 router.use("/dept", requireCompanyScope, deptRouter);
 router.use("/user", requireCompanyScope, userRouter);
-router.use("/media", requireCompanyScope, mediaListRouter);
+router.use("/media", requireCompanyScope, mediaRouter);
+router.use("/ad", requireCompanyScope, adRouter);
+router.use("/ad-region", requireCompanyScope, adRegionRouter);
+router.use("/region", requireCompanyScope, regionRouter);
+router.use("/page", requireCompanyScope, pageRouter);
+router.use("/edition", requireCompanyScope, editionRouter);
+router.use("/section", requireCompanyScope, sectionRouter);
+router.use("/page-struct", requireCompanyScope, pageStructRouter);
+router.use("/holiday", requireCompanyScope, holidayRouter);
 router.use("/font-info", requireCompanyScope, fontInfoRouter);
 router.use("/color-info", requireCompanyScope, colorInfoRouter);
-
-// Media-scoped: mediaUid from route params, validated + scope-checked by middleware
-router.use("/media/:mediaUid", validateMediaScope, mediaItemRouter);
-router.use("/media/:mediaUid/ad", validateMediaScope, adRouter);
-router.use("/media/:mediaUid/ad-region", validateMediaScope, adRegionRouter);
-router.use("/media/:mediaUid/region", validateMediaScope, regionRouter);
-router.use("/media/:mediaUid/page", validateMediaScope, pageRouter);
-router.use("/media/:mediaUid/edition", validateMediaScope, editionRouter);
-router.use("/media/:mediaUid/section", validateMediaScope, sectionRouter);
-router.use("/media/:mediaUid/page-struct", validateMediaScope, pageStructRouter);
-router.use("/media/:mediaUid/holiday", validateMediaScope, holidayRouter);
 
 export default router;

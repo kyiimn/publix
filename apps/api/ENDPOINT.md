@@ -40,7 +40,6 @@ Delete endpoints return `204 No Content` with empty body on success.
 |--------------|--------|-------------------------------------------------|
 | `uid`        | `uuid` | Entity UID (Zod `z.string().uuid()`)            |
 | `companyUid` | `uuid` | Company UID — resolved to `req.scopeCompany` by middleware |
-| `mediaUid`   | `uuid` | Media UID — resolved to `req.scopeMedia` by middleware |
 
 ### Common Query Parameters (List Endpoints)
 
@@ -93,20 +92,24 @@ All `GET` list endpoints support pagination, sorting, and search via query param
 }
 ```
 
-| Endpoint           | `sortBy` values                    | Default `sortBy` / `sortOrder` | Searchable fields        |
-|--------------------|------------------------------------|---------------------------------|--------------------------|
-| Company            | `name`, `createdAt`               | `createdAt` desc               | `name`                   | `isUse` (via role)       |
-| Department         | `sort`, `name`, `deptId`, `createdAt` | `sort` asc                 | `name`                   | `isUse`                  |
-| User               | `name`, `loginId`, `createdAt`    | `createdAt` desc               | `name`, `loginId`, `email` | `isUse`               |
-| Media              | `mediaId`, `name`, `createdAt`    | `mediaId` asc                   | `name`                   | `isUse`                  |
-| Ad                 | `sort`, `name`, `createdAt`        | `sort` asc                     | `name`                   |
-| Ad Region          | `sort`, `name`, `code`             | `sort` asc                     | `name`, `code`           |
-| Region             | `sort`, `name`, `code`             | `sort` asc                     | `name`, `code`           |
-| Page               | `sort`, `name`                     | `sort` asc                     | `name`                   |
-| Edition            | `sort`, `name`, `id`               | `sort` asc                     | `name`                   |
-| Section            | `sort`, `name`, `code`             | `sort` asc                     | `name`, `code`           |
-| Page Struct        | `sort`, `name`                     | `sort` asc                     | `name`                   |
-| Holiday            | `year`, `month`, `day`, `name`    | `year` asc                     | `name`                   |
+| Endpoint           | `sortBy` values                    | Default `sortBy` / `sortOrder` | Searchable fields           | `isUse` filter |
+|--------------------|------------------------------------|---------------------------------|------------------------------|----------------|
+| Company            | `name`, `createdAt`               | `createdAt` desc               | `name`                      | via role       |
+| Department         | `sort`, `name`, `deptId`, `createdAt` | `sort` asc                 | `name`                      | yes            |
+| User               | `name`, `loginId`, `createdAt`    | `createdAt` desc               | `name`, `loginId`, `email`  | yes            |
+| Media              | `mediaId`, `name`, `createdAt`    | `mediaId` asc                  | `name`                       | yes            |
+| Ad                 | `sort`, `name`, `createdAt`        | `sort` asc                     | `name`                       | no             |
+| Ad Region          | `sort`, `name`, `code`             | `sort` asc                     | `name`, `code`              | no             |
+| Region             | `sort`, `name`, `code`             | `sort` asc                     | `name`, `code`              | no             |
+| Page               | `sort`, `name`                     | `sort` asc                     | `name`                       | no             |
+| Edition            | `sort`, `name`, `id`               | `sort` asc                     | `name`                       | no             |
+| Section            | `sort`, `name`, `code`             | `sort` asc                     | `name`, `code`              | no             |
+| Page Struct        | `sort`, `name`                     | `sort` asc                     | `name`                       | no             |
+| Holiday            | `year`, `month`, `day`, `name`    | `year` asc                     | `name`                       | no             |
+| Font Info          | `sort`, `name`, `createdAt`        | `sort` asc                     | `name`                       | yes            |
+| Color Info         | `sort`, `name`, `createdAt`        | `sort` asc                     | `name`                       | yes            |
+
+> **Note:** Ad, Ad Region, Region, Page, Edition, Section, Page Struct, and Holiday list endpoints also accept an optional `mediaUid` query parameter to filter by a specific media. When omitted, all items belonging to the company are returned.
 
 ### Middleware Quick Reference
 
@@ -114,7 +117,6 @@ All `GET` list endpoints support pagination, sorting, and search via query param
 |---------------------------------|--------|--------------------------------------------------------|
 | `authenticate`                  | Auth   | Validates Bearer token, sets `req.user`                |
 | `requireCompanyScope`           | Admin  | Ensures `req.user.companyUid` exists (403 if missing)  |
-| `validateMediaScope`            | Admin  | Validates `:mediaUid` param, checks company ownership, sets `req.scopeMedia` |
 | `allowIP(ADMIN_ALLOWED_IPS)`   | Admin/System | IP whitelist from `ADMIN_ALLOWED_IPS` env var          |
 | `validateSystemCompanyScope`    | System | Validates `:companyUid` param, sets `req.scopeCompany` |
 | `validateSystemMediaScope`      | System | Validates `:mediaUid` belongs to scoped company, sets `req.scopeMedia` |
@@ -481,7 +483,7 @@ Delete a user.
 ### Media
 
 Base path: `/admin/media`
-Middleware: `authenticate` → `requireCompanyScope` (list/create) or `validateMediaScope` (single item)
+Middleware: `authenticate` → `requireCompanyScope`
 
 #### `GET /admin/media`
 
@@ -516,13 +518,13 @@ Create a media.
 
 **Response** `201`
 
-#### `GET /admin/media/:mediaUid`
+#### `GET /admin/media/:uid`
 
-Get a single media. The `:mediaUid` is validated by `validateMediaScope` middleware.
+Get a single media.
 
 Response includes `companyName` alongside `companyUid`.
 
-#### `PATCH /admin/media/:mediaUid`
+#### `PATCH /admin/media/:uid`
 
 Update a media.
 
@@ -537,7 +539,7 @@ Update a media.
 
 **Response** `200`
 
-#### `DELETE /admin/media/:mediaUid`
+#### `DELETE /admin/media/:uid`
 
 Delete a media.
 
@@ -547,12 +549,14 @@ Delete a media.
 
 ### Media Sub-Resources
 
-All media sub-resources follow the same pattern:
-- Base path: `/admin/media/:mediaUid/{sub-resource}`
-- Middleware: `authenticate` → `validateMediaScope`
-- Scope: `mediaUid` validated and `req.scopeMedia` set by middleware
+All media sub-resources are now flat routes under `/admin/{resource}`, scoped by `companyUid` from JWT. They are no longer nested under `/admin/media/:mediaUid`.
+
+- **List endpoints** accept an optional `mediaUid` query parameter to filter by media. If omitted, all items belonging to the company are returned.
+- **Create endpoints** require `mediaUid` in the request body (it identifies which media the resource belongs to).
+- **Single-item endpoints** use `:uid` path parameter and verify company ownership via `companyUid` from JWT.
+- Middleware: `authenticate` → `requireCompanyScope`
 - CRUD: GET list (paginated), GET by uid, POST create, PATCH update, DELETE
-- All GET list endpoints support `page`, `limit`, `sortBy`, `sortOrder`, and `search` query parameters. When `page` is omitted, all matching rows are returned; when `page` is provided, `limit` defaults to 20.
+- All GET list endpoints support `page`, `limit`, `sortBy`, `sortOrder`, `search`, and `mediaUid` query parameters. When `page` is omitted, all matching rows are returned; when `page` is provided, `limit` defaults to 20.
 
 > **Response shape:** All media sub-resources include these derived fields from their parent media and company:
 > - `companyUid` — the company UID the media belongs to
@@ -565,12 +569,26 @@ All media sub-resources follow the same pattern:
 
 ### Ad
 
-Base path: `/admin/media/:mediaUid/ad`
+Base path: `/admin/ad`
 
-#### `POST /admin/media/:mediaUid/ad` — Create
+#### `GET /admin/ad` — List
+
+**Query Parameters** (extends common pagination)
+
+| Parameter   | Type      | Required | Default | Description                              |
+|-------------|-----------|----------|---------|------------------------------------------|
+| `mediaUid`  | `uuid`    | no       | —       | Filter by specific media. Omit for all. |
+| `page`      | `int`     | no       | —       | Page number (1-based). Omit for all rows. |
+| `limit`     | `int`     | no       | `20`†   | Items per page (1–100). Requires `page`.  |
+| `sortBy`    | `string`  | no       | `sort`  | `sort`, `name`, `createdAt`             |
+| `sortOrder` | `string`  | no       | `asc`   | `asc` or `desc`                          |
+| `search`    | `string`  | no       | —       | Case-insensitive partial match on `name` |
+
+#### `POST /admin/ad` — Create
 
 | Field          | Type      | Required | Default | Validation           |
 |----------------|-----------|----------|---------|----------------------|
+| `mediaUid`     | `uuid`    | yes      | —       | `uuid()`             |
 | `name`         | `string`  | yes      | —       | `min(1).max(128)`   |
 | `description`  | `string`  | no       | —       | `max(4096)`         |
 | `height`       | `integer` | yes      | —       | `int().positive()`  |
@@ -578,7 +596,7 @@ Base path: `/admin/media/:mediaUid/ad`
 | `isUse`        | `boolean` | no       | `true`  | —                    |
 | `sort`         | `integer` | no       | `0`     | `int()`              |
 
-#### `PATCH /admin/media/:mediaUid/ad/:uid` — Update (all optional)
+#### `PATCH /admin/ad/:uid` — Update (all optional)
 
 | Field          | Type      | Validation           |
 |----------------|-----------|----------------------|
@@ -593,16 +611,30 @@ Base path: `/admin/media/:mediaUid/ad`
 
 ### Ad Region
 
-Base path: `/admin/media/:mediaUid/ad-region`
+Base path: `/admin/ad-region`
+
+#### `GET` — List
+
+**Query Parameters** (extends common pagination)
+
+| Parameter   | Type      | Required | Default | Description                              |
+|-------------|-----------|----------|---------|------------------------------------------|
+| `mediaUid`  | `uuid`    | no       | —       | Filter by specific media. Omit for all. |
+| `page`      | `int`     | no       | —       | Page number (1-based). Omit for all rows. |
+| `limit`     | `int`     | no       | `20`†   | Items per page (1–100). Requires `page`.  |
+| `sortBy`    | `string`  | no       | `sort`  | `sort`, `name`, `code`                  |
+| `sortOrder` | `string`  | no       | `asc`   | `asc` or `desc`                          |
+| `search`    | `string`  | no       | —       | Case-insensitive partial match on `name` or `code` |
 
 #### `POST` — Create
 
-| Field   | Type      | Required | Default | Validation          |
-|---------|-----------|----------|---------|---------------------|
-| `code`  | `string`  | yes      | —       | `min(1).max(2)`     |
-| `name`  | `string`  | yes      | —       | `min(1).max(128)`   |
-| `isUse` | `boolean` | no       | `true`  | —                   |
-| `sort`  | `integer` | no       | `0`     | `int()`             |
+| Field     | Type      | Required | Default | Validation          |
+|-----------|-----------|----------|---------|---------------------|
+| `mediaUid`| `uuid`    | yes      | —       | `uuid()`            |
+| `code`    | `string`  | yes      | —       | `length(2)`         |
+| `name`    | `string`  | yes      | —       | `min(1).max(128)`   |
+| `isUse`   | `boolean` | no       | `true`  | —                   |
+| `sort`    | `integer` | no       | `0`     | `int()`             |
 
 #### `PATCH` — Update (all optional)
 
@@ -616,16 +648,30 @@ Base path: `/admin/media/:mediaUid/ad-region`
 
 ### Region
 
-Base path: `/admin/media/:mediaUid/region`
+Base path: `/admin/region`
+
+#### `GET` — List
+
+**Query Parameters** (extends common pagination)
+
+| Parameter   | Type      | Required | Default | Description                              |
+|-------------|-----------|----------|---------|------------------------------------------|
+| `mediaUid`  | `uuid`    | no       | —       | Filter by specific media. Omit for all. |
+| `page`      | `int`     | no       | —       | Page number (1-based). Omit for all rows. |
+| `limit`     | `int`     | no       | `20`†   | Items per page (1–100). Requires `page`.  |
+| `sortBy`    | `string`  | no       | `sort`  | `sort`, `name`, `code`                  |
+| `sortOrder` | `string`  | no       | `asc`   | `asc` or `desc`                          |
+| `search`    | `string`  | no       | —       | Case-insensitive partial match on `name` or `code` |
 
 #### `POST` — Create
 
-| Field   | Type      | Required | Default | Validation          |
-|---------|-----------|----------|---------|---------------------|
-| `code`  | `string`  | yes      | —       | `min(1).max(2)`     |
-| `name`  | `string`  | yes      | —       | `min(1).max(128)`   |
-| `isUse` | `boolean` | no       | `true`  | —                   |
-| `sort`  | `integer` | no       | `0`     | `int()`             |
+| Field     | Type      | Required | Default | Validation          |
+|-----------|-----------|----------|---------|---------------------|
+| `mediaUid`| `uuid`    | yes      | —       | `uuid()`            |
+| `code`    | `string`  | yes      | —       | `length(2)`         |
+| `name`    | `string`  | yes      | —       | `min(1).max(128)`   |
+| `isUse`   | `boolean` | no       | `true`  | —                   |
+| `sort`    | `integer` | no       | `0`     | `int()`             |
 
 #### `PATCH` — Update (all optional)
 
@@ -639,15 +685,29 @@ Base path: `/admin/media/:mediaUid/region`
 
 ### Page
 
-Base path: `/admin/media/:mediaUid/page`
+Base path: `/admin/page`
+
+#### `GET` — List
+
+**Query Parameters** (extends common pagination)
+
+| Parameter   | Type      | Required | Default | Description                              |
+|-------------|-----------|----------|---------|------------------------------------------|
+| `mediaUid`  | `uuid`    | no       | —       | Filter by specific media. Omit for all. |
+| `page`      | `int`     | no       | —       | Page number (1-based). Omit for all rows. |
+| `limit`     | `int`     | no       | `20`†   | Items per page (1–100). Requires `page`.  |
+| `sortBy`    | `string`  | no       | `sort`  | `sort`, `name`                            |
+| `sortOrder` | `string`  | no       | `asc`   | `asc` or `desc`                          |
+| `search`    | `string`  | no       | —       | Case-insensitive partial match on `name` |
 
 #### `POST` — Create
 
-| Field   | Type      | Required | Default | Validation          |
-|---------|-----------|----------|---------|---------------------|
-| `name`  | `string`  | yes      | —       | `min(1).max(128)`  |
-| `isUse` | `boolean` | no       | `true`  | —                   |
-| `sort`  | `integer` | no       | `0`     | `int()`             |
+| Field     | Type      | Required | Default | Validation          |
+|-----------|-----------|----------|---------|---------------------|
+| `mediaUid`| `uuid`    | yes      | —       | `uuid()`            |
+| `name`    | `string`  | yes      | —       | `min(1).max(128)`  |
+| `isUse`   | `boolean` | no       | `true`  | —                   |
+| `sort`    | `integer` | no       | `0`     | `int()`             |
 
 #### `PATCH` — Update (all optional)
 
@@ -660,16 +720,30 @@ Base path: `/admin/media/:mediaUid/page`
 
 ### Edition
 
-Base path: `/admin/media/:mediaUid/edition`
+Base path: `/admin/edition`
+
+#### `GET` — List
+
+**Query Parameters** (extends common pagination)
+
+| Parameter   | Type      | Required | Default | Description                              |
+|-------------|-----------|----------|---------|------------------------------------------|
+| `mediaUid`  | `uuid`    | no       | —       | Filter by specific media. Omit for all. |
+| `page`      | `int`     | no       | —       | Page number (1-based). Omit for all rows. |
+| `limit`     | `int`     | no       | `20`†   | Items per page (1–100). Requires `page`.  |
+| `sortBy`    | `string`  | no       | `sort`  | `sort`, `name`, `id`                   |
+| `sortOrder` | `string`  | no       | `asc`   | `asc` or `desc`                          |
+| `search`    | `string`  | no       | —       | Case-insensitive partial match on `name` |
 
 #### `POST` — Create
 
-| Field   | Type      | Required | Default | Validation          |
-|---------|-----------|----------|---------|---------------------|
-| `id`    | `integer` | yes      | —       | `int()`             |
-| `name`  | `string`  | yes      | —       | `min(1).max(128)`  |
-| `isUse` | `boolean` | no       | `true`  | —                   |
-| `sort`  | `integer` | no       | `0`     | `int()`             |
+| Field     | Type      | Required | Default | Validation          |
+|-----------|-----------|----------|---------|---------------------|
+| `mediaUid`| `uuid`    | yes      | —       | `uuid()`            |
+| `id`      | `integer` | yes      | —       | `int()`             |
+| `name`    | `string`  | yes      | —       | `min(1).max(128)`  |
+| `isUse`   | `boolean` | no       | `true`  | —                   |
+| `sort`    | `integer` | no       | `0`     | `int()`             |
 
 #### `PATCH` — Update (all optional)
 
@@ -683,16 +757,30 @@ Base path: `/admin/media/:mediaUid/edition`
 
 ### Section
 
-Base path: `/admin/media/:mediaUid/section`
+Base path: `/admin/section`
+
+#### `GET` — List
+
+**Query Parameters** (extends common pagination)
+
+| Parameter   | Type      | Required | Default | Description                              |
+|-------------|-----------|----------|---------|------------------------------------------|
+| `mediaUid`  | `uuid`    | no       | —       | Filter by specific media. Omit for all. |
+| `page`      | `int`     | no       | —       | Page number (1-based). Omit for all rows. |
+| `limit`     | `int`     | no       | `20`†   | Items per page (1–100). Requires `page`.  |
+| `sortBy`    | `string`  | no       | `sort`  | `sort`, `name`, `code`                  |
+| `sortOrder` | `string`  | no       | `asc`   | `asc` or `desc`                          |
+| `search`    | `string`  | no       | —       | Case-insensitive partial match on `name` or `code` |
 
 #### `POST` — Create
 
-| Field   | Type      | Required | Default | Validation          |
-|---------|-----------|----------|---------|---------------------|
-| `code`  | `string`  | yes      | —       | `min(1).max(2)`    |
-| `name`  | `string`  | yes      | —       | `min(1).max(128)`  |
-| `isUse` | `boolean` | no       | `true`  | —                   |
-| `sort`  | `integer` | no       | `0`     | `int()`             |
+| Field     | Type      | Required | Default | Validation          |
+|-----------|-----------|----------|---------|---------------------|
+| `mediaUid`| `uuid`    | yes      | —       | `uuid()`            |
+| `code`    | `string`  | yes      | —       | `length(2)`         |
+| `name`    | `string`  | yes      | —       | `min(1).max(128)`  |
+| `isUse`   | `boolean` | no       | `true`  | —                   |
+| `sort`    | `integer` | no       | `0`     | `int()`             |
 
 #### `PATCH` — Update (all optional)
 
@@ -706,15 +794,29 @@ Base path: `/admin/media/:mediaUid/section`
 
 ### Page Struct
 
-Base path: `/admin/media/:mediaUid/page-struct`
+Base path: `/admin/page-struct`
+
+#### `GET` — List
+
+**Query Parameters** (extends common pagination)
+
+| Parameter   | Type      | Required | Default | Description                              |
+|-------------|-----------|----------|---------|------------------------------------------|
+| `mediaUid`  | `uuid`    | no       | —       | Filter by specific media. Omit for all. |
+| `page`      | `int`     | no       | —       | Page number (1-based). Omit for all rows. |
+| `limit`     | `int`     | no       | `20`†   | Items per page (1–100). Requires `page`.  |
+| `sortBy`    | `string`  | no       | `sort`  | `sort`, `name`                            |
+| `sortOrder` | `string`  | no       | `asc`   | `asc` or `desc`                          |
+| `search`    | `string`  | no       | —       | Case-insensitive partial match on `name` |
 
 #### `POST` — Create
 
 | Field          | Type      | Required | Default | Validation          |
 |----------------|-----------|----------|---------|---------------------|
+| `mediaUid`     | `uuid`    | yes      | —       | `uuid()`            |
 | `name`         | `string`  | yes      | —       | `min(1).max(128)`  |
 | `paddingTop`   | `integer` | yes      | —       | `int()`            |
-| `paddingBottom` | `integer` | yes      | —       | `int()`            |
+| `paddingBottom` | `integer` | yes     | —       | `int()`            |
 | `paddingLeft`  | `integer` | yes      | —       | `int()`            |
 | `paddingRight` | `integer` | yes      | —       | `int()`            |
 | `height`       | `integer` | yes      | —       | `int()`            |
@@ -739,16 +841,30 @@ Base path: `/admin/media/:mediaUid/page-struct`
 
 ### Holiday
 
-Base path: `/admin/media/:mediaUid/holiday`
+Base path: `/admin/holiday`
+
+#### `GET` — List
+
+**Query Parameters** (extends common pagination)
+
+| Parameter   | Type      | Required | Default | Description                              |
+|-------------|-----------|----------|---------|------------------------------------------|
+| `mediaUid`  | `uuid`    | no       | —       | Filter by specific media. Omit for all. |
+| `page`      | `int`     | no       | —       | Page number (1-based). Omit for all rows. |
+| `limit`     | `int`     | no       | `20`†   | Items per page (1–100). Requires `page`.  |
+| `sortBy`    | `string`  | no       | `year`  | `year`, `month`, `day`, `name`           |
+| `sortOrder` | `string`  | no       | `asc`   | `asc` or `desc`                          |
+| `search`    | `string`  | no       | —       | Case-insensitive partial match on `name` |
 
 #### `POST` — Create
 
-| Field   | Type      | Required | Default | Validation              |
-|---------|-----------|----------|---------|-------------------------|
-| `name`  | `string`  | yes      | —       | `min(1).max(128)`      |
-| `year`  | `integer` | yes      | —       | `int()`                 |
-| `month` | `integer` | yes      | —       | `int().min(1).max(12)`  |
-| `day`   | `integer` | yes      | —       | `int().min(1).max(31)`  |
+| Field     | Type      | Required | Default | Validation              |
+|-----------|-----------|----------|---------|-------------------------|
+| `mediaUid`| `uuid`   | yes      | —       | `uuid()`                |
+| `name`    | `string`  | yes      | —       | `min(1).max(128)`      |
+| `year`    | `integer` | yes      | —       | `int()`                 |
+| `month`   | `integer` | yes      | —       | `int().min(1).max(12)`  |
+| `day`     | `integer` | yes      | —       | `int().min(1).max(31)`  |
 
 #### `PATCH` — Update (all optional)
 
@@ -964,7 +1080,7 @@ When a machine-readable `code` is available:
 | `422`  | `DUPLICATE`           | Unique constraint violation (e.g. duplicate name/code)  |
 | `422`  | `DEPT_SCOPE_MISMATCH` | Dept does not belong to the authenticated company     |
 | `500`  | `SCOPE_COMPANY_MISSING` | Company scope not resolved (middleware ordering issue) |
-| `500`  | `SCOPE_MEDIA_MISSING`  | Media scope not resolved (middleware ordering issue)  |
+| `500`  | `SCOPE_MEDIA_MISSING`  | Media scope not resolved (system routes only — middleware ordering issue)  |
 | `500`  | —                     | Internal server error (unhandled exceptions)           |
 
 ### 401 Unauthorized
@@ -1017,7 +1133,7 @@ The IP filter middleware responds directly (not via the error envelope):
 
 Returned when:
 - A resource UID does not exist
-- A sub-resource UID exists but does not belong to the scoped parent (scope mismatch)
+- A resource UID exists but does not belong to the authenticated user's company
 
 ### 422 Validation Error (Zod)
 
@@ -1090,66 +1206,76 @@ Scope resolution errors (middleware ordering issues):
 | 15 | `DELETE` | `/admin/user/:uid`                                         | IP + Bearer   | Company (JWT)   |
 | 16 | `GET`    | `/admin/media`                                             | IP + Bearer   | Company (JWT)   |
 | 17 | `POST`   | `/admin/media`                                             | IP + Bearer   | Company (JWT)   |
-| 18 | `GET`    | `/admin/media/:mediaUid`                                   | IP + Bearer   | Media (param)   |
-| 19 | `PATCH`  | `/admin/media/:mediaUid`                                   | IP + Bearer   | Media (param)   |
-| 20 | `DELETE` | `/admin/media/:mediaUid`                                   | IP + Bearer   | Media (param)   |
-| 21 | `GET`    | `/admin/media/:mediaUid/ad`                               | IP + Bearer   | Media (param)   |
-| 22 | `GET`    | `/admin/media/:mediaUid/ad/:uid`                           | IP + Bearer   | Media (param)   |
-| 23 | `POST`   | `/admin/media/:mediaUid/ad`                                | IP + Bearer   | Media (param)   |
-| 24 | `PATCH`  | `/admin/media/:mediaUid/ad/:uid`                           | IP + Bearer   | Media (param)   |
-| 25 | `DELETE` | `/admin/media/:mediaUid/ad/:uid`                           | IP + Bearer   | Media (param)   |
-| 26 | `GET`    | `/admin/media/:mediaUid/ad-region`                         | IP + Bearer   | Media (param)   |
-| 27 | `GET`    | `/admin/media/:mediaUid/ad-region/:uid`                     | IP + Bearer   | Media (param)   |
-| 28 | `POST`   | `/admin/media/:mediaUid/ad-region`                          | IP + Bearer   | Media (param)   |
-| 29 | `PATCH`  | `/admin/media/:mediaUid/ad-region/:uid`                     | IP + Bearer   | Media (param)   |
-| 30 | `DELETE` | `/admin/media/:mediaUid/ad-region/:uid`                     | IP + Bearer   | Media (param)   |
-| 31 | `GET`    | `/admin/media/:mediaUid/region`                             | IP + Bearer   | Media (param)   |
-| 32 | `GET`    | `/admin/media/:mediaUid/region/:uid`                        | IP + Bearer   | Media (param)   |
-| 33 | `POST`   | `/admin/media/:mediaUid/region`                             | IP + Bearer   | Media (param)   |
-| 34 | `PATCH`  | `/admin/media/:mediaUid/region/:uid`                        | IP + Bearer   | Media (param)   |
-| 35 | `DELETE` | `/admin/media/:mediaUid/region/:uid`                        | IP + Bearer   | Media (param)   |
-| 36 | `GET`    | `/admin/media/:mediaUid/page`                               | IP + Bearer   | Media (param)   |
-| 37 | `GET`    | `/admin/media/:mediaUid/page/:uid`                          | IP + Bearer   | Media (param)   |
-| 38 | `POST`   | `/admin/media/:mediaUid/page`                               | IP + Bearer   | Media (param)   |
-| 39 | `PATCH`  | `/admin/media/:mediaUid/page/:uid`                          | IP + Bearer   | Media (param)   |
-| 40 | `DELETE` | `/admin/media/:mediaUid/page/:uid`                          | IP + Bearer   | Media (param)   |
-| 41 | `GET`    | `/admin/media/:mediaUid/edition`                            | IP + Bearer   | Media (param)   |
-| 42 | `GET`    | `/admin/media/:mediaUid/edition/:uid`                       | IP + Bearer   | Media (param)   |
-| 43 | `POST`   | `/admin/media/:mediaUid/edition`                            | IP + Bearer   | Media (param)   |
-| 44 | `PATCH`  | `/admin/media/:mediaUid/edition/:uid`                       | IP + Bearer   | Media (param)   |
-| 45 | `DELETE` | `/admin/media/:mediaUid/edition/:uid`                       | IP + Bearer   | Media (param)   |
-| 46 | `GET`    | `/admin/media/:mediaUid/section`                            | IP + Bearer   | Media (param)   |
-| 47 | `GET`    | `/admin/media/:mediaUid/section/:uid`                       | IP + Bearer   | Media (param)   |
-| 48 | `POST`   | `/admin/media/:mediaUid/section`                            | IP + Bearer   | Media (param)   |
-| 49 | `PATCH`  | `/admin/media/:mediaUid/section/:uid`                       | IP + Bearer   | Media (param)   |
-| 50 | `DELETE` | `/admin/media/:mediaUid/section/:uid`                       | IP + Bearer   | Media (param)   |
-| 51 | `GET`    | `/admin/media/:mediaUid/page-struct`                        | IP + Bearer   | Media (param)   |
-| 52 | `GET`    | `/admin/media/:mediaUid/page-struct/:uid`                   | IP + Bearer   | Media (param)   |
-| 53 | `POST`   | `/admin/media/:mediaUid/page-struct`                        | IP + Bearer   | Media (param)   |
-| 54 | `PATCH`  | `/admin/media/:mediaUid/page-struct/:uid`                   | IP + Bearer   | Media (param)   |
-| 55 | `DELETE` | `/admin/media/:mediaUid/page-struct/:uid`                   | IP + Bearer   | Media (param)   |
-| 56 | `GET`    | `/admin/media/:mediaUid/holiday`                             | IP + Bearer   | Media (param)   |
-| 57 | `GET`    | `/admin/media/:mediaUid/holiday/:uid`                        | IP + Bearer   | Media (param)   |
-| 58 | `POST`   | `/admin/media/:mediaUid/holiday`                             | IP + Bearer   | Media (param)   |
-| 59 | `PATCH`  | `/admin/media/:mediaUid/holiday/:uid`                        | IP + Bearer   | Media (param)   |
-| 60 | `DELETE` | `/admin/media/:mediaUid/holiday/:uid`                        | IP + Bearer   | Media (param)   |
-| 61 | `GET`    | `/system/company`                                           | IP only       | —               |
-| 62 | `GET`    | `/system/company/:uid`                                      | IP only       | —               |
-| 63 | `POST`   | `/system/company`                                           | IP only       | —               |
-| 64 | `PATCH`  | `/system/company/:uid`                                      | IP only       | —               |
-| 65 | `DELETE` | `/system/company/:uid`                                      | IP only       | —               |
-| 66 | `GET`    | `/system/company/:companyUid/dept`                          | IP only       | Company (param) |
-| 67 | `GET`    | `/system/company/:companyUid/dept/:uid`                      | IP only       | Company (param) |
-| 68 | `POST`   | `/system/company/:companyUid/dept`                           | IP only       | Company (param) |
-| 69 | `PATCH`  | `/system/company/:companyUid/dept/:uid`                      | IP only       | Company (param) |
-| 70 | `DELETE` | `/system/company/:companyUid/dept/:uid`                      | IP only       | Company (param) |
-| 71 | `GET`    | `/system/company/:companyUid/user`                           | IP only       | Company (param) |
-| 72 | `GET`    | `/system/company/:companyUid/user/:uid`                      | IP only       | Company (param) |
-| 73 | `POST`   | `/system/company/:companyUid/user`                            | IP only       | Company (param) |
-| 74 | `PATCH`  | `/system/company/:companyUid/user/:uid`                      | IP only       | Company (param) |
-| 75 | `DELETE` | `/system/company/:companyUid/user/:uid`                      | IP only       | Company (param) |
-| 76 | `GET`    | `/system/company/:companyUid/media`                           | IP only       | Company (param) |
-| 77 | `POST`   | `/system/company/:companyUid/media`                           | IP only       | Company (param) |
-| 78 | `GET`    | `/system/company/:companyUid/media/:mediaUid`                 | IP only       | Company+Media   |
-| 79 | `PATCH`  | `/system/company/:companyUid/media/:mediaUid`                 | IP only       | Company+Media   |
-| 80 | `DELETE` | `/system/company/:companyUid/media/:mediaUid`                 | IP only       | Company+Media   |
+| 18 | `GET`    | `/admin/media/:uid`                                        | IP + Bearer   | Company (JWT)   |
+| 19 | `PATCH`  | `/admin/media/:uid`                                        | IP + Bearer   | Company (JWT)   |
+| 20 | `DELETE` | `/admin/media/:uid`                                        | IP + Bearer   | Company (JWT)   |
+| 21 | `GET`    | `/admin/ad`                                                | IP + Bearer   | Company (JWT)   |
+| 22 | `GET`    | `/admin/ad/:uid`                                            | IP + Bearer   | Company (JWT)   |
+| 23 | `POST`   | `/admin/ad`                                                | IP + Bearer   | Company (JWT)   |
+| 24 | `PATCH`  | `/admin/ad/:uid`                                            | IP + Bearer   | Company (JWT)   |
+| 25 | `DELETE` | `/admin/ad/:uid`                                            | IP + Bearer   | Company (JWT)   |
+| 26 | `GET`    | `/admin/ad-region`                                         | IP + Bearer   | Company (JWT)   |
+| 27 | `GET`    | `/admin/ad-region/:uid`                                      | IP + Bearer   | Company (JWT)   |
+| 28 | `POST`   | `/admin/ad-region`                                         | IP + Bearer   | Company (JWT)   |
+| 29 | `PATCH`  | `/admin/ad-region/:uid`                                      | IP + Bearer   | Company (JWT)   |
+| 30 | `DELETE` | `/admin/ad-region/:uid`                                      | IP + Bearer   | Company (JWT)   |
+| 31 | `GET`    | `/admin/region`                                            | IP + Bearer   | Company (JWT)   |
+| 32 | `GET`    | `/admin/region/:uid`                                        | IP + Bearer   | Company (JWT)   |
+| 33 | `POST`   | `/admin/region`                                            | IP + Bearer   | Company (JWT)   |
+| 34 | `PATCH`  | `/admin/region/:uid`                                        | IP + Bearer   | Company (JWT)   |
+| 35 | `DELETE` | `/admin/region/:uid`                                        | IP + Bearer   | Company (JWT)   |
+| 36 | `GET`    | `/admin/page`                                              | IP + Bearer   | Company (JWT)   |
+| 37 | `GET`    | `/admin/page/:uid`                                          | IP + Bearer   | Company (JWT)   |
+| 38 | `POST`   | `/admin/page`                                              | IP + Bearer   | Company (JWT)   |
+| 39 | `PATCH`  | `/admin/page/:uid`                                          | IP + Bearer   | Company (JWT)   |
+| 40 | `DELETE` | `/admin/page/:uid`                                          | IP + Bearer   | Company (JWT)   |
+| 41 | `GET`    | `/admin/edition`                                            | IP + Bearer   | Company (JWT)   |
+| 42 | `GET`    | `/admin/edition/:uid`                                       | IP + Bearer   | Company (JWT)   |
+| 43 | `POST`   | `/admin/edition`                                            | IP + Bearer   | Company (JWT)   |
+| 44 | `PATCH`  | `/admin/edition/:uid`                                       | IP + Bearer   | Company (JWT)   |
+| 45 | `DELETE` | `/admin/edition/:uid`                                       | IP + Bearer   | Company (JWT)   |
+| 46 | `GET`    | `/admin/section`                                           | IP + Bearer   | Company (JWT)   |
+| 47 | `GET`    | `/admin/section/:uid`                                        | IP + Bearer   | Company (JWT)   |
+| 48 | `POST`   | `/admin/section`                                            | IP + Bearer   | Company (JWT)   |
+| 49 | `PATCH`  | `/admin/section/:uid`                                        | IP + Bearer   | Company (JWT)   |
+| 50 | `DELETE` | `/admin/section/:uid`                                        | IP + Bearer   | Company (JWT)   |
+| 51 | `GET`    | `/admin/page-struct`                                        | IP + Bearer   | Company (JWT)   |
+| 52 | `GET`    | `/admin/page-struct/:uid`                                    | IP + Bearer   | Company (JWT)   |
+| 53 | `POST`   | `/admin/page-struct`                                        | IP + Bearer   | Company (JWT)   |
+| 54 | `PATCH`  | `/admin/page-struct/:uid`                                    | IP + Bearer   | Company (JWT)   |
+| 55 | `DELETE` | `/admin/page-struct/:uid`                                    | IP + Bearer   | Company (JWT)   |
+| 56 | `GET`    | `/admin/holiday`                                             | IP + Bearer   | Company (JWT)   |
+| 57 | `GET`    | `/admin/holiday/:uid`                                        | IP + Bearer   | Company (JWT)   |
+| 58 | `POST`   | `/admin/holiday`                                             | IP + Bearer   | Company (JWT)   |
+| 59 | `PATCH`  | `/admin/holiday/:uid`                                        | IP + Bearer   | Company (JWT)   |
+| 60 | `DELETE` | `/admin/holiday/:uid`                                        | IP + Bearer   | Company (JWT)   |
+| 61 | `GET`    | `/admin/font-info`                                           | IP + Bearer   | Company (JWT)   |
+| 62 | `GET`    | `/admin/font-info/:uid`                                      | IP + Bearer   | Company (JWT)   |
+| 63 | `POST`   | `/admin/font-info`                                           | IP + Bearer   | Company (JWT)   |
+| 64 | `PATCH`  | `/admin/font-info/:uid`                                      | IP + Bearer   | Company (JWT)   |
+| 65 | `DELETE` | `/admin/font-info/:uid`                                      | IP + Bearer   | Company (JWT)   |
+| 66 | `GET`    | `/admin/color-info`                                          | IP + Bearer   | Company (JWT)   |
+| 67 | `GET`    | `/admin/color-info/:uid`                                     | IP + Bearer   | Company (JWT)   |
+| 68 | `POST`   | `/admin/color-info`                                          | IP + Bearer   | Company (JWT)   |
+| 69 | `PATCH`  | `/admin/color-info/:uid`                                     | IP + Bearer   | Company (JWT)   |
+| 70 | `DELETE` | `/admin/color-info/:uid`                                     | IP + Bearer   | Company (JWT)   |
+| 71 | `GET`    | `/system/company`                                            | IP only       | —               |
+| 72 | `GET`    | `/system/company/:uid`                                      | IP only       | —               |
+| 73 | `POST`   | `/system/company`                                           | IP only       | —               |
+| 74 | `PATCH`  | `/system/company/:uid`                                      | IP only       | —               |
+| 75 | `DELETE` | `/system/company/:uid`                                      | IP only       | —               |
+| 76 | `GET`    | `/system/company/:companyUid/dept`                          | IP only       | Company (param) |
+| 77 | `GET`    | `/system/company/:companyUid/dept/:uid`                      | IP only       | Company (param) |
+| 78 | `POST`   | `/system/company/:companyUid/dept`                           | IP only       | Company (param) |
+| 79 | `PATCH`  | `/system/company/:companyUid/dept/:uid`                      | IP only       | Company (param) |
+| 80 | `DELETE` | `/system/company/:companyUid/dept/:uid`                      | IP only       | Company (param) |
+| 81 | `GET`    | `/system/company/:companyUid/user`                           | IP only       | Company (param) |
+| 82 | `GET`    | `/system/company/:companyUid/user/:uid`                      | IP only       | Company (param) |
+| 83 | `POST`   | `/system/company/:companyUid/user`                            | IP only       | Company (param) |
+| 84 | `PATCH`  | `/system/company/:companyUid/user/:uid`                      | IP only       | Company (param) |
+| 85 | `DELETE` | `/system/company/:companyUid/user/:uid`                      | IP only       | Company (param) |
+| 86 | `GET`    | `/system/company/:companyUid/media`                           | IP only       | Company (param) |
+| 87 | `POST`   | `/system/company/:companyUid/media`                           | IP only       | Company (param) |
+| 88 | `GET`    | `/system/company/:companyUid/media/:mediaUid`                 | IP only       | Company+Media   |
+| 89 | `PATCH`  | `/system/company/:companyUid/media/:mediaUid`                 | IP only       | Company+Media   |
+| 90 | `DELETE` | `/system/company/:companyUid/media/:mediaUid`                 | IP only       | Company+Media   |

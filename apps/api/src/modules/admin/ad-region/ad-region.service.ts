@@ -15,12 +15,13 @@ const formatAdRegion = (adRegion: { media: { companyUid: string; name: string; c
 };
 
 export class AdRegionService {
-  getAll = async (mediaUid: string, query: AdRegionListQuery) => {
-    const { page, limit, sortBy, sortOrder, search } = query;
+  getAll = async (companyUid: string, query: AdRegionListQuery) => {
+    const { page, limit, sortBy, sortOrder, search, mediaUid } = query;
     const effectiveLimit = page ? (limit ?? DEFAULT_LIMIT) : undefined;
 
     const where = {
-      mediaUid,
+      media: { companyUid },
+      ...(mediaUid !== undefined && { mediaUid }),
       ...(search !== undefined && {
         OR: [
           { name: { contains: search, mode: "insensitive" as const } },
@@ -48,18 +49,18 @@ export class AdRegionService {
     return { items: items.map(formatAdRegion), total, page, limit: effectiveLimit };
   };
 
-  getByUid = async (mediaUid: string, uid: string) => {
+  getByUid = async (companyUid: string, uid: string) => {
     const entity = await prisma.adRegionInfo.findUnique({ where: { uid }, include: AD_REGION_INCLUDE });
-    if (!entity || entity.mediaUid !== mediaUid) {
+    if (!entity || entity.media.companyUid !== companyUid) {
       throw new HttpError(404, "AdRegion not found", "NOT_FOUND");
     }
     return formatAdRegion(entity);
   };
 
-  create = async (mediaUid: string, dto: CreateAdRegionRequest) => {
+  create = async (companyUid: string, dto: CreateAdRegionRequest) => {
     try {
       const entity = await prisma.adRegionInfo.create({
-        data: { ...dto, mediaUid },
+        data: { ...dto, mediaUid: dto.mediaUid },
         include: AD_REGION_INCLUDE,
       });
       logger.log("AdRegion created", { uid: entity.uid });
@@ -69,8 +70,8 @@ export class AdRegionService {
     }
   };
 
-  update = async (mediaUid: string, uid: string, dto: UpdateAdRegionRequest) => {
-    await this.getByUid(mediaUid, uid);
+  update = async (companyUid: string, uid: string, dto: UpdateAdRegionRequest) => {
+    await this.getByUid(companyUid, uid);
     const data = {
       ...(dto.name !== undefined && { name: dto.name }),
       ...(dto.isUse !== undefined && { isUse: dto.isUse }),
@@ -89,8 +90,8 @@ export class AdRegionService {
     }
   };
 
-  delete = async (mediaUid: string, uid: string): Promise<void> => {
-    await this.getByUid(mediaUid, uid);
+  delete = async (companyUid: string, uid: string): Promise<void> => {
+    await this.getByUid(companyUid, uid);
     await prisma.adRegionInfo.delete({ where: { uid } });
     logger.log("AdRegion deleted", { uid });
   };
