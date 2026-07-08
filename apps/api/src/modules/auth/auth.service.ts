@@ -38,7 +38,7 @@ export class AuthService {
       where: { loginId: dto.loginId },
       include: {
         dept: { select: { companyUid: true } },
-        userRoles: true,
+        userRoles: { include: { media: { include: { company: { include: { companyRoles: true } } } } } },
       },
     });
     if (!user) throw new Error("Invalid credentials");
@@ -48,6 +48,8 @@ export class AuthService {
 
     const role = user.userRoles[0];
     if (!role) throw new Error("User has no role assigned");
+
+    this._assertActive(role);
 
     return this.issueTokens({
       sub: user.uid,
@@ -82,13 +84,15 @@ export class AuthService {
       where: { uid: record.userUid },
       include: {
         dept: { select: { companyUid: true } },
-        userRoles: true,
+        userRoles: { include: { media: { include: { company: { include: { companyRoles: true } } } } } },
       },
     });
     if (!user) throw new Error("User not found");
 
     const role = user.userRoles[0];
     if (!role) throw new Error("User has no role assigned");
+
+    this._assertActive(role);
 
     const accessToken = await this.signAccess({
       sub: user.uid,
@@ -114,36 +118,57 @@ export class AuthService {
 
   /**
    * Verify an access token and return the authenticated user entity.
-   * Role fields and companyUid are read directly from the JWT payload
-   * — no additional DB query is needed for those fields.
+   * Re-validates the user's active status from the DB on every request
+   * so that deactivated users/companies are blocked even with valid tokens.
    * @param token - JWT access token
    * @returns The authenticated user (without password, with role fields)
-   * @throws Error if the token is invalid or the user no longer exists
+   * @throws Error if the token is invalid or the user is deactivated
    */
   async verifyAccessToken(token: string): Promise<AuthUserEntity> {
     const { payload } = await jwtVerify(token, ACCESS_SECRET);
     const userId = payload.sub;
     if (!userId) throw new Error("Invalid token payload");
 
-    // Minimal existence check — role data comes from the JWT payload
     const user = await prisma.userInfo.findUnique({
       where: { uid: userId },
       omit: { password: true },
+      include: {
+        dept: { select: { companyUid: true, name: true, company: { select: { name: true } } } },
+        userRoles: { include: { media: { include: { company: { include: { companyRoles: true } } } } } },
+      },
     });
     if (!user) throw new Error("User not found");
 
+    const role = user.userRoles[0];
+    if (!role) throw new Error("User has no role assigned");
+
+    this._assertActive(role);
+
+    // eslint-disable-next-line @typescript-eslint/no-unused-vars
+    const { dept, userRoles, ...userWithoutRelations } = user;
     return {
-      ...user,
-      companyUid: payload.companyUid as string,
-      mediaUid: (payload.mediaUid as string | null) ?? null,
-      isAdmin: payload.isAdmin as boolean,
-      isPlanner: payload.isPlanner as boolean,
-      isEditor: payload.isEditor as boolean,
-      isUse: payload.isUse as boolean,
+      ...userWithoutRelations,
+      companyUid: dept.companyUid,
+      companyName: dept.company.name,
+      deptName: dept.name,
+      mediaUid: role.mediaUid,
+      mediaName: role.media?.name ?? null,
+      isAdmin: role.isAdmin,
+      isPlanner: role.isPlanner,
+      isEditor: role.isEditor,
+      isUse: role.isUse,
     };
   }
 
   // ── Private helpers ─────────────────────────────────────────────────
+
+  private _assertActive(role: { isUse: boolean; mediaUid: string | null; media: { company: { companyRoles: { isUse: boolean }[] } } | null }): void {
+    if (!role.isUse) throw new Error("User account is disabled");
+    if (role.mediaUid !== null && role.media) {
+      const companyRole = role.media.company.companyRoles[0];
+      if (companyRole && !companyRole.isUse) throw new Error("Company account is disabled");
+    }
+  }
 
   private async issueTokens(payload: AccessPayload): Promise<TokenPair> {
     const [accessToken, refreshToken] = await Promise.all([

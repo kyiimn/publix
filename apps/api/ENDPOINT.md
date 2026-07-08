@@ -141,9 +141,24 @@ Base path: `/auth`
 
 No IP filter. `authenticate` middleware only on `/me`.
 
+> **See [`AUTH.md`](./AUTH.md) for the complete authentication guide** — token mechanism, refresh flow, activation checks, sequence diagrams, and integration examples.
+
+### Activation Checks
+
+All three auth endpoints that issue or verify tokens enforce activation checks:
+
+| Check                          | Condition                                       | Error Message                | HTTP Status |
+|--------------------------------|-------------------------------------------------|------------------------------|-------------|
+| User disabled                  | `UserRole.isUse === false`                      | `"User account is disabled"` | `401`       |
+| Company disabled               | `UserRole.mediaUid !== null` AND `CompanyRole.isUse === false` | `"Company account is disabled"` | `401` |
+
+These checks run in `login`, `refresh`, and `verifyAccessToken` (every API request). A user or company deactivated mid-session will be blocked immediately — existing tokens are not sufficient.
+
 ### `POST /auth/login`
 
 Authenticate a user and receive a token pair.
+
+Activation checks are applied **before** tokens are issued. If the user's account is disabled or the user's company is disabled, the request is rejected with `401`.
 
 **Request Body**
 
@@ -164,9 +179,13 @@ Authenticate a user and receive a token pair.
 }
 ```
 
+**Error** `401` — Invalid credentials, user account disabled, or company account disabled.
+
 ### `POST /auth/refresh`
 
-Exchange a valid refresh token for a new token pair.
+Exchange a valid refresh token for a new access token.
+
+Activation checks are applied **before** a new access token is issued. If the user or company has been disabled since the refresh token was issued, the request is rejected with `401`.
 
 **Request Body**
 
@@ -180,11 +199,12 @@ Exchange a valid refresh token for a new token pair.
 {
   "ok": true,
   "data": {
-    "accessToken": "...",
-    "refreshToken": "..."
+    "accessToken": "..."
   }
 }
 ```
+
+**Error** `401` — Invalid/expired refresh token, user account disabled, or company account disabled.
 
 ### `POST /auth/logout`
 
@@ -202,6 +222,8 @@ Invalidate a refresh token.
 
 Get the authenticated user's profile. **Requires `authenticate` middleware.**
 
+Activation checks are applied on every request — even if a valid Bearer token is presented, the request is rejected with `401` if the user or company has been disabled.
+
 **Response** `200`
 
 ```json
@@ -209,15 +231,47 @@ Get the authenticated user's profile. **Requires `authenticate` middleware.**
   "ok": true,
   "data": {
     "uid": "...",
+    "deptUid": "...",
     "loginId": "...",
     "name": "...",
     "email": "...",
-    "companyUid": "..."
+    "createdAt": "...",
+    "updatedAt": "...",
+    "companyUid": "...",
+    "companyName": "...",
+    "deptName": "...",
+    "mediaUid": "...",
+    "mediaName": "...",
+    "isAdmin": true,
+    "isPlanner": false,
+    "isEditor": false,
+    "isUse": true
   }
 }
 ```
 
-**Error** `401` — Missing or invalid Bearer token.
+**`/auth/me` response fields**
+
+| Field         | Type              | Description                              |
+|---------------|-------------------|------------------------------------------|
+| `uid`         | `string`          | User UID                                |
+| `deptUid`     | `string`          | Department UID                           |
+| `loginId`     | `string`          | Login ID                                 |
+| `name`        | `string`          | Display name                            |
+| `email`       | `string \| null`  | Email address                            |
+| `createdAt`   | `string`          | ISO 8601 timestamp                       |
+| `updatedAt`   | `string`          | ISO 8601 timestamp                       |
+| `companyUid`  | `string`          | Company UID (via department)            |
+| `companyName` | `string`          | Company name                             |
+| `deptName`    | `string`          | Department name                          |
+| `mediaUid`    | `string \| null`  | Assigned media UID (null if unassigned)  |
+| `mediaName`   | `string \| null`  | Assigned media name (null if unassigned)|
+| `isAdmin`     | `boolean`         | Admin role flag                          |
+| `isPlanner`   | `boolean`         | Planner role flag                        |
+| `isEditor`    | `boolean`         | Editor role flag                         |
+| `isUse`       | `boolean`         | User active status                       |
+
+**Error** `401` — Missing or invalid Bearer token, user account disabled, or company account disabled.
 
 ---
 
@@ -931,6 +985,20 @@ Missing user context after authentication (thrown by `requireUser`):
 ```json
 { "ok": false, "message": "Authentication required", "code": "AUTH_REQUIRED" }
 ```
+
+User account disabled — the user's `UserRole.isUse` is `false`:
+
+```json
+{ "ok": false, "message": "User account is disabled" }
+```
+
+Company account disabled — the user belongs to a media whose company's `CompanyRole.isUse` is `false`:
+
+```json
+{ "ok": false, "message": "Company account is disabled" }
+```
+
+> **See [`AUTH.md`](./AUTH.md#8-에러-처리) for the complete auth error reference and handling guide.**
 
 ### 403 Forbidden — IP not allowed
 

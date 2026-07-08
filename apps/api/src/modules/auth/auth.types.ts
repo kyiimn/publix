@@ -1,12 +1,15 @@
 import { UserInfo, UserToken } from "@/generated/client";
 
 /** User entity without password — safe to return in API responses.
- * Includes companyUid resolved through the user's department,
- * and role flags from UserRole — all embedded in the JWT access token
- * so that verifyAccessToken() can resolve them without extra DB queries. */
+ * Includes company and department info resolved through the user's department,
+ * and role flags from UserRole — resolved from DB on every request
+ * so that deactivated users/companies are blocked immediately. */
 export type AuthUserEntity = Omit<UserInfo, "password"> & {
   companyUid: string;
+  companyName: string;
+  deptName: string;
   mediaUid: string | null;
+  mediaName: string | null;
   isAdmin: boolean;
   isPlanner: boolean;
   isEditor: boolean;
