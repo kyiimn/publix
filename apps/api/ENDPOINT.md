@@ -53,7 +53,7 @@ All `GET` list endpoints support pagination, sorting, and search via query param
 | `sortBy`    | `string` | no       | *(varies)* | Sort field — see each endpoint for allowed values  |
 | `sortOrder` | `string` | no       | *(varies)* | `asc` or `desc`                                    |
 | `search`    | `string` | no       | —          | Case-insensitive partial match on searchable fields |
-| `isUse`     | `boolean`| no       | —          | Filter by active/inactive status (see table below) |
+| `isUse`     | `boolean`| no       | —          | Filter by active/inactive status. Accepts `"true"`/`"1"` → `true`, `"false"`/`"0"` → `false`, empty → undefined |
 
 † `limit` defaults to `20` when `page` is provided but `limit` is omitted. When `page` is omitted, `limit` is ignored and all matching rows are returned.
 
@@ -342,7 +342,8 @@ List users for the authenticated user's company. Supports pagination, sorting, a
 | `sortBy`    | `string`  | no       | `createdAt` | `name`, `loginId`, `createdAt`                 |
 | `sortOrder` | `string`  | no       | `desc`      | `asc` or `desc`                                |
 | `search`    | `string`  | no       | —           | Case-insensitive partial match on `name`, `loginId`, `email` |
-| `isUse`     | `boolean` | no       | —           | Filter by active/inactive status               |
+| `isUse`     | `boolean` | no       | —           | Filter by active/inactive status. Accepts `"true"`/`"1"` → `true`, `"false"`/`"0"` → `false`, empty → undefined |
+| `role`      | `string`  | no       | —           | Filter by role: `"admin"` → `isAdmin=true`, `"planner"` → `isPlanner=true`, `"editor"` → `isEditor=true` |
 
 † Default applies only when `page` is provided.
 
@@ -350,23 +351,45 @@ List users for the authenticated user's company. Supports pagination, sorting, a
 
 Get a single user. Password is never included in the response.
 
+**Response fields**
+
+| Field         | Type              | Description                          |
+|---------------|-------------------|--------------------------------------|
+| `uid`         | `string`          | User UID                             |
+| `deptUid`     | `string`          | Department UID                       |
+| `companyUid`  | `string`          | Company UID                          |
+| `companyName` | `string`          | Company name                         |
+| `deptName`    | `string`          | Department name                      |
+| `loginId`     | `string`          | Login ID                             |
+| `name`        | `string`          | User display name                    |
+| `email`       | `string \| null`  | Email address                        |
+| `isAdmin`     | `boolean`         | Admin role flag                      |
+| `isPlanner`   | `boolean`         | Planner role flag                    |
+| `isEditor`    | `boolean`         | Editor role flag                     |
+| `isUse`       | `boolean`         | Active status                        |
+| `mediaUid`    | `string \| null`  | Assigned media UID (nullable)        |
+| `mediaName`   | `string \| null`  | Assigned media name (nullable)       |
+| `createdAt`   | `string`          | ISO 8601 timestamp                   |
+| `updatedAt`   | `string`          | ISO 8601 timestamp                   |
+
 #### `POST /admin/user`
 
 Create a user.
 
 **Request Body**
 
-| Field       | Type      | Required | Default | Validation              |
-|-------------|-----------|----------|---------|-------------------------|
-| `deptUid`   | `string`  | yes      | —       | `uuid()`                |
-| `loginId`   | `string`  | yes      | —       | `min(1).max(128)`       |
-| `password`  | `string`  | yes      | —       | `min(8).max(128)`       |
-| `name`      | `string`  | yes      | —       | `min(1).max(128)`       |
-| `email`     | `string`  | no       | —       | `.email()` (optional)   |
-| `isAdmin`   | `boolean` | no       | `false` | —                       |
-| `isPlanner` | `boolean` | no       | `false` | —                       |
-| `isEditor`  | `boolean` | no       | `false` | —                       |
-| `isUse`     | `boolean` | no       | `true`  | —                       |
+| Field       | Type              | Required | Default | Validation              |
+|-------------|-------------------|----------|---------|-------------------------|
+| `deptUid`   | `string`          | yes      | —       | `uuid()`                |
+| `loginId`   | `string`          | yes      | —       | `min(1).max(128)`       |
+| `password`  | `string`          | yes      | —       | `min(8).max(128)`       |
+| `name`      | `string`          | yes      | —       | `min(1).max(128)`       |
+| `email`     | `string`          | no       | —       | `.email()` (optional)   |
+| `isAdmin`   | `boolean`         | no       | `false` | —                       |
+| `isPlanner` | `boolean`         | no       | `false` | —                       |
+| `isEditor`  | `boolean`         | no       | `false` | —                       |
+| `isUse`     | `boolean`         | no       | `true`  | —                       |
+| `mediaUid`  | `string \| null`  | no       | —       | `uuid().nullable()`     |
 
 **Response** `201`
 
@@ -376,18 +399,19 @@ Update a user. Only provided fields are patched.
 
 **Request Body** (all optional)
 
-| Field       | Type      | Validation                    |
-|-------------|-----------|-------------------------------|
-| `deptUid`   | `string`  | `uuid()`                      |
-| `password`  | `string`  | `min(8).max(128)`             |
-| `name`      | `string`  | `min(1).max(128)`             |
-| `email`     | `string`  | `.email().nullable()` or omit |
-| `isAdmin`   | `boolean` | —                             |
-| `isPlanner` | `boolean` | —                             |
-| `isEditor`  | `boolean` | —                             |
-| `isUse`     | `boolean` | —                             |
+| Field       | Type              | Validation                    |
+|-------------|-------------------|-------------------------------|
+| `deptUid`   | `string`          | `uuid()`                      |
+| `password`  | `string`          | `min(8).max(128)`             |
+| `name`      | `string`          | `min(1).max(128)`             |
+| `email`     | `string`          | `.email().nullable()` or omit |
+| `isAdmin`   | `boolean`         | —                             |
+| `isPlanner` | `boolean`         | —                             |
+| `isEditor`  | `boolean`         | —                             |
+| `isUse`     | `boolean`         | —                             |
+| `mediaUid`  | `string \| null`  | `uuid().nullable()`           |
 
-> **Note:** `email` accepts `null` to clear the field, or can be omitted entirely.
+> **Note:** `email` accepts `null` to clear the field, or can be omitted entirely. `mediaUid` accepts `null` to clear the media assignment.
 
 **Response** `200`
 
@@ -830,7 +854,7 @@ CRUD identical to Admin Department — same schemas, same response shapes. List 
 Base path: `/system/company/:companyUid/user`
 Middleware: `validateSystemCompanyScope`
 
-CRUD identical to Admin User — same schemas, same response shapes. List endpoint supports pagination with `page`, `limit`, `sortBy` (`name`, `loginId`, `createdAt`), `sortOrder`, and `search` on `name`, `loginId`, `email`.
+CRUD identical to Admin User — same schemas, same response shapes. List endpoint supports pagination with `page`, `limit`, `sortBy` (`name`, `loginId`, `createdAt`), `sortOrder`, `search` on `name`/`loginId`/`email`, `isUse` filter, and `role` filter (`"admin"` / `"planner"` / `"editor"`).
 
 | Method   | Path                                              | Description          |
 |----------|---------------------------------------------------|----------------------|
