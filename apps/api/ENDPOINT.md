@@ -183,9 +183,9 @@ Activation checks are applied **before** tokens are issued. If the user's accoun
 
 ### `POST /auth/refresh`
 
-Exchange a valid refresh token for a new access token.
+Exchange a valid refresh token for a new token pair (Refresh Token Rotation). The old refresh token is immediately invalidated, and a new `accessToken` + `refreshToken` pair is returned. The client **must** store and use the new refresh token for subsequent refreshes — the old one is no longer valid.
 
-Activation checks are applied **before** a new access token is issued. If the user or company has been disabled since the refresh token was issued, the request is rejected with `401`.
+Activation checks are applied **before** new tokens are issued. If the user or company has been disabled since the refresh token was issued, the request is rejected with `401`.
 
 **Request Body**
 
@@ -199,7 +199,8 @@ Activation checks are applied **before** a new access token is issued. If the us
 {
   "ok": true,
   "data": {
-    "accessToken": "..."
+    "accessToken": "...",
+    "refreshToken": "..."
   }
 }
 ```

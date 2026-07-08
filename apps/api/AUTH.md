@@ -89,7 +89,7 @@ Middleware (Service 사용)
 | **전송 방식**    | `Authorization: Bearer <token>` 헤더      | 요청 본문 (`refreshToken` 필드)       |
 | **만료 시간**    | `JWT_ACCESS_EXPIRE` (기본 3600초 = 1시간) | `JWT_REFRESH_EXPIRE` (기본 1209600초 = 14일) |
 | **저장 위치**    | 클라이언트 메모리 (권장)                   | DB `user_token` 테이블               |
-| **회수 가능**    | 아니오 (만료까지 유효, 활성화 검증은 매 요청마다 수행) | 예 (DB 삭제로 즉시 무효화)           |
+| **회수 가능**    | 아니오 (만료까지 유효, 활성화 검증은 매 요청마다 수행) | 예 (DB 삭제로 즉시 무효화) + Rotation (사용 시 새 쌍 발급, 기존 토큰 무효화) |
 | **페이로드**     | 사용자 정보 + 역할 포함                    | `sub` (사용자 UID)만 포함             |
 
 ### 토큰 라이프사이클
@@ -98,11 +98,14 @@ Middleware (Service 사용)
                     로그인 성공
                         │
                         ▼
-              ┌─────────────────────┐
-              │  Access Token 발급   │
-              │  Refresh Token 발급  │
-              │  + DB에 Refresh 저장  │
-              └────────┬────────────┘
+              ┌─────────────────────────┐
+              │  기존 토큰 전부 삭제      │
+              │  (single-session policy)  │
+              ├──────────────────────────┤
+              │  Access Token 발급        │
+              │  Refresh Token 발급       │
+              │  + DB에 Refresh 저장       │
+              └────────┬─────────────────┘
                        │
               ┌────────▼────────┐
               │  API 요청 수행   │◄──────────────────────────┐
@@ -116,13 +119,17 @@ Middleware (Service 사용)
                        │                          │         │
               ┌────────▼────────┐       ┌─────────▼─────────▼┐
               │  200 OK          │       │  Refresh 요청       │
-              │  응답 반환        │       │  (refreshToken)     │
+              │  응답 반환        │       │  (refreshToken)      │
               └─────────────────┘       └─────────┬───────────┘
                                                   │
                                         ┌─────────▼───────────┐
-                                        │  새 Access Token 발급 │
-                                        │  (활성화 재검증)      │
-                                        └─────────┬───────────┘
+                                        │  기존 토큰 삭제       │
+                                        │  (Rotation)           │
+                                        ├──────────────────────┤
+                                        │  새 Access Token 발급  │
+                                        │  새 Refresh Token 발급 │
+                                        │  (활성화 재검증)       │
+                                        └────────┬──────────────┘
                                                   │
                                         ┌─────────▼───────────┐
                                         │  새 토큰으로 API 요청  │─────────┘
@@ -222,6 +229,10 @@ Refresh Token은 최소한의 페이로드(`sub`만)를 포함하며, DB(`user_t
     │                           │  │       → Error throw    │ │
     │                           │  └───────────────────────┘ │
     │                           │                            │
+    │                           │  userToken.deleteMany()   │
+    │                           │  (기존 토큰 전부 삭제)      │
+    │                           │───────────────────────────►│
+    │                           │                            │
     │                           │  SignJWT(accessPayload)    │
     │                           │  SignJWT(refreshPayload)   │
     │                           │  DB: userToken.create()    │
@@ -233,7 +244,7 @@ Refresh Token은 최소한의 페이로드(`sub`만)를 포함하며, DB(`user_t
     │◄──────────────────────────│                            │
 ```
 
-### 4.2 토큰 갱신 (Refresh) 플로우
+### 4.2 토큰 갱신 (Refresh Token Rotation) 플로우
 
 ```
 클라이언트                     서버                           DB
@@ -250,12 +261,13 @@ Refresh Token은 최소한의 페이로드(`sub`만)를 포함하며, DB(`user_t
     │                           │  ┌─ 검증 단계 ──────────┐  │
     │                           │  │ 1. 토큰 레코드 존재   │  │
     │                           │  │ 2. 만료 시간 확인     │  │
-    │                           │  │ 3. JWT 서명 검증     │  │
-    │                           │  │ 4. 사용자 존재 확인   │  │
-    │                           │  │ 5. 역할 존재 확인    │  │
-    │                           │  │ 6. isUse 검증 ★      │  │
-    │                           │  │ 7. CompanyRole 검증 ★ │  │
+    │                           │  │ 3. JWT 서명 검증      │  │
     │                           │  └──────────────────────┘  │
+    │                           │                            │
+    │                           │  userToken.delete()        │
+    │                           │  (기존 Refresh Token 즉시   │
+    │                           │   무효화 — 재사용 방지)    │
+    │                           │───────────────────────────►│
     │                           │                            │
     │                           │  findUnique(userUid)       │
     │                           │  + Dept + UserRole         │
@@ -263,14 +275,32 @@ Refresh Token은 최소한의 페이로드(`sub`만)를 포함하며, DB(`user_t
     │                           │───────────────────────────►│
     │                           │◄───────────────────────────│
     │                           │                            │
-    │                           │  _assertActive(role) ★     │
+    │                           │  ┌─ 활성화 검증 ★ ──────┐  │
+    │                           │  │ role.isUse === false?  │  │
+    │                           │  │   → 401 Error throw   │  │
+    │                           │  │ CompanyRole 검증       │  │
+    │                           │  │   → 401 Error throw   │  │
+    │                           │  └───────────────────────┘  │
+    │                           │                            │
+    │                           │  userToken.deleteMany()   │
+    │                           │  (해당 사용자 토큰 전부    │
+    │                           │   삭제 — single-session)  │
+    │                           │───────────────────────────►│
     │                           │                            │
     │                           │  SignJWT(accessPayload)    │
+    │                           │  SignJWT(refreshPayload)   │
+    │                           │  DB: userToken.create()    │
+    │                           │───────────────────────────►│
+    │                           │◄───────────────────────────│
     │                           │                            │
     │  200 OK                    │                            │
-    │  { accessToken }          │                            │
+    │  { accessToken, refreshToken }                        │
     │◄──────────────────────────│                            │
 ```
+
+> **중요 (Refresh Token Rotation):** Refresh 요청 시 이전 Refresh Token은 즉시 무효화되며,
+> 새로운 `accessToken` + `refreshToken` 쌍이 발급됩니다.
+> 클라이언트는 **반드시 새 refreshToken을 저장**해야 하며, 이전 토큰은 더 이상 유효하지 않습니다.
 
 ### 4.3 API 요청 인증 (verifyAccessToken) 플로우
 
@@ -326,9 +356,11 @@ Refresh Token은 최소한의 페이로드(`sub`만)를 포함하며, DB(`user_t
     │◄──────────────────────────│                            │
 ```
 
-> **참고:** 로그아웃은 Refresh Token만 무효화합니다.
+> **참고:** 로그아웃은 Refresh Token을 무효화합니다.
 > Access Token은 만료될 때까지 서명이 유효하지만, **매 API 요청마다 활성화 검증이 수행**되므로
 > 비활성화된 사용자는 Access Token이 있어도 즉시 차단됩니다.
+> 또한 로그인/refresh 시 기존 토큰이 모두 삭제되므로(단일 세션 정책),
+> 다른 기기에서의 로그인도 이전 세션을 무효화합니다.
 
 ---
 
@@ -357,7 +389,7 @@ _assertActive(role)
 | 메서드                   | 시점                                      | 목적                                |
 |--------------------------|-------------------------------------------|-------------------------------------|
 | `login()`                | 비밀번호 검증 직후, 토큰 발급 전           | 비활성 계정의 토큰 발급 방지         |
-| `refresh()`              | 사용자 조회 후, 새 Access Token 발급 전   | 비활성 계정의 토큰 갱신 방지         |
+| `refresh()`              | 사용자 조회 후, 기존 토큰 삭제 후 새 토큰 쌍 발급 전 | 비활성 계정의 토큰 갱신 방지, Rotation 적용 |
 | `verifyAccessToken()`    | JWT 검증 후, 매 API 요청마다              | 이미 발급된 토큰이라도 즉시 차단    |
 
 ### 검증이 필요한 이유
@@ -442,7 +474,7 @@ prisma.userInfo.findUnique({
 
 **인증 불필요**
 
-유효한 Refresh Token으로 새 Access Token을 발급받습니다.
+유효한 Refresh Token으로 새 토큰 쌍을 발급받습니다 (Refresh Token Rotation). 기존 Refresh Token은 즉시 무효화되며, 새로운 `accessToken` + `refreshToken` 쌍이 반환됩니다.
 
 **요청 본문:**
 
@@ -456,13 +488,15 @@ prisma.userInfo.findUnique({
 {
   "ok": true,
   "data": {
-    "accessToken": "eyJhbGciOiJIUzI1NiJ9..."
+    "accessToken": "eyJhbGciOiJIUzI1NiJ9...",
+    "refreshToken": "eyJhbGciOiJIUzI1NiJ9..."
   }
 }
 ```
 
-> **참고:** `refresh`는 새 Access Token만 반환합니다.
-> 새 Refresh Token은 발급하지 않습니다. Refresh Token 자체는 만료 시간까지 계속 유효합니다.
+> **중요 (Refresh Token Rotation):** 기존 Refresh Token은 서버에서 즉시 삭제되어 더 이상 사용할 수 없습니다.
+> 클라이언트는 **반드시 새 refreshToken을 저장**해야 하며, 이전 토큰으로 재시도하면 `401` 에러가 발생합니다.
+> 이는 Refresh Token 탈취 시 1회 사용 후 무효화되는 보안 메커니즘입니다.
 
 **실패 응답:**
 
@@ -606,7 +640,7 @@ api.interceptors.request.use((config) => {
   return config;
 });
 
-// 응답 인터셉터: 401 시 Refresh 시도
+// 응답 인터셉터: 401 시 Refresh 시도 (Refresh Token Rotation)
 api.interceptors.response.use(
   (response) => response,
   async (error) => {
@@ -618,7 +652,9 @@ api.interceptors.response.use(
 
       try {
         const { data } = await axios.post("/auth/refresh", { refreshToken });
+        // Refresh Token Rotation: 새 토큰 쌍을 모두 저장
         accessToken = data.accessToken;
+        refreshToken = data.refreshToken; // 새 refreshToken으로 교체 필수
         originalRequest.headers.Authorization = `Bearer ${accessToken}`;
         return api(originalRequest);
       } catch (refreshError) {
@@ -806,6 +842,31 @@ DB user_token 테이블에서 해당 레코드 삭제
 이후 해당 Refresh Token으로 갱신 시도 시
   → "Invalid or expired refresh token" 에러
 ```
+
+### Refresh Token Rotation (단일 세션 정책)
+
+서버는 **단일 세션 정책(Single-Session Policy)**을 적용합니다:
+
+1. **로그인 시**: 해당 사용자의 기존 Refresh Token을 모두 삭제한 후 새 토큰 쌍을 발급합니다.
+2. **Refresh 시**: 기존 Refresh Token을 즉시 삭제한 후 새 토큰 쌍을 발급합니다.
+
+```
+POST /auth/login  또는  POST /auth/refresh
+      │
+      ▼
+userToken.deleteMany({ userUid })  ← 기존 토큰 전부 삭제
+      │
+      ▼
+새 Access Token + Refresh Token 발급
+      │
+      ▼
+userToken.create({ userUid, refreshToken, expiresAt })
+```
+
+**보안 효과:**
+- 동일 계정의 이전 세션이 자동으로 무효화됩니다.
+- Refresh Token 탈취 시 1회 사용 후 기존 토큰이 무효화되어 재사용이 불가합니다.
+- 클라이언트는 **반드시** 매 refresh 응답에서 새 `refreshToken`을 저장해야 합니다.
 
 ---
 
