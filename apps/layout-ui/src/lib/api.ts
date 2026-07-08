@@ -131,22 +131,45 @@ export class ApiError extends Error {
  * @param fallback - Default message when the error is not an ApiError
  */
 export const getErrorMessage = (err: unknown, fallback = '요청을 처리할 수 없습니다. 잠시 후 다시 시도하세요.'): string => {
-  if (!(err instanceof ApiError)) return fallback;
+  if (!(err instanceof ApiError)) {
+    if (err instanceof TypeError && err.message === 'Failed to fetch') {
+      return '네트워크 연결에 실패했습니다. 인터넷 연결을 확인해주세요.';
+    }
+    return fallback;
+  }
 
   const { status, code } = err;
 
+  // ── Auth-specific messages (login, refresh, logout, me) ──────────
+  if (status === 401) return '아이디 또는 비밀번호가 올바르지 않습니다.';
+  if (status === 403) return '접근 권한이 없습니다.';
+  if (code === 'AUTH_REQUIRED') return '인증이 필요합니다. 다시 로그인해주세요.';
+  if (code === 'INVALID_CREDENTIALS') return '아이디 또는 비밀번호가 올바르지 않습니다.';
+  if (code === 'TOKEN_EXPIRED') return '로그인이 만료되었습니다. 다시 로그인해주세요.';
+  if (code === 'ACCOUNT_DISABLED') return '비활성화된 계정입니다. 관리자에게 문의해주세요.';
+  if (code === 'ACCOUNT_LOCKED') return '계정이 잠겼습니다. 잠시 후 다시 시도해주세요.';
+
+  // ── General error codes ──────────────────────────────────────────
   if (code === 'DUPLICATE') return '이미 존재하는 값입니다.';
   if (code === 'NOT_FOUND') return '대상을 찾을 수 없습니다.';
   if (code === 'DEPT_SCOPE_MISMATCH') return '소속 업체의 부서가 아닙니다.';
-  if (code === 'AUTH_REQUIRED') return '인증이 필요합니다.';
-  if (status === 403) return '접근 권한이 없습니다.';
 
-  // 422 with field errors — the dialog handles per-field display
+  // ── Server errors ────────────────────────────────────────────────
+  if (status === 500) return '서버에 오류가 발생했습니다. 잠시 후 다시 시도해주세요.';
+  if (status === 502 || status === 503 || status === 504) {
+    return '서버가 현재 사용할 수 없습니다. 잠시 후 다시 시도해주세요.';
+  }
+
+  // ── Validation errors ─────────────────────────────────────────────
   if (status === 422 && Object.keys(err.fieldErrors).length > 0) {
     return err.fieldErrors['']?.[0] || '입력값을 확인해주세요.';
   }
 
-  return err.message || `요청을 처리할 수 없습니다. (HTTP ${status})`;
+  // ── Fallback: use server message if Korean, otherwise generic ────
+  const isKorean = /^[가-힣]/.test(err.message);
+  if (isKorean) return err.message;
+
+  return '요청을 처리할 수 없습니다. 잠시 후 다시 시도해주세요.';
 };
 
 /** Normalize various HeadersInit forms into a plain Record<string, string>. */
