@@ -6,6 +6,13 @@ import { createContext, useContext, useState, useCallback, useEffect, type React
 import { authLogin, authRefresh, authLogout, authMe } from '@/lib/auth-api';
 import type { AuthContextType, RedirectPath } from '@/types';
 import type { MeResponse } from '@paper-gen/dto';
+import type { AnyRouter } from '@tanstack/react-router';
+
+let routerInstance: AnyRouter | null = null;
+
+export const setRouterForAuth = (router: AnyRouter): void => {
+  routerInstance = router;
+};
 
 const REFRESH_TOKEN_KEY = 'layout_refresh_token';
 
@@ -75,6 +82,7 @@ export const AuthProvider = ({ children }: AuthProviderProps): ReactNode => {
     sessionStorage.setItem(REFRESH_TOKEN_KEY, loginResult.refreshToken);
     const meResult = await authMe(loginResult.accessToken);
     setUser(meResult);
+    routerInstance?.invalidate();
   }, []);
 
   const logout = useCallback(async (): Promise<void> => {
@@ -89,6 +97,7 @@ export const AuthProvider = ({ children }: AuthProviderProps): ReactNode => {
     setAccessToken(null);
     setUser(null);
     sessionStorage.removeItem(REFRESH_TOKEN_KEY);
+    routerInstance?.invalidate();
   }, []);
 
   const refresh = useCallback(async (): Promise<void> => {

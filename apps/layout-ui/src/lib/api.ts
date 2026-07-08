@@ -2,7 +2,70 @@
  * API client for layout-ui.
  * Configurable origin via VITE_API_ORIGIN env var.
  * Handles envelope unwrapping, 204 No Content, and 422 field errors.
+ * Supports 401 auto-refresh with single-in-flight deduplication.
  */
+
+import { authRefresh } from './auth-api';
+
+/** Module-level getter for the current access token (set by AuthProvider). */
+let accessTokenGetter: (() => string | null) | null = null;
+
+/** Module-level getter for the current refresh token (set by AuthProvider). */
+let refreshTokenGetter: (() => string | null) | null = null;
+
+/** Module-level callback invoked when token refresh fails (set by AuthProvider). */
+let onRefreshFailure: (() => void) | null = null;
+
+/** Single-in-flight refresh promise — concurrent 401s share one refresh call. */
+let refreshPromise: Promise<string> | null = null;
+
+/** Set the function that returns the current access token. AuthProvider calls this on mount. */
+export const setAccessTokenGetter = (getter: () => string | null): void => {
+  accessTokenGetter = getter;
+};
+
+/** Set the function that returns the current refresh token. AuthProvider calls this on mount. */
+export const setRefreshTokenGetter = (getter: () => string | null): void => {
+  refreshTokenGetter = getter;
+};
+
+/** Set the callback invoked when token refresh fails. AuthProvider calls this on mount. */
+export const setOnRefreshFailure = (callback: () => void): void => {
+  onRefreshFailure = callback;
+};
+
+/**
+ * Perform a single-in-flight token refresh.
+ * If a refresh is already in progress, await it instead of starting a new one.
+ * Returns the new access token string on success.
+ * On failure: calls onRefreshFailure and throws ApiError.
+ */
+const refreshAccessToken = async (): Promise<string> => {
+  if (refreshPromise) {
+    return refreshPromise;
+  }
+
+  const refreshToken = refreshTokenGetter?.();
+  if (!refreshToken) {
+    onRefreshFailure?.();
+    throw new ApiError(401, 'No refresh token available');
+  }
+
+  refreshPromise = authRefresh(refreshToken)
+    .then((res) => {
+      refreshPromise = null;
+      return res.accessToken;
+    })
+    .catch((err: unknown) => {
+      refreshPromise = null;
+      onRefreshFailure?.();
+      throw err instanceof ApiError
+        ? err
+        : new ApiError(401, 'Token refresh failed');
+    });
+
+  return refreshPromise;
+};
 
 /**
  * Build a URL query string from an object, skipping undefined/null values.
@@ -60,19 +123,6 @@ export class ApiError extends Error {
 }
 
 /**
- * Generic fetch wrapper with envelope unwrapping and error handling.
- *
- * - 204 No Content → returns `undefined`
- * - 200-299 with `{ ok, data }` envelope → returns `data`
- * - 200-299 without envelope → returns parsed body as-is
- * - 422 Validation Error → throws `ApiError` with `fieldErrors`
- * - Other errors → throws `ApiError` with status and message
- *
- * @template T - Expected response data type
- * @param endpoint - API path relative to `/layout` (e.g. `/users`)
- * @param options - Fetch options
- */
-/**
  * Maps an ApiError to a user-facing Korean message.
  * Uses the server-provided `code` for known error codes, falling back
  * to a generic message with the HTTP status.
@@ -99,18 +149,72 @@ export const getErrorMessage = (err: unknown, fallback = '요청을 처리할 �
   return err.message || `요청을 처리할 수 없습니다. (HTTP ${status})`;
 };
 
+/** Normalize various HeadersInit forms into a plain Record<string, string>. */
+const normalizeHeaders = (headers: HeadersInit | undefined): Record<string, string> => {
+  if (!headers) return {};
+  if (headers instanceof Headers) return Object.fromEntries(headers.entries());
+  if (Array.isArray(headers)) return Object.fromEntries(headers as [string, string][]);
+  return headers as Record<string, string>;
+};
+
+/** Internal flag to prevent infinite 401 → refresh → retry loops. */
+const _retriedRequests = new WeakSet<RequestInit>();
+
 export const fetchApi = async <T>(
   endpoint: string,
   options?: RequestInit,
 ): Promise<T | undefined> => {
   const url = `${getApiOrigin()}${API_PATH}${endpoint}`;
-  const response = await fetch(url, {
+
+  const accessToken = accessTokenGetter?.();
+  const normalizedHeaders = normalizeHeaders(options?.headers);
+  const hasAuthHeader = Object.keys(normalizedHeaders).some(
+    (key) => key.toLowerCase() === 'authorization',
+  );
+
+  const headers: Record<string, string> = {
+    'Content-Type': 'application/json',
+    ...normalizedHeaders,
+    ...(accessToken && !hasAuthHeader ? { Authorization: `Bearer ${accessToken}` } : {}),
+  };
+
+  const mergedOptions: RequestInit = {
     ...options,
-    headers: {
-      'Content-Type': 'application/json',
-      ...options?.headers,
-    },
-  });
+    headers,
+  };
+
+  const response = await fetch(url, mergedOptions);
+
+  if (response.status === 401 && !_retriedRequests.has(mergedOptions)) {
+    _retriedRequests.add(mergedOptions);
+
+    try {
+      const newAccessToken = await refreshAccessToken();
+      const retryHeaders: Record<string, string> = {
+        ...headers,
+        Authorization: `Bearer ${newAccessToken}`,
+      };
+
+      const retryResponse = await fetch(url, {
+        ...options,
+        headers: retryHeaders,
+      });
+
+      if (retryResponse.status === 204) {
+        return undefined;
+      }
+
+      if (!retryResponse.ok) {
+        const retryText = await retryResponse.text().catch(() => '');
+        throw parseErrorResponse(retryResponse.status, retryText);
+      }
+
+      return unwrapResponseBody<T>(retryResponse);
+    } catch (err) {
+      if (err instanceof ApiError) throw err;
+      throw new ApiError(401, 'Authentication failed');
+    }
+  }
 
   if (response.status === 204) {
     return undefined;
@@ -118,36 +222,54 @@ export const fetchApi = async <T>(
 
   if (!response.ok) {
     const text = await response.text().catch(() => '');
-
-    // Try to parse structured error envelope: { ok, message, code?, errors? }
-    type ErrorEnvelope = { ok?: boolean; message?: string; code?: string; errors?: Record<string, string[]> };
-    let parsed: ErrorEnvelope | null = null;
-    try {
-      parsed = JSON.parse(text) as ErrorEnvelope | null;
-    } catch {
-      // Not JSON — fall through to plain-text handling
-    }
-
-    if (parsed && typeof parsed === 'object') {
-      const message = parsed.message || `HTTP ${response.status}`;
-      const code = parsed.code;
-      const errors = parsed.errors;
-
-      if (response.status === 422 && typeof errors === 'object' && errors !== null) {
-        throw new ApiError(422, message, errors, code);
-      }
-
-      throw new ApiError(response.status, message, {}, code);
-    }
-
-    // Fallback: plain text or unparseable body
-    if (response.status === 422) {
-      throw new ApiError(422, 'Validation error');
-    }
-
-    throw new ApiError(response.status, text || `HTTP ${response.status}`);
+    throw parseErrorResponse(response.status, text);
   }
 
+  const body: unknown = await response.json();
+
+  if (
+    typeof body === 'object' &&
+    body !== null &&
+    'ok' in body &&
+    'data' in body
+  ) {
+    const envelope = body as { ok: boolean; data: unknown };
+    return envelope.data as T;
+  }
+
+  return body as T;
+};
+
+type ErrorEnvelope = { ok?: boolean; message?: string; code?: string; errors?: Record<string, string[]> };
+
+const parseErrorResponse = (status: number, text: string): ApiError => {
+  let parsed: ErrorEnvelope | null = null;
+  try {
+    parsed = JSON.parse(text) as ErrorEnvelope | null;
+  } catch {
+    // Not JSON — fall through to plain-text handling
+  }
+
+  if (parsed && typeof parsed === 'object') {
+    const message = parsed.message || `HTTP ${status}`;
+    const code = parsed.code;
+    const errors = parsed.errors;
+
+    if (status === 422 && typeof errors === 'object' && errors !== null) {
+      return new ApiError(422, message, errors, code);
+    }
+
+    return new ApiError(status, message, {}, code);
+  }
+
+  if (status === 422) {
+    return new ApiError(422, 'Validation error');
+  }
+
+  return new ApiError(status, text || `HTTP ${status}`);
+};
+
+const unwrapResponseBody = async <T>(response: Response): Promise<T | undefined> => {
   const body: unknown = await response.json();
 
   if (
