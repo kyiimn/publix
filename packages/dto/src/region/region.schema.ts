@@ -7,7 +7,7 @@ import { z } from "zod";
  */
 export const createRegionSchema = z.object({
   mediaUid: z.string().uuid(),
-  code: z.string().length(2),
+  code: z.string().min(1).max(2),
   name: z.string().min(1).max(128),
   sort: z.number().int().default(0),
   isUse: z.boolean().default(true),

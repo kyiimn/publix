@@ -1,0 +1,37 @@
+import { type ColumnDef } from '@tanstack/react-table';
+import type { SectionResponse } from '@paper-gen/dto';
+import { DataTableColumnHeader } from '@/components/data-table/data-table-column-header';
+
+export const columns: ColumnDef<SectionResponse>[] = [
+  {
+    accessorKey: 'code',
+    header: ({ column }) => (
+      <DataTableColumnHeader column={column} title="코드" />
+    ),
+  },
+  {
+    accessorKey: 'name',
+    header: ({ column }) => (
+      <DataTableColumnHeader column={column} title="섹션명" />
+    ),
+  },
+  {
+    accessorKey: 'mediaName',
+    header: ({ column }) => (
+      <DataTableColumnHeader column={column} title="매체" />
+    ),
+  },
+  {
+    accessorKey: 'sort',
+    header: ({ column }) => (
+      <DataTableColumnHeader column={column} title="정렬" />
+    ),
+  },
+  {
+    accessorKey: 'isUse',
+    header: ({ column }) => (
+      <DataTableColumnHeader column={column} title="사용 여부" />
+    ),
+    cell: ({ row }) => (row.getValue('isUse') ? '활성' : '비활성'),
+  },
+];

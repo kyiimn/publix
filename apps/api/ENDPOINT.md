@@ -631,7 +631,7 @@ Base path: `/admin/ad-region`
 | Field     | Type      | Required | Default | Validation          |
 |-----------|-----------|----------|---------|---------------------|
 | `mediaUid`| `uuid`    | yes      | —       | `uuid()`            |
-| `code`    | `string`  | yes      | —       | `length(2)`         |
+| `code`    | `string`  | yes      | —       | `min(1).max(2)`      |
 | `name`    | `string`  | yes      | —       | `min(1).max(128)`   |
 | `isUse`   | `boolean` | no       | `true`  | —                   |
 | `sort`    | `integer` | no       | `0`     | `int()`             |
@@ -668,7 +668,7 @@ Base path: `/admin/region`
 | Field     | Type      | Required | Default | Validation          |
 |-----------|-----------|----------|---------|---------------------|
 | `mediaUid`| `uuid`    | yes      | —       | `uuid()`            |
-| `code`    | `string`  | yes      | —       | `length(2)`         |
+| `code`    | `string`  | yes      | —       | `min(1).max(2)`      |
 | `name`    | `string`  | yes      | —       | `min(1).max(128)`   |
 | `isUse`   | `boolean` | no       | `true`  | —                   |
 | `sort`    | `integer` | no       | `0`     | `int()`             |
@@ -777,7 +777,7 @@ Base path: `/admin/section`
 | Field     | Type      | Required | Default | Validation          |
 |-----------|-----------|----------|---------|---------------------|
 | `mediaUid`| `uuid`    | yes      | —       | `uuid()`            |
-| `code`    | `string`  | yes      | —       | `length(2)`         |
+| `code`    | `string`  | yes      | —       | `min(1).max(2)`      |
 | `name`    | `string`  | yes      | —       | `min(1).max(128)`  |
 | `isUse`   | `boolean` | no       | `true`  | —                   |
 | `sort`    | `integer` | no       | `0`     | `int()`             |

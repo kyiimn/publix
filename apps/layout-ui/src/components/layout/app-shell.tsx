@@ -5,6 +5,16 @@ import {
   Landmark,
   Newspaper,
   NewspaperIcon,
+  Layers,
+  BookCopy,
+  MapPin,
+  Megaphone,
+  Map,
+  Type,
+  Palette,
+  FileText,
+  LayoutGrid,
+  CalendarOff,
 } from 'lucide-react';
 import {
   Sidebar,
@@ -21,10 +31,26 @@ import {
 } from '@/components/ui/sidebar';
 import { Separator } from '@/components/ui/separator';
 
-const MANAGEMENT_ITEMS = [
+const ACCOUNT_ITEMS = [
   { label: '사용자', icon: Users, to: '/admin/user' as const },
   { label: '부서', icon: Landmark, to: '/admin/dept' as const },
+] as const;
+
+const PUBLISH_ITEMS = [
   { label: '매체', icon: Newspaper, to: '/admin/media' as const },
+  { label: '섹션', icon: Layers, to: '/admin/section' as const },
+  { label: '판', icon: BookCopy, to: '/admin/edition' as const },
+  { label: '지역', icon: MapPin, to: '/admin/region' as const },
+  { label: '광고', icon: Megaphone, to: '/admin/ad' as const },
+  { label: '광고지역', icon: Map, to: '/admin/ad-region' as const },
+] as const;
+
+const LAYOUT_ITEMS = [
+  { label: '글꼴', icon: Type, to: '/admin/font-info' as const },
+  { label: '색상', icon: Palette, to: '/admin/color-info' as const },
+  { label: '면정보', icon: FileText, to: '/admin/page' as const },
+  { label: '지면구조', icon: LayoutGrid, to: '/admin/page-struct' as const },
+  { label: '휴간일', icon: CalendarOff, to: '/admin/holiday' as const },
 ] as const;
 
 interface AppShellProps {
@@ -56,10 +82,10 @@ export function AppShell({ children }: AppShellProps): React.ReactElement {
         </SidebarHeader>
         <SidebarContent>
           <SidebarGroup>
-            <SidebarGroupLabel>관리</SidebarGroupLabel>
+            <SidebarGroupLabel>계정</SidebarGroupLabel>
             <SidebarGroupContent>
               <SidebarMenu className="space-y-2">
-                {MANAGEMENT_ITEMS.map((item) => (
+                {ACCOUNT_ITEMS.map((item) => (
                   <SidebarMenuItem key={item.label}>
                     <SidebarMenuButton
                       render={<Link to={item.to} />}
@@ -74,6 +100,43 @@ export function AppShell({ children }: AppShellProps): React.ReactElement {
             </SidebarGroupContent>
           </SidebarGroup>
           <Separator />
+          <SidebarGroup>
+            <SidebarGroupLabel>게재</SidebarGroupLabel>
+            <SidebarGroupContent>
+              <SidebarMenu className="space-y-2">
+                {PUBLISH_ITEMS.map((item) => (
+                  <SidebarMenuItem key={item.label}>
+                    <SidebarMenuButton
+                      render={<Link to={item.to} />}
+                      isActive={locationPath === item.to}
+                    >
+                      <item.icon className="size-4" />
+                      <span>{item.label}</span>
+                    </SidebarMenuButton>
+                  </SidebarMenuItem>
+                ))}
+              </SidebarMenu>
+            </SidebarGroupContent>
+          </SidebarGroup>
+          <Separator />
+          <SidebarGroup>
+            <SidebarGroupLabel>조판</SidebarGroupLabel>
+            <SidebarGroupContent>
+              <SidebarMenu className="space-y-2">
+                {LAYOUT_ITEMS.map((item) => (
+                  <SidebarMenuItem key={item.label}>
+                    <SidebarMenuButton
+                      render={<Link to={item.to} />}
+                      isActive={locationPath === item.to}
+                    >
+                      <item.icon className="size-4" />
+                      <span>{item.label}</span>
+                    </SidebarMenuButton>
+                  </SidebarMenuItem>
+                ))}
+              </SidebarMenu>
+            </SidebarGroupContent>
+          </SidebarGroup>
         </SidebarContent>
         <SidebarRail />
       </Sidebar>
