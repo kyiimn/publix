@@ -63,12 +63,16 @@ export class AuthService {
   }
 
   /**
-   * Exchange a valid refresh token for a new access token.
+   * Exchange a valid refresh token for a new token pair (Refresh Token Rotation).
+   * The old refresh token is invalidated and a new pair is issued.
    * @param token - The refresh token string
-   * @returns A new access token
-   * @throws Error if the token is invalid or expired
+   * @returns A new access and refresh token pair
+   * @throws Error if the token is invalid, expired, or reuse is detected
+   * @example
+   * const tokens = await authService.refresh("old-refresh-token");
+   * // tokens = { accessToken: "new-jwt...", refreshToken: "new-uuid..." }
    */
-  async refresh(token: string): Promise<{ accessToken: string }> {
+  async refresh(token: string): Promise<TokenPair> {
     const record = await prisma.userToken.findUnique({ where: { refreshToken: token } });
     if (!record || record.expiresAt < new Date()) {
       throw new Error("Invalid or expired refresh token");
@@ -79,6 +83,9 @@ export class AuthService {
     } catch {
       throw new Error("Invalid refresh token");
     }
+
+    // Invalidate the old refresh token immediately to prevent reuse
+    await prisma.userToken.delete({ where: { refreshToken: token } });
 
     const user = await prisma.userInfo.findUnique({
       where: { uid: record.userUid },
@@ -94,7 +101,7 @@ export class AuthService {
 
     this._assertActive(role);
 
-    const accessToken = await this.signAccess({
+    return this.issueTokens({
       sub: user.uid,
       companyUid: user.dept.companyUid,
       mediaUid: role.mediaUid,
@@ -103,7 +110,6 @@ export class AuthService {
       isEditor: role.isEditor,
       isUse: role.isUse,
     });
-    return { accessToken };
   }
 
   /**
@@ -171,6 +177,9 @@ export class AuthService {
   }
 
   private async issueTokens(payload: AccessPayload): Promise<TokenPair> {
+    // Revoke all previous refresh tokens for this user (single-session policy)
+    await prisma.userToken.deleteMany({ where: { userUid: payload.sub } });
+
     const [accessToken, refreshToken] = await Promise.all([
       this.signAccess(payload),
       this.signRefresh(payload.sub),
