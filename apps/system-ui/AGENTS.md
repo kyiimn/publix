@@ -1,8 +1,8 @@
 # system-ui — AGENTS.md
 
-**Stack:** TypeScript (strict) · React 19+ · Vite 8 · Astryx · TanStack Router (file-based) · Zod 4
+**Stack:** TypeScript (strict) · React 19+ · Vite 8 · shadcn/ui · Tailwind 4 · TanStack Router (file-based) · Zod 4
 **Package Manager:** pnpm
-**UI:** [Astryx](https://astryx.atmeta.com/) — Meta's design system (160+ components, StyleX-based, NOT shadcn/ui)
+**UI:** [shadcn/ui](https://ui.shadcn.com/) — copy-paste components with Radix UI + Tailwind CSS
 **Docs:** root [`RULES.md`](../../RULES.md) · [`ARCHITECTURE.md`](./ARCHITECTURE.md)
 
 ---
@@ -15,12 +15,11 @@
 | Test             | `pnpm vitest run`                            |
 | Dev              | `pnpm dev`                                   |
 | Build            | `pnpm build` — **explicit request only**      |
-| Swizzle Astryx   | `npx astryx swizzle <Component>`             |
-| Astryx doctor    | `npx astryx doctor`                          |
+| Add shadcn comp  | `npx shadcn@latest add <Component>`          |
 
 ## PERMISSIONS
 
-Auto: read files · tsc · vitest (single file) · `astryx swizzle/doctor`
+Auto: read files · tsc · vitest (single file) · `npx shadcn@latest add`
 Approval required: `pnpm add/remove` · git push · delete files · build · `.env`
 
 ## GIT
@@ -37,26 +36,24 @@ Load root `RULES.md` before any task. Load only the needed anchor.
 ```
 @AGENTS.md              # this file
 @../../RULES.md         # root coding rules (required)
-@ARCHITECTURE.md        # component structure, data flow, Astryx catalog
+@ARCHITECTURE.md        # component structure, data flow, shadcn/ui patterns
 ```
 
 | Task                        | Anchor                              |
 | -------------------------- | ------------------------------------ |
 | Write code                 | `../../RULES.md#code-standards`      |
-| Frontend structure / Astryx| `ARCHITECTURE.md`                   |
+| Frontend structure / shadcn| `ARCHITECTURE.md`                   |
 | Using the logger            | `../../RULES.md#logger`             |
 | DTO / API types             | `../../RULES.md#dto`                |
 | BigInt JSON                 | `../../RULES.md#bigint-json`       |
 | API contract compliance     | `../../RULES.md#contract-compliance`|
 | Env vars                    | `.env.example`                      |
 
-## ASTRYX NOTES
+## SHADCN/UI NOTES
 
-- **NOT shadcn/ui** — this project uses [Astryx](https://astryx.atmeta.com/) (Meta's design system)
-- Import components directly from npm: `import { Button } from '@astryxdesign/core/Button'`
-- No `components.json` or code-generation config needed
-- Wrap app in `<Theme theme={neutralTheme}>` from `@astryxdesign/theme-neutral`
-- Use `xstyle` prop (StyleX) for typed style overrides on Astryx components
-- Use `npx astryx swizzle <Component>` only when deep customization is needed (copies source locally)
-- Astryx has 160+ components — always check the catalog before building custom UI
-- Dark mode is built-in: `<Theme theme={neutralTheme} mode="system">`
+- **shadcn/ui** — copy-paste components built on Radix UI primitives + Tailwind CSS
+- Components live in `src/components/ui/` — added via `npx shadcn@latest add <Component>`
+- Use `cn()` from `src/lib/utils.ts` for conditional class merging (clsx + tailwind-merge)
+- Tailwind 4 with CSS variables for theming (see `src/index.css` for CSS variable definitions)
+- Dark mode via `.dark` class on `<html>` element (CSS custom properties switch automatically)
+- Base UI (`@base-ui/react`) is used for unstyled primitives where shadcn doesn't cover needs

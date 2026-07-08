@@ -1,8 +1,8 @@
 # system-ui — ARCHITECTURE.md
 
-**Stack:** TypeScript (strict) · React 19+ · Vite 8 · Astryx · TanStack Router (file-based) · Zod 4
+**Stack:** TypeScript (strict) · React 19+ · Vite 8 · shadcn/ui · Tailwind 4 · TanStack Router (file-based) · Zod 4
 **Package Manager:** pnpm (workspace)
-**UI Framework:** [Astryx](https://astryx.atmeta.com/) — Meta's design system (160+ components, StyleX-based)
+**UI Framework:** [shadcn/ui](https://ui.shadcn.com/) — copy-paste components with Radix UI + Tailwind CSS
 
 ---
 
@@ -12,7 +12,8 @@
 system-ui/
 ├── src/
 │   ├── components/
-│   │   ├── astryx/            # Swizzled (deep-customized) Astryx components
+│   │   ├── ui/                 # shadcn/ui components (button, dialog, sidebar, etc.)
+│   │   ├── data-table/        # Data table with pagination, column header, view options
 │   │   └── layout/            # App shell, sidebar, header, etc.
 │   ├── routes/
 │   │   ├── __root.tsx          # Root layout with Theme provider
@@ -45,7 +46,7 @@ system-ui/
 | API client | `src/lib/api.ts` |
 | State | `src/stores/` |
 | Shared types | `src/types/index.ts` (re-exports from `@paper-gen/dto`) |
-| StyleX utilities | `src/lib/styles.ts` (shared `stylex.create` tokens) |
+| Tailwind utilities | `src/lib/utils.ts` (cn utility for class merging) |
 
 ---
 
@@ -58,51 +59,59 @@ User action
       → API client (src/lib/api.ts)
         → Backend (VITE_API_ORIGIN || same-origin)
     → Component renders with loader data
-      → Astryx UI components
+      → shadcn/ui components (Radix UI + Tailwind CSS)
         → State update (stores / forms)
 ```
 
 ---
 
-## Astryx Component Usage Patterns
+## shadcn/ui Component Usage Patterns
 
-### Theme Wrapper (required)
+### Adding Components
 
-```tsx
-import { Theme } from '@astryxdesign/core/theme';
-import { neutralTheme } from '@astryxdesign/theme-neutral/built';
-import '@astryxdesign/core/reset.css';
-import '@astryxdesign/theme-neutral/theme.css';
+```bash
+# Add a component from shadcn registry
+npx shadcn@latest add button
+npx shadcn@latest add dialog
+
+# View available components
+npx shadcn@latest add
 ```
 
-### Style Overrides
+### Importing Components
 
 ```tsx
-import * as stylex from '@stylexjs/stylex';
+// Import from local ui directory (shadcn copy-paste pattern)
+import { Button } from '@/components/ui/button';
+import { Dialog, DialogContent, DialogTrigger } from '@/components/ui/dialog';
+```
 
-const styles = stylex.create({
-  container: { maxWidth: 1200, marginInline: 'auto' },
-});
+### Styling with Tailwind CSS
 
-<div {...stylex.props(styles.container)}>
-  <Button label="Save" variant="primary" />
+```tsx
+// Use cn() utility for conditional class merging
+import { cn } from '@/lib/utils';
+
+<div className={cn('flex items-center gap-2', isActive && 'bg-primary text-primary-foreground')}>
+  <Button variant="default">Save</Button>
 </div>
 ```
 
 ### Form Pattern
 
 ```tsx
-import { TextInput } from '@astryxdesign/core/TextInput';
-import { Button } from '@astryxdesign/core/Button';
-import { FormLayout } from '@astryxdesign/core/Layout';
+import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
+import { Label } from '@/components/ui/label';
 
 const handleSubmit = (e: React.FormEvent): void => { /* ... */ };
 
 <form onSubmit={handleSubmit}>
-  <FormLayout>
-    <TextInput label="Email" name="email" />
-    <Button label="Submit" variant="primary" />
-  </FormLayout>
+  <div className="space-y-4">
+    <Label htmlFor="email">Email</Label>
+    <Input id="email" name="email" type="email" />
+    <Button type="submit">Submit</Button>
+  </div>
 </form>
 ```
 
@@ -122,9 +131,9 @@ const handleSubmit = (e: React.FormEvent): void => { /* ... */ };
 | Date | Decision | Reason |
 |------|----------|--------|
 | 2026-07-07 | Initial setup | /init-ts-react |
-| 2026-07-07 | Astryx over shadcn/ui | User requirement — Astryx provides 160+ Meta-tested components |
+| 2026-07-08 | Switch to shadcn/ui + Tailwind 4 | User requirement — shadcn/ui provides copy-paste components with Radix UI primitives |
 | 2026-07-07 | TanStack Router (file-based) | Admin UI needs multi-page routing at /system |
 | 2026-07-07 | TypeScript 7 RC | User requirement — aligned with root package.json |
 | 2026-07-07 | Vite 8 | User requirement — aligned with root package.json |
 | 2026-07-07 | Zod 4 | User requirement |
-| 2026-07-07 | StyleX for styling | Astryx's native styling engine — no Tailwind unless bridge needed |
+| 2026-07-07 | Tailwind 4 + tw-animate-css | shadcn/ui's native styling engine with CSS variables |

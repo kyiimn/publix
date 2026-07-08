@@ -1,7 +1,7 @@
 import { createRootRoute, Link, Outlet } from '@tanstack/react-router';
 import { SidebarProvider } from '@/components/ui/sidebar';
 import { TooltipProvider } from '@/components/ui/tooltip';
-import { AppShell } from '../components/layout/AppShell';
+import { AppShell } from '../components/layout/app-shell';
 
 function NotFoundComponent(): React.ReactElement {
   return (

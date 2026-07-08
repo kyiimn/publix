@@ -1,7 +1,7 @@
 # system-ui — RULES.md
 
 > Load only the section you need. Do not read the whole file.
-> Sections: [#frontend](#frontend) · [#astryx](#astryx) · [#tanstack-router](#tanstack-router) · [#logger](#logger) · [#bigint-json](#bigint-json)
+> Sections: [#frontend](#frontend) · [#shadcn](#shadcn) · [#tanstack-router](#tanstack-router) · [#logger](#logger) · [#bigint-json](#bigint-json)
 
 > **Root rules take precedence.** Always load [`../../RULES.md#code-standards`](../../RULES.md#code-standards) before coding.
 
@@ -11,10 +11,11 @@
 
 ### Components
 
-- PascalCase file and component names
+- kebab-case file names (per root RULES.md): `user-dialog.tsx`, `data-table.tsx`
+- PascalCase component names: `UserDialog`, `DataTable`
 - `type Props = { ... }` at file top — never `interface` for component props (root RULES.md uses I-prefix for interfaces, but React component props use `type`)
 - One named export per file
-- Co-locate test files: `ComponentName.test.tsx` next to `ComponentName.tsx`
+- Co-locate test files: `component-name.test.tsx` next to `component-name.tsx`
 
 ### Hooks
 
@@ -22,16 +23,16 @@
 - No `useEffect` for data fetching — use TanStack Router loaders or SWR-like patterns
 - React 19: prefer `useActionState`, `useFormStatus`
 
-### Styling (Astryx + StyleX)
+### Styling (shadcn/ui + Tailwind 4)
 
-- Use Astryx components as the primary building blocks
-- Style overrides via `xstyle` prop with `stylex.create()` — never `!important`
-- For custom layouts, use Astryx `VStack`, `HStack`, `Grid`, `Layout` components
-- Only use raw CSS / Tailwind utilities when Astryx doesn't provide a suitable component
+- Use shadcn/ui components as the primary building blocks
+- Style overrides via `className` with Tailwind utilities and `cn()` for merging — never `!important`
+- For custom layouts, use Tailwind utility classes (`flex`, `grid`, `gap-*`, etc.)
+- Only build custom components when shadcn/ui doesn't provide a suitable component
 
-### Font (Pretendard)
+### Font (Wanted Sans Variable)
 
-`src/index.css`: load Pretendard via CDN and set as default body font.
+`src/index.css`: loads Wanted Sans Variable via `@font-face` and sets as default body font.
 
 ### Zod 4
 
@@ -41,92 +42,57 @@
 
 ---
 
-## ASTRYX {#astryx}
+## SHADCN/UI {#shadcn}
 
-### Installation
-
-Astryx is installed as npm packages — no code-generation config like `components.json`.
+### Adding Components
 
 ```bash
-pnpm add @astryxdesign/core @astryxdesign/theme-neutral
-pnpm add -D @astryxdesign/cli @astryxdesign/build @stylexjs/stylex @stylexjs/unplugin
+npx shadcn@latest add button
+npx shadcn@latest add dialog
+npx shadcn@latest add sidebar
+
+# View all available components
+npx shadcn@latest add
 ```
 
 ### Imports
 
 ```tsx
-// Component imports — named import from component path
-import { Button } from '@astryxdesign/core/Button';
-import { Dialog } from '@astryxdesign/core/Dialog';
-import { TextInput } from '@astryxdesign/core/TextInput';
-import { VStack, HStack } from '@astryxdesign/core/Layout';
-
-// Theme imports
-import { Theme } from '@astryxdesign/core/theme';
-import { neutralTheme } from '@astryxdesign/theme-neutral/built';
-
-// CSS imports — order matters
-import '@astryxdesign/core/reset.css';
-import '@astryxdesign/theme-neutral/theme.css';
+// Component imports — named import from local ui directory
+import { Button } from '@/components/ui/button';
+import { Dialog, DialogContent, DialogTrigger } from '@/components/ui/dialog';
+import { Input } from '@/components/ui/input';
 ```
 
-### Theme Provider
-
-Every page must be wrapped in `<Theme>`:
+### Styling with Tailwind CSS
 
 ```tsx
-import { Theme } from '@astryxdesign/core/theme';
-import { neutralTheme } from '@astryxdesign/theme-neutral/built';
+import { cn } from '@/lib/utils';
 
-const App = (): React.ReactElement => (
-  <Theme theme={neutralTheme} mode="system">
-    <RouterProvider router={router} />
-  </Theme>
-);
+// Use cn() for conditional class merging
+<div className={cn('flex items-center gap-2', isActive && 'bg-primary text-primary-foreground')}>
+  <Button variant="default">Save</Button>
+</div>
 ```
 
-### Style Overrides (xstyle)
+### Theme & Dark Mode
 
-```tsx
-import * as stylex from '@stylexjs/stylex';
+- CSS variables defined in `src/index.css` (`:root` and `.dark` selectors)
+- Dark mode toggled via `.dark` class on `<html>` element
+- Tailwind 4 with `tw-animate-css` for animations
 
-const styles = stylex.create({
-  card: { maxWidth: 400, marginBlock: 16 },
-  saveButton: { alignSelf: 'flex-end' },
-});
+### Component Location
 
-<Card xstyle={styles.card}>
-  <Button label="Save" xstyle={styles.saveButton} />
-</Card>
-```
-
-### Swizzle (Deep Customization)
-
-Only use `npx astryx swizzle <Component>` when Astryx's `xstyle` / `className` props are insufficient.
-Swizzled components live in `src/components/astryx/` — never modify them in place.
-
-### Component Catalog
-
-Astryx provides 160+ components. **Always check the catalog before building custom UI.**
-
-Key categories:
-- **Action**: Button, IconButton, DropdownMenu, Link, SegmentedControl, ToggleButton
-- **Data Input**: TextInput, TextArea, CheckboxInput, Select, DateInput, NumberInput, Switch, Slider
-- **Container**: Card, Collapsible, Carousel, SelectableCard
-- **Feedback**: Badge, Banner, ProgressBar, Skeleton, Spinner, Toast, Tooltip
-- **Layout**: AppShell, VStack, HStack, Grid, Divider, FormLayout, Section
-- **Navigation**: SideNav, TopNav, TabList, Breadcrumbs, Pagination
-- **Overlay**: Dialog, AlertDialog, Popover, HoverCard, CommandPalette, Lightbox
-- **Table & List**: Table, List, ListItem, TreeList, OverflowList
-- **Chat**: ChatComposer, ChatMessage, ChatLayout (AI chat interfaces)
-- **Content**: Avatar, Heading, Text, Code, Markdown, Thumbnail, Timestamp
+- shadcn/ui components: `src/components/ui/` — managed by `npx shadcn@latest add`
+- Custom components: `src/components/` (e.g., `src/components/data-table/`, `src/components/layout/`)
+- Do not manually edit files in `src/components/ui/` unless you swizzle (deep-customize) them
 
 ### Icons
 
-Astryx includes its own Icon component. Do not add a separate icon library unless Astryx lacks a required icon.
+Uses `lucide-react` for icons (configured in `components.json`).
 
 ```tsx
-import { Icon } from '@astryxdesign/core/Icon';
+import { Building2, Users, Landmark } from 'lucide-react';
 ```
 
 ---
@@ -143,7 +109,7 @@ import { Icon } from '@astryxdesign/core/Icon';
 
 ```
 src/routes/
-├── __root.tsx           # Root layout with Theme provider
+├── __root.tsx           # Root layout with sidebar provider
 ├── index.tsx            # /system → redirect to dashboard
 ├── dashboard.tsx        # /system/dashboard
 ├── users/
