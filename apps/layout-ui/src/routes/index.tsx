@@ -10,10 +10,7 @@ export const Route = createFileRoute('/')({
     const { auth } = context;
 
     if (auth.isAuthenticated && auth.user) {
-      const redirectPath = getRedirectPath(auth.user);
-      if (redirectPath) {
-        throw redirect({ to: redirectPath });
-      }
+      throw redirect({ to: getRedirectPath(auth.user) });
     }
   },
   component: IndexPage,

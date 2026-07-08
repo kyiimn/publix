@@ -11,14 +11,14 @@ import {
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { getErrorMessage } from '@/lib/api';
-import { useAuth, getRedirectPath } from '@/stores/auth-store';
+import { useAuth } from '@/stores/auth-store';
 
 export const LoginPage = (): React.ReactElement => {
   const [id, setId] = React.useState('');
   const [password, setPassword] = React.useState('');
   const [error, setError] = React.useState<string | null>(null);
   const [isLoading, setIsLoading] = React.useState(false);
-  const { login, logout, user, isAuthenticated } = useAuth();
+  const { login } = useAuth();
 
   const handleSubmit = async (event: React.FormEvent<HTMLFormElement>): Promise<void> => {
     event.preventDefault();
@@ -32,13 +32,6 @@ export const LoginPage = (): React.ReactElement => {
       setIsLoading(false);
     }
   };
-
-  React.useEffect(() => {
-    if (isAuthenticated && user && !getRedirectPath(user)) {
-      setError('접근 권한이 없습니다');
-      void logout();
-    }
-  }, [isAuthenticated, user, logout]);
 
   return (
     <div className="flex min-h-svh w-full items-center justify-center p-6 md:p-10">

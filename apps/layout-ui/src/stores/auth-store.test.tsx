@@ -110,9 +110,9 @@ describe('getRedirectPath', () => {
     expect(getRedirectPath(user)).toBe('/editor');
   });
 
-  it('returns null when no roles are true', () => {
+  it("returns '/monitor' when no roles are true", () => {
     const user = makeUser();
-    expect(getRedirectPath(user)).toBe(null);
+    expect(getRedirectPath(user)).toBe('/monitor');
   });
 });
 

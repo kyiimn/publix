@@ -22,13 +22,14 @@ const AuthContext = createContext<AuthContextType | null>(null);
 
 /**
  * Resolve the post-login redirect path based on role priority:
- * admin > planner > editor. Returns null if no role is active.
+ * admin > planner > editor > monitor. Always returns a path since
+ * every authenticated user can access /monitor.
  */
-export const getRedirectPath = (user: MeResponse): RedirectPath | null => {
+export const getRedirectPath = (user: MeResponse): RedirectPath => {
   if (user.isAdmin) return '/admin';
   if (user.isPlanner) return '/planner';
   if (user.isEditor) return '/editor';
-  return null;
+  return '/monitor';
 };
 
 type AuthProviderProps = {

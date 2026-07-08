@@ -6,6 +6,7 @@ import type { MeResponse } from '@paper-gen/dto';
 import { Route as AdminRoute } from '@/routes/admin/index';
 import { Route as PlannerRoute } from '@/routes/planner/index';
 import { Route as EditorRoute } from '@/routes/editor/index';
+import { Route as MonitorRoute } from '@/routes/monitor/index';
 
 // ── Fixtures ──────────────────────────────────────────────────────────
 
@@ -169,6 +170,39 @@ describe('Editor route guard', () => {
       isAuthenticated: true,
     });
     expectRedirect(beforeLoad, auth);
+  });
+
+  it('redirects to / when user is null (unauthenticated)', () => {
+    const auth = makeAuthContext({
+      user: null,
+      accessToken: null,
+      isAuthenticated: false,
+    });
+    expectRedirect(beforeLoad, auth);
+  });
+});
+
+// ── Monitor route guard ────────────────────────────────────────────────
+
+describe('Monitor route guard', () => {
+  const beforeLoad = MonitorRoute.options.beforeLoad as BeforeLoadFn;
+
+  it('allows access when user is authenticated with no roles', () => {
+    const auth = makeAuthContext({
+      user: makeUser(),
+      accessToken: 'token',
+      isAuthenticated: true,
+    });
+    expectNoRedirect(beforeLoad, auth);
+  });
+
+  it('allows access when user is admin', () => {
+    const auth = makeAuthContext({
+      user: makeUser({ isAdmin: true }),
+      accessToken: 'token',
+      isAuthenticated: true,
+    });
+    expectNoRedirect(beforeLoad, auth);
   });
 
   it('redirects to / when user is null (unauthenticated)', () => {
