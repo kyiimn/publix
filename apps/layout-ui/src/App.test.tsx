@@ -16,6 +16,7 @@ vi.mock('@/lib/api', () => ({
   setAccessTokenGetter: vi.fn(),
   setRefreshTokenGetter: vi.fn(),
   setOnRefreshFailure: vi.fn(),
+  setOnRefreshSuccess: vi.fn(),
 }));
 
 beforeAll((): void => {

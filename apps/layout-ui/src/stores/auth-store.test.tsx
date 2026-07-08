@@ -18,6 +18,7 @@ vi.mock('@/lib/api', () => ({
   setAccessTokenGetter: vi.fn(),
   setRefreshTokenGetter: vi.fn(),
   setOnRefreshFailure: vi.fn(),
+  setOnRefreshSuccess: vi.fn(),
 }));
 
 import { authLogin, authRefresh, authLogout, authMe } from '@/lib/auth-api';
@@ -26,6 +27,13 @@ const mockAuthLogin = vi.mocked(authLogin);
 const mockAuthRefresh = vi.mocked(authRefresh);
 const mockAuthLogout = vi.mocked(authLogout);
 const mockAuthMe = vi.mocked(authMe);
+
+import { setAccessTokenGetter, setRefreshTokenGetter, setOnRefreshFailure, setOnRefreshSuccess } from '@/lib/api';
+
+const mockSetAccessTokenGetter = vi.mocked(setAccessTokenGetter);
+const mockSetRefreshTokenGetter = vi.mocked(setRefreshTokenGetter);
+const mockSetOnRefreshFailure = vi.mocked(setOnRefreshFailure);
+const mockSetOnRefreshSuccess = vi.mocked(setOnRefreshSuccess);
 
 // ── Fixtures ────────────────────────────────────────────────────────
 
@@ -59,8 +67,6 @@ const makeRefreshResponse = (overrides: Partial<RefreshResponse> = {}): RefreshR
   accessToken: 'new-access-token',
   ...overrides,
 });
-
-// ── Helpers ─────────────────────────────────────────────────────────
 
 const localStorageMock = (() => {
   let store: Record<string, string> = {};
@@ -399,6 +405,65 @@ describe('AuthProvider', () => {
       });
 
       expect(mockAuthMe).not.toHaveBeenCalled();
+    });
+  });
+
+  // ── onRefreshSuccess callback ──────────────────────────────────────
+
+  describe('onRefreshSuccess callback', () => {
+    it('updates accessToken state and persists rotated refreshToken', () => {
+      const loginResponse = makeLoginResponse();
+      const user = makeUser();
+
+      mockAuthLogin.mockResolvedValue(loginResponse);
+      mockAuthMe.mockResolvedValue(user);
+
+      const { result } = renderHook(() => useAuth(), { wrapper });
+
+      // The useEffect registers setOnRefreshSuccess on mount.
+      // We capture the callback passed to setOnRefreshSuccess.
+      const allCalls = mockSetOnRefreshSuccess.mock.calls;
+      const lastCall = allCalls[allCalls.length - 1]!;
+      const onRefreshSuccessCb = lastCall[0] as (accessToken: string, newRefreshToken?: string) => void;
+
+      expect(onRefreshSuccessCb).toBeDefined();
+
+      // Simulate a successful token refresh with a rotated refresh token
+      act(() => {
+        onRefreshSuccessCb('new-access-from-refresh', 'new-rotated-refresh');
+      });
+
+      expect(result.current.accessToken).toBe('new-access-from-refresh');
+      expect(localStorageMock.setItem).toHaveBeenCalledWith('layout_refresh_token', 'new-rotated-refresh');
+    });
+
+    it('updates accessToken state but does NOT overwrite refreshToken when not rotated', () => {
+      const loginResponse = makeLoginResponse();
+      const user = makeUser();
+
+      mockAuthLogin.mockResolvedValue(loginResponse);
+      mockAuthMe.mockResolvedValue(user);
+
+      localStorageMock.setItem('layout_refresh_token', 'original-refresh');
+
+      const { result } = renderHook(() => useAuth(), { wrapper });
+
+      const allCalls2 = mockSetOnRefreshSuccess.mock.calls;
+      const lastCall2 = allCalls2[allCalls2.length - 1]!;
+      const onRefreshSuccessCb2 = lastCall2[0] as (accessToken: string, newRefreshToken?: string) => void;
+
+      expect(onRefreshSuccessCb2).toBeDefined();
+
+      // Clear setItem calls from mount/restore to isolate
+      (localStorageMock.setItem as ReturnType<typeof vi.fn>).mockClear();
+
+      // Simulate a successful refresh where server does NOT return a new refreshToken
+      act(() => {
+        onRefreshSuccessCb2('new-access-no-rotation');
+      });
+
+      expect(result.current.accessToken).toBe('new-access-no-rotation');
+      expect(localStorageMock.setItem).not.toHaveBeenCalled();
     });
   });
 });

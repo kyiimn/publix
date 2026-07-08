@@ -4,7 +4,7 @@
  */
 import { createContext, useContext, useState, useCallback, useEffect, type ReactNode } from 'react';
 import { authLogin, authRefresh, authLogout, authMe } from '@/lib/auth-api';
-import { setAccessTokenGetter, setRefreshTokenGetter, setOnRefreshFailure } from '@/lib/api';
+import { setAccessTokenGetter, setRefreshTokenGetter, setOnRefreshFailure, setOnRefreshSuccess } from '@/lib/api';
 import type { AuthContextType, RedirectPath } from '@/types';
 import type { MeResponse } from '@paper-gen/dto';
 import type { AnyRouter } from '@tanstack/react-router';
@@ -86,6 +86,12 @@ export const AuthProvider = ({ children }: AuthProviderProps): ReactNode => {
       setAccessToken(null);
       setUser(null);
       localStorage.removeItem(REFRESH_TOKEN_KEY);
+    });
+    setOnRefreshSuccess((newAccessToken: string, newRefreshToken?: string): void => {
+      setAccessToken(newAccessToken);
+      if (newRefreshToken) {
+        localStorage.setItem(REFRESH_TOKEN_KEY, newRefreshToken);
+      }
     });
   }, [accessToken]);
 

@@ -5,6 +5,7 @@ import {
   setAccessTokenGetter,
   setRefreshTokenGetter,
   setOnRefreshFailure,
+  setOnRefreshSuccess,
 } from './api';
 import * as authApi from './auth-api';
 
@@ -22,6 +23,7 @@ const ERROR_500 = (message = 'Internal Server Error') =>
 
 describe('fetchApi auth interceptor', () => {
   let onRefreshFailureMock: ReturnType<typeof vi.fn>;
+  let onRefreshSuccessMock: ReturnType<typeof vi.fn>;
 
   beforeEach(() => {
     vi.restoreAllMocks();
@@ -29,7 +31,9 @@ describe('fetchApi auth interceptor', () => {
     setAccessTokenGetter(() => null);
     setRefreshTokenGetter(() => null);
     onRefreshFailureMock = vi.fn();
+    onRefreshSuccessMock = vi.fn();
     setOnRefreshFailure(onRefreshFailureMock);
+    setOnRefreshSuccess(onRefreshSuccessMock);
   });
 
   afterEach(() => {
@@ -101,6 +105,42 @@ describe('fetchApi auth interceptor', () => {
       const retryCallArgs = (fetch as ReturnType<typeof vi.fn>).mock.calls[1];
       const headers = (retryCallArgs![1] as RequestInit).headers as Record<string, string>;
       expect(headers.Authorization).toBe(`Bearer ${newAccessToken}`);
+    });
+
+    it('calls onRefreshSuccess with accessToken after successful refresh', async () => {
+      const newAccessToken = 'refreshed-access-token';
+      setAccessTokenGetter(() => 'expired-token');
+      setRefreshTokenGetter(() => 'valid-refresh-token');
+
+      vi.spyOn(authApi, 'authRefresh').mockResolvedValue({ accessToken: newAccessToken });
+
+      globalThis.fetch = vi.fn()
+        .mockResolvedValueOnce(ERROR_401())
+        .mockResolvedValueOnce(OK_ENVELOPE({ id: '1' }));
+
+      await fetchApi('/users');
+
+      expect(onRefreshSuccessMock).toHaveBeenCalledWith(newAccessToken, undefined);
+    });
+
+    it('calls onRefreshSuccess with accessToken and rotated refreshToken when provided by server', async () => {
+      const newAccessToken = 'refreshed-access-token';
+      const newRefreshToken = 'rotated-refresh-token';
+      setAccessTokenGetter(() => 'expired-token');
+      setRefreshTokenGetter(() => 'valid-refresh-token');
+
+      vi.spyOn(authApi, 'authRefresh').mockResolvedValue({
+        accessToken: newAccessToken,
+        refreshToken: newRefreshToken,
+      } as Awaited<ReturnType<typeof authApi.authRefresh>>);
+
+      globalThis.fetch = vi.fn()
+        .mockResolvedValueOnce(ERROR_401())
+        .mockResolvedValueOnce(OK_ENVELOPE({ id: '1' }));
+
+      await fetchApi('/users');
+
+      expect(onRefreshSuccessMock).toHaveBeenCalledWith(newAccessToken, newRefreshToken);
     });
 
     it('returns undefined on 204 after successful retry', async () => {
