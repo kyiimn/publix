@@ -97,6 +97,16 @@ describe('Admin route guard', () => {
     expectNoRedirect(beforeLoad, auth);
   });
 
+  it('does not redirect when isLoading is true', () => {
+    const auth = makeAuthContext({
+      user: null,
+      accessToken: null,
+      isAuthenticated: false,
+      isLoading: true,
+    });
+    expectNoRedirect(beforeLoad, auth);
+  });
+
   it('redirects to / when user is not admin', () => {
     const auth = makeAuthContext({
       user: makeUser({ isPlanner: true }),
@@ -130,9 +140,28 @@ describe('Planner route guard', () => {
     expectNoRedirect(beforeLoad, auth);
   });
 
-  it('redirects to / when user is not planner', () => {
+  it('allows access when user is admin', () => {
     const auth = makeAuthContext({
       user: makeUser({ isAdmin: true }),
+      accessToken: 'token',
+      isAuthenticated: true,
+    });
+    expectNoRedirect(beforeLoad, auth);
+  });
+
+  it('does not redirect when isLoading is true', () => {
+    const auth = makeAuthContext({
+      user: null,
+      accessToken: null,
+      isAuthenticated: false,
+      isLoading: true,
+    });
+    expectNoRedirect(beforeLoad, auth);
+  });
+
+  it('redirects to / when user has no access (editor only)', () => {
+    const auth = makeAuthContext({
+      user: makeUser({ isEditor: true }),
       accessToken: 'token',
       isAuthenticated: true,
     });
@@ -163,9 +192,28 @@ describe('Editor route guard', () => {
     expectNoRedirect(beforeLoad, auth);
   });
 
-  it('redirects to / when user is not editor', () => {
+  it('allows access when user is admin', () => {
     const auth = makeAuthContext({
       user: makeUser({ isAdmin: true }),
+      accessToken: 'token',
+      isAuthenticated: true,
+    });
+    expectNoRedirect(beforeLoad, auth);
+  });
+
+  it('does not redirect when isLoading is true', () => {
+    const auth = makeAuthContext({
+      user: null,
+      accessToken: null,
+      isAuthenticated: false,
+      isLoading: true,
+    });
+    expectNoRedirect(beforeLoad, auth);
+  });
+
+  it('redirects to / when user has no access (planner only)', () => {
+    const auth = makeAuthContext({
+      user: makeUser({ isPlanner: true }),
       accessToken: 'token',
       isAuthenticated: true,
     });
@@ -201,6 +249,16 @@ describe('Monitor route guard', () => {
       user: makeUser({ isAdmin: true }),
       accessToken: 'token',
       isAuthenticated: true,
+    });
+    expectNoRedirect(beforeLoad, auth);
+  });
+
+  it('does not redirect when isLoading is true', () => {
+    const auth = makeAuthContext({
+      user: null,
+      accessToken: null,
+      isAuthenticated: false,
+      isLoading: true,
     });
     expectNoRedirect(beforeLoad, auth);
   });

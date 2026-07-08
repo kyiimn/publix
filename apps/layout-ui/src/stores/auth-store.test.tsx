@@ -2,7 +2,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { renderHook, act } from '@testing-library/react';
 import { render } from '@testing-library/react';
 import { type ReactNode } from 'react';
-import { AuthProvider, useAuth, getRedirectPath } from './auth-store';
+import { AuthProvider, useAuth, getRedirectPath, setRouterForAuth } from './auth-store';
 import type { LoginResponse, RefreshResponse, MeResponse } from '@paper-gen/dto';
 
 // ── Mocks ────────────────────────────────────────────────────────────
@@ -65,6 +65,7 @@ const makeLoginResponse = (overrides: Partial<LoginResponse> = {}): LoginRespons
 
 const makeRefreshResponse = (overrides: Partial<RefreshResponse> = {}): RefreshResponse => ({
   accessToken: 'new-access-token',
+  refreshToken: 'new-refresh-token',
   ...overrides,
 });
 
@@ -177,10 +178,11 @@ describe('AuthProvider', () => {
   it('restores user on mount when refreshToken exists in localStorage', async () => {
     const refreshToken = 'stored-refresh-token';
     const newAccessToken = 'restored-access-token';
+    const newRefreshToken = 'rotated-refresh-token';
     const user = makeUser({ loginId: 'restored' });
 
     localStorageMock.setItem('layout_refresh_token', refreshToken);
-    mockAuthRefresh.mockResolvedValue(makeRefreshResponse({ accessToken: newAccessToken }));
+    mockAuthRefresh.mockResolvedValue(makeRefreshResponse({ accessToken: newAccessToken, refreshToken: newRefreshToken }));
     mockAuthMe.mockResolvedValue(user);
 
     const { result } = renderHook(() => useAuth(), { wrapper });
@@ -199,6 +201,48 @@ describe('AuthProvider', () => {
     expect(result.current.user).toEqual(user);
     expect(result.current.accessToken).toBe(newAccessToken);
     expect(result.current.isLoading).toBe(false);
+    expect(localStorageMock.setItem).toHaveBeenCalledWith('layout_refresh_token', newRefreshToken);
+  });
+
+  it('calls router.invalidate() after successful session restoration', async () => {
+    const mockInvalidate = vi.fn();
+    setRouterForAuth({ invalidate: mockInvalidate } as never);
+
+    const refreshToken = 'stored-refresh-token';
+    const newAccessToken = 'restored-access-token';
+    const newRefreshToken = 'rotated-refresh-token';
+    const user = makeUser({ loginId: 'restored' });
+
+    localStorageMock.setItem('layout_refresh_token', refreshToken);
+    mockAuthRefresh.mockResolvedValue(makeRefreshResponse({ accessToken: newAccessToken, refreshToken: newRefreshToken }));
+    mockAuthMe.mockResolvedValue(user);
+
+    const { result } = renderHook(() => useAuth(), { wrapper });
+
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 0));
+    });
+
+    expect(result.current.isAuthenticated).toBe(true);
+    expect(mockInvalidate).toHaveBeenCalled();
+  });
+
+  it('calls router.invalidate() after failed session restoration', async () => {
+    const mockInvalidate = vi.fn();
+    setRouterForAuth({ invalidate: mockInvalidate } as never);
+
+    const refreshToken = 'bad-refresh-token';
+    localStorageMock.setItem('layout_refresh_token', refreshToken);
+    mockAuthRefresh.mockRejectedValue(new Error('Token expired'));
+
+    const { result } = renderHook(() => useAuth(), { wrapper });
+
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 0));
+    });
+
+    expect(result.current.isAuthenticated).toBe(false);
+    expect(mockInvalidate).toHaveBeenCalled();
   });
 
   it('clears state when refresh fails on mount', async () => {
@@ -320,13 +364,13 @@ describe('AuthProvider', () => {
   // ── refresh ──────────────────────────────────────────────────────
 
   describe('refresh', () => {
-    it('updates accessToken in React state', async () => {
+    it('updates accessToken and persists rotated refreshToken', async () => {
       const loginResponse = makeLoginResponse();
       const user = makeUser();
 
       mockAuthLogin.mockResolvedValue(loginResponse);
       mockAuthMe.mockResolvedValue(user);
-      mockAuthRefresh.mockResolvedValue(makeRefreshResponse({ accessToken: 'refreshed-token' }));
+      mockAuthRefresh.mockResolvedValue(makeRefreshResponse({ accessToken: 'refreshed-token', refreshToken: 'rotated-refresh-token' }));
 
       const { result } = renderHook(() => useAuth(), { wrapper });
 
@@ -338,12 +382,16 @@ describe('AuthProvider', () => {
         await result.current.login('user', 'pass');
       });
 
+      // Clear setItem calls from login to isolate refresh calls
+      (localStorageMock.setItem as ReturnType<typeof vi.fn>).mockClear();
+
       await act(async () => {
         await result.current.refresh();
       });
 
       expect(mockAuthRefresh).toHaveBeenCalledWith('refresh-token-1');
       expect(result.current.accessToken).toBe('refreshed-token');
+      expect(localStorageMock.setItem).toHaveBeenCalledWith('layout_refresh_token', 'rotated-refresh-token');
     });
 
     it('clears state when no refreshToken in localStorage', async () => {
@@ -420,50 +468,18 @@ describe('AuthProvider', () => {
 
       const { result } = renderHook(() => useAuth(), { wrapper });
 
-      // The useEffect registers setOnRefreshSuccess on mount.
-      // We capture the callback passed to setOnRefreshSuccess.
       const allCalls = mockSetOnRefreshSuccess.mock.calls;
       const lastCall = allCalls[allCalls.length - 1]!;
-      const onRefreshSuccessCb = lastCall[0] as (accessToken: string, newRefreshToken?: string) => void;
+      const onRefreshSuccessCb = lastCall[0] as (accessToken: string, newRefreshToken: string) => void;
 
       expect(onRefreshSuccessCb).toBeDefined();
 
-      // Simulate a successful token refresh with a rotated refresh token
       act(() => {
         onRefreshSuccessCb('new-access-from-refresh', 'new-rotated-refresh');
       });
 
       expect(result.current.accessToken).toBe('new-access-from-refresh');
       expect(localStorageMock.setItem).toHaveBeenCalledWith('layout_refresh_token', 'new-rotated-refresh');
-    });
-
-    it('updates accessToken state but does NOT overwrite refreshToken when not rotated', () => {
-      const loginResponse = makeLoginResponse();
-      const user = makeUser();
-
-      mockAuthLogin.mockResolvedValue(loginResponse);
-      mockAuthMe.mockResolvedValue(user);
-
-      localStorageMock.setItem('layout_refresh_token', 'original-refresh');
-
-      const { result } = renderHook(() => useAuth(), { wrapper });
-
-      const allCalls2 = mockSetOnRefreshSuccess.mock.calls;
-      const lastCall2 = allCalls2[allCalls2.length - 1]!;
-      const onRefreshSuccessCb2 = lastCall2[0] as (accessToken: string, newRefreshToken?: string) => void;
-
-      expect(onRefreshSuccessCb2).toBeDefined();
-
-      // Clear setItem calls from mount/restore to isolate
-      (localStorageMock.setItem as ReturnType<typeof vi.fn>).mockClear();
-
-      // Simulate a successful refresh where server does NOT return a new refreshToken
-      act(() => {
-        onRefreshSuccessCb2('new-access-no-rotation');
-      });
-
-      expect(result.current.accessToken).toBe('new-access-no-rotation');
-      expect(localStorageMock.setItem).not.toHaveBeenCalled();
     });
   });
 });

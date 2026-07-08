@@ -132,6 +132,7 @@ describe('auth-api', () => {
   describe('authRefresh', () => {
     const mockRefreshResponse: RefreshResponse = {
       accessToken: 'new-access-abc',
+      refreshToken: 'new-refresh-abc',
     };
 
     it('sends POST to /auth/refresh and unwraps envelope', async () => {

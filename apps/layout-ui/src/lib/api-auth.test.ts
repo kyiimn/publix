@@ -87,10 +87,11 @@ describe('fetchApi auth interceptor', () => {
   describe('401 auto-refresh', () => {
     it('refreshes token and retries once on 401', async () => {
       const newAccessToken = 'new-access-token';
+      const newRefreshToken = 'rotated-refresh';
       setAccessTokenGetter(() => 'expired-token');
       setRefreshTokenGetter(() => 'valid-refresh-token');
 
-      vi.spyOn(authApi, 'authRefresh').mockResolvedValue({ accessToken: newAccessToken });
+      vi.spyOn(authApi, 'authRefresh').mockResolvedValue({ accessToken: newAccessToken, refreshToken: newRefreshToken });
 
       globalThis.fetch = vi.fn()
         .mockResolvedValueOnce(ERROR_401())
@@ -107,32 +108,13 @@ describe('fetchApi auth interceptor', () => {
       expect(headers.Authorization).toBe(`Bearer ${newAccessToken}`);
     });
 
-    it('calls onRefreshSuccess with accessToken after successful refresh', async () => {
-      const newAccessToken = 'refreshed-access-token';
-      setAccessTokenGetter(() => 'expired-token');
-      setRefreshTokenGetter(() => 'valid-refresh-token');
-
-      vi.spyOn(authApi, 'authRefresh').mockResolvedValue({ accessToken: newAccessToken });
-
-      globalThis.fetch = vi.fn()
-        .mockResolvedValueOnce(ERROR_401())
-        .mockResolvedValueOnce(OK_ENVELOPE({ id: '1' }));
-
-      await fetchApi('/users');
-
-      expect(onRefreshSuccessMock).toHaveBeenCalledWith(newAccessToken, undefined);
-    });
-
-    it('calls onRefreshSuccess with accessToken and rotated refreshToken when provided by server', async () => {
+    it('calls onRefreshSuccess with accessToken and rotated refreshToken after successful refresh', async () => {
       const newAccessToken = 'refreshed-access-token';
       const newRefreshToken = 'rotated-refresh-token';
       setAccessTokenGetter(() => 'expired-token');
       setRefreshTokenGetter(() => 'valid-refresh-token');
 
-      vi.spyOn(authApi, 'authRefresh').mockResolvedValue({
-        accessToken: newAccessToken,
-        refreshToken: newRefreshToken,
-      } as Awaited<ReturnType<typeof authApi.authRefresh>>);
+      vi.spyOn(authApi, 'authRefresh').mockResolvedValue({ accessToken: newAccessToken, refreshToken: newRefreshToken });
 
       globalThis.fetch = vi.fn()
         .mockResolvedValueOnce(ERROR_401())
@@ -147,7 +129,7 @@ describe('fetchApi auth interceptor', () => {
       setAccessTokenGetter(() => 'expired-token');
       setRefreshTokenGetter(() => 'valid-refresh-token');
 
-      vi.spyOn(authApi, 'authRefresh').mockResolvedValue({ accessToken: 'new-token' });
+      vi.spyOn(authApi, 'authRefresh').mockResolvedValue({ accessToken: 'new-token', refreshToken: 'rotated' });
 
       globalThis.fetch = vi.fn()
         .mockResolvedValueOnce(ERROR_401())
@@ -179,7 +161,7 @@ describe('fetchApi auth interceptor', () => {
       setAccessTokenGetter(() => 'expired-token');
       setRefreshTokenGetter(() => 'valid-refresh-token');
 
-      vi.spyOn(authApi, 'authRefresh').mockResolvedValue({ accessToken: 'new-token' });
+      vi.spyOn(authApi, 'authRefresh').mockResolvedValue({ accessToken: 'new-token', refreshToken: 'rotated' });
 
       globalThis.fetch = vi.fn()
         .mockResolvedValueOnce(ERROR_401('First 401'))
@@ -245,8 +227,8 @@ describe('fetchApi auth interceptor', () => {
       setAccessTokenGetter(() => 'expired-token');
       setRefreshTokenGetter(() => 'valid-refresh-token');
 
-      let refreshResolve: (value: { accessToken: string }) => void;
-      const refreshPromise = new Promise<{ accessToken: string }>((resolve) => {
+      let refreshResolve: (value: { accessToken: string; refreshToken: string }) => void;
+      const refreshPromise = new Promise<{ accessToken: string; refreshToken: string }>((resolve) => {
         refreshResolve = resolve;
       });
       vi.spyOn(authApi, 'authRefresh').mockReturnValue(refreshPromise);
@@ -268,7 +250,7 @@ describe('fetchApi auth interceptor', () => {
         expect(authApi.authRefresh).toHaveBeenCalledOnce();
       });
 
-      refreshResolve!({ accessToken: 'new-shared-token' });
+      refreshResolve!({ accessToken: 'new-shared-token', refreshToken: 'rotated-shared' });
 
       const [result1, result2] = await Promise.all([promise1, promise2]);
 
