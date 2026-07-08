@@ -126,12 +126,18 @@ importers:
       react-dom:
         specifier: ^19
         version: 19.2.7(react@19.2.7)
+      shadcn:
+        specifier: ^4.13.0
+        version: 4.13.0(typescript@7.0.1-rc)
       tailwind-merge:
         specifier: ^3
         version: 3.6.0
       tailwindcss:
         specifier: ^4
         version: 4.3.2
+      tw-animate-css:
+        specifier: ^1.4.0
+        version: 1.4.0
       zod:
         specifier: ^4
         version: 4.4.3
