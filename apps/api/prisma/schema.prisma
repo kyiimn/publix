@@ -338,6 +338,7 @@ model Article {
   page           Int      @map("page")
   title          String   @db.VarChar(255)
   content        String   @db.Text
+  byline         String?  @db.Text
   isFixed        Boolean  @default(false) @map("is_fixed")
   isLock         Boolean  @default(false) @map("is_lock")
   createdUserUid String?  @map("created_user_uid")
