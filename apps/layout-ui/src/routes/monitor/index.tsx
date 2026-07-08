@@ -4,6 +4,7 @@ import { createFileRoute, redirect } from '@tanstack/react-router';
 
 export const Route = createFileRoute('/monitor/')({
   beforeLoad: ({ context }) => {
+    if (context.auth.isLoading) return;
     if (context.auth.isAuthenticated !== true) {
       throw redirect({ to: '/' });
     }

@@ -9,6 +9,8 @@ export const Route = createFileRoute('/')({
   beforeLoad: ({ context }) => {
     const { auth } = context;
 
+    if (auth.isLoading) return;
+
     if (auth.isAuthenticated && auth.user) {
       throw redirect({ to: getRedirectPath(auth.user) });
     }

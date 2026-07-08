@@ -1,10 +1,32 @@
+import * as React from 'react';
 import { createRootRouteWithContext, Outlet } from '@tanstack/react-router';
 import type { AuthContextType } from '@/types';
+import { useAuth } from '@/stores/auth-store';
 
 export type AuthRouterContext = {
   auth: AuthContextType;
 };
 
+/**
+ * Full-page loading spinner displayed while auth session restoration is in progress.
+ * Prevents route guards from evaluating with incomplete auth state.
+ */
+const AuthLoadingSpinner: React.FC = (): React.ReactElement => (
+  <div className="flex h-screen items-center justify-center">
+    <div className="h-8 w-8 animate-spin rounded-full border-4 border-muted border-t-primary" />
+  </div>
+);
+
 export const Route = createRootRouteWithContext<AuthRouterContext>()({
-  component: (): React.ReactElement => <Outlet />,
+  component: RootComponent,
 });
+
+function RootComponent(): React.ReactElement {
+  const { isLoading } = useAuth();
+
+  if (isLoading) {
+    return <AuthLoadingSpinner />;
+  }
+
+  return <Outlet />;
+}

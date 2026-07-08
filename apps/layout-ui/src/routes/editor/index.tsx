@@ -4,7 +4,9 @@ import { createFileRoute, redirect } from '@tanstack/react-router';
 
 export const Route = createFileRoute('/editor/')({
   beforeLoad: ({ context }) => {
-    if (context.auth.user?.isEditor !== true) {
+    if (context.auth.isLoading) return;
+    const { isAdmin, isEditor } = context.auth.user ?? {};
+    if (isAdmin !== true && isEditor !== true) {
       throw redirect({ to: '/' });
     }
   },

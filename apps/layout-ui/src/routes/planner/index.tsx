@@ -4,7 +4,9 @@ import { createFileRoute, redirect } from '@tanstack/react-router';
 
 export const Route = createFileRoute('/planner/')({
   beforeLoad: ({ context }) => {
-    if (context.auth.user?.isPlanner !== true) {
+    if (context.auth.isLoading) return;
+    const { isAdmin, isPlanner } = context.auth.user ?? {};
+    if (isAdmin !== true && isPlanner !== true) {
       throw redirect({ to: '/' });
     }
   },
