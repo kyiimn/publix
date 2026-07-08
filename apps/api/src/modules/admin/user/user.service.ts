@@ -12,22 +12,31 @@ const logger = createLogger("UserService");
 const SALT_ROUNDS = Number(process.env.PASSWORD_HASH_SALT ?? 10);
 
 /** Extract the single UserRole from the Prisma result array (1:1 via unique userUid). */
-const getSingleRole = (userRoles: { isAdmin: boolean; isPlanner: boolean; isEditor: boolean; isUse: boolean }[]): { isAdmin: boolean; isPlanner: boolean; isEditor: boolean; isUse: boolean } | undefined => {
+const getSingleRole = (userRoles: { isAdmin: boolean; isPlanner: boolean; isEditor: boolean; isUse: boolean; mediaUid: string | null; media?: { name: string } | null }[]): { isAdmin: boolean; isPlanner: boolean; isEditor: boolean; isUse: boolean; mediaUid: string | null; mediaName: string | null } | undefined => {
   return userRoles[0] === undefined
     ? undefined
-    : { isAdmin: userRoles[0].isAdmin, isPlanner: userRoles[0].isPlanner, isEditor: userRoles[0].isEditor, isUse: userRoles[0].isUse };
+    : { isAdmin: userRoles[0].isAdmin, isPlanner: userRoles[0].isPlanner, isEditor: userRoles[0].isEditor, isUse: userRoles[0].isUse, mediaUid: userRoles[0].mediaUid, mediaName: userRoles[0].media?.name ?? null };
 };
 
-const DEFAULT_ROLE = { isAdmin: false, isPlanner: false, isEditor: false, isUse: true } as const;
+const DEFAULT_ROLE = { isAdmin: false, isPlanner: false, isEditor: false, isUse: true, mediaUid: null, mediaName: null } as const;
 
 export class UserService {
   getAll = async (companyUid: string, query: UserListQuery) => {
-    const { page, limit, sortBy, sortOrder, search, isUse } = query;
+    const { page, limit, sortBy, sortOrder, search, isUse, role } = query;
     const effectiveLimit = page ? (limit ?? DEFAULT_LIMIT) : undefined;
+
+    const roleFilter = role === "admin" ? { isAdmin: true }
+      : role === "planner" ? { isPlanner: true }
+      : role === "editor" ? { isEditor: true }
+      : undefined;
+
+    const userRolesSome = isUse !== undefined || roleFilter
+      ? { some: { ...(isUse !== undefined && { isUse }), ...roleFilter } }
+      : undefined;
 
     const where = {
       dept: { companyUid },
-      ...(isUse !== undefined && { userRoles: { some: { isUse } } }),
+      ...(userRolesSome && { userRoles: userRolesSome }),
       ...(search !== undefined && {
         OR: [
           { name: { contains: search, mode: "insensitive" as const } },
@@ -45,7 +54,7 @@ export class UserService {
           take: effectiveLimit,
           omit: { password: true },
           include: {
-            userRoles: true,
+            userRoles: { include: { media: { select: { name: true } } } },
             dept: { select: { companyUid: true, name: true, company: { select: { name: true } } } },
           },
         })
@@ -54,7 +63,7 @@ export class UserService {
           orderBy: { [sortBy]: sortOrder },
           omit: { password: true },
           include: {
-            userRoles: true,
+            userRoles: { include: { media: { select: { name: true } } } },
             dept: { select: { companyUid: true, name: true, company: { select: { name: true } } } },
           },
         });
@@ -78,7 +87,7 @@ export class UserService {
       omit: { password: true },
       include: {
         dept: { select: { companyUid: true, name: true, company: { select: { name: true } } } },
-        userRoles: true,
+        userRoles: { include: { media: { select: { name: true } } } },
       },
     });
     if (!user || user.dept.companyUid !== companyUid) {
@@ -119,7 +128,9 @@ export class UserService {
             isPlanner: dto.isPlanner,
             isEditor: dto.isEditor,
             isUse: dto.isUse ?? true,
+            ...(dto.mediaUid !== undefined && { mediaUid: dto.mediaUid ?? null }),
           },
+          include: { media: { select: { name: true } } },
         });
 
         return { user, role };
@@ -136,6 +147,8 @@ export class UserService {
         isPlanner: result.role.isPlanner,
         isEditor: result.role.isEditor,
         isUse: result.role.isUse,
+        mediaUid: result.role.mediaUid,
+        mediaName: result.role.media?.name ?? null,
       };
     } catch (error) {
       throwPrismaAsHttpError(error, { loginId: "loginId" });
@@ -184,15 +197,18 @@ export class UserService {
           ...(dto.isPlanner !== undefined && { isPlanner: dto.isPlanner }),
           ...(dto.isEditor !== undefined && { isEditor: dto.isEditor }),
           ...(dto.isUse !== undefined && { isUse: dto.isUse }),
+          ...(dto.mediaUid !== undefined && { mediaUid: dto.mediaUid ?? null }),
         };
 
         const role = Object.keys(roleData).length > 0
           ? await tx.userRole.update({
               where: { userUid: uid },
               data: roleData,
+              include: { media: { select: { name: true } } },
             })
           : await tx.userRole.findUniqueOrThrow({
               where: { userUid: uid },
+              include: { media: { select: { name: true } } },
             });
 
         return { user, role };
@@ -214,6 +230,8 @@ export class UserService {
         isPlanner: result.role.isPlanner,
         isEditor: result.role.isEditor,
         isUse: result.role.isUse,
+        mediaUid: result.role.mediaUid,
+        mediaName: result.role.media?.name ?? null,
       };
     } catch (error) {
       throwPrismaAsHttpError(error);

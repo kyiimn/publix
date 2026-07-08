@@ -19,6 +19,8 @@ export type UserResponse = {
   isPlanner: boolean;
   isEditor: boolean;
   isUse: boolean;
+  mediaUid: string | null;
+  mediaName: string | null;
   createdAt: string; // ISO 8601
   updatedAt: string; // ISO 8601
 };

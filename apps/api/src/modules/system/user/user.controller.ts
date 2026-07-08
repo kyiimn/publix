@@ -17,6 +17,8 @@ const formatUser = (entity: UserEntity) => ({
   isPlanner: entity.isPlanner,
   isEditor: entity.isEditor,
   isUse: entity.isUse,
+  mediaUid: entity.mediaUid,
+  mediaName: entity.mediaName,
   createdAt: entity.createdAt.toISOString(),
   updatedAt: entity.updatedAt.toISOString(),
 });

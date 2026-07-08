@@ -29,6 +29,20 @@ export const searchSchema = z.object({
   search: z.string().trim().optional(),
 });
 
+/**
+ * Query parameter for boolean filtering (e.g. `isUse`).
+ * URL query strings are always strings, so `z.coerce.boolean()` is wrong because
+ * `Boolean("false")` === `true`. This schema safely converts `"true"`/`"1"` → `true`,
+ * `"false"`/`"0"` → `false`, and empty/absent → `undefined`.
+ */
+export const booleanFilterSchema = z.preprocess(
+  (val) => {
+    if (val === undefined || val === "") return undefined;
+    return val === "true" || val === "1";
+  },
+  z.boolean().optional(),
+);
+
 export type SortOrder = z.infer<typeof sortOrderSchema>;
 export type PaginationQuery = z.infer<typeof paginationSchema>;
 export type SearchQuery = z.infer<typeof searchSchema>;

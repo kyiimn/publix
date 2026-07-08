@@ -18,6 +18,7 @@ export const createUserSchema = z.object({
   isPlanner: z.boolean().default(false),
   isEditor: z.boolean().default(false),
   isUse: z.boolean().default(true),
+  mediaUid: z.string().uuid().nullable().optional(),
 });
 
 // ── Update ────────────────────────────────────────────────────────────
@@ -37,16 +38,18 @@ export const updateUserSchema = z.object({
   isPlanner: z.boolean().optional(),
   isEditor: z.boolean().optional(),
   isUse: z.boolean().optional(),
+  mediaUid: z.string().uuid().nullable().optional(),
 });
 
 // ── List query ────────────────────────────────────────────────────────
 
-import { paginationSchema, sortOrderSchema, searchSchema } from "../shared/pagination.schema.js";
+import { paginationSchema, sortOrderSchema, searchSchema, booleanFilterSchema } from "../shared/pagination.schema.js";
 
 export const userListQuerySchema = paginationSchema.extend({
   sortBy: z.enum(["name", "loginId", "createdAt"]).default("createdAt"),
   sortOrder: sortOrderSchema.default("desc"),
-  isUse: z.coerce.boolean().optional(),
+  isUse: booleanFilterSchema,
+  role: z.enum(["admin", "planner", "editor"]).optional(),
 }).merge(searchSchema);
 
 // ── Duplicate check ──────────────────────────────────────────────────
