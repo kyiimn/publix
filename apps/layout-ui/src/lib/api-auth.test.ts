@@ -41,6 +41,7 @@ describe('fetchApi auth interceptor', () => {
     it('attaches Bearer header when accessTokenGetter returns a token', async () => {
       setAccessTokenGetter(() => 'test-access-token');
       globalThis.fetch = vi.fn().mockResolvedValue(OK_ENVELOPE({ id: '1' }));
+      vi.stubEnv('VITE_API_ORIGIN', '');
 
       await fetchApi('/users');
 

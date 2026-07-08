@@ -1,0 +1,182 @@
+import { describe, it, expect } from 'vitest';
+import { isRedirect } from '@tanstack/react-router';
+import type { AuthRouterContext } from '@/routes/__root';
+import type { MeResponse } from '@paper-gen/dto';
+
+import { Route as AdminRoute } from '@/routes/admin/index';
+import { Route as PlannerRoute } from '@/routes/planner/index';
+import { Route as EditorRoute } from '@/routes/editor/index';
+
+// ── Fixtures ──────────────────────────────────────────────────────────
+
+const makeUser = (overrides: Partial<MeResponse> = {}): MeResponse => ({
+  uid: 'u-1',
+  deptUid: 'd-1',
+  loginId: 'testuser',
+  name: 'Test User',
+  email: 'test@example.com',
+  createdAt: '2026-01-01T00:00:00Z',
+  updatedAt: '2026-01-01T00:00:00Z',
+  companyUid: 'c-1',
+  companyName: 'Test Co',
+  deptName: 'Test Dept',
+  mediaUid: null,
+  mediaName: null,
+  isAdmin: false,
+  isPlanner: false,
+  isEditor: false,
+  isUse: true,
+  ...overrides,
+});
+
+const makeAuthContext = (
+  overrides: Partial<AuthRouterContext['auth']> = {},
+): AuthRouterContext['auth'] => ({
+  user: null,
+  accessToken: null,
+  isAuthenticated: false,
+  isLoading: false,
+  login: async () => {},
+  logout: async () => {},
+  refresh: async () => {},
+  loadUser: async () => {},
+  ...overrides,
+});
+
+type BeforeLoadFn = (ctx: { context: AuthRouterContext }) => void;
+
+/**
+ * Call a route's beforeLoad with only the context field.
+ * Cast satisfies TanStack's complex param type — the guard only reads `context.auth`.
+ */
+const callBeforeLoad = (
+  beforeLoadFn: BeforeLoadFn,
+  auth: AuthRouterContext['auth'],
+): void => {
+  beforeLoadFn({ context: { auth } } as Parameters<typeof beforeLoadFn>[0]);
+};
+
+/**
+ * Assert that calling beforeLoad throws a TanStack Router redirect.
+ */
+const expectRedirect = (
+  beforeLoadFn: BeforeLoadFn,
+  auth: AuthRouterContext['auth'],
+): void => {
+  try {
+    callBeforeLoad(beforeLoadFn, auth);
+    expect.unreachable('Expected redirect to be thrown');
+  } catch (err) {
+    expect(isRedirect(err)).toBe(true);
+  }
+};
+
+/**
+ * Assert that calling beforeLoad does NOT throw (access is granted).
+ */
+const expectNoRedirect = (
+  beforeLoadFn: BeforeLoadFn,
+  auth: AuthRouterContext['auth'],
+): void => {
+  callBeforeLoad(beforeLoadFn, auth);
+  // If we reach here, no redirect was thrown — access granted
+};
+
+// ── Admin route guard ─────────────────────────────────────────────────
+
+describe('Admin route guard', () => {
+  const beforeLoad = AdminRoute.options.beforeLoad as BeforeLoadFn;
+
+  it('allows access when user is admin', () => {
+    const auth = makeAuthContext({
+      user: makeUser({ isAdmin: true }),
+      accessToken: 'token',
+      isAuthenticated: true,
+    });
+    expectNoRedirect(beforeLoad, auth);
+  });
+
+  it('redirects to / when user is not admin', () => {
+    const auth = makeAuthContext({
+      user: makeUser({ isPlanner: true }),
+      accessToken: 'token',
+      isAuthenticated: true,
+    });
+    expectRedirect(beforeLoad, auth);
+  });
+
+  it('redirects to / when user is null (unauthenticated)', () => {
+    const auth = makeAuthContext({
+      user: null,
+      accessToken: null,
+      isAuthenticated: false,
+    });
+    expectRedirect(beforeLoad, auth);
+  });
+});
+
+// ── Planner route guard ───────────────────────────────────────────────
+
+describe('Planner route guard', () => {
+  const beforeLoad = PlannerRoute.options.beforeLoad as BeforeLoadFn;
+
+  it('allows access when user is planner', () => {
+    const auth = makeAuthContext({
+      user: makeUser({ isPlanner: true }),
+      accessToken: 'token',
+      isAuthenticated: true,
+    });
+    expectNoRedirect(beforeLoad, auth);
+  });
+
+  it('redirects to / when user is not planner', () => {
+    const auth = makeAuthContext({
+      user: makeUser({ isAdmin: true }),
+      accessToken: 'token',
+      isAuthenticated: true,
+    });
+    expectRedirect(beforeLoad, auth);
+  });
+
+  it('redirects to / when user is null (unauthenticated)', () => {
+    const auth = makeAuthContext({
+      user: null,
+      accessToken: null,
+      isAuthenticated: false,
+    });
+    expectRedirect(beforeLoad, auth);
+  });
+});
+
+// ── Editor route guard ─────────────────────────────────────────────────
+
+describe('Editor route guard', () => {
+  const beforeLoad = EditorRoute.options.beforeLoad as BeforeLoadFn;
+
+  it('allows access when user is editor', () => {
+    const auth = makeAuthContext({
+      user: makeUser({ isEditor: true }),
+      accessToken: 'token',
+      isAuthenticated: true,
+    });
+    expectNoRedirect(beforeLoad, auth);
+  });
+
+  it('redirects to / when user is not editor', () => {
+    const auth = makeAuthContext({
+      user: makeUser({ isAdmin: true }),
+      accessToken: 'token',
+      isAuthenticated: true,
+    });
+    expectRedirect(beforeLoad, auth);
+  });
+
+  it('redirects to / when user is null (unauthenticated)', () => {
+    const auth = makeAuthContext({
+      user: null,
+      accessToken: null,
+      isAuthenticated: false,
+    });
+    expectRedirect(beforeLoad, auth);
+  });
+});

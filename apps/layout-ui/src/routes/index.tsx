@@ -12,8 +12,7 @@ export const Route = createFileRoute('/')({
     if (auth.isAuthenticated && auth.user) {
       const redirectPath = getRedirectPath(auth.user);
       if (redirectPath) {
-        // Cast needed: /admin, /planner, /editor routes will be added later
-        throw redirect({ to: redirectPath as unknown as '/' });
+        throw redirect({ to: redirectPath });
       }
     }
   },
