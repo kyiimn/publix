@@ -62,7 +62,7 @@ const makeRefreshResponse = (overrides: Partial<RefreshResponse> = {}): RefreshR
 
 // ── Helpers ─────────────────────────────────────────────────────────
 
-const sessionStorageMock = (() => {
+const localStorageMock = (() => {
   let store: Record<string, string> = {};
   return {
     getItem: vi.fn((key: string) => store[key] ?? null),
@@ -141,10 +141,10 @@ describe('useAuth', () => {
 describe('AuthProvider', () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    sessionStorageMock.clear();
-    // Replace global sessionStorage with mock
-    Object.defineProperty(globalThis, 'sessionStorage', {
-      value: sessionStorageMock,
+    localStorageMock.clear();
+    // Replace global localStorage with mock
+    Object.defineProperty(globalThis, 'localStorage', {
+      value: localStorageMock,
       writable: true,
       configurable: true,
     });
@@ -154,7 +154,7 @@ describe('AuthProvider', () => {
     vi.restoreAllMocks();
   });
 
-  it('starts unauthenticated when no refreshToken in sessionStorage', async () => {
+  it('starts unauthenticated when no refreshToken in localStorage', async () => {
     const { result } = renderHook(() => useAuth(), { wrapper });
 
     // Wait for the mount effect to complete
@@ -168,12 +168,12 @@ describe('AuthProvider', () => {
     expect(result.current.isLoading).toBe(false);
   });
 
-  it('restores user on mount when refreshToken exists in sessionStorage', async () => {
+  it('restores user on mount when refreshToken exists in localStorage', async () => {
     const refreshToken = 'stored-refresh-token';
     const newAccessToken = 'restored-access-token';
     const user = makeUser({ loginId: 'restored' });
 
-    sessionStorageMock.setItem('layout_refresh_token', refreshToken);
+    localStorageMock.setItem('layout_refresh_token', refreshToken);
     mockAuthRefresh.mockResolvedValue(makeRefreshResponse({ accessToken: newAccessToken }));
     mockAuthMe.mockResolvedValue(user);
 
@@ -197,7 +197,7 @@ describe('AuthProvider', () => {
 
   it('clears state when refresh fails on mount', async () => {
     const refreshToken = 'bad-refresh-token';
-    sessionStorageMock.setItem('layout_refresh_token', refreshToken);
+    localStorageMock.setItem('layout_refresh_token', refreshToken);
     mockAuthRefresh.mockRejectedValue(new Error('Token expired'));
 
     const { result } = renderHook(() => useAuth(), { wrapper });
@@ -210,13 +210,13 @@ describe('AuthProvider', () => {
     expect(result.current.user).toBeNull();
     expect(result.current.accessToken).toBeNull();
     expect(result.current.isLoading).toBe(false);
-    expect(sessionStorageMock.removeItem).toHaveBeenCalledWith('layout_refresh_token');
+    expect(localStorageMock.removeItem).toHaveBeenCalledWith('layout_refresh_token');
   });
 
   // ── login ────────────────────────────────────────────────────────
 
   describe('login', () => {
-    it('stores accessToken in React state and refreshToken in sessionStorage', async () => {
+    it('stores accessToken in React state and refreshToken in localStorage', async () => {
       const loginResponse = makeLoginResponse();
       const user = makeUser({ loginId: 'loginuser' });
 
@@ -236,7 +236,7 @@ describe('AuthProvider', () => {
 
       expect(mockAuthLogin).toHaveBeenCalledWith('loginuser', 'password123');
       expect(result.current.accessToken).toBe('access-token-1');
-      expect(sessionStorageMock.setItem).toHaveBeenCalledWith(
+      expect(localStorageMock.setItem).toHaveBeenCalledWith(
         'layout_refresh_token',
         'refresh-token-1',
       );
@@ -248,7 +248,7 @@ describe('AuthProvider', () => {
   // ── logout ────────────────────────────────────────────────────────
 
   describe('logout', () => {
-    it('clears both tokens and sessionStorage', async () => {
+    it('clears both tokens and localStorage', async () => {
       const loginResponse = makeLoginResponse();
       const user = makeUser();
 
@@ -279,7 +279,7 @@ describe('AuthProvider', () => {
       expect(result.current.accessToken).toBeNull();
       expect(result.current.user).toBeNull();
       expect(result.current.isAuthenticated).toBe(false);
-      expect(sessionStorageMock.removeItem).toHaveBeenCalledWith('layout_refresh_token');
+      expect(localStorageMock.removeItem).toHaveBeenCalledWith('layout_refresh_token');
     });
 
     it('clears local state even when authLogout API call fails', async () => {
@@ -307,7 +307,7 @@ describe('AuthProvider', () => {
       expect(result.current.isAuthenticated).toBe(false);
       expect(result.current.accessToken).toBeNull();
       expect(result.current.user).toBeNull();
-      expect(sessionStorageMock.removeItem).toHaveBeenCalledWith('layout_refresh_token');
+      expect(localStorageMock.removeItem).toHaveBeenCalledWith('layout_refresh_token');
     });
   });
 
@@ -340,7 +340,7 @@ describe('AuthProvider', () => {
       expect(result.current.accessToken).toBe('refreshed-token');
     });
 
-    it('clears state when no refreshToken in sessionStorage', async () => {
+    it('clears state when no refreshToken in localStorage', async () => {
       const { result } = renderHook(() => useAuth(), { wrapper });
 
       await act(async () => {
