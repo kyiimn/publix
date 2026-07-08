@@ -10,9 +10,11 @@ export type LoginResponse = {
   refreshToken: string;
 };
 
-/** Response for POST /auth/refresh — new access token issued. */
+/** Response for POST /auth/refresh — new token pair issued (Refresh Token Rotation).
+ *  The old refresh token is invalidated; the client must store the new pair. */
 export type RefreshResponse = {
   accessToken: string;
+  refreshToken: string;
 };
 
 /** Response for GET /auth/me — authenticated user's full profile. */
