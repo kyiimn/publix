@@ -10,11 +10,12 @@ import adminRouter from "@/modules/admin/admin.route";
 import storageRouter from "@/lib/storage/storage.route";
 import { storageAuth } from "@/modules/auth/auth.route";
 
-const CORS_ORIGIN = process.env.CORS_ORIGIN ?? "http://localhost:5173";
-
 const logger = createLogger("app");
 const app: Application = express();
-app.use(cors({ origin: CORS_ORIGIN, credentials: true }));
+app.use(cors({
+  credentials: true,
+  origin: true,
+}));
 app.use(express.json());
 app.use(express.urlencoded({ extended: true }));
 app.use(cookieParser());
@@ -31,8 +32,8 @@ if (TRUST_PROXY_RAW) {
   // otherwise proxy-addr throws "invalid IP address: true".
   const TRUST_PROXY: boolean | string =
     TRUST_PROXY_RAW === "true" ? true :
-    TRUST_PROXY_RAW === "false" ? false :
-    TRUST_PROXY_RAW;
+      TRUST_PROXY_RAW === "false" ? false :
+        TRUST_PROXY_RAW;
   if (TRUST_PROXY) {
     app.set("trust proxy", TRUST_PROXY);
     logger.log("Trust proxy enabled", { value: TRUST_PROXY });
