@@ -26,16 +26,26 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
 
+const MAX_FONT_FILE_SIZE = 50 * 1024 * 1024; // 50 MB (matches server multer limit)
+
+const ALLOWED_FONT_EXTENSIONS = new Set(['.ttf', '.otf']);
+
 const fontInfoFormSchema = z.object({
   name: z.string().min(1, '글꼴명을 입력하세요').max(128, '글꼴명은 128자 이하여야 합니다'),
   description: z.string().max(4096, '설명은 4096자 이하여야 합니다').optional().default(''),
   fileName: z.string().min(1, '파일명을 입력하세요').max(256, '파일명은 256자 이하여야 합니다'),
-  fileSize: z.number().int().nonnegative('0 이상의 정수를 입력하세요'),
   sort: z.number().int().min(0, '0 이상의 정수를 입력하세요'),
   isUse: z.boolean(),
 });
 
 type FontInfoForm = z.infer<typeof fontInfoFormSchema>;
+
+/** Format bytes to human-readable string. */
+const formatFileSize = (bytes: number): string => {
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+};
 
 interface FontInfoDialogProps {
   open: boolean;
@@ -56,15 +66,19 @@ export function FontInfoDialog({
     name: '',
     description: '',
     fileName: '',
-    fileSize: 0,
     sort: 0,
     isUse: true,
   });
+  const [selectedFile, setSelectedFile] = React.useState<File | null>(null);
+  const [serverFileSize, setServerFileSize] = React.useState<number>(0);
+  const [serverExtension, setServerExtension] = React.useState<string>('');
   const [fieldErrors, setFieldErrors] = React.useState<Record<string, string[]>>({});
   const [error, setError] = React.useState<string | null>(null);
   const [submitting, setSubmitting] = React.useState(false);
   const [deleteAlertOpen, setDeleteAlertOpen] = React.useState(false);
   const [loading, setLoading] = React.useState(false);
+
+  const fileInputRef = React.useRef<HTMLInputElement>(null);
 
   React.useEffect(() => {
     if (!open) return;
@@ -78,10 +92,11 @@ export function FontInfoDialog({
               name: fresh.name,
               description: fresh.description ?? '',
               fileName: fresh.fileName,
-              fileSize: fresh.fileSize,
               sort: fresh.sort,
               isUse: fresh.isUse,
             });
+            setServerFileSize(fresh.fileSize);
+            setServerExtension(fresh.extension);
           }
         } catch (err) {
           setError(getErrorMessage(err));
@@ -94,19 +109,58 @@ export function FontInfoDialog({
         name: '',
         description: '',
         fileName: '',
-        fileSize: 0,
         sort: 0,
         isUse: true,
       });
+      setServerFileSize(0);
+      setServerExtension('');
+      setSelectedFile(null);
+      if (fileInputRef.current) fileInputRef.current.value = '';
     }
     setFieldErrors({});
     setError(null);
     setSubmitting(false);
   }, [open, fontInfo]);
 
+  const handleFileChange = React.useCallback(
+    (e: React.ChangeEvent<HTMLInputElement>) => {
+      const file = e.target.files?.[0];
+      if (!file) {
+        setSelectedFile(null);
+        return;
+      }
+
+      const ext = `.${file.name.split('.').pop()?.toLowerCase() ?? ''}`;
+      if (!ALLOWED_FONT_EXTENSIONS.has(ext)) {
+        setError(`지원하지 않는 글꼴 형식입니다. (.ttf, .otf만 가능)`);
+        e.target.value = '';
+        setSelectedFile(null);
+        return;
+      }
+
+      if (file.size > MAX_FONT_FILE_SIZE) {
+        setError(`파일 크기가 50MB를 초과합니다. (현재: ${formatFileSize(file.size)})`);
+        e.target.value = '';
+        setSelectedFile(null);
+        return;
+      }
+
+      setError(null);
+      setSelectedFile(file);
+      setForm((prev) => ({ ...prev, fileName: prev.fileName || file.name }));
+    },
+    [],
+  );
+
   const handleSubmit = React.useCallback(
     async (e: React.FormEvent) => {
       e.preventDefault();
+
+      if (!isEdit && !selectedFile) {
+        setError('글꼴 파일을 선택하세요.');
+        return;
+      }
+
       const result = fontInfoFormSchema.safeParse(form);
       if (!result.success) {
         setFieldErrors(result.error.flatten().fieldErrors as Record<string, string[]>);
@@ -116,20 +170,26 @@ export function FontInfoDialog({
       setError(null);
       setSubmitting(true);
       try {
-        const payload = {
-          ...result.data,
-          description: result.data.description || undefined,
-        };
-
         if (isEdit && fontInfo) {
           await fetchAdminApi<FontInfoResponse>(`/font-info/${fontInfo.uid}`, {
             method: 'PATCH',
-            body: JSON.stringify(payload),
+            body: JSON.stringify({
+              ...result.data,
+              description: result.data.description || undefined,
+            }),
           });
         } else {
+          const formData = new FormData();
+          formData.append('name', result.data.name);
+          if (result.data.description) formData.append('description', result.data.description);
+          formData.append('fileName', result.data.fileName);
+          formData.append('sort', String(result.data.sort));
+          formData.append('isUse', String(result.data.isUse));
+          if (selectedFile) formData.append('file', selectedFile);
+
           await fetchAdminApi<FontInfoResponse>('/font-info', {
             method: 'POST',
-            body: JSON.stringify(payload),
+            body: formData,
           });
         }
         onOpenChange(false);
@@ -147,7 +207,7 @@ export function FontInfoDialog({
         setSubmitting(false);
       }
     },
-    [form, isEdit, fontInfo, onSaved, onOpenChange],
+    [form, isEdit, fontInfo, selectedFile, onSaved, onOpenChange],
   );
 
   const handleDelete = React.useCallback(async () => {
@@ -182,7 +242,7 @@ export function FontInfoDialog({
           <DialogHeader>
             <DialogTitle>{isEdit ? '글꼴 수정' : '글꼴 추가'}</DialogTitle>
             <DialogDescription>
-              {isEdit ? '글꼴 정보를 수정합니다.' : '새로운 글꼴을 생성합니다.'}
+              {isEdit ? '글꼴 정보를 수정합니다. 글꼴 파일은 변경할 수 없습니다.' : '새로운 글꼴을 등록합니다. 글꼴 파일(.ttf, .otf)을 선택하세요.'}
             </DialogDescription>
           </DialogHeader>
           {error && (
@@ -224,32 +284,60 @@ export function FontInfoDialog({
                   <p className="text-sm text-destructive">{fieldErrors.description.join(', ')}</p>
                 )}
               </div>
+
+              {!isEdit ? (
+                <div className="grid gap-2">
+                  <Label>글꼴 파일 <span className="text-destructive">*</span></Label>
+                  <Input
+                    ref={fileInputRef}
+                    id="fontFile"
+                    type="file"
+                    accept=".ttf,.otf"
+                    onChange={handleFileChange}
+                  />
+                  {selectedFile && (
+                    <p className="text-xs text-muted-foreground">
+                      {selectedFile.name} ({formatFileSize(selectedFile.size)})
+                    </p>
+                  )}
+                </div>
+              ) : (
+                <div className="grid gap-2">
+                  <Label>글꼴 파일</Label>
+                  <div className="flex items-center gap-2 rounded-md border bg-muted/50 px-3 py-2 text-sm">
+                    <span className="flex-1 truncate">{form.fileName}</span>
+                    <span className="rounded bg-muted px-1.5 py-0.5 text-xs font-mono text-muted-foreground">.{serverExtension}</span>
+                    <span className="text-muted-foreground">{formatFileSize(serverFileSize)}</span>
+                  </div>
+                  <p className="text-xs text-muted-foreground">등록된 글꼴 파일은 변경할 수 없습니다.</p>
+                </div>
+              )}
+
               <div className="grid gap-2">
-                <Label htmlFor="fileName">파일명 <span className="text-destructive">*</span></Label>
+                <Label htmlFor="fileName">파일명 {isEdit && <span className="text-destructive">*</span>}{!isEdit && <span className="text-xs text-muted-foreground">(자동 입력)</span>}</Label>
                 <Input
                   id="fileName"
                   value={form.fileName}
                   onChange={(e) => setForm((prev) => ({ ...prev, fileName: e.target.value }))}
-                  placeholder="파일명을 입력하세요"
+                  placeholder={isEdit ? '파일명을 입력하세요' : '파일 선택 시 자동 입력됩니다'}
+                  readOnly={!isEdit && !!selectedFile}
                 />
                 {fieldErrors.fileName && (
                   <p className="text-sm text-destructive">{fieldErrors.fileName.join(', ')}</p>
                 )}
               </div>
-              <div className="grid gap-2">
-                <Label htmlFor="fileSize">파일크기</Label>
-                <Input
-                  id="fileSize"
-                  type="number"
-                  value={form.fileSize}
-                  onChange={(e) => setForm((prev) => ({ ...prev, fileSize: Number(e.target.value) }))}
-                  placeholder="0"
-                />
-                <p className="text-xs text-muted-foreground">0 이상의 정수를 입력하세요</p>
-                {fieldErrors.fileSize && (
-                  <p className="text-sm text-destructive">{fieldErrors.fileSize.join(', ')}</p>
-                )}
-              </div>
+
+              {isEdit && (
+                <div className="grid gap-2">
+                  <Label>파일 크기</Label>
+                  <Input
+                    id="fileSize"
+                    value={formatFileSize(serverFileSize)}
+                    disabled
+                  />
+                </div>
+              )}
+
               <div className="grid gap-2">
                 <Label htmlFor="sort">정렬 순서</Label>
                 <Input

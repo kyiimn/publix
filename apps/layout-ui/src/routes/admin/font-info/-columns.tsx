@@ -2,6 +2,12 @@ import { type ColumnDef } from '@tanstack/react-table';
 import type { FontInfoResponse } from '@paper-gen/dto';
 import { DataTableColumnHeader } from '@/components/data-table/data-table-column-header';
 
+const formatFileSize = (bytes: number): string => {
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+};
+
 export const columns: ColumnDef<FontInfoResponse>[] = [
   {
     accessorKey: 'name',
@@ -16,10 +22,18 @@ export const columns: ColumnDef<FontInfoResponse>[] = [
     ),
   },
   {
+    accessorKey: 'extension',
+    header: ({ column }) => (
+      <DataTableColumnHeader column={column} title="확장자" />
+    ),
+    cell: ({ row }) => `.${row.getValue('extension')}`,
+  },
+  {
     accessorKey: 'fileSize',
     header: ({ column }) => (
       <DataTableColumnHeader column={column} title="파일크기" />
     ),
+    cell: ({ row }) => formatFileSize(row.getValue('fileSize')),
   },
   {
     accessorKey: 'sort',

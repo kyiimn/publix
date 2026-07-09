@@ -3,9 +3,10 @@ import { z } from "zod";
 /**
  * Schema for creating a font info entry within a company.
  *
- * `fileName` and `fileSize` are optional when a font file is uploaded via
- * multipart form data — the server fills them from the uploaded file.
- * When creating metadata-only records (no file upload), both are required.
+ * `fileName` and `fileSize` are filled by the server from the uploaded file.
+ * They are accepted as optional for backward compatibility but will be
+ * overwritten when a font file is provided via multipart form data.
+ * A font file is required when creating a new font info entry.
  */
 export const createFontInfoSchema = z.object({
   name: z.string().min(1).max(128),
@@ -18,12 +19,15 @@ export const createFontInfoSchema = z.object({
 
 /**
  * Schema for updating a font info entry.
+ *
+ * Font files cannot be replaced after creation — only metadata fields
+ * are editable. `fileName` can be changed (display name only, not the
+ * actual file). `fileSize` is read-only and derived from the stored file.
  */
 export const updateFontInfoSchema = z.object({
   name: z.string().min(1).max(128).optional(),
   description: z.string().max(4096).optional(),
   fileName: z.string().min(1).max(256).optional(),
-  fileSize: z.number().int().nonnegative().optional(),
   sort: z.number().int().optional(),
   isUse: z.boolean().optional(),
 });

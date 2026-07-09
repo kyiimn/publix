@@ -17,6 +17,7 @@ type FontInfoRow = {
   description: string | null;
   fileName: string;
   fileSize: number;
+  extension: string;
   sort: number;
   isUse: boolean;
   createdAt: Date;
@@ -82,15 +83,13 @@ export class FontInfoService {
     dto: CreateFontInfoRequest,
     file?: { buffer: Buffer; originalName: string },
   ): Promise<FontInfoFormatted> => {
-    // Determine file metadata — uploaded file takes precedence over DTO fields
-    const fileName = file?.originalName ?? dto.fileName ?? "unknown";
+    const rawFileName = file?.originalName ?? dto.fileName ?? "unknown";
+    const fileName = rawFileName.replace(/\s+/g, "_");
     const fileSize = file ? file.buffer.length : (dto.fileSize ?? 0);
     const extension = getExtension(file?.originalName ?? fileName);
 
-    // Validate extension via storage (throws HttpError 400 on invalid)
     storage.validateExtension("font", extension);
 
-    // Create DB record first (generates the uid)
     try {
       const fontInfo = await prisma.fontInfo.create({
         data: {
@@ -98,6 +97,7 @@ export class FontInfoService {
           description: dto.description ?? null,
           fileName,
           fileSize,
+          extension,
           sort: dto.sort,
           isUse: dto.isUse ?? true,
           companyUid,
@@ -105,7 +105,6 @@ export class FontInfoService {
         include: FONT_INFO_INCLUDE,
       });
 
-      // Persist file to storage (after uid is known)
       if (file) {
         const relativePath = await storage.save("font", companyUid, fontInfo.uid, file.buffer, extension);
         logger.log("Font file saved", { uid: fontInfo.uid, relativePath });
@@ -119,46 +118,30 @@ export class FontInfoService {
   };
 
   /**
-   * Update a font-info record and optionally replace the font file.
+   * Update a font-info record.
+   *
+   * Font files cannot be replaced after creation — this method only
+   * updates metadata fields. `fileName` can be changed (display name)
+   * but does not affect the stored file.
    *
    * @param companyUid - Company that owns the font
    * @param uid        - Font-info uid
    * @param dto        - Partial metadata fields
-   * @param file       - New font file to replace the old one, or undefined
    * @returns Updated font-info with company name
    */
   update = async (
     companyUid: string,
     uid: string,
     dto: UpdateFontInfoRequest,
-    file?: { buffer: Buffer; originalName: string },
   ): Promise<FontInfoFormatted> => {
-    const existing = await this.getByUid(companyUid, uid);
-
-    if (file) {
-      const extension = getExtension(file.originalName);
-      storage.validateExtension("font", extension);
-
-      const oldExtension = getExtension(existing.fileName);
-      if (oldExtension) {
-        await storage.delete(`font/${companyUid}/${uid}.${oldExtension}`);
-      }
-
-      await storage.save("font", companyUid, uid, file.buffer, extension);
-    }
+    await this.getByUid(companyUid, uid);
 
     const data: Record<string, unknown> = {};
     if (dto.name !== undefined) data.name = dto.name;
     if (dto.description !== undefined) data.description = dto.description;
+    if (dto.fileName !== undefined) data.fileName = dto.fileName.replace(/\s+/g, "_");
     if (dto.sort !== undefined) data.sort = dto.sort;
     if (dto.isUse !== undefined) data.isUse = dto.isUse;
-    if (file) {
-      data.fileName = file.originalName;
-      data.fileSize = file.buffer.length;
-    } else {
-      if (dto.fileName !== undefined) data.fileName = dto.fileName;
-      if (dto.fileSize !== undefined) data.fileSize = dto.fileSize;
-    }
 
     try {
       const fontInfo = await prisma.fontInfo.update({
@@ -181,12 +164,7 @@ export class FontInfoService {
    */
   delete = async (companyUid: string, uid: string): Promise<void> => {
     const existing = await this.getByUid(companyUid, uid);
-
-    const extension = getExtension(existing.fileName);
-    if (extension) {
-      await storage.delete(`font/${companyUid}/${uid}.${extension}`);
-    }
-
+    await storage.delete(`font/${companyUid}/${uid}.${existing.extension}`);
     await prisma.fontInfo.delete({ where: { uid } });
     logger.log("FontInfo deleted", { uid });
   };
@@ -200,8 +178,7 @@ export class FontInfoService {
    */
   getFilePath = async (companyUid: string, uid: string): Promise<string> => {
     const fontInfo = await this.getByUid(companyUid, uid);
-    const extension = getExtension(fontInfo.fileName);
-    const relativePath = `font/${companyUid}/${uid}.${extension}`;
+    const relativePath = `font/${companyUid}/${uid}.${fontInfo.extension}`;
     return storage.getPath(relativePath);
   };
 }

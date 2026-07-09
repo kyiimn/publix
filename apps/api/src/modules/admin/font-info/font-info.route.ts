@@ -26,7 +26,7 @@ router.get("/", controller.getAll);
 router.get("/:uid", controller.getByUid);
 router.get("/:uid/download", controller.download);
 router.post("/", upload.single("file"), controller.create);
-router.patch("/:uid", upload.single("file"), controller.update);
+router.patch("/:uid", controller.update);
 router.delete("/:uid", controller.delete);
 
 export default router;

@@ -12,6 +12,7 @@ export type FontInfoResponse = {
   description: string | null;
   fileName: string;
   fileSize: number;
+  extension: string;
   sort: number;
   isUse: boolean;
   createdAt: Date;

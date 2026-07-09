@@ -232,6 +232,9 @@ const unwrapResponseBody = async <T>(response: Response): Promise<T | undefined>
  * Handles envelope unwrapping, 204 No Content, 422 field errors,
  * and 401 auto-refresh with single-in-flight deduplication.
  *
+ * When `body` is a `FormData` instance, `Content-Type` is omitted so the
+ * browser can set the correct `multipart/form-data` boundary automatically.
+ *
  * @template T - Expected response data type
  * @param endpoint - API path relative to `/admin` (e.g. `/dept`, `/user`)
  * @param options - Fetch options
@@ -249,8 +252,10 @@ export const fetchAdminApi = async <T>(
     (key) => key.toLowerCase() === 'authorization',
   );
 
+  const isFormData = options?.body instanceof FormData;
+
   const headers: Record<string, string> = {
-    'Content-Type': 'application/json',
+    ...(isFormData ? {} : { 'Content-Type': 'application/json' }),
     ...normalizedHeaders,
     ...(accessToken && !hasAuthHeader ? { Authorization: `Bearer ${accessToken}` } : {}),
   };
