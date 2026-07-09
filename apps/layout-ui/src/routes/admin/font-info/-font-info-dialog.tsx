@@ -1,5 +1,6 @@
 import * as React from 'react';
 import { z } from 'zod';
+import opentype from 'opentype.js';
 import type { FontInfoResponse } from '@paper-gen/dto';
 import { fetchAdminApi, ApiError, getErrorMessage } from '@/lib/admin-api';
 import {
@@ -132,7 +133,7 @@ export function FontInfoDialog({
 
       const ext = `.${file.name.split('.').pop()?.toLowerCase() ?? ''}`;
       if (!ALLOWED_FONT_EXTENSIONS.has(ext)) {
-        setError(`지원하지 않는 글꼴 형식입니다. (.ttf, .otf만 가능)`);
+        setError('지원하지 않는 글꼴 형식입니다. (.ttf, .otf만 가능)');
         e.target.value = '';
         setSelectedFile(null);
         return;
@@ -145,9 +146,34 @@ export function FontInfoDialog({
         return;
       }
 
-      setError(null);
-      setSelectedFile(file);
-      setForm((prev) => ({ ...prev, fileName: prev.fileName || file.name }));
+      file.arrayBuffer().then((buffer) => {
+        let parsed: opentype.Font;
+        try {
+          parsed = opentype.parse(buffer);
+        } catch {
+          setError('유효하지 않은 글꼴 파일입니다. 파일이 손상되었을 수 있습니다.');
+          e.target.value = '';
+          setSelectedFile(null);
+          return;
+        }
+
+        const familyName =
+          parsed.names.fontFamily?.en ??
+          parsed.names.fontFamily?.['ko'] ??
+          '';
+
+        setError(null);
+        setSelectedFile(file);
+        setForm((prev) => ({
+          ...prev,
+          fileName: file.name,
+          ...(prev.name.trim() === '' && familyName ? { name: familyName } : {}),
+        }));
+      }).catch(() => {
+        setError('글꼴 파일을 읽을 수 없습니다.');
+        e.target.value = '';
+        setSelectedFile(null);
+      });
     },
     [],
   );
@@ -314,13 +340,17 @@ export function FontInfoDialog({
               )}
 
               <div className="grid gap-2">
-                <Label htmlFor="fileName">파일명 {isEdit && <span className="text-destructive">*</span>}{!isEdit && <span className="text-xs text-muted-foreground">(자동 입력)</span>}</Label>
+                <Label htmlFor="fileName">
+                  파일명
+                  {isEdit && <span className="text-destructive"> *</span>}
+                  {!isEdit && <span className="text-xs text-muted-foreground"> (자동 입력)</span>}
+                </Label>
                 <Input
                   id="fileName"
                   value={form.fileName}
                   onChange={(e) => setForm((prev) => ({ ...prev, fileName: e.target.value }))}
                   placeholder={isEdit ? '파일명을 입력하세요' : '파일 선택 시 자동 입력됩니다'}
-                  readOnly={!isEdit && !!selectedFile}
+                  readOnly={!isEdit}
                 />
                 {fieldErrors.fileName && (
                   <p className="text-sm text-destructive">{fieldErrors.fileName.join(', ')}</p>
