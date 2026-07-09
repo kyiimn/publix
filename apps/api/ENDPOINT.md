@@ -9,10 +9,12 @@ Auto-generated reference of all HTTP endpoints, request/response shapes, and mid
 
 | Property   | Value              |
 |------------|--------------------|
-| Framework  | Express 4          |
+| Framework  | Express 5          |
 | Base URL   | `http://localhost:3000` |
 | Auth       | JWT Bearer token   |
 | IP Filter  | `allowIP` middleware on `/admin` and `/system` routes |
+
+> **Storage routes** (`/storage/*`) require JWT auth but no IP filter.
 
 ### Response Envelope
 
@@ -107,6 +109,7 @@ All `GET` list endpoints support pagination, sorting, and search via query param
 | Page Struct        | `sort`, `name`                     | `sort` asc                     | `name`                       | no             |
 | Holiday            | `year`, `month`, `day`, `name`    | `year` asc                     | `name`                       | no             |
 | Font Info          | `sort`, `name`, `createdAt`        | `sort` asc                     | `name`                       | yes            |
+| Font Info File     | —                                  | —                               | —                             | —              |
 | Color Info         | `sort`, `name`, `createdAt`        | `sort` asc                     | `name`                       | yes            |
 
 > **Note:** Ad, Ad Region, Region, Page, Edition, Section, Page Struct, and Holiday list endpoints also accept an optional `mediaUid` query parameter to filter by a specific media. When omitted, all items belonging to the company are returned.
@@ -116,6 +119,7 @@ All `GET` list endpoints support pagination, sorting, and search via query param
 | Middleware                      | Scope  | Purpose                                                |
 |---------------------------------|--------|--------------------------------------------------------|
 | `authenticate`                  | Auth   | Validates Bearer token, sets `req.user`                |
+| `authenticate`                  | Storage| Validates Bearer token, sets `req.user` for file access|
 | `requireCompanyScope`           | Admin  | Ensures `req.user.companyUid` exists (403 if missing)  |
 | `allowIP(ADMIN_ALLOWED_IPS)`   | Admin/System | IP whitelist from `ADMIN_ALLOWED_IPS` env var          |
 | `validateSystemCompanyScope`    | System | Validates `:companyUid` param, sets `req.scopeCompany` |
@@ -970,6 +974,60 @@ Deletes the font info record and its associated font file from storage.
 
 **Response** `204` (empty body)
 
+#### `DELETE /admin/font-info/:uid` — Delete
+
+Deletes the font info record and its associated font file from storage.
+
+**Response** `204` (empty body)
+
+---
+
+## Storage
+
+Base path: `/storage`
+Middleware: `authenticate`
+
+Serves stored files for download/preview. The `companyUid` is always derived from the authenticated user's JWT — callers cannot access files owned by another company.
+
+### `GET /storage/:type/:uid`
+
+Serves a stored file by type and uid. The `type` segment selects a resolver that looks up the file's metadata (extension, MIME type, original name) from the database, then reads the binary from local storage.
+
+**Path Parameters**
+
+| Name   | Type     | Description                                       |
+|--------|----------|---------------------------------------------------|
+| `type` | `string` | File type key. Currently supported: `font`        |
+| `uid`  | `uuid`   | Entity UID (e.g. FontInfo uid for `font` type)    |
+
+**How it works:**
+1. `authenticate` middleware extracts `companyUid` from JWT.
+2. The resolver for the given `type` looks up the entity by `uid`, verifying `companyUid` ownership.
+3. The stored file is read from `font/{companyUid}/{uid}.{extension}` on disk.
+4. The response includes appropriate `Content-Type`, `Content-Disposition`, and `Cache-Control` headers.
+
+**Response** `200` — Binary file with headers:
+- `Content-Type`: `font/ttf`, `font/otf`, or `application/octet-stream`
+- `Content-Disposition`: `inline; filename="<originalFileName>"`
+- `Cache-Control`: `private, max-age=3600`
+
+**Errors**
+
+| Status | Code                  | Condition                                |
+|--------|-----------------------|------------------------------------------|
+| `400`  | `INVALID_STORAGE_TYPE`| Unsupported `type` value                 |
+| `401`  | `AUTH_REQUIRED`       | Missing or invalid Bearer token          |
+| `404`  | `NOT_FOUND`           | Entity not found or company mismatch    |
+| `404`  | `FILE_NOT_FOUND`      | Entity exists but file missing on disk   |
+
+**Supported types**
+
+| `type` | Resolver                            | Path pattern on disk               |
+|--------|-------------------------------------|-------------------------------------|
+| `font` | `FontInfoService.getFile()`         | `font/{companyUid}/{uid}.{ext}`    |
+
+> New file types can be added by registering a resolver in `RESOLVERS` inside `src/lib/storage/storage.route.ts`.
+
 ---
 
 ## System
@@ -1168,9 +1226,12 @@ When a machine-readable `code` is available:
 | Status | Code                  | Condition                                              |
 |--------|-----------------------|--------------------------------------------------------|
 | `400`  | —                     | Malformed request body or generic database error       |
+| `400`  | `INVALID_STORAGE_TYPE` | Unsupported file type in `/storage/:type/:uid`         |
+| `400`  | `INVALID_EXTENSION`  | Disallowed file extension (e.g. `.exe` for fonts)      |
 | `401`  | `AUTH_REQUIRED`       | Missing, expired, or invalid Bearer token              |
 | `403`  | `IP_NOT_ALLOWED`      | Client IP not in whitelist (direct response, not envelope) |
 | `404`  | `NOT_FOUND`           | Resource not found or scope mismatch                   |
+| `404`  | `FILE_NOT_FOUND`      | DB record exists but file missing from storage          |
 | `422`  | —                     | Zod validation error (field details in `errors` object)|
 | `422`  | `DUPLICATE`           | Unique constraint violation (e.g. duplicate name/code)  |
 | `422`  | `DEPT_SCOPE_MISMATCH` | Dept does not belong to the authenticated company     |
