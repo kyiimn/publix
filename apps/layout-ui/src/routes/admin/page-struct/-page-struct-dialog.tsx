@@ -24,7 +24,6 @@ import {
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
-import { PaddingVisualizer } from '@/components/ui/padding-visualizer';
 import {
   Select,
   SelectContent,
@@ -217,7 +216,7 @@ export function PageStructDialog({
           onOpenChange(v);
         }
       }} disablePointerDismissal>
-        <DialogContent className="sm:max-w-2xl" disablePointerDismissal showCloseButton={false}>
+        <DialogContent className="sm:max-w-md" disablePointerDismissal showCloseButton={false}>
           <DialogHeader>
             <DialogTitle>{isEdit ? '지면구조 수정' : '지면구조 추가'}</DialogTitle>
             <DialogDescription>
@@ -233,126 +232,165 @@ export function PageStructDialog({
             <div className="flex items-center justify-center py-8 text-muted-foreground">불러오는 중...</div>
           ) : (
             <form id="page-struct-form" onSubmit={handleSubmit} className="flex flex-col gap-4 py-2">
-              <div className="grid grid-cols-[1fr_220px] gap-6">
-                <div className="flex flex-col gap-4">
-                  {isEdit && pageStruct && (
-                    <div className="grid gap-2">
-                      <Label htmlFor="uid">UID</Label>
-                      <Input id="uid" value={pageStruct.uid} disabled />
-                    </div>
-                  )}
-                  <div className="grid gap-2">
-                    <Label htmlFor="mediaUid">매체 <span className="text-destructive">*</span></Label>
-                    <Select
-                      value={form.mediaUid}
-                      onValueChange={(val) => setForm((prev) => ({ ...prev, mediaUid: val ?? '' }))}
-                      disabled={isEdit}
-                    >
-                      <SelectTrigger id="mediaUid" className="w-full">
-                        <SelectValue placeholder="매체를 선택하세요">
-                          {form.mediaUid ? (medias.find((m) => m.uid === form.mediaUid)?.name ?? '매체를 선택하세요') : '매체를 선택하세요'}
-                        </SelectValue>
-                      </SelectTrigger>
-                      <SelectContent>
-                        {medias.map((media) => (
-                          <SelectItem key={media.uid} value={media.uid}>
-                            {media.name}
-                          </SelectItem>
-                        ))}
-                      </SelectContent>
-                    </Select>
-                    {fieldErrors.mediaUid && (
-                      <p className="text-sm text-destructive">{fieldErrors.mediaUid.join(', ')}</p>
-                    )}
-                  </div>
-                  <div className="grid gap-2">
-                    <Label htmlFor="name">규격명 <span className="text-destructive">*</span></Label>
-                    <Input
-                      id="name"
-                      value={form.name}
-                      onChange={(e) => setForm((prev) => ({ ...prev, name: e.target.value }))}
-                      placeholder="지면구조명을 입력하세요"
-                      disabled={isEdit}
-                    />
-                    {isEdit && (
-                      <p className="text-xs text-muted-foreground">규격명은 생성 후 변경할 수 없습니다</p>
-                    )}
-                    {fieldErrors.name && (
-                      <p className="text-sm text-destructive">{fieldErrors.name.join(', ')}</p>
-                    )}
-                  </div>
-                  <div className="grid grid-cols-2 gap-4">
-                    <div className="grid gap-2">
-                      <Label htmlFor="width">폭(width) <span className="text-destructive">*</span></Label>
-                      <Input
-                        id="width"
-                        type="number"
-                        min={1}
-                        value={form.width}
-                        onChange={(e) => setForm((prev) => ({ ...prev, width: Number(e.target.value) }))}
-                        placeholder="1"
-                      />
-                      {fieldErrors.width && (
-                        <p className="text-sm text-destructive">{fieldErrors.width.join(', ')}</p>
-                      )}
-                    </div>
-                    <div className="grid gap-2">
-                      <Label htmlFor="height">높이(height) <span className="text-destructive">*</span></Label>
-                      <Input
-                        id="height"
-                        type="number"
-                        min={1}
-                        value={form.height}
-                        onChange={(e) => setForm((prev) => ({ ...prev, height: Number(e.target.value) }))}
-                        placeholder="1"
-                      />
-                      {fieldErrors.height && (
-                        <p className="text-sm text-destructive">{fieldErrors.height.join(', ')}</p>
-                      )}
-                    </div>
-                  </div>
-                  <div className="grid gap-2">
-                    <Label htmlFor="sort">정렬 순서</Label>
-                    <Input
-                      id="sort"
-                      type="number"
-                      value={form.sort}
-                      onChange={(e) => setForm((prev) => ({ ...prev, sort: Number(e.target.value) }))}
-                      placeholder="0"
-                    />
-                    <p className="text-xs text-muted-foreground">0 이상의 정수를 입력하세요</p>
-                    {fieldErrors.sort && (
-                      <p className="text-sm text-destructive">{fieldErrors.sort.join(', ')}</p>
-                    )}
-                  </div>
-                  <div className="flex items-center gap-2">
-                    <input
-                      id="isUse"
-                      type="checkbox"
-                      checked={form.isUse}
-                      onChange={(e) => setForm((prev) => ({ ...prev, isUse: e.target.checked }))}
-                      className="size-4 rounded border border-input"
-                    />
-                    <Label htmlFor="isUse">사용 여부</Label>
-                  </div>
+              {isEdit && pageStruct && (
+                <div className="grid gap-2">
+                  <Label htmlFor="uid">UID</Label>
+                  <Input id="uid" value={pageStruct.uid} disabled />
                 </div>
-
-                {/* 오른쪽 열: 여백 비주얼 */}
-                <div className="flex flex-col gap-2">
-                  <Label className="text-sm font-medium">여백</Label>
-                  <PaddingVisualizer
-                    paddingTop={form.paddingTop}
-                    paddingBottom={form.paddingBottom}
-                    paddingLeft={form.paddingLeft}
-                    paddingRight={form.paddingRight}
-                    height={form.height}
-                    width={form.width}
-                    onChange={({ paddingTop: pt, paddingBottom: pb, paddingLeft: pl, paddingRight: pr }) =>
-                      setForm((prev) => ({ ...prev, paddingTop: pt, paddingBottom: pb, paddingLeft: pl, paddingRight: pr }))
-                    }
-                    fieldErrors={fieldErrors}
+              )}
+              <div className="grid gap-2">
+                <Label htmlFor="mediaUid">매체 <span className="text-destructive">*</span></Label>
+                <Select
+                  value={form.mediaUid}
+                  onValueChange={(val) => setForm((prev) => ({ ...prev, mediaUid: val ?? '' }))}
+                  disabled={isEdit}
+                >
+                  <SelectTrigger id="mediaUid" className="w-full">
+                    <SelectValue placeholder="매체를 선택하세요">
+                      {form.mediaUid ? (medias.find((m) => m.uid === form.mediaUid)?.name ?? '매체를 선택하세요') : '매체를 선택하세요'}
+                    </SelectValue>
+                  </SelectTrigger>
+                  <SelectContent>
+                    {medias.map((media) => (
+                      <SelectItem key={media.uid} value={media.uid}>
+                        {media.name}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+                {fieldErrors.mediaUid && (
+                  <p className="text-sm text-destructive">{fieldErrors.mediaUid.join(', ')}</p>
+                )}
+              </div>
+              <div className="grid gap-2">
+                <Label htmlFor="name">규격명 <span className="text-destructive">*</span></Label>
+                <Input
+                  id="name"
+                  value={form.name}
+                  onChange={(e) => setForm((prev) => ({ ...prev, name: e.target.value }))}
+                  placeholder="지면구조명을 입력하세요"
+                  disabled={isEdit}
+                />
+                {isEdit && (
+                  <p className="text-xs text-muted-foreground">규격명은 생성 후 변경할 수 없습니다</p>
+                )}
+                {fieldErrors.name && (
+                  <p className="text-sm text-destructive">{fieldErrors.name.join(', ')}</p>
+                )}
+              </div>
+              <div className="grid grid-cols-2 gap-4">
+                <div className="grid gap-2">
+                  <Label htmlFor="width">폭(width) <span className="text-destructive">*</span></Label>
+                  <Input
+                    id="width"
+                    type="number"
+                    min={1}
+                    value={form.width}
+                    onChange={(e) => setForm((prev) => ({ ...prev, width: Number(e.target.value) }))}
+                    placeholder="1"
                   />
+                  {fieldErrors.width && (
+                    <p className="text-sm text-destructive">{fieldErrors.width.join(', ')}</p>
+                  )}
                 </div>
+                <div className="grid gap-2">
+                  <Label htmlFor="height">높이(height) <span className="text-destructive">*</span></Label>
+                  <Input
+                    id="height"
+                    type="number"
+                    min={1}
+                    value={form.height}
+                    onChange={(e) => setForm((prev) => ({ ...prev, height: Number(e.target.value) }))}
+                    placeholder="1"
+                  />
+                  {fieldErrors.height && (
+                    <p className="text-sm text-destructive">{fieldErrors.height.join(', ')}</p>
+                  )}
+                </div>
+              </div>
+              <div className="grid grid-cols-2 gap-4">
+                <div className="grid gap-2">
+                  <Label htmlFor="paddingTop">위(pt)</Label>
+                  <Input
+                    id="paddingTop"
+                    type="number"
+                    min={0}
+                    value={form.paddingTop}
+                    onChange={(e) => setForm((prev) => ({ ...prev, paddingTop: Number(e.target.value) }))}
+                    placeholder="0"
+                  />
+                  {fieldErrors.paddingTop && (
+                    <p className="text-sm text-destructive">{fieldErrors.paddingTop.join(', ')}</p>
+                  )}
+                </div>
+                <div className="grid gap-2">
+                  <Label htmlFor="paddingBottom">아래(pb)</Label>
+                  <Input
+                    id="paddingBottom"
+                    type="number"
+                    min={0}
+                    value={form.paddingBottom}
+                    onChange={(e) => setForm((prev) => ({ ...prev, paddingBottom: Number(e.target.value) }))}
+                    placeholder="0"
+                  />
+                  {fieldErrors.paddingBottom && (
+                    <p className="text-sm text-destructive">{fieldErrors.paddingBottom.join(', ')}</p>
+                  )}
+                </div>
+              </div>
+              <div className="grid grid-cols-2 gap-4">
+                <div className="grid gap-2">
+                  <Label htmlFor="paddingLeft">왼(pl)</Label>
+                  <Input
+                    id="paddingLeft"
+                    type="number"
+                    min={0}
+                    value={form.paddingLeft}
+                    onChange={(e) => setForm((prev) => ({ ...prev, paddingLeft: Number(e.target.value) }))}
+                    placeholder="0"
+                  />
+                  {fieldErrors.paddingLeft && (
+                    <p className="text-sm text-destructive">{fieldErrors.paddingLeft.join(', ')}</p>
+                  )}
+                </div>
+                <div className="grid gap-2">
+                  <Label htmlFor="paddingRight">오른(pr)</Label>
+                  <Input
+                    id="paddingRight"
+                    type="number"
+                    min={0}
+                    value={form.paddingRight}
+                    onChange={(e) => setForm((prev) => ({ ...prev, paddingRight: Number(e.target.value) }))}
+                    placeholder="0"
+                  />
+                  {fieldErrors.paddingRight && (
+                    <p className="text-sm text-destructive">{fieldErrors.paddingRight.join(', ')}</p>
+                  )}
+                </div>
+              </div>
+              <div className="grid gap-2">
+                <Label htmlFor="sort">정렬 순서</Label>
+                <Input
+                  id="sort"
+                  type="number"
+                  value={form.sort}
+                  onChange={(e) => setForm((prev) => ({ ...prev, sort: Number(e.target.value) }))}
+                  placeholder="0"
+                />
+                <p className="text-xs text-muted-foreground">0 이상의 정수를 입력하세요</p>
+                {fieldErrors.sort && (
+                  <p className="text-sm text-destructive">{fieldErrors.sort.join(', ')}</p>
+                )}
+              </div>
+              <div className="flex items-center gap-2">
+                <input
+                  id="isUse"
+                  type="checkbox"
+                  checked={form.isUse}
+                  onChange={(e) => setForm((prev) => ({ ...prev, isUse: e.target.checked }))}
+                  className="size-4 rounded border border-input"
+                />
+                <Label htmlFor="isUse">사용 여부</Label>
               </div>
             </form>
           )}
