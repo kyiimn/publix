@@ -124,6 +124,7 @@ model MediaInfo {
   pageTemplates   PageTemplate[]
   weekPlans       WeekPlan[]
   userRoles       UserRole[]
+  publishes       Publish[]
 
   @@unique([mediaId, companyUid])
   @@map("media_info")
@@ -330,12 +331,24 @@ model Holiday {
   @@map("holiday")
 }
 
+model Publish {
+  uid      String @id @default(uuid())
+  mediaUid String @map("media_uid")
+  pubDate  String @map("pub_date") @db.Char(8)
+  pressNum Int    @map("press_num")
+
+  media MediaInfo @relation(fields: [mediaUid], references: [uid], onDelete: Cascade)
+
+  @@unique([mediaUid, pubDate])
+  @@map("publish")
+}
+
 model Ad {
   uid            String    @id @default(uuid())
   orgId          String?   @map("org_id") @db.VarChar(48)
   version        Int       @default(1)
   mediaUid       String    @map("media_uid")
-  pubDate        DateTime  @map("pub_date")
+  pubDate        String    @map("pub_date") @db.Char(8)
   adRegionUid    String    @map("ad_region_uid")
   editionUid     String    @map("edition_uid")
   sectionUid     String    @map("section_uid")
@@ -375,7 +388,7 @@ model Article {
   version        Int      @default(1)
   mediaUid       String   @map("media_uid")
   deptUid        String   @map("dept_uid")
-  pubDate        DateTime @map("pub_date")
+  pubDate        String   @map("pub_date") @db.Char(8)
   editionUid     String   @map("edition_uid")
   sectionUid     String   @map("section_uid")
   regionUid      String?  @map("region_uid")
@@ -407,7 +420,7 @@ model Image {
   orgId          String?   @map("org_id") @db.VarChar(48)
   version        Int       @default(1)
   mediaUid       String    @map("media_uid")
-  pubDate        DateTime  @map("pub_date")
+  pubDate        String    @map("pub_date") @db.Char(8)
   editionUid     String    @map("edition_uid")
   sectionUid     String    @map("section_uid")
   regionUid      String?   @map("region_uid")
@@ -444,7 +457,7 @@ model PageLayout {
   uid            String     @id @default(uuid())
   version        Int        @default(1)
   mediaUid       String     @map("media_uid")
-  pubDate        DateTime   @map("pub_date")
+  pubDate        String     @map("pub_date") @db.Char(8)
   editionUid     String     @map("edition_uid")
   sectionUid     String     @map("section_uid")
   regionUid      String     @map("region_uid")
