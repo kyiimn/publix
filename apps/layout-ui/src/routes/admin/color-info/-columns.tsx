@@ -1,6 +1,7 @@
 import { type ColumnDef } from '@tanstack/react-table';
 import type { ColorInfoResponse } from '@paper-gen/dto';
 import { DataTableColumnHeader } from '@/components/data-table/data-table-column-header';
+import { cmykToHex } from '@/lib/cmyk-to-rgb';
 
 export const columns: ColumnDef<ColorInfoResponse>[] = [
   {
@@ -10,28 +11,25 @@ export const columns: ColumnDef<ColorInfoResponse>[] = [
     ),
   },
   {
-    accessorKey: 'cyan',
+    id: 'colorPreview',
     header: ({ column }) => (
-      <DataTableColumnHeader column={column} title="C" />
+      <DataTableColumnHeader column={column} title="색상" />
     ),
-  },
-  {
-    accessorKey: 'magenta',
-    header: ({ column }) => (
-      <DataTableColumnHeader column={column} title="M" />
-    ),
-  },
-  {
-    accessorKey: 'yellow',
-    header: ({ column }) => (
-      <DataTableColumnHeader column={column} title="Y" />
-    ),
-  },
-  {
-    accessorKey: 'black',
-    header: ({ column }) => (
-      <DataTableColumnHeader column={column} title="K" />
-    ),
+    cell: ({ row }) => {
+      const { cyan, magenta, yellow, black } = row.original;
+      const hex = cmykToHex(cyan, magenta, yellow, black);
+      return (
+        <div className="flex items-center gap-2">
+          <div
+            className="h-5 w-5 shrink-0 rounded-sm border"
+            style={{ backgroundColor: hex }}
+          />
+          <span className="font-mono text-xs text-muted-foreground">
+            c:{cyan}, m:{magenta}, y:{yellow}, k:{black}
+          </span>
+        </div>
+      );
+    },
   },
   {
     accessorKey: 'sort',

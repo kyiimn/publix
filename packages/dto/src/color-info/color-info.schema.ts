@@ -8,10 +8,10 @@ import { paginationSchema, sortOrderSchema, searchSchema, booleanFilterSchema } 
 export const createColorInfoSchema = z.object({
   name: z.string().min(1).max(128),
   description: z.string().max(4096).optional(),
-  cyan: z.number().int().min(0).max(100),
-  magenta: z.number().int().min(0).max(100),
-  yellow: z.number().int().min(0).max(100),
-  black: z.number().int().min(0).max(100),
+  cyan: z.number().int().min(0).max(255),
+  magenta: z.number().int().min(0).max(255),
+  yellow: z.number().int().min(0).max(255),
+  black: z.number().int().min(0).max(255),
   sort: z.number().int(),
   isUse: z.boolean().default(true),
 });
@@ -22,10 +22,10 @@ export const createColorInfoSchema = z.object({
 export const updateColorInfoSchema = z.object({
   name: z.string().min(1).max(128).optional(),
   description: z.string().max(4096).optional(),
-  cyan: z.number().int().min(0).max(100).optional(),
-  magenta: z.number().int().min(0).max(100).optional(),
-  yellow: z.number().int().min(0).max(100).optional(),
-  black: z.number().int().min(0).max(100).optional(),
+  cyan: z.number().int().min(0).max(255).optional(),
+  magenta: z.number().int().min(0).max(255).optional(),
+  yellow: z.number().int().min(0).max(255).optional(),
+  black: z.number().int().min(0).max(255).optional(),
   sort: z.number().int().optional(),
   isUse: z.boolean().optional(),
 });

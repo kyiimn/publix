@@ -25,14 +25,16 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
+import { CmykColorPicker } from '@/components/ui/cmyk-color-picker';
+import { cmykToHex } from '@/lib/cmyk-to-rgb';
 
 const colorInfoFormSchema = z.object({
   name: z.string().min(1, '색상명을 입력하세요').max(128, '색상명은 128자 이하여야 합니다'),
   description: z.string().max(4096, '설명은 4096자 이하여야 합니다').optional().default(''),
-  cyan: z.number().int().min(0, '0 이상이어야 합니다').max(100, '100 이하여야 합니다'),
-  magenta: z.number().int().min(0, '0 이상이어야 합니다').max(100, '100 이하여야 합니다'),
-  yellow: z.number().int().min(0, '0 이상이어야 합니다').max(100, '100 이하여야 합니다'),
-  black: z.number().int().min(0, '0 이상이어야 합니다').max(100, '100 이하여야 합니다'),
+  cyan: z.number().int().min(0, '0 이상이어야 합니다').max(255, '255 이하여야 합니다'),
+  magenta: z.number().int().min(0, '0 이상이어야 합니다').max(255, '255 이하여야 합니다'),
+  yellow: z.number().int().min(0, '0 이상이어야 합니다').max(255, '255 이하여야 합니다'),
+  black: z.number().int().min(0, '0 이상이어야 합니다').max(255, '255 이하여야 합니다'),
   sort: z.number().int().min(0, '0 이상의 정수를 입력하세요'),
   isUse: z.boolean(),
 });
@@ -179,6 +181,8 @@ export function ColorInfoDialog({
     }
   }, [colorInfo, onOpenChange, onSaved]);
 
+  const hexPreview = cmykToHex(form.cyan, form.magenta, form.yellow, form.black);
+
   return (
     <>
       <Dialog open={open} onOpenChange={(v, eventDetails) => {
@@ -186,7 +190,7 @@ export function ColorInfoDialog({
           onOpenChange(v);
         }
       }} disablePointerDismissal>
-        <DialogContent className="sm:max-w-md" disablePointerDismissal showCloseButton={false}>
+        <DialogContent className="sm:max-w-2xl" disablePointerDismissal showCloseButton={false}>
           <DialogHeader>
             <DialogTitle>{isEdit ? '색상 수정' : '색상 추가'}</DialogTitle>
             <DialogDescription>
@@ -201,124 +205,139 @@ export function ColorInfoDialog({
           {loading ? (
             <div className="flex items-center justify-center py-8 text-muted-foreground">불러오는 중...</div>
           ) : (
-            <form id="color-info-form" onSubmit={handleSubmit} className="flex flex-col gap-4 py-2">
-              {isEdit && colorInfo && (
-                <div className="grid gap-2">
-                  <Label htmlFor="uid">UID</Label>
-                  <Input id="uid" value={colorInfo.uid} disabled />
-                </div>
-              )}
-              <div className="grid gap-2">
-                <Label htmlFor="name">색상명 <span className="text-destructive">*</span></Label>
-                <Input
-                  id="name"
-                  value={form.name}
-                  onChange={(e) => setForm((prev) => ({ ...prev, name: e.target.value }))}
-                  placeholder="색상명을 입력하세요"
-                />
-                {fieldErrors.name && (
-                  <p className="text-sm text-destructive">{fieldErrors.name.join(', ')}</p>
+            <form id="color-info-form" onSubmit={handleSubmit} className="grid grid-cols-[1fr_220px] gap-6 py-2">
+              {/* 왼쪽 열: 텍스트 필드 */}
+              <div className="flex flex-col gap-4">
+                {isEdit && colorInfo && (
+                  <div className="grid gap-2">
+                    <Label htmlFor="uid">UID</Label>
+                    <Input id="uid" value={colorInfo.uid} disabled />
+                  </div>
                 )}
+                <div className="grid gap-2">
+                  <Label htmlFor="name">색상명 <span className="text-destructive">*</span></Label>
+                  <Input
+                    id="name"
+                    value={form.name}
+                    onChange={(e) => setForm((prev) => ({ ...prev, name: e.target.value }))}
+                    placeholder="색상명을 입력하세요"
+                  />
+                  {fieldErrors.name && (
+                    <p className="text-sm text-destructive">{fieldErrors.name.join(', ')}</p>
+                  )}
+                </div>
+                <div className="grid gap-2">
+                  <Label htmlFor="description">설명</Label>
+                  <Textarea
+                    id="description"
+                    value={form.description ?? ''}
+                    onChange={(e) => setForm((prev) => ({ ...prev, description: e.target.value }))}
+                    placeholder="색상 설명 (선택)"
+                  />
+                  {fieldErrors.description && (
+                    <p className="text-sm text-destructive">{fieldErrors.description.join(', ')}</p>
+                  )}
+                </div>
+                <div className="grid gap-2">
+                  <Label htmlFor="sort">정렬 순서</Label>
+                  <Input
+                    id="sort"
+                    type="number"
+                    value={form.sort}
+                    onChange={(e) => setForm((prev) => ({ ...prev, sort: Number(e.target.value) }))}
+                    placeholder="0"
+                  />
+                  <p className="text-xs text-muted-foreground">0 이상의 정수를 입력하세요</p>
+                  {fieldErrors.sort && (
+                    <p className="text-sm text-destructive">{fieldErrors.sort.join(', ')}</p>
+                  )}
+                </div>
+                <div className="flex items-center gap-2">
+                  <input
+                    id="isUse"
+                    type="checkbox"
+                    checked={form.isUse}
+                    onChange={(e) => setForm((prev) => ({ ...prev, isUse: e.target.checked }))}
+                    className="size-4 rounded border border-input"
+                  />
+                  <Label htmlFor="isUse">사용 여부</Label>
+                </div>
               </div>
-              <div className="grid gap-2">
-                <Label htmlFor="description">설명</Label>
-                <Textarea
-                  id="description"
-                  value={form.description ?? ''}
-                  onChange={(e) => setForm((prev) => ({ ...prev, description: e.target.value }))}
-                  placeholder="색상 설명 (선택)"
+
+              {/* 오른쪽 열: 컬러피커 + CMYK */}
+              <div className="flex flex-col gap-4">
+                <CmykColorPicker
+                  cyan={form.cyan}
+                  magenta={form.magenta}
+                  yellow={form.yellow}
+                  black={form.black}
+                  onChange={({ cyan: c, magenta: m, yellow: y, black: k }) =>
+                    setForm((prev) => ({ ...prev, cyan: c, magenta: m, yellow: y, black: k }))
+                  }
                 />
-                {fieldErrors.description && (
-                  <p className="text-sm text-destructive">{fieldErrors.description.join(', ')}</p>
+                {/* 색상 미리보기 */}
+                <div
+                  className="h-6 w-full rounded-md border"
+                  style={{ backgroundColor: hexPreview }}
+                />
+                <div className="grid grid-cols-2 gap-2">
+                  <div className="grid gap-1">
+                    <Label htmlFor="cyan" className="text-xs">C</Label>
+                    <Input
+                      id="cyan"
+                      type="number"
+                      min={0}
+                      max={255}
+                      value={form.cyan}
+                      onChange={(e) => setForm((prev) => ({ ...prev, cyan: Number(e.target.value) }))}
+                      className="h-8 text-center"
+                    />
+                  </div>
+                  <div className="grid gap-1">
+                    <Label htmlFor="magenta" className="text-xs">M</Label>
+                    <Input
+                      id="magenta"
+                      type="number"
+                      min={0}
+                      max={255}
+                      value={form.magenta}
+                      onChange={(e) => setForm((prev) => ({ ...prev, magenta: Number(e.target.value) }))}
+                      className="h-8 text-center"
+                    />
+                  </div>
+                  <div className="grid gap-1">
+                    <Label htmlFor="yellow" className="text-xs">Y</Label>
+                    <Input
+                      id="yellow"
+                      type="number"
+                      min={0}
+                      max={255}
+                      value={form.yellow}
+                      onChange={(e) => setForm((prev) => ({ ...prev, yellow: Number(e.target.value) }))}
+                      className="h-8 text-center"
+                    />
+                  </div>
+                  <div className="grid gap-1">
+                    <Label htmlFor="black" className="text-xs">K</Label>
+                    <Input
+                      id="black"
+                      type="number"
+                      min={0}
+                      max={255}
+                      value={form.black}
+                      onChange={(e) => setForm((prev) => ({ ...prev, black: Number(e.target.value) }))}
+                      className="h-8 text-center"
+                    />
+                  </div>
+                </div>
+                {(fieldErrors.cyan || fieldErrors.magenta || fieldErrors.yellow || fieldErrors.black) && (
+                  <p className="text-sm text-destructive">
+                    {[fieldErrors.cyan, fieldErrors.magenta, fieldErrors.yellow, fieldErrors.black]
+                      .flat()
+                      .filter(Boolean)
+                      .join(', ')}
+                  </p>
                 )}
-              </div>
-              <div className="grid grid-cols-2 gap-4">
-                <div className="grid gap-2">
-                  <Label htmlFor="cyan">시안(C)</Label>
-                  <Input
-                    id="cyan"
-                    type="number"
-                    min={0}
-                    max={100}
-                    value={form.cyan}
-                    onChange={(e) => setForm((prev) => ({ ...prev, cyan: Number(e.target.value) }))}
-                    placeholder="0"
-                  />
-                  {fieldErrors.cyan && (
-                    <p className="text-sm text-destructive">{fieldErrors.cyan.join(', ')}</p>
-                  )}
-                </div>
-                <div className="grid gap-2">
-                  <Label htmlFor="magenta">마젠타(M)</Label>
-                  <Input
-                    id="magenta"
-                    type="number"
-                    min={0}
-                    max={100}
-                    value={form.magenta}
-                    onChange={(e) => setForm((prev) => ({ ...prev, magenta: Number(e.target.value) }))}
-                    placeholder="0"
-                  />
-                  {fieldErrors.magenta && (
-                    <p className="text-sm text-destructive">{fieldErrors.magenta.join(', ')}</p>
-                  )}
-                </div>
-              </div>
-              <div className="grid grid-cols-2 gap-4">
-                <div className="grid gap-2">
-                  <Label htmlFor="yellow">옐로우(Y)</Label>
-                  <Input
-                    id="yellow"
-                    type="number"
-                    min={0}
-                    max={100}
-                    value={form.yellow}
-                    onChange={(e) => setForm((prev) => ({ ...prev, yellow: Number(e.target.value) }))}
-                    placeholder="0"
-                  />
-                  {fieldErrors.yellow && (
-                    <p className="text-sm text-destructive">{fieldErrors.yellow.join(', ')}</p>
-                  )}
-                </div>
-                <div className="grid gap-2">
-                  <Label htmlFor="black">블랙(K)</Label>
-                  <Input
-                    id="black"
-                    type="number"
-                    min={0}
-                    max={100}
-                    value={form.black}
-                    onChange={(e) => setForm((prev) => ({ ...prev, black: Number(e.target.value) }))}
-                    placeholder="0"
-                  />
-                  {fieldErrors.black && (
-                    <p className="text-sm text-destructive">{fieldErrors.black.join(', ')}</p>
-                  )}
-                </div>
-              </div>
-              <div className="grid gap-2">
-                <Label htmlFor="sort">정렬 순서</Label>
-                <Input
-                  id="sort"
-                  type="number"
-                  value={form.sort}
-                  onChange={(e) => setForm((prev) => ({ ...prev, sort: Number(e.target.value) }))}
-                  placeholder="0"
-                />
-                <p className="text-xs text-muted-foreground">0 이상의 정수를 입력하세요</p>
-                {fieldErrors.sort && (
-                  <p className="text-sm text-destructive">{fieldErrors.sort.join(', ')}</p>
-                )}
-              </div>
-              <div className="flex items-center gap-2">
-                <input
-                  id="isUse"
-                  type="checkbox"
-                  checked={form.isUse}
-                  onChange={(e) => setForm((prev) => ({ ...prev, isUse: e.target.checked }))}
-                  className="size-4 rounded border border-input"
-                />
-                <Label htmlFor="isUse">사용 여부</Label>
               </div>
             </form>
           )}
