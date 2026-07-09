@@ -85,26 +85,4 @@ export class FontInfoController {
       next(error);
     }
   };
-
-  /**
-   * Download a font file by uid.
-   * Returns the raw font file with appropriate Content-Type and Content-Disposition headers.
-   */
-  download = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
-    try {
-      const { companyUid } = requireUser(req);
-      const { uid } = uidParamSchema.parse(req.params);
-
-      const fontInfo = await this._service.getByUid(companyUid, uid);
-      const filePath = await this._service.getFilePath(companyUid, uid);
-
-      const ext = fontInfo.extension.toLowerCase() === "otf" ? "font/otf" : "font/ttf";
-
-      res.setHeader("Content-Type", ext);
-      res.setHeader("Content-Disposition", `attachment; filename="${fontInfo.fileName}"`);
-      res.sendFile(filePath);
-    } catch (error) {
-      next(error);
-    }
-  };
 }

@@ -169,16 +169,4 @@ export class FontInfoService {
     logger.log("FontInfo deleted", { uid });
   };
 
-  /**
-   * Get the absolute filesystem path for a font file.
-   *
-   * @param companyUid - Company that owns the font
-   * @param uid        - Font-info uid
-   * @returns Absolute path to the font file on disk
-   */
-  getFilePath = async (companyUid: string, uid: string): Promise<string> => {
-    const fontInfo = await this.getByUid(companyUid, uid);
-    const relativePath = `font/${companyUid}/${uid}.${fontInfo.extension}`;
-    return storage.getPath(relativePath);
-  };
 }

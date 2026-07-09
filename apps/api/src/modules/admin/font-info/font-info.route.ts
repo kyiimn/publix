@@ -24,7 +24,6 @@ const router = Router({ mergeParams: true });
 
 router.get("/", controller.getAll);
 router.get("/:uid", controller.getByUid);
-router.get("/:uid/download", controller.download);
 router.post("/", upload.single("file"), controller.create);
 router.patch("/:uid", controller.update);
 router.delete("/:uid", controller.delete);

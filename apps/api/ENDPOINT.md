@@ -877,6 +877,101 @@ Base path: `/admin/holiday`
 
 ---
 
+### Font Info
+
+Base path: `/admin/font-info`
+Middleware: `authenticate` → `requireCompanyScope`
+
+Font files are stored on the server via the storage module. A font file is uploaded at creation time and **cannot be replaced** after creation — only metadata fields are editable.
+
+#### `GET /admin/font-info` — List
+
+**Query Parameters** (extends common pagination)
+
+| Parameter   | Type      | Required | Default | Description                              |
+|-------------|-----------|----------|---------|------------------------------------------|
+| `page`      | `int`     | no       | —       | Page number (1-based). Omit for all rows. |
+| `limit`     | `int`     | no       | `20`†   | Items per page (1–100). Requires `page`.  |
+| `sortBy`    | `string`  | no       | `sort`  | `sort`, `name`, `createdAt`              |
+| `sortOrder` | `string`  | no       | `asc`   | `asc` or `desc`                          |
+| `search`    | `string`  | no       | —       | Case-insensitive partial match on `name` |
+| `isUse`     | `boolean` | no       | —       | Filter by active/inactive status         |
+
+† Default applies only when `page` is provided.
+
+#### `GET /admin/font-info/:uid` — Get single
+
+**Response** `200`
+
+```json
+{
+  "ok": true,
+  "data": {
+    "uid": "...",
+    "companyUid": "...",
+    "companyName": "...",
+    "name": "본문명조",
+    "description": null,
+    "fileName": "KMIBMyoungjo.ttf",
+    "fileSize": 12345678,
+    "extension": "ttf",
+    "sort": 1,
+    "isUse": true,
+    "createdAt": "...",
+    "updatedAt": "..."
+  }
+}
+```
+
+#### `POST /admin/font-info` — Create
+
+Creates a font info record and persists the font file to storage. **Multipart form data required** — the `file` field must contain a `.ttf` or `.otf` font file (max 50 MB).
+
+Text fields in multipart form are received as strings; the server coerces `sort` to number and `isUse` to boolean before validation.
+
+**Request** — `multipart/form-data`
+
+| Field          | Type                | Required | Default    | Validation                                  |
+|----------------|---------------------|----------|------------|---------------------------------------------|
+| `file`         | `File (.ttf/.otf)` | yes      | —          | Max 50 MB. Accepted extensions: `.ttf`, `.otf` |
+| `name`         | `string`            | yes      | —          | `min(1).max(128)`                          |
+| `description`  | `string`            | no       | —          | `max(4096)`                                |
+| `fileName`     | `string`            | no*      | —          | `min(1).max(256)`. Overridden by uploaded file name. Spaces are replaced with `_`. |
+| `fileSize`     | `integer`           | no*      | —          | Overridden by actual file size.             |
+| `sort`         | `string`†           | yes      | —          | `int().min(0)` — sent as string, coerced to number |
+| `isUse`        | `string`†           | no       | `"true"`   | `boolean()` — sent as `"true"`/`"false"`, coerced |
+
+† Multer sends text fields as strings; the controller coerces before validation.
+\* `fileName` and `fileSize` are optional in the schema — when a file is uploaded, the server fills them from the file metadata. `extension` is derived from the file and stored in the database. Spaces in `fileName` are replaced with `_`.
+
+**Response** `201`
+
+#### `PATCH /admin/font-info/:uid` — Update
+
+Updates metadata only. **Font file replacement is not allowed** — the `file` field is not accepted on update.
+
+**Request Body** — `application/json` (all optional)
+
+| Field          | Type      | Validation                                  |
+|----------------|-----------|---------------------------------------------|
+| `name`         | `string`  | `min(1).max(128)`                          |
+| `description`  | `string`  | `max(4096)`                                |
+| `fileName`     | `string`  | `min(1).max(256)` — display name only; does not affect the stored file. Spaces are replaced with `_`. |
+| `sort`         | `integer` | `int()`                                    |
+| `isUse`         | `boolean` | —                                           |
+
+> **Note:** `fileSize` and `extension` are read-only — derived from the stored file and never accepted on update.
+
+**Response** `200`
+
+#### `DELETE /admin/font-info/:uid` — Delete
+
+Deletes the font info record and its associated font file from storage.
+
+**Response** `204` (empty body)
+
+---
+
 ## System
 
 Base path: `/system`
