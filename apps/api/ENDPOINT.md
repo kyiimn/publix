@@ -513,7 +513,7 @@ Create a media.
 | `mediaId`       | `integer` | yes      | —       | `int().positive()`     |
 | `name`          | `string`  | yes      | —       | `min(1).max(128)`      |
 | `pressNum`      | `integer` | no       | `0`     | `int().min(0)`         |
-| `serverJobTime` | `date`    | no       | —       | `coerce.date().nullable()` |
+| `serverJobTime` | `string`  | no       | —       | `regex(/^\d{2}:\d{2}$/).nullable()` |
 | `isUse`         | `boolean` | no       | `true`  | —                      |
 
 **Response** `201`
@@ -534,7 +534,7 @@ Update a media.
 |-----------------|-----------|------------------------|
 | `name`          | `string`  | `min(1).max(128)`      |
 | `pressNum`      | `integer` | `int().min(0)`         |
-| `serverJobTime` | `date`    | `coerce.date().nullable()` |
+| `serverJobTime` | `string`  | `regex(/^\d{2}:\d{2}$/).nullable()` |
 | `isUse`         | `boolean` | —                      |
 
 **Response** `200`
