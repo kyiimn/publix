@@ -21,6 +21,13 @@ vi.mock('@/lib/api', () => ({
   setOnRefreshSuccess: vi.fn(),
 }));
 
+vi.mock('@/lib/admin-api', () => ({
+  setAdminAccessTokenGetter: vi.fn(),
+  setAdminRefreshTokenGetter: vi.fn(),
+  setAdminOnRefreshFailure: vi.fn(),
+  setAdminOnRefreshSuccess: vi.fn(),
+}));
+
 import { authLogin, authRefresh, authLogout, authMe } from '@/lib/auth-api';
 
 const mockAuthLogin = vi.mocked(authLogin);
@@ -30,10 +37,17 @@ const mockAuthMe = vi.mocked(authMe);
 
 import { setAccessTokenGetter, setRefreshTokenGetter, setOnRefreshFailure, setOnRefreshSuccess } from '@/lib/api';
 
+import { setAdminAccessTokenGetter, setAdminRefreshTokenGetter, setAdminOnRefreshFailure, setAdminOnRefreshSuccess } from '@/lib/admin-api';
+
 const mockSetAccessTokenGetter = vi.mocked(setAccessTokenGetter);
 const mockSetRefreshTokenGetter = vi.mocked(setRefreshTokenGetter);
 const mockSetOnRefreshFailure = vi.mocked(setOnRefreshFailure);
 const mockSetOnRefreshSuccess = vi.mocked(setOnRefreshSuccess);
+
+const mockSetAdminAccessTokenGetter = vi.mocked(setAdminAccessTokenGetter);
+const mockSetAdminRefreshTokenGetter = vi.mocked(setAdminRefreshTokenGetter);
+const mockSetAdminOnRefreshFailure = vi.mocked(setAdminOnRefreshFailure);
+const mockSetAdminOnRefreshSuccess = vi.mocked(setAdminOnRefreshSuccess);
 
 // ── Fixtures ────────────────────────────────────────────────────────
 
@@ -292,6 +306,52 @@ describe('AuthProvider', () => {
       );
       expect(result.current.user).toEqual(user);
       expect(result.current.isAuthenticated).toBe(true);
+    });
+
+    it('navigates to role-based redirect path after login', async () => {
+      const mockNavigate = vi.fn();
+      setRouterForAuth({ navigate: mockNavigate } as never);
+
+      const loginResponse = makeLoginResponse();
+      const user = makeUser({ isAdmin: true });
+
+      mockAuthLogin.mockResolvedValue(loginResponse);
+      mockAuthMe.mockResolvedValue(user);
+
+      const { result } = renderHook(() => useAuth(), { wrapper });
+
+      await act(async () => {
+        await new Promise((r) => setTimeout(r, 0));
+      });
+
+      await act(async () => {
+        await result.current.login('admin', 'pass');
+      });
+
+      expect(mockNavigate).toHaveBeenCalledWith({ to: '/admin' });
+    });
+
+    it('navigates to /monitor for users with no special role', async () => {
+      const mockNavigate = vi.fn();
+      setRouterForAuth({ navigate: mockNavigate } as never);
+
+      const loginResponse = makeLoginResponse();
+      const user = makeUser();
+
+      mockAuthLogin.mockResolvedValue(loginResponse);
+      mockAuthMe.mockResolvedValue(user);
+
+      const { result } = renderHook(() => useAuth(), { wrapper });
+
+      await act(async () => {
+        await new Promise((r) => setTimeout(r, 0));
+      });
+
+      await act(async () => {
+        await result.current.login('user', 'pass');
+      });
+
+      expect(mockNavigate).toHaveBeenCalledWith({ to: '/monitor' });
     });
   });
 

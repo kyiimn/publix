@@ -124,7 +124,11 @@ export const AuthProvider = ({ children }: AuthProviderProps): ReactNode => {
     localStorage.setItem(REFRESH_TOKEN_KEY, loginResult.refreshToken);
     const meResult = await authMe(loginResult.accessToken);
     setUser(meResult);
-    routerInstance?.invalidate();
+    // Navigate to the role-based redirect path after login.
+    // router.invalidate() alone does NOT re-evaluate beforeLoad guards,
+    // so the index route's redirect would not fire on first login.
+    const targetPath = getRedirectPath(meResult);
+    routerInstance?.navigate({ to: targetPath });
   }, []);
 
   const logout = useCallback(async (): Promise<void> => {
