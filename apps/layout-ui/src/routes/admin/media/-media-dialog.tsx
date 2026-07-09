@@ -24,7 +24,7 @@ import {
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
-import { DateTimePicker } from '@/components/ui/date-time-picker';
+import { TimePicker } from '@/components/ui/time-picker';
 
 const mediaFormSchema = z.object({
   mediaId: z.number().int().positive('1 이상의 정수를 입력하세요'),
@@ -236,7 +236,7 @@ export function MediaDialog({
             </div>
             <div className="grid gap-2">
               <Label>서버 작업 시간</Label>
-              <DateTimePicker
+              <TimePicker
                 value={form.serverJobTime ?? null}
                 onChange={(val) => setForm((prev) => ({ ...prev, serverJobTime: val }))}
               />

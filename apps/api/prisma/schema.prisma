@@ -103,7 +103,7 @@ model MediaInfo {
   mediaId       Int       @map("media_id")
   name          String    @map("name") @db.VarChar(128)
   pressNum      Int       @default(0)
-  serverJobTime DateTime? @map("server_job_time")
+  serverJobTime String?  @map("server_job_time") @db.VarChar(5)
   isUse         Boolean   @default(true)
 
   company         CompanyInfo      @relation(fields: [companyUid], references: [uid], onDelete: Cascade)

@@ -11,7 +11,7 @@ export type MediaResponse = {
   mediaId: number;
   name: string;
   pressNum: number;
-  serverJobTime: string | null; // ISO 8601
+  serverJobTime: string | null; // HH:MM
   isUse: boolean;
 };
 
