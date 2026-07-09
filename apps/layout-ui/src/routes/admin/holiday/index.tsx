@@ -20,6 +20,7 @@ import {
 
 const holidaySearchSchema = z.object({
   mediaUid: z.string().default('').catch(''),
+  year: z.coerce.number().int().default(new Date().getFullYear()).catch(new Date().getFullYear()),
   search: z.string().default('').catch(''),
   page: z.coerce.number().int().min(1).default(1).catch(1),
   limit: z.coerce.number().int().min(1).max(100).default(20).catch(20),
@@ -31,7 +32,7 @@ export const Route = createFileRoute('/admin/holiday/')({
 });
 
 function HolidayPage(): React.ReactElement {
-  const { mediaUid, search, page, limit } = Route.useSearch();
+  const { mediaUid, year, search, page, limit } = Route.useSearch();
   const navigate = useNavigate();
 
   const [medias, setMedias] = React.useState<MediaResponse[]>([]);
@@ -73,7 +74,7 @@ function HolidayPage(): React.ReactElement {
     const timer = setTimeout(() => {
       void navigate({
         to: '/admin/holiday',
-        search: { mediaUid, search: inputValue, page: 1, limit },
+        search: { mediaUid, year, search: inputValue, page: 1, limit },
       });
     }, 1000);
 
@@ -92,6 +93,7 @@ function HolidayPage(): React.ReactElement {
         sortOrder,
         search: search || undefined,
         ...(mediaUid ? { mediaUid } : {}),
+        year,
       });
       const result = await fetchAdminApi<HolidayListResponse>(`/holiday${qs}`);
       if (result) {
@@ -104,7 +106,7 @@ function HolidayPage(): React.ReactElement {
           : '휴간일 목록을 불러올 수 없습니다.';
       setError(message);
     }
-  }, [page, limit, sorting, search, mediaUid]);
+  }, [page, limit, sorting, search, mediaUid, year]);
 
   React.useEffect(() => {
     void refreshData();
@@ -116,24 +118,40 @@ function HolidayPage(): React.ReactElement {
     const next = typeof updater === 'function' ? updater(page - 1) : updater;
     void navigate({
       to: '/admin/holiday',
-      search: { mediaUid, search, page: next + 1, limit },
+      search: { mediaUid, year, search, page: next + 1, limit },
     });
-  }, [page, mediaUid, search, limit, navigate]);
+  }, [page, mediaUid, year, search, limit, navigate]);
 
   const handlePageSizeChange: OnChangeFn<number> = React.useCallback((updater) => {
     const next = typeof updater === 'function' ? updater(limit) : updater;
     void navigate({
       to: '/admin/holiday',
-      search: { mediaUid, search, page: 1, limit: next },
+      search: { mediaUid, year, search, page: 1, limit: next },
     });
-  }, [mediaUid, search, limit, navigate]);
+  }, [mediaUid, year, search, limit, navigate]);
 
   const handleMediaChange = React.useCallback((value: string | null) => {
     void navigate({
       to: '/admin/holiday',
-      search: { mediaUid: value ?? '', search, page: 1, limit },
+      search: { mediaUid: value ?? '', year, search, page: 1, limit },
     });
-  }, [search, limit, navigate]);
+  }, [year, search, limit, navigate]);
+
+  const handleYearChange = React.useCallback((value: string | null) => {
+    void navigate({
+      to: '/admin/holiday',
+      search: { mediaUid, year: value ? Number(value) : undefined, search, page: 1, limit },
+    });
+  }, [mediaUid, search, limit, navigate]);
+
+  const currentYear = new Date().getFullYear();
+  const yearOptions = React.useMemo(() => {
+    const years: number[] = [];
+    for (let y = currentYear + 1; y >= currentYear - 10; y--) {
+      years.push(y);
+    }
+    return years;
+  }, [currentYear]);
 
   return (
     <div className="space-y-4">
@@ -169,6 +187,18 @@ function HolidayPage(): React.ReactElement {
                 {medias.map((media) => (
                   <SelectItem key={media.uid} value={media.uid}>
                     {media.name}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+            <Select value={String(year)} onValueChange={handleYearChange}>
+              <SelectTrigger className="w-[100px]">
+                <SelectValue placeholder="연도" />
+              </SelectTrigger>
+              <SelectContent>
+                {yearOptions.map((y) => (
+                  <SelectItem key={y} value={String(y)}>
+                    {y}
                   </SelectItem>
                 ))}
               </SelectContent>

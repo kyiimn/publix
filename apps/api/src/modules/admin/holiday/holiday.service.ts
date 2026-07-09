@@ -21,12 +21,13 @@ const formatHoliday = (holiday: { media: { companyUid: string; name: string; com
 
 export class HolidayService {
   getAll = async (companyUid: string, query: HolidayListQuery) => {
-    const { page, limit, sortBy, sortOrder, search, mediaUid } = query;
+    const { page, limit, sortBy, sortOrder, search, mediaUid, year } = query;
     const effectiveLimit = page ? (limit ?? DEFAULT_LIMIT) : undefined;
 
     const where = {
       media: { companyUid },
       ...(mediaUid !== undefined && { mediaUid }),
+      ...(year !== undefined && { year }),
       ...(search !== undefined && { name: { contains: search, mode: "insensitive" as const } }),
     };
 

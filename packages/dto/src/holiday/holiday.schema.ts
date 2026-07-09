@@ -28,6 +28,7 @@ export const holidayListQuerySchema = paginationSchema.extend({
   sortBy: z.enum(["year", "month", "day", "name"]).default("year"),
   sortOrder: sortOrderSchema.default("asc"),
   mediaUid: z.string().uuid().optional(),
+  year: z.coerce.number().int().optional(),
 }).merge(searchSchema);
 
 export type HolidayListQuery = z.infer<typeof holidayListQuerySchema>;
