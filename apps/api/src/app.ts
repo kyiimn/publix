@@ -1,5 +1,6 @@
 import express, { Application, Request, Response, NextFunction } from "express";
 import cors from "cors";
+import cookieParser from "cookie-parser";
 import { ZodError } from "zod";
 import { createLogger } from "@paper-gen/core";
 import { allowIP } from "@/middlewares/ip-filter.middleware";
@@ -7,13 +8,16 @@ import authRouter from "@/modules/auth/auth.route";
 import systemRouter from "@/modules/system/system.route";
 import adminRouter from "@/modules/admin/admin.route";
 import storageRouter from "@/lib/storage/storage.route";
-import { authenticate } from "@/modules/auth/auth.route";
+import { storageAuth } from "@/modules/auth/auth.route";
+
+const CORS_ORIGIN = process.env.CORS_ORIGIN ?? "http://localhost:5173";
 
 const logger = createLogger("app");
 const app: Application = express();
-app.use(cors());
+app.use(cors({ origin: CORS_ORIGIN, credentials: true }));
 app.use(express.json());
 app.use(express.urlencoded({ extended: true }));
+app.use(cookieParser());
 
 const ADMIN_ALLOWED_IPS = (process.env.ADMIN_ALLOWED_IPS ?? "127.0.0.1,::1")
   .split(",")
@@ -38,7 +42,7 @@ if (TRUST_PROXY_RAW) {
 app.use("/auth", authRouter);
 app.use("/system", allowIP(ADMIN_ALLOWED_IPS), systemRouter);
 app.use("/admin", allowIP(ADMIN_ALLOWED_IPS), adminRouter);
-app.use("/storage", authenticate, storageRouter);
+app.use("/storage", storageAuth, storageRouter);
 
 app.get("/ping", (_req: Request, res: Response) => {
   res.status(200).send("pong");

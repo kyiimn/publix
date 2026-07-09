@@ -4,6 +4,7 @@
  * Shares auth token infrastructure with the main api.ts module.
  * Handles envelope unwrapping, 204 No Content, and 422 field errors.
  * Supports 401 auto-refresh with single-in-flight deduplication.
+ * Refresh token is delivered via HttpOnly cookie (path=/auth).
  */
 
 import { authRefresh } from './auth-api';
@@ -14,14 +15,11 @@ export { ApiError } from './api';
 /** Module-level getter for the current access token (shared with api.ts). */
 let accessTokenGetter: (() => string | null) | null = null;
 
-/** Module-level getter for the current refresh token (shared with api.ts). */
-let refreshTokenGetter: (() => string | null) | null = null;
-
 /** Module-level callback invoked when token refresh fails (shared with api.ts). */
 let onRefreshFailure: (() => void) | null = null;
 
 /** Module-level callback invoked when token refresh succeeds (shared with api.ts). */
-let onRefreshSuccess: ((accessToken: string, newRefreshToken: string) => void) | null = null;
+let onRefreshSuccess: ((accessToken: string) => void) | null = null;
 
 /** Single-in-flight refresh promise — concurrent 401s share one refresh call. */
 let refreshPromise: Promise<string> | null = null;
@@ -29,25 +27,14 @@ let refreshPromise: Promise<string> | null = null;
 /**
  * Set the function that returns the current access token.
  * Shares the same getter as api.ts (set once by AuthProvider).
- * @param getter - Function returning the current access token or null
  */
 export const setAdminAccessTokenGetter = (getter: () => string | null): void => {
   accessTokenGetter = getter;
 };
 
 /**
- * Set the function that returns the current refresh token.
- * Shares the same getter as api.ts (set once by AuthProvider).
- * @param getter - Function returning the current refresh token or null
- */
-export const setAdminRefreshTokenGetter = (getter: () => string | null): void => {
-  refreshTokenGetter = getter;
-};
-
-/**
  * Set the callback invoked when token refresh fails.
  * Shares the same callback as api.ts (set once by AuthProvider).
- * @param callback - Function invoked on refresh failure
  */
 export const setAdminOnRefreshFailure = (callback: () => void): void => {
   onRefreshFailure = callback;
@@ -56,10 +43,38 @@ export const setAdminOnRefreshFailure = (callback: () => void): void => {
 /**
  * Set the callback invoked when token refresh succeeds.
  * Shares the same callback as api.ts (set once by AuthProvider).
- * @param callback - Function invoked with new access token and refresh token
  */
-export const setAdminOnRefreshSuccess = (callback: (accessToken: string, newRefreshToken: string) => void): void => {
+export const setAdminOnRefreshSuccess = (callback: (accessToken: string) => void): void => {
   onRefreshSuccess = callback;
+};
+
+/**
+ * Perform a single-in-flight token refresh.
+ * If a refresh is already in progress, await it instead of starting a new one.
+ * Refresh token is sent automatically via HttpOnly cookie.
+ * Returns the new access token string on success.
+ * On failure: calls onRefreshFailure and throws ApiError.
+ */
+const refreshAccessToken = async (): Promise<string> => {
+  if (refreshPromise) {
+    return refreshPromise;
+  }
+
+  refreshPromise = authRefresh()
+    .then((res) => {
+      onRefreshSuccess?.(res.accessToken);
+      refreshPromise = null;
+      return res.accessToken;
+    })
+    .catch((err: unknown) => {
+      refreshPromise = null;
+      onRefreshFailure?.();
+      throw err instanceof ApiError
+        ? err
+        : new ApiError(401, 'Token refresh failed');
+    });
+
+  return refreshPromise;
 };
 
 /**
@@ -86,40 +101,6 @@ const ADMIN_API_PATH = '/admin';
 
 /** Lazily read so vi.stubEnv can override at test time. */
 const getApiOrigin = (): string => import.meta.env.VITE_API_ORIGIN || '';
-
-/**
- * Perform a single-in-flight token refresh.
- * If a refresh is already in progress, await it instead of starting a new one.
- * @returns The new access token string on success.
- * @throws ApiError on failure, calling onRefreshFailure callback.
- */
-const refreshAccessToken = async (): Promise<string> => {
-  if (refreshPromise) {
-    return refreshPromise;
-  }
-
-  const refreshToken = refreshTokenGetter?.();
-  if (!refreshToken) {
-    onRefreshFailure?.();
-    throw new ApiError(401, 'No refresh token available');
-  }
-
-  refreshPromise = authRefresh(refreshToken)
-    .then((res) => {
-      onRefreshSuccess?.(res.accessToken, res.refreshToken);
-      refreshPromise = null;
-      return res.accessToken;
-    })
-    .catch((err: unknown) => {
-      refreshPromise = null;
-      onRefreshFailure?.();
-      throw err instanceof ApiError
-        ? err
-        : new ApiError(401, 'Token refresh failed');
-    });
-
-  return refreshPromise;
-};
 
 /**
  * Maps an ApiError to a user-facing Korean message.
@@ -263,6 +244,7 @@ export const fetchAdminApi = async <T>(
   const mergedOptions: RequestInit = {
     ...options,
     headers,
+    credentials: 'include',
   };
 
   const response = await fetch(url, mergedOptions);
@@ -280,6 +262,7 @@ export const fetchAdminApi = async <T>(
       const retryResponse = await fetch(url, {
         ...options,
         headers: retryHeaders,
+        credentials: 'include',
       });
 
       if (retryResponse.status === 204) {

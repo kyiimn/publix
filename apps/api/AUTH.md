@@ -25,12 +25,13 @@
 
 ```
 auth/
-├── auth.types.ts       # AuthUserEntity, TokenPair 타입 정의
-├── auth.service.ts     # 핵심 인증 로직 (login, refresh, logout, verify)
-├── auth.controller.ts  # HTTP 요청/응답 어댑터
-├── auth.middleware.ts   # Bearer 토큰 검증 미들웨어 (authenticate)
-├── auth.route.ts       # Express 라우터 + DI 어셈블리
-└── express.d.ts        # Express Request.user 타입 확장
+├── auth.types.ts              # AuthUserEntity, TokenPair 타입 정의
+├── auth.service.ts            # 핵심 인증 로직 (login, refresh, logout, verify)
+├── auth.controller.ts         # HTTP 요청/응답 어댑터 (쿠키 설정/삭제 포함)
+├── auth.middleware.ts          # Bearer 토큰 검증 미들웨어 (authenticate)
+├── storage-auth.middleware.ts  # Bearer + 쿠키 폴백 인증 미들웨어 (storageAuth)
+├── auth.route.ts              # Express 라우터 + DI 어셈블리
+└── express.d.ts               # Express Request.user 타입 확장
 ```
 
 ### 의존성 방향
@@ -86,11 +87,12 @@ Middleware (Service 사용)
 |------------------|-------------------------------------------|---------------------------------------|
 | **형식**         | JWT (HS256)                               | JWT (HS256)                          |
 | **용도**         | API 요청 인증                             | Access Token 갱신                     |
-| **전송 방식**    | `Authorization: Bearer <token>` 헤더      | 요청 본문 (`refreshToken` 필드)       |
+| **전송 방식**    | `Authorization: Bearer <token>` 헤더      | HttpOnly 쿠키 (`refresh_token`, path=/auth) |
 | **만료 시간**    | `JWT_ACCESS_EXPIRE` (기본 3600초 = 1시간) | `JWT_REFRESH_EXPIRE` (기본 1209600초 = 14일) |
-| **저장 위치**    | 클라이언트 메모리 (권장)                   | DB `user_token` 테이블               |
+| **저장 위치**    | 클라이언트 메모리 (권장)                   | HttpOnly 쿠키 (브라우저 자동 전송)      |
 | **회수 가능**    | 아니오 (만료까지 유효, 활성화 검증은 매 요청마다 수행) | 예 (DB 삭제로 즉시 무효화) + Rotation (사용 시 새 쌍 발급, 기존 토큰 무효화) |
-| **페이로드**     | 사용자 정보 + 역할 포함                    | `sub` (사용자 UID)만 포함             |
+| **XSS 안전**     | 메모리에 저장 시 페이지 이동/새로고침 시 소멸 | HttpOnly → JS 접근 불가             |
+| **CSRF 안전**    | Bearer 헤더 → 자동 전송 안 됨             | `path=/auth` → `/auth/*`에서만 전송  |
 
 ### 토큰 라이프사이클
 
@@ -105,6 +107,9 @@ Middleware (Service 사용)
               │  Access Token 발급        │
               │  Refresh Token 발급       │
               │  + DB에 Refresh 저장       │
+              ├──────────────────────────┤
+              │  Set-Cookie: refresh_token│
+              │  (HttpOnly, path=/auth)  │
               └────────┬─────────────────┘
                        │
               ┌────────▼────────┐
@@ -119,27 +124,42 @@ Middleware (Service 사용)
                        │                          │         │
               ┌────────▼────────┐       ┌─────────▼─────────▼┐
               │  200 OK          │       │  Refresh 요청       │
-              │  응답 반환        │       │  (refreshToken)      │
-              └─────────────────┘       └─────────┬───────────┘
-                                                  │
-                                        ┌─────────▼───────────┐
-                                        │  기존 토큰 삭제       │
-                                        │  (Rotation)           │
-                                        ├──────────────────────┤
-                                        │  새 Access Token 발급  │
-                                        │  새 Refresh Token 발급 │
-                                        │  (활성화 재검증)       │
-                                        └────────┬──────────────┘
-                                                  │
-                                        ┌─────────▼───────────┐
-                                        │  새 토큰으로 API 요청  │─────────┘
-                                        └─────────────────────┘
+              │  응답 반환        │       │  (Cookie: refresh_  │
+              └─────────────────┘       │   token 자동 전송)  │
+                                       └─────────┬───────────┘
+                                                 │
+                                       ┌─────────▼───────────┐
+                                       │  기존 토큰 삭제       │
+                                       │  (Rotation)           │
+                                       ├──────────────────────┤
+                                       │  새 Access Token 발급  │
+                                       │  새 Refresh Token 발급 │
+                                       │  (활성화 재검증)       │
+                                       ├──────────────────────┤
+                                       │  Set-Cookie: refresh_ │
+                                       │  token (HttpOnly)     │
+                                       └────────┬──────────────┘
+                                                │
+                                       ┌─────────▼───────────┐
+                                       │  새 토큰으로 API 요청  │─────────┘
+                                       └─────────────────────┘
 
 로그아웃:
   ┌──────────────────┐
-  │  POST /auth/logout │──► DB에서 Refresh Token 삭제
-  │  (refreshToken)    │──► Access Token은 만료까지 유효 (단, 활성화 검증은 매 요청 수행)
+  │  POST /auth/logout │──► Cookie에서 refreshToken 읽기 (폴백: body)
+  │  credentials:     │──► DB에서 Refresh Token 삭제
+  │    include         │──► clearCookie("refresh_token")
   └──────────────────┘
+
+스토리지 접근 (@font-face 등):
+  ┌─────────────────────────────┐
+  │  POST /auth/storage-cookie  │──► Bearer Token → access_token 쿠키 설정
+  │  (Bearer 인증 필요)         │──► Set-Cookie: access_token (path=/storage)
+  └─────────────────────────────┘
+  ┌─────────────────────────────┐
+  │  GET /storage/fonts/...      │──► Cookie: access_token 자동 전송
+  │  (storageAuth 미들웨어)       │──► Bearer 폴백 + 쿠키 폴백 인증
+  └─────────────────────────────┘
 ```
 
 ---
@@ -201,6 +221,7 @@ Refresh Token은 최소한의 페이로드(`sub`만)를 포함하며, DB(`user_t
     │                           │                            │
     │  POST /auth/login         │                            │
     │  { loginId, password }    │                            │
+    │  credentials: include      │                            │
     │──────────────────────────►│                            │
     │                           │                            │
     │                           │  findUnique(loginId)       │
@@ -239,10 +260,17 @@ Refresh Token은 최소한의 페이로드(`sub`만)를 포함하며, DB(`user_t
     │                           │───────────────────────────►│
     │                           │◄───────────────────────────│
     │                           │                            │
+    │                           │  Set-Cookie: refresh_token │
+    │                           │  (HttpOnly, path=/auth)   │
+    │                           │                            │
     │  200 OK                    │                            │
-    │  { accessToken, refreshToken }                         │
+    │  Set-Cookie: refresh_token │                            │
+    │  { accessToken }           │                            │
     │◄──────────────────────────│                            │
 ```
+
+> **참고:** `refreshToken`은 응답 본문에 포함되지 않고 `Set-Cookie` 헤더로 HttpOnly 쿠키로 설정됩니다.
+> 클라이언트는 JS에서 `refreshToken`에 접근할 수 없으며, `credentials: 'include'` 설정 시 브라우저가 자동으로 쿠키를 전송합니다.
 
 ### 4.2 토큰 갱신 (Refresh Token Rotation) 플로우
 
@@ -250,8 +278,13 @@ Refresh Token은 최소한의 페이로드(`sub`만)를 포함하며, DB(`user_t
 클라이언트                     서버                           DB
     │                           │                            │
     │  POST /auth/refresh       │                            │
-    │  { refreshToken }         │                            │
+    │  Cookie: refresh_token    │                            │
+    │  credentials: include     │                            │
     │──────────────────────────►│                            │
+    │                           │                            │
+    │                           │  refreshToken =             │
+    │                           │    req.cookies.refresh_token │
+    │                           │    ?? req.body.refreshToken │
     │                           │                            │
     │                           │  findUnique(refreshToken)  │
     │                           │───────────────────────────►│
@@ -293,14 +326,19 @@ Refresh Token은 최소한의 페이로드(`sub`만)를 포함하며, DB(`user_t
     │                           │───────────────────────────►│
     │                           │◄───────────────────────────│
     │                           │                            │
+    │                           │  Set-Cookie: refresh_token │
+    │                           │  (HttpOnly, path=/auth)   │
+    │                           │                            │
     │  200 OK                    │                            │
-    │  { accessToken, refreshToken }                        │
+    │  Set-Cookie: refresh_token │                            │
+    │  { accessToken }           │                            │
     │◄──────────────────────────│                            │
 ```
 
 > **중요 (Refresh Token Rotation):** Refresh 요청 시 이전 Refresh Token은 즉시 무효화되며,
-> 새로운 `accessToken` + `refreshToken` 쌍이 발급됩니다.
-> 클라이언트는 **반드시 새 refreshToken을 저장**해야 하며, 이전 토큰은 더 이상 유효하지 않습니다.
+> 새로운 `accessToken`이 본문으로, `refreshToken`은 HttpOnly 쿠키(`Set-Cookie`)로 발급됩니다.
+> 브라우저는 `credentials: 'include'` 설정 시 새 쿠키를 자동 저장합니다.
+> body 폴백(`{ refreshToken }`)은 API 클라이언트 등 쿠키를 사용할 수 없는 환경을 위해 유지됩니다.
 
 ### 4.3 API 요청 인증 (verifyAccessToken) 플로우
 
@@ -344,23 +382,36 @@ Refresh Token은 최소한의 페이로드(`sub`만)를 포함하며, DB(`user_t
 클라이언트                     서버                           DB
     │                           │                            │
     │  POST /auth/logout        │                            │
-    │  { refreshToken }        │                            │
+    │  Cookie: refresh_token   │                            │
+    │  credentials: include     │                            │
     │──────────────────────────►│                            │
     │                           │                            │
-    │                           │  userToken.delete()        │
+    │                           │  refreshToken =             │
+    │                           │    req.cookies.refresh_token │
+    │                           │    ?? req.body.refreshToken │
+    │                           │                            │
+    │                           │  if (refreshToken):         │
+    │                           │    userToken.delete()       │
     │                           │───────────────────────────►│
     │                           │  (이미 삭제된 경우 무시)   │
     │                           │◄───────────────────────────│
     │                           │                            │
+    │                           │  res.clearCookie(           │
+    │                           │    "refresh_token",         │
+    │                           │    { path: "/auth" })       │
+    │                           │                            │
     │  204 No Content           │                            │
+    │  Set-Cookie: refresh_token │                            │
+    │  (삭제: maxAge=0)         │                            │
     │◄──────────────────────────│                            │
 ```
 
-> **참고:** 로그아웃은 Refresh Token을 무효화합니다.
+> **참고:** 로그아웃은 Refresh Token을 무효화하고 `refresh_token` 쿠키를 삭제합니다.
 > Access Token은 만료될 때까지 서명이 유효하지만, **매 API 요청마다 활성화 검증이 수행**되므로
 > 비활성화된 사용자는 Access Token이 있어도 즉시 차단됩니다.
 > 또한 로그인/refresh 시 기존 토큰이 모두 삭제되므로(단일 세션 정책),
 > 다른 기기에서의 로그인도 이전 세션을 무효화합니다.
+> 클라이언트는 쿠키 기반 환경에서 `refreshToken` 인자 없이 `credentials: 'include'`만으로 로그아웃할 수 있습니다.
 
 ---
 
@@ -438,7 +489,7 @@ prisma.userInfo.findUnique({
 
 **인증 불필요**
 
-로그인 ID와 비밀번호로 인증하여 토큰 페어를 발급받습니다.
+로그인 ID와 비밀번호로 인증하여 Access Token을 발급받고 Refresh Token을 HttpOnly 쿠키로 설정합니다.
 
 **요청 본문:**
 
@@ -447,17 +498,30 @@ prisma.userInfo.findUnique({
 | `loginId` | `string` | 예   | `min(1)` | 로그인 ID |
 | `password`| `string` | 예   | `min(1)` | 비밀번호  |
 
+**요청 헤더/옵션:**
+
+| 항목               | 값                     | 설명                              |
+|-------------------|------------------------|-----------------------------------|
+| `credentials`     | `include`              | 쿠키 전송/수신을 위해 필수         |
+
 **성공 응답** `200`:
 
 ```json
 {
   "ok": true,
   "data": {
-    "accessToken": "eyJhbGciOiJIUzI1NiJ9...",
-    "refreshToken": "eyJhbGciOiJIUzI1NiJ9..."
+    "accessToken": "eyJhbGciOiJIUzI1NiJ9..."
   }
 }
 ```
+
+**응답 쿠키:**
+
+| 이름             | 속성                                              | 설명                    |
+|-----------------|---------------------------------------------------|------------------------|
+| `refresh_token` | `HttpOnly; Secure(프로덕션); SameSite=Lax; Path=/auth` | Refresh Token (14일)   |
+
+> **참고:** `refreshToken`은 응답 본문에 포함되지 않습니다. 브라우저는 `Set-Cookie` 헤더를 통해 자동 저장합니다.
 
 **실패 응답:**
 
@@ -474,13 +538,28 @@ prisma.userInfo.findUnique({
 
 **인증 불필요**
 
-유효한 Refresh Token으로 새 토큰 쌍을 발급받습니다 (Refresh Token Rotation). 기존 Refresh Token은 즉시 무효화되며, 새로운 `accessToken` + `refreshToken` 쌍이 반환됩니다.
+유효한 Refresh Token으로 새 Access Token을 발급받고 Refresh Token을 Rotation합니다 (쿠키 우선, body 폴백).
 
-**요청 본문:**
+**Refresh Token 전송 방식 (우선순위):**
 
-| 필드           | 타입     | 필수 | 검증     | 설명           |
-|---------------|----------|------|----------|----------------|
-| `refreshToken`| `string` | 예   | `min(1)` | 리프레시 토큰 |
+| 우선순위 | 전송 방식                          | 설명                                    |
+|----------|-----------------------------------|----------------------------------------|
+| 1        | `Cookie: refresh_token`           | 브라우저 — HttpOnly 쿠키 자동 전송      |
+| 2        | 요청 본문 `{ refreshToken }`      | API 클라이언트 — 쿠키 불가 환경 폴백    |
+
+> 쿠키가 있으면 쿠키를, 없으면 본문의 `refreshToken`을 사용합니다. 둘 다 없으면 `401` 에러.
+
+**요청 본문 (선택):**
+
+| 필드           | 타입     | 필수 | 검증     | 설명                                    |
+|---------------|----------|------|----------|----------------------------------------|
+| `refreshToken`| `string` | 아니오 | `min(1)` | 리프레시 토큰 (쿠키가 있으면 생략 가능) |
+
+**요청 헤더/옵션:**
+
+| 항목               | 값                     | 설명                              |
+|-------------------|------------------------|-----------------------------------|
+| `credentials`     | `include`              | 쿠키 전송/수신을 위해 필수         |
 
 **성공 응답** `200`:
 
@@ -488,20 +567,27 @@ prisma.userInfo.findUnique({
 {
   "ok": true,
   "data": {
-    "accessToken": "eyJhbGciOiJIUzI1NiJ9...",
-    "refreshToken": "eyJhbGciOiJIUzI1NiJ9..."
+    "accessToken": "eyJhbGciOiJIUzI1NiJ9..."
   }
 }
 ```
 
+**응답 쿠키:**
+
+| 이름             | 속성                                              | 설명                          |
+|-----------------|---------------------------------------------------|-------------------------------|
+| `refresh_token` | `HttpOnly; Secure(프로덕션); SameSite=Lax; Path=/auth` | 새 Refresh Token (Rotation)   |
+
 > **중요 (Refresh Token Rotation):** 기존 Refresh Token은 서버에서 즉시 삭제되어 더 이상 사용할 수 없습니다.
-> 클라이언트는 **반드시 새 refreshToken을 저장**해야 하며, 이전 토큰으로 재시도하면 `401` 에러가 발생합니다.
+> 브라우저는 `Set-Cookie`를 통해 새 `refresh_token` 쿠키를 자동 저장합니다.
+> API 클라이언트(쿠키 불가 환경)는 본문 폴백을 통해 `refreshToken`을 직접 관리해야 합니다.
 > 이는 Refresh Token 탈취 시 1회 사용 후 무효화되는 보안 메커니즘입니다.
 
 **실패 응답:**
 
 | 상황                          | 상태 코드 | 응답                                                          |
 |-------------------------------|----------|---------------------------------------------------------------|
+| Refresh Token 없음 (쿠키+본문 모두) | `401` | `{ "ok": false, "message": "Refresh token required" }` |
 | 만료되거나 존재하지 않는 토큰  | `401`    | `{ "ok": false, "message": "Invalid or expired refresh token" }` |
 | JWT 서명/형식 오류            | `401`    | `{ "ok": false, "message": "Invalid refresh token" }`          |
 | 사용자 없음                    | `401`    | `{ "ok": false, "message": "User not found" }`                |
@@ -512,19 +598,39 @@ prisma.userInfo.findUnique({
 
 ### `POST /auth/logout`
 
-**인증 불필요** (하지만 Refresh Token이 필요)
+**인증 불필요** (하지만 Refresh Token이 필요 — 쿠키 또는 본문)
 
-Refresh Token을 무효화합니다.
+Refresh Token을 무효화하고 `refresh_token` 쿠키를 삭제합니다.
 
-**요청 본문:**
+**Refresh Token 전송 방식 (우선순위):**
 
-| 필드           | 타입     | 필수 | 검증     | 설명           |
-|---------------|----------|------|----------|----------------|
-| `refreshToken`| `string` | 예   | `min(1)` | 리프레시 토큰 |
+| 우선순위 | 전송 방식                          | 설명                                    |
+|----------|-----------------------------------|----------------------------------------|
+| 1        | `Cookie: refresh_token`           | 브라우저 — HttpOnly 쿠키 자동 전송      |
+| 2        | 요청 본문 `{ refreshToken }`      | API 클라이언트 — 쿠키 불가 환경 폴백    |
+
+**요청 본문 (선택):**
+
+| 필드           | 타입     | 필수 | 검증     | 설명                                    |
+|---------------|----------|------|----------|----------------------------------------|
+| `refreshToken`| `string` | 아니오 | `min(1)` | 리프레시 토큰 (쿠키가 있으면 생략 가능) |
+
+**요청 헤더/옵션:**
+
+| 항목               | 값                     | 설명                              |
+|-------------------|------------------------|-----------------------------------|
+| `credentials`     | `include`              | 쿠키 전송/수신을 위해 필수         |
 
 **성공 응답** `204` (본문 없음)
 
+**응답 쿠키:**
+
+| 이름             | 속성                    | 설명                              |
+|-----------------|------------------------|-----------------------------------|
+| `refresh_token` | `Path=/auth; Max-Age=0` | 쿠키 삭제 (만료 설정)              |
+
 > 이미 삭제된 토큰으로 로그아웃해도 에러가 발생하지 않습니다 (best-effort 삭제).
+> 쿠키 기반 환경에서는 본문 없이 `credentials: 'include'`만으로 로그아웃할 수 있습니다.
 
 ---
 
@@ -594,7 +700,61 @@ Refresh Token을 무효화합니다.
 
 ---
 
+### `POST /auth/storage-cookie`
+
+**인증 필요** — `Authorization: Bearer <access_token>` 헤더 필수
+
+인증된 사용자의 Access Token을 `access_token` HttpOnly 쿠키로 설정합니다.
+이 쿠키는 브라우저에서 `@font-face` 등 스크립트 접근이 불가능한 방식으로
+스토리지 파일(`\/storage\/*`)에 접근할 때 사용됩니다.
+
+**요청:**
+
+| 항목               | 값                                  | 설명                              |
+|-------------------|-------------------------------------|-----------------------------------|
+| `Authorization`   | `Bearer <access_token>`             | 필수 — 유효한 Access Token        |
+| `credentials`     | `include`                           | 쿠키 수신을 위해 필수              |
+
+**요청 본문:** 없음
+
+**성공 응답** `204` (본문 없음)
+
+**응답 쿠키:**
+
+| 이름            | 속성                                                   | 설명                          |
+|----------------|--------------------------------------------------------|-------------------------------|
+| `access_token` | `HttpOnly; Secure(프로덕션); SameSite=Lax; Path=/storage` | Access Token (7일 만료)       |
+
+> **참고:** `access_token` 쿠키는 `path=/storage`로 스코프되어 `/storage/*` 경로에서만 브라우저가 자동 전송합니다.
+> 이를 통해 `@font-face { src: url('/storage/fonts/...') }` 등의 요청이 인증 쿠키로 접근 가능합니다.
+
+**실패 응답:**
+
+| 상황                    | 상태 코드 | 응답                                                      |
+|------------------------|----------|-----------------------------------------------------------|
+| Bearer 헤더 누락        | `401`    | `{ "ok": false, "message": "Authentication required" }`    |
+| 토큰 만료/무효           | `401`    | `{ "ok": false, "message": "Invalid or expired token" }`  |
+
+---
+
+### 스토리지 인증 미들웨어 (`storageAuth`)
+
+`/storage/*` 경로에 적용되는 인증 미들웨어입니다. `authenticate` 미들웨어와 달리
+**Bearer 헤더 + `access_token` 쿠키 폴백**을 지원합니다.
+
+**인증 순서:**
+
+1. `Authorization: Bearer <token>` 헤더 확인 (API 클라이언트용)
+2. 쿠키 `access_token` 확인 (브라우저 `@font-face` 등용)
+3. 둘 다 유효하지 않으면 `401` 응답
+
+> `access_token` 쿠키가 만료되거나 무효한 경우 서버가 자동으로 쿠키를 삭제합니다(`clearCookie`).
+
+---
+
 ## 7. 클라이언트 통합 가이드
+
+> **핵심:** 모든 인증 API 요청에 `credentials: 'include'`를 설정해야 쿠키가 전송/수신됩니다.
 
 ### 7.1 기본 로그인 구현
 
@@ -603,6 +763,7 @@ async function login(loginId: string, password: string) {
   const response = await fetch("/auth/login", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
+    credentials: "include", // ← 쿠키 전송/수신 필수
     body: JSON.stringify({ loginId, password }),
   });
 
@@ -616,62 +777,97 @@ async function login(loginId: string, password: string) {
   }
 
   const { data } = await response.json();
-  // data.accessToken → 메모리에 저장 (localStorage 사용 금지 권장)
-  // data.refreshToken → HttpOnly 쿠키 또는 안전한 저장소에 저장
+  // data.accessToken → 메모리에 저장 (localStorage 사용 금지)
+  // refreshToken → 서버가 Set-Cookie로 HttpOnly 쿠키로 설정 (JS 접근 불가)
   return data;
 }
 ```
 
-### 7.2 토큰 자동 갱신 (Axios 인터셉터 예시)
+### 7.2 토큰 자동 갱신 (Fetch 인터셉터 예시)
 
 ```typescript
-import axios from "axios";
-
 let accessToken = "";
-let refreshToken = "";
 
-const api = axios.create({ baseURL: "/api" });
-
-// 요청 인터셉터: Access Token 자동 첨부
-api.interceptors.request.use((config) => {
+// API 요청 래퍼 (credentials: include 필수)
+async function fetchApi(url: string, options: RequestInit = {}) {
+  const headers = new Headers(options.headers);
   if (accessToken) {
-    config.headers.Authorization = `Bearer ${accessToken}`;
+    headers.set("Authorization", `Bearer ${accessToken}`);
   }
-  return config;
-});
 
-// 응답 인터셉터: 401 시 Refresh 시도 (Refresh Token Rotation)
-api.interceptors.response.use(
-  (response) => response,
-  async (error) => {
-    const originalRequest = error.config;
+  const response = await fetch(url, {
+    ...options,
+    headers,
+    credentials: "include", // ← 쿠키 전송/수신 필수
+  });
 
-    // 401이고 재시도하지 않은 요청만 Refresh 시도
-    if (error.response?.status === 401 && !originalRequest._retry) {
-      originalRequest._retry = true;
-
-      try {
-        const { data } = await axios.post("/auth/refresh", { refreshToken });
-        // Refresh Token Rotation: 새 토큰 쌍을 모두 저장
-        accessToken = data.accessToken;
-        refreshToken = data.refreshToken; // 새 refreshToken으로 교체 필수
-        originalRequest.headers.Authorization = `Bearer ${accessToken}`;
-        return api(originalRequest);
-      } catch (refreshError) {
-        // Refresh도 실패하면 로그인 페이지로 리다이렉트
-        accessToken = "";
-        refreshToken = "";
-        window.location.href = "/login";
-        return Promise.reject(refreshError);
-      }
+  if (response.status === 401 && !options._isRetry) {
+    // Access Token 만료 → Refresh 시도
+    const refreshed = await refreshTokens();
+    if (refreshed) {
+      return fetchApi(url, { ...options, _isRetry: true });
     }
-
-    return Promise.reject(error);
+    // Refresh도 실패 → 로그인 페이지로 리다이렉트
+    window.location.href = "/login";
+    throw new Error("Session expired");
   }
-);
+
+  return response;
+}
+
+async function refreshTokens(): Promise<boolean> {
+  try {
+    // refreshToken은 HttpOnly 쿠키로 브라우저가 자동 전송
+    // body에 refreshToken을 넣을 필요 없음 (쿠키 우선)
+    const response = await fetch("/auth/refresh", {
+      method: "POST",
+      credentials: "include", // ← 쿠키 전송/수신 필수
+    });
+
+    if (!response.ok) return false;
+
+    const { data } = await response.json();
+    accessToken = data.accessToken;
+    // refreshToken은 Set-Cookie로 자동 갱신됨
+    return true;
+  } catch {
+    return false;
+  }
+}
 ```
 
-### 7.3 인증 상태 확인 (에러 메시지별 처리)
+### 7.3 스토리지 쿠키 설정 (브라우저 `@font-face` 지원)
+
+```typescript
+/**
+ * 브라우저에서 @font-face 등 스크립트 접근이 불가능한
+ * 스토리지 파일 요청을 위해 access_token 쿠키를 설정합니다.
+ * 로그인/refresh 성공 후 반드시 호출해야 합니다.
+ */
+async function setStorageCookie(): Promise<void> {
+  await fetch("/auth/storage-cookie", {
+    method: "POST",
+    credentials: "include", // ← 쿠키 수신 필수
+    headers: {
+      Authorization: `Bearer ${accessToken}`,
+    },
+  });
+  // 성공 시 브라우저가 access_token 쿠키를 /storage 경로에 자동 저장
+}
+
+// 로그인 후 호출
+const data = await login(loginId, password);
+accessToken = data.accessToken;
+await setStorageCookie(); // ← @font-face 접근을 위해 필수
+
+// refresh 후에도 재설정 필요 (새 access token이 발급되므로)
+const refreshed = await refreshTokens();
+if (refreshed) {
+  await setStorageCookie(); // ← 새 access token으로 쿠키 갱신
+}
+```
+
+### 7.4 인증 상태 확인 (에러 메시지별 처리)
 
 ```typescript
 function handleAuthError(error: { message: string }) {
@@ -701,21 +897,22 @@ function handleAuthError(error: { message: string }) {
 }
 ```
 
-### 7.4 로그아웃 구현
+### 7.5 로그아웃 구현
 
 ```typescript
 async function logout() {
   try {
     await fetch("/auth/logout", {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ refreshToken }),
+      credentials: "include", // ← 쿠키 전송 필수 (refresh_token 자동 전송)
+      // body 불필요 — 쿠키에서 refreshToken을 읽습니다
+      // API 클라이언트(쿠키 불가 환경)에서만 body에 refreshToken 포함
     });
   } catch {
     // 로그아웃은 best-effort: 이미 삭제된 토큰이어도 에러 무시
   } finally {
     accessToken = "";
-    refreshToken = "";
+    // refreshToken은 서버에서 Set-Cookie로 삭제됨 (maxAge=0)
     // 클라이언트 상태 초기화
   }
 }
@@ -738,6 +935,8 @@ async function logout() {
 | `401`    | `"Invalid refresh token"`         | Refresh 시: JWT 서명/형식 오류                     | 재로그인 요청                      |
 | `401`    | `"Invalid token payload"`         | Verify 시: JWT에 `sub` 필드 없음                  | 재로그인 요청                      |
 | `401`    | `"Unauthorized"`                  | Bearer 헤더 누락 (미들웨어)                         | 로그인 페이지로 이동               |
+| `401`    | `"Refresh token required"`          | Refresh/Logout 시: 쿠키+본문 모두 토큰 없음       | 재로그인 요청                      |
+| `401`    | `"Authentication required"`          | storage-cookie 시: Bearer 헤더 누락                  | Access Token 첨부 후 재시도       |
 | `401`    | `"Invalid or expired token"`      | Bearer 토큰 검증 실패 (미들웨어)                   | 토큰 갱신 또는 재로그인           |
 
 ### 에러 처리 아키텍처
@@ -785,31 +984,55 @@ async function logout() {
 | `JWT_REFRESH_SECRET`   | Refresh Token 서명 키               | `"change-me"`  | ⚠️  운영에서는 반드시 변경 |
 | `JWT_ACCESS_EXPIRE`    | Access Token 만료 시간 (초)         | `3600` (1시간)  | 아니오 |
 | `JWT_REFRESH_EXPIRE`   | Refresh Token 만료 시간 (초)         | `1209600` (14일)| 아니오 |
-| `ADMIN_ALLOWED_IPS`   | 관리자 API 허용 IP (콤마 구분)       | `"127.0.0.1,::1"` | 아니오 |
+| `CORS_ORIGIN`          | CORS 허용 오리진 (쿠키 전송에 필수)  | —              | ⚠️  운영에서는 반드시 설정 |
+| `ADMIN_ALLOWED_IPS`    | 관리자 API 허용 IP (콤마 구분)       | `"127.0.0.1,::1"` | 아니오 |
 
 > **⚠️ 보안 경고:** `JWT_ACCESS_SECRET`과 `JWT_REFRESH_SECRET`의 기본값 `"change-me"`는
 > 프로덕션 환경에서 반드시 강력한 랜덤 문자열로 변경해야 합니다.
+>
+> **⚠️ CORS 주의:** `CORS_ORIGIN`은 쿠키 기반 인증에서 필수입니다.
+> `credentials: true` 설정 시 `*` 와일드카드를 사용할 수 없으므로, 정확한 오리진을 지정해야 합니다.
+> 예: `CORS_ORIGIN=https://app.example.com`
 
 ---
 
 ## 10. 보안 고려사항
 
-### 토큰 저장
+### 토큰 저장 및 전송 전략
 
-| 저장 방식            | Access Token  | Refresh Token      | 권장 여부 |
-|---------------------|---------------|-------------------|----------|
-| 메모리 (JS 변수)    | ✅ 권장       | ❌ 권장하지 않음    | Access만 |
-| HttpOnly 쿠키       | ✅ 권장       | ✅ 권장            | 둘 다    |
-| localStorage        | ⚠️ XSS 위험   | ❌ 절대 금지       | ❌       |
-| sessionStorage      | ⚠️ XSS 위험   | ❌ 권장하지 않음    | ❌       |
+| 토큰 유형       | 저장 위치                    | 전송 방식                                | XSS 안전 | CSRF 안전            |
+|----------------|-----------------------------|----------------------------------------|----------|---------------------|
+| Access Token    | JS 메모리 (권장)             | `Authorization: Bearer` 헤더            | ✅        | ✅ (자동 전송 안 됨)  |
+| Refresh Token   | HttpOnly 쿠키 (`refresh_token`) | 쿠키 자동 전송 (`path=/auth`)       | ✅        | ✅ (`/auth/*`만)     |
+| Storage Token   | HttpOnly 쿠키 (`access_token`) | 쿠키 자동 전송 (`path=/storage`)    | ✅        | ✅ (`/storage/*`만)  |
+
+> **설계 원칙:**
+> - **AccessToken을 쿠키에 넣지 않는 이유:** CSRF 공격에 취약해짐. Bearer 헤더는 브라우저가 자동 전송하지 않음.
+> - **RefreshToken을 sessionStorage에 넣지 않는 이유:** XSS 공격에 취약해짐. HttpOnly 쿠키는 JS 접근 불가.
+> - **StorageToken 쿠키의 `path=/storage` 스코프:** `@font-face` 등 스크립트 접근이 불가능한 요청에서만 쿠키가 전송되어 CSRF 위험 최소화.
+
+### 쿠키 설정 상세
+
+| 쿠키 이름         | 속성                                                            | 목적                          |
+|-------------------|----------------------------------------------------------------|-------------------------------|
+| `refresh_token`   | `HttpOnly; Secure(프로덕션); SameSite=Lax; Path=/auth; Max-Age=14일` | Refresh Token 전송/Rotation  |
+| `access_token`    | `HttpOnly; Secure(프로덕션); SameSite=Lax; Path=/storage; Max-Age=7일` | 스토리지 파일 접근용          |
+
+> **SameSite=Lax 선택 이유:**
+> - `Strict`은 외부 링크에서의 첫 접속 시 쿠키가 전송되지 않아 UX 저하.
+> - `None`은 CSRF 완전 방어 불가.
+> - `Lax`는 안전한 탑레벨 내비게이션에서만 쿠키 전송, `POST` 등 상태 변경 요청에는 미전송.
+> - `path` 스코핑(`/auth`, `/storage`)으로 추가 방어 계층 제공.
 
 ### 권장 보안 설정
 
 1. **Access Token**: 메모리에만 저장. 만료 시간을 짧게(1시간) 유지.
-2. **Refresh Token**: HttpOnly, Secure, SameSite=Strict 쿠키에 저장 권장.
-3. **HTTPS 필수**: 모든 인증 요청은 HTTPS로만 전송.
-4. **비밀번호**: bcrypt로 해시 저장. 평문 저장 금지.
-5. **시크릿 키**: 256비트 이상의 랜덤 문자열 사용. 환경 변수로 관리.
+2. **Refresh Token**: HttpOnly 쿠키로 자동 관리. JS에서 접근 불가.
+3. **Storage Token**: HttpOnly 쿠키로 `@font-face` 접근 지원. `path=/storage`로 스코프 제한.
+4. **HTTPS 필수**: 모든 인증 요청은 HTTPS로만 전송. `Secure` 쿠키 속성은 프로덕션에서만 활성화.
+5. **비밀번호**: bcrypt로 해시 저장. 평문 저장 금지.
+6. **시크릿 키**: 256비트 이상의 랜덤 문자열 사용. 환경 변수로 관리.
+7. **CORS**: `CORS_ORIGIN`에 정확한 오리진을 설정. `credentials: true`와 `*` 와일드카드는 동시 사용 불가.
 
 ### 활성화 즉시 차단 메커니즘
 
@@ -833,15 +1056,27 @@ async function logout() {
 ### Refresh Token 회수 (Revoke)
 
 ```
-POST /auth/logout { refreshToken: "..." }
+POST /auth/logout (Cookie: refresh_token 또는 body { refreshToken })
       │
       ▼
-DB user_token 테이블에서 해당 레코드 삭제
+refreshToken = req.cookies.refresh_token ?? req.body.refreshToken
       │
       ▼
+if (refreshToken):
+    DB user_token 테이블에서 해당 레코드 삭제 (best-effort)
+      │
+      ▼
+res.clearCookie("refresh_token", { path: "/auth" })
+      │
+      ▼
+204 No Content + Set-Cookie: refresh_token (삭제)
+
 이후 해당 Refresh Token으로 갱신 시도 시
   → "Invalid or expired refresh token" 에러
 ```
+
+> 브라우저 클라이언트는 `credentials: 'include'`만으로 쿠키 기반 로그아웃이 가능합니다.
+> API 클라이언트(쿠키 불가 환경)는 body에 `refreshToken`을 포함해야 합니다.
 
 ### Refresh Token Rotation (단일 세션 정책)
 
@@ -852,12 +1087,14 @@ DB user_token 테이블에서 해당 레코드 삭제
 
 ```
 POST /auth/login  또는  POST /auth/refresh
+(credentials: include)
       │
       ▼
 userToken.deleteMany({ userUid })  ← 기존 토큰 전부 삭제
       │
       ▼
-새 Access Token + Refresh Token 발급
+새 Access Token 발급 (응답 본문)
+새 Refresh Token 발급 (Set-Cookie: HttpOnly)
       │
       ▼
 userToken.create({ userUid, refreshToken, expiresAt })
@@ -866,7 +1103,8 @@ userToken.create({ userUid, refreshToken, expiresAt })
 **보안 효과:**
 - 동일 계정의 이전 세션이 자동으로 무효화됩니다.
 - Refresh Token 탈취 시 1회 사용 후 기존 토큰이 무효화되어 재사용이 불가합니다.
-- 클라이언트는 **반드시** 매 refresh 응답에서 새 `refreshToken`을 저장해야 합니다.
+- 브라우저는 `Set-Cookie`를 통해 새 `refresh_token`을 자동 저장합니다.
+- API 클라이언트(쿠키 불가 환경)는 body 폴백으로 `refreshToken`을 직접 관리해야 합니다.
 
 ---
 

@@ -1,17 +1,21 @@
 /**
  * Auth API client for layout-ui.
  * Pure HTTP calls — no token storage.
- * Endpoints use /auth prefix (NOT /layout).
+ * refreshToken is delivered via HttpOnly cookie (path=/auth);
+ * the browser sends it automatically on /auth/* requests.
+ * All auth requests include `credentials: 'include'` for cookie handling.
  */
 
 import { ApiError } from './api';
 import type { LoginResponse, RefreshResponse, MeResponse } from '@paper-gen/dto';
-import { loginSchema, refreshSchema } from '@paper-gen/dto';
+import { loginSchema } from '@paper-gen/dto';
 
 /** Lazily read so vi.stubEnv can override at test time. */
 const getApiOrigin = (): string => import.meta.env.VITE_API_ORIGIN || '';
 
 const AUTH_PATH = '/auth';
+
+const CREDENTIALS_INCLUDE: RequestInit = { credentials: 'include' };
 
 /**
  * Parse an error response body into an ApiError.
@@ -62,7 +66,7 @@ const unwrapEnvelope = async <T>(response: Response): Promise<T | undefined> => 
   return body as T;
 };
 
-/** POST /auth/login — exchange credentials for tokens. */
+/** POST /auth/login — exchange credentials for accessToken (refreshToken set as HttpOnly cookie). */
 export const authLogin = async (
   loginId: string,
   password: string,
@@ -77,6 +81,7 @@ export const authLogin = async (
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(parsed.data),
+    ...CREDENTIALS_INCLUDE,
   });
 
   if (!response.ok) {
@@ -86,21 +91,13 @@ export const authLogin = async (
   return (await unwrapEnvelope<LoginResponse>(response))!;
 };
 
-/** POST /auth/refresh — exchange a refresh token for a new token pair (Refresh Token Rotation).
- *  The old refresh token is invalidated; the client must store the new pair. */
-export const authRefresh = async (
-  refreshToken: string,
-): Promise<RefreshResponse> => {
-  const parsed = refreshSchema.safeParse({ refreshToken });
-  if (!parsed.success) {
-    throw new ApiError(400, parsed.error.issues.map((i) => i.message).join(', '));
-  }
-
+/** POST /auth/refresh — rotate refresh token via HttpOnly cookie; returns new accessToken. */
+export const authRefresh = async (): Promise<RefreshResponse> => {
   const url = `${getApiOrigin()}${AUTH_PATH}/refresh`;
   const response = await fetch(url, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(parsed.data),
+    ...CREDENTIALS_INCLUDE,
   });
 
   if (!response.ok) {
@@ -110,15 +107,13 @@ export const authRefresh = async (
   return (await unwrapEnvelope<RefreshResponse>(response))!;
 };
 
-/** POST /auth/logout — invalidate a refresh token. Returns undefined for 204. */
-export const authLogout = async (
-  refreshToken: string,
-): Promise<undefined> => {
+/** POST /auth/logout — revoke refresh token (sent via HttpOnly cookie). Returns undefined for 204. */
+export const authLogout = async (): Promise<undefined> => {
   const url = `${getApiOrigin()}${AUTH_PATH}/logout`;
   const response = await fetch(url, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ refreshToken }),
+    ...CREDENTIALS_INCLUDE,
   });
 
   if (!response.ok) {
@@ -139,6 +134,7 @@ export const authMe = async (
       'Content-Type': 'application/json',
       Authorization: `Bearer ${accessToken}`,
     },
+    ...CREDENTIALS_INCLUDE,
   });
 
   if (!response.ok) {
@@ -146,4 +142,20 @@ export const authMe = async (
   }
 
   return (await unwrapEnvelope<MeResponse>(response))!;
+};
+
+/** POST /auth/storage-cookie — set HttpOnly cookie for /storage/* file access. */
+export const authStorageCookie = async (
+  accessToken: string,
+): Promise<void> => {
+  const url = `${getApiOrigin()}${AUTH_PATH}/storage-cookie`;
+  const response = await fetch(url, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${accessToken}` },
+    ...CREDENTIALS_INCLUDE,
+  });
+
+  if (!response.ok) {
+    await parseAuthError(response);
+  }
 };

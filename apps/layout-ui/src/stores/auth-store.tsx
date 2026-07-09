@@ -1,11 +1,14 @@
 /**
  * Auth store — React Context + useState.
- * accessToken in React state (memory), refreshToken in localStorage.
+ * accessToken in React state (memory); refreshToken in HttpOnly cookie (path=/auth).
+ * On mount: call /auth/refresh (cookie sent automatically) to restore session.
+ * On login: store accessToken in state; refreshToken is set by server as HttpOnly cookie.
+ * On logout: call /auth/logout (clears cookie server-side); clear local state.
  */
 import { createContext, useContext, useState, useCallback, useEffect, useRef, type ReactNode } from 'react';
-import { authLogin, authRefresh, authLogout, authMe } from '@/lib/auth-api';
-import { setAccessTokenGetter, setRefreshTokenGetter, setOnRefreshFailure, setOnRefreshSuccess } from '@/lib/api';
-import { setAdminAccessTokenGetter, setAdminRefreshTokenGetter, setAdminOnRefreshFailure, setAdminOnRefreshSuccess } from '@/lib/admin-api';
+import { authLogin, authRefresh, authLogout, authMe, authStorageCookie } from '@/lib/auth-api';
+import { setAccessTokenGetter, setOnRefreshFailure, setOnRefreshSuccess } from '@/lib/api';
+import { setAdminAccessTokenGetter, setAdminOnRefreshFailure, setAdminOnRefreshSuccess } from '@/lib/admin-api';
 import type { AuthContextType, RedirectPath } from '@/types';
 import type { MeResponse } from '@paper-gen/dto';
 import type { AnyRouter } from '@tanstack/react-router';
@@ -15,8 +18,6 @@ let routerInstance: AnyRouter | null = null;
 export const setRouterForAuth = (router: AnyRouter): void => {
   routerInstance = router;
 };
-
-const REFRESH_TOKEN_KEY = 'layout_refresh_token';
 
 /** @internal */
 const AuthContext = createContext<AuthContextType | null>(null);
@@ -54,32 +55,26 @@ export const AuthProvider = ({ children }: AuthProviderProps): ReactNode => {
     prevIsLoading.current = isLoading;
   }, [isLoading]);
 
-  /** Restore session from localStorage refreshToken on mount. */
+  /** Restore session from refresh cookie on mount. */
   useEffect(() => {
-    const refreshToken = localStorage.getItem(REFRESH_TOKEN_KEY);
-    if (!refreshToken) {
-      setIsLoading(false);
-      return;
-    }
-
     let cancelled = false;
 
     const restore = async (): Promise<void> => {
       try {
-        const refreshResult = await authRefresh(refreshToken);
+        const refreshResult = await authRefresh();
         if (cancelled) return;
         setAccessToken(refreshResult.accessToken);
-        localStorage.setItem(REFRESH_TOKEN_KEY, refreshResult.refreshToken);
         const meResult = await authMe(refreshResult.accessToken);
         if (cancelled) return;
         setUser(meResult);
+        // Set storage cookie for @font-face access
+        await authStorageCookie(refreshResult.accessToken);
       } catch {
         if (cancelled) return;
-        localStorage.removeItem(REFRESH_TOKEN_KEY);
         setAccessToken(null);
         setUser(null);
       } finally {
-        setIsLoading(false);
+        if (!cancelled) setIsLoading(false);
       }
     };
 
@@ -93,37 +88,34 @@ export const AuthProvider = ({ children }: AuthProviderProps): ReactNode => {
   /** Register fetchApi interceptors so 401 auto-refresh can access current tokens. */
   useEffect(() => {
     setAccessTokenGetter((): string | null => accessToken);
-    setRefreshTokenGetter((): string | null => localStorage.getItem(REFRESH_TOKEN_KEY));
     setOnRefreshFailure((): void => {
       setAccessToken(null);
       setUser(null);
-      localStorage.removeItem(REFRESH_TOKEN_KEY);
     });
-    setOnRefreshSuccess((newAccessToken: string, newRefreshToken: string): void => {
+    setOnRefreshSuccess(async (newAccessToken: string): Promise<void> => {
       setAccessToken(newAccessToken);
-      localStorage.setItem(REFRESH_TOKEN_KEY, newRefreshToken);
+      await authStorageCookie(newAccessToken);
     });
 
     // Also register admin API module interceptors (same tokens, same auth)
     setAdminAccessTokenGetter((): string | null => accessToken);
-    setAdminRefreshTokenGetter((): string | null => localStorage.getItem(REFRESH_TOKEN_KEY));
     setAdminOnRefreshFailure((): void => {
       setAccessToken(null);
       setUser(null);
-      localStorage.removeItem(REFRESH_TOKEN_KEY);
     });
-    setAdminOnRefreshSuccess((newAccessToken: string, newRefreshToken: string): void => {
+    setAdminOnRefreshSuccess(async (newAccessToken: string): Promise<void> => {
       setAccessToken(newAccessToken);
-      localStorage.setItem(REFRESH_TOKEN_KEY, newRefreshToken);
+      await authStorageCookie(newAccessToken);
     });
   }, [accessToken]);
 
   const login = useCallback(async (loginId: string, password: string): Promise<void> => {
     const loginResult = await authLogin(loginId, password);
     setAccessToken(loginResult.accessToken);
-    localStorage.setItem(REFRESH_TOKEN_KEY, loginResult.refreshToken);
     const meResult = await authMe(loginResult.accessToken);
     setUser(meResult);
+    // Set storage cookie for @font-face access
+    await authStorageCookie(loginResult.accessToken);
     // Navigate to the role-based redirect path after login.
     // router.invalidate() alone does NOT re-evaluate beforeLoad guards,
     // so the index route's redirect would not fire on first login.
@@ -132,30 +124,20 @@ export const AuthProvider = ({ children }: AuthProviderProps): ReactNode => {
   }, []);
 
   const logout = useCallback(async (): Promise<void> => {
-    const refreshToken = localStorage.getItem(REFRESH_TOKEN_KEY);
-    if (refreshToken) {
-      try {
-        await authLogout(refreshToken);
-      } catch {
-        // Logout API call failed — still clear local state
-      }
+    try {
+      await authLogout();
+    } catch {
+      // Logout API call failed — still clear local state
     }
     setAccessToken(null);
     setUser(null);
-    localStorage.removeItem(REFRESH_TOKEN_KEY);
     routerInstance?.invalidate();
   }, []);
 
   const refresh = useCallback(async (): Promise<void> => {
-    const refreshToken = localStorage.getItem(REFRESH_TOKEN_KEY);
-    if (!refreshToken) {
-      setAccessToken(null);
-      setUser(null);
-      return;
-    }
-    const refreshResult = await authRefresh(refreshToken);
+    const refreshResult = await authRefresh();
     setAccessToken(refreshResult.accessToken);
-    localStorage.setItem(REFRESH_TOKEN_KEY, refreshResult.refreshToken);
+    await authStorageCookie(refreshResult.accessToken);
   }, []);
 
   const loadUser = useCallback(async (): Promise<void> => {

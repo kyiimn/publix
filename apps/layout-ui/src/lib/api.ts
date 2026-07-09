@@ -3,6 +3,7 @@
  * Configurable origin via VITE_API_ORIGIN env var.
  * Handles envelope unwrapping, 204 No Content, and 422 field errors.
  * Supports 401 auto-refresh with single-in-flight deduplication.
+ * Refresh token is delivered via HttpOnly cookie (path=/auth).
  */
 
 import { authRefresh } from './auth-api';
@@ -10,14 +11,11 @@ import { authRefresh } from './auth-api';
 /** Module-level getter for the current access token (set by AuthProvider). */
 let accessTokenGetter: (() => string | null) | null = null;
 
-/** Module-level getter for the current refresh token (set by AuthProvider). */
-let refreshTokenGetter: (() => string | null) | null = null;
-
 /** Module-level callback invoked when token refresh fails (set by AuthProvider). */
 let onRefreshFailure: (() => void) | null = null;
 
 /** Module-level callback invoked when token refresh succeeds (set by AuthProvider). */
-let onRefreshSuccess: ((accessToken: string, newRefreshToken: string) => void) | null = null;
+let onRefreshSuccess: ((accessToken: string) => void) | null = null;
 
 /** Single-in-flight refresh promise — concurrent 401s share one refresh call. */
 let refreshPromise: Promise<string> | null = null;
@@ -27,24 +25,20 @@ export const setAccessTokenGetter = (getter: () => string | null): void => {
   accessTokenGetter = getter;
 };
 
-/** Set the function that returns the current refresh token. AuthProvider calls this on mount. */
-export const setRefreshTokenGetter = (getter: () => string | null): void => {
-  refreshTokenGetter = getter;
-};
-
 /** Set the callback invoked when token refresh fails. AuthProvider calls this on mount. */
 export const setOnRefreshFailure = (callback: () => void): void => {
   onRefreshFailure = callback;
 };
 
 /** Set the callback invoked when token refresh succeeds. AuthProvider calls this on mount. */
-export const setOnRefreshSuccess = (callback: (accessToken: string, newRefreshToken: string) => void): void => {
+export const setOnRefreshSuccess = (callback: (accessToken: string) => void): void => {
   onRefreshSuccess = callback;
 };
 
 /**
  * Perform a single-in-flight token refresh.
  * If a refresh is already in progress, await it instead of starting a new one.
+ * Refresh token is sent automatically via HttpOnly cookie.
  * Returns the new access token string on success.
  * On failure: calls onRefreshFailure and throws ApiError.
  */
@@ -53,15 +47,9 @@ const refreshAccessToken = async (): Promise<string> => {
     return refreshPromise;
   }
 
-  const refreshToken = refreshTokenGetter?.();
-  if (!refreshToken) {
-    onRefreshFailure?.();
-    throw new ApiError(401, 'No refresh token available');
-  }
-
-  refreshPromise = authRefresh(refreshToken)
+  refreshPromise = authRefresh()
     .then((res) => {
-      onRefreshSuccess?.(res.accessToken, res.refreshToken);
+      onRefreshSuccess?.(res.accessToken);
       refreshPromise = null;
       return res.accessToken;
     })
@@ -213,6 +201,7 @@ export const fetchApi = async <T>(
   const mergedOptions: RequestInit = {
     ...options,
     headers,
+    credentials: 'include',
   };
 
   const response = await fetch(url, mergedOptions);
@@ -230,6 +219,7 @@ export const fetchApi = async <T>(
       const retryResponse = await fetch(url, {
         ...options,
         headers: retryHeaders,
+        credentials: 'include',
       });
 
       if (retryResponse.status === 204) {

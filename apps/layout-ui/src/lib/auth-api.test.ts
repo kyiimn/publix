@@ -17,7 +17,6 @@ describe('auth-api', () => {
   describe('authLogin', () => {
     const mockLoginResponse: LoginResponse = {
       accessToken: 'access-abc',
-      refreshToken: 'refresh-xyz',
     };
 
     it('sends POST to /auth/login and unwraps { ok, data } envelope', async () => {
@@ -132,10 +131,9 @@ describe('auth-api', () => {
   describe('authRefresh', () => {
     const mockRefreshResponse: RefreshResponse = {
       accessToken: 'new-access-abc',
-      refreshToken: 'new-refresh-abc',
     };
 
-    it('sends POST to /auth/refresh and unwraps envelope', async () => {
+    it('sends POST to /auth/refresh with credentials and unwraps envelope', async () => {
       globalThis.fetch = vi.fn().mockResolvedValue(
         new Response(JSON.stringify({ ok: true, data: mockRefreshResponse }), {
           status: 200,
@@ -144,14 +142,14 @@ describe('auth-api', () => {
       );
 
       vi.stubEnv('VITE_API_ORIGIN', '');
-      const result = await authRefresh('valid-refresh-token');
+      const result = await authRefresh();
 
       expect(result).toEqual(mockRefreshResponse);
       expect(fetch).toHaveBeenCalledWith(
         '/auth/refresh',
         expect.objectContaining({
           method: 'POST',
-          body: JSON.stringify({ refreshToken: 'valid-refresh-token' }),
+          credentials: 'include',
         }),
       );
     });
@@ -162,7 +160,7 @@ describe('auth-api', () => {
       );
 
       try {
-        await authRefresh('expired-token');
+        await authRefresh();
         expect.unreachable('Should have thrown');
       } catch (error) {
         expect(error).toBeInstanceOf(ApiError);
@@ -170,35 +168,25 @@ describe('auth-api', () => {
         expect((error as ApiError).message).toBe('Token expired');
       }
     });
-
-    it('throws ApiError with 400 when refreshToken is empty', async () => {
-      try {
-        await authRefresh('');
-        expect.unreachable('Should have thrown');
-      } catch (error) {
-        expect(error).toBeInstanceOf(ApiError);
-        expect((error as ApiError).status).toBe(400);
-      }
-    });
   });
 
   // ── authLogout ─────────────────────────────────────────────────────
 
   describe('authLogout', () => {
-    it('sends POST to /auth/logout and returns undefined on 204', async () => {
+    it('sends POST to /auth/logout with credentials and returns undefined on 204', async () => {
       globalThis.fetch = vi.fn().mockResolvedValue(
         new Response(null, { status: 204 }),
       );
 
       vi.stubEnv('VITE_API_ORIGIN', '');
-      const result = await authLogout('valid-refresh-token');
+      const result = await authLogout();
 
       expect(result).toBeUndefined();
       expect(fetch).toHaveBeenCalledWith(
         '/auth/logout',
         expect.objectContaining({
           method: 'POST',
-          body: JSON.stringify({ refreshToken: 'valid-refresh-token' }),
+          credentials: 'include',
         }),
       );
     });
@@ -208,7 +196,7 @@ describe('auth-api', () => {
         new Response(JSON.stringify({ ok: true, data: null }), { status: 200 }),
       );
 
-      const result = await authLogout('valid-refresh-token');
+      const result = await authLogout();
       expect(result).toBeNull();
     });
 
@@ -218,7 +206,7 @@ describe('auth-api', () => {
       );
 
       try {
-        await authLogout('some-token');
+        await authLogout();
         expect.unreachable('Should have thrown');
       } catch (error) {
         expect(error).toBeInstanceOf(ApiError);

@@ -109,7 +109,6 @@ All `GET` list endpoints support pagination, sorting, and search via query param
 | Page Struct        | `sort`, `name`                     | `sort` asc                     | `name`                       | no             |
 | Holiday            | `year`, `month`, `day`, `name`    | `year` asc                     | `name`                       | no             |
 | Font Info          | `sort`, `name`, `createdAt`        | `sort` asc                     | `name`                       | yes            |
-| Font Info File     | —                                  | —                               | —                             | —              |
 | Color Info         | `sort`, `name`, `createdAt`        | `sort` asc                     | `name`                       | yes            |
 
 > **Note:** Ad, Ad Region, Region, Page, Edition, Section, Page Struct, and Holiday list endpoints also accept an optional `mediaUid` query parameter to filter by a specific media. When omitted, all items belonging to the company are returned.
@@ -119,7 +118,7 @@ All `GET` list endpoints support pagination, sorting, and search via query param
 | Middleware                      | Scope  | Purpose                                                |
 |---------------------------------|--------|--------------------------------------------------------|
 | `authenticate`                  | Auth   | Validates Bearer token, sets `req.user`                |
-| `authenticate`                  | Storage| Validates Bearer token, sets `req.user` for file access|
+| `storageAuth`                   | Storage| Validates Bearer header OR `access_token` cookie, sets `req.user` |
 | `requireCompanyScope`           | Admin  | Ensures `req.user.companyUid` exists (403 if missing)  |
 | `allowIP(ADMIN_ALLOWED_IPS)`   | Admin/System | IP whitelist from `ADMIN_ALLOWED_IPS` env var          |
 | `validateSystemCompanyScope`    | System | Validates `:companyUid` param, sets `req.scopeCompany` |
@@ -145,13 +144,23 @@ pong
 
 Base path: `/auth`
 
-No IP filter. `authenticate` middleware only on `/me`.
+No IP filter. `authenticate` middleware only on `/me` and `/storage-cookie`.
 
 > **See [`AUTH.md`](./AUTH.md) for the complete authentication guide** — token mechanism, refresh flow, activation checks, sequence diagrams, and integration examples.
 
+### Token Strategy
+
+| Token         | Storage                            | Path            | Purpose                                      |
+|---------------|------------------------------------|-----------------|----------------------------------------------|
+| accessToken   | JS memory (React state)            | —               | API authorization via `Bearer` header        |
+| refreshToken  | HttpOnly cookie (`refresh_token`)  | `/auth`         | Silent session restore via `/auth/refresh`   |
+| storage token | HttpOnly cookie (`access_token`)   | `/storage`      | Browser file access (`@font-face`, etc.)    |
+
+**All auth endpoints require `credentials: 'include'`** in the browser (for cookie handling).
+
 ### Activation Checks
 
-All three auth endpoints that issue or verify tokens enforce activation checks:
+All auth endpoints that issue or verify tokens enforce activation checks:
 
 | Check                          | Condition                                       | Error Message                | HTTP Status |
 |--------------------------------|-------------------------------------------------|------------------------------|-------------|
@@ -162,7 +171,7 @@ These checks run in `login`, `refresh`, and `verifyAccessToken` (every API reque
 
 ### `POST /auth/login`
 
-Authenticate a user and receive a token pair.
+Authenticate a user. Returns `accessToken` in the response body; sets `refresh_token` as an HttpOnly cookie.
 
 Activation checks are applied **before** tokens are issued. If the user's account is disabled or the user's company is disabled, the request is rejected with `401`.
 
@@ -171,7 +180,7 @@ Activation checks are applied **before** tokens are issued. If the user's accoun
 | Field      | Type     | Required | Validation          |
 |------------|----------|----------|---------------------|
 | `loginId`  | `string` | yes      | `min(1)`            |
-| `password` | `string` | yes      | `min(1)`            |
+| `password`  | `string` | yes      | `min(1)`            |
 
 **Response** `200`
 
@@ -179,25 +188,30 @@ Activation checks are applied **before** tokens are issued. If the user's accoun
 {
   "ok": true,
   "data": {
-    "accessToken": "...",
-    "refreshToken": "..."
+    "accessToken": "..."
   }
 }
 ```
+
+**Set-Cookie:** `refresh_token` — HttpOnly, Secure (production), SameSite=Lax, Path=`/auth`, Max-Age=14 days
 
 **Error** `401` — Invalid credentials, user account disabled, or company account disabled.
 
 ### `POST /auth/refresh`
 
-Exchange a valid refresh token for a new token pair (Refresh Token Rotation). The old refresh token is immediately invalidated, and a new `accessToken` + `refreshToken` pair is returned. The client **must** store and use the new refresh token for subsequent refreshes — the old one is no longer valid.
+Rotate the refresh token. Reads `refresh_token` from HttpOnly cookie (preferred) or request body (fallback). Returns a new `accessToken` in the body and rotates the `refresh_token` cookie (Refresh Token Rotation).
 
-Activation checks are applied **before** new tokens are issued. If the user or company has been disabled since the refresh token was issued, the request is rejected with `401`.
+Activation checks are applied **before** new tokens are issued. If the user or company has been disabled since the refresh token was issued, the request is rejected with `401` and the cookie is cleared.
 
-**Request Body**
+**Cookie:** `refresh_token` (sent automatically by browser)
+
+**Request Body** (optional, cookie takes priority)
 
 | Field          | Type     | Required | Validation |
 |----------------|----------|----------|------------|
-| `refreshToken` | `string` | yes      | `min(1)`   |
+| `refreshToken` | `string` | no       | `min(1)`   |
+
+> **Note:** If the `refresh_token` cookie is present, the request body is ignored. The body field exists for backward compatibility only.
 
 **Response** `200`
 
@@ -205,25 +219,44 @@ Activation checks are applied **before** new tokens are issued. If the user or c
 {
   "ok": true,
   "data": {
-    "accessToken": "...",
-    "refreshToken": "..."
+    "accessToken": "..."
   }
 }
 ```
 
-**Error** `401` — Invalid/expired refresh token, user account disabled, or company account disabled.
+**Set-Cookie:** `refresh_token` (rotated) — same attributes as login.
+
+**Error** `401` — Invalid/expired refresh token, user account disabled, or company account disabled. Cookie is cleared on failure.
 
 ### `POST /auth/logout`
 
-Invalidate a refresh token.
+Invalidate the current refresh token and clear the cookie. Reads `refresh_token` from HttpOnly cookie (preferred) or request body.
 
-**Request Body**
+**Cookie:** `refresh_token` (sent automatically by browser)
+
+**Request Body** (optional, cookie takes priority)
 
 | Field          | Type     | Required | Validation |
 |----------------|----------|----------|------------|
-| `refreshToken` | `string` | yes      | `min(1)`   |
+| `refreshToken` | `string` | no       | `min(1)`   |
 
 **Response** `204` (empty body)
+
+**Clear-Cookie:** `refresh_token` — Path=`/auth`
+
+### `POST /auth/storage-cookie`
+
+Set an HttpOnly cookie that enables browser-based file access under `/storage/*`. **Requires `authenticate` middleware.**
+
+Use this endpoint after login or refresh — browsers cannot send `Authorization` headers for `@font-face` requests, so this cookie bridges the gap.
+
+**Request:** No body. Send Bearer token in `Authorization` header.
+
+**Response** `204` (empty body)
+
+**Set-Cookie:** `access_token` — HttpOnly, Secure (production), SameSite=Lax, Path=`/storage`, Max-Age=7 days
+
+**Error** `401` — Missing or invalid Bearer token.
 
 ### `GET /auth/me`
 
@@ -974,20 +1007,16 @@ Deletes the font info record and its associated font file from storage.
 
 **Response** `204` (empty body)
 
-#### `DELETE /admin/font-info/:uid` — Delete
-
-Deletes the font info record and its associated font file from storage.
-
-**Response** `204` (empty body)
-
 ---
 
 ## Storage
 
 Base path: `/storage`
-Middleware: `authenticate`
+Middleware: `storageAuth`
 
 Serves stored files for download/preview. The `companyUid` is always derived from the authenticated user's JWT — callers cannot access files owned by another company.
+
+`storageAuth` accepts **either** a `Bearer` token in the `Authorization` header **or** an `access_token` HttpOnly cookie scoped to `/storage`. This allows browsers to load fonts via `@font-face` (which cannot send custom headers) by first calling `POST /auth/storage-cookie` to set the cookie.
 
 ### `GET /storage/:type/:uid`
 
@@ -1415,23 +1444,24 @@ Scope resolution errors (middleware ordering issues):
 | 68 | `POST`   | `/admin/color-info`                                          | IP + Bearer   | Company (JWT)   |
 | 69 | `PATCH`  | `/admin/color-info/:uid`                                     | IP + Bearer   | Company (JWT)   |
 | 70 | `DELETE` | `/admin/color-info/:uid`                                     | IP + Bearer   | Company (JWT)   |
-| 71 | `GET`    | `/system/company`                                            | IP only       | —               |
-| 72 | `GET`    | `/system/company/:uid`                                      | IP only       | —               |
-| 73 | `POST`   | `/system/company`                                           | IP only       | —               |
-| 74 | `PATCH`  | `/system/company/:uid`                                      | IP only       | —               |
-| 75 | `DELETE` | `/system/company/:uid`                                      | IP only       | —               |
-| 76 | `GET`    | `/system/company/:companyUid/dept`                          | IP only       | Company (param) |
-| 77 | `GET`    | `/system/company/:companyUid/dept/:uid`                      | IP only       | Company (param) |
-| 78 | `POST`   | `/system/company/:companyUid/dept`                           | IP only       | Company (param) |
-| 79 | `PATCH`  | `/system/company/:companyUid/dept/:uid`                      | IP only       | Company (param) |
-| 80 | `DELETE` | `/system/company/:companyUid/dept/:uid`                      | IP only       | Company (param) |
-| 81 | `GET`    | `/system/company/:companyUid/user`                           | IP only       | Company (param) |
-| 82 | `GET`    | `/system/company/:companyUid/user/:uid`                      | IP only       | Company (param) |
-| 83 | `POST`   | `/system/company/:companyUid/user`                            | IP only       | Company (param) |
-| 84 | `PATCH`  | `/system/company/:companyUid/user/:uid`                      | IP only       | Company (param) |
-| 85 | `DELETE` | `/system/company/:companyUid/user/:uid`                      | IP only       | Company (param) |
-| 86 | `GET`    | `/system/company/:companyUid/media`                           | IP only       | Company (param) |
-| 87 | `POST`   | `/system/company/:companyUid/media`                           | IP only       | Company (param) |
-| 88 | `GET`    | `/system/company/:companyUid/media/:mediaUid`                 | IP only       | Company+Media   |
-| 89 | `PATCH`  | `/system/company/:companyUid/media/:mediaUid`                 | IP only       | Company+Media   |
-| 90 | `DELETE` | `/system/company/:companyUid/media/:mediaUid`                 | IP only       | Company+Media   |
+| 71 | `GET`    | `/storage/:type/:uid`                                         | Bearer token  | Company (JWT)   |
+| 72 | `GET`    | `/system/company`                                            | IP only       | —               |
+| 73 | `GET`    | `/system/company/:uid`                                      | IP only       | —               |
+| 74 | `POST`   | `/system/company`                                           | IP only       | —               |
+| 75 | `PATCH`  | `/system/company/:uid`                                      | IP only       | —               |
+| 76 | `DELETE` | `/system/company/:uid`                                      | IP only       | —               |
+| 77 | `GET`    | `/system/company/:companyUid/dept`                          | IP only       | Company (param) |
+| 78 | `GET`    | `/system/company/:companyUid/dept/:uid`                      | IP only       | Company (param) |
+| 79 | `POST`   | `/system/company/:companyUid/dept`                           | IP only       | Company (param) |
+| 80 | `PATCH`  | `/system/company/:companyUid/dept/:uid`                      | IP only       | Company (param) |
+| 81 | `DELETE` | `/system/company/:companyUid/dept/:uid`                      | IP only       | Company (param) |
+| 82 | `GET`    | `/system/company/:companyUid/user`                           | IP only       | Company (param) |
+| 83 | `GET`    | `/system/company/:companyUid/user/:uid`                      | IP only       | Company (param) |
+| 84 | `POST`   | `/system/company/:companyUid/user`                            | IP only       | Company (param) |
+| 85 | `PATCH`  | `/system/company/:companyUid/user/:uid`                      | IP only       | Company (param) |
+| 86 | `DELETE` | `/system/company/:companyUid/user/:uid`                      | IP only       | Company (param) |
+| 87 | `GET`    | `/system/company/:companyUid/media`                           | IP only       | Company (param) |
+| 88 | `POST`   | `/system/company/:companyUid/media`                           | IP only       | Company (param) |
+| 89 | `GET`    | `/system/company/:companyUid/media/:mediaUid`                 | IP only       | Company+Media   |
+| 90 | `PATCH`  | `/system/company/:companyUid/media/:mediaUid`                 | IP only       | Company+Media   |
+| 91 | `DELETE` | `/system/company/:companyUid/media/:mediaUid`                 | IP only       | Company+Media   |

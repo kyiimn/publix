@@ -1,20 +1,19 @@
 /**
  * Response types for the auth domain.
  * `password` is NEVER included in any response.
+ * `refreshToken` is delivered via HttpOnly cookie (path=/auth), never in the response body.
  * @module auth/auth.response
  */
 
-/** Response for POST /auth/login — tokens issued on successful authentication. */
+/** Response for POST /auth/login — accessToken in body; refreshToken set as HttpOnly cookie. */
 export type LoginResponse = {
   accessToken: string;
-  refreshToken: string;
 };
 
-/** Response for POST /auth/refresh — new token pair issued (Refresh Token Rotation).
- *  The old refresh token is invalidated; the client must store the new pair. */
+/** Response for POST /auth/refresh — accessToken in body; refreshToken set as HttpOnly cookie.
+ *  The old refresh token cookie is replaced via Set-Cookie header (Refresh Token Rotation). */
 export type RefreshResponse = {
   accessToken: string;
-  refreshToken: string;
 };
 
 /** Response for GET /auth/me — authenticated user's full profile. */
