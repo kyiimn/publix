@@ -2,12 +2,16 @@ import { z } from "zod";
 
 /**
  * Schema for creating a font info entry within a company.
+ *
+ * `fileName` and `fileSize` are optional when a font file is uploaded via
+ * multipart form data — the server fills them from the uploaded file.
+ * When creating metadata-only records (no file upload), both are required.
  */
 export const createFontInfoSchema = z.object({
   name: z.string().min(1).max(128),
   description: z.string().max(4096).optional(),
-  fileName: z.string().min(1).max(256),
-  fileSize: z.number().int().nonnegative(),
+  fileName: z.string().min(1).max(256).optional(),
+  fileSize: z.number().int().nonnegative().optional(),
   sort: z.number().int(),
   isUse: z.boolean().default(true),
 });

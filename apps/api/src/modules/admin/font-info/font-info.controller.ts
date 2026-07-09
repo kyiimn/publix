@@ -28,23 +28,42 @@ export class FontInfoController {
     }
   };
 
+  /**
+   * Create a font-info record.
+   * Accepts either JSON body (metadata-only) or multipart form (with font file).
+   */
   create = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     try {
       const { companyUid } = requireUser(req);
+
+      // When multer processes a multipart request, text fields land in req.body
+      // and the file is in req.file. We parse metadata from the text fields.
       const dto = createFontInfoSchema.parse(req.body);
-      const fontInfo = await this._service.create(companyUid, dto);
+      const file = req.file
+        ? { buffer: req.file.buffer, originalName: req.file.originalname }
+        : undefined;
+
+      const fontInfo = await this._service.create(companyUid, dto, file);
       res.status(201).json({ ok: true, data: fontInfo });
     } catch (error) {
       next(error);
     }
   };
 
+  /**
+   * Update a font-info record.
+   * Accepts either JSON body (metadata-only) or multipart form (with font file).
+   */
   update = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     try {
       const { companyUid } = requireUser(req);
       const { uid } = uidParamSchema.parse(req.params);
       const dto = updateFontInfoSchema.parse(req.body);
-      const fontInfo = await this._service.update(companyUid, uid, dto);
+      const file = req.file
+        ? { buffer: req.file.buffer, originalName: req.file.originalname }
+        : undefined;
+
+      const fontInfo = await this._service.update(companyUid, uid, dto, file);
       res.status(200).json({ ok: true, data: fontInfo });
     } catch (error) {
       next(error);
@@ -57,6 +76,29 @@ export class FontInfoController {
       const { uid } = uidParamSchema.parse(req.params);
       await this._service.delete(companyUid, uid);
       res.status(204).send();
+    } catch (error) {
+      next(error);
+    }
+  };
+
+  /**
+   * Download a font file by uid.
+   * Returns the raw font file with appropriate Content-Type and Content-Disposition headers.
+   */
+  download = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+    try {
+      const { companyUid } = requireUser(req);
+      const { uid } = uidParamSchema.parse(req.params);
+
+      const fontInfo = await this._service.getByUid(companyUid, uid);
+      const filePath = await this._service.getFilePath(companyUid, uid);
+
+      // Determine content type from extension
+      const ext = fontInfo.fileName.toLowerCase().endsWith(".otf") ? "font/otf" : "font/ttf";
+
+      res.setHeader("Content-Type", ext);
+      res.setHeader("Content-Disposition", `attachment; filename="${fontInfo.fileName}"`);
+      res.sendFile(filePath);
     } catch (error) {
       next(error);
     }
