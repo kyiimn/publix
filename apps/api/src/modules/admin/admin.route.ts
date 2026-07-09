@@ -1,6 +1,6 @@
 import { Router } from "express";
 import { authenticate } from "@/modules/auth/auth.route";
-import { requireCompanyScope } from "./admin.middleware";
+import { requireCompanyScope, requireAdmin } from "./admin.middleware";
 import deptRouter from "./dept/dept.route";
 import userRouter from "./user/user.route";
 import mediaRouter from "./media/media.route";
@@ -17,6 +17,7 @@ import colorInfoRouter from "./color-info/color-info.route";
 
 const router = Router();
 router.use(authenticate);
+router.use(requireAdmin);
 
 // Company-scoped: companyUid from JWT (req.user.companyUid)
 router.use("/dept", requireCompanyScope, deptRouter);
