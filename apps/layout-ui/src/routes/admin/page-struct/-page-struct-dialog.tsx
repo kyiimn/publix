@@ -33,6 +33,44 @@ import {
   SelectValue,
 } from '@/components/ui/select';
 
+const PAPER_SIZE_PRESETS = [
+  ['Broadsheet', 391, 545],
+  ['Berliner', 323, 470],
+  ['Tabloid', 254, 374],
+  ['Letter', 216, 279],
+  ['Legal', 216, 356],
+  ['A0', 841, 1189],
+  ['A1', 594, 841],
+  ['A2', 420, 594],
+  ['A3', 297, 420],
+  ['A4', 210, 297],
+  ['B0', 1030, 1456],
+  ['B1', 729, 1030],
+  ['B2', 515, 729],
+  ['B3', 364, 515],
+  ['B4', 258, 364],
+] as const;
+
+const CUSTOM_PRESET_VALUE = '__custom__';
+
+/**
+ * 폭/높이에 일치하는 프리셋 이름을 찾습니다.
+ * 일치하는 프리셋이 없으면 {@link CUSTOM_PRESET_VALUE}를 반환합니다.
+ *
+ * @param width - 폭(mm)
+ * @param height - 높이(mm)
+ * @returns 프리셋 이름 또는 {@link CUSTOM_PRESET_VALUE}
+ * @throws 이 함수는 예외를 발생시키지 않습니다.
+ *
+ * @example
+ * findPresetName(210, 297); // 'A4'
+ * findPresetName(100, 100); // '__custom__'
+ */
+function findPresetName(width: number, height: number): string {
+  const match = PAPER_SIZE_PRESETS.find(([, w, h]) => w === width && h === height);
+  return match ? match[0] : CUSTOM_PRESET_VALUE;
+}
+
 const pageStructFormSchema = z.object({
   mediaUid: z.string().uuid('매체를 선택하세요'),
   name: z.string().min(1, '지면구조명을 입력하세요').max(128, '지면구조명은 128자 이하여야 합니다'),
@@ -72,11 +110,12 @@ export function PageStructDialog({
     paddingBottom: 0,
     paddingLeft: 0,
     paddingRight: 0,
-    height: 1,
-    width: 1,
+    height: 545,
+    width: 391,
     sort: 0,
     isUse: true,
   });
+  const [preset, setPreset] = React.useState<string>('Broadsheet');
   const [medias, setMedias] = React.useState<MediaResponse[]>([]);
   const [fieldErrors, setFieldErrors] = React.useState<Record<string, string[]>>({});
   const [error, setError] = React.useState<string | null>(null);
@@ -120,6 +159,7 @@ export function PageStructDialog({
               sort: fresh.sort,
               isUse: fresh.isUse,
             });
+            setPreset(findPresetName(fresh.width, fresh.height));
           }
         } catch (err) {
           setError(getErrorMessage(err));
@@ -135,11 +175,12 @@ export function PageStructDialog({
         paddingBottom: 0,
         paddingLeft: 0,
         paddingRight: 0,
-        height: 1,
-        width: 1,
+        height: 545,
+        width: 391,
         sort: 0,
         isUse: true,
       });
+      setPreset('Broadsheet');
     }
     setFieldErrors({});
     setError(null);
@@ -281,15 +322,57 @@ export function PageStructDialog({
                     <p className="text-sm text-destructive">{fieldErrors.name.join(', ')}</p>
                   )}
                 </div>
+                <div className="grid gap-2">
+                  <Label htmlFor="preset">용지 규격</Label>
+                  <Select
+                    value={preset}
+                    onValueChange={(val) => {
+                      const selected = val ?? CUSTOM_PRESET_VALUE;
+                      setPreset(selected);
+                      if (selected !== CUSTOM_PRESET_VALUE) {
+                        const match = PAPER_SIZE_PRESETS.find(([name]) => name === selected);
+                        if (match) {
+                          const [, w, h] = match;
+                          setForm((prev) => ({ ...prev, width: w, height: h }));
+                        }
+                      }
+                    }}
+                  >
+                    <SelectTrigger id="preset" className="w-full">
+                      <SelectValue placeholder="용지 규격을 선택하세요">
+                        {preset === CUSTOM_PRESET_VALUE
+                          ? '사용자 정의'
+                          : (() => {
+                              const match = PAPER_SIZE_PRESETS.find(([name]) => name === preset);
+                              return match ? `${match[0]} (${match[1]}×${match[2]})` : '용지 규격을 선택하세요';
+                            })()}
+                      </SelectValue>
+                    </SelectTrigger>
+                    <SelectContent>
+                      {PAPER_SIZE_PRESETS.map(([name, w, h]) => (
+                        <SelectItem key={name} value={name}>
+                          {name} ({w}×{h})
+                        </SelectItem>
+                      ))}
+                      <SelectItem value={CUSTOM_PRESET_VALUE}>사용자 정의</SelectItem>
+                    </SelectContent>
+                  </Select>
+                </div>
                 <div className="grid grid-cols-2 gap-4">
                   <div className="grid gap-2">
-                    <Label htmlFor="width">폭(width) <span className="text-destructive">*</span></Label>
+                    <Label htmlFor="width">폭(mm) <span className="text-destructive">*</span></Label>
                     <Input
                       id="width"
                       type="number"
                       min={1}
                       value={form.width}
-                      onChange={(e) => setForm((prev) => ({ ...prev, width: Number(e.target.value) }))}
+                      onChange={(e) => {
+                        const w = Number(e.target.value);
+                        setForm((prev) => {
+                          setPreset(findPresetName(w, prev.height));
+                          return { ...prev, width: w };
+                        });
+                      }}
                       placeholder="1"
                     />
                     {fieldErrors.width && (
@@ -297,13 +380,19 @@ export function PageStructDialog({
                     )}
                   </div>
                   <div className="grid gap-2">
-                    <Label htmlFor="height">높이(height) <span className="text-destructive">*</span></Label>
+                    <Label htmlFor="height">높이(mm) <span className="text-destructive">*</span></Label>
                     <Input
                       id="height"
                       type="number"
                       min={1}
                       value={form.height}
-                      onChange={(e) => setForm((prev) => ({ ...prev, height: Number(e.target.value) }))}
+                      onChange={(e) => {
+                        const h = Number(e.target.value);
+                        setForm((prev) => {
+                          setPreset(findPresetName(prev.width, h));
+                          return { ...prev, height: h };
+                        });
+                      }}
                       placeholder="1"
                     />
                     {fieldErrors.height && (
@@ -339,7 +428,7 @@ export function PageStructDialog({
 
               {/* 오른쪽 열: 여백 비주얼 */}
               <div className="flex flex-col gap-2">
-                <Label className="text-sm font-medium">여백</Label>
+                <Label className="text-sm font-medium">여백(mm)</Label>
                 <PaddingVisualizer
                   paddingTop={form.paddingTop}
                   paddingBottom={form.paddingBottom}

@@ -118,7 +118,7 @@ export function PaddingVisualizer({
     <div className="flex flex-col items-center gap-3">
       {/* Top padding input */}
       <div className="flex flex-col items-center gap-1">
-        <Label htmlFor="paddingTop" className="text-xs text-muted-foreground">상</Label>
+        <Label htmlFor="paddingTop" className="text-xs text-muted-foreground">상단</Label>
         <Input
           id="paddingTop"
           type="number"
@@ -136,7 +136,7 @@ export function PaddingVisualizer({
       {/* Middle row: left input + box + right input */}
       <div className="flex items-center gap-2">
         <div className="flex flex-col items-center gap-1">
-          <Label htmlFor="paddingLeft" className="text-xs text-muted-foreground">왼</Label>
+          <Label htmlFor="paddingLeft" className="text-xs text-muted-foreground">좌측</Label>
           <Input
             id="paddingLeft"
             type="number"
@@ -193,11 +193,17 @@ export function PaddingVisualizer({
               width: `${contentWidthPct}%`,
               height: `${contentHeightPct}%`,
             }}
-          />
+          >
+            {contentWidthPct > 15 && contentHeightPct > 15 && (
+              <span className="absolute inset-0 flex items-center justify-center text-[10px] leading-none text-muted-foreground select-none">
+                {Math.max(0, safeWidth - paddingLeft - paddingRight)}×{Math.max(0, safeHeight - paddingTop - paddingBottom)}mm
+              </span>
+            )}
+          </div>
         </div>
 
         <div className="flex flex-col items-center gap-1">
-          <Label htmlFor="paddingRight" className="text-xs text-muted-foreground">오른</Label>
+          <Label htmlFor="paddingRight" className="text-xs text-muted-foreground">우측</Label>
           <Input
             id="paddingRight"
             type="number"
@@ -215,7 +221,7 @@ export function PaddingVisualizer({
 
       {/* Bottom padding input */}
       <div className="flex flex-col items-center gap-1">
-        <Label htmlFor="paddingBottom" className="text-xs text-muted-foreground">하</Label>
+        <Label htmlFor="paddingBottom" className="text-xs text-muted-foreground">하단</Label>
         <Input
           id="paddingBottom"
           type="number"
