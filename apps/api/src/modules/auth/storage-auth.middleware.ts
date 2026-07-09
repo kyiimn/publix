@@ -1,6 +1,7 @@
 import { Request, Response, NextFunction } from "express";
 import { AuthService } from "./auth.service";
 import { AuthUserEntity } from "./auth.types";
+import { AUTH_CODES } from "./auth-codes";
 
 /**
  * Creates middleware that authenticates storage file requests.
@@ -46,7 +47,7 @@ export const createStorageAuth = (authService: AuthService) => {
     }
 
     if (!user) {
-      res.status(401).json({ ok: false, message: "Unauthorized" });
+      res.status(401).json({ ok: false, message: "Authentication required", code: AUTH_CODES.AUTH_REQUIRED });
       return;
     }
 

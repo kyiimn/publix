@@ -1,6 +1,8 @@
 import * as bcrypt from "bcrypt";
 import { SignJWT, jwtVerify } from "jose";
 import { prisma } from "@/lib/db";
+import { HttpError } from "@/lib/http-error";
+import { AUTH_CODES } from "./auth-codes";
 import type { AuthUserEntity, TokenPair } from "./auth.types";
 import type { LoginRequest } from "@paper-gen/dto";
 
@@ -41,13 +43,13 @@ export class AuthService {
         userRoles: { include: { media: { include: { company: { include: { companyRoles: true } } } } } },
       },
     });
-    if (!user) throw new Error("Invalid credentials");
+    if (!user) throw new HttpError(401, "Invalid credentials", AUTH_CODES.INVALID_CREDENTIALS);
 
     const valid = await bcrypt.compare(dto.password, user.password);
-    if (!valid) throw new Error("Invalid credentials");
+    if (!valid) throw new HttpError(401, "Invalid credentials", AUTH_CODES.INVALID_CREDENTIALS);
 
     const role = user.userRoles[0];
-    if (!role) throw new Error("User has no role assigned");
+    if (!role) throw new HttpError(401, "User has no role assigned", AUTH_CODES.NO_ROLE);
 
     this._assertActive(role);
 
@@ -75,13 +77,13 @@ export class AuthService {
   async refresh(token: string): Promise<TokenPair> {
     const record = await prisma.userToken.findUnique({ where: { refreshToken: token } });
     if (!record || record.expiresAt < new Date()) {
-      throw new Error("Invalid or expired refresh token");
+      throw new HttpError(401, "Invalid or expired refresh token", AUTH_CODES.TOKEN_EXPIRED);
     }
 
     try {
       await jwtVerify(token, REFRESH_SECRET);
     } catch {
-      throw new Error("Invalid refresh token");
+      throw new HttpError(401, "Invalid refresh token", AUTH_CODES.INVALID_TOKEN);
     }
 
     // Invalidate the old refresh token immediately to prevent reuse
@@ -94,10 +96,10 @@ export class AuthService {
         userRoles: { include: { media: { include: { company: { include: { companyRoles: true } } } } } },
       },
     });
-    if (!user) throw new Error("User not found");
+    if (!user) throw new HttpError(401, "User not found", AUTH_CODES.USER_NOT_FOUND);
 
     const role = user.userRoles[0];
-    if (!role) throw new Error("User has no role assigned");
+    if (!role) throw new HttpError(401, "User has no role assigned", AUTH_CODES.NO_ROLE);
 
     this._assertActive(role);
 
@@ -133,7 +135,7 @@ export class AuthService {
   async verifyAccessToken(token: string): Promise<AuthUserEntity> {
     const { payload } = await jwtVerify(token, ACCESS_SECRET);
     const userId = payload.sub;
-    if (!userId) throw new Error("Invalid token payload");
+    if (!userId) throw new HttpError(401, "Invalid token payload", AUTH_CODES.INVALID_TOKEN_PAYLOAD);
 
     const user = await prisma.userInfo.findUnique({
       where: { uid: userId },
@@ -143,10 +145,10 @@ export class AuthService {
         userRoles: { include: { media: { include: { company: { include: { companyRoles: true } } } } } },
       },
     });
-    if (!user) throw new Error("User not found");
+    if (!user) throw new HttpError(401, "User not found", AUTH_CODES.USER_NOT_FOUND);
 
     const role = user.userRoles[0];
-    if (!role) throw new Error("User has no role assigned");
+    if (!role) throw new HttpError(401, "User has no role assigned", AUTH_CODES.NO_ROLE);
 
     this._assertActive(role);
 
@@ -169,10 +171,10 @@ export class AuthService {
   // ── Private helpers ─────────────────────────────────────────────────
 
   private _assertActive(role: { isUse: boolean; mediaUid: string | null; media: { company: { companyRoles: { isUse: boolean }[] } } | null }): void {
-    if (!role.isUse) throw new Error("User account is disabled");
+    if (!role.isUse) throw new HttpError(401, "User account is disabled", AUTH_CODES.USER_DISABLED);
     if (role.mediaUid !== null && role.media) {
       const companyRole = role.media.company.companyRoles[0];
-      if (companyRole && !companyRole.isUse) throw new Error("Company account is disabled");
+      if (companyRole && !companyRole.isUse) throw new HttpError(401, "Company account is disabled", AUTH_CODES.COMPANY_DISABLED);
     }
   }
 

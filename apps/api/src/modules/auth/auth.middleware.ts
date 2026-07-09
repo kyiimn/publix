@@ -1,5 +1,6 @@
 import { Request, Response, NextFunction } from "express";
 import { AuthService } from "./auth.service";
+import { AUTH_CODES } from "./auth-codes";
 
 /**
  * Creates an Express middleware that validates a Bearer access token.
@@ -14,15 +15,17 @@ export const createAuthenticate = (authService: AuthService) => {
   ): Promise<void> => {
     const header = req.headers.authorization;
     if (!header?.startsWith("Bearer ")) {
-      res.status(401).json({ ok: false, message: "Unauthorized" });
+      res.status(401).json({ ok: false, message: "Unauthorized", code: AUTH_CODES.UNAUTHORIZED });
       return;
     }
     try {
       const token = header.slice(7);
       req.user = await authService.verifyAccessToken(token);
       next();
-    } catch {
-      res.status(401).json({ ok: false, message: "Invalid or expired token" });
+    } catch (err) {
+      const message = err instanceof Error ? err.message : "Invalid or expired token";
+      const code = err instanceof Error && "code" in err && typeof err.code === "string" ? err.code : AUTH_CODES.INVALID_TOKEN;
+      res.status(401).json({ ok: false, message, code });
     }
   };
 };

@@ -2,6 +2,7 @@ import type { Request } from "express";
 import type { AuthUserEntity } from "@/modules/auth/auth.types";
 import type { CompanyInfo } from "@/generated/client";
 import { HttpError } from "./http-error";
+import { AUTH_CODES } from "@/modules/auth/auth-codes";
 
 type MediaInfoWithCompany = import("@/generated/client").MediaInfo & {
   company: { name: string };
@@ -15,7 +16,7 @@ type MediaInfoWithCompany = import("@/generated/client").MediaInfo & {
  */
 export const requireUser = (req: Request): AuthUserEntity => {
   if (!req.user) {
-    throw new HttpError(401, "Authentication required", "AUTH_REQUIRED");
+    throw new HttpError(401, "Authentication required", AUTH_CODES.AUTH_REQUIRED);
   }
   return req.user;
 };

@@ -2,6 +2,7 @@ import { Request, Response, NextFunction } from "express";
 import { AuthService } from "./auth.service";
 import { loginSchema, refreshSchema } from "@paper-gen/dto";
 import { requireUser } from "@/lib/request-guards";
+import { AUTH_CODES } from "./auth-codes";
 
 const REFRESH_COOKIE_MAX_AGE = Number(process.env.JWT_REFRESH_EXPIRE ?? 1209600) * 1000;
 const STORAGE_COOKIE_MAX_AGE = 7 * 24 * 60 * 60 * 1000;
@@ -45,7 +46,7 @@ export class AuthController {
         ?? refreshSchema.parse(req.body).refreshToken;
 
       if (!refreshToken) {
-        res.status(401).json({ ok: false, message: "Refresh token required" });
+        res.status(401).json({ ok: false, message: "Refresh token required", code: AUTH_CODES.REFRESH_TOKEN_REQUIRED });
         return;
       }
 
@@ -77,7 +78,7 @@ export class AuthController {
 
   me = (req: Request, res: Response): void => {
     if (!req.user) {
-      res.status(401).json({ ok: false, message: "Unauthorized" });
+      res.status(401).json({ ok: false, message: "Unauthorized", code: AUTH_CODES.UNAUTHORIZED });
       return;
     }
     res.status(200).json({ ok: true, data: req.user });
