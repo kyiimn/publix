@@ -157,6 +157,30 @@ export class FontInfoService {
   };
 
   /**
+   * Return the font file buffer and its MIME type for preview/download.
+   *
+   * @param companyUid - Company that owns the font
+   * @param uid        - Font-info uid
+   * @returns Object with buffer, mimeType, and fileName
+   */
+  getFile = async (
+    companyUid: string,
+    uid: string,
+  ): Promise<{ buffer: Buffer; mimeType: string; fileName: string }> => {
+    const fontInfo = await this.getByUid(companyUid, uid);
+    const relativePath = `font/${companyUid}/${uid}.${fontInfo.extension}`;
+    const buffer = await storage.read(relativePath);
+
+    const mimeMap: Record<string, string> = {
+      ttf: "font/ttf",
+      otf: "font/otf",
+    };
+    const mimeType = mimeMap[fontInfo.extension.toLowerCase()] ?? "application/octet-stream";
+
+    return { buffer, mimeType, fileName: fontInfo.fileName };
+  };
+
+  /**
    * Delete a font-info record and its associated font file from storage.
    *
    * @param companyUid - Company that owns the font

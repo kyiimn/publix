@@ -6,6 +6,8 @@ import { allowIP } from "@/middlewares/ip-filter.middleware";
 import authRouter from "@/modules/auth/auth.route";
 import systemRouter from "@/modules/system/system.route";
 import adminRouter from "@/modules/admin/admin.route";
+import storageRouter from "@/lib/storage/storage.route";
+import { authenticate } from "@/modules/auth/auth.route";
 
 const logger = createLogger("app");
 const app: Application = express();
@@ -36,6 +38,7 @@ if (TRUST_PROXY_RAW) {
 app.use("/auth", authRouter);
 app.use("/system", allowIP(ADMIN_ALLOWED_IPS), systemRouter);
 app.use("/admin", allowIP(ADMIN_ALLOWED_IPS), adminRouter);
+app.use("/storage", authenticate, storageRouter);
 
 app.get("/ping", (_req: Request, res: Response) => {
   res.status(200).send("pong");

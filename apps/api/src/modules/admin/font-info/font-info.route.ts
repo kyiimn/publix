@@ -6,18 +6,9 @@ import { FontInfoController } from "./font-info.controller";
 const service = new FontInfoService();
 const controller = new FontInfoController(service);
 
-/**
- * Multer configuration for font file uploads.
- * Uses memory storage so the file buffer is available in req.file.buffer
- * for immediate persistence via the storage module.
- *
- * @example
- * // Single font file upload (max 50 MB — font files can be large)
- * upload.single("file")
- */
 const upload = multer({
   storage: multer.memoryStorage(),
-  limits: { fileSize: 50 * 1024 * 1024 }, // 50 MB
+  limits: { fileSize: 50 * 1024 * 1024 },
 });
 
 const router = Router({ mergeParams: true });
@@ -25,7 +16,7 @@ const router = Router({ mergeParams: true });
 router.get("/", controller.getAll);
 router.get("/:uid", controller.getByUid);
 router.post("/", upload.single("file"), controller.create);
-router.patch("/:uid", controller.update);
+router.patch("/:uid", upload.single("file"), controller.update);
 router.delete("/:uid", controller.delete);
 
 export default router;
