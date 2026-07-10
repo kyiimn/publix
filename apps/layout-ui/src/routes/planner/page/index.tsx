@@ -8,6 +8,7 @@ import type { PageResponse, PageListResponse, MediaResponse, MediaListResponse }
 import { fetchApi, ApiError, buildQueryString } from '@/lib/api';
 import { DataTable } from '@/components/data-table/data-table';
 import { Input } from '@/components/ui/input';
+import { useDebouncedSearch } from '@/hooks/use-debounced-search';
 import { Button } from '@/components/ui/button';
 import { Plus } from 'lucide-react';
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
@@ -47,7 +48,6 @@ function PagePage(): React.ReactElement {
   });
   const [error, setError] = React.useState<string | null>(null);
   const [sorting, setSorting] = React.useState<SortingState>([{ id: 'sort', desc: false }]);
-  const [inputValue, setInputValue] = React.useState(search);
   const [dialogOpen, setDialogOpen] = React.useState(false);
   const [editPage, setEditPage] = React.useState<PageResponse | undefined>(undefined);
 
@@ -67,22 +67,15 @@ function PagePage(): React.ReactElement {
     return () => { cancelled = true; };
   }, []);
 
-  // Sync local input when URL search param changes
-  React.useEffect(() => {
-    setInputValue(search);
-  }, [search]);
-
-  // Debounce: update URL search param 1 second after input stops
-  React.useEffect(() => {
-    const timer = setTimeout(() => {
+  const { inputValue, setInputValue } = useDebouncedSearch({
+    value: search,
+    onDebouncedChange: (debouncedValue) => {
       void navigate({
         to: '/planner/page',
-        search: { mediaUid, search: inputValue, page: 1, limit, isUse },
+        search: { mediaUid, search: debouncedValue, page: 1, limit, isUse },
       });
-    }, 1000);
-
-    return () => clearTimeout(timer);
-  }, [inputValue]); // eslint-disable-line react-hooks/exhaustive-deps
+    },
+  });
 
   const isUseApiParam = isUse === 'all' ? undefined : isUse === 'active';
 

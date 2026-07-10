@@ -8,6 +8,7 @@ import type { HolidayResponse, HolidayListResponse, MediaResponse, MediaListResp
 import { fetchApi, ApiError, buildQueryString } from '@/lib/api';
 import { DataTable } from '@/components/data-table/data-table';
 import { Input } from '@/components/ui/input';
+import { useDebouncedSearch } from '@/hooks/use-debounced-search';
 import { Button } from '@/components/ui/button';
 import { Plus } from 'lucide-react';
 import {
@@ -44,7 +45,6 @@ function HolidayPage(): React.ReactElement {
   });
   const [error, setError] = React.useState<string | null>(null);
   const [sorting, setSorting] = React.useState<SortingState>([{ id: 'year', desc: false }]);
-  const [inputValue, setInputValue] = React.useState(search);
   const [dialogOpen, setDialogOpen] = React.useState(false);
   const [editHoliday, setEditHoliday] = React.useState<HolidayResponse | undefined>(undefined);
 
@@ -64,22 +64,15 @@ function HolidayPage(): React.ReactElement {
     return () => { cancelled = true; };
   }, []);
 
-  // Sync local input when URL search param changes
-  React.useEffect(() => {
-    setInputValue(search);
-  }, [search]);
-
-  // Debounce: update URL search param 1 second after input stops
-  React.useEffect(() => {
-    const timer = setTimeout(() => {
+  const { inputValue, setInputValue } = useDebouncedSearch({
+    value: search,
+    onDebouncedChange: (debouncedValue) => {
       void navigate({
         to: '/planner/holiday',
-        search: { mediaUid, year, search: inputValue, page: 1, limit },
+        search: { mediaUid, year, search: debouncedValue, page: 1, limit },
       });
-    }, 1000);
-
-    return () => clearTimeout(timer);
-  }, [inputValue]); // eslint-disable-line react-hooks/exhaustive-deps
+    },
+  });
 
   const refreshData = React.useCallback(async (): Promise<void> => {
     try {

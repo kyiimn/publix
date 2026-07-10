@@ -18,7 +18,7 @@ import {
 import { TooltipProvider } from '@/components/ui/tooltip';
 import { Separator } from '@/components/ui/separator';
 
-const LAYOUT_ITEMS = [
+const CODE_ITEMS = [
   { label: '면정보' as const, icon: FileText, to: '/planner/page' as const },
   { label: '휴간일' as const, icon: CalendarOff, to: '/planner/holiday' as const },
 ];
@@ -73,10 +73,10 @@ function PlannerAppShell({ children }: PlannerAppShellProps): React.ReactElement
         </SidebarHeader>
         <SidebarContent>
           <SidebarGroup>
-            <SidebarGroupLabel>조판</SidebarGroupLabel>
+            <SidebarGroupLabel>코드</SidebarGroupLabel>
             <SidebarGroupContent>
               <SidebarMenu className="space-y-2">
-                {LAYOUT_ITEMS.map((item) => (
+                {CODE_ITEMS.map((item) => (
                   <SidebarMenuItem key={item.label}>
                     <SidebarMenuButton
                       render={<Link to={item.to as '/planner/holiday'} />}
