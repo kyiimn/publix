@@ -59,7 +59,7 @@ function MediaPage(): React.ReactElement {
     let cancelled = false;
     void (async () => {
       try {
-        const result = await fetchApi<CompanyListResponse>('/company?sortBy=name&sortOrder=asc');
+        const result = await fetchApi<CompanyListResponse>('/system/company?sortBy=name&sortOrder=asc');
         if (!cancelled && result) {
           setCompanies(result.items);
         }
@@ -100,7 +100,7 @@ function MediaPage(): React.ReactElement {
         search: search || undefined,
         isUse: isUseApiParam,
       });
-      const result = await fetchApi<MediaListResponse>(`/company/${companyUid}/media${qs}`);
+      const result = await fetchApi<MediaListResponse>(`/system/company/${companyUid}/media${qs}`);
       if (result) {
         setData(result);
       }
@@ -227,7 +227,7 @@ function MediaPage(): React.ReactElement {
         companyName={companies.find((c) => c.uid === companyUid)?.name ?? ''}
         media={editMedia}
         onLoadData={async (uid) => {
-          const result = await fetchApi<MediaResponse>(`/company/${companyUid}/media/${uid}`);
+          const result = await fetchApi<MediaResponse>(`/system/company/${companyUid}/media/${uid}`);
           if (!result) throw new Error('매체를 불러올 수 없습니다.');
           return result;
         }}
@@ -238,12 +238,12 @@ function MediaPage(): React.ReactElement {
           };
           try {
             if (isEdit && mediaUid) {
-              await fetchApi<MediaResponse>(`/company/${companyUid}/media/${mediaUid}`, {
+              await fetchApi<MediaResponse>(`/system/company/${companyUid}/media/${mediaUid}`, {
                 method: 'PATCH',
                 body: JSON.stringify(payload),
               });
             } else {
-              await fetchApi<MediaResponse>(`/company/${companyUid}/media`, {
+              await fetchApi<MediaResponse>(`/system/company/${companyUid}/media`, {
                 method: 'POST',
                 body: JSON.stringify(payload),
               });
@@ -259,7 +259,7 @@ function MediaPage(): React.ReactElement {
           }
         }}
         onDelete={async (mediaUid: string) => {
-          await fetchApi(`/company/${companyUid}/media/${mediaUid}`, { method: 'DELETE' });
+          await fetchApi(`/system/company/${companyUid}/media/${mediaUid}`, { method: 'DELETE' });
         }}
       />
     </div>

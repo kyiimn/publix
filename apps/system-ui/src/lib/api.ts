@@ -24,8 +24,6 @@ export const buildQueryString = (
   return qs ? `?${qs}` : '';
 };
 
-const API_PATH = '/system';
-
 /** Lazily read so vi.stubEnv can override at test time. */
 const getApiOrigin = (): string => import.meta.env.VITE_API_ORIGIN || '';
 
@@ -114,7 +112,7 @@ export const fetchApi = async <T>(
   endpoint: string,
   options?: RequestInit,
 ): Promise<T | undefined> => {
-  const url = `${getApiOrigin()}${API_PATH}${endpoint}`;
+  const url = `${getApiOrigin()}${endpoint}`;
   const response = await fetch(url, {
     ...options,
     headers: {

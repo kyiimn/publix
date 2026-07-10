@@ -68,7 +68,7 @@ function CompanyPage(): React.ReactElement {
         search: search || undefined,
         isUse: isUseApiParam,
       });
-      const result = await fetchApi<CompanyListResponse>(`/company${qs}`);
+      const result = await fetchApi<CompanyListResponse>(`/system/company${qs}`);
       if (result) {
         setData(result);
       }
@@ -161,19 +161,19 @@ function CompanyPage(): React.ReactElement {
         onSaved={refreshData}
         company={editCompany}
         onLoadData={async (uid) => {
-          const result = await fetchApi<CompanyResponse>(`/company/${uid}`);
+          const result = await fetchApi<CompanyResponse>(`/system/company/${uid}`);
           if (!result) throw new Error('업체를 불러올 수 없습니다.');
           return result;
         }}
         onSubmit={async (data: CompanyFormData, isEdit: boolean, companyUid?: string) => {
           try {
             if (isEdit && companyUid) {
-              await fetchApi<CompanyResponse>(`/company/${companyUid}`, {
+              await fetchApi<CompanyResponse>(`/system/company/${companyUid}`, {
                 method: 'PATCH',
                 body: JSON.stringify(data),
               });
             } else {
-              await fetchApi<CompanyResponse>('/company', {
+              await fetchApi<CompanyResponse>('/system/company', {
                 method: 'POST',
                 body: JSON.stringify(data),
               });
@@ -189,7 +189,7 @@ function CompanyPage(): React.ReactElement {
           }
         }}
         onDelete={async (companyUid: string) => {
-          await fetchApi(`/company/${companyUid}`, { method: 'DELETE' });
+          await fetchApi(`/system/company/${companyUid}`, { method: 'DELETE' });
         }}
       />
     </div>

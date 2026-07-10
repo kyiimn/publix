@@ -59,7 +59,7 @@ function DeptPage(): React.ReactElement {
     let cancelled = false;
     void (async () => {
       try {
-        const result = await fetchApi<CompanyListResponse>('/company?sortBy=name&sortOrder=asc');
+        const result = await fetchApi<CompanyListResponse>('/system/company?sortBy=name&sortOrder=asc');
         if (!cancelled && result) {
           setCompanies(result.items);
         }
@@ -100,7 +100,7 @@ function DeptPage(): React.ReactElement {
         search: search || undefined,
         isUse: isUseApiParam,
       });
-      const result = await fetchApi<DeptListResponse>(`/company/${companyUid}/dept${qs}`);
+      const result = await fetchApi<DeptListResponse>(`/system/company/${companyUid}/dept${qs}`);
       if (result) {
         setData(result);
       }
@@ -227,19 +227,19 @@ function DeptPage(): React.ReactElement {
         companyName={companies.find((c) => c.uid === companyUid)?.name ?? ''}
         dept={editDept}
         onLoadData={async (uid) => {
-          const result = await fetchApi<DeptResponse>(`/company/${companyUid}/dept/${uid}`);
+          const result = await fetchApi<DeptResponse>(`/system/company/${companyUid}/dept/${uid}`);
           if (!result) throw new Error('부서를 불러올 수 없습니다.');
           return result;
         }}
         onSubmit={async (data: DeptFormData, isEdit: boolean, deptUid?: string) => {
           try {
             if (isEdit && deptUid) {
-              await fetchApi<DeptResponse>(`/company/${companyUid}/dept/${deptUid}`, {
+              await fetchApi<DeptResponse>(`/system/company/${companyUid}/dept/${deptUid}`, {
                 method: 'PATCH',
                 body: JSON.stringify(data),
               });
             } else {
-              await fetchApi<DeptResponse>(`/company/${companyUid}/dept`, {
+              await fetchApi<DeptResponse>(`/system/company/${companyUid}/dept`, {
                 method: 'POST',
                 body: JSON.stringify(data),
               });
@@ -255,7 +255,7 @@ function DeptPage(): React.ReactElement {
           }
         }}
         onDelete={async (deptUid: string) => {
-          await fetchApi(`/company/${companyUid}/dept/${deptUid}`, { method: 'DELETE' });
+          await fetchApi(`/system/company/${companyUid}/dept/${deptUid}`, { method: 'DELETE' });
         }}
       />
     </div>

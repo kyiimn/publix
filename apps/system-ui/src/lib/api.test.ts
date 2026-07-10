@@ -21,7 +21,7 @@ describe('fetchApi', () => {
 
     vi.stubEnv('VITE_API_ORIGIN', '');
 
-    const result = await fetchApi<typeof responseData>('/users');
+    const result = await fetchApi<typeof responseData>('/system/users');
     expect(result).toEqual(responseData);
     expect(fetch).toHaveBeenCalledWith('/system/users', expect.objectContaining({
       headers: expect.objectContaining({ 'Content-Type': 'application/json' }),
@@ -31,7 +31,7 @@ describe('fetchApi', () => {
   it('returns undefined on 204 No Content', async () => {
     globalThis.fetch = vi.fn().mockResolvedValue(new Response(null, { status: 204 }));
 
-    const result = await fetchApi('/users/1', { method: 'DELETE' });
+    const result = await fetchApi('/system/users/1', { method: 'DELETE' });
     expect(result).toBeUndefined();
   });
 
@@ -49,7 +49,7 @@ describe('fetchApi', () => {
     );
 
     try {
-      await fetchApi('/users', { method: 'POST', body: '{}' });
+      await fetchApi('/system/users', { method: 'POST', body: '{}' });
       expect.unreachable('Should have thrown');
     } catch (error) {
       expect(error).toBeInstanceOf(ApiError);
@@ -69,7 +69,7 @@ describe('fetchApi', () => {
     );
 
     try {
-      await fetchApi('/users');
+      await fetchApi('/system/users');
       expect.unreachable('Should have thrown');
     } catch (error) {
       expect(error).toBeInstanceOf(ApiError);
@@ -88,7 +88,7 @@ describe('fetchApi', () => {
       }),
     );
 
-    await fetchApi('/health');
+    await fetchApi('/system/health');
     expect(fetch).toHaveBeenCalledWith(
       'http://localhost:3000/system/health',
       expect.objectContaining({
@@ -103,7 +103,7 @@ describe('fetchApi', () => {
       new Response(JSON.stringify(directData), { status: 200 }),
     );
 
-    const result = await fetchApi<{ message: string }>('/health');
+    const result = await fetchApi<{ message: string }>('/system/health');
     expect(result).toEqual(directData);
   });
 
@@ -113,7 +113,7 @@ describe('fetchApi', () => {
     );
 
     try {
-      await fetchApi('/users');
+      await fetchApi('/system/users');
       expect.unreachable('Should have thrown');
     } catch (error) {
       expect(error).toBeInstanceOf(ApiError);
@@ -132,7 +132,7 @@ describe('fetchApi', () => {
     );
 
     try {
-      await fetchApi('/users');
+      await fetchApi('/system/users');
       expect.unreachable('Should have thrown');
     } catch (error) {
       expect(error).toBeInstanceOf(ApiError);

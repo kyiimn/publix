@@ -70,7 +70,7 @@ function UserPage(): React.ReactElement {
     let cancelled = false;
     void (async () => {
       try {
-        const result = await fetchApi<CompanyListResponse>('/company?sortBy=name&sortOrder=asc');
+        const result = await fetchApi<CompanyListResponse>('/system/company?sortBy=name&sortOrder=asc');
         if (!cancelled && result) {
           setCompanies(result.items);
         }
@@ -94,7 +94,7 @@ function UserPage(): React.ReactElement {
     let cancelled = false;
     void (async () => {
       try {
-        const result = await fetchApi<DeptListResponse>(`/company/${companyUid}/dept?sortBy=sort&sortOrder=asc`);
+        const result = await fetchApi<DeptListResponse>(`/system/company/${companyUid}/dept?sortBy=sort&sortOrder=asc`);
         if (!cancelled && result) {
           setDepts(result.items);
         }
@@ -134,8 +134,8 @@ function UserPage(): React.ReactElement {
         role: roleApiParam,
       });
       const endpoint = deptUid
-        ? `/company/${companyUid}/user${qs}${qs ? '&' : '?'}deptUid=${deptUid}`
-        : `/company/${companyUid}/user${qs}`;
+        ? `/system/company/${companyUid}/user${qs}${qs ? '&' : '?'}deptUid=${deptUid}`
+        : `/system/company/${companyUid}/user${qs}`;
       const result = await fetchApi<UserListResponse>(endpoint);
       if (result) {
         setData(result);
@@ -298,21 +298,21 @@ function UserPage(): React.ReactElement {
         companyName={companies.find((c) => c.uid === companyUid)?.name ?? ''}
         user={editUser}
         onLoadData={async (uid) => {
-          const result = await fetchApi<UserResponse>(`/company/${companyUid}/user/${uid}`);
+          const result = await fetchApi<UserResponse>(`/system/company/${companyUid}/user/${uid}`);
           if (!result) throw new Error('사용자를 불러올 수 없습니다.');
           return result;
         }}
         onLoadDeptList={async () => {
-          const result = await fetchApi<DeptListResponse>(`/company/${companyUid}/dept?sortBy=sort&sortOrder=asc`);
+          const result = await fetchApi<DeptListResponse>(`/system/company/${companyUid}/dept?sortBy=sort&sortOrder=asc`);
           return result?.items ?? [];
         }}
         onLoadMediaList={async () => {
-          const result = await fetchApi<MediaListResponse>(`/company/${companyUid}/media?sortBy=mediaId&sortOrder=asc`);
+          const result = await fetchApi<MediaListResponse>(`/system/company/${companyUid}/media?sortBy=mediaId&sortOrder=asc`);
           return result?.items ?? [];
         }}
         onCheckLoginId={async (loginId: string) => {
           const result = await fetchApi<CheckLoginIdResponse>(
-            `/company/${companyUid}/user/check-loginId?loginId=${encodeURIComponent(loginId)}`,
+            `/system/company/${companyUid}/user/check-loginId?loginId=${encodeURIComponent(loginId)}`,
           );
           return result?.available ?? false;
         }}
@@ -331,13 +331,13 @@ function UserPage(): React.ReactElement {
               if (editData.isUse !== undefined) payload.isUse = editData.isUse;
               if (editData.mediaUid !== undefined) payload.mediaUid = editData.mediaUid ?? null;
 
-              await fetchApi<UserResponse>(`/company/${companyUid}/user/${userUid}`, {
+              await fetchApi<UserResponse>(`/system/company/${companyUid}/user/${userUid}`, {
                 method: 'PATCH',
                 body: JSON.stringify(payload),
               });
             } else {
               const createData = data as UserFormData;
-              await fetchApi<UserResponse>(`/company/${companyUid}/user`, {
+              await fetchApi<UserResponse>(`/system/company/${companyUid}/user`, {
                 method: 'POST',
                 body: JSON.stringify({
                   deptUid: createData.deptUid,
@@ -364,7 +364,7 @@ function UserPage(): React.ReactElement {
           }
         }}
         onDelete={async (userUid: string) => {
-          await fetchApi(`/company/${companyUid}/user/${userUid}`, { method: 'DELETE' });
+          await fetchApi(`/system/company/${companyUid}/user/${userUid}`, { method: 'DELETE' });
         }}
       />
     </div>
