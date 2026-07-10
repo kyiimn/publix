@@ -4,7 +4,8 @@ import type { OnChangeFn, SortingState } from '@tanstack/react-table';
 import { z } from 'zod';
 import { columns } from '@/components/page/columns';
 import { PageDialog, type PageFormData } from '@/components/page/page-dialog';
-import type { PageResponse, PageListResponse, MediaResponse, MediaListResponse } from '@paper-gen/dto';
+import type { PageResponse, PageListResponse, MediaListResponse } from '@paper-gen/dto';
+import { usePlannerMedia } from '@/contexts/planner-media-context';
 import { fetchApi, ApiError, buildQueryString } from '@/lib/api';
 import { DataTable } from '@/components/data-table/data-table';
 import { Input } from '@/components/ui/input';
@@ -12,18 +13,10 @@ import { useDebouncedSearch } from '@/hooks/use-debounced-search';
 import { Button } from '@/components/ui/button';
 import { Plus } from 'lucide-react';
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from '@/components/ui/select';
 
 type IsUseFilter = 'all' | 'active' | 'inactive';
 
 const pageSearchSchema = z.object({
-  mediaUid: z.string().default('').catch(''),
   search: z.string().default('').catch(''),
   page: z.coerce.number().int().min(1).default(1).catch(1),
   limit: z.coerce.number().int().min(1).max(100).default(20).catch(20),
@@ -36,10 +29,10 @@ export const Route = createFileRoute('/planner/page/')({
 });
 
 function PagePage(): React.ReactElement {
-  const { mediaUid, search, page, limit, isUse } = Route.useSearch();
+  const { search, page, limit, isUse } = Route.useSearch();
+  const { mediaUid } = usePlannerMedia();
   const navigate = useNavigate();
 
-  const [medias, setMedias] = React.useState<MediaResponse[]>([]);
   const [data, setData] = React.useState<PageListResponse>({
     items: [],
     total: 0,
@@ -51,28 +44,12 @@ function PagePage(): React.ReactElement {
   const [dialogOpen, setDialogOpen] = React.useState(false);
   const [editPage, setEditPage] = React.useState<PageResponse | undefined>(undefined);
 
-  // Fetch media list for selector
-  React.useEffect(() => {
-    let cancelled = false;
-    void (async () => {
-      try {
-        const result = await fetchApi<MediaListResponse>('/code/media?sortBy=mediaId&sortOrder=asc');
-        if (!cancelled && result) {
-          setMedias(result.items);
-        }
-      } catch {
-        setMedias([]);
-      }
-    })();
-    return () => { cancelled = true; };
-  }, []);
-
   const { inputValue, setInputValue } = useDebouncedSearch({
     value: search,
     onDebouncedChange: (debouncedValue) => {
       void navigate({
         to: '/planner/page',
-        search: { mediaUid, search: debouncedValue, page: 1, limit, isUse },
+        search: { search: debouncedValue, page: 1, limit, isUse },
       });
     },
   });
@@ -116,31 +93,24 @@ function PagePage(): React.ReactElement {
     const next = typeof updater === 'function' ? updater(page - 1) : updater;
     void navigate({
       to: '/planner/page',
-      search: { mediaUid, search, page: next + 1, limit, isUse },
+      search: { search, page: next + 1, limit, isUse },
     });
-  }, [page, mediaUid, search, limit, isUse, navigate]);
+  }, [page, search, limit, isUse, navigate]);
 
   const handlePageSizeChange: OnChangeFn<number> = React.useCallback((updater) => {
     const next = typeof updater === 'function' ? updater(limit) : updater;
     void navigate({
       to: '/planner/page',
-      search: { mediaUid, search, page: 1, limit: next, isUse },
+      search: { search, page: 1, limit: next, isUse },
     });
-  }, [mediaUid, search, limit, isUse, navigate]);
+  }, [search, limit, isUse, navigate]);
 
   const handleIsUseChange = React.useCallback((value: IsUseFilter) => {
     void navigate({
       to: '/planner/page',
-      search: { mediaUid, search, page: 1, limit, isUse: value },
+      search: { search, page: 1, limit, isUse: value },
     });
-  }, [mediaUid, search, limit, navigate]);
-
-  const handleMediaChange = React.useCallback((value: string | null) => {
-    void navigate({
-      to: '/planner/page',
-      search: { mediaUid: value ?? '', search, page: 1, limit, isUse },
-    });
-  }, [search, limit, isUse, navigate]);
+  }, [search, limit, navigate]);
 
   return (
     <div className="space-y-4">
@@ -165,21 +135,6 @@ function PagePage(): React.ReactElement {
         onRowDoubleClick={(p) => { setEditPage(p); setDialogOpen(true); }}
         toolbar={() => (
           <div className="flex items-center gap-2">
-            <Select value={mediaUid} onValueChange={handleMediaChange}>
-              <SelectTrigger className="w-[160px]">
-                <SelectValue placeholder="전체 매체">
-                  {mediaUid ? (medias.find((m) => m.uid === mediaUid)?.name ?? '전체 매체') : '전체 매체'}
-                </SelectValue>
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="">전체 매체</SelectItem>
-                {medias.map((media) => (
-                  <SelectItem key={media.uid} value={media.uid}>
-                    {media.name}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
             <Input
               placeholder="면명으로 검색..."
               value={inputValue}

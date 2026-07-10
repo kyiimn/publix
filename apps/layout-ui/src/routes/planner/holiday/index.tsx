@@ -4,7 +4,8 @@ import type { OnChangeFn, SortingState } from '@tanstack/react-table';
 import { z } from 'zod';
 import { columns } from '@/components/holiday/columns';
 import { HolidayDialog, type HolidayFormData } from '@/components/holiday/holiday-dialog';
-import type { HolidayResponse, HolidayListResponse, MediaResponse, MediaListResponse } from '@paper-gen/dto';
+import type { HolidayResponse, HolidayListResponse, MediaListResponse } from '@paper-gen/dto';
+import { usePlannerMedia } from '@/contexts/planner-media-context';
 import { fetchApi, ApiError, buildQueryString } from '@/lib/api';
 import { DataTable } from '@/components/data-table/data-table';
 import { Input } from '@/components/ui/input';
@@ -20,7 +21,6 @@ import {
 } from '@/components/ui/select';
 
 const holidaySearchSchema = z.object({
-  mediaUid: z.string().default('').catch(''),
   year: z.coerce.number().int().default(new Date().getFullYear()).catch(new Date().getFullYear()),
   search: z.string().default('').catch(''),
   page: z.coerce.number().int().min(1).default(1).catch(1),
@@ -33,10 +33,10 @@ export const Route = createFileRoute('/planner/holiday/')({
 });
 
 function HolidayPage(): React.ReactElement {
-  const { mediaUid, year, search, page, limit } = Route.useSearch();
+  const { year, search, page, limit } = Route.useSearch();
+  const { mediaUid } = usePlannerMedia();
   const navigate = useNavigate();
 
-  const [medias, setMedias] = React.useState<MediaResponse[]>([]);
   const [data, setData] = React.useState<HolidayListResponse>({
     items: [],
     total: 0,
@@ -48,28 +48,12 @@ function HolidayPage(): React.ReactElement {
   const [dialogOpen, setDialogOpen] = React.useState(false);
   const [editHoliday, setEditHoliday] = React.useState<HolidayResponse | undefined>(undefined);
 
-  // Fetch media list for selector
-  React.useEffect(() => {
-    let cancelled = false;
-    void (async () => {
-      try {
-        const result = await fetchApi<MediaListResponse>('/code/media?sortBy=mediaId&sortOrder=asc');
-        if (!cancelled && result) {
-          setMedias(result.items);
-        }
-      } catch {
-        setMedias([]);
-      }
-    })();
-    return () => { cancelled = true; };
-  }, []);
-
   const { inputValue, setInputValue } = useDebouncedSearch({
     value: search,
     onDebouncedChange: (debouncedValue) => {
       void navigate({
         to: '/planner/holiday',
-        search: { mediaUid, year, search: debouncedValue, page: 1, limit },
+        search: { year, search: debouncedValue, page: 1, limit },
       });
     },
   });
@@ -111,31 +95,24 @@ function HolidayPage(): React.ReactElement {
     const next = typeof updater === 'function' ? updater(page - 1) : updater;
     void navigate({
       to: '/planner/holiday',
-      search: { mediaUid, year, search, page: next + 1, limit },
+      search: { year, search, page: next + 1, limit },
     });
-  }, [page, mediaUid, year, search, limit, navigate]);
+  }, [page, year, search, limit, navigate]);
 
   const handlePageSizeChange: OnChangeFn<number> = React.useCallback((updater) => {
     const next = typeof updater === 'function' ? updater(limit) : updater;
     void navigate({
       to: '/planner/holiday',
-      search: { mediaUid, year, search, page: 1, limit: next },
-    });
-  }, [mediaUid, year, search, limit, navigate]);
-
-  const handleMediaChange = React.useCallback((value: string | null) => {
-    void navigate({
-      to: '/planner/holiday',
-      search: { mediaUid: value ?? '', year, search, page: 1, limit },
+      search: { year, search, page: 1, limit: next },
     });
   }, [year, search, limit, navigate]);
 
   const handleYearChange = React.useCallback((value: string | null) => {
     void navigate({
       to: '/planner/holiday',
-      search: { mediaUid, year: value ? Number(value) : undefined, search, page: 1, limit },
+      search: { year: value ? Number(value) : undefined, search, page: 1, limit },
     });
-  }, [mediaUid, search, limit, navigate]);
+  }, [search, limit, navigate]);
 
   const currentYear = new Date().getFullYear();
   const yearOptions = React.useMemo(() => {
@@ -169,21 +146,6 @@ function HolidayPage(): React.ReactElement {
         onRowDoubleClick={(h) => { setEditHoliday(h); setDialogOpen(true); }}
         toolbar={() => (
           <div className="flex items-center gap-2">
-            <Select value={mediaUid} onValueChange={handleMediaChange}>
-              <SelectTrigger className="w-[160px]">
-                <SelectValue placeholder="전체 매체">
-                  {mediaUid ? (medias.find((m) => m.uid === mediaUid)?.name ?? '전체 매체') : '전체 매체'}
-                </SelectValue>
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="">전체 매체</SelectItem>
-                {medias.map((media) => (
-                  <SelectItem key={media.uid} value={media.uid}>
-                    {media.name}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
             <Select value={String(year)} onValueChange={handleYearChange}>
               <SelectTrigger className="w-[100px]">
                 <SelectValue placeholder="연도" />

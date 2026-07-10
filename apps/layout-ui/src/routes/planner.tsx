@@ -16,7 +16,8 @@ import {
   SidebarInset,
 } from '@/components/ui/sidebar';
 import { TooltipProvider } from '@/components/ui/tooltip';
-import { Separator } from '@/components/ui/separator';
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
+import { PlannerMediaProvider, usePlannerMedia } from '@/contexts/planner-media-context';
 
 const PLAN_ITEMS = [
   { label: '일일계획' as const, icon: CalendarDays, to: '/planner/daily' as const },
@@ -46,13 +47,15 @@ export const Route = createFileRoute('/planner')({
 
 function PlannerLayout(): React.ReactElement {
   return (
-    <SidebarProvider>
-      <TooltipProvider>
-        <PlannerAppShell>
-          <Outlet />
-        </PlannerAppShell>
-      </TooltipProvider>
-    </SidebarProvider>
+    <PlannerMediaProvider>
+      <SidebarProvider>
+        <TooltipProvider>
+          <PlannerAppShell>
+            <Outlet />
+          </PlannerAppShell>
+        </TooltipProvider>
+      </SidebarProvider>
+    </PlannerMediaProvider>
   );
 }
 
@@ -62,6 +65,7 @@ interface PlannerAppShellProps {
 
 function PlannerAppShell({ children }: PlannerAppShellProps): React.ReactElement {
   const locationPath = useRouterState({ select: (s) => s.location.pathname });
+  const { mediaUid, setMediaUid, medias } = usePlannerMedia();
 
   return (
     <>
@@ -82,6 +86,25 @@ function PlannerAppShell({ children }: PlannerAppShellProps): React.ReactElement
           </SidebarMenu>
         </SidebarHeader>
         <SidebarContent>
+          <SidebarGroup>
+            <SidebarGroupContent>
+                <Select value={mediaUid} onValueChange={(v) => setMediaUid(v ?? '')}>
+                <SelectTrigger className="w-full bg-white">
+                  <SelectValue placeholder="전체 매체">
+                    {mediaUid ? (medias.find((m) => m.uid === mediaUid)?.name ?? '전체 매체') : '전체 매체'}
+                  </SelectValue>
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="">전체 매체</SelectItem>
+                  {medias.map((media) => (
+                    <SelectItem key={media.uid} value={media.uid}>
+                      {media.name}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </SidebarGroupContent>
+          </SidebarGroup>
           <SidebarGroup>
             <SidebarGroupLabel>지면계획</SidebarGroupLabel>
             <SidebarGroupContent>

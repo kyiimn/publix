@@ -53,6 +53,14 @@ Load root `RULES.md` before any task. Load only the needed anchor.
 | API contract compliance     | `../../RULES.md#contract-compliance`|
 | Env vars                    | `.env.example`                      |
 
+## STATE MANAGEMENT
+
+- **React Context** — planner-scoped shared state uses React Context (no Zustand, no Redux)
+- Context files live in `src/contexts/` (e.g. `planner-media-context.tsx`)
+- Each context exports a `Provider` component and a `useXxx` hook
+- Context providers are placed at the layout route level so all child routes can consume them
+- Example: `PlannerMediaProvider` in `planner.tsx` provides `mediaUid`, `setMediaUid`, and `medias` to all planner pages via `usePlannerMedia()`
+
 ## UI NOTES
 
 - **shadcn/ui** — this project uses shadcn/ui with Base UI (`@base-ui/react`) backend (same as system-ui)
