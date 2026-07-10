@@ -119,7 +119,7 @@ All `GET` list endpoints support pagination, sorting, and search via query param
 |---------------------------------|--------|--------------------------------------------------------|
 | `authenticate`                  | Auth   | Validates Bearer token, sets `req.user`                |
 | `storageAuth`                   | Storage| Validates Bearer header OR `access_token` cookie, sets `req.user` |
-| `requireCompanyScope`           | Admin  | Ensures `req.user.companyUid` exists (403 if missing)  |
+| `requireCompanyScope`           | Admin, Code | Ensures `req.user.companyUid` exists (403 if missing)  |
 | `allowIP(ADMIN_ALLOWED_IPS)`   | Admin/System | IP whitelist from `ADMIN_ALLOWED_IPS` env var          |
 | `validateSystemCompanyScope`    | System | Validates `:companyUid` param, sets `req.scopeCompany` |
 | `validateSystemMediaScope`      | System | Validates `:mediaUid` belongs to scoped company, sets `req.scopeMedia` |
@@ -1055,7 +1055,227 @@ Serves a stored file by type and uid. The `type` segment selects a resolver that
 |--------|-------------------------------------|-------------------------------------|
 | `font` | `FontInfoService.getFile()`         | `font/{companyUid}/{uid}.{ext}`    |
 
-> New file types can be added by registering a resolver in `RESOLVERS` inside `src/lib/storage/storage.route.ts`.
+> New file types can be added by registering a resolver in `RESOLVERS` inside `src/modules/storage/storage.controller.ts`.
+
+---
+
+## Code
+
+Base path: `/code`
+
+**Middleware chain:** `authenticate` → `requireCompanyScope`
+
+All code endpoints require a valid JWT with a `companyUid` claim. **No IP filter or admin privileges required** — any authenticated user belonging to a company can access these read-only endpoints.
+
+Company context comes from `req.user.companyUid` (JWT claim). Data is automatically scoped to the authenticated user's company.
+
+> **Read-only:** Only `GET` endpoints are available. No create, update, or delete operations.
+
+### Department (read-only)
+
+Base path: `/code/dept`
+
+Mirrors `/admin/dept` but is read-only. Query parameters and response shapes are identical to the admin counterpart. See the [Admin Department](#department) section for details.
+
+#### `GET /code/dept`
+
+List departments for the authenticated user's company.
+
+#### `GET /code/dept/:uid`
+
+Get a single department.
+
+---
+
+### User (read-only)
+
+Base path: `/code/user`
+
+Mirrors `/admin/user` but is read-only. Query parameters and response shapes are identical to the admin counterpart. See the [Admin User](#user) section for details.
+
+#### `GET /code/user`
+
+List users for the authenticated user's company.
+
+#### `GET /code/user/:uid`
+
+Get a single user.
+
+---
+
+### Media (read-only)
+
+Base path: `/code/media`
+
+Mirrors `/admin/media` but is read-only. Query parameters and response shapes are identical to the admin counterpart. See the [Admin Media](#media) section for details.
+
+#### `GET /code/media`
+
+List media for the authenticated user's company.
+
+#### `GET /code/media/:uid`
+
+Get a single media.
+
+---
+
+### Ad (read-only)
+
+Base path: `/code/ad`
+
+Mirrors `/admin/ad` but is read-only. Query parameters and response shapes are identical to the admin counterpart. See the [Admin Ad](#ad) section for details.
+
+#### `GET /code/ad`
+
+List ads for the authenticated user's company.
+
+#### `GET /code/ad/:uid`
+
+Get a single ad.
+
+---
+
+### Ad Region (read-only)
+
+Base path: `/code/ad-region`
+
+Mirrors `/admin/ad-region` but is read-only. Query parameters and response shapes are identical to the admin counterpart. See the [Admin Ad Region](#ad-region) section for details.
+
+#### `GET /code/ad-region`
+
+List ad regions for the authenticated user's company.
+
+#### `GET /code/ad-region/:uid`
+
+Get a single ad region.
+
+---
+
+### Region (read-only)
+
+Base path: `/code/region`
+
+Mirrors `/admin/region` but is read-only. Query parameters and response shapes are identical to the admin counterpart. See the [Admin Region](#region) section for details.
+
+#### `GET /code/region`
+
+List regions for the authenticated user's company.
+
+#### `GET /code/region/:uid`
+
+Get a single region.
+
+---
+
+### Page (read-only)
+
+Base path: `/code/page`
+
+Mirrors `/admin/page` but is read-only. Query parameters and response shapes are identical to the admin counterpart. See the [Admin Page](#page) section for details.
+
+#### `GET /code/page`
+
+List pages for the authenticated user's company.
+
+#### `GET /code/page/:uid`
+
+Get a single page.
+
+---
+
+### Edition (read-only)
+
+Base path: `/code/edition`
+
+Mirrors `/admin/edition` but is read-only. Query parameters and response shapes are identical to the admin counterpart. See the [Admin Edition](#edition) section for details.
+
+#### `GET /code/edition`
+
+List editions for the authenticated user's company.
+
+#### `GET /code/edition/:uid`
+
+Get a single edition.
+
+---
+
+### Section (read-only)
+
+Base path: `/code/section`
+
+Mirrors `/admin/section` but is read-only. Query parameters and response shapes are identical to the admin counterpart. See the [Admin Section](#section) section for details.
+
+#### `GET /code/section`
+
+List sections for the authenticated user's company.
+
+#### `GET /code/section/:uid`
+
+Get a single section.
+
+---
+
+### Page Struct (read-only)
+
+Base path: `/code/page-struct`
+
+Mirrors `/admin/page-struct` but is read-only. Query parameters and response shapes are identical to the admin counterpart. See the [Admin Page Struct](#page-struct) section for details.
+
+#### `GET /code/page-struct`
+
+List page structs for the authenticated user's company.
+
+#### `GET /code/page-struct/:uid`
+
+Get a single page struct.
+
+---
+
+### Holiday (read-only)
+
+Base path: `/code/holiday`
+
+Mirrors `/admin/holiday` but is read-only. Query parameters and response shapes are identical to the admin counterpart. See the [Admin Holiday](#holiday) section for details.
+
+#### `GET /code/holiday`
+
+List holidays for the authenticated user's company.
+
+#### `GET /code/holiday/:uid`
+
+Get a single holiday.
+
+---
+
+### Font Info (read-only)
+
+Base path: `/code/font-info`
+
+Mirrors `/admin/font-info` but is read-only. Query parameters and response shapes are identical to the admin counterpart. See the [Admin Font Info](#font-info) section for details.
+
+#### `GET /code/font-info`
+
+List font info entries for the authenticated user's company.
+
+#### `GET /code/font-info/:uid`
+
+Get a single font info entry.
+
+---
+
+### Color Info (read-only)
+
+Base path: `/code/color-info`
+
+Mirrors `/admin/color-info` but is read-only. Query parameters and response shapes are identical to the admin counterpart. See the [Admin Color Info](#color-info) section for details.
+
+#### `GET /code/color-info`
+
+List color info entries for the authenticated user's company.
+
+#### `GET /code/color-info/:uid`
+
+Get a single color info entry.
 
 ---
 
@@ -1465,3 +1685,29 @@ Scope resolution errors (middleware ordering issues):
 | 89 | `GET`    | `/system/company/:companyUid/media/:mediaUid`                 | IP only       | Company+Media   |
 | 90 | `PATCH`  | `/system/company/:companyUid/media/:mediaUid`                 | IP only       | Company+Media   |
 | 91 | `DELETE` | `/system/company/:companyUid/media/:mediaUid`                 | IP only       | Company+Media   |
+| 92 | `GET`    | `/code/dept`                                                  | Bearer token  | Company (JWT)   |
+| 93 | `GET`    | `/code/dept/:uid`                                             | Bearer token  | Company (JWT)   |
+| 94 | `GET`    | `/code/user`                                                  | Bearer token  | Company (JWT)   |
+| 95 | `GET`    | `/code/user/:uid`                                             | Bearer token  | Company (JWT)   |
+| 96 | `GET`    | `/code/media`                                                 | Bearer token  | Company (JWT)   |
+| 97 | `GET`    | `/code/media/:uid`                                            | Bearer token  | Company (JWT)   |
+| 98 | `GET`    | `/code/ad`                                                    | Bearer token  | Company (JWT)   |
+| 99 | `GET`    | `/code/ad/:uid`                                               | Bearer token  | Company (JWT)   |
+| 100 | `GET`   | `/code/ad-region`                                             | Bearer token  | Company (JWT)   |
+| 101 | `GET`   | `/code/ad-region/:uid`                                        | Bearer token  | Company (JWT)   |
+| 102 | `GET`   | `/code/region`                                                | Bearer token  | Company (JWT)   |
+| 103 | `GET`   | `/code/region/:uid`                                           | Bearer token  | Company (JWT)   |
+| 104 | `GET`   | `/code/page`                                                  | Bearer token  | Company (JWT)   |
+| 105 | `GET`   | `/code/page/:uid`                                             | Bearer token  | Company (JWT)   |
+| 106 | `GET`   | `/code/edition`                                               | Bearer token  | Company (JWT)   |
+| 107 | `GET`   | `/code/edition/:uid`                                          | Bearer token  | Company (JWT)   |
+| 108 | `GET`   | `/code/section`                                               | Bearer token  | Company (JWT)   |
+| 109 | `GET`   | `/code/section/:uid`                                          | Bearer token  | Company (JWT)   |
+| 110 | `GET`   | `/code/page-struct`                                           | Bearer token  | Company (JWT)   |
+| 111 | `GET`   | `/code/page-struct/:uid`                                      | Bearer token  | Company (JWT)   |
+| 112 | `GET`   | `/code/holiday`                                               | Bearer token  | Company (JWT)   |
+| 113 | `GET`   | `/code/holiday/:uid`                                          | Bearer token  | Company (JWT)   |
+| 114 | `GET`   | `/code/font-info`                                             | Bearer token  | Company (JWT)   |
+| 115 | `GET`   | `/code/font-info/:uid`                                        | Bearer token  | Company (JWT)   |
+| 116 | `GET`   | `/code/color-info`                                            | Bearer token  | Company (JWT)   |
+| 117 | `GET`   | `/code/color-info/:uid`                                       | Bearer token  | Company (JWT)   |

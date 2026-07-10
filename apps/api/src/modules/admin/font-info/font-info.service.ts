@@ -4,7 +4,7 @@ import { HttpError } from "@/lib/http-error";
 import { throwPrismaAsHttpError } from "@/lib/db-error";
 import { DEFAULT_LIMIT } from "@paper-gen/dto";
 import type { CreateFontInfoRequest, UpdateFontInfoRequest, FontInfoListQuery } from "@paper-gen/dto";
-import { storage, getExtension } from "@/lib/storage";
+import { storage, getExtension } from "@/modules/storage";
 
 const logger = createLogger("FontInfoService");
 

@@ -1,10 +1,8 @@
-import { Router, Request, Response, NextFunction } from "express";
-import { FontInfoService } from "@/modules/admin/font-info/font-info.service";
+import { Request, Response, NextFunction } from "express";
 import { uidParamSchema } from "@paper-gen/dto";
 import { requireUser } from "@/lib/request-guards";
 import { HttpError } from "@/lib/http-error";
-
-const fontInfoService = new FontInfoService();
+import { FontInfoService } from "@/modules/admin/font-info/font-info.service";
 
 /**
  * Supported storage file types and their resolver functions.
@@ -20,39 +18,37 @@ type FileResolver = (
   uid: string,
 ) => Promise<{ buffer: Buffer; mimeType: string; fileName: string }>;
 
-const RESOLVERS: Record<string, FileResolver> = {
-  font: (companyUid, uid) => fontInfoService.getFile(companyUid, uid),
-};
+export class StorageController {
+  private readonly _resolvers: Record<string, FileResolver>;
+  private readonly _validTypes: Set<string>;
 
-const VALID_TYPES = new Set(Object.keys(RESOLVERS));
+  constructor(fontInfoService: FontInfoService) {
+    this._resolvers = {
+      font: (companyUid, uid) => fontInfoService.getFile(companyUid, uid),
+    };
+    this._validTypes = new Set(Object.keys(this._resolvers));
+  }
 
-const router = Router({ mergeParams: true });
-
-/**
- * GET /storage/:type/:uid
- *
- * Serves a stored file. The `type` segment determines which resolver
- * looks up the file metadata, and `companyUid` always comes from the
- * authenticated user's JWT — callers cannot access files owned by
- * another company.
- *
- * @example
- * GET /storage/font/abc123  →  returns the font file for uid "abc123"
- */
-router.get(
-  "/:type/:uid",
-  async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+  /**
+   * GET /:type/:uid
+   *
+   * Serves a stored file. The `type` segment determines which resolver
+   * looks up the file metadata, and `companyUid` always comes from the
+   * authenticated user's JWT — callers cannot access files owned by
+   * another company.
+   */
+  getFile = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     try {
       const { companyUid } = requireUser(req);
       const type = req.params.type as string;
       const uidRaw = req.params.uid as string;
 
-      if (!VALID_TYPES.has(type)) {
+      if (!this._validTypes.has(type)) {
         throw new HttpError(400, `Unsupported storage type: ${type}`, "INVALID_STORAGE_TYPE");
       }
 
       const { uid } = uidParamSchema.parse({ uid: uidRaw });
-      const resolver = RESOLVERS[type]!;
+      const resolver = this._resolvers[type]!;
       const { buffer, mimeType, fileName } = await resolver(companyUid, uid);
 
       res.setHeader("Content-Type", mimeType);
@@ -62,7 +58,5 @@ router.get(
     } catch (error) {
       next(error);
     }
-  },
-);
-
-export default router;
+  };
+}

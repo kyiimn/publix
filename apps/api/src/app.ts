@@ -8,8 +8,8 @@ import authRouter from "@/modules/auth/auth.route";
 import systemRouter from "@/modules/system/system.route";
 import adminRouter from "@/modules/admin/admin.route";
 import plannerRouter from "@/modules/planner/planner.route";
-import storageRouter from "@/lib/storage/storage.route";
-import { storageAuth } from "@/modules/auth/auth.route";
+import codeRouter from "@/modules/code/code.route";
+import storageRouter from "@/modules/storage/storage.route";
 
 const logger = createLogger("app");
 const app: Application = express();
@@ -45,7 +45,8 @@ app.use("/auth", authRouter);
 app.use("/system", allowIP(ADMIN_ALLOWED_IPS), systemRouter);
 app.use("/admin", allowIP(ADMIN_ALLOWED_IPS), adminRouter);
 app.use("/planner", plannerRouter);
-app.use("/storage", storageAuth, storageRouter);
+app.use("/code", codeRouter);
+app.use("/storage", storageRouter);
 
 app.get("/ping", (_req: Request, res: Response) => {
   res.status(200).send("pong");

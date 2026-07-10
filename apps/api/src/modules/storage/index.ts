@@ -4,7 +4,7 @@
  *
  * Usage:
  * ```ts
- * import { storage } from "@/lib/storage";
+ * import { storage } from "@/modules/storage";
  * const rel = await storage.save("font", companyUid, uid, buffer, "ttf");
  * ```
  *
