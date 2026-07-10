@@ -1,6 +1,6 @@
 import * as React from 'react';
 import { createFileRoute, Outlet, redirect, Link, useRouterState } from '@tanstack/react-router';
-import { CalendarOff, NewspaperIcon } from 'lucide-react';
+import { CalendarOff, FileText, NewspaperIcon } from 'lucide-react';
 import { SidebarProvider } from '@/components/ui/sidebar';
 import {
   Sidebar,
@@ -19,6 +19,7 @@ import { TooltipProvider } from '@/components/ui/tooltip';
 import { Separator } from '@/components/ui/separator';
 
 const LAYOUT_ITEMS = [
+  { label: '면정보' as const, icon: FileText, to: '/planner/page' as const },
   { label: '휴간일' as const, icon: CalendarOff, to: '/planner/holiday' as const },
 ];
 

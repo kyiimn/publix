@@ -2,6 +2,7 @@ import { Router } from "express";
 import { authenticate } from "@/modules/auth/auth.route";
 import { requireCompanyScope, requirePlanner } from "./planner.middleware";
 import holidayRouter from "./holiday/holiday.route";
+import pageRouter from "./page/page.route";
 
 const router = Router();
 router.use(authenticate);
@@ -9,5 +10,6 @@ router.use(requirePlanner);
 
 // Company-scoped: companyUid from JWT (req.user.companyUid)
 router.use("/holiday", requireCompanyScope, holidayRouter);
+router.use("/page", requireCompanyScope, pageRouter);
 
 export default router;

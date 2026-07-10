@@ -53,7 +53,7 @@ function HolidayPage(): React.ReactElement {
     let cancelled = false;
     void (async () => {
       try {
-        const result = await fetchApi<MediaListResponse>('/planner/media?sortBy=mediaId&sortOrder=asc');
+        const result = await fetchApi<MediaListResponse>('/code/media?sortBy=mediaId&sortOrder=asc');
         if (!cancelled && result) {
           setMedias(result.items);
         }
@@ -230,7 +230,7 @@ function HolidayPage(): React.ReactElement {
           return result;
         }}
         onLoadMediaList={async () => {
-          const result = await fetchApi<MediaListResponse>('/planner/media?sortBy=mediaId&sortOrder=asc');
+          const result = await fetchApi<MediaListResponse>('/code/media?sortBy=mediaId&sortOrder=asc');
           return result?.items ?? [];
         }}
         onSubmit={async (data: HolidayFormData, isEdit: boolean, holidayUid?: string) => {
