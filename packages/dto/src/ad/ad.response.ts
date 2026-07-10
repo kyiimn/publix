@@ -1,3 +1,5 @@
+import type { AdPosition } from "./ad.schema.js";
+
 /**
  * Response types for the ad domain.
  * @module ad/ad.response
@@ -14,6 +16,7 @@ export type AdResponse = {
   description: string | null;
   height: number;
   width: number;
+  position: AdPosition;
   isUse: boolean;
   sort: number;
   createdAt: string; // ISO 8601

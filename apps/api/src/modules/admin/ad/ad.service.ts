@@ -60,6 +60,7 @@ export class AdService {
           ...(dto.description !== undefined && { description: dto.description }),
           height: dto.height,
           width: dto.width,
+          position: dto.position,
           isUse: dto.isUse,
           sort: dto.sort,
           mediaUid: dto.mediaUid,
@@ -80,6 +81,7 @@ export class AdService {
       ...(dto.description !== undefined && { description: dto.description }),
       ...(dto.height !== undefined && { height: dto.height }),
       ...(dto.width !== undefined && { width: dto.width }),
+      ...(dto.position !== undefined && { position: dto.position }),
       ...(dto.isUse !== undefined && { isUse: dto.isUse }),
       ...(dto.sort !== undefined && { sort: dto.sort }),
     };
