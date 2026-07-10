@@ -1,7 +1,6 @@
 import * as React from 'react';
 import { z } from 'zod';
 import type { ColorInfoResponse } from '@paper-gen/dto';
-import { fetchApi, ApiError, getErrorMessage } from '@/lib/api';
 import {
   AlertDialog,
   AlertDialogAction,
@@ -39,13 +38,16 @@ const colorInfoFormSchema = z.object({
   isUse: z.boolean(),
 });
 
-type ColorInfoForm = z.infer<typeof colorInfoFormSchema>;
+export type ColorInfoFormData = z.infer<typeof colorInfoFormSchema>;
 
 interface ColorInfoDialogProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   onSaved: () => void;
   colorInfo?: ColorInfoResponse | undefined;
+  onLoadData: (uid: string) => Promise<ColorInfoResponse>;
+  onSubmit: (data: ColorInfoFormData, isEdit: boolean, colorInfoUid?: string) => Promise<void>;
+  onDelete: (colorInfoUid: string) => Promise<void>;
 }
 
 export function ColorInfoDialog({
@@ -53,10 +55,13 @@ export function ColorInfoDialog({
   onOpenChange,
   onSaved,
   colorInfo,
+  onLoadData,
+  onSubmit,
+  onDelete,
 }: ColorInfoDialogProps): React.ReactElement {
   const isEdit = colorInfo !== undefined;
 
-  const [form, setForm] = React.useState<ColorInfoForm>({
+  const [form, setForm] = React.useState<ColorInfoFormData>({
     name: '',
     description: '',
     cyan: 0,
@@ -78,21 +83,20 @@ export function ColorInfoDialog({
       setLoading(true);
       void (async () => {
         try {
-          const fresh = await fetchApi<ColorInfoResponse>(`/admin/color-info/${colorInfo.uid}`);
-          if (fresh) {
-            setForm({
-              name: fresh.name,
-              description: fresh.description ?? '',
-              cyan: fresh.cyan,
-              magenta: fresh.magenta,
-              yellow: fresh.yellow,
-              black: fresh.black,
-              sort: fresh.sort,
-              isUse: fresh.isUse,
-            });
-          }
+          const fresh = await onLoadData(colorInfo.uid);
+          setForm({
+            name: fresh.name,
+            description: fresh.description ?? '',
+            cyan: fresh.cyan,
+            magenta: fresh.magenta,
+            yellow: fresh.yellow,
+            black: fresh.black,
+            sort: fresh.sort,
+            isUse: fresh.isUse,
+          });
         } catch (err) {
-          setError(getErrorMessage(err));
+          const message = err instanceof Error ? err.message : (String(err) || '요청을 처리할 수 없습니다.');
+          setError(message);
         } finally {
           setLoading(false);
         }
@@ -112,7 +116,7 @@ export function ColorInfoDialog({
     setFieldErrors({});
     setError(null);
     setSubmitting(false);
-  }, [open, colorInfo]);
+  }, [open, colorInfo, onLoadData]);
 
   const handleSubmit = React.useCallback(
     async (e: React.FormEvent) => {
@@ -126,38 +130,17 @@ export function ColorInfoDialog({
       setError(null);
       setSubmitting(true);
       try {
-        const payload = {
-          ...result.data,
-          description: result.data.description || undefined,
-        };
-
-        if (isEdit && colorInfo) {
-          await fetchApi<ColorInfoResponse>(`/admin/color-info/${colorInfo.uid}`, {
-            method: 'PATCH',
-            body: JSON.stringify(payload),
-          });
-        } else {
-          await fetchApi<ColorInfoResponse>('/admin/color-info', {
-            method: 'POST',
-            body: JSON.stringify(payload),
-          });
-        }
+        await onSubmit(result.data, isEdit, colorInfo?.uid);
         onOpenChange(false);
         onSaved();
       } catch (err) {
-        if (err instanceof ApiError && err.status === 422 && Object.keys(err.fieldErrors).length > 0) {
-          setFieldErrors(err.fieldErrors);
-          if (err.code === 'DUPLICATE') {
-            setError(getErrorMessage(err));
-          }
-        } else {
-          setError(getErrorMessage(err));
-        }
+        const message = err instanceof Error ? err.message : (String(err) || '요청을 처리할 수 없습니다.');
+        setError(message);
       } finally {
         setSubmitting(false);
       }
     },
-    [form, isEdit, colorInfo, onSaved, onOpenChange],
+    [form, isEdit, colorInfo, onSaved, onOpenChange, onSubmit],
   );
 
   const handleDelete = React.useCallback(async () => {
@@ -165,21 +148,18 @@ export function ColorInfoDialog({
 
     setSubmitting(true);
     try {
-      await fetchApi(`/admin/color-info/${colorInfo.uid}`, { method: 'DELETE' });
+      await onDelete(colorInfo.uid);
       setDeleteAlertOpen(false);
       onOpenChange(false);
       onSaved();
     } catch (err) {
       setDeleteAlertOpen(false);
-      if (err instanceof ApiError) {
-        setError(getErrorMessage(err));
-      } else {
-        setError(getErrorMessage(err));
-      }
+      const message = err instanceof Error ? err.message : (String(err) || '요청을 처리할 수 없습니다.');
+      setError(message);
     } finally {
       setSubmitting(false);
     }
-  }, [colorInfo, onOpenChange, onSaved]);
+  }, [colorInfo, onOpenChange, onSaved, onDelete]);
 
   const hexPreview = cmykToHex(form.cyan, form.magenta, form.yellow, form.black);
 

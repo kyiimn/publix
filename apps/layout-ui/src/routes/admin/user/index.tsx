@@ -2,9 +2,10 @@ import { createFileRoute, useNavigate } from '@tanstack/react-router';
 import * as React from 'react';
 import type { OnChangeFn, SortingState } from '@tanstack/react-table';
 import { z } from 'zod';
-import { createColumns } from './-columns';
-import { UserDialog } from './-user-dialog';
-import type { UserResponse, UserListResponse, DeptResponse, DeptListResponse } from '@paper-gen/dto';
+import { createColumns } from '@/components/user/columns';
+import { UserDialog } from '@/components/user/user-dialog';
+import type { UserForm, UserEditForm } from '@/components/user/user-dialog';
+import type { UserResponse, UserListResponse, DeptResponse, DeptListResponse, CheckLoginIdResponse, MediaResponse, MediaListResponse } from '@paper-gen/dto';
 import { fetchApi, ApiError, buildQueryString } from '@/lib/api';
 import { DataTable } from '@/components/data-table/data-table';
 import { Input } from '@/components/ui/input';
@@ -239,6 +240,65 @@ function UserPage(): React.ReactElement {
         onOpenChange={setDialogOpen}
         onSaved={refreshData}
         user={editUser}
+        onLoadData={async (uid) => {
+          const result = await fetchApi<UserResponse>(`/admin/user/${uid}`);
+          if (!result) throw new Error('사용자를 불러올 수 없습니다.');
+          return result;
+        }}
+        onLoadMediaList={async () => {
+          const result = await fetchApi<MediaListResponse>('/admin/media?sortBy=mediaId&sortOrder=asc');
+          return result?.items ?? [];
+        }}
+        onLoadDeptList={async () => {
+          const result = await fetchApi<DeptListResponse>('/admin/dept?sortBy=sort&sortOrder=asc');
+          return result?.items ?? [];
+        }}
+        onCheckLoginId={async (loginId: string) => {
+          const result = await fetchApi<CheckLoginIdResponse>(
+            `/admin/user/check-loginId?loginId=${encodeURIComponent(loginId)}`,
+          );
+          return result?.available ?? false;
+        }}
+        onSubmit={async (data: UserForm | UserEditForm, isEdit: boolean, userUid?: string) => {
+          if (isEdit && userUid) {
+            const payload: Record<string, unknown> = {};
+            const editData = data as UserEditForm;
+            if (editData.deptUid !== undefined) payload.deptUid = editData.deptUid;
+            if (editData.password !== undefined && editData.password !== '') payload.password = editData.password;
+            if (editData.name !== undefined) payload.name = editData.name;
+            if (editData.email !== undefined) payload.email = editData.email || null;
+            if (editData.isAdmin !== undefined) payload.isAdmin = editData.isAdmin;
+            if (editData.isPlanner !== undefined) payload.isPlanner = editData.isPlanner;
+            if (editData.isEditor !== undefined) payload.isEditor = editData.isEditor;
+            if (editData.isUse !== undefined) payload.isUse = editData.isUse;
+            if (editData.mediaUid !== undefined) payload.mediaUid = editData.mediaUid ?? null;
+
+            await fetchApi<UserResponse>(`/admin/user/${userUid}`, {
+              method: 'PATCH',
+              body: JSON.stringify(payload),
+            });
+          } else {
+            const createData = data as UserForm;
+            await fetchApi<UserResponse>('/admin/user', {
+              method: 'POST',
+              body: JSON.stringify({
+                deptUid: createData.deptUid,
+                loginId: createData.loginId,
+                password: createData.password,
+                name: createData.name,
+                email: createData.email || undefined,
+                isAdmin: createData.isAdmin,
+                isPlanner: createData.isPlanner,
+                isEditor: createData.isEditor,
+                isUse: createData.isUse,
+                mediaUid: createData.mediaUid ?? null,
+              }),
+            });
+          }
+        }}
+        onDelete={async (userUid: string) => {
+          await fetchApi(`/admin/user/${userUid}`, { method: 'DELETE' });
+        }}
       />
     </div>
   );

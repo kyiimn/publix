@@ -1,7 +1,6 @@
 import * as React from 'react';
 import { z } from 'zod';
-import type { EditionResponse, MediaResponse, MediaListResponse } from '@paper-gen/dto';
-import { fetchApi, ApiError, getErrorMessage } from '@/lib/api';
+import type { AdRegionResponse, MediaResponse } from '@paper-gen/dto';
 import {
   AlertDialog,
   AlertDialogAction,
@@ -32,36 +31,44 @@ import {
   SelectValue,
 } from '@/components/ui/select';
 
-const editionFormSchema = z.object({
+const adRegionFormSchema = z.object({
   mediaUid: z.string().uuid('매체를 선택하세요'),
-  id: z.number().int().positive('1 이상의 정수를 입력하세요'),
-  name: z.string().min(1, '판명을 입력하세요').max(128, '판명은 128자 이하여야 합니다'),
+  code: z.string().min(1, '코드를 입력하세요').max(2, '코드는 2자 이하여야 합니다'),
+  name: z.string().min(1, '광고지역명을 입력하세요').max(128, '광고지역명은 128자 이하여야 합니다'),
   sort: z.number().int().min(0, '0 이상의 정수를 입력하세요'),
   isUse: z.boolean(),
 });
 
-type EditionForm = z.infer<typeof editionFormSchema>;
+export type AdRegionFormData = z.infer<typeof adRegionFormSchema>;
 
-interface EditionDialogProps {
+interface AdRegionDialogProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   onSaved: () => void;
-  edition?: EditionResponse | undefined;
+  adRegion?: AdRegionResponse | undefined;
   mediaUid?: string | undefined;
+  onLoadData: (uid: string) => Promise<AdRegionResponse>;
+  onLoadMediaList: () => Promise<MediaResponse[]>;
+  onSubmit: (data: AdRegionFormData, isEdit: boolean, adRegionUid?: string) => Promise<void>;
+  onDelete: (adRegionUid: string) => Promise<void>;
 }
 
-export function EditionDialog({
+export function AdRegionDialog({
   open,
   onOpenChange,
   onSaved,
-  edition,
+  adRegion,
   mediaUid: defaultMediaUid,
-}: EditionDialogProps): React.ReactElement {
-  const isEdit = edition !== undefined;
+  onLoadData,
+  onLoadMediaList,
+  onSubmit,
+  onDelete,
+}: AdRegionDialogProps): React.ReactElement {
+  const isEdit = adRegion !== undefined;
 
-  const [form, setForm] = React.useState<EditionForm>({
+  const [form, setForm] = React.useState<AdRegionFormData>({
     mediaUid: '',
-    id: 1,
+    code: '',
     name: '',
     sort: 0,
     isUse: true,
@@ -75,39 +82,37 @@ export function EditionDialog({
 
   React.useEffect(() => {
     if (!open) return;
-    // Fetch media list for the select dropdown
     let cancelled = false;
     void (async () => {
       try {
-        const result = await fetchApi<MediaListResponse>('/admin/media?sortBy=mediaId&sortOrder=asc');
-        if (!cancelled && result) {
-          setMedias(result.items);
+        const items = await onLoadMediaList();
+        if (!cancelled) {
+          setMedias(items);
         }
       } catch {
         // Silently fail
       }
     })();
     return () => { cancelled = true; };
-  }, [open]);
+  }, [open, onLoadMediaList]);
 
   React.useEffect(() => {
     if (!open) return;
-    if (edition) {
+    if (adRegion) {
       setLoading(true);
       void (async () => {
         try {
-          const fresh = await fetchApi<EditionResponse>(`/admin/edition/${edition.uid}`);
-          if (fresh) {
-            setForm({
-              mediaUid: fresh.mediaUid,
-              id: fresh.id,
-              name: fresh.name,
-              sort: fresh.sort,
-              isUse: fresh.isUse,
-            });
-          }
+          const fresh = await onLoadData(adRegion.uid);
+          setForm({
+            mediaUid: fresh.mediaUid,
+            code: fresh.code,
+            name: fresh.name,
+            sort: fresh.sort,
+            isUse: fresh.isUse,
+          });
         } catch (err) {
-          setError(getErrorMessage(err));
+          const message = err instanceof Error ? err.message : (String(err) || '요청을 처리할 수 없습니다.');
+          setError(message);
         } finally {
           setLoading(false);
         }
@@ -115,7 +120,7 @@ export function EditionDialog({
     } else {
       setForm({
         mediaUid: defaultMediaUid ?? '',
-        id: 1,
+        code: '',
         name: '',
         sort: 0,
         isUse: true,
@@ -124,12 +129,12 @@ export function EditionDialog({
     setFieldErrors({});
     setError(null);
     setSubmitting(false);
-  }, [open, edition, defaultMediaUid]);
+  }, [open, adRegion, defaultMediaUid, onLoadData]);
 
   const handleSubmit = React.useCallback(
     async (e: React.FormEvent) => {
       e.preventDefault();
-      const result = editionFormSchema.safeParse(form);
+      const result = adRegionFormSchema.safeParse(form);
       if (!result.success) {
         setFieldErrors(result.error.flatten().fieldErrors as Record<string, string[]>);
         return;
@@ -138,56 +143,36 @@ export function EditionDialog({
       setError(null);
       setSubmitting(true);
       try {
-        if (isEdit && edition) {
-          const { mediaUid: _mediaUid, id: _id, ...updateData } = result.data;
-          await fetchApi<EditionResponse>(`/admin/edition/${edition.uid}`, {
-            method: 'PATCH',
-            body: JSON.stringify(updateData),
-          });
-        } else {
-          await fetchApi<EditionResponse>('/admin/edition', {
-            method: 'POST',
-            body: JSON.stringify(result.data),
-          });
-        }
+        await onSubmit(result.data, isEdit, adRegion?.uid);
         onOpenChange(false);
         onSaved();
       } catch (err) {
-        if (err instanceof ApiError && err.status === 422 && Object.keys(err.fieldErrors).length > 0) {
-          setFieldErrors(err.fieldErrors);
-          if (err.code === 'DUPLICATE') {
-            setError(getErrorMessage(err));
-          }
-        } else {
-          setError(getErrorMessage(err));
-        }
+        const message = err instanceof Error ? err.message : (String(err) || '요청을 처리할 수 없습니다.');
+        setError(message);
       } finally {
         setSubmitting(false);
       }
     },
-    [form, isEdit, edition, onSaved, onOpenChange],
+    [form, isEdit, adRegion, onSaved, onOpenChange, onSubmit],
   );
 
   const handleDelete = React.useCallback(async () => {
-    if (!edition) return;
+    if (!adRegion) return;
 
     setSubmitting(true);
     try {
-      await fetchApi(`/admin/edition/${edition.uid}`, { method: 'DELETE' });
+      await onDelete(adRegion.uid);
       setDeleteAlertOpen(false);
       onOpenChange(false);
       onSaved();
     } catch (err) {
       setDeleteAlertOpen(false);
-      if (err instanceof ApiError) {
-        setError(getErrorMessage(err));
-      } else {
-        setError(getErrorMessage(err));
-      }
+      const message = err instanceof Error ? err.message : (String(err) || '요청을 처리할 수 없습니다.');
+      setError(message);
     } finally {
       setSubmitting(false);
     }
-  }, [edition, onOpenChange, onSaved]);
+  }, [adRegion, onOpenChange, onSaved, onDelete]);
 
   return (
     <>
@@ -198,9 +183,9 @@ export function EditionDialog({
       }} disablePointerDismissal>
         <DialogContent className="sm:max-w-md" disablePointerDismissal showCloseButton={false}>
           <DialogHeader>
-            <DialogTitle>{isEdit ? '판 수정' : '판 추가'}</DialogTitle>
+            <DialogTitle>{isEdit ? '광고지역 수정' : '광고지역 추가'}</DialogTitle>
             <DialogDescription>
-              {isEdit ? '판 정보를 수정합니다.' : '새로운 판을 생성합니다.'}
+              {isEdit ? '광고지역 정보를 수정합니다.' : '새로운 광고지역을 생성합니다.'}
             </DialogDescription>
           </DialogHeader>
           {error && (
@@ -211,11 +196,11 @@ export function EditionDialog({
           {loading ? (
             <div className="flex items-center justify-center py-8 text-muted-foreground">불러오는 중...</div>
           ) : (
-            <form id="edition-form" onSubmit={handleSubmit} className="flex flex-col gap-4 py-2">
-              {isEdit && edition && (
+            <form id="ad-region-form" onSubmit={handleSubmit} className="flex flex-col gap-4 py-2">
+              {isEdit && adRegion && (
                 <div className="grid gap-2">
                   <Label htmlFor="uid">UID</Label>
-                  <Input id="uid" value={edition.uid} disabled />
+                  <Input id="uid" value={adRegion.uid} disabled />
                 </div>
               )}
               <div className="grid gap-2">
@@ -243,27 +228,27 @@ export function EditionDialog({
                 )}
               </div>
               <div className="grid gap-2">
-                <Label htmlFor="id">판 ID <span className="text-destructive">*</span></Label>
+                <Label htmlFor="code">코드 <span className="text-destructive">*</span></Label>
                 <Input
-                  id="id"
-                  type="number"
-                  value={form.id}
-                  onChange={(e) => setForm((prev) => ({ ...prev, id: Number(e.target.value) }))}
-                  placeholder="1"
+                  id="code"
+                  value={form.code}
+                  onChange={(e) => setForm((prev) => ({ ...prev, code: e.target.value }))}
+                  placeholder="코드 (최대 2자)"
                   disabled={isEdit}
+                  maxLength={2}
                 />
-                <p className="text-xs text-muted-foreground">1 이상의 정수를 입력하세요</p>
-                {fieldErrors.id && (
-                  <p className="text-sm text-destructive">{fieldErrors.id.join(', ')}</p>
+                <p className="text-xs text-muted-foreground">최대 2자리 코드</p>
+                {fieldErrors.code && (
+                  <p className="text-sm text-destructive">{fieldErrors.code.join(', ')}</p>
                 )}
               </div>
               <div className="grid gap-2">
-                <Label htmlFor="name">판명 <span className="text-destructive">*</span></Label>
+                <Label htmlFor="name">광고지역명 <span className="text-destructive">*</span></Label>
                 <Input
                   id="name"
                   value={form.name}
                   onChange={(e) => setForm((prev) => ({ ...prev, name: e.target.value }))}
-                  placeholder="판명을 입력하세요"
+                  placeholder="광고지역명을 입력하세요"
                 />
                 {fieldErrors.name && (
                   <p className="text-sm text-destructive">{fieldErrors.name.join(', ')}</p>
@@ -302,20 +287,20 @@ export function EditionDialog({
               </Button>
             )}
             <DialogClose render={<Button variant="outline" />}>취소</DialogClose>
-            <Button type="submit" form="edition-form" disabled={submitting}>
+            <Button type="submit" form="ad-region-form" disabled={submitting}>
               {submitting ? '저장 중...' : '저장'}
             </Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>
 
-      {isEdit && edition && (
+      {isEdit && adRegion && (
         <AlertDialog open={deleteAlertOpen} onOpenChange={setDeleteAlertOpen}>
           <AlertDialogContent>
             <AlertDialogHeader>
-              <AlertDialogTitle>판 삭제</AlertDialogTitle>
+              <AlertDialogTitle>광고지역 삭제</AlertDialogTitle>
               <AlertDialogDescription>
-                &quot;{edition.name}&quot; 판을 삭제하시겠습니까? 이 작업은 되돌릴 수 없습니다.
+                &quot;{adRegion.name}&quot; 광고지역을 삭제하시겠습니까? 이 작업은 되돌릴 수 없습니다.
               </AlertDialogDescription>
             </AlertDialogHeader>
             <AlertDialogFooter>

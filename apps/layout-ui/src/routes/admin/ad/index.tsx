@@ -2,8 +2,8 @@ import { createFileRoute, useNavigate } from '@tanstack/react-router';
 import * as React from 'react';
 import type { OnChangeFn, SortingState } from '@tanstack/react-table';
 import { z } from 'zod';
-import { columns } from './-columns';
-import { AdDialog } from './-ad-dialog';
+import { columns } from '@/components/ad/columns';
+import { AdDialog, type AdFormData } from '@/components/ad/ad-dialog';
 import type { AdResponse, AdListResponse, MediaResponse, MediaListResponse } from '@paper-gen/dto';
 import { fetchApi, ApiError, buildQueryString } from '@/lib/api';
 import { DataTable } from '@/components/data-table/data-table';
@@ -215,6 +215,36 @@ function AdPage(): React.ReactElement {
         onSaved={refreshData}
         ad={editAd}
         mediaUid={mediaUid || undefined}
+        onLoadData={async (uid) => {
+          const result = await fetchApi<AdResponse>(`/admin/ad/${uid}`);
+          if (!result) throw new Error('광고규격을 불러올 수 없습니다.');
+          return result;
+        }}
+        onLoadMediaList={async () => {
+          const result = await fetchApi<MediaListResponse>('/admin/media?sortBy=mediaId&sortOrder=asc');
+          return result?.items ?? [];
+        }}
+        onSubmit={async (data: AdFormData, isEdit: boolean, adUid?: string) => {
+          const payload = {
+            ...data,
+            description: data.description || undefined,
+          };
+          if (isEdit && adUid) {
+            const { mediaUid: _mediaUid, ...updateData } = payload;
+            await fetchApi<AdResponse>(`/admin/ad/${adUid}`, {
+              method: 'PATCH',
+              body: JSON.stringify(updateData),
+            });
+          } else {
+            await fetchApi<AdResponse>('/admin/ad', {
+              method: 'POST',
+              body: JSON.stringify(payload),
+            });
+          }
+        }}
+        onDelete={async (adUid: string) => {
+          await fetchApi(`/admin/ad/${adUid}`, { method: 'DELETE' });
+        }}
       />
     </div>
   );

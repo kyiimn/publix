@@ -1,7 +1,6 @@
 import * as React from 'react';
 import { z } from 'zod';
-import type { PageStructResponse, MediaResponse, MediaListResponse } from '@paper-gen/dto';
-import { fetchApi, ApiError, getErrorMessage } from '@/lib/api';
+import type { PageStructResponse, MediaResponse } from '@paper-gen/dto';
 import {
   AlertDialog,
   AlertDialogAction,
@@ -84,7 +83,7 @@ const pageStructFormSchema = z.object({
   isUse: z.boolean(),
 });
 
-type PageStructForm = z.infer<typeof pageStructFormSchema>;
+export type PageStructFormData = z.infer<typeof pageStructFormSchema>;
 
 interface PageStructDialogProps {
   open: boolean;
@@ -92,6 +91,10 @@ interface PageStructDialogProps {
   onSaved: () => void;
   pageStruct?: PageStructResponse | undefined;
   mediaUid?: string | undefined;
+  onLoadData: (uid: string) => Promise<PageStructResponse>;
+  onLoadMediaList: () => Promise<MediaResponse[]>;
+  onSubmit: (data: PageStructFormData, isEdit: boolean, pageStructUid?: string) => Promise<void>;
+  onDelete: (pageStructUid: string) => Promise<void>;
 }
 
 export function PageStructDialog({
@@ -100,10 +103,14 @@ export function PageStructDialog({
   onSaved,
   pageStruct,
   mediaUid: defaultMediaUid,
+  onLoadData,
+  onLoadMediaList,
+  onSubmit,
+  onDelete,
 }: PageStructDialogProps): React.ReactElement {
   const isEdit = pageStruct !== undefined;
 
-  const [form, setForm] = React.useState<PageStructForm>({
+  const [form, setForm] = React.useState<PageStructFormData>({
     mediaUid: '',
     name: '',
     paddingTop: 0,
@@ -128,16 +135,16 @@ export function PageStructDialog({
     let cancelled = false;
     void (async () => {
       try {
-        const result = await fetchApi<MediaListResponse>('/admin/media?sortBy=mediaId&sortOrder=asc');
-        if (!cancelled && result) {
-          setMedias(result.items);
+        const items = await onLoadMediaList();
+        if (!cancelled) {
+          setMedias(items);
         }
       } catch {
         // Silently fail
       }
     })();
     return () => { cancelled = true; };
-  }, [open]);
+  }, [open, onLoadMediaList]);
 
   React.useEffect(() => {
     if (!open) return;
@@ -145,24 +152,23 @@ export function PageStructDialog({
       setLoading(true);
       void (async () => {
         try {
-          const fresh = await fetchApi<PageStructResponse>(`/admin/page-struct/${pageStruct.uid}`);
-          if (fresh) {
-            setForm({
-              mediaUid: fresh.mediaUid,
-              name: fresh.name,
-              paddingTop: fresh.paddingTop,
-              paddingBottom: fresh.paddingBottom,
-              paddingLeft: fresh.paddingLeft,
-              paddingRight: fresh.paddingRight,
-              height: fresh.height,
-              width: fresh.width,
-              sort: fresh.sort,
-              isUse: fresh.isUse,
-            });
-            setPreset(findPresetName(fresh.width, fresh.height));
-          }
+          const fresh = await onLoadData(pageStruct.uid);
+          setForm({
+            mediaUid: fresh.mediaUid,
+            name: fresh.name,
+            paddingTop: fresh.paddingTop,
+            paddingBottom: fresh.paddingBottom,
+            paddingLeft: fresh.paddingLeft,
+            paddingRight: fresh.paddingRight,
+            height: fresh.height,
+            width: fresh.width,
+            sort: fresh.sort,
+            isUse: fresh.isUse,
+          });
+          setPreset(findPresetName(fresh.width, fresh.height));
         } catch (err) {
-          setError(getErrorMessage(err));
+          const message = err instanceof Error ? err.message : (String(err) || '요청을 처리할 수 없습니다.');
+          setError(message);
         } finally {
           setLoading(false);
         }
@@ -185,7 +191,7 @@ export function PageStructDialog({
     setFieldErrors({});
     setError(null);
     setSubmitting(false);
-  }, [open, pageStruct, defaultMediaUid]);
+  }, [open, pageStruct, defaultMediaUid, onLoadData]);
 
   const handleSubmit = React.useCallback(
     async (e: React.FormEvent) => {
@@ -199,35 +205,17 @@ export function PageStructDialog({
       setError(null);
       setSubmitting(true);
       try {
-        if (isEdit && pageStruct) {
-          // name is immutable, strip mediaUid and name for update
-          const { mediaUid: _mediaUid, name: _name, ...updateData } = result.data;
-          await fetchApi<PageStructResponse>(`/admin/page-struct/${pageStruct.uid}`, {
-            method: 'PATCH',
-            body: JSON.stringify(updateData),
-          });
-        } else {
-          await fetchApi<PageStructResponse>('/admin/page-struct', {
-            method: 'POST',
-            body: JSON.stringify(result.data),
-          });
-        }
+        await onSubmit(result.data, isEdit, pageStruct?.uid);
         onOpenChange(false);
         onSaved();
       } catch (err) {
-        if (err instanceof ApiError && err.status === 422 && Object.keys(err.fieldErrors).length > 0) {
-          setFieldErrors(err.fieldErrors);
-          if (err.code === 'DUPLICATE') {
-            setError(getErrorMessage(err));
-          }
-        } else {
-          setError(getErrorMessage(err));
-        }
+        const message = err instanceof Error ? err.message : (String(err) || '요청을 처리할 수 없습니다.');
+        setError(message);
       } finally {
         setSubmitting(false);
       }
     },
-    [form, isEdit, pageStruct, onSaved, onOpenChange],
+    [form, isEdit, pageStruct, onSaved, onOpenChange, onSubmit],
   );
 
   const handleDelete = React.useCallback(async () => {
@@ -235,21 +223,18 @@ export function PageStructDialog({
 
     setSubmitting(true);
     try {
-      await fetchApi(`/admin/page-struct/${pageStruct.uid}`, { method: 'DELETE' });
+      await onDelete(pageStruct.uid);
       setDeleteAlertOpen(false);
       onOpenChange(false);
       onSaved();
     } catch (err) {
       setDeleteAlertOpen(false);
-      if (err instanceof ApiError) {
-        setError(getErrorMessage(err));
-      } else {
-        setError(getErrorMessage(err));
-      }
+      const message = err instanceof Error ? err.message : (String(err) || '요청을 처리할 수 없습니다.');
+      setError(message);
     } finally {
       setSubmitting(false);
     }
-  }, [pageStruct, onOpenChange, onSaved]);
+  }, [pageStruct, onOpenChange, onSaved, onDelete]);
 
   return (
     <>

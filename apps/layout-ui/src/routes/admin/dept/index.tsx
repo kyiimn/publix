@@ -2,8 +2,8 @@ import { createFileRoute, useNavigate } from '@tanstack/react-router';
 import * as React from 'react';
 import type { OnChangeFn, SortingState } from '@tanstack/react-table';
 import { z } from 'zod';
-import { columns } from './-columns';
-import { DeptDialog } from './-dept-dialog';
+import { columns } from '@/components/dept/columns';
+import { DeptDialog, type DeptFormData } from '@/components/dept/dept-dialog';
 import type { DeptResponse, DeptListResponse } from '@paper-gen/dto';
 import { fetchApi, ApiError, buildQueryString } from '@/lib/api';
 import { DataTable } from '@/components/data-table/data-table';
@@ -166,6 +166,27 @@ function DeptPage(): React.ReactElement {
         onOpenChange={setDialogOpen}
         onSaved={refreshData}
         dept={editDept}
+        onLoadData={async (uid) => {
+          const result = await fetchApi<DeptResponse>(`/admin/dept/${uid}`);
+          if (!result) throw new Error('부서를 불러올 수 없습니다.');
+          return result;
+        }}
+        onSubmit={async (data: DeptFormData, isEdit: boolean, deptUid?: string) => {
+          if (isEdit && deptUid) {
+            await fetchApi<DeptResponse>(`/admin/dept/${deptUid}`, {
+              method: 'PATCH',
+              body: JSON.stringify(data),
+            });
+          } else {
+            await fetchApi<DeptResponse>('/admin/dept', {
+              method: 'POST',
+              body: JSON.stringify(data),
+            });
+          }
+        }}
+        onDelete={async (deptUid: string) => {
+          await fetchApi(`/admin/dept/${deptUid}`, { method: 'DELETE' });
+        }}
       />
     </div>
   );

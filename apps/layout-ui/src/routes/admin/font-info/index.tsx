@@ -2,8 +2,8 @@ import { createFileRoute, useNavigate } from '@tanstack/react-router';
 import * as React from 'react';
 import type { OnChangeFn, SortingState } from '@tanstack/react-table';
 import { z } from 'zod';
-import { columns } from './-columns';
-import { FontInfoDialog } from './-font-info-dialog';
+import { columns } from '@/components/font-info/columns';
+import { FontInfoDialog, type FontInfoFormData } from '@/components/font-info/font-info-dialog';
 import type { FontInfoResponse, FontInfoListResponse } from '@paper-gen/dto';
 import { fetchApi, ApiError, buildQueryString } from '@/lib/api';
 import { DataTable } from '@/components/data-table/data-table';
@@ -166,6 +166,42 @@ function FontInfoPage(): React.ReactElement {
         onOpenChange={setDialogOpen}
         onSaved={refreshData}
         fontInfo={editFontInfo}
+        onLoadData={async (uid) => {
+          const result = await fetchApi<FontInfoResponse>(`/admin/font-info/${uid}`);
+          if (!result) throw new Error('글꼴을 불러올 수 없습니다.');
+          return result;
+        }}
+        onLoadFontPreview={async (uid) => {
+          const origin = import.meta.env.VITE_API_ORIGIN || '';
+          return `${origin}/storage/font/${uid}`;
+        }}
+        onSubmit={async (data: FontInfoFormData, isEdit: boolean, fontInfoUid?: string, file?: File) => {
+          if (isEdit && fontInfoUid) {
+            await fetchApi<FontInfoResponse>(`/admin/font-info/${fontInfoUid}`, {
+              method: 'PATCH',
+              body: JSON.stringify({
+                ...data,
+                description: data.description || undefined,
+              }),
+            });
+          } else {
+            const formData = new FormData();
+            formData.append('name', data.name);
+            if (data.description) formData.append('description', data.description);
+            formData.append('fileName', data.fileName);
+            formData.append('sort', String(data.sort));
+            formData.append('isUse', String(data.isUse));
+            if (file) formData.append('file', file);
+
+            await fetchApi<FontInfoResponse>('/admin/font-info', {
+              method: 'POST',
+              body: formData,
+            });
+          }
+        }}
+        onDelete={async (fontInfoUid: string) => {
+          await fetchApi(`/admin/font-info/${fontInfoUid}`, { method: 'DELETE' });
+        }}
       />
     </div>
   );

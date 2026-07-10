@@ -1,7 +1,6 @@
 import * as React from 'react';
 import { z } from 'zod';
-import type { SectionResponse, MediaResponse, MediaListResponse } from '@paper-gen/dto';
-import { fetchApi, ApiError, getErrorMessage } from '@/lib/api';
+import type { EditionResponse, MediaResponse } from '@paper-gen/dto';
 import {
   AlertDialog,
   AlertDialogAction,
@@ -32,36 +31,44 @@ import {
   SelectValue,
 } from '@/components/ui/select';
 
-const sectionFormSchema = z.object({
+const editionFormSchema = z.object({
   mediaUid: z.string().uuid('매체를 선택하세요'),
-  code: z.string().min(1, '코드를 입력하세요').max(2, '코드는 2자 이하여야 합니다'),
-  name: z.string().min(1, '섹션명을 입력하세요').max(128, '섹션명은 128자 이하여야 합니다'),
+  id: z.number().int().positive('1 이상의 정수를 입력하세요'),
+  name: z.string().min(1, '판명을 입력하세요').max(128, '판명은 128자 이하여야 합니다'),
   sort: z.number().int().min(0, '0 이상의 정수를 입력하세요'),
   isUse: z.boolean(),
 });
 
-type SectionForm = z.infer<typeof sectionFormSchema>;
+export type EditionFormData = z.infer<typeof editionFormSchema>;
 
-interface SectionDialogProps {
+interface EditionDialogProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   onSaved: () => void;
-  section?: SectionResponse | undefined;
+  edition?: EditionResponse | undefined;
   mediaUid?: string | undefined;
+  onLoadData: (uid: string) => Promise<EditionResponse>;
+  onLoadMediaList: () => Promise<MediaResponse[]>;
+  onSubmit: (data: EditionFormData, isEdit: boolean, editionUid?: string) => Promise<void>;
+  onDelete: (editionUid: string) => Promise<void>;
 }
 
-export function SectionDialog({
+export function EditionDialog({
   open,
   onOpenChange,
   onSaved,
-  section,
+  edition,
   mediaUid: defaultMediaUid,
-}: SectionDialogProps): React.ReactElement {
-  const isEdit = section !== undefined;
+  onLoadData,
+  onLoadMediaList,
+  onSubmit,
+  onDelete,
+}: EditionDialogProps): React.ReactElement {
+  const isEdit = edition !== undefined;
 
-  const [form, setForm] = React.useState<SectionForm>({
+  const [form, setForm] = React.useState<EditionFormData>({
     mediaUid: '',
-    code: '',
+    id: 1,
     name: '',
     sort: 0,
     isUse: true,
@@ -75,39 +82,37 @@ export function SectionDialog({
 
   React.useEffect(() => {
     if (!open) return;
-    // Fetch media list for the select dropdown
     let cancelled = false;
     void (async () => {
       try {
-        const result = await fetchApi<MediaListResponse>('/admin/media?sortBy=mediaId&sortOrder=asc');
-        if (!cancelled && result) {
-          setMedias(result.items);
+        const items = await onLoadMediaList();
+        if (!cancelled) {
+          setMedias(items);
         }
       } catch {
-        // Silently fail - media selector will be empty
+        // Silently fail
       }
     })();
     return () => { cancelled = true; };
-  }, [open]);
+  }, [open, onLoadMediaList]);
 
   React.useEffect(() => {
     if (!open) return;
-    if (section) {
+    if (edition) {
       setLoading(true);
       void (async () => {
         try {
-          const fresh = await fetchApi<SectionResponse>(`/admin/section/${section.uid}`);
-          if (fresh) {
-            setForm({
-              mediaUid: fresh.mediaUid,
-              code: fresh.code,
-              name: fresh.name,
-              sort: fresh.sort,
-              isUse: fresh.isUse,
-            });
-          }
+          const fresh = await onLoadData(edition.uid);
+          setForm({
+            mediaUid: fresh.mediaUid,
+            id: fresh.id,
+            name: fresh.name,
+            sort: fresh.sort,
+            isUse: fresh.isUse,
+          });
         } catch (err) {
-          setError(getErrorMessage(err));
+          const message = err instanceof Error ? err.message : (String(err) || '요청을 처리할 수 없습니다.');
+          setError(message);
         } finally {
           setLoading(false);
         }
@@ -115,7 +120,7 @@ export function SectionDialog({
     } else {
       setForm({
         mediaUid: defaultMediaUid ?? '',
-        code: '',
+        id: 1,
         name: '',
         sort: 0,
         isUse: true,
@@ -124,12 +129,12 @@ export function SectionDialog({
     setFieldErrors({});
     setError(null);
     setSubmitting(false);
-  }, [open, section, defaultMediaUid]);
+  }, [open, edition, defaultMediaUid, onLoadData]);
 
   const handleSubmit = React.useCallback(
     async (e: React.FormEvent) => {
       e.preventDefault();
-      const result = sectionFormSchema.safeParse(form);
+      const result = editionFormSchema.safeParse(form);
       if (!result.success) {
         setFieldErrors(result.error.flatten().fieldErrors as Record<string, string[]>);
         return;
@@ -138,56 +143,36 @@ export function SectionDialog({
       setError(null);
       setSubmitting(true);
       try {
-        if (isEdit && section) {
-          const { mediaUid: _mediaUid, code: _code, ...updateData } = result.data;
-          await fetchApi<SectionResponse>(`/admin/section/${section.uid}`, {
-            method: 'PATCH',
-            body: JSON.stringify(updateData),
-          });
-        } else {
-          await fetchApi<SectionResponse>('/admin/section', {
-            method: 'POST',
-            body: JSON.stringify(result.data),
-          });
-        }
+        await onSubmit(result.data, isEdit, edition?.uid);
         onOpenChange(false);
         onSaved();
       } catch (err) {
-        if (err instanceof ApiError && err.status === 422 && Object.keys(err.fieldErrors).length > 0) {
-          setFieldErrors(err.fieldErrors);
-          if (err.code === 'DUPLICATE') {
-            setError(getErrorMessage(err));
-          }
-        } else {
-          setError(getErrorMessage(err));
-        }
+        const message = err instanceof Error ? err.message : (String(err) || '요청을 처리할 수 없습니다.');
+        setError(message);
       } finally {
         setSubmitting(false);
       }
     },
-    [form, isEdit, section, onSaved, onOpenChange],
+    [form, isEdit, edition, onSaved, onOpenChange, onSubmit],
   );
 
   const handleDelete = React.useCallback(async () => {
-    if (!section) return;
+    if (!edition) return;
 
     setSubmitting(true);
     try {
-      await fetchApi(`/admin/section/${section.uid}`, { method: 'DELETE' });
+      await onDelete(edition.uid);
       setDeleteAlertOpen(false);
       onOpenChange(false);
       onSaved();
     } catch (err) {
       setDeleteAlertOpen(false);
-      if (err instanceof ApiError) {
-        setError(getErrorMessage(err));
-      } else {
-        setError(getErrorMessage(err));
-      }
+      const message = err instanceof Error ? err.message : (String(err) || '요청을 처리할 수 없습니다.');
+      setError(message);
     } finally {
       setSubmitting(false);
     }
-  }, [section, onOpenChange, onSaved]);
+  }, [edition, onOpenChange, onSaved, onDelete]);
 
   return (
     <>
@@ -198,9 +183,9 @@ export function SectionDialog({
       }} disablePointerDismissal>
         <DialogContent className="sm:max-w-md" disablePointerDismissal showCloseButton={false}>
           <DialogHeader>
-            <DialogTitle>{isEdit ? '섹션 수정' : '섹션 추가'}</DialogTitle>
+            <DialogTitle>{isEdit ? '판 수정' : '판 추가'}</DialogTitle>
             <DialogDescription>
-              {isEdit ? '섹션 정보를 수정합니다.' : '새로운 섹션을 생성합니다.'}
+              {isEdit ? '판 정보를 수정합니다.' : '새로운 판을 생성합니다.'}
             </DialogDescription>
           </DialogHeader>
           {error && (
@@ -211,11 +196,11 @@ export function SectionDialog({
           {loading ? (
             <div className="flex items-center justify-center py-8 text-muted-foreground">불러오는 중...</div>
           ) : (
-            <form id="section-form" onSubmit={handleSubmit} className="flex flex-col gap-4 py-2">
-              {isEdit && section && (
+            <form id="edition-form" onSubmit={handleSubmit} className="flex flex-col gap-4 py-2">
+              {isEdit && edition && (
                 <div className="grid gap-2">
                   <Label htmlFor="uid">UID</Label>
-                  <Input id="uid" value={section.uid} disabled />
+                  <Input id="uid" value={edition.uid} disabled />
                 </div>
               )}
               <div className="grid gap-2">
@@ -243,27 +228,27 @@ export function SectionDialog({
                 )}
               </div>
               <div className="grid gap-2">
-                <Label htmlFor="code">코드 <span className="text-destructive">*</span></Label>
+                <Label htmlFor="id">판 ID <span className="text-destructive">*</span></Label>
                 <Input
-                  id="code"
-                  value={form.code}
-                  onChange={(e) => setForm((prev) => ({ ...prev, code: e.target.value }))}
-                  placeholder="코드 (최대 2자)"
+                  id="id"
+                  type="number"
+                  value={form.id}
+                  onChange={(e) => setForm((prev) => ({ ...prev, id: Number(e.target.value) }))}
+                  placeholder="1"
                   disabled={isEdit}
-                  maxLength={2}
                 />
-                <p className="text-xs text-muted-foreground">최대 2자리 코드</p>
-                {fieldErrors.code && (
-                  <p className="text-sm text-destructive">{fieldErrors.code.join(', ')}</p>
+                <p className="text-xs text-muted-foreground">1 이상의 정수를 입력하세요</p>
+                {fieldErrors.id && (
+                  <p className="text-sm text-destructive">{fieldErrors.id.join(', ')}</p>
                 )}
               </div>
               <div className="grid gap-2">
-                <Label htmlFor="name">섹션명 <span className="text-destructive">*</span></Label>
+                <Label htmlFor="name">판명 <span className="text-destructive">*</span></Label>
                 <Input
                   id="name"
                   value={form.name}
                   onChange={(e) => setForm((prev) => ({ ...prev, name: e.target.value }))}
-                  placeholder="섹션명을 입력하세요"
+                  placeholder="판명을 입력하세요"
                 />
                 {fieldErrors.name && (
                   <p className="text-sm text-destructive">{fieldErrors.name.join(', ')}</p>
@@ -302,20 +287,20 @@ export function SectionDialog({
               </Button>
             )}
             <DialogClose render={<Button variant="outline" />}>취소</DialogClose>
-            <Button type="submit" form="section-form" disabled={submitting}>
+            <Button type="submit" form="edition-form" disabled={submitting}>
               {submitting ? '저장 중...' : '저장'}
             </Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>
 
-      {isEdit && section && (
+      {isEdit && edition && (
         <AlertDialog open={deleteAlertOpen} onOpenChange={setDeleteAlertOpen}>
           <AlertDialogContent>
             <AlertDialogHeader>
-              <AlertDialogTitle>섹션 삭제</AlertDialogTitle>
+              <AlertDialogTitle>판 삭제</AlertDialogTitle>
               <AlertDialogDescription>
-                &quot;{section.name}&quot; 섹션을 삭제하시겠습니까? 이 작업은 되돌릴 수 없습니다.
+                &quot;{edition.name}&quot; 판을 삭제하시겠습니까? 이 작업은 되돌릴 수 없습니다.
               </AlertDialogDescription>
             </AlertDialogHeader>
             <AlertDialogFooter>

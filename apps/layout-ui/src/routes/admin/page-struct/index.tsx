@@ -2,8 +2,8 @@ import { createFileRoute, useNavigate } from '@tanstack/react-router';
 import * as React from 'react';
 import type { OnChangeFn, SortingState } from '@tanstack/react-table';
 import { z } from 'zod';
-import { columns } from './-columns';
-import { PageStructDialog } from './-page-struct-dialog';
+import { columns } from '@/components/page-struct/columns';
+import { PageStructDialog, type PageStructFormData } from '@/components/page-struct/page-struct-dialog';
 import type { PageStructResponse, PageStructListResponse, MediaResponse, MediaListResponse } from '@paper-gen/dto';
 import { fetchApi, ApiError, buildQueryString } from '@/lib/api';
 import { DataTable } from '@/components/data-table/data-table';
@@ -215,6 +215,32 @@ function PageStructPage(): React.ReactElement {
         onSaved={refreshData}
         pageStruct={editPageStruct}
         mediaUid={mediaUid || undefined}
+        onLoadData={async (uid) => {
+          const result = await fetchApi<PageStructResponse>(`/admin/page-struct/${uid}`);
+          if (!result) throw new Error('지면구조를 불러올 수 없습니다.');
+          return result;
+        }}
+        onLoadMediaList={async () => {
+          const result = await fetchApi<MediaListResponse>('/admin/media?sortBy=mediaId&sortOrder=asc');
+          return result?.items ?? [];
+        }}
+        onSubmit={async (data: PageStructFormData, isEdit: boolean, pageStructUid?: string) => {
+          if (isEdit && pageStructUid) {
+            const { mediaUid: _mediaUid, name: _name, ...updateData } = data;
+            await fetchApi<PageStructResponse>(`/admin/page-struct/${pageStructUid}`, {
+              method: 'PATCH',
+              body: JSON.stringify(updateData),
+            });
+          } else {
+            await fetchApi<PageStructResponse>('/admin/page-struct', {
+              method: 'POST',
+              body: JSON.stringify(data),
+            });
+          }
+        }}
+        onDelete={async (pageStructUid: string) => {
+          await fetchApi(`/admin/page-struct/${pageStructUid}`, { method: 'DELETE' });
+        }}
       />
     </div>
   );

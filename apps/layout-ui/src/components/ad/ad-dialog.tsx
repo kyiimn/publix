@@ -1,8 +1,7 @@
 import * as React from 'react';
 import { z } from 'zod';
-import type { AdResponse, MediaResponse, MediaListResponse } from '@paper-gen/dto';
+import type { AdResponse, MediaResponse } from '@paper-gen/dto';
 import { adPositionSchema, adPositionValues, adPositionLabels, type AdPosition } from '@paper-gen/dto';
-import { fetchApi, ApiError, getErrorMessage } from '@/lib/api';
 import { AdPositionVisualizer } from '@/components/ui/ad-position-visualizer';
 import {
   AlertDialog,
@@ -46,7 +45,7 @@ const adFormSchema = z.object({
   isUse: z.boolean(),
 });
 
-type AdForm = z.infer<typeof adFormSchema>;
+export type AdFormData = z.infer<typeof adFormSchema>;
 
 interface AdDialogProps {
   open: boolean;
@@ -54,6 +53,10 @@ interface AdDialogProps {
   onSaved: () => void;
   ad?: AdResponse | undefined;
   mediaUid?: string | undefined;
+  onLoadData: (uid: string) => Promise<AdResponse>;
+  onLoadMediaList: () => Promise<MediaResponse[]>;
+  onSubmit: (data: AdFormData, isEdit: boolean, adUid?: string) => Promise<void>;
+  onDelete: (adUid: string) => Promise<void>;
 }
 
 export function AdDialog({
@@ -62,10 +65,14 @@ export function AdDialog({
   onSaved,
   ad,
   mediaUid: defaultMediaUid,
+  onLoadData,
+  onLoadMediaList,
+  onSubmit,
+  onDelete,
 }: AdDialogProps): React.ReactElement {
   const isEdit = ad !== undefined;
 
-  const [form, setForm] = React.useState<AdForm>({
+  const [form, setForm] = React.useState<AdFormData>({
     mediaUid: '',
     name: '',
     description: '',
@@ -87,16 +94,16 @@ export function AdDialog({
     let cancelled = false;
     void (async () => {
       try {
-        const result = await fetchApi<MediaListResponse>('/admin/media?sortBy=mediaId&sortOrder=asc');
-        if (!cancelled && result) {
-          setMedias(result.items);
+        const items = await onLoadMediaList();
+        if (!cancelled) {
+          setMedias(items);
         }
       } catch {
         // Silently fail
       }
     })();
     return () => { cancelled = true; };
-  }, [open]);
+  }, [open, onLoadMediaList]);
 
   React.useEffect(() => {
     if (!open) return;
@@ -104,21 +111,20 @@ export function AdDialog({
       setLoading(true);
       void (async () => {
         try {
-          const fresh = await fetchApi<AdResponse>(`/admin/ad/${ad.uid}`);
-          if (fresh) {
-            setForm({
-              mediaUid: fresh.mediaUid,
-              name: fresh.name,
-              description: fresh.description ?? '',
-              height: fresh.height,
-              width: fresh.width,
-              position: fresh.position,
-              sort: fresh.sort,
-              isUse: fresh.isUse,
-            });
-          }
+          const fresh = await onLoadData(ad.uid);
+          setForm({
+            mediaUid: fresh.mediaUid,
+            name: fresh.name,
+            description: fresh.description ?? '',
+            height: fresh.height,
+            width: fresh.width,
+            position: fresh.position,
+            sort: fresh.sort,
+            isUse: fresh.isUse,
+          });
         } catch (err) {
-          setError(getErrorMessage(err));
+          const message = err instanceof Error ? err.message : (String(err) || '요청을 처리할 수 없습니다.');
+          setError(message);
         } finally {
           setLoading(false);
         }
@@ -138,7 +144,7 @@ export function AdDialog({
     setFieldErrors({});
     setError(null);
     setSubmitting(false);
-  }, [open, ad, defaultMediaUid]);
+  }, [open, ad, defaultMediaUid, onLoadData]);
 
   const handleSubmit = React.useCallback(
     async (e: React.FormEvent) => {
@@ -152,39 +158,17 @@ export function AdDialog({
       setError(null);
       setSubmitting(true);
       try {
-        const payload = {
-          ...result.data,
-          description: result.data.description || undefined,
-        };
-
-        if (isEdit && ad) {
-          const { mediaUid: _mediaUid, ...updateData } = payload;
-          await fetchApi<AdResponse>(`/admin/ad/${ad.uid}`, {
-            method: 'PATCH',
-            body: JSON.stringify(updateData),
-          });
-        } else {
-          await fetchApi<AdResponse>('/admin/ad', {
-            method: 'POST',
-            body: JSON.stringify(payload),
-          });
-        }
+        await onSubmit(result.data, isEdit, ad?.uid);
         onOpenChange(false);
         onSaved();
       } catch (err) {
-        if (err instanceof ApiError && err.status === 422 && Object.keys(err.fieldErrors).length > 0) {
-          setFieldErrors(err.fieldErrors);
-          if (err.code === 'DUPLICATE') {
-            setError(getErrorMessage(err));
-          }
-        } else {
-          setError(getErrorMessage(err));
-        }
+        const message = err instanceof Error ? err.message : (String(err) || '요청을 처리할 수 없습니다.');
+        setError(message);
       } finally {
         setSubmitting(false);
       }
     },
-    [form, isEdit, ad, onSaved, onOpenChange],
+    [form, isEdit, ad, onSaved, onOpenChange, onSubmit],
   );
 
   const handleDelete = React.useCallback(async () => {
@@ -192,21 +176,18 @@ export function AdDialog({
 
     setSubmitting(true);
     try {
-      await fetchApi(`/admin/ad/${ad.uid}`, { method: 'DELETE' });
+      await onDelete(ad.uid);
       setDeleteAlertOpen(false);
       onOpenChange(false);
       onSaved();
     } catch (err) {
       setDeleteAlertOpen(false);
-      if (err instanceof ApiError) {
-        setError(getErrorMessage(err));
-      } else {
-        setError(getErrorMessage(err));
-      }
+      const message = err instanceof Error ? err.message : (String(err) || '요청을 처리할 수 없습니다.');
+      setError(message);
     } finally {
       setSubmitting(false);
     }
-  }, [ad, onOpenChange, onSaved]);
+  }, [ad, onOpenChange, onSaved, onDelete]);
 
   return (
     <>

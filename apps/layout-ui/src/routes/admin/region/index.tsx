@@ -2,8 +2,8 @@ import { createFileRoute, useNavigate } from '@tanstack/react-router';
 import * as React from 'react';
 import type { OnChangeFn, SortingState } from '@tanstack/react-table';
 import { z } from 'zod';
-import { columns } from './-columns';
-import { RegionDialog } from './-region-dialog';
+import { columns } from '@/components/region/columns';
+import { RegionDialog, type RegionFormData } from '@/components/region/region-dialog';
 import type { RegionResponse, RegionListResponse, MediaResponse, MediaListResponse } from '@paper-gen/dto';
 import { fetchApi, ApiError, buildQueryString } from '@/lib/api';
 import { DataTable } from '@/components/data-table/data-table';
@@ -215,6 +215,32 @@ function RegionPage(): React.ReactElement {
         onSaved={refreshData}
         region={editRegion}
         mediaUid={mediaUid || undefined}
+        onLoadData={async (uid) => {
+          const result = await fetchApi<RegionResponse>(`/admin/region/${uid}`);
+          if (!result) throw new Error('지역을 불러올 수 없습니다.');
+          return result;
+        }}
+        onLoadMediaList={async () => {
+          const result = await fetchApi<MediaListResponse>('/admin/media?sortBy=mediaId&sortOrder=asc');
+          return result?.items ?? [];
+        }}
+        onSubmit={async (data: RegionFormData, isEdit: boolean, regionUid?: string) => {
+          if (isEdit && regionUid) {
+            const { mediaUid: _mediaUid, code: _code, ...updateData } = data;
+            await fetchApi<RegionResponse>(`/admin/region/${regionUid}`, {
+              method: 'PATCH',
+              body: JSON.stringify(updateData),
+            });
+          } else {
+            await fetchApi<RegionResponse>('/admin/region', {
+              method: 'POST',
+              body: JSON.stringify(data),
+            });
+          }
+        }}
+        onDelete={async (regionUid: string) => {
+          await fetchApi(`/admin/region/${regionUid}`, { method: 'DELETE' });
+        }}
       />
     </div>
   );

@@ -2,8 +2,8 @@ import { createFileRoute, useNavigate } from '@tanstack/react-router';
 import * as React from 'react';
 import type { OnChangeFn, SortingState } from '@tanstack/react-table';
 import { z } from 'zod';
-import { columns } from './-columns';
-import { MediaDialog } from './-media-dialog';
+import { columns } from '@/components/media/columns';
+import { MediaDialog, type MediaFormData } from '@/components/media/media-dialog';
 import type { MediaResponse, MediaListResponse } from '@paper-gen/dto';
 import { fetchApi, ApiError, buildQueryString } from '@/lib/api';
 import { DataTable } from '@/components/data-table/data-table';
@@ -166,6 +166,31 @@ function MediaPage(): React.ReactElement {
         onOpenChange={setDialogOpen}
         onSaved={refreshData}
         media={editMedia}
+        onLoadData={async (uid) => {
+          const result = await fetchApi<MediaResponse>(`/admin/media/${uid}`);
+          if (!result) throw new Error('매체를 불러올 수 없습니다.');
+          return result;
+        }}
+        onSubmit={async (data: MediaFormData, isEdit: boolean, mediaUid?: string) => {
+          const payload = {
+            ...data,
+            serverJobTime: data.serverJobTime ?? null,
+          };
+          if (isEdit && mediaUid) {
+            await fetchApi<MediaResponse>(`/admin/media/${mediaUid}`, {
+              method: 'PATCH',
+              body: JSON.stringify(payload),
+            });
+          } else {
+            await fetchApi<MediaResponse>('/admin/media', {
+              method: 'POST',
+              body: JSON.stringify(payload),
+            });
+          }
+        }}
+        onDelete={async (mediaUid: string) => {
+          await fetchApi(`/admin/media/${mediaUid}`, { method: 'DELETE' });
+        }}
       />
     </div>
   );

@@ -1,7 +1,6 @@
 import * as React from 'react';
 import { z } from 'zod';
-import type { PageResponse, MediaResponse, MediaListResponse } from '@paper-gen/dto';
-import { fetchApi, ApiError, getErrorMessage } from '@/lib/api';
+import type { RegionResponse, MediaResponse } from '@paper-gen/dto';
 import {
   AlertDialog,
   AlertDialogAction,
@@ -32,34 +31,44 @@ import {
   SelectValue,
 } from '@/components/ui/select';
 
-const pageFormSchema = z.object({
+const regionFormSchema = z.object({
   mediaUid: z.string().uuid('매체를 선택하세요'),
-  name: z.string().min(1, '면명을 입력하세요').max(128, '면명은 128자 이하여야 합니다'),
+  code: z.string().min(1, '코드를 입력하세요').max(2, '코드는 2자 이하여야 합니다'),
+  name: z.string().min(1, '지역명을 입력하세요').max(128, '지역명은 128자 이하여야 합니다'),
   sort: z.number().int().min(0, '0 이상의 정수를 입력하세요'),
   isUse: z.boolean(),
 });
 
-type PageForm = z.infer<typeof pageFormSchema>;
+export type RegionFormData = z.infer<typeof regionFormSchema>;
 
-interface PageDialogProps {
+interface RegionDialogProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   onSaved: () => void;
-  page?: PageResponse | undefined;
+  region?: RegionResponse | undefined;
   mediaUid?: string | undefined;
+  onLoadData: (uid: string) => Promise<RegionResponse>;
+  onLoadMediaList: () => Promise<MediaResponse[]>;
+  onSubmit: (data: RegionFormData, isEdit: boolean, regionUid?: string) => Promise<void>;
+  onDelete: (regionUid: string) => Promise<void>;
 }
 
-export function PageDialog({
+export function RegionDialog({
   open,
   onOpenChange,
   onSaved,
-  page,
+  region,
   mediaUid: defaultMediaUid,
-}: PageDialogProps): React.ReactElement {
-  const isEdit = page !== undefined;
+  onLoadData,
+  onLoadMediaList,
+  onSubmit,
+  onDelete,
+}: RegionDialogProps): React.ReactElement {
+  const isEdit = region !== undefined;
 
-  const [form, setForm] = React.useState<PageForm>({
+  const [form, setForm] = React.useState<RegionFormData>({
     mediaUid: '',
+    code: '',
     name: '',
     sort: 0,
     isUse: true,
@@ -76,34 +85,34 @@ export function PageDialog({
     let cancelled = false;
     void (async () => {
       try {
-        const result = await fetchApi<MediaListResponse>('/admin/media?sortBy=mediaId&sortOrder=asc');
-        if (!cancelled && result) {
-          setMedias(result.items);
+        const items = await onLoadMediaList();
+        if (!cancelled) {
+          setMedias(items);
         }
       } catch {
         // Silently fail
       }
     })();
     return () => { cancelled = true; };
-  }, [open]);
+  }, [open, onLoadMediaList]);
 
   React.useEffect(() => {
     if (!open) return;
-    if (page) {
+    if (region) {
       setLoading(true);
       void (async () => {
         try {
-          const fresh = await fetchApi<PageResponse>(`/admin/page/${page.uid}`);
-          if (fresh) {
-            setForm({
-              mediaUid: fresh.mediaUid,
-              name: fresh.name,
-              sort: fresh.sort,
-              isUse: fresh.isUse,
-            });
-          }
+          const fresh = await onLoadData(region.uid);
+          setForm({
+            mediaUid: fresh.mediaUid,
+            code: fresh.code,
+            name: fresh.name,
+            sort: fresh.sort,
+            isUse: fresh.isUse,
+          });
         } catch (err) {
-          setError(getErrorMessage(err));
+          const message = err instanceof Error ? err.message : (String(err) || '요청을 처리할 수 없습니다.');
+          setError(message);
         } finally {
           setLoading(false);
         }
@@ -111,6 +120,7 @@ export function PageDialog({
     } else {
       setForm({
         mediaUid: defaultMediaUid ?? '',
+        code: '',
         name: '',
         sort: 0,
         isUse: true,
@@ -119,12 +129,12 @@ export function PageDialog({
     setFieldErrors({});
     setError(null);
     setSubmitting(false);
-  }, [open, page, defaultMediaUid]);
+  }, [open, region, defaultMediaUid, onLoadData]);
 
   const handleSubmit = React.useCallback(
     async (e: React.FormEvent) => {
       e.preventDefault();
-      const result = pageFormSchema.safeParse(form);
+      const result = regionFormSchema.safeParse(form);
       if (!result.success) {
         setFieldErrors(result.error.flatten().fieldErrors as Record<string, string[]>);
         return;
@@ -133,57 +143,36 @@ export function PageDialog({
       setError(null);
       setSubmitting(true);
       try {
-        if (isEdit && page) {
-          // name is immutable, only sort and isUse can be updated
-          const { mediaUid: _mediaUid, name: _name, ...updateData } = result.data;
-          await fetchApi<PageResponse>(`/admin/page/${page.uid}`, {
-            method: 'PATCH',
-            body: JSON.stringify(updateData),
-          });
-        } else {
-          await fetchApi<PageResponse>('/admin/page', {
-            method: 'POST',
-            body: JSON.stringify(result.data),
-          });
-        }
+        await onSubmit(result.data, isEdit, region?.uid);
         onOpenChange(false);
         onSaved();
       } catch (err) {
-        if (err instanceof ApiError && err.status === 422 && Object.keys(err.fieldErrors).length > 0) {
-          setFieldErrors(err.fieldErrors);
-          if (err.code === 'DUPLICATE') {
-            setError(getErrorMessage(err));
-          }
-        } else {
-          setError(getErrorMessage(err));
-        }
+        const message = err instanceof Error ? err.message : (String(err) || '요청을 처리할 수 없습니다.');
+        setError(message);
       } finally {
         setSubmitting(false);
       }
     },
-    [form, isEdit, page, onSaved, onOpenChange],
+    [form, isEdit, region, onSaved, onOpenChange, onSubmit],
   );
 
   const handleDelete = React.useCallback(async () => {
-    if (!page) return;
+    if (!region) return;
 
     setSubmitting(true);
     try {
-      await fetchApi(`/admin/page/${page.uid}`, { method: 'DELETE' });
+      await onDelete(region.uid);
       setDeleteAlertOpen(false);
       onOpenChange(false);
       onSaved();
     } catch (err) {
       setDeleteAlertOpen(false);
-      if (err instanceof ApiError) {
-        setError(getErrorMessage(err));
-      } else {
-        setError(getErrorMessage(err));
-      }
+      const message = err instanceof Error ? err.message : (String(err) || '요청을 처리할 수 없습니다.');
+      setError(message);
     } finally {
       setSubmitting(false);
     }
-  }, [page, onOpenChange, onSaved]);
+  }, [region, onOpenChange, onSaved, onDelete]);
 
   return (
     <>
@@ -194,9 +183,9 @@ export function PageDialog({
       }} disablePointerDismissal>
         <DialogContent className="sm:max-w-md" disablePointerDismissal showCloseButton={false}>
           <DialogHeader>
-            <DialogTitle>{isEdit ? '면정보 수정' : '면정보 추가'}</DialogTitle>
+            <DialogTitle>{isEdit ? '지역 수정' : '지역 추가'}</DialogTitle>
             <DialogDescription>
-              {isEdit ? '면정보를 수정합니다.' : '새로운 면정보를 생성합니다.'}
+              {isEdit ? '지역 정보를 수정합니다.' : '새로운 지역을 생성합니다.'}
             </DialogDescription>
           </DialogHeader>
           {error && (
@@ -207,11 +196,11 @@ export function PageDialog({
           {loading ? (
             <div className="flex items-center justify-center py-8 text-muted-foreground">불러오는 중...</div>
           ) : (
-            <form id="page-form" onSubmit={handleSubmit} className="flex flex-col gap-4 py-2">
-              {isEdit && page && (
+            <form id="region-form" onSubmit={handleSubmit} className="flex flex-col gap-4 py-2">
+              {isEdit && region && (
                 <div className="grid gap-2">
                   <Label htmlFor="uid">UID</Label>
-                  <Input id="uid" value={page.uid} disabled />
+                  <Input id="uid" value={region.uid} disabled />
                 </div>
               )}
               <div className="grid gap-2">
@@ -239,17 +228,28 @@ export function PageDialog({
                 )}
               </div>
               <div className="grid gap-2">
-                <Label htmlFor="name">면명 <span className="text-destructive">*</span></Label>
+                <Label htmlFor="code">코드 <span className="text-destructive">*</span></Label>
+                <Input
+                  id="code"
+                  value={form.code}
+                  onChange={(e) => setForm((prev) => ({ ...prev, code: e.target.value }))}
+                  placeholder="코드 (최대 2자)"
+                  disabled={isEdit}
+                  maxLength={2}
+                />
+                <p className="text-xs text-muted-foreground">최대 2자리 코드</p>
+                {fieldErrors.code && (
+                  <p className="text-sm text-destructive">{fieldErrors.code.join(', ')}</p>
+                )}
+              </div>
+              <div className="grid gap-2">
+                <Label htmlFor="name">지역명 <span className="text-destructive">*</span></Label>
                 <Input
                   id="name"
                   value={form.name}
                   onChange={(e) => setForm((prev) => ({ ...prev, name: e.target.value }))}
-                  placeholder="면명을 입력하세요"
-                  disabled={isEdit}
+                  placeholder="지역명을 입력하세요"
                 />
-                {isEdit && (
-                  <p className="text-xs text-muted-foreground">면명은 생성 후 변경할 수 없습니다</p>
-                )}
                 {fieldErrors.name && (
                   <p className="text-sm text-destructive">{fieldErrors.name.join(', ')}</p>
                 )}
@@ -287,20 +287,20 @@ export function PageDialog({
               </Button>
             )}
             <DialogClose render={<Button variant="outline" />}>취소</DialogClose>
-            <Button type="submit" form="page-form" disabled={submitting}>
+            <Button type="submit" form="region-form" disabled={submitting}>
               {submitting ? '저장 중...' : '저장'}
             </Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>
 
-      {isEdit && page && (
+      {isEdit && region && (
         <AlertDialog open={deleteAlertOpen} onOpenChange={setDeleteAlertOpen}>
           <AlertDialogContent>
             <AlertDialogHeader>
-              <AlertDialogTitle>면정보 삭제</AlertDialogTitle>
+              <AlertDialogTitle>지역 삭제</AlertDialogTitle>
               <AlertDialogDescription>
-                &quot;{page.name}&quot; 면정보를 삭제하시겠습니까? 이 작업은 되돌릴 수 없습니다.
+                &quot;{region.name}&quot; 지역을 삭제하시겠습니까? 이 작업은 되돌릴 수 없습니다.
               </AlertDialogDescription>
             </AlertDialogHeader>
             <AlertDialogFooter>

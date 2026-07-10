@@ -2,8 +2,8 @@ import { createFileRoute, useNavigate } from '@tanstack/react-router';
 import * as React from 'react';
 import type { OnChangeFn, SortingState } from '@tanstack/react-table';
 import { z } from 'zod';
-import { columns } from './-columns';
-import { ColorInfoDialog } from './-color-info-dialog';
+import { columns } from '@/components/color-info/columns';
+import { ColorInfoDialog, type ColorInfoFormData } from '@/components/color-info/color-info-dialog';
 import type { ColorInfoResponse, ColorInfoListResponse } from '@paper-gen/dto';
 import { fetchApi, ApiError, buildQueryString } from '@/lib/api';
 import { DataTable } from '@/components/data-table/data-table';
@@ -166,6 +166,31 @@ function ColorInfoPage(): React.ReactElement {
         onOpenChange={setDialogOpen}
         onSaved={refreshData}
         colorInfo={editColorInfo}
+        onLoadData={async (uid) => {
+          const result = await fetchApi<ColorInfoResponse>(`/admin/color-info/${uid}`);
+          if (!result) throw new Error('색상을 불러올 수 없습니다.');
+          return result;
+        }}
+        onSubmit={async (data: ColorInfoFormData, isEdit: boolean, colorInfoUid?: string) => {
+          const payload = {
+            ...data,
+            description: data.description || undefined,
+          };
+          if (isEdit && colorInfoUid) {
+            await fetchApi<ColorInfoResponse>(`/admin/color-info/${colorInfoUid}`, {
+              method: 'PATCH',
+              body: JSON.stringify(payload),
+            });
+          } else {
+            await fetchApi<ColorInfoResponse>('/admin/color-info', {
+              method: 'POST',
+              body: JSON.stringify(payload),
+            });
+          }
+        }}
+        onDelete={async (colorInfoUid: string) => {
+          await fetchApi(`/admin/color-info/${colorInfoUid}`, { method: 'DELETE' });
+        }}
       />
     </div>
   );

@@ -2,7 +2,6 @@ import * as React from 'react';
 import { z } from 'zod';
 import opentype from 'opentype.js';
 import type { FontInfoResponse } from '@paper-gen/dto';
-import { fetchApi, ApiError, getErrorMessage } from '@/lib/api';
 import {
   AlertDialog,
   AlertDialogAction,
@@ -67,15 +66,13 @@ const fontInfoFormSchema = z.object({
   isUse: z.boolean(),
 });
 
-type FontInfoForm = z.infer<typeof fontInfoFormSchema>;
+export type FontInfoFormData = z.infer<typeof fontInfoFormSchema>;
 
 const formatFileSize = (bytes: number): string => {
   if (bytes < 1024) return `${bytes} B`;
   if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
   return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
 };
-
-const API_ORIGIN = import.meta.env.VITE_API_ORIGIN || '';
 
 const PREVIEW_TEXT_LINES = [
   '가나다라마바사아자차카타파하',
@@ -97,6 +94,7 @@ function useFontPreview(
   isEdit: boolean,
   fontInfoUid: string | undefined,
   selectedFile: File | null,
+  onLoadFontPreview?: (uid: string) => Promise<string>,
 ): { fontFamily: string | null; loading: boolean } {
   const [fontFamily, setFontFamily] = React.useState<string | null>(null);
   const [loading, setLoading] = React.useState(false);
@@ -113,8 +111,10 @@ function useFontPreview(
 
     async function loadFromServer(uid: string): Promise<void> {
       setLoading(true);
-      const url = `${API_ORIGIN}/storage/font/${uid}`;
       try {
+        const url = onLoadFontPreview
+          ? await onLoadFontPreview(uid)
+          : `${import.meta.env.VITE_API_ORIGIN || ''}/storage/font/${uid}`;
         const res = await fetch(url, { credentials: 'include' });
         if (!res.ok) {
           if (!cancelled) setFontFamily(null);
@@ -163,7 +163,6 @@ function useFontPreview(
     if (isEdit && fontInfoUid) {
       void loadFromServer(fontInfoUid);
     } else if (selectedFile) {
-      void loadFromServer(undefined!).catch(() => {});
       void loadFromFile(selectedFile);
     }
 
@@ -179,7 +178,7 @@ function useFontPreview(
       }
       setFontFamily(null);
     };
-  }, [open, isEdit, fontInfoUid, selectedFile]);
+  }, [open, isEdit, fontInfoUid, selectedFile, onLoadFontPreview]);
 
   return { fontFamily, loading };
 }
@@ -189,6 +188,10 @@ interface FontInfoDialogProps {
   onOpenChange: (open: boolean) => void;
   onSaved: () => void;
   fontInfo?: FontInfoResponse | undefined;
+  onLoadData: (uid: string) => Promise<FontInfoResponse>;
+  onLoadFontPreview?: (uid: string) => Promise<string>;
+  onSubmit: (data: FontInfoFormData, isEdit: boolean, fontInfoUid?: string, file?: File) => Promise<void>;
+  onDelete: (fontInfoUid: string) => Promise<void>;
 }
 
 export function FontInfoDialog({
@@ -196,10 +199,14 @@ export function FontInfoDialog({
   onOpenChange,
   onSaved,
   fontInfo,
+  onLoadData,
+  onLoadFontPreview,
+  onSubmit,
+  onDelete,
 }: FontInfoDialogProps): React.ReactElement {
   const isEdit = fontInfo !== undefined;
 
-  const [form, setForm] = React.useState<FontInfoForm>({
+  const [form, setForm] = React.useState<FontInfoFormData>({
     name: '',
     description: '',
     fileName: '',
@@ -222,6 +229,7 @@ export function FontInfoDialog({
     isEdit,
     fontInfo?.uid,
     selectedFile,
+    onLoadFontPreview,
   );
 
   React.useEffect(() => {
@@ -230,20 +238,19 @@ export function FontInfoDialog({
       setLoading(true);
       void (async () => {
         try {
-          const fresh = await fetchApi<FontInfoResponse>(`/admin/font-info/${fontInfo.uid}`);
-          if (fresh) {
-            setForm({
-              name: fresh.name,
-              description: fresh.description ?? '',
-              fileName: fresh.fileName,
-              sort: fresh.sort,
-              isUse: fresh.isUse,
-            });
-            setServerFileSize(fresh.fileSize);
-            setServerExtension(fresh.extension);
-          }
+          const fresh = await onLoadData(fontInfo.uid);
+          setForm({
+            name: fresh.name,
+            description: fresh.description ?? '',
+            fileName: fresh.fileName,
+            sort: fresh.sort,
+            isUse: fresh.isUse,
+          });
+          setServerFileSize(fresh.fileSize);
+          setServerExtension(fresh.extension);
         } catch (err) {
-          setError(getErrorMessage(err));
+          const message = err instanceof Error ? err.message : (String(err) || '요청을 처리할 수 없습니다.');
+          setError(message);
         } finally {
           setLoading(false);
         }
@@ -264,7 +271,7 @@ export function FontInfoDialog({
     setFieldErrors({});
     setError(null);
     setSubmitting(false);
-  }, [open, fontInfo]);
+  }, [open, fontInfo, onLoadData]);
 
   const handleFileChange = React.useCallback(
     (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -336,44 +343,17 @@ export function FontInfoDialog({
       setError(null);
       setSubmitting(true);
       try {
-        if (isEdit && fontInfo) {
-          await fetchApi<FontInfoResponse>(`/admin/font-info/${fontInfo.uid}`, {
-            method: 'PATCH',
-            body: JSON.stringify({
-              ...result.data,
-              description: result.data.description || undefined,
-            }),
-          });
-        } else {
-          const formData = new FormData();
-          formData.append('name', result.data.name);
-          if (result.data.description) formData.append('description', result.data.description);
-          formData.append('fileName', result.data.fileName);
-          formData.append('sort', String(result.data.sort));
-          formData.append('isUse', String(result.data.isUse));
-          if (selectedFile) formData.append('file', selectedFile);
-
-          await fetchApi<FontInfoResponse>('/admin/font-info', {
-            method: 'POST',
-            body: formData,
-          });
-        }
+        await onSubmit(result.data, isEdit, fontInfo?.uid, selectedFile ?? undefined);
         onOpenChange(false);
         onSaved();
       } catch (err) {
-        if (err instanceof ApiError && err.status === 422 && Object.keys(err.fieldErrors).length > 0) {
-          setFieldErrors(err.fieldErrors);
-          if (err.code === 'DUPLICATE') {
-            setError(getErrorMessage(err));
-          }
-        } else {
-          setError(getErrorMessage(err));
-        }
+        const message = err instanceof Error ? err.message : (String(err) || '요청을 처리할 수 없습니다.');
+        setError(message);
       } finally {
         setSubmitting(false);
       }
     },
-    [form, isEdit, fontInfo, selectedFile, onSaved, onOpenChange],
+    [form, isEdit, fontInfo, selectedFile, onSaved, onOpenChange, onSubmit],
   );
 
   const handleDelete = React.useCallback(async () => {
@@ -381,21 +361,18 @@ export function FontInfoDialog({
 
     setSubmitting(true);
     try {
-      await fetchApi(`/admin/font-info/${fontInfo.uid}`, { method: 'DELETE' });
+      await onDelete(fontInfo.uid);
       setDeleteAlertOpen(false);
       onOpenChange(false);
       onSaved();
     } catch (err) {
       setDeleteAlertOpen(false);
-      if (err instanceof ApiError) {
-        setError(getErrorMessage(err));
-      } else {
-        setError(getErrorMessage(err));
-      }
+      const message = err instanceof Error ? err.message : (String(err) || '요청을 처리할 수 없습니다.');
+      setError(message);
     } finally {
       setSubmitting(false);
     }
-  }, [fontInfo, onOpenChange, onSaved]);
+  }, [fontInfo, onOpenChange, onSaved, onDelete]);
 
   const hasPreview = previewFontFamily !== null || fontLoading;
 

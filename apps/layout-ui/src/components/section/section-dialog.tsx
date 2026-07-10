@@ -1,7 +1,6 @@
 import * as React from 'react';
 import { z } from 'zod';
-import type { AdRegionResponse, MediaResponse, MediaListResponse } from '@paper-gen/dto';
-import { fetchApi, ApiError, getErrorMessage } from '@/lib/api';
+import type { SectionResponse, MediaResponse } from '@paper-gen/dto';
 import {
   AlertDialog,
   AlertDialogAction,
@@ -32,34 +31,42 @@ import {
   SelectValue,
 } from '@/components/ui/select';
 
-const adRegionFormSchema = z.object({
+const sectionFormSchema = z.object({
   mediaUid: z.string().uuid('매체를 선택하세요'),
   code: z.string().min(1, '코드를 입력하세요').max(2, '코드는 2자 이하여야 합니다'),
-  name: z.string().min(1, '광고지역명을 입력하세요').max(128, '광고지역명은 128자 이하여야 합니다'),
+  name: z.string().min(1, '섹션명을 입력하세요').max(128, '섹션명은 128자 이하여야 합니다'),
   sort: z.number().int().min(0, '0 이상의 정수를 입력하세요'),
   isUse: z.boolean(),
 });
 
-type AdRegionForm = z.infer<typeof adRegionFormSchema>;
+export type SectionFormData = z.infer<typeof sectionFormSchema>;
 
-interface AdRegionDialogProps {
+interface SectionDialogProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   onSaved: () => void;
-  adRegion?: AdRegionResponse | undefined;
+  section?: SectionResponse | undefined;
   mediaUid?: string | undefined;
+  onLoadData: (uid: string) => Promise<SectionResponse>;
+  onLoadMediaList: () => Promise<MediaResponse[]>;
+  onSubmit: (data: SectionFormData, isEdit: boolean, sectionUid?: string) => Promise<void>;
+  onDelete: (sectionUid: string) => Promise<void>;
 }
 
-export function AdRegionDialog({
+export function SectionDialog({
   open,
   onOpenChange,
   onSaved,
-  adRegion,
+  section,
   mediaUid: defaultMediaUid,
-}: AdRegionDialogProps): React.ReactElement {
-  const isEdit = adRegion !== undefined;
+  onLoadData,
+  onLoadMediaList,
+  onSubmit,
+  onDelete,
+}: SectionDialogProps): React.ReactElement {
+  const isEdit = section !== undefined;
 
-  const [form, setForm] = React.useState<AdRegionForm>({
+  const [form, setForm] = React.useState<SectionFormData>({
     mediaUid: '',
     code: '',
     name: '',
@@ -78,35 +85,34 @@ export function AdRegionDialog({
     let cancelled = false;
     void (async () => {
       try {
-        const result = await fetchApi<MediaListResponse>('/admin/media?sortBy=mediaId&sortOrder=asc');
-        if (!cancelled && result) {
-          setMedias(result.items);
+        const items = await onLoadMediaList();
+        if (!cancelled) {
+          setMedias(items);
         }
       } catch {
         // Silently fail
       }
     })();
     return () => { cancelled = true; };
-  }, [open]);
+  }, [open, onLoadMediaList]);
 
   React.useEffect(() => {
     if (!open) return;
-    if (adRegion) {
+    if (section) {
       setLoading(true);
       void (async () => {
         try {
-          const fresh = await fetchApi<AdRegionResponse>(`/admin/ad-region/${adRegion.uid}`);
-          if (fresh) {
-            setForm({
-              mediaUid: fresh.mediaUid,
-              code: fresh.code,
-              name: fresh.name,
-              sort: fresh.sort,
-              isUse: fresh.isUse,
-            });
-          }
+          const fresh = await onLoadData(section.uid);
+          setForm({
+            mediaUid: fresh.mediaUid,
+            code: fresh.code,
+            name: fresh.name,
+            sort: fresh.sort,
+            isUse: fresh.isUse,
+          });
         } catch (err) {
-          setError(getErrorMessage(err));
+          const message = err instanceof Error ? err.message : (String(err) || '요청을 처리할 수 없습니다.');
+          setError(message);
         } finally {
           setLoading(false);
         }
@@ -123,12 +129,12 @@ export function AdRegionDialog({
     setFieldErrors({});
     setError(null);
     setSubmitting(false);
-  }, [open, adRegion, defaultMediaUid]);
+  }, [open, section, defaultMediaUid, onLoadData]);
 
   const handleSubmit = React.useCallback(
     async (e: React.FormEvent) => {
       e.preventDefault();
-      const result = adRegionFormSchema.safeParse(form);
+      const result = sectionFormSchema.safeParse(form);
       if (!result.success) {
         setFieldErrors(result.error.flatten().fieldErrors as Record<string, string[]>);
         return;
@@ -137,56 +143,36 @@ export function AdRegionDialog({
       setError(null);
       setSubmitting(true);
       try {
-        if (isEdit && adRegion) {
-          const { mediaUid: _mediaUid, code: _code, ...updateData } = result.data;
-          await fetchApi<AdRegionResponse>(`/admin/ad-region/${adRegion.uid}`, {
-            method: 'PATCH',
-            body: JSON.stringify(updateData),
-          });
-        } else {
-          await fetchApi<AdRegionResponse>('/admin/ad-region', {
-            method: 'POST',
-            body: JSON.stringify(result.data),
-          });
-        }
+        await onSubmit(result.data, isEdit, section?.uid);
         onOpenChange(false);
         onSaved();
       } catch (err) {
-        if (err instanceof ApiError && err.status === 422 && Object.keys(err.fieldErrors).length > 0) {
-          setFieldErrors(err.fieldErrors);
-          if (err.code === 'DUPLICATE') {
-            setError(getErrorMessage(err));
-          }
-        } else {
-          setError(getErrorMessage(err));
-        }
+        const message = err instanceof Error ? err.message : (String(err) || '요청을 처리할 수 없습니다.');
+        setError(message);
       } finally {
         setSubmitting(false);
       }
     },
-    [form, isEdit, adRegion, onSaved, onOpenChange],
+    [form, isEdit, section, onSaved, onOpenChange, onSubmit],
   );
 
   const handleDelete = React.useCallback(async () => {
-    if (!adRegion) return;
+    if (!section) return;
 
     setSubmitting(true);
     try {
-      await fetchApi(`/admin/ad-region/${adRegion.uid}`, { method: 'DELETE' });
+      await onDelete(section.uid);
       setDeleteAlertOpen(false);
       onOpenChange(false);
       onSaved();
     } catch (err) {
       setDeleteAlertOpen(false);
-      if (err instanceof ApiError) {
-        setError(getErrorMessage(err));
-      } else {
-        setError(getErrorMessage(err));
-      }
+      const message = err instanceof Error ? err.message : (String(err) || '요청을 처리할 수 없습니다.');
+      setError(message);
     } finally {
       setSubmitting(false);
     }
-  }, [adRegion, onOpenChange, onSaved]);
+  }, [section, onOpenChange, onSaved, onDelete]);
 
   return (
     <>
@@ -197,9 +183,9 @@ export function AdRegionDialog({
       }} disablePointerDismissal>
         <DialogContent className="sm:max-w-md" disablePointerDismissal showCloseButton={false}>
           <DialogHeader>
-            <DialogTitle>{isEdit ? '광고지역 수정' : '광고지역 추가'}</DialogTitle>
+            <DialogTitle>{isEdit ? '섹션 수정' : '섹션 추가'}</DialogTitle>
             <DialogDescription>
-              {isEdit ? '광고지역 정보를 수정합니다.' : '새로운 광고지역을 생성합니다.'}
+              {isEdit ? '섹션 정보를 수정합니다.' : '새로운 섹션을 생성합니다.'}
             </DialogDescription>
           </DialogHeader>
           {error && (
@@ -210,11 +196,11 @@ export function AdRegionDialog({
           {loading ? (
             <div className="flex items-center justify-center py-8 text-muted-foreground">불러오는 중...</div>
           ) : (
-            <form id="ad-region-form" onSubmit={handleSubmit} className="flex flex-col gap-4 py-2">
-              {isEdit && adRegion && (
+            <form id="section-form" onSubmit={handleSubmit} className="flex flex-col gap-4 py-2">
+              {isEdit && section && (
                 <div className="grid gap-2">
                   <Label htmlFor="uid">UID</Label>
-                  <Input id="uid" value={adRegion.uid} disabled />
+                  <Input id="uid" value={section.uid} disabled />
                 </div>
               )}
               <div className="grid gap-2">
@@ -257,12 +243,12 @@ export function AdRegionDialog({
                 )}
               </div>
               <div className="grid gap-2">
-                <Label htmlFor="name">광고지역명 <span className="text-destructive">*</span></Label>
+                <Label htmlFor="name">섹션명 <span className="text-destructive">*</span></Label>
                 <Input
                   id="name"
                   value={form.name}
                   onChange={(e) => setForm((prev) => ({ ...prev, name: e.target.value }))}
-                  placeholder="광고지역명을 입력하세요"
+                  placeholder="섹션명을 입력하세요"
                 />
                 {fieldErrors.name && (
                   <p className="text-sm text-destructive">{fieldErrors.name.join(', ')}</p>
@@ -301,20 +287,20 @@ export function AdRegionDialog({
               </Button>
             )}
             <DialogClose render={<Button variant="outline" />}>취소</DialogClose>
-            <Button type="submit" form="ad-region-form" disabled={submitting}>
+            <Button type="submit" form="section-form" disabled={submitting}>
               {submitting ? '저장 중...' : '저장'}
             </Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>
 
-      {isEdit && adRegion && (
+      {isEdit && section && (
         <AlertDialog open={deleteAlertOpen} onOpenChange={setDeleteAlertOpen}>
           <AlertDialogContent>
             <AlertDialogHeader>
-              <AlertDialogTitle>광고지역 삭제</AlertDialogTitle>
+              <AlertDialogTitle>섹션 삭제</AlertDialogTitle>
               <AlertDialogDescription>
-                &quot;{adRegion.name}&quot; 광고지역을 삭제하시겠습니까? 이 작업은 되돌릴 수 없습니다.
+                &quot;{section.name}&quot; 섹션을 삭제하시겠습니까? 이 작업은 되돌릴 수 없습니다.
               </AlertDialogDescription>
             </AlertDialogHeader>
             <AlertDialogFooter>

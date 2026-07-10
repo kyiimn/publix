@@ -1,7 +1,6 @@
 import * as React from 'react';
 import { z } from 'zod';
-import type { UserResponse, DeptResponse, DeptListResponse, CheckLoginIdResponse, MediaResponse, MediaListResponse } from '@paper-gen/dto';
-import { fetchApi, ApiError, getErrorMessage } from '@/lib/api';
+import type { UserResponse, DeptResponse, MediaResponse } from '@paper-gen/dto';
 import {
   AlertDialog,
   AlertDialogAction,
@@ -78,14 +77,20 @@ const userEditFormSchema = z.object({
   { message: '비밀번호가 일치하지 않습니다', path: ['passwordConfirm'] },
 );
 
-type UserForm = z.infer<typeof userFormSchema>;
-type UserEditForm = z.infer<typeof userEditFormSchema>;
+export type UserForm = z.infer<typeof userFormSchema>;
+export type UserEditForm = z.infer<typeof userEditFormSchema>;
 
 interface UserDialogProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   onSaved: () => void;
   user?: UserResponse | undefined;
+  onLoadData: (uid: string) => Promise<UserResponse>;
+  onLoadMediaList: () => Promise<MediaResponse[]>;
+  onLoadDeptList: () => Promise<DeptResponse[]>;
+  onCheckLoginId: (loginId: string) => Promise<boolean>;
+  onSubmit: (data: UserForm | UserEditForm, isEdit: boolean, userUid?: string) => Promise<void>;
+  onDelete: (userUid: string) => Promise<void>;
 }
 
 export function UserDialog({
@@ -93,6 +98,12 @@ export function UserDialog({
   onOpenChange,
   onSaved,
   user,
+  onLoadData,
+  onLoadMediaList,
+  onLoadDeptList,
+  onCheckLoginId,
+  onSubmit,
+  onDelete,
 }: UserDialogProps): React.ReactElement {
   const isEdit = user !== undefined;
 
@@ -122,9 +133,9 @@ export function UserDialog({
     let cancelled = false;
     void (async () => {
       try {
-        const result = await fetchApi<DeptListResponse>('/admin/dept?sortBy=sort&sortOrder=asc');
-        if (!cancelled && result) {
-          setDepts(result.items);
+        const items = await onLoadDeptList();
+        if (!cancelled) {
+          setDepts(items);
         }
       } catch {
         // Dept list fetch failure is non-critical
@@ -132,16 +143,16 @@ export function UserDialog({
     })();
     void (async () => {
       try {
-        const result = await fetchApi<MediaListResponse>('/admin/media?sortBy=mediaId&sortOrder=asc');
-        if (!cancelled && result) {
-          setMedias(result.items);
+        const items = await onLoadMediaList();
+        if (!cancelled) {
+          setMedias(items);
         }
       } catch {
         /* media list fetch failure is non-critical */
       }
     })();
     return () => { cancelled = true; };
-  }, []);
+  }, [onLoadDeptList, onLoadMediaList]);
 
   React.useEffect(() => {
     if (!open) return;
@@ -149,24 +160,23 @@ export function UserDialog({
       setLoading(true);
       void (async () => {
         try {
-          const fresh = await fetchApi<UserResponse>(`/admin/user/${user.uid}`);
-          if (fresh) {
-            setForm({
-              deptUid: fresh.deptUid,
-              loginId: fresh.loginId,
-              password: '',
-              passwordConfirm: '',
-              name: fresh.name,
-              email: fresh.email ?? '',
-              isAdmin: fresh.isAdmin,
-              isPlanner: fresh.isPlanner,
-              isEditor: fresh.isEditor,
-              isUse: fresh.isUse,
-              mediaUid: fresh.mediaUid ?? null,
-            });
-          }
+          const fresh = await onLoadData(user.uid);
+          setForm({
+            deptUid: fresh.deptUid,
+            loginId: fresh.loginId,
+            password: '',
+            passwordConfirm: '',
+            name: fresh.name,
+            email: fresh.email ?? '',
+            isAdmin: fresh.isAdmin,
+            isPlanner: fresh.isPlanner,
+            isEditor: fresh.isEditor,
+            isUse: fresh.isUse,
+            mediaUid: fresh.mediaUid ?? null,
+          });
         } catch (err) {
-          setError(getErrorMessage(err));
+          const message = err instanceof Error ? err.message : (String(err) || '요청을 처리할 수 없습니다.');
+          setError(message);
         } finally {
           setLoading(false);
         }
@@ -190,7 +200,7 @@ export function UserDialog({
     setError(null);
     setSubmitting(false);
     setLoginIdCheck({ status: 'idle' });
-  }, [open, user]);
+  }, [open, user, onLoadData]);
 
   const handleCheckLoginId = React.useCallback(async () => {
     const loginId = (form as UserForm).loginId?.trim() ?? '';
@@ -200,16 +210,12 @@ export function UserDialog({
     }
     setLoginIdCheck({ status: 'checking' });
     try {
-      const result = await fetchApi<CheckLoginIdResponse>(
-        `/admin/user/check-loginId?loginId=${encodeURIComponent(loginId)}`,
-      );
-      if (result) {
-        setLoginIdCheck(result.available ? { status: 'available' } : { status: 'duplicate' });
-      }
+      const available = await onCheckLoginId(loginId);
+      setLoginIdCheck(available ? { status: 'available' } : { status: 'duplicate' });
     } catch {
       setLoginIdCheck({ status: 'error', message: '중복검사에 실패했습니다.' });
     }
-  }, [form]);
+  }, [form, onCheckLoginId]);
 
   const handleLoginIdChange = React.useCallback((value: string) => {
     setForm((prev) => ({ ...prev, loginId: value }));
@@ -230,32 +236,12 @@ export function UserDialog({
         }
         setSubmitting(true);
         try {
-          const payload: Record<string, unknown> = {};
-          if (result.data.deptUid !== undefined) payload.deptUid = result.data.deptUid;
-          if (result.data.password !== undefined && result.data.password !== '') payload.password = result.data.password;
-          if (result.data.name !== undefined) payload.name = result.data.name;
-          if (result.data.email !== undefined) payload.email = result.data.email || null;
-          if (result.data.isAdmin !== undefined) payload.isAdmin = result.data.isAdmin;
-          if (result.data.isPlanner !== undefined) payload.isPlanner = result.data.isPlanner;
-          if (result.data.isEditor !== undefined) payload.isEditor = result.data.isEditor;
-          if (result.data.isUse !== undefined) payload.isUse = result.data.isUse;
-          if (result.data.mediaUid !== undefined) payload.mediaUid = result.data.mediaUid ?? null;
-
-          await fetchApi<UserResponse>(`/admin/user/${user!.uid}`, {
-            method: 'PATCH',
-            body: JSON.stringify(payload),
-          });
+          await onSubmit(result.data, true, user?.uid);
           onOpenChange(false);
           onSaved();
         } catch (err) {
-          if (err instanceof ApiError && err.status === 422 && Object.keys(err.fieldErrors).length > 0) {
-            setFieldErrors(err.fieldErrors);
-            if (err.code === 'DUPLICATE') {
-              setError(getErrorMessage(err));
-            }
-          } else {
-            setError(getErrorMessage(err));
-          }
+          const message = err instanceof Error ? err.message : (String(err) || '요청을 처리할 수 없습니다.');
+          setError(message);
         } finally {
           setSubmitting(false);
         }
@@ -267,59 +253,36 @@ export function UserDialog({
         }
         setSubmitting(true);
         try {
-          await fetchApi<UserResponse>('/admin/user', {
-            method: 'POST',
-            body: JSON.stringify({
-              deptUid: result.data.deptUid,
-              loginId: result.data.loginId,
-              password: result.data.password,
-              name: result.data.name,
-              email: result.data.email || undefined,
-              isAdmin: result.data.isAdmin,
-              isPlanner: result.data.isPlanner,
-              isEditor: result.data.isEditor,
-              isUse: result.data.isUse,
-              mediaUid: result.data.mediaUid ?? null,
-            }),
-          });
+          await onSubmit(result.data, false);
           onOpenChange(false);
           onSaved();
         } catch (err) {
-          if (err instanceof ApiError && err.status === 422 && Object.keys(err.fieldErrors).length > 0) {
-            setFieldErrors(err.fieldErrors);
-            if (err.code === 'DUPLICATE') {
-              setError(getErrorMessage(err));
-            }
-          } else {
-            setError(getErrorMessage(err));
-          }
+          const message = err instanceof Error ? err.message : (String(err) || '요청을 처리할 수 없습니다.');
+          setError(message);
         } finally {
           setSubmitting(false);
         }
       }
     },
-    [form, isEdit, user, onSaved, onOpenChange],
+    [form, isEdit, user, onSaved, onOpenChange, onSubmit],
   );
 
   const handleDelete = React.useCallback(async () => {
     if (!user) return;
     setSubmitting(true);
     try {
-      await fetchApi(`/admin/user/${user.uid}`, { method: 'DELETE' });
+      await onDelete(user.uid);
       setDeleteAlertOpen(false);
       onOpenChange(false);
       onSaved();
     } catch (err) {
       setDeleteAlertOpen(false);
-      if (err instanceof ApiError) {
-        setError(getErrorMessage(err));
-      } else {
-        setError(getErrorMessage(err));
-      }
+      const message = err instanceof Error ? err.message : (String(err) || '요청을 처리할 수 없습니다.');
+      setError(message);
     } finally {
       setSubmitting(false);
     }
-  }, [user, onOpenChange, onSaved]);
+  }, [user, onOpenChange, onSaved, onDelete]);
 
   return (
     <>

@@ -2,8 +2,8 @@ import { createFileRoute, useNavigate } from '@tanstack/react-router';
 import * as React from 'react';
 import type { OnChangeFn, SortingState } from '@tanstack/react-table';
 import { z } from 'zod';
-import { columns } from './-columns';
-import { SectionDialog } from './-section-dialog';
+import { columns } from '@/components/section/columns';
+import { SectionDialog, type SectionFormData } from '@/components/section/section-dialog';
 import type { SectionResponse, SectionListResponse, MediaResponse, MediaListResponse } from '@paper-gen/dto';
 import { fetchApi, ApiError, buildQueryString } from '@/lib/api';
 import { DataTable } from '@/components/data-table/data-table';
@@ -215,6 +215,32 @@ function SectionPage(): React.ReactElement {
         onSaved={refreshData}
         section={editSection}
         mediaUid={mediaUid || undefined}
+        onLoadData={async (uid) => {
+          const result = await fetchApi<SectionResponse>(`/admin/section/${uid}`);
+          if (!result) throw new Error('섹션을 불러올 수 없습니다.');
+          return result;
+        }}
+        onLoadMediaList={async () => {
+          const result = await fetchApi<MediaListResponse>('/admin/media?sortBy=mediaId&sortOrder=asc');
+          return result?.items ?? [];
+        }}
+        onSubmit={async (data: SectionFormData, isEdit: boolean, sectionUid?: string) => {
+          if (isEdit && sectionUid) {
+            const { mediaUid: _mediaUid, code: _code, ...updateData } = data;
+            await fetchApi<SectionResponse>(`/admin/section/${sectionUid}`, {
+              method: 'PATCH',
+              body: JSON.stringify(updateData),
+            });
+          } else {
+            await fetchApi<SectionResponse>('/admin/section', {
+              method: 'POST',
+              body: JSON.stringify(data),
+            });
+          }
+        }}
+        onDelete={async (sectionUid: string) => {
+          await fetchApi(`/admin/section/${sectionUid}`, { method: 'DELETE' });
+        }}
       />
     </div>
   );

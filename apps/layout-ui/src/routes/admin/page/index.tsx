@@ -2,8 +2,8 @@ import { createFileRoute, useNavigate } from '@tanstack/react-router';
 import * as React from 'react';
 import type { OnChangeFn, SortingState } from '@tanstack/react-table';
 import { z } from 'zod';
-import { columns } from './-columns';
-import { PageDialog } from './-page-dialog';
+import { columns } from '@/components/page/columns';
+import { PageDialog, type PageFormData } from '@/components/page/page-dialog';
 import type { PageResponse, PageListResponse, MediaResponse, MediaListResponse } from '@paper-gen/dto';
 import { fetchApi, ApiError, buildQueryString } from '@/lib/api';
 import { DataTable } from '@/components/data-table/data-table';
@@ -215,6 +215,33 @@ function PagePage(): React.ReactElement {
         onSaved={refreshData}
         page={editPage}
         mediaUid={mediaUid || undefined}
+        onLoadData={async (uid) => {
+          const result = await fetchApi<PageResponse>(`/admin/page/${uid}`);
+          if (!result) throw new Error('면정보를 불러올 수 없습니다.');
+          return result;
+        }}
+        onLoadMediaList={async () => {
+          const result = await fetchApi<MediaListResponse>('/admin/media?sortBy=mediaId&sortOrder=asc');
+          return result?.items ?? [];
+        }}
+        onSubmit={async (data: PageFormData, isEdit: boolean, pageUid?: string) => {
+          if (isEdit && pageUid) {
+            // name is immutable, only sort and isUse can be updated
+            const { mediaUid: _mediaUid, name: _name, ...updateData } = data;
+            await fetchApi<PageResponse>(`/admin/page/${pageUid}`, {
+              method: 'PATCH',
+              body: JSON.stringify(updateData),
+            });
+          } else {
+            await fetchApi<PageResponse>('/admin/page', {
+              method: 'POST',
+              body: JSON.stringify(data),
+            });
+          }
+        }}
+        onDelete={async (pageUid: string) => {
+          await fetchApi(`/admin/page/${pageUid}`, { method: 'DELETE' });
+        }}
       />
     </div>
   );

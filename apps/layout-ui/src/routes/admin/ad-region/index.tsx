@@ -2,8 +2,8 @@ import { createFileRoute, useNavigate } from '@tanstack/react-router';
 import * as React from 'react';
 import type { OnChangeFn, SortingState } from '@tanstack/react-table';
 import { z } from 'zod';
-import { columns } from './-columns';
-import { AdRegionDialog } from './-ad-region-dialog';
+import { columns } from '@/components/ad-region/columns';
+import { AdRegionDialog, type AdRegionFormData } from '@/components/ad-region/ad-region-dialog';
 import type { AdRegionResponse, AdRegionListResponse, MediaResponse, MediaListResponse } from '@paper-gen/dto';
 import { fetchApi, ApiError, buildQueryString } from '@/lib/api';
 import { DataTable } from '@/components/data-table/data-table';
@@ -215,6 +215,32 @@ function AdRegionPage(): React.ReactElement {
         onSaved={refreshData}
         adRegion={editAdRegion}
         mediaUid={mediaUid || undefined}
+        onLoadData={async (uid) => {
+          const result = await fetchApi<AdRegionResponse>(`/admin/ad-region/${uid}`);
+          if (!result) throw new Error('광고지역을 불러올 수 없습니다.');
+          return result;
+        }}
+        onLoadMediaList={async () => {
+          const result = await fetchApi<MediaListResponse>('/admin/media?sortBy=mediaId&sortOrder=asc');
+          return result?.items ?? [];
+        }}
+        onSubmit={async (data: AdRegionFormData, isEdit: boolean, adRegionUid?: string) => {
+          if (isEdit && adRegionUid) {
+            const { mediaUid: _mediaUid, code: _code, ...updateData } = data;
+            await fetchApi<AdRegionResponse>(`/admin/ad-region/${adRegionUid}`, {
+              method: 'PATCH',
+              body: JSON.stringify(updateData),
+            });
+          } else {
+            await fetchApi<AdRegionResponse>('/admin/ad-region', {
+              method: 'POST',
+              body: JSON.stringify(data),
+            });
+          }
+        }}
+        onDelete={async (adRegionUid: string) => {
+          await fetchApi(`/admin/ad-region/${adRegionUid}`, { method: 'DELETE' });
+        }}
       />
     </div>
   );

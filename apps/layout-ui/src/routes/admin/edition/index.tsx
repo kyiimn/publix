@@ -2,8 +2,8 @@ import { createFileRoute, useNavigate } from '@tanstack/react-router';
 import * as React from 'react';
 import type { OnChangeFn, SortingState } from '@tanstack/react-table';
 import { z } from 'zod';
-import { columns } from './-columns';
-import { EditionDialog } from './-edition-dialog';
+import { columns } from '@/components/edition/columns';
+import { EditionDialog, type EditionFormData } from '@/components/edition/edition-dialog';
 import type { EditionResponse, EditionListResponse, MediaResponse, MediaListResponse } from '@paper-gen/dto';
 import { fetchApi, ApiError, buildQueryString } from '@/lib/api';
 import { DataTable } from '@/components/data-table/data-table';
@@ -215,6 +215,32 @@ function EditionPage(): React.ReactElement {
         onSaved={refreshData}
         edition={editEdition}
         mediaUid={mediaUid || undefined}
+        onLoadData={async (uid) => {
+          const result = await fetchApi<EditionResponse>(`/admin/edition/${uid}`);
+          if (!result) throw new Error('판을 불러올 수 없습니다.');
+          return result;
+        }}
+        onLoadMediaList={async () => {
+          const result = await fetchApi<MediaListResponse>('/admin/media?sortBy=mediaId&sortOrder=asc');
+          return result?.items ?? [];
+        }}
+        onSubmit={async (data: EditionFormData, isEdit: boolean, editionUid?: string) => {
+          if (isEdit && editionUid) {
+            const { mediaUid: _mediaUid, id: _id, ...updateData } = data;
+            await fetchApi<EditionResponse>(`/admin/edition/${editionUid}`, {
+              method: 'PATCH',
+              body: JSON.stringify(updateData),
+            });
+          } else {
+            await fetchApi<EditionResponse>('/admin/edition', {
+              method: 'POST',
+              body: JSON.stringify(data),
+            });
+          }
+        }}
+        onDelete={async (editionUid: string) => {
+          await fetchApi(`/admin/edition/${editionUid}`, { method: 'DELETE' });
+        }}
       />
     </div>
   );
