@@ -72,6 +72,20 @@ export function main(): void {
 - `tsc` for type-check only (`--noEmit`) — never use as build tool
 - Forbidden: esbuild, webpack, ts-node, tsx
 
+### Environment variables
+
+- Use `process.env` — never `import.meta.env`
+- Vite maps `process.env.VITE_*` to `import.meta.env.VITE_*` at build time via `vite.config.ts` `define`
+- This keeps the codebase consistent with the API server (Node.js) which uses `process.env` natively
+
+```typescript
+// Prefer
+const origin = process.env.VITE_API_ORIGIN || '';
+
+// Don't
+const origin = import.meta.env.VITE_API_ORIGIN || '';
+```
+
 ### Do
 
 - Functional, single responsibility
@@ -80,6 +94,7 @@ export function main(): void {
 - Narrow types (union, literal types)
 - Use conditional spread when building objects with optional properties:
   `{ ...value !== undefined && { key: value } }` — required by `exactOptionalPropertyTypes`
+- Use `process.env` for all environment variable access — never `import.meta.env`
 
 ### Don't
 
@@ -89,6 +104,7 @@ export function main(): void {
 - No new packages without user approval
 - No `any`
 - Do not assign `undefined` explicitly to optional properties — use conditional spread instead
+- Do not use `import.meta.env` — use `process.env` instead
 
 ---
 
