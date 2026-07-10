@@ -17,16 +17,11 @@ export const columns: ColumnDef<AdResponse>[] = [
     ),
   },
   {
-    accessorKey: 'height',
+    id: 'dimensions',
     header: ({ column }) => (
-      <DataTableColumnHeader column={column} title="높이" />
+      <DataTableColumnHeader column={column} title="크기" />
     ),
-  },
-  {
-    accessorKey: 'width',
-    header: ({ column }) => (
-      <DataTableColumnHeader column={column} title="너비" />
-    ),
+    cell: ({ row }) => `${row.original.width}×${row.original.height}`,
   },
   {
     accessorKey: 'position',

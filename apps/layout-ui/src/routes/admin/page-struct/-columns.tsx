@@ -18,7 +18,7 @@ export const columns: ColumnDef<PageStructResponse>[] = [
   {
     id: 'dimensions',
     header: ({ column }) => (
-      <DataTableColumnHeader column={column} title="너비×높이" />
+      <DataTableColumnHeader column={column} title="크기" />
     ),
     cell: ({ row }) => `${row.original.width}×${row.original.height}`,
   },
