@@ -2,12 +2,14 @@ import { createFileRoute, useNavigate } from '@tanstack/react-router';
 import * as React from 'react';
 import type { OnChangeFn, SortingState } from '@tanstack/react-table';
 import { z } from 'zod';
-import { createColumns } from './-columns';
-import { UserDialog } from './-user-dialog';
-import type { UserResponse, UserListResponse, CompanyResponse, CompanyListResponse, DeptResponse, DeptListResponse } from '@paper-gen/dto';
+import { createColumns } from '@/components/user/columns';
+import { UserDialog } from '@/components/user/user-dialog';
+import type { UserFormData, UserEditFormData } from '@/components/user/user-dialog';
+import type { UserResponse, UserListResponse, CompanyResponse, CompanyListResponse, DeptResponse, DeptListResponse, CheckLoginIdResponse, MediaListResponse } from '@paper-gen/dto';
 import { fetchApi, ApiError, buildQueryString } from '@/lib/api';
 import { DataTable } from '@/components/data-table/data-table';
 import { Input } from '@/components/ui/input';
+import { useDebouncedSearch } from '@/hooks/use-debounced-search';
 import { Button } from '@/components/ui/button';
 import { Plus } from 'lucide-react';
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
@@ -53,7 +55,6 @@ function UserPage(): React.ReactElement {
   });
   const [error, setError] = React.useState<string | null>(null);
   const [sorting, setSorting] = React.useState<SortingState>([{ id: 'name', desc: false }]);
-  const [inputValue, setInputValue] = React.useState(search);
   const [dialogOpen, setDialogOpen] = React.useState(false);
   const [editUser, setEditUser] = React.useState<UserResponse | undefined>(undefined);
 
@@ -104,22 +105,15 @@ function UserPage(): React.ReactElement {
     return () => { cancelled = true; };
   }, [companyUid]);
 
-  // Sync local input when URL search param changes
-  React.useEffect(() => {
-    setInputValue(search);
-  }, [search]);
-
-  // Debounce: update URL search param 1 second after input stops
-  React.useEffect(() => {
-    const timer = setTimeout(() => {
+  const { inputValue, setInputValue } = useDebouncedSearch({
+    value: search,
+    onDebouncedChange: (debouncedValue) => {
       void navigate({
         to: '/user',
-        search: { companyUid, deptUid, search: inputValue, page: 1, limit, isUse, role },
+        search: { companyUid, deptUid, search: debouncedValue, page: 1, limit, isUse, role },
       });
-    }, 1000);
-
-    return () => clearTimeout(timer);
-  }, [inputValue]); // eslint-disable-line react-hooks/exhaustive-deps
+    },
+  });
 
   const isUseApiParam = isUse === 'all' ? undefined : isUse === 'active';
   const roleApiParam = role === 'all' ? undefined : role;
@@ -303,6 +297,75 @@ function UserPage(): React.ReactElement {
         companyUid={companyUid}
         companyName={companies.find((c) => c.uid === companyUid)?.name ?? ''}
         user={editUser}
+        onLoadData={async (uid) => {
+          const result = await fetchApi<UserResponse>(`/company/${companyUid}/user/${uid}`);
+          if (!result) throw new Error('사용자를 불러올 수 없습니다.');
+          return result;
+        }}
+        onLoadDeptList={async () => {
+          const result = await fetchApi<DeptListResponse>(`/company/${companyUid}/dept?sortBy=sort&sortOrder=asc`);
+          return result?.items ?? [];
+        }}
+        onLoadMediaList={async () => {
+          const result = await fetchApi<MediaListResponse>(`/company/${companyUid}/media?sortBy=mediaId&sortOrder=asc`);
+          return result?.items ?? [];
+        }}
+        onCheckLoginId={async (loginId: string) => {
+          const result = await fetchApi<CheckLoginIdResponse>(
+            `/company/${companyUid}/user/check-loginId?loginId=${encodeURIComponent(loginId)}`,
+          );
+          return result?.available ?? false;
+        }}
+        onSubmit={async (data: UserFormData | UserEditFormData, isEdit: boolean, userUid?: string) => {
+          try {
+            if (isEdit && userUid) {
+              const editData = data as UserEditFormData;
+              const payload: Record<string, unknown> = {};
+              if (editData.deptUid !== undefined) payload.deptUid = editData.deptUid;
+              if (editData.password !== undefined && editData.password !== '') payload.password = editData.password;
+              if (editData.name !== undefined) payload.name = editData.name;
+              if (editData.email !== undefined) payload.email = editData.email || null;
+              if (editData.isAdmin !== undefined) payload.isAdmin = editData.isAdmin;
+              if (editData.isPlanner !== undefined) payload.isPlanner = editData.isPlanner;
+              if (editData.isEditor !== undefined) payload.isEditor = editData.isEditor;
+              if (editData.isUse !== undefined) payload.isUse = editData.isUse;
+              if (editData.mediaUid !== undefined) payload.mediaUid = editData.mediaUid ?? null;
+
+              await fetchApi<UserResponse>(`/company/${companyUid}/user/${userUid}`, {
+                method: 'PATCH',
+                body: JSON.stringify(payload),
+              });
+            } else {
+              const createData = data as UserFormData;
+              await fetchApi<UserResponse>(`/company/${companyUid}/user`, {
+                method: 'POST',
+                body: JSON.stringify({
+                  deptUid: createData.deptUid,
+                  loginId: createData.loginId,
+                  password: createData.password,
+                  name: createData.name,
+                  email: createData.email || undefined,
+                  isAdmin: createData.isAdmin,
+                  isPlanner: createData.isPlanner,
+                  isEditor: createData.isEditor,
+                  isUse: createData.isUse,
+                  mediaUid: createData.mediaUid ?? null,
+                }),
+              });
+            }
+          } catch (err) {
+            if (err instanceof ApiError && err.status === 422 && Object.keys(err.fieldErrors).length > 0) {
+              const message = err.code === 'DUPLICATE'
+                ? '이미 존재하는 값입니다.'
+                : Object.values(err.fieldErrors).flat().join(', ') || '입력값을 확인해주세요.';
+              throw new Error(message);
+            }
+            throw new Error(err instanceof ApiError ? `사용자 ${isEdit ? '수정' : '생성'}에 실패했습니다. (HTTP ${err.status})` : `사용자 ${isEdit ? '수정' : '생성'}에 실패했습니다.`);
+          }
+        }}
+        onDelete={async (userUid: string) => {
+          await fetchApi(`/company/${companyUid}/user/${userUid}`, { method: 'DELETE' });
+        }}
       />
     </div>
   );

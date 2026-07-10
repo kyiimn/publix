@@ -2,12 +2,14 @@ import { createFileRoute, useNavigate } from '@tanstack/react-router';
 import * as React from 'react';
 import type { OnChangeFn, SortingState } from '@tanstack/react-table';
 import { z } from 'zod';
-import { columns } from './-columns';
-import { MediaDialog } from './-media-dialog';
+import { columns } from '@/components/media/columns';
+import { MediaDialog } from '@/components/media/media-dialog';
+import type { MediaFormData } from '@/components/media/media-dialog';
 import type { MediaResponse, MediaListResponse, CompanyResponse, CompanyListResponse } from '@paper-gen/dto';
 import { fetchApi, ApiError, buildQueryString } from '@/lib/api';
 import { DataTable } from '@/components/data-table/data-table';
 import { Input } from '@/components/ui/input';
+import { useDebouncedSearch } from '@/hooks/use-debounced-search';
 import { Button } from '@/components/ui/button';
 import { Plus } from 'lucide-react';
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
@@ -49,7 +51,6 @@ function MediaPage(): React.ReactElement {
   });
   const [error, setError] = React.useState<string | null>(null);
   const [sorting, setSorting] = React.useState<SortingState>([{ id: 'mediaId', desc: false }]);
-  const [inputValue, setInputValue] = React.useState(search);
   const [dialogOpen, setDialogOpen] = React.useState(false);
   const [editMedia, setEditMedia] = React.useState<MediaResponse | undefined>(undefined);
 
@@ -73,22 +74,15 @@ function MediaPage(): React.ReactElement {
     return () => { cancelled = true; };
   }, []);
 
-  // Sync local input when URL search param changes
-  React.useEffect(() => {
-    setInputValue(search);
-  }, [search]);
-
-  // Debounce: update URL search param 1 second after input stops
-  React.useEffect(() => {
-    const timer = setTimeout(() => {
+  const { inputValue, setInputValue } = useDebouncedSearch({
+    value: search,
+    onDebouncedChange: (debouncedValue) => {
       void navigate({
         to: '/media',
-        search: { companyUid, search: inputValue, page: 1, limit, isUse },
+        search: { companyUid, search: debouncedValue, page: 1, limit, isUse },
       });
-    }, 1000);
-
-    return () => clearTimeout(timer);
-  }, [inputValue]); // eslint-disable-line react-hooks/exhaustive-deps
+    },
+  });
 
   const isUseApiParam = isUse === 'all' ? undefined : isUse === 'active';
 
@@ -232,6 +226,41 @@ function MediaPage(): React.ReactElement {
         companyUid={companyUid}
         companyName={companies.find((c) => c.uid === companyUid)?.name ?? ''}
         media={editMedia}
+        onLoadData={async (uid) => {
+          const result = await fetchApi<MediaResponse>(`/company/${companyUid}/media/${uid}`);
+          if (!result) throw new Error('매체를 불러올 수 없습니다.');
+          return result;
+        }}
+        onSubmit={async (data: MediaFormData, isEdit: boolean, mediaUid?: string) => {
+          const payload = {
+            ...data,
+            serverJobTime: data.serverJobTime ?? null,
+          };
+          try {
+            if (isEdit && mediaUid) {
+              await fetchApi<MediaResponse>(`/company/${companyUid}/media/${mediaUid}`, {
+                method: 'PATCH',
+                body: JSON.stringify(payload),
+              });
+            } else {
+              await fetchApi<MediaResponse>(`/company/${companyUid}/media`, {
+                method: 'POST',
+                body: JSON.stringify(payload),
+              });
+            }
+          } catch (err) {
+            if (err instanceof ApiError && err.status === 422 && Object.keys(err.fieldErrors).length > 0) {
+              const message = err.code === 'DUPLICATE'
+                ? '이미 존재하는 매체입니다.'
+                : Object.values(err.fieldErrors).flat().join(', ') || '입력값을 확인해주세요.';
+              throw new Error(message);
+            }
+            throw new Error(err instanceof ApiError ? `매체 ${isEdit ? '수정' : '생성'}에 실패했습니다. (HTTP ${err.status})` : `매체 ${isEdit ? '수정' : '생성'}에 실패했습니다.`);
+          }
+        }}
+        onDelete={async (mediaUid: string) => {
+          await fetchApi(`/company/${companyUid}/media/${mediaUid}`, { method: 'DELETE' });
+        }}
       />
     </div>
   );

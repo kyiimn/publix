@@ -1,7 +1,6 @@
 import * as React from 'react';
 import { z } from 'zod';
 import type { MediaResponse } from '@paper-gen/dto';
-import { fetchApi, ApiError, getErrorMessage } from '@/lib/api';
 import {
   AlertDialog,
   AlertDialogAction,
@@ -34,7 +33,7 @@ const mediaFormSchema = z.object({
   isUse: z.boolean(),
 });
 
-type MediaForm = z.infer<typeof mediaFormSchema>;
+export type MediaFormData = z.infer<typeof mediaFormSchema>;
 
 interface MediaDialogProps {
   open: boolean;
@@ -43,6 +42,9 @@ interface MediaDialogProps {
   companyUid: string;
   companyName: string;
   media?: MediaResponse | undefined;
+  onLoadData: (uid: string) => Promise<MediaResponse>;
+  onSubmit: (data: MediaFormData, isEdit: boolean, mediaUid?: string) => Promise<void>;
+  onDelete: (mediaUid: string) => Promise<void>;
 }
 
 export function MediaDialog({
@@ -52,10 +54,13 @@ export function MediaDialog({
   companyUid,
   companyName,
   media,
+  onLoadData,
+  onSubmit,
+  onDelete,
 }: MediaDialogProps): React.ReactElement {
   const isEdit = media !== undefined;
 
-  const [form, setForm] = React.useState<MediaForm>({
+  const [form, setForm] = React.useState<MediaFormData>({
     mediaId: 1,
     name: '',
     pressNum: 0,
@@ -74,18 +79,17 @@ export function MediaDialog({
       setLoading(true);
       void (async () => {
         try {
-          const fresh = await fetchApi<MediaResponse>(`/company/${companyUid}/media/${media.uid}`);
-          if (fresh) {
-            setForm({
-              mediaId: fresh.mediaId,
-              name: fresh.name,
-              pressNum: fresh.pressNum,
-              serverJobTime: fresh.serverJobTime ?? null,
-              isUse: fresh.isUse,
-            });
-          }
+          const fresh = await onLoadData(media.uid);
+          setForm({
+            mediaId: fresh.mediaId,
+            name: fresh.name,
+            pressNum: fresh.pressNum,
+            serverJobTime: fresh.serverJobTime ?? null,
+            isUse: fresh.isUse,
+          });
         } catch (err) {
-          setError(getErrorMessage(err));
+          const message = err instanceof Error ? err.message : (String(err) || '요청을 처리할 수 없습니다.');
+          setError(message);
         } finally {
           setLoading(false);
         }
@@ -96,7 +100,7 @@ export function MediaDialog({
     setFieldErrors({});
     setError(null);
     setSubmitting(false);
-  }, [open, media, companyUid]);
+  }, [open, media, onLoadData]);
 
   const handleSubmit = React.useCallback(
     async (e: React.FormEvent) => {
@@ -114,34 +118,17 @@ export function MediaDialog({
           ...result.data,
           serverJobTime: result.data.serverJobTime ?? null,
         };
-
-        if (isEdit && media) {
-          await fetchApi<MediaResponse>(`/company/${companyUid}/media/${media.uid}`, {
-            method: 'PATCH',
-            body: JSON.stringify(payload),
-          });
-        } else {
-          await fetchApi<MediaResponse>(`/company/${companyUid}/media`, {
-            method: 'POST',
-            body: JSON.stringify(payload),
-          });
-        }
+        await onSubmit(payload, isEdit, media?.uid);
         onOpenChange(false);
         onSaved();
       } catch (err) {
-        if (err instanceof ApiError && err.status === 422 && Object.keys(err.fieldErrors).length > 0) {
-          setFieldErrors(err.fieldErrors);
-          if (err.code === 'DUPLICATE') {
-            setError(getErrorMessage(err));
-          }
-        } else {
-          setError(getErrorMessage(err));
-        }
+        const message = err instanceof Error ? err.message : (String(err) || '요청을 처리할 수 없습니다.');
+        setError(message);
       } finally {
         setSubmitting(false);
       }
     },
-    [form, isEdit, media, companyUid, onSaved, onOpenChange],
+    [form, isEdit, media, onSaved, onOpenChange, onSubmit],
   );
 
   const handleDelete = React.useCallback(async () => {
@@ -149,21 +136,18 @@ export function MediaDialog({
 
     setSubmitting(true);
     try {
-      await fetchApi(`/company/${companyUid}/media/${media.uid}`, { method: 'DELETE' });
+      await onDelete(media.uid);
       setDeleteAlertOpen(false);
       onOpenChange(false);
       onSaved();
     } catch (err) {
       setDeleteAlertOpen(false);
-      if (err instanceof ApiError) {
-        setError(getErrorMessage(err));
-      } else {
-        setError(getErrorMessage(err));
-      }
+      const message = err instanceof Error ? err.message : (String(err) || '요청을 처리할 수 없습니다.');
+      setError(message);
     } finally {
       setSubmitting(false);
     }
-  }, [media, companyUid, onOpenChange, onSaved]);
+  }, [media, onOpenChange, onSaved, onDelete]);
 
   return (
     <>

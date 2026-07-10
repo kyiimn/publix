@@ -1,7 +1,6 @@
 import * as React from 'react';
 import { z } from 'zod';
-import type { UserResponse, DeptResponse, DeptListResponse, CheckLoginIdResponse, MediaResponse, MediaListResponse } from '@paper-gen/dto';
-import { fetchApi, ApiError, getErrorMessage } from '@/lib/api';
+import type { UserResponse, DeptResponse, MediaResponse } from '@paper-gen/dto';
 import {
   AlertDialog,
   AlertDialogAction,
@@ -78,8 +77,8 @@ const userEditFormSchema = z.object({
   { message: '비밀번호가 일치하지 않습니다', path: ['passwordConfirm'] },
 );
 
-type UserForm = z.infer<typeof userFormSchema>;
-type UserEditForm = z.infer<typeof userEditFormSchema>;
+export type UserFormData = z.infer<typeof userFormSchema>;
+export type UserEditFormData = z.infer<typeof userEditFormSchema>;
 
 interface UserDialogProps {
   open: boolean;
@@ -88,6 +87,12 @@ interface UserDialogProps {
   companyUid: string;
   companyName: string;
   user?: UserResponse | undefined;
+  onLoadData: (uid: string) => Promise<UserResponse>;
+  onLoadDeptList: () => Promise<DeptResponse[]>;
+  onLoadMediaList: () => Promise<MediaResponse[]>;
+  onCheckLoginId: (loginId: string) => Promise<boolean>;
+  onSubmit: (data: UserFormData | UserEditFormData, isEdit: boolean, userUid?: string) => Promise<void>;
+  onDelete: (userUid: string) => Promise<void>;
 }
 
 export function UserDialog({
@@ -97,12 +102,18 @@ export function UserDialog({
   companyUid,
   companyName,
   user,
+  onLoadData,
+  onLoadDeptList,
+  onLoadMediaList,
+  onCheckLoginId,
+  onSubmit,
+  onDelete,
 }: UserDialogProps): React.ReactElement {
   const isEdit = user !== undefined;
 
   const [depts, setDepts] = React.useState<DeptResponse[]>([]);
   const [medias, setMedias] = React.useState<MediaResponse[]>([]);
-  const [form, setForm] = React.useState<UserForm | UserEditForm>({
+  const [form, setForm] = React.useState<UserFormData | UserEditFormData>({
     deptUid: '',
     loginId: '',
     password: '',
@@ -127,9 +138,9 @@ export function UserDialog({
     let cancelled = false;
     void (async () => {
       try {
-        const result = await fetchApi<DeptListResponse>(`/company/${companyUid}/dept?sortBy=sort&sortOrder=asc`);
-        if (!cancelled && result) {
-          setDepts(result.items);
+        const items = await onLoadDeptList();
+        if (!cancelled) {
+          setDepts(items);
         }
       } catch {
         // Dept list fetch failure is non-critical
@@ -137,16 +148,16 @@ export function UserDialog({
     })();
     void (async () => {
       try {
-        const result = await fetchApi<MediaListResponse>(`/company/${companyUid}/media?sortBy=mediaId&sortOrder=asc`);
-        if (!cancelled && result) {
-          setMedias(result.items);
+        const items = await onLoadMediaList();
+        if (!cancelled) {
+          setMedias(items);
         }
       } catch {
         /* media list fetch failure is non-critical */
       }
     })();
     return () => { cancelled = true; };
-  }, [companyUid]);
+  }, [companyUid, onLoadDeptList, onLoadMediaList]);
 
   React.useEffect(() => {
     if (!open) return;
@@ -154,24 +165,23 @@ export function UserDialog({
       setLoading(true);
       void (async () => {
         try {
-          const fresh = await fetchApi<UserResponse>(`/company/${companyUid}/user/${user.uid}`);
-          if (fresh) {
-            setForm({
-              deptUid: fresh.deptUid,
-              loginId: fresh.loginId,
-              password: '',
-              passwordConfirm: '',
-              name: fresh.name,
-              email: fresh.email ?? '',
-              isAdmin: fresh.isAdmin,
-              isPlanner: fresh.isPlanner,
-              isEditor: fresh.isEditor,
-              isUse: fresh.isUse,
-              mediaUid: fresh.mediaUid ?? null,
-            });
-          }
+          const fresh = await onLoadData(user.uid);
+          setForm({
+            deptUid: fresh.deptUid,
+            loginId: fresh.loginId,
+            password: '',
+            passwordConfirm: '',
+            name: fresh.name,
+            email: fresh.email ?? '',
+            isAdmin: fresh.isAdmin,
+            isPlanner: fresh.isPlanner,
+            isEditor: fresh.isEditor,
+            isUse: fresh.isUse,
+            mediaUid: fresh.mediaUid ?? null,
+          });
         } catch (err) {
-          setError(getErrorMessage(err));
+          const message = err instanceof Error ? err.message : (String(err) || '요청을 처리할 수 없습니다.');
+          setError(message);
         } finally {
           setLoading(false);
         }
@@ -195,26 +205,22 @@ export function UserDialog({
     setError(null);
     setSubmitting(false);
     setLoginIdCheck({ status: 'idle' });
-  }, [open, user, companyUid]);
+  }, [open, user, onLoadData]);
 
   const handleCheckLoginId = React.useCallback(async () => {
-    const loginId = (form as UserForm).loginId?.trim() ?? '';
+    const loginId = (form as UserFormData).loginId?.trim() ?? '';
     if (!loginId) {
       setFieldErrors((prev) => ({ ...prev, loginId: ['로그인 ID를 입력하세요'] }));
       return;
     }
     setLoginIdCheck({ status: 'checking' });
     try {
-      const result = await fetchApi<CheckLoginIdResponse>(
-        `/company/${companyUid}/user/check-loginId?loginId=${encodeURIComponent(loginId)}`,
-      );
-      if (result) {
-        setLoginIdCheck(result.available ? { status: 'available' } : { status: 'duplicate' });
-      }
+      const available = await onCheckLoginId(loginId);
+      setLoginIdCheck(available ? { status: 'available' } : { status: 'duplicate' });
     } catch {
       setLoginIdCheck({ status: 'error', message: '중복검사에 실패했습니다.' });
     }
-  }, [form, companyUid]);
+  }, [form, onCheckLoginId]);
 
   const handleLoginIdChange = React.useCallback((value: string) => {
     setForm((prev) => ({ ...prev, loginId: value }));
@@ -235,32 +241,12 @@ export function UserDialog({
         }
         setSubmitting(true);
         try {
-          const payload: Record<string, unknown> = {};
-          if (result.data.deptUid !== undefined) payload.deptUid = result.data.deptUid;
-          if (result.data.password !== undefined && result.data.password !== '') payload.password = result.data.password;
-          if (result.data.name !== undefined) payload.name = result.data.name;
-          if (result.data.email !== undefined) payload.email = result.data.email || null;
-          if (result.data.isAdmin !== undefined) payload.isAdmin = result.data.isAdmin;
-          if (result.data.isPlanner !== undefined) payload.isPlanner = result.data.isPlanner;
-          if (result.data.isEditor !== undefined) payload.isEditor = result.data.isEditor;
-          if (result.data.isUse !== undefined) payload.isUse = result.data.isUse;
-          if (result.data.mediaUid !== undefined) payload.mediaUid = result.data.mediaUid ?? null;
-
-          await fetchApi<UserResponse>(`/company/${companyUid}/user/${user!.uid}`, {
-            method: 'PATCH',
-            body: JSON.stringify(payload),
-          });
+          await onSubmit(result.data, true, user?.uid);
           onOpenChange(false);
           onSaved();
         } catch (err) {
-          if (err instanceof ApiError && err.status === 422 && Object.keys(err.fieldErrors).length > 0) {
-            setFieldErrors(err.fieldErrors);
-            if (err.code === 'DUPLICATE') {
-              setError(getErrorMessage(err));
-            }
-          } else {
-            setError(getErrorMessage(err));
-          }
+          const message = err instanceof Error ? err.message : (String(err) || '요청을 처리할 수 없습니다.');
+          setError(message);
         } finally {
           setSubmitting(false);
         }
@@ -272,59 +258,36 @@ export function UserDialog({
         }
         setSubmitting(true);
         try {
-          await fetchApi<UserResponse>(`/company/${companyUid}/user`, {
-            method: 'POST',
-            body: JSON.stringify({
-              deptUid: result.data.deptUid,
-              loginId: result.data.loginId,
-              password: result.data.password,
-              name: result.data.name,
-              email: result.data.email || undefined,
-              isAdmin: result.data.isAdmin,
-              isPlanner: result.data.isPlanner,
-              isEditor: result.data.isEditor,
-              isUse: result.data.isUse,
-              mediaUid: result.data.mediaUid ?? null,
-            }),
-          });
+          await onSubmit(result.data, false);
           onOpenChange(false);
           onSaved();
         } catch (err) {
-          if (err instanceof ApiError && err.status === 422 && Object.keys(err.fieldErrors).length > 0) {
-            setFieldErrors(err.fieldErrors);
-            if (err.code === 'DUPLICATE') {
-              setError(getErrorMessage(err));
-            }
-          } else {
-            setError(getErrorMessage(err));
-          }
+          const message = err instanceof Error ? err.message : (String(err) || '요청을 처리할 수 없습니다.');
+          setError(message);
         } finally {
           setSubmitting(false);
         }
       }
     },
-    [form, isEdit, user, companyUid, onSaved, onOpenChange],
+    [form, isEdit, user, onSaved, onOpenChange, onSubmit],
   );
 
   const handleDelete = React.useCallback(async () => {
     if (!user) return;
     setSubmitting(true);
     try {
-      await fetchApi(`/company/${companyUid}/user/${user.uid}`, { method: 'DELETE' });
+      await onDelete(user.uid);
       setDeleteAlertOpen(false);
       onOpenChange(false);
       onSaved();
     } catch (err) {
       setDeleteAlertOpen(false);
-      if (err instanceof ApiError) {
-        setError(getErrorMessage(err));
-      } else {
-        setError(getErrorMessage(err));
-      }
+      const message = err instanceof Error ? err.message : (String(err) || '요청을 처리할 수 없습니다.');
+      setError(message);
     } finally {
       setSubmitting(false);
     }
-  }, [user, companyUid, onOpenChange, onSaved]);
+  }, [user, onOpenChange, onSaved, onDelete]);
 
   return (
     <>
@@ -370,7 +333,7 @@ export function UserDialog({
                       <div className="flex gap-2">
                         <Input
                           id="loginId"
-                          value={(form as UserForm).loginId}
+                          value={(form as UserFormData).loginId}
                           onChange={(e) => handleLoginIdChange(e.target.value)}
                           placeholder="로그인 ID를 입력하세요"
                           className="flex-1"
@@ -380,7 +343,7 @@ export function UserDialog({
                           variant="outline"
                           size="sm"
                           onClick={handleCheckLoginId}
-                          disabled={loginIdCheck.status === 'checking' || !(form as UserForm).loginId.trim()}
+                          disabled={loginIdCheck.status === 'checking' || !(form as UserFormData).loginId.trim()}
                           className="shrink-0 self-end"
                         >
                           {loginIdCheck.status === 'checking' ? '확인 중...' : '중복검사'}
@@ -413,7 +376,7 @@ export function UserDialog({
                     <Input
                       id="password"
                       type="password"
-                      value={(form as UserForm).password}
+                      value={(form as UserFormData).password}
                       onChange={(e) => setForm((prev) => ({ ...prev, password: e.target.value }))}
                       placeholder={isEdit ? '변경 시에만 입력' : '비밀번호를 입력하세요'}
                     />
@@ -428,7 +391,7 @@ export function UserDialog({
                     <Input
                       id="passwordConfirm"
                       type="password"
-                      value={(form as UserForm).passwordConfirm ?? ''}
+                      value={(form as UserFormData).passwordConfirm ?? ''}
                       onChange={(e) => setForm((prev) => ({ ...prev, passwordConfirm: e.target.value }))}
                       placeholder={isEdit ? '변경 시에만 입력' : '비밀번호를 다시 입력하세요'}
                     />
@@ -440,7 +403,7 @@ export function UserDialog({
                   <div className="flex items-center gap-2">
                     <Checkbox
                       id="isAdmin"
-                      checked={(form as UserForm).isAdmin}
+                      checked={(form as UserFormData).isAdmin}
                       onCheckedChange={(checked) => setForm((prev) => ({ ...prev, isAdmin: checked === true }))}
                     />
                     <Label htmlFor="isAdmin">관리자</Label>
@@ -448,7 +411,7 @@ export function UserDialog({
                   <div className="flex items-center gap-2">
                     <Checkbox
                       id="isUse"
-                      checked={(form as UserForm).isUse}
+                      checked={(form as UserFormData).isUse}
                       onCheckedChange={(checked) => setForm((prev) => ({ ...prev, isUse: checked === true }))}
                     />
                     <Label htmlFor="isUse">사용 여부</Label>
@@ -461,7 +424,7 @@ export function UserDialog({
                     <Label htmlFor="name">이름 <span className="text-destructive">*</span></Label>
                     <Input
                       id="name"
-                      value={(form as UserForm).name}
+                      value={(form as UserFormData).name}
                       onChange={(e) => setForm((prev) => ({ ...prev, name: e.target.value }))}
                       placeholder="이름을 입력하세요"
                     />
@@ -472,12 +435,12 @@ export function UserDialog({
                   <div className="grid gap-2">
                     <Label htmlFor="deptUid">부서 <span className="text-destructive">*</span></Label>
                     <Select
-                      value={(form as UserForm).deptUid || undefined}
+                      value={(form as UserFormData).deptUid || undefined}
                       onValueChange={(val) => setForm((prev) => ({ ...prev, deptUid: val ?? '' }))}
                     >
                       <SelectTrigger className="w-full">
                         <SelectValue placeholder="부서를 선택하세요">
-                          {depts.find((d) => d.uid === (form as UserForm).deptUid)?.name ?? '부서를 선택하세요'}
+                          {depts.find((d) => d.uid === (form as UserFormData).deptUid)?.name ?? '부서를 선택하세요'}
                         </SelectValue>
                       </SelectTrigger>
                       <SelectContent>
@@ -495,12 +458,12 @@ export function UserDialog({
                   <div className="grid gap-2">
                     <Label htmlFor="mediaUid">매체</Label>
                     <Select
-                      value={(form as UserForm).mediaUid ?? ''}
+                      value={(form as UserFormData).mediaUid ?? ''}
                       onValueChange={(val) => setForm((prev) => ({ ...prev, mediaUid: val || null }))}
                     >
                       <SelectTrigger className="w-full">
                         <SelectValue placeholder="매체를 선택하세요">
-                          {medias.find((m) => m.uid === (form as UserForm).mediaUid)?.name ?? '매체를 선택하세요'}
+                          {medias.find((m) => m.uid === (form as UserFormData).mediaUid)?.name ?? '매체를 선택하세요'}
                         </SelectValue>
                       </SelectTrigger>
                       <SelectContent>
@@ -521,7 +484,7 @@ export function UserDialog({
                     <Input
                       id="email"
                       type="email"
-                      value={(form as UserForm).email ?? ''}
+                      value={(form as UserFormData).email ?? ''}
                       onChange={(e) => setForm((prev) => ({ ...prev, email: e.target.value }))}
                       placeholder="이메일을 입력하세요"
                     />
@@ -535,7 +498,7 @@ export function UserDialog({
                   <div className="flex items-center gap-2">
                     <Checkbox
                       id="isPlanner"
-                      checked={(form as UserForm).isPlanner}
+                      checked={(form as UserFormData).isPlanner}
                       onCheckedChange={(checked) => setForm((prev) => ({ ...prev, isPlanner: checked === true }))}
                     />
                     <Label htmlFor="isPlanner">계획 권한</Label>
@@ -543,7 +506,7 @@ export function UserDialog({
                   <div className="flex items-center gap-2">
                     <Checkbox
                       id="isEditor"
-                      checked={(form as UserForm).isEditor}
+                      checked={(form as UserFormData).isEditor}
                       onCheckedChange={(checked) => setForm((prev) => ({ ...prev, isEditor: checked === true }))}
                     />
                     <Label htmlFor="isEditor">편집 권한</Label>

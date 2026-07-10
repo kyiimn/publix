@@ -2,12 +2,14 @@ import { createFileRoute, useNavigate } from '@tanstack/react-router';
 import * as React from 'react';
 import type { OnChangeFn, SortingState } from '@tanstack/react-table';
 import { z } from 'zod';
-import { columns } from './-columns';
-import { DeptDialog } from './-dept-dialog';
+import { columns } from '@/components/dept/columns';
+import { DeptDialog } from '@/components/dept/dept-dialog';
+import type { DeptFormData } from '@/components/dept/dept-dialog';
 import type { DeptResponse, DeptListResponse, CompanyResponse, CompanyListResponse } from '@paper-gen/dto';
 import { fetchApi, ApiError, buildQueryString } from '@/lib/api';
 import { DataTable } from '@/components/data-table/data-table';
 import { Input } from '@/components/ui/input';
+import { useDebouncedSearch } from '@/hooks/use-debounced-search';
 import { Button } from '@/components/ui/button';
 import { Plus } from 'lucide-react';
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
@@ -49,7 +51,6 @@ function DeptPage(): React.ReactElement {
   });
   const [error, setError] = React.useState<string | null>(null);
   const [sorting, setSorting] = React.useState<SortingState>([{ id: 'sort', desc: false }]);
-  const [inputValue, setInputValue] = React.useState(search);
   const [dialogOpen, setDialogOpen] = React.useState(false);
   const [editDept, setEditDept] = React.useState<DeptResponse | undefined>(undefined);
 
@@ -73,22 +74,15 @@ function DeptPage(): React.ReactElement {
     return () => { cancelled = true; };
   }, []);
 
-  // Sync local input when URL search param changes
-  React.useEffect(() => {
-    setInputValue(search);
-  }, [search]);
-
-  // Debounce: update URL search param 1 second after input stops
-  React.useEffect(() => {
-    const timer = setTimeout(() => {
+  const { inputValue, setInputValue } = useDebouncedSearch({
+    value: search,
+    onDebouncedChange: (debouncedValue) => {
       void navigate({
         to: '/dept',
-        search: { companyUid, search: inputValue, page: 1, limit, isUse },
+        search: { companyUid, search: debouncedValue, page: 1, limit, isUse },
       });
-    }, 1000);
-
-    return () => clearTimeout(timer);
-  }, [inputValue]); // eslint-disable-line react-hooks/exhaustive-deps
+    },
+  });
 
   const isUseApiParam = isUse === 'all' ? undefined : isUse === 'active';
 
@@ -232,6 +226,37 @@ function DeptPage(): React.ReactElement {
         companyUid={companyUid}
         companyName={companies.find((c) => c.uid === companyUid)?.name ?? ''}
         dept={editDept}
+        onLoadData={async (uid) => {
+          const result = await fetchApi<DeptResponse>(`/company/${companyUid}/dept/${uid}`);
+          if (!result) throw new Error('부서를 불러올 수 없습니다.');
+          return result;
+        }}
+        onSubmit={async (data: DeptFormData, isEdit: boolean, deptUid?: string) => {
+          try {
+            if (isEdit && deptUid) {
+              await fetchApi<DeptResponse>(`/company/${companyUid}/dept/${deptUid}`, {
+                method: 'PATCH',
+                body: JSON.stringify(data),
+              });
+            } else {
+              await fetchApi<DeptResponse>(`/company/${companyUid}/dept`, {
+                method: 'POST',
+                body: JSON.stringify(data),
+              });
+            }
+          } catch (err) {
+            if (err instanceof ApiError && err.status === 422 && Object.keys(err.fieldErrors).length > 0) {
+              const message = err.code === 'DUPLICATE'
+                ? '이미 존재하는 부서입니다.'
+                : Object.values(err.fieldErrors).flat().join(', ') || '입력값을 확인해주세요.';
+              throw new Error(message);
+            }
+            throw new Error(err instanceof ApiError ? `부서 ${isEdit ? '수정' : '생성'}에 실패했습니다. (HTTP ${err.status})` : `부서 ${isEdit ? '수정' : '생성'}에 실패했습니다.`);
+          }
+        }}
+        onDelete={async (deptUid: string) => {
+          await fetchApi(`/company/${companyUid}/dept/${deptUid}`, { method: 'DELETE' });
+        }}
       />
     </div>
   );

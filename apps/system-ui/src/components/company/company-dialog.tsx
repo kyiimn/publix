@@ -1,7 +1,6 @@
 import * as React from 'react';
 import { z } from 'zod';
 import type { CompanyResponse } from '@paper-gen/dto';
-import { fetchApi, ApiError, getErrorMessage } from '@/lib/api';
 import {
   AlertDialog,
   AlertDialogAction,
@@ -33,13 +32,16 @@ const companyFormSchema = z.object({
   isUse: z.boolean(),
 });
 
-type CompanyForm = z.infer<typeof companyFormSchema>;
+export type CompanyFormData = z.infer<typeof companyFormSchema>;
 
 interface CompanyDialogProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   onSaved: () => void;
   company?: CompanyResponse | undefined;
+  onLoadData: (uid: string) => Promise<CompanyResponse>;
+  onSubmit: (data: CompanyFormData, isEdit: boolean, companyUid?: string) => Promise<void>;
+  onDelete: (companyUid: string) => Promise<void>;
 }
 
 export function CompanyDialog({
@@ -47,10 +49,13 @@ export function CompanyDialog({
   onOpenChange,
   onSaved,
   company,
+  onLoadData,
+  onSubmit,
+  onDelete,
 }: CompanyDialogProps): React.ReactElement {
   const isEdit = company !== undefined;
 
-  const [form, setForm] = React.useState<CompanyForm>({
+  const [form, setForm] = React.useState<CompanyFormData>({
     name: '',
     mediaLimit: 0,
     userLimit: 0,
@@ -69,18 +74,17 @@ export function CompanyDialog({
       setLoading(true);
       void (async () => {
         try {
-          const fresh = await fetchApi<CompanyResponse>(`/company/${company.uid}`);
-          if (fresh) {
-            setForm({
-              name: fresh.name,
-              userLimit: fresh.userLimit,
-              mediaLimit: fresh.mediaLimit,
-              pageLimit: fresh.pageLimit,
-              isUse: fresh.isUse,
-            });
-          }
+          const fresh = await onLoadData(company.uid);
+          setForm({
+            name: fresh.name,
+            userLimit: fresh.userLimit,
+            mediaLimit: fresh.mediaLimit,
+            pageLimit: fresh.pageLimit,
+            isUse: fresh.isUse,
+          });
         } catch (err) {
-          setError(getErrorMessage(err));
+          const message = err instanceof Error ? err.message : (String(err) || '요청을 처리할 수 없습니다.');
+          setError(message);
         } finally {
           setLoading(false);
         }
@@ -91,7 +95,7 @@ export function CompanyDialog({
     setFieldErrors({});
     setError(null);
     setSubmitting(false);
-  }, [open, company]);
+  }, [open, company, onLoadData]);
 
   const handleSubmit = React.useCallback(
     async (e: React.FormEvent) => {
@@ -105,33 +109,17 @@ export function CompanyDialog({
       setError(null);
       setSubmitting(true);
       try {
-        if (isEdit && company) {
-          await fetchApi<CompanyResponse>(`/company/${company.uid}`, {
-            method: 'PATCH',
-            body: JSON.stringify(result.data),
-          });
-        } else {
-          await fetchApi<CompanyResponse>('/company', {
-            method: 'POST',
-            body: JSON.stringify(result.data),
-          });
-        }
+        await onSubmit(result.data, isEdit, company?.uid);
         onOpenChange(false);
         onSaved();
       } catch (err) {
-        if (err instanceof ApiError && err.status === 422 && Object.keys(err.fieldErrors).length > 0) {
-          setFieldErrors(err.fieldErrors);
-          if (err.code === 'DUPLICATE') {
-            setError(getErrorMessage(err));
-          }
-        } else {
-          setError(getErrorMessage(err));
-        }
+        const message = err instanceof Error ? err.message : (String(err) || '요청을 처리할 수 없습니다.');
+        setError(message);
       } finally {
         setSubmitting(false);
       }
     },
-    [form, isEdit, company, onSaved, onOpenChange],
+    [form, isEdit, company, onSaved, onOpenChange, onSubmit],
   );
 
   const handleDelete = React.useCallback(async () => {
@@ -139,21 +127,18 @@ export function CompanyDialog({
 
     setSubmitting(true);
     try {
-      await fetchApi(`/company/${company.uid}`, { method: 'DELETE' });
+      await onDelete(company.uid);
       setDeleteAlertOpen(false);
       onOpenChange(false);
       onSaved();
     } catch (err) {
       setDeleteAlertOpen(false);
-      if (err instanceof ApiError) {
-        setError(getErrorMessage(err));
-      } else {
-        setError(getErrorMessage(err));
-      }
+      const message = err instanceof Error ? err.message : (String(err) || '요청을 처리할 수 없습니다.');
+      setError(message);
     } finally {
       setSubmitting(false);
     }
-  }, [company, onOpenChange, onSaved]);
+  }, [company, onOpenChange, onSaved, onDelete]);
 
   return (
     <>

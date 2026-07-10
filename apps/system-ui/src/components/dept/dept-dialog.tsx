@@ -1,7 +1,6 @@
 import * as React from 'react';
 import { z } from 'zod';
 import type { DeptResponse } from '@paper-gen/dto';
-import { fetchApi, ApiError, getErrorMessage } from '@/lib/api';
 import {
   AlertDialog,
   AlertDialogAction,
@@ -32,7 +31,7 @@ const deptFormSchema = z.object({
   isUse: z.boolean(),
 });
 
-type DeptForm = z.infer<typeof deptFormSchema>;
+export type DeptFormData = z.infer<typeof deptFormSchema>;
 
 interface DeptDialogProps {
   open: boolean;
@@ -41,6 +40,9 @@ interface DeptDialogProps {
   companyUid: string;
   companyName: string;
   dept?: DeptResponse | undefined;
+  onLoadData: (uid: string) => Promise<DeptResponse>;
+  onSubmit: (data: DeptFormData, isEdit: boolean, deptUid?: string) => Promise<void>;
+  onDelete: (deptUid: string) => Promise<void>;
 }
 
 export function DeptDialog({
@@ -50,10 +52,13 @@ export function DeptDialog({
   companyUid,
   companyName,
   dept,
+  onLoadData,
+  onSubmit,
+  onDelete,
 }: DeptDialogProps): React.ReactElement {
   const isEdit = dept !== undefined;
 
-  const [form, setForm] = React.useState<DeptForm>({
+  const [form, setForm] = React.useState<DeptFormData>({
     deptId: 1,
     name: '',
     sort: 0,
@@ -71,17 +76,16 @@ export function DeptDialog({
       setLoading(true);
       void (async () => {
         try {
-          const fresh = await fetchApi<DeptResponse>(`/company/${companyUid}/dept/${dept.uid}`);
-          if (fresh) {
-            setForm({
-              deptId: fresh.deptId,
-              name: fresh.name,
-              sort: fresh.sort,
-              isUse: fresh.isUse,
-            });
-          }
+          const fresh = await onLoadData(dept.uid);
+          setForm({
+            deptId: fresh.deptId,
+            name: fresh.name,
+            sort: fresh.sort,
+            isUse: fresh.isUse,
+          });
         } catch (err) {
-          setError(getErrorMessage(err));
+          const message = err instanceof Error ? err.message : (String(err) || '요청을 처리할 수 없습니다.');
+          setError(message);
         } finally {
           setLoading(false);
         }
@@ -92,7 +96,7 @@ export function DeptDialog({
     setFieldErrors({});
     setError(null);
     setSubmitting(false);
-  }, [open, dept, companyUid]);
+  }, [open, dept, onLoadData]);
 
   const handleSubmit = React.useCallback(
     async (e: React.FormEvent) => {
@@ -106,33 +110,17 @@ export function DeptDialog({
       setError(null);
       setSubmitting(true);
       try {
-        if (isEdit && dept) {
-          await fetchApi<DeptResponse>(`/company/${companyUid}/dept/${dept.uid}`, {
-            method: 'PATCH',
-            body: JSON.stringify(result.data),
-          });
-        } else {
-          await fetchApi<DeptResponse>(`/company/${companyUid}/dept`, {
-            method: 'POST',
-            body: JSON.stringify(result.data),
-          });
-        }
+        await onSubmit(result.data, isEdit, dept?.uid);
         onOpenChange(false);
         onSaved();
       } catch (err) {
-        if (err instanceof ApiError && err.status === 422 && Object.keys(err.fieldErrors).length > 0) {
-          setFieldErrors(err.fieldErrors);
-          if (err.code === 'DUPLICATE') {
-            setError(getErrorMessage(err));
-          }
-        } else {
-          setError(getErrorMessage(err));
-        }
+        const message = err instanceof Error ? err.message : (String(err) || '요청을 처리할 수 없습니다.');
+        setError(message);
       } finally {
         setSubmitting(false);
       }
     },
-    [form, isEdit, dept, companyUid, onSaved, onOpenChange],
+    [form, isEdit, dept, onSaved, onOpenChange, onSubmit],
   );
 
   const handleDelete = React.useCallback(async () => {
@@ -140,21 +128,18 @@ export function DeptDialog({
 
     setSubmitting(true);
     try {
-      await fetchApi(`/company/${companyUid}/dept/${dept.uid}`, { method: 'DELETE' });
+      await onDelete(dept.uid);
       setDeleteAlertOpen(false);
       onOpenChange(false);
       onSaved();
     } catch (err) {
       setDeleteAlertOpen(false);
-      if (err instanceof ApiError) {
-        setError(getErrorMessage(err));
-      } else {
-        setError(getErrorMessage(err));
-      }
+      const message = err instanceof Error ? err.message : (String(err) || '요청을 처리할 수 없습니다.');
+      setError(message);
     } finally {
       setSubmitting(false);
     }
-  }, [dept, companyUid, onOpenChange, onSaved]);
+  }, [dept, onOpenChange, onSaved, onDelete]);
 
   return (
     <>

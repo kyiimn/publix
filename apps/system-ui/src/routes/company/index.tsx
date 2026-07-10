@@ -2,12 +2,14 @@ import { createFileRoute, useNavigate } from '@tanstack/react-router';
 import * as React from 'react';
 import type { OnChangeFn, SortingState } from '@tanstack/react-table';
 import { z } from 'zod';
-import { columns } from './-columns';
-import { CompanyDialog } from './-company-dialog';
+import { columns } from '@/components/company/columns';
+import { CompanyDialog } from '@/components/company/company-dialog';
+import type { CompanyFormData } from '@/components/company/company-dialog';
 import type { CompanyResponse, CompanyListResponse } from '@paper-gen/dto';
 import { fetchApi, ApiError, buildQueryString } from '@/lib/api';
 import { DataTable } from '@/components/data-table/data-table';
 import { Input } from '@/components/ui/input';
+import { useDebouncedSearch } from '@/hooks/use-debounced-search';
 import { Button } from '@/components/ui/button';
 import { Plus } from 'lucide-react';
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
@@ -38,26 +40,18 @@ function CompanyPage(): React.ReactElement {
   });
   const [error, setError] = React.useState<string | null>(null);
   const [sorting, setSorting] = React.useState<SortingState>([{ id: 'name', desc: false }]);
-  const [inputValue, setInputValue] = React.useState(search);
   const [dialogOpen, setDialogOpen] = React.useState(false);
   const [editCompany, setEditCompany] = React.useState<CompanyResponse | undefined>(undefined);
 
-  // Sync local input when URL search param changes (e.g. browser back/forward)
-  React.useEffect(() => {
-    setInputValue(search);
-  }, [search]);
-
-  // Debounce: update URL search param 1 second after input stops
-  React.useEffect(() => {
-    const timer = setTimeout(() => {
+  const { inputValue, setInputValue } = useDebouncedSearch({
+    value: search,
+    onDebouncedChange: (debouncedValue) => {
       void navigate({
         to: '/company',
-        search: { search: inputValue, page: 1, limit, isUse },
+        search: { search: debouncedValue, page: 1, limit, isUse },
       });
-    }, 1000);
-
-    return () => clearTimeout(timer);
-  }, [inputValue]); // eslint-disable-line react-hooks/exhaustive-deps
+    },
+  });
 
   const isUseApiParam = isUse === 'all' ? undefined : isUse === 'active';
 
@@ -161,7 +155,43 @@ function CompanyPage(): React.ReactElement {
           </div>
         )}
       />
-      <CompanyDialog open={dialogOpen} onOpenChange={setDialogOpen} onSaved={refreshData} company={editCompany} />
+      <CompanyDialog
+        open={dialogOpen}
+        onOpenChange={setDialogOpen}
+        onSaved={refreshData}
+        company={editCompany}
+        onLoadData={async (uid) => {
+          const result = await fetchApi<CompanyResponse>(`/company/${uid}`);
+          if (!result) throw new Error('업체를 불러올 수 없습니다.');
+          return result;
+        }}
+        onSubmit={async (data: CompanyFormData, isEdit: boolean, companyUid?: string) => {
+          try {
+            if (isEdit && companyUid) {
+              await fetchApi<CompanyResponse>(`/company/${companyUid}`, {
+                method: 'PATCH',
+                body: JSON.stringify(data),
+              });
+            } else {
+              await fetchApi<CompanyResponse>('/company', {
+                method: 'POST',
+                body: JSON.stringify(data),
+              });
+            }
+          } catch (err) {
+            if (err instanceof ApiError && err.status === 422 && Object.keys(err.fieldErrors).length > 0) {
+              const message = err.code === 'DUPLICATE'
+                ? '이미 존재하는 업체명입니다.'
+                : Object.values(err.fieldErrors).flat().join(', ') || '입력값을 확인해주세요.';
+              throw new Error(message);
+            }
+            throw new Error(err instanceof ApiError ? `업체 ${isEdit ? '수정' : '생성'}에 실패했습니다. (HTTP ${err.status})` : `업체 ${isEdit ? '수정' : '생성'}에 실패했습니다.`);
+          }
+        }}
+        onDelete={async (companyUid: string) => {
+          await fetchApi(`/company/${companyUid}`, { method: 'DELETE' });
+        }}
+      />
     </div>
   );
 }
