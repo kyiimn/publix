@@ -2,7 +2,7 @@ import * as React from 'react';
 import { z } from 'zod';
 import type { AdResponse, MediaResponse, MediaListResponse } from '@paper-gen/dto';
 import { adPositionSchema, adPositionValues, adPositionLabels, type AdPosition } from '@paper-gen/dto';
-import { fetchAdminApi, ApiError, getErrorMessage } from '@/lib/admin-api';
+import { fetchApi, ApiError, getErrorMessage } from '@/lib/api';
 import { AdPositionVisualizer } from '@/components/ui/ad-position-visualizer';
 import {
   AlertDialog,
@@ -87,7 +87,7 @@ export function AdDialog({
     let cancelled = false;
     void (async () => {
       try {
-        const result = await fetchAdminApi<MediaListResponse>('/media?sortBy=mediaId&sortOrder=asc');
+        const result = await fetchApi<MediaListResponse>('/admin/media?sortBy=mediaId&sortOrder=asc');
         if (!cancelled && result) {
           setMedias(result.items);
         }
@@ -104,7 +104,7 @@ export function AdDialog({
       setLoading(true);
       void (async () => {
         try {
-          const fresh = await fetchAdminApi<AdResponse>(`/ad/${ad.uid}`);
+          const fresh = await fetchApi<AdResponse>(`/admin/ad/${ad.uid}`);
           if (fresh) {
             setForm({
               mediaUid: fresh.mediaUid,
@@ -159,12 +159,12 @@ export function AdDialog({
 
         if (isEdit && ad) {
           const { mediaUid: _mediaUid, ...updateData } = payload;
-          await fetchAdminApi<AdResponse>(`/ad/${ad.uid}`, {
+          await fetchApi<AdResponse>(`/admin/ad/${ad.uid}`, {
             method: 'PATCH',
             body: JSON.stringify(updateData),
           });
         } else {
-          await fetchAdminApi<AdResponse>('/ad', {
+          await fetchApi<AdResponse>('/admin/ad', {
             method: 'POST',
             body: JSON.stringify(payload),
           });
@@ -192,7 +192,7 @@ export function AdDialog({
 
     setSubmitting(true);
     try {
-      await fetchAdminApi(`/ad/${ad.uid}`, { method: 'DELETE' });
+      await fetchApi(`/admin/ad/${ad.uid}`, { method: 'DELETE' });
       setDeleteAlertOpen(false);
       onOpenChange(false);
       onSaved();

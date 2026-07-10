@@ -2,7 +2,7 @@ import * as React from 'react';
 import { z } from 'zod';
 import opentype from 'opentype.js';
 import type { FontInfoResponse } from '@paper-gen/dto';
-import { fetchAdminApi, ApiError, getErrorMessage } from '@/lib/admin-api';
+import { fetchApi, ApiError, getErrorMessage } from '@/lib/api';
 import {
   AlertDialog,
   AlertDialogAction,
@@ -230,7 +230,7 @@ export function FontInfoDialog({
       setLoading(true);
       void (async () => {
         try {
-          const fresh = await fetchAdminApi<FontInfoResponse>(`/font-info/${fontInfo.uid}`);
+          const fresh = await fetchApi<FontInfoResponse>(`/admin/font-info/${fontInfo.uid}`);
           if (fresh) {
             setForm({
               name: fresh.name,
@@ -337,7 +337,7 @@ export function FontInfoDialog({
       setSubmitting(true);
       try {
         if (isEdit && fontInfo) {
-          await fetchAdminApi<FontInfoResponse>(`/font-info/${fontInfo.uid}`, {
+          await fetchApi<FontInfoResponse>(`/admin/font-info/${fontInfo.uid}`, {
             method: 'PATCH',
             body: JSON.stringify({
               ...result.data,
@@ -353,7 +353,7 @@ export function FontInfoDialog({
           formData.append('isUse', String(result.data.isUse));
           if (selectedFile) formData.append('file', selectedFile);
 
-          await fetchAdminApi<FontInfoResponse>('/font-info', {
+          await fetchApi<FontInfoResponse>('/admin/font-info', {
             method: 'POST',
             body: formData,
           });
@@ -381,7 +381,7 @@ export function FontInfoDialog({
 
     setSubmitting(true);
     try {
-      await fetchAdminApi(`/font-info/${fontInfo.uid}`, { method: 'DELETE' });
+      await fetchApi(`/admin/font-info/${fontInfo.uid}`, { method: 'DELETE' });
       setDeleteAlertOpen(false);
       onOpenChange(false);
       onSaved();

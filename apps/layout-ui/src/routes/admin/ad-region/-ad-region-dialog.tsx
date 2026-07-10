@@ -1,7 +1,7 @@
 import * as React from 'react';
 import { z } from 'zod';
 import type { AdRegionResponse, MediaResponse, MediaListResponse } from '@paper-gen/dto';
-import { fetchAdminApi, ApiError, getErrorMessage } from '@/lib/admin-api';
+import { fetchApi, ApiError, getErrorMessage } from '@/lib/api';
 import {
   AlertDialog,
   AlertDialogAction,
@@ -78,7 +78,7 @@ export function AdRegionDialog({
     let cancelled = false;
     void (async () => {
       try {
-        const result = await fetchAdminApi<MediaListResponse>('/media?sortBy=mediaId&sortOrder=asc');
+        const result = await fetchApi<MediaListResponse>('/admin/media?sortBy=mediaId&sortOrder=asc');
         if (!cancelled && result) {
           setMedias(result.items);
         }
@@ -95,7 +95,7 @@ export function AdRegionDialog({
       setLoading(true);
       void (async () => {
         try {
-          const fresh = await fetchAdminApi<AdRegionResponse>(`/ad-region/${adRegion.uid}`);
+          const fresh = await fetchApi<AdRegionResponse>(`/admin/ad-region/${adRegion.uid}`);
           if (fresh) {
             setForm({
               mediaUid: fresh.mediaUid,
@@ -139,12 +139,12 @@ export function AdRegionDialog({
       try {
         if (isEdit && adRegion) {
           const { mediaUid: _mediaUid, code: _code, ...updateData } = result.data;
-          await fetchAdminApi<AdRegionResponse>(`/ad-region/${adRegion.uid}`, {
+          await fetchApi<AdRegionResponse>(`/admin/ad-region/${adRegion.uid}`, {
             method: 'PATCH',
             body: JSON.stringify(updateData),
           });
         } else {
-          await fetchAdminApi<AdRegionResponse>('/ad-region', {
+          await fetchApi<AdRegionResponse>('/admin/ad-region', {
             method: 'POST',
             body: JSON.stringify(result.data),
           });
@@ -172,7 +172,7 @@ export function AdRegionDialog({
 
     setSubmitting(true);
     try {
-      await fetchAdminApi(`/ad-region/${adRegion.uid}`, { method: 'DELETE' });
+      await fetchApi(`/admin/ad-region/${adRegion.uid}`, { method: 'DELETE' });
       setDeleteAlertOpen(false);
       onOpenChange(false);
       onSaved();

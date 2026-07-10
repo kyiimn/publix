@@ -1,7 +1,7 @@
 import * as React from 'react';
 import { z } from 'zod';
 import type { RegionResponse, MediaResponse, MediaListResponse } from '@paper-gen/dto';
-import { fetchAdminApi, ApiError, getErrorMessage } from '@/lib/admin-api';
+import { fetchApi, ApiError, getErrorMessage } from '@/lib/api';
 import {
   AlertDialog,
   AlertDialogAction,
@@ -78,7 +78,7 @@ export function RegionDialog({
     let cancelled = false;
     void (async () => {
       try {
-        const result = await fetchAdminApi<MediaListResponse>('/media?sortBy=mediaId&sortOrder=asc');
+        const result = await fetchApi<MediaListResponse>('/admin/media?sortBy=mediaId&sortOrder=asc');
         if (!cancelled && result) {
           setMedias(result.items);
         }
@@ -95,7 +95,7 @@ export function RegionDialog({
       setLoading(true);
       void (async () => {
         try {
-          const fresh = await fetchAdminApi<RegionResponse>(`/region/${region.uid}`);
+          const fresh = await fetchApi<RegionResponse>(`/admin/region/${region.uid}`);
           if (fresh) {
             setForm({
               mediaUid: fresh.mediaUid,
@@ -139,12 +139,12 @@ export function RegionDialog({
       try {
         if (isEdit && region) {
           const { mediaUid: _mediaUid, code: _code, ...updateData } = result.data;
-          await fetchAdminApi<RegionResponse>(`/region/${region.uid}`, {
+          await fetchApi<RegionResponse>(`/admin/region/${region.uid}`, {
             method: 'PATCH',
             body: JSON.stringify(updateData),
           });
         } else {
-          await fetchAdminApi<RegionResponse>('/region', {
+          await fetchApi<RegionResponse>('/admin/region', {
             method: 'POST',
             body: JSON.stringify(result.data),
           });
@@ -172,7 +172,7 @@ export function RegionDialog({
 
     setSubmitting(true);
     try {
-      await fetchAdminApi(`/region/${region.uid}`, { method: 'DELETE' });
+      await fetchApi(`/admin/region/${region.uid}`, { method: 'DELETE' });
       setDeleteAlertOpen(false);
       onOpenChange(false);
       onSaved();

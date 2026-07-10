@@ -21,12 +21,6 @@ vi.mock('@/lib/api', () => ({
   setOnRefreshSuccess: vi.fn(),
 }));
 
-vi.mock('@/lib/admin-api', () => ({
-  setAdminAccessTokenGetter: vi.fn(),
-  setAdminOnRefreshFailure: vi.fn(),
-  setAdminOnRefreshSuccess: vi.fn(),
-}));
-
 import { authLogin, authRefresh, authLogout, authMe, authStorageCookie } from '@/lib/auth-api';
 
 const mockAuthLogin = vi.mocked(authLogin);
@@ -37,15 +31,9 @@ const mockAuthStorageCookie = vi.mocked(authStorageCookie);
 
 import { setAccessTokenGetter, setOnRefreshFailure, setOnRefreshSuccess } from '@/lib/api';
 
-import { setAdminAccessTokenGetter, setAdminOnRefreshFailure, setAdminOnRefreshSuccess } from '@/lib/admin-api';
-
 const mockSetAccessTokenGetter = vi.mocked(setAccessTokenGetter);
 const mockSetOnRefreshFailure = vi.mocked(setOnRefreshFailure);
 const mockSetOnRefreshSuccess = vi.mocked(setOnRefreshSuccess);
-
-const mockSetAdminAccessTokenGetter = vi.mocked(setAdminAccessTokenGetter);
-const mockSetAdminOnRefreshFailure = vi.mocked(setAdminOnRefreshFailure);
-const mockSetAdminOnRefreshSuccess = vi.mocked(setAdminOnRefreshSuccess);
 
 // ── Fixtures ────────────────────────────────────────────────────────
 

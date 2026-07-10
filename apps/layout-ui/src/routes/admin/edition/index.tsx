@@ -5,7 +5,7 @@ import { z } from 'zod';
 import { columns } from './-columns';
 import { EditionDialog } from './-edition-dialog';
 import type { EditionResponse, EditionListResponse, MediaResponse, MediaListResponse } from '@paper-gen/dto';
-import { fetchAdminApi, ApiError, buildQueryString } from '@/lib/admin-api';
+import { fetchApi, ApiError, buildQueryString } from '@/lib/api';
 import { DataTable } from '@/components/data-table/data-table';
 import { Input } from '@/components/ui/input';
 import { Button } from '@/components/ui/button';
@@ -56,7 +56,7 @@ function EditionPage(): React.ReactElement {
     let cancelled = false;
     void (async () => {
       try {
-        const result = await fetchAdminApi<MediaListResponse>('/media?sortBy=mediaId&sortOrder=asc');
+        const result = await fetchApi<MediaListResponse>('/admin/media?sortBy=mediaId&sortOrder=asc');
         if (!cancelled && result) {
           setMedias(result.items);
         }
@@ -100,7 +100,7 @@ function EditionPage(): React.ReactElement {
         isUse: isUseApiParam,
         ...(mediaUid ? { mediaUid } : {}),
       });
-      const result = await fetchAdminApi<EditionListResponse>(`/edition${qs}`);
+      const result = await fetchApi<EditionListResponse>(`/admin/edition${qs}`);
       if (result) {
         setData(result);
       }

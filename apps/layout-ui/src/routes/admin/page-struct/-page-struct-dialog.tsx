@@ -1,7 +1,7 @@
 import * as React from 'react';
 import { z } from 'zod';
 import type { PageStructResponse, MediaResponse, MediaListResponse } from '@paper-gen/dto';
-import { fetchAdminApi, ApiError, getErrorMessage } from '@/lib/admin-api';
+import { fetchApi, ApiError, getErrorMessage } from '@/lib/api';
 import {
   AlertDialog,
   AlertDialogAction,
@@ -128,7 +128,7 @@ export function PageStructDialog({
     let cancelled = false;
     void (async () => {
       try {
-        const result = await fetchAdminApi<MediaListResponse>('/media?sortBy=mediaId&sortOrder=asc');
+        const result = await fetchApi<MediaListResponse>('/admin/media?sortBy=mediaId&sortOrder=asc');
         if (!cancelled && result) {
           setMedias(result.items);
         }
@@ -145,7 +145,7 @@ export function PageStructDialog({
       setLoading(true);
       void (async () => {
         try {
-          const fresh = await fetchAdminApi<PageStructResponse>(`/page-struct/${pageStruct.uid}`);
+          const fresh = await fetchApi<PageStructResponse>(`/admin/page-struct/${pageStruct.uid}`);
           if (fresh) {
             setForm({
               mediaUid: fresh.mediaUid,
@@ -202,12 +202,12 @@ export function PageStructDialog({
         if (isEdit && pageStruct) {
           // name is immutable, strip mediaUid and name for update
           const { mediaUid: _mediaUid, name: _name, ...updateData } = result.data;
-          await fetchAdminApi<PageStructResponse>(`/page-struct/${pageStruct.uid}`, {
+          await fetchApi<PageStructResponse>(`/admin/page-struct/${pageStruct.uid}`, {
             method: 'PATCH',
             body: JSON.stringify(updateData),
           });
         } else {
-          await fetchAdminApi<PageStructResponse>('/page-struct', {
+          await fetchApi<PageStructResponse>('/admin/page-struct', {
             method: 'POST',
             body: JSON.stringify(result.data),
           });
@@ -235,7 +235,7 @@ export function PageStructDialog({
 
     setSubmitting(true);
     try {
-      await fetchAdminApi(`/page-struct/${pageStruct.uid}`, { method: 'DELETE' });
+      await fetchApi(`/admin/page-struct/${pageStruct.uid}`, { method: 'DELETE' });
       setDeleteAlertOpen(false);
       onOpenChange(false);
       onSaved();

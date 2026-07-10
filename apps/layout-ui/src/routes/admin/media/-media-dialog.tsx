@@ -1,7 +1,7 @@
 import * as React from 'react';
 import { z } from 'zod';
 import type { MediaResponse } from '@paper-gen/dto';
-import { fetchAdminApi, ApiError, getErrorMessage } from '@/lib/admin-api';
+import { fetchApi, ApiError, getErrorMessage } from '@/lib/api';
 import {
   AlertDialog,
   AlertDialogAction,
@@ -70,7 +70,7 @@ export function MediaDialog({
       setLoading(true);
       void (async () => {
         try {
-          const fresh = await fetchAdminApi<MediaResponse>(`/media/${media.uid}`);
+          const fresh = await fetchApi<MediaResponse>(`/admin/media/${media.uid}`);
           if (fresh) {
             setForm({
               mediaId: fresh.mediaId,
@@ -112,12 +112,12 @@ export function MediaDialog({
         };
 
         if (isEdit && media) {
-          await fetchAdminApi<MediaResponse>(`/media/${media.uid}`, {
+          await fetchApi<MediaResponse>(`/admin/media/${media.uid}`, {
             method: 'PATCH',
             body: JSON.stringify(payload),
           });
         } else {
-          await fetchAdminApi<MediaResponse>('/media', {
+          await fetchApi<MediaResponse>('/admin/media', {
             method: 'POST',
             body: JSON.stringify(payload),
           });
@@ -145,7 +145,7 @@ export function MediaDialog({
 
     setSubmitting(true);
     try {
-      await fetchAdminApi(`/media/${media.uid}`, { method: 'DELETE' });
+      await fetchApi(`/admin/media/${media.uid}`, { method: 'DELETE' });
       setDeleteAlertOpen(false);
       onOpenChange(false);
       onSaved();

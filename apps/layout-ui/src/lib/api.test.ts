@@ -23,7 +23,7 @@ describe('fetchApi', () => {
 
     const result = await fetchApi<typeof responseData>('/users');
     expect(result).toEqual(responseData);
-    expect(fetch).toHaveBeenCalledWith('/layout/users', expect.objectContaining({
+    expect(fetch).toHaveBeenCalledWith('/users', expect.objectContaining({
       headers: expect.objectContaining({ 'Content-Type': 'application/json' }),
     }));
   });
@@ -90,7 +90,7 @@ describe('fetchApi', () => {
 
     await fetchApi('/health');
     expect(fetch).toHaveBeenCalledWith(
-      'http://localhost:3000/layout/health',
+      'http://localhost:3000/health',
       expect.objectContaining({
         headers: expect.objectContaining({ 'Content-Type': 'application/json' }),
       }),

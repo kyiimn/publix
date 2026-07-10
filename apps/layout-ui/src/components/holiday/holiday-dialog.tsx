@@ -1,7 +1,6 @@
 import * as React from 'react';
 import { z } from 'zod';
-import type { HolidayResponse, MediaResponse, MediaListResponse } from '@paper-gen/dto';
-import { fetchPlannerApi, ApiError, getErrorMessage } from '@/lib/planner-api';
+import type { HolidayResponse, MediaResponse } from '@paper-gen/dto';
 import {
   AlertDialog,
   AlertDialogAction,
@@ -40,7 +39,7 @@ const holidayFormSchema = z.object({
   day: z.number().int().min(1, '1~31 사이의 값을 입력하세요').max(31, '1~31 사이의 값을 입력하세요'),
 });
 
-type HolidayForm = z.infer<typeof holidayFormSchema>;
+export type HolidayFormData = z.infer<typeof holidayFormSchema>;
 
 interface HolidayDialogProps {
   open: boolean;
@@ -48,6 +47,10 @@ interface HolidayDialogProps {
   onSaved: () => void;
   holiday?: HolidayResponse | undefined;
   mediaUid?: string | undefined;
+  onLoadData: (uid: string) => Promise<HolidayResponse>;
+  onLoadMediaList: () => Promise<MediaResponse[]>;
+  onSubmit: (data: HolidayFormData, isEdit: boolean, holidayUid?: string) => Promise<void>;
+  onDelete: (holidayUid: string) => Promise<void>;
 }
 
 export function HolidayDialog({
@@ -56,10 +59,14 @@ export function HolidayDialog({
   onSaved,
   holiday,
   mediaUid: defaultMediaUid,
+  onLoadData,
+  onLoadMediaList,
+  onSubmit,
+  onDelete,
 }: HolidayDialogProps): React.ReactElement {
   const isEdit = holiday !== undefined;
 
-  const [form, setForm] = React.useState<HolidayForm>({
+  const [form, setForm] = React.useState<HolidayFormData>({
     mediaUid: '',
     name: '',
     year: new Date().getFullYear(),
@@ -78,16 +85,16 @@ export function HolidayDialog({
     let cancelled = false;
     void (async () => {
       try {
-        const result = await fetchPlannerApi<MediaListResponse>('/media?sortBy=mediaId&sortOrder=asc');
-        if (!cancelled && result) {
-          setMedias(result.items);
+        const items = await onLoadMediaList();
+        if (!cancelled) {
+          setMedias(items);
         }
       } catch {
         // Silently fail
       }
     })();
     return () => { cancelled = true; };
-  }, [open]);
+  }, [open, onLoadMediaList]);
 
   React.useEffect(() => {
     if (!open) return;
@@ -95,18 +102,16 @@ export function HolidayDialog({
       setLoading(true);
       void (async () => {
         try {
-          const fresh = await fetchPlannerApi<HolidayResponse>(`/holiday/${holiday.uid}`);
-          if (fresh) {
-            setForm({
-              mediaUid: fresh.mediaUid ?? '',
-              name: fresh.name,
-              year: fresh.year,
-              month: fresh.month,
-              day: fresh.day,
-            });
-          }
+          const fresh = await onLoadData(holiday.uid);
+          setForm({
+            mediaUid: fresh.mediaUid ?? '',
+            name: fresh.name,
+            year: fresh.year,
+            month: fresh.month,
+            day: fresh.day,
+          });
         } catch (err) {
-          setError(getErrorMessage(err));
+          setError(String(err) || '요청을 처리할 수 없습니다.');
         } finally {
           setLoading(false);
         }
@@ -123,7 +128,7 @@ export function HolidayDialog({
     setFieldErrors({});
     setError(null);
     setSubmitting(false);
-  }, [open, holiday, defaultMediaUid]);
+  }, [open, holiday, defaultMediaUid, onLoadData]);
 
   const handleSubmit = React.useCallback(
     async (e: React.FormEvent) => {
@@ -137,35 +142,17 @@ export function HolidayDialog({
       setError(null);
       setSubmitting(true);
       try {
-        if (isEdit && holiday) {
-          // Update only allows name, year, month, day
-          const { mediaUid: _mediaUid, ...updateData } = result.data;
-          await fetchPlannerApi<HolidayResponse>(`/holiday/${holiday.uid}`, {
-            method: 'PATCH',
-            body: JSON.stringify(updateData),
-          });
-        } else {
-          await fetchPlannerApi<HolidayResponse>('/holiday', {
-            method: 'POST',
-            body: JSON.stringify(result.data),
-          });
-        }
+        await onSubmit(result.data, isEdit, holiday?.uid);
         onOpenChange(false);
         onSaved();
       } catch (err) {
-        if (err instanceof ApiError && err.status === 422 && Object.keys(err.fieldErrors).length > 0) {
-          setFieldErrors(err.fieldErrors);
-          if (err.code === 'DUPLICATE') {
-            setError(getErrorMessage(err));
-          }
-        } else {
-          setError(getErrorMessage(err));
-        }
+        const message = err instanceof Error ? err.message : (String(err) || '요청을 처리할 수 없습니다.');
+        setError(message);
       } finally {
         setSubmitting(false);
       }
     },
-    [form, isEdit, holiday, onSaved, onOpenChange],
+    [form, isEdit, holiday, onSaved, onOpenChange, onSubmit],
   );
 
   const handleDelete = React.useCallback(async () => {
@@ -173,21 +160,18 @@ export function HolidayDialog({
 
     setSubmitting(true);
     try {
-      await fetchPlannerApi(`/holiday/${holiday.uid}`, { method: 'DELETE' });
+      await onDelete(holiday.uid);
       setDeleteAlertOpen(false);
       onOpenChange(false);
       onSaved();
     } catch (err) {
       setDeleteAlertOpen(false);
-      if (err instanceof ApiError) {
-        setError(getErrorMessage(err));
-      } else {
-        setError(getErrorMessage(err));
-      }
+      const message = err instanceof Error ? err.message : (String(err) || '요청을 처리할 수 없습니다.');
+      setError(message);
     } finally {
       setSubmitting(false);
     }
-  }, [holiday, onOpenChange, onSaved]);
+  }, [holiday, onOpenChange, onSaved, onDelete]);
 
   return (
     <>

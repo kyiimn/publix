@@ -2,10 +2,10 @@ import { createFileRoute, useNavigate } from '@tanstack/react-router';
 import * as React from 'react';
 import type { OnChangeFn, SortingState } from '@tanstack/react-table';
 import { z } from 'zod';
-import { columns } from './-columns';
-import { HolidayDialog } from './-holiday-dialog';
+import { columns } from '@/components/holiday/columns';
+import { HolidayDialog, type HolidayFormData } from '@/components/holiday/holiday-dialog';
 import type { HolidayResponse, HolidayListResponse, MediaResponse, MediaListResponse } from '@paper-gen/dto';
-import { fetchPlannerApi, ApiError, buildQueryString } from '@/lib/planner-api';
+import { fetchApi, ApiError, buildQueryString } from '@/lib/api';
 import { DataTable } from '@/components/data-table/data-table';
 import { Input } from '@/components/ui/input';
 import { Button } from '@/components/ui/button';
@@ -53,7 +53,7 @@ function HolidayPage(): React.ReactElement {
     let cancelled = false;
     void (async () => {
       try {
-        const result = await fetchPlannerApi<MediaListResponse>('/media?sortBy=mediaId&sortOrder=asc');
+        const result = await fetchApi<MediaListResponse>('/planner/media?sortBy=mediaId&sortOrder=asc');
         if (!cancelled && result) {
           setMedias(result.items);
         }
@@ -95,7 +95,7 @@ function HolidayPage(): React.ReactElement {
         ...(mediaUid ? { mediaUid } : {}),
         year,
       });
-      const result = await fetchPlannerApi<HolidayListResponse>(`/holiday${qs}`);
+      const result = await fetchApi<HolidayListResponse>(`/planner/holiday${qs}`);
       if (result) {
         setData(result);
       }
@@ -224,6 +224,32 @@ function HolidayPage(): React.ReactElement {
         onSaved={refreshData}
         holiday={editHoliday}
         mediaUid={mediaUid || undefined}
+        onLoadData={async (uid) => {
+          const result = await fetchApi<HolidayResponse>(`/planner/holiday/${uid}`);
+          if (!result) throw new Error('휴간일을 불러올 수 없습니다.');
+          return result;
+        }}
+        onLoadMediaList={async () => {
+          const result = await fetchApi<MediaListResponse>('/planner/media?sortBy=mediaId&sortOrder=asc');
+          return result?.items ?? [];
+        }}
+        onSubmit={async (data: HolidayFormData, isEdit: boolean, holidayUid?: string) => {
+          if (isEdit && holidayUid) {
+            const { mediaUid: _mediaUid, ...updateData } = data;
+            await fetchApi<HolidayResponse>(`/planner/holiday/${holidayUid}`, {
+              method: 'PATCH',
+              body: JSON.stringify(updateData),
+            });
+          } else {
+            await fetchApi<HolidayResponse>('/planner/holiday', {
+              method: 'POST',
+              body: JSON.stringify(data),
+            });
+          }
+        }}
+        onDelete={async (holidayUid: string) => {
+          await fetchApi(`/planner/holiday/${holidayUid}`, { method: 'DELETE' });
+        }}
       />
     </div>
   );

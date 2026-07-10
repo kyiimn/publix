@@ -5,7 +5,7 @@ import { z } from 'zod';
 import { columns } from './-columns';
 import { DeptDialog } from './-dept-dialog';
 import type { DeptResponse, DeptListResponse } from '@paper-gen/dto';
-import { fetchAdminApi, ApiError, buildQueryString } from '@/lib/admin-api';
+import { fetchApi, ApiError, buildQueryString } from '@/lib/api';
 import { DataTable } from '@/components/data-table/data-table';
 import { Input } from '@/components/ui/input';
 import { Button } from '@/components/ui/button';
@@ -74,7 +74,7 @@ function DeptPage(): React.ReactElement {
         search: search || undefined,
         isUse: isUseApiParam,
       });
-      const result = await fetchAdminApi<DeptListResponse>(`/dept${qs}`);
+      const result = await fetchApi<DeptListResponse>(`/admin/dept${qs}`);
       if (result) {
         setData(result);
       }

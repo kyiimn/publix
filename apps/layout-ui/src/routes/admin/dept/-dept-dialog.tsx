@@ -1,7 +1,7 @@
 import * as React from 'react';
 import { z } from 'zod';
 import type { DeptResponse } from '@paper-gen/dto';
-import { fetchAdminApi, ApiError, getErrorMessage } from '@/lib/admin-api';
+import { fetchApi, ApiError, getErrorMessage } from '@/lib/api';
 import {
   AlertDialog,
   AlertDialogAction,
@@ -67,7 +67,7 @@ export function DeptDialog({
       setLoading(true);
       void (async () => {
         try {
-          const fresh = await fetchAdminApi<DeptResponse>(`/dept/${dept.uid}`);
+          const fresh = await fetchApi<DeptResponse>(`/admin/dept/${dept.uid}`);
           if (fresh) {
             setForm({
               deptId: fresh.deptId,
@@ -103,12 +103,12 @@ export function DeptDialog({
       setSubmitting(true);
       try {
         if (isEdit && dept) {
-          await fetchAdminApi<DeptResponse>(`/dept/${dept.uid}`, {
+          await fetchApi<DeptResponse>(`/admin/dept/${dept.uid}`, {
             method: 'PATCH',
             body: JSON.stringify(result.data),
           });
         } else {
-          await fetchAdminApi<DeptResponse>('/dept', {
+          await fetchApi<DeptResponse>('/admin/dept', {
             method: 'POST',
             body: JSON.stringify(result.data),
           });
@@ -136,7 +136,7 @@ export function DeptDialog({
 
     setSubmitting(true);
     try {
-      await fetchAdminApi(`/dept/${dept.uid}`, { method: 'DELETE' });
+      await fetchApi(`/admin/dept/${dept.uid}`, { method: 'DELETE' });
       setDeleteAlertOpen(false);
       onOpenChange(false);
       onSaved();

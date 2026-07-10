@@ -5,7 +5,7 @@ import { z } from 'zod';
 import { columns } from './-columns';
 import { RegionDialog } from './-region-dialog';
 import type { RegionResponse, RegionListResponse, MediaResponse, MediaListResponse } from '@paper-gen/dto';
-import { fetchAdminApi, ApiError, buildQueryString } from '@/lib/admin-api';
+import { fetchApi, ApiError, buildQueryString } from '@/lib/api';
 import { DataTable } from '@/components/data-table/data-table';
 import { Input } from '@/components/ui/input';
 import { Button } from '@/components/ui/button';
@@ -56,7 +56,7 @@ function RegionPage(): React.ReactElement {
     let cancelled = false;
     void (async () => {
       try {
-        const result = await fetchAdminApi<MediaListResponse>('/media?sortBy=mediaId&sortOrder=asc');
+        const result = await fetchApi<MediaListResponse>('/admin/media?sortBy=mediaId&sortOrder=asc');
         if (!cancelled && result) {
           setMedias(result.items);
         }
@@ -100,7 +100,7 @@ function RegionPage(): React.ReactElement {
         isUse: isUseApiParam,
         ...(mediaUid ? { mediaUid } : {}),
       });
-      const result = await fetchAdminApi<RegionListResponse>(`/region${qs}`);
+      const result = await fetchApi<RegionListResponse>(`/admin/region${qs}`);
       if (result) {
         setData(result);
       }

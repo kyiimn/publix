@@ -5,7 +5,7 @@ import { z } from 'zod';
 import { createColumns } from './-columns';
 import { UserDialog } from './-user-dialog';
 import type { UserResponse, UserListResponse, DeptResponse, DeptListResponse } from '@paper-gen/dto';
-import { fetchAdminApi, ApiError, buildQueryString } from '@/lib/admin-api';
+import { fetchApi, ApiError, buildQueryString } from '@/lib/api';
 import { DataTable } from '@/components/data-table/data-table';
 import { Input } from '@/components/ui/input';
 import { Button } from '@/components/ui/button';
@@ -64,7 +64,7 @@ function UserPage(): React.ReactElement {
     let cancelled = false;
     void (async () => {
       try {
-        const result = await fetchAdminApi<DeptListResponse>('/dept?sortBy=sort&sortOrder=asc');
+        const result = await fetchApi<DeptListResponse>('/admin/dept?sortBy=sort&sortOrder=asc');
         if (!cancelled && result) {
           setDepts(result.items);
         }
@@ -110,7 +110,7 @@ function UserPage(): React.ReactElement {
         role: roleApiParam,
         ...(deptUid ? { deptUid } : {}),
       });
-      const result = await fetchAdminApi<UserListResponse>(`/user${qs}`);
+      const result = await fetchApi<UserListResponse>(`/admin/user${qs}`);
       if (result) {
         setData(result);
       }

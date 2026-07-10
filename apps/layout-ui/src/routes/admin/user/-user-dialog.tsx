@@ -1,7 +1,7 @@
 import * as React from 'react';
 import { z } from 'zod';
 import type { UserResponse, DeptResponse, DeptListResponse, CheckLoginIdResponse, MediaResponse, MediaListResponse } from '@paper-gen/dto';
-import { fetchAdminApi, ApiError, getErrorMessage } from '@/lib/admin-api';
+import { fetchApi, ApiError, getErrorMessage } from '@/lib/api';
 import {
   AlertDialog,
   AlertDialogAction,
@@ -122,7 +122,7 @@ export function UserDialog({
     let cancelled = false;
     void (async () => {
       try {
-        const result = await fetchAdminApi<DeptListResponse>('/dept?sortBy=sort&sortOrder=asc');
+        const result = await fetchApi<DeptListResponse>('/admin/dept?sortBy=sort&sortOrder=asc');
         if (!cancelled && result) {
           setDepts(result.items);
         }
@@ -132,7 +132,7 @@ export function UserDialog({
     })();
     void (async () => {
       try {
-        const result = await fetchAdminApi<MediaListResponse>('/media?sortBy=mediaId&sortOrder=asc');
+        const result = await fetchApi<MediaListResponse>('/admin/media?sortBy=mediaId&sortOrder=asc');
         if (!cancelled && result) {
           setMedias(result.items);
         }
@@ -149,7 +149,7 @@ export function UserDialog({
       setLoading(true);
       void (async () => {
         try {
-          const fresh = await fetchAdminApi<UserResponse>(`/user/${user.uid}`);
+          const fresh = await fetchApi<UserResponse>(`/admin/user/${user.uid}`);
           if (fresh) {
             setForm({
               deptUid: fresh.deptUid,
@@ -200,8 +200,8 @@ export function UserDialog({
     }
     setLoginIdCheck({ status: 'checking' });
     try {
-      const result = await fetchAdminApi<CheckLoginIdResponse>(
-        `/user/check-loginId?loginId=${encodeURIComponent(loginId)}`,
+      const result = await fetchApi<CheckLoginIdResponse>(
+        `/admin/user/check-loginId?loginId=${encodeURIComponent(loginId)}`,
       );
       if (result) {
         setLoginIdCheck(result.available ? { status: 'available' } : { status: 'duplicate' });
@@ -241,7 +241,7 @@ export function UserDialog({
           if (result.data.isUse !== undefined) payload.isUse = result.data.isUse;
           if (result.data.mediaUid !== undefined) payload.mediaUid = result.data.mediaUid ?? null;
 
-          await fetchAdminApi<UserResponse>(`/user/${user!.uid}`, {
+          await fetchApi<UserResponse>(`/admin/user/${user!.uid}`, {
             method: 'PATCH',
             body: JSON.stringify(payload),
           });
@@ -267,7 +267,7 @@ export function UserDialog({
         }
         setSubmitting(true);
         try {
-          await fetchAdminApi<UserResponse>('/user', {
+          await fetchApi<UserResponse>('/admin/user', {
             method: 'POST',
             body: JSON.stringify({
               deptUid: result.data.deptUid,
@@ -305,7 +305,7 @@ export function UserDialog({
     if (!user) return;
     setSubmitting(true);
     try {
-      await fetchAdminApi(`/user/${user.uid}`, { method: 'DELETE' });
+      await fetchApi(`/admin/user/${user.uid}`, { method: 'DELETE' });
       setDeleteAlertOpen(false);
       onOpenChange(false);
       onSaved();

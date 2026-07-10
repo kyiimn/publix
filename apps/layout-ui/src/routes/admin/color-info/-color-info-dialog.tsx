@@ -1,7 +1,7 @@
 import * as React from 'react';
 import { z } from 'zod';
 import type { ColorInfoResponse } from '@paper-gen/dto';
-import { fetchAdminApi, ApiError, getErrorMessage } from '@/lib/admin-api';
+import { fetchApi, ApiError, getErrorMessage } from '@/lib/api';
 import {
   AlertDialog,
   AlertDialogAction,
@@ -78,7 +78,7 @@ export function ColorInfoDialog({
       setLoading(true);
       void (async () => {
         try {
-          const fresh = await fetchAdminApi<ColorInfoResponse>(`/color-info/${colorInfo.uid}`);
+          const fresh = await fetchApi<ColorInfoResponse>(`/admin/color-info/${colorInfo.uid}`);
           if (fresh) {
             setForm({
               name: fresh.name,
@@ -132,12 +132,12 @@ export function ColorInfoDialog({
         };
 
         if (isEdit && colorInfo) {
-          await fetchAdminApi<ColorInfoResponse>(`/color-info/${colorInfo.uid}`, {
+          await fetchApi<ColorInfoResponse>(`/admin/color-info/${colorInfo.uid}`, {
             method: 'PATCH',
             body: JSON.stringify(payload),
           });
         } else {
-          await fetchAdminApi<ColorInfoResponse>('/color-info', {
+          await fetchApi<ColorInfoResponse>('/admin/color-info', {
             method: 'POST',
             body: JSON.stringify(payload),
           });
@@ -165,7 +165,7 @@ export function ColorInfoDialog({
 
     setSubmitting(true);
     try {
-      await fetchAdminApi(`/color-info/${colorInfo.uid}`, { method: 'DELETE' });
+      await fetchApi(`/admin/color-info/${colorInfo.uid}`, { method: 'DELETE' });
       setDeleteAlertOpen(false);
       onOpenChange(false);
       onSaved();

@@ -48,7 +48,7 @@ describe('fetchApi auth interceptor', () => {
       await fetchApi('/users');
 
       expect(fetch).toHaveBeenCalledWith(
-        '/layout/users',
+        '/users',
         expect.objectContaining({
           headers: expect.objectContaining({
             Authorization: 'Bearer test-access-token',

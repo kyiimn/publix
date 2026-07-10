@@ -84,8 +84,6 @@ export const buildQueryString = (
   return qs ? `?${qs}` : '';
 };
 
-const API_PATH = '/layout';
-
 /** Lazily read so vi.stubEnv can override at test time. */
 const getApiOrigin = (): string => import.meta.env.VITE_API_ORIGIN || '';
 
@@ -216,11 +214,25 @@ const normalizeHeaders = (headers: HeadersInit | undefined): Record<string, stri
 /** Internal flag to prevent infinite 401 → refresh → retry loops. */
 const _retriedRequests = new WeakSet<RequestInit>();
 
+/**
+ * Generic fetch wrapper for API endpoints.
+ * Handles envelope unwrapping, 204 No Content, 422 field errors,
+ * and 401 auto-refresh with single-in-flight deduplication.
+ * Refresh token is delivered via HttpOnly cookie (path=/auth).
+ *
+ * When `body` is a `FormData` instance, `Content-Type` is omitted so the
+ * browser can set the correct `multipart/form-data` boundary automatically.
+ *
+ * @template T - Expected response data type
+ * @param endpoint - Full API path (e.g. `/admin/users`, `/planner/holiday`, `/layout/health`)
+ * @param options - Fetch options
+ * @returns Parsed response data, or undefined for 204 No Content
+ */
 export const fetchApi = async <T>(
   endpoint: string,
   options?: RequestInit,
 ): Promise<T | undefined> => {
-  const url = `${getApiOrigin()}${API_PATH}${endpoint}`;
+  const url = `${getApiOrigin()}${endpoint}`;
 
   const accessToken = accessTokenGetter?.();
   const normalizedHeaders = normalizeHeaders(options?.headers);
@@ -228,8 +240,10 @@ export const fetchApi = async <T>(
     (key) => key.toLowerCase() === 'authorization',
   );
 
+  const isFormData = options?.body instanceof FormData;
+
   const headers: Record<string, string> = {
-    'Content-Type': 'application/json',
+    ...(isFormData ? {} : { 'Content-Type': 'application/json' }),
     ...normalizedHeaders,
     ...(accessToken && !hasAuthHeader ? { Authorization: `Bearer ${accessToken}` } : {}),
   };

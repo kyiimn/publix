@@ -1,7 +1,7 @@
 import * as React from 'react';
 import { z } from 'zod';
 import type { PageResponse, MediaResponse, MediaListResponse } from '@paper-gen/dto';
-import { fetchAdminApi, ApiError, getErrorMessage } from '@/lib/admin-api';
+import { fetchApi, ApiError, getErrorMessage } from '@/lib/api';
 import {
   AlertDialog,
   AlertDialogAction,
@@ -76,7 +76,7 @@ export function PageDialog({
     let cancelled = false;
     void (async () => {
       try {
-        const result = await fetchAdminApi<MediaListResponse>('/media?sortBy=mediaId&sortOrder=asc');
+        const result = await fetchApi<MediaListResponse>('/admin/media?sortBy=mediaId&sortOrder=asc');
         if (!cancelled && result) {
           setMedias(result.items);
         }
@@ -93,7 +93,7 @@ export function PageDialog({
       setLoading(true);
       void (async () => {
         try {
-          const fresh = await fetchAdminApi<PageResponse>(`/page/${page.uid}`);
+          const fresh = await fetchApi<PageResponse>(`/admin/page/${page.uid}`);
           if (fresh) {
             setForm({
               mediaUid: fresh.mediaUid,
@@ -136,12 +136,12 @@ export function PageDialog({
         if (isEdit && page) {
           // name is immutable, only sort and isUse can be updated
           const { mediaUid: _mediaUid, name: _name, ...updateData } = result.data;
-          await fetchAdminApi<PageResponse>(`/page/${page.uid}`, {
+          await fetchApi<PageResponse>(`/admin/page/${page.uid}`, {
             method: 'PATCH',
             body: JSON.stringify(updateData),
           });
         } else {
-          await fetchAdminApi<PageResponse>('/page', {
+          await fetchApi<PageResponse>('/admin/page', {
             method: 'POST',
             body: JSON.stringify(result.data),
           });
@@ -169,7 +169,7 @@ export function PageDialog({
 
     setSubmitting(true);
     try {
-      await fetchAdminApi(`/page/${page.uid}`, { method: 'DELETE' });
+      await fetchApi(`/admin/page/${page.uid}`, { method: 'DELETE' });
       setDeleteAlertOpen(false);
       onOpenChange(false);
       onSaved();
