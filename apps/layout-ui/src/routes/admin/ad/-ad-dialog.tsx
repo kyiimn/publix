@@ -37,7 +37,7 @@ import {
 
 const adFormSchema = z.object({
   mediaUid: z.string().uuid('매체를 선택하세요'),
-  name: z.string().min(1, '광고명을 입력하세요').max(128, '광고명은 128자 이하여야 합니다'),
+  name: z.string().min(1, '광고규격명을 입력하세요').max(128, '광고규격명은 128자 이하여야 합니다'),
   description: z.string().max(4096, '설명은 4096자 이하여야 합니다').optional().default(''),
   height: z.number().int().positive('1 이상의 정수를 입력하세요'),
   width: z.number().int().positive('1 이상의 정수를 입력하세요'),
@@ -217,9 +217,9 @@ export function AdDialog({
       }} disablePointerDismissal>
         <DialogContent className="sm:max-w-2xl" disablePointerDismissal showCloseButton={false}>
           <DialogHeader>
-            <DialogTitle>{isEdit ? '광고 수정' : '광고 추가'}</DialogTitle>
+            <DialogTitle>{isEdit ? '광고규격 수정' : '광고규격 추가'}</DialogTitle>
             <DialogDescription>
-              {isEdit ? '광고 정보를 수정합니다.' : '새로운 광고를 생성합니다.'}
+              {isEdit ? '광고규격 정보를 수정합니다.' : '새로운 광고규격을 생성합니다.'}
             </DialogDescription>
           </DialogHeader>
           {error && (
@@ -263,12 +263,12 @@ export function AdDialog({
                   )}
                 </div>
                 <div className="grid gap-2">
-                  <Label htmlFor="name">광고명 <span className="text-destructive">*</span></Label>
+                  <Label htmlFor="name">광고규격명 <span className="text-destructive">*</span></Label>
                   <Input
                     id="name"
                     value={form.name}
                     onChange={(e) => setForm((prev) => ({ ...prev, name: e.target.value }))}
-                    placeholder="광고명을 입력하세요"
+                    placeholder="광고규격명을 입력하세요"
                   />
                   {fieldErrors.name && (
                     <p className="text-sm text-destructive">{fieldErrors.name.join(', ')}</p>
@@ -280,7 +280,7 @@ export function AdDialog({
                     id="description"
                     value={form.description ?? ''}
                     onChange={(e) => setForm((prev) => ({ ...prev, description: e.target.value }))}
-                    placeholder="광고 설명 (선택)"
+                    placeholder="광고규격 설명 (선택)"
                   />
                   {fieldErrors.description && (
                     <p className="text-sm text-destructive">{fieldErrors.description.join(', ')}</p>
@@ -385,9 +385,9 @@ export function AdDialog({
         <AlertDialog open={deleteAlertOpen} onOpenChange={setDeleteAlertOpen}>
           <AlertDialogContent>
             <AlertDialogHeader>
-              <AlertDialogTitle>광고 삭제</AlertDialogTitle>
+              <AlertDialogTitle>광고규격 삭제</AlertDialogTitle>
               <AlertDialogDescription>
-                &quot;{ad.name}&quot; 광고를 삭제하시겠습니까? 이 작업은 되돌릴 수 없습니다.
+                &quot;{ad.name}&quot; 광고규격을 삭제하시겠습니까? 이 작업은 되돌릴 수 없습니다.
               </AlertDialogDescription>
             </AlertDialogHeader>
             <AlertDialogFooter>

@@ -7,7 +7,7 @@ export const columns: ColumnDef<AdResponse>[] = [
   {
     accessorKey: 'name',
     header: ({ column }) => (
-      <DataTableColumnHeader column={column} title="광고명" />
+      <DataTableColumnHeader column={column} title="광고규격명" />
     ),
   },
   {

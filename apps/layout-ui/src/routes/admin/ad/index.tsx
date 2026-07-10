@@ -107,8 +107,8 @@ function AdPage(): React.ReactElement {
     } catch (err) {
       const message =
         err instanceof ApiError
-          ? `광고 목록을 불러올 수 없습니다. (HTTP ${err.status})`
-          : '광고 목록을 불러올 수 없습니다.';
+          ? `광고규격 목록을 불러올 수 없습니다. (HTTP ${err.status})`
+          : '광고규격 목록을 불러올 수 없습니다.';
       setError(message);
     }
   }, [page, limit, sorting, search, isUseApiParam, mediaUid]);
@@ -151,7 +151,7 @@ function AdPage(): React.ReactElement {
 
   return (
     <div className="space-y-4">
-      <h1 className="text-2xl font-bold">광고 관리</h1>
+      <h1 className="text-2xl font-bold">광고규격 관리</h1>
       {error && (
         <div className="rounded-md border border-destructive/50 bg-destructive/10 px-4 py-3 text-sm text-destructive">
           {error}
@@ -188,7 +188,7 @@ function AdPage(): React.ReactElement {
               </SelectContent>
             </Select>
             <Input
-              placeholder="광고명으로 검색..."
+              placeholder="광고규격명으로 검색..."
               value={inputValue}
               onChange={(event) => {
                 setInputValue(event.target.value);
@@ -204,7 +204,7 @@ function AdPage(): React.ReactElement {
             </Tabs>
             <Button className="ml-auto" onClick={() => { setEditAd(undefined); setDialogOpen(true); }}>
               <Plus />
-              광고 추가
+              광고규격 추가
             </Button>
           </div>
         )}

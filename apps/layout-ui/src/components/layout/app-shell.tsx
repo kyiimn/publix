@@ -41,7 +41,7 @@ const PUBLISH_ITEMS = [
   { label: '섹션', icon: Layers, to: '/admin/section' as const },
   { label: '판', icon: BookCopy, to: '/admin/edition' as const },
   { label: '지역', icon: MapPin, to: '/admin/region' as const },
-  { label: '광고', icon: Megaphone, to: '/admin/ad' as const },
+  { label: '광고규격', icon: Megaphone, to: '/admin/ad' as const },
   { label: '광고지역', icon: Map, to: '/admin/ad-region' as const },
 ] as const;
 
