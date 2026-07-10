@@ -9,6 +9,7 @@ import { createContext, useContext, useState, useCallback, useEffect, useRef, ty
 import { authLogin, authRefresh, authLogout, authMe, authStorageCookie } from '@/lib/auth-api';
 import { setAccessTokenGetter, setOnRefreshFailure, setOnRefreshSuccess } from '@/lib/api';
 import { setAdminAccessTokenGetter, setAdminOnRefreshFailure, setAdminOnRefreshSuccess } from '@/lib/admin-api';
+import { setPlannerAccessTokenGetter, setPlannerOnRefreshFailure, setPlannerOnRefreshSuccess } from '@/lib/planner-api';
 import type { AuthContextType, RedirectPath } from '@/types';
 import type { MeResponse } from '@paper-gen/dto';
 import type { AnyRouter } from '@tanstack/react-router';
@@ -104,6 +105,16 @@ export const AuthProvider = ({ children }: AuthProviderProps): ReactNode => {
       setUser(null);
     });
     setAdminOnRefreshSuccess(async (newAccessToken: string): Promise<void> => {
+      setAccessToken(newAccessToken);
+      await authStorageCookie(newAccessToken);
+    });
+
+    setPlannerAccessTokenGetter((): string | null => accessToken);
+    setPlannerOnRefreshFailure((): void => {
+      setAccessToken(null);
+      setUser(null);
+    });
+    setPlannerOnRefreshSuccess(async (newAccessToken: string): Promise<void> => {
       setAccessToken(newAccessToken);
       await authStorageCookie(newAccessToken);
     });

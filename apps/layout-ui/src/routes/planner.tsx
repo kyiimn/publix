@@ -1,0 +1,102 @@
+import * as React from 'react';
+import { createFileRoute, Outlet, redirect, Link, useRouterState } from '@tanstack/react-router';
+import { CalendarOff, NewspaperIcon } from 'lucide-react';
+import { SidebarProvider } from '@/components/ui/sidebar';
+import {
+  Sidebar,
+  SidebarContent,
+  SidebarGroup,
+  SidebarGroupContent,
+  SidebarGroupLabel,
+  SidebarHeader,
+  SidebarMenu,
+  SidebarMenuButton,
+  SidebarMenuItem,
+  SidebarRail,
+  SidebarInset,
+} from '@/components/ui/sidebar';
+import { TooltipProvider } from '@/components/ui/tooltip';
+import { Separator } from '@/components/ui/separator';
+
+const LAYOUT_ITEMS = [
+  { label: '휴간일' as const, icon: CalendarOff, to: '/planner/holiday' as const },
+];
+
+export const Route = createFileRoute('/planner')({
+  beforeLoad: ({ context }) => {
+    if (context.auth.isLoading) return;
+    const { isAdmin, isPlanner } = context.auth.user ?? {};
+    if (isPlanner !== true && isAdmin !== true) {
+      throw redirect({ to: '/' });
+    }
+  },
+  component: PlannerLayout,
+});
+
+function PlannerLayout(): React.ReactElement {
+  return (
+    <SidebarProvider>
+      <TooltipProvider>
+        <PlannerAppShell>
+          <Outlet />
+        </PlannerAppShell>
+      </TooltipProvider>
+    </SidebarProvider>
+  );
+}
+
+interface PlannerAppShellProps {
+  children: React.ReactNode;
+}
+
+function PlannerAppShell({ children }: PlannerAppShellProps): React.ReactElement {
+  const locationPath = useRouterState({ select: (s) => s.location.pathname });
+
+  return (
+    <>
+      <Sidebar>
+        <SidebarHeader>
+          <SidebarMenu>
+            <SidebarMenuItem>
+              <SidebarMenuButton size="lg">
+                <div className="flex aspect-square size-8 items-center justify-center rounded-lg bg-primary text-primary-foreground">
+                  <NewspaperIcon className="size-4" />
+                </div>
+                <div className="grid flex-1 text-left text-sm leading-tight">
+                  <span className="truncate font-semibold">PaperGen</span>
+                  <span className="truncate text-xs">Planner</span>
+                </div>
+              </SidebarMenuButton>
+            </SidebarMenuItem>
+          </SidebarMenu>
+        </SidebarHeader>
+        <SidebarContent>
+          <SidebarGroup>
+            <SidebarGroupLabel>조판</SidebarGroupLabel>
+            <SidebarGroupContent>
+              <SidebarMenu className="space-y-2">
+                {LAYOUT_ITEMS.map((item) => (
+                  <SidebarMenuItem key={item.label}>
+                    <SidebarMenuButton
+                      render={<Link to={item.to as '/planner/holiday'} />}
+                      isActive={locationPath === item.to}
+                    >
+                      <item.icon className="size-4" />
+                      <span>{item.label}</span>
+                    </SidebarMenuButton>
+                  </SidebarMenuItem>
+                ))}
+              </SidebarMenu>
+            </SidebarGroupContent>
+          </SidebarGroup>
+        </SidebarContent>
+        <SidebarRail />
+      </Sidebar>
+      <SidebarInset>
+        <main className="flex-1 overflow-auto p-4">
+          {children}
+        </main>
+      </SidebarInset>
+    </>
+  );
+}
