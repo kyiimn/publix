@@ -1,6 +1,6 @@
 import * as React from 'react';
 import { createFileRoute, Outlet, redirect, Link, useRouterState } from '@tanstack/react-router';
-import { CalendarOff, FileText, NewspaperIcon } from 'lucide-react';
+import { CalendarDays, CalendarOff, CalendarRange, FileText, Heading, LayoutTemplate, NewspaperIcon } from 'lucide-react';
 import { SidebarProvider } from '@/components/ui/sidebar';
 import {
   Sidebar,
@@ -17,6 +17,16 @@ import {
 } from '@/components/ui/sidebar';
 import { TooltipProvider } from '@/components/ui/tooltip';
 import { Separator } from '@/components/ui/separator';
+
+const PLAN_ITEMS = [
+  { label: '일일계획' as const, icon: CalendarDays, to: '/planner/daily' as const },
+  { label: '주간계획' as const, icon: CalendarRange, to: '/planner/weekly' as const },
+];
+
+const TEMPLATE_ITEMS = [
+  { label: '템플릿' as const, icon: LayoutTemplate, to: '/planner/template' as const },
+  { label: '면머리' as const, icon: Heading, to: '/planner/header' as const },
+];
 
 const CODE_ITEMS = [
   { label: '면정보' as const, icon: FileText, to: '/planner/page' as const },
@@ -72,6 +82,42 @@ function PlannerAppShell({ children }: PlannerAppShellProps): React.ReactElement
           </SidebarMenu>
         </SidebarHeader>
         <SidebarContent>
+          <SidebarGroup>
+            <SidebarGroupLabel>지면계획</SidebarGroupLabel>
+            <SidebarGroupContent>
+              <SidebarMenu className="space-y-2">
+                {PLAN_ITEMS.map((item) => (
+                  <SidebarMenuItem key={item.label}>
+                    <SidebarMenuButton
+                      render={<Link to={item.to as '/planner/daily'} />}
+                      isActive={locationPath === item.to}
+                    >
+                      <item.icon className="size-4" />
+                      <span>{item.label}</span>
+                    </SidebarMenuButton>
+                  </SidebarMenuItem>
+                ))}
+              </SidebarMenu>
+            </SidebarGroupContent>
+          </SidebarGroup>
+          <SidebarGroup>
+            <SidebarGroupLabel>템플릿</SidebarGroupLabel>
+            <SidebarGroupContent>
+              <SidebarMenu className="space-y-2">
+                {TEMPLATE_ITEMS.map((item) => (
+                  <SidebarMenuItem key={item.label}>
+                    <SidebarMenuButton
+                      render={<Link to={item.to as '/planner/template'} />}
+                      isActive={locationPath === item.to}
+                    >
+                      <item.icon className="size-4" />
+                      <span>{item.label}</span>
+                    </SidebarMenuButton>
+                  </SidebarMenuItem>
+                ))}
+              </SidebarMenu>
+            </SidebarGroupContent>
+          </SidebarGroup>
           <SidebarGroup>
             <SidebarGroupLabel>코드</SidebarGroupLabel>
             <SidebarGroupContent>
