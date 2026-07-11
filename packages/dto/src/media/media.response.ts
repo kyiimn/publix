@@ -12,6 +12,7 @@ export type MediaResponse = {
   name: string;
   pressNum: number;
   serverJobTime: string | null; // HH:MM
+  publishDays: number[]; // 0=일, 1=월, ..., 6=토
   isUse: boolean;
 };
 

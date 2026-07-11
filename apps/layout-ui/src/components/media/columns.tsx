@@ -1,5 +1,6 @@
 import { type ColumnDef } from '@tanstack/react-table';
 import type { MediaResponse } from '@paper-gen/dto';
+import { DAY_LABELS } from '@paper-gen/dto';
 import { DataTableColumnHeader } from '@/components/data-table/data-table-column-header';
 
 export const columns: ColumnDef<MediaResponse>[] = [
@@ -20,6 +21,16 @@ export const columns: ColumnDef<MediaResponse>[] = [
     header: ({ column }) => (
       <DataTableColumnHeader column={column} title="제호" />
     ),
+  },
+  {
+    accessorKey: 'publishDays',
+    header: ({ column }) => (
+      <DataTableColumnHeader column={column} title="발행 요일" />
+    ),
+    cell: ({ row }) => {
+      const days = (row.getValue('publishDays') as number[] | undefined) ?? [];
+      return days.length === 7 ? '매일' : days.map((d) => DAY_LABELS[d]).join(', ');
+    },
   },
   {
     accessorKey: 'isUse',

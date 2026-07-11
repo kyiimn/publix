@@ -9,9 +9,15 @@ const logger = createLogger("MediaService");
 
 const MEDIA_INCLUDE = { company: { select: { name: true } } } as const;
 
-const formatMedia = (media: { company: { name: string }; [k: string]: unknown }) => {
+type PrismaMedia = { company: { name: string }; publishDays: string; [k: string]: unknown };
+
+const formatMedia = (media: PrismaMedia) => {
   const { company, ...rest } = media;
-  return { ...rest, companyName: company.name };
+  return {
+    ...rest,
+    companyName: company.name,
+    publishDays: media.publishDays ? media.publishDays.split(",").map(Number) : [],
+  };
 };
 
 export class MediaService {
@@ -60,6 +66,7 @@ export class MediaService {
           name: dto.name,
           pressNum: dto.pressNum,
           ...(dto.serverJobTime !== undefined && { serverJobTime: dto.serverJobTime }),
+          publishDays: dto.publishDays.join(","),
           isUse: dto.isUse,
           companyUid,
         },
@@ -78,6 +85,7 @@ export class MediaService {
       ...(dto.name !== undefined && { name: dto.name }),
       ...(dto.pressNum !== undefined && { pressNum: dto.pressNum }),
       ...(dto.serverJobTime !== undefined && { serverJobTime: dto.serverJobTime }),
+      ...(dto.publishDays !== undefined && { publishDays: dto.publishDays.join(",") }),
       ...(dto.isUse !== undefined && { isUse: dto.isUse }),
     };
     try {

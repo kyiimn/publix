@@ -1,5 +1,7 @@
 import { z } from "zod";
 
+export const DAY_LABELS = ["일", "월", "화", "수", "목", "금", "토"] as const;
+
 /**
  * Schema for creating a media within a company.
  * `mediaId` is part of the unique key (mediaId, companyUid) and immutable after creation.
@@ -9,6 +11,7 @@ export const createMediaSchema = z.object({
   name: z.string().min(1).max(128),
   pressNum: z.number().int().min(0).default(0),
   serverJobTime: z.string().regex(/^\d{2}:\d{2}$/, "HH:MM 형식이어야 합니다").nullable().optional(),
+  publishDays: z.array(z.number().int().min(0).max(6)).default([0, 1, 2, 3, 4, 5, 6]),
   isUse: z.boolean().default(true),
 });
 
@@ -20,6 +23,7 @@ export const updateMediaSchema = z.object({
   name: z.string().min(1).max(128).optional(),
   pressNum: z.number().int().min(0).optional(),
   serverJobTime: z.string().regex(/^\d{2}:\d{2}$/, "HH:MM 형식이어야 합니다").nullable().optional(),
+  publishDays: z.array(z.number().int().min(0).max(6)).optional(),
   isUse: z.boolean().optional(),
 });
 

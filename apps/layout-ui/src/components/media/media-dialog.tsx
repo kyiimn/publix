@@ -1,6 +1,6 @@
 import * as React from 'react';
 import { z } from 'zod';
-import type { MediaResponse } from '@paper-gen/dto';
+import { DAY_LABELS, type MediaResponse } from '@paper-gen/dto';
 import {
   AlertDialog,
   AlertDialogAction,
@@ -30,6 +30,7 @@ const mediaFormSchema = z.object({
   name: z.string().min(1, '매체명을 입력하세요').max(128, '매체명은 128자 이하여야 합니다'),
   pressNum: z.number().int().min(0, '0 이상의 정수를 입력하세요'),
   serverJobTime: z.string().nullable().optional(),
+  publishDays: z.array(z.number().int().min(0).max(6)),
   isUse: z.boolean(),
 });
 
@@ -61,6 +62,7 @@ export function MediaDialog({
     name: '',
     pressNum: 0,
     serverJobTime: null,
+    publishDays: [0, 1, 2, 3, 4, 5, 6],
     isUse: true,
   });
   const [fieldErrors, setFieldErrors] = React.useState<Record<string, string[]>>({});
@@ -81,6 +83,7 @@ export function MediaDialog({
             name: fresh.name,
             pressNum: fresh.pressNum,
             serverJobTime: fresh.serverJobTime ?? null,
+            publishDays: fresh.publishDays,
             isUse: fresh.isUse,
           });
         } catch (err) {
@@ -91,7 +94,7 @@ export function MediaDialog({
         }
       })();
     } else {
-      setForm({ mediaId: 1, name: '', pressNum: 0, serverJobTime: null, isUse: true });
+      setForm({ mediaId: 1, name: '', pressNum: 0, serverJobTime: null, publishDays: [0, 1, 2, 3, 4, 5, 6], isUse: true });
     }
     setFieldErrors({});
     setError(null);
@@ -201,6 +204,38 @@ export function MediaDialog({
             <div className="border-t pt-4" />
 
             <div className="grid gap-2">
+              <Label>발행 요일</Label>
+              <div className="flex gap-1">
+                {DAY_LABELS.map((label, i) => {
+                  const selected = (form.publishDays ?? []).includes(i);
+                  return (
+                    <button
+                      key={i}
+                      type="button"
+                      className={`flex size-8 items-center justify-center rounded-md text-sm font-medium transition-colors ${
+                        selected
+                          ? 'bg-primary text-primary-foreground'
+                          : 'bg-muted text-muted-foreground hover:bg-muted/80'
+                      }`}
+                      onClick={() =>
+                        setForm((prev) => ({
+                          ...prev,
+                          publishDays: selected
+                            ? (prev.publishDays ?? []).filter((d) => d !== i)
+                            : [...(prev.publishDays ?? []), i].sort(),
+                        }))
+                      }
+                    >
+                      {label}
+                    </button>
+                  );
+                })}
+              </div>
+              {fieldErrors.publishDays && (
+                <p className="text-sm text-destructive">{fieldErrors.publishDays.join(', ')}</p>
+              )}
+            </div>
+            <div className="grid gap-2">
               <Label htmlFor="pressNum">제호 <span className="text-destructive">*</span></Label>
               <Input
                 id="pressNum"
@@ -214,6 +249,9 @@ export function MediaDialog({
                 <p className="text-sm text-destructive">{fieldErrors.pressNum.join(', ')}</p>
               )}
             </div>
+
+            <div className="border-t pt-4" />
+
             <div className="grid gap-2">
               <Label>서버 작업 시간</Label>
               <TimePicker
