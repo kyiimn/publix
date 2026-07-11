@@ -27,11 +27,13 @@ export function useDebouncedSearch({
   // Debounce: call onDebouncedChange after `delay` ms of inactivity
   React.useEffect(() => {
     const timer = setTimeout(() => {
-      onDebouncedChange(inputValue);
+      if (inputValue !== value) {
+        onDebouncedChange(inputValue);
+      }
     }, delay);
 
     return () => clearTimeout(timer);
-  }, [inputValue, delay, onDebouncedChange]);
+  }, [inputValue, delay, onDebouncedChange, value]);
 
   return { inputValue, setInputValue };
 }

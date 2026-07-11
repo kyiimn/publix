@@ -3,8 +3,10 @@ import {
   type ColumnDef,
   type ColumnFiltersState,
   type OnChangeFn,
+  type PaginationState,
   type SortingState,
   type Table as TableType,
+  type Updater,
   type VisibilityState,
   flexRender,
   getCoreRowModel,
@@ -74,6 +76,51 @@ export function DataTable<TData, TValue>({
   const sorting = controlledSorting ?? internalSorting;
   const onSortingChangeFn = onSortingChange ?? setInternalSorting;
 
+  const pagination: PaginationState = React.useMemo(
+    () => ({
+      pageIndex: controlledPageIndex ?? 0,
+      pageSize: controlledPageSize ?? 20,
+    }),
+    [controlledPageIndex, controlledPageSize],
+  );
+
+  const lastRequestedPageIndexRef = React.useRef<number>(pagination.pageIndex);
+
+  const onPaginationChange: OnChangeFn<PaginationState> = React.useCallback(
+    (updater: Updater<PaginationState>) => {
+      const current = {
+        pageIndex: lastRequestedPageIndexRef.current,
+        pageSize: controlledPageSize ?? 20,
+      };
+      const next = typeof updater === 'function' ? updater(current) : updater;
+
+      lastRequestedPageIndexRef.current = next.pageIndex;
+
+      if (next.pageIndex !== current.pageIndex) {
+        onPageIndexChange?.(next.pageIndex);
+      }
+      if (next.pageSize !== current.pageSize) {
+        onPageSizeChange?.(next.pageSize);
+      }
+    },
+    [controlledPageSize, onPageIndexChange, onPageSizeChange],
+  );
+
+  React.useEffect(() => {
+    lastRequestedPageIndexRef.current = controlledPageIndex ?? 0;
+  }, [controlledPageIndex]);
+
+  const serverState = React.useMemo(
+    () => ({
+      sorting,
+      columnFilters,
+      columnVisibility,
+      rowSelection,
+      pagination,
+    }),
+    [sorting, columnFilters, columnVisibility, rowSelection, pagination],
+  );
+
   const table = useReactTable({
     data,
     columns,
@@ -82,35 +129,13 @@ export function DataTable<TData, TValue>({
     getCoreRowModel: getCoreRowModel(),
     ...(serverSide
       ? {
+        autoResetPageIndex: false,
         manualPagination: true,
         manualSorting: true,
         manualFiltering: true,
         pageCount: pageCount ?? -1,
-        state: {
-          sorting,
-          columnFilters,
-          columnVisibility,
-          rowSelection,
-          pagination: {
-            pageIndex: controlledPageIndex ?? 0,
-            pageSize: controlledPageSize ?? 20,
-          },
-        },
-        onPaginationChange: (updater) => {
-          const next =
-            typeof updater === 'function'
-              ? updater({
-                pageIndex: controlledPageIndex ?? 0,
-                pageSize: controlledPageSize ?? 20,
-              })
-              : updater;
-          if (next.pageIndex !== (controlledPageIndex ?? 0)) {
-            onPageIndexChange?.(next.pageIndex);
-          }
-          if (next.pageSize !== (controlledPageSize ?? 20)) {
-            onPageSizeChange?.(next.pageSize);
-          }
-        },
+        state: serverState,
+        onPaginationChange,
       }
       : {
         getPaginationRowModel: getPaginationRowModel(),
