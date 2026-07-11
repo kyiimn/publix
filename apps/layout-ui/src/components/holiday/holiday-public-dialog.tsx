@@ -241,13 +241,13 @@ export function HolidayPublicDialog({
             <Label>공휴일 <span className="text-destructive">*</span></Label>
             <div className="max-h-64 overflow-y-auto rounded-md border border-input">
               <table className="w-full text-sm">
-                <thead className="sticky top-0 bg-background">
+                <thead className="sticky top-0 z-10 bg-background">
                   <tr className="border-b border-input">
-                    <th className="w-10 px-2 py-1.5 text-left"></th>
-                    <th className="px-2 py-1.5 text-left font-medium">공휴일</th>
-                    <th className="px-2 py-1.5 text-right font-medium">날짜</th>
-                    <th className="w-10 px-2 py-1.5 text-center font-medium">요일</th>
-                    <th className="w-14 px-2 py-1.5 text-center font-medium">구분</th>
+                    <th className="w-10 bg-background px-2 py-1.5 text-left"></th>
+                    <th className="bg-background px-2 py-1.5 text-left font-medium">공휴일</th>
+                    <th className="bg-background px-2 py-1.5 text-right font-medium">날짜</th>
+                    <th className="w-10 bg-background px-2 py-1.5 text-center font-medium">요일</th>
+                    <th className="w-14 bg-background px-2 py-1.5 text-center font-medium">구분</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -293,7 +293,7 @@ export function HolidayPublicDialog({
           </div>
         </form>
         <DialogFooter>
-          <DialogClose render={<Button variant="outline" className="mr-auto" />}>취소</DialogClose>
+          <DialogClose render={<Button variant="outline" />}>취소</DialogClose>
           <Button type="submit" form="holiday-public-form" disabled={submitting}>
             {submitting ? '생성 중...' : '생성'}
           </Button>
