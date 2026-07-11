@@ -5,15 +5,16 @@ import { DataTableColumnHeader } from '@/components/data-table/data-table-column
 
 export const columns: ColumnDef<AdResponse>[] = [
   {
-    accessorKey: 'name',
+    accessorKey: 'mediaName',
+    enableSorting: false,
     header: ({ column }) => (
-      <DataTableColumnHeader column={column} title="광고규격명" />
+      <DataTableColumnHeader column={column} title="매체" />
     ),
   },
   {
-    accessorKey: 'mediaName',
+    accessorKey: 'name',
     header: ({ column }) => (
-      <DataTableColumnHeader column={column} title="매체" />
+      <DataTableColumnHeader column={column} title="광고규격명" />
     ),
   },
   {

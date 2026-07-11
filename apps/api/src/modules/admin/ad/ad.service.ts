@@ -28,14 +28,14 @@ export class AdService {
     const items = effectiveLimit
       ? await prisma.adInfo.findMany({
           where,
-          orderBy: { [sortBy]: sortOrder },
+          orderBy: [{ media: { name: sortOrder } }, { [sortBy]: sortOrder }],
           skip: (page! - 1) * effectiveLimit,
           take: effectiveLimit,
           include: AD_INCLUDE,
         })
       : await prisma.adInfo.findMany({
           where,
-          orderBy: { [sortBy]: sortOrder },
+          orderBy: [{ media: { name: sortOrder } }, { [sortBy]: sortOrder }],
           include: AD_INCLUDE,
         });
 

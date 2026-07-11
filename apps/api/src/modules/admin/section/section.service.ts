@@ -33,14 +33,14 @@ export class SectionService {
     const items = effectiveLimit
       ? await prisma.sectionInfo.findMany({
           where,
-          orderBy: { [sortBy]: sortOrder },
+          orderBy: [{ media: { name: sortOrder } }, { [sortBy]: sortOrder }],
           skip: (page! - 1) * effectiveLimit,
           take: effectiveLimit,
           include: SECTION_INCLUDE,
         })
       : await prisma.sectionInfo.findMany({
           where,
-          orderBy: { [sortBy]: sortOrder },
+          orderBy: [{ media: { name: sortOrder } }, { [sortBy]: sortOrder }],
           include: SECTION_INCLUDE,
         });
 

@@ -1,6 +1,6 @@
 import { createFileRoute, useNavigate } from '@tanstack/react-router';
 import * as React from 'react';
-import type { OnChangeFn, SortingState } from '@tanstack/react-table';
+import type { OnChangeFn } from '@tanstack/react-table';
 import { z } from 'zod';
 import { columns } from '@/components/holiday/columns';
 import { HolidayDialog, type HolidayFormData } from '@/components/holiday/holiday-dialog';
@@ -44,7 +44,6 @@ function HolidayPage(): React.ReactElement {
     limit: 20,
   });
   const [error, setError] = React.useState<string | null>(null);
-  const [sorting, setSorting] = React.useState<SortingState>([{ id: 'year', desc: false }]);
   const [dialogOpen, setDialogOpen] = React.useState(false);
   const [editHoliday, setEditHoliday] = React.useState<HolidayResponse | undefined>(undefined);
 
@@ -77,13 +76,11 @@ function HolidayPage(): React.ReactElement {
   const refreshData = React.useCallback(async (): Promise<void> => {
     try {
       setError(null);
-      const sortBy = sorting[0]?.id;
-      const sortOrder = sorting[0]?.desc ? 'desc' : sorting[0] ? 'asc' : undefined;
       const qs = buildQueryString({
         page,
         limit,
-        sortBy,
-        sortOrder,
+        sortBy: 'year',
+        sortOrder: 'asc',
         search: search || undefined,
         ...(mediaUid ? { mediaUid } : {}),
         year,
@@ -99,7 +96,7 @@ function HolidayPage(): React.ReactElement {
           : '휴간일 목록을 불러올 수 없습니다.';
       setError(message);
     }
-  }, [page, limit, sorting, search, mediaUid, year]);
+  }, [page, limit, search, mediaUid, year]);
 
   React.useEffect(() => {
     void refreshData();
@@ -160,8 +157,6 @@ function HolidayPage(): React.ReactElement {
         serverSide
         total={data.total}
         pageCount={pageCount}
-        sorting={sorting}
-        onSortingChange={setSorting}
         pageIndex={page - 1}
         onPageIndexChange={handlePageIndexChange}
         pageSize={limit}

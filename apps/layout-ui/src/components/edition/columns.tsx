@@ -4,6 +4,13 @@ import { DataTableColumnHeader } from '@/components/data-table/data-table-column
 
 export const columns: ColumnDef<EditionResponse>[] = [
   {
+    accessorKey: 'mediaName',
+    enableSorting: false,
+    header: ({ column }) => (
+      <DataTableColumnHeader column={column} title="매체" />
+    ),
+  },
+  {
     accessorKey: 'id',
     header: ({ column }) => (
       <DataTableColumnHeader column={column} title="판 ID" />
@@ -13,12 +20,6 @@ export const columns: ColumnDef<EditionResponse>[] = [
     accessorKey: 'name',
     header: ({ column }) => (
       <DataTableColumnHeader column={column} title="판명" />
-    ),
-  },
-  {
-    accessorKey: 'mediaName',
-    header: ({ column }) => (
-      <DataTableColumnHeader column={column} title="매체" />
     ),
   },
   {

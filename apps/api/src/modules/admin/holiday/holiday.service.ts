@@ -34,14 +34,14 @@ export class HolidayService {
     const items = effectiveLimit
       ? await prisma.holiday.findMany({
           where,
-          orderBy: { [sortBy]: sortOrder },
+          orderBy: [{ media: { name: sortOrder } }, { year: sortOrder }, { month: sortOrder }, { day: sortOrder }],
           skip: (page! - 1) * effectiveLimit,
           take: effectiveLimit,
           include: HOLIDAY_INCLUDE,
         })
       : await prisma.holiday.findMany({
           where,
-          orderBy: { [sortBy]: sortOrder },
+          orderBy: [{ media: { name: sortOrder } }, { year: sortOrder }, { month: sortOrder }, { day: sortOrder }],
           include: HOLIDAY_INCLUDE,
         });
 

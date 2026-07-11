@@ -4,6 +4,13 @@ import { DataTableColumnHeader } from '@/components/data-table/data-table-column
 
 export const columns: ColumnDef<RegionResponse>[] = [
   {
+    accessorKey: 'mediaName',
+    enableSorting: false,
+    header: ({ column }) => (
+      <DataTableColumnHeader column={column} title="매체" />
+    ),
+  },
+  {
     accessorKey: 'code',
     header: ({ column }) => (
       <DataTableColumnHeader column={column} title="코드" />
@@ -13,12 +20,6 @@ export const columns: ColumnDef<RegionResponse>[] = [
     accessorKey: 'name',
     header: ({ column }) => (
       <DataTableColumnHeader column={column} title="지역명" />
-    ),
-  },
-  {
-    accessorKey: 'mediaName',
-    header: ({ column }) => (
-      <DataTableColumnHeader column={column} title="매체" />
     ),
   },
   {

@@ -33,14 +33,14 @@ export class AdRegionService {
     const items = effectiveLimit
       ? await prisma.adRegionInfo.findMany({
           where,
-          orderBy: { [sortBy]: sortOrder },
+          orderBy: [{ media: { name: sortOrder } }, { [sortBy]: sortOrder }],
           skip: (page! - 1) * effectiveLimit,
           take: effectiveLimit,
           include: AD_REGION_INCLUDE,
         })
       : await prisma.adRegionInfo.findMany({
           where,
-          orderBy: { [sortBy]: sortOrder },
+          orderBy: [{ media: { name: sortOrder } }, { [sortBy]: sortOrder }],
           include: AD_REGION_INCLUDE,
         });
 

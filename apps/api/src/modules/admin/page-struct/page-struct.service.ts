@@ -28,14 +28,14 @@ export class PageStructService {
     const items = effectiveLimit
       ? await prisma.pageStructInfo.findMany({
           where,
-          orderBy: { [sortBy]: sortOrder },
+          orderBy: [{ media: { name: sortOrder } }, { [sortBy]: sortOrder }],
           skip: (page! - 1) * effectiveLimit,
           take: effectiveLimit,
           include: PAGE_STRUCT_INCLUDE,
         })
       : await prisma.pageStructInfo.findMany({
           where,
-          orderBy: { [sortBy]: sortOrder },
+          orderBy: [{ media: { name: sortOrder } }, { [sortBy]: sortOrder }],
           include: PAGE_STRUCT_INCLUDE,
         });
 

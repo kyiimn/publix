@@ -28,14 +28,14 @@ export class EditionService {
     const items = effectiveLimit
       ? await prisma.editionInfo.findMany({
           where,
-          orderBy: { [sortBy]: sortOrder },
+          orderBy: [{ media: { name: sortOrder } }, { [sortBy]: sortOrder }],
           skip: (page! - 1) * effectiveLimit,
           take: effectiveLimit,
           include: EDITION_INCLUDE,
         })
       : await prisma.editionInfo.findMany({
           where,
-          orderBy: { [sortBy]: sortOrder },
+          orderBy: [{ media: { name: sortOrder } }, { [sortBy]: sortOrder }],
           include: EDITION_INCLUDE,
         });
 

@@ -4,15 +4,16 @@ import { DataTableColumnHeader } from '@/components/data-table/data-table-column
 
 export const columns: ColumnDef<PageStructResponse>[] = [
   {
-    accessorKey: 'name',
+    accessorKey: 'mediaName',
+    enableSorting: false,
     header: ({ column }) => (
-      <DataTableColumnHeader column={column} title="규격명" />
+      <DataTableColumnHeader column={column} title="매체" />
     ),
   },
   {
-    accessorKey: 'mediaName',
+    accessorKey: 'name',
     header: ({ column }) => (
-      <DataTableColumnHeader column={column} title="매체" />
+      <DataTableColumnHeader column={column} title="규격명" />
     ),
   },
   {
