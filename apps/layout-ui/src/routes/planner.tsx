@@ -1,6 +1,6 @@
 import * as React from 'react';
 import { createFileRoute, Outlet, redirect, Link, useRouterState } from '@tanstack/react-router';
-import { CalendarDays, CalendarOff, CalendarRange, FileText, Heading, LayoutTemplate, NewspaperIcon } from 'lucide-react';
+import { CalendarDays, CalendarOff, CalendarRange, FileText, Heading, LayoutTemplate, NewspaperIcon, Palette } from 'lucide-react';
 import { SidebarProvider } from '@/components/ui/sidebar';
 import {
   Sidebar,
@@ -32,6 +32,7 @@ const TEMPLATE_ITEMS = [
 
 const CODE_ITEMS = [
   { label: '면정보' as const, icon: FileText, to: '/planner/page' as const },
+  { label: '색상' as const, icon: Palette, to: '/planner/color-info' as const },
   { label: '휴간일' as const, icon: CalendarOff, to: '/planner/holiday' as const },
 ];
 
@@ -89,12 +90,11 @@ function PlannerAppShell({ children }: PlannerAppShellProps): React.ReactElement
             <SidebarGroupContent>
                 <Select value={mediaUid} onValueChange={(v) => setMediaUid(v ?? '')}>
                 <SelectTrigger className="w-full bg-white">
-                  <SelectValue placeholder="전체 매체">
-                    {mediaUid ? (medias.find((m) => m.uid === mediaUid)?.name ?? '전체 매체') : '전체 매체'}
+                  <SelectValue placeholder="매체 선택">
+                    {mediaUid ? (medias.find((m) => m.uid === mediaUid)?.name ?? '매체 선택') : '매체 선택'}
                   </SelectValue>
                 </SelectTrigger>
                 <SelectContent>
-                  <SelectItem value="">전체 매체</SelectItem>
                   {medias.map((media) => (
                     <SelectItem key={media.uid} value={media.uid}>
                       {media.name}

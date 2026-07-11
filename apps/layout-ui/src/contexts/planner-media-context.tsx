@@ -15,6 +15,12 @@ export function PlannerMediaProvider({ children }: { children: React.ReactNode }
   const [medias, setMedias] = React.useState<MediaResponse[]>([]);
 
   React.useEffect(() => {
+    if (medias.length > 0 && mediaUid === '') {
+      setMediaUid(medias[0]!.uid);
+    }
+  }, [medias, mediaUid]);
+
+  React.useEffect(() => {
     let cancelled = false;
     void (async () => {
       try {

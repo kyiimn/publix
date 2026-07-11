@@ -1,6 +1,7 @@
 import { Router } from "express";
 import { authenticate } from "@/modules/auth/auth.route";
 import { requireCompanyScope, requirePlanner } from "./planner.middleware";
+import colorInfoRouter from "./color-info/color-info.route";
 import holidayRouter from "./holiday/holiday.route";
 import pageRouter from "./page/page.route";
 
@@ -9,6 +10,7 @@ router.use(authenticate);
 router.use(requirePlanner);
 
 // Company-scoped: companyUid from JWT (req.user.companyUid)
+router.use("/color-info", requireCompanyScope, colorInfoRouter);
 router.use("/holiday", requireCompanyScope, holidayRouter);
 router.use("/page", requireCompanyScope, pageRouter);
 
