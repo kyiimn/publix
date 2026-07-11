@@ -557,6 +557,7 @@ model PageHeader {
   mediaUid       String   @map("media_uid")
   name           String   @db.VarChar(128)
   description    String?  @db.Text
+  height         Int
   createdAt      DateTime @default(now()) @map("created_at")
   createdUserUid String?  @map("created_user_uid")
   updatedAt      DateTime @updatedAt @map("updated_at")
