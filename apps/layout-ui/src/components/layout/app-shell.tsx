@@ -30,6 +30,19 @@ import {
   SidebarInset,
 } from '@/components/ui/sidebar';
 import { Separator } from '@/components/ui/separator';
+import { SidebarUserNav } from '@/components/layout/sidebar-user-nav';
+
+/** Pages that accept a mediaUid search param — navigating between these preserves the filter. */
+const MEDIA_FILTER_ITEMS = new Set([
+  '/admin/section',
+  '/admin/region',
+  '/admin/edition',
+  '/admin/ad',
+  '/admin/ad-region',
+  '/admin/page',
+  '/admin/page-struct',
+  '/admin/holiday',
+]);
 
 const ACCOUNT_ITEMS = [
   { label: '사용자', icon: Users, to: '/admin/user' as const },
@@ -59,6 +72,14 @@ interface AppShellProps {
 
 export function AppShell({ children }: AppShellProps): React.ReactElement {
   const locationPath = useRouterState({ select: (s) => s.location.pathname });
+  const searchParams = useRouterState({ select: (s) => s.location.search as Record<string, unknown> });
+  const mediaUid = typeof searchParams.mediaUid === 'string' ? searchParams.mediaUid : '';
+
+  /** Build link props that carry mediaUid to pages that accept it. */
+  const linkProps = (to: string) =>
+    MEDIA_FILTER_ITEMS.has(to) && mediaUid
+      ? { to, search: { mediaUid } }
+      : { to };
 
   return (
     <>
@@ -107,7 +128,7 @@ export function AppShell({ children }: AppShellProps): React.ReactElement {
                 {PUBLISH_ITEMS.map((item) => (
                   <SidebarMenuItem key={item.label}>
                     <SidebarMenuButton
-                      render={<Link to={item.to} />}
+                      render={<Link {...linkProps(item.to)} />}
                       isActive={locationPath === item.to}
                     >
                       <item.icon className="size-4" />
@@ -126,7 +147,7 @@ export function AppShell({ children }: AppShellProps): React.ReactElement {
                 {LAYOUT_ITEMS.map((item) => (
                   <SidebarMenuItem key={item.label}>
                     <SidebarMenuButton
-                      render={<Link to={item.to} />}
+                      render={<Link {...linkProps(item.to)} />}
                       isActive={locationPath === item.to}
                     >
                       <item.icon className="size-4" />
@@ -138,6 +159,7 @@ export function AppShell({ children }: AppShellProps): React.ReactElement {
             </SidebarGroupContent>
           </SidebarGroup>
         </SidebarContent>
+        <SidebarUserNav />
         <SidebarRail />
       </Sidebar>
       <SidebarInset>

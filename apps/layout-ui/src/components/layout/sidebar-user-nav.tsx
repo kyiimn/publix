@@ -1,0 +1,158 @@
+import * as React from 'react';
+import { useNavigate } from '@tanstack/react-router';
+import { LogOut, ArrowRightLeft } from 'lucide-react';
+import { useAuth } from '@/stores/auth-store';
+import {
+  SidebarFooter,
+  SidebarMenu,
+  SidebarMenuItem,
+  SidebarMenuButton,
+} from '@/components/ui/sidebar';
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu';
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select';
+import type { RedirectPath } from '@/types';
+
+/** Available screens for the navigation combobox, keyed by redirect path. */
+const SCREEN_OPTIONS: { value: RedirectPath; label: string }[] = [
+  { value: '/admin', label: '관리' },
+  { value: '/planner', label: '지면계획' },
+  { value: '/editor', label: '편집' },
+  { value: '/monitor', label: '모니터링' },
+];
+
+/** Check if the user can access a given screen based on their role flags. */
+function canAccess(path: RedirectPath, user: { isAdmin?: boolean; isPlanner?: boolean; isEditor?: boolean }): boolean {
+  switch (path) {
+    case '/admin':
+      return user.isAdmin === true;
+    case '/planner':
+      return user.isPlanner === true || user.isAdmin === true;
+    case '/editor':
+      return user.isEditor === true || user.isAdmin === true;
+    case '/monitor':
+      return true; // 모든 인증된 사용자 접근 가능
+    default:
+      return false;
+  }
+}
+
+/** Determine the current screen from a pathname. */
+function currentScreenFromPath(pathname: string): RedirectPath {
+  if (pathname.startsWith('/admin')) return '/admin';
+  if (pathname.startsWith('/planner')) return '/planner';
+  if (pathname.startsWith('/editor')) return '/editor';
+  return '/monitor';
+}
+
+export function SidebarUserNav(): React.ReactElement {
+  const { user, logout } = useAuth();
+  const navigate = useNavigate();
+
+  const locationPath = typeof window !== 'undefined' ? window.location.pathname : '/';
+  const currentScreen = currentScreenFromPath(locationPath);
+
+  const handleScreenChange = React.useCallback(
+    (value: string | null) => {
+      if (value) {
+        void navigate({ to: value as RedirectPath });
+      }
+    },
+    [navigate],
+  );
+
+  const handleLogout = React.useCallback(() => {
+    void logout();
+  }, [logout]);
+
+  // Derive initials from user name
+  const initials = user?.name
+    ? user.name
+      .split(' ')
+      .map((part) => part[0])
+      .join('')
+      .slice(0, 2)
+    : '?';
+
+  const accessibleScreens = user ? SCREEN_OPTIONS.filter((opt) => canAccess(opt.value, user)) : [];
+
+  return (
+    <SidebarFooter>
+      <SidebarMenu>
+        {/* Screen navigation combobox */}
+        {accessibleScreens.length > 1 && (
+          <SidebarMenuItem>
+            <div className="flex items-center gap-2 px-2">
+              <ArrowRightLeft className="size-3.5 shrink-0 text-sidebar-foreground/70" />
+              <Select value={currentScreen} onValueChange={handleScreenChange}>
+                <SelectTrigger className="h-7 flex-1 border-sidebar-border bg-white text-xs text-sidebar-foreground hover:bg-sidebar-accent">
+                  <SelectValue>
+                    {accessibleScreens.find((opt) => opt.value === currentScreen)?.label ?? '관리'}
+                  </SelectValue>
+                </SelectTrigger>
+                <SelectContent>
+                  {accessibleScreens.map((opt) => (
+                    <SelectItem key={opt.value} value={opt.value}>
+                      {opt.label}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+          </SidebarMenuItem>
+        )}
+
+        {/* User info + logout dropdown */}
+        <SidebarMenuItem>
+          <DropdownMenu>
+            <DropdownMenuTrigger
+              className="w-full"
+              render={
+                <SidebarMenuButton
+                  size="lg"
+                  className="data-[state=open]:bg-sidebar-accent data-[state=open]:text-sidebar-accent-foreground"
+                />
+              }
+            >
+              <div className="flex aspect-square size-8 items-center justify-center rounded-lg bg-sidebar-primary text-sidebar-primary-foreground text-xs font-semibold">
+                {initials}
+              </div>
+              <div className="grid flex-1 text-left text-sm leading-tight">
+                <span className="truncate font-semibold">{user?.name ?? '사용자'}</span>
+                <span className="truncate text-xs">{user?.deptName ?? user?.loginId ?? ''}</span>
+              </div>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent side="top" align="start" className="w-56">
+              <div className="px-2 py-1.5">
+                <p className="text-sm font-medium">{user?.name ?? '사용자'}</p>
+                <p className="text-xs text-muted-foreground">{user?.loginId ?? ''}</p>
+                {user?.companyName && (
+                  <p className="text-xs text-muted-foreground">{user.companyName}</p>
+                )}
+              </div>
+              <DropdownMenuSeparator />
+              <DropdownMenuItem
+                className="cursor-pointer text-destructive focus:text-destructive"
+                onClick={handleLogout}
+              >
+                <LogOut className="mr-2 size-4" />
+                로그아웃
+              </DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenu>
+        </SidebarMenuItem>
+      </SidebarMenu>
+    </SidebarFooter>
+  );
+}

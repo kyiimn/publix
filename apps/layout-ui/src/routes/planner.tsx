@@ -17,7 +17,8 @@ import {
 } from '@/components/ui/sidebar';
 import { TooltipProvider } from '@/components/ui/tooltip';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
-import { PlannerMediaProvider, usePlannerMedia } from '@/contexts/planner-media-context';
+import { usePlannerMedia } from '@/contexts/planner-media-context';
+import { SidebarUserNav } from '@/components/layout/sidebar-user-nav';
 
 const PLAN_ITEMS = [
   { label: '일일계획' as const, icon: CalendarDays, to: '/planner/daily' as const },
@@ -47,15 +48,13 @@ export const Route = createFileRoute('/planner')({
 
 function PlannerLayout(): React.ReactElement {
   return (
-    <PlannerMediaProvider>
-      <SidebarProvider>
-        <TooltipProvider>
-          <PlannerAppShell>
-            <Outlet />
-          </PlannerAppShell>
-        </TooltipProvider>
-      </SidebarProvider>
-    </PlannerMediaProvider>
+    <SidebarProvider>
+      <TooltipProvider>
+        <PlannerAppShell>
+          <Outlet />
+        </PlannerAppShell>
+      </TooltipProvider>
+    </SidebarProvider>
   );
 }
 
@@ -160,6 +159,7 @@ function PlannerAppShell({ children }: PlannerAppShellProps): React.ReactElement
             </SidebarGroupContent>
           </SidebarGroup>
         </SidebarContent>
+        <SidebarUserNav />
         <SidebarRail />
       </Sidebar>
       <SidebarInset>

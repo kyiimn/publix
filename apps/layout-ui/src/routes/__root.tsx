@@ -2,6 +2,7 @@ import * as React from 'react';
 import { createRootRouteWithContext, Outlet } from '@tanstack/react-router';
 import type { AuthContextType } from '@/types';
 import { useAuth } from '@/stores/auth-store';
+import { PlannerMediaProvider } from '@/contexts/planner-media-context';
 
 export type AuthRouterContext = {
   auth: AuthContextType;
@@ -28,5 +29,9 @@ function RootComponent(): React.ReactElement {
     return <AuthLoadingSpinner />;
   }
 
-  return <Outlet />;
+  return (
+    <PlannerMediaProvider>
+      <Outlet />
+    </PlannerMediaProvider>
+  );
 }
