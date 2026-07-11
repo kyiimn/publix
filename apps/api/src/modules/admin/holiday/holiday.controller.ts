@@ -1,6 +1,6 @@
 import { Request, Response, NextFunction } from "express";
 import { HolidayService } from "./holiday.service";
-import { createHolidaySchema, updateHolidaySchema, uidParamSchema, holidayListQuerySchema } from "@paper-gen/dto";
+import { createHolidaySchema, updateHolidaySchema, uidParamSchema, holidayListQuerySchema, batchCreateByPublicHolidaySchema, deleteAllHolidayQuerySchema, publicHolidayListQuerySchema } from "@paper-gen/dto";
 import { requireUser } from "@/lib/request-guards";
 
 export class HolidayController {
@@ -57,6 +57,39 @@ export class HolidayController {
       const { uid } = uidParamSchema.parse(req.params);
       await this._service.delete(companyUid, uid);
       res.status(204).send();
+    } catch (error) {
+      next(error);
+    }
+  };
+
+  batchCreateByPublicHoliday = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+    try {
+      const { companyUid } = requireUser(req);
+      const dto = batchCreateByPublicHolidaySchema.parse(req.body);
+      const result = await this._service.batchCreateByPublicHoliday(companyUid, dto);
+      res.status(201).json({ ok: true, data: result });
+    } catch (error) {
+      next(error);
+    }
+  };
+
+  deleteAll = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+    try {
+      const { companyUid } = requireUser(req);
+      const query = deleteAllHolidayQuerySchema.parse(req.query);
+      const result = await this._service.deleteAllByQuery(companyUid, query);
+      res.status(200).json({ ok: true, data: result });
+    } catch (error) {
+      next(error);
+    }
+  };
+
+  getPublicHolidayList = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+    try {
+      const { companyUid } = requireUser(req);
+      const query = publicHolidayListQuerySchema.parse(req.query);
+      const items = this._service.getPublicHolidayList(query.year);
+      res.status(200).json({ ok: true, data: items });
     } catch (error) {
       next(error);
     }

@@ -3,7 +3,9 @@ import { createLogger } from "@paper-gen/core";
 import { HttpError } from "@/lib/http-error";
 import { throwPrismaAsHttpError } from "@/lib/db-error";
 import { DEFAULT_LIMIT } from "@paper-gen/dto";
-import type { CreateHolidayRequest, UpdateHolidayRequest, HolidayListQuery } from "@paper-gen/dto";
+import type { CreateHolidayRequest, UpdateHolidayRequest, HolidayListQuery, BatchCreateByPublicHolidayRequest, DeleteAllHolidayQuery, PublicHolidayItemResponse } from "@paper-gen/dto";
+import { KOREAN_PUBLIC_HOLIDAYS, resolvePublicHolidays } from "./korean-public-holidays.js";
+import { lunarToSolar } from "./lunar-calendar.js";
 
 const logger = createLogger("HolidayService");
 
@@ -96,5 +98,66 @@ export class HolidayService {
     await this.getByUid(companyUid, uid);
     await prisma.holiday.delete({ where: { uid } });
     logger.log("Holiday deleted", { uid });
+  };
+
+  batchCreateByPublicHoliday = async (companyUid: string, dto: BatchCreateByPublicHolidayRequest) => {
+    const { mediaUid, year, holidays: selectedHolidayNames } = dto;
+
+    const allResolved = resolvePublicHolidays(year, lunarToSolar);
+
+    const selected = allResolved.filter(h => selectedHolidayNames.includes(h.name));
+
+    const dates = selected.map(h => ({
+      name: h.name,
+      year: h.year,
+      month: h.month,
+      day: h.day,
+      mediaUid,
+    }));
+
+    const result = await prisma.holiday.createMany({
+      data: dates,
+      skipDuplicates: true,
+    });
+
+    const items = await prisma.holiday.findMany({
+      where: { mediaUid, year },
+      orderBy: [{ month: 'asc' }, { day: 'asc' }],
+      include: HOLIDAY_INCLUDE,
+    });
+
+    return {
+      created: result.count,
+      skipped: dates.length - result.count,
+      items: items.map(formatHoliday),
+    };
+  };
+
+  deleteAllByQuery = async (companyUid: string, query: DeleteAllHolidayQuery) => {
+    const { mediaUid, year } = query;
+    const where = {
+      media: { companyUid },
+      ...(mediaUid !== undefined && { mediaUid }),
+      ...(year !== undefined && { year }),
+    };
+    const result = await prisma.holiday.deleteMany({ where });
+    logger.log("Holidays deleted by query", { count: result.count });
+    return { deleted: result.count };
+  };
+
+  getPublicHolidayList = (year: number): PublicHolidayItemResponse[] => {
+    const resolved = resolvePublicHolidays(year, lunarToSolar);
+    return resolved.map((item) => {
+      const originalName = item.name.replace("(대체휴일)", "");
+      const definition = KOREAN_PUBLIC_HOLIDAYS.find((h) => h.name === originalName);
+      return {
+        name: item.name,
+        year: item.year,
+        month: item.month,
+        day: item.day,
+        isLunar: definition?.isLunar ?? false,
+        substituteHoliday: definition?.substituteHoliday ?? false,
+      };
+    });
   };
 }

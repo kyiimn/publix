@@ -23,3 +23,20 @@ export type HolidayListResponse = {
   page?: number;
   limit?: number;
 };
+
+/** Response for batch-create operations. */
+export type HolidayBatchCreateResponse = {
+  created: number;
+  skipped: number;
+  items: HolidayResponse[];
+};
+
+/** A single resolved public holiday item. */
+export type PublicHolidayItemResponse = {
+  name: string;
+  year: number;
+  month: number;
+  day: number;
+  isLunar: boolean;
+  substituteHoliday: boolean;
+};

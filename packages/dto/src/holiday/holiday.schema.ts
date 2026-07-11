@@ -31,7 +31,25 @@ export const holidayListQuerySchema = paginationSchema.extend({
   year: z.coerce.number().int().optional(),
 }).merge(searchSchema);
 
-export type HolidayListQuery = z.infer<typeof holidayListQuerySchema>;
+export const deleteAllHolidayQuerySchema = z.object({
+  mediaUid: z.string().uuid().optional(),
+  year: z.coerce.number().int().optional(),
+});
 
+export const batchCreateByPublicHolidaySchema = z.object({
+  mediaUid: z.string().uuid('매체를 선택하세요'),
+  year: z.number().int().min(2000).max(2100),
+  holidays: z.array(z.string()).min(1, '최소 하나의 공휴일을 선택하세요'),
+});
+
+/** Schema for querying public holiday list for a given year. */
+export const publicHolidayListQuerySchema = z.object({
+  year: z.coerce.number().int().min(2000).max(2100),
+});
+
+export type HolidayListQuery = z.infer<typeof holidayListQuerySchema>;
 export type CreateHolidayRequest = z.infer<typeof createHolidaySchema>;
 export type UpdateHolidayRequest = z.infer<typeof updateHolidaySchema>;
+export type BatchCreateByPublicHolidayRequest = z.infer<typeof batchCreateByPublicHolidaySchema>;
+export type DeleteAllHolidayQuery = z.infer<typeof deleteAllHolidayQuerySchema>;
+export type PublicHolidayListQuery = z.infer<typeof publicHolidayListQuerySchema>;

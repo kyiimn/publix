@@ -4,13 +4,14 @@ import type { OnChangeFn } from '@tanstack/react-table';
 import { z } from 'zod';
 import { columns } from '@/components/holiday/columns';
 import { HolidayDialog, type HolidayFormData } from '@/components/holiday/holiday-dialog';
-import type { HolidayResponse, HolidayListResponse, MediaResponse, MediaListResponse } from '@paper-gen/dto';
+import { HolidayPublicDialog } from '@/components/holiday/holiday-public-dialog';
+import type { HolidayResponse, HolidayListResponse, MediaResponse, MediaListResponse, HolidayBatchCreateResponse, PublicHolidayItemResponse } from '@paper-gen/dto';
 import { fetchApi, ApiError, buildQueryString } from '@/lib/api';
 import { DataTable } from '@/components/data-table/data-table';
 import { Input } from '@/components/ui/input';
 import { useDebouncedSearch } from '@/hooks/use-debounced-search';
 import { Button } from '@/components/ui/button';
-import { Plus } from 'lucide-react';
+import { Plus, Trash2, Landmark } from 'lucide-react';
 import {
   Select,
   SelectContent,
@@ -18,6 +19,16 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select';
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from '@/components/ui/alert-dialog';
 
 const holidaySearchSchema = z.object({
   mediaUid: z.string().default('').catch(''),
@@ -46,6 +57,9 @@ function HolidayPage(): React.ReactElement {
   const [error, setError] = React.useState<string | null>(null);
   const [dialogOpen, setDialogOpen] = React.useState(false);
   const [editHoliday, setEditHoliday] = React.useState<HolidayResponse | undefined>(undefined);
+  const [publicDialogOpen, setPublicDialogOpen] = React.useState(false);
+  const [deleteAllAlertOpen, setDeleteAllAlertOpen] = React.useState(false);
+  const [deleteAllSubmitting, setDeleteAllSubmitting] = React.useState(false);
 
   // Fetch media list for selector
   React.useEffect(() => {
@@ -199,9 +213,21 @@ function HolidayPage(): React.ReactElement {
               }}
               className="max-w-[160px]"
             />
-            <Button className="ml-auto" onClick={() => { setEditHoliday(undefined); setDialogOpen(true); }}>
+            <Button variant="outline" className="ml-auto" onClick={() => setPublicDialogOpen(true)}>
+              <Landmark className="mr-1 h-4 w-4" />
+              자동(공휴일)
+            </Button>
+            <Button onClick={() => { setEditHoliday(undefined); setDialogOpen(true); }}>
               <Plus />
               휴간일 추가
+            </Button>
+            <Button
+              variant="outline"
+              className="border-destructive/50 text-destructive hover:border-destructive hover:bg-destructive hover:text-white"
+              onClick={() => setDeleteAllAlertOpen(true)}
+            >
+              <Trash2 className="mr-1 h-4 w-4" />
+              모두 삭제
             </Button>
           </div>
         )}
@@ -239,6 +265,67 @@ function HolidayPage(): React.ReactElement {
           await fetchApi(`/admin/holiday/${holidayUid}`, { method: 'DELETE' });
         }}
       />
+      <HolidayPublicDialog
+        open={publicDialogOpen}
+        onOpenChange={setPublicDialogOpen}
+        onSaved={refreshData}
+        mediaUid={mediaUid || undefined}
+        onLoadMediaList={async () => {
+          const result = await fetchApi<MediaListResponse>('/admin/media?sortBy=mediaId&sortOrder=asc');
+          return result?.items ?? [];
+        }}
+        onLoadPublicHolidays={async (year: number) => {
+          const qs = buildQueryString({ year });
+          const result = await fetchApi<PublicHolidayItemResponse[]>(`/admin/holiday/public-holiday-list${qs}`);
+          return result ?? [];
+        }}
+        onBatchCreate={async (data) => {
+          const result = await fetchApi<HolidayBatchCreateResponse>('/admin/holiday/batch/public-holiday', {
+            method: 'POST',
+            body: JSON.stringify(data),
+          });
+          if (!result) throw new Error('공휴일 자동 생성에 실패했습니다.');
+          return { created: result.created, skipped: result.skipped };
+        }}
+      />
+      <AlertDialog open={deleteAllAlertOpen} onOpenChange={setDeleteAllAlertOpen}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>휴간일 모두 삭제</AlertDialogTitle>
+            <AlertDialogDescription>
+              {data.total > 0
+                ? `현재 필터 조건의 휴간일 ${data.total}개를 모두 삭제하시겠습니까? 이 작업은 되돌릴 수 없습니다.`
+                : '삭제할 휴간일이 없습니다.'}
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>취소</AlertDialogCancel>
+            <AlertDialogAction
+              variant="destructive"
+              onClick={async () => {
+                setDeleteAllSubmitting(true);
+                try {
+                  const qs = buildQueryString({
+                    ...(mediaUid ? { mediaUid } : {}),
+                    year,
+                  });
+                  await fetchApi(`/admin/holiday/all${qs}`, { method: 'DELETE' });
+                  setDeleteAllAlertOpen(false);
+                  await refreshData();
+                } catch (err) {
+                  setError(err instanceof ApiError ? `삭제에 실패했습니다. (HTTP ${err.status})` : '삭제에 실패했습니다.');
+                  setDeleteAllAlertOpen(false);
+                } finally {
+                  setDeleteAllSubmitting(false);
+                }
+              }}
+              disabled={deleteAllSubmitting || data.total === 0}
+            >
+              {deleteAllSubmitting ? '삭제 중...' : '삭제'}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </div>
   );
 }
