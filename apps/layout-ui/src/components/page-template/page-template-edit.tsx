@@ -13,7 +13,7 @@ import {
 } from '@/components/ui/select';
 import { Label } from '@/components/ui/label';
 import { PageTemplateInfoDialog } from '@/components/page-template/page-template-info-dialog';
-import { TemplateEditor } from '@/components/template-editor/template-editor';
+import { PageTemplateEditor } from '@/components/page-template/page-template-editor';
 import type { DocumentData } from 'layout-element/react';
 
 const pageTemplateFormSchema = z.object({
@@ -299,7 +299,7 @@ export function PageTemplateEdit({
             </div>
           </div>
 
-          <TemplateEditor
+          <PageTemplateEditor
             documentData={documentData}
             width={selectedPageStruct?.width}
             height={selectedPageStruct?.height}

@@ -27,7 +27,7 @@ const ZOOM_ITEMS = [
   { value: '0.3', label: '30%' },
 ];
 
-type TemplateEditorProps = {
+type PageTemplateEditorProps = {
   /** 문서 데이터 — null이면 빈 상태 표시 */
   documentData: DocumentData | null;
   /** 문서 너비 (mm) — 스케일 계산용 */
@@ -40,13 +40,13 @@ type TemplateEditorProps = {
   className?: string;
 };
 
-export function TemplateEditor({
+export function PageTemplateEditor({
   documentData,
   width,
   height,
   emptyMessage = '지면구조를 선택하면 편집 영역이 표시됩니다',
   className,
-}: TemplateEditorProps): React.ReactElement {
+}: PageTemplateEditorProps): React.ReactElement {
   const previewRef = React.useRef<HTMLDivElement>(null);
   const [previewContainerSize, setPreviewContainerSize] = React.useState(INITIAL_CONTAINER_SIZE);
   const [zoomLevel, setZoomLevel] = React.useState<number | 'auto'>(1);
