@@ -4,7 +4,6 @@ import { requireCompanyScope, requirePlanner } from "./planner.middleware";
 import colorInfoRouter from "./color-info/color-info.route";
 import holidayRouter from "./holiday/holiday.route";
 import pageRouter from "./page/page.route";
-import pageHeaderRouter from "./page-header/page-header.route";
 
 const router = Router();
 router.use(authenticate);
@@ -14,6 +13,5 @@ router.use(requirePlanner);
 router.use("/color-info", requireCompanyScope, colorInfoRouter);
 router.use("/holiday", requireCompanyScope, holidayRouter);
 router.use("/page", requireCompanyScope, pageRouter);
-router.use("/page-header", requireCompanyScope, pageHeaderRouter);
 
 export default router;

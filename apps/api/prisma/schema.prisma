@@ -275,11 +275,10 @@ model PageStructInfo {
   sort          Int     @default(0)
   isUse         Boolean @default(true)
 
-   media         MediaInfo      @relation(fields: [mediaUid], references: [uid], onDelete: Cascade)
+    media         MediaInfo      @relation(fields: [mediaUid], references: [uid], onDelete: Cascade)
    pageLayouts   PageLayout[]
    pageTemplates PageTemplate[]
    weekPlans     WeekPlan[]
-   pageHeaders   PageHeader[]
 
    @@unique([mediaUid, name])
    @@map("page_struct_info")
@@ -556,7 +555,6 @@ model PageTemplate {
 model PageHeader {
    uid            String   @id @default(uuid())
    mediaUid       String   @map("media_uid")
-   pageStructUid  String?  @map("page_struct_uid")
    name           String   @db.VarChar(128)
    description    String?  @db.Text
    height         Int
@@ -565,12 +563,10 @@ model PageHeader {
    updatedAt      DateTime @updatedAt @map("updated_at")
    updatedUserUid String?  @map("updated_user_uid")
 
-   media       MediaInfo      @relation(fields: [mediaUid], references: [uid])
-   pageStruct  PageStructInfo? @relation(fields: [pageStructUid], references: [uid], onDelete: SetNull)
-   createdUser UserInfo?      @relation("page_header_created_user", fields: [createdUserUid], references: [uid], onDelete: SetNull)
-   updatedUser UserInfo?      @relation("page_header_updated_user", fields: [updatedUserUid], references: [uid], onDelete: SetNull)
+   media       MediaInfo @relation(fields: [mediaUid], references: [uid])
+   createdUser UserInfo? @relation("page_header_created_user", fields: [createdUserUid], references: [uid], onDelete: SetNull)
+   updatedUser UserInfo? @relation("page_header_updated_user", fields: [updatedUserUid], references: [uid], onDelete: SetNull)
 
-   @@unique([mediaUid, name])
    @@map("page_header")
 }
 
