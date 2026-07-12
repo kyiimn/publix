@@ -27,7 +27,6 @@ const pageTemplateFormSchema = z.object({
 
 type PageTemplateFormData = z.infer<typeof pageTemplateFormSchema>;
 
-const INITIAL_PAGE_STRUCT_UID = '';
 const INITIAL_TITLE = '';
 const INITIAL_DESCRIPTION = '';
 
@@ -49,7 +48,7 @@ export function PageTemplateEdit({
   const { mediaUid, medias } = usePlannerMedia();
 
   const [formMediaUid, setFormMediaUid] = React.useState('');
-  const [formPageStructUid, setFormPageStructUid] = React.useState(INITIAL_PAGE_STRUCT_UID);
+  const [formPageStructUid, setFormPageStructUid] = React.useState('');
   const [formTitle, setFormTitle] = React.useState(INITIAL_TITLE);
   const [formDescription, setFormDescription] = React.useState(INITIAL_DESCRIPTION);
 
@@ -62,6 +61,8 @@ export function PageTemplateEdit({
 
   const [previewContainerSize, setPreviewContainerSize] = React.useState({ width: 0, height: 0 });
   const previewRef = React.useRef<HTMLDivElement>(null);
+
+  const [zoomLevel, setZoomLevel] = React.useState<number | 'auto'>(1);
 
   React.useEffect(() => {
     const colorRegistry = ColorRegistry.getInstance();
@@ -78,8 +79,10 @@ export function PageTemplateEdit({
 
   React.useEffect(() => {
     if (selectedUid === null) {
-      setFormMediaUid(mediaUid ?? '');
-      setFormPageStructUid(INITIAL_PAGE_STRUCT_UID);
+      const currentMediaUid = mediaUid ?? '';
+      setFormMediaUid(currentMediaUid);
+      const firstPageStruct = pageStructs.find((ps) => ps.mediaUid === currentMediaUid);
+      setFormPageStructUid(firstPageStruct?.uid ?? '');
       setFormTitle(INITIAL_TITLE);
       setFormDescription(INITIAL_DESCRIPTION);
       setFormError(null);
@@ -99,7 +102,7 @@ export function PageTemplateEdit({
         const result = await fetchApi<PageTemplateResponse>(`/planner/page-template/${selectedUid}`);
         if (cancelled || !result) return;
         setFormMediaUid(result.mediaUid);
-        setFormPageStructUid(result.pageStructUid ?? INITIAL_PAGE_STRUCT_UID);
+        setFormPageStructUid(result.pageStructUid ?? '');
         setFormTitle(result.title);
         setFormDescription(result.description ?? '');
       } catch (err) {
@@ -155,7 +158,7 @@ export function PageTemplateEdit({
     };
   }, [selectedPageStruct]);
 
-  const previewScale = React.useMemo(() => {
+  const autoFitScale = React.useMemo(() => {
     if (!selectedPageStruct || previewContainerSize.width === 0 || previewContainerSize.height === 0) {
       return 1;
     }
@@ -169,6 +172,20 @@ export function PageTemplateEdit({
     const scaleY = maxH / docPxH;
     return Math.max(0.05, Math.min(scaleX, scaleY));
   }, [selectedPageStruct, previewContainerSize]);
+
+  const previewScale = zoomLevel === 'auto' ? autoFitScale : zoomLevel;
+
+  const ZOOM_ITEMS = [
+    { value: 'auto', label: '자동' },
+    { value: '1', label: '100%' },
+    { value: '0.9', label: '90%' },
+    { value: '0.8', label: '80%' },
+    { value: '0.7', label: '70%' },
+    { value: '0.6', label: '60%' },
+    { value: '0.5', label: '50%' },
+    { value: '0.4', label: '40%' },
+    { value: '0.3', label: '30%' },
+  ];
 
   const handleSubmit = React.useCallback(
     async (event?: React.FormEvent): Promise<void> => {
@@ -286,8 +303,10 @@ export function PageTemplateEdit({
               <Select
                 value={formMediaUid}
                 onValueChange={(value) => {
-                  setFormMediaUid(value ?? '');
-                  setFormPageStructUid(INITIAL_PAGE_STRUCT_UID);
+                  const newMediaUid = value ?? '';
+                  setFormMediaUid(newMediaUid);
+                  const firstPageStruct = pageStructs.find((ps) => ps.mediaUid === newMediaUid);
+                  setFormPageStructUid(firstPageStruct?.uid ?? '');
                 }}
                 disabled={selectedUid !== null}
               >
@@ -317,7 +336,7 @@ export function PageTemplateEdit({
               </Label>
               <Select
                 value={formPageStructUid}
-                onValueChange={(value) => setFormPageStructUid(value ?? INITIAL_PAGE_STRUCT_UID)}
+                onValueChange={(value) => setFormPageStructUid(value ?? '')}
                 disabled={!formMediaUid}
               >
                 <SelectTrigger id="pageStructUid" className="w-full">
@@ -328,7 +347,6 @@ export function PageTemplateEdit({
                   </SelectValue>
                 </SelectTrigger>
                 <SelectContent>
-                  <SelectItem value="">선택 안 함</SelectItem>
                   {pageStructs
                     .filter((ps) => ps.mediaUid === formMediaUid)
                     .map((pageStruct) => (
@@ -345,44 +363,69 @@ export function PageTemplateEdit({
           </div>
 
           <div
-            ref={previewRef}
             className={cn(
-              'relative flex-1 min-h-0 rounded-lg border overflow-auto bg-muted/90 p-4',
+              'flex-1 flex flex-col min-h-0 rounded-lg border overflow-hidden',
             )}
           >
-            {documentData ? (
-              <div style={{
-                boxShadow: "0 0 1px #000000, 4px 4px 24px #00000040",
-                width: selectedPageStruct
-                  ? `${selectedPageStruct.width * previewScale}mm`
-                  : undefined,
-                height: selectedPageStruct
-                  ? `${selectedPageStruct.height * previewScale}mm`
-                  : undefined,
-                overflow: "hidden",
-              }}
-              >
-                <div
-                  className="overflow-hidden"
-                  style={{
-                    width: selectedPageStruct
-                      ? `${selectedPageStruct.width}mm`
-                      : undefined,
-                    height: selectedPageStruct
-                      ? `${selectedPageStruct.height}mm`
-                      : undefined,
-                    transform: `scale(${previewScale})`,
-                    transformOrigin: 'top left',
-                  }}
+            <div ref={previewRef}
+              className="relative flex-1 w-full overflow-auto bg-muted/90 p-4">{documentData ? (
+                <div style={{
+                  boxShadow: "0 0 1px #000000, 4px 4px 24px #00000040",
+                  width: selectedPageStruct
+                    ? `${selectedPageStruct.width * previewScale}mm`
+                    : undefined,
+                  height: selectedPageStruct
+                    ? `${selectedPageStruct.height * previewScale}mm`
+                    : undefined,
+                  overflow: "hidden",
+                }}
                 >
-                  <LayoutDocument data={documentData} />
+                  <div
+                    className="overflow-hidden"
+                    style={{
+                      width: selectedPageStruct
+                        ? `${selectedPageStruct.width}mm`
+                        : undefined,
+                      height: selectedPageStruct
+                        ? `${selectedPageStruct.height}mm`
+                        : undefined,
+                      transform: `scale(${previewScale})`,
+                      transformOrigin: 'top left',
+                    }}
+                  >
+                    <LayoutDocument data={documentData} />
+                  </div>
                 </div>
+              ) : (
+                <div className="absolute inset-0 flex items-center justify-center text-sm text-muted-foreground">
+                  지면구조를 선택하면 편집 영역이 표시됩니다
+                </div>
+              )}
+            </div>
+            <div className="flex items-center gap-2 border-t bg-background/95 px-3 py-1.5 backdrop-blur-sm">
+              <div className="flex-1" />
+              <div className="flex items-center gap-2">
+                <span className="text-xs font-medium text-muted-foreground">확대</span>
+                <Select
+                  value={zoomLevel === 'auto' ? 'auto' : String(zoomLevel)}
+                  onValueChange={(value) => {
+                    setZoomLevel(value === 'auto' ? 'auto' : Number(value));
+                  }}
+                  items={ZOOM_ITEMS}
+                >
+                  <SelectTrigger className="h-7 w-auto min-w-20 text-xs">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {ZOOM_ITEMS.map((item) => (
+                      <SelectItem key={item.value} value={item.value}>
+                        {item.label}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
               </div>
-            ) : (
-              <div className="absolute inset-0 flex items-center justify-center text-sm text-muted-foreground">
-                지면구조를 선택하면 편집 영역이 표시됩니다
-              </div>
-            )}
+            </div>
           </div>
 
           <div className="flex items-center gap-2 pt-2">
