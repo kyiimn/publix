@@ -366,7 +366,7 @@ function TemplatePage(): React.ReactElement {
   return (
     <>
       {editMode ? (
-        <div className="flex flex-col gap-4 w-full h-full rounded-lg border bg-card p-6 overflow-y-auto">
+        <div className="flex flex-col gap-4 w-full h-full overflow-y-auto">
           <div className="flex items-center justify-between">
             <h2 className="text-lg font-semibold">
               {selectedUid ? '템플릿 수정' : '템플릿 추가'}
@@ -604,7 +604,7 @@ function TemplatePage(): React.ReactElement {
             />
           </div>
 
-          <div className="flex flex-1 items-center justify-center min-w-0 rounded-lg border border-dashed bg-muted/50 p-6">
+          <div className="flex flex-1 items-center justify-center min-w-0 rounded-lg border border-dashed bg-muted/50">
             <div className="flex flex-col items-center gap-2 text-muted-foreground">
               <span className="text-lg font-medium">템플릿을 선택하거나 추가하세요</span>
               <span className="text-sm">목록에서 항목을 더블클릭하거나 "템플릿 추가"를 눌러 수정하세요</span>
