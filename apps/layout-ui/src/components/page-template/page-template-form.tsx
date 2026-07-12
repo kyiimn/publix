@@ -28,7 +28,7 @@ type PageTemplateFormData = z.infer<typeof pageTemplateFormSchema>;
 const INITIAL_TITLE = '';
 const INITIAL_DESCRIPTION = '';
 
-type PageTemplateEditProps = {
+type PageTemplateFormProps = {
   /** null = adding new, string = editing existing */
   selectedUid: string | null;
   pageStructs: PageStructListResponse['items'];
@@ -37,12 +37,12 @@ type PageTemplateEditProps = {
   onSaved: () => Promise<void>;
 };
 
-export function PageTemplateEdit({
+export function PageTemplateForm({
   selectedUid,
   pageStructs,
   onCancel,
   onSaved,
-}: PageTemplateEditProps): React.ReactElement {
+}: PageTemplateFormProps): React.ReactElement {
   const { mediaUid, medias } = usePlannerMedia();
 
   const [formMediaUid, setFormMediaUid] = React.useState('');

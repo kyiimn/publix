@@ -22,7 +22,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select';
-import { PageTemplateEdit } from '@/components/page-template/page-template-edit';
+import { PageTemplateForm } from '@/components/page-template/page-template-form';
 
 const templateSearchSchema = z.object({
   search: z.string().default('').catch(''),
@@ -163,7 +163,7 @@ function TemplatePage(): React.ReactElement {
   return (
     <>
       {editMode ? (
-        <PageTemplateEdit
+        <PageTemplateForm
           selectedUid={selectedUid}
           pageStructs={pageStructs}
           onCancel={cancelEdit}
