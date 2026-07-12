@@ -24,7 +24,7 @@ import {
   SelectValue,
 } from '@/components/ui/select';
 import { Label } from '@/components/ui/label';
-import { Textarea } from '@/components/ui/textarea';
+import { PageTemplateInfoDialog } from '@/components/page-template/page-template-info-dialog';
 
 const templateSearchSchema = z.object({
   search: z.string().default('').catch(''),
@@ -88,6 +88,7 @@ function TemplatePage(): React.ReactElement {
   const [submitting, setSubmitting] = React.useState(false);
   const [deleteConfirm, setDeleteConfirm] = React.useState(false);
   const [loadingTemplate, setLoadingTemplate] = React.useState(false);
+  const [infoDialogOpen, setInfoDialogOpen] = React.useState(false);
 
   const [previewContainerSize, setPreviewContainerSize] = React.useState({ width: 0, height: 0 });
   const previewRef = React.useRef<HTMLDivElement>(null);
@@ -285,8 +286,10 @@ function TemplatePage(): React.ReactElement {
   }, [selectedPageStruct, previewContainerSize]);
 
   const handleSubmit = React.useCallback(
-    async (event: React.FormEvent): Promise<void> => {
-      event.preventDefault();
+    async (event?: React.FormEvent): Promise<void> => {
+      if (event) {
+        event.preventDefault();
+      }
       setFormError(null);
       setFieldErrors({});
 
@@ -299,7 +302,11 @@ function TemplatePage(): React.ReactElement {
 
       const result = pageTemplateFormSchema.safeParse(payload);
       if (!result.success) {
-        setFieldErrors(result.error.flatten().fieldErrors as Record<string, string[]>);
+        const errors = result.error.flatten().fieldErrors as Record<string, string[]>;
+        setFieldErrors(errors);
+        if (errors.title !== undefined && errors.title.length > 0) {
+          setInfoDialogOpen(true);
+        }
         return;
       }
 
@@ -322,6 +329,7 @@ function TemplatePage(): React.ReactElement {
             body: JSON.stringify(result.data),
           });
         }
+        setInfoDialogOpen(false);
         await refreshData();
       } catch (err) {
         const message =
@@ -451,35 +459,6 @@ function TemplatePage(): React.ReactElement {
                 </div>
               </div>
 
-              <div className="grid gap-2">
-                <Label htmlFor="title">
-                  이름 <span className="text-destructive">*</span>
-                </Label>
-                <Input
-                  id="title"
-                  value={formTitle}
-                  onChange={(event) => setFormTitle(event.target.value)}
-                  placeholder="템플릿 이름을 입력하세요"
-                />
-                {fieldErrors.title && (
-                  <p className="text-sm text-destructive">{fieldErrors.title.join(', ')}</p>
-                )}
-              </div>
-
-              <div className="grid gap-2">
-                <Label htmlFor="description">설명</Label>
-                <Textarea
-                  id="description"
-                  value={formDescription}
-                  onChange={(event) => setFormDescription(event.target.value)}
-                  placeholder="설명을 입력하세요"
-                  rows={3}
-                />
-                {fieldErrors.description && (
-                  <p className="text-sm text-destructive">{fieldErrors.description.join(', ')}</p>
-                )}
-              </div>
-
               <div className="grid gap-2 flex-1 min-h-0">
                 <Label>지면구조 미리보기</Label>
                 <div
@@ -537,6 +516,9 @@ function TemplatePage(): React.ReactElement {
                     {deleteConfirm ? '확인?' : '삭제'}
                   </Button>
                 )}
+                <Button type="button" variant="outline" onClick={() => setInfoDialogOpen(true)} disabled={submitting}>
+                  정보
+                </Button>
                 <Button type="button" variant="outline" onClick={cancelEdit} disabled={submitting} className="ml-auto">
                   취소
                 </Button>
@@ -546,6 +528,20 @@ function TemplatePage(): React.ReactElement {
               </div>
             </form>
           )}
+
+          <PageTemplateInfoDialog
+            open={infoDialogOpen}
+            onOpenChange={setInfoDialogOpen}
+            uid={selectedUid}
+            title={formTitle}
+            onTitleChange={setFormTitle}
+            description={formDescription}
+            onDescriptionChange={setFormDescription}
+            fieldErrors={fieldErrors}
+            submitting={submitting}
+            canSave
+            onSave={handleSubmit}
+          />
         </div>
       ) : (
         <div className="flex flex-row gap-4 h-full">
