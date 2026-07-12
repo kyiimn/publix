@@ -195,7 +195,7 @@ function HolidayPage(): React.ReactElement {
             </Select>
             <Select value={String(year)} onValueChange={handleYearChange}>
               <SelectTrigger className="w-[100px]">
-                <SelectValue placeholder="연도" />
+                <SelectValue placeholder="연도">{String(year)}</SelectValue>
               </SelectTrigger>
               <SelectContent>
                 {yearOptions.map((y) => (

@@ -223,7 +223,9 @@ export function HolidayPublicDialog({
               onValueChange={(val) => setForm((prev) => ({ ...prev, year: Number(val) }))}
             >
               <SelectTrigger id="year" className="w-full">
-                <SelectValue placeholder="년도를 선택하세요" />
+                <SelectValue placeholder="년도를 선택하세요">
+                  {String(form.year)}년
+                </SelectValue>
               </SelectTrigger>
               <SelectContent>
                 {yearOptions.map((y) => (
