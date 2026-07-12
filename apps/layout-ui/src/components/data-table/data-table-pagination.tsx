@@ -22,6 +22,38 @@ interface DataTablePaginationProps<TData> {
   pageCount?: number | undefined;
 }
 
+interface PageSizeSelectProps<TData> {
+  table: Table<TData>;
+}
+
+function PageSizeSelect<TData>({ table }: PageSizeSelectProps<TData>): React.ReactElement {
+  const pageSizeItems = [10, 20, 25, 30, 40, 50].map((pageSize) => ({
+    value: `${pageSize}`,
+    label: `${pageSize}`,
+  }));
+
+  return (
+    <Select
+      value={`${table.getState().pagination.pageSize}`}
+      onValueChange={(value) => {
+        table.setPageSize(Number(value));
+      }}
+      items={pageSizeItems}
+    >
+      <SelectTrigger className="h-8 w-[70px]">
+        <SelectValue placeholder={`${table.getState().pagination.pageSize}`} />
+      </SelectTrigger>
+      <SelectContent side="top">
+        {pageSizeItems.map((item) => (
+          <SelectItem key={item.value} value={item.value}>
+            {item.label}
+          </SelectItem>
+        ))}
+      </SelectContent>
+    </Select>
+  );
+}
+
 export function DataTablePagination<TData>({
   table,
   serverSide = false,
@@ -40,23 +72,7 @@ export function DataTablePagination<TData>({
       <div className="flex items-center space-x-6 lg:space-x-8">
         <div className="flex items-center space-x-2">
           <p className="text-sm font-medium">행 수</p>
-          <Select
-            value={`${table.getState().pagination.pageSize}`}
-            onValueChange={(value) => {
-              table.setPageSize(Number(value));
-            }}
-          >
-            <SelectTrigger className="h-8 w-[70px]">
-              <SelectValue placeholder={table.getState().pagination.pageSize} />
-            </SelectTrigger>
-            <SelectContent side="top">
-              {[10, 20, 25, 30, 40, 50].map((pageSize) => (
-                <SelectItem key={pageSize} value={`${pageSize}`}>
-                  {pageSize}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
+          <PageSizeSelect table={table} />
         </div>
         <div className="flex w-[100px] items-center justify-center text-sm font-medium">
           {table.getState().pagination.pageIndex + 1} / {displayPageCount} 페이지
