@@ -1,6 +1,6 @@
 import * as React from 'react';
 import { z } from 'zod';
-import type { PageHeaderResponse, PageStructResponse, MediaResponse } from '@paper-gen/dto';
+import type { PageTemplateResponse, PageStructResponse, MediaResponse } from '@paper-gen/dto';
 import {
   AlertDialog,
   AlertDialogAction,
@@ -32,49 +32,47 @@ import {
 } from '@/components/ui/select';
 import { Textarea } from '@/components/ui/textarea';
 
-const pageHeaderFormSchema = z.object({
+const pageTemplateFormSchema = z.object({
   mediaUid: z.string().uuid('매체를 선택하세요'),
   pageStructUid: z.string().uuid().optional(),
-  name: z.string().min(1, '이름을 입력하세요').max(128, '이름은 128자 이하여야 합니다'),
+  title: z.string().min(1, '이름을 입력하세요').max(128, '이름은 128자 이하여야 합니다'),
   description: z.string().max(4096, '설명은 4096자 이하여야 합니다').optional(),
-  height: z.number().int().positive('1 이상의 정수를 입력하세요'),
 });
 
-export type PageHeaderFormData = z.infer<typeof pageHeaderFormSchema>;
+export type PageTemplateFormData = z.infer<typeof pageTemplateFormSchema>;
 
-interface PageHeaderDialogProps {
+interface PageTemplateDialogProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   onSaved: () => void;
-  pageHeader?: PageHeaderResponse | undefined;
+  pageTemplate?: PageTemplateResponse | undefined;
   mediaUid?: string | undefined;
-  onLoadData: (uid: string) => Promise<PageHeaderResponse>;
+  onLoadData: (uid: string) => Promise<PageTemplateResponse>;
   onLoadMediaList: () => Promise<MediaResponse[]>;
   onLoadPageStructList: (mediaUid: string) => Promise<PageStructResponse[]>;
-  onSubmit: (data: PageHeaderFormData, isEdit: boolean, pageHeaderUid?: string) => Promise<void>;
-  onDelete: (pageHeaderUid: string) => Promise<void>;
+  onSubmit: (data: PageTemplateFormData, isEdit: boolean, pageTemplateUid?: string) => Promise<void>;
+  onDelete: (pageTemplateUid: string) => Promise<void>;
 }
 
-export function PageHeaderDialog({
+export function PageTemplateDialog({
   open,
   onOpenChange,
   onSaved,
-  pageHeader,
+  pageTemplate,
   mediaUid: defaultMediaUid,
   onLoadData,
   onLoadMediaList,
   onLoadPageStructList,
   onSubmit,
   onDelete,
-}: PageHeaderDialogProps): React.ReactElement {
-  const isEdit = pageHeader !== undefined;
+}: PageTemplateDialogProps): React.ReactElement {
+  const isEdit = pageTemplate !== undefined;
 
-  const [form, setForm] = React.useState<PageHeaderFormData>({
+  const [form, setForm] = React.useState<PageTemplateFormData>({
     mediaUid: '',
     pageStructUid: undefined,
-    name: '',
+    title: '',
     description: '',
-    height: 0,
   });
   const [medias, setMedias] = React.useState<MediaResponse[]>([]);
   const [pageStructs, setPageStructs] = React.useState<PageStructResponse[]>([]);
@@ -122,17 +120,16 @@ export function PageHeaderDialog({
 
   React.useEffect(() => {
     if (!open) return;
-    if (pageHeader) {
+    if (pageTemplate) {
       setLoading(true);
       void (async () => {
         try {
-          const fresh = await onLoadData(pageHeader.uid);
+          const fresh = await onLoadData(pageTemplate.uid);
           setForm({
             mediaUid: fresh.mediaUid,
             pageStructUid: fresh.pageStructUid ?? undefined,
-            name: fresh.name,
+            title: fresh.title,
             description: fresh.description ?? '',
-            height: fresh.height,
           });
         } catch (err) {
           const message = err instanceof Error ? err.message : (String(err) || '요청을 처리할 수 없습니다.');
@@ -145,20 +142,19 @@ export function PageHeaderDialog({
       setForm({
         mediaUid: defaultMediaUid ?? '',
         pageStructUid: undefined,
-        name: '',
+        title: '',
         description: '',
-        height: 0,
       });
     }
     setFieldErrors({});
     setError(null);
     setSubmitting(false);
-  }, [open, pageHeader, defaultMediaUid, onLoadData]);
+  }, [open, pageTemplate, defaultMediaUid, onLoadData]);
 
   const handleSubmit = React.useCallback(
     async (e: React.FormEvent) => {
       e.preventDefault();
-      const result = pageHeaderFormSchema.safeParse(form);
+      const result = pageTemplateFormSchema.safeParse(form);
       if (!result.success) {
         setFieldErrors(result.error.flatten().fieldErrors as Record<string, string[]>);
         return;
@@ -167,7 +163,7 @@ export function PageHeaderDialog({
       setError(null);
       setSubmitting(true);
       try {
-        await onSubmit(result.data, isEdit, pageHeader?.uid);
+        await onSubmit(result.data, isEdit, pageTemplate?.uid);
         onOpenChange(false);
         onSaved();
       } catch (err) {
@@ -177,15 +173,15 @@ export function PageHeaderDialog({
         setSubmitting(false);
       }
     },
-    [form, isEdit, pageHeader, onSaved, onOpenChange, onSubmit],
+    [form, isEdit, pageTemplate, onSaved, onOpenChange, onSubmit],
   );
 
   const handleDelete = React.useCallback(async () => {
-    if (!pageHeader) return;
+    if (!pageTemplate) return;
 
     setSubmitting(true);
     try {
-      await onDelete(pageHeader.uid);
+      await onDelete(pageTemplate.uid);
       setDeleteAlertOpen(false);
       onOpenChange(false);
       onSaved();
@@ -196,7 +192,7 @@ export function PageHeaderDialog({
     } finally {
       setSubmitting(false);
     }
-  }, [pageHeader, onOpenChange, onSaved, onDelete]);
+  }, [pageTemplate, onOpenChange, onSaved, onDelete]);
 
   return (
     <>
@@ -220,11 +216,11 @@ export function PageHeaderDialog({
           {loading ? (
             <div className="flex items-center justify-center py-8 text-muted-foreground">불러오는 중...</div>
           ) : (
-            <form id="page-header-form" onSubmit={handleSubmit} className="flex flex-col gap-4 py-2">
-              {isEdit && pageHeader && (
+            <form id="page-template-form" onSubmit={handleSubmit} className="flex flex-col gap-4 py-2">
+              {isEdit && pageTemplate && (
                 <div className="grid gap-2">
                   <Label htmlFor="uid">UID</Label>
-                  <Input id="uid" value={pageHeader.uid} disabled />
+                  <Input id="uid" value={pageTemplate.uid} disabled />
                 </div>
               )}
               <div className="grid gap-2">
@@ -256,7 +252,7 @@ export function PageHeaderDialog({
                 <Select
                   value={form.pageStructUid ?? ''}
                   onValueChange={(val) => setForm((prev) => ({ ...prev, pageStructUid: val || undefined }))}
-                  disabled={!form.mediaUid || isEdit}
+                  disabled={!form.mediaUid}
                 >
                   <SelectTrigger id="pageStructUid" className="w-full">
                     <SelectValue placeholder="지면구조를 선택하세요">
@@ -274,27 +270,20 @@ export function PageHeaderDialog({
                     ))}
                   </SelectContent>
                 </Select>
-                {isEdit && (
-                  <p className="text-xs text-muted-foreground">지면구조는 생성 후 변경할 수 없습니다</p>
-                )}
                 {fieldErrors.pageStructUid && (
                   <p className="text-sm text-destructive">{fieldErrors.pageStructUid.join(', ')}</p>
                 )}
               </div>
               <div className="grid gap-2">
-                <Label htmlFor="name">이름 <span className="text-destructive">*</span></Label>
+                <Label htmlFor="title">이름 <span className="text-destructive">*</span></Label>
                 <Input
-                  id="name"
-                  value={form.name}
-                  onChange={(e) => setForm((prev) => ({ ...prev, name: e.target.value }))}
+                  id="title"
+                  value={form.title}
+                  onChange={(e) => setForm((prev) => ({ ...prev, title: e.target.value }))}
                   placeholder="템플릿 이름을 입력하세요"
-                  disabled={isEdit}
                 />
-                {isEdit && (
-                  <p className="text-xs text-muted-foreground">이름은 생성 후 변경할 수 없습니다</p>
-                )}
-                {fieldErrors.name && (
-                  <p className="text-sm text-destructive">{fieldErrors.name.join(', ')}</p>
+                {fieldErrors.title && (
+                  <p className="text-sm text-destructive">{fieldErrors.title.join(', ')}</p>
                 )}
               </div>
               <div className="grid gap-2">
@@ -310,20 +299,6 @@ export function PageHeaderDialog({
                   <p className="text-sm text-destructive">{fieldErrors.description.join(', ')}</p>
                 )}
               </div>
-              <div className="grid gap-2">
-                <Label htmlFor="height">높이(mm) <span className="text-destructive">*</span></Label>
-                <Input
-                  id="height"
-                  type="number"
-                  min={1}
-                  value={form.height}
-                  onChange={(e) => setForm((prev) => ({ ...prev, height: Number(e.target.value) }))}
-                  placeholder="1"
-                />
-                {fieldErrors.height && (
-                  <p className="text-sm text-destructive">{fieldErrors.height.join(', ')}</p>
-                )}
-              </div>
             </form>
           )}
           <DialogFooter>
@@ -333,20 +308,20 @@ export function PageHeaderDialog({
               </Button>
             )}
             <DialogClose render={<Button variant="outline" />}>취소</DialogClose>
-            <Button type="submit" form="page-header-form" disabled={submitting}>
+            <Button type="submit" form="page-template-form" disabled={submitting}>
               {submitting ? '저장 중...' : '저장'}
             </Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>
 
-      {isEdit && pageHeader && (
+      {isEdit && pageTemplate && (
         <AlertDialog open={deleteAlertOpen} onOpenChange={setDeleteAlertOpen}>
           <AlertDialogContent>
             <AlertDialogHeader>
               <AlertDialogTitle>템플릿 삭제</AlertDialogTitle>
               <AlertDialogDescription>
-                &quot;{pageHeader.name}&quot; 템플릿을 삭제하시겠습니까? 이 작업은 되돌릴 수 없습니다.
+                &quot;{pageTemplate.title}&quot; 템플릿을 삭제하시겠습니까? 이 작업은 되돌릴 수 없습니다.
               </AlertDialogDescription>
             </AlertDialogHeader>
             <AlertDialogFooter>

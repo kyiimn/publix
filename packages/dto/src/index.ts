@@ -48,6 +48,9 @@ export * from "./section/section.response.js";
 export * from "./page-struct/page-struct.schema.js";
 export * from "./page-struct/page-struct.response.js";
 
+export * from "./page-template/page-template.schema.js";
+export * from "./page-template/page-template.response.js";
+
 export * from "./holiday/holiday.schema.js";
 export * from "./holiday/holiday.response.js";
 

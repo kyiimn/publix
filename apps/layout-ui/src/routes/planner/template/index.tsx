@@ -2,9 +2,9 @@ import { createFileRoute, useNavigate, redirect } from '@tanstack/react-router';
 import * as React from 'react';
 import type { OnChangeFn, SortingState } from '@tanstack/react-table';
 import { z } from 'zod';
-import { columns } from '@/components/page-header/columns';
-import { PageHeaderDialog, type PageHeaderFormData } from '@/components/page-header/page-header-dialog';
-import type { PageHeaderResponse, PageHeaderListResponse, PageStructListResponse, MediaListResponse } from '@paper-gen/dto';
+import { columns } from '@/components/page-template/columns';
+import { PageTemplateDialog, type PageTemplateFormData } from '@/components/page-template/page-template-dialog';
+import type { PageTemplateResponse, PageTemplateListResponse, PageStructListResponse, MediaListResponse } from '@paper-gen/dto';
 import { usePlannerMedia } from '@/contexts/planner-media-context';
 import { fetchApi, ApiError, buildQueryString } from '@/lib/api';
 import { DataTable } from '@/components/data-table/data-table';
@@ -45,16 +45,16 @@ function TemplatePage(): React.ReactElement {
   const navigate = useNavigate();
 
   const [pageStructs, setPageStructs] = React.useState<PageStructListResponse['items']>([]);
-  const [data, setData] = React.useState<PageHeaderListResponse>({
+  const [data, setData] = React.useState<PageTemplateListResponse>({
     items: [],
     total: 0,
     page: 1,
     limit: 20,
   });
   const [error, setError] = React.useState<string | null>(null);
-  const [sorting, setSorting] = React.useState<SortingState>([{ id: 'name', desc: false }]);
+  const [sorting, setSorting] = React.useState<SortingState>([{ id: 'title', desc: false }]);
   const [dialogOpen, setDialogOpen] = React.useState(false);
-  const [editPageHeader, setEditPageHeader] = React.useState<PageHeaderResponse | undefined>(undefined);
+  const [editPageTemplate, setEditPageTemplate] = React.useState<PageTemplateResponse | undefined>(undefined);
 
   React.useEffect(() => {
     let cancelled = false;
@@ -98,7 +98,7 @@ function TemplatePage(): React.ReactElement {
         ...(mediaUid ? { mediaUid } : {}),
         ...(pageStructUid ? { pageStructUid } : {}),
       });
-      const result = await fetchApi<PageHeaderListResponse>(`/planner/page-header${qs}`);
+      const result = await fetchApi<PageTemplateListResponse>(`/planner/page-template${qs}`);
       if (result) {
         setData(result);
       }
@@ -160,7 +160,7 @@ function TemplatePage(): React.ReactElement {
           onPageIndexChange={handlePageIndexChange}
           pageSize={limit}
           onPageSizeChange={handlePageSizeChange}
-          onRowDoubleClick={(ph) => { setEditPageHeader(ph); setDialogOpen(true); }}
+          onRowDoubleClick={(pt) => { setEditPageTemplate(pt); setDialogOpen(true); }}
           toolbar={() => (
             <div className="flex items-center gap-2">
               <Select value={pageStructUid} onValueChange={handlePageStructChange}>
@@ -188,21 +188,21 @@ function TemplatePage(): React.ReactElement {
                 }}
                 className="max-w-[160px]"
               />
-              <Button className="ml-auto" onClick={() => { setEditPageHeader(undefined); setDialogOpen(true); }}>
+              <Button className="ml-auto" onClick={() => { setEditPageTemplate(undefined); setDialogOpen(true); }}>
                 <Plus />
                 템플릿 추가
               </Button>
             </div>
           )}
         />
-        <PageHeaderDialog
+        <PageTemplateDialog
           open={dialogOpen}
           onOpenChange={setDialogOpen}
           onSaved={refreshData}
-          pageHeader={editPageHeader}
+          pageTemplate={editPageTemplate}
           mediaUid={mediaUid || undefined}
           onLoadData={async (uid) => {
-            const result = await fetchApi<PageHeaderResponse>(`/planner/page-header/${uid}`);
+            const result = await fetchApi<PageTemplateResponse>(`/planner/page-template/${uid}`);
             if (!result) throw new Error('템플릿을 불러올 수 없습니다.');
             return result;
           }}
@@ -212,25 +212,24 @@ function TemplatePage(): React.ReactElement {
           }}
           onLoadPageStructList={async (selectedMediaUid) => {
             const qs = buildQueryString({ mediaUid: selectedMediaUid });
-const result = await fetchApi<PageStructListResponse>(`/code/page-struct${qs}`);
+            const result = await fetchApi<PageStructListResponse>(`/code/page-struct${qs}`);
             return result?.items ?? [];
           }}
-          onSubmit={async (data: PageHeaderFormData, isEdit: boolean, pageHeaderUid?: string) => {
-            if (isEdit && pageHeaderUid) {
-              const { mediaUid: _mediaUid, name: _name, ...updateData } = data;
-              await fetchApi<PageHeaderResponse>(`/planner/page-header/${pageHeaderUid}`, {
+          onSubmit={async (data: PageTemplateFormData, isEdit: boolean, pageTemplateUid?: string) => {
+            if (isEdit && pageTemplateUid) {
+              await fetchApi<PageTemplateResponse>(`/planner/page-template/${pageTemplateUid}`, {
                 method: 'PATCH',
-                body: JSON.stringify(updateData),
+                body: JSON.stringify(data),
               });
             } else {
-              await fetchApi<PageHeaderResponse>('/planner/page-header', {
+              await fetchApi<PageTemplateResponse>('/planner/page-template', {
                 method: 'POST',
                 body: JSON.stringify(data),
               });
             }
           }}
-          onDelete={async (pageHeaderUid: string) => {
-            await fetchApi(`/planner/page-header/${pageHeaderUid}`, { method: 'DELETE' });
+          onDelete={async (pageTemplateUid: string) => {
+            await fetchApi(`/planner/page-template/${pageTemplateUid}`, { method: 'DELETE' });
           }}
         />
       </div>
