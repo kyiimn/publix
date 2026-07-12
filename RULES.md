@@ -7,6 +7,7 @@
 - [`#bigint-json`](#bigint-json) — BigInt-safe JSON · Express middleware · fetch wrapper
 - [`#dto`](#dto) — DTO & API type definitions · centralized in packages/dto
 - [`#contract-compliance`](#contract-compliance) — API contract verification during implementation
+- [`#select`](#select) — Base UI Select · SelectValue label 표시 규칙 · Do/Don't
 
 ---
 
@@ -357,3 +358,73 @@ Before marking any endpoint implementation as complete, the implementing agent M
 - **Do** fix mismatches immediately — do not defer to test phase
 - **Don't** invent response fields or error codes not in the contract
 - **Don't** skip this check even if the plan's `### Expected Contract` subsection is present — always verify against the contract file as the single source of truth
+
+---
+
+## SELECT {#select}
+
+> Base UI (`@base-ui/react`) 기반 shadcn/ui Select 컴포넌트 규칙.
+> layout-ui와 system-ui 모두에 적용.
+
+### 핵심 규칙
+
+`SelectValue`는 **항상 label을 표시**해야 합니다. raw value(UUID, 숫자, 코드)를 그대로 표시해서는 안 됩니다.
+
+Base UI의 `Select.Value`는 기본적으로 raw value를 표시합니다. label을 표시하려면 다음 두 가지 방법 중 하나를 사용해야 합니다:
+
+### 방법 A — `items` prop (정적 옵션에 권장)
+
+```tsx
+const zoomItems = [
+  { value: 'auto', label: '자동' },
+  { value: '1', label: '100%' },
+  { value: '0.9', label: '90%' },
+];
+
+<Select value={zoomLevel} onValueChange={setZoomLevel} items={zoomItems}>
+  <SelectTrigger>
+    <SelectValue />
+  </SelectTrigger>
+  <SelectContent>
+    {zoomItems.map((item) => (
+      <SelectItem key={item.value} value={item.value}>
+        {item.label}
+      </SelectItem>
+    ))}
+  </SelectContent>
+</Select>
+```
+
+`items` prop을 전달하면 `SelectValue`가 자동으로 선택된 value에 해당하는 label을 표시합니다.
+
+### 방법 B — children 함수 (동적 옵션에 권장)
+
+```tsx
+<Select value={mediaUid} onValueChange={setMediaUid}>
+  <SelectTrigger>
+    <SelectValue placeholder="매체를 선택하세요">
+      {mediaUid
+        ? (medias.find((m) => m.uid === mediaUid)?.name ?? '매체를 선택하세요')
+        : '매체를 선택하세요'}
+    </SelectValue>
+  </SelectTrigger>
+  <SelectContent>
+    {medias.map((media) => (
+      <SelectItem key={media.uid} value={media.uid}>
+        {media.name}
+      </SelectItem>
+    ))}
+  </SelectContent>
+</Select>
+```
+
+children에 현재 value에 대응되는 label을 찾아 표시합니다.
+
+### Do / Don't
+
+- **Do** `SelectValue`에 항상 label이 표시되도록 `items` prop 또는 children 함수 사용
+- **Do** 정적 옵션(페이지 크기, 확대/축소 비율 등)에는 `items` prop 사용
+- **Do** 동적 옵션(매체, 부서, 지면구조 등)에는 children 함수로 label 매핑
+- **Do** placeholder는 value가 없을 때 표시되는 텍스트로 사용
+- **Don't** `<SelectValue />` 또는 `<SelectValue placeholder="..." />` 만 사용해서 raw value가 표시되도록 방치
+- **Don't** Select 컴포넌트 자체(`components/ui/select.tsx`)를 수정 — wrapper 패턴 사용
