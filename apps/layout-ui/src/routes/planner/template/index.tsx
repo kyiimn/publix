@@ -62,7 +62,6 @@ function TemplatePage(): React.ReactElement {
       try {
         const qs = buildQueryString({
           ...(mediaUid ? { mediaUid } : {}),
-          limit: 1000,
         });
         const result = await fetchApi<PageStructListResponse>(`/code/page-struct${qs}`);
         if (!cancelled && result) {

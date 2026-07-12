@@ -40,8 +40,9 @@ export class CodeDeptController {
     try {
       const { companyUid } = requireUser(req);
       const query = deptListQuerySchema.parse(req.query);
-      const { items, total, page, limit } = await this._service.getAll(companyUid, query);
-      res.status(200).json({ ok: true, data: { items, total, ...(page && { page, limit }) } });
+      const { page, limit, ...filter } = query;
+      const { items, total } = await this._service.getAll(companyUid, filter);
+      res.status(200).json({ ok: true, data: { items, total } });
     } catch (error) {
       next(error);
     }
@@ -69,8 +70,9 @@ export class CodeUserController {
     try {
       const { companyUid } = requireUser(req);
       const query = userListQuerySchema.parse(req.query);
-      const { items, total, page, limit } = await this._service.getAll(companyUid, query);
-      res.status(200).json({ ok: true, data: { items, total, ...(page && { page, limit }) } });
+      const { page, limit, ...filter } = query;
+      const { items, total } = await this._service.getAll(companyUid, filter);
+      res.status(200).json({ ok: true, data: { items, total } });
     } catch (error) {
       next(error);
     }
@@ -98,8 +100,9 @@ export class CodeMediaController {
     try {
       const { companyUid } = requireUser(req);
       const query = mediaListQuerySchema.parse(req.query);
-      const { items, total, page, limit } = await this._service.getAll(companyUid, query);
-      res.status(200).json({ ok: true, data: { items, total, ...(page && { page, limit }) } });
+      const { page, limit, ...filter } = query;
+      const { items, total } = await this._service.getAll(companyUid, filter);
+      res.status(200).json({ ok: true, data: { items, total } });
     } catch (error) {
       next(error);
     }
@@ -127,8 +130,9 @@ export class CodeAdController {
     try {
       const { companyUid } = requireUser(req);
       const query = adListQuerySchema.parse(req.query);
-      const { items, total, page, limit } = await this._service.getAll(companyUid, query);
-      res.status(200).json({ ok: true, data: { items, total, ...(page && { page, limit }) } });
+      const { page, limit, ...filter } = query;
+      const { items, total } = await this._service.getAll(companyUid, filter);
+      res.status(200).json({ ok: true, data: { items, total } });
     } catch (error) {
       next(error);
     }
@@ -156,8 +160,9 @@ export class CodeAdRegionController {
     try {
       const { companyUid } = requireUser(req);
       const query = adRegionListQuerySchema.parse(req.query);
-      const { items, total, page, limit } = await this._service.getAll(companyUid, query);
-      res.status(200).json({ ok: true, data: { items, total, ...(page && { page, limit }) } });
+      const { page, limit, ...filter } = query;
+      const { items, total } = await this._service.getAll(companyUid, filter);
+      res.status(200).json({ ok: true, data: { items, total } });
     } catch (error) {
       next(error);
     }
@@ -185,8 +190,9 @@ export class CodeRegionController {
     try {
       const { companyUid } = requireUser(req);
       const query = regionListQuerySchema.parse(req.query);
-      const { items, total, page, limit } = await this._service.getAll(companyUid, query);
-      res.status(200).json({ ok: true, data: { items, total, ...(page && { page, limit }) } });
+      const { page, limit, ...filter } = query;
+      const { items, total } = await this._service.getAll(companyUid, filter);
+      res.status(200).json({ ok: true, data: { items, total } });
     } catch (error) {
       next(error);
     }
@@ -214,8 +220,9 @@ export class CodePageController {
     try {
       const { companyUid } = requireUser(req);
       const query = pageListQuerySchema.parse(req.query);
-      const { items, total, page, limit } = await this._service.getAll(companyUid, query);
-      res.status(200).json({ ok: true, data: { items, total, ...(page && { page, limit }) } });
+      const { page, limit, ...filter } = query;
+      const { items, total } = await this._service.getAll(companyUid, filter);
+      res.status(200).json({ ok: true, data: { items, total } });
     } catch (error) {
       next(error);
     }
@@ -243,8 +250,9 @@ export class CodeEditionController {
     try {
       const { companyUid } = requireUser(req);
       const query = editionListQuerySchema.parse(req.query);
-      const { items, total, page, limit } = await this._service.getAll(companyUid, query);
-      res.status(200).json({ ok: true, data: { items, total, ...(page && { page, limit }) } });
+      const { page, limit, ...filter } = query;
+      const { items, total } = await this._service.getAll(companyUid, filter);
+      res.status(200).json({ ok: true, data: { items, total } });
     } catch (error) {
       next(error);
     }
@@ -272,8 +280,9 @@ export class CodeSectionController {
     try {
       const { companyUid } = requireUser(req);
       const query = sectionListQuerySchema.parse(req.query);
-      const { items, total, page, limit } = await this._service.getAll(companyUid, query);
-      res.status(200).json({ ok: true, data: { items, total, ...(page && { page, limit }) } });
+      const { page, limit, ...filter } = query;
+      const { items, total } = await this._service.getAll(companyUid, filter);
+      res.status(200).json({ ok: true, data: { items, total } });
     } catch (error) {
       next(error);
     }
@@ -301,8 +310,9 @@ export class CodePageStructController {
     try {
       const { companyUid } = requireUser(req);
       const query = pageStructListQuerySchema.parse(req.query);
-      const { items, total, page, limit } = await this._service.getAll(companyUid, query);
-      res.status(200).json({ ok: true, data: { items, total, ...(page && { page, limit }) } });
+      const { page, limit, ...filter } = query;
+      const { items, total } = await this._service.getAll(companyUid, filter);
+      res.status(200).json({ ok: true, data: { items, total } });
     } catch (error) {
       next(error);
     }
@@ -330,8 +340,9 @@ export class CodeHolidayController {
     try {
       const { companyUid } = requireUser(req);
       const query = holidayListQuerySchema.parse(req.query);
-      const { items, total, page, limit } = await this._service.getAll(companyUid, query);
-      res.status(200).json({ ok: true, data: { items, total, ...(page && { page, limit }) } });
+      const { page, limit, ...filter } = query;
+      const { items, total } = await this._service.getAll(companyUid, filter);
+      res.status(200).json({ ok: true, data: { items, total } });
     } catch (error) {
       next(error);
     }
@@ -359,8 +370,9 @@ export class CodeFontInfoController {
     try {
       const { companyUid } = requireUser(req);
       const query = fontInfoListQuerySchema.parse(req.query);
-      const { items, total, page, limit } = await this._service.getAll(companyUid, query);
-      res.status(200).json({ ok: true, data: { items, total, ...(page && { page, limit }) } });
+      const { page, limit, ...filter } = query;
+      const { items, total } = await this._service.getAll(companyUid, filter);
+      res.status(200).json({ ok: true, data: { items, total } });
     } catch (error) {
       next(error);
     }
@@ -388,8 +400,9 @@ export class CodeColorInfoController {
     try {
       const { companyUid } = requireUser(req);
       const query = colorInfoListQuerySchema.parse(req.query);
-      const { items, total, page, limit } = await this._service.getAll(companyUid, query);
-      res.status(200).json({ ok: true, data: { items, total, ...(page && { page, limit }) } });
+      const { page, limit, ...filter } = query;
+      const { items, total } = await this._service.getAll(companyUid, filter);
+      res.status(200).json({ ok: true, data: { items, total } });
     } catch (error) {
       next(error);
     }
