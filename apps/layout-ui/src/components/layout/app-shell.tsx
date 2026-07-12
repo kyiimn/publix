@@ -104,8 +104,10 @@ export const AppShell = ({
         <SidebarRail />
       </Sidebar>
       <SidebarInset>
-        <main className="flex-1 overflow-auto p-4">
-          {children}
+        <main className="flex-1 overflow-hidden min-h-0">
+          <div className="flex h-full flex-col overflow-auto p-4">
+            {children}
+          </div>
         </main>
       </SidebarInset>
     </>

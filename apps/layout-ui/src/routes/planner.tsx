@@ -61,12 +61,14 @@ function PlannerLayout(): React.ReactElement {
   );
 
   return (
-    <SidebarProvider>
-      <TooltipProvider>
-        <AppShell roleLabel="Planner" groups={PLANNER_GROUPS} mediaSelector={plannerMediaSelector}>
-          <Outlet />
-        </AppShell>
-      </TooltipProvider>
-    </SidebarProvider>
+    <div className="flex h-svh overflow-hidden">
+      <SidebarProvider>
+        <TooltipProvider>
+          <AppShell roleLabel="Planner" groups={PLANNER_GROUPS} mediaSelector={plannerMediaSelector}>
+            <Outlet />
+          </AppShell>
+        </TooltipProvider>
+      </SidebarProvider>
+    </div>
   );
 }

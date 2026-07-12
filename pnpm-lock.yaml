@@ -144,6 +144,9 @@ importers:
       date-fns:
         specifier: ^4.4.0
         version: 4.4.0
+      layout-element:
+        specifier: workspace:*
+        version: link:../../packages/layout-element
       lucide-react:
         specifier: ^1
         version: 1.23.0(react@19.2.7)
