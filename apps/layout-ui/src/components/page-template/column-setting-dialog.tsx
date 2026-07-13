@@ -11,6 +11,7 @@ import {
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import { UnitInput } from '@/components/ui/unit-input';
 import { cn } from '@/lib/utils';
 import { LayoutDocument } from 'layout-element/react';
 import type { DocumentData } from 'layout-element/react';
@@ -296,44 +297,24 @@ export function ColumnSettingDialog({
                   </div>
                 </div>
                 <div className="grid gap-2">
-                  <Label htmlFor="column-gap">단 간격 (mm)</Label>
-                  <div className="flex items-center gap-2">
-                    <Button
-                      type="button"
-                      variant="outline"
-                      size="icon-sm"
-                      onClick={() => handleGapChange(gap - 0.1)}
-                      disabled={gap <= 0}
-                      aria-label="단 간격 감소"
-                    >
-                      −
-                    </Button>
-                    <Input
-                      id="column-gap"
-                      type="number"
-                      min={0}
-                      step={0.1}
-                      value={Math.round(gap * 10) / 10}
-                      readOnly
-                      className="w-14 text-center [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
-                    />
-                    <Button
-                      type="button"
-                      variant="outline"
-                      size="icon-sm"
-                      onClick={() => handleGapChange(gap + 0.1)}
-                      aria-label="단 간격 증가"
-                    >
-                      +
-                    </Button>
-                  </div>
+                  <Label htmlFor="column-gap">단 간격</Label>
+                  <UnitInput
+                    id="column-gap"
+                    value={Math.round(gap * 10) / 10}
+                    onChange={(e) => handleGapChange(Number(e.target.value))}
+                    unit="mm"
+                    step={0.1}
+                    min={0}
+                    showStepButtons
+                    className="w-full"
+                  />
                 </div>
               </div>
             </div>
 
             {/* Per-column widths */}
             <div className="grid gap-2">
-              <Label>단별 너비 (mm)</Label>
+              <Label>단별 너비</Label>
               <div className="flex flex-col gap-1.5">
                 {ALL_COLUMN_INDICES.map((i) => {
                   const active = i < columnCount;
@@ -342,12 +323,12 @@ export function ColumnSettingDialog({
                       <span className="text-xs text-muted-foreground w-8 shrink-0">
                         {i + 1}단
                       </span>
-                      <Input
-                        type="number"
-                        min={0}
-                        step={0.1}
+                      <UnitInput
                         value={Math.round((columnWidths[i] ?? 0) * 1000) / 1000}
                         onChange={(e) => handleColumnWidthChange(i, Number(e.target.value))}
+                        unit="mm"
+                        step={0.1}
+                        min={0}
                         disabled={!active}
                         className="flex-1"
                       />

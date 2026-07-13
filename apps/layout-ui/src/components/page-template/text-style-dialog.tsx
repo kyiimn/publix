@@ -18,7 +18,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select';
-import { cn } from '@/lib/utils';
+import { UnitInput } from '@/components/ui/unit-input';
 import { LayoutDocument } from 'layout-element/react';
 import type { DocumentData } from 'layout-element/react';
 import type { TextStyle } from 'layout-element/react';
@@ -225,36 +225,17 @@ export function TextStyleDialog({
           <div className="flex flex-col gap-4">
             {/* Font size */}
             <div className="grid gap-2">
-              <Label htmlFor="text-style-font-size">글자 크기 (mm)</Label>
-              <div className="flex items-center gap-2">
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="icon-sm"
-                  onClick={() => setFontSize((prev) => Math.max(1, Math.round((prev! - 0.5) * 10) / 10))}
-                  aria-label="글자 크기 감소"
-                >
-                  −
-                </Button>
-                <Input
-                  id="text-style-font-size"
-                  type="number"
-                  min={1}
-                  step={0.5}
-                  value={fontSize}
-                  onChange={(e) => setFontSize(Math.max(1, Number(e.target.value)))}
-                  className="w-20 text-center [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
-                />
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="icon-sm"
-                  onClick={() => setFontSize((prev) => Math.min(72, Math.round((prev! + 0.5) * 10) / 10))}
-                  aria-label="글자 크기 증가"
-                >
-                  +
-                </Button>
-              </div>
+              <Label htmlFor="text-style-font-size">글자 크기</Label>
+              <UnitInput
+                id="text-style-font-size"
+                value={fontSize}
+                onChange={(e) => setFontSize(Math.max(1, Number(e.target.value)))}
+                unit="mm"
+                step={0.5}
+                min={1}
+                max={72}
+                showStepButtons
+              />
             </div>
 
             {/* Font weight */}
@@ -324,105 +305,45 @@ export function TextStyleDialog({
 
             {/* Letter spacing */}
             <div className="grid gap-2">
-              <Label htmlFor="text-style-letter-spacing">자간 (em)</Label>
-              <div className="flex items-center gap-2">
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="icon-sm"
-                  onClick={() => setLetterSpacing((prev) => Math.round((prev! - 0.01) * 100) / 100)}
-                  aria-label="자간 감소"
-                >
-                  −
-                </Button>
-                <Input
-                  id="text-style-letter-spacing"
-                  type="number"
-                  step={0.01}
-                  value={Math.round(letterSpacing * 100) / 100}
-                  onChange={(e) => setLetterSpacing(Number(e.target.value))}
-                  className="w-20 text-center [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
-                />
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="icon-sm"
-                  onClick={() => setLetterSpacing((prev) => Math.round((prev! + 0.01) * 100) / 100)}
-                  aria-label="자간 증가"
-                >
-                  +
-                </Button>
-              </div>
+              <Label htmlFor="text-style-letter-spacing">자간</Label>
+              <UnitInput
+                id="text-style-letter-spacing"
+                value={Math.round(letterSpacing * 100) / 100}
+                onChange={(e) => setLetterSpacing(Number(e.target.value))}
+                unit="em"
+                step={0.01}
+                showStepButtons
+              />
             </div>
 
             {/* Width ratio */}
             <div className="grid gap-2">
               <Label htmlFor="text-style-width-ratio">장평 비율</Label>
-              <div className="flex items-center gap-2">
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="icon-sm"
-                  onClick={() => setWidthRatio((prev) => Math.max(0.1, Math.round((prev! - 0.1) * 10) / 10))}
-                  aria-label="장평 비율 감소"
-                >
-                  −
-                </Button>
-                <Input
-                  id="text-style-width-ratio"
-                  type="number"
-                  min={0.1}
-                  max={2}
-                  step={0.1}
-                  value={Math.round(widthRatio * 10) / 10}
-                  onChange={(e) => setWidthRatio(Math.max(0.1, Math.min(2, Number(e.target.value))))}
-                  className="w-20 text-center [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
-                />
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="icon-sm"
-                  onClick={() => setWidthRatio((prev) => Math.min(2, Math.round((prev! + 0.1) * 10) / 10))}
-                  aria-label="장평 비율 증가"
-                >
-                  +
-                </Button>
-              </div>
+              <UnitInput
+                id="text-style-width-ratio"
+                value={Math.round(widthRatio * 10) / 10}
+                onChange={(e) => setWidthRatio(Math.max(0.1, Math.min(2, Number(e.target.value))))}
+                unit="×"
+                step={0.1}
+                min={0.1}
+                max={2}
+                showStepButtons
+              />
             </div>
 
             {/* Space ratio */}
             <div className="grid gap-2">
-              <Label htmlFor="text-style-space-ratio">공백 비율 (em)</Label>
-              <div className="flex items-center gap-2">
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="icon-sm"
-                  onClick={() => setSpaceRatio((prev) => Math.max(0.05, Math.round((prev! - 0.05) * 100) / 100))}
-                  aria-label="공백 비율 감소"
-                >
-                  −
-                </Button>
-                <Input
-                  id="text-style-space-ratio"
-                  type="number"
-                  min={0.05}
-                  max={1}
-                  step={0.05}
-                  value={Math.round(spaceRatio * 100) / 100}
-                  onChange={(e) => setSpaceRatio(Math.max(0.05, Math.min(1, Number(e.target.value))))}
-                  className="w-20 text-center [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
-                />
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="icon-sm"
-                  onClick={() => setSpaceRatio((prev) => Math.min(1, Math.round((prev! + 0.05) * 100) / 100))}
-                  aria-label="공백 비율 증가"
-                >
-                  +
-                </Button>
-              </div>
+              <Label htmlFor="text-style-space-ratio">공백 비율</Label>
+              <UnitInput
+                id="text-style-space-ratio"
+                value={Math.round(spaceRatio * 100) / 100}
+                onChange={(e) => setSpaceRatio(Math.max(0.05, Math.min(1, Number(e.target.value))))}
+                unit="em"
+                step={0.05}
+                min={0.05}
+                max={1}
+                showStepButtons
+              />
             </div>
           </div>
 
