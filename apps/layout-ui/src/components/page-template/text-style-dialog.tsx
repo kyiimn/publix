@@ -265,7 +265,9 @@ export function TextStyleDialog({
                 onValueChange={(value) => setFontWeight(Number(value ?? '400'))}
               >
                 <SelectTrigger id="text-style-font-weight" className="w-full">
-                  <SelectValue />
+                  <SelectValue>
+                    {FONT_WEIGHT_OPTIONS.find((o) => o.value === String(fontWeight))?.label ?? '400 (Regular)'}
+                  </SelectValue>
                 </SelectTrigger>
                 <SelectContent>
                   {FONT_WEIGHT_OPTIONS.map((option) => (
@@ -285,7 +287,9 @@ export function TextStyleDialog({
                 onValueChange={(value) => setFontStyle(value ?? 'normal')}
               >
                 <SelectTrigger id="text-style-font-style" className="w-full">
-                  <SelectValue />
+                  <SelectValue>
+                    {FONT_STYLE_OPTIONS.find((o) => o.value === fontStyle)?.label ?? '보통'}
+                  </SelectValue>
                 </SelectTrigger>
                 <SelectContent>
                   {FONT_STYLE_OPTIONS.map((option) => (
