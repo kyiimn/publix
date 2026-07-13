@@ -11,10 +11,13 @@ import {
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import { cn } from '@/lib/utils';
 import { LayoutDocument } from 'layout-element/react';
 import type { DocumentData } from 'layout-element/react';
 
 const MM_TO_PX = 3.7795275591;
+const PREVIEW_WIDTH = 400;
+const PREVIEW_HEIGHT = 500;
 const PREVIEW_PADDING = 16;
 
 /** Column setting state managed by the parent form */
@@ -31,7 +34,7 @@ export type ColumnSetting = {
 export const DEFAULT_COLUMN_SETTING: ColumnSetting = {
   columnCount: 1,
   columnWidths: [],
-  gap: 0,
+  gap: 5,
 };
 
 /**
@@ -53,6 +56,34 @@ function computeEqualColumnWidths(
   const remaining = Math.max(0, editableWidth - totalGapWidth);
   const width = remaining / columnCount;
   return Array.from({ length: columnCount }, () => width);
+}
+
+/**
+ * Pad or trim column widths array to always have MAX_COLUMNS entries.
+ * Missing entries are filled with equal-width defaults.
+ * @param widths - Original widths array (may be shorter or longer)
+ * @param columnCount - Active column count (entries beyond this keep their value but are disabled)
+ * @param editableWidth - Available width after subtracting padding (mm)
+ * @param gap - Gap between columns (mm)
+ * @example
+ * padColumnWidths([100], 1, 371, 0) // [100, 371, 371, ...] — fill remaining with equal defaults
+ */
+function padColumnWidths(
+  widths: number[],
+  columnCount: number,
+  editableWidth: number,
+  gap: number,
+): number[] {
+  const defaults = computeEqualColumnWidths(editableWidth, columnCount, gap);
+  const result: number[] = [];
+  for (let i = 0; i < MAX_COLUMNS; i++) {
+    if (i < columnCount) {
+      result.push(i < widths.length && widths[i] !== undefined ? widths[i]! : (defaults[i] ?? defaults[0]!));
+    } else {
+      result.push(0);
+    }
+  }
+  return result;
 }
 
 /**
@@ -96,6 +127,9 @@ type ColumnSettingDialogProps = {
 const MAX_COLUMNS = 10;
 const MIN_COLUMNS = 1;
 
+/** Always maintain 10 column width slots; disabled slots hold their last value */
+const ALL_COLUMN_INDICES = Array.from({ length: MAX_COLUMNS }, (_, i) => i);
+
 export function ColumnSettingDialog({
   open,
   onOpenChange,
@@ -110,24 +144,28 @@ export function ColumnSettingDialog({
 }: ColumnSettingDialogProps): React.ReactElement {
   const editableWidth = computeEditableWidth(pageWidth, paddingLeft, paddingRight);
 
-  // Local draft state — only committed on confirm
   const [columnCount, setColumnCount] = React.useState(setting.columnCount);
-  const [columnWidths, setColumnWidths] = React.useState<number[]>(setting.columnWidths);
+  const [columnWidths, setColumnWidths] = React.useState<number[]>(() =>
+    padColumnWidths(setting.columnWidths, setting.columnCount, editableWidth, setting.gap),
+  );
   const [gap, setGap] = React.useState(setting.gap);
 
   // Sync from parent when dialog opens
   React.useEffect(() => {
     if (open) {
       setColumnCount(setting.columnCount);
-      setColumnWidths(setting.columnWidths);
+      setColumnWidths(padColumnWidths(setting.columnWidths, setting.columnCount, editableWidth, setting.gap));
       setGap(setting.gap);
     }
-  }, [open, setting.columnCount, setting.columnWidths, setting.gap]);
+  }, [open, setting.columnCount, setting.columnWidths, setting.gap, editableWidth]);
 
-  /** Total width used by all columns + gaps */
   const totalUsedWidth = React.useMemo(() => {
     const totalGaps = columnCount > 1 ? gap * (columnCount - 1) : 0;
-    return columnWidths.reduce((sum, w) => sum + w, 0) + totalGaps;
+    let sum = 0;
+    for (let i = 0; i < columnCount; i++) {
+      sum += columnWidths[i] ?? 0;
+    }
+    return sum + totalGaps;
   }, [columnWidths, columnCount, gap]);
 
   const isOverflow = totalUsedWidth > editableWidth;
@@ -136,6 +174,7 @@ export function ColumnSettingDialog({
   /** Build DocumentData for the preview */
   const previewDocumentData = React.useMemo((): DocumentData | null => {
     if (columnCount < 1) return null;
+    const activeWidths = columnWidths.slice(0, columnCount);
     return {
       width: pageWidth,
       height: pageHeight,
@@ -143,7 +182,7 @@ export function ColumnSettingDialog({
       paddingRight,
       paddingBottom,
       paddingLeft,
-      columns: columnWidths.length === columnCount ? columnWidths : columnCount,
+      columns: activeWidths,
       gap,
       paragraphStyle: {},
       textStyle: {},
@@ -155,8 +194,12 @@ export function ColumnSettingDialog({
     (newCount: number) => {
       const clamped = Math.max(MIN_COLUMNS, Math.min(MAX_COLUMNS, newCount));
       setColumnCount(clamped);
-      // Redistribute widths equally
-      setColumnWidths(computeEqualColumnWidths(editableWidth, clamped, gap));
+      const newWidths = computeEqualColumnWidths(editableWidth, clamped, gap);
+      const result: number[] = [];
+      for (let i = 0; i < MAX_COLUMNS; i++) {
+        result.push(i < clamped ? (newWidths[i] ?? newWidths[0]!) : 0);
+      }
+      setColumnWidths(result);
     },
     [editableWidth, gap],
   );
@@ -176,44 +219,35 @@ export function ColumnSettingDialog({
     (newGap: number) => {
       const clamped = Math.max(0, newGap);
       setGap(clamped);
+      const newWidths = computeEqualColumnWidths(editableWidth, columnCount, clamped);
+      const result: number[] = [];
+      for (let i = 0; i < MAX_COLUMNS; i++) {
+        result.push(i < columnCount ? (newWidths[i] ?? newWidths[0]!) : 0);
+      }
+      setColumnWidths(result);
     },
-    [],
+    [editableWidth, columnCount],
   );
 
   const handleConfirm = React.useCallback(() => {
-    onConfirm({ columnCount, columnWidths, gap });
+    const activeWidths = columnWidths.slice(0, columnCount);
+    onConfirm({ columnCount, columnWidths: activeWidths, gap });
     onOpenChange(false);
   }, [columnCount, columnWidths, gap, onConfirm, onOpenChange]);
 
-  const previewContainerRef = React.useRef<HTMLDivElement>(null);
-  const [previewContainerSize, setPreviewContainerSize] = React.useState({ width: 0, height: 0 });
-
-  React.useEffect(() => {
-    const element = previewContainerRef.current;
-    if (!element) return;
-    const updateSize = (): void => {
-      const rect = element.getBoundingClientRect();
-      setPreviewContainerSize({ width: rect.width, height: rect.height });
-    };
-    updateSize();
-    window.addEventListener('resize', updateSize);
-    return () => { window.removeEventListener('resize', updateSize); };
-  }, []);
-
   const previewScale = React.useMemo(() => {
-    if (previewContainerSize.width === 0 || previewContainerSize.height === 0) return 1;
-    const maxW = previewContainerSize.width - PREVIEW_PADDING * 2;
-    const maxH = previewContainerSize.height - PREVIEW_PADDING * 2;
+    const maxW = PREVIEW_WIDTH - PREVIEW_PADDING * 2;
+    const maxH = PREVIEW_HEIGHT - PREVIEW_PADDING * 2;
     const docPxW = pageWidth * MM_TO_PX;
     const docPxH = pageHeight * MM_TO_PX;
     const scaleX = maxW / docPxW;
     const scaleY = maxH / docPxH;
     return Math.max(0.05, Math.min(scaleX, scaleY));
-  }, [pageWidth, pageHeight, previewContainerSize]);
+  }, [pageWidth, pageHeight]);
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="sm:max-w-2xl">
+      <DialogContent className="sm:max-w-3xl">
         <DialogHeader>
           <DialogTitle>단 설정</DialogTitle>
           <DialogDescription>
@@ -221,77 +255,105 @@ export function ColumnSettingDialog({
           </DialogDescription>
         </DialogHeader>
 
-        <div className="grid grid-cols-[1fr_1fr] gap-6 py-2">
+        <div className="grid grid-cols-[2fr_3fr] gap-6 py-2">
           {/* Left: controls */}
           <div className="flex flex-col gap-4">
-            {/* Column count */}
+            {/* Column count and gap */}
             <div className="grid gap-2">
-              <Label htmlFor="column-count">단 수</Label>
-              <div className="flex items-center gap-2">
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="icon-sm"
-                  onClick={() => handleColumnCountChange(columnCount - 1)}
-                  disabled={columnCount <= MIN_COLUMNS}
-                  aria-label="단 수 감소"
-                >
-                  −
-                </Button>
-                <Input
-                  id="column-count"
-                  type="number"
-                  min={MIN_COLUMNS}
-                  max={MAX_COLUMNS}
-                  value={columnCount}
-                  onChange={(e) => handleColumnCountChange(Number(e.target.value))}
-                  className="w-14 text-center"
-                />
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="icon-sm"
-                  onClick={() => handleColumnCountChange(columnCount + 1)}
-                  disabled={columnCount >= MAX_COLUMNS}
-                  aria-label="단 수 증가"
-                >
-                  +
-                </Button>
+              <div className="grid grid-cols-2 gap-4">
+                <div className="grid gap-2">
+                  <Label htmlFor="column-count">단 수</Label>
+                  <div className="flex items-center gap-2">
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="icon-sm"
+                      onClick={() => handleColumnCountChange(columnCount - 1)}
+                      disabled={columnCount <= MIN_COLUMNS}
+                      aria-label="단 수 감소"
+                    >
+                      −
+                    </Button>
+                    <Input
+                      id="column-count"
+                      type="number"
+                      min={MIN_COLUMNS}
+                      max={MAX_COLUMNS}
+                      value={columnCount}
+                      readOnly
+                      className="w-14 text-center [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
+                    />
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="icon-sm"
+                      onClick={() => handleColumnCountChange(columnCount + 1)}
+                      disabled={columnCount >= MAX_COLUMNS}
+                      aria-label="단 수 증가"
+                    >
+                      +
+                    </Button>
+                  </div>
+                </div>
+                <div className="grid gap-2">
+                  <Label htmlFor="column-gap">단 간격 (mm)</Label>
+                  <div className="flex items-center gap-2">
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="icon-sm"
+                      onClick={() => handleGapChange(gap - 0.1)}
+                      disabled={gap <= 0}
+                      aria-label="단 간격 감소"
+                    >
+                      −
+                    </Button>
+                    <Input
+                      id="column-gap"
+                      type="number"
+                      min={0}
+                      step={0.1}
+                      value={Math.round(gap * 10) / 10}
+                      readOnly
+                      className="w-14 text-center [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
+                    />
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="icon-sm"
+                      onClick={() => handleGapChange(gap + 0.1)}
+                      aria-label="단 간격 증가"
+                    >
+                      +
+                    </Button>
+                  </div>
+                </div>
               </div>
-            </div>
-
-            {/* Gap width */}
-            <div className="grid gap-2">
-              <Label htmlFor="column-gap">단 간격 (mm)</Label>
-              <Input
-                id="column-gap"
-                type="number"
-                min={0}
-                step={0.1}
-                value={gap}
-                onChange={(e) => handleGapChange(Number(e.target.value))}
-              />
             </div>
 
             {/* Per-column widths */}
             <div className="grid gap-2">
               <Label>단별 너비 (mm)</Label>
-              <div className="flex flex-col gap-1.5 max-h-48 overflow-y-auto">
-                {columnWidths.map((w, i) => (
-                  <div key={i} className="flex items-center gap-2">
-                    <span className="text-xs text-muted-foreground w-8 shrink-0">
-                      {i + 1}단
-                    </span>
-                    <Input
-                      type="number"
-                      min={0}
-                      step={0.1}
-                      value={Math.round(w * 1000) / 1000}
-                      onChange={(e) => handleColumnWidthChange(i, Number(e.target.value))}
-                      className="flex-1"
-                    />
-                  </div>
-                ))}
+              <div className="flex flex-col gap-1.5">
+                {ALL_COLUMN_INDICES.map((i) => {
+                  const active = i < columnCount;
+                  return (
+                    <div key={i} className={cn('flex items-center gap-2', !active && 'opacity-40')}>
+                      <span className="text-xs text-muted-foreground w-8 shrink-0">
+                        {i + 1}단
+                      </span>
+                      <Input
+                        type="number"
+                        min={0}
+                        step={0.1}
+                        value={Math.round((columnWidths[i] ?? 0) * 1000) / 1000}
+                        onChange={(e) => handleColumnWidthChange(i, Number(e.target.value))}
+                        disabled={!active}
+                        className="flex-1"
+                      />
+                    </div>
+                  );
+                })}
               </div>
             </div>
 
@@ -304,7 +366,7 @@ export function ColumnSettingDialog({
               <div className="flex justify-between">
                 <span className="text-muted-foreground">단 너비 합계</span>
                 <span className="font-mono">
-                  {columnWidths.reduce((sum, w) => sum + w, 0).toFixed(1)} mm
+                  {columnWidths.slice(0, columnCount).reduce((sum, w) => sum + w, 0).toFixed(1)} mm
                 </span>
               </div>
               <div className="flex justify-between">
@@ -337,28 +399,33 @@ export function ColumnSettingDialog({
           <div className="flex flex-col gap-2">
             <Label className="text-sm font-medium">미리보기</Label>
             <div
-              ref={previewContainerRef}
-              className="flex-1 rounded border bg-muted/50 p-4 flex items-center justify-center min-h-[200px]"
+              className="flex-1 rounded border bg-muted/50 p-3 flex items-center justify-center"
+              style={{ minHeight: `${PREVIEW_HEIGHT}px` }}
             >
               {previewDocumentData ? (
                 <div
-                  style={{
-                    boxShadow: '0 0 1px #000000, 4px 4px 24px #00000040',
-                    width: `${pageWidth * previewScale}mm`,
-                    height: `${pageHeight * previewScale}mm`,
-                    overflow: 'hidden',
-                  }}
+                  className="flex items-center justify-center"
+                  style={{ width: `${PREVIEW_WIDTH}px`, height: `${PREVIEW_HEIGHT}px` }}
                 >
                   <div
-                    className="overflow-hidden"
                     style={{
-                      width: `${pageWidth}mm`,
-                      height: `${pageHeight}mm`,
-                      transform: `scale(${previewScale})`,
-                      transformOrigin: 'top left',
+                      boxShadow: '0 0 1px #000000, 4px 4px 24px #00000040',
+                      width: `${pageWidth * previewScale}mm`,
+                      height: `${pageHeight * previewScale}mm`,
+                      overflow: 'hidden',
                     }}
                   >
-                    <LayoutDocument data={previewDocumentData} />
+                    <div
+                      className="overflow-hidden"
+                      style={{
+                        width: `${pageWidth}mm`,
+                        height: `${pageHeight}mm`,
+                        transform: `scale(${previewScale})`,
+                        transformOrigin: 'top left',
+                      }}
+                    >
+                      <LayoutDocument data={previewDocumentData} />
+                    </div>
                   </div>
                 </div>
               ) : (
