@@ -14,6 +14,9 @@ import { Label } from '@/components/ui/label';
 import { LayoutDocument } from 'layout-element/react';
 import type { DocumentData } from 'layout-element/react';
 
+const MM_TO_PX = 3.7795275591;
+const PREVIEW_PADDING = 16;
+
 /** Column setting state managed by the parent form */
 export type ColumnSetting = {
   /** Number of columns (1–10) */
@@ -78,6 +81,8 @@ type ColumnSettingDialogProps = {
   onConfirm: (setting: ColumnSetting) => void;
   /** Page struct width (mm) */
   pageWidth: number;
+  /** Page struct height (mm) */
+  pageHeight: number;
   /** Page struct top padding (mm) */
   paddingTop: number;
   /** Page struct bottom padding (mm) */
@@ -97,6 +102,7 @@ export function ColumnSettingDialog({
   setting,
   onConfirm,
   pageWidth,
+  pageHeight,
   paddingTop,
   paddingBottom,
   paddingLeft,
@@ -132,10 +138,10 @@ export function ColumnSettingDialog({
     if (columnCount < 1) return null;
     return {
       width: pageWidth,
-      height: pageWidth * 1.2, // approximate height for preview
+      height: pageHeight,
       paddingTop,
       paddingRight,
-      paddingBottom: 20,
+      paddingBottom,
       paddingLeft,
       columns: columnWidths.length === columnCount ? columnWidths : columnCount,
       gap,
@@ -143,7 +149,7 @@ export function ColumnSettingDialog({
       textStyle: {},
       children: [],
     };
-  }, [pageWidth, paddingTop, paddingBottom, paddingLeft, paddingRight, columnWidths, columnCount, gap]);
+  }, [pageWidth, pageHeight, paddingTop, paddingBottom, paddingLeft, paddingRight, columnWidths, columnCount, gap]);
 
   const handleColumnCountChange = React.useCallback(
     (newCount: number) => {
@@ -178,6 +184,32 @@ export function ColumnSettingDialog({
     onConfirm({ columnCount, columnWidths, gap });
     onOpenChange(false);
   }, [columnCount, columnWidths, gap, onConfirm, onOpenChange]);
+
+  const previewContainerRef = React.useRef<HTMLDivElement>(null);
+  const [previewContainerSize, setPreviewContainerSize] = React.useState({ width: 0, height: 0 });
+
+  React.useEffect(() => {
+    const element = previewContainerRef.current;
+    if (!element) return;
+    const updateSize = (): void => {
+      const rect = element.getBoundingClientRect();
+      setPreviewContainerSize({ width: rect.width, height: rect.height });
+    };
+    updateSize();
+    window.addEventListener('resize', updateSize);
+    return () => { window.removeEventListener('resize', updateSize); };
+  }, []);
+
+  const previewScale = React.useMemo(() => {
+    if (previewContainerSize.width === 0 || previewContainerSize.height === 0) return 1;
+    const maxW = previewContainerSize.width - PREVIEW_PADDING * 2;
+    const maxH = previewContainerSize.height - PREVIEW_PADDING * 2;
+    const docPxW = pageWidth * MM_TO_PX;
+    const docPxH = pageHeight * MM_TO_PX;
+    const scaleX = maxW / docPxW;
+    const scaleY = maxH / docPxH;
+    return Math.max(0.05, Math.min(scaleX, scaleY));
+  }, [pageWidth, pageHeight, previewContainerSize]);
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -304,17 +336,30 @@ export function ColumnSettingDialog({
           {/* Right: live preview */}
           <div className="flex flex-col gap-2">
             <Label className="text-sm font-medium">미리보기</Label>
-            <div className="flex-1 rounded border bg-muted/50 p-3 flex items-center justify-center min-h-[200px]">
+            <div
+              ref={previewContainerRef}
+              className="flex-1 rounded border bg-muted/50 p-4 flex items-center justify-center min-h-[200px]"
+            >
               {previewDocumentData ? (
                 <div
-                  className="relative bg-white shadow-md border border-border overflow-hidden"
                   style={{
-                    width: '100%',
-                    aspectRatio: `${pageWidth} / ${pageWidth * 1.2}`,
-                    maxHeight: '280px',
+                    boxShadow: '0 0 1px #000000, 4px 4px 24px #00000040',
+                    width: `${pageWidth * previewScale}mm`,
+                    height: `${pageHeight * previewScale}mm`,
+                    overflow: 'hidden',
                   }}
                 >
-                  <LayoutDocument data={previewDocumentData} />
+                  <div
+                    className="overflow-hidden"
+                    style={{
+                      width: `${pageWidth}mm`,
+                      height: `${pageHeight}mm`,
+                      transform: `scale(${previewScale})`,
+                      transformOrigin: 'top left',
+                    }}
+                  >
+                    <LayoutDocument data={previewDocumentData} />
+                  </div>
                 </div>
               ) : (
                 <span className="text-sm text-muted-foreground">단 수를 설정하세요</span>

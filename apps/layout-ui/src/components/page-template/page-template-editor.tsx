@@ -202,6 +202,7 @@ export function PageTemplateEditor({
             setColumnSettingOpen(false);
           }}
           pageWidth={width!}
+          pageHeight={height!}
           paddingTop={paddingTop}
           paddingBottom={paddingBottom}
           paddingLeft={paddingLeft}
