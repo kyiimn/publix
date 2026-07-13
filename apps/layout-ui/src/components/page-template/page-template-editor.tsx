@@ -16,6 +16,11 @@ import {
   DEFAULT_COLUMN_SETTING,
 } from '@/components/page-template/column-setting-dialog';
 import type { ColumnSetting } from '@/components/page-template/column-setting-dialog';
+import {
+  TextStyleDialog,
+  DEFAULT_TEXT_STYLE_SETTING,
+} from '@/components/page-template/text-style-dialog';
+import type { TextStyleSetting } from '@/components/page-template/text-style-dialog';
 
 const INITIAL_CONTAINER_SIZE = { width: 0, height: 0 };
 const PADDING = 32;
@@ -48,6 +53,10 @@ type PageTemplateEditorProps = {
   columnSetting: ColumnSetting;
   /** 단 설정 변경 콜백 */
   onColumnSettingChange: (setting: ColumnSetting) => void;
+  /** 현재 글자 스타일 설정 */
+  textStyle: TextStyleSetting;
+  /** 글자 스타일 변경 콜백 */
+  onTextStyleChange: (style: TextStyleSetting) => void;
   /** 지면구조 상단 패딩 (mm) */
   paddingTop?: number | undefined;
   /** 지면구조 하단 패딩 (mm) */
@@ -66,6 +75,8 @@ export function PageTemplateEditor({
   className,
   columnSetting,
   onColumnSettingChange,
+  textStyle,
+  onTextStyleChange,
   paddingTop = 0,
   paddingBottom = 0,
   paddingLeft = 0,
@@ -75,6 +86,7 @@ export function PageTemplateEditor({
   const [previewContainerSize, setPreviewContainerSize] = React.useState(INITIAL_CONTAINER_SIZE);
   const [zoomLevel, setZoomLevel] = React.useState<number | 'auto'>(1);
   const [columnSettingOpen, setColumnSettingOpen] = React.useState(false);
+  const [textStyleOpen, setTextStyleOpen] = React.useState(false);
 
   const prevWidthRef = React.useRef(width);
   React.useEffect(() => {
@@ -168,6 +180,16 @@ export function PageTemplateEditor({
         >
           단 설정
         </Button>
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          onClick={() => setTextStyleOpen(true)}
+          disabled={!canOpenColumnSetting}
+          className="text-xs h-7"
+        >
+          글자 스타일
+        </Button>
         <div className="flex-1" />
         <div className="flex items-center gap-2">
           <span className="text-xs font-medium text-muted-foreground">확대</span>
@@ -207,6 +229,24 @@ export function PageTemplateEditor({
           paddingBottom={paddingBottom}
           paddingLeft={paddingLeft}
           paddingRight={paddingRight}
+        />
+      )}
+      {canOpenColumnSetting && (
+        <TextStyleDialog
+          open={textStyleOpen}
+          onOpenChange={setTextStyleOpen}
+          setting={textStyle}
+          onConfirm={(style) => {
+            onTextStyleChange(style);
+            setTextStyleOpen(false);
+          }}
+          pageWidth={width!}
+          pageHeight={height!}
+          paddingTop={paddingTop}
+          paddingBottom={paddingBottom}
+          paddingLeft={paddingLeft}
+          paddingRight={paddingRight}
+          columnSetting={columnSetting}
         />
       )}
     </div>

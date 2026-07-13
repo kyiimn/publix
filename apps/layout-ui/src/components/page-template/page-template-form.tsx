@@ -16,6 +16,8 @@ import { PageTemplateInfoDialog } from '@/components/page-template/page-template
 import { PageTemplateEditor } from '@/components/page-template/page-template-editor';
 import { DEFAULT_COLUMN_SETTING } from '@/components/page-template/column-setting-dialog';
 import type { ColumnSetting } from '@/components/page-template/column-setting-dialog';
+import { DEFAULT_TEXT_STYLE_SETTING } from '@/components/page-template/text-style-dialog';
+import type { TextStyleSetting } from '@/components/page-template/text-style-dialog';
 import type { DocumentData } from 'layout-element/react';
 
 const pageTemplateFormSchema = z.object({
@@ -59,6 +61,7 @@ export function PageTemplateForm({
   const [loadingTemplate, setLoadingTemplate] = React.useState(false);
   const [infoDialogOpen, setInfoDialogOpen] = React.useState(false);
   const [columnSetting, setColumnSetting] = React.useState<ColumnSetting>(DEFAULT_COLUMN_SETTING);
+  const [textStyle, setTextStyle] = React.useState<TextStyleSetting>(DEFAULT_TEXT_STYLE_SETTING);
 
   React.useEffect(() => {
     if (selectedUid === null) {
@@ -126,10 +129,10 @@ export function PageTemplateForm({
       columns,
       gap: columnSetting.gap,
       paragraphStyle: {},
-      textStyle: {},
+      textStyle,
       children: [],
     };
-  }, [selectedPageStruct, columnSetting]);
+  }, [selectedPageStruct, columnSetting, textStyle]);
 
   const handleSubmit = React.useCallback(
     async (event?: React.FormEvent): Promise<void> => {
@@ -312,6 +315,8 @@ export function PageTemplateForm({
             height={selectedPageStruct?.height}
             columnSetting={columnSetting}
             onColumnSettingChange={setColumnSetting}
+            textStyle={textStyle}
+            onTextStyleChange={setTextStyle}
             paddingTop={selectedPageStruct?.paddingTop}
             paddingBottom={selectedPageStruct?.paddingBottom}
             paddingLeft={selectedPageStruct?.paddingLeft}
