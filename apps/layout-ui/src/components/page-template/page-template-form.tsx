@@ -14,6 +14,8 @@ import {
 import { Label } from '@/components/ui/label';
 import { PageTemplateInfoDialog } from '@/components/page-template/page-template-info-dialog';
 import { PageTemplateEditor } from '@/components/page-template/page-template-editor';
+import { DEFAULT_COLUMN_SETTING } from '@/components/page-template/column-setting-dialog';
+import type { ColumnSetting } from '@/components/page-template/column-setting-dialog';
 import type { DocumentData } from 'layout-element/react';
 
 const pageTemplateFormSchema = z.object({
@@ -56,6 +58,7 @@ export function PageTemplateForm({
   const [deleteConfirm, setDeleteConfirm] = React.useState(false);
   const [loadingTemplate, setLoadingTemplate] = React.useState(false);
   const [infoDialogOpen, setInfoDialogOpen] = React.useState(false);
+  const [columnSetting, setColumnSetting] = React.useState<ColumnSetting>(DEFAULT_COLUMN_SETTING);
 
   React.useEffect(() => {
     if (selectedUid === null) {
@@ -109,6 +112,10 @@ export function PageTemplateForm({
 
   const documentData = React.useMemo((): DocumentData | null => {
     if (!selectedPageStruct) return null;
+    const columns: number | number[] =
+      columnSetting.columnWidths.length === columnSetting.columnCount
+        ? columnSetting.columnWidths
+        : columnSetting.columnCount;
     return {
       width: selectedPageStruct.width,
       height: selectedPageStruct.height,
@@ -116,13 +123,13 @@ export function PageTemplateForm({
       paddingBottom: selectedPageStruct.paddingBottom,
       paddingLeft: selectedPageStruct.paddingLeft,
       paddingRight: selectedPageStruct.paddingRight,
-      columns: 1,
-      gap: 0,
+      columns,
+      gap: columnSetting.gap,
       paragraphStyle: {},
       textStyle: {},
       children: [],
     };
-  }, [selectedPageStruct]);
+  }, [selectedPageStruct, columnSetting]);
 
   const handleSubmit = React.useCallback(
     async (event?: React.FormEvent): Promise<void> => {
@@ -303,6 +310,12 @@ export function PageTemplateForm({
             documentData={documentData}
             width={selectedPageStruct?.width}
             height={selectedPageStruct?.height}
+            columnSetting={columnSetting}
+            onColumnSettingChange={setColumnSetting}
+            paddingTop={selectedPageStruct?.paddingTop}
+            paddingBottom={selectedPageStruct?.paddingBottom}
+            paddingLeft={selectedPageStruct?.paddingLeft}
+            paddingRight={selectedPageStruct?.paddingRight}
           />
 
           <div className="flex items-center gap-2 pt-2">

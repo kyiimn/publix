@@ -7,9 +7,15 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select';
+import { Button } from '@/components/ui/button';
 import { LayoutDocument } from 'layout-element/react';
 import type { DocumentData } from 'layout-element/react';
 import { ColorRegistry, FontLoader } from 'layout-element';
+import {
+  ColumnSettingDialog,
+  DEFAULT_COLUMN_SETTING,
+} from '@/components/page-template/column-setting-dialog';
+import type { ColumnSetting } from '@/components/page-template/column-setting-dialog';
 
 const INITIAL_CONTAINER_SIZE = { width: 0, height: 0 };
 const PADDING = 32;
@@ -38,6 +44,18 @@ type PageTemplateEditorProps = {
   emptyMessage?: string;
   /** 추가 className */
   className?: string;
+  /** 현재 단 설정 */
+  columnSetting: ColumnSetting;
+  /** 단 설정 변경 콜백 */
+  onColumnSettingChange: (setting: ColumnSetting) => void;
+  /** 지면구조 상단 패딩 (mm) */
+  paddingTop?: number | undefined;
+  /** 지면구조 하단 패딩 (mm) */
+  paddingBottom?: number | undefined;
+  /** 지면구조 좌측 패딩 (mm) */
+  paddingLeft?: number | undefined;
+  /** 지면구조 우측 패딩 (mm) */
+  paddingRight?: number | undefined;
 };
 
 export function PageTemplateEditor({
@@ -46,10 +64,25 @@ export function PageTemplateEditor({
   height,
   emptyMessage = '지면구조를 선택하면 편집 영역이 표시됩니다',
   className,
+  columnSetting,
+  onColumnSettingChange,
+  paddingTop = 0,
+  paddingBottom = 0,
+  paddingLeft = 0,
+  paddingRight = 0,
 }: PageTemplateEditorProps): React.ReactElement {
   const previewRef = React.useRef<HTMLDivElement>(null);
   const [previewContainerSize, setPreviewContainerSize] = React.useState(INITIAL_CONTAINER_SIZE);
   const [zoomLevel, setZoomLevel] = React.useState<number | 'auto'>(1);
+  const [columnSettingOpen, setColumnSettingOpen] = React.useState(false);
+
+  const prevWidthRef = React.useRef(width);
+  React.useEffect(() => {
+    if (prevWidthRef.current !== width) {
+      onColumnSettingChange(DEFAULT_COLUMN_SETTING);
+      prevWidthRef.current = width;
+    }
+  }, [width, onColumnSettingChange]);
 
   React.useEffect(() => {
     const colorRegistry = ColorRegistry.getInstance();
@@ -93,6 +126,8 @@ export function PageTemplateEditor({
 
   const previewScale = zoomLevel === 'auto' ? autoFitScale : zoomLevel;
 
+  const canOpenColumnSetting = width !== undefined;
+
   return (
     <div className={cn('flex-1 flex flex-col min-h-0 rounded-lg border overflow-hidden', className)}>
       <div ref={previewRef} className="relative flex-1 w-full overflow-auto bg-muted/90 p-4">
@@ -123,6 +158,16 @@ export function PageTemplateEditor({
         )}
       </div>
       <div className="flex items-center gap-2 border-t bg-background/95 px-3 py-1.5 backdrop-blur-sm">
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          onClick={() => setColumnSettingOpen(true)}
+          disabled={!canOpenColumnSetting}
+          className="text-xs h-7"
+        >
+          단 설정
+        </Button>
         <div className="flex-1" />
         <div className="flex items-center gap-2">
           <span className="text-xs font-medium text-muted-foreground">확대</span>
@@ -146,6 +191,23 @@ export function PageTemplateEditor({
           </Select>
         </div>
       </div>
+
+      {canOpenColumnSetting && (
+        <ColumnSettingDialog
+          open={columnSettingOpen}
+          onOpenChange={setColumnSettingOpen}
+          setting={columnSetting}
+          onConfirm={(setting) => {
+            onColumnSettingChange(setting);
+            setColumnSettingOpen(false);
+          }}
+          pageWidth={width!}
+          paddingTop={paddingTop}
+          paddingBottom={paddingBottom}
+          paddingLeft={paddingLeft}
+          paddingRight={paddingRight}
+        />
+      )}
     </div>
   );
 }
