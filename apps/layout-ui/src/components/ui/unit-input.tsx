@@ -114,7 +114,7 @@ function UnitInput({
         max={max}
         step={step}
         disabled={disabled}
-        className="[appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
+        className="text-center [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
       />
       {unit !== '' && (
         <InputGroupAddon align="inline-end">
