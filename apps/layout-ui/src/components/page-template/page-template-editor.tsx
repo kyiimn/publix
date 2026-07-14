@@ -3,7 +3,8 @@ import { cn } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
 import { ButtonGroup } from '@/components/ui/button-group';
 import { Slider } from '@/components/ui/slider';
-import { Maximize, AlignHorizontalSpaceAround, Settings2, FullscreenIcon, MoveHorizontalIcon, ExpandIcon } from 'lucide-react';
+import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
+import { Columns3, ALargeSmall, Settings2, MoveHorizontalIcon, ExpandIcon, Columns2Icon } from 'lucide-react';
 import { LayoutDocument } from 'layout-element/react';
 import type { DocumentData } from 'layout-element/react';
 import { ColorRegistry, FontLoader } from 'layout-element';
@@ -12,11 +13,7 @@ import {
   DEFAULT_COLUMN_SETTING,
 } from '@/components/page-template/column-setting-dialog';
 import type { ColumnSetting } from '@/components/page-template/column-setting-dialog';
-import {
-  TextStyleDialog,
-  DEFAULT_TEXT_STYLE_SETTING,
-  DEFAULT_PARAGRAPH_STYLE_SETTING,
-} from '@/components/page-template/text-style-dialog';
+import { TextStyleDialog } from '@/components/page-template/text-style-dialog';
 import type { TextStyleSetting, ParagraphStyleSetting } from '@/components/page-template/text-style-dialog';
 
 const INITIAL_CONTAINER_SIZE = { width: 0, height: 0 };
@@ -183,26 +180,44 @@ export function PageTemplateEditor({
         )}
       </div>
       <div className="flex items-center gap-2 border-t bg-background/95 px-3 py-1.5 backdrop-blur-sm">
-        <Button
-          type="button"
-          variant="outline"
-          size="sm"
-          onClick={() => setColumnSettingOpen(true)}
-          disabled={!canOpenColumnSetting}
-          className="text-xs h-7"
-        >
-          단 설정
-        </Button>
-        <Button
-          type="button"
-          variant="outline"
-          size="sm"
-          onClick={() => setTextStyleOpen(true)}
-          disabled={!canOpenColumnSetting}
-          className="text-xs h-7"
-        >
-          글자 스타일
-        </Button>
+        <Tooltip>
+          <TooltipTrigger
+            render={(props) => (
+              <Button
+                {...props}
+                type="button"
+                variant="outline"
+                size="icon"
+                onClick={() => setColumnSettingOpen(true)}
+                disabled={!canOpenColumnSetting}
+                className="size-7"
+                aria-label="단 설정"
+              >
+                <Columns2Icon className="size-3.5" />
+              </Button>
+            )}
+          />
+          <TooltipContent>단 설정</TooltipContent>
+        </Tooltip>
+        <Tooltip>
+          <TooltipTrigger
+            render={(props) => (
+              <Button
+                {...props}
+                type="button"
+                variant="outline"
+                size="icon"
+                onClick={() => setTextStyleOpen(true)}
+                disabled={!canOpenColumnSetting}
+                className="size-7"
+                aria-label="글자 스타일"
+              >
+                <ALargeSmall className="size-3.5" />
+              </Button>
+            )}
+          />
+          <TooltipContent>글자 스타일</TooltipContent>
+        </Tooltip>
         <div className="flex-1" />
         <ButtonGroup>
           <Button
