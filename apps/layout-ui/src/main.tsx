@@ -3,7 +3,13 @@ import { createRoot } from 'react-dom/client';
 import { createRouter, RouterProvider } from '@tanstack/react-router';
 import { routeTree } from './routeTree.gen';
 import { AuthProvider, useAuth, setRouterForAuth } from './stores/auth-store';
+import { registerLayoutLoaders } from './lib/layout-loader';
 import './index.css';
+
+// Register custom API loaders before any FontLoader/ColorRegistry.init() call.
+// This replaces the default fetch('fonts.json') / fetch('color.json') with
+// calls to /code/font-info and /code/color-info.
+registerLayoutLoaders();
 
 const router = createRouter({
   routeTree,
