@@ -152,34 +152,8 @@ export function PageTemplateEditor({
 
   return (
     <div className={cn('flex-1 flex flex-col min-h-0 rounded-lg border overflow-hidden', className)}>
-      <div ref={previewRef} className="relative flex-1 w-full overflow-auto bg-muted/90 p-4">
-        {documentData && width !== undefined && height !== undefined ? (
-          <div style={{
-            boxShadow: '0 0 1px #000000, 4px 4px 24px #00000040',
-            width: `${width * previewScale}mm`,
-            height: `${height * previewScale}mm`,
-            overflow: 'hidden',
-          }}
-          >
-            <div
-              className="overflow-hidden"
-              style={{
-                width: `${width}mm`,
-                height: `${height}mm`,
-                transform: `scale(${previewScale})`,
-                transformOrigin: 'top left',
-              }}
-            >
-              <LayoutDocument data={documentData} />
-            </div>
-          </div>
-        ) : (
-          <div className="absolute inset-0 flex items-center justify-center text-sm text-muted-foreground">
-            {emptyMessage}
-          </div>
-        )}
-      </div>
-      <div className="flex items-center gap-2 border-t bg-background/95 px-3 py-1.5 backdrop-blur-sm">
+      {/* 상단 툴바 — 단 설정, 글자 스타일 */}
+      <div className="flex items-center gap-2 border-b bg-background/95 px-3 py-1.5 backdrop-blur-sm">
         <Tooltip>
           <TooltipTrigger
             render={(props) => (
@@ -218,55 +192,93 @@ export function PageTemplateEditor({
           />
           <TooltipContent>글자 스타일</TooltipContent>
         </Tooltip>
-        <div className="flex-1" />
-        <ButtonGroup>
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            className={cn('h-7 px-2', zoomMode === 'auto' && 'bg-accent text-accent-foreground hover:bg-accent/80')}
-            onClick={() => { setZoomMode('auto'); setCustomZoom(Math.round(autoFitScale * 100)); }}
-          >
-            <ExpandIcon className="size-3.5" />
-          </Button>
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            className={cn('h-7 px-2', zoomMode === 'width' && 'bg-accent text-accent-foreground hover:bg-accent/80')}
-            onClick={() => { setZoomMode('width'); setCustomZoom(Math.round(widthFitScale * 100)); }}
-          >
-            <MoveHorizontalIcon className="size-3.5" />
-          </Button>
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            className={cn('h-7 px-2', zoomMode === 'custom' && 'bg-accent text-accent-foreground hover:bg-accent/80')}
-            onClick={() => { setZoomMode('custom'); setCustomZoom(100); }}
-          >
-            <Settings2 className="size-3.5" />
-          </Button>
-        </ButtonGroup>
-        <Slider
-          value={[displayZoomPercent]}
-          onValueChange={(value: number | readonly number[]) => {
-            const v = Array.isArray(value) ? value[0] : value;
-            if (v !== undefined) {
-              setCustomZoom(v);
-            }
-            if (zoomMode !== 'custom') {
-              setZoomMode('custom');
-            }
-          }}
-          min={ZOOM_SLIDER_MIN}
-          max={ZOOM_SLIDER_MAX}
-          step={ZOOM_SLIDER_STEP}
-          className="w-20!"
-        />
-        <span className="text-xs font-medium text-muted-foreground tabular-nums w-8 text-right">
-          {displayZoomPercent}%
-        </span>
+      </div>
+
+      {/* 미리보기 영역 — relative 래퍼가 절대 위치 줌 컨트롤을 스크롤과 무관하게 고정 */}
+      <div ref={previewRef} className="relative flex-1 w-full min-h-0 bg-muted/90">
+        {/* 스크롤 영역 */}
+        <div className="h-full overflow-auto p-4">
+          {documentData && width !== undefined && height !== undefined ? (
+            <div style={{
+              boxShadow: '0 0 1px #000000, 4px 4px 24px #00000040',
+              width: `${width * previewScale}mm`,
+              height: `${height * previewScale}mm`,
+              overflow: 'hidden',
+            }}
+            >
+              <div
+                className="overflow-hidden"
+                style={{
+                  width: `${width}mm`,
+                  height: `${height}mm`,
+                  transform: `scale(${previewScale})`,
+                  transformOrigin: 'top left',
+                }}
+              >
+                <LayoutDocument data={documentData} />
+              </div>
+            </div>
+          ) : (
+            <div className="flex items-center justify-center text-sm text-muted-foreground" style={{ minHeight: '100%' }}>
+              {emptyMessage}
+            </div>
+          )}
+        </div>
+
+        {/* 줌 컨트롤 — 우측 하단 플로팅 (스크롤 영역 밖에 위치하여 고정) */}
+        <div className="absolute right-6 bottom-3 flex items-center gap-1.5 rounded-md border bg-background/95 px-2 py-1 shadow-sm backdrop-blur-sm">
+          <ButtonGroup>
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon"
+              className={cn('size-7', zoomMode === 'auto' && 'bg-accent text-accent-foreground hover:bg-accent/80')}
+              onClick={() => { setZoomMode('auto'); setCustomZoom(Math.round(autoFitScale * 100)); }}
+              aria-label="화면 맞춤"
+            >
+              <ExpandIcon className="size-3.5" />
+            </Button>
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon"
+              className={cn('size-7', zoomMode === 'width' && 'bg-accent text-accent-foreground hover:bg-accent/80')}
+              onClick={() => { setZoomMode('width'); setCustomZoom(Math.round(widthFitScale * 100)); }}
+              aria-label="너비 맞춤"
+            >
+              <MoveHorizontalIcon className="size-3.5" />
+            </Button>
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon"
+              className={cn('size-7', zoomMode === 'custom' && 'bg-accent text-accent-foreground hover:bg-accent/80')}
+              onClick={() => { setZoomMode('custom'); setCustomZoom(100); }}
+              aria-label="100%"
+            >
+              <Settings2 className="size-3.5" />
+            </Button>
+          </ButtonGroup>
+          <Slider
+            value={[displayZoomPercent]}
+            onValueChange={(value: number | readonly number[]) => {
+              const v = Array.isArray(value) ? value[0] : value;
+              if (v !== undefined) {
+                setCustomZoom(v);
+              }
+              if (zoomMode !== 'custom') {
+                setZoomMode('custom');
+              }
+            }}
+            min={ZOOM_SLIDER_MIN}
+            max={ZOOM_SLIDER_MAX}
+            step={ZOOM_SLIDER_STEP}
+            className="w-20!"
+          />
+          <span className="text-xs font-medium text-muted-foreground tabular-nums w-8 text-right">
+            {displayZoomPercent}%
+          </span>
+        </div>
       </div>
 
       {canOpenColumnSetting && (
