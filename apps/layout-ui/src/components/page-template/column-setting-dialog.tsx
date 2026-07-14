@@ -261,7 +261,7 @@ export function ColumnSettingDialog({
           <div className="flex flex-col gap-4">
             {/* Column count and gap */}
             <div className="grid gap-2">
-              <div className="grid grid-cols-2 gap-4">
+              <div className="grid grid-cols-[2fr_3fr] gap-4">
                 <div className="grid gap-2">
                   <Label htmlFor="column-count">단 수</Label>
                   <UnitInput
