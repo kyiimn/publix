@@ -1,13 +1,9 @@
 import * as React from 'react';
 import { cn } from '@/lib/utils';
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from '@/components/ui/select';
 import { Button } from '@/components/ui/button';
+import { ButtonGroup } from '@/components/ui/button-group';
+import { Slider } from '@/components/ui/slider';
+import { Maximize, AlignHorizontalSpaceAround, Settings2, FullscreenIcon, MoveHorizontalIcon, ExpandIcon } from 'lucide-react';
 import { LayoutDocument } from 'layout-element/react';
 import type { DocumentData } from 'layout-element/react';
 import { ColorRegistry, FontLoader } from 'layout-element';
@@ -27,17 +23,11 @@ const INITIAL_CONTAINER_SIZE = { width: 0, height: 0 };
 const PADDING = 32;
 const MM_TO_PX = 3.7795275591;
 
-const ZOOM_ITEMS = [
-  { value: 'auto', label: '자동' },
-  { value: '1', label: '100%' },
-  { value: '0.9', label: '90%' },
-  { value: '0.8', label: '80%' },
-  { value: '0.7', label: '70%' },
-  { value: '0.6', label: '60%' },
-  { value: '0.5', label: '50%' },
-  { value: '0.4', label: '40%' },
-  { value: '0.3', label: '30%' },
-];
+type ZoomMode = 'auto' | 'width' | 'custom';
+
+const ZOOM_SLIDER_MIN = 10;
+const ZOOM_SLIDER_MAX = 150;
+const ZOOM_SLIDER_STEP = 1;
 
 type PageTemplateEditorProps = {
   /** 문서 데이터 — null이면 빈 상태 표시 */
@@ -91,7 +81,8 @@ export function PageTemplateEditor({
 }: PageTemplateEditorProps): React.ReactElement {
   const previewRef = React.useRef<HTMLDivElement>(null);
   const [previewContainerSize, setPreviewContainerSize] = React.useState(INITIAL_CONTAINER_SIZE);
-  const [zoomLevel, setZoomLevel] = React.useState<number | 'auto'>(1);
+  const [zoomMode, setZoomMode] = React.useState<ZoomMode>('auto');
+  const [customZoom, setCustomZoom] = React.useState(100);
   const [columnSettingOpen, setColumnSettingOpen] = React.useState(false);
   const [textStyleOpen, setTextStyleOpen] = React.useState(false);
 
@@ -143,7 +134,22 @@ export function PageTemplateEditor({
     return Math.max(0.05, Math.min(scaleX, scaleY));
   }, [width, height, previewContainerSize]);
 
-  const previewScale = zoomLevel === 'auto' ? autoFitScale : zoomLevel;
+  const widthFitScale = React.useMemo(() => {
+    if (width === undefined || previewContainerSize.width === 0) {
+      return 1;
+    }
+    const maxW = previewContainerSize.width - PADDING * 2;
+    const docPxW = width * MM_TO_PX;
+    return Math.max(0.05, maxW / docPxW);
+  }, [width, previewContainerSize]);
+
+  const previewScale = zoomMode === 'auto' ? autoFitScale : zoomMode === 'width' ? widthFitScale : customZoom / 100;
+
+  const displayZoomPercent = React.useMemo(() => {
+    if (zoomMode === 'auto') return Math.round(autoFitScale * 100);
+    if (zoomMode === 'width') return Math.round(widthFitScale * 100);
+    return customZoom;
+  }, [zoomMode, autoFitScale, widthFitScale, customZoom]);
 
   const canOpenColumnSetting = width !== undefined;
 
@@ -198,27 +204,54 @@ export function PageTemplateEditor({
           글자 스타일
         </Button>
         <div className="flex-1" />
-        <div className="flex items-center gap-2">
-          <span className="text-xs font-medium text-muted-foreground">확대</span>
-          <Select
-            value={zoomLevel === 'auto' ? 'auto' : String(zoomLevel)}
-            onValueChange={(value) => {
-              setZoomLevel(value === 'auto' ? 'auto' : Number(value));
-            }}
-            items={ZOOM_ITEMS}
+        <ButtonGroup>
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            className={cn('h-7 px-2', zoomMode === 'auto' && 'bg-accent text-accent-foreground hover:bg-accent/80')}
+            onClick={() => { setZoomMode('auto'); setCustomZoom(Math.round(autoFitScale * 100)); }}
           >
-            <SelectTrigger className="h-7 w-auto min-w-20 text-xs">
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              {ZOOM_ITEMS.map((item) => (
-                <SelectItem key={item.value} value={item.value}>
-                  {item.label}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-        </div>
+            <ExpandIcon className="size-3.5" />
+          </Button>
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            className={cn('h-7 px-2', zoomMode === 'width' && 'bg-accent text-accent-foreground hover:bg-accent/80')}
+            onClick={() => { setZoomMode('width'); setCustomZoom(Math.round(widthFitScale * 100)); }}
+          >
+            <MoveHorizontalIcon className="size-3.5" />
+          </Button>
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            className={cn('h-7 px-2', zoomMode === 'custom' && 'bg-accent text-accent-foreground hover:bg-accent/80')}
+            onClick={() => { setZoomMode('custom'); setCustomZoom(100); }}
+          >
+            <Settings2 className="size-3.5" />
+          </Button>
+        </ButtonGroup>
+        <Slider
+          value={[displayZoomPercent]}
+          onValueChange={(value: number | readonly number[]) => {
+            const v = Array.isArray(value) ? value[0] : value;
+            if (v !== undefined) {
+              setCustomZoom(v);
+            }
+            if (zoomMode !== 'custom') {
+              setZoomMode('custom');
+            }
+          }}
+          min={ZOOM_SLIDER_MIN}
+          max={ZOOM_SLIDER_MAX}
+          step={ZOOM_SLIDER_STEP}
+          className="w-20!"
+        />
+        <span className="text-xs font-medium text-muted-foreground tabular-nums w-8 text-right">
+          {displayZoomPercent}%
+        </span>
       </div>
 
       {canOpenColumnSetting && (
