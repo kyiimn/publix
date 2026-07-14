@@ -16,8 +16,8 @@ import { PageTemplateInfoDialog } from '@/components/page-template/page-template
 import { PageTemplateEditor } from '@/components/page-template/page-template-editor';
 import { DEFAULT_COLUMN_SETTING } from '@/components/page-template/column-setting-dialog';
 import type { ColumnSetting } from '@/components/page-template/column-setting-dialog';
-import { DEFAULT_TEXT_STYLE_SETTING } from '@/components/page-template/text-style-dialog';
-import type { TextStyleSetting } from '@/components/page-template/text-style-dialog';
+import { DEFAULT_TEXT_STYLE_SETTING, DEFAULT_PARAGRAPH_STYLE_SETTING } from '@/components/page-template/text-style-dialog';
+import type { TextStyleSetting, ParagraphStyleSetting } from '@/components/page-template/text-style-dialog';
 import type { DocumentData } from 'layout-element/react';
 
 const pageTemplateFormSchema = z.object({
@@ -62,6 +62,7 @@ export function PageTemplateForm({
   const [infoDialogOpen, setInfoDialogOpen] = React.useState(false);
   const [columnSetting, setColumnSetting] = React.useState<ColumnSetting>(DEFAULT_COLUMN_SETTING);
   const [textStyle, setTextStyle] = React.useState<TextStyleSetting>(DEFAULT_TEXT_STYLE_SETTING);
+  const [paragraphStyle, setParagraphStyle] = React.useState<ParagraphStyleSetting>(DEFAULT_PARAGRAPH_STYLE_SETTING);
 
   React.useEffect(() => {
     if (selectedUid === null) {
@@ -128,11 +129,11 @@ export function PageTemplateForm({
       paddingRight: selectedPageStruct.paddingRight,
       columns,
       gap: columnSetting.gap,
-      paragraphStyle: {},
+      paragraphStyle,
       textStyle,
       children: [],
     };
-  }, [selectedPageStruct, columnSetting, textStyle]);
+  }, [selectedPageStruct, columnSetting, textStyle, paragraphStyle]);
 
   const handleSubmit = React.useCallback(
     async (event?: React.FormEvent): Promise<void> => {
@@ -317,6 +318,8 @@ export function PageTemplateForm({
             onColumnSettingChange={setColumnSetting}
             textStyle={textStyle}
             onTextStyleChange={setTextStyle}
+            paragraphStyle={paragraphStyle}
+            onParagraphStyleChange={setParagraphStyle}
             paddingTop={selectedPageStruct?.paddingTop}
             paddingBottom={selectedPageStruct?.paddingBottom}
             paddingLeft={selectedPageStruct?.paddingLeft}

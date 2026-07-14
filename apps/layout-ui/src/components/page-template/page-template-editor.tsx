@@ -19,8 +19,9 @@ import type { ColumnSetting } from '@/components/page-template/column-setting-di
 import {
   TextStyleDialog,
   DEFAULT_TEXT_STYLE_SETTING,
+  DEFAULT_PARAGRAPH_STYLE_SETTING,
 } from '@/components/page-template/text-style-dialog';
-import type { TextStyleSetting } from '@/components/page-template/text-style-dialog';
+import type { TextStyleSetting, ParagraphStyleSetting } from '@/components/page-template/text-style-dialog';
 
 const INITIAL_CONTAINER_SIZE = { width: 0, height: 0 };
 const PADDING = 32;
@@ -57,6 +58,10 @@ type PageTemplateEditorProps = {
   textStyle: TextStyleSetting;
   /** 글자 스타일 변경 콜백 */
   onTextStyleChange: (style: TextStyleSetting) => void;
+  /** 현재 문단 스타일 설정 */
+  paragraphStyle: ParagraphStyleSetting;
+  /** 문단 스타일 변경 콜백 */
+  onParagraphStyleChange: (style: ParagraphStyleSetting) => void;
   /** 지면구조 상단 패딩 (mm) */
   paddingTop?: number | undefined;
   /** 지면구조 하단 패딩 (mm) */
@@ -77,6 +82,8 @@ export function PageTemplateEditor({
   onColumnSettingChange,
   textStyle,
   onTextStyleChange,
+  paragraphStyle,
+  onParagraphStyleChange,
   paddingTop = 0,
   paddingBottom = 0,
   paddingLeft = 0,
@@ -235,18 +242,10 @@ export function PageTemplateEditor({
         <TextStyleDialog
           open={textStyleOpen}
           onOpenChange={setTextStyleOpen}
-          setting={textStyle}
-          onConfirm={(style) => {
-            onTextStyleChange(style);
-            setTextStyleOpen(false);
-          }}
-          pageWidth={width!}
-          pageHeight={height!}
-          paddingTop={paddingTop}
-          paddingBottom={paddingBottom}
-          paddingLeft={paddingLeft}
-          paddingRight={paddingRight}
-          columnSetting={columnSetting}
+          textStyle={textStyle}
+          onTextStyleChange={onTextStyleChange}
+          paragraphStyle={paragraphStyle}
+          onParagraphStyleChange={onParagraphStyleChange}
         />
       )}
     </div>
