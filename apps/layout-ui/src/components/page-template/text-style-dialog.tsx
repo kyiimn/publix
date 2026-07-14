@@ -46,32 +46,30 @@ import type { TextStyle } from 'layout-element/react';
 import type { ParagraphStyle } from 'layout-element/react';
 import type { TextAlign, VerticalAlign } from 'layout-element/react';
 
-export type TextStyleSetting = TextStyle;
-export type ParagraphStyleSetting = ParagraphStyle;
+export type TextStyleSetting = Required<TextStyle>;
+export type ParagraphStyleSetting = Required<ParagraphStyle>;
 
 export const DEFAULT_TEXT_STYLE_SETTING: TextStyleSetting = {
+  fontFamily: '',
+  color: '',
   fontSize: 4,
   fontWeight: 400,
   fontStyle: 'normal',
-  letterSpacing: 0,
-  widthRatio: 100,
-  spaceRatio: 15,
+  letterSpacing: -0.1,
+  widthRatio: 0.8,
+  spaceRatio: 0.25,
 };
 
 export const DEFAULT_PARAGRAPH_STYLE_SETTING: ParagraphStyleSetting = {
-  lineGap: 100,
+  lineGap: 1.25,
   textAlign: 'justify',
   verticalAlign: 'top',
 };
 
-const MM_TO_PX = 3.7795275591;
-const PREVIEW_WIDTH = 400;
-const PREVIEW_HEIGHT = 500;
-const PREVIEW_PADDING = 16;
 const PREVIEW_PAGE_WIDTH = 60;
 const PREVIEW_PAGE_HEIGHT = 120;
 
-const PREVIEW_TEXT = '가나다라마바사아자차카타파하\n이것은 글자 스타일 미리보기입니다.\nABCDEFGHIJKLMNOPQRSTUVWXYZ\n0123456789';
+const PREVIEW_TEXT = '과실이 대중을 오직 황금시대다. 뜨고. 굳세게 대한 그들의 불어 그와 오직 봄바람이다. 가치를 그림자는 그들의 이상을 풍부하게 할지라도 바이며, 실현에 황금시대를 할지니. 인생에 노년에게서 구하기 칼이다. 용기가 곧 주며. 것이다.\n관현악이며, 방황하였으며. 날카로우나 없는 그러므로 봄바람이다. 것이다. 곧 너의 가지에 넣는 품에 튼튼하며. 타오르고 미묘한 새 불어 것이다. 굳세게 부패뿐이다, 미인을 같은 역사를 속에 있는 듣는다.\n가치를 인간은 풀이 이상 하여도 없으면. 스며들어 이상 인간의 되는 크고 그것은 관현악이며, 피에 때까지 위하여서. 따뜻한 생생하며, 가진 끝까지 품고 만천하의 천지는 생생하며. 구하지 같은 노년에게서 열락의 이상의 있으며, 인간이 것이다. 품고 꽃이 수 싹이 이상이 쓸쓸하랴? 가치를 가치를 황금시대를 꾸며 작고 웅대한 것이다.';
 
 const FONT_WEIGHT_OPTIONS = [
   { value: '100', label: '100 (Thin)' },
@@ -120,19 +118,19 @@ export function TextStyleDialog({
   const [colorOptions, setColorOptions] = React.useState<{ name: string; cyan: number; magenta: number; yellow: number; black: number }[]>([]);
 
   // --- TextStyle state ---
-  const [fontFamily, setFontFamily] = React.useState(textStyleProp.fontFamily ?? '');
-  const [fontWeight, setFontWeight] = React.useState<number>(textStyleProp.fontWeight ?? 400);
-  const [fontSize, setFontSize] = React.useState<number>(textStyleProp.fontSize ?? 4);
-  const [fontStyle, setFontStyle] = React.useState<string>(textStyleProp.fontStyle ?? 'normal');
-  const [color, setColor] = React.useState(textStyleProp.color ?? '');
-  const [letterSpacing, setLetterSpacing] = React.useState<number>(textStyleProp.letterSpacing ?? 0);
-  const [widthRatio, setWidthRatio] = React.useState<number>(textStyleProp.widthRatio ?? 100);
-  const [spaceRatio, setSpaceRatio] = React.useState<number>(textStyleProp.spaceRatio ?? 15);
+  const [fontFamily, setFontFamily] = React.useState(textStyleProp.fontFamily ?? DEFAULT_TEXT_STYLE_SETTING.fontFamily);
+  const [fontWeight, setFontWeight] = React.useState<number>(textStyleProp.fontWeight ?? DEFAULT_TEXT_STYLE_SETTING.fontWeight);
+  const [fontSize, setFontSize] = React.useState<number>(textStyleProp.fontSize ?? DEFAULT_TEXT_STYLE_SETTING.fontSize);
+  const [fontStyle, setFontStyle] = React.useState<string>(textStyleProp.fontStyle ?? DEFAULT_TEXT_STYLE_SETTING.fontStyle);
+  const [color, setColor] = React.useState(textStyleProp.color ?? DEFAULT_TEXT_STYLE_SETTING.color);
+  const [letterSpacing, setLetterSpacing] = React.useState<number>((textStyleProp.letterSpacing ?? DEFAULT_TEXT_STYLE_SETTING.letterSpacing) * 100);
+  const [widthRatio, setWidthRatio] = React.useState<number>((textStyleProp.widthRatio ?? DEFAULT_TEXT_STYLE_SETTING.widthRatio) * 100);
+  const [spaceRatio, setSpaceRatio] = React.useState<number>((textStyleProp.spaceRatio ?? DEFAULT_TEXT_STYLE_SETTING.spaceRatio) * 100);
 
   // --- ParagraphStyle state ---
-  const [lineGap, setLineGap] = React.useState<number>(paragraphStyleProp.lineGap ?? 100);
-  const [textAlign, setTextAlign] = React.useState<TextAlign>(paragraphStyleProp.textAlign ?? 'justify');
-  const [verticalAlign, setVerticalAlign] = React.useState<VerticalAlign>(paragraphStyleProp.verticalAlign ?? 'top');
+  const [lineGap, setLineGap] = React.useState<number>((paragraphStyleProp.lineGap ?? DEFAULT_PARAGRAPH_STYLE_SETTING.lineGap) * 100);
+  const [textAlign, setTextAlign] = React.useState<TextAlign>(paragraphStyleProp.textAlign ?? DEFAULT_PARAGRAPH_STYLE_SETTING.textAlign);
+  const [verticalAlign, setVerticalAlign] = React.useState<VerticalAlign>(paragraphStyleProp.verticalAlign ?? DEFAULT_PARAGRAPH_STYLE_SETTING.verticalAlign);
 
   // Fetch font & color options when dialog opens
   React.useEffect(() => {
@@ -166,18 +164,18 @@ export function TextStyleDialog({
   // Sync from parent when dialog opens
   React.useEffect(() => {
     if (open) {
-      setFontFamily(textStyleProp.fontFamily ?? '');
-      setFontWeight(textStyleProp.fontWeight ?? 400);
-      setFontSize(textStyleProp.fontSize ?? 4);
-      setFontStyle(textStyleProp.fontStyle ?? 'normal');
-      setColor(textStyleProp.color ?? '');
-      setLetterSpacing(textStyleProp.letterSpacing ?? 0);
-      setWidthRatio(textStyleProp.widthRatio ?? 100);
-      setSpaceRatio(textStyleProp.spaceRatio ?? 15);
+      setFontFamily(textStyleProp.fontFamily ?? DEFAULT_TEXT_STYLE_SETTING.fontFamily);
+      setFontWeight(textStyleProp.fontWeight ?? DEFAULT_TEXT_STYLE_SETTING.fontWeight);
+      setFontSize(textStyleProp.fontSize ?? DEFAULT_TEXT_STYLE_SETTING.fontSize);
+      setFontStyle(textStyleProp.fontStyle ?? DEFAULT_TEXT_STYLE_SETTING.fontStyle);
+      setColor(textStyleProp.color ?? DEFAULT_TEXT_STYLE_SETTING.color);
+      setLetterSpacing((textStyleProp.letterSpacing ?? DEFAULT_TEXT_STYLE_SETTING.letterSpacing) * 100);
+      setWidthRatio((textStyleProp.widthRatio ?? DEFAULT_TEXT_STYLE_SETTING.widthRatio) * 100);
+      setSpaceRatio((textStyleProp.spaceRatio ?? DEFAULT_TEXT_STYLE_SETTING.spaceRatio) * 100);
 
-      setLineGap(paragraphStyleProp.lineGap ?? 100);
-      setTextAlign(paragraphStyleProp.textAlign ?? 'justify');
-      setVerticalAlign(paragraphStyleProp.verticalAlign ?? 'top');
+      setLineGap((paragraphStyleProp.lineGap ?? DEFAULT_PARAGRAPH_STYLE_SETTING.lineGap) * 100);
+      setTextAlign(paragraphStyleProp.textAlign ?? DEFAULT_PARAGRAPH_STYLE_SETTING.textAlign);
+      setVerticalAlign(paragraphStyleProp.verticalAlign ?? DEFAULT_PARAGRAPH_STYLE_SETTING.verticalAlign);
     }
   }, [
     open,
@@ -205,47 +203,43 @@ export function TextStyleDialog({
       verticalAlign,
     };
 
-    const paragraph: ParagraphData = {
-      type: 'paragraph',
-      content: PREVIEW_TEXT,
-      paragraphStyle: paragraphStyleValue,
-      textStyle: textStyleValue,
-    };
-
-    const box: BoxData = {
-      type: 'box',
-      left: 0,
-      top: 0,
-      width: 1,
-      height: 1,
-      children: [paragraph],
-    };
-
     return {
       width: PREVIEW_PAGE_WIDTH,
       height: PREVIEW_PAGE_HEIGHT,
-      paddingTop: 0,
-      paddingBottom: 0,
-      paddingLeft: 0,
-      paddingRight: 0,
+      paddingTop: 2,
+      paddingBottom: 2,
+      paddingLeft: 2,
+      paddingRight: 2,
       columns: 1,
       gap: 0,
       paragraphStyle: paragraphStyleValue,
       textStyle: textStyleValue,
-      children: [box],
+      children: [{
+        type: 'box',
+        left: 0,
+        top: 0,
+        width: 1,
+        height: 100,
+        children: [{
+          type: 'paragraph',
+          content: PREVIEW_TEXT,
+          paragraphStyle: paragraphStyleValue,
+          textStyle: textStyleValue,
+        }],
+      }],
     };
   }, [fontFamily, fontWeight, fontSize, fontStyle, color, letterSpacing, widthRatio, spaceRatio, lineGap, textAlign, verticalAlign]);
 
   const handleConfirm = React.useCallback(() => {
     const textStyleResult: TextStyleSetting = {
-      ...(fontFamily !== '' && { fontFamily }),
+      fontFamily,
       fontSize,
       fontWeight,
       fontStyle: fontStyle as 'normal' | 'italic',
       letterSpacing: letterSpacing / 100,
       widthRatio: widthRatio / 100,
       spaceRatio: spaceRatio / 100,
-      ...(color !== '' && { color }),
+      color,
     };
     onTextStyleChange(textStyleResult);
 
@@ -259,19 +253,9 @@ export function TextStyleDialog({
     onOpenChange(false);
   }, [fontFamily, fontWeight, fontSize, fontStyle, color, letterSpacing, widthRatio, spaceRatio, lineGap, textAlign, verticalAlign, onTextStyleChange, onParagraphStyleChange, onOpenChange]);
 
-  const previewScale = React.useMemo(() => {
-    const maxW = PREVIEW_WIDTH - PREVIEW_PADDING * 2;
-    const maxH = PREVIEW_HEIGHT - PREVIEW_PADDING * 2;
-    const docPxW = PREVIEW_PAGE_WIDTH * MM_TO_PX;
-    const docPxH = PREVIEW_PAGE_HEIGHT * MM_TO_PX;
-    const scaleX = maxW / docPxW;
-    const scaleY = maxH / docPxH;
-    return Math.max(0.05, Math.min(scaleX, scaleY));
-  }, []);
-
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="sm:max-w-3xl">
+      <DialogContent className="sm:max-w-2xl">
         <DialogHeader>
           <DialogTitle>글자 스타일</DialogTitle>
           <DialogDescription>
@@ -474,34 +458,18 @@ export function TextStyleDialog({
           {/* Right: live preview */}
           <div className="flex flex-col gap-2">
             <div
-              className="flex-1 rounded border bg-muted/50 p-3 flex items-center justify-center"
-              style={{ minHeight: `${PREVIEW_HEIGHT}px` }}
+              className="flex-1 rounded border bg-muted/50 p-3 flex items-center justify-center overflow-auto"
             >
               {previewDocumentData ? (
                 <div
-                  className="flex items-center justify-center"
-                  style={{ width: `${PREVIEW_WIDTH}px`, height: `${PREVIEW_HEIGHT}px` }}
+                  style={{
+                    boxShadow: '0 0 1px #000000, 4px 4px 24px #00000040',
+                    width: `${PREVIEW_PAGE_WIDTH}mm`,
+                    height: `${PREVIEW_PAGE_HEIGHT}mm`,
+                    overflow: 'hidden',
+                  }}
                 >
-                  <div
-                    style={{
-                      boxShadow: '0 0 1px #000000, 4px 4px 24px #00000040',
-                      width: `${PREVIEW_PAGE_WIDTH * previewScale}mm`,
-                      height: `${PREVIEW_PAGE_HEIGHT * previewScale}mm`,
-                      overflow: 'hidden',
-                    }}
-                  >
-                    <div
-                      className="overflow-hidden"
-                      style={{
-                        width: `${PREVIEW_PAGE_WIDTH}mm`,
-                        height: `${PREVIEW_PAGE_HEIGHT}mm`,
-                        transform: `scale(${previewScale})`,
-                        transformOrigin: 'top left',
-                      }}
-                    >
-                      <LayoutDocument data={previewDocumentData} />
-                    </div>
-                  </div>
+                  <LayoutDocument data={previewDocumentData} />
                 </div>
               ) : (
                 <span className="text-sm text-muted-foreground">글자 스타일을 설정하세요</span>

@@ -103,7 +103,7 @@ export const AppShell = ({
         <SidebarUserNav />
         <SidebarRail />
       </Sidebar>
-      <SidebarInset>
+      <SidebarInset className="overflow-x-hidden">
         <main className="flex-1 overflow-hidden min-h-0">
           <div className="flex h-full flex-col overflow-auto p-4">
             {children}

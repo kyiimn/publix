@@ -1,9 +1,9 @@
 /**
  * Custom loader registration for layout-element's FontLoader and ColorRegistry.
  *
- * Replaces the default `fetch('fonts.json')` / `fetch('color.json')` with
- * API calls to `/code/font-info` and `/code/color-info`, then transforms
- * the API response shapes into the types that layout-element expects.
+ * Font binaries are fetched with authentication via `fetchBlob` and converted
+ * to `base64Data`, so `FontFace` uses `data:` URIs instead of making direct
+ * URL requests that would fail with 401 on protected storage endpoints.
  *
  * Call `registerLayoutLoaders()` once at app startup, before any
  * `FontLoader.getInstance().init()` or `ColorRegistry.getInstance().init()`.
@@ -14,33 +14,31 @@
 import { FontLoader, ColorRegistry } from 'layout-element';
 import type { Font, CMYKColorSet } from 'layout-element';
 import type { FontInfoListResponse, ColorInfoListResponse } from '@paper-gen/dto';
-import { fetchApi } from '@/lib/api';
+import { fetchApi, fetchBlob, arrayBufferToBase64 } from '@/lib/api';
 
-/** Lazily read so vi.stubEnv can override at test time. */
 const getApiOrigin = (): string => process.env.VITE_API_ORIGIN ?? '';
 
-/**
- * Transform API `FontInfoResponse[]` into layout-element's `Font[]`.
- *
- * Each font info record maps to a `Font` whose `ttfFilename` points to
- * the storage endpoint that serves the raw TTF file.
- *
- * @param items - Font info items from `/code/font-info`
- * @returns Array of `Font` objects for `FontLoader`
- *
- * @example
- * ```ts
- * const fonts = toFonts(fontInfoItems);
- * // [{ family: "Noto Sans KR", weight: 400, style: "normal", ttfFilename: "/storage/font/abc123" }]
- * ```
- */
-const toFonts = (items: FontInfoListResponse['items']): Font[] =>
-  items.map((f) => ({
-    family: f.name,
-    weight: 400,
-    style: 'normal' as const,
-    ttfFilename: `${getApiOrigin()}/storage/font/${f.uid}`,
-  }));
+const fetchFontBase64 = async (uid: string): Promise<string> => {
+  const buffer = await fetchBlob(`/storage/font/${uid}`);
+  return arrayBufferToBase64(buffer);
+};
+
+const toFonts = async (items: FontInfoListResponse['items']): Promise<Font[]> => {
+  const origin = getApiOrigin();
+
+  return Promise.all(
+    items.map(async (f): Promise<Font> => {
+      const base64Data = await fetchFontBase64(f.uid);
+      return {
+        family: f.name,
+        weight: 400,
+        style: 'normal' as const,
+        ttfFilename: `${origin}/storage/font/${f.uid}`,
+        base64Data,
+      };
+    }),
+  );
+};
 
 /**
  * Transform API `ColorInfoResponse[]` into layout-element's `CMYKColorSet`.

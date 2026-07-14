@@ -312,6 +312,64 @@ export const fetchApi = async <T>(
   return body as T;
 };
 
+export const fetchBlob = async (endpoint: string): Promise<ArrayBuffer> => {
+  const url = `${getApiOrigin()}${endpoint}`;
+
+  const accessToken = accessTokenGetter?.();
+  const headers: Record<string, string> = {
+    ...(accessToken ? { Authorization: `Bearer ${accessToken}` } : {}),
+  };
+
+  const mergedOptions: RequestInit = {
+    headers,
+    credentials: 'include',
+  };
+
+  const response = await fetch(url, mergedOptions);
+
+  if (response.status === 401 && !_retriedRequests.has(mergedOptions)) {
+    _retriedRequests.add(mergedOptions);
+
+    try {
+      const newAccessToken = await refreshAccessToken();
+      const retryHeaders: Record<string, string> = {
+        Authorization: `Bearer ${newAccessToken}`,
+      };
+
+      const retryResponse = await fetch(url, {
+        headers: retryHeaders,
+        credentials: 'include',
+      });
+
+      if (!retryResponse.ok) {
+        const retryText = await retryResponse.text().catch(() => '');
+        throw parseErrorResponse(retryResponse.status, retryText);
+      }
+
+      return retryResponse.arrayBuffer();
+    } catch (err) {
+      if (err instanceof ApiError) throw err;
+      throw new ApiError(401, 'Authentication failed');
+    }
+  }
+
+  if (!response.ok) {
+    const text = await response.text().catch(() => '');
+    throw parseErrorResponse(response.status, text);
+  }
+
+  return response.arrayBuffer();
+};
+
+export const arrayBufferToBase64 = (buffer: ArrayBuffer): string => {
+  const uint8Array = new Uint8Array(buffer);
+  let binary = '';
+  for (let i = 0; i < uint8Array.length; i++) {
+    binary += String.fromCharCode(uint8Array[i]!);
+  }
+  return btoa(binary);
+};
+
 type ErrorEnvelope = { ok?: boolean; message?: string; code?: string; errors?: Record<string, string[]> };
 
 const parseErrorResponse = (status: number, text: string): ApiError => {
