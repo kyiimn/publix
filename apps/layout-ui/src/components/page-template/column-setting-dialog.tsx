@@ -264,37 +264,16 @@ export function ColumnSettingDialog({
               <div className="grid grid-cols-2 gap-4">
                 <div className="grid gap-2">
                   <Label htmlFor="column-count">단 수</Label>
-                  <div className="flex items-center gap-2">
-                    <Button
-                      type="button"
-                      variant="outline"
-                      size="icon-sm"
-                      onClick={() => handleColumnCountChange(columnCount - 1)}
-                      disabled={columnCount <= MIN_COLUMNS}
-                      aria-label="단 수 감소"
-                    >
-                      −
-                    </Button>
-                    <Input
-                      id="column-count"
-                      type="number"
-                      min={MIN_COLUMNS}
-                      max={MAX_COLUMNS}
-                      value={columnCount}
-                      readOnly
-                      className="w-14 text-center [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
-                    />
-                    <Button
-                      type="button"
-                      variant="outline"
-                      size="icon-sm"
-                      onClick={() => handleColumnCountChange(columnCount + 1)}
-                      disabled={columnCount >= MAX_COLUMNS}
-                      aria-label="단 수 증가"
-                    >
-                      +
-                    </Button>
-                  </div>
+                  <UnitInput
+                    id="column-count"
+                    value={columnCount}
+                    onChange={(e) => handleColumnCountChange(Number(e.target.value))}
+                    unit=""
+                    step={1}
+                    min={MIN_COLUMNS}
+                    max={MAX_COLUMNS}
+                    showStepButtons
+                  />
                 </div>
                 <div className="grid gap-2">
                   <Label htmlFor="column-gap">단 간격</Label>

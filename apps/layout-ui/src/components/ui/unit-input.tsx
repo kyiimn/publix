@@ -39,8 +39,8 @@ import {
 type UnitInputProps = {
   value: number;
   onChange: React.ChangeEventHandler<HTMLInputElement>;
-  /** 단위 접미사 텍스트 (예: "mm", "%", "em") */
-  unit: string;
+  /** 단위 접미사 텍스트 (예: "mm", "%", "em"). 빈 문자열이면 접미사 미표시 */
+  unit?: string;
   /** ±버튼의 증/감량 */
   step?: number;
   /** 최솟값 */
@@ -60,7 +60,7 @@ type UnitInputProps = {
 function UnitInput({
   value,
   onChange,
-  unit,
+  unit = '',
   step = 1,
   min,
   max,
@@ -116,9 +116,11 @@ function UnitInput({
         disabled={disabled}
         className="[appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
       />
-      <InputGroupAddon align="inline-end">
-        <InputGroupText>{unit}</InputGroupText>
-      </InputGroupAddon>
+      {unit !== '' && (
+        <InputGroupAddon align="inline-end">
+          <InputGroupText>{unit}</InputGroupText>
+        </InputGroupAddon>
+      )}
       {showStepButtons && (
         <InputGroupAddon align="inline-end">
           <InputGroupButton
