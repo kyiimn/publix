@@ -67,7 +67,7 @@ Type-check and test: run autonomously after implementation. Build/deploy: requir
 
 ## FILE REFERENCES
 
-Load `RULES.md` before running `/start-work`. Never start without it.
+Load `RULES.md` before starting **any** work — coding, refactoring, debugging, planning, reviewing, or running `/start-work`. Never skip this step.
 
 ```
 @AGENTS.md   # this file
