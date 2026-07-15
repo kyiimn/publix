@@ -12,7 +12,8 @@ import {
   SelectValue,
 } from '@/components/ui/select';
 import { Label } from '@/components/ui/label';
-import { PageTemplateInfoDialog } from '@/components/page-template/page-template-info-dialog';
+import { Input } from '@/components/ui/input';
+import { Textarea } from '@/components/ui/textarea';
 import { PageTemplateEditor } from '@/components/page-template/page-template-editor';
 import { DEFAULT_COLUMN_SETTING } from '@/components/editor/column-setting-dialog';
 import type { ColumnSetting } from '@/components/editor/column-setting-dialog';
@@ -59,7 +60,6 @@ export function PageTemplateForm({
   const [submitting, setSubmitting] = React.useState(false);
   const [deleteConfirm, setDeleteConfirm] = React.useState(false);
   const [loadingTemplate, setLoadingTemplate] = React.useState(false);
-  const [infoDialogOpen, setInfoDialogOpen] = React.useState(false);
   const [columnSetting, setColumnSetting] = React.useState<ColumnSetting>(DEFAULT_COLUMN_SETTING);
   const [textStyle, setTextStyle] = React.useState<TextStyleSetting>(DEFAULT_TEXT_STYLE_SETTING);
   const [paragraphStyle, setParagraphStyle] = React.useState<ParagraphStyleSetting>(DEFAULT_PARAGRAPH_STYLE_SETTING);
@@ -174,9 +174,6 @@ export function PageTemplateForm({
       if (!result.success) {
         const errors = result.error.flatten().fieldErrors as Record<string, string[]>;
         setFieldErrors(errors);
-        if (errors.title !== undefined && errors.title.length > 0) {
-          setInfoDialogOpen(true);
-        }
         return;
       }
 
@@ -199,7 +196,6 @@ export function PageTemplateForm({
             body: JSON.stringify(result.data),
           });
         }
-        setInfoDialogOpen(false);
         await onSaved();
       } catch (err) {
         const message =
@@ -245,6 +241,7 @@ export function PageTemplateForm({
 
   return (
     <div className="flex flex-col gap-4 w-full flex-1 min-h-0">
+      {/* Top bar — title + error, full width */}
       <div className="flex items-center justify-between">
         <h2 className="text-lg font-semibold">
           {selectedUid ? '템플릿 수정' : '템플릿 추가'}
@@ -257,13 +254,19 @@ export function PageTemplateForm({
         </div>
       )}
 
+      {/* Middle — left form panel + right editor, fills remaining space */}
       {loadingTemplate ? (
         <div className="flex flex-1 items-center justify-center text-muted-foreground">
           불러오는 중...
         </div>
       ) : (
-        <form id="page-template-form" onSubmit={handleSubmit} className="flex flex-col gap-4 flex-1 min-h-0">
-          <div className="grid grid-cols-2 gap-4">
+        <div className="flex flex-row gap-4 flex-1 min-h-0">
+          {/* Left panel — form fields only */}
+          <form
+            id="page-template-form"
+            onSubmit={handleSubmit}
+            className="flex flex-col gap-4 w-72 shrink-0 overflow-y-auto"
+          >
             <div className="grid gap-2">
               <Label htmlFor="mediaUid">
                 매체 <span className="text-destructive">*</span>
@@ -328,8 +331,40 @@ export function PageTemplateForm({
                 <p className="text-sm text-destructive">{fieldErrors.pageStructUid.join(', ')}</p>
               )}
             </div>
-          </div>
 
+            <div className="grid gap-2">
+              <Label htmlFor="title">
+                이름 <span className="text-destructive">*</span>
+              </Label>
+              <Input
+                id="title"
+                value={formTitle}
+                onChange={(e) => setFormTitle(e.target.value)}
+                placeholder="템플릿 이름을 입력하세요"
+                aria-invalid={fieldErrors.title !== undefined ? 'true' : 'false'}
+              />
+              {fieldErrors.title && (
+                <p className="text-sm text-destructive">{fieldErrors.title.join(', ')}</p>
+              )}
+            </div>
+
+            <div className="grid gap-2">
+              <Label htmlFor="description">설명</Label>
+              <Textarea
+                id="description"
+                value={formDescription}
+                onChange={(e) => setFormDescription(e.target.value)}
+                placeholder="설명을 입력하세요"
+                rows={3}
+                aria-invalid={fieldErrors.description !== undefined ? 'true' : 'false'}
+              />
+              {fieldErrors.description && (
+                <p className="text-sm text-destructive">{fieldErrors.description.join(', ')}</p>
+              )}
+            </div>
+          </form>
+
+          {/* Right panel — editor fills remaining space */}
           <PageTemplateEditor
             documentData={documentData}
             width={selectedPageStruct?.width}
@@ -344,51 +379,38 @@ export function PageTemplateForm({
             paddingBottom={selectedPageStruct?.paddingBottom}
             paddingLeft={selectedPageStruct?.paddingLeft}
             paddingRight={selectedPageStruct?.paddingRight}
+            className="flex-1"
           />
-
-          <div className="flex items-center gap-2 pt-2">
-            {selectedUid && (
-              <Button
-                type="button"
-                variant={deleteConfirm ? 'destructive' : 'outline'}
-                onClick={() => {
-                  if (deleteConfirm) {
-                    void handleDelete();
-                  } else {
-                    setDeleteConfirm(true);
-                  }
-                }}
-                disabled={submitting}
-              >
-                {deleteConfirm ? '확인?' : '삭제'}
-              </Button>
-            )}
-            <Button type="button" variant="outline" onClick={() => setInfoDialogOpen(true)} disabled={submitting}>
-              정보
-            </Button>
-            <Button type="button" variant="outline" onClick={cancelEdit} disabled={submitting} className="ml-auto">
-              취소
-            </Button>
-            <Button type="submit" form="page-template-form" disabled={submitting}>
-              {submitting ? '저장 중...' : '저장'}
-            </Button>
-          </div>
-        </form>
+        </div>
       )}
 
-      <PageTemplateInfoDialog
-        open={infoDialogOpen}
-        onOpenChange={setInfoDialogOpen}
-        uid={selectedUid}
-        title={formTitle}
-        onTitleChange={setFormTitle}
-        description={formDescription}
-        onDescriptionChange={setFormDescription}
-        fieldErrors={fieldErrors}
-        submitting={submitting}
-        canSave
-        onSave={handleSubmit}
-      />
+      {/* Bottom bar — action buttons, full width */}
+      {!loadingTemplate && (
+        <div className="flex items-center gap-2 pt-2">
+          {selectedUid && (
+            <Button
+              type="button"
+              variant={deleteConfirm ? 'destructive' : 'outline'}
+              onClick={() => {
+                if (deleteConfirm) {
+                  void handleDelete();
+                } else {
+                  setDeleteConfirm(true);
+                }
+              }}
+              disabled={submitting}
+            >
+              {deleteConfirm ? '확인?' : '삭제'}
+            </Button>
+          )}
+          <Button type="button" variant="outline" onClick={cancelEdit} disabled={submitting} className="ml-auto">
+            취소
+          </Button>
+          <Button type="submit" form="page-template-form" disabled={submitting}>
+            {submitting ? '저장 중...' : '저장'}
+          </Button>
+        </div>
+      )}
     </div>
   );
 }
