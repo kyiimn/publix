@@ -74,6 +74,8 @@ export class PageStructService {
       ...(dto.paddingRight !== undefined && { paddingRight: dto.paddingRight }),
       ...(dto.height !== undefined && { height: dto.height }),
       ...(dto.width !== undefined && { width: dto.width }),
+      ...(dto.columns !== undefined && { columns: dto.columns }),
+      ...(dto.gap !== undefined && { gap: dto.gap }),
       ...(dto.isUse !== undefined && { isUse: dto.isUse }),
       ...(dto.sort !== undefined && { sort: dto.sort }),
     };

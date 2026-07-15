@@ -17,6 +17,8 @@ export type PageStructResponse = {
   paddingRight: number;
   height: number;
   width: number;
+  columns: number[];
+  gap: number;
   sort: number;
   isUse: boolean;
 };

@@ -1,8 +1,6 @@
 import * as React from 'react';
 import { z } from 'zod';
 import type { AdResponse, MediaResponse } from '@paper-gen/dto';
-import { adPositionSchema, adPositionValues, adPositionLabels, type AdPosition } from '@paper-gen/dto';
-import { AdPositionVisualizer } from '@/components/ui/ad-position-visualizer';
 import {
   AlertDialog,
   AlertDialogAction,
@@ -40,7 +38,6 @@ const adFormSchema = z.object({
   description: z.string().max(4096, '설명은 4096자 이하여야 합니다').optional().default(''),
   height: z.number().int().positive('1 이상의 정수를 입력하세요'),
   width: z.number().int().positive('1 이상의 정수를 입력하세요'),
-  position: adPositionSchema,
   sort: z.number().int().min(0, '0 이상의 정수를 입력하세요'),
   isUse: z.boolean(),
 });
@@ -78,7 +75,6 @@ export function AdDialog({
     description: '',
     height: 1,
     width: 1,
-    position: 'LEFT_BOTTOM',
     sort: 0,
     isUse: true,
   });
@@ -118,7 +114,6 @@ export function AdDialog({
             description: fresh.description ?? '',
             height: fresh.height,
             width: fresh.width,
-            position: fresh.position,
             sort: fresh.sort,
             isUse: fresh.isUse,
           });
@@ -136,7 +131,6 @@ export function AdDialog({
         description: '',
         height: 1,
         width: 1,
-        position: 'LEFT_BOTTOM',
         sort: 0,
         isUse: true,
       });
@@ -196,7 +190,7 @@ export function AdDialog({
           onOpenChange(v);
         }
       }} disablePointerDismissal>
-        <DialogContent className="sm:max-w-2xl" disablePointerDismissal showCloseButton={false}>
+        <DialogContent className="sm:max-w-xl" disablePointerDismissal showCloseButton={false}>
           <DialogHeader>
             <DialogTitle>{isEdit ? '광고규격 수정' : '광고규격 추가'}</DialogTitle>
             <DialogDescription>
@@ -211,8 +205,8 @@ export function AdDialog({
           {loading ? (
             <div className="flex items-center justify-center py-8 text-muted-foreground">불러오는 중...</div>
           ) : (
-            <div className="flex gap-6">
-              <form id="ad-form" onSubmit={handleSubmit} className="flex flex-1 flex-col gap-4 py-2">
+            <div className="flex flex-col gap-4 py-2">
+              <form id="ad-form" onSubmit={handleSubmit} className="flex flex-col gap-4">
                 {isEdit && ad && (
                   <div className="grid gap-2">
                     <Label htmlFor="uid">UID</Label>
@@ -296,29 +290,6 @@ export function AdDialog({
                   </div>
                 </div>
                 <div className="grid gap-2">
-                  <Label htmlFor="position">위치 <span className="text-destructive">*</span></Label>
-                  <Select
-                    value={form.position}
-                    onValueChange={(val) => setForm((prev) => ({ ...prev, position: val as AdPosition }))}
-                  >
-                    <SelectTrigger id="position" className="w-full">
-                      <SelectValue placeholder="위치를 선택하세요">
-                        {form.position ? adPositionLabels[form.position] : '위치를 선택하세요'}
-                      </SelectValue>
-                    </SelectTrigger>
-                    <SelectContent>
-                      {adPositionValues.map((pos) => (
-                        <SelectItem key={pos} value={pos}>
-                          {adPositionLabels[pos]}
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
-                  {fieldErrors.position && (
-                    <p className="text-sm text-destructive">{fieldErrors.position.join(', ')}</p>
-                  )}
-                </div>
-                <div className="grid gap-2">
                   <Label htmlFor="sort">정렬 순서</Label>
                   <Input
                     id="sort"
@@ -343,9 +314,6 @@ export function AdDialog({
                   <Label htmlFor="isUse">사용 여부</Label>
                 </div>
               </form>
-              <div className="flex items-start pt-2">
-                <AdPositionVisualizer position={form.position} />
-              </div>
             </div>
           )}
           <DialogFooter>

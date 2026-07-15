@@ -11,10 +11,10 @@ import { ColorRegistry, FontLoader } from 'layout-element';
 import {
   ColumnSettingDialog,
   DEFAULT_COLUMN_SETTING,
-} from '@/components/page-template/column-setting-dialog';
-import type { ColumnSetting } from '@/components/page-template/column-setting-dialog';
-import { TextStyleDialog } from '@/components/page-template/text-style-dialog';
-import type { TextStyleSetting, ParagraphStyleSetting } from '@/components/page-template/text-style-dialog';
+} from '@/components/editor/column-setting-dialog';
+import type { ColumnSetting } from '@/components/editor/column-setting-dialog';
+import { TextStyleDialog } from '@/components/editor/text-style-dialog';
+import type { TextStyleSetting, ParagraphStyleSetting } from '@/components/editor/text-style-dialog';
 
 const INITIAL_CONTAINER_SIZE = { width: 0, height: 0 };
 const PADDING = 32;

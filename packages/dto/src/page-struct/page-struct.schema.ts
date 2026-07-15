@@ -14,6 +14,8 @@ export const createPageStructSchema = z.object({
   paddingRight: z.number().int().min(0),
   height: z.number().int().positive(),
   width: z.number().int().positive(),
+  columns: z.array(z.number()).min(1).default([1]),
+  gap: z.number().min(0).default(0),
   sort: z.number().int().default(0),
   isUse: z.boolean().default(true),
 });
@@ -29,6 +31,8 @@ export const updatePageStructSchema = z.object({
   paddingRight: z.number().int().min(0).optional(),
   height: z.number().int().positive().optional(),
   width: z.number().int().positive().optional(),
+  columns: z.array(z.number()).min(1).optional(),
+  gap: z.number().min(0).optional(),
   sort: z.number().int().optional(),
   isUse: z.boolean().optional(),
 });

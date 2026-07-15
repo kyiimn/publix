@@ -14,10 +14,10 @@ import {
 import { Label } from '@/components/ui/label';
 import { PageTemplateInfoDialog } from '@/components/page-template/page-template-info-dialog';
 import { PageTemplateEditor } from '@/components/page-template/page-template-editor';
-import { DEFAULT_COLUMN_SETTING } from '@/components/page-template/column-setting-dialog';
-import type { ColumnSetting } from '@/components/page-template/column-setting-dialog';
-import { DEFAULT_TEXT_STYLE_SETTING, DEFAULT_PARAGRAPH_STYLE_SETTING } from '@/components/page-template/text-style-dialog';
-import type { TextStyleSetting, ParagraphStyleSetting } from '@/components/page-template/text-style-dialog';
+import { DEFAULT_COLUMN_SETTING } from '@/components/editor/column-setting-dialog';
+import type { ColumnSetting } from '@/components/editor/column-setting-dialog';
+import { DEFAULT_TEXT_STYLE_SETTING, DEFAULT_PARAGRAPH_STYLE_SETTING } from '@/components/editor/text-style-dialog';
+import type { TextStyleSetting, ParagraphStyleSetting } from '@/components/editor/text-style-dialog';
 import type { DocumentData } from 'layout-element/react';
 
 const pageTemplateFormSchema = z.object({

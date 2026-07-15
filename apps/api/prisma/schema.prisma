@@ -152,17 +152,16 @@ model DeptInfo {
 }
 
 model AdInfo {
-  uid         String     @id @default(uuid())
-  mediaUid    String     @map("media_uid")
-  name        String     @db.VarChar(128)
-  description String?    @db.VarChar(4096)
+  uid         String   @id @default(uuid())
+  mediaUid    String   @map("media_uid")
+  name        String   @db.VarChar(128)
+  description String?  @db.VarChar(4096)
   height      Int
   width       Int
-  position    AdPosition
-  isUse       Boolean    @default(true)
-  sort        Int        @default(0)
-  createdAt   DateTime   @default(now()) @map("created_at")
-  updatedAt   DateTime   @updatedAt @map("updated_at")
+  isUse       Boolean  @default(true)
+  sort        Int      @default(0)
+  createdAt   DateTime @default(now()) @map("created_at")
+  updatedAt   DateTime @updatedAt @map("updated_at")
 
   media MediaInfo @relation(fields: [mediaUid], references: [uid], onDelete: Cascade)
 
@@ -272,16 +271,18 @@ model PageStructInfo {
   paddingRight  Int     @map("padding_right")
   height        Int
   width         Int
+  columns       Float[] @default([1])
+  gap           Float   @default(0)
   sort          Int     @default(0)
   isUse         Boolean @default(true)
 
-    media         MediaInfo      @relation(fields: [mediaUid], references: [uid], onDelete: Cascade)
-   pageLayouts   PageLayout[]
-   pageTemplates PageTemplate[]
-   weekPlans     WeekPlan[]
+  media         MediaInfo      @relation(fields: [mediaUid], references: [uid], onDelete: Cascade)
+  pageLayouts   PageLayout[]
+  pageTemplates PageTemplate[]
+  weekPlans     WeekPlan[]
 
-   @@unique([mediaUid, name])
-   @@map("page_struct_info")
+  @@unique([mediaUid, name])
+  @@map("page_struct_info")
 }
 
 model FontInfo {
@@ -553,21 +554,21 @@ model PageTemplate {
 }
 
 model PageHeader {
-   uid            String   @id @default(uuid())
-   mediaUid       String   @map("media_uid")
-   name           String   @db.VarChar(128)
-   description    String?  @db.Text
-   height         Int
-   createdAt      DateTime @default(now()) @map("created_at")
-   createdUserUid String?  @map("created_user_uid")
-   updatedAt      DateTime @updatedAt @map("updated_at")
-   updatedUserUid String?  @map("updated_user_uid")
+  uid            String   @id @default(uuid())
+  mediaUid       String   @map("media_uid")
+  name           String   @db.VarChar(128)
+  description    String?  @db.Text
+  height         Int
+  createdAt      DateTime @default(now()) @map("created_at")
+  createdUserUid String?  @map("created_user_uid")
+  updatedAt      DateTime @updatedAt @map("updated_at")
+  updatedUserUid String?  @map("updated_user_uid")
 
-   media       MediaInfo @relation(fields: [mediaUid], references: [uid])
-   createdUser UserInfo? @relation("page_header_created_user", fields: [createdUserUid], references: [uid], onDelete: SetNull)
-   updatedUser UserInfo? @relation("page_header_updated_user", fields: [updatedUserUid], references: [uid], onDelete: SetNull)
+  media       MediaInfo @relation(fields: [mediaUid], references: [uid])
+  createdUser UserInfo? @relation("page_header_created_user", fields: [createdUserUid], references: [uid], onDelete: SetNull)
+  updatedUser UserInfo? @relation("page_header_updated_user", fields: [updatedUserUid], references: [uid], onDelete: SetNull)
 
-   @@map("page_header")
+  @@map("page_header")
 }
 
 model WeekPlan {
@@ -617,10 +618,4 @@ enum ImageType {
 
 enum PageStatus {
   INIT
-}
-
-enum AdPosition {
-  LEFT_BOTTOM
-  RIGHT_BOTTOM
-  BOTTOM
 }

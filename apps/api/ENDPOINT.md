@@ -858,6 +858,8 @@ Base path: `/admin/page-struct`
 | `paddingRight` | `integer` | yes      | —       | `int()`            |
 | `height`       | `integer` | yes      | —       | `int()`            |
 | `width`        | `integer` | yes      | —       | `int()`            |
+| `columns`      | `number[]`| no       | `[1]`   | `array().min(1)`   |
+| `gap`          | `number`  | no       | `0`     | `min(0)`           |
 | `isUse`        | `boolean` | no       | `true`  | —                   |
 | `sort`         | `integer` | no       | `0`     | `int()`             |
 
@@ -871,6 +873,8 @@ Base path: `/admin/page-struct`
 | `paddingRight`  | `integer` | `int()`    |
 | `height`        | `integer` | `int()`    |
 | `width`         | `integer` | `int()`    |
+| `columns`       | `number[]`| `array().min(1)` |
+| `gap`           | `number`  | `min(0)`   |
 | `isUse`         | `boolean` | —          |
 | `sort`          | `integer` | `int()`    |
 
