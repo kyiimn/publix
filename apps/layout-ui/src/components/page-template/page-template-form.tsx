@@ -72,6 +72,7 @@ export function PageTemplateForm({
       setFormPageStructUid(firstPageStruct?.uid ?? '');
       setFormTitle(INITIAL_TITLE);
       setFormDescription(INITIAL_DESCRIPTION);
+      setColumnSetting(DEFAULT_COLUMN_SETTING);
       setFormError(null);
       setFieldErrors({});
       setDeleteConfirm(false);
@@ -92,6 +93,14 @@ export function PageTemplateForm({
         setFormPageStructUid(result.pageStructUid ?? '');
         setFormTitle(result.title);
         setFormDescription(result.description ?? '');
+        const ps = pageStructs.find((p) => p.uid === (result.pageStructUid ?? ''));
+        if (ps) {
+          setColumnSetting({
+            columnCount: ps.columns.length,
+            columnWidths: ps.columns,
+            gap: ps.gap,
+          });
+        }
       } catch (err) {
         if (!cancelled) {
           const message =
@@ -113,6 +122,17 @@ export function PageTemplateForm({
   const selectedPageStruct = React.useMemo(() => {
     return pageStructs.find((ps) => ps.uid === formPageStructUid) ?? null;
   }, [pageStructs, formPageStructUid]);
+
+  React.useEffect(() => {
+    if (!selectedPageStruct) {
+      setColumnSetting(DEFAULT_COLUMN_SETTING);
+      return;
+    }
+    const columnCount = selectedPageStruct.columns.length;
+    const columnWidths = selectedPageStruct.columns;
+    const { gap } = selectedPageStruct;
+    setColumnSetting({ columnCount, columnWidths, gap });
+  }, [selectedPageStruct]);
 
   const documentData = React.useMemo((): DocumentData | null => {
     if (!selectedPageStruct) return null;

@@ -10,7 +10,6 @@ import type { DocumentData } from 'layout-element/react';
 import { ColorRegistry, FontLoader } from 'layout-element';
 import {
   ColumnSettingDialog,
-  DEFAULT_COLUMN_SETTING,
 } from '@/components/editor/column-setting-dialog';
 import type { ColumnSetting } from '@/components/editor/column-setting-dialog';
 import { TextStyleDialog } from '@/components/editor/text-style-dialog';
@@ -82,14 +81,6 @@ export function PageTemplateEditor({
   const [customZoom, setCustomZoom] = React.useState(100);
   const [columnSettingOpen, setColumnSettingOpen] = React.useState(false);
   const [textStyleOpen, setTextStyleOpen] = React.useState(false);
-
-  const prevWidthRef = React.useRef(width);
-  React.useEffect(() => {
-    if (prevWidthRef.current !== width) {
-      onColumnSettingChange(DEFAULT_COLUMN_SETTING);
-      prevWidthRef.current = width;
-    }
-  }, [width, onColumnSettingChange]);
 
   React.useEffect(() => {
     const colorRegistry = ColorRegistry.getInstance();

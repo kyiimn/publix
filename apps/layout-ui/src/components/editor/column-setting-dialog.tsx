@@ -48,7 +48,7 @@ export const DEFAULT_COLUMN_SETTING: ColumnSetting = {
  * @example
  * computeEqualColumnWidths(300, 3, 5) // [96.667, 96.667, 96.667]
  */
-function computeEqualColumnWidths(
+export function computeEqualColumnWidths(
   editableWidth: number,
   columnCount: number,
   gap: number,
@@ -96,7 +96,7 @@ function padColumnWidths(
  * @example
  * computeEditableWidth(391, 10, 10) // 371
  */
-function computeEditableWidth(
+export function computeEditableWidth(
   pageWidth: number,
   paddingLeft: number,
   paddingRight: number,
