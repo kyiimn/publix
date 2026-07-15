@@ -14,6 +14,16 @@ import {
 import { Label } from '@/components/ui/label';
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from '@/components/ui/alert-dialog';
 import { PageTemplateEditor } from '@/components/page-template/page-template-editor';
 import { DEFAULT_COLUMN_SETTING } from '@/components/editor/column-setting-dialog';
 import type { ColumnSetting } from '@/components/editor/column-setting-dialog';
@@ -58,7 +68,7 @@ export function PageTemplateForm({
   const [formError, setFormError] = React.useState<string | null>(null);
   const [fieldErrors, setFieldErrors] = React.useState<Record<string, string[]>>({});
   const [submitting, setSubmitting] = React.useState(false);
-  const [deleteConfirm, setDeleteConfirm] = React.useState(false);
+  const [deleteAlertOpen, setDeleteAlertOpen] = React.useState(false);
   const [loadingTemplate, setLoadingTemplate] = React.useState(false);
   const [columnSetting, setColumnSetting] = React.useState<ColumnSetting>(DEFAULT_COLUMN_SETTING);
   const [textStyle, setTextStyle] = React.useState<TextStyleSetting>(DEFAULT_TEXT_STYLE_SETTING);
@@ -75,7 +85,7 @@ export function PageTemplateForm({
       setColumnSetting(DEFAULT_COLUMN_SETTING);
       setFormError(null);
       setFieldErrors({});
-      setDeleteConfirm(false);
+      setDeleteAlertOpen(false);
       setLoadingTemplate(false);
       return;
     }
@@ -84,7 +94,7 @@ export function PageTemplateForm({
     setLoadingTemplate(true);
     setFormError(null);
     setFieldErrors({});
-    setDeleteConfirm(false);
+    setDeleteAlertOpen(false);
     void (async () => {
       try {
         const result = await fetchApi<PageTemplateResponse>(`/planner/page-template/${selectedUid}`);
@@ -197,6 +207,7 @@ export function PageTemplateForm({
           });
         }
         await onSaved();
+        onCancel();
       } catch (err) {
         const message =
           err instanceof ApiError
@@ -207,7 +218,7 @@ export function PageTemplateForm({
         setSubmitting(false);
       }
     },
-    [formMediaUid, formPageStructUid, formTitle, formDescription, selectedUid, onSaved],
+    [formMediaUid, formPageStructUid, formTitle, formDescription, selectedUid, onSaved, onCancel],
   );
 
   const handleDelete = React.useCallback(async (): Promise<void> => {
@@ -217,6 +228,7 @@ export function PageTemplateForm({
     try {
       await fetchApi(`/planner/page-template/${selectedUid}`, { method: 'DELETE' });
       await onSaved();
+      onCancel();
     } catch (err) {
       const message =
         err instanceof ApiError
@@ -225,15 +237,8 @@ export function PageTemplateForm({
       setFormError(message);
     } finally {
       setSubmitting(false);
-      setDeleteConfirm(false);
     }
-  }, [selectedUid, onSaved]);
-
-  React.useEffect(() => {
-    if (!deleteConfirm) return;
-    const timer = window.setTimeout(() => setDeleteConfirm(false), 3000);
-    return () => { window.clearTimeout(timer); };
-  }, [deleteConfirm]);
+  }, [selectedUid, onSaved, onCancel]);
 
   const cancelEdit = React.useCallback((): void => {
     onCancel();
@@ -390,17 +395,11 @@ export function PageTemplateForm({
           {selectedUid && (
             <Button
               type="button"
-              variant={deleteConfirm ? 'destructive' : 'outline'}
-              onClick={() => {
-                if (deleteConfirm) {
-                  void handleDelete();
-                } else {
-                  setDeleteConfirm(true);
-                }
-              }}
+              variant="destructive"
+              onClick={() => setDeleteAlertOpen(true)}
               disabled={submitting}
             >
-              {deleteConfirm ? '확인?' : '삭제'}
+              삭제
             </Button>
           )}
           <Button type="button" variant="outline" onClick={cancelEdit} disabled={submitting} className="ml-auto">
@@ -410,6 +409,25 @@ export function PageTemplateForm({
             {submitting ? '저장 중...' : '저장'}
           </Button>
         </div>
+      )}
+
+      {selectedUid && (
+        <AlertDialog open={deleteAlertOpen} onOpenChange={setDeleteAlertOpen}>
+          <AlertDialogContent>
+            <AlertDialogHeader>
+              <AlertDialogTitle>템플릿 삭제</AlertDialogTitle>
+              <AlertDialogDescription>
+                정말 삭제하시겠습니까?
+              </AlertDialogDescription>
+            </AlertDialogHeader>
+            <AlertDialogFooter>
+              <AlertDialogCancel>취소</AlertDialogCancel>
+              <AlertDialogAction variant="destructive" onClick={handleDelete} disabled={submitting}>
+                {submitting ? '삭제 중...' : '삭제'}
+              </AlertDialogAction>
+            </AlertDialogFooter>
+          </AlertDialogContent>
+        </AlertDialog>
       )}
     </div>
   );
