@@ -38,10 +38,8 @@ import { UnitInput } from '@/components/ui/unit-input';
 import { ButtonGroup } from '@/components/ui/button-group';
 import { fetchApi } from '@/lib/api';
 import type { FontInfoListResponse, ColorInfoListResponse } from '@paper-gen/dto';
-import { LayoutDocument } from 'layout-element/react';
+import { DEFAULT_FONT_SIZE, DEFAULT_FONT_STYLE, DEFAULT_FONT_WEIGHT, DEFAULT_SPACE_RATIO, DEFAULT_LETTER_SPACING, DEFAULT_WIDTH_RATIO, LayoutDocument, DEFAULT_LINE_GAP, DEFAULT_TEXT_ALIGN, DEFAULT_VERTICAL_ALIGN } from 'layout-element/react';
 import type { DocumentData } from 'layout-element/react';
-import type { BoxData } from 'layout-element/react';
-import type { ParagraphData } from 'layout-element/react';
 import type { TextStyle } from 'layout-element/react';
 import type { ParagraphStyle } from 'layout-element/react';
 import type { TextAlign, VerticalAlign } from 'layout-element/react';
@@ -52,18 +50,18 @@ export type ParagraphStyleSetting = Required<ParagraphStyle>;
 export const DEFAULT_TEXT_STYLE_SETTING: TextStyleSetting = {
   fontFamily: '',
   color: '',
-  fontSize: 4,
-  fontWeight: 400,
-  fontStyle: 'normal',
-  letterSpacing: -0.1,
-  widthRatio: 0.8,
-  spaceRatio: 0.25,
+  fontSize: DEFAULT_FONT_SIZE,
+  fontWeight: DEFAULT_FONT_WEIGHT,
+  fontStyle: DEFAULT_FONT_STYLE,
+  letterSpacing: DEFAULT_LETTER_SPACING,
+  widthRatio: DEFAULT_WIDTH_RATIO,
+  spaceRatio: DEFAULT_SPACE_RATIO,
 };
 
 export const DEFAULT_PARAGRAPH_STYLE_SETTING: ParagraphStyleSetting = {
-  lineGap: 1.25,
-  textAlign: 'justify',
-  verticalAlign: 'top',
+  lineGap: DEFAULT_LINE_GAP,
+  textAlign: DEFAULT_TEXT_ALIGN,
+  verticalAlign: DEFAULT_VERTICAL_ALIGN,
 };
 
 const PREVIEW_PAGE_WIDTH = 60;
