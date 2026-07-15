@@ -40,7 +40,6 @@ const PUBLISH_ITEMS = [
   { label: '섹션', icon: Layers, to: '/admin/section' as const },
   { label: '판', icon: BookCopy, to: '/admin/edition' as const },
   { label: '지역', icon: MapPin, to: '/admin/region' as const },
-  { label: '광고규격', icon: Megaphone, to: '/admin/ad' as const },
   { label: '광고지역', icon: Map, to: '/admin/ad-region' as const },
 ] as const;
 
@@ -49,6 +48,7 @@ const LAYOUT_ITEMS = [
   { label: '색상', icon: Palette, to: '/admin/color-info' as const },
   { label: '면정보', icon: FileText, to: '/admin/page' as const },
   { label: '지면구조', icon: LayoutGrid, to: '/admin/page-struct' as const },
+  { label: '광고규격', icon: Megaphone, to: '/admin/ad' as const },
   { label: '휴간일', icon: CalendarOff, to: '/admin/holiday' as const },
 ] as const;
 

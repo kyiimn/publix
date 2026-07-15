@@ -28,7 +28,7 @@ import type { RedirectPath } from '@/types';
 const SCREEN_OPTIONS: { value: RedirectPath; label: string }[] = [
   { value: '/admin', label: '관리' },
   { value: '/planner', label: '지면계획' },
-  { value: '/editor', label: '편집' },
+  { value: '/editor', label: '지면편집' },
   { value: '/monitor', label: '모니터링' },
 ];
 
