@@ -535,8 +535,10 @@ model PageLayoutAd {
 
 model PageTemplate {
   uid            String   @id @default(uuid())
+  version        Int      @default(1)
   mediaUid       String   @map("media_uid")
   pageStructUid  String   @map("page_struct_uid")
+  pageHeaderUid  String   @map("page_header_uid")
   title          String   @db.VarChar(128)
   description    String?  @db.VarChar(4096)
   createdUserUid String?  @map("created_user_uid")
@@ -545,6 +547,7 @@ model PageTemplate {
   updatedAt      DateTime @updatedAt @map("updated_at")
 
   media       MediaInfo      @relation(fields: [mediaUid], references: [uid])
+  pageHeader  PageHeader     @relation(fields: [pageHeaderUid], references: [uid])
   pageStruct  PageStructInfo @relation(fields: [pageStructUid], references: [uid])
   createdUser UserInfo?      @relation("page_template_created_user", fields: [createdUserUid], references: [uid], onDelete: SetNull)
   updatedUser UserInfo?      @relation("page_template_updated_user", fields: [updatedUserUid], references: [uid], onDelete: SetNull)
@@ -555,6 +558,7 @@ model PageTemplate {
 
 model PageHeader {
   uid            String   @id @default(uuid())
+  version        Int      @default(1)
   mediaUid       String   @map("media_uid")
   name           String   @db.VarChar(128)
   description    String?  @db.Text
@@ -564,9 +568,11 @@ model PageHeader {
   updatedAt      DateTime @updatedAt @map("updated_at")
   updatedUserUid String?  @map("updated_user_uid")
 
-  media       MediaInfo @relation(fields: [mediaUid], references: [uid])
-  createdUser UserInfo? @relation("page_header_created_user", fields: [createdUserUid], references: [uid], onDelete: SetNull)
-  updatedUser UserInfo? @relation("page_header_updated_user", fields: [updatedUserUid], references: [uid], onDelete: SetNull)
+  media         MediaInfo      @relation(fields: [mediaUid], references: [uid])
+  createdUser   UserInfo?      @relation("page_header_created_user", fields: [createdUserUid], references: [uid], onDelete: SetNull)
+  updatedUser   UserInfo?      @relation("page_header_updated_user", fields: [updatedUserUid], references: [uid], onDelete: SetNull)
+  weekPlans     WeekPlan[]
+  pageTemplates PageTemplate[]
 
   @@map("page_header")
 }
@@ -584,6 +590,7 @@ model WeekPlan {
   colorType       ColorType @map("color_type")
   adUid           String?   @map("ad_uid")
   workerUserUid   String?   @map("worker_user_uid")
+  pageHeaderUid   String?   @map("page_header_uid")
   pageTemplateUid String?   @map("page_template_uid")
 
   media        MediaInfo      @relation(fields: [mediaUid], references: [uid])
@@ -592,7 +599,8 @@ model WeekPlan {
   pageStruct   PageStructInfo @relation(fields: [pageStructUid], references: [uid])
   workerUser   UserInfo?      @relation(fields: [workerUserUid], references: [uid], onDelete: SetNull)
   ad           Ad?            @relation(fields: [adUid], references: [uid])
-  pageTemplate PageTemplate?  @relation(fields: [pageTemplateUid], references: [uid])
+  pageHeader   PageHeader?    @relation(fields: [pageHeaderUid], references: [uid], onDelete: SetNull)
+  pageTemplate PageTemplate?  @relation(fields: [pageTemplateUid], references: [uid], onDelete: SetNull)
 
   @@unique([mediaUid, day, sectionUid, regionUid, page])
   @@map("week_plan")

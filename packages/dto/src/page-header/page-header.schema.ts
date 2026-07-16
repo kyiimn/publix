@@ -1,0 +1,42 @@
+import { z } from "zod";
+
+/**
+ * Schema for creating a page header within a media.
+ * `mediaUid` identifies the parent media.
+ * `name` is the header name.
+ * `height` is the header height in pixels.
+ */
+export const createPageHeaderSchema = z.object({
+  mediaUid: z.string().uuid(),
+  name: z.string().min(1).max(128),
+  description: z.string().optional(),
+  height: z.number().int().positive(),
+});
+
+/**
+ * Schema for updating a page header.
+ * All fields are optional; `description` can be set to `null` to clear it.
+ * @example
+ * // Update name and height only
+ * const dto = updatePageHeaderSchema.parse({
+ *   name: "New Header Name",
+ *   height: 200,
+ * });
+ */
+export const updatePageHeaderSchema = z.object({
+  name: z.string().min(1).max(128).optional(),
+  description: z.string().optional().nullable(),
+  height: z.number().int().positive().optional(),
+});
+
+import { paginationSchema, sortOrderSchema, searchSchema } from "../shared/pagination.schema.js";
+
+export const pageHeaderListQuerySchema = paginationSchema.extend({
+  sortBy: z.enum(["name", "createdAt"]).default("name"),
+  sortOrder: sortOrderSchema.default("asc"),
+  mediaUid: z.string().uuid().optional(),
+}).merge(searchSchema);
+
+export type PageHeaderListQuery = z.infer<typeof pageHeaderListQuerySchema>;
+export type CreatePageHeaderRequest = z.infer<typeof createPageHeaderSchema>;
+export type UpdatePageHeaderRequest = z.infer<typeof updatePageHeaderSchema>;

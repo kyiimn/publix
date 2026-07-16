@@ -13,8 +13,8 @@ const PLAN_ITEMS = [
 ];
 
 const TEMPLATE_ITEMS = [
-  { label: '템플릿' as const, icon: LayoutTemplate, to: '/planner/template' as const },
   { label: '면머리' as const, icon: Heading, to: '/planner/header' as const },
+  { label: '템플릿' as const, icon: LayoutTemplate, to: '/planner/template' as const },
 ];
 
 const CODE_ITEMS = [
