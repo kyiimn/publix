@@ -2,7 +2,7 @@ import * as React from 'react';
 import { z } from 'zod';
 import type { PageTemplateResponse, PageStructListResponse } from '@paper-gen/dto';
 import { usePlannerMedia } from '@/contexts/planner-media-context';
-import { fetchApi, ApiError } from '@/lib/api';
+import { fetchApi, fetchBlob, ApiError } from '@/lib/api';
 import { Button } from '@/components/ui/button';
 import {
   Select,
@@ -103,13 +103,30 @@ export function PageTemplateForm({
         setFormPageStructUid(result.pageStructUid ?? '');
         setFormTitle(result.title);
         setFormDescription(result.description ?? '');
-        const ps = pageStructs.find((p) => p.uid === (result.pageStructUid ?? ''));
-        if (ps) {
+
+        const storedData = await fetchBlob(`/storage/template/${selectedUid}`);
+        if (cancelled) return;
+        const parsed = JSON.parse(new TextDecoder().decode(storedData)) as DocumentData;
+
+        if (typeof parsed.columns === 'number') {
           setColumnSetting({
-            columnCount: ps.columns.length,
-            columnWidths: ps.columns,
-            gap: ps.gap,
+            columnCount: parsed.columns,
+            columnWidths: [],
+            gap: Array.isArray(parsed.gap) ? parsed.gap[0] ?? 5 : parsed.gap,
           });
+        } else {
+          setColumnSetting({
+            columnCount: parsed.columns.length,
+            columnWidths: parsed.columns,
+            gap: Array.isArray(parsed.gap) ? parsed.gap[0] ?? 5 : parsed.gap,
+          });
+        }
+
+        if (parsed.textStyle) {
+          setTextStyle({ ...DEFAULT_TEXT_STYLE_SETTING, ...parsed.textStyle });
+        }
+        if (parsed.paragraphStyle) {
+          setParagraphStyle({ ...DEFAULT_PARAGRAPH_STYLE_SETTING, ...parsed.paragraphStyle });
         }
       } catch (err) {
         if (!cancelled) {
@@ -138,11 +155,12 @@ export function PageTemplateForm({
       setColumnSetting(DEFAULT_COLUMN_SETTING);
       return;
     }
+    if (selectedUid !== null) return;
     const columnCount = selectedPageStruct.columns.length;
     const columnWidths = selectedPageStruct.columns;
     const { gap } = selectedPageStruct;
     setColumnSetting({ columnCount, columnWidths, gap });
-  }, [selectedPageStruct]);
+  }, [selectedPageStruct, selectedUid]);
 
   const documentData = React.useMemo((): DocumentData | null => {
     if (!selectedPageStruct) return null;
@@ -198,12 +216,16 @@ export function PageTemplateForm({
               ...(result.data.description !== undefined && result.data.description !== ''
                 ? { description: result.data.description }
                 : { description: null }),
+              documentData: documentData ?? {},
             }),
           });
         } else {
           await fetchApi<PageTemplateResponse>('/planner/page-template', {
             method: 'POST',
-            body: JSON.stringify(result.data),
+            body: JSON.stringify({
+              ...result.data,
+              documentData: documentData ?? {},
+            }),
           });
         }
         await onSaved();
@@ -218,7 +240,7 @@ export function PageTemplateForm({
         setSubmitting(false);
       }
     },
-    [formMediaUid, formPageStructUid, formTitle, formDescription, selectedUid, onSaved, onCancel],
+    [formMediaUid, formPageStructUid, formTitle, formDescription, selectedUid, onSaved, onCancel, documentData],
   );
 
   const handleDelete = React.useCallback(async (): Promise<void> => {
