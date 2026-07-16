@@ -18,8 +18,10 @@ paper-gen/
 │   ├── core/                # Shared configs and libraries
 │   │   ├── tsconfig/        # Base tsconfig variants (base, app, react-lib)
 │   │   └── src/             # Shared types/utils entry point
-│   └── dto/                 # Shared DTOs, Zod schemas, and API type definitions (single source of truth)
-│       └── src/             # DTO interfaces, Zod schemas, request/response types, enums
+│   ├── dto/                 # Shared DTOs, Zod schemas, and API type definitions (single source of truth)
+│   │   └── src/             # DTO interfaces, Zod schemas, request/response types, enums
+│   └── layout-element/     # Custom layout engine (Web Components + React wrapper)
+│       └── docs/            # API & component docs (API.md, REACT_COMPONENT.md)
 ├── AGENTS.md
 ├── RULES.md
 ├── pnpm-workspace.yaml
@@ -85,5 +87,7 @@ Load only the relevant section anchor:
 | API structure/layers | package `ARCHITECTURE.md`                |
 | Frontend structure   | package `ARCHITECTURE.md`                |
 | CLI structure        | package `ARCHITECTURE.md`                |
+| layout-element (vanilla JS) | `packages/layout-element/docs/API.md` |
+| layout-element (React)      | `packages/layout-element/docs/REACT_COMPONENT.md` |
 | DB schema            | `prisma/schema.prisma`                   |
 | Env vars             | `.env.example`                           |
