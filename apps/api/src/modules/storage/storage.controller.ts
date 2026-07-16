@@ -2,17 +2,9 @@ import { Request, Response, NextFunction } from "express";
 import { uidParamSchema } from "@paper-gen/dto";
 import { requireUser } from "@/lib/request-guards";
 import { HttpError } from "@/lib/http-error";
+import { storage } from "@/modules/storage";
 import { FontInfoService } from "@/modules/admin/font-info/font-info.service";
 
-/**
- * Supported storage file types and their resolver functions.
- * Each resolver returns `{ buffer, mimeType, fileName }` for the given
- * companyUid and uid, so the generic handler can stream the response.
- *
- * @param companyUid - Company UID from the authenticated user's JWT
- * @param uid        - File record UID from the URL
- * @returns File data ready for streaming
- */
 type FileResolver = (
   companyUid: string,
   uid: string,
@@ -25,9 +17,19 @@ export class StorageController {
   constructor(fontInfoService: FontInfoService) {
     this._resolvers = {
       font: (companyUid, uid) => fontInfoService.getFile(companyUid, uid),
+      template: (companyUid, uid) => this._getTemplateFile(companyUid, uid),
     };
     this._validTypes = new Set(Object.keys(this._resolvers));
   }
+
+  private _getTemplateFile = async (
+    companyUid: string,
+    uid: string,
+  ): Promise<{ buffer: Buffer; mimeType: string; fileName: string }> => {
+    const relativePath = `template/${companyUid}/${uid}.json`;
+    const buffer = await storage.read(relativePath);
+    return { buffer, mimeType: "application/json", fileName: `${uid}.json` };
+  };
 
   /**
    * GET /:type/:uid
@@ -53,7 +55,7 @@ export class StorageController {
 
       res.setHeader("Content-Type", mimeType);
       res.setHeader("Content-Disposition", `inline; filename="${fileName}"`);
-      res.setHeader("Cache-Control", "private, max-age=3600");
+      res.setHeader("Cache-Control", "no-store");
       res.status(200).send(buffer);
     } catch (error) {
       next(error);

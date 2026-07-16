@@ -45,12 +45,18 @@ type PathStrategy = {
 const PATH_STRATEGIES: Record<string, PathStrategy> = {
   font: { type: "font", partitionByDate: false },
   image: { type: "image", partitionByDate: true },
+  template: { type: "template", partitionByDate: false },
 };
 
 // ── Allowed font extensions ────────────────────────────────────────────
 
 /** File extensions accepted for font uploads. */
 const FONT_EXTENSIONS = new Set([".ttf", ".otf"]);
+
+// ── Allowed template extensions ────────────────────────────────────────
+
+/** File extensions accepted for template uploads. */
+const TEMPLATE_EXTENSIONS = new Set([".json"]);
 
 // ── Interface ──────────────────────────────────────────────────────────
 
@@ -122,6 +128,7 @@ export interface IStorageProvider {
  * {baseDir}/
  *   font/{companyUid}/{uid}.ttf
  *   font/{companyUid}/{uid}.otf
+ *   template/{companyUid}/{uid}.json
  *   image/{companyUid}/{yyyy}/{MM}/{dd}/{uid}.png
  * ```
  *
@@ -205,7 +212,13 @@ export class LocalStorageProvider implements IStorageProvider {
       );
     }
 
-    // Add more type checks here as new file types are introduced
+    if (fileType === "template" && !TEMPLATE_EXTENSIONS.has(dotExt)) {
+      throw new HttpError(
+        400,
+        `Invalid template extension: .${extension}. Allowed: .json`,
+        "INVALID_EXTENSION",
+      );
+    }
   };
 }
 
