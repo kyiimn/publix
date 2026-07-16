@@ -46,6 +46,7 @@ const PATH_STRATEGIES: Record<string, PathStrategy> = {
   font: { type: "font", partitionByDate: false },
   image: { type: "image", partitionByDate: true },
   template: { type: "template", partitionByDate: false },
+  header: { type: "header", partitionByDate: false },
 };
 
 // ── Allowed font extensions ────────────────────────────────────────────
@@ -57,6 +58,11 @@ const FONT_EXTENSIONS = new Set([".ttf", ".otf"]);
 
 /** File extensions accepted for template uploads. */
 const TEMPLATE_EXTENSIONS = new Set([".json"]);
+
+// ── Allowed header extensions ──────────────────────────────────────────
+
+/** File extensions accepted for header uploads. */
+const HEADER_EXTENSIONS = new Set([".json"]);
 
 // ── Interface ──────────────────────────────────────────────────────────
 
@@ -216,6 +222,14 @@ export class LocalStorageProvider implements IStorageProvider {
       throw new HttpError(
         400,
         `Invalid template extension: .${extension}. Allowed: .json`,
+        "INVALID_EXTENSION",
+      );
+    }
+
+    if (fileType === "header" && !HEADER_EXTENSIONS.has(dotExt)) {
+      throw new HttpError(
+        400,
+        `Invalid header extension: .${extension}. Allowed: .json`,
         "INVALID_EXTENSION",
       );
     }

@@ -3,44 +3,49 @@ import { createLogger } from "@paper-gen/core";
 import { HttpError } from "@/lib/http-error";
 import { throwPrismaAsHttpError } from "@/lib/db-error";
 import { DEFAULT_LIMIT } from "@paper-gen/dto";
+import { storage } from "@/modules/storage";
 import type { CreatePageHeaderRequest, UpdatePageHeaderRequest, PageHeaderListQuery } from "@paper-gen/dto";
 
 const logger = createLogger("PageHeaderService");
 
 const PAGE_HEADER_INCLUDE = {
   media: { select: { companyUid: true, name: true, company: { select: { name: true } } } },
+  pageStruct: { select: { name: true } },
 } as const;
 
 /**
- * Formats a Prisma PageHeader entity (with media relation included) into a
- * flat response shape, flattening company/media fields to the top level.
+ * Formats a Prisma PageHeader entity (with media and pageStruct relations included)
+ * into a flat response shape, flattening company/media/pageStruct fields to the top level.
  *
- * @param pageHeader - Prisma entity with `media` relation included
- * @returns Flattened response object with companyUid, companyName, mediaName
+ * @param pageHeader - Prisma entity with `media` and `pageStruct` relations included
+ * @returns Flattened response object with companyUid, companyName, mediaName, pageStructName
  */
 const formatPageHeader = (
   pageHeader: {
     media: { companyUid: string; name: string; company: { name: string } };
+    pageStruct: { name: string } | null;
     [k: string]: unknown;
   },
 ) => {
-  const { media, ...rest } = pageHeader;
+  const { media, pageStruct, ...rest } = pageHeader;
   return {
     ...rest,
     companyUid: media.companyUid,
     companyName: media.company.name,
     mediaName: media.name,
+    pageStructName: pageStruct?.name ?? null,
   };
 };
 
 export class PageHeaderService {
   getAll = async (companyUid: string, query: PageHeaderListQuery) => {
-    const { page, limit, sortBy, sortOrder, search, mediaUid } = query;
+    const { page, limit, sortBy, sortOrder, search, mediaUid, pageStructUid } = query;
     const effectiveLimit = page ? (limit ?? DEFAULT_LIMIT) : undefined;
 
     const where = {
       media: { companyUid },
       ...(mediaUid !== undefined && { mediaUid }),
+      ...(pageStructUid !== undefined && { pageStructUid }),
       ...(search !== undefined && { name: { contains: search, mode: "insensitive" as const } }),
     };
 
@@ -76,12 +81,18 @@ export class PageHeaderService {
       const entity = await prisma.pageHeader.create({
         data: {
           mediaUid: dto.mediaUid,
+          pageStructUid: dto.pageStructUid,
           name: dto.name,
           ...(dto.description !== undefined && { description: dto.description }),
           height: dto.height,
         },
         include: PAGE_HEADER_INCLUDE,
       });
+
+      const jsonBuffer = Buffer.from(JSON.stringify(dto.documentData), "utf-8");
+      const relativePath = await storage.save("header", companyUid, entity.uid, jsonBuffer, "json");
+      logger.log("PageHeader file saved", { uid: entity.uid, relativePath });
+
       logger.log("PageHeader created", { uid: entity.uid });
       return formatPageHeader(entity);
     } catch (error) {
@@ -92,6 +103,7 @@ export class PageHeaderService {
   update = async (companyUid: string, uid: string, dto: UpdatePageHeaderRequest) => {
     await this.getByUid(companyUid, uid);
     const data = {
+      ...(dto.pageStructUid !== undefined && { pageStructUid: dto.pageStructUid }),
       ...(dto.name !== undefined && { name: dto.name }),
       ...(dto.description !== undefined && { description: dto.description }),
       ...(dto.height !== undefined && { height: dto.height }),
@@ -102,6 +114,13 @@ export class PageHeaderService {
         data,
         include: PAGE_HEADER_INCLUDE,
       });
+
+      if (dto.documentData !== undefined) {
+        const jsonBuffer = Buffer.from(JSON.stringify(dto.documentData), "utf-8");
+        const relativePath = await storage.save("header", companyUid, uid, jsonBuffer, "json");
+        logger.log("PageHeader file updated", { uid, relativePath });
+      }
+
       logger.log("PageHeader updated", { uid });
       return formatPageHeader(entity);
     } catch (error) {
@@ -111,6 +130,11 @@ export class PageHeaderService {
 
   delete = async (companyUid: string, uid: string): Promise<void> => {
     await this.getByUid(companyUid, uid);
+    try {
+      await storage.delete(`header/${companyUid}/${uid}.json`);
+    } catch (error) {
+      logger.warn("Failed to delete header file", { uid, error });
+    }
     await prisma.pageHeader.delete({ where: { uid } });
     logger.log("PageHeader deleted", { uid });
   };

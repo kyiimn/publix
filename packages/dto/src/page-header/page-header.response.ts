@@ -14,6 +14,8 @@ export type PageHeaderResponse = {
   name: string;
   description: string | null;
   height: number;
+  pageStructUid: string | null;
+  pageStructName: string | null;
   createdAt: Date;
   updatedAt: Date;
 };

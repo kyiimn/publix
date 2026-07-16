@@ -1,0 +1,486 @@
+import * as React from 'react';
+import { z } from 'zod';
+import type { PageHeaderResponse, PageStructListResponse } from '@paper-gen/dto';
+import { usePlannerMedia } from '@/contexts/planner-media-context';
+import { fetchApi, fetchBlob, ApiError } from '@/lib/api';
+import { Button } from '@/components/ui/button';
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select';
+import { Label } from '@/components/ui/label';
+import { Input } from '@/components/ui/input';
+import { UnitInput } from '@/components/ui/unit-input';
+import { Textarea } from '@/components/ui/textarea';
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from '@/components/ui/alert-dialog';
+import { PageHeaderEditor } from '@/components/page-header/page-header-editor';
+import { DEFAULT_COLUMN_SETTING } from '@/components/editor/column-setting-dialog';
+import type { ColumnSetting } from '@/components/editor/column-setting-dialog';
+import { DEFAULT_TEXT_STYLE_SETTING, DEFAULT_PARAGRAPH_STYLE_SETTING } from '@/components/editor/text-style-dialog';
+import type { TextStyleSetting, ParagraphStyleSetting } from '@/components/editor/text-style-dialog';
+import type { DocumentData, BoxData } from 'layout-element/react';
+
+const pageHeaderFormSchema = z.object({
+  mediaUid: z.string().uuid('매체를 선택하세요'),
+  pageStructUid: z.string().uuid('지면구조를 선택하세요'),
+  name: z.string().min(1, '이름을 입력하세요').max(128, '이름은 128자 이하여야 합니다'),
+  description: z.string().max(4096, '설명은 4096자 이하여야 합니다').optional(),
+  height: z.number().int().positive('높이는 양의 정수여야 합니다'),
+});
+
+type PageHeaderFormData = z.infer<typeof pageHeaderFormSchema>;
+
+const INITIAL_NAME = '';
+const INITIAL_DESCRIPTION = '';
+const INITIAL_HEIGHT = 10;
+
+type PageHeaderFormProps = {
+  /** null = adding new, string = editing existing */
+  selectedUid: string | null;
+  pageStructs: PageStructListResponse['items'];
+  onCancel: () => void;
+  /** Called after successful save or delete, to refresh the list */
+  onSaved: () => Promise<void>;
+};
+
+export function PageHeaderForm({
+  selectedUid,
+  pageStructs,
+  onCancel,
+  onSaved,
+}: PageHeaderFormProps): React.ReactElement {
+  const { mediaUid, medias } = usePlannerMedia();
+
+  const [formMediaUid, setFormMediaUid] = React.useState('');
+  const [formPageStructUid, setFormPageStructUid] = React.useState('');
+  const [formName, setFormName] = React.useState(INITIAL_NAME);
+  const [formDescription, setFormDescription] = React.useState(INITIAL_DESCRIPTION);
+  const [formHeight, setFormHeight] = React.useState(INITIAL_HEIGHT);
+
+  const [formError, setFormError] = React.useState<string | null>(null);
+  const [fieldErrors, setFieldErrors] = React.useState<Record<string, string[]>>({});
+  const [submitting, setSubmitting] = React.useState(false);
+  const [deleteAlertOpen, setDeleteAlertOpen] = React.useState(false);
+  const [loadingHeader, setLoadingHeader] = React.useState(false);
+  const [columnSetting, setColumnSetting] = React.useState<ColumnSetting>(DEFAULT_COLUMN_SETTING);
+  const [textStyle, setTextStyle] = React.useState<TextStyleSetting>(DEFAULT_TEXT_STYLE_SETTING);
+  const [paragraphStyle, setParagraphStyle] = React.useState<ParagraphStyleSetting>(DEFAULT_PARAGRAPH_STYLE_SETTING);
+
+  React.useEffect(() => {
+    if (selectedUid === null) {
+      const currentMediaUid = mediaUid ?? '';
+      setFormMediaUid(currentMediaUid);
+      const firstPageStruct = pageStructs.find((ps) => ps.mediaUid === currentMediaUid);
+      setFormPageStructUid(firstPageStruct?.uid ?? '');
+      setFormName(INITIAL_NAME);
+      setFormDescription(INITIAL_DESCRIPTION);
+      setFormHeight(INITIAL_HEIGHT);
+      setColumnSetting(DEFAULT_COLUMN_SETTING);
+      setFormError(null);
+      setFieldErrors({});
+      setDeleteAlertOpen(false);
+      setLoadingHeader(false);
+      return;
+    }
+
+    let cancelled = false;
+    setLoadingHeader(true);
+    setFormError(null);
+    setFieldErrors({});
+    setDeleteAlertOpen(false);
+    void (async () => {
+      try {
+        const result = await fetchApi<PageHeaderResponse>(`/planner/page-header/${selectedUid}`);
+        if (cancelled || !result) return;
+        setFormMediaUid(result.mediaUid);
+        setFormPageStructUid(result.pageStructUid ?? '');
+        setFormName(result.name);
+        setFormDescription(result.description ?? '');
+        setFormHeight(result.height);
+
+        const storedData = await fetchBlob(`/storage/header/${selectedUid}`);
+        if (cancelled) return;
+        const parsed = JSON.parse(new TextDecoder().decode(storedData)) as DocumentData;
+
+        if (typeof parsed.columns === 'number') {
+          setColumnSetting({
+            columnCount: parsed.columns,
+            columnWidths: [],
+            gap: Array.isArray(parsed.gap) ? parsed.gap[0] ?? 5 : parsed.gap,
+          });
+        } else {
+          setColumnSetting({
+            columnCount: parsed.columns.length,
+            columnWidths: parsed.columns,
+            gap: Array.isArray(parsed.gap) ? parsed.gap[0] ?? 5 : parsed.gap,
+          });
+        }
+
+        if (parsed.textStyle) {
+          setTextStyle({ ...DEFAULT_TEXT_STYLE_SETTING, ...parsed.textStyle });
+        }
+        if (parsed.paragraphStyle) {
+          setParagraphStyle({ ...DEFAULT_PARAGRAPH_STYLE_SETTING, ...parsed.paragraphStyle });
+        }
+      } catch (err) {
+        if (!cancelled) {
+          const message =
+            err instanceof ApiError
+              ? `면머리를 불러올 수 없습니다. (HTTP ${err.status})`
+              : '면머리를 불러올 수 없습니다.';
+          setFormError(message);
+        }
+      } finally {
+        if (!cancelled) {
+          setLoadingHeader(false);
+        }
+      }
+    })();
+
+    return () => { cancelled = true; };
+  }, [selectedUid, mediaUid]);
+
+  const selectedPageStruct = React.useMemo(() => {
+    return pageStructs.find((ps) => ps.uid === formPageStructUid) ?? null;
+  }, [pageStructs, formPageStructUid]);
+
+  React.useEffect(() => {
+    if (!selectedPageStruct) {
+      setColumnSetting(DEFAULT_COLUMN_SETTING);
+      return;
+    }
+    if (selectedUid !== null) return;
+    const columnCount = selectedPageStruct.columns.length;
+    const columnWidths = selectedPageStruct.columns;
+    const { gap } = selectedPageStruct;
+    setColumnSetting({ columnCount, columnWidths, gap });
+  }, [selectedPageStruct, selectedUid]);
+
+  const documentData = React.useMemo((): DocumentData | null => {
+    if (!selectedPageStruct) return null;
+    const columns: number | number[] =
+      columnSetting.columnWidths.length === columnSetting.columnCount
+        ? columnSetting.columnWidths
+        : columnSetting.columnCount;
+    const editableWidth = selectedPageStruct.width - selectedPageStruct.paddingLeft - selectedPageStruct.paddingRight;
+    const headerBox: BoxData = {
+      type: 'box',
+      role: 'header',
+      position: 'absolute',
+      left: selectedPageStruct.paddingLeft,
+      top: selectedPageStruct.paddingTop,
+      width: editableWidth,
+      height: formHeight,
+    };
+    return {
+      width: selectedPageStruct.width,
+      height: selectedPageStruct.height,
+      paddingTop: selectedPageStruct.paddingTop,
+      paddingBottom: selectedPageStruct.paddingBottom,
+      paddingLeft: selectedPageStruct.paddingLeft,
+      paddingRight: selectedPageStruct.paddingRight,
+      columns,
+      gap: columnSetting.gap,
+      paragraphStyle,
+      textStyle,
+      children: selectedUid === null ? [headerBox] : [],
+    };
+  }, [selectedPageStruct, columnSetting, textStyle, paragraphStyle, formHeight, selectedUid]);
+
+  const handleSubmit = React.useCallback(
+    async (event?: React.FormEvent): Promise<void> => {
+      if (event) {
+        event.preventDefault();
+      }
+      setFormError(null);
+      setFieldErrors({});
+
+      const payload: PageHeaderFormData = {
+        mediaUid: formMediaUid,
+        pageStructUid: formPageStructUid,
+        name: formName,
+        height: formHeight,
+        ...(formDescription !== '' ? { description: formDescription } : {}),
+      };
+
+      const result = pageHeaderFormSchema.safeParse(payload);
+      if (!result.success) {
+        const errors = result.error.flatten().fieldErrors as Record<string, string[]>;
+        setFieldErrors(errors);
+        return;
+      }
+
+      setSubmitting(true);
+      try {
+        if (selectedUid) {
+          await fetchApi<PageHeaderResponse>(`/planner/page-header/${selectedUid}`, {
+            method: 'PATCH',
+            body: JSON.stringify({
+              pageStructUid: result.data.pageStructUid,
+              name: result.data.name,
+              height: result.data.height,
+              ...(result.data.description !== undefined && result.data.description !== ''
+                ? { description: result.data.description }
+                : { description: null }),
+              documentData: documentData ?? {},
+            }),
+          });
+        } else {
+          await fetchApi<PageHeaderResponse>('/planner/page-header', {
+            method: 'POST',
+            body: JSON.stringify({
+              ...result.data,
+              documentData: documentData ?? {},
+            }),
+          });
+        }
+        await onSaved();
+        onCancel();
+      } catch (err) {
+        const message =
+          err instanceof ApiError
+            ? err.message || `저장 중 오류가 발생했습니다. (HTTP ${err.status})`
+            : '저장 중 오류가 발생했습니다.';
+        setFormError(message);
+      } finally {
+        setSubmitting(false);
+      }
+    },
+    [formMediaUid, formPageStructUid, formName, formDescription, formHeight, selectedUid, onSaved, onCancel, documentData],
+  );
+
+  const handleDelete = React.useCallback(async (): Promise<void> => {
+    if (!selectedUid) return;
+
+    setSubmitting(true);
+    try {
+      await fetchApi(`/planner/page-header/${selectedUid}`, { method: 'DELETE' });
+      await onSaved();
+      onCancel();
+    } catch (err) {
+      const message =
+        err instanceof ApiError
+          ? err.message || `삭제 중 오류가 발생했습니다. (HTTP ${err.status})`
+          : '삭제 중 오류가 발생했습니다.';
+      setFormError(message);
+    } finally {
+      setSubmitting(false);
+    }
+  }, [selectedUid, onSaved, onCancel]);
+
+  const cancelEdit = React.useCallback((): void => {
+    onCancel();
+  }, [onCancel]);
+
+  return (
+    <div className="flex flex-col gap-4 w-full flex-1 min-h-0">
+      <div className="flex items-center justify-between">
+        <h2 className="text-lg font-semibold">
+          {selectedUid ? '면머리 수정' : '면머리 추가'}
+        </h2>
+      </div>
+
+      {formError && (
+        <div className="rounded-md border border-destructive/50 bg-destructive/10 px-4 py-3 text-sm text-destructive">
+          {formError}
+        </div>
+      )}
+
+      {loadingHeader ? (
+        <div className="flex flex-1 items-center justify-center text-muted-foreground">
+          불러오는 중...
+        </div>
+      ) : (
+        <div className="flex flex-row gap-4 flex-1 min-h-0">
+          <form
+            id="page-header-form"
+            onSubmit={handleSubmit}
+            className="flex flex-col gap-4 w-72 shrink-0 overflow-y-auto"
+          >
+            <div className="grid gap-2">
+              <Label htmlFor="mediaUid">
+                매체 <span className="text-destructive">*</span>
+              </Label>
+              <Select
+                value={formMediaUid}
+                onValueChange={(value) => {
+                  const newMediaUid = value ?? '';
+                  setFormMediaUid(newMediaUid);
+                  const firstPageStruct = pageStructs.find((ps) => ps.mediaUid === newMediaUid);
+                  setFormPageStructUid(firstPageStruct?.uid ?? '');
+                }}
+                disabled={selectedUid !== null}
+              >
+                <SelectTrigger id="mediaUid" className="w-full">
+                  <SelectValue placeholder="매체를 선택하세요">
+                    {formMediaUid
+                      ? (medias.find((m) => m.uid === formMediaUid)?.name ?? '매체를 선택하세요')
+                      : '매체를 선택하세요'}
+                  </SelectValue>
+                </SelectTrigger>
+                <SelectContent>
+                  {medias.map((media) => (
+                    <SelectItem key={media.uid} value={media.uid}>
+                      {media.name}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+              {fieldErrors.mediaUid && (
+                <p className="text-sm text-destructive">{fieldErrors.mediaUid.join(', ')}</p>
+              )}
+            </div>
+
+            <div className="grid gap-2">
+              <Label htmlFor="pageStructUid">
+                지면구조 <span className="text-destructive">*</span>
+              </Label>
+              <Select
+                value={formPageStructUid}
+                onValueChange={(value) => setFormPageStructUid(value ?? '')}
+                disabled={!formMediaUid}
+              >
+                <SelectTrigger id="pageStructUid" className="w-full">
+                  <SelectValue placeholder="지면구조를 선택하세요">
+                    {formPageStructUid
+                      ? (pageStructs.find((ps) => ps.uid === formPageStructUid)?.name ?? '지면구조를 선택하세요')
+                      : '지면구조를 선택하세요'}
+                  </SelectValue>
+                </SelectTrigger>
+                <SelectContent>
+                  {pageStructs
+                    .filter((ps) => ps.mediaUid === formMediaUid)
+                    .map((pageStruct) => (
+                      <SelectItem key={pageStruct.uid} value={pageStruct.uid}>
+                        {pageStruct.name} ({pageStruct.width}×{pageStruct.height})
+                      </SelectItem>
+                    ))}
+                </SelectContent>
+              </Select>
+              {fieldErrors.pageStructUid && (
+                <p className="text-sm text-destructive">{fieldErrors.pageStructUid.join(', ')}</p>
+              )}
+            </div>
+
+            <div className="grid gap-2">
+              <Label htmlFor="name">
+                이름 <span className="text-destructive">*</span>
+              </Label>
+              <Input
+                id="name"
+                value={formName}
+                onChange={(e) => setFormName(e.target.value)}
+                placeholder="면머리 이름을 입력하세요"
+                aria-invalid={fieldErrors.name !== undefined ? 'true' : 'false'}
+              />
+              {fieldErrors.name && (
+                <p className="text-sm text-destructive">{fieldErrors.name.join(', ')}</p>
+              )}
+            </div>
+
+            <div className="grid gap-2">
+              <Label htmlFor="height">
+                높이 <span className="text-destructive">*</span>
+              </Label>
+              <UnitInput
+                id="height"
+                value={formHeight}
+                onChange={(e) => setFormHeight(Number(e.target.value))}
+                unit="mm"
+                min={1}
+              />
+              {fieldErrors.height && (
+                <p className="text-sm text-destructive">{fieldErrors.height.join(', ')}</p>
+              )}
+            </div>
+
+            <div className="grid gap-2">
+              <Label htmlFor="description">설명</Label>
+              <Textarea
+                id="description"
+                value={formDescription}
+                onChange={(e) => setFormDescription(e.target.value)}
+                placeholder="설명을 입력하세요"
+                rows={3}
+                aria-invalid={fieldErrors.description !== undefined ? 'true' : 'false'}
+              />
+              {fieldErrors.description && (
+                <p className="text-sm text-destructive">{fieldErrors.description.join(', ')}</p>
+              )}
+            </div>
+          </form>
+
+          <PageHeaderEditor
+            documentData={documentData}
+            width={selectedPageStruct?.width}
+            height={selectedPageStruct?.height}
+            columnSetting={columnSetting}
+            onColumnSettingChange={setColumnSetting}
+            textStyle={textStyle}
+            onTextStyleChange={setTextStyle}
+            paragraphStyle={paragraphStyle}
+            onParagraphStyleChange={setParagraphStyle}
+            paddingTop={selectedPageStruct?.paddingTop}
+            paddingBottom={selectedPageStruct?.paddingBottom}
+            paddingLeft={selectedPageStruct?.paddingLeft}
+            paddingRight={selectedPageStruct?.paddingRight}
+            emptyMessage="지면구조를 선택하면 편집 영역이 표시됩니다"
+            className="flex-1"
+          />
+        </div>
+      )}
+
+      {!loadingHeader && (
+        <div className="flex items-center gap-2 pt-2">
+          {selectedUid && (
+            <Button
+              type="button"
+              variant="destructive"
+              onClick={() => setDeleteAlertOpen(true)}
+              disabled={submitting}
+            >
+              삭제
+            </Button>
+          )}
+          <Button type="button" variant="outline" onClick={cancelEdit} disabled={submitting} className="ml-auto">
+            취소
+          </Button>
+          <Button type="submit" form="page-header-form" disabled={submitting}>
+            {submitting ? '저장 중...' : '저장'}
+          </Button>
+        </div>
+      )}
+
+      {selectedUid && (
+        <AlertDialog open={deleteAlertOpen} onOpenChange={setDeleteAlertOpen}>
+          <AlertDialogContent>
+            <AlertDialogHeader>
+              <AlertDialogTitle>면머리 삭제</AlertDialogTitle>
+              <AlertDialogDescription>
+                정말 삭제하시겠습니까?
+              </AlertDialogDescription>
+            </AlertDialogHeader>
+            <AlertDialogFooter>
+              <AlertDialogCancel>취소</AlertDialogCancel>
+              <AlertDialogAction variant="destructive" onClick={handleDelete} disabled={submitting}>
+                {submitting ? '삭제 중...' : '삭제'}
+              </AlertDialogAction>
+            </AlertDialogFooter>
+          </AlertDialogContent>
+        </AlertDialog>
+      )}
+    </div>
+  );
+}

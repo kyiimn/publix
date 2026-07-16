@@ -8,9 +8,11 @@ import { z } from "zod";
  */
 export const createPageHeaderSchema = z.object({
   mediaUid: z.string().uuid(),
+  pageStructUid: z.string().uuid(),
   name: z.string().min(1).max(128),
   description: z.string().optional(),
   height: z.number().int().positive(),
+  documentData: z.record(z.string(), z.unknown()),
 });
 
 /**
@@ -24,9 +26,11 @@ export const createPageHeaderSchema = z.object({
  * });
  */
 export const updatePageHeaderSchema = z.object({
+  pageStructUid: z.string().uuid().optional(),
   name: z.string().min(1).max(128).optional(),
   description: z.string().optional().nullable(),
   height: z.number().int().positive().optional(),
+  documentData: z.record(z.string(), z.unknown()).optional(),
 });
 
 import { paginationSchema, sortOrderSchema, searchSchema } from "../shared/pagination.schema.js";
@@ -35,6 +39,7 @@ export const pageHeaderListQuerySchema = paginationSchema.extend({
   sortBy: z.enum(["name", "createdAt"]).default("name"),
   sortOrder: sortOrderSchema.default("asc"),
   mediaUid: z.string().uuid().optional(),
+  pageStructUid: z.string().uuid().optional(),
 }).merge(searchSchema);
 
 export type PageHeaderListQuery = z.infer<typeof pageHeaderListQuerySchema>;
