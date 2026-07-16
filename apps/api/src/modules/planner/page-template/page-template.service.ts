@@ -3,41 +3,46 @@ import { createLogger } from "@paper-gen/core";
 import { HttpError } from "@/lib/http-error";
 import { throwPrismaAsHttpError } from "@/lib/db-error";
 import { DEFAULT_LIMIT } from "@paper-gen/dto";
+import { storage } from "@/modules/storage";
 import type { CreatePageTemplateRequest, UpdatePageTemplateRequest, PageTemplateListQuery } from "@paper-gen/dto";
 
 const logger = createLogger("PageTemplateService");
 
 const PAGE_TEMPLATE_INCLUDE = {
   media: { select: { companyUid: true, name: true, company: { select: { name: true } } } },
+  pageHeader: { select: { name: true } },
   pageStruct: { select: { name: true } },
 } as const;
 
 const formatPageTemplate = (
   pageTemplate: {
     media: { companyUid: string; name: string; company: { name: string } };
+    pageHeader: { name: string };
     pageStruct: { name: string };
     [k: string]: unknown;
   },
 ) => {
-  const { media, pageStruct, ...rest } = pageTemplate;
+  const { media, pageHeader, pageStruct, ...rest } = pageTemplate;
   return {
     ...rest,
     companyUid: media.companyUid,
     companyName: media.company.name,
     mediaName: media.name,
+    pageHeaderName: pageHeader.name,
     pageStructName: pageStruct.name,
   };
 };
 
 export class PageTemplateService {
   getAll = async (companyUid: string, query: PageTemplateListQuery) => {
-    const { page, limit, sortBy, sortOrder, search, mediaUid, pageStructUid } = query;
+    const { page, limit, sortBy, sortOrder, search, mediaUid, pageStructUid, pageHeaderUid } = query;
     const effectiveLimit = page ? (limit ?? DEFAULT_LIMIT) : undefined;
 
     const where = {
       media: { companyUid },
       ...(mediaUid !== undefined && { mediaUid }),
       ...(pageStructUid !== undefined && { pageStructUid }),
+      ...(pageHeaderUid !== undefined && { pageHeaderUid }),
       ...(search !== undefined && { title: { contains: search, mode: "insensitive" as const } }),
     };
 
@@ -74,11 +79,17 @@ export class PageTemplateService {
         data: {
           mediaUid: dto.mediaUid,
           pageStructUid: dto.pageStructUid,
+          pageHeaderUid: dto.pageHeaderUid,
           title: dto.title,
           ...(dto.description !== undefined && { description: dto.description }),
         },
         include: PAGE_TEMPLATE_INCLUDE,
       });
+
+      const jsonBuffer = Buffer.from(JSON.stringify(dto.documentData), "utf-8");
+      const relativePath = await storage.save("template", companyUid, entity.uid, jsonBuffer, "json");
+      logger.log("PageTemplate file saved", { uid: entity.uid, relativePath });
+
       logger.log("PageTemplate created", { uid: entity.uid });
       return formatPageTemplate(entity);
     } catch (error) {
@@ -90,6 +101,7 @@ export class PageTemplateService {
     await this.getByUid(companyUid, uid);
     const data = {
       ...(dto.pageStructUid !== undefined && { pageStructUid: dto.pageStructUid }),
+      ...(dto.pageHeaderUid !== undefined && { pageHeaderUid: dto.pageHeaderUid }),
       ...(dto.title !== undefined && { title: dto.title }),
       ...(dto.description !== undefined && { description: dto.description }),
     };
@@ -99,6 +111,13 @@ export class PageTemplateService {
         data,
         include: PAGE_TEMPLATE_INCLUDE,
       });
+
+      if (dto.documentData !== undefined) {
+        const jsonBuffer = Buffer.from(JSON.stringify(dto.documentData), "utf-8");
+        const relativePath = await storage.save("template", companyUid, uid, jsonBuffer, "json");
+        logger.log("PageTemplate file updated", { uid, relativePath });
+      }
+
       logger.log("PageTemplate updated", { uid });
       return formatPageTemplate(entity);
     } catch (error) {
@@ -108,6 +127,11 @@ export class PageTemplateService {
 
   delete = async (companyUid: string, uid: string): Promise<void> => {
     await this.getByUid(companyUid, uid);
+    try {
+      await storage.delete(`template/${companyUid}/${uid}.json`);
+    } catch (error) {
+      logger.warn("Failed to delete template file", { uid, error });
+    }
     await prisma.pageTemplate.delete({ where: { uid } });
     logger.log("PageTemplate deleted", { uid });
   };
