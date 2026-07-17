@@ -68,3 +68,56 @@ Load root `RULES.md` before any task. Load only the needed anchor.
 - Never modify shadcn/ui components directly — wrap instead
 - Icons: Lucide React — no separate icon library
 - Use `cn()` from `@/lib/utils` for conditional classes
+
+## PAGE COMPONENT STRUCTURE
+
+Each feature page (e.g. `planner/page`, `planner/holiday`, `desk/article`) follows a 3-file split pattern. The route file orchestrates state and data; presentational pieces are extracted into `src/components/{domain}/`.
+
+### File layout
+
+```
+src/
+├── components/{domain}/
+│   ├── columns.tsx              # DataTable column definitions + sort helpers
+│   └── {domain}-editor.tsx      # Form / editor component (create + edit)
+│                                #   (or {domain}-dialog.tsx for dialog-based pages)
+└── routes/{role}/{domain}/
+    └── index.tsx                # Route page — state, data loading, handlers, composition
+```
+
+### `columns.tsx`
+
+- Exports `columns: ColumnDef<{Domain}Response>[]` for the DataTable.
+- Exports sort-related constants/types/helpers when server-side sorting is used:
+  - `SORTABLE_COLUMNS` — `as const` tuple of sortable field names
+  - `SortableColumn` — derived type
+  - `isSortableColumn(value: string): value is SortableColumn` — type guard
+- Column headers use `<DataTableColumnHeader column={column} title="..." />`.
+- No state, no hooks, no data fetching — pure definitions.
+
+### `{domain}-editor.tsx` (or `{domain}-dialog.tsx`)
+
+- Exports a form component (e.g. `ArticleEditor`, `PageDialog`) and a form-data type (e.g. `ArticleFormData`).
+- Props receive everything needed to render — no data fetching, no API calls inside.
+- Typical props: `mode`, `form`, `setForm`, option arrays (editions, sections, …), `submitting`, `fieldErrors`, `formError`, `onSubmit`, `onCancel`, `onDelete`.
+- The form-data type includes only the fields the editor renders. The route page may extend it with internal-only fields (e.g. `uid`, `isLock`, `version`).
+- Field-error rendering helper (`renderFieldError`) and label/option helpers (`getSelectLabel`) live inside this file.
+
+### `index.tsx` (route page)
+
+- Owns all state: data list, form state, loading/error flags, dialog/alert open flags, sort/pagination.
+- Owns all data fetching: `refreshData`, `loadOptions` (code endpoints for Select dropdowns).
+- Owns all handlers: `startCreate`, `startEdit`, `handleSubmit`, `handleDelete`, `resetToPreview`/`onCancel`.
+- Owns body builders: `buildCreateBody`, `buildUpdateBody` (they need `selectedArticle` and `mediaUid` from the route scope).
+- Owns `renderPreview` (or equivalent empty/readonly state) — it reads route state directly and is simple enough to stay inline.
+- Composes `<DataTable columns={columns} ... />` and `<{Domain}Editor ... />` (or `<{Domain}Dialog ... />`).
+- Route search schema via `validateSearch` with Zod — `search`, `page`, `limit`, plus domain-specific filters.
+- `useDebouncedSearch` for search input; `usePlannerMedia()` (or equivalent) for media-scoped filtering.
+- `createLogger('{Domain}')` from `@paper-gen/core` — no `console.log`.
+
+### When to split
+
+- **Always split** `columns.tsx` out — it's pure data and reused by the route.
+- **Split the editor/dialog** when the route file exceeds ~500 lines or the form has 4+ fields.
+- **Keep `renderPreview` inline** — it's typically <30 lines and reads route state directly.
+- **Keep body builders and handlers in the route** — they depend on route-scoped state (`selectedArticle`, `mediaUid`, `mode`).
