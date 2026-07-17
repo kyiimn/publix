@@ -161,7 +161,7 @@ export function DataTable<TData, TValue>({
             {table.getHeaderGroups().map((headerGroup) => (
               <TableRow key={headerGroup.id}>
                 {headerGroup.headers.map((header, index) => (
-                  <TableHead key={header.id} className={cn(index === 0 ? 'pl-4' : undefined, 'h-8')}>
+                  <TableHead key={header.id} className={cn(index === 0 ? 'pl-4' : undefined, 'h-8', (header.column.columnDef.meta as { className?: string } | undefined)?.className)}>
                     {header.isPlaceholder
                       ? null
                       : flexRender(
@@ -183,7 +183,7 @@ export function DataTable<TData, TValue>({
                   onDoubleClick={onRowDoubleClick ? () => onRowDoubleClick(row.original) : undefined}
                 >
                   {row.getVisibleCells().map((cell, index) => (
-                    <TableCell key={cell.id} className={index === 0 ? 'pl-4' : undefined}>
+                    <TableCell key={cell.id} className={cn(index === 0 ? 'pl-4' : undefined, (cell.column.columnDef.meta as { className?: string } | undefined)?.className)}>
                       {flexRender(cell.column.columnDef.cell, cell.getContext())}
                     </TableCell>
                   ))}
