@@ -1,6 +1,6 @@
 import { type ReactNode, Fragment } from 'react';
 import { Link, useRouterState } from '@tanstack/react-router';
-import { NewspaperIcon } from 'lucide-react';
+import { NewspaperIcon, PanelLeftCloseIcon, PanelLeftIcon } from 'lucide-react';
 import {
   Sidebar,
   SidebarContent,
@@ -13,6 +13,8 @@ import {
   SidebarMenuItem,
   SidebarRail,
   SidebarInset,
+  SidebarTrigger,
+  useSidebar,
 } from '@/components/ui/sidebar';
 import { Separator } from '@/components/ui/separator';
 import { SidebarUserNav } from '@/components/layout/sidebar-user-nav';
@@ -48,25 +50,26 @@ export const AppShell = ({
   mediaSelector,
   linkProps = defaultLinkProps,
 }: AppShellProps): React.ReactElement => {
+  const { state } = useSidebar();
   const locationPath = useRouterState({ select: (s) => s.location.pathname });
 
   return (
     <>
       <Sidebar>
-        <SidebarHeader>
-          <SidebarMenu>
-            <SidebarMenuItem>
-              <SidebarMenuButton size="lg">
-                <div className="flex aspect-square size-8 items-center justify-center rounded-lg bg-primary text-primary-foreground">
-                  <NewspaperIcon className="size-4" />
-                </div>
-                <div className="grid flex-1 text-left text-sm leading-tight">
-                  <span className="truncate font-semibold">PaperGen</span>
-                  <span className="truncate text-xs">{roleLabel}</span>
-                </div>
-              </SidebarMenuButton>
-            </SidebarMenuItem>
-          </SidebarMenu>
+        <SidebarHeader className="flex-row items-center justify-between gap-2">
+          <div className="flex min-w-0 items-center gap-2 overflow-hidden rounded-md p-2">
+            <div className="flex aspect-square size-8 shrink-0 items-center justify-center rounded-lg bg-primary text-primary-foreground">
+              <NewspaperIcon className="size-4" />
+            </div>
+            <div className="grid flex-1 text-left text-sm leading-tight group-data-[collapsible=icon]:hidden">
+              <span className="truncate font-semibold">PaperGen</span>
+              <span className="truncate text-xs">{roleLabel}</span>
+            </div>
+          </div>
+          <SidebarTrigger>
+            {state === 'collapsed' ? <PanelLeftIcon /> : <PanelLeftCloseIcon />}
+            <span className="sr-only">Toggle Sidebar</span>
+          </SidebarTrigger>
         </SidebarHeader>
         <SidebarContent>
           {mediaSelector && (
