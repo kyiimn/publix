@@ -114,9 +114,58 @@ export class ImageService {
     }
   };
 
-  update = async (companyUid: string, uid: string, dto: UpdateImageRequest) => {
+  lock = async (companyUid: string, uid: string, userUid: string) => {
+    const image = await prisma.image.findUnique({
+      where: { uid },
+      select: { isLock: true, lockUserUid: true, media: { select: { companyUid: true } } },
+    });
+    if (!image || image.media.companyUid !== companyUid) {
+      throw new HttpError(404, "Image not found", "NOT_FOUND");
+    }
+    if (image.isLock === true && image.lockUserUid !== userUid) {
+      throw new HttpError(409, "Image is locked by another user", "IMAGE_LOCKED");
+    }
+    if (image.isLock === true && image.lockUserUid === userUid) {
+      const current = await prisma.image.findUnique({ where: { uid }, include: IMAGE_INCLUDE });
+      return formatImage(current as unknown as ImageWithRelations);
+    }
+    const updated = await prisma.image.update({
+      where: { uid },
+      data: { isLock: true, lockUserUid: userUid },
+      include: IMAGE_INCLUDE,
+    });
+    return formatImage(updated as unknown as ImageWithRelations);
+  };
+
+  unlock = async (companyUid: string, uid: string, userUid: string) => {
+    const image = await prisma.image.findUnique({
+      where: { uid },
+      select: { isLock: true, lockUserUid: true, media: { select: { companyUid: true } } },
+    });
+    if (!image || image.media.companyUid !== companyUid) {
+      throw new HttpError(404, "Image not found", "NOT_FOUND");
+    }
+    if (image.isLock === true && image.lockUserUid !== userUid) {
+      throw new HttpError(409, "Image is locked by another user", "IMAGE_LOCKED");
+    }
+    const updated = await prisma.image.update({
+      where: { uid },
+      data: { isLock: false, lockUserUid: null },
+      include: IMAGE_INCLUDE,
+    });
+    return formatImage(updated as unknown as ImageWithRelations);
+  };
+
+  update = async (companyUid: string, uid: string, dto: UpdateImageRequest, userUid: string) => {
     await this.getByUid(companyUid, uid);
-    const data = {
+    const lockState = await prisma.image.findUnique({
+      where: { uid },
+      select: { isLock: true, lockUserUid: true },
+    });
+    if (lockState?.isLock === true && lockState.lockUserUid !== userUid) {
+      throw new HttpError(409, "Image is locked by another user", "IMAGE_LOCKED");
+    }
+    const data: Record<string, unknown> = {
       ...(dto.mediaUid !== undefined && { mediaUid: dto.mediaUid }),
       ...(dto.pubDate !== undefined && { pubDate: dto.pubDate }),
       ...(dto.editionUid !== undefined && { editionUid: dto.editionUid }),
@@ -134,10 +183,12 @@ export class ImageService {
       ...(dto.title !== undefined && { title: dto.title }),
       ...(dto.description !== undefined && { description: dto.description }),
       ...(dto.isFixed !== undefined && { isFixed: dto.isFixed }),
-      ...(dto.isLock !== undefined && { isLock: dto.isLock }),
       ...(dto.orgId !== undefined && { orgId: dto.orgId }),
-      ...(dto.version !== undefined && { version: dto.version }),
+      ...(userUid && { updatedUserUid: userUid }),
     };
+    data.isLock = false;
+    data.lockUserUid = null;
+    data.version = { increment: 1 };
     try {
       const image = await prisma.image.update({
         where: { uid },

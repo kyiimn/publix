@@ -9,6 +9,7 @@ import systemRouter from "@/modules/system/system.route";
 import adminRouter from "@/modules/admin/admin.route";
 import plannerRouter from "@/modules/planner/planner.route";
 import codeRouter from "@/modules/code/code.route";
+import deskRouter from "@/modules/desk/desk.route";
 import storageRouter from "@/modules/storage/storage.route";
 
 const logger = createLogger("app");
@@ -46,6 +47,7 @@ app.use("/system", allowIP(ADMIN_ALLOWED_IPS), systemRouter);
 app.use("/admin", allowIP(ADMIN_ALLOWED_IPS), adminRouter);
 app.use("/planner", plannerRouter);
 app.use("/code", codeRouter);
+app.use("/desk", deskRouter);
 app.use("/storage", storageRouter);
 
 app.get("/ping", (_req: Request, res: Response) => {

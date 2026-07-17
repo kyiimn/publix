@@ -113,8 +113,56 @@ export class AdService {
     }
   };
 
-  update = async (companyUid: string, uid: string, dto: UpdateAdRequest) => {
+  lock = async (companyUid: string, uid: string, userUid: string) => {
+    const ad = await prisma.ad.findUnique({
+      where: { uid },
+      select: { isLock: true, lockUserUid: true, media: { select: { companyUid: true } } },
+    });
+    if (!ad || ad.media.companyUid !== companyUid) {
+      throw new HttpError(404, "Ad not found", "NOT_FOUND");
+    }
+    if (ad.isLock === true && ad.lockUserUid !== userUid) {
+      throw new HttpError(409, "Ad is locked by another user", "AD_LOCKED");
+    }
+    if (ad.isLock === true && ad.lockUserUid === userUid) {
+      const current = await prisma.ad.findUnique({ where: { uid }, include: AD_INCLUDE });
+      return formatAd(current as unknown as AdWithRelations);
+    }
+    const updated = await prisma.ad.update({
+      where: { uid },
+      data: { isLock: true, lockUserUid: userUid },
+      include: AD_INCLUDE,
+    });
+    logger.log("Ad locked", { uid, userUid });
+    return formatAd(updated as unknown as AdWithRelations);
+  };
+
+  unlock = async (companyUid: string, uid: string, userUid: string) => {
+    const ad = await prisma.ad.findUnique({
+      where: { uid },
+      select: { isLock: true, lockUserUid: true, media: { select: { companyUid: true } } },
+    });
+    if (!ad || ad.media.companyUid !== companyUid) {
+      throw new HttpError(404, "Ad not found", "NOT_FOUND");
+    }
+    if (ad.isLock === true && ad.lockUserUid !== userUid) {
+      throw new HttpError(409, "Ad is locked by another user", "AD_LOCKED");
+    }
+    const updated = await prisma.ad.update({
+      where: { uid },
+      data: { isLock: false, lockUserUid: null },
+      include: AD_INCLUDE,
+    });
+    logger.log("Ad unlocked", { uid, userUid });
+    return formatAd(updated as unknown as AdWithRelations);
+  };
+
+  update = async (companyUid: string, uid: string, dto: UpdateAdRequest, userUid: string) => {
     await this.getByUid(companyUid, uid);
+    const lockState = await prisma.ad.findUnique({ where: { uid }, select: { isLock: true, lockUserUid: true } });
+    if (lockState?.isLock === true && lockState.lockUserUid !== userUid) {
+      throw new HttpError(409, "Ad is locked by another user", "AD_LOCKED");
+    }
     const data = {
       ...(dto.mediaUid !== undefined && { mediaUid: dto.mediaUid }),
       ...(dto.pubDate !== undefined && { pubDate: dto.pubDate }),
@@ -132,9 +180,11 @@ export class AdService {
       ...(dto.title !== undefined && { title: dto.title }),
       ...(dto.description !== undefined && { description: dto.description }),
       ...(dto.isFixed !== undefined && { isFixed: dto.isFixed }),
-      ...(dto.isLock !== undefined && { isLock: dto.isLock }),
       ...(dto.orgId !== undefined && { orgId: dto.orgId }),
-      ...(dto.version !== undefined && { version: dto.version }),
+      isLock: false,
+      lockUserUid: null,
+      version: { increment: 1 },
+      ...(userUid && { updatedUserUid: userUid }),
     };
     try {
       const ad = await prisma.ad.update({

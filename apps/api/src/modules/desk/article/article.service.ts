@@ -13,6 +13,8 @@ const ARTICLE_INCLUDE = {
   edition: { select: { name: true } },
   section: { select: { name: true } },
   region: { select: { name: true } },
+  createdUser: { select: { name: true } },
+  updatedUser: { select: { name: true } },
 } as const;
 
 type ArticleWithRelations = {
@@ -21,11 +23,46 @@ type ArticleWithRelations = {
   edition: { name: string };
   section: { name: string };
   region: { name: string } | null;
+  createdUser: { name: string } | null;
+  updatedUser: { name: string } | null;
   [k: string]: unknown;
 };
 
+/**
+ * 200자 원고지 매수 계산.
+ * 원고지 1매 = 20자 × 10줄 = 200자.
+ * 각 줄을 20자 단위로 올림 (5자만 써도 20자 차지).
+ * 빈 줄도 20자로 계산.
+ * 단, 마지막 줄이 완전히 비어있으면 (텍스트가 개행으로 끝나는 경우) 제외.
+ * 전체 칸 수를 200으로 나누어 소수점 첫째 자리까지 올림 = 매수.
+ *
+ * @param content - 기사 본문 (plain text)
+ * @returns 원고지 매수 (소수점 첫째 자리, 최소 0)
+ */
+const calculateManuscriptPages = (content: string): number => {
+  if (!content || content.length === 0) return 0;
+
+  const lines = content.split('\n');
+
+  // 마지막 요소가 빈 문자열이면 제거 (개행으로 끝나는 경우)
+  if (lines[lines.length - 1] === '') {
+    lines.pop();
+  }
+
+  // 각 줄을 20자 단위로 올림하여 칸 수 계산
+  let totalCells = 0;
+  for (const line of lines) {
+    // 빈 줄도 20자(1줄) 차지
+    const lineCells = line.length === 0 ? 20 : Math.ceil(line.length / 20) * 20;
+    totalCells += lineCells;
+  }
+
+  // 200자(20자×10줄)로 나누어 소수점 첫째 자리까지 올림
+  return Math.ceil((totalCells / 200) * 10) / 10;
+};
+
 const formatArticle = (article: ArticleWithRelations) => {
-  const { media, dept, edition, section, region, ...rest } = article;
+  const { media, dept, edition, section, region, createdUser, updatedUser, ...rest } = article;
   return {
     ...rest,
     companyUid: media.companyUid,
@@ -35,12 +72,14 @@ const formatArticle = (article: ArticleWithRelations) => {
     editionName: edition.name,
     sectionName: section.name,
     regionName: region?.name ?? null,
+    createdUserName: createdUser?.name ?? null,
+    updatedUserName: updatedUser?.name ?? null,
   };
 };
 
 export class ArticleService {
   getAll = async (companyUid: string, query: ArticleListQuery) => {
-    const { page, limit, sortBy, sortOrder, search, mediaUid, deptUid, pubDate, editionUid, sectionUid, regionUid, pageNumber, isLock } = query;
+    const { page, limit, sortBy, sortOrder, search, mediaUid, deptUid, pubDate, editionUid, sectionUid, regionUid, pageNumber, isLock, isFixed } = query;
     const effectiveLimit = page ? (limit ?? DEFAULT_LIMIT) : undefined;
 
     const where = {
@@ -53,6 +92,7 @@ export class ArticleService {
       ...(regionUid !== undefined && { regionUid }),
       ...(pageNumber !== undefined && { page: pageNumber }),
       ...(isLock !== undefined && { isLock }),
+      ...(isFixed !== undefined && { isFixed }),
       ...(search !== undefined && { title: { contains: search, mode: "insensitive" as const } }),
     };
 
@@ -95,6 +135,8 @@ export class ArticleService {
           page: dto.page,
           title: dto.title,
           content: dto.content,
+          charCount: dto.content.length,
+          manuscriptPages: calculateManuscriptPages(dto.content),
           ...(dto.regionUid !== undefined && { regionUid: dto.regionUid }),
           ...(dto.byline !== undefined && { byline: dto.byline }),
           isFixed: dto.isFixed,
@@ -111,8 +153,66 @@ export class ArticleService {
     }
   };
 
-  update = async (companyUid: string, uid: string, dto: UpdateArticleRequest) => {
+  lock = async (companyUid: string, uid: string, userUid: string) => {
+    const article = await prisma.article.findUnique({
+      where: { uid },
+      select: { isLock: true, lockUserUid: true, media: { select: { companyUid: true } } },
+    });
+
+    if (!article || article.media.companyUid !== companyUid) {
+      throw new HttpError(404, "Article not found", "NOT_FOUND");
+    }
+
+    if (article.isLock === true) {
+      if (article.lockUserUid !== userUid) {
+        throw new HttpError(409, "Article is locked by another user", "ARTICLE_LOCKED");
+      }
+      // Idempotent: already locked by this user
+      return this.getByUid(companyUid, uid);
+    }
+
+    const locked = await prisma.article.update({
+      where: { uid },
+      data: { isLock: true, lockUserUid: userUid },
+      include: ARTICLE_INCLUDE,
+    });
+    logger.log("Article locked", { uid, userUid });
+    return formatArticle(locked as unknown as ArticleWithRelations);
+  };
+
+  unlock = async (companyUid: string, uid: string, userUid: string) => {
+    const article = await prisma.article.findUnique({
+      where: { uid },
+      select: { isLock: true, lockUserUid: true, media: { select: { companyUid: true } } },
+    });
+
+    if (!article || article.media.companyUid !== companyUid) {
+      throw new HttpError(404, "Article not found", "NOT_FOUND");
+    }
+
+    if (article.isLock === true && article.lockUserUid !== userUid) {
+      throw new HttpError(409, "Article is locked by another user", "ARTICLE_LOCKED");
+    }
+
+    const unlocked = await prisma.article.update({
+      where: { uid },
+      data: { isLock: false, lockUserUid: null },
+      include: ARTICLE_INCLUDE,
+    });
+    logger.log("Article unlocked", { uid, userUid });
+    return formatArticle(unlocked as unknown as ArticleWithRelations);
+  };
+
+  update = async (companyUid: string, uid: string, dto: UpdateArticleRequest, userUid: string) => {
     await this.getByUid(companyUid, uid);
+
+    // Lock enforcement: only the lock holder can save
+    const lockState = await prisma.article.findUnique({ where: { uid }, select: { isLock: true, lockUserUid: true } });
+
+    if (lockState?.isLock === true && lockState.lockUserUid !== userUid) {
+      throw new HttpError(409, "Article is locked by another user", "ARTICLE_LOCKED");
+    }
+
     const data = {
       ...(dto.mediaUid !== undefined && { mediaUid: dto.mediaUid }),
       ...(dto.deptUid !== undefined && { deptUid: dto.deptUid }),
@@ -123,11 +223,18 @@ export class ArticleService {
       ...(dto.page !== undefined && { page: dto.page }),
       ...(dto.title !== undefined && { title: dto.title }),
       ...(dto.content !== undefined && { content: dto.content }),
+      ...(dto.content !== undefined && {
+        charCount: dto.content.length,
+        manuscriptPages: calculateManuscriptPages(dto.content),
+      }),
       ...(dto.byline !== undefined && { byline: dto.byline }),
       ...(dto.isFixed !== undefined && { isFixed: dto.isFixed }),
-      ...(dto.isLock !== undefined && { isLock: dto.isLock }),
       ...(dto.orgId !== undefined && { orgId: dto.orgId }),
-      ...(dto.version !== undefined && { version: dto.version }),
+      ...(userUid && { updatedUserUid: userUid }),
+      // Auto-unlock + version bump on every save
+      isLock: false,
+      lockUserUid: null,
+      version: { increment: 1 },
     };
     try {
       const article = await prisma.article.update({

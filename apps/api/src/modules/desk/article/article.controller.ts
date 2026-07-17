@@ -41,14 +41,32 @@ export class ArticleController {
 
   update = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     try {
-      const { companyUid } = requireUser(req);
+      const { companyUid, uid: userUid } = requireUser(req);
       const { uid } = uidParamSchema.parse(req.params);
       const dto = updateArticleSchema.parse(req.body);
-      const article = await this._service.update(companyUid, uid, dto);
+      const article = await this._service.update(companyUid, uid, dto, userUid);
       res.status(200).json({ ok: true, data: article });
     } catch (error) {
       next(error);
     }
+  };
+
+  lock = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+    try {
+      const { companyUid, uid: userUid } = requireUser(req);
+      const { uid } = uidParamSchema.parse(req.params);
+      const article = await this._service.lock(companyUid, uid, userUid);
+      res.status(200).json({ ok: true, data: article });
+    } catch (error) { next(error); }
+  };
+
+  unlock = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+    try {
+      const { companyUid, uid: userUid } = requireUser(req);
+      const { uid } = uidParamSchema.parse(req.params);
+      const article = await this._service.unlock(companyUid, uid, userUid);
+      res.status(200).json({ ok: true, data: article });
+    } catch (error) { next(error); }
   };
 
   delete = async (req: Request, res: Response, next: NextFunction): Promise<void> => {

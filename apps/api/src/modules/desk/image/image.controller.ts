@@ -39,12 +39,30 @@ export class ImageController {
     }
   };
 
+  lock = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+    try {
+      const { companyUid, uid: userUid } = requireUser(req);
+      const { uid } = uidParamSchema.parse(req.params);
+      const image = await this._service.lock(companyUid, uid, userUid);
+      res.status(200).json({ ok: true, data: image });
+    } catch (error) { next(error); }
+  };
+
+  unlock = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+    try {
+      const { companyUid, uid: userUid } = requireUser(req);
+      const { uid } = uidParamSchema.parse(req.params);
+      const image = await this._service.unlock(companyUid, uid, userUid);
+      res.status(200).json({ ok: true, data: image });
+    } catch (error) { next(error); }
+  };
+
   update = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     try {
-      const { companyUid } = requireUser(req);
+      const { companyUid, uid: userUid } = requireUser(req);
       const { uid } = uidParamSchema.parse(req.params);
       const dto = updateImageSchema.parse(req.body);
-      const image = await this._service.update(companyUid, uid, dto);
+      const image = await this._service.update(companyUid, uid, dto, userUid);
       res.status(200).json({ ok: true, data: image });
     } catch (error) {
       next(error);
