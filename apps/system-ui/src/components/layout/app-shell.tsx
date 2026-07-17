@@ -7,6 +7,8 @@ import {
   Newspaper,
   FileText,
   NewspaperIcon,
+  PanelLeftCloseIcon,
+  PanelLeftIcon,
 } from 'lucide-react';
 import {
   Sidebar,
@@ -20,6 +22,8 @@ import {
   SidebarMenuItem,
   SidebarRail,
   SidebarInset,
+  SidebarTrigger,
+  useSidebar,
 } from '@/components/ui/sidebar';
 import { Separator } from '@/components/ui/separator';
 
@@ -35,6 +39,7 @@ interface AppShellProps {
 }
 
 export function AppShell({ children }: AppShellProps): React.ReactElement {
+  const { state } = useSidebar();
   const locationPath = useRouterState({ select: (s) => s.location.pathname });
   const companyUid = useRouterState({
     select: (s) => (s.location.search as Record<string, unknown>).companyUid as string | undefined,
@@ -43,25 +48,20 @@ export function AppShell({ children }: AppShellProps): React.ReactElement {
   return (
     <>
       <Sidebar>
-        <SidebarHeader>
-          <SidebarMenu>
-            <SidebarMenuItem>
-              <SidebarMenuButton
-                size="lg"
-                render={
-                  <div>
-                    <div className="flex aspect-square size-8 items-center justify-center rounded-lg bg-primary text-primary-foreground">
-                      <NewspaperIcon className="size-4" />
-                    </div>
-                    <div className="grid flex-1 text-left text-sm leading-tight">
-                      <span className="truncate font-semibold">PaperGen</span>
-                      <span className="truncate text-xs">System</span>
-                    </div>
-                  </div>
-                }
-              />
-            </SidebarMenuItem>
-          </SidebarMenu>
+        <SidebarHeader className="flex-row items-start justify-between gap-2">
+          <div className="flex min-w-0 items-center gap-2 overflow-hidden rounded-md p-2">
+            <div className="flex aspect-square size-8 shrink-0 items-center justify-center rounded-lg bg-primary text-primary-foreground">
+              <NewspaperIcon className="size-4" />
+            </div>
+            <div className="grid flex-1 text-left text-sm leading-tight group-data-[collapsible=icon]:hidden">
+              <span className="truncate font-semibold">PaperGen</span>
+              <span className="truncate text-xs">System</span>
+            </div>
+          </div>
+          <SidebarTrigger>
+            {state === 'collapsed' ? <PanelLeftIcon /> : <PanelLeftCloseIcon />}
+            <span className="sr-only">Toggle Sidebar</span>
+          </SidebarTrigger>
         </SidebarHeader>
         <SidebarContent>
           <SidebarGroup>

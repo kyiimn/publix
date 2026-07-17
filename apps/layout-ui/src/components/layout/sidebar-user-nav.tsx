@@ -29,16 +29,19 @@ const SCREEN_OPTIONS: { value: RedirectPath; label: string }[] = [
   { value: '/admin', label: '관리' },
   { value: '/planner', label: '지면계획' },
   { value: '/editor', label: '지면편집' },
+  { value: '/desk', label: '데스크' },
   { value: '/monitor', label: '모니터링' },
 ];
 
 /** Check if the user can access a given screen based on their role flags. */
-function canAccess(path: RedirectPath, user: { isAdmin?: boolean; isPlanner?: boolean; isEditor?: boolean }): boolean {
+function canAccess(path: RedirectPath, user: { isAdmin?: boolean; isPlanner?: boolean; isEditor?: boolean; isUse?: boolean }): boolean {
   switch (path) {
     case '/admin':
       return user.isAdmin === true;
     case '/planner':
       return user.isPlanner === true || user.isAdmin === true;
+    case '/desk':
+      return user.isUse === true || user.isAdmin === true;
     case '/editor':
       return user.isEditor === true || user.isAdmin === true;
     case '/monitor':
@@ -52,6 +55,7 @@ function canAccess(path: RedirectPath, user: { isAdmin?: boolean; isPlanner?: bo
 function currentScreenFromPath(pathname: string): RedirectPath {
   if (pathname.startsWith('/admin')) return '/admin';
   if (pathname.startsWith('/planner')) return '/planner';
+  if (pathname.startsWith('/desk')) return '/desk';
   if (pathname.startsWith('/editor')) return '/editor';
   return '/monitor';
 }

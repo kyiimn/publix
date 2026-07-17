@@ -21,7 +21,7 @@ export type AuthActions = {
 };
 
 /** Role-based redirect paths after authentication. */
-export type RedirectPath = '/admin' | '/planner' | '/editor' | '/monitor';
+export type RedirectPath = '/admin' | '/planner' | '/desk' | '/editor' | '/monitor';
 
 /** Merged shape exposed by AuthProvider — state + actions. */
 export type AuthContextType = AuthState & AuthActions;
