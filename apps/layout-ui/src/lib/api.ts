@@ -156,6 +156,9 @@ export const getErrorMessage = (err: unknown, fallback = '요청을 처리할 �
     case 'DUPLICATE': return '이미 존재하는 값입니다.';
     case 'NOT_FOUND': return '대상을 찾을 수 없습니다.';
     case 'DEPT_SCOPE_MISMATCH': return '소속 업체의 부서가 아닙니다.';
+    case 'ARTICLE_LOCKED': return '다른 사용자가 수정 중인 기사입니다. 잠시 후 다시 시도하세요.';
+    case 'AD_LOCKED': return '다른 사용자가 수정 중인 광고입니다. 잠시 후 다시 시도하세요.';
+    case 'IMAGE_LOCKED': return '다른 사용자가 수정 중인 이미지입니다. 잠시 후 다시 시도하세요.';
   }
 
   // ── Auth-specific: match by server `message` (English strings from API) ──
