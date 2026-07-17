@@ -1,0 +1,157 @@
+import { prisma } from "@/lib/db";
+import { createLogger } from "@paper-gen/core";
+import { HttpError } from "@/lib/http-error";
+import { throwPrismaAsHttpError } from "@/lib/db-error";
+import { DEFAULT_LIMIT } from "@paper-gen/dto";
+import type { CreateAdRequest, UpdateAdRequest, AdListQuery } from "@paper-gen/dto";
+
+const logger = createLogger("AdService");
+
+const AD_INCLUDE = {
+  media: { select: { companyUid: true, name: true, company: { select: { name: true } } } },
+  edition: { select: { name: true } },
+  section: { select: { name: true } },
+  adRegion: { select: { name: true } },
+} as const;
+
+type AdWithRelations = {
+  media: { companyUid: string; name: string; company: { name: string } };
+  edition: { name: string };
+  section: { name: string };
+  adRegion: { name: string };
+  [k: string]: unknown;
+};
+
+const formatAd = (ad: AdWithRelations) => {
+  const { media, edition, section, adRegion, ...rest } = ad;
+  return {
+    ...rest,
+    companyUid: media.companyUid,
+    companyName: media.company.name,
+    mediaName: media.name,
+    editionName: edition.name,
+    sectionName: section.name,
+    adRegionName: adRegion.name,
+  };
+};
+
+export class AdService {
+  getAll = async (companyUid: string, query: AdListQuery) => {
+    const { page, limit, sortBy, sortOrder, search, mediaUid, pubDate, isFixed, adRegionUid, editionUid, sectionUid, pageNumber, baseCode } = query;
+    const effectiveLimit = page ? (limit ?? DEFAULT_LIMIT) : undefined;
+
+    const where = {
+      media: { companyUid },
+      ...(mediaUid !== undefined && { mediaUid }),
+      ...(pubDate !== undefined && { pubDate }),
+      ...(isFixed !== undefined && { isFixed }),
+      ...(adRegionUid !== undefined && { adRegionUid }),
+      ...(editionUid !== undefined && { editionUid }),
+      ...(sectionUid !== undefined && { sectionUid }),
+      ...(pageNumber !== undefined && { page: pageNumber }),
+      ...(baseCode !== undefined && { baseCode }),
+      ...(search !== undefined && { title: { contains: search, mode: "insensitive" as const } }),
+    };
+
+    const items = effectiveLimit
+      ? await prisma.ad.findMany({
+          where,
+          orderBy: { [sortBy]: sortOrder },
+          skip: (page! - 1) * effectiveLimit,
+          take: effectiveLimit,
+          include: AD_INCLUDE,
+        })
+      : await prisma.ad.findMany({
+          where,
+          orderBy: { [sortBy]: sortOrder },
+          include: AD_INCLUDE,
+        });
+
+    const total = await prisma.ad.count({ where });
+
+    return { items: items.map(formatAd), total, page, limit: effectiveLimit };
+  };
+
+  getByUid = async (companyUid: string, uid: string) => {
+    const ad = await prisma.ad.findUnique({ where: { uid }, include: AD_INCLUDE });
+    if (!ad || ad.media.companyUid !== companyUid) {
+      throw new HttpError(404, "Ad not found", "NOT_FOUND");
+    }
+    return formatAd(ad as unknown as AdWithRelations);
+  };
+
+  create = async (companyUid: string, dto: CreateAdRequest) => {
+    try {
+      const ad = await prisma.ad.create({
+        data: {
+          mediaUid: dto.mediaUid,
+          pubDate: dto.pubDate,
+          adRegionUid: dto.adRegionUid,
+          editionUid: dto.editionUid,
+          sectionUid: dto.sectionUid,
+          page: dto.page,
+          baseCode: dto.baseCode,
+          height: dto.height,
+          width: dto.width,
+          resolution: dto.resolution,
+          extension: dto.extension,
+          fileSize: dto.fileSize,
+          colorType: dto.colorType,
+          title: dto.title,
+          ...(dto.description !== undefined && { description: dto.description }),
+          isFixed: dto.isFixed,
+          isLock: dto.isLock,
+          ...(dto.orgId !== undefined && { orgId: dto.orgId }),
+          version: dto.version,
+        },
+        include: AD_INCLUDE,
+      });
+      logger.log("Ad created", { uid: ad.uid });
+      return formatAd(ad as unknown as AdWithRelations);
+    } catch (error) {
+      throwPrismaAsHttpError(error);
+    }
+  };
+
+  update = async (companyUid: string, uid: string, dto: UpdateAdRequest) => {
+    await this.getByUid(companyUid, uid);
+    const data = {
+      ...(dto.mediaUid !== undefined && { mediaUid: dto.mediaUid }),
+      ...(dto.pubDate !== undefined && { pubDate: dto.pubDate }),
+      ...(dto.adRegionUid !== undefined && { adRegionUid: dto.adRegionUid }),
+      ...(dto.editionUid !== undefined && { editionUid: dto.editionUid }),
+      ...(dto.sectionUid !== undefined && { sectionUid: dto.sectionUid }),
+      ...(dto.page !== undefined && { page: dto.page }),
+      ...(dto.baseCode !== undefined && { baseCode: dto.baseCode }),
+      ...(dto.height !== undefined && { height: dto.height }),
+      ...(dto.width !== undefined && { width: dto.width }),
+      ...(dto.resolution !== undefined && { resolution: dto.resolution }),
+      ...(dto.extension !== undefined && { extension: dto.extension }),
+      ...(dto.fileSize !== undefined && { fileSize: dto.fileSize }),
+      ...(dto.colorType !== undefined && { colorType: dto.colorType }),
+      ...(dto.title !== undefined && { title: dto.title }),
+      ...(dto.description !== undefined && { description: dto.description }),
+      ...(dto.isFixed !== undefined && { isFixed: dto.isFixed }),
+      ...(dto.isLock !== undefined && { isLock: dto.isLock }),
+      ...(dto.orgId !== undefined && { orgId: dto.orgId }),
+      ...(dto.version !== undefined && { version: dto.version }),
+    };
+    try {
+      const ad = await prisma.ad.update({
+        where: { uid },
+        data,
+        include: AD_INCLUDE,
+      });
+      logger.log("Ad updated", { uid });
+      return formatAd(ad as unknown as AdWithRelations);
+    } catch (error) {
+      throwPrismaAsHttpError(error);
+    }
+  };
+
+  delete = async (companyUid: string, uid: string): Promise<void> => {
+    await this.getByUid(companyUid, uid);
+    await prisma.ad.delete({ where: { uid } });
+    logger.log("Ad deleted", { uid });
+  };
+}
