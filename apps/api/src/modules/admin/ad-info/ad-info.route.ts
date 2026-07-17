@@ -1,9 +1,9 @@
 import { Router } from "express";
-import { AdService } from "./ad.service";
-import { AdController } from "./ad.controller";
+import { AdInfoService } from "./ad-info.service";
+import { AdInfoController } from "./ad-info.controller";
 
-const service = new AdService();
-const controller = new AdController(service);
+const service = new AdInfoService();
+const controller = new AdInfoController(service);
 
 const router = Router({ mergeParams: true });
 

@@ -1,15 +1,15 @@
 import { Request, Response, NextFunction } from "express";
-import { AdService } from "./ad.service";
-import { createAdSchema, updateAdSchema, uidParamSchema, adListQuerySchema } from "@paper-gen/dto";
+import { AdInfoService } from "./ad-info.service";
+import { createAdInfoSchema, updateAdInfoSchema, uidParamSchema, adInfoListQuerySchema } from "@paper-gen/dto";
 import { requireUser } from "@/lib/request-guards";
 
-export class AdController {
-  constructor(private readonly _service: AdService) {}
+export class AdInfoController {
+  constructor(private readonly _service: AdInfoService) {}
 
   getAll = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     try {
       const { companyUid } = requireUser(req);
-      const query = adListQuerySchema.parse(req.query);
+      const query = adInfoListQuerySchema.parse(req.query);
       const { items, total, page, limit } = await this._service.getAll(companyUid, query);
       res.status(200).json({ ok: true, data: { items, total, ...(page && { page, limit }) } });
     } catch (error) {
@@ -21,8 +21,8 @@ export class AdController {
     try {
       const { companyUid } = requireUser(req);
       const { uid } = uidParamSchema.parse(req.params);
-      const ad = await this._service.getByUid(companyUid, uid);
-      res.status(200).json({ ok: true, data: ad });
+      const adInfo = await this._service.getByUid(companyUid, uid);
+      res.status(200).json({ ok: true, data: adInfo });
     } catch (error) {
       next(error);
     }
@@ -31,9 +31,9 @@ export class AdController {
   create = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     try {
       const { companyUid } = requireUser(req);
-      const dto = createAdSchema.parse(req.body);
-      const ad = await this._service.create(companyUid, dto);
-      res.status(201).json({ ok: true, data: ad });
+      const dto = createAdInfoSchema.parse(req.body);
+      const adInfo = await this._service.create(companyUid, dto);
+      res.status(201).json({ ok: true, data: adInfo });
     } catch (error) {
       next(error);
     }
@@ -43,9 +43,9 @@ export class AdController {
     try {
       const { companyUid } = requireUser(req);
       const { uid } = uidParamSchema.parse(req.params);
-      const dto = updateAdSchema.parse(req.body);
-      const ad = await this._service.update(companyUid, uid, dto);
-      res.status(200).json({ ok: true, data: ad });
+      const dto = updateAdInfoSchema.parse(req.body);
+      const adInfo = await this._service.update(companyUid, uid, dto);
+      res.status(200).json({ ok: true, data: adInfo });
     } catch (error) {
       next(error);
     }

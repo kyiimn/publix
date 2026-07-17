@@ -4,7 +4,7 @@ import { requireCompanyScope } from "@/modules/admin/admin.middleware";
 import { DeptService } from "@/modules/admin/dept/dept.service";
 import { UserService } from "@/modules/admin/user/user.service";
 import { MediaService } from "@/modules/admin/media/media.service";
-import { AdService } from "@/modules/admin/ad/ad.service";
+import { AdInfoService } from "@/modules/admin/ad-info/ad-info.service";
 import { AdRegionService } from "@/modules/admin/ad-region/ad-region.service";
 import { RegionService } from "@/modules/admin/region/region.service";
 import { PageService } from "@/modules/admin/page/page.service";
@@ -18,7 +18,7 @@ import {
   CodeDeptController,
   CodeUserController,
   CodeMediaController,
-  CodeAdController,
+  CodeAdInfoController,
   CodeAdRegionController,
   CodeRegionController,
   CodePageController,
@@ -34,7 +34,7 @@ import {
 const deptService = new DeptService();
 const userService = new UserService();
 const mediaService = new MediaService();
-const adService = new AdService();
+const adInfoService = new AdInfoService();
 const adRegionService = new AdRegionService();
 const regionService = new RegionService();
 const pageService = new PageService();
@@ -49,7 +49,7 @@ const colorInfoService = new ColorInfoService();
 const deptController = new CodeDeptController(deptService);
 const userController = new CodeUserController(userService);
 const mediaController = new CodeMediaController(mediaService);
-const adController = new CodeAdController(adService);
+const adInfoController = new CodeAdInfoController(adInfoService);
 const adRegionController = new CodeAdRegionController(adRegionService);
 const regionController = new CodeRegionController(regionService);
 const pageController = new CodePageController(pageService);
@@ -73,9 +73,9 @@ const mediaRouter = Router({ mergeParams: true });
 mediaRouter.get("/", mediaController.getAll);
 mediaRouter.get("/:uid", mediaController.getByUid);
 
-const adRouter = Router({ mergeParams: true });
-adRouter.get("/", adController.getAll);
-adRouter.get("/:uid", adController.getByUid);
+const adInfoRouter = Router({ mergeParams: true });
+adInfoRouter.get("/", adInfoController.getAll);
+adInfoRouter.get("/:uid", adInfoController.getByUid);
 
 const adRegionRouter = Router({ mergeParams: true });
 adRegionRouter.get("/", adRegionController.getAll);
@@ -121,7 +121,7 @@ router.use(requireCompanyScope);
 router.use("/dept", deptRouter);
 router.use("/user", userRouter);
 router.use("/media", mediaRouter);
-router.use("/ad", adRouter);
+router.use("/ad-info", adInfoRouter);
 router.use("/ad-region", adRegionRouter);
 router.use("/region", regionRouter);
 router.use("/page", pageRouter);

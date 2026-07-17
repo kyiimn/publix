@@ -3,19 +3,19 @@ import { createLogger } from "@paper-gen/core";
 import { HttpError } from "@/lib/http-error";
 import { throwPrismaAsHttpError } from "@/lib/db-error";
 import { DEFAULT_LIMIT } from "@paper-gen/dto";
-import type { CreateAdRequest, UpdateAdRequest, AdListQuery } from "@paper-gen/dto";
+import type { CreateAdInfoRequest, UpdateAdInfoRequest, AdInfoListQuery } from "@paper-gen/dto";
 
-const logger = createLogger("AdService");
+const logger = createLogger("AdInfoService");
 
-const AD_INCLUDE = { media: { select: { companyUid: true, name: true, company: { select: { name: true } } } } } as const;
+const AD_INFO_INCLUDE = { media: { select: { companyUid: true, name: true, company: { select: { name: true } } } } } as const;
 
-const formatAd = (ad: { media: { companyUid: string; name: string; company: { name: string } }; [k: string]: unknown }) => {
-  const { media, ...rest } = ad;
+const formatAdInfo = (adInfo: { media: { companyUid: string; name: string; company: { name: string } }; [k: string]: unknown }) => {
+  const { media, ...rest } = adInfo;
   return { ...rest, companyUid: media.companyUid, companyName: media.company.name, mediaName: media.name };
 };
 
-export class AdService {
-  getAll = async (companyUid: string, query: AdListQuery) => {
+export class AdInfoService {
+  getAll = async (companyUid: string, query: AdInfoListQuery) => {
     const { page, limit, sortBy, sortOrder, search, mediaUid } = query;
     const effectiveLimit = page ? (limit ?? DEFAULT_LIMIT) : undefined;
 
@@ -31,30 +31,30 @@ export class AdService {
           orderBy: [{ media: { name: sortOrder } }, { [sortBy]: sortOrder }],
           skip: (page! - 1) * effectiveLimit,
           take: effectiveLimit,
-          include: AD_INCLUDE,
+          include: AD_INFO_INCLUDE,
         })
       : await prisma.adInfo.findMany({
           where,
           orderBy: [{ media: { name: sortOrder } }, { [sortBy]: sortOrder }],
-          include: AD_INCLUDE,
+          include: AD_INFO_INCLUDE,
         });
 
     const total = await prisma.adInfo.count({ where });
 
-    return { items: items.map(formatAd), total, page, limit: effectiveLimit };
+    return { items: items.map(formatAdInfo), total, page, limit: effectiveLimit };
   };
 
   getByUid = async (companyUid: string, uid: string) => {
-    const ad = await prisma.adInfo.findUnique({ where: { uid }, include: AD_INCLUDE });
-    if (!ad || ad.media.companyUid !== companyUid) {
-      throw new HttpError(404, "Ad not found", "NOT_FOUND");
+    const adInfo = await prisma.adInfo.findUnique({ where: { uid }, include: AD_INFO_INCLUDE });
+    if (!adInfo || adInfo.media.companyUid !== companyUid) {
+      throw new HttpError(404, "AdInfo not found", "NOT_FOUND");
     }
-    return formatAd(ad);
+    return formatAdInfo(adInfo);
   };
 
-  create = async (companyUid: string, dto: CreateAdRequest) => {
+  create = async (companyUid: string, dto: CreateAdInfoRequest) => {
     try {
-      const ad = await prisma.adInfo.create({
+      const adInfo = await prisma.adInfo.create({
         data: {
           name: dto.name,
           ...(dto.description !== undefined && { description: dto.description }),
@@ -64,16 +64,16 @@ export class AdService {
           sort: dto.sort,
           mediaUid: dto.mediaUid,
         },
-        include: AD_INCLUDE,
+        include: AD_INFO_INCLUDE,
       });
-      logger.log("Ad created", { uid: ad.uid });
-      return formatAd(ad);
+      logger.log("AdInfo created", { uid: adInfo.uid });
+      return formatAdInfo(adInfo);
     } catch (error) {
       throwPrismaAsHttpError(error);
     }
   };
 
-  update = async (companyUid: string, uid: string, dto: UpdateAdRequest) => {
+  update = async (companyUid: string, uid: string, dto: UpdateAdInfoRequest) => {
     await this.getByUid(companyUid, uid);
     const data = {
       ...(dto.name !== undefined && { name: dto.name }),
@@ -84,13 +84,13 @@ export class AdService {
       ...(dto.sort !== undefined && { sort: dto.sort }),
     };
     try {
-      const ad = await prisma.adInfo.update({
+      const adInfo = await prisma.adInfo.update({
         where: { uid },
         data,
-        include: AD_INCLUDE,
+        include: AD_INFO_INCLUDE,
       });
-      logger.log("Ad updated", { uid });
-      return formatAd(ad);
+      logger.log("AdInfo updated", { uid });
+      return formatAdInfo(adInfo);
     } catch (error) {
       throwPrismaAsHttpError(error);
     }
@@ -99,6 +99,6 @@ export class AdService {
   delete = async (companyUid: string, uid: string): Promise<void> => {
     await this.getByUid(companyUid, uid);
     await prisma.adInfo.delete({ where: { uid } });
-    logger.log("Ad deleted", { uid });
+    logger.log("AdInfo deleted", { uid });
   };
 }

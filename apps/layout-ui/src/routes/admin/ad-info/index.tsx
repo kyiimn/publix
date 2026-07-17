@@ -2,9 +2,9 @@ import { createFileRoute, useNavigate } from '@tanstack/react-router';
 import * as React from 'react';
 import type { OnChangeFn, SortingState } from '@tanstack/react-table';
 import { z } from 'zod';
-import { columns } from '@/components/ad/columns';
-import { AdDialog, type AdFormData } from '@/components/ad/ad-dialog';
-import type { AdResponse, AdListResponse, MediaResponse, MediaListResponse } from '@paper-gen/dto';
+import { columns } from '@/components/ad-info/columns';
+import { AdInfoDialog, type AdInfoFormData } from '@/components/ad-info/ad-info-dialog';
+import type { AdInfoResponse, AdInfoListResponse, MediaResponse, MediaListResponse } from '@paper-gen/dto';
 import { fetchApi, ApiError, buildQueryString } from '@/lib/api';
 import { DataTable } from '@/components/data-table/data-table';
 import { Input } from '@/components/ui/input';
@@ -30,7 +30,7 @@ const adSearchSchema = z.object({
   isUse: z.enum(['all', 'active', 'inactive']).default('all').catch('all'),
 });
 
-export const Route = createFileRoute('/admin/ad/')({
+export const Route = createFileRoute('/admin/ad-info/')({
   validateSearch: adSearchSchema,
   component: AdPage,
 });
@@ -40,7 +40,7 @@ function AdPage(): React.ReactElement {
   const navigate = useNavigate();
 
   const [medias, setMedias] = React.useState<MediaResponse[]>([]);
-  const [data, setData] = React.useState<AdListResponse>({
+  const [data, setData] = React.useState<AdInfoListResponse>({
     items: [],
     total: 0,
     page: 1,
@@ -49,7 +49,7 @@ function AdPage(): React.ReactElement {
   const [error, setError] = React.useState<string | null>(null);
   const [sorting, setSorting] = React.useState<SortingState>([{ id: 'sort', desc: false }]);
   const [dialogOpen, setDialogOpen] = React.useState(false);
-  const [editAd, setEditAd] = React.useState<AdResponse | undefined>(undefined);
+  const [editAd, setEditAd] = React.useState<AdInfoResponse | undefined>(undefined);
 
   // Fetch media list for selector
   React.useEffect(() => {
@@ -71,7 +71,7 @@ function AdPage(): React.ReactElement {
     value: search,
     onDebouncedChange: (debouncedValue) => {
       void navigate({
-        to: '/admin/ad',
+        to: '/admin/ad-info',
         search: { mediaUid, search: debouncedValue, page: 1, limit, isUse },
       });
     },
@@ -93,7 +93,7 @@ function AdPage(): React.ReactElement {
         isUse: isUseApiParam,
         ...(mediaUid ? { mediaUid } : {}),
       });
-      const result = await fetchApi<AdListResponse>(`/admin/ad${qs}`);
+      const result = await fetchApi<AdInfoListResponse>(`/admin/ad-info${qs}`);
       if (result) {
         setData(result);
       }
@@ -115,7 +115,7 @@ function AdPage(): React.ReactElement {
   const handlePageIndexChange = React.useCallback((updater: number | ((old: number) => number)) => {
     const next = typeof updater === 'function' ? updater(page - 1) : updater;
     void navigate({
-      to: '/admin/ad',
+      to: '/admin/ad-info',
       search: { mediaUid, search, page: next + 1, limit, isUse },
     });
   }, [page, mediaUid, search, limit, isUse, navigate]);
@@ -123,21 +123,21 @@ function AdPage(): React.ReactElement {
   const handlePageSizeChange: OnChangeFn<number> = React.useCallback((updater) => {
     const next = typeof updater === 'function' ? updater(limit) : updater;
     void navigate({
-      to: '/admin/ad',
+      to: '/admin/ad-info',
       search: { mediaUid, search, page: 1, limit: next, isUse },
     });
   }, [mediaUid, search, limit, isUse, navigate]);
 
   const handleIsUseChange = React.useCallback((value: IsUseFilter) => {
     void navigate({
-      to: '/admin/ad',
+      to: '/admin/ad-info',
       search: { mediaUid, search, page: 1, limit, isUse: value },
     });
   }, [mediaUid, search, limit, navigate]);
 
   const handleMediaChange = React.useCallback((value: string | null) => {
     void navigate({
-      to: '/admin/ad',
+      to: '/admin/ad-info',
       search: { mediaUid: value ?? '', search, page: 1, limit, isUse },
     });
   }, [search, limit, isUse, navigate]);
@@ -202,14 +202,14 @@ function AdPage(): React.ReactElement {
           </div>
         )}
       />
-      <AdDialog
+      <AdInfoDialog
         open={dialogOpen}
         onOpenChange={setDialogOpen}
         onSaved={refreshData}
         ad={editAd}
         mediaUid={mediaUid || undefined}
         onLoadData={async (uid) => {
-          const result = await fetchApi<AdResponse>(`/admin/ad/${uid}`);
+          const result = await fetchApi<AdInfoResponse>(`/admin/ad-info/${uid}`);
           if (!result) throw new Error('광고규격을 불러올 수 없습니다.');
           return result;
         }}
@@ -217,26 +217,26 @@ function AdPage(): React.ReactElement {
           const result = await fetchApi<MediaListResponse>('/admin/media?sortBy=mediaId&sortOrder=asc');
           return result?.items ?? [];
         }}
-        onSubmit={async (data: AdFormData, isEdit: boolean, adUid?: string) => {
+        onSubmit={async (data: AdInfoFormData, isEdit: boolean, adUid?: string) => {
           const payload = {
             ...data,
             description: data.description || undefined,
           };
           if (isEdit && adUid) {
             const { mediaUid: _mediaUid, ...updateData } = payload;
-            await fetchApi<AdResponse>(`/admin/ad/${adUid}`, {
+            await fetchApi<AdInfoResponse>(`/admin/ad-info/${adUid}`, {
               method: 'PATCH',
               body: JSON.stringify(updateData),
             });
           } else {
-            await fetchApi<AdResponse>('/admin/ad', {
+            await fetchApi<AdInfoResponse>('/admin/ad-info', {
               method: 'POST',
               body: JSON.stringify(payload),
             });
           }
         }}
         onDelete={async (adUid: string) => {
-          await fetchApi(`/admin/ad/${adUid}`, { method: 'DELETE' });
+          await fetchApi(`/admin/ad-info/${adUid}`, { method: 'DELETE' });
         }}
       />
     </div>

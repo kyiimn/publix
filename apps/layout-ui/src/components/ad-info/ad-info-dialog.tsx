@@ -1,6 +1,6 @@
 import * as React from 'react';
 import { z } from 'zod';
-import type { AdResponse, MediaResponse } from '@paper-gen/dto';
+import type { AdInfoResponse, MediaResponse } from '@paper-gen/dto';
 import {
   AlertDialog,
   AlertDialogAction,
@@ -32,7 +32,7 @@ import {
   SelectValue,
 } from '@/components/ui/select';
 
-const adFormSchema = z.object({
+const adInfoFormSchema = z.object({
   mediaUid: z.string().uuid('매체를 선택하세요'),
   name: z.string().min(1, '광고규격명을 입력하세요').max(128, '광고규격명은 128자 이하여야 합니다'),
   description: z.string().max(4096, '설명은 4096자 이하여야 합니다').optional().default(''),
@@ -42,21 +42,21 @@ const adFormSchema = z.object({
   isUse: z.boolean(),
 });
 
-export type AdFormData = z.infer<typeof adFormSchema>;
+export type AdInfoFormData = z.infer<typeof adInfoFormSchema>;
 
-interface AdDialogProps {
+interface AdInfoDialogProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   onSaved: () => void;
-  ad?: AdResponse | undefined;
+  ad?: AdInfoResponse | undefined;
   mediaUid?: string | undefined;
-  onLoadData: (uid: string) => Promise<AdResponse>;
+  onLoadData: (uid: string) => Promise<AdInfoResponse>;
   onLoadMediaList: () => Promise<MediaResponse[]>;
-  onSubmit: (data: AdFormData, isEdit: boolean, adUid?: string) => Promise<void>;
+  onSubmit: (data: AdInfoFormData, isEdit: boolean, adUid?: string) => Promise<void>;
   onDelete: (adUid: string) => Promise<void>;
 }
 
-export function AdDialog({
+export function AdInfoDialog({
   open,
   onOpenChange,
   onSaved,
@@ -66,10 +66,10 @@ export function AdDialog({
   onLoadMediaList,
   onSubmit,
   onDelete,
-}: AdDialogProps): React.ReactElement {
+}: AdInfoDialogProps): React.ReactElement {
   const isEdit = ad !== undefined;
 
-  const [form, setForm] = React.useState<AdFormData>({
+  const [form, setForm] = React.useState<AdInfoFormData>({
     mediaUid: '',
     name: '',
     description: '',
@@ -143,7 +143,7 @@ export function AdDialog({
   const handleSubmit = React.useCallback(
     async (e: React.FormEvent) => {
       e.preventDefault();
-      const result = adFormSchema.safeParse(form);
+      const result = adInfoFormSchema.safeParse(form);
       if (!result.success) {
         setFieldErrors(result.error.flatten().fieldErrors as Record<string, string[]>);
         return;

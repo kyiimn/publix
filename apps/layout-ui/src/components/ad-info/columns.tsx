@@ -1,8 +1,8 @@
 import { type ColumnDef } from '@tanstack/react-table';
-import type { AdResponse } from '@paper-gen/dto';
+import type { AdInfoResponse } from '@paper-gen/dto';
 import { DataTableColumnHeader } from '@/components/data-table/data-table-column-header';
 
-export const columns: ColumnDef<AdResponse>[] = [
+export const columns: ColumnDef<AdInfoResponse>[] = [
   {
     accessorKey: 'mediaName',
     enableSorting: false,

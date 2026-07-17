@@ -23,7 +23,7 @@ const MEDIA_FILTER_ITEMS = new Set([
   '/admin/section',
   '/admin/region',
   '/admin/edition',
-  '/admin/ad',
+  '/admin/ad-info',
   '/admin/ad-region',
   '/admin/page',
   '/admin/page-struct',
@@ -48,7 +48,7 @@ const LAYOUT_ITEMS = [
   { label: '색상', icon: Palette, to: '/admin/color-info' as const },
   { label: '면정보', icon: FileText, to: '/admin/page' as const },
   { label: '지면구조', icon: LayoutGrid, to: '/admin/page-struct' as const },
-  { label: '광고규격', icon: Megaphone, to: '/admin/ad' as const },
+  { label: '광고규격', icon: Megaphone, to: '/admin/ad-info' as const },
   { label: '휴간일', icon: CalendarOff, to: '/admin/holiday' as const },
 ] as const;
 

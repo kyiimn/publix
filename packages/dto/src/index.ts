@@ -27,6 +27,9 @@ export * from "./color-info/color-info.schema.js";
 export * from "./color-info/color-info.response.js";
 
 // ── Admin: Media-scoped ─────────────────────────────────────────────
+export * from "./ad-info/ad-info.schema.js";
+export * from "./ad-info/ad-info.response.js";
+
 export * from "./ad/ad.schema.js";
 export * from "./ad/ad.response.js";
 

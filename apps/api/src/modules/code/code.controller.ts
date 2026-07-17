@@ -2,7 +2,7 @@ import { Request, Response, NextFunction } from "express";
 import { DeptService } from "@/modules/admin/dept/dept.service";
 import { UserService } from "@/modules/admin/user/user.service";
 import { MediaService } from "@/modules/admin/media/media.service";
-import { AdService } from "@/modules/admin/ad/ad.service";
+import { AdInfoService } from "@/modules/admin/ad-info/ad-info.service";
 import { AdRegionService } from "@/modules/admin/ad-region/ad-region.service";
 import { RegionService } from "@/modules/admin/region/region.service";
 import { PageService } from "@/modules/admin/page/page.service";
@@ -18,7 +18,7 @@ import {
   deptListQuerySchema,
   userListQuerySchema,
   mediaListQuerySchema,
-  adListQuerySchema,
+  adInfoListQuerySchema,
   adRegionListQuerySchema,
   regionListQuerySchema,
   pageListQuerySchema,
@@ -123,13 +123,13 @@ export class CodeMediaController {
 /* ------------------------------------------------------------------ */
 /*  Ad                                                                */
 /* ------------------------------------------------------------------ */
-export class CodeAdController {
-  constructor(private readonly _service: AdService) {}
+export class CodeAdInfoController {
+  constructor(private readonly _service: AdInfoService) {}
 
   getAll = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     try {
       const { companyUid } = requireUser(req);
-      const query = adListQuerySchema.parse(req.query);
+      const query = adInfoListQuerySchema.parse(req.query);
       const { page, limit, ...filter } = query;
       const { items, total } = await this._service.getAll(companyUid, filter);
       res.status(200).json({ ok: true, data: { items, total } });
@@ -142,8 +142,8 @@ export class CodeAdController {
     try {
       const { companyUid } = requireUser(req);
       const { uid } = uidParamSchema.parse(req.params);
-      const ad = await this._service.getByUid(companyUid, uid);
-      res.status(200).json({ ok: true, data: ad });
+      const adInfo = await this._service.getByUid(companyUid, uid);
+      res.status(200).json({ ok: true, data: adInfo });
     } catch (error) {
       next(error);
     }
