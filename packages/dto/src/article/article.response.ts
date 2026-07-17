@@ -18,11 +18,18 @@ export type ArticleResponse = {
   page: number;
   title: string;
   content: string;
+  charCount: number;
+  manuscriptPages: number;
   byline: string | null;
   isFixed: boolean;
   isLock: boolean;
+  lockUserUid: string | null;
   orgId: string | null;
   version: number;
+  editionName: string;
+  sectionName: string;
+  createdUserName: string | null;
+  updatedUserName: string | null;
   createdAt: string; // ISO 8601
   updatedAt: string; // ISO 8601
 };

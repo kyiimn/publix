@@ -60,6 +60,11 @@ export * from "./page-template/page-template.response.js";
 export * from "./holiday/holiday.schema.js";
 export * from "./holiday/holiday.response.js";
 
-// ── Auth ─────────────────────────────────────────────────────────────
+export * from "./article/article.schema.js";
+export * from "./article/article.response.js";
+
+export * from "./image/image.schema.js";
+export * from "./image/image.response.js";
+
 export * from "./auth/auth.schema.js";
 export * from "./auth/auth.response.js";

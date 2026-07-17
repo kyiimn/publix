@@ -29,6 +29,7 @@ export const createImageSchema = z.object({
 
 /**
  * Schema for updating an image. All fields optional.
+ * `isLock` and `version` are managed by the API (lock/unlock endpoints + auto-increment on save).
  */
 export const updateImageSchema = z.object({
   mediaUid: z.string().uuid().optional(),
@@ -48,9 +49,7 @@ export const updateImageSchema = z.object({
   title: z.string().min(1).max(255).optional(),
   description: z.string().max(4096).optional(),
   isFixed: z.boolean().optional(),
-  isLock: z.boolean().optional(),
   orgId: z.string().max(48).optional(),
-  version: z.number().int().optional(),
 });
 
 import { paginationSchema, sortOrderSchema, searchSchema, booleanFilterSchema } from "../shared/pagination.schema.js";

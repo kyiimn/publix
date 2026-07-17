@@ -36,9 +36,7 @@ export const updateArticleSchema = z.object({
   content: z.string().min(1).optional(),
   byline: z.string().optional(),
   isFixed: z.boolean().optional(),
-  isLock: z.boolean().optional(),
   orgId: z.string().max(48).optional(),
-  version: z.number().int().optional(),
 });
 
 import { paginationSchema, sortOrderSchema, searchSchema, booleanFilterSchema } from "../shared/pagination.schema.js";
@@ -54,6 +52,7 @@ export const articleListQuerySchema = paginationSchema.extend({
   deptUid: z.string().uuid().optional(),
   pageNumber: z.coerce.number().int().optional(),
   isLock: booleanFilterSchema,
+  isFixed: booleanFilterSchema,
 }).merge(searchSchema);
 
 export type ArticleListQuery = z.infer<typeof articleListQuerySchema>;

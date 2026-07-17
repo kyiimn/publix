@@ -16,6 +16,9 @@ export type AdResponse = {
   width: number;
   isUse: boolean;
   sort: number;
+  isLock: boolean;
+  lockUserUid: string | null;
+  version: number;
   createdAt: string; // ISO 8601
   updatedAt: string; // ISO 8601
 };

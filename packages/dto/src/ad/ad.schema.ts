@@ -16,6 +16,7 @@ export const createAdSchema = z.object({
 
 /**
  * Schema for updating an ad category. All fields optional.
+ * `isLock` and `version` are managed by the API (lock/unlock endpoints + auto-increment on save).
  */
 export const updateAdSchema = z.object({
   name: z.string().min(1).max(128).optional(),

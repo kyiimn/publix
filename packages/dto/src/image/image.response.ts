@@ -27,6 +27,7 @@ export type ImageResponse = {
   description: string | null;
   isFixed: boolean;
   isLock: boolean;
+  lockUserUid: string | null;
   orgId: string | null;
   version: number;
   createdAt: string; // ISO 8601
