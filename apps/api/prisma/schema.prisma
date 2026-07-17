@@ -21,10 +21,13 @@ model UserInfo {
 
   adsCreated           Ad[]           @relation("ad_created_user")
   adsUpdated           Ad[]           @relation("ad_updated_user")
+  adsLocked            Ad[]           @relation("ad_lock_user")
   articlesCreated      Article[]      @relation("article_created_user")
   articlesUpdated      Article[]      @relation("article_updated_user")
+  articlesLocked       Article[]      @relation("article_lock_user")
   imagesCreated        Image[]        @relation("image_created_user")
   imagesUpdated        Image[]        @relation("image_updated_user")
+  imagesLocked         Image[]        @relation("image_lock_user")
   pageLayoutsWorker    PageLayout[]   @relation("page_layout_worker")
   pageLayoutsCreated   PageLayout[]   @relation("page_layout_created_user")
   pageLayoutsUpdated   PageLayout[]   @relation("page_layout_updated_user")
@@ -372,6 +375,7 @@ model Ad {
   description    String?   @db.VarChar(4096)
   isFixed        Boolean   @default(false) @map("is_fixed")
   isLock         Boolean   @default(false) @map("is_lock")
+  lockUserUid    String?   @map("lock_user_uid")
   createdUserUid String?   @map("created_user_uid")
   createdAt      DateTime  @default(now()) @map("created_at")
   updatedUserUid String?   @map("updated_user_uid")
@@ -383,6 +387,7 @@ model Ad {
   adRegion    AdRegionInfo @relation(fields: [adRegionUid], references: [uid])
   createdUser UserInfo?    @relation("ad_created_user", fields: [createdUserUid], references: [uid], onDelete: SetNull)
   updatedUser UserInfo?    @relation("ad_updated_user", fields: [updatedUserUid], references: [uid], onDelete: SetNull)
+  lockUser    UserInfo?    @relation("ad_lock_user", fields: [lockUserUid], references: [uid], onDelete: SetNull)
 
   pageLayoutAds PageLayoutAd[]
   weekPlans     WeekPlan[]
@@ -403,9 +408,12 @@ model Article {
   page           Int      @map("page")
   title          String   @db.VarChar(255)
   content        String   @db.Text
+  charCount      Int      @default(0) @map("char_count")
+  manuscriptPages Float   @default(0) @map("manuscript_pages")
   byline         String?  @db.Text
   isFixed        Boolean  @default(false) @map("is_fixed")
   isLock         Boolean  @default(false) @map("is_lock")
+  lockUserUid    String?  @map("lock_user_uid")
   createdUserUid String?  @map("created_user_uid")
   createdAt      DateTime @default(now()) @map("created_at")
   updatedUserUid String?  @map("updated_user_uid")
@@ -419,6 +427,7 @@ model Article {
 
   createdUser UserInfo? @relation("article_created_user", fields: [createdUserUid], references: [uid], onDelete: SetNull)
   updatedUser UserInfo? @relation("article_updated_user", fields: [updatedUserUid], references: [uid], onDelete: SetNull)
+  lockUser    UserInfo? @relation("article_lock_user", fields: [lockUserUid], references: [uid], onDelete: SetNull)
 
   @@map("article")
 }
@@ -445,6 +454,7 @@ model Image {
   description    String?   @db.VarChar(4096)
   isFixed        Boolean   @default(false) @map("is_fixed")
   isLock         Boolean   @default(false) @map("is_lock")
+  lockUserUid    String?   @map("lock_user_uid")
   createdUserUid String?   @map("created_user_uid")
   createdAt      DateTime  @default(now()) @map("created_at")
   updatedUserUid String?   @map("updated_user_uid")
@@ -457,6 +467,7 @@ model Image {
 
   createdUser UserInfo? @relation("image_created_user", fields: [createdUserUid], references: [uid], onDelete: SetNull)
   updatedUser UserInfo? @relation("image_updated_user", fields: [updatedUserUid], references: [uid], onDelete: SetNull)
+  lockUser    UserInfo? @relation("image_lock_user", fields: [lockUserUid], references: [uid], onDelete: SetNull)
 
   @@map("image")
 }
