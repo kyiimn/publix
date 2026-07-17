@@ -34,6 +34,18 @@ export const articleColumns: ColumnDef<ArticleResponse>[] = [
     meta: { className: 'w-20' },
   },
   {
+    accessorKey: 'charCount',
+    enableSorting: false,
+    header: ({ column }) => <DataTableColumnHeader column={column} title="자수" />,
+    meta: { className: 'w-20' },
+  },
+  {
+    accessorKey: 'manuscriptPages',
+    enableSorting: false,
+    header: ({ column }) => <DataTableColumnHeader column={column} title="매수" />,
+    meta: { className: 'w-20' },
+  },
+  {
     accessorKey: 'createdUserName',
     enableSorting: false,
     header: ({ column }) => <DataTableColumnHeader column={column} title="등록자" />,
