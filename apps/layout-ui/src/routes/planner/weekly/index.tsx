@@ -1,6 +1,7 @@
 import * as React from 'react';
 
 import { createFileRoute, redirect } from '@tanstack/react-router';
+import { useSaveRouteSearch } from '@/contexts/route-search-memory-context';
 
 export const Route = createFileRoute('/planner/weekly/')({
   beforeLoad: ({ context }) => {
@@ -13,7 +14,9 @@ export const Route = createFileRoute('/planner/weekly/')({
   component: WeeklyPage,
 });
 
+
 function WeeklyPage(): React.ReactElement {
+  useSaveRouteSearch();
   return (
     <div className="flex flex-col items-center justify-center gap-4 p-6">
       <h1 className="text-2xl font-bold">주간계획</h1>

@@ -18,6 +18,7 @@ import {
 import { SidebarProvider } from '@/components/ui/sidebar';
 import { TooltipProvider } from '@/components/ui/tooltip';
 import { AppShell, type NavGroup } from '@/components/layout/app-shell';
+import { useRouteSearchMemory } from '@/contexts/route-search-memory-context';
 
 const MEDIA_FILTER_ITEMS = new Set([
   '/admin/section',
@@ -72,11 +73,15 @@ function AdminLayout(): React.ReactElement {
   const mediaUid = useRouterState({
     select: (s) => (s.location.search as { mediaUid?: string }).mediaUid ?? '',
   });
+  const { getSearch } = useRouteSearchMemory();
 
-  const buildLinkProps = (to: string) =>
-    MEDIA_FILTER_ITEMS.has(to) && mediaUid
-      ? { to, search: { mediaUid } }
-      : { to };
+  const buildLinkProps = (to: string) => {
+    const saved = getSearch(to);
+    if (MEDIA_FILTER_ITEMS.has(to) && mediaUid) {
+      return { to, search: { ...(saved ?? {}), mediaUid } };
+    }
+    return saved ? { to, search: saved } : { to };
+  };
 
   return (
     <SidebarProvider>

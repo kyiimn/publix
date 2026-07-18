@@ -2,6 +2,7 @@ import { createRootRoute, Link, Outlet } from '@tanstack/react-router';
 import { SidebarProvider } from '@/components/ui/sidebar';
 import { TooltipProvider } from '@/components/ui/tooltip';
 import { AppShell } from '../components/layout/app-shell';
+import { RouteSearchMemoryProvider } from '@/contexts/route-search-memory-context';
 
 function NotFoundComponent(): React.ReactElement {
   return (
@@ -16,9 +17,11 @@ export const Route = createRootRoute({
   component: (): React.ReactElement => (
     <SidebarProvider>
       <TooltipProvider>
-        <AppShell>
-          <Outlet />
-        </AppShell>
+        <RouteSearchMemoryProvider>
+          <AppShell>
+            <Outlet />
+          </AppShell>
+        </RouteSearchMemoryProvider>
       </TooltipProvider>
     </SidebarProvider>
   ),

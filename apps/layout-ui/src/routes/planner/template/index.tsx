@@ -23,6 +23,7 @@ import {
   SelectValue,
 } from '@/components/ui/select';
 import { PageTemplateForm } from '@/components/page-template/page-template-form';
+import { useSaveRouteSearch } from '@/contexts/route-search-memory-context';
 
 const templateSearchSchema = z.object({
   search: z.string().default('').catch(''),
@@ -43,7 +44,9 @@ export const Route = createFileRoute('/planner/template/')({
   component: TemplatePage,
 });
 
+
 function TemplatePage(): React.ReactElement {
+  useSaveRouteSearch();
   const { search, pageStructUid, page, limit } = Route.useSearch();
   const { mediaUid } = usePlannerMedia();
   const navigate = useNavigate();

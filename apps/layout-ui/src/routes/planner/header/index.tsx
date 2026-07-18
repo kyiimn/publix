@@ -23,6 +23,7 @@ import {
   SelectValue,
 } from '@/components/ui/select';
 import { PageHeaderForm } from '@/components/page-header/page-header-form';
+import { useSaveRouteSearch } from '@/contexts/route-search-memory-context';
 
 const headerSearchSchema = z.object({
   search: z.string().default('').catch(''),
@@ -43,7 +44,9 @@ export const Route = createFileRoute('/planner/header/')({
   component: HeaderPage,
 });
 
+
 function HeaderPage(): React.ReactElement {
+  useSaveRouteSearch();
   const { search, pageStructUid, page, limit } = Route.useSearch();
   const { mediaUid } = usePlannerMedia();
   const navigate = useNavigate();

@@ -26,6 +26,7 @@ import {
   useSidebar,
 } from '@/components/ui/sidebar';
 import { Separator } from '@/components/ui/separator';
+import { useRouteSearchMemory } from '@/contexts/route-search-memory-context';
 
 const MANAGEMENT_ITEMS = [
   { label: '업체', icon: Building2, to: '/company' as const, requiresCompanyUid: false },
@@ -44,6 +45,7 @@ export function AppShell({ children }: AppShellProps): React.ReactElement {
   const companyUid = useRouterState({
     select: (s) => (s.location.search as Record<string, unknown>).companyUid as string | undefined,
   }) ?? '';
+  const { getSearch } = useRouteSearchMemory();
 
   return (
     <>
@@ -69,9 +71,12 @@ export function AppShell({ children }: AppShellProps): React.ReactElement {
             <SidebarGroupContent>
               <SidebarMenu className="space-y-2">
                 {MANAGEMENT_ITEMS.map((item) => {
+                  const saved = getSearch(item.to);
                   const linkProps = item.requiresCompanyUid && companyUid
-                    ? { to: item.to, search: { companyUid } }
-                    : { to: item.to };
+                    ? { to: item.to, search: { ...(saved ?? {}), companyUid } }
+                    : saved
+                      ? { to: item.to, search: saved }
+                      : { to: item.to };
                   return (
                     <SidebarMenuItem key={item.label}>
                       <SidebarMenuButton

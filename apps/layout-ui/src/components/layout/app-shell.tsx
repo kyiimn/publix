@@ -18,6 +18,7 @@ import {
 } from '@/components/ui/sidebar';
 import { Separator } from '@/components/ui/separator';
 import { SidebarUserNav } from '@/components/layout/sidebar-user-nav';
+import { useRouteSearchMemory } from '@/contexts/route-search-memory-context';
 
 export type NavItem = {
   label: string;
@@ -40,18 +41,22 @@ export type AppShellProps = {
   linkProps?: (to: string) => { to: string; search?: Record<string, unknown> };
 };
 
-const defaultLinkProps = (to: string): { to: string } => ({ to });
-
 export const AppShell = ({
   children,
   roleLabel,
   groups,
   separateGroups = true,
   mediaSelector,
-  linkProps = defaultLinkProps,
+  linkProps: linkPropsProp,
 }: AppShellProps): React.ReactElement => {
   const { state } = useSidebar();
   const locationPath = useRouterState({ select: (s) => s.location.pathname });
+  const { getSearch } = useRouteSearchMemory();
+
+  const linkProps = linkPropsProp ?? ((to: string) => {
+    const saved = getSearch(to);
+    return saved ? { to, search: saved } : { to };
+  });
 
   return (
     <>

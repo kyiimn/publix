@@ -3,6 +3,7 @@ import { createRootRouteWithContext, Outlet } from '@tanstack/react-router';
 import type { AuthContextType } from '@/types';
 import { useAuth } from '@/stores/auth-store';
 import { PlannerMediaProvider } from '@/contexts/planner-media-context';
+import { RouteSearchMemoryProvider } from '@/contexts/route-search-memory-context';
 
 export type AuthRouterContext = {
   auth: AuthContextType;
@@ -31,7 +32,9 @@ function RootComponent(): React.ReactElement {
 
   return (
     <PlannerMediaProvider>
-      <Outlet />
+      <RouteSearchMemoryProvider>
+        <Outlet />
+      </RouteSearchMemoryProvider>
     </PlannerMediaProvider>
   );
 }

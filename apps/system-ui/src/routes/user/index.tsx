@@ -20,6 +20,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select';
+import { useSaveRouteSearch } from '@/contexts/route-search-memory-context';
 
 type IsUseFilter = 'all' | 'active' | 'inactive';
 type RoleFilter = 'all' | 'planner' | 'editor' | 'admin';
@@ -40,6 +41,7 @@ export const Route = createFileRoute('/user/')({
 });
 
 function UserPage(): React.ReactElement {
+  useSaveRouteSearch();
   const { companyUid, deptUid, search, page, limit, isUse, role } = Route.useSearch();
   const navigate = useNavigate();
 

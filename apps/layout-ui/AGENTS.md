@@ -61,6 +61,21 @@ Load root `RULES.md` before any task. Load only the needed anchor.
 - Context providers are placed at the layout route level so all child routes can consume them
 - Example: `PlannerMediaProvider` in `planner.tsx` provides `mediaUid`, `setMediaUid`, and `medias` to all planner pages via `usePlannerMedia()`
 
+### Route Search Memory
+
+- **`RouteSearchMemoryProvider`** (`src/contexts/route-search-memory-context.tsx`) — mounted in `__root.tsx`, remembers each route's last URL search params so navigating away and back restores the previous search/pagination state.
+- **`useSaveRouteSearch()`** — call once at the top of every route page component to auto-save current search params:
+  ```tsx
+  function MyPage(): React.ReactElement {
+    useSaveRouteSearch();
+    const { search, page, limit } = Route.useSearch();
+    // ...
+  }
+  ```
+- **`useRouteSearchMemory()`** — use `getSearch(pathname)` to read a route's saved search (used by `AppShell` to inject saved search into sidebar links).
+- **AppShell integration** — `AppShell`'s default `linkProps` reads saved search via `getSearch(item.to)` and passes it as `search` to `<Link>`. Routes with special params (e.g. admin's `mediaUid`) merge them on top of saved search.
+- **New pages** — add `useSaveRouteSearch()` at the top of the page component. No other setup needed.
+
 ## UI NOTES
 
 - **shadcn/ui** — this project uses shadcn/ui with Base UI (`@base-ui/react`) backend (same as system-ui)
@@ -113,6 +128,7 @@ src/
 - Composes `<DataTable columns={columns} ... />` and `<{Domain}Editor ... />` (or `<{Domain}Dialog ... />`).
 - Route search schema via `validateSearch` with Zod — `search`, `page`, `limit`, plus domain-specific filters.
 - `useDebouncedSearch` for search input; `usePlannerMedia()` (or equivalent) for media-scoped filtering.
+- `useSaveRouteSearch()` at the top of the page component — auto-saves current search params to `RouteSearchMemoryProvider` so navigating away and back restores them.
 - `createLogger('{Domain}')` from `@paper-gen/core` — no `console.log`.
 
 ### When to split

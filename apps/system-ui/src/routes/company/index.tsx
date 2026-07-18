@@ -13,6 +13,7 @@ import { useDebouncedSearch } from '@/hooks/use-debounced-search';
 import { Button } from '@/components/ui/button';
 import { Plus } from 'lucide-react';
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
+import { useSaveRouteSearch } from '@/contexts/route-search-memory-context';
 
 type IsUseFilter = 'all' | 'active' | 'inactive';
 
@@ -29,6 +30,7 @@ export const Route = createFileRoute('/company/')({
 });
 
 function CompanyPage(): React.ReactElement {
+  useSaveRouteSearch();
   const { search, page, limit, isUse } = Route.useSearch();
   const navigate = useNavigate();
 

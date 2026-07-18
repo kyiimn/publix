@@ -57,3 +57,20 @@ Load root `RULES.md` before any task. Load only the needed anchor.
 - Tailwind 4 with CSS variables for theming (see `src/index.css` for CSS variable definitions)
 - Dark mode via `.dark` class on `<html>` element (CSS custom properties switch automatically)
 - Base UI (`@base-ui/react`) is used for unstyled primitives where shadcn doesn't cover needs
+
+## STATE MANAGEMENT
+
+### Route Search Memory
+
+- **`RouteSearchMemoryProvider`** (`src/contexts/route-search-memory-context.tsx`) — mounted in `__root.tsx`, remembers each route's last URL search params so navigating away and back restores the previous search/pagination state.
+- **`useSaveRouteSearch()`** — call once at the top of every route page component to auto-save current search params:
+  ```tsx
+  function MyPage(): React.ReactElement {
+    useSaveRouteSearch();
+    const { search, page, limit } = Route.useSearch();
+    // ...
+  }
+  ```
+- **`useRouteSearchMemory()`** — use `getSearch(pathname)` to read a route's saved search (used by `AppShell` to inject saved search into sidebar links).
+- **AppShell integration** — `AppShell` reads saved search via `getSearch(item.to)` and passes it as `search` to `<Link>`. Routes with special params (e.g. `companyUid`) merge them on top of saved search.
+- **New pages** — add `useSaveRouteSearch()` at the top of the page component. No other setup needed.

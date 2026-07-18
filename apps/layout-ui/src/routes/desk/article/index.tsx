@@ -44,6 +44,7 @@ import { fetchApi, ApiError, buildQueryString, getErrorMessage } from '@/lib/api
 import { useDebouncedSearch } from '@/hooks/use-debounced-search';
 import { cn } from '@/lib/utils';
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
+import { useSaveRouteSearch } from '@/contexts/route-search-memory-context';
 
 const logger = createLogger('DeskArticle');
 
@@ -98,7 +99,9 @@ export const Route = createFileRoute('/desk/article/')({
   component: ArticlePage,
 });
 
+
 function ArticlePage(): React.ReactElement {
+  useSaveRouteSearch();
   const { pubDate, pageNumber, editionUid, sectionUid, isFixed, search, page, limit } = Route.useSearch();
   const { mediaUid } = usePlannerMedia();
   const navigate = useNavigate();
