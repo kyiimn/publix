@@ -21,6 +21,7 @@ export class StorageController {
       font: (companyUid, uid) => fontInfoService.getFile(companyUid, uid),
       template: (companyUid, uid) => this._getTemplateFile(companyUid, uid),
       image: (companyUid, uid, variant) => this._getImageFile(companyUid, uid, variant),
+      ad: (companyUid, uid, variant) => this._getAdFile(companyUid, uid, variant),
     };
     this._validTypes = new Set(Object.keys(this._resolvers));
   }
@@ -67,6 +68,45 @@ export class StorageController {
       relativePath = `image/${companyUid}/${datePart}/${uid}.${ver}.${image.extension}`;
       fileName = `${uid}.${ver}.${image.extension}`;
       mimeType = this._getMimeType(image.extension);
+    }
+
+    const buffer = await storage.read(relativePath);
+    return { buffer, mimeType, fileName };
+  };
+
+  private _getAdFile = async (
+    companyUid: string,
+    uid: string,
+    variant?: string,
+  ): Promise<{ buffer: Buffer; mimeType: string; fileName: string }> => {
+    const ad = await prisma.ad.findUnique({
+      where: { uid },
+      select: { extension: true, createdAt: true, version: true, media: { select: { companyUid: true } } },
+    });
+    if (!ad || ad.media.companyUid !== companyUid) {
+      throw new HttpError(404, "Ad not found", "NOT_FOUND");
+    }
+    const d = ad.createdAt;
+    const pad = (n: number) => String(n).padStart(2, "0");
+    const datePart = `${d.getFullYear()}/${pad(d.getMonth() + 1)}/${pad(d.getDate())}`;
+    const ver = ad.version;
+
+    let relativePath: string;
+    let fileName: string;
+    let mimeType: string;
+
+    if (variant === "work") {
+      relativePath = `image/${companyUid}/${datePart}/${uid}.work.${ver}.png`;
+      fileName = `${uid}.work.${ver}.png`;
+      mimeType = "image/png";
+    } else if (variant === "thumb") {
+      relativePath = `image/${companyUid}/${datePart}/${uid}.thumb.${ver}.png`;
+      fileName = `${uid}.thumb.${ver}.png`;
+      mimeType = "image/png";
+    } else {
+      relativePath = `image/${companyUid}/${datePart}/${uid}.${ver}.${ad.extension}`;
+      fileName = `${uid}.${ver}.${ad.extension}`;
+      mimeType = this._getMimeType(ad.extension);
     }
 
     const buffer = await storage.read(relativePath);
