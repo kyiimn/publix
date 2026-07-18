@@ -2,6 +2,8 @@ import * as React from 'react';
 import { cn } from '@/lib/utils';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { ArticlePane, type ArticlePaneFilters } from '@/components/editor/article-pane';
+import { ImagePane, type ImagePaneFilters } from '@/components/editor/image-pane';
+import { AdPane, type AdPaneFilters } from '@/components/editor/ad-pane';
 
 type EditorSidebarProps = {
   className?: string;
@@ -18,7 +20,25 @@ const DEFAULT_ARTICLE_FILTERS: ArticlePaneFilters = {
   pubDate: today(),
   pageNumber: '',
   editionUid: '',
-  search: '',
+  regionUid: '',
+  isFixed: 'unfixed',
+};
+
+const DEFAULT_IMAGE_FILTERS: ImagePaneFilters = {
+  pubDate: today(),
+  pageNumber: '',
+  editionUid: '',
+  regionUid: '',
+  imageType: 'IMAGE',
+  isFixed: 'unfixed',
+};
+
+const DEFAULT_AD_FILTERS: AdPaneFilters = {
+  pubDate: today(),
+  pageNumber: '',
+  editionUid: '',
+  adRegionUid: '',
+  isFixed: 'unfixed',
 };
 
 const DEFAULT_LIST_RATIO = 0.5;
@@ -27,6 +47,14 @@ export function EditorSidebar({ className, style }: EditorSidebarProps): React.R
   const [articleFilters, setArticleFilters] =
     React.useState<ArticlePaneFilters>(DEFAULT_ARTICLE_FILTERS);
   const [articleListRatio, setArticleListRatio] =
+    React.useState<number>(DEFAULT_LIST_RATIO);
+  const [imageFilters, setImageFilters] =
+    React.useState<ImagePaneFilters>(DEFAULT_IMAGE_FILTERS);
+  const [imageListRatio, setImageListRatio] =
+    React.useState<number>(DEFAULT_LIST_RATIO);
+  const [adFilters, setAdFilters] =
+    React.useState<AdPaneFilters>(DEFAULT_AD_FILTERS);
+  const [adListRatio, setAdListRatio] =
     React.useState<number>(DEFAULT_LIST_RATIO);
 
   return (
@@ -49,12 +77,6 @@ export function EditorSidebar({ className, style }: EditorSidebarProps): React.R
             화상
           </TabsTrigger>
           <TabsTrigger
-            value="cut"
-            className="flex-1 rounded-none border-b-2 border-transparent data-active:border-b-primary data-active:bg-transparent data-active:shadow-none"
-          >
-            컷
-          </TabsTrigger>
-          <TabsTrigger
             value="ad"
             className="flex-1 rounded-none border-b-2 border-transparent data-active:border-b-primary data-active:bg-transparent data-active:shadow-none"
           >
@@ -70,14 +92,21 @@ export function EditorSidebar({ className, style }: EditorSidebarProps): React.R
               onListRatioChange={setArticleListRatio}
             />
           </TabsContent>
-          <TabsContent value="image" className="m-0 hidden p-3 text-sm text-muted-foreground data-active:block">
-            화상 영역
+          <TabsContent value="image" className="m-0 h-full data-active:block">
+            <ImagePane
+              filters={imageFilters}
+              onFiltersChange={setImageFilters}
+              listRatio={imageListRatio}
+              onListRatioChange={setImageListRatio}
+            />
           </TabsContent>
-          <TabsContent value="cut" className="m-0 hidden p-3 text-sm text-muted-foreground data-active:block">
-            컷 영역
-          </TabsContent>
-          <TabsContent value="ad" className="m-0 hidden p-3 text-sm text-muted-foreground data-active:block">
-            광고 영역
+          <TabsContent value="ad" className="m-0 h-full data-active:block">
+            <AdPane
+              filters={adFilters}
+              onFiltersChange={setAdFilters}
+              listRatio={adListRatio}
+              onListRatioChange={setAdListRatio}
+            />
           </TabsContent>
         </div>
       </Tabs>

@@ -28,6 +28,7 @@ import {
 } from '@/components/ui/alert-dialog';
 import { DatePicker } from '@/components/ui/date-picker';
 import { Input } from '@/components/ui/input';
+import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import {
   Select,
   SelectContent,
@@ -37,7 +38,6 @@ import {
 } from '@/components/ui/select';
 import { usePlannerMedia } from '@/contexts/planner-media-context';
 import { fetchApi, ApiError, buildQueryString, getErrorMessage } from '@/lib/api';
-import { useDebouncedSearch } from '@/hooks/use-debounced-search';
 import { cn } from '@/lib/utils';
 
 const logger = createLogger('EditorArticlePane');
@@ -104,7 +104,8 @@ export type ArticlePaneFilters = {
   pubDate: string;
   pageNumber: number | '';
   editionUid: string;
-  search: string;
+  regionUid: string;
+  isFixed: 'unfixed' | 'fixed';
 };
 
 type ArticlePaneProps = {
@@ -128,7 +129,8 @@ export function ArticlePane({
   onArticleDoubleClick,
 }: ArticlePaneProps): React.ReactElement {
   const { mediaUid } = usePlannerMedia();
-  const { pubDate, pageNumber, editionUid, search } = filters;
+  const { pubDate, pageNumber, editionUid, regionUid, isFixed } = filters;
+  const isFixedMode = isFixed === 'fixed';
 
   const [sorting, setSorting] = React.useState<SortingState>([{ id: 'page', desc: false }]);
   const [data, setData] = React.useState<ArticleListResponse>({ items: [], total: 0 });
@@ -147,13 +149,6 @@ export function ArticlePane({
   const [submitting, setSubmitting] = React.useState(false);
   const [deleteAlertOpen, setDeleteAlertOpen] = React.useState(false);
 
-  const { inputValue, setInputValue } = useDebouncedSearch({
-    value: search,
-    onDebouncedChange: (debouncedValue) => {
-      onFiltersChange(updateFilters(filters, { search: debouncedValue }));
-    },
-  });
-
   const refreshData = React.useCallback(async (): Promise<void> => {
     if (!mediaUid) {
       setData({ items: [], total: 0 });
@@ -166,10 +161,15 @@ export function ArticlePane({
       const sortOrder = sorting[0]?.desc ? 'desc' : 'asc';
       const qs = buildQueryString({
         mediaUid,
-        pubDate: pubDate || undefined,
-        pageNumber: pageNumber || undefined,
-        editionUid: editionUid || undefined,
-        search: search || undefined,
+        isFixed: isFixedMode,
+        ...(isFixedMode
+          ? {}
+          : {
+              pubDate: pubDate || undefined,
+              pageNumber: pageNumber || undefined,
+              editionUid: editionUid || undefined,
+              regionUid: regionUid || undefined,
+            }),
         page: 1,
         limit: LIST_LIMIT,
         sortBy,
@@ -187,7 +187,7 @@ export function ArticlePane({
       setListError(message);
       logger.error('Failed to load articles', { err });
     }
-  }, [mediaUid, pubDate, pageNumber, editionUid, search, sorting]);
+  }, [mediaUid, isFixedMode, pubDate, pageNumber, editionUid, regionUid, sorting]);
 
   React.useEffect(() => {
     void refreshData();
@@ -370,11 +370,12 @@ export function ArticlePane({
   return (
     <div className="flex h-full flex-col gap-2 p-2">
       <div className="flex flex-wrap items-center gap-1.5">
-        <div className="w-32">
+        <div className={cn('w-32', isFixedMode && 'pointer-events-none opacity-50')}>
           <DatePicker
             value={pubDate}
             onChange={(v) => onFiltersChange(updateFilters(filters, { pubDate: v }))}
             placeholder="게재일"
+            disabled={isFixedMode}
           />
         </div>
         <Input
@@ -387,12 +388,14 @@ export function ArticlePane({
             onFiltersChange(updateFilters(filters, { pageNumber: v ? Number(v) : '' }));
           }}
           className="h-8 w-16"
+          disabled={isFixedMode}
         />
         <Select
           value={editionUid}
           onValueChange={(v) => onFiltersChange(updateFilters(filters, { editionUid: v ?? '' }))}
+          disabled={isFixedMode}
         >
-          <SelectTrigger className="w-20">
+          <SelectTrigger className="w-20" disabled={isFixedMode}>
             <SelectValue placeholder="판">
               {editionUid ? (editions.find((e) => e.uid === editionUid)?.name ?? '판') : '판'}
             </SelectValue>
@@ -406,13 +409,35 @@ export function ArticlePane({
             ))}
           </SelectContent>
         </Select>
+        <Select
+          value={regionUid}
+          onValueChange={(v) => onFiltersChange(updateFilters(filters, { regionUid: v ?? '' }))}
+          disabled={isFixedMode}
+        >
+          <SelectTrigger className="w-20" disabled={isFixedMode}>
+            <SelectValue placeholder="지역">
+              {regionUid ? (regions.find((r) => r.uid === regionUid)?.name ?? '지역') : '지역'}
+            </SelectValue>
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value="">전체</SelectItem>
+            {regions.map((region) => (
+              <SelectItem key={region.uid} value={region.uid}>
+                {region.name}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+        <Tabs
+          value={isFixed}
+          onValueChange={(v) => onFiltersChange(updateFilters(filters, { isFixed: v as 'unfixed' | 'fixed' }))}
+        >
+          <TabsList className="h-8">
+            <TabsTrigger value="unfixed">비고정</TabsTrigger>
+            <TabsTrigger value="fixed">고정</TabsTrigger>
+          </TabsList>
+        </Tabs>
       </div>
-      <Input
-        placeholder="제목으로 검색..."
-        value={inputValue}
-        onChange={(event) => setInputValue(event.target.value)}
-        className="h-8"
-      />
       {listError && (
         <div className="rounded-md border border-destructive/50 bg-destructive/10 px-3 py-2 text-xs text-destructive">
           {listError}
