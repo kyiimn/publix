@@ -8,8 +8,6 @@ import {
   Settings2,
   MoveHorizontalIcon,
   ExpandIcon,
-  Columns2Icon,
-  ALargeSmall,
   PanelRightIcon,
   PanelRightCloseIcon,
 } from 'lucide-react';
@@ -17,15 +15,15 @@ import { LayoutDocument } from 'layout-element/react';
 import type { DocumentData } from 'layout-element/react';
 import type { TextStyle, ParagraphStyle } from 'layout-element/react';
 import { ColorRegistry, FontLoader } from 'layout-element';
-import { ColumnSettingDialog } from '@/components/editor/column-setting-dialog';
+import { DocumentSettingDialog } from '@/components/editor/document-setting-dialog';
 import type { ColumnSetting } from '@/components/editor/column-setting-dialog';
-import { TextStyleDialog } from '@/components/editor/text-style-dialog';
 import type { TextStyleSetting, ParagraphStyleSetting } from '@/components/editor/text-style-dialog';
 import {
   DEFAULT_TEXT_STYLE_SETTING,
   DEFAULT_PARAGRAPH_STYLE_SETTING,
 } from '@/components/editor/text-style-dialog';
 import { EditorSidebar } from '@/components/editor/editor-sidebar';
+import { Separator } from '../ui/separator';
 
 const INITIAL_CONTAINER_SIZE = { width: 0, height: 0 };
 const PADDING = 32;
@@ -78,31 +76,28 @@ const RESIZER_WIDTH = 4;
 const SIDEBAR_TRANSITION_MS = 200;
 
 type LayoutEditorProps = {
-  initialDocumentData: DocumentData | null;
+  initialDocumentData: DocumentData;
   onDocumentDataChange: (data: DocumentData) => void;
-  emptyMessage?: string;
   className?: string;
 };
 
 export function LayoutEditor({
   initialDocumentData,
   onDocumentDataChange,
-  emptyMessage = '새 지면을 만들거나 열면 편집 영역이 표시됩니다',
   className,
 }: LayoutEditorProps): React.ReactElement {
-  const [documentData, setDocumentData] = React.useState<DocumentData | null>(initialDocumentData);
-  const width = documentData?.width;
-  const height = documentData?.height;
-  const paddingTop = documentData?.paddingTop ?? 0;
-  const paddingBottom = documentData?.paddingBottom ?? 0;
-  const paddingLeft = documentData?.paddingLeft ?? 0;
-  const paddingRight = documentData?.paddingRight ?? 0;
+  const [documentData, setDocumentData] = React.useState<DocumentData>(initialDocumentData);
+  const width = documentData.width;
+  const height = documentData.height;
+  const paddingTop = documentData.paddingTop ?? 0;
+  const paddingBottom = documentData.paddingBottom ?? 0;
+  const paddingLeft = documentData.paddingLeft ?? 0;
+  const paddingRight = documentData.paddingRight ?? 0;
   const previewRef = React.useRef<HTMLDivElement>(null);
   const [previewContainerSize, setPreviewContainerSize] = React.useState(INITIAL_CONTAINER_SIZE);
   const [zoomMode, setZoomMode] = React.useState<ZoomMode>('width');
   const [customZoom, setCustomZoom] = React.useState(100);
-  const [columnSettingOpen, setColumnSettingOpen] = React.useState(false);
-  const [textStyleOpen, setTextStyleOpen] = React.useState(false);
+  const [documentSettingOpen, setDocumentSettingOpen] = React.useState(false);
 
   const [columnSetting, setColumnSetting] = React.useState<ColumnSetting>(() =>
     extractColumnSetting(documentData),
@@ -176,31 +171,19 @@ export function LayoutEditor({
     return customZoom;
   }, [zoomMode, autoFitScale, widthFitScale, customZoom]);
 
-  const canOpenColumnSetting = width !== undefined && height !== undefined;
-
-  const handleColumnSettingChange = React.useCallback((setting: ColumnSetting): void => {
-    setColumnSetting(setting);
-    if (!documentData) return;
-    const next = applyColumnSetting(documentData, setting);
-    setDocumentData(next);
-    onDocumentDataChange(next);
-  }, [documentData, onDocumentDataChange]);
-
-  const handleTextStyleChange = React.useCallback((style: TextStyleSetting): void => {
-    setTextStyle(style);
-    if (!documentData) return;
-    const next = applyTextStyle(documentData, style);
-    setDocumentData(next);
-    onDocumentDataChange(next);
-  }, [documentData, onDocumentDataChange]);
-
-  const handleParagraphStyleChange = React.useCallback((style: ParagraphStyleSetting): void => {
-    setParagraphStyle(style);
-    if (!documentData) return;
-    const next = applyParagraphStyle(documentData, style);
-    setDocumentData(next);
-    onDocumentDataChange(next);
-  }, [documentData, onDocumentDataChange]);
+  const handleDocumentSettingConfirm = React.useCallback(
+    (column: ColumnSetting, text: TextStyleSetting, paragraph: ParagraphStyleSetting): void => {
+      setColumnSetting(column);
+      setTextStyle(text);
+      setParagraphStyle(paragraph);
+      let next = applyColumnSetting(documentData, column);
+      next = applyTextStyle(next, text);
+      next = applyParagraphStyle(next, paragraph);
+      setDocumentData(next);
+      onDocumentDataChange(next);
+    },
+    [documentData, onDocumentDataChange],
+  );
 
   const handleSidebarToggle = React.useCallback((): void => {
     setSidebarAnimating(true);
@@ -230,47 +213,26 @@ export function LayoutEditor({
       className={cn('flex-1 flex flex-col min-h-0 rounded-lg border overflow-hidden', className)}
     >
       <div className="flex items-center gap-2 border-b bg-background/95 px-3 py-1.5 backdrop-blur-sm">
-        <Tooltip>
-          <TooltipTrigger
-            render={(props) => (
-              <Button
-                {...props}
-                type="button"
-                variant="outline"
-                size="icon"
-                onClick={() => setColumnSettingOpen(true)}
-                disabled={!canOpenColumnSetting}
-                className="size-7"
-                aria-label="단 설정"
-              >
-                <Columns2Icon className="size-3.5" />
-              </Button>
-            )}
-          />
-          <TooltipContent>단 설정</TooltipContent>
-        </Tooltip>
-        <Tooltip>
-          <TooltipTrigger
-            render={(props) => (
-              <Button
-                {...props}
-                type="button"
-                variant="outline"
-                size="icon"
-                onClick={() => setTextStyleOpen(true)}
-                disabled={!canOpenColumnSetting}
-                className="size-7"
-                aria-label="글자 스타일"
-              >
-                <ALargeSmall className="size-3.5" />
-              </Button>
-            )}
-          />
-          <TooltipContent>글자 스타일</TooltipContent>
-        </Tooltip>
-
         <div className="flex-1" />
-
+        <Separator orientation="vertical" />
+        <Tooltip>
+          <TooltipTrigger
+            render={(props) => (
+              <Button
+                {...props}
+                type="button"
+                variant="ghost"
+                onClick={() => setDocumentSettingOpen(true)}
+                aria-label="문서 설정"
+              >
+                <Settings2 className="size-3.5 mr-1" />
+                문서 설정
+              </Button>
+            )}
+          />
+          <TooltipContent>문서 설정</TooltipContent>
+        </Tooltip>
+        <Separator orientation="vertical" />
         <Tooltip>
           <TooltipTrigger
             render={(props) => (
@@ -294,36 +256,31 @@ export function LayoutEditor({
       </div>
 
       <div className="flex-1 flex min-h-0">
+        <div className="flex w-10 shrink-0 flex-col items-center gap-1 border-r bg-background/95 py-2 backdrop-blur-sm" />
         <div ref={previewRef} className="relative flex-1 min-w-0 min-h-0 bg-muted/90">
           <div className="h-full overflow-auto p-4">
-            {documentData && width !== undefined && height !== undefined ? (
-              <div style={{
-                boxShadow: '0 0 1px #000000, 4px 4px 24px #00000040',
-                width: `${width * previewScale}mm`,
-                height: `${height * previewScale}mm`,
-                overflow: 'hidden',
-              }}
+            <div style={{
+              boxShadow: '0 0 1px #000000, 4px 4px 24px #00000040',
+              width: `${width * previewScale}mm`,
+              height: `${height * previewScale}mm`,
+              overflow: 'hidden',
+            }}
+            >
+              <div
+                className="overflow-hidden"
+                style={{
+                  width: `${width}mm`,
+                  height: `${height}mm`,
+                  transform: `scale(${previewScale})`,
+                  transformOrigin: 'top left',
+                }}
               >
-                <div
-                  className="overflow-hidden"
-                  style={{
-                    width: `${width}mm`,
-                    height: `${height}mm`,
-                    transform: `scale(${previewScale})`,
-                    transformOrigin: 'top left',
-                  }}
-                >
-                  <LayoutDocument data={documentData} />
-                </div>
+                <LayoutDocument data={documentData} />
               </div>
-            ) : (
-              <div className="flex items-center justify-center text-sm text-muted-foreground" style={{ minHeight: '100%' }}>
-                {emptyMessage}
-              </div>
-            )}
+            </div>
           </div>
 
-          <div className="absolute right-6 bottom-3 flex items-center gap-1.5 rounded-md border bg-background/95 px-2 py-1 shadow-sm backdrop-blur-sm">
+          <div className="absolute right-6 bottom-6 flex items-center gap-1.5 rounded-md border bg-background/95 px-2 py-1 shadow-sm backdrop-blur-sm">
             <ButtonGroup>
               <Button
                 type="button"
@@ -395,33 +352,20 @@ export function LayoutEditor({
         />
       </div>
 
-      {canOpenColumnSetting && (
-        <ColumnSettingDialog
-          open={columnSettingOpen}
-          onOpenChange={setColumnSettingOpen}
-          setting={columnSetting}
-          onConfirm={(setting) => {
-            handleColumnSettingChange(setting);
-            setColumnSettingOpen(false);
-          }}
-          pageWidth={width!}
-          pageHeight={height!}
-          paddingTop={paddingTop}
-          paddingBottom={paddingBottom}
-          paddingLeft={paddingLeft}
-          paddingRight={paddingRight}
-        />
-      )}
-      {canOpenColumnSetting && (
-        <TextStyleDialog
-          open={textStyleOpen}
-          onOpenChange={setTextStyleOpen}
-          textStyle={textStyle}
-          onTextStyleChange={handleTextStyleChange}
-          paragraphStyle={paragraphStyle}
-          onParagraphStyleChange={handleParagraphStyleChange}
-        />
-      )}
+      <DocumentSettingDialog
+        open={documentSettingOpen}
+        onOpenChange={setDocumentSettingOpen}
+        columnSetting={columnSetting}
+        textStyle={textStyle}
+        paragraphStyle={paragraphStyle}
+        onConfirm={handleDocumentSettingConfirm}
+        pageWidth={width}
+        pageHeight={height}
+        paddingTop={paddingTop}
+        paddingBottom={paddingBottom}
+        paddingLeft={paddingLeft}
+        paddingRight={paddingRight}
+      />
     </div>
   );
 }
