@@ -92,6 +92,7 @@ export const AppShell = ({
                         <SidebarMenuButton
                           render={<Link {...linkProps(item.to)} />}
                           isActive={locationPath === item.to}
+                          tooltip={item.label}
                         >
                           <item.icon className="size-4" />
                           <span>{item.label}</span>

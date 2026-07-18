@@ -105,6 +105,7 @@ export function SidebarUserNav(): React.ReactElement {
                 <DropdownMenuTrigger
                   render={
                     <SidebarMenuButton
+                      tooltip="화면 이동"
                       className="group-data-[collapsible=icon]:size-8! group-data-[collapsible=icon]:p-2!"
                     />
                   }

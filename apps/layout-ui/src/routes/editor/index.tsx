@@ -14,5 +14,5 @@ export const Route = createFileRoute('/editor/')({
 });
 
 function EditorPage(): React.ReactElement {
-  return <div>편집자 페이지</div>;
+  return <div>지면편집 페이지</div>;
 }

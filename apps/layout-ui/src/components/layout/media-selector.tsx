@@ -34,7 +34,10 @@ export function MediaSelector(): React.ReactElement {
             <DropdownMenu>
               <DropdownMenuTrigger
                 render={
-                  <SidebarMenuButton className="group-data-[collapsible=icon]:size-8! group-data-[collapsible=icon]:justify-center group-data-[collapsible=icon]:p-2!" />
+                  <SidebarMenuButton
+                    tooltip="매체 선택"
+                    className="group-data-[collapsible=icon]:size-8! group-data-[collapsible=icon]:justify-center group-data-[collapsible=icon]:p-2!"
+                  />
                 }
               >
                 <Newspaper className="size-4" />
