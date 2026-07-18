@@ -8,6 +8,7 @@ import {
   CardHeader,
   CardTitle,
 } from '@/components/ui/card';
+import { Logo } from 'layout-element/react';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { getErrorMessage } from '@/lib/api';
@@ -38,8 +39,11 @@ export const LoginPage = (): React.ReactElement => {
       <div className="w-full max-w-sm">
         <Card>
           <CardHeader>
-            <CardTitle>
-              <h1 className="mb-2 text-3xl font-bold tracking-tight">
+            <CardTitle className="flex flex-row items-end mb-4">
+              <div className="flex items-center -ml-2">
+                <Logo className="size-16" />
+              </div>
+              <h1 className="mb-1 text-3xl font-bold tracking-tight">
                 PaperGen <span className="text-xl font-medium">Layout</span>
               </h1>
             </CardTitle>
@@ -49,19 +53,20 @@ export const LoginPage = (): React.ReactElement => {
           </CardHeader>
           <CardContent>
             <form className="flex flex-col gap-6" onSubmit={handleSubmit}>
-              <div className="flex flex-col gap-2">
-                <Label htmlFor="id">ID</Label>
+              <div className="flex flex-row gap-2">
+                <div className="flex items-center w-16">
+                  <Label htmlFor="id">ID</Label>
+                </div>
                 <Input
                   id="id"
                   type="text"
-                  placeholder="ID"
                   required
                   value={id}
                   onChange={(event) => setId(event.target.value)}
                 />
               </div>
-              <div className="flex flex-col gap-2">
-                <div className="flex items-center justify-between">
+              <div className="flex flex-row gap-2">
+                <div className="flex items-center w-16">
                   <Label htmlFor="password">비밀번호</Label>
                 </div>
                 <Input

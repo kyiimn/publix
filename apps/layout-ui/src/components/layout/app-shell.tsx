@@ -1,6 +1,7 @@
 import { type ReactNode, Fragment } from 'react';
 import { Link, useRouterState } from '@tanstack/react-router';
-import { NewspaperIcon, PanelLeftCloseIcon, PanelLeftIcon } from 'lucide-react';
+import { PanelLeftCloseIcon, PanelLeftIcon } from 'lucide-react';
+import { Logo } from 'layout-element/react';
 import {
   Sidebar,
   SidebarContent,
@@ -23,11 +24,12 @@ import { useRouteSearchMemory } from '@/contexts/route-search-memory-context';
 export type NavItem = {
   label: string;
   icon: React.ComponentType<{ className?: string }>;
-  to: string;
+  to?: string;
+  onClick?: () => void;
 };
 
 export type NavGroup = {
-  label: string;
+  label?: string;
   items: readonly NavItem[];
 };
 
@@ -66,7 +68,7 @@ export const AppShell = ({
         <SidebarHeader className="flex-row items-start justify-between gap-2 group-data-[collapsible=icon]:justify-center">
           <div className="flex min-w-0 items-center gap-2 overflow-hidden rounded-md p-2 group-data-[collapsible=icon]:hidden">
             <div className="flex aspect-square size-8 shrink-0 items-center justify-center rounded-lg bg-primary text-primary-foreground">
-              <NewspaperIcon className="size-4" />
+              <Logo className="size-8" />
             </div>
             <div className="grid flex-1 text-left text-sm leading-tight">
               <span className="truncate font-semibold">PaperGen</span>
@@ -87,14 +89,15 @@ export const AppShell = ({
             <Fragment key={group.label}>
               {gi > 0 && separateGroups && <Separator />}
               <SidebarGroup>
-                <SidebarGroupLabel>{group.label}</SidebarGroupLabel>
+                {group.label && <SidebarGroupLabel>{group.label}</SidebarGroupLabel>}
                 <SidebarGroupContent>
                   <SidebarMenu className="space-y-2">
                     {group.items.map((item) => (
                       <SidebarMenuItem key={item.label}>
                         <SidebarMenuButton
-                          render={<Link {...linkProps(item.to)} />}
-                          isActive={locationPath === item.to}
+                          {...(item.to
+                            ? { render: <Link {...linkProps(item.to)} />, isActive: locationPath === item.to }
+                            : { onClick: item.onClick })}
                           tooltip={item.label}
                         >
                           <item.icon className="size-4" />
