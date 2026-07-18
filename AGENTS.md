@@ -20,6 +20,8 @@ paper-gen/
 │   │   └── src/             # Shared types/utils entry point
 │   ├── dto/                 # Shared DTOs, Zod schemas, and API type definitions (single source of truth)
 │   │   └── src/             # DTO interfaces, Zod schemas, request/response types, enums
+│   ├── imaging/             # Image processing library for print workflows (Node.js)
+│   │   └── src/             # Clip path extraction, mask rendering, color conversion
 │   └── layout-element/     # Custom layout engine (Web Components + React wrapper)
 │       └── docs/            # API & component docs (API.md, REACT_COMPONENT.md)
 ├── AGENTS.md
@@ -89,5 +91,6 @@ Load only the relevant section anchor:
 | CLI structure        | package `ARCHITECTURE.md`                |
 | layout-element (vanilla JS) | `packages/layout-element/docs/API.md` |
 | layout-element (React)      | `packages/layout-element/docs/REACT_COMPONENT.md` |
+| Imaging (clip path, mask, color) | `packages/imaging/src/` |
 | DB schema            | `prisma/schema.prisma`                   |
 | Env vars             | `.env.example`                           |

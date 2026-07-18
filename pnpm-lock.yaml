@@ -340,6 +340,16 @@ importers:
         specifier: ^7.0.2
         version: 7.0.2
 
+  packages/imaging:
+    dependencies:
+      '@paper-gen/core':
+        specifier: workspace:*
+        version: link:../core
+    devDependencies:
+      typescript:
+        specifier: ^7.0.2
+        version: 7.0.2
+
   packages/layout-element:
     dependencies:
       react:
