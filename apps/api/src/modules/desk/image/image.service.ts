@@ -4,6 +4,7 @@ import { HttpError } from "@/lib/http-error";
 import { throwPrismaAsHttpError } from "@/lib/db-error";
 import { DEFAULT_LIMIT } from "@paper-gen/dto";
 import type { CreateImageRequest, UpdateImageRequest, ImageListQuery } from "@paper-gen/dto";
+import { storage } from "@/modules/storage";
 
 const logger = createLogger("ImageService");
 
@@ -12,6 +13,8 @@ const IMAGE_INCLUDE = {
   edition: { select: { name: true } },
   section: { select: { name: true } },
   region: { select: { name: true } },
+  createdUser: { select: { name: true } },
+  updatedUser: { select: { name: true } },
 } as const;
 
 type ImageWithRelations = {
@@ -19,11 +22,13 @@ type ImageWithRelations = {
   edition: { name: string };
   section: { name: string };
   region: { name: string } | null;
+  createdUser: { name: string } | null;
+  updatedUser: { name: string } | null;
   [k: string]: unknown;
 };
 
 const formatImage = (image: ImageWithRelations) => {
-  const { media, edition, section, region, ...rest } = image;
+  const { media, edition, section, region, createdUser, updatedUser, ...rest } = image;
   return {
     ...rest,
     companyUid: media.companyUid,
@@ -32,12 +37,14 @@ const formatImage = (image: ImageWithRelations) => {
     editionName: edition.name,
     sectionName: section.name,
     regionName: region?.name ?? null,
+    createdUserName: createdUser?.name ?? null,
+    updatedUserName: updatedUser?.name ?? null,
   };
 };
 
 export class ImageService {
   getAll = async (companyUid: string, query: ImageListQuery) => {
-    const { page, limit, sortBy, sortOrder, search, mediaUid, pubDate, editionUid, sectionUid, regionUid, pageNumber, isLock, baseCode } = query;
+    const { page, limit, sortBy, sortOrder, search, mediaUid, pubDate, editionUid, sectionUid, regionUid, pageNumber, isLock, isFixed, imageType, baseCode } = query;
     const effectiveLimit = page ? (limit ?? DEFAULT_LIMIT) : undefined;
 
     const where = {
@@ -49,6 +56,8 @@ export class ImageService {
       ...(regionUid !== undefined && { regionUid }),
       ...(pageNumber !== undefined && { page: pageNumber }),
       ...(isLock !== undefined && { isLock }),
+      ...(isFixed !== undefined && { isFixed }),
+      ...(imageType !== undefined && { imageType }),
       ...(baseCode !== undefined && { baseCode }),
       ...(search !== undefined && { title: { contains: search, mode: "insensitive" as const } }),
     };
@@ -80,7 +89,12 @@ export class ImageService {
     return formatImage(image as unknown as ImageWithRelations);
   };
 
-  create = async (companyUid: string, dto: CreateImageRequest) => {
+  create = async (
+    companyUid: string,
+    dto: CreateImageRequest,
+    file?: { buffer: Buffer; originalName: string },
+    userUid?: string,
+  ) => {
     try {
       const image = await prisma.image.create({
         data: {
@@ -104,9 +118,16 @@ export class ImageService {
           isLock: dto.isLock,
           ...(dto.orgId !== undefined && { orgId: dto.orgId }),
           version: dto.version,
+          ...(userUid && { createdUserUid: userUid }),
         },
         include: IMAGE_INCLUDE,
       });
+
+      if (file) {
+        const relativePath = await storage.save("image", companyUid, image.uid, file.buffer, dto.extension);
+        logger.log("Image file saved", { uid: image.uid, relativePath });
+      }
+
       logger.log("Image created", { uid: image.uid });
       return formatImage(image as unknown as ImageWithRelations);
     } catch (error) {

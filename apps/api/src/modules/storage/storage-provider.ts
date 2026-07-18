@@ -64,6 +64,11 @@ const TEMPLATE_EXTENSIONS = new Set([".json"]);
 /** File extensions accepted for header uploads. */
 const HEADER_EXTENSIONS = new Set([".json"]);
 
+// ── Allowed image extensions ──────────────────────────────────────────
+
+/** File extensions accepted for image uploads. */
+const IMAGE_EXTENSIONS = new Set([".jpg", ".jpeg", ".svg", ".eps", ".pdf", ".ai"]);
+
 // ── Interface ──────────────────────────────────────────────────────────
 
 /**
@@ -230,6 +235,14 @@ export class LocalStorageProvider implements IStorageProvider {
       throw new HttpError(
         400,
         `Invalid header extension: .${extension}. Allowed: .json`,
+        "INVALID_EXTENSION",
+      );
+    }
+
+    if (fileType === "image" && !IMAGE_EXTENSIONS.has(dotExt)) {
+      throw new HttpError(
+        400,
+        `Invalid image extension: .${extension}. Allowed: .jpg, .jpeg, .svg, .eps, .pdf, .ai`,
         "INVALID_EXTENSION",
       );
     }

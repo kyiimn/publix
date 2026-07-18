@@ -30,9 +30,28 @@ export class ImageController {
 
   create = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     try {
-      const { companyUid } = requireUser(req);
-      const dto = createImageSchema.parse(req.body);
-      const image = await this._service.create(companyUid, dto);
+      const { companyUid, uid: userUid } = requireUser(req);
+
+      const raw = req.body as Record<string, unknown>;
+      const coerced = {
+        ...raw,
+        page: typeof raw.page === "string" ? Number(raw.page) : raw.page,
+        baseCode: typeof raw.baseCode === "string" ? Number(raw.baseCode) : raw.baseCode,
+        height: typeof raw.height === "string" ? Number(raw.height) : raw.height,
+        width: typeof raw.width === "string" ? Number(raw.width) : raw.width,
+        resolution: typeof raw.resolution === "string" ? Number(raw.resolution) : raw.resolution,
+        fileSize: typeof raw.fileSize === "string" ? Number(raw.fileSize) : raw.fileSize,
+        isFixed: typeof raw.isFixed === "string" ? raw.isFixed === "true" : raw.isFixed,
+        isLock: typeof raw.isLock === "string" ? raw.isLock === "true" : raw.isLock,
+        version: typeof raw.version === "string" ? Number(raw.version) : raw.version,
+      };
+
+      const dto = createImageSchema.parse(coerced);
+      const file = req.file
+        ? { buffer: req.file.buffer, originalName: req.file.originalname }
+        : undefined;
+
+      const image = await this._service.create(companyUid, dto, file, userUid);
       res.status(201).json({ ok: true, data: image });
     } catch (error) {
       next(error);
