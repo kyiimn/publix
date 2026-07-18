@@ -1,6 +1,7 @@
 import * as React from 'react';
 import type { MediaResponse, MediaListResponse } from '@paper-gen/dto';
 import { fetchApi } from '@/lib/api';
+import { useAuth } from '@/stores/auth-store';
 
 interface PlannerMediaContextType {
   mediaUid: string;
@@ -11,6 +12,7 @@ interface PlannerMediaContextType {
 const PlannerMediaContext = React.createContext<PlannerMediaContextType | null>(null);
 
 export function PlannerMediaProvider({ children }: { children: React.ReactNode }): React.ReactElement {
+  const { isAuthenticated } = useAuth();
   const [mediaUid, setMediaUid] = React.useState('');
   const [medias, setMedias] = React.useState<MediaResponse[]>([]);
 
@@ -21,6 +23,11 @@ export function PlannerMediaProvider({ children }: { children: React.ReactNode }
   }, [medias, mediaUid]);
 
   React.useEffect(() => {
+    if (!isAuthenticated) {
+      setMedias([]);
+      setMediaUid('');
+      return;
+    }
     let cancelled = false;
     void (async () => {
       try {
@@ -33,7 +40,7 @@ export function PlannerMediaProvider({ children }: { children: React.ReactNode }
       }
     })();
     return () => { cancelled = true; };
-  }, []);
+  }, [isAuthenticated]);
 
   const value = React.useMemo(
     () => ({ mediaUid, setMediaUid, medias }),

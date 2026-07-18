@@ -119,7 +119,7 @@ export const AuthProvider = ({ children }: AuthProviderProps): ReactNode => {
     }
     setAccessToken(null);
     setUser(null);
-    routerInstance?.invalidate();
+    routerInstance?.navigate({ to: '/' });
   }, []);
 
   const refresh = useCallback(async (): Promise<void> => {
