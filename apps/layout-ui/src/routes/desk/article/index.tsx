@@ -531,7 +531,7 @@ function ArticlePage(): React.ReactElement {
                 }}
                 disabled={isFixedMode}
               >
-                <SelectTrigger className="w-32" disabled={isFixedMode}>
+                <SelectTrigger className="w-24" disabled={isFixedMode}>
                   <SelectValue placeholder="판">
                     {editionUid ? (editions.find((e) => e.uid === editionUid)?.name ?? '판') : '판'}
                   </SelectValue>
@@ -564,7 +564,7 @@ function ArticlePage(): React.ReactElement {
                 }}
                 disabled={isFixedMode}
               >
-                <SelectTrigger className="w-32" disabled={isFixedMode}>
+                <SelectTrigger className="w-24" disabled={isFixedMode}>
                   <SelectValue placeholder="섹션">
                     {sectionUid ? (sections.find((s) => s.uid === sectionUid)?.name ?? '섹션') : '섹션'}
                   </SelectValue>
