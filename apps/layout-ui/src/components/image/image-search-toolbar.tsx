@@ -137,9 +137,8 @@ export const ImageSearchToolbar = ({
               page: 1,
             })
           }
-          disabled={isFixedMode}
         >
-          <SelectTrigger className="w-24" disabled={isFixedMode}>
+          <SelectTrigger className="w-24">
             <SelectValue placeholder="구분">
               {imageType
                 ? (IMAGE_TYPE_OPTIONS.find((item) => item.value === imageType)?.label ?? '구분')

@@ -42,25 +42,13 @@ const DEFAULT_DEV_DOCUMENT: DocumentData = {
   children: [],
 };
 
-const DEFAULT_PADDING_TOP = 10;
-const DEFAULT_PADDING_BOTTOM = 10;
-const DEFAULT_PADDING_LEFT = 10;
-const DEFAULT_PADDING_RIGHT = 10;
-
 function EditorPage(): React.ReactElement {
-  const [documentData, setDocumentData] =
-    React.useState<DocumentData | null>(DEFAULT_DEV_DOCUMENT);
+  const [documentData] = React.useState<DocumentData | null>(DEFAULT_DEV_DOCUMENT);
 
   return (
     <LayoutEditor
-      documentData={documentData}
-      onDocumentDataChange={setDocumentData}
-      width={documentData?.width}
-      height={documentData?.height}
-      paddingTop={DEFAULT_PADDING_TOP}
-      paddingBottom={DEFAULT_PADDING_BOTTOM}
-      paddingLeft={DEFAULT_PADDING_LEFT}
-      paddingRight={DEFAULT_PADDING_RIGHT}
+      initialDocumentData={documentData}
+      onDocumentDataChange={() => {}}
     />
   );
 }

@@ -218,12 +218,12 @@ export function TextStyleDialog({
         top: 0,
         width: 1,
         height: 100,
-        children: [{
+        children: {
           type: 'paragraph',
           content: PREVIEW_TEXT,
           paragraphStyle: paragraphStyleValue,
           textStyle: textStyleValue,
-        }],
+        },
       }],
     };
   }, [fontFamily, fontWeight, fontSize, fontStyle, color, letterSpacing, widthRatio, spaceRatio, lineGap, textAlign, verticalAlign]);

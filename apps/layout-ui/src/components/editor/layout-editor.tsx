@@ -15,10 +15,10 @@ import {
 } from 'lucide-react';
 import { LayoutDocument } from 'layout-element/react';
 import type { DocumentData } from 'layout-element/react';
+import type { TextStyle, ParagraphStyle } from 'layout-element/react';
 import { ColorRegistry, FontLoader } from 'layout-element';
 import { ColumnSettingDialog } from '@/components/editor/column-setting-dialog';
 import type { ColumnSetting } from '@/components/editor/column-setting-dialog';
-import { DEFAULT_COLUMN_SETTING } from '@/components/editor/column-setting-dialog';
 import { TextStyleDialog } from '@/components/editor/text-style-dialog';
 import type { TextStyleSetting, ParagraphStyleSetting } from '@/components/editor/text-style-dialog';
 import {
@@ -30,6 +30,40 @@ import { EditorSidebar } from '@/components/editor/editor-sidebar';
 const INITIAL_CONTAINER_SIZE = { width: 0, height: 0 };
 const PADDING = 32;
 const MM_TO_PX = 3.7795275591;
+
+const extractColumnSetting = (data: DocumentData | null): ColumnSetting => {
+  if (!data) return { columnCount: 1, columnWidths: [], gap: 0 };
+  const { columns, gap } = data;
+  const columnCount = Array.isArray(columns) ? columns.length : columns;
+  const columnWidths = Array.isArray(columns) ? columns : [];
+  const gapValue = Array.isArray(gap) ? (gap[0] ?? 0) : gap;
+  return { columnCount, columnWidths, gap: gapValue };
+};
+
+const extractTextStyleSetting = (data: DocumentData | null): TextStyleSetting => ({
+  ...DEFAULT_TEXT_STYLE_SETTING,
+  ...(data?.textStyle ?? {}),
+});
+
+const extractParagraphStyleSetting = (data: DocumentData | null): ParagraphStyleSetting => ({
+  ...DEFAULT_PARAGRAPH_STYLE_SETTING,
+  ...(data?.paragraphStyle ?? {}),
+});
+
+const applyColumnSetting = (data: DocumentData, setting: ColumnSetting): DocumentData => {
+  const columns = setting.columnWidths.length > 0 ? setting.columnWidths : setting.columnCount;
+  return { ...data, columns, gap: setting.gap };
+};
+
+const applyTextStyle = (data: DocumentData, style: TextStyleSetting): DocumentData => ({
+  ...data,
+  textStyle: { ...style } as TextStyle,
+});
+
+const applyParagraphStyle = (data: DocumentData, style: ParagraphStyleSetting): DocumentData => ({
+  ...data,
+  paragraphStyle: { ...style } as ParagraphStyle,
+});
 
 type ZoomMode = 'auto' | 'width' | 'custom';
 
@@ -44,32 +78,25 @@ const RESIZER_WIDTH = 4;
 const SIDEBAR_TRANSITION_MS = 200;
 
 type LayoutEditorProps = {
-  documentData: DocumentData | null;
-  onDocumentDataChange: (data: DocumentData | null) => void;
-  width?: number | undefined;
-  height?: number | undefined;
-  onPageSizeChange?: (width: number, height: number) => void;
+  initialDocumentData: DocumentData | null;
+  onDocumentDataChange: (data: DocumentData) => void;
   emptyMessage?: string;
   className?: string;
-  paddingTop?: number | undefined;
-  paddingBottom?: number | undefined;
-  paddingLeft?: number | undefined;
-  paddingRight?: number | undefined;
 };
 
 export function LayoutEditor({
-  documentData,
+  initialDocumentData,
   onDocumentDataChange,
-  width,
-  height,
-  onPageSizeChange,
   emptyMessage = '새 지면을 만들거나 열면 편집 영역이 표시됩니다',
   className,
-  paddingTop = 0,
-  paddingBottom = 0,
-  paddingLeft = 0,
-  paddingRight = 0,
 }: LayoutEditorProps): React.ReactElement {
+  const [documentData, setDocumentData] = React.useState<DocumentData | null>(initialDocumentData);
+  const width = documentData?.width;
+  const height = documentData?.height;
+  const paddingTop = documentData?.paddingTop ?? 0;
+  const paddingBottom = documentData?.paddingBottom ?? 0;
+  const paddingLeft = documentData?.paddingLeft ?? 0;
+  const paddingRight = documentData?.paddingRight ?? 0;
   const previewRef = React.useRef<HTMLDivElement>(null);
   const [previewContainerSize, setPreviewContainerSize] = React.useState(INITIAL_CONTAINER_SIZE);
   const [zoomMode, setZoomMode] = React.useState<ZoomMode>('width');
@@ -77,19 +104,18 @@ export function LayoutEditor({
   const [columnSettingOpen, setColumnSettingOpen] = React.useState(false);
   const [textStyleOpen, setTextStyleOpen] = React.useState(false);
 
-  const [columnSetting, setColumnSetting] = React.useState<ColumnSetting>(DEFAULT_COLUMN_SETTING);
-  const [textStyle, setTextStyle] = React.useState<TextStyleSetting>(DEFAULT_TEXT_STYLE_SETTING);
+  const [columnSetting, setColumnSetting] = React.useState<ColumnSetting>(() =>
+    extractColumnSetting(documentData),
+  );
+  const [textStyle, setTextStyle] = React.useState<TextStyleSetting>(() =>
+    extractTextStyleSetting(documentData),
+  );
   const [paragraphStyle, setParagraphStyle] =
-    React.useState<ParagraphStyleSetting>(DEFAULT_PARAGRAPH_STYLE_SETTING);
+    React.useState<ParagraphStyleSetting>(() => extractParagraphStyleSetting(documentData));
 
   const [sidebarOpen, setSidebarOpen] = React.useState(true);
   const [sidebarWidth, setSidebarWidth] = React.useState(SIDEBAR_DEFAULT_WIDTH);
   const [sidebarAnimating, setSidebarAnimating] = React.useState(false);
-
-  const onDocumentDataChangeRef = React.useRef(onDocumentDataChange);
-  onDocumentDataChangeRef.current = onDocumentDataChange;
-  const onPageSizeChangeRef = React.useRef(onPageSizeChange);
-  onPageSizeChangeRef.current = onPageSizeChange;
 
   React.useEffect(() => {
     const colorRegistry = ColorRegistry.getInstance();
@@ -154,15 +180,27 @@ export function LayoutEditor({
 
   const handleColumnSettingChange = React.useCallback((setting: ColumnSetting): void => {
     setColumnSetting(setting);
-  }, []);
+    if (!documentData) return;
+    const next = applyColumnSetting(documentData, setting);
+    setDocumentData(next);
+    onDocumentDataChange(next);
+  }, [documentData, onDocumentDataChange]);
 
   const handleTextStyleChange = React.useCallback((style: TextStyleSetting): void => {
     setTextStyle(style);
-  }, []);
+    if (!documentData) return;
+    const next = applyTextStyle(documentData, style);
+    setDocumentData(next);
+    onDocumentDataChange(next);
+  }, [documentData, onDocumentDataChange]);
 
   const handleParagraphStyleChange = React.useCallback((style: ParagraphStyleSetting): void => {
     setParagraphStyle(style);
-  }, []);
+    if (!documentData) return;
+    const next = applyParagraphStyle(documentData, style);
+    setDocumentData(next);
+    onDocumentDataChange(next);
+  }, [documentData, onDocumentDataChange]);
 
   const handleSidebarToggle = React.useCallback((): void => {
     setSidebarAnimating(true);
@@ -185,9 +223,6 @@ export function LayoutEditor({
     );
     setSidebarWidth(clamped);
   }, []);
-
-  void onDocumentDataChangeRef;
-  void onPageSizeChangeRef;
 
   return (
     <div
