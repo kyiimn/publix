@@ -383,7 +383,7 @@ function ImagePage(): React.ReactElement {
         </div>
       </div>
 
-      {sidebarImage && <ImageDetailSidebar image={sidebarImage} regions={regions} />}
+      {sidebarImage && <ImageDetailSidebar image={sidebarImage} />}
 
       <ImageUploadDialog
         open={dialogOpen}

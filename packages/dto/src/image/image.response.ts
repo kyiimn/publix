@@ -14,6 +14,7 @@ export type ImageResponse = {
   editionUid: string;
   sectionUid: string;
   regionUid: string | null;
+  regionName: string | null;
   page: number;
   baseCode: number;
   height: number;
