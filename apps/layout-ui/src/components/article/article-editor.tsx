@@ -4,6 +4,7 @@ import type {
   SectionResponse,
   RegionResponse,
   DeptResponse,
+  ArticleResponse,
 } from '@paper-gen/dto';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -43,6 +44,7 @@ export type ArticleEditorProps = {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   mode: 'create' | 'edit';
+  article: ArticleResponse | null;
   form: ArticleFormData;
   setForm: React.Dispatch<React.SetStateAction<ArticleFormData>> | ((value: React.SetStateAction<ArticleFormData>) => void);
   editions: EditionResponse[];
@@ -71,6 +73,7 @@ export function ArticleEditor({
   open,
   onOpenChange,
   mode,
+  article,
   form,
   setForm,
   editions,
@@ -96,7 +99,12 @@ export function ArticleEditor({
   return (
     <Dialog
       open={open}
-      onOpenChange={(v) => {
+      disablePointerDismissal
+      onOpenChange={(v, eventDetails) => {
+        const isImplicitClose = eventDetails.reason === 'escape-key' || eventDetails.reason === 'outside-press';
+        if (!v && isImplicitClose) {
+          return;
+        }
         onOpenChange(v);
         if (!v && !submitting) {
           void onCancel();
@@ -122,6 +130,15 @@ export function ArticleEditor({
           )}
 
           <div className="mb-2 grid shrink-0 grid-cols-2 gap-2">
+            {isEdit && article && (
+              <div className="col-span-2 grid gap-1">
+                <div className="flex items-center gap-2">
+                  <Label htmlFor="uid" className="w-20 shrink-0 justify-end">UID</Label>
+                  <Input id="uid" value={article.uid} disabled className="flex-1" />
+                </div>
+              </div>
+            )}
+
             {/* 행 1: 게재일 | 부서 */}
             <div className="grid gap-1">
               <div className="flex items-center gap-2">

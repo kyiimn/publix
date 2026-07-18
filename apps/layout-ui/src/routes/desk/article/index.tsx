@@ -616,6 +616,7 @@ function ArticlePage(): React.ReactElement {
         open={editorOpen}
         onOpenChange={setEditorOpen}
         mode={mode}
+        article={selectedArticle}
         form={form}
         setForm={setForm as React.Dispatch<React.SetStateAction<ArticleFormData>>}
         editions={editions}
