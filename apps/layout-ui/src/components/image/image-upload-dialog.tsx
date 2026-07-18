@@ -22,7 +22,9 @@ import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
 import { Checkbox } from '@/components/ui/checkbox';
 import { cn } from '@/lib/utils';
-import { IMAGE_TYPE_OPTIONS } from '@/components/media';
+import { fetchBlob, arrayBufferToBase64 } from '@/lib/api';
+import { IMAGE_TYPE_OPTIONS, getMimeType } from '@/components/media';
+import { Separator } from '@/components/ui/separator';
 import type { ImageFormData } from './types';
 
 type ImageUploadDialogProps = {
@@ -60,6 +62,7 @@ export const ImageUploadDialog = ({
   editions,
   sections,
   regions,
+  image,
   form: initialForm,
   setForm,
   onSubmit,
@@ -73,6 +76,8 @@ export const ImageUploadDialog = ({
   const [selectedFile, setSelectedFile] = React.useState<File | null>(null);
   const [dragOver, setDragOver] = React.useState(false);
   const fileInputRef = React.useRef<HTMLInputElement>(null);
+  const [thumbnail, setThumbnail] = React.useState<string | null>(null);
+  const [thumbLoading, setThumbLoading] = React.useState(true);
 
   React.useEffect(() => {
     if (!open) {
@@ -80,6 +85,30 @@ export const ImageUploadDialog = ({
       setDragOver(false);
     }
   }, [open]);
+
+  React.useEffect(() => {
+    if (!open || isCreate || !image) {
+      setThumbnail(null);
+      setThumbLoading(true);
+      return;
+    }
+    let cancelled = false;
+    void (async () => {
+      try {
+        const buffer = await fetchBlob(`/storage/image/${image.uid}?variant=thumb`);
+        if (!cancelled) {
+          const base64 = arrayBufferToBase64(buffer);
+          const mimeType = getMimeType(image.extension);
+          setThumbnail(`data:${mimeType};base64,${base64}`);
+        }
+      } catch {
+        // fallthrough to placeholder
+      } finally {
+        if (!cancelled) setThumbLoading(false);
+      }
+    })();
+    return () => { cancelled = true; };
+  }, [open, isCreate, image]);
 
   const handleFileSelect = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -199,6 +228,27 @@ export const ImageUploadDialog = ({
                     />
                   </>
                 )}
+              </div>
+            </div>
+          )}
+
+          {!isCreate && image && (
+            <div className="mb-3 shrink-0 space-y-2">
+              <div className="flex aspect-video w-full items-center justify-center overflow-hidden rounded-lg bg-muted">
+                {thumbLoading ? (
+                  <div className="text-xs text-muted-foreground">로딩...</div>
+                ) : thumbnail ? (
+                  <img src={thumbnail} alt={image.title} className="h-full w-full object-contain" />
+                ) : (
+                  <div className="flex flex-col items-center gap-1 text-muted-foreground">
+                    <FileIcon className="h-12 w-12" />
+                    <span className="text-xs uppercase">{image.extension}</span>
+                  </div>
+                )}
+              </div>
+              <Separator />
+              <div className="text-xs text-muted-foreground">
+                <span className="font-medium">UUID:</span> {image.uid}
               </div>
             </div>
           )}

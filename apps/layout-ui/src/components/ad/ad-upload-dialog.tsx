@@ -22,6 +22,9 @@ import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
 import { Checkbox } from '@/components/ui/checkbox';
 import { cn } from '@/lib/utils';
+import { fetchBlob, arrayBufferToBase64 } from '@/lib/api';
+import { getMimeType } from '@/components/media';
+import { Separator } from '@/components/ui/separator';
 import type { AdFormData } from './types';
 
 type AdUploadDialogProps = {
@@ -59,6 +62,7 @@ export const AdUploadDialog = ({
   editions,
   sections,
   adRegions,
+  ad,
   form: initialForm,
   setForm,
   onSubmit,
@@ -72,6 +76,8 @@ export const AdUploadDialog = ({
   const [selectedFile, setSelectedFile] = React.useState<File | null>(null);
   const [dragOver, setDragOver] = React.useState(false);
   const fileInputRef = React.useRef<HTMLInputElement>(null);
+  const [thumbnail, setThumbnail] = React.useState<string | null>(null);
+  const [thumbLoading, setThumbLoading] = React.useState(true);
 
   React.useEffect(() => {
     if (!open) {
@@ -79,6 +85,30 @@ export const AdUploadDialog = ({
       setDragOver(false);
     }
   }, [open]);
+
+  React.useEffect(() => {
+    if (!open || isCreate || !ad) {
+      setThumbnail(null);
+      setThumbLoading(true);
+      return;
+    }
+    let cancelled = false;
+    void (async () => {
+      try {
+        const buffer = await fetchBlob(`/storage/ad/${ad.uid}?variant=thumb`);
+        if (!cancelled) {
+          const base64 = arrayBufferToBase64(buffer);
+          const mimeType = getMimeType(ad.extension);
+          setThumbnail(`data:${mimeType};base64,${base64}`);
+        }
+      } catch {
+        // fallthrough to placeholder
+      } finally {
+        if (!cancelled) setThumbLoading(false);
+      }
+    })();
+    return () => { cancelled = true; };
+  }, [open, isCreate, ad]);
 
   const handleFileSelect = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -198,6 +228,27 @@ export const AdUploadDialog = ({
                     />
                   </>
                 )}
+              </div>
+            </div>
+          )}
+
+          {!isCreate && ad && (
+            <div className="mb-3 shrink-0 space-y-2">
+              <div className="flex aspect-video w-full items-center justify-center overflow-hidden rounded-lg bg-muted">
+                {thumbLoading ? (
+                  <div className="text-xs text-muted-foreground">로딩...</div>
+                ) : thumbnail ? (
+                  <img src={thumbnail} alt={ad.title} className="h-full w-full object-contain" />
+                ) : (
+                  <div className="flex flex-col items-center gap-1 text-muted-foreground">
+                    <FileIcon className="h-12 w-12" />
+                    <span className="text-xs uppercase">{ad.extension}</span>
+                  </div>
+                )}
+              </div>
+              <Separator />
+              <div className="text-xs text-muted-foreground">
+                <span className="font-medium">UUID:</span> {ad.uid}
               </div>
             </div>
           )}
