@@ -10,15 +10,30 @@ export type AdResponse = {
   companyUid: string;
   companyName: string;
   mediaName: string;
-  name: string;
-  description: string | null;
+  pubDate: string;
+  editionUid: string;
+  sectionUid: string;
+  adRegionUid: string;
+  page: number;
+  baseCode: number;
   height: number;
   width: number;
-  isUse: boolean;
-  sort: number;
+  resolution: number;
+  extension: string;
+  fileSize: number;
+  colorType: "CMYK" | "GRAY" | "RGB";
+  title: string;
+  description: string | null;
+  isFixed: boolean;
   isLock: boolean;
   lockUserUid: string | null;
+  orgId: string | null;
   version: number;
+  editionName: string;
+  sectionName: string;
+  adRegionName: string;
+  createdUserName: string | null;
+  updatedUserName: string | null;
   createdAt: string; // ISO 8601
   updatedAt: string; // ISO 8601
 };
