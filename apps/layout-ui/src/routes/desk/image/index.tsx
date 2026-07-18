@@ -48,6 +48,7 @@ import { usePlannerMedia } from '@/contexts/planner-media-context';
 import { fetchApi, fetchBlob, arrayBufferToBase64, ApiError, buildQueryString, getErrorMessage } from '@/lib/api';
 import { useDebouncedSearch } from '@/hooks/use-debounced-search';
 import { cn } from '@/lib/utils';
+import { Separator } from '@/components/ui/separator';
 
 const logger = createLogger('DeskImage');
 
@@ -74,14 +75,6 @@ const IMAGE_TYPES: { value: ImageFormData['imageType']; label: string }[] = [
   { value: 'IMAGE', label: '이미지' },
   { value: 'GRAPHIC', label: '그래픽' },
 ];
-
-const COLOR_TYPES: { value: ImageFormData['colorType']; label: string }[] = [
-  { value: 'CMYK', label: 'CMYK' },
-  { value: 'GRAY', label: 'Grayscale' },
-  { value: 'RGB', label: 'RGB' },
-];
-
-const DEFAULT_RESOLUTION = 300;
 
 const EMPTY_IMAGE_FORM: ImageFormData = {
   pubDate: '',
@@ -159,6 +152,12 @@ function ImagePage(): React.ReactElement {
   const [sections, setSections] = React.useState<SectionResponse[]>([]);
   const [regions, setRegions] = React.useState<RegionResponse[]>([]);
 
+  const [selectedImageUid, setSelectedImageUid] = React.useState<string | null>(null);
+  const sidebarImage = React.useMemo(
+    () => data.items.find((item) => item.uid === selectedImageUid) ?? null,
+    [data.items, selectedImageUid],
+  );
+
   const [dialogOpen, setDialogOpen] = React.useState(false);
   const [mode, setMode] = React.useState<ImageDialogMode>('create');
   const [selectedImage, setSelectedImage] = React.useState<ImageResponse | null>(null);
@@ -202,11 +201,11 @@ function ImagePage(): React.ReactElement {
         ...(isFixedMode
           ? {}
           : {
-              pubDate: pubDate || undefined,
-              pageNumber: pageNumber || undefined,
-              editionUid: editionUid || undefined,
-              sectionUid: sectionUid || undefined,
-            }),
+            pubDate: pubDate || undefined,
+            pageNumber: pageNumber || undefined,
+            editionUid: editionUid || undefined,
+            sectionUid: sectionUid || undefined,
+          }),
         page,
         limit,
         sortBy: 'pubDate',
@@ -358,10 +357,6 @@ function ImagePage(): React.ReactElement {
           fd.append('sectionUid', formData.sectionUid);
           fd.append('page', String(formData.page));
           fd.append('baseCode', String(formData.baseCode));
-          fd.append('resolution', String(DEFAULT_RESOLUTION));
-          fd.append('extension', file.name.split('.').pop() ?? '');
-          fd.append('fileSize', String(file.size));
-          fd.append('colorType', formData.colorType);
           fd.append('imageType', formData.imageType);
           fd.append('title', formData.title);
           fd.append('isFixed', String(formData.isFixed));
@@ -425,7 +420,7 @@ function ImagePage(): React.ReactElement {
   }, [selectedImage, refreshData, closeDialog]);
 
   return (
-    <div className="flex h-full min-h-0 flex-col gap-4 p-4">
+    <div className="flex h-full min-h-0 gap-4 p-4">
       <div className="flex flex-1 flex-col overflow-hidden">
         <div className="mb-2 flex items-center justify-between">
           <h1 className="text-xl font-bold">이미지 관리</h1>
@@ -616,9 +611,9 @@ function ImagePage(): React.ReactElement {
             </TabsList>
           </Tabs>
         </div>
-        <div className="grid flex-1 grid-cols-2 content-start gap-3 overflow-auto sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5">
+        <div className="flex flex-1 flex-wrap content-start gap-3 overflow-auto">
           {data.items.length === 0 ? (
-            <div className="col-span-full flex h-32 items-center justify-center text-muted-foreground">
+            <div className="flex h-32 w-full items-center justify-center text-muted-foreground">
               이미지가 없습니다.
             </div>
           ) : (
@@ -626,6 +621,8 @@ function ImagePage(): React.ReactElement {
               <ImageThumbnailCard
                 key={image.uid}
                 image={image}
+                selected={image.uid === selectedImageUid}
+                onClick={() => setSelectedImageUid(image.uid)}
                 onDoubleClick={() => { void startEdit(image); }}
               />
             ))
@@ -655,6 +652,10 @@ function ImagePage(): React.ReactElement {
           </div>
         </div>
       </div>
+
+      {sidebarImage && (
+        <ImageDetailSidebar image={sidebarImage} />
+      )}
 
       <ImageUploadDialog
         open={dialogOpen}
@@ -737,6 +738,12 @@ function ImageUploadDialog({
     const file = e.target.files?.[0];
     if (!file) return;
     setSelectedFile(file);
+    setForm((prev) => {
+      if (prev.title.trim() === '') {
+        return { ...prev, title: file.name };
+      }
+      return prev;
+    });
     if (file.type.startsWith('image/')) {
       const img = new Image();
       img.onload = () => {
@@ -752,6 +759,12 @@ function ImageUploadDialog({
     const file = e.dataTransfer.files?.[0];
     if (file) {
       setSelectedFile(file);
+      setForm((prev) => {
+        if (prev.title.trim() === '') {
+          return { ...prev, title: file.name };
+        }
+        return prev;
+      });
     }
   };
 
@@ -1083,14 +1096,14 @@ const getMimeType = (extension: string): string => {
   return map[extension.toLowerCase()] ?? 'application/octet-stream';
 };
 
-const IMAGE_FORMATS = new Set(['jpg', 'jpeg', 'svg']);
-
 type ImageThumbnailCardProps = {
   image: ImageResponse;
+  selected: boolean;
+  onClick: () => void;
   onDoubleClick: () => void;
 };
 
-function ImageThumbnailCard({ image, onDoubleClick }: ImageThumbnailCardProps): React.ReactElement {
+function ImageThumbnailCard({ image, selected, onClick, onDoubleClick }: ImageThumbnailCardProps): React.ReactElement {
   const [thumbnail, setThumbnail] = React.useState<string | null>(null);
   const [loading, setLoading] = React.useState(true);
 
@@ -1098,7 +1111,7 @@ function ImageThumbnailCard({ image, onDoubleClick }: ImageThumbnailCardProps): 
     let cancelled = false;
     void (async () => {
       try {
-        const buffer = await fetchBlob(`/storage/image/${image.uid}`);
+        const buffer = await fetchBlob(`/storage/image/${image.uid}?variant=thumb`);
         if (!cancelled) {
           const base64 = arrayBufferToBase64(buffer);
           const mimeType = getMimeType(image.extension);
@@ -1113,17 +1126,19 @@ function ImageThumbnailCard({ image, onDoubleClick }: ImageThumbnailCardProps): 
     return () => { cancelled = true; };
   }, [image.uid, image.extension]);
 
-  const isImageFormat = IMAGE_FORMATS.has(image.extension.toLowerCase());
-
   return (
     <div
-      className="flex cursor-pointer flex-col gap-1 rounded-lg border p-2 hover:bg-accent"
+      className={cn(
+        'flex cursor-pointer flex-col gap-1 rounded-lg border p-2 hover:bg-accent',
+        selected && 'border-primary ring-2 ring-primary/30',
+      )}
+      onClick={onClick}
       onDoubleClick={onDoubleClick}
     >
-      <div className="flex aspect-square items-center justify-center overflow-hidden rounded-md bg-muted">
+      <div className="flex h-36 w-36 items-center justify-center overflow-hidden rounded-md bg-muted">
         {loading ? (
           <div className="text-xs text-muted-foreground">로딩...</div>
-        ) : thumbnail && isImageFormat ? (
+        ) : thumbnail ? (
           <img src={thumbnail} alt={image.title} className="h-full w-full object-contain" />
         ) : (
           <div className="flex flex-col items-center gap-1 text-muted-foreground">
@@ -1132,12 +1147,79 @@ function ImageThumbnailCard({ image, onDoubleClick }: ImageThumbnailCardProps): 
           </div>
         )}
       </div>
-      <div className="truncate text-sm font-medium">{image.title}</div>
+      <div className="w-full overflow-hidden text-ellipsis whitespace-nowrap text-sm font-medium">{image.title}</div>
       <div className="text-xs text-muted-foreground">
         {image.page}면 | {image.editionName} | {image.imageType}
       </div>
       <div className="text-xs text-muted-foreground">
         {image.width}×{image.height} | {image.colorType}
+      </div>
+    </div>
+  );
+}
+
+type ImageDetailSidebarProps = {
+  image: ImageResponse;
+};
+
+function ImageDetailSidebar({ image }: ImageDetailSidebarProps): React.ReactElement {
+  const [thumbnail, setThumbnail] = React.useState<string | null>(null);
+  const [loading, setLoading] = React.useState(true);
+
+  React.useEffect(() => {
+    let cancelled = false;
+    void (async () => {
+      try {
+        const buffer = await fetchBlob(`/storage/image/${image.uid}?variant=thumb`);
+        if (!cancelled) {
+          const base64 = arrayBufferToBase64(buffer);
+          const mimeType = getMimeType(image.extension);
+          setThumbnail(`data:${mimeType};base64,${base64}`);
+        }
+      } catch {
+        // ignore
+      } finally {
+        if (!cancelled) setLoading(false);
+      }
+    })();
+    return () => { cancelled = true; };
+  }, [image.uid, image.extension]);
+
+  return (
+    <div className="flex w-72 shrink-0 flex-col gap-2 overflow-auto border-l pl-4">
+      <div className="flex aspect-square w-full items-center justify-center overflow-hidden rounded-lg bg-muted">
+        {loading ? (
+          <div className="text-xs text-muted-foreground">로딩...</div>
+        ) : thumbnail ? (
+          <img src={thumbnail} alt={image.title} className="h-full w-full object-contain" />
+        ) : (
+          <div className="flex flex-col items-center gap-1 text-muted-foreground">
+            <FileIcon className="h-12 w-12" />
+            <span className="text-xs uppercase">{image.extension}</span>
+          </div>
+        )}
+      </div>
+      <div className="text-xl font-medium">{image.title}</div>
+      {image.description && (
+        <div className="text-base text-muted-foreground">{image.description}</div>
+      )}
+      <Separator />
+      <div className="space-y-1.5 text-sm text-muted-foreground">
+        <div>게재일: {image.pubDate}</div>
+        <div>면: {image.page}</div>
+        <div>판: {image.editionName}</div>
+        <div>섹션: {image.sectionName}</div>
+        <div>구분: {image.imageType}</div>
+        <div>분류: {image.baseCode}</div>
+        <div>크기: {image.width}×{image.height}</div>
+        <div>해상도: {image.resolution} DPI</div>
+        <div>색상: {image.colorType}</div>
+        <div>파일: {image.extension} ({(image.fileSize / 1024).toFixed(1)} KB)</div>
+        <div>버전: {image.version}</div>
+        {image.createdUserName && <div>등록자: {image.createdUserName}</div>}
+        <div>등록일: {image.createdAt}</div>
+        {image.updatedUserName && <div>수정자: {image.updatedUserName}</div>}
+        <div>수정일: {image.updatedAt}</div>
       </div>
     </div>
   );
