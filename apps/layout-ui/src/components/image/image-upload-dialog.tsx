@@ -207,8 +207,10 @@ export const ImageUploadDialog = ({
           <div className="mb-2 grid shrink-0 grid-cols-2 gap-2">
             {!isCreate && image && (
               <div className="col-span-2 grid gap-1">
-                <Label htmlFor="uid">UID</Label>
-                <Input id="uid" value={image.uid} disabled />
+                <div className="flex items-center gap-2">
+                  <Label htmlFor="uid" className="w-20 shrink-0 justify-end">UID</Label>
+                  <Input id="uid" value={image.uid} disabled className="flex-1" />
+                </div>
               </div>
             )}
 
