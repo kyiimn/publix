@@ -1,6 +1,6 @@
 import * as React from 'react';
 import { FileIcon } from 'lucide-react';
-import type { ImageResponse } from '@paper-gen/dto';
+import type { ImageResponse, RegionResponse } from '@paper-gen/dto';
 import { fetchBlob, arrayBufferToBase64 } from '@/lib/api';
 import { formatDateTime, pxToMm } from '@/lib/utils';
 import { Separator } from '@/components/ui/separator';
@@ -8,9 +8,13 @@ import { getMimeType } from '@/components/media';
 
 type ImageDetailSidebarProps = {
   image: ImageResponse;
+  regions: RegionResponse[];
 };
 
-export const ImageDetailSidebar = ({ image }: ImageDetailSidebarProps): React.ReactElement => {
+export const ImageDetailSidebar = ({ image, regions }: ImageDetailSidebarProps): React.ReactElement => {
+  const regionName = image.regionUid
+    ? (regions.find((r) => r.uid === image.regionUid)?.name ?? null)
+    : null;
   const [thumbnail, setThumbnail] = React.useState<string | null>(null);
   const [loading, setLoading] = React.useState(true);
 
@@ -57,7 +61,7 @@ export const ImageDetailSidebar = ({ image }: ImageDetailSidebarProps): React.Re
         <div>면: {image.page}</div>
         <div>판: {image.editionName}</div>
         <div>섹션: {image.sectionName}</div>
-        {image.regionUid && <div>지역: {image.regionUid}</div>}
+        {regionName && <div>지역: {regionName}</div>}
         <div>구분: {image.imageType}</div>
         <div>분류: {image.baseCode}</div>
         <div>크기: {pxToMm(image.width, image.resolution)}×{pxToMm(image.height, image.resolution)}mm ({image.width}×{image.height}px)</div>
