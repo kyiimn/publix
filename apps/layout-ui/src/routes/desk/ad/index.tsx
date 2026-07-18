@@ -379,8 +379,12 @@ function AdPage(): React.ReactElement {
           page={page}
           pageCount={pageCount}
           total={data.total}
+          pageSize={limit}
+          onPageSizeChange={(next) => navigateSearch({ limit: next, page: 1 })}
+          onFirstPage={() => navigateSearch({ page: 1 })}
           onPrevPage={() => navigateSearch({ page: page - 1 })}
           onNextPage={() => navigateSearch({ page: page + 1 })}
+          onLastPage={() => navigateSearch({ page: pageCount })}
         />
       </div>
 
