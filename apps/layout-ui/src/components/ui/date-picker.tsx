@@ -39,8 +39,8 @@ export function DatePicker({
 
   const displayText = React.useMemo(() => {
     if (!parsedDate) return placeholder;
-    return format(parsedDate, "yyyy. MM. dd.", { locale: ko });
-  }, [parsedDate, placeholder]);
+    return value;
+  }, [parsedDate, placeholder, value]);
 
   const handleSelect = React.useCallback(
     (date: Date | undefined) => {

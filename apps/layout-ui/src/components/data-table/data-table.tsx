@@ -51,6 +51,12 @@ interface DataTableProps<TData, TValue> {
   onPageSizeChange?: OnChangeFn<number>;
   /** Callback when a row is double-clicked. */
   onRowDoubleClick?: (row: TData) => void;
+  /** Callback when a row is single-clicked. */
+  onRowClick?: (row: TData) => void;
+  /** Hide the pagination footer (useful for compact/sidebar lists). Defaults to false. */
+  hidePagination?: boolean;
+  /** Fixed tbody height (CSS value). When set, only the body scrolls while the header stays sticky. */
+  bodyHeight?: string;
 }
 
 export function DataTable<TData, TValue>({
@@ -67,6 +73,9 @@ export function DataTable<TData, TValue>({
   pageSize: controlledPageSize,
   onPageSizeChange,
   onRowDoubleClick,
+  onRowClick,
+  hidePagination = false,
+  bodyHeight,
 }: DataTableProps<TData, TValue>): React.ReactElement {
   const [internalSorting, setInternalSorting] = React.useState<SortingState>([]);
   const [columnFilters, setColumnFilters] = React.useState<ColumnFiltersState>([]);
@@ -153,11 +162,14 @@ export function DataTable<TData, TValue>({
   });
 
   return (
-    <div className="space-y-4">
+    <div className={cn('space-y-4', bodyHeight && 'flex h-full flex-col')}>
       {toolbar?.(table)}
-      <div className="overflow-hidden rounded-md border">
+      <div
+        className={cn('overflow-hidden rounded-md border', bodyHeight && 'flex-1 min-h-0 overflow-y-auto')}
+        style={bodyHeight ? { maxHeight: bodyHeight } : undefined}
+      >
         <Table>
-          <TableHeader className="bg-gray-100">
+          <TableHeader className={cn('bg-gray-100', bodyHeight && 'sticky top-0 z-10')}>
             {table.getHeaderGroups().map((headerGroup) => (
               <TableRow key={headerGroup.id}>
                 {headerGroup.headers.map((header, index) => (
@@ -179,7 +191,8 @@ export function DataTable<TData, TValue>({
                 <TableRow
                   key={row.id}
                   data-state={row.getIsSelected() && 'selected'}
-                  className={onRowDoubleClick ? 'cursor-pointer' : undefined}
+                  className={(onRowDoubleClick || onRowClick) ? 'cursor-pointer' : undefined}
+                  onClick={onRowClick ? () => onRowClick(row.original) : undefined}
                   onDoubleClick={onRowDoubleClick ? () => onRowDoubleClick(row.original) : undefined}
                 >
                   {row.getVisibleCells().map((cell, index) => (
@@ -199,12 +212,14 @@ export function DataTable<TData, TValue>({
           </TableBody>
         </Table>
       </div>
-      <DataTablePagination
-        table={table}
-        serverSide={serverSide}
-        total={total}
-        pageCount={pageCount}
-      />
+      {!hidePagination && (
+        <DataTablePagination
+          table={table}
+          serverSide={serverSide}
+          total={total}
+          pageCount={pageCount}
+        />
+      )}
     </div>
   );
 }
