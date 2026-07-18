@@ -443,7 +443,7 @@ function ArticlePage(): React.ReactElement {
     <div className="flex h-full min-h-0 flex-col gap-4 p-4">
       <div className="flex flex-1 flex-col overflow-hidden">
         <div className="mb-2 flex items-center justify-between">
-          <h1 className="text-xl font-bold">기사 관리</h1>
+          <h1 className="text-xl font-bold">기사데스크</h1>
           <Button onClick={startCreate} disabled={!mediaUid || optionsLoading}>
             <Plus />
             기사 추가
