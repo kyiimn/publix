@@ -1,12 +1,13 @@
 import * as React from 'react';
 import { useNavigate } from '@tanstack/react-router';
-import { LogOut, ArrowRightLeft } from 'lucide-react';
+import { LogOut, ArrowRightLeft, Check } from 'lucide-react';
 import { useAuth } from '@/stores/auth-store';
 import {
   SidebarFooter,
   SidebarMenu,
   SidebarMenuItem,
   SidebarMenuButton,
+  useSidebar,
 } from '@/components/ui/sidebar';
 import {
   DropdownMenu,
@@ -63,6 +64,8 @@ function currentScreenFromPath(pathname: string): RedirectPath {
 export function SidebarUserNav(): React.ReactElement {
   const { user, logout } = useAuth();
   const navigate = useNavigate();
+  const { state } = useSidebar();
+  const isCollapsed = state === 'collapsed';
 
   const locationPath = typeof window !== 'undefined' ? window.location.pathname : '/';
   const currentScreen = currentScreenFromPath(locationPath);
@@ -97,23 +100,48 @@ export function SidebarUserNav(): React.ReactElement {
         {/* Screen navigation combobox */}
         {accessibleScreens.length > 1 && (
           <SidebarMenuItem>
-            <div className="flex items-center gap-2 px-2">
-              <ArrowRightLeft className="size-3.5 shrink-0 text-sidebar-foreground/70" />
-              <Select value={currentScreen} onValueChange={handleScreenChange}>
-                <SelectTrigger className="h-7 flex-1 border-sidebar-border bg-white text-xs text-sidebar-foreground hover:bg-sidebar-accent">
-                  <SelectValue>
-                    {accessibleScreens.find((opt) => opt.value === currentScreen)?.label ?? '관리'}
-                  </SelectValue>
-                </SelectTrigger>
-                <SelectContent>
+            {isCollapsed ? (
+              <DropdownMenu>
+                <DropdownMenuTrigger
+                  render={
+                    <SidebarMenuButton
+                      className="group-data-[collapsible=icon]:size-8! group-data-[collapsible=icon]:p-2!"
+                    />
+                  }
+                >
+                  <ArrowRightLeft className="size-4" />
+                </DropdownMenuTrigger>
+                <DropdownMenuContent side="right" align="start" className="w-40">
                   {accessibleScreens.map((opt) => (
-                    <SelectItem key={opt.value} value={opt.value}>
+                    <DropdownMenuItem
+                      key={opt.value}
+                      onClick={() => handleScreenChange(opt.value)}
+                    >
+                      <Check className={opt.value === currentScreen ? 'size-4' : 'size-4 opacity-0'} />
                       {opt.label}
-                    </SelectItem>
+                    </DropdownMenuItem>
                   ))}
-                </SelectContent>
-              </Select>
-            </div>
+                </DropdownMenuContent>
+              </DropdownMenu>
+            ) : (
+              <div className="flex items-center gap-2 px-2">
+                <ArrowRightLeft className="size-3.5 shrink-0 text-sidebar-foreground/70" />
+                <Select value={currentScreen} onValueChange={handleScreenChange}>
+                  <SelectTrigger className="h-7 flex-1 border-sidebar-border bg-white text-xs text-sidebar-foreground hover:bg-sidebar-accent">
+                    <SelectValue>
+                      {accessibleScreens.find((opt) => opt.value === currentScreen)?.label ?? '관리'}
+                    </SelectValue>
+                  </SelectTrigger>
+                  <SelectContent>
+                    {accessibleScreens.map((opt) => (
+                      <SelectItem key={opt.value} value={opt.value}>
+                        {opt.label}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+            )}
           </SidebarMenuItem>
         )}
 

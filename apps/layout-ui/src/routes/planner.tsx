@@ -3,9 +3,8 @@ import { createFileRoute, Outlet, redirect } from '@tanstack/react-router';
 import { CalendarDays, CalendarOff, CalendarRange, FileText, Heading, LayoutTemplate, Palette } from 'lucide-react';
 import { SidebarProvider } from '@/components/ui/sidebar';
 import { TooltipProvider } from '@/components/ui/tooltip';
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
-import { usePlannerMedia } from '@/contexts/planner-media-context';
 import { AppShell, type NavGroup } from '@/components/layout/app-shell';
+import { MediaSelector } from '@/components/layout/media-selector';
 
 const PLAN_ITEMS = [
   { label: '일일계획' as const, icon: CalendarDays, to: '/planner/daily' as const },
@@ -41,30 +40,11 @@ export const Route = createFileRoute('/planner')({
 });
 
 function PlannerLayout(): React.ReactElement {
-  const { mediaUid, setMediaUid, medias } = usePlannerMedia();
-
-  const plannerMediaSelector = (
-    <Select value={mediaUid} onValueChange={(v) => setMediaUid(v ?? '')}>
-      <SelectTrigger className="w-full bg-white">
-        <SelectValue placeholder="매체 선택">
-          {mediaUid ? (medias.find((m) => m.uid === mediaUid)?.name ?? '매체 선택') : '매체 선택'}
-        </SelectValue>
-      </SelectTrigger>
-      <SelectContent>
-        {medias.map((media) => (
-          <SelectItem key={media.uid} value={media.uid}>
-            {media.name}
-          </SelectItem>
-        ))}
-      </SelectContent>
-    </Select>
-  );
-
   return (
     <div className="flex h-svh overflow-hidden">
       <SidebarProvider>
         <TooltipProvider>
-          <AppShell roleLabel="Planner" groups={PLANNER_GROUPS} mediaSelector={plannerMediaSelector}>
+          <AppShell roleLabel="Planner" groups={PLANNER_GROUPS} mediaSelector={<MediaSelector />}>
             <Outlet />
           </AppShell>
         </TooltipProvider>
