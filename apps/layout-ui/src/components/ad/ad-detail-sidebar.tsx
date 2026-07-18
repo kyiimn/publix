@@ -63,7 +63,6 @@ export const AdDetailSidebar = ({ ad }: AdDetailSidebarProps): React.ReactElemen
         <div>해상도: {ad.resolution} DPI</div>
         <div>색상: {ad.colorType}</div>
         <div>파일: {ad.extension} ({(ad.fileSize / 1024).toFixed(1)} KB)</div>
-        <div>버전: {ad.version}</div>
         {ad.createdUserName && <div>등록자: {ad.createdUserName}</div>}
         <div>등록일: {formatDateTime(ad.createdAt)}</div>
         {ad.updatedUserName && <div>수정자: {ad.updatedUserName}</div>}

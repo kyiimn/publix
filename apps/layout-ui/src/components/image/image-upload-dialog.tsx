@@ -20,9 +20,10 @@ import {
 } from '@/components/ui/select';
 import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
-import { Checkbox } from '@/components/ui/checkbox';
+import { Switch } from '@/components/ui/switch';
 import { cn } from '@/lib/utils';
 import { IMAGE_TYPE_OPTIONS } from '@/components/media';
+import { Separator } from '@/components/ui/separator';
 import type { ImageFormData } from './types';
 
 type ImageUploadDialogProps = {
@@ -214,6 +215,42 @@ export const ImageUploadDialog = ({
               </div>
             )}
 
+            {!isCreate && image && <Separator className="col-span-2" />}
+
+            <div className="col-span-2 grid gap-1">
+              <div className="flex items-center gap-2">
+                <Label htmlFor="title" className="w-20 shrink-0 justify-end">
+                  제목 <span className="text-destructive">*</span>
+                </Label>
+                <Input
+                  id="title"
+                  value={initialForm.title}
+                  onChange={(e) => setForm((prev) => ({ ...prev, title: e.target.value }))}
+                  placeholder="제목을 입력하세요"
+                  className="flex-1"
+                />
+              </div>
+              {renderFieldError('title')}
+            </div>
+
+            <div className="col-span-2 grid gap-1">
+              <div className="flex items-start gap-2">
+                <Label htmlFor="description" className="w-20 shrink-0 justify-end pt-2">
+                  설명
+                </Label>
+                <Textarea
+                  id="description"
+                  value={initialForm.description}
+                  onChange={(e) => setForm((prev) => ({ ...prev, description: e.target.value }))}
+                  placeholder="설명을 입력하세요"
+                  className="min-h-[120px] flex-1 resize-none"
+                />
+              </div>
+              {renderFieldError('description')}
+            </div>
+
+            <Separator className="col-span-2" />
+
             <div className="grid gap-1">
               <div className="flex items-center gap-2">
                 <Label htmlFor="pubDate" className="w-20 shrink-0 justify-end">
@@ -377,49 +414,16 @@ export const ImageUploadDialog = ({
                   고정
                 </Label>
                 <div className="flex flex-1 items-center gap-2">
-                  <Checkbox
+                  <Switch
                     id="isFixed"
                     checked={initialForm.isFixed}
                     onCheckedChange={(checked) =>
                       setForm((prev) => ({ ...prev, isFixed: checked === true }))
                     }
                   />
-                  <Label htmlFor="isFixed">고정</Label>
                 </div>
               </div>
               {renderFieldError('isFixed')}
-            </div>
-
-            <div className="col-span-2 grid gap-1">
-              <div className="flex items-center gap-2">
-                <Label htmlFor="title" className="w-20 shrink-0 justify-end">
-                  제목 <span className="text-destructive">*</span>
-                </Label>
-                <Input
-                  id="title"
-                  value={initialForm.title}
-                  onChange={(e) => setForm((prev) => ({ ...prev, title: e.target.value }))}
-                  placeholder="제목을 입력하세요"
-                  className="flex-1"
-                />
-              </div>
-              {renderFieldError('title')}
-            </div>
-
-            <div className="col-span-2 grid gap-1">
-              <div className="flex items-start gap-2">
-                <Label htmlFor="description" className="w-20 shrink-0 justify-end pt-2">
-                  설명
-                </Label>
-                <Textarea
-                  id="description"
-                  value={initialForm.description}
-                  onChange={(e) => setForm((prev) => ({ ...prev, description: e.target.value }))}
-                  placeholder="설명을 입력하세요"
-                  className="min-h-[120px] flex-1 resize-none"
-                />
-              </div>
-              {renderFieldError('description')}
             </div>
           </div>
 

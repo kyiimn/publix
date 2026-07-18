@@ -11,7 +11,7 @@ import { Input } from '@/components/ui/input';
 import { DatePicker } from '@/components/ui/date-picker';
 import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
-import { Checkbox } from '@/components/ui/checkbox';
+import { Switch } from '@/components/ui/switch';
 import {
   Dialog,
   DialogContent,
@@ -324,7 +324,7 @@ export function ArticleEditor({
               />
             </div>
             <div className="flex items-center gap-2">
-              <Checkbox
+              <Switch
                 id="isFixed"
                 checked={form.isFixed}
                 onCheckedChange={(checked) =>

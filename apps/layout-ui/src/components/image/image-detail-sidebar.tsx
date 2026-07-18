@@ -64,7 +64,6 @@ export const ImageDetailSidebar = ({ image }: ImageDetailSidebarProps): React.Re
         <div>해상도: {image.resolution} DPI</div>
         <div>색상: {image.colorType}</div>
         <div>파일: {image.extension} ({(image.fileSize / 1024).toFixed(1)} KB)</div>
-        <div>버전: {image.version}</div>
         {image.createdUserName && <div>등록자: {image.createdUserName}</div>}
         <div>등록일: {formatDateTime(image.createdAt)}</div>
         {image.updatedUserName && <div>수정자: {image.updatedUserName}</div>}
