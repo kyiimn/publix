@@ -15,7 +15,7 @@ import type {
 import { usePlannerMedia } from '@/contexts/planner-media-context';
 import { fetchApi, ApiError, buildQueryString, getErrorMessage } from '@/lib/api';
 import { useDebouncedSearch } from '@/hooks/use-debounced-search';
-import { MediaThumbnailCard, imageToMediaItem } from '@/components/media';
+import { MediaThumbnailCard, MediaPagination, imageToMediaItem } from '@/components/media';
 import { ImageSearchToolbar } from '@/components/image/image-search-toolbar';
 import { ImageDetailSidebar } from '@/components/image/image-detail-sidebar';
 import { ImageUploadDialog } from '@/components/image/image-upload-dialog';
@@ -358,9 +358,6 @@ function ImagePage(): React.ReactElement {
           sections={sections}
           optionsLoading={optionsLoading}
           mediaUid={mediaUid ?? null}
-          page={page}
-          pageCount={pageCount}
-          total={data.total}
           onCreate={startCreate}
         />
         <div className="flex flex-1 flex-wrap content-start gap-3 overflow-auto">
@@ -381,6 +378,13 @@ function ImagePage(): React.ReactElement {
             ))
           )}
         </div>
+        <MediaPagination
+          page={page}
+          pageCount={pageCount}
+          total={data.total}
+          onPrevPage={() => navigateSearch({ page: page - 1 })}
+          onNextPage={() => navigateSearch({ page: page + 1 })}
+        />
       </div>
 
       {sidebarImage && <ImageDetailSidebar image={sidebarImage} />}

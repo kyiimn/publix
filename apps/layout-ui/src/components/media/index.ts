@@ -3,6 +3,10 @@ export {
   type MediaThumbnailCardProps,
 } from './media-thumbnail-card';
 export {
+  MediaPagination,
+  type MediaPaginationProps,
+} from './media-pagination';
+export {
   IMAGE_TYPE_OPTIONS,
   imageToMediaItem,
   adToMediaItem,

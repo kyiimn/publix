@@ -15,7 +15,7 @@ import type {
 import { usePlannerMedia } from '@/contexts/planner-media-context';
 import { fetchApi, ApiError, buildQueryString, getErrorMessage } from '@/lib/api';
 import { useDebouncedSearch } from '@/hooks/use-debounced-search';
-import { MediaThumbnailCard, adToMediaItem } from '@/components/media';
+import { MediaThumbnailCard, MediaPagination, adToMediaItem } from '@/components/media';
 import { AdSearchToolbar } from '@/components/ad/ad-search-toolbar';
 import { AdDetailSidebar } from '@/components/ad/ad-detail-sidebar';
 import { AdUploadDialog } from '@/components/ad/ad-upload-dialog';
@@ -355,9 +355,6 @@ function AdPage(): React.ReactElement {
           adRegions={adRegions}
           optionsLoading={optionsLoading}
           mediaUid={mediaUid ?? null}
-          page={page}
-          pageCount={pageCount}
-          total={data.total}
           onCreate={startCreate}
         />
         <div className="flex flex-1 flex-wrap content-start gap-3 overflow-auto">
@@ -378,6 +375,13 @@ function AdPage(): React.ReactElement {
             ))
           )}
         </div>
+        <MediaPagination
+          page={page}
+          pageCount={pageCount}
+          total={data.total}
+          onPrevPage={() => navigateSearch({ page: page - 1 })}
+          onNextPage={() => navigateSearch({ page: page + 1 })}
+        />
       </div>
 
       {sidebarAd && <AdDetailSidebar ad={sidebarAd} />}

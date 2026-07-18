@@ -30,9 +30,6 @@ type ImageSearchToolbarProps = {
   sections: SectionResponse[];
   optionsLoading: boolean;
   mediaUid: string | null;
-  page: number;
-  pageCount: number;
-  total: number;
   onCreate: () => void;
 };
 
@@ -60,9 +57,6 @@ export const ImageSearchToolbar = ({
   sections,
   optionsLoading,
   mediaUid,
-  page,
-  pageCount,
-  total,
   onCreate,
 }: ImageSearchToolbarProps): React.ReactElement => {
   const isFixedMode = isFixed === 'fixed';
@@ -173,19 +167,6 @@ export const ImageSearchToolbar = ({
             <TabsTrigger value="fixed">고정</TabsTrigger>
           </TabsList>
         </Tabs>
-      </div>
-      <div className="flex shrink-0 items-center justify-between border-t pt-2">
-        <span className="text-sm text-muted-foreground">
-          총 {total}건 | {page}/{pageCount}페이지
-        </span>
-        <div className="flex gap-2">
-          <Button variant="outline" size="sm" disabled={page <= 1} onClick={() => onNavigate({ page: page - 1 })}>
-            이전
-          </Button>
-          <Button variant="outline" size="sm" disabled={page >= pageCount} onClick={() => onNavigate({ page: page + 1 })}>
-            다음
-          </Button>
-        </div>
       </div>
     </>
   );
