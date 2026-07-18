@@ -32,6 +32,10 @@ export type ImageResponse = {
   version: number;
   createdAt: string; // ISO 8601
   updatedAt: string; // ISO 8601
+  editionName: string;
+  sectionName: string;
+  createdUserName: string | null;
+  updatedUserName: string | null;
 };
 
 /** List wrapper for GET / */

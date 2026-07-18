@@ -64,6 +64,8 @@ export const imageListQuerySchema = paginationSchema.extend({
   regionUid: z.string().uuid().optional(),
   pageNumber: z.coerce.number().int().optional(),
   isLock: booleanFilterSchema,
+  isFixed: booleanFilterSchema,
+  imageType: z.enum(["CUT", "IMAGE", "GRAPHIC"]).optional(),
   baseCode: z.coerce.number().int().optional(),
 }).merge(searchSchema);
 
