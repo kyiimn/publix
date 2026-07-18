@@ -120,6 +120,14 @@ export interface IStorageProvider {
   delete(relativePath: string): Promise<void>;
 
   /**
+   * Persist a buffer to an arbitrary relative path without extension validation.
+   *
+   * @param relativePath - Path relative to the storage base directory
+   * @param data         - Raw file buffer
+   */
+  writeRaw(relativePath: string, data: Buffer): Promise<void>;
+
+  /**
    * Validate that an extension is allowed for the given file type.
    *
    * @param fileType  - Logical file type key
@@ -209,6 +217,14 @@ export class LocalStorageProvider implements IStorageProvider {
       // File already gone — treat as success
       logger.warn("File already deleted or missing", { relativePath });
     }
+  };
+
+  /** @inheritdoc */
+  writeRaw = async (relativePath: string, data: Buffer): Promise<void> => {
+    const absolutePath = join(this._baseDir, relativePath);
+    await mkdir(dirname(absolutePath), { recursive: true });
+    await writeFile(absolutePath, data);
+    logger.log("File saved (raw)", { relativePath });
   };
 
   /** @inheritdoc */

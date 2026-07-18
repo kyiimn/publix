@@ -9,6 +9,7 @@ import { prisma } from "@/lib/db";
 type FileResolver = (
   companyUid: string,
   uid: string,
+  variant?: string,
 ) => Promise<{ buffer: Buffer; mimeType: string; fileName: string }>;
 
 export class StorageController {
@@ -19,7 +20,7 @@ export class StorageController {
     this._resolvers = {
       font: (companyUid, uid) => fontInfoService.getFile(companyUid, uid),
       template: (companyUid, uid) => this._getTemplateFile(companyUid, uid),
-      image: (companyUid, uid) => this._getImageFile(companyUid, uid),
+      image: (companyUid, uid, variant) => this._getImageFile(companyUid, uid, variant),
     };
     this._validTypes = new Set(Object.keys(this._resolvers));
   }
@@ -36,10 +37,11 @@ export class StorageController {
   private _getImageFile = async (
     companyUid: string,
     uid: string,
+    variant?: string,
   ): Promise<{ buffer: Buffer; mimeType: string; fileName: string }> => {
     const image = await prisma.image.findUnique({
       where: { uid },
-      select: { extension: true, createdAt: true, media: { select: { companyUid: true } } },
+      select: { extension: true, createdAt: true, version: true, media: { select: { companyUid: true } } },
     });
     if (!image || image.media.companyUid !== companyUid) {
       throw new HttpError(404, "Image not found", "NOT_FOUND");
@@ -47,10 +49,28 @@ export class StorageController {
     const d = image.createdAt;
     const pad = (n: number) => String(n).padStart(2, "0");
     const datePart = `${d.getFullYear()}/${pad(d.getMonth() + 1)}/${pad(d.getDate())}`;
-    const relativePath = `image/${companyUid}/${datePart}/${uid}.${image.extension}`;
+    const ver = image.version;
+
+    let relativePath: string;
+    let fileName: string;
+    let mimeType: string;
+
+    if (variant === "work") {
+      relativePath = `image/${companyUid}/${datePart}/${uid}.work.${ver}.png`;
+      fileName = `${uid}.work.${ver}.png`;
+      mimeType = "image/png";
+    } else if (variant === "thumb") {
+      relativePath = `image/${companyUid}/${datePart}/${uid}.thumb.${ver}.png`;
+      fileName = `${uid}.thumb.${ver}.png`;
+      mimeType = "image/png";
+    } else {
+      relativePath = `image/${companyUid}/${datePart}/${uid}.${ver}.${image.extension}`;
+      fileName = `${uid}.${ver}.${image.extension}`;
+      mimeType = this._getMimeType(image.extension);
+    }
+
     const buffer = await storage.read(relativePath);
-    const mimeType = this._getMimeType(image.extension);
-    return { buffer, mimeType, fileName: `${uid}.${image.extension}` };
+    return { buffer, mimeType, fileName };
   };
 
   private _getMimeType = (extension: string): string => {
@@ -85,7 +105,8 @@ export class StorageController {
 
       const { uid } = uidParamSchema.parse({ uid: uidRaw });
       const resolver = this._resolvers[type]!;
-      const { buffer, mimeType, fileName } = await resolver(companyUid, uid);
+      const variant = req.query.variant as string | undefined;
+      const { buffer, mimeType, fileName } = await resolver(companyUid, uid, variant);
 
       res.setHeader("Content-Type", mimeType);
       res.setHeader("Content-Disposition", `inline; filename="${fileName}"`);

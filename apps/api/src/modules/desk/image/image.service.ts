@@ -5,8 +5,54 @@ import { throwPrismaAsHttpError } from "@/lib/db-error";
 import { DEFAULT_LIMIT } from "@paper-gen/dto";
 import type { CreateImageRequest, UpdateImageRequest, ImageListQuery } from "@paper-gen/dto";
 import { storage } from "@/modules/storage";
+import { renderMaskedPng } from "@paper-gen/imaging";
+import { exec } from "node:child_process";
+import { promisify } from "node:util";
+import { join } from "node:path";
+import { tmpdir } from "node:os";
+import { writeFile, unlink, readFile } from "node:fs/promises";
+
+const execAsync = promisify(exec);
 
 const logger = createLogger("ImageService");
+
+type ImageMetadata = {
+  width: number;
+  height: number;
+  resolution: number;
+  colorType: "CMYK" | "GRAY" | "RGB";
+  fileSize: number;
+  extension: string;
+};
+
+const extractImageMetadata = async (
+  filePath: string,
+  fileSize: number,
+  extension: string,
+): Promise<ImageMetadata> => {
+  const { stdout } = await execAsync(
+    `magick identify -format "%w %h %x %y %[colorspace]" "${filePath}[0]"`,
+  );
+  const parts = stdout.trim().split(/\s+/);
+  const width = parseInt(parts[0] ?? "0", 10) || 0;
+  const height = parseInt(parts[1] ?? "0", 10) || 0;
+  const xRes = parseFloat(parts[2] ?? "300") || 300;
+  const colorspaceRaw = (parts[4] ?? "sRGB").trim();
+
+  const colorType: "CMYK" | "GRAY" | "RGB" =
+    colorspaceRaw === "CMYK" ? "CMYK" :
+    colorspaceRaw === "Gray" || colorspaceRaw === "GrayScale" ? "GRAY" :
+    "RGB";
+
+  return {
+    width,
+    height,
+    resolution: Math.round(xRes),
+    colorType,
+    fileSize,
+    extension,
+  };
+};
 
 const IMAGE_INCLUDE = {
   media: { select: { companyUid: true, name: true, company: { select: { name: true } } } },
@@ -95,6 +141,21 @@ export class ImageService {
     file?: { buffer: Buffer; originalName: string },
     userUid?: string,
   ) => {
+    let metadata: ImageMetadata | null = null;
+
+    if (file) {
+      const ext = file.originalName.split(".").pop()?.toLowerCase() ?? "";
+      const tmpFile = join(tmpdir(), `${Date.now()}.${ext}`);
+      await writeFile(tmpFile, file.buffer);
+      try {
+        metadata = await extractImageMetadata(tmpFile, file.buffer.length, ext);
+      } finally {
+        await unlink(tmpFile).catch(() => {});
+      }
+    }
+
+    const extension = metadata?.extension ?? dto.extension ?? "";
+
     try {
       const image = await prisma.image.create({
         data: {
@@ -104,12 +165,12 @@ export class ImageService {
           sectionUid: dto.sectionUid,
           page: dto.page,
           baseCode: dto.baseCode,
-          height: dto.height,
-          width: dto.width,
-          resolution: dto.resolution,
-          extension: dto.extension,
-          fileSize: dto.fileSize,
-          colorType: dto.colorType,
+          height: metadata?.height ?? dto.height ?? 0,
+          width: metadata?.width ?? dto.width ?? 0,
+          resolution: metadata?.resolution ?? dto.resolution ?? 300,
+          extension,
+          fileSize: metadata?.fileSize ?? dto.fileSize ?? 0,
+          colorType: metadata?.colorType ?? dto.colorType ?? "RGB",
           imageType: dto.imageType,
           title: dto.title,
           ...(dto.description !== undefined && { description: dto.description }),
@@ -117,15 +178,44 @@ export class ImageService {
           isFixed: dto.isFixed,
           isLock: dto.isLock,
           ...(dto.orgId !== undefined && { orgId: dto.orgId }),
-          version: dto.version,
+          version: 1,
           ...(userUid && { createdUserUid: userUid }),
         },
         include: IMAGE_INCLUDE,
       });
 
       if (file) {
-        const relativePath = await storage.save("image", companyUid, image.uid, file.buffer, dto.extension);
-        logger.log("Image file saved", { uid: image.uid, relativePath });
+        const d = image.createdAt;
+        const pad = (n: number) => String(n).padStart(2, "0");
+        const datePart = `${d.getFullYear()}/${pad(d.getMonth() + 1)}/${pad(d.getDate())}`;
+        const ver = 1;
+        const baseDir = `image/${companyUid}/${datePart}`;
+
+        const originalPath = `${baseDir}/${image.uid}.${ver}.${extension}`;
+        await storage.writeRaw(originalPath, file.buffer);
+        logger.log("Image original saved", { uid: image.uid, path: originalPath });
+
+        const tmpOriginal = join(tmpdir(), `${image.uid}.${extension}`);
+        const tmpWork = join(tmpdir(), `${image.uid}.work.png`);
+        await writeFile(tmpOriginal, file.buffer);
+        await renderMaskedPng(tmpOriginal, tmpWork);
+        const workBuffer = await readFile(tmpWork);
+        const workPath = `${baseDir}/${image.uid}.work.${ver}.png`;
+        await storage.writeRaw(workPath, workBuffer);
+        logger.log("Image work PNG saved", { uid: image.uid, path: workPath });
+
+        const tmpThumb = join(tmpdir(), `${image.uid}.thumb.png`);
+        await execAsync(`magick "${tmpWork}" -resize '512x512>' "${tmpThumb}"`);
+        const thumbBuffer = await readFile(tmpThumb);
+        const thumbPath = `${baseDir}/${image.uid}.thumb.${ver}.png`;
+        await storage.writeRaw(thumbPath, thumbBuffer);
+        logger.log("Image thumb PNG saved", { uid: image.uid, path: thumbPath });
+
+        await Promise.allSettled([
+          unlink(tmpOriginal),
+          unlink(tmpWork),
+          unlink(tmpThumb),
+        ]);
       }
 
       logger.log("Image created", { uid: image.uid });
@@ -209,7 +299,6 @@ export class ImageService {
     };
     data.isLock = false;
     data.lockUserUid = null;
-    data.version = { increment: 1 };
     try {
       const image = await prisma.image.update({
         where: { uid },

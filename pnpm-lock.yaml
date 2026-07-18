@@ -32,6 +32,9 @@ importers:
       '@paper-gen/dto':
         specifier: workspace:*
         version: link:../../packages/dto
+      '@paper-gen/imaging':
+        specifier: workspace:*
+        version: link:../../packages/imaging
       '@prisma/adapter-pg':
         specifier: ^7.4.2
         version: 7.8.0

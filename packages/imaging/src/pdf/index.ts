@@ -5,4 +5,4 @@
  * and page-level operations on PDF documents.
  */
 
-// TODO: Implement PDF manipulation functions (color conversion, composition, etc.)
+export {};
