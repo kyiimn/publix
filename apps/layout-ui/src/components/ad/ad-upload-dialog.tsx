@@ -133,7 +133,12 @@ export const AdUploadDialog = ({
   return (
     <Dialog
       open={open}
-      onOpenChange={(v) => {
+      disablePointerDismissal
+      onOpenChange={(v, eventDetails) => {
+        const isImplicitClose = eventDetails.reason === 'escape-key' || eventDetails.reason === 'outside-press';
+        if (!v && isImplicitClose) {
+          return;
+        }
         onOpenChange(v);
         if (!v && !submitting) {
           handleCancel();
