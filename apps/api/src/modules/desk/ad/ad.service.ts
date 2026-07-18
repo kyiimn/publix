@@ -309,7 +309,27 @@ export class AdService {
   };
 
   delete = async (companyUid: string, uid: string): Promise<void> => {
-    await this.getByUid(companyUid, uid);
+    const existing = await prisma.ad.findUnique({
+      where: { uid },
+      include: { media: { select: { companyUid: true } } },
+    });
+    if (!existing || existing.media.companyUid !== companyUid) {
+      throw new HttpError(404, "Ad not found", "NOT_FOUND");
+    }
+
+    const d = existing.createdAt;
+    const pad = (n: number) => String(n).padStart(2, "0");
+    const datePart = `${d.getFullYear()}/${pad(d.getMonth() + 1)}/${pad(d.getDate())}`;
+    const baseDir = `image/${companyUid}/${datePart}`;
+    const ver = existing.version;
+    const ext = existing.extension;
+
+    await Promise.allSettled([
+      storage.delete(`${baseDir}/${uid}.${ver}.${ext}`),
+      storage.delete(`${baseDir}/${uid}.work.${ver}.png`),
+      storage.delete(`${baseDir}/${uid}.thumb.${ver}.png`),
+    ]);
+
     await prisma.ad.delete({ where: { uid } });
     logger.log("Ad deleted", { uid });
   };
