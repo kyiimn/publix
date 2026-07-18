@@ -1,5 +1,6 @@
 import * as React from 'react';
 import { FileIcon, UploadIcon } from 'lucide-react';
+import type { EditionResponse, SectionResponse, RegionResponse, ImageResponse } from '@paper-gen/dto';
 import { Input } from '@/components/ui/input';
 import { Button } from '@/components/ui/button';
 import { DatePicker } from '@/components/ui/date-picker';
@@ -21,38 +22,41 @@ import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
 import { Checkbox } from '@/components/ui/checkbox';
 import { cn } from '@/lib/utils';
-import type { MediaFormData, MediaSelectOption, MediaType } from './types';
-import { IMAGE_TYPE_OPTIONS } from './types';
-import { getSelectLabel } from './utils';
+import { IMAGE_TYPE_OPTIONS } from '@/components/media';
+import type { ImageFormData } from './types';
 
-type MediaDialogMode = 'create' | 'edit';
-
-export type MediaUploadDialogProps = {
+type ImageUploadDialogProps = {
   open: boolean;
   onOpenChange: (open: boolean) => void;
-  mode: MediaDialogMode;
-  mediaType: MediaType;
+  mode: 'create' | 'edit';
   mediaUid: string;
-  editions: MediaSelectOption[];
-  sections: MediaSelectOption[];
-  regions: MediaSelectOption[];
-  form: MediaFormData;
-  setForm: React.Dispatch<React.SetStateAction<MediaFormData>>;
-  onSubmit: (data: MediaFormData, file: File | null) => Promise<void>;
+  editions: EditionResponse[];
+  sections: SectionResponse[];
+  regions: RegionResponse[];
+  image: ImageResponse | null;
+  form: ImageFormData;
+  setForm: React.Dispatch<React.SetStateAction<ImageFormData>>;
+  onSubmit: (data: ImageFormData, file: File | null) => Promise<void>;
   onCancel: () => void;
   onDelete: () => void;
   submitting: boolean;
   formError: string | null;
   fieldErrors: Record<string, string[]>;
-  submitLabel?: string;
-  titleLabel?: string;
 };
 
-export const MediaUploadDialog = ({
+const getSelectLabel = <T extends { uid: string; name: string }>(
+  items: T[],
+  value: string,
+  placeholder: string,
+): string => {
+  if (!value) return placeholder;
+  return items.find((item) => item.uid === value)?.name ?? placeholder;
+};
+
+export const ImageUploadDialog = ({
   open,
   onOpenChange,
   mode,
-  mediaType,
   editions,
   sections,
   regions,
@@ -64,14 +68,11 @@ export const MediaUploadDialog = ({
   submitting,
   formError,
   fieldErrors,
-}: MediaUploadDialogProps): React.ReactElement => {
+}: ImageUploadDialogProps): React.ReactElement => {
   const isCreate = mode === 'create';
   const [selectedFile, setSelectedFile] = React.useState<File | null>(null);
   const [dragOver, setDragOver] = React.useState(false);
   const fileInputRef = React.useRef<HTMLInputElement>(null);
-  const isImage = mediaType === 'image';
-  const regionLabel = isImage ? '지역' : '광고지역';
-  const regionPlaceholder = isImage ? '지역을 선택하세요' : '광고지역을 선택하세요';
 
   React.useEffect(() => {
     if (!open) {
@@ -114,7 +115,7 @@ export const MediaUploadDialog = ({
     }
   };
 
-  const renderFieldError = (key: keyof MediaFormData): React.ReactNode => {
+  const renderFieldError = (key: keyof ImageFormData): React.ReactNode => {
     const errors = fieldErrors[key];
     if (!errors || errors.length === 0) return null;
     return <p className="text-sm text-destructive">{errors.join(', ')}</p>;
@@ -129,13 +130,6 @@ export const MediaUploadDialog = ({
     onOpenChange(false);
     onCancel();
   };
-
-  const dialogTitle = isImage
-    ? (isCreate ? '이미지 추가' : '이미지 수정')
-    : (isCreate ? '광고 추가' : '광고 수정');
-  const dialogDescription = isImage
-    ? (isCreate ? '새 이미지를 업로드합니다.' : '이미지 메타데이터를 수정합니다.')
-    : (isCreate ? '새 광고를 업로드합니다.' : '광고 메타데이터를 수정합니다.');
 
   return (
     <Dialog
@@ -152,8 +146,10 @@ export const MediaUploadDialog = ({
         showCloseButton={false}
       >
         <DialogHeader className="shrink-0">
-          <DialogTitle>{dialogTitle}</DialogTitle>
-          <DialogDescription className="sr-only">{dialogDescription}</DialogDescription>
+          <DialogTitle>{isCreate ? '이미지 추가' : '이미지 수정'}</DialogTitle>
+          <DialogDescription className="sr-only">
+            {isCreate ? '새 이미지를 업로드합니다.' : '이미지 메타데이터를 수정합니다.'}
+          </DialogDescription>
         </DialogHeader>
 
         <form onSubmit={onFormSubmit} className="flex min-h-0 flex-1 flex-col overflow-hidden">
@@ -308,17 +304,17 @@ export const MediaUploadDialog = ({
             <div className="grid gap-1">
               <div className="flex items-center gap-2">
                 <Label htmlFor="regionUid" className="w-20 shrink-0 justify-end">
-                  {regionLabel}
+                  지역
                 </Label>
                 <Select
                   value={initialForm.regionUid}
                   onValueChange={(v) => setForm((prev) => ({ ...prev, regionUid: v ?? '' }))}
                 >
                   <SelectTrigger id="regionUid" className="flex-1">
-                    <SelectValue placeholder={regionPlaceholder}>
+                    <SelectValue placeholder="지역을 선택하세요">
                       {initialForm.regionUid
-                        ? (regions.find((r) => r.uid === initialForm.regionUid)?.name ?? regionPlaceholder)
-                        : regionPlaceholder}
+                        ? (regions.find((r) => r.uid === initialForm.regionUid)?.name ?? '지역을 선택하세요')
+                        : '지역을 선택하세요'}
                     </SelectValue>
                   </SelectTrigger>
                   <SelectContent>
@@ -334,45 +330,33 @@ export const MediaUploadDialog = ({
               {renderFieldError('regionUid')}
             </div>
 
-            {isImage && (
-              <div className="grid gap-1">
-                <div className="flex items-center gap-2">
-                  <Label htmlFor="imageType" className="w-20 shrink-0 justify-end">
-                    구분 <span className="text-destructive">*</span>
-                  </Label>
-                  <Select
-                    value={initialForm.imageType}
-                    onValueChange={(v) => {
-                      setForm((prev) => {
-                        const next = { ...prev };
-                        if (!v) {
-                          delete (next as { imageType?: unknown }).imageType;
-                        } else {
-                          (next as { imageType: 'CUT' | 'IMAGE' | 'GRAPHIC' }).imageType = v as Exclude<MediaFormData['imageType'], undefined>;
-                        }
-                        return next;
-                      });
-                    }}
-                  >
-                    <SelectTrigger id="imageType" className="flex-1">
-                      <SelectValue placeholder="타입을 선택하세요">
-                        {IMAGE_TYPE_OPTIONS.find((item) => item.value === initialForm.imageType)?.label ?? '타입을 선택하세요'}
-                      </SelectValue>
-                    </SelectTrigger>
-                    <SelectContent>
-                      {IMAGE_TYPE_OPTIONS.map((item) => (
-                        <SelectItem key={item.value} value={item.value}>
-                          {item.label}
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
-                </div>
-                {renderFieldError('imageType')}
+            <div className="grid gap-1">
+              <div className="flex items-center gap-2">
+                <Label htmlFor="imageType" className="w-20 shrink-0 justify-end">
+                  구분 <span className="text-destructive">*</span>
+                </Label>
+                <Select
+                  value={initialForm.imageType}
+                  onValueChange={(v) => setForm((prev) => ({ ...prev, imageType: v as ImageFormData['imageType'] }))}
+                >
+                  <SelectTrigger id="imageType" className="flex-1">
+                    <SelectValue placeholder="타입을 선택하세요">
+                      {IMAGE_TYPE_OPTIONS.find((item) => item.value === initialForm.imageType)?.label ?? '타입을 선택하세요'}
+                    </SelectValue>
+                  </SelectTrigger>
+                  <SelectContent>
+                    {IMAGE_TYPE_OPTIONS.map((item) => (
+                      <SelectItem key={item.value} value={item.value}>
+                        {item.label}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
               </div>
-            )}
+              {renderFieldError('imageType')}
+            </div>
 
-            <div className={cn('grid gap-1', !isImage && 'col-span-2')}>
+            <div className="grid gap-1">
               <div className="flex items-center gap-2">
                 <Label htmlFor="isFixed" className="w-20 shrink-0 justify-end">
                   고정

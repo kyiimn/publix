@@ -1,0 +1,188 @@
+import * as React from 'react';
+import { Plus } from 'lucide-react';
+import { Input } from '@/components/ui/input';
+import { Button } from '@/components/ui/button';
+import { DatePicker } from '@/components/ui/date-picker';
+import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select';
+import { cn } from '@/lib/utils';
+import type { EditionResponse, SectionResponse, AdRegionResponse } from '@paper-gen/dto';
+
+type AdSearchToolbarProps = {
+  pubDate: string;
+  pageNumber: number | undefined;
+  editionUid: string | undefined;
+  sectionUid: string | undefined;
+  adRegionUid: string | undefined;
+  isFixed: 'unfixed' | 'fixed';
+  inputValue: string;
+  onInputChange: (value: string) => void;
+  onNavigate: (changes: Record<string, unknown>) => void;
+  onToggleFixed: (next: 'unfixed' | 'fixed') => void;
+  editions: EditionResponse[];
+  sections: SectionResponse[];
+  adRegions: AdRegionResponse[];
+  optionsLoading: boolean;
+  mediaUid: string | null;
+  page: number;
+  pageCount: number;
+  total: number;
+  onCreate: () => void;
+};
+
+const getSelectLabel = <T extends { uid: string; name: string }>(
+  items: T[],
+  value: string,
+  placeholder: string,
+): string => {
+  if (!value) return placeholder;
+  return items.find((item) => item.uid === value)?.name ?? placeholder;
+};
+
+export const AdSearchToolbar = ({
+  pubDate,
+  pageNumber,
+  editionUid,
+  sectionUid,
+  adRegionUid,
+  isFixed,
+  inputValue,
+  onInputChange,
+  onNavigate,
+  onToggleFixed,
+  editions,
+  sections,
+  adRegions,
+  optionsLoading,
+  mediaUid,
+  page,
+  pageCount,
+  total,
+  onCreate,
+}: AdSearchToolbarProps): React.ReactElement => {
+  const isFixedMode = isFixed === 'fixed';
+
+  return (
+    <>
+      <div className="mb-2 flex items-center justify-between">
+        <h1 className="text-xl font-bold">광고 관리</h1>
+        <Button onClick={onCreate} disabled={!mediaUid || optionsLoading}>
+          <Plus />
+          광고 추가
+        </Button>
+      </div>
+      <div className="mb-3 flex flex-wrap items-center gap-2">
+        <div className={cn('w-40', isFixedMode && 'pointer-events-none opacity-50')}>
+          <DatePicker
+            value={pubDate}
+            disabled={isFixedMode}
+            onChange={(v) => onNavigate({ pubDate: v, page: 1 })}
+            placeholder="게재일"
+          />
+        </div>
+        <Input
+          type="number"
+          min={1}
+          placeholder="면"
+          disabled={isFixedMode}
+          value={pageNumber ?? ''}
+          onChange={(e) => {
+            const v = e.target.value;
+            onNavigate({ pageNumber: v ? Number(v) : undefined, page: 1 });
+          }}
+          className="w-20"
+        />
+        <Select
+          value={editionUid ?? ''}
+          onValueChange={(v) => onNavigate({ editionUid: v || undefined, page: 1 })}
+          disabled={isFixedMode}
+        >
+          <SelectTrigger className="w-24" disabled={isFixedMode}>
+            <SelectValue placeholder="판">
+              {editionUid ? (editions.find((e) => e.uid === editionUid)?.name ?? '판') : '판'}
+            </SelectValue>
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value="">전체</SelectItem>
+            {editions.map((edition) => (
+              <SelectItem key={edition.uid} value={edition.uid}>
+                {edition.name}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+        <Select
+          value={sectionUid ?? ''}
+          onValueChange={(v) => onNavigate({ sectionUid: v || undefined, page: 1 })}
+          disabled={isFixedMode}
+        >
+          <SelectTrigger className="w-24" disabled={isFixedMode}>
+            <SelectValue placeholder="섹션">
+              {sectionUid ? (sections.find((s) => s.uid === sectionUid)?.name ?? '섹션') : '섹션'}
+            </SelectValue>
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value="">전체</SelectItem>
+            {sections.map((section) => (
+              <SelectItem key={section.uid} value={section.uid}>
+                {section.name}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+        <Select
+          value={adRegionUid ?? ''}
+          onValueChange={(v) => onNavigate({ adRegionUid: v || undefined, page: 1 })}
+          disabled={isFixedMode}
+        >
+          <SelectTrigger className="w-24" disabled={isFixedMode}>
+            <SelectValue placeholder="광고지역">
+              {adRegionUid
+                ? (adRegions.find((r) => r.uid === adRegionUid)?.name ?? '광고지역')
+                : '광고지역'}
+            </SelectValue>
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value="">전체</SelectItem>
+            {adRegions.map((adRegion) => (
+              <SelectItem key={adRegion.uid} value={adRegion.uid}>
+                {adRegion.name}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+        <Input
+          placeholder="제목으로 검색..."
+          value={inputValue}
+          onChange={(event) => onInputChange(event.target.value)}
+          className="max-w-[200px]"
+        />
+        <Tabs value={isFixed} onValueChange={(v) => onToggleFixed(v as 'unfixed' | 'fixed')}>
+          <TabsList>
+            <TabsTrigger value="unfixed">비고정</TabsTrigger>
+            <TabsTrigger value="fixed">고정</TabsTrigger>
+          </TabsList>
+        </Tabs>
+      </div>
+      <div className="flex shrink-0 items-center justify-between border-t pt-2">
+        <span className="text-sm text-muted-foreground">
+          총 {total}건 | {page}/{pageCount}페이지
+        </span>
+        <div className="flex gap-2">
+          <Button variant="outline" size="sm" disabled={page <= 1} onClick={() => onNavigate({ page: page - 1 })}>
+            이전
+          </Button>
+          <Button variant="outline" size="sm" disabled={page >= pageCount} onClick={() => onNavigate({ page: page + 1 })}>
+            다음
+          </Button>
+        </div>
+      </div>
+    </>
+  );
+};

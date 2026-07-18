@@ -12,48 +12,44 @@ import {
   SelectValue,
 } from '@/components/ui/select';
 import { cn } from '@/lib/utils';
-import type { MediaSelectOption, MediaType } from './types';
-import { IMAGE_TYPE_OPTIONS } from './types';
-import { getSelectLabel } from './utils';
+import type { EditionResponse, SectionResponse } from '@paper-gen/dto';
+import { IMAGE_TYPE_OPTIONS } from '@/components/media';
 
-export type MediaSearchToolbarProps = {
-  mediaType: MediaType;
+type ImageSearchToolbarProps = {
   pubDate: string;
   pageNumber: number | undefined;
   editionUid: string | undefined;
   sectionUid: string | undefined;
-  regionUid: string | undefined;
   imageType: 'CUT' | 'IMAGE' | 'GRAPHIC' | undefined;
   isFixed: 'unfixed' | 'fixed';
-  search: string;
   inputValue: string;
   onInputChange: (value: string) => void;
   onNavigate: (changes: Record<string, unknown>) => void;
   onToggleFixed: (next: 'unfixed' | 'fixed') => void;
-  editions: MediaSelectOption[];
-  sections: MediaSelectOption[];
-  regions: MediaSelectOption[];
-  isFixedMode: boolean;
+  editions: EditionResponse[];
+  sections: SectionResponse[];
   optionsLoading: boolean;
   mediaUid: string | null;
   page: number;
   pageCount: number;
   total: number;
-  onPrevPage: () => void;
-  onNextPage: () => void;
   onCreate: () => void;
-  title: string;
-  createLabel: string;
-  emptyMessage: string;
 };
 
-export const MediaSearchToolbar = ({
-  mediaType,
+const getSelectLabel = <T extends { uid: string; name: string }>(
+  items: T[],
+  value: string,
+  placeholder: string,
+): string => {
+  if (!value) return placeholder;
+  return items.find((item) => item.uid === value)?.name ?? placeholder;
+};
+
+export const ImageSearchToolbar = ({
   pubDate,
   pageNumber,
   editionUid,
   sectionUid,
-  regionUid,
   imageType,
   isFixed,
   inputValue,
@@ -62,44 +58,22 @@ export const MediaSearchToolbar = ({
   onToggleFixed,
   editions,
   sections,
-  regions,
-  isFixedMode,
   optionsLoading,
   mediaUid,
   page,
   pageCount,
   total,
-  onPrevPage,
-  onNextPage,
   onCreate,
-  title,
-  createLabel,
-}: MediaSearchToolbarProps): React.ReactElement => {
-  const baseSearch = React.useMemo(
-    () => ({
-      pubDate,
-      pageNumber,
-      editionUid,
-      sectionUid,
-      regionUid,
-      imageType,
-      isFixed,
-      search: inputValue,
-    }),
-    [pubDate, pageNumber, editionUid, sectionUid, regionUid, imageType, isFixed, inputValue],
-  );
-
-  const navigateToPage = (nextPage: number): void => {
-    onNavigate({ page: nextPage });
-  };
+}: ImageSearchToolbarProps): React.ReactElement => {
+  const isFixedMode = isFixed === 'fixed';
 
   return (
     <>
       <div className="mb-2 flex items-center justify-between">
-        <h1 className="text-xl font-bold">{title}</h1>
+        <h1 className="text-xl font-bold">이미지 관리</h1>
         <Button onClick={onCreate} disabled={!mediaUid || optionsLoading}>
           <Plus />
-          {createLabel}
+          이미지 추가
         </Button>
       </div>
       <div className="mb-3 flex flex-wrap items-center gap-2">
@@ -161,56 +135,32 @@ export const MediaSearchToolbar = ({
             ))}
           </SelectContent>
         </Select>
-        {mediaType === 'image' && (
-          <Select
-            value={imageType ?? ''}
-            onValueChange={(v) =>
-              onNavigate({
-                imageType: (v || undefined) as 'CUT' | 'IMAGE' | 'GRAPHIC' | undefined,
-                page: 1,
-              })
-            }
-          >
-            <SelectTrigger className="w-24">
-              <SelectValue placeholder="구분">
-                {imageType
-                  ? (IMAGE_TYPE_OPTIONS.find((item) => item.value === imageType)?.label ?? '구분')
-                  : '구분'}
-              </SelectValue>
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value="">전체</SelectItem>
-              {IMAGE_TYPE_OPTIONS.map((item) => (
-                <SelectItem key={item.value} value={item.value}>
-                  {item.label}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-        )}
-        {mediaType === 'ad' && (
-          <Select
-            value={regionUid ?? ''}
-            onValueChange={(v) => onNavigate({ regionUid: v || undefined, page: 1 })}
-            disabled={isFixedMode}
-          >
-            <SelectTrigger className="w-24" disabled={isFixedMode}>
-              <SelectValue placeholder="광고지역">
-                {regionUid
-                  ? (regions.find((r) => r.uid === regionUid)?.name ?? '광고지역')
-                  : '광고지역'}
-              </SelectValue>
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value="">전체</SelectItem>
-              {regions.map((region) => (
-                <SelectItem key={region.uid} value={region.uid}>
-                  {region.name}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-        )}
+        <Select
+          value={imageType ?? ''}
+          onValueChange={(v) =>
+            onNavigate({
+              imageType: (v || undefined) as 'CUT' | 'IMAGE' | 'GRAPHIC' | undefined,
+              page: 1,
+            })
+          }
+          disabled={isFixedMode}
+        >
+          <SelectTrigger className="w-24" disabled={isFixedMode}>
+            <SelectValue placeholder="구분">
+              {imageType
+                ? (IMAGE_TYPE_OPTIONS.find((item) => item.value === imageType)?.label ?? '구분')
+                : '구분'}
+            </SelectValue>
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value="">전체</SelectItem>
+            {IMAGE_TYPE_OPTIONS.map((item) => (
+              <SelectItem key={item.value} value={item.value}>
+                {item.label}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
         <Input
           placeholder="제목으로 검색..."
           value={inputValue}
@@ -229,10 +179,10 @@ export const MediaSearchToolbar = ({
           총 {total}건 | {page}/{pageCount}페이지
         </span>
         <div className="flex gap-2">
-          <Button variant="outline" size="sm" disabled={page <= 1} onClick={() => navigateToPage(page - 1)}>
+          <Button variant="outline" size="sm" disabled={page <= 1} onClick={() => onNavigate({ page: page - 1 })}>
             이전
           </Button>
-          <Button variant="outline" size="sm" disabled={page >= pageCount} onClick={() => navigateToPage(page + 1)}>
+          <Button variant="outline" size="sm" disabled={page >= pageCount} onClick={() => onNavigate({ page: page + 1 })}>
             다음
           </Button>
         </div>

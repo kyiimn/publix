@@ -15,16 +15,11 @@ import type {
 import { usePlannerMedia } from '@/contexts/planner-media-context';
 import { fetchApi, ApiError, buildQueryString, getErrorMessage } from '@/lib/api';
 import { useDebouncedSearch } from '@/hooks/use-debounced-search';
-import {
-  MediaThumbnailCard,
-  MediaDetailSidebar,
-  MediaUploadDialog,
-  MediaSearchToolbar,
-  imageToMediaItem,
-  type MediaItem,
-  type MediaFormData,
-  type MediaSelectOption,
-} from '@/components/media';
+import { MediaThumbnailCard, imageToMediaItem } from '@/components/media';
+import { ImageSearchToolbar } from '@/components/image/image-search-toolbar';
+import { ImageDetailSidebar } from '@/components/image/image-detail-sidebar';
+import { ImageUploadDialog } from '@/components/image/image-upload-dialog';
+import type { ImageFormData } from '@/components/image/types';
 import {
   AlertDialog,
   AlertDialogAction,
@@ -56,7 +51,7 @@ const imageSearchSchema = z.object({
   limit: z.coerce.number().int().min(1).max(100).default(40).catch(40),
 });
 
-const EMPTY_IMAGE_FORM: MediaFormData = {
+const EMPTY_IMAGE_FORM: ImageFormData = {
   pubDate: '',
   editionUid: '',
   sectionUid: '',
@@ -84,12 +79,8 @@ function ImagePage(): React.ReactElement {
   const { pubDate, pageNumber, editionUid, sectionUid, imageType, isFixed, search, page, limit } = Route.useSearch();
   const { mediaUid } = usePlannerMedia();
   const navigate = useNavigate();
-  const isFixedMode = isFixed === 'fixed';
 
-  const [data, setData] = React.useState<ImageListResponse>({
-    items: [],
-    total: 0,
-  });
+  const [data, setData] = React.useState<ImageListResponse>({ items: [], total: 0 });
   const [listError, setListError] = React.useState<string | null>(null);
   const [optionsLoading, setOptionsLoading] = React.useState(false);
 
@@ -98,19 +89,15 @@ function ImagePage(): React.ReactElement {
   const [regions, setRegions] = React.useState<RegionResponse[]>([]);
 
   const [selectedImageUid, setSelectedImageUid] = React.useState<string | null>(null);
-  const mediaItems = React.useMemo(
-    () => data.items.map((item) => imageToMediaItem(item)),
-    [data.items],
-  );
-  const sidebarMedia = React.useMemo(
-    () => mediaItems.find((item) => item.uid === selectedImageUid) ?? null,
-    [mediaItems, selectedImageUid],
+  const sidebarImage = React.useMemo(
+    () => data.items.find((item) => item.uid === selectedImageUid) ?? null,
+    [data.items, selectedImageUid],
   );
 
   const [dialogOpen, setDialogOpen] = React.useState(false);
   const [mode, setMode] = React.useState<'create' | 'edit'>('create');
   const [selectedImage, setSelectedImage] = React.useState<ImageResponse | null>(null);
-  const [imageForm, setImageForm] = React.useState<MediaFormData>(EMPTY_IMAGE_FORM);
+  const [imageForm, setImageForm] = React.useState<ImageFormData>(EMPTY_IMAGE_FORM);
   const [submitting, setSubmitting] = React.useState(false);
   const [formError, setFormError] = React.useState<string | null>(null);
   const [fieldErrors, setFieldErrors] = React.useState<Record<string, string[]>>({});
@@ -119,20 +106,7 @@ function ImagePage(): React.ReactElement {
   const { inputValue, setInputValue } = useDebouncedSearch({
     value: search,
     onDebouncedChange: (debouncedValue) => {
-      void navigate({
-        to: '/desk/image',
-        search: {
-          pubDate,
-          pageNumber,
-          editionUid,
-          sectionUid,
-          imageType,
-          isFixed,
-          search: debouncedValue,
-          page: 1,
-          limit,
-        },
-      });
+      void navigateSearch({ search: debouncedValue, page: 1 });
     },
   });
 
@@ -143,6 +117,7 @@ function ImagePage(): React.ReactElement {
     }
     try {
       setListError(null);
+      const isFixedMode = isFixed === 'fixed';
       const qs = buildQueryString({
         mediaUid,
         isFixed: isFixedMode,
@@ -162,22 +137,17 @@ function ImagePage(): React.ReactElement {
         search: search || undefined,
       });
       const result = await fetchApi<ImageListResponse>(`/desk/image${qs}`);
-      if (result) {
-        setData(result);
-      }
+      if (result) setData(result);
     } catch (err) {
-      const message =
-        err instanceof ApiError
-          ? `이미지 목록을 불러올 수 없습니다. (${getErrorMessage(err)})`
-          : '이미지 목록을 불러올 수 없습니다.';
+      const message = err instanceof ApiError
+        ? `이미지 목록을 불러올 수 없습니다. (${getErrorMessage(err)})`
+        : '이미지 목록을 불러올 수 없습니다.';
       setListError(message);
       logger.error('Failed to load images', { err });
     }
-  }, [mediaUid, isFixedMode, imageType, pubDate, pageNumber, editionUid, sectionUid, page, limit, search]);
+  }, [mediaUid, isFixed, imageType, pubDate, pageNumber, editionUid, sectionUid, page, limit, search]);
 
-  React.useEffect(() => {
-    void refreshData();
-  }, [refreshData]);
+  React.useEffect(() => { void refreshData(); }, [refreshData]);
 
   const loadOptions = React.useCallback(async (): Promise<void> => {
     if (!mediaUid) {
@@ -203,30 +173,25 @@ function ImagePage(): React.ReactElement {
     }
   }, [mediaUid]);
 
-  React.useEffect(() => {
-    void loadOptions();
-  }, [loadOptions]);
+  React.useEffect(() => { void loadOptions(); }, [loadOptions]);
 
-  const navigateSearch = React.useCallback(
-    (changes: Record<string, unknown>) => {
-      void navigate({
-        to: '/desk/image',
-        search: {
-          pubDate,
-          pageNumber,
-          editionUid,
-          sectionUid,
-          imageType,
-          isFixed,
-          search,
-          page,
-          limit,
-          ...changes,
-        },
-      });
-    },
-    [navigate, pubDate, pageNumber, editionUid, sectionUid, imageType, isFixed, search, page, limit],
-  );
+  function navigateSearch(changes: Record<string, unknown>): void {
+    void navigate({
+      to: '/desk/image',
+      search: {
+        pubDate,
+        pageNumber,
+        editionUid,
+        sectionUid,
+        imageType,
+        isFixed,
+        search,
+        page,
+        limit,
+        ...changes,
+      },
+    });
+  }
 
   const pageCount = Math.max(1, Math.ceil(data.total / limit));
 
@@ -261,9 +226,7 @@ function ImagePage(): React.ReactElement {
   }, [pubDate, editions, sections]);
 
   const startEdit = React.useCallback(
-    async (media: MediaItem): Promise<void> => {
-      const image = data.items.find((item) => item.uid === media.uid) ?? null;
-      if (!image) return;
+    async (image: ImageResponse): Promise<void> => {
       try {
         await fetchApi(`/desk/image/${image.uid}/lock`, { method: 'POST' });
       } catch (err) {
@@ -288,11 +251,11 @@ function ImagePage(): React.ReactElement {
       setFormError(null);
       setDialogOpen(true);
     },
-    [data.items],
+    [],
   );
 
   const handleSubmit = React.useCallback(
-    async (formData: MediaFormData, file: File | null): Promise<void> => {
+    async (formData: ImageFormData, file: File | null): Promise<void> => {
       if (!mediaUid) {
         setFormError('매체를 선택하세요.');
         return;
@@ -314,7 +277,7 @@ function ImagePage(): React.ReactElement {
           fd.append('sectionUid', formData.sectionUid);
           fd.append('page', String(formData.page));
           fd.append('baseCode', String(formData.baseCode));
-          fd.append('imageType', formData.imageType ?? 'IMAGE');
+          fd.append('imageType', formData.imageType);
           fd.append('title', formData.title);
           fd.append('isFixed', String(formData.isFixed));
           fd.append('isLock', 'false');
@@ -322,10 +285,7 @@ function ImagePage(): React.ReactElement {
           if (formData.regionUid) fd.append('regionUid', formData.regionUid);
           if (formData.description) fd.append('description', formData.description);
 
-          await fetchApi<ImageResponse>('/desk/image', {
-            method: 'POST',
-            body: fd,
-          });
+          await fetchApi<ImageResponse>('/desk/image', { method: 'POST', body: fd });
         } else if (mode === 'edit' && selectedImage) {
           const body: Record<string, unknown> = {};
           if (formData.pubDate !== selectedImage.pubDate) body.pubDate = formData.pubDate;
@@ -375,8 +335,6 @@ function ImagePage(): React.ReactElement {
     }
   }, [selectedImage, refreshData, closeDialog]);
 
-  const toSelectOption = (item: { uid: string; name: string }): MediaSelectOption => item;
-
   return (
     <div className="flex h-full min-h-0 gap-4 p-4">
       <div className="flex flex-1 flex-col overflow-hidden">
@@ -385,69 +343,57 @@ function ImagePage(): React.ReactElement {
             {listError}
           </div>
         )}
-        <MediaSearchToolbar
-          mediaType="image"
+        <ImageSearchToolbar
           pubDate={pubDate}
           pageNumber={pageNumber}
           editionUid={editionUid}
           sectionUid={sectionUid}
-          regionUid={undefined}
           imageType={imageType}
           isFixed={isFixed}
-          search={search}
           inputValue={inputValue}
           onInputChange={setInputValue}
           onNavigate={navigateSearch}
           onToggleFixed={(next) => navigateSearch({ isFixed: next, page: 1 })}
-          editions={editions.map(toSelectOption)}
-          sections={sections.map(toSelectOption)}
-          regions={regions.map(toSelectOption)}
-          isFixedMode={isFixedMode}
+          editions={editions}
+          sections={sections}
           optionsLoading={optionsLoading}
           mediaUid={mediaUid ?? null}
           page={page}
           pageCount={pageCount}
           total={data.total}
-          onPrevPage={() => navigateSearch({ page: page - 1 })}
-          onNextPage={() => navigateSearch({ page: page + 1 })}
           onCreate={startCreate}
-          title="이미지 관리"
-          createLabel="이미지 추가"
-          emptyMessage="이미지가 없습니다."
         />
         <div className="flex flex-1 flex-wrap content-start gap-3 overflow-auto">
-          {mediaItems.length === 0 ? (
+          {data.items.length === 0 ? (
             <div className="flex h-32 w-full items-center justify-center text-muted-foreground">
               이미지가 없습니다.
             </div>
           ) : (
-            mediaItems.map((media) => (
+            data.items.map((image) => (
               <MediaThumbnailCard
-                key={media.uid}
-                media={media}
+                key={image.uid}
+                media={imageToMediaItem(image)}
                 mediaType="image"
-                selected={media.uid === selectedImageUid}
-                onClick={() => setSelectedImageUid(media.uid)}
-                onDoubleClick={() => { void startEdit(media); }}
+                selected={image.uid === selectedImageUid}
+                onClick={() => setSelectedImageUid(image.uid)}
+                onDoubleClick={() => { void startEdit(image); }}
               />
             ))
           )}
         </div>
       </div>
 
-      {sidebarMedia && (
-        <MediaDetailSidebar media={sidebarMedia} mediaType="image" />
-      )}
+      {sidebarImage && <ImageDetailSidebar image={sidebarImage} />}
 
-      <MediaUploadDialog
+      <ImageUploadDialog
         open={dialogOpen}
         onOpenChange={setDialogOpen}
         mode={mode}
-        mediaType="image"
         mediaUid={mediaUid ?? ''}
-        editions={editions.map(toSelectOption)}
-        sections={sections.map(toSelectOption)}
-        regions={regions.map(toSelectOption)}
+        editions={editions}
+        sections={sections}
+        regions={regions}
+        image={selectedImage}
         form={imageForm}
         setForm={setImageForm}
         onSubmit={handleSubmit}

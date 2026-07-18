@@ -15,16 +15,11 @@ import type {
 import { usePlannerMedia } from '@/contexts/planner-media-context';
 import { fetchApi, ApiError, buildQueryString, getErrorMessage } from '@/lib/api';
 import { useDebouncedSearch } from '@/hooks/use-debounced-search';
-import {
-  MediaThumbnailCard,
-  MediaDetailSidebar,
-  MediaUploadDialog,
-  MediaSearchToolbar,
-  adToMediaItem,
-  type MediaItem,
-  type MediaFormData,
-  type MediaSelectOption,
-} from '@/components/media';
+import { MediaThumbnailCard, adToMediaItem } from '@/components/media';
+import { AdSearchToolbar } from '@/components/ad/ad-search-toolbar';
+import { AdDetailSidebar } from '@/components/ad/ad-detail-sidebar';
+import { AdUploadDialog } from '@/components/ad/ad-upload-dialog';
+import type { AdFormData } from '@/components/ad/types';
 import {
   AlertDialog,
   AlertDialogAction,
@@ -56,7 +51,7 @@ const adSearchSchema = z.object({
   limit: z.coerce.number().int().min(1).max(100).default(40).catch(40),
 });
 
-const EMPTY_AD_FORM: MediaFormData = {
+const EMPTY_AD_FORM: AdFormData = {
   pubDate: '',
   editionUid: '',
   sectionUid: '',
@@ -83,12 +78,8 @@ function AdPage(): React.ReactElement {
   const { pubDate, pageNumber, editionUid, sectionUid, adRegionUid, isFixed, search, page, limit } = Route.useSearch();
   const { mediaUid } = usePlannerMedia();
   const navigate = useNavigate();
-  const isFixedMode = isFixed === 'fixed';
 
-  const [data, setData] = React.useState<AdListResponse>({
-    items: [],
-    total: 0,
-  });
+  const [data, setData] = React.useState<AdListResponse>({ items: [], total: 0 });
   const [listError, setListError] = React.useState<string | null>(null);
   const [optionsLoading, setOptionsLoading] = React.useState(false);
 
@@ -97,19 +88,15 @@ function AdPage(): React.ReactElement {
   const [adRegions, setAdRegions] = React.useState<AdRegionResponse[]>([]);
 
   const [selectedAdUid, setSelectedAdUid] = React.useState<string | null>(null);
-  const mediaItems = React.useMemo(
-    () => data.items.map((item) => adToMediaItem(item)),
-    [data.items],
-  );
-  const sidebarMedia = React.useMemo(
-    () => mediaItems.find((item) => item.uid === selectedAdUid) ?? null,
-    [mediaItems, selectedAdUid],
+  const sidebarAd = React.useMemo(
+    () => data.items.find((item) => item.uid === selectedAdUid) ?? null,
+    [data.items, selectedAdUid],
   );
 
   const [dialogOpen, setDialogOpen] = React.useState(false);
   const [mode, setMode] = React.useState<'create' | 'edit'>('create');
   const [selectedAd, setSelectedAd] = React.useState<AdResponse | null>(null);
-  const [adForm, setAdForm] = React.useState<MediaFormData>(EMPTY_AD_FORM);
+  const [adForm, setAdForm] = React.useState<AdFormData>(EMPTY_AD_FORM);
   const [submitting, setSubmitting] = React.useState(false);
   const [formError, setFormError] = React.useState<string | null>(null);
   const [fieldErrors, setFieldErrors] = React.useState<Record<string, string[]>>({});
@@ -118,20 +105,7 @@ function AdPage(): React.ReactElement {
   const { inputValue, setInputValue } = useDebouncedSearch({
     value: search,
     onDebouncedChange: (debouncedValue) => {
-      void navigate({
-        to: '/desk/ad',
-        search: {
-          pubDate,
-          pageNumber,
-          editionUid,
-          sectionUid,
-          adRegionUid,
-          isFixed,
-          search: debouncedValue,
-          page: 1,
-          limit,
-        },
-      });
+      void navigateSearch({ search: debouncedValue, page: 1 });
     },
   });
 
@@ -142,6 +116,7 @@ function AdPage(): React.ReactElement {
     }
     try {
       setListError(null);
+      const isFixedMode = isFixed === 'fixed';
       const qs = buildQueryString({
         mediaUid,
         isFixed: isFixedMode,
@@ -161,22 +136,17 @@ function AdPage(): React.ReactElement {
         search: search || undefined,
       });
       const result = await fetchApi<AdListResponse>(`/desk/ad${qs}`);
-      if (result) {
-        setData(result);
-      }
+      if (result) setData(result);
     } catch (err) {
-      const message =
-        err instanceof ApiError
-          ? `광고 목록을 불러올 수 없습니다. (${getErrorMessage(err)})`
-          : '광고 목록을 불러올 수 없습니다.';
+      const message = err instanceof ApiError
+        ? `광고 목록을 불러올 수 없습니다. (${getErrorMessage(err)})`
+        : '광고 목록을 불러올 수 없습니다.';
       setListError(message);
       logger.error('Failed to load ads', { err });
     }
-  }, [mediaUid, isFixedMode, pubDate, pageNumber, editionUid, sectionUid, adRegionUid, page, limit, search]);
+  }, [mediaUid, isFixed, pubDate, pageNumber, editionUid, sectionUid, adRegionUid, page, limit, search]);
 
-  React.useEffect(() => {
-    void refreshData();
-  }, [refreshData]);
+  React.useEffect(() => { void refreshData(); }, [refreshData]);
 
   const loadOptions = React.useCallback(async (): Promise<void> => {
     if (!mediaUid) {
@@ -202,30 +172,25 @@ function AdPage(): React.ReactElement {
     }
   }, [mediaUid]);
 
-  React.useEffect(() => {
-    void loadOptions();
-  }, [loadOptions]);
+  React.useEffect(() => { void loadOptions(); }, [loadOptions]);
 
-  const navigateSearch = React.useCallback(
-    (changes: Record<string, unknown>) => {
-      void navigate({
-        to: '/desk/ad',
-        search: {
-          pubDate,
-          pageNumber,
-          editionUid,
-          sectionUid,
-          adRegionUid,
-          isFixed,
-          search,
-          page,
-          limit,
-          ...changes,
-        },
-      });
-    },
-    [navigate, pubDate, pageNumber, editionUid, sectionUid, adRegionUid, isFixed, search, page, limit],
-  );
+  function navigateSearch(changes: Record<string, unknown>): void {
+    void navigate({
+      to: '/desk/ad',
+      search: {
+        pubDate,
+        pageNumber,
+        editionUid,
+        sectionUid,
+        adRegionUid,
+        isFixed,
+        search,
+        page,
+        limit,
+        ...changes,
+      },
+    });
+  }
 
   const pageCount = Math.max(1, Math.ceil(data.total / limit));
 
@@ -260,9 +225,7 @@ function AdPage(): React.ReactElement {
   }, [pubDate, editions, sections]);
 
   const startEdit = React.useCallback(
-    async (media: MediaItem): Promise<void> => {
-      const ad = data.items.find((item) => item.uid === media.uid) ?? null;
-      if (!ad) return;
+    async (ad: AdResponse): Promise<void> => {
       try {
         await fetchApi(`/desk/ad/${ad.uid}/lock`, { method: 'POST' });
       } catch (err) {
@@ -286,11 +249,11 @@ function AdPage(): React.ReactElement {
       setFormError(null);
       setDialogOpen(true);
     },
-    [data.items],
+    [],
   );
 
   const handleSubmit = React.useCallback(
-    async (formData: MediaFormData, file: File | null): Promise<void> => {
+    async (formData: AdFormData, file: File | null): Promise<void> => {
       if (!mediaUid) {
         setFormError('매체를 선택하세요.');
         return;
@@ -319,10 +282,7 @@ function AdPage(): React.ReactElement {
           fd.append('version', '1');
           if (formData.description) fd.append('description', formData.description);
 
-          await fetchApi<AdResponse>('/desk/ad', {
-            method: 'POST',
-            body: fd,
-          });
+          await fetchApi<AdResponse>('/desk/ad', { method: 'POST', body: fd });
         } else if (mode === 'edit' && selectedAd) {
           const body: Record<string, unknown> = {};
           if (formData.pubDate !== selectedAd.pubDate) body.pubDate = formData.pubDate;
@@ -371,8 +331,6 @@ function AdPage(): React.ReactElement {
     }
   }, [selectedAd, refreshData, closeDialog]);
 
-  const toSelectOption = (item: { uid: string; name: string }): MediaSelectOption => item;
-
   return (
     <div className="flex h-full min-h-0 gap-4 p-4">
       <div className="flex flex-1 flex-col overflow-hidden">
@@ -381,69 +339,58 @@ function AdPage(): React.ReactElement {
             {listError}
           </div>
         )}
-        <MediaSearchToolbar
-          mediaType="ad"
+        <AdSearchToolbar
           pubDate={pubDate}
           pageNumber={pageNumber}
           editionUid={editionUid}
           sectionUid={sectionUid}
-          regionUid={adRegionUid}
-          imageType={undefined}
+          adRegionUid={adRegionUid}
           isFixed={isFixed}
-          search={search}
           inputValue={inputValue}
           onInputChange={setInputValue}
           onNavigate={navigateSearch}
           onToggleFixed={(next) => navigateSearch({ isFixed: next, page: 1 })}
-          editions={editions.map(toSelectOption)}
-          sections={sections.map(toSelectOption)}
-          regions={adRegions.map(toSelectOption)}
-          isFixedMode={isFixedMode}
+          editions={editions}
+          sections={sections}
+          adRegions={adRegions}
           optionsLoading={optionsLoading}
           mediaUid={mediaUid ?? null}
           page={page}
           pageCount={pageCount}
           total={data.total}
-          onPrevPage={() => navigateSearch({ page: page - 1 })}
-          onNextPage={() => navigateSearch({ page: page + 1 })}
           onCreate={startCreate}
-          title="광고 관리"
-          createLabel="광고 추가"
-          emptyMessage="광고가 없습니다."
         />
         <div className="flex flex-1 flex-wrap content-start gap-3 overflow-auto">
-          {mediaItems.length === 0 ? (
+          {data.items.length === 0 ? (
             <div className="flex h-32 w-full items-center justify-center text-muted-foreground">
               광고가 없습니다.
             </div>
           ) : (
-            mediaItems.map((media) => (
+            data.items.map((ad) => (
               <MediaThumbnailCard
-                key={media.uid}
-                media={media}
+                key={ad.uid}
+                media={adToMediaItem(ad)}
                 mediaType="ad"
-                selected={media.uid === selectedAdUid}
-                onClick={() => setSelectedAdUid(media.uid)}
-                onDoubleClick={() => { void startEdit(media); }}
+                selected={ad.uid === selectedAdUid}
+                onClick={() => setSelectedAdUid(ad.uid)}
+                onDoubleClick={() => { void startEdit(ad); }}
               />
             ))
           )}
         </div>
       </div>
 
-      {sidebarMedia && (
-        <MediaDetailSidebar media={sidebarMedia} mediaType="ad" />
-      )}
+      {sidebarAd && <AdDetailSidebar ad={sidebarAd} />}
 
-      <MediaUploadDialog
+      <AdUploadDialog
         open={dialogOpen}
         onOpenChange={setDialogOpen}
         mode={mode}
-        mediaType="ad"
         mediaUid={mediaUid ?? ''}
-        editions={editions.map(toSelectOption)}
-        sections={sections.map(toSelectOption)}
-        regions={adRegions.map(toSelectOption)}
+        editions={editions}
+        sections={sections}
+        adRegions={adRegions}
+        ad={selectedAd}
         form={adForm}
         setForm={setAdForm}
         onSubmit={handleSubmit}

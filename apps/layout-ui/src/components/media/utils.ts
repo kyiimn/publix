@@ -13,12 +13,3 @@ export const getMimeType = (extension: string): string => {
   };
   return map[extension.toLowerCase()] ?? 'application/octet-stream';
 };
-
-export const getSelectLabel = <T extends { uid: string; name: string }>(
-  items: T[],
-  value: string,
-  placeholder: string,
-): string => {
-  if (!value) return placeholder;
-  return items.find((item) => item.uid === value)?.name ?? placeholder;
-};
