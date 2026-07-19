@@ -23,7 +23,7 @@ import type { DocumentData } from 'layout-element/react';
 import type { BoxData, BoxRole } from 'layout-element/react';
 import type { InsertMode } from 'layout-element/react';
 import type { TextStyle, ParagraphStyle } from 'layout-element/react';
-import { ColorRegistry, FontLoader, GridCalculator } from 'layout-element';
+import { ColorRegistry, FontLoader } from 'layout-element';
 import { DocumentSettingDialog } from '@/components/editor/document-setting-dialog';
 import type { ColumnSetting } from '@/components/editor/column-setting-dialog';
 import type { TextStyleSetting, ParagraphStyleSetting } from '@/components/editor/text-style-dialog';
@@ -324,17 +324,18 @@ export function LayoutEditor({
   const previewScale = zoomMode === 'auto' ? autoFitScale : zoomMode === 'width' ? widthFitScale : customZoom / 100;
 
   /**
-   * CSS `transform: scale(previewScale)`이 적용된 환경에서 mouse 좌표가
-   * 변환된 픽셀 단위로 들어오므로, `InsertController`/`LayoutEditController`의
-   * `mm ↔ px` 변환이 정확하도록 `GridCalculator.ppm`에 scale을 곱한다.
+   * CSS `transform: scale(previewScale)`이 적용된 환경에서 mouse clientX/Y가
+   * 변환된 픽셀 단위로 들어오므로, `EditManager`의 `screenPxToMm`/`screenDeltaToMm`이
+   * `originalPpm * scale`을 사용해 mm을 정확히 환산하도록 보정 계수를 전달한다.
+   * 텍스트 편집은 `getBoundingClientRect()`를 사용하므로 scale 보정과 무관.
    */
   React.useEffect(() => {
-    GridCalculator.setScale(previewScale);
+    editManager.current.setScale(previewScale);
   }, [previewScale]);
 
   React.useEffect(() => {
     return () => {
-      GridCalculator.resetScale();
+      editManager.current.resetScale();
     };
   }, []);
 
