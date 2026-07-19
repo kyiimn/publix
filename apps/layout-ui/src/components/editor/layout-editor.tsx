@@ -233,7 +233,7 @@ export function LayoutEditor({
 
   React.useEffect(() => {
     const rootId = resolveEditableRootId(documentData, role);
-    editManager.current.setEditableRootId((role === 'header') ? rootId : null);
+    editManager.current.setEditableRootId(rootId);
   }, [documentData, role]);
 
   React.useEffect(() => {
