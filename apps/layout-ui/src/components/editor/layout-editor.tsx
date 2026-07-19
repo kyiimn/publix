@@ -217,6 +217,20 @@ export function LayoutEditor({
     manager.textEditMode = editorMode === 'text';
   }, [editorMode]);
 
+  /**
+   * 텍스트 편집 모드 활성 시 role/id 필터가 비어있으면 모든 paragraph가
+   * 비활성화된다 ("모두 허용하지 않음 규칙"). LayoutEditor는 role/id 기반
+   * 제한 없이 텍스트 편집을 허용하므로, mount 시 `null`로 초기화하여
+   * 모든 role의 paragraph를 편집 가능 상태로 둔다.
+   */
+  React.useEffect(() => {
+    const manager = editManager.current;
+    manager.setEditableTextRoles(null);
+    return () => {
+      manager.setEditableTextRoles(null);
+    };
+  }, []);
+
   React.useEffect(() => {
     const rootId = resolveEditableRootId(documentData, role);
     editManager.current.setEditableRootId((role === 'header') ? rootId : null);
