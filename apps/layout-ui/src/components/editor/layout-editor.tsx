@@ -10,10 +10,18 @@ import {
   ExpandIcon,
   PanelRightIcon,
   PanelRightCloseIcon,
+  MousePointer2,
+  PencilRuler,
+  PencilLine,
+  VectorSquare,
+  WholeWord,
+  SquarePilcrow,
+  ImagePlus,
 } from 'lucide-react';
-import { LayoutDocument } from 'layout-element/react';
+import { LayoutDocument, genUUID, EditManager } from 'layout-element/react';
 import type { DocumentData } from 'layout-element/react';
 import type { BoxData, BoxRole } from 'layout-element/react';
+import type { InsertMode } from 'layout-element/react';
 import type { TextStyle, ParagraphStyle } from 'layout-element/react';
 import { ColorRegistry, FontLoader } from 'layout-element';
 import { DocumentSettingDialog } from '@/components/editor/document-setting-dialog';
@@ -33,6 +41,10 @@ const MM_TO_PX = 3.7795275591;
 const PROTECTED_ROLES: ReadonlySet<BoxRole> = new Set(['ad', 'header']);
 
 type LayoutEditorRole = 'layout' | 'template' | 'header' | 'ad';
+
+type EditorMode = 'normal' | 'layout' | 'text';
+
+type DrawTool = 'box' | 'title' | 'body' | 'image' | null;
 
 const isBoxData = (child: BoxData[] | unknown): child is BoxData[] =>
   Array.isArray(child);
@@ -63,11 +75,20 @@ const stripLocksDeep = (children: BoxData[]): BoxData[] =>
     return next;
   });
 
+const findHeaderBoxId = (children: BoxData[]): string | null => {
+  for (const child of children) {
+    if (child.role === 'header' && child.id) return child.id;
+  }
+  return null;
+};
+
 const applyRoleToDocumentData = (data: DocumentData, role: LayoutEditorRole): DocumentData => {
   const children = Array.isArray(data.children) ? data.children : [];
+  const docId = data.id ?? genUUID();
   if (role === 'layout' || role === 'template') {
     return {
       ...data,
+      id: docId,
       children: children.map((child) =>
         child.role && PROTECTED_ROLES.has(child.role)
           ? setBoxLockDeep(child, true)
@@ -78,13 +99,23 @@ const applyRoleToDocumentData = (data: DocumentData, role: LayoutEditorRole): Do
   if (role === 'header') {
     return {
       ...data,
+      id: docId,
       children: filterByRole(children, 'header').map((child) => setBoxLockDeep(child, false)),
     };
   }
   return {
     ...data,
+    id: docId,
     children: filterByRole(children, 'ad').map((child) => setBoxLockDeep(child, false)),
   };
+};
+
+const resolveEditableRootId = (data: DocumentData, role: LayoutEditorRole): string | null => {
+  if (role === 'header') {
+    const children = Array.isArray(data.children) ? data.children : [];
+    return findHeaderBoxId(children) ?? data.id ?? null;
+  }
+  return data.id ?? null;
 };
 
 const extractColumnSetting = (data: DocumentData | null): ColumnSetting => {
@@ -173,6 +204,57 @@ export function LayoutEditor({
   const [sidebarOpen, setSidebarOpen] = React.useState(true);
   const [sidebarWidth, setSidebarWidth] = React.useState(SIDEBAR_DEFAULT_WIDTH);
   const [sidebarAnimating, setSidebarAnimating] = React.useState(false);
+
+  const editManager = React.useRef(EditManager.getInstance());
+
+  const [editorMode, setEditorMode] = React.useState<EditorMode>('normal');
+  const [drawTool, setDrawTool] = React.useState<DrawTool>(null);
+  const [ctrlPressed, setCtrlPressed] = React.useState(false);
+
+  React.useEffect(() => {
+    const manager = editManager.current;
+    manager.layoutEditMode = editorMode === 'layout';
+    manager.textEditMode = editorMode === 'text';
+  }, [editorMode]);
+
+  React.useEffect(() => {
+    const rootId = resolveEditableRootId(documentData, role);
+    editManager.current.setEditableRootId((role === 'header') ? rootId : null);
+  }, [documentData, role]);
+
+  React.useEffect(() => {
+    const handleKeyDown = (e: KeyboardEvent): void => {
+      if (e.key === 'Control' && !ctrlPressed) setCtrlPressed(true);
+    };
+    const handleKeyUp = (e: KeyboardEvent): void => {
+      if (e.key === 'Control') setCtrlPressed(false);
+    };
+    const handleBlur = (): void => setCtrlPressed(false);
+    window.addEventListener('keydown', handleKeyDown);
+    window.addEventListener('keyup', handleKeyUp);
+    window.addEventListener('blur', handleBlur);
+    return () => {
+      window.removeEventListener('keydown', handleKeyDown);
+      window.removeEventListener('keyup', handleKeyUp);
+      window.removeEventListener('blur', handleBlur);
+    };
+  }, [ctrlPressed]);
+
+  React.useEffect(() => {
+    const manager = editManager.current;
+    if (!drawTool) {
+      manager.insertMode = null;
+      return;
+    }
+    const drawToolToInsertType: Record<Exclude<DrawTool, null>, InsertMode['type']> = {
+      box: 'box',
+      title: 'text',
+      body: 'paragraph',
+      image: 'image',
+    };
+    const position = ctrlPressed ? 'absolute' : 'static';
+    manager.insertMode = { type: drawToolToInsertType[drawTool], position };
+  }, [drawTool, ctrlPressed]);
 
   React.useEffect(() => {
     const colorRegistry = ColorRegistry.getInstance();
@@ -276,6 +358,9 @@ export function LayoutEditor({
     <div
       data-layout-editor-root
       data-role={role}
+      data-layout-edit-mode={editorMode === 'layout'}
+      data-text-edit-mode={editorMode === 'text'}
+      data-draw-tool={drawTool}
       className={cn('flex-1 flex flex-col min-h-0 rounded-lg border overflow-hidden', className)}
     >
       <div className="flex items-center gap-2 border-b bg-background/95 px-3 py-1.5 backdrop-blur-sm">
@@ -322,7 +407,154 @@ export function LayoutEditor({
       </div>
 
       <div className="flex-1 flex min-h-0">
-        <div className="flex w-10 shrink-0 flex-col items-center gap-1 border-r bg-background/95 py-2 backdrop-blur-sm" />
+        <div className="flex w-11 shrink-0 flex-col items-center gap-1 border-r bg-background/95 py-2 backdrop-blur-sm">
+          <Tooltip>
+            <TooltipTrigger
+              render={(props) => (
+                <Button
+                  {...props}
+                  type="button"
+                  variant="ghost"
+                  size="icon"
+                  onClick={() => setEditorMode('normal')}
+                  className={cn('size-8', editorMode === 'normal' && 'bg-accent text-accent-foreground')}
+                  aria-label="노멀 모드"
+                  aria-pressed={editorMode === 'normal'}
+                >
+                  <MousePointer2 className="size-4" />
+                </Button>
+              )}
+            />
+            <TooltipContent side="right">노멀 모드</TooltipContent>
+          </Tooltip>
+          <Tooltip>
+            <TooltipTrigger
+              render={(props) => (
+                <Button
+                  {...props}
+                  type="button"
+                  variant="ghost"
+                  size="icon"
+                  onClick={() => {
+                    setEditorMode('layout');
+                    if (drawTool !== null) setDrawTool(null);
+                  }}
+                  className={cn('size-8', editorMode === 'layout' && 'bg-accent text-accent-foreground')}
+                  aria-label="레이아웃 편집 모드"
+                  aria-pressed={editorMode === 'layout'}
+                >
+                  <PencilRuler className="size-4" />
+                </Button>
+              )}
+            />
+            <TooltipContent side="right">레이아웃 편집 모드</TooltipContent>
+          </Tooltip>
+          <Tooltip>
+            <TooltipTrigger
+              render={(props) => (
+                <Button
+                  {...props}
+                  type="button"
+                  variant="ghost"
+                  size="icon"
+                  onClick={() => {
+                    setEditorMode('text');
+                    setDrawTool(null);
+                  }}
+                  className={cn('size-8', editorMode === 'text' && 'bg-accent text-accent-foreground')}
+                  aria-label="텍스트 편집 모드"
+                  aria-pressed={editorMode === 'text'}
+                >
+                  <PencilLine className="size-4" />
+                </Button>
+              )}
+            />
+            <TooltipContent side="right">텍스트 편집 모드</TooltipContent>
+          </Tooltip>
+
+          <Separator className="my-1 w-6" />
+
+          <Tooltip>
+            <TooltipTrigger
+              render={(props) => (
+                <Button
+                  {...props}
+                  type="button"
+                  variant="ghost"
+                  size="icon"
+                  disabled={editorMode !== 'layout'}
+                  onClick={() => setDrawTool((prev) => (prev === 'box' ? null : 'box'))}
+                  className={cn('size-8', drawTool === 'box' && 'bg-accent text-accent-foreground')}
+                  aria-label="박스 영역 그리기"
+                  aria-pressed={drawTool === 'box'}
+                >
+                  <VectorSquare className="size-4" />
+                </Button>
+              )}
+            />
+            <TooltipContent side="right">박스 영역 그리기</TooltipContent>
+          </Tooltip>
+          <Tooltip>
+            <TooltipTrigger
+              render={(props) => (
+                <Button
+                  {...props}
+                  type="button"
+                  variant="ghost"
+                  size="icon"
+                  disabled={editorMode !== 'layout'}
+                  onClick={() => setDrawTool((prev) => (prev === 'title' ? null : 'title'))}
+                  className={cn('size-8', drawTool === 'title' && 'bg-accent text-accent-foreground')}
+                  aria-label="제목 영역 그리기"
+                  aria-pressed={drawTool === 'title'}
+                >
+                  <WholeWord className="size-4" />
+                </Button>
+              )}
+            />
+            <TooltipContent side="right">제목 영역 그리기</TooltipContent>
+          </Tooltip>
+          <Tooltip>
+            <TooltipTrigger
+              render={(props) => (
+                <Button
+                  {...props}
+                  type="button"
+                  variant="ghost"
+                  size="icon"
+                  disabled={editorMode !== 'layout'}
+                  onClick={() => setDrawTool((prev) => (prev === 'body' ? null : 'body'))}
+                  className={cn('size-8', drawTool === 'body' && 'bg-accent text-accent-foreground')}
+                  aria-label="본문 영역 그리기"
+                  aria-pressed={drawTool === 'body'}
+                >
+                  <SquarePilcrow className="size-4" />
+                </Button>
+              )}
+            />
+            <TooltipContent side="right">본문 영역 그리기</TooltipContent>
+          </Tooltip>
+          <Tooltip>
+            <TooltipTrigger
+              render={(props) => (
+                <Button
+                  {...props}
+                  type="button"
+                  variant="ghost"
+                  size="icon"
+                  disabled={editorMode !== 'layout'}
+                  onClick={() => setDrawTool((prev) => (prev === 'image' ? null : 'image'))}
+                  className={cn('size-8', drawTool === 'image' && 'bg-accent text-accent-foreground')}
+                  aria-label="이미지 영역 그리기"
+                  aria-pressed={drawTool === 'image'}
+                >
+                  <ImagePlus className="size-4" />
+                </Button>
+              )}
+            />
+            <TooltipContent side="right">이미지 영역 그리기</TooltipContent>
+          </Tooltip>
+        </div>
         <div ref={previewRef} className="relative flex-1 min-w-0 min-h-0 bg-muted/90">
           <div className="h-full overflow-auto p-4">
             <div style={{
