@@ -23,7 +23,7 @@ import type { DocumentData } from 'layout-element/react';
 import type { BoxData, BoxRole } from 'layout-element/react';
 import type { InsertMode } from 'layout-element/react';
 import type { TextStyle, ParagraphStyle } from 'layout-element/react';
-import { ColorRegistry, FontLoader } from 'layout-element';
+import { ColorRegistry, FontLoader, GridCalculator } from 'layout-element';
 import { DocumentSettingDialog } from '@/components/editor/document-setting-dialog';
 import type { ColumnSetting } from '@/components/editor/column-setting-dialog';
 import type { TextStyleSetting, ParagraphStyleSetting } from '@/components/editor/text-style-dialog';
@@ -308,6 +308,21 @@ export function LayoutEditor({
   }, [width, previewContainerSize]);
 
   const previewScale = zoomMode === 'auto' ? autoFitScale : zoomMode === 'width' ? widthFitScale : customZoom / 100;
+
+  /**
+   * CSS `transform: scale(previewScale)`이 적용된 환경에서 mouse 좌표가
+   * 변환된 픽셀 단위로 들어오므로, `InsertController`/`LayoutEditController`의
+   * `mm ↔ px` 변환이 정확하도록 `GridCalculator.ppm`에 scale을 곱한다.
+   */
+  React.useEffect(() => {
+    GridCalculator.setScale(previewScale);
+  }, [previewScale]);
+
+  React.useEffect(() => {
+    return () => {
+      GridCalculator.resetScale();
+    };
+  }, []);
 
   const displayZoomPercent = React.useMemo(() => {
     if (zoomMode === 'auto') return Math.round(autoFitScale * 100);
