@@ -18,7 +18,7 @@ import {
   SquarePilcrow,
   ImagePlus,
 } from 'lucide-react';
-import { LayoutDocument, genUUID, EditManager } from 'layout-element/react';
+import { LayoutDocument, LayoutProvider, genUUID, EditManager } from 'layout-element/react';
 import type { DocumentData } from 'layout-element/react';
 import type { BoxData, BoxRole } from 'layout-element/react';
 import type { InsertMode } from 'layout-element/react';
@@ -573,7 +573,9 @@ export function LayoutEditor({
                   transformOrigin: 'top left',
                 }}
               >
-                <LayoutDocument data={documentData} />
+                <LayoutProvider>
+                  <LayoutDocument data={documentData} />
+                </LayoutProvider>
               </div>
             </div>
           </div>
