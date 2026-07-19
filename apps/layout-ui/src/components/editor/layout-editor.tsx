@@ -13,6 +13,7 @@ import {
 } from 'lucide-react';
 import { LayoutDocument } from 'layout-element/react';
 import type { DocumentData } from 'layout-element/react';
+import type { BoxData, BoxRole } from 'layout-element/react';
 import type { TextStyle, ParagraphStyle } from 'layout-element/react';
 import { ColorRegistry, FontLoader } from 'layout-element';
 import { DocumentSettingDialog } from '@/components/editor/document-setting-dialog';
@@ -28,6 +29,63 @@ import { Separator } from '../ui/separator';
 const INITIAL_CONTAINER_SIZE = { width: 0, height: 0 };
 const PADDING = 32;
 const MM_TO_PX = 3.7795275591;
+
+const PROTECTED_ROLES: ReadonlySet<BoxRole> = new Set(['ad', 'header']);
+
+type LayoutEditorRole = 'layout' | 'template' | 'header' | 'ad';
+
+const isBoxData = (child: BoxData[] | unknown): child is BoxData[] =>
+  Array.isArray(child);
+
+const setBoxLockDeep = (box: BoxData, lock: boolean): BoxData => {
+  const next: BoxData = { ...box };
+  if (lock) {
+    next.lock = true;
+  } else {
+    delete next.lock;
+  }
+  if (isBoxData(next.children)) {
+    next.children = next.children.map((child) => setBoxLockDeep(child, lock));
+  }
+  return next;
+};
+
+const filterByRole = (children: BoxData[], role: BoxRole): BoxData[] =>
+  children.filter((child) => child.role === role);
+
+const stripLocksDeep = (children: BoxData[]): BoxData[] =>
+  children.map((child) => {
+    const next: BoxData = { ...child };
+    delete next.lock;
+    if (isBoxData(next.children)) {
+      next.children = stripLocksDeep(next.children);
+    }
+    return next;
+  });
+
+const applyRoleToDocumentData = (data: DocumentData, role: LayoutEditorRole): DocumentData => {
+  const children = Array.isArray(data.children) ? data.children : [];
+  if (role === 'layout' || role === 'template') {
+    return {
+      ...data,
+      children: children.map((child) =>
+        child.role && PROTECTED_ROLES.has(child.role)
+          ? setBoxLockDeep(child, true)
+          : setBoxLockDeep(child, false),
+      ),
+    };
+  }
+  if (role === 'header') {
+    return {
+      ...data,
+      children: filterByRole(children, 'header').map((child) => setBoxLockDeep(child, false)),
+    };
+  }
+  return {
+    ...data,
+    children: filterByRole(children, 'ad').map((child) => setBoxLockDeep(child, false)),
+  };
+};
 
 const extractColumnSetting = (data: DocumentData | null): ColumnSetting => {
   if (!data) return { columnCount: 1, columnWidths: [], gap: 0 };
@@ -78,15 +136,19 @@ const SIDEBAR_TRANSITION_MS = 200;
 type LayoutEditorProps = {
   initialDocumentData: DocumentData;
   onDocumentDataChange: (data: DocumentData) => void;
+  role?: LayoutEditorRole;
   className?: string;
 };
 
 export function LayoutEditor({
   initialDocumentData,
   onDocumentDataChange,
+  role = 'layout',
   className,
 }: LayoutEditorProps): React.ReactElement {
-  const [documentData, setDocumentData] = React.useState<DocumentData>(initialDocumentData);
+  const [documentData, setDocumentData] = React.useState<DocumentData>(() =>
+    applyRoleToDocumentData(initialDocumentData, role),
+  );
   const width = documentData.width;
   const height = documentData.height;
   const paddingTop = documentData.paddingTop ?? 0;
@@ -180,7 +242,10 @@ export function LayoutEditor({
       next = applyTextStyle(next, text);
       next = applyParagraphStyle(next, paragraph);
       setDocumentData(next);
-      onDocumentDataChange(next);
+      const emitted: DocumentData = Array.isArray(next.children)
+        ? { ...next, children: stripLocksDeep(next.children) }
+        : next;
+      onDocumentDataChange(emitted);
     },
     [documentData, onDocumentDataChange],
   );
@@ -210,6 +275,7 @@ export function LayoutEditor({
   return (
     <div
       data-layout-editor-root
+      data-role={role}
       className={cn('flex-1 flex flex-col min-h-0 rounded-lg border overflow-hidden', className)}
     >
       <div className="flex items-center gap-2 border-b bg-background/95 px-3 py-1.5 backdrop-blur-sm">
