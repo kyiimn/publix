@@ -30,8 +30,8 @@ const DEFAULT_DEV_DOCUMENT: DocumentData = {
     verticalAlign: 'top',
   },
   textStyle: {
-    fontFamily: '',
-    color: '',
+    fontFamily: '신문명조',
+    color: '검정',
     fontSize: 4,
     fontWeight: 400,
     fontStyle: 'normal',
@@ -48,7 +48,7 @@ function EditorPage(): React.ReactElement {
   return (
     <LayoutEditor
       initialDocumentData={documentData}
-      onDocumentDataChange={() => {}}
+      onDocumentDataChange={() => { }}
     />
   );
 }

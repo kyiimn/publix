@@ -61,6 +61,7 @@ import {
   computeEditableWidth,
 } from '@/components/editor/column-setting-dialog';
 import type { TextStyleSetting, ParagraphStyleSetting } from '@/components/editor/text-style-dialog';
+import { cmykToHex } from '@/lib/cmyk-to-rgb';
 
 const MM_TO_PX = 3.7795275591;
 const MAX_COLUMNS = 10;
@@ -670,7 +671,7 @@ export function DocumentSettingDialog({
                           <span className="flex items-center gap-2">
                             <span
                               className="inline-block size-3 rounded-sm border border-border"
-                              style={{ backgroundColor: `cmyk(${opt.cyan}%, ${opt.magenta}%, ${opt.yellow}%, ${opt.black}%)` }}
+                              style={{ backgroundColor: cmykToHex(opt.cyan, opt.magenta, opt.yellow, opt.black) }}
                             />
                             {opt.name}
                           </span>
