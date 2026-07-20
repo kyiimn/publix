@@ -6,6 +6,7 @@ import {
   InputGroupInput,
   InputGroupText,
 } from '@/components/ui/input-group';
+import { cn } from '@/lib/utils';
 
 /**
  * UnitInput 컴포넌트의 속성.
@@ -37,7 +38,7 @@ import {
  * />
  */
 type UnitInputProps = {
-  value: number;
+  value: number | null;
   onChange: React.ChangeEventHandler<HTMLInputElement>;
   /** 단위 접미사 텍스트 (예: "mm", "%", "em"). 빈 문자열이면 접미사 미표시 */
   unit?: string;
@@ -69,6 +70,8 @@ function UnitInput({
   className,
   id,
 }: UnitInputProps): React.ReactElement {
+  const isNull = value === null || value === undefined;
+
   const clamp = React.useCallback(
     (v: number): number => {
       let result = v;
@@ -80,17 +83,19 @@ function UnitInput({
   );
 
   const handleDecrement = React.useCallback(() => {
-    const next = clamp(Math.round((value - step) * 1000) / 1000);
+    const current = isNull ? 0 : value;
+    const next = clamp(Math.round((current - step) * 1000) / 1000);
     onChange({ target: { value: String(next) } } as React.ChangeEvent<HTMLInputElement>);
-  }, [value, step, clamp, onChange]);
+  }, [value, isNull, step, clamp, onChange]);
 
   const handleIncrement = React.useCallback(() => {
-    const next = clamp(Math.round((value + step) * 1000) / 1000);
+    const current = isNull ? 0 : value;
+    const next = clamp(Math.round((current + step) * 1000) / 1000);
     onChange({ target: { value: String(next) } } as React.ChangeEvent<HTMLInputElement>);
-  }, [value, step, clamp, onChange]);
+  }, [value, isNull, step, clamp, onChange]);
 
   return (
-    <InputGroup className={className}>
+    <InputGroup className={cn(showStepButtons ? '' : 'h-8', 'rounded-lg', className)}>
       {showStepButtons && (
         <InputGroupAddon>
           <InputGroupButton
@@ -98,7 +103,7 @@ function UnitInput({
             variant="outline"
             size="icon-xs"
             onClick={handleDecrement}
-            disabled={disabled || (min !== undefined && value <= min)}
+            disabled={disabled || isNull || (min !== undefined && value <= min)}
             aria-label="감소"
           >
             −
@@ -108,13 +113,14 @@ function UnitInput({
       <InputGroupInput
         id={id}
         type="number"
-        value={value}
+        value={isNull ? '' : value}
         onChange={onChange}
         min={min}
         max={max}
         step={step}
         disabled={disabled}
-        className="text-center [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
+        placeholder="상속"
+        className={cn('text-center [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none', isNull && 'text-muted-foreground')}
       />
       {unit !== '' && (
         <InputGroupAddon align="inline-end">
@@ -128,7 +134,7 @@ function UnitInput({
             variant="outline"
             size="icon-xs"
             onClick={handleIncrement}
-            disabled={disabled || (max !== undefined && value >= max)}
+            disabled={disabled || isNull || (max !== undefined && value >= max)}
             aria-label="증가"
           >
             +

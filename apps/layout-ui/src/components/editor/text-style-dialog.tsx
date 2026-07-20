@@ -1,23 +1,5 @@
 import * as React from 'react';
 import {
-  FormatAlignCenter,
-  FormatAlignJustify,
-  FormatAlignLeft,
-  FormatAlignRight,
-  FormatBold,
-  FormatItalic,
-  FormatLineSpacing,
-  FormatSize,
-  Palette,
-  SpaceBar,
-  TextIncrease,
-  Title,
-  VerticalAlignBottom,
-  VerticalAlignCenter,
-  VerticalAlignTop,
-  WidthWide,
-} from '@mui/icons-material';
-import {
   Dialog,
   DialogClose,
   DialogContent,
@@ -27,15 +9,6 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog';
 import { Button } from '@/components/ui/button';
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from '@/components/ui/select';
-import { UnitInput } from '@/components/ui/unit-input';
-import { ButtonGroup } from '@/components/ui/button-group';
 import { fetchApi } from '@/lib/api';
 import type { FontInfoListResponse, ColorInfoListResponse } from '@paper-gen/dto';
 import { DEFAULT_FONT_SIZE, DEFAULT_FONT_STYLE, DEFAULT_FONT_WEIGHT, DEFAULT_SPACE_RATIO, DEFAULT_LETTER_SPACING, DEFAULT_WIDTH_RATIO, LayoutDocument, DEFAULT_LINE_GAP, DEFAULT_TEXT_ALIGN, DEFAULT_VERTICAL_ALIGN } from 'layout-element/react';
@@ -43,6 +16,7 @@ import type { DocumentData } from 'layout-element/react';
 import type { TextStyle } from 'layout-element/react';
 import type { ParagraphStyle } from 'layout-element/react';
 import type { TextAlign, VerticalAlign } from 'layout-element/react';
+import { TextStyleFields, type FontOption, type ColorOption } from '@/components/editor/text-style-fields';
 
 export type TextStyleSetting = Required<TextStyle>;
 export type ParagraphStyleSetting = Required<ParagraphStyle>;
@@ -69,31 +43,6 @@ const PREVIEW_PAGE_HEIGHT = 120;
 
 const PREVIEW_TEXT = '과실이 대중을 오직 황금시대다. 뜨고. 굳세게 대한 그들의 불어 그와 오직 봄바람이다. 가치를 그림자는 그들의 이상을 풍부하게 할지라도 바이며, 실현에 황금시대를 할지니. 인생에 노년에게서 구하기 칼이다. 용기가 곧 주며. 것이다.\n관현악이며, 방황하였으며. 날카로우나 없는 그러므로 봄바람이다. 것이다. 곧 너의 가지에 넣는 품에 튼튼하며. 타오르고 미묘한 새 불어 것이다. 굳세게 부패뿐이다, 미인을 같은 역사를 속에 있는 듣는다.\n가치를 인간은 풀이 이상 하여도 없으면. 스며들어 이상 인간의 되는 크고 그것은 관현악이며, 피에 때까지 위하여서. 따뜻한 생생하며, 가진 끝까지 품고 만천하의 천지는 생생하며. 구하지 같은 노년에게서 열락의 이상의 있으며, 인간이 것이다. 품고 꽃이 수 싹이 이상이 쓸쓸하랴? 가치를 가치를 황금시대를 꾸며 작고 웅대한 것이다.';
 
-const FONT_WEIGHT_OPTIONS = [
-  { value: '100', label: '100 (Thin)' },
-  { value: '200', label: '200 (ExtraLight)' },
-  { value: '300', label: '300 (Light)' },
-  { value: '400', label: '400 (Regular)' },
-  { value: '500', label: '500 (Medium)' },
-  { value: '600', label: '600 (SemiBold)' },
-  { value: '700', label: '700 (Bold)' },
-  { value: '800', label: '800 (ExtraBold)' },
-  { value: '900', label: '900 (Black)' },
-];
-
-const TEXT_ALIGN_OPTIONS: { value: TextAlign; icon: React.ReactElement }[] = [
-  { value: 'justify', icon: <FormatAlignJustify fontSize="small" /> },
-  { value: 'left', icon: <FormatAlignLeft fontSize="small" /> },
-  { value: 'center', icon: <FormatAlignCenter fontSize="small" /> },
-  { value: 'right', icon: <FormatAlignRight fontSize="small" /> },
-];
-
-const VERTICAL_ALIGN_OPTIONS: { value: VerticalAlign; icon: React.ReactElement }[] = [
-  { value: 'top', icon: <VerticalAlignTop fontSize="small" /> },
-  { value: 'center', icon: <VerticalAlignCenter fontSize="small" /> },
-  { value: 'bottom', icon: <VerticalAlignBottom fontSize="small" /> },
-];
-
 type TextStyleDialogProps = {
   open: boolean;
   onOpenChange: (open: boolean) => void;
@@ -112,8 +61,8 @@ export function TextStyleDialog({
   onParagraphStyleChange,
 }: TextStyleDialogProps): React.ReactElement {
   // --- Font & Color options (fetched from API) ---
-  const [fontOptions, setFontOptions] = React.useState<{ name: string }[]>([]);
-  const [colorOptions, setColorOptions] = React.useState<{ name: string; cyan: number; magenta: number; yellow: number; black: number }[]>([]);
+  const [fontOptions, setFontOptions] = React.useState<FontOption[]>([]);
+  const [colorOptions, setColorOptions] = React.useState<ColorOption[]>([]);
 
   // --- TextStyle state ---
   const [fontFamily, setFontFamily] = React.useState(textStyleProp.fontFamily ?? DEFAULT_TEXT_STYLE_SETTING.fontFamily);
@@ -263,195 +212,32 @@ export function TextStyleDialog({
 
         <div className="grid grid-cols-[5fr_4fr] gap-6 py-2">
           {/* Left: controls */}
-          <div className="flex flex-col gap-3">
-
-            {/* fontFamily */}
-            <div className="flex items-center gap-2">
-              <Title fontSize="small" className="shrink-0 text-muted-foreground" />
-              <Select
-                value={fontFamily}
-                onValueChange={(value) => setFontFamily(value ?? fontOptions[0]?.name ?? '')}
-              >
-                <SelectTrigger className="flex-1">
-                  <SelectValue placeholder="폰트 선택" />
-                </SelectTrigger>
-                <SelectContent>
-                  {fontOptions.map((opt) => (
-                    <SelectItem key={opt.name} value={opt.name}>
-                      {opt.name}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </div>
-
-            {/* fontWeight */}
-            <div className="flex items-center gap-2">
-              <FormatBold fontSize="small" className="shrink-0 text-muted-foreground" />
-              <Select
-                value={String(fontWeight)}
-                onValueChange={(value) => setFontWeight(Number(value ?? '400'))}
-              >
-                <SelectTrigger className="flex-1">
-                  <SelectValue>
-                    {FONT_WEIGHT_OPTIONS.find((o) => o.value === String(fontWeight))?.label ?? '400 (Regular)'}
-                  </SelectValue>
-                </SelectTrigger>
-                <SelectContent>
-                  {FONT_WEIGHT_OPTIONS.map((option) => (
-                    <SelectItem key={option.value} value={option.value}>
-                      {option.label}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </div>
-
-            {/* fontSize | lineGap */}
-            <div className="grid grid-cols-2 gap-4">
-              <div className="flex items-center gap-2">
-                <FormatSize fontSize="small" className="shrink-0 text-muted-foreground" />
-                <UnitInput
-                  value={fontSize}
-                  onChange={(e) => setFontSize(Math.max(1, Number(e.target.value)))}
-                  unit="mm"
-                  step={0.5}
-                  min={1}
-                  max={72}
-                  showStepButtons
-                  className="flex-1"
-                />
-              </div>
-              <div className="flex items-center gap-2">
-                <FormatLineSpacing fontSize="small" className="shrink-0 text-muted-foreground" />
-                <UnitInput
-                  value={lineGap}
-                  onChange={(e) => setLineGap(Math.max(50, Math.min(300, Number(e.target.value))))}
-                  unit="%"
-                  step={1}
-                  min={50}
-                  max={300}
-                  showStepButtons
-                  className="flex-1"
-                />
-              </div>
-            </div>
-
-            {/* letterSpacing | widthRatio */}
-            <div className="grid grid-cols-2 gap-4">
-              <div className="flex items-center gap-2">
-                <TextIncrease fontSize="small" className="shrink-0 text-muted-foreground" />
-                <UnitInput
-                  value={letterSpacing}
-                  onChange={(e) => setLetterSpacing(Number(e.target.value))}
-                  unit="%"
-                  step={1}
-                  showStepButtons
-                  className="flex-1"
-                />
-              </div>
-              <div className="flex items-center gap-2">
-                <WidthWide fontSize="small" className="shrink-0 text-muted-foreground" />
-                <UnitInput
-                  value={widthRatio}
-                  onChange={(e) => setWidthRatio(Math.max(10, Math.min(200, Number(e.target.value))))}
-                  unit="%"
-                  step={1}
-                  min={10}
-                  max={200}
-                  showStepButtons
-                  className="flex-1"
-                />
-              </div>
-            </div>
-
-            {/* Separator */}
-            <div className="border-t" />
-
-            {/* fontStyle | textAlign | verticalAlign — button group */}
-            <ButtonGroup>
-              <Button
-                className="py-4"
-                type="button"
-                variant={fontStyle === 'italic' ? 'default' : 'outline'}
-                size="sm"
-                onClick={() => setFontStyle(fontStyle === 'italic' ? 'normal' : 'italic')}
-                aria-label="이탤릭"
-              >
-                <FormatItalic fontSize="small" />
-              </Button>
-              {TEXT_ALIGN_OPTIONS.map((opt) => (
-                <Button
-                  key={opt.value}
-                  className="py-4"
-                  type="button"
-                  variant={textAlign === opt.value ? 'default' : 'outline'}
-                  size="sm"
-                  onClick={() => setTextAlign(opt.value)}
-                  aria-label={opt.value}
-                >
-                  {opt.icon}
-                </Button>
-              ))}
-              {VERTICAL_ALIGN_OPTIONS.map((opt) => (
-                <Button
-                  key={opt.value}
-                  className="py-4"
-                  type="button"
-                  variant={verticalAlign === opt.value ? 'default' : 'outline'}
-                  size="sm"
-                  onClick={() => setVerticalAlign(opt.value)}
-                  aria-label={opt.value}
-                >
-                  {opt.icon}
-                </Button>
-              ))}
-            </ButtonGroup>
-
-            {/* color */}
-            <div className="flex items-center gap-2">
-              <Palette fontSize="small" className="shrink-0 text-muted-foreground" />
-              <Select
-                value={color}
-                onValueChange={(value) => setColor(value ?? colorOptions[0]?.name ?? '')}
-              >
-                <SelectTrigger className="flex-1">
-                  <SelectValue placeholder="색상 선택" />
-                </SelectTrigger>
-                <SelectContent>
-                  {colorOptions.map((opt) => (
-                    <SelectItem key={opt.name} value={opt.name}>
-                      <span className="flex items-center gap-2">
-                        <span
-                          className="inline-block size-3 rounded-sm border border-border"
-                          style={{ backgroundColor: `cmyk(${opt.cyan}%, ${opt.magenta}%, ${opt.yellow}%, ${opt.black}%)` }}
-                        />
-                        {opt.name}
-                      </span>
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </div>
-
-            {/* Separator */}
-            <div className="border-t" />
-
-            {/* spaceRatio */}
-            <div className="flex items-center gap-2">
-              <SpaceBar fontSize="small" className="shrink-0 text-muted-foreground" />
-              <UnitInput
-                value={spaceRatio}
-                onChange={(e) => setSpaceRatio(Math.max(5, Math.min(100, Number(e.target.value))))}
-                unit="%"
-                step={1}
-                min={5}
-                max={100}
-                showStepButtons
-                className="flex-1"
-              />
-            </div>
-          </div>
+          <TextStyleFields
+            fontFamily={fontFamily}
+            onFontFamilyChange={(v) => { if (v !== null) setFontFamily(v); }}
+            fontWeight={fontWeight}
+            onFontWeightChange={(v) => { if (v !== null) setFontWeight(v); }}
+            fontSize={fontSize}
+            onFontSizeChange={(v) => { if (v !== null) setFontSize(v); }}
+            fontStyle={fontStyle}
+            onFontStyleChange={(v) => { if (v !== null) setFontStyle(v); }}
+            color={color}
+            onColorChange={(v) => { if (v !== null) setColor(v); }}
+            letterSpacing={letterSpacing}
+            onLetterSpacingChange={(v) => { if (v !== null) setLetterSpacing(v); }}
+            widthRatio={widthRatio}
+            onWidthRatioChange={(v) => { if (v !== null) setWidthRatio(v); }}
+            spaceRatio={spaceRatio}
+            onSpaceRatioChange={(v) => { if (v !== null) setSpaceRatio(v); }}
+            lineGap={lineGap}
+            onLineGapChange={(v) => { if (v !== null) setLineGap(v); }}
+            textAlign={textAlign}
+            onTextAlignChange={(v) => { if (v !== null) setTextAlign(v); }}
+            verticalAlign={verticalAlign}
+            onVerticalAlignChange={(v) => { if (v !== null) setVerticalAlign(v); }}
+            fontOptions={fontOptions}
+            colorOptions={colorOptions}
+          />
 
           {/* Right: live preview */}
           <div className="flex flex-col gap-2">

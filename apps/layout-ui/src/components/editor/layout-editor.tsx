@@ -33,6 +33,7 @@ import {
   DEFAULT_PARAGRAPH_STYLE_SETTING,
 } from '@/components/editor/text-style-dialog';
 import { EditorSidebar } from '@/components/editor/editor-sidebar';
+import { TextStylePopover } from '@/components/editor/text-style-popover';
 import { Separator } from '../ui/separator';
 
 const INITIAL_CONTAINER_SIZE = { width: 0, height: 0 };
@@ -512,6 +513,84 @@ export function LayoutEditor({
     [documentData, onDocumentDataChange],
   );
 
+  const handleTextStyleChange = React.useCallback(
+    (text: TextStyleSetting): void => {
+      setTextStyle(text);
+
+      const element = layoutDocRef.current;
+      if (element) {
+        element.textStyle = { ...text } as TextStyle;
+      }
+
+      const next = applyTextStyle(documentData, text);
+      setDocumentData(next);
+      const emitted: DocumentData = Array.isArray(next.children)
+        ? { ...next, children: stripLocksDeep(next.children) }
+        : next;
+      onDocumentDataChange(emitted);
+    },
+    [documentData, onDocumentDataChange],
+  );
+
+  const handleParagraphStyleChange = React.useCallback(
+    (paragraph: ParagraphStyleSetting): void => {
+      setParagraphStyle(paragraph);
+
+      const element = layoutDocRef.current;
+      if (element) {
+        element.paragraphStyle = { ...paragraph } as ParagraphStyle;
+      }
+
+      const next = applyParagraphStyle(documentData, paragraph);
+      setDocumentData(next);
+      const emitted: DocumentData = Array.isArray(next.children)
+        ? { ...next, children: stripLocksDeep(next.children) }
+        : next;
+      onDocumentDataChange(emitted);
+    },
+    [documentData, onDocumentDataChange],
+  );
+
+  const handlePopoverTextStyleChange = React.useCallback(
+    (partial: Partial<TextStyle>): void => {
+      const merged: TextStyleSetting = { ...textStyle, ...partial };
+      setTextStyle(merged);
+
+      const element = layoutDocRef.current;
+      if (element) {
+        element.textStyle = { ...merged } as TextStyle;
+      }
+
+      const next = applyTextStyle(documentData, merged);
+      setDocumentData(next);
+      const emitted: DocumentData = Array.isArray(next.children)
+        ? { ...next, children: stripLocksDeep(next.children) }
+        : next;
+      onDocumentDataChange(emitted);
+    },
+    [documentData, onDocumentDataChange, textStyle],
+  );
+
+  const handlePopoverParagraphStyleChange = React.useCallback(
+    (partial: Partial<ParagraphStyle>): void => {
+      const merged: ParagraphStyleSetting = { ...paragraphStyle, ...partial };
+      setParagraphStyle(merged);
+
+      const element = layoutDocRef.current;
+      if (element) {
+        element.paragraphStyle = { ...merged } as ParagraphStyle;
+      }
+
+      const next = applyParagraphStyle(documentData, merged);
+      setDocumentData(next);
+      const emitted: DocumentData = Array.isArray(next.children)
+        ? { ...next, children: stripLocksDeep(next.children) }
+        : next;
+      onDocumentDataChange(emitted);
+    },
+    [documentData, onDocumentDataChange, paragraphStyle],
+  );
+
   const handleSidebarToggle = React.useCallback((): void => {
     setSidebarAnimating(true);
     setSidebarOpen((prev) => !prev);
@@ -543,6 +622,13 @@ export function LayoutEditor({
     >
       <div className="flex items-center gap-2 border-b bg-background/95 px-3 py-1.5 backdrop-blur-sm">
         <div className="flex-1" />
+        <Separator orientation="vertical" />
+        <TextStylePopover
+          textStyle={textStyle}
+          onTextStyleChange={handlePopoverTextStyleChange}
+          paragraphStyle={paragraphStyle}
+          onParagraphStyleChange={handlePopoverParagraphStyleChange}
+        />
         <Separator orientation="vertical" />
         <Tooltip>
           <TooltipTrigger
