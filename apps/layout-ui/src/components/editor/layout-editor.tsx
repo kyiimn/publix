@@ -19,6 +19,7 @@ import {
   ImagePlus,
 } from 'lucide-react';
 import { LayoutDocument, LayoutProvider, genUUID, EditManager } from 'layout-element/react';
+import { LayoutDocumentElement } from 'layout-element';
 import type { DocumentData } from 'layout-element/react';
 import type { BoxData, BoxRole } from 'layout-element/react';
 import type { InsertMode, EditManagerEvent, LayoutBoxElement, LayoutEditModeInput } from 'layout-element/react';
@@ -258,6 +259,7 @@ export function LayoutEditor({
   const [documentData, setDocumentData] = React.useState<DocumentData>(() =>
     applyRoleToDocumentData(initialDocumentData, role),
   );
+  const layoutDocRef = React.useRef<LayoutDocumentElement>(null);
   const width = documentData.width;
   const height = documentData.height;
   const paddingTop = documentData.paddingTop ?? 0;
@@ -287,6 +289,33 @@ export function LayoutEditor({
 
   const [toolbarMode, setToolbarMode] = React.useState<ToolbarMode>('select');
   const [ctrlPressed, setCtrlPressed] = React.useState(false);
+  const [selectedLayouts, setSelectedLayouts] = React.useState<readonly LayoutBoxElement[]>([]);
+
+  /** initialDocumentData가 변경되면 ref를 통해 재주입한다. */
+  React.useEffect(() => {
+    const element = layoutDocRef.current;
+    if (!element) return;
+    const data = applyRoleToDocumentData(initialDocumentData, role);
+    element.data = data;
+    setDocumentData(data);
+  }, [initialDocumentData, role]);
+
+  /**
+   * EditManager 이벤트로부터 LayoutDocumentElement의 현재 data를 읽어와
+   * React state(documentData)를 동기화한다.
+   * 편집 중 발생하는 모든 변경(텍스트 수정, 레이아웃 이동/리사이즈, 요소 추가/제거)을
+   * Custom Element가 내부적으로 처리한 후, 변경된 data를 읽어온다.
+   */
+  const syncDocumentDataFromElement = React.useCallback((): void => {
+    const element = layoutDocRef.current;
+    if (!element) return;
+    const currentData = element.data;
+    setDocumentData(currentData);
+    const emitted: DocumentData = Array.isArray(currentData.children)
+      ? { ...currentData, children: stripLocksDeep(currentData.children) }
+      : currentData;
+    onDocumentDataChange(emitted);
+  }, [onDocumentDataChange]);
 
   React.useEffect(() => {
     const { insertMode, layoutEditMode, textEditMode } = resolveEditState(toolbarMode, ctrlPressed);
@@ -352,6 +381,35 @@ export function LayoutEditor({
       manager.removeEventListener('insertCancel', handleInsertCancel);
     };
   }, []);
+
+  React.useEffect(() => {
+    const manager = editManager.current;
+    const handleLayoutSelectionChange = (event: EditManagerEvent): void => {
+      setSelectedLayouts(event.selectedLayouts ?? []);
+    };
+    manager.addEventListener('layoutSelectionChange', handleLayoutSelectionChange);
+    return () => {
+      manager.removeEventListener('layoutSelectionChange', handleLayoutSelectionChange);
+    };
+  }, []);
+
+  /** 편집 중 발생하는 변경(textChange, layoutMove, layoutResize, layoutAdd, layoutRemove)을
+   *  EditManager 이벤트로 감지하여 documentData state를 동기화한다. */
+  React.useEffect(() => {
+    const manager = editManager.current;
+    manager.addEventListener('textChange', syncDocumentDataFromElement);
+    manager.addEventListener('layoutMove', syncDocumentDataFromElement);
+    manager.addEventListener('layoutResize', syncDocumentDataFromElement);
+    manager.addEventListener('layoutAdd', syncDocumentDataFromElement);
+    manager.addEventListener('layoutRemove', syncDocumentDataFromElement);
+    return () => {
+      manager.removeEventListener('textChange', syncDocumentDataFromElement);
+      manager.removeEventListener('layoutMove', syncDocumentDataFromElement);
+      manager.removeEventListener('layoutResize', syncDocumentDataFromElement);
+      manager.removeEventListener('layoutAdd', syncDocumentDataFromElement);
+      manager.removeEventListener('layoutRemove', syncDocumentDataFromElement);
+    };
+  }, [syncDocumentDataFromElement]);
 
   React.useEffect(() => {
     const colorRegistry = ColorRegistry.getInstance();
@@ -433,6 +491,15 @@ export function LayoutEditor({
       setColumnSetting(column);
       setTextStyle(text);
       setParagraphStyle(paragraph);
+
+      const element = layoutDocRef.current;
+      if (element) {
+        element.columns = column.columnWidths.length > 0 ? column.columnWidths : column.columnCount;
+        element.gap = column.gap;
+        element.paragraphStyle = { ...paragraph } as ParagraphStyle;
+        element.textStyle = { ...text } as TextStyle;
+      }
+
       let next = applyColumnSetting(documentData, column);
       next = applyTextStyle(next, text);
       next = applyParagraphStyle(next, paragraph);
@@ -563,7 +630,7 @@ export function LayoutEditor({
                 }}
               >
                 <LayoutProvider>
-                  <LayoutDocument data={documentData} />
+                  <LayoutDocument ref={layoutDocRef} />
                 </LayoutProvider>
               </div>
             </div>
