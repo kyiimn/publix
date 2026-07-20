@@ -91,6 +91,12 @@ Load only the relevant section anchor:
 | CLI structure        | package `ARCHITECTURE.md`                |
 | layout-element (vanilla JS) | `packages/layout-element/docs/API.md` |
 | layout-element (React)      | `packages/layout-element/docs/REACT_COMPONENT.md` |
+| Paragraph text rendering     | `packages/layout-element/docs/TEXT_ENGINE.md` |
+| Font & color management     | `packages/layout-element/docs/RESOURCE.md` |
+| Text editing mode           | `packages/layout-element/docs/EDITING_TEXT.md` |
+| Layout editing mode         | `packages/layout-element/docs/EDITING_LAYOUT.md` |
+| Insert mode                 | `packages/layout-element/docs/EDITING_INSERT.md` |
+| EditManager events          | `packages/layout-element/docs/EDITING_EVENTS.md` |
 | Imaging (clip path, mask, color) | `packages/imaging/src/` |
 | DB schema            | `prisma/schema.prisma`                   |
 | Env vars             | `.env.example`                           |
