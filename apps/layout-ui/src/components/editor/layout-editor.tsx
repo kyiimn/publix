@@ -531,7 +531,7 @@ export function LayoutEditor({
                       variant="ghost"
                       size="icon"
                       onClick={() => setToolbarMode(item.mode)}
-                      className={cn('size-8', toolbarMode === item.mode && 'bg-accent text-accent-foreground')}
+                      className={cn('size-8', toolbarMode === item.mode && 'bg-primary/15 text-primary')}
                       aria-label={item.label}
                       aria-pressed={toolbarMode === item.mode}
                     >
@@ -569,13 +569,13 @@ export function LayoutEditor({
             </div>
           </div>
 
-          <div className="absolute right-6 bottom-6 flex items-center gap-1.5 rounded-md border bg-background/95 px-2 py-1 shadow-sm backdrop-blur-sm">
-            <ButtonGroup>
+          <div className="absolute right-6 bottom-6 flex items-center gap-1.5 rounded-lg border bg-background/95 pr-4 shadow-sm backdrop-blur-sm">
+            <ButtonGroup className="border-0">
               <Button
                 type="button"
                 variant="ghost"
                 size="icon"
-                className={cn('size-7', zoomMode === 'auto' && 'bg-accent text-accent-foreground hover:bg-accent/80')}
+                className={cn('size-7', zoomMode === 'auto' && 'bg-primary/15 text-primary hover:bg-primary/20')}
                 onClick={() => { setZoomMode('auto'); setCustomZoom(Math.round(autoFitScale * 100)); }}
                 aria-label="화면 맞춤"
               >
@@ -585,7 +585,7 @@ export function LayoutEditor({
                 type="button"
                 variant="ghost"
                 size="icon"
-                className={cn('size-7', zoomMode === 'width' && 'bg-accent text-accent-foreground hover:bg-accent/80')}
+                className={cn('size-7', zoomMode === 'width' && 'bg-primary/15 text-primary hover:bg-primary/20')}
                 onClick={() => { setZoomMode('width'); setCustomZoom(Math.round(widthFitScale * 100)); }}
                 aria-label="너비 맞춤"
               >
@@ -595,7 +595,7 @@ export function LayoutEditor({
                 type="button"
                 variant="ghost"
                 size="icon"
-                className={cn('size-7', zoomMode === 'custom' && 'bg-accent text-accent-foreground hover:bg-accent/80')}
+                className={cn('size-7', zoomMode === 'custom' && 'bg-primary/15 text-primary hover:bg-primary/20')}
                 onClick={() => { setZoomMode('custom'); setCustomZoom(100); }}
                 aria-label="100%"
               >
