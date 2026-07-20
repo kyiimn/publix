@@ -21,7 +21,7 @@ import {
 import { LayoutDocument, LayoutProvider, genUUID, EditManager } from 'layout-element/react';
 import type { DocumentData } from 'layout-element/react';
 import type { BoxData, BoxRole } from 'layout-element/react';
-import type { InsertMode } from 'layout-element/react';
+import type { InsertMode, EditManagerEvent, LayoutBoxElement } from 'layout-element/react';
 import type { TextStyle, ParagraphStyle } from 'layout-element/react';
 import { ColorRegistry, FontLoader } from 'layout-element';
 import { DocumentSettingDialog } from '@/components/editor/document-setting-dialog';
@@ -42,9 +42,74 @@ const PROTECTED_ROLES: ReadonlySet<BoxRole> = new Set(['ad', 'header']);
 
 type LayoutEditorRole = 'layout' | 'template' | 'header' | 'ad';
 
-type EditorMode = 'normal' | 'layout' | 'text';
+/**
+ * 툴바 모드 — 모든 툴바 버튼은 라디오 그룹처럼 하나만 활성화된다.
+ *
+ * - `'select'` — 선택 모드 (insertMode=null, textEditMode=false, layoutEditMode=false)
+ * - `'layout-edit'` — 레이아웃 편집 모드 (layoutEditMode=true)
+ * - `'text-edit'` — 텍스트 편집 모드 (textEditMode=true)
+ * - `'draw-box'` — 박스 영역 그리기 (insertMode={type:'box', position:'static'})
+ * - `'draw-title'` — 제목 영역 그리기 (insertMode={type:'text', position:'static'})
+ * - `'draw-body'` — 본문 영역 그리기 (insertMode={type:'paragraph', position:'static'})
+ * - `'draw-image'` — 이미지 영역 그리기 (insertMode={type:'image', position:'static'})
+ */
+type ToolbarMode =
+  | 'select'
+  | 'layout-edit'
+  | 'text-edit'
+  | 'draw-box'
+  | 'draw-title'
+  | 'draw-body'
+  | 'draw-image';
 
-type DrawTool = 'box' | 'title' | 'body' | 'image' | null;
+/** 툴바 버튼 정의 — 순서대로 렌더링된다. */
+const TOOLBAR_ITEMS: ReadonlyArray<{
+  readonly mode: ToolbarMode;
+  readonly label: string;
+  readonly Icon: React.ComponentType<{ className?: string }>;
+  readonly separatorAfter?: boolean;
+}> = [
+  { mode: 'select', label: '선택 모드', Icon: MousePointer2 },
+  { mode: 'layout-edit', label: '레이아웃 편집 모드', Icon: PencilRuler },
+  { mode: 'text-edit', label: '텍스트 편집 모드', Icon: PencilLine },
+  { mode: 'draw-box', label: '박스 영역 그리기', Icon: VectorSquare, separatorAfter: true },
+  { mode: 'draw-title', label: '제목 영역 그리기', Icon: WholeWord },
+  { mode: 'draw-body', label: '본문 영역 그리기', Icon: SquarePilcrow },
+  { mode: 'draw-image', label: '이미지 영역 그리기', Icon: ImagePlus },
+] as const;
+
+/**
+ * ToolbarMode → EditManager 상태 매핑.
+ * @param mode - 현재 툴바 모드
+ * @param ctrlPressed - Ctrl 키 누름 여부 (insert position: absolute vs static)
+ * @returns EditManager에 적용할 insertMode, layoutEditMode, textEditMode
+ */
+const resolveEditState = (
+  mode: ToolbarMode,
+  ctrlPressed: boolean,
+): {
+  insertMode: InsertMode | null;
+  layoutEditMode: boolean;
+  textEditMode: boolean;
+} => {
+  const position = ctrlPressed ? 'absolute' as const : 'static' as const;
+  switch (mode) {
+    case 'select':
+      return { insertMode: null, layoutEditMode: false, textEditMode: false };
+    case 'layout-edit':
+      return { insertMode: null, layoutEditMode: true, textEditMode: false };
+    case 'text-edit':
+      return { insertMode: null, layoutEditMode: false, textEditMode: true };
+    case 'draw-box':
+      return { insertMode: { type: 'box', position }, layoutEditMode: false, textEditMode: false };
+    case 'draw-title':
+      return { insertMode: { type: 'text', position }, layoutEditMode: false, textEditMode: false };
+    case 'draw-body':
+      return { insertMode: { type: 'paragraph', position }, layoutEditMode: false, textEditMode: false };
+    case 'draw-image':
+      return { insertMode: { type: 'image', position }, layoutEditMode: false, textEditMode: false };
+  }
+};
 
 const isBoxData = (child: BoxData[] | unknown): child is BoxData[] =>
   Array.isArray(child);
@@ -207,15 +272,16 @@ export function LayoutEditor({
 
   const editManager = React.useRef(EditManager.getInstance());
 
-  const [editorMode, setEditorMode] = React.useState<EditorMode>('normal');
-  const [drawTool, setDrawTool] = React.useState<DrawTool>(null);
+  const [toolbarMode, setToolbarMode] = React.useState<ToolbarMode>('select');
   const [ctrlPressed, setCtrlPressed] = React.useState(false);
 
   React.useEffect(() => {
+    const { insertMode, layoutEditMode, textEditMode } = resolveEditState(toolbarMode, ctrlPressed);
     const manager = editManager.current;
-    manager.layoutEditMode = editorMode === 'layout';
-    manager.textEditMode = editorMode === 'text';
-  }, [editorMode]);
+    manager.layoutEditMode = layoutEditMode;
+    manager.textEditMode = textEditMode;
+    manager.insertMode = insertMode;
+  }, [toolbarMode, ctrlPressed]);
 
   /**
    * 텍스트 편집 모드 활성 시 role/id 필터가 비어있으면 모든 paragraph가
@@ -256,19 +322,23 @@ export function LayoutEditor({
 
   React.useEffect(() => {
     const manager = editManager.current;
-    if (!drawTool) {
-      manager.insertMode = null;
-      return;
-    }
-    const drawToolToInsertType: Record<Exclude<DrawTool, null>, InsertMode['type']> = {
-      box: 'box',
-      title: 'text',
-      body: 'paragraph',
-      image: 'image',
+    const handleInsert = (event: EditManagerEvent): void => {
+      if (event.canceled) return;
+      const element = event.element as LayoutBoxElement | undefined;
+      if (!element) return;
+      setToolbarMode('layout-edit');
+      manager.selectLayout(element);
     };
-    const position = ctrlPressed ? 'absolute' : 'static';
-    manager.insertMode = { type: drawToolToInsertType[drawTool], position };
-  }, [drawTool, ctrlPressed]);
+    const handleInsertCancel = (): void => {
+      setToolbarMode('select');
+    };
+    manager.addEventListener('insert', handleInsert);
+    manager.addEventListener('insertCancel', handleInsertCancel);
+    return () => {
+      manager.removeEventListener('insert', handleInsert);
+      manager.removeEventListener('insertCancel', handleInsertCancel);
+    };
+  }, []);
 
   React.useEffect(() => {
     const colorRegistry = ColorRegistry.getInstance();
@@ -388,9 +458,7 @@ export function LayoutEditor({
     <div
       data-layout-editor-root
       data-role={role}
-      data-layout-edit-mode={editorMode === 'layout'}
-      data-text-edit-mode={editorMode === 'text'}
-      data-draw-tool={drawTool}
+      data-toolbar-mode={toolbarMode}
       className={cn('flex-1 flex flex-col min-h-0 rounded-lg border overflow-hidden', className)}
     >
       <div className="flex items-center gap-2 border-b bg-background/95 px-3 py-1.5 backdrop-blur-sm">
@@ -438,152 +506,30 @@ export function LayoutEditor({
 
       <div className="flex-1 flex min-h-0">
         <div className="flex w-11 shrink-0 flex-col items-center gap-1 border-r bg-background/95 py-2 backdrop-blur-sm">
-          <Tooltip>
-            <TooltipTrigger
-              render={(props) => (
-                <Button
-                  {...props}
-                  type="button"
-                  variant="ghost"
-                  size="icon"
-                  onClick={() => setEditorMode('normal')}
-                  className={cn('size-8', editorMode === 'normal' && 'bg-accent text-accent-foreground')}
-                  aria-label="노멀 모드"
-                  aria-pressed={editorMode === 'normal'}
-                >
-                  <MousePointer2 className="size-4" />
-                </Button>
-              )}
-            />
-            <TooltipContent side="right">노멀 모드</TooltipContent>
-          </Tooltip>
-          <Tooltip>
-            <TooltipTrigger
-              render={(props) => (
-                <Button
-                  {...props}
-                  type="button"
-                  variant="ghost"
-                  size="icon"
-                  onClick={() => {
-                    setEditorMode('layout');
-                    if (drawTool !== null) setDrawTool(null);
-                  }}
-                  className={cn('size-8', editorMode === 'layout' && 'bg-accent text-accent-foreground')}
-                  aria-label="레이아웃 편집 모드"
-                  aria-pressed={editorMode === 'layout'}
-                >
-                  <PencilRuler className="size-4" />
-                </Button>
-              )}
-            />
-            <TooltipContent side="right">레이아웃 편집 모드</TooltipContent>
-          </Tooltip>
-          <Tooltip>
-            <TooltipTrigger
-              render={(props) => (
-                <Button
-                  {...props}
-                  type="button"
-                  variant="ghost"
-                  size="icon"
-                  onClick={() => {
-                    setEditorMode('text');
-                    setDrawTool(null);
-                  }}
-                  className={cn('size-8', editorMode === 'text' && 'bg-accent text-accent-foreground')}
-                  aria-label="텍스트 편집 모드"
-                  aria-pressed={editorMode === 'text'}
-                >
-                  <PencilLine className="size-4" />
-                </Button>
-              )}
-            />
-            <TooltipContent side="right">텍스트 편집 모드</TooltipContent>
-          </Tooltip>
-
-          <Separator className="my-1 w-6" />
-
-          <Tooltip>
-            <TooltipTrigger
-              render={(props) => (
-                <Button
-                  {...props}
-                  type="button"
-                  variant="ghost"
-                  size="icon"
-                  disabled={editorMode !== 'layout'}
-                  onClick={() => setDrawTool((prev) => (prev === 'box' ? null : 'box'))}
-                  className={cn('size-8', drawTool === 'box' && 'bg-accent text-accent-foreground')}
-                  aria-label="박스 영역 그리기"
-                  aria-pressed={drawTool === 'box'}
-                >
-                  <VectorSquare className="size-4" />
-                </Button>
-              )}
-            />
-            <TooltipContent side="right">박스 영역 그리기</TooltipContent>
-          </Tooltip>
-          <Tooltip>
-            <TooltipTrigger
-              render={(props) => (
-                <Button
-                  {...props}
-                  type="button"
-                  variant="ghost"
-                  size="icon"
-                  disabled={editorMode !== 'layout'}
-                  onClick={() => setDrawTool((prev) => (prev === 'title' ? null : 'title'))}
-                  className={cn('size-8', drawTool === 'title' && 'bg-accent text-accent-foreground')}
-                  aria-label="제목 영역 그리기"
-                  aria-pressed={drawTool === 'title'}
-                >
-                  <WholeWord className="size-4" />
-                </Button>
-              )}
-            />
-            <TooltipContent side="right">제목 영역 그리기</TooltipContent>
-          </Tooltip>
-          <Tooltip>
-            <TooltipTrigger
-              render={(props) => (
-                <Button
-                  {...props}
-                  type="button"
-                  variant="ghost"
-                  size="icon"
-                  disabled={editorMode !== 'layout'}
-                  onClick={() => setDrawTool((prev) => (prev === 'body' ? null : 'body'))}
-                  className={cn('size-8', drawTool === 'body' && 'bg-accent text-accent-foreground')}
-                  aria-label="본문 영역 그리기"
-                  aria-pressed={drawTool === 'body'}
-                >
-                  <SquarePilcrow className="size-4" />
-                </Button>
-              )}
-            />
-            <TooltipContent side="right">본문 영역 그리기</TooltipContent>
-          </Tooltip>
-          <Tooltip>
-            <TooltipTrigger
-              render={(props) => (
-                <Button
-                  {...props}
-                  type="button"
-                  variant="ghost"
-                  size="icon"
-                  disabled={editorMode !== 'layout'}
-                  onClick={() => setDrawTool((prev) => (prev === 'image' ? null : 'image'))}
-                  className={cn('size-8', drawTool === 'image' && 'bg-accent text-accent-foreground')}
-                  aria-label="이미지 영역 그리기"
-                  aria-pressed={drawTool === 'image'}
-                >
-                  <ImagePlus className="size-4" />
-                </Button>
-              )}
-            />
-            <TooltipContent side="right">이미지 영역 그리기</TooltipContent>
-          </Tooltip>
+          {TOOLBAR_ITEMS.map((item, index) => (
+            <React.Fragment key={item.mode}>
+              {item.separatorAfter && index > 0 ? <Separator className="my-1 w-6" /> : null}
+              <Tooltip>
+                <TooltipTrigger
+                  render={(props) => (
+                    <Button
+                      {...props}
+                      type="button"
+                      variant="ghost"
+                      size="icon"
+                      onClick={() => setToolbarMode(item.mode)}
+                      className={cn('size-8', toolbarMode === item.mode && 'bg-accent text-accent-foreground')}
+                      aria-label={item.label}
+                      aria-pressed={toolbarMode === item.mode}
+                    >
+                      <item.Icon className="size-4" />
+                    </Button>
+                  )}
+                />
+                <TooltipContent side="right">{item.label}</TooltipContent>
+              </Tooltip>
+            </React.Fragment>
+          ))}
         </div>
         <div ref={previewRef} className="relative flex-1 min-w-0 min-h-0 bg-muted/90">
           <div className="h-full overflow-auto p-4">
