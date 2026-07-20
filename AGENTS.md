@@ -59,6 +59,8 @@ Type-check and test: run autonomously after implementation. Build/deploy: requir
 
 **Require approval:** `pnpm add/remove`, `git push`, branch/PR creation, file/directory deletion, full build/deploy.
 
+**Require approval for `packages/layout-element/`:** Any modification to the `layout-element` package — code changes, type changes, API changes, documentation updates — requires explicit user approval. This package is a shared layout engine used across multiple apps and its stability is critical. Only modify it when the user explicitly requests it or approves a proposed change.
+
 ---
 
 ## GIT CONVENTIONS
