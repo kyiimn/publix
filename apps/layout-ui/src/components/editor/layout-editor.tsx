@@ -382,8 +382,12 @@ export function LayoutEditor({
         manager.focusParagraph(element.items[0] as LayoutParagraphElement);
       } else {
         setToolbarMode('layout-edit');
-        manager.selectLayout(element);
       }
+      // insert 이벤트 디스패치 중(_dispatching=true)에는 selectLayout → layoutSelectionChange가
+      // 무시되므로, 디스패치가 끝난 뒤 실행되도록 마이크로태스크로 지연시킨다.
+      queueMicrotask(() => {
+        manager.selectLayout(element);
+      });
     };
     const handleInsertCancel = (): void => {
       setToolbarMode('select');
