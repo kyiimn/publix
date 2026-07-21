@@ -377,8 +377,14 @@ export function LayoutEditor({
       if (event.canceled) return;
       const element = event.element as LayoutBoxElement | undefined;
       if (!element) return;
-      setToolbarMode('layout-edit');
-      manager.selectLayout(element);
+
+      if (element.contentType === 'paragraph') {
+        setToolbarMode('text-edit');
+        manager.focusParagraph(element.items[0] as LayoutParagraphElement);
+      } else {
+        setToolbarMode('layout-edit');
+        manager.selectLayout(element);
+      }
     };
     const handleInsertCancel = (): void => {
       setToolbarMode('select');
