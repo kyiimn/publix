@@ -74,6 +74,11 @@ function nullableUnitChange(handler: (value: number | null) => void): React.Chan
   };
 }
 
+const preventFocus = (e: React.MouseEvent): void => {
+  e.preventDefault();
+  e.stopPropagation();
+};
+
 type PartialTextStyle = Partial<TextStyle>;
 type PartialParagraphStyle = Partial<ParagraphStyle>;
 
@@ -249,6 +254,7 @@ export function TextStylePopover({
         render={
           <button
             type="button"
+            onMouseDown={preventFocus}
             className="inline-flex items-center gap-1 rounded-md px-2.5 py-1.5 text-sm font-medium transition-colors hover:bg-accent hover:text-accent-foreground data-[popup-open]:bg-accent data-[popup-open]:text-accent-foreground"
             aria-label="글자 스타일"
           />
@@ -269,7 +275,7 @@ export function TextStylePopover({
               value={fontFamily ?? NULL_VALUE}
               onValueChange={(value) => handleFontFamilyChange(value === NULL_VALUE ? null : (value ?? null))}
             >
-              <SelectTrigger className="flex-1">
+              <SelectTrigger className="flex-1" onMouseDown={preventFocus}>
                 <SelectValue>
                   {fontFamily ?? '선택안함'}
                 </SelectValue>
@@ -293,7 +299,7 @@ export function TextStylePopover({
               value={fontWeight !== null ? String(fontWeight) : NULL_VALUE}
               onValueChange={(value) => handleFontWeightChange(value === NULL_VALUE ? null : Number(value))}
             >
-              <SelectTrigger className="flex-1">
+              <SelectTrigger className="flex-1" onMouseDown={preventFocus}>
                 <SelectValue>
                   {fontWeight !== null
                     ? (FONT_WEIGHT_OPTIONS.find((o) => o.value === String(fontWeight))?.label ?? '400 (Regular)')
@@ -379,6 +385,7 @@ export function TextStylePopover({
             <Button
               className="py-4 border-0"
               type="button"
+              onMouseDown={preventFocus}
               disabled={textStyleDisabled}
               variant={fontStyle === null ? 'secondary' : fontStyle === 'italic' ? 'default' : 'outline'}
               size="sm"
@@ -400,6 +407,7 @@ export function TextStylePopover({
                 key={opt.value}
                 className="py-4 border-0"
                 type="button"
+                onMouseDown={preventFocus}
                 disabled={paragraphStyleDisabled}
                 variant={textAlign === null ? 'secondary' : textAlign === opt.value ? 'default' : 'outline'}
                 size="sm"
@@ -414,6 +422,7 @@ export function TextStylePopover({
                 key={opt.value}
                 className="py-4 border-0"
                 type="button"
+                onMouseDown={preventFocus}
                 disabled={paragraphStyleDisabled}
                 variant={verticalAlign === null ? 'secondary' : verticalAlign === opt.value ? 'default' : 'outline'}
                 size="sm"
@@ -433,7 +442,7 @@ export function TextStylePopover({
               value={color ?? NULL_VALUE}
               onValueChange={(value) => handleColorChange(value === NULL_VALUE ? null : (value ?? null))}
             >
-              <SelectTrigger className="flex-1">
+              <SelectTrigger className="flex-1" onMouseDown={preventFocus}>
                 <SelectValue>
                   {color ?? '선택안함'}
                 </SelectValue>
