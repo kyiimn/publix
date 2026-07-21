@@ -21,7 +21,7 @@ import {
 import { LayoutDocument, LayoutProvider, genUUID, EditManager } from 'layout-element/react';
 import { LayoutDocumentElement } from 'layout-element';
 import type { LayoutParagraphElement } from 'layout-element';
-import type { DocumentData } from 'layout-element/react';
+import type { DocumentData, InheritStyle } from 'layout-element/react';
 import type { BoxData, BoxRole } from 'layout-element/react';
 import type { InsertMode, EditManagerEvent, LayoutBoxElement, LayoutEditModeInput } from 'layout-element/react';
 import type { TextStyle, ParagraphStyle } from 'layout-element/react';
@@ -218,20 +218,19 @@ const extractParagraphStyleSetting = (data: DocumentData | null): ParagraphStyle
   ...(data?.paragraphStyle ?? {}),
 });
 
-const applyColumnSetting = (data: DocumentData, setting: ColumnSetting): DocumentData => {
-  const columns = setting.columnWidths.length > 0 ? setting.columnWidths : setting.columnCount;
-  return { ...data, columns, gap: setting.gap };
+const mergeTextStyle = (paragraph: LayoutParagraphElement) => {
+  const filtered: TextStyle = Object.fromEntries(
+    Object.entries(paragraph.textStyle).filter(([_, value]) => value !== undefined)
+  );
+  return Object.assign({ ...paragraph.inheritStyle || {} }, filtered);
 };
 
-const applyTextStyle = (data: DocumentData, style: TextStyleSetting): DocumentData => ({
-  ...data,
-  textStyle: { ...style } as TextStyle,
-});
-
-const applyParagraphStyle = (data: DocumentData, style: ParagraphStyleSetting): DocumentData => ({
-  ...data,
-  paragraphStyle: { ...style } as ParagraphStyle,
-});
+const mergeParagraphStyle = (paragraph: LayoutParagraphElement) => {
+  const filtered: ParagraphStyle = Object.fromEntries(
+    Object.entries(paragraph.paragraphStyle).filter(([_, value]) => value !== undefined)
+  );
+  return Object.assign({ ...paragraph.inheritStyle || {} }, filtered);
+};
 
 type ZoomMode = 'auto' | 'width' | 'custom';
 
@@ -408,12 +407,15 @@ export function LayoutEditor({
         setSelectionTextStyle(undefined);
         setSelectionParagraphStyle(undefined);
       } else {
-        const selectionTextStyle: TextStyle = { ...paragraphLayouts[0]?.inheritStyle, ...paragraphLayouts[0]!.textStyle };
-        const selectionParagraphStyle: ParagraphStyle = { ...paragraphLayouts[0]?.inheritStyle, ...paragraphLayouts[0]!.paragraphStyle };
+        Object.fromEntries(
+          Object.entries(paragraphLayouts[0]!.textStyle).filter(([_, value]) => value !== undefined)
+        );
+        const selectionTextStyle: TextStyle = mergeTextStyle(paragraphLayouts[0]!);
+        const selectionParagraphStyle: ParagraphStyle = mergeParagraphStyle(paragraphLayouts[0]!);
 
         for (let i = 1; i < paragraphLayouts.length; i++) {
-          const layoutTextStyle = { ...paragraphLayouts[i]?.inheritStyle, ...paragraphLayouts[i]!.textStyle };
-          const layoutParagraphStyle = { ...paragraphLayouts[i]?.inheritStyle, ...paragraphLayouts[i]!.paragraphStyle };
+          const layoutTextStyle = mergeTextStyle(paragraphLayouts[i]!);
+          const layoutParagraphStyle = mergeParagraphStyle(paragraphLayouts[i]!);
 
           if (selectionTextStyle.color !== layoutTextStyle.color) delete selectionTextStyle.color;
           if (selectionTextStyle.fontFamily !== layoutTextStyle.fontFamily) delete selectionTextStyle.fontFamily;
@@ -538,23 +540,16 @@ export function LayoutEditor({
       setParagraphStyle(paragraph);
 
       const element = layoutDocRef.current;
-      if (element) {
-        element.columns = column.columnWidths.length > 0 ? column.columnWidths : column.columnCount;
-        element.gap = column.gap;
-        element.paragraphStyle = { ...paragraph } as ParagraphStyle;
-        element.textStyle = { ...text } as TextStyle;
-      }
+      if (!element) return;
+      element.columns = column.columnWidths.length > 0 ? column.columnWidths : column.columnCount;
+      element.gap = column.gap;
+      element.paragraphStyle = { ...paragraph } as ParagraphStyle;
+      element.textStyle = { ...text } as TextStyle;
 
-      let next = applyColumnSetting(documentData, column);
-      next = applyTextStyle(next, text);
-      next = applyParagraphStyle(next, paragraph);
-      setDocumentData(next);
-      const emitted: DocumentData = Array.isArray(next.children)
-        ? { ...next, children: stripLocksDeep(next.children) }
-        : next;
-      onDocumentDataChange(emitted);
+      setDocumentData(element.data);
+      onDocumentDataChange(element.data);
     },
-    [documentData, onDocumentDataChange],
+    [onDocumentDataChange],
   );
 
   const handlePopoverTextStyleChange = React.useCallback(
@@ -564,11 +559,16 @@ export function LayoutEditor({
       else {
         for (let i = 0; i < paragraphLayouts.length; i++) {
           const newTextStyle = { ...paragraphLayouts[i]!.textStyle };
+          const inheritStyle: any = paragraphLayouts[i]!.inheritStyle || {};
           const pKey = Object.keys(partial);
           for (let j = 0; j < pKey.length; j++) {
             const key = pKey[j] as keyof TextStyle;
             if (partial[key] === undefined) continue;
-            newTextStyle[key] = partial[key] as any;
+            if (inheritStyle[key] === partial[key]) {
+              delete newTextStyle[key];
+            } else {
+              newTextStyle[key] = partial[key] as any;
+            }
           }
           paragraphLayouts[i]!.textStyle = newTextStyle;
         }
@@ -584,11 +584,16 @@ export function LayoutEditor({
       else {
         for (let i = 0; i < paragraphLayouts.length; i++) {
           const newParagraphStyle = { ...paragraphLayouts[i]!.paragraphStyle };
+          const inheritStyle: any = paragraphLayouts[i]!.inheritStyle || {};
           const pKey = Object.keys(partial);
           for (let j = 0; j < pKey.length; j++) {
             const key = pKey[j] as keyof ParagraphStyle;
             if (partial[key] === undefined) continue;
-            newParagraphStyle[key] = partial[key] as any;
+            if (inheritStyle[key] === partial[key]) {
+              delete newParagraphStyle[key];
+            } else {
+              newParagraphStyle[key] = partial[key] as any;
+            }
           }
           paragraphLayouts[i]!.paragraphStyle = newParagraphStyle;
         }

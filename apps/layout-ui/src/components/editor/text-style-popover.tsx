@@ -36,7 +36,7 @@ import {
 type FontOption = { name: string };
 type ColorOption = { name: string; cyan: number; magenta: number; yellow: number; black: number };
 
-const INHERIT_VALUE = '__inherit__';
+const NULL_VALUE = '__null__';
 
 const FONT_WEIGHT_OPTIONS = [
   { value: '100', label: '100 (Thin)' },
@@ -266,14 +266,16 @@ export function TextStylePopover({
             <Title fontSize="small" className="shrink-0 text-muted-foreground" />
             <Select
               disabled={textStyleDisabled}
-              value={fontFamily ?? INHERIT_VALUE}
-              onValueChange={(value) => handleFontFamilyChange(value === INHERIT_VALUE ? null : (value ?? null))}
+              value={fontFamily ?? NULL_VALUE}
+              onValueChange={(value) => handleFontFamilyChange(value === NULL_VALUE ? null : (value ?? null))}
             >
               <SelectTrigger className="flex-1">
-                <SelectValue placeholder="폰트 선택" />
+                <SelectValue>
+                  {fontFamily ?? '선택안함'}
+                </SelectValue>
               </SelectTrigger>
               <SelectContent>
-                <SelectItem value={INHERIT_VALUE}>상속</SelectItem>
+                <SelectItem value={NULL_VALUE}>선택안함</SelectItem>
                 {fontOptions.map((opt) => (
                   <SelectItem key={opt.name} value={opt.name}>
                     {opt.name}
@@ -288,18 +290,18 @@ export function TextStylePopover({
             <FormatBold fontSize="small" className="shrink-0 text-muted-foreground" />
             <Select
               disabled={textStyleDisabled}
-              value={fontWeight !== null ? String(fontWeight) : INHERIT_VALUE}
-              onValueChange={(value) => handleFontWeightChange(value === INHERIT_VALUE ? null : Number(value))}
+              value={fontWeight !== null ? String(fontWeight) : NULL_VALUE}
+              onValueChange={(value) => handleFontWeightChange(value === NULL_VALUE ? null : Number(value))}
             >
               <SelectTrigger className="flex-1">
                 <SelectValue>
                   {fontWeight !== null
                     ? (FONT_WEIGHT_OPTIONS.find((o) => o.value === String(fontWeight))?.label ?? '400 (Regular)')
-                    : '상속'}
+                    : '선택안함'}
                 </SelectValue>
               </SelectTrigger>
               <SelectContent>
-                <SelectItem value={INHERIT_VALUE}>상속</SelectItem>
+                <SelectItem value={NULL_VALUE}>선택안함</SelectItem>
                 {FONT_WEIGHT_OPTIONS.map((option) => (
                   <SelectItem key={option.value} value={option.value}>
                     {option.label}
@@ -389,7 +391,7 @@ export function TextStylePopover({
                   handleFontStyleChange(null);
                 }
               }}
-              aria-label={fontStyle === null ? '이탤릭 (상속)' : fontStyle === 'normal' ? '보통' : '이탤릭'}
+              aria-label={fontStyle === null ? '이탤릭 (선택안함)' : fontStyle === 'normal' ? '보통' : '이탤릭'}
             >
               <FormatItalic fontSize="small" />
             </Button>
@@ -428,14 +430,16 @@ export function TextStylePopover({
             <Palette fontSize="small" className="shrink-0 text-muted-foreground" />
             <Select
               disabled={textStyleDisabled}
-              value={color ?? INHERIT_VALUE}
-              onValueChange={(value) => handleColorChange(value === INHERIT_VALUE ? null : (value ?? null))}
+              value={color ?? NULL_VALUE}
+              onValueChange={(value) => handleColorChange(value === NULL_VALUE ? null : (value ?? null))}
             >
               <SelectTrigger className="flex-1">
-                <SelectValue placeholder="색상 선택" />
+                <SelectValue>
+                  {color ?? '선택안함'}
+                </SelectValue>
               </SelectTrigger>
               <SelectContent>
-                <SelectItem value={INHERIT_VALUE}>상속</SelectItem>
+                <SelectItem value={NULL_VALUE}>선택안함</SelectItem>
                 {colorOptions.map((opt) => (
                   <SelectItem key={opt.name} value={opt.name}>
                     <span className="flex items-center gap-2">

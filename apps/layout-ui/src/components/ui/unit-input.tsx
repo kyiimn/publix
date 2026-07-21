@@ -131,7 +131,6 @@ function UnitInput({
         max={max}
         step={step}
         disabled={disabled}
-        placeholder="상속"
         className={cn('text-center [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none', isNull && 'text-muted-foreground')}
       />
       {unit !== '' && (
