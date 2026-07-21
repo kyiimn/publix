@@ -94,8 +94,20 @@ function UnitInput({
     onChange({ target: { value: String(next) } } as React.ChangeEvent<HTMLInputElement>);
   }, [value, isNull, step, clamp, onChange]);
 
+  const handleWheel = React.useCallback(
+    (e: React.WheelEvent<HTMLDivElement>) => {
+      if (disabled) return;
+      e.preventDefault();
+      const current = isNull ? 0 : value;
+      const delta = e.deltaY < 0 ? step : -step;
+      const next = clamp(Math.round((current + delta) * 1000) / 1000);
+      onChange({ target: { value: String(next) } } as React.ChangeEvent<HTMLInputElement>);
+    },
+    [disabled, isNull, value, step, clamp, onChange],
+  );
+
   return (
-    <InputGroup className={cn(showStepButtons ? '' : 'h-8', 'rounded-lg', className)}>
+    <InputGroup className={cn(showStepButtons ? '' : 'h-8', 'rounded-lg', className)} onWheel={handleWheel}>
       {showStepButtons && (
         <InputGroupAddon>
           <InputGroupButton
