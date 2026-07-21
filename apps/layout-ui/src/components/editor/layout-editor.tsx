@@ -20,6 +20,7 @@ import {
 } from 'lucide-react';
 import { LayoutDocument, LayoutProvider, genUUID, EditManager } from 'layout-element/react';
 import { LayoutDocumentElement } from 'layout-element';
+import type { LayoutParagraphElement } from 'layout-element';
 import type { DocumentData } from 'layout-element/react';
 import type { BoxData, BoxRole } from 'layout-element/react';
 import type { InsertMode, EditManagerEvent, LayoutBoxElement, LayoutEditModeInput } from 'layout-element/react';
@@ -292,6 +293,13 @@ export function LayoutEditor({
   const [ctrlPressed, setCtrlPressed] = React.useState(false);
   const [selectedLayouts, setSelectedLayouts] = React.useState<readonly LayoutBoxElement[]>([]);
 
+  /**
+   * EditManager.currentStyle 기반으로 Popover에 전달할 선택 스타일.
+   * 텍스트 편집 포커스가 없으면 null → undefined로 변환하여 Popover 비활성화.
+   */
+  const [selectionTextStyle, setSelectionTextStyle] = React.useState<Partial<TextStyle> | undefined>(undefined);
+  const [selectionParagraphStyle, setSelectionParagraphStyle] = React.useState<Partial<ParagraphStyle> | undefined>(undefined);
+
   /** initialDocumentData가 변경되면 ref를 통해 재주입한다. */
   React.useEffect(() => {
     const element = layoutDocRef.current;
@@ -386,7 +394,37 @@ export function LayoutEditor({
   React.useEffect(() => {
     const manager = editManager.current;
     const handleLayoutSelectionChange = (event: EditManagerEvent): void => {
-      setSelectedLayouts(event.selectedLayouts ?? []);
+      const layouts = event.selectedLayouts ?? [];
+      setSelectedLayouts(layouts);
+
+      const paragraphLayouts = layouts.filter((l) => l.contentType === 'paragraph').map(l => l.items[0]) as LayoutParagraphElement[];
+      if (paragraphLayouts.length < 1) {
+        setSelectionTextStyle(undefined);
+        setSelectionParagraphStyle(undefined);
+      } else {
+        const selectionTextStyle: TextStyle = { ...paragraphLayouts[0]?.inheritStyle, ...paragraphLayouts[0]!.textStyle };
+        const selectionParagraphStyle: ParagraphStyle = { ...paragraphLayouts[0]?.inheritStyle, ...paragraphLayouts[0]!.paragraphStyle };
+
+        for (let i = 1; i < paragraphLayouts.length; i++) {
+          const layoutTextStyle = { ...paragraphLayouts[i]?.inheritStyle, ...paragraphLayouts[i]!.textStyle };
+          const layoutParagraphStyle = { ...paragraphLayouts[i]?.inheritStyle, ...paragraphLayouts[i]!.paragraphStyle };
+
+          if (selectionTextStyle.color !== layoutTextStyle.color) delete selectionTextStyle.color;
+          if (selectionTextStyle.fontFamily !== layoutTextStyle.fontFamily) delete selectionTextStyle.fontFamily;
+          if (selectionTextStyle.fontWeight !== layoutTextStyle.fontWeight) delete selectionTextStyle.fontWeight;
+          if (selectionTextStyle.fontSize !== layoutTextStyle.fontSize) delete selectionTextStyle.fontSize;
+          if (selectionTextStyle.fontStyle !== layoutTextStyle.fontStyle) delete selectionTextStyle.fontStyle;
+          if (selectionTextStyle.letterSpacing !== layoutTextStyle.letterSpacing) delete selectionTextStyle.letterSpacing;
+          if (selectionTextStyle.widthRatio !== layoutTextStyle.widthRatio) delete selectionTextStyle.widthRatio;
+          if (selectionTextStyle.spaceRatio !== layoutTextStyle.spaceRatio) delete selectionTextStyle.spaceRatio;
+
+          if (selectionParagraphStyle.lineGap !== layoutParagraphStyle.lineGap) delete selectionParagraphStyle.lineGap;
+          if (selectionParagraphStyle.textAlign !== layoutParagraphStyle.textAlign) delete selectionParagraphStyle.textAlign;
+          if (selectionParagraphStyle.verticalAlign !== layoutParagraphStyle.verticalAlign) delete selectionParagraphStyle.verticalAlign;
+        }
+        setSelectionTextStyle(selectionTextStyle);
+        setSelectionParagraphStyle(selectionParagraphStyle);
+      }
     };
     manager.addEventListener('layoutSelectionChange', handleLayoutSelectionChange);
     return () => {
@@ -513,82 +551,44 @@ export function LayoutEditor({
     [documentData, onDocumentDataChange],
   );
 
-  const handleTextStyleChange = React.useCallback(
-    (text: TextStyleSetting): void => {
-      setTextStyle(text);
-
-      const element = layoutDocRef.current;
-      if (element) {
-        element.textStyle = { ...text } as TextStyle;
-      }
-
-      const next = applyTextStyle(documentData, text);
-      setDocumentData(next);
-      const emitted: DocumentData = Array.isArray(next.children)
-        ? { ...next, children: stripLocksDeep(next.children) }
-        : next;
-      onDocumentDataChange(emitted);
-    },
-    [documentData, onDocumentDataChange],
-  );
-
-  const handleParagraphStyleChange = React.useCallback(
-    (paragraph: ParagraphStyleSetting): void => {
-      setParagraphStyle(paragraph);
-
-      const element = layoutDocRef.current;
-      if (element) {
-        element.paragraphStyle = { ...paragraph } as ParagraphStyle;
-      }
-
-      const next = applyParagraphStyle(documentData, paragraph);
-      setDocumentData(next);
-      const emitted: DocumentData = Array.isArray(next.children)
-        ? { ...next, children: stripLocksDeep(next.children) }
-        : next;
-      onDocumentDataChange(emitted);
-    },
-    [documentData, onDocumentDataChange],
-  );
-
   const handlePopoverTextStyleChange = React.useCallback(
     (partial: Partial<TextStyle>): void => {
-      const merged: TextStyleSetting = { ...textStyle, ...partial };
-      setTextStyle(merged);
-
-      const element = layoutDocRef.current;
-      if (element) {
-        element.textStyle = { ...merged } as TextStyle;
+      const paragraphLayouts = selectedLayouts.filter((l) => l.contentType === 'paragraph').map(l => l.items[0]) as LayoutParagraphElement[];
+      if (paragraphLayouts.length < 1) return;
+      else {
+        for (let i = 0; i < paragraphLayouts.length; i++) {
+          const newTextStyle = { ...paragraphLayouts[i]!.textStyle };
+          const pKey = Object.keys(partial);
+          for (let j = 0; j < pKey.length; j++) {
+            const key = pKey[j] as keyof TextStyle;
+            if (partial[key] === undefined) continue;
+            newTextStyle[key] = partial[key] as any;
+          }
+          paragraphLayouts[i]!.textStyle = newTextStyle;
+        }
       }
-
-      const next = applyTextStyle(documentData, merged);
-      setDocumentData(next);
-      const emitted: DocumentData = Array.isArray(next.children)
-        ? { ...next, children: stripLocksDeep(next.children) }
-        : next;
-      onDocumentDataChange(emitted);
     },
-    [documentData, onDocumentDataChange, textStyle],
+    [selectedLayouts],
   );
 
   const handlePopoverParagraphStyleChange = React.useCallback(
     (partial: Partial<ParagraphStyle>): void => {
-      const merged: ParagraphStyleSetting = { ...paragraphStyle, ...partial };
-      setParagraphStyle(merged);
-
-      const element = layoutDocRef.current;
-      if (element) {
-        element.paragraphStyle = { ...merged } as ParagraphStyle;
+      const paragraphLayouts = selectedLayouts.filter((l) => l.contentType === 'paragraph').map(l => l.items[0]) as LayoutParagraphElement[];
+      if (paragraphLayouts.length < 1) return;
+      else {
+        for (let i = 0; i < paragraphLayouts.length; i++) {
+          const newParagraphStyle = { ...paragraphLayouts[i]!.paragraphStyle };
+          const pKey = Object.keys(partial);
+          for (let j = 0; j < pKey.length; j++) {
+            const key = pKey[j] as keyof ParagraphStyle;
+            if (partial[key] === undefined) continue;
+            newParagraphStyle[key] = partial[key] as any;
+          }
+          paragraphLayouts[i]!.paragraphStyle = newParagraphStyle;
+        }
       }
-
-      const next = applyParagraphStyle(documentData, merged);
-      setDocumentData(next);
-      const emitted: DocumentData = Array.isArray(next.children)
-        ? { ...next, children: stripLocksDeep(next.children) }
-        : next;
-      onDocumentDataChange(emitted);
     },
-    [documentData, onDocumentDataChange, paragraphStyle],
+    [selectedLayouts],
   );
 
   const handleSidebarToggle = React.useCallback((): void => {
@@ -624,9 +624,9 @@ export function LayoutEditor({
         <div className="flex-1" />
         <Separator orientation="vertical" />
         <TextStylePopover
-          textStyle={textStyle}
+          textStyle={selectionTextStyle}
           onTextStyleChange={handlePopoverTextStyleChange}
-          paragraphStyle={paragraphStyle}
+          paragraphStyle={selectionParagraphStyle}
           onParagraphStyleChange={handlePopoverParagraphStyleChange}
         />
         <Separator orientation="vertical" />
