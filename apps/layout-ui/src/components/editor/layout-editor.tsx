@@ -27,7 +27,7 @@ import type { InsertMode, EditManagerEvent, LayoutBoxElement, LayoutEditModeInpu
 import type { TextStyle, ParagraphStyle } from 'layout-element/react';
 import { ColorRegistry, FontLoader } from 'layout-element';
 import { DocumentSettingDialog } from '@/components/editor/document-setting-dialog';
-import type { ColumnSetting } from '@/components/editor/column-setting-dialog';
+import { DEFAULT_COLUMN_SETTING, type ColumnSetting } from '@/components/editor/column-setting-dialog';
 import type { TextStyleSetting, ParagraphStyleSetting } from '@/components/editor/text-style-dialog';
 import {
   DEFAULT_TEXT_STYLE_SETTING,
@@ -35,6 +35,7 @@ import {
 } from '@/components/editor/text-style-dialog';
 import { EditorSidebar } from '@/components/editor/editor-sidebar';
 import { TextStylePopover } from '@/components/editor/text-style-popover';
+import { ColumnSettingPopover } from '@/components/editor/column-setting-popover';
 import { Separator } from '../ui/separator';
 
 const INITIAL_CONTAINER_SIZE = { width: 0, height: 0 };
@@ -200,7 +201,7 @@ const resolveEditableRootId = (data: DocumentData, role: LayoutEditorRole): stri
 };
 
 const extractColumnSetting = (data: DocumentData | null): ColumnSetting => {
-  if (!data) return { columnCount: 1, columnWidths: [], gap: 0 };
+  if (!data) return { columnCount: 1, columnWidths: [], gap: DEFAULT_COLUMN_SETTING.gap };
   const { columns, gap } = data;
   const columnCount = Array.isArray(columns) ? columns.length : columns;
   const columnWidths = Array.isArray(columns) ? columns : [];
@@ -230,6 +231,42 @@ const mergeParagraphStyle = (paragraph: LayoutParagraphElement) => {
     Object.entries(paragraph.paragraphStyle).filter(([_, value]) => value !== undefined)
   );
   return Object.assign({ ...paragraph.inheritStyle || {} }, filtered);
+};
+
+/**
+ * Convert a paragraph's `column`/`gap` fields into a {@link ColumnSetting}.
+ * `column: undefined` (inheriting parent grid) resolves to a single column
+ * spanning the paragraph's full width.
+ * @param paragraph - Selected paragraph element
+ * @param fallbackWidth - Editable width (mm) used when column widths must be derived
+ * @returns ColumnSetting and the editable width used to compute it
+ */
+const extractColumnSettingFromParagraph = (
+  paragraph: LayoutParagraphElement,
+  fallbackWidth: number,
+): { setting: ColumnSetting; editableWidth: number } => {
+  const model = paragraph.model;
+  const editableWidth = paragraph.absWidth > 0 ? paragraph.absWidth : fallbackWidth;
+
+  if (!model) {
+    return {
+      setting: { columnCount: 1, columnWidths: [editableWidth], gap: DEFAULT_COLUMN_SETTING.gap },
+      editableWidth,
+    };
+  }
+
+  const columnWidths = model.columnWidths;
+  const gaps = model.gaps;
+  const gap = gaps[0] ?? 0;
+
+  return {
+    setting: {
+      columnCount: model.columnCount,
+      columnWidths: [...columnWidths],
+      gap,
+    },
+    editableWidth,
+  };
 };
 
 type ZoomMode = 'auto' | 'width' | 'custom';
@@ -298,6 +335,21 @@ export function LayoutEditor({
    */
   const [selectionTextStyle, setSelectionTextStyle] = React.useState<Partial<TextStyle> | undefined>(undefined);
   const [selectionParagraphStyle, setSelectionParagraphStyle] = React.useState<Partial<ParagraphStyle> | undefined>(undefined);
+  /**
+   * Selection-derived column setting for the selected paragraphs.
+   * `undefined` when no paragraph is selected (popover disabled).
+   * When multiple paragraphs with differing column/gap are selected,
+   * conflicting fields resolve to a single representative (first paragraph)
+   * — the popover still edits all of them together.
+   */
+  const [selectionColumnSetting, setSelectionColumnSetting] = React.useState<ColumnSetting | undefined>(undefined);
+  /**
+   * Editable inner width (mm) of the box that contains the first selected
+   * paragraph. Drives the column-setting popover's width math.
+   */
+  const [selectionEditableWidth, setSelectionEditableWidth] = React.useState<number | undefined>(undefined);
+
+  const [activePopover, setActivePopover] = React.useState<'text-style' | 'column-setting' | null>(null);
 
   /** initialDocumentData가 변경되면 ref를 통해 재주입한다. */
   React.useEffect(() => {
@@ -410,12 +462,18 @@ export function LayoutEditor({
       if (paragraphLayouts.length < 1) {
         setSelectionTextStyle(undefined);
         setSelectionParagraphStyle(undefined);
+        setSelectionColumnSetting(undefined);
+        setSelectionEditableWidth(undefined);
       } else {
         Object.fromEntries(
           Object.entries(paragraphLayouts[0]!.textStyle).filter(([_, value]) => value !== undefined)
         );
         const selectionTextStyle: TextStyle = mergeTextStyle(paragraphLayouts[0]!);
         const selectionParagraphStyle: ParagraphStyle = mergeParagraphStyle(paragraphLayouts[0]!);
+
+        const firstColumnExtract = extractColumnSettingFromParagraph(paragraphLayouts[0]!, 0);
+        let selectionColumnSetting = firstColumnExtract.setting;
+        let selectionEditableWidth = firstColumnExtract.editableWidth;
 
         for (let i = 1; i < paragraphLayouts.length; i++) {
           const layoutTextStyle = mergeTextStyle(paragraphLayouts[i]!);
@@ -433,9 +491,20 @@ export function LayoutEditor({
           if (selectionParagraphStyle.lineGap !== layoutParagraphStyle.lineGap) delete selectionParagraphStyle.lineGap;
           if (selectionParagraphStyle.textAlign !== layoutParagraphStyle.textAlign) delete selectionParagraphStyle.textAlign;
           if (selectionParagraphStyle.verticalAlign !== layoutParagraphStyle.verticalAlign) delete selectionParagraphStyle.verticalAlign;
+
+          const extract = extractColumnSettingFromParagraph(paragraphLayouts[i]!, 0);
+          if (selectionColumnSetting.columnCount !== extract.setting.columnCount) {
+            selectionColumnSetting = { ...selectionColumnSetting, columnCount: extract.setting.columnCount, columnWidths: [] };
+          }
+          if (selectionColumnSetting.gap !== extract.setting.gap) {
+            selectionColumnSetting = { ...selectionColumnSetting, gap: DEFAULT_COLUMN_SETTING.gap };
+          }
+          selectionEditableWidth = Math.max(selectionEditableWidth, extract.editableWidth);
         }
         setSelectionTextStyle(selectionTextStyle);
         setSelectionParagraphStyle(selectionParagraphStyle);
+        setSelectionColumnSetting(selectionColumnSetting);
+        setSelectionEditableWidth(selectionEditableWidth);
       }
     };
     manager.addEventListener('layoutSelectionChange', handleLayoutSelectionChange);
@@ -606,6 +675,21 @@ export function LayoutEditor({
     [selectedLayouts],
   );
 
+  const handlePopoverColumnSettingChange = React.useCallback(
+    (setting: ColumnSetting): void => {
+      const paragraphLayouts = selectedLayouts.filter((l) => l.contentType === 'paragraph').map(l => l.items[0]) as LayoutParagraphElement[];
+      if (paragraphLayouts.length < 1) return;
+      const columnValue: number[] = setting.columnWidths;
+      const gapValue: number | number[] = setting.gap;
+      for (let i = 0; i < paragraphLayouts.length; i++) {
+        paragraphLayouts[i]!.column = columnValue;
+        paragraphLayouts[i]!.gap = gapValue;
+      }
+      syncDocumentDataFromElement();
+    },
+    [selectedLayouts, syncDocumentDataFromElement],
+  );
+
   const handleSidebarToggle = React.useCallback((): void => {
     setSidebarAnimating(true);
     setSidebarOpen((prev) => !prev);
@@ -638,11 +722,24 @@ export function LayoutEditor({
       <div className="flex items-center gap-2 border-b bg-background/95 px-3 py-1.5 backdrop-blur-sm">
         <div className="flex-1" />
         <Separator orientation="vertical" />
+        <ColumnSettingPopover
+          columnSetting={selectionColumnSetting}
+          onColumnSettingChange={handlePopoverColumnSettingChange}
+          editableWidth={selectionEditableWidth}
+          open={activePopover === 'column-setting'}
+          onOpenChange={(nextOpen): void => {
+            setActivePopover(nextOpen ? 'column-setting' : null);
+          }}
+        />
         <TextStylePopover
           textStyle={selectionTextStyle}
           onTextStyleChange={handlePopoverTextStyleChange}
           paragraphStyle={selectionParagraphStyle}
           onParagraphStyleChange={handlePopoverParagraphStyleChange}
+          open={activePopover === 'text-style'}
+          onOpenChange={(nextOpen): void => {
+            setActivePopover(nextOpen ? 'text-style' : null);
+          }}
         />
         <Separator orientation="vertical" />
         <Tooltip>

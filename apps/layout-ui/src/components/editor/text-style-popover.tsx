@@ -87,6 +87,8 @@ export type TextStylePopoverProps = {
   onTextStyleChange: (style: PartialTextStyle) => void;
   paragraphStyle: PartialParagraphStyle | undefined;
   onParagraphStyleChange: (style: PartialParagraphStyle) => void;
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
 };
 
 export function TextStylePopover({
@@ -94,6 +96,8 @@ export function TextStylePopover({
   onTextStyleChange,
   paragraphStyle: paragraphStyleProp,
   onParagraphStyleChange,
+  open,
+  onOpenChange,
 }: TextStylePopoverProps): React.ReactElement {
   const textStyle = textStyleProp;
   const paragraphStyle = paragraphStyleProp;
@@ -115,8 +119,6 @@ export function TextStylePopover({
   const [lineGap, setLineGap] = React.useState<number | null>(paragraphStyle?.lineGap != null ? paragraphStyle.lineGap * 100 : null);
   const [textAlign, setTextAlign] = React.useState<TextAlign | null>(paragraphStyle?.textAlign ?? null);
   const [verticalAlign, setVerticalAlign] = React.useState<VerticalAlign | null>(paragraphStyle?.verticalAlign ?? null);
-
-  const [open, setOpen] = React.useState(false);
 
   // Sync internal state from props when popover opens
   React.useEffect(() => {
@@ -247,7 +249,7 @@ export function TextStylePopover({
       open={open}
       onOpenChange={(nextOpen, eventDetails): void => {
         if (!nextOpen && eventDetails.reason !== 'trigger-press') return;
-        setOpen(nextOpen);
+        onOpenChange(nextOpen);
       }}
     >
       <PopoverTrigger

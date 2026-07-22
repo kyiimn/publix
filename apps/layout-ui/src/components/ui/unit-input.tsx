@@ -111,7 +111,16 @@ function UnitInput({
   }, [disabled, isNull, value, step, clamp, onChange]);
 
   return (
-    <InputGroup ref={containerRef} className={cn(showStepButtons ? '' : 'h-8', 'rounded-lg', className)}>
+    <InputGroup
+      ref={containerRef}
+      data-disabled={disabled || undefined}
+      className={cn(
+        showStepButtons ? '' : 'h-8',
+        'rounded-lg shadow-none',
+        'data-[disabled=true]:bg-input/25 data-[disabled=true]:pointer-events-none',
+        className,
+      )}
+    >
       {showStepButtons && (
         <InputGroupAddon>
           <InputGroupButton
@@ -135,7 +144,7 @@ function UnitInput({
         max={max}
         step={step}
         disabled={disabled}
-        className={cn('text-center [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none', isNull && 'text-muted-foreground')}
+        className={cn('text-center [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none disabled:bg-transparent', isNull && 'text-muted-foreground')}
       />
       {unit !== '' && (
         <InputGroupAddon align="inline-end">
