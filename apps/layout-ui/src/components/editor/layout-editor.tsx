@@ -632,12 +632,12 @@ export function LayoutEditor({
       else {
         for (let i = 0; i < paragraphLayouts.length; i++) {
           const newTextStyle = { ...paragraphLayouts[i]!.textStyle };
-          const inheritStyle: any = paragraphLayouts[i]!.inheritStyle || {};
+          const inheritStyle = paragraphLayouts[i]!.inheritStyle;
           const pKey = Object.keys(partial);
           for (let j = 0; j < pKey.length; j++) {
             const key = pKey[j] as keyof TextStyle;
             if (partial[key] === undefined) continue;
-            if (inheritStyle[key] === partial[key]) {
+            if (inheritStyle?.[key] === partial[key]) {
               delete newTextStyle[key];
             } else {
               newTextStyle[key] = partial[key] as any;
