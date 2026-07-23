@@ -44,7 +44,7 @@ import {
   DEFAULT_TEXT_STYLE_SETTING,
   DEFAULT_PARAGRAPH_STYLE_SETTING,
 } from '@/components/editor/text-style-dialog';
-import { EditorSidebar } from '@/components/editor/editor-sidebar';
+import { EditorSidebarPanel } from '@/components/editor/editor-sidebar-panel';
 import { TextStylePopover } from '@/components/editor/text-style-popover';
 import { ColumnSettingPopover } from '@/components/editor/column-setting-popover';
 import { BoxStylePopover, type PartialBoxStyle } from '@/components/editor/box-style-popover';
@@ -343,12 +343,6 @@ const ZOOM_SLIDER_MIN = 10;
 const ZOOM_SLIDER_MAX = 150;
 const ZOOM_SLIDER_STEP = 1;
 
-const SIDEBAR_DEFAULT_WIDTH = 360;
-const SIDEBAR_MIN_WIDTH = 320;
-const SIDEBAR_MAX_WIDTH = 560;
-const RESIZER_WIDTH = 4;
-const SIDEBAR_TRANSITION_MS = 200;
-
 type LayoutEditorProps = {
   initialDocumentData: DocumentData;
   onDocumentDataChange: (data: DocumentData) => void;
@@ -388,8 +382,7 @@ export function LayoutEditor({
     React.useState<ParagraphStyleSetting>(() => extractParagraphStyleSetting(documentData));
 
   const [sidebarOpen, setSidebarOpen] = React.useState(true);
-  const [sidebarWidth, setSidebarWidth] = React.useState(SIDEBAR_DEFAULT_WIDTH);
-  const [sidebarAnimating, setSidebarAnimating] = React.useState(false);
+  const rootRef = React.useRef<HTMLDivElement>(null);
 
   const editManager = React.useRef(EditManager.getInstance());
 
@@ -896,29 +889,12 @@ export function LayoutEditor({
   );
 
   const handleSidebarToggle = React.useCallback((): void => {
-    setSidebarAnimating(true);
     setSidebarOpen((prev) => !prev);
-    window.setTimeout(() => setSidebarAnimating(false), SIDEBAR_TRANSITION_MS);
-  }, []);
-
-  const handleSidebarResizeStart = React.useCallback((): void => {
-    setSidebarAnimating(false);
-  }, []);
-
-  const handleSidebarResize = React.useCallback((clientX: number): void => {
-    const root = previewRef.current?.closest('[data-layout-editor-root]') as HTMLElement | null;
-    if (!root) return;
-    const rootRect = root.getBoundingClientRect();
-    const next = rootRect.right - clientX;
-    const clamped = Math.max(
-      SIDEBAR_MIN_WIDTH,
-      Math.min(SIDEBAR_MAX_WIDTH, next),
-    );
-    setSidebarWidth(clamped);
   }, []);
 
   return (
     <div
+      ref={rootRef}
       data-layout-editor-root
       data-role={role}
       data-toolbar-mode={toolbarMode}
@@ -1124,21 +1100,7 @@ export function LayoutEditor({
           </div>
         </div>
 
-        <SidebarResizer
-          visible={sidebarOpen}
-          animating={sidebarAnimating}
-          onResizeStart={handleSidebarResizeStart}
-          onResize={handleSidebarResize}
-        />
-
-        <EditorSidebar
-          style={{
-            width: sidebarOpen ? `${sidebarWidth}px` : '0px',
-            transition: sidebarAnimating
-              ? `width ${SIDEBAR_TRANSITION_MS}ms ease`
-              : 'none',
-          }}
-        />
+        <EditorSidebarPanel open={sidebarOpen} rootRef={rootRef} />
       </div>
 
       <DocumentSettingDialog
@@ -1173,57 +1135,5 @@ export function LayoutEditor({
         </AlertDialogContent>
       </AlertDialog>
     </div>
-  );
-}
-
-type SidebarResizerProps = {
-  visible: boolean;
-  animating: boolean;
-  onResizeStart: () => void;
-  onResize: (clientX: number) => void;
-};
-
-function SidebarResizer({
-  visible,
-  animating,
-  onResizeStart,
-  onResize,
-}: SidebarResizerProps): React.ReactElement {
-  const [active, setActive] = React.useState(false);
-
-  const handlePointerDown = React.useCallback((e: React.PointerEvent<HTMLDivElement>): void => {
-    setActive(true);
-    onResizeStart();
-    (e.target as HTMLDivElement).setPointerCapture(e.pointerId);
-  }, [onResizeStart]);
-
-  const handlePointerMove = React.useCallback((e: React.PointerEvent<HTMLDivElement>): void => {
-    if (!active) return;
-    onResize(e.clientX);
-  }, [active, onResize]);
-
-  const handlePointerUp = React.useCallback((e: React.PointerEvent<HTMLDivElement>): void => {
-    setActive(false);
-    (e.target as HTMLDivElement).releasePointerCapture(e.pointerId);
-  }, []);
-
-  return (
-    <div
-      role="separator"
-      aria-orientation="vertical"
-      onPointerDown={handlePointerDown}
-      onPointerMove={handlePointerMove}
-      onPointerUp={handlePointerUp}
-      className={cn(
-        'shrink-0 cursor-col-resize bg-border transition-colors',
-        active ? 'bg-primary' : 'hover:bg-primary/60',
-      )}
-      style={{
-        width: visible ? `${RESIZER_WIDTH}px` : '0px',
-        transition: animating ? `width ${SIDEBAR_TRANSITION_MS}ms ease` : 'none',
-        opacity: visible ? 1 : 0,
-        pointerEvents: visible ? 'auto' : 'none',
-      }}
-    />
   );
 }
