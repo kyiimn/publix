@@ -1,20 +1,5 @@
 import * as React from 'react';
 import { cn } from '@/lib/utils';
-import { Button } from '@/components/ui/button';
-import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
-import {
-  Settings2,
-  PanelRightIcon,
-  PanelRightCloseIcon,
-  MousePointer2,
-  PencilRuler,
-  PencilLine,
-  VectorSquare,
-  WholeWord,
-  SquarePilcrow,
-  ImagePlus,
-  Trash2,
-} from 'lucide-react';
 import {
   AlertDialog,
   AlertDialogAction,
@@ -42,11 +27,9 @@ import {
 } from '@/components/editor/text-style-dialog';
 import { EditorSidebarPanel } from '@/components/editor/editor-sidebar-panel';
 import { ZoomBar, type ZoomMode } from '@/components/editor/zoom-bar';
-import { TextStylePopover } from '@/components/editor/text-style-popover';
-import { ColumnSettingPopover } from '@/components/editor/column-setting-popover';
+import { EditorToolbar, type ActivePopover } from '@/components/editor/editor-toolbar';
+import { EditorModeToolbar, type ToolbarMode } from '@/components/editor/editor-mode-toolbar';
 import { BoxStylePopover, type PartialBoxStyle } from '@/components/editor/box-style-popover';
-import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
-import { Separator } from '../ui/separator';
 
 const INITIAL_CONTAINER_SIZE = { width: 0, height: 0 };
 const PADDING = 32;
@@ -55,42 +38,6 @@ const MM_TO_PX = 3.7795275591;
 const PROTECTED_ROLES: ReadonlySet<BoxRole> = new Set(['ad', 'header']);
 
 type LayoutEditorRole = 'layout' | 'template' | 'header' | 'ad';
-
-/**
- * 툴바 모드 — 모든 툴바 버튼은 라디오 그룹처럼 하나만 활성화된다.
- *
- * - `'select'` — 선택 모드 (insertMode=null, textEditMode=false, layoutEditMode=false)
- * - `'layout-edit'` — 레이아웃 편집 모드 (layoutEditMode=true)
- * - `'text-edit'` — 텍스트 편집 모드 (textEditMode=true)
- * - `'draw-box'` — 박스 영역 그리기 (insertMode={type:'box', position:'static'})
- * - `'draw-title'` — 제목 영역 그리기 (insertMode={type:'text', position:'static'})
- * - `'draw-body'` — 본문 영역 그리기 (insertMode={type:'paragraph', position:'static'})
- * - `'draw-image'` — 이미지 영역 그리기 (insertMode={type:'image', position:'static'})
- */
-type ToolbarMode =
-  | 'select'
-  | 'layout-edit'
-  | 'text-edit'
-  | 'draw-box'
-  | 'draw-title'
-  | 'draw-body'
-  | 'draw-image';
-
-/** 툴바 버튼 정의 — 순서대로 렌더링된다. */
-const TOOLBAR_ITEMS: ReadonlyArray<{
-  readonly mode: ToolbarMode;
-  readonly label: string;
-  readonly Icon: React.ComponentType<{ className?: string }>;
-  readonly separatorAfter?: boolean;
-}> = [
-  { mode: 'select', label: '선택 모드', Icon: MousePointer2 },
-  { mode: 'layout-edit', label: '레이아웃 편집 모드', Icon: PencilRuler },
-  { mode: 'text-edit', label: '텍스트 편집 모드', Icon: PencilLine },
-  { mode: 'draw-box', label: '박스 영역 그리기', Icon: VectorSquare, separatorAfter: true },
-  { mode: 'draw-title', label: '제목 영역 그리기', Icon: WholeWord },
-  { mode: 'draw-body', label: '본문 영역 그리기', Icon: SquarePilcrow },
-  { mode: 'draw-image', label: '이미지 영역 그리기', Icon: ImagePlus },
-] as const;
 
 /**
  * ToolbarMode → EditManager 상태 매핑.
@@ -411,7 +358,7 @@ export function LayoutEditor({
    */
   const [selectionBoxStyle, setSelectionBoxStyle] = React.useState<PartialBoxStyle | undefined>(undefined);
 
-  const [activePopover, setActivePopover] = React.useState<'text-style' | 'column-setting' | 'box-style' | null>(null);
+  const [activePopover, setActivePopover] = React.useState<ActivePopover>(null);
 
   /** initialDocumentData가 변경되면 ref를 통해 재주입한다. */
   React.useEffect(() => {
@@ -910,152 +857,30 @@ export function LayoutEditor({
       data-toolbar-mode={toolbarMode}
       className={cn('flex-1 flex flex-col min-h-0 rounded-lg border overflow-hidden', className)}
     >
-      <div className="flex items-center gap-2 border-b bg-card px-3 py-1.5">
-        <Tabs
-          value={selectionBoxStyle?.position ?? null}
-          onValueChange={(value): void => {
-            if (value === null) return;
-            handlePopoverBoxStyleChange({ position: value as BoxPosition });
-          }}
-          className="flex-row gap-0"
-        >
-          <TabsList className="h-7" aria-label="박스 position 전환">
-            <TabsTrigger
-              value="static"
-              disabled={selectedLayouts.length === 0}
-              className="px-2 text-xs"
-            >
-              정적
-            </TabsTrigger>
-            <TabsTrigger
-              value="absolute"
-              disabled={selectedLayouts.length === 0}
-              className="px-2 text-xs"
-            >
-              절대
-            </TabsTrigger>
-          </TabsList>
-        </Tabs>
-        <Separator orientation="vertical" />
-        <Tooltip>
-          <TooltipTrigger
-            render={(props) => (
-              <Button
-                {...props}
-                type="button"
-                variant="ghost"
-                size="icon"
-                onClick={() => setDeleteConfirmOpen(true)}
-                disabled={selectedLayouts.length === 0}
-                className={cn('size-7 text-destructive hover:text-destructive', selectedLayouts.length === 0 && 'opacity-50')}
-                aria-label="요소 삭제"
-              >
-                <Trash2 className="size-4" />
-              </Button>
-            )}
-          />
-          <TooltipContent>요소 삭제</TooltipContent>
-        </Tooltip>
-        <Separator orientation="vertical" />
-        <div className="flex-1" />
-        <Separator orientation="vertical" />
-        <BoxStylePopover
-          boxStyle={selectionBoxStyle}
-          onBoxStyleChange={handlePopoverBoxStyleChange}
-          boxCount={selectedLayouts.length}
-          open={activePopover === 'box-style'}
-          onOpenChange={(nextOpen): void => {
-            setActivePopover(nextOpen ? 'box-style' : null);
-          }}
-        />
-        <ColumnSettingPopover
-          columnSetting={selectionColumnSetting}
-          onColumnSettingChange={handlePopoverColumnSettingChange}
-          editableWidth={selectionEditableWidth}
-          open={activePopover === 'column-setting'}
-          onOpenChange={(nextOpen): void => {
-            setActivePopover(nextOpen ? 'column-setting' : null);
-          }}
-        />
-        <TextStylePopover
-          textStyle={selectionTextStyle}
-          onTextStyleChange={handlePopoverTextStyleChange}
-          paragraphStyle={selectionParagraphStyle}
-          onParagraphStyleChange={handlePopoverParagraphStyleChange}
-          paragraphBoxCount={selectedLayouts.filter((l) => l.contentType === 'paragraph').length}
-          open={activePopover === 'text-style'}
-          onOpenChange={(nextOpen): void => {
-            setActivePopover(nextOpen ? 'text-style' : null);
-          }}
-        />
-        <Separator orientation="vertical" />
-        <Tooltip>
-          <TooltipTrigger
-            render={(props) => (
-              <Button
-                {...props}
-                type="button"
-                variant="ghost"
-                onClick={() => setDocumentSettingOpen(true)}
-                aria-label="문서 설정"
-              >
-                <Settings2 className="size-3.5 mr-1" />
-                문서 설정
-              </Button>
-            )}
-          />
-          <TooltipContent>문서 설정</TooltipContent>
-        </Tooltip>
-        <Separator orientation="vertical" />
-        <Tooltip>
-          <TooltipTrigger
-            render={(props) => (
-              <Button
-                {...props}
-                type="button"
-                variant="ghost"
-                size="icon"
-                onClick={handleSidebarToggle}
-                className="size-7"
-                aria-label={sidebarOpen ? '사이드바 접기' : '사이드바 펼치기'}
-              >
-                {sidebarOpen
-                  ? <PanelRightCloseIcon className="size-3.5" />
-                  : <PanelRightIcon className="size-3.5" />}
-              </Button>
-            )}
-          />
-          <TooltipContent>{sidebarOpen ? '사이드바 접기' : '사이드바 펼치기'}</TooltipContent>
-        </Tooltip>
-      </div>
+      <EditorToolbar
+        positionValue={selectionBoxStyle?.position ?? null}
+        onPositionChange={(position): void => { handlePopoverBoxStyleChange({ position }); }}
+        selectedLayoutCount={selectedLayouts.length}
+        onDeleteClick={() => setDeleteConfirmOpen(true)}
+        boxStyle={selectionBoxStyle}
+        onBoxStyleChange={handlePopoverBoxStyleChange}
+        columnSetting={selectionColumnSetting}
+        onColumnSettingChange={handlePopoverColumnSettingChange}
+        editableWidth={selectionEditableWidth}
+        textStyle={selectionTextStyle}
+        onTextStyleChange={handlePopoverTextStyleChange}
+        paragraphStyle={selectionParagraphStyle}
+        onParagraphStyleChange={handlePopoverParagraphStyleChange}
+        paragraphBoxCount={selectedLayouts.filter((l) => l.contentType === 'paragraph').length}
+        activePopover={activePopover}
+        onActivePopoverChange={setActivePopover}
+        onDocumentSettingOpen={() => setDocumentSettingOpen(true)}
+        sidebarOpen={sidebarOpen}
+        onSidebarToggle={handleSidebarToggle}
+      />
 
       <div className="flex-1 flex min-h-0">
-        <div className="flex w-11 shrink-0 flex-col items-center gap-1 border-r bg-card py-2">
-          {TOOLBAR_ITEMS.map((item, index) => (
-            <React.Fragment key={item.mode}>
-              {item.separatorAfter && index > 0 ? <Separator className="my-1 w-6" /> : null}
-              <Tooltip>
-                <TooltipTrigger
-                  render={(props) => (
-                    <Button
-                      {...props}
-                      type="button"
-                      variant="ghost"
-                      size="icon"
-                      onClick={() => setToolbarMode(item.mode)}
-                      className={cn('size-8', toolbarMode === item.mode && 'bg-primary/15 text-primary')}
-                      aria-label={item.label}
-                      aria-pressed={toolbarMode === item.mode}
-                    >
-                      <item.Icon className="size-4" />
-                    </Button>
-                  )}
-                />
-                <TooltipContent side="right">{item.label}</TooltipContent>
-              </Tooltip>
-            </React.Fragment>
-          ))}
-        </div>
+        <EditorModeToolbar mode={toolbarMode} onModeChange={setToolbarMode} />
         <div ref={previewRef} className="relative flex-1 min-w-0 min-h-0 bg-muted/90">
           <div className="h-full overflow-auto p-4">
             <div style={{

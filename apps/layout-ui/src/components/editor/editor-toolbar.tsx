@@ -1,0 +1,237 @@
+import * as React from 'react';
+import { cn } from '@/lib/utils';
+import { Button } from '@/components/ui/button';
+import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
+import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
+import { Separator } from '@/components/ui/separator';
+import { Settings2, PanelRightIcon, PanelRightCloseIcon, Trash2 } from 'lucide-react';
+import type { BoxPosition, BoxBorderStyle } from 'layout-element/react';
+import { TextStylePopover } from '@/components/editor/text-style-popover';
+import { ColumnSettingPopover } from '@/components/editor/column-setting-popover';
+import { BoxStylePopover, type PartialBoxStyle } from '@/components/editor/box-style-popover';
+import type { ColumnSetting } from '@/components/editor/column-setting-dialog';
+import type { TextStyle, ParagraphStyle } from 'layout-element/react';
+
+/**
+ * 편집기 상단 툴바에서 관리하는 팝오버 활성 상태.
+ * @readonly
+ */
+export type ActivePopover = 'text-style' | 'column-setting' | 'box-style' | null;
+
+type EditorToolbarProps = {
+  /** 박스 position 전환 탭의 현재 값. 선택 없으면 `null`. */
+  positionValue: BoxPosition | null;
+  /** position 탭 변경 콜백. */
+  onPositionChange: (position: BoxPosition) => void;
+  /** 선택된 레이아웃 수. 0이면 삭제 버튼 비활성화. */
+  selectedLayoutCount: number;
+  /** 삭제 확인 다이얼로그 열기 콜백. */
+  onDeleteClick: () => void;
+  /** 박스 스타일 팝오버에 전달할 부분 스타일. */
+  boxStyle: PartialBoxStyle | undefined;
+  /** 박스 스타일 변경 콜백. */
+  onBoxStyleChange: (partial: PartialBoxStyle) => void;
+  /** 단 설정 팝오버에 전달할 단 설정. */
+  columnSetting: ColumnSetting | undefined;
+  /** 단 설정 변경 콜백. */
+  onColumnSettingChange: (setting: ColumnSetting) => void;
+  /** 단 설정 팝오버에 전달할 편집 가능 너비. */
+  editableWidth: number | undefined;
+  /** 텍스트 스타일 팝오버에 전달할 부분 스타일. */
+  textStyle: Partial<TextStyle> | undefined;
+  /** 텍스트 스타일 변경 콜백. */
+  onTextStyleChange: (partial: Partial<TextStyle>) => void;
+  /** 단락 스타일 팝오버에 전달할 부분 스타일. */
+  paragraphStyle: Partial<ParagraphStyle> | undefined;
+  /** 단락 스타일 변경 콜백. */
+  onParagraphStyleChange: (partial: Partial<ParagraphStyle>) => void;
+  /** 단락 박스 수 — 0이면 텍스트/단락 팝오버 비활성화. */
+  paragraphBoxCount: number;
+  /** 활성 팝오버 상태. */
+  activePopover: ActivePopover;
+  /** 팝오버 활성 상태 변경 콜백. */
+  onActivePopoverChange: (popover: ActivePopover) => void;
+  /** 문서 설정 다이얼로그 열기 콜백. */
+  onDocumentSettingOpen: () => void;
+  /** 사이드바 열림 여부. */
+  sidebarOpen: boolean;
+  /** 사이드바 토글 콜백. */
+  onSidebarToggle: () => void;
+};
+
+/**
+ * 레이아웃 편집기 상단 툴바.
+ *
+ * 박스 position 전환, 삭제, 스타일 팝오버 3종(박스/단/텍스트),
+ * 문서 설정, 사이드바 토글을 포함한다.
+ *
+ * @param props - {@link EditorToolbarProps}
+ * @returns 상단 툴바 JSX
+ *
+ * @example
+ * ```tsx
+ * <EditorToolbar
+ *   positionValue={selectionBoxStyle?.position ?? null}
+ *   onPositionChange={(p) => handlePopoverBoxStyleChange({ position: p })}
+ *   selectedLayoutCount={selectedLayouts.length}
+ *   onDeleteClick={() => setDeleteConfirmOpen(true)}
+ *   boxStyle={selectionBoxStyle}
+ *   onBoxStyleChange={handlePopoverBoxStyleChange}
+ *   columnSetting={selectionColumnSetting}
+ *   onColumnSettingChange={handlePopoverColumnSettingChange}
+ *   editableWidth={selectionEditableWidth}
+ *   textStyle={selectionTextStyle}
+ *   onTextStyleChange={handlePopoverTextStyleChange}
+ *   paragraphStyle={selectionParagraphStyle}
+ *   onParagraphStyleChange={handlePopoverParagraphStyleChange}
+ *   paragraphBoxCount={selectedLayouts.filter(l => l.contentType === 'paragraph').length}
+ *   activePopover={activePopover}
+ *   onActivePopoverChange={setActivePopover}
+ *   onDocumentSettingOpen={() => setDocumentSettingOpen(true)}
+ *   sidebarOpen={sidebarOpen}
+ *   onSidebarToggle={handleSidebarToggle}
+ * />
+ * ```
+ */
+export function EditorToolbar({
+  positionValue,
+  onPositionChange,
+  selectedLayoutCount,
+  onDeleteClick,
+  boxStyle,
+  onBoxStyleChange,
+  columnSetting,
+  onColumnSettingChange,
+  editableWidth,
+  textStyle,
+  onTextStyleChange,
+  paragraphStyle,
+  onParagraphStyleChange,
+  paragraphBoxCount,
+  activePopover,
+  onActivePopoverChange,
+  onDocumentSettingOpen,
+  sidebarOpen,
+  onSidebarToggle,
+}: EditorToolbarProps): React.ReactElement {
+  return (
+    <div className="flex items-center gap-2 border-b bg-card px-3 py-1.5">
+      <Tabs
+        value={positionValue}
+        onValueChange={(value): void => {
+          if (value === null) return;
+          onPositionChange(value as BoxPosition);
+        }}
+        className="flex-row gap-0"
+      >
+        <TabsList className="h-7" aria-label="박스 position 전환">
+          <TabsTrigger
+            value="static"
+            disabled={selectedLayoutCount === 0}
+            className="px-2 text-xs"
+          >
+            정적
+          </TabsTrigger>
+          <TabsTrigger
+            value="absolute"
+            disabled={selectedLayoutCount === 0}
+            className="px-2 text-xs"
+          >
+            절대
+          </TabsTrigger>
+        </TabsList>
+      </Tabs>
+      <Separator orientation="vertical" />
+      <Tooltip>
+        <TooltipTrigger
+          render={(props) => (
+            <Button
+              {...props}
+              type="button"
+              variant="ghost"
+              size="icon"
+              onClick={onDeleteClick}
+              disabled={selectedLayoutCount === 0}
+              className={cn('size-7 text-destructive hover:text-destructive', selectedLayoutCount === 0 && 'opacity-50')}
+              aria-label="요소 삭제"
+            >
+              <Trash2 className="size-4" />
+            </Button>
+          )}
+        />
+        <TooltipContent>요소 삭제</TooltipContent>
+      </Tooltip>
+      <Separator orientation="vertical" />
+      <div className="flex-1" />
+      <Separator orientation="vertical" />
+      <BoxStylePopover
+        boxStyle={boxStyle}
+        onBoxStyleChange={onBoxStyleChange}
+        boxCount={selectedLayoutCount}
+        open={activePopover === 'box-style'}
+        onOpenChange={(nextOpen): void => {
+          onActivePopoverChange(nextOpen ? 'box-style' : null);
+        }}
+      />
+      <ColumnSettingPopover
+        columnSetting={columnSetting}
+        onColumnSettingChange={onColumnSettingChange}
+        editableWidth={editableWidth}
+        open={activePopover === 'column-setting'}
+        onOpenChange={(nextOpen): void => {
+          onActivePopoverChange(nextOpen ? 'column-setting' : null);
+        }}
+      />
+      <TextStylePopover
+        textStyle={textStyle}
+        onTextStyleChange={onTextStyleChange}
+        paragraphStyle={paragraphStyle}
+        onParagraphStyleChange={onParagraphStyleChange}
+        paragraphBoxCount={paragraphBoxCount}
+        open={activePopover === 'text-style'}
+        onOpenChange={(nextOpen): void => {
+          onActivePopoverChange(nextOpen ? 'text-style' : null);
+        }}
+      />
+      <Separator orientation="vertical" />
+      <Tooltip>
+        <TooltipTrigger
+          render={(props) => (
+            <Button
+              {...props}
+              type="button"
+              variant="ghost"
+              onClick={onDocumentSettingOpen}
+              aria-label="문서 설정"
+            >
+              <Settings2 className="size-3.5 mr-1" />
+              문서 설정
+            </Button>
+          )}
+        />
+        <TooltipContent>문서 설정</TooltipContent>
+      </Tooltip>
+      <Separator orientation="vertical" />
+      <Tooltip>
+        <TooltipTrigger
+          render={(props) => (
+            <Button
+              {...props}
+              type="button"
+              variant="ghost"
+              size="icon"
+              onClick={onSidebarToggle}
+              className="size-7"
+              aria-label={sidebarOpen ? '사이드바 접기' : '사이드바 펼치기'}
+            >
+              {sidebarOpen
+                ? <PanelRightCloseIcon className="size-3.5" />
+                : <PanelRightIcon className="size-3.5" />}
+            </Button>
+          )}
+        />
+        <TooltipContent>{sidebarOpen ? '사이드바 접기' : '사이드바 펼치기'}</TooltipContent>
+      </Tooltip>
+    </div>
+  );
+}
