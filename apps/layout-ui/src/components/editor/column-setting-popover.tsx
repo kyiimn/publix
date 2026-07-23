@@ -10,7 +10,7 @@ import { Button } from '@/components/ui/button';
 import { Label } from '@/components/ui/label';
 import { UnitInput } from '@/components/ui/unit-input';
 import { cn } from '@/lib/utils';
-import { Columns3 } from 'lucide-react';
+import { Columns3, RulerDimensionLine } from 'lucide-react';
 import type { ColumnSetting } from '@/components/editor/column-setting-dialog';
 import {
   computeEqualColumnWidths,
@@ -228,15 +228,15 @@ export function ColumnSettingPopover({
       >
         <Columns3 className="size-4" />
       </PopoverTrigger>
-      <PopoverContent align="end" side="bottom" className="w-60 max-h-[80vh] overflow-y-auto">
+      <PopoverContent align="end" side="bottom" className="w-72 max-h-[80vh] overflow-y-auto">
         <PopoverHeader>
-          <PopoverTitle>단 설정</PopoverTitle>
+          <PopoverTitle className="flex flex-row gap-2 items-center"><Columns3 fontSize="small" />단 설정</PopoverTitle>
         </PopoverHeader>
-        <div className="flex flex-col gap-3">
+        <div className="flex flex-col gap-4">
           {/* Column count and gap */}
-          <div className="grid grid-cols-2 gap-4">
-            <div className="flex flex-col gap-2">
-              <Label htmlFor="popover-column-count">단 수</Label>
+          <div className="grid grid-cols-2 gap-6">
+            <div className="flex flex-row gap-2 items-center">
+              <Label className="w-12 text-xs text-muted-foreground" htmlFor="popover-column-count">단 수</Label>
               <UnitInput
                 id="popover-column-count"
                 disabled={disabled}
@@ -248,8 +248,8 @@ export function ColumnSettingPopover({
                 max={MAX_COLUMNS}
               />
             </div>
-            <div className="flex flex-col gap-2">
-              <Label htmlFor="popover-column-gap">단 간격</Label>
+            <div className="flex flex-row gap-2 items-center">
+              <Label className="w-20 text-xs text-muted-foreground" htmlFor="popover-column-gap">단 간격</Label>
               <UnitInput
                 id="popover-column-gap"
                 disabled={disabled}
@@ -265,7 +265,10 @@ export function ColumnSettingPopover({
 
           {/* Per-column widths */}
           <div className="flex flex-col gap-2">
-            <Label>단별 너비</Label>
+            <Label className="flex flex-row gap-2 items-center">
+              <RulerDimensionLine fontSize="small" />
+              단별 너비
+            </Label>
             <div className="flex flex-col gap-1.5">
               {ALL_COLUMN_INDICES.map((i) => {
                 const active = i < columnCount;
