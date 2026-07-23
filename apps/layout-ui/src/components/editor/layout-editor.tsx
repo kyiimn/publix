@@ -48,6 +48,7 @@ import { EditorSidebarPanel } from '@/components/editor/editor-sidebar-panel';
 import { TextStylePopover } from '@/components/editor/text-style-popover';
 import { ColumnSettingPopover } from '@/components/editor/column-setting-popover';
 import { BoxStylePopover, type PartialBoxStyle } from '@/components/editor/box-style-popover';
+import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Separator } from '../ui/separator';
 
 const INITIAL_CONTAINER_SIZE = { width: 0, height: 0 };
@@ -575,6 +576,54 @@ export function LayoutEditor({
     };
   }, []);
 
+  const recomputeSelectionBoxStyle = React.useCallback(
+    (layouts: readonly LayoutBoxElement[]): void => {
+      if (layouts.length < 1) {
+        setSelectionBoxStyle(undefined);
+        return;
+      }
+      const first = layouts[0]!;
+      const next: PartialBoxStyle = {
+        paddingTop: first.paddingTop,
+        paddingRight: first.paddingRight,
+        paddingBottom: first.paddingBottom,
+        paddingLeft: first.paddingLeft,
+        borderTopWidth: first.borderTopWidth,
+        borderRightWidth: first.borderRightWidth,
+        borderBottomWidth: first.borderBottomWidth,
+        borderLeftWidth: first.borderLeftWidth,
+        borderStyle: first.borderStyle,
+        borderColor: first.borderColor,
+        backgroundColor: first.backgroundColor,
+        position: first.position,
+        zIndex: first.zIndex,
+        role: first.role,
+        priority: first.priority,
+      };
+
+      for (let i = 1; i < layouts.length; i++) {
+        const b = layouts[i]!;
+        if (next.paddingTop !== b.paddingTop) delete next.paddingTop;
+        if (next.paddingRight !== b.paddingRight) delete next.paddingRight;
+        if (next.paddingBottom !== b.paddingBottom) delete next.paddingBottom;
+        if (next.paddingLeft !== b.paddingLeft) delete next.paddingLeft;
+        if (next.borderTopWidth !== b.borderTopWidth) delete next.borderTopWidth;
+        if (next.borderRightWidth !== b.borderRightWidth) delete next.borderRightWidth;
+        if (next.borderBottomWidth !== b.borderBottomWidth) delete next.borderBottomWidth;
+        if (next.borderLeftWidth !== b.borderLeftWidth) delete next.borderLeftWidth;
+        if (next.borderStyle !== b.borderStyle) delete next.borderStyle;
+        if (next.borderColor !== b.borderColor) delete next.borderColor;
+        if (next.backgroundColor !== b.backgroundColor) delete next.backgroundColor;
+        if (next.position !== b.position) delete next.position;
+        if (next.zIndex !== b.zIndex) delete next.zIndex;
+        if (next.role !== b.role) delete next.role;
+        if (next.priority !== b.priority) delete next.priority;
+      }
+      setSelectionBoxStyle(next);
+    },
+    [],
+  );
+
   React.useEffect(() => {
     const manager = editManager.current;
     const handleLayoutSelectionChange = (event: EditManagerEvent): void => {
@@ -630,51 +679,14 @@ export function LayoutEditor({
       if (layouts.length < 1) {
         setSelectionBoxStyle(undefined);
       } else {
-        const first = layouts[0]!;
-        const selectionBoxStyle: PartialBoxStyle = {
-          paddingTop: first.paddingTop,
-          paddingRight: first.paddingRight,
-          paddingBottom: first.paddingBottom,
-          paddingLeft: first.paddingLeft,
-          borderTopWidth: first.borderTopWidth,
-          borderRightWidth: first.borderRightWidth,
-          borderBottomWidth: first.borderBottomWidth,
-          borderLeftWidth: first.borderLeftWidth,
-          borderStyle: first.borderStyle,
-          borderColor: first.borderColor,
-          backgroundColor: first.backgroundColor,
-          position: first.position,
-          zIndex: first.zIndex,
-          role: first.role,
-          priority: first.priority,
-        };
-
-        for (let i = 1; i < layouts.length; i++) {
-          const b = layouts[i]!;
-          if (selectionBoxStyle.paddingTop !== b.paddingTop) delete selectionBoxStyle.paddingTop;
-          if (selectionBoxStyle.paddingRight !== b.paddingRight) delete selectionBoxStyle.paddingRight;
-          if (selectionBoxStyle.paddingBottom !== b.paddingBottom) delete selectionBoxStyle.paddingBottom;
-          if (selectionBoxStyle.paddingLeft !== b.paddingLeft) delete selectionBoxStyle.paddingLeft;
-          if (selectionBoxStyle.borderTopWidth !== b.borderTopWidth) delete selectionBoxStyle.borderTopWidth;
-          if (selectionBoxStyle.borderRightWidth !== b.borderRightWidth) delete selectionBoxStyle.borderRightWidth;
-          if (selectionBoxStyle.borderBottomWidth !== b.borderBottomWidth) delete selectionBoxStyle.borderBottomWidth;
-          if (selectionBoxStyle.borderLeftWidth !== b.borderLeftWidth) delete selectionBoxStyle.borderLeftWidth;
-          if (selectionBoxStyle.borderStyle !== b.borderStyle) delete selectionBoxStyle.borderStyle;
-          if (selectionBoxStyle.borderColor !== b.borderColor) delete selectionBoxStyle.borderColor;
-          if (selectionBoxStyle.backgroundColor !== b.backgroundColor) delete selectionBoxStyle.backgroundColor;
-          if (selectionBoxStyle.position !== b.position) delete selectionBoxStyle.position;
-          if (selectionBoxStyle.zIndex !== b.zIndex) delete selectionBoxStyle.zIndex;
-          if (selectionBoxStyle.role !== b.role) delete selectionBoxStyle.role;
-          if (selectionBoxStyle.priority !== b.priority) delete selectionBoxStyle.priority;
-        }
-        setSelectionBoxStyle(selectionBoxStyle);
+        recomputeSelectionBoxStyle(layouts);
       }
     };
     manager.addEventListener('layoutSelectionChange', handleLayoutSelectionChange);
     return () => {
       manager.removeEventListener('layoutSelectionChange', handleLayoutSelectionChange);
     };
-  }, []);
+  }, [recomputeSelectionBoxStyle]);
 
   /** 편집 중 발생하는 변경(textChange, layoutMove, layoutResize, layoutAdd, layoutRemove)을
    *  EditManager 이벤트로 감지하여 documentData state를 동기화한다. */
@@ -875,7 +887,13 @@ export function LayoutEditor({
             case 'borderStyle': box.borderStyle = value as BoxBorderStyle; break;
             case 'borderColor': box.borderColor = value as string; break;
             case 'backgroundColor': box.backgroundColor = value as string; break;
-            case 'position': box.position = value as BoxPosition; break;
+            case 'position': {
+              const targetPosition = value as BoxPosition;
+              if (box.position !== targetPosition) {
+                box.convertPosition(targetPosition);
+              }
+              break;
+            }
             case 'zIndex': box.zIndex = value as number; break;
             case 'role': box.role = value as BoxRole; break;
             case 'priority': box.priority = value as number; break;
@@ -884,8 +902,9 @@ export function LayoutEditor({
         }
       }
       syncDocumentDataFromElement();
+      recomputeSelectionBoxStyle(selectedLayouts);
     },
-    [selectedLayouts, syncDocumentDataFromElement],
+    [selectedLayouts, syncDocumentDataFromElement, recomputeSelectionBoxStyle],
   );
 
   const handleSidebarToggle = React.useCallback((): void => {
@@ -901,6 +920,32 @@ export function LayoutEditor({
       className={cn('flex-1 flex flex-col min-h-0 rounded-lg border overflow-hidden', className)}
     >
       <div className="flex items-center gap-2 border-b bg-background/95 px-3 py-1.5 backdrop-blur-sm">
+        <Tabs
+          value={selectionBoxStyle?.position ?? null}
+          onValueChange={(value): void => {
+            if (value === null) return;
+            handlePopoverBoxStyleChange({ position: value as BoxPosition });
+          }}
+          className="flex-row gap-0"
+        >
+          <TabsList className="h-7" aria-label="박스 position 전환">
+            <TabsTrigger
+              value="static"
+              disabled={selectedLayouts.length === 0}
+              className="px-2 text-xs"
+            >
+              정적
+            </TabsTrigger>
+            <TabsTrigger
+              value="absolute"
+              disabled={selectedLayouts.length === 0}
+              className="px-2 text-xs"
+            >
+              절대
+            </TabsTrigger>
+          </TabsList>
+        </Tabs>
+        <Separator orientation="vertical" />
         <Tooltip>
           <TooltipTrigger
             render={(props) => (
