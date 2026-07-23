@@ -63,7 +63,7 @@ export function MediaSelector(): React.ReactElement {
   return (
     <div className="p-2">
       <Select value={mediaUid} onValueChange={(v) => setMediaUid(v ?? '')}>
-        <SelectTrigger className="w-full bg-white">
+        <SelectTrigger className="w-full bg-sidebar">
           <SelectValue placeholder="매체 선택">
             {mediaUid ? (medias.find((m) => m.uid === mediaUid)?.name ?? '매체 선택') : '매체 선택'}
           </SelectValue>

@@ -128,7 +128,7 @@ export function SidebarUserNav(): React.ReactElement {
               <div className="flex items-center gap-2 px-2">
                 <ArrowRightLeft className="size-3.5 shrink-0 text-sidebar-foreground/70" />
                 <Select value={currentScreen} onValueChange={handleScreenChange}>
-                  <SelectTrigger className="h-7 flex-1 border-sidebar-border bg-white text-xs text-sidebar-foreground hover:bg-sidebar-accent">
+                  <SelectTrigger className="h-7 flex-1 border-sidebar-border bg-sidebar text-xs text-sidebar-foreground hover:bg-sidebar-accent">
                     <SelectValue>
                       {accessibleScreens.find((opt) => opt.value === currentScreen)?.label ?? '관리'}
                     </SelectValue>
