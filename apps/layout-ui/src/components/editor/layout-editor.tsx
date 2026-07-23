@@ -22,8 +22,8 @@ import { LayoutDocument, LayoutProvider, genUUID, EditManager } from 'layout-ele
 import { LayoutDocumentElement } from 'layout-element';
 import type { LayoutParagraphElement } from 'layout-element';
 import type { DocumentData, InheritStyle } from 'layout-element/react';
-import type { BoxData, BoxRole } from 'layout-element/react';
-import type { InsertMode, EditManagerEvent, LayoutBoxElement, LayoutEditModeInput } from 'layout-element/react';
+import type { BoxData, BoxRole, BoxBorderStyle, BoxPosition } from 'layout-element/react';
+import type { InsertMode, EditManagerEvent, LayoutBoxElement, LayoutEditModeInput, EditModeState } from 'layout-element/react';
 import type { TextStyle, ParagraphStyle } from 'layout-element/react';
 import { ColorRegistry, FontLoader } from 'layout-element';
 import { DocumentSettingDialog } from '@/components/editor/document-setting-dialog';
@@ -36,6 +36,7 @@ import {
 import { EditorSidebar } from '@/components/editor/editor-sidebar';
 import { TextStylePopover } from '@/components/editor/text-style-popover';
 import { ColumnSettingPopover } from '@/components/editor/column-setting-popover';
+import { BoxStylePopover, type PartialBoxStyle } from '@/components/editor/box-style-popover';
 import { Separator } from '../ui/separator';
 
 const INITIAL_CONTAINER_SIZE = { width: 0, height: 0 };
@@ -126,6 +127,62 @@ const resolveEditState = (
       return { insertMode: { type: 'image', position }, layoutEditMode: false, textEditMode: false };
     }
   }
+};
+
+/**
+ * `EditModeState`를 `ToolbarMode`로 역매핑한다.
+ *
+ * 툴바 외부의 조작(단락 더블클릭으로 인한 텍스트 편집 모드 진입, ESC로 인한
+ * 삽입 취소, `EditManager.deactivateAll()` 등)으로 모드가 전환되었을 때,
+ * `modeChange` 이벤트 payload로 전달된 `EditModeState`를 읽어 툴바 UI를
+ * 동기화하기 위해 사용한다.
+ *
+ * 매핑 규칙:
+ * 1. `textEditMode === true` → `'text-edit'` (textEditMode가 우선)
+ * 2. `insertMode !== null` → `type`에 따라 `'draw-box'`/`'draw-title'`/`'draw-body'`/`'draw-image'`
+ *    - `position === 'absolute'` → `ctrlPressed = true` (Ctrl 키 토글 상태로 반영)
+ * 3. `layoutEditMode === true` → `'layout-edit'`
+ *    - `layoutEditType === 'reparent'` → `ctrlPressed = true`
+ * 4. 위 조건에 모두 해당하지 않으면 `'select'`
+ *
+ * @param state - `modeChange` 이벤트의 `mode` 필드
+ * @returns `ToolbarMode`와 그 모드를 활성화했을 때의 `ctrlPressed` 여부.
+ *          `ctrlPressed`는 `undefined`일 수 있으며, 이 경우 기존 `ctrlPressed` state를 유지한다.
+ *
+ * @example
+ * ```ts
+ * // 단락 더블클릭 → textEditMode=true
+ * resolveToolbarModeFromModeState({ textEditMode: true, layoutEditMode: false, layoutEditType: 'move', insertMode: null })
+ * // → { mode: 'text-edit', ctrlPressed: undefined }
+ *
+ * // ESC로 삽입 취소 → 모든 모드 off
+ * resolveToolbarModeFromModeState({ textEditMode: false, layoutEditMode: false, layoutEditType: 'move', insertMode: null })
+ * // → { mode: 'select', ctrlPressed: undefined }
+ *
+ * // reparent 모드 (Ctrl + 레이아웃 편집)
+ * resolveToolbarModeFromModeState({ textEditMode: false, layoutEditMode: true, layoutEditType: 'reparent', insertMode: null })
+ * // → { mode: 'layout-edit', ctrlPressed: true }
+ * ```
+ */
+const resolveToolbarModeFromModeState = (
+  state: EditModeState,
+): { mode: ToolbarMode; ctrlPressed: boolean | undefined } => {
+  if (state.textEditMode) {
+    return { mode: 'text-edit', ctrlPressed: undefined };
+  }
+  if (state.insertMode) {
+    const ctrlPressed = state.insertMode.position === 'absolute';
+    switch (state.insertMode.type) {
+      case 'box': return { mode: 'draw-box', ctrlPressed };
+      case 'text': return { mode: 'draw-title', ctrlPressed };
+      case 'paragraph': return { mode: 'draw-body', ctrlPressed };
+      case 'image': return { mode: 'draw-image', ctrlPressed };
+    }
+  }
+  if (state.layoutEditMode) {
+    return { mode: 'layout-edit', ctrlPressed: state.layoutEditType === 'reparent' };
+  }
+  return { mode: 'select', ctrlPressed: undefined };
 };
 
 const isBoxData = (child: BoxData[] | unknown): child is BoxData[] =>
@@ -349,7 +406,15 @@ export function LayoutEditor({
    */
   const [selectionEditableWidth, setSelectionEditableWidth] = React.useState<number | undefined>(undefined);
 
-  const [activePopover, setActivePopover] = React.useState<'text-style' | 'column-setting' | null>(null);
+  /**
+   * Selection-derived box style for the selected boxes.
+   * `undefined` when no box is selected (popover disabled).
+   * When multiple boxes with differing values are selected,
+   * conflicting fields resolve to `undefined` (mixed display).
+   */
+  const [selectionBoxStyle, setSelectionBoxStyle] = React.useState<PartialBoxStyle | undefined>(undefined);
+
+  const [activePopover, setActivePopover] = React.useState<'text-style' | 'column-setting' | 'box-style' | null>(null);
 
   /** initialDocumentData가 변경되면 ref를 통해 재주입한다. */
   React.useEffect(() => {
@@ -384,6 +449,35 @@ export function LayoutEditor({
     manager.textEditMode = textEditMode;
     manager.insertMode = insertMode;
   }, [toolbarMode, ctrlPressed]);
+
+  /**
+   * `modeChange` 이벤트를 구독하여 툴바 외부 조작(단락 더블클릭으로 인한 텍스트
+   * 편집 모드 진입, ESC로 인한 삽입 취소, `deactivateAll()` 등)에 의해 모드가
+   * 전환된 경우 툴바 UI 상태(`toolbarMode`/`ctrlPressed`)를 동기화한다.
+   *
+   * 툴바 클릭으로 인한 모드 전환은 위 effect가 먼저 `EditManager` 상태를
+   * 반영하므로, 이 리스너에서 계산된 모드가 현재 `toolbarMode`와 동일하면
+   * setState를 건너뛰어 불필요한 리렌더/루프를 방지한다.
+   */
+  React.useEffect(() => {
+    const manager = editManager.current;
+    const handleModeChange = (event: EditManagerEvent): void => {
+      const next = event.mode;
+      if (!next) return;
+      const resolved = resolveToolbarModeFromModeState(next);
+      setToolbarMode((prev) => {
+        if (prev === resolved.mode) return prev;
+        return resolved.mode;
+      });
+      if (resolved.ctrlPressed !== undefined) {
+        setCtrlPressed((prev) => (prev === resolved.ctrlPressed ? prev : resolved.ctrlPressed as boolean));
+      }
+    };
+    manager.addEventListener('modeChange', handleModeChange);
+    return () => {
+      manager.removeEventListener('modeChange', handleModeChange);
+    };
+  }, []);
 
   /**
    * 텍스트 편집 모드 활성 시 role/id 필터가 비어있으면 모든 paragraph가
@@ -465,9 +559,6 @@ export function LayoutEditor({
         setSelectionColumnSetting(undefined);
         setSelectionEditableWidth(undefined);
       } else {
-        Object.fromEntries(
-          Object.entries(paragraphLayouts[0]!.textStyle).filter(([_, value]) => value !== undefined)
-        );
         const selectionTextStyle: TextStyle = mergeTextStyle(paragraphLayouts[0]!);
         const selectionParagraphStyle: ParagraphStyle = mergeParagraphStyle(paragraphLayouts[0]!);
 
@@ -505,6 +596,49 @@ export function LayoutEditor({
         setSelectionParagraphStyle(selectionParagraphStyle);
         setSelectionColumnSetting(selectionColumnSetting);
         setSelectionEditableWidth(selectionEditableWidth);
+      }
+
+      if (layouts.length < 1) {
+        setSelectionBoxStyle(undefined);
+      } else {
+        const first = layouts[0]!;
+        const selectionBoxStyle: PartialBoxStyle = {
+          paddingTop: first.paddingTop,
+          paddingRight: first.paddingRight,
+          paddingBottom: first.paddingBottom,
+          paddingLeft: first.paddingLeft,
+          borderTopWidth: first.borderTopWidth,
+          borderRightWidth: first.borderRightWidth,
+          borderBottomWidth: first.borderBottomWidth,
+          borderLeftWidth: first.borderLeftWidth,
+          borderStyle: first.borderStyle,
+          borderColor: first.borderColor,
+          backgroundColor: first.backgroundColor,
+          position: first.position,
+          zIndex: first.zIndex,
+          role: first.role,
+          priority: first.priority,
+        };
+
+        for (let i = 1; i < layouts.length; i++) {
+          const b = layouts[i]!;
+          if (selectionBoxStyle.paddingTop !== b.paddingTop) delete selectionBoxStyle.paddingTop;
+          if (selectionBoxStyle.paddingRight !== b.paddingRight) delete selectionBoxStyle.paddingRight;
+          if (selectionBoxStyle.paddingBottom !== b.paddingBottom) delete selectionBoxStyle.paddingBottom;
+          if (selectionBoxStyle.paddingLeft !== b.paddingLeft) delete selectionBoxStyle.paddingLeft;
+          if (selectionBoxStyle.borderTopWidth !== b.borderTopWidth) delete selectionBoxStyle.borderTopWidth;
+          if (selectionBoxStyle.borderRightWidth !== b.borderRightWidth) delete selectionBoxStyle.borderRightWidth;
+          if (selectionBoxStyle.borderBottomWidth !== b.borderBottomWidth) delete selectionBoxStyle.borderBottomWidth;
+          if (selectionBoxStyle.borderLeftWidth !== b.borderLeftWidth) delete selectionBoxStyle.borderLeftWidth;
+          if (selectionBoxStyle.borderStyle !== b.borderStyle) delete selectionBoxStyle.borderStyle;
+          if (selectionBoxStyle.borderColor !== b.borderColor) delete selectionBoxStyle.borderColor;
+          if (selectionBoxStyle.backgroundColor !== b.backgroundColor) delete selectionBoxStyle.backgroundColor;
+          if (selectionBoxStyle.position !== b.position) delete selectionBoxStyle.position;
+          if (selectionBoxStyle.zIndex !== b.zIndex) delete selectionBoxStyle.zIndex;
+          if (selectionBoxStyle.role !== b.role) delete selectionBoxStyle.role;
+          if (selectionBoxStyle.priority !== b.priority) delete selectionBoxStyle.priority;
+        }
+        setSelectionBoxStyle(selectionBoxStyle);
       }
     };
     manager.addEventListener('layoutSelectionChange', handleLayoutSelectionChange);
@@ -690,6 +824,41 @@ export function LayoutEditor({
     [selectedLayouts, syncDocumentDataFromElement],
   );
 
+  const handlePopoverBoxStyleChange = React.useCallback(
+    (partial: PartialBoxStyle): void => {
+      if (selectedLayouts.length < 1) return;
+      const pKey = Object.keys(partial) as (keyof PartialBoxStyle)[];
+      for (let i = 0; i < selectedLayouts.length; i++) {
+        const box = selectedLayouts[i]!;
+        for (let j = 0; j < pKey.length; j++) {
+          const key = pKey[j]!;
+          const value = partial[key];
+          if (value === undefined) continue;
+          switch (key) {
+            case 'paddingTop': box.paddingTop = value as number; break;
+            case 'paddingRight': box.paddingRight = value as number; break;
+            case 'paddingBottom': box.paddingBottom = value as number; break;
+            case 'paddingLeft': box.paddingLeft = value as number; break;
+            case 'borderTopWidth': box.borderTopWidth = value as number; break;
+            case 'borderRightWidth': box.borderRightWidth = value as number; break;
+            case 'borderBottomWidth': box.borderBottomWidth = value as number; break;
+            case 'borderLeftWidth': box.borderLeftWidth = value as number; break;
+            case 'borderStyle': box.borderStyle = value as BoxBorderStyle; break;
+            case 'borderColor': box.borderColor = value as string; break;
+            case 'backgroundColor': box.backgroundColor = value as string; break;
+            case 'position': box.position = value as BoxPosition; break;
+            case 'zIndex': box.zIndex = value as number; break;
+            case 'role': box.role = value as BoxRole; break;
+            case 'priority': box.priority = value as number; break;
+            default: break;
+          }
+        }
+      }
+      syncDocumentDataFromElement();
+    },
+    [selectedLayouts, syncDocumentDataFromElement],
+  );
+
   const handleSidebarToggle = React.useCallback((): void => {
     setSidebarAnimating(true);
     setSidebarOpen((prev) => !prev);
@@ -722,6 +891,15 @@ export function LayoutEditor({
       <div className="flex items-center gap-2 border-b bg-background/95 px-3 py-1.5 backdrop-blur-sm">
         <div className="flex-1" />
         <Separator orientation="vertical" />
+        <BoxStylePopover
+          boxStyle={selectionBoxStyle}
+          onBoxStyleChange={handlePopoverBoxStyleChange}
+          boxCount={selectedLayouts.length}
+          open={activePopover === 'box-style'}
+          onOpenChange={(nextOpen): void => {
+            setActivePopover(nextOpen ? 'box-style' : null);
+          }}
+        />
         <ColumnSettingPopover
           columnSetting={selectionColumnSetting}
           onColumnSettingChange={handlePopoverColumnSettingChange}
@@ -736,6 +914,7 @@ export function LayoutEditor({
           onTextStyleChange={handlePopoverTextStyleChange}
           paragraphStyle={selectionParagraphStyle}
           onParagraphStyleChange={handlePopoverParagraphStyleChange}
+          paragraphBoxCount={selectedLayouts.filter((l) => l.contentType === 'paragraph').length}
           open={activePopover === 'text-style'}
           onOpenChange={(nextOpen): void => {
             setActivePopover(nextOpen ? 'text-style' : null);
