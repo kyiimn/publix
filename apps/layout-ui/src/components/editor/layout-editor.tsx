@@ -17,7 +17,18 @@ import {
   WholeWord,
   SquarePilcrow,
   ImagePlus,
+  Trash2,
 } from 'lucide-react';
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from '@/components/ui/alert-dialog';
 import { LayoutDocument, LayoutProvider, genUUID, EditManager } from 'layout-element/react';
 import { LayoutDocumentElement } from 'layout-element';
 import type { LayoutParagraphElement } from 'layout-element';
@@ -385,6 +396,7 @@ export function LayoutEditor({
   const [toolbarMode, setToolbarMode] = React.useState<ToolbarMode>('select');
   const [ctrlPressed, setCtrlPressed] = React.useState(false);
   const [selectedLayouts, setSelectedLayouts] = React.useState<readonly LayoutBoxElement[]>([]);
+  const [deleteConfirmOpen, setDeleteConfirmOpen] = React.useState(false);
 
   /**
    * EditManager.currentStyle 기반으로 Popover에 전달할 선택 스타일.
@@ -441,6 +453,30 @@ export function LayoutEditor({
       : currentData;
     onDocumentDataChange(emitted);
   }, [onDocumentDataChange]);
+
+  /**
+   * 선택된 모든 레이아웃 요소를 삭제한다. 중첩 선택을 고려해
+   * `getTopLevelDragTargets()`로 최상위 요소만 추출해 `.remove()`로 제거하고
+   * `syncDocumentDataFromElement()`로 state를 동기화한다.
+   *
+   * @example
+   * handleDeleteSelectedLayouts(); // 3개 박스 선택 → confirm → 3개 박스 DOM에서 제거
+   * @returns {void}
+   * @throws {never} layoutDocRef가 연결되지 않은 경우 에러를 던지지 않고 조기 반환
+   */
+  const handleDeleteSelectedLayouts = React.useCallback((): void => {
+    const manager = editManager.current;
+    const targets = manager.getTopLevelDragTargets();
+    if (targets.length === 0) {
+      setDeleteConfirmOpen(false);
+      return;
+    }
+    for (const target of targets) {
+      target.remove();
+    }
+    syncDocumentDataFromElement();
+    setDeleteConfirmOpen(false);
+  }, [syncDocumentDataFromElement]);
 
   React.useEffect(() => {
     const { insertMode, layoutEditMode, textEditMode } = resolveEditState(toolbarMode, ctrlPressed);
@@ -889,6 +925,26 @@ export function LayoutEditor({
       className={cn('flex-1 flex flex-col min-h-0 rounded-lg border overflow-hidden', className)}
     >
       <div className="flex items-center gap-2 border-b bg-background/95 px-3 py-1.5 backdrop-blur-sm">
+        <Tooltip>
+          <TooltipTrigger
+            render={(props) => (
+              <Button
+                {...props}
+                type="button"
+                variant="ghost"
+                size="icon"
+                onClick={() => setDeleteConfirmOpen(true)}
+                disabled={selectedLayouts.length === 0}
+                className={cn('size-7 text-destructive hover:text-destructive', selectedLayouts.length === 0 && 'opacity-50')}
+                aria-label="요소 삭제"
+              >
+                <Trash2 className="size-4" />
+              </Button>
+            )}
+          />
+          <TooltipContent>요소 삭제</TooltipContent>
+        </Tooltip>
+        <Separator orientation="vertical" />
         <div className="flex-1" />
         <Separator orientation="vertical" />
         <BoxStylePopover
@@ -1099,6 +1155,23 @@ export function LayoutEditor({
         paddingLeft={paddingLeft}
         paddingRight={paddingRight}
       />
+
+      <AlertDialog open={deleteConfirmOpen} onOpenChange={setDeleteConfirmOpen}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>요소 삭제</AlertDialogTitle>
+            <AlertDialogDescription>
+              선택된 {selectedLayouts.length}개 요소를 삭제하시겠습니까? 이 작업은 되돌릴 수 없습니다.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>취소</AlertDialogCancel>
+            <AlertDialogAction variant="destructive" onClick={handleDeleteSelectedLayouts}>
+              삭제
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </div>
   );
 }
