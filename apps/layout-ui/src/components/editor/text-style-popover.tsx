@@ -32,6 +32,7 @@ import {
   VerticalAlignTop,
   WidthWide,
 } from '@mui/icons-material';
+import { CaseSensitive } from 'lucide-react';
 
 type FontOption = { name: string };
 type ColorOption = { name: string; cyan: number; magenta: number; yellow: number; black: number };
@@ -87,6 +88,10 @@ export type TextStylePopoverProps = {
   onTextStyleChange: (style: PartialTextStyle) => void;
   paragraphStyle: PartialParagraphStyle | undefined;
   onParagraphStyleChange: (style: PartialParagraphStyle) => void;
+  /**
+   * 현재 선택된 박스 중 paragraph를 포함한 박스 개수. 1개일 때 "선택안함" 옵션을 숨긴다.
+   */
+  paragraphBoxCount: number;
   open: boolean;
   onOpenChange: (open: boolean) => void;
 };
@@ -96,6 +101,7 @@ export function TextStylePopover({
   onTextStyleChange,
   paragraphStyle: paragraphStyleProp,
   onParagraphStyleChange,
+  paragraphBoxCount,
   open,
   onOpenChange,
 }: TextStylePopoverProps): React.ReactElement {
@@ -103,6 +109,7 @@ export function TextStylePopover({
   const paragraphStyle = paragraphStyleProp;
   const textStyleDisabled = textStyle === undefined;
   const paragraphStyleDisabled = paragraphStyle === undefined;
+  const showNullOption = paragraphBoxCount !== 1;
 
   const [fontOptions, setFontOptions] = React.useState<FontOption[]>([]);
   const [colorOptions, setColorOptions] = React.useState<ColorOption[]>([]);
@@ -262,11 +269,14 @@ export function TextStylePopover({
           />
         }
       >
-        <span className="text-sm font-bold italic tracking-wide">Aa</span>
+        <CaseSensitive className="size-4" />
       </PopoverTrigger>
       <PopoverContent align="end" side="bottom" className="w-80 max-h-[80vh] overflow-y-auto">
         <PopoverHeader>
-          <PopoverTitle>글자 스타일</PopoverTitle>
+          <PopoverTitle className="flex flex-row gap-2 items-center">
+            <CaseSensitive fontSize="small" />
+            글자 스타일
+          </PopoverTitle>
         </PopoverHeader>
         <div className="flex flex-col gap-3">
           {/* fontFamily */}
@@ -283,7 +293,7 @@ export function TextStylePopover({
                 </SelectValue>
               </SelectTrigger>
               <SelectContent>
-                <SelectItem value={NULL_VALUE}>선택안함</SelectItem>
+                {showNullOption && <SelectItem value={NULL_VALUE}>선택안함</SelectItem>}
                 {fontOptions.map((opt) => (
                   <SelectItem key={opt.name} value={opt.name}>
                     {opt.name}
@@ -309,7 +319,7 @@ export function TextStylePopover({
                 </SelectValue>
               </SelectTrigger>
               <SelectContent>
-                <SelectItem value={NULL_VALUE}>선택안함</SelectItem>
+                {showNullOption && <SelectItem value={NULL_VALUE}>선택안함</SelectItem>}
                 {FONT_WEIGHT_OPTIONS.map((option) => (
                   <SelectItem key={option.value} value={option.value}>
                     {option.label}
@@ -450,7 +460,7 @@ export function TextStylePopover({
                 </SelectValue>
               </SelectTrigger>
               <SelectContent>
-                <SelectItem value={NULL_VALUE}>선택안함</SelectItem>
+                {showNullOption && <SelectItem value={NULL_VALUE}>선택안함</SelectItem>}
                 {colorOptions.map((opt) => (
                   <SelectItem key={opt.name} value={opt.name}>
                     <span className="flex items-center gap-2">
