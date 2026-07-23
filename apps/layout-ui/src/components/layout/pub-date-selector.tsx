@@ -78,7 +78,7 @@ export function PubDateSelector({ value, onChange }: PubDateSelectorProps): Reac
 
   return (
     <div className="p-2 pt-0">
-      <DatePicker value={value} onChange={onChange} placeholder="게재일" />
+      <DatePicker className="bg-transparent border-sidebar-border hover:bg-sidebar-accent" value={value} onChange={onChange} placeholder="게재일" />
     </div>
   );
 }

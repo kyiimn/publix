@@ -160,11 +160,11 @@ export function ImagePane({
         ...(isFixedMode
           ? {}
           : {
-              pubDate: pubDate || undefined,
-              pageNumber: pageNumber || undefined,
-              editionUid: editionUid || undefined,
-              regionUid: regionUid || undefined,
-            }),
+            pubDate: pubDate || undefined,
+            pageNumber: pageNumber || undefined,
+            editionUid: editionUid || undefined,
+            regionUid: regionUid || undefined,
+          }),
         page: 1,
         limit: LIST_LIMIT,
         sortBy,

@@ -15,6 +15,7 @@ import {
 } from "@/components/ui/popover";
 
 interface DatePickerProps {
+  className?: string;
   value: string;
   onChange: (value: string) => void;
   disabled?: boolean;
@@ -23,6 +24,7 @@ interface DatePickerProps {
 }
 
 export function DatePicker({
+  className,
   value,
   onChange,
   disabled = false,
@@ -61,7 +63,7 @@ export function DatePicker({
           <Button
             variant="outline"
             disabled={disabled}
-            className={cn("w-full justify-start text-left font-normal", !parsedDate && "text-muted-foreground")}
+            className={cn("w-full justify-start text-left font-normal", !parsedDate && "text-muted-foreground", className)}
             id={id}
           />
         }

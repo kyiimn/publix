@@ -919,7 +919,7 @@ export function LayoutEditor({
       data-toolbar-mode={toolbarMode}
       className={cn('flex-1 flex flex-col min-h-0 rounded-lg border overflow-hidden', className)}
     >
-      <div className="flex items-center gap-2 border-b bg-background/95 px-3 py-1.5 backdrop-blur-sm">
+      <div className="flex items-center gap-2 border-b bg-card px-3 py-1.5">
         <Tabs
           value={selectionBoxStyle?.position ?? null}
           onValueChange={(value): void => {
@@ -1039,7 +1039,7 @@ export function LayoutEditor({
       </div>
 
       <div className="flex-1 flex min-h-0">
-        <div className="flex w-11 shrink-0 flex-col items-center gap-1 border-r bg-background/95 py-2 backdrop-blur-sm">
+        <div className="flex w-11 shrink-0 flex-col items-center gap-1 border-r bg-card py-2">
           {TOOLBAR_ITEMS.map((item, index) => (
             <React.Fragment key={item.mode}>
               {item.separatorAfter && index > 0 ? <Separator className="my-1 w-6" /> : null}
@@ -1071,11 +1071,9 @@ export function LayoutEditor({
               boxShadow: '0 0 1px #000000, 4px 4px 24px #00000040',
               width: `${width * previewScale}mm`,
               height: `${height * previewScale}mm`,
-              overflow: 'hidden',
             }}
             >
               <div
-                className="overflow-hidden"
                 style={{
                   width: `${width}mm`,
                   height: `${height}mm`,
@@ -1090,7 +1088,7 @@ export function LayoutEditor({
             </div>
           </div>
 
-          <div className="absolute right-6 bottom-6 flex items-center gap-1.5 rounded-lg border bg-background/95 pr-4 shadow-sm backdrop-blur-sm">
+          <div className="absolute right-6 bottom-6 flex items-center gap-1.5 rounded-lg border bg-card pr-4 shadow-sm">
             <ButtonGroup className="border-0">
               <Button
                 type="button"

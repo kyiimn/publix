@@ -66,19 +66,19 @@ export function EditorSidebar({ className, style }: EditorSidebarProps): React.R
         <TabsList className="h-auto w-full rounded-none bg-transparent p-0">
           <TabsTrigger
             value="article"
-            className="flex-1 rounded-none border-b-2 border-transparent data-active:border-b-primary data-active:bg-transparent data-active:shadow-none"
+            className="flex-1 rounded-none border-b border-b-gray-200 bg-gray-50 data-active:border-b-2 data-active:border-b-primary data-active:bg-transparent data-active:shadow-none"
           >
             기사
           </TabsTrigger>
           <TabsTrigger
             value="image"
-            className="flex-1 rounded-none border-b-2 border-transparent data-active:border-b-primary data-active:bg-transparent data-active:shadow-none"
+            className="flex-1 rounded-none border-b border-b-gray-200 bg-gray-50 data-active:border-b-2 data-active:border-b-primary data-active:bg-transparent data-active:shadow-none"
           >
             화상
           </TabsTrigger>
           <TabsTrigger
             value="ad"
-            className="flex-1 rounded-none border-b-2 border-transparent data-active:border-b-primary data-active:bg-transparent data-active:shadow-none"
+            className="flex-1 rounded-none border-b border-b-gray-200 bg-gray-50 data-active:border-b-2 data-active:border-b-primary data-active:bg-transparent data-active:shadow-none"
           >
             광고
           </TabsTrigger>

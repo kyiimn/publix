@@ -151,11 +151,11 @@ export function AdPane({
         ...(isFixedMode
           ? {}
           : {
-              pubDate: pubDate || undefined,
-              pageNumber: pageNumber || undefined,
-              editionUid: editionUid || undefined,
-              adRegionUid: adRegionUid || undefined,
-            }),
+            pubDate: pubDate || undefined,
+            pageNumber: pageNumber || undefined,
+            editionUid: editionUid || undefined,
+            adRegionUid: adRegionUid || undefined,
+          }),
         page: 1,
         limit: LIST_LIMIT,
         sortBy,

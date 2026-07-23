@@ -116,7 +116,7 @@ function UnitInput({
       data-disabled={disabled || undefined}
       className={cn(
         showStepButtons ? '' : 'h-8',
-        'rounded-lg shadow-none',
+        'rounded-lg shadow-none hover:bg-muted overflow-hidden transition-colors',
         'data-[disabled=true]:bg-input/25 data-[disabled=true]:pointer-events-none',
         className,
       )}
