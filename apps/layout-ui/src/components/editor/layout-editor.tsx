@@ -1,13 +1,9 @@
 import * as React from 'react';
 import { cn } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
-import { ButtonGroup } from '@/components/ui/button-group';
-import { Slider } from '@/components/ui/slider';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import {
   Settings2,
-  MoveHorizontalIcon,
-  ExpandIcon,
   PanelRightIcon,
   PanelRightCloseIcon,
   MousePointer2,
@@ -45,6 +41,7 @@ import {
   DEFAULT_PARAGRAPH_STYLE_SETTING,
 } from '@/components/editor/text-style-dialog';
 import { EditorSidebarPanel } from '@/components/editor/editor-sidebar-panel';
+import { ZoomBar, type ZoomMode } from '@/components/editor/zoom-bar';
 import { TextStylePopover } from '@/components/editor/text-style-popover';
 import { ColumnSettingPopover } from '@/components/editor/column-setting-popover';
 import { BoxStylePopover, type PartialBoxStyle } from '@/components/editor/box-style-popover';
@@ -337,12 +334,6 @@ const extractColumnSettingFromParagraph = (
     editableWidth,
   };
 };
-
-type ZoomMode = 'auto' | 'width' | 'custom';
-
-const ZOOM_SLIDER_MIN = 10;
-const ZOOM_SLIDER_MAX = 150;
-const ZOOM_SLIDER_STEP = 1;
 
 type LayoutEditorProps = {
   initialDocumentData: DocumentData;
@@ -1088,71 +1079,15 @@ export function LayoutEditor({
             </div>
           </div>
 
-          <div className="absolute right-6 bottom-6 flex items-center gap-1.5 rounded-lg border bg-card pr-4 shadow-sm">
-            <ButtonGroup className="border-0">
-              <Button
-                type="button"
-                variant="ghost"
-                size="icon"
-                className={cn('size-7', zoomMode === 'auto' && 'bg-primary/15 text-primary hover:bg-primary/20')}
-                onClick={() => { setZoomMode('auto'); setCustomZoom(Math.round(autoFitScale * 100)); }}
-                aria-label="화면 맞춤"
-              >
-                <ExpandIcon className="size-3.5" />
-              </Button>
-              <Button
-                type="button"
-                variant="ghost"
-                size="icon"
-                className={cn('size-7', zoomMode === 'width' && 'bg-primary/15 text-primary hover:bg-primary/20')}
-                onClick={() => { setZoomMode('width'); setCustomZoom(Math.round(widthFitScale * 100)); }}
-                aria-label="너비 맞춤"
-              >
-                <MoveHorizontalIcon className="size-3.5" />
-              </Button>
-              <Button
-                type="button"
-                variant="ghost"
-                size="icon"
-                className={cn('size-7', zoomMode === 'custom' && 'bg-primary/15 text-primary hover:bg-primary/20')}
-                onClick={() => { setZoomMode('custom'); setCustomZoom(100); }}
-                aria-label="100%"
-              >
-                <Settings2 className="size-3.5" />
-              </Button>
-            </ButtonGroup>
-            <Slider
-              value={[displayZoomPercent]}
-              onValueChange={(value: number | readonly number[]) => {
-                const v = Array.isArray(value) ? value[0] : value;
-                if (v !== undefined) {
-                  setCustomZoom(v);
-                }
-                if (zoomMode !== 'custom') {
-                  setZoomMode('custom');
-                }
-              }}
-              onWheel={(e: React.WheelEvent) => {
-                // 포커스 없이도 마우스 휠로 줌 조정 — 휠 위로: 증가, 아래로: 감소
-                e.preventDefault();
-                const delta = e.deltaY > 0 ? -ZOOM_SLIDER_STEP : ZOOM_SLIDER_STEP;
-                const next = Math.max(ZOOM_SLIDER_MIN, Math.min(ZOOM_SLIDER_MAX, customZoom + delta));
-                if (next !== customZoom) {
-                  setCustomZoom(next);
-                  if (zoomMode !== 'custom') {
-                    setZoomMode('custom');
-                  }
-                }
-              }}
-              min={ZOOM_SLIDER_MIN}
-              max={ZOOM_SLIDER_MAX}
-              step={ZOOM_SLIDER_STEP}
-              className="w-20!"
-            />
-            <span className="text-xs font-medium text-muted-foreground tabular-nums w-8 text-right">
-              {displayZoomPercent}%
-            </span>
-          </div>
+          <ZoomBar
+            zoomMode={zoomMode}
+            onZoomModeChange={setZoomMode}
+            customZoom={customZoom}
+            onCustomZoomChange={setCustomZoom}
+            displayZoomPercent={displayZoomPercent}
+            autoFitScale={autoFitScale}
+            widthFitScale={widthFitScale}
+          />
         </div>
 
         <EditorSidebarPanel open={sidebarOpen} rootRef={rootRef} />
