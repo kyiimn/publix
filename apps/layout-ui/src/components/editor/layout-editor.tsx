@@ -1134,6 +1134,18 @@ export function LayoutEditor({
                   setZoomMode('custom');
                 }
               }}
+              onWheel={(e: React.WheelEvent) => {
+                // 포커스 없이도 마우스 휠로 줌 조정 — 휠 위로: 증가, 아래로: 감소
+                e.preventDefault();
+                const delta = e.deltaY > 0 ? -ZOOM_SLIDER_STEP : ZOOM_SLIDER_STEP;
+                const next = Math.max(ZOOM_SLIDER_MIN, Math.min(ZOOM_SLIDER_MAX, customZoom + delta));
+                if (next !== customZoom) {
+                  setCustomZoom(next);
+                  if (zoomMode !== 'custom') {
+                    setZoomMode('custom');
+                  }
+                }
+              }}
               min={ZOOM_SLIDER_MIN}
               max={ZOOM_SLIDER_MAX}
               step={ZOOM_SLIDER_STEP}
