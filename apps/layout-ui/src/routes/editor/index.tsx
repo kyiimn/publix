@@ -43,12 +43,16 @@ const DEFAULT_DEV_DOCUMENT: DocumentData = {
 };
 
 function EditorPage(): React.ReactElement {
-  const [documentData] = React.useState<DocumentData>(DEFAULT_DEV_DOCUMENT);
+  const [documentData, setDocumentData] = React.useState<DocumentData>(DEFAULT_DEV_DOCUMENT);
+
+  React.useEffect(() => {
+    console.log(documentData);
+  }, [documentData]);
 
   return (
     <LayoutEditor
-      initialDocumentData={documentData}
-      onDocumentDataChange={() => { }}
+      initialDocumentData={DEFAULT_DEV_DOCUMENT}
+      onDocumentDataChange={setDocumentData}
     />
   );
 }

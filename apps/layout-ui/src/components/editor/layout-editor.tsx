@@ -360,14 +360,16 @@ export function LayoutEditor({
 
   const [activePopover, setActivePopover] = React.useState<ActivePopover>(null);
 
-  /** initialDocumentData가 변경되면 ref를 통해 재주입한다. */
+  const initialDataRef = React.useRef({ initialDocumentData, role });
+
   React.useEffect(() => {
     const element = layoutDocRef.current;
     if (!element) return;
-    const data = applyRoleToDocumentData(initialDocumentData, role);
-    element.data = data;
-    setDocumentData(data);
-  }, [initialDocumentData, role]);
+    const { initialDocumentData: data, role: editorRole } = initialDataRef.current;
+    const applied = applyRoleToDocumentData(data, editorRole);
+    element.data = applied;
+    setDocumentData(applied);
+  }, []);
 
   /**
    * EditManager 이벤트로부터 LayoutDocumentElement의 현재 data를 읽어와
@@ -626,8 +628,6 @@ export function LayoutEditor({
     };
   }, [recomputeSelectionBoxStyle]);
 
-  /** 편집 중 발생하는 변경(textChange, layoutMove, layoutResize, layoutAdd, layoutRemove)을
-   *  EditManager 이벤트로 감지하여 documentData state를 동기화한다. */
   React.useEffect(() => {
     const manager = editManager.current;
     manager.addEventListener('textChange', syncDocumentDataFromElement);
@@ -635,12 +635,14 @@ export function LayoutEditor({
     manager.addEventListener('layoutResize', syncDocumentDataFromElement);
     manager.addEventListener('layoutAdd', syncDocumentDataFromElement);
     manager.addEventListener('layoutRemove', syncDocumentDataFromElement);
+    manager.addEventListener('boxPropertyChange', syncDocumentDataFromElement);
     return () => {
       manager.removeEventListener('textChange', syncDocumentDataFromElement);
       manager.removeEventListener('layoutMove', syncDocumentDataFromElement);
       manager.removeEventListener('layoutResize', syncDocumentDataFromElement);
       manager.removeEventListener('layoutAdd', syncDocumentDataFromElement);
       manager.removeEventListener('layoutRemove', syncDocumentDataFromElement);
+      manager.removeEventListener('boxPropertyChange', syncDocumentDataFromElement);
     };
   }, [syncDocumentDataFromElement]);
 
