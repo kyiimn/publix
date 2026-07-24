@@ -156,9 +156,9 @@ export function PageTemplateForm({
       return;
     }
     if (selectedUid !== null) return;
-    const columnCount = selectedPageStruct.columns.length;
-    const columnWidths = selectedPageStruct.columns;
-    const { gap } = selectedPageStruct;
+    const columnCount = selectedPageStruct.data.columns.length;
+    const columnWidths = selectedPageStruct.data.columns;
+    const { gap } = selectedPageStruct.data;
     setColumnSetting({ columnCount, columnWidths, gap });
   }, [selectedPageStruct, selectedUid]);
 
@@ -169,12 +169,12 @@ export function PageTemplateForm({
         ? columnSetting.columnWidths
         : columnSetting.columnCount;
     return {
-      width: selectedPageStruct.width,
-      height: selectedPageStruct.height,
-      paddingTop: selectedPageStruct.paddingTop,
-      paddingBottom: selectedPageStruct.paddingBottom,
-      paddingLeft: selectedPageStruct.paddingLeft,
-      paddingRight: selectedPageStruct.paddingRight,
+      width: selectedPageStruct.data.width,
+      height: selectedPageStruct.data.height,
+      paddingTop: selectedPageStruct.data.paddingTop,
+      paddingBottom: selectedPageStruct.data.paddingBottom,
+      paddingLeft: selectedPageStruct.data.paddingLeft,
+      paddingRight: selectedPageStruct.data.paddingRight,
       columns,
       gap: columnSetting.gap,
       paragraphStyle,
@@ -349,7 +349,7 @@ export function PageTemplateForm({
                     .filter((ps) => ps.mediaUid === formMediaUid)
                     .map((pageStruct) => (
                       <SelectItem key={pageStruct.uid} value={pageStruct.uid}>
-                        {pageStruct.name} ({pageStruct.width}×{pageStruct.height})
+                        {pageStruct.name} ({pageStruct.data.width}×{pageStruct.data.height})
                       </SelectItem>
                     ))}
                 </SelectContent>
@@ -394,18 +394,18 @@ export function PageTemplateForm({
           {/* Right panel — editor fills remaining space */}
           <PageTemplateEditor
             documentData={documentData}
-            width={selectedPageStruct?.width}
-            height={selectedPageStruct?.height}
+            width={selectedPageStruct?.data.width}
+            height={selectedPageStruct?.data.height}
             columnSetting={columnSetting}
             onColumnSettingChange={setColumnSetting}
             textStyle={textStyle}
             onTextStyleChange={setTextStyle}
             paragraphStyle={paragraphStyle}
             onParagraphStyleChange={setParagraphStyle}
-            paddingTop={selectedPageStruct?.paddingTop}
-            paddingBottom={selectedPageStruct?.paddingBottom}
-            paddingLeft={selectedPageStruct?.paddingLeft}
-            paddingRight={selectedPageStruct?.paddingRight}
+            paddingTop={selectedPageStruct?.data.paddingTop}
+            paddingBottom={selectedPageStruct?.data.paddingBottom}
+            paddingLeft={selectedPageStruct?.data.paddingLeft}
+            paddingRight={selectedPageStruct?.data.paddingRight}
             className="flex-1"
           />
         </div>

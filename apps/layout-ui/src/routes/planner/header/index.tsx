@@ -207,7 +207,7 @@ function HeaderPage(): React.ReactElement {
                       <SelectItem value="">전체 지면구조</SelectItem>
                       {pageStructs.map((pageStruct) => (
                         <SelectItem key={pageStruct.uid} value={pageStruct.uid}>
-                          {pageStruct.name} ({pageStruct.width}×{pageStruct.height})
+                          {pageStruct.name} ({pageStruct.data.width}×{pageStruct.data.height})
                         </SelectItem>
                       ))}
                     </SelectContent>

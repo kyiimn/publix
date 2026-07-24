@@ -162,9 +162,9 @@ export function PageHeaderForm({
       return;
     }
     if (selectedUid !== null) return;
-    const columnCount = selectedPageStruct.columns.length;
-    const columnWidths = selectedPageStruct.columns;
-    const { gap } = selectedPageStruct;
+    const columnCount = selectedPageStruct.data.columns.length;
+    const columnWidths = selectedPageStruct.data.columns;
+    const { gap } = selectedPageStruct.data;
     setColumnSetting({ columnCount, columnWidths, gap });
   }, [selectedPageStruct, selectedUid]);
 
@@ -174,23 +174,23 @@ export function PageHeaderForm({
       columnSetting.columnWidths.length === columnSetting.columnCount
         ? columnSetting.columnWidths
         : columnSetting.columnCount;
-    const editableWidth = selectedPageStruct.width - selectedPageStruct.paddingLeft - selectedPageStruct.paddingRight;
+    const editableWidth = selectedPageStruct.data.width - selectedPageStruct.data.paddingLeft - selectedPageStruct.data.paddingRight;
     const headerBox: BoxData = {
       type: 'box',
       role: 'header',
       position: 'absolute',
-      left: selectedPageStruct.paddingLeft,
-      top: selectedPageStruct.paddingTop,
+      left: selectedPageStruct.data.paddingLeft,
+      top: selectedPageStruct.data.paddingTop,
       width: editableWidth,
       height: formHeight,
     };
     return {
-      width: selectedPageStruct.width,
-      height: selectedPageStruct.height,
-      paddingTop: selectedPageStruct.paddingTop,
-      paddingBottom: selectedPageStruct.paddingBottom,
-      paddingLeft: selectedPageStruct.paddingLeft,
-      paddingRight: selectedPageStruct.paddingRight,
+      width: selectedPageStruct.data.width,
+      height: selectedPageStruct.data.height,
+      paddingTop: selectedPageStruct.data.paddingTop,
+      paddingBottom: selectedPageStruct.data.paddingBottom,
+      paddingLeft: selectedPageStruct.data.paddingLeft,
+      paddingRight: selectedPageStruct.data.paddingRight,
       columns,
       gap: columnSetting.gap,
       paragraphStyle,
@@ -364,7 +364,7 @@ export function PageHeaderForm({
                     .filter((ps) => ps.mediaUid === formMediaUid)
                     .map((pageStruct) => (
                       <SelectItem key={pageStruct.uid} value={pageStruct.uid}>
-                        {pageStruct.name} ({pageStruct.width}×{pageStruct.height})
+                        {pageStruct.name} ({pageStruct.data.width}×{pageStruct.data.height})
                       </SelectItem>
                     ))}
                 </SelectContent>
@@ -424,18 +424,18 @@ export function PageHeaderForm({
 
           <PageHeaderEditor
             documentData={documentData}
-            width={selectedPageStruct?.width}
-            height={selectedPageStruct?.height}
+            width={selectedPageStruct?.data.width}
+            height={selectedPageStruct?.data.height}
             columnSetting={columnSetting}
             onColumnSettingChange={setColumnSetting}
             textStyle={textStyle}
             onTextStyleChange={setTextStyle}
             paragraphStyle={paragraphStyle}
             onParagraphStyleChange={setParagraphStyle}
-            paddingTop={selectedPageStruct?.paddingTop}
-            paddingBottom={selectedPageStruct?.paddingBottom}
-            paddingLeft={selectedPageStruct?.paddingLeft}
-            paddingRight={selectedPageStruct?.paddingRight}
+            paddingTop={selectedPageStruct?.data.paddingTop}
+            paddingBottom={selectedPageStruct?.data.paddingBottom}
+            paddingLeft={selectedPageStruct?.data.paddingLeft}
+            paddingRight={selectedPageStruct?.data.paddingRight}
             emptyMessage="지면구조를 선택하면 편집 영역이 표시됩니다"
             className="flex-1"
           />

@@ -215,24 +215,24 @@ export function PageStructDialog({
       void (async () => {
         try {
           const fresh = await onLoadData(pageStruct.uid);
-          const editableWidth = computeEditableWidth(fresh.width, fresh.paddingLeft, fresh.paddingRight);
-          const initialColumns = fresh.columns.length > 0 ? fresh.columns : [editableWidth];
+          const editableWidth = computeEditableWidth(fresh.data.width, fresh.data.paddingLeft, fresh.data.paddingRight);
+          const initialColumns = fresh.data.columns.length > 0 ? fresh.data.columns : [editableWidth];
           setForm({
             mediaUid: fresh.mediaUid,
             name: fresh.name,
-            paddingTop: fresh.paddingTop,
-            paddingBottom: fresh.paddingBottom,
-            paddingLeft: fresh.paddingLeft,
-            paddingRight: fresh.paddingRight,
-            height: fresh.height,
-            width: fresh.width,
+            paddingTop: fresh.data.paddingTop,
+            paddingBottom: fresh.data.paddingBottom,
+            paddingLeft: fresh.data.paddingLeft,
+            paddingRight: fresh.data.paddingRight,
+            height: fresh.data.height,
+            width: fresh.data.width,
             sort: fresh.sort,
             isUse: fresh.isUse,
             columns: initialColumns,
-            gap: fresh.gap,
+            gap: fresh.data.gap,
           });
-          setColumnWidths(padColumnWidths(initialColumns, initialColumns.length, editableWidth, fresh.gap));
-          setPreset(findPresetName(fresh.width, fresh.height));
+          setColumnWidths(padColumnWidths(initialColumns, initialColumns.length, editableWidth, fresh.data.gap));
+          setPreset(findPresetName(fresh.data.width, fresh.data.height));
         } catch (err) {
           const message = err instanceof Error ? err.message : (String(err) || '요청을 처리할 수 없습니다.');
           setError(message);

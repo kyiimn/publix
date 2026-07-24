@@ -268,14 +268,7 @@ model PageStructInfo {
   uid           String  @id @default(uuid())
   mediaUid      String  @map("media_uid")
   name          String  @map("name") @db.VarChar(128)
-  paddingTop    Int     @map("padding_top")
-  paddingBottom Int     @map("padding_bottom")
-  paddingLeft   Int     @map("padding_left")
-  paddingRight  Int     @map("padding_right")
-  height        Int
-  width         Int
-  columns       Float[] @default([1])
-  gap           Float   @default(0)
+  data          Json
   sort          Int     @default(0)
   isUse         Boolean @default(true)
 

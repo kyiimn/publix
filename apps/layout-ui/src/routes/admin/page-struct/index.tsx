@@ -219,16 +219,17 @@ function PageStructPage(): React.ReactElement {
           return result?.items ?? [];
         }}
         onSubmit={async (data: PageStructFormData, isEdit: boolean, pageStructUid?: string) => {
+          const { mediaUid, name, paddingTop, paddingBottom, paddingLeft, paddingRight, height, width, columns, gap, ...rest } = data;
+          const structData = { paddingTop, paddingBottom, paddingLeft, paddingRight, height, width, columns, gap };
           if (isEdit && pageStructUid) {
-            const { mediaUid: _mediaUid, name: _name, ...updateData } = data;
             await fetchApi<PageStructResponse>(`/admin/page-struct/${pageStructUid}`, {
               method: 'PATCH',
-              body: JSON.stringify(updateData),
+              body: JSON.stringify({ data: structData, ...rest }),
             });
           } else {
             await fetchApi<PageStructResponse>('/admin/page-struct', {
               method: 'POST',
-              body: JSON.stringify(data),
+              body: JSON.stringify({ mediaUid, name, data: structData, ...rest }),
             });
           }
         }}

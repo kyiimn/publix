@@ -1,3 +1,5 @@
+import type { PageStructData } from "./page-struct.schema.js";
+
 /**
  * Response types for the page-struct domain.
  * @module page-struct/page-struct.response
@@ -11,14 +13,7 @@ export type PageStructResponse = {
   companyName: string;
   mediaName: string;
   name: string;
-  paddingTop: number;
-  paddingBottom: number;
-  paddingLeft: number;
-  paddingRight: number;
-  height: number;
-  width: number;
-  columns: number[];
-  gap: number;
+  data: PageStructData;
   sort: number;
   isUse: boolean;
 };

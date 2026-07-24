@@ -21,7 +21,7 @@ export const columns: ColumnDef<PageStructResponse>[] = [
     header: ({ column }) => (
       <DataTableColumnHeader column={column} title="크기" />
     ),
-    cell: ({ row }) => `${row.original.width}×${row.original.height}`,
+    cell: ({ row }) => `${row.original.data.width}×${row.original.data.height}`,
   },
   {
     accessorKey: 'sort',

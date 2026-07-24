@@ -9,6 +9,14 @@ const logger = createLogger("PageStructService");
 
 const PAGE_STRUCT_INCLUDE = { media: { select: { companyUid: true, name: true, company: { select: { name: true } } } } } as const;
 
+/**
+ * Prisma 조회 결과를 API 응답 형태로 변환한다.
+ * `media` 관계를 펼쳐서 `companyUid`, `companyName`, `mediaName`을 최상위에 추가한다.
+ *
+ * @param pageStruct - Prisma 조회 결과 (media 관계 포함)
+ * @returns `media`를 제거하고 company/media 정보를 평탄화한 응답 객체
+ * @throws 이 함수는 예외를 발생시키지 않습니다.
+ */
 const formatPageStruct = (pageStruct: { media: { companyUid: string; name: string; company: { name: string } }; [k: string]: unknown }) => {
   const { media, ...rest } = pageStruct;
   return { ...rest, companyUid: media.companyUid, companyName: media.company.name, mediaName: media.name };
@@ -55,7 +63,13 @@ export class PageStructService {
   create = async (companyUid: string, dto: CreatePageStructRequest) => {
     try {
       const entity = await prisma.pageStructInfo.create({
-        data: { ...dto, mediaUid: dto.mediaUid },
+        data: {
+          mediaUid: dto.mediaUid,
+          name: dto.name,
+          data: dto.data,
+          sort: dto.sort,
+          isUse: dto.isUse,
+        },
         include: PAGE_STRUCT_INCLUDE,
       });
       logger.log("PageStruct created", { uid: entity.uid });
@@ -68,14 +82,7 @@ export class PageStructService {
   update = async (companyUid: string, uid: string, dto: UpdatePageStructRequest) => {
     await this.getByUid(companyUid, uid);
     const data = {
-      ...(dto.paddingTop !== undefined && { paddingTop: dto.paddingTop }),
-      ...(dto.paddingBottom !== undefined && { paddingBottom: dto.paddingBottom }),
-      ...(dto.paddingLeft !== undefined && { paddingLeft: dto.paddingLeft }),
-      ...(dto.paddingRight !== undefined && { paddingRight: dto.paddingRight }),
-      ...(dto.height !== undefined && { height: dto.height }),
-      ...(dto.width !== undefined && { width: dto.width }),
-      ...(dto.columns !== undefined && { columns: dto.columns }),
-      ...(dto.gap !== undefined && { gap: dto.gap }),
+      ...(dto.data !== undefined && { data: dto.data }),
       ...(dto.isUse !== undefined && { isUse: dto.isUse }),
       ...(dto.sort !== undefined && { sort: dto.sort }),
     };
