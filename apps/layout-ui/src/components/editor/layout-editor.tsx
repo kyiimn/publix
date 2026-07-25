@@ -30,6 +30,7 @@ import { ZoomBar, type ZoomMode } from '@/components/editor/zoom-bar';
 import { EditorToolbar, type ActivePopover } from '@/components/editor/editor-toolbar';
 import { EditorModeToolbar, type ToolbarMode } from '@/components/editor/editor-mode-toolbar';
 import { BoxStylePopover, type PartialBoxStyle } from '@/components/editor/box-style-popover';
+import { Loader2 } from 'lucide-react';
 
 const INITIAL_CONTAINER_SIZE = { width: 0, height: 0 };
 const PADDING = 32;
@@ -315,6 +316,7 @@ export function LayoutEditor({
   className,
 }: LayoutEditorProps): React.ReactElement {
   const isViewer = role === 'viewer';
+  const [resourcesReady, setResourcesReady] = React.useState(false);
   const [documentData, setDocumentData] = React.useState<DocumentData>(() =>
     applyRoleToDocumentData(initialDocumentData, role),
   );
@@ -383,13 +385,14 @@ export function LayoutEditor({
   const initialDataRef = React.useRef({ initialDocumentData, role });
 
   React.useEffect(() => {
+    if (!resourcesReady) return;
     const element = layoutDocRef.current;
     if (!element) return;
     const { initialDocumentData: data, role: editorRole } = initialDataRef.current;
     const applied = applyRoleToDocumentData(data, editorRole);
     element.data = applied;
     setDocumentData(applied);
-  }, []);
+  }, [resourcesReady]);
 
   /**
    * EditManager 이벤트로부터 LayoutDocumentElement의 현재 data를 읽어와
@@ -676,10 +679,12 @@ export function LayoutEditor({
       } catch {
         // Managers may fail to load resources in dev; that's acceptable for now
       }
+      setResourcesReady(true);
     })();
   }, []);
 
   React.useEffect(() => {
+    if (!resourcesReady) return;
     const element = previewRef.current;
     if (!element) return;
 
@@ -693,7 +698,7 @@ export function LayoutEditor({
     const observer = new ResizeObserver(updateSize);
     observer.observe(element);
     return () => { observer.disconnect(); };
-  }, []);
+  }, [resourcesReady]);
 
   const autoFitScale = React.useMemo(() => {
     if (width === undefined || height === undefined || previewContainerSize.width === 0 || previewContainerSize.height === 0) {
@@ -870,6 +875,14 @@ export function LayoutEditor({
   const handleSidebarToggle = React.useCallback((): void => {
     setSidebarOpen((prev) => !prev);
   }, []);
+
+  if (!resourcesReady) {
+    return (
+      <div className={cn('flex-1 flex items-center justify-center rounded-lg border bg-background', className)}>
+        <Loader2 className="size-8 animate-spin text-muted-foreground" />
+      </div>
+    );
+  }
 
   return (
     <div
