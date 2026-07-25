@@ -895,7 +895,7 @@ export function LayoutEditor({
 
   if (!resourcesReady) {
     return (
-      <div className={cn('flex-1 flex items-center justify-center rounded-lg border bg-background', className)}>
+      <div className={cn('w-full h-full flex items-center justify-center rounded-lg border bg-background', className)}>
         <Loader2 className="size-8 animate-spin text-muted-foreground" />
       </div>
     );
@@ -907,7 +907,7 @@ export function LayoutEditor({
       data-layout-editor-root
       data-role={role}
       data-toolbar-mode={toolbarMode}
-      className={cn('flex-1 flex flex-col min-h-0 rounded-lg border overflow-hidden', className)}
+      className={cn('w-full h-full flex flex-col overflow-hidden rounded-lg border', className)}
     >
       {!isViewer && (
         <EditorToolbar
