@@ -64,6 +64,13 @@ const VERTICAL_ALIGN_OPTIONS: { value: VerticalAlign; icon: React.ReactElement }
   { value: 'bottom', icon: <VerticalAlignBottom fontSize="small" /> },
 ];
 
+/**
+ * `nullableUnitChange` — `UnitInput`의 `onChange`를 number|null 핸들러로 변환.
+ * @param handler - 값 변환 후 호출될 콜백
+ * @returns React.ChangeEventHandler<HTMLInputElement>
+ * @example
+ * nullableUnitChange((v) => onTextStyleChange(buildPartialTextStyle('fontSize', v)))
+ */
 function nullableUnitChange(handler: (value: number | null) => void): React.ChangeEventHandler<HTMLInputElement> {
   return (e) => {
     const raw = e.target.value;
@@ -75,6 +82,12 @@ function nullableUnitChange(handler: (value: number | null) => void): React.Chan
   };
 }
 
+/**
+ * Popover 트리거/Select 트리거/Button 클릭 시 포커스를 이동시키지 않는다.
+ * 툴바 버튼 클릭 후 LayoutDocument의 편집 상태를 해치지 않기 위해 사용한다.
+ * @param e - React 마우스 이벤트
+ * @returns {void}
+ */
 const preventFocus = (e: React.MouseEvent): void => {
   e.preventDefault();
   e.stopPropagation();
@@ -82,6 +95,44 @@ const preventFocus = (e: React.MouseEvent): void => {
 
 type PartialTextStyle = Partial<TextStyle>;
 type PartialParagraphStyle = Partial<ParagraphStyle>;
+
+/**
+ * 단일 텍스트 스타일 필드 변경만 담은 객체를 생성한다.
+ * UI에서 사용하는 퍼센트 단위(letterSpacing/widthRatio/spaceRatio ×100)는
+ * 이 함수 호출 전에 이미 1/100로 환산되어 전달된다.
+ * 값이 `null`이면 해당 필드를 `undefined`로 표기하여 부모가 "값 제거/무시"로 해석하게 한다.
+ * @param field - 변경할 텍스트 스타일 필드명
+ * @param value - 새 값. `null`이면 필드가 제거됨을 의미
+ * @returns 단일 필드만 포함하는 부분 텍스트 스타일 객체
+ * @example
+ * buildPartialTextStyle('fontSize', 4.5) // { fontSize: 4.5 }
+ * buildPartialTextStyle('color', null)    // { color: undefined }
+ */
+function buildPartialTextStyle(field: keyof TextStyle, value: number | string | null): PartialTextStyle {
+  const partial: PartialTextStyle = {};
+  (partial as Record<string, number | string | undefined>)[field] = value === null ? undefined : value;
+  return partial;
+}
+
+/**
+ * 단일 단락 스타일 필드 변경만 담은 객체를 생성한다.
+ * UI에서 사용하는 퍼센트 단위(lineGap ×100)는 이 함수 호출 전에 이미 1/100로 환산되어 전달된다.
+ * 값이 `null`이면 해당 필드를 `undefined`로 표기하여 부모가 "값 제거/무시"로 해석하게 한다.
+ * @param field - 변경할 단락 스타일 필드명
+ * @param value - 새 값. `null`이면 필드가 제거됨을 의미
+ * @returns 단일 필드만 포함하는 부분 단락 스타일 객체
+ * @example
+ * buildPartialParagraphStyle('textAlign', 'center') // { textAlign: 'center' }
+ * buildPartialParagraphStyle('lineGap', null)     // { lineGap: undefined }
+ */
+function buildPartialParagraphStyle(
+  field: keyof ParagraphStyle,
+  value: number | string | null,
+): PartialParagraphStyle {
+  const partial: PartialParagraphStyle = {};
+  (partial as Record<string, number | string | undefined>)[field] = value === null ? undefined : value;
+  return partial;
+}
 
 export type TextStylePopoverProps = {
   textStyle: PartialTextStyle | undefined;
@@ -94,7 +145,66 @@ export type TextStylePopoverProps = {
   paragraphBoxCount: number;
   open: boolean;
   onOpenChange: (open: boolean) => void;
+  /**
+   * 선택 대상의 고유 키. 선택 대상이 바뀌거나 팝오버가 열릴 때
+   * 숫자 입력 필드의 로컬 상태를 prop과 동기화하는 데 사용된다.
+   */
+  selectionKey: string;
 };
+
+/**
+ * 글자/단락 스타일 편집 Popover.
+ *
+ * `\u003cSelect\u003e` 및 토글 버튼 필드는 `textStyle`/`paragraphStyle` prop에서 직접 읽어오고,
+ * 숫자를 직접 타이핑하는 `UnitInput` 필드는 로컬 state를 사용한다. 선택 대상이 바뀌거나
+ * 팝오버가 열릴 때만 로컬 state를 prop과 동기화하여, 부모의 재렌더링 중에 타이핑 값이
+ * 덮어써지는 현상을 방지한다. 사용자가 값을 변경하면 변경된 필드만 상위 콜백으로 emit한다.
+ *
+ * letterSpacing, widthRatio, spaceRatio, lineGap은 UI에서 퍼센트(×100)로 표시되며,
+ * emit 시 1/100로 환원한다.
+ *
+ * @param props - {@link TextStylePopoverProps}
+ * @returns Popover trigger + content React 요소
+ */
+type TextTypingState = {
+  fontSize: number | null;
+  letterSpacing: number | null;
+  widthRatio: number | null;
+  spaceRatio: number | null;
+};
+
+type ParagraphTypingState = {
+  lineGap: number | null;
+};
+
+const extractTextTypingState = (prop: PartialTextStyle | undefined): TextTypingState => ({
+  fontSize: prop?.fontSize ?? null,
+  letterSpacing: prop?.letterSpacing != null ? prop.letterSpacing * 100 : null,
+  widthRatio: prop?.widthRatio != null ? prop.widthRatio * 100 : null,
+  spaceRatio: prop?.spaceRatio != null ? prop.spaceRatio * 100 : null,
+});
+
+const extractParagraphTypingState = (prop: PartialParagraphStyle | undefined): ParagraphTypingState => ({
+  lineGap: prop?.lineGap != null ? prop.lineGap * 100 : null,
+});
+
+const setTextTypingField = (
+  prev: TextTypingState,
+  field: keyof TextTypingState,
+  value: number | null,
+): TextTypingState => ({
+  ...prev,
+  [field]: value,
+});
+
+const setParagraphTypingField = (
+  prev: ParagraphTypingState,
+  field: keyof ParagraphTypingState,
+  value: number | null,
+): ParagraphTypingState => ({
+  ...prev,
+  [field]: value,
+});
 
 export function TextStylePopover({
   textStyle: textStyleProp,
@@ -104,44 +214,37 @@ export function TextStylePopover({
   paragraphBoxCount,
   open,
   onOpenChange,
+  selectionKey,
 }: TextStylePopoverProps): React.ReactElement {
-  const textStyle = textStyleProp;
-  const paragraphStyle = paragraphStyleProp;
-  const textStyleDisabled = textStyle === undefined;
-  const paragraphStyleDisabled = paragraphStyle === undefined;
+  const textStyleDisabled = textStyleProp === undefined;
+  const paragraphStyleDisabled = paragraphStyleProp === undefined;
   const showNullOption = paragraphBoxCount !== 1;
 
   const [fontOptions, setFontOptions] = React.useState<FontOption[]>([]);
   const [colorOptions, setColorOptions] = React.useState<ColorOption[]>([]);
+  const [textTypingState, setTextTypingState] = React.useState<TextTypingState>(() =>
+    extractTextTypingState(textStyleProp),
+  );
+  const [paragraphTypingState, setParagraphTypingState] = React.useState<ParagraphTypingState>(() =>
+    extractParagraphTypingState(paragraphStyleProp),
+  );
+  const prevOpenRef = React.useRef(open);
+  const prevKeyRef = React.useRef(selectionKey);
 
-  const [fontFamily, setFontFamily] = React.useState<string | null>(textStyle?.fontFamily ?? null);
-  const [fontWeight, setFontWeight] = React.useState<number | null>(textStyle?.fontWeight ?? null);
-  const [fontSize, setFontSize] = React.useState<number | null>(textStyle?.fontSize ?? null);
-  const [fontStyle, setFontStyle] = React.useState<string | null>(textStyle?.fontStyle ?? null);
-  const [color, setColor] = React.useState<string | null>(textStyle?.color ?? null);
-  const [letterSpacing, setLetterSpacing] = React.useState<number | null>(textStyle?.letterSpacing != null ? textStyle.letterSpacing * 100 : null);
-  const [widthRatio, setWidthRatio] = React.useState<number | null>(textStyle?.widthRatio != null ? textStyle.widthRatio * 100 : null);
-  const [spaceRatio, setSpaceRatio] = React.useState<number | null>(textStyle?.spaceRatio != null ? textStyle.spaceRatio * 100 : null);
+  React.useEffect(() => {
+    const openChanged = prevOpenRef.current !== open;
+    const keyChanged = prevKeyRef.current !== selectionKey;
+    if (!openChanged && !keyChanged) return;
+    prevOpenRef.current = open;
+    prevKeyRef.current = selectionKey;
+    setTextTypingState(extractTextTypingState(textStyleProp));
+    setParagraphTypingState(extractParagraphTypingState(paragraphStyleProp));
+  }, [open, selectionKey, textStyleProp, paragraphStyleProp]);
 
-  const [lineGap, setLineGap] = React.useState<number | null>(paragraphStyle?.lineGap != null ? paragraphStyle.lineGap * 100 : null);
-  const [textAlign, setTextAlign] = React.useState<TextAlign | null>(paragraphStyle?.textAlign ?? null);
-  const [verticalAlign, setVerticalAlign] = React.useState<VerticalAlign | null>(paragraphStyle?.verticalAlign ?? null);
 
-  // Sync internal state from props when popover opens
+  // Popover가 열릴 때 폰트/컬러 옵션을 가져온다.
   React.useEffect(() => {
     if (!open) return;
-
-    setFontFamily(textStyle?.fontFamily ?? null);
-    setFontWeight(textStyle?.fontWeight ?? null);
-    setFontSize(textStyle?.fontSize ?? null);
-    setFontStyle(textStyle?.fontStyle ?? null);
-    setColor(textStyle?.color ?? null);
-    setLetterSpacing(textStyle?.letterSpacing != null ? textStyle.letterSpacing * 100 : null);
-    setWidthRatio(textStyle?.widthRatio != null ? textStyle.widthRatio * 100 : null);
-    setSpaceRatio(textStyle?.spaceRatio != null ? textStyle.spaceRatio * 100 : null);
-    setLineGap(paragraphStyle?.lineGap != null ? paragraphStyle.lineGap * 100 : null);
-    setTextAlign(paragraphStyle?.textAlign ?? null);
-    setVerticalAlign(paragraphStyle?.verticalAlign ?? null);
 
     void fetchApi<FontInfoListResponse>('/code/font-info?isUse=true')
       .then((data) => {
@@ -158,97 +261,46 @@ export function TextStylePopover({
         }
       })
       .catch(() => { });
-  }, [open, textStyle, paragraphStyle]);
+  }, [open]);
 
-  // Uses `nextValue` for the field that just changed, current state for others.
-  // Avoids stale-state race where setState hasn't applied yet on emit.
-  function resolve<T>(field: string, changed: string, nextValue: T | null, currentValue: T | null): T | null {
-    return field === changed ? nextValue : currentValue;
-  }
+  const isTextTypingField = (field: keyof TextStyle): field is keyof TextTypingState =>
+    field === 'fontSize' || field === 'letterSpacing' || field === 'widthRatio' || field === 'spaceRatio';
 
-  const emitTextStyleOverride = React.useCallback(
-    (field: string, value: number | string | null): void => {
-      const ff = resolve(field, 'fontFamily', value, fontFamily);
-      const fw = resolve(field, 'fontWeight', value, fontWeight);
-      const fs = resolve(field, 'fontSize', value, fontSize);
-      const fst = resolve(field, 'fontStyle', value, fontStyle);
-      const c = resolve(field, 'color', value, color);
-      const ls = resolve(field, 'letterSpacing', value, letterSpacing);
-      const wr = resolve(field, 'widthRatio', value, widthRatio);
-      const sr = resolve(field, 'spaceRatio', value, spaceRatio);
-      const result: PartialTextStyle = {
-        fontFamily: ff != null ? (ff as string) : undefined,
-        fontWeight: fw != null ? (fw as number) : undefined,
-        fontSize: fs != null ? (fs as number) : undefined,
-        fontStyle: fst != null ? (fst as 'normal' | 'italic') : undefined,
-        color: c != null ? (c as string) : undefined,
-        letterSpacing: ls != null ? (ls as number) / 100 : undefined,
-        widthRatio: wr != null ? (wr as number) / 100 : undefined,
-        spaceRatio: sr != null ? (sr as number) / 100 : undefined,
-      };
-      onTextStyleChange(result);
+  const isParagraphTypingField = (field: keyof ParagraphStyle): field is keyof ParagraphTypingState =>
+    field === 'lineGap';
+
+  /**
+   * 사용자가 텍스트 스타일 필드를 변경했을 때 부모로 emit한다.
+   * @param field - 변경된 필드명
+   * @param value - 새 값
+   * @returns {void}
+   */
+  const handleTextStyleChange = React.useCallback(
+    (field: keyof TextStyle, value: number | string | null): void => {
+      const numeric = typeof value === 'number' ? value : null;
+      if (isTextTypingField(field)) {
+        setTextTypingState((prev) => setTextTypingField(prev, field, numeric));
+      }
+      onTextStyleChange(buildPartialTextStyle(field, value));
     },
-    [fontFamily, fontWeight, fontSize, fontStyle, color, letterSpacing, widthRatio, spaceRatio, onTextStyleChange],
+    [onTextStyleChange],
   );
 
-  const emitParagraphStyleOverride = React.useCallback(
-    (field: string, value: number | string | null): void => {
-      const lg = resolve(field, 'lineGap', value, lineGap);
-      const ta = resolve(field, 'textAlign', value, textAlign);
-      const va = resolve(field, 'verticalAlign', value, verticalAlign);
-      const result: PartialParagraphStyle = {
-        lineGap: lg != null ? (lg as number) / 100 : undefined,
-        textAlign: ta != null ? (ta as TextAlign) : undefined,
-        verticalAlign: va != null ? (va as VerticalAlign) : undefined,
-      };
-      onParagraphStyleChange(result);
+  /**
+   * 사용자가 단락 스타일 필드를 변경했을 때 부모로 emit한다.
+   * @param field - 변경된 필드명
+   * @param value - 새 값
+   * @returns {void}
+   */
+  const handleParagraphStyleChange = React.useCallback(
+    (field: keyof ParagraphStyle, value: number | string | null): void => {
+      const numeric = typeof value === 'number' ? value : null;
+      if (isParagraphTypingField(field)) {
+        setParagraphTypingState((prev) => setParagraphTypingField(prev, field, numeric));
+      }
+      onParagraphStyleChange(buildPartialParagraphStyle(field, value));
     },
-    [lineGap, textAlign, verticalAlign, onParagraphStyleChange],
-  );
-
-  const handleFontFamilyChange = React.useCallback(
-    (value: string | null) => { setFontFamily(value); emitTextStyleOverride('fontFamily', value); },
-    [emitTextStyleOverride],
-  );
-  const handleFontWeightChange = React.useCallback(
-    (value: number | null) => { setFontWeight(value); emitTextStyleOverride('fontWeight', value); },
-    [emitTextStyleOverride],
-  );
-  const handleFontSizeChange = React.useCallback(
-    (value: number | null) => { setFontSize(value); emitTextStyleOverride('fontSize', value); },
-    [emitTextStyleOverride],
-  );
-  const handleFontStyleChange = React.useCallback(
-    (value: string | null) => { setFontStyle(value); emitTextStyleOverride('fontStyle', value); },
-    [emitTextStyleOverride],
-  );
-  const handleColorChange = React.useCallback(
-    (value: string | null) => { setColor(value); emitTextStyleOverride('color', value); },
-    [emitTextStyleOverride],
-  );
-  const handleLetterSpacingChange = React.useCallback(
-    (value: number | null) => { setLetterSpacing(value); emitTextStyleOverride('letterSpacing', value); },
-    [emitTextStyleOverride],
-  );
-  const handleWidthRatioChange = React.useCallback(
-    (value: number | null) => { setWidthRatio(value); emitTextStyleOverride('widthRatio', value); },
-    [emitTextStyleOverride],
-  );
-  const handleSpaceRatioChange = React.useCallback(
-    (value: number | null) => { setSpaceRatio(value); emitTextStyleOverride('spaceRatio', value); },
-    [emitTextStyleOverride],
-  );
-  const handleLineGapChange = React.useCallback(
-    (value: number | null) => { setLineGap(value); emitParagraphStyleOverride('lineGap', value); },
-    [emitParagraphStyleOverride],
-  );
-  const handleTextAlignChange = React.useCallback(
-    (value: TextAlign | null) => { setTextAlign(value); emitParagraphStyleOverride('textAlign', value); },
-    [emitParagraphStyleOverride],
-  );
-  const handleVerticalAlignChange = React.useCallback(
-    (value: VerticalAlign | null) => { setVerticalAlign(value); emitParagraphStyleOverride('verticalAlign', value); },
-    [emitParagraphStyleOverride],
+    [onParagraphStyleChange],
   );
 
   return (
@@ -284,12 +336,12 @@ export function TextStylePopover({
             <Title fontSize="small" className="shrink-0 text-muted-foreground" />
             <Select
               disabled={textStyleDisabled}
-              value={fontFamily ?? NULL_VALUE}
-              onValueChange={(value) => handleFontFamilyChange(value === NULL_VALUE ? null : (value ?? null))}
+              value={textStyleProp?.fontFamily ?? NULL_VALUE}
+              onValueChange={(value) => handleTextStyleChange('fontFamily', value === NULL_VALUE ? null : (value ?? null))}
             >
               <SelectTrigger className="flex-1" onMouseDown={preventFocus}>
                 <SelectValue>
-                  {fontFamily ?? '선택안함'}
+                  {textStyleProp?.fontFamily ?? '선택안함'}
                 </SelectValue>
               </SelectTrigger>
               <SelectContent>
@@ -308,13 +360,13 @@ export function TextStylePopover({
             <FormatBold fontSize="small" className="shrink-0 text-muted-foreground" />
             <Select
               disabled={textStyleDisabled}
-              value={fontWeight !== null ? String(fontWeight) : NULL_VALUE}
-              onValueChange={(value) => handleFontWeightChange(value === NULL_VALUE ? null : Number(value))}
+              value={textStyleProp?.fontWeight !== undefined ? String(textStyleProp.fontWeight) : NULL_VALUE}
+              onValueChange={(value) => handleTextStyleChange('fontWeight', value === NULL_VALUE ? null : Number(value))}
             >
               <SelectTrigger className="flex-1" onMouseDown={preventFocus}>
                 <SelectValue>
-                  {fontWeight !== null
-                    ? (FONT_WEIGHT_OPTIONS.find((o) => o.value === String(fontWeight))?.label ?? '400 (Regular)')
+                  {textStyleProp?.fontWeight !== undefined
+                    ? (FONT_WEIGHT_OPTIONS.find((o) => o.value === String(textStyleProp.fontWeight))?.label ?? '400 (Regular)')
                     : '선택안함'}
                 </SelectValue>
               </SelectTrigger>
@@ -335,8 +387,8 @@ export function TextStylePopover({
               <FormatSize fontSize="small" className="shrink-0 text-muted-foreground" />
               <UnitInput
                 disabled={textStyleDisabled}
-                value={fontSize}
-                onChange={nullableUnitChange((v) => handleFontSizeChange(v !== null ? Math.max(1, v) : null))}
+                value={textTypingState.fontSize}
+                onChange={nullableUnitChange((v) => handleTextStyleChange('fontSize', v !== null ? Math.max(1, v) : null))}
                 unit="mm"
                 step={0.5}
                 min={1}
@@ -348,8 +400,8 @@ export function TextStylePopover({
               <FormatLineSpacing fontSize="small" className="shrink-0 text-muted-foreground" />
               <UnitInput
                 disabled={paragraphStyleDisabled}
-                value={lineGap}
-                onChange={nullableUnitChange((v) => handleLineGapChange(v !== null ? Math.max(50, Math.min(300, v)) : null))}
+                value={paragraphTypingState.lineGap}
+                onChange={nullableUnitChange((v) => handleParagraphStyleChange('lineGap', v !== null ? Math.max(50, Math.min(300, v)) / 100 : null))}
                 unit="%"
                 step={1}
                 min={50}
@@ -365,8 +417,8 @@ export function TextStylePopover({
               <TextIncrease fontSize="small" className="shrink-0 text-muted-foreground" />
               <UnitInput
                 disabled={textStyleDisabled}
-                value={letterSpacing}
-                onChange={nullableUnitChange(handleLetterSpacingChange)}
+                value={textTypingState.letterSpacing}
+                onChange={nullableUnitChange((v) => handleTextStyleChange('letterSpacing', v !== null ? v / 100 : null))}
                 unit="%"
                 step={1}
                 className="flex-1"
@@ -376,8 +428,8 @@ export function TextStylePopover({
               <WidthWide fontSize="small" className="shrink-0 text-muted-foreground" />
               <UnitInput
                 disabled={textStyleDisabled}
-                value={widthRatio}
-                onChange={nullableUnitChange((v) => handleWidthRatioChange(v !== null ? Math.max(10, Math.min(200, v)) : null))}
+                value={textTypingState.widthRatio}
+                onChange={nullableUnitChange((v) => handleTextStyleChange('widthRatio', v !== null ? Math.max(10, Math.min(200, v)) / 100 : null))}
                 unit="%"
                 step={1}
                 min={10}
@@ -399,18 +451,18 @@ export function TextStylePopover({
               type="button"
               onMouseDown={preventFocus}
               disabled={textStyleDisabled}
-              variant={fontStyle === null ? 'secondary' : fontStyle === 'italic' ? 'default' : 'outline'}
+              variant={textStyleProp?.fontStyle === undefined ? 'secondary' : textStyleProp.fontStyle === 'italic' ? 'default' : 'outline'}
               size="sm"
               onClick={() => {
-                if (fontStyle === null) {
-                  handleFontStyleChange('normal');
-                } else if (fontStyle === 'normal') {
-                  handleFontStyleChange('italic');
+                if (textStyleProp?.fontStyle === undefined) {
+                  handleTextStyleChange('fontStyle', 'normal');
+                } else if (textStyleProp.fontStyle === 'normal') {
+                  handleTextStyleChange('fontStyle', 'italic');
                 } else {
-                  handleFontStyleChange(null);
+                  handleTextStyleChange('fontStyle', null);
                 }
               }}
-              aria-label={fontStyle === null ? '이탤릭 (선택안함)' : fontStyle === 'normal' ? '보통' : '이탤릭'}
+              aria-label={textStyleProp?.fontStyle === undefined ? '이탤릭 (선택안함)' : textStyleProp.fontStyle === 'normal' ? '보통' : '이탤릭'}
             >
               <FormatItalic fontSize="small" />
             </Button>
@@ -421,9 +473,9 @@ export function TextStylePopover({
                 type="button"
                 onMouseDown={preventFocus}
                 disabled={paragraphStyleDisabled}
-                variant={textAlign === null ? 'secondary' : textAlign === opt.value ? 'default' : 'outline'}
+                variant={paragraphStyleProp?.textAlign === undefined ? 'secondary' : paragraphStyleProp.textAlign === opt.value ? 'default' : 'outline'}
                 size="sm"
-                onClick={() => handleTextAlignChange(textAlign === opt.value ? null : opt.value)}
+                onClick={() => handleParagraphStyleChange('textAlign', paragraphStyleProp?.textAlign === opt.value ? null : opt.value)}
                 aria-label={opt.value}
               >
                 {opt.icon}
@@ -436,9 +488,9 @@ export function TextStylePopover({
                 type="button"
                 onMouseDown={preventFocus}
                 disabled={paragraphStyleDisabled}
-                variant={verticalAlign === null ? 'secondary' : verticalAlign === opt.value ? 'default' : 'outline'}
+                variant={paragraphStyleProp?.verticalAlign === undefined ? 'secondary' : paragraphStyleProp.verticalAlign === opt.value ? 'default' : 'outline'}
                 size="sm"
-                onClick={() => handleVerticalAlignChange(verticalAlign === opt.value ? null : opt.value)}
+                onClick={() => handleParagraphStyleChange('verticalAlign', paragraphStyleProp?.verticalAlign === opt.value ? null : opt.value)}
                 aria-label={opt.value}
               >
                 {opt.icon}
@@ -451,12 +503,12 @@ export function TextStylePopover({
             <Palette fontSize="small" className="shrink-0 text-muted-foreground" />
             <Select
               disabled={textStyleDisabled}
-              value={color ?? NULL_VALUE}
-              onValueChange={(value) => handleColorChange(value === NULL_VALUE ? null : (value ?? null))}
+              value={textStyleProp?.color ?? NULL_VALUE}
+              onValueChange={(value) => handleTextStyleChange('color', value === NULL_VALUE ? null : (value ?? null))}
             >
               <SelectTrigger className="flex-1" onMouseDown={preventFocus}>
                 <SelectValue>
-                  {color ?? '선택안함'}
+                  {textStyleProp?.color ?? '선택안함'}
                 </SelectValue>
               </SelectTrigger>
               <SelectContent>
@@ -484,8 +536,8 @@ export function TextStylePopover({
             <SpaceBar fontSize="small" className="shrink-0 text-muted-foreground" />
             <UnitInput
               disabled={textStyleDisabled}
-              value={spaceRatio}
-              onChange={nullableUnitChange((v) => handleSpaceRatioChange(v !== null ? Math.max(5, Math.min(100, v)) : null))}
+                value={textTypingState.spaceRatio}
+              onChange={nullableUnitChange((v) => handleTextStyleChange('spaceRatio', v !== null ? Math.max(5, Math.min(100, v)) / 100 : null))}
               unit="%"
               step={1}
               min={5}

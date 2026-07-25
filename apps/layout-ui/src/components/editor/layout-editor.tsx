@@ -267,6 +267,82 @@ const mergeParagraphStyle = (paragraph: LayoutParagraphElement) => {
 };
 
 /**
+ * 여러 단락에서 공통으로 겹치는 텍스트 스타일을 계산한다.
+ * 값이 서로 다르면 해당 필드를 제거하여 "혼합" 상태를 표현한다.
+ * @param paragraphs - 선택된 단락 요소 배열
+ * @returns 첫 번째 단락을 기준으로 충돌 필드를 제거한 TextStyle
+ */
+const recomputeSelectionTextStyle = (paragraphs: LayoutParagraphElement[]): TextStyle => {
+  const selectionTextStyle = mergeTextStyle(paragraphs[0]!);
+  for (let i = 1; i < paragraphs.length; i++) {
+    const layoutTextStyle = mergeTextStyle(paragraphs[i]!);
+    if (selectionTextStyle.color !== layoutTextStyle.color) delete selectionTextStyle.color;
+    if (selectionTextStyle.fontFamily !== layoutTextStyle.fontFamily) delete selectionTextStyle.fontFamily;
+    if (selectionTextStyle.fontWeight !== layoutTextStyle.fontWeight) delete selectionTextStyle.fontWeight;
+    if (selectionTextStyle.fontSize !== layoutTextStyle.fontSize) delete selectionTextStyle.fontSize;
+    if (selectionTextStyle.fontStyle !== layoutTextStyle.fontStyle) delete selectionTextStyle.fontStyle;
+    if (selectionTextStyle.letterSpacing !== layoutTextStyle.letterSpacing) delete selectionTextStyle.letterSpacing;
+    if (selectionTextStyle.widthRatio !== layoutTextStyle.widthRatio) delete selectionTextStyle.widthRatio;
+    if (selectionTextStyle.spaceRatio !== layoutTextStyle.spaceRatio) delete selectionTextStyle.spaceRatio;
+  }
+  return selectionTextStyle;
+};
+
+/**
+ * 여러 단락에서 공통으로 겹치는 단락 스타일을 계산한다.
+ * 값이 서로 다르면 해당 필드를 제거하여 "혼합" 상태를 표현한다.
+ * @param paragraphs - 선택된 단락 요소 배열
+ * @returns 첫 번째 단락을 기준으로 충돌 필드를 제거한 ParagraphStyle
+ */
+const recomputeSelectionParagraphStyle = (paragraphs: LayoutParagraphElement[]): ParagraphStyle => {
+  const selectionParagraphStyle = mergeParagraphStyle(paragraphs[0]!);
+  for (let i = 1; i < paragraphs.length; i++) {
+    const layoutParagraphStyle = mergeParagraphStyle(paragraphs[i]!);
+    if (selectionParagraphStyle.lineGap !== layoutParagraphStyle.lineGap) delete selectionParagraphStyle.lineGap;
+    if (selectionParagraphStyle.textAlign !== layoutParagraphStyle.textAlign) delete selectionParagraphStyle.textAlign;
+    if (selectionParagraphStyle.verticalAlign !== layoutParagraphStyle.verticalAlign) delete selectionParagraphStyle.verticalAlign;
+  }
+  return selectionParagraphStyle;
+};
+
+/**
+ * 여러 단락에서 공통으로 겹치는 단 설정을 계산한다.
+ * 값이 서로 다르면 해당 필드를 제거/초기화하여 "혼합" 상태를 표현한다.
+ * @param paragraphs - 선택된 단락 요소 배열
+ * @returns 단 설정과 편집 가능 너비
+ */
+const recomputeSelectionColumnSetting = (
+  paragraphs: LayoutParagraphElement[],
+): { setting: ColumnSetting; editableWidth: number } => {
+  const firstExtract = extractColumnSettingFromParagraph(paragraphs[0]!, 0);
+  let setting = firstExtract.setting;
+  let editableWidth = firstExtract.editableWidth;
+  for (let i = 1; i < paragraphs.length; i++) {
+    const extract = extractColumnSettingFromParagraph(paragraphs[i]!, 0);
+    if (setting.columnCount !== extract.setting.columnCount) {
+      setting = { ...setting, columnCount: extract.setting.columnCount, columnWidths: [] };
+    }
+    if (setting.gap !== extract.setting.gap) {
+      setting = { ...setting, gap: DEFAULT_COLUMN_SETTING.gap };
+    }
+    editableWidth = Math.max(editableWidth, extract.editableWidth);
+  }
+  return { setting, editableWidth };
+};
+
+/**
+ * 선택된 레이아웃 요소들의 고유 식별자를 기반으로 selectionKey를 생성한다.
+ * 선택 대상이 바뀌지 않으면 동일한 문자열을 유지하여, Popover의 로컬 상태가
+ * 부모의 재렌더링으로 인해 덮어써지지 않도록 한다.
+ * @param layouts - 선택된 레이아웃 요소 배열
+ * @returns 선택 대상을 나타내는 안정적 키
+ */
+const buildSelectionKey = (layouts: readonly LayoutBoxElement[]): string => {
+  if (layouts.length === 0) return '';
+  return layouts.map((l) => l.id).sort().join('|');
+};
+
+/**
  * Convert a paragraph's `column`/`gap` fields into a {@link ColumnSetting}.
  * `column: undefined` (inheriting parent grid) resolves to a single column
  * spanning the paragraph's full width.
@@ -623,51 +699,23 @@ export function LayoutEditor({
       const layouts = event.selectedLayouts ?? [];
       setSelectedLayouts(layouts);
 
-      const paragraphLayouts = layouts.filter((l) => l.contentType === 'paragraph').map(l => l.items[0]) as LayoutParagraphElement[];
-      if (paragraphLayouts.length < 1) {
-        setSelectionTextStyle(undefined);
-        setSelectionParagraphStyle(undefined);
-        setSelectionColumnSetting(undefined);
-        setSelectionEditableWidth(undefined);
-      } else {
-        const selectionTextStyle: TextStyle = mergeTextStyle(paragraphLayouts[0]!);
-        const selectionParagraphStyle: ParagraphStyle = mergeParagraphStyle(paragraphLayouts[0]!);
+        const paragraphLayouts = layouts.filter((l) => l.contentType === 'paragraph').map(l => l.items[0]) as LayoutParagraphElement[];
+        if (paragraphLayouts.length < 1) {
+          setSelectionTextStyle(undefined);
+          setSelectionParagraphStyle(undefined);
+          setSelectionColumnSetting(undefined);
+          setSelectionEditableWidth(undefined);
+        } else {
+          const selectionTextStyle = recomputeSelectionTextStyle(paragraphLayouts);
+          const selectionParagraphStyle = recomputeSelectionParagraphStyle(paragraphLayouts);
+          const { setting: selectionColumnSetting, editableWidth: selectionEditableWidth } =
+            recomputeSelectionColumnSetting(paragraphLayouts);
 
-        const firstColumnExtract = extractColumnSettingFromParagraph(paragraphLayouts[0]!, 0);
-        let selectionColumnSetting = firstColumnExtract.setting;
-        let selectionEditableWidth = firstColumnExtract.editableWidth;
-
-        for (let i = 1; i < paragraphLayouts.length; i++) {
-          const layoutTextStyle = mergeTextStyle(paragraphLayouts[i]!);
-          const layoutParagraphStyle = mergeParagraphStyle(paragraphLayouts[i]!);
-
-          if (selectionTextStyle.color !== layoutTextStyle.color) delete selectionTextStyle.color;
-          if (selectionTextStyle.fontFamily !== layoutTextStyle.fontFamily) delete selectionTextStyle.fontFamily;
-          if (selectionTextStyle.fontWeight !== layoutTextStyle.fontWeight) delete selectionTextStyle.fontWeight;
-          if (selectionTextStyle.fontSize !== layoutTextStyle.fontSize) delete selectionTextStyle.fontSize;
-          if (selectionTextStyle.fontStyle !== layoutTextStyle.fontStyle) delete selectionTextStyle.fontStyle;
-          if (selectionTextStyle.letterSpacing !== layoutTextStyle.letterSpacing) delete selectionTextStyle.letterSpacing;
-          if (selectionTextStyle.widthRatio !== layoutTextStyle.widthRatio) delete selectionTextStyle.widthRatio;
-          if (selectionTextStyle.spaceRatio !== layoutTextStyle.spaceRatio) delete selectionTextStyle.spaceRatio;
-
-          if (selectionParagraphStyle.lineGap !== layoutParagraphStyle.lineGap) delete selectionParagraphStyle.lineGap;
-          if (selectionParagraphStyle.textAlign !== layoutParagraphStyle.textAlign) delete selectionParagraphStyle.textAlign;
-          if (selectionParagraphStyle.verticalAlign !== layoutParagraphStyle.verticalAlign) delete selectionParagraphStyle.verticalAlign;
-
-          const extract = extractColumnSettingFromParagraph(paragraphLayouts[i]!, 0);
-          if (selectionColumnSetting.columnCount !== extract.setting.columnCount) {
-            selectionColumnSetting = { ...selectionColumnSetting, columnCount: extract.setting.columnCount, columnWidths: [] };
-          }
-          if (selectionColumnSetting.gap !== extract.setting.gap) {
-            selectionColumnSetting = { ...selectionColumnSetting, gap: DEFAULT_COLUMN_SETTING.gap };
-          }
-          selectionEditableWidth = Math.max(selectionEditableWidth, extract.editableWidth);
+          setSelectionTextStyle(selectionTextStyle);
+          setSelectionParagraphStyle(selectionParagraphStyle);
+          setSelectionColumnSetting(selectionColumnSetting);
+          setSelectionEditableWidth(selectionEditableWidth);
         }
-        setSelectionTextStyle(selectionTextStyle);
-        setSelectionParagraphStyle(selectionParagraphStyle);
-        setSelectionColumnSetting(selectionColumnSetting);
-        setSelectionEditableWidth(selectionEditableWidth);
-      }
 
       if (layouts.length < 1) {
         setSelectionBoxStyle(undefined);
@@ -807,50 +855,50 @@ export function LayoutEditor({
     (partial: Partial<TextStyle>): void => {
       const paragraphLayouts = selectedLayouts.filter((l) => l.contentType === 'paragraph').map(l => l.items[0]) as LayoutParagraphElement[];
       if (paragraphLayouts.length < 1) return;
-      else {
-        for (let i = 0; i < paragraphLayouts.length; i++) {
-          const newTextStyle = { ...paragraphLayouts[i]!.textStyle };
-          const inheritStyle = paragraphLayouts[i]!.inheritStyle;
-          const pKey = Object.keys(partial);
-          for (let j = 0; j < pKey.length; j++) {
-            const key = pKey[j] as keyof TextStyle;
-            if (partial[key] === undefined) continue;
-            if (inheritStyle?.[key] === partial[key]) {
-              delete newTextStyle[key];
-            } else {
-              newTextStyle[key] = partial[key] as any;
-            }
+      for (let i = 0; i < paragraphLayouts.length; i++) {
+        const newTextStyle = { ...paragraphLayouts[i]!.textStyle };
+        const inheritStyle = paragraphLayouts[i]!.inheritStyle;
+        const pKey = Object.keys(partial);
+        for (let j = 0; j < pKey.length; j++) {
+          const key = pKey[j] as keyof TextStyle;
+          if (partial[key] === undefined) continue;
+          if (inheritStyle?.[key] === partial[key]) {
+            delete newTextStyle[key];
+          } else {
+            newTextStyle[key] = partial[key] as any;
           }
-          paragraphLayouts[i]!.textStyle = newTextStyle;
         }
+        paragraphLayouts[i]!.textStyle = newTextStyle;
       }
+      syncDocumentDataFromElement();
+      setSelectionTextStyle(recomputeSelectionTextStyle(paragraphLayouts));
     },
-    [selectedLayouts],
+    [selectedLayouts, syncDocumentDataFromElement],
   );
 
   const handlePopoverParagraphStyleChange = React.useCallback(
     (partial: Partial<ParagraphStyle>): void => {
       const paragraphLayouts = selectedLayouts.filter((l) => l.contentType === 'paragraph').map(l => l.items[0]) as LayoutParagraphElement[];
       if (paragraphLayouts.length < 1) return;
-      else {
-        for (let i = 0; i < paragraphLayouts.length; i++) {
-          const newParagraphStyle = { ...paragraphLayouts[i]!.paragraphStyle };
-          const inheritStyle: any = paragraphLayouts[i]!.inheritStyle || {};
-          const pKey = Object.keys(partial);
-          for (let j = 0; j < pKey.length; j++) {
-            const key = pKey[j] as keyof ParagraphStyle;
-            if (partial[key] === undefined) continue;
-            if (inheritStyle[key] === partial[key]) {
-              delete newParagraphStyle[key];
-            } else {
-              newParagraphStyle[key] = partial[key] as any;
-            }
+      for (let i = 0; i < paragraphLayouts.length; i++) {
+        const newParagraphStyle = { ...paragraphLayouts[i]!.paragraphStyle };
+        const inheritStyle: any = paragraphLayouts[i]!.inheritStyle || {};
+        const pKey = Object.keys(partial);
+        for (let j = 0; j < pKey.length; j++) {
+          const key = pKey[j] as keyof ParagraphStyle;
+          if (partial[key] === undefined) continue;
+          if (inheritStyle[key] === partial[key]) {
+            delete newParagraphStyle[key];
+          } else {
+            newParagraphStyle[key] = partial[key] as any;
           }
-          paragraphLayouts[i]!.paragraphStyle = newParagraphStyle;
         }
+        paragraphLayouts[i]!.paragraphStyle = newParagraphStyle;
       }
+      syncDocumentDataFromElement();
+      setSelectionParagraphStyle(recomputeSelectionParagraphStyle(paragraphLayouts));
     },
-    [selectedLayouts],
+    [selectedLayouts, syncDocumentDataFromElement],
   );
 
   const handlePopoverColumnSettingChange = React.useCallback(
@@ -864,6 +912,9 @@ export function LayoutEditor({
         paragraphLayouts[i]!.gap = gapValue;
       }
       syncDocumentDataFromElement();
+      const next = recomputeSelectionColumnSetting(paragraphLayouts);
+      setSelectionColumnSetting(next.setting);
+      setSelectionEditableWidth(next.editableWidth);
     },
     [selectedLayouts, syncDocumentDataFromElement],
   );
@@ -946,6 +997,7 @@ export function LayoutEditor({
           paragraphStyle={selectionParagraphStyle}
           onParagraphStyleChange={handlePopoverParagraphStyleChange}
           paragraphBoxCount={selectedLayouts.filter((l) => l.contentType === 'paragraph').length}
+          selectionKey={buildSelectionKey(selectedLayouts)}
           activePopover={activePopover}
           onActivePopoverChange={setActivePopover}
           onDocumentSettingOpen={() => setDocumentSettingOpen(true)}

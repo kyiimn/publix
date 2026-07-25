@@ -47,6 +47,11 @@ type EditorToolbarProps = {
   onParagraphStyleChange: (partial: Partial<ParagraphStyle>) => void;
   /** 단락 박스 수 — 0이면 텍스트/단락 팝오버 비활성화. */
   paragraphBoxCount: number;
+  /**
+   * 선택 대상의 고유 키. 팝오버 내부의 숫자 입력 필드가
+   * 부모 재렌더링에 의해 덮어써지지 않도록 동기화 기준으로 사용된다.
+   */
+  selectionKey: string;
   /** 활성 팝오버 상태. */
   activePopover: ActivePopover;
   /** 팝오버 활성 상태 변경 콜백. */
@@ -108,6 +113,7 @@ export function EditorToolbar({
   paragraphStyle,
   onParagraphStyleChange,
   paragraphBoxCount,
+  selectionKey,
   activePopover,
   onActivePopoverChange,
   onDocumentSettingOpen,
@@ -169,6 +175,7 @@ export function EditorToolbar({
         onBoxStyleChange={onBoxStyleChange}
         boxCount={selectedLayoutCount}
         open={activePopover === 'box-style'}
+        selectionKey={selectionKey}
         onOpenChange={(nextOpen): void => {
           onActivePopoverChange(nextOpen ? 'box-style' : null);
         }}
@@ -178,6 +185,7 @@ export function EditorToolbar({
         onColumnSettingChange={onColumnSettingChange}
         editableWidth={editableWidth}
         open={activePopover === 'column-setting'}
+        selectionKey={selectionKey}
         onOpenChange={(nextOpen): void => {
           onActivePopoverChange(nextOpen ? 'column-setting' : null);
         }}
@@ -189,6 +197,7 @@ export function EditorToolbar({
         onParagraphStyleChange={onParagraphStyleChange}
         paragraphBoxCount={paragraphBoxCount}
         open={activePopover === 'text-style'}
+        selectionKey={selectionKey}
         onOpenChange={(nextOpen): void => {
           onActivePopoverChange(nextOpen ? 'text-style' : null);
         }}

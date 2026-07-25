@@ -6,7 +6,6 @@ import {
   PopoverTitle,
   PopoverTrigger,
 } from '@/components/ui/popover';
-import { Button } from '@/components/ui/button';
 import { Label } from '@/components/ui/label';
 import { UnitInput } from '@/components/ui/unit-input';
 import { cn } from '@/lib/utils';
@@ -75,53 +74,83 @@ export type ColumnSettingPopoverProps = {
   editableWidth: number | undefined;
   open: boolean;
   onOpenChange: (open: boolean) => void;
+  /**
+   * 선택 대상의 고유 키. 선택 대상이 바뀌거나 팝오버가 열릴 때
+   * 단 설정 입력 필드의 로컬 상태를 prop과 동기화하는 데 사용된다.
+   */
+  selectionKey: string;
 };
 
 /**
- * Popover for adjusting the column (단) layout of a paragraph inside the
- * selected box. Mirrors {@link TextStylePopover}'s realtime-apply pattern:
- * every edit emits immediately — there is no confirm button.
+ * 단(컬럼) 설정 편집 Popover.
  *
- * The popover reads `columnSetting` (derived from the selected paragraph's
- * `column` / `gap`) and writes back through `onColumnSettingChange`. The
- * parent (LayoutEditor) is responsible for applying the emitted setting to
- * each selected paragraph's `LayoutParagraphElement.data`.
+ * 모든 입력 값은 `columnSetting` prop을 기준으로 초기화되며, 사용자가 값을 변경하면
+ * 변경된 설정을 `onColumnSettingChange`로 emit한다. 선택 대상이 바뀌거나 팝오버가
+ * 열릴 때만 로컬 state를 prop과 동기화하여, 부모의 재렌더링 중에 타이핑 값이 덮어써지는
+ * 현상을 방지한다.
  *
- * @param props - See {@link ColumnSettingPopoverProps}
+ * 단수/간격 변경 시 동일 너비로 재분배하며, 개별 단 너비는 사용자가 직접 조정할 수 있다.
+ *
+ * @param props - {@link ColumnSettingPopoverProps}
  * @returns React element rendering the popover trigger + content
  * @example
  * <ColumnSettingPopover
  *   columnSetting={selectionColumnSetting}
  *   onColumnSettingChange={handlePopoverColumnSettingChange}
  *   editableWidth={selectionEditableWidth}
+ *   open={activePopover === 'column-setting'}
+ *   onOpenChange={(nextOpen) => setActivePopover(nextOpen ? 'column-setting' : null)}
  * />
  */
+type ColumnTypingState = {
+  columnCount: number;
+  gap: number;
+  columnWidths: number[];
+};
+
+const extractColumnTypingState = (
+  prop: ColumnSetting | undefined,
+  editableWidth: number,
+): ColumnTypingState => {
+  const columnCount = prop?.columnCount ?? 1;
+  const gap = prop?.gap ?? 0;
+  return {
+    columnCount,
+    gap,
+    columnWidths: padColumnWidths(prop?.columnWidths ?? [], columnCount, editableWidth, gap),
+  };
+};
+
 export function ColumnSettingPopover({
   columnSetting: columnSettingProp,
   onColumnSettingChange,
   editableWidth: editableWidthProp,
   open,
   onOpenChange,
+  selectionKey,
 }: ColumnSettingPopoverProps): React.ReactElement {
   const disabled = columnSettingProp === undefined;
   // Fallback to a reasonable default width when no box context is available
   const editableWidth = editableWidthProp ?? 0;
 
-  const [columnCount, setColumnCount] = React.useState<number>(columnSettingProp?.columnCount ?? 1);
-  const [columnWidths, setColumnWidths] = React.useState<number[]>(() =>
-    padColumnWidths(columnSettingProp?.columnWidths ?? [], columnSettingProp?.columnCount ?? 1, editableWidth, columnSettingProp?.gap ?? 0),
+  const [typingState, setTypingState] = React.useState<ColumnTypingState>(() =>
+    extractColumnTypingState(columnSettingProp, editableWidth),
   );
-  const [gap, setGap] = React.useState<number>(columnSettingProp?.gap ?? 0);
+  const prevOpenRef = React.useRef(open);
+  const prevKeyRef = React.useRef(selectionKey);
 
-  // Sync internal state from props when popover opens
   React.useEffect(() => {
-    if (!open) return;
-    const nextCount = columnSettingProp?.columnCount ?? 1;
-    const nextGap = columnSettingProp?.gap ?? 0;
-    setColumnCount(nextCount);
-    setColumnWidths(padColumnWidths(columnSettingProp?.columnWidths ?? [], nextCount, editableWidth, nextGap));
-    setGap(nextGap);
-  }, [open, columnSettingProp, editableWidth]);
+    const openChanged = prevOpenRef.current !== open;
+    const keyChanged = prevKeyRef.current !== selectionKey;
+    if (!openChanged && !keyChanged) return;
+    prevOpenRef.current = open;
+    prevKeyRef.current = selectionKey;
+    setTypingState(extractColumnTypingState(columnSettingProp, editableWidth));
+  }, [open, selectionKey, columnSettingProp, editableWidth]);
+
+  const columnCount = typingState.columnCount;
+  const gap = typingState.gap;
+  const columnWidths = typingState.columnWidths;
 
   const totalUsedWidth = React.useMemo(() => {
     const totalGaps = columnCount > 1 ? gap * (columnCount - 1) : 0;
@@ -136,77 +165,67 @@ export function ColumnSettingPopover({
   const remainingWidth = editableWidth - totalUsedWidth;
 
   /**
-   * Emit the current column setting via the change callback.
-   * Always uses the nextValues passed in — they are already computed by the
-   * caller (handleColumnCountChange, handleColumnWidthChange, handleGapChange).
-   * The current state values are only fallbacks for fields the caller didn't
-   * recompute (passed as `null` to signal "use current state").
-   * @param nextColumnCount - New columnCount (null = use current state)
-   * @param nextColumnWidths - New columnWidths (null = use current state)
-   * @param nextGap - New gap (null = use current state)
+   * Popover 트리거 클릭 시 포커스를 이동시키지 않는다.
+   * 툴바 버튼 클릭 후 LayoutDocument의 편집 상태를 해치지 않기 위해 사용한다.
+   * @param e - React 마우스 이벤트
+   * @returns {void}
    */
-  const emit = React.useCallback(
-    (
-      nextColumnCount: number | null,
-      nextColumnWidths: number[] | null,
-      nextGap: number | null,
-    ): void => {
-      const cc = nextColumnCount ?? columnCount;
-      const cw = nextColumnWidths ?? columnWidths;
-      const g = nextGap ?? gap;
-      const activeWidths = cw.slice(0, cc);
-      onColumnSettingChange({ columnCount: cc, columnWidths: activeWidths, gap: g });
-    },
-    [columnCount, columnWidths, gap, onColumnSettingChange],
-  );
+  const preventFocus = React.useCallback((e: React.MouseEvent): void => {
+    e.preventDefault();
+    e.stopPropagation();
+  }, []);
 
+  /**
+   * 사용자가 단 수를 변경했을 때 새로운 단 수와 동일 분배된 단 너비를 emit한다.
+   * @param newCount - 새 단 수
+   * @returns {void}
+   */
   const handleColumnCountChange = React.useCallback(
     (newCount: number): void => {
       if (disabled) return;
       const clamped = Math.max(MIN_COLUMNS, Math.min(MAX_COLUMNS, newCount));
       const newWidths = computeEqualColumnWidths(editableWidth, clamped, gap);
-      const padded: number[] = [];
-      for (let i = 0; i < MAX_COLUMNS; i++) {
-        padded.push(i < clamped ? (newWidths[i] ?? newWidths[0]!) : 0);
-      }
-      setColumnCount(clamped);
-      setColumnWidths(padded);
-      emit(clamped, padded, null);
+      const next: ColumnSetting = { columnCount: clamped, columnWidths: newWidths, gap };
+      setTypingState(extractColumnTypingState(next, editableWidth));
+      onColumnSettingChange(next);
     },
-    [disabled, editableWidth, gap, emit],
+    [disabled, editableWidth, gap, onColumnSettingChange],
   );
 
+  /**
+   * 사용자가 특정 단의 너비를 변경했을 때 갱신된 단 너비 배열을 emit한다.
+   * @param index - 변경할 단 인덱스 (0-based)
+   * @param value - 새 너비 값(mm)
+   * @returns {void}
+   */
   const handleColumnWidthChange = React.useCallback(
     (index: number, value: number): void => {
       if (disabled) return;
-      const next = [...columnWidths];
-      next[index] = value;
-      setColumnWidths(next);
-      emit(null, next, null);
+      const nextWidths = columnWidths.slice(0, columnCount);
+      nextWidths[index] = value;
+      const next: ColumnSetting = { columnCount, columnWidths: nextWidths, gap };
+      setTypingState(extractColumnTypingState(next, editableWidth));
+      onColumnSettingChange(next);
     },
-    [disabled, columnCount, columnWidths, gap, emit],
+    [disabled, columnCount, columnWidths, gap, editableWidth, onColumnSettingChange],
   );
 
+  /**
+   * 사용자가 단 간격을 변경했을 때 새로운 간격과 동일 분배된 단 너비를 emit한다.
+   * @param newGap - 새 단 간격(mm)
+   * @returns {void}
+   */
   const handleGapChange = React.useCallback(
     (newGap: number): void => {
       if (disabled) return;
       const clamped = Math.max(0, newGap);
       const newWidths = computeEqualColumnWidths(editableWidth, columnCount, clamped);
-      const padded: number[] = [];
-      for (let i = 0; i < MAX_COLUMNS; i++) {
-        padded.push(i < columnCount ? (newWidths[i] ?? newWidths[0]!) : 0);
-      }
-      setGap(clamped);
-      setColumnWidths(padded);
-      emit(null, padded, clamped);
+      const next: ColumnSetting = { columnCount, columnWidths: newWidths, gap: clamped };
+      setTypingState(extractColumnTypingState(next, editableWidth));
+      onColumnSettingChange(next);
     },
-    [disabled, editableWidth, columnCount, emit],
+    [disabled, editableWidth, columnCount, onColumnSettingChange],
   );
-
-  const preventFocus = React.useCallback((e: React.MouseEvent): void => {
-    e.preventDefault();
-    e.stopPropagation();
-  }, []);
 
   return (
     <Popover
