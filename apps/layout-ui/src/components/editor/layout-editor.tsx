@@ -26,7 +26,7 @@ import {
   DEFAULT_PARAGRAPH_STYLE_SETTING,
 } from '@/components/editor/text-style-dialog';
 import { EditorSidebarPanel } from '@/components/editor/editor-sidebar-panel';
-import { ZoomBar, type ZoomMode } from '@/components/editor/zoom-bar';
+import { ZoomBar, type ZoomMode, ZOOM_SLIDER_MIN, ZOOM_SLIDER_MAX, ZOOM_SLIDER_STEP } from '@/components/editor/zoom-bar';
 import { EditorToolbar, type ActivePopover } from '@/components/editor/editor-toolbar';
 import { EditorModeToolbar, type ToolbarMode } from '@/components/editor/editor-mode-toolbar';
 import { BoxStylePopover, type PartialBoxStyle } from '@/components/editor/box-style-popover';
@@ -508,6 +508,23 @@ export function LayoutEditor({
       window.removeEventListener('blur', handleBlur);
     };
   }, [ctrlPressed]);
+
+  const handleCtrlWheel = React.useCallback((e: WheelEvent): void => {
+    if (!e.ctrlKey && !e.metaKey) return;
+    e.preventDefault();
+    const delta = e.deltaY > 0 ? -ZOOM_SLIDER_STEP : ZOOM_SLIDER_STEP;
+    setCustomZoom((prev) => Math.max(ZOOM_SLIDER_MIN, Math.min(ZOOM_SLIDER_MAX, prev + delta)));
+    setZoomMode('custom');
+  }, []);
+
+  React.useEffect(() => {
+    const root = rootRef.current;
+    if (!root) return;
+    root.addEventListener('wheel', handleCtrlWheel, { passive: false });
+    return () => {
+      root.removeEventListener('wheel', handleCtrlWheel);
+    };
+  }, [resourcesReady, handleCtrlWheel]);
 
   React.useEffect(() => {
     const manager = editManager.current;
