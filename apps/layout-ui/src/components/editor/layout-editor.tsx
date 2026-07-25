@@ -37,7 +37,7 @@ const MM_TO_PX = 3.7795275591;
 
 const PROTECTED_ROLES: ReadonlySet<BoxRole> = new Set(['ad', 'header']);
 
-type LayoutEditorRole = 'layout' | 'template' | 'header' | 'ad';
+type LayoutEditorRole = 'layout' | 'template' | 'header' | 'ad' | 'viewer';
 
 /**
  * ToolbarMode → EditManager 상태 매핑.
@@ -177,9 +177,28 @@ const findHeaderBoxId = (children: BoxData[]): string | null => {
   return null;
 };
 
+/**
+ * 역할(role)에 따라 문서 데이터의 접근 권한을 설정한다.
+ *
+ * - `'layout'` / `'template'`: 보호된 역할(ad, header)의 박스만 잠금, 나머지는 잠금 해제
+ * - `'header'`: header 역할의 박스만 표시하고 잠금 해제
+ * - `'ad'`: ad 역할의 박스만 표시하고 잠금 해제
+ * - `'viewer'`: 모든 박스를 잠금 (읽기 전용)
+ *
+ * @param data - 원본 문서 데이터
+ * @param role - 편집기 역할
+ * @returns 역할이 적용된 문서 데이터
+ */
 const applyRoleToDocumentData = (data: DocumentData, role: LayoutEditorRole): DocumentData => {
   const children = Array.isArray(data.children) ? data.children : [];
   const docId = data.id ?? genUUID();
+  if (role === 'viewer') {
+    return {
+      ...data,
+      id: docId,
+      children: children.map((child) => setBoxLockDeep(child, true)),
+    };
+  }
   if (role === 'layout' || role === 'template') {
     return {
       ...data,
@@ -295,6 +314,7 @@ export function LayoutEditor({
   role = 'layout',
   className,
 }: LayoutEditorProps): React.ReactElement {
+  const isViewer = role === 'viewer';
   const [documentData, setDocumentData] = React.useState<DocumentData>(() =>
     applyRoleToDocumentData(initialDocumentData, role),
   );
@@ -859,30 +879,34 @@ export function LayoutEditor({
       data-toolbar-mode={toolbarMode}
       className={cn('flex-1 flex flex-col min-h-0 rounded-lg border overflow-hidden', className)}
     >
-      <EditorToolbar
-        positionValue={selectionBoxStyle?.position ?? null}
-        onPositionChange={(position): void => { handlePopoverBoxStyleChange({ position }); }}
-        selectedLayoutCount={selectedLayouts.length}
-        onDeleteClick={() => setDeleteConfirmOpen(true)}
-        boxStyle={selectionBoxStyle}
-        onBoxStyleChange={handlePopoverBoxStyleChange}
-        columnSetting={selectionColumnSetting}
-        onColumnSettingChange={handlePopoverColumnSettingChange}
-        editableWidth={selectionEditableWidth}
-        textStyle={selectionTextStyle}
-        onTextStyleChange={handlePopoverTextStyleChange}
-        paragraphStyle={selectionParagraphStyle}
-        onParagraphStyleChange={handlePopoverParagraphStyleChange}
-        paragraphBoxCount={selectedLayouts.filter((l) => l.contentType === 'paragraph').length}
-        activePopover={activePopover}
-        onActivePopoverChange={setActivePopover}
-        onDocumentSettingOpen={() => setDocumentSettingOpen(true)}
-        sidebarOpen={sidebarOpen}
-        onSidebarToggle={handleSidebarToggle}
-      />
+      {!isViewer && (
+        <EditorToolbar
+          positionValue={selectionBoxStyle?.position ?? null}
+          onPositionChange={(position): void => { handlePopoverBoxStyleChange({ position }); }}
+          selectedLayoutCount={selectedLayouts.length}
+          onDeleteClick={() => setDeleteConfirmOpen(true)}
+          boxStyle={selectionBoxStyle}
+          onBoxStyleChange={handlePopoverBoxStyleChange}
+          columnSetting={selectionColumnSetting}
+          onColumnSettingChange={handlePopoverColumnSettingChange}
+          editableWidth={selectionEditableWidth}
+          textStyle={selectionTextStyle}
+          onTextStyleChange={handlePopoverTextStyleChange}
+          paragraphStyle={selectionParagraphStyle}
+          onParagraphStyleChange={handlePopoverParagraphStyleChange}
+          paragraphBoxCount={selectedLayouts.filter((l) => l.contentType === 'paragraph').length}
+          activePopover={activePopover}
+          onActivePopoverChange={setActivePopover}
+          onDocumentSettingOpen={() => setDocumentSettingOpen(true)}
+          sidebarOpen={sidebarOpen}
+          onSidebarToggle={handleSidebarToggle}
+        />
+      )}
 
       <div className="flex-1 flex min-h-0">
-        <EditorModeToolbar mode={toolbarMode} onModeChange={setToolbarMode} />
+        {!isViewer && (
+          <EditorModeToolbar mode={toolbarMode} onModeChange={setToolbarMode} />
+        )}
         <div ref={previewRef} className="relative flex-1 min-w-0 min-h-0 bg-muted/90">
           <div className="h-full overflow-auto p-4">
             <div style={{
@@ -917,40 +941,46 @@ export function LayoutEditor({
           />
         </div>
 
-        <EditorSidebarPanel open={sidebarOpen} rootRef={rootRef} />
+        {!isViewer && (
+          <EditorSidebarPanel open={sidebarOpen} rootRef={rootRef} />
+        )}
       </div>
 
-      <DocumentSettingDialog
-        open={documentSettingOpen}
-        onOpenChange={setDocumentSettingOpen}
-        columnSetting={columnSetting}
-        textStyle={textStyle}
-        paragraphStyle={paragraphStyle}
-        onConfirm={handleDocumentSettingConfirm}
-        pageWidth={width}
-        pageHeight={height}
-        paddingTop={paddingTop}
-        paddingBottom={paddingBottom}
-        paddingLeft={paddingLeft}
-        paddingRight={paddingRight}
-      />
+      {!isViewer && (
+        <DocumentSettingDialog
+          open={documentSettingOpen}
+          onOpenChange={setDocumentSettingOpen}
+          columnSetting={columnSetting}
+          textStyle={textStyle}
+          paragraphStyle={paragraphStyle}
+          onConfirm={handleDocumentSettingConfirm}
+          pageWidth={width}
+          pageHeight={height}
+          paddingTop={paddingTop}
+          paddingBottom={paddingBottom}
+          paddingLeft={paddingLeft}
+          paddingRight={paddingRight}
+        />
+      )}
 
-      <AlertDialog open={deleteConfirmOpen} onOpenChange={setDeleteConfirmOpen}>
-        <AlertDialogContent>
-          <AlertDialogHeader>
-            <AlertDialogTitle>요소 삭제</AlertDialogTitle>
-            <AlertDialogDescription>
-              선택된 {selectedLayouts.length}개 요소를 삭제하시겠습니까? 이 작업은 되돌릴 수 없습니다.
-            </AlertDialogDescription>
-          </AlertDialogHeader>
-          <AlertDialogFooter>
-            <AlertDialogCancel>취소</AlertDialogCancel>
-            <AlertDialogAction variant="destructive" onClick={handleDeleteSelectedLayouts}>
-              삭제
-            </AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
+      {!isViewer && (
+        <AlertDialog open={deleteConfirmOpen} onOpenChange={setDeleteConfirmOpen}>
+          <AlertDialogContent>
+            <AlertDialogHeader>
+              <AlertDialogTitle>요소 삭제</AlertDialogTitle>
+              <AlertDialogDescription>
+                선택된 {selectedLayouts.length}개 요소를 삭제하시겠습니까? 이 작업은 되돌릴 수 없습니다.
+              </AlertDialogDescription>
+            </AlertDialogHeader>
+            <AlertDialogFooter>
+              <AlertDialogCancel>취소</AlertDialogCancel>
+              <AlertDialogAction variant="destructive" onClick={handleDeleteSelectedLayouts}>
+                삭제
+              </AlertDialogAction>
+            </AlertDialogFooter>
+          </AlertDialogContent>
+        </AlertDialog>
+      )}
     </div>
   );
 }
