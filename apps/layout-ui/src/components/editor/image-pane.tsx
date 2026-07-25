@@ -41,6 +41,8 @@ import { fetchApi, fetchBlob, arrayBufferToBase64, ApiError, buildQueryString, g
 import { getMimeType } from '@/components/media';
 import { pxToMm } from '@/lib/utils';
 import { cn } from '@/lib/utils';
+import { useContextMenu, ContextMenuOverlay, type ContextMenuItem } from '@/components/editor/context-menu';
+import { addImageToPlaceGun } from '@/components/editor/place-gun-helpers';
 
 const logger = createLogger('EditorImagePane');
 
@@ -217,12 +219,10 @@ export function ImagePane({
     setSelectedImage(image);
   }, []);
 
-  const handleRowDoubleClick = React.useCallback(
+  const contextMenu = useContextMenu();
+
+  const openEditor = React.useCallback(
     async (image: ImageResponse): Promise<void> => {
-      if (onImageDoubleClick) {
-        onImageDoubleClick(image);
-        return;
-      }
       try {
         await fetchApi(`/desk/image/${image.uid}/lock`, { method: 'POST' });
       } catch (err) {
@@ -246,8 +246,45 @@ export function ImagePane({
       setFormError(null);
       setEditorOpen(true);
     },
+    [],
+  );
+
+  const handleRowDoubleClick = React.useCallback(
+    (image: ImageResponse): void => {
+      if (onImageDoubleClick) {
+        onImageDoubleClick(image);
+        return;
+      }
+      addImageToPlaceGun(image);
+    },
     [onImageDoubleClick],
   );
+
+  const handleRowContextMenu = React.useCallback(
+    (image: ImageResponse, event: React.MouseEvent): void => {
+      setSelectedImage(image);
+      contextMenu.handleContextMenu(event);
+    },
+    [contextMenu],
+  );
+
+  const handleContextMenuDelete = React.useCallback((image: ImageResponse): void => {
+    setEditorImage(image);
+    setDeleteAlertOpen(true);
+  }, []);
+
+  const contextMenuItems = React.useMemo<ContextMenuItem[]>((): ContextMenuItem[] => {
+    if (!selectedImage) {
+      return [{ type: 'item', label: 'Place Gun에 추가', onSelect: (): void => { /* no-op */ }, disabled: true }];
+    }
+    return [
+      { type: 'item', label: 'Place Gun에 추가', onSelect: (): void => { addImageToPlaceGun(selectedImage); } },
+      { type: 'separator' },
+      { type: 'item', label: '편집', onSelect: (): void => { void openEditor(selectedImage); } },
+      { type: 'separator' },
+      { type: 'item', label: '삭제', onSelect: (): void => { handleContextMenuDelete(selectedImage); }, destructive: true },
+    ];
+  }, [selectedImage, openEditor, handleContextMenuDelete]);
 
   const closeEditor = React.useCallback(async (): Promise<void> => {
     if (editorImage) {
@@ -310,12 +347,14 @@ export function ImagePane({
   );
 
   const handleDelete = React.useCallback(async (): Promise<void> => {
-    if (!editorImage) return;
+    const target = editorImage;
+    if (!target) return;
     setSubmitting(true);
     try {
-      await fetchApi(`/desk/image/${editorImage.uid}`, { method: 'DELETE' });
+      await fetchApi(`/desk/image/${target.uid}`, { method: 'DELETE' });
       await refreshData();
       await closeEditor();
+      setSelectedImage((prev) => (prev?.uid === target.uid ? null : prev));
     } catch (err) {
       setFormError(getErrorMessage(err));
       logger.error('Failed to delete image', { err });
@@ -453,6 +492,7 @@ export function ImagePane({
             bodyHeight="100%"
             onRowClick={handleRowClick}
             onRowDoubleClick={handleRowDoubleClick}
+            onRowContextMenu={handleRowContextMenu}
           />
         </div>
         <VerticalResizer
@@ -507,6 +547,8 @@ export function ImagePane({
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
+
+      <ContextMenuOverlay state={contextMenu.state} items={contextMenuItems} onClose={contextMenu.close} />
     </div>
   );
 }

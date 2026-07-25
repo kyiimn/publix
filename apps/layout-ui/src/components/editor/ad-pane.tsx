@@ -41,6 +41,8 @@ import { fetchApi, fetchBlob, arrayBufferToBase64, ApiError, buildQueryString, g
 import { getMimeType } from '@/components/media';
 import { pxToMm } from '@/lib/utils';
 import { cn } from '@/lib/utils';
+import { useContextMenu, ContextMenuOverlay, type ContextMenuItem } from '@/components/editor/context-menu';
+import { addAdToPlaceGun } from '@/components/editor/place-gun-helpers';
 
 const logger = createLogger('EditorAdPane');
 
@@ -208,12 +210,10 @@ export function AdPane({
     setSelectedAd(ad);
   }, []);
 
-  const handleRowDoubleClick = React.useCallback(
+  const contextMenu = useContextMenu();
+
+  const openEditor = React.useCallback(
     async (ad: AdResponse): Promise<void> => {
-      if (onAdDoubleClick) {
-        onAdDoubleClick(ad);
-        return;
-      }
       try {
         await fetchApi(`/desk/ad/${ad.uid}/lock`, { method: 'POST' });
       } catch (err) {
@@ -236,8 +236,45 @@ export function AdPane({
       setFormError(null);
       setEditorOpen(true);
     },
+    [],
+  );
+
+  const handleRowDoubleClick = React.useCallback(
+    (ad: AdResponse): void => {
+      if (onAdDoubleClick) {
+        onAdDoubleClick(ad);
+        return;
+      }
+      addAdToPlaceGun(ad);
+    },
     [onAdDoubleClick],
   );
+
+  const handleRowContextMenu = React.useCallback(
+    (ad: AdResponse, event: React.MouseEvent): void => {
+      setSelectedAd(ad);
+      contextMenu.handleContextMenu(event);
+    },
+    [contextMenu],
+  );
+
+  const handleContextMenuDelete = React.useCallback((ad: AdResponse): void => {
+    setEditorAd(ad);
+    setDeleteAlertOpen(true);
+  }, []);
+
+  const contextMenuItems = React.useMemo<ContextMenuItem[]>((): ContextMenuItem[] => {
+    if (!selectedAd) {
+      return [{ type: 'item', label: 'Place Gun에 추가', onSelect: (): void => { /* no-op */ }, disabled: true }];
+    }
+    return [
+      { type: 'item', label: 'Place Gun에 추가', onSelect: (): void => { addAdToPlaceGun(selectedAd); } },
+      { type: 'separator' },
+      { type: 'item', label: '편집', onSelect: (): void => { void openEditor(selectedAd); } },
+      { type: 'separator' },
+      { type: 'item', label: '삭제', onSelect: (): void => { handleContextMenuDelete(selectedAd); }, destructive: true },
+    ];
+  }, [selectedAd, openEditor, handleContextMenuDelete]);
 
   const closeEditor = React.useCallback(async (): Promise<void> => {
     if (editorAd) {
@@ -300,12 +337,14 @@ export function AdPane({
   );
 
   const handleDelete = React.useCallback(async (): Promise<void> => {
-    if (!editorAd) return;
+    const target = editorAd;
+    if (!target) return;
     setSubmitting(true);
     try {
-      await fetchApi(`/desk/ad/${editorAd.uid}`, { method: 'DELETE' });
+      await fetchApi(`/desk/ad/${target.uid}`, { method: 'DELETE' });
       await refreshData();
       await closeEditor();
+      setSelectedAd((prev) => (prev?.uid === target.uid ? null : prev));
     } catch (err) {
       setFormError(getErrorMessage(err));
       logger.error('Failed to delete ad', { err });
@@ -433,6 +472,7 @@ export function AdPane({
             bodyHeight="100%"
             onRowClick={handleRowClick}
             onRowDoubleClick={handleRowDoubleClick}
+            onRowContextMenu={handleRowContextMenu}
           />
         </div>
         <VerticalResizer
@@ -487,6 +527,8 @@ export function AdPane({
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
+
+      <ContextMenuOverlay state={contextMenu.state} items={contextMenuItems} onClose={contextMenu.close} />
     </div>
   );
 }

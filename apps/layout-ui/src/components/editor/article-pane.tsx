@@ -39,6 +39,8 @@ import {
 import { usePlannerMedia } from '@/contexts/planner-media-context';
 import { fetchApi, ApiError, buildQueryString, getErrorMessage } from '@/lib/api';
 import { cn } from '@/lib/utils';
+import { useContextMenu, ContextMenuOverlay, type ContextMenuItem } from '@/components/editor/context-menu';
+import { addArticleToPlaceGun } from '@/components/editor/place-gun-helpers';
 
 const logger = createLogger('EditorArticlePane');
 
@@ -225,12 +227,10 @@ export function ArticlePane({
     setSelectedArticle(article);
   }, []);
 
-  const handleRowDoubleClick = React.useCallback(
+  const contextMenu = useContextMenu();
+
+  const openEditor = React.useCallback(
     async (article: ArticleResponse): Promise<void> => {
-      if (onArticleDoubleClick) {
-        onArticleDoubleClick(article);
-        return;
-      }
       try {
         await fetchApi(`/desk/article/${article.uid}/lock`, { method: 'POST' });
       } catch (err) {
@@ -257,8 +257,45 @@ export function ArticlePane({
       setFormError(null);
       setEditorOpen(true);
     },
+    [],
+  );
+
+  const handleContextMenuDelete = React.useCallback((article: ArticleResponse): void => {
+    setEditorArticle(article);
+    setDeleteAlertOpen(true);
+  }, []);
+
+  const handleRowDoubleClick = React.useCallback(
+    (article: ArticleResponse): void => {
+      if (onArticleDoubleClick) {
+        onArticleDoubleClick(article);
+        return;
+      }
+      addArticleToPlaceGun(article);
+    },
     [onArticleDoubleClick],
   );
+
+  const handleRowContextMenu = React.useCallback(
+    (article: ArticleResponse, event: React.MouseEvent): void => {
+      setSelectedArticle(article);
+      contextMenu.handleContextMenu(event);
+    },
+    [contextMenu],
+  );
+
+  const contextMenuItems = React.useMemo<ContextMenuItem[]>((): ContextMenuItem[] => {
+    if (!selectedArticle) {
+      return [{ type: 'item', label: 'Place Gun에 추가', onSelect: (): void => { /* no-op */ }, disabled: true }];
+    }
+    return [
+      { type: 'item', label: 'Place Gun에 추가', onSelect: (): void => { addArticleToPlaceGun(selectedArticle); } },
+      { type: 'separator' },
+      { type: 'item', label: '편집', onSelect: (): void => { void openEditor(selectedArticle); } },
+      { type: 'separator' },
+      { type: 'item', label: '삭제', onSelect: (): void => { handleContextMenuDelete(selectedArticle); }, destructive: true },
+    ];
+  }, [selectedArticle, openEditor, handleContextMenuDelete]);
 
   const closeEditor = React.useCallback(async (): Promise<void> => {
     if (form.uid) {
@@ -329,12 +366,14 @@ export function ArticlePane({
   );
 
   const handleDelete = React.useCallback(async (): Promise<void> => {
-    if (!form.uid) return;
+    const target = editorArticle;
+    if (!target) return;
     setSubmitting(true);
     try {
-      await fetchApi(`/desk/article/${form.uid}`, { method: 'DELETE' });
+      await fetchApi(`/desk/article/${target.uid}`, { method: 'DELETE' });
       await refreshData();
       await closeEditor();
+      setSelectedArticle((prev) => (prev?.uid === target.uid ? null : prev));
     } catch (err) {
       setFormError(getErrorMessage(err));
       logger.error('Failed to delete article', { err });
@@ -342,7 +381,7 @@ export function ArticlePane({
       setSubmitting(false);
       setDeleteAlertOpen(false);
     }
-  }, [form.uid, refreshData, closeEditor]);
+  }, [editorArticle, refreshData, closeEditor]);
 
   const handleSortingChange: OnChangeFn<SortingState> = React.useCallback((updater) => {
     setSorting(updater);
@@ -459,6 +498,7 @@ export function ArticlePane({
             bodyHeight="100%"
             onRowClick={handleRowClick}
             onRowDoubleClick={handleRowDoubleClick}
+            onRowContextMenu={handleRowContextMenu}
           />
         </div>
         <VerticalResizer
@@ -523,6 +563,8 @@ export function ArticlePane({
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
+
+      <ContextMenuOverlay state={contextMenu.state} items={contextMenuItems} onClose={contextMenu.close} />
     </div>
   );
 }
