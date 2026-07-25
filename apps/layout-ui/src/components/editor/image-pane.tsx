@@ -41,7 +41,13 @@ import { fetchApi, fetchBlob, arrayBufferToBase64, ApiError, buildQueryString, g
 import { getMimeType } from '@/components/media';
 import { pxToMm } from '@/lib/utils';
 import { cn } from '@/lib/utils';
-import { useContextMenu, ContextMenuOverlay, type ContextMenuItem } from '@/components/editor/context-menu';
+import {
+  ContextMenu,
+  ContextMenuContent,
+  ContextMenuTrigger,
+  renderContextMenuItems,
+  type ContextMenuItemDescriptor,
+} from '@/components/editor/context-menu';
 import { addImageToPlaceGun } from '@/components/editor/place-gun-helpers';
 
 const logger = createLogger('EditorImagePane');
@@ -219,8 +225,6 @@ export function ImagePane({
     setSelectedImage(image);
   }, []);
 
-  const contextMenu = useContextMenu();
-
   const openEditor = React.useCallback(
     async (image: ImageResponse): Promise<void> => {
       try {
@@ -261,11 +265,10 @@ export function ImagePane({
   );
 
   const handleRowContextMenu = React.useCallback(
-    (image: ImageResponse, event: React.MouseEvent): void => {
+    (image: ImageResponse): void => {
       setSelectedImage(image);
-      contextMenu.handleContextMenu(event);
     },
-    [contextMenu],
+    [],
   );
 
   const handleContextMenuDelete = React.useCallback((image: ImageResponse): void => {
@@ -273,7 +276,7 @@ export function ImagePane({
     setDeleteAlertOpen(true);
   }, []);
 
-  const contextMenuItems = React.useMemo<ContextMenuItem[]>((): ContextMenuItem[] => {
+  const contextMenuItems = React.useMemo<ContextMenuItemDescriptor[]>((): ContextMenuItemDescriptor[] => {
     if (!selectedImage) {
       return [{ type: 'item', label: 'Place Gun에 추가', onSelect: (): void => { /* no-op */ }, disabled: true }];
     }
@@ -478,22 +481,29 @@ export function ImagePane({
       )}
       <div ref={containerRef} className="flex flex-1 min-h-0 flex-col">
         <div style={{ height: `${listRatio * 100}%` }} className="min-h-0">
-          <DataTable
-            columns={imagePaneColumns}
-            data={data.items}
-            serverSide
-            total={data.total}
-            pageCount={1}
-            sorting={sorting}
-            onSortingChange={handleSortingChange}
-            pageIndex={0}
-            pageSize={LIST_LIMIT}
-            hidePagination
-            bodyHeight="100%"
-            onRowClick={handleRowClick}
-            onRowDoubleClick={handleRowDoubleClick}
-            onRowContextMenu={handleRowContextMenu}
-          />
+          <ContextMenu>
+            <ContextMenuTrigger className="block h-full">
+              <DataTable
+                columns={imagePaneColumns}
+                data={data.items}
+                serverSide
+                total={data.total}
+                pageCount={1}
+                sorting={sorting}
+                onSortingChange={handleSortingChange}
+                pageIndex={0}
+                pageSize={LIST_LIMIT}
+                hidePagination
+                bodyHeight="100%"
+                onRowClick={handleRowClick}
+                onRowDoubleClick={handleRowDoubleClick}
+                onRowContextMenu={handleRowContextMenu}
+              />
+            </ContextMenuTrigger>
+            <ContextMenuContent>
+              {renderContextMenuItems(contextMenuItems)}
+            </ContextMenuContent>
+          </ContextMenu>
         </div>
         <VerticalResizer
           onResizeStart={handleResizeStart}
@@ -547,8 +557,6 @@ export function ImagePane({
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
-
-      <ContextMenuOverlay state={contextMenu.state} items={contextMenuItems} onClose={contextMenu.close} />
     </div>
   );
 }

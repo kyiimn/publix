@@ -39,7 +39,13 @@ import {
 import { usePlannerMedia } from '@/contexts/planner-media-context';
 import { fetchApi, ApiError, buildQueryString, getErrorMessage } from '@/lib/api';
 import { cn } from '@/lib/utils';
-import { useContextMenu, ContextMenuOverlay, type ContextMenuItem } from '@/components/editor/context-menu';
+import {
+  ContextMenu,
+  ContextMenuContent,
+  ContextMenuTrigger,
+  renderContextMenuItems,
+  type ContextMenuItemDescriptor,
+} from '@/components/editor/context-menu';
 import { addArticleToPlaceGun } from '@/components/editor/place-gun-helpers';
 
 const logger = createLogger('EditorArticlePane');
@@ -227,8 +233,6 @@ export function ArticlePane({
     setSelectedArticle(article);
   }, []);
 
-  const contextMenu = useContextMenu();
-
   const openEditor = React.useCallback(
     async (article: ArticleResponse): Promise<void> => {
       try {
@@ -277,14 +281,13 @@ export function ArticlePane({
   );
 
   const handleRowContextMenu = React.useCallback(
-    (article: ArticleResponse, event: React.MouseEvent): void => {
+    (article: ArticleResponse): void => {
       setSelectedArticle(article);
-      contextMenu.handleContextMenu(event);
     },
-    [contextMenu],
+    [],
   );
 
-  const contextMenuItems = React.useMemo<ContextMenuItem[]>((): ContextMenuItem[] => {
+  const contextMenuItems = React.useMemo<ContextMenuItemDescriptor[]>((): ContextMenuItemDescriptor[] => {
     if (!selectedArticle) {
       return [{ type: 'item', label: 'Place Gun에 추가', onSelect: (): void => { /* no-op */ }, disabled: true }];
     }
@@ -484,22 +487,29 @@ export function ArticlePane({
       )}
       <div ref={containerRef} className="flex flex-1 min-h-0 flex-col">
         <div style={{ height: `${listRatio * 100}%` }} className="min-h-0">
-          <DataTable
-            columns={articlePaneColumns}
-            data={data.items}
-            serverSide
-            total={data.total}
-            pageCount={1}
-            sorting={sorting}
-            onSortingChange={handleSortingChange}
-            pageIndex={0}
-            pageSize={LIST_LIMIT}
-            hidePagination
-            bodyHeight="100%"
-            onRowClick={handleRowClick}
-            onRowDoubleClick={handleRowDoubleClick}
-            onRowContextMenu={handleRowContextMenu}
-          />
+          <ContextMenu>
+            <ContextMenuTrigger className="block h-full">
+              <DataTable
+                columns={articlePaneColumns}
+                data={data.items}
+                serverSide
+                total={data.total}
+                pageCount={1}
+                sorting={sorting}
+                onSortingChange={handleSortingChange}
+                pageIndex={0}
+                pageSize={LIST_LIMIT}
+                hidePagination
+                bodyHeight="100%"
+                onRowClick={handleRowClick}
+                onRowDoubleClick={handleRowDoubleClick}
+                onRowContextMenu={handleRowContextMenu}
+              />
+            </ContextMenuTrigger>
+            <ContextMenuContent>
+              {renderContextMenuItems(contextMenuItems)}
+            </ContextMenuContent>
+          </ContextMenu>
         </div>
         <VerticalResizer
           onResizeStart={handleResizeStart}
@@ -563,8 +573,6 @@ export function ArticlePane({
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
-
-      <ContextMenuOverlay state={contextMenu.state} items={contextMenuItems} onClose={contextMenu.close} />
     </div>
   );
 }

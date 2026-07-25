@@ -41,7 +41,13 @@ import { fetchApi, fetchBlob, arrayBufferToBase64, ApiError, buildQueryString, g
 import { getMimeType } from '@/components/media';
 import { pxToMm } from '@/lib/utils';
 import { cn } from '@/lib/utils';
-import { useContextMenu, ContextMenuOverlay, type ContextMenuItem } from '@/components/editor/context-menu';
+import {
+  ContextMenu,
+  ContextMenuContent,
+  ContextMenuTrigger,
+  renderContextMenuItems,
+  type ContextMenuItemDescriptor,
+} from '@/components/editor/context-menu';
 import { addAdToPlaceGun } from '@/components/editor/place-gun-helpers';
 
 const logger = createLogger('EditorAdPane');
@@ -210,8 +216,6 @@ export function AdPane({
     setSelectedAd(ad);
   }, []);
 
-  const contextMenu = useContextMenu();
-
   const openEditor = React.useCallback(
     async (ad: AdResponse): Promise<void> => {
       try {
@@ -251,11 +255,10 @@ export function AdPane({
   );
 
   const handleRowContextMenu = React.useCallback(
-    (ad: AdResponse, event: React.MouseEvent): void => {
+    (ad: AdResponse): void => {
       setSelectedAd(ad);
-      contextMenu.handleContextMenu(event);
     },
-    [contextMenu],
+    [],
   );
 
   const handleContextMenuDelete = React.useCallback((ad: AdResponse): void => {
@@ -263,7 +266,7 @@ export function AdPane({
     setDeleteAlertOpen(true);
   }, []);
 
-  const contextMenuItems = React.useMemo<ContextMenuItem[]>((): ContextMenuItem[] => {
+  const contextMenuItems = React.useMemo<ContextMenuItemDescriptor[]>((): ContextMenuItemDescriptor[] => {
     if (!selectedAd) {
       return [{ type: 'item', label: 'Place Gun에 추가', onSelect: (): void => { /* no-op */ }, disabled: true }];
     }
@@ -458,22 +461,29 @@ export function AdPane({
       )}
       <div ref={containerRef} className="flex flex-1 min-h-0 flex-col">
         <div style={{ height: `${listRatio * 100}%` }} className="min-h-0">
-          <DataTable
-            columns={adPaneColumns}
-            data={data.items}
-            serverSide
-            total={data.total}
-            pageCount={1}
-            sorting={sorting}
-            onSortingChange={handleSortingChange}
-            pageIndex={0}
-            pageSize={LIST_LIMIT}
-            hidePagination
-            bodyHeight="100%"
-            onRowClick={handleRowClick}
-            onRowDoubleClick={handleRowDoubleClick}
-            onRowContextMenu={handleRowContextMenu}
-          />
+          <ContextMenu>
+            <ContextMenuTrigger className="block h-full">
+              <DataTable
+                columns={adPaneColumns}
+                data={data.items}
+                serverSide
+                total={data.total}
+                pageCount={1}
+                sorting={sorting}
+                onSortingChange={handleSortingChange}
+                pageIndex={0}
+                pageSize={LIST_LIMIT}
+                hidePagination
+                bodyHeight="100%"
+                onRowClick={handleRowClick}
+                onRowDoubleClick={handleRowDoubleClick}
+                onRowContextMenu={handleRowContextMenu}
+              />
+            </ContextMenuTrigger>
+            <ContextMenuContent>
+              {renderContextMenuItems(contextMenuItems)}
+            </ContextMenuContent>
+          </ContextMenu>
         </div>
         <VerticalResizer
           onResizeStart={handleResizeStart}
@@ -527,8 +537,6 @@ export function AdPane({
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
-
-      <ContextMenuOverlay state={contextMenu.state} items={contextMenuItems} onClose={contextMenu.close} />
     </div>
   );
 }
