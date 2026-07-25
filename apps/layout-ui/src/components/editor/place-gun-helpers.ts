@@ -31,7 +31,7 @@ export const addImageToPlaceGun = (image: ImageResponse): void => {
     content: {
       uid: image.uid,
       caption: image.description ?? '',
-      url: `/storage/image/${image.uid}?variant=work`,
+      url: `IMAGE/${image.uid}`,
     },
   });
 };
@@ -45,7 +45,7 @@ export const addAdToPlaceGun = (ad: AdResponse): void => {
     content: {
       uid: ad.uid,
       caption: ad.description ?? '',
-      url: `/storage/ad/${ad.uid}?variant=work`,
+      url: `AD/${ad.uid}`,
     },
   });
 };

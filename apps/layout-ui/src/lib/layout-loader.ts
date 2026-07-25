@@ -11,8 +11,8 @@
  * @module layout-loader
  */
 
-import { FontLoader, ColorRegistry } from 'layout-element';
-import type { Font, CMYKColorSet } from 'layout-element';
+import { FontLoader, ColorRegistry, LayoutImageElement } from 'layout-element';
+import type { Font, CMYKColorSet, URLLoader } from 'layout-element';
 import type { FontInfoListResponse, ColorInfoListResponse } from '@paper-gen/dto';
 import { fetchApi, fetchBlob, arrayBufferToBase64 } from '@/lib/api';
 
@@ -98,4 +98,22 @@ export const registerLayoutLoaders = (): void => {
     }
     return toColorSet(data.items);
   });
+
+  const imageUrlLoader: URLLoader = async (url: string): Promise<string | null | undefined> => {
+    if (url.startsWith('IMAGE/')) {
+      const uid = url.slice('IMAGE/'.length);
+      const buffer = await fetchBlob(`/storage/image/${uid}?variant=work`);
+      const blob = new Blob([buffer]);
+      return URL.createObjectURL(blob);
+    }
+    if (url.startsWith('AD/')) {
+      const uid = url.slice('AD/'.length);
+      const buffer = await fetchBlob(`/storage/ad/${uid}?variant=work`);
+      const blob = new Blob([buffer]);
+      return URL.createObjectURL(blob);
+    }
+    return url;
+  };
+
+  LayoutImageElement.urlLoader = imageUrlLoader;
 };
