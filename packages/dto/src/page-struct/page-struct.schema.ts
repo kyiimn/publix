@@ -1,12 +1,39 @@
 import { z } from "zod";
 
 /**
+ * 글자 스타일 Zod 스키마.
+ * layout-element의 TextStyle 타입과 동일한 구조를 가지며,
+ * 모든 필드가 선택적이다.
+ */
+export const textStyleSchema = z.object({
+  color: z.string().optional(),
+  fontFamily: z.string().optional(),
+  fontWeight: z.number().optional(),
+  fontStyle: z.enum(["normal", "italic"]).optional(),
+  fontSize: z.number().positive().optional(),
+  letterSpacing: z.number().optional(),
+  widthRatio: z.number().positive().optional(),
+  spaceRatio: z.number().positive().optional(),
+});
+
+/**
+ * 문단 스타일 Zod 스키마.
+ * layout-element의 ParagraphStyle 타입과 동일한 구조를 가지며,
+ * 모든 필드가 선택적이다.
+ */
+export const paragraphStyleSchema = z.object({
+  lineGap: z.number().positive().optional(),
+  verticalAlign: z.enum(["top", "center", "bottom"]).optional(),
+  textAlign: z.enum(["left", "right", "center", "justify"]).optional(),
+});
+
+/**
  * 페이지 구조의 구조적 데이터를 정의하는 Zod 스키마.
  * 이 스키마는 `data` JSONB 필드 내부에 저장되는 객체의 형태를 검증한다.
  *
  * @example
  * // 유효한 데이터
- * { paddingTop: 10, paddingBottom: 10, paddingLeft: 10, paddingRight: 10, height: 545, width: 391, columns: [381], gap: 5 }
+ * { paddingTop: 10, paddingBottom: 10, paddingLeft: 10, paddingRight: 10, height: 545, width: 391, columns: [381], gap: 5, textStyle: { fontFamily: "명조", fontSize: 4 }, paragraphStyle: { lineGap: 1.5, textAlign: "justify" } }
  */
 export const pageStructDataSchema = z.object({
   paddingTop: z.number().int().min(0),
@@ -17,6 +44,8 @@ export const pageStructDataSchema = z.object({
   width: z.number().int().positive(),
   columns: z.array(z.number()).min(1).default([1]),
   gap: z.number().min(0).default(0),
+  textStyle: textStyleSchema.optional().default({}),
+  paragraphStyle: paragraphStyleSchema.optional().default({}),
 });
 
 /**
