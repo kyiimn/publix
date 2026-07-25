@@ -27,6 +27,7 @@ import {
 } from '@/components/editor/text-style-dialog';
 import { EditorSidebarPanel } from '@/components/editor/editor-sidebar-panel';
 import { ZoomBar, type ZoomMode, ZOOM_SLIDER_MIN, ZOOM_SLIDER_MAX, ZOOM_SLIDER_STEP } from '@/components/editor/zoom-bar';
+import { PlaceGunPanel } from '@/components/editor/place-gun-panel';
 import { EditorToolbar, type ActivePopover } from '@/components/editor/editor-toolbar';
 import { EditorModeToolbar, type ToolbarMode } from '@/components/editor/editor-mode-toolbar';
 import { BoxStylePopover, type PartialBoxStyle } from '@/components/editor/box-style-popover';
@@ -1042,6 +1043,8 @@ export function LayoutEditor({
             autoFitScale={autoFitScale}
             widthFitScale={widthFitScale}
           />
+
+          {!isViewer && <PlaceGunPanel />}
         </div>
 
         {!isViewer && (
