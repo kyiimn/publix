@@ -395,6 +395,19 @@ export function LayoutEditor({
   }, [resourcesReady]);
 
   /**
+   * `initialDocumentData` prop이 변경되면 LayoutDocumentElement의 data를
+   * 업데이트하여 외부 상태 변경이 즉시 반영되도록 한다.
+   */
+  React.useEffect(() => {
+    if (!resourcesReady) return;
+    const element = layoutDocRef.current;
+    if (!element) return;
+    const applied = applyRoleToDocumentData(initialDocumentData, role);
+    element.data = applied;
+    setDocumentData(applied);
+  }, [initialDocumentData, resourcesReady, role]);
+
+  /**
    * EditManager 이벤트로부터 LayoutDocumentElement의 현재 data를 읽어와
    * React state(documentData)를 동기화한다.
    * 편집 중 발생하는 모든 변경(텍스트 수정, 레이아웃 이동/리사이즈, 요소 추가/제거)을
@@ -513,7 +526,7 @@ export function LayoutEditor({
     if (!e.ctrlKey && !e.metaKey) return;
     e.preventDefault();
     const delta = e.deltaY > 0 ? -ZOOM_SLIDER_STEP : ZOOM_SLIDER_STEP;
-    setCustomZoom((prev) => Math.max(ZOOM_SLIDER_MIN, Math.min(ZOOM_SLIDER_MAX, prev + delta)));
+    setCustomZoom(Math.max(ZOOM_SLIDER_MIN, Math.min(ZOOM_SLIDER_MAX, displayZoomPercentRef.current + delta)));
     setZoomMode('custom');
   }, []);
 
@@ -689,6 +702,7 @@ export function LayoutEditor({
   React.useEffect(() => {
     const colorRegistry = ColorRegistry.getInstance();
     const fontLoader = FontLoader.getInstance();
+    if (resourcesReady) return;
     void (async () => {
       try {
         await colorRegistry.init();
@@ -762,6 +776,13 @@ export function LayoutEditor({
     if (zoomMode === 'width') return Math.round(widthFitScale * 100);
     return customZoom;
   }, [zoomMode, autoFitScale, widthFitScale, customZoom]);
+
+  /**
+   * 네이티브 wheel 이벤트 핸들러에서 최신 표시 배율을 참조하기 위한 ref.
+   * 이벤트 리스너 재등록 없이 항상 최신 상태를 읽기 위한 패턴이다.
+   */
+  const displayZoomPercentRef = React.useRef(displayZoomPercent);
+  displayZoomPercentRef.current = displayZoomPercent;
 
   const handleDocumentSettingConfirm = React.useCallback(
     (column: ColumnSetting, text: TextStyleSetting, paragraph: ParagraphStyleSetting): void => {
