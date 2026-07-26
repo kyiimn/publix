@@ -9,6 +9,7 @@ import type { BoxPosition, BoxBorderStyle } from 'layout-element/react';
 import { TextStylePopover } from '@/components/editor/text-style-popover';
 import { ColumnSettingPopover } from '@/components/editor/column-setting-popover';
 import { BoxStylePopover, type PartialBoxStyle } from '@/components/editor/box-style-popover';
+import { ImageStylePopover, type PartialImageStyle } from '@/components/editor/image-style-popover';
 import type { ColumnSetting } from '@/components/editor/column-setting-dialog';
 import type { TextStyle, ParagraphStyle } from 'layout-element/react';
 
@@ -16,7 +17,7 @@ import type { TextStyle, ParagraphStyle } from 'layout-element/react';
  * 편집기 상단 툴바에서 관리하는 팝오버 활성 상태.
  * @readonly
  */
-export type ActivePopover = 'text-style' | 'column-setting' | 'box-style' | null;
+export type ActivePopover = 'text-style' | 'column-setting' | 'box-style' | 'image-style' | null;
 
 type EditorToolbarProps = {
   /** 박스 position 전환 탭의 현재 값. 선택 없으면 `null`. */
@@ -47,6 +48,12 @@ type EditorToolbarProps = {
   onParagraphStyleChange: (partial: Partial<ParagraphStyle>) => void;
   /** 단락 박스 수 — 0이면 텍스트/단락 팝오버 비활성화. */
   paragraphBoxCount: number;
+  /** 이미지 스타일 팝오버에 전달할 부분 스타일. */
+  imageStyle: PartialImageStyle | undefined;
+  /** 이미지 스타일 변경 콜백. */
+  onImageStyleChange: (partial: PartialImageStyle) => void;
+  /** 이미지 박스 수 — 0이면 이미지 팝오버 비활성화. */
+  imageBoxCount: number;
   /**
    * 선택 대상의 고유 키. 팝오버 내부의 숫자 입력 필드가
    * 부모 재렌더링에 의해 덮어써지지 않도록 동기화 기준으로 사용된다.
@@ -113,6 +120,9 @@ export function EditorToolbar({
   paragraphStyle,
   onParagraphStyleChange,
   paragraphBoxCount,
+  imageStyle,
+  onImageStyleChange,
+  imageBoxCount,
   selectionKey,
   activePopover,
   onActivePopoverChange,
@@ -200,6 +210,16 @@ export function EditorToolbar({
         selectionKey={selectionKey}
         onOpenChange={(nextOpen): void => {
           onActivePopoverChange(nextOpen ? 'text-style' : null);
+        }}
+      />
+      <ImageStylePopover
+        imageStyle={imageStyle}
+        onImageStyleChange={onImageStyleChange}
+        imageBoxCount={imageBoxCount}
+        open={activePopover === 'image-style'}
+        selectionKey={selectionKey}
+        onOpenChange={(nextOpen): void => {
+          onActivePopoverChange(nextOpen ? 'image-style' : null);
         }}
       />
       <Separator orientation="vertical" />

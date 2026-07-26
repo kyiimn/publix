@@ -13,10 +13,11 @@ import {
 import { LayoutDocument, LayoutProvider, genUUID, EditManager } from 'layout-element/react';
 import { LayoutDocumentElement } from 'layout-element';
 import type { LayoutParagraphElement } from 'layout-element';
+import type { LayoutImageElement } from 'layout-element';
 import type { DocumentData, InheritStyle } from 'layout-element/react';
 import type { BoxData, BoxRole, BoxBorderStyle, BoxPosition } from 'layout-element/react';
 import type { InsertMode, EditManagerEvent, LayoutBoxElement, LayoutEditModeInput, EditModeState } from 'layout-element/react';
-import type { TextStyle, ParagraphStyle } from 'layout-element/react';
+import type { TextStyle, ParagraphStyle, ImageObjectFit } from 'layout-element/react';
 import { ColorRegistry, FontLoader } from 'layout-element';
 import { DocumentSettingDialog } from '@/components/editor/document-setting-dialog';
 import { DEFAULT_COLUMN_SETTING, type ColumnSetting } from '@/components/editor/column-setting-dialog';
@@ -31,6 +32,8 @@ import { PlaceGunPanel } from '@/components/editor/place-gun-panel';
 import { EditorToolbar, type ActivePopover } from '@/components/editor/editor-toolbar';
 import { EditorModeToolbar, type ToolbarMode } from '@/components/editor/editor-mode-toolbar';
 import { BoxStylePopover, type PartialBoxStyle } from '@/components/editor/box-style-popover';
+import { ImageStylePopover, type PartialImageStyle, type OverlapPadding, type ImageStyle } from '@/components/editor/image-style-popover';
+import { normalizeOverlapPadding } from '@/components/editor/image-style-popover';
 import { Loader2 } from 'lucide-react';
 
 const INITIAL_CONTAINER_SIZE = { width: 0, height: 0 };
@@ -457,6 +460,8 @@ export function LayoutEditor({
    */
   const [selectionBoxStyle, setSelectionBoxStyle] = React.useState<PartialBoxStyle | undefined>(undefined);
 
+  const [selectionImageStyle, setSelectionImageStyle] = React.useState<PartialImageStyle | undefined>(undefined);
+
   const [activePopover, setActivePopover] = React.useState<ActivePopover>(null);
 
   const initialDataRef = React.useRef({ initialDocumentData, role });
@@ -694,6 +699,64 @@ export function LayoutEditor({
     [],
   );
 
+  const recomputeSelectionImageStyle = React.useCallback(
+    (layouts: readonly LayoutBoxElement[]): void => {
+      const imageBoxes = layouts.filter((l) => l.contentType === 'image');
+      if (imageBoxes.length < 1) {
+        setSelectionImageStyle(undefined);
+        return;
+      }
+      const imageElements = imageBoxes
+        .map((b) => b.items[0])
+        .filter((item): item is LayoutImageElement => item != null && item.type === 'image');
+      if (imageElements.length < 1) {
+        setSelectionImageStyle(undefined);
+        return;
+      }
+      const first = imageElements[0]!;
+      const firstBox = imageBoxes[0]!;
+      const firstOverlapPadding = first.overlapPadding;
+      const firstNormPadding = normalizeOverlapPadding(firstOverlapPadding);
+      const isObjectFitNone = first.objectFit === 'none';
+      const next: PartialImageStyle = {
+        objectFit: first.objectFit,
+        x: isObjectFitNone ? (first.x ?? 0) : first.x,
+        y: isObjectFitNone ? (first.y ?? 0) : first.y,
+        width: isObjectFitNone ? (first.width ?? firstBox.absWidth) : first.width,
+        height: isObjectFitNone ? (first.height ?? firstBox.absHeight) : first.height,
+        overlapPadding: firstNormPadding,
+      };
+
+      for (let i = 1; i < imageElements.length; i++) {
+        const el = imageElements[i]!;
+        const box = imageBoxes[i]!;
+        const elIsNone = el.objectFit === 'none';
+        if (next.objectFit !== el.objectFit) delete next.objectFit;
+        const elX = elIsNone ? (el.x ?? 0) : el.x;
+        const elY = elIsNone ? (el.y ?? 0) : el.y;
+        const elW = elIsNone ? (el.width ?? box.absWidth) : el.width;
+        const elH = elIsNone ? (el.height ?? box.absHeight) : el.height;
+        if (next.x !== elX) delete next.x;
+        if (next.y !== elY) delete next.y;
+        if (next.width !== elW) delete next.width;
+        if (next.height !== elH) delete next.height;
+        const elNormPadding = normalizeOverlapPadding(el.overlapPadding);
+        if (next.overlapPadding != null) {
+          const cur = next.overlapPadding;
+          const allSidesMatch = cur.top === elNormPadding.top
+            && cur.right === elNormPadding.right
+            && cur.bottom === elNormPadding.bottom
+            && cur.left === elNormPadding.left;
+          if (!allSidesMatch) {
+            delete next.overlapPadding;
+          }
+        }
+      }
+      setSelectionImageStyle(next);
+    },
+    [],
+  );
+
   React.useEffect(() => {
     const manager = editManager.current;
     const handleLayoutSelectionChange = (event: EditManagerEvent): void => {
@@ -720,15 +783,17 @@ export function LayoutEditor({
 
       if (layouts.length < 1) {
         setSelectionBoxStyle(undefined);
+        setSelectionImageStyle(undefined);
       } else {
         recomputeSelectionBoxStyle(layouts);
+        recomputeSelectionImageStyle(layouts);
       }
     };
     manager.addEventListener('layoutSelectionChange', handleLayoutSelectionChange);
     return () => {
       manager.removeEventListener('layoutSelectionChange', handleLayoutSelectionChange);
     };
-  }, [recomputeSelectionBoxStyle]);
+  }, [recomputeSelectionBoxStyle, recomputeSelectionImageStyle]);
 
   React.useEffect(() => {
     const manager = editManager.current;
@@ -962,6 +1027,47 @@ export function LayoutEditor({
     [selectedLayouts, syncDocumentDataFromElement, recomputeSelectionBoxStyle],
   );
 
+  const handlePopoverImageStyleChange = React.useCallback(
+    (partial: PartialImageStyle): void => {
+      const imageBoxes = selectedLayouts.filter((l) => l.contentType === 'image');
+      if (imageBoxes.length < 1) return;
+      const imageElements = imageBoxes
+        .map((b) => b.items[0])
+        .filter((item): item is LayoutImageElement => item != null && item.type === 'image');
+      const pKeys = Object.keys(partial) as (keyof PartialImageStyle)[];
+      for (let i = 0; i < imageElements.length; i++) {
+        const el = imageElements[i]!;
+        const box = imageBoxes[i]!;
+        for (let j = 0; j < pKeys.length; j++) {
+          const key = pKeys[j]!;
+          const value = partial[key];
+          if (value === undefined) continue;
+          switch (key) {
+            case 'objectFit': {
+              el.objectFit = value as ImageObjectFit;
+              if (value === 'none') {
+                if (el.x === undefined) el.x = 0;
+                if (el.y === undefined) el.y = 0;
+                if (el.width === undefined) el.width = box.absWidth;
+                if (el.height === undefined) el.height = box.absHeight;
+              }
+              break;
+            }
+            case 'x': el.x = value as number; break;
+            case 'y': el.y = value as number; break;
+            case 'width': el.width = value as number; break;
+            case 'height': el.height = value as number; break;
+            case 'overlapPadding': el.overlapPadding = value as OverlapPadding; break;
+            default: break;
+          }
+        }
+      }
+      syncDocumentDataFromElement();
+      recomputeSelectionImageStyle(selectedLayouts);
+    },
+    [selectedLayouts, syncDocumentDataFromElement, recomputeSelectionImageStyle],
+  );
+
   const handleSidebarToggle = React.useCallback((): void => {
     setSidebarOpen((prev) => !prev);
   }, []);
@@ -998,6 +1104,9 @@ export function LayoutEditor({
           paragraphStyle={selectionParagraphStyle}
           onParagraphStyleChange={handlePopoverParagraphStyleChange}
           paragraphBoxCount={selectedLayouts.filter((l) => l.contentType === 'paragraph').length}
+          imageStyle={selectionImageStyle}
+          onImageStyleChange={handlePopoverImageStyleChange}
+          imageBoxCount={selectedLayouts.filter((l) => l.contentType === 'image').length}
           selectionKey={buildSelectionKey(selectedLayouts)}
           activePopover={activePopover}
           onActivePopoverChange={setActivePopover}
