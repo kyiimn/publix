@@ -4,7 +4,7 @@ import { HttpError } from "@/lib/http-error";
 import { throwPrismaAsHttpError } from "@/lib/db-error";
 import { DEFAULT_LIMIT } from "@paper-gen/dto";
 import type { CreateAdRequest, UpdateAdRequest, AdListQuery } from "@paper-gen/dto";
-import { storage } from "@/modules/storage";
+import { storage, buildStorageDir } from "@/modules/storage";
 import { renderMaskedPng } from "@paper-gen/imaging";
 import { exec } from "node:child_process";
 import { promisify } from "node:util";
@@ -183,11 +183,8 @@ export class AdService {
       });
 
       if (file) {
-        const d = ad.createdAt;
-        const pad = (n: number) => String(n).padStart(2, "0");
-        const datePart = `${d.getFullYear()}/${pad(d.getMonth() + 1)}/${pad(d.getDate())}`;
         const ver = 1;
-        const baseDir = `image/${companyUid}/${datePart}`;
+        const baseDir = buildStorageDir("ad", companyUid, ad.createdAt);
 
         const originalPath = `${baseDir}/${ad.uid}.${ver}.${extension}`;
         await storage.writeRaw(originalPath, file.buffer);
@@ -317,10 +314,7 @@ export class AdService {
       throw new HttpError(404, "Ad not found", "NOT_FOUND");
     }
 
-    const d = existing.createdAt;
-    const pad = (n: number) => String(n).padStart(2, "0");
-    const datePart = `${d.getFullYear()}/${pad(d.getMonth() + 1)}/${pad(d.getDate())}`;
-    const baseDir = `image/${companyUid}/${datePart}`;
+    const baseDir = buildStorageDir("ad", companyUid, existing.createdAt);
     const ver = existing.version;
     const ext = existing.extension;
 
