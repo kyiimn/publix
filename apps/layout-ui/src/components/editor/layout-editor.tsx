@@ -1097,6 +1097,7 @@ export function LayoutEditor({
           boxStyle={selectionBoxStyle}
           onBoxStyleChange={handlePopoverBoxStyleChange}
           boxContentType={selectedLayouts.length === 1 ? selectedLayouts[0]!.contentType : null}
+          editorRole={role}
           columnSetting={selectionColumnSetting}
           onColumnSettingChange={handlePopoverColumnSettingChange}
           editableWidth={selectionEditableWidth}
