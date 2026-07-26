@@ -4,7 +4,7 @@ import { HttpError } from "@/lib/http-error";
 import { throwPrismaAsHttpError } from "@/lib/db-error";
 import { DEFAULT_LIMIT } from "@paper-gen/dto";
 import type { CreateFontInfoRequest, UpdateFontInfoRequest, FontInfoListQuery } from "@paper-gen/dto";
-import { storage, getExtension } from "@/modules/storage";
+import { storage, getExtension, buildStoragePath } from "@/modules/storage";
 
 const logger = createLogger("FontInfoService");
 
@@ -168,7 +168,7 @@ export class FontInfoService {
     uid: string,
   ): Promise<{ buffer: Buffer; mimeType: string; fileName: string }> => {
     const fontInfo = await this.getByUid(companyUid, uid);
-    const relativePath = `font/${companyUid}/${uid}.${fontInfo.extension}`;
+    const relativePath = buildStoragePath("font", companyUid, uid, fontInfo.extension);
     const buffer = await storage.read(relativePath);
 
     const mimeMap: Record<string, string> = {
@@ -188,7 +188,7 @@ export class FontInfoService {
    */
   delete = async (companyUid: string, uid: string): Promise<void> => {
     const existing = await this.getByUid(companyUid, uid);
-    await storage.delete(`font/${companyUid}/${uid}.${existing.extension}`);
+    await storage.delete(buildStoragePath("font", companyUid, uid, existing.extension));
     await prisma.fontInfo.delete({ where: { uid } });
     logger.log("FontInfo deleted", { uid });
   };
