@@ -1096,6 +1096,7 @@ export function LayoutEditor({
           onDeleteClick={() => setDeleteConfirmOpen(true)}
           boxStyle={selectionBoxStyle}
           onBoxStyleChange={handlePopoverBoxStyleChange}
+          boxContentType={selectedLayouts.length === 1 ? selectedLayouts[0]!.contentType : null}
           columnSetting={selectionColumnSetting}
           onColumnSettingChange={handlePopoverColumnSettingChange}
           editableWidth={selectionEditableWidth}

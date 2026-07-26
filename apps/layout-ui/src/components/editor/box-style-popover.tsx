@@ -61,17 +61,41 @@ export type PartialBoxStyle = {
 
 type ColorOption = { name: string; cyan: number; magenta: number; yellow: number; black: number };
 
-const BOX_ROLE_OPTIONS: ReadonlyArray<{ value: BoxRole; label: string }> = [
-  { value: 'none', label: '없음' },
-  { value: 'group-article', label: '기사 그룹' },
-  { value: 'group-image', label: '이미지 그룹' },
-  { value: 'title', label: '제목' },
-  { value: 'body', label: '본문' },
-  { value: 'image', label: '이미지' },
-  { value: 'caption', label: '캡션' },
-  //{ value: 'header', label: '면머리' },
-  //  { value: 'ad', label: '광고' },
-];
+/**
+ * contentType에 따라 선택 가능한 BoxRole을 필터링한다.
+ *
+ * - `null` (빈 박스): group-article, group-image
+ * - `'image'`: image, ad
+ * - `'paragraph'`: title, body, caption
+ *
+ * @param contentType - 박스의 content 타입
+ * @returns 필터링된 BoxRole 옵션 배열
+ */
+const getRoleOptions = (contentType: 'image' | 'paragraph' | null | undefined): ReadonlyArray<{ value: BoxRole; label: string }> => {
+  if (contentType === 'image') {
+    return ROLE_OPTIONS_BY_CONTENT_TYPE.image;
+  }
+  if (contentType === 'paragraph') {
+    return ROLE_OPTIONS_BY_CONTENT_TYPE.paragraph;
+  }
+  return ROLE_OPTIONS_BY_CONTENT_TYPE.box;
+};
+
+const ROLE_OPTIONS_BY_CONTENT_TYPE = {
+  image: [
+    { value: 'image', label: '이미지' },
+    { value: 'ad', label: '광고' },
+  ] as const satisfies ReadonlyArray<{ value: BoxRole; label: string }>,
+  paragraph: [
+    { value: 'title', label: '제목' },
+    { value: 'body', label: '본문' },
+    { value: 'caption', label: '캡션' },
+  ] as const satisfies ReadonlyArray<{ value: BoxRole; label: string }>,
+  box: [
+    { value: 'group-article', label: '기사 그룹' },
+    { value: 'group-image', label: '이미지 그룹' },
+  ] as const satisfies ReadonlyArray<{ value: BoxRole; label: string }>,
+};
 
 const BOX_BORDER_STYLE_OPTIONS: ReadonlyArray<{ value: BoxBorderStyle; label: string }> = [
   { value: 'solid', label: '실선' },
@@ -147,6 +171,11 @@ export type BoxStylePopoverProps = {
    * 확인 버튼은 없다.
    */
   onBoxStyleChange: (style: PartialBoxStyle) => void;
+  /**
+   * 선택된 박스의 content 타입. `null`이면 빈 박스(이미지/단락 포함하지 않음).
+   * role 선택 옵션을 contentType에 따라 필터링한다.
+   */
+  contentType: 'image' | 'paragraph' | null | undefined;
   /**
    * 현재 선택된 박스 개수. 1개일 때 "선택안함" 옵션을 숨긴다(단일 선택에서는
    * 값을 지우는 것보다 명시적 선택이 자연스럽기 때문).
@@ -234,6 +263,7 @@ const extractBoxTypingState = (prop: PartialBoxStyle | undefined): BoxTypingStat
 export function BoxStylePopover({
   boxStyle: boxStyleProp,
   onBoxStyleChange,
+  contentType,
   boxCount,
   open,
   onOpenChange,
@@ -548,13 +578,13 @@ const handleChange = React.useCallback(
               <SelectTrigger className="flex-1" onMouseDown={preventFocus}>
                 <SelectValue>
                   {boxStyleProp?.role != null
-                    ? (BOX_ROLE_OPTIONS.find((o) => o.value === boxStyleProp.role)?.label ?? '없음')
+                    ? (getRoleOptions(contentType).find((o) => o.value === boxStyleProp.role)?.label ?? '없음')
                     : '선택안함'}
                 </SelectValue>
               </SelectTrigger>
               <SelectContent>
                 {showNullOption && <SelectItem value={NULL_VALUE}>선택안함</SelectItem>}
-                {BOX_ROLE_OPTIONS.map((option) => (
+                {getRoleOptions(contentType).map((option) => (
                   <SelectItem key={option.value} value={option.value}>
                     {option.label}
                   </SelectItem>

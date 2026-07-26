@@ -32,6 +32,8 @@ type EditorToolbarProps = {
   boxStyle: PartialBoxStyle | undefined;
   /** 박스 스타일 변경 콜백. */
   onBoxStyleChange: (partial: PartialBoxStyle) => void;
+  /** 선택된 박스의 content 타입. role 필터링에 사용. */
+  boxContentType: 'image' | 'paragraph' | null | undefined;
   /** 단 설정 팝오버에 전달할 단 설정. */
   columnSetting: ColumnSetting | undefined;
   /** 단 설정 변경 콜백. */
@@ -112,6 +114,7 @@ export function EditorToolbar({
   onDeleteClick,
   boxStyle,
   onBoxStyleChange,
+  boxContentType,
   columnSetting,
   onColumnSettingChange,
   editableWidth,
@@ -183,6 +186,7 @@ export function EditorToolbar({
       <BoxStylePopover
         boxStyle={boxStyle}
         onBoxStyleChange={onBoxStyleChange}
+        contentType={boxContentType}
         boxCount={selectedLayoutCount}
         open={activePopover === 'box-style'}
         selectionKey={selectionKey}
