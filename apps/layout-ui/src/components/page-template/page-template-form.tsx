@@ -1,8 +1,12 @@
 import * as React from 'react';
 import { z } from 'zod';
-import type { PageTemplateResponse, PageStructListResponse } from '@paper-gen/dto';
+import type {
+  PageTemplateResponse,
+  PageStructListResponse,
+  PageHeaderListResponse,
+} from '@paper-gen/dto';
 import { usePlannerMedia } from '@/contexts/planner-media-context';
-import { fetchApi, fetchBlob, ApiError } from '@/lib/api';
+import { fetchApi, fetchBlob, ApiError, buildQueryString } from '@/lib/api';
 import { Button } from '@/components/ui/button';
 import {
   Select,
@@ -26,11 +30,13 @@ import {
 } from '@/components/ui/alert-dialog';
 import { LayoutEditor } from '@/components/editor/layout-editor';
 import { DEFAULT_TEXT_STYLE_SETTING, DEFAULT_PARAGRAPH_STYLE_SETTING } from '@/components/editor/text-style';
-import type { DocumentData } from 'layout-element/react';
+import { genUUID } from 'layout-element/react';
+import type { DocumentData, BoxData } from 'layout-element/react';
 
 const pageTemplateFormSchema = z.object({
   mediaUid: z.string().uuid('매체를 선택하세요'),
   pageStructUid: z.string().uuid('지면구조를 선택하세요'),
+  pageHeaderUid: z.string().uuid('면머리를 선택하세요'),
   title: z.string().min(1, '이름을 입력하세요').max(128, '이름은 128자 이하여야 합니다'),
   description: z.string().max(4096, '설명은 4096자 이하여야 합니다').optional(),
 });
@@ -59,8 +65,11 @@ export function PageTemplateForm({
 
   const [formMediaUid, setFormMediaUid] = React.useState('');
   const [formPageStructUid, setFormPageStructUid] = React.useState('');
+  const [formPageHeaderUid, setFormPageHeaderUid] = React.useState('');
   const [formTitle, setFormTitle] = React.useState(INITIAL_TITLE);
   const [formDescription, setFormDescription] = React.useState(INITIAL_DESCRIPTION);
+
+  const [pageHeaders, setPageHeaders] = React.useState<PageHeaderListResponse['items']>([]);
 
   const [formError, setFormError] = React.useState<string | null>(null);
   const [fieldErrors, setFieldErrors] = React.useState<Record<string, string[]>>({});
@@ -86,6 +95,7 @@ export function PageTemplateForm({
       setFormMediaUid(currentMediaUid);
       const firstPageStruct = pageStructs.find((ps) => ps.mediaUid === currentMediaUid);
       setFormPageStructUid(firstPageStruct?.uid ?? '');
+      setFormPageHeaderUid('');
       setFormTitle(INITIAL_TITLE);
       setFormDescription(INITIAL_DESCRIPTION);
       documentDataRef.current = null;
@@ -108,6 +118,7 @@ export function PageTemplateForm({
         if (cancelled || !result) return;
         setFormMediaUid(result.mediaUid);
         setFormPageStructUid(result.pageStructUid ?? '');
+        setFormPageHeaderUid(result.pageHeaderUid ?? '');
         setFormTitle(result.title);
         setFormDescription(result.description ?? '');
 
@@ -134,19 +145,50 @@ export function PageTemplateForm({
     return () => { cancelled = true; };
   }, [selectedUid, mediaUid]);
 
+  React.useEffect(() => {
+    if (!formMediaUid) {
+      setPageHeaders([]);
+      return;
+    }
+    let cancelled = false;
+    void (async () => {
+      try {
+        const qs = buildQueryString({ mediaUid: formMediaUid });
+        const result = await fetchApi<PageHeaderListResponse>(`/planner/page-header${qs}`);
+        if (!cancelled && result) {
+          setPageHeaders(result.items);
+        }
+      } catch {
+        if (!cancelled) setPageHeaders([]);
+      }
+    })();
+    return () => { cancelled = true; };
+  }, [formMediaUid]);
+
   const selectedPageStruct = React.useMemo(() => {
     return pageStructs.find((ps) => ps.uid === formPageStructUid) ?? null;
   }, [pageStructs, formPageStructUid]);
 
   /**
-   * 지면구조가 변경되면 새 템플릿 추가 모드에서 initialDocumentData를 초기화한다.
+   * 지면구조가 변경되면 새 템플릿 추가 모드에서 initialDocumentData를 갱신한다.
+   * 지면구조 uid가 변경된 경우에만 기존 편집 내용을 버리고 완전히 새로 생성한다.
+   * 객체 참조만 바뀐 경우(pageStructs 리프레시 등)에는 기존 편집 내용을 보존한다.
    * 기존 템플릿 편집 모드에서는 서버에서 불러온 데이터를 그대로 사용한다.
    */
+  const prevPageStructUidRef = React.useRef(formPageStructUid);
   React.useEffect(() => {
     if (selectedUid !== null) return;
     if (!selectedPageStruct) {
       documentDataRef.current = null;
       setInitialDocumentData(null);
+      return;
+    }
+    if (prevPageStructUidRef.current !== formPageStructUid) {
+      prevPageStructUidRef.current = formPageStructUid;
+      documentDataRef.current = null;
+    }
+    if (documentDataRef.current) {
+      setInitialDocumentData(documentDataRef.current);
       return;
     }
     const data: DocumentData = {
@@ -164,7 +206,56 @@ export function PageTemplateForm({
     };
     documentDataRef.current = data;
     setInitialDocumentData(data);
-  }, [selectedPageStruct, selectedUid]);
+  }, [selectedPageStruct, formPageStructUid, selectedUid]);
+
+  /**
+   * 면머리가 선택되면 해당 면머리 파일을 불러와 템플릿에 반영한다.
+   * 면머리 documentData의 children 중 role이 'header'인 항목을 추출하고,
+   * 템플릿 documentData의 children에서 기존 role==='header' 항목을 제거한 뒤
+   * 추출한 header를 새 id로 붙여넣어 Editor에 적용한다.
+   *
+   * @example
+   * // 면머리 선택 → 헤더 박스 로딩 → 템플릿 children 교체
+   * // 기존: [headerBox, articleBox, ...] → [articleBox, ...]
+   * // 교체 후: [articleBox, ..., newHeaderBox]
+   */
+  React.useEffect(() => {
+    if (!formPageHeaderUid) return;
+    let cancelled = false;
+    void (async () => {
+      try {
+        const storedData = await fetchBlob(`/storage/header/${formPageHeaderUid}`);
+        if (cancelled) return;
+        const parsed = JSON.parse(new TextDecoder().decode(storedData)) as DocumentData;
+        const headerBoxes = (parsed.children ?? []).filter(
+          (child): child is BoxData => child.type === 'box' && child.role === 'header',
+        );
+        if (headerBoxes.length === 0) return;
+
+        const current = documentDataRef.current;
+        if (!current) return;
+
+        const remainingChildren = (current.children ?? []).filter(
+          (child) => !(child.type === 'box' && child.role === 'header'),
+        );
+        const newHeaderBoxes: BoxData[] = headerBoxes.map((box) => ({
+          ...box,
+          id: genUUID(),
+        }));
+        const merged: DocumentData = {
+          ...current,
+          children: [...remainingChildren, ...newHeaderBoxes],
+        };
+        documentDataRef.current = merged;
+        setInitialDocumentData(merged);
+      } catch {
+        if (!cancelled) {
+          setFormError('면머리 파일을 불러올 수 없습니다.');
+        }
+      }
+    })();
+    return () => { cancelled = true; };
+  }, [formPageHeaderUid]);
 
   /**
    * LayoutEditor에서 문서 데이터가 변경될 때 호출되는 콜백.
@@ -187,6 +278,7 @@ export function PageTemplateForm({
       const payload: PageTemplateFormData = {
         mediaUid: formMediaUid,
         pageStructUid: formPageStructUid,
+        pageHeaderUid: formPageHeaderUid,
         title: formTitle,
         ...(formDescription !== '' ? { description: formDescription } : {}),
       };
@@ -205,6 +297,7 @@ export function PageTemplateForm({
             method: 'PATCH',
             body: JSON.stringify({
               pageStructUid: result.data.pageStructUid,
+              pageHeaderUid: result.data.pageHeaderUid,
               title: result.data.title,
               ...(result.data.description !== undefined && result.data.description !== ''
                 ? { description: result.data.description }
@@ -233,7 +326,7 @@ export function PageTemplateForm({
         setSubmitting(false);
       }
     },
-    [formMediaUid, formPageStructUid, formTitle, formDescription, selectedUid, onSaved, onCancel],
+    [formMediaUid, formPageStructUid, formPageHeaderUid, formTitle, formDescription, selectedUid, onSaved, onCancel],
   );
 
   const handleDelete = React.useCallback(async (): Promise<void> => {
@@ -298,6 +391,7 @@ export function PageTemplateForm({
                   setFormMediaUid(newMediaUid);
                   const firstPageStruct = pageStructs.find((ps) => ps.mediaUid === newMediaUid);
                   setFormPageStructUid(firstPageStruct?.uid ?? '');
+                  setFormPageHeaderUid('');
                 }}
                 disabled={selectedUid !== null}
               >
@@ -349,6 +443,35 @@ export function PageTemplateForm({
               </Select>
               {fieldErrors.pageStructUid && (
                 <p className="text-sm text-destructive">{fieldErrors.pageStructUid.join(', ')}</p>
+              )}
+            </div>
+
+            <div className="grid gap-2">
+              <Label htmlFor="pageHeaderUid">
+                면머리 <span className="text-destructive">*</span>
+              </Label>
+              <Select
+                value={formPageHeaderUid}
+                onValueChange={(value) => setFormPageHeaderUid(value ?? '')}
+                disabled={!formMediaUid}
+              >
+                <SelectTrigger id="pageHeaderUid" className="w-full">
+                  <SelectValue placeholder="면머리를 선택하세요">
+                    {formPageHeaderUid
+                      ? (pageHeaders.find((ph) => ph.uid === formPageHeaderUid)?.name ?? '면머리를 선택하세요')
+                      : '면머리를 선택하세요'}
+                  </SelectValue>
+                </SelectTrigger>
+                <SelectContent>
+                  {pageHeaders.map((pageHeader) => (
+                    <SelectItem key={pageHeader.uid} value={pageHeader.uid}>
+                      {pageHeader.name}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+              {fieldErrors.pageHeaderUid && (
+                <p className="text-sm text-destructive">{fieldErrors.pageHeaderUid.join(', ')}</p>
               )}
             </div>
 

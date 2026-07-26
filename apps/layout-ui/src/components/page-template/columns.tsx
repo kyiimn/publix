@@ -10,6 +10,13 @@ export const columns: ColumnDef<PageTemplateResponse>[] = [
     ),
   },
   {
+    accessorKey: 'pageHeaderName',
+    header: ({ column }) => (
+      <DataTableColumnHeader column={column} title="면머리" />
+    ),
+    cell: ({ row }) => row.original.pageHeaderName ?? '-',
+  },
+  {
     accessorKey: 'pageStructName',
     header: ({ column }) => (
       <DataTableColumnHeader column={column} title="지면구조" />
