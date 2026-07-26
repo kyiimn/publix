@@ -9,6 +9,7 @@ import type {
   PageTemplateResponse,
   UserResponse,
   AdInfoResponse,
+  PageListResponse,
 } from '@paper-gen/dto';
 import {
   AlertDialog,
@@ -35,15 +36,31 @@ import { Label } from '@/components/ui/label';
 import {
   Select,
   SelectContent,
+  SelectGroup,
   SelectItem,
+  SelectLabel,
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select';
+import {
+  Command,
+  CommandEmpty,
+  CommandGroup,
+  CommandInput,
+  CommandItem,
+  CommandList,
+} from '@/components/ui/command';
+import {
+  Popover,
+  PopoverContent,
+  PopoverTrigger,
+} from '@/components/ui/popover';
+import { Check, ChevronsUpDown } from 'lucide-react';
+import { cn } from '@/lib/utils';
 
 const colorTypeItems = [
-  { value: 'CMYK', label: 'CMYK' },
-  { value: 'GRAY', label: 'GRAY' },
-  { value: 'RGB', label: 'RGB' },
+  { value: 'CMYK', label: '칼라' },
+  { value: 'GRAY', label: '흑백' },
 ] as const;
 
 const dayItems = [
@@ -55,6 +72,46 @@ const dayItems = [
   { value: '5', label: '금' },
   { value: '6', label: '토' },
 ] as const;
+
+/**
+ * Composite value prefix for the merged 템플릿 select.
+ * Format: `header:{uid}` or `template:{uid}`.
+ */
+const HEADER_PREFIX = 'header:' as const;
+const TEMPLATE_PREFIX = 'template:' as const;
+type CompositeValue = `${typeof HEADER_PREFIX}${string}` | `${typeof TEMPLATE_PREFIX}${string}` | '';
+
+/**
+ * Parse a composite value back into separate Uid fields.
+ * @param value - Composite select value like `header:uid` or `template:uid`
+ * @returns Object with `pageHeaderUid` and `pageTemplateUid` (both may be undefined)
+ * @example
+ * parseCompositeValue('header:abc') // { pageHeaderUid: 'abc', pageTemplateUid: undefined }
+ * parseComposite_value('template:xyz') // { pageHeaderUid: undefined, pageTemplateUid: 'xyz' }
+ * parseComposite_value('') // { pageHeaderUid: undefined, pageTemplateUid: undefined }
+ */
+const parseCompositeValue = (value: CompositeValue): { pageHeaderUid: string | undefined; pageTemplateUid: string | undefined } => {
+  if (!value) return { pageHeaderUid: undefined, pageTemplateUid: undefined };
+  if (value.startsWith(HEADER_PREFIX)) return { pageHeaderUid: value.slice(HEADER_PREFIX.length), pageTemplateUid: undefined };
+  if (value.startsWith(TEMPLATE_PREFIX)) return { pageHeaderUid: undefined, pageTemplateUid: value.slice(TEMPLATE_PREFIX.length) };
+  return { pageHeaderUid: undefined, pageTemplateUid: undefined };
+};
+
+/**
+ * Build a composite value from separate Uid fields for the merged select.
+ * @param pageHeaderUid - The 면머리 Uid, or undefined
+ * @param pageTemplateUid - The 템플릿 Uid, or undefined
+ * @returns Composite select value
+ * @example
+ * buildCompositeValue('abc', undefined) // 'header:abc'
+ * buildCompositeValue(undefined, 'xyz') // 'template:xyz'
+ * buildCompositeValue(undefined, undefined) // ''
+ */
+const buildCompositeValue = (pageHeaderUid: string | undefined, pageTemplateUid: string | undefined): CompositeValue => {
+  if (pageHeaderUid) return `${HEADER_PREFIX}${pageHeaderUid}`;
+  if (pageTemplateUid) return `${TEMPLATE_PREFIX}${pageTemplateUid}`;
+  return '';
+};
 
 /**
  * Form data for the WeekPlan dialog.
@@ -80,7 +137,7 @@ const weekPlanFormSchema = z
   .refine(
     (data) => (data.pageHeaderUid !== undefined) !== (data.pageTemplateUid !== undefined),
     {
-      message: '헤더 또는 템플릿 중 하나를 선택하세요.',
+      message: '템플릿을 선택하세요.',
       path: ['pageTemplateUid'],
     },
   );
@@ -104,6 +161,7 @@ interface WeekPlanDialogProps {
   onLoadPageTemplates: () => Promise<PageTemplateResponse[]>;
   onLoadWorkers: () => Promise<UserResponse[]>;
   onLoadAdInfos: () => Promise<AdInfoResponse[]>;
+  onLoadPageNames: () => Promise<string[]>;
 }
 
 /** Build an optional Uid field spread — returns `{}` when value is null. */
@@ -128,6 +186,7 @@ export function WeekPlanDialog({
   onLoadPageTemplates,
   onLoadWorkers,
   onLoadAdInfos,
+  onLoadPageNames,
 }: WeekPlanDialogProps): React.ReactElement {
   const isEdit = weekPlan !== undefined;
 
@@ -149,6 +208,20 @@ export function WeekPlanDialog({
   const [pageTemplates, setPageTemplates] = React.useState<PageTemplateResponse[]>([]);
   const [workers, setWorkers] = React.useState<UserResponse[]>([]);
   const [ads, setAds] = React.useState<AdInfoResponse[]>([]);
+  const [pageNames, setPageNames] = React.useState<string[]>([]);
+  const [pageNameOpen, setPageNameOpen] = React.useState(false);
+  const [pageNameSearch, setPageNameSearch] = React.useState('');
+  const compositeValue = React.useMemo(
+    () => buildCompositeValue(form.pageHeaderUid, form.pageTemplateUid),
+    [form.pageHeaderUid, form.pageTemplateUid],
+  );
+
+  const handleCompositeChange = React.useCallback((val: CompositeValue | null) => {
+    if (!val) return;
+    const { pageHeaderUid, pageTemplateUid } = parseCompositeValue(val);
+    setForm((prev) => ({ ...prev, pageHeaderUid, pageTemplateUid }));
+  }, []);
+
   const [fieldErrors, setFieldErrors] = React.useState<Record<string, string[]>>({});
   const [error, setError] = React.useState<string | null>(null);
   const [submitting, setSubmitting] = React.useState(false);
@@ -160,7 +233,7 @@ export function WeekPlanDialog({
     let cancelled = false;
     void (async () => {
       try {
-        const [s, r, ps, ph, pt, w, a] = await Promise.all([
+        const [s, r, ps, ph, pt, w, a, pn] = await Promise.all([
           onLoadSections(),
           onLoadRegions(),
           onLoadPageStructs(),
@@ -168,6 +241,7 @@ export function WeekPlanDialog({
           onLoadPageTemplates(),
           onLoadWorkers(),
           onLoadAdInfos(),
+          onLoadPageNames(),
         ]);
         if (!cancelled) {
           setSections(s);
@@ -177,13 +251,14 @@ export function WeekPlanDialog({
           setPageTemplates(pt);
           setWorkers(w);
           setAds(a);
+          setPageNames(pn);
         }
       } catch {
         // Silently fail — fields just won't have options
       }
     })();
     return () => { cancelled = true; };
-  }, [open, onLoadSections, onLoadRegions, onLoadPageStructs, onLoadPageHeaders, onLoadPageTemplates, onLoadWorkers, onLoadAdInfos]);
+  }, [open, onLoadSections, onLoadRegions, onLoadPageStructs, onLoadPageHeaders, onLoadPageTemplates, onLoadWorkers, onLoadAdInfos, onLoadPageNames]);
 
   React.useEffect(() => {
     if (!open) return;
@@ -304,30 +379,30 @@ export function WeekPlanDialog({
                   <Input id="uid" value={weekPlan.uid} disabled />
                 </div>
               )}
-              <div className="grid gap-2">
-                <Label htmlFor="day">요일 <span className="text-destructive">*</span></Label>
-                <Select
-                  value={String(form.day)}
-                  onValueChange={(val) => setForm((prev) => ({ ...prev, day: Number(val) }))}
-                  items={dayItems}
-                  disabled={isEdit}
-                >
-                  <SelectTrigger id="day" className="w-full">
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {dayItems.map((item) => (
-                      <SelectItem key={item.value} value={item.value}>
-                        {item.label}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-                {fieldErrors.day && (
-                  <p className="text-sm text-destructive">{fieldErrors.day.join(', ')}</p>
-                )}
-              </div>
               <div className="grid grid-cols-2 gap-3">
+                <div className="grid gap-2">
+                  <Label htmlFor="day">요일 <span className="text-destructive">*</span></Label>
+                  <Select
+                    value={String(form.day)}
+                    onValueChange={(val) => setForm((prev) => ({ ...prev, day: Number(val) }))}
+                    items={dayItems}
+                    disabled={isEdit}
+                  >
+                    <SelectTrigger id="day" className="w-full">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {dayItems.map((item) => (
+                        <SelectItem key={item.value} value={item.value}>
+                          {item.label}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                  {fieldErrors.day && (
+                    <p className="text-sm text-destructive">{fieldErrors.day.join(', ')}</p>
+                  )}
+                </div>
                 <div className="grid gap-2">
                   <Label htmlFor="page">면 <span className="text-destructive">*</span></Label>
                   <Input
@@ -341,6 +416,8 @@ export function WeekPlanDialog({
                     <p className="text-sm text-destructive">{fieldErrors.page.join(', ')}</p>
                   )}
                 </div>
+              </div>
+              <div className="grid grid-cols-2 gap-3">
                 <div className="grid gap-2">
                   <Label htmlFor="sectionUid">섹션 <span className="text-destructive">*</span></Label>
                   <Select
@@ -363,10 +440,8 @@ export function WeekPlanDialog({
                     <p className="text-sm text-destructive">{fieldErrors.sectionUid.join(', ')}</p>
                   )}
                 </div>
-              </div>
-              <div className="grid grid-cols-2 gap-3">
                 <div className="grid gap-2">
-                  <Label htmlFor="sectionPage">섹션명 <span className="text-destructive">*</span></Label>
+                  <Label htmlFor="sectionPage">섹션면 <span className="text-destructive">*</span></Label>
                   <Input
                     id="sectionPage"
                     type="number"
@@ -378,6 +453,8 @@ export function WeekPlanDialog({
                     <p className="text-sm text-destructive">{fieldErrors.sectionPage.join(', ')}</p>
                   )}
                 </div>
+              </div>
+              <div className="grid grid-cols-2 gap-3">
                 <div className="grid gap-2">
                   <Label htmlFor="regionUid">지역 <span className="text-destructive">*</span></Label>
                   <Select
@@ -398,41 +475,6 @@ export function WeekPlanDialog({
                   </Select>
                   {fieldErrors.regionUid && (
                     <p className="text-sm text-destructive">{fieldErrors.regionUid.join(', ')}</p>
-                  )}
-                </div>
-              </div>
-              <div className="grid gap-2">
-                <Label htmlFor="pageStructUid">페이지 구조 <span className="text-destructive">*</span></Label>
-                <Select
-                  value={form.pageStructUid}
-                  onValueChange={(val) => setForm((prev) => ({ ...prev, pageStructUid: val ?? '' }))}
-                >
-                  <SelectTrigger id="pageStructUid" className="w-full">
-                    <SelectValue placeholder="페이지 구조를 선택하세요">
-                      {form.pageStructUid ? (pageStructs.find((p) => p.uid === form.pageStructUid)?.name ?? '페이지 구조를 선택하세요') : '페이지 구조를 선택하세요'}
-                    </SelectValue>
-                  </SelectTrigger>
-                  <SelectContent>
-                    {pageStructs.map((p) => (
-                      <SelectItem key={p.uid} value={p.uid}>{p.name}</SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-                {fieldErrors.pageStructUid && (
-                  <p className="text-sm text-destructive">{fieldErrors.pageStructUid.join(', ')}</p>
-                )}
-              </div>
-              <div className="grid grid-cols-2 gap-3">
-                <div className="grid gap-2">
-                  <Label htmlFor="pageName">면명 <span className="text-destructive">*</span></Label>
-                  <Input
-                    id="pageName"
-                    value={form.pageName}
-                    onChange={(e) => setForm((prev) => ({ ...prev, pageName: e.target.value }))}
-                    placeholder="예: A1"
-                  />
-                  {fieldErrors.pageName && (
-                    <p className="text-sm text-destructive">{fieldErrors.pageName.join(', ')}</p>
                   )}
                 </div>
                 <div className="grid gap-2">
@@ -459,6 +501,133 @@ export function WeekPlanDialog({
                 </div>
               </div>
               <div className="grid gap-2">
+                <Label htmlFor="pageName">면명 <span className="text-destructive">*</span></Label>
+                <div className="relative">
+                  <Input
+                    id="pageName"
+                    value={form.pageName}
+                    onChange={(e) => setForm((prev) => ({ ...prev, pageName: e.target.value }))}
+                    placeholder="예: 종합"
+                    className="pr-8"
+                  />
+                  {pageNames.length > 0 && (
+                    <Popover open={pageNameOpen} onOpenChange={(open) => {
+                      setPageNameOpen(open);
+                      if (open) setPageNameSearch(form.pageName);
+                    }}>
+                      <PopoverTrigger
+                        className="absolute right-0 top-0 flex h-full w-8 items-center justify-center rounded-r-md text-muted-foreground hover:text-foreground"
+                        onClick={(e) => {
+                          e.preventDefault();
+                          setPageNameOpen((prev) => !prev);
+                        }}
+                      >
+                        <ChevronsUpDown className="h-4 w-4" />
+                      </PopoverTrigger>
+                      <PopoverContent
+                        className="w-[var(--popover-anchor-width)] p-0"
+                        align="start"
+                      >
+                        <Command>
+                          <CommandInput placeholder="면명 검색..." value={pageNameSearch} onValueChange={setPageNameSearch} />
+                          <CommandList>
+                            <CommandEmpty>검색 결과 없음</CommandEmpty>
+                            <CommandGroup>
+                              {pageNames
+                                .filter((name) => name.toLowerCase().includes(pageNameSearch.toLowerCase()))
+                                .map((name) => (
+                                  <CommandItem
+                                    key={name}
+                                    value={name}
+                                    onSelect={() => {
+                                      setForm((prev) => ({ ...prev, pageName: name }));
+                                      setPageNameOpen(false);
+                                    }}
+                                  >
+                                    <Check
+                                      className={cn(
+                                        'mr-2 h-4 w-4',
+                                        form.pageName === name ? 'opacity-100' : 'opacity-0',
+                                      )}
+                                    />
+                                    {name}
+                                  </CommandItem>
+                                ))}
+                            </CommandGroup>
+                          </CommandList>
+                        </Command>
+                      </PopoverContent>
+                    </Popover>
+                  )}
+                </div>
+                {fieldErrors.pageName && (
+                  <p className="text-sm text-destructive">{fieldErrors.pageName.join(', ')}</p>
+                )}
+              </div>
+              <div className="grid gap-2">
+                <Label htmlFor="pageStructUid">페이지 구조 <span className="text-destructive">*</span></Label>
+                <Select
+                  value={form.pageStructUid}
+                  onValueChange={(val) => setForm((prev) => ({ ...prev, pageStructUid: val ?? '' }))}
+                >
+                  <SelectTrigger id="pageStructUid" className="w-full">
+                    <SelectValue placeholder="페이지 구조를 선택하세요">
+                      {form.pageStructUid ? (pageStructs.find((p) => p.uid === form.pageStructUid)?.name ?? '페이지 구조를 선택하세요') : '페이지 구조를 선택하세요'}
+                    </SelectValue>
+                  </SelectTrigger>
+                  <SelectContent>
+                    {pageStructs.map((p) => (
+                      <SelectItem key={p.uid} value={p.uid}>{p.name}</SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+                {fieldErrors.pageStructUid && (
+                  <p className="text-sm text-destructive">{fieldErrors.pageStructUid.join(', ')}</p>
+                )}
+              </div>
+              <div className="grid gap-2">
+                <Label htmlFor="pageComposite">템플릿 <span className="text-destructive">*</span></Label>
+                <Select
+                  value={compositeValue}
+                  onValueChange={handleCompositeChange}
+                >
+                  <SelectTrigger id="pageComposite" className="w-full">
+                    <SelectValue placeholder="템플릿을 선택하세요">
+                      {compositeValue
+                        ? (compositeValue.startsWith(HEADER_PREFIX)
+                          ? `[면머리] ${pageHeaders.find((h) => h.uid === form.pageHeaderUid)?.name ?? ''}`
+                          : `[템플릿] ${pageTemplates.find((t) => t.uid === form.pageTemplateUid)?.title ?? ''}`)
+                        : '템플릿을 선택하세요'}
+                    </SelectValue>
+                  </SelectTrigger>
+                  <SelectContent>
+                    {pageHeaders.length > 0 && (
+                      <SelectGroup>
+                        <SelectLabel>면머리</SelectLabel>
+                        {pageHeaders.map((h) => (
+                          <SelectItem key={h.uid} value={`${HEADER_PREFIX}${h.uid}`}>
+                            {h.name}
+                          </SelectItem>
+                        ))}
+                      </SelectGroup>
+                    )}
+                    {pageTemplates.length > 0 && (
+                      <SelectGroup>
+                        <SelectLabel>템플릿</SelectLabel>
+                        {pageTemplates.map((t) => (
+                          <SelectItem key={t.uid} value={`${TEMPLATE_PREFIX}${t.uid}`}>
+                            {t.title}
+                          </SelectItem>
+                        ))}
+                      </SelectGroup>
+                    )}
+                  </SelectContent>
+                </Select>
+                {(fieldErrors.pageHeaderUid || fieldErrors.pageTemplateUid) && (
+                  <p className="text-sm text-destructive">{[...(fieldErrors.pageHeaderUid ?? []), ...(fieldErrors.pageTemplateUid ?? [])].join(', ')}</p>
+                )}
+              </div>
+              <div className="grid gap-2">
                 <Label htmlFor="adInfoUid">광고규격</Label>
                 <Select
                   value={form.adInfoUid ?? ''}
@@ -470,63 +639,12 @@ export function WeekPlanDialog({
                     </SelectValue>
                   </SelectTrigger>
                   <SelectContent>
+                    <SelectItem value="">선택 안 함</SelectItem>
                     {ads.map((a) => (
                       <SelectItem key={a.uid} value={a.uid}>{a.name}</SelectItem>
                     ))}
                   </SelectContent>
                 </Select>
-              </div>
-              <div className="grid gap-2">
-                <Label htmlFor="pageHeaderUid">헤더</Label>
-                <Select
-                  value={form.pageHeaderUid ?? ''}
-                  onValueChange={(val) => setForm((prev) => ({
-                    ...prev,
-                    pageHeaderUid: val ? val : undefined,
-                    pageTemplateUid: val ? undefined : prev.pageTemplateUid,
-                  }))}
-                >
-                  <SelectTrigger id="pageHeaderUid" className="w-full">
-                    <SelectValue placeholder="선택 안 함">
-                      {form.pageHeaderUid ? (pageHeaders.find((h) => h.uid === form.pageHeaderUid)?.name ?? '선택 안 함') : '선택 안 함'}
-                    </SelectValue>
-                  </SelectTrigger>
-                  <SelectContent>
-                    {pageHeaders.map((h) => (
-                      <SelectItem key={h.uid} value={h.uid}>{h.name}</SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-                <p className="text-xs text-muted-foreground">헤더 또는 템플릿 중 하나를 반드시 선택하세요.</p>
-                {fieldErrors.pageHeaderUid && (
-                  <p className="text-sm text-destructive">{fieldErrors.pageHeaderUid.join(', ')}</p>
-                )}
-              </div>
-              <div className="grid gap-2">
-                <Label htmlFor="pageTemplateUid">템플릿</Label>
-                <Select
-                  value={form.pageTemplateUid ?? ''}
-                  onValueChange={(val) => setForm((prev) => ({
-                    ...prev,
-                    pageTemplateUid: val ? val : undefined,
-                    pageHeaderUid: val ? undefined : prev.pageHeaderUid,
-                  }))}
-                >
-                  <SelectTrigger id="pageTemplateUid" className="w-full">
-                    <SelectValue placeholder="선택 안 함">
-                      {form.pageTemplateUid ? (pageTemplates.find((t) => t.uid === form.pageTemplateUid)?.title ?? '선택 안 함') : '선택 안 함'}
-                    </SelectValue>
-                  </SelectTrigger>
-                  <SelectContent>
-                    {pageTemplates.map((t) => (
-                      <SelectItem key={t.uid} value={t.uid}>{t.title}</SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-                <p className="text-xs text-muted-foreground">헤더 또는 템플릿 중 하나를 반드시 선택하세요.</p>
-                {fieldErrors.pageTemplateUid && (
-                  <p className="text-sm text-destructive">{fieldErrors.pageTemplateUid.join(', ')}</p>
-                )}
               </div>
               <div className="grid gap-2">
                 <Label htmlFor="workerUserUid">작업자</Label>
@@ -540,6 +658,7 @@ export function WeekPlanDialog({
                     </SelectValue>
                   </SelectTrigger>
                   <SelectContent>
+                    <SelectItem value="">선택 안 함</SelectItem>
                     {workers.map((w) => (
                       <SelectItem key={w.uid} value={w.uid}>{w.name}</SelectItem>
                     ))}

@@ -4,6 +4,11 @@ import { DataTableColumnHeader } from '@/components/data-table/data-table-column
 
 const DAY_LABELS: readonly string[] = ['일', '월', '화', '수', '목', '금', '토'];
 
+const COLOR_TYPE_LABELS: Record<string, string> = {
+  CMYK: '칼라',
+  GRAY: '흑백',
+};
+
 export const columns: ColumnDef<WeekPlanResponse>[] = [
   {
     accessorKey: 'day',
@@ -34,7 +39,7 @@ export const columns: ColumnDef<WeekPlanResponse>[] = [
     accessorKey: 'sectionPage',
     enableSorting: false,
     header: ({ column }) => (
-      <DataTableColumnHeader column={column} title="지면 페이지" />
+      <DataTableColumnHeader column={column} title="섹션면" />
     ),
   },
   {
@@ -57,6 +62,7 @@ export const columns: ColumnDef<WeekPlanResponse>[] = [
     header: ({ column }) => (
       <DataTableColumnHeader column={column} title="색상" />
     ),
+    cell: ({ row }) => COLOR_TYPE_LABELS[row.getValue<string>('colorType')] ?? row.getValue<string>('colorType'),
   },
   {
     accessorKey: 'adInfoName',
@@ -67,20 +73,18 @@ export const columns: ColumnDef<WeekPlanResponse>[] = [
     cell: ({ row }) => row.getValue<string | null>('adInfoName') ?? '-',
   },
   {
-    accessorKey: 'pageHeaderName',
-    enableSorting: false,
-    header: ({ column }) => (
-      <DataTableColumnHeader column={column} title="헤더" />
-    ),
-    cell: ({ row }) => row.getValue<string | null>('pageHeaderName') ?? '-',
-  },
-  {
-    accessorKey: 'pageTemplateName',
+    id: 'template',
     enableSorting: false,
     header: ({ column }) => (
       <DataTableColumnHeader column={column} title="템플릿" />
     ),
-    cell: ({ row }) => row.getValue<string | null>('pageTemplateName') ?? '-',
+    cell: ({ row }) => {
+      const headerName = row.getValue<string | null>('pageHeaderName');
+      const templateName = row.getValue<string | null>('pageTemplateName');
+      if (headerName) return `[면머리] ${headerName}`;
+      if (templateName) return `[템플릿] ${templateName}`;
+      return '-';
+    },
   },
   {
     accessorKey: 'workerUserName',

@@ -23,7 +23,7 @@ export type ColorTypeValue = z.infer<typeof colorTypeSchema>;
  *   sectionUid: "22222222-2222-2222-2222-222222222222",
  *   regionUid: "33333333-3333-3333-3333-333333333333",
  *   pageStructUid: "44444444-4444-4444-4444-444444444444",
- *   pageName: "A1",
+ *   pageName: "종합",
  *   page: 1,
  *   sectionPage: 1,
  *   colorType: "CMYK",

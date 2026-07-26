@@ -13,6 +13,7 @@ import type {
   PageTemplateListResponse,
   UserListResponse,
   AdInfoListResponse,
+  PageListResponse,
 } from '@paper-gen/dto';
 import { usePlannerMedia } from '@/contexts/planner-media-context';
 import { fetchApi, ApiError, buildQueryString } from '@/lib/api';
@@ -85,6 +86,29 @@ function WeeklyPage(): React.ReactElement {
     void navigate({ to: '/planner/weekly', search: { day: value } });
   }, [navigate]);
 
+  /**
+   * Build the request body from form data.
+   *
+   * For **create** (no `existing`), optional Uid fields are **omitted** when unset
+   * because `createWeekPlanSchema` uses `z.string().uuid().optional()` which
+   * accepts `undefined` (missing key) but rejects `null`.
+   *
+   * For **update** (PATCH), `null` is explicitly sent to clear a field because
+   * `updateWeekPlanSchema` uses `z.string().uuid().nullable()`.
+   *
+   * @param formData - Validated form data from `weekPlanFormSchema`
+   * @param existing - The current server-side record (only present for edit)
+   * @returns Request body suitable for POST (create) or PATCH (update)
+   *
+   * @example
+   * // Create: pageTemplateUid selected, pageHeaderUid omitted → no null sent
+   * buildBody({ ...formData, pageTemplateUid: '...' }) // { pageTemplateUid: '...' }
+   *
+   * @example
+   * // Update: switching from header to template → null clears header
+   * buildBody({ ...formData, pageTemplateUid: '...' }, existingRecord)
+   * // { pageTemplateUid: '...', pageHeaderUid: null }
+   */
   const buildBody = React.useCallback((formData: WeekPlanFormData, existing?: WeekPlanResponse) => {
     const body: Record<string, unknown> = {
       mediaUid: formData.mediaUid,
@@ -109,10 +133,14 @@ function WeeklyPage(): React.ReactElement {
     }
     if (formData.pageHeaderUid !== undefined) {
       body.pageHeaderUid = formData.pageHeaderUid;
-      body.pageTemplateUid = null;
+      if (existing) {
+        body.pageTemplateUid = null;
+      }
     } else if (formData.pageTemplateUid !== undefined) {
       body.pageTemplateUid = formData.pageTemplateUid;
-      body.pageHeaderUid = null;
+      if (existing) {
+        body.pageHeaderUid = null;
+      }
     }
     return body;
   }, []);
@@ -210,6 +238,11 @@ function WeeklyPage(): React.ReactElement {
           if (!mediaUid) return [];
           const result = await fetchApi<AdInfoListResponse>(`/code/ad-info${buildQueryString({ mediaUid })}`);
           return result?.items ?? [];
+        }}
+        onLoadPageNames={async () => {
+          if (!mediaUid) return [];
+          const result = await fetchApi<PageListResponse>(`/planner/page${buildQueryString({ mediaUid })}`);
+          return result?.items.map((p) => p.name) ?? [];
         }}
       />
     </div>
