@@ -28,7 +28,6 @@ model UserInfo {
   imagesCreated        Image[]        @relation("image_created_user")
   imagesUpdated        Image[]        @relation("image_updated_user")
   imagesLocked         Image[]        @relation("image_lock_user")
-  pageLayoutsWorker    PageLayout[]   @relation("page_layout_worker")
   pageLayoutsCreated   PageLayout[]   @relation("page_layout_created_user")
   pageLayoutsUpdated   PageLayout[]   @relation("page_layout_updated_user")
   pageLayoutAdsCreated PageLayoutAd[] @relation("page_layout_ad_created_user")
@@ -40,9 +39,10 @@ model UserInfo {
   pageHeadersCreated   PageHeader[]   @relation("page_header_created_user")
   pageHeadersUpdated   PageHeader[]   @relation("page_header_updated_user")
 
-  weekPlans WeekPlan[]
-  tokens    UserToken[]
-  userRoles UserRole[]
+  weekPlans  WeekPlan[]
+  tokens     UserToken[]
+  userRoles  UserRole[]
+  dailyPlans DailyPlan[]
 
   @@map("user_info")
 }
@@ -126,13 +126,13 @@ model MediaInfo {
   articles        Article[]
   images          Image[]
   adInfos         AdInfo[]
-  pageLayouts     PageLayout[]
   pagePatterns    PagePattern[]
   pageTemplates   PageTemplate[]
   weekPlans       WeekPlan[]
   userRoles       UserRole[]
   publishes       Publish[]
   pageHeaders     PageHeader[]
+  dailyPlans      DailyPlan[]
 
   @@unique([mediaId, companyUid])
   @@map("media_info")
@@ -166,8 +166,9 @@ model AdInfo {
   createdAt   DateTime @default(now()) @map("created_at")
   updatedAt   DateTime @updatedAt @map("updated_at")
 
-  media     MediaInfo  @relation(fields: [mediaUid], references: [uid], onDelete: Cascade)
-  weekPlans WeekPlan[]
+  media      MediaInfo   @relation(fields: [mediaUid], references: [uid], onDelete: Cascade)
+  weekPlans  WeekPlan[]
+  dailyPlans DailyPlan[]
 
   @@map("ad_info")
 }
@@ -197,11 +198,11 @@ model RegionInfo {
   sort     Int     @default(0)
   isUse    Boolean @default(true)
 
-  media       MediaInfo    @relation(fields: [mediaUid], references: [uid], onDelete: Cascade)
-  articles    Article[]
-  images      Image[]
-  pageLayouts PageLayout[]
-  weekPlans   WeekPlan[]
+  media      MediaInfo   @relation(fields: [mediaUid], references: [uid], onDelete: Cascade)
+  articles   Article[]
+  images     Image[]
+  weekPlans  WeekPlan[]
+  dailyPlans DailyPlan[]
 
   @@unique([mediaUid, code])
   @@map("region_info")
@@ -228,11 +229,10 @@ model EditionInfo {
   sort     Int     @default(0)
   isUse    Boolean @default(true)
 
-  media       MediaInfo    @relation(fields: [mediaUid], references: [uid], onDelete: Cascade)
-  ads         Ad[]
-  articles    Article[]
-  images      Image[]
-  pageLayouts PageLayout[]
+  media    MediaInfo @relation(fields: [mediaUid], references: [uid], onDelete: Cascade)
+  ads      Ad[]
+  articles Article[]
+  images   Image[]
 
   @@unique([mediaUid, id])
   @@map("edition_info")
@@ -246,12 +246,12 @@ model SectionInfo {
   sort     Int     @default(0)
   isUse    Boolean @default(true)
 
-  media       MediaInfo    @relation(fields: [mediaUid], references: [uid], onDelete: Cascade)
-  ads         Ad[]
-  articles    Article[]
-  images      Image[]
-  pageLayouts PageLayout[]
-  weekPlans   WeekPlan[]
+  media      MediaInfo   @relation(fields: [mediaUid], references: [uid], onDelete: Cascade)
+  ads        Ad[]
+  articles   Article[]
+  images     Image[]
+  weekPlans  WeekPlan[]
+  dailyPlans DailyPlan[]
 
   @@unique([mediaUid, code])
   @@map("section_info")
@@ -266,18 +266,18 @@ model PrinterInfo {
 }
 
 model PageStructInfo {
-  uid           String  @id @default(uuid())
-  mediaUid      String  @map("media_uid")
-  name          String  @map("name") @db.VarChar(128)
-  data          Json
-  sort          Int     @default(0)
-  isUse         Boolean @default(true)
+  uid      String  @id @default(uuid())
+  mediaUid String  @map("media_uid")
+  name     String  @map("name") @db.VarChar(128)
+  data     Json
+  sort     Int     @default(0)
+  isUse    Boolean @default(true)
 
   media         MediaInfo      @relation(fields: [mediaUid], references: [uid], onDelete: Cascade)
-  pageLayouts   PageLayout[]
   pageTemplates PageTemplate[]
   pageHeaders   PageHeader[]
   weekPlans     WeekPlan[]
+  dailyPlans    DailyPlan[]
 
   @@unique([mediaUid, name])
   @@map("page_struct_info")
@@ -342,7 +342,8 @@ model Publish {
   pubDate  String @map("pub_date") @db.Char(8)
   pressNum Int    @map("press_num")
 
-  media MediaInfo @relation(fields: [mediaUid], references: [uid], onDelete: Cascade)
+  media      MediaInfo   @relation(fields: [mediaUid], references: [uid], onDelete: Cascade)
+  dailyPlans DailyPlan[]
 
   @@unique([mediaUid, pubDate])
   @@map("publish")
@@ -389,28 +390,28 @@ model Ad {
 }
 
 model Article {
-  uid            String   @id @default(uuid())
-  orgId          String?  @map("org_id") @db.VarChar(48)
-  version        Int      @default(1)
-  mediaUid       String   @map("media_uid")
-  deptUid        String   @map("dept_uid")
-  pubDate        String   @map("pub_date") @db.Char(8)
-  editionUid     String   @map("edition_uid")
-  sectionUid     String   @map("section_uid")
-  regionUid      String?  @map("region_uid")
-  page           Int      @map("page")
-  title          String   @db.VarChar(255)
-  content        String   @db.Text
-  charCount      Int      @default(0) @map("char_count")
-  manuscriptPages Float   @default(0) @map("manuscript_pages")
-  byline         String?  @db.Text
-  isFixed        Boolean  @default(false) @map("is_fixed")
-  isLock         Boolean  @default(false) @map("is_lock")
-  lockUserUid    String?  @map("lock_user_uid")
-  createdUserUid String?  @map("created_user_uid")
-  createdAt      DateTime @default(now()) @map("created_at")
-  updatedUserUid String?  @map("updated_user_uid")
-  updatedAt      DateTime @updatedAt @map("updated_at")
+  uid             String   @id @default(uuid())
+  orgId           String?  @map("org_id") @db.VarChar(48)
+  version         Int      @default(1)
+  mediaUid        String   @map("media_uid")
+  deptUid         String   @map("dept_uid")
+  pubDate         String   @map("pub_date") @db.Char(8)
+  editionUid      String   @map("edition_uid")
+  sectionUid      String   @map("section_uid")
+  regionUid       String?  @map("region_uid")
+  page            Int      @map("page")
+  title           String   @db.VarChar(255)
+  content         String   @db.Text
+  charCount       Int      @default(0) @map("char_count")
+  manuscriptPages Float    @default(0) @map("manuscript_pages")
+  byline          String?  @db.Text
+  isFixed         Boolean  @default(false) @map("is_fixed")
+  isLock          Boolean  @default(false) @map("is_lock")
+  lockUserUid     String?  @map("lock_user_uid")
+  createdUserUid  String?  @map("created_user_uid")
+  createdAt       DateTime @default(now()) @map("created_at")
+  updatedUserUid  String?  @map("updated_user_uid")
+  updatedAt       DateTime @updatedAt @map("updated_at")
 
   media   MediaInfo   @relation(fields: [mediaUid], references: [uid])
   dept    DeptInfo    @relation(fields: [deptUid], references: [uid])
@@ -468,36 +469,19 @@ model Image {
 model PageLayout {
   uid            String     @id @default(uuid())
   version        Int        @default(1)
-  mediaUid       String     @map("media_uid")
-  pubDate        String     @map("pub_date") @db.Char(8)
-  editionUid     String     @map("edition_uid")
-  sectionUid     String     @map("section_uid")
-  regionUid      String     @map("region_uid")
-  pageStructUid  String     @map("page_struct_uid")
-  pageName       String     @map("page_name") @db.VarChar(128)
-  page           Int        @map("page")
-  sectionPage    Int        @map("section_page")
+  planUid        String     @map("plan_uid")
   status         PageStatus @default(INIT)
-  colorType      ColorType  @map("color_type")
   isLock         Boolean    @map("is_lock")
-  workerUserUid  String?    @map("worker_user_uid")
   createdUserUid String?    @map("created_user_uid")
   createdAt      DateTime   @default(now()) @map("created_at")
   updatedUserUid String?    @map("updated_user_uid")
   updatedAt      DateTime   @updatedAt @map("updated_at")
 
-  media       MediaInfo      @relation(fields: [mediaUid], references: [uid])
-  edition     EditionInfo    @relation(fields: [editionUid], references: [uid])
-  section     SectionInfo    @relation(fields: [sectionUid], references: [uid])
-  region      RegionInfo?    @relation(fields: [regionUid], references: [uid])
-  pageStruct  PageStructInfo @relation(fields: [pageStructUid], references: [uid])
-  workerUser  UserInfo?      @relation("page_layout_worker", fields: [workerUserUid], references: [uid], onDelete: SetNull)
-  createdUser UserInfo?      @relation("page_layout_created_user", fields: [createdUserUid], references: [uid], onDelete: SetNull)
-  updatedUser UserInfo?      @relation("page_layout_updated_user", fields: [updatedUserUid], references: [uid], onDelete: SetNull)
+  plan        DailyPlan @relation(fields: [planUid], references: [uid])
+  createdUser UserInfo? @relation("page_layout_created_user", fields: [createdUserUid], references: [uid], onDelete: SetNull)
+  updatedUser UserInfo? @relation("page_layout_updated_user", fields: [updatedUserUid], references: [uid], onDelete: SetNull)
 
-  pageLayoutAds PageLayoutAd[]
-
-  @@unique([mediaUid, pubDate, editionUid, sectionUid, regionUid])
+  @@unique([planUid])
   @@map("page_layout")
 }
 
@@ -520,7 +504,7 @@ model PagePattern {
 
 model PageLayoutAd {
   uid            String   @id @default(uuid())
-  pageLayoutUid  String   @map("page_layout_uid")
+  planUid        String   @map("plan_uid")
   adUid          String?  @map("ad_uid")
   adRegionUid    String?  @map("ad_region_uid")
   createdUserUid String?  @map("created_user_uid")
@@ -528,13 +512,13 @@ model PageLayoutAd {
   updatedUserUid String?  @map("updated_user_uid")
   updatedAt      DateTime @updatedAt @map("updated_at")
 
-  pageLayout  PageLayout    @relation(fields: [pageLayoutUid], references: [uid])
+  plan        DailyPlan     @relation(fields: [planUid], references: [uid])
   ad          Ad?           @relation(fields: [adUid], references: [uid])
   adRegion    AdRegionInfo? @relation(fields: [adRegionUid], references: [uid])
   createdUser UserInfo?     @relation("page_layout_ad_created_user", fields: [createdUserUid], references: [uid], onDelete: SetNull)
   updatedUser UserInfo?     @relation("page_layout_ad_updated_user", fields: [updatedUserUid], references: [uid], onDelete: SetNull)
 
-  @@unique([pageLayoutUid, adRegionUid])
+  @@unique([planUid, adRegionUid])
   @@map("page_layout_ad")
 }
 
@@ -557,6 +541,7 @@ model PageTemplate {
   createdUser UserInfo?      @relation("page_template_created_user", fields: [createdUserUid], references: [uid], onDelete: SetNull)
   updatedUser UserInfo?      @relation("page_template_updated_user", fields: [updatedUserUid], references: [uid], onDelete: SetNull)
   weekPlans   WeekPlan[]
+  dailyPlans  DailyPlan[]
 
   @@map("page_template")
 }
@@ -580,6 +565,7 @@ model PageHeader {
   updatedUser   UserInfo?       @relation("page_header_updated_user", fields: [updatedUserUid], references: [uid], onDelete: SetNull)
   weekPlans     WeekPlan[]
   pageTemplates PageTemplate[]
+  dailyPlans    DailyPlan[]
 
   @@map("page_header")
 }
@@ -596,7 +582,7 @@ model WeekPlan {
   sectionPage     Int       @map("section_page")
   colorType       ColorType @map("color_type")
   adInfoUid       String?   @map("ad_info_uid")
-  workerUserUid   String?  @map("worker_user_uid")
+  workerUserUid   String?   @map("worker_user_uid")
   pageHeaderUid   String?   @map("page_header_uid")
   pageTemplateUid String?   @map("page_template_uid")
 
@@ -611,6 +597,38 @@ model WeekPlan {
 
   @@unique([mediaUid, day, sectionUid, regionUid, page])
   @@map("week_plan")
+}
+
+model DailyPlan {
+  uid             String    @id @default(uuid())
+  mediaUid        String    @map("media_uid")
+  publishUid      String    @map("publish_uid")
+  sectionUid      String    @map("section_uid")
+  regionUid       String    @map("region_uid")
+  pageStructUid   String    @map("page_struct_uid")
+  pageName        String    @map("page_name") @db.VarChar(128)
+  page            Int
+  sectionPage     Int       @map("section_page")
+  colorType       ColorType @map("color_type")
+  adInfoUid       String?   @map("ad_info_uid")
+  workerUserUid   String?   @map("worker_user_uid")
+  pageHeaderUid   String?   @map("page_header_uid")
+  pageTemplateUid String?   @map("page_template_uid")
+
+  publish       Publish        @relation(fields: [publishUid], references: [uid])
+  media         MediaInfo      @relation(fields: [mediaUid], references: [uid])
+  section       SectionInfo    @relation(fields: [sectionUid], references: [uid])
+  region        RegionInfo     @relation(fields: [regionUid], references: [uid])
+  pageStruct    PageStructInfo @relation(fields: [pageStructUid], references: [uid])
+  workerUser    UserInfo?      @relation(fields: [workerUserUid], references: [uid], onDelete: SetNull)
+  adInfo        AdInfo?        @relation(fields: [adInfoUid], references: [uid], onDelete: SetNull)
+  pageHeader    PageHeader?    @relation(fields: [pageHeaderUid], references: [uid], onDelete: SetNull)
+  pageTemplate  PageTemplate?  @relation(fields: [pageTemplateUid], references: [uid], onDelete: SetNull)
+  pageLayouts   PageLayout[]
+  pageLayoutAds PageLayoutAd[]
+
+  @@unique([publishUid, mediaUid, sectionUid, regionUid, page])
+  @@map("daily_plan")
 }
 
 model Log {
