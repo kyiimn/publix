@@ -8,7 +8,7 @@ import {
   SelectValue,
 } from '@/components/ui/select';
 import { UnitInput } from '@/components/ui/unit-input';
-import { ImageIcon } from 'lucide-react';
+import { BringToFront, ImageIcon, Scaling } from 'lucide-react';
 import type { ImageObjectFit } from 'layout-element/react';
 
 /**
@@ -336,12 +336,15 @@ export function ImageStylePopover({
       </PopoverTrigger>
       <PopoverContent align="end" side="bottom" className="w-72 max-h-[80vh] overflow-y-auto">
         <PopoverHeader>
-          <PopoverTitle>이미지 스타일</PopoverTitle>
+          <PopoverTitle className="flex flex-row gap-2 items-center">
+            <ImageIcon fontSize="small" />
+            이미지 스타일
+          </PopoverTitle>
         </PopoverHeader>
         <div className="flex flex-col gap-3">
           {/* objectFit */}
           <div className="flex items-center gap-2">
-            <ImageIcon className="size-3.5 shrink-0 text-muted-foreground" />
+            <Scaling className="size-3.5 shrink-0 text-muted-foreground" />
             <span className="text-xs text-muted-foreground w-16 shrink-0">맞춤</span>
             <Select
               disabled={disabled}
