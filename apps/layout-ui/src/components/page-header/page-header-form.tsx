@@ -27,7 +27,8 @@ import {
 } from '@/components/ui/alert-dialog';
 import { LayoutEditor } from '@/components/editor/layout-editor';
 import { DEFAULT_TEXT_STYLE_SETTING, DEFAULT_PARAGRAPH_STYLE_SETTING } from '@/components/editor/text-style';
-import type { DocumentData, BoxData } from 'layout-element/react';
+import { genUUID } from 'layout-element/react';
+import type { DocumentData } from 'layout-element/react';
 
 const pageHeaderFormSchema = z.object({
   mediaUid: z.string().uuid('매체를 선택하세요'),
@@ -71,7 +72,18 @@ export function PageHeaderForm({
   const [submitting, setSubmitting] = React.useState(false);
   const [deleteAlertOpen, setDeleteAlertOpen] = React.useState(false);
   const [loadingHeader, setLoadingHeader] = React.useState(false);
-  const [documentData, setDocumentData] = React.useState<DocumentData | null>(null);
+  /**
+   * LayoutEditor에서 편집 결과를 동기화하는 ref.
+   * onDocumentDataChange 콜백으로 업데이트되며, 리렌더를 트리거하지 않는다.
+   * 저장 시점에 current 값을 읽어서 사용한다.
+   */
+  const documentDataRef = React.useRef<DocumentData | null>(null);
+  /**
+   * LayoutEditor에 주입하는 초기 데이터 (state).
+   * form 입력 변경 시 기존 편집 내용(documentDataRef)을 머지한 새 객체를 생성하여
+   * LayoutEditor가 이를 감지하고 내부 상태를 갱신하도록 한다.
+   */
+  const [initialDocumentData, setInitialDocumentData] = React.useState<DocumentData | null>(null);
 
   React.useEffect(() => {
     if (selectedUid === null) {
@@ -82,7 +94,8 @@ export function PageHeaderForm({
       setFormName(INITIAL_NAME);
       setFormDescription(INITIAL_DESCRIPTION);
       setFormHeight(INITIAL_HEIGHT);
-      setDocumentData(null);
+      documentDataRef.current = null;
+      setInitialDocumentData(null);
       setFormError(null);
       setFieldErrors({});
       setDeleteAlertOpen(false);
@@ -108,7 +121,8 @@ export function PageHeaderForm({
         const storedData = await fetchBlob(`/storage/header/${selectedUid}`);
         if (cancelled) return;
         const parsed = JSON.parse(new TextDecoder().decode(storedData)) as DocumentData;
-        setDocumentData(parsed);
+        documentDataRef.current = parsed;
+        setInitialDocumentData(parsed);
       } catch (err) {
         if (!cancelled) {
           const message =
@@ -132,64 +146,71 @@ export function PageHeaderForm({
   }, [pageStructs, formPageStructUid]);
 
   /**
-   * 선택된 지면구조를 기반으로 새 면머리의 초기 DocumentData를 생성한다.
-   * LayoutEditor의 initialDocumentData로 전달되며, role='header'가 적용되어
-   * header 박스만 편집 가능하게 렌더링된다.
-   *
-   * @param pageStruct - 선택된 지면구조 데이터
-   * @param headerHeight - 면머리 높이 (mm)
-   * @returns 초기 DocumentData
+   * 지면구조 또는 높이가 변경되면 새 면머리 추가 모드에서 initialDocumentData를 갱신한다.
+   * 지면구조가 변경되면 기존 편집 내용을 버리고 완전히 새로 생성하고,
+   * 높이만 변경되면 기존 편집 내용을 보존하고 header box 높이만 갱신한다.
    */
-  const buildInitialDocumentData = React.useCallback(
-    (pageStruct: NonNullable<typeof selectedPageStruct>, headerHeight: number): DocumentData => {
-      const editableWidth = pageStruct.data.width - pageStruct.data.paddingLeft - pageStruct.data.paddingRight;
-      const headerBox: BoxData = {
-        type: 'box',
-        role: 'header',
-        position: 'absolute',
-        left: pageStruct.data.paddingLeft,
-        top: pageStruct.data.paddingTop,
-        width: editableWidth,
-        height: headerHeight,
-      };
-      return {
-        width: pageStruct.data.width,
-        height: pageStruct.data.height,
-        paddingTop: pageStruct.data.paddingTop,
-        paddingBottom: pageStruct.data.paddingBottom,
-        paddingLeft: pageStruct.data.paddingLeft,
-        paddingRight: pageStruct.data.paddingRight,
-        columns: pageStruct.data.columns,
-        gap: pageStruct.data.gap,
-        paragraphStyle: DEFAULT_PARAGRAPH_STYLE_SETTING,
-        textStyle: DEFAULT_TEXT_STYLE_SETTING,
-        children: [headerBox],
-      };
-    },
-    [],
-  );
-
-  /**
-   * 지면구조가 변경되면 새 면머리 추가 모드에서 documentData를 초기화한다.
-   * 기존 면머리 편집 모드에서는 서버에서 불러온 데이터를 그대로 사용한다.
-   */
+  const prevPageStructUidRef = React.useRef(formPageStructUid);
   React.useEffect(() => {
     if (selectedUid !== null) return;
     if (!selectedPageStruct) {
-      setDocumentData(null);
+      documentDataRef.current = null;
+      setInitialDocumentData(null);
       return;
     }
-    setDocumentData(buildInitialDocumentData(selectedPageStruct, formHeight));
-  }, [selectedPageStruct, selectedUid, formHeight, buildInitialDocumentData]);
+    if (prevPageStructUidRef.current !== formPageStructUid) {
+      prevPageStructUidRef.current = formPageStructUid;
+      documentDataRef.current = null;
+    }
+    const current = documentDataRef.current;
+    if (current) {
+      const children = Array.isArray(current.children)
+        ? current.children.map((child) =>
+          child.type === 'box' && child.role === 'header'
+            ? { ...child, height: formHeight }
+            : child,
+        )
+        : current.children;
+      const merged = { ...current, children };
+      documentDataRef.current = merged;
+      setInitialDocumentData(merged);
+    } else {
+      const editableWidth = selectedPageStruct.data.width - selectedPageStruct.data.paddingLeft - selectedPageStruct.data.paddingRight;
+      const data: DocumentData = {
+        width: selectedPageStruct.data.width,
+        height: selectedPageStruct.data.height,
+        paddingTop: selectedPageStruct.data.paddingTop,
+        paddingBottom: selectedPageStruct.data.paddingBottom,
+        paddingLeft: selectedPageStruct.data.paddingLeft,
+        paddingRight: selectedPageStruct.data.paddingRight,
+        columns: selectedPageStruct.data.columns,
+        gap: selectedPageStruct.data.gap,
+        paragraphStyle: DEFAULT_PARAGRAPH_STYLE_SETTING,
+        textStyle: DEFAULT_TEXT_STYLE_SETTING,
+        children: [{
+          type: 'box',
+          id: genUUID(),
+          role: 'header',
+          position: 'absolute',
+          left: selectedPageStruct.data.paddingLeft,
+          top: selectedPageStruct.data.paddingTop,
+          width: editableWidth,
+          height: formHeight,
+        }],
+      };
+      documentDataRef.current = data;
+      setInitialDocumentData(data);
+    }
+  }, [selectedPageStruct, formHeight, formPageStructUid, selectedUid]);
 
   /**
    * LayoutEditor에서 문서 데이터가 변경될 때 호출되는 콜백.
-   * 편집 결과(박스 이동/크기 조절, 텍스트 수정 등)를 상태에 반영한다.
+   * 편집 결과를 ref에 동기화한다. 저장 시점에 ref.current를 읽어서 사용한다.
    *
    * @param data - LayoutEditor에서 emit된 변경된 DocumentData
    */
   const handleDocumentDataChange = React.useCallback((data: DocumentData): void => {
-    setDocumentData(data);
+    documentDataRef.current = data;
   }, []);
 
   const handleSubmit = React.useCallback(
@@ -227,7 +248,7 @@ export function PageHeaderForm({
               ...(result.data.description !== undefined && result.data.description !== ''
                 ? { description: result.data.description }
                 : { description: null }),
-              documentData: documentData ?? {},
+              documentData: documentDataRef.current ?? {},
             }),
           });
         } else {
@@ -235,7 +256,7 @@ export function PageHeaderForm({
             method: 'POST',
             body: JSON.stringify({
               ...result.data,
-              documentData: documentData ?? {},
+              documentData: documentDataRef.current ?? {},
             }),
           });
         }
@@ -251,7 +272,7 @@ export function PageHeaderForm({
         setSubmitting(false);
       }
     },
-    [formMediaUid, formPageStructUid, formName, formDescription, formHeight, selectedUid, onSaved, onCancel, documentData],
+    [formMediaUid, formPageStructUid, formName, formDescription, formHeight, selectedUid, onSaved, onCancel],
   );
 
   const handleDelete = React.useCallback(async (): Promise<void> => {
@@ -415,9 +436,9 @@ export function PageHeaderForm({
             </div>
           </form>
 
-          {documentData ? (
+          {initialDocumentData ? (
             <LayoutEditor
-              initialDocumentData={documentData}
+              initialDocumentData={initialDocumentData}
               onDocumentDataChange={handleDocumentDataChange}
               role="header"
               className="flex-1"

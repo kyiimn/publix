@@ -467,16 +467,6 @@ export function LayoutEditor({
 
   const initialDataRef = React.useRef({ initialDocumentData, role });
 
-  React.useEffect(() => {
-    if (!resourcesReady) return;
-    const element = layoutDocRef.current;
-    if (!element) return;
-    const { initialDocumentData: data, role: editorRole } = initialDataRef.current;
-    const applied = applyRoleToDocumentData(data, editorRole);
-    element.data = applied;
-    setDocumentData(applied);
-  }, [resourcesReady]);
-
   /**
    * `initialDocumentData` prop이 변경되면 LayoutDocumentElement의 data를
    * 업데이트하여 외부 상태 변경이 즉시 반영되도록 한다.
@@ -488,7 +478,7 @@ export function LayoutEditor({
     const applied = applyRoleToDocumentData(initialDocumentData, role);
     element.data = applied;
     setDocumentData(applied);
-  }, [initialDocumentData, resourcesReady, role]);
+  }, [initialDocumentData, resourcesReady, role, onDocumentDataChange]);
 
   /**
    * EditManager 이벤트로부터 LayoutDocumentElement의 현재 data를 읽어와
@@ -764,23 +754,23 @@ export function LayoutEditor({
       const layouts = event.selectedLayouts ?? [];
       setSelectedLayouts(layouts);
 
-        const paragraphLayouts = layouts.filter((l) => l.contentType === 'paragraph').map(l => l.items[0]) as LayoutParagraphElement[];
-        if (paragraphLayouts.length < 1) {
-          setSelectionTextStyle(undefined);
-          setSelectionParagraphStyle(undefined);
-          setSelectionColumnSetting(undefined);
-          setSelectionEditableWidth(undefined);
-        } else {
-          const selectionTextStyle = recomputeSelectionTextStyle(paragraphLayouts);
-          const selectionParagraphStyle = recomputeSelectionParagraphStyle(paragraphLayouts);
-          const { setting: selectionColumnSetting, editableWidth: selectionEditableWidth } =
-            recomputeSelectionColumnSetting(paragraphLayouts);
+      const paragraphLayouts = layouts.filter((l) => l.contentType === 'paragraph').map(l => l.items[0]) as LayoutParagraphElement[];
+      if (paragraphLayouts.length < 1) {
+        setSelectionTextStyle(undefined);
+        setSelectionParagraphStyle(undefined);
+        setSelectionColumnSetting(undefined);
+        setSelectionEditableWidth(undefined);
+      } else {
+        const selectionTextStyle = recomputeSelectionTextStyle(paragraphLayouts);
+        const selectionParagraphStyle = recomputeSelectionParagraphStyle(paragraphLayouts);
+        const { setting: selectionColumnSetting, editableWidth: selectionEditableWidth } =
+          recomputeSelectionColumnSetting(paragraphLayouts);
 
-          setSelectionTextStyle(selectionTextStyle);
-          setSelectionParagraphStyle(selectionParagraphStyle);
-          setSelectionColumnSetting(selectionColumnSetting);
-          setSelectionEditableWidth(selectionEditableWidth);
-        }
+        setSelectionTextStyle(selectionTextStyle);
+        setSelectionParagraphStyle(selectionParagraphStyle);
+        setSelectionColumnSetting(selectionColumnSetting);
+        setSelectionEditableWidth(selectionEditableWidth);
+      }
 
       if (layouts.length < 1) {
         setSelectionBoxStyle(undefined);
@@ -882,7 +872,7 @@ export function LayoutEditor({
 
   React.useEffect(() => {
     return () => {
-      editManager.current.resetScale();
+      editManager.current.reset();
     };
   }, []);
 
@@ -1156,8 +1146,8 @@ export function LayoutEditor({
           positionValue={selectionBoxStyle?.position ?? null}
           onPositionChange={(position): void => { handlePopoverBoxStyleChange({ position }); }}
           selectedLayoutCount={selectedLayouts.length}
-           onDeleteClick={() => setDeleteConfirmOpen(true)}
-           onZIndexOrderChange={handleZIndexOrderChange}
+          onDeleteClick={() => setDeleteConfirmOpen(true)}
+          onZIndexOrderChange={handleZIndexOrderChange}
           boxStyle={selectionBoxStyle}
           onBoxStyleChange={handlePopoverBoxStyleChange}
           boxContentType={selectedLayouts.length === 1 ? selectedLayouts[0]!.contentType : null}

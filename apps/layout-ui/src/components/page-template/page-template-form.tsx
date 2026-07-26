@@ -67,7 +67,18 @@ export function PageTemplateForm({
   const [submitting, setSubmitting] = React.useState(false);
   const [deleteAlertOpen, setDeleteAlertOpen] = React.useState(false);
   const [loadingTemplate, setLoadingTemplate] = React.useState(false);
-  const [documentData, setDocumentData] = React.useState<DocumentData | null>(null);
+  /**
+   * LayoutEditor에서 편집 결과를 동기화하는 ref.
+   * onDocumentDataChange 콜백으로 업데이트되며, 리렌더를 트리거하지 않는다.
+   * 저장 시점에 current 값을 읽어서 사용한다.
+   */
+  const documentDataRef = React.useRef<DocumentData | null>(null);
+  /**
+   * LayoutEditor에 주입하는 초기 데이터 (state).
+   * 서버에서 불러온 데이터를 그대로 주입하거나, 새 템플릿 추가 시 생성한 데이터를 주입한다.
+   * LayoutEditor는 initialDocumentData가 변경되면 내부 상태를 갱신한다.
+   */
+  const [initialDocumentData, setInitialDocumentData] = React.useState<DocumentData | null>(null);
 
   React.useEffect(() => {
     if (selectedUid === null) {
@@ -77,7 +88,8 @@ export function PageTemplateForm({
       setFormPageStructUid(firstPageStruct?.uid ?? '');
       setFormTitle(INITIAL_TITLE);
       setFormDescription(INITIAL_DESCRIPTION);
-      setDocumentData(null);
+      documentDataRef.current = null;
+      setInitialDocumentData(null);
       setFormError(null);
       setFieldErrors({});
       setDeleteAlertOpen(false);
@@ -102,7 +114,8 @@ export function PageTemplateForm({
         const storedData = await fetchBlob(`/storage/template/${selectedUid}`);
         if (cancelled) return;
         const parsed = JSON.parse(new TextDecoder().decode(storedData)) as DocumentData;
-        setDocumentData(parsed);
+        documentDataRef.current = parsed;
+        setInitialDocumentData(parsed);
       } catch (err) {
         if (!cancelled) {
           const message =
@@ -126,53 +139,41 @@ export function PageTemplateForm({
   }, [pageStructs, formPageStructUid]);
 
   /**
-   * 선택된 지면구조를 기반으로 새 템플릿의 초기 DocumentData를 생성한다.
-   * LayoutEditor의 initialDocumentData로 전달되며, role='template'이 적용되어
-   * ad/header 박스는 잠금 상태로, 나머지 박스만 편집 가능하게 렌더링된다.
-   *
-   * @param pageStruct - 선택된 지면구조 데이터
-   * @returns 초기 DocumentData
-   */
-  const buildInitialDocumentData = React.useCallback(
-    (pageStruct: NonNullable<typeof selectedPageStruct>): DocumentData => {
-      return {
-        width: pageStruct.data.width,
-        height: pageStruct.data.height,
-        paddingTop: pageStruct.data.paddingTop,
-        paddingBottom: pageStruct.data.paddingBottom,
-        paddingLeft: pageStruct.data.paddingLeft,
-        paddingRight: pageStruct.data.paddingRight,
-        columns: pageStruct.data.columns,
-        gap: pageStruct.data.gap,
-        paragraphStyle: DEFAULT_PARAGRAPH_STYLE_SETTING,
-        textStyle: DEFAULT_TEXT_STYLE_SETTING,
-        children: [],
-      };
-    },
-    [],
-  );
-
-  /**
-   * 지면구조가 변경되면 새 템플릿 추가 모드에서 documentData를 초기화한다.
+   * 지면구조가 변경되면 새 템플릿 추가 모드에서 initialDocumentData를 초기화한다.
    * 기존 템플릿 편집 모드에서는 서버에서 불러온 데이터를 그대로 사용한다.
    */
   React.useEffect(() => {
     if (selectedUid !== null) return;
     if (!selectedPageStruct) {
-      setDocumentData(null);
+      documentDataRef.current = null;
+      setInitialDocumentData(null);
       return;
     }
-    setDocumentData(buildInitialDocumentData(selectedPageStruct));
-  }, [selectedPageStruct, selectedUid, buildInitialDocumentData]);
+    const data: DocumentData = {
+      width: selectedPageStruct.data.width,
+      height: selectedPageStruct.data.height,
+      paddingTop: selectedPageStruct.data.paddingTop,
+      paddingBottom: selectedPageStruct.data.paddingBottom,
+      paddingLeft: selectedPageStruct.data.paddingLeft,
+      paddingRight: selectedPageStruct.data.paddingRight,
+      columns: selectedPageStruct.data.columns,
+      gap: selectedPageStruct.data.gap,
+      paragraphStyle: DEFAULT_PARAGRAPH_STYLE_SETTING,
+      textStyle: DEFAULT_TEXT_STYLE_SETTING,
+      children: [],
+    };
+    documentDataRef.current = data;
+    setInitialDocumentData(data);
+  }, [selectedPageStruct, selectedUid]);
 
   /**
    * LayoutEditor에서 문서 데이터가 변경될 때 호출되는 콜백.
-   * 편집 결과를 상태에 반영한다.
+   * 편집 결과를 ref에 동기화한다. 리렌더를 트리거하지 않으며, 저장 시점에 ref.current를 읽어서 사용한다.
    *
    * @param data - LayoutEditor에서 emit된 변경된 DocumentData
    */
   const handleDocumentDataChange = React.useCallback((data: DocumentData): void => {
-    setDocumentData(data);
+    documentDataRef.current = data;
   }, []);
 
   const handleSubmit = React.useCallback(
@@ -208,7 +209,7 @@ export function PageTemplateForm({
               ...(result.data.description !== undefined && result.data.description !== ''
                 ? { description: result.data.description }
                 : { description: null }),
-              documentData: documentData ?? {},
+              documentData: documentDataRef.current ?? {},
             }),
           });
         } else {
@@ -216,7 +217,7 @@ export function PageTemplateForm({
             method: 'POST',
             body: JSON.stringify({
               ...result.data,
-              documentData: documentData ?? {},
+              documentData: documentDataRef.current ?? {},
             }),
           });
         }
@@ -232,7 +233,7 @@ export function PageTemplateForm({
         setSubmitting(false);
       }
     },
-    [formMediaUid, formPageStructUid, formTitle, formDescription, selectedUid, onSaved, onCancel, documentData],
+    [formMediaUid, formPageStructUid, formTitle, formDescription, selectedUid, onSaved, onCancel],
   );
 
   const handleDelete = React.useCallback(async (): Promise<void> => {
@@ -384,9 +385,9 @@ export function PageTemplateForm({
           </form>
 
           {/* Right panel — editor fills remaining space */}
-          {documentData ? (
+          {initialDocumentData ? (
             <LayoutEditor
-              initialDocumentData={documentData}
+              initialDocumentData={initialDocumentData}
               onDocumentDataChange={handleDocumentDataChange}
               role="template"
               className="flex-1"
