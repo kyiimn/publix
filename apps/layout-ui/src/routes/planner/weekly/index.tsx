@@ -1,26 +1,217 @@
+import { createFileRoute, useNavigate } from '@tanstack/react-router';
 import * as React from 'react';
-
-import { createFileRoute, redirect } from '@tanstack/react-router';
+import { z } from 'zod';
+import { columns } from '@/components/week-plan/columns';
+import { WeekPlanDialog, type WeekPlanFormData } from '@/components/week-plan/week-plan-dialog';
+import type {
+  WeekPlanResponse,
+  WeekPlanListResponse,
+  SectionListResponse,
+  RegionListResponse,
+  PageStructListResponse,
+  PageHeaderListResponse,
+  PageTemplateListResponse,
+  UserListResponse,
+  AdInfoListResponse,
+} from '@paper-gen/dto';
+import { usePlannerMedia } from '@/contexts/planner-media-context';
+import { fetchApi, ApiError, buildQueryString } from '@/lib/api';
+import { DataTable } from '@/components/data-table/data-table';
+import { Button } from '@/components/ui/button';
+import { Plus } from 'lucide-react';
+import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { useSaveRouteSearch } from '@/contexts/route-search-memory-context';
 
+const DAY_TABS: { value: DayValue; label: string }[] = [
+  { value: '0', label: '일' },
+  { value: '1', label: '월' },
+  { value: '2', label: '화' },
+  { value: '3', label: '수' },
+  { value: '4', label: '목' },
+  { value: '5', label: '금' },
+  { value: '6', label: '토' },
+];
+
+const DAY_VALUES = ['0', '1', '2', '3', '4', '5', '6'] as const;
+type DayValue = typeof DAY_VALUES[number];
+
+const weekPlanSearchSchema = z.object({
+  day: z.enum(DAY_VALUES).default('1').catch('1'),
+});
+
 export const Route = createFileRoute('/planner/weekly/')({
-  beforeLoad: ({ context }) => {
-    if (context.auth.isLoading) return;
-    const { isAdmin, isPlanner } = context.auth.user ?? {};
-    if (isAdmin !== true && isPlanner !== true) {
-      throw redirect({ to: '/' });
-    }
-  },
+  validateSearch: weekPlanSearchSchema,
   component: WeeklyPage,
 });
 
-
 function WeeklyPage(): React.ReactElement {
   useSaveRouteSearch();
+  const { day } = Route.useSearch();
+  const { mediaUid } = usePlannerMedia();
+  const navigate = useNavigate();
+
+  const [data, setData] = React.useState<WeekPlanListResponse>({ items: [], total: 0 });
+  const [error, setError] = React.useState<string | null>(null);
+  const [dialogOpen, setDialogOpen] = React.useState(false);
+  const [editItem, setEditItem] = React.useState<WeekPlanResponse | undefined>(undefined);
+
+  const dayApiParam = Number(day);
+
+  const refreshData = React.useCallback(async (): Promise<void> => {
+    try {
+      setError(null);
+      const qs = buildQueryString({
+        day: dayApiParam,
+        ...(mediaUid ? { mediaUid } : {}),
+      });
+      const result = await fetchApi<WeekPlanListResponse>(`/planner/week-plan${qs}`);
+      if (result) {
+        setData(result);
+      }
+    } catch (err) {
+      const message =
+        err instanceof ApiError
+          ? `주간계획 목록을 불러올 수 없습니다. (HTTP ${err.status})`
+          : '주간계획 목록을 불러올 수 없습니다.';
+      setError(message);
+    }
+  }, [dayApiParam, mediaUid]);
+
+  React.useEffect(() => {
+    void refreshData();
+  }, [refreshData]);
+
+  const handleDayChange = React.useCallback((value: DayValue) => {
+    void navigate({ to: '/planner/weekly', search: { day: value } });
+  }, [navigate]);
+
+  const buildBody = React.useCallback((formData: WeekPlanFormData, existing?: WeekPlanResponse) => {
+    const body: Record<string, unknown> = {
+      mediaUid: formData.mediaUid,
+      day: formData.day,
+      sectionUid: formData.sectionUid,
+      regionUid: formData.regionUid,
+      pageStructUid: formData.pageStructUid,
+      pageName: formData.pageName,
+      page: formData.page,
+      sectionPage: formData.sectionPage,
+      colorType: formData.colorType,
+    };
+    if (formData.adInfoUid !== undefined) {
+      body.adInfoUid = formData.adInfoUid;
+    } else if (existing) {
+      body.adInfoUid = null;
+    }
+    if (formData.workerUserUid !== undefined) {
+      body.workerUserUid = formData.workerUserUid;
+    } else if (existing) {
+      body.workerUserUid = null;
+    }
+    if (formData.pageHeaderUid !== undefined) {
+      body.pageHeaderUid = formData.pageHeaderUid;
+      body.pageTemplateUid = null;
+    } else if (formData.pageTemplateUid !== undefined) {
+      body.pageTemplateUid = formData.pageTemplateUid;
+      body.pageHeaderUid = null;
+    }
+    return body;
+  }, []);
+
   return (
-    <div className="flex flex-col items-center justify-center gap-4 p-6">
-      <h1 className="text-2xl font-bold">주간계획</h1>
-      <p className="text-muted-foreground">주간 지면 계획을 관리합니다.</p>
+    <div className="space-y-4">
+      <h1 className="text-2xl font-bold">주간계획 관리</h1>
+      {error && (
+        <div className="rounded-md border border-destructive/50 bg-destructive/10 px-4 py-3 text-sm text-destructive">
+          {error}
+        </div>
+      )}
+      <DataTable
+        columns={columns}
+        data={data.items}
+        hidePagination
+        onRowDoubleClick={(item) => { setEditItem(item); setDialogOpen(true); }}
+        toolbar={() => (
+          <div className="flex items-center gap-2">
+            <Tabs value={day} onValueChange={(value) => handleDayChange(value as DayValue)}>
+              <TabsList>
+                {DAY_TABS.map((tab) => (
+                  <TabsTrigger key={tab.value} value={tab.value}>{tab.label}</TabsTrigger>
+                ))}
+              </TabsList>
+            </Tabs>
+            <Button className="ml-auto" onClick={() => { setEditItem(undefined); setDialogOpen(true); }}>
+              <Plus />
+              주간계획 추가
+            </Button>
+          </div>
+        )}
+      />
+      <WeekPlanDialog
+        open={dialogOpen}
+        onOpenChange={setDialogOpen}
+        onSaved={refreshData}
+        weekPlan={editItem}
+        mediaUid={mediaUid || undefined}
+        defaultDay={dayApiParam}
+        onLoadData={async (uid) => {
+          const result = await fetchApi<WeekPlanResponse>(`/planner/week-plan/${uid}`);
+          if (!result) throw new Error('주간계획 항목을 불러올 수 없습니다.');
+          return result;
+        }}
+        onSubmit={async (formData, isEdit, uid) => {
+          const existing = isEdit ? editItem : undefined;
+          const body = buildBody(formData, existing);
+          if (isEdit && uid) {
+            const { mediaUid: _mediaUid, day: _day, sectionUid: _sectionUid, regionUid: _regionUid, ...patchBody } = body;
+            await fetchApi<WeekPlanResponse>(`/planner/week-plan/${uid}`, {
+              method: 'PATCH',
+              body: JSON.stringify(patchBody),
+            });
+          } else {
+            await fetchApi<WeekPlanResponse>('/planner/week-plan', {
+              method: 'POST',
+              body: JSON.stringify(body),
+            });
+          }
+        }}
+        onDelete={async (uid) => {
+          await fetchApi(`/planner/week-plan/${uid}`, { method: 'DELETE' });
+        }}
+        onLoadSections={async () => {
+          if (!mediaUid) return [];
+          const result = await fetchApi<SectionListResponse>(`/code/section${buildQueryString({ mediaUid })}`);
+          return result?.items ?? [];
+        }}
+        onLoadRegions={async () => {
+          if (!mediaUid) return [];
+          const result = await fetchApi<RegionListResponse>(`/code/region${buildQueryString({ mediaUid })}`);
+          return result?.items ?? [];
+        }}
+        onLoadPageStructs={async () => {
+          if (!mediaUid) return [];
+          const result = await fetchApi<PageStructListResponse>(`/code/page-struct${buildQueryString({ mediaUid })}`);
+          return result?.items ?? [];
+        }}
+        onLoadPageHeaders={async () => {
+          if (!mediaUid) return [];
+          const result = await fetchApi<PageHeaderListResponse>(`/planner/page-header${buildQueryString({ mediaUid })}`);
+          return result?.items ?? [];
+        }}
+        onLoadPageTemplates={async () => {
+          if (!mediaUid) return [];
+          const result = await fetchApi<PageTemplateListResponse>(`/planner/page-template${buildQueryString({ mediaUid })}`);
+          return result?.items ?? [];
+        }}
+        onLoadWorkers={async () => {
+          const result = await fetchApi<UserListResponse>('/code/user');
+          return result?.items ?? [];
+        }}
+        onLoadAdInfos={async () => {
+          if (!mediaUid) return [];
+          const result = await fetchApi<AdInfoListResponse>(`/code/ad-info${buildQueryString({ mediaUid })}`);
+          return result?.items ?? [];
+        }}
+      />
     </div>
   );
 }
