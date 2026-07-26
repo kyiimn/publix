@@ -11,8 +11,14 @@
  * @module storage
  */
 
-export { LocalStorageProvider, getExtension } from "./storage-provider.js";
-export type { IStorageProvider } from "./storage-provider.js";
+export {
+  LocalStorageProvider,
+  getExtension,
+  buildStoragePath,
+  buildStorageDir,
+  STORAGE_TYPES,
+} from "./storage-provider.js";
+export type { IStorageProvider, StorageType } from "./storage-provider.js";
 
 import { LocalStorageProvider } from "./storage-provider.js";
 
