@@ -32,6 +32,9 @@ export const addImageToPlaceGun = (image: ImageResponse): void => {
       uid: image.uid,
       caption: image.description ?? '',
       url: `IMAGE/${image.uid}`,
+      width: image.width,
+      height: image.height,
+      dpi: image.resolution,
     },
   });
 };
@@ -46,6 +49,9 @@ export const addAdToPlaceGun = (ad: AdResponse): void => {
       uid: ad.uid,
       caption: ad.description ?? '',
       url: `AD/${ad.uid}`,
+      width: ad.width,
+      height: ad.height,
+      dpi: ad.resolution,
     },
   });
 };
