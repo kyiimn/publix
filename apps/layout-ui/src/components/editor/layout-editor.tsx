@@ -385,7 +385,7 @@ const extractColumnSettingFromParagraph = (
 
 type LayoutEditorProps = {
   initialDocumentData: DocumentData;
-  onDocumentDataChange: (data: DocumentData) => void;
+  onDocumentDataChange?: (data: DocumentData) => void;
   role?: LayoutEditorRole;
   className?: string;
 };
@@ -494,7 +494,7 @@ export function LayoutEditor({
     const emitted: DocumentData = Array.isArray(currentData.children)
       ? { ...currentData, children: stripLocksDeep(currentData.children) }
       : currentData;
-    onDocumentDataChange(emitted);
+    onDocumentDataChange?.(emitted);
   }, [onDocumentDataChange]);
 
   /**
@@ -903,7 +903,7 @@ export function LayoutEditor({
       element.textStyle = { ...text } as TextStyle;
 
       setDocumentData(element.data);
-      onDocumentDataChange(element.data);
+      onDocumentDataChange?.(element.data);
     },
     [onDocumentDataChange],
   );

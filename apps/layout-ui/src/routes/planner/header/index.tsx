@@ -9,8 +9,10 @@ import type {
   PageStructListResponse,
 } from '@paper-gen/dto';
 import { usePlannerMedia } from '@/contexts/planner-media-context';
-import { fetchApi, ApiError, buildQueryString } from '@/lib/api';
+import { fetchApi, fetchBlob, ApiError, buildQueryString } from '@/lib/api';
 import { DataTable } from '@/components/data-table/data-table';
+import { LayoutEditor } from '@/components/editor/layout-editor';
+import type { DocumentData } from 'layout-element/react';
 import { Input } from '@/components/ui/input';
 import { useDebouncedSearch } from '@/hooks/use-debounced-search';
 import { Button } from '@/components/ui/button';
@@ -63,6 +65,11 @@ function HeaderPage(): React.ReactElement {
 
   const [selectedUid, setSelectedUid] = React.useState<string | null>(null);
   const [editMode, setEditMode] = React.useState(false);
+
+  const [previewHeader, setPreviewHeader] = React.useState<PageHeaderResponse | null>(null);
+  const [previewDocumentData, setPreviewDocumentData] = React.useState<DocumentData | null>(null);
+  const [previewLoading, setPreviewLoading] = React.useState(false);
+  const [previewError, setPreviewError] = React.useState<string | null>(null);
 
   React.useEffect(() => {
     let cancelled = false;
@@ -158,6 +165,34 @@ function HeaderPage(): React.ReactElement {
     setEditMode(true);
   }, []);
 
+  const previewRequestIdRef = React.useRef(0);
+  const handleRowClick = React.useCallback((header: PageHeaderResponse): void => {
+    if (previewHeader?.uid === header.uid && previewDocumentData !== null) return;
+    const requestId = ++previewRequestIdRef.current;
+    setPreviewHeader(header);
+    setPreviewError(null);
+    setPreviewLoading(true);
+    void (async () => {
+      try {
+        const buf = await fetchBlob(`/storage/header/${header.uid}`);
+        if (requestId !== previewRequestIdRef.current) return;
+        const text = new TextDecoder().decode(buf);
+        const parsed = JSON.parse(text) as DocumentData;
+        if (requestId !== previewRequestIdRef.current) return;
+        setPreviewDocumentData(parsed);
+      } catch (err) {
+        if (requestId !== previewRequestIdRef.current) return;
+        const message =
+          err instanceof ApiError
+            ? `미리보기를 불러올 수 없습니다. (HTTP ${err.status})`
+            : '미리보기를 불러올 수 없습니다.';
+        setPreviewError(message);
+      } finally {
+        if (requestId === previewRequestIdRef.current) setPreviewLoading(false);
+      }
+    })();
+  }, [previewHeader?.uid, previewDocumentData]);
+
   const cancelEdit = React.useCallback((): void => {
     setEditMode(false);
     setSelectedUid(null);
@@ -193,6 +228,7 @@ function HeaderPage(): React.ReactElement {
               pageSize={limit}
               onPageSizeChange={handlePageSizeChange}
               onRowDoubleClick={startEdit}
+              onRowClick={handleRowClick}
               toolbar={() => (
                 <div className="flex items-center gap-2">
                   <Select value={pageStructUid} onValueChange={handlePageStructChange}>
@@ -229,11 +265,45 @@ function HeaderPage(): React.ReactElement {
             />
           </div>
 
-          <div className="flex flex-1 items-center justify-center min-w-0 rounded-lg border border-dashed bg-muted/50">
-            <div className="flex flex-col items-center gap-2 text-muted-foreground">
-              <span className="text-lg font-medium">면머리를 선택하거나 추가하세요</span>
-              <span className="text-sm">목록에서 항목을 더블클릭하거나 "면머리 추가"를 눌러 수정하세요</span>
-            </div>
+          <div className="flex flex-col flex-1 min-w-0 gap-2">
+            {previewHeader && (
+              <div className="flex items-baseline gap-2 shrink-0">
+                <span className="text-sm font-medium truncate">{previewHeader.name}</span>
+                {previewHeader.pageStructName && (
+                  <span className="text-xs text-muted-foreground truncate">
+                    {previewHeader.pageStructName} · 높이 {previewHeader.height}
+                  </span>
+                )}
+              </div>
+            )}
+            {previewError && (
+              <div className="rounded-md border border-destructive/50 bg-destructive/10 px-4 py-3 text-sm text-destructive shrink-0">
+                {previewError}
+              </div>
+            )}
+            {previewDocumentData === null && !previewLoading ? (
+              <div className="flex flex-1 items-center justify-center min-w-0 rounded-lg border border-dashed bg-muted/50">
+                <div className="flex flex-col items-center gap-2 text-muted-foreground">
+                  <span className="text-lg font-medium">면머리를 선택하거나 추가하세요</span>
+                  <span className="text-sm">목록에서 항목을 클릭해 미리보거나, 더블클릭으로 수정하세요</span>
+                </div>
+              </div>
+            ) : (
+              <div className="relative flex-1 min-w-0 rounded-lg border bg-muted/30 overflow-hidden">
+                {previewDocumentData !== null && (
+                  <LayoutEditor
+                    initialDocumentData={previewDocumentData}
+                    role="viewer"
+                    className="h-full"
+                  />
+                )}
+                {previewLoading && (
+                  <div className="absolute inset-0 flex items-center justify-center bg-background/60 backdrop-blur-sm">
+                    <span className="text-muted-foreground">불러오는 중...</span>
+                  </div>
+                )}
+              </div>
+            )}
           </div>
         </div>
       )}
