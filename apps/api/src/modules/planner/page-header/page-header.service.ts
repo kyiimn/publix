@@ -3,7 +3,7 @@ import { createLogger } from "@paper-gen/core";
 import { HttpError } from "@/lib/http-error";
 import { throwPrismaAsHttpError } from "@/lib/db-error";
 import { DEFAULT_LIMIT } from "@paper-gen/dto";
-import { storage } from "@/modules/storage";
+import { storage, buildStoragePath } from "@/modules/storage";
 import type { CreatePageHeaderRequest, UpdatePageHeaderRequest, PageHeaderListQuery } from "@paper-gen/dto";
 
 const logger = createLogger("PageHeaderService");
@@ -131,7 +131,7 @@ export class PageHeaderService {
   delete = async (companyUid: string, uid: string): Promise<void> => {
     await this.getByUid(companyUid, uid);
     try {
-      await storage.delete(`header/${companyUid}/${uid}.json`);
+      await storage.delete(buildStoragePath("header", companyUid, uid, "json"));
     } catch (error) {
       logger.warn("Failed to delete header file", { uid, error });
     }

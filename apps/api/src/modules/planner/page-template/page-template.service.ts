@@ -3,7 +3,7 @@ import { createLogger } from "@paper-gen/core";
 import { HttpError } from "@/lib/http-error";
 import { throwPrismaAsHttpError } from "@/lib/db-error";
 import { DEFAULT_LIMIT } from "@paper-gen/dto";
-import { storage } from "@/modules/storage";
+import { storage, buildStoragePath } from "@/modules/storage";
 import type { CreatePageTemplateRequest, UpdatePageTemplateRequest, PageTemplateListQuery } from "@paper-gen/dto";
 
 const logger = createLogger("PageTemplateService");
@@ -128,7 +128,7 @@ export class PageTemplateService {
   delete = async (companyUid: string, uid: string): Promise<void> => {
     await this.getByUid(companyUid, uid);
     try {
-      await storage.delete(`template/${companyUid}/${uid}.json`);
+      await storage.delete(buildStoragePath("template", companyUid, uid, "json"));
     } catch (error) {
       logger.warn("Failed to delete template file", { uid, error });
     }
