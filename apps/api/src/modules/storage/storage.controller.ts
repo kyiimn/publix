@@ -2,7 +2,8 @@ import { Request, Response, NextFunction } from "express";
 import { uidParamSchema } from "@paper-gen/dto";
 import { requireUser } from "@/lib/request-guards";
 import { HttpError } from "@/lib/http-error";
-import { storage } from "@/modules/storage";
+import { storage, buildStoragePath, buildStorageDir, STORAGE_TYPES } from "@/modules/storage";
+import type { StorageType } from "@/modules/storage";
 import { FontInfoService } from "@/modules/admin/font-info/font-info.service";
 import { prisma } from "@/lib/db";
 
@@ -13,103 +14,67 @@ type FileResolver = (
 ) => Promise<{ buffer: Buffer; mimeType: string; fileName: string }>;
 
 export class StorageController {
-  private readonly _resolvers: Record<string, FileResolver>;
-  private readonly _validTypes: Set<string>;
+  private readonly _resolvers: Record<StorageType, FileResolver>;
 
   constructor(fontInfoService: FontInfoService) {
     this._resolvers = {
       font: (companyUid, uid) => fontInfoService.getFile(companyUid, uid),
-      template: (companyUid, uid) => this._getTemplateFile(companyUid, uid),
-      image: (companyUid, uid, variant) => this._getImageFile(companyUid, uid, variant),
-      ad: (companyUid, uid, variant) => this._getAdFile(companyUid, uid, variant),
+      template: (companyUid, uid) => this._getJsonFile("template", companyUid, uid),
+      header: (companyUid, uid) => this._getJsonFile("header", companyUid, uid),
+      image: (companyUid, uid, variant) => this._getDatedFile("image", companyUid, uid, variant),
+      ad: (companyUid, uid, variant) => this._getDatedFile("ad", companyUid, uid, variant),
     };
-    this._validTypes = new Set(Object.keys(this._resolvers));
   }
 
-  private _getTemplateFile = async (
+  private _getJsonFile = async (
+    type: StorageType,
     companyUid: string,
     uid: string,
   ): Promise<{ buffer: Buffer; mimeType: string; fileName: string }> => {
-    const relativePath = `template/${companyUid}/${uid}.json`;
+    const relativePath = buildStoragePath(type, companyUid, uid, "json");
     const buffer = await storage.read(relativePath);
     return { buffer, mimeType: "application/json", fileName: `${uid}.json` };
   };
 
-  private _getImageFile = async (
+  private _getDatedFile = async (
+    type: StorageType,
     companyUid: string,
     uid: string,
     variant?: string,
   ): Promise<{ buffer: Buffer; mimeType: string; fileName: string }> => {
-    const image = await prisma.image.findUnique({
-      where: { uid },
-      select: { extension: true, createdAt: true, version: true, media: { select: { companyUid: true } } },
-    });
-    if (!image || image.media.companyUid !== companyUid) {
-      throw new HttpError(404, "Image not found", "NOT_FOUND");
-    }
-    const d = image.createdAt;
-    const pad = (n: number) => String(n).padStart(2, "0");
-    const datePart = `${d.getFullYear()}/${pad(d.getMonth() + 1)}/${pad(d.getDate())}`;
-    const ver = image.version;
+    const entity = type === "image"
+      ? await prisma.image.findUnique({
+          where: { uid },
+          select: { extension: true, createdAt: true, version: true, media: { select: { companyUid: true } } },
+        })
+      : await prisma.ad.findUnique({
+          where: { uid },
+          select: { extension: true, createdAt: true, version: true, media: { select: { companyUid: true } } },
+        });
 
-    let relativePath: string;
+    const label = type === "image" ? "Image" : "Ad";
+    if (!entity || entity.media.companyUid !== companyUid) {
+      throw new HttpError(404, `${label} not found`, "NOT_FOUND");
+    }
+
+    const dir = buildStorageDir(type, companyUid, entity.createdAt);
+    const ver = entity.version;
+    const ext = entity.extension;
+
     let fileName: string;
     let mimeType: string;
-
     if (variant === "work") {
-      relativePath = `image/${companyUid}/${datePart}/${uid}.work.${ver}.png`;
       fileName = `${uid}.work.${ver}.png`;
       mimeType = "image/png";
     } else if (variant === "thumb") {
-      relativePath = `image/${companyUid}/${datePart}/${uid}.thumb.${ver}.png`;
       fileName = `${uid}.thumb.${ver}.png`;
       mimeType = "image/png";
     } else {
-      relativePath = `image/${companyUid}/${datePart}/${uid}.${ver}.${image.extension}`;
-      fileName = `${uid}.${ver}.${image.extension}`;
-      mimeType = this._getMimeType(image.extension);
+      fileName = `${uid}.${ver}.${ext}`;
+      mimeType = this._getMimeType(ext);
     }
 
-    const buffer = await storage.read(relativePath);
-    return { buffer, mimeType, fileName };
-  };
-
-  private _getAdFile = async (
-    companyUid: string,
-    uid: string,
-    variant?: string,
-  ): Promise<{ buffer: Buffer; mimeType: string; fileName: string }> => {
-    const ad = await prisma.ad.findUnique({
-      where: { uid },
-      select: { extension: true, createdAt: true, version: true, media: { select: { companyUid: true } } },
-    });
-    if (!ad || ad.media.companyUid !== companyUid) {
-      throw new HttpError(404, "Ad not found", "NOT_FOUND");
-    }
-    const d = ad.createdAt;
-    const pad = (n: number) => String(n).padStart(2, "0");
-    const datePart = `${d.getFullYear()}/${pad(d.getMonth() + 1)}/${pad(d.getDate())}`;
-    const ver = ad.version;
-
-    let relativePath: string;
-    let fileName: string;
-    let mimeType: string;
-
-    if (variant === "work") {
-      relativePath = `image/${companyUid}/${datePart}/${uid}.work.${ver}.png`;
-      fileName = `${uid}.work.${ver}.png`;
-      mimeType = "image/png";
-    } else if (variant === "thumb") {
-      relativePath = `image/${companyUid}/${datePart}/${uid}.thumb.${ver}.png`;
-      fileName = `${uid}.thumb.${ver}.png`;
-      mimeType = "image/png";
-    } else {
-      relativePath = `image/${companyUid}/${datePart}/${uid}.${ver}.${ad.extension}`;
-      fileName = `${uid}.${ver}.${ad.extension}`;
-      mimeType = this._getMimeType(ad.extension);
-    }
-
-    const buffer = await storage.read(relativePath);
+    const buffer = await storage.read(`${dir}/${fileName}`);
     return { buffer, mimeType, fileName };
   };
 
@@ -139,12 +104,12 @@ export class StorageController {
       const type = req.params.type as string;
       const uidRaw = req.params.uid as string;
 
-      if (!this._validTypes.has(type)) {
+      if (!STORAGE_TYPES.has(type as StorageType)) {
         throw new HttpError(400, `Unsupported storage type: ${type}`, "INVALID_STORAGE_TYPE");
       }
 
       const { uid } = uidParamSchema.parse({ uid: uidRaw });
-      const resolver = this._resolvers[type]!;
+      const resolver = this._resolvers[type as StorageType];
       const variant = req.query.variant as string | undefined;
       const { buffer, mimeType, fileName } = await resolver(companyUid, uid, variant);
 
