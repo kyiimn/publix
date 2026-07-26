@@ -20,7 +20,7 @@ import type { InsertMode, EditManagerEvent, LayoutBoxElement, LayoutEditModeInpu
 import type { TextStyle, ParagraphStyle, ImageObjectFit } from 'layout-element/react';
 import { ColorRegistry, FontLoader } from 'layout-element';
 import { DocumentSettingDialog } from '@/components/editor/document-setting-dialog';
-import { DEFAULT_COLUMN_SETTING, type ColumnSetting } from '@/components/editor/column-setting';
+import { DEFAULT_COLUMN_SETTING, type ColumnSetting, resolveParagraphFromLayout, resolveParagraphsFromLayouts } from '@/components/editor/column-setting';
 import type { TextStyleSetting, ParagraphStyleSetting } from '@/components/editor/text-style';
 import {
   DEFAULT_TEXT_STYLE_SETTING,
@@ -621,7 +621,8 @@ export function LayoutEditor({
 
       if (element.contentType === 'paragraph') {
         setToolbarMode('text-edit');
-        manager.focusParagraph(element.items[0] as LayoutParagraphElement);
+        const paragraph = resolveParagraphFromLayout(element);
+        if (paragraph) manager.focusParagraph(paragraph);
       } else {
         setToolbarMode('layout-edit');
       }
@@ -754,7 +755,7 @@ export function LayoutEditor({
       const layouts = event.selectedLayouts ?? [];
       setSelectedLayouts(layouts);
 
-      const paragraphLayouts = layouts.filter((l) => l.contentType === 'paragraph').map(l => l.items[0]) as LayoutParagraphElement[];
+      const paragraphLayouts = resolveParagraphsFromLayouts(layouts);
       if (paragraphLayouts.length < 1) {
         setSelectionTextStyle(undefined);
         setSelectionParagraphStyle(undefined);
@@ -910,7 +911,7 @@ export function LayoutEditor({
 
   const handlePopoverTextStyleChange = React.useCallback(
     (partial: Partial<TextStyle>): void => {
-      const paragraphLayouts = selectedLayouts.filter((l) => l.contentType === 'paragraph').map(l => l.items[0]) as LayoutParagraphElement[];
+      const paragraphLayouts = resolveParagraphsFromLayouts(selectedLayouts);
       if (paragraphLayouts.length < 1) return;
       for (let i = 0; i < paragraphLayouts.length; i++) {
         const newTextStyle = { ...paragraphLayouts[i]!.textStyle };
@@ -935,7 +936,7 @@ export function LayoutEditor({
 
   const handlePopoverParagraphStyleChange = React.useCallback(
     (partial: Partial<ParagraphStyle>): void => {
-      const paragraphLayouts = selectedLayouts.filter((l) => l.contentType === 'paragraph').map(l => l.items[0]) as LayoutParagraphElement[];
+      const paragraphLayouts = resolveParagraphsFromLayouts(selectedLayouts);
       if (paragraphLayouts.length < 1) return;
       for (let i = 0; i < paragraphLayouts.length; i++) {
         const newParagraphStyle = { ...paragraphLayouts[i]!.paragraphStyle };
@@ -960,7 +961,7 @@ export function LayoutEditor({
 
   const handlePopoverColumnSettingChange = React.useCallback(
     (setting: ColumnSetting): void => {
-      const paragraphLayouts = selectedLayouts.filter((l) => l.contentType === 'paragraph').map(l => l.items[0]) as LayoutParagraphElement[];
+      const paragraphLayouts = resolveParagraphsFromLayouts(selectedLayouts);
       if (paragraphLayouts.length < 1) return;
       const columnValue: number[] = setting.columnWidths;
       const gapValue: number | number[] = setting.gap;

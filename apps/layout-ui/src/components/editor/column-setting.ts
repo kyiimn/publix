@@ -3,6 +3,9 @@
  * ColumnSettingDialog 컴포넌트와 LayoutEditor 모두 사용하는 공유 타입/상수를 제공한다.
  */
 
+import type { LayoutBoxElement } from 'layout-element';
+import { LayoutParagraphElement } from 'layout-element';
+
 /** 단 설정 상태 (부모 폼에서 관리) */
 export type ColumnSetting = {
   /** 단 수 (1–10) */
@@ -56,3 +59,65 @@ export function computeEditableWidth(
 ): number {
   return pageWidth - paddingLeft - paddingRight;
 }
+
+/**
+ * 레이아웃 박스의 직접 자식이 단락인 경우에만 단락 요소를 반환한다.
+ *
+ * `LayoutBoxElement.contentType`은 재귀적 판별을 수행하므로
+ * 중첩 박스(예: `group-article` 박스 안의 `body` 박스 안의 paragraph)를
+ * 선택해도 `'paragraph'`를 반환한다. 하지만 기사 그룹 박스는 제목, 부제,
+ * 본문 등 여러 단락을 포함할 수 있어, 외부 박스 선택 시 어느 단락에
+ * 단 설정을 적용할지 모호하다.
+ *
+ * 따라서 박스의 직접 자식이 정확히 하나이고 그 자식이 `LayoutParagraphElement`인
+ * 경우(즉, 단락 전용 박스)에만 단락을 반환한다. 중첩 박스의 외부 박스를
+ * 선택한 경우에는 `null`을 반환하여 단 설정/스타일 팝오버가 열리지 않게 한다.
+ *
+ * 이 함수는 기존 `box.items[0] as LayoutParagraphElement` 캐스트를
+ * `instanceof` 검증으로 대체하여, 중첩 박스에서 `items[0]`이
+ * `LayoutBoxElement`(`GridCalculator` 모델)임에도 단락으로 간주되어
+ * `model.columnWidths` 접근 시 "columnWidths is not iterable" 에러가
+ * 발생하던 문제를 해결한다.
+ *
+ * @param box - 단락을 포함할 수 있는 레이아웃 박스
+ * @returns 직접 자식 단락 요소. 자식이 1개가 아니거나 단락이 아닌 경우 `null`
+ * @example
+ * // 단락 전용 박스 → 단락 반환
+ * resolveParagraphFromLayout(bodyBox) // LayoutParagraphElement | null
+ * // 기사 그룹 박스(자식 여러 개) → null
+ * resolveParagraphFromLayout(groupArticleBox) // null
+ * @throws 절대 throw하지 않는다. 모든 경로에서 `null` 또는 `LayoutParagraphElement`를 반환한다.
+ */
+export const resolveParagraphFromLayout = (box: LayoutBoxElement): LayoutParagraphElement | null => {
+  const items = box.items;
+  if (items.length !== 1) return null;
+  const first = items[0];
+  return first instanceof LayoutParagraphElement ? first : null;
+};
+
+/**
+ * 선택된 레이아웃 박스 배열에서 단락 전용 박스의 단락 요소만 추출한다.
+ *
+ * `LayoutBoxElement.contentType === 'paragraph'` 필터와
+ * `as LayoutParagraphElement[]` 캐스트 조합을 안전하게 대체한다.
+ * `resolveParagraphFromLayout`으로 실제 타입을 검증하므로 중첩 박스에서
+ * `GridCalculator`가 단락으로 잘못 캐스팅되는 일이 없다.
+ *
+ * @param layouts - 선택된 레이아웃 박스 배열
+ * @returns 단락 요소만 추출된 배열. 단락 전용 박스가 아닌 경우 건너뛴다
+ * @example
+ * const paragraphs = resolveParagraphsFromLayouts(selectedLayouts);
+ * if (paragraphs.length < 1) return;
+ * for (const p of paragraphs) { p.textStyle = ... }
+ */
+export const resolveParagraphsFromLayouts = (
+  layouts: readonly LayoutBoxElement[],
+): LayoutParagraphElement[] => {
+  const result: LayoutParagraphElement[] = [];
+  for (const layout of layouts) {
+    if (layout.contentType !== 'paragraph') continue;
+    const paragraph = resolveParagraphFromLayout(layout);
+    if (paragraph !== null) result.push(paragraph);
+  }
+  return result;
+};
