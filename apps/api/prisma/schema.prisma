@@ -166,7 +166,8 @@ model AdInfo {
   createdAt   DateTime @default(now()) @map("created_at")
   updatedAt   DateTime @updatedAt @map("updated_at")
 
-  media MediaInfo @relation(fields: [mediaUid], references: [uid], onDelete: Cascade)
+  media     MediaInfo  @relation(fields: [mediaUid], references: [uid], onDelete: Cascade)
+  weekPlans WeekPlan[]
 
   @@map("ad_info")
 }
@@ -383,7 +384,6 @@ model Ad {
   lockUser    UserInfo?    @relation("ad_lock_user", fields: [lockUserUid], references: [uid], onDelete: SetNull)
 
   pageLayoutAds PageLayoutAd[]
-  weekPlans     WeekPlan[]
 
   @@map("ad")
 }
@@ -595,8 +595,8 @@ model WeekPlan {
   page            Int
   sectionPage     Int       @map("section_page")
   colorType       ColorType @map("color_type")
-  adUid           String?   @map("ad_uid")
-  workerUserUid   String?   @map("worker_user_uid")
+  adInfoUid       String?   @map("ad_info_uid")
+  workerUserUid   String?  @map("worker_user_uid")
   pageHeaderUid   String?   @map("page_header_uid")
   pageTemplateUid String?   @map("page_template_uid")
 
@@ -605,7 +605,7 @@ model WeekPlan {
   region       RegionInfo     @relation(fields: [regionUid], references: [uid])
   pageStruct   PageStructInfo @relation(fields: [pageStructUid], references: [uid])
   workerUser   UserInfo?      @relation(fields: [workerUserUid], references: [uid], onDelete: SetNull)
-  ad           Ad?            @relation(fields: [adUid], references: [uid])
+  adInfo       AdInfo?        @relation(fields: [adInfoUid], references: [uid], onDelete: SetNull)
   pageHeader   PageHeader?    @relation(fields: [pageHeaderUid], references: [uid], onDelete: SetNull)
   pageTemplate PageTemplate?  @relation(fields: [pageTemplateUid], references: [uid], onDelete: SetNull)
 
