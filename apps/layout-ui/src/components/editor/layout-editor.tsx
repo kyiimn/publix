@@ -20,12 +20,12 @@ import type { InsertMode, EditManagerEvent, LayoutBoxElement, LayoutEditModeInpu
 import type { TextStyle, ParagraphStyle, ImageObjectFit } from 'layout-element/react';
 import { ColorRegistry, FontLoader } from 'layout-element';
 import { DocumentSettingDialog } from '@/components/editor/document-setting-dialog';
-import { DEFAULT_COLUMN_SETTING, type ColumnSetting } from '@/components/editor/column-setting-dialog';
-import type { TextStyleSetting, ParagraphStyleSetting } from '@/components/editor/text-style-dialog';
+import { DEFAULT_COLUMN_SETTING, type ColumnSetting } from '@/components/editor/column-setting';
+import type { TextStyleSetting, ParagraphStyleSetting } from '@/components/editor/text-style';
 import {
   DEFAULT_TEXT_STYLE_SETTING,
   DEFAULT_PARAGRAPH_STYLE_SETTING,
-} from '@/components/editor/text-style-dialog';
+} from '@/components/editor/text-style';
 import { EditorSidebarPanel } from '@/components/editor/editor-sidebar-panel';
 import { ZoomBar, type ZoomMode, ZOOM_SLIDER_MIN, ZOOM_SLIDER_MAX, ZOOM_SLIDER_STEP } from '@/components/editor/zoom-bar';
 import { PlaceGunPanel } from '@/components/editor/place-gun-panel';

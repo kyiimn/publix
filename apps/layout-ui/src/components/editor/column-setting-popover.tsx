@@ -10,11 +10,11 @@ import { Label } from '@/components/ui/label';
 import { UnitInput } from '@/components/ui/unit-input';
 import { cn } from '@/lib/utils';
 import { Columns3, RulerDimensionLine } from 'lucide-react';
-import type { ColumnSetting } from '@/components/editor/column-setting-dialog';
+import type { ColumnSetting } from '@/components/editor/column-setting';
 import {
   computeEqualColumnWidths,
   computeEditableWidth,
-} from '@/components/editor/column-setting-dialog';
+} from '@/components/editor/column-setting';
 
 const MAX_COLUMNS = 10;
 const MIN_COLUMNS = 1;

@@ -10,7 +10,7 @@ import { TextStylePopover } from '@/components/editor/text-style-popover';
 import { ColumnSettingPopover } from '@/components/editor/column-setting-popover';
 import { BoxStylePopover, type PartialBoxStyle } from '@/components/editor/box-style-popover';
 import { ImageStylePopover, type PartialImageStyle } from '@/components/editor/image-style-popover';
-import type { ColumnSetting } from '@/components/editor/column-setting-dialog';
+import type { ColumnSetting } from '@/components/editor/column-setting';
 import type { TextStyle, ParagraphStyle } from 'layout-element/react';
 
 /**

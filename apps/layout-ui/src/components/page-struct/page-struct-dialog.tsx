@@ -60,7 +60,7 @@ import {
   VerticalAlignTop,
   WidthWide,
 } from '@mui/icons-material';
-import { TextStyleSetting, ParagraphStyleSetting, DEFAULT_TEXT_STYLE_SETTING, DEFAULT_PARAGRAPH_STYLE_SETTING } from '@/components/editor/text-style-dialog';
+import { TextStyleSetting, ParagraphStyleSetting, DEFAULT_TEXT_STYLE_SETTING, DEFAULT_PARAGRAPH_STYLE_SETTING } from '@/components/editor/text-style';
 
 const MAX_COLUMNS = 10;
 const MIN_COLUMNS = 1;

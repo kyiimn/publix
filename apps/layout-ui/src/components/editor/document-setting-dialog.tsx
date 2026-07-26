@@ -55,12 +55,12 @@ import {
   LayoutDocument,
 } from 'layout-element/react';
 import type { DocumentData, TextStyle, ParagraphStyle, TextAlign, VerticalAlign } from 'layout-element/react';
-import type { ColumnSetting } from '@/components/editor/column-setting-dialog';
+import type { ColumnSetting } from '@/components/editor/column-setting';
 import {
   computeEqualColumnWidths,
   computeEditableWidth,
-} from '@/components/editor/column-setting-dialog';
-import type { TextStyleSetting, ParagraphStyleSetting } from '@/components/editor/text-style-dialog';
+} from '@/components/editor/column-setting';
+import type { TextStyleSetting, ParagraphStyleSetting } from '@/components/editor/text-style';
 import { cmykToHex } from '@/lib/cmyk-to-rgb';
 
 const MM_TO_PX = 3.7795275591;
