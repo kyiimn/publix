@@ -271,16 +271,13 @@ export function TextStylePopover({
 
   /**
    * 사용자가 텍스트 스타일 필드를 변경했을 때 부모로 emit한다.
+   * typingState 업데이트는 onChange 핸들러에서 직접 수행한다.
    * @param field - 변경된 필드명
    * @param value - 새 값
    * @returns {void}
    */
   const handleTextStyleChange = React.useCallback(
     (field: keyof TextStyle, value: number | string | null): void => {
-      const numeric = typeof value === 'number' ? value : null;
-      if (isTextTypingField(field)) {
-        setTextTypingState((prev) => setTextTypingField(prev, field, numeric));
-      }
       onTextStyleChange(buildPartialTextStyle(field, value));
     },
     [onTextStyleChange],
@@ -288,16 +285,13 @@ export function TextStylePopover({
 
   /**
    * 사용자가 단락 스타일 필드를 변경했을 때 부모로 emit한다.
+   * typingState 업데이트는 onChange 핸들러에서 직접 수행한다.
    * @param field - 변경된 필드명
    * @param value - 새 값
    * @returns {void}
    */
   const handleParagraphStyleChange = React.useCallback(
     (field: keyof ParagraphStyle, value: number | string | null): void => {
-      const numeric = typeof value === 'number' ? value : null;
-      if (isParagraphTypingField(field)) {
-        setParagraphTypingState((prev) => setParagraphTypingField(prev, field, numeric));
-      }
       onParagraphStyleChange(buildPartialParagraphStyle(field, value));
     },
     [onParagraphStyleChange],
@@ -388,7 +382,10 @@ export function TextStylePopover({
               <UnitInput
                 disabled={textStyleDisabled}
                 value={textTypingState.fontSize}
-                onChange={nullableUnitChange((v) => handleTextStyleChange('fontSize', v !== null ? Math.max(1, v) : null))}
+                onChange={nullableUnitChange((v) => {
+                  setTextTypingState((prev) => setTextTypingField(prev, 'fontSize', v !== null ? Math.max(1, v) : null));
+                  handleTextStyleChange('fontSize', v !== null ? Math.max(1, v) : null);
+                })}
                 unit="mm"
                 step={0.5}
                 min={1}
@@ -401,7 +398,10 @@ export function TextStylePopover({
               <UnitInput
                 disabled={paragraphStyleDisabled}
                 value={paragraphTypingState.lineGap}
-                onChange={nullableUnitChange((v) => handleParagraphStyleChange('lineGap', v !== null ? Math.max(50, Math.min(300, v)) / 100 : null))}
+                onChange={nullableUnitChange((v) => {
+                  setParagraphTypingState((prev) => setParagraphTypingField(prev, 'lineGap', v));
+                  handleParagraphStyleChange('lineGap', v !== null ? Math.max(50, Math.min(300, v)) / 100 : null);
+                })}
                 unit="%"
                 step={1}
                 min={50}
@@ -418,7 +418,10 @@ export function TextStylePopover({
               <UnitInput
                 disabled={textStyleDisabled}
                 value={textTypingState.letterSpacing}
-                onChange={nullableUnitChange((v) => handleTextStyleChange('letterSpacing', v !== null ? v / 100 : null))}
+                onChange={nullableUnitChange((v) => {
+                  setTextTypingState((prev) => setTextTypingField(prev, 'letterSpacing', v));
+                  handleTextStyleChange('letterSpacing', v !== null ? v / 100 : null);
+                })}
                 unit="%"
                 step={1}
                 className="flex-1"
@@ -429,7 +432,10 @@ export function TextStylePopover({
               <UnitInput
                 disabled={textStyleDisabled}
                 value={textTypingState.widthRatio}
-                onChange={nullableUnitChange((v) => handleTextStyleChange('widthRatio', v !== null ? Math.max(10, Math.min(200, v)) / 100 : null))}
+                onChange={nullableUnitChange((v) => {
+                  setTextTypingState((prev) => setTextTypingField(prev, 'widthRatio', v !== null ? Math.max(10, Math.min(200, v)) : null));
+                  handleTextStyleChange('widthRatio', v !== null ? Math.max(10, Math.min(200, v)) / 100 : null);
+                })}
                 unit="%"
                 step={1}
                 min={10}
@@ -534,16 +540,19 @@ export function TextStylePopover({
           {/* spaceRatio */}
           <div className="flex items-center gap-2">
             <SpaceBar fontSize="small" className="shrink-0 text-muted-foreground" />
-            <UnitInput
-              disabled={textStyleDisabled}
-                value={textTypingState.spaceRatio}
-              onChange={nullableUnitChange((v) => handleTextStyleChange('spaceRatio', v !== null ? Math.max(5, Math.min(100, v)) / 100 : null))}
-              unit="%"
-              step={1}
-              min={5}
-              max={100}
-              className="flex-1"
-            />
+              <UnitInput
+                disabled={textStyleDisabled}
+                  value={textTypingState.spaceRatio}
+                onChange={nullableUnitChange((v) => {
+                  setTextTypingState((prev) => setTextTypingField(prev, 'spaceRatio', v !== null ? Math.max(5, Math.min(100, v)) : null));
+                  handleTextStyleChange('spaceRatio', v !== null ? Math.max(5, Math.min(100, v)) / 100 : null);
+                })}
+                unit="%"
+                step={1}
+                min={5}
+                max={100}
+                className="flex-1"
+              />
           </div>
         </div>
       </PopoverContent>
