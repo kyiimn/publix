@@ -24,11 +24,8 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from '@/components/ui/alert-dialog';
-import { PageTemplateEditor } from '@/components/page-template/page-template-editor';
-import { DEFAULT_COLUMN_SETTING } from '@/components/editor/column-setting-dialog';
-import type { ColumnSetting } from '@/components/editor/column-setting-dialog';
-import { DEFAULT_TEXT_STYLE_SETTING, DEFAULT_PARAGRAPH_STYLE_SETTING } from '@/components/editor/text-style-dialog';
-import type { TextStyleSetting, ParagraphStyleSetting } from '@/components/editor/text-style-dialog';
+import { LayoutEditor } from '@/components/editor/layout-editor';
+import { DEFAULT_TEXT_STYLE_SETTING, DEFAULT_PARAGRAPH_STYLE_SETTING } from '@/components/editor/text-style';
 import type { DocumentData } from 'layout-element/react';
 
 const pageTemplateFormSchema = z.object({
@@ -70,9 +67,7 @@ export function PageTemplateForm({
   const [submitting, setSubmitting] = React.useState(false);
   const [deleteAlertOpen, setDeleteAlertOpen] = React.useState(false);
   const [loadingTemplate, setLoadingTemplate] = React.useState(false);
-  const [columnSetting, setColumnSetting] = React.useState<ColumnSetting>(DEFAULT_COLUMN_SETTING);
-  const [textStyle, setTextStyle] = React.useState<TextStyleSetting>(DEFAULT_TEXT_STYLE_SETTING);
-  const [paragraphStyle, setParagraphStyle] = React.useState<ParagraphStyleSetting>(DEFAULT_PARAGRAPH_STYLE_SETTING);
+  const [documentData, setDocumentData] = React.useState<DocumentData | null>(null);
 
   React.useEffect(() => {
     if (selectedUid === null) {
@@ -82,7 +77,7 @@ export function PageTemplateForm({
       setFormPageStructUid(firstPageStruct?.uid ?? '');
       setFormTitle(INITIAL_TITLE);
       setFormDescription(INITIAL_DESCRIPTION);
-      setColumnSetting(DEFAULT_COLUMN_SETTING);
+      setDocumentData(null);
       setFormError(null);
       setFieldErrors({});
       setDeleteAlertOpen(false);
@@ -107,27 +102,7 @@ export function PageTemplateForm({
         const storedData = await fetchBlob(`/storage/template/${selectedUid}`);
         if (cancelled) return;
         const parsed = JSON.parse(new TextDecoder().decode(storedData)) as DocumentData;
-
-        if (typeof parsed.columns === 'number') {
-          setColumnSetting({
-            columnCount: parsed.columns,
-            columnWidths: [],
-            gap: Array.isArray(parsed.gap) ? parsed.gap[0] ?? 5 : parsed.gap,
-          });
-        } else {
-          setColumnSetting({
-            columnCount: parsed.columns.length,
-            columnWidths: parsed.columns,
-            gap: Array.isArray(parsed.gap) ? parsed.gap[0] ?? 5 : parsed.gap,
-          });
-        }
-
-        if (parsed.textStyle) {
-          setTextStyle({ ...DEFAULT_TEXT_STYLE_SETTING, ...parsed.textStyle });
-        }
-        if (parsed.paragraphStyle) {
-          setParagraphStyle({ ...DEFAULT_PARAGRAPH_STYLE_SETTING, ...parsed.paragraphStyle });
-        }
+        setDocumentData(parsed);
       } catch (err) {
         if (!cancelled) {
           const message =
@@ -150,38 +125,55 @@ export function PageTemplateForm({
     return pageStructs.find((ps) => ps.uid === formPageStructUid) ?? null;
   }, [pageStructs, formPageStructUid]);
 
+  /**
+   * 선택된 지면구조를 기반으로 새 템플릿의 초기 DocumentData를 생성한다.
+   * LayoutEditor의 initialDocumentData로 전달되며, role='template'이 적용되어
+   * ad/header 박스는 잠금 상태로, 나머지 박스만 편집 가능하게 렌더링된다.
+   *
+   * @param pageStruct - 선택된 지면구조 데이터
+   * @returns 초기 DocumentData
+   */
+  const buildInitialDocumentData = React.useCallback(
+    (pageStruct: NonNullable<typeof selectedPageStruct>): DocumentData => {
+      return {
+        width: pageStruct.data.width,
+        height: pageStruct.data.height,
+        paddingTop: pageStruct.data.paddingTop,
+        paddingBottom: pageStruct.data.paddingBottom,
+        paddingLeft: pageStruct.data.paddingLeft,
+        paddingRight: pageStruct.data.paddingRight,
+        columns: pageStruct.data.columns,
+        gap: pageStruct.data.gap,
+        paragraphStyle: DEFAULT_PARAGRAPH_STYLE_SETTING,
+        textStyle: DEFAULT_TEXT_STYLE_SETTING,
+        children: [],
+      };
+    },
+    [],
+  );
+
+  /**
+   * 지면구조가 변경되면 새 템플릿 추가 모드에서 documentData를 초기화한다.
+   * 기존 템플릿 편집 모드에서는 서버에서 불러온 데이터를 그대로 사용한다.
+   */
   React.useEffect(() => {
+    if (selectedUid !== null) return;
     if (!selectedPageStruct) {
-      setColumnSetting(DEFAULT_COLUMN_SETTING);
+      setDocumentData(null);
       return;
     }
-    if (selectedUid !== null) return;
-    const columnCount = selectedPageStruct.data.columns.length;
-    const columnWidths = selectedPageStruct.data.columns;
-    const { gap } = selectedPageStruct.data;
-    setColumnSetting({ columnCount, columnWidths, gap });
-  }, [selectedPageStruct, selectedUid]);
+    setDocumentData(buildInitialDocumentData(selectedPageStruct));
+  }, [selectedPageStruct, selectedUid, buildInitialDocumentData]);
 
-  const documentData = React.useMemo((): DocumentData | null => {
-    if (!selectedPageStruct) return null;
-    const columns: number | number[] =
-      columnSetting.columnWidths.length === columnSetting.columnCount
-        ? columnSetting.columnWidths
-        : columnSetting.columnCount;
-    return {
-      width: selectedPageStruct.data.width,
-      height: selectedPageStruct.data.height,
-      paddingTop: selectedPageStruct.data.paddingTop,
-      paddingBottom: selectedPageStruct.data.paddingBottom,
-      paddingLeft: selectedPageStruct.data.paddingLeft,
-      paddingRight: selectedPageStruct.data.paddingRight,
-      columns,
-      gap: columnSetting.gap,
-      paragraphStyle,
-      textStyle,
-      children: [],
-    };
-  }, [selectedPageStruct, columnSetting, textStyle, paragraphStyle]);
+  /**
+   * LayoutEditor에서 문서 데이터가 변경될 때 호출되는 콜백.
+   * 편집 결과를 상태에 반영한다.
+   *
+   * @param data - LayoutEditor에서 emit된 변경된 DocumentData
+   */
+  const handleDocumentDataChange = React.useCallback((data: DocumentData): void => {
+    setDocumentData(data);
+  }, []);
 
   const handleSubmit = React.useCallback(
     async (event?: React.FormEvent): Promise<void> => {
@@ -392,22 +384,18 @@ export function PageTemplateForm({
           </form>
 
           {/* Right panel — editor fills remaining space */}
-          <PageTemplateEditor
-            documentData={documentData}
-            width={selectedPageStruct?.data.width}
-            height={selectedPageStruct?.data.height}
-            columnSetting={columnSetting}
-            onColumnSettingChange={setColumnSetting}
-            textStyle={textStyle}
-            onTextStyleChange={setTextStyle}
-            paragraphStyle={paragraphStyle}
-            onParagraphStyleChange={setParagraphStyle}
-            paddingTop={selectedPageStruct?.data.paddingTop}
-            paddingBottom={selectedPageStruct?.data.paddingBottom}
-            paddingLeft={selectedPageStruct?.data.paddingLeft}
-            paddingRight={selectedPageStruct?.data.paddingRight}
-            className="flex-1"
-          />
+          {documentData ? (
+            <LayoutEditor
+              initialDocumentData={documentData}
+              onDocumentDataChange={handleDocumentDataChange}
+              role="template"
+              className="flex-1"
+            />
+          ) : (
+            <div className="flex flex-1 items-center justify-center min-w-0 rounded-lg border border-dashed bg-muted/50">
+              <span className="text-muted-foreground">지면구조를 선택하면 편집 영역이 표시됩니다</span>
+            </div>
+          )}
         </div>
       )}
 

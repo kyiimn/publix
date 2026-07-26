@@ -25,11 +25,8 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from '@/components/ui/alert-dialog';
-import { PageHeaderEditor } from '@/components/page-header/page-header-editor';
-import { DEFAULT_COLUMN_SETTING } from '@/components/editor/column-setting-dialog';
-import type { ColumnSetting } from '@/components/editor/column-setting-dialog';
-import { DEFAULT_TEXT_STYLE_SETTING, DEFAULT_PARAGRAPH_STYLE_SETTING } from '@/components/editor/text-style-dialog';
-import type { TextStyleSetting, ParagraphStyleSetting } from '@/components/editor/text-style-dialog';
+import { LayoutEditor } from '@/components/editor/layout-editor';
+import { DEFAULT_TEXT_STYLE_SETTING, DEFAULT_PARAGRAPH_STYLE_SETTING } from '@/components/editor/text-style';
 import type { DocumentData, BoxData } from 'layout-element/react';
 
 const pageHeaderFormSchema = z.object({
@@ -74,9 +71,7 @@ export function PageHeaderForm({
   const [submitting, setSubmitting] = React.useState(false);
   const [deleteAlertOpen, setDeleteAlertOpen] = React.useState(false);
   const [loadingHeader, setLoadingHeader] = React.useState(false);
-  const [columnSetting, setColumnSetting] = React.useState<ColumnSetting>(DEFAULT_COLUMN_SETTING);
-  const [textStyle, setTextStyle] = React.useState<TextStyleSetting>(DEFAULT_TEXT_STYLE_SETTING);
-  const [paragraphStyle, setParagraphStyle] = React.useState<ParagraphStyleSetting>(DEFAULT_PARAGRAPH_STYLE_SETTING);
+  const [documentData, setDocumentData] = React.useState<DocumentData | null>(null);
 
   React.useEffect(() => {
     if (selectedUid === null) {
@@ -87,7 +82,7 @@ export function PageHeaderForm({
       setFormName(INITIAL_NAME);
       setFormDescription(INITIAL_DESCRIPTION);
       setFormHeight(INITIAL_HEIGHT);
-      setColumnSetting(DEFAULT_COLUMN_SETTING);
+      setDocumentData(null);
       setFormError(null);
       setFieldErrors({});
       setDeleteAlertOpen(false);
@@ -113,27 +108,7 @@ export function PageHeaderForm({
         const storedData = await fetchBlob(`/storage/header/${selectedUid}`);
         if (cancelled) return;
         const parsed = JSON.parse(new TextDecoder().decode(storedData)) as DocumentData;
-
-        if (typeof parsed.columns === 'number') {
-          setColumnSetting({
-            columnCount: parsed.columns,
-            columnWidths: [],
-            gap: Array.isArray(parsed.gap) ? parsed.gap[0] ?? 5 : parsed.gap,
-          });
-        } else {
-          setColumnSetting({
-            columnCount: parsed.columns.length,
-            columnWidths: parsed.columns,
-            gap: Array.isArray(parsed.gap) ? parsed.gap[0] ?? 5 : parsed.gap,
-          });
-        }
-
-        if (parsed.textStyle) {
-          setTextStyle({ ...DEFAULT_TEXT_STYLE_SETTING, ...parsed.textStyle });
-        }
-        if (parsed.paragraphStyle) {
-          setParagraphStyle({ ...DEFAULT_PARAGRAPH_STYLE_SETTING, ...parsed.paragraphStyle });
-        }
+        setDocumentData(parsed);
       } catch (err) {
         if (!cancelled) {
           const message =
@@ -156,48 +131,66 @@ export function PageHeaderForm({
     return pageStructs.find((ps) => ps.uid === formPageStructUid) ?? null;
   }, [pageStructs, formPageStructUid]);
 
+  /**
+   * 선택된 지면구조를 기반으로 새 면머리의 초기 DocumentData를 생성한다.
+   * LayoutEditor의 initialDocumentData로 전달되며, role='header'가 적용되어
+   * header 박스만 편집 가능하게 렌더링된다.
+   *
+   * @param pageStruct - 선택된 지면구조 데이터
+   * @param headerHeight - 면머리 높이 (mm)
+   * @returns 초기 DocumentData
+   */
+  const buildInitialDocumentData = React.useCallback(
+    (pageStruct: NonNullable<typeof selectedPageStruct>, headerHeight: number): DocumentData => {
+      const editableWidth = pageStruct.data.width - pageStruct.data.paddingLeft - pageStruct.data.paddingRight;
+      const headerBox: BoxData = {
+        type: 'box',
+        role: 'header',
+        position: 'absolute',
+        left: pageStruct.data.paddingLeft,
+        top: pageStruct.data.paddingTop,
+        width: editableWidth,
+        height: headerHeight,
+      };
+      return {
+        width: pageStruct.data.width,
+        height: pageStruct.data.height,
+        paddingTop: pageStruct.data.paddingTop,
+        paddingBottom: pageStruct.data.paddingBottom,
+        paddingLeft: pageStruct.data.paddingLeft,
+        paddingRight: pageStruct.data.paddingRight,
+        columns: pageStruct.data.columns,
+        gap: pageStruct.data.gap,
+        paragraphStyle: DEFAULT_PARAGRAPH_STYLE_SETTING,
+        textStyle: DEFAULT_TEXT_STYLE_SETTING,
+        children: [headerBox],
+      };
+    },
+    [],
+  );
+
+  /**
+   * 지면구조가 변경되면 새 면머리 추가 모드에서 documentData를 초기화한다.
+   * 기존 면머리 편집 모드에서는 서버에서 불러온 데이터를 그대로 사용한다.
+   */
   React.useEffect(() => {
+    if (selectedUid !== null) return;
     if (!selectedPageStruct) {
-      setColumnSetting(DEFAULT_COLUMN_SETTING);
+      setDocumentData(null);
       return;
     }
-    if (selectedUid !== null) return;
-    const columnCount = selectedPageStruct.data.columns.length;
-    const columnWidths = selectedPageStruct.data.columns;
-    const { gap } = selectedPageStruct.data;
-    setColumnSetting({ columnCount, columnWidths, gap });
-  }, [selectedPageStruct, selectedUid]);
+    setDocumentData(buildInitialDocumentData(selectedPageStruct, formHeight));
+  }, [selectedPageStruct, selectedUid, formHeight, buildInitialDocumentData]);
 
-  const documentData = React.useMemo((): DocumentData | null => {
-    if (!selectedPageStruct) return null;
-    const columns: number | number[] =
-      columnSetting.columnWidths.length === columnSetting.columnCount
-        ? columnSetting.columnWidths
-        : columnSetting.columnCount;
-    const editableWidth = selectedPageStruct.data.width - selectedPageStruct.data.paddingLeft - selectedPageStruct.data.paddingRight;
-    const headerBox: BoxData = {
-      type: 'box',
-      role: 'header',
-      position: 'absolute',
-      left: selectedPageStruct.data.paddingLeft,
-      top: selectedPageStruct.data.paddingTop,
-      width: editableWidth,
-      height: formHeight,
-    };
-    return {
-      width: selectedPageStruct.data.width,
-      height: selectedPageStruct.data.height,
-      paddingTop: selectedPageStruct.data.paddingTop,
-      paddingBottom: selectedPageStruct.data.paddingBottom,
-      paddingLeft: selectedPageStruct.data.paddingLeft,
-      paddingRight: selectedPageStruct.data.paddingRight,
-      columns,
-      gap: columnSetting.gap,
-      paragraphStyle,
-      textStyle,
-      children: selectedUid === null ? [headerBox] : [],
-    };
-  }, [selectedPageStruct, columnSetting, textStyle, paragraphStyle, formHeight, selectedUid]);
+  /**
+   * LayoutEditor에서 문서 데이터가 변경될 때 호출되는 콜백.
+   * 편집 결과(박스 이동/크기 조절, 텍스트 수정 등)를 상태에 반영한다.
+   *
+   * @param data - LayoutEditor에서 emit된 변경된 DocumentData
+   */
+  const handleDocumentDataChange = React.useCallback((data: DocumentData): void => {
+    setDocumentData(data);
+  }, []);
 
   const handleSubmit = React.useCallback(
     async (event?: React.FormEvent): Promise<void> => {
@@ -422,23 +415,18 @@ export function PageHeaderForm({
             </div>
           </form>
 
-          <PageHeaderEditor
-            documentData={documentData}
-            width={selectedPageStruct?.data.width}
-            height={selectedPageStruct?.data.height}
-            columnSetting={columnSetting}
-            onColumnSettingChange={setColumnSetting}
-            textStyle={textStyle}
-            onTextStyleChange={setTextStyle}
-            paragraphStyle={paragraphStyle}
-            onParagraphStyleChange={setParagraphStyle}
-            paddingTop={selectedPageStruct?.data.paddingTop}
-            paddingBottom={selectedPageStruct?.data.paddingBottom}
-            paddingLeft={selectedPageStruct?.data.paddingLeft}
-            paddingRight={selectedPageStruct?.data.paddingRight}
-            emptyMessage="지면구조를 선택하면 편집 영역이 표시됩니다"
-            className="flex-1"
-          />
+          {documentData ? (
+            <LayoutEditor
+              initialDocumentData={documentData}
+              onDocumentDataChange={handleDocumentDataChange}
+              role="header"
+              className="flex-1"
+            />
+          ) : (
+            <div className="flex flex-1 items-center justify-center min-w-0 rounded-lg border border-dashed bg-muted/50">
+              <span className="text-muted-foreground">지면구조를 선택하면 편집 영역이 표시됩니다</span>
+            </div>
+          )}
         </div>
       )}
 
