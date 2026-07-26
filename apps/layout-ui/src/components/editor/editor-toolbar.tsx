@@ -4,7 +4,7 @@ import { Button } from '@/components/ui/button';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Separator } from '@/components/ui/separator';
-import { Settings2, PanelRightIcon, PanelRightCloseIcon, Trash2 } from 'lucide-react';
+import { Settings2, PanelRightIcon, PanelRightCloseIcon, Trash2, ChevronsUp, ChevronUp, ChevronDown, ChevronsDown } from 'lucide-react';
 import type { BoxPosition, BoxBorderStyle } from 'layout-element/react';
 import { TextStylePopover } from '@/components/editor/text-style-popover';
 import { ColumnSettingPopover } from '@/components/editor/column-setting-popover';
@@ -19,6 +19,16 @@ import type { TextStyle, ParagraphStyle } from 'layout-element/react';
  */
 export type ActivePopover = 'text-style' | 'column-setting' | 'box-style' | 'image-style' | null;
 
+/**
+ * z-index 순서 변경 방향.
+ * - `'bring-to-front'`: 맨 앞으로 (최대 z-index + 1)
+ * - `'bring-forward'`: 앞으로 (바로 앞 형제 z-index + 1)
+ * - `'send-backward'`: 뒤로 (바로 뒤 형제 z-index - 1)
+ * - `'send-to-back'`: 맨 뒤로 (최소 z-index - 1)
+ * @readonly
+ */
+export type ZIndexOrder = 'bring-to-front' | 'bring-forward' | 'send-backward' | 'send-to-back';
+
 type EditorToolbarProps = {
   /** 박스 position 전환 탭의 현재 값. 선택 없으면 `null`. */
   positionValue: BoxPosition | null;
@@ -28,6 +38,8 @@ type EditorToolbarProps = {
   selectedLayoutCount: number;
   /** 삭제 확인 다이얼로그 열기 콜백. */
   onDeleteClick: () => void;
+  /** z-index 순서 변경 콜백. 선택된 박스가 없으면 호출되지 않는다. */
+  onZIndexOrderChange: (order: ZIndexOrder) => void;
   /** 박스 스타일 팝오버에 전달할 부분 스타일. */
   boxStyle: PartialBoxStyle | undefined;
   /** 박스 스타일 변경 콜백. */
@@ -114,6 +126,7 @@ export function EditorToolbar({
   onPositionChange,
   selectedLayoutCount,
   onDeleteClick,
+  onZIndexOrderChange,
   boxStyle,
   onBoxStyleChange,
   boxContentType,
@@ -163,6 +176,85 @@ export function EditorToolbar({
           </TabsTrigger>
         </TabsList>
       </Tabs>
+      <Separator orientation="vertical" />
+      <div className="flex items-center" role="group" aria-label="z-index 순서 변경">
+        <Tooltip>
+          <TooltipTrigger
+            render={(props) => (
+              <Button
+                {...props}
+                type="button"
+                variant="ghost"
+                size="icon"
+                onClick={() => onZIndexOrderChange('bring-to-front')}
+                disabled={selectedLayoutCount === 0}
+                className={cn('size-7', selectedLayoutCount === 0 && 'opacity-50')}
+                aria-label="맨 앞으로"
+              >
+                <ChevronsUp className="size-4" />
+              </Button>
+            )}
+          />
+          <TooltipContent>맨 앞으로</TooltipContent>
+        </Tooltip>
+        <Tooltip>
+          <TooltipTrigger
+            render={(props) => (
+              <Button
+                {...props}
+                type="button"
+                variant="ghost"
+                size="icon"
+                onClick={() => onZIndexOrderChange('bring-forward')}
+                disabled={selectedLayoutCount === 0}
+                className={cn('size-7', selectedLayoutCount === 0 && 'opacity-50')}
+                aria-label="앞으로"
+              >
+                <ChevronUp className="size-4" />
+              </Button>
+            )}
+          />
+          <TooltipContent>앞으로</TooltipContent>
+        </Tooltip>
+        <Tooltip>
+          <TooltipTrigger
+            render={(props) => (
+              <Button
+                {...props}
+                type="button"
+                variant="ghost"
+                size="icon"
+                onClick={() => onZIndexOrderChange('send-backward')}
+                disabled={selectedLayoutCount === 0}
+                className={cn('size-7', selectedLayoutCount === 0 && 'opacity-50')}
+                aria-label="뒤로"
+              >
+                <ChevronDown className="size-4" />
+              </Button>
+            )}
+          />
+          <TooltipContent>뒤로</TooltipContent>
+        </Tooltip>
+        <Tooltip>
+          <TooltipTrigger
+            render={(props) => (
+              <Button
+                {...props}
+                type="button"
+                variant="ghost"
+                size="icon"
+                onClick={() => onZIndexOrderChange('send-to-back')}
+                disabled={selectedLayoutCount === 0}
+                className={cn('size-7', selectedLayoutCount === 0 && 'opacity-50')}
+                aria-label="맨 뒤로"
+              >
+                <ChevronsDown className="size-4" />
+              </Button>
+            )}
+          />
+          <TooltipContent>맨 뒤로</TooltipContent>
+        </Tooltip>
+      </div>
       <Separator orientation="vertical" />
       <Tooltip>
         <TooltipTrigger

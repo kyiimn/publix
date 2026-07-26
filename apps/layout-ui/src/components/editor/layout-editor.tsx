@@ -31,6 +31,7 @@ import { ZoomBar, type ZoomMode, ZOOM_SLIDER_MIN, ZOOM_SLIDER_MAX, ZOOM_SLIDER_S
 import { PlaceGunPanel } from '@/components/editor/place-gun-panel';
 import { EditorToolbar, type ActivePopover } from '@/components/editor/editor-toolbar';
 import { EditorModeToolbar, type ToolbarMode } from '@/components/editor/editor-mode-toolbar';
+import type { ZIndexOrder } from '@/components/editor/editor-toolbar';
 import { BoxStylePopover, type PartialBoxStyle } from '@/components/editor/box-style-popover';
 import { ImageStylePopover, type PartialImageStyle, type OverlapPadding, type ImageStyle } from '@/components/editor/image-style-popover';
 import { normalizeOverlapPadding } from '@/components/editor/image-style-popover';
@@ -1027,6 +1028,68 @@ export function LayoutEditor({
     [selectedLayouts, syncDocumentDataFromElement, recomputeSelectionBoxStyle],
   );
 
+  /**
+   * 선택된 박스의 z-index를 형제 박스들의 z-index 분포를 기준으로 변경한다.
+   * 단순 ±1이 아니라 실제 형제 박스의 z-index 값을 기준으로 순서를 결정한다.
+   *
+   * @param order - z-index 변경 방향
+   * @throws {never} selectedLayouts가 비어있거나 documentData가 없으면 조기 반환
+   */
+  const handleZIndexOrderChange = React.useCallback(
+    (order: ZIndexOrder): void => {
+      if (selectedLayouts.length < 1) return;
+      const children = Array.isArray(documentData.children) ? documentData.children : [];
+      if (children.length === 0) return;
+
+      const siblingZIndices = children
+        .map((c) => c.zIndex ?? 0)
+        .filter((z, i, arr) => arr.indexOf(z) === i)
+        .sort((a, b) => a - b);
+
+      for (const box of selectedLayouts) {
+        const currentZ = box.zIndex;
+        let newZ: number;
+
+        switch (order) {
+          case 'bring-to-front': {
+            const maxZ = siblingZIndices.length > 0 ? siblingZIndices[siblingZIndices.length - 1]! : 0;
+            newZ = currentZ >= maxZ ? currentZ : maxZ + 1;
+            break;
+          }
+          case 'bring-forward': {
+            const higherSiblings = siblingZIndices.filter((z) => z > currentZ);
+            if (higherSiblings.length === 0) {
+              newZ = currentZ;
+            } else {
+              newZ = higherSiblings[0]! + 1;
+            }
+            break;
+          }
+          case 'send-backward': {
+            const lowerSiblings = siblingZIndices.filter((z) => z < currentZ);
+            if (lowerSiblings.length === 0) {
+              newZ = currentZ;
+            } else {
+              newZ = lowerSiblings[lowerSiblings.length - 1]! - 1;
+            }
+            break;
+          }
+          case 'send-to-back': {
+            const minZ = siblingZIndices.length > 0 ? siblingZIndices[0]! : 0;
+            newZ = currentZ <= minZ ? currentZ : minZ - 1;
+            break;
+          }
+        }
+
+        box.zIndex = newZ;
+      }
+
+      syncDocumentDataFromElement();
+      recomputeSelectionBoxStyle(selectedLayouts);
+    },
+    [selectedLayouts, documentData.children, syncDocumentDataFromElement, recomputeSelectionBoxStyle],
+  );
+
   const handlePopoverImageStyleChange = React.useCallback(
     (partial: PartialImageStyle): void => {
       const imageBoxes = selectedLayouts.filter((l) => l.contentType === 'image');
@@ -1093,7 +1156,8 @@ export function LayoutEditor({
           positionValue={selectionBoxStyle?.position ?? null}
           onPositionChange={(position): void => { handlePopoverBoxStyleChange({ position }); }}
           selectedLayoutCount={selectedLayouts.length}
-          onDeleteClick={() => setDeleteConfirmOpen(true)}
+           onDeleteClick={() => setDeleteConfirmOpen(true)}
+           onZIndexOrderChange={handleZIndexOrderChange}
           boxStyle={selectionBoxStyle}
           onBoxStyleChange={handlePopoverBoxStyleChange}
           boxContentType={selectedLayouts.length === 1 ? selectedLayouts[0]!.contentType : null}
