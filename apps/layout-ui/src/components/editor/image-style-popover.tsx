@@ -254,13 +254,16 @@ export function ImageStylePopover({
   );
   const prevOpenRef = React.useRef(open);
   const prevKeyRef = React.useRef(selectionKey);
+  const prevObjectFitRef = React.useRef(imageStyleProp?.objectFit);
 
   React.useEffect(() => {
     const openChanged = prevOpenRef.current !== open;
     const keyChanged = prevKeyRef.current !== selectionKey;
-    if (!openChanged && !keyChanged) return;
+    const objectFitChanged = prevObjectFitRef.current !== imageStyleProp?.objectFit;
+    if (!openChanged && !keyChanged && !objectFitChanged) return;
     prevOpenRef.current = open;
     prevKeyRef.current = selectionKey;
+    prevObjectFitRef.current = imageStyleProp?.objectFit;
     setTypingState(extractImageTypingState(imageStyleProp));
   }, [open, selectionKey, imageStyleProp]);
 
