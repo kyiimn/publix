@@ -24,6 +24,7 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
+import { UnitInput } from '@/components/ui/unit-input';
 import {
   Select,
   SelectContent,
@@ -264,12 +265,13 @@ export function AdInfoDialog({
                 <div className="grid grid-cols-2 gap-4">
                   <div className="grid gap-2">
                     <Label htmlFor="height">높이 <span className="text-destructive">*</span></Label>
-                    <Input
+                    <UnitInput
                       id="height"
-                      type="number"
                       value={form.height}
                       onChange={(e) => setForm((prev) => ({ ...prev, height: Number(e.target.value) }))}
-                      placeholder="1"
+                      unit="mm"
+                      step={1}
+                      min={1}
                     />
                     {fieldErrors.height && (
                       <p className="text-sm text-destructive">{fieldErrors.height.join(', ')}</p>
@@ -277,12 +279,13 @@ export function AdInfoDialog({
                   </div>
                   <div className="grid gap-2">
                     <Label htmlFor="width">너비 <span className="text-destructive">*</span></Label>
-                    <Input
+                    <UnitInput
                       id="width"
-                      type="number"
                       value={form.width}
                       onChange={(e) => setForm((prev) => ({ ...prev, width: Number(e.target.value) }))}
-                      placeholder="1"
+                      unit="mm"
+                      step={1}
+                      min={1}
                     />
                     {fieldErrors.width && (
                       <p className="text-sm text-destructive">{fieldErrors.width.join(', ')}</p>
