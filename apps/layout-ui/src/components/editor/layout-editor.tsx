@@ -423,7 +423,7 @@ export function LayoutEditor({
   const [paragraphStyle, setParagraphStyle] =
     React.useState<ParagraphStyleSetting>(() => extractParagraphStyleSetting(documentData));
 
-  const [sidebarOpen, setSidebarOpen] = React.useState(true);
+  const [sidebarOpen, setSidebarOpen] = React.useState(role !== 'header' && role !== 'template');
   const rootRef = React.useRef<HTMLDivElement>(null);
 
   const editManager = React.useRef(EditManager.getInstance());

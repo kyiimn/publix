@@ -323,24 +323,28 @@ export function EditorToolbar({
         }}
       />
       <Separator orientation="vertical" />
-      <Tooltip>
-        <TooltipTrigger
-          render={(props) => (
-            <Button
-              {...props}
-              type="button"
-              variant="ghost"
-              onClick={onDocumentSettingOpen}
-              aria-label="문서 설정"
-            >
-              <Settings2 className="size-3.5 mr-1" />
-              문서 설정
-            </Button>
-          )}
-        />
-        <TooltipContent>문서 설정</TooltipContent>
-      </Tooltip>
-      <Separator orientation="vertical" />
+      {editorRole !== 'header' && (
+        <>
+          <Tooltip>
+            <TooltipTrigger
+              render={(props) => (
+                <Button
+                  {...props}
+                  type="button"
+                  variant="ghost"
+                  onClick={onDocumentSettingOpen}
+                  aria-label="문서 설정"
+                >
+                  <Settings2 className="size-3.5 mr-1" />
+                  문서 설정
+                </Button>
+              )}
+            />
+            <TooltipContent>문서 설정</TooltipContent>
+          </Tooltip>
+          <Separator orientation="vertical" />
+        </>
+      )}
       <Tooltip>
         <TooltipTrigger
           render={(props) => (
