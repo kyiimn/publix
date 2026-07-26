@@ -97,7 +97,7 @@ const ROLE_OPTIONS_BY_CONTENT_TYPE = {
   ] as const satisfies ReadonlyArray<{ value: BoxRole; label: string }>,
   imageWithAd: [
     { value: 'image', label: '이미지' },
-    { value: 'ad', label: '광고' },
+    //    { value: 'ad', label: '광고' },
   ] as const satisfies ReadonlyArray<{ value: BoxRole; label: string }>,
   paragraph: [
     { value: 'title', label: '제목' },
@@ -111,7 +111,7 @@ const ROLE_OPTIONS_BY_CONTENT_TYPE = {
   boxWithHeader: [
     { value: 'group-article', label: '기사 그룹' },
     { value: 'group-image', label: '이미지 그룹' },
-    { value: 'header', label: '면머리' },
+    //.    { value: 'header', label: '면머리' },
   ] as const satisfies ReadonlyArray<{ value: BoxRole; label: string }>,
 };
 
