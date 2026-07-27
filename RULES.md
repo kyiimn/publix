@@ -361,6 +361,53 @@ Before marking any endpoint implementation as complete, the implementing agent M
 
 ---
 
+## Z-INDEX {#z-index}
+
+> **layout-element** 패키지의 렌더링 엔진과 UI 컴포넌트 모두에 적용되는 z-index 범위 제약.
+> 이 규칙은 `packages/layout-element/src/constants/defaults.ts`의 상수와 연동된다.
+
+### 레이아웃 z-index 범위
+
+| 범위 | 값 | 용도 | 설정 위치 |
+|------|-----|------|-----------|
+| **레이아웃 데이터** | `0` ~ `90000` | `BoxData.zIndex`, `ImageData.zIndex`, `ParagraphData.zIndex` | 데이터/저장 |
+| **예약 — 리사이즈 핸들** | `99999` | 편집 모드 리사이즈 핸들 | `Z_INDEX_RESIZE_HANDLE` |
+| **예약 — 타입 라벨** | `99998` | 편집 모드 타입 라벨 | `Z_INDEX_TYPE_LABEL` |
+| **예약 — 삽입 미리보기** | `99997` | 삽입 모드 드래그 프리뷰 | `Z_INDEX_INSERT_PREVIEW` |
+| **예약 — 텍스트 편집 textarea** | `9999` | IME 입력용 textarea | `Z_INDEX_TEXTAREA` |
+| **미사용** | `90001` ~ `99996` | 사용 금지 (향후 예약 대비) | — |
+| **미사용** | `100000+` | 사용 금지 | — |
+
+### 상수
+
+```typescript
+// packages/layout-element/src/constants/defaults.ts
+export const Z_INDEX_MAX_LAYOUT = 90000;    // 레이아웃 요소 zIndex 최댓값
+export const Z_INDEX_RESIZE_HANDLE = 99999; // 리사이즈 핸들
+export const Z_INDEX_TYPE_LABEL = 99998;    // 타입 라벨
+export const Z_INDEX_INSERT_PREVIEW = 99997; // 삽입 미리보기 오버레이
+export const Z_INDEX_TEXTAREA = 9999;        // 텍스트 편집 textarea (IME)
+```
+
+### UI 컴포넌트 제약
+
+레이아웃 편집 UI에서 zIndex를 변경할 때 반드시 `Z_INDEX_MAX_LAYOUT`(90000)을 초과하지 않아야 한다.
+
+- **순서 변경** (앞으로/뒤로/맨 앞/맨 뒤): 새 z-index 값이 `90000`을 넘으면 `90000`으로 클램핑한다.
+- **직접 입력**: 사용자가 `90000` 초과 값을 입력하면 검증 에러를 표시하고 반영하지 않는다.
+- **음수**: z-index에 음수를 허용하지 않는다. 최솟값은 `0`이다.
+
+### Do / Don't
+
+- **Do** 레이아웃 요소의 z-index를 `0` ~ `90000` 범위 내에서 설정할 것
+- **Do** `Z_INDEX_MAX_LAYOUT` 상수를 직접 참조하여 검증할 것 (매직 넘버 `90000` 사용 금지)
+- **Do** UI 입력에서 z-index 값을 클램핑하여 범위 밖 값이 데이터에 저장되지 않도록 할 것
+- **Don't** `90001` 이상의 z-index 값을 레이아웃 데이터에 저장하지 말 것 (예약 범위)
+- **Don't** z-index에 음수 값을 할당하지 말 것
+- **Don't** CSS `z-index` 속성에서 예약 범위 값을 수동 하드코딩하지 말 것 (상수를 사용할 것)
+
+---
+
 ## SELECT {#select}
 
 > Base UI (`@base-ui/react`) 기반 shadcn/ui Select 컴포넌트 규칙.

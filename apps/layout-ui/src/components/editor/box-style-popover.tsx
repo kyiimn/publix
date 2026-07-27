@@ -19,6 +19,7 @@ import { fetchApi } from '@/lib/api';
 import { cmykToHex } from '@/lib/cmyk-to-rgb';
 import type { ColorInfoListResponse } from '@paper-gen/dto';
 import type { BoxRole, BoxBorderStyle, BoxPosition } from 'layout-element/react';
+import { Z_INDEX_MAX_LAYOUT } from 'layout-element';
 import {
   Layers,
   AlignVerticalJustifyCenter,
@@ -592,7 +593,7 @@ export function BoxStylePopover({
           </div>
 
 
-          {/* role */}
+          {/* role — 항상 "선택안함" 표시. role='none'은 유효한 값이므로 단일 선택이어도 해제 가능 */}
           <div className="flex items-center gap-2">
             <Tag className="size-3.5 shrink-0 text-muted-foreground" />
             <span className="text-xs text-muted-foreground w-16 shrink-0">역할</span>
@@ -609,7 +610,7 @@ export function BoxStylePopover({
                 </SelectValue>
               </SelectTrigger>
               <SelectContent>
-                {showNullOption && <SelectItem value={NULL_VALUE}>선택안함</SelectItem>}
+                <SelectItem value={NULL_VALUE}>선택안함</SelectItem>
                 {getRoleOptions(contentType, editorRole).map((option) => (
                   <SelectItem key={option.value} value={option.value}>
                     {option.label}
@@ -626,9 +627,11 @@ export function BoxStylePopover({
             <UnitInput
               disabled={disabled}
               value={typingState.zIndex}
-              onChange={nullableUnitChange((v) => handleChange('zIndex', v))}
+              onChange={nullableUnitChange((v) => handleChange('zIndex', v !== null ? Math.max(0, Math.min(v, Z_INDEX_MAX_LAYOUT)) : null))}
               unit=""
               step={1}
+              min={0}
+              max={Z_INDEX_MAX_LAYOUT}
               className="flex-1"
             />
           </div>

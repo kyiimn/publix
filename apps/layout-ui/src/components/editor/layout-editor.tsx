@@ -18,7 +18,7 @@ import type { DocumentData, InheritStyle } from 'layout-element/react';
 import type { BoxData, BoxRole, BoxBorderStyle, BoxPosition } from 'layout-element/react';
 import type { InsertMode, EditManagerEvent, LayoutBoxElement, LayoutEditModeInput, EditModeState } from 'layout-element/react';
 import type { TextStyle, ParagraphStyle, ImageObjectFit } from 'layout-element/react';
-import { ColorRegistry, FontLoader } from 'layout-element';
+import { ColorRegistry, FontLoader, Z_INDEX_MAX_LAYOUT } from 'layout-element';
 import { DocumentSettingDialog } from '@/components/editor/document-setting-dialog';
 import { DEFAULT_COLUMN_SETTING, type ColumnSetting, resolveParagraphFromLayout, resolveParagraphsFromLayouts } from '@/components/editor/column-setting';
 import type { TextStyleSetting, ParagraphStyleSetting } from '@/components/editor/text-style';
@@ -1006,7 +1006,7 @@ export function LayoutEditor({
               }
               break;
             }
-            case 'zIndex': box.zIndex = value as number; break;
+            case 'zIndex': box.zIndex = Math.max(0, Math.min(value as number, Z_INDEX_MAX_LAYOUT)); break;
             case 'role': box.role = value as BoxRole; break;
             case 'priority': box.priority = value as number; break;
             default: break;
@@ -1022,6 +1022,7 @@ export function LayoutEditor({
   /**
    * 선택된 박스의 z-index를 형제 박스들의 z-index 분포를 기준으로 변경한다.
    * 단순 ±1이 아니라 실제 형제 박스의 z-index 값을 기준으로 순서를 결정한다.
+   * 레이아웃 z-index는 0 ~ Z_INDEX_MAX_LAYOUT(90000) 범위로 클램핑한다.
    *
    * @param order - z-index 변경 방향
    * @throws {never} selectedLayouts가 비어있거나 documentData가 없으면 조기 반환
@@ -1072,7 +1073,7 @@ export function LayoutEditor({
           }
         }
 
-        box.zIndex = newZ;
+        box.zIndex = Math.max(0, Math.min(newZ, Z_INDEX_MAX_LAYOUT));
       }
 
       syncDocumentDataFromElement();
