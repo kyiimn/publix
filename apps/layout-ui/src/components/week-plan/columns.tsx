@@ -79,8 +79,8 @@ export const columns: ColumnDef<WeekPlanResponse>[] = [
       <DataTableColumnHeader column={column} title="템플릿" />
     ),
     cell: ({ row }) => {
-      const headerName = row.getValue<string | null>('pageHeaderName');
-      const templateName = row.getValue<string | null>('pageTemplateName');
+      const headerName = row.original.pageHeaderName;
+      const templateName = row.original.pageTemplateName;
       if (headerName) return `[면머리] ${headerName}`;
       if (templateName) return `[템플릿] ${templateName}`;
       return '-';

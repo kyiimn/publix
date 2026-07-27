@@ -411,6 +411,7 @@ export function WeekPlanDialog({
                     min={1}
                     value={form.page}
                     onChange={(e) => setForm((prev) => ({ ...prev, page: Number(e.target.value) }))}
+                    disabled={isEdit}
                   />
                   {fieldErrors.page && (
                     <p className="text-sm text-destructive">{fieldErrors.page.join(', ')}</p>
@@ -448,6 +449,7 @@ export function WeekPlanDialog({
                     min={1}
                     value={form.sectionPage}
                     onChange={(e) => setForm((prev) => ({ ...prev, sectionPage: Number(e.target.value) }))}
+                    disabled={isEdit}
                   />
                   {fieldErrors.sectionPage && (
                     <p className="text-sm text-destructive">{fieldErrors.sectionPage.join(', ')}</p>
