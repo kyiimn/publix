@@ -176,9 +176,9 @@ const stripLocksDeep = (children: BoxData[]): BoxData[] =>
     return next;
   });
 
-const findHeaderBoxId = (children: BoxData[]): string | null => {
+const findBoxIdByRole = (children: BoxData[], role: BoxRole): string | null => {
   for (const child of children) {
-    if (child.role === 'header' && child.id) return child.id;
+    if (child.role === role && child.id) return child.id;
   }
   return null;
 };
@@ -194,6 +194,12 @@ const findHeaderBoxId = (children: BoxData[]): string | null => {
  * @param data - 원본 문서 데이터
  * @param role - 편집기 역할
  * @returns 역할이 적용된 문서 데이터
+ *
+ * @example
+ * // header 모드: header 박스만 편집 가능
+ * applyRoleToDocumentData(doc, 'header');
+ * // ad 모드: ad 박스만 편집 가능
+ * applyRoleToDocumentData(doc, 'ad');
  */
 const applyRoleToDocumentData = (data: DocumentData, role: LayoutEditorRole): DocumentData => {
   const children = Array.isArray(data.children) ? data.children : [];
@@ -231,9 +237,10 @@ const applyRoleToDocumentData = (data: DocumentData, role: LayoutEditorRole): Do
 };
 
 const resolveEditableRootId = (data: DocumentData, role: LayoutEditorRole): string | null => {
-  if (role === 'header') {
+  if (role === 'header' || role === 'ad') {
     const children = Array.isArray(data.children) ? data.children : [];
-    return findHeaderBoxId(children) ?? data.id ?? null;
+    const boxRole: BoxRole = role === 'header' ? 'header' : 'ad';
+    return findBoxIdByRole(children, boxRole) ?? data.id ?? null;
   }
   return data.id ?? null;
 };
