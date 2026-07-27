@@ -1,0 +1,21 @@
+import { Router } from "express";
+import { AdLayoutService } from "./ad-layout.service";
+import { AdLayoutController } from "./ad-layout.controller";
+
+const service = new AdLayoutService();
+const controller = new AdLayoutController(service);
+
+const router = Router({ mergeParams: true });
+
+router.post("/", controller.create);
+router.post("/new", controller.createNewPage);
+router.get("/", controller.getAll);
+router.get("/:uid", controller.getByUid);
+router.post("/:uid/open", controller.open);
+router.put("/:uid/save", controller.save);
+router.put("/:uid/press", controller.press);
+router.put("/:uid/unpress", controller.unpress);
+router.post("/:uid/close", controller.close);
+router.post("/:uid/copy", controller.copyToEdition);
+
+export default router;
