@@ -1,6 +1,6 @@
 import { Request, Response, NextFunction } from "express";
 import { PageLayoutService } from "./page-layout.service";
-import { pageLayoutListQuerySchema, uidParamSchema, createPageLayoutSchema, savePageLayoutSchema, copyToEditionSchema } from "@paper-gen/dto";
+import { pageLayoutListQuerySchema, uidParamSchema, createPageLayoutSchema, savePageLayoutSchema, copyToEditionSchema, createNewPageLayoutSchema } from "@paper-gen/dto";
 import { requireUser } from "@/lib/request-guards";
 
 export class PageLayoutController {
@@ -34,6 +34,17 @@ export class PageLayoutController {
       const dto = createPageLayoutSchema.parse(req.body);
       const entity = await this._service.create(companyUid, dto.planUid, dto.editionUid);
       res.status(201).json({ ok: true, data: entity });
+    } catch (error) {
+      next(error);
+    }
+  };
+
+  createNewPage = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+    try {
+      const { companyUid, uid: userUid } = requireUser(req);
+      const dto = createNewPageLayoutSchema.parse(req.body);
+      const result = await this._service.createNewPage(companyUid, userUid, dto);
+      res.status(201).json({ ok: true, data: result });
     } catch (error) {
       next(error);
     }

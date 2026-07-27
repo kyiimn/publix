@@ -34,7 +34,6 @@ import { EditorDialogProvider, type EditorActions } from '@/contexts/editor-dial
 import { fetchApi, ApiError, buildQueryString } from '@/lib/api';
 import { createLogger } from '@paper-gen/core';
 import type {
-  DailyPlanResponse,
   PublishResponse,
   PublishListResponse,
   SectionListResponse,
@@ -310,6 +309,7 @@ function EditorLayout(): React.ReactElement {
         const body: Record<string, unknown> = {
           mediaUid: formData.mediaUid,
           publishUid: formData.publishUid,
+          editionUid: formData.editionUid,
           sectionUid: formData.sectionUid,
           regionUid: formData.regionUid,
           pageStructUid: formData.pageStructUid,
@@ -327,27 +327,13 @@ function EditorLayout(): React.ReactElement {
           body.pageTemplateUid = formData.pageTemplateUid;
         }
 
-        const created = await fetchApi<DailyPlanResponse>('/planner/daily-plan', {
+        const created = await fetchApi<{ uid: string }>('/editor/page-layout/new', {
           method: 'POST',
           body: JSON.stringify(body),
         });
-        logger.log('daily plan created from editor', {
-          uid: created?.uid,
-          page: created?.page,
-        });
-
-        if (created?.uid && formData.editionUid) {
-          const pageLayout = await fetchApi<{ uid: string }>('/editor/page-layout', {
-            method: 'POST',
-            body: JSON.stringify({
-              planUid: created.uid,
-              editionUid: formData.editionUid,
-            }),
-          });
-          if (pageLayout?.uid) {
-            setNewDialogOpen(false);
-            void navigate({ to: '/editor/$uid', params: { uid: pageLayout.uid } });
-          }
+        if (created?.uid) {
+          setNewDialogOpen(false);
+          void navigate({ to: '/editor/$uid', params: { uid: created.uid } });
         }
       } catch (err) {
         const message =

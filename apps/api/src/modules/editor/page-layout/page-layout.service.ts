@@ -5,7 +5,7 @@ import { HttpError } from "@/lib/http-error";
 import { throwPrismaAsHttpError } from "@/lib/db-error";
 import { parsePubDateToDate } from "@/lib/pub-date";
 import { storage, buildStorageDir, buildStoragePath } from "@/modules/storage";
-import type { PageLayoutListQuery, PageLayoutResponse, PageLayoutOpenResponse, PageStatusValue } from "@paper-gen/dto";
+import type { PageLayoutListQuery, PageLayoutResponse, PageLayoutOpenResponse, PageStatusValue, CreateNewPageLayoutRequest } from "@paper-gen/dto";
 
 const logger = createLogger("PageLayoutService");
 
@@ -228,6 +228,60 @@ export class PageLayoutService {
       });
       logger.log("PageLayout created", { uid: entity.uid, planUid, editionUid });
       return formatPageLayout(entity as unknown as PageLayoutWithRelations);
+    } catch (error) {
+      return throwPrismaAsHttpError(error);
+    }
+  };
+
+  /**
+   * Create a new DailyPlan + PageLayout in one transaction.
+   *
+   * Used by the editor's "새 지면 만들기" flow. Injects the acting user's
+   * uid as `workerUserUid` on the DailyPlan, then creates a PageLayout
+   * with `INIT` status for the selected edition.
+   *
+   * @param companyUid - Company scope from JWT
+   * @param userUid - Acting user uid (injected as `workerUserUid`)
+   * @param dto - Form data from the NewPageLayoutDialog
+   * @returns The created PageLayout's uid
+   * @throws HttpError 409 if a layout already exists for this plan+edition
+   */
+  createNewPage = async (companyUid: string, userUid: string, dto: CreateNewPageLayoutRequest): Promise<{ uid: string }> => {
+    try {
+      const result = await prisma.$transaction(async (tx) => {
+        const plan = await tx.dailyPlan.create({
+          data: {
+            mediaUid: dto.mediaUid,
+            publishUid: dto.publishUid,
+            sectionUid: dto.sectionUid,
+            regionUid: dto.regionUid,
+            pageStructUid: dto.pageStructUid,
+            pageName: dto.pageName,
+            page: dto.page,
+            sectionPage: dto.sectionPage,
+            colorType: dto.colorType,
+            workerUserUid: userUid,
+            ...(dto.adInfoUid !== undefined && { adInfoUid: dto.adInfoUid }),
+            ...(dto.pageHeaderUid !== undefined && { pageHeaderUid: dto.pageHeaderUid }),
+            ...(dto.pageTemplateUid !== undefined && { pageTemplateUid: dto.pageTemplateUid }),
+          },
+        });
+
+        const layout = await tx.pageLayout.create({
+          data: {
+            planUid: plan.uid,
+            editionUid: dto.editionUid,
+            status: "INIT",
+            isLock: false,
+            createdUserUid: userUid,
+          },
+        });
+
+        return { planUid: plan.uid, layoutUid: layout.uid };
+      });
+
+      logger.log("New page created from editor", { planUid: result.planUid, layoutUid: result.layoutUid });
+      return { uid: result.layoutUid };
     } catch (error) {
       return throwPrismaAsHttpError(error);
     }

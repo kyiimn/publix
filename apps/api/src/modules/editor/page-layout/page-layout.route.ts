@@ -8,6 +8,7 @@ const controller = new PageLayoutController(service);
 const router = Router({ mergeParams: true });
 
 router.post("/", controller.create);
+router.post("/new", controller.createNewPage);
 router.get("/", controller.getAll);
 router.get("/:uid", controller.getByUid);
 router.post("/:uid/open", controller.open);

@@ -17,6 +17,30 @@ export const createPageLayoutSchema = z.object({
 
 export type CreatePageLayoutRequest = z.infer<typeof createPageLayoutSchema>;
 
+export const createNewPageLayoutSchema = z.object({
+  mediaUid: z.string().uuid(),
+  publishUid: z.string().uuid(),
+  editionUid: z.string().uuid(),
+  sectionUid: z.string().uuid(),
+  regionUid: z.string().uuid(),
+  pageStructUid: z.string().uuid(),
+  pageName: z.string().min(1).max(128),
+  page: z.number().int().min(1),
+  sectionPage: z.number().int().min(1),
+  colorType: z.enum(["CMYK", "GRAY", "RGB"]),
+  adInfoUid: z.string().uuid().optional(),
+  pageHeaderUid: z.string().uuid().optional(),
+  pageTemplateUid: z.string().uuid().optional(),
+}).refine(
+  (data) => (data.pageHeaderUid !== undefined) !== (data.pageTemplateUid !== undefined),
+  {
+    message: "pageHeaderUid 또는 pageTemplateUid 중 하나는 반드시 선택되어야 합니다.",
+    path: ["pageHeaderUid"],
+  },
+);
+
+export type CreateNewPageLayoutRequest = z.infer<typeof createNewPageLayoutSchema>;
+
 export const savePageLayoutSchema = z.object({
   documentData: z.record(z.string(), z.unknown()),
 });
