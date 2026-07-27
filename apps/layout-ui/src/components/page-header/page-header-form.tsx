@@ -146,22 +146,27 @@ export function PageHeaderForm({
   }, [pageStructs, formPageStructUid]);
 
   /**
-   * 지면구조 또는 높이가 변경되면 새 면머리 추가 모드에서 initialDocumentData를 갱신한다.
-   * 지면구조가 변경되면 기존 편집 내용을 버리고 완전히 새로 생성하고,
-   * 높이만 변경되면 기존 편집 내용을 보존하고 header box 높이만 갱신한다.
+   * 지면구조 또는 높이가 변경되면 initialDocumentData를 갱신한다.
+   * - 새 면머리 추가 모드: 지면구조가 변경되면 기존 편집 내용을 버리고 완전히 새로 생성한다.
+   * - 높이만 변경되면 기존 편집 내용을 보존하고 header box 높이만 갱신한다.
+   * - 편집 모드: 높이 변경 시 기존 편집 내용을 보존하고 header box 높이만 갱신한다.
+   *   지면구조/매체 변경은 편집 모드에서 비활성화되어 있으므로 발생하지 않는다.
    */
   const prevPageStructUidRef = React.useRef(formPageStructUid);
   React.useEffect(() => {
-    if (selectedUid !== null) return;
     if (!selectedPageStruct) {
       documentDataRef.current = null;
       setInitialDocumentData(null);
       return;
     }
-    if (prevPageStructUidRef.current !== formPageStructUid) {
+
+    const isNew = selectedUid === null;
+
+    if (isNew && prevPageStructUidRef.current !== formPageStructUid) {
       prevPageStructUidRef.current = formPageStructUid;
       documentDataRef.current = null;
     }
+
     const current = documentDataRef.current;
     if (current) {
       const children = Array.isArray(current.children)
