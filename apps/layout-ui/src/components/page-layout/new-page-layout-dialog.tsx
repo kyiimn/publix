@@ -326,22 +326,8 @@ export function NewPageLayoutDialog({
           </div>
         )}
         <form id="new-page-layout-form" onSubmit={handleSubmit} className="flex flex-col gap-4 py-2 max-h-[70vh] overflow-y-auto pr-1">
-          <div className="grid gap-2">
-            <Label htmlFor="publishUid">게재일</Label>
-            <Input
-              id="publishUid"
-              disabled
-              value={
-                form.publishUid
-                  ? (() => {
-                      const pub = publishes.find((p) => p.uid === form.publishUid);
-                      return pub ? formatPubDate(pub.pubDate) : '';
-                    })()
-                  : ''
-              }
-              readOnly
-            />
-          </div>
+          {/* 게재일: UI에는 표시하지 않으나 생성 시 publishUid 값이 필요하므 폼 상태에 유지 */}
+          <input type="hidden" value={form.publishUid} />
           <div className="grid grid-cols-2 gap-3">
             <div className="grid gap-2">
               <Label htmlFor="editionUid">판</Label>
