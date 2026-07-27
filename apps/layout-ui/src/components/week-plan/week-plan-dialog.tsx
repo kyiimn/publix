@@ -59,7 +59,7 @@ import { Check, ChevronsUpDown } from 'lucide-react';
 import { cn } from '@/lib/utils';
 
 const colorTypeItems = [
-  { value: 'CMYK', label: '칼라' },
+  { value: 'CMYK', label: '컬러' },
   { value: 'GRAY', label: '흑백' },
 ] as const;
 

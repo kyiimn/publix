@@ -24,6 +24,7 @@ export class StorageController {
       template: (companyUid, uid) => this._getJsonFile("template", companyUid, uid),
       header: (companyUid, uid) => this._getJsonFile("header", companyUid, uid),
       layout: (companyUid, uid) => this._getLayoutFile(companyUid, uid),
+      "ad-layout": (companyUid, uid) => this._getAdLayoutFile(companyUid, uid),
       image: (companyUid, uid, variant) => this._getDatedFile("image", companyUid, uid, variant),
       ad: (companyUid, uid, variant) => this._getDatedFile("ad", companyUid, uid, variant),
     };
@@ -77,6 +78,45 @@ export class StorageController {
 
     const dir = buildStorageDir("layout", companyUid, date);
     const fileName = `${uid}.${entity.version}.json`;
+    const buffer = await storage.read(join(dir, fileName));
+    return { buffer, mimeType: "application/json", fileName };
+  };
+
+  /**
+   * Resolve a date-partitioned ad-layout JSON file.
+   *
+   * Looks up the PageLayoutAd record to obtain the Publish pubDate
+   * (for date partition), verifies company scope via DailyPlan → Media,
+   * then reads `ad-layout/{companyUid}/{yyyy}/{MM}/{dd}/{uid}.json`.
+   *
+   * @param companyUid - Company scope from JWT
+   * @param uid - PageLayoutAd uid
+   * @returns File buffer, MIME type, and download filename
+   * @throws HttpError 404 if the PageLayoutAd is not found or out of scope
+   */
+  private _getAdLayoutFile = async (
+    companyUid: string,
+    uid: string,
+  ): Promise<{ buffer: Buffer; mimeType: string; fileName: string }> => {
+    const entity = await prisma.pageLayoutAd.findUnique({
+      where: { uid },
+      select: {
+        plan: {
+          select: {
+            media: { select: { companyUid: true } },
+            publish: { select: { pubDate: true } },
+          },
+        },
+      },
+    });
+
+    if (!entity || entity.plan.media.companyUid !== companyUid) {
+      throw new HttpError(404, "Ad layout not found", "NOT_FOUND");
+    }
+
+    const date = parsePubDateToDate(entity.plan.publish.pubDate);
+    const dir = buildStorageDir("ad-layout", companyUid, date);
+    const fileName = `${uid}.json`;
     const buffer = await storage.read(join(dir, fileName));
     return { buffer, mimeType: "application/json", fileName };
   };

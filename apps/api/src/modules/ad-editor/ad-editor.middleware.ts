@@ -3,7 +3,7 @@ import { HttpError } from "@/lib/http-error";
 import { AUTH_CODES } from "@/modules/auth/auth-codes";
 
 /**
- * Ensure the authenticated user has ad-editor privileges (isEditor === true) or admin privileges (isAdmin === true).
+ * Ensure the authenticated user has ad-editor privileges (isAd === true) or admin privileges (isAdmin === true).
  * Must be placed after the `authenticate` middleware so `req.user` is populated.
  */
 export const requireAdEditor = (
@@ -11,7 +11,7 @@ export const requireAdEditor = (
   _res: Response,
   next: NextFunction,
 ): void => {
-  if (!req.user?.isEditor && !req.user?.isAdmin) {
+  if (!req.user?.isAd && !req.user?.isAdmin) {
     throw new HttpError(403, "Ad editor access required", AUTH_CODES.ADMIN_REQUIRED);
   }
   next();

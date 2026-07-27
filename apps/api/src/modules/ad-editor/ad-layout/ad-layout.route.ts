@@ -8,7 +8,7 @@ const controller = new AdLayoutController(service);
 const router = Router({ mergeParams: true });
 
 router.post("/", controller.create);
-router.post("/new", controller.createNewPage);
+router.post("/batch", controller.createBatch);
 router.get("/", controller.getAll);
 router.get("/:uid", controller.getByUid);
 router.post("/:uid/open", controller.open);

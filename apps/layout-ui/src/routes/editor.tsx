@@ -31,6 +31,7 @@ import { CopyLayoutDialog } from '@/components/page-layout/copy-layout-dialog';
 import { useWorkspace } from '@/contexts/workspace-context';
 import { EditorDialogProvider, type EditorActions } from '@/contexts/editor-dialog-context';
 import { fetchApi, ApiError, buildQueryString } from '@/lib/api';
+import { toast } from '@/components/ui/toast';
 import { createLogger } from '@paper-gen/core';
 import type {
   PublishResponse,
@@ -78,7 +79,6 @@ function EditorLayout(): React.ReactElement {
   const [submitting, setSubmitting] = React.useState(false);
   const [publishes, setPublishes] = React.useState<PublishResponse[]>([]);
   const [publishesLoaded, setPublishesLoaded] = React.useState(false);
-  const [pageOpenError, setPageOpenError] = React.useState<string | null>(null);
   const [isPressed, setIsPressed] = React.useState(false);
   const [currentEditionUid, setCurrentEditionUid] = React.useState('');
   const [copyDialogOpen, setCopyDialogOpen] = React.useState(false);
@@ -156,7 +156,7 @@ function EditorLayout(): React.ReactElement {
         setCopyDialogOpen(true);
       }
     } catch {
-      setPageOpenError('판 목록을 불러올 수 없습니다.');
+      toast.add({ type: 'error', description: '판 목록을 불러올 수 없습니다.' });
     }
   }, [mediaUid]);
 
@@ -195,13 +195,12 @@ function EditorLayout(): React.ReactElement {
   }, [refreshPublishes]);
 
   const requirePublish = React.useCallback(async (): Promise<string | null> => {
-    setPageOpenError(null);
     if (!mediaUid) {
-      setPageOpenError('매체를 먼저 선택해주세요.');
+      toast.add({ type: 'error', description: '매체를 먼저 선택해주세요.' });
       return null;
     }
     if (!pubDate) {
-      setPageOpenError('게재일을 먼저 선택해주세요.');
+      toast.add({ type: 'error', description: '게재일을 먼저 선택해주세요.' });
       return null;
     }
 
@@ -209,7 +208,7 @@ function EditorLayout(): React.ReactElement {
     if (!publishesLoaded) {
       try {
         const qs = buildQueryString({ mediaUid });
-      const result = await fetchApi<PublishListResponse>(`/code/publish${qs}`);
+        const result = await fetchApi<PublishListResponse>(`/code/publish${qs}`);
         if (result) {
           list = result.items;
           setPublishes(result.items);
@@ -219,7 +218,7 @@ function EditorLayout(): React.ReactElement {
           err instanceof ApiError
             ? `게재정보를 불러올 수 없습니다. (HTTP ${err.status})`
             : '게재정보를 불러올 수 없습니다.';
-        setPageOpenError(message);
+        toast.add({ type: 'error', description: message });
         return null;
       } finally {
         setPublishesLoaded(true);
@@ -228,7 +227,7 @@ function EditorLayout(): React.ReactElement {
 
     const found = list.find((p) => p.pubDate === pubDate);
     if (!found) {
-      setPageOpenError('선택한 게재일의 일일 계획이 생성되지 않았습니다. 먼저 일일 계획을 생성해주세요.');
+      toast.add({ type: 'error', description: '선택한 게재일의 일일 계획이 생성되지 않았습니다. 먼저 일일 계획을 생성해주세요.' });
       return null;
     }
     return found.uid;
@@ -270,8 +269,7 @@ function EditorLayout(): React.ReactElement {
         err instanceof ApiError
           ? `지면 목록을 불러올 수 없습니다. (HTTP ${err.status})`
           : '지면 목록을 불러올 수 없습니다.';
-      setPageOpenError(message);
-      setOpenDialogOpen(false);
+      toast.add({ type: 'error', description: message });
     } finally {
       setOpenDialogLoading(false);
     }
@@ -294,11 +292,12 @@ function EditorLayout(): React.ReactElement {
           void navigate({ to: '/editor/$uid', params: { uid: created.uid } });
         }
       } catch (err) {
-        setPageOpenError(
-          err instanceof ApiError
+        toast.add({
+          type: 'error',
+          description: err instanceof ApiError
             ? `지면 생성에 실패했습니다. (HTTP ${err.status})`
             : '지면 생성에 실패했습니다.',
-        );
+        });
       }
     },
     [navigate],
@@ -509,12 +508,6 @@ function EditorLayout(): React.ReactElement {
                 void handleCreateNewPage(editionUid);
               }}
             />
-
-            {pageOpenError && (
-              <div className="fixed bottom-4 left-4 z-50 rounded-md border border-destructive/50 bg-destructive/10 px-4 py-3 text-sm text-destructive shadow-lg">
-                {pageOpenError}
-              </div>
-            )}
 
             {confirmDialog && (
               <AlertDialog open onOpenChange={(open): void => { if (!open) setConfirmDialog(null); }}>

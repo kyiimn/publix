@@ -7,7 +7,7 @@ import { fetchApi } from '@/lib/api';
 import { useAdEditorDialog } from '@/contexts/ad-editor-dialog-context';
 import { createLogger } from '@paper-gen/core';
 import type { DocumentData } from 'layout-element/react';
-import type { PageLayoutOpenResponse, PageLayoutResponse } from '@paper-gen/dto';
+import type { AdLayoutOpenResponse, AdLayoutResponse } from '@paper-gen/dto';
 
 const logger = createLogger('AdEditorUid');
 
@@ -19,8 +19,8 @@ const adEditorUidParamsSchema = z.object({
 
 type AdEditorLoaderData = {
   documentData: DocumentData;
-  status: PageLayoutOpenResponse['status'];
-  pageLayout: PageLayoutResponse;
+  status: AdLayoutOpenResponse['status'];
+  adLayout: AdLayoutResponse;
 };
 
 export const Route = createFileRoute('/ad-editor/$uid')({
@@ -40,43 +40,42 @@ export const Route = createFileRoute('/ad-editor/$uid')({
     if (isAdmin !== true && isAd !== true) {
       throw redirect({ to: '/' });
     }
-    logger.debug('opening ad-editor page layout', { uid: params.uid });
+    logger.debug('opening ad-editor ad layout', { uid: params.uid });
   },
   loader: async ({ params }): Promise<AdEditorLoaderData> => {
     const [openResult, layoutResult] = await Promise.all([
-      fetchApi<PageLayoutOpenResponse>(
-        `/editor/page-layout/${params.uid}/open`,
+      fetchApi<AdLayoutOpenResponse>(
+        `/ad-editor/ad-layout/${params.uid}/open`,
         { method: 'POST' },
       ),
-      fetchApi<PageLayoutResponse>(`/editor/page-layout/${params.uid}`),
+      fetchApi<AdLayoutResponse>(`/ad-editor/ad-layout/${params.uid}`),
     ]);
     if (!openResult || !layoutResult) {
       logger.error('open API returned empty response', { uid: params.uid });
       throw new Error('광고 지면 열기에 실패했습니다.');
     }
-    logger.debug('ad-editor page layout opened', {
+    logger.debug('ad-editor ad layout opened', {
       uid: openResult.uid,
-      version: openResult.version,
       status: openResult.status,
     });
     return {
       documentData: openResult.documentData as DocumentData,
       status: openResult.status,
-      pageLayout: layoutResult,
+      adLayout: layoutResult,
     };
   },
   component: AdEditorUidPage,
 });
 
 function AdEditorUidPage(): React.ReactElement {
-  const { documentData: initialDocumentData, status: initialStatus, pageLayout } = Route.useLoaderData();
+  const { documentData: initialDocumentData, status: initialStatus, adLayout } = Route.useLoaderData();
   const { uid } = Route.useParams();
   const navigate = useNavigate();
   const { registerActions, setPressedState, setCurrentEditionUid } = useAdEditorDialog();
 
   const [injectedDocumentData, setInjectedDocumentData] = React.useState<DocumentData>(initialDocumentData);
   const [latestDocumentData, setLatestDocumentData] = React.useState<DocumentData>(initialDocumentData);
-  const [pageStatus, setPageStatus] = React.useState<PageLayoutOpenResponse['status']>(initialStatus);
+  const [pageStatus, setPageStatus] = React.useState<AdLayoutOpenResponse['status']>(initialStatus);
   const [actionError, setActionError] = React.useState<string | null>(null);
 
   const isPressed = pageStatus === 'PRESS';
@@ -86,15 +85,15 @@ function AdEditorUidPage(): React.ReactElement {
     setLatestDocumentData(initialDocumentData);
     setPageStatus(initialStatus);
     setPressedState(initialStatus === 'PRESS');
-    setCurrentEditionUid(pageLayout.editionUid);
-  }, [initialDocumentData, initialStatus, setPressedState, setCurrentEditionUid, pageLayout.editionUid]);
+    setCurrentEditionUid(adLayout.editionUid);
+  }, [initialDocumentData, initialStatus, setPressedState, setCurrentEditionUid, adLayout.editionUid]);
 
   const handleDocumentDataChange = React.useCallback((next: DocumentData): void => {
     setLatestDocumentData(next);
     logger.debug('documentData changed', { uid, children: next.children?.length ?? 0 });
   }, [uid]);
 
-  const applyOpenResult = React.useCallback((result: PageLayoutOpenResponse): void => {
+  const applyOpenResult = React.useCallback((result: AdLayoutOpenResponse): void => {
     const data = result.documentData as DocumentData;
     setInjectedDocumentData(data);
     setLatestDocumentData(data);
@@ -104,12 +103,12 @@ function AdEditorUidPage(): React.ReactElement {
 
   const closeLayout = React.useCallback(async (layoutUid: string): Promise<void> => {
     try {
-      await fetchApi(`/editor/page-layout/${layoutUid}/close`, {
+      await fetchApi(`/ad-editor/ad-layout/${layoutUid}/close`, {
         method: 'POST',
         keepalive: true,
       });
     } catch (err) {
-      logger.warn('Failed to close page layout', { uid: layoutUid, error: err });
+      logger.warn('Failed to close ad layout', { uid: layoutUid, error: err });
     }
   }, []);
 
@@ -132,7 +131,7 @@ function AdEditorUidPage(): React.ReactElement {
   const handleSave = React.useCallback(async (): Promise<void> => {
     setActionError(null);
     try {
-      const result = await fetchApi<PageLayoutOpenResponse>(`/editor/page-layout/${uid}/save`, {
+      const result = await fetchApi<AdLayoutOpenResponse>(`/ad-editor/ad-layout/${uid}/save`, {
         method: 'PUT',
         body: JSON.stringify({ documentData: latestDocumentData }),
       });
@@ -145,7 +144,7 @@ function AdEditorUidPage(): React.ReactElement {
   const handlePress = React.useCallback(async (): Promise<void> => {
     setActionError(null);
     try {
-      const result = await fetchApi<PageLayoutOpenResponse>(`/editor/page-layout/${uid}/press`, {
+      const result = await fetchApi<AdLayoutOpenResponse>(`/ad-editor/ad-layout/${uid}/press`, {
         method: 'PUT',
         body: JSON.stringify({ documentData: latestDocumentData }),
       });
@@ -158,7 +157,7 @@ function AdEditorUidPage(): React.ReactElement {
   const handleUnpress = React.useCallback(async (): Promise<void> => {
     setActionError(null);
     try {
-      const result = await fetchApi<PageLayoutOpenResponse>(`/editor/page-layout/${uid}/unpress`, {
+      const result = await fetchApi<AdLayoutOpenResponse>(`/ad-editor/ad-layout/${uid}/unpress`, {
         method: 'PUT',
       });
       if (result) applyOpenResult(result);
@@ -170,12 +169,12 @@ function AdEditorUidPage(): React.ReactElement {
   const handleCopyToEdition = React.useCallback(async (targetEditionUid: string): Promise<void> => {
     setActionError(null);
     try {
-      const result = await fetchApi<PageLayoutOpenResponse>(`/editor/page-layout/${uid}/copy`, {
+      const result = await fetchApi<AdLayoutOpenResponse>(`/ad-editor/ad-layout/${uid}/copy`, {
         method: 'POST',
         body: JSON.stringify({ editionUid: targetEditionUid, documentData: latestDocumentData }),
       });
       if (result?.uid) {
-        await fetchApi(`/editor/page-layout/${uid}/close`, {
+        await fetchApi(`/ad-editor/ad-layout/${uid}/close`, {
           method: 'POST',
           keepalive: true,
         });
@@ -204,13 +203,15 @@ function AdEditorUidPage(): React.ReactElement {
   }, [registerActions, actions]);
 
   const infoItems = [
-    { label: '매체', value: pageLayout.mediaName },
-    { label: '면', value: String(pageLayout.page) },
-    { label: '섹션', value: pageLayout.sectionName },
-    { label: '섹션면', value: String(pageLayout.sectionPage) },
-    { label: '지역', value: pageLayout.regionName },
-    { label: '판', value: pageLayout.editionName },
-    { label: '면제목', value: pageLayout.pageName },
+    { label: '매체', value: adLayout.mediaName },
+    { label: '면', value: String(adLayout.page) },
+    { label: '섹션', value: adLayout.sectionName },
+    { label: '섹션면', value: String(adLayout.sectionPage) },
+    { label: '지역', value: adLayout.regionName },
+    { label: '판', value: adLayout.editionName },
+    { label: '면제목', value: adLayout.pageName },
+    { label: '광고지역', value: adLayout.adRegionName ?? '-' },
+    { label: '광고규격', value: adLayout.adInfoName ?? '-' },
   ];
 
   return (
@@ -232,7 +233,7 @@ function AdEditorUidPage(): React.ReactElement {
         <LayoutEditor
           initialDocumentData={injectedDocumentData}
           onDocumentDataChange={handleDocumentDataChange}
-          role={isPressed ? 'viewer' : 'layout'}
+          role={isPressed ? 'viewer' : 'ad'}
         />
       </div>
     </div>

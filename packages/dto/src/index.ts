@@ -81,3 +81,7 @@ export * from "./auth/auth.response.js";
 // ── Page Layout ─────────────────────────────────────────────────────
 export * from "./page-layout/page-layout.schema.js";
 export * from "./page-layout/page-layout.response.js";
+
+// ── Page Layout Ad ──────────────────────────────────────────────────
+export * from "./page-layout-ad/page-layout-ad.schema.js";
+export * from "./page-layout-ad/page-layout-ad.response.js";

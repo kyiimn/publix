@@ -25,12 +25,13 @@ import {
 import { AppShell, type NavGroup } from '@/components/layout/app-shell';
 import { MediaSelector } from '@/components/layout/media-selector';
 import { PubDateSelector } from '@/components/layout/pub-date-selector';
-import { OpenAdLayoutDialog, type EditionOption } from '@/components/page-layout/open-ad-layout-dialog';
-import { SetAdRegionDialog } from '@/components/page-layout/set-ad-region-dialog';
+import { OpenAdLayoutDialog, type EditionOption } from '@/components/page-layout-ad/open-ad-layout-dialog';
+import { SetAdRegionDialog } from '@/components/page-layout-ad/set-ad-region-dialog';
 import { CopyLayoutDialog } from '@/components/page-layout/copy-layout-dialog';
 import { useWorkspace } from '@/contexts/workspace-context';
 import { AdEditorDialogProvider, type AdEditorActions } from '@/contexts/ad-editor-dialog-context';
 import { fetchApi, ApiError, buildQueryString } from '@/lib/api';
+import { toast } from '@/components/ui/toast';
 import { createLogger } from '@paper-gen/core';
 import type {
   PublishResponse,
@@ -71,7 +72,6 @@ function AdEditorLayout(): React.ReactElement {
   const [submitting, setSubmitting] = React.useState(false);
   const [publishes, setPublishes] = React.useState<PublishResponse[]>([]);
   const [publishesLoaded, setPublishesLoaded] = React.useState(false);
-  const [pageOpenError, setPageOpenError] = React.useState<string | null>(null);
   const [isPressed, setIsPressed] = React.useState(false);
   const [currentEditionUid, setCurrentEditionUid] = React.useState('');
   const [copyDialogOpen, setCopyDialogOpen] = React.useState(false);
@@ -154,7 +154,7 @@ function AdEditorLayout(): React.ReactElement {
         setCopyDialogOpen(true);
       }
     } catch {
-      setPageOpenError('판 목록을 불러올 수 없습니다.');
+      toast.add({ type: 'error', description: '판 목록을 불러올 수 없습니다.' });
     }
   }, [mediaUid]);
 
@@ -193,13 +193,12 @@ function AdEditorLayout(): React.ReactElement {
   }, [refreshPublishes]);
 
   const requirePublish = React.useCallback(async (): Promise<string | null> => {
-    setPageOpenError(null);
     if (!mediaUid) {
-      setPageOpenError('매체를 먼저 선택해주세요.');
+      toast.add({ type: 'error', description: '매체를 먼저 선택해주세요.' });
       return null;
     }
     if (!pubDate) {
-      setPageOpenError('게재일을 먼저 선택해주세요.');
+      toast.add({ type: 'error', description: '게재일을 먼저 선택해주세요.' });
       return null;
     }
 
@@ -217,7 +216,7 @@ function AdEditorLayout(): React.ReactElement {
           err instanceof ApiError
             ? `게재정보를 불러올 수 없습니다. (HTTP ${err.status})`
             : '게재정보를 불러올 수 없습니다.';
-        setPageOpenError(message);
+        toast.add({ type: 'error', description: message });
         return null;
       } finally {
         setPublishesLoaded(true);
@@ -226,7 +225,7 @@ function AdEditorLayout(): React.ReactElement {
 
     const found = list.find((p) => p.pubDate === pubDate);
     if (!found) {
-      setPageOpenError('선택한 게재일의 일일 계획이 생성되지 않았습니다. 먼저 일일 계획을 생성해주세요.');
+      toast.add({ type: 'error', description: '선택한 게재일의 일일 계획이 생성되지 않았습니다. 먼저 일일 계획을 생성해주세요.' });
       return null;
     }
     return found.uid;
@@ -270,7 +269,7 @@ function AdEditorLayout(): React.ReactElement {
         err instanceof ApiError
           ? `광고 지면 목록을 불러올 수 없습니다. (HTTP ${err.status})`
           : '광고 지면 목록을 불러올 수 없습니다.';
-      setPageOpenError(message);
+      toast.add({ type: 'error', description: message });
       setOpenDialogOpen(false);
     } finally {
       setOpenDialogLoading(false);
@@ -327,16 +326,13 @@ function AdEditorLayout(): React.ReactElement {
           setEditions(Array.from(editionMap.values()).sort((a, b) => a.sort - b.sort));
         }
 
-        if (result?.items?.length) {
-          const firstItem = result.items[0]!;
-          void navigate({ to: '/ad-editor/$uid', params: { uid: firstItem.uid } });
-        }
       } catch (err) {
-        setPageOpenError(
-          err instanceof ApiError
+        toast.add({
+          type: 'error',
+          description: err instanceof ApiError
             ? `광고지역 설정에 실패했습니다. (HTTP ${err.status})`
             : '광고지역 설정에 실패했습니다.',
-        );
+        });
       } finally {
         setSetAdRegionSubmitting(false);
       }
@@ -432,12 +428,6 @@ function AdEditorLayout(): React.ReactElement {
               submitting={setAdRegionSubmitting}
               onSubmit={handleSetAdRegionSubmit}
             />
-
-            {pageOpenError && (
-              <div className="fixed bottom-4 left-4 z-50 rounded-md border border-destructive/50 bg-destructive/10 px-4 py-3 text-sm text-destructive shadow-lg">
-                {pageOpenError}
-              </div>
-            )}
 
             {confirmDialog && (
               <AlertDialog open onOpenChange={(open): void => { if (!open) setConfirmDialog(null); }}>

@@ -56,6 +56,7 @@ const FILE_TYPES = {
   template: { extensions: [".json"], partitionByDate: false, pathPrefix: "template" },
   header: { extensions: [".json"], partitionByDate: false, pathPrefix: "header" },
   layout: { extensions: [".json"], partitionByDate: true, pathPrefix: "layout" },
+  "ad-layout": { extensions: [".json"], partitionByDate: true, pathPrefix: "ad-layout" },
   image: { extensions: [".jpg", ".jpeg", ".svg", ".eps", ".pdf", ".ai"], partitionByDate: true, pathPrefix: "image" },
   ad: { extensions: [".jpg", ".jpeg", ".svg", ".eps", ".pdf", ".ai"], partitionByDate: true, pathPrefix: "image" },
 } satisfies Record<string, FileTypeDef>;

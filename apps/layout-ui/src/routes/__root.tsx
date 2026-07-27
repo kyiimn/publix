@@ -4,6 +4,7 @@ import type { AuthContextType } from '@/types';
 import { useAuth } from '@/stores/auth-store';
 import { WorkspaceProvider } from '@/contexts/workspace-context';
 import { RouteSearchMemoryProvider } from '@/contexts/route-search-memory-context';
+import { Toaster } from '@/components/ui/toast';
 
 export type AuthRouterContext = {
   auth: AuthContextType;
@@ -34,6 +35,7 @@ function RootComponent(): React.ReactElement {
     <WorkspaceProvider>
       <RouteSearchMemoryProvider>
         <Outlet />
+        <Toaster />
       </RouteSearchMemoryProvider>
     </WorkspaceProvider>
   );

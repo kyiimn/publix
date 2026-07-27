@@ -5,7 +5,7 @@ import { DataTableColumnHeader } from '@/components/data-table/data-table-column
 const DAY_LABELS: readonly string[] = ['일', '월', '화', '수', '목', '금', '토'];
 
 const COLOR_TYPE_LABELS: Record<string, string> = {
-  CMYK: '칼라',
+  CMYK: '컬러',
   GRAY: '흑백',
 };
 

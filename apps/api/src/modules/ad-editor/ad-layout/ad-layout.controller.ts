@@ -1,6 +1,6 @@
 import { Request, Response, NextFunction } from "express";
 import { AdLayoutService } from "./ad-layout.service";
-import { pageLayoutListQuerySchema, uidParamSchema, createPageLayoutSchema, savePageLayoutSchema, copyToEditionSchema, createNewPageLayoutSchema } from "@paper-gen/dto";
+import { adLayoutListQuerySchema, uidParamSchema, createAdLayoutSchema, saveAdLayoutSchema, copyAdLayoutToEditionSchema, createAdLayoutBatchSchema } from "@paper-gen/dto";
 import { requireUser } from "@/lib/request-guards";
 
 export class AdLayoutController {
@@ -9,7 +9,7 @@ export class AdLayoutController {
   getAll = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     try {
       const { companyUid } = requireUser(req);
-      const query = pageLayoutListQuerySchema.parse(req.query);
+      const query = adLayoutListQuerySchema.parse(req.query);
       const { items, total } = await this._service.getAll(companyUid, query);
       res.status(200).json({ ok: true, data: { items, total } });
     } catch (error) {
@@ -31,20 +31,20 @@ export class AdLayoutController {
   create = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     try {
       const { companyUid } = requireUser(req);
-      const dto = createPageLayoutSchema.parse(req.body);
-      const entity = await this._service.create(companyUid, dto.planUid, dto.editionUid);
+      const dto = createAdLayoutSchema.parse(req.body);
+      const entity = await this._service.create(companyUid, dto.planUid, dto.editionUid, dto.adRegionUid);
       res.status(201).json({ ok: true, data: entity });
     } catch (error) {
       next(error);
     }
   };
 
-  createNewPage = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+  createBatch = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     try {
-      const { companyUid, uid: userUid } = requireUser(req);
-      const dto = createNewPageLayoutSchema.parse(req.body);
-      const result = await this._service.createNewPage(companyUid, userUid, dto);
-      res.status(201).json({ ok: true, data: result });
+      const { companyUid } = requireUser(req);
+      const dto = createAdLayoutBatchSchema.parse(req.body);
+      const items = await this._service.createBatch(companyUid, dto);
+      res.status(201).json({ ok: true, data: { items } });
     } catch (error) {
       next(error);
     }
@@ -65,7 +65,7 @@ export class AdLayoutController {
     try {
       const { companyUid, uid: userUid } = requireUser(req);
       const { uid } = uidParamSchema.parse(req.params);
-      const dto = savePageLayoutSchema.parse(req.body);
+      const dto = saveAdLayoutSchema.parse(req.body);
       const result = await this._service.save(companyUid, uid, userUid, dto.documentData);
       res.status(200).json({ ok: true, data: result });
     } catch (error) {
@@ -77,7 +77,7 @@ export class AdLayoutController {
     try {
       const { companyUid, uid: userUid } = requireUser(req);
       const { uid } = uidParamSchema.parse(req.params);
-      const dto = savePageLayoutSchema.parse(req.body);
+      const dto = saveAdLayoutSchema.parse(req.body);
       const result = await this._service.press(companyUid, uid, userUid, dto.documentData);
       res.status(200).json({ ok: true, data: result });
     } catch (error) {
@@ -111,7 +111,7 @@ export class AdLayoutController {
     try {
       const { companyUid, uid: userUid } = requireUser(req);
       const { uid } = uidParamSchema.parse(req.params);
-      const dto = copyToEditionSchema.parse(req.body);
+      const dto = copyAdLayoutToEditionSchema.parse(req.body);
       const result = await this._service.copyToEdition(companyUid, uid, dto.editionUid, userUid, dto.documentData);
       res.status(201).json({ ok: true, data: result });
     } catch (error) {

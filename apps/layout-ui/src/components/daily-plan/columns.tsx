@@ -3,7 +3,7 @@ import type { DailyPlanResponse } from '@paper-gen/dto';
 import { DataTableColumnHeader } from '@/components/data-table/data-table-column-header';
 
 const COLOR_TYPE_LABELS: Record<string, string> = {
-  CMYK: '칼라',
+  CMYK: '컬러',
   GRAY: '흑백',
 };
 

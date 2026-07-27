@@ -10,7 +10,6 @@ type AdEditorActions = {
 };
 
 type AdEditorDialogContextType = {
-  openNewPageDialog: () => void;
   openOpenPageDialog: () => void;
   submitting: boolean;
   isEditing: boolean;

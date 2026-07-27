@@ -15,7 +15,7 @@ import { LayoutDocumentElement } from 'layout-element';
 import type { LayoutParagraphElement } from 'layout-element';
 import type { LayoutImageElement } from 'layout-element';
 import type { DocumentData, InheritStyle } from 'layout-element/react';
-import type { BoxData, BoxRole, BoxBorderStyle, BoxPosition } from 'layout-element/react';
+import type { BoxData, BoxRole, BoxBorderStyle, BoxPosition, ParagraphData, TextData, ImageData } from 'layout-element/react';
 import type { InsertMode, EditManagerEvent, LayoutBoxElement, LayoutEditModeInput, EditModeState } from 'layout-element/react';
 import type { TextStyle, ParagraphStyle, ImageObjectFit } from 'layout-element/react';
 import { ColorRegistry, FontLoader, Z_INDEX_MAX_LAYOUT } from 'layout-element';
@@ -181,6 +181,71 @@ const findBoxIdByRole = (children: BoxData[], role: BoxRole): string | null => {
     if (child.role === role && child.id) return child.id;
   }
   return null;
+};
+
+/**
+ * 박스 자식(단일 콘텐츠 노드)의 타입 좁히기.
+ * `BoxData.children`은 `BoxData[]` (중첩 박스) 또는 단일 콘텐츠
+ * (`ParagraphData` | `TextData` | `ImageData`)이다.
+ *
+ * @param child - `BoxData.children` 필드 값
+ * @returns 단일 콘텐츠 노드이면 true, 배열(중첩 박스)이거나 없으면 false
+ */
+const isSingleContent = (
+  child: BoxData['children'],
+): child is ParagraphData | TextData | ImageData =>
+  child !== undefined && child !== null && !Array.isArray(child);
+
+/**
+ * DocumentData 트리 전체를 깊이 순회하며 `id`가 없는 모든 요소에
+ * `genUUID()`로 자동 ID를 발번한다.
+ *
+ * 순회 대상:
+ * - 루트 `DocumentData`
+ * - 모든 `BoxData` (재귀적으로 `children: BoxData[]`를 따라 하향)
+ * - 각 박스의 단일 콘텐츠 자식(`ParagraphData` | `TextData` | `ImageData`)
+ *
+ * 이미 `id`가 있는 요소는 그대로 유지(멱등). 원본을 변경하지 않고
+ * 얕은 복사를 반복해 새 트리를 반환한다.
+ *
+ * @param data - ID가 누락될 수 있는 원본 문서 데이터
+ * @returns 모든 요소에 `id`가 보장된 문서 데이터 (원본은 불변)
+ *
+ * @example
+ * // API 응답처럼 일부 요소에만 id가 있는 경우
+ * const raw: DocumentData = {
+ *   width: 257, height: 370, columns: 6, gap: 3,
+ *   paragraphStyle: {...}, textStyle: {...},
+ *   children: [
+ *     { type: 'box', left: 0, top: 0, width: 6, height: 10,
+ *       children: { type: 'paragraph', content: '...' } }, // box/paragraph 둘 다 id 없음
+ *   ],
+ * };
+ * const filled = ensureIdsDeep(raw);
+ * // filled.id, filled.children[0].id, filled.children[0].children.id 모두 존재
+ */
+const ensureIdsDeep = (data: DocumentData): DocumentData => {
+  const docId = data.id ?? genUUID();
+
+  const ensureBox = (box: BoxData): BoxData => {
+    const boxId = box.id ?? genUUID();
+    const children = box.children;
+    if (Array.isArray(children)) {
+      return { ...box, id: boxId, children: children.map(ensureBox) };
+    }
+    if (isSingleContent(children)) {
+      return { ...box, id: boxId, children: ensureContent(children) };
+    }
+    return { ...box, id: boxId };
+  };
+
+  const ensureContent = (node: ParagraphData | TextData | ImageData): typeof node => {
+    const nodeId = node.id ?? genUUID();
+    return { ...node, id: nodeId };
+  };
+
+  const children = Array.isArray(data.children) ? data.children.map(ensureBox) : data.children;
+  return { ...data, id: docId, children };
 };
 
 /**
@@ -406,7 +471,7 @@ export function LayoutEditor({
   const isViewer = role === 'viewer';
   const [resourcesReady, setResourcesReady] = React.useState(false);
   const [documentData, setDocumentData] = React.useState<DocumentData>(() =>
-    applyRoleToDocumentData(initialDocumentData, role),
+    applyRoleToDocumentData(ensureIdsDeep(initialDocumentData), role),
   );
   const layoutDocRef = React.useRef<LayoutDocumentElement>(null);
   const width = documentData.width;
@@ -482,7 +547,7 @@ export function LayoutEditor({
     if (!resourcesReady) return;
     const element = layoutDocRef.current;
     if (!element) return;
-    const applied = applyRoleToDocumentData(initialDocumentData, role);
+    const applied = applyRoleToDocumentData(ensureIdsDeep(initialDocumentData), role);
     element.data = applied;
     setDocumentData(applied);
   }, [initialDocumentData, resourcesReady, role, onDocumentDataChange]);
