@@ -17,6 +17,8 @@ export type PageLayoutResponse = {
   sectionPage: number;
   regionName: string;
   colorType: "CMYK" | "GRAY" | "RGB";
+  /** Denormalised from DailyPlan → AdInfo. null when no ad spec is assigned. */
+  adInfoName: string | null;
   workerUserName: string | null;
   /** Denormalised from EditionInfo. */
   editionId: number;

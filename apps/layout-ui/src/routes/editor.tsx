@@ -70,7 +70,7 @@ function EditorLayout(): React.ReactElement {
   const isEditing = locationPath !== '/editor' && locationPath !== '/editor/';
 
   const [newDialogOpen, setNewDialogOpen] = React.useState(false);
-  const [newDialogFromOpen, setNewDialogFromOpen] = React.useState(false);
+  const [newDialogEditionUid, setNewDialogEditionUid] = React.useState('');
   const [openDialogOpen, setOpenDialogOpen] = React.useState(false);
   const [openDialogLoading, setOpenDialogLoading] = React.useState(false);
   const [pageLayouts, setPageLayouts] = React.useState<PageLayoutListResponse['items']>([]);
@@ -234,9 +234,10 @@ function EditorLayout(): React.ReactElement {
     return found.uid;
   }, [mediaUid, pubDate, publishes, publishesLoaded]);
 
-  const handleCreateNewPage = React.useCallback(async (): Promise<void> => {
+  const handleCreateNewPage = React.useCallback(async (editionUid?: string): Promise<void> => {
     const uid = await requirePublish();
     if (!uid) return;
+    if (editionUid) setNewDialogEditionUid(editionUid);
     setNewDialogOpen(true);
   }, [requirePublish]);
 
@@ -255,6 +256,7 @@ function EditorLayout(): React.ReactElement {
         for (const item of result.items) {
           if (!editionMap.has(item.editionId)) {
             editionMap.set(item.editionId, {
+              uid: item.editionUid,
               id: item.editionId,
               name: item.editionName,
               sort: item.editionSort,
@@ -333,7 +335,6 @@ function EditorLayout(): React.ReactElement {
         });
         if (created?.uid) {
           setNewDialogOpen(false);
-          void navigate({ to: '/editor/$uid', params: { uid: created.uid } });
         }
       } catch (err) {
         const message =
@@ -345,7 +346,7 @@ function EditorLayout(): React.ReactElement {
         setSubmitting(false);
       }
     },
-    [navigate],
+    [],
   );
 
   const baseGroups: readonly NavGroup[] = [
@@ -396,10 +397,10 @@ function EditorLayout(): React.ReactElement {
     <div className="flex h-svh overflow-hidden">
       <SidebarProvider>
         <TooltipProvider>
-          <EditorDialogProvider
-            value={{
-              openNewPageDialog: handleCreateNewPage,
-              openOpenPageDialog: handleOpenPage,
+            <EditorDialogProvider
+              value={{
+                openNewPageDialog: (): void => { void handleCreateNewPage(); },
+                openOpenPageDialog: handleOpenPage,
               submitting,
               isEditing,
               isPressed,
@@ -422,14 +423,15 @@ function EditorLayout(): React.ReactElement {
               open={newDialogOpen}
               onOpenChange={(open): void => {
                 setNewDialogOpen(open);
-                if (!open && newDialogFromOpen) {
-                  setNewDialogFromOpen(false);
+                if (!open) {
+                  setNewDialogEditionUid('');
                   void handleOpenPage();
                 }
               }}
               onSaved={(): void => { }}
               mediaUid={mediaUid || undefined}
               defaultPublishUid={publishUid}
+              defaultEditionUid={newDialogEditionUid || undefined}
               onSubmit={handleSubmitNewPage}
               onLoadPublishes={async (): Promise<PublishResponse[]> => {
                 if (!mediaUid) return [];
@@ -503,10 +505,8 @@ function EditorLayout(): React.ReactElement {
               loading={openDialogLoading}
               onSelectPage={handleSelectPage}
               editions={editions}
-              onCreateNewPage={(): void => {
-                setOpenDialogOpen(false);
-                setNewDialogFromOpen(true);
-                void handleCreateNewPage();
+              onCreateNewPage={(editionUid): void => {
+                void handleCreateNewPage(editionUid);
               }}
             />
 

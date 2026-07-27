@@ -50,7 +50,7 @@ import { Check, ChevronsUpDown } from 'lucide-react';
 import { cn } from '@/lib/utils';
 
 const colorTypeItems = [
-  { value: 'CMYK', label: '칼라' },
+  { value: 'CMYK', label: '컬러' },
   { value: 'GRAY', label: '흑백' },
 ] as const;
 
@@ -155,6 +155,7 @@ interface NewPageLayoutDialogProps {
   onSaved: () => void;
   mediaUid?: string | undefined;
   defaultPublishUid?: string | undefined;
+  defaultEditionUid?: string | undefined;
   onSubmit: (data: NewPageLayoutFormData) => Promise<void>;
   onLoadPublishes: () => Promise<PublishResponse[]>;
   onLoadEditions: () => Promise<EditionResponse[]>;
@@ -178,6 +179,7 @@ export function NewPageLayoutDialog({
   onSaved,
   mediaUid: defaultMediaUid,
   defaultPublishUid,
+  defaultEditionUid,
   onSubmit,
   onLoadPublishes,
   onLoadEditions,
@@ -266,7 +268,7 @@ export function NewPageLayoutDialog({
     setForm({
       mediaUid: defaultMediaUid ?? '',
       publishUid: defaultPublishUid ?? '',
-      editionUid: '',
+      editionUid: defaultEditionUid ?? '',
       sectionUid: '',
       regionUid: '',
       pageStructUid: '',
@@ -278,7 +280,7 @@ export function NewPageLayoutDialog({
     setFieldErrors({});
     setError(null);
     setSubmitting(false);
-  }, [open, defaultMediaUid, defaultPublishUid]);
+  }, [open, defaultMediaUid, defaultPublishUid, defaultEditionUid]);
 
   const handleSubmit = React.useCallback(
     async (e: React.FormEvent) => {
@@ -324,38 +326,29 @@ export function NewPageLayoutDialog({
           </div>
         )}
         <form id="new-page-layout-form" onSubmit={handleSubmit} className="flex flex-col gap-4 py-2 max-h-[70vh] overflow-y-auto pr-1">
+          <div className="grid gap-2">
+            <Label htmlFor="publishUid">게재일</Label>
+            <Input
+              id="publishUid"
+              disabled
+              value={
+                form.publishUid
+                  ? (() => {
+                      const pub = publishes.find((p) => p.uid === form.publishUid);
+                      return pub ? formatPubDate(pub.pubDate) : '';
+                    })()
+                  : ''
+              }
+              readOnly
+            />
+          </div>
           <div className="grid grid-cols-2 gap-3">
             <div className="grid gap-2">
-              <Label htmlFor="publishUid">게재일 <span className="text-destructive">*</span></Label>
-              <Select
-                value={form.publishUid}
-                onValueChange={(val) => setForm((prev) => ({ ...prev, publishUid: val ?? '' }))}
-              >
-                <SelectTrigger id="publishUid" className="w-full">
-                  <SelectValue placeholder="게재일을 선택하세요">
-                    {form.publishUid
-                      ? (() => {
-                          const pub = publishes.find((p) => p.uid === form.publishUid);
-                          return pub ? `${formatPubDate(pub.pubDate)} (${pub.pressNum}판)` : '게재일을 선택하세요';
-                        })()
-                      : '게재일을 선택하세요'}
-                  </SelectValue>
-                </SelectTrigger>
-                <SelectContent>
-                  {publishes.map((p) => (
-                    <SelectItem key={p.uid} value={p.uid}>{formatPubDate(p.pubDate)} ({p.pressNum}판)</SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-              {fieldErrors.publishUid && (
-                <p className="text-sm text-destructive">{fieldErrors.publishUid.join(', ')}</p>
-              )}
-            </div>
-            <div className="grid gap-2">
-              <Label htmlFor="editionUid">판 <span className="text-destructive">*</span></Label>
+              <Label htmlFor="editionUid">판</Label>
               <Select
                 value={form.editionUid}
                 onValueChange={(val) => setForm((prev) => ({ ...prev, editionUid: val ?? '' }))}
+                disabled
               >
                 <SelectTrigger id="editionUid" className="w-full">
                   <SelectValue placeholder="판을 선택하세요">
@@ -368,12 +361,7 @@ export function NewPageLayoutDialog({
                   ))}
                 </SelectContent>
               </Select>
-              {fieldErrors.editionUid && (
-                <p className="text-sm text-destructive">{fieldErrors.editionUid.join(', ')}</p>
-              )}
             </div>
-          </div>
-          <div className="grid grid-cols-2 gap-3">
             <div className="grid gap-2">
               <Label htmlFor="page">면 <span className="text-destructive">*</span></Label>
               <Input
@@ -385,19 +373,6 @@ export function NewPageLayoutDialog({
               />
               {fieldErrors.page && (
                 <p className="text-sm text-destructive">{fieldErrors.page.join(', ')}</p>
-              )}
-            </div>
-            <div className="grid gap-2">
-              <Label htmlFor="sectionPage">섹션면 <span className="text-destructive">*</span></Label>
-              <Input
-                id="sectionPage"
-                type="number"
-                min={1}
-                value={form.sectionPage}
-                onChange={(e) => setForm((prev) => ({ ...prev, sectionPage: Number(e.target.value) }))}
-              />
-              {fieldErrors.sectionPage && (
-                <p className="text-sm text-destructive">{fieldErrors.sectionPage.join(', ')}</p>
               )}
             </div>
           </div>
@@ -424,26 +399,39 @@ export function NewPageLayoutDialog({
               )}
             </div>
             <div className="grid gap-2">
-              <Label htmlFor="regionUid">지역 <span className="text-destructive">*</span></Label>
-              <Select
-                value={form.regionUid}
-                onValueChange={(val) => setForm((prev) => ({ ...prev, regionUid: val ?? '' }))}
-              >
-                <SelectTrigger id="regionUid" className="w-full">
-                  <SelectValue placeholder="지역을 선택하세요">
-                    {form.regionUid ? (regions.find((r) => r.uid === form.regionUid)?.name ?? '지역을 선택하세요') : '지역을 선택하세요'}
-                  </SelectValue>
-                </SelectTrigger>
-                <SelectContent>
-                  {regions.map((r) => (
-                    <SelectItem key={r.uid} value={r.uid}>{r.name}</SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-              {fieldErrors.regionUid && (
-                <p className="text-sm text-destructive">{fieldErrors.regionUid.join(', ')}</p>
+              <Label htmlFor="sectionPage">섹션면 <span className="text-destructive">*</span></Label>
+              <Input
+                id="sectionPage"
+                type="number"
+                min={1}
+                value={form.sectionPage}
+                onChange={(e) => setForm((prev) => ({ ...prev, sectionPage: Number(e.target.value) }))}
+              />
+              {fieldErrors.sectionPage && (
+                <p className="text-sm text-destructive">{fieldErrors.sectionPage.join(', ')}</p>
               )}
             </div>
+          </div>
+          <div className="grid gap-2">
+            <Label htmlFor="regionUid">지역 <span className="text-destructive">*</span></Label>
+            <Select
+              value={form.regionUid}
+              onValueChange={(val) => setForm((prev) => ({ ...prev, regionUid: val ?? '' }))}
+            >
+              <SelectTrigger id="regionUid" className="w-full">
+                <SelectValue placeholder="지역을 선택하세요">
+                  {form.regionUid ? (regions.find((r) => r.uid === form.regionUid)?.name ?? '지역을 선택하세요') : '지역을 선택하세요'}
+                </SelectValue>
+              </SelectTrigger>
+              <SelectContent>
+                {regions.map((r) => (
+                  <SelectItem key={r.uid} value={r.uid}>{r.name}</SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+            {fieldErrors.regionUid && (
+              <p className="text-sm text-destructive">{fieldErrors.regionUid.join(', ')}</p>
+            )}
           </div>
           <div className="grid gap-2">
             <Label htmlFor="colorType">색상 <span className="text-destructive">*</span></Label>

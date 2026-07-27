@@ -20,6 +20,7 @@ import { DataTable } from '@/components/data-table/data-table';
 import { cn } from '@/lib/utils';
 
 type EditionOption = {
+  uid: string;
   id: number;
   name: string;
   sort: number;
@@ -32,17 +33,17 @@ type OpenPageLayoutDialogProps = {
   loading: boolean;
   onSelectPage: (uid: string, planUid: string, editionUid: string) => void;
   editions: EditionOption[];
-  onCreateNewPage?: () => void;
+  onCreateNewPage?: (editionUid: string) => void;
 };
 
 const COLOR_TYPE_LABELS: Record<string, string> = {
-  CMYK: '칼라',
+  CMYK: '컬러',
   GRAY: '흑백',
   RGB: 'RGB',
 };
 
 const STATUS_LABELS: Record<string, string> = {
-  INIT: '편집전',
+  INIT: '대기',
   EDIT: '편집',
   PRESS: '강판',
 };
@@ -92,6 +93,12 @@ const columns: ColumnDef<PageLayoutResponse>[] = [
   {
     accessorKey: 'pageName',
     header: '면제목',
+  },
+  {
+    accessorKey: 'adInfoName',
+    header: '광고규격',
+    meta: { className: 'w-24' },
+    cell: ({ getValue }) => getValue<string | null>() ?? '-',
   },
   {
     accessorKey: 'colorType',
@@ -212,7 +219,14 @@ function OpenPageLayoutDialog({
 
         <div className="flex justify-between pt-2">
           {onCreateNewPage ? (
-            <Button variant="outline" onClick={(): void => { onOpenChange(false); onCreateNewPage(); }}>
+            <Button
+              variant="outline"
+              disabled={!canSelect}
+              onClick={(): void => {
+                const selected = editions.find((ed) => String(ed.id) === editionId);
+                if (selected) onCreateNewPage(selected.uid);
+              }}
+            >
               새 지면
             </Button>
           ) : <span />}

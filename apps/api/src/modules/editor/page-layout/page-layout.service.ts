@@ -22,6 +22,7 @@ const DAILY_PLAN_INCLUDE = {
       region: { select: { name: true } },
       workerUser: { select: { name: true } },
       media: { select: { name: true } },
+      adInfo: { select: { name: true } },
     },
   },
 } as const;
@@ -44,6 +45,7 @@ type PageLayoutWithRelations = {
     region: { name: string };
     workerUser: { name: string } | null;
     media: { name: string };
+    adInfo: { name: string } | null;
   };
 };
 
@@ -59,6 +61,7 @@ const formatPageLayout = (pl: PageLayoutWithRelations): PageLayoutResponse => {
     sectionPage: plan.sectionPage,
     regionName: plan.region.name,
     colorType: plan.colorType,
+    adInfoName: plan.adInfo?.name ?? null,
     workerUserName: plan.workerUser?.name ?? null,
     editionId: edition.id,
     editionName: edition.name,
@@ -99,6 +102,7 @@ export class PageLayoutService {
         region: { select: { name: true } },
         workerUser: { select: { name: true } },
         media: { select: { name: true } },
+        adInfo: { select: { name: true } },
       },
     });
 
@@ -148,6 +152,7 @@ export class PageLayoutService {
               region: { name: dp.region.name },
               workerUser: dp.workerUser ? { name: dp.workerUser.name } : null,
               media: { name: dp.media.name },
+              adInfo: dp.adInfo ? { name: dp.adInfo.name } : null,
             },
           }));
         }
@@ -235,54 +240,40 @@ export class PageLayoutService {
   };
 
   /**
-   * Create a new DailyPlan + PageLayout in one transaction.
+   * Create a new DailyPlan only (no PageLayout row).
    *
    * Used by the editor's "새 지면 만들기" flow. Injects the acting user's
-   * uid as `workerUserUid` on the DailyPlan, then creates a PageLayout
-   * with `INIT` status for the selected edition.
+   * uid as `workerUserUid` on the DailyPlan. The PageLayout row is created
+   * lazily when the user opens the page from the list dialog.
    *
    * @param companyUid - Company scope from JWT
    * @param userUid - Acting user uid (injected as `workerUserUid`)
    * @param dto - Form data from the NewPageLayoutDialog
-   * @returns The created PageLayout's uid
-   * @throws HttpError 409 if a layout already exists for this plan+edition
+   * @returns The created DailyPlan's uid
+   * @throws HttpError 409 if a DailyPlan already exists for the same publish+media+section+region+page
    */
-  createNewPage = async (companyUid: string, userUid: string, dto: CreateNewPageLayoutRequest): Promise<{ uid: string }> => {
+  createNewPage = async (_companyUid: string, userUid: string, dto: CreateNewPageLayoutRequest): Promise<{ uid: string }> => {
     try {
-      const result = await prisma.$transaction(async (tx) => {
-        const plan = await tx.dailyPlan.create({
-          data: {
-            mediaUid: dto.mediaUid,
-            publishUid: dto.publishUid,
-            sectionUid: dto.sectionUid,
-            regionUid: dto.regionUid,
-            pageStructUid: dto.pageStructUid,
-            pageName: dto.pageName,
-            page: dto.page,
-            sectionPage: dto.sectionPage,
-            colorType: dto.colorType,
-            workerUserUid: userUid,
-            ...(dto.adInfoUid !== undefined && { adInfoUid: dto.adInfoUid }),
-            ...(dto.pageHeaderUid !== undefined && { pageHeaderUid: dto.pageHeaderUid }),
-            ...(dto.pageTemplateUid !== undefined && { pageTemplateUid: dto.pageTemplateUid }),
-          },
-        });
-
-        const layout = await tx.pageLayout.create({
-          data: {
-            planUid: plan.uid,
-            editionUid: dto.editionUid,
-            status: "INIT",
-            isLock: false,
-            createdUserUid: userUid,
-          },
-        });
-
-        return { planUid: plan.uid, layoutUid: layout.uid };
+      const plan = await prisma.dailyPlan.create({
+        data: {
+          mediaUid: dto.mediaUid,
+          publishUid: dto.publishUid,
+          sectionUid: dto.sectionUid,
+          regionUid: dto.regionUid,
+          pageStructUid: dto.pageStructUid,
+          pageName: dto.pageName,
+          page: dto.page,
+          sectionPage: dto.sectionPage,
+          colorType: dto.colorType,
+          workerUserUid: userUid,
+          ...(dto.adInfoUid !== undefined && { adInfoUid: dto.adInfoUid }),
+          ...(dto.pageHeaderUid !== undefined && { pageHeaderUid: dto.pageHeaderUid }),
+          ...(dto.pageTemplateUid !== undefined && { pageTemplateUid: dto.pageTemplateUid }),
+        },
       });
 
-      logger.log("New page created from editor", { planUid: result.planUid, layoutUid: result.layoutUid });
-      return { uid: result.layoutUid };
+      logger.log("New daily plan created from editor", { planUid: plan.uid });
+      return { uid: plan.uid };
     } catch (error) {
       return throwPrismaAsHttpError(error);
     }
