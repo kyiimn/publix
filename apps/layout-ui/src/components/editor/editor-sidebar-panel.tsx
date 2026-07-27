@@ -1,5 +1,5 @@
 import * as React from 'react';
-import { EditorSidebar } from '@/components/editor/editor-sidebar';
+import { EditorSidebar, type LayoutEditorRole } from '@/components/editor/editor-sidebar';
 import {
   SidebarResizer,
   SIDEBAR_TRANSITION_MS,
@@ -34,6 +34,8 @@ export type EditorSidebarPanelProps = {
    * during a resize drag (`rootRect.right - clientX`).
    */
   rootRef: React.RefObject<HTMLElement | null>;
+  /** LayoutEditor 역할. 사이드바 탭 가시성을 제어한다. */
+  role?: LayoutEditorRole;
 };
 
 /**
@@ -60,6 +62,7 @@ export type EditorSidebarPanelProps = {
 export const EditorSidebarPanel = ({
   open,
   rootRef,
+  role,
 }: EditorSidebarPanelProps): React.ReactElement => {
   const [sidebarWidth, setSidebarWidth] =
     React.useState<number>(SIDEBAR_DEFAULT_WIDTH);
@@ -108,6 +111,7 @@ export const EditorSidebarPanel = ({
         onResize={handleResize}
       />
       <EditorSidebar
+        role={role}
         style={{
           width: open ? `${sidebarWidth}px` : '0px',
           transition: sidebarAnimating

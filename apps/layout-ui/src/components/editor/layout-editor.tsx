@@ -1215,7 +1215,7 @@ export function LayoutEditor({
         </div>
 
         {!isViewer && (
-          <EditorSidebarPanel open={sidebarOpen} rootRef={rootRef} />
+          <EditorSidebarPanel open={sidebarOpen} rootRef={rootRef} role={role} />
         )}
       </div>
 

@@ -5,9 +5,13 @@ import { ArticlePane, type ArticlePaneFilters } from '@/components/editor/articl
 import { ImagePane, type ImagePaneFilters } from '@/components/editor/image-pane';
 import { AdPane, type AdPaneFilters } from '@/components/editor/ad-pane';
 
+export type LayoutEditorRole = 'layout' | 'template' | 'header' | 'ad' | 'viewer';
+
 type EditorSidebarProps = {
   className?: string;
   style?: React.CSSProperties;
+  /** LayoutEditor 역할. 'ad'면 광고 탭만 표시한다. */
+  role?: LayoutEditorRole;
 };
 
 const today = (): string => {
@@ -43,7 +47,7 @@ const DEFAULT_AD_FILTERS: AdPaneFilters = {
 
 const DEFAULT_LIST_RATIO = 0.5;
 
-export function EditorSidebar({ className, style }: EditorSidebarProps): React.ReactElement {
+export function EditorSidebar({ className, style, role }: EditorSidebarProps): React.ReactElement {
   const [articleFilters, setArticleFilters] =
     React.useState<ArticlePaneFilters>(DEFAULT_ARTICLE_FILTERS);
   const [articleListRatio, setArticleListRatio] =
@@ -57,57 +61,83 @@ export function EditorSidebar({ className, style }: EditorSidebarProps): React.R
   const [adListRatio, setAdListRatio] =
     React.useState<number>(DEFAULT_LIST_RATIO);
 
+  const isAdOnly = role === 'ad';
+
   return (
     <div
       style={style}
       className={cn('flex h-full shrink-0 flex-col overflow-hidden bg-background', className)}
     >
-      <Tabs defaultValue="article" className="flex h-full flex-col gap-0">
+      <Tabs defaultValue={isAdOnly ? 'ad' : 'article'} className="flex h-full flex-col gap-0">
         <TabsList className="h-auto w-full rounded-none bg-transparent p-0">
-          <TabsTrigger
-            value="article"
-            className="flex-1 rounded-none border-b border-b-gray-200 bg-gray-50 data-active:border-b-2 data-active:border-b-primary data-active:bg-transparent data-active:shadow-none"
-          >
-            기사
-          </TabsTrigger>
-          <TabsTrigger
-            value="image"
-            className="flex-1 rounded-none border-b border-b-gray-200 bg-gray-50 data-active:border-b-2 data-active:border-b-primary data-active:bg-transparent data-active:shadow-none"
-          >
-            화상
-          </TabsTrigger>
-          <TabsTrigger
-            value="ad"
-            className="flex-1 rounded-none border-b border-b-gray-200 bg-gray-50 data-active:border-b-2 data-active:border-b-primary data-active:bg-transparent data-active:shadow-none"
-          >
-            광고
-          </TabsTrigger>
+          {isAdOnly ? (
+            <TabsTrigger
+              value="ad"
+              className="flex-1 rounded-none border-b border-b-gray-200 bg-gray-50 data-active:border-b-2 data-active:border-b-primary data-active:bg-transparent data-active:shadow-none"
+            >
+              광고
+            </TabsTrigger>
+          ) : (
+            <>
+              <TabsTrigger
+                value="article"
+                className="flex-1 rounded-none border-b border-b-gray-200 bg-gray-50 data-active:border-b-2 data-active:border-b-primary data-active:bg-transparent data-active:shadow-none"
+              >
+                기사
+              </TabsTrigger>
+              <TabsTrigger
+                value="image"
+                className="flex-1 rounded-none border-b border-b-gray-200 bg-gray-50 data-active:border-b-2 data-active:border-b-primary data-active:bg-transparent data-active:shadow-none"
+              >
+                화상
+              </TabsTrigger>
+              <TabsTrigger
+                value="ad"
+                className="flex-1 rounded-none border-b border-b-gray-200 bg-gray-50 data-active:border-b-2 data-active:border-b-primary data-active:bg-transparent data-active:shadow-none"
+              >
+                광고
+              </TabsTrigger>
+            </>
+          )}
         </TabsList>
         <div className="flex-1 min-h-0 overflow-hidden">
-          <TabsContent value="article" className="m-0 h-full data-active:block">
-            <ArticlePane
-              filters={articleFilters}
-              onFiltersChange={setArticleFilters}
-              listRatio={articleListRatio}
-              onListRatioChange={setArticleListRatio}
-            />
-          </TabsContent>
-          <TabsContent value="image" className="m-0 h-full data-active:block">
-            <ImagePane
-              filters={imageFilters}
-              onFiltersChange={setImageFilters}
-              listRatio={imageListRatio}
-              onListRatioChange={setImageListRatio}
-            />
-          </TabsContent>
-          <TabsContent value="ad" className="m-0 h-full data-active:block">
-            <AdPane
-              filters={adFilters}
-              onFiltersChange={setAdFilters}
-              listRatio={adListRatio}
-              onListRatioChange={setAdListRatio}
-            />
-          </TabsContent>
+          {isAdOnly ? (
+            <TabsContent value="ad" className="m-0 h-full data-active:block">
+              <AdPane
+                filters={adFilters}
+                onFiltersChange={setAdFilters}
+                listRatio={adListRatio}
+                onListRatioChange={setAdListRatio}
+              />
+            </TabsContent>
+          ) : (
+            <>
+              <TabsContent value="article" className="m-0 h-full data-active:block">
+                <ArticlePane
+                  filters={articleFilters}
+                  onFiltersChange={setArticleFilters}
+                  listRatio={articleListRatio}
+                  onListRatioChange={setArticleListRatio}
+                />
+              </TabsContent>
+              <TabsContent value="image" className="m-0 h-full data-active:block">
+                <ImagePane
+                  filters={imageFilters}
+                  onFiltersChange={setImageFilters}
+                  listRatio={imageListRatio}
+                  onListRatioChange={setImageListRatio}
+                />
+              </TabsContent>
+              <TabsContent value="ad" className="m-0 h-full data-active:block">
+                <AdPane
+                  filters={adFilters}
+                  onFiltersChange={setAdFilters}
+                  listRatio={adListRatio}
+                  onListRatioChange={setAdListRatio}
+                />
+              </TabsContent>
+            </>
+          )}
         </div>
       </Tabs>
     </div>
