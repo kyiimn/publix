@@ -18,6 +18,8 @@ export type UserResponse = {
   isAdmin: boolean;
   isPlanner: boolean;
   isEditor: boolean;
+  isAd: boolean;
+  isPrintControl: boolean;
   isUse: boolean;
   mediaUid: string | null;
   mediaName: string | null;

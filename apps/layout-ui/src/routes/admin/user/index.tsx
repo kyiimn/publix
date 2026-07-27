@@ -264,6 +264,8 @@ function UserPage(): React.ReactElement {
             if (editData.isAdmin !== undefined) payload.isAdmin = editData.isAdmin;
             if (editData.isPlanner !== undefined) payload.isPlanner = editData.isPlanner;
             if (editData.isEditor !== undefined) payload.isEditor = editData.isEditor;
+            if (editData.isAd !== undefined) payload.isAd = editData.isAd;
+            if (editData.isPrintControl !== undefined) payload.isPrintControl = editData.isPrintControl;
             if (editData.isUse !== undefined) payload.isUse = editData.isUse;
             if (editData.mediaUid !== undefined) payload.mediaUid = editData.mediaUid ?? null;
 
@@ -284,6 +286,8 @@ function UserPage(): React.ReactElement {
                 isAdmin: createData.isAdmin,
                 isPlanner: createData.isPlanner,
                 isEditor: createData.isEditor,
+                isAd: createData.isAd,
+                isPrintControl: createData.isPrintControl,
                 isUse: createData.isUse,
                 mediaUid: createData.mediaUid ?? null,
               }),

@@ -17,6 +17,8 @@ export const createUserSchema = z.object({
   isAdmin: z.boolean().default(false),
   isPlanner: z.boolean().default(false),
   isEditor: z.boolean().default(false),
+  isAd: z.boolean().default(false),
+  isPrintControl: z.boolean().default(false),
   isUse: z.boolean().default(true),
   mediaUid: z.string().uuid().nullable().optional(),
 });
@@ -37,6 +39,8 @@ export const updateUserSchema = z.object({
   isAdmin: z.boolean().optional(),
   isPlanner: z.boolean().optional(),
   isEditor: z.boolean().optional(),
+  isAd: z.boolean().optional(),
+  isPrintControl: z.boolean().optional(),
   isUse: z.boolean().optional(),
   mediaUid: z.string().uuid().nullable().optional(),
 });

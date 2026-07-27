@@ -33,5 +33,7 @@ export type MeResponse = {
   isAdmin: boolean;
   isPlanner: boolean;
   isEditor: boolean;
+  isAd: boolean;
+  isPrintControl: boolean;
   isUse: boolean;
 };

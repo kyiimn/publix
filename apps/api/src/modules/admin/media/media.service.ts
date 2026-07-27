@@ -9,14 +9,23 @@ const logger = createLogger("MediaService");
 
 const MEDIA_INCLUDE = { company: { select: { name: true } } } as const;
 
-type PrismaMedia = { company: { name: string }; publishDays: string; [k: string]: unknown };
+type PrismaMedia = { company: { name: string }; publishDays: string; outputSetting: unknown; [k: string]: unknown };
+
+const DEFAULT_OUTPUT_SETTING = { PDF_PC: false, PDF_PRESS: false, TIFF: false } as const;
 
 const formatMedia = (media: PrismaMedia) => {
   const { company, ...rest } = media;
+  const rawSetting = media.outputSetting as Record<string, unknown> | null | undefined;
+  const outputSetting: { PDF_PC: boolean; PDF_PRESS: boolean; TIFF: boolean } = {
+    PDF_PC: typeof rawSetting?.PDF_PC === 'boolean' ? rawSetting.PDF_PC : DEFAULT_OUTPUT_SETTING.PDF_PC,
+    PDF_PRESS: typeof rawSetting?.PDF_PRESS === 'boolean' ? rawSetting.PDF_PRESS : DEFAULT_OUTPUT_SETTING.PDF_PRESS,
+    TIFF: typeof rawSetting?.TIFF === 'boolean' ? rawSetting.TIFF : DEFAULT_OUTPUT_SETTING.TIFF,
+  };
   return {
     ...rest,
     companyName: company.name,
     publishDays: media.publishDays ? media.publishDays.split(",").map(Number) : [],
+    outputSetting,
   };
 };
 
@@ -67,6 +76,7 @@ export class MediaService {
           pressNum: dto.pressNum,
           ...(dto.serverJobTime !== undefined && { serverJobTime: dto.serverJobTime }),
           publishDays: dto.publishDays.join(","),
+          outputSetting: dto.outputSetting ?? DEFAULT_OUTPUT_SETTING,
           isUse: dto.isUse,
           companyUid,
         },
@@ -86,6 +96,7 @@ export class MediaService {
       ...(dto.pressNum !== undefined && { pressNum: dto.pressNum }),
       ...(dto.serverJobTime !== undefined && { serverJobTime: dto.serverJobTime }),
       ...(dto.publishDays !== undefined && { publishDays: dto.publishDays.join(",") }),
+      ...(dto.outputSetting !== undefined && { outputSetting: dto.outputSetting }),
       ...(dto.isUse !== undefined && { isUse: dto.isUse }),
     };
     try {

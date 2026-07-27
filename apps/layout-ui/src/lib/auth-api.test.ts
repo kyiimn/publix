@@ -235,6 +235,8 @@ describe('auth-api', () => {
       isAdmin: false,
       isPlanner: true,
       isEditor: false,
+      isAd: false,
+      isPrintControl: false,
       isUse: true,
     };
 

@@ -12,13 +12,13 @@ const logger = createLogger("UserService");
 const SALT_ROUNDS = Number(process.env.PASSWORD_HASH_SALT ?? 10);
 
 /** Extract the single UserRole from the Prisma result array (1:1 via unique userUid). */
-const getSingleRole = (userRoles: { isAdmin: boolean; isPlanner: boolean; isEditor: boolean; isUse: boolean; mediaUid: string | null; media?: { name: string } | null }[]): { isAdmin: boolean; isPlanner: boolean; isEditor: boolean; isUse: boolean; mediaUid: string | null; mediaName: string | null } | undefined => {
+const getSingleRole = (userRoles: { isAdmin: boolean; isPlanner: boolean; isEditor: boolean; isAd: boolean; isPrintControl: boolean; isUse: boolean; mediaUid: string | null; media?: { name: string } | null }[]): { isAdmin: boolean; isPlanner: boolean; isEditor: boolean; isAd: boolean; isPrintControl: boolean; isUse: boolean; mediaUid: string | null; mediaName: string | null } | undefined => {
   return userRoles[0] === undefined
     ? undefined
-    : { isAdmin: userRoles[0].isAdmin, isPlanner: userRoles[0].isPlanner, isEditor: userRoles[0].isEditor, isUse: userRoles[0].isUse, mediaUid: userRoles[0].mediaUid, mediaName: userRoles[0].media?.name ?? null };
+    : { isAdmin: userRoles[0].isAdmin, isPlanner: userRoles[0].isPlanner, isEditor: userRoles[0].isEditor, isAd: userRoles[0].isAd, isPrintControl: userRoles[0].isPrintControl, isUse: userRoles[0].isUse, mediaUid: userRoles[0].mediaUid, mediaName: userRoles[0].media?.name ?? null };
 };
 
-const DEFAULT_ROLE = { isAdmin: false, isPlanner: false, isEditor: false, isUse: true, mediaUid: null, mediaName: null } as const;
+const DEFAULT_ROLE = { isAdmin: false, isPlanner: false, isEditor: false, isAd: false, isPrintControl: false, isUse: true, mediaUid: null, mediaName: null } as const;
 
 export class UserService {
   getAll = async (companyUid: string, query: UserListQuery) => {
@@ -127,6 +127,8 @@ export class UserService {
             isAdmin: dto.isAdmin,
             isPlanner: dto.isPlanner,
             isEditor: dto.isEditor,
+            isAd: dto.isAd,
+            isPrintControl: dto.isPrintControl,
             isUse: dto.isUse ?? true,
             ...(dto.mediaUid !== undefined && { mediaUid: dto.mediaUid ?? null }),
           },
@@ -146,6 +148,8 @@ export class UserService {
         isAdmin: result.role.isAdmin,
         isPlanner: result.role.isPlanner,
         isEditor: result.role.isEditor,
+        isAd: result.role.isAd,
+        isPrintControl: result.role.isPrintControl,
         isUse: result.role.isUse,
         mediaUid: result.role.mediaUid,
         mediaName: result.role.media?.name ?? null,
@@ -196,6 +200,8 @@ export class UserService {
           ...(dto.isAdmin !== undefined && { isAdmin: dto.isAdmin }),
           ...(dto.isPlanner !== undefined && { isPlanner: dto.isPlanner }),
           ...(dto.isEditor !== undefined && { isEditor: dto.isEditor }),
+          ...(dto.isAd !== undefined && { isAd: dto.isAd }),
+          ...(dto.isPrintControl !== undefined && { isPrintControl: dto.isPrintControl }),
           ...(dto.isUse !== undefined && { isUse: dto.isUse }),
           ...(dto.mediaUid !== undefined && { mediaUid: dto.mediaUid ?? null }),
         };
@@ -229,6 +235,8 @@ export class UserService {
         isAdmin: result.role.isAdmin,
         isPlanner: result.role.isPlanner,
         isEditor: result.role.isEditor,
+        isAd: result.role.isAd,
+        isPrintControl: result.role.isPrintControl,
         isUse: result.role.isUse,
         mediaUid: result.role.mediaUid,
         mediaName: result.role.media?.name ?? null,

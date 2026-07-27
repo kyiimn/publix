@@ -1,6 +1,6 @@
 import * as React from 'react';
 import { z } from 'zod';
-import { DAY_LABELS, type MediaResponse } from '@paper-gen/dto';
+import { DAY_LABELS, type MediaResponse, outputSettingSchema } from '@paper-gen/dto';
 import {
   AlertDialog,
   AlertDialogAction,
@@ -21,6 +21,7 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog';
 import { Button } from '@/components/ui/button';
+import { Checkbox } from '@/components/ui/checkbox';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { TimePicker } from '@/components/ui/time-picker';
@@ -31,6 +32,7 @@ const mediaFormSchema = z.object({
   pressNum: z.number().int().min(0, '0 이상의 정수를 입력하세요'),
   publishDays: z.array(z.number().int().min(0).max(6)),
   serverJobTime: z.string().nullable().optional(),
+  outputSetting: outputSettingSchema,
   isUse: z.boolean(),
 });
 
@@ -67,6 +69,7 @@ export function MediaDialog({
     pressNum: 0,
     publishDays: [0, 1, 2, 3, 4, 5, 6],
     serverJobTime: null,
+    outputSetting: { PDF_PC: false, PDF_PRESS: false, TIFF: false },
     isUse: true,
   });
   const [fieldErrors, setFieldErrors] = React.useState<Record<string, string[]>>({});
@@ -88,6 +91,7 @@ export function MediaDialog({
             pressNum: fresh.pressNum,
             publishDays: fresh.publishDays ?? [0, 1, 2, 3, 4, 5, 6],
             serverJobTime: fresh.serverJobTime ?? null,
+            outputSetting: fresh.outputSetting,
             isUse: fresh.isUse,
           });
         } catch (err) {
@@ -98,7 +102,7 @@ export function MediaDialog({
         }
       })();
     } else {
-      setForm({ mediaId: 1, name: '', pressNum: 0, publishDays: [0, 1, 2, 3, 4, 5, 6], serverJobTime: null, isUse: true });
+      setForm({ mediaId: 1, name: '', pressNum: 0, publishDays: [0, 1, 2, 3, 4, 5, 6], serverJobTime: null, outputSetting: { PDF_PC: false, PDF_PRESS: false, TIFF: false }, isUse: true });
     }
     setFieldErrors({});
     setError(null);
@@ -181,38 +185,40 @@ export function MediaDialog({
             </div>
 
             <div className="border-t" />
+
             {isEdit && media && (
               <div className="grid gap-2">
                 <Label htmlFor="uid">UID</Label>
                 <Input id="uid" value={media.uid} disabled />
               </div>
             )}
-            <div className="grid gap-2">
-              <Label htmlFor="mediaId">매체 ID <span className="text-destructive">*</span></Label>
-              <Input
-                id="mediaId"
-                type="number"
-                value={form.mediaId}
-                onChange={(e) => setForm((prev) => ({ ...prev, mediaId: Number(e.target.value) }))}
-                placeholder="1"
-                disabled={isEdit}
-              />
-              <p className="text-xs text-muted-foreground">1 이상의 정수를 입력하세요</p>
-              {fieldErrors.mediaId && (
-                <p className="text-sm text-destructive">{fieldErrors.mediaId.join(', ')}</p>
-              )}
-            </div>
-            <div className="grid gap-2">
-              <Label htmlFor="name">매체명 <span className="text-destructive">*</span></Label>
-              <Input
-                id="name"
-                value={form.name}
-                onChange={(e) => setForm((prev) => ({ ...prev, name: e.target.value }))}
-                placeholder="매체명을 입력하세요"
-              />
-              {fieldErrors.name && (
-                <p className="text-sm text-destructive">{fieldErrors.name.join(', ')}</p>
-              )}
+            <div className="grid grid-cols-2 gap-x-6 gap-y-4">
+              <div className="grid gap-2">
+                <Label htmlFor="mediaId">매체 ID <span className="text-destructive">*</span></Label>
+                <Input
+                  id="mediaId"
+                  type="number"
+                  value={form.mediaId}
+                  onChange={(e) => setForm((prev) => ({ ...prev, mediaId: Number(e.target.value) }))}
+                  placeholder="1"
+                  disabled={isEdit}
+                />
+                {fieldErrors.mediaId && (
+                  <p className="text-sm text-destructive">{fieldErrors.mediaId.join(', ')}</p>
+                )}
+              </div>
+              <div className="grid gap-2">
+                <Label htmlFor="name">매체명 <span className="text-destructive">*</span></Label>
+                <Input
+                  id="name"
+                  value={form.name}
+                  onChange={(e) => setForm((prev) => ({ ...prev, name: e.target.value }))}
+                  placeholder="매체명을 입력하세요"
+                />
+                {fieldErrors.name && (
+                  <p className="text-sm text-destructive">{fieldErrors.name.join(', ')}</p>
+                )}
+              </div>
             </div>
 
             <div className="border-t pt-4" />
@@ -277,6 +283,44 @@ export function MediaDialog({
                 <p className="text-sm text-destructive">{fieldErrors.serverJobTime.join(', ')}</p>
               )}
             </div>
+            <div className="grid gap-2">
+              <Label>출력옵션</Label>
+              <div className="flex flex-col gap-2 rounded-md border p-3">
+                <div className="flex items-center gap-2">
+                  <Checkbox
+                    id="output-pdf-pc"
+                    checked={form.outputSetting.PDF_PC}
+                    onCheckedChange={(checked) =>
+                      setForm((prev) => ({ ...prev, outputSetting: { ...prev.outputSetting, PDF_PC: checked === true } }))
+                    }
+                  />
+                  <Label htmlFor="output-pdf-pc">PC용 PDF</Label>
+                </div>
+                <div className="flex items-center gap-2">
+                  <Checkbox
+                    id="output-pdf-press"
+                    checked={form.outputSetting.PDF_PRESS}
+                    onCheckedChange={(checked) =>
+                      setForm((prev) => ({ ...prev, outputSetting: { ...prev.outputSetting, PDF_PRESS: checked === true } }))
+                    }
+                  />
+                  <Label htmlFor="output-pdf-press">인쇄 PDF</Label>
+                </div>
+                <div className="flex items-center gap-2">
+                  <Checkbox
+                    id="output-tiff"
+                    checked={form.outputSetting.TIFF}
+                    onCheckedChange={(checked) =>
+                      setForm((prev) => ({ ...prev, outputSetting: { ...prev.outputSetting, TIFF: checked === true } }))
+                    }
+                  />
+                  <Label htmlFor="output-tiff">인쇄 TIFF</Label>
+                </div>
+              </div>
+            </div>
+
+            <div className="border-t" />
+
             <div className="flex items-center gap-2">
               <input
                 id="isUse"

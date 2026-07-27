@@ -48,13 +48,15 @@ model UserInfo {
 }
 
 model UserRole {
-  uid       String  @id @default(uuid())
-  mediaUid  String? @map("media_uid")
-  userUid   String  @unique @map("user_uid")
-  isAdmin   Boolean @default(false) @map("is_admin")
-  isPlanner Boolean @default(false) @map("is_planner")
-  isEditor  Boolean @default(false) @map("is_editor")
-  isUse     Boolean @default(true) @map("is_use")
+  uid            String  @id @default(uuid())
+  mediaUid       String? @map("media_uid")
+  userUid        String  @unique @map("user_uid")
+  isAdmin        Boolean @default(false) @map("is_admin")
+  isPlanner      Boolean @default(false) @map("is_planner")
+  isEditor       Boolean @default(false) @map("is_editor")
+  isAd           Boolean @default(false) @map("is_ad")
+  isPrintControl Boolean @default(false) @map("is_print_control")
+  isUse          Boolean @default(true) @map("is_use")
 
   media MediaInfo? @relation(fields: [mediaUid], references: [uid], onDelete: Cascade)
   user  UserInfo   @relation(fields: [userUid], references: [uid], onDelete: Cascade)
@@ -111,6 +113,7 @@ model MediaInfo {
   pressNum      Int     @default(0)
   serverJobTime String? @map("server_job_time") @db.VarChar(5)
   publishDays   String  @default("0,1,2,3,4,5,6") @map("publish_days")
+  outputSetting Json    @default("{}")
   isUse         Boolean @default(true)
 
   company         CompanyInfo      @relation(fields: [companyUid], references: [uid], onDelete: Cascade)

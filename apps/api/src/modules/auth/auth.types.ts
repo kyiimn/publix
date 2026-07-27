@@ -13,6 +13,8 @@ export type AuthUserEntity = Omit<UserInfo, "password"> & {
   isAdmin: boolean;
   isPlanner: boolean;
   isEditor: boolean;
+  isAd: boolean;
+  isPrintControl: boolean;
   isUse: boolean;
 };
 

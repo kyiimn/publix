@@ -49,6 +49,8 @@ const userFormSchema = z.object({
   isAdmin: z.boolean().default(false),
   isPlanner: z.boolean().default(false),
   isEditor: z.boolean().default(false),
+  isAd: z.boolean().default(false),
+  isPrintControl: z.boolean().default(false),
   isUse: z.boolean().default(true),
   mediaUid: z.string().uuid().nullable().optional(),
 }).refine((data) => data.password === data.passwordConfirm, {
@@ -65,6 +67,8 @@ const userEditFormSchema = z.object({
   isAdmin: z.boolean().optional(),
   isPlanner: z.boolean().optional(),
   isEditor: z.boolean().optional(),
+  isAd: z.boolean().optional(),
+  isPrintControl: z.boolean().optional(),
   isUse: z.boolean().optional(),
   mediaUid: z.string().uuid().nullable().optional(),
 }).refine(
@@ -119,6 +123,8 @@ export function UserDialog({
     isAdmin: false,
     isPlanner: false,
     isEditor: false,
+    isAd: false,
+    isPrintControl: false,
     isUse: true,
     mediaUid: null,
   });
@@ -171,6 +177,8 @@ export function UserDialog({
             isAdmin: fresh.isAdmin,
             isPlanner: fresh.isPlanner,
             isEditor: fresh.isEditor,
+            isAd: fresh.isAd,
+            isPrintControl: fresh.isPrintControl,
             isUse: fresh.isUse,
             mediaUid: fresh.mediaUid ?? null,
           });
@@ -192,6 +200,8 @@ export function UserDialog({
         isAdmin: false,
         isPlanner: false,
         isEditor: false,
+        isAd: false,
+        isPrintControl: false,
         isUse: true,
         mediaUid: null,
       });
@@ -500,6 +510,22 @@ export function UserDialog({
                       onCheckedChange={(checked) => setForm((prev) => ({ ...prev, isEditor: checked === true }))}
                     />
                     <Label htmlFor="isEditor">편집 권한</Label>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <Checkbox
+                      id="isAd"
+                      checked={(form as UserForm).isAd}
+                      onCheckedChange={(checked) => setForm((prev) => ({ ...prev, isAd: checked === true }))}
+                    />
+                    <Label htmlFor="isAd">광고편집 권한</Label>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <Checkbox
+                      id="isPrintControl"
+                      checked={(form as UserForm).isPrintControl}
+                      onCheckedChange={(checked) => setForm((prev) => ({ ...prev, isPrintControl: checked === true }))}
+                    />
+                    <Label htmlFor="isPrintControl">출력통제 권한</Label>
                   </div>
                 </div>
               </div>

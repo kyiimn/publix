@@ -70,6 +70,22 @@ export function createColumns(
       enableSorting: false,
     },
     {
+      accessorKey: 'isAd',
+      header: ({ column }) => (
+        <DataTableColumnHeader column={column} title="광고편집" />
+      ),
+      cell: ({ row }) => row.original.isAd ? '○' : '—',
+      enableSorting: false,
+    },
+    {
+      accessorKey: 'isPrintControl',
+      header: ({ column }) => (
+        <DataTableColumnHeader column={column} title="출력통제" />
+      ),
+      cell: ({ row }) => row.original.isPrintControl ? '○' : '—',
+      enableSorting: false,
+    },
+    {
       accessorKey: 'isUse',
       header: ({ column }) => (
         <DataTableColumnHeader column={column} title="사용 여부" />

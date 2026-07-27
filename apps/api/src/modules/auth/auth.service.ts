@@ -23,6 +23,8 @@ interface AccessPayload {
   isAdmin: boolean;
   isPlanner: boolean;
   isEditor: boolean;
+  isAd: boolean;
+  isPrintControl: boolean;
   isUse: boolean;
 }
 
@@ -60,6 +62,8 @@ export class AuthService {
       isAdmin: role.isAdmin,
       isPlanner: role.isPlanner,
       isEditor: role.isEditor,
+      isAd: role.isAd,
+      isPrintControl: role.isPrintControl,
       isUse: role.isUse,
     });
   }
@@ -110,6 +114,8 @@ export class AuthService {
       isAdmin: role.isAdmin,
       isPlanner: role.isPlanner,
       isEditor: role.isEditor,
+      isAd: role.isAd,
+      isPrintControl: role.isPrintControl,
       isUse: role.isUse,
     });
   }
@@ -164,6 +170,8 @@ export class AuthService {
       isAdmin: role.isAdmin,
       isPlanner: role.isPlanner,
       isEditor: role.isEditor,
+      isAd: role.isAd,
+      isPrintControl: role.isPrintControl,
       isUse: role.isUse,
     };
   }

@@ -26,6 +26,8 @@ const makeUser = (overrides: Partial<MeResponse> = {}): MeResponse => ({
   isAdmin: false,
   isPlanner: false,
   isEditor: false,
+  isAd: false,
+  isPrintControl: false,
   isUse: true,
   ...overrides,
 });
