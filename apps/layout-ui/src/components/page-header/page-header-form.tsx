@@ -434,6 +434,21 @@ export function PageHeaderForm({
                 <p className="text-sm text-destructive">{fieldErrors.description.join(', ')}</p>
               )}
             </div>
+
+            <div className="mt-auto rounded-md border bg-muted/50 p-3">
+              <p className="mb-1.5 text-xs font-medium text-muted-foreground">치환 키</p>
+              <div className="space-y-0.5 text-xs text-muted-foreground">
+                <div className="flex gap-2"><code className="font-mono text-foreground">$PG$</code><span>면</span></div>
+                <div className="flex gap-2"><code className="font-mono text-foreground">$SEC$</code><span>섹션</span></div>
+                <div className="flex gap-2"><code className="font-mono text-foreground">$SECPG$</code><span>섹션면</span></div>
+                <div className="flex gap-2"><code className="font-mono text-foreground">$EDT$</code><span>판</span></div>
+                <div className="flex gap-2"><code className="font-mono text-foreground">$PNUM$</code><span>제호</span></div>
+                <div className="flex gap-2"><code className="font-mono text-foreground">$PYY$</code><span>게재년</span></div>
+                <div className="flex gap-2"><code className="font-mono text-foreground">$PMM$</code><span>게재월</span></div>
+                <div className="flex gap-2"><code className="font-mono text-foreground">$PDD$</code><span>게재일</span></div>
+              </div>
+              <p className="mt-1.5 text-[11px] text-muted-foreground">텍스트에 위 키를 입력하면 지면 생성 시 자동으로 치환됩니다.</p>
+            </div>
           </form>
 
           {initialDocumentData ? (

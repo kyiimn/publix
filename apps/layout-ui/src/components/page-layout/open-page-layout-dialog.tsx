@@ -32,6 +32,7 @@ type OpenPageLayoutDialogProps = {
   loading: boolean;
   onSelectPage: (uid: string, planUid: string, editionUid: string) => void;
   editions: EditionOption[];
+  onCreateNewPage?: () => void;
 };
 
 const COLOR_TYPE_LABELS: Record<string, string> = {
@@ -150,6 +151,7 @@ function OpenPageLayoutDialog({
   loading,
   onSelectPage,
   editions,
+  onCreateNewPage,
 }: OpenPageLayoutDialogProps): React.ReactElement {
   const defaultEditionId = editions.length > 0 ? String(editions[0]!.id) : '';
   const [editionId, setEditionId] = React.useState<string>(defaultEditionId);
@@ -208,7 +210,12 @@ function OpenPageLayoutDialog({
           />
         )}
 
-        <div className="flex justify-end pt-2">
+        <div className="flex justify-between pt-2">
+          {onCreateNewPage ? (
+            <Button variant="outline" onClick={(): void => { onOpenChange(false); onCreateNewPage(); }}>
+              새 지면
+            </Button>
+          ) : <span />}
           <Button variant="outline" onClick={(): void => onOpenChange(false)}>
             닫기
           </Button>

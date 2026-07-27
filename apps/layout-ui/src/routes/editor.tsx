@@ -1,7 +1,6 @@
 import * as React from 'react';
 import { createFileRoute, Outlet, redirect, useNavigate, useRouterState } from '@tanstack/react-router';
 import {
-  FilePlus2,
   FolderOpen,
   X,
   Save,
@@ -71,6 +70,7 @@ function EditorLayout(): React.ReactElement {
   const isEditing = locationPath !== '/editor' && locationPath !== '/editor/';
 
   const [newDialogOpen, setNewDialogOpen] = React.useState(false);
+  const [newDialogFromOpen, setNewDialogFromOpen] = React.useState(false);
   const [openDialogOpen, setOpenDialogOpen] = React.useState(false);
   const [openDialogLoading, setOpenDialogLoading] = React.useState(false);
   const [pageLayouts, setPageLayouts] = React.useState<PageLayoutListResponse['items']>([]);
@@ -351,11 +351,6 @@ function EditorLayout(): React.ReactElement {
   const baseGroups: readonly NavGroup[] = [
     {
       items: [
-        { label: '새 지면', icon: FilePlus2, onClick: handleCreateNewPage },
-      ],
-    },
-    {
-      items: [
         { label: '열기', icon: FolderOpen, onClick: handleOpenPage },
       ],
     },
@@ -365,11 +360,6 @@ function EditorLayout(): React.ReactElement {
     () => {
       if (!isEditing) return baseGroups;
       return [
-        {
-          items: [
-            { label: '새 지면', icon: FilePlus2, onClick: handleCreateNewPage },
-          ],
-        },
         {
           items: [
             { label: '열기', icon: FolderOpen, onClick: handleOpenPage },
@@ -430,7 +420,13 @@ function EditorLayout(): React.ReactElement {
 
             <NewPageLayoutDialog
               open={newDialogOpen}
-              onOpenChange={setNewDialogOpen}
+              onOpenChange={(open): void => {
+                setNewDialogOpen(open);
+                if (!open && newDialogFromOpen) {
+                  setNewDialogFromOpen(false);
+                  void handleOpenPage();
+                }
+              }}
               onSaved={(): void => { }}
               mediaUid={mediaUid || undefined}
               defaultPublishUid={publishUid}
@@ -507,6 +503,11 @@ function EditorLayout(): React.ReactElement {
               loading={openDialogLoading}
               onSelectPage={handleSelectPage}
               editions={editions}
+              onCreateNewPage={(): void => {
+                setOpenDialogOpen(false);
+                setNewDialogFromOpen(true);
+                void handleCreateNewPage();
+              }}
             />
 
             {pageOpenError && (

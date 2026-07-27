@@ -1,6 +1,6 @@
 import * as React from 'react';
 import { createFileRoute } from '@tanstack/react-router';
-import { FilePlus2, FolderOpen } from 'lucide-react';
+import { FolderOpen } from 'lucide-react';
 
 import { Button } from '@/components/ui/button';
 import {
@@ -22,7 +22,7 @@ export const Route = createFileRoute('/editor/')({
 
 function EditorIndexPage(): React.ReactElement {
   const { mediaUid, medias, pubDate } = useWorkspace();
-  const { openNewPageDialog, openOpenPageDialog, submitting } = useEditorDialog();
+  const { openOpenPageDialog } = useEditorDialog();
 
   const currentMedia = React.useMemo(
     () => medias.find((m) => m.uid === mediaUid),
@@ -46,10 +46,6 @@ function EditorIndexPage(): React.ReactElement {
           </CardDescription>
         </CardHeader>
         <CardContent className="flex flex-col gap-3">
-          <Button size="lg" className="w-full" onClick={openNewPageDialog} disabled={submitting}>
-            <FilePlus2 className="size-4" />
-            새 지면 만들기
-          </Button>
           <Button variant="outline" size="lg" className="w-full" onClick={openOpenPageDialog}>
             <FolderOpen className="size-4" />
             지면 열기
