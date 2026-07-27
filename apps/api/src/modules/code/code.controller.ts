@@ -12,6 +12,9 @@ import { PageStructService } from "@/modules/admin/page-struct/page-struct.servi
 import { HolidayService } from "@/modules/admin/holiday/holiday.service";
 import { FontInfoService } from "@/modules/admin/font-info/font-info.service";
 import { ColorInfoService } from "@/modules/admin/color-info/color-info.service";
+import { PublishService } from "@/modules/planner/publish/publish.service";
+import { PageHeaderService } from "@/modules/planner/page-header/page-header.service";
+import { PageTemplateService } from "@/modules/planner/page-template/page-template.service";
 import { requireUser } from "@/lib/request-guards";
 import {
   uidParamSchema,
@@ -28,6 +31,9 @@ import {
   holidayListQuerySchema,
   fontInfoListQuerySchema,
   colorInfoListQuerySchema,
+  publishListQuerySchema,
+  pageHeaderListQuerySchema,
+  pageTemplateListQuerySchema,
 } from "@paper-gen/dto";
 
 /* ------------------------------------------------------------------ */
@@ -414,6 +420,60 @@ export class CodeColorInfoController {
       const { uid } = uidParamSchema.parse(req.params);
       const colorInfo = await this._service.getByUid(companyUid, uid);
       res.status(200).json({ ok: true, data: colorInfo });
+    } catch (error) {
+      next(error);
+    }
+  };
+}
+
+/* ------------------------------------------------------------------ */
+/*  Publish (read-only, planner service reused)                       */
+/* ------------------------------------------------------------------ */
+export class CodePublishController {
+  constructor(private readonly _service: PublishService) {}
+
+  getAll = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+    try {
+      const { companyUid } = requireUser(req);
+      const query = publishListQuerySchema.parse(req.query);
+      const result = await this._service.getAll(companyUid, query);
+      res.status(200).json({ ok: true, data: result });
+    } catch (error) {
+      next(error);
+    }
+  };
+}
+
+/* ------------------------------------------------------------------ */
+/*  PageHeader (read-only, planner service reused)                    */
+/* ------------------------------------------------------------------ */
+export class CodePageHeaderController {
+  constructor(private readonly _service: PageHeaderService) {}
+
+  getAll = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+    try {
+      const { companyUid } = requireUser(req);
+      const query = pageHeaderListQuerySchema.parse(req.query);
+      const result = await this._service.getAll(companyUid, query);
+      res.status(200).json({ ok: true, data: result });
+    } catch (error) {
+      next(error);
+    }
+  };
+}
+
+/* ------------------------------------------------------------------ */
+/*  PageTemplate (read-only, planner service reused)                  */
+/* ------------------------------------------------------------------ */
+export class CodePageTemplateController {
+  constructor(private readonly _service: PageTemplateService) {}
+
+  getAll = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+    try {
+      const { companyUid } = requireUser(req);
+      const query = pageTemplateListQuerySchema.parse(req.query);
+      const result = await this._service.getAll(companyUid, query);
+      res.status(200).json({ ok: true, data: result });
     } catch (error) {
       next(error);
     }

@@ -179,7 +179,7 @@ function EditorLayout(): React.ReactElement {
   const refreshPublishes = React.useCallback(async (): Promise<void> => {
     try {
       const qs = buildQueryString({ ...(mediaUid ? { mediaUid } : {}) });
-      const result = await fetchApi<PublishListResponse>(`/planner/publish${qs}`);
+        const result = await fetchApi<PublishListResponse>(`/code/publish${qs}`);
       if (result) {
         setPublishes(result.items);
       }
@@ -209,7 +209,7 @@ function EditorLayout(): React.ReactElement {
     if (!publishesLoaded) {
       try {
         const qs = buildQueryString({ mediaUid });
-        const result = await fetchApi<PublishListResponse>(`/planner/publish${qs}`);
+      const result = await fetchApi<PublishListResponse>(`/code/publish${qs}`);
         if (result) {
           list = result.items;
           setPublishes(result.items);
@@ -436,7 +436,7 @@ function EditorLayout(): React.ReactElement {
               onLoadPublishes={async (): Promise<PublishResponse[]> => {
                 if (!mediaUid) return [];
                 const result = await fetchApi<PublishListResponse>(
-                  `/planner/publish${buildQueryString({ mediaUid })}`,
+                  `/code/publish${buildQueryString({ mediaUid })}`,
                 );
                 return result?.items ?? [];
               }}
@@ -471,14 +471,14 @@ function EditorLayout(): React.ReactElement {
               onLoadPageHeaders={async (): Promise<PageHeaderListResponse['items']> => {
                 if (!mediaUid) return [];
                 const result = await fetchApi<PageHeaderListResponse>(
-                  `/planner/page-header${buildQueryString({ mediaUid })}`,
+                  `/code/page-header${buildQueryString({ mediaUid })}`,
                 );
                 return result?.items ?? [];
               }}
               onLoadPageTemplates={async (): Promise<PageTemplateListResponse['items']> => {
                 if (!mediaUid) return [];
                 const result = await fetchApi<PageTemplateListResponse>(
-                  `/planner/page-template${buildQueryString({ mediaUid })}`,
+                  `/code/page-template${buildQueryString({ mediaUid })}`,
                 );
                 return result?.items ?? [];
               }}
@@ -492,7 +492,7 @@ function EditorLayout(): React.ReactElement {
               onLoadPageNames={async (): Promise<string[]> => {
                 if (!mediaUid) return [];
                 const result = await fetchApi<PageListResponse>(
-                  `/planner/page${buildQueryString({ mediaUid })}`,
+                  `/code/page${buildQueryString({ mediaUid })}`,
                 );
                 return result?.items.map((p) => p.name) ?? [];
               }}

@@ -25,8 +25,8 @@ import {
 import { AppShell, type NavGroup } from '@/components/layout/app-shell';
 import { MediaSelector } from '@/components/layout/media-selector';
 import { PubDateSelector } from '@/components/layout/pub-date-selector';
-import { NewPageLayoutDialog, type NewPageLayoutFormData } from '@/components/page-layout/new-page-layout-dialog';
-import { OpenPageLayoutDialog, type EditionOption } from '@/components/page-layout/open-page-layout-dialog';
+import { OpenAdLayoutDialog, type EditionOption } from '@/components/page-layout/open-ad-layout-dialog';
+import { SetAdRegionDialog } from '@/components/page-layout/set-ad-region-dialog';
 import { CopyLayoutDialog } from '@/components/page-layout/copy-layout-dialog';
 import { useWorkspace } from '@/contexts/workspace-context';
 import { AdEditorDialogProvider, type AdEditorActions } from '@/contexts/ad-editor-dialog-context';
@@ -35,16 +35,11 @@ import { createLogger } from '@paper-gen/core';
 import type {
   PublishResponse,
   PublishListResponse,
-  SectionListResponse,
-  RegionListResponse,
-  PageStructListResponse,
-  PageHeaderListResponse,
-  PageTemplateListResponse,
-  AdInfoListResponse,
-  PageListResponse,
   EditionListResponse,
   EditionResponse,
-  PageLayoutListResponse,
+  AdLayoutListResponse,
+  AdRegionListResponse,
+  AdInfoListResponse,
 } from '@paper-gen/dto';
 
 const logger = createLogger('AdEditorLayout');
@@ -69,11 +64,9 @@ function AdEditorLayout(): React.ReactElement {
 
   const isEditing = locationPath !== '/ad-editor' && locationPath !== '/ad-editor/';
 
-  const [newDialogOpen, setNewDialogOpen] = React.useState(false);
-  const [newDialogFromOpen, setNewDialogFromOpen] = React.useState(false);
   const [openDialogOpen, setOpenDialogOpen] = React.useState(false);
   const [openDialogLoading, setOpenDialogLoading] = React.useState(false);
-  const [pageLayouts, setPageLayouts] = React.useState<PageLayoutListResponse['items']>([]);
+  const [pageLayouts, setPageLayouts] = React.useState<AdLayoutListResponse['items']>([]);
   const [editions, setEditions] = React.useState<EditionOption[]>([]);
   const [submitting, setSubmitting] = React.useState(false);
   const [publishes, setPublishes] = React.useState<PublishResponse[]>([]);
@@ -83,6 +76,11 @@ function AdEditorLayout(): React.ReactElement {
   const [currentEditionUid, setCurrentEditionUid] = React.useState('');
   const [copyDialogOpen, setCopyDialogOpen] = React.useState(false);
   const [allEditions, setAllEditions] = React.useState<EditionResponse[]>([]);
+  const [setAdRegionDialogOpen, setSetAdRegionDialogOpen] = React.useState(false);
+  const [setAdRegionItem, setSetAdRegionItem] = React.useState<AdLayoutListResponse['items'][number] | null>(null);
+  const [adRegions, setAdRegions] = React.useState<AdRegionListResponse['items']>([]);
+  const [adInfos, setAdInfos] = React.useState<AdInfoListResponse['items']>([]);
+  const [setAdRegionSubmitting, setSetAdRegionSubmitting] = React.useState(false);
 
   const actionsRef = React.useRef<AdEditorActions | null>(null);
   const registerActions = React.useCallback((actions: AdEditorActions | null): void => {
@@ -179,7 +177,7 @@ function AdEditorLayout(): React.ReactElement {
   const refreshPublishes = React.useCallback(async (): Promise<void> => {
     try {
       const qs = buildQueryString({ ...(mediaUid ? { mediaUid } : {}) });
-      const result = await fetchApi<PublishListResponse>(`/planner/publish${qs}`);
+      const result = await fetchApi<PublishListResponse>(`/code/publish${qs}`);
       if (result) {
         setPublishes(result.items);
       }
@@ -209,7 +207,7 @@ function AdEditorLayout(): React.ReactElement {
     if (!publishesLoaded) {
       try {
         const qs = buildQueryString({ mediaUid });
-        const result = await fetchApi<PublishListResponse>(`/planner/publish${qs}`);
+        const result = await fetchApi<PublishListResponse>(`/code/publish${qs}`);
         if (result) {
           list = result.items;
           setPublishes(result.items);
@@ -234,12 +232,6 @@ function AdEditorLayout(): React.ReactElement {
     return found.uid;
   }, [mediaUid, pubDate, publishes, publishesLoaded]);
 
-  const handleCreateNewPage = React.useCallback(async (): Promise<void> => {
-    const uid = await requirePublish();
-    if (!uid) return;
-    setNewDialogOpen(true);
-  }, [requirePublish]);
-
   const handleOpenPage = React.useCallback(async (): Promise<void> => {
     const uid = await requirePublish();
     if (!uid) return;
@@ -248,11 +240,15 @@ function AdEditorLayout(): React.ReactElement {
     setOpenDialogOpen(true);
     try {
       const qs = buildQueryString({ mediaUid: mediaUid!, pubDate: pubDate! });
-      const result = await fetchApi<PageLayoutListResponse>(`/editor/page-layout${qs}`);
-      if (result) {
-        setPageLayouts(result.items);
+      const [layoutResult, regionResult, adInfoResult] = await Promise.all([
+        fetchApi<AdLayoutListResponse>(`/ad-editor/ad-layout${qs}`),
+        fetchApi<AdRegionListResponse>(`/code/ad-region${buildQueryString({ mediaUid: mediaUid! })}`),
+        fetchApi<AdInfoListResponse>(`/code/ad-info${buildQueryString({ mediaUid: mediaUid! })}`),
+      ]);
+      if (layoutResult) {
+        setPageLayouts(layoutResult.items);
         const editionMap = new Map<number, EditionOption>();
-        for (const item of result.items) {
+        for (const item of layoutResult.items) {
           if (!editionMap.has(item.editionId)) {
             editionMap.set(item.editionId, {
               id: item.editionId,
@@ -262,6 +258,12 @@ function AdEditorLayout(): React.ReactElement {
           }
         }
         setEditions(Array.from(editionMap.values()).sort((a, b) => a.sort - b.sort));
+      }
+      if (regionResult) {
+        setAdRegions(regionResult.items);
+      }
+      if (adInfoResult) {
+        setAdInfos(adInfoResult.items);
       }
     } catch (err) {
       const message =
@@ -276,76 +278,70 @@ function AdEditorLayout(): React.ReactElement {
   }, [requirePublish, mediaUid, pubDate]);
 
   const handleSelectPage = React.useCallback(
-    async (uid: string, planUid: string, editionUid: string): Promise<void> => {
+    (uid: string): void => {
       setOpenDialogOpen(false);
       actionsRef.current?.unlock();
-      if (uid) {
-        void navigate({ to: '/ad-editor/$uid', params: { uid } });
-        return;
-      }
-      try {
-        const created = await fetchApi<{ uid: string }>('/editor/page-layout', {
-          method: 'POST',
-          body: JSON.stringify({ planUid, editionUid }),
-        });
-        if (created?.uid) {
-          void navigate({ to: '/ad-editor/$uid', params: { uid: created.uid } });
-        }
-      } catch (err) {
-        setPageOpenError(
-          err instanceof ApiError
-            ? `광고 지면 생성에 실패했습니다. (HTTP ${err.status})`
-            : '광고 지면 생성에 실패했습니다.',
-        );
-      }
+      void navigate({ to: '/ad-editor/$uid', params: { uid } });
     },
     [navigate],
   );
 
-  const handleSubmitNewPage = React.useCallback(
-    async (formData: NewPageLayoutFormData): Promise<void> => {
-      setSubmitting(true);
+  const handleSetAdRegion = React.useCallback(
+    (item: AdLayoutListResponse['items'][number]): void => {
+      setSetAdRegionItem(item);
+      setSetAdRegionDialogOpen(true);
+    },
+    [],
+  );
+
+  const handleSetAdRegionSubmit = React.useCallback(
+    async (adRegionUids: string[]): Promise<void> => {
+      if (!setAdRegionItem) return;
+      setSetAdRegionSubmitting(true);
       try {
-        const body: Record<string, unknown> = {
-          mediaUid: formData.mediaUid,
-          publishUid: formData.publishUid,
-          editionUid: formData.editionUid,
-          sectionUid: formData.sectionUid,
-          regionUid: formData.regionUid,
-          pageStructUid: formData.pageStructUid,
-          pageName: formData.pageName,
-          page: formData.page,
-          sectionPage: formData.sectionPage,
-          colorType: formData.colorType,
-        };
-        if (formData.adInfoUid !== undefined) {
-          body.adInfoUid = formData.adInfoUid;
-        }
-        if (formData.pageHeaderUid !== undefined) {
-          body.pageHeaderUid = formData.pageHeaderUid;
-        } else if (formData.pageTemplateUid !== undefined) {
-          body.pageTemplateUid = formData.pageTemplateUid;
+        const result = await fetchApi<{ items: AdLayoutListResponse['items'] }>('/ad-editor/ad-layout/batch', {
+          method: 'POST',
+          body: JSON.stringify({
+            planUid: setAdRegionItem.planUid,
+            editionUid: setAdRegionItem.editionUid,
+            adRegionUids,
+          }),
+        });
+        setSetAdRegionDialogOpen(false);
+        setSetAdRegionItem(null);
+
+        const qs = buildQueryString({ mediaUid: mediaUid!, pubDate: pubDate! });
+        const layoutResult = await fetchApi<AdLayoutListResponse>(`/ad-editor/ad-layout${qs}`);
+        if (layoutResult) {
+          setPageLayouts(layoutResult.items);
+          const editionMap = new Map<number, EditionOption>();
+          for (const item of layoutResult.items) {
+            if (!editionMap.has(item.editionId)) {
+              editionMap.set(item.editionId, {
+                id: item.editionId,
+                name: item.editionName,
+                sort: item.editionSort,
+              });
+            }
+          }
+          setEditions(Array.from(editionMap.values()).sort((a, b) => a.sort - b.sort));
         }
 
-        const created = await fetchApi<{ uid: string }>('/editor/page-layout/new', {
-          method: 'POST',
-          body: JSON.stringify(body),
-        });
-        if (created?.uid) {
-          setNewDialogOpen(false);
-          void navigate({ to: '/ad-editor/$uid', params: { uid: created.uid } });
+        if (result?.items?.length) {
+          const firstItem = result.items[0]!;
+          void navigate({ to: '/ad-editor/$uid', params: { uid: firstItem.uid } });
         }
       } catch (err) {
-        const message =
+        setPageOpenError(
           err instanceof ApiError
-            ? `광고 면 추가에 실패했습니다. (HTTP ${err.status})`
-            : '광고 면 추가에 실패했습니다.';
-        throw new Error(message);
+            ? `광고지역 설정에 실패했습니다. (HTTP ${err.status})`
+            : '광고지역 설정에 실패했습니다.',
+        );
       } finally {
-        setSubmitting(false);
+        setSetAdRegionSubmitting(false);
       }
     },
-    [navigate],
+    [setAdRegionItem, mediaUid, pubDate, navigate],
   );
 
   const baseGroups: readonly NavGroup[] = [
@@ -389,7 +385,7 @@ function AdEditorLayout(): React.ReactElement {
       ];
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [isEditing, isPressed, handleCreateNewPage, handleOpenPage, handleSidebarClose, handleSidebarSave, handleSidebarPress, handleSidebarUnpress, handleSidebarCopy],
+    [isEditing, isPressed, handleOpenPage, handleSidebarClose, handleSidebarSave, handleSidebarPress, handleSidebarUnpress, handleSidebarCopy],
   );
 
   return (
@@ -398,7 +394,6 @@ function AdEditorLayout(): React.ReactElement {
         <TooltipProvider>
           <AdEditorDialogProvider
             value={{
-              openNewPageDialog: handleCreateNewPage,
               openOpenPageDialog: handleOpenPage,
               submitting,
               isEditing,
@@ -418,96 +413,24 @@ function AdEditorLayout(): React.ReactElement {
               <Outlet />
             </AppShell>
 
-            <NewPageLayoutDialog
-              open={newDialogOpen}
-              onOpenChange={(open): void => {
-                setNewDialogOpen(open);
-                if (!open && newDialogFromOpen) {
-                  setNewDialogFromOpen(false);
-                  void handleOpenPage();
-                }
-              }}
-              onSaved={(): void => { }}
-              mediaUid={mediaUid || undefined}
-              defaultPublishUid={publishUid}
-              onSubmit={handleSubmitNewPage}
-              onLoadPublishes={async (): Promise<PublishResponse[]> => {
-                if (!mediaUid) return [];
-                const result = await fetchApi<PublishListResponse>(
-                  `/planner/publish${buildQueryString({ mediaUid })}`,
-                );
-                return result?.items ?? [];
-              }}
-              onLoadEditions={async (): Promise<EditionListResponse['items']> => {
-                if (!mediaUid) return [];
-                const result = await fetchApi<EditionListResponse>(
-                  `/code/edition${buildQueryString({ mediaUid })}`,
-                );
-                return result?.items ?? [];
-              }}
-              onLoadSections={async (): Promise<SectionListResponse['items']> => {
-                if (!mediaUid) return [];
-                const result = await fetchApi<SectionListResponse>(
-                  `/code/section${buildQueryString({ mediaUid })}`,
-                );
-                return result?.items ?? [];
-              }}
-              onLoadRegions={async (): Promise<RegionListResponse['items']> => {
-                if (!mediaUid) return [];
-                const result = await fetchApi<RegionListResponse>(
-                  `/code/region${buildQueryString({ mediaUid })}`,
-                );
-                return result?.items ?? [];
-              }}
-              onLoadPageStructs={async (): Promise<PageStructListResponse['items']> => {
-                if (!mediaUid) return [];
-                const result = await fetchApi<PageStructListResponse>(
-                  `/code/page-struct${buildQueryString({ mediaUid })}`,
-                );
-                return result?.items ?? [];
-              }}
-              onLoadPageHeaders={async (): Promise<PageHeaderListResponse['items']> => {
-                if (!mediaUid) return [];
-                const result = await fetchApi<PageHeaderListResponse>(
-                  `/planner/page-header${buildQueryString({ mediaUid })}`,
-                );
-                return result?.items ?? [];
-              }}
-              onLoadPageTemplates={async (): Promise<PageTemplateListResponse['items']> => {
-                if (!mediaUid) return [];
-                const result = await fetchApi<PageTemplateListResponse>(
-                  `/planner/page-template${buildQueryString({ mediaUid })}`,
-                );
-                return result?.items ?? [];
-              }}
-              onLoadAdInfos={async (): Promise<AdInfoListResponse['items']> => {
-                if (!mediaUid) return [];
-                const result = await fetchApi<AdInfoListResponse>(
-                  `/code/ad-info${buildQueryString({ mediaUid })}`,
-                );
-                return result?.items ?? [];
-              }}
-              onLoadPageNames={async (): Promise<string[]> => {
-                if (!mediaUid) return [];
-                const result = await fetchApi<PageListResponse>(
-                  `/planner/page${buildQueryString({ mediaUid })}`,
-                );
-                return result?.items.map((p) => p.name) ?? [];
-              }}
-            />
-
-            <OpenPageLayoutDialog
+            <OpenAdLayoutDialog
               open={openDialogOpen}
               onOpenChange={setOpenDialogOpen}
               items={pageLayouts}
               loading={openDialogLoading}
               onSelectPage={handleSelectPage}
+              onSetAdRegion={handleSetAdRegion}
               editions={editions}
-              onCreateNewPage={(): void => {
-                setOpenDialogOpen(false);
-                setNewDialogFromOpen(true);
-                void handleCreateNewPage();
-              }}
+            />
+
+            <SetAdRegionDialog
+              open={setAdRegionDialogOpen}
+              onOpenChange={setSetAdRegionDialogOpen}
+              item={setAdRegionItem}
+              adRegions={adRegions}
+              adInfos={adInfos.map((ai) => ({ uid: ai.uid, name: ai.name, height: ai.height, width: ai.width }))}
+              submitting={setAdRegionSubmitting}
+              onSubmit={handleSetAdRegionSubmit}
             />
 
             {pageOpenError && (
