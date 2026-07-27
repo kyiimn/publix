@@ -120,6 +120,7 @@ function EditorUidPage(): React.ReactElement {
     window.addEventListener('beforeunload', handleBeforeUnload);
     return (): void => {
       window.removeEventListener('beforeunload', handleBeforeUnload);
+      void closeLayout(uid);
     };
   }, [uid, closeLayout]);
 

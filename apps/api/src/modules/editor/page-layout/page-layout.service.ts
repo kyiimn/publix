@@ -4,7 +4,8 @@ import { createLogger } from "@paper-gen/core";
 import { HttpError } from "@/lib/http-error";
 import { throwPrismaAsHttpError } from "@/lib/db-error";
 import { parsePubDateToDate } from "@/lib/pub-date";
-import { storage, buildStorageDir, buildStoragePath } from "@/modules/storage";
+import { storage, buildStorageDir } from "@/modules/storage";
+import { InitialLayoutBuilder } from "./initial-layout-builder";
 import type { PageLayoutListQuery, PageLayoutResponse, PageLayoutOpenResponse, PageStatusValue, CreateNewPageLayoutRequest } from "@paper-gen/dto";
 
 const logger = createLogger("PageLayoutService");
@@ -386,11 +387,11 @@ export class PageLayoutService {
         version: true,
         status: true,
         isLock: true,
+        planUid: true,
+        editionUid: true,
         plan: {
           select: {
             media: { select: { companyUid: true } },
-            pageHeaderUid: true,
-            pageTemplateUid: true,
             publish: { select: { pubDate: true } },
           },
         },
@@ -410,11 +411,8 @@ export class PageLayoutService {
     const pubDate = parsePubDateToDate(entity.plan.publish.pubDate);
 
     if (entity.status === "INIT") {
-      const documentData = await this._buildInitialDocumentData(
-        companyUid,
-        entity.plan.pageHeaderUid,
-        entity.plan.pageTemplateUid,
-      );
+      const builder = new InitialLayoutBuilder(companyUid);
+      const documentData = await builder.build(entity.planUid, entity.editionUid);
 
       const layoutBuffer = Buffer.from(JSON.stringify(documentData), "utf-8");
       const layoutDir = buildStorageDir("layout", companyUid, pubDate);
@@ -664,50 +662,5 @@ export class PageLayoutService {
       status: updated.status,
       documentData,
     };
-  };
-
-  /**
-   * Resolve the initial document data for a freshly-opened INIT layout.
-   *
-   * Loads from the PageHeader storage file (preferred) or the PageTemplate file.
-   * Throws 422 if neither is attached to the DailyPlan, since every DailyPlan
-   * must reference one or the other — a missing reference is a data integrity error.
-   *
-   * @param companyUid - Company scope for storage path resolution
-   * @param pageHeaderUid - Optional PageHeader uid from DailyPlan
-   * @param pageTemplateUid - Optional PageTemplate uid from DailyPlan
-   * @returns Parsed document data object
-   * @throws HttpError 422 if neither pageHeaderUid nor pageTemplateUid is set
-   */
-  private _buildInitialDocumentData = async (
-    companyUid: string,
-    pageHeaderUid: string | null,
-    pageTemplateUid: string | null,
-  ): Promise<Record<string, unknown>> => {
-    if (pageHeaderUid) {
-      const headerPath = buildStoragePath("header", companyUid, pageHeaderUid, "json");
-      try {
-        const buffer = await storage.read(headerPath);
-        return JSON.parse(buffer.toString("utf-8")) as Record<string, unknown>;
-      } catch {
-        throw new HttpError(500, "PageHeader 파일을 읽을 수 없습니다.", "HEADER_FILE_MISSING");
-      }
-    }
-
-    if (pageTemplateUid) {
-      const templatePath = buildStoragePath("template", companyUid, pageTemplateUid, "json");
-      try {
-        const buffer = await storage.read(templatePath);
-        return JSON.parse(buffer.toString("utf-8")) as Record<string, unknown>;
-      } catch {
-        throw new HttpError(500, "PageTemplate 파일을 읽을 수 없습니다.", "TEMPLATE_FILE_MISSING");
-      }
-    }
-
-    throw new HttpError(
-      422,
-      "DailyPlan에 PageHeader 또는 PageTemplate이 지정되어 있지 않습니다.",
-      "INITIAL_SOURCE_MISSING",
-    );
   };
 }
