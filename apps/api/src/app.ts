@@ -45,7 +45,7 @@ if (TRUST_PROXY_RAW) {
 
 app.use("/auth", authRouter);
 app.use("/system", allowIP(ADMIN_ALLOWED_IPS), systemRouter);
-app.use("/admin", allowIP(ADMIN_ALLOWED_IPS), adminRouter);
+app.use("/admin", adminRouter);
 app.use("/planner", plannerRouter);
 app.use("/editor", editorRouter);
 app.use("/code", codeRouter);
