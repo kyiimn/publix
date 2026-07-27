@@ -1,7 +1,9 @@
 import { Request, Response, NextFunction } from "express";
+import { join } from "node:path";
 import { uidParamSchema } from "@paper-gen/dto";
 import { requireUser } from "@/lib/request-guards";
 import { HttpError } from "@/lib/http-error";
+import { parsePubDateToDate } from "@/lib/pub-date";
 import { storage, buildStoragePath, buildStorageDir, STORAGE_TYPES } from "@/modules/storage";
 import type { StorageType } from "@/modules/storage";
 import { FontInfoService } from "@/modules/admin/font-info/font-info.service";
@@ -21,6 +23,7 @@ export class StorageController {
       font: (companyUid, uid) => fontInfoService.getFile(companyUid, uid),
       template: (companyUid, uid) => this._getJsonFile("template", companyUid, uid),
       header: (companyUid, uid) => this._getJsonFile("header", companyUid, uid),
+      layout: (companyUid, uid) => this._getLayoutFile(companyUid, uid),
       image: (companyUid, uid, variant) => this._getDatedFile("image", companyUid, uid, variant),
       ad: (companyUid, uid, variant) => this._getDatedFile("ad", companyUid, uid, variant),
     };
@@ -34,6 +37,48 @@ export class StorageController {
     const relativePath = buildStoragePath(type, companyUid, uid, "json");
     const buffer = await storage.read(relativePath);
     return { buffer, mimeType: "application/json", fileName: `${uid}.json` };
+  };
+
+  /**
+   * Resolve a versioned, date-partitioned layout JSON file.
+   *
+   * Looks up the PageLayout record to obtain `version` and the Publish
+   * `pubDate` (used for the date partition), verifies company scope via
+   * DailyPlan → Media, then reads
+   * `layout/{companyUid}/{yyyy}/{MM}/{dd}/{uid}.{version}.json`.
+   *
+   * @param companyUid - Company scope from JWT
+   * @param uid - PageLayout uid
+   * @returns File buffer, MIME type, and download filename
+   * @throws HttpError 404 if the PageLayout is not found or out of scope
+   */
+  private _getLayoutFile = async (
+    companyUid: string,
+    uid: string,
+  ): Promise<{ buffer: Buffer; mimeType: string; fileName: string }> => {
+    const entity = await prisma.pageLayout.findUnique({
+      where: { uid },
+      select: {
+        version: true,
+        plan: {
+          select: {
+            media: { select: { companyUid: true } },
+            publish: { select: { pubDate: true } },
+          },
+        },
+      },
+    });
+
+    if (!entity || entity.plan.media.companyUid !== companyUid) {
+      throw new HttpError(404, "Layout not found", "NOT_FOUND");
+    }
+
+    const date = parsePubDateToDate(entity.plan.publish.pubDate);
+
+    const dir = buildStorageDir("layout", companyUid, date);
+    const fileName = `${uid}.${entity.version}.json`;
+    const buffer = await storage.read(join(dir, fileName));
+    return { buffer, mimeType: "application/json", fileName };
   };
 
   private _getDatedFile = async (

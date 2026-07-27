@@ -77,3 +77,7 @@ export * from "./image/image.response.js";
 
 export * from "./auth/auth.schema.js";
 export * from "./auth/auth.response.js";
+
+// ── Page Layout ─────────────────────────────────────────────────────
+export * from "./page-layout/page-layout.schema.js";
+export * from "./page-layout/page-layout.response.js";

@@ -1,58 +1,61 @@
 import * as React from 'react';
-
 import { createFileRoute } from '@tanstack/react-router';
-import { LayoutEditor } from '@/components/editor/layout-editor';
-import type { DocumentData } from 'layout-element/react';
+import { FilePlus2, FolderOpen } from 'lucide-react';
+
+import { Button } from '@/components/ui/button';
+import {
+  Card,
+  CardContent,
+  CardDescription,
+  CardHeader,
+  CardTitle,
+} from '@/components/ui/card';
+import { useWorkspace } from '@/contexts/workspace-context';
+import { useEditorDialog } from '@/contexts/editor-dialog-context';
+import { createLogger } from '@paper-gen/core';
+
+const logger = createLogger('EditorIndex');
 
 export const Route = createFileRoute('/editor/')({
-  component: EditorPage,
+  component: EditorIndexPage,
 });
 
-const DEFAULT_DEV_DOCUMENT: DocumentData = {
-  width: 391,
-  height: 545,
-  paddingTop: 10,
-  paddingBottom: 10,
-  paddingLeft: 10,
-  paddingRight: 10,
-  columns: [
-    57.66666666666666,
-    57.66666666666666,
-    57.66666666666666,
-    57.66666666666666,
-    57.66666666666666,
-    57.66666666666666,
-  ],
-  gap: 5,
-  paragraphStyle: {
-    lineGap: 1.25,
-    textAlign: 'justify',
-    verticalAlign: 'top',
-  },
-  textStyle: {
-    fontFamily: '신문명조',
-    color: '검정',
-    fontSize: 4,
-    fontWeight: 400,
-    fontStyle: 'normal',
-    letterSpacing: -0.1,
-    widthRatio: 0.8,
-    spaceRatio: 0.25,
-  },
-  children: [],
-};
+function EditorIndexPage(): React.ReactElement {
+  const { mediaUid, medias, pubDate } = useWorkspace();
+  const { openNewPageDialog, openOpenPageDialog, submitting } = useEditorDialog();
 
-function EditorPage(): React.ReactElement {
-  const [documentData, setDocumentData] = React.useState<DocumentData>(DEFAULT_DEV_DOCUMENT);
+  const currentMedia = React.useMemo(
+    () => medias.find((m) => m.uid === mediaUid),
+    [medias, mediaUid],
+  );
 
-  React.useEffect(() => {
-    console.log(documentData);
-  }, [documentData]);
+  logger.debug('editor index', { mediaUid, pubDate });
 
   return (
-    <LayoutEditor
-      initialDocumentData={DEFAULT_DEV_DOCUMENT}
-      onDocumentDataChange={setDocumentData}
-    />
+    <div className="flex h-full items-center justify-center">
+      <Card className="w-full max-w-md">
+        <CardHeader className="text-center">
+          <CardTitle className="text-xl">지면 편집기</CardTitle>
+          <CardDescription>
+            편집할 지면을 열어주세요.
+            {currentMedia ? (
+              <span className="mt-1 block text-xs text-muted-foreground">
+                {currentMedia.name} · {pubDate || '게재일 미선택'}
+              </span>
+            ) : null}
+          </CardDescription>
+        </CardHeader>
+        <CardContent className="flex flex-col gap-3">
+          <Button size="lg" className="w-full" onClick={openNewPageDialog} disabled={submitting}>
+            <FilePlus2 className="size-4" />
+            새 지면 만들기
+          </Button>
+          <Button variant="outline" size="lg" className="w-full" onClick={openOpenPageDialog}>
+            <FolderOpen className="size-4" />
+            지면 열기
+          </Button>
+        </CardContent>
+      </Card>
+    </div>
   );
 }

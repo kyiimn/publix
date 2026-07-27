@@ -212,7 +212,7 @@ function DailyPage(): React.ReactElement {
               disabled={!publishUid}
             >
               <Plus />
-              면 추가
+              지면 추가
             </Button>
           </div>
         )}

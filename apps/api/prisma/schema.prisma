@@ -229,10 +229,12 @@ model EditionInfo {
   sort     Int     @default(0)
   isUse    Boolean @default(true)
 
-  media    MediaInfo @relation(fields: [mediaUid], references: [uid], onDelete: Cascade)
-  ads      Ad[]
-  articles Article[]
-  images   Image[]
+  media         MediaInfo      @relation(fields: [mediaUid], references: [uid], onDelete: Cascade)
+  ads           Ad[]
+  articles      Article[]
+  images        Image[]
+  pageLayouts   PageLayout[]
+  pageLayoutAds PageLayoutAd[]
 
   @@unique([mediaUid, id])
   @@map("edition_info")
@@ -470,18 +472,20 @@ model PageLayout {
   uid            String     @id @default(uuid())
   version        Int        @default(1)
   planUid        String     @map("plan_uid")
-  status         PageStatus @default(INIT)
+  editionUid     String     @map("edition_uid")
+  status         PageStatus @default(EDIT)
   isLock         Boolean    @map("is_lock")
   createdUserUid String?    @map("created_user_uid")
   createdAt      DateTime   @default(now()) @map("created_at")
   updatedUserUid String?    @map("updated_user_uid")
   updatedAt      DateTime   @updatedAt @map("updated_at")
 
-  plan        DailyPlan @relation(fields: [planUid], references: [uid])
-  createdUser UserInfo? @relation("page_layout_created_user", fields: [createdUserUid], references: [uid], onDelete: SetNull)
-  updatedUser UserInfo? @relation("page_layout_updated_user", fields: [updatedUserUid], references: [uid], onDelete: SetNull)
+  plan        DailyPlan   @relation(fields: [planUid], references: [uid])
+  edition     EditionInfo @relation(fields: [editionUid], references: [uid])
+  createdUser UserInfo?   @relation("page_layout_created_user", fields: [createdUserUid], references: [uid], onDelete: SetNull)
+  updatedUser UserInfo?   @relation("page_layout_updated_user", fields: [updatedUserUid], references: [uid], onDelete: SetNull)
 
-  @@unique([planUid])
+  @@unique([planUid, editionUid])
   @@map("page_layout")
 }
 
@@ -505,6 +509,7 @@ model PagePattern {
 model PageLayoutAd {
   uid            String   @id @default(uuid())
   planUid        String   @map("plan_uid")
+  editionUid     String   @map("edition_uid")
   adUid          String?  @map("ad_uid")
   adRegionUid    String?  @map("ad_region_uid")
   createdUserUid String?  @map("created_user_uid")
@@ -513,12 +518,13 @@ model PageLayoutAd {
   updatedAt      DateTime @updatedAt @map("updated_at")
 
   plan        DailyPlan     @relation(fields: [planUid], references: [uid])
+  edition     EditionInfo   @relation(fields: [editionUid], references: [uid])
   ad          Ad?           @relation(fields: [adUid], references: [uid])
   adRegion    AdRegionInfo? @relation(fields: [adRegionUid], references: [uid])
   createdUser UserInfo?     @relation("page_layout_ad_created_user", fields: [createdUserUid], references: [uid], onDelete: SetNull)
   updatedUser UserInfo?     @relation("page_layout_ad_updated_user", fields: [updatedUserUid], references: [uid], onDelete: SetNull)
 
-  @@unique([planUid, adRegionUid])
+  @@unique([planUid, editionUid, adRegionUid])
   @@map("page_layout_ad")
 }
 
@@ -651,4 +657,6 @@ enum ImageType {
 
 enum PageStatus {
   INIT
+  EDIT
+  PRESS
 }

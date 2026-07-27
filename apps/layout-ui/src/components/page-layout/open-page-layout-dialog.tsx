@@ -1,0 +1,222 @@
+import * as React from 'react';
+import { type ColumnDef } from '@tanstack/react-table';
+import type { PageLayoutResponse } from '@paper-gen/dto';
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/ui/dialog';
+import { Button } from '@/components/ui/button';
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select';
+import { DataTable } from '@/components/data-table/data-table';
+import { cn } from '@/lib/utils';
+
+type EditionOption = {
+  id: number;
+  name: string;
+  sort: number;
+};
+
+type OpenPageLayoutDialogProps = {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  items: PageLayoutResponse[];
+  loading: boolean;
+  onSelectPage: (uid: string, planUid: string, editionUid: string) => void;
+  editions: EditionOption[];
+};
+
+const COLOR_TYPE_LABELS: Record<string, string> = {
+  CMYK: '칼라',
+  GRAY: '흑백',
+  RGB: 'RGB',
+};
+
+const STATUS_LABELS: Record<string, string> = {
+  INIT: '편집전',
+  EDIT: '편집',
+  PRESS: '강판',
+};
+
+const STATUS_STYLES: Record<string, string> = {
+  INIT: 'bg-muted text-muted-foreground',
+  EDIT: 'bg-blue-100 text-blue-800 dark:bg-blue-900 dark:text-blue-200',
+  PRESS: 'bg-green-100 text-green-800 dark:bg-green-900 dark:text-green-200',
+};
+
+const columns: ColumnDef<PageLayoutResponse>[] = [
+  {
+    accessorKey: 'editionName',
+    header: '판',
+    meta: { className: 'w-16' },
+  },
+  {
+    accessorKey: 'page',
+    header: '면',
+    meta: { className: 'w-10' },
+    cell: ({ getValue }) => (
+      <span className="font-mono text-xs">
+        {getValue<number>()}
+      </span>
+    ),
+  },
+  {
+    accessorKey: 'sectionName',
+    header: '섹션',
+    meta: { className: 'w-20' },
+  },
+  {
+    accessorKey: 'sectionPage',
+    header: '섹션면',
+    meta: { className: 'w-16' },
+    cell: ({ getValue }) => (
+      <span className="font-mono text-xs">
+        {getValue<number>()}
+      </span>
+    ),
+  },
+  {
+    accessorKey: 'regionName',
+    header: '지역',
+    meta: { className: 'w-16' },
+  },
+  {
+    accessorKey: 'pageName',
+    header: '면제목',
+  },
+  {
+    accessorKey: 'colorType',
+    header: '컬러',
+    meta: { className: 'w-14' },
+    cell: ({ getValue }) => {
+      const colorType = getValue<string>();
+      return COLOR_TYPE_LABELS[colorType] ?? colorType;
+    },
+  },
+  {
+    accessorKey: 'workerUserName',
+    header: '작업자',
+    meta: { className: 'w-20' },
+    cell: ({ getValue }) => getValue<string | null>() ?? '-',
+  },
+  {
+    accessorKey: 'status',
+    header: '상태',
+    meta: { className: 'w-16' },
+    cell: ({ getValue }) => {
+      const status = getValue<string>();
+      return (
+        <span
+          className={cn(
+            'rounded px-1.5 py-0.5 text-xs font-medium',
+            STATUS_STYLES[status] ?? STATUS_STYLES.INIT,
+          )}
+        >
+          {STATUS_LABELS[status] ?? status}
+        </span>
+      );
+    },
+  },
+  {
+    accessorKey: 'updatedAt',
+    header: '최종수정',
+    meta: { className: 'w-32' },
+    cell: ({ getValue }) => {
+      const raw = getValue<string>();
+      if (!raw) return '-';
+      const d = new Date(raw);
+      const pad = (n: number): string => String(n).padStart(2, '0');
+      return (
+        <span className="font-mono text-xs">
+          {d.getFullYear()}-{pad(d.getMonth() + 1)}-{pad(d.getDate())} {pad(d.getHours())}:{pad(d.getMinutes())}
+        </span>
+      );
+    },
+  },
+];
+
+function OpenPageLayoutDialog({
+  open,
+  onOpenChange,
+  items,
+  loading,
+  onSelectPage,
+  editions,
+}: OpenPageLayoutDialogProps): React.ReactElement {
+  const defaultEditionId = editions.length > 0 ? String(editions[0]!.id) : '';
+  const [editionId, setEditionId] = React.useState<string>(defaultEditionId);
+
+  React.useEffect(() => {
+    setEditionId(defaultEditionId);
+  }, [defaultEditionId]);
+
+  const filtered = React.useMemo(() => {
+    if (!editionId) return [];
+    return items.filter((item) => String(item.editionId) === editionId);
+  }, [items, editionId]);
+
+  const canSelect = editionId !== '';
+
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent className="sm:max-w-2xl">
+        <DialogHeader>
+          <DialogTitle>지면 열기</DialogTitle>
+          <DialogDescription>
+            판을 선택한 후 편집할 지면을 선택하세요.
+          </DialogDescription>
+        </DialogHeader>
+
+        <div className="flex items-center gap-2">
+          <span className="text-sm font-medium">판 <span className="text-destructive">*</span></span>
+          <Select value={editionId} onValueChange={(value): void => setEditionId(value ?? '')}>
+            <SelectTrigger className="w-48">
+              <SelectValue placeholder="판을 선택하세요" />
+            </SelectTrigger>
+            <SelectContent>
+              {editions.map((ed) => (
+                <SelectItem key={ed.id} value={String(ed.id)}>
+                  {ed.name}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        </div>
+
+        {loading ? (
+          <div className="flex items-center justify-center py-8 text-sm text-muted-foreground">
+            불러오는 중...
+          </div>
+        ) : !canSelect ? (
+          <div className="flex items-center justify-center py-8 text-sm text-muted-foreground">
+            판을 먼저 선택해주세요.
+          </div>
+        ) : (
+          <DataTable
+            columns={columns}
+            data={filtered}
+            hidePagination
+            onRowDoubleClick={(row): void => onSelectPage(row.uid, row.planUid, row.editionUid)}
+          />
+        )}
+
+        <div className="flex justify-end pt-2">
+          <Button variant="outline" onClick={(): void => onOpenChange(false)}>
+            닫기
+          </Button>
+        </div>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+export { OpenPageLayoutDialog };
+export type { EditionOption };

@@ -169,7 +169,7 @@ function WeeklyPage(): React.ReactElement {
             </Tabs>
             <Button className="ml-auto" onClick={() => { setEditItem(undefined); setDialogOpen(true); }}>
               <Plus />
-              면 추가
+              지면 추가
             </Button>
           </div>
         )}

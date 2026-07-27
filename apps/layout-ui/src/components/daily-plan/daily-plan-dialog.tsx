@@ -373,9 +373,9 @@ export function DailyPlanDialog({
       }} disablePointerDismissal>
         <DialogContent className="sm:max-w-lg" disablePointerDismissal showCloseButton={false}>
           <DialogHeader>
-            <DialogTitle>{isEdit ? '일일계획 수정' : '일일계획 추가'}</DialogTitle>
+            <DialogTitle>{isEdit ? '지면 수정' : '지면 추가'}</DialogTitle>
             <DialogDescription>
-              {isEdit ? '일일계획 항목을 수정합니다.' : '새로운 일일계획 항목을 생성합니다.'}
+              {isEdit ? '지면 항목을 수정합니다.' : '새로운 지면 항목을 생성합니다.'}
             </DialogDescription>
           </DialogHeader>
           {error && (
@@ -405,9 +405,9 @@ export function DailyPlanDialog({
                       <SelectValue placeholder="게재일을 선택하세요">
                         {form.publishUid
                           ? (() => {
-                              const pub = publishes.find((p) => p.uid === form.publishUid);
-                              return pub ? `${formatPubDate(pub.pubDate)} (${pub.pressNum}판)` : '게재일을 선택하세요';
-                            })()
+                            const pub = publishes.find((p) => p.uid === form.publishUid);
+                            return pub ? `${formatPubDate(pub.pubDate)} (${pub.pressNum}판)` : '게재일을 선택하세요';
+                          })()
                           : '게재일을 선택하세요'}
                       </SelectValue>
                     </SelectTrigger>
