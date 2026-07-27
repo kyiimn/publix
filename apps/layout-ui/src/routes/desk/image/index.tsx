@@ -12,7 +12,7 @@ import type {
   SectionResponse,
   RegionResponse,
 } from '@paper-gen/dto';
-import { usePlannerMedia } from '@/contexts/planner-media-context';
+import { useWorkspace } from '@/contexts/workspace-context';
 import { fetchApi, ApiError, buildQueryString, getErrorMessage } from '@/lib/api';
 import { useDebouncedSearch } from '@/hooks/use-debounced-search';
 import { MediaThumbnailCard, MediaPagination, imageToMediaItem } from '@/components/media';
@@ -78,7 +78,7 @@ export const Route = createFileRoute('/desk/image/')({
 
 function ImagePage(): React.ReactElement {
   const { pubDate, pageNumber, editionUid, sectionUid, imageType, isFixed, search, page, limit } = Route.useSearch();
-  const { mediaUid } = usePlannerMedia();
+  const { mediaUid } = useWorkspace();
   const navigate = useNavigate();
 
   const [data, setData] = React.useState<ImageListResponse>({ items: [], total: 0 });

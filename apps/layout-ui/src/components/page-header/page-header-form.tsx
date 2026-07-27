@@ -1,7 +1,7 @@
 import * as React from 'react';
 import { z } from 'zod';
 import type { PageHeaderResponse, PageStructListResponse } from '@paper-gen/dto';
-import { usePlannerMedia } from '@/contexts/planner-media-context';
+import { useWorkspace } from '@/contexts/workspace-context';
 import { fetchApi, fetchBlob, ApiError } from '@/lib/api';
 import { Button } from '@/components/ui/button';
 import {
@@ -59,7 +59,7 @@ export function PageHeaderForm({
   onCancel,
   onSaved,
 }: PageHeaderFormProps): React.ReactElement {
-  const { mediaUid, medias } = usePlannerMedia();
+  const { mediaUid, medias } = useWorkspace();
 
   const [formMediaUid, setFormMediaUid] = React.useState('');
   const [formPageStructUid, setFormPageStructUid] = React.useState('');

@@ -39,7 +39,7 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from '@/components/ui/alert-dialog';
-import { usePlannerMedia } from '@/contexts/planner-media-context';
+import { useWorkspace } from '@/contexts/workspace-context';
 import { fetchApi, ApiError, buildQueryString, getErrorMessage } from '@/lib/api';
 import { useDebouncedSearch } from '@/hooks/use-debounced-search';
 import { cn } from '@/lib/utils';
@@ -103,7 +103,7 @@ export const Route = createFileRoute('/desk/article/')({
 function ArticlePage(): React.ReactElement {
   useSaveRouteSearch();
   const { pubDate, pageNumber, editionUid, sectionUid, isFixed, search, page, limit } = Route.useSearch();
-  const { mediaUid } = usePlannerMedia();
+  const { mediaUid } = useWorkspace();
   const navigate = useNavigate();
   const isFixedMode = isFixed === 'fixed';
 

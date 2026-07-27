@@ -5,7 +5,7 @@ import type {
   PageStructListResponse,
   PageHeaderListResponse,
 } from '@paper-gen/dto';
-import { usePlannerMedia } from '@/contexts/planner-media-context';
+import { useWorkspace } from '@/contexts/workspace-context';
 import { fetchApi, fetchBlob, ApiError, buildQueryString } from '@/lib/api';
 import { Button } from '@/components/ui/button';
 import {
@@ -61,7 +61,7 @@ export function PageTemplateForm({
   onCancel,
   onSaved,
 }: PageTemplateFormProps): React.ReactElement {
-  const { mediaUid, medias } = usePlannerMedia();
+  const { mediaUid, medias } = useWorkspace();
 
   const [formMediaUid, setFormMediaUid] = React.useState('');
   const [formPageStructUid, setFormPageStructUid] = React.useState('');

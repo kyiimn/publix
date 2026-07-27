@@ -22,7 +22,7 @@ const noop = (): void => {};
 const EDITOR_GROUPS: readonly NavGroup[] = [
   {
     items: [
-      { label: '새 지면', icon: FilePlus2, onClick: noop },
+      { label: '새 지면', icon: FilePlus2, to: '/editor/new' },
     ],
   },
   {
@@ -55,12 +55,6 @@ const EDITOR_GROUPS: readonly NavGroup[] = [
   },
 ];
 
-const today = (): string => {
-  const d = new Date();
-  const pad = (n: number) => String(n).padStart(2, '0');
-  return `${d.getFullYear()}${pad(d.getMonth() + 1)}${pad(d.getDate())}`;
-};
-
 export const Route = createFileRoute('/editor')({
   beforeLoad: ({ context }) => {
     if (context.auth.isLoading) return;
@@ -73,8 +67,6 @@ export const Route = createFileRoute('/editor')({
 });
 
 function EditorLayout(): React.ReactElement {
-  const [pubDate, setPubDate] = React.useState<string>(today());
-
   return (
     <div className="flex h-svh overflow-hidden">
       <SidebarProvider>
@@ -83,7 +75,7 @@ function EditorLayout(): React.ReactElement {
             roleLabel="Editor"
             groups={EDITOR_GROUPS}
             mediaSelector={<MediaSelector />}
-            pubDateSelector={<PubDateSelector value={pubDate} onChange={setPubDate} />}
+            pubDateSelector={<PubDateSelector />}
           >
             <Outlet />
           </AppShell>

@@ -12,7 +12,7 @@ import type {
   SectionResponse,
   AdRegionResponse,
 } from '@paper-gen/dto';
-import { usePlannerMedia } from '@/contexts/planner-media-context';
+import { useWorkspace } from '@/contexts/workspace-context';
 import { fetchApi, ApiError, buildQueryString, getErrorMessage } from '@/lib/api';
 import { useDebouncedSearch } from '@/hooks/use-debounced-search';
 import { MediaThumbnailCard, MediaPagination, adToMediaItem } from '@/components/media';
@@ -77,7 +77,7 @@ export const Route = createFileRoute('/desk/ad/')({
 
 function AdPage(): React.ReactElement {
   const { pubDate, pageNumber, editionUid, sectionUid, adRegionUid, isFixed, search, page, limit } = Route.useSearch();
-  const { mediaUid } = usePlannerMedia();
+  const { mediaUid } = useWorkspace();
   const navigate = useNavigate();
 
   const [data, setData] = React.useState<AdListResponse>({ items: [], total: 0 });

@@ -6,7 +6,7 @@ import { columns } from '@/components/holiday/columns';
 import { HolidayDialog, type HolidayFormData } from '@/components/holiday/holiday-dialog';
 import { HolidayPublicDialog } from '@/components/holiday/holiday-public-dialog';
 import type { HolidayResponse, HolidayListResponse, MediaListResponse, HolidayBatchCreateResponse, PublicHolidayItemResponse } from '@paper-gen/dto';
-import { usePlannerMedia } from '@/contexts/planner-media-context';
+import { useWorkspace } from '@/contexts/workspace-context';
 import { fetchApi, ApiError, buildQueryString } from '@/lib/api';
 import { DataTable } from '@/components/data-table/data-table';
 import { Input } from '@/components/ui/input';
@@ -46,7 +46,7 @@ export const Route = createFileRoute('/planner/holiday/')({
 
 function HolidayPage(): React.ReactElement {
   const { year, search, page, limit } = Route.useSearch();
-  const { mediaUid } = usePlannerMedia();
+  const { mediaUid } = useWorkspace();
   const navigate = useNavigate();
 
   const [data, setData] = React.useState<HolidayListResponse>({

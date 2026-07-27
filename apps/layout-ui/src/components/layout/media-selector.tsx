@@ -19,10 +19,10 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select';
-import { usePlannerMedia } from '@/contexts/planner-media-context';
+import { useWorkspace } from '@/contexts/workspace-context';
 
 export function MediaSelector(): React.ReactElement {
-  const { mediaUid, setMediaUid, medias } = usePlannerMedia();
+  const { mediaUid, setMediaUid, medias } = useWorkspace();
   const { state } = useSidebar();
   const isCollapsed = state === 'collapsed';
 

@@ -36,7 +36,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select';
-import { usePlannerMedia } from '@/contexts/planner-media-context';
+import { useWorkspace } from '@/contexts/workspace-context';
 import { fetchApi, fetchBlob, arrayBufferToBase64, ApiError, buildQueryString, getErrorMessage } from '@/lib/api';
 import { getMimeType } from '@/components/media';
 import { pxToMm } from '@/lib/utils';
@@ -131,7 +131,7 @@ export function ImagePane({
   onListRatioChange,
   onImageDoubleClick,
 }: ImagePaneProps): React.ReactElement {
-  const { mediaUid } = usePlannerMedia();
+  const { mediaUid } = useWorkspace();
   const { pubDate, pageNumber, editionUid, regionUid, imageType, isFixed } = filters;
   const isFixedMode = isFixed === 'fixed';
 

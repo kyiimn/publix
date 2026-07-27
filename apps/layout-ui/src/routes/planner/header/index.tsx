@@ -8,7 +8,7 @@ import type {
   PageHeaderListResponse,
   PageStructListResponse,
 } from '@paper-gen/dto';
-import { usePlannerMedia } from '@/contexts/planner-media-context';
+import { useWorkspace } from '@/contexts/workspace-context';
 import { fetchApi, fetchBlob, ApiError, buildQueryString } from '@/lib/api';
 import { DataTable } from '@/components/data-table/data-table';
 import { LayoutEditor } from '@/components/editor/layout-editor';
@@ -50,7 +50,7 @@ export const Route = createFileRoute('/planner/header/')({
 function HeaderPage(): React.ReactElement {
   useSaveRouteSearch();
   const { search, pageStructUid, page, limit } = Route.useSearch();
-  const { mediaUid } = usePlannerMedia();
+  const { mediaUid } = useWorkspace();
   const navigate = useNavigate();
 
   const [pageStructs, setPageStructs] = React.useState<PageStructListResponse['items']>([]);

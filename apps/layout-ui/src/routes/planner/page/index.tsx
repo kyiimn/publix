@@ -5,7 +5,7 @@ import { z } from 'zod';
 import { columns } from '@/components/page/columns';
 import { PageDialog, type PageFormData } from '@/components/page/page-dialog';
 import type { PageResponse, PageListResponse, MediaListResponse } from '@paper-gen/dto';
-import { usePlannerMedia } from '@/contexts/planner-media-context';
+import { useWorkspace } from '@/contexts/workspace-context';
 import { fetchApi, ApiError, buildQueryString } from '@/lib/api';
 import { DataTable } from '@/components/data-table/data-table';
 import { Input } from '@/components/ui/input';
@@ -33,7 +33,7 @@ export const Route = createFileRoute('/planner/page/')({
 function PagePage(): React.ReactElement {
   useSaveRouteSearch();
   const { search, page, limit, isUse } = Route.useSearch();
-  const { mediaUid } = usePlannerMedia();
+  const { mediaUid } = useWorkspace();
   const navigate = useNavigate();
 
   const [data, setData] = React.useState<PageListResponse>({

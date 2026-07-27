@@ -18,7 +18,7 @@ import type {
   AdInfoListResponse,
   PageListResponse,
 } from '@paper-gen/dto';
-import { usePlannerMedia } from '@/contexts/planner-media-context';
+import { useWorkspace } from '@/contexts/workspace-context';
 import { fetchApi, ApiError, buildQueryString } from '@/lib/api';
 import { DataTable } from '@/components/data-table/data-table';
 import { Button } from '@/components/ui/button';
@@ -38,7 +38,7 @@ export const Route = createFileRoute('/planner/daily/')({
 function DailyPage(): React.ReactElement {
   useSaveRouteSearch();
   const { pubDate } = Route.useSearch();
-  const { mediaUid, medias } = usePlannerMedia();
+  const { mediaUid, medias } = useWorkspace();
   const navigate = useNavigate();
 
   const [data, setData] = React.useState<DailyPlanListResponse>({ items: [], total: 0 });

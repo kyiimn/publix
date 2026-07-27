@@ -36,7 +36,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select';
-import { usePlannerMedia } from '@/contexts/planner-media-context';
+import { useWorkspace } from '@/contexts/workspace-context';
 import { fetchApi, ApiError, buildQueryString, getErrorMessage } from '@/lib/api';
 import { cn } from '@/lib/utils';
 import {
@@ -136,7 +136,7 @@ export function ArticlePane({
   onListRatioChange,
   onArticleDoubleClick,
 }: ArticlePaneProps): React.ReactElement {
-  const { mediaUid } = usePlannerMedia();
+  const { mediaUid } = useWorkspace();
   const { pubDate, pageNumber, editionUid, regionUid, isFixed } = filters;
   const isFixedMode = isFixed === 'fixed';
 

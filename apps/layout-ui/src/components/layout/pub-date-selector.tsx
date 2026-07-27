@@ -15,33 +15,30 @@ import { Calendar } from '@/components/ui/calendar';
 import { DatePicker } from '@/components/ui/date-picker';
 import { format, parse } from 'date-fns';
 import { ko } from 'date-fns/locale/ko';
+import { useWorkspace } from '@/contexts/workspace-context';
 
-export type PubDateSelectorProps = {
-  value: string;
-  onChange: (value: string) => void;
-};
-
-export function PubDateSelector({ value, onChange }: PubDateSelectorProps): React.ReactElement {
+export function PubDateSelector(): React.ReactElement {
+  const { pubDate, setPubDate } = useWorkspace();
   const { state } = useSidebar();
   const isCollapsed = state === 'collapsed';
   const [open, setOpen] = React.useState(false);
 
   const parsedDate = React.useMemo(() => {
-    if (!value || value.length !== 8) return undefined;
-    const date = parse(value, 'yyyyMMdd', new Date());
+    if (!pubDate || pubDate.length !== 8) return undefined;
+    const date = parse(pubDate, 'yyyyMMdd', new Date());
     return isNaN(date.getTime()) ? undefined : date;
-  }, [value]);
+  }, [pubDate]);
 
   const handleSelect = React.useCallback(
     (date: Date | undefined) => {
       if (!date) {
-        onChange('');
+        setPubDate('');
         return;
       }
-      onChange(format(date, 'yyyyMMdd'));
+      setPubDate(format(date, 'yyyyMMdd'));
       setOpen(false);
     },
-    [onChange],
+    [setPubDate],
   );
 
   if (isCollapsed) {
@@ -78,7 +75,7 @@ export function PubDateSelector({ value, onChange }: PubDateSelectorProps): Reac
 
   return (
     <div className="p-2 pt-0">
-      <DatePicker className="bg-transparent border-sidebar-border hover:bg-sidebar-accent" value={value} onChange={onChange} placeholder="게재일" />
+      <DatePicker className="bg-transparent border-sidebar-border hover:bg-sidebar-accent" value={pubDate} onChange={setPubDate} placeholder="게재일" />
     </div>
   );
 }

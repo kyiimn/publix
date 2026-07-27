@@ -8,7 +8,7 @@ import type {
   PageTemplateListResponse,
   PageStructListResponse,
 } from '@paper-gen/dto';
-import { usePlannerMedia } from '@/contexts/planner-media-context';
+import { useWorkspace } from '@/contexts/workspace-context';
 import { fetchApi, ApiError, buildQueryString, fetchBlob } from '@/lib/api';
 import { DataTable } from '@/components/data-table/data-table';
 import { LayoutEditor } from '@/components/editor/layout-editor';
@@ -50,7 +50,7 @@ export const Route = createFileRoute('/planner/template/')({
 function TemplatePage(): React.ReactElement {
   useSaveRouteSearch();
   const { search, pageStructUid, page, limit } = Route.useSearch();
-  const { mediaUid } = usePlannerMedia();
+  const { mediaUid } = useWorkspace();
   const navigate = useNavigate();
 
   const [pageStructs, setPageStructs] = React.useState<PageStructListResponse['items']>([]);
