@@ -57,6 +57,11 @@ export const createDailyPlanSchema = z
  * template, send both as `null` — but note the server rejects that state
  * because at least one must remain set.
  *
+ * The following fields are immutable after creation and intentionally omitted:
+ * `publishUid` (게재일), `page` (면), `sectionUid` (섹션), `sectionPage`
+ * (섹션면), `regionUid` (지역), `pageStructUid` (지면구조). These fields
+ * form the composite identity of a daily plan page and must not change.
+ *
  * @example
  * // Update colorType only
  * const dto = updateDailyPlanSchema.parse({ colorType: "GRAY" });
@@ -70,12 +75,7 @@ export const createDailyPlanSchema = z
  */
 export const updateDailyPlanSchema = z
   .object({
-    sectionUid: z.string().uuid().optional(),
-    regionUid: z.string().uuid().optional(),
-    pageStructUid: z.string().uuid().optional(),
     pageName: z.string().min(1).max(128).optional(),
-    page: z.number().int().min(1).optional(),
-    sectionPage: z.number().int().min(1).optional(),
     colorType: colorTypeSchema.optional(),
     adInfoUid: z.string().uuid().nullable(),
     workerUserUid: z.string().uuid().nullable(),

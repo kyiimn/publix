@@ -585,14 +585,15 @@ export function DailyPlanDialog({
                 )}
               </div>
               <div className="grid gap-2">
-                <Label htmlFor="pageStructUid">페이지 구조 <span className="text-destructive">*</span></Label>
+                <Label htmlFor="pageStructUid">지면 구조 <span className="text-destructive">*</span></Label>
                 <Select
                   value={form.pageStructUid}
                   onValueChange={(val) => setForm((prev) => ({ ...prev, pageStructUid: val ?? '' }))}
+                  disabled={isEdit}
                 >
                   <SelectTrigger id="pageStructUid" className="w-full">
-                    <SelectValue placeholder="페이지 구조를 선택하세요">
-                      {form.pageStructUid ? (pageStructs.find((p) => p.uid === form.pageStructUid)?.name ?? '페이지 구조를 선택하세요') : '페이지 구조를 선택하세요'}
+                    <SelectValue placeholder="지면 구조를 선택하세요">
+                      {form.pageStructUid ? (pageStructs.find((p) => p.uid === form.pageStructUid)?.name ?? '지면 구조를 선택하세요') : '지면 구조를 선택하세요'}
                     </SelectValue>
                   </SelectTrigger>
                   <SelectContent>

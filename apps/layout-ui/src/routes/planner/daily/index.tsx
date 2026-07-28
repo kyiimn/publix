@@ -233,7 +233,7 @@ function DailyPage(): React.ReactElement {
           const existing = isEdit ? editItem : undefined;
           const body = buildBody(formData, existing);
           if (isEdit && uid) {
-            const { mediaUid: _mediaUid, publishUid: _publishUid, sectionUid: _sectionUid, regionUid: _regionUid, ...patchBody } = body;
+            const { mediaUid: _mediaUid, publishUid: _publishUid, sectionUid: _sectionUid, regionUid: _regionUid, page: _page, sectionPage: _sectionPage, pageStructUid: _pageStructUid, ...patchBody } = body;
             await fetchApi<DailyPlanResponse>(`/planner/daily-plan/${uid}`, {
               method: 'PATCH',
               body: JSON.stringify(patchBody),

@@ -128,12 +128,9 @@ export class DailyPlanService {
   update = async (companyUid: string, uid: string, dto: UpdateDailyPlanRequest) => {
     const existing = await this.getByUid(companyUid, uid);
     const data: Record<string, unknown> = {};
-    if (dto.sectionUid !== undefined) data.sectionUid = dto.sectionUid;
-    if (dto.regionUid !== undefined) data.regionUid = dto.regionUid;
-    if (dto.pageStructUid !== undefined) data.pageStructUid = dto.pageStructUid;
+    // 게재일(publishUid), 면(page), 섹션(sectionUid), 섹션면(sectionPage),
+    // 지역(regionUid), 지면구조(pageStructUid)는 생성 후 변경 불가 — DTO에서 제외됨.
     if (dto.pageName !== undefined) data.pageName = dto.pageName;
-    if (dto.page !== undefined) data.page = dto.page;
-    if (dto.sectionPage !== undefined) data.sectionPage = dto.sectionPage;
     if (dto.colorType !== undefined) data.colorType = dto.colorType;
     if (dto.adInfoUid !== undefined) data.adInfoUid = dto.adInfoUid;
     if (dto.workerUserUid !== undefined) data.workerUserUid = dto.workerUserUid;
