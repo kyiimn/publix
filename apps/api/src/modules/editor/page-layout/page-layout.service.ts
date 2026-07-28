@@ -12,6 +12,7 @@ const logger = createLogger("PageLayoutService");
 
 const DAILY_PLAN_INCLUDE = {
   edition: { select: { id: true, name: true, sort: true } },
+  lockUser: { select: { name: true } },
   plan: {
     select: {
       page: true,
@@ -35,8 +36,10 @@ type PageLayoutWithRelations = {
   editionUid: string;
   status: "INIT" | "EDIT" | "PRESS";
   isLock: boolean;
+  lockUserUid: string | null;
   updatedAt: Date | null;
   edition: { id: number; name: string; sort: number };
+  lockUser: { name: string } | null;
   plan: {
     page: number;
     pageName: string;
@@ -52,7 +55,7 @@ type PageLayoutWithRelations = {
 };
 
 const formatPageLayout = (pl: PageLayoutWithRelations): PageLayoutResponse => {
-  const { edition, plan, updatedAt, ...rest } = pl;
+  const { edition, plan, lockUser, updatedAt, ...rest } = pl;
   return {
     ...rest,
     updatedAt: updatedAt ? updatedAt.toISOString() : null,
@@ -66,6 +69,7 @@ const formatPageLayout = (pl: PageLayoutWithRelations): PageLayoutResponse => {
     colorType: plan.colorType,
     adInfoName: plan.adInfo?.name ?? null,
     workerUserName: plan.workerUser?.name ?? null,
+    lockUserName: lockUser?.name ?? null,
     editionId: edition.id,
     editionName: edition.name,
     editionSort: edition.sort,
@@ -144,8 +148,10 @@ export class PageLayoutService {
             editionUid: ed.uid,
             status: "INIT",
             isLock: false,
+            lockUserUid: null,
             updatedAt: null,
             edition: { id: ed.id, name: ed.name, sort: ed.sort },
+            lockUser: null,
             plan: {
               page: dp.page,
               pageName: dp.pageName,

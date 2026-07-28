@@ -22,6 +22,8 @@ export type PageLayoutResponse = {
   /** Denormalised from DailyPlan → AdInfo. null when no ad spec is assigned. */
   adInfoName: string | null;
   workerUserName: string | null;
+  /** Name of the user who currently holds the lock, derived from lockUser relation. null when not locked. */
+  lockUserName: string | null;
   /** Denormalised from EditionInfo. */
   editionId: number;
   editionName: string;

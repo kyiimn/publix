@@ -1,6 +1,7 @@
 import * as React from 'react';
 import { type ColumnDef } from '@tanstack/react-table';
 import type { PageLayoutResponse } from '@paper-gen/dto';
+import { Lock } from 'lucide-react';
 import {
   Dialog,
   DialogContent,
@@ -104,6 +105,21 @@ const columns: ColumnDef<PageLayoutResponse>[] = [
     header: '작업자',
     meta: { className: 'w-20' },
     cell: ({ getValue }) => getValue<string | null>() ?? '-',
+  },
+  {
+    id: 'lockInfo',
+    header: '잠금',
+    meta: { className: 'w-24' },
+    cell: ({ row }) => {
+      const { isLock, lockUserName } = row.original;
+      if (!isLock) return '-';
+      return (
+        <span className="flex items-center gap-1 text-xs">
+          <Lock className="h-3 w-3 text-amber-500" />
+          {lockUserName ?? '잠김'}
+        </span>
+      );
+    },
   },
   {
     accessorKey: 'status',

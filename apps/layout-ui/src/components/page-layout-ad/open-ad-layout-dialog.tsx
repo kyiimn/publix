@@ -1,6 +1,7 @@
 import * as React from 'react';
 import { type ColumnDef } from '@tanstack/react-table';
 import type { AdLayoutResponse } from '@paper-gen/dto';
+import { Lock } from 'lucide-react';
 import {
   Dialog,
   DialogContent,
@@ -151,6 +152,21 @@ const columns: ColumnDef<AdLayoutResponse>[] = [
       return (
         <span className={cn(!row.original.uid && 'text-muted-foreground')}>
           {value ?? '-'}
+        </span>
+      );
+    },
+  },
+  {
+    id: 'lockInfo',
+    header: '잠금',
+    meta: { className: 'w-24' },
+    cell: ({ row }) => {
+      const { isLock, lockUserName } = row.original;
+      if (!isLock || !row.original.uid) return '-';
+      return (
+        <span className="flex items-center gap-1 text-xs">
+          <Lock className="h-3 w-3 text-amber-500" />
+          {lockUserName ?? '잠김'}
         </span>
       );
     },
