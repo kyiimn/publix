@@ -419,7 +419,7 @@ export class PageLayoutService {
 
       const updated = await prisma.pageLayout.update({
         where: { uid },
-        data: { status: "EDIT", isLock: true, updatedUserUid: userUid },
+        data: { status: "EDIT", isLock: true, lockUserUid: userUid, updatedUserUid: userUid },
       });
 
       return {
@@ -446,7 +446,7 @@ export class PageLayoutService {
     if (!isPress) {
       await prisma.pageLayout.updateMany({
         where: { uid },
-        data: { isLock: true },
+        data: { isLock: true, lockUserUid: userUid },
       });
     }
 
@@ -483,9 +483,9 @@ export class PageLayoutService {
 
     await prisma.pageLayout.updateMany({
       where: { uid },
-      data: { isLock: false },
+      data: { isLock: false, lockUserUid: null },
     });
-    logger.log("PageLayout closed and unlocked", { uid });
+    logger.log("PageLayout closed and unlocked", { uid, userUid });
   };
 
   /**

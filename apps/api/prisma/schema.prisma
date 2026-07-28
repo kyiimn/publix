@@ -28,8 +28,10 @@ model UserInfo {
   imagesCreated        Image[]        @relation("image_created_user")
   imagesUpdated        Image[]        @relation("image_updated_user")
   imagesLocked         Image[]        @relation("image_lock_user")
+  pageLayoutsLocked    PageLayout[]   @relation("page_layout_lock_user")
   pageLayoutsCreated   PageLayout[]   @relation("page_layout_created_user")
   pageLayoutsUpdated   PageLayout[]   @relation("page_layout_updated_user")
+  pageLayoutAdsLocked  PageLayoutAd[] @relation("page_layout_ad_lock_user")
   pageLayoutAdsCreated PageLayoutAd[] @relation("page_layout_ad_created_user")
   pageLayoutAdsUpdated PageLayoutAd[] @relation("page_layout_ad_updated_user")
   pagePatternsCreated  PagePattern[]  @relation("page_pattern_created_user")
@@ -478,6 +480,7 @@ model PageLayout {
   editionUid     String     @map("edition_uid")
   status         PageStatus @default(EDIT)
   isLock         Boolean    @default(false) @map("is_lock")
+  lockUserUid    String?    @map("lock_user_uid")
   createdUserUid String?    @map("created_user_uid")
   createdAt      DateTime   @default(now()) @map("created_at")
   updatedUserUid String?    @map("updated_user_uid")
@@ -485,6 +488,7 @@ model PageLayout {
 
   plan        DailyPlan   @relation(fields: [planUid], references: [uid])
   edition     EditionInfo @relation(fields: [editionUid], references: [uid])
+  lockUser    UserInfo?   @relation("page_layout_lock_user", fields: [lockUserUid], references: [uid], onDelete: SetNull)
   createdUser UserInfo?   @relation("page_layout_created_user", fields: [createdUserUid], references: [uid], onDelete: SetNull)
   updatedUser UserInfo?   @relation("page_layout_updated_user", fields: [updatedUserUid], references: [uid], onDelete: SetNull)
 
@@ -517,6 +521,7 @@ model PageLayoutAd {
   adRegionUid    String     @map("ad_region_uid")
   status         PageStatus @default(EDIT)
   isLock         Boolean    @default(false) @map("is_lock")
+  lockUserUid    String?    @map("lock_user_uid")
   createdUserUid String?    @map("created_user_uid")
   createdAt      DateTime   @default(now()) @map("created_at")
   updatedUserUid String?    @map("updated_user_uid")
@@ -526,6 +531,7 @@ model PageLayoutAd {
   edition     EditionInfo  @relation(fields: [editionUid], references: [uid])
   ad          Ad?          @relation(fields: [adUid], references: [uid])
   adRegion    AdRegionInfo @relation(fields: [adRegionUid], references: [uid])
+  lockUser    UserInfo?    @relation("page_layout_ad_lock_user", fields: [lockUserUid], references: [uid], onDelete: SetNull)
   createdUser UserInfo?    @relation("page_layout_ad_created_user", fields: [createdUserUid], references: [uid], onDelete: SetNull)
   updatedUser UserInfo?    @relation("page_layout_ad_updated_user", fields: [updatedUserUid], references: [uid], onDelete: SetNull)
 
