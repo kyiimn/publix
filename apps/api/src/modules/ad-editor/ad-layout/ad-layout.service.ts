@@ -596,7 +596,7 @@ export class AdLayoutService {
 
     const updated = await prisma.pageLayoutAd.update({
       where: { uid },
-      data: { status: "EDIT", updatedUserUid: userUid },
+      data: { status: "EDIT", isLock: true, lockUserUid: userUid, updatedUserUid: userUid },
     });
 
     const pubDate = parsePubDateToDate(entity.plan.publish.pubDate);
@@ -703,6 +703,7 @@ export class AdLayoutService {
         uid: true,
         status: true,
         isLock: true,
+        lockUserUid: true,
         plan: {
           select: {
             publish: { select: { pubDate: true, media: { select: { companyUid: true } } } },
@@ -715,8 +716,8 @@ export class AdLayoutService {
       throw new HttpError(404, "AdLayout not found", "NOT_FOUND");
     }
 
-    if (entity.isLock) {
-      throw new HttpError(409, "AdLayout is locked by another user", "AD_LAYOUT_LOCKED");
+    if (!entity.isLock || entity.lockUserUid !== userUid) {
+      throw new HttpError(409, "AdLayout is not locked by you", "AD_LAYOUT_NOT_LOCKED");
     }
 
     const pubDate = parsePubDateToDate(entity.plan.publish.pubDate);
@@ -728,6 +729,7 @@ export class AdLayoutService {
         ...(newStatus ? { status: newStatus } : {}),
         ...(adUid !== undefined ? { adUid } : {}),
         updatedUserUid: userUid,
+        ...(newStatus === "PRESS" ? { isLock: false, lockUserUid: null } : {}),
       },
     });
 
