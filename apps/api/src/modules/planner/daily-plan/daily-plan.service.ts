@@ -13,11 +13,17 @@ import {
   buildAdBox,
 } from "@/modules/editor/page-layout/layout-sync-helpers";
 import { InitialLayoutBuilder } from "@/modules/editor/page-layout/initial-layout-builder";
+import { createInitialPageLayout, createInitialPageLayoutsForPublish } from "@/modules/editor/page-layout/page-layout-creator";
 import type {
   CreateDailyPlanRequest,
   UpdateDailyPlanRequest,
   DailyPlanListQuery,
   DailyPlanResponse,
+  PublishResponse,
+  NextPubDateQuery,
+  NextPubDateResponse,
+  GenerateDailyRequest,
+  GenerateDailyResponse,
 } from "@paper-gen/dto";
 
 const logger = createLogger("DailyPlanService");
@@ -81,12 +87,20 @@ const formatDailyPlan = (dp: DailyPlanWithRelations): DailyPlanResponse => {
 
 export class DailyPlanService {
   getAll = async (companyUid: string, query: DailyPlanListQuery) => {
-    const { mediaUid, publishUid } = query;
+    const { mediaUid, pubDate } = query;
+
+    const publish = await prisma.publish.findFirst({
+      where: { mediaUid, pubDate, media: { companyUid } },
+      select: { uid: true },
+    });
+    if (!publish) {
+      return { items: [], total: 0 };
+    }
 
     const where = {
       media: { companyUid },
-      ...(mediaUid !== undefined && { mediaUid }),
-      publishUid,
+      mediaUid,
+      publishUid: publish.uid,
     };
 
     const items = await prisma.dailyPlan.findMany({
@@ -111,7 +125,7 @@ export class DailyPlanService {
     return formatDailyPlan(entity);
   };
 
-  create = async (_companyUid: string, dto: CreateDailyPlanRequest) => {
+  create = async (companyUid: string, dto: CreateDailyPlanRequest) => {
     const data = {
       mediaUid: dto.mediaUid,
       publishUid: dto.publishUid,
@@ -130,6 +144,9 @@ export class DailyPlanService {
     try {
       const entity = await prisma.dailyPlan.create({ data, include: DAILY_PLAN_INCLUDE });
       logger.log("DailyPlan created", { uid: entity.uid });
+
+      await createInitialPageLayout(companyUid, entity.uid, dto.mediaUid, entity.publish.pubDate);
+
       return formatDailyPlan(entity);
     } catch (error) {
       return throwPrismaAsHttpError(error, { pageName: "pageName" });
@@ -599,5 +616,176 @@ export class DailyPlanService {
       layoutCount: layouts.length,
       adLayoutCount: adLayouts.length,
     });
+  };
+
+  /**
+   * mediaUid + pubDate로 단일 Publish를 조회한다.
+   *
+   * @param companyUid - 회사 범위
+   * @param query - { mediaUid, pubDate }
+   * @returns PublishResponse 또는 null
+   * @throws HttpError 404 if Publish가 없거나 회사 범위 밖
+   */
+  getPublishByDate = async (companyUid: string, query: { mediaUid: string; pubDate: string }): Promise<PublishResponse | null> => {
+    const publish = await prisma.publish.findFirst({
+      where: { mediaUid: query.mediaUid, pubDate: query.pubDate, media: { companyUid } },
+      select: { uid: true, mediaUid: true, pubDate: true, pressNum: true },
+    });
+    return publish;
+  };
+
+  /**
+   * 매체의 다음 게재일과 제호 번호를 계산한다.
+   *
+   * 1. 해당 매체의 최신 Publish를 pubDate 내림차순으로 조회
+   * 2. 최신 pubDate 다음 날부터(또는 오늘부터) 순회하며
+   *    MediaInfo.publishDays에 포함되고 Holiday가 아닌 첫째 날을 선택
+   * 3. pressNum = 최신 pressNum + 1 (또는 MediaInfo.pressNum + 1)
+   *
+   * @param companyUid - 회사 범위
+   * @param query - { mediaUid }
+   * @returns { pubDate: "YYYYMMDD", pressNum }
+   * @throws HttpError 404 if MediaInfo가 없거나 회사 범위 밖
+   * @throws HttpError 422 if 예정된 게재일이 없음
+   * @example
+   * getNextPubDate(companyUid, { mediaUid: "..." })
+   * // { pubDate: "20260727", pressNum: 2 }
+   */
+  getNextPubDate = async (companyUid: string, query: NextPubDateQuery): Promise<NextPubDateResponse> => {
+    const { mediaUid } = query;
+
+    const media = await prisma.mediaInfo.findUnique({
+      where: { uid: mediaUid },
+      include: { company: { select: { uid: true } } },
+    });
+    if (!media || media.company.uid !== companyUid) {
+      throw new HttpError(404, "MediaInfo not found", "NOT_FOUND");
+    }
+
+    const publishDaysRaw = media.publishDays ?? "0,1,2,3,4,5,6";
+    const publishDaySet = new Set<number>(publishDaysRaw.split(",").map((d) => Number(d)).filter((n) => !Number.isNaN(n)));
+
+    const holidays = await prisma.holiday.findMany({
+      where: { mediaUid },
+      select: { year: true, month: true, day: true },
+    });
+    const holidaySet = new Set<string>(holidays.map((h) => `${h.year}-${String(h.month).padStart(2, "0")}-${String(h.day).padStart(2, "0")}`));
+
+    const latest = await prisma.publish.findFirst({
+      where: { mediaUid },
+      orderBy: { pubDate: "desc" },
+    });
+
+    const today = new Date();
+    const todayStr = `${today.getFullYear()}${String(today.getMonth() + 1).padStart(2, "0")}${String(today.getDate()).padStart(2, "0")}`;
+
+    let startStr: string;
+    if (latest) {
+      startStr = latest.pubDate >= todayStr ? latest.pubDate : todayStr;
+    } else {
+      const yesterday = new Date(today);
+      yesterday.setDate(yesterday.getDate() - 1);
+      startStr = `${yesterday.getFullYear()}${String(yesterday.getMonth() + 1).padStart(2, "0")}${String(yesterday.getDate()).padStart(2, "0")}`;
+    }
+
+    const [y, m, d] = [Number(startStr.slice(0, 4)), Number(startStr.slice(4, 6)) - 1, Number(startStr.slice(6, 8))];
+    const cursor = new Date(y, m, d);
+
+    cursor.setDate(cursor.getDate() + 1);
+    let nextPubDate = "";
+    for (let i = 0; i < 366 * 2; i++) {
+      const weekday = cursor.getDay();
+      const dateKey = `${cursor.getFullYear()}-${String(cursor.getMonth() + 1).padStart(2, "0")}-${String(cursor.getDate()).padStart(2, "0")}`;
+      if (publishDaySet.has(weekday) && !holidaySet.has(dateKey)) {
+        nextPubDate = `${cursor.getFullYear()}${String(cursor.getMonth() + 1).padStart(2, "0")}${String(cursor.getDate()).padStart(2, "0")}`;
+        break;
+      }
+      cursor.setDate(cursor.getDate() + 1);
+    }
+
+    if (!nextPubDate) {
+      throw new HttpError(422, "예정된 게재일이 없습니다. 매체의 게재요일 또는 휴일 설정을 확인하세요.", "NO_PUBLISH_DATE");
+    }
+
+    const basePressNum = latest ? latest.pressNum : media.pressNum;
+    const nextPressNum = basePressNum + 1;
+
+    return { pubDate: nextPubDate, pressNum: nextPressNum };
+  };
+
+  /**
+   * 주간계획에서 일일계획을 생성한다 (단일 트랜잭션 + PageLayout 생성).
+   *
+   * 트랜잭션 내부에서 Publish 생성 → MediaInfo.pressNum 갱신 → WeekPlan을
+   * DailyPlan으로 복사한 뒤, 커밋 후 각 DailyPlan마다 기본 PageLayout(EDIT) +
+   * 지면데이터 파일을 생성한다.
+   *
+   * @param companyUid - 회사 범위
+   * @param dto - { mediaUid, pubDate, pressNum }
+   * @returns { publish, copiedCount }
+   * @throws HttpError 404 if MediaInfo가 없거나 회사 범위 밖
+   * @example
+   * generateDaily(companyUid, { mediaUid: "...", pubDate: "20260727", pressNum: 2 })
+   * // { publish: { uid, mediaUid, pubDate: "20260727", pressNum: 2 }, copiedCount: 5 }
+   */
+  generateDaily = async (companyUid: string, dto: GenerateDailyRequest): Promise<GenerateDailyResponse> => {
+    const { mediaUid, pubDate, pressNum } = dto;
+
+    const media = await prisma.mediaInfo.findUnique({
+      where: { uid: mediaUid },
+      include: { company: { select: { uid: true } } },
+    });
+    if (!media || media.company.uid !== companyUid) {
+      throw new HttpError(404, "MediaInfo not found", "NOT_FOUND");
+    }
+
+    const [y, m, d] = [Number(pubDate.slice(0, 4)), Number(pubDate.slice(4, 6)) - 1, Number(pubDate.slice(6, 8))];
+    const weekday = new Date(y, m, d).getDay();
+
+    try {
+      const result = await prisma.$transaction(async (tx) => {
+        const publish = await tx.publish.create({
+          data: { mediaUid, pubDate, pressNum },
+        });
+
+        await tx.mediaInfo.update({
+          where: { uid: mediaUid },
+          data: { pressNum },
+        });
+
+        const weekPlans = await tx.weekPlan.findMany({
+          where: { mediaUid, day: weekday },
+        });
+
+        const dailyPlanData = weekPlans.map((wp) => ({
+          mediaUid: wp.mediaUid,
+          publishUid: publish.uid,
+          sectionUid: wp.sectionUid,
+          regionUid: wp.regionUid,
+          pageStructUid: wp.pageStructUid,
+          pageName: wp.pageName,
+          page: wp.page,
+          sectionPage: wp.sectionPage,
+          colorType: wp.colorType,
+          ...(wp.adInfoUid !== null && { adInfoUid: wp.adInfoUid }),
+          ...(wp.workerUserUid !== null && { workerUserUid: wp.workerUserUid }),
+          ...(wp.pageHeaderUid !== null && { pageHeaderUid: wp.pageHeaderUid }),
+          ...(wp.pageTemplateUid !== null && { pageTemplateUid: wp.pageTemplateUid }),
+        }));
+
+        if (dailyPlanData.length > 0) {
+          await tx.dailyPlan.createMany({ data: dailyPlanData, skipDuplicates: true });
+        }
+
+        return { publish, copiedCount: dailyPlanData.length };
+      });
+
+      await createInitialPageLayoutsForPublish(companyUid, result.publish.uid, mediaUid, pubDate);
+
+      logger.log("Daily plan generated", { publishUid: result.publish.uid, copiedCount: result.copiedCount });
+      return result;
+    } catch (error) {
+      return throwPrismaAsHttpError(error);
+    }
   };
 }
