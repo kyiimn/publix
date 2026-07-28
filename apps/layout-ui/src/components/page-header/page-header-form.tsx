@@ -447,6 +447,7 @@ export function PageHeaderForm({
                 <div className="flex gap-2"><code className="font-mono text-foreground">$SEC$</code><span>섹션</span></div>
                 <div className="flex gap-2"><code className="font-mono text-foreground">$SECPG$</code><span>섹션면</span></div>
                 <div className="flex gap-2"><code className="font-mono text-foreground">$EDT$</code><span>판</span></div>
+                <div className="flex gap-2"><code className="font-mono text-foreground">$TITLE$</code><span>면명</span></div>
                 <div className="flex gap-2"><code className="font-mono text-foreground">$PNUM$</code><span>제호</span></div>
                 <div className="flex gap-2"><code className="font-mono text-foreground">$PYY$</code><span>게재년</span></div>
                 <div className="flex gap-2"><code className="font-mono text-foreground">$PMM$</code><span>게재월</span></div>
