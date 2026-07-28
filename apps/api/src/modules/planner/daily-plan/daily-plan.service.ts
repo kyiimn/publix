@@ -515,9 +515,89 @@ export class DailyPlanService {
     };
   };
 
+  /**
+   * 일일계획을 삭제한다.
+   *
+   * 강판(PRESS)되었거나 편집 중(isLock)인 지면(PageLayout)이나 광고지면(PageLayoutAd)이
+   * 하나라도 있으면 삭제를 차단한다. 그 외의 모든 관련 데이터(지면·광고지면 행과
+   * storage 파일)를 함께 삭제한다.
+   *
+   * @param companyUid - 회사 범위
+   * @param uid - DailyPlan uid
+   * @throws HttpError 404 if DailyPlan not found or outside company scope
+   * @throws HttpError 409 if any PageLayout or PageLayoutAd is pressed or locked
+   */
   delete = async (companyUid: string, uid: string): Promise<void> => {
-    await this.getByUid(companyUid, uid);
+    const entity = await prisma.dailyPlan.findUnique({
+      where: { uid },
+      select: {
+        uid: true,
+        publish: { select: { pubDate: true } },
+        media: { select: { companyUid: true } },
+      },
+    });
+
+    if (!entity || entity.media.companyUid !== companyUid) {
+      throw new HttpError(404, "DailyPlan not found", "NOT_FOUND");
+    }
+
+    // 강판(PRESS)되었거나 편집 중(isLock)인 지면/광고지면이 있으면 삭제 불가
+    const [pressedLayout, pressedAdLayout, lockedLayout, lockedAdLayout] = await Promise.all([
+      prisma.pageLayout.findFirst({ where: { planUid: uid, status: "PRESS" }, select: { uid: true } }),
+      prisma.pageLayoutAd.findFirst({ where: { planUid: uid, status: "PRESS" }, select: { uid: true } }),
+      prisma.pageLayout.findFirst({ where: { planUid: uid, isLock: true }, select: { uid: true } }),
+      prisma.pageLayoutAd.findFirst({ where: { planUid: uid, isLock: true }, select: { uid: true } }),
+    ]);
+    if (pressedLayout || pressedAdLayout) {
+      throw new HttpError(
+        409,
+        "이미 강판된 지면이 있어 일일계획을 삭제할 수 없습니다.",
+        "DAILY_PLAN_HAS_PRESSED_LAYOUT",
+      );
+    }
+    if (lockedLayout || lockedAdLayout) {
+      throw new HttpError(
+        409,
+        "편집 중인 지면이 있어 일일계획을 삭제할 수 없습니다.",
+        "DAILY_PLAN_HAS_LOCKED_LAYOUT",
+      );
+    }
+
+    const pubDate = parsePubDateToDate(entity.publish.pubDate);
+
+    // 관련 지면(PageLayout) 조회 및 storage 파일 삭제
+    const layouts = await prisma.pageLayout.findMany({
+      where: { planUid: uid },
+      select: { uid: true, version: true },
+    });
+    const layoutDir = buildStorageDir("layout", companyUid, pubDate);
+    await Promise.allSettled(
+      layouts.map((pl) =>
+        storage.delete(join(layoutDir, `${pl.uid}.${pl.version}.json`)),
+      ),
+    );
+
+    // 관련 광고지면(PageLayoutAd) 조회 및 storage 파일 삭제
+    const adLayouts = await prisma.pageLayoutAd.findMany({
+      where: { planUid: uid },
+      select: { uid: true },
+    });
+    const adLayoutDir = buildStorageDir("ad-layout", companyUid, pubDate);
+    await Promise.allSettled(
+      adLayouts.map((pla) =>
+        storage.delete(join(adLayoutDir, `${pla.uid}.json`)),
+      ),
+    );
+
+    // DB 삭제: 자식 레코드 먼저 삭제 후 부모 삭제
+    await prisma.pageLayoutAd.deleteMany({ where: { planUid: uid } });
+    await prisma.pageLayout.deleteMany({ where: { planUid: uid } });
     await prisma.dailyPlan.delete({ where: { uid } });
-    logger.log("DailyPlan deleted", { uid });
+
+    logger.log("DailyPlan deleted with related layouts", {
+      uid,
+      layoutCount: layouts.length,
+      adLayoutCount: adLayouts.length,
+    });
   };
 }
