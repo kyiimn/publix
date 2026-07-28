@@ -45,7 +45,7 @@ export class StorageController {
    *
    * Looks up the PageLayout record to obtain `version` and the Publish
    * `pubDate` (used for the date partition), verifies company scope via
-   * DailyPlan → Media, then reads
+   * PagePlan → Media, then reads
    * `layout/{companyUid}/{yyyy}/{MM}/{dd}/{uid}.{version}.json`.
    *
    * @param companyUid - Company scope from JWT
@@ -63,14 +63,13 @@ export class StorageController {
         version: true,
         plan: {
           select: {
-            media: { select: { companyUid: true } },
-            publish: { select: { pubDate: true } },
+            publish: { select: { pubDate: true, media: { select: { companyUid: true } } } },
           },
         },
       },
     });
 
-    if (!entity || entity.plan.media.companyUid !== companyUid) {
+    if (!entity || entity.plan.publish.media.companyUid !== companyUid) {
       throw new HttpError(404, "Layout not found", "NOT_FOUND");
     }
 
@@ -86,7 +85,7 @@ export class StorageController {
    * Resolve a date-partitioned ad-layout JSON file.
    *
    * Looks up the PageLayoutAd record to obtain the Publish pubDate
-   * (for date partition), verifies company scope via DailyPlan → Media,
+   * (for date partition), verifies company scope via PagePlan → Media,
    * then reads `ad-layout/{companyUid}/{yyyy}/{MM}/{dd}/{uid}.json`.
    *
    * @param companyUid - Company scope from JWT
@@ -103,14 +102,13 @@ export class StorageController {
       select: {
         plan: {
           select: {
-            media: { select: { companyUid: true } },
-            publish: { select: { pubDate: true } },
+            publish: { select: { pubDate: true, media: { select: { companyUid: true } } } },
           },
         },
       },
     });
 
-    if (!entity || entity.plan.media.companyUid !== companyUid) {
+    if (!entity || entity.plan.publish.media.companyUid !== companyUid) {
       throw new HttpError(404, "Ad layout not found", "NOT_FOUND");
     }
 
@@ -129,13 +127,13 @@ export class StorageController {
   ): Promise<{ buffer: Buffer; mimeType: string; fileName: string }> => {
     const entity = type === "image"
       ? await prisma.image.findUnique({
-          where: { uid },
-          select: { extension: true, createdAt: true, version: true, media: { select: { companyUid: true } } },
-        })
+        where: { uid },
+        select: { extension: true, createdAt: true, version: true, media: { select: { companyUid: true } } },
+      })
       : await prisma.ad.findUnique({
-          where: { uid },
-          select: { extension: true, createdAt: true, version: true, media: { select: { companyUid: true } } },
-        });
+        where: { uid },
+        select: { extension: true, createdAt: true, version: true, media: { select: { companyUid: true } } },
+      });
 
     const label = type === "image" ? "Image" : "Ad";
     if (!entity || entity.media.companyUid !== companyUid) {

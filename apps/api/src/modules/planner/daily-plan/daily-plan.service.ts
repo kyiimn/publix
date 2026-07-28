@@ -15,10 +15,10 @@ import {
 import { InitialLayoutBuilder } from "@/modules/editor/page-layout/initial-layout-builder";
 import { createInitialPageLayout, createInitialPageLayoutsForPublish } from "@/modules/editor/page-layout/page-layout-creator";
 import type {
-  CreateDailyPlanRequest,
-  UpdateDailyPlanRequest,
-  DailyPlanListQuery,
-  DailyPlanResponse,
+  CreatePagePlanRequest,
+  UpdatePagePlanRequest,
+  PagePlanListQuery,
+  PagePlanResponse,
   PublishResponse,
   NextPubDateQuery,
   NextPubDateResponse,
@@ -26,11 +26,10 @@ import type {
   GenerateDailyResponse,
 } from "@paper-gen/dto";
 
-const logger = createLogger("DailyPlanService");
+const logger = createLogger("PagePlanService");
 
 const DAILY_PLAN_INCLUDE = {
-  publish: { select: { pubDate: true, pressNum: true } },
-  media: { select: { companyUid: true, name: true, company: { select: { name: true } } } },
+  publish: { select: { uid: true, pubDate: true, pressNum: true, media: { select: { uid: true, companyUid: true, name: true, company: { select: { name: true } } } } } },
   section: { select: { name: true } },
   region: { select: { name: true } },
   pageStruct: { select: { name: true } },
@@ -40,9 +39,8 @@ const DAILY_PLAN_INCLUDE = {
   pageTemplate: { select: { title: true } },
 } as const;
 
-type DailyPlanWithRelations = {
+type PagePlanWithRelations = {
   uid: string;
-  mediaUid: string;
   publishUid: string;
   sectionUid: string;
   regionUid: string;
@@ -55,8 +53,7 @@ type DailyPlanWithRelations = {
   workerUserUid: string | null;
   pageHeaderUid: string | null;
   pageTemplateUid: string | null;
-  publish: { pubDate: string; pressNum: number };
-  media: { companyUid: string; name: string; company: { name: string } };
+  publish: { uid: string; pubDate: string; pressNum: number; media: { uid: string; companyUid: string; name: string; company: { name: string } } };
   section: { name: string };
   region: { name: string };
   pageStruct: { name: string };
@@ -66,13 +63,14 @@ type DailyPlanWithRelations = {
   pageTemplate: { title: string } | null;
 };
 
-const formatDailyPlan = (dp: DailyPlanWithRelations): DailyPlanResponse => {
-  const { publish, media, section, region, pageStruct, workerUser, adInfo, pageHeader, pageTemplate, ...rest } = dp;
+const formatPagePlan = (dp: PagePlanWithRelations): PagePlanResponse => {
+  const { publish, section, region, pageStruct, workerUser, adInfo, pageHeader, pageTemplate, ...rest } = dp;
   return {
     ...rest,
-    companyUid: media.companyUid,
-    companyName: media.company.name,
-    mediaName: media.name,
+    mediaUid: publish.media.uid,
+    companyUid: publish.media.companyUid,
+    companyName: publish.media.company.name,
+    mediaName: publish.media.name,
     pubDate: publish.pubDate,
     pressNum: publish.pressNum,
     sectionName: section.name,
@@ -85,8 +83,8 @@ const formatDailyPlan = (dp: DailyPlanWithRelations): DailyPlanResponse => {
   };
 };
 
-export class DailyPlanService {
-  getAll = async (companyUid: string, query: DailyPlanListQuery) => {
+export class PagePlanService {
+  getAll = async (companyUid: string, query: PagePlanListQuery) => {
     const { mediaUid, pubDate } = query;
 
     const publish = await prisma.publish.findFirst({
@@ -98,34 +96,33 @@ export class DailyPlanService {
     }
 
     const where = {
-      media: { companyUid },
-      mediaUid,
       publishUid: publish.uid,
+      publish: { media: { companyUid } },
     };
 
-    const items = await prisma.dailyPlan.findMany({
+    const items = await prisma.pagePlan.findMany({
       where,
       orderBy: [{ page: "asc" }, { region: { name: "asc" } }],
       include: DAILY_PLAN_INCLUDE,
     });
 
-    const total = await prisma.dailyPlan.count({ where });
+    const total = await prisma.pagePlan.count({ where });
 
     return {
-      items: items.map(formatDailyPlan),
+      items: items.map(formatPagePlan),
       total,
     };
   };
 
   getByUid = async (companyUid: string, uid: string) => {
-    const entity = await prisma.dailyPlan.findUnique({ where: { uid }, include: DAILY_PLAN_INCLUDE });
-    if (!entity || entity.media.companyUid !== companyUid) {
-      throw new HttpError(404, "DailyPlan not found", "NOT_FOUND");
+    const entity = await prisma.pagePlan.findUnique({ where: { uid }, include: DAILY_PLAN_INCLUDE });
+    if (!entity || entity.publish.media.companyUid !== companyUid) {
+      throw new HttpError(404, "PagePlan not found", "NOT_FOUND");
     }
-    return formatDailyPlan(entity);
+    return formatPagePlan(entity);
   };
 
-  create = async (companyUid: string, dto: CreateDailyPlanRequest) => {
+  create = async (companyUid: string, dto: CreatePagePlanRequest) => {
     const publish = await prisma.publish.findFirst({
       where: { mediaUid: dto.mediaUid, pubDate: dto.pubDate, media: { companyUid } },
       select: { uid: true },
@@ -135,7 +132,6 @@ export class DailyPlanService {
     }
 
     const data = {
-      mediaUid: dto.mediaUid,
       publishUid: publish.uid,
       sectionUid: dto.sectionUid,
       regionUid: dto.regionUid,
@@ -150,26 +146,26 @@ export class DailyPlanService {
       ...(dto.pageTemplateUid !== undefined && { pageTemplateUid: dto.pageTemplateUid }),
     };
     try {
-      const entity = await prisma.dailyPlan.create({ data, include: DAILY_PLAN_INCLUDE });
-      logger.log("DailyPlan created", { uid: entity.uid });
+      const entity = await prisma.pagePlan.create({ data, include: DAILY_PLAN_INCLUDE });
+      logger.log("PagePlan created", { uid: entity.uid });
 
       await createInitialPageLayout(companyUid, entity.uid, dto.mediaUid, dto.pubDate);
 
-      return formatDailyPlan(entity);
+      return formatPagePlan(entity);
     } catch (error) {
       return throwPrismaAsHttpError(error, { pageName: "pageName" });
     }
   };
 
-  update = async (companyUid: string, uid: string, dto: UpdateDailyPlanRequest) => {
+  update = async (companyUid: string, uid: string, dto: UpdatePagePlanRequest) => {
     const existing = await this.getByUid(companyUid, uid);
 
     // 강판(PRESS)되었거나 잠금(isLock) 상태인 지면/광고지면이 하나라도 있으면
     // 일일계획 수정을 차단한다. 면머리/템플릿/광고규격은 레이아웃 파일 생성의 핵심 입력이므로
-    // 강판 이후의 변경은 지면 데이터파일과 DailyPlan을 불일치시키고,
+    // 강판 이후의 변경은 지면 데이터파일과 PagePlan을 불일치시키고,
     // 잠금 상태에서의 변경은 편집 중인 사용자의 작업 내용과 충돌한다.
     // 레이아웃 파일과 무관한 pageName/colorType/workerUserUid 등의 필드 역시
-    // 동일한 DailyPlan 행에 묶여 있으므로 일관성을 위해 update 자체를 거부한다.
+    // 동일한 PagePlan 행에 묶여 있으므로 일관성을 위해 update 자체를 거부한다.
     const [pressedLayout, pressedAdLayout, lockedLayout, lockedAdLayout] = await Promise.all([
       prisma.pageLayout.findFirst({ where: { planUid: uid, status: "PRESS" }, select: { uid: true } }),
       prisma.pageLayoutAd.findFirst({ where: { planUid: uid, status: "PRESS" }, select: { uid: true } }),
@@ -217,7 +213,7 @@ export class DailyPlanService {
       data.adInfoUid !== undefined && (data.adInfoUid as string | null) !== existing.adInfoUid;
 
     try {
-      const entity = await prisma.dailyPlan.update({ where: { uid }, data, include: DAILY_PLAN_INCLUDE });
+      const entity = await prisma.pagePlan.update({ where: { uid }, data, include: DAILY_PLAN_INCLUDE });
 
       if (headerChanged || adInfoChanged) {
         await this._syncLayoutFiles(companyUid, uid, entity, {
@@ -229,15 +225,15 @@ export class DailyPlanService {
         });
       }
 
-      logger.log("DailyPlan updated", { uid, headerChanged, adInfoChanged });
-      return formatDailyPlan(entity);
+      logger.log("PagePlan updated", { uid, headerChanged, adInfoChanged });
+      return formatPagePlan(entity);
     } catch (error) {
       return throwPrismaAsHttpError(error);
     }
   };
 
   /**
-   * 이미 생성된 PageLayout 지면데이터 파일들을 DailyPlan 변경에 맞춰 갱신한다.
+   * 이미 생성된 PageLayout 지면데이터 파일들을 PagePlan 변경에 맞춰 갱신한다.
    *
    * headerChanged: 모든 PageLayout 파일에서 role="header" 박스를 제거하고,
    * nextHeader(또는 nextTemplate이 가리키는 PageHeader)에서 추출한 새 헤더 박스에
@@ -245,13 +241,13 @@ export class DailyPlanService {
    *
    * adInfoChanged: 모든 PageLayout 파일에서 role="ad" 박스를 제거한다.
    * nextAdInfoUid가 null이 아니면 새 광고 박스를 삽입하고, null이면 제거만 한다.
-   * 그리고 이 DailyPlan에 연결된 모든 PageLayoutAd 행과 ad-layout 파일을 삭제한다.
+   * 그리고 이 PagePlan에 연결된 모든 PageLayoutAd 행과 ad-layout 파일을 삭제한다.
    *
    * 갱신된 PageLayout은 version을 1 증가시켜 새 버전 파일로 저장한다.
    *
    * @param companyUid - 회사 범위
-   * @param planUid - DailyPlan uid
-   * @param plan - 갱신된 DailyPlan 엔티티
+   * @param planUid - PagePlan uid
+   * @param plan - 갱신된 PagePlan 엔티티
    * @param changes - 동기화 옵션 (headerChanged, adInfoChanged, nextHeader, nextTemplate, nextAdInfoUid)
    * @returns 없음
    * @throws HttpError 500 if 면머리/템플릿 파일 읽기에 실패한 경우
@@ -259,7 +255,7 @@ export class DailyPlanService {
   private _syncLayoutFiles = async (
     companyUid: string,
     planUid: string,
-    plan: DailyPlanWithRelations,
+    plan: PagePlanWithRelations,
     changes: {
       headerChanged: boolean;
       adInfoChanged: boolean;
@@ -337,7 +333,7 @@ export class DailyPlanService {
         where: { uid: layout.uid },
         data: { version: nextVersion },
       });
-      logger.log("PageLayout synced after DailyPlan update", {
+      logger.log("PageLayout synced after PagePlan update", {
         planUid,
         layoutUid: layout.uid,
         prevVersion: layout.version,
@@ -349,7 +345,7 @@ export class DailyPlanService {
 
     // adInfoUid 변경 시 기존 PageLayoutAd의 (editionUid, adRegionUid) 세트를 보존하면서
     // 행과 ad-layout 파일을 삭제한 뒤, 동일 세트로 재생성한다.
-    // 재생성 시 InitialLayoutBuilder (ad mode)가 업데이트된 DailyPlan을 읽으므로
+    // 재생성 시 InitialLayoutBuilder (ad mode)가 업데이트된 PagePlan을 읽으므로
     // 새 adInfoUid가 반영된 초기 ad-layout 파일이 만들어진다.
     if (changes.adInfoChanged) {
       await this._recreateAdLayouts(companyUid, planUid, pubDate);
@@ -368,7 +364,7 @@ export class DailyPlanService {
    * 이는 기존 createBatch/syncBatch의 동작과 일관된다.
    *
    * @param companyUid - 회사 범위
-   * @param planUid - DailyPlan uid
+   * @param planUid - PagePlan uid
    * @param pubDate - 게재일 Date (storage 경로 분할용)
    * @returns 없음
    * @throws HttpError 500 if InitialLayoutBuilder (ad mode)가 헤더 소스 누락 등으로 실패한 경우
@@ -515,14 +511,14 @@ export class DailyPlanService {
   /**
    * 헤더 텍스트 치환에 사용할 플레이스홀더 맵을 구성한다.
    *
-   * DailyPlan의 page/sectionPage/section.name, Publish의 pubDate/pressNum,
+   * PagePlan의 page/sectionPage/section.name, Publish의 pubDate/pressNum,
    * EditionInfo의 name이 필요하다. 헤더는 모든 PageLayout(판)에 공통 적용되지만
    * $EDT$ 치환값은 판마다 다르므로, 헤더 교체 시점에는 첫 번째 판의 이름을 사용한다.
    *
-   * @param plan - DailyPlan 엔티티
+   * @param plan - PagePlan 엔티티
    * @returns 플레이스홀더 → 값 매핑
    */
-  private _buildReplacements = async (plan: DailyPlanWithRelations): Promise<Record<string, string>> => {
+  private _buildReplacements = async (plan: PagePlanWithRelations): Promise<Record<string, string>> => {
     const firstEdition = await prisma.pageLayout.findFirst({
       where: { planUid: plan.uid },
       select: { edition: { select: { name: true } } },
@@ -548,22 +544,21 @@ export class DailyPlanService {
    * storage 파일)를 함께 삭제한다.
    *
    * @param companyUid - 회사 범위
-   * @param uid - DailyPlan uid
-   * @throws HttpError 404 if DailyPlan not found or outside company scope
+   * @param uid - PagePlan uid
+   * @throws HttpError 404 if PagePlan not found or outside company scope
    * @throws HttpError 409 if any PageLayout or PageLayoutAd is pressed or locked
    */
   delete = async (companyUid: string, uid: string): Promise<void> => {
-    const entity = await prisma.dailyPlan.findUnique({
+    const entity = await prisma.pagePlan.findUnique({
       where: { uid },
       select: {
         uid: true,
-        publish: { select: { pubDate: true } },
-        media: { select: { companyUid: true } },
+        publish: { select: { pubDate: true, media: { select: { companyUid: true } } } },
       },
     });
 
-    if (!entity || entity.media.companyUid !== companyUid) {
-      throw new HttpError(404, "DailyPlan not found", "NOT_FOUND");
+    if (!entity || entity.publish.media.companyUid !== companyUid) {
+      throw new HttpError(404, "PagePlan not found", "NOT_FOUND");
     }
 
     // 강판(PRESS)되었거나 편집 중(isLock)인 지면/광고지면이 있으면 삭제 불가
@@ -617,9 +612,9 @@ export class DailyPlanService {
     // DB 삭제: 자식 레코드 먼저 삭제 후 부모 삭제
     await prisma.pageLayoutAd.deleteMany({ where: { planUid: uid } });
     await prisma.pageLayout.deleteMany({ where: { planUid: uid } });
-    await prisma.dailyPlan.delete({ where: { uid } });
+    await prisma.pagePlan.delete({ where: { uid } });
 
-    logger.log("DailyPlan deleted with related layouts", {
+    logger.log("PagePlan deleted with related layouts", {
       uid,
       layoutCount: layouts.length,
       adLayoutCount: adLayouts.length,
@@ -725,7 +720,7 @@ export class DailyPlanService {
    * 주간계획에서 일일계획을 생성한다 (단일 트랜잭션 + PageLayout 생성).
    *
    * 트랜잭션 내부에서 Publish 생성 → MediaInfo.pressNum 갱신 → WeekPlan을
-   * DailyPlan으로 복사한 뒤, 커밋 후 각 DailyPlan마다 기본 PageLayout(EDIT) +
+   * PagePlan으로 복사한 뒤, 커밋 후 각 PagePlan마다 기본 PageLayout(EDIT) +
    * 지면데이터 파일을 생성한다.
    *
    * @param companyUid - 회사 범위
@@ -765,8 +760,7 @@ export class DailyPlanService {
           where: { mediaUid, day: weekday },
         });
 
-        const dailyPlanData = weekPlans.map((wp) => ({
-          mediaUid: wp.mediaUid,
+        const pagePlanData = weekPlans.map((wp) => ({
           publishUid: publish.uid,
           sectionUid: wp.sectionUid,
           regionUid: wp.regionUid,
@@ -781,11 +775,11 @@ export class DailyPlanService {
           ...(wp.pageTemplateUid !== null && { pageTemplateUid: wp.pageTemplateUid }),
         }));
 
-        if (dailyPlanData.length > 0) {
-          await tx.dailyPlan.createMany({ data: dailyPlanData, skipDuplicates: true });
+        if (pagePlanData.length > 0) {
+          await tx.pagePlan.createMany({ data: pagePlanData, skipDuplicates: true });
         }
 
-        return { publish, copiedCount: dailyPlanData.length };
+        return { publish, copiedCount: pagePlanData.length };
       });
 
       await createInitialPageLayoutsForPublish(companyUid, result.publish.uid, mediaUid, pubDate);

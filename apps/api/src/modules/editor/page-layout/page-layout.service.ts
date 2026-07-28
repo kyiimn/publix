@@ -24,7 +24,7 @@ const DAILY_PLAN_INCLUDE = {
       section: { select: { name: true } },
       region: { select: { name: true } },
       workerUser: { select: { name: true } },
-      media: { select: { name: true } },
+      publish: { select: { media: { select: { name: true, companyUid: true, company: { select: { name: true } } } } } },
       adInfo: { select: { name: true } },
     },
   },
@@ -50,7 +50,7 @@ type PageLayoutWithRelations = {
     section: { name: string };
     region: { name: string };
     workerUser: { name: string } | null;
-    media: { name: string };
+    publish: { media: { name: string; companyUid: string; company: { name: string } } };
     adInfo: { name: string } | null;
   };
 };
@@ -60,7 +60,7 @@ const formatPageLayout = (pl: PageLayoutWithRelations): PageLayoutResponse => {
   return {
     ...rest,
     updatedAt: updatedAt ? updatedAt.toISOString() : null,
-    mediaName: plan.media.name,
+    mediaName: plan.publish.media.name,
     page: plan.page,
     pageName: plan.pageName,
     sectionName: plan.section.name,
@@ -81,7 +81,7 @@ export class PageLayoutService {
   /**
    * List page layouts for a given media and date.
    *
-   * Cross-joins DailyPlan × EditionInfo. For each pair, returns the
+   * Cross-joins PagePlan × EditionInfo. For each pair, returns the
    * existing PageLayout row if present, or a synthetic INIT item
    * (uid="", version=0, updatedAt=null) if no PageLayout exists yet.
    * No rows are created in the database.
@@ -102,14 +102,14 @@ export class PageLayoutService {
       throw new HttpError(404, "해당 매체·게재일의 출판 정보가 없습니다. 일일 계획을 먼저 생성해주세요.", "PUBLISH_NOT_FOUND");
     }
 
-    const dailyPlans = await prisma.dailyPlan.findMany({
-      where: { publishUid: publish.uid, media: { companyUid } },
+    const pagePlans = await prisma.pagePlan.findMany({
+      where: { publishUid: publish.uid, publish: { media: { companyUid } } },
       orderBy: [{ page: "asc" }, { regionUid: "asc" }],
       include: {
         section: { select: { name: true } },
         region: { select: { name: true } },
         workerUser: { select: { name: true } },
-        media: { select: { name: true } },
+        publish: { select: { media: { select: { name: true, companyUid: true, company: { select: { name: true } } } } } },
         adInfo: { select: { name: true } },
       },
     });
@@ -119,11 +119,11 @@ export class PageLayoutService {
       orderBy: [{ sort: "asc" }],
     });
 
-    if (dailyPlans.length === 0 || editions.length === 0) {
+    if (pagePlans.length === 0 || editions.length === 0) {
       return { items: [], total: 0 };
     }
 
-    const planUids = dailyPlans.map((dp) => dp.uid);
+    const planUids = pagePlans.map((dp) => dp.uid);
     const existingLayouts = await prisma.pageLayout.findMany({
       where: { planUid: { in: planUids } },
       include: DAILY_PLAN_INCLUDE,
@@ -135,7 +135,7 @@ export class PageLayoutService {
     }
 
     const items: PageLayoutResponse[] = [];
-    for (const dp of dailyPlans) {
+    for (const dp of pagePlans) {
       for (const ed of editions) {
         const key = `${dp.uid}_${ed.uid}`;
         const layout = layoutMap.get(key);
@@ -162,7 +162,7 @@ export class PageLayoutService {
               section: { name: dp.section.name },
               region: { name: dp.region.name },
               workerUser: dp.workerUser ? { name: dp.workerUser.name } : null,
-              media: { name: dp.media.name },
+              publish: { media: { name: dp.publish.media.name, companyUid: dp.publish.media.companyUid, company: { name: dp.publish.media.company.name } } },
               adInfo: dp.adInfo ? { name: dp.adInfo.name } : null,
             },
           }));
@@ -193,12 +193,12 @@ export class PageLayoutService {
       throw new HttpError(404, "PageLayout not found", "NOT_FOUND");
     }
 
-    // Verify company scope through DailyPlan → Media relation.
-    const plan = await prisma.dailyPlan.findUnique({
+    // Verify company scope through PagePlan → Media relation.
+    const plan = await prisma.pagePlan.findUnique({
       where: { uid: entity.planUid },
-      select: { media: { select: { companyUid: true } } },
+      select: { publish: { select: { media: { select: { companyUid: true } } } } },
     });
-    if (!plan || plan.media.companyUid !== companyUid) {
+    if (!plan || plan.publish.media.companyUid !== companyUid) {
       throw new HttpError(404, "PageLayout not found", "NOT_FOUND");
     }
 
@@ -206,34 +206,33 @@ export class PageLayoutService {
   };
 
   /**
-   * 특정 DailyPlan + Edition 조합의 PageLayout을 EDIT 상태로 생성한다.
+   * 특정 PagePlan + Edition 조합의 PageLayout을 EDIT 상태로 생성한다.
    *
    * "지면 열기"에서 INIT 상태(아직 PageLayout 행이 없는) 판을 선택했을 때 호출된다.
    * `InitialLayoutBuilder`로 초기 지면 데이터를 빌드해 storage에 파일로 작성하고,
    * `status="EDIT"`인 PageLayout 행을 생성한다. PageLayoutAd는 별도 흐름에서 생성된다.
    *
    * @param companyUid - 회사 범위 (storage 경로 구성용)
-   * @param planUid - DailyPlan uid
+   * @param planUid - PagePlan uid
    * @param editionUid - EditionInfo uid
    * @returns 생성된 PageLayout (denormalised plan/edition 필드 포함)
-   * @throws HttpError 404 if DailyPlan이 없거나 회사 범위 밖
+   * @throws HttpError 404 if PagePlan이 없거나 회사 범위 밖
    * @throws HttpError 409 if 해당 plan+edition의 PageLayout이 이미 존재
-   * @throws HttpError 422 if DailyPlan에 pageHeaderUid도 pageTemplateUid도 없음 (InitialLayoutBuilder)
+   * @throws HttpError 422 if PagePlan에 pageHeaderUid도 pageTemplateUid도 없음 (InitialLayoutBuilder)
    * @throws HttpError 500 if 헤더/템플릿 storage 파일 읽기 실패 (InitialLayoutBuilder)
    * @example
    * const layout = await service.create(companyUid, planUid, editionUid);
    * // → { uid, version: 1, status: "EDIT", ... }
    */
   create = async (companyUid: string, planUid: string, editionUid: string): Promise<PageLayoutResponse> => {
-    const plan = await prisma.dailyPlan.findUnique({
+    const plan = await prisma.pagePlan.findUnique({
       where: { uid: planUid },
       select: {
-        media: { select: { companyUid: true } },
-        publish: { select: { pubDate: true } },
+        publish: { select: { pubDate: true, media: { select: { companyUid: true } } } },
       },
     });
-    if (!plan || plan.media.companyUid !== companyUid) {
-      throw new HttpError(404, "DailyPlan not found", "NOT_FOUND");
+    if (!plan || plan.publish.media.companyUid !== companyUid) {
+      throw new HttpError(404, "PagePlan not found", "NOT_FOUND");
     }
 
     const existing = await prisma.pageLayout.findUnique({
@@ -270,16 +269,16 @@ export class PageLayoutService {
   };
 
   /**
-   * 새 DailyPlan과 기본 PageLayout을 함께 생성한다 (에디터 "새 지면 만들기" 흐름).
+   * 새 PagePlan과 기본 PageLayout을 함께 생성한다 (에디터 "새 지면 만들기" 흐름).
    *
-   * DailyPlan 행을 생성한 뒤 `createInitialPageLayout`으로 기본 PageLayout(EDIT) +
+   * PagePlan 행을 생성한 뒤 `createInitialPageLayout`으로 기본 PageLayout(EDIT) +
    * 지면데이터 파일을 생성한다. PageLayoutAd는 광고지역 설정이 별도로 필요하므로 제외.
    *
    * @param companyUid - 회사 범위 (storage 경로 구성용)
-   * @param userUid - 작업 사용자 uid (DailyPlan.workerUserUid 주입용)
+   * @param userUid - 작업 사용자 uid (PagePlan.workerUserUid 주입용)
    * @param dto - NewPageLayoutDialog 폼 데이터 (editionUid 포함)
-   * @returns 생성된 DailyPlan uid
-   * @throws HttpError 409 if 동일 publish+media+section+region+page의 DailyPlan이 이미 존재
+   * @returns 생성된 PagePlan uid
+   * @throws HttpError 409 if 동일 publish+media+section+region+page의 PagePlan이 이미 존재
    * @throws HttpError 422/500 via InitialLayoutBuilder
    * @example
    * const { uid } = await service.createNewPage(companyUid, userUid, {
@@ -297,9 +296,8 @@ export class PageLayoutService {
     }
 
     try {
-      const plan = await prisma.dailyPlan.create({
+      const plan = await prisma.pagePlan.create({
         data: {
-          mediaUid: dto.mediaUid,
           publishUid: publish.uid,
           sectionUid: dto.sectionUid,
           regionUid: dto.regionUid,
@@ -329,7 +327,7 @@ export class PageLayoutService {
    * Copy the current layout to a different edition.
    *
    * Creates a new PageLayout row for the target edition using the same
-   * DailyPlan, saves the provided documentData as the initial layout file,
+   * PagePlan, saves the provided documentData as the initial layout file,
    * and returns the new layout's uid and data. The caller is responsible
    * for closing the source layout.
    *
@@ -355,14 +353,13 @@ export class PageLayoutService {
         planUid: true,
         plan: {
           select: {
-            media: { select: { companyUid: true } },
-            publish: { select: { pubDate: true } },
+            publish: { select: { pubDate: true, media: { select: { companyUid: true } } } },
           },
         },
       },
     });
 
-    if (!source || source.plan.media.companyUid !== companyUid) {
+    if (!source || source.plan.publish.media.companyUid !== companyUid) {
       throw new HttpError(404, "PageLayout not found", "NOT_FOUND");
     }
 
@@ -428,14 +425,13 @@ export class PageLayoutService {
         editionUid: true,
         plan: {
           select: {
-            media: { select: { companyUid: true } },
-            publish: { select: { pubDate: true } },
+            publish: { select: { pubDate: true, media: { select: { companyUid: true } } } },
           },
         },
       },
     });
 
-    if (!entity || entity.plan.media.companyUid !== companyUid) {
+    if (!entity || entity.plan.publish.media.companyUid !== companyUid) {
       throw new HttpError(404, "PageLayout not found", "NOT_FOUND");
     }
 
@@ -487,10 +483,10 @@ export class PageLayoutService {
   close = async (companyUid: string, uid: string, userUid: string): Promise<void> => {
     const entity = await prisma.pageLayout.findUnique({
       where: { uid },
-      select: { isLock: true, plan: { select: { media: { select: { companyUid: true } } } } },
+      select: { isLock: true, plan: { select: { publish: { select: { media: { select: { companyUid: true } } } } } } },
     });
 
-    if (!entity || entity.plan.media.companyUid !== companyUid) {
+    if (!entity || entity.plan.publish.media.companyUid !== companyUid) {
       throw new HttpError(404, "PageLayout not found", "NOT_FOUND");
     }
 
@@ -571,14 +567,13 @@ export class PageLayoutService {
         status: true,
         plan: {
           select: {
-            media: { select: { companyUid: true } },
-            publish: { select: { pubDate: true } },
+            publish: { select: { pubDate: true, media: { select: { companyUid: true } } } },
           },
         },
       },
     });
 
-    if (!entity || entity.plan.media.companyUid !== companyUid) {
+    if (!entity || entity.plan.publish.media.companyUid !== companyUid) {
       throw new HttpError(404, "PageLayout not found", "NOT_FOUND");
     }
 
@@ -636,14 +631,13 @@ export class PageLayoutService {
         isLock: true,
         plan: {
           select: {
-            media: { select: { companyUid: true } },
-            publish: { select: { pubDate: true } },
+            publish: { select: { pubDate: true, media: { select: { companyUid: true } } } },
           },
         },
       },
     });
 
-    if (!entity || entity.plan.media.companyUid !== companyUid) {
+    if (!entity || entity.plan.publish.media.companyUid !== companyUid) {
       throw new HttpError(404, "PageLayout not found", "NOT_FOUND");
     }
 
