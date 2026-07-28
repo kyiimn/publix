@@ -106,8 +106,8 @@ export const updateDailyPlanSchema = z
  * No pagination — all matching rows are returned.
  */
 export const dailyPlanListQuerySchema = z.object({
-  mediaUid: z.string().uuid().optional(),
-  publishUid: z.string().uuid(),
+  mediaUid: z.string().uuid(),
+  pubDate: z.string().regex(/^\d{8}$/, "pubDate must be YYYYMMDD"),
 });
 
 export type DailyPlanListQuery = z.infer<typeof dailyPlanListQuerySchema>;
