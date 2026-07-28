@@ -1,5 +1,5 @@
 import * as React from 'react';
-import { createFileRoute, redirect, useNavigate } from '@tanstack/react-router';
+import { createFileRoute, redirect, useNavigate, useBlocker } from '@tanstack/react-router';
 import { z } from 'zod';
 
 import { LayoutEditor } from '@/components/editor/layout-editor';
@@ -7,6 +7,16 @@ import { fetchApi, getErrorMessage } from '@/lib/api';
 import { setLock, clearLock } from '@/lib/layout-lock';
 import { useAdEditorDialog } from '@/contexts/ad-editor-dialog-context';
 import { toast } from '@/components/ui/toast';
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from '@/components/ui/alert-dialog';
 import { createLogger } from '@paper-gen/core';
 import type { DocumentData, BoxData } from 'layout-element/react';
 import type { AdLayoutOpenResponse, AdLayoutResponse } from '@paper-gen/dto';
@@ -145,6 +155,11 @@ function AdEditorUidPage(): React.ReactElement {
 
   const isPressed = pageStatus === 'PRESS';
 
+  const isDirty = React.useMemo(
+    () => JSON.stringify(injectedDocumentData) !== JSON.stringify(latestDocumentData),
+    [injectedDocumentData, latestDocumentData],
+  );
+
   React.useEffect(() => {
     setInjectedDocumentData(initialDocumentData);
     setLatestDocumentData(initialDocumentData);
@@ -176,10 +191,22 @@ function AdEditorUidPage(): React.ReactElement {
   }, []);
 
   const handleClose = React.useCallback((): void => {
+    isClosingRef.current = true;
     clearLock('ad-editor', uid);
     void closeLayout(uid);
     void navigate({ to: '/ad-editor' });
   }, [navigate, uid, closeLayout]);
+
+  const isClosingRef = React.useRef(false);
+
+  const blocker = useBlocker({
+    shouldBlockFn: () => {
+      if (isClosingRef.current) return false;
+      return isDirty;
+    },
+    enableBeforeUnload: () => isDirty,
+    withResolver: true,
+  });
 
   const handleSave = React.useCallback(async (): Promise<void> => {
     const adUid = extractAdUid(latestDocumentData);
@@ -225,6 +252,7 @@ function AdEditorUidPage(): React.ReactElement {
         body: JSON.stringify({ editionUid: targetEditionUid, documentData: latestDocumentData }),
       });
       if (result?.uid) {
+        isClosingRef.current = true;
         clearLock('ad-editor', uid);
         await fetchApi(`/ad-editor/ad-layout/${uid}/close`, {
           method: 'POST',
@@ -282,6 +310,23 @@ function AdEditorUidPage(): React.ReactElement {
           role={isPressed ? 'viewer' : 'ad'}
         />
       </div>
+
+      {blocker.status === 'blocked' && (
+        <AlertDialog open>
+          <AlertDialogContent>
+            <AlertDialogHeader>
+              <AlertDialogTitle>저장하지 않은 변경사항이 있습니다</AlertDialogTitle>
+              <AlertDialogDescription>
+                저장하지 않고 이 페이지를 벗어나면 변경사항이 손실됩니다.
+              </AlertDialogDescription>
+            </AlertDialogHeader>
+            <AlertDialogFooter>
+              <AlertDialogCancel onClick={() => blocker.reset?.()}>취소</AlertDialogCancel>
+              <AlertDialogAction onClick={() => blocker.proceed?.()}>나가기</AlertDialogAction>
+            </AlertDialogFooter>
+          </AlertDialogContent>
+        </AlertDialog>
+      )}
     </div>
   );
 }
