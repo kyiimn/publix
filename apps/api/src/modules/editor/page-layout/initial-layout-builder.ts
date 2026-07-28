@@ -5,12 +5,14 @@ import { storage, buildStoragePath } from "@/modules/storage";
 import {
   extractHeaderBoxes,
   removeHeaderBoxes,
-  applyTextReplacements as applyReplacementsToHeaders,
-  buildAdBox as buildAdBoxData,
-  type LayoutDocumentData,
+  applyTextReplacements,
+  buildAdBox,
 } from "./layout-sync-helpers";
 
 const logger = createLogger("InitialLayoutBuilder");
+
+/** InitialLayoutBuilder가 동작할 모드. */
+export type LayoutBuilderMode = "page" | "ad";
 
 /**
  * DailyPlan + EditionInfo로부터 초기 지면 데이터를 조립하는 빌더.
@@ -18,12 +20,15 @@ const logger = createLogger("InitialLayoutBuilder");
  * 처리 순서:
  * 1. PageStructInfo.data로 기본 DocumentData 생성
  * 2. 면머리(PageHeader) 또는 템플릿(PageTemplate → PageHeader)에서 header 박스 추출
- * 3. 헤더 박스 내 텍스트 플레이스홀더($PAGE$, $SEC$, ...) 치환
+ * 3. 텍스트 플레이스홀더($PAGE$, $SEC$, ...) 치환
+ *    - `'page'` 모드: 헤더 박스에만 치환 적용 (기본)
+ *    - `'ad'` 모드: 헤더 + 템플릿 박스 전체에 치환 적용
  * 4. 템플릿의 경우 header를 제거한 나머지 박스 결합
  * 5. AdInfo로 광고 박스 생성 및 배치
  *
  * @param planUid - DailyPlan uid
  * @param editionUid - EditionInfo uid
+ * @param mode - `'page'` (헤더만 치환) 또는 `'ad'` (전체 children 치환)
  * @returns 조립된 초기 지면 데이터
  * @throws HttpError 422 if DailyPlan에 pageHeaderUid도 pageTemplateUid도 없음
  * @throws HttpError 500 if storage 파일 읽기 실패
@@ -34,13 +39,14 @@ export class InitialLayoutBuilder {
    */
   constructor(private readonly _companyUid: string) { }
 
-  build = async (planUid: string, editionUid: string): Promise<Record<string, unknown>> => {
+  build = async (planUid: string, editionUid: string, mode: LayoutBuilderMode = "page"): Promise<Record<string, unknown>> => {
     const [plan, edition] = await Promise.all([
       prisma.dailyPlan.findUnique({
         where: { uid: planUid },
         select: {
           page: true,
           sectionPage: true,
+          pageName: true,
           pageHeaderUid: true,
           pageTemplateUid: true,
           adInfoUid: true,
@@ -106,6 +112,7 @@ export class InitialLayoutBuilder {
       "$SECPG$": String(plan.sectionPage),
       "$EDT$": edition.name,
       "$PNUM$": String(plan.publish.pressNum),
+      "$TITLE$": plan.pageName ?? "",
       "$PYY$": pubDate.slice(0, 4),
       "$PMM$": String(parseInt(pubDate.slice(4, 6))),
       "$PDD$": String(parseInt(pubDate.slice(6, 8))),
@@ -134,10 +141,16 @@ export class InitialLayoutBuilder {
       );
     }
 
-    // 3. 헤더 박스 텍스트 치환
-    applyReplacementsToHeaders(headerBoxes, replacements);
+    // 3. 텍스트 치환
+    //    - 'page' 모드: 헤더 박스에만 치환 적용 후 결합
+    //    - 'ad' 모드: 헤더 박스를 먼저 결합한 후 전체 children에 치환 적용
     const headerChildren = [...(documentData["children"] as unknown[]), ...headerBoxes];
     documentData["children"] = headerChildren;
+    if (mode === "page") {
+      applyTextReplacements(headerBoxes, replacements);
+    } else {
+      applyTextReplacements(documentData["children"] as unknown[], replacements);
+    }
 
     // 4. 템플릿의 경우 header 제거한 나머지 박스 결합
     if (templateBoxes.length > 0) {
@@ -152,7 +165,7 @@ export class InitialLayoutBuilder {
         select: { width: true, height: true },
       });
       if (adInfo) {
-        const adBox = buildAdBoxData(adInfo.width, adInfo.height, plan.sectionPage, structData);
+        const adBox = buildAdBox(adInfo.width, adInfo.height, plan.sectionPage, structData);
         const allChildren = [...(documentData["children"] as unknown[]), adBox];
         documentData["children"] = allChildren;
       }

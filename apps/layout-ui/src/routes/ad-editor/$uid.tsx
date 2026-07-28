@@ -3,8 +3,9 @@ import { createFileRoute, redirect, useNavigate } from '@tanstack/react-router';
 import { z } from 'zod';
 
 import { LayoutEditor } from '@/components/editor/layout-editor';
-import { fetchApi } from '@/lib/api';
+import { fetchApi, ApiError, getErrorMessage } from '@/lib/api';
 import { useAdEditorDialog } from '@/contexts/ad-editor-dialog-context';
+import { toast } from '@/components/ui/toast';
 import { createLogger } from '@paper-gen/core';
 import type { DocumentData, BoxData } from 'layout-element/react';
 import type { AdLayoutOpenResponse, AdLayoutResponse } from '@paper-gen/dto';
@@ -84,29 +85,51 @@ export const Route = createFileRoute('/ad-editor/$uid')({
     logger.debug('opening ad-editor ad layout', { uid: params.uid });
   },
   loader: async ({ params }): Promise<AdEditorLoaderData> => {
-    const [openResult, layoutResult] = await Promise.all([
-      fetchApi<AdLayoutOpenResponse>(
-        `/ad-editor/ad-layout/${params.uid}/open`,
-        { method: 'POST' },
-      ),
-      fetchApi<AdLayoutResponse>(`/ad-editor/ad-layout/${params.uid}`),
-    ]);
-    if (!openResult || !layoutResult) {
-      logger.error('open API returned empty response', { uid: params.uid });
-      throw new Error('광고 지면 열기에 실패했습니다.');
+    try {
+      const [openResult, layoutResult] = await Promise.all([
+        fetchApi<AdLayoutOpenResponse>(
+          `/ad-editor/ad-layout/${params.uid}/open`,
+          { method: 'POST' },
+        ),
+        fetchApi<AdLayoutResponse>(`/ad-editor/ad-layout/${params.uid}`),
+      ]);
+      if (!openResult || !layoutResult) {
+        logger.error('open API returned empty response', { uid: params.uid });
+        throw new Error('광고 지면 열기에 실패했습니다.');
+      }
+      logger.debug('ad-editor ad layout opened', {
+        uid: openResult.uid,
+        status: openResult.status,
+      });
+      return {
+        documentData: openResult.documentData as DocumentData,
+        status: openResult.status,
+        adLayout: layoutResult,
+      };
+    } catch (err) {
+      logger.error('Failed to load ad layout', { uid: params.uid, error: err });
+      throw err;
     }
-    logger.debug('ad-editor ad layout opened', {
-      uid: openResult.uid,
-      status: openResult.status,
-    });
-    return {
-      documentData: openResult.documentData as DocumentData,
-      status: openResult.status,
-      adLayout: layoutResult,
-    };
   },
+  errorComponent: AdEditorUidError,
   component: AdEditorUidPage,
 });
+
+/** Shows a toast error and navigates back — must return null because the route renders no UI. */
+function AdEditorUidError({ error }: { error: Error }): null {
+  const navigate = useNavigate();
+  const shown = React.useRef(false);
+
+  React.useEffect(() => {
+    if (shown.current) return;
+    shown.current = true;
+    const message = getErrorMessage(error, '광고 지면을 불러올 수 없습니다.');
+    toast.add({ type: 'error', description: message });
+    void navigate({ to: '/ad-editor' });
+  }, [error, navigate]);
+
+  return null;
+}
 
 function AdEditorUidPage(): React.ReactElement {
   const { documentData: initialDocumentData, status: initialStatus, adLayout } = Route.useLoaderData();
@@ -117,7 +140,6 @@ function AdEditorUidPage(): React.ReactElement {
   const [injectedDocumentData, setInjectedDocumentData] = React.useState<DocumentData>(initialDocumentData);
   const [latestDocumentData, setLatestDocumentData] = React.useState<DocumentData>(initialDocumentData);
   const [pageStatus, setPageStatus] = React.useState<AdLayoutOpenResponse['status']>(initialStatus);
-  const [actionError, setActionError] = React.useState<string | null>(null);
 
   const isPressed = pageStatus === 'PRESS';
 
@@ -168,7 +190,6 @@ function AdEditorUidPage(): React.ReactElement {
   }, [navigate, uid, closeLayout]);
 
   const handleSave = React.useCallback(async (): Promise<void> => {
-    setActionError(null);
     const adUid = extractAdUid(latestDocumentData);
     try {
       const result = await fetchApi<AdLayoutOpenResponse>(`/ad-editor/ad-layout/${uid}/save`, {
@@ -177,12 +198,11 @@ function AdEditorUidPage(): React.ReactElement {
       });
       if (result) applyOpenResult(result);
     } catch (err) {
-      setActionError(err instanceof Error ? err.message : '저장에 실패했습니다.');
+      toast.add({ type: 'error', description: getErrorMessage(err, '저장에 실패했습니다.') });
     }
   }, [uid, latestDocumentData, applyOpenResult]);
 
   const handlePress = React.useCallback(async (): Promise<void> => {
-    setActionError(null);
     const adUid = extractAdUid(latestDocumentData);
     try {
       const result = await fetchApi<AdLayoutOpenResponse>(`/ad-editor/ad-layout/${uid}/press`, {
@@ -191,24 +211,22 @@ function AdEditorUidPage(): React.ReactElement {
       });
       if (result) applyOpenResult(result);
     } catch (err) {
-      setActionError(err instanceof Error ? err.message : '강판에 실패했습니다.');
+      toast.add({ type: 'error', description: getErrorMessage(err, '강판에 실패했습니다.') });
     }
   }, [uid, latestDocumentData, applyOpenResult]);
 
   const handleUnpress = React.useCallback(async (): Promise<void> => {
-    setActionError(null);
     try {
       const result = await fetchApi<AdLayoutOpenResponse>(`/ad-editor/ad-layout/${uid}/unpress`, {
         method: 'PUT',
       });
       if (result) applyOpenResult(result);
     } catch (err) {
-      setActionError(err instanceof Error ? err.message : '강판 해제에 실패했습니다.');
+      toast.add({ type: 'error', description: getErrorMessage(err, '강판 해제에 실패했습니다.') });
     }
   }, [uid, applyOpenResult]);
 
   const handleCopyToEdition = React.useCallback(async (targetEditionUid: string): Promise<void> => {
-    setActionError(null);
     try {
       const result = await fetchApi<AdLayoutOpenResponse>(`/ad-editor/ad-layout/${uid}/copy`, {
         method: 'POST',
@@ -222,7 +240,7 @@ function AdEditorUidPage(): React.ReactElement {
         void navigate({ to: '/ad-editor/$uid', params: { uid: result.uid } });
       }
     } catch (err) {
-      setActionError(err instanceof Error ? err.message : '개판에 실패했습니다.');
+      toast.add({ type: 'error', description: getErrorMessage(err, '개판에 실패했습니다.') });
     }
   }, [uid, latestDocumentData, navigate]);
 
@@ -264,11 +282,6 @@ function AdEditorUidPage(): React.ReactElement {
           </div>
         ))}
       </div>
-      {actionError && (
-        <div className="border-b border-destructive/30 bg-destructive/10 px-4 py-1.5 text-sm text-destructive">
-          {actionError}
-        </div>
-      )}
       <div className="min-h-0 flex-1">
         <LayoutEditor
           initialDocumentData={injectedDocumentData}

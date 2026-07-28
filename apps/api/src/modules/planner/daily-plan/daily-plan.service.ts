@@ -12,7 +12,7 @@ import {
   applyTextReplacements,
   buildAdBox,
 } from "@/modules/editor/page-layout/layout-sync-helpers";
-import { AdInitialLayoutBuilder } from "@/modules/ad-editor/ad-layout/initial-layout-builder";
+import { InitialLayoutBuilder } from "@/modules/editor/page-layout/initial-layout-builder";
 import type {
   CreateDailyPlanRequest,
   UpdateDailyPlanRequest,
@@ -324,7 +324,7 @@ export class DailyPlanService {
 
     // adInfoUid 변경 시 기존 PageLayoutAd의 (editionUid, adRegionUid) 세트를 보존하면서
     // 행과 ad-layout 파일을 삭제한 뒤, 동일 세트로 재생성한다.
-    // 재생성 시 AdInitialLayoutBuilder.build가 업데이트된 DailyPlan을 읽으므로
+    // 재생성 시 InitialLayoutBuilder (ad mode)가 업데이트된 DailyPlan을 읽으므로
     // 새 adInfoUid가 반영된 초기 ad-layout 파일이 만들어진다.
     if (changes.adInfoChanged) {
       await this._recreateAdLayouts(companyUid, planUid, pubDate);
@@ -338,7 +338,7 @@ export class DailyPlanService {
    * 삭제 단계: 기존 PageLayoutAd 전체를 findMany해 uid·editionUid·adRegionUid를 수집하고,
    * 행을 삭제한 뒤 storage의 ad-layout 파일도 삭제한다.
    *
-   * 재생성 단계: editionUid별로 AdInitialLayoutBuilder.build를 한 번 호출해 초기 ad-layout
+   * 재생성 단계: editionUid별로 InitialLayoutBuilder (ad mode)를 한 번 호출해 초기 ad-layout
    * 데이터를 얻고, 같은 판의 모든 adRegionUid에 동일한 데이터로 파일을 생성한다.
    * 이는 기존 createBatch/syncBatch의 동작과 일관된다.
    *
@@ -346,7 +346,7 @@ export class DailyPlanService {
    * @param planUid - DailyPlan uid
    * @param pubDate - 게재일 Date (storage 경로 분할용)
    * @returns 없음
-   * @throws HttpError 500 if AdInitialLayoutBuilder.build가 헤더 소스 누락 등으로 실패한 경우
+   * @throws HttpError 500 if InitialLayoutBuilder (ad mode)가 헤더 소스 누락 등으로 실패한 경우
    */
   private _recreateAdLayouts = async (
     companyUid: string,
@@ -376,9 +376,9 @@ export class DailyPlanService {
       editionToRegions.set(row.editionUid, list);
     }
 
-    const builder = new AdInitialLayoutBuilder(companyUid);
+    const builder = new InitialLayoutBuilder(companyUid);
     for (const [editionUid, adRegionUids] of editionToRegions) {
-      const documentData = await builder.build(planUid, editionUid);
+      const documentData = await builder.build(planUid, editionUid, "ad");
       const layoutBuffer = Buffer.from(JSON.stringify(documentData), "utf-8");
 
       for (const adRegionUid of adRegionUids) {

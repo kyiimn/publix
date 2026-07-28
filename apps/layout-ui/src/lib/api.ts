@@ -156,6 +156,18 @@ export const getErrorMessage = (err: unknown, fallback = '요청을 처리할 �
     case 'DUPLICATE': return '이미 존재하는 값입니다.';
     case 'NOT_FOUND': return '대상을 찾을 수 없습니다.';
     case 'DEPT_SCOPE_MISMATCH': return '소속 업체의 부서가 아닙니다.';
+    // ── Editor: page layout ──────────────────────────────────────────
+    case 'PUBLISH_NOT_FOUND': return '해당 매체·게재일의 출판 정보가 없습니다. 일일 계획을 먼저 생성해주세요.';
+    case 'DUPLICATE_PAGE_LAYOUT': return '이미 해당 판의 지면이 존재합니다.';
+    case 'PAGE_LAYOUT_LOCKED': return '다른 사용자가 편집 중인 지면입니다. 잠시 후 다시 시도하세요.';
+    case 'LAYOUT_FILE_MISSING': return '지면 파일을 읽을 수 없습니다. 관리자에게 문의해주세요.';
+    // ── Editor: ad layout ────────────────────────────────────────────
+    case 'DUPLICATE_AD_LAYOUT': return '이미 해당 판·광고지역의 광고 지면이 존재합니다.';
+    case 'AD_LAYOUT_LOCKED': return '다른 사용자가 편집 중인 광고 지면입니다. 잠시 후 다시 시도하세요.';
+    case 'HEADER_FILE_MISSING': return '헤더 파일을 읽을 수 없습니다. 관리자에게 문의해주세요.';
+    case 'TEMPLATE_FILE_MISSING': return '템플릿 파일을 읽을 수 없습니다. 관리자에게 문의해주세요.';
+    // ── Common ───────────────────────────────────────────────────────
+    case 'DB_ERROR': return '데이터베이스 오류가 발생했습니다. 잠시 후 다시 시도해주세요.';
     case 'ARTICLE_LOCKED': return '다른 사용자가 수정 중인 기사입니다. 잠시 후 다시 시도하세요.';
     case 'AD_LOCKED': return '다른 사용자가 수정 중인 광고입니다. 잠시 후 다시 시도하세요.';
     case 'IMAGE_LOCKED': return '다른 사용자가 수정 중인 이미지입니다. 잠시 후 다시 시도하세요.';

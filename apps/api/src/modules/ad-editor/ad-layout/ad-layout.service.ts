@@ -5,7 +5,7 @@ import { HttpError } from "@/lib/http-error";
 import { throwPrismaAsHttpError } from "@/lib/db-error";
 import { parsePubDateToDate } from "@/lib/pub-date";
 import { storage, buildStorageDir } from "@/modules/storage";
-import { AdInitialLayoutBuilder } from "./initial-layout-builder";
+import { InitialLayoutBuilder } from "@/modules/editor/page-layout/initial-layout-builder";
 import type {
   AdLayoutListQuery,
   AdLayoutResponse,
@@ -232,7 +232,7 @@ export class AdLayoutService {
    * Create a single PageLayoutAd row for a given DailyPlan + Edition + AdRegion,
    * and build the initial ad-layout file.
    *
-   * The layout file is generated via AdInitialLayoutBuilder and saved to
+   * The layout file is generated via InitialLayoutBuilder (ad mode) and saved to
    * `ad-layout` storage at `/ad-layout/{companyUid}/{yyyy}/{MM}/{dd}/{uid}.json`.
    *
    * @param companyUid - company scope
@@ -274,8 +274,8 @@ export class AdLayoutService {
         },
       });
 
-      const builder = new AdInitialLayoutBuilder(companyUid);
-      const documentData = await builder.build(planUid, editionUid);
+      const builder = new InitialLayoutBuilder(companyUid);
+      const documentData = await builder.build(planUid, editionUid, "ad");
       const pubDate = parsePubDateToDate(plan.publish.pubDate);
       const layoutBuffer = Buffer.from(JSON.stringify(documentData), "utf-8");
       const layoutDir = buildStorageDir("ad-layout", companyUid, pubDate);
@@ -326,8 +326,8 @@ export class AdLayoutService {
       throw new HttpError(409, "선택한 광고지역이 모두 이미 존재합니다.", "DUPLICATE_AD_LAYOUT");
     }
 
-    const builder = new AdInitialLayoutBuilder(companyUid);
-    const documentData = await builder.build(planUid, editionUid);
+    const builder = new InitialLayoutBuilder(companyUid);
+    const documentData = await builder.build(planUid, editionUid, "ad");
     const pubDate = parsePubDateToDate(plan.publish.pubDate);
     const layoutBuffer = Buffer.from(JSON.stringify(documentData), "utf-8");
 
@@ -408,8 +408,8 @@ export class AdLayoutService {
       logger.log("PageLayoutAd deleted during sync", { uid: row.uid, planUid, editionUid, adRegionUid: row.adRegionUid, path: layoutPath });
     }
 
-    const builder = new AdInitialLayoutBuilder(companyUid);
-    const documentData = toCreate.length > 0 ? await builder.build(planUid, editionUid) : null;
+    const builder = new InitialLayoutBuilder(companyUid);
+    const documentData = toCreate.length > 0 ? await builder.build(planUid, editionUid, "ad") : null;
     const layoutBuffer = documentData ? Buffer.from(JSON.stringify(documentData), "utf-8") : null;
 
     const created: AdLayoutResponse[] = [];
