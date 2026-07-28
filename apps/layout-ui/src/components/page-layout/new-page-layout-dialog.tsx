@@ -2,7 +2,6 @@ import * as React from 'react';
 import { z } from 'zod';
 import type {
   DailyPlanResponse,
-  PublishResponse,
   SectionResponse,
   RegionResponse,
   PageStructResponse,
@@ -126,7 +125,7 @@ const formatPubDate = (pubDate: string): string => {
 const newPageLayoutFormSchema = z
   .object({
     mediaUid: z.string().uuid('매체를 선택하세요'),
-    publishUid: z.string().uuid('게재일을 선택하세요'),
+    pubDate: z.string().regex(/^\d{8}$/, '게재일이 필요합니다'),
     editionUid: z.string().uuid('판을 선택하세요'),
     sectionUid: z.string().uuid('지면을 선택하세요'),
     regionUid: z.string().uuid('지역을 선택하세요'),
@@ -154,10 +153,9 @@ interface NewPageLayoutDialogProps {
   onOpenChange: (open: boolean) => void;
   onSaved: () => void;
   mediaUid?: string | undefined;
-  defaultPublishUid?: string | undefined;
+  defaultPubDate?: string | undefined;
   defaultEditionUid?: string | undefined;
   onSubmit: (data: NewPageLayoutFormData) => Promise<void>;
-  onLoadPublishes: () => Promise<PublishResponse[]>;
   onLoadEditions: () => Promise<EditionResponse[]>;
   onLoadSections: () => Promise<SectionResponse[]>;
   onLoadRegions: () => Promise<RegionResponse[]>;
@@ -178,10 +176,9 @@ export function NewPageLayoutDialog({
   onOpenChange,
   onSaved,
   mediaUid: defaultMediaUid,
-  defaultPublishUid,
+  defaultPubDate,
   defaultEditionUid,
   onSubmit,
-  onLoadPublishes,
   onLoadEditions,
   onLoadSections,
   onLoadRegions,
@@ -193,7 +190,7 @@ export function NewPageLayoutDialog({
 }: NewPageLayoutDialogProps): React.ReactElement {
   const [form, setForm] = React.useState<NewPageLayoutFormData>({
     mediaUid: '',
-    publishUid: '',
+    pubDate: '',
     editionUid: '',
     sectionUid: '',
     regionUid: '',
@@ -203,7 +200,6 @@ export function NewPageLayoutDialog({
     sectionPage: 1,
     colorType: 'CMYK',
   });
-  const [publishes, setPublishes] = React.useState<PublishResponse[]>([]);
   const [editions, setEditions] = React.useState<EditionResponse[]>([]);
   const [sections, setSections] = React.useState<SectionResponse[]>([]);
   const [regions, setRegions] = React.useState<RegionResponse[]>([]);
@@ -234,8 +230,7 @@ export function NewPageLayoutDialog({
     let cancelled = false;
     void (async () => {
       try {
-        const [p, e, s, r, ps, ph, pt, a, pn] = await Promise.all([
-          onLoadPublishes(),
+        const [e, s, r, ps, ph, pt, a, pn] = await Promise.all([
           onLoadEditions(),
           onLoadSections(),
           onLoadRegions(),
@@ -246,7 +241,6 @@ export function NewPageLayoutDialog({
           onLoadPageNames(),
         ]);
         if (!cancelled) {
-          setPublishes(p);
           setEditions(e);
           setSections(s);
           setRegions(r);
@@ -261,13 +255,13 @@ export function NewPageLayoutDialog({
       }
     })();
     return () => { cancelled = true; };
-  }, [open, onLoadPublishes, onLoadEditions, onLoadSections, onLoadRegions, onLoadPageStructs, onLoadPageHeaders, onLoadPageTemplates, onLoadAdInfos, onLoadPageNames]);
+  }, [open, onLoadEditions, onLoadSections, onLoadRegions, onLoadPageStructs, onLoadPageHeaders, onLoadPageTemplates, onLoadAdInfos, onLoadPageNames]);
 
   React.useEffect(() => {
     if (!open) return;
     setForm({
       mediaUid: defaultMediaUid ?? '',
-      publishUid: defaultPublishUid ?? '',
+      pubDate: defaultPubDate ?? '',
       editionUid: defaultEditionUid ?? '',
       sectionUid: '',
       regionUid: '',
@@ -280,7 +274,7 @@ export function NewPageLayoutDialog({
     setFieldErrors({});
     setError(null);
     setSubmitting(false);
-  }, [open, defaultMediaUid, defaultPublishUid, defaultEditionUid]);
+  }, [open, defaultMediaUid, defaultPubDate, defaultEditionUid]);
 
   const handleSubmit = React.useCallback(
     async (e: React.FormEvent) => {
@@ -326,8 +320,7 @@ export function NewPageLayoutDialog({
           </div>
         )}
         <form id="new-page-layout-form" onSubmit={handleSubmit} className="flex flex-col gap-4 py-2 max-h-[70vh] overflow-y-auto pr-1">
-          {/* 게재일: UI에는 표시하지 않으나 생성 시 publishUid 값이 필요하므 폼 상태에 유지 */}
-          <input type="hidden" value={form.publishUid} />
+          <input type="hidden" value={form.pubDate} />
           <div className="grid grid-cols-2 gap-3">
             <div className="grid gap-2">
               <Label htmlFor="editionUid">판</Label>

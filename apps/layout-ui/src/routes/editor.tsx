@@ -33,7 +33,6 @@ import { EditorDialogProvider, type EditorActions, type EditorActionsRegistratio
 import { fetchApi, ApiError, buildQueryString } from '@/lib/api';
 import { toast } from '@/components/ui/toast';
 import type {
-  PublishResponse,
   SectionListResponse,
   RegionListResponse,
   PageStructListResponse,
@@ -254,7 +253,7 @@ function EditorLayout(): React.ReactElement {
       try {
         const body: Record<string, unknown> = {
           mediaUid: formData.mediaUid,
-          publishUid: formData.publishUid,
+          pubDate: formData.pubDate,
           editionUid: formData.editionUid,
           sectionUid: formData.sectionUid,
           regionUid: formData.regionUid,
@@ -374,16 +373,9 @@ function EditorLayout(): React.ReactElement {
               }}
               onSaved={(): void => { }}
               mediaUid={mediaUid || undefined}
-              defaultPublishUid={undefined}
+              defaultPubDate={pubDate || undefined}
               defaultEditionUid={newDialogEditionUid || undefined}
               onSubmit={handleSubmitNewPage}
-              onLoadPublishes={async (): Promise<PublishResponse[]> => {
-                if (!mediaUid || !pubDate) return [];
-                const result = await fetchApi<PublishResponse>(
-                  `/planner/daily-plan/publish-by-date${buildQueryString({ mediaUid, pubDate })}`,
-                );
-                return result ? [result] : [];
-              }}
               onLoadEditions={async (): Promise<EditionListResponse['items']> => {
                 if (!mediaUid) return [];
                 const result = await fetchApi<EditionListResponse>(

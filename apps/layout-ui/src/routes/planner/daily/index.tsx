@@ -7,7 +7,6 @@ import { CreatePublishDialog } from '@/components/daily-plan/create-publish-dial
 import type {
   DailyPlanResponse,
   DailyPlanListResponse,
-  PublishResponse,
   SectionListResponse,
   RegionListResponse,
   PageStructListResponse,
@@ -50,8 +49,6 @@ function DailyPage(): React.ReactElement {
     () => medias.find((m) => m.uid === mediaUid),
     [medias, mediaUid],
   );
-
-  const currentPublishUid = data.items.length > 0 ? data.items[0]!.publishUid : undefined;
 
   const refreshData = React.useCallback(async (): Promise<void> => {
     if (!pubDate || !mediaUid) {
@@ -112,7 +109,7 @@ function DailyPage(): React.ReactElement {
   const buildBody = React.useCallback((formData: DailyPlanFormData, existing?: DailyPlanResponse) => {
     const body: Record<string, unknown> = {
       mediaUid: formData.mediaUid,
-      publishUid: formData.publishUid,
+      pubDate: formData.pubDate,
       sectionUid: formData.sectionUid,
       regionUid: formData.regionUid,
       pageStructUid: formData.pageStructUid,
@@ -177,7 +174,7 @@ function DailyPage(): React.ReactElement {
             <Button
               className="ml-auto"
               onClick={() => { setEditItem(undefined); setDialogOpen(true); }}
-              disabled={!currentPublishUid}
+              disabled={!pubDate || !mediaUid}
             >
               <Plus />
               지면 추가
@@ -191,7 +188,7 @@ function DailyPage(): React.ReactElement {
         onSaved={refreshData}
         dailyPlan={editItem}
         mediaUid={mediaUid || undefined}
-        defaultPublishUid={currentPublishUid}
+        defaultPubDate={pubDate || undefined}
         onLoadData={async (uid) => {
           const result = await fetchApi<DailyPlanResponse>(`/planner/daily-plan/${uid}`);
           if (!result) throw new Error('일일계획 항목을 불러올 수 없습니다.');
@@ -201,7 +198,7 @@ function DailyPage(): React.ReactElement {
           const existing = isEdit ? editItem : undefined;
           const body = buildBody(formData, existing);
           if (isEdit && uid) {
-            const { mediaUid: _mediaUid, publishUid: _publishUid, sectionUid: _sectionUid, regionUid: _regionUid, page: _page, sectionPage: _sectionPage, pageStructUid: _pageStructUid, ...patchBody } = body;
+            const { mediaUid: _mediaUid, pubDate: _pubDate, sectionUid: _sectionUid, regionUid: _regionUid, page: _page, sectionPage: _sectionPage, pageStructUid: _pageStructUid, ...patchBody } = body;
             await fetchApi<DailyPlanResponse>(`/planner/daily-plan/${uid}`, {
               method: 'PATCH',
               body: JSON.stringify(patchBody),
@@ -215,13 +212,6 @@ function DailyPage(): React.ReactElement {
         }}
         onDelete={async (uid) => {
           await fetchApi(`/planner/daily-plan/${uid}`, { method: 'DELETE' });
-        }}
-        onLoadPublishes={async (): Promise<PublishResponse[]> => {
-          if (!mediaUid || !pubDate) return [];
-          const result = await fetchApi<PublishResponse>(
-            `/planner/daily-plan/publish-by-date${buildQueryString({ mediaUid, pubDate })}`,
-          );
-          return result ? [result] : [];
         }}
         onLoadSections={async () => {
           if (!mediaUid) return [];

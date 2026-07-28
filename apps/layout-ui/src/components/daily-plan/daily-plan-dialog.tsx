@@ -2,7 +2,6 @@ import * as React from 'react';
 import { z } from 'zod';
 import type {
   DailyPlanResponse,
-  PublishResponse,
   SectionResponse,
   RegionResponse,
   PageStructResponse,
@@ -130,7 +129,7 @@ const formatPubDate = (pubDate: string): string => {
 const dailyPlanFormSchema = z
   .object({
     mediaUid: z.string().uuid('매체를 선택하세요'),
-    publishUid: z.string().uuid('게재일을 선택하세요'),
+    pubDate: z.string().regex(/^\d{8}$/, '게재일이 필요합니다'),
     sectionUid: z.string().uuid('지면을 선택하세요'),
     regionUid: z.string().uuid('지역을 선택하세요'),
     pageStructUid: z.string().uuid('페이지 구조를 선택하세요'),
@@ -159,11 +158,10 @@ interface DailyPlanDialogProps {
   onSaved: () => void;
   dailyPlan?: DailyPlanResponse | undefined;
   mediaUid?: string | undefined;
-  defaultPublishUid?: string | undefined;
+  defaultPubDate?: string | undefined;
   onLoadData: (uid: string) => Promise<DailyPlanResponse>;
   onSubmit: (data: DailyPlanFormData, isEdit: boolean, uid?: string) => Promise<void>;
   onDelete: (uid: string) => Promise<void>;
-  onLoadPublishes: () => Promise<PublishResponse[]>;
   onLoadSections: () => Promise<SectionResponse[]>;
   onLoadRegions: () => Promise<RegionResponse[]>;
   onLoadPageStructs: () => Promise<PageStructResponse[]>;
@@ -185,11 +183,10 @@ export function DailyPlanDialog({
   onSaved,
   dailyPlan,
   mediaUid: defaultMediaUid,
-  defaultPublishUid,
+  defaultPubDate,
   onLoadData,
   onSubmit,
   onDelete,
-  onLoadPublishes,
   onLoadSections,
   onLoadRegions,
   onLoadPageStructs,
@@ -203,7 +200,7 @@ export function DailyPlanDialog({
 
   const [form, setForm] = React.useState<DailyPlanFormData>({
     mediaUid: '',
-    publishUid: '',
+    pubDate: '',
     sectionUid: '',
     regionUid: '',
     pageStructUid: '',
@@ -212,7 +209,6 @@ export function DailyPlanDialog({
     sectionPage: 1,
     colorType: 'CMYK',
   });
-  const [publishes, setPublishes] = React.useState<PublishResponse[]>([]);
   const [sections, setSections] = React.useState<SectionResponse[]>([]);
   const [regions, setRegions] = React.useState<RegionResponse[]>([]);
   const [pageStructs, setPageStructs] = React.useState<PageStructResponse[]>([]);
@@ -245,8 +241,7 @@ export function DailyPlanDialog({
     let cancelled = false;
     void (async () => {
       try {
-        const [p, s, r, ps, ph, pt, w, a, pn] = await Promise.all([
-          onLoadPublishes(),
+        const [s, r, ps, ph, pt, w, a, pn] = await Promise.all([
           onLoadSections(),
           onLoadRegions(),
           onLoadPageStructs(),
@@ -257,7 +252,6 @@ export function DailyPlanDialog({
           onLoadPageNames(),
         ]);
         if (!cancelled) {
-          setPublishes(p);
           setSections(s);
           setRegions(r);
           setPageStructs(ps);
@@ -272,7 +266,7 @@ export function DailyPlanDialog({
       }
     })();
     return () => { cancelled = true; };
-  }, [open, onLoadPublishes, onLoadSections, onLoadRegions, onLoadPageStructs, onLoadPageHeaders, onLoadPageTemplates, onLoadWorkers, onLoadAdInfos, onLoadPageNames]);
+  }, [open, onLoadSections, onLoadRegions, onLoadPageStructs, onLoadPageHeaders, onLoadPageTemplates, onLoadWorkers, onLoadAdInfos, onLoadPageNames]);
 
   React.useEffect(() => {
     if (!open) return;
@@ -283,7 +277,7 @@ export function DailyPlanDialog({
           const fresh = await onLoadData(dailyPlan.uid);
           const next: DailyPlanFormData = {
             mediaUid: fresh.mediaUid,
-            publishUid: fresh.publishUid,
+            pubDate: fresh.pubDate,
             sectionUid: fresh.sectionUid,
             regionUid: fresh.regionUid,
             pageStructUid: fresh.pageStructUid,
@@ -307,7 +301,7 @@ export function DailyPlanDialog({
     } else {
       setForm({
         mediaUid: defaultMediaUid ?? '',
-        publishUid: defaultPublishUid ?? '',
+        pubDate: defaultPubDate ?? '',
         sectionUid: '',
         regionUid: '',
         pageStructUid: '',
@@ -320,7 +314,7 @@ export function DailyPlanDialog({
     setFieldErrors({});
     setError(null);
     setSubmitting(false);
-  }, [open, dailyPlan, defaultMediaUid, defaultPublishUid, onLoadData]);
+  }, [open, dailyPlan, defaultMediaUid, defaultPubDate, onLoadData]);
 
   const handleSubmit = React.useCallback(
     async (e: React.FormEvent) => {
@@ -395,31 +389,13 @@ export function DailyPlanDialog({
               )}
               <div className="grid grid-cols-2 gap-3">
                 <div className="grid gap-2">
-                  <Label htmlFor="publishUid">게재일 <span className="text-destructive">*</span></Label>
-                  <Select
-                    value={form.publishUid}
-                    onValueChange={(val) => setForm((prev) => ({ ...prev, publishUid: val ?? '' }))}
-                    disabled={isEdit}
-                  >
-                    <SelectTrigger id="publishUid" className="w-full">
-                      <SelectValue placeholder="게재일을 선택하세요">
-                        {form.publishUid
-                          ? (() => {
-                            const pub = publishes.find((p) => p.uid === form.publishUid);
-                            return pub ? `${formatPubDate(pub.pubDate)} (${pub.pressNum}판)` : '게재일을 선택하세요';
-                          })()
-                          : '게재일을 선택하세요'}
-                      </SelectValue>
-                    </SelectTrigger>
-                    <SelectContent>
-                      {publishes.map((p) => (
-                        <SelectItem key={p.uid} value={p.uid}>{formatPubDate(p.pubDate)} ({p.pressNum}판)</SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
-                  {fieldErrors.publishUid && (
-                    <p className="text-sm text-destructive">{fieldErrors.publishUid.join(', ')}</p>
-                  )}
+                  <Label htmlFor="pubDate">게재일</Label>
+                  <Input
+                    id="pubDate"
+                    value={form.pubDate ? `${form.pubDate.slice(0, 4)}-${form.pubDate.slice(4, 6)}-${form.pubDate.slice(6, 8)}` : ''}
+                    disabled
+                  />
+                  <input type="hidden" value={form.pubDate} />
                 </div>
                 <div className="grid gap-2">
                   <Label htmlFor="page">면 <span className="text-destructive">*</span></Label>
