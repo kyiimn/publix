@@ -12,6 +12,7 @@ import type {
   AdLayoutOpenResponse,
   PageStatusValue,
   CreateAdLayoutBatchRequest,
+  SyncAdLayoutBatchRequest,
 } from "@paper-gen/dto";
 
 const logger = createLogger("AdLayoutService");
@@ -24,6 +25,7 @@ const DAILY_PLAN_INCLUDE = {
       pageName: true,
       sectionPage: true,
       colorType: true,
+      regionUid: true,
       adInfoUid: true,
       adInfo: { select: { uid: true, name: true } },
       section: { select: { name: true } },
@@ -49,6 +51,7 @@ type AdLayoutWithRelations = {
     pageName: string;
     sectionPage: number;
     colorType: "CMYK" | "GRAY" | "RGB";
+    regionUid: string;
     adInfoUid: string | null;
     adInfo: { uid: string; name: string } | null;
     section: { name: string };
@@ -69,6 +72,7 @@ const formatAdLayout = (pl: AdLayoutWithRelations): AdLayoutResponse => {
     pageName: plan.pageName,
     sectionName: plan.section.name,
     sectionPage: plan.sectionPage,
+    regionUid: plan.regionUid,
     regionName: plan.region.name,
     colorType: plan.colorType,
     workerUserName: plan.workerUser?.name ?? null,
@@ -106,7 +110,7 @@ export class AdLayoutService {
         media: { companyUid },
         adInfoUid: { not: null },
       },
-      orderBy: [{ page: "asc" }],
+      orderBy: [{ page: "asc" }, { regionUid: "asc" }],
       include: {
         adInfo: { select: { uid: true, name: true } },
         section: { select: { name: true } },
@@ -167,6 +171,7 @@ export class AdLayoutService {
             pageName: dp.pageName,
             sectionName: dp.section.name,
             sectionPage: dp.sectionPage,
+            regionUid: dp.regionUid,
             regionName: dp.region.name,
             colorType: dp.colorType,
             workerUserName: dp.workerUser?.name ?? null,
@@ -180,6 +185,13 @@ export class AdLayoutService {
         }
       }
     }
+
+    items.sort(
+      (a, b) =>
+        a.page - b.page ||
+        a.regionUid.localeCompare(b.regionUid) ||
+        (a.adRegionUid ?? "").localeCompare(b.adRegionUid ?? ""),
+    );
 
     return { items, total: items.length };
   };
@@ -342,6 +354,89 @@ export class AdLayoutService {
   };
 
   /**
+   * Replace the set of PageLayoutAd rows for a (planUid, editionUid) pair so it
+   * matches the desired `adRegionUids`.
+   *
+   * - Existing rows whose `adRegionUid` is NOT in the desired set are deleted,
+   *   and their layout files removed from storage.
+   * - Desired uids that do not yet have a row are created, with a fresh layout
+   *   file written to storage.
+   * - Rows whose `adRegionUid` is already present are left untouched.
+   *
+   * @param companyUid - company scope
+   * @param dto - { planUid, editionUid, adRegionUids }
+   * @returns the resulting PageLayoutAd rows for this (planUid, editionUid)
+   * @throws HttpError 404 if DailyPlan not found or outside company scope
+   */
+  syncBatch = async (companyUid: string, dto: SyncAdLayoutBatchRequest): Promise<AdLayoutResponse[]> => {
+    const { planUid, editionUid, adRegionUids } = dto;
+
+    const plan = await prisma.dailyPlan.findUnique({
+      where: { uid: planUid },
+      select: { media: { select: { companyUid: true } }, publish: { select: { pubDate: true } } },
+    });
+    if (!plan || plan.media.companyUid !== companyUid) {
+      throw new HttpError(404, "DailyPlan not found", "NOT_FOUND");
+    }
+
+    const existing = await prisma.pageLayoutAd.findMany({
+      where: { planUid, editionUid },
+      include: {
+        ...DAILY_PLAN_INCLUDE,
+        adRegion: { select: { name: true } },
+      },
+    });
+
+    const desiredUids = new Set(adRegionUids);
+    const existingByRegion = new Map(existing.map((row) => [row.adRegionUid, row]));
+
+    const toDelete = existing.filter((row) => !desiredUids.has(row.adRegionUid));
+    const toCreate = adRegionUids.filter((uid) => !existingByRegion.has(uid));
+
+    const pubDate = parsePubDateToDate(plan.publish.pubDate);
+    const layoutDir = buildStorageDir("ad-layout", companyUid, pubDate);
+
+    for (const row of toDelete) {
+      await prisma.pageLayoutAd.delete({ where: { uid: row.uid } });
+      const layoutPath = join(layoutDir, `${row.uid}.json`);
+      await storage.delete(layoutPath);
+      logger.log("PageLayoutAd deleted during sync", { uid: row.uid, planUid, editionUid, adRegionUid: row.adRegionUid, path: layoutPath });
+    }
+
+    const builder = new AdInitialLayoutBuilder(companyUid);
+    const documentData = toCreate.length > 0 ? await builder.build(planUid, editionUid) : null;
+    const layoutBuffer = documentData ? Buffer.from(JSON.stringify(documentData), "utf-8") : null;
+
+    const created: AdLayoutResponse[] = [];
+    for (const adRegionUid of toCreate) {
+      const entity = await prisma.pageLayoutAd.create({
+        data: {
+          planUid,
+          editionUid,
+          adRegionUid,
+          status: "EDIT",
+          isLock: false,
+        },
+        include: {
+          ...DAILY_PLAN_INCLUDE,
+          adRegion: { select: { name: true } },
+        },
+      });
+
+      const layoutPath = join(layoutDir, `${entity.uid}.json`);
+      await storage.writeRaw(layoutPath, layoutBuffer!);
+      logger.log("PageLayoutAd created during sync", { uid: entity.uid, planUid, editionUid, adRegionUid, path: layoutPath });
+      created.push(formatAdLayout(entity as unknown as AdLayoutWithRelations));
+    }
+
+    const kept = existing
+      .filter((row) => desiredUids.has(row.adRegionUid))
+      .map((row) => formatAdLayout(row as unknown as AdLayoutWithRelations));
+
+    return [...kept, ...created];
+  };
+
+  /**
    * Open an ad-layout for editing.
    *
    * All statuses load the existing layout file from `ad-layout` storage.
@@ -444,26 +539,30 @@ export class AdLayoutService {
 
   /**
    * Save the current document data to storage, incrementing the version.
+   * Optionally persists `adUid` (symbolic — extracted from the placed ad box).
    */
   save = async (
     companyUid: string,
     uid: string,
     userUid: string,
     documentData: Record<string, unknown>,
+    adUid?: string,
   ): Promise<AdLayoutOpenResponse> => {
-    return this._saveToStorage(companyUid, uid, userUid, documentData, undefined);
+    return this._saveToStorage(companyUid, uid, userUid, documentData, undefined, adUid);
   };
 
   /**
    * Save and set status to PRESS.
+   * Optionally persists `adUid` (symbolic — extracted from the placed ad box).
    */
   press = async (
     companyUid: string,
     uid: string,
     userUid: string,
     documentData: Record<string, unknown>,
+    adUid?: string,
   ): Promise<AdLayoutOpenResponse> => {
-    return this._saveToStorage(companyUid, uid, userUid, documentData, "PRESS");
+    return this._saveToStorage(companyUid, uid, userUid, documentData, "PRESS", adUid);
   };
 
   /**
@@ -594,6 +693,7 @@ export class AdLayoutService {
     userUid: string,
     documentData: Record<string, unknown>,
     newStatus: "PRESS" | undefined,
+    adUid?: string,
   ): Promise<AdLayoutOpenResponse> => {
     const entity = await prisma.pageLayoutAd.findUnique({
       where: { uid },
@@ -625,6 +725,7 @@ export class AdLayoutService {
       where: { uid },
       data: {
         ...(newStatus ? { status: newStatus } : {}),
+        ...(adUid !== undefined ? { adUid } : {}),
         updatedUserUid: userUid,
       },
     });
@@ -632,7 +733,7 @@ export class AdLayoutService {
     const layoutDir = buildStorageDir("ad-layout", companyUid, pubDate);
     const layoutPath = join(layoutDir, `${uid}.json`);
     await storage.writeRaw(layoutPath, layoutBuffer);
-    logger.log("Ad layout file saved", { uid, status: updated.status, path: layoutPath });
+    logger.log("Ad layout file saved", { uid, status: updated.status, path: layoutPath, adUid });
 
     return {
       uid: updated.uid,

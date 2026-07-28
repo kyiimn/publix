@@ -9,6 +9,7 @@ const router = Router({ mergeParams: true });
 
 router.post("/", controller.create);
 router.post("/batch", controller.createBatch);
+router.put("/batch", controller.syncBatch);
 router.get("/", controller.getAll);
 router.get("/:uid", controller.getByUid);
 router.post("/:uid/open", controller.open);

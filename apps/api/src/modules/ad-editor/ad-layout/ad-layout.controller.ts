@@ -1,6 +1,6 @@
 import { Request, Response, NextFunction } from "express";
 import { AdLayoutService } from "./ad-layout.service";
-import { adLayoutListQuerySchema, uidParamSchema, createAdLayoutSchema, saveAdLayoutSchema, copyAdLayoutToEditionSchema, createAdLayoutBatchSchema } from "@paper-gen/dto";
+import { adLayoutListQuerySchema, uidParamSchema, createAdLayoutSchema, saveAdLayoutSchema, copyAdLayoutToEditionSchema, createAdLayoutBatchSchema, syncAdLayoutBatchSchema } from "@paper-gen/dto";
 import { requireUser } from "@/lib/request-guards";
 
 export class AdLayoutController {
@@ -50,6 +50,17 @@ export class AdLayoutController {
     }
   };
 
+  syncBatch = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+    try {
+      const { companyUid } = requireUser(req);
+      const dto = syncAdLayoutBatchSchema.parse(req.body);
+      const items = await this._service.syncBatch(companyUid, dto);
+      res.status(200).json({ ok: true, data: { items } });
+    } catch (error) {
+      next(error);
+    }
+  };
+
   open = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     try {
       const { companyUid, uid: userUid } = requireUser(req);
@@ -66,7 +77,7 @@ export class AdLayoutController {
       const { companyUid, uid: userUid } = requireUser(req);
       const { uid } = uidParamSchema.parse(req.params);
       const dto = saveAdLayoutSchema.parse(req.body);
-      const result = await this._service.save(companyUid, uid, userUid, dto.documentData);
+      const result = await this._service.save(companyUid, uid, userUid, dto.documentData, dto.adUid);
       res.status(200).json({ ok: true, data: result });
     } catch (error) {
       next(error);
@@ -78,7 +89,7 @@ export class AdLayoutController {
       const { companyUid, uid: userUid } = requireUser(req);
       const { uid } = uidParamSchema.parse(req.params);
       const dto = saveAdLayoutSchema.parse(req.body);
-      const result = await this._service.press(companyUid, uid, userUid, dto.documentData);
+      const result = await this._service.press(companyUid, uid, userUid, dto.documentData, dto.adUid);
       res.status(200).json({ ok: true, data: result });
     } catch (error) {
       next(error);
