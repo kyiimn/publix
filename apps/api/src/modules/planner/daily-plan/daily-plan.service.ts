@@ -1,7 +1,18 @@
+import { join } from "node:path";
 import { prisma } from "@/lib/db";
 import { createLogger } from "@paper-gen/core";
 import { HttpError } from "@/lib/http-error";
 import { throwPrismaAsHttpError } from "@/lib/db-error";
+import { parsePubDateToDate } from "@/lib/pub-date";
+import { storage, buildStorageDir, buildStoragePath } from "@/modules/storage";
+import {
+  extractHeaderBoxes,
+  removeHeaderBoxes,
+  removeAdBoxes,
+  applyTextReplacements,
+  buildAdBox,
+} from "@/modules/editor/page-layout/layout-sync-helpers";
+import { AdInitialLayoutBuilder } from "@/modules/ad-editor/ad-layout/initial-layout-builder";
 import type {
   CreateDailyPlanRequest,
   UpdateDailyPlanRequest,
@@ -127,6 +138,34 @@ export class DailyPlanService {
 
   update = async (companyUid: string, uid: string, dto: UpdateDailyPlanRequest) => {
     const existing = await this.getByUid(companyUid, uid);
+
+    // 강판(PRESS)되었거나 잠금(isLock) 상태인 지면/광고지면이 하나라도 있으면
+    // 일일계획 수정을 차단한다. 면머리/템플릿/광고규격은 레이아웃 파일 생성의 핵심 입력이므로
+    // 강판 이후의 변경은 지면 데이터파일과 DailyPlan을 불일치시키고,
+    // 잠금 상태에서의 변경은 편집 중인 사용자의 작업 내용과 충돌한다.
+    // 레이아웃 파일과 무관한 pageName/colorType/workerUserUid 등의 필드 역시
+    // 동일한 DailyPlan 행에 묶여 있으므로 일관성을 위해 update 자체를 거부한다.
+    const [pressedLayout, pressedAdLayout, lockedLayout, lockedAdLayout] = await Promise.all([
+      prisma.pageLayout.findFirst({ where: { planUid: uid, status: "PRESS" }, select: { uid: true } }),
+      prisma.pageLayoutAd.findFirst({ where: { planUid: uid, status: "PRESS" }, select: { uid: true } }),
+      prisma.pageLayout.findFirst({ where: { planUid: uid, isLock: true }, select: { uid: true } }),
+      prisma.pageLayoutAd.findFirst({ where: { planUid: uid, isLock: true }, select: { uid: true } }),
+    ]);
+    if (pressedLayout || pressedAdLayout) {
+      throw new HttpError(
+        409,
+        "이미 강판된 지면이 있어 일일계획을 수정할 수 없습니다.",
+        "DAILY_PLAN_HAS_PRESSED_LAYOUT",
+      );
+    }
+    if (lockedLayout || lockedAdLayout) {
+      throw new HttpError(
+        409,
+        "편집 중인 지면이 있어 일일계획을 수정할 수 없습니다.",
+        "DAILY_PLAN_HAS_LOCKED_LAYOUT",
+      );
+    }
+
     const data: Record<string, unknown> = {};
     // 게재일(publishUid), 면(page), 섹션(sectionUid), 섹션면(sectionPage),
     // 지역(regionUid), 지면구조(pageStructUid)는 생성 후 변경 불가 — DTO에서 제외됨.
@@ -145,13 +184,335 @@ export class DailyPlanService {
       throw new HttpError(422, "pageHeaderUid 또는 pageTemplateUid 중 하나는 반드시 선택되어야 합니다.", "HEADER_OR_TEMPLATE_REQUIRED");
     }
 
+    // 변경 여부 감지: pageHeaderUid/pageTemplateUid 중 실제로 바뀌었는지, adInfoUid가 바뀌었는지.
+    const headerChanged =
+      (data.pageHeaderUid !== undefined && (data.pageHeaderUid as string | null) !== existing.pageHeaderUid) ||
+      (data.pageTemplateUid !== undefined && (data.pageTemplateUid as string | null) !== existing.pageTemplateUid);
+    const adInfoChanged =
+      data.adInfoUid !== undefined && (data.adInfoUid as string | null) !== existing.adInfoUid;
+
     try {
       const entity = await prisma.dailyPlan.update({ where: { uid }, data, include: DAILY_PLAN_INCLUDE });
-      logger.log("DailyPlan updated", { uid });
+
+      if (headerChanged || adInfoChanged) {
+        await this._syncLayoutFiles(companyUid, uid, entity, {
+          headerChanged,
+          adInfoChanged,
+          nextHeader,
+          nextTemplate,
+          nextAdInfoUid: data.adInfoUid !== undefined ? (data.adInfoUid as string | null) : existing.adInfoUid,
+        });
+      }
+
+      logger.log("DailyPlan updated", { uid, headerChanged, adInfoChanged });
       return formatDailyPlan(entity);
     } catch (error) {
       return throwPrismaAsHttpError(error);
     }
+  };
+
+  /**
+   * 이미 생성된 PageLayout 지면데이터 파일들을 DailyPlan 변경에 맞춰 갱신한다.
+   *
+   * headerChanged: 모든 PageLayout 파일에서 role="header" 박스를 제거하고,
+   * nextHeader(또는 nextTemplate이 가리키는 PageHeader)에서 추출한 새 헤더 박스에
+   * 치환 규칙을 적용해 다시 삽입한다. 템플릿 변경 시에도 헤더만 적용한다.
+   *
+   * adInfoChanged: 모든 PageLayout 파일에서 role="ad" 박스를 제거한다.
+   * nextAdInfoUid가 null이 아니면 새 광고 박스를 삽입하고, null이면 제거만 한다.
+   * 그리고 이 DailyPlan에 연결된 모든 PageLayoutAd 행과 ad-layout 파일을 삭제한다.
+   *
+   * 갱신된 PageLayout은 version을 1 증가시켜 새 버전 파일로 저장한다.
+   *
+   * @param companyUid - 회사 범위
+   * @param planUid - DailyPlan uid
+   * @param plan - 갱신된 DailyPlan 엔티티
+   * @param changes - 동기화 옵션 (headerChanged, adInfoChanged, nextHeader, nextTemplate, nextAdInfoUid)
+   * @returns 없음
+   * @throws HttpError 500 if 면머리/템플릿 파일 읽기에 실패한 경우
+   */
+  private _syncLayoutFiles = async (
+    companyUid: string,
+    planUid: string,
+    plan: DailyPlanWithRelations,
+    changes: {
+      headerChanged: boolean;
+      adInfoChanged: boolean;
+      nextHeader: string | null;
+      nextTemplate: string | null;
+      nextAdInfoUid: string | null;
+    },
+  ): Promise<void> => {
+    const layouts = await prisma.pageLayout.findMany({
+      where: { planUid },
+      select: { uid: true, version: true, editionUid: true },
+    });
+    if (layouts.length === 0) return;
+
+    let newHeaderBoxes: unknown[] | null = null;
+    if (changes.headerChanged) {
+      const sourceHeaderUid = await this._resolveHeaderSourceUid(changes.nextHeader, changes.nextTemplate);
+      newHeaderBoxes = sourceHeaderUid ? await this._loadHeaderBoxes(companyUid, sourceHeaderUid) : [];
+    }
+
+    // undefined=adInfoChanged 아님, null=제거만, 객체=새 박스 삽입
+    let newAdBox: Record<string, unknown> | null | undefined = undefined;
+    if (changes.adInfoChanged) {
+      if (changes.nextAdInfoUid) {
+        const adInfo = await prisma.adInfo.findUnique({
+          where: { uid: changes.nextAdInfoUid },
+          select: { width: true, height: true },
+        });
+        if (adInfo) {
+          const structData = await this._loadPageStructData(plan.pageStructUid);
+          newAdBox = buildAdBox(adInfo.width, adInfo.height, plan.sectionPage, structData);
+        } else {
+          newAdBox = null;
+        }
+      } else {
+        newAdBox = null;
+      }
+    }
+
+    const replacements = changes.headerChanged ? await this._buildReplacements(plan) : {};
+
+    const pubDate = parsePubDateToDate(plan.publish.pubDate);
+    const layoutDir = buildStorageDir("layout", companyUid, pubDate);
+
+    for (const layout of layouts) {
+      const oldPath = join(layoutDir, `${layout.uid}.${layout.version}.json`);
+      let buffer: Buffer;
+      try {
+        buffer = await storage.read(oldPath);
+      } catch {
+        logger.error("PageLayout file not found during sync", { uid: layout.uid, version: layout.version, path: oldPath });
+        continue;
+      }
+      const doc = JSON.parse(buffer.toString("utf-8")) as { children?: unknown[] };
+      const children = Array.isArray(doc.children) ? doc.children : [];
+
+      let nextChildren = children;
+      if (changes.headerChanged && newHeaderBoxes) {
+        const withoutHeader = removeHeaderBoxes(nextChildren);
+        const replacedHeaders = applyTextReplacements([...newHeaderBoxes], replacements);
+        nextChildren = [...withoutHeader, ...replacedHeaders];
+      }
+      if (changes.adInfoChanged) {
+        const withoutAd = removeAdBoxes(nextChildren);
+        nextChildren = newAdBox ? [...withoutAd, newAdBox] : withoutAd;
+      }
+
+      doc.children = nextChildren;
+      const newBuffer = Buffer.from(JSON.stringify(doc), "utf-8");
+      const nextVersion = layout.version + 1;
+      const newPath = join(layoutDir, `${layout.uid}.${nextVersion}.json`);
+      await storage.writeRaw(newPath, newBuffer);
+
+      await prisma.pageLayout.update({
+        where: { uid: layout.uid },
+        data: { version: nextVersion },
+      });
+      logger.log("PageLayout synced after DailyPlan update", {
+        planUid,
+        layoutUid: layout.uid,
+        prevVersion: layout.version,
+        nextVersion,
+        headerChanged: changes.headerChanged,
+        adInfoChanged: changes.adInfoChanged,
+      });
+    }
+
+    // adInfoUid 변경 시 기존 PageLayoutAd의 (editionUid, adRegionUid) 세트를 보존하면서
+    // 행과 ad-layout 파일을 삭제한 뒤, 동일 세트로 재생성한다.
+    // 재생성 시 AdInitialLayoutBuilder.build가 업데이트된 DailyPlan을 읽으므로
+    // 새 adInfoUid가 반영된 초기 ad-layout 파일이 만들어진다.
+    if (changes.adInfoChanged) {
+      await this._recreateAdLayouts(companyUid, planUid, pubDate);
+    }
+  };
+
+  /**
+   * 기존 PageLayoutAd의 (editionUid, adRegionUid) 세트를 보존하면서
+   * 행과 ad-layout storage 파일을 모두 삭제한 뒤, 동일 세트로 재생성한다.
+   *
+   * 삭제 단계: 기존 PageLayoutAd 전체를 findMany해 uid·editionUid·adRegionUid를 수집하고,
+   * 행을 삭제한 뒤 storage의 ad-layout 파일도 삭제한다.
+   *
+   * 재생성 단계: editionUid별로 AdInitialLayoutBuilder.build를 한 번 호출해 초기 ad-layout
+   * 데이터를 얻고, 같은 판의 모든 adRegionUid에 동일한 데이터로 파일을 생성한다.
+   * 이는 기존 createBatch/syncBatch의 동작과 일관된다.
+   *
+   * @param companyUid - 회사 범위
+   * @param planUid - DailyPlan uid
+   * @param pubDate - 게재일 Date (storage 경로 분할용)
+   * @returns 없음
+   * @throws HttpError 500 if AdInitialLayoutBuilder.build가 헤더 소스 누락 등으로 실패한 경우
+   */
+  private _recreateAdLayouts = async (
+    companyUid: string,
+    planUid: string,
+    pubDate: Date,
+  ): Promise<void> => {
+    const existing = await prisma.pageLayoutAd.findMany({
+      where: { planUid },
+      select: { uid: true, editionUid: true, adRegionUid: true },
+    });
+    if (existing.length === 0) return;
+
+    const adLayoutDir = buildStorageDir("ad-layout", companyUid, pubDate);
+
+    for (const row of existing) {
+      await prisma.pageLayoutAd.delete({ where: { uid: row.uid } });
+      const adPath = join(adLayoutDir, `${row.uid}.json`);
+      await storage.delete(adPath);
+      logger.log("PageLayoutAd deleted for recreation", { planUid, layoutAdUid: row.uid, path: adPath });
+    }
+
+    // editionUid별로 그룹화하여 동일 판의 adRegionUid 세트를 모은다.
+    const editionToRegions = new Map<string, string[]>();
+    for (const row of existing) {
+      const list = editionToRegions.get(row.editionUid) ?? [];
+      list.push(row.adRegionUid);
+      editionToRegions.set(row.editionUid, list);
+    }
+
+    const builder = new AdInitialLayoutBuilder(companyUid);
+    for (const [editionUid, adRegionUids] of editionToRegions) {
+      const documentData = await builder.build(planUid, editionUid);
+      const layoutBuffer = Buffer.from(JSON.stringify(documentData), "utf-8");
+
+      for (const adRegionUid of adRegionUids) {
+        const entity = await prisma.pageLayoutAd.create({
+          data: {
+            planUid,
+            editionUid,
+            adRegionUid,
+            status: "EDIT",
+            isLock: false,
+          },
+        });
+        const layoutPath = join(adLayoutDir, `${entity.uid}.json`);
+        await storage.writeRaw(layoutPath, layoutBuffer);
+        logger.log("PageLayoutAd recreated after adInfo change", {
+          planUid,
+          layoutAdUid: entity.uid,
+          editionUid,
+          adRegionUid,
+          path: layoutPath,
+        });
+      }
+    }
+  };
+
+  /**
+   * 변경 후 pageHeaderUid 또는 pageTemplateUid로부터 헤더 소스의 PageHeader uid를 해석한다.
+   *
+   * nextHeader가 있으면 그대로 반환하고, nextTemplate이 있으면 해당 PageTemplate이
+   * 가리키는 pageHeaderUid를 조회해 반환한다. 둘 다 없거나 템플릿이 헤더를 갖지 않으면 null.
+   *
+   * @param nextHeader - 변경된 pageHeaderUid (string | null)
+   * @param nextTemplate - 변경된 pageTemplateUid (string | null)
+   * @returns 헤더 소스 PageHeader uid 또는 null
+   * @throws HttpError 422 if pageHeaderUid도 pageTemplateUid도 없는 경우 (이론상 도달 불가 — 상위에서 검증됨)
+   */
+  private _resolveHeaderSourceUid = async (
+    nextHeader: string | null,
+    nextTemplate: string | null,
+  ): Promise<string | null> => {
+    if (nextHeader) return nextHeader;
+    if (nextTemplate) {
+      const template = await prisma.pageTemplate.findUnique({
+        where: { uid: nextTemplate },
+        select: { pageHeaderUid: true },
+      });
+      return template?.pageHeaderUid ?? null;
+    }
+    return null;
+  };
+
+  /**
+   * PageHeader storage 파일에서 role="header" 박스를 추출해 반환한다.
+   *
+   * @param companyUid - 회사 범위
+   * @param pageHeaderUid - PageHeader uid
+   * @returns role="header" 박스 배열 (빈 배열일 수 있음)
+   * @throws HttpError 500 if storage 파일 읽기에 실패한 경우
+   */
+  private _loadHeaderBoxes = async (companyUid: string, pageHeaderUid: string): Promise<unknown[]> => {
+    const headerPath = buildStoragePath("header", companyUid, pageHeaderUid, "json");
+    let buffer: Buffer;
+    try {
+      buffer = await storage.read(headerPath);
+    } catch {
+      throw new HttpError(500, "PageHeader 파일을 읽을 수 없습니다.", "HEADER_FILE_MISSING");
+    }
+    const headerDoc = JSON.parse(buffer.toString("utf-8")) as { children?: unknown[] };
+    return extractHeaderBoxes(headerDoc.children ?? []);
+  };
+
+  /**
+   * PageStructInfo의 data 컬럼을 로드한다.
+   * 광고 박스 생성 시 좌표 계산에 필요한 width/height/padding을 얻기 위해 사용한다.
+   *
+   * @param pageStructUid - PageStructInfo uid
+   * @returns 지면 구조 데이터 (width, height, padding*, columns, gap 등)
+   * @throws HttpError 404 if PageStructInfo가 없는 경우
+   */
+  private _loadPageStructData = async (pageStructUid: string): Promise<{
+    width: number;
+    height: number;
+    paddingTop?: number;
+    paddingBottom?: number;
+    paddingLeft?: number;
+    paddingRight?: number;
+    columns: number[];
+    gap: number;
+  }> => {
+    const pageStruct = await prisma.pageStructInfo.findUnique({
+      where: { uid: pageStructUid },
+      select: { data: true },
+    });
+    if (!pageStruct) {
+      throw new HttpError(404, "PageStructInfo not found", "NOT_FOUND");
+    }
+    return pageStruct.data as {
+      width: number;
+      height: number;
+      paddingTop?: number;
+      paddingBottom?: number;
+      paddingLeft?: number;
+      paddingRight?: number;
+      columns: number[];
+      gap: number;
+    };
+  };
+
+  /**
+   * 헤더 텍스트 치환에 사용할 플레이스홀더 맵을 구성한다.
+   *
+   * DailyPlan의 page/sectionPage/section.name, Publish의 pubDate/pressNum,
+   * EditionInfo의 name이 필요하다. 헤더는 모든 PageLayout(판)에 공통 적용되지만
+   * $EDT$ 치환값은 판마다 다르므로, 헤더 교체 시점에는 첫 번째 판의 이름을 사용한다.
+   *
+   * @param plan - DailyPlan 엔티티
+   * @returns 플레이스홀더 → 값 매핑
+   */
+  private _buildReplacements = async (plan: DailyPlanWithRelations): Promise<Record<string, string>> => {
+    const firstEdition = await prisma.pageLayout.findFirst({
+      where: { planUid: plan.uid },
+      select: { edition: { select: { name: true } } },
+    });
+    const pubDate = plan.publish.pubDate;
+    return {
+      $PG$: String(plan.page),
+      $SEC$: plan.section.name,
+      $SECPG$: String(plan.sectionPage),
+      $EDT$: firstEdition?.edition.name ?? "",
+      $PNUM$: String(plan.publish.pressNum),
+      $PYY$: pubDate.slice(0, 4),
+      $PMM$: String(parseInt(pubDate.slice(4, 6), 10)),
+      $PDD$: String(parseInt(pubDate.slice(6, 8), 10)),
+    };
   };
 
   delete = async (companyUid: string, uid: string): Promise<void> => {

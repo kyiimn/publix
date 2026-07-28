@@ -2,97 +2,15 @@ import { prisma } from "@/lib/db";
 import { createLogger } from "@paper-gen/core";
 import { HttpError } from "@/lib/http-error";
 import { storage, buildStoragePath } from "@/modules/storage";
+import {
+  extractHeaderBoxes,
+  removeHeaderBoxes,
+  applyTextReplacements as applyReplacementsToHeaders,
+  buildAdBox as buildAdBoxData,
+  type LayoutDocumentData,
+} from "./layout-sync-helpers";
 
 const logger = createLogger("InitialLayoutBuilder");
-
-/** BoxData와 그 children을 포함한 지면 데이터의 JSON 표현. */
-type LayoutDocumentData = Record<string, unknown>;
-
-/** BoxData의 children이 될 수 있는 타입 (재귀 순회용). */
-type LayoutChild = { type: string; role?: string; children?: LayoutChild[] | unknown };
-
-/**
- * 텍스트 치환 맵: 헤더 내의 플레이스홀더를 실제 값으로 변환한다.
- *
- * @param docData - 헤더 지면 데이터 (mutation 대상)
- * @param replacements - 플레이스홀더 → 실제 값 매핑
- */
-const applyTextReplacements = (docData: LayoutDocumentData, replacements: Record<string, string>): void => {
-  const replaceInString = (s: string): string => {
-    let result = s;
-    for (const [key, value] of Object.entries(replacements)) {
-      result = result.replaceAll(key, value);
-    }
-    return result;
-  };
-
-  const replaceInChildren = (child: unknown): unknown => {
-    if (typeof child === "string") return replaceInString(child);
-    if (Array.isArray(child)) return child.map(replaceInChildren);
-    if (child && typeof child === "object") {
-      const obj = child as Record<string, unknown>;
-      const next: Record<string, unknown> = {};
-      for (const [k, v] of Object.entries(obj)) {
-        if (k === "content" && typeof v === "string") {
-          next[k] = replaceInString(v);
-        } else if (k === "content" && Array.isArray(v)) {
-          next[k] = v.map((item): unknown => {
-            if (typeof item === "string") return replaceInString(item);
-            if (item && typeof item === "object" && "content" in item) {
-              const block = item as Record<string, unknown>;
-              return { ...block, content: replaceInString(String(block.content)) };
-            }
-            return item;
-          });
-        } else {
-          next[k] = replaceInChildren(v);
-        }
-      }
-      return next;
-    }
-    return child;
-  };
-
-  const children = docData["children"];
-  if (Array.isArray(children)) {
-    docData["children"] = children.map(replaceInChildren);
-  }
-};
-
-/**
- * children 배열에서 role이 "header"인 박스를 추출하여 반환하고,
- * 원본 children에서는 제거한다.
- *
- * @param children - BoxData 배열
- * @returns 추출된 header 박스 배열
- */
-const extractHeaderBoxes = (children: unknown[]): unknown[] => {
-  const headers: unknown[] = [];
-  const remaining: unknown[] = [];
-  for (const child of children) {
-    if (child && typeof child === "object" && "role" in child && (child as { role: string }).role === "header") {
-      headers.push(child);
-    } else {
-      remaining.push(child);
-    }
-  }
-  return headers;
-};
-
-/**
- * children 배열에서 role이 "header"인 박스를 제거한 나머지를 반환한다.
- *
- * @param children - BoxData 배열
- * @returns header가 제거된 children 배열
- */
-const removeHeaderBoxes = (children: unknown[]): unknown[] => {
-  return children.filter((child): boolean => {
-    if (child && typeof child === "object" && "role" in child) {
-      return (child as { role: string }).role !== "header";
-    }
-    return true;
-  });
-};
 
 /**
  * DailyPlan + EditionInfo로부터 초기 지면 데이터를 조립하는 빌더.
@@ -217,9 +135,9 @@ export class InitialLayoutBuilder {
     }
 
     // 3. 헤더 박스 텍스트 치환
+    applyReplacementsToHeaders(headerBoxes, replacements);
     const headerChildren = [...(documentData["children"] as unknown[]), ...headerBoxes];
     documentData["children"] = headerChildren;
-    applyTextReplacements(documentData, replacements);
 
     // 4. 템플릿의 경우 header 제거한 나머지 박스 결합
     if (templateBoxes.length > 0) {
@@ -234,7 +152,7 @@ export class InitialLayoutBuilder {
         select: { width: true, height: true },
       });
       if (adInfo) {
-        const adBox = this._buildAdBox(adInfo.width, adInfo.height, plan.sectionPage, structData);
+        const adBox = buildAdBoxData(adInfo.width, adInfo.height, plan.sectionPage, structData);
         const allChildren = [...(documentData["children"] as unknown[]), adBox];
         documentData["children"] = allChildren;
       }
@@ -284,48 +202,5 @@ export class InitialLayoutBuilder {
     const templateDoc = JSON.parse(buffer.toString("utf-8")) as { children?: unknown[] };
     const children = templateDoc.children ?? [];
     return removeHeaderBoxes(children);
-  };
-
-  /**
-   * 광고 박스를 생성하여 배치한다.
-   *
-   * 지면 하단을 기준으로 섹션면이 홀수면 오른쪽, 짝수면 왼쪽에 배치.
-   * position은 absolute, role은 "ad".
-   *
-   * @param adWidth - 광고 너비 (mm)
-   * @param adHeight - 광고 높이 (mm)
-   * @param sectionPage - 섹션면 번호 (홀짝 판별)
-   * @param structData - 지면 구조 데이터 (너비, 높이, 패딩)
-   * @returns 광고 박스 BoxData
-   */
-  private _buildAdBox = (
-    adWidth: number,
-    adHeight: number,
-    sectionPage: number,
-    structData: { width: number; height: number; paddingLeft?: number; paddingRight?: number; paddingBottom?: number },
-  ): Record<string, unknown> => {
-    const pageWidth = structData.width;
-    const pageHeight = structData.height;
-    const padLeft = structData.paddingLeft ?? 0;
-    const padRight = structData.paddingRight ?? 0;
-    const padBottom = structData.paddingBottom ?? 0;
-
-    const isOdd = sectionPage % 2 === 1;
-    const left = isOdd
-      ? pageWidth - padRight - adWidth
-      : padLeft;
-    const top = pageHeight - padBottom - adHeight;
-
-    return {
-      type: "box",
-      left,
-      top,
-      width: adWidth,
-      height: adHeight,
-      position: "absolute",
-      role: "ad",
-      zIndex: 0,
-      children: [],
-    };
   };
 }
