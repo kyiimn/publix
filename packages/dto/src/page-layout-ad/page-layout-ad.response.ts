@@ -24,6 +24,8 @@ export type AdLayoutResponse = {
   pageName: string;
   sectionName: string;
   sectionPage: number;
+  /** Denormalised from DailyPlan → RegionInfo. Used as a sort key. */
+  regionUid: string;
   regionName: string;
   colorType: "CMYK" | "GRAY" | "RGB";
   workerUserName: string | null;
