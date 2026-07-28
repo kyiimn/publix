@@ -440,20 +440,29 @@ export function PageHeaderForm({
               )}
             </div>
 
-            <div className="mt-auto rounded-md border bg-muted/50 p-3">
-              <p className="mb-1.5 text-xs font-medium text-muted-foreground">치환 키</p>
-              <div className="space-y-0.5 text-xs text-muted-foreground">
-                <div className="flex gap-2"><code className="font-mono text-foreground">$PG$</code><span>면</span></div>
-                <div className="flex gap-2"><code className="font-mono text-foreground">$SEC$</code><span>섹션</span></div>
-                <div className="flex gap-2"><code className="font-mono text-foreground">$SECPG$</code><span>섹션면</span></div>
-                <div className="flex gap-2"><code className="font-mono text-foreground">$EDT$</code><span>판</span></div>
-                <div className="flex gap-2"><code className="font-mono text-foreground">$TITLE$</code><span>면명</span></div>
-                <div className="flex gap-2"><code className="font-mono text-foreground">$PNUM$</code><span>제호</span></div>
-                <div className="flex gap-2"><code className="font-mono text-foreground">$PYY$</code><span>게재년</span></div>
-                <div className="flex gap-2"><code className="font-mono text-foreground">$PMM$</code><span>게재월</span></div>
-                <div className="flex gap-2"><code className="font-mono text-foreground">$PDD$</code><span>게재일</span></div>
+            <div className="mt-auto rounded-lg border bg-muted/30 p-4">
+              <p className="mb-3 text-sm font-semibold text-foreground">치환 키</p>
+              <div className="grid grid-cols-1 gap-x-4 gap-y-2">
+                {[
+                  ['$PG$', '면 번호'],
+                  ['$SEC$', '섹션명'],
+                  ['$SECPG$', '섹션면 번호'],
+                  ['$EDT$', '판명'],
+                  ['$TITLE$', '면명'],
+                  ['$PNUM$', '제호'],
+                  ['$PYY$', '게재년'],
+                  ['$PMM$', '게재월'],
+                  ['$PDD$', '게재일'],
+                ].map(([key, label]) => (
+                  <div key={key} className="flex items-center gap-2">
+                    <kbd className="inline-flex min-w-[4.5rem] items-center justify-center rounded border border-border bg-background px-1.5 py-0.5 font-mono text-xs font-medium tracking-wide text-foreground shadow-sm">
+                      {key}
+                    </kbd>
+                    <span className="text-sm text-muted-foreground">{label}</span>
+                  </div>
+                ))}
               </div>
-              <p className="mt-1.5 text-[11px] text-muted-foreground">텍스트에 위 키를 입력하면 지면 생성 시 자동으로 치환됩니다.</p>
+              <p className="mt-3 text-xs text-muted-foreground">텍스트에 키를 입력하면 지면 생성 시 실제 값으로 치환됩니다.</p>
             </div>
           </form>
 
