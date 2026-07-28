@@ -5,6 +5,8 @@ import {
   updateDailyPlanSchema,
   uidParamSchema,
   dailyPlanListQuerySchema,
+  nextPubDateQuerySchema,
+  generateDailySchema,
 } from "@paper-gen/dto";
 import { requireUser } from "@/lib/request-guards";
 
@@ -62,6 +64,43 @@ export class DailyPlanController {
       const { uid } = uidParamSchema.parse(req.params);
       await this._service.delete(companyUid, uid);
       res.status(204).send();
+    } catch (error) {
+      next(error);
+    }
+  };
+
+  getPublishByDate = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+    try {
+      const { companyUid } = requireUser(req);
+      const query = dailyPlanListQuerySchema.parse(req.query);
+      const result = await this._service.getPublishByDate(companyUid, query);
+      if (!result) {
+        res.status(404).json({ ok: false, message: "해당 게재일의 Publish가 없습니다.", code: "PUBLISH_NOT_FOUND" });
+        return;
+      }
+      res.status(200).json({ ok: true, data: result });
+    } catch (error) {
+      next(error);
+    }
+  };
+
+  getNextPubDate = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+    try {
+      const { companyUid } = requireUser(req);
+      const query = nextPubDateQuerySchema.parse(req.query);
+      const result = await this._service.getNextPubDate(companyUid, query);
+      res.status(200).json({ ok: true, data: result });
+    } catch (error) {
+      next(error);
+    }
+  };
+
+  generateDaily = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+    try {
+      const { companyUid } = requireUser(req);
+      const dto = generateDailySchema.parse(req.body);
+      const result = await this._service.generateDaily(companyUid, dto);
+      res.status(201).json({ ok: true, data: result });
     } catch (error) {
       next(error);
     }

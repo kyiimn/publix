@@ -14,7 +14,6 @@ import { PageStructService } from "@/modules/admin/page-struct/page-struct.servi
 import { HolidayService } from "@/modules/admin/holiday/holiday.service";
 import { FontInfoService } from "@/modules/admin/font-info/font-info.service";
 import { ColorInfoService } from "@/modules/admin/color-info/color-info.service";
-import { PublishService } from "@/modules/planner/publish/publish.service";
 import { PageHeaderService } from "@/modules/planner/page-header/page-header.service";
 import { PageTemplateService } from "@/modules/planner/page-template/page-template.service";
 import {
@@ -31,7 +30,6 @@ import {
   CodeHolidayController,
   CodeFontInfoController,
   CodeColorInfoController,
-  CodePublishController,
   CodePageHeaderController,
   CodePageTemplateController,
 } from "./code.controller";
@@ -50,7 +48,6 @@ const pageStructService = new PageStructService();
 const holidayService = new HolidayService();
 const fontInfoService = new FontInfoService();
 const colorInfoService = new ColorInfoService();
-const publishService = new PublishService();
 const pageHeaderService = new PageHeaderService();
 const pageTemplateService = new PageTemplateService();
 
@@ -68,7 +65,6 @@ const pageStructController = new CodePageStructController(pageStructService);
 const holidayController = new CodeHolidayController(holidayService);
 const fontInfoController = new CodeFontInfoController(fontInfoService);
 const colorInfoController = new CodeColorInfoController(colorInfoService);
-const publishController = new CodePublishController(publishService);
 const pageHeaderController = new CodePageHeaderController(pageHeaderService);
 const pageTemplateController = new CodePageTemplateController(pageTemplateService);
 
@@ -125,9 +121,6 @@ const colorInfoRouter = Router({ mergeParams: true });
 colorInfoRouter.get("/", colorInfoController.getAll);
 colorInfoRouter.get("/:uid", colorInfoController.getByUid);
 
-const publishRouter = Router({ mergeParams: true });
-publishRouter.get("/", publishController.getAll);
-
 const pageHeaderRouter = Router({ mergeParams: true });
 pageHeaderRouter.get("/", pageHeaderController.getAll);
 
@@ -152,7 +145,6 @@ router.use("/page-struct", pageStructRouter);
 router.use("/holiday", holidayRouter);
 router.use("/font-info", fontInfoRouter);
 router.use("/color-info", colorInfoRouter);
-router.use("/publish", publishRouter);
 router.use("/page-header", pageHeaderRouter);
 router.use("/page-template", pageTemplateRouter);
 
