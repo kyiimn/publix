@@ -124,7 +124,7 @@ function AdEditorLayout(): React.ReactElement {
   const handleSidebarPress = React.useCallback((): void => {
     setConfirmDialog({
       title: '강판',
-      description: '현재 편집 중인 데이터를 저장하고 강판(PRESS) 상태로 변경합니다.',
+      description: '현재 편집 중인 데이터를 저장하고 강판 상태로 변경합니다.',
       onConfirm: (): void => {
         actionsRef.current?.press();
         setConfirmDialog(null);
@@ -135,7 +135,7 @@ function AdEditorLayout(): React.ReactElement {
   const handleSidebarUnpress = React.useCallback((): void => {
     setConfirmDialog({
       title: '강판 해제',
-      description: '강판 상태를 편집(EDIT) 상태로 변경합니다.',
+      description: '강판 상태를 해제합니다.',
       onConfirm: (): void => {
         actionsRef.current?.unpress();
         setConfirmDialog(null);
