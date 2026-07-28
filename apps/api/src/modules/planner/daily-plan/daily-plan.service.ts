@@ -94,7 +94,7 @@ export class DailyPlanService {
       select: { uid: true },
     });
     if (!publish) {
-      return { items: [], total: 0 };
+      throw new HttpError(404, "해당 게재일의 출판 정보가 없습니다. 일일 계획을 먼저 생성해주세요.", "PUBLISH_NOT_FOUND");
     }
 
     const where = {
@@ -126,9 +126,17 @@ export class DailyPlanService {
   };
 
   create = async (companyUid: string, dto: CreateDailyPlanRequest) => {
+    const publish = await prisma.publish.findFirst({
+      where: { mediaUid: dto.mediaUid, pubDate: dto.pubDate, media: { companyUid } },
+      select: { uid: true },
+    });
+    if (!publish) {
+      throw new HttpError(404, "해당 게재일의 출판 정보가 없습니다. 일일 계획을 먼저 생성해주세요.", "PUBLISH_NOT_FOUND");
+    }
+
     const data = {
       mediaUid: dto.mediaUid,
-      publishUid: dto.publishUid,
+      publishUid: publish.uid,
       sectionUid: dto.sectionUid,
       regionUid: dto.regionUid,
       pageStructUid: dto.pageStructUid,
@@ -145,7 +153,7 @@ export class DailyPlanService {
       const entity = await prisma.dailyPlan.create({ data, include: DAILY_PLAN_INCLUDE });
       logger.log("DailyPlan created", { uid: entity.uid });
 
-      await createInitialPageLayout(companyUid, entity.uid, dto.mediaUid, entity.publish.pubDate);
+      await createInitialPageLayout(companyUid, entity.uid, dto.mediaUid, dto.pubDate);
 
       return formatDailyPlan(entity);
     } catch (error) {

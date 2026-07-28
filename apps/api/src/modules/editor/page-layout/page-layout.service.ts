@@ -288,11 +288,19 @@ export class PageLayoutService {
    * });
    */
   createNewPage = async (companyUid: string, userUid: string, dto: CreateNewPageLayoutRequest): Promise<{ uid: string }> => {
+    const publish = await prisma.publish.findFirst({
+      where: { mediaUid: dto.mediaUid, pubDate: dto.pubDate, media: { companyUid } },
+      select: { uid: true },
+    });
+    if (!publish) {
+      throw new HttpError(404, "해당 게재일의 출판 정보가 없습니다. 일일 계획을 먼저 생성해주세요.", "PUBLISH_NOT_FOUND");
+    }
+
     try {
       const plan = await prisma.dailyPlan.create({
         data: {
           mediaUid: dto.mediaUid,
-          publishUid: dto.publishUid,
+          publishUid: publish.uid,
           sectionUid: dto.sectionUid,
           regionUid: dto.regionUid,
           pageStructUid: dto.pageStructUid,
@@ -305,10 +313,10 @@ export class PageLayoutService {
           ...(dto.pageHeaderUid !== undefined && { pageHeaderUid: dto.pageHeaderUid }),
           ...(dto.pageTemplateUid !== undefined && { pageTemplateUid: dto.pageTemplateUid }),
         },
-        select: { uid: true, publish: { select: { pubDate: true } } },
+        select: { uid: true },
       });
 
-      await createInitialPageLayout(companyUid, plan.uid, dto.mediaUid, plan.publish.pubDate, dto.editionUid);
+      await createInitialPageLayout(companyUid, plan.uid, dto.mediaUid, dto.pubDate, dto.editionUid);
 
       logger.log("New daily plan created from editor", { planUid: plan.uid });
       return { uid: plan.uid };
