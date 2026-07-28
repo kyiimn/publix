@@ -56,14 +56,9 @@ const STATUS_STYLES: Record<string, string> = {
 
 const columns: ColumnDef<PageLayoutResponse>[] = [
   {
-    accessorKey: 'editionName',
-    header: '판',
-    meta: { className: 'w-16' },
-  },
-  {
     accessorKey: 'page',
     header: '면',
-    meta: { className: 'w-10' },
+    meta: { className: 'w-12' },
     cell: ({ getValue }) => (
       <span className="font-mono text-xs">
         {getValue<number>()}
@@ -73,15 +68,10 @@ const columns: ColumnDef<PageLayoutResponse>[] = [
   {
     accessorKey: 'sectionName',
     header: '섹션',
-    meta: { className: 'w-20' },
-  },
-  {
-    accessorKey: 'sectionPage',
-    header: '섹션면',
-    meta: { className: 'w-16' },
-    cell: ({ getValue }) => (
+    meta: { className: 'w-12' },
+    cell: ({ getValue, row }) => (
       <span className="font-mono text-xs">
-        {getValue<number>()}
+        {`${getValue<string>()}${row.original.sectionPage}`}
       </span>
     ),
   },
