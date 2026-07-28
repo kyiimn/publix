@@ -6,6 +6,7 @@ import { throwPrismaAsHttpError } from "@/lib/db-error";
 import { parsePubDateToDate } from "@/lib/pub-date";
 import { storage, buildStorageDir } from "@/modules/storage";
 import { InitialLayoutBuilder } from "./initial-layout-builder";
+import { createInitialPageLayout } from "./page-layout-creator";
 import type { PageLayoutListQuery, PageLayoutResponse, PageLayoutOpenResponse, PageStatusValue, CreateNewPageLayoutRequest } from "@paper-gen/dto";
 
 const logger = createLogger("PageLayoutService");
@@ -205,23 +206,31 @@ export class PageLayoutService {
   };
 
   /**
-   * Create a single PageLayout row for a given DailyPlan + Edition.
+   * 특정 DailyPlan + Edition 조합의 PageLayout을 EDIT 상태로 생성한다.
    *
-   * Used by the "새 지면 만들기" flow to explicitly create a PageLayout
-   * for the edition selected in the dialog, rather than waiting for the
-   * auto-create-on-list behavior.
+   * "지면 열기"에서 INIT 상태(아직 PageLayout 행이 없는) 판을 선택했을 때 호출된다.
+   * `InitialLayoutBuilder`로 초기 지면 데이터를 빌드해 storage에 파일로 작성하고,
+   * `status="EDIT"`인 PageLayout 행을 생성한다. PageLayoutAd는 별도 흐름에서 생성된다.
    *
-   * @param companyUid - Company scope from JWT
+   * @param companyUid - 회사 범위 (storage 경로 구성용)
    * @param planUid - DailyPlan uid
    * @param editionUid - EditionInfo uid
-   * @returns The created PageLayout with denormalised fields
-   * @throws HttpError 404 if the DailyPlan is not found or out of scope
-   * @throws HttpError 409 if a PageLayout already exists for this plan+edition
+   * @returns 생성된 PageLayout (denormalised plan/edition 필드 포함)
+   * @throws HttpError 404 if DailyPlan이 없거나 회사 범위 밖
+   * @throws HttpError 409 if 해당 plan+edition의 PageLayout이 이미 존재
+   * @throws HttpError 422 if DailyPlan에 pageHeaderUid도 pageTemplateUid도 없음 (InitialLayoutBuilder)
+   * @throws HttpError 500 if 헤더/템플릿 storage 파일 읽기 실패 (InitialLayoutBuilder)
+   * @example
+   * const layout = await service.create(companyUid, planUid, editionUid);
+   * // → { uid, version: 1, status: "EDIT", ... }
    */
   create = async (companyUid: string, planUid: string, editionUid: string): Promise<PageLayoutResponse> => {
     const plan = await prisma.dailyPlan.findUnique({
       where: { uid: planUid },
-      select: { media: { select: { companyUid: true } } },
+      select: {
+        media: { select: { companyUid: true } },
+        publish: { select: { pubDate: true } },
+      },
     });
     if (!plan || plan.media.companyUid !== companyUid) {
       throw new HttpError(404, "DailyPlan not found", "NOT_FOUND");
@@ -234,17 +243,26 @@ export class PageLayoutService {
       throw new HttpError(409, "이미 해당 판의 지면이 존재합니다.", "DUPLICATE_PAGE_LAYOUT");
     }
 
+    const builder = new InitialLayoutBuilder(companyUid);
+    const documentData = await builder.build(planUid, editionUid);
+
     try {
       const entity = await prisma.pageLayout.create({
         data: {
           planUid,
           editionUid,
-          status: "INIT",
+          status: "EDIT",
           isLock: false,
         },
         include: DAILY_PLAN_INCLUDE,
       });
-      logger.log("PageLayout created", { uid: entity.uid, planUid, editionUid });
+
+      const layoutDir = buildStorageDir("layout", companyUid, parsePubDateToDate(plan.publish.pubDate));
+      const layoutPath = join(layoutDir, `${entity.uid}.${entity.version}.json`);
+      const layoutBuffer = Buffer.from(JSON.stringify(documentData), "utf-8");
+      await storage.writeRaw(layoutPath, layoutBuffer);
+      logger.log("PageLayout created with initial layout file", { uid: entity.uid, planUid, editionUid, path: layoutPath });
+
       return formatPageLayout(entity as unknown as PageLayoutWithRelations);
     } catch (error) {
       return throwPrismaAsHttpError(error);
@@ -252,19 +270,24 @@ export class PageLayoutService {
   };
 
   /**
-   * Create a new DailyPlan only (no PageLayout row).
+   * 새 DailyPlan과 기본 PageLayout을 함께 생성한다 (에디터 "새 지면 만들기" 흐름).
    *
-   * Used by the editor's "새 지면 만들기" flow. Injects the acting user's
-   * uid as `workerUserUid` on the DailyPlan. The PageLayout row is created
-   * lazily when the user opens the page from the list dialog.
+   * DailyPlan 행을 생성한 뒤 `createInitialPageLayout`으로 기본 PageLayout(EDIT) +
+   * 지면데이터 파일을 생성한다. PageLayoutAd는 광고지역 설정이 별도로 필요하므로 제외.
    *
-   * @param companyUid - Company scope from JWT
-   * @param userUid - Acting user uid (injected as `workerUserUid`)
-   * @param dto - Form data from the NewPageLayoutDialog
-   * @returns The created DailyPlan's uid
-   * @throws HttpError 409 if a DailyPlan already exists for the same publish+media+section+region+page
+   * @param companyUid - 회사 범위 (storage 경로 구성용)
+   * @param userUid - 작업 사용자 uid (DailyPlan.workerUserUid 주입용)
+   * @param dto - NewPageLayoutDialog 폼 데이터 (editionUid 포함)
+   * @returns 생성된 DailyPlan uid
+   * @throws HttpError 409 if 동일 publish+media+section+region+page의 DailyPlan이 이미 존재
+   * @throws HttpError 422/500 via InitialLayoutBuilder
+   * @example
+   * const { uid } = await service.createNewPage(companyUid, userUid, {
+   *   mediaUid, publishUid, editionUid, sectionUid, regionUid, pageStructUid,
+   *   pageName: "종합", page: 1, sectionPage: 1, colorType: "CMYK", pageHeaderUid,
+   * });
    */
-  createNewPage = async (_companyUid: string, userUid: string, dto: CreateNewPageLayoutRequest): Promise<{ uid: string }> => {
+  createNewPage = async (companyUid: string, userUid: string, dto: CreateNewPageLayoutRequest): Promise<{ uid: string }> => {
     try {
       const plan = await prisma.dailyPlan.create({
         data: {
@@ -282,7 +305,10 @@ export class PageLayoutService {
           ...(dto.pageHeaderUid !== undefined && { pageHeaderUid: dto.pageHeaderUid }),
           ...(dto.pageTemplateUid !== undefined && { pageTemplateUid: dto.pageTemplateUid }),
         },
+        select: { uid: true, publish: { select: { pubDate: true } } },
       });
+
+      await createInitialPageLayout(companyUid, plan.uid, dto.mediaUid, plan.publish.pubDate, dto.editionUid);
 
       logger.log("New daily plan created from editor", { planUid: plan.uid });
       return { uid: plan.uid };
@@ -365,19 +391,19 @@ export class PageLayoutService {
   };
 
   /**
-   * Open a page layout for editing.
+   * PageLayout을 편집하기 위해 연다.
    *
-   * - `INIT` rows are upgraded to `EDIT`: an initial layout file is generated
-   *   from the DailyPlan's `pageHeaderUid` (preferred) or `pageTemplateUid`,
-   *   saved to storage at `layout/{companyUid}/{yyyy}/{MM}/{dd}/{uid}.{version}.json`,
-   *   and the status is updated to `EDIT`.
-   * - `EDIT`/`PRESS` rows load the existing layout file from storage.
+   * DB에 PageLayout 행이 존재한다는 것은 지면데이터 파일도 storage에 존재한다는
+   * 의미이므로(생성 시 함께 작성됨), 파일을 읽어 반환하고 잠금을 설정한다.
+   * `PRESS` 상태는 잠금을 설정하지 않고 읽기 전용으로 반환한다.
    *
-   * @param companyUid - Company scope from JWT
+   * @param companyUid - 회사 범위
    * @param uid - PageLayout uid
-   * @param userUid - Acting user uid (for `updatedUserUid`)
-   * @returns The layout uid, version, status, and document data
-   * @throws HttpError 404 if not found or outside company scope
+   * @param userUid - 작업 사용자 uid (lockUserUid, updatedUserUid)
+   * @returns layout uid, version, status, document data
+   * @throws HttpError 404 if PageLayout이 없거나 회사 범위 밖
+   * @throws HttpError 409 if 다른 사용자가 잠근 상태
+   * @throws HttpError 500 if storage에서 지면 파일을 읽을 수 없음
    * @example
    * const result = await service.open("c1", "pl-1", "u1");
    * // result → { uid: "pl-1", version: 1, status: "EDIT", documentData: {…} }
@@ -412,31 +438,6 @@ export class PageLayoutService {
     }
 
     const pubDate = parsePubDateToDate(entity.plan.publish.pubDate);
-
-    if (entity.status === "INIT") {
-      const builder = new InitialLayoutBuilder(companyUid);
-      const documentData = await builder.build(entity.planUid, entity.editionUid);
-
-      const layoutBuffer = Buffer.from(JSON.stringify(documentData), "utf-8");
-      const layoutDir = buildStorageDir("layout", companyUid, pubDate);
-      const layoutPath = join(layoutDir, `${uid}.${entity.version}.json`);
-      await storage.writeRaw(layoutPath, layoutBuffer);
-      logger.log("Initial layout file created", { uid, version: entity.version, path: layoutPath });
-
-      const updated = await prisma.pageLayout.update({
-        where: { uid },
-        data: { status: "EDIT", isLock: true, lockUserUid: userUid, updatedUserUid: userUid },
-      });
-
-      return {
-        uid: updated.uid,
-        version: updated.version,
-        status: updated.status,
-        documentData,
-      };
-    }
-
-    // EDIT or PRESS — load the existing layout file from storage.
     const layoutDir = buildStorageDir("layout", companyUid, pubDate);
     const layoutPath = join(layoutDir, `${entity.uid}.${entity.version}.json`);
 
