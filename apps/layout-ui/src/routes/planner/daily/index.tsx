@@ -8,7 +8,6 @@ import type {
   DailyPlanResponse,
   DailyPlanListResponse,
   PublishResponse,
-  PublishListResponse,
   SectionListResponse,
   RegionListResponse,
   PageStructListResponse,
@@ -42,8 +41,6 @@ function DailyPage(): React.ReactElement {
   const navigate = useNavigate();
 
   const [data, setData] = React.useState<DailyPlanListResponse>({ items: [], total: 0 });
-  const [publishes, setPublishes] = React.useState<PublishResponse[]>([]);
-  const [publishesLoaded, setPublishesLoaded] = React.useState(false);
   const [error, setError] = React.useState<string | null>(null);
   const [dialogOpen, setDialogOpen] = React.useState(false);
   const [editItem, setEditItem] = React.useState<DailyPlanResponse | undefined>(undefined);
@@ -54,45 +51,17 @@ function DailyPage(): React.ReactElement {
     [medias, mediaUid],
   );
 
-  const currentPublish = React.useMemo(
-    () => (pubDate ? publishes.find((p) => p.pubDate === pubDate) : undefined),
-    [pubDate, publishes],
-  );
-  const publishUid = currentPublish?.uid;
-
-  const refreshPublishes = React.useCallback(async (): Promise<void> => {
-    try {
-      const qs = buildQueryString({ ...(mediaUid ? { mediaUid } : {}) });
-      const result = await fetchApi<PublishListResponse>(`/planner/publish${qs}`);
-      if (result) {
-        setPublishes(result.items);
-      }
-    } catch {
-      // Silently ignore — publish list will be empty
-    } finally {
-      setPublishesLoaded(true);
-    }
-  }, [mediaUid]);
+  const currentPublishUid = data.items.length > 0 ? data.items[0]!.publishUid : undefined;
 
   const refreshData = React.useCallback(async (): Promise<void> => {
-    if (!pubDate) {
+    if (!pubDate || !mediaUid) {
       setData({ items: [], total: 0 });
       setError(null);
-      return;
-    }
-    if (!publishUid) {
-      setData({ items: [], total: 0 });
-      if (publishesLoaded) {
-        setError('해당 게재일의 일일계획이 생성되지 않았습니다. "일일 계획 생성" 버튼을 눌러 생성하세요.');
-      }
       return;
     }
     try {
       setError(null);
-      const qs = buildQueryString({
-        publishUid,
-        ...(mediaUid ? { mediaUid } : {}),
-      });
+      const qs = buildQueryString({ mediaUid, pubDate });
       const result = await fetchApi<DailyPlanListResponse>(`/planner/daily-plan${qs}`);
       if (result) {
         setData(result);
@@ -100,15 +69,14 @@ function DailyPage(): React.ReactElement {
     } catch (err) {
       const message =
         err instanceof ApiError
-          ? `일일계획 목록을 불러올 수 없습니다. (HTTP ${err.status})`
+          ? err.status === 404
+            ? '해당 게재일의 일일계획이 생성되지 않았습니다. "일일 계획 생성" 버튼을 눌러 생성하세요.'
+            : `일일계획 목록을 불러올 수 없습니다. (HTTP ${err.status})`
           : '일일계획 목록을 불러올 수 없습니다.';
       setError(message);
+      setData({ items: [], total: 0 });
     }
-  }, [pubDate, publishUid, mediaUid, publishesLoaded]);
-
-  React.useEffect(() => {
-    void refreshPublishes();
-  }, [refreshPublishes]);
+  }, [pubDate, mediaUid]);
 
   React.useEffect(() => {
     void refreshData();
@@ -209,7 +177,7 @@ function DailyPage(): React.ReactElement {
             <Button
               className="ml-auto"
               onClick={() => { setEditItem(undefined); setDialogOpen(true); }}
-              disabled={!publishUid}
+              disabled={!currentPublishUid}
             >
               <Plus />
               지면 추가
@@ -223,7 +191,7 @@ function DailyPage(): React.ReactElement {
         onSaved={refreshData}
         dailyPlan={editItem}
         mediaUid={mediaUid || undefined}
-        defaultPublishUid={publishUid}
+        defaultPublishUid={currentPublishUid}
         onLoadData={async (uid) => {
           const result = await fetchApi<DailyPlanResponse>(`/planner/daily-plan/${uid}`);
           if (!result) throw new Error('일일계획 항목을 불러올 수 없습니다.');
@@ -248,10 +216,12 @@ function DailyPage(): React.ReactElement {
         onDelete={async (uid) => {
           await fetchApi(`/planner/daily-plan/${uid}`, { method: 'DELETE' });
         }}
-        onLoadPublishes={async () => {
-          if (!mediaUid) return [];
-          const result = await fetchApi<PublishListResponse>(`/planner/publish${buildQueryString({ mediaUid })}`);
-          return result?.items ?? [];
+        onLoadPublishes={async (): Promise<PublishResponse[]> => {
+          if (!mediaUid || !pubDate) return [];
+          const result = await fetchApi<PublishResponse>(
+            `/planner/daily-plan/publish-by-date${buildQueryString({ mediaUid, pubDate })}`,
+          );
+          return result ? [result] : [];
         }}
         onLoadSections={async () => {
           if (!mediaUid) return [];
@@ -297,7 +267,6 @@ function DailyPage(): React.ReactElement {
         open={createPublishOpen}
         onOpenChange={setCreatePublishOpen}
         onCreated={async (pubDate) => {
-          await refreshPublishes();
           handlePubDateChange(pubDate);
         }}
         media={currentMedia}

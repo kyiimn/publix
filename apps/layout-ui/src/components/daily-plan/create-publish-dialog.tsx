@@ -89,7 +89,7 @@ export function CreatePublishDialog({
     void (async () => {
       try {
         const result = await fetchApi<NextPubDateResponse>(
-          `/planner/publish/next-pub-date${buildQueryString({ mediaUid: media.uid })}`,
+          `/planner/daily-plan/next-pub-date${buildQueryString({ mediaUid: media.uid })}`,
         );
         if (result) {
           setForm((prev) => ({ ...prev, pubDate: result.pubDate, pressNum: result.pressNum }));
@@ -114,7 +114,7 @@ export function CreatePublishDialog({
       setError(null);
       setSubmitting(true);
       try {
-        const result = await fetchApi<GenerateDailyResponse>('/planner/publish/generate-daily', {
+        const result = await fetchApi<GenerateDailyResponse>('/planner/daily-plan/generate-daily', {
           method: 'POST',
           body: JSON.stringify(parsed.data),
         });

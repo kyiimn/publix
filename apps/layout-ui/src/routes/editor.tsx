@@ -32,10 +32,8 @@ import { useWorkspace } from '@/contexts/workspace-context';
 import { EditorDialogProvider, type EditorActions, type EditorActionsRegistration } from '@/contexts/editor-dialog-context';
 import { fetchApi, ApiError, buildQueryString } from '@/lib/api';
 import { toast } from '@/components/ui/toast';
-import { createLogger } from '@paper-gen/core';
 import type {
   PublishResponse,
-  PublishListResponse,
   SectionListResponse,
   RegionListResponse,
   PageStructListResponse,
@@ -47,8 +45,6 @@ import type {
   EditionResponse,
   PageLayoutListResponse,
 } from '@paper-gen/dto';
-
-const logger = createLogger('EditorLayout');
 
 const noop = (): void => { };
 
@@ -77,8 +73,6 @@ function EditorLayout(): React.ReactElement {
   const [pageLayouts, setPageLayouts] = React.useState<PageLayoutListResponse['items']>([]);
   const [editions, setEditions] = React.useState<EditionOption[]>([]);
   const [submitting, setSubmitting] = React.useState(false);
-  const [publishes, setPublishes] = React.useState<PublishResponse[]>([]);
-  const [publishesLoaded, setPublishesLoaded] = React.useState(false);
   const [isPressed, setIsPressed] = React.useState(false);
   const [currentEditionUid, setCurrentEditionUid] = React.useState('');
   const [copyDialogOpen, setCopyDialogOpen] = React.useState(false);
@@ -170,79 +164,28 @@ function EditorLayout(): React.ReactElement {
     [medias, mediaUid],
   );
 
-  const currentPublish = React.useMemo(
-    () => (pubDate ? publishes.find((p) => p.pubDate === pubDate) : undefined),
-    [pubDate, publishes],
-  );
-  const publishUid = currentPublish?.uid;
-
-  const refreshPublishes = React.useCallback(async (): Promise<void> => {
-    try {
-      const qs = buildQueryString({ ...(mediaUid ? { mediaUid } : {}) });
-      const result = await fetchApi<PublishListResponse>(`/code/publish${qs}`);
-      if (result) {
-        setPublishes(result.items);
-      }
-    } catch {
-      setPublishes([]);
-    } finally {
-      setPublishesLoaded(true);
-    }
-  }, [mediaUid]);
-
-  React.useEffect(() => {
-    void refreshPublishes();
-  }, [refreshPublishes]);
-
-  const requirePublish = React.useCallback(async (): Promise<string | null> => {
+  const handleCreateNewPage = React.useCallback(async (editionUid?: string): Promise<void> => {
     if (!mediaUid) {
       toast.add({ type: 'error', description: '매체를 먼저 선택해주세요.' });
-      return null;
+      return;
     }
     if (!pubDate) {
       toast.add({ type: 'error', description: '게재일을 먼저 선택해주세요.' });
-      return null;
+      return;
     }
-
-    let list = publishes;
-    if (!publishesLoaded) {
-      try {
-        const qs = buildQueryString({ mediaUid });
-        const result = await fetchApi<PublishListResponse>(`/code/publish${qs}`);
-        if (result) {
-          list = result.items;
-          setPublishes(result.items);
-        }
-      } catch (err) {
-        const message =
-          err instanceof ApiError
-            ? `게재정보를 불러올 수 없습니다. (HTTP ${err.status})`
-            : '게재정보를 불러올 수 없습니다.';
-        toast.add({ type: 'error', description: message });
-        return null;
-      } finally {
-        setPublishesLoaded(true);
-      }
-    }
-
-    const found = list.find((p) => p.pubDate === pubDate);
-    if (!found) {
-      toast.add({ type: 'error', description: '선택한 게재일의 일일 계획이 생성되지 않았습니다. 먼저 일일 계획을 생성해주세요.' });
-      return null;
-    }
-    return found.uid;
-  }, [mediaUid, pubDate, publishes, publishesLoaded]);
-
-  const handleCreateNewPage = React.useCallback(async (editionUid?: string): Promise<void> => {
-    const uid = await requirePublish();
-    if (!uid) return;
     if (editionUid) setNewDialogEditionUid(editionUid);
     setNewDialogOpen(true);
-  }, [requirePublish]);
+  }, [mediaUid, pubDate]);
 
   const handleOpenPage = React.useCallback(async (): Promise<void> => {
-    const uid = await requirePublish();
-    if (!uid) return;
+    if (!mediaUid) {
+      toast.add({ type: 'error', description: '매체를 먼저 선택해주세요.' });
+      return;
+    }
+    if (!pubDate) {
+      toast.add({ type: 'error', description: '게재일을 먼저 선택해주세요.' });
+      return;
+    }
 
     setOpenDialogLoading(true);
     setOpenDialogOpen(true);
@@ -267,13 +210,15 @@ function EditorLayout(): React.ReactElement {
     } catch (err) {
       const message =
         err instanceof ApiError
-          ? `지면 목록을 불러올 수 없습니다. (HTTP ${err.status})`
+          ? err.status === 404
+            ? '선택한 게재일의 일일 계획이 생성되지 않았습니다. 먼저 일일 계획을 생성해주세요.'
+            : `지면 목록을 불러올 수 없습니다. (HTTP ${err.status})`
           : '지면 목록을 불러올 수 없습니다.';
       toast.add({ type: 'error', description: message });
     } finally {
       setOpenDialogLoading(false);
     }
-  }, [requirePublish, mediaUid, pubDate]);
+  }, [mediaUid, pubDate]);
 
   const handleSelectPage = React.useCallback(
     async (uid: string, planUid: string, editionUid: string): Promise<void> => {
@@ -429,15 +374,15 @@ function EditorLayout(): React.ReactElement {
               }}
               onSaved={(): void => { }}
               mediaUid={mediaUid || undefined}
-              defaultPublishUid={publishUid}
+              defaultPublishUid={undefined}
               defaultEditionUid={newDialogEditionUid || undefined}
               onSubmit={handleSubmitNewPage}
               onLoadPublishes={async (): Promise<PublishResponse[]> => {
-                if (!mediaUid) return [];
-                const result = await fetchApi<PublishListResponse>(
-                  `/code/publish${buildQueryString({ mediaUid })}`,
+                if (!mediaUid || !pubDate) return [];
+                const result = await fetchApi<PublishResponse>(
+                  `/planner/daily-plan/publish-by-date${buildQueryString({ mediaUid, pubDate })}`,
                 );
-                return result?.items ?? [];
+                return result ? [result] : [];
               }}
               onLoadEditions={async (): Promise<EditionListResponse['items']> => {
                 if (!mediaUid) return [];

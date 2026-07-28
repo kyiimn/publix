@@ -32,18 +32,13 @@ import { useWorkspace } from '@/contexts/workspace-context';
 import { AdEditorDialogProvider, type AdEditorActions, type AdEditorActionsRegistration } from '@/contexts/ad-editor-dialog-context';
 import { fetchApi, ApiError, buildQueryString } from '@/lib/api';
 import { toast } from '@/components/ui/toast';
-import { createLogger } from '@paper-gen/core';
 import type {
-  PublishResponse,
-  PublishListResponse,
   EditionListResponse,
   EditionResponse,
   AdLayoutListResponse,
   AdRegionListResponse,
   AdInfoListResponse,
 } from '@paper-gen/dto';
-
-const logger = createLogger('AdEditorLayout');
 
 const noop = (): void => { };
 
@@ -70,8 +65,6 @@ function AdEditorLayout(): React.ReactElement {
   const [pageLayouts, setPageLayouts] = React.useState<AdLayoutListResponse['items']>([]);
   const [editions, setEditions] = React.useState<EditionOption[]>([]);
   const [submitting, setSubmitting] = React.useState(false);
-  const [publishes, setPublishes] = React.useState<PublishResponse[]>([]);
-  const [publishesLoaded, setPublishesLoaded] = React.useState(false);
   const [isPressed, setIsPressed] = React.useState(false);
   const [currentEditionUid, setCurrentEditionUid] = React.useState('');
   const [copyDialogOpen, setCopyDialogOpen] = React.useState(false);
@@ -168,72 +161,15 @@ function AdEditorLayout(): React.ReactElement {
     [medias, mediaUid],
   );
 
-  const currentPublish = React.useMemo(
-    () => (pubDate ? publishes.find((p) => p.pubDate === pubDate) : undefined),
-    [pubDate, publishes],
-  );
-  const publishUid = currentPublish?.uid;
-
-  const refreshPublishes = React.useCallback(async (): Promise<void> => {
-    try {
-      const qs = buildQueryString({ ...(mediaUid ? { mediaUid } : {}) });
-      const result = await fetchApi<PublishListResponse>(`/code/publish${qs}`);
-      if (result) {
-        setPublishes(result.items);
-      }
-    } catch {
-      setPublishes([]);
-    } finally {
-      setPublishesLoaded(true);
-    }
-  }, [mediaUid]);
-
-  React.useEffect(() => {
-    void refreshPublishes();
-  }, [refreshPublishes]);
-
-  const requirePublish = React.useCallback(async (): Promise<string | null> => {
+  const handleOpenPage = React.useCallback(async (): Promise<void> => {
     if (!mediaUid) {
       toast.add({ type: 'error', description: '매체를 먼저 선택해주세요.' });
-      return null;
+      return;
     }
     if (!pubDate) {
       toast.add({ type: 'error', description: '게재일을 먼저 선택해주세요.' });
-      return null;
+      return;
     }
-
-    let list = publishes;
-    if (!publishesLoaded) {
-      try {
-        const qs = buildQueryString({ mediaUid });
-        const result = await fetchApi<PublishListResponse>(`/code/publish${qs}`);
-        if (result) {
-          list = result.items;
-          setPublishes(result.items);
-        }
-      } catch (err) {
-        const message =
-          err instanceof ApiError
-            ? `게재정보를 불러올 수 없습니다. (HTTP ${err.status})`
-            : '게재정보를 불러올 수 없습니다.';
-        toast.add({ type: 'error', description: message });
-        return null;
-      } finally {
-        setPublishesLoaded(true);
-      }
-    }
-
-    const found = list.find((p) => p.pubDate === pubDate);
-    if (!found) {
-      toast.add({ type: 'error', description: '선택한 게재일의 일일 계획이 생성되지 않았습니다. 먼저 일일 계획을 생성해주세요.' });
-      return null;
-    }
-    return found.uid;
-  }, [mediaUid, pubDate, publishes, publishesLoaded]);
-
-  const handleOpenPage = React.useCallback(async (): Promise<void> => {
-    const uid = await requirePublish();
-    if (!uid) return;
 
     setOpenDialogLoading(true);
     setOpenDialogOpen(true);
@@ -267,14 +203,16 @@ function AdEditorLayout(): React.ReactElement {
     } catch (err) {
       const message =
         err instanceof ApiError
-          ? `광고 지면 목록을 불러올 수 없습니다. (HTTP ${err.status})`
+          ? err.status === 404
+            ? '선택한 게재일의 일일 계획이 생성되지 않았습니다. 먼저 일일 계획을 생성해주세요.'
+            : `광고 지면 목록을 불러올 수 없습니다. (HTTP ${err.status})`
           : '광고 지면 목록을 불러올 수 없습니다.';
       toast.add({ type: 'error', description: message });
       setOpenDialogOpen(false);
     } finally {
       setOpenDialogLoading(false);
     }
-  }, [requirePublish, mediaUid, pubDate]);
+  }, [mediaUid, pubDate]);
 
   const handleSelectPage = React.useCallback(
     (uid: string): void => {
