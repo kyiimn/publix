@@ -222,7 +222,6 @@ function EditorLayout(): React.ReactElement {
   const handleSelectPage = React.useCallback(
     async (uid: string, planUid: string, editionUid: string): Promise<void> => {
       setOpenDialogOpen(false);
-      actionsRef.current?.unlock();
       if (uid) {
         void navigate({ to: '/editor/$uid', params: { uid } });
         return;

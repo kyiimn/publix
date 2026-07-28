@@ -217,7 +217,6 @@ function AdEditorLayout(): React.ReactElement {
   const handleSelectPage = React.useCallback(
     (uid: string): void => {
       setOpenDialogOpen(false);
-      actionsRef.current?.unlock();
       void navigate({ to: '/ad-editor/$uid', params: { uid } });
     },
     [navigate],
