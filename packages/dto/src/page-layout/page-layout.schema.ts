@@ -19,7 +19,7 @@ export type CreatePageLayoutRequest = z.infer<typeof createPageLayoutSchema>;
 
 export const createNewPageLayoutSchema = z.object({
   mediaUid: z.string().uuid(),
-  publishUid: z.string().uuid(),
+  pubDate: z.string().regex(/^\d{8}$/, "pubDate must be YYYYMMDD"),
   editionUid: z.string().uuid(),
   sectionUid: z.string().uuid(),
   regionUid: z.string().uuid(),

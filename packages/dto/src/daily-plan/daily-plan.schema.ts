@@ -26,7 +26,7 @@ import { colorTypeSchema } from "../week-plan/week-plan.schema.js";
 export const createDailyPlanSchema = z
   .object({
     mediaUid: z.string().uuid(),
-    publishUid: z.string().uuid(),
+    pubDate: z.string().regex(/^\d{8}$/, "pubDate must be YYYYMMDD"),
     sectionUid: z.string().uuid(),
     regionUid: z.string().uuid(),
     pageStructUid: z.string().uuid(),
