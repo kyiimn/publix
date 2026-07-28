@@ -6,12 +6,53 @@ import { LayoutEditor } from '@/components/editor/layout-editor';
 import { fetchApi } from '@/lib/api';
 import { useAdEditorDialog } from '@/contexts/ad-editor-dialog-context';
 import { createLogger } from '@paper-gen/core';
-import type { DocumentData } from 'layout-element/react';
+import type { DocumentData, BoxData } from 'layout-element/react';
 import type { AdLayoutOpenResponse, AdLayoutResponse } from '@paper-gen/dto';
 
 const logger = createLogger('AdEditorUid');
 
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/**
+ * 문서 트리에서 광고박스(role='ad') 하위에 배치된 광고의 UID(contentUid)를 추출한다.
+ *
+ * role='ad' 박스 자신과 그 모든 자손 박스를 DFS 순회하며, 가장 먼저 발견된
+ * contentUid(광고 placegun이 기록한 Ad.uid)를 반환한다.
+ * 여러 개라면 트리 순회상 첫 번째를 사용한다.
+ * contentUid가 UUID 형식이 아니면 undefined를 반환한다.
+ *
+ * @param doc - 현재 문서 데이터
+ * @returns 배치된 광고의 UID 또는 undefined
+ */
+const extractAdUid = (doc: DocumentData): string | undefined => {
+  const findContentUidInBox = (box: BoxData): string | undefined => {
+    if (box.contentUid && UUID_PATTERN.test(box.contentUid)) return box.contentUid;
+    if (Array.isArray(box.children)) {
+      for (const child of box.children as BoxData[]) {
+        const found = findContentUidInBox(child);
+        if (found) return found;
+      }
+    }
+    return undefined;
+  };
+
+  const findAdBoxContentUid = (boxes: BoxData[] | undefined): string | undefined => {
+    if (!boxes) return undefined;
+    for (const box of boxes) {
+      if (box.role === 'ad') {
+        const uid = findContentUidInBox(box);
+        if (uid) return uid;
+      }
+      if (Array.isArray(box.children)) {
+        const nested = findAdBoxContentUid(box.children as BoxData[]);
+        if (nested) return nested;
+      }
+    }
+    return undefined;
+  };
+
+  return findAdBoxContentUid(doc.children);
+};
 
 const adEditorUidParamsSchema = z.object({
   uid: z.string().regex(UUID_PATTERN, 'Invalid UUID'),
@@ -71,7 +112,7 @@ function AdEditorUidPage(): React.ReactElement {
   const { documentData: initialDocumentData, status: initialStatus, adLayout } = Route.useLoaderData();
   const { uid } = Route.useParams();
   const navigate = useNavigate();
-  const { registerActions, setPressedState, setCurrentEditionUid } = useAdEditorDialog();
+  const { registerActions, setPressedState } = useAdEditorDialog();
 
   const [injectedDocumentData, setInjectedDocumentData] = React.useState<DocumentData>(initialDocumentData);
   const [latestDocumentData, setLatestDocumentData] = React.useState<DocumentData>(initialDocumentData);
@@ -84,9 +125,7 @@ function AdEditorUidPage(): React.ReactElement {
     setInjectedDocumentData(initialDocumentData);
     setLatestDocumentData(initialDocumentData);
     setPageStatus(initialStatus);
-    setPressedState(initialStatus === 'PRESS');
-    setCurrentEditionUid(adLayout.editionUid);
-  }, [initialDocumentData, initialStatus, setPressedState, setCurrentEditionUid, adLayout.editionUid]);
+  }, [initialDocumentData, initialStatus]);
 
   const handleDocumentDataChange = React.useCallback((next: DocumentData): void => {
     setLatestDocumentData(next);
@@ -130,10 +169,11 @@ function AdEditorUidPage(): React.ReactElement {
 
   const handleSave = React.useCallback(async (): Promise<void> => {
     setActionError(null);
+    const adUid = extractAdUid(latestDocumentData);
     try {
       const result = await fetchApi<AdLayoutOpenResponse>(`/ad-editor/ad-layout/${uid}/save`, {
         method: 'PUT',
-        body: JSON.stringify({ documentData: latestDocumentData }),
+        body: JSON.stringify({ documentData: latestDocumentData, ...(adUid ? { adUid } : {}) }),
       });
       if (result) applyOpenResult(result);
     } catch (err) {
@@ -143,10 +183,11 @@ function AdEditorUidPage(): React.ReactElement {
 
   const handlePress = React.useCallback(async (): Promise<void> => {
     setActionError(null);
+    const adUid = extractAdUid(latestDocumentData);
     try {
       const result = await fetchApi<AdLayoutOpenResponse>(`/ad-editor/ad-layout/${uid}/press`, {
         method: 'PUT',
-        body: JSON.stringify({ documentData: latestDocumentData }),
+        body: JSON.stringify({ documentData: latestDocumentData, ...(adUid ? { adUid } : {}) }),
       });
       if (result) applyOpenResult(result);
     } catch (err) {
@@ -198,15 +239,14 @@ function AdEditorUidPage(): React.ReactElement {
   );
 
   React.useEffect(() => {
-    registerActions(actions);
-    return () => registerActions(null);
-  }, [registerActions, actions]);
+    registerActions({ actions, pressed: isPressed, editionUid: adLayout.editionUid });
+    return () => registerActions({ actions: null, pressed: false, editionUid: '' });
+  }, [registerActions, actions, isPressed, adLayout.editionUid]);
 
   const infoItems = [
     { label: '매체', value: adLayout.mediaName },
     { label: '면', value: String(adLayout.page) },
-    { label: '섹션', value: adLayout.sectionName },
-    { label: '섹션면', value: String(adLayout.sectionPage) },
+    { label: '섹션', value: `${adLayout.sectionName}${String(adLayout.sectionPage)}` },
     { label: '지역', value: adLayout.regionName },
     { label: '판', value: adLayout.editionName },
     { label: '면제목', value: adLayout.pageName },

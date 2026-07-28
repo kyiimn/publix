@@ -29,7 +29,7 @@ import { NewPageLayoutDialog, type NewPageLayoutFormData } from '@/components/pa
 import { OpenPageLayoutDialog, type EditionOption } from '@/components/page-layout/open-page-layout-dialog';
 import { CopyLayoutDialog } from '@/components/page-layout/copy-layout-dialog';
 import { useWorkspace } from '@/contexts/workspace-context';
-import { EditorDialogProvider, type EditorActions } from '@/contexts/editor-dialog-context';
+import { EditorDialogProvider, type EditorActions, type EditorActionsRegistration } from '@/contexts/editor-dialog-context';
 import { fetchApi, ApiError, buildQueryString } from '@/lib/api';
 import { toast } from '@/components/ui/toast';
 import { createLogger } from '@paper-gen/core';
@@ -85,10 +85,10 @@ function EditorLayout(): React.ReactElement {
   const [allEditions, setAllEditions] = React.useState<EditionResponse[]>([]);
 
   const actionsRef = React.useRef<EditorActions | null>(null);
-  const registerActions = React.useCallback((actions: EditorActions | null): void => {
-    actionsRef.current = actions;
-    setIsPressed(false);
-    setCurrentEditionUid('');
+  const registerActions = React.useCallback((registration: EditorActionsRegistration): void => {
+    actionsRef.current = registration.actions;
+    setIsPressed(registration.pressed);
+    setCurrentEditionUid(registration.editionUid);
   }, []);
 
   const setPressedState = React.useCallback((pressed: boolean): void => {

@@ -17,6 +17,13 @@ import {
   SelectValue,
 } from '@/components/ui/select';
 import { DataTable } from '@/components/data-table/data-table';
+import {
+  ContextMenu,
+  ContextMenuContent,
+  ContextMenuItem,
+  ContextMenuSeparator,
+  ContextMenuTrigger,
+} from '@/components/ui/context-menu';
 import { cn } from '@/lib/utils';
 
 type EditionOption = {
@@ -71,14 +78,9 @@ const getDisplayStatus = (item: AdLayoutResponse): string => {
 
 const columns: ColumnDef<AdLayoutResponse>[] = [
   {
-    accessorKey: 'editionName',
-    header: '판',
-    meta: { className: 'w-16' },
-  },
-  {
     accessorKey: 'page',
     header: '면',
-    meta: { className: 'w-10' },
+    meta: { className: 'w-12' },
     cell: ({ getValue, row }) => (
       <span className={cn('font-mono text-xs', !row.original.uid && 'text-muted-foreground')}>
         {getValue<number>()}
@@ -88,20 +90,10 @@ const columns: ColumnDef<AdLayoutResponse>[] = [
   {
     accessorKey: 'sectionName',
     header: '섹션',
-    meta: { className: 'w-20' },
+    meta: { className: 'w-12' },
     cell: ({ getValue, row }) => (
       <span className={cn(!row.original.uid && 'text-muted-foreground')}>
-        {getValue<string>()}
-      </span>
-    ),
-  },
-  {
-    accessorKey: 'sectionPage',
-    header: '섹션면',
-    meta: { className: 'w-16' },
-    cell: ({ getValue, row }) => (
-      <span className={cn('font-mono text-xs', !row.original.uid && 'text-muted-foreground')}>
-        {getValue<number>()}
+        {getValue<string>()}{row.original.sectionPage}
       </span>
     ),
   },
@@ -114,19 +106,6 @@ const columns: ColumnDef<AdLayoutResponse>[] = [
         {getValue<string>()}
       </span>
     ),
-  },
-  {
-    accessorKey: 'adInfoName',
-    header: '광고규격',
-    meta: { className: 'w-24' },
-    cell: ({ getValue, row }) => {
-      const value = getValue<string | null>();
-      return (
-        <span className={cn(!row.original.uid && 'text-muted-foreground')}>
-          {value ?? '-'}
-        </span>
-      );
-    },
   },
   {
     accessorKey: 'pageName',
@@ -146,6 +125,19 @@ const columns: ColumnDef<AdLayoutResponse>[] = [
       return (
         <span className={cn(!row.original.uid && 'text-muted-foreground')}>
           {COLOR_TYPE_LABELS[colorType] ?? colorType}
+        </span>
+      );
+    },
+  },
+  {
+    accessorKey: 'adInfoName',
+    header: '광고규격',
+    meta: { className: 'w-24' },
+    cell: ({ getValue, row }) => {
+      const value = getValue<string | null>();
+      return (
+        <span className={cn(!row.original.uid && 'text-muted-foreground')}>
+          {value ?? '-'}
         </span>
       );
     },
@@ -205,8 +197,10 @@ const columns: ColumnDef<AdLayoutResponse>[] = [
  *
  * 판을 선택한 후 광고 지면(AdLayout)을 선택할 수 있다.
  * 광고지역이 설정되지 않은(uid가 빈 문자열) 항목은 '광고지역 미설정' 상태로
- * 표시되며, 더블클릭으로 선택할 수 없다.
- * 광고지역이 설정된 항목만 더블클릭으로 편집할 수 있다.
+ * 표시되며, 더블클릭으로 편집할 수 없고 컨텍스트 메뉴의 '광고지역 설정'으로만
+ * 진입할 수 있다.
+ * 광고지역이 설정된 항목은 더블클릭으로 편집하거나, 우클릭 컨텍스트 메뉴에서
+ * '광고지면 편집' 또는 '광고지역 설정(수정)'을 선택할 수 있다.
  */
 function OpenAdLayoutDialog({
   open,
@@ -231,6 +225,8 @@ function OpenAdLayoutDialog({
 
   const canSelect = editionId !== '';
 
+  const [contextItem, setContextItem] = React.useState<AdLayoutResponse | null>(null);
+
   /**
    * Handle row double-click.
    *
@@ -247,9 +243,26 @@ function OpenAdLayoutDialog({
     onSelectPage(row.uid);
   };
 
+  const handleRowContextMenu = React.useCallback(
+    (row: AdLayoutResponse): void => {
+      setContextItem(row);
+    },
+    [],
+  );
+
+  const handleContextMenuEditPage = React.useCallback((): void => {
+    if (!contextItem?.uid) return;
+    onSelectPage(contextItem.uid);
+  }, [contextItem, onSelectPage]);
+
+  const handleContextMenuSetAdRegion = React.useCallback((): void => {
+    if (!contextItem) return;
+    onSetAdRegion(contextItem);
+  }, [contextItem, onSetAdRegion]);
+
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="sm:max-w-2xl">
+      <DialogContent className="sm:max-w-3xl">
         <DialogHeader>
           <DialogTitle>광고 지면 열기</DialogTitle>
           <DialogDescription>
@@ -282,12 +295,37 @@ function OpenAdLayoutDialog({
             판을 먼저 선택해주세요.
           </div>
         ) : (
-          <DataTable
-            columns={columns}
-            data={filtered}
-            hidePagination
-            onRowDoubleClick={handleRowDoubleClick}
-          />
+          <ContextMenu>
+            <ContextMenuTrigger className="block">
+              <DataTable
+                columns={columns}
+                data={filtered}
+                hidePagination
+                onRowDoubleClick={handleRowDoubleClick}
+                onRowContextMenu={handleRowContextMenu}
+              />
+            </ContextMenuTrigger>
+            <ContextMenuContent>
+              {contextItem?.uid ? (
+                <>
+                  <ContextMenuItem onClick={handleContextMenuEditPage}>
+                    광고지면 편집
+                  </ContextMenuItem>
+                  <ContextMenuSeparator />
+                  <ContextMenuItem onClick={handleContextMenuSetAdRegion}>
+                    광고지역 설정
+                  </ContextMenuItem>
+                </>
+              ) : (
+                <ContextMenuItem
+                  onClick={handleContextMenuSetAdRegion}
+                  disabled={!contextItem}
+                >
+                  광고지역 설정
+                </ContextMenuItem>
+              )}
+            </ContextMenuContent>
+          </ContextMenu>
         )}
 
         <div className="flex justify-end pt-2">

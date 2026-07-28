@@ -9,6 +9,12 @@ type EditorActions = {
   copyToEdition: (targetEditionUid: string) => void;
 };
 
+type EditorActionsRegistration = {
+  actions: EditorActions | null;
+  pressed: boolean;
+  editionUid: string;
+};
+
 type EditorDialogContextType = {
   openNewPageDialog: () => void;
   openOpenPageDialog: () => void;
@@ -18,7 +24,7 @@ type EditorDialogContextType = {
   currentEditionUid: string;
   setPressedState: (pressed: boolean) => void;
   setCurrentEditionUid: (uid: string) => void;
-  registerActions: (actions: EditorActions | null) => void;
+  registerActions: (registration: EditorActionsRegistration) => void;
 };
 
 const EditorDialogContext = React.createContext<EditorDialogContextType | null>(null);
@@ -62,21 +68,4 @@ export function useEditorDialog(): EditorDialogContextType {
   return ctx;
 }
 
-/**
- * Hook for `$uid.tsx` to register editor actions (close, save, press, unpress)
- * and receive the current documentData for the sidebar to use.
- *
- * @param register - registration function from context
- * @param actions - editor actions to register, or null on unmount
- */
-export function useEditorActions(
-  register: (actions: EditorActions | null) => void,
-  actions: EditorActions,
-): void {
-  React.useEffect(() => {
-    register(actions);
-    return () => register(null);
-  }, [register, actions]);
-}
-
-export type { EditorActions };
+export type { EditorActions, EditorActionsRegistration };

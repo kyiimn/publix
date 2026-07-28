@@ -29,7 +29,7 @@ import { OpenAdLayoutDialog, type EditionOption } from '@/components/page-layout
 import { SetAdRegionDialog } from '@/components/page-layout-ad/set-ad-region-dialog';
 import { CopyLayoutDialog } from '@/components/page-layout/copy-layout-dialog';
 import { useWorkspace } from '@/contexts/workspace-context';
-import { AdEditorDialogProvider, type AdEditorActions } from '@/contexts/ad-editor-dialog-context';
+import { AdEditorDialogProvider, type AdEditorActions, type AdEditorActionsRegistration } from '@/contexts/ad-editor-dialog-context';
 import { fetchApi, ApiError, buildQueryString } from '@/lib/api';
 import { toast } from '@/components/ui/toast';
 import { createLogger } from '@paper-gen/core';
@@ -83,10 +83,10 @@ function AdEditorLayout(): React.ReactElement {
   const [setAdRegionSubmitting, setSetAdRegionSubmitting] = React.useState(false);
 
   const actionsRef = React.useRef<AdEditorActions | null>(null);
-  const registerActions = React.useCallback((actions: AdEditorActions | null): void => {
-    actionsRef.current = actions;
-    setIsPressed(false);
-    setCurrentEditionUid('');
+  const registerActions = React.useCallback((registration: AdEditorActionsRegistration): void => {
+    actionsRef.current = registration.actions;
+    setIsPressed(registration.pressed);
+    setCurrentEditionUid(registration.editionUid);
   }, []);
 
   const setPressedState = React.useCallback((pressed: boolean): void => {
@@ -293,51 +293,71 @@ function AdEditorLayout(): React.ReactElement {
     [],
   );
 
+  const initialSelectedRegionUids = React.useMemo((): string[] | undefined => {
+    if (!setAdRegionItem) return undefined;
+    if (!setAdRegionItem.uid) return undefined;
+    return pageLayouts
+      .filter(
+        (p) =>
+          p.planUid === setAdRegionItem.planUid &&
+          p.editionUid === setAdRegionItem.editionUid &&
+          p.uid !== '' &&
+          p.adRegionUid !== null,
+      )
+      .map((p) => p.adRegionUid as string);
+  }, [setAdRegionItem, pageLayouts]);
+
+  const refreshAdLayouts = React.useCallback(async (): Promise<void> => {
+    const qs = buildQueryString({ mediaUid: mediaUid!, pubDate: pubDate! });
+    const layoutResult = await fetchApi<AdLayoutListResponse>(`/ad-editor/ad-layout${qs}`);
+    if (layoutResult) {
+      setPageLayouts(layoutResult.items);
+      const editionMap = new Map<number, EditionOption>();
+      for (const item of layoutResult.items) {
+        if (!editionMap.has(item.editionId)) {
+          editionMap.set(item.editionId, {
+            id: item.editionId,
+            name: item.editionName,
+            sort: item.editionSort,
+          });
+        }
+      }
+      setEditions(Array.from(editionMap.values()).sort((a, b) => a.sort - b.sort));
+    }
+  }, [mediaUid, pubDate]);
+
   const handleSetAdRegionSubmit = React.useCallback(
     async (adRegionUids: string[]): Promise<void> => {
       if (!setAdRegionItem) return;
+      const isUpdate = setAdRegionItem.uid !== '';
       setSetAdRegionSubmitting(true);
       try {
-        const result = await fetchApi<{ items: AdLayoutListResponse['items'] }>('/ad-editor/ad-layout/batch', {
-          method: 'POST',
-          body: JSON.stringify({
-            planUid: setAdRegionItem.planUid,
-            editionUid: setAdRegionItem.editionUid,
-            adRegionUids,
-          }),
+        const url = '/ad-editor/ad-layout/batch';
+        const body = JSON.stringify({
+          planUid: setAdRegionItem.planUid,
+          editionUid: setAdRegionItem.editionUid,
+          adRegionUids,
+        });
+        await fetchApi<{ items: AdLayoutListResponse['items'] }>(url, {
+          method: isUpdate ? 'PUT' : 'POST',
+          body,
         });
         setSetAdRegionDialogOpen(false);
         setSetAdRegionItem(null);
 
-        const qs = buildQueryString({ mediaUid: mediaUid!, pubDate: pubDate! });
-        const layoutResult = await fetchApi<AdLayoutListResponse>(`/ad-editor/ad-layout${qs}`);
-        if (layoutResult) {
-          setPageLayouts(layoutResult.items);
-          const editionMap = new Map<number, EditionOption>();
-          for (const item of layoutResult.items) {
-            if (!editionMap.has(item.editionId)) {
-              editionMap.set(item.editionId, {
-                id: item.editionId,
-                name: item.editionName,
-                sort: item.editionSort,
-              });
-            }
-          }
-          setEditions(Array.from(editionMap.values()).sort((a, b) => a.sort - b.sort));
-        }
-
+        await refreshAdLayouts();
       } catch (err) {
         toast.add({
           type: 'error',
           description: err instanceof ApiError
-            ? `광고지역 설정에 실패했습니다. (HTTP ${err.status})`
-            : '광고지역 설정에 실패했습니다.',
+            ? `광고지역 ${isUpdate ? '수정' : '설정'}에 실패했습니다. (HTTP ${err.status})`
+            : `광고지역 ${isUpdate ? '수정' : '설정'}에 실패했습니다.`,
         });
       } finally {
         setSetAdRegionSubmitting(false);
       }
     },
-    [setAdRegionItem, mediaUid, pubDate, navigate],
+    [setAdRegionItem, refreshAdLayouts],
   );
 
   const baseGroups: readonly NavGroup[] = [
@@ -426,6 +446,7 @@ function AdEditorLayout(): React.ReactElement {
               adRegions={adRegions}
               adInfos={adInfos.map((ai) => ({ uid: ai.uid, name: ai.name, height: ai.height, width: ai.width }))}
               submitting={setAdRegionSubmitting}
+              initialSelectedRegionUids={initialSelectedRegionUids}
               onSubmit={handleSetAdRegionSubmit}
             />
 

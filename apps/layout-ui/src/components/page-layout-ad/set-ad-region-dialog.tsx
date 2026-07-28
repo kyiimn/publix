@@ -26,6 +26,13 @@ type SetAdRegionDialogProps = {
   adRegions: AdRegionResponse[];
   adInfos: AdInfoOption[];
   submitting: boolean;
+  /**
+   * 광고지역 UID 목록 — 이미 설정된 항목(uid !== "")을 수정할 때 전달.
+   * 전달되지 않거나 빈 배열이면 생성 모드로 동작(기존 동작).
+   * 전달되면 수정 모드: 체크박스 초기값으로 사용되며,
+   * 빈 배열로 제출해도(모든 광고지역 해제) 동작합니다.
+   */
+  initialSelectedRegionUids?: string[];
   onSubmit: (adRegionUids: string[]) => Promise<void>;
 };
 
@@ -38,14 +45,18 @@ const COLOR_TYPE_LABELS: Record<string, string> = {
 /**
  * 광고지역 설정 다이얼로그.
  *
- * 광고지역이 설정되지 않은(uid="") 지면 항목을 더블클릭하면 열리며,
- * 해당 지면의 정보를 표시하고 광고지역을 멀티 선택할 수 있다.
+ * - 생성 모드(`initialSelectedRegionUids` 미전달): uid="" 항목에서 새로 광고지역 설정.
+ * - 수정 모드(`initialSelectedRegionUids` 전달): 이미 설정된 항목의 광고지역을 변경.
+ *   체크 해제된 기존 광고지역은 PageLayoutAd + 지면파일이 삭제되고,
+ *   새로 체크된 광고지역은 PageLayoutAd + 지면파일이 생성됩니다.
+ *
  * @param open - 다이얼로그 열림 상태
  * @param onOpenChange - 다이얼로그 열림 상태 변경 핸들러
  * @param item - 광고지역을 설정할 지면 항목 (null이면 다이얼로그가 열리지 않음)
  * @param adRegions - 선택 가능한 광고지역 목록
  * @param adInfos - 광고규격 목록 (표시용)
  * @param submitting - 제출 중 여부
+ * @param initialSelectedRegionUids - 수정 모드에서 현재 설정된 광고지역 UID 목록
  * @param onSubmit - 선택된 광고지역 UID 목록을 전달하는 콜백
  */
 function SetAdRegionDialog({
@@ -55,15 +66,18 @@ function SetAdRegionDialog({
   adRegions,
   adInfos,
   submitting,
+  initialSelectedRegionUids,
   onSubmit,
 }: SetAdRegionDialogProps): React.ReactElement {
   const [selectedRegionUids, setSelectedRegionUids] = React.useState<Set<string>>(new Set());
 
+  const isUpdateMode = initialSelectedRegionUids !== undefined;
+
   React.useEffect(() => {
     if (open) {
-      setSelectedRegionUids(new Set());
+      setSelectedRegionUids(new Set(initialSelectedRegionUids ?? []));
     }
-  }, [open]);
+  }, [open, initialSelectedRegionUids]);
 
   if (!item) return <></>;
 
@@ -80,7 +94,7 @@ function SetAdRegionDialog({
   };
 
   const handleSubmit = (): void => {
-    if (selectedRegionUids.size === 0) return;
+    if (!isUpdateMode && selectedRegionUids.size === 0) return;
     void onSubmit(Array.from(selectedRegionUids));
   };
 
@@ -89,13 +103,22 @@ function SetAdRegionDialog({
     : '-';
   const adInfo = item.adInfoUid ? adInfos.find((ai) => ai.uid === item.adInfoUid) : null;
 
+  const submitDisabled = !isUpdateMode && selectedRegionUids.size === 0;
+  const submitLabel = submitting
+    ? '설정 중...'
+    : isUpdateMode
+      ? `광고지역 수정 (${selectedRegionUids.size})`
+      : `광고지역 설정 (${selectedRegionUids.size})`;
+
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="sm:max-w-md">
         <DialogHeader>
           <DialogTitle>광고지역 설정</DialogTitle>
           <DialogDescription>
-            이 지면에 광고지역을 설정하세요.
+            {isUpdateMode
+              ? '이 지면의 광고지역을 수정합니다. 체크 해제된 광고지역은 삭제됩니다.'
+              : '이 지면에 광고지역을 설정하세요.'}
           </DialogDescription>
         </DialogHeader>
 
@@ -113,13 +136,9 @@ function SetAdRegionDialog({
               </div>
               <div className="space-y-1">
                 <Label className="text-xs text-muted-foreground">섹션</Label>
-                <Input value={item.sectionName} disabled className="h-8 text-sm" />
+                <Input value={`${item.sectionName}${item.sectionPage}`} disabled className="h-8 text-sm" />
               </div>
               <div className="space-y-1">
-                <Label className="text-xs text-muted-foreground">섹션면</Label>
-                <Input value={String(item.sectionPage)} disabled className="h-8 text-sm font-mono" />
-              </div>
-              <div className="space-y-1 col-span-2">
                 <Label className="text-xs text-muted-foreground">지역</Label>
                 <Input value={item.regionName} disabled className="h-8 text-sm" />
               </div>
@@ -137,7 +156,9 @@ function SetAdRegionDialog({
 
           {/* 광고지역 멀티 선택 */}
           <div className="space-y-2">
-            <Label className="text-sm font-medium">광고지역 <span className="text-destructive">*</span></Label>
+            <Label className="text-sm font-medium">
+              광고지역 {!isUpdateMode && <span className="text-destructive">*</span>}
+            </Label>
             {adRegions.length === 0 ? (
               <p className="text-sm text-muted-foreground">사용 가능한 광고지역이 없습니다.</p>
             ) : (
@@ -159,6 +180,11 @@ function SetAdRegionDialog({
                 ))}
               </div>
             )}
+            {isUpdateMode && (
+              <p className="text-xs text-muted-foreground">
+                체크 해제된 광고지역의 지면은 삭제됩니다.
+              </p>
+            )}
           </div>
         </div>
 
@@ -168,9 +194,9 @@ function SetAdRegionDialog({
           </Button>
           <Button
             onClick={handleSubmit}
-            disabled={selectedRegionUids.size === 0 || submitting}
+            disabled={submitDisabled || submitting}
           >
-            {submitting ? '설정 중...' : `광고지역 설정 (${selectedRegionUids.size})`}
+            {submitLabel}
           </Button>
         </div>
       </DialogContent>

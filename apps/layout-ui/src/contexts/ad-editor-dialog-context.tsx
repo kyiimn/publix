@@ -9,6 +9,12 @@ type AdEditorActions = {
   copyToEdition: (targetEditionUid: string) => void;
 };
 
+type AdEditorActionsRegistration = {
+  actions: AdEditorActions | null;
+  pressed: boolean;
+  editionUid: string;
+};
+
 type AdEditorDialogContextType = {
   openOpenPageDialog: () => void;
   submitting: boolean;
@@ -17,7 +23,7 @@ type AdEditorDialogContextType = {
   currentEditionUid: string;
   setPressedState: (pressed: boolean) => void;
   setCurrentEditionUid: (uid: string) => void;
-  registerActions: (actions: AdEditorActions | null) => void;
+  registerActions: (registration: AdEditorActionsRegistration) => void;
 };
 
 const AdEditorDialogContext = React.createContext<AdEditorDialogContextType | null>(null);
@@ -61,21 +67,4 @@ export function useAdEditorDialog(): AdEditorDialogContextType {
   return ctx;
 }
 
-/**
- * Hook for `$uid.tsx` to register ad-editor actions (close, save, press, unpress)
- * and receive the current documentData for the sidebar to use.
- *
- * @param register - registration function from context
- * @param actions - ad-editor actions to register, or null on unmount
- */
-export function useAdEditorActions(
-  register: (actions: AdEditorActions | null) => void,
-  actions: AdEditorActions,
-): void {
-  React.useEffect(() => {
-    register(actions);
-    return () => register(null);
-  }, [register, actions]);
-}
-
-export type { AdEditorActions };
+export type { AdEditorActions, AdEditorActionsRegistration };

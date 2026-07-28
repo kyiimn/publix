@@ -72,7 +72,7 @@ function EditorUidPage(): React.ReactElement {
   const { documentData: initialDocumentData, status: initialStatus, pageLayout } = Route.useLoaderData();
   const { uid } = Route.useParams();
   const navigate = useNavigate();
-  const { registerActions, setPressedState, setCurrentEditionUid } = useEditorDialog();
+  const { registerActions, setPressedState } = useEditorDialog();
 
   const [injectedDocumentData, setInjectedDocumentData] = React.useState<DocumentData>(initialDocumentData);
   const [latestDocumentData, setLatestDocumentData] = React.useState<DocumentData>(initialDocumentData);
@@ -85,9 +85,7 @@ function EditorUidPage(): React.ReactElement {
     setInjectedDocumentData(initialDocumentData);
     setLatestDocumentData(initialDocumentData);
     setPageStatus(initialStatus);
-    setPressedState(initialStatus === 'PRESS');
-    setCurrentEditionUid(pageLayout.editionUid);
-  }, [initialDocumentData, initialStatus, setPressedState, setCurrentEditionUid, pageLayout.editionUid]);
+  }, [initialDocumentData, initialStatus]);
 
   const handleDocumentDataChange = React.useCallback((next: DocumentData): void => {
     setLatestDocumentData(next);
@@ -199,15 +197,14 @@ function EditorUidPage(): React.ReactElement {
   );
 
   React.useEffect(() => {
-    registerActions(actions);
-    return () => registerActions(null);
-  }, [registerActions, actions]);
+    registerActions({ actions, pressed: isPressed, editionUid: pageLayout.editionUid });
+    return () => registerActions({ actions: null, pressed: false, editionUid: '' });
+  }, [registerActions, actions, isPressed, pageLayout.editionUid]);
 
   const infoItems = [
     { label: '매체', value: pageLayout.mediaName },
     { label: '면', value: String(pageLayout.page) },
-    { label: '섹션', value: pageLayout.sectionName },
-    { label: '섹션면', value: String(pageLayout.sectionPage) },
+    { label: '섹션', value: `${pageLayout.sectionName}${String(pageLayout.sectionPage)}` },
     { label: '지역', value: pageLayout.regionName },
     { label: '판', value: pageLayout.editionName },
     { label: '면제목', value: pageLayout.pageName },
