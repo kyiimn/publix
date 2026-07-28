@@ -3,18 +3,6 @@ import { z } from "zod";
 export const DAY_LABELS = ["일", "월", "화", "수", "목", "금", "토"] as const;
 
 /**
- * Output setting for media — which output formats are enabled.
- * Each key controls whether that output type is available for the media.
- */
-export const outputSettingSchema = z.object({
-  PDF_PC: z.boolean().default(false),
-  PDF_PRESS: z.boolean().default(false),
-  TIFF: z.boolean().default(false),
-});
-
-export type OutputSetting = z.infer<typeof outputSettingSchema>;
-
-/**
  * Schema for creating a media within a company.
  * `mediaId` is part of the unique key (mediaId, companyUid) and immutable after creation.
  */
@@ -24,7 +12,6 @@ export const createMediaSchema = z.object({
   pressNum: z.number().int().min(0).default(0),
   serverJobTime: z.string().regex(/^\d{2}:\d{2}$/, "HH:MM 형식이어야 합니다").nullable().optional(),
   publishDays: z.array(z.number().int().min(0).max(6)).default([0, 1, 2, 3, 4, 5, 6]),
-  outputSetting: outputSettingSchema.default({ PDF_PC: false, PDF_PRESS: false, TIFF: false }),
   isUse: z.boolean().default(true),
 });
 
@@ -37,7 +24,6 @@ export const updateMediaSchema = z.object({
   pressNum: z.number().int().min(0).optional(),
   serverJobTime: z.string().regex(/^\d{2}:\d{2}$/, "HH:MM 형식이어야 합니다").nullable().optional(),
   publishDays: z.array(z.number().int().min(0).max(6)).optional(),
-  outputSetting: outputSettingSchema.optional(),
   isUse: z.boolean().optional(),
 });
 

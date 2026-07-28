@@ -3,8 +3,6 @@
  * @module media/media.response
  */
 
-import type { OutputSetting } from "./media.schema.js";
-
 /** Single media item. */
 export type MediaResponse = {
   uid: string;
@@ -15,7 +13,6 @@ export type MediaResponse = {
   pressNum: number;
   serverJobTime: string | null; // HH:MM
   publishDays: number[]; // 0=일, 1=월, ..., 6=토
-  outputSetting: OutputSetting;
   isUse: boolean;
 };
 
