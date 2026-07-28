@@ -66,7 +66,7 @@ const STATUS_STYLES: Record<string, string> = {
 /**
  * Derive display status from item data.
  *
- * Items without a PageLayoutAd row (uid is empty) represent (DailyPlan, Edition)
+ * Items without a PageLayoutAd row (uid is empty) represent (PagePlan, Edition)
  * pairs that have no ad regions set yet — labeled "광고지역 미설정".
  *
  * @param item - ad-layout list item

@@ -26,7 +26,7 @@ export type NextPubDateQuery = z.infer<typeof nextPubDateQuerySchema>;
  * Schema for generating a daily plan set from WeekPlan.
  *
  * Creates a Publish row, updates `MediaInfo.pressNum`, and copies matching
- * WeekPlan rows (by weekday of `pubDate`) into DailyPlan rows linked to the
+ * WeekPlan rows (by weekday of `pubDate`) into PagePlan rows linked to the
  * new Publish.
  */
 export const generateDailySchema = z.object({

@@ -8,18 +8,18 @@ export type PageLayoutResponse = {
   editionUid: string;
   status: PageStatusValue;
   isLock: boolean;
-  /** Denormalised from DailyPlan → Media. */
+  /** Denormalised from PagePlan → Media. */
   mediaName: string;
-  /** Denormalised from DailyPlan. */
+  /** Denormalised from PagePlan. */
   page: number;
   pageName: string;
   sectionName: string;
   sectionPage: number;
-  /** Denormalised from DailyPlan → RegionInfo. Used as a sort key. */
+  /** Denormalised from PagePlan → RegionInfo. Used as a sort key. */
   regionUid: string;
   regionName: string;
   colorType: "CMYK" | "GRAY" | "RGB";
-  /** Denormalised from DailyPlan → AdInfo. null when no ad spec is assigned. */
+  /** Denormalised from PagePlan → AdInfo. null when no ad spec is assigned. */
   adInfoName: string | null;
   workerUserName: string | null;
   /** Name of the user who currently holds the lock, derived from lockUser relation. null when not locked. */

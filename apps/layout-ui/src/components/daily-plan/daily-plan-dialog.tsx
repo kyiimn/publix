@@ -1,7 +1,7 @@
 import * as React from 'react';
 import { z } from 'zod';
 import type {
-  DailyPlanResponse,
+  PagePlanResponse,
   SectionResponse,
   RegionResponse,
   PageStructResponse,
@@ -122,11 +122,11 @@ const formatPubDate = (pubDate: string): string => {
 };
 
 /**
- * Form data for the DailyPlan dialog.
+ * Form data for the PagePlan dialog.
  * `pageHeaderUid` and `pageTemplateUid` are stored as `undefined` when unset.
  * Either `pageHeaderUid` or `pageTemplateUid` is required — enforced by `.refine()`.
  */
-const dailyPlanFormSchema = z
+const pagePlanFormSchema = z
   .object({
     mediaUid: z.string().uuid('매체를 선택하세요'),
     pubDate: z.string().regex(/^\d{8}$/, '게재일이 필요합니다'),
@@ -150,17 +150,17 @@ const dailyPlanFormSchema = z
     },
   );
 
-export type DailyPlanFormData = z.infer<typeof dailyPlanFormSchema>;
+export type PagePlanFormData = z.infer<typeof pagePlanFormSchema>;
 
-interface DailyPlanDialogProps {
+interface PagePlanDialogProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   onSaved: () => void;
-  dailyPlan?: DailyPlanResponse | undefined;
+  pagePlan?: PagePlanResponse | undefined;
   mediaUid?: string | undefined;
   defaultPubDate?: string | undefined;
-  onLoadData: (uid: string) => Promise<DailyPlanResponse>;
-  onSubmit: (data: DailyPlanFormData, isEdit: boolean, uid?: string) => Promise<void>;
+  onLoadData: (uid: string) => Promise<PagePlanResponse>;
+  onSubmit: (data: PagePlanFormData, isEdit: boolean, uid?: string) => Promise<void>;
   onDelete: (uid: string) => Promise<void>;
   onLoadSections: () => Promise<SectionResponse[]>;
   onLoadRegions: () => Promise<RegionResponse[]>;
@@ -177,11 +177,11 @@ const buildOptionalUid = (key: 'adInfoUid' | 'workerUserUid' | 'pageHeaderUid' |
   return value ? { [key]: value } : {};
 };
 
-export function DailyPlanDialog({
+export function PagePlanDialog({
   open,
   onOpenChange,
   onSaved,
-  dailyPlan,
+  pagePlan,
   mediaUid: defaultMediaUid,
   defaultPubDate,
   onLoadData,
@@ -195,10 +195,10 @@ export function DailyPlanDialog({
   onLoadWorkers,
   onLoadAdInfos,
   onLoadPageNames,
-}: DailyPlanDialogProps): React.ReactElement {
-  const isEdit = dailyPlan !== undefined;
+}: PagePlanDialogProps): React.ReactElement {
+  const isEdit = pagePlan !== undefined;
 
-  const [form, setForm] = React.useState<DailyPlanFormData>({
+  const [form, setForm] = React.useState<PagePlanFormData>({
     mediaUid: '',
     pubDate: '',
     sectionUid: '',
@@ -270,12 +270,12 @@ export function DailyPlanDialog({
 
   React.useEffect(() => {
     if (!open) return;
-    if (dailyPlan) {
+    if (pagePlan) {
       setLoading(true);
       void (async () => {
         try {
-          const fresh = await onLoadData(dailyPlan.uid);
-          const next: DailyPlanFormData = {
+          const fresh = await onLoadData(pagePlan.uid);
+          const next: PagePlanFormData = {
             mediaUid: fresh.mediaUid,
             pubDate: fresh.pubDate,
             sectionUid: fresh.sectionUid,
@@ -314,12 +314,12 @@ export function DailyPlanDialog({
     setFieldErrors({});
     setError(null);
     setSubmitting(false);
-  }, [open, dailyPlan, defaultMediaUid, defaultPubDate, onLoadData]);
+  }, [open, pagePlan, defaultMediaUid, defaultPubDate, onLoadData]);
 
   const handleSubmit = React.useCallback(
     async (e: React.FormEvent) => {
       e.preventDefault();
-      const result = dailyPlanFormSchema.safeParse(form);
+      const result = pagePlanFormSchema.safeParse(form);
       if (!result.success) {
         setFieldErrors(result.error.flatten().fieldErrors as Record<string, string[]>);
         return;
@@ -328,7 +328,7 @@ export function DailyPlanDialog({
       setError(null);
       setSubmitting(true);
       try {
-        await onSubmit(result.data, isEdit, dailyPlan?.uid);
+        await onSubmit(result.data, isEdit, pagePlan?.uid);
         onOpenChange(false);
         onSaved();
       } catch (err) {
@@ -338,14 +338,14 @@ export function DailyPlanDialog({
         setSubmitting(false);
       }
     },
-    [form, isEdit, dailyPlan, onSaved, onOpenChange, onSubmit],
+    [form, isEdit, pagePlan, onSaved, onOpenChange, onSubmit],
   );
 
   const handleDelete = React.useCallback(async () => {
-    if (!dailyPlan) return;
+    if (!pagePlan) return;
     setSubmitting(true);
     try {
-      await onDelete(dailyPlan.uid);
+      await onDelete(pagePlan.uid);
       setDeleteAlertOpen(false);
       onOpenChange(false);
       onSaved();
@@ -356,7 +356,7 @@ export function DailyPlanDialog({
     } finally {
       setSubmitting(false);
     }
-  }, [dailyPlan, onOpenChange, onSaved, onDelete]);
+  }, [pagePlan, onOpenChange, onSaved, onDelete]);
 
   return (
     <>
@@ -381,10 +381,10 @@ export function DailyPlanDialog({
             <div className="flex items-center justify-center py-8 text-muted-foreground">불러오는 중...</div>
           ) : (
             <form id="daily-plan-form" onSubmit={handleSubmit} className="flex flex-col gap-4 py-2 max-h-[70vh] overflow-y-auto pr-1">
-              {isEdit && dailyPlan && (
+              {isEdit && pagePlan && (
                 <div className="grid gap-2">
                   <Label htmlFor="uid">UID</Label>
-                  <Input id="uid" value={dailyPlan.uid} disabled />
+                  <Input id="uid" value={pagePlan.uid} disabled />
                 </div>
               )}
               <div className="grid grid-cols-2 gap-3">
@@ -477,7 +477,7 @@ export function DailyPlanDialog({
                   <Label htmlFor="colorType">색상 <span className="text-destructive">*</span></Label>
                   <Select
                     value={form.colorType}
-                    onValueChange={(val) => setForm((prev) => ({ ...prev, colorType: (val ?? 'CMYK') as DailyPlanFormData['colorType'] }))}
+                    onValueChange={(val) => setForm((prev) => ({ ...prev, colorType: (val ?? 'CMYK') as PagePlanFormData['colorType'] }))}
                     items={colorTypeItems}
                   >
                     <SelectTrigger id="colorType" className="w-full">
@@ -678,13 +678,13 @@ export function DailyPlanDialog({
         </DialogContent>
       </Dialog>
 
-      {isEdit && dailyPlan && (
+      {isEdit && pagePlan && (
         <AlertDialog open={deleteAlertOpen} onOpenChange={setDeleteAlertOpen}>
           <AlertDialogContent>
             <AlertDialogHeader>
               <AlertDialogTitle>일일계획 삭제</AlertDialogTitle>
               <AlertDialogDescription>
-                &quot;{dailyPlan.pageName}&quot; 항목을 삭제하시겠습니까? 이 작업은 되돌릴 수 없습니다.
+                &quot;{pagePlan.pageName}&quot; 항목을 삭제하시겠습니까? 이 작업은 되돌릴 수 없습니다.
               </AlertDialogDescription>
             </AlertDialogHeader>
             <AlertDialogFooter>

@@ -1,7 +1,7 @@
 import * as React from 'react';
 import { z } from 'zod';
 import type {
-  DailyPlanResponse,
+  PagePlanResponse,
   SectionResponse,
   RegionResponse,
   PageStructResponse,
@@ -114,7 +114,7 @@ const formatPubDate = (pubDate: string): string => {
 /**
  * Form data for the "새 지면 만들기" dialog.
  *
- * Unlike `DailyPlanFormData`, this includes `editionUid` (required) and
+ * Unlike `PagePlanFormData`, this includes `editionUid` (required) and
  * omits `workerUserUid`, since the editor's "새 지면 만들기" flow needs
  * to specify which edition to target but does not assign a worker at
  * creation time.

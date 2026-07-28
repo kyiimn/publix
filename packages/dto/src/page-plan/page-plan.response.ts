@@ -6,7 +6,7 @@
 import type { ColorTypeValue } from "../week-plan/week-plan.schema.js";
 
 /** Single daily plan item. */
-export type DailyPlanResponse = {
+export type PagePlanResponse = {
   uid: string;
   mediaUid: string;
   companyUid: string;
@@ -36,7 +36,7 @@ export type DailyPlanResponse = {
 };
 
 /** List wrapper for GET / */
-export type DailyPlanListResponse = {
-  items: DailyPlanResponse[];
+export type PagePlanListResponse = {
+  items: PagePlanResponse[];
   total: number;
 };

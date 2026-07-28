@@ -29,7 +29,7 @@ export type NextPubDateResponse = {
 
 /**
  * Response for the generate-daily endpoint.
- * Returns the created Publish row and the number of DailyPlan rows copied from WeekPlan.
+ * Returns the created Publish row and the number of PagePlan rows copied from WeekPlan.
  */
 export type GenerateDailyResponse = {
   publish: PublishResponse;

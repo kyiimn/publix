@@ -2,7 +2,7 @@ import { z } from "zod";
 import { colorTypeSchema } from "../week-plan/week-plan.schema.js";
 
 /**
- * Schema for creating a DailyPlan entry.
+ * Schema for creating a PagePlan entry.
  *
  * `pageHeaderUid` and `pageTemplateUid` are individually optional, but
  * exactly one of them MUST be provided — enforced by `.refine()`.
@@ -10,7 +10,7 @@ import { colorTypeSchema } from "../week-plan/week-plan.schema.js";
  * unique; the server enforces this via the Prisma `@@unique` constraint.
  *
  * @example
- * const dto = createDailyPlanSchema.parse({
+ * const dto = createPagePlanSchema.parse({
  *   mediaUid: "11111111-1111-1111-1111-111111111111",
  *   publishUid: "22222222-2222-2222-2222-222222222222",
  *   sectionUid: "33333333-3333-3333-3333-333333333333",
@@ -23,7 +23,7 @@ import { colorTypeSchema } from "../week-plan/week-plan.schema.js";
  *   pageHeaderUid: "66666666-6666-6666-6666-666666666666",
  * });
  */
-export const createDailyPlanSchema = z
+export const createPagePlanSchema = z
   .object({
     mediaUid: z.string().uuid(),
     pubDate: z.string().regex(/^\d{8}$/, "pubDate must be YYYYMMDD"),
@@ -48,7 +48,7 @@ export const createDailyPlanSchema = z
   );
 
 /**
- * Schema for updating a DailyPlan entry.
+ * Schema for updating a PagePlan entry.
  *
  * All updatable fields are optional. When either `pageHeaderUid` or
  * `pageTemplateUid` is present in the payload, the "exactly one" rule is
@@ -64,16 +64,16 @@ export const createDailyPlanSchema = z
  *
  * @example
  * // Update colorType only
- * const dto = updateDailyPlanSchema.parse({ colorType: "GRAY" });
+ * const dto = updatePagePlanSchema.parse({ colorType: "GRAY" });
  *
  * @example
  * // Switch from header to template
- * const dto = updateDailyPlanSchema.parse({
+ * const dto = updatePagePlanSchema.parse({
  *   pageHeaderUid: null,
  *   pageTemplateUid: "55555555-5555-5555-5555-555555555555",
  * });
  */
-export const updateDailyPlanSchema = z
+export const updatePagePlanSchema = z
   .object({
     pageName: z.string().min(1).max(128).optional(),
     colorType: colorTypeSchema.optional(),
@@ -99,17 +99,17 @@ export const updateDailyPlanSchema = z
   );
 
 /**
- * List query schema for DailyPlan.
+ * List query schema for PagePlan.
  * The only domain-specific filter is `publishUid` (**required**).
  * `mediaUid` scopes the query to a media (required in practice by the planner UI).
  * Results are always ordered by `(page, region)` server-side — no `sortBy`/`sortOrder` params.
  * No pagination — all matching rows are returned.
  */
-export const dailyPlanListQuerySchema = z.object({
+export const pagePlanListQuerySchema = z.object({
   mediaUid: z.string().uuid(),
   pubDate: z.string().regex(/^\d{8}$/, "pubDate must be YYYYMMDD"),
 });
 
-export type DailyPlanListQuery = z.infer<typeof dailyPlanListQuerySchema>;
-export type CreateDailyPlanRequest = z.infer<typeof createDailyPlanSchema>;
-export type UpdateDailyPlanRequest = z.infer<typeof updateDailyPlanSchema>;
+export type PagePlanListQuery = z.infer<typeof pagePlanListQuerySchema>;
+export type CreatePagePlanRequest = z.infer<typeof createPagePlanSchema>;
+export type UpdatePagePlanRequest = z.infer<typeof updatePagePlanSchema>;

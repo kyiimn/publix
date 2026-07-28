@@ -4,7 +4,7 @@ import { z } from "zod";
  * Query schema for listing ad-layout items.
  *
  * Requires `mediaUid` and `pubDate` to scope the query.
- * Results are filtered to DailyPlan rows where `adInfoUid` is set
+ * Results are filtered to PagePlan rows where `adInfoUid` is set
  * (i.e. only ad-bearing pages are returned).
  *
  * @example

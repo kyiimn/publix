@@ -1,22 +1,22 @@
 import { Request, Response, NextFunction } from "express";
-import { DailyPlanService } from "./daily-plan.service";
+import { PagePlanService } from "./daily-plan.service";
 import {
-  createDailyPlanSchema,
-  updateDailyPlanSchema,
+  createPagePlanSchema,
+  updatePagePlanSchema,
   uidParamSchema,
-  dailyPlanListQuerySchema,
+  pagePlanListQuerySchema,
   nextPubDateQuerySchema,
   generateDailySchema,
 } from "@paper-gen/dto";
 import { requireUser } from "@/lib/request-guards";
 
-export class DailyPlanController {
-  constructor(private readonly _service: DailyPlanService) {}
+export class PagePlanController {
+  constructor(private readonly _service: PagePlanService) { }
 
   getAll = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     try {
       const { companyUid } = requireUser(req);
-      const query = dailyPlanListQuerySchema.parse(req.query);
+      const query = pagePlanListQuerySchema.parse(req.query);
       const { items, total } = await this._service.getAll(companyUid, query);
       res.status(200).json({ ok: true, data: { items, total } });
     } catch (error) {
@@ -38,7 +38,7 @@ export class DailyPlanController {
   create = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     try {
       const { companyUid } = requireUser(req);
-      const dto = createDailyPlanSchema.parse(req.body);
+      const dto = createPagePlanSchema.parse(req.body);
       const entity = await this._service.create(companyUid, dto);
       res.status(201).json({ ok: true, data: entity });
     } catch (error) {
@@ -50,7 +50,7 @@ export class DailyPlanController {
     try {
       const { companyUid } = requireUser(req);
       const { uid } = uidParamSchema.parse(req.params);
-      const dto = updateDailyPlanSchema.parse(req.body);
+      const dto = updatePagePlanSchema.parse(req.body);
       const entity = await this._service.update(companyUid, uid, dto);
       res.status(200).json({ ok: true, data: entity });
     } catch (error) {
@@ -72,7 +72,7 @@ export class DailyPlanController {
   getPublishByDate = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     try {
       const { companyUid } = requireUser(req);
-      const query = dailyPlanListQuerySchema.parse(req.query);
+      const query = pagePlanListQuerySchema.parse(req.query);
       const result = await this._service.getPublishByDate(companyUid, query);
       if (!result) {
         res.status(404).json({ ok: false, message: "해당 게재일의 Publish가 없습니다.", code: "PUBLISH_NOT_FOUND" });

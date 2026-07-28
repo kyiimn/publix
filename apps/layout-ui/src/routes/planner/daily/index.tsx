@@ -2,11 +2,11 @@ import { createFileRoute, useNavigate } from '@tanstack/react-router';
 import * as React from 'react';
 import { z } from 'zod';
 import { columns } from '@/components/daily-plan/columns';
-import { DailyPlanDialog, type DailyPlanFormData } from '@/components/daily-plan/daily-plan-dialog';
+import { PagePlanDialog, type PagePlanFormData } from '@/components/daily-plan/daily-plan-dialog';
 import { CreatePublishDialog } from '@/components/daily-plan/create-publish-dialog';
 import type {
-  DailyPlanResponse,
-  DailyPlanListResponse,
+  PagePlanResponse,
+  PagePlanListResponse,
   SectionListResponse,
   RegionListResponse,
   PageStructListResponse,
@@ -24,12 +24,12 @@ import { DatePicker } from '@/components/ui/date-picker';
 import { Plus } from 'lucide-react';
 import { useSaveRouteSearch } from '@/contexts/route-search-memory-context';
 
-const dailyPlanSearchSchema = z.object({
+const pagePlanSearchSchema = z.object({
   pubDate: z.string().regex(/^\d{8}$/).optional().catch(undefined),
 });
 
 export const Route = createFileRoute('/planner/daily/')({
-  validateSearch: dailyPlanSearchSchema,
+  validateSearch: pagePlanSearchSchema,
   component: DailyPage,
 });
 
@@ -39,10 +39,10 @@ function DailyPage(): React.ReactElement {
   const { mediaUid, medias } = useWorkspace();
   const navigate = useNavigate();
 
-  const [data, setData] = React.useState<DailyPlanListResponse>({ items: [], total: 0 });
+  const [data, setData] = React.useState<PagePlanListResponse>({ items: [], total: 0 });
   const [error, setError] = React.useState<string | null>(null);
   const [dialogOpen, setDialogOpen] = React.useState(false);
-  const [editItem, setEditItem] = React.useState<DailyPlanResponse | undefined>(undefined);
+  const [editItem, setEditItem] = React.useState<PagePlanResponse | undefined>(undefined);
   const [createPublishOpen, setCreatePublishOpen] = React.useState(false);
 
   const currentMedia = React.useMemo(
@@ -59,7 +59,7 @@ function DailyPage(): React.ReactElement {
     try {
       setError(null);
       const qs = buildQueryString({ mediaUid, pubDate });
-      const result = await fetchApi<DailyPlanListResponse>(`/planner/daily-plan${qs}`);
+      const result = await fetchApi<PagePlanListResponse>(`/planner/daily-plan${qs}`);
       if (result) {
         setData(result);
       }
@@ -87,13 +87,13 @@ function DailyPage(): React.ReactElement {
    * Build the request body from form data.
    *
    * For **create** (no `existing`), optional Uid fields are **omitted** when unset
-   * because `createDailyPlanSchema` uses `z.string().uuid().optional()` which
+   * because `createPagePlanSchema` uses `z.string().uuid().optional()` which
    * accepts `undefined` (missing key) but rejects `null`.
    *
    * For **update** (PATCH), `null` is explicitly sent to clear a field because
-   * `updateDailyPlanSchema` uses `z.string().uuid().nullable()`.
+   * `updatePagePlanSchema` uses `z.string().uuid().nullable()`.
    *
-   * @param formData - Validated form data from `dailyPlanFormSchema`
+   * @param formData - Validated form data from `pagePlanFormSchema`
    * @param existing - The current server-side record (only present for edit)
    * @returns Request body suitable for POST (create) or PATCH (update)
    *
@@ -106,7 +106,7 @@ function DailyPage(): React.ReactElement {
    * buildBody({ ...formData, pageTemplateUid: '...' }, existingRecord)
    * // { pageTemplateUid: '...', pageHeaderUid: null }
    */
-  const buildBody = React.useCallback((formData: DailyPlanFormData, existing?: DailyPlanResponse) => {
+  const buildBody = React.useCallback((formData: PagePlanFormData, existing?: PagePlanResponse) => {
     const body: Record<string, unknown> = {
       mediaUid: formData.mediaUid,
       pubDate: formData.pubDate,
@@ -182,15 +182,15 @@ function DailyPage(): React.ReactElement {
           </div>
         )}
       />
-      <DailyPlanDialog
+      <PagePlanDialog
         open={dialogOpen}
         onOpenChange={setDialogOpen}
         onSaved={refreshData}
-        dailyPlan={editItem}
+        pagePlan={editItem}
         mediaUid={mediaUid || undefined}
         defaultPubDate={pubDate || undefined}
         onLoadData={async (uid) => {
-          const result = await fetchApi<DailyPlanResponse>(`/planner/daily-plan/${uid}`);
+          const result = await fetchApi<PagePlanResponse>(`/planner/daily-plan/${uid}`);
           if (!result) throw new Error('일일계획 항목을 불러올 수 없습니다.');
           return result;
         }}
@@ -199,12 +199,12 @@ function DailyPage(): React.ReactElement {
           const body = buildBody(formData, existing);
           if (isEdit && uid) {
             const { mediaUid: _mediaUid, pubDate: _pubDate, sectionUid: _sectionUid, regionUid: _regionUid, page: _page, sectionPage: _sectionPage, pageStructUid: _pageStructUid, ...patchBody } = body;
-            await fetchApi<DailyPlanResponse>(`/planner/daily-plan/${uid}`, {
+            await fetchApi<PagePlanResponse>(`/planner/daily-plan/${uid}`, {
               method: 'PATCH',
               body: JSON.stringify(patchBody),
             });
           } else {
-            await fetchApi<DailyPlanResponse>('/planner/daily-plan', {
+            await fetchApi<PagePlanResponse>('/planner/daily-plan', {
               method: 'POST',
               body: JSON.stringify(body),
             });

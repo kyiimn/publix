@@ -1,5 +1,5 @@
 import { type ColumnDef } from '@tanstack/react-table';
-import type { DailyPlanResponse } from '@paper-gen/dto';
+import type { PagePlanResponse } from '@paper-gen/dto';
 import { DataTableColumnHeader } from '@/components/data-table/data-table-column-header';
 
 const COLOR_TYPE_LABELS: Record<string, string> = {
@@ -22,7 +22,7 @@ const formatPubDate = (pubDate: string): string => {
   return `${pubDate.slice(0, 4)}-${pubDate.slice(4, 6)}-${pubDate.slice(6, 8)}`;
 };
 
-export const columns: ColumnDef<DailyPlanResponse>[] = [
+export const columns: ColumnDef<PagePlanResponse>[] = [
   {
     accessorKey: 'pubDate',
     enableSorting: false,

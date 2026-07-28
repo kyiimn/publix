@@ -3,7 +3,7 @@ import type { PageStatusValue } from "../page-layout/page-layout.schema.js";
 /**
  * Single ad-layout list item.
  *
- * Each row represents a (DailyPlan, EditionInfo) pair.
+ * Each row represents a (PagePlan, EditionInfo) pair.
  * If `adRegionUid` is null, no PageLayoutAd exists yet for this
  * plan+edition — the user must set an ad region first.
  * If `adRegionUid` is set, a PageLayoutAd row exists and `uid` is populated.
@@ -17,14 +17,14 @@ export type AdLayoutResponse = {
   adInfoName: string | null;
   status: PageStatusValue;
   isLock: boolean;
-  /** Denormalised from DailyPlan → Media. */
+  /** Denormalised from PagePlan → Media. */
   mediaName: string;
-  /** Denormalised from DailyPlan. */
+  /** Denormalised from PagePlan. */
   page: number;
   pageName: string;
   sectionName: string;
   sectionPage: number;
-  /** Denormalised from DailyPlan → RegionInfo. Used as a sort key. */
+  /** Denormalised from PagePlan → RegionInfo. Used as a sort key. */
   regionUid: string;
   regionName: string;
   colorType: "CMYK" | "GRAY" | "RGB";

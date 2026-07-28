@@ -1,7 +1,7 @@
 /**
  * 지면 데이터(layout document) 동기화를 위한 공용 헬퍼 함수 모음.
  *
- * `InitialLayoutBuilder`의 초기 생성 로직과 `DailyPlanService.update`의
+ * `InitialLayoutBuilder`의 초기 생성 로직과 `PagePlanService.update`의
  * 헤더/광고박스 재적용 로직이 공유하는 순수 함수들을 여기에 둔다.
  *
  * 모든 함수는 인자로 받은 배열/객체를 직접 mutate하지 않고 새로운 값을 반환한다.

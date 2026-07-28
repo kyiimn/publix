@@ -1,9 +1,9 @@
 import { Router } from "express";
-import { DailyPlanService } from "./daily-plan.service";
-import { DailyPlanController } from "./daily-plan.controller";
+import { PagePlanService } from "./daily-plan.service";
+import { PagePlanController } from "./daily-plan.controller";
 
-const service = new DailyPlanService();
-const controller = new DailyPlanController(service);
+const service = new PagePlanService();
+const controller = new PagePlanController(service);
 
 const router = Router({ mergeParams: true });
 

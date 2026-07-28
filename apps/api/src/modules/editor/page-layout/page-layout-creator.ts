@@ -51,7 +51,7 @@ const resolveActiveEdition = async (
 };
 
 /**
- * 단일 DailyPlan + 판 조합에 대해 PageLayout(EDIT) 행과 지면데이터 파일을 생성한다.
+ * 단일 PagePlan + 판 조합에 대해 PageLayout(EDIT) 행과 지면데이터 파일을 생성한다.
  *
  * `InitialLayoutBuilder`로 초기 지면 데이터를 빌드해 storage에 파일로 작성하고,
  * `status="EDIT"`인 PageLayout 행을 생성한다. PageLayoutAd는 광고지역 설정이
@@ -60,11 +60,11 @@ const resolveActiveEdition = async (
  * 이미 동일 plan+edition의 PageLayout이 존재하면 건너뛴다.
  *
  * @param companyUid - 회사 범위 (storage 경로 구성용)
- * @param planUid - DailyPlan uid
+ * @param planUid - PagePlan uid
  * @param pubDate - 게재일 (YYYYMMDD, storage 경로 분할용)
  * @param edition - 선택된 판 정보
  * @returns 생성된 PageLayout { uid, version }, 건너뛴 경우 null
- * @throws HttpError 422 if DailyPlan에 pageHeaderUid도 pageTemplateUid도 없음 (InitialLayoutBuilder)
+ * @throws HttpError 422 if PagePlan에 pageHeaderUid도 pageTemplateUid도 없음 (InitialLayoutBuilder)
  * @throws HttpError 500 if 헤더/템플릿 storage 파일 읽기 실패 (InitialLayoutBuilder)
  *
  * @example
@@ -116,13 +116,13 @@ const createPageLayoutWithFile = async (
 };
 
 /**
- * 단일 DailyPlan에 대해 기본 PageLayout(가장 낮은 id 활성 판, EDIT) +
+ * 단일 PagePlan에 대해 기본 PageLayout(가장 낮은 id 활성 판, EDIT) +
  * 지면데이터 파일을 생성한다. PageLayoutAd는 제외.
  *
  * 활성 판이 없으면 건너뛴다.
  *
  * @param companyUid - 회사 범위
- * @param planUid - DailyPlan uid
+ * @param planUid - PagePlan uid
  * @param mediaUid - 매체 uid
  * @param pubDate - 게재일 (YYYYMMDD)
  * @param preferredEditionUid - 우선적으로 사용할 판 uid (활성 상태여야 함)
@@ -149,14 +149,14 @@ const createInitialPageLayout = async (
 };
 
 /**
- * 한 Publish에 연결된 모든 DailyPlan에 대해 기본 PageLayout(가장 낮은 id 활성 판,
+ * 한 Publish에 연결된 모든 PagePlan에 대해 기본 PageLayout(가장 낮은 id 활성 판,
  * EDIT) + 지면데이터 파일을 생성한다. PageLayoutAd는 제외.
  *
- * 모든 DailyPlan이 같은 매체에 속하므로 판은 한 번만 조회하고, 각 DailyPlan마다
+ * 모든 PagePlan이 같은 매체에 속하므로 판은 한 번만 조회하고, 각 PagePlan마다
  * PageLayout 생성을 시도한다. 이미 존재하는 plan+edition 조합은 건너뛴다.
  *
  * @param companyUid - 회사 범위
- * @param publishUid - Publish uid (DailyPlan 조회용)
+ * @param publishUid - Publish uid (PagePlan 조회용)
  * @param mediaUid - 매체 uid
  * @param pubDate - 게재일 (YYYYMMDD)
  * @returns 없음
@@ -177,13 +177,13 @@ const createInitialPageLayoutsForPublish = async (
     return;
   }
 
-  const dailyPlans = await prisma.dailyPlan.findMany({
+  const pagePlans = await prisma.pagePlan.findMany({
     where: { publishUid },
     select: { uid: true },
   });
-  if (dailyPlans.length === 0) return;
+  if (pagePlans.length === 0) return;
 
-  for (const dp of dailyPlans) {
+  for (const dp of pagePlans) {
     await createPageLayoutWithFile(companyUid, dp.uid, pubDate, edition);
   }
 };

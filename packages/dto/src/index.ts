@@ -60,8 +60,8 @@ export * from "./page-template/page-template.response.js";
 export * from "./week-plan/week-plan.schema.js";
 export * from "./week-plan/week-plan.response.js";
 
-export * from "./daily-plan/daily-plan.schema.js";
-export * from "./daily-plan/daily-plan.response.js";
+export * from "./page-plan/page-plan.schema.js";
+export * from "./page-plan/page-plan.response.js";
 
 export * from "./publish/publish.schema.js";
 export * from "./publish/publish.response.js";

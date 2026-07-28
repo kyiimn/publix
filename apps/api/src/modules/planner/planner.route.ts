@@ -7,7 +7,7 @@ import pageRouter from "./page/page.route";
 import pageHeaderRouter from "./page-header/page-header.route";
 import pageTemplateRouter from "./page-template/page-template.route";
 import weekPlanRouter from "./week-plan/week-plan.route";
-import dailyPlanRouter from "./daily-plan/daily-plan.route";
+import pagePlanRouter from "./daily-plan/daily-plan.route";
 
 const router = Router();
 router.use(authenticate);
@@ -20,6 +20,6 @@ router.use("/page", requireCompanyScope, pageRouter);
 router.use("/page-header", requireCompanyScope, pageHeaderRouter);
 router.use("/page-template", requireCompanyScope, pageTemplateRouter);
 router.use("/week-plan", requireCompanyScope, weekPlanRouter);
-router.use("/daily-plan", requireCompanyScope, dailyPlanRouter);
+router.use("/daily-plan", requireCompanyScope, pagePlanRouter);
 
 export default router;

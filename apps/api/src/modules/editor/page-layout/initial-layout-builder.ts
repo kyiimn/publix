@@ -15,7 +15,7 @@ const logger = createLogger("InitialLayoutBuilder");
 export type LayoutBuilderMode = "page" | "ad";
 
 /**
- * DailyPlan + EditionInfo로부터 초기 지면 데이터를 조립하는 빌더.
+ * PagePlan + EditionInfo로부터 초기 지면 데이터를 조립하는 빌더.
  *
  * 처리 순서:
  * 1. PageStructInfo.data로 기본 DocumentData 생성
@@ -26,11 +26,11 @@ export type LayoutBuilderMode = "page" | "ad";
  * 4. 템플릿의 경우 header를 제거한 나머지 박스 결합
  * 5. AdInfo로 광고 박스 생성 및 배치
  *
- * @param planUid - DailyPlan uid
+ * @param planUid - PagePlan uid
  * @param editionUid - EditionInfo uid
  * @param mode - `'page'` (헤더만 치환) 또는 `'ad'` (전체 children 치환)
  * @returns 조립된 초기 지면 데이터
- * @throws HttpError 422 if DailyPlan에 pageHeaderUid도 pageTemplateUid도 없음
+ * @throws HttpError 422 if PagePlan에 pageHeaderUid도 pageTemplateUid도 없음
  * @throws HttpError 500 if storage 파일 읽기 실패
  */
 export class InitialLayoutBuilder {
@@ -41,7 +41,7 @@ export class InitialLayoutBuilder {
 
   build = async (planUid: string, editionUid: string, mode: LayoutBuilderMode = "page"): Promise<Record<string, unknown>> => {
     const [plan, edition] = await Promise.all([
-      prisma.dailyPlan.findUnique({
+      prisma.pagePlan.findUnique({
         where: { uid: planUid },
         select: {
           page: true,
@@ -62,7 +62,7 @@ export class InitialLayoutBuilder {
     ]);
 
     if (!plan) {
-      throw new HttpError(404, "DailyPlan not found", "NOT_FOUND");
+      throw new HttpError(404, "PagePlan not found", "NOT_FOUND");
     }
     if (!edition) {
       throw new HttpError(404, "EditionInfo not found", "NOT_FOUND");
@@ -136,7 +136,7 @@ export class InitialLayoutBuilder {
     } else {
       throw new HttpError(
         422,
-        "DailyPlan에 PageHeader 또는 PageTemplate이 지정되어 있지 않습니다.",
+        "PagePlan에 PageHeader 또는 PageTemplate이 지정되어 있지 않습니다.",
         "INITIAL_SOURCE_MISSING",
       );
     }
