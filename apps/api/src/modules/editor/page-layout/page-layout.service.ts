@@ -18,6 +18,7 @@ const DAILY_PLAN_INCLUDE = {
       pageName: true,
       sectionPage: true,
       colorType: true,
+      regionUid: true,
       section: { select: { name: true } },
       region: { select: { name: true } },
       workerUser: { select: { name: true } },
@@ -41,6 +42,7 @@ type PageLayoutWithRelations = {
     pageName: string;
     sectionPage: number;
     colorType: "CMYK" | "GRAY" | "RGB";
+    regionUid: string;
     section: { name: string };
     region: { name: string };
     workerUser: { name: string } | null;
@@ -59,6 +61,7 @@ const formatPageLayout = (pl: PageLayoutWithRelations): PageLayoutResponse => {
     pageName: plan.pageName,
     sectionName: plan.section.name,
     sectionPage: plan.sectionPage,
+    regionUid: plan.regionUid,
     regionName: plan.region.name,
     colorType: plan.colorType,
     adInfoName: plan.adInfo?.name ?? null,
@@ -96,7 +99,7 @@ export class PageLayoutService {
 
     const dailyPlans = await prisma.dailyPlan.findMany({
       where: { publishUid: publish.uid, media: { companyUid } },
-      orderBy: [{ page: "asc" }],
+      orderBy: [{ page: "asc" }, { regionUid: "asc" }],
       include: {
         section: { select: { name: true } },
         region: { select: { name: true } },
@@ -148,6 +151,7 @@ export class PageLayoutService {
               pageName: dp.pageName,
               sectionPage: dp.sectionPage,
               colorType: dp.colorType,
+              regionUid: dp.regionUid,
               section: { name: dp.section.name },
               region: { name: dp.region.name },
               workerUser: dp.workerUser ? { name: dp.workerUser.name } : null,
@@ -158,6 +162,8 @@ export class PageLayoutService {
         }
       }
     }
+
+    items.sort((a, b) => a.page - b.page || a.regionUid.localeCompare(b.regionUid));
 
     return { items, total: items.length };
   };
