@@ -86,7 +86,7 @@ export const AppShell = ({
           {pubDateSelector}
           <Separator />
           {groups.map((group, gi) => (
-            <Fragment key={group.label}>
+            <Fragment key={group.label ?? `group-${gi}`}>
               {gi > 0 && separateGroups && <Separator />}
               <SidebarGroup>
                 {group.label && <SidebarGroupLabel>{group.label}</SidebarGroupLabel>}
