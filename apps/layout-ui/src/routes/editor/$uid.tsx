@@ -3,7 +3,8 @@ import { createFileRoute, redirect, useNavigate } from '@tanstack/react-router';
 import { z } from 'zod';
 
 import { LayoutEditor } from '@/components/editor/layout-editor';
-import { fetchApi, ApiError, getErrorMessage } from '@/lib/api';
+import { fetchApi, getErrorMessage } from '@/lib/api';
+import { setLock, clearLock } from '@/lib/layout-lock';
 import { useEditorDialog } from '@/contexts/editor-dialog-context';
 import { toast } from '@/components/ui/toast';
 import { createLogger } from '@paper-gen/core';
@@ -61,6 +62,7 @@ export const Route = createFileRoute('/editor/$uid')({
         version: openResult.version,
         status: openResult.status,
       });
+      setLock('editor', params.uid, `/editor/${params.uid}`);
       return {
         documentData: openResult.documentData as DocumentData,
         status: openResult.status,
@@ -132,18 +134,8 @@ function EditorUidPage(): React.ReactElement {
     }
   }, []);
 
-  React.useEffect(() => {
-    const handleBeforeUnload = (): void => {
-      void closeLayout(uid);
-    };
-    window.addEventListener('beforeunload', handleBeforeUnload);
-    return (): void => {
-      window.removeEventListener('beforeunload', handleBeforeUnload);
-      void closeLayout(uid);
-    };
-  }, [uid, closeLayout]);
-
   const handleClose = React.useCallback((): void => {
+    clearLock('editor', uid);
     void closeLayout(uid);
     void navigate({ to: '/editor' });
   }, [navigate, uid, closeLayout]);
@@ -190,6 +182,7 @@ function EditorUidPage(): React.ReactElement {
         body: JSON.stringify({ editionUid: targetEditionUid, documentData: latestDocumentData }),
       });
       if (result?.uid) {
+        clearLock('editor', uid);
         await fetchApi(`/editor/page-layout/${uid}/close`, {
           method: 'POST',
           keepalive: true,
@@ -204,7 +197,7 @@ function EditorUidPage(): React.ReactElement {
   const actions = React.useMemo(
     () => ({
       close: handleClose,
-      unlock: (): void => { void closeLayout(uid); },
+      unlock: (): void => { clearLock('editor', uid); void closeLayout(uid); },
       save: (): void => { void handleSave(); },
       press: (): void => { void handlePress(); },
       unpress: (): void => { void handleUnpress(); },

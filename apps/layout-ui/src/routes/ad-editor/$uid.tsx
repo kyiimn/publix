@@ -3,7 +3,8 @@ import { createFileRoute, redirect, useNavigate } from '@tanstack/react-router';
 import { z } from 'zod';
 
 import { LayoutEditor } from '@/components/editor/layout-editor';
-import { fetchApi, ApiError, getErrorMessage } from '@/lib/api';
+import { fetchApi, getErrorMessage } from '@/lib/api';
+import { setLock, clearLock } from '@/lib/layout-lock';
 import { useAdEditorDialog } from '@/contexts/ad-editor-dialog-context';
 import { toast } from '@/components/ui/toast';
 import { createLogger } from '@paper-gen/core';
@@ -101,6 +102,7 @@ export const Route = createFileRoute('/ad-editor/$uid')({
         uid: openResult.uid,
         status: openResult.status,
       });
+      setLock('ad-editor', params.uid, `/ad-editor/${params.uid}`);
       return {
         documentData: openResult.documentData as DocumentData,
         status: openResult.status,
@@ -173,18 +175,8 @@ function AdEditorUidPage(): React.ReactElement {
     }
   }, []);
 
-  React.useEffect(() => {
-    const handleBeforeUnload = (): void => {
-      void closeLayout(uid);
-    };
-    window.addEventListener('beforeunload', handleBeforeUnload);
-    return (): void => {
-      window.removeEventListener('beforeunload', handleBeforeUnload);
-      void closeLayout(uid);
-    };
-  }, [uid, closeLayout]);
-
   const handleClose = React.useCallback((): void => {
+    clearLock('ad-editor', uid);
     void closeLayout(uid);
     void navigate({ to: '/ad-editor' });
   }, [navigate, uid, closeLayout]);
@@ -233,6 +225,7 @@ function AdEditorUidPage(): React.ReactElement {
         body: JSON.stringify({ editionUid: targetEditionUid, documentData: latestDocumentData }),
       });
       if (result?.uid) {
+        clearLock('ad-editor', uid);
         await fetchApi(`/ad-editor/ad-layout/${uid}/close`, {
           method: 'POST',
           keepalive: true,
@@ -247,7 +240,7 @@ function AdEditorUidPage(): React.ReactElement {
   const actions = React.useMemo(
     () => ({
       close: handleClose,
-      unlock: (): void => { void closeLayout(uid); },
+      unlock: (): void => { clearLock('ad-editor', uid); void closeLayout(uid); },
       save: (): void => { void handleSave(); },
       press: (): void => { void handlePress(); },
       unpress: (): void => { void handleUnpress(); },
