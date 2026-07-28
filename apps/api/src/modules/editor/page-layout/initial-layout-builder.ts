@@ -141,16 +141,12 @@ export class InitialLayoutBuilder {
       );
     }
 
-    // 3. 텍스트 치환
-    //    - 'page' 모드: 헤더 박스에만 치환 적용 후 결합
-    //    - 'ad' 모드: 헤더 박스를 먼저 결합한 후 전체 children에 치환 적용
-    const headerChildren = [...(documentData["children"] as unknown[]), ...headerBoxes];
-    documentData["children"] = headerChildren;
+    // 3. 텍스트 치환 ('page' 모드에서만, role="header" 박스에만 적용)
     if (mode === "page") {
       applyTextReplacements(headerBoxes, replacements);
-    } else {
-      applyTextReplacements(documentData["children"] as unknown[], replacements);
     }
+
+    documentData["children"] = [...(documentData["children"] as unknown[]), ...headerBoxes];
 
     // 4. 템플릿의 경우 header 제거한 나머지 박스 결합
     if (templateBoxes.length > 0) {

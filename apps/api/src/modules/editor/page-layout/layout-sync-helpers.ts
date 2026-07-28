@@ -105,14 +105,7 @@ export const applyTextReplacements = (
         if (k === "content" && typeof v === "string") {
           next[k] = replaceInString(v);
         } else if (k === "content" && Array.isArray(v)) {
-          next[k] = v.map((item): unknown => {
-            if (typeof item === "string") return replaceInString(item);
-            if (item && typeof item === "object" && "content" in item) {
-              const block = item as Record<string, unknown>;
-              return { ...block, content: replaceInString(String(block.content)) };
-            }
-            return item;
-          });
+          next[k] = v.map(replaceInChildren);
         } else {
           next[k] = replaceInChildren(v);
         }
