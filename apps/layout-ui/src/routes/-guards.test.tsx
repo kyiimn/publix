@@ -3,10 +3,10 @@ import { isRedirect } from '@tanstack/react-router';
 import type { AuthRouterContext } from '@/routes/__root';
 import type { MeResponse } from '@paper-gen/dto';
 
-import { Route as AdminRoute } from '@/routes/admin/index';
+import { Route as AdminRoute } from '@/routes/admin';
 import { Route as PlannerRoute } from '@/routes/planner/index';
-import { Route as EditorRoute } from '@/routes/editor/index';
-import { Route as PrintControlRoute } from '@/routes/print-control/index';
+import { Route as EditorRoute } from '@/routes/editor';
+import { Route as PrintControlRoute } from '@/routes/print-control';
 import { Route as MonitorRoute } from '@/routes/monitor/index';
 
 // ── Fixtures ──────────────────────────────────────────────────────────
