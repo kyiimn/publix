@@ -7,16 +7,16 @@ import { AuthProvider } from './stores/auth-store';
 
 vi.mock('@/lib/auth-api', () => ({
   authLogin: vi.fn(),
-  authRefresh: vi.fn(),
   authLogout: vi.fn(),
   authMe: vi.fn(),
 }));
 
 vi.mock('@/lib/api', () => ({
-  setAccessTokenGetter: vi.fn(),
-  setRefreshTokenGetter: vi.fn(),
-  setOnRefreshFailure: vi.fn(),
-  setOnRefreshSuccess: vi.fn(),
+  buildQueryString: vi.fn(),
+  ApiError: vi.fn(),
+  fetchApi: vi.fn(),
+  fetchBlob: vi.fn(),
+  getErrorMessage: vi.fn(),
 }));
 
 beforeAll((): void => {
@@ -25,12 +25,10 @@ beforeAll((): void => {
 
 const mockAuth: AuthContextType = {
   user: null,
-  accessToken: null,
   isAuthenticated: false,
   isLoading: false,
   login: vi.fn(),
   logout: vi.fn(),
-  refresh: vi.fn(),
   loadUser: vi.fn(),
 };
 

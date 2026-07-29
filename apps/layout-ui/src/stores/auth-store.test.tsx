@@ -3,39 +3,19 @@ import { renderHook, act } from '@testing-library/react';
 import { render } from '@testing-library/react';
 import { type ReactNode } from 'react';
 import { AuthProvider, useAuth, getRedirectPath, setRouterForAuth } from './auth-store';
-import type { LoginResponse, RefreshResponse, MeResponse } from '@paper-gen/dto';
-
-// ── Mocks ────────────────────────────────────────────────────────────
+import type { MeResponse } from '@paper-gen/dto';
 
 vi.mock('@/lib/auth-api', () => ({
   authLogin: vi.fn(),
-  authRefresh: vi.fn(),
   authLogout: vi.fn(),
   authMe: vi.fn(),
-  authStorageCookie: vi.fn(),
 }));
 
-vi.mock('@/lib/api', () => ({
-  setAccessTokenGetter: vi.fn(),
-  setOnRefreshFailure: vi.fn(),
-  setOnRefreshSuccess: vi.fn(),
-}));
-
-import { authLogin, authRefresh, authLogout, authMe, authStorageCookie } from '@/lib/auth-api';
+import { authLogin, authLogout, authMe } from '@/lib/auth-api';
 
 const mockAuthLogin = vi.mocked(authLogin);
-const mockAuthRefresh = vi.mocked(authRefresh);
 const mockAuthLogout = vi.mocked(authLogout);
 const mockAuthMe = vi.mocked(authMe);
-const mockAuthStorageCookie = vi.mocked(authStorageCookie);
-
-import { setAccessTokenGetter, setOnRefreshFailure, setOnRefreshSuccess } from '@/lib/api';
-
-const mockSetAccessTokenGetter = vi.mocked(setAccessTokenGetter);
-const mockSetOnRefreshFailure = vi.mocked(setOnRefreshFailure);
-const mockSetOnRefreshSuccess = vi.mocked(setOnRefreshSuccess);
-
-// ── Fixtures ────────────────────────────────────────────────────────
 
 const makeUser = (overrides: Partial<MeResponse> = {}): MeResponse => ({
   uid: 'u-1',
@@ -59,21 +39,9 @@ const makeUser = (overrides: Partial<MeResponse> = {}): MeResponse => ({
   ...overrides,
 });
 
-const makeLoginResponse = (overrides: Partial<LoginResponse> = {}): LoginResponse => ({
-  accessToken: 'access-token-1',
-  ...overrides,
-});
-
-const makeRefreshResponse = (overrides: Partial<RefreshResponse> = {}): RefreshResponse => ({
-  accessToken: 'new-access-token',
-  ...overrides,
-});
-
 const wrapper = ({ children }: { children: ReactNode }) => (
   <AuthProvider>{children}</AuthProvider>
 );
-
-// ── getRedirectPath ─────────────────────────────────────────────────
 
 describe('getRedirectPath', () => {
   it('returns /admin when isAdmin is true (admin priority over planner)', () => {
@@ -112,8 +80,6 @@ describe('getRedirectPath', () => {
   });
 });
 
-// ── useAuth ──────────────────────────────────────────────────────────
-
 describe('useAuth', () => {
   it('throws when used outside AuthProvider', () => {
     const spy = vi.spyOn(console, 'error').mockImplementation(() => {});
@@ -131,19 +97,25 @@ describe('useAuth', () => {
   });
 });
 
-// ── AuthProvider ─────────────────────────────────────────────────────
+const createMockRouter = (overrides: Partial<{ navigate: ReturnType<typeof vi.fn>; invalidate: ReturnType<typeof vi.fn> }> = {}) => ({
+  navigate: vi.fn(),
+  invalidate: vi.fn(),
+  ...overrides,
+});
 
 describe('AuthProvider', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    setRouterForAuth(createMockRouter() as never);
   });
 
   afterEach(() => {
     vi.restoreAllMocks();
+    setRouterForAuth(null as never);
   });
 
-  it('starts unauthenticated when refresh cookie is absent (refresh fails)', async () => {
-    mockAuthRefresh.mockRejectedValue(new Error('No cookie'));
+  it('starts unauthenticated when /auth/me fails (no cookies)', async () => {
+    mockAuthMe.mockRejectedValue(new Error('No cookie'));
 
     const { result } = renderHook(() => useAuth(), { wrapper });
 
@@ -153,17 +125,12 @@ describe('AuthProvider', () => {
 
     expect(result.current.isAuthenticated).toBe(false);
     expect(result.current.user).toBeNull();
-    expect(result.current.accessToken).toBeNull();
     expect(result.current.isLoading).toBe(false);
   });
 
-  it('restores user on mount when refresh cookie succeeds', async () => {
-    const newAccessToken = 'restored-access-token';
+  it('restores user on mount when /auth/me succeeds', async () => {
     const user = makeUser({ loginId: 'restored' });
-
-    mockAuthRefresh.mockResolvedValue(makeRefreshResponse({ accessToken: newAccessToken }));
     mockAuthMe.mockResolvedValue(user);
-    mockAuthStorageCookie.mockResolvedValue(undefined);
 
     const { result } = renderHook(() => useAuth(), { wrapper });
 
@@ -173,25 +140,18 @@ describe('AuthProvider', () => {
       await new Promise((r) => setTimeout(r, 0));
     });
 
-    expect(mockAuthRefresh).toHaveBeenCalledWith();
-    expect(mockAuthMe).toHaveBeenCalledWith(newAccessToken);
-    expect(mockAuthStorageCookie).toHaveBeenCalledWith(newAccessToken);
+    expect(mockAuthMe).toHaveBeenCalledWith();
     expect(result.current.isAuthenticated).toBe(true);
     expect(result.current.user).toEqual(user);
-    expect(result.current.accessToken).toBe(newAccessToken);
     expect(result.current.isLoading).toBe(false);
   });
 
   it('calls router.invalidate() after successful session restoration', async () => {
-    const mockInvalidate = vi.fn();
-    setRouterForAuth({ invalidate: mockInvalidate } as never);
+    const router = createMockRouter();
+    setRouterForAuth(router as never);
 
-    const newAccessToken = 'restored-access-token';
     const user = makeUser({ loginId: 'restored' });
-
-    mockAuthRefresh.mockResolvedValue(makeRefreshResponse({ accessToken: newAccessToken }));
     mockAuthMe.mockResolvedValue(user);
-    mockAuthStorageCookie.mockResolvedValue(undefined);
 
     const { result } = renderHook(() => useAuth(), { wrapper });
 
@@ -200,11 +160,11 @@ describe('AuthProvider', () => {
     });
 
     expect(result.current.isAuthenticated).toBe(true);
-    expect(mockInvalidate).toHaveBeenCalled();
+    expect(router.invalidate).toHaveBeenCalled();
   });
 
-  it('clears state when refresh fails on mount', async () => {
-    mockAuthRefresh.mockRejectedValue(new Error('Token expired'));
+  it('clears state when /auth/me fails on mount', async () => {
+    mockAuthMe.mockRejectedValue(new Error('Token expired'));
 
     const { result } = renderHook(() => useAuth(), { wrapper });
 
@@ -214,20 +174,14 @@ describe('AuthProvider', () => {
 
     expect(result.current.isAuthenticated).toBe(false);
     expect(result.current.user).toBeNull();
-    expect(result.current.accessToken).toBeNull();
     expect(result.current.isLoading).toBe(false);
   });
 
-  // ── login ────────────────────────────────────────────────────────
-
   describe('login', () => {
-    it('stores accessToken in React state and sets storage cookie', async () => {
-      const loginResponse = makeLoginResponse();
+    it('stores user in state after login', async () => {
       const user = makeUser({ loginId: 'loginuser' });
-
-      mockAuthLogin.mockResolvedValue(loginResponse);
+      mockAuthLogin.mockResolvedValue(undefined);
       mockAuthMe.mockResolvedValue(user);
-      mockAuthStorageCookie.mockResolvedValue(undefined);
 
       const { result } = renderHook(() => useAuth(), { wrapper });
 
@@ -240,22 +194,18 @@ describe('AuthProvider', () => {
       });
 
       expect(mockAuthLogin).toHaveBeenCalledWith('loginuser', 'password123');
-      expect(result.current.accessToken).toBe('access-token-1');
-      expect(mockAuthStorageCookie).toHaveBeenCalledWith('access-token-1');
+      expect(mockAuthMe).toHaveBeenCalledWith();
       expect(result.current.user).toEqual(user);
       expect(result.current.isAuthenticated).toBe(true);
     });
 
     it('navigates to role-based redirect path after login', async () => {
-      const mockNavigate = vi.fn();
-      setRouterForAuth({ navigate: mockNavigate } as never);
+      const router = createMockRouter();
+      setRouterForAuth(router as never);
 
-      const loginResponse = makeLoginResponse();
       const user = makeUser({ isAdmin: true });
-
-      mockAuthLogin.mockResolvedValue(loginResponse);
+      mockAuthLogin.mockResolvedValue(undefined);
       mockAuthMe.mockResolvedValue(user);
-      mockAuthStorageCookie.mockResolvedValue(undefined);
 
       const { result } = renderHook(() => useAuth(), { wrapper });
 
@@ -267,19 +217,16 @@ describe('AuthProvider', () => {
         await result.current.login('admin', 'pass');
       });
 
-      expect(mockNavigate).toHaveBeenCalledWith({ to: '/admin' });
+      expect(router.navigate).toHaveBeenCalledWith({ to: '/admin' });
     });
 
     it('navigates to /monitor for users with no special role', async () => {
-      const mockNavigate = vi.fn();
-      setRouterForAuth({ navigate: mockNavigate } as never);
+      const router = createMockRouter();
+      setRouterForAuth(router as never);
 
-      const loginResponse = makeLoginResponse();
       const user = makeUser();
-
-      mockAuthLogin.mockResolvedValue(loginResponse);
+      mockAuthLogin.mockResolvedValue(undefined);
       mockAuthMe.mockResolvedValue(user);
-      mockAuthStorageCookie.mockResolvedValue(undefined);
 
       const { result } = renderHook(() => useAuth(), { wrapper });
 
@@ -291,20 +238,15 @@ describe('AuthProvider', () => {
         await result.current.login('user', 'pass');
       });
 
-      expect(mockNavigate).toHaveBeenCalledWith({ to: '/monitor' });
+      expect(router.navigate).toHaveBeenCalledWith({ to: '/monitor' });
     });
   });
 
-  // ── logout ────────────────────────────────────────────────────────
-
   describe('logout', () => {
-    it('clears tokens and state after logout', async () => {
-      const loginResponse = makeLoginResponse();
+    it('clears user state after logout', async () => {
       const user = makeUser();
-
-      mockAuthLogin.mockResolvedValue(loginResponse);
       mockAuthMe.mockResolvedValue(user);
-      mockAuthStorageCookie.mockResolvedValue(undefined);
+      mockAuthLogin.mockResolvedValue(undefined);
       mockAuthLogout.mockResolvedValue(undefined);
 
       const { result } = renderHook(() => useAuth(), { wrapper });
@@ -324,18 +266,14 @@ describe('AuthProvider', () => {
       });
 
       expect(mockAuthLogout).toHaveBeenCalledWith();
-      expect(result.current.accessToken).toBeNull();
       expect(result.current.user).toBeNull();
       expect(result.current.isAuthenticated).toBe(false);
     });
 
     it('clears local state even when authLogout API call fails', async () => {
-      const loginResponse = makeLoginResponse();
       const user = makeUser();
-
-      mockAuthLogin.mockResolvedValue(loginResponse);
       mockAuthMe.mockResolvedValue(user);
-      mockAuthStorageCookie.mockResolvedValue(undefined);
+      mockAuthLogin.mockResolvedValue(undefined);
       mockAuthLogout.mockRejectedValue(new Error('Network error'));
 
       const { result } = renderHook(() => useAuth(), { wrapper });
@@ -353,54 +291,17 @@ describe('AuthProvider', () => {
       });
 
       expect(result.current.isAuthenticated).toBe(false);
-      expect(result.current.accessToken).toBeNull();
       expect(result.current.user).toBeNull();
     });
   });
 
-  // ── refresh ──────────────────────────────────────────────────────
-
-  describe('refresh', () => {
-    it('updates accessToken and sets storage cookie', async () => {
-      const loginResponse = makeLoginResponse();
-      const user = makeUser();
-
-      mockAuthLogin.mockResolvedValue(loginResponse);
-      mockAuthMe.mockResolvedValue(user);
-      mockAuthStorageCookie.mockResolvedValue(undefined);
-      mockAuthRefresh.mockResolvedValue(makeRefreshResponse({ accessToken: 'refreshed-token' }));
-
-      const { result } = renderHook(() => useAuth(), { wrapper });
-
-      await act(async () => {
-        await new Promise((r) => setTimeout(r, 0));
-      });
-
-      await act(async () => {
-        await result.current.login('user', 'pass');
-      });
-
-      await act(async () => {
-        await result.current.refresh();
-      });
-
-      expect(mockAuthRefresh).toHaveBeenCalledWith();
-      expect(result.current.accessToken).toBe('refreshed-token');
-      expect(mockAuthStorageCookie).toHaveBeenCalledWith('refreshed-token');
-    });
-  });
-
-  // ── loadUser ─────────────────────────────────────────────────────
-
   describe('loadUser', () => {
     it('updates user in React state', async () => {
-      const loginResponse = makeLoginResponse();
-      const user = makeUser();
+      const mountUser = makeUser();
+      const loginUser = makeUser();
       const updatedUser = makeUser({ name: 'Updated Name' });
-
-      mockAuthLogin.mockResolvedValue(loginResponse);
-      mockAuthMe.mockResolvedValueOnce(user).mockResolvedValueOnce(updatedUser);
-      mockAuthStorageCookie.mockResolvedValue(undefined);
+      mockAuthMe.mockResolvedValueOnce(mountUser).mockResolvedValueOnce(loginUser).mockResolvedValueOnce(updatedUser);
+      mockAuthLogin.mockResolvedValue(undefined);
 
       const { result } = renderHook(() => useAuth(), { wrapper });
 
@@ -418,51 +319,7 @@ describe('AuthProvider', () => {
         await result.current.loadUser();
       });
 
-      expect(mockAuthMe).toHaveBeenCalledWith('access-token-1');
       expect(result.current.user).toEqual(updatedUser);
-    });
-
-    it('does nothing when accessToken is null', async () => {
-      mockAuthRefresh.mockRejectedValue(new Error('No cookie'));
-
-      const { result } = renderHook(() => useAuth(), { wrapper });
-
-      await act(async () => {
-        await new Promise((r) => setTimeout(r, 0));
-      });
-
-      await act(async () => {
-        await result.current.loadUser();
-      });
-
-      expect(mockAuthMe).not.toHaveBeenCalled();
-    });
-  });
-
-  // ── onRefreshSuccess callback ──────────────────────────────────────
-
-  describe('onRefreshSuccess callback', () => {
-    it('updates accessToken state and sets storage cookie', () => {
-      const loginResponse = makeLoginResponse();
-      const user = makeUser();
-
-      mockAuthLogin.mockResolvedValue(loginResponse);
-      mockAuthMe.mockResolvedValue(user);
-      mockAuthStorageCookie.mockResolvedValue(undefined);
-
-      const { result } = renderHook(() => useAuth(), { wrapper });
-
-      const allCalls = mockSetOnRefreshSuccess.mock.calls;
-      const lastCall = allCalls[allCalls.length - 1]!;
-      const onRefreshSuccessCb = lastCall[0] as (accessToken: string) => Promise<void>;
-
-      expect(onRefreshSuccessCb).toBeDefined();
-
-      act(() => {
-        void onRefreshSuccessCb('new-access-from-refresh');
-      });
-
-      expect(result.current.accessToken).toBe('new-access-from-refresh');
     });
   });
 });

@@ -7,7 +7,6 @@ import type { MeResponse } from '@paper-gen/dto';
 /** Current authentication state consumed by the UI layer. */
 export type AuthState = {
   user: MeResponse | null;
-  accessToken: string | null;
   isAuthenticated: boolean;
   isLoading: boolean;
 };
@@ -16,7 +15,6 @@ export type AuthState = {
 export type AuthActions = {
   login: (loginId: string, password: string) => Promise<void>;
   logout: () => Promise<void>;
-  refresh: () => Promise<void>;
   loadUser: () => Promise<void>;
 };
 

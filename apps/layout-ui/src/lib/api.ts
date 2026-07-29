@@ -2,67 +2,9 @@
  * API client for layout-ui.
  * Configurable origin via VITE_API_ORIGIN env var.
  * Handles envelope unwrapping, 204 No Content, and 422 field errors.
- * Supports 401 auto-refresh with single-in-flight deduplication.
- * Refresh token is delivered via HttpOnly cookie (path=/auth).
+ * Authentication is fully cookie-based — both access_token and refresh_token
+ * are HttpOnly cookies managed by the backend. No client-side token storage.
  */
-
-import { authRefresh } from './auth-api';
-
-/** Module-level getter for the current access token (set by AuthProvider). */
-let accessTokenGetter: (() => string | null) | null = null;
-
-/** Module-level callback invoked when token refresh fails (set by AuthProvider). */
-let onRefreshFailure: (() => void) | null = null;
-
-/** Module-level callback invoked when token refresh succeeds (set by AuthProvider). */
-let onRefreshSuccess: ((accessToken: string) => void) | null = null;
-
-/** Single-in-flight refresh promise — concurrent 401s share one refresh call. */
-let refreshPromise: Promise<string> | null = null;
-
-/** Set the function that returns the current access token. AuthProvider calls this on mount. */
-export const setAccessTokenGetter = (getter: () => string | null): void => {
-  accessTokenGetter = getter;
-};
-
-/** Set the callback invoked when token refresh fails. AuthProvider calls this on mount. */
-export const setOnRefreshFailure = (callback: () => void): void => {
-  onRefreshFailure = callback;
-};
-
-/** Set the callback invoked when token refresh succeeds. AuthProvider calls this on mount. */
-export const setOnRefreshSuccess = (callback: (accessToken: string) => void): void => {
-  onRefreshSuccess = callback;
-};
-
-/**
- * Perform a single-in-flight token refresh.
- * If a refresh is already in progress, await it instead of starting a new one.
- * Refresh token is sent automatically via HttpOnly cookie.
- * Returns the new access token string on success.
- * On failure: calls onRefreshFailure and throws ApiError.
- */
-const refreshAccessToken = async (): Promise<string> => {
-  if (refreshPromise) {
-    return refreshPromise;
-  }
-
-  refreshPromise = authRefresh()
-    .then((res) => {
-      onRefreshSuccess?.(res.accessToken);
-      refreshPromise = null;
-      return res.accessToken;
-    })
-    .catch((err: unknown) => {
-      refreshPromise = null;
-      onRefreshFailure?.();
-      throw err instanceof ApiError
-        ? err
-        : new ApiError(401, 'Token refresh failed');
-    });
-
-  return refreshPromise;
-};
 
 /**
  * Build a URL query string from an object, skipping undefined/null values.
@@ -226,14 +168,12 @@ const normalizeHeaders = (headers: HeadersInit | undefined): Record<string, stri
   return headers as Record<string, string>;
 };
 
-/** Internal flag to prevent infinite 401 → refresh → retry loops. */
-const _retriedRequests = new WeakSet<RequestInit>();
-
 /**
  * Generic fetch wrapper for API endpoints.
- * Handles envelope unwrapping, 204 No Content, 422 field errors,
- * and 401 auto-refresh with single-in-flight deduplication.
- * Refresh token is delivered via HttpOnly cookie (path=/auth).
+ * Handles envelope unwrapping, 204 No Content, and 422 field errors.
+ * Authentication is handled entirely by HttpOnly cookies — no Authorization
+ * header is needed; the browser sends cookies automatically with credentials:
+ * 'include'.
  *
  * When `body` is a `FormData` instance, `Content-Type` is omitted so the
  * browser can set the correct `multipart/form-data` boundary automatically.
@@ -249,59 +189,19 @@ export const fetchApi = async <T>(
 ): Promise<T | undefined> => {
   const url = `${getApiOrigin()}${endpoint}`;
 
-  const accessToken = accessTokenGetter?.();
   const normalizedHeaders = normalizeHeaders(options?.headers);
-  const hasAuthHeader = Object.keys(normalizedHeaders).some(
-    (key) => key.toLowerCase() === 'authorization',
-  );
-
   const isFormData = options?.body instanceof FormData;
 
   const headers: Record<string, string> = {
     ...(isFormData ? {} : { 'Content-Type': 'application/json' }),
     ...normalizedHeaders,
-    ...(accessToken && !hasAuthHeader ? { Authorization: `Bearer ${accessToken}` } : {}),
   };
 
-  const mergedOptions: RequestInit = {
+  const response = await fetch(url, {
     ...options,
     headers,
     credentials: 'include',
-  };
-
-  const response = await fetch(url, mergedOptions);
-
-  if (response.status === 401 && !_retriedRequests.has(mergedOptions)) {
-    _retriedRequests.add(mergedOptions);
-
-    try {
-      const newAccessToken = await refreshAccessToken();
-      const retryHeaders: Record<string, string> = {
-        ...headers,
-        Authorization: `Bearer ${newAccessToken}`,
-      };
-
-      const retryResponse = await fetch(url, {
-        ...options,
-        headers: retryHeaders,
-        credentials: 'include',
-      });
-
-      if (retryResponse.status === 204) {
-        return undefined;
-      }
-
-      if (!retryResponse.ok) {
-        const retryText = await retryResponse.text().catch(() => '');
-        throw parseErrorResponse(retryResponse.status, retryText);
-      }
-
-      return unwrapResponseBody<T>(retryResponse);
-    } catch (err) {
-      if (err instanceof ApiError) throw err;
-      throw new ApiError(401, 'Authentication failed');
-    }
-  }
+  });
 
   if (response.status === 204) {
     return undefined;
@@ -312,61 +212,15 @@ export const fetchApi = async <T>(
     throw parseErrorResponse(response.status, text);
   }
 
-  const body: unknown = await response.json();
-
-  if (
-    typeof body === 'object' &&
-    body !== null &&
-    'ok' in body &&
-    'data' in body
-  ) {
-    const envelope = body as { ok: boolean; data: unknown };
-    return envelope.data as T;
-  }
-
-  return body as T;
+  return unwrapResponseBody<T>(response);
 };
 
 export const fetchBlob = async (endpoint: string): Promise<ArrayBuffer> => {
   const url = `${getApiOrigin()}${endpoint}`;
 
-  const accessToken = accessTokenGetter?.();
-  const headers: Record<string, string> = {
-    ...(accessToken ? { Authorization: `Bearer ${accessToken}` } : {}),
-  };
-
-  const mergedOptions: RequestInit = {
-    headers,
+  const response = await fetch(url, {
     credentials: 'include',
-  };
-
-  const response = await fetch(url, mergedOptions);
-
-  if (response.status === 401 && !_retriedRequests.has(mergedOptions)) {
-    _retriedRequests.add(mergedOptions);
-
-    try {
-      const newAccessToken = await refreshAccessToken();
-      const retryHeaders: Record<string, string> = {
-        Authorization: `Bearer ${newAccessToken}`,
-      };
-
-      const retryResponse = await fetch(url, {
-        headers: retryHeaders,
-        credentials: 'include',
-      });
-
-      if (!retryResponse.ok) {
-        const retryText = await retryResponse.text().catch(() => '');
-        throw parseErrorResponse(retryResponse.status, retryText);
-      }
-
-      return retryResponse.arrayBuffer();
-    } catch (err) {
-      if (err instanceof ApiError) throw err;
-      throw new ApiError(401, 'Authentication failed');
-    }
-  }
+  });
 
   if (!response.ok) {
     const text = await response.text().catch(() => '');

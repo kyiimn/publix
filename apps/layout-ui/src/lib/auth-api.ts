@@ -1,16 +1,16 @@
 /**
  * Auth API client for layout-ui.
  * Pure HTTP calls — no token storage.
- * refreshToken is delivered via HttpOnly cookie (path=/auth);
- * the browser sends it automatically on /auth/* requests.
+ * Both access_token and refresh_token are HttpOnly cookies (path=/) managed
+ * by the backend. The browser sends them automatically on all same-origin
+ * requests. The authenticate middleware auto-rotates tokens when expired.
  * All auth requests include `credentials: 'include'` for cookie handling.
  */
 
 import { ApiError } from './api';
-import type { LoginResponse, RefreshResponse, MeResponse } from '@paper-gen/dto';
+import type { MeResponse } from '@paper-gen/dto';
 import { loginSchema } from '@paper-gen/dto';
 
-/** Lazily read so vi.stubEnv can override at test time. */
 const getApiOrigin = (): string => import.meta.env.VITE_API_ORIGIN || '';
 
 const AUTH_PATH = '/auth';
@@ -66,11 +66,17 @@ const unwrapEnvelope = async <T>(response: Response): Promise<T | undefined> => 
   return body as T;
 };
 
-/** POST /auth/login — exchange credentials for accessToken (refreshToken set as HttpOnly cookie). */
+/**
+ * POST /auth/login — exchange credentials for token cookies.
+ * Sets access_token (session) and refresh_token (persistent) as HttpOnly cookies.
+ * @param loginId - User login ID
+ * @param password - User password
+ * @throws ApiError on non-OK responses
+ */
 export const authLogin = async (
   loginId: string,
   password: string,
-): Promise<LoginResponse> => {
+): Promise<void> => {
   const parsed = loginSchema.safeParse({ loginId, password });
   if (!parsed.success) {
     throw new ApiError(400, parsed.error.issues.map((i) => i.message).join(', '));
@@ -87,28 +93,14 @@ export const authLogin = async (
   if (!response.ok) {
     await parseAuthError(response);
   }
-
-  return (await unwrapEnvelope<LoginResponse>(response))!;
 };
 
-/** POST /auth/refresh — rotate refresh token via HttpOnly cookie; returns new accessToken. */
-export const authRefresh = async (): Promise<RefreshResponse> => {
-  const url = `${getApiOrigin()}${AUTH_PATH}/refresh`;
-  const response = await fetch(url, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    ...CREDENTIALS_INCLUDE,
-  });
-
-  if (!response.ok) {
-    await parseAuthError(response);
-  }
-
-  return (await unwrapEnvelope<RefreshResponse>(response))!;
-};
-
-/** POST /auth/logout — revoke refresh token (sent via HttpOnly cookie). Returns undefined for 204. */
-export const authLogout = async (): Promise<undefined> => {
+/**
+ * POST /auth/logout — revoke tokens (sent via HttpOnly cookies).
+ * Clears both access_token and refresh_token cookies server-side.
+ * @throws ApiError on non-OK responses
+ */
+export const authLogout = async (): Promise<void> => {
   const url = `${getApiOrigin()}${AUTH_PATH}/logout`;
   const response = await fetch(url, {
     method: 'POST',
@@ -119,21 +111,20 @@ export const authLogout = async (): Promise<undefined> => {
   if (!response.ok) {
     await parseAuthError(response);
   }
-
-  return await unwrapEnvelope<undefined>(response);
 };
 
-/** GET /auth/me — fetch the authenticated user's profile. */
-export const authMe = async (
-  accessToken: string,
-): Promise<MeResponse> => {
+/**
+ * GET /auth/me — fetch the authenticated user's profile.
+ * Relies on the access_token cookie; the backend auto-rotates tokens
+ * if the access token is expired (using the refresh_token cookie).
+ * @returns The authenticated user's profile
+ * @throws ApiError on non-OK responses
+ */
+export const authMe = async (): Promise<MeResponse> => {
   const url = `${getApiOrigin()}${AUTH_PATH}/me`;
   const response = await fetch(url, {
     method: 'GET',
-    headers: {
-      'Content-Type': 'application/json',
-      Authorization: `Bearer ${accessToken}`,
-    },
+    headers: { 'Content-Type': 'application/json' },
     ...CREDENTIALS_INCLUDE,
   });
 
@@ -142,20 +133,4 @@ export const authMe = async (
   }
 
   return (await unwrapEnvelope<MeResponse>(response))!;
-};
-
-/** POST /auth/storage-cookie — set HttpOnly cookie for /storage/* file access. */
-export const authStorageCookie = async (
-  accessToken: string,
-): Promise<void> => {
-  const url = `${getApiOrigin()}${AUTH_PATH}/storage-cookie`;
-  const response = await fetch(url, {
-    method: 'POST',
-    headers: { Authorization: `Bearer ${accessToken}` },
-    ...CREDENTIALS_INCLUDE,
-  });
-
-  if (!response.ok) {
-    await parseAuthError(response);
-  }
 };

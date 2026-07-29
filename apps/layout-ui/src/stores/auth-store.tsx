@@ -1,13 +1,13 @@
 /**
  * Auth store — React Context + useState.
- * accessToken in React state (memory); refreshToken in HttpOnly cookie (path=/auth).
- * On mount: call /auth/refresh (cookie sent automatically) to restore session.
- * On login: store accessToken in state; refreshToken is set by server as HttpOnly cookie.
- * On logout: call /auth/logout (clears cookie server-side); clear local state.
+ * Both access_token (session cookie) and refresh_token (persistent cookie)
+ * are HttpOnly cookies managed entirely by the backend.
+ * On mount: call /auth/me — the backend auto-rotates cookies if needed.
+ * On login: backend sets token cookies; we fetch /auth/me for the user profile.
+ * On logout: call /auth/logout (clears cookies server-side); clear local state.
  */
 import { createContext, useContext, useState, useCallback, useEffect, useRef, type ReactNode } from 'react';
-import { authLogin, authRefresh, authLogout, authMe, authStorageCookie } from '@/lib/auth-api';
-import { setAccessTokenGetter, setOnRefreshFailure, setOnRefreshSuccess } from '@/lib/api';
+import { authLogin, authLogout, authMe } from '@/lib/auth-api';
 import type { AuthContextType, RedirectPath } from '@/types';
 import type { MeResponse } from '@paper-gen/dto';
 import type { AnyRouter } from '@tanstack/react-router';
@@ -40,13 +40,10 @@ type AuthProviderProps = {
 
 export const AuthProvider = ({ children }: AuthProviderProps): ReactNode => {
   const [user, setUser] = useState<MeResponse | null>(null);
-  const [accessToken, setAccessToken] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState<boolean>(true);
 
-  const isAuthenticated = user !== null && accessToken !== null;
+  const isAuthenticated = user !== null;
 
-  /** Invalidate router when auth state transitions from loading to ready,
-   *  so route guards re-evaluate with the final auth state. */
   const prevIsLoading = useRef(isLoading);
   useEffect(() => {
     if (prevIsLoading.current && !isLoading) {
@@ -55,23 +52,16 @@ export const AuthProvider = ({ children }: AuthProviderProps): ReactNode => {
     prevIsLoading.current = isLoading;
   }, [isLoading]);
 
-  /** Restore session from refresh cookie on mount. */
   useEffect(() => {
     let cancelled = false;
 
     const restore = async (): Promise<void> => {
       try {
-        const refreshResult = await authRefresh();
-        if (cancelled) return;
-        setAccessToken(refreshResult.accessToken);
-        const meResult = await authMe(refreshResult.accessToken);
+        const meResult = await authMe();
         if (cancelled) return;
         setUser(meResult);
-        // Set storage cookie for @font-face access
-        await authStorageCookie(refreshResult.accessToken);
       } catch {
         if (cancelled) return;
-        setAccessToken(null);
         setUser(null);
       } finally {
         if (!cancelled) setIsLoading(false);
@@ -85,29 +75,10 @@ export const AuthProvider = ({ children }: AuthProviderProps): ReactNode => {
     };
   }, []);
 
-  /** Register fetchApi interceptors so 401 auto-refresh can access current tokens. */
-  useEffect(() => {
-    setAccessTokenGetter((): string | null => accessToken);
-    setOnRefreshFailure((): void => {
-      setAccessToken(null);
-      setUser(null);
-    });
-    setOnRefreshSuccess(async (newAccessToken: string): Promise<void> => {
-      setAccessToken(newAccessToken);
-      await authStorageCookie(newAccessToken);
-    });
-  }, [accessToken]);
-
   const login = useCallback(async (loginId: string, password: string): Promise<void> => {
-    const loginResult = await authLogin(loginId, password);
-    setAccessToken(loginResult.accessToken);
-    const meResult = await authMe(loginResult.accessToken);
+    await authLogin(loginId, password);
+    const meResult = await authMe();
     setUser(meResult);
-    // Set storage cookie for @font-face access
-    await authStorageCookie(loginResult.accessToken);
-    // Navigate to the role-based redirect path after login.
-    // router.invalidate() alone does NOT re-evaluate beforeLoad guards,
-    // so the index route's redirect would not fire on first login.
     const targetPath = getRedirectPath(meResult);
     routerInstance?.navigate({ to: targetPath });
   }, []);
@@ -118,31 +89,21 @@ export const AuthProvider = ({ children }: AuthProviderProps): ReactNode => {
     } catch {
       // Logout API call failed — still clear local state
     }
-    setAccessToken(null);
     setUser(null);
     routerInstance?.navigate({ to: '/' });
   }, []);
 
-  const refresh = useCallback(async (): Promise<void> => {
-    const refreshResult = await authRefresh();
-    setAccessToken(refreshResult.accessToken);
-    await authStorageCookie(refreshResult.accessToken);
-  }, []);
-
   const loadUser = useCallback(async (): Promise<void> => {
-    if (!accessToken) return;
-    const meResult = await authMe(accessToken);
+    const meResult = await authMe();
     setUser(meResult);
-  }, [accessToken]);
+  }, []);
 
   const contextValue: AuthContextType = {
     user,
-    accessToken,
     isAuthenticated,
     isLoading,
     login,
     logout,
-    refresh,
     loadUser,
   };
 

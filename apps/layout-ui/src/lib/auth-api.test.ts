@@ -1,7 +1,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { authLogin, authRefresh, authLogout, authMe } from './auth-api';
+import { authLogin, authLogout, authMe } from './auth-api';
 import { ApiError } from './api';
-import type { LoginResponse, RefreshResponse, MeResponse } from '@paper-gen/dto';
+import type { MeResponse } from '@paper-gen/dto';
 
 describe('auth-api', () => {
   beforeEach(() => {
@@ -12,39 +12,31 @@ describe('auth-api', () => {
     vi.unstubAllEnvs();
   });
 
-  // ── authLogin ──────────────────────────────────────────────────────
-
   describe('authLogin', () => {
-    const mockLoginResponse: LoginResponse = {
-      accessToken: 'access-abc',
-    };
-
-    it('sends POST to /auth/login and unwraps { ok, data } envelope', async () => {
+    it('sends POST to /auth/login with credentials', async () => {
       globalThis.fetch = vi.fn().mockResolvedValue(
-        new Response(JSON.stringify({ ok: true, data: mockLoginResponse }), {
+        new Response(JSON.stringify({ ok: true, data: null }), {
           status: 200,
           headers: { 'Content-Type': 'application/json' },
         }),
       );
 
       vi.stubEnv('VITE_API_ORIGIN', '');
-      const result = await authLogin('user1', 'pass1');
+      await authLogin('user1', 'pass1');
 
-      expect(result).toEqual(mockLoginResponse);
       expect(fetch).toHaveBeenCalledWith(
         '/auth/login',
         expect.objectContaining({
           method: 'POST',
           headers: expect.objectContaining({ 'Content-Type': 'application/json' }),
+          credentials: 'include',
         }),
       );
     });
 
     it('prepends VITE_API_ORIGIN to URL', async () => {
       globalThis.fetch = vi.fn().mockResolvedValue(
-        new Response(JSON.stringify({ ok: true, data: mockLoginResponse }), {
-          status: 200,
-        }),
+        new Response(JSON.stringify({ ok: true, data: null }), { status: 200 }),
       );
 
       vi.stubEnv('VITE_API_ORIGIN', 'http://localhost:3000');
@@ -126,52 +118,6 @@ describe('auth-api', () => {
     });
   });
 
-  // ── authRefresh ─────────────────────────────────────────────────────
-
-  describe('authRefresh', () => {
-    const mockRefreshResponse: RefreshResponse = {
-      accessToken: 'new-access-abc',
-    };
-
-    it('sends POST to /auth/refresh with credentials and unwraps envelope', async () => {
-      globalThis.fetch = vi.fn().mockResolvedValue(
-        new Response(JSON.stringify({ ok: true, data: mockRefreshResponse }), {
-          status: 200,
-          headers: { 'Content-Type': 'application/json' },
-        }),
-      );
-
-      vi.stubEnv('VITE_API_ORIGIN', '');
-      const result = await authRefresh();
-
-      expect(result).toEqual(mockRefreshResponse);
-      expect(fetch).toHaveBeenCalledWith(
-        '/auth/refresh',
-        expect.objectContaining({
-          method: 'POST',
-          credentials: 'include',
-        }),
-      );
-    });
-
-    it('throws ApiError on 401 with message', async () => {
-      globalThis.fetch = vi.fn().mockResolvedValue(
-        new Response(JSON.stringify({ ok: false, message: 'Token expired' }), { status: 401 }),
-      );
-
-      try {
-        await authRefresh();
-        expect.unreachable('Should have thrown');
-      } catch (error) {
-        expect(error).toBeInstanceOf(ApiError);
-        expect((error as ApiError).status).toBe(401);
-        expect((error as ApiError).message).toBe('Token expired');
-      }
-    });
-  });
-
-  // ── authLogout ─────────────────────────────────────────────────────
-
   describe('authLogout', () => {
     it('sends POST to /auth/logout with credentials and returns undefined on 204', async () => {
       globalThis.fetch = vi.fn().mockResolvedValue(
@@ -179,9 +125,8 @@ describe('auth-api', () => {
       );
 
       vi.stubEnv('VITE_API_ORIGIN', '');
-      const result = await authLogout();
+      await authLogout();
 
-      expect(result).toBeUndefined();
       expect(fetch).toHaveBeenCalledWith(
         '/auth/logout',
         expect.objectContaining({
@@ -189,15 +134,6 @@ describe('auth-api', () => {
           credentials: 'include',
         }),
       );
-    });
-
-    it('returns null on 200 with envelope { ok, data: null }', async () => {
-      globalThis.fetch = vi.fn().mockResolvedValue(
-        new Response(JSON.stringify({ ok: true, data: null }), { status: 200 }),
-      );
-
-      const result = await authLogout();
-      expect(result).toBeNull();
     });
 
     it('throws ApiError on non-OK response', async () => {
@@ -215,8 +151,6 @@ describe('auth-api', () => {
       }
     });
   });
-
-  // ── authMe ─────────────────────────────────────────────────────────
 
   describe('authMe', () => {
     const mockMeResponse: MeResponse = {
@@ -240,7 +174,7 @@ describe('auth-api', () => {
       isUse: true,
     };
 
-    it('sends GET to /auth/me with Authorization header and unwraps envelope', async () => {
+    it('sends GET to /auth/me with credentials and unwraps envelope', async () => {
       globalThis.fetch = vi.fn().mockResolvedValue(
         new Response(JSON.stringify({ ok: true, data: mockMeResponse }), {
           status: 200,
@@ -249,30 +183,25 @@ describe('auth-api', () => {
       );
 
       vi.stubEnv('VITE_API_ORIGIN', '');
-      const result = await authMe('access-abc');
+      const result = await authMe();
 
       expect(result).toEqual(mockMeResponse);
       expect(fetch).toHaveBeenCalledWith(
         '/auth/me',
         expect.objectContaining({
           method: 'GET',
-          headers: expect.objectContaining({
-            'Content-Type': 'application/json',
-            Authorization: 'Bearer access-abc',
-          }),
+          credentials: 'include',
         }),
       );
     });
 
     it('prepends VITE_API_ORIGIN to URL', async () => {
       globalThis.fetch = vi.fn().mockResolvedValue(
-        new Response(JSON.stringify({ ok: true, data: mockMeResponse }), {
-          status: 200,
-        }),
+        new Response(JSON.stringify({ ok: true, data: mockMeResponse }), { status: 200 }),
       );
 
       vi.stubEnv('VITE_API_ORIGIN', 'http://localhost:3000');
-      await authMe('access-abc');
+      await authMe();
 
       expect(fetch).toHaveBeenCalledWith(
         'http://localhost:3000/auth/me',
@@ -286,7 +215,7 @@ describe('auth-api', () => {
       );
 
       try {
-        await authMe('expired-token');
+        await authMe();
         expect.unreachable('Should have thrown');
       } catch (error) {
         expect(error).toBeInstanceOf(ApiError);
@@ -301,7 +230,7 @@ describe('auth-api', () => {
       );
 
       try {
-        await authMe('some-token');
+        await authMe();
         expect.unreachable('Should have thrown');
       } catch (error) {
         expect(error).toBeInstanceOf(ApiError);
