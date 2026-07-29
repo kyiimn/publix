@@ -530,7 +530,7 @@ export function UserDialog({
                       checked={(form as UserForm).isPrintControl}
                       onCheckedChange={(checked) => setForm((prev) => ({ ...prev, isPrintControl: checked === true }))}
                     />
-                    <Label htmlFor="isPrintControl">출력통제 권한</Label>
+                    <Label htmlFor="isPrintControl">공정관리 권한</Label>
                   </div>
                 </div>
               </div>

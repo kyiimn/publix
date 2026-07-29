@@ -23,7 +23,7 @@ function PrintControlLayout(): React.ReactElement {
       <SidebarProvider defaultOpen={false}>
         <TooltipProvider>
           <AppShell
-            roleLabel="출력통제"
+            roleLabel="공정관리"
             groups={[]}
             mediaSelector={<MediaSelector />}
             pubDateSelector={<PubDateSelector />}

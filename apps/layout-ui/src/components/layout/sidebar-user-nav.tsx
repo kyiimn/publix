@@ -31,7 +31,7 @@ const SCREEN_OPTIONS: { value: RedirectPath; label: string }[] = [
   { value: '/planner', label: '지면계획' },
   { value: '/editor', label: '지면편집' },
   { value: '/ad-editor', label: '광고편집' },
-  { value: '/print-control', label: '출력통제' },
+  { value: '/print-control', label: '공정관리' },
   { value: '/desk', label: '데스크' },
 ];
 
