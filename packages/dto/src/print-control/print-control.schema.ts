@@ -26,3 +26,15 @@ export const assignOutputSchema = z.object({
 });
 
 export type AssignOutputRequest = z.infer<typeof assignOutputSchema>;
+
+export const unpressPageSchema = z.object({
+  pageLayoutUid: z.string().uuid(),
+});
+
+export type UnpressPageRequest = z.infer<typeof unpressPageSchema>;
+
+export const unpressAdSchema = z.object({
+  pageLayoutAdUid: z.string().uuid(),
+});
+
+export type UnpressAdRequest = z.infer<typeof unpressAdSchema>;
