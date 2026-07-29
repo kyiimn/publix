@@ -7,7 +7,7 @@ import { resolvePrintTarget } from "./print-control-helpers";
 import { storage, buildStorageDir } from "@/modules/storage";
 import { parsePubDateToDate } from "@/lib/pub-date";
 import { join } from "node:path";
-import type { PrintControlListQuery, PrintControlRow, PrintControlListResponse, AssignOutputRequest, PrintControlPreviewQuery } from "@paper-gen/dto";
+import type { PrintControlListQuery, PrintControlRow, PrintControlListResponse, AssignOutputRequest, PrintControlPreviewQuery, UnpressPageRequest, UnpressAdRequest } from "@paper-gen/dto";
 import type { PageStatusValue } from "@paper-gen/dto";
 
 const logger = createLogger("PrintControlService");
@@ -462,5 +462,73 @@ export class PrintControlService {
     const target = await resolvePrintTarget(publishUid, planUid, editionUid, adRegionUid ?? null, companyUid);
     const builder = new InitialLayoutBuilder(companyUid);
     return builder.buildPreview(target.pageLayoutUid, target.pageLayoutAdUid, target.pagePressed, target.adPressed);
+  };
+
+  unpressPage = async (companyUid: string, dto: UnpressPageRequest): Promise<{ ok: true }> => {
+    const { pageLayoutUid } = dto;
+
+    const entity = await prisma.pageLayout.findUnique({
+      where: { uid: pageLayoutUid },
+      select: {
+        uid: true,
+        status: true,
+        isLock: true,
+        plan: { select: { publish: { select: { media: { select: { companyUid: true } } } } } },
+      },
+    });
+
+    if (!entity || entity.plan.publish.media.companyUid !== companyUid) {
+      throw new HttpError(404, "지면 레이아웃을 찾을 수 없습니다.", "NOT_FOUND");
+    }
+
+    if (entity.status !== "PRESS") {
+      throw new HttpError(409, "강판 상태가 아닙니다.", "NOT_PRESSED");
+    }
+
+    if (entity.isLock) {
+      throw new HttpError(409, "편집 중인 항목은 강판해제할 수 없습니다.", "LOCKED");
+    }
+
+    await prisma.pageLayout.update({
+      where: { uid: pageLayoutUid },
+      data: { status: "EDIT" },
+    });
+
+    logger.log("PageLayout unpressed", { uid: pageLayoutUid });
+    return { ok: true };
+  };
+
+  unpressAd = async (companyUid: string, dto: UnpressAdRequest): Promise<{ ok: true }> => {
+    const { pageLayoutAdUid } = dto;
+
+    const entity = await prisma.pageLayoutAd.findUnique({
+      where: { uid: pageLayoutAdUid },
+      select: {
+        uid: true,
+        status: true,
+        isLock: true,
+        plan: { select: { publish: { select: { media: { select: { companyUid: true } } } } } },
+      },
+    });
+
+    if (!entity || entity.plan.publish.media.companyUid !== companyUid) {
+      throw new HttpError(404, "광고 레이아웃을 찾을 수 없습니다.", "NOT_FOUND");
+    }
+
+    if (entity.status !== "PRESS") {
+      throw new HttpError(409, "강판 상태가 아닙니다.", "NOT_PRESSED");
+    }
+
+    if (entity.isLock) {
+      throw new HttpError(409, "편집 중인 항목은 강판해제할 수 없습니다.", "LOCKED");
+    }
+
+    await prisma.pageLayoutAd.update({
+      where: { uid: pageLayoutAdUid },
+      data: { status: "EDIT" },
+    });
+
+    logger.log("PageLayoutAd unpressed", { uid: pageLayoutAdUid });
+    return { ok: true };
   };
 }

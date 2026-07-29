@@ -15,5 +15,7 @@ router.use(requireCompanyScope);
 router.get("/page-layout", printControlController.getList);
 router.get("/preview", printControlController.getPreview);
 router.post("/assign-output", printControlController.assignOutput);
+router.post("/unpress-page", printControlController.unpressPage);
+router.post("/unpress-ad", printControlController.unpressAd);
 
 export default router;

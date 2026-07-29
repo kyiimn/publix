@@ -1,6 +1,6 @@
 import { Request, Response, NextFunction } from "express";
 import { requireUser } from "@/lib/request-guards";
-import { printControlListQuerySchema, assignOutputSchema, printControlPreviewQuerySchema } from "@paper-gen/dto";
+import { printControlListQuerySchema, assignOutputSchema, printControlPreviewQuerySchema, unpressPageSchema, unpressAdSchema } from "@paper-gen/dto";
 import { PrintControlService } from "./print-control.service";
 
 export class PrintControlController {
@@ -34,6 +34,28 @@ export class PrintControlController {
       const query = printControlPreviewQuerySchema.parse(req.query);
       const documentData = await this._service.getPreview(companyUid, query);
       res.status(200).json({ ok: true, data: documentData });
+    } catch (error) {
+      next(error);
+    }
+  };
+
+  unpressPage = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+    try {
+      const { companyUid } = requireUser(req);
+      const dto = unpressPageSchema.parse(req.body);
+      const result = await this._service.unpressPage(companyUid, dto);
+      res.status(200).json({ ok: true, data: result });
+    } catch (error) {
+      next(error);
+    }
+  };
+
+  unpressAd = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+    try {
+      const { companyUid } = requireUser(req);
+      const dto = unpressAdSchema.parse(req.body);
+      const result = await this._service.unpressAd(companyUid, dto);
+      res.status(200).json({ ok: true, data: result });
     } catch (error) {
       next(error);
     }
