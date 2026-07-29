@@ -31,11 +31,12 @@ const SCREEN_OPTIONS: { value: RedirectPath; label: string }[] = [
   { value: '/planner', label: '지면계획' },
   { value: '/editor', label: '지면편집' },
   { value: '/ad-editor', label: '광고편집' },
+  { value: '/print-control', label: '출력통제' },
   { value: '/desk', label: '데스크' },
 ];
 
 /** Check if the user can access a given screen based on their role flags. */
-function canAccess(path: RedirectPath, user: { isAdmin?: boolean; isPlanner?: boolean; isEditor?: boolean; isAd?: boolean; isUse?: boolean }): boolean {
+function canAccess(path: RedirectPath, user: { isAdmin?: boolean; isPlanner?: boolean; isEditor?: boolean; isAd?: boolean; isPrintControl?: boolean; isUse?: boolean }): boolean {
   switch (path) {
     case '/admin':
       return user.isAdmin === true;
@@ -47,6 +48,8 @@ function canAccess(path: RedirectPath, user: { isAdmin?: boolean; isPlanner?: bo
       return user.isEditor === true || user.isAdmin === true;
     case '/ad-editor':
       return user.isAd === true || user.isAdmin === true;
+    case '/print-control':
+      return user.isPrintControl === true || user.isAdmin === true;
     case '/monitor':
       return true; // 모든 인증된 사용자 접근 가능
     default:
@@ -59,6 +62,7 @@ function currentScreenFromPath(pathname: string): RedirectPath {
   if (pathname.startsWith('/admin')) return '/admin';
   if (pathname.startsWith('/planner')) return '/planner';
   if (pathname.startsWith('/ad-editor')) return '/ad-editor';
+  if (pathname.startsWith('/print-control')) return '/print-control';
   if (pathname.startsWith('/desk')) return '/desk';
   if (pathname.startsWith('/editor')) return '/editor';
   return '/monitor';

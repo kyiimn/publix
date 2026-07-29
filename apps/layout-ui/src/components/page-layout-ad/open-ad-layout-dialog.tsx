@@ -114,7 +114,7 @@ const columns: ColumnDef<AdLayoutResponse>[] = [
   },
   {
     accessorKey: 'colorType',
-    header: '컬러',
+    header: '색상',
     meta: { className: 'w-14' },
     cell: ({ getValue, row }) => {
       const colorType = getValue<string>();

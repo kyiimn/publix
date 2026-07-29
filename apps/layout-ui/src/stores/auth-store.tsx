@@ -31,6 +31,7 @@ export const getRedirectPath = (user: MeResponse): RedirectPath => {
   if (user.isPlanner) return '/planner';
   if (user.isEditor) return '/editor';
   if (user.isAd) return '/ad-editor';
+  if (user.isPrintControl) return '/print-control';
   return '/monitor';
 };
 

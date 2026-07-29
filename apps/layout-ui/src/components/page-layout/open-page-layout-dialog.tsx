@@ -103,7 +103,7 @@ const columns: ColumnDef<PageLayoutResponse>[] = [
   },
   {
     accessorKey: 'colorType',
-    header: '컬러',
+    header: '색상',
     meta: { className: 'w-14' },
     cell: ({ getValue }) => {
       const colorType = getValue<string>();
