@@ -248,11 +248,11 @@ function OpenAdLayoutDialog({
   );
 
   const handleRowDoubleClick = (row: AdLayoutResponse): void => {
-    if (row.uid === editingUid) return;
     if (!row.uid) {
       onSetAdRegion(row);
       return;
     }
+    if (row.uid === editingUid) return;
     onSelectPage(row.uid);
   };
 
