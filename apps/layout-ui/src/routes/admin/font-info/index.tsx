@@ -168,7 +168,7 @@ function FontInfoPage(): React.ReactElement {
           return result;
         }}
         onLoadFontPreview={async (uid) => {
-          const origin = process.env.VITE_API_ORIGIN || '';
+          const origin = import.meta.env.VITE_API_ORIGIN || '';
           return `${origin}/storage/font/${uid}`;
         }}
         onSubmit={async (data: FontInfoFormData, isEdit: boolean, fontInfoUid?: string, file?: File) => {

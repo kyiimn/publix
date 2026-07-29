@@ -85,7 +85,7 @@ export const buildQueryString = (
 };
 
 /** Lazily read so vi.stubEnv can override at test time. */
-const getApiOrigin = (): string => process.env.VITE_API_ORIGIN || '';
+const getApiOrigin = (): string => import.meta.env.VITE_API_ORIGIN || '';
 
 /**
  * Error thrown for non-OK API responses.

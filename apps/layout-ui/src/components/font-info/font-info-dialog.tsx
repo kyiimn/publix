@@ -114,7 +114,7 @@ function useFontPreview(
       try {
         const url = onLoadFontPreview
           ? await onLoadFontPreview(uid)
-          : `${process.env.VITE_API_ORIGIN || ''}/storage/font/${uid}`;
+          : `${import.meta.env.VITE_API_ORIGIN || ''}/storage/font/${uid}`;
         const res = await fetch(url, { credentials: 'include' });
         if (!res.ok) {
           if (!cancelled) setFontFamily(null);

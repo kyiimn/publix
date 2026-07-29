@@ -16,7 +16,7 @@ import type { Font, CMYKColorSet, URLLoader } from 'layout-element';
 import type { FontInfoListResponse, ColorInfoListResponse } from '@paper-gen/dto';
 import { fetchApi, fetchBlob, arrayBufferToBase64 } from '@/lib/api';
 
-const getApiOrigin = (): string => process.env.VITE_API_ORIGIN ?? '';
+const getApiOrigin = (): string => import.meta.env.VITE_API_ORIGIN ?? '';
 
 const fetchFontBase64 = async (uid: string): Promise<string> => {
   const buffer = await fetchBlob(`/storage/font/${uid}`);

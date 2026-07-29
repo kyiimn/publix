@@ -5,9 +5,6 @@ import tailwindcss from '@tailwindcss/vite';
 import path from 'node:path';
 
 export default defineConfig({
-  define: {
-    'process.env.VITE_API_ORIGIN': 'import.meta.env.VITE_API_ORIGIN',
-  },
   plugins: [
     TanStackRouterVite({
       routesDirectory: './src/routes',

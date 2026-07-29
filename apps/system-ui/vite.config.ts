@@ -6,9 +6,6 @@ import path from 'node:path';
 
 export default defineConfig({
   base: '/',
-  define: {
-    'process.env.VITE_API_ORIGIN': 'import.meta.env.VITE_API_ORIGIN',
-  },
   plugins: [
     TanStackRouterVite({
       routesDirectory: './src/routes',
