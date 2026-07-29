@@ -1,12 +1,16 @@
 import { prisma } from "@/lib/db";
 import { createLogger } from "@paper-gen/core";
 import { HttpError } from "@/lib/http-error";
-import { storage, buildStoragePath } from "@/modules/storage";
+import { storage, buildStoragePath, buildStorageDir } from "@/modules/storage";
+import { join } from "node:path";
+import { parsePubDateToDate } from "@/lib/pub-date";
 import {
   extractHeaderBoxes,
   removeHeaderBoxes,
   applyTextReplacements,
   buildAdBox,
+  extractAdBoxes,
+  removeAdBoxes,
 } from "./layout-sync-helpers";
 
 const logger = createLogger("InitialLayoutBuilder");
@@ -169,6 +173,124 @@ export class InitialLayoutBuilder {
 
     logger.log("Initial layout built", { planUid, editionUid, childCount: (documentData["children"] as unknown[]).length });
     return documentData;
+  };
+
+  /**
+   * 페이지 지면 JSON과 광고 지면 JSON을 로드하여 결합한 미리보기 데이터를 생성한다.
+   *
+   * 1. PageLayout uid로 저장된 페이지 지면 JSON 파일 로드
+   * 2. PageLayoutAd uid로 저장된 광고 지면 JSON 파일 로드 (있을 경우)
+   * 3. 광고 지면에서 role="ad" 박스 추출
+   * 4. 페이지 지면에서 기존 role="ad" 박스 제거
+   * 5. 추출한 광고 박스를 페이지 지면 children 끝에 추가
+   *
+   * @param pageLayoutUid - PageLayout uid
+   * @param pageLayoutAdUid - PageLayoutAd uid (nullable — 광고가 없는 면)
+   * @returns 결합된 미리보기 DocumentData
+   * @throws HttpError 404 if PageLayout not found or out of company scope
+   * @throws HttpError 500 if storage file read fails
+   */
+  buildPreview = async (
+    pageLayoutUid: string,
+    pageLayoutAdUid: string | null,
+    includePage = true,
+    includeAd = true,
+  ): Promise<Record<string, unknown>> => {
+    const pageLayout = await prisma.pageLayout.findUnique({
+      where: { uid: pageLayoutUid },
+      select: {
+        version: true,
+        planUid: true,
+        plan: {
+          select: {
+            publish: { select: { pubDate: true, media: { select: { companyUid: true } } } },
+          },
+        },
+      },
+    });
+
+    if (!pageLayout || pageLayout.plan.publish.media.companyUid !== this._companyUid) {
+      throw new HttpError(404, "지면을 찾을 수 없습니다.", "NOT_FOUND");
+    }
+
+    const pubDate = parsePubDateToDate(pageLayout.plan.publish.pubDate);
+    const layoutDir = buildStorageDir("layout", this._companyUid, pubDate);
+    const layoutFileName = `${pageLayoutUid}.${pageLayout.version}.json`;
+
+    if (!includePage) {
+      if (!includeAd || pageLayoutAdUid === null) {
+        return { width: 0, height: 0, columns: 1, gap: 0, children: [] };
+      }
+      return this._loadAdLayoutAsDocument(pageLayoutAdUid, pubDate);
+    }
+
+    let pageBuffer: Buffer;
+    try {
+      pageBuffer = await storage.read(join(layoutDir, layoutFileName));
+    } catch {
+      throw new HttpError(500, "지면 파일을 읽을 수 없습니다.", "LAYOUT_FILE_MISSING");
+    }
+    const pageDoc = JSON.parse(pageBuffer.toString("utf-8")) as Record<string, unknown>;
+
+    const pageChildren = (pageDoc.children as unknown[] | undefined) ?? [];
+    const cleanedChildren = removeAdBoxes(pageChildren);
+
+    if (!includeAd || pageLayoutAdUid === null) {
+      logger.log("Preview built (no ad)", { pageLayoutUid, childCount: cleanedChildren.length });
+      return { ...pageDoc, children: cleanedChildren };
+    }
+
+    const adLayout = await prisma.pageLayoutAd.findUnique({
+      where: { uid: pageLayoutAdUid },
+      select: {
+        plan: {
+          select: {
+            publish: { select: { pubDate: true, media: { select: { companyUid: true } } } },
+          },
+        },
+      },
+    });
+
+    if (!adLayout || adLayout.plan.publish.media.companyUid !== this._companyUid) {
+      logger.log("Ad layout not found, skipping ad merge", { pageLayoutAdUid });
+      return { ...pageDoc, children: cleanedChildren };
+    }
+
+    const adLayoutDir = buildStorageDir("ad-layout", this._companyUid, pubDate);
+    const adLayoutFileName = `${pageLayoutAdUid}.json`;
+
+    let adBuffer: Buffer;
+    try {
+      adBuffer = await storage.read(join(adLayoutDir, adLayoutFileName));
+    } catch {
+      logger.log("Ad layout file missing, skipping ad merge", { pageLayoutAdUid });
+      return { ...pageDoc, children: cleanedChildren };
+    }
+
+    const adDoc = JSON.parse(adBuffer.toString("utf-8")) as { children?: unknown[] };
+    const adChildren = adDoc.children ?? [];
+    const adBoxes = extractAdBoxes(adChildren);
+
+    const mergedChildren = [...cleanedChildren, ...adBoxes];
+
+    logger.log("Preview built", { pageLayoutUid, pageLayoutAdUid, childCount: mergedChildren.length });
+    return { ...pageDoc, children: mergedChildren };
+  };
+
+  private _loadAdLayoutAsDocument = async (pageLayoutAdUid: string, pubDate: Date): Promise<Record<string, unknown>> => {
+    const adLayoutDir = buildStorageDir("ad-layout", this._companyUid, pubDate);
+    const adLayoutFileName = `${pageLayoutAdUid}.json`;
+
+    let adBuffer: Buffer;
+    try {
+      adBuffer = await storage.read(join(adLayoutDir, adLayoutFileName));
+    } catch {
+      throw new HttpError(500, "광고 지면 파일을 읽을 수 없습니다.", "AD_LAYOUT_FILE_MISSING");
+    }
+
+    const adDoc = JSON.parse(adBuffer.toString("utf-8")) as Record<string, unknown>;
+    logger.log("Preview built (ad only)", { pageLayoutAdUid });
+    return adDoc;
   };
 
   /**

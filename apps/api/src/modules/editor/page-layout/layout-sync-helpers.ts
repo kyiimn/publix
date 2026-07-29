@@ -56,6 +56,20 @@ export const removeHeaderBoxes = (children: unknown[]): unknown[] => {
 };
 
 /**
+ * children 배열에서 role이 "ad"인 박스만 추출하여 반환한다.
+ * 원본 배열은 변경하지 않는다.
+ *
+ * @param children - BoxData 배열
+ * @returns role="ad"인 박스들만 모인 새 배열
+ *
+ * @example
+ * const adBoxes = extractAdBoxes(doc.children);
+ */
+export const extractAdBoxes = (children: unknown[]): unknown[] => {
+  return children.filter((child) => hasRole(child, "ad"));
+};
+
+/**
  * children 배열에서 role이 "ad"인 박스를 모두 제거한 나머지를 반환한다.
  * 원본 배열은 변경하지 않는다.
  *
