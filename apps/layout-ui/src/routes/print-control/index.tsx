@@ -46,6 +46,12 @@ function PrintControlIndexPage(): React.ReactElement {
   const [outputDialogRow, setOutputDialogRow] = React.useState<PrintControlRow | null>(null);
   const [outputDialogOpen, setOutputDialogOpen] = React.useState(false);
 
+  const [contextMenuRow, setContextMenuRow] = React.useState<PrintControlRow | null>(null);
+  const [contextMenuOpen, setContextMenuOpen] = React.useState(false);
+  const [contextMenuPos, setContextMenuPos] = React.useState<{ x: number; y: number }>({ x: 0, y: 0 });
+  const [actionLoading, setActionLoading] = React.useState(false);
+  const [actionError, setActionError] = React.useState<string | null>(null);
+
   const previewRequestIdRef = React.useRef(0);
 
   const loadEditions = React.useCallback(async (): Promise<void> => {
@@ -135,6 +141,64 @@ function PrintControlIndexPage(): React.ReactElement {
     setOutputDialogOpen(true);
   }, []);
 
+  const canShowContextMenu = React.useCallback((row: PrintControlRow): boolean => {
+    const canSend = row.printable;
+    const canUnpressPage = row.pageStatus === 'PRESS' && row.pageLayoutUid !== null;
+    const canUnpressAd = row.adStatus === 'PRESS' && row.pageLayoutAdUid !== null;
+    return canSend || canUnpressPage || canUnpressAd;
+  }, []);
+
+  const handleRowContextMenu = React.useCallback((row: PrintControlRow, event: React.MouseEvent): void => {
+    if (!canShowContextMenu(row)) return;
+    event.preventDefault();
+    setContextMenuRow(row);
+    setContextMenuPos({ x: event.clientX, y: event.clientY });
+    setContextMenuOpen(true);
+  }, [canShowContextMenu]);
+
+  const handleSend = React.useCallback((): void => {
+    if (!contextMenuRow || !contextMenuRow.printable) return;
+    setOutputDialogRow(contextMenuRow);
+    setOutputDialogOpen(true);
+    setContextMenuOpen(false);
+  }, [contextMenuRow]);
+
+  const handleUnpressPage = React.useCallback(async (): Promise<void> => {
+    if (!contextMenuRow || !contextMenuRow.pageLayoutUid) return;
+    setActionLoading(true);
+    setActionError(null);
+    try {
+      await fetchApi('/print-control/unpress-page', {
+        method: 'POST',
+        body: JSON.stringify({ pageLayoutUid: contextMenuRow.pageLayoutUid }),
+      });
+      setContextMenuOpen(false);
+      void refreshData();
+    } catch (err) {
+      setActionError(getErrorMessage(err, '지면 강판해제를 할 수 없습니다.'));
+    } finally {
+      setActionLoading(false);
+    }
+  }, [contextMenuRow, refreshData]);
+
+  const handleUnpressAd = React.useCallback(async (): Promise<void> => {
+    if (!contextMenuRow || !contextMenuRow.pageLayoutAdUid) return;
+    setActionLoading(true);
+    setActionError(null);
+    try {
+      await fetchApi('/print-control/unpress-ad', {
+        method: 'POST',
+        body: JSON.stringify({ pageLayoutAdUid: contextMenuRow.pageLayoutAdUid }),
+      });
+      setContextMenuOpen(false);
+      void refreshData();
+    } catch (err) {
+      setActionError(getErrorMessage(err, '광고 강판해제를 할 수 없습니다.'));
+    } finally {
+      setActionLoading(false);
+    }
+  }, [contextMenuRow, refreshData]);
+
   const containerRef = React.useRef<HTMLDivElement>(null);
   const leftWidthInitialized = React.useRef(false);
   const [leftWidth, setLeftWidth] = React.useState(0);
@@ -173,6 +237,7 @@ function PrintControlIndexPage(): React.ReactElement {
           bodyHeight="h-[calc(100vh-11rem)]"
           onRowClick={handleRowClick}
           onRowDoubleClick={handleRowDoubleClick}
+          onRowContextMenu={handleRowContextMenu}
           rowClassName={(row) => row.highlight ? 'bg-purple-200 hover:bg-purple-300' : undefined}
           toolbar={() => (
             <div className="flex items-center gap-2">
@@ -260,6 +325,60 @@ function PrintControlIndexPage(): React.ReactElement {
         row={outputDialogRow}
         onAssigned={() => { void refreshData(); }}
       />
+
+      {contextMenuOpen && contextMenuRow && (
+        <>
+          <div
+            className="fixed inset-0 z-40"
+            onClick={() => { setContextMenuOpen(false); setActionError(null); }}
+            onContextMenu={(e) => { e.preventDefault(); setContextMenuOpen(false); setActionError(null); }}
+          />
+          <div
+            className="fixed z-50 min-w-40 rounded-lg border bg-popover p-1 text-popover-foreground shadow-md"
+            style={{ left: contextMenuPos.x, top: contextMenuPos.y }}
+          >
+            {actionError && (
+              <div className="px-2 py-1.5 text-xs text-destructive">{actionError}</div>
+            )}
+            {contextMenuRow.printable && (
+              <button
+                type="button"
+                disabled={actionLoading}
+                onClick={handleSend}
+                className="flex w-full items-center rounded-md px-2 py-1.5 text-sm hover:bg-accent disabled:opacity-50"
+              >
+                전송
+              </button>
+            )}
+            {(contextMenuRow.printable) && (
+              (contextMenuRow.pageStatus === 'PRESS' && contextMenuRow.pageLayoutUid !== null) ||
+              (contextMenuRow.adStatus === 'PRESS' && contextMenuRow.pageLayoutAdUid !== null)
+            ) && (
+              <div className="-mx-1 my-1 h-px bg-border" />
+            )}
+            {contextMenuRow.pageStatus === 'PRESS' && contextMenuRow.pageLayoutUid !== null && (
+              <button
+                type="button"
+                disabled={actionLoading}
+                onClick={() => { void handleUnpressPage(); }}
+                className="flex w-full items-center rounded-md px-2 py-1.5 text-sm hover:bg-accent disabled:opacity-50"
+              >
+                지면강판해제
+              </button>
+            )}
+            {contextMenuRow.adStatus === 'PRESS' && contextMenuRow.pageLayoutAdUid !== null && (
+              <button
+                type="button"
+                disabled={actionLoading}
+                onClick={() => { void handleUnpressAd(); }}
+                className="flex w-full items-center rounded-md px-2 py-1.5 text-sm hover:bg-accent disabled:opacity-50"
+              >
+                광고강판해제
+              </button>
+            )}
+          </div>
+        </>
+      )}
     </div>
   );
 }
