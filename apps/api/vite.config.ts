@@ -5,7 +5,7 @@ import { builtinModules } from "module";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
-const prodDeps = ["express", "cors", "dotenv", "jose", "ip-range-check", "zod", "@paper-gen/core"];
+const prodDeps = ["express", "cors", "dotenv", "jose", "ip-range-check", "zod"];
 
 const nativeModules = [
   "bcrypt",
