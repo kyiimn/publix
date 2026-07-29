@@ -4,6 +4,8 @@ import {
   type ColumnFiltersState,
   type OnChangeFn,
   type PaginationState,
+  type Row,
+  type RowSelectionState,
   type SortingState,
   type Table as TableType,
   type Updater,
@@ -23,6 +25,7 @@ import {
   TableHeader,
   TableRow,
 } from '@/components/ui/table';
+import { Checkbox } from '@/components/ui/checkbox';
 
 import { DataTablePagination } from './data-table-pagination';
 import { cn } from '@/lib/utils';
@@ -60,6 +63,105 @@ interface DataTableProps<TData, TValue> {
   hidePagination?: boolean;
   /** Fixed tbody height (CSS value). When set, only the body scrolls while the header stays sticky. */
   bodyHeight?: string;
+  /**
+   * Enable row selection (checkbox column). When true, a leading checkbox column
+   * is prepended to `columns`: a header checkbox toggles all rows on the current
+   * filtered row model, and each row checkbox toggles that row.
+   * Defaults to false.
+   */
+  enableRowSelection?: boolean;
+  /**
+   * Controlled row-selection state (TanStack RowSelectionState — a map of
+   * row id to boolean). When provided together with `onRowSelectionChange`,
+   * selection is fully controlled by the parent. When omitted, DataTable
+   * manages selection internally.
+   */
+  rowSelection?: RowSelectionState;
+  /**
+   * Callback fired when the row-selection state changes, with the next
+   * RowSelectionState. Use this to lift selection into the parent.
+   */
+  onRowSelectionChange?: OnChangeFn<RowSelectionState>;
+  /**
+   * Callback fired with the selected row data (the original `TData[]`)
+   * whenever the selection changes. Convenience wrapper around
+   * `onRowSelectionChange` for consumers that only need the selected items.
+   */
+  onSelectionChange?: (selectedRows: TData[]) => void;
+}
+
+/**
+ * Resolve a TanStack updater (`Updater<T>`) into the next value.
+ *
+ * TanStack passes either a plain value or a function `(prev) => next` to its
+ * change callbacks. This helper normalises both forms so callers can treat
+ * the update uniformly.
+ *
+ * @param updater - Either the next value or a function producing it.
+ * @param current - The current value.
+ * @returns The resolved next value.
+ *
+ * @example
+ * // updater is a plain value
+ * resolveUpdater(true, false); // => true
+ * @example
+ * // updater is a function
+ * resolveUpdater((prev) => !prev, false); // => true
+ */
+function resolveUpdater<T>(updater: Updater<T>, current: T): T {
+  return typeof updater === 'function' ? (updater as (prev: T) => T)(current) : updater;
+}
+
+/**
+ * Build a `ColumnDef` that renders a checkbox in the header (toggle all rows
+ * in the filtered row model, with indeterminate state when some are selected)
+ * and in each row (toggle that row). The column is non-sortable,
+ * non-hideable, and pinned to a narrow width.
+ *
+ * The header/cell render functions read the TanStack table instance from the
+ * render context (`header.getContext()` / `cell.getContext()`), so this helper
+ * does not need the table passed in — it can be computed before the table is
+ * created and prepended to the columns array handed to `useReactTable`.
+ *
+ * @returns A `ColumnDef` for the selection column.
+ *
+ * @example
+ * const columns = [selectColumn, ...userColumns];
+ * const table = useReactTable({ data, columns, enableRowSelection: true });
+ */
+function buildSelectionColumn<TData>(): ColumnDef<TData, unknown> {
+  return {
+    id: '__select',
+    enableSorting: false,
+    enableHiding: false,
+    enableColumnFilter: false,
+    meta: { className: 'w-10 pl-3 pr-2 text-center' },
+    header: ({ table }): React.ReactElement => {
+      const rows = table.getRowModel().rows;
+      const checkedCount = table.getSelectedRowModel().rows.length;
+      const allChecked = rows.length > 0 && checkedCount === rows.length;
+      const someChecked = checkedCount > 0 && !allChecked;
+      return (
+        <Checkbox
+          checked={allChecked}
+          indeterminate={someChecked}
+          aria-label="전체 선택"
+          onCheckedChange={(): void => {
+            table.toggleAllRowsSelected(!allChecked);
+          }}
+        />
+      );
+    },
+    cell: ({ row }): React.ReactElement => (
+      <Checkbox
+        checked={row.getIsSelected()}
+        aria-label="행 선택"
+        onCheckedChange={(): void => {
+          row.toggleSelected(!row.getIsSelected());
+        }}
+      />
+    ),
+  };
 }
 
 export function DataTable<TData, TValue>({
@@ -81,14 +183,35 @@ export function DataTable<TData, TValue>({
   rowClassName,
   hidePagination = false,
   bodyHeight,
+  enableRowSelection = false,
+  rowSelection: controlledRowSelection,
+  onRowSelectionChange,
+  onSelectionChange,
 }: DataTableProps<TData, TValue>): React.ReactElement {
   const [internalSorting, setInternalSorting] = React.useState<SortingState>([]);
   const [columnFilters, setColumnFilters] = React.useState<ColumnFiltersState>([]);
   const [columnVisibility, setColumnVisibility] = React.useState<VisibilityState>({});
-  const [rowSelection, setRowSelection] = React.useState({});
+  const [internalRowSelection, setInternalRowSelection] = React.useState<RowSelectionState>({});
 
   const sorting = controlledSorting ?? internalSorting;
   const onSortingChangeFn = onSortingChange ?? setInternalSorting;
+
+  // Row selection: controlled when both state + callback are provided,
+  // otherwise internal. `onSelectionChange` (selected rows data) is fired
+  // regardless of which mode is active.
+  const isControlledSelection = controlledRowSelection !== undefined;
+  const rowSelection = isControlledSelection ? controlledRowSelection : internalRowSelection;
+
+  const onRowSelectionChangeFn: OnChangeFn<RowSelectionState> = React.useCallback(
+    (updater) => {
+      const next = resolveUpdater(updater, rowSelection);
+      if (!isControlledSelection) {
+        setInternalRowSelection(next);
+      }
+      onRowSelectionChange?.(next);
+    },
+    [rowSelection, isControlledSelection, onRowSelectionChange],
+  );
 
   const pagination: PaginationState = React.useMemo(
     () => ({
@@ -135,9 +258,18 @@ export function DataTable<TData, TValue>({
     [sorting, columnFilters, columnVisibility, rowSelection, pagination],
   );
 
-  const table = useReactTable({
+  // Prepend the selection column when enabled. Built before the table is
+  // created because the header/cell render functions read the table from the
+  // TanStack render context, not from a closure over the table instance.
+  const effectiveColumns = React.useMemo(
+    () => (enableRowSelection ? [buildSelectionColumn<TData>(), ...columns] : columns),
+    [enableRowSelection, columns],
+  );
+
+  const table = useReactTable<TData>({
     data,
-    columns,
+    columns: effectiveColumns,
+    enableRowSelection,
     onSortingChange: onSortingChangeFn,
     onColumnFiltersChange: setColumnFilters,
     getCoreRowModel: getCoreRowModel(),
@@ -163,8 +295,15 @@ export function DataTable<TData, TValue>({
       }),
     getFilteredRowModel: getFilteredRowModel(),
     onColumnVisibilityChange: setColumnVisibility,
-    onRowSelectionChange: setRowSelection,
+    onRowSelectionChange: onRowSelectionChangeFn,
   });
+
+  // Fire onSelectionChange (selected row data) whenever selection changes.
+  React.useEffect(() => {
+    if (!enableRowSelection) return;
+    const selected = table.getSelectedRowModel().rows.map((r: Row<TData>) => r.original);
+    onSelectionChange?.(selected);
+  }, [enableRowSelection, table, onSelectionChange, rowSelection]);
 
   return (
     <div className={cn('space-y-4', bodyHeight && 'flex h-full flex-col')}>
@@ -172,6 +311,7 @@ export function DataTable<TData, TValue>({
       <div
         className={cn('overflow-hidden rounded-md border', bodyHeight && 'flex-1 min-h-0 overflow-y-auto')}
         style={bodyHeight ? { maxHeight: bodyHeight } : undefined}
+        onContextMenu={onRowContextMenu ? (e) => { e.preventDefault(); } : undefined}
       >
         <Table>
           <TableHeader className={cn('bg-gray-100', bodyHeight && 'sticky top-0 z-10')}>
@@ -210,7 +350,7 @@ export function DataTable<TData, TValue>({
               ))
             ) : (
               <TableRow>
-                <TableCell colSpan={columns.length} className="h-24 text-center">
+                <TableCell colSpan={effectiveColumns.length} className="h-24 text-center">
                   결과가 없습니다.
                 </TableCell>
               </TableRow>
