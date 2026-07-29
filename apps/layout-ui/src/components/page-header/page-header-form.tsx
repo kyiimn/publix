@@ -29,6 +29,7 @@ import { LayoutEditor } from '@/components/editor/layout-editor';
 import { DEFAULT_TEXT_STYLE_SETTING, DEFAULT_PARAGRAPH_STYLE_SETTING } from '@/components/editor/text-style';
 import { genUUID } from 'layout-element/react';
 import type { DocumentData } from 'layout-element/react';
+import { useSelectDefault } from '@/hooks/use-select-default';
 
 const pageHeaderFormSchema = z.object({
   mediaUid: z.string().uuid('매체를 선택하세요'),
@@ -66,6 +67,8 @@ export function PageHeaderForm({
   const [formName, setFormName] = React.useState(INITIAL_NAME);
   const [formDescription, setFormDescription] = React.useState(INITIAL_DESCRIPTION);
   const [formHeight, setFormHeight] = React.useState(INITIAL_HEIGHT);
+  useSelectDefault(formMediaUid, setFormMediaUid, medias.map((m) => ({ value: m.uid })));
+  useSelectDefault(formPageStructUid, setFormPageStructUid, pageStructs.map((ps) => ({ value: ps.uid })));
 
   const [formError, setFormError] = React.useState<string | null>(null);
   const [fieldErrors, setFieldErrors] = React.useState<Record<string, string[]>>({});

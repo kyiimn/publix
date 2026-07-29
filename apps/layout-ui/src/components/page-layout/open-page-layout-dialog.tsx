@@ -19,6 +19,7 @@ import {
 } from '@/components/ui/select';
 import { DataTable } from '@/components/data-table/data-table';
 import { cn } from '@/lib/utils';
+import { useSelectDefault } from '@/hooks/use-select-default';
 
 type EditionOption = {
   uid: string;
@@ -167,6 +168,7 @@ function OpenPageLayoutDialog({
 }: OpenPageLayoutDialogProps): React.ReactElement {
   const defaultEditionUid = editions.length > 0 ? editions[0]!.uid : '';
   const [editionUid, setEditionUid] = React.useState<string>(defaultEditionUid);
+  useSelectDefault(editionUid, setEditionUid, editions.map((ed) => ({ value: ed.uid })));
 
   React.useEffect(() => {
     setEditionUid(defaultEditionUid);

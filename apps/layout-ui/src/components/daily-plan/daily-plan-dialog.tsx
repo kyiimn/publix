@@ -57,6 +57,7 @@ import {
 } from '@/components/ui/popover';
 import { Check, ChevronsUpDown } from 'lucide-react';
 import { cn } from '@/lib/utils';
+import { useSelectDefault } from '@/hooks/use-select-default';
 
 const colorTypeItems = [
   { value: 'CMYK', label: '컬러' },
@@ -219,6 +220,18 @@ export function PagePlanDialog({
   const [pageNames, setPageNames] = React.useState<string[]>([]);
   const [pageNameOpen, setPageNameOpen] = React.useState(false);
   const [pageNameSearch, setPageNameSearch] = React.useState('');
+  const setSectionUid = React.useCallback((value: React.SetStateAction<string>) => {
+    setForm((prev) => ({ ...prev, sectionUid: typeof value === 'function' ? value(prev.sectionUid) : value }));
+  }, []);
+  const setRegionUid = React.useCallback((value: React.SetStateAction<string>) => {
+    setForm((prev) => ({ ...prev, regionUid: typeof value === 'function' ? value(prev.regionUid) : value }));
+  }, []);
+  const setPageStructUid = React.useCallback((value: React.SetStateAction<string>) => {
+    setForm((prev) => ({ ...prev, pageStructUid: typeof value === 'function' ? value(prev.pageStructUid) : value }));
+  }, []);
+  useSelectDefault(form.sectionUid, setSectionUid, sections.map((s) => ({ value: s.uid })));
+  useSelectDefault(form.regionUid, setRegionUid, regions.map((r) => ({ value: r.uid })));
+  useSelectDefault(form.pageStructUid, setPageStructUid, pageStructs.map((p) => ({ value: p.uid })));
   const compositeValue = React.useMemo(
     () => buildCompositeValue(form.pageHeaderUid, form.pageTemplateUid),
     [form.pageHeaderUid, form.pageTemplateUid],
@@ -415,11 +428,11 @@ export function PagePlanDialog({
               <div className="grid grid-cols-2 gap-3">
                 <div className="grid gap-2">
                   <Label htmlFor="sectionUid">섹션 <span className="text-destructive">*</span></Label>
-                  <Select
-                    value={form.sectionUid}
-                    onValueChange={(val) => setForm((prev) => ({ ...prev, sectionUid: val ?? '' }))}
-                    disabled={isEdit}
-                  >
+              <Select
+                value={form.sectionUid}
+                onValueChange={(val) => setSectionUid(val ?? '')}
+                disabled={isEdit}
+              >
                     <SelectTrigger id="sectionUid" className="w-full">
                       <SelectValue placeholder="섹션을 선택하세요">
                         {form.sectionUid ? (sections.find((s) => s.uid === form.sectionUid)?.name ?? '섹션을 선택하세요') : '섹션을 선택하세요'}
@@ -453,11 +466,11 @@ export function PagePlanDialog({
               <div className="grid grid-cols-2 gap-3">
                 <div className="grid gap-2">
                   <Label htmlFor="regionUid">지역 <span className="text-destructive">*</span></Label>
-                  <Select
-                    value={form.regionUid}
-                    onValueChange={(val) => setForm((prev) => ({ ...prev, regionUid: val ?? '' }))}
-                    disabled={isEdit}
-                  >
+              <Select
+                value={form.regionUid}
+                onValueChange={(val) => setRegionUid(val ?? '')}
+                disabled={isEdit}
+              >
                     <SelectTrigger id="regionUid" className="w-full">
                       <SelectValue placeholder="지역을 선택하세요">
                         {form.regionUid ? (regions.find((r) => r.uid === form.regionUid)?.name ?? '지역을 선택하세요') : '지역을 선택하세요'}
@@ -564,7 +577,7 @@ export function PagePlanDialog({
                 <Label htmlFor="pageStructUid">지면 구조 <span className="text-destructive">*</span></Label>
                 <Select
                   value={form.pageStructUid}
-                  onValueChange={(val) => setForm((prev) => ({ ...prev, pageStructUid: val ?? '' }))}
+                  onValueChange={(val) => setPageStructUid(val ?? '')}
                   disabled={isEdit}
                 >
                   <SelectTrigger id="pageStructUid" className="w-full">

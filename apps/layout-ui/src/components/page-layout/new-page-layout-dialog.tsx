@@ -47,6 +47,7 @@ import {
 } from '@/components/ui/popover';
 import { Check, ChevronsUpDown } from 'lucide-react';
 import { cn } from '@/lib/utils';
+import { useSelectDefault } from '@/hooks/use-select-default';
 
 const colorTypeItems = [
   { value: 'CMYK', label: '컬러' },
@@ -210,6 +211,18 @@ export function NewPageLayoutDialog({
   const [pageNames, setPageNames] = React.useState<string[]>([]);
   const [pageNameOpen, setPageNameOpen] = React.useState(false);
   const [pageNameSearch, setPageNameSearch] = React.useState('');
+  const setSectionUid = React.useCallback((value: React.SetStateAction<string>) => {
+    setForm((prev) => ({ ...prev, sectionUid: typeof value === 'function' ? value(prev.sectionUid) : value }));
+  }, []);
+  const setRegionUid = React.useCallback((value: React.SetStateAction<string>) => {
+    setForm((prev) => ({ ...prev, regionUid: typeof value === 'function' ? value(prev.regionUid) : value }));
+  }, []);
+  const setPageStructUid = React.useCallback((value: React.SetStateAction<string>) => {
+    setForm((prev) => ({ ...prev, pageStructUid: typeof value === 'function' ? value(prev.pageStructUid) : value }));
+  }, []);
+  useSelectDefault(form.sectionUid, setSectionUid, sections.map((s) => ({ value: s.uid })));
+  useSelectDefault(form.regionUid, setRegionUid, regions.map((r) => ({ value: r.uid })));
+  useSelectDefault(form.pageStructUid, setPageStructUid, pageStructs.map((p) => ({ value: p.uid })));
   const compositeValue = React.useMemo(
     () => buildCompositeValue(form.pageHeaderUid, form.pageTemplateUid),
     [form.pageHeaderUid, form.pageTemplateUid],
@@ -360,7 +373,7 @@ export function NewPageLayoutDialog({
               <Label htmlFor="sectionUid">섹션 <span className="text-destructive">*</span></Label>
               <Select
                 value={form.sectionUid}
-                onValueChange={(val) => setForm((prev) => ({ ...prev, sectionUid: val ?? '' }))}
+                onValueChange={(val) => setSectionUid(val ?? '')}
               >
                 <SelectTrigger id="sectionUid" className="w-full">
                   <SelectValue placeholder="섹션을 선택하세요">
@@ -395,7 +408,7 @@ export function NewPageLayoutDialog({
             <Label htmlFor="regionUid">지역 <span className="text-destructive">*</span></Label>
             <Select
               value={form.regionUid}
-              onValueChange={(val) => setForm((prev) => ({ ...prev, regionUid: val ?? '' }))}
+              onValueChange={(val) => setRegionUid(val ?? '')}
             >
               <SelectTrigger id="regionUid" className="w-full">
                 <SelectValue placeholder="지역을 선택하세요">
@@ -502,7 +515,7 @@ export function NewPageLayoutDialog({
             <Label htmlFor="pageStructUid">페이지 구조 <span className="text-destructive">*</span></Label>
             <Select
               value={form.pageStructUid}
-              onValueChange={(val) => setForm((prev) => ({ ...prev, pageStructUid: val ?? '' }))}
+              onValueChange={(val) => setPageStructUid(val ?? '')}
             >
               <SelectTrigger id="pageStructUid" className="w-full">
                 <SelectValue placeholder="페이지 구조를 선택하세요">

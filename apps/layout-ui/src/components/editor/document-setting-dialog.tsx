@@ -62,6 +62,7 @@ import {
 } from '@/components/editor/column-setting';
 import type { TextStyleSetting, ParagraphStyleSetting } from '@/components/editor/text-style';
 import { cmykToHex } from '@/lib/cmyk-to-rgb';
+import { useSelectDefault } from '@/hooks/use-select-default';
 
 const MM_TO_PX = 3.7795275591;
 const MAX_COLUMNS = 10;
@@ -169,6 +170,8 @@ export function DocumentSettingDialog({
   const [lineGap, setLineGap] = React.useState<number>(paragraphStyleProp.lineGap * 100);
   const [textAlign, setTextAlign] = React.useState<TextAlign>(paragraphStyleProp.textAlign);
   const [verticalAlign, setVerticalAlign] = React.useState<VerticalAlign>(paragraphStyleProp.verticalAlign);
+  useSelectDefault(fontFamily, setFontFamily, fontOptions.map((f) => ({ value: f.name })));
+  useSelectDefault(color, setColor, colorOptions.map((c) => ({ value: c.name })));
 
   React.useEffect(() => {
     if (!open) return;

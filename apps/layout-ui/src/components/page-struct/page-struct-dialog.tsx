@@ -61,6 +61,7 @@ import {
   WidthWide,
 } from '@mui/icons-material';
 import { TextStyleSetting, ParagraphStyleSetting, DEFAULT_TEXT_STYLE_SETTING, DEFAULT_PARAGRAPH_STYLE_SETTING } from '@/components/editor/text-style';
+import { useSelectDefault } from '@/hooks/use-select-default';
 
 const MAX_COLUMNS = 10;
 const MIN_COLUMNS = 1;
@@ -283,6 +284,13 @@ export function PageStructDialog({
   const [psLineGap, setPsLineGap] = React.useState<number>(DEFAULT_PARAGRAPH_STYLE_SETTING.lineGap * 100);
   const [psTextAlign, setPsTextAlign] = React.useState<TextAlign>(DEFAULT_PARAGRAPH_STYLE_SETTING.textAlign);
   const [psVerticalAlign, setPsVerticalAlign] = React.useState<VerticalAlign>(DEFAULT_PARAGRAPH_STYLE_SETTING.verticalAlign);
+
+  const setMediaUid = React.useCallback((value: React.SetStateAction<string>) => {
+    setForm((prev) => ({ ...prev, mediaUid: typeof value === 'function' ? value(prev.mediaUid) : value }));
+  }, []);
+  useSelectDefault(form.mediaUid, setMediaUid, medias.map((m) => ({ value: m.uid })));
+  useSelectDefault(tsFontFamily, setTsFontFamily, fontOptions.map((f) => ({ value: f.name })));
+  useSelectDefault(tsColor, setTsColor, colorOptions.map((c) => ({ value: c.name })));
 
   React.useEffect(() => {
     if (!open) return;
@@ -616,7 +624,7 @@ export function PageStructDialog({
                     <Label htmlFor="mediaUid">매체 <span className="text-destructive">*</span></Label>
                     <Select
                       value={form.mediaUid}
-                      onValueChange={(val) => setForm((prev) => ({ ...prev, mediaUid: val ?? '' }))}
+                      onValueChange={(val) => setMediaUid(val ?? '')}
                       disabled={isEdit}
                     >
                       <SelectTrigger id="mediaUid" className="w-full">

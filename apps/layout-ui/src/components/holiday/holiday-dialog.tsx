@@ -30,6 +30,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select';
+import { useSelectDefault } from '@/hooks/use-select-default';
 
 const holidayFormSchema = z.object({
   mediaUid: z.string().uuid('매체를 선택하세요'),
@@ -79,6 +80,10 @@ export function HolidayDialog({
   const [submitting, setSubmitting] = React.useState(false);
   const [deleteAlertOpen, setDeleteAlertOpen] = React.useState(false);
   const [loading, setLoading] = React.useState(false);
+  const setMediaUid = React.useCallback((value: React.SetStateAction<string>) => {
+    setForm((prev) => ({ ...prev, mediaUid: typeof value === 'function' ? value(prev.mediaUid) : value }));
+  }, []);
+  useSelectDefault(form.mediaUid, setMediaUid, medias.map((m) => ({ value: m.uid })));
 
   React.useEffect(() => {
     if (!open) return;
@@ -206,7 +211,7 @@ export function HolidayDialog({
                 <Label htmlFor="mediaUid">매체 <span className="text-destructive">*</span></Label>
                 <Select
                   value={form.mediaUid}
-                  onValueChange={(val) => setForm((prev) => ({ ...prev, mediaUid: val ?? '' }))}
+                  onValueChange={(val) => setMediaUid(val ?? '')}
                   disabled={isEdit}
                 >
                   <SelectTrigger id="mediaUid" className="w-full">

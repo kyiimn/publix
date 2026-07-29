@@ -26,6 +26,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select';
+import { useSelectDefault } from '@/hooks/use-select-default';
 
 export type ArticleFormData = {
   pubDate: string;
@@ -95,6 +96,18 @@ export function ArticleEditor({
     if (!errors || errors.length === 0) return null;
     return <p className="text-sm text-destructive">{errors.join(', ')}</p>;
   };
+  const setDeptUid = React.useCallback((value: React.SetStateAction<string>) => {
+    setForm((prev) => ({ ...prev, deptUid: typeof value === 'function' ? value(prev.deptUid) : value }));
+  }, []);
+  const setSectionUid = React.useCallback((value: React.SetStateAction<string>) => {
+    setForm((prev) => ({ ...prev, sectionUid: typeof value === 'function' ? value(prev.sectionUid) : value }));
+  }, []);
+  const setEditionUid = React.useCallback((value: React.SetStateAction<string>) => {
+    setForm((prev) => ({ ...prev, editionUid: typeof value === 'function' ? value(prev.editionUid) : value }));
+  }, []);
+  useSelectDefault(form.deptUid, setDeptUid, depts.map((d) => ({ value: d.uid })));
+  useSelectDefault(form.sectionUid, setSectionUid, sections.map((s) => ({ value: s.uid })));
+  useSelectDefault(form.editionUid, setEditionUid, editions.map((e) => ({ value: e.uid })));
 
   return (
     <Dialog
@@ -164,7 +177,7 @@ export function ArticleEditor({
                 </Label>
                 <Select
                   value={form.deptUid}
-                  onValueChange={(v) => setForm((prev) => ({ ...prev, deptUid: v ?? '' }))}
+                  onValueChange={(v) => setDeptUid(v ?? '')}
                 >
                   <SelectTrigger id="deptUid" className="flex-1">
                     <SelectValue placeholder="부서를 선택하세요">
@@ -191,7 +204,7 @@ export function ArticleEditor({
                 </Label>
                 <Select
                   value={form.sectionUid}
-                  onValueChange={(v) => setForm((prev) => ({ ...prev, sectionUid: v ?? '' }))}
+                  onValueChange={(v) => setSectionUid(v ?? '')}
                 >
                   <SelectTrigger id="sectionUid" className="flex-1">
                     <SelectValue placeholder="섹션을 선택하세요">
@@ -235,7 +248,7 @@ export function ArticleEditor({
                 </Label>
                 <Select
                   value={form.editionUid}
-                  onValueChange={(v) => setForm((prev) => ({ ...prev, editionUid: v ?? '' }))}
+                  onValueChange={(v) => setEditionUid(v ?? '')}
                 >
                   <SelectTrigger id="editionUid" className="flex-1">
                     <SelectValue placeholder="판을 선택하세요">

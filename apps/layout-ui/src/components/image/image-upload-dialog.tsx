@@ -18,6 +18,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select';
+import { useSelectDefault } from '@/hooks/use-select-default';
 import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
 import { Switch } from '@/components/ui/switch';
@@ -132,6 +133,14 @@ export const ImageUploadDialog = ({
     onOpenChange(false);
     onCancel();
   };
+  const setSectionUid = React.useCallback((value: React.SetStateAction<string>) => {
+    setForm((prev) => ({ ...prev, sectionUid: typeof value === 'function' ? value(prev.sectionUid) : value }));
+  }, []);
+  const setEditionUid = React.useCallback((value: React.SetStateAction<string>) => {
+    setForm((prev) => ({ ...prev, editionUid: typeof value === 'function' ? value(prev.editionUid) : value }));
+  }, []);
+  useSelectDefault(initialForm.sectionUid, setSectionUid, sections.map((s) => ({ value: s.uid })));
+  useSelectDefault(initialForm.editionUid, setEditionUid, editions.map((e) => ({ value: e.uid })));
 
   return (
     <Dialog
@@ -291,7 +300,7 @@ export const ImageUploadDialog = ({
                 </Label>
                 <Select
                   value={initialForm.sectionUid}
-                  onValueChange={(v) => setForm((prev) => ({ ...prev, sectionUid: v ?? '' }))}
+                  onValueChange={(v) => setSectionUid(v ?? '')}
                 >
                   <SelectTrigger id="sectionUid" className="flex-1">
                     <SelectValue placeholder="섹션을 선택하세요">

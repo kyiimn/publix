@@ -19,6 +19,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select';
+import { useSelectDefault } from '@/hooks/use-select-default';
 
 type CopyLayoutDialogProps = {
   open: boolean;
@@ -37,16 +38,14 @@ function CopyLayoutDialog({
 }: CopyLayoutDialogProps): React.ReactElement {
   const available = editions.filter((e) => e.uid !== currentEditionUid);
   const [selectedUid, setSelectedUid] = React.useState<string>('');
+  useSelectDefault(selectedUid, setSelectedUid, available.map((e) => ({ value: e.uid })));
 
   React.useEffect(() => {
     if (!open) {
       setSelectedUid('');
       return;
     }
-    if (available.length > 0) {
-      setSelectedUid(available[0]!.uid);
-    }
-  }, [open, available]);
+  }, [open]);
 
   const handleSubmit = (): void => {
     if (!selectedUid) return;

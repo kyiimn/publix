@@ -31,6 +31,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select';
+import { useSelectDefault } from '@/hooks/use-select-default';
 
 type LoginIdCheckState =
   | { status: 'idle' }
@@ -134,6 +135,10 @@ export function UserDialog({
   const [deleteAlertOpen, setDeleteAlertOpen] = React.useState(false);
   const [loginIdCheck, setLoginIdCheck] = React.useState<LoginIdCheckState>({ status: 'idle' });
   const [loading, setLoading] = React.useState(false);
+  const setDeptUid = React.useCallback((value: React.SetStateAction<string>) => {
+    setForm((prev) => ({ ...prev, deptUid: typeof value === 'function' ? value(prev.deptUid ?? '') : value }));
+  }, []);
+  useSelectDefault((form as UserForm).deptUid || '', setDeptUid, depts.map((d) => ({ value: d.uid })));
 
   React.useEffect(() => {
     let cancelled = false;
@@ -436,7 +441,7 @@ export function UserDialog({
                     <Label htmlFor="deptUid">부서 <span className="text-destructive">*</span></Label>
                     <Select
                       value={(form as UserForm).deptUid || undefined}
-                      onValueChange={(val) => setForm((prev) => ({ ...prev, deptUid: val ?? '' }))}
+                      onValueChange={(val) => setDeptUid(val ?? '')}
                     >
                       <SelectTrigger className="w-full">
                         <SelectValue placeholder="부서를 선택하세요">

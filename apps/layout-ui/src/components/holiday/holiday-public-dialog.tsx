@@ -21,6 +21,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select';
+import { useSelectDefault } from '@/hooks/use-select-default';
 
 const publicFormSchema = z.object({
   mediaUid: z.string().uuid('매체를 선택하세요'),
@@ -82,6 +83,10 @@ export function HolidayPublicDialog({
   const [error, setError] = React.useState<string | null>(null);
   const [submitting, setSubmitting] = React.useState(false);
   const [successMessage, setSuccessMessage] = React.useState<string | null>(null);
+  const setMediaUid = React.useCallback((value: React.SetStateAction<string>) => {
+    setForm((prev) => ({ ...prev, mediaUid: typeof value === 'function' ? value(prev.mediaUid) : value }));
+  }, []);
+  useSelectDefault(form.mediaUid, setMediaUid, medias.map((m) => ({ value: m.uid })));
 
   React.useEffect(() => {
     if (!open) return;
@@ -197,7 +202,7 @@ export function HolidayPublicDialog({
             <Label htmlFor="mediaUid">매체 <span className="text-destructive">*</span></Label>
             <Select
               value={form.mediaUid}
-              onValueChange={(val) => setForm((prev) => ({ ...prev, mediaUid: val ?? '' }))}
+              onValueChange={(val) => setMediaUid(val ?? '')}
             >
               <SelectTrigger id="mediaUid" className="w-full">
                 <SelectValue placeholder="매체를 선택하세요">

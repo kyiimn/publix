@@ -26,6 +26,7 @@ import {
   ContextMenuTrigger,
 } from '@/components/ui/context-menu';
 import { cn } from '@/lib/utils';
+import { useSelectDefault } from '@/hooks/use-select-default';
 
 type EditionOption = {
   uid: string;
@@ -229,6 +230,7 @@ function OpenAdLayoutDialog({
 }: OpenAdLayoutDialogProps): React.ReactElement {
   const defaultEditionUid = editions.length > 0 ? editions[0]!.uid : '';
   const [editionUid, setEditionUid] = React.useState<string>(defaultEditionUid);
+  useSelectDefault(editionUid, setEditionUid, editions.map((ed) => ({ value: ed.uid })));
 
   React.useEffect(() => {
     setEditionUid(defaultEditionUid);
