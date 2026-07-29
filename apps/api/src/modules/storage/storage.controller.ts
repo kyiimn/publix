@@ -25,6 +25,7 @@ export class StorageController {
       header: (companyUid, uid) => this._getJsonFile("header", companyUid, uid),
       layout: (companyUid, uid) => this._getLayoutFile(companyUid, uid),
       "ad-layout": (companyUid, uid) => this._getAdLayoutFile(companyUid, uid),
+      "print-control": (companyUid, uid) => this._getPrintControlFile(companyUid, uid),
       image: (companyUid, uid, variant) => this._getDatedFile("image", companyUid, uid, variant),
       ad: (companyUid, uid, variant) => this._getDatedFile("ad", companyUid, uid, variant),
     };
@@ -115,6 +116,42 @@ export class StorageController {
     const date = parsePubDateToDate(entity.plan.publish.pubDate);
     const dir = buildStorageDir("ad-layout", companyUid, date);
     const fileName = `${uid}.json`;
+    const buffer = await storage.read(join(dir, fileName));
+    return { buffer, mimeType: "application/json", fileName };
+  };
+
+  /**
+   * Resolve a versioned, date-partitioned print-control JSON file.
+   *
+   * Looks up the PrintControl record to obtain `version` and the Publish
+   * `pubDate` (used for the date partition), verifies company scope via
+   * Publish → Media, then reads
+   * `print-control/{companyUid}/{yyyy}/{MM}/{dd}/{uid}.{version}.json`.
+   *
+   * @param companyUid - Company scope from JWT
+   * @param uid - PrintControl uid
+   * @returns File buffer, MIME type, and download filename
+   * @throws HttpError 404 if the PrintControl is not found or out of scope
+   */
+  private _getPrintControlFile = async (
+    companyUid: string,
+    uid: string,
+  ): Promise<{ buffer: Buffer; mimeType: string; fileName: string }> => {
+    const entity = await prisma.printControl.findUnique({
+      where: { uid },
+      select: {
+        version: true,
+        publish: { select: { pubDate: true, media: { select: { companyUid: true } } } },
+      },
+    });
+
+    if (!entity || entity.publish.media.companyUid !== companyUid) {
+      throw new HttpError(404, "Print control not found", "NOT_FOUND");
+    }
+
+    const date = parsePubDateToDate(entity.publish.pubDate);
+    const dir = buildStorageDir("print-control", companyUid, date);
+    const fileName = `${uid}.${entity.version}.json`;
     const buffer = await storage.read(join(dir, fileName));
     return { buffer, mimeType: "application/json", fileName };
   };
