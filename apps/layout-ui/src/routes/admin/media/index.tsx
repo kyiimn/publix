@@ -13,6 +13,7 @@ import { Button } from '@/components/ui/button';
 import { Plus } from 'lucide-react';
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { useSaveRouteSearch } from '@/contexts/route-search-memory-context';
+import { useWorkspace } from '@/contexts/workspace-context';
 
 type IsUseFilter = 'all' | 'active' | 'inactive';
 
@@ -33,6 +34,7 @@ function MediaPage(): React.ReactElement {
   useSaveRouteSearch();
   const { search, page, limit, isUse } = Route.useSearch();
   const navigate = useNavigate();
+  const { refreshMedias } = useWorkspace();
 
   const [data, setData] = React.useState<MediaListResponse>({
     items: [],
@@ -160,7 +162,9 @@ function MediaPage(): React.ReactElement {
       <MediaDialog
         open={dialogOpen}
         onOpenChange={setDialogOpen}
-        onSaved={refreshData}
+        onSaved={async () => {
+          await Promise.all([refreshData(), refreshMedias()]);
+        }}
         media={editMedia}
         onLoadData={async (uid) => {
           const result = await fetchApi<MediaResponse>(`/admin/media/${uid}`);

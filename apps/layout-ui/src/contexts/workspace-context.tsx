@@ -7,6 +7,8 @@ type WorkspaceContextType = {
   mediaUid: string;
   setMediaUid: (uid: string) => void;
   medias: MediaResponse[];
+  /** Re-fetch the media list from the API and update the context. */
+  refreshMedias: () => Promise<void>;
   /**
    * Currently selected publication date in `YYYYMMDD` format.
    *
@@ -62,6 +64,20 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }): 
   const [medias, setMedias] = React.useState<MediaResponse[]>([]);
   const [pubDate, setPubDate] = React.useState<string>(formatToday());
 
+  const fetchMedias = React.useCallback(async (): Promise<MediaResponse[]> => {
+    const result = await fetchApi<MediaListResponse>('/code/media?sortBy=mediaId&sortOrder=asc');
+    return result?.items ?? [];
+  }, []);
+
+  const refreshMedias = React.useCallback(async (): Promise<void> => {
+    try {
+      const items = await fetchMedias();
+      setMedias(items);
+    } catch {
+      setMedias([]);
+    }
+  }, [fetchMedias]);
+
   React.useEffect(() => {
     if (medias.length > 0 && mediaUid === '') {
       setMediaUid(medias[0]!.uid);
@@ -77,20 +93,20 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }): 
     let cancelled = false;
     void (async () => {
       try {
-        const result = await fetchApi<MediaListResponse>('/code/media?sortBy=mediaId&sortOrder=asc');
-        if (!cancelled && result) {
-          setMedias(result.items);
+        const items = await fetchMedias();
+        if (!cancelled) {
+          setMedias(items);
         }
       } catch {
-        setMedias([]);
+        if (!cancelled) setMedias([]);
       }
     })();
     return () => { cancelled = true; };
-  }, [isAuthenticated]);
+  }, [isAuthenticated, fetchMedias]);
 
   const value = React.useMemo(
-    () => ({ mediaUid, setMediaUid, medias, pubDate, setPubDate }),
-    [mediaUid, medias, pubDate],
+    () => ({ mediaUid, setMediaUid, medias, refreshMedias, pubDate, setPubDate }),
+    [mediaUid, medias, refreshMedias, pubDate],
   );
 
   return (
