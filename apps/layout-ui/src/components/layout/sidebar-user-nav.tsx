@@ -32,7 +32,6 @@ const SCREEN_OPTIONS: { value: RedirectPath; label: string }[] = [
   { value: '/editor', label: '지면편집' },
   { value: '/ad-editor', label: '광고편집' },
   { value: '/desk', label: '데스크' },
-  { value: '/monitor', label: '모니터링' },
 ];
 
 /** Check if the user can access a given screen based on their role flags. */
