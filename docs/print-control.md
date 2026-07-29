@@ -1,8 +1,8 @@
-# 출력통제 (Print Control) 매커니즘
+# 공정관리 (Print Control) 매커니즘
 
 ## 개요
 
-출력통제 화면은 지면편집과 광고편집에서 강판(PRESS) 처리된 지면을 조회하고, 각 지면에 출력대상(OutputInfo)을 지정하여 PDF/PS 파일 생성을 위한 출력 데이터를 관리하는 기능입니다.
+공정관리 화면은 지면편집과 광고편집에서 강판(PRESS) 처리된 지면을 조회하고, 각 지면에 출력대상(OutputInfo)을 지정하여 PDF/PS 파일 생성을 위한 출력 데이터를 관리하는 기능입니다.
 
 ---
 
@@ -53,7 +53,7 @@ model PrintControl {
 
 ### `GET /print-control/page-layout`
 
-출력통제 목록을 조회한다.
+공정관리 목록을 조회한다.
 
 **Query**: `mediaUid`, `pubDate` (YYYYMMDD), `editionUid`
 
@@ -284,7 +284,7 @@ apps/layout-ui/src/
 
 - **API**: `authenticate` → `requirePrintControl` (isPrintControl 또는 isAdmin) → `requireCompanyScope`
 - **프론트엔드 라우트 가드**: `isPrintControl` 또는 `isAdmin` 권한 필요
-- **사이드바**: `isPrintControl` 권한이 있으면 "출력통제" 메뉴 표시
+- **사이드바**: `isPrintControl` 권한이 있으면 "공정관리" 메뉴 표시
 
 ---
 
