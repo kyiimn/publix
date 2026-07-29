@@ -53,8 +53,8 @@ const ToggleGroupItem = React.forwardRef<
           variant: context.variant || variant,
           size: context.size || size,
         }),
-        context.variant === "outline" && context.orientation === "horizontal" && "[&:not(:first-child)]:border-l-0",
-        context.variant === "outline" && context.orientation === "vertical" && "[&:not(:first-child)]:border-t-0",
+        context.variant === "outline" && context.orientation === "horizontal" && "not-first:border-l-0",
+        context.variant === "outline" && context.orientation === "vertical" && "not-first:border-t-0",
         "rounded-none",
         className,
       )}

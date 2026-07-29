@@ -160,7 +160,7 @@ function PrintControlIndexPage(): React.ReactElement {
 
   return (
     <div ref={containerRef} className="flex flex-row h-full">
-      <div className="flex flex-col gap-2 min-w-0 overflow-hidden pr-1" style={{ width: leftWidth }}>
+      <div className="flex flex-col gap-2 min-w-0 overflow-hidden pr-2" style={{ width: leftWidth }}>
         {listError && (
           <div className="rounded-md border border-destructive/50 bg-destructive/10 px-4 py-3 text-sm text-destructive">
             {listError}
@@ -177,7 +177,7 @@ function PrintControlIndexPage(): React.ReactElement {
           toolbar={() => (
             <div className="flex items-center gap-2">
               <Select value={editionUid} onValueChange={(v) => { if (v !== null) setEditionUid(v); }}>
-                <SelectTrigger className="w-[160px]">
+                <SelectTrigger className="w-40">
                   <SelectValue placeholder="판 선택">
                     {editionUid
                       ? (editions.find((e) => e.uid === editionUid)?.name ?? '판 선택')
@@ -212,7 +212,7 @@ function PrintControlIndexPage(): React.ReactElement {
         containerWidth={containerWidth}
       />
 
-      <div className="flex flex-col flex-1 min-w-0 gap-2 pl-1">
+      <div className="flex flex-col flex-1 min-w-0 gap-2 pl-2">
         {selectedRow && (
           <div className="flex items-baseline gap-2 shrink-0">
             <span className="text-sm font-medium truncate">

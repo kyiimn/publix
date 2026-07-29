@@ -428,11 +428,11 @@ export function PagePlanDialog({
               <div className="grid grid-cols-2 gap-3">
                 <div className="grid gap-2">
                   <Label htmlFor="sectionUid">섹션 <span className="text-destructive">*</span></Label>
-              <Select
-                value={form.sectionUid}
-                onValueChange={(val) => setSectionUid(val ?? '')}
-                disabled={isEdit}
-              >
+                  <Select
+                    value={form.sectionUid}
+                    onValueChange={(val) => setSectionUid(val ?? '')}
+                    disabled={isEdit}
+                  >
                     <SelectTrigger id="sectionUid" className="w-full">
                       <SelectValue placeholder="섹션을 선택하세요">
                         {form.sectionUid ? (sections.find((s) => s.uid === form.sectionUid)?.name ?? '섹션을 선택하세요') : '섹션을 선택하세요'}
@@ -466,11 +466,11 @@ export function PagePlanDialog({
               <div className="grid grid-cols-2 gap-3">
                 <div className="grid gap-2">
                   <Label htmlFor="regionUid">지역 <span className="text-destructive">*</span></Label>
-              <Select
-                value={form.regionUid}
-                onValueChange={(val) => setRegionUid(val ?? '')}
-                disabled={isEdit}
-              >
+                  <Select
+                    value={form.regionUid}
+                    onValueChange={(val) => setRegionUid(val ?? '')}
+                    disabled={isEdit}
+                  >
                     <SelectTrigger id="regionUid" className="w-full">
                       <SelectValue placeholder="지역을 선택하세요">
                         {form.regionUid ? (regions.find((r) => r.uid === form.regionUid)?.name ?? '지역을 선택하세요') : '지역을 선택하세요'}
@@ -534,7 +534,7 @@ export function PagePlanDialog({
                         <ChevronsUpDown className="h-4 w-4" />
                       </PopoverTrigger>
                       <PopoverContent
-                        className="w-[var(--popover-anchor-width)] p-0"
+                        className="w-(--popover-anchor-width) p-0"
                         align="start"
                       >
                         <Command>
