@@ -71,7 +71,7 @@ export function ZoomBar({
   className,
 }: ZoomBarProps): React.ReactElement {
   return (
-    <div className={cn('absolute right-6 bottom-6 flex items-center gap-1.5 rounded-lg border bg-card pr-4 shadow-sm', className)}>
+    <div className={cn('absolute right-6 bottom-6 flex w-64 items-center justify-center gap-1.5 rounded-lg border bg-card pr-4 shadow-sm', className)}>
       <ButtonGroup className="border-0">
         <Button
           type="button"
@@ -129,7 +129,6 @@ export function ZoomBar({
         min={ZOOM_SLIDER_MIN}
         max={ZOOM_SLIDER_MAX}
         step={ZOOM_SLIDER_STEP}
-        className="w-20!"
       />
       <span className="text-xs font-medium text-muted-foreground tabular-nums w-8 text-right">
         {displayZoomPercent}%

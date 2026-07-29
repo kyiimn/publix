@@ -22,7 +22,6 @@ import { cn } from '@/lib/utils';
 
 type EditionOption = {
   uid: string;
-  id: number;
   name: string;
   sort: number;
 };
@@ -166,19 +165,19 @@ function OpenPageLayoutDialog({
   editions,
   onCreateNewPage,
 }: OpenPageLayoutDialogProps): React.ReactElement {
-  const defaultEditionId = editions.length > 0 ? String(editions[0]!.id) : '';
-  const [editionId, setEditionId] = React.useState<string>(defaultEditionId);
+  const defaultEditionUid = editions.length > 0 ? editions[0]!.uid : '';
+  const [editionUid, setEditionUid] = React.useState<string>(defaultEditionUid);
 
   React.useEffect(() => {
-    setEditionId(defaultEditionId);
-  }, [defaultEditionId]);
+    setEditionUid(defaultEditionUid);
+  }, [defaultEditionUid]);
 
   const filtered = React.useMemo(() => {
-    if (!editionId) return [];
-    return items.filter((item) => String(item.editionId) === editionId);
-  }, [items, editionId]);
+    if (!editionUid) return [];
+    return items.filter((item) => item.editionUid === editionUid);
+  }, [items, editionUid]);
 
-  const canSelect = editionId !== '';
+  const canSelect = editionUid !== '';
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -192,13 +191,13 @@ function OpenPageLayoutDialog({
 
         <div className="flex items-center gap-2">
           <span className="text-sm font-medium">판 <span className="text-destructive">*</span></span>
-          <Select value={editionId} onValueChange={(value): void => setEditionId(value ?? '')}>
+          <Select value={editionUid} onValueChange={(value): void => setEditionUid(value ?? '')}>
             <SelectTrigger className="w-48">
               <SelectValue placeholder="판을 선택하세요" />
             </SelectTrigger>
             <SelectContent>
               {editions.map((ed) => (
-                <SelectItem key={ed.id} value={String(ed.id)}>
+                <SelectItem key={ed.uid} value={ed.uid}>
                   {ed.name}
                 </SelectItem>
               ))}
@@ -229,7 +228,7 @@ function OpenPageLayoutDialog({
               variant="outline"
               disabled={!canSelect}
               onClick={(): void => {
-                const selected = editions.find((ed) => String(ed.id) === editionId);
+                const selected = editions.find((ed) => ed.uid === editionUid);
                 if (selected) onCreateNewPage(selected.uid);
               }}
             >

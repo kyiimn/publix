@@ -25,7 +25,6 @@ export type PageLayoutResponse = {
   /** Name of the user who currently holds the lock, derived from lockUser relation. null when not locked. */
   lockUserName: string | null;
   /** Denormalised from EditionInfo. */
-  editionId: number;
   editionName: string;
   editionSort: number;
   updatedAt: string | null;

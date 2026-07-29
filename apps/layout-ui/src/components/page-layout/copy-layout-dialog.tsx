@@ -71,7 +71,9 @@ function CopyLayoutDialog({
             <Label htmlFor="targetEdition">대상 판</Label>
             <Select value={selectedUid} onValueChange={(value): void => setSelectedUid(value ?? '')}>
               <SelectTrigger id="targetEdition" className="w-full">
-                <SelectValue placeholder="판을 선택하세요" />
+                <SelectValue placeholder="판을 선택하세요">
+                  {selectedUid ? (available.find((e) => e.uid === selectedUid)?.name ?? '판을 선택하세요') : '판을 선택하세요'}
+                </SelectValue>
               </SelectTrigger>
               <SelectContent>
                 {available.map((e) => (

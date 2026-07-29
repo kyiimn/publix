@@ -12,7 +12,7 @@ import type { PageLayoutListQuery, PageLayoutResponse, PageLayoutOpenResponse, P
 const logger = createLogger("PageLayoutService");
 
 const DAILY_PLAN_INCLUDE = {
-  edition: { select: { id: true, name: true, sort: true } },
+  edition: { select: { name: true, sort: true } },
   lockUser: { select: { name: true } },
   plan: {
     select: {
@@ -39,7 +39,7 @@ type PageLayoutWithRelations = {
   isLock: boolean;
   lockUserUid: string | null;
   updatedAt: Date | null;
-  edition: { id: number; name: string; sort: number };
+  edition: { name: string; sort: number };
   lockUser: { name: string } | null;
   plan: {
     page: number;
@@ -71,7 +71,6 @@ const formatPageLayout = (pl: PageLayoutWithRelations): PageLayoutResponse => {
     adInfoName: plan.adInfo?.name ?? null,
     workerUserName: plan.workerUser?.name ?? null,
     lockUserName: lockUser?.name ?? null,
-    editionId: edition.id,
     editionName: edition.name,
     editionSort: edition.sort,
   };
@@ -151,7 +150,7 @@ export class PageLayoutService {
             isLock: false,
             lockUserUid: null,
             updatedAt: null,
-            edition: { id: ed.id, name: ed.name, sort: ed.sort },
+            edition: { name: ed.name, sort: ed.sort },
             lockUser: null,
             plan: {
               page: dp.page,

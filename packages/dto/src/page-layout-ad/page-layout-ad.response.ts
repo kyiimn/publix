@@ -31,7 +31,6 @@ export type AdLayoutResponse = {
   workerUserName: string | null;
   lockUserName: string | null;
   /** Denormalised from EditionInfo. */
-  editionId: number;
   editionName: string;
   editionSort: number;
   /** Denormalised from AdRegionInfo. Null when ad region is not yet set. */

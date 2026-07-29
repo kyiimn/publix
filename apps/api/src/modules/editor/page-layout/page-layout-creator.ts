@@ -10,7 +10,6 @@ const logger = createLogger("PageLayoutCreator");
 /** 판 선택 결과 */
 type ResolvedEdition = {
   uid: string;
-  id: number;
   name: string;
 };
 
@@ -36,17 +35,17 @@ const resolveActiveEdition = async (
   if (preferredEditionUid) {
     const preferred = await prisma.editionInfo.findUnique({
       where: { uid: preferredEditionUid },
-      select: { uid: true, id: true, name: true, isUse: true, mediaUid: true },
+      select: { uid: true, name: true, isUse: true, mediaUid: true },
     });
     if (preferred && preferred.isUse && preferred.mediaUid === mediaUid) {
-      return { uid: preferred.uid, id: preferred.id, name: preferred.name };
+      return { uid: preferred.uid, name: preferred.name };
     }
   }
 
   return prisma.editionInfo.findFirst({
     where: { mediaUid, isUse: true },
     orderBy: [{ id: "asc" }],
-    select: { uid: true, id: true, name: true },
+    select: { uid: true, name: true },
   });
 };
 
@@ -107,7 +106,7 @@ const createPageLayoutWithFile = async (
   logger.log("PageLayout created with initial layout file", {
     planUid,
     layoutUid: layout.uid,
-    editionId: edition.id,
+    editionUid: edition.uid,
     editionName: edition.name,
     path: layoutPath,
   });

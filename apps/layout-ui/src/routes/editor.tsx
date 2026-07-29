@@ -193,12 +193,11 @@ function EditorLayout(): React.ReactElement {
       const result = await fetchApi<PageLayoutListResponse>(`/editor/page-layout${qs}`);
       if (result) {
         setPageLayouts(result.items);
-        const editionMap = new Map<number, EditionOption>();
+        const editionMap = new Map<string, EditionOption>();
         for (const item of result.items) {
-          if (!editionMap.has(item.editionId)) {
-            editionMap.set(item.editionId, {
+          if (!editionMap.has(item.editionUid)) {
+            editionMap.set(item.editionUid, {
               uid: item.editionUid,
-              id: item.editionId,
               name: item.editionName,
               sort: item.editionSort,
             });

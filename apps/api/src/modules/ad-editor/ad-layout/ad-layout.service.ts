@@ -18,7 +18,7 @@ import type {
 const logger = createLogger("AdLayoutService");
 
 const DAILY_PLAN_INCLUDE = {
-  edition: { select: { id: true, name: true, sort: true } },
+  edition: { select: { name: true, sort: true } },
   lockUser: { select: { name: true } },
   plan: {
     select: {
@@ -47,7 +47,7 @@ type AdLayoutWithRelations = {
   isLock: boolean;
   lockUserUid: string | null;
   updatedAt: Date | null;
-  edition: { id: number; name: string; sort: number };
+  edition: { name: string; sort: number };
   lockUser: { name: string } | null;
   plan: {
     page: number;
@@ -80,7 +80,6 @@ const formatAdLayout = (pl: AdLayoutWithRelations): AdLayoutResponse => {
     colorType: plan.colorType,
     workerUserName: plan.workerUser?.name ?? null,
     lockUserName: lockUser?.name ?? null,
-    editionId: edition.id,
     editionName: edition.name,
     editionSort: edition.sort,
     adRegionName: pl.adRegion.name,
@@ -180,7 +179,6 @@ export class AdLayoutService {
             regionName: dp.region.name,
             colorType: dp.colorType,
             workerUserName: dp.workerUser?.name ?? null,
-            editionId: ed.id,
             editionName: ed.name,
             editionSort: ed.sort,
             adRegionName: null,

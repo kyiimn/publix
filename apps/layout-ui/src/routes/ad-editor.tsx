@@ -182,11 +182,11 @@ function AdEditorLayout(): React.ReactElement {
       ]);
       if (layoutResult) {
         setPageLayouts(layoutResult.items);
-        const editionMap = new Map<number, EditionOption>();
+        const editionMap = new Map<string, EditionOption>();
         for (const item of layoutResult.items) {
-          if (!editionMap.has(item.editionId)) {
-            editionMap.set(item.editionId, {
-              id: item.editionId,
+          if (!editionMap.has(item.editionUid)) {
+            editionMap.set(item.editionUid, {
+              uid: item.editionUid,
               name: item.editionName,
               sort: item.editionSort,
             });
@@ -249,11 +249,11 @@ function AdEditorLayout(): React.ReactElement {
     const layoutResult = await fetchApi<AdLayoutListResponse>(`/ad-editor/ad-layout${qs}`);
     if (layoutResult) {
       setPageLayouts(layoutResult.items);
-      const editionMap = new Map<number, EditionOption>();
+      const editionMap = new Map<string, EditionOption>();
       for (const item of layoutResult.items) {
-        if (!editionMap.has(item.editionId)) {
-          editionMap.set(item.editionId, {
-            id: item.editionId,
+        if (!editionMap.has(item.editionUid)) {
+          editionMap.set(item.editionUid, {
+            uid: item.editionUid,
             name: item.editionName,
             sort: item.editionSort,
           });
