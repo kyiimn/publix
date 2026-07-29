@@ -5,7 +5,7 @@ import tailwindcss from '@tailwindcss/vite';
 import path from 'node:path';
 
 export default defineConfig({
-  base: '/system',
+  base: '/',
   define: {
     'process.env.VITE_API_ORIGIN': 'import.meta.env.VITE_API_ORIGIN',
   },

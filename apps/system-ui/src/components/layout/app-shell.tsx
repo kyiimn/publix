@@ -81,7 +81,7 @@ export function AppShell({ children }: AppShellProps): React.ReactElement {
                   return (
                     <SidebarMenuItem key={item.label}>
                       <SidebarMenuButton
-                        isActive={locationPath === `/system${item.to}`}
+                        isActive={locationPath === item.to}
                         render={<Link {...linkProps} />}
                         tooltip={item.label}
                       >
