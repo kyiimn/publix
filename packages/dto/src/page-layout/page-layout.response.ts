@@ -8,6 +8,10 @@ export type PageLayoutResponse = {
   editionUid: string;
   status: PageStatusValue;
   isLock: boolean;
+  /** Number of times this layout has been pressed. */
+  pressedCount: number;
+  /** Timestamp of the most recent press. null if never pressed. */
+  pressedAt: string | null;
   /** Denormalised from PagePlan → Media. */
   mediaName: string;
   /** Denormalised from PagePlan. */
@@ -43,5 +47,7 @@ export type PageLayoutOpenResponse = {
   uid: string;
   version: number;
   status: PageStatusValue;
+  pressedCount: number;
+  pressedAt: string | null;
   documentData: Record<string, unknown>;
 };

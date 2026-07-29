@@ -46,6 +46,8 @@ type AdLayoutWithRelations = {
   status: "INIT" | "EDIT" | "PRESS";
   isLock: boolean;
   lockUserUid: string | null;
+  pressedCount: number;
+  pressedAt: Date | null;
   updatedAt: Date | null;
   edition: { name: string; sort: number };
   lockUser: { name: string } | null;
@@ -66,9 +68,10 @@ type AdLayoutWithRelations = {
 };
 
 const formatAdLayout = (pl: AdLayoutWithRelations): AdLayoutResponse => {
-  const { edition, plan, lockUser, updatedAt, ...rest } = pl;
+  const { edition, plan, lockUser, pressedAt, updatedAt, ...rest } = pl;
   return {
     ...rest,
+    pressedAt: pressedAt ? pressedAt.toISOString() : null,
     updatedAt: updatedAt ? updatedAt.toISOString() : null,
     mediaName: plan.publish.media.name,
     page: plan.page,
@@ -171,6 +174,8 @@ export class AdLayoutService {
             isLock: false,
             lockUserUid: null,
             lockUserName: null,
+            pressedCount: 0,
+            pressedAt: null,
             updatedAt: null,
             mediaName: dp.publish.media.name,
             page: dp.page,
@@ -267,6 +272,8 @@ export class AdLayoutService {
           adRegionUid,
           status: "EDIT",
           isLock: false,
+          pressedCount: 0,
+          pressedAt: null,
         },
         include: {
           ...DAILY_PLAN_INCLUDE,
@@ -340,6 +347,8 @@ export class AdLayoutService {
           adRegionUid,
           status: "EDIT",
           isLock: false,
+          pressedCount: 0,
+          pressedAt: null,
         },
         include: {
           ...DAILY_PLAN_INCLUDE,
@@ -421,6 +430,8 @@ export class AdLayoutService {
           adRegionUid,
           status: "EDIT",
           isLock: false,
+          pressedCount: 0,
+          pressedAt: null,
         },
         include: {
           ...DAILY_PLAN_INCLUDE,
@@ -461,6 +472,8 @@ export class AdLayoutService {
         uid: true,
         status: true,
         isLock: true,
+        pressedCount: true,
+        pressedAt: true,
         plan: {
           select: {
             publish: { select: { pubDate: true, media: { select: { companyUid: true } } } },
@@ -501,6 +514,8 @@ export class AdLayoutService {
       return {
         uid: updated.uid,
         status: updated.status,
+        pressedCount: updated.pressedCount,
+        pressedAt: updated.pressedAt ? updated.pressedAt.toISOString() : null,
         documentData,
       };
     }
@@ -515,6 +530,8 @@ export class AdLayoutService {
     return {
       uid: entity.uid,
       status: entity.status as PageStatusValue,
+      pressedCount: entity.pressedCount,
+      pressedAt: entity.pressedAt ? entity.pressedAt.toISOString() : null,
       documentData,
     };
   };
@@ -638,6 +655,8 @@ export class AdLayoutService {
     return {
       uid: updated.uid,
       status: updated.status,
+      pressedCount: updated.pressedCount,
+      pressedAt: updated.pressedAt ? updated.pressedAt.toISOString() : null,
       documentData,
     };
   };
@@ -691,6 +710,8 @@ export class AdLayoutService {
         adRegionUid: source.adRegionUid,
         status: "EDIT",
         isLock: false,
+        pressedCount: 0,
+        pressedAt: null,
         createdUserUid: userUid,
       },
     });
@@ -705,6 +726,8 @@ export class AdLayoutService {
     return {
       uid: created.uid,
       status: created.status,
+      pressedCount: created.pressedCount,
+      pressedAt: created.pressedAt ? created.pressedAt.toISOString() : null,
       documentData,
     };
   };
@@ -752,7 +775,7 @@ export class AdLayoutService {
         ...(newStatus ? { status: newStatus } : {}),
         ...(adUid !== undefined ? { adUid } : {}),
         updatedUserUid: userUid,
-        ...(newStatus === "PRESS" ? { isLock: false, lockUserUid: null } : {}),
+        ...(newStatus === "PRESS" ? { isLock: false, lockUserUid: null, pressedCount: { increment: 1 }, pressedAt: new Date() } : {}),
       },
     });
 
@@ -764,6 +787,8 @@ export class AdLayoutService {
     return {
       uid: updated.uid,
       status: updated.status,
+      pressedCount: updated.pressedCount,
+      pressedAt: updated.pressedAt ? updated.pressedAt.toISOString() : null,
       documentData,
     };
   };

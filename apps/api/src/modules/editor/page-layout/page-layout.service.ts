@@ -38,6 +38,8 @@ type PageLayoutWithRelations = {
   status: "INIT" | "EDIT" | "PRESS";
   isLock: boolean;
   lockUserUid: string | null;
+  pressedCount: number;
+  pressedAt: Date | null;
   updatedAt: Date | null;
   edition: { name: string; sort: number };
   lockUser: { name: string } | null;
@@ -56,9 +58,10 @@ type PageLayoutWithRelations = {
 };
 
 const formatPageLayout = (pl: PageLayoutWithRelations): PageLayoutResponse => {
-  const { edition, plan, lockUser, updatedAt, ...rest } = pl;
+  const { edition, plan, lockUser, pressedAt, updatedAt, ...rest } = pl;
   return {
     ...rest,
+    pressedAt: pressedAt ? pressedAt.toISOString() : null,
     updatedAt: updatedAt ? updatedAt.toISOString() : null,
     mediaName: plan.publish.media.name,
     page: plan.page,
@@ -150,6 +153,8 @@ export class PageLayoutService {
             status: "INIT",
             isLock: false,
             lockUserUid: null,
+            pressedCount: 0,
+            pressedAt: null,
             updatedAt: null,
             edition: { name: ed.name, sort: ed.sort },
             lockUser: null,
@@ -252,6 +257,8 @@ export class PageLayoutService {
           editionUid,
           status: "EDIT",
           isLock: false,
+          pressedCount: 0,
+          pressedAt: null,
         },
         include: DAILY_PLAN_INCLUDE,
       });
@@ -376,6 +383,8 @@ export class PageLayoutService {
         editionUid: targetEditionUid,
         status: "EDIT",
         isLock: false,
+        pressedCount: 0,
+        pressedAt: null,
         createdUserUid: userUid,
       },
     });
@@ -391,6 +400,8 @@ export class PageLayoutService {
       uid: created.uid,
       version: created.version,
       status: created.status,
+      pressedCount: created.pressedCount,
+      pressedAt: created.pressedAt ? created.pressedAt.toISOString() : null,
       documentData,
     };
   };
@@ -423,6 +434,8 @@ export class PageLayoutService {
         isLock: true,
         planUid: true,
         editionUid: true,
+        pressedCount: true,
+        pressedAt: true,
         plan: {
           select: {
             publish: { select: { pubDate: true, media: { select: { companyUid: true } } } },
@@ -465,6 +478,8 @@ export class PageLayoutService {
       uid: entity.uid,
       version: entity.version,
       status: entity.status as PageStatusValue,
+      pressedCount: entity.pressedCount,
+      pressedAt: entity.pressedAt ? entity.pressedAt.toISOString() : null,
       documentData,
     };
   };
@@ -622,6 +637,8 @@ export class PageLayoutService {
       uid: updated.uid,
       version: updated.version,
       status: updated.status,
+      pressedCount: updated.pressedCount,
+      pressedAt: updated.pressedAt ? updated.pressedAt.toISOString() : null,
       documentData,
     };
   };
@@ -678,7 +695,7 @@ export class PageLayoutService {
         version: { increment: 1 },
         ...(newStatus ? { status: newStatus } : {}),
         updatedUserUid: userUid,
-        ...(newStatus === "PRESS" ? { isLock: false, lockUserUid: null } : {}),
+        ...(newStatus === "PRESS" ? { isLock: false, lockUserUid: null, pressedCount: { increment: 1 }, pressedAt: new Date() } : {}),
       },
     });
 
@@ -691,6 +708,8 @@ export class PageLayoutService {
       uid: updated.uid,
       version: updated.version,
       status: updated.status,
+      pressedCount: updated.pressedCount,
+      pressedAt: updated.pressedAt ? updated.pressedAt.toISOString() : null,
       documentData,
     };
   };

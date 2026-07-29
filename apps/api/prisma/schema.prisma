@@ -480,6 +480,8 @@ model PageLayout {
   status         PageStatus @default(EDIT)
   isLock         Boolean    @default(false) @map("is_lock")
   lockUserUid    String?    @map("lock_user_uid")
+  pressedCount   Int        @default(0) @map("pressed_count")
+  pressedAt      DateTime?  @map("pressed_at")
   createdUserUid String?    @map("created_user_uid")
   createdAt      DateTime   @default(now()) @map("created_at")
   updatedUserUid String?    @map("updated_user_uid")
@@ -522,6 +524,8 @@ model PageLayoutAd {
   status         PageStatus @default(EDIT)
   isLock         Boolean    @default(false) @map("is_lock")
   lockUserUid    String?    @map("lock_user_uid")
+  pressedCount   Int        @default(0) @map("pressed_count")
+  pressedAt      DateTime?  @map("pressed_at")
   createdUserUid String?    @map("created_user_uid")
   createdAt      DateTime   @default(now()) @map("created_at")
   updatedUserUid String?    @map("updated_user_uid")
@@ -648,8 +652,22 @@ model PagePlan {
 }
 
 model PrintControl {
-  uid String @id @default(uuid())
+  uid            String      @id @default(uuid())
+  publishUid     String      @map("publish_uid")
+  version        Int         @default(1)
+  page           Int
+  sectionUid     String      @map("section_uid")
+  sectionPage    Int         @map("section_page")
+  editionUid     String      @map("edition_uid")
+  regionUid      String      @map("region_uid")
+  colorType      ColorType   @map("color_type")
+  adRegionUid    String?     @map("ad_region_uid")
+  status         PrintStatus @default(INIT)
+  printedAt      DateTime    @default(now()) @map("printed_at")
+  printedUserUid String      @map("printed_user_uid")
+  updatedAt      DateTime    @updatedAt @map("updated_at")
 
+  @@unique([publishUid, editionUid, regionUid, adRegionUid, version])
   @@map("print_control")
 }
 
@@ -675,4 +693,12 @@ enum PageStatus {
   INIT
   EDIT
   PRESS
+}
+
+enum PrintStatus {
+  INIT
+  MERGE
+  PDF
+  TIFF
+  COMPLETE
 }

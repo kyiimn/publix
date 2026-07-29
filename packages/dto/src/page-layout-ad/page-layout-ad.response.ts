@@ -17,6 +17,8 @@ export type AdLayoutResponse = {
   adInfoName: string | null;
   status: PageStatusValue;
   isLock: boolean;
+  pressedCount: number;
+  pressedAt: string | null;
   /** Denormalised from PagePlan → Media. */
   mediaName: string;
   /** Denormalised from PagePlan. */
@@ -52,5 +54,7 @@ export type AdLayoutListResponse = {
 export type AdLayoutOpenResponse = {
   uid: string;
   status: PageStatusValue;
+  pressedCount: number;
+  pressedAt: string | null;
   documentData: Record<string, unknown>;
 };

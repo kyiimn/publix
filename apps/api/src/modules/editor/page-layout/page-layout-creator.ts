@@ -94,6 +94,8 @@ const createPageLayoutWithFile = async (
       editionUid: edition.uid,
       status: "EDIT",
       isLock: false,
+      pressedCount: 0,
+      pressedAt: null,
     },
     select: { uid: true, version: true },
   });
