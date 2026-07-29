@@ -89,6 +89,7 @@ model CompanyInfo {
   deptInfos    DeptInfo[]
   fontInfos    FontInfo[]
   colorInfos   ColorInfo[]
+  outputInfos  OutputInfo[]
 
   @@map("company_info")
 }
@@ -201,11 +202,12 @@ model RegionInfo {
   sort     Int     @default(0)
   isUse    Boolean @default(true)
 
-  media     MediaInfo  @relation(fields: [mediaUid], references: [uid], onDelete: Cascade)
-  articles  Article[]
-  images    Image[]
-  weekPlans WeekPlan[]
-  pagePlans PagePlan[]
+  media         MediaInfo      @relation(fields: [mediaUid], references: [uid], onDelete: Cascade)
+  articles      Article[]
+  images        Image[]
+  weekPlans     WeekPlan[]
+  pagePlans     PagePlan[]
+  printControls PrintControl[]
 
   @@unique([mediaUid, code])
   @@map("region_info")
@@ -238,6 +240,7 @@ model EditionInfo {
   images        Image[]
   pageLayouts   PageLayout[]
   pageLayoutAds PageLayoutAd[]
+  printControls PrintControl[]
 
   @@unique([mediaUid, id])
   @@map("edition_info")
@@ -251,12 +254,13 @@ model SectionInfo {
   sort     Int     @default(0)
   isUse    Boolean @default(true)
 
-  media     MediaInfo  @relation(fields: [mediaUid], references: [uid], onDelete: Cascade)
-  ads       Ad[]
-  articles  Article[]
-  images    Image[]
-  weekPlans WeekPlan[]
-  pagePlans PagePlan[]
+  media         MediaInfo      @relation(fields: [mediaUid], references: [uid], onDelete: Cascade)
+  ads           Ad[]
+  articles      Article[]
+  images        Image[]
+  weekPlans     WeekPlan[]
+  pagePlans     PagePlan[]
+  printControls PrintControl[]
 
   @@unique([mediaUid, code])
   @@map("section_info")
@@ -347,8 +351,9 @@ model Publish {
   pubDate  String @map("pub_date") @db.Char(8)
   pressNum Int    @map("press_num")
 
-  media     MediaInfo  @relation(fields: [mediaUid], references: [uid], onDelete: Cascade)
-  pagePlans PagePlan[]
+  media         MediaInfo      @relation(fields: [mediaUid], references: [uid], onDelete: Cascade)
+  pagePlans     PagePlan[]
+  printControls PrintControl[]
 
   @@unique([mediaUid, pubDate])
   @@map("publish")
@@ -652,23 +657,48 @@ model PagePlan {
 }
 
 model PrintControl {
-  uid            String      @id @default(uuid())
-  publishUid     String      @map("publish_uid")
-  version        Int         @default(1)
-  page           Int
-  sectionUid     String      @map("section_uid")
-  sectionPage    Int         @map("section_page")
-  editionUid     String      @map("edition_uid")
-  regionUid      String      @map("region_uid")
-  colorType      ColorType   @map("color_type")
-  adRegionUid    String?     @map("ad_region_uid")
-  status         PrintStatus @default(INIT)
-  printedAt      DateTime    @default(now()) @map("printed_at")
-  printedUserUid String      @map("printed_user_uid")
-  updatedAt      DateTime    @updatedAt @map("updated_at")
+  uid         String      @id @default(uuid())
+  publishUid  String      @map("publish_uid")
+  version     Int         @default(1)
+  page        Int
+  sectionUid  String      @map("section_uid")
+  sectionPage Int         @map("section_page")
+  editionUid  String      @map("edition_uid")
+  regionUid   String      @map("region_uid")
+  colorType   ColorType   @map("color_type")
+  adRegionUid String?     @map("ad_region_uid")
+  outputUid   String?     @map("output_uid")
+  status      PrintStatus @default(INIT)
+  pdfAt       DateTime?   @map("pdf_at")
+  psAt        DateTime?   @map("ps_at")
+
+  publish Publish     @relation(fields: [publishUid], references: [uid])
+  edition EditionInfo @relation(fields: [editionUid], references: [uid])
+  region  RegionInfo  @relation(fields: [regionUid], references: [uid])
+  section SectionInfo @relation(fields: [sectionUid], references: [uid])
+  output  OutputInfo? @relation(fields: [outputUid], references: [uid], onDelete: SetNull)
 
   @@unique([publishUid, editionUid, regionUid, adRegionUid, version])
   @@map("print_control")
+}
+
+model OutputInfo {
+  uid            String   @id @default(uuid())
+  companyUid     String
+  name           String   @db.VarChar(128)
+  enablePdf      Boolean  @default(false) @map("enable_pdf")
+  enablePressPdf Boolean  @default(false) @map("enable_press_pdf")
+  enableTiff     Boolean  @default(false) @map("enable_tiff")
+  pdfTarget      Json?    @map("pdf_target")
+  pressPdfTarget Json?    @map("press_pdf_target")
+  tiffTarget     Json?    @map("tiff_target")
+  createdAt      DateTime @default(now()) @map("created_at")
+  updatedAt      DateTime @updatedAt @map("updated_at")
+
+  company       CompanyInfo    @relation(fields: [companyUid], references: [uid])
+  printControls PrintControl[]
+
+  @@map("output_info")
 }
 
 model Log {

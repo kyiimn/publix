@@ -85,3 +85,11 @@ export * from "./page-layout/page-layout.response.js";
 // ── Page Layout Ad ──────────────────────────────────────────────────
 export * from "./page-layout-ad/page-layout-ad.schema.js";
 export * from "./page-layout-ad/page-layout-ad.response.js";
+
+// ── Output Info ──────────────────────────────────────────────────────
+export * from "./output-info/output-info.schema.js";
+export * from "./output-info/output-info.response.js";
+
+// ── Print Control ────────────────────────────────────────────────────
+export * from "./print-control/print-control.schema.js";
+export * from "./print-control/print-control.response.js";

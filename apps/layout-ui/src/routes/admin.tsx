@@ -14,6 +14,7 @@ import {
   FileText,
   LayoutGrid,
   CalendarOff,
+  Send,
 } from 'lucide-react';
 import { SidebarProvider } from '@/components/ui/sidebar';
 import { TooltipProvider } from '@/components/ui/tooltip';
@@ -53,10 +54,15 @@ const LAYOUT_ITEMS = [
   { label: '휴간일', icon: CalendarOff, to: '/admin/holiday' as const },
 ] as const;
 
+const OUTPUT_ITEMS = [
+  { label: '전송', icon: Send, to: '/admin/output' as const },
+] as const;
+
 const ADMIN_GROUPS: readonly NavGroup[] = [
   { label: '계정', items: ACCOUNT_ITEMS },
   { label: '게재', items: PUBLISH_ITEMS },
   { label: '조판', items: LAYOUT_ITEMS },
+  { label: '송출', items: OUTPUT_ITEMS },
 ];
 
 export const Route = createFileRoute('/admin')({
