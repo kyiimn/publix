@@ -55,6 +55,7 @@ interface DataTableProps<TData, TValue> {
   onRowClick?: (row: TData) => void;
   /** Callback when a row is right-clicked (context menu). */
   onRowContextMenu?: (row: TData, event: React.MouseEvent) => void;
+  rowClassName?: (row: TData) => string | undefined;
   /** Hide the pagination footer (useful for compact/sidebar lists). Defaults to false. */
   hidePagination?: boolean;
   /** Fixed tbody height (CSS value). When set, only the body scrolls while the header stays sticky. */
@@ -77,6 +78,7 @@ export function DataTable<TData, TValue>({
   onRowDoubleClick,
   onRowClick,
   onRowContextMenu,
+  rowClassName,
   hidePagination = false,
   bodyHeight,
 }: DataTableProps<TData, TValue>): React.ReactElement {
@@ -194,7 +196,7 @@ export function DataTable<TData, TValue>({
                 <TableRow
                   key={row.id}
                   data-state={row.getIsSelected() && 'selected'}
-                  className={(onRowDoubleClick || onRowClick) ? 'cursor-pointer' : undefined}
+                  className={cn((onRowDoubleClick || onRowClick) ? 'cursor-pointer' : undefined, rowClassName?.(row.original))}
                   onClick={onRowClick ? () => onRowClick(row.original) : undefined}
                   onDoubleClick={onRowDoubleClick ? () => onRowDoubleClick(row.original) : undefined}
                   onContextMenu={onRowContextMenu ? (e) => onRowContextMenu(row.original, e) : undefined}
