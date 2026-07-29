@@ -202,12 +202,11 @@ model RegionInfo {
   sort     Int     @default(0)
   isUse    Boolean @default(true)
 
-  media         MediaInfo      @relation(fields: [mediaUid], references: [uid], onDelete: Cascade)
-  articles      Article[]
-  images        Image[]
-  weekPlans     WeekPlan[]
-  pagePlans     PagePlan[]
-  printControls PrintControl[]
+  media     MediaInfo  @relation(fields: [mediaUid], references: [uid], onDelete: Cascade)
+  articles  Article[]
+  images    Image[]
+  weekPlans WeekPlan[]
+  pagePlans PagePlan[]
 
   @@unique([mediaUid, code])
   @@map("region_info")
@@ -254,13 +253,12 @@ model SectionInfo {
   sort     Int     @default(0)
   isUse    Boolean @default(true)
 
-  media         MediaInfo      @relation(fields: [mediaUid], references: [uid], onDelete: Cascade)
-  ads           Ad[]
-  articles      Article[]
-  images        Image[]
-  weekPlans     WeekPlan[]
-  pagePlans     PagePlan[]
-  printControls PrintControl[]
+  media     MediaInfo  @relation(fields: [mediaUid], references: [uid], onDelete: Cascade)
+  ads       Ad[]
+  articles  Article[]
+  images    Image[]
+  weekPlans WeekPlan[]
+  pagePlans PagePlan[]
 
   @@unique([mediaUid, code])
   @@map("section_info")
@@ -651,6 +649,7 @@ model PagePlan {
   pageTemplate  PageTemplate?  @relation(fields: [pageTemplateUid], references: [uid], onDelete: SetNull)
   pageLayouts   PageLayout[]
   pageLayoutAds PageLayoutAd[]
+  printControls PrintControl[]
 
   @@unique([publishUid, sectionUid, regionUid, page])
   @@map("daily_plan")
@@ -658,27 +657,25 @@ model PagePlan {
 
 model PrintControl {
   uid         String      @id @default(uuid())
-  publishUid  String      @map("publish_uid")
   version     Int         @default(1)
-  page        Int
-  sectionUid  String      @map("section_uid")
-  sectionPage Int         @map("section_page")
+  publishUid  String      @map("publish_uid")
+  planUid     String      @map("plan_uid")
   editionUid  String      @map("edition_uid")
-  regionUid   String      @map("region_uid")
-  colorType   ColorType   @map("color_type")
   adRegionUid String?     @map("ad_region_uid")
   outputUid   String?     @map("output_uid")
   status      PrintStatus @default(INIT)
+  pressedAt   DateTime    @map("pressed_at")
   pdfAt       DateTime?   @map("pdf_at")
   psAt        DateTime?   @map("ps_at")
+  createdAt   DateTime    @default(now()) @map("created_at")
+  updatedAt   DateTime    @updatedAt @map("updated_at")
 
   publish Publish     @relation(fields: [publishUid], references: [uid])
   edition EditionInfo @relation(fields: [editionUid], references: [uid])
-  region  RegionInfo  @relation(fields: [regionUid], references: [uid])
-  section SectionInfo @relation(fields: [sectionUid], references: [uid])
+  plan    PagePlan    @relation(fields: [planUid], references: [uid])
   output  OutputInfo? @relation(fields: [outputUid], references: [uid], onDelete: SetNull)
 
-  @@unique([publishUid, editionUid, regionUid, adRegionUid, version])
+  @@unique([publishUid, planUid, editionUid, adRegionUid])
   @@map("print_control")
 }
 
