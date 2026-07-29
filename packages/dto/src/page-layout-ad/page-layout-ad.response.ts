@@ -29,6 +29,7 @@ export type AdLayoutResponse = {
   regionName: string;
   colorType: "CMYK" | "GRAY" | "RGB";
   workerUserName: string | null;
+  lockUserUid: string | null;
   lockUserName: string | null;
   /** Denormalised from EditionInfo. */
   editionName: string;

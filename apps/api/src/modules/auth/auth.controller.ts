@@ -25,8 +25,24 @@ export class AuthController {
       const refreshToken = (req.cookies?.refresh_token as string | undefined)
         ?? refreshSchema.parse(req.body).refreshToken;
 
+      // Best-effort: extract userUid from the access_token cookie so we can
+      // release all content locks held by the logging-out user.
+      let userUid: string | undefined;
+      const accessToken = req.cookies?.access_token as string | undefined;
+      if (accessToken) {
+        try {
+          const user = await this._service.verifyAccessToken(accessToken);
+          userUid = user.uid;
+        } catch {
+          // Token invalid — locks won't be released (acceptable fallback)
+        }
+      }
+
       if (refreshToken) {
-        await this._service.logout(refreshToken);
+        await this._service.logout(refreshToken, userUid);
+      } else if (userUid) {
+        // No refresh token but we still have the user identity — release locks
+        await this._service.releaseAllLocks(userUid);
       }
 
       res.clearCookie("access_token", { path: "/" });

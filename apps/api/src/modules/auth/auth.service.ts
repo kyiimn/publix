@@ -122,12 +122,32 @@ export class AuthService {
 
   /**
    * Revoke a refresh token (best-effort — ignores already-deleted tokens).
+   * Also releases all content locks held by the user across all lockable
+   * tables so that logging out never leaves stale locks behind.
    * @param token - The refresh token to revoke
+   * @param userUid - The user who is logging out (locks are released by uid)
    */
-  async logout(token: string): Promise<void> {
-    await prisma.userToken.delete({ where: { refreshToken: token } }).catch(() => {
-      // Already deleted — ignore
-    });
+  async logout(token: string, userUid?: string): Promise<void> {
+    await prisma.userToken.delete({ where: { refreshToken: token } }).catch(() => {});
+    if (userUid) {
+      await this.releaseAllLocks(userUid);
+    }
+  }
+
+  /**
+   * Release every content lock held by `userUid` across all lockable tables.
+   * uid is globally unique, so no company scoping is needed.
+   * @param userUid - the user whose locks to release
+   */
+  async releaseAllLocks(userUid: string): Promise<void> {
+    const data = { isLock: false, lockUserUid: null };
+    await Promise.all([
+      prisma.pageLayout.updateMany({ where: { isLock: true, lockUserUid: userUid }, data }),
+      prisma.pageLayoutAd.updateMany({ where: { isLock: true, lockUserUid: userUid }, data }),
+      prisma.ad.updateMany({ where: { isLock: true, lockUserUid: userUid }, data }),
+      prisma.article.updateMany({ where: { isLock: true, lockUserUid: userUid }, data }),
+      prisma.image.updateMany({ where: { isLock: true, lockUserUid: userUid }, data }),
+    ]);
   }
 
   /**

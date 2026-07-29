@@ -79,6 +79,7 @@ const formatAdLayout = (pl: AdLayoutWithRelations): AdLayoutResponse => {
     regionName: plan.region.name,
     colorType: plan.colorType,
     workerUserName: plan.workerUser?.name ?? null,
+    lockUserUid: rest.lockUserUid,
     lockUserName: lockUser?.name ?? null,
     editionName: edition.name,
     editionSort: edition.sort,
@@ -168,6 +169,7 @@ export class AdLayoutService {
             adRegionUid: null,
             status: "INIT",
             isLock: false,
+            lockUserUid: null,
             lockUserName: null,
             updatedAt: null,
             mediaName: dp.publish.media.name,
@@ -537,6 +539,29 @@ export class AdLayoutService {
       data: { isLock: false, lockUserUid: null },
     });
     logger.log("AdLayout closed and unlocked", { uid, userUid });
+  };
+
+  unlock = async (uid: string, userUid: string): Promise<void> => {
+    const entity = await prisma.pageLayoutAd.findUnique({
+      where: { uid },
+      select: { isLock: true, lockUserUid: true },
+    });
+
+    if (!entity) {
+      throw new HttpError(404, "AdLayout not found", "NOT_FOUND");
+    }
+
+    if (!entity.isLock) return;
+
+    if (entity.lockUserUid !== userUid) {
+      throw new HttpError(409, "잠근 사용자만 잠금 해제할 수 있습니다.", "LOCKED_BY_OTHER");
+    }
+
+    await prisma.pageLayoutAd.updateMany({
+      where: { uid },
+      data: { isLock: false, lockUserUid: null },
+    });
+    logger.log("AdLayout unlocked by owner", { uid, userUid });
   };
 
   /**

@@ -65,6 +65,12 @@ function EditorLayout(): React.ReactElement {
 
   const isEditing = locationPath !== '/editor' && locationPath !== '/editor/';
 
+  const editingUid = React.useMemo(() => {
+    if (!isEditing) return '';
+    const segment = locationPath.replace(/^\/editor\/?/, '');
+    return segment || '';
+  }, [isEditing, locationPath]);
+
   const [newDialogOpen, setNewDialogOpen] = React.useState(false);
   const [newDialogEditionUid, setNewDialogEditionUid] = React.useState('');
   const [openDialogOpen, setOpenDialogOpen] = React.useState(false);
@@ -213,10 +219,21 @@ function EditorLayout(): React.ReactElement {
             : `지면 목록을 불러올 수 없습니다. (HTTP ${err.status})`
           : '지면 목록을 불러올 수 없습니다.';
       toast.add({ type: 'error', description: message });
+      setOpenDialogOpen(false);
     } finally {
       setOpenDialogLoading(false);
     }
   }, [mediaUid, pubDate]);
+
+  const handleUnlockPage = React.useCallback(async (uid: string): Promise<void> => {
+    try {
+      await fetchApi(`/editor/page-layout/${uid}/unlock`, { method: 'POST' });
+      toast.add({ type: 'success', description: '잠금이 해제되었습니다.' });
+      void handleOpenPage();
+    } catch {
+      toast.add({ type: 'error', description: '잠금 해제에 실패했습니다.' });
+    }
+  }, [handleOpenPage]);
 
   const handleSelectPage = React.useCallback(
     async (uid: string, planUid: string, editionUid: string): Promise<void> => {
@@ -442,6 +459,8 @@ function EditorLayout(): React.ReactElement {
               onCreateNewPage={(editionUid): void => {
                 void handleCreateNewPage(editionUid);
               }}
+              onUnlockPage={handleUnlockPage}
+              editingUid={editingUid}
             />
 
             {confirmDialog && (

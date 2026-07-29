@@ -70,6 +70,7 @@ const formatPageLayout = (pl: PageLayoutWithRelations): PageLayoutResponse => {
     colorType: plan.colorType,
     adInfoName: plan.adInfo?.name ?? null,
     workerUserName: plan.workerUser?.name ?? null,
+    lockUserUid: rest.lockUserUid,
     lockUserName: lockUser?.name ?? null,
     editionName: edition.name,
     editionSort: edition.sort,
@@ -496,6 +497,29 @@ export class PageLayoutService {
       data: { isLock: false, lockUserUid: null },
     });
     logger.log("PageLayout closed and unlocked", { uid, userUid });
+  };
+
+  unlock = async (uid: string, userUid: string): Promise<void> => {
+    const entity = await prisma.pageLayout.findUnique({
+      where: { uid },
+      select: { isLock: true, lockUserUid: true },
+    });
+
+    if (!entity) {
+      throw new HttpError(404, "PageLayout not found", "NOT_FOUND");
+    }
+
+    if (!entity.isLock) return;
+
+    if (entity.lockUserUid !== userUid) {
+      throw new HttpError(409, "잠근 사용자만 잠금 해제할 수 있습니다.", "LOCKED_BY_OTHER");
+    }
+
+    await prisma.pageLayout.updateMany({
+      where: { uid },
+      data: { isLock: false, lockUserUid: null },
+    });
+    logger.log("PageLayout unlocked by owner", { uid, userUid });
   };
 
   /**

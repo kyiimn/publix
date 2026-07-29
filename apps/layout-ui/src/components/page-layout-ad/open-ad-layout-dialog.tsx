@@ -1,7 +1,7 @@
 import * as React from 'react';
 import { type ColumnDef } from '@tanstack/react-table';
 import type { AdLayoutResponse } from '@paper-gen/dto';
-import { Lock } from 'lucide-react';
+import { Lock, LockOpen, Edit3 } from 'lucide-react';
 import {
   Dialog,
   DialogContent,
@@ -27,6 +27,7 @@ import {
 } from '@/components/ui/context-menu';
 import { cn } from '@/lib/utils';
 import { useSelectDefault } from '@/hooks/use-select-default';
+import { useAuth } from '@/stores/auth-store';
 
 type EditionOption = {
   uid: string;
@@ -41,6 +42,8 @@ type OpenAdLayoutDialogProps = {
   loading: boolean;
   onSelectPage: (uid: string) => void;
   onSetAdRegion: (item: AdLayoutResponse) => void;
+  onUnlockPage?: (uid: string) => void;
+  editingUid?: string;
   editions: EditionOption[];
 };
 
@@ -64,15 +67,6 @@ const STATUS_STYLES: Record<string, string> = {
   NO_REGION: 'bg-yellow-100 text-yellow-800 dark:bg-yellow-900 dark:text-yellow-200',
 };
 
-/**
- * Derive display status from item data.
- *
- * Items without a PageLayoutAd row (uid is empty) represent (PagePlan, Edition)
- * pairs that have no ad regions set yet — labeled "광고지역 미설정".
- *
- * @param item - ad-layout list item
- * @returns status string for display
- */
 const getDisplayStatus = (item: AdLayoutResponse): string => {
   if (!item.uid) return 'NO_REGION';
   return item.status;
@@ -217,7 +211,7 @@ const columns: ColumnDef<AdLayoutResponse>[] = [
  * 표시되며, 더블클릭으로 편집할 수 없고 컨텍스트 메뉴의 '광고지역 설정'으로만
  * 진입할 수 있다.
  * 광고지역이 설정된 항목은 더블클릭으로 편집하거나, 우클릭 컨텍스트 메뉴에서
- * '광고지면 편집' 또는 '광고지역 설정(수정)'을 선택할 수 있다.
+ * '광고지면 편집', '광고지역 설정', 또는 '잠금 해제'를 선택할 수 있다.
  */
 function OpenAdLayoutDialog({
   open,
@@ -226,10 +220,14 @@ function OpenAdLayoutDialog({
   loading,
   onSelectPage,
   onSetAdRegion,
+  onUnlockPage,
+  editingUid,
   editions,
 }: OpenAdLayoutDialogProps): React.ReactElement {
+  const { user } = useAuth();
   const defaultEditionUid = editions.length > 0 ? editions[0]!.uid : '';
   const [editionUid, setEditionUid] = React.useState<string>(defaultEditionUid);
+  const [contextItem, setContextItem] = React.useState<AdLayoutResponse | null>(null);
   useSelectDefault(editionUid, setEditionUid, editions.map((ed) => ({ value: ed.uid })));
 
   React.useEffect(() => {
@@ -243,17 +241,14 @@ function OpenAdLayoutDialog({
 
   const canSelect = editionUid !== '';
 
-  const [contextItem, setContextItem] = React.useState<AdLayoutResponse | null>(null);
+  const canUnlock = React.useCallback(
+    (row: AdLayoutResponse): boolean =>
+      row.isLock && row.lockUserUid === user?.uid && row.uid !== editingUid && !!onUnlockPage,
+    [user?.uid, editingUid, onUnlockPage],
+  );
 
-  /**
-   * Handle row double-click.
-   *
-   * Rows with a valid uid (PageLayoutAd exists) navigate to the editor.
-   * Rows with uid="" (광고지역 미설정) open the SetAdRegion dialog.
-   *
-   * @param row - the data table row
-   */
   const handleRowDoubleClick = (row: AdLayoutResponse): void => {
+    if (row.uid === editingUid) return;
     if (!row.uid) {
       onSetAdRegion(row);
       return;
@@ -270,13 +265,20 @@ function OpenAdLayoutDialog({
 
   const handleContextMenuEditPage = React.useCallback((): void => {
     if (!contextItem?.uid) return;
+    if (contextItem.uid === editingUid) return;
     onSelectPage(contextItem.uid);
-  }, [contextItem, onSelectPage]);
+  }, [contextItem, onSelectPage, editingUid]);
 
   const handleContextMenuSetAdRegion = React.useCallback((): void => {
     if (!contextItem) return;
     onSetAdRegion(contextItem);
   }, [contextItem, onSetAdRegion]);
+
+  const handleContextMenuUnlock = React.useCallback((): void => {
+    if (contextItem && onUnlockPage) {
+      onUnlockPage(contextItem.uid);
+    }
+  }, [contextItem, onUnlockPage]);
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -292,7 +294,11 @@ function OpenAdLayoutDialog({
           <span className="text-sm font-medium">판 <span className="text-destructive">*</span></span>
           <Select value={editionUid} onValueChange={(value): void => setEditionUid(value ?? '')}>
             <SelectTrigger className="w-48">
-              <SelectValue placeholder="판을 선택하세요" />
+              <SelectValue placeholder="판을 선택하세요">
+                {editionUid
+                  ? (editions.find((ed) => ed.uid === editionUid)?.name ?? '판을 선택하세요')
+                  : '판을 선택하세요'}
+              </SelectValue>
             </SelectTrigger>
             <SelectContent>
               {editions.map((ed) => (
@@ -326,13 +332,29 @@ function OpenAdLayoutDialog({
             <ContextMenuContent>
               {contextItem?.uid ? (
                 <>
-                  <ContextMenuItem onClick={handleContextMenuEditPage}>
-                    광고지면 편집
-                  </ContextMenuItem>
+                  {contextItem.uid === editingUid ? (
+                    <ContextMenuItem disabled>
+                      <Edit3 className="mr-2 h-4 w-4" />
+                      편집 중인 지면
+                    </ContextMenuItem>
+                  ) : (
+                    <ContextMenuItem onClick={handleContextMenuEditPage}>
+                      광고지면 편집
+                    </ContextMenuItem>
+                  )}
                   <ContextMenuSeparator />
                   <ContextMenuItem onClick={handleContextMenuSetAdRegion}>
                     광고지역 설정
                   </ContextMenuItem>
+                  {canUnlock(contextItem) && (
+                    <>
+                      <ContextMenuSeparator />
+                      <ContextMenuItem onClick={handleContextMenuUnlock}>
+                        <LockOpen className="mr-2 h-4 w-4" />
+                        잠금 해제
+                      </ContextMenuItem>
+                    </>
+                  )}
                 </>
               ) : (
                 <ContextMenuItem

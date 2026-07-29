@@ -1,7 +1,7 @@
 import * as React from 'react';
 import { type ColumnDef } from '@tanstack/react-table';
 import type { PageLayoutResponse } from '@paper-gen/dto';
-import { Lock } from 'lucide-react';
+import { Lock, LockOpen, Edit3 } from 'lucide-react';
 import {
   Dialog,
   DialogContent,
@@ -17,9 +17,17 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select';
+import {
+  ContextMenu,
+  ContextMenuContent,
+  ContextMenuItem,
+  ContextMenuSeparator,
+  ContextMenuTrigger,
+} from '@/components/ui/context-menu';
 import { DataTable } from '@/components/data-table/data-table';
 import { cn } from '@/lib/utils';
 import { useSelectDefault } from '@/hooks/use-select-default';
+import { useAuth } from '@/stores/auth-store';
 
 type EditionOption = {
   uid: string;
@@ -35,6 +43,8 @@ type OpenPageLayoutDialogProps = {
   onSelectPage: (uid: string, planUid: string, editionUid: string) => void;
   editions: EditionOption[];
   onCreateNewPage?: (editionUid: string) => void;
+  onUnlockPage?: (uid: string) => void;
+  editingUid?: string;
 };
 
 const COLOR_TYPE_LABELS: Record<string, string> = {
@@ -165,9 +175,13 @@ function OpenPageLayoutDialog({
   onSelectPage,
   editions,
   onCreateNewPage,
+  onUnlockPage,
+  editingUid,
 }: OpenPageLayoutDialogProps): React.ReactElement {
+  const { user } = useAuth();
   const defaultEditionUid = editions.length > 0 ? editions[0]!.uid : '';
   const [editionUid, setEditionUid] = React.useState<string>(defaultEditionUid);
+  const [contextItem, setContextItem] = React.useState<PageLayoutResponse | null>(null);
   useSelectDefault(editionUid, setEditionUid, editions.map((ed) => ({ value: ed.uid })));
 
   React.useEffect(() => {
@@ -180,6 +194,33 @@ function OpenPageLayoutDialog({
   }, [items, editionUid]);
 
   const canSelect = editionUid !== '';
+
+  const canUnlock = React.useCallback(
+    (row: PageLayoutResponse): boolean =>
+      row.isLock && row.lockUserUid === user?.uid && row.uid !== editingUid && !!onUnlockPage,
+    [user?.uid, editingUid, onUnlockPage],
+  );
+
+  const handleRowDoubleClick = React.useCallback(
+    (row: PageLayoutResponse): void => {
+      if (row.uid === editingUid) return;
+      onSelectPage(row.uid, row.planUid, row.editionUid);
+    },
+    [onSelectPage, editingUid],
+  );
+
+  const handleRowContextMenu = React.useCallback(
+    (row: PageLayoutResponse): void => {
+      setContextItem(row);
+    },
+    [],
+  );
+
+  const handleContextMenuUnlock = React.useCallback((): void => {
+    if (contextItem && onUnlockPage) {
+      onUnlockPage(contextItem.uid);
+    }
+  }, [contextItem, onUnlockPage]);
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -195,7 +236,11 @@ function OpenPageLayoutDialog({
           <span className="text-sm font-medium">판 <span className="text-destructive">*</span></span>
           <Select value={editionUid} onValueChange={(value): void => setEditionUid(value ?? '')}>
             <SelectTrigger className="w-48">
-              <SelectValue placeholder="판을 선택하세요" />
+              <SelectValue placeholder="판을 선택하세요">
+                {editionUid
+                  ? (editions.find((ed) => ed.uid === editionUid)?.name ?? '판을 선택하세요')
+                  : '판을 선택하세요'}
+              </SelectValue>
             </SelectTrigger>
             <SelectContent>
               {editions.map((ed) => (
@@ -216,12 +261,35 @@ function OpenPageLayoutDialog({
             판을 먼저 선택해주세요.
           </div>
         ) : (
-          <DataTable
-            columns={columns}
-            data={filtered}
-            hidePagination
-            onRowDoubleClick={(row): void => onSelectPage(row.uid, row.planUid, row.editionUid)}
-          />
+          <ContextMenu>
+            <ContextMenuTrigger className="block">
+              <DataTable
+                columns={columns}
+                data={filtered}
+                hidePagination
+                onRowDoubleClick={handleRowDoubleClick}
+                onRowContextMenu={handleRowContextMenu}
+              />
+            </ContextMenuTrigger>
+            <ContextMenuContent>
+              {contextItem && contextItem.uid === editingUid ? (
+                <ContextMenuItem disabled>
+                  <Edit3 className="mr-2 h-4 w-4" />
+                  편집 중인 지면
+                </ContextMenuItem>
+              ) : contextItem && canUnlock(contextItem) ? (
+                <ContextMenuItem onClick={handleContextMenuUnlock}>
+                  <LockOpen className="mr-2 h-4 w-4" />
+                  잠금 해제
+                </ContextMenuItem>
+              ) : (
+                <ContextMenuItem disabled>
+                  <Lock className="mr-2 h-4 w-4" />
+                  {contextItem?.isLock ? '다른 사용자가 잠금 중' : '잠금 해제'}
+                </ContextMenuItem>
+              )}
+            </ContextMenuContent>
+          </ContextMenu>
         )}
 
         <div className="flex justify-between pt-2">

@@ -292,6 +292,8 @@
 > **지면구조를 선택하면 편집 영역이 표시됩니다.**
 > 우측 LayoutEditor는 `header` 역할로 동작하며, header 역할 박스만 편집 가능합니다.
 
+> **📝 편집 방법**: 면머리 편집은 지면 편집 모듈(LayoutEditor)을 사용합니다. 박스 그리기, 텍스트 배치, 치환 키 입력, role 지정 등 편집 방법은 [지면 편집 매뉴얼](./editor-manual.md)을 참고하세요.
+
 ### 5.5 미리보기 패널
 
 - 선택된 면머리의 이름과 "· 높이 {height}"가 표시됩니다.
@@ -348,6 +350,8 @@
 > 우측 LayoutEditor는 `template` 역할로 동작합니다.
 > 면머리를 선택하면 해당 면머리의 레이아웃이 편집기에 로드되어 시작점으로 사용됩니다.
 
+> **📝 편집 방법**: 템플릿 편집은 지면 편집 모듈(LayoutEditor)을 사용합니다. 박스 그리기, 텍스트 배치, role 지정, group-article/group-image 구성 등 편집 방법은 [지면 편집 매뉴얼](./editor-manual.md)을 참고하세요.
+
 ### 6.5 미리보기 패널
 
 - 선택된 템플릿의 이름, 면머리명, 지면구조명이 표시됩니다.
@@ -360,7 +364,7 @@
 **경로**: `/planner/color-info`
 
 > **캡처 필요**: 색상 관리 목록 화면
-![IMAGE: 색상 관리 목록](images/planner-07-color-info-list.png)
+![IMAGE: 색상 관리 목록](images/admin-11-color-info-list.png)
 > "색상 관리" 제목, 검색창, 활성/비활성 탭, "색상 추가" 버튼. DataTable에 이름, 색상(색견본+CMYK 값), 정렬, 사용여부 표시.
 
 ### 7.1 목록 컬럼
@@ -375,7 +379,7 @@
 ### 7.2 색상 추가/수정 대화상자
 
 > **캡처 필요**: 색상 추가 대화상자 — CMYK 색상 선택기
-![IMAGE: 색상 추가 대화상자](images/planner-07-color-info-dialog.png)
+![IMAGE: 색상 추가 대화상자](images/admin-11-color-info-dialog.png)
 > "색상 추가" 제목. 색상명, 설명, 정렬 순서, 사용 여부 입력 필드. 우측에 CMYK 색상 선택기(C/M/Y/K)와 실시간 색견본 미리보기.
 
 | 필드 | 라벨 | 설명 |
@@ -396,7 +400,7 @@
 **경로**: `/planner/page`
 
 > **캡처 필요**: 면정보 관리 목록 화면
-![IMAGE: 면정보 관리 목록](images/planner-08-page-list.png)
+![IMAGE: 면정보 관리 목록](images/admin-12-page-list.png)
 > "면정보 관리" 제목, 검색창, 활성/비활성 탭, "면정보 추가" 버튼. DataTable에 매체, 면명, 정렬, 사용여부 표시.
 
 ### 8.1 목록 컬럼
@@ -426,7 +430,7 @@
 **경로**: `/planner/holiday`
 
 > **캡처 필요**: 휴간일 관리 목록 화면
-![IMAGE: 휴간일 관리 목록](images/planner-09-holiday-list.png)
+![IMAGE: 휴간일 관리 목록](images/admin-15-holiday-list.png)
 > "휴간일 관리" 제목, 매체 Select, 연도 Select, 검색창, "자동(공휴일)" 버튼, "휴간일 추가" 버튼, "모두 삭제" 버튼. DataTable에 매체, 날짜, 명칭 표시.
 
 ### 9.1 필터
@@ -452,7 +456,7 @@
 #### 9.3.1 자동(공휴일) — 공휴일 일괄 생성
 
 > **캡처 필요**: 공휴일 자동 생성 대화상자
-![IMAGE: 공휴일 자동 생성 대화상자](images/planner-09-holiday-public-dialog.png)
+![IMAGE: 공휴일 자동 생성 대화상자](images/admin-15-holiday-public-dialog.png)
 > "휴간일 자동 생성 (공휴일)" 제목. 매체 Select, 연도 Select, 공휴일 체크박스 테이블(공휴일명, 날짜, 요일, 구분[음력/양력]). 하단에 취소/생성 버튼.
 
 - **대화상자 제목**: "휴간일 자동 생성 (공휴일)"
@@ -467,7 +471,7 @@
 #### 9.3.2 모두 삭제
 
 > **캡처 필요**: 휴간일 모두 삭제 대화상자
-![IMAGE: 휴간일 모두 삭제 대화상자](images/planner-09-holiday-bulk-delete.png)
+![IMAGE: 휴간일 모두 삭제 대화상자](images/admin-15-holiday-bulk-delete.png)
 > "휴간일 모두 삭제" 제목. "현재 필터 조건의 휴간일 N개를 모두 삭제하시겠습니까? 이 작업은 되돌릴 수 없습니다." 설명. 하단에 취소/삭제 버튼.
 
 - 현재 필터 조건의 모든 휴간일을 일괄 삭제합니다.

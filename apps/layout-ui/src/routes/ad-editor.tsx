@@ -60,6 +60,12 @@ function AdEditorLayout(): React.ReactElement {
 
   const isEditing = locationPath !== '/ad-editor' && locationPath !== '/ad-editor/';
 
+  const editingUid = React.useMemo(() => {
+    if (!isEditing) return '';
+    const segment = locationPath.replace(/^\/ad-editor\/?/, '');
+    return segment || '';
+  }, [isEditing, locationPath]);
+
   const [openDialogOpen, setOpenDialogOpen] = React.useState(false);
   const [openDialogLoading, setOpenDialogLoading] = React.useState(false);
   const [pageLayouts, setPageLayouts] = React.useState<AdLayoutListResponse['items']>([]);
@@ -213,6 +219,16 @@ function AdEditorLayout(): React.ReactElement {
       setOpenDialogLoading(false);
     }
   }, [mediaUid, pubDate]);
+
+  const handleUnlockPage = React.useCallback(async (uid: string): Promise<void> => {
+    try {
+      await fetchApi(`/ad-editor/ad-layout/${uid}/unlock`, { method: 'POST' });
+      toast.add({ type: 'success', description: '잠금이 해제되었습니다.' });
+      void handleOpenPage();
+    } catch {
+      toast.add({ type: 'error', description: '잠금 해제에 실패했습니다.' });
+    }
+  }, [handleOpenPage]);
 
   const handleSelectPage = React.useCallback(
     (uid: string): void => {
@@ -373,6 +389,8 @@ function AdEditorLayout(): React.ReactElement {
               loading={openDialogLoading}
               onSelectPage={handleSelectPage}
               onSetAdRegion={handleSetAdRegion}
+              onUnlockPage={handleUnlockPage}
+              editingUid={editingUid}
               editions={editions}
             />
 

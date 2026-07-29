@@ -317,12 +317,12 @@ function AdEditorUidPage(): React.ReactElement {
             <AlertDialogHeader>
               <AlertDialogTitle>저장하지 않은 변경사항이 있습니다</AlertDialogTitle>
               <AlertDialogDescription>
-                저장하지 않고 이 페이지를 벗어나면 변경사항이 손실됩니다.
+                저장하지 않고 이동하면 변경사항이 손실됩니다.
               </AlertDialogDescription>
             </AlertDialogHeader>
             <AlertDialogFooter>
               <AlertDialogCancel onClick={() => blocker.reset?.()}>취소</AlertDialogCancel>
-              <AlertDialogAction onClick={() => blocker.proceed?.()}>나가기</AlertDialogAction>
+              <AlertDialogAction onClick={() => blocker.proceed?.()}>이동</AlertDialogAction>
             </AlertDialogFooter>
           </AlertDialogContent>
         </AlertDialog>

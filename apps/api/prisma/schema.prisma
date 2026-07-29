@@ -391,6 +391,7 @@ model Ad {
 
   pageLayoutAds PageLayoutAd[]
 
+  @@index([isLock, lockUserUid], name: "idx_ad_lock")
   @@map("ad")
 }
 
@@ -418,16 +419,16 @@ model Article {
   updatedUserUid  String?  @map("updated_user_uid")
   updatedAt       DateTime @updatedAt @map("updated_at")
 
-  media   MediaInfo   @relation(fields: [mediaUid], references: [uid])
-  dept    DeptInfo    @relation(fields: [deptUid], references: [uid])
-  edition EditionInfo @relation(fields: [editionUid], references: [uid])
-  section SectionInfo @relation(fields: [sectionUid], references: [uid])
-  region  RegionInfo? @relation(fields: [regionUid], references: [uid])
+  media       MediaInfo   @relation(fields: [mediaUid], references: [uid])
+  dept        DeptInfo    @relation(fields: [deptUid], references: [uid])
+  edition     EditionInfo @relation(fields: [editionUid], references: [uid])
+  section     SectionInfo @relation(fields: [sectionUid], references: [uid])
+  region      RegionInfo? @relation(fields: [regionUid], references: [uid])
+  createdUser UserInfo?   @relation("article_created_user", fields: [createdUserUid], references: [uid], onDelete: SetNull)
+  updatedUser UserInfo?   @relation("article_updated_user", fields: [updatedUserUid], references: [uid], onDelete: SetNull)
+  lockUser    UserInfo?   @relation("article_lock_user", fields: [lockUserUid], references: [uid], onDelete: SetNull)
 
-  createdUser UserInfo? @relation("article_created_user", fields: [createdUserUid], references: [uid], onDelete: SetNull)
-  updatedUser UserInfo? @relation("article_updated_user", fields: [updatedUserUid], references: [uid], onDelete: SetNull)
-  lockUser    UserInfo? @relation("article_lock_user", fields: [lockUserUid], references: [uid], onDelete: SetNull)
-
+  @@index([isLock, lockUserUid], name: "idx_article_lock")
   @@map("article")
 }
 
@@ -459,15 +460,15 @@ model Image {
   updatedUserUid String?   @map("updated_user_uid")
   updatedAt      DateTime  @updatedAt @map("updated_at")
 
-  media   MediaInfo   @relation(fields: [mediaUid], references: [uid])
-  edition EditionInfo @relation(fields: [editionUid], references: [uid])
-  section SectionInfo @relation(fields: [sectionUid], references: [uid])
-  region  RegionInfo? @relation(fields: [regionUid], references: [uid])
+  media       MediaInfo   @relation(fields: [mediaUid], references: [uid])
+  edition     EditionInfo @relation(fields: [editionUid], references: [uid])
+  section     SectionInfo @relation(fields: [sectionUid], references: [uid])
+  region      RegionInfo? @relation(fields: [regionUid], references: [uid])
+  createdUser UserInfo?   @relation("image_created_user", fields: [createdUserUid], references: [uid], onDelete: SetNull)
+  updatedUser UserInfo?   @relation("image_updated_user", fields: [updatedUserUid], references: [uid], onDelete: SetNull)
+  lockUser    UserInfo?   @relation("image_lock_user", fields: [lockUserUid], references: [uid], onDelete: SetNull)
 
-  createdUser UserInfo? @relation("image_created_user", fields: [createdUserUid], references: [uid], onDelete: SetNull)
-  updatedUser UserInfo? @relation("image_updated_user", fields: [updatedUserUid], references: [uid], onDelete: SetNull)
-  lockUser    UserInfo? @relation("image_lock_user", fields: [lockUserUid], references: [uid], onDelete: SetNull)
-
+  @@index([isLock, lockUserUid], name: "idx_image_lock")
   @@map("image")
 }
 
@@ -491,6 +492,7 @@ model PageLayout {
   updatedUser UserInfo?   @relation("page_layout_updated_user", fields: [updatedUserUid], references: [uid], onDelete: SetNull)
 
   @@unique([planUid, editionUid])
+  @@index([isLock, lockUserUid], name: "idx_page_layout_lock")
   @@map("page_layout")
 }
 
@@ -534,6 +536,7 @@ model PageLayoutAd {
   updatedUser UserInfo?    @relation("page_layout_ad_updated_user", fields: [updatedUserUid], references: [uid], onDelete: SetNull)
 
   @@unique([planUid, editionUid, adRegionUid])
+  @@index([isLock, lockUserUid], name: "idx_page_layout_ad_lock")
   @@map("page_layout_ad")
 }
 
