@@ -23,6 +23,7 @@ import {
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import { DatePicker } from '@/components/ui/date-picker';
 import {
   Select,
   SelectContent,
@@ -31,6 +32,40 @@ import {
   SelectValue,
 } from '@/components/ui/select';
 import { useSelectDefault } from '@/hooks/use-select-default';
+
+/**
+ * Convert a `yyyyMMdd` string to year/month/day numbers.
+ *
+ * @param value - Date string in `yyyyMMdd` format (e.g. "20240115")
+ * @returns Object with year, month, day as numbers, or null if invalid
+ *
+ * @example
+ * parseDateParts("20240115") // { year: 2024, month: 1, day: 15 }
+ * parseDateParts("") // null
+ */
+function parseDateParts(value: string): { year: number; month: number; day: number } | null {
+  if (!value || value.length !== 8) return null;
+  const year = Number(value.slice(0, 4));
+  const month = Number(value.slice(4, 6));
+  const day = Number(value.slice(6, 8));
+  if (Number.isNaN(year) || Number.isNaN(month) || Number.isNaN(day)) return null;
+  return { year, month, day };
+}
+
+/**
+ * Convert year/month/day numbers to a `yyyyMMdd` string.
+ *
+ * @param year - Year as number (e.g. 2024)
+ * @param month - Month as number 1-12
+ * @param day - Day as number 1-31
+ * @returns Date string in `yyyyMMdd` format with zero-padding
+ *
+ * @example
+ * formatDateParts(2024, 1, 15) // "20240115"
+ */
+function formatDateParts(year: number, month: number, day: number): string {
+  return `${String(year).padStart(4, '0')}${String(month).padStart(2, '0')}${String(day).padStart(2, '0')}`;
+}
 
 const holidayFormSchema = z.object({
   mediaUid: z.string().uuid('매체를 선택하세요'),
@@ -74,6 +109,7 @@ export function HolidayDialog({
     month: 1,
     day: 1,
   });
+  const [dateValue, setDateValue] = React.useState<string>('');
   const [medias, setMedias] = React.useState<MediaResponse[]>([]);
   const [fieldErrors, setFieldErrors] = React.useState<Record<string, string[]>>({});
   const [error, setError] = React.useState<string | null>(null);
@@ -84,6 +120,14 @@ export function HolidayDialog({
     setForm((prev) => ({ ...prev, mediaUid: typeof value === 'function' ? value(prev.mediaUid) : value }));
   }, []);
   useSelectDefault(form.mediaUid, setMediaUid, medias.map((m) => ({ value: m.uid })));
+
+  const handleDateChange = React.useCallback((value: string) => {
+    setDateValue(value);
+    const parts = parseDateParts(value);
+    if (parts) {
+      setForm((prev) => ({ ...prev, year: parts.year, month: parts.month, day: parts.day }));
+    }
+  }, []);
 
   React.useEffect(() => {
     if (!open) return;
@@ -115,6 +159,7 @@ export function HolidayDialog({
             month: fresh.month,
             day: fresh.day,
           });
+          setDateValue(formatDateParts(fresh.year, fresh.month, fresh.day));
         } catch (err) {
           setError(String(err) || '요청을 처리할 수 없습니다.');
         } finally {
@@ -129,6 +174,7 @@ export function HolidayDialog({
         month: 1,
         day: 1,
       });
+      setDateValue('');
     }
     setFieldErrors({});
     setError(null);
@@ -243,50 +289,23 @@ export function HolidayDialog({
                   <p className="text-sm text-destructive">{fieldErrors.name.join(', ')}</p>
                 )}
               </div>
-              <div className="grid grid-cols-3 gap-4">
-                <div className="grid gap-2">
-                  <Label htmlFor="year">년도</Label>
-                  <Input
-                    id="year"
-                    type="number"
-                    value={form.year}
-                    onChange={(e) => setForm((prev) => ({ ...prev, year: Number(e.target.value) }))}
-                    placeholder="2024"
-                  />
-                  {fieldErrors.year && (
-                    <p className="text-sm text-destructive">{fieldErrors.year.join(', ')}</p>
-                  )}
-                </div>
-                <div className="grid gap-2">
-                  <Label htmlFor="month">월</Label>
-                  <Input
-                    id="month"
-                    type="number"
-                    min={1}
-                    max={12}
-                    value={form.month}
-                    onChange={(e) => setForm((prev) => ({ ...prev, month: Number(e.target.value) }))}
-                    placeholder="1"
-                  />
-                  {fieldErrors.month && (
-                    <p className="text-sm text-destructive">{fieldErrors.month.join(', ')}</p>
-                  )}
-                </div>
-                <div className="grid gap-2">
-                  <Label htmlFor="day">일</Label>
-                  <Input
-                    id="day"
-                    type="number"
-                    min={1}
-                    max={31}
-                    value={form.day}
-                    onChange={(e) => setForm((prev) => ({ ...prev, day: Number(e.target.value) }))}
-                    placeholder="1"
-                  />
-                  {fieldErrors.day && (
-                    <p className="text-sm text-destructive">{fieldErrors.day.join(', ')}</p>
-                  )}
-                </div>
+              <div className="grid gap-2">
+                <Label htmlFor="date">날짜 <span className="text-destructive">*</span></Label>
+                <DatePicker
+                  id="date"
+                  value={dateValue}
+                  onChange={handleDateChange}
+                  placeholder="날짜를 선택하세요"
+                />
+                {fieldErrors.year && (
+                  <p className="text-sm text-destructive">{fieldErrors.year.join(', ')}</p>
+                )}
+                {fieldErrors.month && (
+                  <p className="text-sm text-destructive">{fieldErrors.month.join(', ')}</p>
+                )}
+                {fieldErrors.day && (
+                  <p className="text-sm text-destructive">{fieldErrors.day.join(', ')}</p>
+                )}
               </div>
             </form>
           )}
