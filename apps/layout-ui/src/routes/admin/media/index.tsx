@@ -181,7 +181,7 @@ function MediaPage(): React.ReactElement {
                   onChange={(event) => {
                     setInputValue(event.target.value);
                   }}
-                  className="max-w-[160px]"
+                  className="max-w-40"
                 />
                 <Tabs value={isUse} onValueChange={(value) => handleIsUseChange(value as IsUseFilter)}>
                   <TabsList>

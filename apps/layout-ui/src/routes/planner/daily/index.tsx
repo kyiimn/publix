@@ -161,7 +161,7 @@ function DailyPage(): React.ReactElement {
               value={pubDate ?? ''}
               onChange={(val) => handlePubDateChange(val)}
               placeholder="게재일을 선택하세요"
-              className="w-[180px]"
+              className="w-45"
             />
             <div className="flex-1" />
             <Button
