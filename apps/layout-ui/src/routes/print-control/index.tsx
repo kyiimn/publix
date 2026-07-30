@@ -311,7 +311,7 @@ function PrintControlIndexPage(): React.ReactElement {
         {selectedRow && (
           <div className="flex items-baseline gap-2 shrink-0">
             <span className="text-sm font-medium truncate">
-              {selectedRow.sectionName} {selectedRow.sectionPage}면
+              {selectedRow.sectionName}{selectedRow.sectionPage}면
             </span>
             <span className="text-xs text-muted-foreground truncate">
               {COLOR_TYPE_LABELS[selectedRow.colorType] ?? selectedRow.colorType} · {selectedRow.regionName}
