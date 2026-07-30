@@ -146,7 +146,7 @@ function WeeklyPage(): React.ReactElement {
   }, []);
 
   return (
-    <div className="space-y-4">
+    <div className="space-y-4 flex-1 flex flex-col overflow-hidden">
       <h1 className="text-2xl font-bold">주간계획 관리</h1>
       {error && (
         <div className="rounded-md border border-destructive/50 bg-destructive/10 px-4 py-3 text-sm text-destructive">

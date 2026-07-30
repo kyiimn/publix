@@ -460,9 +460,9 @@ export function AdPane({
         </div>
       )}
       <div ref={containerRef} className="flex flex-1 min-h-0 flex-col">
-        <div style={{ height: `${listRatio * 100}%` }} className="min-h-0">
+        <div style={{ height: `${listRatio * 100}%` }} className="min-h-0 flex flex-col">
           <ContextMenu>
-            <ContextMenuTrigger className="block h-full">
+            <ContextMenuTrigger className="flex flex-col flex-1 overflow-hidden">
               <DataTable
                 columns={adPaneColumns}
                 data={data.items}
@@ -474,7 +474,6 @@ export function AdPane({
                 pageIndex={0}
                 pageSize={LIST_LIMIT}
                 hidePagination
-                bodyHeight="100%"
                 onRowClick={handleRowClick}
                 onRowDoubleClick={handleRowDoubleClick}
                 onRowContextMenu={handleRowContextMenu}

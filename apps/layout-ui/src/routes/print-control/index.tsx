@@ -235,12 +235,11 @@ function PrintControlIndexPage(): React.ReactElement {
           </div>
         )}
         <ContextMenu>
-          <ContextMenuTrigger className="block">
+          <ContextMenuTrigger className="flex flex-col flex-1 overflow-hidden">
             <DataTable
               columns={columns}
               data={data}
               hidePagination
-              bodyHeight="h-[calc(100vh-11rem)]"
               onRowClick={handleRowClick}
               onRowDoubleClick={handleRowDoubleClick}
               onRowContextMenu={handleRowContextMenu}
@@ -286,8 +285,8 @@ function PrintControlIndexPage(): React.ReactElement {
               (contextMenuRow.pageStatus === 'PRESS' && contextMenuRow.pageLayoutUid !== null) ||
               (contextMenuRow.adStatus === 'PRESS' && contextMenuRow.pageLayoutAdUid !== null)
             ) && (
-              <ContextMenuSeparator />
-            )}
+                <ContextMenuSeparator />
+              )}
             {contextMenuRow?.pageStatus === 'PRESS' && contextMenuRow.pageLayoutUid !== null && (
               <ContextMenuItem disabled={actionLoading} onClick={() => { void handleUnpressPage(); }}>
                 지면강판해제

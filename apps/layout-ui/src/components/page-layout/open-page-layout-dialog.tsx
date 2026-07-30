@@ -262,7 +262,7 @@ function OpenPageLayoutDialog({
           </div>
         ) : (
           <ContextMenu>
-            <ContextMenuTrigger className="block">
+            <ContextMenuTrigger className="flex flex-col flex-1 overflow-hidden">
               <DataTable
                 columns={columns}
                 data={filtered}

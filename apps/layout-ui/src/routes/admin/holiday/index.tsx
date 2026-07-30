@@ -159,7 +159,7 @@ function HolidayPage(): React.ReactElement {
   }, [currentYear]);
 
   return (
-    <div className="space-y-4">
+    <div className="space-y-4 flex-1 flex flex-col overflow-hidden">
       <h1 className="text-2xl font-bold">휴간일 관리</h1>
       {error && (
         <div className="rounded-md border border-destructive/50 bg-destructive/10 px-4 py-3 text-sm text-destructive">
@@ -180,7 +180,7 @@ function HolidayPage(): React.ReactElement {
         toolbar={() => (
           <div className="flex items-center gap-2">
             <Select value={mediaUid} onValueChange={handleMediaChange}>
-              <SelectTrigger className="w-[160px]">
+              <SelectTrigger className="w-40">
                 <SelectValue placeholder="전체 매체">
                   {mediaUid ? (medias.find((m) => m.uid === mediaUid)?.name ?? '전체 매체') : '전체 매체'}
                 </SelectValue>
@@ -195,7 +195,7 @@ function HolidayPage(): React.ReactElement {
               </SelectContent>
             </Select>
             <Select value={String(year)} onValueChange={handleYearChange}>
-              <SelectTrigger className="w-[100px]">
+              <SelectTrigger className="w-25">
                 <SelectValue placeholder="연도">{String(year)}</SelectValue>
               </SelectTrigger>
               <SelectContent>
@@ -212,7 +212,7 @@ function HolidayPage(): React.ReactElement {
               onChange={(event) => {
                 setInputValue(event.target.value);
               }}
-              className="max-w-[160px]"
+              className="max-w-40"
             />
             <Button variant="outline" className="ml-auto" onClick={() => setPublicDialogOpen(true)}>
               <Landmark className="mr-1 h-4 w-4" />
