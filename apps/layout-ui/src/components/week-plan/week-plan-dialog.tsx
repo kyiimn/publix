@@ -540,7 +540,7 @@ export function WeekPlanDialog({
                         <ChevronsUpDown className="h-4 w-4" />
                       </PopoverTrigger>
                       <PopoverContent
-                        className="w-[var(--popover-anchor-width)] p-0"
+                        className="w-(--popover-anchor-width) p-0"
                         align="start"
                       >
                         <Command>
