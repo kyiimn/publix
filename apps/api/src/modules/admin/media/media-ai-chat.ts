@@ -64,14 +64,65 @@ const toOpenAiMessages = (systemPrompt: string | null, messages: AiChatMessage[]
   return result;
 };
 
+/**
+ * OpenAI reasoning 모델(o-series)은 temperature 파라미터를 지원하지 않는다.
+ * 모델명으로 o-series 여부를 판별한다.
+ *
+ * 대상: `o1`, `o1-mini`, `o1-preview`, `o3`, `o3-mini`, `o4-mini` 및 날짜 스냅샷(`o3-2025-04-16` 등).
+ *
+ * @param model - OpenAI 모델명
+ * @returns temperature 미지원 모델이면 true
+ *
+ * @example
+ * isOpenAiReasoningModel("o4-mini") // true
+ * isOpenAiReasoningModel("o3-2025-04-16") // true
+ * isOpenAiReasoningModel("gpt-4o") // false
+ */
+const isOpenAiReasoningModel = (model: string): boolean =>
+  /^o\d+/i.test(model) || /^o1-(mini|preview)/i.test(model);
+
+/**
+ * 모델이 지원하지 않는 파라미터를 options에서 제거한다.
+ *
+ * OpenAI reasoning 모델은 temperature를 지원하지 않으므로 제거한다.
+ *
+ * @param options - 원본 AiChatOptions
+ * @param model - 모델명
+ * @returns 필터링된 options (원본이 변경되지 않음)
+ */
+const filterOptionsForModel = (
+  options: AiChatOptions | undefined,
+  model: string,
+): AiChatOptions | undefined => {
+  if (!options) return undefined;
+  if (!isOpenAiReasoningModel(model)) return options;
+  const rest: AiChatOptions = {};
+  if (options.maxTokens !== undefined) rest.maxTokens = options.maxTokens;
+  return Object.keys(rest).length === 0 ? undefined : rest;
+};
+
+/**
+ * 에러가 temperature 미지원으로 인한 400인지 판별한다.
+ * 사전 필터링을 우회하는 알려지지 않은 모델을 위한 안전망.
+ *
+ * @param err - catch 블록의 에러
+ * @returns temperature 미지원 에러면 true
+ */
+const isUnsupportedTemperatureError = (err: unknown): boolean => {
+  if (!(err instanceof Error)) return false;
+  const message = err.message;
+  return /temperature/i.test(message) && /unsupported|does not support|only the default/i.test(message);
+};
+
 const chatWithOpenAi = async (config: ResolvedAiConfig, systemPrompt: string | null, messages: AiChatMessage[], options?: AiChatOptions): Promise<AiChatResponse> => {
   const client = new OpenAI({ apiKey: config.apiKey });
+  const filteredOptions = filterOptionsForModel(options, config.apiModel);
   try {
     const completion = await client.chat.completions.create({
       model: config.apiModel,
       messages: toOpenAiMessages(systemPrompt, messages),
-      ...(options?.temperature !== undefined && { temperature: options.temperature }),
-      ...(options?.maxTokens !== undefined && { max_tokens: options.maxTokens }),
+      ...(filteredOptions?.temperature !== undefined && { temperature: filteredOptions.temperature }),
+      ...(filteredOptions?.maxTokens !== undefined && { max_tokens: filteredOptions.maxTokens }),
     });
     const content = completion.choices[0]?.message?.content ?? "";
     return {
@@ -83,6 +134,10 @@ const chatWithOpenAi = async (config: ResolvedAiConfig, systemPrompt: string | n
       },
     };
   } catch (error) {
+    if (filteredOptions?.temperature !== undefined && isUnsupportedTemperatureError(error)) {
+      logger.warn("OpenAI temperature unsupported (unknown model), retrying without temperature", { model: config.apiModel });
+      return chatWithOpenAi(config, systemPrompt, messages, { ...options, temperature: undefined });
+    }
     logger.error("OpenAI chat error", { error });
     throw new HttpError(502, "OpenAI 호출에 실패했습니다.", "AI_CHAT_FAILED");
   }
@@ -91,6 +146,7 @@ const chatWithOpenAi = async (config: ResolvedAiConfig, systemPrompt: string | n
 const chatWithCustom = async (config: ResolvedAiConfig, systemPrompt: string | null, messages: AiChatMessage[], options?: AiChatOptions): Promise<AiChatResponse> => {
   const baseUrl = (config.apiUrl ?? "").replace(/\/+$/, "");
   const url = baseUrl.endsWith("/chat/completions") ? baseUrl : `${baseUrl}/chat/completions`;
+  const filteredOptions = filterOptionsForModel(options, config.apiModel);
   try {
     const response = await fetch(url, {
       method: "POST",
@@ -101,11 +157,16 @@ const chatWithCustom = async (config: ResolvedAiConfig, systemPrompt: string | n
       body: JSON.stringify({
         model: config.apiModel,
         messages: toOpenAiMessages(systemPrompt, messages),
-        ...(options?.temperature !== undefined && { temperature: options.temperature }),
-        ...(options?.maxTokens !== undefined && { max_tokens: options.maxTokens }),
+        ...(filteredOptions?.temperature !== undefined && { temperature: filteredOptions.temperature }),
+        ...(filteredOptions?.maxTokens !== undefined && { max_tokens: filteredOptions.maxTokens }),
       }),
     });
     if (!response.ok) {
+      const text = await response.text().catch(() => "");
+      if (response.status === 400 && filteredOptions?.temperature !== undefined && isUnsupportedTemperatureError(new Error(text))) {
+        logger.warn("Custom AI temperature unsupported (unknown model), retrying without temperature", { model: config.apiModel, url });
+        return chatWithCustom(config, systemPrompt, messages, { ...options, temperature: undefined });
+      }
       logger.warn("Custom AI chat failed", { url, status: response.status });
       throw new HttpError(502, `AI 호출에 실패했습니다. (HTTP ${String(response.status)})`, "AI_CHAT_FAILED");
     }
