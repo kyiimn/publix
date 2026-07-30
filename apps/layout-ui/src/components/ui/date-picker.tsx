@@ -75,6 +75,7 @@ export function DatePicker({
         <Calendar
           mode="single"
           selected={parsedDate}
+          month={parsedDate}
           onSelect={handleSelect}
           locale={ko}
           captionLayout="label"
