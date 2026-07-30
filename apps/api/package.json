@@ -17,6 +17,8 @@
     "test:coverage": "vitest run --coverage"
   },
   "dependencies": {
+    "@anthropic-ai/sdk": "^0.115.0",
+    "@google/genai": "^2.13.0",
     "@paper-gen/core": "workspace:*",
     "@paper-gen/dto": "workspace:*",
     "@paper-gen/imaging": "workspace:*",
@@ -31,6 +33,7 @@
     "jose": "^6.1.0",
     "lunar-javascript": "^1.7.7",
     "multer": "^2.2.0",
+    "openai": "^7.1.0",
     "pg": "^8.19.0",
     "zod": "^4"
   },
