@@ -97,3 +97,6 @@ export * from "./output-info/output-info.response.js";
 // ── Print Control ────────────────────────────────────────────────────
 export * from "./print-control/print-control.schema.js";
 export * from "./print-control/print-control.response.js";
+
+// ── Editor: AI ──────────────────────────────────────────────────────
+export * from "./editor/ai/fit-text.schema.js";
