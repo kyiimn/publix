@@ -3,6 +3,8 @@
  * @module media/media.response
  */
 
+import type { AIType } from "./media-ai.schema.js";
+
 /** Single media item. */
 export type MediaResponse = {
   uid: string;
@@ -14,6 +16,7 @@ export type MediaResponse = {
   serverJobTime: string | null; // HH:MM
   publishDays: number[]; // 0=일, 1=월, ..., 6=토
   isUse: boolean;
+  aiType: AIType | null; // null = MediaAIInfo 미설정
 };
 
 /** List wrapper for GET / */

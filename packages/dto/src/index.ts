@@ -19,6 +19,10 @@ export * from "./user/user.response.js";
 
 export * from "./media/media.schema.js";
 export * from "./media/media.response.js";
+export * from "./media/media-ai.schema.js";
+export * from "./media/media-ai.response.js";
+export * from "./media/media-ai-models.schema.js";
+export * from "./media/media-ai-chat.schema.js";
 
 export * from "./font-info/font-info.schema.js";
 export * from "./font-info/font-info.response.js";
