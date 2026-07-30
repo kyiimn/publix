@@ -12,13 +12,15 @@ import {
 } from '@/components/ui/alert-dialog';
 import { LayoutDocument, LayoutProvider, genUUID, EditManager } from 'layout-element/react';
 import { LayoutDocumentElement } from 'layout-element';
-import type { LayoutParagraphElement } from 'layout-element';
+import { LayoutParagraphElement } from 'layout-element';
 import type { LayoutImageElement } from 'layout-element';
 import type { DocumentData, InheritStyle } from 'layout-element/react';
 import type { BoxData, BoxRole, BoxBorderStyle, BoxPosition, ParagraphData, TextData, ImageData } from 'layout-element/react';
 import type { InsertMode, EditManagerEvent, LayoutBoxElement, LayoutEditModeInput, EditModeState } from 'layout-element/react';
 import type { TextStyle, ParagraphStyle, ImageObjectFit } from 'layout-element/react';
 import { ColorRegistry, FontLoader, Z_INDEX_MAX_LAYOUT } from 'layout-element';
+import type { RenderCompleteEventDetail } from 'layout-element/react';
+import { createLogger } from '@paper-gen/core';
 import { DocumentSettingDialog } from '@/components/editor/document-setting-dialog';
 import { DEFAULT_COLUMN_SETTING, type ColumnSetting, resolveParagraphFromLayout, resolveParagraphsFromLayouts } from '@/components/editor/column-setting';
 import type { TextStyleSetting, ParagraphStyleSetting } from '@/components/editor/text-style';
@@ -42,6 +44,8 @@ const PADDING = 32;
 const MM_TO_PX = 3.7795275591;
 
 const PROTECTED_ROLES: ReadonlySet<BoxRole> = new Set(['ad', 'header']);
+
+const logger = createLogger('LayoutEditor');
 
 type LayoutEditorRole = 'layout' | 'template' | 'header' | 'ad' | 'viewer';
 
@@ -712,6 +716,62 @@ export function LayoutEditor({
     return () => {
       manager.removeEventListener('insert', handleInsert);
       manager.removeEventListener('insertCancel', handleInsertCancel);
+    };
+  }, []);
+
+  /**
+   * Place Gun으로 paragraph에 텍스트를 삽입하기 직전(`placeGunBefore`)에
+   * 수신받아, 주입 대상 paragraph 요소의 `render-complete` 이벤트를 일회성으로
+   * 구독한다. `render-complete` 발생 시 전달되는 `RenderCompleteEventDetail`
+   * 데이터를 log로 출력한 뒤 리스너를 해제한다.
+   *
+   * `placeGunBefore`는 주입 직전에 디스패치되므로, 이 시점에 paragraph를
+   * 식별하여 리스너를 등록하면 주입으로 인한 재렌더링 완료를 정확히 포착할
+   * 수 있다. `item.contentType === 'text'`인 경우에만 paragraph에 텍스트가
+   * 삽입되므로 image 항목은 건너뛴다.
+   *
+   * @example
+   * // 기사 항목 장전 후 문서 클릭 → paragraph에 주입 → render-complete 로그
+   * manager.loadPlaceGun([{ contentType: 'text', ... }]);
+   * // 문서 클릭 시 콘솔에 "render-complete: { type: 'paragraph', id, placed, overflow, columnCount }" 출력
+   */
+  React.useEffect(() => {
+    const manager = editManager.current;
+    const handlePlaceGunBefore = (event: EditManagerEvent): void => {
+      const detail = event.placeGunBeforeDetail;
+      if (!detail) return;
+      // image 항목은 paragraph가 아닌 image 요소에 주입되므로 건너뛴다.
+      if (detail.item.contentType !== 'text') return;
+
+      const box = detail.box as LayoutBoxElement;
+      // place-gun-controller._findParagraphInBox와 동일한 탐색 로직.
+      // 클릭한 box가 contentType 'paragraph'이면 직접 자식 paragraph를,
+      // 그렇지 않으면 box 하위 전체에서 첫 paragraph를 찾는다.
+      let paragraph: LayoutParagraphElement | null = null;
+      if (box.contentType === 'paragraph') {
+        paragraph =
+          box.items.find(
+            (child): child is LayoutParagraphElement =>
+              child instanceof LayoutParagraphElement,
+          ) ?? null;
+      } else {
+        paragraph = box.querySelector<LayoutParagraphElement>('x-layout-paragraph');
+      }
+      if (!paragraph) return;
+
+      // render-complete는 paragraph 요소 자체의 CustomEvent로,
+      // EditManager 이벤트 시스템과 독립적으로 동작한다. 일회성 리스너로
+      // 발생 즉시 해제하여 누적 등록을 방지한다.
+      const handleRenderComplete = (e: Event): void => {
+        const renderDetail = (e as CustomEvent).detail as RenderCompleteEventDetail;
+        logger.log('render-complete', renderDetail);
+        paragraph!.removeEventListener('render-complete', handleRenderComplete);
+      };
+      paragraph.addEventListener('render-complete', handleRenderComplete);
+    };
+    manager.addEventListener('placeGunBefore', handlePlaceGunBefore);
+    return () => {
+      manager.removeEventListener('placeGunBefore', handlePlaceGunBefore);
     };
   }, []);
 
