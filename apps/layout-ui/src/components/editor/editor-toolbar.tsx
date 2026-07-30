@@ -85,6 +85,14 @@ type EditorToolbarProps = {
   sidebarOpen: boolean;
   /** 사이드바 토글 콜백. */
   onSidebarToggle: () => void;
+  /**
+   * AI 자동 맞춤 모드. `'auto'`면 오버플로우 발생 시 자동 실행,
+   * `'manual'`이면 사용자가 수동으로 실행해야 한다.
+   * `undefined`면 AI 기능이 비활성화되어 토글이 표시되지 않는다.
+   */
+  aiFitMode?: 'auto' | 'manual';
+  /** AI 자동 맞춤 모드 변경 콜백. */
+  onAiFitModeChange?: (mode: 'auto' | 'manual') => void;
 };
 
 /**
@@ -148,34 +156,43 @@ export function EditorToolbar({
   onDocumentSettingOpen,
   sidebarOpen,
   onSidebarToggle,
+  aiFitMode,
+  onAiFitModeChange,
 }: EditorToolbarProps): React.ReactElement {
   return (
     <div className="flex items-center gap-2 border-b bg-card px-3 py-1.5">
-      <Tabs
-        value={positionValue}
-        onValueChange={(value): void => {
-          if (value === null) return;
-          onPositionChange(value as BoxPosition);
-        }}
-        className="flex-row gap-0"
-      >
-        <TabsList className="h-7" aria-label="박스 position 전환">
-          <TabsTrigger
-            value="static"
-            disabled={selectedLayoutCount === 0}
-            className="px-2 text-xs"
-          >
-            정적
-          </TabsTrigger>
-          <TabsTrigger
-            value="absolute"
-            disabled={selectedLayoutCount === 0}
-            className="px-2 text-xs"
-          >
-            절대
-          </TabsTrigger>
-        </TabsList>
-      </Tabs>
+      <Tooltip>
+        <Tabs
+          value={positionValue}
+          onValueChange={(value): void => {
+            if (value === null) return;
+            onPositionChange(value as BoxPosition);
+          }}
+          className="flex-row gap-0"
+        >
+          <TooltipTrigger
+            render={
+              <TabsList className="h-7" aria-label="박스 position 전환">
+                <TabsTrigger
+                  value="static"
+                  disabled={selectedLayoutCount === 0}
+                  className="px-2 text-xs"
+                >
+                  정적
+                </TabsTrigger>
+                <TabsTrigger
+                  value="absolute"
+                  disabled={selectedLayoutCount === 0}
+                  className="px-2 text-xs"
+                >
+                  절대
+                </TabsTrigger>
+              </TabsList>
+            }
+          />
+        </Tabs>
+        <TooltipContent>박스 위치 기준 (정적: 컬럼 그리드 / 절대: mm 좌표)</TooltipContent>
+      </Tooltip>
       <Separator orientation="vertical" />
       <div className="flex items-center" role="group" aria-label="z-index 순서 변경">
         <Tooltip>
@@ -275,9 +292,31 @@ export function EditorToolbar({
         />
         <TooltipContent>요소 삭제</TooltipContent>
       </Tooltip>
-      <Separator orientation="vertical" />
       <div className="flex-1" />
-      <Separator orientation="vertical" />
+      {aiFitMode && onAiFitModeChange && (
+        <>
+          <Tooltip>
+            <Tabs
+              value={aiFitMode}
+              onValueChange={(value): void => {
+                if (value === 'auto' || value === 'manual') onAiFitModeChange(value);
+              }}
+              className="flex-row gap-0"
+            >
+              <TooltipTrigger
+                render={
+                  <TabsList className="h-7" aria-label="AI 자동 맞춤">
+                    <TabsTrigger value="manual" className="px-2 text-xs">수동 맞춤</TabsTrigger>
+                    <TabsTrigger value="auto" className="px-2 text-xs">자동 맞춤</TabsTrigger>
+                  </TabsList>
+                }
+              />
+            </Tabs>
+            <TooltipContent>AI 글자수 맞춤 (수동: 직접 실행 / 자동: 오버플로우 시 자동 압축)</TooltipContent>
+          </Tooltip>
+          <Separator orientation="vertical" />
+        </>
+      )}
       <BoxStylePopover
         boxStyle={boxStyle}
         onBoxStyleChange={onBoxStyleChange}
@@ -286,6 +325,7 @@ export function EditorToolbar({
         boxCount={selectedLayoutCount}
         open={activePopover === 'box-style'}
         selectionKey={selectionKey}
+        tooltip="박스 스타일"
         onOpenChange={(nextOpen): void => {
           onActivePopoverChange(nextOpen ? 'box-style' : null);
         }}
@@ -296,6 +336,7 @@ export function EditorToolbar({
         editableWidth={editableWidth}
         open={activePopover === 'column-setting'}
         selectionKey={selectionKey}
+        tooltip="단 설정"
         onOpenChange={(nextOpen): void => {
           onActivePopoverChange(nextOpen ? 'column-setting' : null);
         }}
@@ -308,6 +349,7 @@ export function EditorToolbar({
         paragraphBoxCount={paragraphBoxCount}
         open={activePopover === 'text-style'}
         selectionKey={selectionKey}
+        tooltip="글자 스타일"
         onOpenChange={(nextOpen): void => {
           onActivePopoverChange(nextOpen ? 'text-style' : null);
         }}
@@ -318,6 +360,7 @@ export function EditorToolbar({
         imageBoxCount={imageBoxCount}
         open={activePopover === 'image-style'}
         selectionKey={selectionKey}
+        tooltip="이미지 스타일"
         onOpenChange={(nextOpen): void => {
           onActivePopoverChange(nextOpen ? 'image-style' : null);
         }}
