@@ -416,15 +416,21 @@ const recomputeSelectionColumnSetting = (
 };
 
 /**
- * 선택된 레이아웃 요소들의 고유 식별자를 기반으로 selectionKey를 생성한다.
+ * 선택된 레이아웃 요소들의 고유 식별자와 z-index를 기반으로 selectionKey를 생성한다.
  * 선택 대상이 바뀌지 않으면 동일한 문자열을 유지하여, Popover의 로컬 상태가
  * 부모의 재렌더링으로 인해 덮어써지지 않도록 한다.
+ * z-index를 포함시켜, 상단 툴바에서 겹침순서를 조정한 경우에도 Popover의
+ * 로컬 typingState(겹침순서 필드)가 동기화되도록 한다.
  * @param layouts - 선택된 레이아웃 요소 배열
  * @returns 선택 대상을 나타내는 안정적 키
+ * @example
+ * buildSelectionKey([boxA]) // 'id-a:5'
+ * // 상단 툴바에서 z-index를 5 → 7로 변경
+ * buildSelectionKey([boxA]) // 'id-a:7' (키가 변경되어 Popover 동기화 트리거)
  */
 const buildSelectionKey = (layouts: readonly LayoutBoxElement[]): string => {
   if (layouts.length === 0) return '';
-  return layouts.map((l) => l.id).sort().join('|');
+  return layouts.map((l) => `${l.id}:${l.zIndex}`).sort().join('|');
 };
 
 /**
@@ -514,6 +520,7 @@ export function LayoutEditor({
   const [toolbarMode, setToolbarMode] = React.useState<ToolbarMode>('select');
   const [ctrlPressed, setCtrlPressed] = React.useState(false);
   const [selectedLayouts, setSelectedLayouts] = React.useState<readonly LayoutBoxElement[]>([]);
+  const selectedLayoutsRef = React.useRef<readonly LayoutBoxElement[]>(selectedLayouts);
   const [deleteConfirmOpen, setDeleteConfirmOpen] = React.useState(false);
 
   /**
@@ -631,6 +638,10 @@ export function LayoutEditor({
     syncDocumentDataFromElement();
     setDeleteConfirmOpen(false);
   }, [syncDocumentDataFromElement]);
+
+  React.useEffect(() => {
+    selectedLayoutsRef.current = selectedLayouts;
+  }, [selectedLayouts]);
 
   React.useEffect(() => {
     const { insertMode, layoutEditMode, textEditMode } = resolveEditState(toolbarMode, ctrlPressed);
@@ -1085,21 +1096,31 @@ export function LayoutEditor({
 
   React.useEffect(() => {
     const manager = editManager.current;
+    const handleBoxPropertyChange = (event: EditManagerEvent): void => {
+      syncDocumentDataFromElement();
+      const prop = event.boxPropertyDetail?.property;
+      if (prop === 'zIndex' || prop === 'role' || prop === 'priority') {
+        const current = selectedLayoutsRef.current;
+        if (current.length > 0) {
+          recomputeSelectionBoxStyle(current);
+        }
+      }
+    };
     manager.addEventListener('textChange', syncDocumentDataFromElement);
     manager.addEventListener('layoutMove', syncDocumentDataFromElement);
     manager.addEventListener('layoutResize', syncDocumentDataFromElement);
     manager.addEventListener('layoutAdd', syncDocumentDataFromElement);
     manager.addEventListener('layoutRemove', syncDocumentDataFromElement);
-    manager.addEventListener('boxPropertyChange', syncDocumentDataFromElement);
+    manager.addEventListener('boxPropertyChange', handleBoxPropertyChange);
     return () => {
       manager.removeEventListener('textChange', syncDocumentDataFromElement);
       manager.removeEventListener('layoutMove', syncDocumentDataFromElement);
       manager.removeEventListener('layoutResize', syncDocumentDataFromElement);
       manager.removeEventListener('layoutAdd', syncDocumentDataFromElement);
       manager.removeEventListener('layoutRemove', syncDocumentDataFromElement);
-      manager.removeEventListener('boxPropertyChange', syncDocumentDataFromElement);
+      manager.removeEventListener('boxPropertyChange', handleBoxPropertyChange);
     };
-  }, [syncDocumentDataFromElement]);
+  }, [syncDocumentDataFromElement, recomputeSelectionBoxStyle]);
 
   React.useEffect(() => {
     const colorRegistry = ColorRegistry.getInstance();
@@ -1320,8 +1341,17 @@ export function LayoutEditor({
    * 단순 ±1이 아니라 실제 형제 박스의 z-index 값을 기준으로 순서를 결정한다.
    * 레이아웃 z-index는 0 ~ Z_INDEX_MAX_LAYOUT(90000) 범위로 클램핑한다.
    *
+   * ⚠️ 비교 대상 제외 규칙 (RULES.md#z-index 참조) — 이 필터를 제거하지 마세요:
+   * - `lock === true`인 요소 제외 — 잠긴 박스는 순서 계산에 참여하지 않는다.
+   * - `zIndex >= Z_INDEX_MAX_LAYOUT`(90000)인 요소 제외 — 예약 영역(role 고정 z-index 91000/91001, UI 핸들 등)이다.
+   * 제거하면 잠긴 요소의 순서가 바뀌거나 z-index가 90000을 초과하는 버그가 발생한다.
+   *
    * @param order - z-index 변경 방향
+   * @returns {void}
    * @throws {never} selectedLayouts가 비어있거나 documentData가 없으면 조기 반환
+   * @example
+   * // lock된 박스(z=5)와 예약 z-index 박스(z=91000)가 있고, 선택 박스 z=3일 때
+   * handleZIndexOrderChange('bring-to-front'); // 비교 대상에서 lock/예약 제외 → 선택 박스만 남아 z 유지
    */
   const handleZIndexOrderChange = React.useCallback(
     (order: ZIndexOrder): void => {
@@ -1329,7 +1359,9 @@ export function LayoutEditor({
       const children = Array.isArray(documentData.children) ? documentData.children : [];
       if (children.length === 0) return;
 
+      // ⚠️ RULES.md#z-index — lock 및 예약 영역(zIndex >= 90000) 제외. 이 필터를 제거하지 마세요.
       const siblingZIndices = children
+        .filter((c) => !c.lock && (c.zIndex ?? 0) < Z_INDEX_MAX_LAYOUT)
         .map((c) => c.zIndex ?? 0)
         .filter((z, i, arr) => arr.indexOf(z) === i)
         .sort((a, b) => a - b);
