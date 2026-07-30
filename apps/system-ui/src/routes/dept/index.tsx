@@ -157,7 +157,7 @@ function DeptPage(): React.ReactElement {
   const noCompanySelected = !companyUid;
 
   return (
-    <div className="space-y-4">
+    <div className="space-y-4 flex-1 flex flex-col overflow-hidden">
       <h1 className="text-2xl font-bold">부서 관리</h1>
       {noCompanySelected && companiesLoaded && (
         <div className="rounded-md border border-destructive/50 bg-destructive/10 px-4 py-3 text-sm text-destructive">
@@ -181,7 +181,7 @@ function DeptPage(): React.ReactElement {
         onPageIndexChange={handlePageIndexChange}
         pageSize={limit}
         onPageSizeChange={handlePageSizeChange}
-        onRowDoubleClick={noCompanySelected ? () => {} : (dept) => { setEditDept(dept); setDialogOpen(true); }}
+        onRowDoubleClick={noCompanySelected ? () => { } : (dept) => { setEditDept(dept); setDialogOpen(true); }}
         toolbar={() => (
           <div className="flex items-center gap-2">
             <Select value={companyUid} onValueChange={handleCompanyChange}>

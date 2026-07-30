@@ -110,10 +110,10 @@ export function AppShell({ children }: AppShellProps): React.ReactElement {
         </SidebarContent>
         <SidebarRail />
       </Sidebar>
-      <SidebarInset>
-        <main className="flex-1 overflow-auto p-4">
+      <SidebarInset className="overflow-hidden">
+        <div className="flex h-full flex-col overflow-hidden p-4">
           {children}
-        </main>
+        </div>
       </SidebarInset>
     </>
   );

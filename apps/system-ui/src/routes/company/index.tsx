@@ -113,7 +113,7 @@ function CompanyPage(): React.ReactElement {
   }, [search, limit, navigate]);
 
   return (
-    <div className="space-y-4">
+    <div className="space-y-4 flex-1 flex flex-col overflow-hidden">
       <h1 className="text-2xl font-bold">업체 관리</h1>
       {error && (
         <div className="rounded-md border border-destructive/50 bg-destructive/10 px-4 py-3 text-sm text-destructive">
@@ -121,19 +121,19 @@ function CompanyPage(): React.ReactElement {
         </div>
       )}
       <DataTable
-         columns={columns}
-         data={data.items}
-         serverSide
-         total={data.total}
-         pageCount={pageCount}
-         sorting={sorting}
-         onSortingChange={setSorting}
-         pageIndex={page - 1}
-         onPageIndexChange={handlePageIndexChange}
-         pageSize={limit}
-         onPageSizeChange={handlePageSizeChange}
-         onRowDoubleClick={(company) => { setEditCompany(company); setDialogOpen(true); }}
-         toolbar={() => (
+        columns={columns}
+        data={data.items}
+        serverSide
+        total={data.total}
+        pageCount={pageCount}
+        sorting={sorting}
+        onSortingChange={setSorting}
+        pageIndex={page - 1}
+        onPageIndexChange={handlePageIndexChange}
+        pageSize={limit}
+        onPageSizeChange={handlePageSizeChange}
+        onRowDoubleClick={(company) => { setEditCompany(company); setDialogOpen(true); }}
+        toolbar={() => (
           <div className="flex items-center gap-2">
             <Input
               placeholder="업체명으로 검색..."
