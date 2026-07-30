@@ -88,6 +88,7 @@ Load only the relevant section anchor:
 | Using the logger     | `RULES.md#logger`                        |
 | DTO / API types      | `RULES.md#dto`                           |
 | Implementing API     | `RULES.md#contract-compliance`           |
+| z-index 변경/검증    | `RULES.md#z-index`                       |
 | API structure/layers | package `ARCHITECTURE.md`                |
 | Frontend structure   | package `ARCHITECTURE.md`                |
 | CLI structure        | package `ARCHITECTURE.md`                |

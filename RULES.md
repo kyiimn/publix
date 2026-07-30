@@ -397,14 +397,35 @@ export const Z_INDEX_TEXTAREA = 9999;        // 텍스트 편집 textarea (IME)
 - **직접 입력**: 사용자가 `90000` 초과 값을 입력하면 검증 에러를 표시하고 반영하지 않는다.
 - **음수**: z-index에 음수를 허용하지 않는다. 최솟값은 `0`이다.
 
+### 순서 변경 시 비교 대상 제외 규칙 (필수)
+
+`handleZIndexOrderChange`(`apps/layout-ui/src/components/editor/layout-editor.tsx`)에서
+형제 박스의 z-index 분포를 기준으로 새 z-index를 계산할 때, **다음 요소는 비교 대상에서 반드시 제외**해야 한다:
+
+1. **`lock === true`인 요소** — 편집 잠금된 박스는 z-index 순서 계산에 참여하지 않는다.
+2. **`zIndex >= Z_INDEX_MAX_LAYOUT`(90000)인 요소** — 예약 영역(role 고정 z-index `91000`/`91001`, UI 핸들 `99997`~`99999` 등)에 속한 박스는 비교 대상에서 제외한다.
+
+```typescript
+// 올바른 예 — lock과 예약 영역을 모두 제외
+const siblingZIndices = children
+  .filter((c) => !c.lock && (c.zIndex ?? 0) < Z_INDEX_MAX_LAYOUT)
+  .map((c) => c.zIndex ?? 0)
+  .filter((z, i, arr) => arr.indexOf(z) === i)
+  .sort((a, b) => a - b);
+```
+
+이 제약을 제거하면 잠긴 박스나 광고/면머리 박스의 z-index가 일반 박스 순서 변경의 기준이 되어, 의도치 않게 z-index가 90000을 초과하거나 잠긴 요소의 순서가 바뀌는 버그가 발생한다.
+
 ### Do / Don't
 
 - **Do** 레이아웃 요소의 z-index를 `0` ~ `90000` 범위 내에서 설정할 것
 - **Do** `Z_INDEX_MAX_LAYOUT` 상수를 직접 참조하여 검증할 것 (매직 넘버 `90000` 사용 금지)
 - **Do** UI 입력에서 z-index 값을 클램핑하여 범위 밖 값이 데이터에 저장되지 않도록 할 것
+- **Do** z-index 순서 변경 시 `lock === true` 및 `zIndex >= Z_INDEX_MAX_LAYOUT`인 형제 요소를 비교 대상에서 제외할 것
 - **Don't** `90001` 이상의 z-index 값을 레이아웃 데이터에 저장하지 말 것 (예약 범위)
 - **Don't** z-index에 음수 값을 할당하지 말 것
 - **Don't** CSS `z-index` 속성에서 예약 범위 값을 수동 하드코딩하지 말 것 (상수를 사용할 것)
+- **Don't** z-index 순서 변경 루틴에서 lock/예약 영역 제외 필터를 제거하지 말 것 — 의도치 않은 z-index 초과 및 잠긴 요소 순서 변경 버그의 원인이 됨
 
 ---
 
