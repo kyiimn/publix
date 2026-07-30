@@ -146,6 +146,20 @@ export function HolidayPublicDialog({
     });
   }, []);
 
+  const allHolidayNames = React.useMemo(() => publicHolidays.map((h) => h.name), [publicHolidays]);
+  const allChecked = allHolidayNames.length > 0 && allHolidayNames.every((name) => form.holidays.includes(name));
+
+  const toggleAll = React.useCallback(() => {
+    setForm((prev) => ({
+      ...prev,
+      holidays: allChecked ? [] : [...allHolidayNames].sort(),
+    }));
+    setFieldErrors((prev) => {
+      const { holidays: _holidays, ...rest } = prev;
+      return rest;
+    });
+  }, [allChecked, allHolidayNames]);
+
   const handleSubmit = React.useCallback(
     async (e: React.FormEvent) => {
       e.preventDefault();
@@ -250,7 +264,13 @@ export function HolidayPublicDialog({
               <table className="w-full text-sm">
                 <thead className="sticky top-0 z-10 bg-background">
                   <tr className="border-b border-input">
-                    <th className="w-10 bg-background px-2 py-1.5 text-left"></th>
+                    <th className="w-10 bg-background px-2 py-1.5 text-left">
+                      <Checkbox
+                        aria-label="공휴일 전체 선택"
+                        checked={allChecked}
+                        onCheckedChange={toggleAll}
+                      />
+                    </th>
                     <th className="bg-background px-2 py-1.5 text-left font-medium">공휴일</th>
                     <th className="bg-background px-2 py-1.5 text-right font-medium">날짜</th>
                     <th className="w-10 bg-background px-2 py-1.5 text-center font-medium">요일</th>
