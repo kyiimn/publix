@@ -4,14 +4,23 @@ import type { OnChangeFn, SortingState } from '@tanstack/react-table';
 import { z } from 'zod';
 import { columns } from '@/components/media/columns';
 import { MediaDialog, type MediaFormData } from '@/components/media/media-dialog';
-import type { MediaResponse, MediaListResponse } from '@paper-gen/dto';
-import { fetchApi, ApiError, buildQueryString } from '@/lib/api';
+import { MediaAiDialog } from '@/components/media/media-ai-dialog';
+import { upsertMediaAiSchema } from '@paper-gen/dto';
+import type { AiModelsResponse, MediaAiResponse, MediaResponse, MediaListResponse } from '@paper-gen/dto';
+import { fetchApi, ApiError, buildQueryString, getErrorMessage } from '@/lib/api';
 import { DataTable } from '@/components/data-table/data-table';
 import { Input } from '@/components/ui/input';
 import { useDebouncedSearch } from '@/hooks/use-debounced-search';
 import { Button } from '@/components/ui/button';
 import { Plus } from 'lucide-react';
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
+import {
+  ContextMenu,
+  ContextMenuContent,
+  ContextMenuItem,
+  ContextMenuSeparator,
+  ContextMenuTrigger,
+} from '@/components/ui/context-menu';
 import { useSaveRouteSearch } from '@/contexts/route-search-memory-context';
 import { useWorkspace } from '@/contexts/workspace-context';
 
@@ -46,6 +55,9 @@ function MediaPage(): React.ReactElement {
   const [sorting, setSorting] = React.useState<SortingState>([{ id: 'mediaId', desc: false }]);
   const [dialogOpen, setDialogOpen] = React.useState(false);
   const [editMedia, setEditMedia] = React.useState<MediaResponse | undefined>(undefined);
+  const [aiDialogOpen, setAiDialogOpen] = React.useState(false);
+  const [aiMedia, setAiMedia] = React.useState<MediaResponse | undefined>(undefined);
+  const [contextMenuRow, setContextMenuRow] = React.useState<MediaResponse | null>(null);
 
   const { inputValue, setInputValue } = useDebouncedSearch({
     value: search,
@@ -114,6 +126,29 @@ function MediaPage(): React.ReactElement {
     });
   }, [search, limit, navigate]);
 
+  const handleContextEdit = React.useCallback((row: MediaResponse): void => {
+    setEditMedia(row);
+    setDialogOpen(true);
+  }, []);
+
+  const handleContextAiSettings = React.useCallback((row: MediaResponse): void => {
+    setAiMedia(row);
+    setAiDialogOpen(true);
+  }, []);
+
+  const handleContextDelete = React.useCallback(async (row: MediaResponse): Promise<void> => {
+    try {
+      await fetchApi(`/admin/media/${row.uid}`, { method: 'DELETE' });
+      await Promise.all([refreshData(), refreshMedias()]);
+    } catch (err) {
+      setError(getErrorMessage(err, '매체 삭제에 실패했습니다.'));
+    }
+  }, [refreshData, refreshMedias]);
+
+  const handleRowContextMenu = React.useCallback((row: MediaResponse): void => {
+    setContextMenuRow(row);
+  }, []);
+
   return (
     <div className="space-y-4">
       <h1 className="text-2xl font-bold">매체 관리</h1>
@@ -122,43 +157,60 @@ function MediaPage(): React.ReactElement {
           {error}
         </div>
       )}
-      <DataTable
-        columns={columns}
-        data={data.items}
-        serverSide
-        total={data.total}
-        pageCount={pageCount}
-        sorting={sorting}
-        onSortingChange={setSorting}
-        pageIndex={page - 1}
-        onPageIndexChange={handlePageIndexChange}
-        pageSize={limit}
-        onPageSizeChange={handlePageSizeChange}
-        onRowDoubleClick={(media) => { setEditMedia(media); setDialogOpen(true); }}
-        toolbar={() => (
-          <div className="flex items-center gap-2">
-            <Input
-              placeholder="매체명으로 검색..."
-              value={inputValue}
-              onChange={(event) => {
-                setInputValue(event.target.value);
-              }}
-              className="max-w-[160px]"
-            />
-            <Tabs value={isUse} onValueChange={(value) => handleIsUseChange(value as IsUseFilter)}>
-              <TabsList>
-                <TabsTrigger value="all">전체</TabsTrigger>
-                <TabsTrigger value="active">활성</TabsTrigger>
-                <TabsTrigger value="inactive">비활성</TabsTrigger>
-              </TabsList>
-            </Tabs>
-            <Button className="ml-auto" onClick={() => { setEditMedia(undefined); setDialogOpen(true); }}>
-              <Plus />
-              매체 추가
-            </Button>
-          </div>
-        )}
-      />
+      <ContextMenu>
+        <ContextMenuTrigger className="block">
+          <DataTable
+            columns={columns}
+            data={data.items}
+            serverSide
+            total={data.total}
+            pageCount={pageCount}
+            sorting={sorting}
+            onSortingChange={setSorting}
+            pageIndex={page - 1}
+            onPageIndexChange={handlePageIndexChange}
+            pageSize={limit}
+            onPageSizeChange={handlePageSizeChange}
+            onRowDoubleClick={(media) => { setEditMedia(media); setDialogOpen(true); }}
+            onRowContextMenu={handleRowContextMenu}
+            toolbar={() => (
+              <div className="flex items-center gap-2">
+                <Input
+                  placeholder="매체명으로 검색..."
+                  value={inputValue}
+                  onChange={(event) => {
+                    setInputValue(event.target.value);
+                  }}
+                  className="max-w-[160px]"
+                />
+                <Tabs value={isUse} onValueChange={(value) => handleIsUseChange(value as IsUseFilter)}>
+                  <TabsList>
+                    <TabsTrigger value="all">전체</TabsTrigger>
+                    <TabsTrigger value="active">활성</TabsTrigger>
+                    <TabsTrigger value="inactive">비활성</TabsTrigger>
+                  </TabsList>
+                </Tabs>
+                <Button className="ml-auto" onClick={() => { setEditMedia(undefined); setDialogOpen(true); }}>
+                  <Plus />
+                  매체 추가
+                </Button>
+              </div>
+            )}
+          />
+        </ContextMenuTrigger>
+        <ContextMenuContent>
+          <ContextMenuItem onClick={() => { if (contextMenuRow) handleContextEdit(contextMenuRow); }}>
+            편집
+          </ContextMenuItem>
+          <ContextMenuItem onClick={() => { if (contextMenuRow) handleContextAiSettings(contextMenuRow); }}>
+            AI 설정
+          </ContextMenuItem>
+          <ContextMenuSeparator />
+          <ContextMenuItem variant="destructive" onClick={() => { if (contextMenuRow) { void handleContextDelete(contextMenuRow); } }}>
+            삭제
+          </ContextMenuItem>
+        </ContextMenuContent>
+      </ContextMenu>
       <MediaDialog
         open={dialogOpen}
         onOpenChange={setDialogOpen}
@@ -190,6 +242,44 @@ function MediaPage(): React.ReactElement {
         }}
         onDelete={async (mediaUid: string) => {
           await fetchApi(`/admin/media/${mediaUid}`, { method: 'DELETE' });
+        }}
+      />
+      <MediaAiDialog
+        open={aiDialogOpen}
+        onOpenChange={setAiDialogOpen}
+        media={aiMedia}
+        onLoadData={async (mediaUid: string) => {
+          const result = await fetchApi<MediaAiResponse>(`/admin/media/${mediaUid}/ai`);
+          if (!result) throw new Error('AI 설정을 불러올 수 없습니다.');
+          return result;
+        }}
+        onSubmit={async (data, mediaUid: string) => {
+          const payload = upsertMediaAiSchema.parse({
+            type: data.type,
+            apiKey: data.type === 'NONE' ? null : data.apiKey ?? null,
+            apiUrl: data.type === 'NONE' ? null : data.apiUrl ?? null,
+            apiModel: data.type === 'NONE' ? null : data.apiModel ?? null,
+            isUse: data.isUse,
+          });
+          try {
+            await fetchApi<MediaAiResponse>(`/admin/media/${mediaUid}/ai`, {
+              method: 'PUT',
+              body: JSON.stringify(payload),
+            });
+            await Promise.all([refreshData(), refreshMedias()]);
+          } catch (err) {
+            if (err instanceof ApiError && err.status === 422 && Object.keys(err.fieldErrors).length > 0) {
+              const message = Object.values(err.fieldErrors).flat().join(', ') || '입력값을 확인해주세요.';
+              throw new Error(message);
+            }
+            throw new Error(err instanceof ApiError ? `AI 설정 저장에 실패했습니다. (HTTP ${err.status})` : 'AI 설정 저장에 실패했습니다.');
+          }
+        }}
+        onLoadModels={async (mediaUid: string, query: { type: string; apiKey: string; apiUrl?: string }) => {
+          const qs = buildQueryString({ type: query.type, apiKey: query.apiKey, ...(query.apiUrl && { apiUrl: query.apiUrl }) });
+          const result = await fetchApi<AiModelsResponse>(`/admin/media/${mediaUid}/ai/models${qs}`);
+          if (!result) throw new Error('모델 목록을 불러올 수 없습니다.');
+          return result;
         }}
       />
     </div>
