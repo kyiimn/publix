@@ -18,11 +18,9 @@ import {
   useReactTable,
 } from '@tanstack/react-table';
 import {
-  Table,
   TableBody,
   TableCell,
   TableHead,
-  TableHeader,
   TableRow,
 } from '@/components/ui/table';
 import { Checkbox } from '@/components/ui/checkbox';
@@ -61,8 +59,7 @@ interface DataTableProps<TData, TValue> {
   rowClassName?: (row: TData) => string | undefined;
   /** Hide the pagination footer (useful for compact/sidebar lists). Defaults to false. */
   hidePagination?: boolean;
-  /** Fixed tbody height (CSS value). When set, only the body scrolls while the header stays sticky. */
-  bodyHeight?: string;
+  className?: string;
   /**
    * Enable row selection (checkbox column). When true, a leading checkbox column
    * is prepended to `columns`: a header checkbox toggles all rows on the current
@@ -159,6 +156,7 @@ function buildSelectionColumn<TData>(): ColumnDef<TData, unknown> {
         onCheckedChange={(): void => {
           row.toggleSelected(!row.getIsSelected());
         }}
+        onClick={(e: React.MouseEvent): void => { e.stopPropagation(); }}
       />
     ),
   };
@@ -182,7 +180,7 @@ export function DataTable<TData, TValue>({
   onRowContextMenu,
   rowClassName,
   hidePagination = false,
-  bodyHeight,
+  className,
   enableRowSelection = false,
   rowSelection: controlledRowSelection,
   onRowSelectionChange,
@@ -284,7 +282,7 @@ export function DataTable<TData, TValue>({
         onPaginationChange,
       }
       : {
-        getPaginationRowModel: getPaginationRowModel(),
+        getPaginationRowModel: hidePagination ? undefined : getPaginationRowModel(),
         getSortedRowModel: getSortedRowModel(),
         state: {
           sorting,
@@ -306,59 +304,64 @@ export function DataTable<TData, TValue>({
   }, [enableRowSelection, table, onSelectionChange, rowSelection]);
 
   return (
-    <div className={cn('space-y-4', bodyHeight && 'flex h-full flex-col')}>
+    <div className={cn("flex flex-col space-y-4 flex-1 overflow-hidden", className)}>
       {toolbar?.(table)}
-      <div
-        className={cn('overflow-hidden rounded-md border', bodyHeight && 'flex-1 min-h-0 overflow-y-auto')}
-        style={bodyHeight ? { maxHeight: bodyHeight } : undefined}
-        onContextMenu={onRowContextMenu ? (e) => { e.preventDefault(); } : undefined}
-      >
-        <Table>
-          <TableHeader className={cn('bg-gray-100', bodyHeight && 'sticky top-0 z-10')}>
-            {table.getHeaderGroups().map((headerGroup) => (
-              <TableRow key={headerGroup.id}>
-                {headerGroup.headers.map((header, index) => (
-                  <TableHead key={header.id} className={cn(index === 0 ? 'pl-4' : undefined, 'h-8', (header.column.columnDef.meta as { className?: string } | undefined)?.className)}>
-                    {header.isPlaceholder
-                      ? null
-                      : flexRender(
-                        header.column.columnDef.header,
-                        header.getContext(),
-                      )}
-                  </TableHead>
-                ))}
-              </TableRow>
-            ))}
-          </TableHeader>
-          <TableBody>
-            {table.getRowModel().rows?.length ? (
-              table.getRowModel().rows.map((row) => (
-                <TableRow
-                  key={row.id}
-                  data-state={row.getIsSelected() && 'selected'}
-                  className={cn((onRowDoubleClick || onRowClick) ? 'cursor-pointer' : undefined, rowClassName?.(row.original))}
-                  onClick={onRowClick ? () => onRowClick(row.original) : undefined}
-                  onDoubleClick={onRowDoubleClick ? () => onRowDoubleClick(row.original) : undefined}
-                  onContextMenu={onRowContextMenu ? (e) => onRowContextMenu(row.original, e) : undefined}
-                >
-                  {row.getVisibleCells().map((cell, index) => (
-                    <TableCell key={cell.id} className={cn(index === 0 ? 'pl-4' : undefined, (cell.column.columnDef.meta as { className?: string } | undefined)?.className)}>
-                      {flexRender(cell.column.columnDef.cell, cell.getContext())}
-                    </TableCell>
+      <div className="rounded-md border flex flex-col overflow-hidden flex-1">
+        <div
+          className='overflow-y-auto overflow-x-auto flex-1'
+          onContextMenu={onRowContextMenu ? (e) => { e.preventDefault(); } : undefined}
+        >
+          <table className="w-full caption-bottom text-sm">
+            <thead className="sticky top-0 z-10 bg-gray-100 [&_tr]:border-b">
+              {table.getHeaderGroups().map((headerGroup) => (
+                <TableRow key={headerGroup.id}>
+                  {headerGroup.headers.map((header, index) => (
+                    <TableHead key={header.id} className={cn(index === 0 ? 'pl-4' : undefined, 'h-8', (header.column.columnDef.meta as { className?: string } | undefined)?.className)}>
+                      {header.isPlaceholder
+                        ? null
+                        : flexRender(
+                          header.column.columnDef.header,
+                          header.getContext(),
+                        )}
+                    </TableHead>
                   ))}
                 </TableRow>
-              ))
-            ) : (
-              <TableRow>
-                <TableCell colSpan={effectiveColumns.length} className="h-24 text-center">
-                  결과가 없습니다.
-                </TableCell>
-              </TableRow>
-            )}
-          </TableBody>
-        </Table>
-      </div>
-      {!hidePagination && (
+              ))}
+            </thead>
+            <TableBody>
+              {table.getRowModel().rows?.length ? (
+                table.getRowModel().rows.map((row) => (
+                  <TableRow
+                    key={row.id}
+                    data-state={row.getIsSelected() && 'selected'}
+                    className={cn("border-b!", (onRowDoubleClick || onRowClick || enableRowSelection) ? 'cursor-pointer' : undefined, rowClassName?.(row.original))}
+                    onClick={() => {
+                      if (enableRowSelection) {
+                        row.toggleSelected(!row.getIsSelected());
+                      }
+                      onRowClick?.(row.original);
+                    }}
+                    onDoubleClick={onRowDoubleClick ? () => onRowDoubleClick(row.original) : undefined}
+                    onContextMenu={onRowContextMenu ? (e) => onRowContextMenu(row.original, e) : undefined}
+                  >
+                    {row.getVisibleCells().map((cell, index) => (
+                      <TableCell key={cell.id} className={cn(index === 0 ? 'pl-4' : undefined, (cell.column.columnDef.meta as { className?: string } | undefined)?.className)}>
+                        {flexRender(cell.column.columnDef.cell, cell.getContext())}
+                      </TableCell>
+                    ))}
+                  </TableRow>
+                ))
+              ) : (
+                <TableRow className="hover:bg-transparent!">
+                  <TableCell colSpan={effectiveColumns.length} className="h-24 text-center">
+                    결과가 없습니다.
+                  </TableCell>
+                </TableRow>
+              )}
+            </TableBody>
+          </table>
+        </div>
+      </div>      {!hidePagination && (
         <DataTablePagination
           table={table}
           serverSide={serverSide}
