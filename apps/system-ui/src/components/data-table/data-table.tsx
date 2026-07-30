@@ -31,26 +31,17 @@ interface DataTableProps<TData, TValue> {
   columns: ColumnDef<TData, TValue>[];
   data: TData[];
   toolbar?: (table: TableType<TData>) => React.ReactNode;
-  /** Enable server-side pagination/sorting/filtering mode. */
   serverSide?: boolean;
-  /** Total row count from server (required when serverSide). */
   total?: number;
-  /** Total page count from server (required when serverSide). */
   pageCount?: number;
-  /** Controlled sorting state (required when serverSide). */
   sorting?: SortingState;
-  /** Callback when sorting changes (required when serverSide). */
   onSortingChange?: OnChangeFn<SortingState>;
-  /** Controlled page index (0-based, required when serverSide). */
   pageIndex?: number;
-  /** Callback when page index changes (required when serverSide). */
   onPageIndexChange?: OnChangeFn<number>;
-  /** Controlled page size (required when serverSide). */
   pageSize?: number;
-  /** Callback when page size changes (required when serverSide). */
   onPageSizeChange?: OnChangeFn<number>;
-  /** Callback when a row is double-clicked. */
   onRowDoubleClick?: (row: TData) => void;
+  onRowContextMenu?: (row: TData, event: React.MouseEvent) => void;
 }
 
 export function DataTable<TData, TValue>({
@@ -67,6 +58,7 @@ export function DataTable<TData, TValue>({
   pageSize: controlledPageSize,
   onPageSizeChange,
   onRowDoubleClick,
+  onRowContextMenu,
 }: DataTableProps<TData, TValue>): React.ReactElement {
   const [internalSorting, setInternalSorting] = React.useState<SortingState>([]);
   const [columnFilters, setColumnFilters] = React.useState<ColumnFiltersState>([]);
@@ -181,6 +173,7 @@ export function DataTable<TData, TValue>({
                   data-state={row.getIsSelected() && 'selected'}
                   className={onRowDoubleClick ? 'cursor-pointer' : undefined}
                   onDoubleClick={onRowDoubleClick ? () => onRowDoubleClick(row.original) : undefined}
+                  onContextMenu={onRowContextMenu ? (event) => onRowContextMenu(row.original, event) : undefined}
                 >
                   {row.getVisibleCells().map((cell, index) => (
                     <TableCell key={cell.id} className={index === 0 ? 'pl-4' : undefined}>

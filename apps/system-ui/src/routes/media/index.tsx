@@ -5,8 +5,10 @@ import { z } from 'zod';
 import { columns } from '@/components/media/columns';
 import { MediaDialog } from '@/components/media/media-dialog';
 import type { MediaFormData } from '@/components/media/media-dialog';
-import type { MediaResponse, MediaListResponse, CompanyResponse, CompanyListResponse } from '@paper-gen/dto';
-import { fetchApi, ApiError, buildQueryString } from '@/lib/api';
+import { MediaAiDialog } from '@/components/media/media-ai-dialog';
+import { upsertMediaAiSchema } from '@paper-gen/dto';
+import type { AiModelsResponse, MediaAiResponse, MediaResponse, MediaListResponse, CompanyResponse, CompanyListResponse } from '@paper-gen/dto';
+import { fetchApi, ApiError, buildQueryString, getErrorMessage } from '@/lib/api';
 import { DataTable } from '@/components/data-table/data-table';
 import { Input } from '@/components/ui/input';
 import { useDebouncedSearch } from '@/hooks/use-debounced-search';
@@ -20,6 +22,13 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select';
+import {
+  ContextMenu,
+  ContextMenuContent,
+  ContextMenuItem,
+  ContextMenuSeparator,
+  ContextMenuTrigger,
+} from '@/components/ui/context-menu';
 import { useSaveRouteSearch } from '@/contexts/route-search-memory-context';
 
 type IsUseFilter = 'all' | 'active' | 'inactive';
@@ -55,6 +64,9 @@ function MediaPage(): React.ReactElement {
   const [sorting, setSorting] = React.useState<SortingState>([{ id: 'mediaId', desc: false }]);
   const [dialogOpen, setDialogOpen] = React.useState(false);
   const [editMedia, setEditMedia] = React.useState<MediaResponse | undefined>(undefined);
+  const [aiDialogOpen, setAiDialogOpen] = React.useState(false);
+  const [aiMedia, setAiMedia] = React.useState<MediaResponse | undefined>(undefined);
+  const [contextMenuRow, setContextMenuRow] = React.useState<MediaResponse | null>(null);
 
   // Fetch companies for selector
   React.useEffect(() => {
@@ -154,6 +166,30 @@ function MediaPage(): React.ReactElement {
     });
   }, [limit, navigate]);
 
+  const handleContextEdit = React.useCallback((row: MediaResponse): void => {
+    setEditMedia(row);
+    setDialogOpen(true);
+  }, []);
+
+  const handleContextAiSettings = React.useCallback((row: MediaResponse): void => {
+    setAiMedia(row);
+    setAiDialogOpen(true);
+  }, []);
+
+  const handleContextDelete = React.useCallback(async (row: MediaResponse): Promise<void> => {
+    if (!companyUid) return;
+    try {
+      await fetchApi(`/system/company/${companyUid}/media/${row.uid}`, { method: 'DELETE' });
+      await refreshData();
+    } catch (err) {
+      setError(getErrorMessage(err, '매체 삭제에 실패했습니다.'));
+    }
+  }, [companyUid, refreshData]);
+
+  const handleRowContextMenu = React.useCallback((row: MediaResponse): void => {
+    setContextMenuRow(row);
+  }, []);
+
   const noCompanySelected = !companyUid;
 
   return (
@@ -169,58 +205,128 @@ function MediaPage(): React.ReactElement {
           {error}
         </div>
       )}
-      <DataTable
-        columns={columns}
-        data={noCompanySelected ? [] : data.items}
-        serverSide
-        total={noCompanySelected ? 0 : data.total}
-        pageCount={noCompanySelected ? 0 : pageCount}
-        sorting={sorting}
-        onSortingChange={setSorting}
-        pageIndex={page - 1}
-        onPageIndexChange={handlePageIndexChange}
-        pageSize={limit}
-        onPageSizeChange={handlePageSizeChange}
-        onRowDoubleClick={noCompanySelected ? () => {} : (media) => { setEditMedia(media); setDialogOpen(true); }}
-        toolbar={() => (
-          <div className="flex items-center gap-2">
-            <Select value={companyUid} onValueChange={handleCompanyChange}>
-              <SelectTrigger className="w-[160px]">
-                <SelectValue placeholder="업체를 선택하세요">
-                  {companies.find((c) => c.uid === companyUid)?.name ?? '업체를 선택하세요'}
-                </SelectValue>
-              </SelectTrigger>
-              <SelectContent>
-                {companies.map((company) => (
-                  <SelectItem key={company.uid} value={company.uid}>
-                    {company.name}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-            <Input
-              placeholder="매체명으로 검색..."
-              value={inputValue}
-              onChange={(event) => {
-                setInputValue(event.target.value);
-              }}
-              className="max-w-[160px]"
-              disabled={noCompanySelected}
+      {noCompanySelected ? (
+        <DataTable
+          columns={columns}
+          data={[]}
+          serverSide
+          total={0}
+          pageCount={0}
+          sorting={sorting}
+          onSortingChange={setSorting}
+          pageIndex={page - 1}
+          onPageIndexChange={handlePageIndexChange}
+          pageSize={limit}
+          onPageSizeChange={handlePageSizeChange}
+          toolbar={() => (
+            <div className="flex items-center gap-2">
+              <Select value={companyUid} onValueChange={handleCompanyChange}>
+                <SelectTrigger className="w-[160px]">
+                  <SelectValue placeholder="업체를 선택하세요">
+                    {companies.find((c) => c.uid === companyUid)?.name ?? '업체를 선택하세요'}
+                  </SelectValue>
+                </SelectTrigger>
+                <SelectContent>
+                  {companies.map((company) => (
+                    <SelectItem key={company.uid} value={company.uid}>
+                      {company.name}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+              <Input
+                placeholder="매체명으로 검색..."
+                value={inputValue}
+                onChange={(event) => {
+                  setInputValue(event.target.value);
+                }}
+                className="max-w-[160px]"
+                disabled
+              />
+              <Tabs value={isUse} onValueChange={(value) => handleIsUseChange(value as IsUseFilter)}>
+                <TabsList>
+                  <TabsTrigger value="all">전체</TabsTrigger>
+                  <TabsTrigger value="active">활성</TabsTrigger>
+                  <TabsTrigger value="inactive">비활성</TabsTrigger>
+                </TabsList>
+              </Tabs>
+              <Button className="ml-auto" disabled>
+                <Plus />
+                매체 추가
+              </Button>
+            </div>
+          )}
+        />
+      ) : (
+        <ContextMenu>
+          <ContextMenuTrigger className="block">
+            <DataTable
+              columns={columns}
+              data={data.items}
+              serverSide
+              total={data.total}
+              pageCount={pageCount}
+              sorting={sorting}
+              onSortingChange={setSorting}
+              pageIndex={page - 1}
+              onPageIndexChange={handlePageIndexChange}
+              pageSize={limit}
+              onPageSizeChange={handlePageSizeChange}
+              onRowDoubleClick={(media) => { setEditMedia(media); setDialogOpen(true); }}
+              onRowContextMenu={handleRowContextMenu}
+              toolbar={() => (
+                <div className="flex items-center gap-2">
+                  <Select value={companyUid} onValueChange={handleCompanyChange}>
+                    <SelectTrigger className="w-[160px]">
+                      <SelectValue placeholder="업체를 선택하세요">
+                        {companies.find((c) => c.uid === companyUid)?.name ?? '업체를 선택하세요'}
+                      </SelectValue>
+                    </SelectTrigger>
+                    <SelectContent>
+                      {companies.map((company) => (
+                        <SelectItem key={company.uid} value={company.uid}>
+                          {company.name}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                  <Input
+                    placeholder="매체명으로 검색..."
+                    value={inputValue}
+                    onChange={(event) => {
+                      setInputValue(event.target.value);
+                    }}
+                    className="max-w-[160px]"
+                  />
+                  <Tabs value={isUse} onValueChange={(value) => handleIsUseChange(value as IsUseFilter)}>
+                    <TabsList>
+                      <TabsTrigger value="all">전체</TabsTrigger>
+                      <TabsTrigger value="active">활성</TabsTrigger>
+                      <TabsTrigger value="inactive">비활성</TabsTrigger>
+                    </TabsList>
+                  </Tabs>
+                  <Button className="ml-auto" onClick={() => { setEditMedia(undefined); setDialogOpen(true); }}>
+                    <Plus />
+                    매체 추가
+                  </Button>
+                </div>
+              )}
             />
-            <Tabs value={isUse} onValueChange={(value) => handleIsUseChange(value as IsUseFilter)}>
-              <TabsList>
-                <TabsTrigger value="all">전체</TabsTrigger>
-                <TabsTrigger value="active">활성</TabsTrigger>
-                <TabsTrigger value="inactive">비활성</TabsTrigger>
-              </TabsList>
-            </Tabs>
-            <Button className="ml-auto" onClick={() => { setEditMedia(undefined); setDialogOpen(true); }} disabled={noCompanySelected}>
-              <Plus />
-              매체 추가
-            </Button>
-          </div>
-        )}
-      />
+          </ContextMenuTrigger>
+          <ContextMenuContent>
+            <ContextMenuItem onClick={() => { if (contextMenuRow) handleContextEdit(contextMenuRow); }}>
+              편집
+            </ContextMenuItem>
+            <ContextMenuItem onClick={() => { if (contextMenuRow) handleContextAiSettings(contextMenuRow); }}>
+              AI 설정
+            </ContextMenuItem>
+            <ContextMenuSeparator />
+            <ContextMenuItem variant="destructive" onClick={() => { if (contextMenuRow) { void handleContextDelete(contextMenuRow); } }}>
+              삭제
+            </ContextMenuItem>
+          </ContextMenuContent>
+        </ContextMenu>
+      )}
       <MediaDialog
         open={dialogOpen}
         onOpenChange={setDialogOpen}
@@ -262,6 +368,44 @@ function MediaPage(): React.ReactElement {
         }}
         onDelete={async (mediaUid: string) => {
           await fetchApi(`/system/company/${companyUid}/media/${mediaUid}`, { method: 'DELETE' });
+        }}
+      />
+      <MediaAiDialog
+        open={aiDialogOpen}
+        onOpenChange={setAiDialogOpen}
+        media={aiMedia}
+        onLoadData={async (mediaUid: string) => {
+          const result = await fetchApi<MediaAiResponse>(`/system/company/${companyUid}/media/${mediaUid}/ai`);
+          if (!result) throw new Error('AI 설정을 불러올 수 없습니다.');
+          return result;
+        }}
+        onSubmit={async (data, mediaUid: string) => {
+          const payload = upsertMediaAiSchema.parse({
+            type: data.type,
+            apiKey: data.type === 'NONE' ? null : data.apiKey ?? null,
+            apiUrl: data.type === 'NONE' ? null : data.apiUrl ?? null,
+            apiModel: data.type === 'NONE' ? null : data.apiModel ?? null,
+            isUse: data.isUse,
+          });
+          try {
+            await fetchApi<MediaAiResponse>(`/system/company/${companyUid}/media/${mediaUid}/ai`, {
+              method: 'PUT',
+              body: JSON.stringify(payload),
+            });
+            await refreshData();
+          } catch (err) {
+            if (err instanceof ApiError && err.status === 422 && Object.keys(err.fieldErrors).length > 0) {
+              const message = Object.values(err.fieldErrors).flat().join(', ') || '입력값을 확인해주세요.';
+              throw new Error(message);
+            }
+            throw new Error(err instanceof ApiError ? `AI 설정 저장에 실패했습니다. (HTTP ${err.status})` : 'AI 설정 저장에 실패했습니다.');
+          }
+        }}
+        onLoadModels={async (mediaUid: string, query: { type: string; apiKey: string; apiUrl?: string }) => {
+          const qs = buildQueryString({ type: query.type, apiKey: query.apiKey, ...(query.apiUrl && { apiUrl: query.apiUrl }) });
+          const result = await fetchApi<AiModelsResponse>(`/system/company/${companyUid}/media/${mediaUid}/ai/models${qs}`);
+          if (!result) throw new Error('모델 목록을 불러올 수 없습니다.');
+          return result;
         }}
       />
     </div>

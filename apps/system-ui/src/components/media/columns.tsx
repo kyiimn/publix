@@ -1,5 +1,5 @@
 import { type ColumnDef } from '@tanstack/react-table';
-import { type MediaResponse, DAY_LABELS } from '@paper-gen/dto';
+import { type MediaResponse, DAY_LABELS, AI_TYPE_LABELS } from '@paper-gen/dto';
 import { DataTableColumnHeader } from '@/components/data-table/data-table-column-header';
 
 export const columns: ColumnDef<MediaResponse>[] = [
@@ -29,6 +29,17 @@ export const columns: ColumnDef<MediaResponse>[] = [
     cell: ({ row }) => {
       const days = (row.getValue('publishDays') as number[] | undefined) ?? [];
       return days.length === 7 ? '매일' : days.map((d) => DAY_LABELS[d]).join(', ');
+    },
+  },
+  {
+    accessorKey: 'aiType',
+    header: ({ column }) => (
+      <DataTableColumnHeader column={column} title="AI" />
+    ),
+    cell: ({ row }) => {
+      const aiType = row.getValue('aiType') as MediaResponse['aiType'];
+      if (!aiType || aiType === 'NONE') return '-';
+      return AI_TYPE_LABELS[aiType];
     },
   },
   {
