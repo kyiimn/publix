@@ -13,10 +13,11 @@ import {
 import { LayoutDocument, LayoutProvider, genUUID, EditManager } from 'layout-element/react';
 import { LayoutDocumentElement } from 'layout-element';
 import { LayoutParagraphElement } from 'layout-element';
+import { LayoutBoxElement } from 'layout-element';
 import type { LayoutImageElement } from 'layout-element';
 import type { DocumentData, InheritStyle } from 'layout-element/react';
 import type { BoxData, BoxRole, BoxBorderStyle, BoxPosition, ParagraphData, TextData, ImageData } from 'layout-element/react';
-import type { InsertMode, EditManagerEvent, LayoutBoxElement, LayoutEditModeInput, EditModeState } from 'layout-element/react';
+import type { InsertMode, EditManagerEvent, LayoutEditModeInput, EditModeState } from 'layout-element/react';
 import type { TextStyle, ParagraphStyle, ImageObjectFit } from 'layout-element/react';
 import { ColorRegistry, FontLoader, Z_INDEX_MAX_LAYOUT } from 'layout-element';
 import type { RenderCompleteEventDetail } from 'layout-element/react';
@@ -38,10 +39,13 @@ import { BoxStylePopover, type PartialBoxStyle } from '@/components/editor/box-s
 import { ImageStylePopover, type PartialImageStyle, type OverlapPadding, type ImageStyle } from '@/components/editor/image-style-popover';
 import { normalizeOverlapPadding } from '@/components/editor/image-style-popover';
 import { Loader2 } from 'lucide-react';
+import { fitText, getAiStatus } from '@/lib/editor-ai';
+import type { RenderStats } from '@paper-gen/dto';
 
 const INITIAL_CONTAINER_SIZE = { width: 0, height: 0 };
 const PADDING = 32;
 const MM_TO_PX = 3.7795275591;
+const AI_FIT_MAX_RETRY = 3;
 
 const PROTECTED_ROLES: ReadonlySet<BoxRole> = new Set(['ad', 'header']);
 
@@ -464,6 +468,8 @@ type LayoutEditorProps = {
   onDocumentDataChange?: (data: DocumentData) => void;
   role?: LayoutEditorRole;
   className?: string;
+  /** 매체 UID. AI 자동 맞춤(오버플로우 압축) 기능에 사용. undefined면 AI 기능 비활성화. */
+  mediaUid?: string;
 };
 
 export function LayoutEditor({
@@ -471,6 +477,7 @@ export function LayoutEditor({
   onDocumentDataChange,
   role = 'layout',
   className,
+  mediaUid,
 }: LayoutEditorProps): React.ReactElement {
   const isViewer = role === 'viewer';
   const [resourcesReady, setResourcesReady] = React.useState(false);
@@ -540,6 +547,34 @@ export function LayoutEditor({
   const [selectionImageStyle, setSelectionImageStyle] = React.useState<PartialImageStyle | undefined>(undefined);
 
   const [activePopover, setActivePopover] = React.useState<ActivePopover>(null);
+
+  const [aiEnabled, setAiEnabled] = React.useState(false);
+  const [aiFitMode, setAiFitMode] = React.useState<'auto' | 'manual' | undefined>(undefined);
+
+  React.useEffect(() => {
+    if (!mediaUid) {
+      setAiEnabled(false);
+      setAiFitMode(undefined);
+      return;
+    }
+    let cancelled = false;
+    void (async (): Promise<void> => {
+      try {
+        const { enabled } = await getAiStatus(mediaUid);
+        if (cancelled) return;
+        setAiEnabled(enabled);
+        setAiFitMode(enabled ? 'manual' : undefined);
+      } catch (err) {
+        if (cancelled) return;
+        logger.warn('AI status check failed', { mediaUid, error: err });
+        setAiEnabled(false);
+        setAiFitMode(undefined);
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [mediaUid]);
 
   const initialDataRef = React.useRef({ initialDocumentData, role });
 
@@ -730,23 +765,28 @@ export function LayoutEditor({
    * 수 있다. `item.contentType === 'text'`인 경우에만 paragraph에 텍스트가
    * 삽입되므로 image 항목은 건너뛴다.
    *
+   * 오버플로우가 감지되고 AI 자동 맞춤 모드(`aiFitMode === 'auto'`)이며
+   * `mediaUid`가 설정되어 있으면, AI 압축 루프를 시작한다.
+   * 루프는 최대 `AI_FIT_MAX_RETRY`회까지 반복하며, 각 회차에서:
+   * 1. 원문(`paragraph.model.textContent`)과 통계를 수집해 `fitText` API 호출
+   * 2. AI 응답 텍스트로 paragraph 재주입 (`_injectText` 패턴)
+   * 3. 재주입 후 `render-complete` 대기 → 여전히 overflow면 재시도
+   * 4. overflow 해소 또는 최대 회수 도달 시 종료
+   *
    * @example
    * // 기사 항목 장전 후 문서 클릭 → paragraph에 주입 → render-complete 로그
    * manager.loadPlaceGun([{ contentType: 'text', ... }]);
    * // 문서 클릭 시 콘솔에 "render-complete: { type: 'paragraph', id, placed, overflow, columnCount }" 출력
+   * // 오버플로우 + 자동 모드면 AI 압축 → 재배치 → 최대 3회 재시도
    */
   React.useEffect(() => {
     const manager = editManager.current;
     const handlePlaceGunBefore = (event: EditManagerEvent): void => {
       const detail = event.placeGunBeforeDetail;
       if (!detail) return;
-      // image 항목은 paragraph가 아닌 image 요소에 주입되므로 건너뛴다.
       if (detail.item.contentType !== 'text') return;
 
       const box = detail.box as LayoutBoxElement;
-      // place-gun-controller._findParagraphInBox와 동일한 탐색 로직.
-      // 클릭한 box가 contentType 'paragraph'이면 직접 자식 paragraph를,
-      // 그렇지 않으면 box 하위 전체에서 첫 paragraph를 찾는다.
       let paragraph: LayoutParagraphElement | null = null;
       if (box.contentType === 'paragraph') {
         paragraph =
@@ -759,13 +799,19 @@ export function LayoutEditor({
       }
       if (!paragraph) return;
 
-      // render-complete는 paragraph 요소 자체의 CustomEvent로,
-      // EditManager 이벤트 시스템과 독립적으로 동작한다. 일회성 리스너로
-      // 발생 즉시 해제하여 누적 등록을 방지한다.
       const handleRenderComplete = (e: Event): void => {
         const renderDetail = (e as CustomEvent).detail as RenderCompleteEventDetail;
         logger.log('render-complete', renderDetail);
         paragraph!.removeEventListener('render-complete', handleRenderComplete);
+
+        const shouldAutoFit =
+          renderDetail.overflow.hasOverflow &&
+          aiFitModeRef.current === 'auto' &&
+          Boolean(mediaUidRef.current) &&
+          !aiFitRunningRef.current;
+        if (!shouldAutoFit) return;
+
+        void runAiFitLoop(paragraph!, renderDetail, 0);
       };
       paragraph.addEventListener('render-complete', handleRenderComplete);
     };
@@ -774,6 +820,124 @@ export function LayoutEditor({
       manager.removeEventListener('placeGunBefore', handlePlaceGunBefore);
     };
   }, []);
+
+  const aiFitModeRef = React.useRef(aiFitMode);
+  React.useEffect(() => {
+    aiFitModeRef.current = aiFitMode;
+  }, [aiFitMode]);
+  const mediaUidRef = React.useRef(mediaUid);
+  React.useEffect(() => {
+    mediaUidRef.current = mediaUid;
+  }, [mediaUid]);
+
+  const aiFitRunningRef = React.useRef(false);
+  const aiFitOriginalTextRef = React.useRef<string | null>(null);
+  const aiFitLockedBoxRef = React.useRef<LayoutBoxElement | null>(null);
+  const paragraphLastRenderDetailRef = React.useRef<RenderCompleteEventDetail | null>(null);
+
+  const runAiFitLoop = React.useCallback(
+    async (
+      paragraph: LayoutParagraphElement,
+      prevDetail: RenderCompleteEventDetail,
+      attempt: number,
+    ): Promise<void> => {
+      if (attempt === 0 && aiFitRunningRef.current) return;
+      const media = mediaUidRef.current;
+      if (!media) return;
+      if (attempt >= AI_FIT_MAX_RETRY) {
+        logger.warn('ai-fit retry limit reached', {
+          id: prevDetail.id,
+          attempt,
+          overflowChars: prevDetail.overflow.chars,
+        });
+        return;
+      }
+
+      const model = paragraph.model;
+      if (attempt === 0) {
+        const initialText = model?.textContent;
+        if (typeof initialText !== 'string' || initialText.length === 0) return;
+        aiFitOriginalTextRef.current = initialText;
+      }
+      const originalText = aiFitOriginalTextRef.current;
+      if (!originalText) return;
+
+      const stats: RenderStats = {
+        placed: { chars: prevDetail.placed.chars, lines: prevDetail.placed.lines },
+        overflow: {
+          hasOverflow: prevDetail.overflow.hasOverflow,
+          chars: prevDetail.overflow.chars,
+          lines: prevDetail.overflow.lines,
+        },
+        columnCount: prevDetail.columnCount,
+      };
+
+      aiFitRunningRef.current = true;
+      if (attempt === 0) {
+        const parentBox = paragraph.parentElement;
+        if (parentBox instanceof LayoutBoxElement) {
+          aiFitLockedBoxRef.current = parentBox;
+          parentBox.lock = true;
+        }
+      }
+      try {
+        const res = await fitText({ mediaUid: media, originalText, stats });
+
+        const nextText = res.content;
+        if (nextText.length === 0) {
+          logger.warn('ai-fit empty response', { id: prevDetail.id, attempt });
+          return;
+        }
+
+        const renderDetail = await new Promise<RenderCompleteEventDetail | null>((resolve) => {
+          let settled = false;
+          const finish = (detail: RenderCompleteEventDetail | null): void => {
+            if (settled) return;
+            settled = true;
+            paragraph.removeEventListener('render-complete', onRender);
+            clearTimeout(timer);
+            paragraphLastRenderDetailRef.current = detail;
+            resolve(detail);
+          };
+          const onRender = (e: Event): void => {
+            const detail = (e as CustomEvent).detail as RenderCompleteEventDetail;
+            finish(detail);
+          };
+          const timer = setTimeout(() => {
+            logger.warn('ai-fit render-complete timeout', { id: prevDetail.id, attempt });
+            finish(null);
+          }, 5000);
+          paragraph.addEventListener('render-complete', onRender);
+          if (model) model.textContent = nextText;
+          paragraph.markStructureChangedAndRender();
+        });
+
+        if (!renderDetail) return;
+        logger.log('ai-fit retry render-complete', {
+          id: renderDetail.id,
+          attempt: attempt + 1,
+          overflow: renderDetail.overflow,
+          outputChars: nextText.length,
+        });
+        if (renderDetail.overflow.hasOverflow) {
+          await runAiFitLoop(paragraph, renderDetail, attempt + 1);
+        } else {
+          logger.log('ai-fit resolved', { id: renderDetail.id, attempts: attempt + 1 });
+        }
+      } catch (err) {
+        logger.error('ai-fit fitText failed', { id: prevDetail.id, attempt, error: err });
+      } finally {
+        if (attempt === 0) {
+          const lockedBox = aiFitLockedBoxRef.current;
+          if (lockedBox) lockedBox.lock = false;
+          aiFitLockedBoxRef.current = null;
+          aiFitRunningRef.current = false;
+          aiFitOriginalTextRef.current = null;
+        }
+      }
+    },
+    [],
+  );
 
   const recomputeSelectionBoxStyle = React.useCallback(
     (layouts: readonly LayoutBoxElement[]): void => {
@@ -1303,6 +1467,8 @@ export function LayoutEditor({
           onDocumentSettingOpen={() => setDocumentSettingOpen(true)}
           sidebarOpen={sidebarOpen}
           onSidebarToggle={handleSidebarToggle}
+          aiFitMode={aiFitMode}
+          onAiFitModeChange={setAiFitMode}
         />
       )}
 

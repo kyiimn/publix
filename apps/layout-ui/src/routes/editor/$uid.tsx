@@ -6,6 +6,7 @@ import { LayoutEditor } from '@/components/editor/layout-editor';
 import { fetchApi, getErrorMessage } from '@/lib/api';
 import { setLock, clearLock } from '@/lib/layout-lock';
 import { useEditorDialog } from '@/contexts/editor-dialog-context';
+import { useWorkspace } from '@/contexts/workspace-context';
 import { toast } from '@/components/ui/toast';
 import {
   AlertDialog,
@@ -108,6 +109,7 @@ function EditorUidPage(): React.ReactElement {
   const { uid } = Route.useParams();
   const navigate = useNavigate();
   const { registerActions, setPressedState } = useEditorDialog();
+  const { mediaUid } = useWorkspace();
 
   const [injectedDocumentData, setInjectedDocumentData] = React.useState<DocumentData>(initialDocumentData);
   const [latestDocumentData, setLatestDocumentData] = React.useState<DocumentData>(initialDocumentData);
@@ -263,6 +265,7 @@ function EditorUidPage(): React.ReactElement {
           initialDocumentData={injectedDocumentData}
           onDocumentDataChange={handleDocumentDataChange}
           role={isPressed ? 'viewer' : 'layout'}
+          mediaUid={mediaUid}
         />
       </div>
 
