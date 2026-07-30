@@ -1,5 +1,6 @@
 import * as React from 'react';
 import { z } from 'zod';
+import type { ColumnDef } from '@tanstack/react-table';
 import type { MediaResponse, PublicHolidayItemResponse } from '@paper-gen/dto';
 import { CalendarDays } from 'lucide-react';
 import {
@@ -13,7 +14,6 @@ import {
 } from '@/components/ui/dialog';
 import { Button } from '@/components/ui/button';
 import { Label } from '@/components/ui/label';
-import { Checkbox } from '@/components/ui/checkbox';
 import {
   Select,
   SelectContent,
@@ -21,6 +21,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select';
+import { DataTable } from '@/components/data-table/data-table';
 import { useSelectDefault } from '@/hooks/use-select-default';
 
 const publicFormSchema = z.object({
@@ -48,6 +49,37 @@ const formatDayOfWeek = (year: number, month: number, day: number): string => {
 };
 
 const formatDate = (month: number, day: number): string => `${month}/${day}`;
+
+const columns: ColumnDef<PublicHolidayItemResponse>[] = [
+  {
+    accessorKey: 'name',
+    header: '공휴일',
+  },
+  {
+    id: 'date',
+    header: '날짜',
+    meta: { className: 'w-20 text-right' },
+    cell: ({ row }) => (
+      <span className="tabular-nums">{formatDate(row.original.month, row.original.day)}</span>
+    ),
+  },
+  {
+    id: 'dayOfWeek',
+    header: '요일',
+    meta: { className: 'w-12 text-center' },
+    cell: ({ row }) => formatDayOfWeek(row.original.year, row.original.month, row.original.day),
+  },
+  {
+    id: 'isLunar',
+    header: '구분',
+    meta: { className: 'w-16 text-center' },
+    cell: ({ row }) => (
+      <span className="rounded bg-muted px-1.5 py-0.5 text-xs text-muted-foreground">
+        {row.original.isLunar ? '음력' : '양력'}
+      </span>
+    ),
+  },
+];
 
 export function HolidayPublicDialog({
   open,
@@ -133,32 +165,16 @@ export function HolidayPublicDialog({
     setSuccessMessage(null);
   }, [open, defaultMediaUid, currentYear]);
 
-  const toggleHoliday = React.useCallback((name: string) => {
-    setForm((prev) => {
-      const next = prev.holidays.includes(name)
-        ? prev.holidays.filter((h) => h !== name)
-        : [...prev.holidays, name].sort();
-      return { ...prev, holidays: next };
-    });
-    setFieldErrors((prev) => {
-      const { holidays: _holidays, ...rest } = prev;
-      return rest;
-    });
-  }, []);
-
-  const allHolidayNames = React.useMemo(() => publicHolidays.map((h) => h.name), [publicHolidays]);
-  const allChecked = allHolidayNames.length > 0 && allHolidayNames.every((name) => form.holidays.includes(name));
-
-  const toggleAll = React.useCallback(() => {
+  const handleSelectionChange = React.useCallback((selectedRows: PublicHolidayItemResponse[]) => {
     setForm((prev) => ({
       ...prev,
-      holidays: allChecked ? [] : [...allHolidayNames].sort(),
+      holidays: selectedRows.map((h) => h.name).sort(),
     }));
     setFieldErrors((prev) => {
       const { holidays: _holidays, ...rest } = prev;
       return rest;
     });
-  }, [allChecked, allHolidayNames]);
+  }, []);
 
   const handleSubmit = React.useCallback(
     async (e: React.FormEvent) => {
@@ -260,60 +276,14 @@ export function HolidayPublicDialog({
           </div>
           <div className="grid gap-2">
             <Label>공휴일 <span className="text-destructive">*</span></Label>
-            <div className="max-h-64 overflow-y-auto rounded-md border border-input">
-              <table className="w-full text-sm">
-                <thead className="sticky top-0 z-10 bg-background">
-                  <tr className="border-b border-input">
-                    <th className="w-10 bg-background px-2 py-1.5 text-left">
-                      <Checkbox
-                        aria-label="공휴일 전체 선택"
-                        checked={allChecked}
-                        onCheckedChange={toggleAll}
-                      />
-                    </th>
-                    <th className="bg-background px-2 py-1.5 text-left font-medium">공휴일</th>
-                    <th className="bg-background px-2 py-1.5 text-right font-medium">날짜</th>
-                    <th className="w-10 bg-background px-2 py-1.5 text-center font-medium">요일</th>
-                    <th className="w-14 bg-background px-2 py-1.5 text-center font-medium">구분</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {publicHolidays.map((holiday) => (
-                    <tr
-                      key={holiday.name}
-                      className="cursor-pointer border-b border-input last:border-b-0 hover:bg-muted/50"
-                      onClick={() => toggleHoliday(holiday.name)}
-                    >
-                      <td className="px-2 py-1.5">
-                        <Checkbox
-                          id={`holiday-${holiday.name}`}
-                          checked={form.holidays.includes(holiday.name)}
-                          onCheckedChange={() => toggleHoliday(holiday.name)}
-                        />
-                      </td>
-                      <td className="px-2 py-1.5">
-                        <label htmlFor={`holiday-${holiday.name}`} className="cursor-pointer">
-                          {holiday.name}
-                        </label>
-                      </td>
-                      <td className="px-2 py-1.5 text-right tabular-nums">
-                        {formatDate(holiday.month, holiday.day)}
-                      </td>
-                      <td className="px-2 py-1.5 text-center">
-                        {formatDayOfWeek(holiday.year, holiday.month, holiday.day)}
-                      </td>
-                      <td className="px-2 py-1.5 text-center">
-                        {holiday.isLunar ? (
-                          <span className="rounded bg-muted px-1.5 py-0.5 text-xs text-muted-foreground">음력</span>
-                        ) : (
-                          <span className="rounded bg-muted px-1.5 py-0.5 text-xs text-muted-foreground">양력</span>
-                        )}
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
+            <DataTable
+              columns={columns}
+              data={publicHolidays}
+              hidePagination
+              className="max-h-60"
+              enableRowSelection
+              onSelectionChange={handleSelectionChange}
+            />
             {fieldErrors.holidays && (
               <p className="text-sm text-destructive">{fieldErrors.holidays.join(', ')}</p>
             )}
