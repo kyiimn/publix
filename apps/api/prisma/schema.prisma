@@ -137,9 +137,25 @@ model MediaInfo {
   userRoles       UserRole[]
   publishes       Publish[]
   pageHeaders     PageHeader[]
+  mediaAIInfos    MediaAIInfo[]
 
   @@unique([mediaId, companyUid])
   @@map("media_info")
+}
+
+model MediaAIInfo {
+  uid      String  @id @default(uuid())
+  mediaUid String  @map("media_uid")
+  type     AIType  @default(NONE) @map("ai_type")
+  apiKey   String? @map("api_key")
+  apiUrl   String? @map("api_url")
+  apiModel String? @map("api_model")
+  isUse    Boolean @default(true)
+
+  media MediaInfo @relation(fields: [mediaUid], references: [uid], onDelete: Cascade)
+
+  @@unique([mediaUid])
+  @@map("media_ai_info")
 }
 
 model DeptInfo {
@@ -728,4 +744,12 @@ enum PrintStatus {
   PDF
   TIFF
   COMPLETE
+}
+
+enum AIType {
+  NONE
+  OPENAI
+  CLAUDE
+  GEMINI
+  CUSTOM
 }
