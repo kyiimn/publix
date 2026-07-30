@@ -1,5 +1,6 @@
 import * as React from 'react';
 import { Popover, PopoverContent, PopoverHeader, PopoverTitle, PopoverTrigger } from '@/components/ui/popover';
+import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import {
   Select,
   SelectContent,
@@ -215,6 +216,8 @@ export type ImageStylePopoverProps = {
    * 숫자 입력 필드의 로컬 상태를 prop과 동기화하는 데 사용된다.
    */
   selectionKey: string;
+  /** 트리거 버튼에 표시할 툴팁. */
+  tooltip?: string;
 };
 
 /**
@@ -245,6 +248,7 @@ export function ImageStylePopover({
   open,
   onOpenChange,
   selectionKey,
+  tooltip,
 }: ImageStylePopoverProps): React.ReactElement {
   const disabled = imageStyleProp === undefined;
   const showNullOption = imageBoxCount !== 1;
@@ -322,18 +326,25 @@ export function ImageStylePopover({
         onOpenChange(nextOpen);
       }}
     >
-      <PopoverTrigger
-        render={
-          <button
-            type="button"
-            onMouseDown={preventFocus}
-            className="inline-flex items-center gap-1 rounded-md px-2.5 py-1.5 text-sm font-medium transition-colors hover:bg-accent hover:text-accent-foreground data-[popup-open]:bg-accent data-[popup-open]:text-accent-foreground"
-            aria-label="이미지 스타일"
-          />
-        }
-      >
-        <ImageIcon className="size-4" />
-      </PopoverTrigger>
+      <Tooltip>
+        <TooltipTrigger
+          render={
+            <PopoverTrigger
+              render={
+                <button
+                  type="button"
+                  onMouseDown={preventFocus}
+                  className="inline-flex items-center gap-1 rounded-md px-2.5 py-1.5 text-sm font-medium transition-colors hover:bg-accent hover:text-accent-foreground data-[popup-open]:bg-accent data-[popup-open]:text-accent-foreground"
+                  aria-label="이미지 스타일"
+                />
+              }
+            >
+              <ImageIcon className="size-4" />
+            </PopoverTrigger>
+          }
+        />
+        <TooltipContent>{tooltip ?? '이미지 스타일'}</TooltipContent>
+      </Tooltip>
       <PopoverContent align="end" side="bottom" className="w-72 max-h-[80vh] overflow-y-auto">
         <PopoverHeader>
           <PopoverTitle className="flex flex-row gap-2 items-center">

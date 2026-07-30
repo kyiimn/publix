@@ -1,5 +1,6 @@
 import * as React from 'react';
 import { Popover, PopoverContent, PopoverHeader, PopoverTitle, PopoverTrigger } from '@/components/ui/popover';
+import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { Button } from '@/components/ui/button';
 import { ButtonGroup } from '@/components/ui/button-group';
 import {
@@ -150,6 +151,8 @@ export type TextStylePopoverProps = {
    * 숫자 입력 필드의 로컬 상태를 prop과 동기화하는 데 사용된다.
    */
   selectionKey: string;
+  /** 트리거 버튼에 표시할 툴팁. */
+  tooltip?: string;
 };
 
 /**
@@ -215,6 +218,7 @@ export function TextStylePopover({
   open,
   onOpenChange,
   selectionKey,
+  tooltip,
 }: TextStylePopoverProps): React.ReactElement {
   const textStyleDisabled = textStyleProp === undefined;
   const paragraphStyleDisabled = paragraphStyleProp === undefined;
@@ -305,18 +309,25 @@ export function TextStylePopover({
         onOpenChange(nextOpen);
       }}
     >
-      <PopoverTrigger
-        render={
-          <button
-            type="button"
-            onMouseDown={preventFocus}
-            className="inline-flex items-center gap-1 rounded-md px-2.5 py-1.5 text-sm font-medium transition-colors hover:bg-accent hover:text-accent-foreground data-[popup-open]:bg-accent data-[popup-open]:text-accent-foreground"
-            aria-label="글자 스타일"
-          />
-        }
-      >
-        <CaseSensitive className="size-4" />
-      </PopoverTrigger>
+      <Tooltip>
+        <TooltipTrigger
+          render={
+            <PopoverTrigger
+              render={
+                <button
+                  type="button"
+                  onMouseDown={preventFocus}
+                  className="inline-flex items-center gap-1 rounded-md px-2.5 py-1.5 text-sm font-medium transition-colors hover:bg-accent hover:text-accent-foreground data-[popup-open]:bg-accent data-[popup-open]:text-accent-foreground"
+                  aria-label="글자 스타일"
+                />
+              }
+            >
+              <CaseSensitive className="size-4" />
+            </PopoverTrigger>
+          }
+        />
+        <TooltipContent>{tooltip ?? '글자 스타일'}</TooltipContent>
+      </Tooltip>
       <PopoverContent align="end" side="bottom" className="w-80 max-h-[80vh] overflow-y-auto">
         <PopoverHeader>
           <PopoverTitle className="flex flex-row gap-2 items-center">
