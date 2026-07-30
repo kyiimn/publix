@@ -19,6 +19,13 @@ import { PanelResizer } from '@/components/print-control/panel-resizer';
 import { OutputSelectDialog } from '@/components/print-control/output-select-dialog';
 import type { PrintControlRow, PrintControlListResponse } from '@paper-gen/dto';
 import { columns } from '@/components/print-control/columns';
+import {
+  ContextMenu,
+  ContextMenuContent,
+  ContextMenuItem,
+  ContextMenuSeparator,
+  ContextMenuTrigger,
+} from '@/components/ui/context-menu';
 
 const COLOR_TYPE_LABELS: Record<string, string> = {
   CMYK: '컬러',
@@ -47,8 +54,6 @@ function PrintControlIndexPage(): React.ReactElement {
   const [outputDialogOpen, setOutputDialogOpen] = React.useState(false);
 
   const [contextMenuRow, setContextMenuRow] = React.useState<PrintControlRow | null>(null);
-  const [contextMenuOpen, setContextMenuOpen] = React.useState(false);
-  const [contextMenuPos, setContextMenuPos] = React.useState<{ x: number; y: number }>({ x: 0, y: 0 });
   const [actionLoading, setActionLoading] = React.useState(false);
   const [actionError, setActionError] = React.useState<string | null>(null);
 
@@ -148,19 +153,15 @@ function PrintControlIndexPage(): React.ReactElement {
     return canSend || canUnpressPage || canUnpressAd;
   }, []);
 
-  const handleRowContextMenu = React.useCallback((row: PrintControlRow, event: React.MouseEvent): void => {
+  const handleRowContextMenu = React.useCallback((row: PrintControlRow): void => {
     if (!canShowContextMenu(row)) return;
-    event.preventDefault();
     setContextMenuRow(row);
-    setContextMenuPos({ x: event.clientX, y: event.clientY });
-    setContextMenuOpen(true);
   }, [canShowContextMenu]);
 
   const handleSend = React.useCallback((): void => {
     if (!contextMenuRow || !contextMenuRow.printable) return;
     setOutputDialogRow(contextMenuRow);
     setOutputDialogOpen(true);
-    setContextMenuOpen(false);
   }, [contextMenuRow]);
 
   const handleUnpressPage = React.useCallback(async (): Promise<void> => {
@@ -172,7 +173,6 @@ function PrintControlIndexPage(): React.ReactElement {
         method: 'POST',
         body: JSON.stringify({ pageLayoutUid: contextMenuRow.pageLayoutUid }),
       });
-      setContextMenuOpen(false);
       void refreshData();
     } catch (err) {
       setActionError(getErrorMessage(err, '지면 강판해제를 할 수 없습니다.'));
@@ -190,7 +190,6 @@ function PrintControlIndexPage(): React.ReactElement {
         method: 'POST',
         body: JSON.stringify({ pageLayoutAdUid: contextMenuRow.pageLayoutAdUid }),
       });
-      setContextMenuOpen(false);
       void refreshData();
     } catch (err) {
       setActionError(getErrorMessage(err, '광고 강판해제를 할 수 없습니다.'));
@@ -230,45 +229,77 @@ function PrintControlIndexPage(): React.ReactElement {
             {listError}
           </div>
         )}
-        <DataTable
-          columns={columns}
-          data={data}
-          hidePagination
-          bodyHeight="h-[calc(100vh-11rem)]"
-          onRowClick={handleRowClick}
-          onRowDoubleClick={handleRowDoubleClick}
-          onRowContextMenu={handleRowContextMenu}
-          rowClassName={(row) => row.highlight ? 'bg-purple-200 hover:bg-purple-300' : undefined}
-          toolbar={() => (
-            <div className="flex items-center gap-2">
-              <Select value={editionUid} onValueChange={(v) => { if (v !== null) setEditionUid(v); }}>
-                <SelectTrigger className="w-40">
-                  <SelectValue placeholder="판 선택">
-                    {editionUid
-                      ? (editions.find((e) => e.uid === editionUid)?.name ?? '판 선택')
-                      : '판 선택'}
-                  </SelectValue>
-                </SelectTrigger>
-                <SelectContent>
-                  {editions.map((edition) => (
-                    <SelectItem key={edition.uid} value={edition.uid}>
-                      {edition.name}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-              <Button
-                variant="outline"
-                size="icon"
-                className="ml-auto"
-                onClick={() => { void refreshData(); }}
-                disabled={loading}
-              >
-                <RefreshCw className={loading ? 'animate-spin' : ''} />
-              </Button>
-            </div>
-          )}
-        />
+        {actionError && (
+          <div className="rounded-md border border-destructive/50 bg-destructive/10 px-4 py-3 text-sm text-destructive">
+            {actionError}
+          </div>
+        )}
+        <ContextMenu>
+          <ContextMenuTrigger className="block">
+            <DataTable
+              columns={columns}
+              data={data}
+              hidePagination
+              bodyHeight="h-[calc(100vh-11rem)]"
+              onRowClick={handleRowClick}
+              onRowDoubleClick={handleRowDoubleClick}
+              onRowContextMenu={handleRowContextMenu}
+              rowClassName={(row) => row.highlight ? 'bg-purple-200 hover:bg-purple-300' : undefined}
+              toolbar={() => (
+                <div className="flex items-center gap-2">
+                  <Select value={editionUid} onValueChange={(v) => { if (v !== null) setEditionUid(v); }}>
+                    <SelectTrigger className="w-40">
+                      <SelectValue placeholder="판 선택">
+                        {editionUid
+                          ? (editions.find((e) => e.uid === editionUid)?.name ?? '판 선택')
+                          : '판 선택'}
+                      </SelectValue>
+                    </SelectTrigger>
+                    <SelectContent>
+                      {editions.map((edition) => (
+                        <SelectItem key={edition.uid} value={edition.uid}>
+                          {edition.name}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                  <Button
+                    variant="outline"
+                    size="icon"
+                    className="ml-auto"
+                    onClick={() => { void refreshData(); }}
+                    disabled={loading}
+                  >
+                    <RefreshCw className={loading ? 'animate-spin' : ''} />
+                  </Button>
+                </div>
+              )}
+            />
+          </ContextMenuTrigger>
+          <ContextMenuContent>
+            {contextMenuRow?.printable && (
+              <ContextMenuItem disabled={actionLoading} onClick={handleSend}>
+                전송
+              </ContextMenuItem>
+            )}
+            {contextMenuRow && contextMenuRow.printable && (
+              (contextMenuRow.pageStatus === 'PRESS' && contextMenuRow.pageLayoutUid !== null) ||
+              (contextMenuRow.adStatus === 'PRESS' && contextMenuRow.pageLayoutAdUid !== null)
+            ) && (
+              <ContextMenuSeparator />
+            )}
+            {contextMenuRow?.pageStatus === 'PRESS' && contextMenuRow.pageLayoutUid !== null && (
+              <ContextMenuItem disabled={actionLoading} onClick={() => { void handleUnpressPage(); }}>
+                지면강판해제
+              </ContextMenuItem>
+            )}
+            {contextMenuRow?.adStatus === 'PRESS' && contextMenuRow.pageLayoutAdUid !== null && (
+              <ContextMenuItem disabled={actionLoading} onClick={() => { void handleUnpressAd(); }}>
+                광고강판해제
+              </ContextMenuItem>
+            )}
+          </ContextMenuContent>
+        </ContextMenu>
       </div>
 
       <PanelResizer
@@ -325,60 +356,6 @@ function PrintControlIndexPage(): React.ReactElement {
         row={outputDialogRow}
         onAssigned={() => { void refreshData(); }}
       />
-
-      {contextMenuOpen && contextMenuRow && (
-        <>
-          <div
-            className="fixed inset-0 z-40"
-            onClick={() => { setContextMenuOpen(false); setActionError(null); }}
-            onContextMenu={(e) => { e.preventDefault(); setContextMenuOpen(false); setActionError(null); }}
-          />
-          <div
-            className="fixed z-50 min-w-40 rounded-lg border bg-popover p-1 text-popover-foreground shadow-md"
-            style={{ left: contextMenuPos.x, top: contextMenuPos.y }}
-          >
-            {actionError && (
-              <div className="px-2 py-1.5 text-xs text-destructive">{actionError}</div>
-            )}
-            {contextMenuRow.printable && (
-              <button
-                type="button"
-                disabled={actionLoading}
-                onClick={handleSend}
-                className="flex w-full items-center rounded-md px-2 py-1.5 text-sm hover:bg-accent disabled:opacity-50"
-              >
-                전송
-              </button>
-            )}
-            {(contextMenuRow.printable) && (
-              (contextMenuRow.pageStatus === 'PRESS' && contextMenuRow.pageLayoutUid !== null) ||
-              (contextMenuRow.adStatus === 'PRESS' && contextMenuRow.pageLayoutAdUid !== null)
-            ) && (
-              <div className="-mx-1 my-1 h-px bg-border" />
-            )}
-            {contextMenuRow.pageStatus === 'PRESS' && contextMenuRow.pageLayoutUid !== null && (
-              <button
-                type="button"
-                disabled={actionLoading}
-                onClick={() => { void handleUnpressPage(); }}
-                className="flex w-full items-center rounded-md px-2 py-1.5 text-sm hover:bg-accent disabled:opacity-50"
-              >
-                지면강판해제
-              </button>
-            )}
-            {contextMenuRow.adStatus === 'PRESS' && contextMenuRow.pageLayoutAdUid !== null && (
-              <button
-                type="button"
-                disabled={actionLoading}
-                onClick={() => { void handleUnpressAd(); }}
-                className="flex w-full items-center rounded-md px-2 py-1.5 text-sm hover:bg-accent disabled:opacity-50"
-              >
-                광고강판해제
-              </button>
-            )}
-          </div>
-        </>
-      )}
     </div>
   );
 }
