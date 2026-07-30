@@ -193,7 +193,6 @@ function EditorLayout(): React.ReactElement {
     }
 
     setOpenDialogLoading(true);
-    setOpenDialogOpen(true);
     try {
       const qs = buildQueryString({ mediaUid: mediaUid!, pubDate: pubDate! });
       const result = await fetchApi<PageLayoutListResponse>(`/editor/page-layout${qs}`);
@@ -210,6 +209,7 @@ function EditorLayout(): React.ReactElement {
           }
         }
         setEditions(Array.from(editionMap.values()).sort((a, b) => a.sort - b.sort));
+        setOpenDialogOpen(true);
       }
     } catch (err) {
       const message =
@@ -219,7 +219,6 @@ function EditorLayout(): React.ReactElement {
             : `지면 목록을 불러올 수 없습니다. (HTTP ${err.status})`
           : '지면 목록을 불러올 수 없습니다.';
       toast.add({ type: 'error', description: message });
-      setOpenDialogOpen(false);
     } finally {
       setOpenDialogLoading(false);
     }

@@ -178,7 +178,6 @@ function AdEditorLayout(): React.ReactElement {
     }
 
     setOpenDialogLoading(true);
-    setOpenDialogOpen(true);
     try {
       const qs = buildQueryString({ mediaUid: mediaUid!, pubDate: pubDate! });
       const [layoutResult, regionResult, adInfoResult] = await Promise.all([
@@ -206,6 +205,7 @@ function AdEditorLayout(): React.ReactElement {
       if (adInfoResult) {
         setAdInfos(adInfoResult.items);
       }
+      setOpenDialogOpen(true);
     } catch (err) {
       const message =
         err instanceof ApiError
@@ -214,7 +214,6 @@ function AdEditorLayout(): React.ReactElement {
             : `광고 지면 목록을 불러올 수 없습니다. (HTTP ${err.status})`
           : '광고 지면 목록을 불러올 수 없습니다.';
       toast.add({ type: 'error', description: message });
-      setOpenDialogOpen(false);
     } finally {
       setOpenDialogLoading(false);
     }
