@@ -7,16 +7,26 @@ import type { CreateMediaRequest, UpdateMediaRequest, MediaListQuery } from "@pa
 
 const logger = createLogger("MediaService");
 
-const MEDIA_INCLUDE = { company: { select: { name: true } } } as const;
+const MEDIA_INCLUDE = {
+  company: { select: { name: true } },
+  mediaAIInfos: { select: { type: true, isUse: true }, take: 1 },
+} as const;
 
-type PrismaMedia = { company: { name: string }; publishDays: string; [k: string]: unknown };
+type PrismaMedia = {
+  company: { name: string };
+  publishDays: string;
+  mediaAIInfos: { type: string; isUse: boolean }[];
+  [k: string]: unknown;
+};
 
 const formatMedia = (media: PrismaMedia) => {
-  const { company, ...rest } = media;
+  const { company, mediaAIInfos, ...rest } = media;
+  const ai = mediaAIInfos.length > 0 ? mediaAIInfos[0]! : null;
   return {
     ...rest,
     companyName: company.name,
     publishDays: media.publishDays ? media.publishDays.split(",").map(Number) : [],
+    aiType: ai && ai.isUse ? ai.type : null,
   };
 };
 
