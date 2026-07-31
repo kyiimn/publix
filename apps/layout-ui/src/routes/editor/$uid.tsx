@@ -5,6 +5,7 @@ import { z } from 'zod';
 import { LayoutEditor } from '@/components/editor/layout-editor';
 import { fetchApi, getErrorMessage } from '@/lib/api';
 import { setLock, clearLock } from '@/lib/layout-lock';
+import { formatPubDate } from '@/lib/utils';
 import { useEditorDialog } from '@/contexts/editor-dialog-context';
 import { useWorkspace } from '@/contexts/workspace-context';
 import { toast } from '@/components/ui/toast';
@@ -243,6 +244,7 @@ function EditorUidPage(): React.ReactElement {
 
   const infoItems = [
     { label: '매체', value: pageLayout.mediaName },
+    { label: '게재일', value: formatPubDate(pageLayout.pubDate) },
     { label: '면', value: String(pageLayout.page) },
     { label: '섹션', value: `${pageLayout.sectionName}${String(pageLayout.sectionPage)}` },
     { label: '지역', value: pageLayout.regionName },
