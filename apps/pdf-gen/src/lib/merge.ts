@@ -92,7 +92,7 @@ export const fetchMergeTarget = async (): Promise<MergeTarget | null> => {
  * const target = await fetchMergeTarget();
  * if (target) {
  *   const documentData = await readPrintControlFile(target);
- *   // documentData is ready for renderPdf()
+ *   // documentData is ready for extractPostData()
  * }
  * ```
  */

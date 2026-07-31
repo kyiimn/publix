@@ -2,6 +2,7 @@ import { fetchMergeTarget, readPrintControlFile } from './lib/merge.js';
 import { loadFonts } from './lib/load-fonts.js';
 import { loadColors } from './lib/load-colors.js';
 import { inlineImages, type RealImageInfo } from './lib/inline-images.js';
+import { extractPostData } from './render/extract-post-data.js';
 import { renderPdf } from './render/render-pdf.js';
 import path from 'node:path';
 
@@ -42,10 +43,17 @@ const runMerge = async (): Promise<void> => {
 
   const outputDir = path.resolve(process.cwd(), 'output');
 
-  const result = await renderPdf({
+  const { postData } = await extractPostData({
     documentData: inlinedDoc,
     fonts,
     colorSet,
+  });
+
+  const result = await renderPdf({
+    widthMm: inlinedDoc.width,
+    heightMm: inlinedDoc.height,
+    postData,
+    fonts,
     realImages,
     outputDir,
   });

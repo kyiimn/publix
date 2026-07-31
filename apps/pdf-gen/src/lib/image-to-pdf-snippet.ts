@@ -1,6 +1,7 @@
 import { promises as fs } from 'node:fs';
 import { PDFDocument, pushGraphicsState, popGraphicsState, clip, endPath } from 'pdf-lib';
-import { createLogger } from '@paper-gen/core';
+import { createLogger, getTempDir } from '@paper-gen/core';
+import { join } from 'node:path';
 import {
   extractClipPathAsSvg,
   extractMaskChannelAsSvg,
@@ -43,8 +44,9 @@ type SnippetInput = {
  */
 export const imageToPdfSnippet = async (inputPath: string, input: SnippetInput): Promise<string> => {
   const uniqueId = randomUUID();
-  const finalPdfPath = `snippet_${uniqueId}.pdf`;
-  const tempSrcPdf = `temp_src_${uniqueId}.pdf`;
+  const tempDir = getTempDir();
+  const finalPdfPath = join(tempDir, `snippet_${uniqueId}.pdf`);
+  const tempSrcPdf = join(tempDir, `temp_src_${uniqueId}.pdf`);
   let svgPathFile: string | null = null;
 
   try {
