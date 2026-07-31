@@ -105,7 +105,7 @@ const columns: ColumnDef<AdLayoutResponse>[] = [
   },
   {
     accessorKey: 'pageName',
-    header: '면제목',
+    header: '면명',
     cell: ({ getValue, row }) => (
       <span className={cn(!row.original.uid && 'text-muted-foreground')}>
         {getValue<string>()}

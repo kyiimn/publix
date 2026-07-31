@@ -290,7 +290,7 @@ function AdEditorUidPage(): React.ReactElement {
     { label: '섹션', value: `${adLayout.sectionName}${String(adLayout.sectionPage)}` },
     { label: '지역', value: adLayout.regionName },
     { label: '판', value: adLayout.editionName },
-    { label: '면제목', value: adLayout.pageName },
+    { label: '면명', value: adLayout.pageName },
     { label: '광고지역', value: adLayout.adRegionName ?? '-' },
     { label: '광고규격', value: adLayout.adInfoName ?? '-' },
   ];

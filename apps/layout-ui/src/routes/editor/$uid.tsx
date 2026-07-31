@@ -249,7 +249,7 @@ function EditorUidPage(): React.ReactElement {
     { label: '섹션', value: `${pageLayout.sectionName}${String(pageLayout.sectionPage)}` },
     { label: '지역', value: pageLayout.regionName },
     { label: '판', value: pageLayout.editionName },
-    { label: '면제목', value: pageLayout.pageName },
+    { label: '면명', value: pageLayout.pageName },
   ];
 
   return (

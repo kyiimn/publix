@@ -93,7 +93,7 @@ const columns: ColumnDef<PageLayoutResponse>[] = [
   },
   {
     accessorKey: 'pageName',
-    header: '면제목',
+    header: '면명',
   },
   {
     accessorKey: 'adInfoName',
