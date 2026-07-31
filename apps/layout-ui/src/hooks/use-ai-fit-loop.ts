@@ -82,6 +82,7 @@ export function useAiFitLoop(params: UseAiFitLoopParams): { retry: () => void } 
   const paragraphLastRenderDetailRef = React.useRef<RenderCompleteEventDetail | null>(null);
   // 재시도 toast의 "재시도" 버튼이 호출할 수 있도록 마지막 오버플로우 paragraph 보관.
   const retryParagraphRef = React.useRef<LayoutParagraphElement | null>(null);
+  const retryToastIdRef = React.useRef<string | null>(null);
 
   /**
    * AI 맞춤 루프의 핵심. `attempt`는 0부터 시작하며, 3회(`AI_FIT_MAX_RETRY`)
@@ -111,7 +112,7 @@ export function useAiFitLoop(params: UseAiFitLoopParams): { retry: () => void } 
         // 3회 재시도 후에도 오버플로우가 남아 있으면 재시도 버튼이 있는 toast 노출.
         // 동일 paragraph에 대해 추가 재시도를 트리거할 수 있도록 보관.
         retryParagraphRef.current = paragraph;
-        toast.add({
+        const toastId = toast.add({
           type: 'warning',
           title: 'AI 틀넘침 조정 실패',
           description: '3회 재시도 후에도 틀넘침이 남아 있습니다. 다시 시도하시겠어요?',
@@ -122,10 +123,13 @@ export function useAiFitLoop(params: UseAiFitLoopParams): { retry: () => void } 
               const p = retryParagraphRef.current;
               const detail = paragraphLastRenderDetailRef.current;
               if (!p || !detail) return;
+              toast.close(toastId);
+              retryToastIdRef.current = null;
               void runAiFitLoop(p, detail, 0);
             },
           },
         });
+        retryToastIdRef.current = toastId;
         return;
       }
 
@@ -278,6 +282,11 @@ export function useAiFitLoop(params: UseAiFitLoopParams): { retry: () => void } 
     const detail = paragraphLastRenderDetailRef.current;
     if (!paragraph || !detail) return;
     if (aiFitRunningRef.current) return;
+    const toastId = retryToastIdRef.current;
+    if (toastId) {
+      toast.close(toastId);
+      retryToastIdRef.current = null;
+    }
     void runAiFitLoop(paragraph, detail, 0);
   }, [runAiFitLoop]);
 
