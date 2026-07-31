@@ -21,6 +21,8 @@ export type AdLayoutResponse = {
   pressedAt: string | null;
   /** Denormalised from PagePlan → Media. */
   mediaName: string;
+  /** Denormalised from PagePlan → Publish (YYYYMMDD). */
+  pubDate: string;
   /** Denormalised from PagePlan. */
   page: number;
   pageName: string;
