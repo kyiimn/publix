@@ -7,7 +7,7 @@ import { parsePubDateToDate } from "@/lib/pub-date";
 import { storage, buildStoragePath, buildStorageDir, STORAGE_TYPES } from "@/modules/storage";
 import type { StorageType } from "@/modules/storage";
 import { FontInfoService } from "@/modules/admin/font-info/font-info.service";
-import { prisma } from "@/lib/db";
+import { prisma } from "@paper-gen/db";
 
 type FileResolver = (
   companyUid: string,

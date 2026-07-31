@@ -1,4 +1,4 @@
-import { UserInfo, UserRole } from "@/generated/client";
+import { UserInfo, UserRole } from "@paper-gen/db";
 
 /** User entity with role fields flattened and dept/company info resolved — password excluded, safe for API responses */
 export type UserEntity = Omit<UserInfo, "password"> &

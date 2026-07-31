@@ -1,5 +1,5 @@
 import { MediaAiChatClient } from "@/modules/admin/media/media-ai-chat";
-import { prisma } from "@/lib/db";
+import { prisma } from "@paper-gen/db";
 import { createLogger } from "@paper-gen/core";
 import type { AiStatusResponse, FitTextRequest, FitTextResponse } from "@paper-gen/dto";
 

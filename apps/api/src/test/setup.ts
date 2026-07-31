@@ -1,5 +1,5 @@
 import { beforeAll, afterAll } from "vitest";
-import { prisma } from "@/lib/db";
+import { prisma } from "@paper-gen/db";
 
 beforeAll(async () => {
   await prisma.$connect();

@@ -1,4 +1,4 @@
-import { prisma } from "@/lib/db";
+import { prisma } from "@paper-gen/db";
 import { HttpError } from "@/lib/http-error";
 
 type LayoutRow = {

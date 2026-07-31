@@ -22,16 +22,16 @@ This file covers only `apps/api`-specific rules. Everything else inherits from r
 ## STRUCTURE
 
 ```
-prisma/          # Prisma schema and migrations — outside src/
 src/
 ├── app.ts          # Express entry point
-├── lib/            # Prisma client singleton, shared utilities
+├── lib/            # Shared utilities (request guards, http error, db-error helpers)
 ├── middlewares/     # Shared Express middlewares (IP filter, etc.)
 ├── modules/        # Feature modules (flat structure per module)
 │   └── auth/      # Each module: types, service, controller, route, middleware
-├── test/           # Integration test setup
-└── generated/      # Prisma client output — do not edit manually
+└── test/           # Integration test setup
 ```
+
+DB access: `import { prisma } from "@paper-gen/db"` — Prisma client and schema live in `packages/db`.
 
 Dependency direction: `route → controller → service → (Prisma + types)`
 
@@ -80,5 +80,5 @@ Inherits from `/AGENTS.md`. Conventional Commits. Pass `tsc --noEmit` before PR.
 | Using the logger  | `RULES.md#logger`                 |
 | Implementing API  | `RULES.md#contract-compliance`    |
 | API endpoints     | `ENDPOINT.md`                     |
-| DB schema         | `prisma/schema.prisma`            |
+| DB schema         | `packages/db/prisma/schema.prisma`|
 | Env vars          | `.env.example`                    |

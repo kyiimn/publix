@@ -1,5 +1,5 @@
 import "dotenv/config";
-import { PrismaClient } from "@/generated/client";
+import { PrismaClient } from "../generated/client.js";
 import { PrismaPg } from "@prisma/adapter-pg";
 import pg from "pg";
 
@@ -19,7 +19,6 @@ export const prisma =
 
 if (process.env.NODE_ENV !== "production") globalForPrisma.prisma = prisma;
 
-// beforeExit supports async; exit does not — never use process.on("exit") for $disconnect()
 process.on("beforeExit", async (): Promise<void> => {
   await prisma.$disconnect();
 });

@@ -1,5 +1,5 @@
 import { Request, Response, NextFunction } from "express";
-import { prisma } from "@/lib/db";
+import { prisma } from "@paper-gen/db";
 import { companyScopeParamSchema, mediaScopeParamSchema } from "@paper-gen/dto";
 import { HttpError } from "@/lib/http-error";
 

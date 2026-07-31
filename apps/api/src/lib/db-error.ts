@@ -1,14 +1,8 @@
-import { Prisma } from "@/generated/client";
+import { isPrismaError, Prisma } from "@paper-gen/db";
 import { createLogger } from "@paper-gen/core";
 import { HttpError } from "./http-error";
 
 const logger = createLogger("db-error");
-
-export function isPrismaError(
-  error: unknown,
-): error is Prisma.PrismaClientKnownRequestError {
-  return error instanceof Prisma.PrismaClientKnownRequestError;
-}
 
 /**
  * Convert Prisma known errors into HttpError for proper HTTP status mapping.

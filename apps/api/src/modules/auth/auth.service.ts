@@ -1,6 +1,6 @@
 import * as bcrypt from "bcrypt";
 import { SignJWT, jwtVerify } from "jose";
-import { prisma } from "@/lib/db";
+import { prisma } from "@paper-gen/db";
 import { HttpError } from "@/lib/http-error";
 import { AUTH_CODES } from "./auth-codes";
 import type { AuthUserEntity, TokenPair } from "./auth.types";

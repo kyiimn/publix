@@ -1,10 +1,10 @@
 import type { Request } from "express";
 import type { AuthUserEntity } from "@/modules/auth/auth.types";
-import type { CompanyInfo } from "@/generated/client";
+import type { CompanyInfo } from "@paper-gen/db";
 import { HttpError } from "./http-error";
 import { AUTH_CODES } from "@/modules/auth/auth-codes";
 
-type MediaInfoWithCompany = import("@/generated/client").MediaInfo & {
+type MediaInfoWithCompany = import("@paper-gen/db").MediaInfo & {
   company: { name: string };
 };
 

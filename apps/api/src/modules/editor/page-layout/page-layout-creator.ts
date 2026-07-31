@@ -1,5 +1,5 @@
 import { join } from "node:path";
-import { prisma } from "@/lib/db";
+import { prisma } from "@paper-gen/db";
 import { createLogger } from "@paper-gen/core";
 import { parsePubDateToDate } from "@/lib/pub-date";
 import { storage, buildStorageDir } from "@/modules/storage";

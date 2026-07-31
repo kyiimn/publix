@@ -13,11 +13,15 @@ paper-gen/
 ├── apps/
 │   ├── api/                # API server (Express + DDD + Prisma)
 │   ├── layout-ui/         # Layout UI frontend (React + shadcn/ui + Tailwind 4)
+│   ├── pdf-gen/            # PDF/TIFF generator CLI (LOCAL/FTP transfer)
 │   └── system-ui/          # System admin frontend (React + Astryx + TanStack Router)
 ├── packages/
 │   ├── core/                # Shared configs and libraries
 │   │   ├── tsconfig/        # Base tsconfig variants (base, app, react-lib)
 │   │   └── src/             # Shared types/utils entry point
+│   ├── db/                  # Shared Prisma client + generated types (single source of truth)
+│   │   ├── prisma/          # Prisma schema (schema.prisma) + config
+│   │   └── src/             # PrismaClient singleton, generated client, error helpers
 │   ├── dto/                 # Shared DTOs, Zod schemas, and API type definitions (single source of truth)
 │   │   └── src/             # DTO interfaces, Zod schemas, request/response types, enums
 │   ├── imaging/             # Image processing library for print workflows (Node.js)
@@ -101,5 +105,5 @@ Load only the relevant section anchor:
 | Insert mode                 | `packages/layout-element/docs/EDITING_INSERT.md` |
 | EditManager events          | `packages/layout-element/docs/EDITING_EVENTS.md` |
 | Imaging (clip path, mask, color) | `packages/imaging/src/` |
-| DB schema            | `prisma/schema.prisma`                   |
+| DB schema            | `packages/db/prisma/schema.prisma`       |
 | Env vars             | `.env.example`                           |

@@ -1,4 +1,4 @@
-import { prisma } from "@/lib/db";
+import { prisma } from "@paper-gen/db";
 import { createLogger } from "@paper-gen/core";
 import { DEFAULT_LIMIT } from "@paper-gen/dto";
 import type { CreateCompanyRequest, UpdateCompanyRequest, CompanyListQuery } from "@paper-gen/dto";

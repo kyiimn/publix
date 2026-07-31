@@ -1,4 +1,4 @@
-import { prisma } from "@/lib/db";
+import { prisma } from "@paper-gen/db";
 import { createLogger } from "@paper-gen/core";
 import { HttpError } from "@/lib/http-error";
 import { storage, buildStoragePath, buildStorageDir } from "@/modules/storage";
