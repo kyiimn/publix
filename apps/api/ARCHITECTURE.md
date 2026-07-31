@@ -37,16 +37,22 @@ prisma/
 └── migrations/
 
 src/
-├── app.ts                 # Express app entry point
-├── generated/             # Prisma output — do not edit manually
+├── app.ts                 # Express app entry point — router mounting, global error handler
+├── generated/             # Prisma client output — do not edit manually
+│   ├── client.ts           # PrismaClient + Prisma namespace
+│   ├── models/             # Per-model type definitions
+│   └── internal/           # Prisma internals (namespace adapters)
 ├── lib/
-│   ├── index.ts            # Re-exports
-│   ├── db.ts               # Prisma client singleton
-│   └── db-error.ts         # Prisma error helpers
+│   ├── index.ts            # Re-exports (prisma, HttpError, guards, db-error helpers)
+│   ├── db.ts               # Prisma client singleton (PrismaPg adapter + pg.Pool)
+│   ├── db-error.ts         # Prisma error → HttpError conversion (P2002→422, P2025→404)
+│   ├── http-error.ts       # HttpError class (status + message + optional code)
+│   ├── request-guards.ts   # requireUser / requireScopeCompany / requireScopeMedia
+│   └── pub-date.ts         # YYYYMMDD → Date (UTC midnight) parser for storage paths
 ├── middlewares/
-│   └── ip-filter.middleware.ts   # Shared middlewares
+│   └── ip-filter.middleware.ts   # allowIP — CIDR whitelist middleware
 ├── modules/{module}/
-│   ├── {module}.types.ts          # Zod schemas + entity/inferred types
+│   ├── {module}.types.ts          # Zod schemas + entity/inferred types (optional)
 │   ├── {module}.service.ts        # Business logic + Prisma access
 │   ├── {module}.controller.ts     # HTTP handlers (arrow functions)
 │   ├── {module}.route.ts          # Express router + DI assembly
@@ -55,10 +61,80 @@ src/
 ├── test/
 │   ├── setup.ts
 │   └── app.ts
+└── types/
+    └── lunar-javascript.d.ts     # Ambient type declarations for untyped deps
 ```
 
 > `prisma/` lives at project root (outside `src/`).
 > `src/generated/` is the Prisma client output path — never edit manually, regenerate with `pnpm db:generate`.
+
+---
+
+## Module map
+
+Top-level routers mounted in `app.ts`. Each module owns its route, controller, service, and optional middleware.
+
+| Mount path      | Router file                         | Auth middleware                                                  | Scope middleware                          | Sub-modules                                                                                       |
+|-----------------|-------------------------------------|------------------------------------------------------------------|-------------------------------------------|---------------------------------------------------------------------------------------------------|
+| `/auth`         | `auth/auth.route.ts`                | `authenticate` on `/me`                                            | —                                         | —                                                                                                 |
+| `/system`       | `system/system.route.ts`            | — (IP filter at mount)                                           | `validateSystemCompanyScope`, `validateSystemMediaScope` | `company`, `company/:companyUid/dept`, `company/:companyUid/user`, `company/:companyUid/media` |
+| `/admin`        | `admin/admin.route.ts`             | `authenticate`, `requireAdmin`                                   | `requireCompanyScope` (per sub-router)   | `dept`, `user`, `media`, `ad-info`, `ad-region`, `region`, `page`, `edition`, `section`, `page-struct`, `holiday`, `font-info`, `color-info`, `output` |
+| `/planner`      | `planner/planner.route.ts`         | `authenticate`, `requirePlanner`                                 | `requireCompanyScope` (per sub-router)   | `color-info`, `holiday`, `page`, `page-header`, `page-template`, `week-plan`, `daily-plan`        |
+| `/editor`       | `editor/editor.route.ts`          | `authenticate`, `requireEditor`, `requireCompanyScope`           | (applied at router level)                 | `page-layout`, `ai`                                                                                |
+| `/ad-editor`    | `ad-editor/ad-editor.route.ts`     | `authenticate`, `requireAdEditor`, `requireCompanyScope`         | (applied at router level)                 | `ad-layout`                                                                                       |
+| `/print-control`| `print-control/print-control.route.ts` | `authenticate`, `requirePrintControl`, `requireCompanyScope` | (applied at router level)           | (inline controller — no sub-routers)                                                              |
+| `/code`         | `code/code.route.ts`              | `authenticate`, `requireCompanyScope`                            | (applied at router level)                 | `dept`, `user`, `media`, `ad-info`, `ad-region`, `region`, `page`, `edition`, `section`, `page-struct`, `holiday`, `font-info`, `color-info`, `page-header`, `page-template` (GET only) |
+| `/desk`         | `desk/desk.route.ts`             | `authenticate`, `requireCompanyScope`                            | (applied at router level)                 | `article`, `image`, `ad`                                                                           |
+| `/storage`      | `storage/storage.route.ts`       | `storageAuth` (Bearer + `access_token` cookie fallback)          | —                                         | (inline controller — `GET /:type/:uid`)                                                            |
+| `/ping`         | (inline in `app.ts`)             | —                                                                | —                                         | Health check                                                                                       |
+
+### IP filter
+
+`/system` is mounted with `allowIP(ADMIN_ALLOWED_IPS)` at the `app.ts` mount point. `ADMIN_ALLOWED_IPS` defaults to `127.0.0.1,::1`. The `trust proxy` setting must be configured for correct `req.ip` resolution behind a reverse proxy.
+
+---
+
+## Role-based access control
+
+`UserRole` fields drive the role middleware. Each role middleware accepts `isAdmin === true` as a bypass.
+
+| Middleware          | File                              | Required field            | Bypass           | Used by                          |
+|---------------------|-----------------------------------|---------------------------|------------------|----------------------------------|
+| `requireAdmin`      | `admin/admin.middleware.ts`       | `isAdmin === true`        | —                | `/admin`                         |
+| `requirePlanner`    | `planner/planner.middleware.ts`   | `isPlanner === true`      | `isAdmin`        | `/planner`                       |
+| `requireEditor`     | `editor/editor.middleware.ts`     | `isEditor === true`       | `isAdmin`        | `/editor`                        |
+| `requireAdEditor`   | `ad-editor/ad-editor.middleware.ts` | `isAd === true`         | `isAdmin`        | `/ad-editor`                     |
+| `requirePrintControl` | `print-control/print-control.middleware.ts` | `isPrintControl === true` | `isAdmin`  | `/print-control`                 |
+| `requireCompanyScope` | `admin/admin.middleware.ts`     | `req.user.companyUid` present | —           | `/admin` (per sub-router), `/planner` (per sub-router), `/editor`, `/ad-editor`, `/print-control`, `/code`, `/desk` |
+
+`requireCompanyScope` is defined in `admin/admin.middleware.ts` and re-exported by `planner`, `editor`, `ad-editor`, `print-control` middlewares for colocation.
+
+### Scope resolution middlewares (system module only)
+
+The `/system` module resolves scope from URL params (not JWT) because system admins operate across companies:
+
+| Middleware                  | Sets                          | Source            | Throws                  |
+|-----------------------------|-------------------------------|-------------------|-------------------------|
+| `validateSystemCompanyScope` | `req.scopeCompany`            | `:companyUid` param | 404 if company not found |
+| `validateSystemMediaScope`   | `req.scopeMedia` (+ `company`) | `:mediaUid` param  | 404 if media not found or not in scoped company |
+
+Use `requireScopeCompany(req)` / `requireScopeMedia(req)` from `@/lib/request-guards` inside controllers to extract these with a 500 fallback if middleware ordering is wrong.
+
+---
+
+## Shared library (`@/lib`)
+
+| Export                  | File              | Purpose                                                       |
+|-------------------------|-------------------|---------------------------------------------------------------|
+| `prisma`                | `db.ts`           | Prisma client singleton (PrismaPg adapter over `pg.Pool`)     |
+| `HttpError`             | `http-error.ts`   | Error class with `status`, `message`, optional `code`         |
+| `isPrismaError`         | `db-error.ts`     | Type guard for `PrismaClientKnownRequestError`               |
+| `throwPrismaAsHttpError`| `db-error.ts`     | P2002→422, P2025→404, else 400                                |
+| `handleControllerError` | `db-error.ts`     | Returns `{ status, response }` for manual error formatting   |
+| `requireUser`           | `request-guards.ts` | Throws 401 if `req.user` missing                             |
+| `requireScopeCompany`   | `request-guards.ts` | Throws 500 if `req.scopeCompany` missing                     |
+| `requireScopeMedia`     | `request-guards.ts` | Throws 500 if `req.scopeMedia` missing                       |
+| `parsePubDateToDate`    | `pub-date.ts`     | `YYYYMMDD` → `Date` (UTC midnight); 500 on invalid            |
 
 ---
 
@@ -80,6 +156,8 @@ For services that need Prisma, import the singleton directly:
 import { prisma } from "@/lib/db";
 ```
 
+Cross-module service reuse is allowed for read-only code endpoints — `code/code.route.ts` instantiates services from `admin/*` and `planner/*` and wraps them in read-only `Code*Controller` adapters.
+
 ---
 
 ## File rules
@@ -90,6 +168,7 @@ import { prisma } from "@/lib/db";
 - Entity types (`type {Module}Entity = Omit<PrismaType, "password">`)
 - Infer input types with `z.infer<typeof schema>`
 - No business logic
+- Shared DTO schemas live in `@paper-gen/dto` — import from there when a schema is reused across modules (e.g. `companyScopeParamSchema`, `mediaScopeParamSchema`)
 
 **`{module}.service.ts`**
 
@@ -98,13 +177,14 @@ import { prisma } from "@/lib/db";
 - No HTTP code (`req`, `res`, `next`) — ever
 - Export a class with arrow-function methods or plain async functions
 - **Private member fields must use `_` prefix** (`private readonly _repo`, `private _cache`)
+- Throw `HttpError` for expected error states; let Prisma errors propagate or convert with `throwPrismaAsHttpError`
 
 **`{module}.controller.ts`**
 
 - All handlers must be **arrow functions** (`getAll = async (...) => {}`)
 - Parse input with Zod: `schema.parse(req.body)`, `schema.parse(req.params)`
 - No business logic — delegate entirely to service
-- Always forward errors with `next(error)`
+- Always forward errors with `next(error)` (or use `handleControllerError` for manual formatting)
 - **Private member fields must use `_` prefix** (`private readonly _service`)
 
 **`{module}.route.ts`**
@@ -112,11 +192,13 @@ import { prisma } from "@/lib/db";
 - Import and instantiate service + controller
 - Chain middleware at registration: `router.patch("/:id", authenticate, controller.update)`
 - Pass handlers without calling: `controller.getAll` (arrow fn, no `.bind()` needed)
+- Sub-routers use `Router({ mergeParams: true })` when they need to read parent params (e.g. `:companyUid`)
 
 **`{module}.middleware.ts`** (optional)
 
-- Module-specific Express middleware (e.g. authentication)
-- Can depend on the module's service
+- Module-specific Express middleware (e.g. role checks, scope validation)
+- Can depend on the module's service or `@/lib` helpers
+- Re-export shared middleware (e.g. `requireCompanyScope`) for colocation convenience
 
 ---
 
@@ -125,6 +207,14 @@ import { prisma } from "@/lib/db";
 - Status codes: 200, 201, 204, 400, 401, 403, 404, 422, 500
 - Success: `{ ok: true, data: ... }`
 - Error: `{ ok: false, message: string, code?: string }`
+- Validation error (ZodError, 422): `{ ok: false, message: "Validation error", errors: { ... } }`
+- 404 fallback: `{ ok: false, message: "Not found" }`
+- Delete endpoints return `204 No Content` with empty body
+
+The global error handler in `app.ts`:
+1. `ZodError` → 422 with `errors` field
+2. `HttpError` → `error.status` (default 500), includes `code` if present
+3. Everything else → 500 with `message`
 
 ---
 
@@ -153,12 +243,14 @@ export type LoginInput = z.infer<typeof loginSchema>;
 
 ```typescript
 import { prisma } from "@/lib/db";
+import { HttpError } from "@/lib/http-error";
+import { throwPrismaAsHttpError } from "@/lib/db-error";
 import type { CreateModuleInput } from "./module.types";
 
 export class ModuleService {
   async getById(id: string) {
     const item = await prisma.module.findUnique({ where: { id } });
-    if (!item) throw new Error("Module not found");
+    if (!item) throw new HttpError(404, "Module not found", "NOT_FOUND");
     return item;
   }
 
@@ -167,7 +259,11 @@ export class ModuleService {
   }
 
   async create(dto: CreateModuleInput) {
-    return prisma.module.create({ data: dto });
+    try {
+      return await prisma.module.create({ data: dto });
+    } catch (error) {
+      throwPrismaAsHttpError(error);
+    }
   }
 }
 ```
@@ -207,6 +303,8 @@ export class ModuleController {
 
 ```typescript
 import { Router } from "express";
+import { authenticate } from "@/modules/auth/auth.route";
+import { requireCompanyScope } from "@/modules/admin/admin.middleware";
 import { ModuleService } from "./module.service";
 import { ModuleController } from "./module.controller";
 
@@ -214,11 +312,32 @@ const service    = new ModuleService();
 const controller = new ModuleController(service);
 
 const router = Router();
+router.use(authenticate);
+router.use(requireCompanyScope);
+
 router.get("/",      controller.getAll);
 router.get("/:id",   controller.getById);
 router.post("/",     controller.create);
 
 export default router;
+```
+
+### `{module}.middleware.ts` (role check pattern)
+
+```typescript
+import { Request, Response, NextFunction } from "express";
+import { HttpError } from "@/lib/http-error";
+import { AUTH_CODES } from "@/modules/auth/auth-codes";
+
+export const requireModule = (req: Request, _res: Response, next: NextFunction): void => {
+  if (!req.user?.isModule && !req.user?.isAdmin) {
+    throw new HttpError(403, "Module access required", AUTH_CODES.ADMIN_REQUIRED);
+  }
+  next();
+};
+
+// Re-export shared middleware for colocation
+export { requireCompanyScope } from "@/modules/admin/admin.middleware";
 ```
 
 ---
@@ -228,7 +347,9 @@ export default router;
 - [ ] `{module}.types.ts` — Zod schemas, inferred types, entity types
 - [ ] `{module}.service.ts` — Business logic, uses `prisma` singleton directly
 - [ ] `{module}.controller.ts` — Arrow function handlers, Zod validation, delegate to service
-- [ ] `{module}.route.ts` — DI assembly, middleware wiring
+- [ ] `{module}.route.ts` — DI assembly, middleware wiring, mount in `app.ts`
 - [ ] `{module}.middleware.ts` — Module-specific middleware (if needed)
 - [ ] Controller contains no business logic
 - [ ] Service contains no HTTP code
+- [ ] Shared Zod schemas reused from `@paper-gen/dto` where applicable
+- [ ] `ENDPOINT.md` updated with new endpoints

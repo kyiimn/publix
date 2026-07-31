@@ -11,10 +11,11 @@ Auto-generated reference of all HTTP endpoints, request/response shapes, and mid
 |------------|--------------------|
 | Framework  | Express 5          |
 | Base URL   | `http://localhost:3000` |
-| Auth       | JWT Bearer token   |
-| IP Filter  | `allowIP` middleware on `/admin` and `/system` routes |
+| Auth       | HttpOnly cookie-based JWT (`access_token` + `refresh_token`) |
+| IP Filter  | `allowIP` middleware on `/system` route |
 
-> **Storage routes** (`/storage/*`) require JWT auth but no IP filter.
+> **Auth model:** 이 API는 `Authorization: Bearer` 헤더를 사용하지 않습니다. 모든 인증은 HttpOnly 쿠키를 통해 수행됩니다. 자세한 내은 [`AUTH.md`](./AUTH.md)를 참조하세요.
+> **모든 요청에 `credentials: 'include'`가 필요합니다** (브라우저 쿠키 전송).
 
 ### Response Envelope
 
@@ -41,7 +42,8 @@ Delete endpoints return `204 No Content` with empty body on success.
 | Name         | Type   | Description                                     |
 |--------------|--------|-------------------------------------------------|
 | `uid`        | `uuid` | Entity UID (Zod `z.string().uuid()`)            |
-| `companyUid` | `uuid` | Company UID — resolved to `req.scopeCompany` by middleware |
+| `companyUid` | `uuid` | Company UID — resolved to `req.scopeCompany` by `validateSystemCompanyScope` (system routes) |
+| `mediaUid`   | `uuid` | Media UID — resolved to `req.scopeMedia` by `validateSystemMediaScope` (system routes) |
 
 ### Common Query Parameters (List Endpoints)
 
@@ -55,6 +57,7 @@ All `GET` list endpoints support pagination, sorting, and search via query param
 | `sortOrder` | `string` | no       | *(varies)* | `asc` or `desc`                                    |
 | `search`    | `string` | no       | —          | Case-insensitive partial match on searchable fields |
 | `isUse`     | `boolean`| no       | —          | Filter by active/inactive status. Accepts `"true"`/`"1"` → `true`, `"false"`/`"0"` → `false`, empty → undefined |
+| `mediaUid`  | `uuid`   | no       | —          | Filter by specific media (admin/planner sub-resources) |
 
 † `limit` defaults to `20` when `page` is provided but `limit` is omitted. When `page` is omitted, `limit` is ignored and all matching rows are returned.
 
@@ -94,6 +97,8 @@ All `GET` list endpoints support pagination, sorting, and search via query param
 }
 ```
 
+### Sort/Search Reference
+
 | Endpoint           | `sortBy` values                    | Default `sortBy` / `sortOrder` | Searchable fields           | `isUse` filter |
 |--------------------|------------------------------------|---------------------------------|------------------------------|----------------|
 | Company            | `name`, `createdAt`               | `createdAt` desc               | `name`                      | via role       |
@@ -117,12 +122,17 @@ All `GET` list endpoints support pagination, sorting, and search via query param
 
 | Middleware                      | Scope  | Purpose                                                |
 |---------------------------------|--------|--------------------------------------------------------|
-| `authenticate`                  | Auth   | Validates Bearer token, sets `req.user`                |
-| `storageAuth`                   | Storage| Validates Bearer header OR `access_token` cookie, sets `req.user` |
-| `requireCompanyScope`           | Admin, Code | Ensures `req.user.companyUid` exists (403 if missing)  |
-| `allowIP(ADMIN_ALLOWED_IPS)`   | Admin/System | IP whitelist from `ADMIN_ALLOWED_IPS` env var          |
-| `validateSystemCompanyScope`    | System | Validates `:companyUid` param, sets `req.scopeCompany` |
-| `validateSystemMediaScope`      | System | Validates `:mediaUid` belongs to scoped company, sets `req.scopeMedia` |
+| `authenticate`                  | Most routes | Validates `access_token` cookie, auto-rotates via `refresh_token` cookie, sets `req.user` |
+| `storageAuth`                   | `/storage` | Validates `access_token` cookie only (no rotation), sets `req.user` |
+| `requireAdmin`                  | `/admin` | `req.user.isAdmin === true` (403 otherwise)            |
+| `requirePlanner`                | `/planner` | `req.user.isPlanner \|\| req.user.isAdmin` (403 otherwise) |
+| `requireEditor`                 | `/editor` | `req.user.isEditor \|\| req.user.isAdmin` (403 otherwise) |
+| `requireAdEditor`               | `/ad-editor` | `req.user.isAd \|\| req.user.isAdmin` (403 otherwise)   |
+| `requirePrintControl`           | `/print-control` | `req.user.isPrintControl \|\| req.user.isAdmin` (403 otherwise) |
+| `requireCompanyScope`           | Admin, Code, Desk, Editor, etc. | `req.user.companyUid` exists (403 if missing)  |
+| `allowIP(ADMIN_ALLOWED_IPS)`   | `/system` | IP whitelist from `ADMIN_ALLOWED_IPS` env var          |
+| `validateSystemCompanyScope`    | `/system` | Validates `:companyUid` param, sets `req.scopeCompany` |
+| `validateSystemMediaScope`      | `/system` | Validates `:mediaUid` belongs to scoped company, sets `req.scopeMedia` |
 
 ---
 
@@ -144,125 +154,82 @@ pong
 
 Base path: `/auth`
 
-No IP filter. `authenticate` middleware only on `/me` and `/storage-cookie`.
+No IP filter. `authenticate` middleware only on `/me`.
 
-> **See [`AUTH.md`](./AUTH.md) for the complete authentication guide** — token mechanism, refresh flow, activation checks, sequence diagrams, and integration examples.
+> **See [`AUTH.md`](./AUTH.md) for the complete authentication guide** — cookie mechanism, auto-refresh rotation, activation checks, sequence diagrams, and integration examples.
 
 ### Token Strategy
 
-| Token         | Storage                            | Path            | Purpose                                      |
-|---------------|------------------------------------|-----------------|----------------------------------------------|
-| accessToken   | JS memory (React state)            | —               | API authorization via `Bearer` header        |
-| refreshToken  | HttpOnly cookie (`refresh_token`)  | `/auth`         | Silent session restore via `/auth/refresh`   |
-| storage token | HttpOnly cookie (`access_token`)   | `/storage`      | Browser file access (`@font-face`, etc.)    |
+| Token         | Storage                            | Cookie name       | Path  | Purpose                                      |
+|---------------|------------------------------------|------------------|-------|----------------------------------------------|
+| accessToken   | HttpOnly cookie (session-only)     | `access_token`   | `/`   | API authorization (auto-rotated by middleware) |
+| refreshToken  | HttpOnly cookie (persistent, 14d)  | `refresh_token`  | `/`   | Silent session restore via auto-rotation    |
 
-**All auth endpoints require `credentials: 'include'`** in the browser (for cookie handling).
+> **모든 auth 엔드포인트에 `credentials: 'include'`가 필요합니다.** Bearer 헤더는 사용하지 않습니다.
+> `/auth/refresh` 엔드포인트는 **존재하지 않습니다** — refresh는 `authenticate` 미들웨어에서 자동 수행됩니다.
 
 ### Activation Checks
 
-All auth endpoints that issue or verify tokens enforce activation checks:
+All token issuance and verification enforce activation checks:
 
-| Check                          | Condition                                       | Error Message                | HTTP Status |
-|--------------------------------|-------------------------------------------------|------------------------------|-------------|
-| User disabled                  | `UserRole.isUse === false`                      | `"User account is disabled"` | `401`       |
-| Company disabled               | `UserRole.mediaUid !== null` AND `CompanyRole.isUse === false` | `"Company account is disabled"` | `401` |
+| Check                          | Condition                                       | Error Message                | HTTP Status | Code              |
+|--------------------------------|-------------------------------------------------|------------------------------|-------------|-------------------|
+| User disabled                  | `UserRole.isUse === false`                      | `"User account is disabled"` | `401`       | `USER_DISABLED`   |
+| Company disabled               | `UserRole.mediaUid !== null` AND `CompanyRole.isUse === false` | `"Company account is disabled"` | `401` | `COMPANY_DISABLED` |
 
-These checks run in `login`, `refresh`, and `verifyAccessToken` (every API request). A user or company deactivated mid-session will be blocked immediately — existing tokens are not sufficient.
+These checks run in `login`, `refresh` (auto-rotation), and `verifyAccessToken` (every API request). A user or company deactivated mid-session will be blocked immediately.
 
 ### `POST /auth/login`
 
-Authenticate a user. Returns `accessToken` in the response body; sets `refresh_token` as an HttpOnly cookie.
+Authenticate a user. Sets `access_token` and `refresh_token` as HttpOnly cookies.
 
-Activation checks are applied **before** tokens are issued. If the user's account is disabled or the user's company is disabled, the request is rejected with `401`.
+Activation checks are applied **before** tokens are issued.
 
 **Request Body**
 
 | Field      | Type     | Required | Validation          |
 |------------|----------|----------|---------------------|
 | `loginId`  | `string` | yes      | `min(1)`            |
-| `password`  | `string` | yes      | `min(1)`            |
+| `password` | `string` | yes      | `min(1)`            |
 
 **Response** `200`
 
 ```json
 {
   "ok": true,
-  "data": {
-    "accessToken": "..."
-  }
+  "data": null
 }
 ```
 
-**Set-Cookie:** `refresh_token` — HttpOnly, Secure (production), SameSite=Lax, Path=`/auth`, Max-Age=14 days
+> 토큰은 응답 본문에 포함되지 않습니다. `Set-Cookie` 헤더로만 전달됩니다.
 
-**Error** `401` — Invalid credentials, user account disabled, or company account disabled.
+**Set-Cookie:**
+- `access_token` — HttpOnly, Secure (production), SameSite=Lax, Path=`/` (session cookie, no Max-Age)
+- `refresh_token` — HttpOnly, Secure (production), SameSite=Lax, Path=`/`, Max-Age=14 days
 
-### `POST /auth/refresh`
-
-Rotate the refresh token. Reads `refresh_token` from HttpOnly cookie (preferred) or request body (fallback). Returns a new `accessToken` in the body and rotates the `refresh_token` cookie (Refresh Token Rotation).
-
-Activation checks are applied **before** new tokens are issued. If the user or company has been disabled since the refresh token was issued, the request is rejected with `401` and the cookie is cleared.
-
-**Cookie:** `refresh_token` (sent automatically by browser)
-
-**Request Body** (optional, cookie takes priority)
-
-| Field          | Type     | Required | Validation |
-|----------------|----------|----------|------------|
-| `refreshToken` | `string` | no       | `min(1)`   |
-
-> **Note:** If the `refresh_token` cookie is present, the request body is ignored. The body field exists for backward compatibility only.
-
-**Response** `200`
-
-```json
-{
-  "ok": true,
-  "data": {
-    "accessToken": "..."
-  }
-}
-```
-
-**Set-Cookie:** `refresh_token` (rotated) — same attributes as login.
-
-**Error** `401` — Invalid/expired refresh token, user account disabled, or company account disabled. Cookie is cleared on failure.
+**Error** `401` — Invalid credentials (`INVALID_CREDENTIALS`), user account disabled (`USER_DISABLED`), company account disabled (`COMPANY_DISABLED`), no role (`NO_ROLE`).
 
 ### `POST /auth/logout`
 
-Invalidate the current refresh token and clear the cookie. Reads `refresh_token` from HttpOnly cookie (preferred) or request body.
+Revoke refresh token, release all content locks, and clear both cookies.
 
-**Cookie:** `refresh_token` (sent automatically by browser)
+**Request Body** (optional — only needed if `refresh_token` cookie is absent)
 
-**Request Body** (optional, cookie takes priority)
+| Field           | Type     | Required | Validation          |
+|----------------|----------|----------|---------------------|
+| `refreshToken` | `string` | no       | `min(1)`            |
 
-| Field          | Type     | Required | Validation |
-|----------------|----------|----------|------------|
-| `refreshToken` | `string` | no       | `min(1)`   |
+**Response** `204 No Content` (empty body)
 
-**Response** `204` (empty body)
+**Set-Cookie:** Both cookies cleared with `path=/`:
+- `clearCookie: access_token`
+- `clearCookie: refresh_token`
 
-**Clear-Cookie:** `refresh_token` — Path=`/auth`
-
-### `POST /auth/storage-cookie`
-
-Set an HttpOnly cookie that enables browser-based file access under `/storage/*`. **Requires `authenticate` middleware.**
-
-Use this endpoint after login or refresh — browsers cannot send `Authorization` headers for `@font-face` requests, so this cookie bridges the gap.
-
-**Request:** No body. Send Bearer token in `Authorization` header.
-
-**Response** `204` (empty body)
-
-**Set-Cookie:** `access_token` — HttpOnly, Secure (production), SameSite=Lax, Path=`/storage`, Max-Age=7 days
-
-**Error** `401` — Missing or invalid Bearer token.
+> Logout also calls `releaseAllLocks(userUid)` which clears locks on 5 tables: `pageLayout`, `pageLayoutAd`, `ad`, `article`, `image`.
 
 ### `GET /auth/me`
 
-Get the authenticated user's profile. **Requires `authenticate` middleware.**
-
-Activation checks are applied on every request — even if a valid Bearer token is presented, the request is rejected with `401` if the user or company has been disabled.
+Get the current authenticated user. Requires `authenticate` middleware.
 
 **Response** `200`
 
@@ -270,1016 +237,29 @@ Activation checks are applied on every request — even if a valid Bearer token 
 {
   "ok": true,
   "data": {
-    "uid": "...",
-    "deptUid": "...",
-    "loginId": "...",
-    "name": "...",
-    "email": "...",
+    "uid": "uuid",
+    "loginId": "user@example.com",
+    "name": "홍길동",
+    "email": "user@example.com",
+    "deptUid": "uuid",
     "createdAt": "...",
     "updatedAt": "...",
-    "companyUid": "...",
-    "companyName": "...",
-    "deptName": "...",
-    "mediaUid": "...",
-    "mediaName": "...",
-    "isAdmin": true,
-    "isPlanner": false,
+    "companyUid": "uuid",
+    "companyName": "회사명",
+    "deptName": "부서명",
+    "mediaUid": "uuid | null",
+    "mediaName": "매체명 | null",
+    "isAdmin": false,
+    "isPlanner": true,
     "isEditor": false,
+    "isAd": false,
+    "isPrintControl": false,
     "isUse": true
   }
 }
 ```
 
-**`/auth/me` response fields**
-
-| Field         | Type              | Description                              |
-|---------------|-------------------|------------------------------------------|
-| `uid`         | `string`          | User UID                                |
-| `deptUid`     | `string`          | Department UID                           |
-| `loginId`     | `string`          | Login ID                                 |
-| `name`        | `string`          | Display name                            |
-| `email`       | `string \| null`  | Email address                            |
-| `createdAt`   | `string`          | ISO 8601 timestamp                       |
-| `updatedAt`   | `string`          | ISO 8601 timestamp                       |
-| `companyUid`  | `string`          | Company UID (via department)            |
-| `companyName` | `string`          | Company name                             |
-| `deptName`    | `string`          | Department name                          |
-| `mediaUid`    | `string \| null`  | Assigned media UID (null if unassigned)  |
-| `mediaName`   | `string \| null`  | Assigned media name (null if unassigned)|
-| `isAdmin`     | `boolean`         | Admin role flag                          |
-| `isPlanner`   | `boolean`         | Planner role flag                        |
-| `isEditor`    | `boolean`         | Editor role flag                         |
-| `isUse`       | `boolean`         | User active status                       |
-
-**Error** `401` — Missing or invalid Bearer token, user account disabled, or company account disabled.
-
----
-
-## Admin
-
-Base path: `/admin`
-
-**Middleware chain:** `allowIP(ADMIN_ALLOWED_IPS)` → `authenticate` → (per-route scope middleware)
-
-All admin endpoints require both IP whitelist and a valid JWT. Company context comes from `req.user.companyUid` (JWT claim).
-
-### Company-Scoped Sub-Resources
-
-These resources belong to the authenticated user's company (`companyUid` from JWT).
-
----
-
-### Department
-
-Base path: `/admin/dept`
-Middleware: `authenticate` → `requireCompanyScope`
-
-#### `GET /admin/dept`
-
-List departments for the authenticated user's company. Supports pagination, sorting, and search.
-
-**Query Parameters**
-
-| Parameter   | Type      | Required | Default | Description                              |
-|-------------|-----------|----------|---------|------------------------------------------|
-| `page`      | `int`     | no       | —       | Page number (1-based). Omit for all rows. |
-| `limit`     | `int`     | no       | `20`†   | Items per page (1–100). Requires `page`.  |
-| `sortBy`    | `string`  | no       | `sort`  | `sort`, `name`, `deptId`, `createdAt`   |
-| `sortOrder` | `string`  | no       | `asc`   | `asc` or `desc`                          |
-| `search`    | `string`  | no       | —       | Case-insensitive partial match on `name` |
-| `isUse`     | `boolean` | no       | —       | Filter by active/inactive status         |
-
-† Default applies only when `page` is provided.
-
-**Response** `200` — paginated (`page` provided)
-
-```json
-{
-  "ok": true,
-  "data": {
-    "items": [ { "uid": "...", "companyUid": "...", "companyName": "...", "deptId": 1, "name": "...", "sort": 0, "isUse": true } ],
-    "total": 1,
-    "page": 1,
-    "limit": 20
-  }
-}
-```
-
-**Response** `200` — all rows (`page` omitted)
-
-```json
-{
-  "ok": true,
-  "data": {
-    "items": [ { "uid": "...", "companyUid": "...", "companyName": "...", "deptId": 1, "name": "...", "sort": 0, "isUse": true } ],
-    "total": 1
-  }
-}
-```
-
-#### `GET /admin/dept/:uid`
-
-Get a single department.
-
-#### `POST /admin/dept`
-
-Create a department.
-
-**Request Body**
-
-| Field   | Type      | Required | Default | Validation          |
-|---------|-----------|----------|---------|---------------------|
-| `deptId`| `integer` | yes      | —       | `int().positive()`  |
-| `name`  | `string`  | yes      | —       | `min(1).max(128)`   |
-| `sort`  | `integer` | no       | `0`     | `int()`             |
-| `isUse` | `boolean` | no       | `true`  | —                   |
-
-**Response** `201`
-
-#### `PATCH /admin/dept/:uid`
-
-Update a department. Only provided fields are patched.
-
-**Request Body** (all optional)
-
-| Field   | Type      | Validation          |
-|---------|-----------|---------------------|
-| `name`  | `string`  | `min(1).max(128)`   |
-| `sort`  | `integer` | `int()`             |
-| `isUse` | `boolean` | —                   |
-
-**Response** `200`
-
-#### `DELETE /admin/dept/:uid`
-
-Delete a department.
-
-**Response** `204` (empty body)
-
----
-
-### User
-
-Base path: `/admin/user`
-Middleware: `authenticate` → `requireCompanyScope`
-
-#### `GET /admin/user`
-
-List users for the authenticated user's company. Supports pagination, sorting, and search.
-
-**Query Parameters**
-
-| Parameter   | Type      | Required | Default     | Description                                    |
-|-------------|-----------|----------|-------------|------------------------------------------------|
-| `page`      | `int`     | no       | —           | Page number (1-based). Omit for all rows.       |
-| `limit`     | `int`     | no       | `20`†       | Items per page (1–100). Requires `page`.        |
-| `sortBy`    | `string`  | no       | `createdAt` | `name`, `loginId`, `createdAt`                 |
-| `sortOrder` | `string`  | no       | `desc`      | `asc` or `desc`                                |
-| `search`    | `string`  | no       | —           | Case-insensitive partial match on `name`, `loginId`, `email` |
-| `isUse`     | `boolean` | no       | —           | Filter by active/inactive status. Accepts `"true"`/`"1"` → `true`, `"false"`/`"0"` → `false`, empty → undefined |
-| `role`      | `string`  | no       | —           | Filter by role: `"admin"` → `isAdmin=true`, `"planner"` → `isPlanner=true`, `"editor"` → `isEditor=true` |
-
-† Default applies only when `page` is provided.
-
-#### `GET /admin/user/:uid`
-
-Get a single user. Password is never included in the response.
-
-**Response fields**
-
-| Field         | Type              | Description                          |
-|---------------|-------------------|--------------------------------------|
-| `uid`         | `string`          | User UID                             |
-| `deptUid`     | `string`          | Department UID                       |
-| `companyUid`  | `string`          | Company UID                          |
-| `companyName` | `string`          | Company name                         |
-| `deptName`    | `string`          | Department name                      |
-| `loginId`     | `string`          | Login ID                             |
-| `name`        | `string`          | User display name                    |
-| `email`       | `string \| null`  | Email address                        |
-| `isAdmin`     | `boolean`         | Admin role flag                      |
-| `isPlanner`   | `boolean`         | Planner role flag                    |
-| `isEditor`    | `boolean`         | Editor role flag                     |
-| `isUse`       | `boolean`         | Active status                        |
-| `mediaUid`    | `string \| null`  | Assigned media UID (nullable)        |
-| `mediaName`   | `string \| null`  | Assigned media name (nullable)       |
-| `createdAt`   | `string`          | ISO 8601 timestamp                   |
-| `updatedAt`   | `string`          | ISO 8601 timestamp                   |
-
-#### `POST /admin/user`
-
-Create a user.
-
-**Request Body**
-
-| Field       | Type              | Required | Default | Validation              |
-|-------------|-------------------|----------|---------|-------------------------|
-| `deptUid`   | `string`          | yes      | —       | `uuid()`                |
-| `loginId`   | `string`          | yes      | —       | `min(1).max(128)`       |
-| `password`  | `string`          | yes      | —       | `min(8).max(128)`       |
-| `name`      | `string`          | yes      | —       | `min(1).max(128)`       |
-| `email`     | `string`          | no       | —       | `.email()` (optional)   |
-| `isAdmin`   | `boolean`         | no       | `false` | —                       |
-| `isPlanner` | `boolean`         | no       | `false` | —                       |
-| `isEditor`  | `boolean`         | no       | `false` | —                       |
-| `isUse`     | `boolean`         | no       | `true`  | —                       |
-| `mediaUid`  | `string \| null`  | no       | —       | `uuid().nullable()`     |
-
-**Response** `201`
-
-#### `PATCH /admin/user/:uid`
-
-Update a user. Only provided fields are patched.
-
-**Request Body** (all optional)
-
-| Field       | Type              | Validation                    |
-|-------------|-------------------|-------------------------------|
-| `deptUid`   | `string`          | `uuid()`                      |
-| `password`  | `string`          | `min(8).max(128)`             |
-| `name`      | `string`          | `min(1).max(128)`             |
-| `email`     | `string`          | `.email().nullable()` or omit |
-| `isAdmin`   | `boolean`         | —                             |
-| `isPlanner` | `boolean`         | —                             |
-| `isEditor`  | `boolean`         | —                             |
-| `isUse`     | `boolean`         | —                             |
-| `mediaUid`  | `string \| null`  | `uuid().nullable()`           |
-
-> **Note:** `email` accepts `null` to clear the field, or can be omitted entirely. `mediaUid` accepts `null` to clear the media assignment.
-
-**Response** `200`
-
-#### `DELETE /admin/user/:uid`
-
-Delete a user.
-
-**Response** `204` (empty body)
-
----
-
-### Media
-
-Base path: `/admin/media`
-Middleware: `authenticate` → `requireCompanyScope`
-
-#### `GET /admin/media`
-
-List media for the authenticated user's company. Supports pagination, sorting, and search.
-
-**Query Parameters**
-
-| Parameter   | Type      | Required | Default    | Description                              |
-|-------------|-----------|----------|------------|------------------------------------------|
-| `page`      | `int`     | no       | —          | Page number (1-based). Omit for all rows. |
-| `limit`     | `int`     | no       | `20`†      | Items per page (1–100). Requires `page`.  |
-| `sortBy`    | `string`  | no       | `mediaId`  | `mediaId`, `name`, `createdAt`          |
-| `sortOrder` | `string`  | no       | `asc`      | `asc` or `desc`                          |
-| `search`    | `string`  | no       | —          | Case-insensitive partial match on `name` |
-| `isUse`     | `boolean` | no       | —          | Filter by active/inactive status         |
-
-† Default applies only when `page` is provided.
-
-#### `POST /admin/media`
-
-Create a media.
-
-**Request Body**
-
-| Field           | Type      | Required | Default | Validation             |
-|-----------------|-----------|----------|---------|------------------------|
-| `mediaId`       | `integer` | yes      | —       | `int().positive()`     |
-| `name`          | `string`  | yes      | —       | `min(1).max(128)`      |
-| `pressNum`      | `integer` | no       | `0`     | `int().min(0)`         |
-| `serverJobTime` | `string`  | no       | —       | `regex(/^\d{2}:\d{2}$/).nullable()` |
-| `isUse`         | `boolean` | no       | `true`  | —                      |
-
-**Response** `201`
-
-#### `GET /admin/media/:uid`
-
-Get a single media.
-
-Response includes `companyName` alongside `companyUid`.
-
-#### `PATCH /admin/media/:uid`
-
-Update a media.
-
-**Request Body** (all optional)
-
-| Field           | Type      | Validation             |
-|-----------------|-----------|------------------------|
-| `name`          | `string`  | `min(1).max(128)`      |
-| `pressNum`      | `integer` | `int().min(0)`         |
-| `serverJobTime` | `string`  | `regex(/^\d{2}:\d{2}$/).nullable()` |
-| `isUse`         | `boolean` | —                      |
-
-**Response** `200`
-
-#### `DELETE /admin/media/:uid`
-
-Delete a media.
-
-**Response** `204` (empty body)
-
----
-
-### Media Sub-Resources
-
-All media sub-resources are now flat routes under `/admin/{resource}`, scoped by `companyUid` from JWT. They are no longer nested under `/admin/media/:mediaUid`.
-
-- **List endpoints** accept an optional `mediaUid` query parameter to filter by media. If omitted, all items belonging to the company are returned.
-- **Create endpoints** require `mediaUid` in the request body (it identifies which media the resource belongs to).
-- **Single-item endpoints** use `:uid` path parameter and verify company ownership via `companyUid` from JWT.
-- Middleware: `authenticate` → `requireCompanyScope`
-- CRUD: GET list (paginated), GET by uid, POST create, PATCH update, DELETE
-- All GET list endpoints support `page`, `limit`, `sortBy`, `sortOrder`, `search`, and `mediaUid` query parameters. When `page` is omitted, all matching rows are returned; when `page` is provided, `limit` defaults to 20.
-
-> **Response shape:** All media sub-resources include these derived fields from their parent media and company:
-> - `companyUid` — the company UID the media belongs to
-> - `companyName` — the company name
-> - `mediaName` — the media name
->
-> For Holiday, these fields are `string | null` (since `mediaUid` is nullable).
-
----
-
-### Ad
-
-Base path: `/admin/ad`
-
-#### `GET /admin/ad` — List
-
-**Query Parameters** (extends common pagination)
-
-| Parameter   | Type      | Required | Default | Description                              |
-|-------------|-----------|----------|---------|------------------------------------------|
-| `mediaUid`  | `uuid`    | no       | —       | Filter by specific media. Omit for all. |
-| `page`      | `int`     | no       | —       | Page number (1-based). Omit for all rows. |
-| `limit`     | `int`     | no       | `20`†   | Items per page (1–100). Requires `page`.  |
-| `sortBy`    | `string`  | no       | `sort`  | `sort`, `name`, `createdAt`             |
-| `sortOrder` | `string`  | no       | `asc`   | `asc` or `desc`                          |
-| `search`    | `string`  | no       | —       | Case-insensitive partial match on `name` |
-
-#### `POST /admin/ad` — Create
-
-| Field          | Type      | Required | Default | Validation           |
-|----------------|-----------|----------|---------|----------------------|
-| `mediaUid`     | `uuid`    | yes      | —       | `uuid()`             |
-| `name`         | `string`  | yes      | —       | `min(1).max(128)`   |
-| `description`  | `string`  | no       | —       | `max(4096)`         |
-| `height`       | `integer` | yes      | —       | `int().positive()`  |
-| `width`        | `integer` | yes      | —       | `int().positive()`  |
-| `isUse`        | `boolean` | no       | `true`  | —                    |
-| `sort`         | `integer` | no       | `0`     | `int()`              |
-
-#### `PATCH /admin/ad/:uid` — Update (all optional)
-
-| Field          | Type      | Validation           |
-|----------------|-----------|----------------------|
-| `name`         | `string`  | `min(1).max(128)`   |
-| `description`  | `string`  | `max(4096)`         |
-| `height`       | `integer` | `int().positive()`  |
-| `width`        | `integer` | `int().positive()`  |
-| `isUse`        | `boolean` | —                    |
-| `sort`         | `integer` | `int()`              |
-
----
-
-### Ad Region
-
-Base path: `/admin/ad-region`
-
-#### `GET` — List
-
-**Query Parameters** (extends common pagination)
-
-| Parameter   | Type      | Required | Default | Description                              |
-|-------------|-----------|----------|---------|------------------------------------------|
-| `mediaUid`  | `uuid`    | no       | —       | Filter by specific media. Omit for all. |
-| `page`      | `int`     | no       | —       | Page number (1-based). Omit for all rows. |
-| `limit`     | `int`     | no       | `20`†   | Items per page (1–100). Requires `page`.  |
-| `sortBy`    | `string`  | no       | `sort`  | `sort`, `name`, `code`                  |
-| `sortOrder` | `string`  | no       | `asc`   | `asc` or `desc`                          |
-| `search`    | `string`  | no       | —       | Case-insensitive partial match on `name` or `code` |
-
-#### `POST` — Create
-
-| Field     | Type      | Required | Default | Validation          |
-|-----------|-----------|----------|---------|---------------------|
-| `mediaUid`| `uuid`    | yes      | —       | `uuid()`            |
-| `code`    | `string`  | yes      | —       | `min(1).max(2)`      |
-| `name`    | `string`  | yes      | —       | `min(1).max(128)`   |
-| `isUse`   | `boolean` | no       | `true`  | —                   |
-| `sort`    | `integer` | no       | `0`     | `int()`             |
-
-#### `PATCH` — Update (all optional)
-
-| Field   | Type      | Validation          |
-|---------|-----------|---------------------|
-| `name`  | `string`  | `min(1).max(128)`  |
-| `isUse` | `boolean` | —                   |
-| `sort`  | `integer` | `int()`             |
-
----
-
-### Region
-
-Base path: `/admin/region`
-
-#### `GET` — List
-
-**Query Parameters** (extends common pagination)
-
-| Parameter   | Type      | Required | Default | Description                              |
-|-------------|-----------|----------|---------|------------------------------------------|
-| `mediaUid`  | `uuid`    | no       | —       | Filter by specific media. Omit for all. |
-| `page`      | `int`     | no       | —       | Page number (1-based). Omit for all rows. |
-| `limit`     | `int`     | no       | `20`†   | Items per page (1–100). Requires `page`.  |
-| `sortBy`    | `string`  | no       | `sort`  | `sort`, `name`, `code`                  |
-| `sortOrder` | `string`  | no       | `asc`   | `asc` or `desc`                          |
-| `search`    | `string`  | no       | —       | Case-insensitive partial match on `name` or `code` |
-
-#### `POST` — Create
-
-| Field     | Type      | Required | Default | Validation          |
-|-----------|-----------|----------|---------|---------------------|
-| `mediaUid`| `uuid`    | yes      | —       | `uuid()`            |
-| `code`    | `string`  | yes      | —       | `min(1).max(2)`      |
-| `name`    | `string`  | yes      | —       | `min(1).max(128)`   |
-| `isUse`   | `boolean` | no       | `true`  | —                   |
-| `sort`    | `integer` | no       | `0`     | `int()`             |
-
-#### `PATCH` — Update (all optional)
-
-| Field   | Type      | Validation          |
-|---------|-----------|---------------------|
-| `name`  | `string`  | `min(1).max(128)`  |
-| `isUse` | `boolean` | —                   |
-| `sort`  | `integer` | `int()`             |
-
----
-
-### Page
-
-Base path: `/admin/page`
-
-#### `GET` — List
-
-**Query Parameters** (extends common pagination)
-
-| Parameter   | Type      | Required | Default | Description                              |
-|-------------|-----------|----------|---------|------------------------------------------|
-| `mediaUid`  | `uuid`    | no       | —       | Filter by specific media. Omit for all. |
-| `page`      | `int`     | no       | —       | Page number (1-based). Omit for all rows. |
-| `limit`     | `int`     | no       | `20`†   | Items per page (1–100). Requires `page`.  |
-| `sortBy`    | `string`  | no       | `sort`  | `sort`, `name`                            |
-| `sortOrder` | `string`  | no       | `asc`   | `asc` or `desc`                          |
-| `search`    | `string`  | no       | —       | Case-insensitive partial match on `name` |
-
-#### `POST` — Create
-
-| Field     | Type      | Required | Default | Validation          |
-|-----------|-----------|----------|---------|---------------------|
-| `mediaUid`| `uuid`    | yes      | —       | `uuid()`            |
-| `name`    | `string`  | yes      | —       | `min(1).max(128)`  |
-| `isUse`   | `boolean` | no       | `true`  | —                   |
-| `sort`    | `integer` | no       | `0`     | `int()`             |
-
-#### `PATCH` — Update (all optional)
-
-| Field   | Type      | Validation          |
-|---------|-----------|---------------------|
-| `isUse` | `boolean` | —                   |
-| `sort`  | `integer` | `int()`             |
-
----
-
-### Edition
-
-Base path: `/admin/edition`
-
-#### `GET` — List
-
-**Query Parameters** (extends common pagination)
-
-| Parameter   | Type      | Required | Default | Description                              |
-|-------------|-----------|----------|---------|------------------------------------------|
-| `mediaUid`  | `uuid`    | no       | —       | Filter by specific media. Omit for all. |
-| `page`      | `int`     | no       | —       | Page number (1-based). Omit for all rows. |
-| `limit`     | `int`     | no       | `20`†   | Items per page (1–100). Requires `page`.  |
-| `sortBy`    | `string`  | no       | `sort`  | `sort`, `name`, `id`                   |
-| `sortOrder` | `string`  | no       | `asc`   | `asc` or `desc`                          |
-| `search`    | `string`  | no       | —       | Case-insensitive partial match on `name` |
-
-#### `POST` — Create
-
-| Field     | Type      | Required | Default | Validation          |
-|-----------|-----------|----------|---------|---------------------|
-| `mediaUid`| `uuid`    | yes      | —       | `uuid()`            |
-| `id`      | `integer` | yes      | —       | `int()`             |
-| `name`    | `string`  | yes      | —       | `min(1).max(128)`  |
-| `isUse`   | `boolean` | no       | `true`  | —                   |
-| `sort`    | `integer` | no       | `0`     | `int()`             |
-
-#### `PATCH` — Update (all optional)
-
-| Field   | Type      | Validation          |
-|---------|-----------|---------------------|
-| `name`  | `string`  | `min(1).max(128)`  |
-| `isUse` | `boolean` | —                   |
-| `sort`  | `integer` | `int()`             |
-
----
-
-### Section
-
-Base path: `/admin/section`
-
-#### `GET` — List
-
-**Query Parameters** (extends common pagination)
-
-| Parameter   | Type      | Required | Default | Description                              |
-|-------------|-----------|----------|---------|------------------------------------------|
-| `mediaUid`  | `uuid`    | no       | —       | Filter by specific media. Omit for all. |
-| `page`      | `int`     | no       | —       | Page number (1-based). Omit for all rows. |
-| `limit`     | `int`     | no       | `20`†   | Items per page (1–100). Requires `page`.  |
-| `sortBy`    | `string`  | no       | `sort`  | `sort`, `name`, `code`                  |
-| `sortOrder` | `string`  | no       | `asc`   | `asc` or `desc`                          |
-| `search`    | `string`  | no       | —       | Case-insensitive partial match on `name` or `code` |
-
-#### `POST` — Create
-
-| Field     | Type      | Required | Default | Validation          |
-|-----------|-----------|----------|---------|---------------------|
-| `mediaUid`| `uuid`    | yes      | —       | `uuid()`            |
-| `code`    | `string`  | yes      | —       | `min(1).max(2)`      |
-| `name`    | `string`  | yes      | —       | `min(1).max(128)`  |
-| `isUse`   | `boolean` | no       | `true`  | —                   |
-| `sort`    | `integer` | no       | `0`     | `int()`             |
-
-#### `PATCH` — Update (all optional)
-
-| Field   | Type      | Validation          |
-|---------|-----------|---------------------|
-| `name`  | `string`  | `min(1).max(128)`  |
-| `isUse` | `boolean` | —                   |
-| `sort`  | `integer` | `int()`             |
-
----
-
-### Page Struct
-
-Base path: `/admin/page-struct`
-
-#### `GET` — List
-
-**Query Parameters** (extends common pagination)
-
-| Parameter   | Type      | Required | Default | Description                              |
-|-------------|-----------|----------|---------|------------------------------------------|
-| `mediaUid`  | `uuid`    | no       | —       | Filter by specific media. Omit for all. |
-| `page`      | `int`     | no       | —       | Page number (1-based). Omit for all rows. |
-| `limit`     | `int`     | no       | `20`†   | Items per page (1–100). Requires `page`.  |
-| `sortBy`    | `string`  | no       | `sort`  | `sort`, `name`                            |
-| `sortOrder` | `string`  | no       | `asc`   | `asc` or `desc`                          |
-| `search`    | `string`  | no       | —       | Case-insensitive partial match on `name` |
-
-#### `POST` — Create
-
-| Field          | Type      | Required | Default | Validation          |
-|----------------|-----------|----------|---------|---------------------|
-| `mediaUid`     | `uuid`    | yes      | —       | `uuid()`            |
-| `name`         | `string`  | yes      | —       | `min(1).max(128)`  |
-| `paddingTop`   | `integer` | yes      | —       | `int()`            |
-| `paddingBottom` | `integer` | yes     | —       | `int()`            |
-| `paddingLeft`  | `integer` | yes      | —       | `int()`            |
-| `paddingRight` | `integer` | yes      | —       | `int()`            |
-| `height`       | `integer` | yes      | —       | `int()`            |
-| `width`        | `integer` | yes      | —       | `int()`            |
-| `columns`      | `number[]`| no       | `[1]`   | `array().min(1)`   |
-| `gap`          | `number`  | no       | `0`     | `min(0)`           |
-| `isUse`        | `boolean` | no       | `true`  | —                   |
-| `sort`         | `integer` | no       | `0`     | `int()`             |
-
-#### `PATCH` — Update (all optional)
-
-| Field           | Type      | Validation |
-|-----------------|-----------|------------|
-| `paddingTop`    | `integer` | `int()`    |
-| `paddingBottom` | `integer` | `int()`    |
-| `paddingLeft`   | `integer` | `int()`    |
-| `paddingRight`  | `integer` | `int()`    |
-| `height`        | `integer` | `int()`    |
-| `width`         | `integer` | `int()`    |
-| `columns`       | `number[]`| `array().min(1)` |
-| `gap`           | `number`  | `min(0)`   |
-| `isUse`         | `boolean` | —          |
-| `sort`          | `integer` | `int()`    |
-
----
-
-### Holiday
-
-Base path: `/admin/holiday`
-
-#### `GET` — List
-
-**Query Parameters** (extends common pagination)
-
-| Parameter   | Type      | Required | Default | Description                              |
-|-------------|-----------|----------|---------|------------------------------------------|
-| `mediaUid`  | `uuid`    | no       | —       | Filter by specific media. Omit for all. |
-| `page`      | `int`     | no       | —       | Page number (1-based). Omit for all rows. |
-| `limit`     | `int`     | no       | `20`†   | Items per page (1–100). Requires `page`.  |
-| `sortBy`    | `string`  | no       | `year`  | `year`, `month`, `day`, `name`           |
-| `sortOrder` | `string`  | no       | `asc`   | `asc` or `desc`                          |
-| `search`    | `string`  | no       | —       | Case-insensitive partial match on `name` |
-
-#### `POST` — Create
-
-| Field     | Type      | Required | Default | Validation              |
-|-----------|-----------|----------|---------|-------------------------|
-| `mediaUid`| `uuid`   | yes      | —       | `uuid()`                |
-| `name`    | `string`  | yes      | —       | `min(1).max(128)`      |
-| `year`    | `integer` | yes      | —       | `int()`                 |
-| `month`   | `integer` | yes      | —       | `int().min(1).max(12)`  |
-| `day`     | `integer` | yes      | —       | `int().min(1).max(31)`  |
-
-#### `PATCH` — Update (all optional)
-
-| Field   | Type      | Validation              |
-|---------|-----------|-------------------------|
-| `name`  | `string`  | `min(1).max(128)`      |
-| `year`  | `integer` | `int()`                 |
-| `month` | `integer` | `int().min(1).max(12)`  |
-| `day`   | `integer` | `int().min(1).max(31)`  |
-
----
-
-### Font Info
-
-Base path: `/admin/font-info`
-Middleware: `authenticate` → `requireCompanyScope`
-
-Font files are stored on the server via the storage module. A font file is uploaded at creation time and **cannot be replaced** after creation — only metadata fields are editable.
-
-#### `GET /admin/font-info` — List
-
-**Query Parameters** (extends common pagination)
-
-| Parameter   | Type      | Required | Default | Description                              |
-|-------------|-----------|----------|---------|------------------------------------------|
-| `page`      | `int`     | no       | —       | Page number (1-based). Omit for all rows. |
-| `limit`     | `int`     | no       | `20`†   | Items per page (1–100). Requires `page`.  |
-| `sortBy`    | `string`  | no       | `sort`  | `sort`, `name`, `createdAt`              |
-| `sortOrder` | `string`  | no       | `asc`   | `asc` or `desc`                          |
-| `search`    | `string`  | no       | —       | Case-insensitive partial match on `name` |
-| `isUse`     | `boolean` | no       | —       | Filter by active/inactive status         |
-
-† Default applies only when `page` is provided.
-
-#### `GET /admin/font-info/:uid` — Get single
-
-**Response** `200`
-
-```json
-{
-  "ok": true,
-  "data": {
-    "uid": "...",
-    "companyUid": "...",
-    "companyName": "...",
-    "name": "본문명조",
-    "description": null,
-    "fileName": "KMIBMyoungjo.ttf",
-    "fileSize": 12345678,
-    "extension": "ttf",
-    "sort": 1,
-    "isUse": true,
-    "createdAt": "...",
-    "updatedAt": "..."
-  }
-}
-```
-
-#### `POST /admin/font-info` — Create
-
-Creates a font info record and persists the font file to storage. **Multipart form data required** — the `file` field must contain a `.ttf` or `.otf` font file (max 50 MB).
-
-Text fields in multipart form are received as strings; the server coerces `sort` to number and `isUse` to boolean before validation.
-
-**Request** — `multipart/form-data`
-
-| Field          | Type                | Required | Default    | Validation                                  |
-|----------------|---------------------|----------|------------|---------------------------------------------|
-| `file`         | `File (.ttf/.otf)` | yes      | —          | Max 50 MB. Accepted extensions: `.ttf`, `.otf` |
-| `name`         | `string`            | yes      | —          | `min(1).max(128)`                          |
-| `description`  | `string`            | no       | —          | `max(4096)`                                |
-| `fileName`     | `string`            | no*      | —          | `min(1).max(256)`. Overridden by uploaded file name. Spaces are replaced with `_`. |
-| `fileSize`     | `integer`           | no*      | —          | Overridden by actual file size.             |
-| `sort`         | `string`†           | yes      | —          | `int().min(0)` — sent as string, coerced to number |
-| `isUse`        | `string`†           | no       | `"true"`   | `boolean()` — sent as `"true"`/`"false"`, coerced |
-
-† Multer sends text fields as strings; the controller coerces before validation.
-\* `fileName` and `fileSize` are optional in the schema — when a file is uploaded, the server fills them from the file metadata. `extension` is derived from the file and stored in the database. Spaces in `fileName` are replaced with `_`.
-
-**Response** `201`
-
-#### `PATCH /admin/font-info/:uid` — Update
-
-Updates metadata only. **Font file replacement is not allowed** — the `file` field is not accepted on update.
-
-**Request Body** — `application/json` (all optional)
-
-| Field          | Type      | Validation                                  |
-|----------------|-----------|---------------------------------------------|
-| `name`         | `string`  | `min(1).max(128)`                          |
-| `description`  | `string`  | `max(4096)`                                |
-| `fileName`     | `string`  | `min(1).max(256)` — display name only; does not affect the stored file. Spaces are replaced with `_`. |
-| `sort`         | `integer` | `int()`                                    |
-| `isUse`         | `boolean` | —                                           |
-
-> **Note:** `fileSize` and `extension` are read-only — derived from the stored file and never accepted on update.
-
-**Response** `200`
-
-#### `DELETE /admin/font-info/:uid` — Delete
-
-Deletes the font info record and its associated font file from storage.
-
-**Response** `204` (empty body)
-
----
-
-## Storage
-
-Base path: `/storage`
-Middleware: `storageAuth`
-
-Serves stored files for download/preview. The `companyUid` is always derived from the authenticated user's JWT — callers cannot access files owned by another company.
-
-`storageAuth` accepts **either** a `Bearer` token in the `Authorization` header **or** an `access_token` HttpOnly cookie scoped to `/storage`. This allows browsers to load fonts via `@font-face` (which cannot send custom headers) by first calling `POST /auth/storage-cookie` to set the cookie.
-
-### `GET /storage/:type/:uid`
-
-Serves a stored file by type and uid. The `type` segment selects a resolver that looks up the file's metadata (extension, MIME type, original name) from the database, then reads the binary from local storage.
-
-**Path Parameters**
-
-| Name   | Type     | Description                                       |
-|--------|----------|---------------------------------------------------|
-| `type` | `string` | File type key. Currently supported: `font`        |
-| `uid`  | `uuid`   | Entity UID (e.g. FontInfo uid for `font` type)    |
-
-**How it works:**
-1. `authenticate` middleware extracts `companyUid` from JWT.
-2. The resolver for the given `type` looks up the entity by `uid`, verifying `companyUid` ownership.
-3. The stored file is read from `font/{companyUid}/{uid}.{extension}` on disk.
-4. The response includes appropriate `Content-Type`, `Content-Disposition`, and `Cache-Control` headers.
-
-**Response** `200` — Binary file with headers:
-- `Content-Type`: `font/ttf`, `font/otf`, or `application/octet-stream`
-- `Content-Disposition`: `inline; filename="<originalFileName>"`
-- `Cache-Control`: `private, max-age=3600`
-
-**Errors**
-
-| Status | Code                  | Condition                                |
-|--------|-----------------------|------------------------------------------|
-| `400`  | `INVALID_STORAGE_TYPE`| Unsupported `type` value                 |
-| `401`  | `AUTH_REQUIRED`       | Missing or invalid Bearer token          |
-| `404`  | `NOT_FOUND`           | Entity not found or company mismatch    |
-| `404`  | `FILE_NOT_FOUND`      | Entity exists but file missing on disk   |
-
-**Supported types**
-
-| `type` | Resolver                            | Path pattern on disk               |
-|--------|-------------------------------------|-------------------------------------|
-| `font` | `FontInfoService.getFile()`         | `font/{companyUid}/{uid}.{ext}`    |
-
-> New file types can be added by registering a resolver in `RESOLVERS` inside `src/modules/storage/storage.controller.ts`.
-
----
-
-## Code
-
-Base path: `/code`
-
-**Middleware chain:** `authenticate` → `requireCompanyScope`
-
-All code endpoints require a valid JWT with a `companyUid` claim. **No IP filter or admin privileges required** — any authenticated user belonging to a company can access these read-only endpoints.
-
-Company context comes from `req.user.companyUid` (JWT claim). Data is automatically scoped to the authenticated user's company.
-
-> **Read-only:** Only `GET` endpoints are available. No create, update, or delete operations.
-
-### Department (read-only)
-
-Base path: `/code/dept`
-
-Mirrors `/admin/dept` but is read-only. Query parameters and response shapes are identical to the admin counterpart. See the [Admin Department](#department) section for details.
-
-#### `GET /code/dept`
-
-List departments for the authenticated user's company.
-
-#### `GET /code/dept/:uid`
-
-Get a single department.
-
----
-
-### User (read-only)
-
-Base path: `/code/user`
-
-Mirrors `/admin/user` but is read-only. Query parameters and response shapes are identical to the admin counterpart. See the [Admin User](#user) section for details.
-
-#### `GET /code/user`
-
-List users for the authenticated user's company.
-
-#### `GET /code/user/:uid`
-
-Get a single user.
-
----
-
-### Media (read-only)
-
-Base path: `/code/media`
-
-Mirrors `/admin/media` but is read-only. Query parameters and response shapes are identical to the admin counterpart. See the [Admin Media](#media) section for details.
-
-#### `GET /code/media`
-
-List media for the authenticated user's company.
-
-#### `GET /code/media/:uid`
-
-Get a single media.
-
----
-
-### Ad (read-only)
-
-Base path: `/code/ad`
-
-Mirrors `/admin/ad` but is read-only. Query parameters and response shapes are identical to the admin counterpart. See the [Admin Ad](#ad) section for details.
-
-#### `GET /code/ad`
-
-List ads for the authenticated user's company.
-
-#### `GET /code/ad/:uid`
-
-Get a single ad.
-
----
-
-### Ad Region (read-only)
-
-Base path: `/code/ad-region`
-
-Mirrors `/admin/ad-region` but is read-only. Query parameters and response shapes are identical to the admin counterpart. See the [Admin Ad Region](#ad-region) section for details.
-
-#### `GET /code/ad-region`
-
-List ad regions for the authenticated user's company.
-
-#### `GET /code/ad-region/:uid`
-
-Get a single ad region.
-
----
-
-### Region (read-only)
-
-Base path: `/code/region`
-
-Mirrors `/admin/region` but is read-only. Query parameters and response shapes are identical to the admin counterpart. See the [Admin Region](#region) section for details.
-
-#### `GET /code/region`
-
-List regions for the authenticated user's company.
-
-#### `GET /code/region/:uid`
-
-Get a single region.
-
----
-
-### Page (read-only)
-
-Base path: `/code/page`
-
-Mirrors `/admin/page` but is read-only. Query parameters and response shapes are identical to the admin counterpart. See the [Admin Page](#page) section for details.
-
-#### `GET /code/page`
-
-List pages for the authenticated user's company.
-
-#### `GET /code/page/:uid`
-
-Get a single page.
-
----
-
-### Edition (read-only)
-
-Base path: `/code/edition`
-
-Mirrors `/admin/edition` but is read-only. Query parameters and response shapes are identical to the admin counterpart. See the [Admin Edition](#edition) section for details.
-
-#### `GET /code/edition`
-
-List editions for the authenticated user's company.
-
-#### `GET /code/edition/:uid`
-
-Get a single edition.
-
----
-
-### Section (read-only)
-
-Base path: `/code/section`
-
-Mirrors `/admin/section` but is read-only. Query parameters and response shapes are identical to the admin counterpart. See the [Admin Section](#section) section for details.
-
-#### `GET /code/section`
-
-List sections for the authenticated user's company.
-
-#### `GET /code/section/:uid`
-
-Get a single section.
-
----
-
-### Page Struct (read-only)
-
-Base path: `/code/page-struct`
-
-Mirrors `/admin/page-struct` but is read-only. Query parameters and response shapes are identical to the admin counterpart. See the [Admin Page Struct](#page-struct) section for details.
-
-#### `GET /code/page-struct`
-
-List page structs for the authenticated user's company.
-
-#### `GET /code/page-struct/:uid`
-
-Get a single page struct.
-
----
-
-### Holiday (read-only)
-
-Base path: `/code/holiday`
-
-Mirrors `/admin/holiday` but is read-only. Query parameters and response shapes are identical to the admin counterpart. See the [Admin Holiday](#holiday) section for details.
-
-#### `GET /code/holiday`
-
-List holidays for the authenticated user's company.
-
-#### `GET /code/holiday/:uid`
-
-Get a single holiday.
-
----
-
-### Font Info (read-only)
-
-Base path: `/code/font-info`
-
-Mirrors `/admin/font-info` but is read-only. Query parameters and response shapes are identical to the admin counterpart. See the [Admin Font Info](#font-info) section for details.
-
-#### `GET /code/font-info`
-
-List font info entries for the authenticated user's company.
-
-#### `GET /code/font-info/:uid`
-
-Get a single font info entry.
-
----
-
-### Color Info (read-only)
-
-Base path: `/code/color-info`
-
-Mirrors `/admin/color-info` but is read-only. Query parameters and response shapes are identical to the admin counterpart. See the [Admin Color Info](#color-info) section for details.
-
-#### `GET /code/color-info`
-
-List color info entries for the authenticated user's company.
-
-#### `GET /code/color-info/:uid`
-
-Get a single color info entry.
+**Error** `401` — Not authenticated (`UNAUTHORIZED`).
 
 ---
 
@@ -1287,431 +267,579 @@ Get a single color info entry.
 
 Base path: `/system`
 
-**Middleware chain:** `allowIP(ADMIN_ALLOWED_IPS)` — no JWT auth required.
+**IP filter applied at mount:** `allowIP(ADMIN_ALLOWED_IPS)` — blocks requests from IPs outside `ADMIN_ALLOWED_IPS` env var (default `127.0.0.1,::1`).
 
-System routes are IP-whitelisted only (no `authenticate` middleware). This is intentional: system endpoints are for internal/infrastructure access.
+> The system module has **no `authenticate` middleware** at the router level — IP filter is the gate. Scope is resolved from URL params via `validateSystemCompanyScope` and `validateSystemMediaScope`.
+
+### Company — `/system/company`
+
+No scope middleware — system admin can access any company.
+
+| Method | Path                  | Controller                 | Validation                          | Response                                              |
+|--------|-----------------------|----------------------------|-------------------------------------|-------------------------------------------------------|
+| GET    | `/system/company`       | `CompanyController.getAll`   | query: `companyListQuerySchema`       | `200 { ok, data: { items, total, page?, limit? } }`   |
+| GET    | `/system/company/:uid`  | `CompanyController.getByUid` | params: `companyUidParamSchema`       | `200 { ok, data: company }`                          |
+| POST   | `/system/company`       | `CompanyController.create`   | body: `createCompanySchema`           | `201 { ok, data: company }`                           |
+| PATCH  | `/system/company/:uid` | `CompanyController.update`   | body: `updateCompanySchema`           | `200 { ok, data: company }`                           |
+| DELETE | `/system/company/:uid` | `CompanyController.delete`   | —                                    | `204`                                                 |
+
+### Department — `/system/company/:companyUid/dept`
+
+Middleware: `validateSystemCompanyScope` → sets `req.scopeCompany`
+
+| Method | Path                                     | Controller                    | Validation                          | Response                                              |
+|--------|------------------------------------------|------------------------------|-------------------------------------|-------------------------------------------------------|
+| GET    | `/system/company/:companyUid/dept`          | `SystemDeptController.getAll`   | query: `deptListQuerySchema`          | `200 { ok, data: { items, total, page?, limit? } }`   |
+| GET    | `/system/company/:companyUid/dept/:uid`     | `SystemDeptController.getByUid` | params: `uidParamSchema`               | `200 { ok, data: dept }`                              |
+| POST   | `/system/company/:companyUid/dept`          | `SystemDeptController.create`   | body: `createDeptSchema`               | `201 { ok, data: dept }`                              |
+| PATCH  | `/system/company/:companyUid/dept/:uid`    | `SystemDeptController.update`   | body: `updateDeptSchema`              | `200 { ok, data: dept }`                              |
+| DELETE | `/system/company/:companyUid/dept/:uid`    | `SystemDeptController.delete`   | —                                     | `204`                                                 |
+
+### User — `/system/company/:companyUid/user`
+
+Middleware: `validateSystemCompanyScope` → sets `req.scopeCompany`
+
+| Method | Path                                            | Controller                        | Validation                          | Response                                              |
+|--------|-------------------------------------------------|-----------------------------------|-------------------------------------|-------------------------------------------------------|
+| GET    | `/system/company/:companyUid/user/check-loginId`  | `SystemUserController.checkLoginId` | query: `checkLoginIdSchema`           | `200 { ok, data: result }`                            |
+| GET    | `/system/company/:companyUid/user`                 | `SystemUserController.getAll`       | query: `userListQuerySchema`          | `200 { ok, data: { items, total, page?, limit? } }`   |
+| GET    | `/system/company/:companyUid/user/:uid`           | `SystemUserController.getByUid`     | params: `uidParamSchema`              | `200 { ok, data: user }`                              |
+| POST   | `/system/company/:companyUid/user`                 | `SystemUserController.create`       | body: `createUserSchema`              | `201 { ok, data: user }`                              |
+| PATCH  | `/system/company/:companyUid/user/:uid`           | `SystemUserController.update`       | body: `updateUserSchema`              | `200 { ok, data: user }`                              |
+| DELETE | `/system/company/:companyUid/user/:uid`           | `SystemUserController.delete`       | —                                     | `204`                                                 |
+
+### Media — `/system/company/:companyUid/media`
+
+Middleware: `validateSystemCompanyScope` → sets `req.scopeCompany`
+
+| Method | Path                                           | Controller                   | Validation                  | Response                                              |
+|--------|------------------------------------------------|------------------------------|-----------------------------|-------------------------------------------------------|
+| GET    | `/system/company/:companyUid/media`                | `SystemMediaController.getAll`  | query: `mediaListQuerySchema` | `200 { ok, data: { items, total, page?, limit? } }`   |
+| POST   | `/system/company/:companyUid/media`                | `SystemMediaController.create`  | body: `createMediaSchema`     | `201 { ok, data: media }`                             |
+
+### Media Item — `/system/company/:companyUid/media/:mediaUid`
+
+Middleware: `validateSystemCompanyScope` + `validateSystemMediaScope` → sets `req.scopeMedia`
+
+| Method | Path                                                     | Controller                              | Validation                     | Response                          |
+|--------|----------------------------------------------------------|-----------------------------------------|--------------------------------|-----------------------------------|
+| GET    | `/system/company/:companyUid/media/:mediaUid`               | `SystemMediaController.getByUid`          | — (scopeMedia from middleware) | `200 { ok, data: media }`          |
+| PATCH  | `/system/company/:companyUid/media/:mediaUid`               | `SystemMediaController.update`            | body: `updateMediaSchema`       | `200 { ok, data: media }`          |
+| DELETE | `/system/company/:companyUid/media/:mediaUid`               | `SystemMediaController.delete`            | —                              | `204`                              |
+| GET    | `/system/company/:companyUid/media/:mediaUid/ai`            | `SystemMediaAiController.getByUid`        | —                              | `200 { ok, data: mediaAi }`        |
+| PUT    | `/system/company/:companyUid/media/:mediaUid/ai`            | `SystemMediaAiController.upsertByUid`     | body: `upsertMediaAiSchema`     | `200 { ok, data: mediaAi }`        |
+| GET    | `/system/company/:companyUid/media/:mediaUid/ai/models`     | `SystemMediaAiModelsController.getModels` | query: `aiModelsQuerySchema`    | `200 { ok, data: models }`         |
 
 ---
 
-### Company
+## Admin
 
-Base path: `/system/company`
-No scope middleware — system admin can access any company.
+Base path: `/admin`
 
-#### `GET /system/company`
+Middleware (router level): `authenticate` → `requireAdmin`
+Middleware (per sub-router): `requireCompanyScope` (companyUid from JWT `req.user.companyUid`)
 
-List all companies with their roles. Supports pagination, sorting, and search.
+### Department — `/admin/dept`
+
+| Method | Path              | Controller             | Validation                          | Response                                              |
+|--------|-------------------|------------------------|-------------------------------------|-------------------------------------------------------|
+| GET    | `/admin/dept`       | `DeptController.getAll`  | query: `deptListQuerySchema`          | `200 { ok, data: { items, total, page?, limit? } }`   |
+| GET    | `/admin/dept/:uid`  | `DeptController.getByUid` | params: `uidParamSchema`              | `200 { ok, data: dept }`                              |
+| POST   | `/admin/dept`       | `DeptController.create`  | body: `createDeptSchema`              | `201 { ok, data: dept }`                              |
+| PATCH  | `/admin/dept/:uid`  | `DeptController.update`  | body: `updateDeptSchema`             | `200 { ok, data: dept }`                              |
+| DELETE | `/admin/dept/:uid`  | `DeptController.delete`  | —                                    | `204`                                                 |
+
+### User — `/admin/user`
+
+| Method | Path                       | Controller                 | Validation                          | Response                                              |
+|--------|----------------------------|----------------------------|-------------------------------------|-------------------------------------------------------|
+| GET    | `/admin/user/check-loginId`  | `UserController.checkLoginId` | query: `checkLoginIdSchema`           | `200 { ok, data: result }`                            |
+| GET    | `/admin/user`                | `UserController.getAll`       | query: `userListQuerySchema`          | `200 { ok, data: { items, total, page?, limit? } }`   |
+| GET    | `/admin/user/:uid`           | `UserController.getByUid`      | params: `uidParamSchema`              | `200 { ok, data: user }`                              |
+| POST   | `/admin/user`                | `UserController.create`       | body: `createUserSchema`              | `201 { ok, data: user }`                              |
+| PATCH  | `/admin/user/:uid`           | `UserController.update`       | body: `updateUserSchema`              | `200 { ok, data: user }`                              |
+| DELETE | `/admin/user/:uid`           | `UserController.delete`       | —                                    | `204`                                                 |
+
+### Media — `/admin/media`
+
+| Method | Path                   | Controller                        | Validation                          | Response                                              |
+|--------|------------------------|-----------------------------------|-------------------------------------|-------------------------------------------------------|
+| GET    | `/admin/media`           | `MediaController.getAll`             | query: `mediaListQuerySchema`          | `200 { ok, data: { items, total, page?, limit? } }`   |
+| POST   | `/admin/media`           | `MediaController.create`             | body: `createMediaSchema`              | `201 { ok, data: media }`                             |
+| GET    | `/admin/media/:uid`      | `MediaController.getByUid`           | params: `uidParamSchema`              | `200 { ok, data: media }`                             |
+| PATCH  | `/admin/media/:uid`      | `MediaController.update`            | body: `updateMediaSchema`             | `200 { ok, data: media }`                             |
+| DELETE | `/admin/media/:uid`      | `MediaController.delete`           | —                                    | `204`                                                 |
+| GET    | `/admin/media/:uid/ai`   | `MediaAiController.getByUid`        | —                                   | `200 { ok, data: mediaAi }`                           |
+| PUT    | `/admin/media/:uid/ai`   | `MediaAiController.upsertByUid`     | body: `upsertMediaAiSchema`           | `200 { ok, data: mediaAi }`                           |
+| GET    | `/admin/media/:uid/ai/models` | `MediaAiModelsController.getModels` | query: `aiModelsQuerySchema`     | `200 { ok, data: models }`                            |
+
+### AdInfo — `/admin/ad-info`
+
+Standard CRUD: `adInfoListQuerySchema`, `createAdInfoSchema`, `updateAdInfoSchema`, `uidParamSchema`.
+
+| Method | Path                   | Response                                              |
+|--------|------------------------|-------------------------------------------------------|
+| GET    | `/admin/ad-info`         | `200 { ok, data: { items, total, page?, limit? } }`   |
+| GET    | `/admin/ad-info/:uid`   | `200 { ok, data: adInfo }`                            |
+| POST   | `/admin/ad-info`        | `201 { ok, data: adInfo }`                            |
+| PATCH  | `/admin/ad-info/:uid`   | `200 { ok, data: adInfo }`                            |
+| DELETE | `/admin/ad-info/:uid`   | `204`                                                 |
+
+### AdRegion — `/admin/ad-region`
+
+Standard CRUD: `adRegionListQuerySchema`, `createAdRegionSchema`, `updateAdRegionSchema`.
+
+| Method | Path                      | Response                                              |
+|--------|---------------------------|-------------------------------------------------------|
+| GET    | `/admin/ad-region`          | `200 { ok, data: { items, total, page?, limit? } }`   |
+| GET    | `/admin/ad-region/:uid`    | `200 { ok, data: adRegion }`                          |
+| POST   | `/admin/ad-region`         | `201 { ok, data: adRegion }`                          |
+| PATCH  | `/admin/ad-region/:uid`    | `200 { ok, data: adRegion }`                          |
+| DELETE | `/admin/ad-region/:uid`    | `204`                                                 |
+
+### Region — `/admin/region`
+
+Standard CRUD: `regionListQuerySchema`, `createRegionSchema`, `updateRegionSchema`.
+
+| Method | Path              | Response                                              |
+|--------|-------------------|-------------------------------------------------------|
+| GET    | `/admin/region`     | `200 { ok, data: { items, total, page?, limit? } }`   |
+| GET    | `/admin/region/:uid` | `200 { ok, data: region }`                           |
+| POST   | `/admin/region`     | `201 { ok, data: region }`                           |
+| PATCH  | `/admin/region/:uid` | `200 { ok, data: region }`                           |
+| DELETE | `/admin/region/:uid` | `204`                                                |
+
+### Page — `/admin/page`
+
+Standard CRUD: `pageListQuerySchema`, `createPageSchema`, `updatePageSchema`.
+
+| Method | Path             | Response                                              |
+|--------|------------------|-------------------------------------------------------|
+| GET    | `/admin/page`      | `200 { ok, data: { items, total, page?, limit? } }`   |
+| GET    | `/admin/page/:uid` | `200 { ok, data: page }`                             |
+| POST   | `/admin/page`      | `201 { ok, data: page }`                             |
+| PATCH  | `/admin/page/:uid` | `200 { ok, data: page }`                             |
+| DELETE | `/admin/page/:uid` | `204`                                                |
+
+### Edition — `/admin/edition`
+
+Standard CRUD: `editionListQuerySchema`, `createEditionSchema`, `updateEditionSchema`.
+
+| Method | Path                | Response                                              |
+|--------|---------------------|-------------------------------------------------------|
+| GET    | `/admin/edition`      | `200 { ok, data: { items, total, page?, limit? } }`   |
+| GET    | `/admin/edition/:uid` | `200 { ok, data: edition }`                          |
+| POST   | `/admin/edition`      | `201 { ok, data: edition }`                          |
+| PATCH  | `/admin/edition/:uid` | `200 { ok, data: edition }`                          |
+| DELETE | `/admin/edition/:uid` | `204`                                                |
+
+### Section — `/admin/section`
+
+Standard CRUD: `sectionListQuerySchema`, `createSectionSchema`, `updateSectionSchema`.
+
+| Method | Path               | Response                                              |
+|--------|--------------------|-------------------------------------------------------|
+| GET    | `/admin/section`     | `200 { ok, data: { items, total, page?, limit? } }`   |
+| GET    | `/admin/section/:uid` | `200 { ok, data: section }`                          |
+| POST   | `/admin/section`     | `201 { ok, data: section }`                          |
+| PATCH  | `/admin/section/:uid` | `200 { ok, data: section }`                          |
+| DELETE | `/admin/section/:uid` | `204`                                                |
+
+### PageStruct — `/admin/page-struct`
+
+Standard CRUD: `pageStructListQuerySchema`, `createPageStructSchema`, `updatePageStructSchema`.
+
+| Method | Path                  | Response                                              |
+|--------|-----------------------|-------------------------------------------------------|
+| GET    | `/admin/page-struct`     | `200 { ok, data: { items, total, page?, limit? } }`   |
+| GET    | `/admin/page-struct/:uid` | `200 { ok, data: pageStruct }`                      |
+| POST   | `/admin/page-struct`     | `201 { ok, data: pageStruct }`                      |
+| PATCH  | `/admin/page-struct/:uid` | `200 { ok, data: pageStruct }`                      |
+| DELETE | `/admin/page-struct/:uid` | `204`                                              |
+
+### Holiday — `/admin/holiday`
+
+Includes batch operations and public holiday utilities.
+
+| Method | Path                                | Controller                                   | Validation                              | Response                                  |
+|--------|-------------------------------------|----------------------------------------------|-----------------------------------------|-------------------------------------------|
+| GET    | `/admin/holiday`                      | `HolidayController.getAll`                     | query: `holidayListQuerySchema`           | `200 { ok, data: { items, total, page?, limit? } }` |
+| GET    | `/admin/holiday/public-holiday-list`  | `HolidayController.getPublicHolidayList`       | query: `publicHolidayListQuerySchema`     | `200 { ok, data: items }`                   |
+| POST   | `/admin/holiday/batch/public-holiday` | `HolidayController.batchCreateByPublicHoliday` | body: `batchCreateByPublicHolidaySchema`  | `201 { ok, data: result }`                 |
+| DELETE | `/admin/holiday/all`                  | `HolidayController.deleteAll`                  | query: `deleteAllHolidayQuerySchema`      | `200 { ok, data: result }`                 |
+| GET    | `/admin/holiday/:uid`                 | `HolidayController.getByUid`                   | params: `uidParamSchema`                 | `200 { ok, data: holiday }`                 |
+| POST   | `/admin/holiday`                      | `HolidayController.create`                     | body: `createHolidaySchema`               | `201 { ok, data: holiday }`                 |
+| PATCH  | `/admin/holiday/:uid`                | `HolidayController.update`                     | body: `updateHolidaySchema`               | `200 { ok, data: holiday }`                 |
+| DELETE | `/admin/holiday/:uid`                | `HolidayController.delete`                    | —                                        | `204`                                       |
+
+### FontInfo — `/admin/font-info`
+
+Font file upload uses `multer` multipart middleware (max 50MB).
+
+| Method | Path                   | Controller                  | Validation                                          | Response                                              |
+|--------|------------------------|-----------------------------|-----------------------------------------------------|-------------------------------------------------------|
+| GET    | `/admin/font-info`       | `FontInfoController.getAll`   | query: `fontInfoListQuerySchema`                      | `200 { ok, data: { items, total, page?, limit? } }`   |
+| GET    | `/admin/font-info/:uid`  | `FontInfoController.getByUid` | params: `uidParamSchema`                              | `200 { ok, data: fontInfo }`                          |
+| POST   | `/admin/font-info`       | `FontInfoController.create`   | **multipart**: `multer.single("file")` (max 50MB) + body: `createFontInfoSchema` | `201 { ok, data: fontInfo }`                          |
+| PATCH  | `/admin/font-info/:uid`  | `FontInfoController.update`   | body: `updateFontInfoSchema`                          | `200 { ok, data: fontInfo }`                          |
+| DELETE | `/admin/font-info/:uid`  | `FontInfoController.delete`  | —                                                    | `204`                                                 |
+
+### ColorInfo — `/admin/color-info`
+
+Standard CRUD: `colorInfoListQuerySchema`, `createColorInfoSchema`, `updateColorInfoSchema`.
+
+| Method | Path                    | Response                                              |
+|--------|-------------------------|-------------------------------------------------------|
+| GET    | `/admin/color-info`       | `200 { ok, data: { items, total, page?, limit? } }`   |
+| GET    | `/admin/color-info/:uid`  | `200 { ok, data: colorInfo }`                         |
+| POST   | `/admin/color-info`       | `201 { ok, data: colorInfo }`                         |
+| PATCH  | `/admin/color-info/:uid`  | `200 { ok, data: colorInfo }`                         |
+| DELETE | `/admin/color-info/:uid`  | `204`                                                 |
+
+### OutputInfo — `/admin/output`
+
+Standard CRUD: `outputInfoListQuerySchema`, `createOutputInfoSchema`, `updateOutputInfoSchema`.
+
+| Method | Path                  | Response                                              |
+|--------|-----------------------|-------------------------------------------------------|
+| GET    | `/admin/output`         | `200 { ok, data: { items, total, page?, limit? } }`   |
+| GET    | `/admin/output/:uid`   | `200 { ok, data: outputInfo }`                        |
+| POST   | `/admin/output`        | `201 { ok, data: outputInfo }`                        |
+| PATCH  | `/admin/output/:uid`   | `200 { ok, data: outputInfo }`                        |
+| DELETE | `/admin/output/:uid`   | `204`                                                 |
+
+---
+
+## Planner
+
+Base path: `/planner`
+
+Middleware (router level): `authenticate` → `requirePlanner`
+Middleware (per sub-router): `requireCompanyScope`
+
+### ColorInfo — `/planner/color-info`
+
+Standard CRUD (shares `ColorInfoService` with admin).
+
+| Method | Path                       | Response                                              |
+|--------|----------------------------|-------------------------------------------------------|
+| GET    | `/planner/color-info`        | `200 { ok, data: { items, total, page?, limit? } }`   |
+| GET    | `/planner/color-info/:uid`   | `200 { ok, data: colorInfo }`                         |
+| POST   | `/planner/color-info`        | `201 { ok, data: colorInfo }`                         |
+| PATCH  | `/planner/color-info/:uid`   | `200 { ok, data: colorInfo }`                         |
+| DELETE | `/planner/color-info/:uid`   | `204`                                                 |
+
+### Holiday — `/planner/holiday`
+
+Same routes as admin holiday (shares `HolidayService`).
+
+| Method | Path                                    | Response                                  |
+|--------|-----------------------------------------|-------------------------------------------|
+| GET    | `/planner/holiday`                        | `200 { ok, data: { items, total, page?, limit? } }` |
+| GET    | `/planner/holiday/public-holiday-list`    | `200 { ok, data: items }`                   |
+| POST   | `/planner/holiday/batch/public-holiday`   | `201 { ok, data: result }`                 |
+| DELETE | `/planner/holiday/all`                    | `200 { ok, data: result }`                 |
+| GET    | `/planner/holiday/:uid`                   | `200 { ok, data: holiday }`                 |
+| POST   | `/planner/holiday`                        | `201 { ok, data: holiday }`                 |
+| PATCH  | `/planner/holiday/:uid`                   | `200 { ok, data: holiday }`                 |
+| DELETE | `/planner/holiday/:uid`                   | `204`                                       |
+
+### Page — `/planner/page`
+
+Standard CRUD (shares `PageService` with admin).
+
+| Method | Path                  | Response                                              |
+|--------|-----------------------|-------------------------------------------------------|
+| GET    | `/planner/page`         | `200 { ok, data: { items, total, page?, limit? } }`   |
+| GET    | `/planner/page/:uid`   | `200 { ok, data: page }`                              |
+| POST   | `/planner/page`        | `201 { ok, data: page }`                              |
+| PATCH  | `/planner/page/:uid`   | `200 { ok, data: page }`                              |
+| DELETE | `/planner/page/:uid`   | `204`                                                 |
+
+### PageHeader — `/planner/page-header`
+
+Standard CRUD: `pageHeaderListQuerySchema`, `createPageHeaderSchema`, `updatePageHeaderSchema`.
+
+| Method | Path                        | Response                                              |
+|--------|-----------------------------|-------------------------------------------------------|
+| GET    | `/planner/page-header`        | `200 { ok, data: { items, total, page?, limit? } }`   |
+| GET    | `/planner/page-header/:uid`   | `200 { ok, data: pageHeader }`                        |
+| POST   | `/planner/page-header`        | `201 { ok, data: pageHeader }`                        |
+| PATCH  | `/planner/page-header/:uid`   | `200 { ok, data: pageHeader }`                        |
+| DELETE | `/planner/page-header/:uid`   | `204`                                                 |
+
+### PageTemplate — `/planner/page-template`
+
+Standard CRUD: `pageTemplateListQuerySchema`, `createPageTemplateSchema`, `updatePageTemplateSchema`.
+
+| Method | Path                            | Response                                              |
+|--------|---------------------------------|-------------------------------------------------------|
+| GET    | `/planner/page-template`          | `200 { ok, data: { items, total, page?, limit? } }`   |
+| GET    | `/planner/page-template/:uid`     | `200 { ok, data: pageTemplate }`                     |
+| POST   | `/planner/page-template`          | `201 { ok, data: pageTemplate }`                     |
+| PATCH  | `/planner/page-template/:uid`     | `200 { ok, data: pageTemplate }`                     |
+| DELETE | `/planner/page-template/:uid`     | `204`                                                 |
+
+### WeekPlan — `/planner/week-plan`
+
+Standard CRUD: `weekPlanListQuerySchema`, `createWeekPlanSchema`, `updateWeekPlanSchema`.
+
+| Method | Path                     | Response                                              |
+|--------|--------------------------|-------------------------------------------------------|
+| GET    | `/planner/week-plan`       | `200 { ok, data: { items, total, page?, limit? } }`   |
+| GET    | `/planner/week-plan/:uid`  | `200 { ok, data: weekPlan }`                          |
+| POST   | `/planner/week-plan`       | `201 { ok, data: weekPlan }`                          |
+| PATCH  | `/planner/week-plan/:uid`  | `200 { ok, data: weekPlan }`                          |
+| DELETE | `/planner/week-plan/:uid`  | `204`                                                 |
+
+### DailyPlan — `/planner/daily-plan`
+
+Page plan with special operations for publish lookup and daily generation.
+
+| Method | Path                                | Controller                          | Validation                              | Response                                        |
+|--------|-------------------------------------|-------------------------------------|-----------------------------------------|-------------------------------------------------|
+| GET    | `/planner/daily-plan`                 | `PagePlanController.getAll`           | query: `pagePlanListQuerySchema`          | `200 { ok, data: { items, total } }`              |
+| GET    | `/planner/daily-plan/publish-by-date` | `PagePlanController.getPublishByDate` | query: `pagePlanListQuerySchema`          | `200 { ok, data: publish }` or `404 PUBLISH_NOT_FOUND` |
+| GET    | `/planner/daily-plan/next-pub-date`   | `PagePlanController.getNextPubDate`   | query: `nextPubDateQuerySchema`           | `200 { ok, data: pubDate }`                       |
+| POST   | `/planner/daily-plan/generate-daily`  | `PagePlanController.generateDaily`    | body: `generateDailySchema`               | `201 { ok, data: result }`                        |
+| GET    | `/planner/daily-plan/:uid`            | `PagePlanController.getByUid`         | params: `uidParamSchema`                 | `200 { ok, data: pagePlan }`                      |
+| POST   | `/planner/daily-plan`                 | `PagePlanController.create`           | body: `createPagePlanSchema`              | `201 { ok, data: pagePlan }`                      |
+| PATCH  | `/planner/daily-plan/:uid`            | `PagePlanController.update`           | body: `updatePagePlanSchema`              | `200 { ok, data: pagePlan }`                      |
+| DELETE | `/planner/daily-plan/:uid`            | `PagePlanController.delete`           | —                                        | `204`                                            |
+
+---
+
+## Editor
+
+Base path: `/editor`
+
+Middleware (router level): `authenticate` → `requireEditor` → `requireCompanyScope`
+
+### PageLayout — `/editor/page-layout`
+
+| Method | Path                                | Controller                       | Validation                              | Response                              |
+|--------|-------------------------------------|----------------------------------|-----------------------------------------|---------------------------------------|
+| POST   | `/editor/page-layout`                 | `PageLayoutController.create`      | body: `createPageLayoutSchema`           | `201 { ok, data: pageLayout }`         |
+| POST   | `/editor/page-layout/new`            | `PageLayoutController.createNewPage` | body: `createNewPageLayoutSchema`        | `201 { ok, data: pageLayout }`         |
+| GET    | `/editor/page-layout`                 | `PageLayoutController.getAll`       | query: `pageLayoutListQuerySchema`       | `200 { ok, data: { items, total } }`   |
+| GET    | `/editor/page-layout/:uid`           | `PageLayoutController.getByUid`     | params: `uidParamSchema`                 | `200 { ok, data: pageLayout }`         |
+| POST   | `/editor/page-layout/:uid/open`      | `PageLayoutController.open`         | params: `uidParamSchema`                 | `200 { ok, data: pageLayout }`         |
+| PUT    | `/editor/page-layout/:uid/save`      | `PageLayoutController.save`         | body: `savePageLayoutSchema`             | `200 { ok, data: pageLayout }`         |
+| PUT    | `/editor/page-layout/:uid/press`     | `PageLayoutController.press`       | body: `savePageLayoutSchema`             | `200 { ok, data: pageLayout }`         |
+| PUT    | `/editor/page-layout/:uid/unpress`  | `PageLayoutController.unpress`     | —                                        | `200 { ok, data: pageLayout }`         |
+| POST   | `/editor/page-layout/:uid/close`     | `PageLayoutController.close`       | —                                        | `204`                                  |
+| POST   | `/editor/page-layout/:uid/unlock`    | `PageLayoutController.unlock`      | —                                        | `204`                                  |
+| POST   | `/editor/page-layout/:uid/copy`      | `PageLayoutController.copyToEdition` | body: `copyToEditionSchema`             | `201 { ok, data: pageLayout }`         |
+
+### Editor AI — `/editor/ai`
+
+| Method | Path                | Controller                   | Validation                  | Response               |
+|--------|---------------------|------------------------------|-----------------------------|------------------------|
+| GET    | `/editor/ai/status`   | `EditorAiController.getStatus` | query: `aiStatusQuerySchema`  | `200 { ok, data }`      |
+| POST   | `/editor/ai/fit-text` | `EditorAiController.fitText`   | body: `fitTextRequestSchema`  | `200 { ok, data }`      |
+
+---
+
+## Ad-Editor
+
+Base path: `/ad-editor`
+
+Middleware (router level): `authenticate` → `requireAdEditor` → `requireCompanyScope`
+
+### AdLayout — `/ad-editor/ad-layout`
+
+| Method | Path                                 | Controller                        | Validation                              | Response                              |
+|--------|--------------------------------------|-----------------------------------|-----------------------------------------|---------------------------------------|
+| POST   | `/ad-editor/ad-layout`                 | `AdLayoutController.create`         | body: `createAdLayoutSchema`             | `201 { ok, data: adLayout }`           |
+| POST   | `/ad-editor/ad-layout/batch`          | `AdLayoutController.createBatch`   | body: `createAdLayoutBatchSchema`        | `201 { ok, data: { items } }`          |
+| PUT    | `/ad-editor/ad-layout/batch`          | `AdLayoutController.syncBatch`     | body: `syncAdLayoutBatchSchema`          | `200 { ok, data: { items } }`          |
+| GET    | `/ad-editor/ad-layout`                 | `AdLayoutController.getAll`         | query: `adLayoutListQuerySchema`         | `200 { ok, data: { items, total } }`   |
+| GET    | `/ad-editor/ad-layout/:uid`           | `AdLayoutController.getByUid`      | params: `uidParamSchema`                 | `200 { ok, data: adLayout }`           |
+| POST   | `/ad-editor/ad-layout/:uid/open`      | `AdLayoutController.open`          | —                                        | `200 { ok, data: adLayout }`           |
+| PUT    | `/ad-editor/ad-layout/:uid/save`      | `AdLayoutController.save`          | body: `saveAdLayoutSchema`              | `200 { ok, data: adLayout }`           |
+| PUT    | `/ad-editor/ad-layout/:uid/press`     | `AdLayoutController.press`        | body: `saveAdLayoutSchema`              | `200 { ok, data: adLayout }`           |
+| PUT    | `/ad-editor/ad-layout/:uid/unpress`   | `AdLayoutController.unpress`      | —                                        | `200 { ok, data: adLayout }`           |
+| POST   | `/ad-editor/ad-layout/:uid/close`     | `AdLayoutController.close`        | —                                        | `204`                                  |
+| POST   | `/ad-editor/ad-layout/:uid/unlock`    | `AdLayoutController.unlock`       | —                                        | `204`                                  |
+| POST   | `/ad-editor/ad-layout/:uid/copy`      | `AdLayoutController.copyToEdition` | body: `copyAdLayoutToEditionSchema`     | `201 { ok, data: adLayout }`           |
+
+---
+
+## Print-Control
+
+Base path: `/print-control`
+
+Middleware (router level): `authenticate` → `requirePrintControl` → `requireCompanyScope`
+
+| Method | Path                         | Controller                          | Validation                              | Response               |
+|--------|------------------------------|-------------------------------------|-----------------------------------------|------------------------|
+| GET    | `/print-control/page-layout`   | `PrintControlController.getList`      | query: `printControlListQuerySchema`     | `200 { ok, data: { items } }` |
+| GET    | `/print-control/preview`       | `PrintControlController.getPreview`   | query: `printControlPreviewQuerySchema`  | `200 { ok, data }`       |
+| POST   | `/print-control/assign-output` | `PrintControlController.assignOutput` | body: `assignOutputSchema`               | `200 { ok, data }`       |
+| POST   | `/print-control/unpress-page`  | `PrintControlController.unpressPage`  | body: `unpressPageSchema`                | `200 { ok, data }`       |
+| POST   | `/print-control/unpress-ad`    | `PrintControlController.unpressAd`    | body: `unpressAdSchema`                  | `200 { ok, data }`       |
+
+---
+
+## Code
+
+Base path: `/code`
+
+Middleware (router level): `authenticate` → `requireCompanyScope`
+
+> Code endpoints are **read-only** (GET only). No `requireAdmin` — any authenticated user with company scope can read code lookups.
+
+| Method | Path                     | Response                                              |
+|--------|--------------------------|-------------------------------------------------------|
+| GET    | `/code/dept`               | `200 { ok, data: { items, total } }`                   |
+| GET    | `/code/dept/:uid`          | `200 { ok, data: dept }`                              |
+| GET    | `/code/user`               | `200 { ok, data: { items, total } }`                   |
+| GET    | `/code/user/:uid`          | `200 { ok, data: user }`                              |
+| GET    | `/code/media`              | `200 { ok, data: { items, total } }`                   |
+| GET    | `/code/media/:uid`         | `200 { ok, data: media }`                             |
+| GET    | `/code/ad-info`            | `200 { ok, data: { items, total } }`                   |
+| GET    | `/code/ad-info/:uid`       | `200 { ok, data: adInfo }`                            |
+| GET    | `/code/ad-region`          | `200 { ok, data: { items, total } }`                   |
+| GET    | `/code/ad-region/:uid`     | `200 { ok, data: adRegion }`                          |
+| GET    | `/code/region`             | `200 { ok, data: { items, total } }`                   |
+| GET    | `/code/region/:uid`        | `200 { ok, data: region }`                            |
+| GET    | `/code/page`               | `200 { ok, data: { items, total } }`                   |
+| GET    | `/code/page/:uid`          | `200 { ok, data: page }`                              |
+| GET    | `/code/edition`            | `200 { ok, data: { items, total } }`                   |
+| GET    | `/code/edition/:uid`       | `200 { ok, data: edition }`                           |
+| GET    | `/code/section`            | `200 { ok, data: { items, total } }`                   |
+| GET    | `/code/section/:uid`       | `200 { ok, data: section }`                           |
+| GET    | `/code/page-struct`        | `200 { ok, data: { items, total } }`                   |
+| GET    | `/code/page-struct/:uid`   | `200 { ok, data: pageStruct }`                        |
+| GET    | `/code/holiday`            | `200 { ok, data: { items, total } }`                   |
+| GET    | `/code/holiday/:uid`       | `200 { ok, data: holiday }`                           |
+| GET    | `/code/font-info`          | `200 { ok, data: { items, total } }`                   |
+| GET    | `/code/font-info/:uid`     | `200 { ok, data: fontInfo }`                          |
+| GET    | `/code/color-info`         | `200 { ok, data: { items, total } }`                   |
+| GET    | `/code/color-info/:uid`    | `200 { ok, data: colorInfo }`                         |
+| GET    | `/code/page-header`        | `200 { ok, data: pageHeaders }`                       |
+| GET    | `/code/page-template`      | `200 { ok, data: pageTemplates }`                     |
+
+> `page-header` and `page-template` only have list endpoints (no `/:uid` GET).
+
+---
+
+## Desk
+
+Base path: `/desk`
+
+Middleware (router level): `authenticate` → `requireCompanyScope`
+
+> No specific role guard — any authenticated user with company scope can access desk endpoints.
+
+### Article — `/desk/article`
+
+| Method | Path                       | Controller                | Validation                              | Response                                              |
+|--------|----------------------------|---------------------------|-----------------------------------------|-------------------------------------------------------|
+| GET    | `/desk/article`              | `ArticleController.getAll`  | query: `articleListQuerySchema`           | `200 { ok, data: { items, total, page?, limit? } }`   |
+| GET    | `/desk/article/:uid`         | `ArticleController.getByUid` | params: `uidParamSchema`                 | `200 { ok, data: article }`                          |
+| POST   | `/desk/article`              | `ArticleController.create`  | body: `createArticleSchema`              | `201 { ok, data: article }`                          |
+| PATCH  | `/desk/article/:uid`         | `ArticleController.update`  | body: `updateArticleSchema`              | `200 { ok, data: article }`                          |
+| POST   | `/desk/article/:uid/lock`    | `ArticleController.lock`    | —                                        | `200 { ok, data: article }`                          |
+| POST   | `/desk/article/:uid/unlock`  | `ArticleController.unlock`  | —                                        | `200 { ok, data: article }`                          |
+| DELETE | `/desk/article/:uid`         | `ArticleController.delete`  | —                                        | `204`                                                 |
+
+### Image — `/desk/image`
+
+Image upload uses `multer` multipart middleware (max 100MB).
+
+| Method | Path                     | Controller              | Validation                                          | Response                                              |
+|--------|--------------------------|-------------------------|-----------------------------------------------------|-------------------------------------------------------|
+| GET    | `/desk/image`              | `ImageController.getAll`  | query: `imageListQuerySchema`                        | `200 { ok, data: { items, total, page?, limit? } }`   |
+| GET    | `/desk/image/:uid`         | `ImageController.getByUid` | params: `uidParamSchema`                            | `200 { ok, data: image }`                            |
+| POST   | `/desk/image`              | `ImageController.create`  | **multipart**: `multer.single("file")` (max 100MB) + body: `createImageSchema` | `201 { ok, data: image }`                            |
+| PATCH  | `/desk/image/:uid`         | `ImageController.update`  | body: `updateImageSchema`                          | `200 { ok, data: image }`                            |
+| POST   | `/desk/image/:uid/lock`    | `ImageController.lock`    | —                                        | `200 { ok, data: image }`                            |
+| POST   | `/desk/image/:uid/unlock`  | `ImageController.unlock`  | —                                        | `200 { ok, data: image }`                            |
+| DELETE | `/desk/image/:uid`         | `ImageController.delete`  | —                                        | `204`                                                 |
+
+### Ad — `/desk/ad`
+
+Ad upload uses `multer` multipart middleware (max 100MB).
+
+| Method | Path                | Controller           | Validation                                          | Response                                              |
+|--------|---------------------|----------------------|-----------------------------------------------------|-------------------------------------------------------|
+| GET    | `/desk/ad`            | `AdController.getAll`  | query: `adListQuerySchema`                           | `200 { ok, data: { items, total, page?, limit? } }`   |
+| GET    | `/desk/ad/:uid`       | `AdController.getByUid` | params: `uidParamSchema`                             | `200 { ok, data: ad }`                               |
+| POST   | `/desk/ad`            | `AdController.create`  | **multipart**: `multer.single("file")` (max 100MB) + body: `createAdSchema` | `201 { ok, data: ad }`                               |
+| PATCH  | `/desk/ad/:uid`       | `AdController.update`  | body: `updateAdSchema`                              | `200 { ok, data: ad }`                               |
+| POST   | `/desk/ad/:uid/lock`  | `AdController.lock`    | —                                        | `200 { ok, data: ad }`                               |
+| POST   | `/desk/ad/:uid/unlock`| `AdController.unlock`  | —                                        | `200 { ok, data: ad }`                               |
+| DELETE | `/desk/ad/:uid`       | `AdController.delete`  | —                                        | `204`                                                 |
+
+---
+
+## Storage
+
+Base path: `/storage`
+
+Middleware: `storageAuth` (cookie-only JWT — validates `access_token` cookie, no refresh rotation)
+
+### `GET /storage/:type/:uid`
+
+Serves a stored file. `companyUid` comes from the authenticated user's JWT (`req.user.companyUid`) — callers cannot access files owned by another company.
+
+**Path Parameters**
+
+| Name   | Type     | Description                                                                  |
+|--------|----------|-----------------------------------------------------------------------------|
+| `type` | `string` | Storage type: `font`, `template`, `header`, `layout`, `ad-layout`, `print-control`, `image`, `ad` |
+| `uid`  | `uuid`   | Entity UID (Zod `z.string().uuid()`)                                        |
 
 **Query Parameters**
 
-| Parameter   | Type      | Required | Default      | Description                              |
-|-------------|-----------|----------|--------------|------------------------------------------|
-| `page`      | `int`     | no       | —            | Page number (1-based). Omit for all rows. |
-| `limit`     | `int`     | no       | `20`†        | Items per page (1–100). Requires `page`.  |
-| `sortBy`    | `string`  | no       | `createdAt` | `name`, `createdAt`                     |
-| `sortOrder` | `string`  | no       | `desc`       | `asc` or `desc`                          |
-| `search`    | `string`  | no       | —            | Case-insensitive partial match on `name` |
-| `isUse`     | `boolean` | no       | —            | Filter by active/inactive status (via role) |
-
-† Default applies only when `page` is provided.
-
-**Response** `200` — paginated (`page` provided)
-
-```json
-{
-  "ok": true,
-  "data": {
-    "items": [
-      {
-        "uid": "...",
-        "name": "...",
-        "isUse": true,
-        "userLimit": 0,
-        "mediaLimit": 0,
-        "pageLimit": 0,
-        "createdAt": "...",
-        "updatedAt": "..."
-      }
-    ],
-    "total": 1,
-    "page": 1,
-    "limit": 20
-  }
-}
-```
-
-**Response** `200` — all rows (`page` omitted)
-
-```json
-{
-  "ok": true,
-  "data": {
-    "items": [
-      {
-        "uid": "...",
-        "name": "...",
-        "isUse": true,
-        "userLimit": 0,
-        "mediaLimit": 0,
-        "pageLimit": 0,
-        "createdAt": "...",
-        "updatedAt": "..."
-      }
-    ],
-    "total": 1
-  }
-}
-```
-
-#### `GET /system/company/:uid`
-
-Get a single company by UID.
-
-#### `POST /system/company`
-
-Create a company with role.
-
-**Request Body**
-
-| Field          | Type      | Required | Default | Validation          |
-|----------------|-----------|----------|---------|---------------------|
-| `name`         | `string`  | yes      | —       | `min(1).max(128)`   |
-| `userLimit`    | `integer` | no       | `0`     | `int().min(0)`      |
-| `mediaLimit`   | `integer` | no       | `0`     | `int().min(0)`      |
-| `pageLimit`    | `integer` | no       | `0`     | `int().min(0)`      |
-| `isUse`        | `boolean` | no       | `true`  | —                   |
-
-**Response** `201`
-
-#### `PATCH /system/company/:uid`
-
-Update a company and its role.
-
-**Request Body** (all optional)
-
-| Field          | Type      | Validation          |
-|----------------|-----------|---------------------|
-| `name`         | `string`  | `min(1).max(128)`   |
-| `isUse`        | `boolean` | —                   |
-| `userLimit`    | `integer` | `int().min(0)`      |
-| `mediaLimit`   | `integer` | `int().min(0)`      |
-| `pageLimit`    | `integer` | `int().min(0)`      |
+| Name     | Type     | Required | Description                                                         |
+|----------|----------|----------|---------------------------------------------------------------------|
+| `variant` | `string` | no       | File variant for `image`/`ad` types: `work` (work PNG), `thumb` (thumbnail PNG). Default: original file. |
 
 **Response** `200`
 
-#### `DELETE /system/company/:uid`
+Binary file with headers:
+- `Content-Type`: MIME type (varies by file type/extension)
+- `Content-Disposition`: `inline; filename="<fileName>"`
+- `Cache-Control`: `no-store`
 
-Delete a company (cascades to role).
+**Storage Type Resolvers**
 
-**Response** `204` (empty body)
+| Type            | Resolver                                  | File Path Pattern                                              | MIME Type              |
+|-----------------|-------------------------------------------|----------------------------------------------------------------|------------------------|
+| `font`          | `FontInfoService.getFile`                  | Font file (company-scoped)                                     | varies                 |
+| `template`      | JSON file                                  | `template/{companyUid}/{uid}.json`                             | `application/json`     |
+| `header`        | JSON file                                  | `header/{companyUid}/{uid}.json`                               | `application/json`     |
+| `layout`        | PageLayout (versioned, date-partitioned)   | `layout/{companyUid}/{yyyy}/{MM}/{dd}/{uid}.{version}.json`    | `application/json`     |
+| `ad-layout`     | PageLayoutAd (date-partitioned)            | `ad-layout/{companyUid}/{yyyy}/{MM}/{dd}/{uid}.json`           | `application/json`     |
+| `print-control` | PrintControl (versioned, date-partitioned) | `print-control/{companyUid}/{yyyy}/{MM}/{dd}/{uid}.{version}.json` | `application/json` |
+| `image`         | Image (date-partitioned, variant)          | `image/{companyUid}/{yyyy}/{MM}/{dd}/{uid}.{version}.{ext}`    | varies by extension   |
+| `ad`            | Ad (date-partitioned, variant)             | `ad/{companyUid}/{yyyy}/{MM}/{dd}/{uid}.{version}.{ext}`      | varies by extension   |
 
----
+**Image/Ad Variants**
 
-### System Department
+| Variant  | File Name Pattern                  | MIME Type     |
+|----------|------------------------------------|---------------|
+| *(none)* | `{uid}.{version}.{ext}`            | varies        |
+| `work`   | `{uid}.work.{version}.png`         | `image/png`   |
+| `thumb`  | `{uid}.thumb.{version}.png`        | `image/png`   |
 
-Base path: `/system/company/:companyUid/dept`
-Middleware: `validateSystemCompanyScope`
+**Supported MIME Types (image/ad)**
 
-`companyUid` comes from URL param (not JWT). Validated and set on `req.scopeCompany`.
+| Extension | MIME Type                |
+|-----------|--------------------------|
+| `jpg`     | `image/jpeg`             |
+| `jpeg`    | `image/jpeg`             |
+| `svg`     | `image/svg+xml`          |
+| `eps`     | `application/postscript` |
+| `pdf`     | `application/pdf`        |
+| `ai`      | `application/pdf`        |
 
-CRUD identical to Admin Department — same schemas, same response shapes. List endpoint supports pagination with `page`, `limit`, `sortBy` (`sort`, `name`, `deptId`, `createdAt`), `sortOrder`, and `search` on `name`.
+**Errors**
 
-| Method   | Path                                              | Description          |
-|----------|---------------------------------------------------|----------------------|
-| `GET`    | `/system/company/:companyUid/dept`                | List departments     |
-| `GET`    | `/system/company/:companyUid/dept/:uid`           | Get department       |
-| `POST`   | `/system/company/:companyUid/dept`                | Create department    |
-| `PATCH`  | `/system/company/:companyUid/dept/:uid`           | Update department    |
-| `DELETE` | `/system/company/:companyUid/dept/:uid`           | Delete department    |
-
----
-
-### System User
-
-Base path: `/system/company/:companyUid/user`
-Middleware: `validateSystemCompanyScope`
-
-CRUD identical to Admin User — same schemas, same response shapes. List endpoint supports pagination with `page`, `limit`, `sortBy` (`name`, `loginId`, `createdAt`), `sortOrder`, `search` on `name`/`loginId`/`email`, `isUse` filter, and `role` filter (`"admin"` / `"planner"` / `"editor"`).
-
-| Method   | Path                                              | Description          |
-|----------|---------------------------------------------------|----------------------|
-| `GET`    | `/system/company/:companyUid/user`                 | List users           |
-| `GET`    | `/system/company/:companyUid/user/:uid`           | Get user             |
-| `POST`   | `/system/company/:companyUid/user`                | Create user          |
-| `PATCH`  | `/system/company/:companyUid/user/:uid`           | Update user          |
-| `DELETE` | `/system/company/:companyUid/user/:uid`           | Delete user          |
-
----
-
-### System Media
-
-Base path: `/system/company/:companyUid/media`
-Middleware: `validateSystemCompanyScope` (list/create), `validateSystemCompanyScope` + `validateSystemMediaScope` (single item)
-
-CRUD identical to Admin Media — same schemas, same response shapes. List endpoint supports pagination with `page`, `limit`, `sortBy` (`mediaId`, `name`, `createdAt`), `sortOrder`, and `search` on `name`.
-
-| Method   | Path                                                        | Description          |
-|----------|-------------------------------------------------------------|----------------------|
-| `GET`    | `/system/company/:companyUid/media`                          | List media           |
-| `POST`   | `/system/company/:companyUid/media`                          | Create media         |
-| `GET`    | `/system/company/:companyUid/media/:mediaUid`                | Get media            |
-| `PATCH`  | `/system/company/:companyUid/media/:mediaUid`                | Update media         |
-| `DELETE` | `/system/company/:companyUid/media/:mediaUid`                | Delete media         |
-
----
-
-## Error Responses
-
-All error responses follow a consistent envelope:
-
-```json
-{ "ok": false, "message": "Human-readable error description" }
-```
-
-When a machine-readable `code` is available:
-
-```json
-{ "ok": false, "message": "Human-readable error description", "code": "ERROR_CODE" }
-```
-
-### Error Codes
-
-| Status | Code                  | Condition                                              |
-|--------|-----------------------|--------------------------------------------------------|
-| `400`  | —                     | Malformed request body or generic database error       |
-| `400`  | `INVALID_STORAGE_TYPE` | Unsupported file type in `/storage/:type/:uid`         |
-| `400`  | `INVALID_EXTENSION`  | Disallowed file extension (e.g. `.exe` for fonts)      |
-| `401`  | `AUTH_REQUIRED`       | Missing, expired, or invalid Bearer token              |
-| `403`  | `IP_NOT_ALLOWED`      | Client IP not in whitelist (direct response, not envelope) |
-| `404`  | `NOT_FOUND`           | Resource not found or scope mismatch                   |
-| `404`  | `FILE_NOT_FOUND`      | DB record exists but file missing from storage          |
-| `422`  | —                     | Zod validation error (field details in `errors` object)|
-| `422`  | `DUPLICATE`           | Unique constraint violation (e.g. duplicate name/code)  |
-| `422`  | `DEPT_SCOPE_MISMATCH` | Dept does not belong to the authenticated company     |
-| `500`  | `SCOPE_COMPANY_MISSING` | Company scope not resolved (middleware ordering issue) |
-| `500`  | `SCOPE_MEDIA_MISSING`  | Media scope not resolved (system routes only — middleware ordering issue)  |
-| `500`  | —                     | Internal server error (unhandled exceptions)           |
-
-### 401 Unauthorized
-
-Missing Bearer token (direct response from `authenticate` middleware):
-
-```json
-{ "ok": false, "message": "Unauthorized" }
-```
-
-Invalid or expired token (direct response from `authenticate` middleware):
-
-```json
-{ "ok": false, "message": "Invalid or expired token" }
-```
-
-Missing user context after authentication (thrown by `requireUser`):
-
-```json
-{ "ok": false, "message": "Authentication required", "code": "AUTH_REQUIRED" }
-```
-
-User account disabled — the user's `UserRole.isUse` is `false`:
-
-```json
-{ "ok": false, "message": "User account is disabled" }
-```
-
-Company account disabled — the user belongs to a media whose company's `CompanyRole.isUse` is `false`:
-
-```json
-{ "ok": false, "message": "Company account is disabled" }
-```
-
-> **See [`AUTH.md`](./AUTH.md#8-에러-처리) for the complete auth error reference and handling guide.**
-
-### 403 Forbidden — IP not allowed
-
-The IP filter middleware responds directly (not via the error envelope):
-
-```json
-{ "ok": false, "message": "IP not allowed", "ip": "1.2.3.4" }
-```
-
-### 404 Not Found
-
-```json
-{ "ok": false, "message": "Ad not found", "code": "NOT_FOUND" }
-```
-
-Returned when:
-- A resource UID does not exist
-- A resource UID exists but does not belong to the authenticated user's company
-
-### 422 Validation Error (Zod)
-
-```json
-{
-  "ok": false,
-  "message": "Validation error",
-  "errors": {
-    "fieldName": ["Expected string, received number"]
-  }
-}
-```
-
-### 422 Duplicate / Business Rule Violation
-
-```json
-{ "ok": false, "message": "Duplicate value for: name", "code": "DUPLICATE" }
-```
-
-```json
-{ "ok": false, "message": "Dept does not belong to this company", "code": "DEPT_SCOPE_MISMATCH" }
-```
-
-### 500 Internal Server Error
-
-```json
-{ "ok": false, "message": "Internal server error" }
-```
-
-Scope resolution errors (middleware ordering issues):
-
-```json
-{ "ok": false, "message": "Company scope not resolved", "code": "SCOPE_COMPANY_MISSING" }
-```
-
-```json
-{ "ok": false, "message": "Media scope not resolved", "code": "SCOPE_MEDIA_MISSING" }
-```
-
----
-
-## Environment Variables
-
-| Variable              | Description                                  | Default                  |
-|-----------------------|----------------------------------------------|--------------------------|
-| `PORT`                | Server port                                  | `3000`                   |
-| `ADMIN_ALLOWED_IPS`   | Comma-separated IPs for admin/system routes  | `127.0.0.1,::1`         |
-| `TRUST_PROXY`         | Express `trust proxy` setting (e.g. `1`, `true`, or loopback) | Not set (disabled) |
-
----
-
-## Endpoint Summary Table
-
-| #  | Method   | Path                                                        | Auth          | Scope           |
-|----|----------|-------------------------------------------------------------|---------------|-----------------|
-| 1  | `GET`    | `/ping`                                                     | None          | —               |
-| 2  | `POST`   | `/auth/login`                                               | None          | —               |
-| 3  | `POST`   | `/auth/refresh`                                             | None          | —               |
-| 4  | `POST`   | `/auth/logout`                                              | None          | —               |
-| 5  | `GET`    | `/auth/me`                                                  | Bearer token  | —               |
-| 6  | `GET`    | `/admin/dept`                                              | IP + Bearer   | Company (JWT)   |
-| 7  | `GET`    | `/admin/dept/:uid`                                         | IP + Bearer   | Company (JWT)   |
-| 8  | `POST`   | `/admin/dept`                                              | IP + Bearer   | Company (JWT)   |
-| 9  | `PATCH`  | `/admin/dept/:uid`                                         | IP + Bearer   | Company (JWT)   |
-| 10 | `DELETE` | `/admin/dept/:uid`                                         | IP + Bearer   | Company (JWT)   |
-| 11 | `GET`    | `/admin/user`                                              | IP + Bearer   | Company (JWT)   |
-| 12 | `GET`    | `/admin/user/:uid`                                         | IP + Bearer   | Company (JWT)   |
-| 13 | `POST`   | `/admin/user`                                              | IP + Bearer   | Company (JWT)   |
-| 14 | `PATCH`  | `/admin/user/:uid`                                         | IP + Bearer   | Company (JWT)   |
-| 15 | `DELETE` | `/admin/user/:uid`                                         | IP + Bearer   | Company (JWT)   |
-| 16 | `GET`    | `/admin/media`                                             | IP + Bearer   | Company (JWT)   |
-| 17 | `POST`   | `/admin/media`                                             | IP + Bearer   | Company (JWT)   |
-| 18 | `GET`    | `/admin/media/:uid`                                        | IP + Bearer   | Company (JWT)   |
-| 19 | `PATCH`  | `/admin/media/:uid`                                        | IP + Bearer   | Company (JWT)   |
-| 20 | `DELETE` | `/admin/media/:uid`                                        | IP + Bearer   | Company (JWT)   |
-| 21 | `GET`    | `/admin/ad`                                                | IP + Bearer   | Company (JWT)   |
-| 22 | `GET`    | `/admin/ad/:uid`                                            | IP + Bearer   | Company (JWT)   |
-| 23 | `POST`   | `/admin/ad`                                                | IP + Bearer   | Company (JWT)   |
-| 24 | `PATCH`  | `/admin/ad/:uid`                                            | IP + Bearer   | Company (JWT)   |
-| 25 | `DELETE` | `/admin/ad/:uid`                                            | IP + Bearer   | Company (JWT)   |
-| 26 | `GET`    | `/admin/ad-region`                                         | IP + Bearer   | Company (JWT)   |
-| 27 | `GET`    | `/admin/ad-region/:uid`                                      | IP + Bearer   | Company (JWT)   |
-| 28 | `POST`   | `/admin/ad-region`                                         | IP + Bearer   | Company (JWT)   |
-| 29 | `PATCH`  | `/admin/ad-region/:uid`                                      | IP + Bearer   | Company (JWT)   |
-| 30 | `DELETE` | `/admin/ad-region/:uid`                                      | IP + Bearer   | Company (JWT)   |
-| 31 | `GET`    | `/admin/region`                                            | IP + Bearer   | Company (JWT)   |
-| 32 | `GET`    | `/admin/region/:uid`                                        | IP + Bearer   | Company (JWT)   |
-| 33 | `POST`   | `/admin/region`                                            | IP + Bearer   | Company (JWT)   |
-| 34 | `PATCH`  | `/admin/region/:uid`                                        | IP + Bearer   | Company (JWT)   |
-| 35 | `DELETE` | `/admin/region/:uid`                                        | IP + Bearer   | Company (JWT)   |
-| 36 | `GET`    | `/admin/page`                                              | IP + Bearer   | Company (JWT)   |
-| 37 | `GET`    | `/admin/page/:uid`                                          | IP + Bearer   | Company (JWT)   |
-| 38 | `POST`   | `/admin/page`                                              | IP + Bearer   | Company (JWT)   |
-| 39 | `PATCH`  | `/admin/page/:uid`                                          | IP + Bearer   | Company (JWT)   |
-| 40 | `DELETE` | `/admin/page/:uid`                                          | IP + Bearer   | Company (JWT)   |
-| 41 | `GET`    | `/admin/edition`                                            | IP + Bearer   | Company (JWT)   |
-| 42 | `GET`    | `/admin/edition/:uid`                                       | IP + Bearer   | Company (JWT)   |
-| 43 | `POST`   | `/admin/edition`                                            | IP + Bearer   | Company (JWT)   |
-| 44 | `PATCH`  | `/admin/edition/:uid`                                       | IP + Bearer   | Company (JWT)   |
-| 45 | `DELETE` | `/admin/edition/:uid`                                       | IP + Bearer   | Company (JWT)   |
-| 46 | `GET`    | `/admin/section`                                           | IP + Bearer   | Company (JWT)   |
-| 47 | `GET`    | `/admin/section/:uid`                                        | IP + Bearer   | Company (JWT)   |
-| 48 | `POST`   | `/admin/section`                                            | IP + Bearer   | Company (JWT)   |
-| 49 | `PATCH`  | `/admin/section/:uid`                                        | IP + Bearer   | Company (JWT)   |
-| 50 | `DELETE` | `/admin/section/:uid`                                        | IP + Bearer   | Company (JWT)   |
-| 51 | `GET`    | `/admin/page-struct`                                        | IP + Bearer   | Company (JWT)   |
-| 52 | `GET`    | `/admin/page-struct/:uid`                                    | IP + Bearer   | Company (JWT)   |
-| 53 | `POST`   | `/admin/page-struct`                                        | IP + Bearer   | Company (JWT)   |
-| 54 | `PATCH`  | `/admin/page-struct/:uid`                                    | IP + Bearer   | Company (JWT)   |
-| 55 | `DELETE` | `/admin/page-struct/:uid`                                    | IP + Bearer   | Company (JWT)   |
-| 56 | `GET`    | `/admin/holiday`                                             | IP + Bearer   | Company (JWT)   |
-| 57 | `GET`    | `/admin/holiday/:uid`                                        | IP + Bearer   | Company (JWT)   |
-| 58 | `POST`   | `/admin/holiday`                                             | IP + Bearer   | Company (JWT)   |
-| 59 | `PATCH`  | `/admin/holiday/:uid`                                        | IP + Bearer   | Company (JWT)   |
-| 60 | `DELETE` | `/admin/holiday/:uid`                                        | IP + Bearer   | Company (JWT)   |
-| 61 | `GET`    | `/admin/font-info`                                           | IP + Bearer   | Company (JWT)   |
-| 62 | `GET`    | `/admin/font-info/:uid`                                      | IP + Bearer   | Company (JWT)   |
-| 63 | `POST`   | `/admin/font-info`                                           | IP + Bearer   | Company (JWT)   |
-| 64 | `PATCH`  | `/admin/font-info/:uid`                                      | IP + Bearer   | Company (JWT)   |
-| 65 | `DELETE` | `/admin/font-info/:uid`                                      | IP + Bearer   | Company (JWT)   |
-| 66 | `GET`    | `/admin/color-info`                                          | IP + Bearer   | Company (JWT)   |
-| 67 | `GET`    | `/admin/color-info/:uid`                                     | IP + Bearer   | Company (JWT)   |
-| 68 | `POST`   | `/admin/color-info`                                          | IP + Bearer   | Company (JWT)   |
-| 69 | `PATCH`  | `/admin/color-info/:uid`                                     | IP + Bearer   | Company (JWT)   |
-| 70 | `DELETE` | `/admin/color-info/:uid`                                     | IP + Bearer   | Company (JWT)   |
-| 71 | `GET`    | `/storage/:type/:uid`                                         | Bearer token  | Company (JWT)   |
-| 72 | `GET`    | `/system/company`                                            | IP only       | —               |
-| 73 | `GET`    | `/system/company/:uid`                                      | IP only       | —               |
-| 74 | `POST`   | `/system/company`                                           | IP only       | —               |
-| 75 | `PATCH`  | `/system/company/:uid`                                      | IP only       | —               |
-| 76 | `DELETE` | `/system/company/:uid`                                      | IP only       | —               |
-| 77 | `GET`    | `/system/company/:companyUid/dept`                          | IP only       | Company (param) |
-| 78 | `GET`    | `/system/company/:companyUid/dept/:uid`                      | IP only       | Company (param) |
-| 79 | `POST`   | `/system/company/:companyUid/dept`                           | IP only       | Company (param) |
-| 80 | `PATCH`  | `/system/company/:companyUid/dept/:uid`                      | IP only       | Company (param) |
-| 81 | `DELETE` | `/system/company/:companyUid/dept/:uid`                      | IP only       | Company (param) |
-| 82 | `GET`    | `/system/company/:companyUid/user`                           | IP only       | Company (param) |
-| 83 | `GET`    | `/system/company/:companyUid/user/:uid`                      | IP only       | Company (param) |
-| 84 | `POST`   | `/system/company/:companyUid/user`                            | IP only       | Company (param) |
-| 85 | `PATCH`  | `/system/company/:companyUid/user/:uid`                      | IP only       | Company (param) |
-| 86 | `DELETE` | `/system/company/:companyUid/user/:uid`                      | IP only       | Company (param) |
-| 87 | `GET`    | `/system/company/:companyUid/media`                           | IP only       | Company (param) |
-| 88 | `POST`   | `/system/company/:companyUid/media`                           | IP only       | Company (param) |
-| 89 | `GET`    | `/system/company/:companyUid/media/:mediaUid`                 | IP only       | Company+Media   |
-| 90 | `PATCH`  | `/system/company/:companyUid/media/:mediaUid`                 | IP only       | Company+Media   |
-| 91 | `DELETE` | `/system/company/:companyUid/media/:mediaUid`                 | IP only       | Company+Media   |
-| 92 | `GET`    | `/code/dept`                                                  | Bearer token  | Company (JWT)   |
-| 93 | `GET`    | `/code/dept/:uid`                                             | Bearer token  | Company (JWT)   |
-| 94 | `GET`    | `/code/user`                                                  | Bearer token  | Company (JWT)   |
-| 95 | `GET`    | `/code/user/:uid`                                             | Bearer token  | Company (JWT)   |
-| 96 | `GET`    | `/code/media`                                                 | Bearer token  | Company (JWT)   |
-| 97 | `GET`    | `/code/media/:uid`                                            | Bearer token  | Company (JWT)   |
-| 98 | `GET`    | `/code/ad`                                                    | Bearer token  | Company (JWT)   |
-| 99 | `GET`    | `/code/ad/:uid`                                               | Bearer token  | Company (JWT)   |
-| 100 | `GET`   | `/code/ad-region`                                             | Bearer token  | Company (JWT)   |
-| 101 | `GET`   | `/code/ad-region/:uid`                                        | Bearer token  | Company (JWT)   |
-| 102 | `GET`   | `/code/region`                                                | Bearer token  | Company (JWT)   |
-| 103 | `GET`   | `/code/region/:uid`                                           | Bearer token  | Company (JWT)   |
-| 104 | `GET`   | `/code/page`                                                  | Bearer token  | Company (JWT)   |
-| 105 | `GET`   | `/code/page/:uid`                                             | Bearer token  | Company (JWT)   |
-| 106 | `GET`   | `/code/edition`                                               | Bearer token  | Company (JWT)   |
-| 107 | `GET`   | `/code/edition/:uid`                                          | Bearer token  | Company (JWT)   |
-| 108 | `GET`   | `/code/section`                                               | Bearer token  | Company (JWT)   |
-| 109 | `GET`   | `/code/section/:uid`                                          | Bearer token  | Company (JWT)   |
-| 110 | `GET`   | `/code/page-struct`                                           | Bearer token  | Company (JWT)   |
-| 111 | `GET`   | `/code/page-struct/:uid`                                      | Bearer token  | Company (JWT)   |
-| 112 | `GET`   | `/code/holiday`                                               | Bearer token  | Company (JWT)   |
-| 113 | `GET`   | `/code/holiday/:uid`                                          | Bearer token  | Company (JWT)   |
-| 114 | `GET`   | `/code/font-info`                                             | Bearer token  | Company (JWT)   |
-| 115 | `GET`   | `/code/font-info/:uid`                                        | Bearer token  | Company (JWT)   |
-| 116 | `GET`   | `/code/color-info`                                            | Bearer token  | Company (JWT)   |
-| 117 | `GET`   | `/code/color-info/:uid`                                       | Bearer token  | Company (JWT)   |
+| Status | Code                   | Cause                                              |
+|--------|------------------------|----------------------------------------------------|
+| 400    | `INVALID_STORAGE_TYPE` | `type` not in supported set                        |
+| 401    | `AUTH_REQUIRED`        | No `access_token` cookie or invalid                |
+| 404    | `NOT_FOUND`            | Entity not found or out of company scope           |
