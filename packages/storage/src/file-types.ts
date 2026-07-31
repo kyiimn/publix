@@ -19,6 +19,8 @@ export const FILE_TYPES = {
   layout: { extensions: ['.json'], partitionByDate: true, pathPrefix: 'layout', dateSource: 'pubDate' },
   'ad-layout': { extensions: ['.json'], partitionByDate: true, pathPrefix: 'ad-layout', dateSource: 'pubDate' },
   'print-control': { extensions: ['.json'], partitionByDate: true, pathPrefix: 'print-control', dateSource: 'pubDate' },
+  'press-pdf': { extensions: ['.pdf'], partitionByDate: true, pathPrefix: 'press-pdf', dateSource: 'pubDate' },
+  output: { extensions: ['.pdf', '.tif', '.tiff'], partitionByDate: false, pathPrefix: 'output', dateSource: null },
   image: { extensions: ['.jpg', '.jpeg', '.svg', '.eps', '.pdf', '.ai'], partitionByDate: true, pathPrefix: 'image', dateSource: 'createdAt' },
   ad: { extensions: ['.jpg', '.jpeg', '.svg', '.eps', '.pdf', '.ai'], partitionByDate: true, pathPrefix: 'image', dateSource: 'createdAt' },
 } satisfies Record<string, FileTypeDef>;
