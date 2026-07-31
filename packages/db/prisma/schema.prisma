@@ -692,6 +692,7 @@ model PrintControl {
   output  OutputInfo? @relation(fields: [outputUid], references: [uid], onDelete: SetNull)
 
   @@unique([publishUid, planUid, editionUid, adRegionUid])
+  @@index([status, pressedAt])
   @@map("print_control")
 }
 
@@ -744,6 +745,8 @@ enum PrintStatus {
   PDF
   TIFF
   COMPLETE
+  CANCEL
+  ERROR
 }
 
 enum AIType {
