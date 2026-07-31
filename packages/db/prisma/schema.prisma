@@ -205,6 +205,7 @@ model AdRegionInfo {
 
   ads           Ad[]
   pageLayoutAds PageLayoutAd[]
+  printControls PrintControl[]
 
   @@unique([mediaUid, code])
   @@map("ad_region_info")
@@ -686,10 +687,11 @@ model PrintControl {
   createdAt   DateTime    @default(now()) @map("created_at")
   updatedAt   DateTime    @updatedAt @map("updated_at")
 
-  publish Publish     @relation(fields: [publishUid], references: [uid])
-  edition EditionInfo @relation(fields: [editionUid], references: [uid])
-  plan    PagePlan    @relation(fields: [planUid], references: [uid])
-  output  OutputInfo? @relation(fields: [outputUid], references: [uid], onDelete: SetNull)
+  adRegion AdRegionInfo? @relation(fields: [adRegionUid], references: [uid], onDelete: SetNull)
+  publish  Publish       @relation(fields: [publishUid], references: [uid])
+  edition  EditionInfo   @relation(fields: [editionUid], references: [uid])
+  plan     PagePlan      @relation(fields: [planUid], references: [uid])
+  output   OutputInfo?   @relation(fields: [outputUid], references: [uid], onDelete: SetNull)
 
   @@unique([publishUid, planUid, editionUid, adRegionUid])
   @@index([status, pressedAt])
@@ -741,11 +743,12 @@ enum PageStatus {
 
 enum PrintStatus {
   INIT
-  MERGE
+  PRESS_PDF_GEN
   PDF
+  PDF_GEN
   TIFF
+  TIFF_GEN
   COMPLETE
-  CANCEL
   ERROR
 }
 

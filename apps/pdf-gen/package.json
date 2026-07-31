@@ -4,10 +4,10 @@
   "private": true,
   "type": "module",
   "bin": {
-    "pdf-gen": "./dist/index.js"
+    "pdf-gen": "./dist/app.js"
   },
   "scripts": {
-    "dev": "vite-node src/index.ts",
+    "dev": "vite-node src/app.ts",
     "build": "vite build",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",

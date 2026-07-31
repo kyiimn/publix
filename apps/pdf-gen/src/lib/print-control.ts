@@ -1,0 +1,193 @@
+import { createLogger } from '@paper-gen/core';
+import { prisma } from '@paper-gen/db';
+import type { PrintStatus } from '@paper-gen/db';
+import { buildStorageDir } from '@paper-gen/storage';
+import { join } from 'node:path';
+import type { DocumentData } from 'layout-element';
+import { storage } from './storage.js';
+
+const logger = createLogger('PrintControl');
+
+/**
+ * Result of fetching a single PrintControl row matching a given status.
+ *
+ * @property uid          - PrintControl row UID.
+ * @property version      - PrintControl optimistic-lock version.
+ * @property companyUid   - Company UID (resolved via publish → media → company).
+ * @property pubDate      - Publish date in `YYYYMMDD` format (resolved via publish).
+ * @property output       - Output settings (null when outputUid is not set).
+ * @property mediaId       - 매체 ID (2자리, via publish → media → mediaId).
+ * @property editionId     - 판 ID (2자리, via edition → id).
+ * @property sectionCode   - 섹션 코드 (via plan → section → code).
+ * @property regionCode    - 지역 코드 (via plan → region → code).
+ * @property adRegionCode  - 광고지역 코드 (null when adRegionUid is not set).
+ * @property page          - 면 (2자리, via plan → page).
+ */
+export type PrintControlTarget = {
+  uid: string;
+  version: number;
+  companyUid: string;
+  pubDate: string;
+  output: PrintControlOutput | null;
+  mediaId: number;
+  editionId: number;
+  sectionCode: string;
+  regionCode: string;
+  adRegionCode: string | null;
+  page: number;
+};
+
+/**
+ * Output configuration from `OutputInfo`, used to determine which
+ * output formats to generate and where to deliver them.
+ */
+export type PrintControlOutput = {
+  enablePdf: boolean;
+  enablePressPdf: boolean;
+  enableTiff: boolean;
+  pdfTarget: unknown;
+  pressPdfTarget: unknown;
+  tiffTarget: unknown;
+};
+
+/**
+ * Fetch the oldest PrintControl row matching the given status, including
+ * the data needed for processing: `uid`, `version`, `companyUid`
+ * (via `publish → media → company`), `pubDate` (via `publish`), and
+ * `output` (via `outputUid → OutputInfo`).
+ *
+ * Ordering: `pressedAt` ascending — the oldest pending job is processed first.
+ * Limit: 1 row.
+ *
+ * @param status - The `PrintStatus` to filter by (e.g. `'INIT'`, `'PDF'`).
+ * @returns The {@link PrintControlTarget} when a row exists, `null` when no row is found.
+ *
+ * @example
+ * ```ts
+ * const target = await fetchPrintControl('INIT');
+ * if (target === null) {
+ *   logger.log('No INIT PrintControl rows to process');
+ *   return;
+ * }
+ * logger.log('Found print control target', target);
+ * ```
+ */
+export const fetchPrintControl = async (status: PrintStatus): Promise<PrintControlTarget | null> => {
+  const row = await prisma.printControl.findFirst({
+    where: { status },
+    orderBy: { pressedAt: 'asc' },
+    select: {
+      uid: true,
+      version: true,
+      publish: {
+        select: {
+          pubDate: true,
+          media: {
+            select: {
+              companyUid: true,
+              mediaId: true,
+            },
+          },
+        },
+      },
+      edition: {
+        select: {
+          id: true,
+        },
+      },
+      plan: {
+        select: {
+          page: true,
+          section: {
+            select: {
+              code: true,
+            },
+          },
+          region: {
+            select: {
+              code: true,
+            },
+          },
+        },
+      },
+      adRegion: {
+        select: {
+          code: true,
+        },
+      },
+      output: {
+        select: {
+          enablePdf: true,
+          enablePressPdf: true,
+          enableTiff: true,
+          pdfTarget: true,
+          pressPdfTarget: true,
+          tiffTarget: true,
+        },
+      },
+    },
+    take: 1,
+  });
+
+  if (row === null) {
+    logger.log('No PrintControl rows to process', { status });
+    return null;
+  }
+
+  const target: PrintControlTarget = {
+    uid: row.uid,
+    version: row.version,
+    companyUid: row.publish.media.companyUid,
+    pubDate: row.publish.pubDate,
+    output: row.output === null ? null : {
+      enablePdf: row.output.enablePdf,
+      enablePressPdf: row.output.enablePressPdf,
+      enableTiff: row.output.enableTiff,
+      pdfTarget: row.output.pdfTarget,
+      pressPdfTarget: row.output.pressPdfTarget,
+      tiffTarget: row.output.tiffTarget,
+    },
+    mediaId: row.publish.media.mediaId,
+    editionId: row.edition.id,
+    sectionCode: row.plan.section.code,
+    regionCode: row.plan.region.code,
+    adRegionCode: row.adRegion?.code ?? null,
+    page: row.plan.page,
+  };
+
+  logger.log('Found print control target', target);
+  return target;
+};
+
+/**
+ * Read the print-control JSON file from storage and parse it into {@link DocumentData}.
+ *
+ * Path: `print-control/{companyUid}/{yyyy}/{MM}/{dd}/{uid}.{version}.json`
+ *
+ * @param target - The {@link PrintControlTarget} from {@link fetchPrintControl}.
+ * @returns The parsed {@link DocumentData}.
+ * @throws Error when the file does not exist or contains invalid JSON.
+ *
+ * @example
+ * ```ts
+ * const target = await fetchPrintControl('INIT');
+ * if (target) {
+ *   const documentData = await readPrintControlFile(target);
+ *   // documentData is ready for extractPostData()
+ * }
+ * ```
+ */
+export const readPrintControlFile = async (target: PrintControlTarget): Promise<DocumentData> => {
+  const dir = buildStorageDir('print-control', target.companyUid, { pubDate: target.pubDate });
+  const fileName = `${target.uid}.${target.version}.json`;
+  const relativePath = join(dir, fileName);
+
+  logger.debug('Reading print-control file', { relativePath });
+
+  const buffer = await storage.read(relativePath);
+  const content = buffer.toString('utf-8');
+
+  logger.log('Print-control file loaded', { relativePath, size: buffer.length });
+
+  return JSON.parse(content) as DocumentData;
+};
