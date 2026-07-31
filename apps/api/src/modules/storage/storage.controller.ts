@@ -3,9 +3,9 @@ import { join } from "node:path";
 import { uidParamSchema } from "@paper-gen/dto";
 import { requireUser } from "@/lib/request-guards";
 import { HttpError } from "@/lib/http-error";
-import { parsePubDateToDate } from "@/lib/pub-date";
-import { storage, buildStoragePath, buildStorageDir, STORAGE_TYPES } from "@/modules/storage";
-import type { StorageType } from "@/modules/storage";
+import { buildStoragePath, buildStorageDir, STORAGE_TYPES } from "@paper-gen/storage";
+import type { StorageType } from "@paper-gen/storage";
+import { storage } from "@/lib/storage";
 import { FontInfoService } from "@/modules/admin/font-info/font-info.service";
 import { prisma } from "@paper-gen/db";
 
@@ -74,9 +74,7 @@ export class StorageController {
       throw new HttpError(404, "Layout not found", "NOT_FOUND");
     }
 
-    const date = parsePubDateToDate(entity.plan.publish.pubDate);
-
-    const dir = buildStorageDir("layout", companyUid, date);
+    const dir = buildStorageDir("layout", companyUid, { pubDate: entity.plan.publish.pubDate });
     const fileName = `${uid}.${entity.version}.json`;
     const buffer = await storage.read(join(dir, fileName));
     return { buffer, mimeType: "application/json", fileName };
@@ -113,8 +111,7 @@ export class StorageController {
       throw new HttpError(404, "Ad layout not found", "NOT_FOUND");
     }
 
-    const date = parsePubDateToDate(entity.plan.publish.pubDate);
-    const dir = buildStorageDir("ad-layout", companyUid, date);
+    const dir = buildStorageDir("ad-layout", companyUid, { pubDate: entity.plan.publish.pubDate });
     const fileName = `${uid}.json`;
     const buffer = await storage.read(join(dir, fileName));
     return { buffer, mimeType: "application/json", fileName };
@@ -149,8 +146,7 @@ export class StorageController {
       throw new HttpError(404, "Print control not found", "NOT_FOUND");
     }
 
-    const date = parsePubDateToDate(entity.publish.pubDate);
-    const dir = buildStorageDir("print-control", companyUid, date);
+    const dir = buildStorageDir("print-control", companyUid, { pubDate: entity.publish.pubDate });
     const fileName = `${uid}.${entity.version}.json`;
     const buffer = await storage.read(join(dir, fileName));
     return { buffer, mimeType: "application/json", fileName };
@@ -177,7 +173,7 @@ export class StorageController {
       throw new HttpError(404, `${label} not found`, "NOT_FOUND");
     }
 
-    const dir = buildStorageDir(type, companyUid, entity.createdAt);
+    const dir = buildStorageDir(type, companyUid, { createdAt: entity.createdAt });
     const ver = entity.version;
     const ext = entity.extension;
 
@@ -238,7 +234,11 @@ export class StorageController {
       res.setHeader("Cache-Control", "no-store");
       res.status(200).send(buffer);
     } catch (error) {
-      next(error);
+      if (error instanceof HttpError) {
+        next(error);
+      } else {
+        next(new HttpError(500, error instanceof Error ? error.message : "Unknown error", "INTERNAL_ERROR"));
+      }
     }
   };
 }

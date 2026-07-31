@@ -1,9 +1,9 @@
 import { prisma } from "@paper-gen/db";
 import { createLogger } from "@paper-gen/core";
 import { HttpError } from "@/lib/http-error";
-import { storage, buildStoragePath, buildStorageDir } from "@/modules/storage";
+import { buildStoragePath, buildStorageDir } from "@paper-gen/storage";
 import { join } from "node:path";
-import { parsePubDateToDate } from "@/lib/pub-date";
+import { storage } from "@/lib/storage";
 import {
   extractHeaderBoxes,
   removeHeaderBoxes,
@@ -213,15 +213,15 @@ export class InitialLayoutBuilder {
       throw new HttpError(404, "지면을 찾을 수 없습니다.", "NOT_FOUND");
     }
 
-    const pubDate = parsePubDateToDate(pageLayout.plan.publish.pubDate);
-    const layoutDir = buildStorageDir("layout", this._companyUid, pubDate);
+    const pubDateString = pageLayout.plan.publish.pubDate;
+    const layoutDir = buildStorageDir("layout", this._companyUid, { pubDate: pubDateString });
     const layoutFileName = `${pageLayoutUid}.${pageLayout.version}.json`;
 
     if (!includePage) {
       if (!includeAd || pageLayoutAdUid === null) {
         return { width: 0, height: 0, columns: 1, gap: 0, children: [] };
       }
-      return this._loadAdLayoutAsDocument(pageLayoutAdUid, pubDate);
+      return this._loadAdLayoutAsDocument(pageLayoutAdUid, pubDateString);
     }
 
     let pageBuffer: Buffer;
@@ -256,7 +256,7 @@ export class InitialLayoutBuilder {
       return { ...pageDoc, children: cleanedChildren };
     }
 
-    const adLayoutDir = buildStorageDir("ad-layout", this._companyUid, pubDate);
+    const adLayoutDir = buildStorageDir("ad-layout", this._companyUid, { pubDate: pubDateString });
     const adLayoutFileName = `${pageLayoutAdUid}.json`;
 
     let adBuffer: Buffer;
@@ -277,8 +277,8 @@ export class InitialLayoutBuilder {
     return { ...pageDoc, children: mergedChildren };
   };
 
-  private _loadAdLayoutAsDocument = async (pageLayoutAdUid: string, pubDate: Date): Promise<Record<string, unknown>> => {
-    const adLayoutDir = buildStorageDir("ad-layout", this._companyUid, pubDate);
+  private _loadAdLayoutAsDocument = async (pageLayoutAdUid: string, pubDate: string): Promise<Record<string, unknown>> => {
+    const adLayoutDir = buildStorageDir("ad-layout", this._companyUid, { pubDate });
     const adLayoutFileName = `${pageLayoutAdUid}.json`;
 
     let adBuffer: Buffer;

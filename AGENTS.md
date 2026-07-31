@@ -26,8 +26,10 @@ paper-gen/
 │   │   └── src/             # DTO interfaces, Zod schemas, request/response types, enums
 │   ├── imaging/             # Image processing library for print workflows (Node.js)
 │   │   └── src/             # Clip path extraction, mask rendering, color conversion
-│   └── layout-element/     # Custom layout engine (Web Components + React wrapper)
-│       └── docs/            # API & component docs (API.md, REACT_COMPONENT.md)
+│   ├── layout-element/     # Custom layout engine (Web Components + React wrapper)
+│   │   └── docs/            # API & component docs (API.md, REACT_COMPONENT.md)
+│   └── storage/             # Shared storage provider + path builders (single source of truth)
+│       └── src/             # LocalStorageProvider, buildStoragePath, parsePubDateToDate
 ├── AGENTS.md
 ├── RULES.md
 ├── pnpm-workspace.yaml

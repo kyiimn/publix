@@ -3,7 +3,8 @@ import { createLogger } from "@paper-gen/core";
 import { HttpError } from "@/lib/http-error";
 import { throwPrismaAsHttpError } from "@/lib/db-error";
 import { DEFAULT_LIMIT } from "@paper-gen/dto";
-import { storage, buildStoragePath } from "@/modules/storage";
+import { buildStoragePath } from "@paper-gen/storage";
+import { storage } from "@/lib/storage";
 import type { CreatePageHeaderRequest, UpdatePageHeaderRequest, PageHeaderListQuery } from "@paper-gen/dto";
 
 const logger = createLogger("PageHeaderService");

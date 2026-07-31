@@ -4,8 +4,8 @@ import { HttpError } from "@/lib/http-error";
 import { throwPrismaAsHttpError } from "@/lib/db-error";
 import { InitialLayoutBuilder } from "@/modules/editor/page-layout/initial-layout-builder";
 import { resolvePrintTarget } from "./print-control-helpers";
-import { storage, buildStorageDir } from "@/modules/storage";
-import { parsePubDateToDate } from "@/lib/pub-date";
+import { buildStorageDir } from "@paper-gen/storage";
+import { storage } from "@/lib/storage";
 import { join } from "node:path";
 import type { PrintControlListQuery, PrintControlRow, PrintControlListResponse, AssignOutputRequest, PrintControlPreviewQuery, UnpressPageRequest, UnpressAdRequest } from "@paper-gen/dto";
 import type { PageStatusValue } from "@paper-gen/dto";
@@ -448,8 +448,7 @@ export class PrintControlService {
 
     const builder = new InitialLayoutBuilder(companyUid);
     const documentData = await builder.buildPreview(target.pageLayoutUid, target.pageLayoutAdUid);
-    const pubDate = parsePubDateToDate(plan.publish.pubDate);
-    const dir = buildStorageDir("print-control", companyUid, pubDate);
+    const dir = buildStorageDir("print-control", companyUid, { pubDate: plan.publish.pubDate });
     const fileName = `${printControlUid}.${printControlVersion}.json`;
     await storage.writeRaw(join(dir, fileName), Buffer.from(JSON.stringify(documentData), "utf-8"));
     logger.log("PrintControl layout saved", { uid: printControlUid, version: printControlVersion, path: fileName });

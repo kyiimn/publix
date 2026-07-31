@@ -3,8 +3,8 @@ import { prisma } from "@paper-gen/db";
 import { createLogger } from "@paper-gen/core";
 import { HttpError } from "@/lib/http-error";
 import { throwPrismaAsHttpError } from "@/lib/db-error";
-import { parsePubDateToDate } from "@/lib/pub-date";
-import { storage, buildStorageDir, buildStoragePath } from "@/modules/storage";
+import { buildStorageDir, buildStoragePath } from "@paper-gen/storage";
+import { storage } from "@/lib/storage";
 import {
   extractHeaderBoxes,
   removeHeaderBoxes,
@@ -297,8 +297,8 @@ export class PagePlanService {
 
     const replacements = changes.headerChanged ? await this._buildReplacements(plan) : {};
 
-    const pubDate = parsePubDateToDate(plan.publish.pubDate);
-    const layoutDir = buildStorageDir("layout", companyUid, pubDate);
+    const pubDateString = plan.publish.pubDate;
+    const layoutDir = buildStorageDir("layout", companyUid, { pubDate: pubDateString });
 
     for (const layout of layouts) {
       const oldPath = join(layoutDir, `${layout.uid}.${layout.version}.json`);
@@ -348,7 +348,7 @@ export class PagePlanService {
     // 재생성 시 InitialLayoutBuilder (ad mode)가 업데이트된 PagePlan을 읽으므로
     // 새 adInfoUid가 반영된 초기 ad-layout 파일이 만들어진다.
     if (changes.adInfoChanged) {
-      await this._recreateAdLayouts(companyUid, planUid, pubDate);
+      await this._recreateAdLayouts(companyUid, planUid, pubDateString);
     }
   };
 
@@ -372,7 +372,7 @@ export class PagePlanService {
   private _recreateAdLayouts = async (
     companyUid: string,
     planUid: string,
-    pubDate: Date,
+    pubDate: string,
   ): Promise<void> => {
     const existing = await prisma.pageLayoutAd.findMany({
       where: { planUid },
@@ -380,7 +380,7 @@ export class PagePlanService {
     });
     if (existing.length === 0) return;
 
-    const adLayoutDir = buildStorageDir("ad-layout", companyUid, pubDate);
+    const adLayoutDir = buildStorageDir("ad-layout", companyUid, { pubDate });
 
     for (const row of existing) {
       await prisma.pageLayoutAd.delete({ where: { uid: row.uid } });
@@ -583,14 +583,14 @@ export class PagePlanService {
       );
     }
 
-    const pubDate = parsePubDateToDate(entity.publish.pubDate);
+    const pubDateString = entity.publish.pubDate;
 
     // 관련 지면(PageLayout) 조회 및 storage 파일 삭제
     const layouts = await prisma.pageLayout.findMany({
       where: { planUid: uid },
       select: { uid: true, version: true },
     });
-    const layoutDir = buildStorageDir("layout", companyUid, pubDate);
+    const layoutDir = buildStorageDir("layout", companyUid, { pubDate: pubDateString });
     await Promise.allSettled(
       layouts.map((pl) =>
         storage.delete(join(layoutDir, `${pl.uid}.${pl.version}.json`)),
@@ -602,7 +602,7 @@ export class PagePlanService {
       where: { planUid: uid },
       select: { uid: true },
     });
-    const adLayoutDir = buildStorageDir("ad-layout", companyUid, pubDate);
+    const adLayoutDir = buildStorageDir("ad-layout", companyUid, { pubDate: pubDateString });
     await Promise.allSettled(
       adLayouts.map((pla) =>
         storage.delete(join(adLayoutDir, `${pla.uid}.json`)),

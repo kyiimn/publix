@@ -1,8 +1,8 @@
 import { join } from "node:path";
 import { prisma } from "@paper-gen/db";
 import { createLogger } from "@paper-gen/core";
-import { parsePubDateToDate } from "@/lib/pub-date";
-import { storage, buildStorageDir } from "@/modules/storage";
+import { buildStorageDir } from "@paper-gen/storage";
+import { storage } from "@/lib/storage";
 import { InitialLayoutBuilder } from "./initial-layout-builder";
 
 const logger = createLogger("PageLayoutCreator");
@@ -100,7 +100,7 @@ const createPageLayoutWithFile = async (
     select: { uid: true, version: true },
   });
 
-  const layoutDir = buildStorageDir("layout", companyUid, parsePubDateToDate(pubDate));
+  const layoutDir = buildStorageDir("layout", companyUid, { pubDate });
   const layoutPath = join(layoutDir, `${layout.uid}.${layout.version}.json`);
   const layoutBuffer = Buffer.from(JSON.stringify(documentData), "utf-8");
   await storage.writeRaw(layoutPath, layoutBuffer);

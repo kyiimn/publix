@@ -22,6 +22,7 @@
     "@paper-gen/db": "workspace:*",
     "@paper-gen/dto": "workspace:*",
     "@paper-gen/imaging": "workspace:*",
+    "@paper-gen/storage": "workspace:*",
     "bcrypt": "^6.0.0",
     "cookie-parser": "^1.4.7",
     "cors": "^2.8.5",

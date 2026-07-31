@@ -4,7 +4,8 @@ import { HttpError } from "@/lib/http-error";
 import { throwPrismaAsHttpError } from "@/lib/db-error";
 import { DEFAULT_LIMIT } from "@paper-gen/dto";
 import type { CreateImageRequest, UpdateImageRequest, ImageListQuery } from "@paper-gen/dto";
-import { storage, buildStorageDir } from "@/modules/storage";
+import { buildStorageDir } from "@paper-gen/storage";
+import { storage } from "@/lib/storage";
 import { renderMaskedPng } from "@paper-gen/imaging";
 import { exec } from "node:child_process";
 import { promisify } from "node:util";
@@ -186,7 +187,7 @@ export class ImageService {
 
       if (file) {
         const ver = 1;
-        const baseDir = buildStorageDir("image", companyUid, image.createdAt);
+        const baseDir = buildStorageDir("image", companyUid, { createdAt: image.createdAt });
 
         const originalPath = `${baseDir}/${image.uid}.${ver}.${extension}`;
         await storage.writeRaw(originalPath, file.buffer);
@@ -318,7 +319,7 @@ export class ImageService {
       throw new HttpError(404, "Image not found", "NOT_FOUND");
     }
 
-    const baseDir = buildStorageDir("image", companyUid, existing.createdAt);
+    const baseDir = buildStorageDir("image", companyUid, { createdAt: existing.createdAt });
     const ver = existing.version;
     const ext = existing.extension;
 

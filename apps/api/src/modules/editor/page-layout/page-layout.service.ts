@@ -3,8 +3,8 @@ import { prisma } from "@paper-gen/db";
 import { createLogger } from "@paper-gen/core";
 import { HttpError } from "@/lib/http-error";
 import { throwPrismaAsHttpError } from "@/lib/db-error";
-import { parsePubDateToDate } from "@/lib/pub-date";
-import { storage, buildStorageDir } from "@/modules/storage";
+import { buildStorageDir } from "@paper-gen/storage";
+import { storage } from "@/lib/storage";
 import { InitialLayoutBuilder } from "./initial-layout-builder";
 import { createInitialPageLayout } from "./page-layout-creator";
 import type { PageLayoutListQuery, PageLayoutResponse, PageLayoutOpenResponse, PageStatusValue, CreateNewPageLayoutRequest } from "@paper-gen/dto";
@@ -264,7 +264,7 @@ export class PageLayoutService {
         include: DAILY_PLAN_INCLUDE,
       });
 
-      const layoutDir = buildStorageDir("layout", companyUid, parsePubDateToDate(plan.publish.pubDate));
+      const layoutDir = buildStorageDir("layout", companyUid, { pubDate: plan.publish.pubDate });
       const layoutPath = join(layoutDir, `${entity.uid}.${entity.version}.json`);
       const layoutBuffer = Buffer.from(JSON.stringify(documentData), "utf-8");
       await storage.writeRaw(layoutPath, layoutBuffer);
@@ -390,9 +390,8 @@ export class PageLayoutService {
       },
     });
 
-    const pubDate = parsePubDateToDate(source.plan.publish.pubDate);
     const layoutBuffer = Buffer.from(JSON.stringify(documentData), "utf-8");
-    const layoutDir = buildStorageDir("layout", companyUid, pubDate);
+    const layoutDir = buildStorageDir("layout", companyUid, { pubDate: source.plan.publish.pubDate });
     const layoutPath = join(layoutDir, `${created.uid}.${created.version}.json`);
     await storage.writeRaw(layoutPath, layoutBuffer);
     logger.log("Layout copied to edition", { sourceUid, newUid: created.uid, editionUid: targetEditionUid, path: layoutPath });
@@ -455,8 +454,7 @@ export class PageLayoutService {
       throw new HttpError(409, "PageLayout is locked by another user", "PAGE_LAYOUT_LOCKED");
     }
 
-    const pubDate = parsePubDateToDate(entity.plan.publish.pubDate);
-    const layoutDir = buildStorageDir("layout", companyUid, pubDate);
+    const layoutDir = buildStorageDir("layout", companyUid, { pubDate: entity.plan.publish.pubDate });
     const layoutPath = join(layoutDir, `${entity.uid}.${entity.version}.json`);
 
     let documentData: Record<string, unknown>;
@@ -621,8 +619,7 @@ export class PageLayoutService {
       data: { status: "EDIT", isLock: true, lockUserUid: userUid, updatedUserUid: userUid },
     });
 
-    const pubDate = parsePubDateToDate(entity.plan.publish.pubDate);
-    const layoutDir = buildStorageDir("layout", companyUid, pubDate);
+    const layoutDir = buildStorageDir("layout", companyUid, { pubDate: entity.plan.publish.pubDate });
     const layoutPath = join(layoutDir, `${entity.uid}.${updated.version}.json`);
 
     let documentData: Record<string, unknown>;
@@ -687,7 +684,6 @@ export class PageLayoutService {
       throw new HttpError(409, "PageLayout is not locked by you", "PAGE_LAYOUT_NOT_LOCKED");
     }
 
-    const pubDate = parsePubDateToDate(entity.plan.publish.pubDate);
     const layoutBuffer = Buffer.from(JSON.stringify(documentData), "utf-8");
 
     const updated = await prisma.pageLayout.update({
@@ -700,7 +696,7 @@ export class PageLayoutService {
       },
     });
 
-    const layoutDir = buildStorageDir("layout", companyUid, pubDate);
+    const layoutDir = buildStorageDir("layout", companyUid, { pubDate: entity.plan.publish.pubDate });
     const layoutPath = join(layoutDir, `${uid}.${updated.version}.json`);
     await storage.writeRaw(layoutPath, layoutBuffer);
     logger.log("Layout file saved", { uid, version: updated.version, status: updated.status, path: layoutPath });
