@@ -81,7 +81,12 @@ export const drawBorder = (
   const tLeft = config.width.left * MM_TO_PT;
   const tRight = config.width.right * MM_TO_PT;
 
-  const borderColor = cmyk(config.color.c, config.color.m, config.color.y, config.color.k);
+  const borderColor = cmyk(
+    config.color.c / 255,
+    config.color.m / 255,
+    config.color.y / 255,
+    config.color.k / 255,
+  );
 
   const getDash = (thick: number): number[] => {
     if (config.style === 'dashed') return [thick * 3, thick * 1.5];

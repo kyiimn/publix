@@ -19,9 +19,8 @@ import { exec } from 'node:child_process';
 import { promises as fs } from 'node:fs';
 import { constants as fsConstants } from 'node:fs';
 import * as path from 'node:path';
-import * as os from 'node:os';
+import { createLogger, getTempDir } from '@paper-gen/core';
 import { promisify } from 'node:util';
-import { createLogger } from '@paper-gen/core';
 import { isFileValid, quietUnlink } from '../lib/file-utils.js';
 
 const execAsync = promisify(exec);
@@ -56,7 +55,7 @@ export const extractClipPathAsSvg = async (
   sourceFilePath: string,
 ): Promise<string | null> => {
   const tempFileName = `clipping_path_${Date.now()}_${Math.random().toString(36).substring(7)}.svg`;
-  const destSvgPath = path.join(os.tmpdir(), tempFileName);
+  const destSvgPath = path.join(getTempDir(), tempFileName);
 
   try {
     await fs.access(sourceFilePath, fsConstants.F_OK);
@@ -148,8 +147,9 @@ export const extractMaskChannelAsSvg = async (
   sourceFilePath: string,
 ): Promise<string | null> => {
   const uniqueId = `${Date.now()}_${Math.random().toString(36).substring(7)}`;
-  const tempDir = path.join(os.tmpdir(), `channels_${uniqueId}`);
-  const destSvgPath = path.join(os.tmpdir(), `mask_channel_${uniqueId}.svg`);
+  const baseTempDir = getTempDir();
+  const tempDir = path.join(baseTempDir, `channels_${uniqueId}`);
+  const destSvgPath = path.join(baseTempDir, `mask_channel_${uniqueId}.svg`);
 
   try {
     await fs.access(sourceFilePath, fsConstants.F_OK);

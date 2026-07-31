@@ -35,6 +35,13 @@ export async function convertImageToPdf(
       `-sDEVICE=pdfwrite`,
       `-dNOPAUSE -dBATCH`,
       `-dPDFSETTINGS=/prepress`,
+      `-dDownsampleColorImages=false`,
+      `-dDownsampleGrayImages=false`,
+      `-dDownsampleMonoImages=false`,
+      `-dAutoFilterColorImages=false`,
+      `-dAutoFilterGrayImages=false`,
+      `-dColorImageFilter=/FlateEncode`,
+      `-dGrayImageFilter=/FlateEncode`,
       `-sOutputFile="${outputPath}"`,
       `"${inputPath}"`,
     ].join(' ');
