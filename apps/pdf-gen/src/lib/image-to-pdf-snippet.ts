@@ -3,7 +3,7 @@ import { promises as fs } from 'node:fs';
 import { promisify } from 'node:util';
 import { PDFDocument, pushGraphicsState, popGraphicsState, clip, endPath } from 'pdf-lib';
 import { createLogger } from '@paper-gen/core';
-import { extractAlphaMaskToSvg, extractClippingPathToSvg } from './extract-svg.js';
+import { extractClipPathAsSvg, extractMaskChannelAsSvg } from '@paper-gen/imaging';
 import path from 'node:path';
 import { isFileValid, quietUnlink } from './utils.js';
 import { transformSvgPathToPdfOps } from './path-utils.js';
@@ -15,11 +15,13 @@ const execAsync = promisify(exec);
 
 const mmToPt = (mm: number): number => (mm / 25.4) * 72;
 
-type CropMm = {
-  x: number;
-  y: number;
-  width: number;
-  height: number;
+type SnippetInput = {
+  pageWidthMm: number;
+  pageHeightMm: number;
+  imageX: number;
+  imageY: number;
+  imageWidth: number;
+  imageHeight: number;
 };
 
 type ImageMeta = {
@@ -99,13 +101,22 @@ async function getImageMeta(inputPath: string): Promise<ImageMeta> {
 }
 
 /**
- * Convert an image (EPS/PDF/TIFF/JPG) to a clipped PDF snippet sized to the
- * given crop region (in mm).
+ * Convert an image (EPS/PDF/TIFF/JPG) to a PDF snippet that replicates the
+ * canvas clip-as-crop model.
+ *
+ * Snippet page size = box size (mm). Source image is drawn at (imageX, imageY)
+ * with (imageWidth, imageHeight) — both in mm — and clipped to the page
+ * boundary, mirroring `LayoutImageElement._drawImage`.
  *
  * If a vector clipping path or alpha mask is found in the source image,
- * it is applied as a clip region inside the snippet PDF.
+ * it is applied as an additional clip region inside the snippet PDF.
+ *
+ * @param inputPath - Absolute path to the source image.
+ * @param input - {@link SnippetInput} (page size + image display rect, mm).
+ * @returns Absolute path to the generated snippet PDF.
+ * @throws {Error} If PDF generation fails.
  */
-export const imageToPdfSnippet = async (inputPath: string, crop: CropMm): Promise<string> => {
+export const imageToPdfSnippet = async (inputPath: string, input: SnippetInput): Promise<string> => {
   const uniqueId = randomUUID();
   const finalPdfPath = `snippet_${uniqueId}.pdf`;
   const tempSrcPdf = `temp_src_${uniqueId}.pdf`;
@@ -118,9 +129,9 @@ export const imageToPdfSnippet = async (inputPath: string, crop: CropMm): Promis
 
     await convertToSourcePdf(inputPath, tempSrcPdf, dpi);
 
-    svgPathFile = await extractClippingPathToSvg(inputPath);
+    svgPathFile = await extractClipPathAsSvg(inputPath);
     if (!svgPathFile) {
-      svgPathFile = await extractAlphaMaskToSvg(inputPath);
+      svgPathFile = await extractMaskChannelAsSvg(inputPath);
     }
     const dValue = svgPathFile ? await getDFromSvgFile(svgPathFile) : null;
 
@@ -133,30 +144,34 @@ export const imageToPdfSnippet = async (inputPath: string, crop: CropMm): Promis
     }
 
     const srcSize = embeddedLayout.size();
-    const hasCrop = crop.width > 0 && crop.height > 0;
-
     const srcWidthPt = srcSize.width;
     const srcHeightPt = srcSize.height;
+
+    const pageWidthPt = mmToPt(input.pageWidthMm);
+    const pageHeightPt = mmToPt(input.pageHeightMm);
+    const imageXPt = mmToPt(input.imageX);
+    const imageYPt = mmToPt(input.imageY);
+    const imageWidthPt = mmToPt(input.imageWidth);
+    const imageHeightPt = mmToPt(input.imageHeight);
 
     logger.debug('Size info', {
       inputPath,
       srcPdfSize: { width: srcWidthPt, height: srcHeightPt },
       imageMeta: { pixelWidth, pixelHeight, dpi },
-      hasCrop,
+      snippetPage: { width: pageWidthPt, height: pageHeightPt },
+      imageRect: { x: imageXPt, y: imageYPt, w: imageWidthPt, h: imageHeightPt },
     });
 
-    const ptWidth = hasCrop ? mmToPt(crop.width) : srcWidthPt;
-    const ptHeight = hasCrop ? mmToPt(crop.height) : srcHeightPt;
-    const page = pdfDoc.addPage([ptWidth, ptHeight]);
+    const page = pdfDoc.addPage([pageWidthPt, pageHeightPt]);
 
     page.pushOperators(pushGraphicsState());
 
     if (dValue) {
-      const scaleX = srcWidthPt / pixelWidth;
-      const scaleY = srcHeightPt / pixelHeight;
+      const displayScaleX = imageWidthPt / pixelWidth;
+      const displayScaleY = imageHeightPt / pixelHeight;
 
-      const transX = (x: number): number => (x * scaleX) - (hasCrop ? mmToPt(crop.x) : 0);
-      const transY = (y: number): number => (ptHeight + (hasCrop ? mmToPt(crop.y) : 0)) - (y * scaleY);
+      const transX = (x: number): number => x * displayScaleX + imageXPt;
+      const transY = (y: number): number => pageHeightPt - imageYPt - (y * displayScaleY);
 
       const pathOps = transformSvgPathToPdfOps(dValue, transX, transY);
 
@@ -167,10 +182,10 @@ export const imageToPdfSnippet = async (inputPath: string, crop: CropMm): Promis
     }
 
     page.drawPage(embeddedLayout, {
-      x: hasCrop ? -mmToPt(crop.x) : 0,
-      y: hasCrop ? ptHeight - srcHeightPt + mmToPt(crop.y) : 0,
-      width: srcWidthPt,
-      height: srcHeightPt,
+      x: imageXPt,
+      y: pageHeightPt - imageYPt - imageHeightPt,
+      width: imageWidthPt,
+      height: imageHeightPt,
     });
 
     page.pushOperators(popGraphicsState());

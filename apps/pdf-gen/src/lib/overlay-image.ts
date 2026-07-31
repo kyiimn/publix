@@ -7,12 +7,20 @@ import { imageToPdfSnippet } from './image-to-pdf-snippet.js';
 const logger = createLogger('OverlayImage');
 
 const PX_TO_PT = 72 / 96;
+const MM_TO_PT = 72 / 25.4;
+
+type ImageDisplay = {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+};
 
 type OverlayConfig = {
   mainPdfDoc: PDFDocument;
   imagePath: string;
   rect: PrintPostDataRect;
-  crop: PrintPostDataRect;
+  image: ImageDisplay;
 };
 
 export const overlayImageOnPdf = async (config: OverlayConfig): Promise<void> => {
@@ -25,19 +33,30 @@ export const overlayImageOnPdf = async (config: OverlayConfig): Promise<void> =>
     }
     const { height: pdfHeightPt } = page.getSize();
 
-    const xPt = config.rect.x * PX_TO_PT;
-    const wPt = config.rect.width * PX_TO_PT;
-    const hPt = config.rect.height * PX_TO_PT;
-    const yPt = pdfHeightPt - (config.rect.y * PX_TO_PT) - hPt;
+    const rectXPt = config.rect.x * PX_TO_PT;
+    const rectYPt = config.rect.y * PX_TO_PT;
+    const rectWPt = config.rect.width * PX_TO_PT;
+    const rectHPt = config.rect.height * PX_TO_PT;
+    const overlayYpt = pdfHeightPt - rectYPt - rectHPt;
 
     logger.debug('Overlay coords', {
       rectPx: { x: config.rect.x, y: config.rect.y, w: config.rect.width, h: config.rect.height },
       pdfHeightPt,
-      coordsPt: { x: xPt, y: yPt, w: wPt, h: hPt },
-      crop: config.crop,
+      rectPt: { x: rectXPt, y: overlayYpt, w: rectWPt, h: rectHPt },
+      imageMm: config.image,
     });
 
-    snippetPath = await imageToPdfSnippet(config.imagePath, config.crop);
+    const pageWidthMm = config.rect.width * 25.4 / 96;
+    const pageHeightMm = config.rect.height * 25.4 / 96;
+
+    snippetPath = await imageToPdfSnippet(config.imagePath, {
+      pageWidthMm,
+      pageHeightMm,
+      imageX: config.image.x,
+      imageY: config.image.y,
+      imageWidth: config.image.width,
+      imageHeight: config.image.height,
+    });
 
     const snippetBuffer = fs.readFileSync(snippetPath);
     const snippetDoc = await PDFDocument.load(snippetBuffer);
@@ -48,14 +67,14 @@ export const overlayImageOnPdf = async (config: OverlayConfig): Promise<void> =>
     }
 
     page.drawPage(embeddedPage, {
-      x: xPt,
-      y: yPt,
-      width: wPt,
-      height: hPt,
+      x: rectXPt,
+      y: overlayYpt,
+      width: rectWPt,
+      height: rectHPt,
     });
   } catch (error) {
     throw error;
   } finally {
-    //if (snippetPath && fs.existsSync(snippetPath)) fs.unlinkSync(snippetPath);
+    if (snippetPath && fs.existsSync(snippetPath)) fs.unlinkSync(snippetPath);
   }
 };

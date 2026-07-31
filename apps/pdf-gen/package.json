@@ -17,6 +17,7 @@
   "dependencies": {
     "@paper-gen/core": "workspace:*",
     "@paper-gen/db": "workspace:*",
+    "@paper-gen/imaging": "workspace:*",
     "@paper-gen/storage": "workspace:*",
     "layout-element": "workspace:*",
     "pdf-lib": "^1.17.1",

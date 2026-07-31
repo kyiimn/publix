@@ -232,6 +232,9 @@ importers:
       '@paper-gen/db':
         specifier: workspace:*
         version: link:../../packages/db
+      '@paper-gen/imaging':
+        specifier: workspace:*
+        version: link:../../packages/imaging
       '@paper-gen/storage':
         specifier: workspace:*
         version: link:../../packages/storage

@@ -1248,12 +1248,6 @@ export function LayoutEditor({
           switch (key) {
             case 'objectFit': {
               el.objectFit = value as ImageObjectFit;
-              if (value === 'none') {
-                if (el.x === undefined) el.x = 0;
-                if (el.y === undefined) el.y = 0;
-                if (el.width === undefined) el.width = box.absWidth;
-                if (el.height === undefined) el.height = box.absHeight;
-              }
               break;
             }
             case 'x': el.x = value as number; break;

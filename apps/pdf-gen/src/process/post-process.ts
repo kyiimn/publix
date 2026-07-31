@@ -34,7 +34,7 @@ export const processPost = async (
         id: data.id,
         imagePath: absolutePath,
         rect: { x: rect.x, y: rect.y, width: rect.width, height: rect.height },
-        crop: { x: data.x ?? 0, y: data.y ?? 0, width: data.width ?? 0, height: data.height ?? 0 },
+        image: { x: data.x ?? 0, y: data.y ?? 0, width: data.width ?? 0, height: data.height ?? 0 },
         dpi: data.dpi,
         objectFit: data.objectFit,
       });
@@ -42,7 +42,12 @@ export const processPost = async (
       await overlayImageOnPdf({
         mainPdfDoc,
         imagePath: absolutePath,
-        crop: { x: data.x ?? 0, y: data.y ?? 0, width: data.width ?? 0, height: data.height ?? 0 },
+        image: {
+          x: data.x ?? 0,
+          y: data.y ?? 0,
+          width: data.width ?? 0,
+          height: data.height ?? 0,
+        },
         rect,
       });
     } else if (postItem.data.type === 'box') {

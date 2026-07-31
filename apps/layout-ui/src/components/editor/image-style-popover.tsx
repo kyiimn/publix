@@ -316,8 +316,6 @@ export function ImageStylePopover({
     [imageStyleProp, onImageStyleChange],
   );
 
-  const isObjectFitNone = imageStyleProp?.objectFit === 'none';
-
   return (
     <Popover
       open={open}
@@ -382,56 +380,52 @@ export function ImageStylePopover({
             </Select>
           </div>
 
-          {/* X / Y (objectFit이 none일 때만 표시) */}
-          {isObjectFitNone && (
-            <>
-              <div className="border-t" />
-              <div className="flex items-center gap-2">
-                <span className="text-xs text-muted-foreground w-16 shrink-0">X</span>
-                <UnitInput
-                  disabled={disabled}
-                  value={typingState.x}
-                  onChange={nullableUnitChange((v) => handleChange('x', v))}
-                  unit="mm"
-                  step={0.1}
-                  className="flex-1"
-                />
-              </div>
-              <div className="flex items-center gap-2">
-                <span className="text-xs text-muted-foreground w-16 shrink-0">Y</span>
-                <UnitInput
-                  disabled={disabled}
-                  value={typingState.y}
-                  onChange={nullableUnitChange((v) => handleChange('y', v))}
-                  unit="mm"
-                  step={0.1}
-                  className="flex-1"
-                />
-              </div>
-              <div className="flex items-center gap-2">
-                <span className="text-xs text-muted-foreground w-16 shrink-0">너비</span>
-                <UnitInput
-                  disabled={disabled}
-                  value={typingState.width}
-                  onChange={nullableUnitChange((v) => handleChange('width', v))}
-                  unit="mm"
-                  step={0.1}
-                  className="flex-1"
-                />
-              </div>
-              <div className="flex items-center gap-2">
-                <span className="text-xs text-muted-foreground w-16 shrink-0">높이</span>
-                <UnitInput
-                  disabled={disabled}
-                  value={typingState.height}
-                  onChange={nullableUnitChange((v) => handleChange('height', v))}
-                  unit="mm"
-                  step={0.1}
-                  className="flex-1"
-                />
-              </div>
-            </>
-          )}
+          {/* X / Y / 너비 / 높이 — 항상 편집 가능 */}
+          <div className="border-t" />
+          <div className="flex items-center gap-2">
+            <span className="text-xs text-muted-foreground w-16 shrink-0">X</span>
+            <UnitInput
+              disabled={disabled}
+              value={typingState.x}
+              onChange={nullableUnitChange((v) => handleChange('x', v))}
+              unit="mm"
+              step={0.1}
+              className="flex-1"
+            />
+          </div>
+          <div className="flex items-center gap-2">
+            <span className="text-xs text-muted-foreground w-16 shrink-0">Y</span>
+            <UnitInput
+              disabled={disabled}
+              value={typingState.y}
+              onChange={nullableUnitChange((v) => handleChange('y', v))}
+              unit="mm"
+              step={0.1}
+              className="flex-1"
+            />
+          </div>
+          <div className="flex items-center gap-2">
+            <span className="text-xs text-muted-foreground w-16 shrink-0">너비</span>
+            <UnitInput
+              disabled={disabled}
+              value={typingState.width}
+              onChange={nullableUnitChange((v) => handleChange('width', v))}
+              unit="mm"
+              step={0.1}
+              className="flex-1"
+            />
+          </div>
+          <div className="flex items-center gap-2">
+            <span className="text-xs text-muted-foreground w-16 shrink-0">높이</span>
+            <UnitInput
+              disabled={disabled}
+              value={typingState.height}
+              onChange={nullableUnitChange((v) => handleChange('height', v))}
+              unit="mm"
+              step={0.1}
+              className="flex-1"
+            />
+          </div>
 
           <div className="border-t" />
 
