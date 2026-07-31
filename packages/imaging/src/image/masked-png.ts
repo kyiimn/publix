@@ -11,7 +11,7 @@
 import { exec } from 'node:child_process';
 import { promisify } from 'node:util';
 import { createLogger } from '@paper-gen/core';
-import { extractClipPathAsSvg, extractMaskChannelAsSvg } from '../eps/extract-svg.js';
+import { extractClipPathAsSvg, extractMaskChannelAsSvg } from '../eps/extract-clip-mask.js';
 import { isFileValid, quietUnlink } from '../lib/file-utils.js';
 
 const execAsync = promisify(exec);

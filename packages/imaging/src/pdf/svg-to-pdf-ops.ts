@@ -10,9 +10,30 @@ import {
 } from 'pdf-lib';
 
 /**
- * Parse an SVG path `d` attribute and convert it to pdf-lib PDFOperator[].
- * Transformation functions (transX, transY) apply coordinate-system conversion
- * (Y-flip and offset) immediately so the resulting operators are page-ready.
+ * SVG path `d` 속성을 pdf-lib `PDFOperator[]`로 변환한다.
+ *
+ * `svg-path-parser`로 파싱 후 `makeAbsolute`로 절대 좌표로 변환하고,
+ * 각 커맨드(M/L/C/Q/Z)를 대응되는 PDF operator로 변환한다.
+ * `transX`/`transY` 변환 함수를 즉시 적용하여 Y축 뒤집기와 오프셋을
+ * 처리하므로 결과 operator는 페이지에 바로 사용할 수 있다.
+ *
+ * Quadratic Bezier(Q)는 Cubic Bezier(C)로 변환된다:
+ * - cp1 = cur + 2/3 * (cp - cur)
+ * - cp2 = end + 2/3 * (cp - end)
+ *
+ * @param d - SVG path `d` 속성 문자열
+ * @param transX - X 좌표 변환 함수 (좌표계 변환용)
+ * @param transY - Y 좌표 변환 함수 (Y축 뒤집기 + 오프셋)
+ * @returns pdf-lib `PDFOperator[]`. 파싱 실패 또는 빈 입력이면 빈 배열.
+ *
+ * @example
+ * ```ts
+ * const ops = transformSvgPathToPdfOps(
+ *   'M 0 0 L 100 100',
+ *   (x) => x + 50,
+ *   (y) => 200 - y,
+ * );
+ * ```
  */
 export function transformSvgPathToPdfOps(
   d: string,
@@ -21,7 +42,6 @@ export function transformSvgPathToPdfOps(
 ): PDFOperator[] {
   const cleanD = d.replace(/[\n\r]+/g, ' ').trim();
 
-  // SVG path data must start with M or m.
   if (!cleanD || !/^[Mm]/.test(cleanD)) {
     return [];
   }
@@ -35,13 +55,13 @@ export function transformSvgPathToPdfOps(
 
     for (const cmd of commands) {
       switch (cmd.code) {
-        case 'M': // moveTo
+        case 'M':
           operators.push(moveTo(transX(cmd.x), transY(cmd.y)));
           curX = cmd.x;
           curY = cmd.y;
           break;
 
-        case 'L': // lineTo
+        case 'L':
           operators.push(lineTo(transX(cmd.x), transY(cmd.y)));
           curX = cmd.x;
           curY = cmd.y;
@@ -78,7 +98,7 @@ export function transformSvgPathToPdfOps(
           break;
         }
 
-        case 'Z': // closePath
+        case 'Z':
           operators.push(closePath());
           break;
       }

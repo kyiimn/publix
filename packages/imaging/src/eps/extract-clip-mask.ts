@@ -12,7 +12,7 @@
  *    colorspace channels (5th for CMYK, 4th for RGB), traced to SVG
  *    via Potrace.
  *
- * @module eps/extract-svg
+ * @module eps/extract-clip-mask
  */
 
 import { exec } from 'node:child_process';
@@ -26,7 +26,7 @@ import { isFileValid, quietUnlink } from '../lib/file-utils.js';
 
 const execAsync = promisify(exec);
 
-const logger = createLogger('extract-svg');
+const logger = createLogger('extract-clip-mask');
 
 /** File extensions that contain vector paths suitable for Inkscape conversion. */
 const VECTOR_EXTENSIONS = new Set(['.eps', '.ai', '.pdf', '.svg']);

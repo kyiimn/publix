@@ -1,8 +1,17 @@
 /**
  * PDF manipulation utilities for print imaging.
  *
- * Provides color conversion, image composition,
+ * Provides SVG-to-PDF operator conversion, PDF border drawing,
  * and page-level operations on PDF documents.
+ *
+ * @module pdf
  */
 
-export {};
+export { transformSvgPathToPdfOps } from './svg-to-pdf-ops.js';
+export {
+  drawBorder,
+  type DrawBorderConfig,
+  type BorderWidth,
+  type BorderStyle,
+  type CMYKColor,
+} from './draw-border.js';

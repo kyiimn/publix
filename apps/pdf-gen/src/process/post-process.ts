@@ -1,4 +1,5 @@
-import { drawBorder, overlayImageOnPdf } from '../lib/index.js';
+import { drawBorder } from '@paper-gen/imaging';
+import { overlayImageOnPdf } from '../lib/index.js';
 import * as fs from 'node:fs';
 import type { BoxData, ImageData, PrintPostData, BoxBorderStyle } from 'layout-element';
 import { PDFDocument } from 'pdf-lib';
