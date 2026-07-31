@@ -185,9 +185,10 @@ export function useAiFitLoop(params: UseAiFitLoopParams): { retry: () => void } 
             finish(null);
           }, RENDER_COMPLETE_TIMEOUT_MS);
           paragraph.addEventListener('render-complete', onRender);
-          if (model) model.textContent = nextText;
-          paragraph.markStructureChangedAndRender();
+          paragraph.content = nextText;
         });
+
+        editManager.current?.notifyTextChange(paragraph);
 
         if (!renderDetail) return;
         logger.log('ai-fit retry render-complete', {
