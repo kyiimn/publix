@@ -32,7 +32,7 @@ const DAILY_PLAN_INCLUDE = {
       section: { select: { name: true } },
       region: { select: { name: true } },
       workerUser: { select: { name: true } },
-      publish: { select: { media: { select: { name: true, companyUid: true, company: { select: { name: true } } } } } },
+      publish: { select: { pubDate: true, media: { select: { name: true, companyUid: true, company: { select: { name: true } } } } } },
     },
   },
 } as const;
@@ -62,7 +62,7 @@ type AdLayoutWithRelations = {
     section: { name: string };
     region: { name: string };
     workerUser: { name: string } | null;
-    publish: { media: { name: string; companyUid: string; company: { name: string } } };
+    publish: { pubDate: string; media: { name: string; companyUid: string; company: { name: string } } };
   };
   adRegion: { name: string };
 };
@@ -74,6 +74,7 @@ const formatAdLayout = (pl: AdLayoutWithRelations): AdLayoutResponse => {
     pressedAt: pressedAt ? pressedAt.toISOString() : null,
     updatedAt: updatedAt ? updatedAt.toISOString() : null,
     mediaName: plan.publish.media.name,
+    pubDate: plan.publish.pubDate,
     page: plan.page,
     pageName: plan.pageName,
     sectionName: plan.section.name,
@@ -123,7 +124,7 @@ export class AdLayoutService {
         section: { select: { name: true } },
         region: { select: { name: true } },
         workerUser: { select: { name: true } },
-        publish: { select: { media: { select: { name: true } } } },
+        publish: { select: { pubDate: true, media: { select: { name: true } } } },
       },
     });
 
@@ -178,6 +179,7 @@ export class AdLayoutService {
             pressedAt: null,
             updatedAt: null,
             mediaName: dp.publish.media.name,
+            pubDate: dp.publish.pubDate,
             page: dp.page,
             pageName: dp.pageName,
             sectionName: dp.section.name,
