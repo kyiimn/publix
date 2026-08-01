@@ -115,12 +115,12 @@ const ftpHost = import.meta.env.PDF_GEN_FTP_HOST || '';
 
 ## CLI {#cli}
 
-- Each command has a single responsibility (parse → delegate business logic → output)
-- Exit codes: success `0` / user error `1` / system error `2`
+- This CLI uses direct argument parsing — no framework (no Commander, no yargs)
+- Three operations: `press`, `pdf`, `tiff` — selected via `process.argv[2]`
+- Each operation module exports a `run*()` function with an infinite polling loop
+- Exit codes: success `0` / user error `1` (invalid arg) / system error `2` (unhandled)
 - Errors → stderr / normal output → stdout
-- Long-running tasks must show progress (e.g. `ora`)
-- Command structure: `src/commands/{command-name}.ts`
-- Commander: define each subcommand in its own file, register in `src/index.ts`
+- Long-running tasks are polling loops with 30s sleep intervals — no progress bar needed
 - User-facing error messages must be actionable — explain what went wrong and how to fix it
 
 ---
@@ -190,26 +190,26 @@ All BigInt ↔ JSON serialization must go through `bigintJson` — never use nat
 import { bigintJson } from '@paper-gen/core';
 ```
 
-### Fetch wrapper
+### Usage in pdf-gen
+
+This package reads `PrintControl` JSON files from storage via `readPrintControlFile()`.
+If any field in the JSON contains a BigInt value, `bigintJson.parse()` must be used
+instead of `JSON.parse()`. Currently `JSON.parse()` is used because PrintControl JSON
+does not contain BigInt fields — switch to `bigintJson.parse()` if BigInt fields are added.
 
 ```typescript
-import { bigintFetch } from '@/lib/bigint-fetch';
+// Current (no BigInt fields)
+const documentData = JSON.parse(content) as DocumentData;
+
+// If BigInt fields are added in the future
 import { bigintJson } from '@paper-gen/core';
-
-// GET — response body deserialized with bigintJson.parse
-const job = await bigintFetch<Job>('/api/jobs/1');
-
-// POST — body serialized with bigintJson.stringify
-const order = await bigintFetch<Order>('/api/orders', {
-  method: 'POST',
-  body: bigintJson.stringify({ productId: 1n, quantity: 2n }),
-});
+const documentData = bigintJson.parse(content) as DocumentData;
 ```
 
 ### Do / Don't
 
-- **Do** use `bigintFetch()` for all API calls to endpoints that return BigInt fields
-- **Do** use `bigintJson.stringify` when building request bodies that contain `bigint`
-- **Don't** use native `fetch` + `response.json()` for endpoints that return BigInt fields
+- **Do** use `bigintJson.parse()` when reading JSON that may contain BigInt fields
+- **Do** use `bigintJson.stringify` when writing JSON that contains `bigint` values
+- **Don't** use native `JSON.parse()` for data that may contain BigInt fields
 - **Don't** cast `bigint` to `Number` — values > 2^53 − 1 lose precision silently
 - **Don't** use `.toString()` inline as a workaround — it breaks downstream type contracts
