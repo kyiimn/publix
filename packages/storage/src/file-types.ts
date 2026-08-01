@@ -9,7 +9,7 @@ import type { DateSource, FileTypeDef } from './types.js';
  *
  * `dateSource` determines which date is used for date-partitioned paths:
  * - `'pubDate'`    — layout, ad-layout, print-control (게재일 기준 분할)
- * - `'createdAt'` — image, ad (생성일 기준 분할)
+ * - `'createdAt'` — image, ad, pattern (생성일 기준 분할)
  * - `null`         — font, template, header (분할 없음)
  */
 export const FILE_TYPES = {
@@ -23,6 +23,7 @@ export const FILE_TYPES = {
   output: { extensions: ['.pdf', '.tif', '.tiff'], partitionByDate: false, pathPrefix: 'output', dateSource: null },
   image: { extensions: ['.jpg', '.jpeg', '.svg', '.eps', '.pdf', '.ai'], partitionByDate: true, pathPrefix: 'image', dateSource: 'createdAt' },
   ad: { extensions: ['.jpg', '.jpeg', '.svg', '.eps', '.pdf', '.ai'], partitionByDate: true, pathPrefix: 'image', dateSource: 'createdAt' },
+  pattern: { extensions: ['.json'], partitionByDate: true, pathPrefix: 'pattern', dateSource: 'createdAt' },
 } satisfies Record<string, FileTypeDef>;
 
 /**

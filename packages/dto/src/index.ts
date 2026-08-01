@@ -98,5 +98,9 @@ export * from "./output-info/output-info.response.js";
 export * from "./print-control/print-control.schema.js";
 export * from "./print-control/print-control.response.js";
 
+// ── Page Pattern ────────────────────────────────────────────────────
+export * from "./page-pattern/page-pattern.schema.js";
+export * from "./page-pattern/page-pattern.response.js";
+
 // ── Editor: AI ──────────────────────────────────────────────────────
 export * from "./editor/ai/fit-text.schema.js";

@@ -37,6 +37,8 @@ export type EditorSidebarPanelProps = {
   rootRef: React.RefObject<HTMLElement | null>;
   /** LayoutEditor 역할. 사이드바 탭 가시성을 제어한다. */
   role?: LayoutEditorRole;
+  /** 지면 데이터의 매체 UID. 패턴 탭으로 전달된다. */
+  mediaUid?: string;
 };
 
 /**
@@ -64,6 +66,7 @@ export const EditorSidebarPanel = ({
   open,
   rootRef,
   role,
+  mediaUid,
 }: EditorSidebarPanelProps): React.ReactElement => {
   const [sidebarWidth, setSidebarWidth] =
     React.useState<number>(SIDEBAR_DEFAULT_WIDTH);
@@ -113,6 +116,7 @@ export const EditorSidebarPanel = ({
       />
       <EditorSidebar
         role={role}
+        mediaUid={mediaUid}
         style={{
           width: open ? `${sidebarWidth}px` : '0px',
           transition: sidebarAnimating

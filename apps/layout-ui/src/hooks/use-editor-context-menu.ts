@@ -1,19 +1,30 @@
 import * as React from 'react';
-import type { BoxPosition, BoxRole } from 'layout-element/react';
+import type { BoxPosition, BoxRole, BoxData, DocumentData } from 'layout-element/react';
 import { LayoutBoxElement } from 'layout-element/react';
+import { LayoutParagraphElement } from 'layout-element/react';
+import type { TextStyle, ParagraphStyle } from 'layout-element/react';
 import type { EditManager, EditManagerEvent } from 'layout-element/react';
 import type { ContextMenuItemDescriptor } from '@/components/editor/context-menu';
 import {
-  EMPTY_BOX_ROLE_OPTIONS,
-  IMAGE_ROLE_OPTIONS,
   NONE_ROLE_OPTION,
-  PARAGRAPH_ROLE_OPTIONS,
-  ROLE_MENU_LABEL_BY_CONTENT_TYPE,
   type LayoutEditorRole,
-  type RoleOption,
 } from '@/components/editor/box-role';
+import { buildRoleMenuItems, getBaseRoleOptions } from '@/hooks/build-role-menu-items';
+import { resolveParagraphFromLayout } from '@/components/editor/column-setting';
+import { fetchApi } from '@/lib/api';
+import type { PagePatternResponse } from '@paper-gen/dto';
 
 type EditorContextMenuTarget = LayoutBoxElement | null;
+
+export type PatternDialogState = {
+  open: boolean;
+  type: 'element' | 'style';
+  textStyle: Partial<TextStyle>;
+  paragraphStyle: Partial<ParagraphStyle>;
+  boxData: BoxData | null;
+  position: BoxPosition | null;
+  documentData: DocumentData | null;
+};
 
 export type UseEditorContextMenuOptions = {
   editManager: React.RefObject<EditManager>;
@@ -24,6 +35,8 @@ export type UseEditorContextMenuOptions = {
   role: LayoutEditorRole;
   isReady: boolean;
   onDeleteRequest: () => void;
+  mediaUid: string | undefined;
+  documentData: DocumentData;
 };
 
 export type UseEditorContextMenuResult = {
@@ -31,17 +44,21 @@ export type UseEditorContextMenuResult = {
   anchorRect: DOMRect | null;
   items: ContextMenuItemDescriptor[];
   onClose: () => void;
-  openForInsertedElement: (element: LayoutBoxElement) => void;
+  patternDialog: PatternDialogState;
+  closePatternDialog: () => void;
+  submitElementPattern: (title: string, description: string) => Promise<void>;
+  submitStylePattern: (title: string, description: string) => Promise<void>;
 };
 
 /**
- * LayoutEditor의 우클릭 컨텍스트 메뉴와 삽입 후 자동 역할 선택 메뉴를 관리하는 훅.
+ * LayoutEditor의 우클릭 컨텍스트 메뉴를 관리하는 훅.
  *
  * - EditManager `contextMenu` 이벤트를 구독하여 우클릭 시 메뉴를 연다.
  * - 브라우저 기본 contextmenu를 차단한다.
  * - lock된 박스, 빈 공간, document 우클릭은 무시한다.
  * - 역할/position 변경 시 멀티 선택이면 모든 선택된 박스에 적용한다.
- * - `openForInsertedElement`로 삽입 후 단일 요소에 대한 메뉴를 열 수 있다.
+ * - '선택 안함' 역할 옵션, 위치 모드, 삭제, 단일 선택 시 위치/크기 정보를 표시한다.
+ * - 삽입 후 메뉴는 `useInsertContextMenu` 훅이 담당한다.
  */
 export const useEditorContextMenu = ({
   editManager,
@@ -52,13 +69,14 @@ export const useEditorContextMenu = ({
   role,
   isReady,
   onDeleteRequest,
+  mediaUid,
+  documentData,
 }: UseEditorContextMenuOptions): UseEditorContextMenuResult => {
   const enabled = role === 'layout' || role === 'template';
   const [open, setOpen] = React.useState(false);
   const [anchorRect, setAnchorRect] = React.useState<DOMRect | null>(null);
   const targetRef = React.useRef<EditorContextMenuTarget>(null);
   const [contentType, setContentType] = React.useState<'box' | 'paragraph' | 'image'>('box');
-  const [fromContextMenu, setFromContextMenu] = React.useState(false);
   const [singleSelection, setSingleSelection] = React.useState(false);
 
   // ── EditManager contextMenu 이벤트 구독 ──────────────────────────
@@ -77,7 +95,6 @@ export const useEditorContextMenu = ({
       targetRef.current = target;
       setAnchorRect(new DOMRect(detail.mouseX, detail.mouseY, 0, 0));
       setContentType(ct === null ? 'box' : ct);
-      setFromContextMenu(true);
       setSingleSelection(detail.selectedLayouts.length === 1);
       setOpen(true);
     };
@@ -102,7 +119,6 @@ export const useEditorContextMenu = ({
     targetRef.current = null;
     setOpen(false);
     setAnchorRect(null);
-    setFromContextMenu(false);
     setSingleSelection(false);
   }, []);
 
@@ -112,87 +128,145 @@ export const useEditorContextMenu = ({
     setOpen(false);
     setAnchorRect(null);
     if (!target) return;
-    if (fromContextMenu) {
-      const targets = selectedLayoutsRef.current.length > 0 ? selectedLayoutsRef.current : [target];
-      for (const t of targets) { t.role = boxRole; }
-      syncDocumentDataFromElement();
-      recomputeSelectionBoxStyle(targets);
-    } else {
-      target.role = boxRole;
-      syncDocumentDataFromElement();
-      recomputeSelectionBoxStyle([target]);
-    }
-  }, [fromContextMenu, selectedLayoutsRef, syncDocumentDataFromElement, recomputeSelectionBoxStyle]);
+    const targets = selectedLayoutsRef.current.length > 0 ? selectedLayoutsRef.current : [target];
+    for (const t of targets) { t.role = boxRole; }
+    syncDocumentDataFromElement();
+    recomputeSelectionBoxStyle(targets);
+  }, [selectedLayoutsRef, syncDocumentDataFromElement, recomputeSelectionBoxStyle]);
 
   const applyPosition = React.useCallback((position: BoxPosition): void => {
     const target = targetRef.current;
     if (!target) { close(); return; }
-    if (fromContextMenu) {
-      const targets = selectedLayoutsRef.current.length > 0 ? selectedLayoutsRef.current : [target];
-      for (const t of targets) {
-        if (t.position !== position) t.convertPosition(position);
-      }
-      syncDocumentDataFromElement();
-      recomputeSelectionBoxStyle(targets);
-    } else {
-      if (target.position !== position) target.convertPosition(position);
-      syncDocumentDataFromElement();
-      recomputeSelectionBoxStyle([target]);
+    const targets = selectedLayoutsRef.current.length > 0 ? selectedLayoutsRef.current : [target];
+    for (const t of targets) {
+      if (t.position !== position) t.convertPosition(position);
     }
+    syncDocumentDataFromElement();
+    recomputeSelectionBoxStyle(targets);
     close();
-  }, [fromContextMenu, selectedLayoutsRef, syncDocumentDataFromElement, recomputeSelectionBoxStyle, close]);
+  }, [selectedLayoutsRef, syncDocumentDataFromElement, recomputeSelectionBoxStyle, close]);
 
   const handleDelete = React.useCallback((): void => {
     close();
     onDeleteRequest();
   }, [close, onDeleteRequest]);
 
-  // ── 삽입 후 메뉴 오픈 ────────────────────────────────────────────
-  const openForInsertedElement = React.useCallback((element: LayoutBoxElement): void => {
-    if (!enabled) return;
-    const ct = element.contentType;
-    if (ct !== 'image' && ct !== 'paragraph' && ct !== null) return;
-    const rect = element.getBoundingClientRect();
-    if (rect.width <= 0 || rect.height <= 0) return;
-    targetRef.current = element;
-    setAnchorRect(rect);
-    setContentType(ct === null ? 'box' : ct);
-    setFromContextMenu(false);
-    setSingleSelection(true);
-    setOpen(true);
+  const [patternDialog, setPatternDialog] = React.useState<PatternDialogState>({
+    open: false,
+    type: 'element',
+    textStyle: {},
+    paragraphStyle: {},
+    boxData: null,
+    position: null,
+    documentData: null,
+  });
+  const patternTargetRef = React.useRef<EditorContextMenuTarget>(null);
+
+  const closePatternDialog = React.useCallback((): void => {
+    setPatternDialog((prev) => ({ ...prev, open: false }));
+    patternTargetRef.current = null;
   }, []);
 
+  const handleSaveElementPattern = React.useCallback((): void => {
+    const target = targetRef.current;
+    close();
+    if (!target) return;
+    patternTargetRef.current = target;
+    const boxData = target.data;
+    const normalizedBoxData: BoxData = { ...boxData, left: 0, top: 0 };
+    setPatternDialog({
+      open: true,
+      type: 'element',
+      textStyle: {},
+      paragraphStyle: {},
+      boxData: normalizedBoxData,
+      position: target.position,
+      documentData,
+    });
+  }, [close, documentData]);
+
+  const handleSaveStylePattern = React.useCallback((): void => {
+    const target = targetRef.current;
+    close();
+    if (!target) return;
+    const paragraph = resolveParagraphFromLayout(target);
+    if (!paragraph) return;
+    patternTargetRef.current = target;
+    const mergedTextStyle: Partial<TextStyle> = {
+      ...(paragraph.inheritStyle ?? {}),
+      ...Object.fromEntries(
+        Object.entries(paragraph.textStyle).filter(([, v]) => v !== undefined),
+      ),
+    };
+    const mergedParagraphStyle: Partial<ParagraphStyle> = {
+      ...(paragraph.inheritStyle ?? {}),
+      ...Object.fromEntries(
+        Object.entries(paragraph.paragraphStyle).filter(([, v]) => v !== undefined),
+      ),
+    };
+    setPatternDialog({
+      open: true,
+      type: 'style',
+      textStyle: mergedTextStyle,
+      paragraphStyle: mergedParagraphStyle,
+      boxData: null,
+      position: null,
+      documentData: null,
+    });
+  }, [close]);
+
+  const submitElementPattern = React.useCallback(async (title: string, description: string): Promise<void> => {
+    const target = patternTargetRef.current;
+    if (!target || !mediaUid) return;
+    const documentData = target.data;
+    await fetchApi<PagePatternResponse>('/editor/page-pattern', {
+      method: 'POST',
+      body: JSON.stringify({
+        mediaUid,
+        type: 'ELEMENT',
+        title,
+        ...(description ? { description } : {}),
+        documentData,
+      }),
+    });
+    closePatternDialog();
+  }, [mediaUid, closePatternDialog]);
+
+  const submitStylePattern = React.useCallback(async (title: string, description: string): Promise<void> => {
+    if (!mediaUid) return;
+    const { textStyle, paragraphStyle } = patternDialog;
+    const documentData = { textStyle, paragraphStyle };
+    await fetchApi<PagePatternResponse>('/editor/page-pattern', {
+      method: 'POST',
+      body: JSON.stringify({
+        mediaUid,
+        type: 'TEXTSTYLE',
+        title,
+        ...(description ? { description } : {}),
+        documentData,
+      }),
+    });
+    closePatternDialog();
+  }, [mediaUid, patternDialog, closePatternDialog]);
+
   // ── 메뉴 항목 memo ───────────────────────────────────────────────
+  // 우클릭 메뉴: 역할(선택 안함 포함) + 위치 모드 + 삭제 + 단일 선택 시 정보 표시.
+  // 멀티 선택이면 모든 박스의 역할/position이 같을 때만 체크 표시한다.
   const items = React.useMemo<ContextMenuItemDescriptor[]>(() => {
-    const baseOptions: ReadonlyArray<RoleOption> =
-      contentType === 'image'
-        ? IMAGE_ROLE_OPTIONS
-        : contentType === 'paragraph'
-          ? PARAGRAPH_ROLE_OPTIONS
-          : EMPTY_BOX_ROLE_OPTIONS;
-    // 우클릭 컨텍스트 메뉴일 때만 '선택 안함' 옵션을 맨 앞에 추가
-    const options = fromContextMenu ? [NONE_ROLE_OPTION, ...baseOptions] : baseOptions;
-    const label = ROLE_MENU_LABEL_BY_CONTENT_TYPE[contentType];
+    if (!open) return [];
+    const baseOptions = getBaseRoleOptions(contentType);
+    // 우클릭 메뉴에만 '선택 안함' 옵션을 맨 앞에 추가
+    const options = [NONE_ROLE_OPTION, ...baseOptions];
     const target = targetRef.current;
     const selected = selectedLayoutsRef.current;
-    // 멀티 선택 시 모든 박스의 역할이 같을 때만 체크 표시
     const currentRole = target
-      ? (selected.length > 0 && fromContextMenu
+      ? (selected.length > 0
         ? (selected.every((b) => b.role === selected[0]!.role) ? selected[0]!.role : 'none')
         : target.role)
       : 'none';
-    const menuItems: ContextMenuItemDescriptor[] = [
-      { type: 'label', label },
-      ...options.map((option: RoleOption): ContextMenuItemDescriptor => ({
-        type: 'radio',
-        label: option.label,
-        checked: option.value === currentRole,
-        onSelect: () => { applyRole(option.value); },
-      })),
-    ];
+    const menuItems: ContextMenuItemDescriptor[] = buildRoleMenuItems(contentType, options, currentRole, applyRole);
 
-    if (fromContextMenu && target) {
-      // 멀티 선택 시 모든 박스의 position이 같을 때만 체크 표시
+    if (target) {
       const currentPosition = selected.length > 0
         ? (selected.every((b) => b.position === selected[0]!.position) ? selected[0]!.position : null)
         : target.position;
@@ -204,6 +278,15 @@ export const useEditorContextMenu = ({
         { type: 'separator' },
         { type: 'item', label: '삭제', destructive: true, onSelect: handleDelete },
       );
+      menuItems.push(
+        { type: 'separator' },
+        { type: 'item', label: '요소 → 패턴 저장', onSelect: handleSaveElementPattern },
+      );
+      if (contentType === 'paragraph') {
+        menuItems.push(
+          { type: 'item', label: '스타일 → 패턴 저장', onSelect: handleSaveStylePattern },
+        );
+      }
       if (singleSelection) {
         menuItems.push(
           { type: 'separator' },
@@ -214,7 +297,16 @@ export const useEditorContextMenu = ({
     }
 
     return menuItems;
-  }, [applyRole, applyPosition, handleDelete, contentType, fromContextMenu, singleSelection, open, selectedLayoutsRef]);
+  }, [applyRole, applyPosition, handleDelete, handleSaveElementPattern, handleSaveStylePattern, contentType, singleSelection, open, selectedLayoutsRef]);
 
-  return { open, anchorRect, items, onClose: close, openForInsertedElement };
+  return {
+    open,
+    anchorRect,
+    items,
+    onClose: close,
+    patternDialog,
+    closePatternDialog,
+    submitElementPattern,
+    submitStylePattern,
+  };
 };

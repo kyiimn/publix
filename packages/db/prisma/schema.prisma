@@ -519,14 +519,16 @@ model PageLayout {
 }
 
 model PagePattern {
-  uid            String   @id @default(uuid())
-  mediaUid       String   @map("media_uid")
-  title          String   @db.VarChar(128)
-  description    String?  @db.VarChar(4096)
-  createdUserUid String?  @map("created_user_uid")
-  createdAt      DateTime @default(now()) @map("created_at")
-  updatedUserUid String?  @map("updated_user_uid")
-  updatedAt      DateTime @updatedAt @map("updated_at")
+  uid            String           @id @default(uuid())
+  mediaUid       String           @map("media_uid")
+  title          String           @db.VarChar(128)
+  description    String?          @db.VarChar(4096)
+  position       BoxPositionType?
+  type           PagePatternType
+  createdUserUid String?          @map("created_user_uid")
+  createdAt      DateTime         @default(now()) @map("created_at")
+  updatedUserUid String?          @map("updated_user_uid")
+  updatedAt      DateTime         @updatedAt @map("updated_at")
 
   media       MediaInfo @relation(fields: [mediaUid], references: [uid])
   createdUser UserInfo? @relation("page_pattern_created_user", fields: [createdUserUid], references: [uid], onDelete: SetNull)
@@ -758,4 +760,14 @@ enum AIType {
   CLAUDE
   GEMINI
   CUSTOM
+}
+
+enum BoxPositionType {
+  static
+  absolute
+}
+
+enum PagePatternType {
+  ELEMENT
+  TEXTSTYLE
 }

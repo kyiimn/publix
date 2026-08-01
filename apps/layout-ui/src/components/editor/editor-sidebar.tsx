@@ -4,6 +4,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { ArticlePane, type ArticlePaneFilters } from '@/components/editor/article-pane';
 import { ImagePane, type ImagePaneFilters } from '@/components/editor/image-pane';
 import { AdPane, type AdPaneFilters } from '@/components/editor/ad-pane';
+import { PagePatternPane } from '@/components/editor/page-pattern-pane';
 import { type LayoutEditorRole } from '@/components/editor/box-role';
 
 type EditorSidebarProps = {
@@ -11,6 +12,8 @@ type EditorSidebarProps = {
   style?: React.CSSProperties;
   /** LayoutEditor 역할. 'ad'면 광고 탭만 표시한다. */
   role?: LayoutEditorRole;
+  /** 지면 데이터의 매체 UID. 패턴 탭에서 사용. */
+  mediaUid?: string;
 };
 
 const today = (): string => {
@@ -46,7 +49,7 @@ const DEFAULT_AD_FILTERS: AdPaneFilters = {
 
 const DEFAULT_LIST_RATIO = 0.5;
 
-export function EditorSidebar({ className, style, role }: EditorSidebarProps): React.ReactElement {
+export function EditorSidebar({ className, style, role, mediaUid }: EditorSidebarProps): React.ReactElement {
   const [articleFilters, setArticleFilters] =
     React.useState<ArticlePaneFilters>(DEFAULT_ARTICLE_FILTERS);
   const [articleListRatio, setArticleListRatio] =
@@ -91,6 +94,12 @@ export function EditorSidebar({ className, style, role }: EditorSidebarProps): R
                 화상
               </TabsTrigger>
               <TabsTrigger
+                value="pattern"
+                className="flex-1 rounded-none border-b border-b-gray-200 bg-gray-50 data-active:border-b-2 data-active:border-b-primary data-active:bg-transparent data-active:shadow-none"
+              >
+                패턴
+              </TabsTrigger>
+              <TabsTrigger
                 value="ad"
                 className="flex-1 rounded-none border-b border-b-gray-200 bg-gray-50 data-active:border-b-2 data-active:border-b-primary data-active:bg-transparent data-active:shadow-none"
               >
@@ -126,6 +135,9 @@ export function EditorSidebar({ className, style, role }: EditorSidebarProps): R
                   listRatio={imageListRatio}
                   onListRatioChange={setImageListRatio}
                 />
+              </TabsContent>
+              <TabsContent value="pattern" className="m-0 h-full data-active:block">
+                <PagePatternPane mediaUid={mediaUid ?? ''} />
               </TabsContent>
               <TabsContent value="ad" className="m-0 h-full data-active:block">
                 <AdPane

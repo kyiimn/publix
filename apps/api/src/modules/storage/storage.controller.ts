@@ -28,6 +28,9 @@ export class StorageController {
       "print-control": (companyUid, uid) => this._getPrintControlFile(companyUid, uid),
       image: (companyUid, uid, variant) => this._getDatedFile("image", companyUid, uid, variant),
       ad: (companyUid, uid, variant) => this._getDatedFile("ad", companyUid, uid, variant),
+      pattern: (companyUid, uid) => this._getPatternFile(companyUid, uid),
+      output: () => this._notImplemented("output"),
+      "press-pdf": () => this._notImplemented("press-pdf"),
     };
   }
 
@@ -204,6 +207,48 @@ export class StorageController {
       ai: "application/pdf",
     };
     return map[extension.toLowerCase()] ?? "application/octet-stream";
+  };
+
+  /**
+   * Resolve a date-partitioned pattern JSON file.
+   *
+   * Looks up the PagePattern record to obtain `createdAt` (for the date
+   * partition), verifies company scope via Media, then reads
+   * `pattern/{companyUid}/{yyyy}/{MM}/{dd}/{uid}.json`.
+   *
+   * @param companyUid - Company scope from JWT
+   * @param uid - PagePattern uid
+   * @returns File buffer, MIME type, and download filename
+   * @throws HttpError 404 if the PagePattern is not found or out of scope
+   */
+  private _getPatternFile = async (
+    companyUid: string,
+    uid: string,
+  ): Promise<{ buffer: Buffer; mimeType: string; fileName: string }> => {
+    const entity = await prisma.pagePattern.findUnique({
+      where: { uid },
+      select: { createdAt: true, media: { select: { companyUid: true } } },
+    });
+
+    if (!entity || entity.media.companyUid !== companyUid) {
+      throw new HttpError(404, "Pattern not found", "NOT_FOUND");
+    }
+
+    const relativePath = buildStoragePath("pattern", companyUid, uid, "json", { createdAt: entity.createdAt });
+    const buffer = await storage.read(relativePath);
+    return { buffer, mimeType: "application/json", fileName: `${uid}.json` };
+  };
+
+  /**
+   * Placeholder resolver for storage types that are not served via this endpoint.
+   *
+   * @param type - Storage type key
+   * @throws HttpError 501 always — these types are written by other modules
+   */
+  private _notImplemented = async (
+    type: StorageType,
+  ): Promise<{ buffer: Buffer; mimeType: string; fileName: string }> => {
+    throw new HttpError(501, `Storage type "${type}" is not served via this endpoint`, "NOT_IMPLEMENTED");
   };
 
   /**

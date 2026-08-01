@@ -39,11 +39,14 @@ import { type PartialImageStyle, type OverlapPadding, type ImageStyle } from '@/
 import { normalizeOverlapPadding } from '@/components/editor/image-style-popover';
 import { type LayoutEditorRole, PROTECTED_ROLES } from '@/components/editor/box-role';
 import { EditorContextMenu } from '@/components/editor/editor-context-menu';
+import { ElementPatternDialog } from '@/components/editor/element-pattern-dialog';
+import { StylePatternDialog } from '@/components/editor/style-pattern-dialog';
 import { Loader2 } from 'lucide-react';
 import { getAiStatus } from '@/lib/editor-ai';
 import { useAiFitLoop } from '@/hooks/use-ai-fit-loop';
 import { useBylinePosition } from '@/hooks/use-byline-position';
 import { useEditorContextMenu } from '@/hooks/use-editor-context-menu';
+import { useInsertContextMenu } from '@/hooks/use-insert-context-menu';
 
 const INITIAL_CONTAINER_SIZE = { width: 0, height: 0 };
 const PADDING = 32;
@@ -513,6 +516,12 @@ export function LayoutEditor({
   const [sidebarOpen, setSidebarOpen] = React.useState(role !== 'header' && role !== 'template');
   const rootRef = React.useRef<HTMLDivElement>(null);
 
+  /**
+   * 편집 가능한(role !== 'viewer') LayoutEditor만 싱글톤 EditManager를 소유한다.
+   * 뷰어는 EditManager에 접근하지 않아 scale/rootId/mode 같은 전역 상태를
+   * 덮어쓰지 않는다. 한 화면에 여러 LayoutEditor가 마운트되더라도 편집기는
+   * 최대 1개이므로 싱글톤 충돌이 발생하지 않는다.
+   */
   const editManager = React.useRef(EditManager.getInstance());
 
   const [toolbarMode, setToolbarMode] = React.useState<ToolbarMode>('select');
@@ -754,7 +763,7 @@ export function LayoutEditor({
       });
 
       // 삽입 후 자동으로 역할 선택 컨텍스트 메뉴를 연다 (role이 layout/template일 때만).
-      contextMenu.openForInsertedElement(element);
+      insertContextMenu.openForInsertedElement(element);
     };
     const handleInsertCancel = (): void => {
       setToolbarMode('select');
@@ -1274,7 +1283,13 @@ export function LayoutEditor({
     setSidebarOpen((prev) => !prev);
   }, []);
 
-  const contextMenu = useEditorContextMenu({
+  const insertContextMenu = useInsertContextMenu({
+    syncDocumentDataFromElement,
+    recomputeSelectionBoxStyle,
+    role,
+  });
+
+  const editorContextMenu = useEditorContextMenu({
     editManager,
     rootRef,
     selectedLayoutsRef,
@@ -1283,6 +1298,8 @@ export function LayoutEditor({
     role,
     isReady: resourcesReady,
     onDeleteRequest: () => setDeleteConfirmOpen(true),
+    mediaUid,
+    documentData,
   });
 
   if (!resourcesReady) {
@@ -1375,7 +1392,7 @@ export function LayoutEditor({
         </div>
 
         {!isViewer && (
-          <EditorSidebarPanel open={sidebarOpen} rootRef={rootRef} role={role} />
+          <EditorSidebarPanel open={sidebarOpen} rootRef={rootRef} role={role} mediaUid={mediaUid} />
         )}
       </div>
 
@@ -1416,11 +1433,40 @@ export function LayoutEditor({
       )}
 
       <EditorContextMenu
-        open={contextMenu.open}
-        anchorRect={contextMenu.anchorRect}
-        items={contextMenu.items}
-        onClose={contextMenu.onClose}
+        open={insertContextMenu.open}
+        anchorRect={insertContextMenu.anchorRect}
+        items={insertContextMenu.items}
+        onClose={insertContextMenu.onClose}
       />
+
+      <EditorContextMenu
+        open={editorContextMenu.open}
+        anchorRect={editorContextMenu.anchorRect}
+        items={editorContextMenu.items}
+        onClose={editorContextMenu.onClose}
+      />
+
+      {editorContextMenu.patternDialog.type === 'element' && (
+        <ElementPatternDialog
+          open={editorContextMenu.patternDialog.open}
+          onOpenChange={(open) => { if (!open) editorContextMenu.closePatternDialog(); }}
+          onSubmit={editorContextMenu.submitElementPattern}
+          onCancel={editorContextMenu.closePatternDialog}
+          boxData={editorContextMenu.patternDialog.boxData}
+          position={editorContextMenu.patternDialog.position}
+          documentData={editorContextMenu.patternDialog.documentData}
+        />
+      )}
+      {editorContextMenu.patternDialog.type === 'style' && (
+        <StylePatternDialog
+          open={editorContextMenu.patternDialog.open}
+          onOpenChange={(open) => { if (!open) editorContextMenu.closePatternDialog(); }}
+          textStyle={editorContextMenu.patternDialog.textStyle}
+          paragraphStyle={editorContextMenu.patternDialog.paragraphStyle}
+          onSubmit={editorContextMenu.submitStylePattern}
+          onCancel={editorContextMenu.closePatternDialog}
+        />
+      )}
     </div>
   );
 }
