@@ -49,6 +49,7 @@ import {
   type ContextMenuItemDescriptor,
 } from '@/components/editor/context-menu';
 import { addImageToPlaceGun } from '@/components/editor/place-gun-helpers';
+import { useEditManagerContext } from '@/contexts/edit-manager-context';
 
 const logger = createLogger('EditorImagePane');
 
@@ -132,6 +133,7 @@ export function ImagePane({
   onImageDoubleClick,
 }: ImagePaneProps): React.ReactElement {
   const { mediaUid } = useWorkspace();
+  const editManager = useEditManagerContext();
   const { pubDate, pageNumber, editionUid, regionUid, imageType, isFixed } = filters;
   const isFixedMode = isFixed === 'fixed';
 
@@ -259,9 +261,9 @@ export function ImagePane({
         onImageDoubleClick(image);
         return;
       }
-      addImageToPlaceGun(image);
+      if (editManager) addImageToPlaceGun(editManager, image);
     },
-    [onImageDoubleClick],
+    [onImageDoubleClick, editManager],
   );
 
   const handleRowContextMenu = React.useCallback(
@@ -281,13 +283,13 @@ export function ImagePane({
       return [{ type: 'item', label: 'Place Gun에 추가', onSelect: (): void => { /* no-op */ }, disabled: true }];
     }
     return [
-      { type: 'item', label: 'Place Gun에 추가', onSelect: (): void => { addImageToPlaceGun(selectedImage); } },
+      { type: 'item', label: 'Place Gun에 추가', onSelect: (): void => { if (editManager) addImageToPlaceGun(editManager, selectedImage); } },
       { type: 'separator' },
       { type: 'item', label: '편집', onSelect: (): void => { void openEditor(selectedImage); } },
       { type: 'separator' },
       { type: 'item', label: '삭제', onSelect: (): void => { handleContextMenuDelete(selectedImage); }, destructive: true },
     ];
-  }, [selectedImage, openEditor, handleContextMenuDelete]);
+  }, [selectedImage, openEditor, handleContextMenuDelete, editManager]);
 
   const closeEditor = React.useCallback(async (): Promise<void> => {
     if (editorImage) {

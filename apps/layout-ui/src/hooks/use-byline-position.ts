@@ -127,7 +127,7 @@ const getLastTextPosition = (
  * ```tsx
  * function Editor(): React.ReactElement {
  *   const layoutDocRef = React.useRef<LayoutDocumentElement>(null);
- *   const editManager = React.useRef(EditManager.getInstance());
+ *   const editManager = layoutDocRef.current?.editManager ?? null;
  *   useBylinePosition({ layoutDocRef, editManager });
  *   return <LayoutDocument ref={layoutDocRef} />;
  * }

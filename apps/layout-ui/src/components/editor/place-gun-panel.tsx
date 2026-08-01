@@ -1,8 +1,8 @@
 import * as React from 'react';
 import { cn } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
-import { EditManager } from 'layout-element/react';
 import type { PlaceGunItem, EditManagerEvent } from 'layout-element/react';
+import { useEditManagerContext } from '@/contexts/edit-manager-context';
 import { PauseIcon, PlayIcon, Trash2Icon, XIcon, GripVerticalIcon, TypeIcon, ImageIcon } from 'lucide-react';
 
 type PlaceGunPanelProps = {
@@ -24,7 +24,7 @@ const PANEL_TITLE = 'Place Gun';
  * `EditManager.placeGunChange` 이벤트를 구독하여 상태를 동기화한다.
  *
  * @param props - {@link PlaceGunPanelProps}
- * @returns Place Gun 패널 JSX. 장전된 항목이 없으면 `null`.
+ * @returns Place Gun 패널 JSX. 장전된 항목이 없거나 EditManager가 없으면 `null`.
  *
  * @example
  * ```tsx
@@ -32,14 +32,14 @@ const PANEL_TITLE = 'Place Gun';
  * ```
  */
 export function PlaceGunPanel({ className }: PlaceGunPanelProps): React.ReactElement | null {
-  const managerRef = React.useRef(EditManager.getInstance());
-  const [items, setItems] = React.useState<PlaceGunItem[]>(() => managerRef.current.placeGunItems);
-  const [paused, setPaused] = React.useState<boolean>(() => managerRef.current.placeGunPaused);
+  const manager = useEditManagerContext();
+  const [items, setItems] = React.useState<PlaceGunItem[]>(() => manager?.placeGunItems ?? []);
+  const [paused, setPaused] = React.useState<boolean>(() => manager?.placeGunPaused ?? false);
   const dragIndexRef = React.useRef<number | null>(null);
   const [dragOverIndex, setDragOverIndex] = React.useState<number | null>(null);
 
   React.useEffect((): (() => void) => {
-    const manager = managerRef.current;
+    if (!manager) return (): void => {};
     const handlePlaceGunChange = (event: EditManagerEvent): void => {
       const detail = event.placeGunDetail;
       if (!detail) return;
@@ -50,19 +50,19 @@ export function PlaceGunPanel({ className }: PlaceGunPanelProps): React.ReactEle
     return (): void => {
       manager.removeEventListener('placeGunChange', handlePlaceGunChange);
     };
-  }, []);
+  }, [manager]);
 
   const handleTogglePause = React.useCallback((): void => {
-    managerRef.current.setPlaceGunPaused(!paused);
-  }, [paused]);
+    manager?.setPlaceGunPaused(!paused);
+  }, [manager, paused]);
 
   const handleClear = React.useCallback((): void => {
-    managerRef.current.unloadPlaceGun();
-  }, []);
+    manager?.unloadPlaceGun();
+  }, [manager]);
 
   const handleRemoveItem = React.useCallback((index: number): void => {
-    managerRef.current.removePlaceGunItem(index);
-  }, []);
+    manager?.removePlaceGunItem(index);
+  }, [manager]);
 
   const handleDragStart = React.useCallback((index: number): void => {
     dragIndexRef.current = index;
@@ -80,15 +80,15 @@ export function PlaceGunPanel({ className }: PlaceGunPanelProps): React.ReactEle
     dragIndexRef.current = null;
     setDragOverIndex(null);
     if (fromIndex === null || fromIndex === dropIndex) return;
-    managerRef.current.reorderPlaceGunItems(fromIndex, dropIndex);
-  }, []);
+    manager?.reorderPlaceGunItems(fromIndex, dropIndex);
+  }, [manager]);
 
   const handleDragEnd = React.useCallback((): void => {
     dragIndexRef.current = null;
     setDragOverIndex(null);
   }, []);
 
-  if (items.length === 0) return null;
+  if (!manager || items.length === 0) return null;
 
   return (
     <div

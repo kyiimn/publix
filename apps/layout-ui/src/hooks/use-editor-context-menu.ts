@@ -27,7 +27,7 @@ export type PatternDialogState = {
 };
 
 export type UseEditorContextMenuOptions = {
-  editManager: React.RefObject<EditManager>;
+  editManager: React.RefObject<EditManager | null>;
   rootRef: React.RefObject<HTMLElement | null>;
   selectedLayoutsRef: React.RefObject<readonly LayoutBoxElement[]>;
   syncDocumentDataFromElement: () => void;
@@ -84,6 +84,7 @@ export const useEditorContextMenu = ({
   React.useEffect(() => {
     if (!enabled) return;
     const manager = editManager.current;
+    if (!manager) return;
     const handleContextMenu = (event: EditManagerEvent): void => {
       const detail = event.contextMenuDetail;
       if (!detail) return;

@@ -47,6 +47,7 @@ import {
   type ContextMenuItemDescriptor,
 } from '@/components/editor/context-menu';
 import { addArticleToPlaceGun } from '@/components/editor/place-gun-helpers';
+import { useEditManagerContext } from '@/contexts/edit-manager-context';
 
 const logger = createLogger('EditorArticlePane');
 
@@ -137,6 +138,7 @@ export function ArticlePane({
   onArticleDoubleClick,
 }: ArticlePaneProps): React.ReactElement {
   const { mediaUid } = useWorkspace();
+  const editManager = useEditManagerContext();
   const { pubDate, pageNumber, editionUid, regionUid, isFixed } = filters;
   const isFixedMode = isFixed === 'fixed';
 
@@ -275,9 +277,9 @@ export function ArticlePane({
         onArticleDoubleClick(article);
         return;
       }
-      addArticleToPlaceGun(article);
+      if (editManager) addArticleToPlaceGun(editManager, article);
     },
-    [onArticleDoubleClick],
+    [onArticleDoubleClick, editManager],
   );
 
   const handleRowContextMenu = React.useCallback(
@@ -292,13 +294,13 @@ export function ArticlePane({
       return [{ type: 'item', label: 'Place Gun에 추가', onSelect: (): void => { /* no-op */ }, disabled: true }];
     }
     return [
-      { type: 'item', label: 'Place Gun에 추가', onSelect: (): void => { addArticleToPlaceGun(selectedArticle); } },
+      { type: 'item', label: 'Place Gun에 추가', onSelect: (): void => { if (editManager) addArticleToPlaceGun(editManager, selectedArticle); } },
       { type: 'separator' },
       { type: 'item', label: '편집', onSelect: (): void => { void openEditor(selectedArticle); } },
       { type: 'separator' },
       { type: 'item', label: '삭제', onSelect: (): void => { handleContextMenuDelete(selectedArticle); }, destructive: true },
     ];
-  }, [selectedArticle, openEditor, handleContextMenuDelete]);
+  }, [selectedArticle, openEditor, handleContextMenuDelete, editManager]);
 
   const closeEditor = React.useCallback(async (): Promise<void> => {
     if (form.uid) {

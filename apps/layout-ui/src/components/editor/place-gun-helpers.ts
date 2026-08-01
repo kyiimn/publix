@@ -1,15 +1,33 @@
-import { EditManager } from 'layout-element/react';
+import type { EditManager } from 'layout-element/react';
 import type { PlaceGunItem } from 'layout-element/react';
 import type { ArticleResponse, ImageResponse, AdResponse } from '@paper-gen/dto';
 
-const appendToPlaceGun = (item: PlaceGunItem): void => {
-  const manager = EditManager.getInstance();
+/**
+ * PlaceGun에 항목을 추가한다.
+ *
+ * @param manager - 항목을 장전할 EditManager 인스턴스
+ * @param item - 장전할 PlaceGun 항목
+ * @returns {void}
+ */
+const appendToPlaceGun = (manager: EditManager, item: PlaceGunItem): void => {
   const current = manager.placeGunItems;
   manager.loadPlaceGun([...current, item]);
 };
 
-export const addArticleToPlaceGun = (article: ArticleResponse): void => {
-  appendToPlaceGun({
+/**
+ * 기사를 PlaceGun에 추가한다.
+ *
+ * @param manager - 항목을 장전할 EditManager 인스턴스
+ * @param article - 추가할 기사
+ * @returns {void}
+ * @example
+ * ```tsx
+ * const manager = useEditManagerContext();
+ * if (manager) addArticleToPlaceGun(manager, article);
+ * ```
+ */
+export const addArticleToPlaceGun = (manager: EditManager, article: ArticleResponse): void => {
+  appendToPlaceGun(manager, {
     contentType: 'text',
     subType: 'article',
     title: article.title,
@@ -22,8 +40,20 @@ export const addArticleToPlaceGun = (article: ArticleResponse): void => {
   });
 };
 
-export const addImageToPlaceGun = (image: ImageResponse): void => {
-  appendToPlaceGun({
+/**
+ * 이미지를 PlaceGun에 추가한다.
+ *
+ * @param manager - 항목을 장전할 EditManager 인스턴스
+ * @param image - 추가할 이미지
+ * @returns {void}
+ * @example
+ * ```tsx
+ * const manager = useEditManagerContext();
+ * if (manager) addImageToPlaceGun(manager, image);
+ * ```
+ */
+export const addImageToPlaceGun = (manager: EditManager, image: ImageResponse): void => {
+  appendToPlaceGun(manager, {
     contentType: 'image',
     subType: 'image',
     title: image.title,
@@ -39,8 +69,20 @@ export const addImageToPlaceGun = (image: ImageResponse): void => {
   });
 };
 
-export const addAdToPlaceGun = (ad: AdResponse): void => {
-  appendToPlaceGun({
+/**
+ * 광고를 PlaceGun에 추가한다.
+ *
+ * @param manager - 항목을 장전할 EditManager 인스턴스
+ * @param ad - 추가할 광고
+ * @returns {void}
+ * @example
+ * ```tsx
+ * const manager = useEditManagerContext();
+ * if (manager) addAdToPlaceGun(manager, ad);
+ * ```
+ */
+export const addAdToPlaceGun = (manager: EditManager, ad: AdResponse): void => {
+  appendToPlaceGun(manager, {
     contentType: 'image',
     subType: 'ad',
     title: ad.title,

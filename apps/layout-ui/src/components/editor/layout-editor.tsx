@@ -32,6 +32,7 @@ import { EditorSidebarPanel } from '@/components/editor/editor-sidebar-panel';
 import { ZoomBar, type ZoomMode, ZOOM_SLIDER_MIN, ZOOM_SLIDER_MAX, ZOOM_SLIDER_STEP } from '@/components/editor/zoom-bar';
 import { PlaceGunPanel } from '@/components/editor/place-gun-panel';
 import { EditorToolbar, type ActivePopover } from '@/components/editor/editor-toolbar';
+import { EditManagerProvider } from '@/contexts/edit-manager-context';
 import { EditorModeToolbar, type ToolbarMode } from '@/components/editor/editor-mode-toolbar';
 import type { ZIndexOrder } from '@/components/editor/editor-toolbar';
 import { type PartialBoxStyle } from '@/components/editor/box-style-popover';
@@ -492,6 +493,8 @@ export function LayoutEditor({
     applyRoleToDocumentData(ensureIdsDeep(initialDocumentData), role),
   );
   const layoutDocRef = React.useRef<LayoutDocumentElement>(null);
+  const editManagerRef = React.useRef<EditManager | null>(null);
+  const [editManagerForProvider, setEditManagerForProvider] = React.useState<EditManager | null>(null);
   const width = documentData.width;
   const height = documentData.height;
   const paddingTop = documentData.paddingTop ?? 0;
@@ -515,14 +518,6 @@ export function LayoutEditor({
 
   const [sidebarOpen, setSidebarOpen] = React.useState(role !== 'header' && role !== 'template');
   const rootRef = React.useRef<HTMLDivElement>(null);
-
-  /**
-   * 편집 가능한(role !== 'viewer') LayoutEditor만 싱글톤 EditManager를 소유한다.
-   * 뷰어는 EditManager에 접근하지 않아 scale/rootId/mode 같은 전역 상태를
-   * 덮어쓰지 않는다. 한 화면에 여러 LayoutEditor가 마운트되더라도 편집기는
-   * 최대 1개이므로 싱글톤 충돌이 발생하지 않는다.
-   */
-  const editManager = React.useRef(EditManager.getInstance());
 
   const [toolbarMode, setToolbarMode] = React.useState<ToolbarMode>('select');
   const [ctrlPressed, setCtrlPressed] = React.useState(false);
@@ -633,8 +628,8 @@ export function LayoutEditor({
    * @throws {never} layoutDocRef가 연결되지 않은 경우 에러를 던지지 않고 조기 반환
    */
   const handleDeleteSelectedLayouts = React.useCallback((): void => {
-    const manager = editManager.current;
-    const targets = manager.getTopLevelDragTargets();
+    if (!editManagerRef.current) return;
+    const targets = editManagerRef.current.getTopLevelDragTargets();
     if (targets.length === 0) {
       setDeleteConfirmOpen(false);
       return;
@@ -652,7 +647,8 @@ export function LayoutEditor({
 
   React.useEffect(() => {
     const { insertMode, layoutEditMode, textEditMode } = resolveEditState(toolbarMode, ctrlPressed);
-    const manager = editManager.current;
+    if (!editManagerRef.current) return;
+    const manager = editManagerRef.current;
     manager.layoutEditMode = layoutEditMode;
     manager.textEditMode = textEditMode;
     manager.insertMode = insertMode;
@@ -668,7 +664,8 @@ export function LayoutEditor({
    * setState를 건너뛰어 불필요한 리렌더/루프를 방지한다.
    */
   React.useEffect(() => {
-    const manager = editManager.current;
+    if (!editManagerRef.current) return;
+    const manager = editManagerRef.current;
     const handleModeChange = (event: EditManagerEvent): void => {
       const next = event.mode;
       if (!next) return;
@@ -694,7 +691,8 @@ export function LayoutEditor({
    * 모든 role의 paragraph를 편집 가능 상태로 둔다.
    */
   React.useEffect(() => {
-    const manager = editManager.current;
+    if (!editManagerRef.current) return;
+    const manager = editManagerRef.current;
     manager.setEditableTextRoles(null);
     return () => {
       manager.setEditableTextRoles(null);
@@ -702,8 +700,9 @@ export function LayoutEditor({
   }, []);
 
   React.useEffect(() => {
+    if (!editManagerRef.current) return;
     const rootId = resolveEditableRootId(documentData, role);
-    editManager.current.setEditableRootId(rootId);
+    editManagerRef.current.setEditableRootId(rootId);
   }, [documentData, role]);
 
   React.useEffect(() => {
@@ -742,7 +741,8 @@ export function LayoutEditor({
   }, [resourcesReady, handleCtrlWheel]);
 
   React.useEffect(() => {
-    const manager = editManager.current;
+    if (!editManagerRef.current) return;
+    const manager = editManagerRef.current;
     const handleInsert = (event: EditManagerEvent): void => {
       if (event.canceled) return;
       const element = event.element as LayoutBoxElement | undefined;
@@ -781,8 +781,8 @@ export function LayoutEditor({
    * 자동/수동 모드, 재시도 toast, `aiProcessing`/`box.lock` 시각적 피드백은
    * 모두 `useAiFitLoop` 내부에서 관리된다.
    */
-  useAiFitLoop({ editManager, aiFitMode, mediaUid });
-  useBylinePosition({ layoutDocRef, editManager });
+  useAiFitLoop({ editManager: editManagerRef, aiFitMode, mediaUid });
+  useBylinePosition({ layoutDocRef, editManager: editManagerRef });
 
   const recomputeSelectionBoxStyle = React.useCallback(
     (layouts: readonly LayoutBoxElement[]): void => {
@@ -891,7 +891,8 @@ export function LayoutEditor({
   );
 
   React.useEffect(() => {
-    const manager = editManager.current;
+    if (!editManagerRef.current) return;
+    const manager = editManagerRef.current;
     const handleLayoutSelectionChange = (event: EditManagerEvent): void => {
       const layouts = event.selectedLayouts ?? [];
       setSelectedLayouts(layouts);
@@ -929,7 +930,8 @@ export function LayoutEditor({
   }, [recomputeSelectionBoxStyle, recomputeSelectionImageStyle]);
 
   React.useEffect(() => {
-    const manager = editManager.current;
+    if (!editManagerRef.current) return;
+    const manager = editManagerRef.current;
     const handleBoxPropertyChange = (event: EditManagerEvent): void => {
       syncDocumentDataFromElement();
       const prop = event.boxPropertyDetail?.property;
@@ -1019,12 +1021,14 @@ export function LayoutEditor({
    * 텍스트 편집은 `getBoundingClientRect()`를 사용하므로 scale 보정과 무관.
    */
   React.useEffect(() => {
-    editManager.current.setScale(previewScale);
+    if (!editManagerRef.current) return;
+    editManagerRef.current.setScale(previewScale);
   }, [previewScale]);
 
   React.useEffect(() => {
+    if (!editManagerRef.current) return;
     return () => {
-      editManager.current.reset();
+      editManagerRef.current?.reset();
     };
   }, []);
 
@@ -1290,7 +1294,7 @@ export function LayoutEditor({
   });
 
   const editorContextMenu = useEditorContextMenu({
-    editManager,
+    editManager: editManagerRef,
     rootRef,
     selectedLayoutsRef,
     syncDocumentDataFromElement,
@@ -1302,15 +1306,8 @@ export function LayoutEditor({
     documentData,
   });
 
-  if (!resourcesReady) {
-    return (
-      <div className={cn('w-full h-full flex items-center justify-center rounded-lg border bg-background', className)}>
-        <Loader2 className="size-8 animate-spin text-muted-foreground" />
-      </div>
-    );
-  }
-
   return (
+    <EditManagerProvider editManager={editManagerForProvider}>
     <div
       ref={rootRef}
       data-layout-editor-root
@@ -1318,6 +1315,11 @@ export function LayoutEditor({
       data-toolbar-mode={toolbarMode}
       className={cn('w-full h-full flex flex-col overflow-hidden rounded-lg border', className)}
     >
+      {!resourcesReady && (
+        <div className="absolute inset-0 z-50 flex items-center justify-center bg-background">
+          <Loader2 className="size-8 animate-spin text-muted-foreground" />
+        </div>
+      )}
       {!isViewer && (
         <EditorToolbar
           positionValue={selectionBoxStyle?.position ?? null}
@@ -1372,7 +1374,11 @@ export function LayoutEditor({
                 }}
               >
                 <LayoutProvider>
-                  <LayoutDocument ref={layoutDocRef} />
+                  <LayoutDocument ref={(el: LayoutDocumentElement | null): void => {
+                    layoutDocRef.current = el;
+                    editManagerRef.current = el?.editManager ?? null;
+                    setEditManagerForProvider(el?.editManager ?? null);
+                  }} />
                 </LayoutProvider>
               </div>
             </div>
@@ -1468,5 +1474,6 @@ export function LayoutEditor({
         />
       )}
     </div>
+    </EditManagerProvider>
   );
 }
