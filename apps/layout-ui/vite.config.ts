@@ -2,7 +2,55 @@ import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
 import { TanStackRouterVite } from '@tanstack/router-plugin/vite';
 import tailwindcss from '@tailwindcss/vite';
+import obfuscatorPlugin from 'vite-plugin-javascript-obfuscator';
+import type { ObfuscatorOptions } from 'javascript-obfuscator';
 import path from 'node:path';
+
+/**
+ * Production-safe javascript-obfuscator options for React 19 + Vite 8 + TanStack Router.
+ *
+ * Medium obfuscation with web-breaking options forced off:
+ * - `renameGlobals` / `renameProperties` off — would break React props, TanStack route payloads, API JSON.
+ * - `selfDefending` off — Vite/Rollup minifies AFTER this plugin (`enforce: "post"`), and selfDefending breaks on any post-transform.
+ * - `debugProtection` off — freezes DevTools; bad UX for legitimate users.
+ * - `deadCodeInjection` off — up to +200% bundle size.
+ * - `stringArrayEncoding: ['base64']` — rc4 is 30-50% slower; base64 is the web sweet spot.
+ * - `target: 'browser'` — default; use `'browser-no-eval'` only if CSP forbids eval.
+ *
+ * @see https://github.com/javascript-obfuscator/javascript-obfuscator#options
+ */
+const productionObfuscatorOptions: ObfuscatorOptions = {
+  compact: true,
+  controlFlowFlattening: true,
+  controlFlowFlatteningThreshold: 0.75,
+  deadCodeInjection: false,
+  debugProtection: false,
+  debugProtectionInterval: 0,
+  disableConsoleOutput: false,
+  identifierNamesGenerator: 'hexadecimal',
+  renameGlobals: false,
+  renameProperties: false,
+  selfDefending: false,
+  simplify: true,
+  stringArray: true,
+  stringArrayCallsTransform: true,
+  stringArrayCallsTransformThreshold: 0.75,
+  stringArrayEncoding: ['base64'],
+  stringArrayIndexShift: true,
+  stringArrayRotate: true,
+  stringArrayShuffle: true,
+  stringArrayWrappersCount: 2,
+  stringArrayWrappersChainedCalls: true,
+  stringArrayWrappersParametersMaxCount: 4,
+  stringArrayWrappersType: 'function',
+  stringArrayThreshold: 0.75,
+  transformObjectKeys: false,
+  numbersToExpressions: true,
+  splitStrings: true,
+  splitStringsChunkLength: 10,
+  unicodeEscapeSequence: false,
+  target: 'browser',
+};
 
 export default defineConfig({
   plugins: [
@@ -12,6 +60,11 @@ export default defineConfig({
     }),
     react(),
     tailwindcss(),
+    obfuscatorPlugin({
+      apply: 'build',
+      exclude: [/node_modules/],
+      options: productionObfuscatorOptions,
+    }),
   ],
   resolve: {
     alias: {
