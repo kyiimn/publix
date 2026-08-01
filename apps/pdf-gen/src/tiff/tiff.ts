@@ -85,7 +85,7 @@ const generateTiffPlates = async (target: PrintControlTarget): Promise<void> => 
   const pressPdfPath = buildStoragePath('press-pdf', target.companyUid, target.uid, 'pdf', { pubDate: target.pubDate });
   const inputPdfPath = storage.getPath(pressPdfPath);
 
-  const tempDir = getTempDir();
+  const tempDir = await getTempDir();
   const workDir = join(tempDir, `tiff_work_${target.uid}`);
   await execAsync(`mkdir -p "${workDir}"`);
   await execAsync(`rm -f "${workDir}"/*`);

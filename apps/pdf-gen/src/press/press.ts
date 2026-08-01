@@ -22,7 +22,7 @@ const generatePressPdf = async (target: PrintControlTarget): Promise<void> => {
   const colorSet = await loadColors(target.companyUid);
   const { documentData: inlinedDoc, realImages } = await inlineImages(documentData, target.companyUid);
 
-  const outputDir = getTempDir();
+  const outputDir = await getTempDir();
 
   const { postData } = await extractPostData({
     documentData: inlinedDoc,

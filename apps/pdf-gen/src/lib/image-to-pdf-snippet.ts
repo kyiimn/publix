@@ -44,7 +44,7 @@ type SnippetInput = {
  */
 export const imageToPdfSnippet = async (inputPath: string, input: SnippetInput): Promise<string> => {
   const uniqueId = randomUUID();
-  const tempDir = getTempDir();
+  const tempDir = await getTempDir();
   const finalPdfPath = join(tempDir, `snippet_${uniqueId}.pdf`);
   const tempSrcPdf = join(tempDir, `temp_src_${uniqueId}.pdf`);
   let svgPathFile: string | null = null;

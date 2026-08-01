@@ -17,7 +17,7 @@ const generatePcPdf = async (target: PrintControlTarget): Promise<void> => {
 
   const pressPdfPath = buildStoragePath('press-pdf', target.companyUid, target.uid, 'pdf', { pubDate: target.pubDate });
   const inputPdfPath = storage.getPath(pressPdfPath);
-  const tempDir = getTempDir();
+  const tempDir = await getTempDir();
   const tempOutputPath = join(tempDir, `pc_${target.uid}.pdf`);
 
   const gsCmd = [
