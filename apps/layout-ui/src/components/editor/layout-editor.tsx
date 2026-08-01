@@ -40,6 +40,7 @@ import { normalizeOverlapPadding } from '@/components/editor/image-style-popover
 import { Loader2 } from 'lucide-react';
 import { getAiStatus } from '@/lib/editor-ai';
 import { useAiFitLoop } from '@/hooks/use-ai-fit-loop';
+import { useBylinePosition } from '@/hooks/use-byline-position';
 
 const INITIAL_CONTAINER_SIZE = { width: 0, height: 0 };
 const PADDING = 32;
@@ -769,6 +770,7 @@ export function LayoutEditor({
    * 모두 `useAiFitLoop` 내부에서 관리된다.
    */
   useAiFitLoop({ editManager, aiFitMode, mediaUid });
+  useBylinePosition({ layoutDocRef, editManager });
 
   const recomputeSelectionBoxStyle = React.useCallback(
     (layouts: readonly LayoutBoxElement[]): void => {
