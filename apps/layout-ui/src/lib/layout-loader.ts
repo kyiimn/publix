@@ -13,7 +13,12 @@
 
 import { FontLoader, ColorRegistry, LayoutImageElement } from 'layout-element';
 import type { Font, CMYKColorSet, URLLoader } from 'layout-element';
-import type { FontInfoListResponse, ColorInfoListResponse } from '@paper-gen/dto';
+import type {
+  FontInfoListResponse,
+  ColorInfoListResponse,
+  FontMetaResponse,
+  ColorMetaResponse,
+} from '@paper-gen/dto';
 import { fetchApi, fetchBlob, arrayBufferToBase64 } from '@/lib/api';
 
 const getApiOrigin = (): string => import.meta.env.VITE_API_ORIGIN ?? '';
@@ -68,10 +73,20 @@ const toColorSet = (items: ColorInfoListResponse['items']): CMYKColorSet => {
   return colorSet;
 };
 
+let cachedFonts: Font[] | null = null;
+let cachedFontUpdatedAt: string | null = null;
+
+let cachedColorSet: CMYKColorSet | null = null;
+let cachedColorUpdatedAt: string | null = null;
+
 /**
  * Register custom loaders for `FontLoader` and `ColorRegistry` that fetch
  * data from the `/code/font-info` and `/code/color-info` API endpoints
  * instead of the default static JSON files.
+ *
+ * 각 로더는 `/code/font-info/meta`, `/code/color-info/meta`에서 `updatedAt`을
+ * 먼저 조회하고, 이전 캐시와 동일하면 캐시된 데이터를 재사용하여 폰트 바이너리
+ * 재다운로드와 FontFace 재생성을 건너뛴다.
  *
  * Must be called once at app startup, before any `init()` call.
  * Subsequent calls overwrite the previously registered loaders.
@@ -80,23 +95,49 @@ const toColorSet = (items: ColorInfoListResponse['items']): CMYKColorSet => {
  */
 export const registerLayoutLoaders = (): void => {
   FontLoader.registerLoader(async (): Promise<Font[]> => {
+    const meta = await fetchApi<FontMetaResponse>('/code/font-info/meta');
+    if (!meta) {
+      throw new Error('Failed to load font meta from API');
+    }
+    const metaUpdatedAt = meta.updatedAt instanceof Date
+      ? meta.updatedAt.toISOString()
+      : String(meta.updatedAt);
+    if (cachedFonts && cachedFontUpdatedAt === metaUpdatedAt) {
+      return cachedFonts;
+    }
     const data = await fetchApi<FontInfoListResponse>(
       '/code/font-info?isUse=true&sortBy=sort&sortOrder=asc',
     );
     if (!data) {
       throw new Error('Failed to load font data from API');
     }
-    return toFonts(data.items);
+    const fonts = await toFonts(data.items);
+    cachedFonts = fonts;
+    cachedFontUpdatedAt = metaUpdatedAt;
+    return fonts;
   });
 
   ColorRegistry.registerLoader(async (): Promise<CMYKColorSet> => {
+    const meta = await fetchApi<ColorMetaResponse>('/code/color-info/meta');
+    if (!meta) {
+      throw new Error('Failed to load color meta from API');
+    }
+    const metaUpdatedAt = meta.updatedAt instanceof Date
+      ? meta.updatedAt.toISOString()
+      : String(meta.updatedAt);
+    if (cachedColorSet && cachedColorUpdatedAt === metaUpdatedAt) {
+      return cachedColorSet;
+    }
     const data = await fetchApi<ColorInfoListResponse>(
       '/code/color-info?isUse=true&sortBy=sort&sortOrder=asc',
     );
     if (!data) {
       throw new Error('Failed to load color data from API');
     }
-    return toColorSet(data.items);
+    const colorSet = toColorSet(data.items);
+    cachedColorSet = colorSet;
+    cachedColorUpdatedAt = metaUpdatedAt;
+    return colorSet;
   });
 
   const imageUrlLoader: URLLoader = async (url: string): Promise<string | null | undefined> => {
