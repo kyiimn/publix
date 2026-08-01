@@ -6,6 +6,7 @@ import { ImagePane, type ImagePaneFilters } from '@/components/editor/image-pane
 import { AdPane, type AdPaneFilters } from '@/components/editor/ad-pane';
 import { PagePatternPane } from '@/components/editor/page-pattern-pane';
 import { type LayoutEditorRole } from '@/components/editor/box-role';
+import type { DocumentData } from 'layout-element/react';
 
 type EditorSidebarProps = {
   className?: string;
@@ -14,6 +15,8 @@ type EditorSidebarProps = {
   role?: LayoutEditorRole;
   /** 지면 데이터의 매체 UID. 패턴 탭에서 사용. */
   mediaUid?: string;
+  /** 현재 지면 데이터. 패턴 탭의 ELEMENT 미리보기에 사용된다. */
+  documentData?: DocumentData;
 };
 
 const today = (): string => {
@@ -49,7 +52,7 @@ const DEFAULT_AD_FILTERS: AdPaneFilters = {
 
 const DEFAULT_LIST_RATIO = 0.5;
 
-export function EditorSidebar({ className, style, role, mediaUid }: EditorSidebarProps): React.ReactElement {
+export function EditorSidebar({ className, style, role, mediaUid, documentData }: EditorSidebarProps): React.ReactElement {
   const [articleFilters, setArticleFilters] =
     React.useState<ArticlePaneFilters>(DEFAULT_ARTICLE_FILTERS);
   const [articleListRatio, setArticleListRatio] =
@@ -137,7 +140,7 @@ export function EditorSidebar({ className, style, role, mediaUid }: EditorSideba
                 />
               </TabsContent>
               <TabsContent value="pattern" className="m-0 h-full data-active:block">
-                <PagePatternPane mediaUid={mediaUid ?? ''} />
+                <PagePatternPane mediaUid={mediaUid ?? ''} documentData={documentData} />
               </TabsContent>
               <TabsContent value="ad" className="m-0 h-full data-active:block">
                 <AdPane

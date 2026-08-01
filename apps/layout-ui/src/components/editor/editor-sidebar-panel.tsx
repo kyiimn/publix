@@ -1,4 +1,5 @@
 import * as React from 'react';
+import type { DocumentData } from 'layout-element/react';
 import { EditorSidebar } from '@/components/editor/editor-sidebar';
 import { type LayoutEditorRole } from '@/components/editor/box-role';
 import {
@@ -39,6 +40,8 @@ export type EditorSidebarPanelProps = {
   role?: LayoutEditorRole;
   /** 지면 데이터의 매체 UID. 패턴 탭으로 전달된다. */
   mediaUid?: string;
+  /** 현재 지면 데이터. 패턴 탭의 ELEMENT 미리보기에 사용된다. */
+  documentData?: DocumentData;
 };
 
 /**
@@ -67,6 +70,7 @@ export const EditorSidebarPanel = ({
   rootRef,
   role,
   mediaUid,
+  documentData,
 }: EditorSidebarPanelProps): React.ReactElement => {
   const [sidebarWidth, setSidebarWidth] =
     React.useState<number>(SIDEBAR_DEFAULT_WIDTH);
@@ -117,6 +121,7 @@ export const EditorSidebarPanel = ({
       <EditorSidebar
         role={role}
         mediaUid={mediaUid}
+        documentData={documentData}
         style={{
           width: open ? `${sidebarWidth}px` : '0px',
           transition: sidebarAnimating

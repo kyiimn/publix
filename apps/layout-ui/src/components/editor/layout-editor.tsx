@@ -478,6 +478,18 @@ type LayoutEditorProps = {
   className?: string;
   /** 매체 UID. AI 자동 맞춤(오버플로우 압축) 기능에 사용. undefined면 AI 기능 비활성화. */
   mediaUid?: string;
+  /**
+   * 시작 시 줌 모드. 마운트 시점에만 참조한다.
+   * - `'width'` (기본값): 너비 맞춤
+   * - `'auto'`: 화면 맞춤
+   * - `'custom'`: 사용자 지정 배율 (`initialCustomZoom`과 함께 사용)
+   */
+  initialZoomMode?: ZoomMode;
+  /**
+   * `initialZoomMode: 'custom'`일 때 사용할 시작 배율(단위: %). 마운트 시점에만 참조한다.
+   * 기본값 100.
+   */
+  initialCustomZoom?: number;
 };
 
 export function LayoutEditor({
@@ -486,6 +498,8 @@ export function LayoutEditor({
   role = 'layout',
   className,
   mediaUid,
+  initialZoomMode = 'width',
+  initialCustomZoom = 100,
 }: LayoutEditorProps): React.ReactElement {
   const isViewer = role === 'viewer';
   const [resourcesReady, setResourcesReady] = React.useState(false);
@@ -503,8 +517,8 @@ export function LayoutEditor({
   const paddingRight = documentData.paddingRight ?? 0;
   const previewRef = React.useRef<HTMLDivElement>(null);
   const [previewContainerSize, setPreviewContainerSize] = React.useState(INITIAL_CONTAINER_SIZE);
-  const [zoomMode, setZoomMode] = React.useState<ZoomMode>('width');
-  const [customZoom, setCustomZoom] = React.useState(100);
+  const [zoomMode, setZoomMode] = React.useState<ZoomMode>(initialZoomMode);
+  const [customZoom, setCustomZoom] = React.useState(initialCustomZoom);
   const [documentSettingOpen, setDocumentSettingOpen] = React.useState(false);
 
   const [columnSetting, setColumnSetting] = React.useState<ColumnSetting>(() =>
@@ -1398,7 +1412,7 @@ export function LayoutEditor({
         </div>
 
         {!isViewer && (
-          <EditorSidebarPanel open={sidebarOpen} rootRef={rootRef} role={role} mediaUid={mediaUid} />
+          <EditorSidebarPanel open={sidebarOpen} rootRef={rootRef} role={role} mediaUid={mediaUid} documentData={documentData} />
         )}
       </div>
 

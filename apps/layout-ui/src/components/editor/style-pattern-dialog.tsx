@@ -11,6 +11,8 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Button } from '@/components/ui/button';
 import type { TextStyle, ParagraphStyle } from 'layout-element/react';
+import { PatternPreview } from '@/components/editor/pattern-preview';
+import { Textarea } from '../ui/textarea';
 
 const FONT_WEIGHT_LABELS: Record<number, string> = {
   100: '100 (Thin)',
@@ -150,41 +152,51 @@ export function StylePatternDialog({
 
   return (
     <Dialog open={open} onOpenChange={handleOpenChange}>
-      <DialogContent className="sm:max-w-md">
+      <DialogContent className="sm:max-w-2xl">
         <DialogHeader>
           <DialogTitle>스타일 패턴 등록</DialogTitle>
           <DialogDescription>현재 텍스트 스타일을 패턴으로 저장합니다.</DialogDescription>
         </DialogHeader>
-        <div className="flex flex-col gap-4 py-2">
-          <div className="flex flex-col gap-1.5">
-            <Label htmlFor="style-pattern-title">제목</Label>
-            <Input
-              id="style-pattern-title"
-              value={form.title}
-              onChange={(e) => setForm((prev) => ({ ...prev, title: e.target.value }))}
-              placeholder="패턴 이름"
-              maxLength={128}
-              disabled={submitting}
+        <div className="flex gap-4 py-2 min-h-75">
+          <div className="flex shrink-0 flex-col gap-4">
+            <div className="flex flex-col gap-1.5">
+              <Label htmlFor="style-pattern-title">제목</Label>
+              <Input
+                id="style-pattern-title"
+                value={form.title}
+                onChange={(e) => setForm((prev) => ({ ...prev, title: e.target.value }))}
+                placeholder="패턴 이름"
+                maxLength={128}
+                disabled={submitting}
+              />
+            </div>
+            <div className="flex flex-col gap-1.5">
+              <Label htmlFor="style-pattern-description">설명</Label>
+              <Textarea
+                id="style-pattern-description"
+                value={form.description}
+                onChange={(e) => setForm((prev) => ({ ...prev, description: e.target.value }))}
+                placeholder="설명 (선택)"
+                maxLength={4096}
+                disabled={submitting}
+              />
+            </div>
+            <div className="rounded-md border bg-muted/30 p-3">
+              <div className="mb-2 text-xs font-medium text-muted-foreground">스타일 브리핑</div>
+              <TextStyleBriefing textStyle={combinedStyle} />
+            </div>
+            {error && (
+              <div className="text-sm text-destructive">{error}</div>
+            )}
+          </div>
+          <div className="flex flex-1 min-w-0 items-center justify-center overflow-hidden rounded-md bg-muted/20">
+            <PatternPreview
+              textStyle={textStyle}
+              paragraphStyle={paragraphStyle}
+              className="w-125 h-140"
+              initialZoomMode="width"
             />
           </div>
-          <div className="flex flex-col gap-1.5">
-            <Label htmlFor="style-pattern-description">설명</Label>
-            <Input
-              id="style-pattern-description"
-              value={form.description}
-              onChange={(e) => setForm((prev) => ({ ...prev, description: e.target.value }))}
-              placeholder="설명 (선택)"
-              maxLength={4096}
-              disabled={submitting}
-            />
-          </div>
-          <div className="rounded-md border bg-muted/30 p-3">
-            <div className="mb-2 text-xs font-medium text-muted-foreground">스타일 브리핑</div>
-            <TextStyleBriefing textStyle={combinedStyle} />
-          </div>
-          {error && (
-            <div className="text-sm text-destructive">{error}</div>
-          )}
         </div>
         <DialogFooter>
           <Button variant="outline" onClick={onCancel} disabled={submitting}>
