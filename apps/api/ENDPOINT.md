@@ -714,9 +714,11 @@ Middleware (router level): `authenticate` → `requireCompanyScope`
 | GET    | `/code/holiday`            | `200 { ok, data: { items, total } }`                   |
 | GET    | `/code/holiday/:uid`       | `200 { ok, data: holiday }`                           |
 | GET    | `/code/font-info`          | `200 { ok, data: { items, total } }`                   |
-| GET    | `/code/font-info/:uid`     | `200 { ok, data: fontInfo }`                          |
+| GET    | `/code/font-info/meta`     | `200 { ok, data: { updatedAt } }`                       |
+| GET    | `/code/font-info/:uid`     | `200 { ok, data: fontInfo }`                            |
 | GET    | `/code/color-info`         | `200 { ok, data: { items, total } }`                   |
-| GET    | `/code/color-info/:uid`    | `200 { ok, data: colorInfo }`                         |
+| GET    | `/code/color-info/meta`    | `200 { ok, data: { updatedAt } }`                       |
+| GET    | `/code/color-info/:uid`    | `200 { ok, data: colorInfo }`                           |
 | GET    | `/code/page-header`        | `200 { ok, data: pageHeaders }`                       |
 | GET    | `/code/page-template`      | `200 { ok, data: pageTemplates }`                     |
 

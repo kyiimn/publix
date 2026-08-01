@@ -52,6 +52,14 @@ export class ColorInfoService {
     return formatColorInfo(colorInfo);
   };
 
+  getMeta = async (companyUid: string): Promise<{ updatedAt: Date }> => {
+    const result = await prisma.colorInfo.aggregate({
+      where: { companyUid },
+      _max: { updatedAt: true },
+    });
+    return { updatedAt: result._max.updatedAt ?? new Date(0) };
+  };
+
   create = async (companyUid: string, dto: CreateColorInfoRequest) => {
     try {
       const colorInfo = await prisma.colorInfo.create({

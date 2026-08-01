@@ -27,3 +27,13 @@ export type ColorInfoListResponse = {
   page?: number;
   limit?: number;
 };
+
+/**
+ * 색상 정보 메타 응답.
+ *
+ * `init()` 재호출 시 데이터 갱신 필요 여부를 판단하기 위해
+ * 회사 내 색상의 `updatedAt` 최대값만 반환한다.
+ */
+export type ColorMetaResponse = {
+  updatedAt: Date;
+};

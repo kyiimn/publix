@@ -115,10 +115,12 @@ holidayRouter.get("/:uid", holidayController.getByUid);
 
 const fontInfoRouter = Router({ mergeParams: true });
 fontInfoRouter.get("/", fontInfoController.getAll);
+fontInfoRouter.get("/meta", fontInfoController.getMeta);
 fontInfoRouter.get("/:uid", fontInfoController.getByUid);
 
 const colorInfoRouter = Router({ mergeParams: true });
 colorInfoRouter.get("/", colorInfoController.getAll);
+colorInfoRouter.get("/meta", colorInfoController.getMeta);
 colorInfoRouter.get("/:uid", colorInfoController.getByUid);
 
 const pageHeaderRouter = Router({ mergeParams: true });

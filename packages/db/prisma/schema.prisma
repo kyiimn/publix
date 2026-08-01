@@ -324,6 +324,7 @@ model FontInfo {
 
   @@unique([companyUid, name])
   @@unique([companyUid, fileName, extension])
+  @@index([companyUid, updatedAt])
   @@map("font_info")
 }
 
@@ -344,6 +345,7 @@ model ColorInfo {
   company CompanyInfo @relation(fields: [companyUid], references: [uid], onDelete: Cascade)
 
   @@unique([companyUid, name])
+  @@index([companyUid, updatedAt])
   @@map("color_info")
 }
 

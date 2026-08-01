@@ -392,6 +392,16 @@ export class CodeFontInfoController {
       next(error);
     }
   };
+
+  getMeta = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+    try {
+      const { companyUid } = requireUser(req);
+      const meta = await this._service.getMeta(companyUid);
+      res.status(200).json({ ok: true, data: meta });
+    } catch (error) {
+      next(error);
+    }
+  };
 }
 
 /* ------------------------------------------------------------------ */
@@ -418,6 +428,16 @@ export class CodeColorInfoController {
       const { uid } = uidParamSchema.parse(req.params);
       const colorInfo = await this._service.getByUid(companyUid, uid);
       res.status(200).json({ ok: true, data: colorInfo });
+    } catch (error) {
+      next(error);
+    }
+  };
+
+  getMeta = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+    try {
+      const { companyUid } = requireUser(req);
+      const meta = await this._service.getMeta(companyUid);
+      res.status(200).json({ ok: true, data: meta });
     } catch (error) {
       next(error);
     }

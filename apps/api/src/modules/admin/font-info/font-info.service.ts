@@ -71,6 +71,14 @@ export class FontInfoService {
     return formatFontInfo(fontInfo);
   };
 
+  getMeta = async (companyUid: string): Promise<{ updatedAt: Date }> => {
+    const result = await prisma.fontInfo.aggregate({
+      where: { companyUid },
+      _max: { updatedAt: true },
+    });
+    return { updatedAt: result._max.updatedAt ?? new Date(0) };
+  };
+
   /**
    * Create a font-info record and persist the font file to storage.
    *
