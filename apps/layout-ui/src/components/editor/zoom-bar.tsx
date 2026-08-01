@@ -16,7 +16,7 @@ export const ZOOM_SLIDER_MIN = 10;
 /** 줌 슬라이더 최대값 (%). */
 export const ZOOM_SLIDER_MAX = 150;
 /** 줌 슬라이더 스텝 (%). */
-export const ZOOM_SLIDER_STEP = 1;
+export const ZOOM_SLIDER_STEP = 2;
 
 type ZoomBarProps = {
   /** 현재 줌 모드. */

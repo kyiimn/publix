@@ -52,6 +52,8 @@ export const EMPTY_BOX_ROLE_OPTIONS: ReadonlyArray<RoleOption> = [
   { value: 'group-image', label: '이미지 그룹' },
 ];
 
+export const NONE_ROLE_OPTION: RoleOption = { value: 'none', label: '선택 안함' };
+
 export const IMAGE_ROLE_OPTIONS: ReadonlyArray<RoleOption> = [
   { value: 'image', label: '이미지' },
 ];
@@ -64,9 +66,9 @@ export const PARAGRAPH_ROLE_OPTIONS: ReadonlyArray<RoleOption> = [
 ];
 
 export const ROLE_MENU_LABEL_BY_CONTENT_TYPE: Record<'box' | 'paragraph' | 'image', string> = {
-  box: '박스 역할',
-  paragraph: '단락 역할',
-  image: '이미지 역할',
+  box: '역할',
+  paragraph: '역할',
+  image: '역할',
 };
 
 /**
