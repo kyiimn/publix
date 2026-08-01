@@ -1,5 +1,6 @@
 import * as React from 'react';
-import { EditorSidebar, type LayoutEditorRole } from '@/components/editor/editor-sidebar';
+import { EditorSidebar } from '@/components/editor/editor-sidebar';
+import { type LayoutEditorRole } from '@/components/editor/box-role';
 import {
   SidebarResizer,
   SIDEBAR_TRANSITION_MS,

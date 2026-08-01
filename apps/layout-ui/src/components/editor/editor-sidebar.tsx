@@ -4,8 +4,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { ArticlePane, type ArticlePaneFilters } from '@/components/editor/article-pane';
 import { ImagePane, type ImagePaneFilters } from '@/components/editor/image-pane';
 import { AdPane, type AdPaneFilters } from '@/components/editor/ad-pane';
-
-export type LayoutEditorRole = 'layout' | 'template' | 'header' | 'ad' | 'viewer';
+import { type LayoutEditorRole } from '@/components/editor/box-role';
 
 type EditorSidebarProps = {
   className?: string;

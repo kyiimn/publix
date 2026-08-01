@@ -21,6 +21,7 @@ import { cmykToHex } from '@/lib/cmyk-to-rgb';
 import type { ColorInfoListResponse } from '@paper-gen/dto';
 import type { BoxRole, BoxBorderStyle, BoxPosition } from 'layout-element/react';
 import { Z_INDEX_MAX_LAYOUT } from 'layout-element';
+import { type LayoutEditorRole, getRoleOptions } from '@/components/editor/box-role';
 import {
   Layers,
   AlignVerticalJustifyCenter,
@@ -62,61 +63,6 @@ export type PartialBoxStyle = {
 };
 
 type ColorOption = { name: string; cyan: number; magenta: number; yellow: number; black: number };
-
-type LayoutEditorRole = 'layout' | 'template' | 'header' | 'ad' | 'viewer';
-
-/**
- * contentType과 editorRole에 따라 선택 가능한 BoxRole을 필터링한다.
- *
- * - `null` (빈 박스): group-article, group-image + (header: editorRole이 'header'일 때)
- * - `'image'`: image + (ad: editorRole이 'ad'일 때)
- * - `'paragraph'`: title, body, caption, byline
- *
- * @param contentType - 박스의 content 타입
- * @param editorRole - LayoutEditor의 역할
- * @returns 필터링된 BoxRole 옵션 배열
- */
-const getRoleOptions = (
-  contentType: 'image' | 'paragraph' | null | undefined,
-  editorRole: LayoutEditorRole | undefined,
-): ReadonlyArray<{ value: BoxRole; label: string }> => {
-  if (contentType === 'image') {
-    return editorRole === 'ad'
-      ? ROLE_OPTIONS_BY_CONTENT_TYPE.imageWithAd
-      : ROLE_OPTIONS_BY_CONTENT_TYPE.image;
-  }
-  if (contentType === 'paragraph') {
-    return ROLE_OPTIONS_BY_CONTENT_TYPE.paragraph;
-  }
-  return editorRole === 'header'
-    ? ROLE_OPTIONS_BY_CONTENT_TYPE.boxWithHeader
-    : ROLE_OPTIONS_BY_CONTENT_TYPE.box;
-};
-
-const ROLE_OPTIONS_BY_CONTENT_TYPE = {
-  image: [
-    { value: 'image', label: '이미지' },
-  ] as const satisfies ReadonlyArray<{ value: BoxRole; label: string }>,
-  imageWithAd: [
-    { value: 'image', label: '이미지' },
-    //    { value: 'ad', label: '광고' },
-  ] as const satisfies ReadonlyArray<{ value: BoxRole; label: string }>,
-  paragraph: [
-    { value: 'title', label: '제목' },
-    { value: 'body', label: '본문' },
-    { value: 'caption', label: '캡션' },
-    { value: 'byline', label: '바이라인' },
-  ] as const satisfies ReadonlyArray<{ value: BoxRole; label: string }>,
-  box: [
-    { value: 'group-article', label: '기사 그룹' },
-    { value: 'group-image', label: '이미지 그룹' },
-  ] as const satisfies ReadonlyArray<{ value: BoxRole; label: string }>,
-  boxWithHeader: [
-    { value: 'group-article', label: '기사 그룹' },
-    { value: 'group-image', label: '이미지 그룹' },
-    //.    { value: 'header', label: '면머리' },
-  ] as const satisfies ReadonlyArray<{ value: BoxRole; label: string }>,
-};
 
 const BOX_BORDER_STYLE_OPTIONS: ReadonlyArray<{ value: BoxBorderStyle; label: string }> = [
   { value: 'solid', label: '실선' },

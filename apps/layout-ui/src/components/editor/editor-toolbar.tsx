@@ -12,6 +12,7 @@ import { BoxStylePopover, type PartialBoxStyle } from '@/components/editor/box-s
 import { ImageStylePopover, type PartialImageStyle } from '@/components/editor/image-style-popover';
 import type { ColumnSetting } from '@/components/editor/column-setting';
 import type { TextStyle, ParagraphStyle } from 'layout-element/react';
+import { type LayoutEditorRole } from '@/components/editor/box-role';
 
 /**
  * 편집기 상단 툴바에서 관리하는 팝오버 활성 상태.
@@ -47,7 +48,7 @@ type EditorToolbarProps = {
   /** 선택된 박스의 content 타입. role 필터링에 사용. */
   boxContentType: 'image' | 'paragraph' | null | undefined;
   /** LayoutEditor의 역할. role/priority 조건부 표시에 사용. */
-  editorRole: 'layout' | 'template' | 'header' | 'ad' | 'viewer' | undefined;
+  editorRole: LayoutEditorRole | undefined;
   /** 단 설정 팝오버에 전달할 단 설정. */
   columnSetting: ColumnSetting | undefined;
   /** 단 설정 변경 콜백. */

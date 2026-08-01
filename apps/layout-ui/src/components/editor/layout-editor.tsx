@@ -37,6 +37,9 @@ import type { ZIndexOrder } from '@/components/editor/editor-toolbar';
 import { BoxStylePopover, type PartialBoxStyle } from '@/components/editor/box-style-popover';
 import { ImageStylePopover, type PartialImageStyle, type OverlapPadding, type ImageStyle } from '@/components/editor/image-style-popover';
 import { normalizeOverlapPadding } from '@/components/editor/image-style-popover';
+import { EditorContextMenu } from '@/components/editor/editor-context-menu';
+import { type LayoutEditorRole, PROTECTED_ROLES, EMPTY_BOX_ROLE_OPTIONS, IMAGE_ROLE_OPTIONS, PARAGRAPH_ROLE_OPTIONS, ROLE_MENU_LABEL_BY_CONTENT_TYPE, type RoleOption } from '@/components/editor/box-role';
+import type { ContextMenuItemDescriptor } from '@/components/editor/context-menu';
 import { Loader2 } from 'lucide-react';
 import { getAiStatus } from '@/lib/editor-ai';
 import { useAiFitLoop } from '@/hooks/use-ai-fit-loop';
@@ -46,11 +49,7 @@ const INITIAL_CONTAINER_SIZE = { width: 0, height: 0 };
 const PADDING = 32;
 const MM_TO_PX = 3.7795275591;
 
-const PROTECTED_ROLES: ReadonlySet<BoxRole> = new Set(['ad', 'header']);
-
 const logger = createLogger('LayoutEditor');
-
-type LayoutEditorRole = 'layout' | 'template' | 'header' | 'ad' | 'viewer';
 
 /**
  * ToolbarMode → EditManager 상태 매핑.
@@ -554,6 +553,11 @@ export function LayoutEditor({
 
   const [activePopover, setActivePopover] = React.useState<ActivePopover>(null);
 
+  const [roleMenuOpen, setRoleMenuOpen] = React.useState(false);
+  const [roleMenuAnchor, setRoleMenuAnchor] = React.useState<DOMRect | null>(null);
+  const roleMenuTargetRef = React.useRef<LayoutBoxElement | null>(null);
+  const [roleMenuContentType, setRoleMenuContentType] = React.useState<'box' | 'paragraph' | 'image'>('box');
+
   const [aiEnabled, setAiEnabled] = React.useState(false);
   const [aiFitMode, setAiFitMode] = React.useState<'auto' | 'manual' | undefined>(undefined);
 
@@ -752,6 +756,23 @@ export function LayoutEditor({
       queueMicrotask(() => {
         manager.selectLayout(element);
       });
+
+      // role이 layout/template인 경우 삽입 후 자동으로 역할 선택 컨텍스트 메뉴를 연다.
+      // - 빈 박스(draw-box): 박스 역할
+      // - paragraph(draw-title/draw-body): 제목/본문/바이라인/캡션
+      // - image(draw-image): 이미지 역할
+      if (role === 'layout' || role === 'template') {
+        const ct = element.contentType;
+        if (ct === 'image' || ct === 'paragraph' || ct === null) {
+          const rect = element.getBoundingClientRect();
+          if (rect.width > 0 && rect.height > 0) {
+            roleMenuTargetRef.current = element;
+            setRoleMenuAnchor(rect);
+            setRoleMenuContentType(ct === null ? 'box' : ct);
+            setRoleMenuOpen(true);
+          }
+        }
+      }
     };
     const handleInsertCancel = (): void => {
       setToolbarMode('select');
@@ -762,7 +783,7 @@ export function LayoutEditor({
       manager.removeEventListener('insert', handleInsert);
       manager.removeEventListener('insertCancel', handleInsertCancel);
     };
-  }, []);
+  }, [role]);
 
   /**
    * PlaceGun → 오버플로우 → AI 길이 맞춤 루프를 위임.
@@ -1271,6 +1292,43 @@ export function LayoutEditor({
     setSidebarOpen((prev) => !prev);
   }, []);
 
+  const applyInsertedBoxRole = React.useCallback((boxRole: BoxRole): void => {
+    const target = roleMenuTargetRef.current;
+    roleMenuTargetRef.current = null;
+    setRoleMenuOpen(false);
+    setRoleMenuAnchor(null);
+    if (!target) return;
+    target.role = boxRole;
+    syncDocumentDataFromElement();
+    recomputeSelectionBoxStyle([target]);
+  }, [syncDocumentDataFromElement, recomputeSelectionBoxStyle]);
+
+  const handleRoleMenuClose = React.useCallback((): void => {
+    roleMenuTargetRef.current = null;
+    setRoleMenuOpen(false);
+    setRoleMenuAnchor(null);
+  }, []);
+
+  const roleMenuItems = React.useMemo<ContextMenuItemDescriptor[]>(() => {
+    const options: ReadonlyArray<RoleOption> =
+      roleMenuContentType === 'image'
+        ? IMAGE_ROLE_OPTIONS
+        : roleMenuContentType === 'paragraph'
+          ? PARAGRAPH_ROLE_OPTIONS
+          : EMPTY_BOX_ROLE_OPTIONS;
+    const label = ROLE_MENU_LABEL_BY_CONTENT_TYPE[roleMenuContentType];
+    const currentRole = roleMenuTargetRef.current?.role ?? 'none';
+    return [
+      { type: 'label', label },
+      ...options.map((option: RoleOption): ContextMenuItemDescriptor => ({
+        type: 'radio',
+        label: option.label,
+        checked: option.value === currentRole,
+        onSelect: () => { applyInsertedBoxRole(option.value); },
+      })),
+    ];
+  }, [applyInsertedBoxRole, roleMenuContentType]);
+
   if (!resourcesReady) {
     return (
       <div className={cn('w-full h-full flex items-center justify-center rounded-lg border bg-background', className)}>
@@ -1400,6 +1458,13 @@ export function LayoutEditor({
           </AlertDialogContent>
         </AlertDialog>
       )}
+
+      <EditorContextMenu
+        open={roleMenuOpen}
+        anchorRect={roleMenuAnchor}
+        items={roleMenuItems}
+        onClose={handleRoleMenuClose}
+      />
     </div>
   );
 }
