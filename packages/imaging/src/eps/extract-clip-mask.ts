@@ -55,7 +55,7 @@ export const extractClipPathAsSvg = async (
   sourceFilePath: string,
 ): Promise<string | null> => {
   const tempFileName = `clipping_path_${Date.now()}_${Math.random().toString(36).substring(7)}.svg`;
-  const destSvgPath = path.join(getTempDir(), tempFileName);
+  const destSvgPath = path.join(await getTempDir(), tempFileName);
 
   try {
     await fs.access(sourceFilePath, fsConstants.F_OK);
@@ -147,7 +147,7 @@ export const extractMaskChannelAsSvg = async (
   sourceFilePath: string,
 ): Promise<string | null> => {
   const uniqueId = `${Date.now()}_${Math.random().toString(36).substring(7)}`;
-  const baseTempDir = getTempDir();
+  const baseTempDir = await getTempDir();
   const tempDir = path.join(baseTempDir, `channels_${uniqueId}`);
   const destSvgPath = path.join(baseTempDir, `mask_channel_${uniqueId}.svg`);
 
