@@ -70,7 +70,7 @@ type LayoutEditorRole = 'layout' | 'template' | 'header' | 'ad' | 'viewer';
  *
  * - `null` (빈 박스): group-article, group-image + (header: editorRole이 'header'일 때)
  * - `'image'`: image + (ad: editorRole이 'ad'일 때)
- * - `'paragraph'`: title, body, caption
+ * - `'paragraph'`: title, body, caption, byline
  *
  * @param contentType - 박스의 content 타입
  * @param editorRole - LayoutEditor의 역할
@@ -105,6 +105,7 @@ const ROLE_OPTIONS_BY_CONTENT_TYPE = {
     { value: 'title', label: '제목' },
     { value: 'body', label: '본문' },
     { value: 'caption', label: '캡션' },
+    { value: 'byline', label: '바이라인' },
   ] as const satisfies ReadonlyArray<{ value: BoxRole; label: string }>,
   box: [
     { value: 'group-article', label: '기사 그룹' },
