@@ -740,6 +740,7 @@ export function LayoutEditor({
   const handleCtrlWheel = React.useCallback((e: WheelEvent): void => {
     if (!e.ctrlKey && !e.metaKey) return;
     e.preventDefault();
+    e.stopPropagation();
     const delta = e.deltaY > 0 ? -ZOOM_SLIDER_STEP : ZOOM_SLIDER_STEP;
     setCustomZoom(Math.max(ZOOM_SLIDER_MIN, Math.min(ZOOM_SLIDER_MAX, displayZoomPercentRef.current + delta)));
     setZoomMode('custom');
