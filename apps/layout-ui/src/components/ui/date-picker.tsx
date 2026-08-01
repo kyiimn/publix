@@ -32,12 +32,20 @@ export function DatePicker({
   placeholder = "날짜를 선택하세요",
 }: DatePickerProps): React.ReactElement {
   const [open, setOpen] = React.useState(false);
+  const [displayMonth, setDisplayMonth] = React.useState<Date | undefined>(undefined);
 
   const parsedDate = React.useMemo(() => {
     if (!value || value.length !== 8) return undefined;
     const date = parse(value, "yyyyMMdd", new Date());
     return isNaN(date.getTime()) ? undefined : date;
   }, [value]);
+
+  // Sync display month when the externally selected date changes
+  React.useEffect(() => {
+    if (parsedDate) {
+      setDisplayMonth(parsedDate);
+    }
+  }, [parsedDate]);
 
   const displayText = React.useMemo(() => {
     if (!parsedDate) return placeholder;
@@ -75,7 +83,8 @@ export function DatePicker({
         <Calendar
           mode="single"
           selected={parsedDate}
-          month={parsedDate}
+          month={displayMonth}
+          onMonthChange={setDisplayMonth}
           onSelect={handleSelect}
           locale={ko}
           captionLayout="label"
