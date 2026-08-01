@@ -13,6 +13,8 @@ import { buildRoleMenuItems, getBaseRoleOptions } from '@/hooks/build-role-menu-
 import { resolveParagraphFromLayout } from '@/components/editor/column-setting';
 import { fetchApi } from '@/lib/api';
 import type { PagePatternResponse } from '@paper-gen/dto';
+import { stripIdsDeep, normalizePatternBoxData } from '@/lib/pattern-data';
+import { BOX_POSITION_OPTIONS } from '@/components/editor/box-position';
 
 type EditorContextMenuTarget = LayoutBoxElement | null;
 
@@ -174,7 +176,7 @@ export const useEditorContextMenu = ({
     if (!target) return;
     patternTargetRef.current = target;
     const boxData = target.data;
-    const normalizedBoxData: BoxData = { ...boxData, left: 0, top: 0 };
+    const normalizedBoxData = normalizePatternBoxData(boxData);
     setPatternDialog({
       open: true,
       type: 'element',
@@ -219,7 +221,8 @@ export const useEditorContextMenu = ({
   const submitElementPattern = React.useCallback(async (title: string, description: string): Promise<void> => {
     const target = patternTargetRef.current;
     if (!target || !mediaUid) return;
-    const documentData = target.data;
+    const position = target.position;
+    const documentData = normalizePatternBoxData(target.data);
     await fetchApi<PagePatternResponse>('/editor/page-pattern', {
       method: 'POST',
       body: JSON.stringify({
@@ -227,6 +230,7 @@ export const useEditorContextMenu = ({
         type: 'ELEMENT',
         title,
         ...(description ? { description } : {}),
+        position,
         documentData,
       }),
     });
@@ -274,8 +278,12 @@ export const useEditorContextMenu = ({
       menuItems.push(
         { type: 'separator' },
         { type: 'label', label: '위치모드' },
-        { type: 'radio', label: '정적 (컬럼기반)', checked: currentPosition === 'static', onSelect: () => { applyPosition('static'); } },
-        { type: 'radio', label: '절대 (㎜좌표)', checked: currentPosition === 'absolute', onSelect: () => { applyPosition('absolute'); } },
+        ...BOX_POSITION_OPTIONS.map((option) => ({
+          type: 'radio' as const,
+          label: option.label,
+          checked: currentPosition === option.value,
+          onSelect: () => { applyPosition(option.value); },
+        })),
         { type: 'separator' },
         { type: 'item', label: '삭제', destructive: true, onSelect: handleDelete },
       );

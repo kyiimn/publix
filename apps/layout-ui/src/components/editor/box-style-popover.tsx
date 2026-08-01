@@ -20,6 +20,7 @@ import { fetchApi } from '@/lib/api';
 import { cmykToHex } from '@/lib/cmyk-to-rgb';
 import type { ColorInfoListResponse } from '@paper-gen/dto';
 import type { BoxRole, BoxBorderStyle, BoxPosition } from 'layout-element/react';
+import { BOX_POSITION_OPTIONS } from '@/components/editor/box-position';
 import { Z_INDEX_MAX_LAYOUT } from 'layout-element';
 import { type LayoutEditorRole, getRoleOptions } from '@/components/editor/box-role';
 import {
@@ -68,11 +69,6 @@ const BOX_BORDER_STYLE_OPTIONS: ReadonlyArray<{ value: BoxBorderStyle; label: st
   { value: 'solid', label: '실선' },
   { value: 'dotted', label: '점선' },
   { value: 'dashed', label: '파선' },
-];
-
-const BOX_POSITION_OPTIONS: ReadonlyArray<{ value: BoxPosition; label: string }> = [
-  { value: 'static', label: '정적 (컬럼 기반)' },
-  { value: 'absolute', label: '절대 (mm 좌표)' },
 ];
 
 /**

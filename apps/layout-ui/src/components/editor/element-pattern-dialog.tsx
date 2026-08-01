@@ -11,13 +11,9 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Button } from '@/components/ui/button';
 import type { BoxData, BoxPosition, DocumentData } from 'layout-element/react';
-import { LayoutEditor } from '@/components/editor/layout-editor';
+import { PatternPreview } from '@/components/editor/pattern-preview';
+import { BOX_POSITION_LABELS as POSITION_LABELS } from '@/components/editor/box-position';
 import { Textarea } from '../ui/textarea';
-
-const POSITION_LABELS: Record<BoxPosition, string> = {
-  static: '정적 (컬럼 기반)',
-  absolute: '절대 (mm 좌표)',
-};
 
 const EMPTY_FORM = { title: '', description: '' };
 
@@ -51,11 +47,6 @@ export function ElementPatternDialog({
       setSubmitting(false);
     }
   }, [open]);
-
-  const previewDocumentData = React.useMemo<DocumentData | null>(() => {
-    if (!documentData || !boxData) return null;
-    return { ...documentData, children: [boxData] };
-  }, [documentData, boxData]);
 
   const handleSubmit = React.useCallback(async (): Promise<void> => {
     if (!form.title.trim()) {
@@ -122,11 +113,12 @@ export function ElementPatternDialog({
             )}
           </div>
           <div className="flex flex-1 min-w-0 items-center justify-center overflow-hidden rounded-md border bg-muted/20">
-            {previewDocumentData ? (
-              <LayoutEditor
-                initialDocumentData={previewDocumentData}
-                role="viewer"
+            {boxData && documentData ? (
+              <PatternPreview
+                boxData={boxData}
+                documentData={documentData}
                 className="w-125 h-130"
+                initialZoomMode="custom"
               />
             ) : (
               <div className="text-sm text-muted-foreground">미리보기 없음</div>
