@@ -40,7 +40,6 @@ export type AppShellProps = {
   /** Render a separator between nav groups. Defaults to true. */
   separateGroups?: boolean;
   mediaSelector?: ReactNode;
-  pubDateSelector?: ReactNode;
   linkProps?: (to: string) => { to: string; search?: Record<string, unknown> };
 };
 
@@ -50,7 +49,6 @@ export const AppShell = ({
   groups,
   separateGroups = true,
   mediaSelector,
-  pubDateSelector,
   linkProps: linkPropsProp,
 }: AppShellProps): React.ReactElement => {
   const { state } = useSidebar();
@@ -83,7 +81,6 @@ export const AppShell = ({
         <Separator />
         <SidebarContent className="group-data-[collapsible=icon]:overflow-visible">
           {mediaSelector}
-          {pubDateSelector}
           <Separator />
           {groups.map((group, gi) => (
             <Fragment key={group.label ?? `group-${gi}`}>

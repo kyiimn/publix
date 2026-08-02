@@ -1,10 +1,10 @@
 import { Request, Response, NextFunction } from "express";
 import { requireUser } from "@/lib/request-guards";
 import { printControlListQuerySchema, assignOutputSchema, printControlPreviewQuerySchema, unpressPageSchema, unpressAdSchema } from "@paper-gen/dto";
-import { PrintControlService } from "./print-control.service";
+import { SenderService } from "./sender.service";
 
-export class PrintControlController {
-  constructor(private readonly _service: PrintControlService) {}
+export class SenderController {
+  constructor(private readonly _service: SenderService) {}
 
   getList = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     try {

@@ -1,23 +1,15 @@
 import { prisma } from "@paper-gen/db";
-import { createLogger } from "@paper-gen/core";
 import { HttpError } from "@/lib/http-error";
 import { throwPrismaAsHttpError } from "@/lib/db-error";
 import { InitialLayoutBuilder } from "@/modules/editor/page-layout/initial-layout-builder";
-import { resolvePrintTarget } from "./print-control-helpers";
-import { buildStorageDir } from "@paper-gen/storage";
-import { storage } from "@/lib/storage";
-import { join } from "node:path";
-import type { PrintControlListQuery, PrintControlRow, PrintControlListResponse, AssignOutputRequest, PrintControlPreviewQuery, UnpressPageRequest, UnpressAdRequest } from "@paper-gen/dto";
+import type { PrintControlListQuery, PrintControlRow, PrintControlListResponse, PrintControlPreviewQuery, PrintStatusValue } from "@paper-gen/dto";
 import type { PageStatusValue } from "@paper-gen/dto";
 
-const logger = createLogger("PrintControlService");
-
-export class PrintControlService {
+export class MonitorService {
   getList = async (companyUid: string, query: PrintControlListQuery): Promise<PrintControlListResponse> => {
     const { mediaUid, pubDate, editionUid } = query;
 
     try {
-      // Step 1: Find Publish by mediaUid + pubDate, scoped to companyUid
       const publish = await prisma.publish.findFirst({
         where: { mediaUid, pubDate, media: { companyUid } },
         select: { uid: true, mediaUid: true },
@@ -26,7 +18,6 @@ export class PrintControlService {
         throw new HttpError(404, "해당 매체·게재일의 출판 정보가 없습니다. 일일 계획을 먼저 생성해주세요.", "PUBLISH_NOT_FOUND");
       }
 
-      // Step 2: Validate editionUid belongs to mediaUid
       const editionInfo = await prisma.editionInfo.findUnique({
         where: { uid: editionUid },
         select: { id: true, mediaUid: true },
@@ -36,7 +27,6 @@ export class PrintControlService {
       }
       const inputEditionId = editionInfo.id;
 
-      // Step 3: Find all PagePlans for this publish, select needed fields
       const pagePlans = await prisma.pagePlan.findMany({
         where: { publishUid: publish.uid },
         select: {
@@ -58,7 +48,6 @@ export class PrintControlService {
         },
       });
 
-      // Build temp list from page plans
       type TempItem = {
         pagePlanUid: string;
         publishUid: string;
@@ -105,10 +94,8 @@ export class PrintControlService {
         editionUid: query.editionUid,
       }));
 
-      // Step 4: For items with adInfoUid, batch-query PageLayoutAd to get adRegionUid per planUid
       const planUidsWithAdInfo = pagePlans.filter((p) => p.adInfoUid !== null).map((p) => p.uid);
 
-      // Map: planUid -> { adRegionUid, adRegionName }[]
       const adRegionMap = new Map<string, { adRegionUid: string; adRegionName: string }[]>();
 
       if (planUidsWithAdInfo.length > 0) {
@@ -117,10 +104,8 @@ export class PrintControlService {
           select: { planUid: true, adRegionUid: true, adRegion: { select: { name: true } } },
         });
 
-        // Group by planUid, deduplicate adRegionUids
         for (const ad of layoutAds) {
           const regions = adRegionMap.get(ad.planUid) ?? [];
-          // Deduplicate by adRegionUid
           if (!regions.some((r) => r.adRegionUid === ad.adRegionUid)) {
             regions.push({ adRegionUid: ad.adRegionUid, adRegionName: ad.adRegion.name });
           }
@@ -128,7 +113,6 @@ export class PrintControlService {
         }
       }
 
-      // Expand temp items: replace items with adInfoUid by one per adRegionUid
       const expandedItems: TempItem[] = [];
       for (const item of tempItems) {
         if (item.adInfoUid !== null) {
@@ -138,14 +122,13 @@ export class PrintControlService {
               expandedItems.push({ ...item, adRegionUid: region.adRegionUid, adRegionName: region.adRegionName });
             }
           } else {
-            expandedItems.push(item); // Keep single item with null adRegionUid
+            expandedItems.push(item);
           }
         } else {
           expandedItems.push(item);
         }
       }
 
-      // Step 5: Batch-query all PageLayouts for the expanded items' planUids
       const allPlanUids = expandedItems.map((i) => i.pagePlanUid);
       const uniquePlanUids = [...new Set(allPlanUids)];
 
@@ -159,10 +142,10 @@ export class PrintControlService {
           status: true,
           pressedCount: true,
           pressedAt: true,
+          createdAt: true,
         },
       });
 
-      // Group by planUid
       const layoutByPlanUid = new Map<string, typeof pageLayouts>();
       for (const layout of pageLayouts) {
         const arr = layoutByPlanUid.get(layout.planUid) ?? [];
@@ -170,7 +153,6 @@ export class PrintControlService {
         layoutByPlanUid.set(layout.planUid, arr);
       }
 
-      // Step 6: For items with adRegionUid set, batch-query PageLayoutAds
       const planUidsWithAdRegion = expandedItems.filter((i) => i.adRegionUid !== null).map((i) => i.pagePlanUid);
       const adRegionUids = expandedItems.filter((i) => i.adRegionUid !== null).map((i) => i.adRegionUid!);
       const uniqueAdRegionUids = [...new Set(adRegionUids)];
@@ -184,6 +166,7 @@ export class PrintControlService {
         status: string;
         pressedCount: number;
         pressedAt: Date | null;
+        createdAt: Date;
       };
 
       const layoutAdByPlanAndRegion = new Map<string, LayoutAdRow[]>();
@@ -203,10 +186,10 @@ export class PrintControlService {
             status: true,
             pressedCount: true,
             pressedAt: true,
+            createdAt: true,
           },
         });
 
-        // Group by planUid + adRegionUid
         for (const ad of layoutAds) {
           const key = `${ad.planUid}_${ad.adRegionUid}`;
           const arr = layoutAdByPlanAndRegion.get(key) ?? [];
@@ -215,30 +198,25 @@ export class PrintControlService {
         }
       }
 
-      // Step 7 & 8: Determine print targets and build PrintControlRow items
       const items: PrintControlRow[] = [];
 
       for (const item of expandedItems) {
-        // Find matched PageLayout for this item
         const layoutsForPlan = layoutByPlanUid.get(item.pagePlanUid) ?? [];
-        // Filter to edition.id <= inputEditionId, pick highest
         const matchedLayout = layoutsForPlan
           .filter((l) => l.edition.id <= inputEditionId)
           .sort((a, b) => b.edition.id - a.edition.id)[0] ?? undefined;
 
         if (item.adRegionUid !== null) {
-          // Item with ad region
           const key = `${item.pagePlanUid}_${item.adRegionUid}`;
           const adsForRegion = layoutAdByPlanAndRegion.get(key) ?? [];
           const matchedAd = adsForRegion
             .filter((a) => a.edition.id <= inputEditionId)
             .sort((a, b) => b.edition.id - a.edition.id)[0] ?? undefined;
 
-          // Target if matchedAd editionUid === input editionUid OR matchedLayout editionUid === input editionUid
           const adMatch = matchedAd && matchedAd.editionUid === editionUid;
           const pageMatch = matchedLayout && matchedLayout.editionUid === editionUid;
 
-          if (!adMatch && !pageMatch) continue; // Skip — not a target
+          if (!adMatch && !pageMatch) continue;
 
           items.push({
             uid: (matchedLayout ?? matchedAd!)?.uid ?? "",
@@ -267,11 +245,13 @@ export class PrintControlService {
             pageStatus: (matchedLayout?.status as PageStatusValue) ?? null,
             pagePressedCount: matchedLayout?.pressedCount ?? null,
             pagePressedAt: (matchedLayout?.status === "PRESS" && matchedLayout?.pressedAt) ? matchedLayout.pressedAt.toISOString() : null,
+            pageCreatedAt: matchedLayout?.createdAt.toISOString() ?? null,
             pageLayoutAdUid: matchedAd?.uid ?? null,
             adEditionUid: matchedAd?.editionUid ?? null,
             adStatus: (matchedAd?.status as PageStatusValue) ?? null,
             adPressedCount: matchedAd?.pressedCount ?? null,
             adPressedAt: (matchedAd?.status === "PRESS" && matchedAd?.pressedAt) ? matchedAd.pressedAt.toISOString() : null,
+            adCreatedAt: matchedAd?.createdAt.toISOString() ?? null,
             adAt: null,
             pdfAt: null,
             psAt: null,
@@ -280,11 +260,11 @@ export class PrintControlService {
             outputInfoUid: null,
             outputInfoName: null,
             printControlVersion: null,
+            printStatus: null,
             highlight: false,
           });
         } else {
-          // Item without ad region
-          if (!matchedLayout || matchedLayout.editionUid !== editionUid) continue; // Skip — not a target
+          if (!matchedLayout || matchedLayout.editionUid !== editionUid) continue;
 
           items.push({
             uid: matchedLayout.uid,
@@ -313,11 +293,13 @@ export class PrintControlService {
             pageStatus: matchedLayout.status as PageStatusValue,
             pagePressedCount: matchedLayout.pressedCount,
             pagePressedAt: (matchedLayout.status === "PRESS" && matchedLayout.pressedAt) ? matchedLayout.pressedAt.toISOString() : null,
+            pageCreatedAt: matchedLayout.createdAt.toISOString(),
             pageLayoutAdUid: null,
             adEditionUid: null,
             adStatus: null,
             adPressedCount: null,
             adPressedAt: null,
+            adCreatedAt: null,
             adAt: null,
             pdfAt: null,
             psAt: null,
@@ -326,26 +308,25 @@ export class PrintControlService {
             outputInfoUid: null,
             outputInfoName: null,
             printControlVersion: null,
+            printStatus: null,
             highlight: false,
           });
         }
       }
 
-      // Sort by page asc, then regionName asc
       items.sort((a, b) => a.page - b.page || a.regionName.localeCompare(b.regionName));
 
-      // Step 9: Batch-query PrintControl rows for outputUid + version + pressedAt + pdfAt + psAt, then OutputInfo for names
       const printControls = await prisma.printControl.findMany({
         where: { publishUid: publish.uid, editionUid },
-        select: { planUid: true, adRegionUid: true, outputUid: true, version: true, pressedAt: true, pdfAt: true, psAt: true },
+        select: { planUid: true, adRegionUid: true, outputUid: true, version: true, status: true, pdfAt: true, psAt: true },
       });
 
-      type PrintControlInfo = { outputUid: string | null; version: number; pressedAt: Date; pdfAt: Date | null; psAt: Date | null };
+      type PrintControlInfo = { outputUid: string | null; version: number; status: PrintStatusValue; pdfAt: Date | null; psAt: Date | null };
       const outputUidSet = new Set<string>();
       const pcMap = new Map<string, PrintControlInfo>();
       for (const pc of printControls) {
         const key = pc.adRegionUid ? `${pc.planUid}_${pc.adRegionUid}` : pc.planUid;
-        pcMap.set(key, { outputUid: pc.outputUid, version: pc.version, pressedAt: pc.pressedAt, pdfAt: pc.pdfAt, psAt: pc.psAt });
+        pcMap.set(key, { outputUid: pc.outputUid, version: pc.version, status: pc.status as PrintStatusValue, pdfAt: pc.pdfAt, psAt: pc.psAt });
         if (pc.outputUid) outputUidSet.add(pc.outputUid);
       }
 
@@ -363,19 +344,9 @@ export class PrintControlService {
         item.outputInfoUid = pcInfo?.outputUid ?? null;
         item.outputInfoName = pcInfo?.outputUid ? (outputNameMap.get(pcInfo.outputUid) ?? null) : null;
         item.printControlVersion = pcInfo?.version ?? null;
+        item.printStatus = pcInfo?.status ?? null;
         item.pdfAt = pcInfo?.pdfAt ? pcInfo.pdfAt.toISOString() : null;
         item.psAt = pcInfo?.psAt ? pcInfo.psAt.toISOString() : null;
-
-        if (!item.printable) {
-          item.highlight = false;
-        } else if (!pcInfo) {
-          item.highlight = true;
-        } else {
-          const pagePressedMs = item.pagePressedAt ? new Date(item.pagePressedAt).getTime() : 0;
-          const adPressedMs = item.adPressedAt ? new Date(item.adPressedAt).getTime() : 0;
-          const latestPressedMs = Math.max(pagePressedMs, adPressedMs);
-          item.highlight = pcInfo.pressedAt.getTime() <= latestPressedMs;
-        }
       }
 
       return { items };
@@ -384,150 +355,53 @@ export class PrintControlService {
     }
   };
 
-  assignOutput = async (companyUid: string, dto: AssignOutputRequest): Promise<{ ok: boolean }> => {
-    const { publishUid, planUid, editionUid, adRegionUid, outputInfoUid } = dto;
-
-    if (outputInfoUid !== null) {
-      const outputInfo = await prisma.outputInfo.findUnique({ where: { uid: outputInfoUid }, select: { companyUid: true } });
-      if (!outputInfo || outputInfo.companyUid !== companyUid) {
-        throw new HttpError(404, "출력 대상을 찾을 수 없습니다.", "NOT_FOUND");
-      }
-    }
-
-    const target = await resolvePrintTarget(publishUid, planUid, editionUid, adRegionUid ?? null, companyUid);
-    if (!target.printable) {
-      throw new HttpError(409, "출력 가능한 상태가 아닙니다.", "NOT_PRINTABLE");
-    }
+  getPreview = async (companyUid: string, query: PrintControlPreviewQuery): Promise<Record<string, unknown>> => {
+    const { publishUid, planUid, editionUid, adRegionUid } = query;
 
     const plan = await prisma.pagePlan.findUnique({
       where: { uid: planUid },
-      select: { publish: { select: { pubDate: true } } },
+      select: {
+        adInfoUid: true,
+        publish: { select: { uid: true, media: { select: { companyUid: true } } } },
+      },
     });
-    if (!plan) {
+    if (!plan || plan.publish.uid !== publishUid || plan.publish.media.companyUid !== companyUid) {
       throw new HttpError(404, "지면 계획을 찾을 수 없습니다.", "NOT_FOUND");
     }
 
-    const existing = await prisma.printControl.findFirst({
-      where: { publishUid, planUid, editionUid, adRegionUid: adRegionUid ?? null },
+    const editionInfo = await prisma.editionInfo.findUnique({
+      where: { uid: editionUid },
+      select: { id: true },
     });
-
-    let printControlUid: string;
-    let printControlVersion: number;
-    const now = new Date();
-
-    if (existing) {
-      printControlVersion = existing.version + 1;
-      await prisma.printControl.update({
-        where: { uid: existing.uid },
-        data: {
-          outputUid: outputInfoUid,
-          version: printControlVersion,
-          status: "INIT",
-          pressedAt: now,
-          pdfAt: null,
-          psAt: null,
-        },
-      });
-      printControlUid = existing.uid;
-    } else {
-      printControlVersion = 1;
-      const created = await prisma.printControl.create({
-        data: {
-          publishUid,
-          planUid,
-          editionUid,
-          adRegionUid: adRegionUid ?? null,
-          outputUid: outputInfoUid,
-          version: printControlVersion,
-          status: "INIT",
-          pressedAt: now,
-        },
-      });
-      printControlUid = created.uid;
+    if (!editionInfo) {
+      throw new HttpError(404, "판을 찾을 수 없습니다.", "NOT_FOUND");
     }
+    const inputEditionId = editionInfo.id;
 
-    const builder = new InitialLayoutBuilder(companyUid);
-    const documentData = await builder.buildPreview(target.pageLayoutUid, target.pageLayoutAdUid);
-    const dir = buildStorageDir("print-control", companyUid, { pubDate: plan.publish.pubDate });
-    const fileName = `${printControlUid}.${printControlVersion}.json`;
-    await storage.writeRaw(join(dir, fileName), Buffer.from(JSON.stringify(documentData), "utf-8"));
-    logger.log("PrintControl layout saved", { uid: printControlUid, version: printControlVersion, path: fileName });
-
-    return { ok: true };
-  };
-
-  getPreview = async (companyUid: string, query: PrintControlPreviewQuery): Promise<Record<string, unknown>> => {
-    const { publishUid, planUid, editionUid, adRegionUid } = query;
-    const target = await resolvePrintTarget(publishUid, planUid, editionUid, adRegionUid ?? null, companyUid);
-    const builder = new InitialLayoutBuilder(companyUid);
-    return builder.buildPreview(target.pageLayoutUid, target.pageLayoutAdUid, target.pagePressed, target.adPressed);
-  };
-
-  unpressPage = async (companyUid: string, dto: UnpressPageRequest): Promise<{ ok: true }> => {
-    const { pageLayoutUid } = dto;
-
-    const entity = await prisma.pageLayout.findUnique({
-      where: { uid: pageLayoutUid },
-      select: {
-        uid: true,
-        status: true,
-        isLock: true,
-        plan: { select: { publish: { select: { media: { select: { companyUid: true } } } } } },
-      },
+    const pageLayouts = await prisma.pageLayout.findMany({
+      where: { planUid },
+      select: { uid: true, editionUid: true, edition: { select: { id: true } } },
     });
-
-    if (!entity || entity.plan.publish.media.companyUid !== companyUid) {
+    const matchedLayout = pageLayouts
+      .filter((l) => l.edition.id <= inputEditionId)
+      .sort((a, b) => b.edition.id - a.edition.id)[0];
+    if (!matchedLayout) {
       throw new HttpError(404, "지면 레이아웃을 찾을 수 없습니다.", "NOT_FOUND");
     }
 
-    if (entity.status !== "PRESS") {
-      throw new HttpError(409, "강판 상태가 아닙니다.", "NOT_PRESSED");
+    let matchedAdUid: string | null = null;
+    if (plan.adInfoUid && adRegionUid) {
+      const layoutAds = await prisma.pageLayoutAd.findMany({
+        where: { planUid, adRegionUid },
+        select: { uid: true, editionUid: true, edition: { select: { id: true } } },
+      });
+      const matchedAd = layoutAds
+        .filter((a) => a.edition.id <= inputEditionId)
+        .sort((a, b) => b.edition.id - a.edition.id)[0];
+      matchedAdUid = matchedAd?.uid ?? null;
     }
 
-    if (entity.isLock) {
-      throw new HttpError(409, "편집 중인 항목은 강판해제할 수 없습니다.", "LOCKED");
-    }
-
-    await prisma.pageLayout.update({
-      where: { uid: pageLayoutUid },
-      data: { status: "EDIT" },
-    });
-
-    logger.log("PageLayout unpressed", { uid: pageLayoutUid });
-    return { ok: true };
-  };
-
-  unpressAd = async (companyUid: string, dto: UnpressAdRequest): Promise<{ ok: true }> => {
-    const { pageLayoutAdUid } = dto;
-
-    const entity = await prisma.pageLayoutAd.findUnique({
-      where: { uid: pageLayoutAdUid },
-      select: {
-        uid: true,
-        status: true,
-        isLock: true,
-        plan: { select: { publish: { select: { media: { select: { companyUid: true } } } } } },
-      },
-    });
-
-    if (!entity || entity.plan.publish.media.companyUid !== companyUid) {
-      throw new HttpError(404, "광고 레이아웃을 찾을 수 없습니다.", "NOT_FOUND");
-    }
-
-    if (entity.status !== "PRESS") {
-      throw new HttpError(409, "강판 상태가 아닙니다.", "NOT_PRESSED");
-    }
-
-    if (entity.isLock) {
-      throw new HttpError(409, "편집 중인 항목은 강판해제할 수 없습니다.", "LOCKED");
-    }
-
-    await prisma.pageLayoutAd.update({
-      where: { uid: pageLayoutAdUid },
-      data: { status: "EDIT" },
-    });
-
-    logger.log("PageLayoutAd unpressed", { uid: pageLayoutAdUid });
-    return { ok: true };
+    const builder = new InitialLayoutBuilder(companyUid);
+    return builder.buildPreview(matchedLayout.uid, matchedAdUid, true, true);
   };
 }

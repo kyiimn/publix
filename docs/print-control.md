@@ -51,7 +51,7 @@ model PrintControl {
 
 ## API 엔드포인트
 
-### `GET /print-control/page-layout`
+### `GET /print-control/sender/page-layout`
 
 공정관리 목록을 조회한다.
 
@@ -72,7 +72,7 @@ model PrintControl {
 | 7-8 | 각 항목에 대해 `edition.id <= inputEditionId`를 만족하는 가장 높은 edition의 PageLayout/PageLayoutAd를 매칭. `matchedLayout.editionUid === editionUid` 또는 `matchedAd.editionUid === editionUid`인 경우에만 target으로 포함 |
 | 9 | `PrintControl` 테이블에서 `outputUid`, `version`, `pressedAt`, `pdfAt`, `psAt`를 배치 조회하여 각 항목에 머지 |
 
-### `GET /print-control/preview`
+### `GET /print-control/sender/preview`
 
 미리보기용 DocumentData(JSON)를 서버에서 실시간 생성하여 반환한다.
 
@@ -93,7 +93,7 @@ model PrintControl {
 | X | O | 광고 지면 JSON 그대로 |
 | X | X | `NOT_PRINTABLE` 에러 ("강판된 항목이 없습니다.") |
 
-### `POST /print-control/assign-output`
+### `POST /print-control/sender/assign-output`
 
 출력대상을 지정(또는 해제)한다. PrintControl 레코드를 upsert하고, 결합된 지면 데이터를 storage에 저장한다.
 

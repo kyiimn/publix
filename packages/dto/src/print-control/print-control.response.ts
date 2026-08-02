@@ -1,5 +1,17 @@
 import type { PageStatusValue } from "../page-layout/page-layout.schema.js";
 
+export const PRINT_STATUS_VALUES = [
+  "INIT",
+  "PRESS_PDF_GEN",
+  "PDF",
+  "PDF_GEN",
+  "TIFF",
+  "TIFF_GEN",
+  "COMPLETE",
+  "ERROR",
+] as const;
+export type PrintStatusValue = (typeof PRINT_STATUS_VALUES)[number];
+
 export type PrintControlRow = {
   uid: string; // pageLayoutUid (used as row identifier)
   pagePlanUid: string;
@@ -27,11 +39,13 @@ export type PrintControlRow = {
   pageStatus: PageStatusValue | null;
   pagePressedCount: number | null;
   pagePressedAt: string | null; // ISO 8601 or null
+  pageCreatedAt: string | null; // ISO 8601 or null
   pageLayoutAdUid: string | null;
   adEditionUid: string | null;
   adStatus: PageStatusValue | null;
   adPressedCount: number | null;
   adPressedAt: string | null; // ISO 8601 or null
+  adCreatedAt: string | null; // ISO 8601 or null
   adAt: string | null; // placeholder — always null in this iteration
   pdfAt: string | null; // placeholder — always null in this iteration
   psAt: string | null; // placeholder — always null in this iteration
@@ -40,6 +54,7 @@ export type PrintControlRow = {
   outputInfoUid: string | null; // assigned output target uid
   outputInfoName: string | null; // assigned output target name
   printControlVersion: number | null; // PrintControl version (null if no PrintControl row)
+  printStatus: PrintStatusValue | null; // PrintControl status (null if no PrintControl row)
   highlight: boolean; // true when output is up-to-date (PrintControl.updatedAt >= page/ad pressedAt)
 };
 

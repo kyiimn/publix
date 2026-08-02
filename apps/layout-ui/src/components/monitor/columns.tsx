@@ -88,6 +88,7 @@ export const columns: ColumnDef<PrintControlRow, unknown>[] = [
     header: ({ column }) => <DataTableColumnHeader column={column} title="강판시간" />,
     enableSorting: false,
     cell: ({ row }) => formatDateTime(row.original.pagePressedAt),
+    meta: { className: 'w-32' },
   },
   {
     accessorKey: 'adPressedCount',
@@ -104,30 +105,20 @@ export const columns: ColumnDef<PrintControlRow, unknown>[] = [
     header: ({ column }) => <DataTableColumnHeader column={column} title="광고시간" />,
     enableSorting: false,
     cell: ({ row }) => formatDateTime(row.original.adPressedAt),
+    meta: { className: 'w-32' },
   },
   {
     accessorKey: 'pdfAt',
     header: ({ column }) => <DataTableColumnHeader column={column} title="PDF시간" />,
     enableSorting: false,
     cell: ({ row }) => formatDateTime(row.original.pdfAt),
+    meta: { className: 'w-32' },
   },
   {
     accessorKey: 'psAt',
     header: ({ column }) => <DataTableColumnHeader column={column} title="PS시간" />,
     enableSorting: false,
     cell: ({ row }) => formatDateTime(row.original.psAt),
-  },
-  {
-    accessorKey: 'printControlVersion',
-    header: ({ column }) => <DataTableColumnHeader column={column} title="출력" />,
-    enableSorting: false,
-    cell: ({ row }) => row.original.printControlVersion === null ? '-' : String(row.original.printControlVersion),
-    meta: { className: 'w-14 text-center' },
-  },
-  {
-    accessorKey: 'outputInfoName',
-    header: ({ column }) => <DataTableColumnHeader column={column} title="출력대상" />,
-    enableSorting: false,
-    cell: ({ row }) => row.original.outputInfoName ?? '-',
+    meta: { className: 'w-32' },
   },
 ];

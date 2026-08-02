@@ -88,7 +88,7 @@ export function OutputSelectDialog({
     setError(null);
     void (async () => {
       try {
-        await fetchApi('/print-control/assign-output', {
+        await fetchApi('/print-control/sender/assign-output', {
           method: 'POST',
           body: JSON.stringify({
             publishUid: row.publishUid,

@@ -671,13 +671,13 @@ Base path: `/print-control`
 
 Middleware (router level): `authenticate` → `requirePrintControl` → `requireCompanyScope`
 
-| Method | Path                         | Controller                          | Validation                              | Response               |
-|--------|------------------------------|-------------------------------------|-----------------------------------------|------------------------|
-| GET    | `/print-control/page-layout`   | `PrintControlController.getList`      | query: `printControlListQuerySchema`     | `200 { ok, data: { items } }` |
-| GET    | `/print-control/preview`       | `PrintControlController.getPreview`   | query: `printControlPreviewQuerySchema`  | `200 { ok, data }`       |
-| POST   | `/print-control/assign-output` | `PrintControlController.assignOutput` | body: `assignOutputSchema`               | `200 { ok, data }`       |
-| POST   | `/print-control/unpress-page`  | `PrintControlController.unpressPage`  | body: `unpressPageSchema`                | `200 { ok, data }`       |
-| POST   | `/print-control/unpress-ad`    | `PrintControlController.unpressAd`    | body: `unpressAdSchema`                  | `200 { ok, data }`       |
+| Method | Path                                 | Controller                          | Validation                              | Response               |
+|--------|--------------------------------------|-------------------------------------|-----------------------------------------|------------------------|
+| GET    | `/print-control/sender/page-layout`   | `PrintControlController.getList`      | query: `printControlListQuerySchema`     | `200 { ok, data: { items } }` |
+| GET    | `/print-control/sender/preview`       | `PrintControlController.getPreview`   | query: `printControlPreviewQuerySchema`  | `200 { ok, data }`       |
+| POST   | `/print-control/sender/assign-output` | `PrintControlController.assignOutput` | body: `assignOutputSchema`               | `200 { ok, data }`       |
+| POST   | `/print-control/sender/unpress-page`  | `PrintControlController.unpressPage`  | body: `unpressPageSchema`                | `200 { ok, data }`       |
+| POST   | `/print-control/sender/unpress-ad`    | `PrintControlController.unpressAd`    | body: `unpressAdSchema`                  | `200 { ok, data }`       |
 
 ---
 

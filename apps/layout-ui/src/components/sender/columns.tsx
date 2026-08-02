@@ -1,0 +1,137 @@
+import type { ColumnDef } from '@tanstack/react-table';
+import { DataTableColumnHeader } from '@/components/data-table/data-table-column-header';
+import type { PrintControlRow } from '@paper-gen/dto';
+
+const COLOR_TYPE_LABELS: Record<string, string> = {
+  CMYK: '컬러',
+  GRAY: '흑백',
+  RGB: 'RGB',
+};
+
+/**
+ * Format an ISO 8601 date string as "MM/DD HH:mm:ss".
+ * @param iso - ISO 8601 date string or null
+ * @returns Formatted string, or '-' if null
+ */
+const formatDateTime = (iso: string | null): string => {
+  if (!iso) return '-';
+  const d = new Date(iso);
+  const mm = String(d.getMonth() + 1).padStart(2, '0');
+  const dd = String(d.getDate()).padStart(2, '0');
+  const hh = String(d.getHours()).padStart(2, '0');
+  const mi = String(d.getMinutes()).padStart(2, '0');
+  const ss = String(d.getSeconds()).padStart(2, '0');
+  return `${mm}/${dd} ${hh}:${mi}:${ss}`;
+};
+
+export const columns: ColumnDef<PrintControlRow, unknown>[] = [
+  {
+    accessorKey: 'page',
+    header: ({ column }) => <DataTableColumnHeader column={column} title="면" />,
+    enableSorting: false,
+    meta: { className: 'w-12 text-center' },
+  },
+  {
+    accessorKey: 'colorType',
+    header: ({ column }) => <DataTableColumnHeader column={column} title="색상" />,
+    enableSorting: false,
+    meta: { className: 'w-16 text-center' },
+    cell: ({ row }) => COLOR_TYPE_LABELS[row.original.colorType] ?? row.original.colorType,
+  },
+  {
+    accessorKey: 'sectionName',
+    header: ({ column }) => <DataTableColumnHeader column={column} title="섹션" />,
+    enableSorting: false,
+    cell: ({ row }) => `${row.original.sectionName}${row.original.sectionPage}`,
+  },
+  {
+    accessorKey: 'regionName',
+    header: ({ column }) => <DataTableColumnHeader column={column} title="지역" />,
+    enableSorting: false,
+  },
+  {
+    accessorKey: 'adInfoName',
+    header: ({ column }) => <DataTableColumnHeader column={column} title="광고규격" />,
+    enableSorting: false,
+    cell: ({ row }) => row.original.adInfoName ?? '-',
+  },
+  {
+    accessorKey: 'adRegionName',
+    header: ({ column }) => <DataTableColumnHeader column={column} title="광고지역" />,
+    enableSorting: false,
+    cell: ({ row }) => row.original.adRegionName ?? '-',
+  },
+  {
+    accessorKey: 'pageName',
+    header: ({ column }) => <DataTableColumnHeader column={column} title="면명" />,
+    enableSorting: false,
+    cell: ({ row }) => row.original.pageName ?? '-',
+  },
+  {
+    accessorKey: 'workerUserName',
+    header: ({ column }) => <DataTableColumnHeader column={column} title="담당자" />,
+    enableSorting: false,
+    cell: ({ row }) => row.original.workerUserName ?? '-',
+  },
+  {
+    accessorKey: 'pagePressedCount',
+    header: ({ column }) => <DataTableColumnHeader column={column} title="지면" />,
+    enableSorting: false,
+    cell: ({ row }) => {
+      const count = row.original.pagePressedCount;
+      return count === null || count === 0 ? '-' : String(count);
+    },
+    meta: { className: 'w-12 text-center' },
+  },
+  {
+    accessorKey: 'pagePressedAt',
+    header: ({ column }) => <DataTableColumnHeader column={column} title="강판시간" />,
+    enableSorting: false,
+    cell: ({ row }) => formatDateTime(row.original.pagePressedAt),
+    meta: { className: 'w-32' },
+  },
+  {
+    accessorKey: 'adPressedCount',
+    header: ({ column }) => <DataTableColumnHeader column={column} title="광고" />,
+    enableSorting: false,
+    cell: ({ row }) => {
+      const count = row.original.adPressedCount;
+      return count === null || count === 0 ? '-' : String(count);
+    },
+    meta: { className: 'w-12 text-center' },
+  },
+  {
+    accessorKey: 'adPressedAt',
+    header: ({ column }) => <DataTableColumnHeader column={column} title="광고시간" />,
+    enableSorting: false,
+    cell: ({ row }) => formatDateTime(row.original.adPressedAt),
+    meta: { className: 'w-32' },
+  },
+  {
+    accessorKey: 'pdfAt',
+    header: ({ column }) => <DataTableColumnHeader column={column} title="PDF시간" />,
+    enableSorting: false,
+    cell: ({ row }) => formatDateTime(row.original.pdfAt),
+    meta: { className: 'w-32' },
+  },
+  {
+    accessorKey: 'psAt',
+    header: ({ column }) => <DataTableColumnHeader column={column} title="PS시간" />,
+    enableSorting: false,
+    cell: ({ row }) => formatDateTime(row.original.psAt),
+    meta: { className: 'w-32' },
+  },
+  {
+    accessorKey: 'printControlVersion',
+    header: ({ column }) => <DataTableColumnHeader column={column} title="출력" />,
+    enableSorting: false,
+    cell: ({ row }) => row.original.printControlVersion === null ? '-' : String(row.original.printControlVersion),
+    meta: { className: 'w-14 text-center' },
+  },
+  {
+    accessorKey: 'outputInfoName',
+    header: ({ column }) => <DataTableColumnHeader column={column} title="출력대상" />,
+    enableSorting: false,
+    cell: ({ row }) => row.original.outputInfoName ?? '-',
+  },
+];
