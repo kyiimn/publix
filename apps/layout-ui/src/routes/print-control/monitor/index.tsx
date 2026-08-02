@@ -5,6 +5,7 @@ import { RefreshCw } from 'lucide-react';
 import { useWorkspace } from '@/contexts/workspace-context';
 import { useSaveRouteSearch } from '@/contexts/route-search-memory-context';
 import { fetchApi, buildQueryString, getErrorMessage } from '@/lib/api';
+import { useAutoRefresh } from '@/hooks/use-auto-refresh';
 import { DataTable } from '@/components/data-table/data-table';
 import { LayoutEditor } from '@/components/editor/layout-editor';
 import type { DocumentData } from 'layout-element/react';
@@ -116,6 +117,8 @@ function PrintControlMonitorPage(): React.ReactElement {
       void refreshData();
     }
   }, [refreshData]);
+
+  useAutoRefresh(refreshData);
 
   const handleRowClick = React.useCallback((row: PrintControlRow): void => {
     setSelectedRow(row);
