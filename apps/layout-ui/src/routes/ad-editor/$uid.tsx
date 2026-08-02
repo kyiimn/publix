@@ -156,8 +156,8 @@ function AdEditorUidPage(): React.ReactElement {
     pubDate: adLayout.pubDate,
     page: adLayout.page,
     editionUid: adLayout.editionUid,
-    regionUid: adLayout.regionUid,
-    adRegionUid: adLayout.adRegionUid ?? undefined,
+    //regionUid: adLayout.regionUid,
+    //adRegionUid: adLayout.adRegionUid ?? undefined,
   }), [adLayout.mediaUid, adLayout.pubDate, adLayout.page, adLayout.editionUid, adLayout.regionUid, adLayout.adRegionUid]);
 
   const [injectedDocumentData, setInjectedDocumentData] = React.useState<DocumentData>(initialDocumentData);
