@@ -27,6 +27,7 @@ const mockRow = {
   },
   plan: {
     page: 1,
+    colorType: 'CMYK' as const,
     section: {
       code: 'A1',
     },
@@ -104,6 +105,7 @@ describe('fetchPrintControl', () => {
         plan: {
           select: {
             page: true,
+            colorType: true,
             section: {
               select: {
                 code: true,
@@ -160,6 +162,7 @@ describe('fetchPrintControl', () => {
       regionCode: 'S',
       adRegionCode: 'AD',
       page: 1,
+      colorType: 'CMYK',
     });
   });
 
@@ -187,6 +190,7 @@ describe('fetchPrintControl', () => {
       regionCode: 'S',
       adRegionCode: null,
       page: 1,
+      colorType: 'CMYK',
     });
   });
 
@@ -207,6 +211,7 @@ describe('fetchPrintControl', () => {
       regionCode: 'S',
       adRegionCode: 'AD',
       page: 1,
+      colorType: 'CMYK',
     });
   });
 

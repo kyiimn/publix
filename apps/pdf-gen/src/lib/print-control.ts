@@ -1,6 +1,6 @@
 import { createLogger } from '@paper-gen/core';
 import { prisma } from '@paper-gen/db';
-import type { PrintStatus } from '@paper-gen/db';
+import type { PrintStatus, ColorType } from '@paper-gen/db';
 import { buildStorageDir } from '@paper-gen/storage';
 import { join } from 'node:path';
 import type { DocumentData } from 'layout-element';
@@ -22,6 +22,7 @@ const logger = createLogger('PrintControl');
  * @property regionCode    - 지역 코드 (via plan → region → code).
  * @property adRegionCode  - 광고지역 코드 (null when adRegionUid is not set).
  * @property page          - 면 (2자리, via plan → page).
+ * @property colorType     - 지면 색상 타입 (via plan → colorType). TIFF 분판 시 CMYK/GRAY 분기에 사용.
  */
 export type PrintControlTarget = {
   uid: string;
@@ -35,6 +36,7 @@ export type PrintControlTarget = {
   regionCode: string;
   adRegionCode: string | null;
   page: number;
+  colorType: ColorType;
 };
 
 /**
@@ -98,6 +100,7 @@ export const fetchPrintControl = async (status: PrintStatus): Promise<PrintContr
       plan: {
         select: {
           page: true,
+          colorType: true,
           section: {
             select: {
               code: true,
@@ -153,6 +156,7 @@ export const fetchPrintControl = async (status: PrintStatus): Promise<PrintContr
     regionCode: row.plan.region.code,
     adRegionCode: row.adRegion?.code ?? null,
     page: row.plan.page,
+    colorType: row.plan.colorType,
   };
 
   logger.log('Found print control target', target);
