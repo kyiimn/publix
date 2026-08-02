@@ -9,13 +9,6 @@ import type {
 import { DataTable } from '@/components/data-table/data-table';
 import { DataTableColumnHeader } from '@/components/data-table/data-table-column-header';
 import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from '@/components/ui/select';
-import {
   AlertDialog,
   AlertDialogAction,
   AlertDialogCancel,
@@ -25,6 +18,7 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from '@/components/ui/alert-dialog';
+import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { fetchApi, buildQueryString, ApiError, getErrorMessage } from '@/lib/api';
 import { BOX_POSITION_LABELS as POSITION_LABELS } from '@/components/editor/box-position';
 import { PatternPreview } from '@/components/editor/pattern-preview';
@@ -62,13 +56,6 @@ const pagePatternColumns: ColumnDef<PagePatternResponse>[] = [
     meta: { className: 'w-full' },
   },
   {
-    accessorKey: 'type',
-    enableSorting: false,
-    header: ({ column }) => <DataTableColumnHeader column={column} title="구분" />,
-    meta: { className: 'w-16' },
-    cell: ({ row }) => PATTERN_TYPE_LABELS[row.original.type] ?? row.original.type,
-  },
-  {
     accessorKey: 'position',
     enableSorting: false,
     header: ({ column }) => <DataTableColumnHeader column={column} title="위치모드" />,
@@ -103,7 +90,7 @@ type PagePatternPaneProps = {
 
 export function PagePatternPane({ mediaUid, documentData }: PagePatternPaneProps): React.ReactElement {
   const editManager = useEditManagerContext();
-  const [typeFilter, setTypeFilter] = React.useState<PagePatternType | ''>('');
+  const [typeFilter, setTypeFilter] = React.useState<PagePatternType>('ELEMENT');
   const [sorting, setSorting] = React.useState<SortingState>([{ id: 'createdAt', desc: true }]);
   const [data, setData] = React.useState<PagePatternListResponse>({ items: [], total: 0 });
   const [listError, setListError] = React.useState<string | null>(null);
@@ -126,7 +113,7 @@ export function PagePatternPane({ mediaUid, documentData }: PagePatternPaneProps
       const sortOrder = sorting[0]?.desc ? 'desc' : 'asc';
       const qs = buildQueryString({
         mediaUid,
-        ...(typeFilter ? { type: typeFilter } : {}),
+        type: typeFilter,
         page: 1,
         limit: LIST_LIMIT,
         sortBy,
@@ -304,21 +291,15 @@ export function PagePatternPane({ mediaUid, documentData }: PagePatternPaneProps
   return (
     <div className="flex h-full flex-col gap-2 p-2">
       <div className="flex flex-wrap items-center gap-1.5">
-        <Select
+        <Tabs
           value={typeFilter}
-          onValueChange={(v) => setTypeFilter((v ?? '') as PagePatternType | '')}
+          onValueChange={(v) => setTypeFilter(v as PagePatternType)}
         >
-          <SelectTrigger className="w-28">
-            <SelectValue placeholder="구분">
-              {typeFilter ? PATTERN_TYPE_LABELS[typeFilter] : '전체'}
-            </SelectValue>
-          </SelectTrigger>
-          <SelectContent>
-            <SelectItem value="">전체</SelectItem>
-            <SelectItem value="ELEMENT">요소</SelectItem>
-            <SelectItem value="TEXTSTYLE">스타일</SelectItem>
-          </SelectContent>
-        </Select>
+          <TabsList className="h-8">
+            <TabsTrigger value="ELEMENT">요소</TabsTrigger>
+            <TabsTrigger value="TEXTSTYLE">스타일</TabsTrigger>
+          </TabsList>
+        </Tabs>
       </div>
       {listError && (
         <div className="rounded-md border border-destructive/50 bg-destructive/10 px-3 py-2 text-xs text-destructive">

@@ -74,11 +74,11 @@ export function EditorSidebar({ className, style, role, mediaUid, documentData }
       className={cn('flex h-full shrink-0 flex-col overflow-hidden bg-background', className)}
     >
       <Tabs defaultValue={isAdOnly ? 'ad' : 'article'} className="flex h-full flex-col gap-0">
-        <TabsList className="h-auto w-full rounded-none bg-transparent p-0">
+        <TabsList className="h-auto w-full rounded-none p-0 justify-start bg-gray-100 border-b border-b-gray-200">
           {isAdOnly ? (
             <TabsTrigger
               value="ad"
-              className="flex-1 rounded-none border-b border-b-gray-200 bg-gray-50 data-active:border-b-2 data-active:border-b-primary data-active:bg-transparent data-active:shadow-none"
+              className="flex-1 rounded-none bg-transparent data-active:border-b-2 data-active:border-b-primary data-active:bg-white data-active:shadow-none max-w-20!"
             >
               광고
             </TabsTrigger>
@@ -86,25 +86,25 @@ export function EditorSidebar({ className, style, role, mediaUid, documentData }
             <>
               <TabsTrigger
                 value="article"
-                className="flex-1 rounded-none border-b border-b-gray-200 bg-gray-50 data-active:border-b-2 data-active:border-b-primary data-active:bg-transparent data-active:shadow-none"
+                className="flex-1 rounded-none bg-transparent data-active:border-b-2 data-active:border-b-primary data-active:bg-white data-active:shadow-none max-w-20!"
               >
                 기사
               </TabsTrigger>
               <TabsTrigger
                 value="image"
-                className="flex-1 rounded-none border-b border-b-gray-200 bg-gray-50 data-active:border-b-2 data-active:border-b-primary data-active:bg-transparent data-active:shadow-none"
+                className="flex-1 rounded-none bg-transparent data-active:border-b-2 data-active:border-b-primary data-active:bg-white data-active:shadow-none max-w-20!"
               >
                 화상
               </TabsTrigger>
               <TabsTrigger
                 value="pattern"
-                className="flex-1 rounded-none border-b border-b-gray-200 bg-gray-50 data-active:border-b-2 data-active:border-b-primary data-active:bg-transparent data-active:shadow-none"
+                className="flex-1 rounded-none bg-transparent data-active:border-b-2 data-active:border-b-primary data-active:bg-white data-active:shadow-none max-w-20!"
               >
                 패턴
               </TabsTrigger>
               <TabsTrigger
                 value="ad"
-                className="flex-1 rounded-none border-b border-b-gray-200 bg-gray-50 data-active:border-b-2 data-active:border-b-primary data-active:bg-transparent data-active:shadow-none"
+                className="flex-1 rounded-none bg-transparent data-active:border-b-2 data-active:border-b-primary data-active:bg-white data-active:shadow-none max-w-20!"
               >
                 광고
               </TabsTrigger>
