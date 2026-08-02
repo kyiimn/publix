@@ -22,6 +22,7 @@ import {
 import { createLogger } from '@paper-gen/core';
 import type { DocumentData } from 'layout-element/react';
 import type { PageLayoutOpenResponse, PageLayoutResponse } from '@paper-gen/dto';
+import type { PageInfo } from '@/components/editor/editor-sidebar';
 
 const logger = createLogger('EditorUid');
 
@@ -111,6 +112,13 @@ function EditorUidPage(): React.ReactElement {
   const navigate = useNavigate();
   const { registerActions, setPressedState } = useEditorDialog();
   const { mediaUid } = useWorkspace();
+
+  const pageInfo = React.useMemo<PageInfo>(() => ({
+    pubDate: pageLayout.pubDate,
+    page: pageLayout.page,
+    editionUid: pageLayout.editionUid,
+    regionUid: pageLayout.regionUid,
+  }), [pageLayout.pubDate, pageLayout.page, pageLayout.editionUid, pageLayout.regionUid]);
 
   const [injectedDocumentData, setInjectedDocumentData] = React.useState<DocumentData>(initialDocumentData);
   const [latestDocumentData, setLatestDocumentData] = React.useState<DocumentData>(initialDocumentData);
@@ -268,6 +276,7 @@ function EditorUidPage(): React.ReactElement {
           onDocumentDataChange={handleDocumentDataChange}
           role={isPressed ? 'viewer' : 'layout'}
           mediaUid={mediaUid}
+          pageInfo={pageInfo}
         />
       </div>
 

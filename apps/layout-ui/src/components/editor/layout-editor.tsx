@@ -28,7 +28,7 @@ import {
   DEFAULT_TEXT_STYLE_SETTING,
   DEFAULT_PARAGRAPH_STYLE_SETTING,
 } from '@/components/editor/text-style';
-import { EditorSidebarPanel } from '@/components/editor/editor-sidebar-panel';
+import { EditorSidebar, type PageInfo } from '@/components/editor/editor-sidebar';
 import { ZoomBar, type ZoomMode, ZOOM_SLIDER_MIN, ZOOM_SLIDER_MAX, ZOOM_SLIDER_STEP } from '@/components/editor/zoom-bar';
 import { PlaceGunPanel } from '@/components/editor/place-gun-panel';
 import { EditorToolbar, type ActivePopover } from '@/components/editor/editor-toolbar';
@@ -478,6 +478,8 @@ type LayoutEditorProps = {
   className?: string;
   /** 매체 UID. AI 자동 맞춤(오버플로우 압축) 기능에 사용. undefined면 AI 기능 비활성화. */
   mediaUid?: string;
+  /** 현재 지면 정보. 사이드바 각 패널의 검색조건 기본값으로 사용. */
+  pageInfo?: PageInfo;
   /**
    * 시작 시 줌 모드. 마운트 시점에만 참조한다.
    * - `'width'` (기본값): 너비 맞춤
@@ -498,6 +500,7 @@ export function LayoutEditor({
   role = 'layout',
   className,
   mediaUid,
+  pageInfo,
   initialZoomMode = 'width',
   initialCustomZoom = 100,
 }: LayoutEditorProps): React.ReactElement {
@@ -1413,7 +1416,7 @@ export function LayoutEditor({
         </div>
 
         {!isViewer && (
-          <EditorSidebarPanel open={sidebarOpen} rootRef={rootRef} role={role} mediaUid={mediaUid} documentData={documentData} />
+          <EditorSidebar open={sidebarOpen} rootRef={rootRef} role={role} mediaUid={mediaUid} documentData={documentData} pageInfo={pageInfo} />
         )}
       </div>
 
