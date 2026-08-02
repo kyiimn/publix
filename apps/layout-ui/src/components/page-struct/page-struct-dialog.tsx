@@ -425,6 +425,19 @@ export function PageStructDialog({
         setFieldErrors(result.error.flatten().fieldErrors as Record<string, string[]>);
         return;
       }
+      // fontFamily와 color는 빈 문자열이면 안 됨 — 폰트/색상 옵션이 로드되었음에도
+      // 선택되지 않은 경우를 방지한다.
+      const fieldErrors: Record<string, string[]> = {};
+      if (tsFontFamily === '') {
+        fieldErrors.fontFamily = ['글꼴을 선택하세요.'];
+      }
+      if (tsColor === '') {
+        fieldErrors.color = ['색상을 선택하세요.'];
+      }
+      if (Object.keys(fieldErrors).length > 0) {
+        setFieldErrors(fieldErrors);
+        return;
+      }
       const submittedTextStyle: TextStyleSetting = {
         fontFamily: tsFontFamily,
         fontSize: tsFontSize,
@@ -878,23 +891,28 @@ export function PageStructDialog({
                 </TabsContent>
                 <TabsContent value="style" className="flex flex-col gap-4">
                   {/* 글자 스타일 탭 — TextStyleDialog UI 참고 */}
-                  <div className="flex items-center gap-2">
-                    <Title fontSize="small" className="shrink-0 text-muted-foreground" />
-                    <Select
-                      value={tsFontFamily}
-                      onValueChange={(value) => setTsFontFamily(value ?? '')}
-                    >
-                      <SelectTrigger className="flex-1">
-                        <SelectValue placeholder="폰트 선택" />
-                      </SelectTrigger>
-                      <SelectContent>
-                        {fontOptions.map((opt) => (
-                          <SelectItem key={opt.name} value={opt.name}>
-                            {opt.name}
-                          </SelectItem>
-                        ))}
-                      </SelectContent>
-                    </Select>
+                  <div className="flex flex-col gap-1">
+                    <div className="flex items-center gap-2">
+                      <Title fontSize="small" className="shrink-0 text-muted-foreground" />
+                      <Select
+                        value={tsFontFamily}
+                        onValueChange={(value) => setTsFontFamily(value ?? '')}
+                      >
+                        <SelectTrigger className={`flex-1${fieldErrors.fontFamily ? ' border-destructive' : ''}`}>
+                          <SelectValue placeholder="폰트 선택" />
+                        </SelectTrigger>
+                        <SelectContent>
+                          {fontOptions.map((opt) => (
+                            <SelectItem key={opt.name} value={opt.name}>
+                              {opt.name}
+                            </SelectItem>
+                          ))}
+                        </SelectContent>
+                      </Select>
+                    </div>
+                    {fieldErrors.fontFamily && (
+                      <p className="text-sm text-destructive pl-7">{fieldErrors.fontFamily.join(', ')}</p>
+                    )}
                   </div>
 
                   <div className="flex items-center gap-2">
@@ -1015,29 +1033,34 @@ export function PageStructDialog({
                     ))}
                   </ButtonGroup>
 
-                  <div className="flex items-center gap-2">
-                    <Palette fontSize="small" className="shrink-0 text-muted-foreground" />
-                    <Select
-                      value={tsColor}
-                      onValueChange={(value) => setTsColor(value ?? '')}
-                    >
-                      <SelectTrigger className="flex-1">
-                        <SelectValue placeholder="색상 선택" />
-                      </SelectTrigger>
-                      <SelectContent>
-                        {colorOptions.map((opt) => (
-                          <SelectItem key={opt.name} value={opt.name}>
-                            <span className="flex items-center gap-2">
-                              <span
-                                className="inline-block size-3 rounded-sm border border-border"
-                                style={{ backgroundColor: cmykToHex(opt.cyan, opt.magenta, opt.yellow, opt.black) }}
-                              />
-                              {opt.name}
-                            </span>
-                          </SelectItem>
-                        ))}
-                      </SelectContent>
-                    </Select>
+                  <div className="flex flex-col gap-1">
+                    <div className="flex items-center gap-2">
+                      <Palette fontSize="small" className="shrink-0 text-muted-foreground" />
+                      <Select
+                        value={tsColor}
+                        onValueChange={(value) => setTsColor(value ?? '')}
+                      >
+                        <SelectTrigger className={`flex-1${fieldErrors.color ? ' border-destructive' : ''}`}>
+                          <SelectValue placeholder="색상 선택" />
+                        </SelectTrigger>
+                        <SelectContent>
+                          {colorOptions.map((opt) => (
+                            <SelectItem key={opt.name} value={opt.name}>
+                              <span className="flex items-center gap-2">
+                                <span
+                                  className="inline-block size-3 rounded-sm border border-border"
+                                  style={{ backgroundColor: cmykToHex(opt.cyan, opt.magenta, opt.yellow, opt.black) }}
+                                />
+                                {opt.name}
+                              </span>
+                            </SelectItem>
+                          ))}
+                        </SelectContent>
+                      </Select>
+                    </div>
+                    {fieldErrors.color && (
+                      <p className="text-sm text-destructive pl-7">{fieldErrors.color.join(', ')}</p>
+                    )}
                   </div>
 
                   <div className="border-t" />

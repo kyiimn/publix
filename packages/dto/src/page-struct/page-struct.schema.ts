@@ -6,8 +6,8 @@ import { z } from "zod";
  * 모든 필드가 선택적이다.
  */
 export const textStyleSchema = z.object({
-  color: z.string().optional(),
-  fontFamily: z.string().optional(),
+  color: z.string().min(1, "색상을 선택하세요").optional(),
+  fontFamily: z.string().min(1, "글꼴을 선택하세요").optional(),
   fontWeight: z.number().optional(),
   fontStyle: z.enum(["normal", "italic"]).optional(),
   fontSize: z.number().positive().optional(),
