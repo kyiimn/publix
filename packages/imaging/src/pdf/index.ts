@@ -15,3 +15,7 @@ export {
   type BorderStyle,
   type CMYKColor,
 } from './draw-border.js';
+export {
+  drawBackground,
+  type DrawBackgroundConfig,
+} from './draw-background.js';
