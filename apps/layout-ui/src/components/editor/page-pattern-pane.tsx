@@ -15,10 +15,31 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select';
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from '@/components/ui/alert-dialog';
 import { fetchApi, buildQueryString, ApiError, getErrorMessage } from '@/lib/api';
 import { BOX_POSITION_LABELS as POSITION_LABELS } from '@/components/editor/box-position';
 import { PatternPreview } from '@/components/editor/pattern-preview';
+import { ElementPatternDialog } from '@/components/editor/element-pattern-dialog';
+import { StylePatternDialog } from '@/components/editor/style-pattern-dialog';
 import type { BoxData, DocumentData, TextStyle, ParagraphStyle } from 'layout-element/react';
+import {
+  ContextMenu,
+  ContextMenuContent,
+  ContextMenuTrigger,
+  renderContextMenuItems,
+  type ContextMenuItemDescriptor,
+} from '@/components/editor/context-menu';
+import { useEditManagerContext } from '@/contexts/edit-manager-context';
+import { addElementPatternToPlaceGun, addStylePatternToPlaceGun } from '@/components/editor/place-gun-helpers';
 import { cn } from '@/lib/utils';
 
 const logger = createLogger('PagePatternPane');
@@ -81,6 +102,7 @@ type PagePatternPaneProps = {
 };
 
 export function PagePatternPane({ mediaUid, documentData }: PagePatternPaneProps): React.ReactElement {
+  const editManager = useEditManagerContext();
   const [typeFilter, setTypeFilter] = React.useState<PagePatternType | ''>('');
   const [sorting, setSorting] = React.useState<SortingState>([{ id: 'createdAt', desc: true }]);
   const [data, setData] = React.useState<PagePatternListResponse>({ items: [], total: 0 });
@@ -89,6 +111,8 @@ export function PagePatternPane({ mediaUid, documentData }: PagePatternPaneProps
   const [previewDocumentData, setPreviewDocumentData] = React.useState<Record<string, unknown> | null>(null);
   const [previewLoading, setPreviewLoading] = React.useState(false);
   const [listRatio, setListRatio] = React.useState<number>(DEFAULT_LIST_RATIO);
+  const [deleteAlertOpen, setDeleteAlertOpen] = React.useState(false);
+  const [editDialogOpen, setEditDialogOpen] = React.useState(false);
 
   const refreshData = React.useCallback(async (): Promise<void> => {
     if (!mediaUid) {
@@ -144,6 +168,97 @@ export function PagePatternPane({ mediaUid, documentData }: PagePatternPaneProps
     })();
   }, []);
 
+  const handleRowContextMenu = React.useCallback(
+    (pattern: PagePatternResponse): void => {
+      setSelectedPattern(pattern);
+    },
+    [],
+  );
+
+  const handleRowDoubleClick = React.useCallback(
+    (pattern: PagePatternResponse): void => {
+      if (!editManager) return;
+      if (pattern.type === 'ELEMENT') {
+        addElementPatternToPlaceGun(editManager, pattern);
+      } else {
+        addStylePatternToPlaceGun(editManager, pattern);
+      }
+    },
+    [editManager],
+  );
+
+  const handleContextMenuDelete = React.useCallback((pattern: PagePatternResponse): void => {
+    setSelectedPattern(pattern);
+    setDeleteAlertOpen(true);
+  }, []);
+
+  const handleContextMenuEdit = React.useCallback((pattern: PagePatternResponse): void => {
+    setSelectedPattern(pattern);
+    setPreviewDocumentData(null);
+    setEditDialogOpen(true);
+    void (async (): Promise<void> => {
+      try {
+        const detail = await fetchApi<PagePatternResponse>(`/editor/page-pattern/${pattern.uid}`);
+        if (detail) {
+          setPreviewDocumentData(detail.documentData ?? null);
+        }
+      } catch (err) {
+        logger.warn('Failed to load pattern detail for edit', { uid: pattern.uid, err });
+      }
+    })();
+  }, []);
+
+  const handleSubmitEdit = React.useCallback(async (title: string, description: string): Promise<void> => {
+    if (!selectedPattern) return;
+    await fetchApi(`/editor/page-pattern/${selectedPattern.uid}`, {
+      method: 'PATCH',
+      body: JSON.stringify({
+        title,
+        ...(description ? { description } : { description: null }),
+      }),
+    });
+    setEditDialogOpen(false);
+    void refreshData();
+  }, [selectedPattern, refreshData]);
+
+  const handleCloseEditDialog = React.useCallback((): void => {
+    setEditDialogOpen(false);
+  }, []);
+
+  const handleConfirmDelete = React.useCallback(async (): Promise<void> => {
+    if (!selectedPattern) return;
+    try {
+      await fetchApi(`/editor/page-pattern/${selectedPattern.uid}`, { method: 'DELETE' });
+      setDeleteAlertOpen(false);
+      setSelectedPattern(null);
+      setPreviewDocumentData(null);
+      void refreshData();
+    } catch (err) {
+      logger.error('Failed to delete pattern', { uid: selectedPattern.uid, err });
+    }
+  }, [selectedPattern, refreshData]);
+
+  const contextMenuItems = React.useMemo<ContextMenuItemDescriptor[]>((): ContextMenuItemDescriptor[] => {
+    if (!selectedPattern) {
+      return [{ type: 'item', label: 'Place Gun에 추가', onSelect: (): void => { /* no-op */ }, disabled: true }];
+    }
+    const handleAddToPlaceGun = (): void => {
+      if (!editManager) return;
+      if (selectedPattern.type === 'ELEMENT') {
+        addElementPatternToPlaceGun(editManager, selectedPattern);
+      } else {
+        addStylePatternToPlaceGun(editManager, selectedPattern);
+      }
+    };
+    return [
+      { type: 'item', label: 'Place Gun에 추가', onSelect: handleAddToPlaceGun },
+      { type: 'separator' },
+      { type: 'item', label: '편집', onSelect: (): void => { handleContextMenuEdit(selectedPattern); } },
+      { type: 'separator' },
+      { type: 'item', label: '삭제', onSelect: (): void => { handleContextMenuDelete(selectedPattern); }, destructive: true },
+    ];
+  }, [selectedPattern, editManager, handleContextMenuDelete, handleContextMenuEdit]);
+
   const handleSortingChange: OnChangeFn<SortingState> = React.useCallback((updater) => {
     setSorting(updater);
   }, []);
@@ -196,19 +311,28 @@ export function PagePatternPane({ mediaUid, documentData }: PagePatternPaneProps
       )}
       <div ref={containerRef} className="flex flex-1 min-h-0 flex-col">
         <div style={{ height: `${listRatio * 100}%` }} className="min-h-0 flex flex-col">
-          <DataTable
-            columns={pagePatternColumns}
-            data={data.items}
-            serverSide
-            total={data.total}
-            pageCount={1}
-            sorting={sorting}
-            onSortingChange={handleSortingChange}
-            pageIndex={0}
-            pageSize={LIST_LIMIT}
-            hidePagination
-            onRowClick={handleRowClick}
-          />
+          <ContextMenu>
+            <ContextMenuTrigger className="flex flex-col flex-1 overflow-hidden">
+              <DataTable
+                columns={pagePatternColumns}
+                data={data.items}
+                serverSide
+                total={data.total}
+                pageCount={1}
+                sorting={sorting}
+                onSortingChange={handleSortingChange}
+                pageIndex={0}
+                pageSize={LIST_LIMIT}
+                hidePagination
+                onRowClick={handleRowClick}
+                onRowContextMenu={handleRowContextMenu}
+                onRowDoubleClick={handleRowDoubleClick}
+              />
+            </ContextMenuTrigger>
+            <ContextMenuContent>
+              {renderContextMenuItems(contextMenuItems)}
+            </ContextMenuContent>
+          </ContextMenu>
         </div>
         <VerticalResizer
           onResizeStart={handleResizeStart}
@@ -264,6 +388,51 @@ export function PagePatternPane({ mediaUid, documentData }: PagePatternPaneProps
           )}
         </div>
       </div>
+      <AlertDialog open={deleteAlertOpen} onOpenChange={setDeleteAlertOpen}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>패턴 삭제</AlertDialogTitle>
+            <AlertDialogDescription>
+              '{selectedPattern?.title}' 패턴을 삭제하시겠습니까?
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>취소</AlertDialogCancel>
+            <AlertDialogAction variant="destructive" onClick={handleConfirmDelete}>
+              삭제
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+      {selectedPattern?.type === 'ELEMENT' && (
+        <ElementPatternDialog
+          open={editDialogOpen}
+          onOpenChange={setEditDialogOpen}
+          onSubmit={handleSubmitEdit}
+          onCancel={handleCloseEditDialog}
+          boxData={previewDocumentData as unknown as BoxData ?? null}
+          position={selectedPattern.position ?? null}
+          documentData={documentData ?? null}
+          initialTitle={selectedPattern.title}
+          initialDescription={selectedPattern.description ?? ''}
+          mode="edit"
+          uid={selectedPattern.uid}
+        />
+      )}
+      {selectedPattern?.type === 'TEXTSTYLE' && (
+        <StylePatternDialog
+          open={editDialogOpen}
+          onOpenChange={setEditDialogOpen}
+          onSubmit={handleSubmitEdit}
+          onCancel={handleCloseEditDialog}
+          textStyle={(previewDocumentData as { textStyle?: Partial<TextStyle> })?.textStyle ?? {}}
+          paragraphStyle={(previewDocumentData as { paragraphStyle?: Partial<ParagraphStyle> })?.paragraphStyle ?? {}}
+          initialTitle={selectedPattern.title}
+          initialDescription={selectedPattern.description ?? ''}
+          mode="edit"
+          uid={selectedPattern.uid}
+        />
+      )}
     </div>
   );
 }

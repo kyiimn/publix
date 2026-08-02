@@ -100,6 +100,12 @@ export type StylePatternDialogProps = {
   paragraphStyle: Partial<ParagraphStyle>;
   onSubmit: (title: string, description: string) => Promise<void>;
   onCancel: () => void;
+  initialTitle?: string;
+  initialDescription?: string;
+  /** 'create' (기본값) 또는 'edit' */
+  mode?: 'create' | 'edit';
+  /** 편집 모드일 때 상단에 표시할 UID */
+  uid?: string;
 };
 
 export function StylePatternDialog({
@@ -109,13 +115,21 @@ export function StylePatternDialog({
   paragraphStyle,
   onSubmit,
   onCancel,
+  initialTitle = '',
+  initialDescription = '',
+  mode = 'create',
+  uid,
 }: StylePatternDialogProps): React.ReactElement {
   const [form, setForm] = React.useState(EMPTY_FORM);
   const [submitting, setSubmitting] = React.useState(false);
   const [error, setError] = React.useState<string | null>(null);
 
   React.useEffect(() => {
-    if (!open) {
+    if (open) {
+      setForm({ title: initialTitle, description: initialDescription });
+      setError(null);
+      setSubmitting(false);
+    } else {
       setForm(EMPTY_FORM);
       setError(null);
       setSubmitting(false);
@@ -154,11 +168,17 @@ export function StylePatternDialog({
     <Dialog open={open} onOpenChange={handleOpenChange}>
       <DialogContent className="sm:max-w-2xl">
         <DialogHeader>
-          <DialogTitle>스타일 패턴 등록</DialogTitle>
+          <DialogTitle>{mode === 'edit' ? '스타일 패턴 편집' : '스타일 패턴 등록'}</DialogTitle>
           <DialogDescription>현재 텍스트 스타일을 패턴으로 저장합니다.</DialogDescription>
         </DialogHeader>
         <div className="flex gap-4 py-2 min-h-75">
           <div className="flex shrink-0 flex-col gap-4">
+            {mode === 'edit' && uid && (
+              <div className="flex flex-col gap-1.5">
+                <Label htmlFor="style-pattern-uid">UID</Label>
+                <Input id="style-pattern-uid" value={uid} disabled />
+              </div>
+            )}
             <div className="flex flex-col gap-1.5">
               <Label htmlFor="style-pattern-title">제목</Label>
               <Input

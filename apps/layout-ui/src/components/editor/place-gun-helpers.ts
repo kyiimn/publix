@@ -1,6 +1,6 @@
 import type { EditManager } from 'layout-element/react';
-import type { PlaceGunItem } from 'layout-element/react';
-import type { ArticleResponse, ImageResponse, AdResponse } from '@paper-gen/dto';
+import type { PlaceGunItem, BoxData as LayoutBoxData } from 'layout-element/react';
+import type { ArticleResponse, ImageResponse, AdResponse, PagePatternResponse } from '@paper-gen/dto';
 
 /**
  * PlaceGun에 항목을 추가한다.
@@ -94,6 +94,59 @@ export const addAdToPlaceGun = (manager: EditManager, ad: AdResponse): void => {
       width: ad.width,
       height: ad.height,
       dpi: ad.resolution,
+    },
+  });
+};
+
+/**
+ * 요소 패턴을 PlaceGun에 추가한다.
+ *
+ * @param manager - 항목을 장전할 EditManager 인스턴스
+ * @param pattern - 패턴 응답 (documentData에 BoxData 포함)
+ * @returns {void}
+ * @example
+ * ```tsx
+ * const manager = useEditManagerContext();
+ * if (manager) addElementPatternToPlaceGun(manager, pattern);
+ * ```
+ */
+export const addElementPatternToPlaceGun = (manager: EditManager, pattern: PagePatternResponse): void => {
+  appendToPlaceGun(manager, {
+    contentType: 'element',
+    subType: 'element',
+    title: pattern.title,
+    sourceId: pattern.uid,
+    content: {
+      uid: pattern.uid,
+      boxData: pattern.documentData as unknown as LayoutBoxData,
+      position: pattern.position ?? 'static',
+    },
+  });
+};
+
+/**
+ * 스타일 패턴을 PlaceGun에 추가한다.
+ *
+ * @param manager - 항목을 장전할 EditManager 인스턴스
+ * @param pattern - 패턴 응답 (documentData에 textStyle/paragraphStyle 포함)
+ * @returns {void}
+ * @example
+ * ```tsx
+ * const manager = useEditManagerContext();
+ * if (manager) addStylePatternToPlaceGun(manager, pattern);
+ * ```
+ */
+export const addStylePatternToPlaceGun = (manager: EditManager, pattern: PagePatternResponse): void => {
+  const data = pattern.documentData as { textStyle?: Record<string, unknown>; paragraphStyle?: Record<string, unknown> } | undefined;
+  appendToPlaceGun(manager, {
+    contentType: 'style',
+    subType: 'style',
+    title: pattern.title,
+    sourceId: pattern.uid,
+    content: {
+      uid: pattern.uid,
+      textStyle: (data?.textStyle ?? {}) as Record<string, unknown>,
+      paragraphStyle: (data?.paragraphStyle ?? {}) as Record<string, unknown>,
     },
   });
 };
