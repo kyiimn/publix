@@ -22,6 +22,8 @@ export type PageInfo = {
   editionUid?: string;
   /** 지역 UID */
   regionUid?: string;
+  /** 광고지역 UID */
+  adRegionUid?: string;
 };
 
 type EditorSidebarProps = {
@@ -168,7 +170,7 @@ export function EditorSidebar({
       pubDate: 'pubDate',
       pageNumber: 'page',
       editionUid: 'editionUid',
-      adRegionUid: 'regionUid',
+      adRegionUid: 'adRegionUid',
     }),
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [],

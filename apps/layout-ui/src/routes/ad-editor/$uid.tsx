@@ -8,6 +8,7 @@ import { setLock, clearLock } from '@/lib/layout-lock';
 import { formatPubDate } from '@/lib/utils';
 import { useAdEditorDialog } from '@/contexts/ad-editor-dialog-context';
 import { toast } from '@/components/ui/toast';
+import { type PageInfo } from '@/components/editor/editor-sidebar';
 import {
   AlertDialog,
   AlertDialogAction,
@@ -149,6 +150,14 @@ function AdEditorUidPage(): React.ReactElement {
   const { uid } = Route.useParams();
   const navigate = useNavigate();
   const { registerActions, setPressedState } = useAdEditorDialog();
+
+  const pageInfo = React.useMemo<PageInfo>(() => ({
+    pubDate: adLayout.pubDate,
+    page: adLayout.page,
+    editionUid: adLayout.editionUid,
+    regionUid: adLayout.regionUid,
+    adRegionUid: adLayout.adRegionUid ?? undefined,
+  }), [adLayout.pubDate, adLayout.page, adLayout.editionUid, adLayout.regionUid, adLayout.adRegionUid]);
 
   const [injectedDocumentData, setInjectedDocumentData] = React.useState<DocumentData>(initialDocumentData);
   const [latestDocumentData, setLatestDocumentData] = React.useState<DocumentData>(initialDocumentData);
@@ -310,6 +319,7 @@ function AdEditorUidPage(): React.ReactElement {
           initialDocumentData={injectedDocumentData}
           onDocumentDataChange={handleDocumentDataChange}
           role={isPressed ? 'viewer' : 'ad'}
+          pageInfo={pageInfo}
         />
       </div>
 
