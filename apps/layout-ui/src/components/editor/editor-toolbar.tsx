@@ -174,6 +174,47 @@ export function EditorToolbar({
 }: EditorToolbarProps): React.ReactElement {
   return (
     <div className="flex items-center gap-2 border-b bg-card px-3 py-1.5">
+      <div className="flex items-center" role="group" aria-label="undo redo">
+        <Tooltip>
+          <TooltipTrigger
+            render={(props) => (
+              <Button
+                {...props}
+                type="button"
+                variant="ghost"
+                size="icon"
+                onClick={onUndo}
+                disabled={!canUndo}
+                className="size-7"
+                aria-label="실행 취소"
+              >
+                <Undo2 className="size-3.5" />
+              </Button>
+            )}
+          />
+          <TooltipContent>실행 취소 (Ctrl+Z)</TooltipContent>
+        </Tooltip>
+        <Tooltip>
+          <TooltipTrigger
+            render={(props) => (
+              <Button
+                {...props}
+                type="button"
+                variant="ghost"
+                size="icon"
+                onClick={onRedo}
+                disabled={!canRedo}
+                className="size-7"
+                aria-label="다시 실행"
+              >
+                <Redo2 className="size-3.5" />
+              </Button>
+            )}
+          />
+          <TooltipContent>다시 실행 (Ctrl+Shift+Z)</TooltipContent>
+        </Tooltip>
+      </div>
+      <Separator orientation="vertical" />
       <Tooltip>
         <Tabs
           value={positionValue}
@@ -401,48 +442,6 @@ export function EditorToolbar({
           <Separator orientation="vertical" />
         </>
       )}
-      <Separator orientation="vertical" />
-      <div className="flex items-center" role="group" aria-label="undo redo">
-        <Tooltip>
-          <TooltipTrigger
-            render={(props) => (
-              <Button
-                {...props}
-                type="button"
-                variant="ghost"
-                size="icon"
-                onClick={onUndo}
-                disabled={!canUndo}
-                className="size-7"
-                aria-label="실행 취소"
-              >
-                <Undo2 className="size-3.5" />
-              </Button>
-            )}
-          />
-          <TooltipContent>실행 취소 (Ctrl+Z)</TooltipContent>
-        </Tooltip>
-        <Tooltip>
-          <TooltipTrigger
-            render={(props) => (
-              <Button
-                {...props}
-                type="button"
-                variant="ghost"
-                size="icon"
-                onClick={onRedo}
-                disabled={!canRedo}
-                className="size-7"
-                aria-label="다시 실행"
-              >
-                <Redo2 className="size-3.5" />
-              </Button>
-            )}
-          />
-          <TooltipContent>다시 실행 (Ctrl+Shift+Z)</TooltipContent>
-        </Tooltip>
-      </div>
-      <Separator orientation="vertical" />
       <Tooltip>
         <TooltipTrigger
           render={(props) => (
