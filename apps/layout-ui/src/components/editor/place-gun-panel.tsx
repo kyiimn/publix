@@ -3,7 +3,7 @@ import { cn } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
 import type { PlaceGunItem, EditManagerEvent } from 'layout-element/react';
 import { useEditManagerContext } from '@/contexts/edit-manager-context';
-import { PauseIcon, PlayIcon, Trash2Icon, XIcon, GripVerticalIcon, TypeIcon, ImageIcon } from 'lucide-react';
+import { PauseIcon, PlayIcon, Trash2Icon, XIcon, GripVerticalIcon, TypeIcon, ImageIcon, BoxesIcon, PaletteIcon } from 'lucide-react';
 
 type PlaceGunPanelProps = {
   /** 추가 CSS 클래스. */
@@ -151,8 +151,12 @@ export function PlaceGunPanel({ className }: PlaceGunPanelProps): React.ReactEle
               <span className="shrink-0">
                 {item.contentType === 'text' ? (
                   <TypeIcon className="size-3.5 text-muted-foreground" />
-                ) : (
+                ) : item.contentType === 'image' ? (
                   <ImageIcon className="size-3.5 text-muted-foreground" />
+                ) : item.contentType === 'element' ? (
+                  <BoxesIcon className="size-3.5 text-muted-foreground" />
+                ) : (
+                  <PaletteIcon className="size-3.5 text-muted-foreground" />
                 )}
               </span>
               <span className="flex-1 truncate font-medium text-foreground" title={item.title}>

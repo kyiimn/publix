@@ -178,11 +178,19 @@ export function PagePatternPane({ mediaUid, documentData }: PagePatternPaneProps
   const handleRowDoubleClick = React.useCallback(
     (pattern: PagePatternResponse): void => {
       if (!editManager) return;
-      if (pattern.type === 'ELEMENT') {
-        addElementPatternToPlaceGun(editManager, pattern);
-      } else {
-        addStylePatternToPlaceGun(editManager, pattern);
-      }
+      void (async (): Promise<void> => {
+        try {
+          const detail = await fetchApi<PagePatternResponse>(`/editor/page-pattern/${pattern.uid}`);
+          if (!detail) return;
+          if (detail.type === 'ELEMENT') {
+            addElementPatternToPlaceGun(editManager, detail);
+          } else {
+            addStylePatternToPlaceGun(editManager, detail);
+          }
+        } catch (err) {
+          logger.warn('Failed to load pattern for Place Gun', { uid: pattern.uid, err });
+        }
+      })();
     },
     [editManager],
   );
@@ -244,11 +252,19 @@ export function PagePatternPane({ mediaUid, documentData }: PagePatternPaneProps
     }
     const handleAddToPlaceGun = (): void => {
       if (!editManager) return;
-      if (selectedPattern.type === 'ELEMENT') {
-        addElementPatternToPlaceGun(editManager, selectedPattern);
-      } else {
-        addStylePatternToPlaceGun(editManager, selectedPattern);
-      }
+      void (async (): Promise<void> => {
+        try {
+          const detail = await fetchApi<PagePatternResponse>(`/editor/page-pattern/${selectedPattern.uid}`);
+          if (!detail) return;
+          if (detail.type === 'ELEMENT') {
+            addElementPatternToPlaceGun(editManager, detail);
+          } else {
+            addStylePatternToPlaceGun(editManager, detail);
+          }
+        } catch (err) {
+          logger.warn('Failed to load pattern for Place Gun', { uid: selectedPattern.uid, err });
+        }
+      })();
     };
     return [
       { type: 'item', label: 'Place Gun에 추가', onSelect: handleAddToPlaceGun },
