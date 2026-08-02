@@ -24,7 +24,6 @@ import {
 } from '@/components/ui/alert-dialog';
 import { AppShell, type NavGroup } from '@/components/layout/app-shell';
 import { MediaSelector } from '@/components/layout/media-selector';
-import { PubDateSelector } from '@/components/layout/pub-date-selector';
 import { OpenAdLayoutDialog, type EditionOption } from '@/components/page-layout-ad/open-ad-layout-dialog';
 import { SetAdRegionDialog } from '@/components/page-layout-ad/set-ad-region-dialog';
 import { CopyLayoutDialog } from '@/components/page-layout/copy-layout-dialog';
@@ -42,6 +41,12 @@ import type {
 
 const noop = (): void => { };
 
+const today = (): string => {
+  const d = new Date();
+  const pad = (n: number): string => String(n).padStart(2, '0');
+  return `${d.getFullYear()}${pad(d.getMonth() + 1)}${pad(d.getDate())}`;
+};
+
 export const Route = createFileRoute('/ad-editor')({
   beforeLoad: ({ context }) => {
     if (context.auth.isLoading) return;
@@ -54,7 +59,8 @@ export const Route = createFileRoute('/ad-editor')({
 });
 
 function AdEditorLayout(): React.ReactElement {
-  const { mediaUid, medias, pubDate } = useWorkspace();
+  const { mediaUid, medias } = useWorkspace();
+  const [pubDate, setPubDate] = React.useState<string>(today());
   const navigate = useNavigate();
   const locationPath = useRouterState({ select: (s) => s.location.pathname });
 
@@ -68,6 +74,7 @@ function AdEditorLayout(): React.ReactElement {
 
   const [openDialogOpen, setOpenDialogOpen] = React.useState(false);
   const [openDialogLoading, setOpenDialogLoading] = React.useState(false);
+  const [openDialogError, setOpenDialogError] = React.useState<string | null>(null);
   const [pageLayouts, setPageLayouts] = React.useState<AdLayoutListResponse['items']>([]);
   const [editions, setEditions] = React.useState<EditionOption[]>([]);
   const [submitting, setSubmitting] = React.useState(false);
@@ -172,18 +179,15 @@ function AdEditorLayout(): React.ReactElement {
       toast.add({ type: 'error', description: '매체를 먼저 선택해주세요.' });
       return;
     }
-    if (!pubDate) {
-      toast.add({ type: 'error', description: '게재일을 먼저 선택해주세요.' });
-      return;
-    }
 
     setOpenDialogLoading(true);
+    setOpenDialogError(null);
     try {
-      const qs = buildQueryString({ mediaUid: mediaUid!, pubDate: pubDate! });
+      const qs = buildQueryString({ mediaUid, pubDate });
       const [layoutResult, regionResult, adInfoResult] = await Promise.all([
         fetchApi<AdLayoutListResponse>(`/ad-editor/ad-layout${qs}`),
-        fetchApi<AdRegionListResponse>(`/code/ad-region${buildQueryString({ mediaUid: mediaUid! })}`),
-        fetchApi<AdInfoListResponse>(`/code/ad-info${buildQueryString({ mediaUid: mediaUid! })}`),
+        fetchApi<AdRegionListResponse>(`/code/ad-region${buildQueryString({ mediaUid })}`),
+        fetchApi<AdInfoListResponse>(`/code/ad-info${buildQueryString({ mediaUid })}`),
       ]);
       if (layoutResult) {
         setPageLayouts(layoutResult.items);
@@ -213,7 +217,9 @@ function AdEditorLayout(): React.ReactElement {
             ? '선택한 게재일의 일일 계획이 생성되지 않았습니다. 먼저 일일 계획을 생성해주세요.'
             : `광고 지면 목록을 불러올 수 없습니다. (HTTP ${err.status})`
           : '광고 지면 목록을 불러올 수 없습니다.';
-      toast.add({ type: 'error', description: message });
+      setPageLayouts([]);
+      setOpenDialogError(message);
+      setOpenDialogOpen(true);
     } finally {
       setOpenDialogLoading(false);
     }
@@ -228,6 +234,18 @@ function AdEditorLayout(): React.ReactElement {
       toast.add({ type: 'error', description: '잠금 해제에 실패했습니다.' });
     }
   }, [handleOpenPage]);
+
+  const handleDialogPubDateChange = React.useCallback((value: string): void => {
+    setPubDate(value);
+  }, []);
+
+  const lastLoadedPubDateRef = React.useRef<string>('');
+  React.useEffect(() => {
+    if (openDialogOpen && pubDate !== lastLoadedPubDateRef.current) {
+      lastLoadedPubDateRef.current = pubDate;
+      void handleOpenPage();
+    }
+  }, [pubDate, openDialogOpen, handleOpenPage]);
 
   const handleSelectPage = React.useCallback(
     (uid: string): void => {
@@ -260,7 +278,7 @@ function AdEditorLayout(): React.ReactElement {
   }, [setAdRegionItem, pageLayouts]);
 
   const refreshAdLayouts = React.useCallback(async (): Promise<void> => {
-    const qs = buildQueryString({ mediaUid: mediaUid!, pubDate: pubDate! });
+    const qs = buildQueryString({ mediaUid, pubDate });
     const layoutResult = await fetchApi<AdLayoutListResponse>(`/ad-editor/ad-layout${qs}`);
     if (layoutResult) {
       setPageLayouts(layoutResult.items);
@@ -376,7 +394,6 @@ function AdEditorLayout(): React.ReactElement {
               roleLabel="AdEditor"
               groups={groups}
               mediaSelector={<MediaSelector />}
-              pubDateSelector={<PubDateSelector />}
             >
               <Outlet />
             </AppShell>
@@ -391,6 +408,9 @@ function AdEditorLayout(): React.ReactElement {
               onUnlockPage={handleUnlockPage}
               editingUid={editingUid}
               editions={editions}
+              pubDate={pubDate}
+              onPubDateChange={handleDialogPubDateChange}
+              error={openDialogError}
             />
 
             <SetAdRegionDialog
