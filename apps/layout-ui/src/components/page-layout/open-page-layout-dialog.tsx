@@ -25,6 +25,7 @@ import {
   ContextMenuTrigger,
 } from '@/components/ui/context-menu';
 import { DataTable } from '@/components/data-table/data-table';
+import { DatePicker } from '@/components/ui/date-picker';
 import { cn } from '@/lib/utils';
 import { useSelectDefault } from '@/hooks/use-select-default';
 import { useAuth } from '@/stores/auth-store';
@@ -45,6 +46,18 @@ type OpenPageLayoutDialogProps = {
   onCreateNewPage?: (editionUid: string) => void;
   onUnlockPage?: (uid: string) => void;
   editingUid?: string;
+  /**
+   * 게재일(YYYYMMDD). 다이얼로그 검색조건 맨 앞에 표시되는 DatePicker 값.
+   */
+  pubDate: string;
+  /**
+   * 게재일 변경 핸들러. 부모(editor route)에서 URL search param 을 갱신한다.
+   */
+  onPubDateChange: (value: string) => void;
+  /**
+   * 지면 목록 조회 중 발생한 오류 메시지. 다이얼로그 내부에 배너로 표시된다.
+   */
+  error?: string | null;
 };
 
 const COLOR_TYPE_LABELS: Record<string, string> = {
@@ -177,6 +190,9 @@ function OpenPageLayoutDialog({
   onCreateNewPage,
   onUnlockPage,
   editingUid,
+  pubDate,
+  onPubDateChange,
+  error,
 }: OpenPageLayoutDialogProps): React.ReactElement {
   const { user } = useAuth();
   const defaultEditionUid = editions.length > 0 ? editions[0]!.uid : '';
@@ -232,7 +248,15 @@ function OpenPageLayoutDialog({
           </DialogDescription>
         </DialogHeader>
 
+        {error && (
+          <div className="rounded-md border border-destructive/50 bg-destructive/10 px-4 py-3 text-sm text-destructive">
+            {error}
+          </div>
+        )}
+
         <div className="flex items-center gap-2">
+          <span className="text-sm font-medium">게재일 <span className="text-destructive">*</span></span>
+          <DatePicker className="w-40" value={pubDate} onChange={onPubDateChange} placeholder="게재일" />
           <span className="text-sm font-medium">판 <span className="text-destructive">*</span></span>
           <Select value={editionUid} onValueChange={(value): void => setEditionUid(value ?? '')}>
             <SelectTrigger className="w-48">

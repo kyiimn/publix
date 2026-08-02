@@ -24,7 +24,6 @@ import {
 } from '@/components/ui/alert-dialog';
 import { AppShell, type NavGroup } from '@/components/layout/app-shell';
 import { MediaSelector } from '@/components/layout/media-selector';
-import { PubDateSelector } from '@/components/layout/pub-date-selector';
 import { NewPageLayoutDialog, type NewPageLayoutFormData } from '@/components/page-layout/new-page-layout-dialog';
 import { OpenPageLayoutDialog, type EditionOption } from '@/components/page-layout/open-page-layout-dialog';
 import { CopyLayoutDialog } from '@/components/page-layout/copy-layout-dialog';
@@ -47,6 +46,12 @@ import type {
 
 const noop = (): void => { };
 
+const today = (): string => {
+  const d = new Date();
+  const pad = (n: number): string => String(n).padStart(2, '0');
+  return `${d.getFullYear()}${pad(d.getMonth() + 1)}${pad(d.getDate())}`;
+};
+
 export const Route = createFileRoute('/editor')({
   beforeLoad: ({ context }) => {
     if (context.auth.isLoading) return;
@@ -59,7 +64,8 @@ export const Route = createFileRoute('/editor')({
 });
 
 function EditorLayout(): React.ReactElement {
-  const { mediaUid, medias, pubDate } = useWorkspace();
+  const { mediaUid, medias } = useWorkspace();
+  const [pubDate, setPubDate] = React.useState<string>(today());
   const navigate = useNavigate();
   const locationPath = useRouterState({ select: (s) => s.location.pathname });
 
@@ -75,6 +81,7 @@ function EditorLayout(): React.ReactElement {
   const [newDialogEditionUid, setNewDialogEditionUid] = React.useState('');
   const [openDialogOpen, setOpenDialogOpen] = React.useState(false);
   const [openDialogLoading, setOpenDialogLoading] = React.useState(false);
+  const [openDialogError, setOpenDialogError] = React.useState<string | null>(null);
   const [pageLayouts, setPageLayouts] = React.useState<PageLayoutListResponse['items']>([]);
   const [editions, setEditions] = React.useState<EditionOption[]>([]);
   const [submitting, setSubmitting] = React.useState(false);
@@ -174,27 +181,20 @@ function EditorLayout(): React.ReactElement {
       toast.add({ type: 'error', description: '매체를 먼저 선택해주세요.' });
       return;
     }
-    if (!pubDate) {
-      toast.add({ type: 'error', description: '게재일을 먼저 선택해주세요.' });
-      return;
-    }
     if (editionUid) setNewDialogEditionUid(editionUid);
     setNewDialogOpen(true);
-  }, [mediaUid, pubDate]);
+  }, [mediaUid]);
 
   const handleOpenPage = React.useCallback(async (): Promise<void> => {
     if (!mediaUid) {
       toast.add({ type: 'error', description: '매체를 먼저 선택해주세요.' });
       return;
     }
-    if (!pubDate) {
-      toast.add({ type: 'error', description: '게재일을 먼저 선택해주세요.' });
-      return;
-    }
 
     setOpenDialogLoading(true);
+    setOpenDialogError(null);
     try {
-      const qs = buildQueryString({ mediaUid: mediaUid!, pubDate: pubDate! });
+      const qs = buildQueryString({ mediaUid, pubDate });
       const result = await fetchApi<PageLayoutListResponse>(`/editor/page-layout${qs}`);
       if (result) {
         setPageLayouts(result.items);
@@ -218,7 +218,9 @@ function EditorLayout(): React.ReactElement {
             ? '선택한 게재일의 일일 계획이 생성되지 않았습니다. 먼저 일일 계획을 생성해주세요.'
             : `지면 목록을 불러올 수 없습니다. (HTTP ${err.status})`
           : '지면 목록을 불러올 수 없습니다.';
-      toast.add({ type: 'error', description: message });
+      setPageLayouts([]);
+      setOpenDialogError(message);
+      setOpenDialogOpen(true);
     } finally {
       setOpenDialogLoading(false);
     }
@@ -233,6 +235,18 @@ function EditorLayout(): React.ReactElement {
       toast.add({ type: 'error', description: '잠금 해제에 실패했습니다.' });
     }
   }, [handleOpenPage]);
+
+  const handleDialogPubDateChange = React.useCallback((value: string): void => {
+    setPubDate(value);
+  }, []);
+
+  const lastLoadedPubDateRef = React.useRef<string>('');
+  React.useEffect(() => {
+    if (openDialogOpen && pubDate !== lastLoadedPubDateRef.current) {
+      lastLoadedPubDateRef.current = pubDate;
+      void handleOpenPage();
+    }
+  }, [pubDate, openDialogOpen, handleOpenPage]);
 
   const handleSelectPage = React.useCallback(
     async (uid: string, planUid: string, editionUid: string): Promise<void> => {
@@ -371,7 +385,6 @@ function EditorLayout(): React.ReactElement {
               roleLabel="Editor"
               groups={groups}
               mediaSelector={<MediaSelector />}
-              pubDateSelector={<PubDateSelector />}
             >
               <Outlet />
             </AppShell>
@@ -387,7 +400,7 @@ function EditorLayout(): React.ReactElement {
               }}
               onSaved={(): void => { }}
               mediaUid={mediaUid || undefined}
-              defaultPubDate={pubDate || undefined}
+              defaultPubDate={pubDate}
               defaultEditionUid={newDialogEditionUid || undefined}
               onSubmit={handleSubmitNewPage}
               onLoadEditions={async (): Promise<EditionListResponse['items']> => {
@@ -460,6 +473,9 @@ function EditorLayout(): React.ReactElement {
               }}
               onUnlockPage={handleUnlockPage}
               editingUid={editingUid}
+              pubDate={pubDate}
+              onPubDateChange={handleDialogPubDateChange}
+              error={openDialogError}
             />
 
             {confirmDialog && (
