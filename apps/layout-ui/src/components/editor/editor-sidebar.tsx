@@ -11,29 +11,14 @@ import {
   SidebarResizer,
   SIDEBAR_TRANSITION_MS,
 } from '@/components/editor/sidebar-resizer';
+import { type PageInfo } from '@/components/editor/layout-editor';
 
-/** 지면 정보에서 패널 검색조건 기본값으로 전달할 항목. */
-export type PageInfo = {
-  /** 매체 UID */
-  mediaUid?: string;
-  /** 게재일 (YYYYMMDD) */
-  pubDate?: string;
-  /** 면 번호 */
-  page?: number;
-  /** 판 UID */
-  editionUid?: string;
-  /** 지역 UID */
-  regionUid?: string;
-  /** 광고지역 UID */
-  adRegionUid?: string;
-};
+export type { PageInfo };
 
 type EditorSidebarProps = {
   className?: string;
   /** LayoutEditor 역할. 'ad'면 광고 탭만 표시한다. */
   role?: LayoutEditorRole;
-  /** 지면 데이터의 매체 UID. 패턴 탭에서 사용. */
-  mediaUid?: string;
   /** 현재 지면 데이터. 패턴 탭의 ELEMENT 미리보기에 사용된다. */
   documentData?: DocumentData;
   /** 현재 지면 정보. 각 패널의 검색조건 기본값으로 사용. */
@@ -103,7 +88,6 @@ const buildDefaultFilters = <T extends Record<string, unknown>>(
 
 export function EditorSidebar({
   role,
-  mediaUid,
   documentData,
   pageInfo,
   open,
@@ -177,7 +161,7 @@ export function EditorSidebar({
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [],
   );
-  const effectiveMediaUid = pageInfo?.mediaUid ?? mediaUid;
+  const effectiveMediaUid = pageInfo?.mediaUid;
 
   const [articleFilters, setArticleFilters] =
     React.useState<ArticlePaneFilters>(initialArticleFilters);

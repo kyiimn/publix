@@ -7,7 +7,7 @@ import { fetchApi, getErrorMessage } from '@/lib/api';
 import { setLock, clearLock } from '@/lib/layout-lock';
 import { formatPubDate } from '@/lib/utils';
 import { useEditorDialog } from '@/contexts/editor-dialog-context';
-import { useWorkspace } from '@/contexts/workspace-context';
+
 import { toast } from '@/components/ui/toast';
 import {
   AlertDialog,
@@ -22,7 +22,7 @@ import {
 import { createLogger } from '@paper-gen/core';
 import type { DocumentData } from 'layout-element/react';
 import type { PageLayoutOpenResponse, PageLayoutResponse } from '@paper-gen/dto';
-import type { PageInfo } from '@/components/editor/editor-sidebar';
+import type { PageInfo } from '@/components/editor/layout-editor';
 
 const logger = createLogger('EditorUid');
 
@@ -111,7 +111,6 @@ function EditorUidPage(): React.ReactElement {
   const { uid } = Route.useParams();
   const navigate = useNavigate();
   const { registerActions, setPressedState } = useEditorDialog();
-  const { mediaUid } = useWorkspace();
 
   const pageInfo = React.useMemo<PageInfo>(() => ({
     pubDate: pageLayout.pubDate,
@@ -275,7 +274,6 @@ function EditorUidPage(): React.ReactElement {
           initialDocumentData={injectedDocumentData}
           onDocumentDataChange={handleDocumentDataChange}
           role={isPressed ? 'viewer' : 'layout'}
-          mediaUid={mediaUid}
           pageInfo={pageInfo}
         />
       </div>

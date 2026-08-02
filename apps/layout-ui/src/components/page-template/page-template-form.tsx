@@ -517,6 +517,7 @@ export function PageTemplateForm({
               initialDocumentData={initialDocumentData}
               onDocumentDataChange={handleDocumentDataChange}
               role="template"
+              pageInfo={{ mediaUid: formMediaUid || undefined }}
               className="flex-1"
             />
           ) : (

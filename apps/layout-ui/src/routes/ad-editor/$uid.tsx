@@ -8,7 +8,7 @@ import { setLock, clearLock } from '@/lib/layout-lock';
 import { formatPubDate } from '@/lib/utils';
 import { useAdEditorDialog } from '@/contexts/ad-editor-dialog-context';
 import { toast } from '@/components/ui/toast';
-import { type PageInfo } from '@/components/editor/editor-sidebar';
+import { type PageInfo } from '@/components/editor/layout-editor';
 import {
   AlertDialog,
   AlertDialogAction,

@@ -474,6 +474,7 @@ export function PageHeaderForm({
               initialDocumentData={initialDocumentData}
               onDocumentDataChange={handleDocumentDataChange}
               role="header"
+              pageInfo={{ mediaUid: formMediaUid || undefined }}
               className="flex-1"
             />
           ) : (

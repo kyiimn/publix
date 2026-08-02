@@ -28,7 +28,7 @@ import {
   DEFAULT_TEXT_STYLE_SETTING,
   DEFAULT_PARAGRAPH_STYLE_SETTING,
 } from '@/components/editor/text-style';
-import { EditorSidebar, type PageInfo } from '@/components/editor/editor-sidebar';
+import { EditorSidebar } from '@/components/editor/editor-sidebar';
 import { ZoomBar, type ZoomMode, ZOOM_SLIDER_MIN, ZOOM_SLIDER_MAX, ZOOM_SLIDER_STEP } from '@/components/editor/zoom-bar';
 import { PlaceGunPanel } from '@/components/editor/place-gun-panel';
 import { EditorToolbar, type ActivePopover } from '@/components/editor/editor-toolbar';
@@ -471,14 +471,28 @@ const extractColumnSettingFromParagraph = (
   };
 };
 
+/** 지면 정보에서 사이드바 패널 검색조건 기본값으로 전달할 항목. */
+export type PageInfo = {
+  /** 매체 UID */
+  mediaUid?: string;
+  /** 게재일 (YYYYMMDD) */
+  pubDate?: string;
+  /** 면 번호 */
+  page?: number;
+  /** 판 UID */
+  editionUid?: string;
+  /** 지역 UID */
+  regionUid?: string;
+  /** 광고지역 UID */
+  adRegionUid?: string;
+};
+
 type LayoutEditorProps = {
   initialDocumentData: DocumentData;
   onDocumentDataChange?: (data: DocumentData) => void;
   role?: LayoutEditorRole;
   className?: string;
-  /** 매체 UID. AI 자동 맞춤(오버플로우 압축) 기능에 사용. undefined면 AI 기능 비활성화. */
-  mediaUid?: string;
-  /** 현재 지면 정보. 사이드바 각 패널의 검색조건 기본값으로 사용. */
+  /** 현재 지면 정보. mediaUid는 AI 자동 맞춤·사이드바 패널 검색조건 모두에 사용. */
   pageInfo?: PageInfo;
   /**
    * 시작 시 줌 모드. 마운트 시점에만 참조한다.
@@ -499,11 +513,11 @@ export function LayoutEditor({
   onDocumentDataChange,
   role = 'layout',
   className,
-  mediaUid,
   pageInfo,
   initialZoomMode = 'width',
   initialCustomZoom = 100,
 }: LayoutEditorProps): React.ReactElement {
+  const mediaUid = pageInfo?.mediaUid;
   const isViewer = role === 'viewer';
   const [resourcesReady, setResourcesReady] = React.useState(false);
   const [documentData, setDocumentData] = React.useState<DocumentData>(() =>
@@ -1416,7 +1430,7 @@ export function LayoutEditor({
         </div>
 
         {!isViewer && (
-          <EditorSidebar open={sidebarOpen} rootRef={rootRef} role={role} mediaUid={mediaUid} documentData={documentData} pageInfo={pageInfo} />
+          <EditorSidebar open={sidebarOpen} rootRef={rootRef} role={role} documentData={documentData} pageInfo={pageInfo} />
         )}
       </div>
 
