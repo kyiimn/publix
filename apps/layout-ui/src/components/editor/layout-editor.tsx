@@ -34,6 +34,7 @@ import { PlaceGunPanel } from '@/components/editor/place-gun-panel';
 import { EditorToolbar, type ActivePopover } from '@/components/editor/editor-toolbar';
 import { EditManagerProvider } from '@/contexts/edit-manager-context';
 import { EditorModeToolbar, type ToolbarMode } from '@/components/editor/editor-mode-toolbar';
+import { useEditorHistory } from '@/hooks/editor/use-editor-history';
 import type { ZIndexOrder } from '@/components/editor/editor-toolbar';
 import { type PartialBoxStyle } from '@/components/editor/box-style-popover';
 import { type PartialImageStyle, type OverlapPadding, type ImageStyle } from '@/components/editor/image-style-popover';
@@ -44,10 +45,10 @@ import { ElementPatternDialog } from '@/components/editor/element-pattern-dialog
 import { StylePatternDialog } from '@/components/editor/style-pattern-dialog';
 import { Loader2 } from 'lucide-react';
 import { getAiStatus } from '@/lib/editor-ai';
-import { useAiFitLoop } from '@/hooks/use-ai-fit-loop';
-import { useBylinePosition } from '@/hooks/use-byline-position';
-import { useEditorContextMenu } from '@/hooks/use-editor-context-menu';
-import { useInsertContextMenu } from '@/hooks/use-insert-context-menu';
+import { useAiFitLoop } from '@/hooks/editor/use-ai-fit-loop';
+import { useBylinePosition } from '@/hooks/editor/use-byline-position';
+import { useEditorContextMenu } from '@/hooks/editor/use-editor-context-menu';
+import { useInsertContextMenu } from '@/hooks/editor/use-insert-context-menu';
 
 const INITIAL_CONTAINER_SIZE = { width: 0, height: 0 };
 const PADDING = 32;
@@ -533,6 +534,7 @@ export function LayoutEditor({
   const paddingLeft = documentData.paddingLeft ?? 0;
   const paddingRight = documentData.paddingRight ?? 0;
   const previewRef = React.useRef<HTMLDivElement>(null);
+  const previewScrollRef = React.useRef<HTMLDivElement>(null);
   const [previewContainerSize, setPreviewContainerSize] = React.useState(INITIAL_CONTAINER_SIZE);
   const [zoomMode, setZoomMode] = React.useState<ZoomMode>(initialZoomMode);
   const [customZoom, setCustomZoom] = React.useState(initialCustomZoom);
@@ -551,6 +553,7 @@ export function LayoutEditor({
   const rootRef = React.useRef<HTMLDivElement>(null);
 
   const [toolbarMode, setToolbarMode] = React.useState<ToolbarMode>('select');
+  const toolbarModeRef = React.useRef<ToolbarMode>(toolbarMode);
   const [ctrlPressed, setCtrlPressed] = React.useState(false);
   const [selectedLayouts, setSelectedLayouts] = React.useState<readonly LayoutBoxElement[]>([]);
   const selectedLayoutsRef = React.useRef<readonly LayoutBoxElement[]>(selectedLayouts);
@@ -677,6 +680,31 @@ export function LayoutEditor({
   }, [selectedLayouts]);
 
   React.useEffect(() => {
+    toolbarModeRef.current = toolbarMode;
+  }, [toolbarMode]);
+
+  const {
+    canUndo,
+    canRedo,
+    undo,
+    redo,
+    pushSnapshot,
+    resetHistory,
+    isRestoringRef,
+  } = useEditorHistory({
+    elementRef: layoutDocRef,
+    managerRef: editManagerRef,
+    scrollContainerRef: previewScrollRef,
+    setToolbarMode,
+    toolbarModeRef,
+  });
+
+  React.useEffect(() => {
+    if (!resourcesReady) return;
+    resetHistory();
+  }, [initialDocumentData, resourcesReady, resetHistory]);
+
+  React.useEffect(() => {
     const { insertMode, layoutEditMode, textEditMode } = resolveEditState(toolbarMode, ctrlPressed);
     if (!editManagerRef.current) return;
     const manager = editManagerRef.current;
@@ -739,6 +767,19 @@ export function LayoutEditor({
   React.useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent): void => {
       if (e.key === 'Control' && !ctrlPressed) setCtrlPressed(true);
+      // undo: Ctrl+Z (Mac: Cmd+Z)
+      // redo: Ctrl+Shift+Z (Mac: Cmd+Shift+Z) 또는 Ctrl+Y
+      if ((e.ctrlKey || e.metaKey) && (e.key === 'z' || e.key === 'Z' || e.key === 'y')) {
+        const isRedo = e.shiftKey ? e.key === 'z' || e.key === 'Z' : e.key === 'y';
+        const isUndo = !e.shiftKey && (e.key === 'z' || e.key === 'Z');
+        if (isUndo && canUndo) {
+          e.preventDefault();
+          undo();
+        } else if (isRedo && canRedo) {
+          e.preventDefault();
+          redo();
+        }
+      }
     };
     const handleKeyUp = (e: KeyboardEvent): void => {
       if (e.key === 'Control') setCtrlPressed(false);
@@ -752,7 +793,7 @@ export function LayoutEditor({
       window.removeEventListener('keyup', handleKeyUp);
       window.removeEventListener('blur', handleBlur);
     };
-  }, [ctrlPressed]);
+  }, [ctrlPressed, canUndo, canRedo, undo, redo]);
 
   const handleCtrlWheel = React.useCallback((e: WheelEvent): void => {
     if (!e.ctrlKey && !e.metaKey) return;
@@ -966,8 +1007,18 @@ export function LayoutEditor({
   React.useEffect(() => {
     if (!editManagerRef.current) return;
     const manager = editManagerRef.current;
-    const handleBoxPropertyChange = (event: EditManagerEvent): void => {
+
+    const handleMutation = (event: EditManagerEvent): void => {
+      if (isRestoringRef.current) return;
+      if (event.canceled) return;
       syncDocumentDataFromElement();
+      pushSnapshot();
+    };
+
+    const handleBoxPropertyChange = (event: EditManagerEvent): void => {
+      if (isRestoringRef.current) return;
+      syncDocumentDataFromElement();
+      pushSnapshot();
       const prop = event.boxPropertyDetail?.property;
       if (prop === 'zIndex' || prop === 'role' || prop === 'priority') {
         const current = selectedLayoutsRef.current;
@@ -976,21 +1027,21 @@ export function LayoutEditor({
         }
       }
     };
-    manager.addEventListener('textChange', syncDocumentDataFromElement);
-    manager.addEventListener('layoutMove', syncDocumentDataFromElement);
-    manager.addEventListener('layoutResize', syncDocumentDataFromElement);
-    manager.addEventListener('layoutAdd', syncDocumentDataFromElement);
-    manager.addEventListener('layoutRemove', syncDocumentDataFromElement);
+    manager.addEventListener('textChange', handleMutation);
+    manager.addEventListener('layoutMove', handleMutation);
+    manager.addEventListener('layoutResize', handleMutation);
+    manager.addEventListener('layoutAdd', handleMutation);
+    manager.addEventListener('layoutRemove', handleMutation);
     manager.addEventListener('boxPropertyChange', handleBoxPropertyChange);
     return () => {
-      manager.removeEventListener('textChange', syncDocumentDataFromElement);
-      manager.removeEventListener('layoutMove', syncDocumentDataFromElement);
-      manager.removeEventListener('layoutResize', syncDocumentDataFromElement);
-      manager.removeEventListener('layoutAdd', syncDocumentDataFromElement);
-      manager.removeEventListener('layoutRemove', syncDocumentDataFromElement);
+      manager.removeEventListener('textChange', handleMutation);
+      manager.removeEventListener('layoutMove', handleMutation);
+      manager.removeEventListener('layoutResize', handleMutation);
+      manager.removeEventListener('layoutAdd', handleMutation);
+      manager.removeEventListener('layoutRemove', handleMutation);
       manager.removeEventListener('boxPropertyChange', handleBoxPropertyChange);
     };
-  }, [syncDocumentDataFromElement, recomputeSelectionBoxStyle]);
+  }, [syncDocumentDataFromElement, recomputeSelectionBoxStyle, pushSnapshot, isRestoringRef]);
 
   React.useEffect(() => {
     const colorRegistry = ColorRegistry.getInstance();
@@ -1385,6 +1436,10 @@ export function LayoutEditor({
           onSidebarToggle={handleSidebarToggle}
           aiFitMode={aiFitMode}
           onAiFitModeChange={setAiFitMode}
+          canUndo={canUndo}
+          canRedo={canRedo}
+          onUndo={undo}
+          onRedo={redo}
         />
       )}
 
@@ -1393,7 +1448,7 @@ export function LayoutEditor({
           <EditorModeToolbar mode={toolbarMode} onModeChange={setToolbarMode} />
         )}
         <div ref={previewRef} className="relative flex-1 min-w-0 min-h-0 bg-muted/90">
-          <div className="h-full overflow-auto p-4">
+          <div ref={previewScrollRef} className="h-full overflow-auto p-4">
             <div style={{
               boxShadow: '0 0 1px #000000, 4px 4px 24px #00000040',
               width: `${width * previewScale}mm`,

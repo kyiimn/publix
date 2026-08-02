@@ -4,7 +4,7 @@ import { Button } from '@/components/ui/button';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Separator } from '@/components/ui/separator';
-import { Settings2, PanelRightIcon, PanelRightCloseIcon, Trash2, ChevronsUp, ChevronUp, ChevronDown, ChevronsDown } from 'lucide-react';
+import { Settings2, PanelRightIcon, PanelRightCloseIcon, Trash2, ChevronsUp, ChevronUp, ChevronDown, ChevronsDown, Undo2, Redo2 } from 'lucide-react';
 import type { BoxPosition, BoxBorderStyle } from 'layout-element/react';
 import { TextStylePopover } from '@/components/editor/text-style-popover';
 import { ColumnSettingPopover } from '@/components/editor/column-setting-popover';
@@ -94,6 +94,14 @@ type EditorToolbarProps = {
   aiFitMode?: 'auto' | 'manual';
   /** AI 자동 맞춤 모드 변경 콜백. */
   onAiFitModeChange?: (mode: 'auto' | 'manual') => void;
+  /** undo 실행 가능 여부. */
+  canUndo: boolean;
+  /** redo 실행 가능 여부. */
+  canRedo: boolean;
+  /** undo 실행 콜백. */
+  onUndo: () => void;
+  /** redo 실행 콜백. */
+  onRedo: () => void;
 };
 
 /**
@@ -159,6 +167,10 @@ export function EditorToolbar({
   onSidebarToggle,
   aiFitMode,
   onAiFitModeChange,
+  canUndo,
+  canRedo,
+  onUndo,
+  onRedo,
 }: EditorToolbarProps): React.ReactElement {
   return (
     <div className="flex items-center gap-2 border-b bg-card px-3 py-1.5">
@@ -389,6 +401,48 @@ export function EditorToolbar({
           <Separator orientation="vertical" />
         </>
       )}
+      <Separator orientation="vertical" />
+      <div className="flex items-center" role="group" aria-label="undo redo">
+        <Tooltip>
+          <TooltipTrigger
+            render={(props) => (
+              <Button
+                {...props}
+                type="button"
+                variant="ghost"
+                size="icon"
+                onClick={onUndo}
+                disabled={!canUndo}
+                className="size-7"
+                aria-label="실행 취소"
+              >
+                <Undo2 className="size-3.5" />
+              </Button>
+            )}
+          />
+          <TooltipContent>실행 취소 (Ctrl+Z)</TooltipContent>
+        </Tooltip>
+        <Tooltip>
+          <TooltipTrigger
+            render={(props) => (
+              <Button
+                {...props}
+                type="button"
+                variant="ghost"
+                size="icon"
+                onClick={onRedo}
+                disabled={!canRedo}
+                className="size-7"
+                aria-label="다시 실행"
+              >
+                <Redo2 className="size-3.5" />
+              </Button>
+            )}
+          />
+          <TooltipContent>다시 실행 (Ctrl+Shift+Z)</TooltipContent>
+        </Tooltip>
+      </div>
+      <Separator orientation="vertical" />
       <Tooltip>
         <TooltipTrigger
           render={(props) => (

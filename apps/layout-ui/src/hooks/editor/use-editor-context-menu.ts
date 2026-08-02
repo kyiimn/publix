@@ -9,7 +9,7 @@ import {
   NONE_ROLE_OPTION,
   type LayoutEditorRole,
 } from '@/components/editor/box-role';
-import { buildRoleMenuItems, getBaseRoleOptions } from '@/hooks/build-role-menu-items';
+import { buildRoleMenuItems, getBaseRoleOptions } from '@/hooks/editor/build-role-menu-items';
 import { resolveParagraphFromLayout } from '@/components/editor/column-setting';
 import { fetchApi } from '@/lib/api';
 import type { PagePatternResponse } from '@paper-gen/dto';

@@ -1,0 +1,361 @@
+import * as React from 'react';
+import type { DocumentData } from 'layout-element/react';
+import type { EditManager } from 'layout-element/react';
+import { SelectionRange } from 'layout-element';
+import { LayoutParagraphElement } from 'layout-element';
+import type { LayoutDocumentElement } from 'layout-element';
+import type { ToolbarMode } from '@/components/editor/editor-mode-toolbar';
+
+/**
+ * 편집기 스냅샷 — undo/redo 한 단위를 구성하는 직렬화 가능한 상태.
+ *
+ * `documentData` 외에 선택/포커스/커서/스크롤 상태를 함께 저장하여
+ * undo 복원 시 사용자가 편집 위치로 자연스럽게 돌아가도록 한다.
+ * zoom은 의도적으로 제외 — 하이브리드 방식으로 현재 zoom을 유지한다.
+ */
+export interface EditorSnapshot {
+  /** 문서 트리 전체. ID를 포함하므로 복원 후 요소 재탐색 가능. */
+  readonly documentData: DocumentData;
+  /** 선택된 레이아웃 요소 ID 목록. */
+  readonly selectedLayoutIds: readonly string[];
+  /** 툴바 모드. */
+  readonly toolbarMode: ToolbarMode;
+  /** 포커스된 단락 ID. 없으면 null. */
+  readonly focusedParagraphId: string | null;
+  /** 커서 문자 오프셋. 포커스 없으면 null. */
+  readonly cursorOffset: number | null;
+  /** 텍스트 선택 영역 (anchor/focus 오프셋). 없으면 null. */
+  readonly selectionOffsets: { readonly anchor: number; readonly focus: number } | null;
+  /** 프리뷰 컨테이너의 스크롤 위치 (top/left). */
+  readonly scrollTop: number;
+  readonly scrollLeft: number;
+}
+
+/**
+ * 직렬화된 선택 영역을 SelectionRange 객체로 복원한다.
+ *
+ * @param offsets - anchor/focus 오프셋 객체
+ * @returns 복원된 SelectionRange 인스턴스
+ *
+ * @example
+ * const range = deserializeSelection({ anchor: 5, focus: 10 });
+ * manager.focusParagraph(id, { selection: range });
+ */
+function deserializeSelection(offsets: { readonly anchor: number; readonly focus: number }): SelectionRange {
+  return SelectionRange.fromOffsets(offsets.anchor, offsets.focus);
+}
+
+/**
+ * EditManager에서 현재 편집 상태를 읽어 스냅샷을 생성한다.
+ *
+ * @param documentData - LayoutDocumentElement.data getter 결과
+ * @param manager - EditManager 인스턴스
+ * @param toolbarMode - 현재 툴바 모드
+ * @param scrollContainer - 스크롤 위치를 읽을 컨테이너 요소
+ * @returns 현재 상태를 나타내는 EditorSnapshot
+ *
+ * @example
+ * const snapshot = captureSnapshot(element.data, manager, 'text-edit', scrollEl);
+ */
+function captureSnapshot(
+  documentData: DocumentData,
+  manager: EditManager,
+  toolbarMode: ToolbarMode,
+  scrollContainer: HTMLElement | null,
+): EditorSnapshot {
+  const focusedParagraph = manager.focusedParagraph;
+  const selection = manager.selection;
+  return {
+    documentData,
+    selectedLayoutIds: manager.selectedLayoutIds,
+    toolbarMode,
+    focusedParagraphId: focusedParagraph?.id ?? null,
+    cursorOffset: manager.cursorOffset,
+    selectionOffsets: selection
+      ? { anchor: selection.anchor.textOffset, focus: selection.focus.textOffset }
+      : null,
+    scrollTop: scrollContainer?.scrollTop ?? 0,
+    scrollLeft: scrollContainer?.scrollLeft ?? 0,
+  };
+}
+
+/**
+ * 스냅샷을 EditManager + LayoutDocumentElement에 복원한다.
+ *
+ * zoom은 유지(hybrid)하고 스크롤은 편집 위치가 보이도록 보정한다.
+ * 복원 중 발생하는 EditManager 이벤트가 다시 히스토리에 push되지 않도록
+ * caller에서 isRestoringRef 플래그로 가드해야 한다.
+ *
+ * @param snapshot - 복원할 스냅샷
+ * @param element - LayoutDocumentElement (data setter 트리거)
+ * @param manager - EditManager 인스턴스
+ * @param setToolbarMode - 툴바 모드 setState
+ * @param scrollContainer - 스크롤 보정 대상 컨테이너
+ * @returns 복원 성공 여부
+ *
+ * @example
+ * isRestoringRef.current = true;
+ * restoreSnapshot(snapshot, element, manager, setToolbarMode, scrollEl);
+ * requestAnimationFrame(() => { isRestoringRef.current = false; });
+ */
+function restoreSnapshot(
+  snapshot: EditorSnapshot,
+  element: LayoutDocumentElement,
+  manager: EditManager,
+  setToolbarMode: (mode: ToolbarMode) => void,
+  scrollContainer: HTMLElement | null,
+): boolean {
+  // 1. documentData 복원 — data setter가 전체 트리 재구축
+  element.data = snapshot.documentData;
+
+  // 2. 툴바 모드 복원
+  setToolbarMode(snapshot.toolbarMode);
+
+  // 3. DOM 재구축 완료 후 selection/포커스/스크롤 복원 (다음 프레임)
+  requestAnimationFrame(() => {
+    // 3-1. 레이아웃 선택 복원
+    if (snapshot.selectedLayoutIds.length > 0) {
+      manager.selectLayout([...snapshot.selectedLayoutIds]);
+    } else {
+      manager.clearLayoutSelection(false);
+    }
+
+    // 3-2. 텍스트 포커스 + 커서/선택 복원
+    if (snapshot.focusedParagraphId) {
+      const selection = snapshot.selectionOffsets
+        ? deserializeSelection(snapshot.selectionOffsets)
+        : undefined;
+      manager.focusParagraph(snapshot.focusedParagraphId, {
+        cursorOffset: snapshot.cursorOffset ?? undefined,
+        selection,
+      });
+    }
+
+    // 3-3. 스크롤 복원 (하이브리드: zoom 유지, 편집 위치가 보이도록)
+    if (scrollContainer) {
+      scrollContainer.scrollTop = snapshot.scrollTop;
+      scrollContainer.scrollLeft = snapshot.scrollLeft;
+
+      // 포커스된 단락이 화면 밖이면 보이도록 보정
+      if (snapshot.focusedParagraphId) {
+        const paragraph = element.querySelector(
+          '#' + CSS.escape(snapshot.focusedParagraphId),
+        );
+        if (paragraph instanceof LayoutParagraphElement) {
+          paragraph.scrollIntoView({ block: 'center', behavior: 'auto' });
+        }
+      }
+    }
+  });
+
+  return true;
+}
+
+/**
+ * 두 DocumentData가 동등한지 JSON 직렬화 비교로 판단한다.
+ *
+ * ESC 취소된 드래그/리사이즈 등 실제 데이터 변경이 없는 경우
+ * 불필요한 undo 항목 push를 막기 위해 사용한다.
+ *
+ * @param a - 첫 번째 DocumentData
+ * @param b - 두 번째 DocumentData
+ * @returns JSON 문자열이 동일하면 true
+ *
+ * @example
+ * if (documentDataEqual(lastPushed, current)) return; // 가드 통과
+ */
+function documentDataEqual(a: DocumentData, b: DocumentData): boolean {
+  return JSON.stringify(a) === JSON.stringify(b);
+}
+
+type UseEditorHistoryOptions = {
+  /** LayoutDocumentElement ref — data getter/setter 접근용. */
+  elementRef: React.RefObject<LayoutDocumentElement | null>;
+  /** EditManager ref — selection/focus/cursor 읽기 및 복원용. */
+  managerRef: React.RefObject<EditManager | null>;
+  /** 프리뷰 스크롤 컨테이너 ref (overflow-auto div). */
+  scrollContainerRef: React.RefObject<HTMLDivElement | null>;
+  /** 툴바 모드 setter. */
+  setToolbarMode: (mode: ToolbarMode) => void;
+  /** 현재 툴바 모드 ref — pushSnapshot 시점에 읽어 스냅샷에 저장. */
+  toolbarModeRef: React.RefObject<ToolbarMode>;
+  /** 최대 히스토리 항목 수. 기본값 50. */
+  maxHistory?: number;
+};
+
+type UseEditorHistoryResult = {
+  /** undo 스택에 항목이 있으면 true. */
+  canUndo: boolean;
+  /** redo 스택에 항목이 있으면 true. */
+  canRedo: boolean;
+  /** 현재 편집 세션 시작 시점의 스냅샷 (coalescing용). */
+  pushSnapshot: () => void;
+  /** undo 실행. 복원 중 이벤트가 push되지 않도록 가드한다. */
+  undo: () => void;
+  /** redo 실행. 복원 중 이벤트가 push되지 않도록 가드한다. */
+  redo: () => void;
+  /** 히스토리 전체 초기화 (문서 로드 시). */
+  resetHistory: () => void;
+  /** 복원 중인지 여부를 나타내는 ref. LayoutEditor에서 이벤트 가드용으로 사용. */
+  isRestoringRef: React.RefObject<boolean>;
+};
+
+/**
+ * LayoutEditor undo/redo 히스토리 관리 훅.
+ *
+ * 스냅샷 단위: documentData + selectedLayoutIds + toolbarMode +
+ * focusedParagraphId + cursorOffset + selectionOffsets + scrollPosition.
+ * zoom은 의도적으로 제외 (하이브리드 방식).
+ *
+ * coalescing: 연속된 텍스트 편집(같은 포커스 유지)은 한 undo 단위로 합친다.
+ * no-re-push: undo/redo 실행 중 발생하는 이벤트가 히스토리에 push되지 않는다.
+ *
+ * @param options - {@link UseEditorHistoryOptions}
+ * @returns undo/redo 제어 인터페이스
+ *
+ * @example
+ * ```tsx
+ * const { canUndo, canRedo, undo, redo, pushSnapshot, isRestoringRef } = useEditorHistory({
+ *   elementRef: layoutDocRef,
+ *   managerRef: editManagerRef,
+ *   scrollContainerRef: previewScrollRef,
+ *   setToolbarMode,
+ *   toolbarModeRef,
+ * });
+ *
+ * // EditManager mutation 이벤트 리스너에서
+ * if (isRestoringRef.current) return; // 복원 중 push 차단
+ * if (event.canceled) return; // ESC 취소 가드
+ * pushSnapshot();
+ * ```
+ */
+export function useEditorHistory({
+  elementRef,
+  managerRef,
+  scrollContainerRef,
+  setToolbarMode,
+  toolbarModeRef,
+  maxHistory = 50,
+}: UseEditorHistoryOptions): UseEditorHistoryResult {
+  const undoStackRef = React.useRef<EditorSnapshot[]>([]);
+  const redoStackRef = React.useRef<EditorSnapshot[]>([]);
+  const isRestoringRef = React.useRef(false);
+  const lastPushedDataRef = React.useRef<DocumentData | null>(null);
+  const [canUndo, setCanUndo] = React.useState(false);
+  const [canRedo, setCanRedo] = React.useState(false);
+
+  const updateFlags = React.useCallback((): void => {
+    setCanUndo(undoStackRef.current.length >= 2);
+    setCanRedo(redoStackRef.current.length > 0);
+  }, []);
+
+  const pushSnapshot = React.useCallback((): void => {
+    if (isRestoringRef.current) return;
+    const element = elementRef.current;
+    const manager = managerRef.current;
+    if (!element || !manager) return;
+
+    const currentData = element.data;
+    // 2-stage 가드: 직전 push와 동일한 documentData면 push 생략
+    if (lastPushedDataRef.current && documentDataEqual(lastPushedDataRef.current, currentData)) {
+      return;
+    }
+
+    const snapshot = captureSnapshot(
+      currentData,
+      manager,
+      toolbarModeRef.current,
+      scrollContainerRef.current,
+    );
+
+    undoStackRef.current.push(snapshot);
+    if (undoStackRef.current.length > maxHistory) {
+      undoStackRef.current.shift();
+    }
+    // 새 push 시 redo 스택 초기화 (undo 후 새 편집이 들어오면 redo 불가)
+    redoStackRef.current = [];
+    lastPushedDataRef.current = currentData;
+    updateFlags();
+  }, [elementRef, managerRef, scrollContainerRef, toolbarModeRef, maxHistory, updateFlags]);
+
+  const undo = React.useCallback((): void => {
+    // undo 스택의 마지막 항목은 항상 "현재 상태"이므로, undo하려면
+    // 그것을 redo로 옮기고 그 이전 항목을 복원해야 한다.
+    if (undoStackRef.current.length < 2) return;
+    const element = elementRef.current;
+    const manager = managerRef.current;
+    if (!element || !manager) return;
+
+    // 현재 상태(스택 top)를 redo로 이동
+    const currentSnapshot = undoStackRef.current.pop()!;
+    redoStackRef.current.push(currentSnapshot);
+
+    // 그 이전 상태를 복원
+    const snapshot = undoStackRef.current[undoStackRef.current.length - 1]!;
+
+    isRestoringRef.current = true;
+    restoreSnapshot(snapshot, element, manager, setToolbarMode, scrollContainerRef.current);
+    lastPushedDataRef.current = snapshot.documentData;
+
+    requestAnimationFrame(() => {
+      requestAnimationFrame(() => {
+        isRestoringRef.current = false;
+      });
+    });
+    updateFlags();
+  }, [elementRef, managerRef, scrollContainerRef, toolbarModeRef, setToolbarMode, updateFlags]);
+
+  const redo = React.useCallback((): void => {
+    if (redoStackRef.current.length === 0) return;
+    const element = elementRef.current;
+    const manager = managerRef.current;
+    if (!element || !manager) return;
+
+    const snapshot = redoStackRef.current.pop()!;
+
+    isRestoringRef.current = true;
+    restoreSnapshot(snapshot, element, manager, setToolbarMode, scrollContainerRef.current);
+    lastPushedDataRef.current = snapshot.documentData;
+
+    // 복원한 상태를 undo 스택 top에 추가 (현재 상태를 나타냄)
+    undoStackRef.current.push(snapshot);
+
+    requestAnimationFrame(() => {
+      requestAnimationFrame(() => {
+        isRestoringRef.current = false;
+      });
+    });
+    updateFlags();
+  }, [elementRef, managerRef, scrollContainerRef, toolbarModeRef, setToolbarMode, updateFlags]);
+
+  const resetHistory = React.useCallback((): void => {
+    undoStackRef.current = [];
+    redoStackRef.current = [];
+    lastPushedDataRef.current = null;
+    // 초기 상태를 첫 undo 항목으로 push — 모든 편집을 undo하면 원본으로 복귀
+    const element = elementRef.current;
+    const manager = managerRef.current;
+    if (element && manager) {
+      const currentData = element.data;
+      const snapshot = captureSnapshot(
+        currentData,
+        manager,
+        toolbarModeRef.current,
+        scrollContainerRef.current,
+      );
+      undoStackRef.current.push(snapshot);
+      lastPushedDataRef.current = currentData;
+    }
+    updateFlags();
+  }, [elementRef, managerRef, scrollContainerRef, toolbarModeRef, updateFlags]);
+
+  return {
+    canUndo,
+    canRedo,
+    pushSnapshot,
+    undo,
+    redo,
+    resetHistory,
+    isRestoringRef,
+  };
+}
