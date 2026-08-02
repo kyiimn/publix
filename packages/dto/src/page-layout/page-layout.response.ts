@@ -13,6 +13,8 @@ export type PageLayoutResponse = {
   /** Timestamp of the most recent press. null if never pressed. */
   pressedAt: string | null;
   /** Denormalised from PagePlan → Media. */
+  mediaUid: string;
+  /** Denormalised from PagePlan → Media. */
   mediaName: string;
   /** Denormalised from PagePlan → Publish (YYYYMMDD). */
   pubDate: string;

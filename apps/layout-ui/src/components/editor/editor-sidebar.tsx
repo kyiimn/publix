@@ -14,6 +14,8 @@ import {
 
 /** 지면 정보에서 패널 검색조건 기본값으로 전달할 항목. */
 export type PageInfo = {
+  /** 매체 UID */
+  mediaUid?: string;
   /** 게재일 (YYYYMMDD) */
   pubDate?: string;
   /** 면 번호 */
@@ -175,6 +177,8 @@ export function EditorSidebar({
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [],
   );
+  const effectiveMediaUid = pageInfo?.mediaUid ?? mediaUid;
+
   const [articleFilters, setArticleFilters] =
     React.useState<ArticlePaneFilters>(initialArticleFilters);
   const [articleListRatio, setArticleListRatio] =
@@ -249,6 +253,7 @@ export function EditorSidebar({
             {isAdOnly ? (
               <TabsContent value="ad" className="m-0 h-full data-active:block">
                 <AdPane
+                  mediaUid={effectiveMediaUid}
                   filters={adFilters}
                   onFiltersChange={setAdFilters}
                   listRatio={adListRatio}
@@ -259,6 +264,7 @@ export function EditorSidebar({
               <>
                 <TabsContent value="article" className="m-0 h-full data-active:block">
                   <ArticlePane
+                    mediaUid={effectiveMediaUid}
                     filters={articleFilters}
                     onFiltersChange={setArticleFilters}
                     listRatio={articleListRatio}
@@ -267,6 +273,7 @@ export function EditorSidebar({
                 </TabsContent>
                 <TabsContent value="image" className="m-0 h-full data-active:block">
                   <ImagePane
+                    mediaUid={effectiveMediaUid}
                     filters={imageFilters}
                     onFiltersChange={setImageFilters}
                     listRatio={imageListRatio}
@@ -274,10 +281,11 @@ export function EditorSidebar({
                   />
                 </TabsContent>
                 <TabsContent value="pattern" className="m-0 h-full data-active:block">
-                  <PagePatternPane mediaUid={mediaUid ?? ''} documentData={documentData} />
+                  <PagePatternPane mediaUid={effectiveMediaUid ?? ''} documentData={documentData} />
                 </TabsContent>
                 <TabsContent value="ad" className="m-0 h-full data-active:block">
                   <AdPane
+                    mediaUid={effectiveMediaUid}
                     filters={adFilters}
                     onFiltersChange={setAdFilters}
                     listRatio={adListRatio}

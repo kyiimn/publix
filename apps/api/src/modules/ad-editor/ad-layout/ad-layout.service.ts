@@ -32,7 +32,7 @@ const DAILY_PLAN_INCLUDE = {
       section: { select: { name: true } },
       region: { select: { name: true } },
       workerUser: { select: { name: true } },
-      publish: { select: { pubDate: true, media: { select: { name: true, companyUid: true, company: { select: { name: true } } } } } },
+      publish: { select: { pubDate: true, media: { select: { uid: true, name: true, companyUid: true, company: { select: { name: true } } } } } },
     },
   },
 } as const;
@@ -62,7 +62,7 @@ type AdLayoutWithRelations = {
     section: { name: string };
     region: { name: string };
     workerUser: { name: string } | null;
-    publish: { pubDate: string; media: { name: string; companyUid: string; company: { name: string } } };
+    publish: { pubDate: string; media: { uid: string; name: string; companyUid: string; company: { name: string } } };
   };
   adRegion: { name: string };
 };
@@ -73,6 +73,7 @@ const formatAdLayout = (pl: AdLayoutWithRelations): AdLayoutResponse => {
     ...rest,
     pressedAt: pressedAt ? pressedAt.toISOString() : null,
     updatedAt: updatedAt ? updatedAt.toISOString() : null,
+    mediaUid: plan.publish.media.uid,
     mediaName: plan.publish.media.name,
     pubDate: plan.publish.pubDate,
     page: plan.page,
@@ -124,7 +125,7 @@ export class AdLayoutService {
         section: { select: { name: true } },
         region: { select: { name: true } },
         workerUser: { select: { name: true } },
-        publish: { select: { pubDate: true, media: { select: { name: true } } } },
+        publish: { select: { pubDate: true, media: { select: { uid: true, name: true } } } },
       },
     });
 
@@ -178,6 +179,7 @@ export class AdLayoutService {
             pressedCount: 0,
             pressedAt: null,
             updatedAt: null,
+            mediaUid: dp.publish.media.uid,
             mediaName: dp.publish.media.name,
             pubDate: dp.publish.pubDate,
             page: dp.page,

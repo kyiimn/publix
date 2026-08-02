@@ -36,7 +36,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select';
-import { useWorkspace } from '@/contexts/workspace-context';
+
 import { fetchApi, fetchBlob, arrayBufferToBase64, ApiError, buildQueryString, getErrorMessage } from '@/lib/api';
 import { getMimeType } from '@/components/media';
 import { pxToMm } from '@/lib/utils';
@@ -105,6 +105,7 @@ const EMPTY_AD_FORM: AdFormData = {
 };
 
 type AdPaneProps = {
+  mediaUid: string | undefined;
   filters: AdPaneFilters;
   onFiltersChange: (filters: AdPaneFilters) => void;
   listRatio: number;
@@ -118,13 +119,13 @@ const updateFilters = (
 ): AdPaneFilters => ({ ...prev, ...patch });
 
 export function AdPane({
+  mediaUid,
   filters,
   onFiltersChange,
   listRatio,
   onListRatioChange,
   onAdDoubleClick,
 }: AdPaneProps): React.ReactElement {
-  const { mediaUid } = useWorkspace();
   const editManager = useEditManagerContext();
   const { pubDate, pageNumber, editionUid, adRegionUid, isFixed } = filters;
   const isFixedMode = isFixed === 'fixed';

@@ -36,7 +36,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select';
-import { useWorkspace } from '@/contexts/workspace-context';
+
 import { fetchApi, fetchBlob, arrayBufferToBase64, ApiError, buildQueryString, getErrorMessage } from '@/lib/api';
 import { getMimeType } from '@/components/media';
 import { pxToMm } from '@/lib/utils';
@@ -113,6 +113,7 @@ const EMPTY_IMAGE_FORM: ImageFormData = {
 };
 
 type ImagePaneProps = {
+  mediaUid: string | undefined;
   filters: ImagePaneFilters;
   onFiltersChange: (filters: ImagePaneFilters) => void;
   listRatio: number;
@@ -126,13 +127,13 @@ const updateFilters = (
 ): ImagePaneFilters => ({ ...prev, ...patch });
 
 export function ImagePane({
+  mediaUid,
   filters,
   onFiltersChange,
   listRatio,
   onListRatioChange,
   onImageDoubleClick,
 }: ImagePaneProps): React.ReactElement {
-  const { mediaUid } = useWorkspace();
   const editManager = useEditManagerContext();
   const { pubDate, pageNumber, editionUid, regionUid, imageType, isFixed } = filters;
   const isFixedMode = isFixed === 'fixed';

@@ -36,7 +36,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select';
-import { useWorkspace } from '@/contexts/workspace-context';
+
 import { fetchApi, ApiError, buildQueryString, getErrorMessage } from '@/lib/api';
 import { cn } from '@/lib/utils';
 import {
@@ -118,6 +118,7 @@ export type ArticlePaneFilters = {
 };
 
 type ArticlePaneProps = {
+  mediaUid: string | undefined;
   filters: ArticlePaneFilters;
   onFiltersChange: (filters: ArticlePaneFilters) => void;
   listRatio: number;
@@ -131,13 +132,13 @@ const updateFilters = (
 ): ArticlePaneFilters => ({ ...prev, ...patch });
 
 export function ArticlePane({
+  mediaUid,
   filters,
   onFiltersChange,
   listRatio,
   onListRatioChange,
   onArticleDoubleClick,
 }: ArticlePaneProps): React.ReactElement {
-  const { mediaUid } = useWorkspace();
   const editManager = useEditManagerContext();
   const { pubDate, pageNumber, editionUid, regionUid, isFixed } = filters;
   const isFixedMode = isFixed === 'fixed';

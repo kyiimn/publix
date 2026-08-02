@@ -24,7 +24,7 @@ const DAILY_PLAN_INCLUDE = {
       section: { select: { name: true } },
       region: { select: { name: true } },
       workerUser: { select: { name: true } },
-      publish: { select: { pubDate: true, media: { select: { name: true, companyUid: true, company: { select: { name: true } } } } } },
+      publish: { select: { pubDate: true, media: { select: { uid: true, name: true, companyUid: true, company: { select: { name: true } } } } } },
       adInfo: { select: { name: true } },
     },
   },
@@ -52,7 +52,7 @@ type PageLayoutWithRelations = {
     section: { name: string };
     region: { name: string };
     workerUser: { name: string } | null;
-    publish: { pubDate: string; media: { name: string; companyUid: string; company: { name: string } } };
+    publish: { pubDate: string; media: { uid: string; name: string; companyUid: string; company: { name: string } } };
     adInfo: { name: string } | null;
   };
 };
@@ -63,6 +63,7 @@ const formatPageLayout = (pl: PageLayoutWithRelations): PageLayoutResponse => {
     ...rest,
     pressedAt: pressedAt ? pressedAt.toISOString() : null,
     updatedAt: updatedAt ? updatedAt.toISOString() : null,
+    mediaUid: plan.publish.media.uid,
     mediaName: plan.publish.media.name,
     pubDate: plan.publish.pubDate,
     page: plan.page,
@@ -113,7 +114,7 @@ export class PageLayoutService {
         section: { select: { name: true } },
         region: { select: { name: true } },
         workerUser: { select: { name: true } },
-        publish: { select: { pubDate: true, media: { select: { name: true, companyUid: true, company: { select: { name: true } } } } } },
+  publish: { select: { pubDate: true, media: { select: { uid: true, name: true, companyUid: true, company: { select: { name: true } } } } } },
         adInfo: { select: { name: true } },
       },
     });
@@ -168,7 +169,7 @@ export class PageLayoutService {
               section: { name: dp.section.name },
               region: { name: dp.region.name },
               workerUser: dp.workerUser ? { name: dp.workerUser.name } : null,
-              publish: { pubDate: dp.publish.pubDate, media: { name: dp.publish.media.name, companyUid: dp.publish.media.companyUid, company: { name: dp.publish.media.company.name } } },
+              publish: { pubDate: dp.publish.pubDate, media: { uid: dp.publish.media.uid, name: dp.publish.media.name, companyUid: dp.publish.media.companyUid, company: { name: dp.publish.media.company.name } } },
               adInfo: dp.adInfo ? { name: dp.adInfo.name } : null,
             },
           }));

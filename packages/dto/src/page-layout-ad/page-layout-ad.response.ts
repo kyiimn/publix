@@ -20,6 +20,8 @@ export type AdLayoutResponse = {
   pressedCount: number;
   pressedAt: string | null;
   /** Denormalised from PagePlan → Media. */
+  mediaUid: string;
+  /** Denormalised from PagePlan → Media. */
   mediaName: string;
   /** Denormalised from PagePlan → Publish (YYYYMMDD). */
   pubDate: string;
