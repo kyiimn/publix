@@ -835,6 +835,7 @@ export function LayoutEditor({
         borderStyle: first.borderStyle,
         borderColor: first.borderColor,
         backgroundColor: first.backgroundColor,
+        backgroundOpacity: first.backgroundOpacity,
         position: first.position,
         zIndex: first.zIndex,
         role: first.role,
@@ -854,6 +855,7 @@ export function LayoutEditor({
         if (next.borderStyle !== b.borderStyle) delete next.borderStyle;
         if (next.borderColor !== b.borderColor) delete next.borderColor;
         if (next.backgroundColor !== b.backgroundColor) delete next.backgroundColor;
+        if (next.backgroundOpacity !== b.backgroundOpacity) delete next.backgroundOpacity;
         if (next.position !== b.position) delete next.position;
         if (next.zIndex !== b.zIndex) delete next.zIndex;
         if (next.role !== b.role) delete next.role;
@@ -1186,6 +1188,7 @@ export function LayoutEditor({
             case 'borderStyle': box.borderStyle = value as BoxBorderStyle; break;
             case 'borderColor': box.borderColor = value as string; break;
             case 'backgroundColor': box.backgroundColor = value as string; break;
+            case 'backgroundOpacity': box.backgroundOpacity = value as number; break;
             case 'position': {
               const targetPosition = value as BoxPosition;
               if (box.position !== targetPosition) {

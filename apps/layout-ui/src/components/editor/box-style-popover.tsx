@@ -9,6 +9,7 @@ import {
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { Label } from '@/components/ui/label';
 import { UnitInput } from '@/components/ui/unit-input';
+import { Slider } from '@/components/ui/slider';
 import {
   Select,
   SelectContent,
@@ -32,6 +33,7 @@ import {
   PanelLeftDashed,
   Tag,
   ShieldAlert,
+  Droplet,
 } from 'lucide-react';
 
 const NULL_VALUE = '__null__';
@@ -52,6 +54,7 @@ export type BoxStyle = {
   borderStyle: BoxBorderStyle;
   borderColor: string;
   backgroundColor: string;
+  backgroundOpacity: number;
   position: BoxPosition;
   zIndex: number;
   role: BoxRole;
@@ -515,6 +518,28 @@ export function BoxStylePopover({
                 ))}
               </SelectContent>
             </Select>
+          </div>
+
+          {/* 배경색 투명도 — backgroundColor가 설정된 경우에만 의미 있음. 0~1 범위를 0~100% 슬라이더로 표시 */}
+          <div className="flex items-center gap-2">
+            <Droplet className="size-3.5 shrink-0 text-muted-foreground" />
+            <span className="text-xs text-muted-foreground w-16 shrink-0">배경 투명도</span>
+            <Slider
+              disabled={disabled}
+              className="flex-1"
+              min={0}
+              max={100}
+              step={1}
+              value={[Math.round((boxStyleProp?.backgroundOpacity ?? 1) * 100)]}
+              onValueChange={(value) => {
+                const pct = Array.isArray(value) ? value[0] : value;
+                if (pct == null) return;
+                handleChange('backgroundOpacity', pct / 100);
+              }}
+            />
+            <span className="text-xs tabular-nums w-9 text-right shrink-0">
+              {Math.round((boxStyleProp?.backgroundOpacity ?? 1) * 100)}%
+            </span>
           </div>
 
           <div className="border-t" />
