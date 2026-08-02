@@ -55,7 +55,7 @@ export function DatePicker({
   const handleSelect = React.useCallback(
     (date: Date | undefined) => {
       if (!date) {
-        onChange("");
+        setOpen(false);
         return;
       }
       onChange(format(date, "yyyyMMdd"));

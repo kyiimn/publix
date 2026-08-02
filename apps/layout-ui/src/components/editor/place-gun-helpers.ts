@@ -36,6 +36,7 @@ export const addArticleToPlaceGun = (manager: EditManager, article: ArticleRespo
       uid: article.uid,
       title: article.title,
       body: article.content,
+      byline: article.byline ?? '',
     },
   });
 };
