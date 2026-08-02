@@ -1,13 +1,16 @@
 import * as React from 'react';
-import { createFileRoute } from '@tanstack/react-router';
+import { createFileRoute, useNavigate } from '@tanstack/react-router';
+import { z } from 'zod';
 import { RefreshCw } from 'lucide-react';
 import { useWorkspace } from '@/contexts/workspace-context';
+import { useSaveRouteSearch } from '@/contexts/route-search-memory-context';
 import { fetchApi, buildQueryString, ApiError, getErrorMessage } from '@/lib/api';
 import { DataTable } from '@/components/data-table/data-table';
 import { LayoutEditor } from '@/components/editor/layout-editor';
 import type { DocumentData } from 'layout-element/react';
 import type { EditionListResponse } from '@paper-gen/dto';
 import { Button } from '@/components/ui/button';
+import { DatePicker } from '@/components/ui/date-picker';
 import {
   Select,
   SelectContent,
@@ -33,12 +36,33 @@ const COLOR_TYPE_LABELS: Record<string, string> = {
   RGB: 'RGB',
 };
 
+const today = (): string => {
+  const d = new Date();
+  const pad = (n: number): string => String(n).padStart(2, '0');
+  return `${d.getFullYear()}${pad(d.getMonth() + 1)}${pad(d.getDate())}`;
+};
+
+const printControlSearchSchema = z.object({
+  pubDate: z.string().length(8).catch(today()),
+});
+
 export const Route = createFileRoute('/print-control/')({
+  validateSearch: printControlSearchSchema,
   component: PrintControlIndexPage,
 });
 
 function PrintControlIndexPage(): React.ReactElement {
-  const { mediaUid, pubDate } = useWorkspace();
+  useSaveRouteSearch();
+  const { mediaUid } = useWorkspace();
+  const { pubDate } = Route.useSearch();
+  const navigate = useNavigate();
+
+  const handlePubDateChange = React.useCallback(
+    (value: string): void => {
+      void navigate({ to: '/print-control', search: { pubDate: value } });
+    },
+    [navigate],
+  );
 
   const [editions, setEditions] = React.useState<EditionListResponse['items']>([]);
   const [editionUid, setEditionUid] = React.useState<string>('');
@@ -246,6 +270,7 @@ function PrintControlIndexPage(): React.ReactElement {
               rowClassName={(row) => row.highlight ? 'bg-purple-200 hover:bg-purple-300' : undefined}
               toolbar={() => (
                 <div className="flex items-center gap-2">
+                  <DatePicker className="w-40" value={pubDate} onChange={handlePubDateChange} placeholder="게재일" />
                   <Select value={editionUid} onValueChange={(v) => { if (v !== null) setEditionUid(v); }}>
                     <SelectTrigger className="w-40">
                       <SelectValue placeholder="판 선택">

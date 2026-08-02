@@ -4,7 +4,6 @@ import { SidebarProvider } from '@/components/ui/sidebar';
 import { TooltipProvider } from '@/components/ui/tooltip';
 import { AppShell } from '@/components/layout/app-shell';
 import { MediaSelector } from '@/components/layout/media-selector';
-import { PubDateSelector } from '@/components/layout/pub-date-selector';
 
 export const Route = createFileRoute('/print-control')({
   beforeLoad: ({ context }) => {
@@ -26,7 +25,6 @@ function PrintControlLayout(): React.ReactElement {
             roleLabel="공정관리"
             groups={[]}
             mediaSelector={<MediaSelector />}
-            pubDateSelector={<PubDateSelector />}
           >
             <Outlet />
           </AppShell>
