@@ -138,8 +138,7 @@ export function EditorSidebar({
       editionUid: 'editionUid',
       regionUid: 'regionUid',
     }),
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [],
+    [pageInfo],
   );
   const initialImageFilters = React.useMemo(
     () => buildDefaultFilters(DEFAULT_IMAGE_FILTERS, pageInfo, {
@@ -148,8 +147,7 @@ export function EditorSidebar({
       editionUid: 'editionUid',
       regionUid: 'regionUid',
     }),
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [],
+    [pageInfo],
   );
   const initialAdFilters = React.useMemo(
     () => buildDefaultFilters(DEFAULT_AD_FILTERS, pageInfo, {
@@ -158,8 +156,7 @@ export function EditorSidebar({
       editionUid: 'editionUid',
       adRegionUid: 'adRegionUid',
     }),
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [],
+    [pageInfo],
   );
   const effectiveMediaUid = pageInfo?.mediaUid;
 
@@ -175,6 +172,16 @@ export function EditorSidebar({
     React.useState<AdPaneFilters>(initialAdFilters);
   const [adListRatio, setAdListRatio] =
     React.useState<number>(DEFAULT_LIST_RATIO);
+
+  React.useEffect(() => {
+    setArticleFilters(initialArticleFilters);
+  }, [initialArticleFilters]);
+  React.useEffect(() => {
+    setImageFilters(initialImageFilters);
+  }, [initialImageFilters]);
+  React.useEffect(() => {
+    setAdFilters(initialAdFilters);
+  }, [initialAdFilters]);
 
   const isAdOnly = role === 'ad';
 

@@ -152,12 +152,13 @@ function AdEditorUidPage(): React.ReactElement {
   const { registerActions, setPressedState } = useAdEditorDialog();
 
   const pageInfo = React.useMemo<PageInfo>(() => ({
+    mediaUid: adLayout.mediaUid,
     pubDate: adLayout.pubDate,
     page: adLayout.page,
     editionUid: adLayout.editionUid,
     regionUid: adLayout.regionUid,
     adRegionUid: adLayout.adRegionUid ?? undefined,
-  }), [adLayout.pubDate, adLayout.page, adLayout.editionUid, adLayout.regionUid, adLayout.adRegionUid]);
+  }), [adLayout.mediaUid, adLayout.pubDate, adLayout.page, adLayout.editionUid, adLayout.regionUid, adLayout.adRegionUid]);
 
   const [injectedDocumentData, setInjectedDocumentData] = React.useState<DocumentData>(initialDocumentData);
   const [latestDocumentData, setLatestDocumentData] = React.useState<DocumentData>(initialDocumentData);

@@ -113,11 +113,12 @@ function EditorUidPage(): React.ReactElement {
   const { registerActions, setPressedState } = useEditorDialog();
 
   const pageInfo = React.useMemo<PageInfo>(() => ({
+    mediaUid: pageLayout.mediaUid,
     pubDate: pageLayout.pubDate,
     page: pageLayout.page,
     editionUid: pageLayout.editionUid,
     regionUid: pageLayout.regionUid,
-  }), [pageLayout.pubDate, pageLayout.page, pageLayout.editionUid, pageLayout.regionUid]);
+  }), [pageLayout.mediaUid, pageLayout.pubDate, pageLayout.page, pageLayout.editionUid, pageLayout.regionUid]);
 
   const [injectedDocumentData, setInjectedDocumentData] = React.useState<DocumentData>(initialDocumentData);
   const [latestDocumentData, setLatestDocumentData] = React.useState<DocumentData>(initialDocumentData);
