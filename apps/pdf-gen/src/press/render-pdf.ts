@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { createLogger } from '@paper-gen/core';
-import { drawBorder } from '@paper-gen/imaging';
+import { drawBorder, drawBackground } from '@paper-gen/imaging';
 import { PDFDocument, PDFFont, cmyk } from 'pdf-lib';
 import { pushGraphicsState, popGraphicsState, translate, scale } from 'pdf-lib';
 import fontkit from '@pdf-lib/fontkit';
@@ -161,23 +161,33 @@ export const renderPdf = async (options: RenderPdfOptions): Promise<RenderPdfRes
         },
       });
     } else if (type === 'box') {
-      const { data, rect, color } = postItem as PrintPostData<BoxData>;
-      if (
-        color === undefined ||
-        (!data.borderBottomWidth && !data.borderLeftWidth && !data.borderRightWidth && !data.borderTopWidth)
-      ) continue;
+      const { data, rect, color, backgroundColor, backgroundOpacity } = postItem as PrintPostData<BoxData>;
 
-      drawBorder(page, {
-        color,
-        rect,
-        style: data.borderStyle ?? DEFAULT_BORDER_STYLE,
-        width: {
-          top: data.borderTopWidth ?? 0,
-          right: data.borderRightWidth ?? 0,
-          bottom: data.borderBottomWidth ?? 0,
-          left: data.borderLeftWidth ?? 0,
-        },
-      });
+      // 배경색 — 테두리/내용 아래에 깔려야 하므로 먼저 그린다.
+      if (backgroundColor !== undefined) {
+        drawBackground(page, {
+          color: backgroundColor,
+          rect,
+          ...(backgroundOpacity !== undefined && { opacity: backgroundOpacity }),
+        });
+      }
+
+      // 테두리 — borderColor(color)가 있고 두께가 0보다 큰 선분만 그린다.
+      const hasBorder = color !== undefined
+        && (data.borderTopWidth || data.borderBottomWidth || data.borderLeftWidth || data.borderRightWidth);
+      if (hasBorder) {
+        drawBorder(page, {
+          color,
+          rect,
+          style: data.borderStyle ?? DEFAULT_BORDER_STYLE,
+          width: {
+            top: data.borderTopWidth ?? 0,
+            right: data.borderRightWidth ?? 0,
+            bottom: data.borderBottomWidth ?? 0,
+            left: data.borderLeftWidth ?? 0,
+          },
+        });
+      }
     }
   }
 
