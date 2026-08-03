@@ -12,7 +12,7 @@ export const requirePrintControl = (
   next: NextFunction,
 ): void => {
   if (!req.user?.isPrintControl && !req.user?.isAdmin) {
-    throw new HttpError(403, "Print control access required", AUTH_CODES.ADMIN_REQUIRED);
+    throw new HttpError(403, "Sender access required", AUTH_CODES.ADMIN_REQUIRED);
   }
   next();
 };

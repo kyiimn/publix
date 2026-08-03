@@ -247,7 +247,7 @@ Route → Controller → Service → (Prisma + jose + bcrypt)
 | `isPlanner`       | `boolean`        | 기획자 권한 여부                            |
 | `isEditor`        | `boolean`        | 편집자 권한 여부                            |
 | `isAd`            | `boolean`        | 광고 편집자 권한 여부                        |
-| `isPrintControl`  | `boolean`        | 출판 관리 권한 여부                          |
+| `isPrintControl`  | `boolean`        | 전송 권한 여부                                |
 | `isUse`           | `boolean`        | 사용자 활성화 상태 (발급 시점 기준)          |
 | `iat`             | `number`         | 발급 시간 (jose 자동 추가, UNIX 타임스탬프)  |
 | `exp`             | `number`         | 만료 시간 (jose 자동 추가, UNIX 타임스탬프)  |

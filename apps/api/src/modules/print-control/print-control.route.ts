@@ -6,10 +6,13 @@ import monitorRouter from "./monitor/monitor.route";
 
 const router = Router();
 router.use(authenticate);
-router.use(requirePrintControl);
 router.use(requireCompanyScope);
 
-router.use("/sender", senderRouter);
+const senderProtectedRouter = Router();
+senderProtectedRouter.use(requirePrintControl);
+senderProtectedRouter.use("/sender", senderRouter);
+
+router.use(senderProtectedRouter);
 router.use("/monitor", monitorRouter);
 
 export default router;
