@@ -183,6 +183,14 @@ describe('Editor route guard', () => {
     expectNoRedirect(beforeLoad, auth);
   });
 
+  it('allows access when user is planner', () => {
+    const auth = makeAuthContext({
+      user: makeUser({ isPlanner: true }),
+      isAuthenticated: true,
+    });
+    expectNoRedirect(beforeLoad, auth);
+  });
+
   it('allows access when user is admin', () => {
     const auth = makeAuthContext({
       user: makeUser({ isAdmin: true }),
@@ -200,9 +208,9 @@ describe('Editor route guard', () => {
     expectNoRedirect(beforeLoad, auth);
   });
 
-  it('redirects to / when user has no access (planner only)', () => {
+  it('redirects to / when user has no access (ad only)', () => {
     const auth = makeAuthContext({
-      user: makeUser({ isPlanner: true }),
+      user: makeUser({ isAd: true }),
       isAuthenticated: true,
     });
     expectRedirect(beforeLoad, auth);
@@ -238,6 +246,14 @@ describe('PrintControl route guard', () => {
     expectNoRedirect(beforeLoad, auth);
   });
 
+  it('allows access when user has no special roles (open to all authenticated users)', () => {
+    const auth = makeAuthContext({
+      user: makeUser(),
+      isAuthenticated: true,
+    });
+    expectNoRedirect(beforeLoad, auth);
+  });
+
   it('does not redirect when isLoading is true', () => {
     const auth = makeAuthContext({
       user: null,
@@ -245,14 +261,6 @@ describe('PrintControl route guard', () => {
       isLoading: true,
     });
     expectNoRedirect(beforeLoad, auth);
-  });
-
-  it('redirects to / when user has no access (editor only)', () => {
-    const auth = makeAuthContext({
-      user: makeUser({ isEditor: true }),
-      isAuthenticated: true,
-    });
-    expectRedirect(beforeLoad, auth);
   });
 
   it('redirects to / when user is null (unauthenticated)', () => {

@@ -55,8 +55,8 @@ const today = (): string => {
 export const Route = createFileRoute('/editor')({
   beforeLoad: ({ context }) => {
     if (context.auth.isLoading) return;
-    const { isAdmin, isEditor } = context.auth.user ?? {};
-    if (isAdmin !== true && isEditor !== true) {
+    const { isAdmin, isEditor, isPlanner } = context.auth.user ?? {};
+    if (isAdmin !== true && isEditor !== true && isPlanner !== true) {
       throw redirect({ to: '/' });
     }
   },

@@ -11,7 +11,7 @@ export const requireEditor = (
   _res: Response,
   next: NextFunction,
 ): void => {
-  if (!req.user?.isEditor && !req.user?.isAdmin) {
+  if (!req.user?.isEditor && !req.user?.isPlanner && !req.user?.isAdmin) {
     throw new HttpError(403, "Editor access required", AUTH_CODES.ADMIN_REQUIRED);
   }
   next();
