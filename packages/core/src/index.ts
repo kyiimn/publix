@@ -2,3 +2,4 @@
 // Never import across package boundaries via relative paths.
 export * from './lib/logger.js';
 export * from './lib/temp-dir.js';
+export * from './lib/file-constants.js';

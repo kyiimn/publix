@@ -1,3 +1,4 @@
+import { ALLOWED_IMAGE_EXTENSIONS } from '@paper-gen/core';
 import type { DateSource, FileTypeDef } from './types.js';
 
 /**
@@ -21,8 +22,8 @@ export const FILE_TYPES = {
   'print-control': { extensions: ['.json'], partitionByDate: true, pathPrefix: 'print-control', dateSource: 'pubDate' },
   'press-pdf': { extensions: ['.pdf'], partitionByDate: true, pathPrefix: 'press-pdf', dateSource: 'pubDate' },
   output: { extensions: ['.pdf', '.tif', '.tiff'], partitionByDate: false, pathPrefix: 'output', dateSource: null },
-  image: { extensions: ['.jpg', '.jpeg', '.svg', '.eps', '.pdf', '.ai'], partitionByDate: true, pathPrefix: 'image', dateSource: 'createdAt' },
-  ad: { extensions: ['.jpg', '.jpeg', '.svg', '.eps', '.pdf', '.ai'], partitionByDate: true, pathPrefix: 'image', dateSource: 'createdAt' },
+  image: { extensions: [...ALLOWED_IMAGE_EXTENSIONS], partitionByDate: true, pathPrefix: 'image', dateSource: 'createdAt' },
+  ad: { extensions: [...ALLOWED_IMAGE_EXTENSIONS], partitionByDate: true, pathPrefix: 'image', dateSource: 'createdAt' },
   pattern: { extensions: ['.json'], partitionByDate: true, pathPrefix: 'pattern', dateSource: 'createdAt' },
 } satisfies Record<string, FileTypeDef>;
 

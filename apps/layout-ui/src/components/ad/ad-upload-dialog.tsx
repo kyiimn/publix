@@ -1,6 +1,7 @@
 import * as React from 'react';
 import { FileIcon, UploadIcon } from 'lucide-react';
 import type { EditionResponse, SectionResponse, AdRegionResponse, AdResponse } from '@paper-gen/dto';
+import { ACCEPTED_IMAGE_EXTENSIONS } from '@paper-gen/core';
 import { Input } from '@/components/ui/input';
 import { Button } from '@/components/ui/button';
 import { DatePicker } from '@/components/ui/date-picker';
@@ -208,7 +209,7 @@ export const AdUploadDialog = ({
                       ref={fileInputRef}
                       type="file"
                       className="hidden"
-                      accept=".jpg,.jpeg,.svg,.eps,.pdf,.ai"
+                      accept={ACCEPTED_IMAGE_EXTENSIONS}
                       onChange={handleFileSelect}
                     />
                   </>

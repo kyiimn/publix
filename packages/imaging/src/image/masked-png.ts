@@ -19,6 +19,41 @@ const execAsync = promisify(exec);
 const logger = createLogger('masked-png');
 
 /**
+ * Image dimensions in pixels.
+ */
+type Dimensions = { width: number; height: number };
+
+/**
+ * Reads the pixel dimensions of the first frame of an image or SVG file.
+ *
+ * Uses ImageMagick `identify` with `%w|%h` format. Returns `{ width: 0, height: 0 }`
+ * on failure so callers can skip the resize alignment step.
+ *
+ * @param filePath - Absolute path to the image/SVG file.
+ * @returns Pixel width and height of the first frame.
+ *
+ * @example
+ * ```ts
+ * const dims = await readDimensions('/tmp/mask.svg');
+ * // { width: 800, height: 600 }
+ * ```
+ */
+const readDimensions = async (filePath: string): Promise<Dimensions> => {
+  try {
+    const { stdout } = await execAsync(
+      `magick identify -format "%w|%h" "${filePath}[0]"`,
+    );
+    const [wStr, hStr] = stdout.trim().split('|');
+    return {
+      width: parseInt(wStr ?? '0', 10),
+      height: parseInt(hStr ?? '0', 10),
+    };
+  } catch {
+    return { width: 0, height: 0 };
+  }
+};
+
+/**
  * Renders a source image file (AI, PDF, EPS, SVG, TIFF, etc.) as a masked PNG.
  *
  * Resolution order for mask extraction:
@@ -67,19 +102,40 @@ export const renderMaskedPng = async (
     let magickCmd: string;
 
     if (svgPathFile) {
-      // Compose source image with SVG mask as opacity channel
+      const rasterDims = await readDimensions(inputPath);
+      const svgDims = await readDimensions(svgPathFile);
+
+      const needsAlign =
+        rasterDims.width > 0 &&
+        rasterDims.height > 0 &&
+        svgDims.width > 0 &&
+        svgDims.height > 0 &&
+        (rasterDims.width !== svgDims.width ||
+          rasterDims.height !== svgDims.height);
+
+      const resizeToSvg = needsAlign
+        ? `-resize ${svgDims.width}x${svgDims.height}!`
+        : '';
+      const restoreToRaster = needsAlign
+        ? `-resize ${rasterDims.width}x${rasterDims.height}!`
+        : '';
+
       magickCmd = [
         `magick`,
         `"${inputPath}[0]"`,
+        resizeToSvg,
         `\\( "${svgPathFile}" -negate \\)`,
         `-alpha off`,
         `-compose CopyOpacity`,
         `-composite`,
+        restoreToRaster,
         `-define png:compression-filter=5`,
         `-define png:compression-level=9`,
         `-define png:compression-strategy=1`,
         `"${outputPath}"`,
-      ].join(' ');
+      ]
+        .filter((part) => part.length > 0)
+        .join(' ');
     } else {
       // No mask found — simple conversion of first frame
       magickCmd = `magick "${inputPath}[0]" "${outputPath}"`;
