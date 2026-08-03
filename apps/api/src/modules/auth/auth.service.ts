@@ -79,22 +79,27 @@ export class AuthService {
    * // tokens = { accessToken: "new-jwt...", refreshToken: "new-uuid..." }
    */
   async refresh(token: string): Promise<TokenPair> {
-    const record = await prisma.userToken.findUnique({ where: { refreshToken: token } });
-    if (!record || record.expiresAt < new Date()) {
+    const { payload } = await jwtVerify(token, REFRESH_SECRET).catch(() => {
+      throw new HttpError(401, "Invalid refresh token", AUTH_CODES.INVALID_TOKEN);
+    });
+    const userUid = payload.sub;
+    if (!userUid) {
+      throw new HttpError(401, "Invalid token payload", AUTH_CODES.INVALID_TOKEN_PAYLOAD);
+    }
+
+    // Atomically verify the refresh token is still valid and consume it.
+    // The expiry predicate inside `where` makes existence + freshness a
+    // single atomic check: count 0 covers already-used, revoked, OR expired
+    // tokens — all rejected to block reuse (Refresh Token Rotation).
+    const deleted = await prisma.userToken.deleteMany({
+      where: { refreshToken: token, expiresAt: { gt: new Date() } },
+    });
+    if (deleted.count === 0) {
       throw new HttpError(401, "Invalid or expired refresh token", AUTH_CODES.TOKEN_EXPIRED);
     }
 
-    try {
-      await jwtVerify(token, REFRESH_SECRET);
-    } catch {
-      throw new HttpError(401, "Invalid refresh token", AUTH_CODES.INVALID_TOKEN);
-    }
-
-    // Invalidate the old refresh token immediately to prevent reuse
-    await prisma.userToken.delete({ where: { refreshToken: token } });
-
     const user = await prisma.userInfo.findUnique({
-      where: { uid: record.userUid },
+      where: { uid: userUid },
       include: {
         dept: { select: { companyUid: true } },
         userRoles: { include: { media: { include: { company: { include: { companyRoles: true } } } } } },
