@@ -65,12 +65,14 @@ export type PrintControlRow = {
   pagePressedCount: number | null;
   pagePressedAt: string | null; // ISO 8601 or null
   pageCreatedAt: string | null; // ISO 8601 or null
+  pageUpdatedAt: string | null; // ISO 8601 or null
   pageLayoutAdUid: string | null;
   adEditionUid: string | null;
   adStatus: PageStatusValue | null;
   adPressedCount: number | null;
   adPressedAt: string | null; // ISO 8601 or null
   adCreatedAt: string | null; // ISO 8601 or null
+  adUpdatedAt: string | null; // ISO 8601 or null
   adAt: string | null; // placeholder — always null in this iteration
   pdfAt: string | null; // placeholder — always null in this iteration
   psAt: string | null; // placeholder — always null in this iteration
