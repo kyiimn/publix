@@ -1,6 +1,7 @@
 import type { ColumnDef } from '@tanstack/react-table';
 import { DataTableColumnHeader } from '@/components/data-table/data-table-column-header';
-import type { PrintControlRow } from '@paper-gen/dto';
+import { PrintControlRow, PRINT_STATUS_LABELS, PRINT_STATUS_STYLES } from '@paper-gen/dto';
+import { cn } from '@/lib/utils';
 
 const COLOR_TYPE_LABELS: Record<string, string> = {
   CMYK: '컬러',
@@ -122,15 +123,35 @@ export const columns: ColumnDef<PrintControlRow, unknown>[] = [
     meta: { className: 'w-32' },
   },
   {
+    accessorKey: 'printStatus',
+    header: ({ column }) => <DataTableColumnHeader column={column} title="전송상태" />,
+    enableSorting: false,
+    cell: ({ row }) => {
+      const { printStatus, printable } = row.original;
+      if (!printable || !printStatus) return '-';
+      return (
+        <span
+          className={cn(
+            'rounded px-1.5 py-0.5 text-xs font-medium',
+            PRINT_STATUS_STYLES[printStatus] ?? PRINT_STATUS_STYLES.INIT,
+          )}
+        >
+          {PRINT_STATUS_LABELS[printStatus] ?? printStatus}
+        </span>
+      );
+    },
+    meta: { className: 'w-20 text-center' },
+  },
+  {
     accessorKey: 'printControlVersion',
-    header: ({ column }) => <DataTableColumnHeader column={column} title="출력" />,
+    header: ({ column }) => <DataTableColumnHeader column={column} title="전송" />,
     enableSorting: false,
     cell: ({ row }) => row.original.printControlVersion === null ? '-' : String(row.original.printControlVersion),
     meta: { className: 'w-14 text-center' },
   },
   {
     accessorKey: 'outputInfoName',
-    header: ({ column }) => <DataTableColumnHeader column={column} title="출력대상" />,
+    header: ({ column }) => <DataTableColumnHeader column={column} title="전송대상" />,
     enableSorting: false,
     cell: ({ row }) => row.original.outputInfoName ?? '-',
   },
