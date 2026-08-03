@@ -1,6 +1,7 @@
 import type { ColumnDef } from '@tanstack/react-table';
 import { DataTableColumnHeader } from '@/components/data-table/data-table-column-header';
-import type { PrintControlRow } from '@paper-gen/dto';
+import { PrintControlRow, PRINT_STATUS_LABELS, PRINT_STATUS_STYLES, PAGE_STATUS_LABELS, PAGE_STATUS_STYLES } from '@paper-gen/dto';
+import { cn } from '@/lib/utils';
 
 const COLOR_TYPE_LABELS: Record<string, string> = {
   CMYK: '컬러',
@@ -74,6 +75,26 @@ export const columns: ColumnDef<PrintControlRow, unknown>[] = [
     cell: ({ row }) => row.original.workerUserName ?? '-',
   },
   {
+    accessorKey: 'pageStatus',
+    header: ({ column }) => <DataTableColumnHeader column={column} title="지면상태" />,
+    enableSorting: false,
+    cell: ({ row }) => {
+      const status = row.original.pageStatus;
+      if (!status) return '-';
+      return (
+        <span
+          className={cn(
+            'rounded px-1.5 py-0.5 text-xs font-medium',
+            PAGE_STATUS_STYLES[status] ?? PAGE_STATUS_STYLES.INIT,
+          )}
+        >
+          {PAGE_STATUS_LABELS[status] ?? status}
+        </span>
+      );
+    },
+    meta: { className: 'w-20 text-center' },
+  },
+  {
     accessorKey: 'pagePressedCount',
     header: ({ column }) => <DataTableColumnHeader column={column} title="지면" />,
     enableSorting: false,
@@ -120,5 +141,25 @@ export const columns: ColumnDef<PrintControlRow, unknown>[] = [
     enableSorting: false,
     cell: ({ row }) => formatDateTime(row.original.psAt),
     meta: { className: 'w-32' },
+  },
+  {
+    accessorKey: 'printStatus',
+    header: ({ column }) => <DataTableColumnHeader column={column} title="전송상태" />,
+    enableSorting: false,
+    cell: ({ row }) => {
+      const { printStatus, printable } = row.original;
+      if (!printable || !printStatus) return '-';
+      return (
+        <span
+          className={cn(
+            'rounded px-1.5 py-0.5 text-xs font-medium',
+            PRINT_STATUS_STYLES[printStatus] ?? PRINT_STATUS_STYLES.INIT,
+          )}
+        >
+          {PRINT_STATUS_LABELS[printStatus] ?? printStatus}
+        </span>
+      );
+    },
+    meta: { className: 'w-20 text-center' },
   },
 ];
