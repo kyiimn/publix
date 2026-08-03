@@ -11,6 +11,7 @@ import {
   buildAdBox,
   extractAdBoxes,
   removeAdBoxes,
+  lockAllChildren,
 } from "./layout-sync-helpers";
 
 const logger = createLogger("InitialLayoutBuilder");
@@ -221,7 +222,9 @@ export class InitialLayoutBuilder {
       if (!includeAd || pageLayoutAdUid === null) {
         return { width: 0, height: 0, columns: 1, gap: 0, children: [] };
       }
-      return this._loadAdLayoutAsDocument(pageLayoutAdUid, pubDateString);
+      const adDoc = await this._loadAdLayoutAsDocument(pageLayoutAdUid, pubDateString);
+      const adChildren = (adDoc.children as unknown[] | undefined) ?? [];
+      return { ...adDoc, children: lockAllChildren(adChildren) };
     }
 
     let pageBuffer: Buffer;
@@ -237,7 +240,7 @@ export class InitialLayoutBuilder {
 
     if (!includeAd || pageLayoutAdUid === null) {
       logger.log("Preview built (no ad)", { pageLayoutUid, childCount: cleanedChildren.length });
-      return { ...pageDoc, children: cleanedChildren };
+      return { ...pageDoc, children: lockAllChildren(cleanedChildren) };
     }
 
     const adLayout = await prisma.pageLayoutAd.findUnique({
@@ -274,7 +277,7 @@ export class InitialLayoutBuilder {
     const mergedChildren = [...cleanedChildren, ...adBoxes];
 
     logger.log("Preview built", { pageLayoutUid, pageLayoutAdUid, childCount: mergedChildren.length });
-    return { ...pageDoc, children: mergedChildren };
+    return { ...pageDoc, children: lockAllChildren(mergedChildren) };
   };
 
   private _loadAdLayoutAsDocument = async (pageLayoutAdUid: string, pubDate: string): Promise<Record<string, unknown>> => {

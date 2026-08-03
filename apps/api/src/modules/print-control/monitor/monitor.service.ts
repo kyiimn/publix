@@ -143,6 +143,7 @@ export class MonitorService {
           pressedCount: true,
           pressedAt: true,
           createdAt: true,
+          updatedAt: true,
         },
       });
 
@@ -167,6 +168,7 @@ export class MonitorService {
         pressedCount: number;
         pressedAt: Date | null;
         createdAt: Date;
+        updatedAt: Date;
       };
 
       const layoutAdByPlanAndRegion = new Map<string, LayoutAdRow[]>();
@@ -187,6 +189,7 @@ export class MonitorService {
             pressedCount: true,
             pressedAt: true,
             createdAt: true,
+            updatedAt: true,
           },
         });
 
@@ -246,12 +249,14 @@ export class MonitorService {
             pagePressedCount: matchedLayout?.pressedCount ?? null,
             pagePressedAt: (matchedLayout?.status === "PRESS" && matchedLayout?.pressedAt) ? matchedLayout.pressedAt.toISOString() : null,
             pageCreatedAt: matchedLayout?.createdAt.toISOString() ?? null,
+            pageUpdatedAt: matchedLayout?.updatedAt.toISOString() ?? null,
             pageLayoutAdUid: matchedAd?.uid ?? null,
             adEditionUid: matchedAd?.editionUid ?? null,
             adStatus: (matchedAd?.status as PageStatusValue) ?? null,
             adPressedCount: matchedAd?.pressedCount ?? null,
             adPressedAt: (matchedAd?.status === "PRESS" && matchedAd?.pressedAt) ? matchedAd.pressedAt.toISOString() : null,
             adCreatedAt: matchedAd?.createdAt.toISOString() ?? null,
+            adUpdatedAt: matchedAd?.updatedAt.toISOString() ?? null,
             adAt: null,
             pdfAt: null,
             psAt: null,
@@ -294,12 +299,14 @@ export class MonitorService {
             pagePressedCount: matchedLayout.pressedCount,
             pagePressedAt: (matchedLayout.status === "PRESS" && matchedLayout.pressedAt) ? matchedLayout.pressedAt.toISOString() : null,
             pageCreatedAt: matchedLayout.createdAt.toISOString(),
+            pageUpdatedAt: matchedLayout.updatedAt.toISOString(),
             pageLayoutAdUid: null,
             adEditionUid: null,
             adStatus: null,
             adPressedCount: null,
             adPressedAt: null,
             adCreatedAt: null,
+            adUpdatedAt: null,
             adAt: null,
             pdfAt: null,
             psAt: null,

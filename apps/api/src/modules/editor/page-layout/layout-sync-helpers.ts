@@ -136,6 +136,32 @@ export const applyTextReplacements = (
 };
 
 /**
+ * children 배열 내 모든 박스와 그 하위 children을 재귀 순회하며
+ * `lock: true`를 설정한다. 원본은 변경하지 않고 새 배열/객체를 반환한다.
+ *
+ * @param children - BoxData 배열
+ * @returns 모든 박스에 lock=true가 설정된 새 children 배열
+ *
+ * @example
+ * const locked = lockAllChildren(doc.children);
+ */
+export const lockAllChildren = (children: unknown[]): unknown[] => {
+  const lockDeep = (child: unknown): unknown => {
+    if (Array.isArray(child)) return child.map(lockDeep);
+    if (child && typeof child === "object") {
+      const obj = child as Record<string, unknown>;
+      const next: Record<string, unknown> = { ...obj, lock: true };
+      if (Array.isArray(obj.children)) {
+        next.children = obj.children.map(lockDeep);
+      }
+      return next;
+    }
+    return child;
+  };
+  return children.map(lockDeep);
+};
+
+/**
  * 지면 구조 데이터에 맞춰 광고 박스를 생성한다.
  *
  * 지면 하단을 기준으로 섹션면이 홀수면 오른쪽, 짝수면 왼쪽에 배치한다.
