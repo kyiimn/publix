@@ -1,5 +1,5 @@
 import * as React from 'react';
-import { createFileRoute, useNavigate } from '@tanstack/react-router';
+import { createFileRoute, useNavigate, redirect } from '@tanstack/react-router';
 import { z } from 'zod';
 import { RefreshCw } from 'lucide-react';
 import { useWorkspace } from '@/contexts/workspace-context';
@@ -48,6 +48,13 @@ const printControlSenderSearchSchema = z.object({
 });
 
 export const Route = createFileRoute('/print-control/sender/')({
+  beforeLoad: ({ context }) => {
+    if (context.auth.isLoading) return;
+    const { isAdmin, isPrintControl } = context.auth.user ?? {};
+    if (isAdmin !== true && isPrintControl !== true) {
+      throw redirect({ to: '/print-control' });
+    }
+  },
   validateSearch: printControlSenderSearchSchema,
   component: PrintControlSenderPage,
 });

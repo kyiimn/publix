@@ -31,7 +31,7 @@ const SCREEN_OPTIONS: { value: RedirectPath; label: string }[] = [
   { value: '/planner', label: '지면계획' },
   { value: '/editor', label: '지면편집' },
   { value: '/ad-editor', label: '광고편집' },
-  { value: '/print-control', label: '공정관리' },
+  { value: '/print-control', label: '공정모니터링' },
   { value: '/desk', label: '데스크' },
 ];
 
@@ -45,11 +45,11 @@ function canAccess(path: RedirectPath, user: { isAdmin?: boolean; isPlanner?: bo
     case '/desk':
       return user.isUse === true || user.isAdmin === true;
     case '/editor':
-      return user.isEditor === true || user.isAdmin === true;
+      return user.isEditor === true || user.isPlanner === true || user.isAdmin === true;
     case '/ad-editor':
       return user.isAd === true || user.isAdmin === true;
     case '/print-control':
-      return user.isPrintControl === true || user.isAdmin === true;
+      return true;
     case '/monitor':
       return true; // 모든 인증된 사용자 접근 가능
     default:
