@@ -1,8 +1,8 @@
-# 공정관리 (Print Control) 매커니즘
+# 공정모니터링 (Print Control) 매커니즘
 
 ## 개요
 
-공정관리 화면은 지면편집과 광고편집에서 강판(PRESS) 처리된 지면을 조회하고, 각 지면에 출력대상(OutputInfo)을 지정하여 PDF/PS 파일 생성을 위한 출력 데이터를 관리하는 기능입니다.
+공정모니터링 화면은 지면편집과 광고편집에서 강판(PRESS) 처리된 지면을 조회하고, 각 지면에 출력대상(OutputInfo)을 지정하여 PDF/PS 파일 생성을 위한 출력 데이터를 관리하는 기능입니다.
 
 ---
 
@@ -53,7 +53,7 @@ model PrintControl {
 
 ### `GET /print-control/sender/page-layout`
 
-공정관리 목록을 조회한다.
+공정모니터링 목록을 조회한다.
 
 **Query**: `mediaUid`, `pubDate` (YYYYMMDD), `editionUid`
 
@@ -282,9 +282,13 @@ apps/layout-ui/src/
 
 ## 권한
 
-- **API**: `authenticate` → `requirePrintControl` (isPrintControl 또는 isAdmin) → `requireCompanyScope`
-- **프론트엔드 라우트 가드**: `isPrintControl` 또는 `isAdmin` 권한 필요
-- **사이드바**: `isPrintControl` 권한이 있으면 "공정관리" 메뉴 표시
+- **API**: `authenticate` → `requireCompanyScope` (`requirePrintControl`는 `/sender` 하위 라우트에만 적용)
+  - `/print-control/monitor/**` — 모든 인증된 사용자 접근 가능
+  - `/print-control/sender/**` — `isPrintControl` 또는 `isAdmin` 권한 필요
+- **프론트엔드 라우트 가드**:
+  - `/print-control` (base) — 모든 인증된 사용자 접근 가능
+  - `/print-control/sender` — `isPrintControl` 또는 `isAdmin` 권한 필요
+- **사이드바**: 모든 인증된 사용자에게 "공정모니터링" 메뉴 표시, "전송" 하위 메뉴는 권한이 있을 때만 표시
 
 ---
 
