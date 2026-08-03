@@ -5,9 +5,9 @@
 
 ## PURPOSE
 
-공정관리에서 전송한 데이터를 실제 PDF, TIFF 등으로 렌더링하여 지정된 타겟(`LOCAL`, `FTP`)으로 전송하는 CLI 도구.
+공정모니터링에서 전송한 데이터를 실제 PDF, TIFF 등으로 렌더링하여 지정된 타겟(`LOCAL`, `FTP`)으로 전송하는 CLI 도구.
 
-- **입력**: 공정관리 시스템이 전송한 렌더링 작업 데이터 (DB `PrintControl` 행)
+- **입력**: 공정모니터링 시스템이 전송한 렌더링 작업 데이터 (DB `PrintControl` 행)
 - **출력**: Press PDF / Screen PDF / TIFF 분판 등의 파일
 - **전송 타겟**:
   - `LOCAL` — 로컬 파일시스템 경로
