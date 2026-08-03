@@ -19,7 +19,9 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select';
+import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { PanelResizer } from '@/components/monitor/panel-resizer';
+import { PageThumbnailGrid } from '@/components/monitor/page-thumbnail-grid';
 import type { PrintControlRow, PrintControlListResponse } from '@paper-gen/dto';
 import { columns } from '@/components/monitor/columns';
 
@@ -67,6 +69,7 @@ function PrintControlMonitorPage(): React.ReactElement {
   const [previewDocumentData, setPreviewDocumentData] = React.useState<DocumentData | null>(null);
   const [previewLoading, setPreviewLoading] = React.useState(false);
   const [previewError, setPreviewError] = React.useState<string | null>(null);
+  const [viewMode, setViewMode] = React.useState<'list' | 'thumbnail'>('list');
 
   const previewRequestIdRef = React.useRef(0);
 
@@ -185,6 +188,7 @@ function PrintControlMonitorPage(): React.ReactElement {
             columns={columns}
             data={data}
             hidePagination
+            hideTable={viewMode === 'thumbnail'}
             onRowClick={handleRowClick}
             toolbar={() => (
               <div className="flex items-center gap-2">
@@ -205,10 +209,19 @@ function PrintControlMonitorPage(): React.ReactElement {
                     ))}
                   </SelectContent>
                 </Select>
+                <Tabs
+                  value={viewMode}
+                  onValueChange={(value) => { if (value === 'list' || value === 'thumbnail') setViewMode(value); }}
+                  className="ml-auto"
+                >
+                  <TabsList>
+                    <TabsTrigger value="list">목록</TabsTrigger>
+                    <TabsTrigger value="thumbnail">지면</TabsTrigger>
+                  </TabsList>
+                </Tabs>
                 <Button
                   variant="outline"
                   size="icon"
-                  className="ml-auto"
                   onClick={() => { void refreshData(); }}
                   disabled={loading}
                 >
@@ -217,6 +230,15 @@ function PrintControlMonitorPage(): React.ReactElement {
               </div>
             )}
           />
+          {viewMode === 'thumbnail' && (
+            <div className="flex-1 min-h-0">
+              <PageThumbnailGrid
+                items={data}
+                selectedUid={selectedRow?.uid ?? null}
+                onSelect={handleRowClick}
+              />
+            </div>
+          )}
         </div>
 
         <PanelResizer
