@@ -82,7 +82,7 @@ Top-level routers mounted in `app.ts`. Each module owns its route, controller, s
 | `/planner`      | `planner/planner.route.ts`         | `authenticate`, `requirePlanner`                                 | `requireCompanyScope` (per sub-router)   | `color-info`, `holiday`, `page`, `page-header`, `page-template`, `week-plan`, `daily-plan`        |
 | `/editor`       | `editor/editor.route.ts`          | `authenticate`, `requireEditor`, `requireCompanyScope`           | (applied at router level)                 | `page-layout`, `ai`                                                                                |
 | `/ad-editor`    | `ad-editor/ad-editor.route.ts`     | `authenticate`, `requireAdEditor`, `requireCompanyScope`         | (applied at router level)                 | `ad-layout`                                                                                       |
-| `/print-control`| `print-control/print-control.route.ts` | `authenticate`, `requirePrintControl`, `requireCompanyScope` | (applied at router level)           | (inline controller — no sub-routers)                                                              |
+| `/print-control`| `print-control/print-control.route.ts` | `authenticate`, `requireCompanyScope` (`requirePrintControl` on `/sender` only) | (applied at router level)           | `sender`, `monitor`                                                              |
 | `/code`         | `code/code.route.ts`              | `authenticate`, `requireCompanyScope`                            | (applied at router level)                 | `dept`, `user`, `media`, `ad-info`, `ad-region`, `region`, `page`, `edition`, `section`, `page-struct`, `holiday`, `font-info`, `color-info`, `page-header`, `page-template` (GET only) |
 | `/desk`         | `desk/desk.route.ts`             | `authenticate`, `requireCompanyScope`                            | (applied at router level)                 | `article`, `image`, `ad`                                                                           |
 | `/storage`      | `storage/storage.route.ts`       | `storageAuth` (Bearer + `access_token` cookie fallback)          | —                                         | (inline controller — `GET /:type/:uid`)                                                            |
@@ -102,9 +102,9 @@ Top-level routers mounted in `app.ts`. Each module owns its route, controller, s
 |---------------------|-----------------------------------|---------------------------|------------------|----------------------------------|
 | `requireAdmin`      | `admin/admin.middleware.ts`       | `isAdmin === true`        | —                | `/admin`                         |
 | `requirePlanner`    | `planner/planner.middleware.ts`   | `isPlanner === true`      | `isAdmin`        | `/planner`                       |
-| `requireEditor`     | `editor/editor.middleware.ts`     | `isEditor === true`       | `isAdmin`        | `/editor`                        |
+| `requireEditor`     | `editor/editor.middleware.ts`     | `isEditor === true`       | `isAdmin`, `isPlanner` | `/editor`                        |
 | `requireAdEditor`   | `ad-editor/ad-editor.middleware.ts` | `isAd === true`         | `isAdmin`        | `/ad-editor`                     |
-| `requirePrintControl` | `print-control/print-control.middleware.ts` | `isPrintControl === true` | `isAdmin`  | `/print-control`                 |
+| `requirePrintControl` | `print-control/print-control.middleware.ts` | `isPrintControl === true` | `isAdmin`  | `/print-control/sender`          |
 | `requireCompanyScope` | `admin/admin.middleware.ts`     | `req.user.companyUid` present | —           | `/admin` (per sub-router), `/planner` (per sub-router), `/editor`, `/ad-editor`, `/print-control`, `/code`, `/desk` |
 
 `requireCompanyScope` is defined in `admin/admin.middleware.ts` and re-exported by `planner`, `editor`, `ad-editor`, `print-control` middlewares for colocation.

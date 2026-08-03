@@ -126,9 +126,9 @@ All `GET` list endpoints support pagination, sorting, and search via query param
 | `storageAuth`                   | `/storage` | Validates `access_token` cookie only (no rotation), sets `req.user` |
 | `requireAdmin`                  | `/admin` | `req.user.isAdmin === true` (403 otherwise)            |
 | `requirePlanner`                | `/planner` | `req.user.isPlanner \|\| req.user.isAdmin` (403 otherwise) |
-| `requireEditor`                 | `/editor` | `req.user.isEditor \|\| req.user.isAdmin` (403 otherwise) |
+| `requireEditor`                 | `/editor` | `req.user.isEditor \|\| req.user.isPlanner \|\| req.user.isAdmin` (403 otherwise) |
 | `requireAdEditor`               | `/ad-editor` | `req.user.isAd \|\| req.user.isAdmin` (403 otherwise)   |
-| `requirePrintControl`           | `/print-control` | `req.user.isPrintControl \|\| req.user.isAdmin` (403 otherwise) |
+| `requirePrintControl`           | `/print-control/sender` | `req.user.isPrintControl \|\| req.user.isAdmin` (403 otherwise) |
 | `requireCompanyScope`           | Admin, Code, Desk, Editor, etc. | `req.user.companyUid` exists (403 if missing)  |
 | `allowIP(ADMIN_ALLOWED_IPS)`   | `/system` | IP whitelist from `ADMIN_ALLOWED_IPS` env var          |
 | `validateSystemCompanyScope`    | `/system` | Validates `:companyUid` param, sets `req.scopeCompany` |
@@ -669,7 +669,7 @@ Middleware (router level): `authenticate` → `requireAdEditor` → `requireComp
 
 Base path: `/print-control`
 
-Middleware (router level): `authenticate` → `requirePrintControl` → `requireCompanyScope`
+Middleware (router level): `authenticate` → `requireCompanyScope` (`requirePrintControl` applied only to `/sender`)
 
 | Method | Path                                 | Controller                          | Validation                              | Response               |
 |--------|--------------------------------------|-------------------------------------|-----------------------------------------|------------------------|
@@ -678,6 +678,8 @@ Middleware (router level): `authenticate` → `requirePrintControl` → `require
 | POST   | `/print-control/sender/assign-output` | `PrintControlController.assignOutput` | body: `assignOutputSchema`               | `200 { ok, data }`       |
 | POST   | `/print-control/sender/unpress-page`  | `PrintControlController.unpressPage`  | body: `unpressPageSchema`                | `200 { ok, data }`       |
 | POST   | `/print-control/sender/unpress-ad`    | `PrintControlController.unpressAd`    | body: `unpressAdSchema`                  | `200 { ok, data }`       |
+| GET    | `/print-control/monitor/page-layout`  | `MonitorController.getList`            | query: `printControlListQuerySchema`     | `200 { ok, data: { items } }` |
+| GET    | `/print-control/monitor/preview`      | `MonitorController.getPreview`         | query: `printControlPreviewQuerySchema`  | `200 { ok, data }`       |
 
 ---
 
