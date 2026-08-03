@@ -24,7 +24,6 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select';
-import { PageTemplateForm } from '@/components/page-template/page-template-form';
 import { useSaveRouteSearch } from '@/contexts/route-search-memory-context';
 
 const templateSearchSchema = z.object({
@@ -62,9 +61,6 @@ function TemplatePage(): React.ReactElement {
   });
   const [listError, setListError] = React.useState<string | null>(null);
   const [sorting, setSorting] = React.useState<SortingState>([{ id: 'title', desc: false }]);
-
-  const [selectedUid, setSelectedUid] = React.useState<string | null>(null);
-  const [editMode, setEditMode] = React.useState(false);
 
   const [previewTemplate, setPreviewTemplate] = React.useState<PageTemplateResponse | null>(null);
   const [previewDocumentData, setPreviewDocumentData] = React.useState<DocumentData | null>(null);
@@ -156,14 +152,12 @@ function TemplatePage(): React.ReactElement {
   }, [search, limit, navigate]);
 
   const startAdd = React.useCallback((): void => {
-    setSelectedUid(null);
-    setEditMode(true);
-  }, []);
+    void navigate({ to: '/planner/template/$uid', params: { uid: 'new' } });
+  }, [navigate]);
 
   const startEdit = React.useCallback((pt: PageTemplateResponse): void => {
-    setSelectedUid(pt.uid);
-    setEditMode(true);
-  }, []);
+    void navigate({ to: '/planner/template/$uid', params: { uid: pt.uid } });
+  }, [navigate]);
 
   const previewRequestIdRef = React.useRef(0);
   const handleRowClick = React.useCallback((pt: PageTemplateResponse): void => {
@@ -193,125 +187,109 @@ function TemplatePage(): React.ReactElement {
     })();
   }, [previewTemplate?.uid, previewDocumentData]);
 
-  const cancelEdit = React.useCallback((): void => {
-    setEditMode(false);
-    setSelectedUid(null);
-  }, []);
-
   return (
-    <>
-      {editMode ? (
-        <PageTemplateForm
-          selectedUid={selectedUid}
-          pageStructs={pageStructs}
-          onCancel={cancelEdit}
-          onSaved={refreshData}
+    <div className="flex flex-row gap-4 h-full">
+      <div className="flex flex-col gap-4 flex-1 min-w-0">
+        {listError && (
+          <div className="rounded-md border border-destructive/50 bg-destructive/10 px-4 py-3 text-sm text-destructive">
+            {listError}
+          </div>
+        )}
+        <DataTable
+          columns={columns}
+          data={data.items}
+          serverSide
+          total={data.total}
+          pageCount={pageCount}
+          sorting={sorting}
+          onSortingChange={setSorting}
+          pageIndex={page - 1}
+          onPageIndexChange={handlePageIndexChange}
+          pageSize={limit}
+          onPageSizeChange={handlePageSizeChange}
+          onRowDoubleClick={startEdit}
+          onRowClick={handleRowClick}
+          toolbar={() => (
+            <div className="flex items-center gap-2">
+              <Select value={pageStructUid} onValueChange={handlePageStructChange}>
+                <SelectTrigger className="w-[160px]">
+                  <SelectValue placeholder="전체 지면구조">
+                    {pageStructUid
+                      ? (pageStructs.find((ps) => ps.uid === pageStructUid)?.name ?? '전체 지면구조')
+                      : '전체 지면구조'}
+                  </SelectValue>
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="">전체 지면구조</SelectItem>
+                  {pageStructs.map((pageStruct) => (
+                    <SelectItem key={pageStruct.uid} value={pageStruct.uid}>
+                      {pageStruct.name} ({pageStruct.data.width}×{pageStruct.data.height})
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+              <Input
+                placeholder="이름으로 검색..."
+                value={inputValue}
+                onChange={(event) => {
+                  setInputValue(event.target.value);
+                }}
+                className="max-w-[160px]"
+              />
+              <Button className="ml-auto" onClick={startAdd}>
+                <Plus />
+                템플릿 추가
+              </Button>
+            </div>
+          )}
         />
-      ) : (
-        <div className="flex flex-row gap-4 h-full">
-          <div className="flex flex-col gap-4 flex-1 min-w-0">
-            {listError && (
-              <div className="rounded-md border border-destructive/50 bg-destructive/10 px-4 py-3 text-sm text-destructive">
-                {listError}
-              </div>
-            )}
-            <DataTable
-              columns={columns}
-              data={data.items}
-              serverSide
-              total={data.total}
-              pageCount={pageCount}
-              sorting={sorting}
-              onSortingChange={setSorting}
-              pageIndex={page - 1}
-              onPageIndexChange={handlePageIndexChange}
-              pageSize={limit}
-              onPageSizeChange={handlePageSizeChange}
-              onRowDoubleClick={startEdit}
-              onRowClick={handleRowClick}
-              toolbar={() => (
-                <div className="flex items-center gap-2">
-                  <Select value={pageStructUid} onValueChange={handlePageStructChange}>
-                    <SelectTrigger className="w-[160px]">
-                      <SelectValue placeholder="전체 지면구조">
-                        {pageStructUid
-                          ? (pageStructs.find((ps) => ps.uid === pageStructUid)?.name ?? '전체 지면구조')
-                          : '전체 지면구조'}
-                      </SelectValue>
-                    </SelectTrigger>
-                    <SelectContent>
-                      <SelectItem value="">전체 지면구조</SelectItem>
-                      {pageStructs.map((pageStruct) => (
-                        <SelectItem key={pageStruct.uid} value={pageStruct.uid}>
-                          {pageStruct.name} ({pageStruct.data.width}×{pageStruct.data.height})
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
-                  <Input
-                    placeholder="이름으로 검색..."
-                    value={inputValue}
-                    onChange={(event) => {
-                      setInputValue(event.target.value);
-                    }}
-                    className="max-w-[160px]"
-                  />
-                  <Button className="ml-auto" onClick={startAdd}>
-                    <Plus />
-                    템플릿 추가
-                  </Button>
-                </div>
-              )}
-            />
-          </div>
+      </div>
 
-          <div className="flex flex-col flex-1 min-w-0 gap-2">
-            {previewTemplate && (
-              <div className="flex items-baseline gap-2 shrink-0">
-                <span className="text-sm font-medium truncate">{previewTemplate.title}</span>
-                {previewTemplate.pageHeaderName && (
-                  <span className="text-xs text-muted-foreground truncate">
-                    {previewTemplate.pageHeaderName}
-                  </span>
-                )}
-                {previewTemplate.pageStructName && (
-                  <span className="text-xs text-muted-foreground truncate">
-                    · {previewTemplate.pageStructName}
-                  </span>
-                )}
-              </div>
+      <div className="flex flex-col flex-1 min-w-0 gap-2">
+        {previewTemplate && (
+          <div className="flex items-baseline gap-2 shrink-0">
+            <span className="text-sm font-medium truncate">{previewTemplate.title}</span>
+            {previewTemplate.pageHeaderName && (
+              <span className="text-xs text-muted-foreground truncate">
+                {previewTemplate.pageHeaderName}
+              </span>
             )}
-            {previewError && (
-              <div className="rounded-md border border-destructive/50 bg-destructive/10 px-4 py-3 text-sm text-destructive shrink-0">
-                {previewError}
-              </div>
+            {previewTemplate.pageStructName && (
+              <span className="text-xs text-muted-foreground truncate">
+                · {previewTemplate.pageStructName}
+              </span>
             )}
-            {previewDocumentData === null && !previewLoading ? (
-              <div className="flex flex-1 items-center justify-center min-w-0 rounded-lg border border-dashed bg-muted/50">
-                <div className="flex flex-col items-center gap-2 text-muted-foreground">
-                  <span className="text-lg font-medium">템플릿을 선택하거나 추가하세요</span>
-                  <span className="text-sm">목록에서 항목을 클릭해 미리보거나, 더블클릭으로 수정하세요</span>
-                </div>
-              </div>
-            ) : (
-              <div className="relative flex-1 min-w-0 rounded-lg border bg-muted/30 overflow-hidden">
-                {previewDocumentData !== null && (
-                  <LayoutEditor
-                    initialDocumentData={previewDocumentData}
-                    role="viewer"
-                    className="h-full"
-                  />
-                )}
-                {previewLoading && (
-                  <div className="absolute inset-0 flex items-center justify-center bg-background/60 backdrop-blur-sm">
-                    <span className="text-muted-foreground">불러오는 중...</span>
-                  </div>
-                )}
+          </div>
+        )}
+        {previewError && (
+          <div className="rounded-md border border-destructive/50 bg-destructive/10 px-4 py-3 text-sm text-destructive shrink-0">
+            {previewError}
+          </div>
+        )}
+        {previewDocumentData === null && !previewLoading ? (
+          <div className="flex flex-1 items-center justify-center min-w-0 rounded-lg border border-dashed bg-muted/50">
+            <div className="flex flex-col items-center gap-2 text-muted-foreground">
+              <span className="text-lg font-medium">템플릿을 선택하거나 추가하세요</span>
+              <span className="text-sm">목록에서 항목을 클릭해 미리보거나, 더블클릭으로 수정하세요</span>
+            </div>
+          </div>
+        ) : (
+          <div className="relative flex-1 min-w-0 rounded-lg border bg-muted/30 overflow-hidden">
+            {previewDocumentData !== null && (
+              <LayoutEditor
+                initialDocumentData={previewDocumentData}
+                role="viewer"
+                className="h-full"
+              />
+            )}
+            {previewLoading && (
+              <div className="absolute inset-0 flex items-center justify-center bg-background/60 backdrop-blur-sm">
+                <span className="text-muted-foreground">불러오는 중...</span>
               </div>
             )}
           </div>
-        </div>
-      )}
-    </>
+        )}
+      </div>
+    </div>
   );
 }
