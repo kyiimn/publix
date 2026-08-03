@@ -74,15 +74,15 @@ describe('getRedirectPath', () => {
     expect(getRedirectPath(user)).toBe('/editor');
   });
 
-  it("returns '/monitor' when no roles are true", () => {
+  it("returns '/print-control' when no roles are true", () => {
     const user = makeUser();
-    expect(getRedirectPath(user)).toBe('/monitor');
+    expect(getRedirectPath(user)).toBe('/print-control');
   });
 });
 
 describe('useAuth', () => {
   it('throws when used outside AuthProvider', () => {
-    const spy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const spy = vi.spyOn(console, 'error').mockImplementation(() => { });
 
     const ThrowingComponent = (): ReactNode => {
       useAuth();
