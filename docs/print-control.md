@@ -2,7 +2,7 @@
 
 ## 개요
 
-공정모니터링 화면은 지면편집과 광고편집에서 강판(PRESS) 처리된 지면을 조회하고, 각 지면에 출력대상(OutputInfo)을 지정하여 PDF/PS 파일 생성을 위한 출력 데이터를 관리하는 기능입니다.
+공정모니터링 화면은 지면편집과 광고편집에서 강판(PRESS) 처리된 지면을 조회하고, 각 지면에 전송대상(OutputInfo)을 지정하여 PDF/PS 파일 생성을 위한 출력 데이터를 관리하는 기능입니다.
 
 ---
 
@@ -37,13 +37,13 @@ model PrintControl {
 
 | 필드 | 설명 |
 |------|------|
-| `version` | 출력대상 지정 시 +1 증가. 출력 횟수를 의미 |
-| `outputUid` | 지정된 출력대상(OutputInfo) uid. null이면 미지정 |
+| `version` | 전송대상 지정 시 +1 증가. 출력 횟수를 의미 |
+| `outputUid` | 지정된 전송대상(OutputInfo) uid. null이면 미지정 |
 | `status` | `INIT` → `MERGE` → `PDF` → `TIFF` → `COMPLETE` 라이프사이클 |
-| `pressedAt` | 출력대상 지정 시각. highlight 판정에 사용 |
+| `pressedAt` | 전송대상 지정 시각. highlight 판정에 사용 |
 | `pdfAt` / `psAt` | PDF/PS 파일 생성 완료 시각. 목록에서 표시 |
 
-### OutputInfo (출력대상)
+### OutputInfo (전송대상)
 
 관리자가 `/admin/output`에서 등록한 송출 대상 설정. PDF, 인쇄용 PDF, TIFF 세 가지 출력 포맷을 지원하며 각 포맷별로 LOCAL 또는 FTP 전송 설정을 가짐.
 
@@ -95,7 +95,7 @@ model PrintControl {
 
 ### `POST /print-control/sender/assign-output`
 
-출력대상을 지정(또는 해제)한다. PrintControl 레코드를 upsert하고, 결합된 지면 데이터를 storage에 저장한다.
+전송대상을 지정(또는 해제)한다. PrintControl 레코드를 upsert하고, 결합된 지면 데이터를 storage에 저장한다.
 
 **Body**: `publishUid`, `planUid`, `editionUid`, `adRegionUid`(nullable), `outputInfoUid`(nullable)
 
@@ -127,7 +127,7 @@ model PrintControl {
   adStatus: string | null;     // PageLayoutAd status
   pagePressed: boolean;        // PageLayout이 PRESS인지
   adPressed: boolean;         // PageLayoutAd가 PRESS인지
-  printable: boolean;          // page/ad 모두 PRESS인지 (출력대상 지정 가능 여부)
+  printable: boolean;          // page/ad 모두 PRESS인지 (전송대상 지정 가능 여부)
 }
 ```
 
@@ -141,9 +141,9 @@ model PrintControl {
 | target이 아님 (edition 불일치) | 409 NOT_PRINTABLE "출력 가능한 상태가 아닙니다." |
 | 강판된 항목이 하나도 없음 | 409 NOT_PRINTABLE "강판된 항목이 없습니다." |
 
-### 미리보기 vs 출력대상 지정
+### 미리보기 vs 전송대상 지정
 
-| | 미리보기 (getPreview) | 출력대상 지정 (assignOutput) |
+| | 미리보기 (getPreview) | 전송대상 지정 (assignOutput) |
 |---|---|---|
 | 검증 | `anyPressed` (일부만 강판도 허용) | `printable` (모두 강판 필요) |
 | 실패 메시지 | "강판된 항목이 없습니다." | "출력 가능한 상태가 아닙니다." |
@@ -211,7 +211,7 @@ apps/layout-ui/src/
 │   └── print-control.tsx            # 라우트 가드 (isPrintControl 권한)
 ├── components/print-control/
 │   ├── columns.tsx                  # DataTable 컬럼 정의
-│   ├── output-select-dialog.tsx     # 출력대상 지정 다이얼로그
+│   ├── output-select-dialog.tsx     # 전송대상 지정 다이얼로그
 │   └── panel-resizer.tsx           # 좌측/우측 패널 리사이저
 ```
 
@@ -228,12 +228,12 @@ apps/layout-ui/src/
 │  - 지면(횟수)/강판시간    │  │                          │
 │  - 광고(횟수)/광고시간    │  │                          │
 │  - PDF시간/PS시간         │  │                          │
-│  - 출력(버전)/출력대상    │  │                          │
+│  - 출력(버전)/전송대상    │  │                          │
 │  (highlight: 보라색 배경) │  │                          │
 └─────────────────────────┘  └──────────────────────────┘
                         ↑
                  [OutputSelectDialog]
-                 (출력대상 radio 선택)
+                 (전송대상 radio 선택)
 ```
 
 ### 사용자 인터랙션
@@ -241,8 +241,8 @@ apps/layout-ui/src/
 | 액션 | 동작 |
 |------|------|
 | 행 클릭 | 미리보기 로드 (`GET /preview`) |
-| 행 더블클릭 (`printable` 행만) | 출력대상 지정 다이얼로그 열기 |
-| 다이얼로그에서 출력대상 선택 → 지정 | `POST /assign-output` → 목록 새로고침 |
+| 행 더블클릭 (`printable` 행만) | 전송대상 지정 다이얼로그 열기 |
+| 다이얼로그에서 전송대상 선택 → 지정 | `POST /assign-output` → 목록 새로고침 |
 | 판 선택 변경 | 목록 새로고침 |
 | 새로고침 버튼 | 목록 새로고침 |
 
@@ -265,7 +265,7 @@ apps/layout-ui/src/
 | PDF시간 | `pdfAt` | PrintControl.pdfAt (PDF 생성 시각) |
 | PS시간 | `psAt` | PrintControl.psAt (PS 생성 시각) |
 | 출력 | `printControlVersion` | PrintControl version (출력 횟수, 없으면 -) |
-| 출력대상 | `outputInfoName` | 지정된 OutputInfo 이름 (없으면 -) |
+| 전송대상 | `outputInfoName` | 지정된 OutputInfo 이름 (없으면 -) |
 
 ### highlight 판정 로직
 
@@ -274,9 +274,9 @@ apps/layout-ui/src/
 1. `printable === true` (지면+광고 모두 PRESS)
 2. PrintControl이 없거나, PrintControl.pressedAt <= latestPressedMs
 
-**의미**: 출력대상 지정 이후에 강판이 이루어졌으면 highlight = true (출력대상 지정이 최신 강판을 반영하고 있지 않으므로 사용자에게 "재지정 필요"를 시각적으로 알림).
+**의미**: 전송대상 지정 이후에 강판이 이루어졌으면 highlight = true (전송대상 지정이 최신 강판을 반영하고 있지 않으므로 사용자에게 "재지정 필요"를 시각적으로 알림).
 
-**반대**: PrintControl.pressedAt > latestPressedMs이면 highlight = false (출력대상 지정이 최신 강판 이후에 이루어졌으므로 최신 상태).
+**반대**: PrintControl.pressedAt > latestPressedMs이면 highlight = false (전송대상 지정이 최신 강판 이후에 이루어졌으므로 최신 상태).
 
 ---
 
@@ -295,7 +295,7 @@ apps/layout-ui/src/
 ## PrintControl 라이프사이클
 
 ```
-INIT (출력대상 지정)
+INIT (전송대상 지정)
   ↓
 MERGE (지면+광고 결합)
   ↓
@@ -306,4 +306,4 @@ TIFF (TIFF 생성)
 COMPLETE (완료)
 ```
 
-출력대상을 지정할 때마다 `version + 1`, `status = INIT`으로 리셋된다. 이후 출력 파이프라인이 `INIT → MERGE → PDF → TIFF → COMPLETE` 순으로 진행되며, 각 단계에서 `pdfAt`, `psAt`이 갱신된다.
+전송대상을 지정할 때마다 `version + 1`, `status = INIT`으로 리셋된다. 이후 출력 파이프라인이 `INIT → MERGE → PDF → TIFF → COMPLETE` 순으로 진행되며, 각 단계에서 `pdfAt`, `psAt`이 갱신된다.
