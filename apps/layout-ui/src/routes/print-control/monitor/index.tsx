@@ -21,7 +21,7 @@ import {
 } from '@/components/ui/select';
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { PanelResizer } from '@/components/monitor/panel-resizer';
-import { PageThumbnailGrid } from '@/components/monitor/page-thumbnail-grid';
+import { PageThumbnailGrid, rowKey } from '@/components/monitor/page-thumbnail-grid';
 import type { PrintControlRow, PrintControlListResponse } from '@paper-gen/dto';
 import { columns } from '@/components/monitor/columns';
 
@@ -234,7 +234,7 @@ function PrintControlMonitorPage(): React.ReactElement {
             <div className="flex-1 min-h-0">
               <PageThumbnailGrid
                 items={data}
-                selectedUid={selectedRow?.uid ?? null}
+                selectedKey={selectedRow ? rowKey(selectedRow) : null}
                 onSelect={handleRowClick}
               />
             </div>

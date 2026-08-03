@@ -307,7 +307,7 @@ export function DataTable<TData, TValue>({
   }, [enableRowSelection, table, onSelectionChange, rowSelection]);
 
   return (
-    <div className={cn("flex flex-col space-y-4 flex-1 overflow-hidden", className)}>
+    <div className={cn("flex flex-col space-y-4 overflow-hidden", !hideTable && "flex-1", className)}>
       {toolbar?.(table)}
       {!hideTable && (
         <div className="rounded-md border flex flex-col overflow-hidden flex-1">
