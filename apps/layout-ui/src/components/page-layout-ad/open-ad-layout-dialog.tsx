@@ -1,6 +1,6 @@
 import * as React from 'react';
 import { type ColumnDef } from '@tanstack/react-table';
-import type { AdLayoutResponse } from '@paper-gen/dto';
+import { AdLayoutResponse, PAGE_STATUS_LABELS, PAGE_STATUS_STYLES } from '@paper-gen/dto';
 import { Lock, LockOpen, Edit3 } from 'lucide-react';
 import {
   Dialog,
@@ -66,23 +66,33 @@ const COLOR_TYPE_LABELS: Record<string, string> = {
   RGB: 'RGB',
 };
 
-const STATUS_LABELS: Record<string, string> = {
-  INIT: '대기',
-  EDIT: '편집',
-  PRESS: '강판',
-  NO_REGION: '광고지역 미설정',
-};
-
-const STATUS_STYLES: Record<string, string> = {
-  INIT: 'bg-muted text-muted-foreground',
-  EDIT: 'bg-blue-100 text-blue-800 dark:bg-blue-900 dark:text-blue-200',
-  PRESS: 'bg-green-100 text-green-800 dark:bg-green-900 dark:text-green-200',
-  NO_REGION: 'bg-yellow-100 text-yellow-800 dark:bg-yellow-900 dark:text-yellow-200',
-};
+const NO_REGION_LABEL = '광고지역 미설정';
+const NO_REGION_STYLE = 'bg-yellow-100 text-yellow-800 dark:bg-yellow-900 dark:text-yellow-200';
 
 const getDisplayStatus = (item: AdLayoutResponse): string => {
   if (!item.uid) return 'NO_REGION';
   return item.status;
+};
+
+const renderStatus = (displayStatus: string): React.ReactElement => {
+  if (displayStatus === 'NO_REGION') {
+    return (
+      <span className={cn('rounded px-1.5 py-0.5 text-xs font-medium', NO_REGION_STYLE)}>
+        {NO_REGION_LABEL}
+      </span>
+    );
+  }
+  const status = displayStatus as keyof typeof PAGE_STATUS_STYLES;
+  return (
+    <span
+      className={cn(
+        'rounded px-1.5 py-0.5 text-xs font-medium',
+        PAGE_STATUS_STYLES[status] ?? PAGE_STATUS_STYLES.INIT,
+      )}
+    >
+      {PAGE_STATUS_LABELS[status] ?? status}
+    </span>
+  );
 };
 
 const columns: ColumnDef<AdLayoutResponse>[] = [
@@ -183,19 +193,7 @@ const columns: ColumnDef<AdLayoutResponse>[] = [
     id: 'status',
     header: '상태',
     meta: { className: 'w-28' },
-    cell: ({ row }) => {
-      const displayStatus = getDisplayStatus(row.original);
-      return (
-        <span
-          className={cn(
-            'rounded px-1.5 py-0.5 text-xs font-medium',
-            STATUS_STYLES[displayStatus] ?? STATUS_STYLES.INIT,
-          )}
-        >
-          {STATUS_LABELS[displayStatus] ?? displayStatus}
-        </span>
-      );
-    },
+    cell: ({ row }) => renderStatus(getDisplayStatus(row.original)),
   },
   {
     accessorKey: 'updatedAt',

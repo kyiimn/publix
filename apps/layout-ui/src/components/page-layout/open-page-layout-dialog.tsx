@@ -1,6 +1,6 @@
 import * as React from 'react';
 import { type ColumnDef } from '@tanstack/react-table';
-import type { PageLayoutResponse } from '@paper-gen/dto';
+import { PageLayoutResponse, PAGE_STATUS_LABELS, PAGE_STATUS_STYLES, type PageStatusValue } from '@paper-gen/dto';
 import { Lock, LockOpen, Edit3 } from 'lucide-react';
 import {
   Dialog,
@@ -64,18 +64,6 @@ const COLOR_TYPE_LABELS: Record<string, string> = {
   CMYK: '컬러',
   GRAY: '흑백',
   RGB: 'RGB',
-};
-
-const STATUS_LABELS: Record<string, string> = {
-  INIT: '대기',
-  EDIT: '편집',
-  PRESS: '강판',
-};
-
-const STATUS_STYLES: Record<string, string> = {
-  INIT: 'bg-muted text-muted-foreground',
-  EDIT: 'bg-blue-100 text-blue-800 dark:bg-blue-900 dark:text-blue-200',
-  PRESS: 'bg-green-100 text-green-800 dark:bg-green-900 dark:text-green-200',
 };
 
 const columns: ColumnDef<PageLayoutResponse>[] = [
@@ -149,15 +137,15 @@ const columns: ColumnDef<PageLayoutResponse>[] = [
     header: '상태',
     meta: { className: 'w-16' },
     cell: ({ getValue }) => {
-      const status = getValue<string>();
+      const status = getValue<PageStatusValue>();
       return (
         <span
           className={cn(
             'rounded px-1.5 py-0.5 text-xs font-medium',
-            STATUS_STYLES[status] ?? STATUS_STYLES.INIT,
+            PAGE_STATUS_STYLES[status] ?? PAGE_STATUS_STYLES.INIT,
           )}
         >
-          {STATUS_LABELS[status] ?? status}
+          {PAGE_STATUS_LABELS[status] ?? status}
         </span>
       );
     },
