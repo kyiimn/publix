@@ -80,7 +80,7 @@ export function createColumns(
     {
       accessorKey: 'isPrintControl',
       header: ({ column }) => (
-        <DataTableColumnHeader column={column} title="공정관리" />
+        <DataTableColumnHeader column={column} title="전송" />
       ),
       cell: ({ row }) => row.original.isPrintControl ? '○' : '—',
       enableSorting: false,
