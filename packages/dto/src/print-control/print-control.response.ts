@@ -12,6 +12,31 @@ export const PRINT_STATUS_VALUES = [
 ] as const;
 export type PrintStatusValue = (typeof PRINT_STATUS_VALUES)[number];
 
+export const PRINT_STATUS_LABELS: Record<PrintStatusValue, string> = {
+  INIT: "대기",
+  PRESS_PDF_GEN: "인쇄PDF 생성",
+  PDF: "PDF 대기",
+  PDF_GEN: "PDF 생성",
+  TIFF: "TIFF 대기",
+  TIFF_GEN: "TIFF 생성",
+  COMPLETE: "완료",
+  ERROR: "오류",
+};
+
+export const PRINT_STATUS_STYLES: Record<PrintStatusValue, string> = {
+  INIT: "bg-muted text-muted-foreground",
+  PRESS_PDF_GEN:
+    "bg-amber-100 text-amber-800 dark:bg-amber-900 dark:text-amber-200",
+  PDF: "bg-blue-100 text-blue-800 dark:bg-blue-900 dark:text-blue-200",
+  PDF_GEN: "bg-blue-100 text-blue-800 dark:bg-blue-900 dark:text-blue-200",
+  TIFF: "bg-indigo-100 text-indigo-800 dark:bg-indigo-900 dark:text-indigo-200",
+  TIFF_GEN:
+    "bg-indigo-100 text-indigo-800 dark:bg-indigo-900 dark:text-indigo-200",
+  COMPLETE:
+    "bg-green-100 text-green-800 dark:bg-green-900 dark:text-green-200",
+  ERROR: "bg-red-100 text-red-800 dark:bg-red-900 dark:text-red-200",
+};
+
 export type PrintControlRow = {
   uid: string; // pageLayoutUid (used as row identifier)
   pagePlanUid: string;

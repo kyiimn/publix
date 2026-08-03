@@ -3,6 +3,18 @@ import { z } from "zod";
 export const PAGE_STATUS_VALUES = ["INIT", "EDIT", "PRESS"] as const;
 export type PageStatusValue = (typeof PAGE_STATUS_VALUES)[number];
 
+export const PAGE_STATUS_LABELS: Record<PageStatusValue, string> = {
+  INIT: "대기",
+  EDIT: "편집",
+  PRESS: "강판",
+};
+
+export const PAGE_STATUS_STYLES: Record<PageStatusValue, string> = {
+  INIT: "bg-muted text-muted-foreground",
+  EDIT: "bg-blue-100 text-blue-800 dark:bg-blue-900 dark:text-blue-200",
+  PRESS: "bg-green-100 text-green-800 dark:bg-green-900 dark:text-green-200",
+};
+
 export const pageLayoutListQuerySchema = z.object({
   mediaUid: z.string().uuid(),
   pubDate: z.string().regex(/^\d{8}$/, "pubDate must be YYYYMMDD"),
