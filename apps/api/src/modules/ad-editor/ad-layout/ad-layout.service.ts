@@ -248,11 +248,12 @@ export class AdLayoutService {
    * @param planUid - PagePlan uid
    * @param editionUid - EditionInfo uid
    * @param adRegionUid - AdRegionInfo uid
+   * @param userUid - 작업 사용자 uid (createdUserUid 주입용)
    * @returns The created AdLayoutResponse
    * @throws HttpError 404 if PagePlan not found or outside company scope
    * @throws HttpError 409 if a PageLayoutAd already exists for this combination
    */
-  create = async (companyUid: string, planUid: string, editionUid: string, adRegionUid: string): Promise<AdLayoutResponse> => {
+  create = async (companyUid: string, planUid: string, editionUid: string, adRegionUid: string, userUid: string): Promise<AdLayoutResponse> => {
     const plan = await prisma.pagePlan.findUnique({
       where: { uid: planUid },
       select: { publish: { select: { pubDate: true, media: { select: { companyUid: true } } } } },
@@ -278,6 +279,7 @@ export class AdLayoutService {
           isLock: false,
           pressedCount: 0,
           pressedAt: null,
+          createdUserUid: userUid,
         },
         include: {
           ...DAILY_PLAN_INCLUDE,
@@ -306,11 +308,12 @@ export class AdLayoutService {
    * Skips any (planUid, editionUid, adRegionUid) combination that already exists.
    * @param companyUid - company scope
    * @param dto - { planUid, editionUid, adRegionUids }
+   * @param userUid - 작업 사용자 uid (createdUserUid 주입용)
    * @returns array of created AdLayoutResponse items
    * @throws HttpError 404 if PagePlan not found or outside company scope
    * @throws HttpError 409 if all adRegionUids already exist
    */
-  createBatch = async (companyUid: string, dto: CreateAdLayoutBatchRequest): Promise<AdLayoutResponse[]> => {
+  createBatch = async (companyUid: string, dto: CreateAdLayoutBatchRequest, userUid: string): Promise<AdLayoutResponse[]> => {
     const { planUid, editionUid, adRegionUids } = dto;
 
     const plan = await prisma.pagePlan.findUnique({
@@ -351,6 +354,7 @@ export class AdLayoutService {
           isLock: false,
           pressedCount: 0,
           pressedAt: null,
+          createdUserUid: userUid,
         },
         include: {
           ...DAILY_PLAN_INCLUDE,
@@ -381,10 +385,11 @@ export class AdLayoutService {
    *
    * @param companyUid - company scope
    * @param dto - { planUid, editionUid, adRegionUids }
+   * @param userUid - 작업 사용자 uid (createdUserUid 주입용)
    * @returns the resulting PageLayoutAd rows for this (planUid, editionUid)
    * @throws HttpError 404 if PagePlan not found or outside company scope
    */
-  syncBatch = async (companyUid: string, dto: SyncAdLayoutBatchRequest): Promise<AdLayoutResponse[]> => {
+  syncBatch = async (companyUid: string, dto: SyncAdLayoutBatchRequest, userUid: string): Promise<AdLayoutResponse[]> => {
     const { planUid, editionUid, adRegionUids } = dto;
 
     const plan = await prisma.pagePlan.findUnique({
@@ -433,6 +438,7 @@ export class AdLayoutService {
           isLock: false,
           pressedCount: 0,
           pressedAt: null,
+          createdUserUid: userUid,
         },
         include: {
           ...DAILY_PLAN_INCLUDE,

@@ -30,9 +30,9 @@ export class AdLayoutController {
 
   create = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     try {
-      const { companyUid } = requireUser(req);
+      const { companyUid, uid: userUid } = requireUser(req);
       const dto = createAdLayoutSchema.parse(req.body);
-      const entity = await this._service.create(companyUid, dto.planUid, dto.editionUid, dto.adRegionUid);
+      const entity = await this._service.create(companyUid, dto.planUid, dto.editionUid, dto.adRegionUid, userUid);
       res.status(201).json({ ok: true, data: entity });
     } catch (error) {
       next(error);
@@ -41,9 +41,9 @@ export class AdLayoutController {
 
   createBatch = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     try {
-      const { companyUid } = requireUser(req);
+      const { companyUid, uid: userUid } = requireUser(req);
       const dto = createAdLayoutBatchSchema.parse(req.body);
-      const items = await this._service.createBatch(companyUid, dto);
+      const items = await this._service.createBatch(companyUid, dto, userUid);
       res.status(201).json({ ok: true, data: { items } });
     } catch (error) {
       next(error);
@@ -52,9 +52,9 @@ export class AdLayoutController {
 
   syncBatch = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     try {
-      const { companyUid } = requireUser(req);
+      const { companyUid, uid: userUid } = requireUser(req);
       const dto = syncAdLayoutBatchSchema.parse(req.body);
-      const items = await this._service.syncBatch(companyUid, dto);
+      const items = await this._service.syncBatch(companyUid, dto, userUid);
       res.status(200).json({ ok: true, data: { items } });
     } catch (error) {
       next(error);
