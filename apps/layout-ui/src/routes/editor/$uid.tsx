@@ -77,7 +77,6 @@ export const Route = createFileRoute('/editor/$uid')({
       throw err;
     }
   },
-  staleTime: Infinity,
   errorComponent: EditorUidError,
   component: EditorUidPage,
 });

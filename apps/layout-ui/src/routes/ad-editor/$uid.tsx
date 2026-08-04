@@ -116,7 +116,6 @@ export const Route = createFileRoute('/ad-editor/$uid')({
       throw err;
     }
   },
-  staleTime: Infinity,
   errorComponent: AdEditorUidError,
   component: AdEditorUidPage,
 });
