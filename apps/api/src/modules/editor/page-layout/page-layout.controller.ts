@@ -30,9 +30,9 @@ export class PageLayoutController {
 
   create = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     try {
-      const { companyUid } = requireUser(req);
+      const { companyUid, uid: userUid } = requireUser(req);
       const dto = createPageLayoutSchema.parse(req.body);
-      const entity = await this._service.create(companyUid, dto.planUid, dto.editionUid);
+      const entity = await this._service.create(companyUid, dto.planUid, dto.editionUid, userUid);
       res.status(201).json({ ok: true, data: entity });
     } catch (error) {
       next(error);

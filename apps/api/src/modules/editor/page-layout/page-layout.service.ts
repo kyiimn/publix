@@ -222,16 +222,17 @@ export class PageLayoutService {
    * @param companyUid - 회사 범위 (storage 경로 구성용)
    * @param planUid - PagePlan uid
    * @param editionUid - EditionInfo uid
+   * @param userUid - 작업 사용자 uid (createdUserUid 주입용)
    * @returns 생성된 PageLayout (denormalised plan/edition 필드 포함)
    * @throws HttpError 404 if PagePlan이 없거나 회사 범위 밖
    * @throws HttpError 409 if 해당 plan+edition의 PageLayout이 이미 존재
    * @throws HttpError 422 if PagePlan에 pageHeaderUid도 pageTemplateUid도 없음 (InitialLayoutBuilder)
    * @throws HttpError 500 if 헤더/템플릿 storage 파일 읽기 실패 (InitialLayoutBuilder)
    * @example
-   * const layout = await service.create(companyUid, planUid, editionUid);
+   * const layout = await service.create(companyUid, planUid, editionUid, userUid);
    * // → { uid, version: 1, status: "EDIT", ... }
    */
-  create = async (companyUid: string, planUid: string, editionUid: string): Promise<PageLayoutResponse> => {
+  create = async (companyUid: string, planUid: string, editionUid: string, userUid: string): Promise<PageLayoutResponse> => {
     const plan = await prisma.pagePlan.findUnique({
       where: { uid: planUid },
       select: {
@@ -261,6 +262,7 @@ export class PageLayoutService {
           isLock: false,
           pressedCount: 0,
           pressedAt: null,
+          createdUserUid: userUid,
         },
         include: DAILY_PLAN_INCLUDE,
       });
@@ -323,7 +325,7 @@ export class PageLayoutService {
         select: { uid: true },
       });
 
-      await createInitialPageLayout(companyUid, plan.uid, dto.mediaUid, dto.pubDate, dto.editionUid);
+      await createInitialPageLayout(companyUid, plan.uid, dto.mediaUid, dto.pubDate, userUid, dto.editionUid);
 
       logger.log("New daily plan created from editor", { planUid: plan.uid });
       return { uid: plan.uid };

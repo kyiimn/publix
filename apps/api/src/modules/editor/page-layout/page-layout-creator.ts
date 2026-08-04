@@ -62,12 +62,13 @@ const resolveActiveEdition = async (
  * @param planUid - PagePlan uid
  * @param pubDate - 게재일 (YYYYMMDD, storage 경로 분할용)
  * @param edition - 선택된 판 정보
+ * @param userUid - 작업 사용자 uid (createdUserUid 주입용)
  * @returns 생성된 PageLayout { uid, version }, 건너뛴 경우 null
  * @throws HttpError 422 if PagePlan에 pageHeaderUid도 pageTemplateUid도 없음 (InitialLayoutBuilder)
  * @throws HttpError 500 if 헤더/템플릿 storage 파일 읽기 실패 (InitialLayoutBuilder)
  *
  * @example
- * const layout = await createPageLayoutWithFile(companyUid, planUid, "20260727", edition);
+ * const layout = await createPageLayoutWithFile(companyUid, planUid, "20260727", edition, userUid);
  * // → { uid: "...", version: 1 } or null (already exists)
  */
 const createPageLayoutWithFile = async (
@@ -75,6 +76,7 @@ const createPageLayoutWithFile = async (
   planUid: string,
   pubDate: string,
   edition: ResolvedEdition,
+  userUid: string,
 ): Promise<{ uid: string; version: number } | null> => {
   const existing = await prisma.pageLayout.findUnique({
     where: { planUid_editionUid: { planUid, editionUid: edition.uid } },
@@ -96,6 +98,7 @@ const createPageLayoutWithFile = async (
       isLock: false,
       pressedCount: 0,
       pressedAt: null,
+      createdUserUid: userUid,
     },
     select: { uid: true, version: true },
   });
@@ -126,18 +129,20 @@ const createPageLayoutWithFile = async (
  * @param planUid - PagePlan uid
  * @param mediaUid - 매체 uid
  * @param pubDate - 게재일 (YYYYMMDD)
+ * @param userUid - 작업 사용자 uid (PageLayout.createdUserUid 주입용)
  * @param preferredEditionUid - 우선적으로 사용할 판 uid (활성 상태여야 함)
  * @returns 없음
  * @throws HttpError 422/500 via InitialLayoutBuilder
  *
  * @example
- * await createInitialPageLayout(companyUid, plan.uid, dto.mediaUid, "20260727", dto.editionUid);
+ * await createInitialPageLayout(companyUid, plan.uid, dto.mediaUid, "20260727", userUid, dto.editionUid);
  */
 const createInitialPageLayout = async (
   companyUid: string,
   planUid: string,
   mediaUid: string,
   pubDate: string,
+  userUid: string,
   preferredEditionUid?: string,
 ): Promise<void> => {
   const edition = await resolveActiveEdition(mediaUid, preferredEditionUid);
@@ -146,7 +151,7 @@ const createInitialPageLayout = async (
     return;
   }
 
-  await createPageLayoutWithFile(companyUid, planUid, pubDate, edition);
+  await createPageLayoutWithFile(companyUid, planUid, pubDate, edition, userUid);
 };
 
 /**
@@ -160,17 +165,19 @@ const createInitialPageLayout = async (
  * @param publishUid - Publish uid (PagePlan 조회용)
  * @param mediaUid - 매체 uid
  * @param pubDate - 게재일 (YYYYMMDD)
+ * @param userUid - 작업 사용자 uid (PageLayout.createdUserUid 주입용)
  * @returns 없음
  * @throws HttpError 422/500 via InitialLayoutBuilder
  *
  * @example
- * await createInitialPageLayoutsForPublish(companyUid, publish.uid, mediaUid, "20260727");
+ * await createInitialPageLayoutsForPublish(companyUid, publish.uid, mediaUid, "20260727", userUid);
  */
 const createInitialPageLayoutsForPublish = async (
   companyUid: string,
   publishUid: string,
   mediaUid: string,
   pubDate: string,
+  userUid: string,
 ): Promise<void> => {
   const edition = await resolveActiveEdition(mediaUid);
   if (!edition) {
@@ -185,7 +192,7 @@ const createInitialPageLayoutsForPublish = async (
   if (pagePlans.length === 0) return;
 
   for (const dp of pagePlans) {
-    await createPageLayoutWithFile(companyUid, dp.uid, pubDate, edition);
+    await createPageLayoutWithFile(companyUid, dp.uid, pubDate, edition, userUid);
   }
 };
 
