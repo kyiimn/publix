@@ -1372,12 +1372,19 @@ export function LayoutEditor({
   const handleUndo = React.useCallback((): void => {
     closeAllContextMenus();
     undo();
-  }, [closeAllContextMenus, undo]);
+    // restoreSnapshot이 element.data를 동기적으로 갱신하므로,
+    // undo 직후 React documentData state와 onDocumentDataChange를 동기화한다.
+    // 이렇게 하지 않으면 저장 시 undo 이전의 stale한 documentData가 저장된다.
+    syncDocumentDataFromElement();
+  }, [closeAllContextMenus, undo, syncDocumentDataFromElement]);
 
   const handleRedo = React.useCallback((): void => {
     closeAllContextMenus();
     redo();
-  }, [closeAllContextMenus, redo]);
+    // restoreSnapshot이 element.data를 동기적으로 갱신하므로,
+    // redo 직후 React documentData state와 onDocumentDataChange를 동기화한다.
+    syncDocumentDataFromElement();
+  }, [closeAllContextMenus, redo, syncDocumentDataFromElement]);
 
   React.useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent): void => {
