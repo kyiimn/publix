@@ -27,6 +27,8 @@ const CMYK_PLATES: Plate[] = [
   { name: 'Black', short: 'K', angle: 45 },
 ];
 
+/* C: 75, M: 45, Y: 0, K: 15, Dot Shape: 'Euclidean' */
+
 const GRAY_PLATES: Plate[] = [
   { name: 'Black', short: 'B', angle: 45 },
 ];
@@ -279,7 +281,7 @@ const generateTiffPlates = async (target: PrintControlTarget): Promise<void> => 
 };
 
 export const runTiff = async (): Promise<void> => {
-  for (;;) {
+  for (; ;) {
     const target = await fetchPrintControl('TIFF');
     if (target === null) {
       logger.log('No pending TIFF work. Waiting 30s...');
