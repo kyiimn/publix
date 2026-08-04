@@ -37,9 +37,9 @@ export class PagePlanController {
 
   create = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     try {
-      const { companyUid } = requireUser(req);
+      const { companyUid, uid: userUid } = requireUser(req);
       const dto = createPagePlanSchema.parse(req.body);
-      const entity = await this._service.create(companyUid, dto);
+      const entity = await this._service.create(companyUid, dto, userUid);
       res.status(201).json({ ok: true, data: entity });
     } catch (error) {
       next(error);
@@ -97,9 +97,9 @@ export class PagePlanController {
 
   generateDaily = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     try {
-      const { companyUid } = requireUser(req);
+      const { companyUid, uid: userUid } = requireUser(req);
       const dto = generateDailySchema.parse(req.body);
-      const result = await this._service.generateDaily(companyUid, dto);
+      const result = await this._service.generateDaily(companyUid, dto, userUid);
       res.status(201).json({ ok: true, data: result });
     } catch (error) {
       next(error);

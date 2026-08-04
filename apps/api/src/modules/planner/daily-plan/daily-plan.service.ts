@@ -122,7 +122,7 @@ export class PagePlanService {
     return formatPagePlan(entity);
   };
 
-  create = async (companyUid: string, dto: CreatePagePlanRequest) => {
+  create = async (companyUid: string, dto: CreatePagePlanRequest, userUid: string) => {
     const publish = await prisma.publish.findFirst({
       where: { mediaUid: dto.mediaUid, pubDate: dto.pubDate, media: { companyUid } },
       select: { uid: true },
@@ -149,7 +149,7 @@ export class PagePlanService {
       const entity = await prisma.pagePlan.create({ data, include: DAILY_PLAN_INCLUDE });
       logger.log("PagePlan created", { uid: entity.uid });
 
-      await createInitialPageLayout(companyUid, entity.uid, dto.mediaUid, dto.pubDate);
+      await createInitialPageLayout(companyUid, entity.uid, dto.mediaUid, dto.pubDate, userUid);
 
       return formatPagePlan(entity);
     } catch (error) {
@@ -728,10 +728,10 @@ export class PagePlanService {
    * @returns { publish, copiedCount }
    * @throws HttpError 404 if MediaInfo가 없거나 회사 범위 밖
    * @example
-   * generateDaily(companyUid, { mediaUid: "...", pubDate: "20260727", pressNum: 2 })
+   * generateDaily(companyUid, { mediaUid: "...", pubDate: "20260727", pressNum: 2 }, userUid)
    * // { publish: { uid, mediaUid, pubDate: "20260727", pressNum: 2 }, copiedCount: 5 }
    */
-  generateDaily = async (companyUid: string, dto: GenerateDailyRequest): Promise<GenerateDailyResponse> => {
+  generateDaily = async (companyUid: string, dto: GenerateDailyRequest, userUid: string): Promise<GenerateDailyResponse> => {
     const { mediaUid, pubDate, pressNum } = dto;
 
     const media = await prisma.mediaInfo.findUnique({
@@ -782,7 +782,7 @@ export class PagePlanService {
         return { publish, copiedCount: pagePlanData.length };
       });
 
-      await createInitialPageLayoutsForPublish(companyUid, result.publish.uid, mediaUid, pubDate);
+      await createInitialPageLayoutsForPublish(companyUid, result.publish.uid, mediaUid, pubDate, userUid);
 
       logger.log("Daily plan generated", { publishUid: result.publish.uid, copiedCount: result.copiedCount });
       return result;
