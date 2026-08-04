@@ -30,9 +30,9 @@ export class PageTemplateController {
 
   create = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     try {
-      const { companyUid } = requireUser(req);
+      const { companyUid, uid: userUid } = requireUser(req);
       const dto = createPageTemplateSchema.parse(req.body);
-      const entity = await this._service.create(companyUid, dto);
+      const entity = await this._service.create(companyUid, dto, userUid);
       res.status(201).json({ ok: true, data: entity });
     } catch (error) {
       next(error);
@@ -41,10 +41,10 @@ export class PageTemplateController {
 
   update = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     try {
-      const { companyUid } = requireUser(req);
+      const { companyUid, uid: userUid } = requireUser(req);
       const { uid } = uidParamSchema.parse(req.params);
       const dto = updatePageTemplateSchema.parse(req.body);
-      const entity = await this._service.update(companyUid, uid, dto);
+      const entity = await this._service.update(companyUid, uid, dto, userUid);
       res.status(200).json({ ok: true, data: entity });
     } catch (error) {
       next(error);

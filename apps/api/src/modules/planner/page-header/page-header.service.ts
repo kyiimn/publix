@@ -77,7 +77,7 @@ export class PageHeaderService {
     return formatPageHeader(entity);
   };
 
-  create = async (companyUid: string, dto: CreatePageHeaderRequest) => {
+  create = async (companyUid: string, dto: CreatePageHeaderRequest, userUid: string) => {
     try {
       const entity = await prisma.pageHeader.create({
         data: {
@@ -86,6 +86,7 @@ export class PageHeaderService {
           name: dto.name,
           ...(dto.description !== undefined && { description: dto.description }),
           height: dto.height,
+          createdUserUid: userUid,
         },
         include: PAGE_HEADER_INCLUDE,
       });
@@ -101,13 +102,14 @@ export class PageHeaderService {
     }
   };
 
-  update = async (companyUid: string, uid: string, dto: UpdatePageHeaderRequest) => {
+  update = async (companyUid: string, uid: string, dto: UpdatePageHeaderRequest, userUid: string) => {
     await this.getByUid(companyUid, uid);
     const data = {
       ...(dto.pageStructUid !== undefined && { pageStructUid: dto.pageStructUid }),
       ...(dto.name !== undefined && { name: dto.name }),
       ...(dto.description !== undefined && { description: dto.description }),
       ...(dto.height !== undefined && { height: dto.height }),
+      updatedUserUid: userUid,
     };
     try {
       const entity = await prisma.pageHeader.update({

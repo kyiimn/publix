@@ -74,7 +74,7 @@ export class PageTemplateService {
     return formatPageTemplate(entity);
   };
 
-  create = async (companyUid: string, dto: CreatePageTemplateRequest) => {
+  create = async (companyUid: string, dto: CreatePageTemplateRequest, userUid: string) => {
     try {
       const entity = await prisma.pageTemplate.create({
         data: {
@@ -83,6 +83,7 @@ export class PageTemplateService {
           pageHeaderUid: dto.pageHeaderUid,
           title: dto.title,
           ...(dto.description !== undefined && { description: dto.description }),
+          createdUserUid: userUid,
         },
         include: PAGE_TEMPLATE_INCLUDE,
       });
@@ -98,13 +99,14 @@ export class PageTemplateService {
     }
   };
 
-  update = async (companyUid: string, uid: string, dto: UpdatePageTemplateRequest) => {
+  update = async (companyUid: string, uid: string, dto: UpdatePageTemplateRequest, userUid: string) => {
     await this.getByUid(companyUid, uid);
     const data = {
       ...(dto.pageStructUid !== undefined && { pageStructUid: dto.pageStructUid }),
       ...(dto.pageHeaderUid !== undefined && { pageHeaderUid: dto.pageHeaderUid }),
       ...(dto.title !== undefined && { title: dto.title }),
       ...(dto.description !== undefined && { description: dto.description }),
+      updatedUserUid: userUid,
     };
     try {
       const entity = await prisma.pageTemplate.update({
