@@ -31,7 +31,7 @@ function DeskLayout(): React.ReactElement {
     <div className="flex h-svh overflow-hidden">
       <SidebarProvider>
         <TooltipProvider>
-          <AppShell roleLabel="Desk" groups={DESK_GROUPS} mediaSelector={<MediaSelector />}>
+          <AppShell roleLabel="데스크" groups={DESK_GROUPS} mediaSelector={<MediaSelector />}>
             <Outlet />
           </AppShell>
         </TooltipProvider>

@@ -44,7 +44,7 @@ function PlannerLayout(): React.ReactElement {
     <div className="flex h-svh overflow-hidden">
       <SidebarProvider>
         <TooltipProvider>
-          <AppShell roleLabel="Planner" groups={PLANNER_GROUPS} mediaSelector={<MediaSelector />}>
+          <AppShell roleLabel="지면계획" groups={PLANNER_GROUPS} mediaSelector={<MediaSelector />}>
             <Outlet />
           </AppShell>
         </TooltipProvider>

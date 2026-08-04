@@ -391,7 +391,7 @@ function AdEditorLayout(): React.ReactElement {
             }}
           >
             <AppShell
-              roleLabel="AdEditor"
+              roleLabel="광고편집"
               groups={groups}
               mediaSelector={<MediaSelector />}
             >

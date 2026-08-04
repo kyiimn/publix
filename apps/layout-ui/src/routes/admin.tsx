@@ -92,7 +92,7 @@ function AdminLayout(): React.ReactElement {
   return (
     <SidebarProvider className="max-h-svh">
       <TooltipProvider>
-        <AppShell roleLabel="Admin" groups={ADMIN_GROUPS} linkProps={buildLinkProps}>
+        <AppShell roleLabel="관리" groups={ADMIN_GROUPS} linkProps={buildLinkProps}>
           <Outlet />
         </AppShell>
       </TooltipProvider>

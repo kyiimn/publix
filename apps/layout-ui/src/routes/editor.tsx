@@ -382,7 +382,7 @@ function EditorLayout(): React.ReactElement {
             }}
           >
             <AppShell
-              roleLabel="Editor"
+              roleLabel="지면편집"
               groups={groups}
               mediaSelector={<MediaSelector />}
             >
