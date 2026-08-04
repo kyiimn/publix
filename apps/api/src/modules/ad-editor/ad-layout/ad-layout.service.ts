@@ -475,6 +475,7 @@ export class AdLayoutService {
         isLock: true,
         pressedCount: true,
         pressedAt: true,
+        updatedAt: true,
         plan: {
           select: {
             publish: { select: { pubDate: true, media: { select: { companyUid: true } } } },
@@ -508,7 +509,7 @@ export class AdLayoutService {
     if (entity.status === "INIT") {
       const updated = await prisma.pageLayoutAd.update({
         where: { uid },
-        data: { status: "EDIT", isLock: true, lockUserUid: userUid, updatedUserUid: userUid },
+        data: { status: "EDIT", isLock: true, lockUserUid: userUid, updatedAt: entity.updatedAt },
       });
 
       return {
@@ -523,7 +524,7 @@ export class AdLayoutService {
     if (!isPress) {
       await prisma.pageLayoutAd.updateMany({
         where: { uid },
-        data: { isLock: true, lockUserUid: userUid },
+        data: { isLock: true, lockUserUid: userUid, updatedAt: entity.updatedAt },
       });
     }
 
@@ -542,7 +543,7 @@ export class AdLayoutService {
   close = async (companyUid: string, uid: string, userUid: string): Promise<void> => {
     const entity = await prisma.pageLayoutAd.findUnique({
       where: { uid },
-      select: { isLock: true, plan: { select: { publish: { select: { media: { select: { companyUid: true } } } } } } },
+      select: { isLock: true, updatedAt: true, plan: { select: { publish: { select: { media: { select: { companyUid: true } } } } } } },
     });
 
     if (!entity || entity.plan.publish.media.companyUid !== companyUid) {
@@ -553,7 +554,7 @@ export class AdLayoutService {
 
     await prisma.pageLayoutAd.updateMany({
       where: { uid },
-      data: { isLock: false, lockUserUid: null },
+      data: { isLock: false, lockUserUid: null, updatedAt: entity.updatedAt },
     });
     logger.log("AdLayout closed and unlocked", { uid, userUid });
   };
@@ -561,7 +562,7 @@ export class AdLayoutService {
   unlock = async (uid: string, userUid: string): Promise<void> => {
     const entity = await prisma.pageLayoutAd.findUnique({
       where: { uid },
-      select: { isLock: true, lockUserUid: true },
+      select: { isLock: true, lockUserUid: true, updatedAt: true },
     });
 
     if (!entity) {
@@ -576,7 +577,7 @@ export class AdLayoutService {
 
     await prisma.pageLayoutAd.updateMany({
       where: { uid },
-      data: { isLock: false, lockUserUid: null },
+      data: { isLock: false, lockUserUid: null, updatedAt: entity.updatedAt },
     });
     logger.log("AdLayout unlocked by owner", { uid, userUid });
   };

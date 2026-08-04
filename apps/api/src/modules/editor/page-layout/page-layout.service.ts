@@ -437,6 +437,7 @@ export class PageLayoutService {
         editionUid: true,
         pressedCount: true,
         pressedAt: true,
+        updatedAt: true,
         plan: {
           select: {
             publish: { select: { pubDate: true, media: { select: { companyUid: true } } } },
@@ -470,7 +471,7 @@ export class PageLayoutService {
     if (!isPress) {
       await prisma.pageLayout.updateMany({
         where: { uid },
-        data: { isLock: true, lockUserUid: userUid },
+        data: { isLock: true, lockUserUid: userUid, updatedAt: entity.updatedAt },
       });
     }
 
@@ -498,7 +499,7 @@ export class PageLayoutService {
   close = async (companyUid: string, uid: string, userUid: string): Promise<void> => {
     const entity = await prisma.pageLayout.findUnique({
       where: { uid },
-      select: { isLock: true, plan: { select: { publish: { select: { media: { select: { companyUid: true } } } } } } },
+      select: { isLock: true, updatedAt: true, plan: { select: { publish: { select: { media: { select: { companyUid: true } } } } } } },
     });
 
     if (!entity || entity.plan.publish.media.companyUid !== companyUid) {
@@ -509,7 +510,7 @@ export class PageLayoutService {
 
     await prisma.pageLayout.updateMany({
       where: { uid },
-      data: { isLock: false, lockUserUid: null },
+      data: { isLock: false, lockUserUid: null, updatedAt: entity.updatedAt },
     });
     logger.log("PageLayout closed and unlocked", { uid, userUid });
   };
@@ -517,7 +518,7 @@ export class PageLayoutService {
   unlock = async (uid: string, userUid: string): Promise<void> => {
     const entity = await prisma.pageLayout.findUnique({
       where: { uid },
-      select: { isLock: true, lockUserUid: true },
+      select: { isLock: true, lockUserUid: true, updatedAt: true },
     });
 
     if (!entity) {
@@ -532,7 +533,7 @@ export class PageLayoutService {
 
     await prisma.pageLayout.updateMany({
       where: { uid },
-      data: { isLock: false, lockUserUid: null },
+      data: { isLock: false, lockUserUid: null, updatedAt: entity.updatedAt },
     });
     logger.log("PageLayout unlocked by owner", { uid, userUid });
   };
