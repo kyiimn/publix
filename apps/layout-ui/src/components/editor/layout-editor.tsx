@@ -29,7 +29,7 @@ import {
   DEFAULT_PARAGRAPH_STYLE_SETTING,
 } from '@/components/editor/text-style';
 import { EditorSidebar } from '@/components/editor/editor-sidebar';
-import { ZoomBar, type ZoomMode, ZOOM_SLIDER_MIN, ZOOM_SLIDER_MAX, ZOOM_SLIDER_STEP } from '@/components/editor/zoom-bar';
+import { ZoomBar, type ZoomMode, ZOOM_SLIDER_MIN, ZOOM_SLIDER_MAX, ZOOM_WHEEL_STEP } from '@/components/editor/zoom-bar';
 import { PlaceGunPanel } from '@/components/editor/place-gun-panel';
 import { EditorToolbar, type ActivePopover } from '@/components/editor/editor-toolbar';
 import { EditManagerProvider } from '@/contexts/edit-manager-context';
@@ -53,6 +53,8 @@ import { useInsertContextMenu } from '@/hooks/editor/use-insert-context-menu';
 const INITIAL_CONTAINER_SIZE = { width: 0, height: 0 };
 const PADDING = 32;
 const MM_TO_PX = 3.7795275591;
+/** `previewScrollRef` 컨테이너의 Tailwind `p-4` 패딩(픽셀). 스크롤 보정 계산에 사용. */
+const SCROLL_CONTAINER_PAD = 16;
 
 const logger = createLogger('LayoutEditor');
 
@@ -540,6 +542,16 @@ export function LayoutEditor({
   const [customZoom, setCustomZoom] = React.useState(initialCustomZoom);
   const [documentSettingOpen, setDocumentSettingOpen] = React.useState(false);
 
+  /**
+   * Ctrl+휠 줌 시 마우스 커서를 줌 앵커로 사용하기 위한 보조 상태.
+   * `zoomAnchor`: 줌 직전 마우스가 가리키던 문서 픽셀 좌표(스케일 보정된 wrapper 기준).
+   * `pendingZoomScale`: 다음 렌더에서 적용될 새 스케일. `useLayoutEffect`에서
+   *   `previewScale`과 비교해 스크롤을 보정한 뒤 null로 초기화된다.
+   * 렌더 전(paint 전)에 보정되므로 사용자에게 깜빡임이 보이지 않는다.
+   */
+  const [pendingZoomScale, setPendingZoomScale] = React.useState<number | null>(null);
+  const zoomAnchorRef = React.useRef<{ docPxX: number; docPxY: number; mouseX: number; mouseY: number } | null>(null);
+
   const [columnSetting, setColumnSetting] = React.useState<ColumnSetting>(() =>
     extractColumnSetting(documentData),
   );
@@ -771,9 +783,29 @@ export function LayoutEditor({
     if (!e.ctrlKey && !e.metaKey) return;
     e.preventDefault();
     e.stopPropagation();
-    const delta = e.deltaY > 0 ? -ZOOM_SLIDER_STEP : ZOOM_SLIDER_STEP;
-    setCustomZoom(Math.max(ZOOM_SLIDER_MIN, Math.min(ZOOM_SLIDER_MAX, displayZoomPercentRef.current + delta)));
+
+    const scrollContainer = previewScrollRef.current;
+    if (!scrollContainer) return;
+
+    const oldScale = displayZoomPercentRef.current / 100;
+    if (oldScale <= 0) return;
+
+    const delta = e.deltaY > 0 ? -ZOOM_WHEEL_STEP : ZOOM_WHEEL_STEP;
+    const nextZoom = Math.max(ZOOM_SLIDER_MIN, Math.min(ZOOM_SLIDER_MAX, displayZoomPercentRef.current + delta));
+    const nextScale = nextZoom / 100;
+    if (nextScale === oldScale) return;
+
+    const scrollRect = scrollContainer.getBoundingClientRect();
+    const mouseX = e.clientX - scrollRect.left;
+    const mouseY = e.clientY - scrollRect.top;
+
+    const docPxX = (scrollContainer.scrollLeft + mouseX - SCROLL_CONTAINER_PAD) / oldScale;
+    const docPxY = (scrollContainer.scrollTop + mouseY - SCROLL_CONTAINER_PAD) / oldScale;
+
+    zoomAnchorRef.current = { docPxX, docPxY, mouseX, mouseY };
+    setCustomZoom(nextZoom);
     setZoomMode('custom');
+    setPendingZoomScale(nextScale);
   }, []);
 
   React.useEffect(() => {
@@ -1070,6 +1102,27 @@ export function LayoutEditor({
   }, [width, previewContainerSize]);
 
   const previewScale = zoomMode === 'auto' ? autoFitScale : zoomMode === 'width' ? widthFitScale : customZoom / 100;
+
+  /**
+   * Ctrl+휠 줌 직후 마우스 커서가 가리키던 문서 픽셀 좌표가 동일한 화면 위치에
+   * 머무르도록 스크롤을 보정한다. `handleCtrlWheel`에서 `pendingZoomScale`와
+   * `zoomAnchorRef`를 세팅하면, 다음 렌더(paint 전 `useLayoutEffect`)에서
+   * `previewScale`이 반영된 스크롤 컨테이너 크기 기준으로 scrollLeft/scrollTop을
+   * 재계산한다. 깜빡임 없이 한 프레임에 보정이 완료된다.
+   */
+  React.useLayoutEffect(() => {
+    const scrollContainer = previewScrollRef.current;
+    const anchor = zoomAnchorRef.current;
+    if (scrollContainer === null || anchor === null || pendingZoomScale === null) {
+      setPendingZoomScale(null);
+      return;
+    }
+    const newScale = pendingZoomScale;
+    scrollContainer.scrollLeft = anchor.docPxX * newScale + SCROLL_CONTAINER_PAD - anchor.mouseX;
+    scrollContainer.scrollTop = anchor.docPxY * newScale + SCROLL_CONTAINER_PAD - anchor.mouseY;
+    zoomAnchorRef.current = null;
+    setPendingZoomScale(null);
+  }, [pendingZoomScale, previewScale]);
 
   /**
    * CSS `transform: scale(previewScale)`이 적용된 환경에서 mouse clientX/Y가

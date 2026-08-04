@@ -15,8 +15,10 @@ export type ZoomMode = 'auto' | 'width' | 'custom';
 export const ZOOM_SLIDER_MIN = 10;
 /** 줌 슬라이더 최대값 (%). */
 export const ZOOM_SLIDER_MAX = 150;
-/** 줌 슬라이더 스텝 (%). */
+/** 줌 슬라이더 스텝 (%). 슬라이더 드래그와 슬라이더 위 휠에 사용. */
 export const ZOOM_SLIDER_STEP = 2;
+/** Ctrl+휠 줌 스텝 (%). 캔버스 위에서 빠른 줌을 위해 슬라이더보다 큰 값. */
+export const ZOOM_WHEEL_STEP = 6;
 
 type ZoomBarProps = {
   /** 현재 줌 모드. */
