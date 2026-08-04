@@ -123,7 +123,7 @@ export class ArticleService {
     return formatArticle(article as ArticleWithRelations);
   };
 
-  create = async (companyUid: string, dto: CreateArticleRequest) => {
+  create = async (companyUid: string, dto: CreateArticleRequest, userUid?: string) => {
     try {
       const article = await prisma.article.create({
         data: {
@@ -143,6 +143,7 @@ export class ArticleService {
           isLock: dto.isLock,
           ...(dto.orgId !== undefined && { orgId: dto.orgId }),
           version: dto.version,
+          ...(userUid && { createdUserUid: userUid }),
         },
         include: ARTICLE_INCLUDE,
       });
@@ -156,7 +157,7 @@ export class ArticleService {
   lock = async (companyUid: string, uid: string, userUid: string) => {
     const article = await prisma.article.findUnique({
       where: { uid },
-      select: { isLock: true, lockUserUid: true, media: { select: { companyUid: true } } },
+      select: { isLock: true, lockUserUid: true, updatedAt: true, media: { select: { companyUid: true } } },
     });
 
     if (!article || article.media.companyUid !== companyUid) {
@@ -173,7 +174,7 @@ export class ArticleService {
 
     const locked = await prisma.article.update({
       where: { uid },
-      data: { isLock: true, lockUserUid: userUid },
+      data: { isLock: true, lockUserUid: userUid, updatedAt: article.updatedAt },
       include: ARTICLE_INCLUDE,
     });
     logger.log("Article locked", { uid, userUid });
@@ -183,7 +184,7 @@ export class ArticleService {
   unlock = async (companyUid: string, uid: string, userUid: string) => {
     const article = await prisma.article.findUnique({
       where: { uid },
-      select: { isLock: true, lockUserUid: true, media: { select: { companyUid: true } } },
+      select: { isLock: true, lockUserUid: true, updatedAt: true, media: { select: { companyUid: true } } },
     });
 
     if (!article || article.media.companyUid !== companyUid) {
@@ -196,7 +197,7 @@ export class ArticleService {
 
     const unlocked = await prisma.article.update({
       where: { uid },
-      data: { isLock: false, lockUserUid: null },
+      data: { isLock: false, lockUserUid: null, updatedAt: article.updatedAt },
       include: ARTICLE_INCLUDE,
     });
     logger.log("Article unlocked", { uid, userUid });

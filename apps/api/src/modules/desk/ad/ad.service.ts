@@ -224,7 +224,7 @@ export class AdService {
   lock = async (companyUid: string, uid: string, userUid: string) => {
     const ad = await prisma.ad.findUnique({
       where: { uid },
-      select: { isLock: true, lockUserUid: true, media: { select: { companyUid: true } } },
+      select: { isLock: true, lockUserUid: true, updatedAt: true, media: { select: { companyUid: true } } },
     });
     if (!ad || ad.media.companyUid !== companyUid) {
       throw new HttpError(404, "Ad not found", "NOT_FOUND");
@@ -238,7 +238,7 @@ export class AdService {
     }
     const updated = await prisma.ad.update({
       where: { uid },
-      data: { isLock: true, lockUserUid: userUid },
+      data: { isLock: true, lockUserUid: userUid, updatedAt: ad.updatedAt },
       include: AD_INCLUDE,
     });
     logger.log("Ad locked", { uid, userUid });
@@ -248,7 +248,7 @@ export class AdService {
   unlock = async (companyUid: string, uid: string, userUid: string) => {
     const ad = await prisma.ad.findUnique({
       where: { uid },
-      select: { isLock: true, lockUserUid: true, media: { select: { companyUid: true } } },
+      select: { isLock: true, lockUserUid: true, updatedAt: true, media: { select: { companyUid: true } } },
     });
     if (!ad || ad.media.companyUid !== companyUid) {
       throw new HttpError(404, "Ad not found", "NOT_FOUND");
@@ -258,7 +258,7 @@ export class AdService {
     }
     const updated = await prisma.ad.update({
       where: { uid },
-      data: { isLock: false, lockUserUid: null },
+      data: { isLock: false, lockUserUid: null, updatedAt: ad.updatedAt },
       include: AD_INCLUDE,
     });
     logger.log("Ad unlocked", { uid, userUid });

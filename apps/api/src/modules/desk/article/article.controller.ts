@@ -30,9 +30,9 @@ export class ArticleController {
 
   create = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     try {
-      const { companyUid } = requireUser(req);
+      const { companyUid, uid: userUid } = requireUser(req);
       const dto = createArticleSchema.parse(req.body);
-      const article = await this._service.create(companyUid, dto);
+      const article = await this._service.create(companyUid, dto, userUid);
       res.status(201).json({ ok: true, data: article });
     } catch (error) {
       next(error);

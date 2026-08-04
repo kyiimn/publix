@@ -226,7 +226,7 @@ export class ImageService {
   lock = async (companyUid: string, uid: string, userUid: string) => {
     const image = await prisma.image.findUnique({
       where: { uid },
-      select: { isLock: true, lockUserUid: true, media: { select: { companyUid: true } } },
+      select: { isLock: true, lockUserUid: true, updatedAt: true, media: { select: { companyUid: true } } },
     });
     if (!image || image.media.companyUid !== companyUid) {
       throw new HttpError(404, "Image not found", "NOT_FOUND");
@@ -240,7 +240,7 @@ export class ImageService {
     }
     const updated = await prisma.image.update({
       where: { uid },
-      data: { isLock: true, lockUserUid: userUid },
+      data: { isLock: true, lockUserUid: userUid, updatedAt: image.updatedAt },
       include: IMAGE_INCLUDE,
     });
     return formatImage(updated as unknown as ImageWithRelations);
@@ -249,7 +249,7 @@ export class ImageService {
   unlock = async (companyUid: string, uid: string, userUid: string) => {
     const image = await prisma.image.findUnique({
       where: { uid },
-      select: { isLock: true, lockUserUid: true, media: { select: { companyUid: true } } },
+      select: { isLock: true, lockUserUid: true, updatedAt: true, media: { select: { companyUid: true } } },
     });
     if (!image || image.media.companyUid !== companyUid) {
       throw new HttpError(404, "Image not found", "NOT_FOUND");
@@ -259,7 +259,7 @@ export class ImageService {
     }
     const updated = await prisma.image.update({
       where: { uid },
-      data: { isLock: false, lockUserUid: null },
+      data: { isLock: false, lockUserUid: null, updatedAt: image.updatedAt },
       include: IMAGE_INCLUDE,
     });
     return formatImage(updated as unknown as ImageWithRelations);
