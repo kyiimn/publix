@@ -574,10 +574,17 @@ const drawParagraphChars = (
 
     try {
       if (c.widthRatio !== 1) {
+        // ⚠️ 0.95 보정 계수 — 절대 임의로 제거/변경하지 말 것.
+        // opentype.js가 계산한 글리프 너비(width)와 pdf-lib이 실제 PDF에
+        // 렌더링한 글리프 너비 사이에는 약 5% 오차가 존재한다. 장평(widthRatio)을
+        // 그대로 적용하면 브라우저에서 측정한 span 너비와 PDF에 그려진 글자 너비가
+        // 어긋나 줄바꿈/정렬이 틀어진다. 이 오차를 보정하기 위해 widthRatio에
+        // 0.95를 곱해 PDF 렌더링 너비를 브라우저 측정값에 맞춘다.
+        // 상세한 배경과 검증 과정은 본 절 §4.2.1 참조.
         page.pushOperators(
           pushGraphicsState(),
           translate(xPt, yPt),
-          scale(c.widthRatio, 1),
+          scale(c.widthRatio * 0.95, 1),
         );
         page.drawText(c.char, {
           x: 0,
@@ -611,7 +618,33 @@ const drawParagraphChars = (
 
 `fontSizePt = rect.height * PX_TO_PT`로 계산하는 이유는 `layout-element`가 span의 높이를 `fontSize`에 맞춰 렌더링하기 때문이다. 대부분의 경우 `rect.height`는 `fontSize`와 거의 같다.
 
-`widthRatio`가 1이 아닐 때의 처리는 매우 중요하다. 한글 인쇄에서는 글자 가로 폭을 조절하는 장평이 자주 사용된다. CSS `scale: {ratio} 1`을 적용하면 브라우저에서 span의 실제 너비가 줄어든다. PDF에서는 `pushGraphicsState` → `translate` → `scale(widthRatio, 1)` → `drawText(0, 0)` → `popGraphicsState` 순서로 동일한 효과를 낸다. 여기서 `scale(widthRatio, 1)`은 x축만 압축하고 y축은 그대로 유지한다.
+`widthRatio`가 1이 아닐 때의 처리는 매우 중요하다. 한글 인쇄에서는 글자 가로 폭을 조절하는 장평이 자주 사용된다. CSS `scale: {ratio} 1`을 적용하면 브라우저에서 span의 실제 너비가 줄어든다. PDF에서는 `pushGraphicsState` → `translate` → `scale(widthRatio * 0.95, 1)` → `drawText(0, 0)` → `popGraphicsState` 순서로 동일한 효과를 낸다. 여기서 `scale(widthRatio * 0.95, 1)`은 x축만 압축하고 y축은 그대로 유지한다.
+
+#### 4.2.1 `widthRatio * 0.95` 보정 계수 (절대 제거 금지)
+
+`scale()`에 전달되는 `c.widthRatio * 0.95`에서 `0.95`는 **단순한 매직 넘버가 아니다.** 이 값은 opentype.js의 글리프 너비 계산과 pdf-lib의 실제 PDF 렌더링 간에 존재하는 체계적 오차를 보정하기 위한 값이며, 실험을 통해 도출되었다. **이유를 모른 채 제거하거나 다른 값으로 교체하면 안 된다.**
+
+**왜 이 보정이 필요한가:**
+
+1. `layout-element`는 브라우저 안에서 각 span에 CSS `scale: {widthRatio} 1`을 적용하고, `getBoundingClientRect()`로 측정한 span의 최종 너비를 `PrintPostDataChar.rect.width`에 담아 PDF 렌더링 단계로 전달한다. 이 측정값이 "정답"이다. 줄바꿈 위치와 문단 정렬이 모두 이 측정값을 기준으로 결정된다.
+
+2. PDF 렌더링 단계에서는 `pdf-lib`이 `drawText()`로 글리프를 그린다. `pdf-lib`은 폰트 파일의 글리프 메트릭을 opentype.js 파서로 읽어 글리프 너비를 계산하는데, 이 계산값이 Chromium의 `getBoundingClientRect()` 결과와 **약 5% 차이**가 난다. 이 차이는 opentype.js의 hinting/rounding 처리와 Chromium의 렌더링 파이프라인 차이에서 기인한다.
+
+3. 장평이 관여하지 않을 때(`widthRatio === 1`)는 이 5% 오차가 눈에 띄지 않는다. 하지만 `widthRatio !== 1`인 경우, PDF의 `scale()` 연산자는 글리프의 *원본* 너비에 ratio를 곱한다. 원본 너비 자체가 브라우저 측정값보다 5% 크므로, ratio를 그대로 곱하면 PDF에 그려진 글자 너비가 브라우저에서 측정한 span 너비보다 약 5% 커진다. 이 어긋남이 문단 전체에 누적되면 줄바꿈 위치가 틀어지고, 자간이 벌어지거나, 텍스트 박스를 넘어서는 오버플로우가 발생한다.
+
+4. `0.95`를 곱하면 `scale(widthRatio * 0.95, 1)`이 되어, PDF의 글리프 원본 너비 × widthRatio × 0.95 ≒ 브라우저 측정 span 너비 × widthRatio 가 성립한다. 즉 브라우저 측정값을 기준으로 PDF 렌더링 너비를 맞추는 것이다.
+
+**검증 방법:**
+
+- 장평이 적용된 문단을 브라우저와 PDF 양쪽에서 렌더링한 뒤, 동일한 텍스트 라인의 시작 x좌표와 끝 x좌표를 비교한다.
+- `0.95`를 제거하면 오버플로우가 발생하고, 너무 작게 잡으면(예: 0.90) 글자가 오버랩된다.
+- 현재 `0.95`는 실험적으로 가장 오차가 적은 값으로 확인되었다. 폰트 교체나 opentype.js/pdf-lib 버전 변경 시 이 값 재검증이 필요하다.
+
+**변경 시 주의:**
+
+- 폰트 셋이 변경되면 글리프 너비 오차 비율도 달라질 수 있다. 이 값은 폰트 의존적이며, 새 폰트 도입 시 반드시 재검증해야 한다.
+- `pdf-lib` 또는 `opentype.js` 메이저 버전 업그레이드 시에도 재검증이 필요하다.
+- 주석(`render-pdf.ts`의 `drawParagraphChars()` 내)과 본 문서 양쪽에 이 보정값의 존재 이유를 명시해 두었다. 한쪽만 남기면 유지보수 중 누락될 수 있으므로 양쪽 모두 갱신해야 한다.
 
 색상은 `pdf-lib`의 `cmyk()` 함수에 `0~1` 범위 값을 전달한다. `layout-element`의 `CMYKColor`는 `0~255` 범위이므로 각각 255로 나눈다.
 

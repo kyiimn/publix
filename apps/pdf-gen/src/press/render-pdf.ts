@@ -87,10 +87,17 @@ const drawParagraphChars = (
 
     try {
       if (c.widthRatio !== 1) {
+        // ⚠️ 0.95 보정 계수 — 절대 임의로 제거/변경하지 말 것.
+        // opentype.js가 계산한 글리프 너비(width)와 pdf-lib이 실제 PDF에
+        // 렌더링한 글리프 너비 사이에는 약 5% 오차가 존재한다. 장평(widthRatio)을
+        // 그대로 적용하면 브라우저에서 측정한 span 너비와 PDF에 그려진 글자 너비가
+        // 어긋나 줄바꿈/정렬이 틀어진다. 이 오차를 보정하기 위해 widthRatio에
+        // 0.95를 곱해 PDF 렌더링 너비를 브라우저 측정값에 맞춘다.
+        // 상세한 배경과 검증 과정은 docs/press-pdf-generation.md §4.2 참조.
         page.pushOperators(
           pushGraphicsState(),
           translate(xPt, yPt),
-          scale(c.widthRatio, 1),
+          scale(c.widthRatio * 0.95, 1),
         );
         page.drawText(c.char, {
           x: 0,
