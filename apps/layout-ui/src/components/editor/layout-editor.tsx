@@ -651,6 +651,22 @@ export function LayoutEditor({
     onDocumentDataChange?.(emitted);
   }, [onDocumentDataChange]);
 
+  const {
+    canUndo,
+    canRedo,
+    undo,
+    redo,
+    pushSnapshot,
+    resetHistory,
+    isRestoringRef,
+  } = useEditorHistory({
+    elementRef: layoutDocRef,
+    managerRef: editManagerRef,
+    scrollContainerRef: previewScrollRef,
+    setToolbarMode,
+    toolbarModeRef,
+  });
+
   /**
    * 선택된 모든 레이아웃 요소를 삭제한다. 중첩 선택을 고려해
    * `getTopLevelDragTargets()`로 최상위 요소만 추출해 `.remove()`로 제거하고
@@ -672,8 +688,9 @@ export function LayoutEditor({
       target.remove();
     }
     syncDocumentDataFromElement();
+    pushSnapshot();
     setDeleteConfirmOpen(false);
-  }, [syncDocumentDataFromElement]);
+  }, [syncDocumentDataFromElement, pushSnapshot]);
 
   React.useEffect(() => {
     selectedLayoutsRef.current = selectedLayouts;
@@ -682,22 +699,6 @@ export function LayoutEditor({
   React.useEffect(() => {
     toolbarModeRef.current = toolbarMode;
   }, [toolbarMode]);
-
-  const {
-    canUndo,
-    canRedo,
-    undo,
-    redo,
-    pushSnapshot,
-    resetHistory,
-    isRestoringRef,
-  } = useEditorHistory({
-    elementRef: layoutDocRef,
-    managerRef: editManagerRef,
-    scrollContainerRef: previewScrollRef,
-    setToolbarMode,
-    toolbarModeRef,
-  });
 
   React.useEffect(() => {
     if (!resourcesReady) return;
@@ -764,36 +765,7 @@ export function LayoutEditor({
     editManagerRef.current.setEditableRootId(rootId);
   }, [documentData, role]);
 
-  React.useEffect(() => {
-    const handleKeyDown = (e: KeyboardEvent): void => {
-      if (e.key === 'Control' && !ctrlPressed) setCtrlPressed(true);
-      // undo: Ctrl+Z (Mac: Cmd+Z)
-      // redo: Ctrl+Shift+Z (Mac: Cmd+Shift+Z) 또는 Ctrl+Y
-      if ((e.ctrlKey || e.metaKey) && (e.key === 'z' || e.key === 'Z' || e.key === 'y')) {
-        const isRedo = e.shiftKey ? e.key === 'z' || e.key === 'Z' : e.key === 'y';
-        const isUndo = !e.shiftKey && (e.key === 'z' || e.key === 'Z');
-        if (isUndo && canUndo) {
-          e.preventDefault();
-          undo();
-        } else if (isRedo && canRedo) {
-          e.preventDefault();
-          redo();
-        }
-      }
-    };
-    const handleKeyUp = (e: KeyboardEvent): void => {
-      if (e.key === 'Control') setCtrlPressed(false);
-    };
-    const handleBlur = (): void => setCtrlPressed(false);
-    window.addEventListener('keydown', handleKeyDown);
-    window.addEventListener('keyup', handleKeyUp);
-    window.addEventListener('blur', handleBlur);
-    return () => {
-      window.removeEventListener('keydown', handleKeyDown);
-      window.removeEventListener('keyup', handleKeyUp);
-      window.removeEventListener('blur', handleBlur);
-    };
-  }, [ctrlPressed, canUndo, canRedo, undo, redo]);
+
 
   const handleCtrlWheel = React.useCallback((e: WheelEvent): void => {
     if (!e.ctrlKey && !e.metaKey) return;
@@ -1392,6 +1364,62 @@ export function LayoutEditor({
     documentData,
   });
 
+  const closeAllContextMenus = React.useCallback((): void => {
+    insertContextMenu.onClose();
+    editorContextMenu.onClose();
+  }, [insertContextMenu, editorContextMenu]);
+
+  const handleUndo = React.useCallback((): void => {
+    closeAllContextMenus();
+    undo();
+  }, [closeAllContextMenus, undo]);
+
+  const handleRedo = React.useCallback((): void => {
+    closeAllContextMenus();
+    redo();
+  }, [closeAllContextMenus, redo]);
+
+  React.useEffect(() => {
+    const handleKeyDown = (e: KeyboardEvent): void => {
+      if (e.key === 'Control' && !ctrlPressed) setCtrlPressed(true);
+      // undo: Ctrl+Z (Mac: Cmd+Z)
+      // redo: Ctrl+Shift+Z (Mac: Cmd+Shift+Z) 또는 Ctrl+Y
+      if ((e.ctrlKey || e.metaKey) && (e.key === 'z' || e.key === 'Z' || e.key === 'y')) {
+        const isRedo = e.shiftKey ? e.key === 'z' || e.key === 'Z' : e.key === 'y';
+        const isUndo = !e.shiftKey && (e.key === 'z' || e.key === 'Z');
+        if (isUndo && canUndo) {
+          e.preventDefault();
+          handleUndo();
+        } else if (isRedo && canRedo) {
+          e.preventDefault();
+          handleRedo();
+        }
+      }
+      if ((e.key === 'Delete' || e.key === 'Backspace') && !deleteConfirmOpen) {
+        const manager = editManagerRef.current;
+        if (!manager) return;
+        if (manager.focusedParagraph) return;
+        const active = document.activeElement;
+        if (active instanceof HTMLInputElement || active instanceof HTMLTextAreaElement || active instanceof HTMLSelectElement || (active instanceof HTMLElement && active.isContentEditable)) return;
+        if (selectedLayoutsRef.current.length === 0) return;
+        e.preventDefault();
+        setDeleteConfirmOpen(true);
+      }
+    };
+    const handleKeyUp = (e: KeyboardEvent): void => {
+      if (e.key === 'Control') setCtrlPressed(false);
+    };
+    const handleBlur = (): void => setCtrlPressed(false);
+    window.addEventListener('keydown', handleKeyDown);
+    window.addEventListener('keyup', handleKeyUp);
+    window.addEventListener('blur', handleBlur);
+    return () => {
+      window.removeEventListener('keydown', handleKeyDown);
+      window.removeEventListener('keyup', handleKeyUp);
+      window.removeEventListener('blur', handleBlur);
+    };
+  }, [ctrlPressed, canUndo, canRedo, handleUndo, handleRedo, deleteConfirmOpen]);
+
   return (
     <EditManagerProvider editManager={editManagerForProvider}>
     <div
@@ -1438,8 +1466,8 @@ export function LayoutEditor({
           onAiFitModeChange={setAiFitMode}
           canUndo={canUndo}
           canRedo={canRedo}
-          onUndo={undo}
-          onRedo={redo}
+          onUndo={handleUndo}
+          onRedo={handleRedo}
         />
       )}
 
