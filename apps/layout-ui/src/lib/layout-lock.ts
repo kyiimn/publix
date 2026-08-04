@@ -188,6 +188,40 @@ export function closeLock(): void {
 }
 
 /**
+ * Release the previous lock and acquire a new one in a single sequential
+ * operation. Used by the merged editor routes when the user transitions
+ * from one layout to another (e.g. copy-to-edition) without a URL change.
+ *
+ * Closes the previous layout's server-side lock, then opens the next
+ * layout to acquire a server-side lock, and finally updates the
+ * in-memory lock state. This ensures the server has released the old
+ * lock before the new one is acquired, preventing transient
+ * "locked by another user" errors.
+ *
+ * @param kind - Editor kind (both the old and new lock share this kind)
+ * @param prevUid - UID of the layout to release
+ * @param nextUid - UID of the layout to acquire
+ * @param pathname - The route pathname at which the new lock is acquired
+ * @returns The open API response (layout uid, status, documentData)
+ *
+ * @example
+ * // copy-to-edition transitions from layout A to layout B:
+ * const openResult = await transitionLock('ad-editor', 'uid-a', 'uid-b', '/ad-editor');
+ */
+export async function transitionLock<T extends Record<string, unknown>>(
+  kind: LayoutLockKind,
+  prevUid: string,
+  nextUid: string,
+  pathname: string,
+): Promise<T | undefined> {
+  await sendClose(kind, prevUid, `transition to ${nextUid}`);
+  const openResult = await fetchApi<T>(closeEndpoint(kind, nextUid) + '/open', { method: 'POST' });
+  lock = { kind, uid: nextUid, pathname };
+  logger.debug('lock transitioned', { kind, prevUid, nextUid });
+  return openResult;
+}
+
+/**
  * Read the current lock state, primarily for diagnostics.
  *
  * @returns The current lock or `null`

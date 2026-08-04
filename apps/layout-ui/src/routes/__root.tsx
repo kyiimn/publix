@@ -5,7 +5,7 @@ import { useAuth } from '@/stores/auth-store';
 import { WorkspaceProvider } from '@/contexts/workspace-context';
 import { RouteSearchMemoryProvider } from '@/contexts/route-search-memory-context';
 import { Toaster } from '@/components/ui/toast';
-import { closeLock, closeLockIfDifferent, type LayoutLockKind } from '@/lib/layout-lock';
+import { closeLock, closeLockIfDifferent } from '@/lib/layout-lock';
 
 export type AuthRouterContext = {
   auth: AuthContextType;
@@ -25,35 +25,21 @@ export const Route = createRootRouteWithContext<AuthRouterContext>()({
   component: RootComponent,
 });
 
-/**
- * Parse `/editor/<uid>` or `/ad-editor/<uid>` from a pathname,
- * returning the lock kind and uid, or `null` for non-editor pages.
- */
-function matchEditorPath(pathname: string): { kind: LayoutLockKind; uid: string } | null {
-  const editorMatch = pathname.match(/^\/editor\/([^/]+)$/);
-  if (editorMatch && editorMatch[1]) return { kind: 'editor', uid: editorMatch[1] };
-  const adEditorMatch = pathname.match(/^\/ad-editor\/([^/]+)$/);
-  if (adEditorMatch && adEditorMatch[1]) return { kind: 'ad-editor', uid: adEditorMatch[1] };
-  return null;
-}
-
 function RootComponent(): React.ReactElement {
   const { isLoading } = useAuth();
   const pathname = useRouterState({ select: (s) => s.location.pathname });
 
   /**
-   * URL change watcher — the authoritative close trigger for in-app navigation.
-   *
-   * Replaces the previous `useEffect` cleanup approach which was unreliable
-   * under React StrictMode double-mounting. When the pathname changes:
-   *
-   * - `/editor/A` → `/editor/B`: releases lock on A (kept on B)
-   * - `/editor/A` → `/planner`  : releases lock on A
-   * - `/editor/A` → `/editor/A` : no-op (same lock)
+   * URL change watcher — releases the layout lock when the user navigates
+   * out of the editor section entirely. After the route merge, uid
+   * transitions happen inside the merged component via `transitionLock`,
+   * so this watcher only needs to handle the "leave editor" case.
    */
   React.useEffect(() => {
-    const destination = matchEditorPath(pathname);
-    closeLockIfDifferent(destination?.kind ?? null, destination?.uid ?? null);
+    const isInEditor = pathname.startsWith('/editor') || pathname.startsWith('/ad-editor');
+    if (!isInEditor) {
+      closeLockIfDifferent(null, null);
+    }
   }, [pathname]);
 
   /** Release the layout lock on browser tab close / page hide. */

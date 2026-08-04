@@ -1,11 +1,10 @@
 import * as React from 'react';
-import { createFileRoute, Outlet, redirect, useNavigate, useRouterState } from '@tanstack/react-router';
+import { createFileRoute, redirect } from '@tanstack/react-router';
 import {
   FolderOpen,
   X,
   Save,
   Printer,
-  FileCheck2,
   Lock,
   LockOpen,
   LayoutGrid,
@@ -24,27 +23,91 @@ import {
 } from '@/components/ui/alert-dialog';
 import { AppShell, type NavGroup } from '@/components/layout/app-shell';
 import { MediaSelector } from '@/components/layout/media-selector';
+import { Button } from '@/components/ui/button';
+import {
+  Card,
+  CardContent,
+  CardDescription,
+  CardHeader,
+  CardTitle,
+} from '@/components/ui/card';
 import { OpenAdLayoutDialog, type EditionOption } from '@/components/page-layout-ad/open-ad-layout-dialog';
 import { SetAdRegionDialog } from '@/components/page-layout-ad/set-ad-region-dialog';
 import { CopyLayoutDialog } from '@/components/page-layout/copy-layout-dialog';
+import { LayoutEditor, type PageInfo } from '@/components/editor/layout-editor';
 import { useWorkspace } from '@/contexts/workspace-context';
-import { AdEditorDialogProvider, type AdEditorActions, type AdEditorActionsRegistration } from '@/contexts/ad-editor-dialog-context';
-import { fetchApi, ApiError, buildQueryString } from '@/lib/api';
+import { AdEditorDialogProvider } from '@/contexts/ad-editor-dialog-context';
+import { useUnsavedChangesGuard } from '@/hooks/use-unsaved-changes-guard';
+import { fetchApi, ApiError, buildQueryString, getErrorMessage } from '@/lib/api';
+import { setLock, clearLock, transitionLock, peekLock } from '@/lib/layout-lock';
+import { formatPubDate } from '@/lib/utils';
 import { toast } from '@/components/ui/toast';
+import { createLogger } from '@paper-gen/core';
+import type { DocumentData, BoxData } from 'layout-element/react';
 import type {
   EditionListResponse,
   EditionResponse,
   AdLayoutListResponse,
   AdRegionListResponse,
   AdInfoListResponse,
+  AdLayoutResponse,
+  AdLayoutOpenResponse,
 } from '@paper-gen/dto';
 
+const logger = createLogger('AdEditor');
 const noop = (): void => { };
 
 const today = (): string => {
   const d = new Date();
   const pad = (n: number): string => String(n).padStart(2, '0');
   return `${d.getFullYear()}${pad(d.getMonth() + 1)}${pad(d.getDate())}`;
+};
+
+const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/**
+ * 문서 트리에서 광고박스(role='ad') 하위에 배치된 광고의 UID(contentUid)를 추출한다.
+ *
+ * role='ad' 박스 자신과 그 모든 자손 박스를 DFS 순회하며, 가장 먼저 발견된
+ * contentUid(광고 placegun이 기록한 Ad.uid)를 반환한다.
+ * 여러 개라면 트리 순회상 첫 번째를 사용한다.
+ * contentUid가 UUID 형식이 아니면 undefined를 반환한다.
+ *
+ * @param doc - 현재 문서 데이터
+ * @returns 배치된 광고의 UID 또는 undefined
+ *
+ * @example
+ * // doc.children 안에 role='ad' 박스가 있고 그 하위에 contentUid가 있으면:
+ * const adUid = extractAdUid(documentData); // 'aaaa-bbbb-...'
+ */
+const extractAdUid = (doc: DocumentData): string | undefined => {
+  const findContentUidInBox = (box: BoxData): string | undefined => {
+    if (box.contentUid && UUID_PATTERN.test(box.contentUid)) return box.contentUid;
+    if (Array.isArray(box.children)) {
+      for (const child of box.children as BoxData[]) {
+        const found = findContentUidInBox(child);
+        if (found) return found;
+      }
+    }
+    return undefined;
+  };
+
+  const findAdBoxContentUid = (boxes: BoxData[] | undefined): string | undefined => {
+    if (!boxes) return undefined;
+    for (const box of boxes) {
+      if (box.role === 'ad') {
+        const uid = findContentUidInBox(box);
+        if (uid) return uid;
+      }
+      if (Array.isArray(box.children)) {
+        const nested = findAdBoxContentUid(box.children as BoxData[]);
+        if (nested) return nested;
+      }
+    }
+    return undefined;
+  };
+
+  return findAdBoxContentUid(doc.children);
 };
 
 export const Route = createFileRoute('/ad-editor')({
@@ -55,30 +118,40 @@ export const Route = createFileRoute('/ad-editor')({
       throw redirect({ to: '/' });
     }
   },
-  component: AdEditorLayout,
+  component: AdEditorPage,
 });
 
-function AdEditorLayout(): React.ReactElement {
+function AdEditorPage(): React.ReactElement {
   const { mediaUid, medias } = useWorkspace();
   const [pubDate, setPubDate] = React.useState<string>(today());
-  const navigate = useNavigate();
-  const locationPath = useRouterState({ select: (s) => s.location.pathname });
 
-  const isEditing = locationPath !== '/ad-editor' && locationPath !== '/ad-editor/';
+  // ── 편집 상태 (기존 $uid.tsx + index.tsx 흡수) ─────────────────────────
+  const [editingUid, setEditingUid] = React.useState<string | null>(null);
+  const [injectedDocumentData, setInjectedDocumentData] = React.useState<DocumentData | null>(null);
+  const [latestDocumentData, setLatestDocumentData] = React.useState<DocumentData | null>(null);
+  const [adLayout, setAdLayout] = React.useState<AdLayoutResponse | null>(null);
+  const [pageStatus, setPageStatus] = React.useState<AdLayoutOpenResponse['status'] | null>(null);
 
-  const editingUid = React.useMemo(() => {
-    if (!isEditing) return '';
-    const segment = locationPath.replace(/^\/ad-editor\/?/, '');
-    return segment || '';
-  }, [isEditing, locationPath]);
+  const isEditing = editingUid !== null;
+  const isPressed = pageStatus === 'PRESS';
 
+  const isClosingRef = React.useRef(false);
+
+  const isDirty = React.useMemo(
+    () =>
+      injectedDocumentData != null &&
+      latestDocumentData != null &&
+      JSON.stringify(injectedDocumentData) !== JSON.stringify(latestDocumentData),
+    [injectedDocumentData, latestDocumentData],
+  );
+
+  // ── 다이얼로그 / 목록 상태 ────────────────────────────────────────────
   const [openDialogOpen, setOpenDialogOpen] = React.useState(false);
   const [openDialogLoading, setOpenDialogLoading] = React.useState(false);
   const [openDialogError, setOpenDialogError] = React.useState<string | null>(null);
   const [pageLayouts, setPageLayouts] = React.useState<AdLayoutListResponse['items']>([]);
   const [editions, setEditions] = React.useState<EditionOption[]>([]);
   const [submitting, setSubmitting] = React.useState(false);
-  const [isPressed, setIsPressed] = React.useState(false);
   const [currentEditionUid, setCurrentEditionUid] = React.useState('');
   const [copyDialogOpen, setCopyDialogOpen] = React.useState(false);
   const [allEditions, setAllEditions] = React.useState<EditionResponse[]>([]);
@@ -88,73 +161,215 @@ function AdEditorLayout(): React.ReactElement {
   const [adInfos, setAdInfos] = React.useState<AdInfoListResponse['items']>([]);
   const [setAdRegionSubmitting, setSetAdRegionSubmitting] = React.useState(false);
 
-  const actionsRef = React.useRef<AdEditorActions | null>(null);
-  const registerActions = React.useCallback((registration: AdEditorActionsRegistration): void => {
-    actionsRef.current = registration.actions;
-    setIsPressed(registration.pressed);
-    setCurrentEditionUid(registration.editionUid);
-  }, []);
-
-  const setPressedState = React.useCallback((pressed: boolean): void => {
-    setIsPressed(pressed);
-  }, []);
-
   const [confirmDialog, setConfirmDialog] = React.useState<{
     title: string;
     description: string;
     onConfirm: () => void;
   } | null>(null);
 
-  const handleSidebarClose = React.useCallback((): void => {
-    setConfirmDialog({
-      title: '편집 닫기',
-      description: '편집 중인 광고를 닫습니다. 저장되지 않은 변경사항은 손실됩니다.',
-      onConfirm: (): void => {
-        actionsRef.current?.close();
-        setConfirmDialog(null);
-      },
-    });
+  const setPressedState = React.useCallback((pressed: boolean): void => {
+    setPageStatus((prev) => (prev === null ? prev : (pressed ? 'PRESS' : 'EDIT')));
   }, []);
+
+  // ── 지면 열기 / 닫기 / 전환 (프로그래밍적 lock 관리) ────────────────────
+  /**
+   * 지면을 연다. 기존 편집 중인 지면이 있으면 close API로 lock을 해제한 후
+   * open API로 새 lock을 획득하고 편집 상태를 설정한다.
+   *
+   * @param uid - 열 광고 지면 uid
+   * @returns 완료 시 resolve
+   *
+   * @example
+   * // 지면 열기 다이얼로그에서 선택 시:
+   * await openLayout('abc-123');
+   */
+  const openLayout = React.useCallback(async (uid: string): Promise<void> => {
+    try {
+      const current = peekLock();
+      let openResult: AdLayoutOpenResponse | undefined;
+      if (current && current.kind === 'ad-editor' && current.uid !== uid) {
+        openResult = await transitionLock<AdLayoutOpenResponse>('ad-editor', current.uid, uid, '/ad-editor');
+      } else {
+        const res = await fetchApi<AdLayoutOpenResponse>(`/ad-editor/ad-layout/${uid}/open`, { method: 'POST' });
+        if (res) setLock('ad-editor', uid, '/ad-editor');
+        openResult = res;
+      }
+      const layoutResult = await fetchApi<AdLayoutResponse>(`/ad-editor/ad-layout/${uid}`);
+      if (!openResult || !layoutResult) {
+        throw new Error('광고 지면 열기에 실패했습니다.');
+      }
+      setEditingUid(uid);
+      setInjectedDocumentData(openResult.documentData as DocumentData);
+      setLatestDocumentData(openResult.documentData as DocumentData);
+      setAdLayout(layoutResult);
+      setPageStatus(openResult.status);
+      setCurrentEditionUid(layoutResult.editionUid);
+      logger.debug('ad layout opened', { uid, status: openResult.status });
+    } catch (err) {
+      logger.error('Failed to open ad layout', { uid, error: err });
+      toast.add({ type: 'error', description: getErrorMessage(err, '광고 지면을 불러올 수 없습니다.') });
+    }
+  }, []);
+
+  /**
+   * 지면을 닫는다. close API를 호출하고 lock을 해제한 후 편집 상태를 초기화한다.
+   *
+   * @param layoutUid - 닫을 광고 지면 uid
+   * @returns 완료 시 resolve
+   */
+  const closeLayout = React.useCallback(async (layoutUid: string): Promise<void> => {
+    try {
+      await fetchApi(`/ad-editor/ad-layout/${layoutUid}/close`, { method: 'POST', keepalive: true });
+    } catch (err) {
+      logger.warn('Failed to close ad layout', { uid: layoutUid, error: err });
+    }
+  }, []);
+
+  /**
+   * 현재 편집 중인 지면을 닫고 인트로로 돌아간다.
+   *
+   * @returns 완료 시 resolve
+   */
+  const handleClose = React.useCallback(async (): Promise<void> => {
+    if (!editingUid) return;
+    const uid = editingUid;
+    isClosingRef.current = true;
+    await closeLayout(uid);
+    clearLock('ad-editor', uid);
+    setEditingUid(null);
+    setInjectedDocumentData(null);
+    setLatestDocumentData(null);
+    setAdLayout(null);
+    setPageStatus(null);
+    setCurrentEditionUid('');
+  }, [editingUid, closeLayout]);
+
+  // ── 저장 / 강판 / 강판해제 / 개판 ──────────────────────────────────────
+  const handleDocumentDataChange = React.useCallback((next: DocumentData): void => {
+    setLatestDocumentData(next);
+  }, []);
+
+  const applyOpenResult = React.useCallback((result: AdLayoutOpenResponse): void => {
+    const data = result.documentData as DocumentData;
+    setInjectedDocumentData(data);
+    setLatestDocumentData(data);
+    setPageStatus(result.status);
+  }, []);
+
+  const handleSave = React.useCallback(async (): Promise<void> => {
+    if (!editingUid || !latestDocumentData) return;
+    const adUid = extractAdUid(latestDocumentData);
+    try {
+      const result = await fetchApi<AdLayoutOpenResponse>(`/ad-editor/ad-layout/${editingUid}/save`, {
+        method: 'PUT',
+        body: JSON.stringify({ documentData: latestDocumentData, ...(adUid ? { adUid } : {}) }),
+      });
+      if (result) applyOpenResult(result);
+    } catch (err) {
+      toast.add({ type: 'error', description: getErrorMessage(err, '저장에 실패했습니다.') });
+    }
+  }, [editingUid, latestDocumentData, applyOpenResult]);
+
+  const handlePress = React.useCallback(async (): Promise<void> => {
+    if (!editingUid || !latestDocumentData) return;
+    const adUid = extractAdUid(latestDocumentData);
+    try {
+      const result = await fetchApi<AdLayoutOpenResponse>(`/ad-editor/ad-layout/${editingUid}/press`, {
+        method: 'PUT',
+        body: JSON.stringify({ documentData: latestDocumentData, ...(adUid ? { adUid } : {}) }),
+      });
+      if (result) applyOpenResult(result);
+    } catch (err) {
+      toast.add({ type: 'error', description: getErrorMessage(err, '강판에 실패했습니다.') });
+    }
+  }, [editingUid, latestDocumentData, applyOpenResult]);
+
+  const handleUnpress = React.useCallback(async (): Promise<void> => {
+    if (!editingUid) return;
+    try {
+      const result = await fetchApi<AdLayoutOpenResponse>(`/ad-editor/ad-layout/${editingUid}/unpress`, {
+        method: 'PUT',
+      });
+      if (result) applyOpenResult(result);
+    } catch (err) {
+      toast.add({ type: 'error', description: getErrorMessage(err, '강판 해제에 실패했습니다.') });
+    }
+  }, [editingUid, applyOpenResult]);
+
+  const handleCopyToEdition = React.useCallback(async (targetEditionUid: string): Promise<void> => {
+    if (!editingUid || !latestDocumentData) return;
+    const prevUid = editingUid;
+    try {
+      const result = await fetchApi<AdLayoutOpenResponse>(`/ad-editor/ad-layout/${editingUid}/copy`, {
+        method: 'POST',
+        body: JSON.stringify({ editionUid: targetEditionUid, documentData: latestDocumentData }),
+      });
+      if (result?.uid) {
+        const openResult = await transitionLock<AdLayoutOpenResponse>('ad-editor', prevUid, result.uid, '/ad-editor');
+        const newLayout = await fetchApi<AdLayoutResponse>(`/ad-editor/ad-layout/${result.uid}`);
+        setEditingUid(result.uid);
+        if (openResult) {
+          setInjectedDocumentData(openResult.documentData as DocumentData);
+          setLatestDocumentData(openResult.documentData as DocumentData);
+          setPageStatus(openResult.status);
+        }
+        if (newLayout) {
+          setAdLayout(newLayout);
+          setCurrentEditionUid(newLayout.editionUid);
+        }
+      }
+    } catch (err) {
+      toast.add({ type: 'error', description: getErrorMessage(err, '개판에 실패했습니다.') });
+    }
+  }, [editingUid, latestDocumentData]);
+
+  // ── 사이드바 핸들러 ──────────────────────────────────────────────────
+  const confirmIfDirty = React.useCallback(
+    (title: string, description: string, onConfirm: () => void): boolean => {
+      if (!isDirty || isClosingRef.current) return true;
+      setConfirmDialog({ title, description, onConfirm: () => { onConfirm(); setConfirmDialog(null); } });
+      return false;
+    },
+    [isDirty],
+  );
+
+  const handleSidebarClose = React.useCallback((): void => {
+    if (!confirmIfDirty(
+      '저장하지 않은 변경사항이 있습니다',
+      '저장하지 않고 닫으면 변경사항이 손실됩니다.',
+      () => { void handleClose(); },
+    )) return;
+    void handleClose();
+  }, [confirmIfDirty, handleClose]);
 
   const handleSidebarSave = React.useCallback((): void => {
     setConfirmDialog({
       title: '저장',
       description: '현재 편집 중인 데이터를 저장합니다.',
-      onConfirm: (): void => {
-        actionsRef.current?.save();
-        setConfirmDialog(null);
-      },
+      onConfirm: (): void => { void handleSave(); setConfirmDialog(null); },
     });
-  }, []);
+  }, [handleSave]);
 
   const handleSidebarPress = React.useCallback((): void => {
     setConfirmDialog({
       title: '강판',
       description: '현재 편집 중인 데이터를 저장하고 강판 상태로 변경합니다.',
-      onConfirm: (): void => {
-        actionsRef.current?.press();
-        setConfirmDialog(null);
-      },
+      onConfirm: (): void => { void handlePress(); setConfirmDialog(null); },
     });
-  }, []);
+  }, [handlePress]);
 
   const handleSidebarUnpress = React.useCallback((): void => {
     setConfirmDialog({
       title: '강판 해제',
       description: '강판 상태를 해제합니다.',
-      onConfirm: (): void => {
-        actionsRef.current?.unpress();
-        setConfirmDialog(null);
-      },
+      onConfirm: (): void => { void handleUnpress(); setConfirmDialog(null); },
     });
-  }, []);
+  }, [handleUnpress]);
 
   const handleSidebarCopy = React.useCallback(async (): Promise<void> => {
     if (!mediaUid) return;
     try {
-      const result = await fetchApi<EditionListResponse>(
-        `/code/edition${buildQueryString({ mediaUid })}`,
-      );
+      const result = await fetchApi<EditionListResponse>(`/code/edition${buildQueryString({ mediaUid })}`);
       if (result) {
         setAllEditions(result.items);
         setCopyDialogOpen(true);
@@ -166,24 +381,25 @@ function AdEditorLayout(): React.ReactElement {
 
   const handleCopyConfirm = React.useCallback((targetEditionUid: string): void => {
     setCopyDialogOpen(false);
-    actionsRef.current?.copyToEdition(targetEditionUid);
-  }, []);
+    void handleCopyToEdition(targetEditionUid);
+  }, [handleCopyToEdition]);
 
-  const currentMedia = React.useMemo(
-    () => medias.find((m) => m.uid === mediaUid),
-    [medias, mediaUid],
-  );
-
+  // ── 지면 열기 다이얼로그 ─────────────────────────────────────────────
+  const lastLoadedPubDateRef = React.useRef<string>('');
   const handleOpenPage = React.useCallback(async (): Promise<void> => {
     if (!mediaUid) {
       toast.add({ type: 'error', description: '매체를 먼저 선택해주세요.' });
       return;
     }
-
+    const queryPubDate = adLayout?.pubDate ?? pubDate;
+    if (adLayout) {
+      lastLoadedPubDateRef.current = queryPubDate;
+      setPubDate(queryPubDate);
+    }
     setOpenDialogLoading(true);
     setOpenDialogError(null);
     try {
-      const qs = buildQueryString({ mediaUid, pubDate });
+      const qs = buildQueryString({ mediaUid, pubDate: queryPubDate });
       const [layoutResult, regionResult, adInfoResult] = await Promise.all([
         fetchApi<AdLayoutListResponse>(`/ad-editor/ad-layout${qs}`),
         fetchApi<AdRegionListResponse>(`/code/ad-region${buildQueryString({ mediaUid })}`),
@@ -203,12 +419,8 @@ function AdEditorLayout(): React.ReactElement {
         }
         setEditions(Array.from(editionMap.values()).sort((a, b) => a.sort - b.sort));
       }
-      if (regionResult) {
-        setAdRegions(regionResult.items);
-      }
-      if (adInfoResult) {
-        setAdInfos(adInfoResult.items);
-      }
+      if (regionResult) setAdRegions(regionResult.items);
+      if (adInfoResult) setAdInfos(adInfoResult.items);
       setOpenDialogOpen(true);
     } catch (err) {
       const message =
@@ -223,7 +435,7 @@ function AdEditorLayout(): React.ReactElement {
     } finally {
       setOpenDialogLoading(false);
     }
-  }, [mediaUid, pubDate]);
+  }, [mediaUid, pubDate, adLayout]);
 
   const handleUnlockPage = React.useCallback(async (uid: string): Promise<void> => {
     try {
@@ -239,7 +451,6 @@ function AdEditorLayout(): React.ReactElement {
     setPubDate(value);
   }, []);
 
-  const lastLoadedPubDateRef = React.useRef<string>('');
   React.useEffect(() => {
     if (openDialogOpen && pubDate !== lastLoadedPubDateRef.current) {
       lastLoadedPubDateRef.current = pubDate;
@@ -247,21 +458,24 @@ function AdEditorLayout(): React.ReactElement {
     }
   }, [pubDate, openDialogOpen, handleOpenPage]);
 
-  const handleSelectPage = React.useCallback(
-    (uid: string): void => {
+  const handleSelectPage = React.useCallback((uid: string): void => {
+    const proceed = (): void => {
       setOpenDialogOpen(false);
-      void navigate({ to: '/ad-editor/$uid', params: { uid } });
-    },
-    [navigate],
-  );
+      void openLayout(uid);
+    };
+    if (!confirmIfDirty(
+      '저장하지 않은 변경사항이 있습니다',
+      '저장하지 않고 다른 지면을 열면 변경사항이 손실됩니다.',
+      proceed,
+    )) return;
+    proceed();
+  }, [confirmIfDirty, openLayout]);
 
-  const handleSetAdRegion = React.useCallback(
-    (item: AdLayoutListResponse['items'][number]): void => {
-      setSetAdRegionItem(item);
-      setSetAdRegionDialogOpen(true);
-    },
-    [],
-  );
+  // ── 광고지역 설정 다이얼로그 ──────────────────────────────────────────
+  const handleSetAdRegion = React.useCallback((item: AdLayoutListResponse['items'][number]): void => {
+    setSetAdRegionItem(item);
+    setSetAdRegionDialogOpen(true);
+  }, []);
 
   const initialSelectedRegionUids = React.useMemo((): string[] | undefined => {
     if (!setAdRegionItem) return undefined;
@@ -314,7 +528,6 @@ function AdEditorLayout(): React.ReactElement {
         });
         setSetAdRegionDialogOpen(false);
         setSetAdRegionItem(null);
-
         await refreshAdLayouts();
       } catch (err) {
         toast.add({
@@ -330,12 +543,12 @@ function AdEditorLayout(): React.ReactElement {
     [setAdRegionItem, refreshAdLayouts],
   );
 
+  // ── unsaved changes guard: in-app navigation + beforeunload 차단 ──────
+  const ConfirmLeaveDialog = useUnsavedChangesGuard({ isDirty, isClosingRef });
+
+  // ── 사이드바 그룹 ─────────────────────────────────────────────────────
   const baseGroups: readonly NavGroup[] = [
-    {
-      items: [
-        { label: '열기', icon: FolderOpen, onClick: handleOpenPage },
-      ],
-    },
+    { items: [{ label: '열기', icon: FolderOpen, onClick: handleOpenPage }] },
   ];
 
   const groups = React.useMemo<readonly NavGroup[]>(
@@ -348,31 +561,44 @@ function AdEditorLayout(): React.ReactElement {
             { label: '닫기', icon: X, onClick: handleSidebarClose },
           ],
         },
-        {
-          items: [
-            { label: '저장', icon: Save, onClick: handleSidebarSave },
-          ],
-        },
-        {
-          items: [
-            { label: '교정출력', icon: Printer, onClick: noop },
-          ],
-        },
+        { items: [{ label: '저장', icon: Save, onClick: handleSidebarSave }] },
+        { items: [{ label: '교정출력', icon: Printer, onClick: noop }] },
         {
           items: isPressed
             ? [{ label: '강판해제', icon: LockOpen, onClick: handleSidebarUnpress }]
             : [{ label: '강판', icon: Lock, onClick: handleSidebarPress }],
         },
-        {
-          items: [
-            { label: '개판', icon: LayoutGrid, onClick: handleSidebarCopy },
-          ],
-        },
+        { items: [{ label: '개판', icon: LayoutGrid, onClick: handleSidebarCopy }] },
       ];
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [isEditing, isPressed, handleOpenPage, handleSidebarClose, handleSidebarSave, handleSidebarPress, handleSidebarUnpress, handleSidebarCopy],
   );
+
+  const pageInfo = React.useMemo<PageInfo | null>(() => {
+    if (!adLayout) return null;
+    return {
+      mediaUid: adLayout.mediaUid,
+      pubDate: adLayout.pubDate,
+      page: adLayout.page,
+      editionUid: adLayout.editionUid,
+    };
+  }, [adLayout]);
+
+  const infoItems = React.useMemo(() => {
+    if (!adLayout) return [];
+    return [
+      { label: '매체', value: adLayout.mediaName },
+      { label: '게재일', value: formatPubDate(adLayout.pubDate) },
+      { label: '면', value: String(adLayout.page) },
+      { label: '섹션', value: `${adLayout.sectionName}${String(adLayout.sectionPage)}` },
+      { label: '지역', value: adLayout.regionName },
+      { label: '판', value: adLayout.editionName },
+      { label: '면명', value: adLayout.pageName },
+      { label: '광고지역', value: adLayout.adRegionName ?? '-' },
+      { label: '광고규격', value: adLayout.adInfoName ?? '-' },
+    ];
+  }, [adLayout]);
 
   return (
     <div className="flex h-svh overflow-hidden">
@@ -387,7 +613,6 @@ function AdEditorLayout(): React.ReactElement {
               currentEditionUid,
               setPressedState,
               setCurrentEditionUid,
-              registerActions,
             }}
           >
             <AppShell
@@ -395,7 +620,41 @@ function AdEditorLayout(): React.ReactElement {
               groups={groups}
               mediaSelector={<MediaSelector />}
             >
-              <Outlet />
+              {editingUid && adLayout && injectedDocumentData && pageInfo ? (
+                <div className="flex h-full flex-col">
+                  <div className="flex items-center gap-4 px-4 pb-2 text-sm">
+                    {infoItems.map((item) => (
+                      <div key={item.label} className="flex items-center gap-1.5">
+                        <span className="text-muted-foreground">{item.label}</span>
+                        <span className="font-medium">{item.value}</span>
+                      </div>
+                    ))}
+                  </div>
+                  <div className="min-h-0 flex-1">
+                    <LayoutEditor
+                      initialDocumentData={injectedDocumentData}
+                      onDocumentDataChange={handleDocumentDataChange}
+                      role={isPressed ? 'viewer' : 'ad'}
+                      pageInfo={pageInfo}
+                    />
+                  </div>
+                </div>
+              ) : (
+                <div className="flex h-full items-center justify-center">
+                  <Card className="w-full max-w-md">
+                    <CardHeader className="text-center">
+                      <CardTitle className="text-xl">광고 편집기</CardTitle>
+                      <CardDescription>편집할 광고 지면을 열어주세요.</CardDescription>
+                    </CardHeader>
+                    <CardContent className="flex flex-col gap-3">
+                      <Button variant="outline" size="lg" className="w-full" onClick={handleOpenPage}>
+                        <FolderOpen className="size-4" />
+                        광고 지면 열기
+                      </Button>
+                    </CardContent>
+                  </Card>
+                </div>
+              )}
             </AppShell>
 
             <OpenAdLayoutDialog
@@ -406,11 +665,12 @@ function AdEditorLayout(): React.ReactElement {
               onSelectPage={handleSelectPage}
               onSetAdRegion={handleSetAdRegion}
               onUnlockPage={handleUnlockPage}
-              editingUid={editingUid}
+              editingUid={editingUid ?? ''}
               editions={editions}
               pubDate={pubDate}
               onPubDateChange={handleDialogPubDateChange}
               error={openDialogError}
+              defaultEditionUid={adLayout?.editionUid}
             />
 
             <SetAdRegionDialog
@@ -446,6 +706,8 @@ function AdEditorLayout(): React.ReactElement {
               currentEditionUid={currentEditionUid}
               onConfirm={handleCopyConfirm}
             />
+
+            {ConfirmLeaveDialog}
           </AdEditorDialogProvider>
         </TooltipProvider>
       </SidebarProvider>

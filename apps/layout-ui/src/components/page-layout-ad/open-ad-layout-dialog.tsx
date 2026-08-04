@@ -58,6 +58,7 @@ type OpenAdLayoutDialogProps = {
    * 광고 지면 목록 조회 중 발생한 오류 메시지. 다이얼로그 내부에 배너로 표시된다.
    */
   error?: string | null;
+  defaultEditionUid?: string;
 };
 
 const COLOR_TYPE_LABELS: Record<string, string> = {
@@ -237,9 +238,10 @@ function OpenAdLayoutDialog({
   pubDate,
   onPubDateChange,
   error,
+  defaultEditionUid: defaultEditionUidProp,
 }: OpenAdLayoutDialogProps): React.ReactElement {
   const { user } = useAuth();
-  const defaultEditionUid = editions.length > 0 ? editions[0]!.uid : '';
+  const defaultEditionUid = defaultEditionUidProp || (editions.length > 0 ? editions[0]!.uid : '');
   const [editionUid, setEditionUid] = React.useState<string>(defaultEditionUid);
   const [contextItem, setContextItem] = React.useState<AdLayoutResponse | null>(null);
   useSelectDefault(editionUid, setEditionUid, editions.map((ed) => ({ value: ed.uid })));
