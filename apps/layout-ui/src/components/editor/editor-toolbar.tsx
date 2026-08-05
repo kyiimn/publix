@@ -4,7 +4,7 @@ import { Button } from '@/components/ui/button';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Separator } from '@/components/ui/separator';
-import { Settings2, PanelRightIcon, PanelRightCloseIcon, Trash2, ChevronsUp, ChevronUp, ChevronDown, ChevronsDown, Undo2, Redo2 } from 'lucide-react';
+import { Settings2, PanelRightIcon, PanelRightCloseIcon, Trash2, ChevronsUp, ChevronUp, ChevronDown, ChevronsDown, Undo2, Redo2, Magnet } from 'lucide-react';
 import type { BoxPosition, BoxBorderStyle } from 'layout-element/react';
 import { TextStylePopover } from '@/components/editor/text-style-popover';
 import { ColumnSettingPopover } from '@/components/editor/column-setting-popover';
@@ -102,6 +102,10 @@ type EditorToolbarProps = {
   onUndo: () => void;
   /** redo 실행 콜백. */
   onRedo: () => void;
+  /** 그리드 스냅 활성 여부. */
+  snapEnabled: boolean;
+  /** 그리드 스냅 토글 콜백. */
+  onSnapEnabledChange: (enabled: boolean) => void;
 };
 
 /**
@@ -171,6 +175,8 @@ export function EditorToolbar({
   canRedo,
   onUndo,
   onRedo,
+  snapEnabled,
+  onSnapEnabledChange,
 }: EditorToolbarProps): React.ReactElement {
   return (
     <div className="flex items-center gap-2 border-b bg-card px-3 py-1.5">
@@ -326,6 +332,30 @@ export function EditorToolbar({
           <TooltipContent>맨 뒤로</TooltipContent>
         </Tooltip>
       </div>
+      <Separator orientation="vertical" />
+      <Tooltip>
+        <Tabs
+          value={snapEnabled ? 'on' : 'off'}
+          onValueChange={(value): void => {
+            onSnapEnabledChange(value === 'on');
+          }}
+          className="flex-row gap-0"
+        >
+          <TooltipTrigger
+            render={
+              <TabsList className="h-7" aria-label="스냅 토글">
+                <TabsTrigger value="on" className="px-2 text-xs">
+                  <Magnet className="size-3.5" />
+                </TabsTrigger>
+                <TabsTrigger value="off" className="px-2 text-xs">
+                  <Magnet className="size-3.5 opacity-30" />
+                </TabsTrigger>
+              </TabsList>
+            }
+          />
+        </Tabs>
+        <TooltipContent>스냅 (켜기: 그리드 흡착 / 끄기: 자유 이동)</TooltipContent>
+      </Tooltip>
       <Separator orientation="vertical" />
       <Tooltip>
         <TooltipTrigger

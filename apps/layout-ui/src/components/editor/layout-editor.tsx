@@ -570,6 +570,12 @@ export function LayoutEditor({
   const [selectedLayouts, setSelectedLayouts] = React.useState<readonly LayoutBoxElement[]>([]);
   const selectedLayoutsRef = React.useRef<readonly LayoutBoxElement[]>(selectedLayouts);
   const [deleteConfirmOpen, setDeleteConfirmOpen] = React.useState(false);
+  const [snapEnabled, setSnapEnabled] = React.useState(true);
+
+  React.useEffect(() => {
+    const manager = editManagerRef.current;
+    if (manager) manager.snapEnabled = snapEnabled;
+  }, [snapEnabled]);
 
   /**
    * EditManager.currentStyle 기반으로 Popover에 전달할 선택 스타일.
@@ -1455,6 +1461,34 @@ export function LayoutEditor({
           handleRedo();
         }
       }
+      // 도구 단축키: V/M/T/B/Shift+B/P/I — 텍스트 편집/입력 필드에서는 무시
+      if (!e.ctrlKey && !e.metaKey && !e.altKey) {
+        const manager = editManagerRef.current;
+        const inTextEdit = manager?.focusedParagraph != null;
+        const active = document.activeElement;
+        const inInput =
+          active instanceof HTMLInputElement ||
+          active instanceof HTMLTextAreaElement ||
+          active instanceof HTMLSelectElement ||
+          (active instanceof HTMLElement && active.isContentEditable);
+        if (!inTextEdit && !inInput) {
+          const key = e.shiftKey ? `SHIFT+${e.key.toUpperCase()}` : e.key.toUpperCase();
+          const modeMap: Record<string, ToolbarMode> = {
+            V: 'select',
+            M: 'layout-edit',
+            T: 'text-edit',
+            B: 'draw-box',
+            'SHIFT+B': 'draw-title',
+            P: 'draw-body',
+            I: 'draw-image',
+          };
+          const next = modeMap[key];
+          if (next) {
+            e.preventDefault();
+            setToolbarMode(next);
+          }
+        }
+      }
       if ((e.key === 'Delete' || e.key === 'Backspace') && !deleteConfirmOpen) {
         const manager = editManagerRef.current;
         if (!manager) return;
@@ -1528,6 +1562,8 @@ export function LayoutEditor({
           canRedo={canRedo}
           onUndo={handleUndo}
           onRedo={handleRedo}
+          snapEnabled={snapEnabled}
+          onSnapEnabledChange={setSnapEnabled}
         />
       )}
 

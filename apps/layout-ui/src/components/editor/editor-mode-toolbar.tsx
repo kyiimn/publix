@@ -37,16 +37,18 @@ export type ToolbarMode =
 const TOOLBAR_ITEMS: ReadonlyArray<{
   readonly mode: ToolbarMode;
   readonly label: string;
+  /** 도구 단축키 (Shift 조합 포함). 입력 필드/텍스트 편집 중에는 무시된다. */
+  readonly shortcutKey: string;
   readonly Icon: React.ComponentType<{ className?: string }>;
   readonly separatorAfter?: boolean;
 }> = [
-  { mode: 'select', label: '선택 모드', Icon: MousePointer2 },
-  { mode: 'layout-edit', label: '레이아웃 편집 모드', Icon: PencilRuler },
-  { mode: 'text-edit', label: '텍스트 편집 모드', Icon: PencilLine },
-  { mode: 'draw-box', label: '박스 영역 그리기', Icon: VectorSquare, separatorAfter: true },
-  { mode: 'draw-title', label: '제목 영역 그리기', Icon: WholeWord },
-  { mode: 'draw-body', label: '본문 영역 그리기', Icon: SquarePilcrow },
-  { mode: 'draw-image', label: '이미지 영역 그리기', Icon: ImagePlus },
+  { mode: 'select', label: '선택 모드', shortcutKey: 'V', Icon: MousePointer2 },
+  { mode: 'layout-edit', label: '레이아웃 편집 모드', shortcutKey: 'M', Icon: PencilRuler },
+  { mode: 'text-edit', label: '텍스트 편집 모드', shortcutKey: 'T', Icon: PencilLine },
+  { mode: 'draw-box', label: '박스 영역 그리기', shortcutKey: 'B', Icon: VectorSquare, separatorAfter: true },
+  { mode: 'draw-title', label: '제목 영역 그리기', shortcutKey: 'Shift+B', Icon: WholeWord },
+  { mode: 'draw-body', label: '본문 영역 그리기', shortcutKey: 'P', Icon: SquarePilcrow },
+  { mode: 'draw-image', label: '이미지 영역 그리기', shortcutKey: 'I', Icon: ImagePlus },
 ] as const;
 
 type EditorModeToolbarProps = {
@@ -96,7 +98,7 @@ export function EditorModeToolbar({
                 </Button>
               )}
             />
-            <TooltipContent side="right">{item.label}</TooltipContent>
+            <TooltipContent side="right">{item.label} ({item.shortcutKey})</TooltipContent>
           </Tooltip>
         </React.Fragment>
       ))}
