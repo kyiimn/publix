@@ -22,6 +22,7 @@ import * as path from 'node:path';
 import { createLogger, getTempDir } from '@paper-gen/core';
 import { promisify } from 'node:util';
 import { isFileValid, quietUnlink } from '../lib/file-utils.js';
+import { tracePbmToSvg } from './potrace-runner.js';
 
 const execAsync = promisify(exec);
 
@@ -222,9 +223,8 @@ export const extractMaskChannelAsSvg = async (
 
     await execAsync(prepCommand);
 
-    // Potrace: PBM → SVG
-    const potraceCommand = `potrace "${processedPbmPath}" -s -o "${destSvgPath}"`;
-    await execAsync(potraceCommand);
+    // Potrace: PBM → SVG (backend selected by POTRACE_BACKEND env var)
+    await tracePbmToSvg(processedPbmPath, destSvgPath);
 
     if (await isFileValid(destSvgPath)) {
       return destSvgPath;

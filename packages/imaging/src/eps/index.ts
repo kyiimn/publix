@@ -9,3 +9,5 @@
 
 export { extractClipPathAsSvg, extractMaskChannelAsSvg } from './extract-clip-mask.js';
 export { extractSvgPathData } from './svg-path-data.js';
+export { tracePbmToSvg, resolvePotraceBackend } from './potrace-runner.js';
+export type { PotraceBackend } from './potrace-runner.js';
