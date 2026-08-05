@@ -6,14 +6,10 @@ import { DEFAULT_LIMIT } from "@paper-gen/dto";
 import type { CreateImageRequest, UpdateImageRequest, ImageListQuery } from "@paper-gen/dto";
 import { buildStorageDir } from "@paper-gen/storage";
 import { storage } from "@/lib/storage";
-import { renderMaskedPng } from "@paper-gen/imaging";
-import { exec } from "node:child_process";
-import { promisify } from "node:util";
+import { renderMaskedPng, getImageMetaExtended, generateThumbnail } from "@paper-gen/imaging";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { writeFile, unlink, readFile } from "node:fs/promises";
-
-const execAsync = promisify(exec);
 
 const logger = createLogger("ImageService");
 
@@ -31,25 +27,12 @@ const extractImageMetadata = async (
   fileSize: number,
   extension: string,
 ): Promise<ImageMetadata> => {
-  const { stdout } = await execAsync(
-    `magick identify -format "%w %h %x %y %[colorspace]" "${filePath}[0]"`,
-  );
-  const parts = stdout.trim().split(/\s+/);
-  const width = parseInt(parts[0] ?? "0", 10) || 0;
-  const height = parseInt(parts[1] ?? "0", 10) || 0;
-  const xRes = parseFloat(parts[2] ?? "300") || 300;
-  const colorspaceRaw = (parts[4] ?? "sRGB").trim();
-
-  const colorType: "CMYK" | "GRAY" | "RGB" =
-    colorspaceRaw === "CMYK" ? "CMYK" :
-    colorspaceRaw === "Gray" || colorspaceRaw === "GrayScale" ? "GRAY" :
-    "RGB";
-
+  const meta = await getImageMetaExtended(filePath);
   return {
-    width,
-    height,
-    resolution: Math.round(xRes),
-    colorType,
+    width: meta.width,
+    height: meta.height,
+    resolution: meta.dpi,
+    colorType: meta.colorType,
     fileSize,
     extension,
   };
@@ -203,7 +186,7 @@ export class ImageService {
         logger.log("Image work PNG saved", { uid: image.uid, path: workPath });
 
         const tmpThumb = join(tmpdir(), `${image.uid}.thumb.png`);
-        await execAsync(`magick "${tmpWork}" -resize '512x512>' "${tmpThumb}"`);
+        await generateThumbnail(tmpWork, tmpThumb);
         const thumbBuffer = await readFile(tmpThumb);
         const thumbPath = `${baseDir}/${image.uid}.thumb.${ver}.png`;
         await storage.writeRaw(thumbPath, thumbBuffer);
