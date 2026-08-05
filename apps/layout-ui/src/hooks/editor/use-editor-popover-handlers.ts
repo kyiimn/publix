@@ -1,0 +1,174 @@
+import * as React from 'react';
+import type { LayoutBoxElement } from 'layout-element';
+import type { TextStyle, ParagraphStyle } from 'layout-element/react';
+import type { ColumnSetting } from '@/components/editor/column-setting';
+import { resolveParagraphsFromLayouts } from '@/components/editor/column-setting';
+import type { ZIndexOrder } from '@/components/editor/editor-toolbar';
+import type { PartialBoxStyle } from '@/components/editor/box-style-popover';
+import type { PartialImageStyle } from '@/components/editor/image-style-popover';
+import {
+  recomputeSelectionTextStyle,
+  recomputeSelectionParagraphStyle,
+  recomputeSelectionColumnSetting,
+  computeSelectionBoxStyle,
+  computeSelectionImageStyle,
+  applyPopoverTextStyle,
+  applyPopoverParagraphStyle,
+  applyPopoverColumnSetting,
+  applyPopoverBoxStyle,
+  applyPopoverImageStyle,
+  applyZIndexOrderChange,
+} from '@/components/editor/layout-editor-utils';
+
+type UseEditorPopoverHandlersOptions = {
+  /** 현재 선택된 레이아웃 요소 배열. */
+  selectedLayouts: readonly LayoutBoxElement[];
+  /** LayoutDocumentElement.data 동기화 콜백. */
+  syncDocumentDataFromElement: () => void;
+  /** selectionBoxStyle 갱신 콜백 (z-index/role/priority 변경 후 동기화). */
+  recomputeSelectionBoxStyle: (layouts: readonly LayoutBoxElement[]) => void;
+  /** selectionImageStyle 갱신 콜백. */
+  recomputeSelectionImageStyle: (layouts: readonly LayoutBoxElement[]) => void;
+  /** selectionTextStyle 갱신 setter. */
+  setSelectionTextStyle: (value: Partial<TextStyle> | undefined) => void;
+  /** selectionParagraphStyle 갱신 setter. */
+  setSelectionParagraphStyle: (value: Partial<ParagraphStyle> | undefined) => void;
+  /** selectionColumnSetting 갱신 setter. */
+  setSelectionColumnSetting: (value: ColumnSetting | undefined) => void;
+  /** selectionEditableWidth 갱신 setter. */
+  setSelectionEditableWidth: (value: number | undefined) => void;
+  /** selectionBoxStyle 갱신 setter. */
+  setSelectionBoxStyle: (value: PartialBoxStyle | undefined) => void;
+  /** selectionImageStyle 갱신 setter. */
+  setSelectionImageStyle: (value: PartialImageStyle | undefined) => void;
+};
+
+export type UseEditorPopoverHandlersResult = {
+  /** Popover에서 텍스트 스타일 변경 시 호출. */
+  handlePopoverTextStyleChange: (partial: Partial<TextStyle>) => void;
+  /** Popover에서 단락 스타일 변경 시 호출. */
+  handlePopoverParagraphStyleChange: (partial: Partial<ParagraphStyle>) => void;
+  /** Popover에서 단 설정 변경 시 호출. */
+  handlePopoverColumnSettingChange: (setting: ColumnSetting) => void;
+  /** Popover에서 박스 스타일 변경 시 호출. */
+  handlePopoverBoxStyleChange: (partial: PartialBoxStyle) => void;
+  /** 상단 툴바에서 z-index 순서 변경 시 호출. */
+  handleZIndexOrderChange: (order: ZIndexOrder) => void;
+  /** Popover에서 이미지 스타일 변경 시 호출. */
+  handlePopoverImageStyleChange: (partial: PartialImageStyle) => void;
+};
+
+/**
+ * Popover/툴바에서 발생한 스타일 변경을 선택된 요소에 적용하고
+ * selection 파생 상태를 갱신하는 핸들러들을 묶은 훅.
+ *
+ * - 텍스트/단락/단/박스/이미지 스타일 변경 적용
+ * - z-index 순서 변경 (형제 박스 기준)
+ * - 적용 후 selection 파생 상태를 재계산하여 Popover UI에 반영
+ *
+ * @param options - {@link UseEditorPopoverHandlersOptions}
+ * @returns popover/툴바 change 핸들러 모음
+ *
+ * @example
+ * ```tsx
+ * const handlers = useEditorPopoverHandlers({
+ *   selectedLayouts,
+ *   syncDocumentDataFromElement,
+ *   recomputeSelectionBoxStyle,
+ *   recomputeSelectionImageStyle,
+ *   setSelectionTextStyle,
+ *   setSelectionParagraphStyle,
+ *   setSelectionColumnSetting,
+ *   setSelectionEditableWidth,
+ *   setSelectionBoxStyle,
+ *   setSelectionImageStyle,
+ * });
+ * // <EditorToolbar onTextStyleChange={handlers.handlePopoverTextStyleChange} />
+ * ```
+ */
+export const useEditorPopoverHandlers = ({
+  selectedLayouts,
+  syncDocumentDataFromElement,
+  recomputeSelectionBoxStyle,
+  recomputeSelectionImageStyle,
+  setSelectionTextStyle,
+  setSelectionParagraphStyle,
+  setSelectionColumnSetting,
+  setSelectionEditableWidth,
+  setSelectionBoxStyle,
+  setSelectionImageStyle,
+}: UseEditorPopoverHandlersOptions): UseEditorPopoverHandlersResult => {
+  const handlePopoverTextStyleChange = React.useCallback(
+    (partial: Partial<TextStyle>): void => {
+      const paragraphLayouts = resolveParagraphsFromLayouts(selectedLayouts);
+      if (paragraphLayouts.length < 1) return;
+      applyPopoverTextStyle(paragraphLayouts, partial);
+      syncDocumentDataFromElement();
+      setSelectionTextStyle(recomputeSelectionTextStyle(paragraphLayouts));
+    },
+    [selectedLayouts, syncDocumentDataFromElement, setSelectionTextStyle],
+  );
+
+  const handlePopoverParagraphStyleChange = React.useCallback(
+    (partial: Partial<ParagraphStyle>): void => {
+      const paragraphLayouts = resolveParagraphsFromLayouts(selectedLayouts);
+      if (paragraphLayouts.length < 1) return;
+      applyPopoverParagraphStyle(paragraphLayouts, partial);
+      syncDocumentDataFromElement();
+      setSelectionParagraphStyle(recomputeSelectionParagraphStyle(paragraphLayouts));
+    },
+    [selectedLayouts, syncDocumentDataFromElement, setSelectionParagraphStyle],
+  );
+
+  const handlePopoverColumnSettingChange = React.useCallback(
+    (setting: ColumnSetting): void => {
+      const paragraphLayouts = resolveParagraphsFromLayouts(selectedLayouts);
+      if (paragraphLayouts.length < 1) return;
+      applyPopoverColumnSetting(paragraphLayouts, setting);
+      syncDocumentDataFromElement();
+      const next = recomputeSelectionColumnSetting(paragraphLayouts);
+      setSelectionColumnSetting(next.setting);
+      setSelectionEditableWidth(next.editableWidth);
+    },
+    [selectedLayouts, syncDocumentDataFromElement, setSelectionColumnSetting, setSelectionEditableWidth],
+  );
+
+  const handlePopoverBoxStyleChange = React.useCallback(
+    (partial: PartialBoxStyle): void => {
+      if (selectedLayouts.length < 1) return;
+      applyPopoverBoxStyle(selectedLayouts, partial);
+      syncDocumentDataFromElement();
+      recomputeSelectionBoxStyle(selectedLayouts);
+    },
+    [selectedLayouts, syncDocumentDataFromElement, recomputeSelectionBoxStyle],
+  );
+
+  const handleZIndexOrderChange = React.useCallback(
+    (order: ZIndexOrder): void => {
+      if (selectedLayouts.length < 1) return;
+      applyZIndexOrderChange(selectedLayouts, order);
+      syncDocumentDataFromElement();
+      recomputeSelectionBoxStyle(selectedLayouts);
+    },
+    [selectedLayouts, syncDocumentDataFromElement, recomputeSelectionBoxStyle],
+  );
+
+  const handlePopoverImageStyleChange = React.useCallback(
+    (partial: PartialImageStyle): void => {
+      if (selectedLayouts.length < 1) return;
+      applyPopoverImageStyle(selectedLayouts, partial);
+      syncDocumentDataFromElement();
+      recomputeSelectionImageStyle(selectedLayouts);
+    },
+    [selectedLayouts, syncDocumentDataFromElement, recomputeSelectionImageStyle],
+  );
+
+  return {
+    handlePopoverTextStyleChange,
+    handlePopoverParagraphStyleChange,
+    handlePopoverColumnSettingChange,
+    handlePopoverBoxStyleChange,
+    handleZIndexOrderChange,
+    handlePopoverImageStyleChange,
+  };
+};

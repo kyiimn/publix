@@ -1,0 +1,807 @@
+import { genUUID } from 'layout-element/react';
+import { LayoutParagraphElement } from 'layout-element';
+import type { DocumentData, InheritStyle } from 'layout-element/react';
+import type {
+  BoxData,
+  BoxRole,
+  BoxBorderStyle,
+  BoxPosition,
+  ParagraphData,
+  TextData,
+  ImageData,
+  InsertMode,
+  EditModeState,
+  LayoutEditModeInput,
+} from 'layout-element/react';
+import type { TextStyle, ParagraphStyle, ImageObjectFit } from 'layout-element/react';
+import { LayoutBoxElement, LayoutImageElement, Z_INDEX_MAX_LAYOUT } from 'layout-element';
+import {
+  DEFAULT_COLUMN_SETTING,
+  type ColumnSetting,
+  resolveParagraphsFromLayouts,
+} from '@/components/editor/column-setting';
+import type { TextStyleSetting, ParagraphStyleSetting } from '@/components/editor/text-style';
+import {
+  DEFAULT_TEXT_STYLE_SETTING,
+  DEFAULT_PARAGRAPH_STYLE_SETTING,
+} from '@/components/editor/text-style';
+import type { ToolbarMode } from '@/components/editor/editor-mode-toolbar';
+import type { PartialBoxStyle } from '@/components/editor/box-style-popover';
+import {
+  type PartialImageStyle,
+  type OverlapPadding,
+  normalizeOverlapPadding,
+} from '@/components/editor/image-style-popover';
+import { type LayoutEditorRole, PROTECTED_ROLES } from '@/components/editor/box-role';
+
+/**
+ * ToolbarMode → EditManager 상태 매핑.
+ * @param mode - 현재 툴바 모드
+ * @param ctrlPressed - Ctrl 키 누름 여부
+ *   - layout-edit 모드: reparent 모드 활성화
+ *   - draw-* 모드: insert position (absolute vs static)
+ * @returns EditManager에 적용할 insertMode, layoutEditMode, textEditMode
+ */
+export const resolveEditState = (
+  mode: ToolbarMode,
+  ctrlPressed: boolean,
+): {
+  insertMode: InsertMode | null;
+  layoutEditMode: LayoutEditModeInput;
+  textEditMode: boolean;
+} => {
+  switch (mode) {
+    case 'select':
+      return { insertMode: null, layoutEditMode: false, textEditMode: false };
+    case 'layout-edit':
+      return {
+        insertMode: null,
+        layoutEditMode: ctrlPressed ? { type: 'reparent' } : { type: 'move' },
+        textEditMode: false,
+      };
+    case 'text-edit':
+      return { insertMode: null, layoutEditMode: false, textEditMode: true };
+    case 'draw-box': {
+      const position = ctrlPressed ? 'absolute' as const : 'static' as const;
+      return { insertMode: { type: 'box', position }, layoutEditMode: false, textEditMode: false };
+    }
+    case 'draw-title': {
+      const position = ctrlPressed ? 'absolute' as const : 'static' as const;
+      return { insertMode: { type: 'text', position }, layoutEditMode: false, textEditMode: false };
+    }
+    case 'draw-body': {
+      const position = ctrlPressed ? 'absolute' as const : 'static' as const;
+      return { insertMode: { type: 'paragraph', position }, layoutEditMode: false, textEditMode: false };
+    }
+    case 'draw-image': {
+      const position = ctrlPressed ? 'absolute' as const : 'static' as const;
+      return { insertMode: { type: 'image', position }, layoutEditMode: false, textEditMode: false };
+    }
+  }
+};
+
+/**
+ * `EditModeState`를 `ToolbarMode`로 역매핑한다.
+ *
+ * 툴바 외부의 조작(단락 더블클릭으로 인한 텍스트 편집 모드 진입, ESC로 인한
+ * 삽입 취소, `EditManager.deactivateAll()` 등)으로 모드가 전환되었을 때,
+ * `modeChange` 이벤트 payload로 전달된 `EditModeState`를 읽어 툴바 UI를
+ * 동기화하기 위해 사용한다.
+ *
+ * 매핑 규칙:
+ * 1. `textEditMode === true` → `'text-edit'` (textEditMode가 우선)
+ * 2. `insertMode !== null` → `type`에 따라 `'draw-box'`/`'draw-title'`/`'draw-body'`/`'draw-image'`
+ *    - `position === 'absolute'` → `ctrlPressed = true` (Ctrl 키 토글 상태로 반영)
+ * 3. `layoutEditMode === true` → `'layout-edit'`
+ *    - `layoutEditType === 'reparent'` → `ctrlPressed = true`
+ * 4. 위 조건에 모두 해당하지 않으면 `'select'`
+ *
+ * @param state - `modeChange` 이벤트의 `mode` 필드
+ * @returns `ToolbarMode`와 그 모드를 활성화했을 때의 `ctrlPressed` 여부.
+ *          `ctrlPressed`는 `undefined`일 수 있으며, 이 경우 기존 `ctrlPressed` state를 유지한다.
+ *
+ * @example
+ * ```ts
+ * // 단락 더블클릭 → textEditMode=true
+ * resolveToolbarModeFromModeState({ textEditMode: true, layoutEditMode: false, layoutEditType: 'move', insertMode: null })
+ * // → { mode: 'text-edit', ctrlPressed: undefined }
+ *
+ * // ESC로 삽입 취소 → 모든 모드 off
+ * resolveToolbarModeFromModeState({ textEditMode: false, layoutEditMode: false, layoutEditType: 'move', insertMode: null })
+ * // → { mode: 'select', ctrlPressed: undefined }
+ *
+ * // reparent 모드 (Ctrl + 레이아웃 편집)
+ * resolveToolbarModeFromModeState({ textEditMode: false, layoutEditMode: true, layoutEditType: 'reparent', insertMode: null })
+ * // → { mode: 'layout-edit', ctrlPressed: true }
+ * ```
+ */
+export const resolveToolbarModeFromModeState = (
+  state: EditModeState,
+): { mode: ToolbarMode; ctrlPressed: boolean | undefined } => {
+  if (state.textEditMode) {
+    return { mode: 'text-edit', ctrlPressed: undefined };
+  }
+  if (state.insertMode) {
+    const ctrlPressed = state.insertMode.position === 'absolute';
+    switch (state.insertMode.type) {
+      case 'box': return { mode: 'draw-box', ctrlPressed };
+      case 'text': return { mode: 'draw-title', ctrlPressed };
+      case 'paragraph': return { mode: 'draw-body', ctrlPressed };
+      case 'image': return { mode: 'draw-image', ctrlPressed };
+    }
+  }
+  if (state.layoutEditMode) {
+    return { mode: 'layout-edit', ctrlPressed: state.layoutEditType === 'reparent' };
+  }
+  return { mode: 'select', ctrlPressed: undefined };
+};
+
+export const isBoxData = (child: BoxData[] | unknown): child is BoxData[] =>
+  Array.isArray(child);
+
+export const setBoxLockDeep = (box: BoxData, lock: boolean): BoxData => {
+  const next: BoxData = { ...box };
+  if (lock) {
+    next.lock = true;
+  } else {
+    delete next.lock;
+  }
+  if (isBoxData(next.children)) {
+    next.children = next.children.map((child) => setBoxLockDeep(child, lock));
+  }
+  return next;
+};
+
+export const filterByRole = (children: BoxData[], role: BoxRole): BoxData[] =>
+  children.filter((child) => child.role === role);
+
+export const stripLocksDeep = (children: BoxData[]): BoxData[] =>
+  children.map((child) => {
+    const next: BoxData = { ...child };
+    delete next.lock;
+    if (isBoxData(next.children)) {
+      next.children = stripLocksDeep(next.children);
+    }
+    return next;
+  });
+
+export const findBoxIdByRole = (children: BoxData[], role: BoxRole): string | null => {
+  for (const child of children) {
+    if (child.role === role && child.id) return child.id;
+  }
+  return null;
+};
+
+/**
+ * 박스 자식(단일 콘텐츠 노드)의 타입 좁히기.
+ * `BoxData.children`은 `BoxData[]` (중첩 박스) 또는 단일 콘텐츠
+ * (`ParagraphData` | `TextData` | `ImageData`)이다.
+ *
+ * @param child - `BoxData.children` 필드 값
+ * @returns 단일 콘텐츠 노드이면 true, 배열(중첩 박스)이거나 없으면 false
+ */
+export const isSingleContent = (
+  child: BoxData['children'],
+): child is ParagraphData | TextData | ImageData =>
+  child !== undefined && child !== null && !Array.isArray(child);
+
+/**
+ * DocumentData 트리 전체를 깊이 순회하며 `id`가 없는 모든 요소에
+ * `genUUID()`로 자동 ID를 발번한다.
+ *
+ * 순회 대상:
+ * - 루트 `DocumentData`
+ * - 모든 `BoxData` (재귀적으로 `children: BoxData[]`를 따라 하향)
+ * - 각 박스의 단일 콘텐츠 자식(`ParagraphData` | `TextData` | `ImageData`)
+ *
+ * 이미 `id`가 있는 요소는 그대로 유지(멱등). 원본을 변경하지 않고
+ * 얕은 복사를 반복해 새 트리를 반환한다.
+ *
+ * @param data - ID가 누락될 수 있는 원본 문서 데이터
+ * @returns 모든 요소에 `id`가 보장된 문서 데이터 (원본은 불변)
+ *
+ * @example
+ * // API 응답처럼 일부 요소에만 id가 있는 경우
+ * const raw: DocumentData = {
+ *   width: 257, height: 370, columns: 6, gap: 3,
+ *   paragraphStyle: {...}, textStyle: {...},
+ *   children: [
+ *     { type: 'box', left: 0, top: 0, width: 6, height: 10,
+ *       children: { type: 'paragraph', content: '...' } }, // box/paragraph 둘 다 id 없음
+ *   ],
+ * };
+ * const filled = ensureIdsDeep(raw);
+ * // filled.id, filled.children[0].id, filled.children[0].children.id 모두 존재
+ */
+export const ensureIdsDeep = (data: DocumentData): DocumentData => {
+  const docId = data.id ?? genUUID();
+
+  const ensureBox = (box: BoxData): BoxData => {
+    const boxId = box.id ?? genUUID();
+    const children = box.children;
+    if (Array.isArray(children)) {
+      return { ...box, id: boxId, children: children.map(ensureBox) };
+    }
+    if (isSingleContent(children)) {
+      return { ...box, id: boxId, children: ensureContent(children) };
+    }
+    return { ...box, id: boxId };
+  };
+
+  const ensureContent = (node: ParagraphData | TextData | ImageData): typeof node => {
+    const nodeId = node.id ?? genUUID();
+    return { ...node, id: nodeId };
+  };
+
+  const children = Array.isArray(data.children) ? data.children.map(ensureBox) : data.children;
+  return { ...data, id: docId, children };
+};
+
+/**
+ * 역할(role)에 따라 문서 데이터의 접근 권한을 설정한다.
+ *
+ * - `'layout'` / `'template'`: 보호된 역할(ad, header)의 박스만 잠금, 나머지는 잠금 해제
+ * - `'header'`: header 역할의 박스만 표시하고 잠금 해제
+ * - `'ad'`: ad 역할의 박스만 표시하고 잠금 해제
+ * - `'viewer'`: 모든 박스를 잠금 (읽기 전용)
+ *
+ * @param data - 원본 문서 데이터
+ * @param role - 편집기 역할
+ * @returns 역할이 적용된 문서 데이터
+ *
+ * @example
+ * // header 모드: header 박스만 편집 가능
+ * applyRoleToDocumentData(doc, 'header');
+ * // ad 모드: ad 박스만 편집 가능
+ * applyRoleToDocumentData(doc, 'ad');
+ */
+export const applyRoleToDocumentData = (data: DocumentData, role: LayoutEditorRole): DocumentData => {
+  const children = Array.isArray(data.children) ? data.children : [];
+  const docId = data.id ?? genUUID();
+  if (role === 'viewer') {
+    return {
+      ...data,
+      id: docId,
+      children: children.map((child) => setBoxLockDeep(child, true)),
+    };
+  }
+  if (role === 'layout' || role === 'template') {
+    return {
+      ...data,
+      id: docId,
+      children: children.map((child) =>
+        child.role && PROTECTED_ROLES.has(child.role)
+          ? setBoxLockDeep(child, true)
+          : setBoxLockDeep(child, false),
+      ),
+    };
+  }
+  if (role === 'header') {
+    return {
+      ...data,
+      id: docId,
+      children: filterByRole(children, 'header').map((child) => setBoxLockDeep(child, false)),
+    };
+  }
+  return {
+    ...data,
+    id: docId,
+    children: filterByRole(children, 'ad').map((child) => setBoxLockDeep(child, false)),
+  };
+};
+
+export const resolveEditableRootId = (data: DocumentData, role: LayoutEditorRole): string | null => {
+  if (role === 'header' || role === 'ad') {
+    const children = Array.isArray(data.children) ? data.children : [];
+    const boxRole: BoxRole = role === 'header' ? 'header' : 'ad';
+    return findBoxIdByRole(children, boxRole) ?? data.id ?? null;
+  }
+  return data.id ?? null;
+};
+
+export const extractColumnSetting = (data: DocumentData | null): ColumnSetting => {
+  if (!data) return { columnCount: 1, columnWidths: [], gap: DEFAULT_COLUMN_SETTING.gap };
+  const { columns, gap } = data;
+  const columnCount = Array.isArray(columns) ? columns.length : columns;
+  const columnWidths = Array.isArray(columns) ? columns : [];
+  const gapValue = Array.isArray(gap) ? (gap[0] ?? 0) : gap;
+  return { columnCount, columnWidths, gap: gapValue };
+};
+
+export const extractTextStyleSetting = (data: DocumentData | null): TextStyleSetting => ({
+  ...DEFAULT_TEXT_STYLE_SETTING,
+  ...(data?.textStyle ?? {}),
+});
+
+export const extractParagraphStyleSetting = (data: DocumentData | null): ParagraphStyleSetting => ({
+  ...DEFAULT_PARAGRAPH_STYLE_SETTING,
+  ...(data?.paragraphStyle ?? {}),
+});
+
+export const mergeTextStyle = (paragraph: LayoutParagraphElement): TextStyle => {
+  const filtered: TextStyle = Object.fromEntries(
+    Object.entries(paragraph.textStyle).filter(([, value]) => value !== undefined),
+  );
+  return Object.assign({ ...paragraph.inheritStyle ?? {} }, filtered);
+};
+
+export const mergeParagraphStyle = (paragraph: LayoutParagraphElement): ParagraphStyle => {
+  const filtered: ParagraphStyle = Object.fromEntries(
+    Object.entries(paragraph.paragraphStyle).filter(([, value]) => value !== undefined),
+  );
+  return Object.assign({ ...paragraph.inheritStyle ?? {} }, filtered);
+};
+
+/**
+ * 여러 단락에서 공통으로 겹치는 텍스트 스타일을 계산한다.
+ * 값이 서로 다르면 해당 필드를 제거하여 "혼합" 상태를 표현한다.
+ * @param paragraphs - 선택된 단락 요소 배열
+ * @returns 첫 번째 단락을 기준으로 충돌 필드를 제거한 TextStyle
+ */
+export const recomputeSelectionTextStyle = (paragraphs: LayoutParagraphElement[]): TextStyle => {
+  const selectionTextStyle = mergeTextStyle(paragraphs[0]!);
+  for (let i = 1; i < paragraphs.length; i++) {
+    const layoutTextStyle = mergeTextStyle(paragraphs[i]!);
+    if (selectionTextStyle.color !== layoutTextStyle.color) delete selectionTextStyle.color;
+    if (selectionTextStyle.fontFamily !== layoutTextStyle.fontFamily) delete selectionTextStyle.fontFamily;
+    if (selectionTextStyle.fontWeight !== layoutTextStyle.fontWeight) delete selectionTextStyle.fontWeight;
+    if (selectionTextStyle.fontSize !== layoutTextStyle.fontSize) delete selectionTextStyle.fontSize;
+    if (selectionTextStyle.fontStyle !== layoutTextStyle.fontStyle) delete selectionTextStyle.fontStyle;
+    if (selectionTextStyle.letterSpacing !== layoutTextStyle.letterSpacing) delete selectionTextStyle.letterSpacing;
+    if (selectionTextStyle.widthRatio !== layoutTextStyle.widthRatio) delete selectionTextStyle.widthRatio;
+    if (selectionTextStyle.spaceRatio !== layoutTextStyle.spaceRatio) delete selectionTextStyle.spaceRatio;
+  }
+  return selectionTextStyle;
+};
+
+/**
+ * 여러 단락에서 공통으로 겹치는 단락 스타일을 계산한다.
+ * 값이 서로 다르면 해당 필드를 제거하여 "혼합" 상태를 표현한다.
+ * @param paragraphs - 선택된 단락 요소 배열
+ * @returns 첫 번째 단락을 기준으로 충돌 필드를 제거한 ParagraphStyle
+ */
+export const recomputeSelectionParagraphStyle = (paragraphs: LayoutParagraphElement[]): ParagraphStyle => {
+  const selectionParagraphStyle = mergeParagraphStyle(paragraphs[0]!);
+  for (let i = 1; i < paragraphs.length; i++) {
+    const layoutParagraphStyle = mergeParagraphStyle(paragraphs[i]!);
+    if (selectionParagraphStyle.lineGap !== layoutParagraphStyle.lineGap) delete selectionParagraphStyle.lineGap;
+    if (selectionParagraphStyle.textAlign !== layoutParagraphStyle.textAlign) delete selectionParagraphStyle.textAlign;
+    if (selectionParagraphStyle.verticalAlign !== layoutParagraphStyle.verticalAlign) delete selectionParagraphStyle.verticalAlign;
+  }
+  return selectionParagraphStyle;
+};
+
+/**
+ * 여러 단락에서 공통으로 겹치는 단 설정을 계산한다.
+ * 값이 서로 다르면 해당 필드를 제거/초기화하여 "혼합" 상태를 표현한다.
+ * @param paragraphs - 선택된 단락 요소 배열
+ * @returns 단 설정과 편집 가능 너비
+ */
+export const recomputeSelectionColumnSetting = (
+  paragraphs: LayoutParagraphElement[],
+): { setting: ColumnSetting; editableWidth: number } => {
+  const firstExtract = extractColumnSettingFromParagraph(paragraphs[0]!, 0);
+  let setting = firstExtract.setting;
+  let editableWidth = firstExtract.editableWidth;
+  for (let i = 1; i < paragraphs.length; i++) {
+    const extract = extractColumnSettingFromParagraph(paragraphs[i]!, 0);
+    if (setting.columnCount !== extract.setting.columnCount) {
+      setting = { ...setting, columnCount: extract.setting.columnCount, columnWidths: [] };
+    }
+    if (setting.gap !== extract.setting.gap) {
+      setting = { ...setting, gap: DEFAULT_COLUMN_SETTING.gap };
+    }
+    editableWidth = Math.max(editableWidth, extract.editableWidth);
+  }
+  return { setting, editableWidth };
+};
+
+/**
+ * 선택된 레이아웃 요소들의 고유 식별자와 z-index를 기반으로 selectionKey를 생성한다.
+ * 선택 대상이 바뀌지 않으면 동일한 문자열을 유지하여, Popover의 로컬 상태가
+ * 부모의 재렌더링으로 인해 덮어써지지 않도록 한다.
+ * z-index를 포함시켜, 상단 툴바에서 겹침순서를 조정한 경우에도 Popover의
+ * 로컬 typingState(겹침순서 필드)가 동기화되도록 한다.
+ * @param layouts - 선택된 레이아웃 요소 배열
+ * @returns 선택 대상을 나타내는 안정적 키
+ * @example
+ * buildSelectionKey([boxA]) // 'id-a:5'
+ * // 상단 툴바에서 z-index를 5 → 7로 변경
+ * buildSelectionKey([boxA]) // 'id-a:7' (키가 변경되어 Popover 동기화 트리거)
+ */
+export const buildSelectionKey = (layouts: readonly LayoutBoxElement[]): string => {
+  if (layouts.length === 0) return '';
+  return layouts.map((l) => `${l.id}:${l.zIndex}`).sort().join('|');
+};
+
+/**
+ * Convert a paragraph's `column`/`gap` fields into a {@link ColumnSetting}.
+ * `column: undefined` (inheriting parent grid) resolves to a single column
+ * spanning the paragraph's full width.
+ * @param paragraph - Selected paragraph element
+ * @param fallbackWidth - Editable width (mm) used when column widths must be derived
+ * @returns ColumnSetting and the editable width used to compute it
+ */
+export const extractColumnSettingFromParagraph = (
+  paragraph: LayoutParagraphElement,
+  fallbackWidth: number,
+): { setting: ColumnSetting; editableWidth: number } => {
+  const model = paragraph.model;
+  const editableWidth = paragraph.absWidth > 0 ? paragraph.absWidth : fallbackWidth;
+
+  if (!model) {
+    return {
+      setting: { columnCount: 1, columnWidths: [editableWidth], gap: DEFAULT_COLUMN_SETTING.gap },
+      editableWidth,
+    };
+  }
+
+  const columnWidths = model.columnWidths;
+  const gaps = model.gaps;
+  const gap = gaps[0] ?? 0;
+
+  return {
+    setting: {
+      columnCount: model.columnCount,
+      columnWidths: [...columnWidths],
+      gap,
+    },
+    editableWidth,
+  };
+};
+
+/**
+ * Compute selection-derived box style for the selected boxes.
+ * `undefined` when no box is selected (popover disabled).
+ * When multiple boxes with differing values are selected,
+ * conflicting fields resolve to `undefined` (mixed display).
+ *
+ * @param layouts - Selected box element array
+ * @returns Partial box style with conflicting fields removed
+ */
+export const computeSelectionBoxStyle = (layouts: readonly LayoutBoxElement[]): PartialBoxStyle | undefined => {
+  if (layouts.length < 1) return undefined;
+  const first = layouts[0]!;
+  const next: PartialBoxStyle = {
+    paddingTop: first.paddingTop,
+    paddingRight: first.paddingRight,
+    paddingBottom: first.paddingBottom,
+    paddingLeft: first.paddingLeft,
+    borderTopWidth: first.borderTopWidth,
+    borderRightWidth: first.borderRightWidth,
+    borderBottomWidth: first.borderBottomWidth,
+    borderLeftWidth: first.borderLeftWidth,
+    borderStyle: first.borderStyle,
+    borderColor: first.borderColor,
+    backgroundColor: first.backgroundColor,
+    backgroundOpacity: first.backgroundOpacity,
+    position: first.position,
+    zIndex: first.zIndex,
+    role: first.role,
+    priority: first.priority,
+  };
+
+  for (let i = 1; i < layouts.length; i++) {
+    const b = layouts[i]!;
+    if (next.paddingTop !== b.paddingTop) delete next.paddingTop;
+    if (next.paddingRight !== b.paddingRight) delete next.paddingRight;
+    if (next.paddingBottom !== b.paddingBottom) delete next.paddingBottom;
+    if (next.paddingLeft !== b.paddingLeft) delete next.paddingLeft;
+    if (next.borderTopWidth !== b.borderTopWidth) delete next.borderTopWidth;
+    if (next.borderRightWidth !== b.borderRightWidth) delete next.borderRightWidth;
+    if (next.borderBottomWidth !== b.borderBottomWidth) delete next.borderBottomWidth;
+    if (next.borderLeftWidth !== b.borderLeftWidth) delete next.borderLeftWidth;
+    if (next.borderStyle !== b.borderStyle) delete next.borderStyle;
+    if (next.borderColor !== b.borderColor) delete next.borderColor;
+    if (next.backgroundColor !== b.backgroundColor) delete next.backgroundColor;
+    if (next.backgroundOpacity !== b.backgroundOpacity) delete next.backgroundOpacity;
+    if (next.position !== b.position) delete next.position;
+    if (next.zIndex !== b.zIndex) delete next.zIndex;
+    if (next.role !== b.role) delete next.role;
+    if (next.priority !== b.priority) delete next.priority;
+  }
+  return next;
+};
+
+/**
+ * Compute selection-derived image style for the selected image boxes.
+ * `undefined` when no image box is selected (popover disabled).
+ *
+ * @param layouts - Selected box element array
+ * @returns Partial image style with conflicting fields removed
+ */
+export const computeSelectionImageStyle = (layouts: readonly LayoutBoxElement[]): PartialImageStyle | undefined => {
+  const imageBoxes = layouts.filter((l) => l.contentType === 'image');
+  if (imageBoxes.length < 1) return undefined;
+  const imageElements = imageBoxes
+    .map((b) => b.items[0])
+    .filter((item): item is LayoutImageElement => item != null && item.type === 'image');
+  if (imageElements.length < 1) return undefined;
+  const first = imageElements[0]!;
+  const firstBox = imageBoxes[0]!;
+  const firstOverlapPadding = first.overlapPadding;
+  const firstNormPadding = normalizeOverlapPadding(firstOverlapPadding);
+  const isObjectFitNone = first.objectFit === 'none';
+  const next: PartialImageStyle = {
+    objectFit: first.objectFit,
+    x: isObjectFitNone ? (first.x ?? 0) : first.x,
+    y: isObjectFitNone ? (first.y ?? 0) : first.y,
+    width: isObjectFitNone ? (first.width ?? firstBox.absWidth) : first.width,
+    height: isObjectFitNone ? (first.height ?? firstBox.absHeight) : first.height,
+    overlapPadding: firstNormPadding,
+  };
+
+  for (let i = 1; i < imageElements.length; i++) {
+    const el = imageElements[i]!;
+    const box = imageBoxes[i]!;
+    const elIsNone = el.objectFit === 'none';
+    if (next.objectFit !== el.objectFit) delete next.objectFit;
+    const elX = elIsNone ? (el.x ?? 0) : el.x;
+    const elY = elIsNone ? (el.y ?? 0) : el.y;
+    const elW = elIsNone ? (el.width ?? box.absWidth) : el.width;
+    const elH = elIsNone ? (el.height ?? box.absHeight) : el.height;
+    if (next.x !== elX) delete next.x;
+    if (next.y !== elY) delete next.y;
+    if (next.width !== elW) delete next.width;
+    if (next.height !== elH) delete next.height;
+    const elNormPadding = normalizeOverlapPadding(el.overlapPadding);
+    if (next.overlapPadding != null) {
+      const cur = next.overlapPadding;
+      const allSidesMatch = cur.top === elNormPadding.top
+        && cur.right === elNormPadding.right
+        && cur.bottom === elNormPadding.bottom
+        && cur.left === elNormPadding.left;
+      if (!allSidesMatch) {
+        delete next.overlapPadding;
+      }
+    }
+  }
+  return next;
+};
+
+/**
+ * 선택된 박스의 z-index를 형제 박스들의 z-index 분포를 기준으로 변경한다.
+ * 단순 ±1이 아니라 실제 형제 박스의 z-index 값을 기준으로 순서를 결정한다.
+ * 레이아웃 z-index는 0 ~ Z_INDEX_MAX_LAYOUT(90000) 범위로 클램핑한다.
+ *
+ * ⚠️ 비교 대상 제외 규칙 (RULES.md#z-index 참조) — 이 필터를 제거하지 마세요:
+ * - `lock === true`인 요소 제외 — 잠긴 박스는 순서 계산에 참여하지 않는다.
+ * - `zIndex >= Z_INDEX_MAX_LAYOUT`(90000)인 요소 제외 — 예약 영역(role 고정 z-index 91000/91001, UI 핸들 등)이다.
+ * 제거하면 잠긴 요소의 순서가 바뀌거나 z-index가 90000을 초과하는 버그가 발생한다.
+ *
+ * @param selectedLayouts - 선택된 박스 배열
+ * @param order - z-index 변경 방향
+ * @returns void
+ * @example
+ * // lock된 박스(z=5)와 예약 z-index 박스(z=91000)가 있고, 선택 박스 z=3일 때
+ * applyZIndexOrderChange(selectedLayouts, 'bring-to-front'); // 비교 대상에서 lock/예약 제외 → 선택 박스만 남아 z 유지
+ */
+export const applyZIndexOrderChange = (
+  selectedLayouts: readonly LayoutBoxElement[],
+  order: 'bring-to-front' | 'bring-forward' | 'send-backward' | 'send-to-back',
+): void => {
+  if (selectedLayouts.length < 1) return;
+
+  for (const box of selectedLayouts) {
+    const parent = box.parentElement;
+    if (!parent) continue;
+
+    const siblings = Array.from(parent.children).filter(
+      (c): c is LayoutBoxElement =>
+        c instanceof LayoutBoxElement && c !== box && !c.lock && (c.zIndex ?? 0) < Z_INDEX_MAX_LAYOUT,
+    );
+    const currentZ = box.zIndex;
+
+    const higher = siblings
+      .map((s) => s.zIndex)
+      .filter((z) => z > currentZ)
+      .sort((a, b) => a - b);
+    const lower = siblings
+      .map((s) => s.zIndex)
+      .filter((z) => z < currentZ)
+      .sort((a, b) => b - a);
+
+    let newZ = currentZ;
+
+    switch (order) {
+      case 'bring-to-front': {
+        const maxZ = higher.length > 0 ? higher[higher.length - 1]! : currentZ;
+        newZ = currentZ >= maxZ ? currentZ : maxZ + 1;
+        break;
+      }
+      case 'bring-forward': {
+        if (higher.length > 0) {
+          const targetZ = higher[0]!;
+          const targetBox = siblings.find((s) => s.zIndex === targetZ);
+          if (targetBox) {
+            targetBox.zIndex = currentZ;
+          }
+          newZ = targetZ;
+        }
+        break;
+      }
+      case 'send-backward': {
+        if (lower.length > 0) {
+          const targetZ = lower[0]!;
+          const targetBox = siblings.find((s) => s.zIndex === targetZ);
+          if (targetBox) {
+            targetBox.zIndex = currentZ;
+          }
+          newZ = targetZ;
+        }
+        break;
+      }
+      case 'send-to-back': {
+        const minZ = lower.length > 0 ? lower[lower.length - 1]! : currentZ;
+        newZ = currentZ <= minZ ? currentZ : minZ - 1;
+        break;
+      }
+    }
+
+    box.zIndex = Math.max(0, Math.min(newZ, Z_INDEX_MAX_LAYOUT));
+  }
+};
+
+/**
+ * Apply a partial text style to the selected paragraph layouts.
+ * Fields equal to the inherited value are deleted (revert to inherit).
+ *
+ * @param paragraphLayouts - Target paragraph elements
+ * @param partial - Partial text style to apply
+ */
+export const applyPopoverTextStyle = (
+  paragraphLayouts: readonly LayoutParagraphElement[],
+  partial: Partial<TextStyle>,
+): void => {
+  for (let i = 0; i < paragraphLayouts.length; i++) {
+    const newTextStyle: TextStyle = { ...paragraphLayouts[i]!.textStyle };
+    const inheritStyle: InheritStyle | undefined = paragraphLayouts[i]!.inheritStyle;
+    const pKey = Object.keys(partial) as (keyof TextStyle)[];
+    for (let j = 0; j < pKey.length; j++) {
+      const key = pKey[j]!;
+      if (partial[key] === undefined) continue;
+      if (inheritStyle?.[key] === partial[key]) {
+        delete newTextStyle[key];
+      } else {
+        const record = newTextStyle as Record<string, unknown>;
+        record[key as string] = partial[key];
+      }
+    }
+    paragraphLayouts[i]!.textStyle = newTextStyle;
+  }
+};
+
+/**
+ * Apply a partial paragraph style to the selected paragraph layouts.
+ * Fields equal to the inherited value are deleted (revert to inherit).
+ *
+ * @param paragraphLayouts - Target paragraph elements
+ * @param partial - Partial paragraph style to apply
+ */
+export const applyPopoverParagraphStyle = (
+  paragraphLayouts: readonly LayoutParagraphElement[],
+  partial: Partial<ParagraphStyle>,
+): void => {
+  for (let i = 0; i < paragraphLayouts.length; i++) {
+    const newParagraphStyle: ParagraphStyle = { ...paragraphLayouts[i]!.paragraphStyle };
+    const inheritStyle: InheritStyle = paragraphLayouts[i]!.inheritStyle ?? ({} as InheritStyle);
+    const pKey = Object.keys(partial) as (keyof ParagraphStyle)[];
+    for (let j = 0; j < pKey.length; j++) {
+      const key = pKey[j]!;
+      if (partial[key] === undefined) continue;
+      if (inheritStyle[key] === partial[key]) {
+        delete newParagraphStyle[key];
+      } else {
+        const record = newParagraphStyle as Record<string, unknown>;
+        record[key as string] = partial[key];
+      }
+    }
+    paragraphLayouts[i]!.paragraphStyle = newParagraphStyle;
+  }
+};
+
+/**
+ * Apply a column setting to the selected paragraph layouts.
+ *
+ * @param paragraphLayouts - Target paragraph elements
+ * @param setting - Column setting to apply
+ */
+export const applyPopoverColumnSetting = (
+  paragraphLayouts: readonly LayoutParagraphElement[],
+  setting: ColumnSetting,
+): void => {
+  const columnValue: number[] = setting.columnWidths;
+  const gapValue: number | number[] = setting.gap;
+  for (let i = 0; i < paragraphLayouts.length; i++) {
+    paragraphLayouts[i]!.column = columnValue;
+    paragraphLayouts[i]!.gap = gapValue;
+  }
+};
+
+/**
+ * Apply a partial box style to the selected box elements.
+ *
+ * @param selectedLayouts - Target box elements
+ * @param partial - Partial box style to apply
+ */
+export const applyPopoverBoxStyle = (
+  selectedLayouts: readonly LayoutBoxElement[],
+  partial: PartialBoxStyle,
+): void => {
+  if (selectedLayouts.length < 1) return;
+  const pKey = Object.keys(partial) as (keyof PartialBoxStyle)[];
+  for (let i = 0; i < selectedLayouts.length; i++) {
+    const box = selectedLayouts[i]!;
+    for (let j = 0; j < pKey.length; j++) {
+      const key = pKey[j]!;
+      const value = partial[key];
+      if (value === undefined) continue;
+      switch (key) {
+        case 'paddingTop': box.paddingTop = value as number; break;
+        case 'paddingRight': box.paddingRight = value as number; break;
+        case 'paddingBottom': box.paddingBottom = value as number; break;
+        case 'paddingLeft': box.paddingLeft = value as number; break;
+        case 'borderTopWidth': box.borderTopWidth = value as number; break;
+        case 'borderRightWidth': box.borderRightWidth = value as number; break;
+        case 'borderBottomWidth': box.borderBottomWidth = value as number; break;
+        case 'borderLeftWidth': box.borderLeftWidth = value as number; break;
+        case 'borderStyle': box.borderStyle = value as BoxBorderStyle; break;
+        case 'borderColor': box.borderColor = value as string; break;
+        case 'backgroundColor': box.backgroundColor = value as string; break;
+        case 'backgroundOpacity': box.backgroundOpacity = value as number; break;
+        case 'position': {
+          const targetPosition = value as BoxPosition;
+          if (box.position !== targetPosition) {
+            box.convertPosition(targetPosition);
+          }
+          break;
+        }
+        case 'zIndex': box.zIndex = Math.max(0, Math.min(value as number, Z_INDEX_MAX_LAYOUT)); break;
+        case 'role': box.role = value as BoxRole; break;
+        case 'priority': box.priority = value as number; break;
+        default: break;
+      }
+    }
+  }
+};
+
+/**
+ * Apply a partial image style to the selected image boxes.
+ *
+ * @param selectedLayouts - Target box elements
+ * @param partial - Partial image style to apply
+ */
+export const applyPopoverImageStyle = (
+  selectedLayouts: readonly LayoutBoxElement[],
+  partial: PartialImageStyle,
+): void => {
+  const imageBoxes = selectedLayouts.filter((l) => l.contentType === 'image');
+  if (imageBoxes.length < 1) return;
+  const imageElements = imageBoxes
+    .map((b) => b.items[0])
+    .filter((item): item is LayoutImageElement => item != null && item.type === 'image');
+  const pKeys = Object.keys(partial) as (keyof PartialImageStyle)[];
+  for (let i = 0; i < imageElements.length; i++) {
+    const el = imageElements[i]!;
+    for (let j = 0; j < pKeys.length; j++) {
+      const key = pKeys[j]!;
+      const value = partial[key];
+      if (value === undefined) continue;
+      switch (key) {
+        case 'objectFit': {
+          el.objectFit = value as ImageObjectFit;
+          break;
+        }
+        case 'x': el.x = value as number; break;
+        case 'y': el.y = value as number; break;
+        case 'width': el.width = value as number; break;
+        case 'height': el.height = value as number; break;
+        case 'overlapPadding': el.overlapPadding = value as OverlapPadding; break;
+        default: break;
+      }
+    }
+  }
+};
+
+// re-export for convenience
+export { resolveParagraphsFromLayouts };
