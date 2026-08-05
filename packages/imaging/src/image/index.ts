@@ -9,4 +9,6 @@
 
 export { renderMaskedPng } from './masked-png.js';
 export { getImageMeta, type ImageMeta } from './image-meta.js';
+export { getImageMetaExtended, type ImageMetaExtended, type ColorType } from './image-meta-extended.js';
+export { generateThumbnail } from './thumbnail.js';
 export { convertImageToPdf } from './image-to-pdf.js';
