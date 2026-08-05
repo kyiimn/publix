@@ -11,6 +11,7 @@
   "dependencies": {
     "@paper-gen/core": "workspace:*",
     "pdf-lib": "^1.17.1",
+    "potrace-wasm": "workspace:*",
     "svg-path-parser": "^1.1.0"
   },
   "devDependencies": {
