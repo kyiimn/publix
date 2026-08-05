@@ -1,9 +1,10 @@
 import { createLogger, getTempDir } from '@paper-gen/core';
 import { buildStoragePath, buildStorageDir } from '@paper-gen/storage';
-import { readFile } from 'node:fs/promises';
+import { readFile, unlink } from 'node:fs/promises';
 import { join } from 'node:path';
 import { exec } from 'node:child_process';
 import { promisify } from 'node:util';
+import { tiffToGrayRaw, getTiffDimensions } from '@paper-gen/imaging';
 import { fetchPrintControl, type PrintControlTarget } from '../lib/print-control.js';
 import { storage } from '../lib/storage.js';
 import { parseOutputTarget, buildFilename, updateStatus, updateStatusWithError, sleep } from '../lib/output-target.js';
@@ -225,9 +226,9 @@ const generateTiffPlates = async (target: PrintControlTarget): Promise<void> => 
     const src = mode.getPlateSrc(workDir, plate);
     const dst = join(workDir, `temp_plate_${plate.name}.gray`);
     try {
-      await execAsync(`magick "${src}" -depth 8 gray:"${dst}"`);
+      await tiffToGrayRaw(src, dst);
       if (mode.deleteSrcAfterExtract) {
-        await execAsync(`rm -f "${src}"`);
+        await unlink(src).catch(() => {});
       }
     } catch {
       await execAsync(`touch "${dst}"`);
@@ -235,14 +236,7 @@ const generateTiffPlates = async (target: PrintControlTarget): Promise<void> => 
   }
 
   logger.log('Step 3: Halftoning (screening)', { uid: target.uid });
-  const { stdout: dimStdout } = await execAsync(`magick identify -format "%w %h" "${join(workDir, 'temp_plate.tif')}"`);
-  const [widthStr, heightStr] = dimStdout.trim().split(' ');
-  const width = parseInt(widthStr ?? '0', 10);
-  const height = parseInt(heightStr ?? '0', 10);
-
-  if (width === 0 || height === 0) {
-    throw new Error('Failed to get image dimensions');
-  }
+  const { width, height } = await getTiffDimensions(join(workDir, 'temp_plate.tif'));
 
   const tempOutputPrefix = join(tempDir, `tiff_out_${target.uid}`);
 
