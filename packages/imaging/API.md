@@ -7,6 +7,7 @@
 - [모듈 구조](#모듈-구조)
 - [EPS 모듈](#eps-모듈)
 - [Image 모듈](#image-모듈)
+- [TIFF 모듈](#tiff-모듈)
 - [PDF 모듈](#pdf-모듈)
 - [의존성](#의존성)
 
@@ -19,15 +20,21 @@ src/
 ├── color/              # 색상 변환 (CMYK ↔ RGB) — 현재 빈 모듈
 ├── eps/                # EPS 클리핑 패스/마스크 추출, SVG path 데이터 추출
 │   ├── extract-clip-mask.ts
+│   ├── potrace-runner.ts
 │   └── svg-path-data.ts
 ├── image/              # 이미지 메타데이터 조회, 포맷 변환, 마스크 PNG 렌더링
 │   ├── image-meta.ts
+│   ├── image-meta-extended.ts
 │   ├── image-to-pdf.ts
-│   └── masked-png.ts
+│   ├── masked-png.ts
+│   └── thumbnail.ts
 ├── lib/                # 내부 유틸리티 (isFileValid, quietUnlink — 비공개)
-└── pdf/                # SVG→PDF operator 변환, 테두리 그리기
-    ├── svg-to-pdf-ops.ts
-    └── draw-border.ts
+├── pdf/                # SVG→PDF operator 변환, 테두리 그리기
+│   ├── svg-to-pdf-ops.ts
+│   └── draw-border.ts
+└── tiff/               # TIFF-specific 작업 (gray raw 추출, 치수 조회)
+    ├── tiff-to-gray-raw.ts
+    └── get-tiff-dimensions.ts
 ```
 
 모든 함수는 `@paper-gen/imaging` 패키지에서 직접 import할 수 있다.
@@ -94,6 +101,31 @@ type ImageMeta = {
 };
 ```
 
+### `getImageMetaExtended(inputPath: string): Promise<ImageMetaExtended>`
+
+`getImageMeta`에 colorspace 분류를 추가한 확장 버전이다. `magick identify -format "%w|%h|%x|%y|%[colorspace]"`를 사용해 pipe-delimited 출력을 파싱한다. 조회 실패 시 `{ width: 0, height: 0, dpi: 72, colorType: 'RGB' }`를 반환한다.
+
+**@param** `inputPath` — 이미지 파일 절대 경로
+**@returns** `{ width, height, dpi, colorType }`
+
+```ts
+type ColorType = "CMYK" | "GRAY" | "RGB";
+
+type ImageMetaExtended = ImageMeta & {
+  colorType: ColorType;
+};
+```
+
+### `generateThumbnail(inputPath: string, outputPath: string, maxDimension?: number): Promise<string>`
+
+ImageMagick `-resize '{max}x{max}>'`로 축소 썸네일을 생성한다. `>` 접미사는 축소만 하고 확대는 하지 않는다. 출력은 입력의 aspect ratio를 유지한다.
+
+**@param** `inputPath` — 원본 이미지 파일 절대 경로
+**@param** `outputPath` — 출력 썸네일 파일 절대 경로
+**@param** `maxDimension` — 최대 너비/높이 (픽셀, 기본값: `512`)
+**@returns** `outputPath` (성공 시)
+**@throws** `{Error}` ImageMagick 명령 실패 시
+
 ### `convertImageToPdf(inputPath: string, outputPath: string, originalDpi: number): Promise<void>`
 
 이미지 파일(EPS/PDF/TIFF/JPG 등)을 단일 페이지 PDF로 변환한다.
@@ -122,6 +154,26 @@ type ImageMeta = {
 **@param** `outputPath` — 출력 PNG 파일 절대 경로 (명시적으로 지정해야 함)
 **@returns** `outputPath` (성공 시)
 **@throws** `{Error}` PNG 생성 실패 시
+
+---
+
+## TIFF 모듈
+
+### `tiffToGrayRaw(src: string, dst: string): Promise<void>`
+
+TIFF 파일에서 8-bit grayscale raw pixel data를 추출한다. ImageMagick으로 TIFF 헤더를 제거하고 raw 8-bit gray pixel data만 writes한다. 출력은 이미지 포맷 헤더가 없는 raw bytes로, Ghostscript halftone 처리에 적합하다.
+
+**@param** `src` — 원본 TIFF 파일 절대 경로
+**@param** `dst` — 출력 `.gray` raw data 파일 경로
+**@throws** `{Error}` ImageMagick 명령 실패 시
+
+### `getTiffDimensions(inputPath: string): Promise<{ width: number; height: number }>`
+
+TIFF 파일 첫 번째 프레임의 픽셀 치수를 반환한다. 내부적으로 `getImageMeta`에 위임한다. 치수가 0이면 에러를 throw한다 — TIFF plate 워크플로우에서는 silent failure보다 fast fail이 필요하다.
+
+**@param** `inputPath` — TIFF 파일 절대 경로
+**@returns** `{ width, height }` (픽셀)
+**@throws** `{Error}` width 또는 height가 0인 경우
 
 ---
 
