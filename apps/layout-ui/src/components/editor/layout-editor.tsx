@@ -572,6 +572,9 @@ export function LayoutEditor({
   const selectedLayoutsRef = React.useRef<readonly LayoutBoxElement[]>(selectedLayouts);
   const [deleteConfirmOpen, setDeleteConfirmOpen] = React.useState(false);
   const [snapEnabled, setSnapEnabled] = React.useState(true);
+  const [isSpacePressed, setIsSpacePressed] = React.useState(false);
+  const [isPanning, setIsPanning] = React.useState(false);
+  const panStartRef = React.useRef<{ x: number; y: number; scrollLeft: number; scrollTop: number } | null>(null);
 
   React.useEffect(() => {
     const manager = editManagerRef.current;
@@ -1524,6 +1527,66 @@ export function LayoutEditor({
   }, [closeAllContextMenus, redo, syncDocumentDataFromElement]);
 
   React.useEffect(() => {
+    const isTextInput = (el: Element | null): boolean => {
+      if (!(el instanceof HTMLElement)) return false;
+      if (el instanceof HTMLInputElement && el.type !== 'range' && el.type !== 'checkbox' && el.type !== 'button') return true;
+      if (el instanceof HTMLTextAreaElement) return true;
+      if (el instanceof HTMLSelectElement) return true;
+      if (el.isContentEditable) return true;
+      return false;
+    };
+    const onKeyDown = (e: KeyboardEvent): void => {
+      if (e.code !== 'Space') return;
+      if (isTextInput(document.activeElement)) return;
+      if (editManagerRef.current?.focusedParagraph) return;
+      e.preventDefault();
+      setIsSpacePressed(true);
+      if (editManagerRef.current) editManagerRef.current.spacePressed = true;
+    };
+    const onKeyUp = (e: KeyboardEvent): void => {
+      if (e.code !== 'Space') return;
+      setIsSpacePressed(false);
+      setIsPanning(false);
+      panStartRef.current = null;
+      if (editManagerRef.current) editManagerRef.current.spacePressed = false;
+    };
+    window.addEventListener('keydown', onKeyDown);
+    window.addEventListener('keyup', onKeyUp);
+    return () => {
+      window.removeEventListener('keydown', onKeyDown);
+      window.removeEventListener('keyup', onKeyUp);
+    };
+  }, []);
+
+  const handlePanMouseDown = React.useCallback((e: React.MouseEvent): void => {
+    if (!isSpacePressed) return;
+    if (e.button !== 0) return;
+    const container = previewScrollRef.current;
+    if (!container) return;
+    e.preventDefault();
+    setIsPanning(true);
+    panStartRef.current = {
+      x: e.clientX,
+      y: e.clientY,
+      scrollLeft: container.scrollLeft,
+      scrollTop: container.scrollTop,
+    };
+    const onMove = (ev: MouseEvent): void => {
+      if (!panStartRef.current) return;
+      container.scrollLeft = panStartRef.current.scrollLeft - (ev.clientX - panStartRef.current.x);
+      container.scrollTop = panStartRef.current.scrollTop - (ev.clientY - panStartRef.current.y);
+    };
+    const onUp = (): void => {
+      setIsPanning(false);
+      panStartRef.current = null;
+      window.removeEventListener('mousemove', onMove);
+      window.removeEventListener('mouseup', onUp);
+    };
+    window.addEventListener('mousemove', onMove);
+    window.addEventListener('mouseup', onUp);
+  }, [isSpacePressed]);
+
+  React.useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent): void => {
       if (e.key === 'Control' && !ctrlPressed) setCtrlPressed(true);
       if (e.key === 'Alt') {
@@ -1647,7 +1710,7 @@ export function LayoutEditor({
       className={cn('w-full h-full flex flex-col overflow-hidden rounded-lg border', className)}
     >
       {!resourcesReady && (
-        <div className="absolute inset-0 z-50 flex items-center justify-center bg-background">
+        <div className="absolute inset-0 z-[100001] flex items-center justify-center bg-background">
           <Loader2 className="size-8 animate-spin text-muted-foreground" />
         </div>
       )}
@@ -1695,7 +1758,12 @@ export function LayoutEditor({
           <EditorModeToolbar mode={toolbarMode} onModeChange={setToolbarMode} />
         )}
         <div ref={previewRef} className="relative flex-1 min-w-0 min-h-0 bg-muted/90">
-          <div ref={previewScrollRef} className="h-full overflow-auto p-4">
+          <div
+            ref={previewScrollRef}
+            className="h-full overflow-auto p-4"
+            style={{ cursor: isPanning ? 'grabbing' : isSpacePressed ? 'grab' : undefined, userSelect: isSpacePressed ? 'none' : undefined }}
+            onMouseDown={handlePanMouseDown}
+          >
             <div style={{
               boxShadow: '0 0 1px #000000, 4px 4px 24px #00000040',
               width: `${width * previewScale}mm`,
