@@ -572,6 +572,9 @@ export function LayoutEditor({
   const selectedLayoutsRef = React.useRef<readonly LayoutBoxElement[]>(selectedLayouts);
   const [deleteConfirmOpen, setDeleteConfirmOpen] = React.useState(false);
   const [snapEnabled, setSnapEnabled] = React.useState(true);
+  const [persistentDrawMode, setPersistentDrawMode] = React.useState(false);
+  const persistentDrawModeRef = React.useRef(persistentDrawMode);
+  React.useEffect(() => { persistentDrawModeRef.current = persistentDrawMode; }, [persistentDrawMode]);
   const [isPanning, setIsPanning] = React.useState(false);
   const panStartRef = React.useRef<{ x: number; y: number; scrollLeft: number; scrollTop: number } | null>(null);
 
@@ -911,21 +914,17 @@ export function LayoutEditor({
       const element = event.element as LayoutBoxElement | undefined;
       if (!element) return;
 
-      if (element.contentType === 'paragraph') {
-        setToolbarMode('text-edit');
-        // 컨텍스트 메뉴를 열기때문에 해당 기능을 주석처리
-        //const paragraph = resolveParagraphFromLayout(element);
-        //if (paragraph) manager.focusParagraph(paragraph);
-      } else {
-        setToolbarMode('layout-edit');
+      if (!persistentDrawModeRef.current) {
+        if (element.contentType === 'paragraph') {
+          setToolbarMode('text-edit');
+        } else {
+          setToolbarMode('layout-edit');
+        }
       }
-      // insert 이벤트 디스패치 중(_dispatching=true)에는 selectLayout → layoutSelectionChange가
-      // 무시되므로, 디스패치가 끝난 뒤 실행되도록 마이크로태스크로 지연시킨다.
       queueMicrotask(() => {
         manager.selectLayout(element);
       });
 
-      // 삽입 후 자동으로 역할 선택 컨텍스트 메뉴를 연다 (role이 layout/template일 때만).
       insertContextMenu.openForInsertedElement(element);
     };
     const handleInsertCancel = (): void => {
@@ -1760,6 +1759,8 @@ export function LayoutEditor({
           onRedo={handleRedo}
           snapEnabled={snapEnabled}
           onSnapEnabledChange={setSnapEnabled}
+          persistentDrawMode={persistentDrawMode}
+          onPersistentDrawModeChange={setPersistentDrawMode}
         />
       )}
 

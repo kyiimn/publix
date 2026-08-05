@@ -4,7 +4,7 @@ import { Button } from '@/components/ui/button';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Separator } from '@/components/ui/separator';
-import { Settings2, PanelRightIcon, PanelRightCloseIcon, Trash2, ChevronsUp, ChevronUp, ChevronDown, ChevronsDown, Undo2, Redo2, Magnet } from 'lucide-react';
+import { Settings2, PanelRightIcon, PanelRightCloseIcon, Trash2, ChevronsUp, ChevronUp, ChevronDown, ChevronsDown, Undo2, Redo2, Magnet, PenTool } from 'lucide-react';
 import type { BoxPosition, BoxBorderStyle } from 'layout-element/react';
 import { TextStylePopover } from '@/components/editor/text-style-popover';
 import { ColumnSettingPopover } from '@/components/editor/column-setting-popover';
@@ -106,6 +106,10 @@ type EditorToolbarProps = {
   snapEnabled: boolean;
   /** 그리드 스냅 토글 콜백. */
   onSnapEnabledChange: (enabled: boolean) => void;
+  /** 연속 그리기 모드 활성 여부. */
+  persistentDrawMode: boolean;
+  /** 연속 그리기 모드 토글 콜백. */
+  onPersistentDrawModeChange: (enabled: boolean) => void;
 };
 
 /**
@@ -177,6 +181,8 @@ export function EditorToolbar({
   onRedo,
   snapEnabled,
   onSnapEnabledChange,
+  persistentDrawMode,
+  onPersistentDrawModeChange,
 }: EditorToolbarProps): React.ReactElement {
   return (
     <div className="flex items-center gap-2 border-b bg-card px-3 py-1.5">
@@ -355,6 +361,25 @@ export function EditorToolbar({
           />
         </Tabs>
         <TooltipContent>스냅 (켜기: 그리드 흡착 / 끄기: 자유 이동)</TooltipContent>
+      </Tooltip>
+      <Tooltip>
+        <TooltipTrigger
+          render={(props) => (
+            <Button
+              {...props}
+              type="button"
+              variant="ghost"
+              size="icon"
+              onClick={() => onPersistentDrawModeChange(!persistentDrawMode)}
+              className={cn('size-7', persistentDrawMode && 'bg-primary/15 text-primary')}
+              aria-label="연속 그리기"
+              aria-pressed={persistentDrawMode}
+            >
+              <PenTool className="size-3.5" />
+            </Button>
+          )}
+        />
+        <TooltipContent>연속 그리기 (켜짐: 도구 유지 / 꺼짐: 그린 후 자동 전환)</TooltipContent>
       </Tooltip>
       <Separator orientation="vertical" />
       <Tooltip>
