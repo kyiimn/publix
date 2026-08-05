@@ -1526,6 +1526,15 @@ export function LayoutEditor({
   React.useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent): void => {
       if (e.key === 'Control' && !ctrlPressed) setCtrlPressed(true);
+      if (e.key === 'Alt') {
+        const active = document.activeElement;
+        const inInput =
+          active instanceof HTMLInputElement ||
+          active instanceof HTMLTextAreaElement ||
+          active instanceof HTMLSelectElement ||
+          (active instanceof HTMLElement && active.isContentEditable);
+        if (!inInput) e.preventDefault();
+      }
       // undo: Ctrl+Z (Mac: Cmd+Z)
       // redo: Ctrl+Shift+Z (Mac: Cmd+Shift+Z) 또는 Ctrl+Y
       if ((e.ctrlKey || e.metaKey) && (e.key === 'z' || e.key === 'Z' || e.key === 'y')) {
