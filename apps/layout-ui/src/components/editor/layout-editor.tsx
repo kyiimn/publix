@@ -1597,6 +1597,7 @@ export function LayoutEditor({
             } else if (key === 'v') {
               e.preventDefault();
               handlePaste();
+            }
           }
         }
       }
@@ -1621,6 +1622,28 @@ export function LayoutEditor({
           setZoomMode('custom');
         }
       }
+      if (e.key === 'Escape') {
+        const manager = editManagerRef.current;
+        if (manager) {
+          if (manager.focusedParagraph && manager.selection) {
+            return;
+          }
+          if (manager.textEditMode) {
+            e.preventDefault();
+            setToolbarMode('select');
+            return;
+          }
+          if (manager.layoutEditMode) {
+            e.preventDefault();
+            setToolbarMode('select');
+            return;
+          }
+          if (manager.insertMode) {
+            e.preventDefault();
+            setToolbarMode('select');
+            return;
+          }
+        }
       }
       // 도구 단축키: V/M/T/B/Shift+B/P/I — 텍스트 편집/입력 필드에서는 무시
       if (!e.ctrlKey && !e.metaKey && !e.altKey) {
