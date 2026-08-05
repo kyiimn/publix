@@ -1487,6 +1487,18 @@ export function LayoutEditor({
             e.preventDefault();
             setToolbarMode(next);
           }
+
+          const arrowMap: Record<string, { dx: number; dy: number }> = {
+            ArrowUp: { dx: 0, dy: -1 },
+            ArrowDown: { dx: 0, dy: 1 },
+            ArrowLeft: { dx: -1, dy: 0 },
+            ArrowRight: { dx: 1, dy: 0 },
+          };
+          const dir = arrowMap[e.key];
+          if (dir && manager && selectedLayoutsRef.current.length > 0) {
+            e.preventDefault();
+            manager.nudgeSelectedLayouts(dir.dx, dir.dy, 1, 10, e.shiftKey);
+          }
         }
       }
       if ((e.key === 'Delete' || e.key === 'Backspace') && !deleteConfirmOpen) {
