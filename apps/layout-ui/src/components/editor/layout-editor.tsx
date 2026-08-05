@@ -1390,46 +1390,58 @@ export function LayoutEditor({
   const handleZIndexOrderChange = React.useCallback(
     (order: ZIndexOrder): void => {
       if (selectedLayouts.length < 1) return;
-      const children = Array.isArray(documentData.children) ? documentData.children : [];
-      if (children.length === 0) return;
-
-      // ⚠️ RULES.md#z-index — lock 및 예약 영역(zIndex >= 90000) 제외. 이 필터를 제거하지 마세요.
-      const siblingZIndices = children
-        .filter((c) => !c.lock && (c.zIndex ?? 0) < Z_INDEX_MAX_LAYOUT)
-        .map((c) => c.zIndex ?? 0)
-        .filter((z, i, arr) => arr.indexOf(z) === i)
-        .sort((a, b) => a - b);
 
       for (const box of selectedLayouts) {
+        const parent = box.parentElement;
+        if (!parent) continue;
+
+        const siblings = Array.from(parent.children).filter(
+          (c): c is LayoutBoxElement =>
+            c instanceof LayoutBoxElement && c !== box && !c.lock && (c.zIndex ?? 0) < Z_INDEX_MAX_LAYOUT,
+        );
         const currentZ = box.zIndex;
-        let newZ: number;
+
+        const higher = siblings
+          .map((s) => s.zIndex)
+          .filter((z) => z > currentZ)
+          .sort((a, b) => a - b);
+        const lower = siblings
+          .map((s) => s.zIndex)
+          .filter((z) => z < currentZ)
+          .sort((a, b) => b - a);
+
+        let newZ = currentZ;
 
         switch (order) {
           case 'bring-to-front': {
-            const maxZ = siblingZIndices.length > 0 ? siblingZIndices[siblingZIndices.length - 1]! : 0;
+            const maxZ = higher.length > 0 ? higher[higher.length - 1]! : currentZ;
             newZ = currentZ >= maxZ ? currentZ : maxZ + 1;
             break;
           }
           case 'bring-forward': {
-            const higherSiblings = siblingZIndices.filter((z) => z > currentZ);
-            if (higherSiblings.length === 0) {
-              newZ = currentZ;
-            } else {
-              newZ = higherSiblings[0]! + 1;
+            if (higher.length > 0) {
+              const targetZ = higher[0]!;
+              const targetBox = siblings.find((s) => s.zIndex === targetZ);
+              if (targetBox) {
+                targetBox.zIndex = currentZ;
+              }
+              newZ = targetZ;
             }
             break;
           }
           case 'send-backward': {
-            const lowerSiblings = siblingZIndices.filter((z) => z < currentZ);
-            if (lowerSiblings.length === 0) {
-              newZ = currentZ;
-            } else {
-              newZ = lowerSiblings[lowerSiblings.length - 1]! - 1;
+            if (lower.length > 0) {
+              const targetZ = lower[0]!;
+              const targetBox = siblings.find((s) => s.zIndex === targetZ);
+              if (targetBox) {
+                targetBox.zIndex = currentZ;
+              }
+              newZ = targetZ;
             }
             break;
           }
           case 'send-to-back': {
-            const minZ = siblingZIndices.length > 0 ? siblingZIndices[0]! : 0;
+            const minZ = lower.length > 0 ? lower[lower.length - 1]! : currentZ;
             newZ = currentZ <= minZ ? currentZ : minZ - 1;
             break;
           }
@@ -1441,7 +1453,7 @@ export function LayoutEditor({
       syncDocumentDataFromElement();
       recomputeSelectionBoxStyle(selectedLayouts);
     },
-    [selectedLayouts, documentData.children, syncDocumentDataFromElement, recomputeSelectionBoxStyle],
+    [selectedLayouts, syncDocumentDataFromElement, recomputeSelectionBoxStyle],
   );
 
   const handlePopoverImageStyleChange = React.useCallback(
@@ -1600,6 +1612,25 @@ export function LayoutEditor({
           }
         }
       }
+      if ((e.ctrlKey || e.metaKey) && (e.key === '[' || e.key === ']')) {
+        const manager = editManagerRef.current;
+        if (manager && !manager.focusedParagraph && selectedLayoutsRef.current.length > 0) {
+          const active = document.activeElement;
+          const inInput =
+            active instanceof HTMLInputElement ||
+            active instanceof HTMLTextAreaElement ||
+            active instanceof HTMLSelectElement ||
+            (active instanceof HTMLElement && active.isContentEditable);
+          if (!inInput) {
+            e.preventDefault();
+            if (e.key === ']') {
+              handleZIndexOrderChange(e.shiftKey ? 'bring-to-front' : 'bring-forward');
+            } else {
+              handleZIndexOrderChange(e.shiftKey ? 'send-to-back' : 'send-backward');
+            }
+          }
+        }
+      }
       if (e.ctrlKey || e.metaKey) {
         const key = e.key;
         if (key === '=') {
@@ -1707,7 +1738,7 @@ export function LayoutEditor({
       window.removeEventListener('keyup', handleKeyUp);
       window.removeEventListener('blur', handleBlur);
     };
-  }, [ctrlPressed, canUndo, canRedo, handleUndo, handleRedo, deleteConfirmOpen, handleCopy, handleCut, handlePaste]);
+  }, [ctrlPressed, canUndo, canRedo, handleUndo, handleRedo, deleteConfirmOpen, handleCopy, handleCut, handlePaste, handleZIndexOrderChange]);
 
   return (
     <EditManagerProvider editManager={editManagerForProvider}>
