@@ -93,7 +93,7 @@ export function PlaceGunPanel({ className }: PlaceGunPanelProps): React.ReactEle
   return (
     <div
       className={cn(
-        'absolute right-6 bottom-20 z-30 w-64 rounded-lg border bg-card shadow-lg',
+        'absolute right-6 bottom-20 z-[100000] w-64 rounded-lg border bg-card shadow-lg',
         className,
       )}
     >

@@ -144,7 +144,7 @@ function EditorSubmenu({ label, items, disabled, onClose }: EditorSubmenuProps):
           ref={submenuRef}
           role="menu"
           className={cn(
-            'fixed z-50 min-w-36 origin-top-left overflow-x-hidden overflow-y-auto',
+            'fixed z-[100000] min-w-36 origin-top-left overflow-x-hidden overflow-y-auto',
             'rounded-lg bg-popover p-1 text-popover-foreground shadow-md',
             'ring-1 ring-foreground/10 outline-none',
             'animate-in fade-in-0 zoom-in-95 duration-100',

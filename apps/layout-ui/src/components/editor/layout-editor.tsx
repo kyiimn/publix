@@ -18,6 +18,7 @@ import type { LayoutImageElement } from 'layout-element';
 import type { DocumentData, InheritStyle } from 'layout-element/react';
 import type { BoxData, BoxRole, BoxBorderStyle, BoxPosition, ParagraphData, TextData, ImageData } from 'layout-element/react';
 import type { InsertMode, EditManagerEvent, LayoutEditModeInput, EditModeState } from 'layout-element/react';
+import type { PlaceGunItem } from 'layout-element/react';
 import type { TextStyle, ParagraphStyle, ImageObjectFit } from 'layout-element/react';
 import { ColorRegistry, FontLoader, Z_INDEX_MAX_LAYOUT } from 'layout-element';
 import { createLogger } from '@paper-gen/core';
@@ -709,6 +710,83 @@ export function LayoutEditor({
     pushSnapshot();
     setDeleteConfirmOpen(false);
   }, [syncDocumentDataFromElement, pushSnapshot]);
+
+  const clipboardRef = React.useRef<BoxData[]>([]);
+
+  /**
+   * 선택된 박스 데이터를 클립보드에 복사한다.
+   *
+   * @example
+   * handleCopy(); // 3개 박스 선택 → clipboardRef에 BoxData 3개 저장
+   * @returns {void}
+   */
+  const handleCopy = React.useCallback((): void => {
+    if (!editManagerRef.current) return;
+    if (editManagerRef.current.focusedParagraph) return;
+    const targets = editManagerRef.current.getTopLevelDragTargets();
+    if (targets.length === 0) return;
+    clipboardRef.current = targets.map((box) => box.data);
+  }, []);
+
+  /**
+   * 선택된 박스를 잘라내기한다 (복사 후 삭제).
+   *
+   * @example
+   * handleCut(); // 3개 박스 선택 → clipboardRef에 저장 후 DOM에서 제거
+   * @returns {void}
+   */
+  const handleCut = React.useCallback((): void => {
+    if (!editManagerRef.current) return;
+    if (editManagerRef.current.focusedParagraph) return;
+    const targets = editManagerRef.current.getTopLevelDragTargets();
+    if (targets.length === 0) return;
+    clipboardRef.current = targets.map((box) => box.data);
+    for (const target of targets) {
+      target.remove();
+    }
+    editManagerRef.current.clearLayoutSelection(false);
+    syncDocumentDataFromElement();
+    pushSnapshot();
+  }, [syncDocumentDataFromElement, pushSnapshot]);
+
+  /**
+   * 클립보드의 박스 데이터를 Place Gun에 장전한다.
+   * 사용자가 문서 위에서 클릭하면 해당 위치에 박스가 배치된다.
+   * 각 박스는 id 제거·left/top=0 정규화 후 ElementPatternContent로 장전된다.
+   *
+   * @example
+   * handlePaste(); // clipboardRef의 BoxData들 → Place Gun 장전
+   * @returns {void}
+   */
+  const handlePaste = React.useCallback((): void => {
+    const manager = editManagerRef.current;
+    if (!manager) return;
+    if (manager.focusedParagraph) return;
+    const clipboard = clipboardRef.current;
+    if (clipboard.length === 0) return;
+
+    const items: PlaceGunItem[] = clipboard.map((data) => {
+      const normalized: BoxData = {
+        ...data,
+        id: undefined,
+        left: 0,
+        top: 0,
+      };
+      return {
+        contentType: 'element',
+        subType: 'element',
+        title: '복사된 박스',
+        sourceId: 'clipboard',
+        content: {
+          uid: genUUID(),
+          boxData: normalized,
+          position: data.position ?? 'static',
+        },
+      };
+    });
+
+    manager.loadPlaceGun(items);
+  }, []);
 
   React.useEffect(() => {
     selectedLayoutsRef.current = selectedLayouts;
@@ -1461,6 +1539,30 @@ export function LayoutEditor({
           handleRedo();
         }
       }
+      if ((e.ctrlKey || e.metaKey) && !e.shiftKey) {
+        const manager = editManagerRef.current;
+        if (manager && !manager.focusedParagraph) {
+          const active = document.activeElement;
+          const inInput =
+            active instanceof HTMLInputElement ||
+            active instanceof HTMLTextAreaElement ||
+            active instanceof HTMLSelectElement ||
+            (active instanceof HTMLElement && active.isContentEditable);
+          if (!inInput) {
+            const key = e.key.toLowerCase();
+            if (key === 'c') {
+              e.preventDefault();
+              handleCopy();
+            } else if (key === 'x') {
+              e.preventDefault();
+              handleCut();
+            } else if (key === 'v') {
+              e.preventDefault();
+              handlePaste();
+            }
+          }
+        }
+      }
       // 도구 단축키: V/M/T/B/Shift+B/P/I — 텍스트 편집/입력 필드에서는 무시
       if (!e.ctrlKey && !e.metaKey && !e.altKey) {
         const manager = editManagerRef.current;
@@ -1524,7 +1626,7 @@ export function LayoutEditor({
       window.removeEventListener('keyup', handleKeyUp);
       window.removeEventListener('blur', handleBlur);
     };
-  }, [ctrlPressed, canUndo, canRedo, handleUndo, handleRedo, deleteConfirmOpen]);
+  }, [ctrlPressed, canUndo, canRedo, handleUndo, handleRedo, deleteConfirmOpen, handleCopy, handleCut, handlePaste]);
 
   return (
     <EditManagerProvider editManager={editManagerForProvider}>
