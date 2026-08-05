@@ -172,3 +172,4 @@ Revisit ESLint integration once `typescript-eslint` ships TS7 support.
 | `DATABASE_URL` | Prisma/PostgreSQL 연결 문자열 | — |
 | `STORAGE_BASE_DIR` | 스토리지 루트 경로 | `../../../../storage` (상대 경로) |
 | `PAPER_GEN_TEMP_DIR` | 임시 작업 디렉터리 | 시스템 임시 디렉터리 |
+| `POTRACE_BACKEND` | Potrace 실행 백엔드 (`wasm` 또는 `cli`) | `wasm` |
