@@ -1631,9 +1631,30 @@ export function LayoutEditor({
             } else if (key === 'v') {
               e.preventDefault();
               handlePaste();
-            }
           }
         }
+      }
+      if (e.ctrlKey || e.metaKey) {
+        const key = e.key;
+        if (key === '=') {
+          e.preventDefault();
+          const next = Math.min(ZOOM_SLIDER_MAX, displayZoomPercentRef.current + ZOOM_WHEEL_STEP);
+          setCustomZoom(next);
+          setZoomMode('custom');
+        } else if (key === '-') {
+          e.preventDefault();
+          const next = Math.max(ZOOM_SLIDER_MIN, displayZoomPercentRef.current - ZOOM_WHEEL_STEP);
+          setCustomZoom(next);
+          setZoomMode('custom');
+        } else if (key === '0') {
+          e.preventDefault();
+          setZoomMode('auto');
+        } else if (key === '1') {
+          e.preventDefault();
+          setCustomZoom(100);
+          setZoomMode('custom');
+        }
+      }
       }
       // 도구 단축키: V/M/T/B/Shift+B/P/I — 텍스트 편집/입력 필드에서는 무시
       if (!e.ctrlKey && !e.metaKey && !e.altKey) {
