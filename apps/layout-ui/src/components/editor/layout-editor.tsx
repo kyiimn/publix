@@ -572,7 +572,6 @@ export function LayoutEditor({
   const selectedLayoutsRef = React.useRef<readonly LayoutBoxElement[]>(selectedLayouts);
   const [deleteConfirmOpen, setDeleteConfirmOpen] = React.useState(false);
   const [snapEnabled, setSnapEnabled] = React.useState(true);
-  const [isSpacePressed, setIsSpacePressed] = React.useState(false);
   const [isPanning, setIsPanning] = React.useState(false);
   const panStartRef = React.useRef<{ x: number; y: number; scrollLeft: number; scrollTop: number } | null>(null);
 
@@ -1526,41 +1525,8 @@ export function LayoutEditor({
     syncDocumentDataFromElement();
   }, [closeAllContextMenus, redo, syncDocumentDataFromElement]);
 
-  React.useEffect(() => {
-    const isTextInput = (el: Element | null): boolean => {
-      if (!(el instanceof HTMLElement)) return false;
-      if (el instanceof HTMLInputElement && el.type !== 'range' && el.type !== 'checkbox' && el.type !== 'button') return true;
-      if (el instanceof HTMLTextAreaElement) return true;
-      if (el instanceof HTMLSelectElement) return true;
-      if (el.isContentEditable) return true;
-      return false;
-    };
-    const onKeyDown = (e: KeyboardEvent): void => {
-      if (e.code !== 'Space') return;
-      if (isTextInput(document.activeElement)) return;
-      if (editManagerRef.current?.focusedParagraph) return;
-      e.preventDefault();
-      setIsSpacePressed(true);
-      if (editManagerRef.current) editManagerRef.current.spacePressed = true;
-    };
-    const onKeyUp = (e: KeyboardEvent): void => {
-      if (e.code !== 'Space') return;
-      setIsSpacePressed(false);
-      setIsPanning(false);
-      panStartRef.current = null;
-      if (editManagerRef.current) editManagerRef.current.spacePressed = false;
-    };
-    window.addEventListener('keydown', onKeyDown);
-    window.addEventListener('keyup', onKeyUp);
-    return () => {
-      window.removeEventListener('keydown', onKeyDown);
-      window.removeEventListener('keyup', onKeyUp);
-    };
-  }, []);
-
   const handlePanMouseDown = React.useCallback((e: React.MouseEvent): void => {
-    if (!isSpacePressed) return;
-    if (e.button !== 0) return;
+    if (e.button !== 1) return;
     const container = previewScrollRef.current;
     if (!container) return;
     e.preventDefault();
@@ -1584,7 +1550,7 @@ export function LayoutEditor({
     };
     window.addEventListener('mousemove', onMove);
     window.addEventListener('mouseup', onUp);
-  }, [isSpacePressed]);
+  }, []);
 
   React.useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent): void => {
@@ -1782,7 +1748,7 @@ export function LayoutEditor({
           <div
             ref={previewScrollRef}
             className="h-full overflow-auto p-4"
-            style={{ cursor: isPanning ? 'grabbing' : isSpacePressed ? 'grab' : undefined, userSelect: isSpacePressed ? 'none' : undefined }}
+            style={{ cursor: isPanning ? 'grabbing' : undefined, userSelect: isPanning ? 'none' : undefined }}
             onMouseDown={handlePanMouseDown}
           >
             <div style={{
