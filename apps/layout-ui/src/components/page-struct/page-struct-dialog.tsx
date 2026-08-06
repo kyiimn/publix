@@ -48,6 +48,7 @@ import {
   FormatAlignLeft,
   FormatAlignRight,
   FormatBold,
+  FormatIndentIncrease,
   FormatItalic,
   FormatLineSpacing,
   FormatSize,
@@ -279,6 +280,7 @@ export function PageStructDialog({
   const [tsColor, setTsColor] = React.useState(DEFAULT_TEXT_STYLE_SETTING.color);
   const [tsLetterSpacing, setTsLetterSpacing] = React.useState<number>(DEFAULT_TEXT_STYLE_SETTING.letterSpacing * 100);
   const [tsWidthRatio, setTsWidthRatio] = React.useState<number>(DEFAULT_TEXT_STYLE_SETTING.widthRatio * 100);
+  const [tsIndent, setTsIndent] = React.useState<number>(DEFAULT_TEXT_STYLE_SETTING.indent * 100);
   const [tsSpaceRatio, setTsSpaceRatio] = React.useState<number>(DEFAULT_TEXT_STYLE_SETTING.spaceRatio * 100);
 
   const [psLineGap, setPsLineGap] = React.useState<number>(DEFAULT_PARAGRAPH_STYLE_SETTING.lineGap * 100);
@@ -360,6 +362,7 @@ export function PageStructDialog({
           setTsColor(freshTextStyle.color);
           setTsLetterSpacing(freshTextStyle.letterSpacing * 100);
           setTsWidthRatio(freshTextStyle.widthRatio * 100);
+          setTsIndent(freshTextStyle.indent * 100);
           setTsSpaceRatio(freshTextStyle.spaceRatio * 100);
           setPsLineGap(freshParagraphStyle.lineGap * 100);
           setPsTextAlign(freshParagraphStyle.textAlign);
@@ -407,6 +410,7 @@ export function PageStructDialog({
       setTsColor(freshTextStyle.color);
       setTsLetterSpacing(freshTextStyle.letterSpacing * 100);
       setTsWidthRatio(freshTextStyle.widthRatio * 100);
+      setTsIndent(freshTextStyle.indent * 100);
       setTsSpaceRatio(freshTextStyle.spaceRatio * 100);
       setPsLineGap(freshParagraphStyle.lineGap * 100);
       setPsTextAlign(freshParagraphStyle.textAlign);
@@ -445,6 +449,7 @@ export function PageStructDialog({
         fontStyle: tsFontStyle as 'normal' | 'italic',
         letterSpacing: tsLetterSpacing / 100,
         widthRatio: tsWidthRatio / 100,
+        indent: tsIndent / 100,
         spaceRatio: tsSpaceRatio / 100,
         color: tsColor,
       };
@@ -469,7 +474,7 @@ export function PageStructDialog({
         setSubmitting(false);
       }
     },
-    [form, tsFontFamily, tsFontSize, tsFontWeight, tsFontStyle, tsColor, tsLetterSpacing, tsWidthRatio, tsSpaceRatio, psLineGap, psTextAlign, psVerticalAlign, isEdit, pageStruct, onSaved, onOpenChange, onSubmit],
+    [form, tsFontFamily, tsFontSize, tsFontWeight, tsFontStyle, tsColor, tsLetterSpacing, tsWidthRatio, tsIndent, tsSpaceRatio, psLineGap, psTextAlign, psVerticalAlign, isEdit, pageStruct, onSaved, onOpenChange, onSubmit],
   );
 
   const handleDelete = React.useCallback(async () => {
@@ -515,6 +520,7 @@ export function PageStructDialog({
       fontStyle: tsFontStyle as 'normal' | 'italic',
       letterSpacing: tsLetterSpacing / 100,
       widthRatio: tsWidthRatio / 100,
+      indent: tsIndent / 100,
       spaceRatio: tsSpaceRatio / 100,
       ...(tsColor !== '' && { color: tsColor }),
     };
@@ -548,7 +554,7 @@ export function PageStructDialog({
         },
       }],
     };
-  }, [form.width, form.height, form.paddingTop, form.paddingBottom, form.paddingLeft, form.paddingRight, columnWidths, columnCount, form.gap, tsFontFamily, tsFontSize, tsFontWeight, tsFontStyle, tsColor, tsLetterSpacing, tsWidthRatio, tsSpaceRatio, psLineGap, psTextAlign, psVerticalAlign]);
+  }, [form.width, form.height, form.paddingTop, form.paddingBottom, form.paddingLeft, form.paddingRight, columnWidths, columnCount, form.gap, tsFontFamily, tsFontSize, tsFontWeight, tsFontStyle, tsColor, tsLetterSpacing, tsWidthRatio, tsIndent, tsSpaceRatio, psLineGap, psTextAlign, psVerticalAlign]);
 
   const handleColumnCountChange = React.useCallback(
     (newCount: number) => {
@@ -1064,6 +1070,20 @@ export function PageStructDialog({
                   </div>
 
                   <div className="border-t" />
+
+                  <div className="flex items-center gap-2">
+                    <FormatIndentIncrease fontSize="small" className="shrink-0 text-muted-foreground" />
+                    <UnitInput
+                      value={tsIndent}
+                      onChange={(e) => { const v = parseNumericInput(e); if (!Number.isNaN(v)) setTsIndent(Math.max(0, Math.min(100, v))); }}
+                      unit="%"
+                      step={1}
+                      min={0}
+                      max={100}
+                      showStepButtons
+                      className="flex-1"
+                    />
+                  </div>
 
                   <div className="flex items-center gap-2">
                     <SpaceBar fontSize="small" className="shrink-0 text-muted-foreground" />

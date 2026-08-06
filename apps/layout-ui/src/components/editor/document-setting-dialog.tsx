@@ -5,6 +5,7 @@ import {
   FormatAlignLeft,
   FormatAlignRight,
   FormatBold,
+  FormatIndentIncrease,
   FormatItalic,
   FormatLineSpacing,
   FormatSize,
@@ -166,6 +167,7 @@ export function DocumentSettingDialog({
   const [color, setColor] = React.useState(textStyleProp.color);
   const [letterSpacing, setLetterSpacing] = React.useState<number>(textStyleProp.letterSpacing * 100);
   const [widthRatio, setWidthRatio] = React.useState<number>(textStyleProp.widthRatio * 100);
+  const [indent, setIndent] = React.useState<number>(textStyleProp.indent * 100);
   const [spaceRatio, setSpaceRatio] = React.useState<number>(textStyleProp.spaceRatio * 100);
   const [lineGap, setLineGap] = React.useState<number>(paragraphStyleProp.lineGap * 100);
   const [textAlign, setTextAlign] = React.useState<TextAlign>(paragraphStyleProp.textAlign);
@@ -187,6 +189,7 @@ export function DocumentSettingDialog({
     setColor(textStyleProp.color);
     setLetterSpacing(textStyleProp.letterSpacing * 100);
     setWidthRatio(textStyleProp.widthRatio * 100);
+    setIndent(textStyleProp.indent * 100);
     setSpaceRatio(textStyleProp.spaceRatio * 100);
     setLineGap(paragraphStyleProp.lineGap * 100);
     setTextAlign(paragraphStyleProp.textAlign);
@@ -310,6 +313,7 @@ export function DocumentSettingDialog({
       fontStyle: fontStyle as 'normal' | 'italic',
       letterSpacing: letterSpacing / 100,
       widthRatio: widthRatio / 100,
+      indent: indent / 100,
       spaceRatio: spaceRatio / 100,
       ...(color !== '' && { color }),
     };
@@ -343,7 +347,7 @@ export function DocumentSettingDialog({
         },
       }],
     };
-  }, [fontFamily, fontWeight, fontSize, fontStyle, color, letterSpacing, widthRatio, spaceRatio, lineGap, textAlign, verticalAlign]);
+  }, [fontFamily, fontWeight, fontSize, fontStyle, color, letterSpacing, widthRatio, indent, spaceRatio, lineGap, textAlign, verticalAlign]);
 
   const handleConfirm = React.useCallback(() => {
     const activeWidths = columnWidths.slice(0, columnCount);
@@ -355,6 +359,7 @@ export function DocumentSettingDialog({
       fontStyle: fontStyle as 'normal' | 'italic',
       letterSpacing: letterSpacing / 100,
       widthRatio: widthRatio / 100,
+      indent: indent / 100,
       spaceRatio: spaceRatio / 100,
       color,
     };
@@ -365,7 +370,7 @@ export function DocumentSettingDialog({
     };
     onConfirm(columnResult, textResult, paragraphResult);
     onOpenChange(false);
-  }, [columnCount, columnWidths, gap, fontFamily, fontSize, fontWeight, fontStyle, color, letterSpacing, widthRatio, spaceRatio, lineGap, textAlign, verticalAlign, onConfirm, onOpenChange]);
+  }, [columnCount, columnWidths, gap, fontFamily, fontSize, fontWeight, fontStyle, color, letterSpacing, widthRatio, indent, spaceRatio, lineGap, textAlign, verticalAlign, onConfirm, onOpenChange]);
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -520,7 +525,7 @@ export function DocumentSettingDialog({
           </TabsContent>
 
           <TabsContent value="text" className="m-0">
-            <div className="grid grid-cols-[5fr_4fr] gap-6 py-2">
+            <div className="grid grid-cols-[3fr_4fr] gap-6 py-2">
               <div className="flex flex-col gap-3">
                 <div className="flex items-center gap-2">
                   <Title fontSize="small" className="shrink-0 text-muted-foreground" />
@@ -685,6 +690,20 @@ export function DocumentSettingDialog({
                 </div>
 
                 <div className="border-t" />
+
+                <div className="flex items-center gap-2">
+                  <FormatIndentIncrease fontSize="small" className="shrink-0 text-muted-foreground" />
+                  <UnitInput
+                    value={indent}
+                    onChange={(e) => setIndent(Math.max(0, Math.min(100, Number(e.target.value))))}
+                    unit="%"
+                    step={1}
+                    min={0}
+                    max={100}
+                    showStepButtons
+                    className="flex-1"
+                  />
+                </div>
 
                 <div className="flex items-center gap-2">
                   <SpaceBar fontSize="small" className="shrink-0 text-muted-foreground" />

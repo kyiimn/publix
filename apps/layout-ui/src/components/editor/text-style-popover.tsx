@@ -21,6 +21,7 @@ import {
   FormatAlignLeft,
   FormatAlignRight,
   FormatBold,
+  FormatIndentIncrease,
   FormatItalic,
   FormatLineSpacing,
   FormatSize,
@@ -174,6 +175,7 @@ type TextTypingState = {
   letterSpacing: number | null;
   widthRatio: number | null;
   spaceRatio: number | null;
+  indent: number | null;
 };
 
 type ParagraphTypingState = {
@@ -185,6 +187,7 @@ const extractTextTypingState = (prop: PartialTextStyle | undefined): TextTypingS
   letterSpacing: prop?.letterSpacing != null ? prop.letterSpacing * 100 : null,
   widthRatio: prop?.widthRatio != null ? prop.widthRatio * 100 : null,
   spaceRatio: prop?.spaceRatio != null ? prop.spaceRatio * 100 : null,
+  indent: prop?.indent != null ? prop.indent * 100 : null,
 });
 
 const extractParagraphTypingState = (prop: PartialParagraphStyle | undefined): ParagraphTypingState => ({
@@ -268,7 +271,7 @@ export function TextStylePopover({
   }, [open]);
 
   const isTextTypingField = (field: keyof TextStyle): field is keyof TextTypingState =>
-    field === 'fontSize' || field === 'letterSpacing' || field === 'widthRatio' || field === 'spaceRatio';
+    field === 'fontSize' || field === 'letterSpacing' || field === 'widthRatio' || field === 'spaceRatio' || field === 'indent';
 
   const isParagraphTypingField = (field: keyof ParagraphStyle): field is keyof ParagraphTypingState =>
     field === 'lineGap';
@@ -548,12 +551,29 @@ export function TextStylePopover({
           {/* Separator */}
           <div className="border-t" />
 
-          {/* spaceRatio */}
-          <div className="flex items-center gap-2">
-            <SpaceBar fontSize="small" className="shrink-0 text-muted-foreground" />
+          {/* indent | spaceRatio */}
+          <div className="grid grid-cols-2 gap-4">
+            <div className="flex items-center gap-2">
+              <FormatIndentIncrease fontSize="small" className="shrink-0 text-muted-foreground" />
               <UnitInput
                 disabled={textStyleDisabled}
-                  value={textTypingState.spaceRatio}
+                value={textTypingState.indent}
+                onChange={nullableUnitChange((v) => {
+                  setTextTypingState((prev) => setTextTypingField(prev, 'indent', v !== null ? Math.max(0, Math.min(100, v)) : null));
+                  handleTextStyleChange('indent', v !== null ? Math.max(0, Math.min(100, v)) / 100 : null);
+                })}
+                unit="%"
+                step={1}
+                min={0}
+                max={100}
+                className="flex-1"
+              />
+            </div>
+            <div className="flex items-center gap-2">
+              <SpaceBar fontSize="small" className="shrink-0 text-muted-foreground" />
+              <UnitInput
+                disabled={textStyleDisabled}
+                value={textTypingState.spaceRatio}
                 onChange={nullableUnitChange((v) => {
                   setTextTypingState((prev) => setTextTypingField(prev, 'spaceRatio', v !== null ? Math.max(5, Math.min(100, v)) : null));
                   handleTextStyleChange('spaceRatio', v !== null ? Math.max(5, Math.min(100, v)) / 100 : null);
@@ -564,6 +584,7 @@ export function TextStylePopover({
                 max={100}
                 className="flex-1"
               />
+            </div>
           </div>
         </div>
       </PopoverContent>
