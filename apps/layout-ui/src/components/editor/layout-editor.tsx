@@ -462,7 +462,7 @@ export function LayoutEditor({
       insertContextMenu.openForInsertedElement(element);
     };
     const handleInsertCancel = (): void => {
-      setToolbarMode('select');
+      // 취소 동작에서는 insert 모드를 유지한다 (handleInsert와 달리 모드 전환하지 않음).
     };
     manager.addEventListener('insert', handleInsert);
     manager.addEventListener('insertCancel', handleInsertCancel);
