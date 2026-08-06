@@ -3,6 +3,7 @@ import { cn } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { Separator } from '@/components/ui/separator';
+import { ShortcutHelpDialog } from '@/components/editor/shortcut-help-dialog';
 import {
   MousePointer2,
   PencilRuler,
@@ -102,6 +103,8 @@ export function EditorModeToolbar({
           </Tooltip>
         </React.Fragment>
       ))}
+      <div className="flex-1" />
+      <ShortcutHelpDialog />
     </div>
   );
 }

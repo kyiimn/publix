@@ -1,0 +1,117 @@
+/**
+ * 단축키 도움말 데이터 — `docs/editor-manual.md` 16절 기반.
+ *
+ * 각 단축키의 `keys`는 키와 구분자 토큰의 배열로, `Kbd` 컴포넌트로 렌더링한다.
+ * - 실제 키 (예: `'Ctrl'`, `'Z'`) → <Kbd> keycap
+ * - `'+'` → 동시 조합 구분자 (회색 +)
+ * - `'/'` → 대체 키 구분자 (회색 /)
+ *
+ * 예: `['Ctrl', '+', 'Z']` → <Kbd>Ctrl</Kbd> + <Kbd>Z</Kbd>
+ *     `['Delete', '/', 'Backspace']` → <Kbd>Delete</Kbd> / <Kbd>Backspace</Kbd>
+ */
+
+/** 단축키 항목 — 키/구분자 배열과 동작 설명. */
+export interface ShortcutEntry {
+  /**
+   * 키와 구분자 토큰 배열.
+   * `'+'`는 동시 조합, `'/'`는 대체 키를 나타낸다.
+   * 그 외 문자열은 개별 키 keycap으로 렌더링된다.
+   */
+  readonly keys: readonly string[];
+  /** 동작 설명. */
+  readonly action: string;
+}
+
+/** 단축키 카테고리 — 제목과 항목 목록. */
+export interface ShortcutCategory {
+  /** 카테고리 제목 (예: "전역"). */
+  readonly title: string;
+  /** 단축키 항목 목록. */
+  readonly entries: readonly ShortcutEntry[];
+}
+
+/** 카테고리별 단축키 목록 — 도움말 Dialog 렌더링 순서. */
+export const SHORTCUT_CATEGORIES: readonly ShortcutCategory[] = [
+  {
+    title: '전역',
+    entries: [
+      { keys: ['Esc'], action: '현재 동작 취소. 드래그/리사이즈/삽입 중이면 동작만 취소, 그 외는 모드 → 선택' },
+      { keys: ['Ctrl', '+', '(누르고 있기)'], action: '모드별 보조키 (레이아웃 편집: reparent, 그리기: 절대 배치)' },
+      { keys: ['Ctrl', '+', 'Z'], action: '실행 취소' },
+      { keys: ['Ctrl', '+', 'Shift', '+', 'Z'], action: '다시 실행' },
+      { keys: ['Ctrl', '+', 'Y'], action: '다시 실행' },
+      { keys: ['Ctrl', '+', '마우스 휠'], action: '줌 인/아웃' },
+      { keys: ['Ctrl', '+', '='], action: '줌 인' },
+      { keys: ['Ctrl', '+', '-'], action: '줌 아웃' },
+      { keys: ['Ctrl', '+', '0'], action: '화면 맞춤' },
+      { keys: ['Ctrl', '+', '1'], action: '100% 배율' },
+      { keys: ['중간 마우스 드래그'], action: '캔버스 팬이동' },
+      { keys: ['Delete', '/', 'Backspace'], action: '요소 삭제 대화상자 (레이아웃 요소 선택)' },
+    ],
+  },
+  {
+    title: '도구 전환',
+    entries: [
+      { keys: ['V'], action: '선택 모드' },
+      { keys: ['M'], action: '레이아웃 편집 모드' },
+      { keys: ['T'], action: '텍스트 편집 모드' },
+      { keys: ['B'], action: '박스 영역 그리기' },
+      { keys: ['Shift', '+', 'B'], action: '제목 영역 그리기' },
+      { keys: ['P'], action: '본문 영역 그리기' },
+      { keys: ['I'], action: '이미지 영역 그리기' },
+    ],
+  },
+  {
+    title: '텍스트 편집',
+    entries: [
+      { keys: ['←', '/', '→'], action: '커서 좌우 이동' },
+      { keys: ['↑', '/', '↓'], action: '커서 위아래 이동' },
+      { keys: ['Home', '/', 'End'], action: '줄 시작/끝' },
+      { keys: ['Shift', '+', '방향키'], action: '선택 확장' },
+      { keys: ['Ctrl', '+', '←', '/', '→'], action: '단어 단위 이동' },
+      { keys: ['Shift', '+', 'Ctrl', '+', '←', '/', '→'], action: '단어 단위 선택' },
+      { keys: ['Ctrl', '+', 'A'], action: '단락 전체 선택' },
+      { keys: ['Ctrl', '+', 'C'], action: '텍스트 복사' },
+      { keys: ['Ctrl', '+', 'X'], action: '텍스트 잘라내기' },
+      { keys: ['Ctrl', '+', 'V'], action: '텍스트 붙여넣기 (서식 제거)' },
+      { keys: ['Enter'], action: '줄바꿈' },
+      { keys: ['Esc'], action: '선택 해제 → 텍스트 편집 종료' },
+    ],
+  },
+  {
+    title: '레이아웃 편집',
+    entries: [
+      { keys: ['빈 영역 드래그'], action: '영역 선택' },
+      { keys: ['Ctrl', '+', '클릭'], action: '다중 선택 토글' },
+      { keys: ['Shift', '+', '드래그'], action: '축 고정 (수평/수직)' },
+      { keys: ['Alt', '+', '드래그'], action: '박스 복제' },
+      { keys: ['Ctrl', '+', 'C'], action: '박스 복사' },
+      { keys: ['Ctrl', '+', 'X'], action: '박스 잘라내기' },
+      { keys: ['Ctrl', '+', 'V'], action: '박스 붙여넣기 (Place Gun → 클릭 배치)' },
+      { keys: ['←', '/', '↑', '/', '→', '/', '↓'], action: '1단/1라인(정적), 1mm(절대) 이동' },
+      { keys: ['Shift', '+', '방향키'], action: '10mm 이동(절대)' },
+      { keys: ['Ctrl', '+', ']'], action: '앞으로' },
+      { keys: ['Ctrl', '+', '['], action: '뒤로' },
+      { keys: ['Ctrl', '+', 'Shift', '+', ']'], action: '맨 앞으로' },
+      { keys: ['Ctrl', '+', 'Shift', '+', '['], action: '맨 뒤로' },
+      { keys: ['(이동 중)', '+', 'Esc'], action: '취소 후 원래 위치로 복원' },
+      { keys: ['Esc'], action: '선택 모드로 복귀' },
+    ],
+  },
+  {
+    title: '크기변경',
+    entries: [
+      { keys: ['코너 핸들 드래그'], action: '대각선 동시 크기변경' },
+      { keys: ['Shift', '+', '코너'], action: '비례 제한 (절대, 비율 유지)' },
+      { keys: ['(크기변경 중)', '+', 'Esc'], action: '취소 후 원래 크기로 복원' },
+    ],
+  },
+  {
+    title: '삽입(그리기)',
+    entries: [
+      { keys: ['Ctrl', '+', '(모드 활성화 시)'], action: '절대 배치' },
+      { keys: ['Esc'], action: '선택 모드로 복귀' },
+      { keys: ['(드래그 중)', '+', 'Esc'], action: '삽입 취소 (모드 유지)' },
+    ],
+  },
+] as const;
