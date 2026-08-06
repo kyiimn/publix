@@ -7,7 +7,7 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
-import { Kbd } from '@/components/ui/kbd';
+import { Kbd, KbdGroup } from '@/components/ui/kbd';
 import { Button } from '@/components/ui/button';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { HelpCircle, Search } from 'lucide-react';
@@ -159,13 +159,13 @@ function ShortcutColumn({
 /** 단축키 항목 행 — keycap 그룹 + 동작 설명. */
 function ShortcutRow({ entry }: { entry: ShortcutEntry }): React.ReactElement {
   return (
-    <div className="flex items-start justify-between gap-4 rounded px-1.5 py-1 hover:bg-muted/50">
-      <div className="flex shrink-0 flex-wrap items-center gap-1">
+    <div className="flex items-start justify-between gap-3 rounded px-1.5 py-1 hover:bg-muted/50">
+      <KbdGroup className="shrink-0 flex-wrap">
         {entry.keys.map((token, i) => (
           <KeyToken key={i} token={token} />
         ))}
-      </div>
-      <span className="min-w-0 flex-1 text-right text-sm leading-5 text-muted-foreground">
+      </KbdGroup>
+      <span className="min-w-0 flex-1 text-right text-xs leading-5 text-muted-foreground">
         {entry.action}
       </span>
     </div>
