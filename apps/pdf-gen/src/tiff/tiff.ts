@@ -17,21 +17,74 @@ const TIFF_LPI = 100;
 const ICC_PROFILE_CMYK = 'WAN-IFRAnewspaper26v5.icc';
 const ICC_PROFILE_GRAY = 'WAN-IFRAnewspaper26v5_gr.icc';
 
+/**
+ * 스크리닝 모드.
+ *
+ * - **fixed**: 고정 각도 + 단일 주파수(`TIFF_LPI`). 전통적 AM 스크리닝.
+ *   Ghostscript가 무리수 탄젠트 각도(15°/75°)를 가장 가까운 유리 분수로 반올림하여
+ *   최대 3.4° 오차 발생, 로제트 패턴 불안정 → 모아레 가시성 증가.
+ * - **rational-tangent**: 유리 탄젠트 정확 각도 + 판별 최적화 주파수.
+ *   atan(h/w)로 디지털 격자에서 반올림 없이 정확히 구현 가능한 각도 사용.
+ *   Yellow 주파수 +8% 오프셋으로 Yellow 모아레 억제.
+ *   ISO 12647-3 신문 스크리닝 권장 방식.
+ *
+ * 기본값은 `rational-tangent`. 고정 각도로 되돌리려면 `SCREENING_MODE = 'fixed'`로 변경.
+ */
+type ScreeningMode = 'fixed' | 'rational-tangent';
+const SCREENING_MODE: ScreeningMode = 'rational-tangent';
+
+/**
+ * Captrap 트래핑 오프셋 (픽셀 단위, 1200 DPI 기준).
+ *
+ * 웹 오프셋 신문용 100 LPI 표준 트랩 폭 0.15mm를 목표로,
+ * 1200 DPI에서 0.15mm ≈ 7.1px. Captrap의 TrapX/TrapY는 트랩 폭의 절반에 해당하므로
+ * 4px 지정 시 실제 트랩 폭 ≈ 0.17mm (약간 보수적).
+ *
+ * 신문 용지의 26% 도트 게인이 작은 갭을 자체 보완하므로 과도한 트랩은 불필요.
+ * BlackText/KPreserve/Overprint로 K 판 경계는 이미 보호되어 있어 C/M/Y 경계 보완용.
+ */
+const TRAP_X_PIXELS = 4;
+const TRAP_Y_PIXELS = 4;
+
+/**
+ * CMYK 잉크 처리 순서 (어두운 색 → 밝은 색).
+ *
+ * Captrap은 이 순서대로 각 채널을 처리하며, 밝은 색이 어두운 색 방향으로 퍼지도록
+ * 트랩을 생성한다. 인덱스: 0=C, 1=M, 2=Y, 3=K.
+ * `[3 1 0 2]` = K → M → C → Y 순서 (K가 가장 어둡고 Y가 가장 밝음).
+ */
+const CMYK_TRAP_ORDER = '[3 1 0 2]';
+
 const DOT_SHAPE = '{ abs exch abs 2 copy add 1 gt { 1 sub dup mul exch 1 sub dup mul add 1 sub } { dup mul exch dup mul add 1 exch sub } ifelse }';
 
-type Plate = { name: string; short: string; angle: number };
+type Plate = {
+  name: string;
+  short: string;
+  /** fixed 모드에서 사용할 고정 각도 (도 단위). */
+  angle: number;
+  /** rational-tangent 모드에서 사용할 정확 각도 (도 단위). atan(h/w)로 계산. */
+  rtAngle: number;
+  /** rational-tangent 모드에서 사용할 주파수 (LPI). 셀 크기 = DPI / 주파수. */
+  rtFrequency: number;
+};
 
 const CMYK_PLATES: Plate[] = [
-  { name: 'Cyan', short: 'C', angle: 15 },
-  { name: 'Magenta', short: 'M', angle: 75 },
-  { name: 'Yellow', short: 'Y', angle: 0 },
-  { name: 'Black', short: 'K', angle: 45 },
+  // fixed 모드: C=75, M=45, Y=0, K=15 (Euclidean dot)
+  // rational-tangent 모드: 1200 DPI 기준
+  //   C: atan(11/3)=74.74°, 셀 11×3, 주파수=1200/sqrt(121+9)=105.2 LPI
+  //   M: 45° 정확 (atan 1/1), 8×8 셀, 주파수=1200/(8√2)=106.07 LPI
+  //   Y: 0° 정확, 주파수 +8% 오프셋=108 LPI (Yellow 모아레 억제)
+  //   K: atan(3/11)=15.26°, 셀 11×3, 주파수=105.2 LPI
+  { name: 'Cyan', short: 'C', angle: 75, rtAngle: 74.74, rtFrequency: 105.2 },
+  { name: 'Magenta', short: 'M', angle: 45, rtAngle: 45.0, rtFrequency: 106.07 },
+  { name: 'Yellow', short: 'Y', angle: 0, rtAngle: 0.0, rtFrequency: 108.0 },
+  { name: 'Black', short: 'K', angle: 15, rtAngle: 15.26, rtFrequency: 105.2 },
 ];
 
 /* C: 75, M: 45, Y: 0, K: 15, Dot Shape: 'Euclidean' */
 
 const GRAY_PLATES: Plate[] = [
-  { name: 'Black', short: 'B', angle: 45 },
+  { name: 'Black', short: 'B', angle: 15, rtAngle: 15.26, rtFrequency: 105.2 },
 ];
 
 /**
@@ -54,6 +107,8 @@ type ColorMode = {
   inputCmykIccProfile: string;
   device: string;
   extraSepArgs: string[];
+  /** Captrap 잉크 처리 순서 (PostScript 배열 리터럴 문자열). undefined 시 트래핑 비활성. */
+  trapOrder: string | null;
   getPlateSrc: (workDir: string, plate: Plate) => string;
   deleteSrcAfterExtract: boolean;
 };
@@ -68,7 +123,10 @@ const CMYK_MODE: ColorMode = {
     '-dKPreserve=2',
     '-dOverprint=/enable',
     '-dOPM=1',
+    `-dTrapX=${TRAP_X_PIXELS}`,
+    `-dTrapY=${TRAP_Y_PIXELS}`,
   ],
+  trapOrder: CMYK_TRAP_ORDER,
   getPlateSrc: (workDir, plate) => join(workDir, `temp_plate(${plate.name}).tif`),
   deleteSrcAfterExtract: true,
 };
@@ -80,9 +138,11 @@ const GRAY_MODE: ColorMode = {
   device: 'tiffgray',
   // BlackText: 검은 글자를 ICC 변환하지 않고 순흑(255)으로 렌더 — GRAY에서도 필수.
   // KPreserve/Overprint/OPM: CMYK 4판 분리에만 의미 있으므로 제외.
+  // TrapX/TrapY/TrapOrder: 단일 판이므로 트래핑 대상 없음.
   extraSepArgs: [
     '-dBlackText=true',
   ],
+  trapOrder: null,
   getPlateSrc: (workDir) => join(workDir, 'temp_plate.tif'),
   deleteSrcAfterExtract: false,
 };
@@ -109,10 +169,11 @@ const selectColorMode = (colorType: PrintControlTarget['colorType']): ColorMode 
  * 단일 판에 대해 1-bit halftoned TIFF를 생성한다.
  *
  * `workDir` 내의 `temp_plate_{colorName}.gray` 원시 데이터를 읽어
- * 지정된 각도(angle)와 LPI로 망점화한 뒤 `tiffg4` 압축 TIFF로 출력한다.
+ * 지정된 각도(angle)와 LPI(frequency)로 망점화한 뒤 `tiffg4` 압축 TIFF로 출력한다.
  *
  * @param colorName    - 판 이름 (예: `Cyan`, `Black`)
  * @param angle        - 망점 각도 (도 단위)
+ * @param frequency    - 망점 주파수 (LPI). fixed 모드는 `TIFF_LPI`, rational-tangent 모드는 판별 최적화 값.
  * @param workDir      - 임시 작업 디렉토리
  * @param width        - 출력 픽셀 너비
  * @param height       - 출력 픽셀 높이
@@ -123,6 +184,7 @@ const selectColorMode = (colorType: PrintControlTarget['colorType']): ColorMode 
 const processPlate = async (
   colorName: string,
   angle: number,
+  frequency: number,
   workDir: string,
   width: number,
   height: number,
@@ -132,7 +194,7 @@ const processPlate = async (
   const outFile = `${outputPrefix}_${colorName}.tif`;
 
   const psCode = `
-    <</HalftoneType 1 /Frequency ${TIFF_LPI} /Angle ${angle} /SpotFunction ${DOT_SHAPE} >> sethalftone
+    <</HalftoneType 1 /Frequency ${frequency} /Angle ${angle} /SpotFunction ${DOT_SHAPE} >> sethalftone
 
     /ViewImage {
        /f exch (r) file def
@@ -216,6 +278,9 @@ const generateTiffPlates = async (target: PrintControlTarget): Promise<void> => 
     '-dUseCIEColor=true',
     ...mode.extraSepArgs,
     `-sOutputFile="${join(workDir, 'temp_plate.tif')}"`,
+    ...(mode.trapOrder !== null
+      ? ['-c', `"<< /TrapOrder ${mode.trapOrder} >> setpagedevice"`]
+      : []),
     '-f', `"${inputPdfPath}"`,
   ].join(' ');
 
@@ -235,13 +300,17 @@ const generateTiffPlates = async (target: PrintControlTarget): Promise<void> => 
     }
   }
 
-  logger.log('Step 3: Halftoning (screening)', { uid: target.uid });
+  logger.log('Step 3: Halftoning (screening)', { uid: target.uid, screeningMode: SCREENING_MODE });
   const { width, height } = await getTiffDimensions(join(workDir, 'temp_plate.tif'));
 
   const tempOutputPrefix = join(tempDir, `tiff_out_${target.uid}`);
 
   await Promise.all(
-    mode.plates.map((p) => processPlate(p.name, p.angle, workDir, width, height, tempOutputPrefix)),
+    mode.plates.map((p) => {
+      const angle = SCREENING_MODE === 'rational-tangent' ? p.rtAngle : p.angle;
+      const frequency = SCREENING_MODE === 'rational-tangent' ? p.rtFrequency : TIFF_LPI;
+      return processPlate(p.name, angle, frequency, workDir, width, height, tempOutputPrefix);
+    }),
   );
 
   await execAsync(`rm -rf "${workDir}"`);

@@ -132,9 +132,15 @@ gs \
   -dOverprint=/enable \
   -dOPM=1 \
   -dUseCIEColor=true \
+  -dTrapX=4 -dTrapY=4 \
   -sOutputFile="temp_plate.tif" \
+  -c "<< /TrapOrder [3 1 0 2] >> setpagedevice" \
   -f input.pdf
 ```
+
+> **참고**: `-dTrapX`/`-dTrapY`와 `-c` TrapOrder는 자동 트래핑(Captrap) 활성화 옵션입니다.
+> Ghostscript가 `ENABLE_TRAPPING` 설정으로 빌드된 경우에만 동작합니다.
+> 비활성화 빌드에서는 이 옵션들이 조용히 무시됩니다. 빌드 확인 방법은 4.5절 참조.
 
 ### 4.2 tiffsep 장치
 
@@ -211,10 +217,71 @@ CIE 기반 색상 공간을 사용합니다.
 `-dBATCH`: 처리 후 Ghostscript를 종료합니다.
 `-dNOSAFER`: 파일 시스템 접근 제한을 해제합니다. ICC 프로파일과 PDF 파일을 자유롭게 읽어야 하므로 필요합니다.
 
+#### `-dTrapX=4` / `-dTrapY=4` (Captrap 자동 트래핑)
+
+Ghostscript 내장 비트맵 트래핑 엔진(Captrap)의 최대 X/Y 오프셋을 픽셀 단위로 지정합니다.
+`tiffsep`, `tiffscaled32`, `psdcmyk` 장치에서 사용 가능하며, 렌더링된 비트맵의 각 픽셀 주변 `±TrapX` × `±TrapY` 영역을 검사하여 밝은 잉크가 어두운 잉크 방향으로 퍼지도록 트랩을 생성합니다.
+
+- **신문 100 LPI 표준 트랩 폭**: 0.15mm (웹 오프셋 신문용)
+- **1200 DPI 변환**: 0.15mm ≈ 7.1px. TrapX/TrapY는 트랩 폭의 절반이므로 4px 지정 시 실제 트랩 폭 ≈ 0.17mm (약간 보수적)
+- **검증 임계값 (고정)**: `shadow_here` = `min_v < 0.8 * v && min_v < v - 16`, `trap_here` = `v < 0.8 * max_v` (0~255 스케일, 소스 코드에 고정)
+
+**활성화 조건**: Ghostscript가 `ENABLE_TRAPPING` 매크로로 빌드되어야 합니다.
+배포판 기본 패키지는 트래핑 특허 리스크 회피를 위해 이 코드를 제외하고 빌드하는 경우가 많습니다.
+활성화 여부 확인 방법은 4.5절 참조.
+
+**한계**: 래스터(비트맵) 트래핑만 지원하며, 벡터 트랩·슬라이딩 트랩·색상쌍별 규칙·트랩 색 감소 기능은 없습니다.
+임계값이 소스 코드에 고정되어 있어 신문용지의 26% 도트 게인 등 환경 특성에 맞춘 튜닝이 불가능합니다.
+상용 RIP(Harlequin TrapPro, Kodak Prinergy PDF Trapper 등)의 하이브리드/벡터 트래핑 대비 기능이 제한적이지만, 없는 것보다 훨씬 효과적입니다.
+
+#### `-c "<< /TrapOrder [3 1 0 2] >> setpagedevice"` (잉크 처리 순서)
+
+Captrap이 각 CMYK 채널을 처리하는 순서를 지정합니다. 인덱스: `0=C, 1=M, 2=Y, 3=K`.
+`[3 1 0 2]` = K → M → C → Y 순서 (어두운 색 → 밝은 색).
+밝은 잉크가 어두운 잉크 방향으로 퍼지도록 트랩을 생성할 때, 어두운 잉크를 먼저 처리해 기준점으로 삼습니다.
+별색(Spot Color)이 있는 경우 배열 뒤에 밝은 순서대로 인덱스를 추가합니다.
+
 ### 4.4 Step 1에서 생성되는 데이터
 
 1페이지 입력 기준으로 5개의 TIFF 파일이 생성됩니다.
 이 중 4개의 분판 파일은 Step 2로 넘어가고, 합성 파일 `temp_plate.tif`는 Step 2에서 이미지 크기를 측정하는 용도로만 사용됩니다.
+
+### 4.5 Captrap 빌드 활성화 확인 방법
+
+Ghostscript 배포판 패키지는 트래핑 특허 리스크 회피를 위해 `ENABLE_TRAPPING` 없이 빌드하는 경우가 있습니다.
+활성화 여부는 다음 순서로 확인합니다.
+
+#### 4.5.1 심볼 검사 (가장 결정적)
+
+`libgs.so` 에 `claptrap` 심볼이 컴파일되어 있는지 확인합니다.
+
+```bash
+# 실제 코드는 /usr/bin/gs 가 아닌 libgs.so 에 있음
+strings /usr/lib/libgs.so.10 | grep -i -E "claptrap|trap_here|shadow_here"
+```
+
+`ClapTrap`, `liner_claptrap`, `ClapTrap linebuf` 등이 출력되면 트래핑 코드가 컴파일된 것입니다.
+
+#### 4.5.2 파라미터 검증 에러 유도
+
+음수 TrapX 를 전달하여 검증 로직이 살아 있는지 확인합니다.
+
+```bash
+gs -sDEVICE=tiffsep -dTrapX=-1 -dTrapY=-1 -o /tmp/test.tif -c "showpage"
+```
+
+- **활성화 빌드**: `Unrecoverable error: rangecheck in .putdeviceprops` 에러 발생
+  (`claptrap.c` 의 `Trapping range must be >= 0` 검증이 실행됨)
+- **비활성화 빌드**: 에러 없이 종료 (TrapX 파라미터가 알 수 없는 값으로 조용히 무시됨)
+
+#### 4.5.3 특허 리스크
+
+Artifex 공식 문서에 명시된 경고:
+
+> *"Trapping is a technology area encumbered by many patents. You bear full responsibility for choosing to build with ENABLE_TRAPPING."*
+
+1990년대 트래핑 특허(Xerox, Adobe, Scitex 등) 대부분 20년 만료 시점이 지났으나,
+한국 내 적용 가능성은 법무 검토 후 결정해야 합니다.
 
 ---
 
@@ -284,7 +351,7 @@ magick identify -format "%w %h" "temp_plate.tif"
 
 ### 6.2 실행 명령어
 
-Cyan 판을 예로 들면 다음과 같습니다.
+Cyan 판을 예로 들면 다음과 같습니다 (rational-tangent 모드, 74.74° / 105.2 LPI).
 
 ```bash
 gs \
@@ -293,7 +360,7 @@ gs \
   -dNOPAUSE -dBATCH -dNOSAFER \
   -r1200 \
   -g${WIDTH}x${HEIGHT} \
-  -c "<</HalftoneType 1 /Frequency 100 /Angle 15 /SpotFunction { ... } >> sethalftone
+  -c "<</HalftoneType 1 /Frequency 105.2 /Angle 74.74 /SpotFunction { ... } >> sethalftone
 
       /ViewImage {
          /f exch (r) file def
@@ -337,7 +404,7 @@ gs \
 ### 6.5 PostScript halftone 코드 전체
 
 ```postscript
-<</HalftoneType 1 /Frequency 100 /Angle 15 /SpotFunction
+<</HalftoneType 1 /Frequency 105.2 /Angle 74.74 /SpotFunction
   { abs exch abs 2 copy add 1 gt
     { 1 sub dup mul exch 1 sub dup mul add 1 sub }
     { dup mul exch dup mul add 1 exch sub }
@@ -375,13 +442,13 @@ gs \
 
 ### 6.6 PostScript 코드 줄별 설명
 
-#### `<< /HalftoneType 1 /Frequency 100 /Angle 15 /SpotFunction { ... } >> sethalftone`
+#### `<< /HalftoneType 1 /Frequency 105.2 /Angle 74.74 /SpotFunction { ... } >> sethalftone`
 
-현재 그래픽 상태에 halftone을 설정합니다.
+현재 그래픽 상태에 halftone을 설정합니다 (rational-tangent 모드, Cyan 판 기준).
 
 - `HalftoneType 1`: AM(Amplitude Modulated) 스크리닝 방식. 전통적인 망점 스크리닝입니다.
-- `Frequency 100`: 100 LPI(Line Per Inch). 망점 격자의 밀도입니다.
-- `Angle 15`: Cyan 판의 망점 각도를 15도로 설정합니다.
+- `Frequency 105.2`: 105.2 LPI(Line Per Inch). 1200 DPI에서 11×3 셀 사용 시 주파수. 판별로 최적화됩니다 (6.7.2절 참조).
+- `Angle 74.74`: Cyan 판의 망점 각도. atan(11/3) = 74.74°로 유리 탄젠트 정확 각도. fixed 모드에서는 75°를 사용하나 Ghostscript 반올림 오차가 발생합니다.
 - `SpotFunction { ... }`: 망점의 모양을 결정하는 함수입니다.
 
 #### SpotFunction 분해
@@ -484,17 +551,54 @@ raw 파일을 닫습니다.
 현재 페이지를 출력 장치(tiffg4)에 기록합니다.
 이 시점에 실제 1-bit TIFF 파일이 생성됩니다.
 
-### 6.7 표준 CMYK 스크리닝 각도
+### 6.7 CMYK 스크리닝 각도
 
-| 색상 | 각도 (Angle) | 설명 |
-|------|-------------|------|
-| Cyan | 15° | |
-| Magenta | 75° | |
-| Yellow | 0° | 노랑은 시각적으로 둔감하므로 모아레가 잘 보이지 않습니다. |
-| Black | 45° | 텍스트가 있는 먹판은 중간 각도로 모아레를 최소화합니다. |
+이 시스템은 두 가지 스크리닝 모드를 지원하며, `tiff.ts`의 `SCREENING_MODE` 상수로 전환합니다.
+기본값은 `rational-tangent` (모아레 억제 최적화).
 
-이 조합은 오프셋 인쇄에서 널리 사용되는 표준 각도입니다.
-디지털 출력에서는 0°와 90°가 동일하게 처리됩니다.
+#### 6.7.1 fixed 모드 (고정 각도 + 단일 주파수)
+
+전통적 AM 스크리닝. 모든 판에 동일 주파수 100 LPI 적용.
+
+| 색상 | 각도    | 주파수 | 설명                                              |
+| ---- | ------- | ------ | ------------------------------------------------- |
+| C    | 75°     | 100 LPI |                                                   |
+| M    | 45°     | 100 LPI |                                                   |
+| Y    | 0°      | 100 LPI | 노랑은 시각적으로 둔감하므로 모아레가 잘 보이지 않습니다. |
+| K    | 15°     | 100 LPI | 텍스트가 있는 먹판은 각도를 낮춰 모아레를 최소화합니다. |
+
+**한계**: 15°와 75°는 무리수 탄젠트(tan 15° = 2−√3)를 가지므로, Ghostscript가 가장 가까운 유리 분수로 반올림합니다 (예: 15° → 18.435° = atan 1/3). 최대 3.4° 오차가 발생하여 로제트 패턴이 불안정해지고 모아레 가시성이 증가합니다.
+
+#### 6.7.2 rational-tangent 모드 (유리 탄젠트 정확 각도 + 판별 최적화 주파수)
+
+`atan(h/w)`로 디지털 격자에서 반올림 없이 정확히 구현 가능한 각도 사용. 1200 DPI 기준.
+
+| 색상 | 각도              | 주파수       | 셀 크기 | 계조 수 | 비고                                  |
+| ---- | ----------------- | ------------ | ------- | ------- | ------------------------------------- |
+| C    | 74.74° (atan 11/3) | 105.2 LPI    | 11×3    | 130     |                                       |
+| M    | 45.0° (atan 1/1)   | 106.07 LPI   | 8×8     | 128     | 45°는 정확히 유리 탄젠트              |
+| Y    | 0.0°               | 108.0 LPI    | 12×1    | 145     | 주파수 +8% 오프셋 (Yellow 모아레 억제)  |
+| K    | 15.26° (atan 3/11) | 105.2 LPI    | 11×3    | 130     |                                       |
+
+**모아레 억제 원리**:
+1. **반올림 오차 제거**: 15° → 15.26° (오차 0.26°), 75° → 74.74° (오차 0.26°). fixed 모드의 최대 3.4° 오차 대비 13배 감소.
+2. **Yellow 주파수 오프셋**: Y를 108 LPI로 C/M/K(105.2)와 주파수 분산. Yellow 모아레의 가시 주파수를 가시 영역 밖으로 밀어냄.
+3. **로제트 안정화**: 모든 각도가 디지털 격자에서 정확히 구현되어 로제트 패턴이 안정적.
+
+ISO 12647-3 신문 스크리닝 권장 방식입니다.
+
+> **참고**: rational-tangent 모드는 Euclidean dot을 그대로 사용합니다. 타원형 도트(ISO 12647-3 권장, 50% 톤 점프 완화)는 향후 추가 예정.
+
+### 6.8 스크리닝 모드 전환
+
+`tiff.ts`의 상수 한 줄로 전환:
+
+```typescript
+const SCREENING_MODE: ScreeningMode = 'rational-tangent'; // 기본 (모아레 억제)
+const SCREENING_MODE: ScreeningMode = 'fixed';            // 고정 각도 (레거시 호환)
+```
+
+`processPlate`는 `SCREENING_MODE`에 따라 각 판의 `angle`/`rtAngle`과 `TIFF_LPI`/`rtFrequency` 중 선택하여 PostScript `/Angle`과 `/Frequency`에 주입합니다. Step 3 로그에 `screeningMode`가 기록됩니다.
 
 ---
 
@@ -778,9 +882,13 @@ gs \
   -dOverprint=/enable \
   -dOPM=1 \
   -dUseCIEColor=true \
+  -dTrapX=4 -dTrapY=4 \
   -sOutputFile="${WORK_DIR}/temp_plate.tif" \
+  -c "<< /TrapOrder [3 1 0 2] >> setpagedevice" \
   -f "$INPUT"
 ```
+
+> Captrap(`-dTrapX`/`-dTrapY`)은 `ENABLE_TRAPPING` 활성화 빌드에서만 동작합니다. 비활성화 빌드에서는 무시됩니다 (4.5절 참조).
 
 ### 12.2 Step 2: RAW 추출
 
@@ -797,7 +905,7 @@ for COLOR in Cyan Magenta Yellow Black; do
 done
 ```
 
-### 12.3 Step 3: 망점 처리 (Cyan 예시)
+### 12.3 Step 3: 망점 처리 (Cyan 예시, rational-tangent 모드)
 
 ```bash
 DIMENSIONS=$(magick identify -format "%w %h" "${WORK_DIR}/temp_plate.tif")
@@ -806,13 +914,15 @@ HEIGHT=$(echo $DIMENSIONS | cut -d' ' -f2)
 
 DOT_SHAPE='{ abs exch abs 2 copy add 1 gt { 1 sub dup mul exch 1 sub dup mul add 1 sub } { dup mul exch dup mul add 1 exch sub } ifelse }'
 
+# rational-tangent 모드: Cyan = 74.74° (atan 11/3), 105.2 LPI
+# fixed 모드로 전환하려면 /Frequency 100 /Angle 75 로 변경
 gs \
   -sDEVICE=tiffg4 \
   -sOutputFile="output_Cyan.tif" \
   -dNOPAUSE -dBATCH -dNOSAFER \
   -r1200 \
   -g${WIDTH}x${HEIGHT} \
-  -c "<</HalftoneType 1 /Frequency 100 /Angle 15 /SpotFunction ${DOT_SHAPE} >> sethalftone
+  -c "<</HalftoneType 1 /Frequency 105.2 /Angle 74.74 /SpotFunction ${DOT_SHAPE} >> sethalftone
 
       /ViewImage {
          /f exch (r) file def
@@ -857,7 +967,7 @@ gs \
 
 - **별색(Spot Color)**: `tiffsep`은 CMYK 외 별색을 별도 TIFF로 생성합니다. 현재 파이프라인은 C, M, Y, K만 처리하므로 별색 데이터는 출력물에서 누락될 수 있습니다.
 - **투명도**: 복잡한 투명도가 포함된 PDF는 Ghostscript에서 블랙 오버프린트 처리가 상용 RIP만큼 완벽하지 않을 수 있습니다.
-- **트래핑(Trapping)**: Ghostscript는 자동 트래핑 기능이 제한적입니다. 인접 색상 간 흰 틈(White gap)이 우려될 때는 PDF 생성 단계에서 트래핑을 미리 적용해야 합니다.
+- **트래핑(Trapping)**: Ghostscript Captrap으로 래스터 자동 트래핑을 적용하지만, 벡터 트래핑·슬라이딩 트랩·색상쌍별 규칙은 없습니다. 래스터 트래핑 임계값이 소스 코드에 고정되어 있어 신문용지 특성에 맞춘 튜닝이 불가능합니다. Captrap 결과가 부족할 경우 PDF 생성 단계(Acrobat Pro Trap Presets 등)에서 벡터 트래핑을 미리 적용해야 합니다.
 - **FTP 전송**: 현재는 LOCAL 저장만 구현되어 있습니다. FTP 타겟은 로그를 남기고 처리를 건너뜁니다.
 
 ---
@@ -900,7 +1010,7 @@ vips resize NNN.tif NNNN.tif 0.5
 ### 검증 포인트
 
 - **색상 정확도**: 합본 TIFF를 CMYK 지원 뷰어(Photoshop, GIMP with CMYK plugin)에서 열어 원본 PDF와 비교
-- **망점 패턴**: 확대 시 C/M/Y/K 각각의 스크린 각도(15°/75°/0°/45°)가 서로 다르게 교차하는지 확인
+- **망점 패턴**: 확대 시 C/M/Y/K 각각의 스크린 각도가 서로 다르게 교차하는지 확인. rational-tangent 모드(기본): C=74.74°, M=45°, Y=0°, K=15.26°. fixed 모드: C=75°, M=45°, Y=0°, K=15°
 - **텍스트 선명도**: 텍스트 영역이 반전 후 검은색으로 깔끔하게 나타나는지 확인
 - **오버프린트**: 검은색 텍스트가 다른 색상 위에서 완전히 검은색으로 유지되는지 확인
 
@@ -915,11 +1025,11 @@ vips resize NNN.tif NNNN.tif 0.5
 | 항목             | 상용 RIP (Harlequin HPS 등)                                       | 본 구현체 (Ghostscript PostScript Halftone)                     |
 | ---------------- | ------------------------------------------------------------------ | ---------------------------------------------------------------- |
 | 망점 형상 제어   | 독자 알고리즘(HPS, HDS 등)으로 중간 톤에서 도트 게인 최소화           | Euclidean dot (`abs exch abs 2 copy add ...`) PostScript SpotFunction |
-| 모아레 억제      | 해상도에 맞춰 수학적으로 완벽한 망점 생성 → 로제트 패턴 깨짐 원천 차단 | SpotFunction 수학식으로 유사하지만, 미세한 소수점 오차 시 모아레 발생 가능 |
-| 가변 망점        | 영역별로 다른 LPI/각도 적용 가능 (Frequency Modulated Screening)    | 전체 페이지 단일 LPI(100)/각도 고정                              |
+| 모아레 억제      | 해상도에 맞춰 수학적으로 완벽한 망점 생성 → 로제트 패턴 깨짐 원천 차단 | rational-tangent 모드로 반올림 오차 제거(0.26°) + Yellow 주파수 오프셋. AM 스크리닝 근본 한계로 로제트 잔존 |
+| 가변 망점        | 영역별로 다른 LPI/각도 적용 가능 (Frequency Modulated Screening)    | 판별 최적화 주파수(105.2~108 LPI) 지원. 영역별 가변은 불가. 각도는 rational-tangent 또는 fixed 선택 가능 |
 | 도트 게인 보정   | RIP 자체 보정 곡선(Dot Gain Curve) 내장                             | 별도 보정 없음 (ICC 프로파일의 Tone Reproduction Curve에 의존)     |
 
-**분석**: Euclidean dot은 중간 톤(50%)에서 원형에 가까운 도트를 형성하므로, 신문용지(갱지)의 높은 도트 게인 환경에서 둥근 도트가 잉크를 넓게 퍼지게 하여 50% 중간 톤에서 망점이 뭉치는(ink filling) 현상을 상대적으로 잘 억제한다. 이는 신문 인쇄에 적합한 선택이다. 다만 상용 RIP의 HPS(Harlequin Precision Screening)는 더 정교한 도트 형상 제어와 함께 미세한 스크린 각도 오차를 보정하여 모아레를 원천 차단한다.
+**분석**: Euclidean dot은 중간 톤(50%)에서 원형에 가까운 도트를 형성하므로, 신문용지(갱지)의 높은 도트 게인 환경에서 둥근 도트가 잉크를 넓게 퍼지게 하여 50% 중간 톤에서 망점이 뭉치는(ink filling) 현상을 상대적으로 잘 억제한다. 이는 신문 인쇄에 적합한 선택이다. rational-tangent 모드는 유리 탄젠트 정확 각도로 Ghostscript 반올림 오차를 0.26°까지 줄이고 Yellow 주파수 +8% 오프셋으로 모아레 가시성을 감소시키지만, AM 스크리닝의 근본 한계로 로제트 패턴 자체는 잔존한다. 상용 RIP의 HPS(Harlequin Precision Screening)는 더 정교한 도트 형상 제어와 함께 미세한 스크린 각도 오차를 보정하여 모아레를 원천 차단한다.
 
 ### 16.2 투명도 처리 (Transparency Flattening)
 
@@ -944,13 +1054,22 @@ vips resize NNN.tif NNNN.tif 0.5
 
 ### 16.4 트래핑 (Trapping)
 
-| 항목        | 상용 RIP                                           | 본 구현체                                |
-| ----------- | -------------------------------------------------- | ---------------------------------------- |
-| 자동 트래핑 | 자체 트래핑 엔진으로 인접 색상 간 겹침 자동 생성     | 자동 트래핑 기능 없음                     |
-| 핀 어긋남   | 트래핑으로 흰 틈(White Gap) 방지                     | 핀이 어긋나면 흰 틈 발생 가능            |
-| 대안        | —                                                  | PDF 생성 단계(편집 소프트웨어)에서 미리 트래핑 적용 필요 |
+| 항목        | 상용 RIP                                           | 본 구현체 (Ghostscript Captrap)                          |
+| ----------- | -------------------------------------------------- | -------------------------------------------------------- |
+| 자동 트래핑 | 자체 트래핑 엔진으로 인접 색상 간 겹침 자동 생성     | Captrap 비트맵 트래핑 (`-dTrapX=4 -dTrapY=4`, TrapOrder)   |
+| 트랩 방식   | 벡터 + 래스터 하이브리드                              | 래스터(비트맵)만                                          |
+| 트랩 폭     | 인쇄기별 0.05~0.1mm 튜닝 가능                          | 0.17mm 고정 (1200 DPI 기준 TrapX/Y=4px)                    |
+| 임계값      | 설정 가능 (Relative/Absolute Step, Common Density)    | 소스 코드 고정 (0.8× 비율, -16)                             |
+| 슬라이딩 트랩 | 지원                                                | 미지원                                                    |
+| 트랩 색 감소 | 0~100% 설정 가능                                      | 미지원                                                    |
+| 핀 어긋남   | 트래핑으로 흰 틈(White Gap) 방지                      | Captrap으로 C/M/Y 경계 흰 틈 보완 (K 판은 BlackText/Overprint로 보호) |
+| 빌드 조건   | —                                                  | `ENABLE_TRAPPING` 활성화 빌드 필요 (특허 리스크 검토 필수)    |
 
-**분석**: 신문 윤전기는 고속 인쇄(15,000~70,000부/시간)이므로 핀(Registration) 정밀도가 상대적으로 낮다. 상용 RIP은 자체 트래핑 엔진으로 인접 색상 간 0.05~0.1mm 정도의 겹침(Trap)을 자동 생성하여 흰 틈을 방지한다. 본 시스템은 Ghostscript에 자동 트래핑 기능이 없으므로, 편집 단계(레이아웃 UI)에서 트래핑이 적용되어야 한다. 현재 `layout-element`의 텍스트/이미지에는 트래핑이 적용되지 않으므로, 실운영 시 흰 틈 발생 가능성을 검토해야 한다.
+**분석**: 신문 윤전기는 고속 인쇄(15,000~70,000부/시간)이므로 핀(Registration) 정밀도가 상대적으로 낮다. 상용 RIP은 자체 트래핑 엔진으로 인접 색상 간 0.05~0.1mm 정도의 겹침(Trap)을 자동 생성하여 흰 틈을 방지한다. 본 시스템은 Ghostscript 내장 Captrap 엔진을 활성화하여 래스터 수준의 자동 트래핑을 적용한다. 신문 100 LPI 표준 트랩 폭 0.15mm를 목표로 1200 DPI에서 `TrapX=4 TrapY=4`(≈0.17mm)를 적용하며, TrapOrder `[3 1 0 2]`(K→M→C→Y)로 어두운 잉크 우선 처리한다.
+
+Captrap은 래스터 트래핑만 지원하므로 상용 RIP의 벡터 트래핑 대비 기능이 제한적이다. 하지만 K100 텍스트/객체는 `-dBlackText=true`/`-dKPreserve=2`/`-dOverprint=/enable`/`-dOPM=1`으로 이미 보호되어 있으므로, Captrap은 C/M/Y 경계 보완에 집중한다. 신문 용지의 26% 도트 게인이 작은 갭을 자체 보완하므로 과도한 트랩은 불필요하며, 0.17mm 트랩 폭은 ISO 12647-3:2013 신문 레지스터 허용오차 200µm 내에서 효과적이다.
+
+Captrap 활성화를 위해서는 Ghostscript가 `ENABLE_TRAPPING` 매크로로 빌드되어야 하며, 이는 1990년대 트래핑 특허 회피 목적의 기본 비활성화 정책과 충돌한다. 빌드 확인 방법은 4.5절 참조. Captrap 결과가 부족할 경우 Acrobat Pro Trap Presets(벡터 트래핑) 도입을 검토한다.
 
 ### 16.5 컬러 캘리브레이션 (Color Calibration)
 
@@ -986,14 +1105,16 @@ vips resize NNN.tif NNNN.tif 0.5
 5. **WAN-IFRA 표준 준수**: 신문 인쇄 국제 표준 ICC 프로파일 적용
 6. **텍스트 품질**: `-dTextAlphaBits=1`로 텍스트 안티에일리어싱을 끄고, `-dBlackText=true`로 순흑 텍스트를 보장하여 망점 처리 후에도 텍스트가 선명하게 유지
 7. **Euclidean dot**: 신문용지의 도트 게인 특성을 고려한 망점 형상 선택
+8. **자동 트래핑**: Ghostscript Captrap으로 래스터 자동 트래핑 적용 (TrapX/Y=4px, ≈0.17mm). K 판은 BlackText/Overprint로 보호, C/M/Y 경계는 Captrap으로 보완
+9. **모아레 억제**: rational-tangent 모드로 유리 탄젠트 정확 각도(반올림 오차 0.26° vs fixed 모드 3.4°)와 Yellow 주파수 +8% 오프셋으로 모아레 가시성 감소. ISO 12647-3 신문 스크리닝 권장 방식
 
 #### 본 시스템의 한계 (상용 RIP 대비)
 
-1. **자동 트래핑 부재**: 편집 단계에서 트래핑이 적용되지 않으면 핀 어긋남 시 흰 틈 발생
+1. **래스터 트래핑 한계**: Captrap은 비트맵 트래핑만 지원하며, 벡터 트랩·슬라이딩 트랩·색상쌍별 규칙·트랩 색 감소 기능이 없고 임계값이 소스 코드에 고정되어 튜닝 불가능. 상용 RIP의 하이브리드/벡터 트래핑 대비 기능 제한적. Captrap 결과 부족 시 Acrobat Pro Trap Presets 등 벡터 트래핑 도입 검토 필요
 2. **복잡한 투명도 처리**: 외부 광고 EPS 내 투명도 객체가 있는 경우, Ghostscript 래스터화 폴백으로 품질 저하 가능
 3. **단일 ICC 프로파일**: 인쇄기별 캘리브레이션이 불가능하며, 프로파일 교체 시 수동 작업 필요
 4. **도트 게인 보정 곡선**: RIP 자체 보정이 없어, 인쇄기 특성에 따른 미세 조정이 제한적
-5. **모아레 리스크**: Euclidean dot으로 모아레를 억제하지만, 미세한 해상도/각도 오차에서 간섭 무늬 발생 가능성이 상용 RIP보다 높음
+5. **모아레 리스크**: rational-tangent 모드로 유리 탄젠트 각도 반올림 오차를 제거하고 Yellow 주파수 오프셋으로 모아레를 억제하지만, AM 스크리닝의 근본 한계로 로제트 패턴 자체는 잔존. 상용 RIP의 FM/하이브리드 스크리닝 대비 모아레 발생 가능성이 높음
 6. **버전 의존성**: Ghostscript 버전 업그레이드 시 tiffsep 장치의 오버프린트 동작이 미세하게 변경될 수 있어 회귀 테스트 필요
 
 #### 권장 사항
@@ -1002,7 +1123,8 @@ vips resize NNN.tif NNNN.tif 0.5
 | ------------------------------- | ----------------------------------------- |
 | 자체 제작 지면(텍스트 중심)     | 본 시스템 적합 (비용 효율적, 텍스트 품질 양호) |
 | 외부 광고주 PDF 포함 지면        | 사전 검증(preflight) 후 처리, 복잡한 투명도가 있는 경우 상용 RIP 검토 |
-| 컬러 품질이 중요한 지면          | 상용 RIP의 도트 게인 보정 곡선 및 자동 트래핑 검토 |
+| 컬러 품질이 중요한 지면          | Captrap 트래핑 결과 검증 후, 부족 시 상용 RIP의 도트 게인 보정 곡선 및 벡터 트래핑 검토 |
+| 모아레가 가시적인 지면           | rational-tangent 모드(기본) 적용 후 검증. 잔존 시 타원형 도트 도입 또는 상용 RIP의 FM/하이브리드 스크리닝 검토 |
 | 대량 자동화 처리                 | 본 시스템 적합 (병렬 처리, 무료, 유연한 워크플로우) |
 | 인쇄기 교체/튜닝 후             | ICC 프로파일 교체 필요, 캘리브레이션 테스트 권장 |
 
