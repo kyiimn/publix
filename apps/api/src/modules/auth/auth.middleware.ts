@@ -17,12 +17,12 @@ const GRACE_CACHE_TTL_MS = 10_000;
  * cookie, with automatic refresh-token rotation when the access token is
  * missing or expired.
  *
- * Race-condition handling (single-instance):
+ * Race-condition handling (single + multi-instance):
  * When the access token expires, concurrent requests sharing the same
  * refresh_token cookie all try to rotate at once. The first caller's
- * `authService.refresh()` atomically consumes the token; without dedup every
- * later caller hits `TOKEN_EXPIRED` and the catch block clears both cookies —
- * logging the user out.
+ * `authService.refresh()` atomically consumes the token inside a Postgres
+ * advisory lock; without dedup every later caller hits `TOKEN_EXPIRED` and
+ * the catch block clears both cookies — logging the user out.
  *
  * Two mechanisms prevent this:
  * 1. **In-flight dedup** — `inFlightRefreshes` maps the old refresh token to
@@ -31,6 +31,11 @@ const GRACE_CACHE_TTL_MS = 10_000;
  *    to the resulting token pair for `GRACE_CACHE_TTL_MS`, covering requests
  *    that arrive after the Promise resolved but before the browser applied
  *    the new Set-Cookie headers.
+ *
+ * Multi-instance: `authService.refresh()` uses `pg_advisory_xact_lock` to
+ * serialize per-user refreshes across instances. If the token was already
+ * consumed by another instance, it reissues an access token from the
+ * user's current (already-rotated) refresh token.
  *
  * @param authService - The AuthService instance used to verify/issue tokens
  */

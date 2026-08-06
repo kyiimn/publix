@@ -1,6 +1,6 @@
 import * as bcrypt from "bcrypt";
 import { SignJWT, jwtVerify } from "jose";
-import { prisma } from "@paper-gen/db";
+import { prisma, Prisma } from "@paper-gen/db";
 import { HttpError } from "@/lib/http-error";
 import { AUTH_CODES } from "./auth-codes";
 import type { AuthUserEntity, TokenPair } from "./auth.types";
@@ -71,6 +71,13 @@ export class AuthService {
   /**
    * Exchange a valid refresh token for a new token pair (Refresh Token Rotation).
    * The old refresh token is invalidated and a new pair is issued.
+   *
+   * Multi-instance safety: the entire operation runs inside a Postgres
+   * transaction with `pg_advisory_xact_lock(hashtext(userUid))`, serializing
+   * concurrent refreshes for the same user across all API instances. If the
+   * token was already consumed by another instance, the fallback reissues an
+   * access token using the user's current (already-rotated) refresh token.
+   *
    * @param token - The refresh token string
    * @returns A new access and refresh token pair
    * @throws Error if the token is invalid, expired, or reuse is detected
@@ -87,41 +94,76 @@ export class AuthService {
       throw new HttpError(401, "Invalid token payload", AUTH_CODES.INVALID_TOKEN_PAYLOAD);
     }
 
-    // Atomically verify the refresh token is still valid and consume it.
-    // The expiry predicate inside `where` makes existence + freshness a
-    // single atomic check: count 0 covers already-used, revoked, OR expired
-    // tokens — all rejected to block reuse (Refresh Token Rotation).
-    const deleted = await prisma.userToken.deleteMany({
-      where: { refreshToken: token, expiresAt: { gt: new Date() } },
-    });
-    if (deleted.count === 0) {
-      throw new HttpError(401, "Invalid or expired refresh token", AUTH_CODES.TOKEN_EXPIRED);
-    }
+    return prisma.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtext(${userUid}::text))`;
 
-    const user = await prisma.userInfo.findUnique({
-      where: { uid: userUid },
-      include: {
-        dept: { select: { companyUid: true } },
-        userRoles: { include: { media: { include: { company: { include: { companyRoles: true } } } } } },
-      },
-    });
-    if (!user) throw new HttpError(401, "User not found", AUTH_CODES.USER_NOT_FOUND);
+      const deleted = await tx.userToken.deleteMany({
+        where: { refreshToken: token, expiresAt: { gt: new Date() } },
+      });
 
-    const role = user.userRoles[0];
-    if (!role) throw new HttpError(401, "User has no role assigned", AUTH_CODES.NO_ROLE);
+      if (deleted.count === 0) {
+        const existing = await tx.userToken.findFirst({
+          where: { userUid, expiresAt: { gt: new Date() } },
+          orderBy: { createdAt: "desc" },
+        });
+        if (!existing) {
+          throw new HttpError(401, "Invalid or expired refresh token", AUTH_CODES.TOKEN_EXPIRED);
+        }
 
-    this._assertActive(role);
+        const user = await tx.userInfo.findUnique({
+          where: { uid: userUid },
+          include: {
+            dept: { select: { companyUid: true } },
+            userRoles: { include: { media: { include: { company: { include: { companyRoles: true } } } } } },
+          },
+        });
+        if (!user) throw new HttpError(401, "User not found", AUTH_CODES.USER_NOT_FOUND);
 
-    return this.issueTokens({
-      sub: user.uid,
-      companyUid: user.dept.companyUid,
-      mediaUid: role.mediaUid,
-      isAdmin: role.isAdmin,
-      isPlanner: role.isPlanner,
-      isEditor: role.isEditor,
-      isAd: role.isAd,
-      isPrintControl: role.isPrintControl,
-      isUse: role.isUse,
+        const role = user.userRoles[0];
+        if (!role) throw new HttpError(401, "User has no role assigned", AUTH_CODES.NO_ROLE);
+
+        this._assertActive(role);
+
+        const accessPayload: AccessPayload = {
+          sub: user.uid,
+          companyUid: user.dept.companyUid,
+          mediaUid: role.mediaUid,
+          isAdmin: role.isAdmin,
+          isPlanner: role.isPlanner,
+          isEditor: role.isEditor,
+          isAd: role.isAd,
+          isPrintControl: role.isPrintControl,
+          isUse: role.isUse,
+        };
+        const accessToken = await this.signAccess(accessPayload);
+        return { accessToken, refreshToken: existing.refreshToken };
+      }
+
+      const user = await tx.userInfo.findUnique({
+        where: { uid: userUid },
+        include: {
+          dept: { select: { companyUid: true } },
+          userRoles: { include: { media: { include: { company: { include: { companyRoles: true } } } } } },
+        },
+      });
+      if (!user) throw new HttpError(401, "User not found", AUTH_CODES.USER_NOT_FOUND);
+
+      const role = user.userRoles[0];
+      if (!role) throw new HttpError(401, "User has no role assigned", AUTH_CODES.NO_ROLE);
+
+      this._assertActive(role);
+
+      return this.issueTokensWithinTx(tx, {
+        sub: user.uid,
+        companyUid: user.dept.companyUid,
+        mediaUid: role.mediaUid,
+        isAdmin: role.isAdmin,
+        isPlanner: role.isPlanner,
+        isEditor: role.isEditor,
+        isAd: role.isAd,
+        isPrintControl: role.isPrintControl,
+        isUse: role.isUse,
+      });
     });
   }
 
@@ -215,13 +257,25 @@ export class AuthService {
     // Revoke all previous refresh tokens for this user (single-session policy)
     await prisma.userToken.deleteMany({ where: { userUid: payload.sub } });
 
+    return this.issueTokensWithinTx(prisma, payload);
+  }
+
+  /**
+   * Issue a token pair within a transaction context (used by refresh()).
+   * Does NOT delete previous tokens — the caller (refresh) already consumed
+   * the old token via deleteMany inside the advisory lock.
+   */
+  private async issueTokensWithinTx(
+    tx: Prisma.TransactionClient,
+    payload: AccessPayload,
+  ): Promise<TokenPair> {
     const [accessToken, refreshToken] = await Promise.all([
       this.signAccess(payload),
       this.signRefresh(payload.sub),
     ]);
 
     const expiresAt = new Date(Date.now() + REFRESH_EXPIRE_SEC * 1000);
-    await prisma.userToken.create({
+    await tx.userToken.create({
       data: { userUid: payload.sub, refreshToken, expiresAt },
     });
 
