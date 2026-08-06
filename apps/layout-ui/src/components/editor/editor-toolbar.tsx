@@ -4,6 +4,7 @@ import { Button } from '@/components/ui/button';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Separator } from '@/components/ui/separator';
+import { Kbd, KbdGroup } from '@/components/ui/kbd';
 import { Settings2, PanelRightIcon, PanelRightCloseIcon, Trash2, ChevronsUp, ChevronUp, ChevronDown, ChevronsDown, Undo2, Redo2, Magnet, PenTool } from 'lucide-react';
 import type { BoxPosition, BoxBorderStyle } from 'layout-element/react';
 import { TextStylePopover } from '@/components/editor/text-style-popover';
@@ -204,7 +205,15 @@ export function EditorToolbar({
               </Button>
             )}
           />
-          <TooltipContent>실행 취소 (Ctrl+Z)</TooltipContent>
+          <TooltipContent>
+            <div className="flex items-center gap-1.5">
+              <span>실행 취소</span>
+              <KbdGroup>
+                <Kbd>Ctrl</Kbd>
+                <Kbd>Z</Kbd>
+              </KbdGroup>
+            </div>
+          </TooltipContent>
         </Tooltip>
         <Tooltip>
           <TooltipTrigger
@@ -223,7 +232,16 @@ export function EditorToolbar({
               </Button>
             )}
           />
-          <TooltipContent>다시 실행 (Ctrl+Shift+Z)</TooltipContent>
+          <TooltipContent>
+            <div className="flex items-center gap-1.5">
+              <span>다시 실행</span>
+              <KbdGroup>
+                <Kbd>Ctrl</Kbd>
+                <Kbd>Shift</Kbd>
+                <Kbd>Z</Kbd>
+              </KbdGroup>
+            </div>
+          </TooltipContent>
         </Tooltip>
       </div>
       <Separator orientation="vertical" />
@@ -278,7 +296,16 @@ export function EditorToolbar({
               </Button>
             )}
           />
-          <TooltipContent>맨 앞으로</TooltipContent>
+          <TooltipContent>
+            <div className="flex items-center gap-1.5">
+              <span>맨 앞으로</span>
+              <KbdGroup>
+                <Kbd>Ctrl</Kbd>
+                <Kbd>Shift</Kbd>
+                <Kbd>]</Kbd>
+              </KbdGroup>
+            </div>
+          </TooltipContent>
         </Tooltip>
         <Tooltip>
           <TooltipTrigger
@@ -297,7 +324,15 @@ export function EditorToolbar({
               </Button>
             )}
           />
-          <TooltipContent>앞으로</TooltipContent>
+          <TooltipContent>
+            <div className="flex items-center gap-1.5">
+              <span>앞으로</span>
+              <KbdGroup>
+                <Kbd>Ctrl</Kbd>
+                <Kbd>]</Kbd>
+              </KbdGroup>
+            </div>
+          </TooltipContent>
         </Tooltip>
         <Tooltip>
           <TooltipTrigger
@@ -316,7 +351,15 @@ export function EditorToolbar({
               </Button>
             )}
           />
-          <TooltipContent>뒤로</TooltipContent>
+          <TooltipContent>
+            <div className="flex items-center gap-1.5">
+              <span>뒤로</span>
+              <KbdGroup>
+                <Kbd>Ctrl</Kbd>
+                <Kbd>[</Kbd>
+              </KbdGroup>
+            </div>
+          </TooltipContent>
         </Tooltip>
         <Tooltip>
           <TooltipTrigger
@@ -335,7 +378,16 @@ export function EditorToolbar({
               </Button>
             )}
           />
-          <TooltipContent>맨 뒤로</TooltipContent>
+          <TooltipContent>
+            <div className="flex items-center gap-1.5">
+              <span>맨 뒤로</span>
+              <KbdGroup>
+                <Kbd>Ctrl</Kbd>
+                <Kbd>Shift</Kbd>
+                <Kbd>[</Kbd>
+              </KbdGroup>
+            </div>
+          </TooltipContent>
         </Tooltip>
       </div>
       <Separator orientation="vertical" />

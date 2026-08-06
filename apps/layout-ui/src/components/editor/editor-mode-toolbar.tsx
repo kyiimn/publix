@@ -3,6 +3,7 @@ import { cn } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { Separator } from '@/components/ui/separator';
+import { Kbd, KbdGroup } from '@/components/ui/kbd';
 import { ShortcutHelpDialog } from '@/components/editor/shortcut-help-dialog';
 import {
   MousePointer2,
@@ -60,6 +61,33 @@ type EditorModeToolbarProps = {
 };
 
 /**
+ * 단축키 문자열을 Kbd keycap 배열로 분해한다.
+ *
+ * `"Shift+B"` → `['Shift', 'B']`, `"V"` → `['V']`.
+ *
+ * @param shortcut - 단축키 문자열 (`+` 로 구분)
+ * @returns 개별 키 문자열 배열
+ *
+ * @example
+ * parseShortcutKeys('Shift+B') // ['Shift', 'B']
+ * parseShortcutKeys('V')       // ['V']
+ */
+function parseShortcutKeys(shortcut: string): string[] {
+  return shortcut.split('+');
+}
+
+/** 단축키 키 배열을 Kbd keycap 그룹으로 렌더링한다. */
+function ShortcutKeys({ keys }: { keys: string[] }): React.ReactElement {
+  return (
+    <KbdGroup>
+      {keys.map((key) => (
+        <Kbd key={key}>{key}</Kbd>
+      ))}
+    </KbdGroup>
+  );
+}
+
+/**
  * 레이아웃 편집기 좌측 모드 선택 툴바.
  *
  * 선택, 레이아웃 편집, 텍스트 편집, 박스/제목/본문/이미지 영역 그리기
@@ -99,7 +127,12 @@ export function EditorModeToolbar({
                 </Button>
               )}
             />
-            <TooltipContent side="right">{item.label} ({item.shortcutKey})</TooltipContent>
+            <TooltipContent side="right">
+              <div className="flex items-center gap-1.5">
+                <span>{item.label}</span>
+                <ShortcutKeys keys={parseShortcutKeys(item.shortcutKey)} />
+              </div>
+            </TooltipContent>
           </Tooltip>
         </React.Fragment>
       ))}
