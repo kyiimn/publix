@@ -165,7 +165,7 @@ function ShortcutRow({ entry }: { entry: ShortcutEntry }): React.ReactElement {
           <KeyToken key={i} token={token} />
         ))}
       </KbdGroup>
-      <span className="min-w-0 flex-1 text-right text-xs leading-5 text-muted-foreground">
+      <span className="min-w-0 flex-1 text-right text-xs leading-5 text-muted-foreground max-w-1/2 wrap-break-word">
         {entry.action}
       </span>
     </div>
@@ -191,7 +191,7 @@ function KeyToken({ token }: { token: string }): React.ReactElement {
     return <span className="text-muted-foreground text-sm">+</span>;
   }
   if (token === '/') {
-    return <span className="text-muted-foreground/60 px-0.5 text-sm">/</span>;
+    return <></>;
   }
   return <Kbd>{token}</Kbd>;
 }
