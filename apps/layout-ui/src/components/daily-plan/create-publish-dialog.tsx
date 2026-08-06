@@ -13,6 +13,7 @@ import {
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import { DatePicker } from '@/components/ui/date-picker';
 import { fetchApi, buildQueryString } from '@/lib/api';
 
 const createPublishFormSchema = z.object({
@@ -29,35 +30,6 @@ interface CreatePublishDialogProps {
   onCreated: (pubDate: string) => void;
   media: MediaResponse | undefined;
 }
-
-/**
- * Format a YYYYMMDD string into YYYY-MM-DD for display.
- *
- * @param pubDate - 8-digit date string (e.g. "20260727")
- * @returns Formatted date string (e.g. "2026-07-27"), or the original string if the format is unexpected
- *
- * @example
- * formatPubDate("20260727") // "2026-07-27"
- */
-const formatPubDate = (pubDate: string): string => {
-  if (pubDate.length !== 8 || !/^\d{8}$/.test(pubDate)) return pubDate;
-  return `${pubDate.slice(0, 4)}-${pubDate.slice(4, 6)}-${pubDate.slice(6, 8)}`;
-};
-
-/**
- * Parse a YYYY-MM-DD display string back into YYYYMMDD.
- *
- * @param display - Display string (e.g. "2026-07-27")
- * @returns YYYYMMDD string (e.g. "20260727"), or the original input if it doesn't match the expected format
- *
- * @example
- * parsePubDateDisplay("2026-07-27") // "20260727"
- */
-const parsePubDateDisplay = (display: string): string => {
-  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(display);
-  if (!match) return display;
-  return `${match[1]}${match[2]}${match[3]}`;
-};
 
 export function CreatePublishDialog({
   open,
@@ -156,13 +128,13 @@ export function CreatePublishDialog({
           </div>
           <div className="grid gap-2">
             <Label htmlFor="pubDate">게재일 <span className="text-destructive">*</span></Label>
-            <Input
+            <DatePicker
               id="pubDate"
-              type="date"
-              value={form.pubDate ? formatPubDate(form.pubDate) : ''}
-              onChange={(e) => setForm((prev) => ({ ...prev, pubDate: parsePubDateDisplay(e.target.value) }))}
+              value={form.pubDate}
+              onChange={(val) => setForm((prev) => ({ ...prev, pubDate: val }))}
               disabled={loadingDefaults}
-              placeholder={loadingDefaults ? '다음 게재일 계산 중...' : undefined}
+              placeholder={loadingDefaults ? '다음 게재일 계산 중...' : '게재일을 선택하세요'}
+              className="w-full"
             />
             {fieldErrors.pubDate && (
               <p className="text-sm text-destructive">{fieldErrors.pubDate.join(', ')}</p>

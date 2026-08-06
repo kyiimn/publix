@@ -24,8 +24,21 @@ import { DatePicker } from '@/components/ui/date-picker';
 import { Plus } from 'lucide-react';
 import { useSaveRouteSearch } from '@/contexts/route-search-memory-context';
 
+/**
+ * Get today's date in YYYYMMDD format.
+ *
+ * @returns Today's date as an 8-digit string (e.g. "20260806")
+ */
+const getTodayPubDate = (): string => {
+  const now = new Date();
+  const y = now.getFullYear();
+  const m = String(now.getMonth() + 1).padStart(2, '0');
+  const d = String(now.getDate()).padStart(2, '0');
+  return `${y}${m}${d}`;
+};
+
 const pagePlanSearchSchema = z.object({
-  pubDate: z.string().regex(/^\d{8}$/).optional().catch(undefined),
+  pubDate: z.string().regex(/^\d{8}$/).catch(getTodayPubDate),
 });
 
 export const Route = createFileRoute('/planner/daily/')({
@@ -51,7 +64,7 @@ function DailyPage(): React.ReactElement {
   );
 
   const refreshData = React.useCallback(async (): Promise<void> => {
-    if (!pubDate || !mediaUid) {
+    if (!mediaUid) {
       setData({ items: [], total: 0 });
       setError(null);
       return;
@@ -80,7 +93,7 @@ function DailyPage(): React.ReactElement {
   }, [refreshData]);
 
   const handlePubDateChange = React.useCallback((value: string) => {
-    void navigate({ to: '/planner/daily', search: { pubDate: value || undefined } });
+    void navigate({ to: '/planner/daily', search: { pubDate: value || getTodayPubDate() } });
   }, [navigate]);
 
   /**
@@ -158,7 +171,7 @@ function DailyPage(): React.ReactElement {
         toolbar={() => (
           <div className="flex items-center gap-2">
             <DatePicker
-              value={pubDate ?? ''}
+              value={pubDate}
               onChange={(val) => handlePubDateChange(val)}
               placeholder="게재일을 선택하세요"
               className="w-45"
@@ -174,7 +187,7 @@ function DailyPage(): React.ReactElement {
             <Button
               className="ml-auto"
               onClick={() => { setEditItem(undefined); setDialogOpen(true); }}
-              disabled={!pubDate || !mediaUid}
+              disabled={!mediaUid}
             >
               <Plus />
               지면 추가
@@ -188,7 +201,7 @@ function DailyPage(): React.ReactElement {
         onSaved={refreshData}
         pagePlan={editItem}
         mediaUid={mediaUid || undefined}
-        defaultPubDate={pubDate || undefined}
+        defaultPubDate={pubDate}
         onLoadData={async (uid) => {
           const result = await fetchApi<PagePlanResponse>(`/planner/daily-plan/${uid}`);
           if (!result) throw new Error('일일계획 항목을 불러올 수 없습니다.');
