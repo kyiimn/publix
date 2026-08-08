@@ -95,7 +95,7 @@ export class AuthService {
     }
 
     return prisma.$transaction(async (tx) => {
-      await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtext(${userUid}::text))`;
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${userUid}::text))`;
 
       const deleted = await tx.userToken.deleteMany({
         where: { refreshToken: token, expiresAt: { gt: new Date() } },
