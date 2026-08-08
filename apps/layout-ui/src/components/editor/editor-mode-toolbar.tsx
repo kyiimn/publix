@@ -13,6 +13,7 @@ import {
   WholeWord,
   SquarePilcrow,
   ImagePlus,
+  Table,
 } from 'lucide-react';
 
 /**
@@ -25,6 +26,7 @@ import {
  * - `'draw-title'` — 제목 영역 그리기 (insertMode={type:'text', position:'static'})
  * - `'draw-body'` — 본문 영역 그리기 (insertMode={type:'paragraph', position:'static'})
  * - `'draw-image'` — 이미지 영역 그리기 (insertMode={type:'image', position:'static'})
+ * - `'draw-table'` — 표 영역 그리기 (insertMode={type:'table', position:'static', tableRows, tableCols})
  */
 export type ToolbarMode =
   | 'select'
@@ -33,7 +35,8 @@ export type ToolbarMode =
   | 'draw-box'
   | 'draw-title'
   | 'draw-body'
-  | 'draw-image';
+  | 'draw-image'
+  | 'draw-table';
 
 /** 툴바 버튼 정의 — 순서대로 렌더링된다. */
 const TOOLBAR_ITEMS: ReadonlyArray<{
@@ -51,6 +54,7 @@ const TOOLBAR_ITEMS: ReadonlyArray<{
   { mode: 'draw-title', label: '제목 영역 그리기', shortcutKey: 'Shift+B', Icon: WholeWord },
   { mode: 'draw-body', label: '본문 영역 그리기', shortcutKey: 'P', Icon: SquarePilcrow },
   { mode: 'draw-image', label: '이미지 영역 그리기', shortcutKey: 'I', Icon: ImagePlus },
+  { mode: 'draw-table', label: '표 영역 그리기', shortcutKey: 'Shift+T', Icon: Table },
 ] as const;
 
 type EditorModeToolbarProps = {

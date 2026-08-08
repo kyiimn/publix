@@ -10,8 +10,8 @@ type UseEditorKeyboardOptions = {
   editManagerRef: React.RefObject<EditManager | null>;
   /** 현재 선택된 레이아웃 ref (최신값을 읽기 위한 ref). */
   selectedLayoutsRef: React.RefObject<readonly LayoutBoxElement[]>;
-  /** 툴바 모드 setter. */
-  setToolbarMode: React.Dispatch<React.SetStateAction<ToolbarMode>>;
+  /** 툴바 모드 setter. `draw-table` 요청 시 다이얼로그를 여는 wrapper일 수도 있다. */
+  setToolbarMode: (mode: ToolbarMode) => void;
   /** Ctrl 키 누름 여부 setter. */
   setCtrlPressed: React.Dispatch<React.SetStateAction<boolean>>;
   /** 표시 배율(%). 키보드 줌 단축키에서 참조. */
@@ -52,7 +52,7 @@ type UseEditorKeyboardOptions = {
  * - Ctrl+[ / ]: z-index 순서 변경 (Shift: 끝으로)
  * - Ctrl+= / - / 0 / 1: 줌 확대/축소/auto/100%
  * - Escape: 모드 해제
- * - V/M/T/B/Shift+B/P/I: 도구 단축키
+ * - V/M/T/B/Shift+B/P/I/Shift+T: 도구 단축키
  * - 방향키: 선택 요소 nudge (Shift: 10배)
  * - Delete/Backspace: 삭제 확인 다이얼로그
  *
@@ -235,6 +235,7 @@ export const useEditorKeyboard = ({
             'SHIFT+B': 'draw-title',
             P: 'draw-body',
             I: 'draw-image',
+            'SHIFT+T': 'draw-table',
           };
           const next = modeMap[key];
           if (next) {

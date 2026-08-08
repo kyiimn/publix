@@ -48,6 +48,7 @@ import { type LayoutEditorRole } from '@/components/editor/box-role';
 import { EditorContextMenu } from '@/components/editor/editor-context-menu';
 import { ElementPatternDialog } from '@/components/editor/element-pattern-dialog';
 import { StylePatternDialog } from '@/components/editor/style-pattern-dialog';
+import { TableInsertDialog } from '@/components/editor/table-insert-dialog';
 import { Loader2 } from 'lucide-react';
 import { getAiStatus } from '@/lib/editor-ai';
 import { useAiFitLoop } from '@/hooks/editor/use-ai-fit-loop';
@@ -141,6 +142,11 @@ export function LayoutEditor({
   const [persistentDrawMode, setPersistentDrawMode] = React.useState(false);
   const persistentDrawModeRef = React.useRef(persistentDrawMode);
   React.useEffect(() => { persistentDrawModeRef.current = persistentDrawMode; }, [persistentDrawMode]);
+
+  const [tableInsertDialogOpen, setTableInsertDialogOpen] = React.useState(false);
+  const [tableRows, setTableRows] = React.useState(3);
+  const [tableCols, setTableCols] = React.useState(3);
+  const [tableFillCells, setTableFillCells] = React.useState(true);
 
   const [activePopover, setActivePopover] = React.useState<ActivePopover>(null);
 
@@ -319,13 +325,13 @@ export function LayoutEditor({
   }, [initialDocumentData, resourcesReady, resetHistory]);
 
   React.useEffect(() => {
-    const { insertMode, layoutEditMode, textEditMode } = resolveEditState(toolbarMode, ctrlPressed);
+    const { insertMode, layoutEditMode, textEditMode } = resolveEditState(toolbarMode, ctrlPressed, tableRows, tableCols, tableFillCells);
     if (!editManagerRef.current) return;
     const manager = editManagerRef.current;
     manager.layoutEditMode = layoutEditMode;
     manager.textEditMode = textEditMode;
     manager.insertMode = insertMode;
-  }, [toolbarMode, ctrlPressed]);
+  }, [toolbarMode, ctrlPressed, tableRows, tableCols, tableFillCells]);
 
   /**
    * `modeChange` 이벤트를 구독하여 툴바 외부 조작(단락 더블클릭으로 인한 텍스트
@@ -416,14 +422,35 @@ export function LayoutEditor({
     redo();
     // restoreSnapshot이 element.data를 동기적으로 갱신하므로,
     // redo 직후 React documentData state와 onDocumentDataChange를 동기화한다.
+    // 이렇게 하지 않으면 저장 시 redo 이전의 stale한 documentData가 저장된다.
     syncDocumentDataFromElement();
   }, [closeAllContextMenus, redo, syncDocumentDataFromElement]);
+
+  /**
+   * 좌측 툴바 모드 변경을 가로채 필요한 전처리를 수행하는 wrapper.
+   *
+   * `'draw-table'` 모드 요청 시 즉시 모드를 전환하지 않고 먼저 행/열 입력
+   * 다이얼로그를 연다. 사용자가 다이얼로그에서 행/열을 확정하면 그 때
+   * `tableRows`/`tableCols` state를 갱신하고 `setToolbarMode('draw-table')`로
+   * 실제 삽입 모드로 전환한다. 다이얼로그 취소 시에는 모드 전환을 하지 않는다.
+   *
+   * 그 외 모드는 그대로 `setToolbarMode`에 위임한다.
+   *
+   * @param next - 전환하려는 툴바 모드
+   */
+  const handleToolbarModeChange = React.useCallback((next: ToolbarMode): void => {
+    if (next === 'draw-table') {
+      setTableInsertDialogOpen(true);
+      return;
+    }
+    setToolbarMode(next);
+  }, []);
 
   // ── 키보드 단축키 ─────────────────────────────────────────────
   useEditorKeyboard({
     editManagerRef,
     selectedLayoutsRef,
-    setToolbarMode,
+    setToolbarMode: handleToolbarModeChange,
     setCtrlPressed,
     displayZoomPercentRef,
     setCustomZoom,
@@ -632,7 +659,7 @@ export function LayoutEditor({
 
       <div className="flex-1 flex min-h-0">
         {!isViewer && (
-          <EditorModeToolbar mode={toolbarMode} onModeChange={setToolbarMode} />
+          <EditorModeToolbar mode={toolbarMode} onModeChange={handleToolbarModeChange} />
         )}
         <div ref={previewRef} className="relative flex-1 min-w-0 min-h-0 bg-muted/90">
           <div
@@ -698,6 +725,19 @@ export function LayoutEditor({
           paddingBottom={paddingBottom}
           paddingLeft={paddingLeft}
           paddingRight={paddingRight}
+        />
+      )}
+
+      {!isViewer && (
+        <TableInsertDialog
+          open={tableInsertDialogOpen}
+          onOpenChange={setTableInsertDialogOpen}
+          onConfirm={(rows, cols, fillCells): void => {
+            setTableRows(rows);
+            setTableCols(cols);
+            setTableFillCells(fillCells);
+            setToolbarMode('draw-table');
+          }}
         />
       )}
 

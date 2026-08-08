@@ -45,6 +45,9 @@ import { type LayoutEditorRole, PROTECTED_ROLES } from '@/components/editor/box-
 export const resolveEditState = (
   mode: ToolbarMode,
   ctrlPressed: boolean,
+  tableRows?: number,
+  tableCols?: number,
+  tableFillCells?: boolean,
 ): {
   insertMode: InsertMode | null;
   layoutEditMode: LayoutEditModeInput;
@@ -76,6 +79,14 @@ export const resolveEditState = (
     case 'draw-image': {
       const position = ctrlPressed ? 'absolute' as const : 'static' as const;
       return { insertMode: { type: 'image', position }, layoutEditMode: false, textEditMode: false };
+    }
+    case 'draw-table': {
+      const position = ctrlPressed ? 'absolute' as const : 'static' as const;
+      return {
+        insertMode: { type: 'table', position, tableRows, tableCols, tableFillCells },
+        layoutEditMode: false,
+        textEditMode: false,
+      };
     }
   }
 };
@@ -128,6 +139,7 @@ export const resolveToolbarModeFromModeState = (
       case 'text': return { mode: 'draw-title', ctrlPressed };
       case 'paragraph': return { mode: 'draw-body', ctrlPressed };
       case 'image': return { mode: 'draw-image', ctrlPressed };
+      case 'table': return { mode: 'draw-table', ctrlPressed };
     }
   }
   if (state.layoutEditMode) {
