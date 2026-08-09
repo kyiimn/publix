@@ -132,6 +132,8 @@ export const SHORTCUT_CATEGORIES: readonly ShortcutCategory[] = [
       { keys: ['M'], action: '셀 병합/해제 토글' },
       { keys: ['W'], action: '선택 영역 열 너비 균등 분할' },
       { keys: ['H'], action: '선택 영역 행 높이 균등 분할' },
+      { keys: ['Tab'], action: '다음 셀 단락으로 포커스 이동 (텍스트 편집 중, 순환)' },
+      { keys: ['Shift', '+', 'Tab'], action: '이전 셀 단락으로 포커스 이동 (텍스트 편집 중, 순환)' },
     ],
   },
 ] as const;
