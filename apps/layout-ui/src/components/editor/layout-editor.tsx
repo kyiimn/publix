@@ -778,6 +778,28 @@ export function LayoutEditor({
         </AlertDialog>
       )}
 
+      {!isViewer && (
+        <AlertDialog
+          open={editorContextMenu.tableDeleteConfirm !== null}
+          onOpenChange={(open) => { if (!open) editorContextMenu.onTableDeleteCancel(); }}
+        >
+          <AlertDialogContent>
+            <AlertDialogHeader>
+              <AlertDialogTitle>{editorContextMenu.tableDeleteConfirm?.type === 'row' ? '행 삭제' : '열 삭제'}</AlertDialogTitle>
+              <AlertDialogDescription>
+                {editorContextMenu.tableDeleteConfirm?.type === 'row' ? '해당 행을 삭제하시겠습니까?' : '해당 열을 삭제하시겠습니까?'}
+              </AlertDialogDescription>
+            </AlertDialogHeader>
+            <AlertDialogFooter>
+              <AlertDialogCancel>취소</AlertDialogCancel>
+              <AlertDialogAction variant="destructive" onClick={editorContextMenu.onTableDeleteConfirm}>
+                삭제
+              </AlertDialogAction>
+            </AlertDialogFooter>
+          </AlertDialogContent>
+        </AlertDialog>
+      )}
+
       <EditorContextMenu
         open={insertContextMenu.open}
         anchorRect={insertContextMenu.anchorRect}

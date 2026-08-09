@@ -65,10 +65,11 @@ export const PARAGRAPH_ROLE_OPTIONS: ReadonlyArray<RoleOption> = [
   { value: 'caption', label: '캡션' },
 ];
 
-export const ROLE_MENU_LABEL_BY_CONTENT_TYPE: Record<'box' | 'paragraph' | 'image', string> = {
+export const ROLE_MENU_LABEL_BY_CONTENT_TYPE: Record<'box' | 'paragraph' | 'image' | 'table', string> = {
   box: '역할',
   paragraph: '역할',
   image: '역할',
+  table: '역할',
 };
 
 /**
@@ -79,7 +80,7 @@ export const ROLE_MENU_LABEL_BY_CONTENT_TYPE: Record<'box' | 'paragraph' | 'imag
  * @returns 필터링된 BoxRole 옵션 배열
  */
 export const getRoleOptions = (
-  contentType: 'image' | 'paragraph' | null | undefined,
+  contentType: 'image' | 'paragraph' | 'table' | null | undefined,
   editorRole: LayoutEditorRole | undefined,
 ): ReadonlyArray<RoleOption> => {
   if (contentType === 'image') {

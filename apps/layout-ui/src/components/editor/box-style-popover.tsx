@@ -141,7 +141,7 @@ export type BoxStylePopoverProps = {
    * 선택된 박스의 content 타입. `null`이면 빈 박스(이미지/단락 포함하지 않음).
    * role 선택 옵션을 contentType에 따라 필터링한다.
    */
-  contentType: 'image' | 'paragraph' | null | undefined;
+  contentType: 'image' | 'paragraph' | 'table' | null | undefined;
   /**
    * LayoutEditor의 역할. role/priority 필드의 조건부 표시에 사용한다.
    * - 'header': box 역할에 면머리 옵션 표시

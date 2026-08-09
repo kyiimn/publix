@@ -2,6 +2,7 @@ import * as React from 'react';
 import type { BoxPosition, BoxRole, BoxData, DocumentData } from 'layout-element/react';
 import { LayoutBoxElement } from 'layout-element/react';
 import { LayoutParagraphElement } from 'layout-element/react';
+import { LayoutTableCellElement } from 'layout-element';
 import type { TextStyle, ParagraphStyle } from 'layout-element/react';
 import type { EditManager, EditManagerEvent } from 'layout-element/react';
 import type { ContextMenuItemDescriptor } from '@/components/editor/context-menu';
@@ -50,6 +51,9 @@ export type UseEditorContextMenuResult = {
   closePatternDialog: () => void;
   submitElementPattern: (title: string, description: string) => Promise<void>;
   submitStylePattern: (title: string, description: string) => Promise<void>;
+  tableDeleteConfirm: { type: 'row' | 'col'; td: HTMLElement } | null;
+  onTableDeleteConfirm: () => void;
+  onTableDeleteCancel: () => void;
 };
 
 /**
@@ -78,8 +82,9 @@ export const useEditorContextMenu = ({
   const [open, setOpen] = React.useState(false);
   const [anchorRect, setAnchorRect] = React.useState<DOMRect | null>(null);
   const targetRef = React.useRef<EditorContextMenuTarget>(null);
-  const [contentType, setContentType] = React.useState<'box' | 'paragraph' | 'image'>('box');
+  const [contentType, setContentType] = React.useState<'box' | 'paragraph' | 'image' | 'table'>('box');
   const [singleSelection, setSingleSelection] = React.useState(false);
+  const [tableDeleteConfirm, setTableDeleteConfirm] = React.useState<{ type: 'row' | 'col'; td: HTMLElement } | null>(null);
 
   // ── EditManager contextMenu 이벤트 구독 ──────────────────────────
   // lock된 박스는 무시하고, 빈 공간/document 우클릭도 무시한다.
@@ -91,10 +96,30 @@ export const useEditorContextMenu = ({
       const detail = event.contextMenuDetail;
       if (!detail) return;
       const target = detail.element;
-      if (!target || !(target instanceof LayoutBoxElement)) return;
+      if (!target) return;
+      if (target instanceof LayoutTableCellElement) {
+        const innerBox = target.items[0];
+        if (!innerBox) return;
+        if (innerBox.lock) return;
+        const tableEl = target.closest('x-layout-table') as unknown as { keyboardController?: { selectCell: (td: LayoutTableCellElement) => void } } | null;
+        tableEl?.keyboardController?.selectCell(target);
+        targetRef.current = innerBox;
+        const ct = innerBox.contentType;
+        setAnchorRect(new DOMRect(detail.mouseX, detail.mouseY, 0, 0));
+        setContentType(ct === null ? 'box' : ct);
+        setSingleSelection(detail.selectedLayouts.length === 1);
+        setOpen(true);
+        return;
+      }
+      if (!(target instanceof LayoutBoxElement)) return;
       if (target.lock) return;
       const ct = target.contentType;
-      if (ct !== 'image' && ct !== 'paragraph' && ct !== null) return;
+      if (ct !== 'image' && ct !== 'paragraph' && ct !== 'table' && ct !== null) return;
+      const td = target.closest('x-layout-td');
+      if (td && td instanceof LayoutTableCellElement) {
+        const tableEl = td.closest('x-layout-table') as unknown as { keyboardController?: { selectCell: (tdEl: LayoutTableCellElement) => void } } | null;
+        tableEl?.keyboardController?.selectCell(td);
+      }
       targetRef.current = target;
       setAnchorRect(new DOMRect(detail.mouseX, detail.mouseY, 0, 0));
       setContentType(ct === null ? 'box' : ct);
@@ -153,6 +178,67 @@ export const useEditorContextMenu = ({
     close();
     onDeleteRequest();
   }, [close, onDeleteRequest]);
+
+  const findTableKeyboardController = React.useCallback((td: HTMLElement): {
+    insertRowAbove: () => void;
+    insertRowBelow: () => void;
+    insertColLeft: () => void;
+    insertColRight: () => void;
+    deleteRow: () => void;
+    deleteCol: () => void;
+  } | null => {
+    let el: Element | null = td;
+    while (el) {
+      if (el instanceof HTMLElement && el.localName === 'x-layout-table') {
+        const kc = (el as unknown as {
+          keyboardController?: {
+            insertRowAbove: () => void;
+            insertRowBelow: () => void;
+            insertColLeft: () => void;
+            insertColRight: () => void;
+            deleteRow: () => void;
+            deleteCol: () => void;
+          }
+        }).keyboardController;
+        if (kc) return kc;
+        return null;
+      }
+      el = el.parentElement;
+    }
+    return null;
+  }, []);
+
+  const handleTableInsert = React.useCallback((action: 'insertRowAbove' | 'insertRowBelow' | 'insertColLeft' | 'insertColRight'): void => {
+    const target = targetRef.current;
+    close();
+    if (!target) return;
+    const td = target.closest('x-layout-td') as HTMLElement | null;
+    if (!td) return;
+    const kc = findTableKeyboardController(td);
+    if (!kc) return;
+    kc[action]();
+    syncDocumentDataFromElement();
+  }, [close, findTableKeyboardController, syncDocumentDataFromElement]);
+
+  const handleTableDeleteRequest = React.useCallback((type: 'row' | 'col'): void => {
+    const target = targetRef.current;
+    close();
+    if (!target) return;
+    const td = target.closest('x-layout-td') as HTMLElement | null;
+    if (!td) return;
+    setTableDeleteConfirm({ type, td });
+  }, [close]);
+
+  const handleTableDeleteConfirm = React.useCallback((): void => {
+    const pending = tableDeleteConfirm;
+    setTableDeleteConfirm(null);
+    if (!pending) return;
+    const kc = findTableKeyboardController(pending.td);
+    if (!kc) return;
+    if (pending.type === 'row') kc.deleteRow();
+    else kc.deleteCol();
+    syncDocumentDataFromElement();
+  }, [tableDeleteConfirm, findTableKeyboardController, syncDocumentDataFromElement]);
 
   const [patternDialog, setPatternDialog] = React.useState<PatternDialogState>({
     open: false,
@@ -277,16 +363,38 @@ export const useEditorContextMenu = ({
         : target.position;
       menuItems.push(
         { type: 'separator' },
-        { type: 'label', label: '위치모드' },
-        ...BOX_POSITION_OPTIONS.map((option) => ({
-          type: 'radio' as const,
-          label: option.label,
-          checked: currentPosition === option.value,
-          onSelect: () => { applyPosition(option.value); },
-        })),
-        { type: 'separator' },
-        { type: 'item', label: '삭제', destructive: true, onSelect: handleDelete },
+        {
+          type: 'submenu',
+          label: '위치모드',
+          items: BOX_POSITION_OPTIONS.map((option) => ({
+            type: 'radio' as const,
+            label: option.label,
+            checked: currentPosition === option.value,
+            onSelect: () => { applyPosition(option.value); },
+          })),
+        },
       );
+
+      const td = target.closest('x-layout-td');
+      if (td) {
+        menuItems.push(
+          { type: 'separator' },
+          {
+            type: 'submenu',
+            label: '표 편집',
+            items: [
+              { type: 'item', label: '위쪽에 행 삽입', onSelect: () => handleTableInsert('insertRowAbove') },
+              { type: 'item', label: '아래쪽에 행 삽입', onSelect: () => handleTableInsert('insertRowBelow') },
+              { type: 'item', label: '왼쪽에 열 삽입', onSelect: () => handleTableInsert('insertColLeft') },
+              { type: 'item', label: '오른쪽에 열 삽입', onSelect: () => handleTableInsert('insertColRight') },
+              { type: 'separator' },
+              { type: 'item', label: '행 삭제', destructive: true, onSelect: () => handleTableDeleteRequest('row') },
+              { type: 'item', label: '열 삭제', destructive: true, onSelect: () => handleTableDeleteRequest('col') },
+            ],
+          },
+        );
+      }
+
       menuItems.push(
         { type: 'separator' },
         { type: 'item', label: '요소 → 패턴 저장', onSelect: handleSaveElementPattern },
@@ -296,6 +404,9 @@ export const useEditorContextMenu = ({
           { type: 'item', label: '스타일 → 패턴 저장', onSelect: handleSaveStylePattern },
         );
       }
+      menuItems.push({ type: 'separator' });
+      menuItems.push({ type: 'item', label: '삭제', destructive: true, onSelect: handleDelete });
+
       if (singleSelection) {
         menuItems.push(
           { type: 'separator' },
@@ -306,7 +417,7 @@ export const useEditorContextMenu = ({
     }
 
     return menuItems;
-  }, [applyRole, applyPosition, handleDelete, handleSaveElementPattern, handleSaveStylePattern, contentType, singleSelection, open, selectedLayoutsRef]);
+  }, [applyRole, applyPosition, handleDelete, handleTableInsert, handleTableDeleteRequest, handleSaveElementPattern, handleSaveStylePattern, contentType, singleSelection, open, selectedLayoutsRef]);
 
   return {
     open,
@@ -317,5 +428,8 @@ export const useEditorContextMenu = ({
     closePatternDialog,
     submitElementPattern,
     submitStylePattern,
+    tableDeleteConfirm,
+    onTableDeleteConfirm: handleTableDeleteConfirm,
+    onTableDeleteCancel: () => setTableDeleteConfirm(null),
   };
 };

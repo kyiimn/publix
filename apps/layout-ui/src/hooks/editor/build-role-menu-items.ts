@@ -17,13 +17,14 @@ import {
  * @example
  * const options = getBaseRoleOptions('image'); // IMAGE_ROLE_OPTIONS
  */
-export const getBaseRoleOptions = (contentType: 'box' | 'paragraph' | 'image'): ReadonlyArray<RoleOption> => {
+export const getBaseRoleOptions = (contentType: 'box' | 'paragraph' | 'image' | 'table'): ReadonlyArray<RoleOption> => {
   switch (contentType) {
     case 'image':
       return IMAGE_ROLE_OPTIONS;
     case 'paragraph':
       return PARAGRAPH_ROLE_OPTIONS;
     case 'box':
+    case 'table':
       return EMPTY_BOX_ROLE_OPTIONS;
   }
 };
@@ -45,19 +46,22 @@ export const getBaseRoleOptions = (contentType: 'box' | 'paragraph' | 'image'): 
  * // [{ type: 'label', label: '본문' }, { type: 'radio', label: '...', checked: ..., onSelect: ... }, ...]
  */
 export const buildRoleMenuItems = (
-  contentType: 'box' | 'paragraph' | 'image',
+  contentType: 'box' | 'paragraph' | 'image' | 'table',
   options: ReadonlyArray<RoleOption>,
   currentRole: string,
   onSelectRole: (role: BoxRole) => void,
 ): ContextMenuItemDescriptor[] => {
   const label = ROLE_MENU_LABEL_BY_CONTENT_TYPE[contentType];
   return [
-    { type: 'label', label },
-    ...options.map((option: RoleOption): ContextMenuItemDescriptor => ({
-      type: 'radio',
-      label: option.label,
-      checked: option.value === currentRole,
-      onSelect: () => { onSelectRole(option.value); },
-    })),
+    {
+      type: 'submenu',
+      label,
+      items: options.map((option: RoleOption): ContextMenuItemDescriptor => ({
+        type: 'radio',
+        label: option.label,
+        checked: option.value === currentRole,
+        onSelect: () => { onSelectRole(option.value); },
+      })),
+    },
   ];
 };

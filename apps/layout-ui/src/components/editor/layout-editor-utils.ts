@@ -951,8 +951,9 @@ export const applyPopoverTdStyle = (
           ? (partial.borderColor as string | null) ?? undefined
           : existing?.color;
         const style = partial[styleKey] !== undefined ? (partial[styleKey] as BoxBorderStyle) : existing?.style ?? 'solid';
-        if (width === undefined || width === 0 || color === undefined) return undefined;
-        return { width, color, style };
+        if (width === undefined && color === undefined) return existing;
+        if (color === undefined) return undefined;
+        return { width: width ?? 0, color, style };
       };
 
       if (hasBorderKey('Top')) td.borderTop = buildEdge(currentData.borderTop, 'Top');

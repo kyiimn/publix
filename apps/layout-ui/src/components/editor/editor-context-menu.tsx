@@ -90,24 +90,49 @@ function EditorSubmenu({ label, items, disabled, onClose }: EditorSubmenuProps):
   const [open, setOpen] = React.useState(false);
   const triggerRef = React.useRef<HTMLDivElement>(null);
   const submenuRef = React.useRef<HTMLDivElement>(null);
+  const closeTimerRef = React.useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const cancelCloseTimer = (): void => {
+    if (closeTimerRef.current !== null) {
+      clearTimeout(closeTimerRef.current);
+      closeTimerRef.current = null;
+    }
+  };
+
+  const scheduleClose = (): void => {
+    cancelCloseTimer();
+    closeTimerRef.current = setTimeout(() => {
+      setOpen(false);
+      closeTimerRef.current = null;
+    }, 300);
+  };
 
   const handleEnter = (): void => {
     if (disabled) return;
+    cancelCloseTimer();
     setOpen(true);
   };
+
   const handleLeave = (): void => {
-    setOpen(false);
+    scheduleClose();
   };
+
+  const handleSubmenuEnter = (): void => {
+    cancelCloseTimer();
+  };
+
+  React.useEffect(() => {
+    return () => cancelCloseTimer();
+  }, []);
 
   const triggerRect = triggerRef.current?.getBoundingClientRect();
   const submenuStyle = React.useMemo<React.CSSProperties>(() => {
     if (!triggerRect) return { display: 'none' };
-    const margin = 4;
     const width = 144;
-    const preferRight = triggerRect.right + width + margin <= window.innerWidth;
+    const preferRight = triggerRect.right + width <= window.innerWidth;
     const left = preferRight
-      ? triggerRect.right + margin
-      : Math.max(margin, triggerRect.left - width - margin);
+      ? triggerRect.right - 2
+      : Math.max(0, triggerRect.left - width + 2);
     return { left, top: triggerRect.top };
   }, [triggerRect]);
 
@@ -150,6 +175,7 @@ function EditorSubmenu({ label, items, disabled, onClose }: EditorSubmenuProps):
             'animate-in fade-in-0 zoom-in-95 duration-100',
           )}
           style={submenuStyle}
+          onMouseEnter={handleSubmenuEnter}
           onMouseLeave={handleLeave}
         >
           {items.map((subItem, subIndex) => {
