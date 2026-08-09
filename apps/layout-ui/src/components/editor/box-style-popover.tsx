@@ -435,18 +435,17 @@ export function BoxStylePopover({
             <span className="text-xs text-muted-foreground w-16 shrink-0">스타일</span>
             <Select
               disabled={disabled}
-              value={boxStyleProp?.borderStyle ?? NULL_VALUE}
-              onValueChange={(value) => handleChange('borderStyle', value === NULL_VALUE ? null : (value as BoxBorderStyle))}
+              value={boxStyleProp?.borderStyle ?? 'solid'}
+              onValueChange={(value) => handleChange('borderStyle', value as BoxBorderStyle)}
             >
               <SelectTrigger className="flex-1" onMouseDown={preventFocus}>
                 <SelectValue>
                   {boxStyleProp?.borderStyle != null
                     ? (BOX_BORDER_STYLE_OPTIONS.find((o) => o.value === boxStyleProp.borderStyle)?.label ?? '실선')
-                    : '없음'}
+                    : '실선'}
                 </SelectValue>
               </SelectTrigger>
               <SelectContent>
-                <SelectItem value={NULL_VALUE}>없음</SelectItem>
                 {BOX_BORDER_STYLE_OPTIONS.map((option) => (
                   <SelectItem key={option.value} value={option.value}>
                     {option.label}
@@ -459,7 +458,7 @@ export function BoxStylePopover({
           {/* 테두리 색상 */}
           <div className="flex items-center gap-2">
             <Palette className="size-3.5 shrink-0 text-muted-foreground" />
-            <span className="text-xs text-muted-foreground w-16 shrink-0">테두리</span>
+            <span className="text-xs text-muted-foreground w-16 shrink-0">색상</span>
             <Select
               disabled={disabled}
               value={boxStyleProp?.borderColor ?? NULL_VALUE}
