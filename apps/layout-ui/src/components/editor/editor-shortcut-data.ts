@@ -59,6 +59,7 @@ export const SHORTCUT_CATEGORIES: readonly ShortcutCategory[] = [
       { keys: ['Shift', '+', 'B'], action: '제목 영역 그리기' },
       { keys: ['P'], action: '본문 영역 그리기' },
       { keys: ['I'], action: '이미지 영역 그리기' },
+      { keys: ['Shift', '+', 'T'], action: '표 영역 그리기' },
     ],
   },
   {
