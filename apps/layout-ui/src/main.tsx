@@ -4,7 +4,10 @@ import { createRouter, RouterProvider } from '@tanstack/react-router';
 import { routeTree } from './routeTree.gen';
 import { AuthProvider, useAuth, setRouterForAuth } from './stores/auth-store';
 import { registerLayoutLoaders } from './lib/layout-loader';
+import { preventRefresh } from './lib/prevent-refresh';
 import './index.css';
+
+preventRefresh();
 
 // Register custom API loaders before any FontLoader/ColorRegistry.init() call.
 // This replaces the default fetch('fonts.json') / fetch('color.json') with
