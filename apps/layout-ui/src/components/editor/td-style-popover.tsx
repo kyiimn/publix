@@ -22,7 +22,8 @@ import { fetchApi } from '@/lib/api';
 import { cmykToHex } from '@/lib/cmyk-to-rgb';
 import type { ColorInfoListResponse } from '@paper-gen/dto';
 import type { BoxBorderStyle } from 'layout-element/react';
-import { TableProperties, PanelLeftDashed, SquareDashedTopSolid, Palette, Droplet, LineStyle, Split, ArrowDownRight, ArrowDownLeft } from 'lucide-react';
+import { TableProperties, PanelLeftDashed, SquareDashedTopSolid, Palette, Droplet, LineStyle, Split, ArrowDownRight, ArrowDownLeft, Ruler } from 'lucide-react';
+import { cn } from '@/lib/utils';
 
 const NULL_VALUE = '__null__';
 
@@ -208,14 +209,14 @@ export function TdStylePopover({
   );
 
   const renderBorderSide = (
-    side: 'Top' | 'Right' | 'Bottom' | 'Left',
+    side: 'Top' | 'Right' | 'Bottom' | 'Left', className?: string
   ): React.ReactElement => {
     const widthField = `border${side}Width` as keyof TdStyle;
     const styleField = `border${side}Style` as keyof TdStyle;
     const widthTypingField = `border${side}Width` as keyof TdTypingState;
 
     return (
-      <div className="flex flex-col items-center gap-1">
+      <div className={cn("flex flex-col items-center gap-1", className)}>
         <UnitInput
           disabled={disabled}
           value={typingState[widthTypingField]}
@@ -223,14 +224,15 @@ export function TdStylePopover({
           unit="mm"
           step={0.1}
           min={0}
-          className="w-20"
+          showStepButtons2
+          className="w-28"
         />
         <Select
           disabled={disabled}
           value={(tdStyleProp?.[styleField] as string | undefined) ?? 'solid'}
           onValueChange={(value) => handleChange(styleField, value as BoxBorderStyle)}
         >
-          <SelectTrigger className="w-20" onMouseDown={preventFocus}>
+          <SelectTrigger className="w-28" onMouseDown={preventFocus}>
             <SelectValue>
               {tdStyleProp?.[styleField] != null
                 ? (BORDER_STYLE_OPTIONS.find((o) => o.value === tdStyleProp[styleField])?.label ?? '실선')
@@ -276,7 +278,7 @@ export function TdStylePopover({
         />
         <TooltipContent>{tooltip ?? '셀 스타일'}</TooltipContent>
       </Tooltip>
-      <PopoverContent align="end" side="bottom" className="w-80 max-h-[80vh] overflow-y-auto">
+      <PopoverContent align="end" side="bottom" className="w-72 max-h-[80vh] overflow-y-auto">
         <PopoverHeader>
           <PopoverTitle>셀 스타일{tdCount > 1 ? ` (${tdCount}개 셀)` : ''}</PopoverTitle>
         </PopoverHeader>
@@ -293,19 +295,21 @@ export function TdStylePopover({
                 value={typingState.paddingTop}
                 onChange={nullableUnitChange((v) => handleChange('paddingTop', v !== null ? Math.max(0, v) : null))}
                 unit="mm"
-                step={0.5}
+                step={0.1}
                 min={0}
-                className="w-20"
+                showStepButtons2
+                className="w-28"
               />
-              <div className="flex items-center gap-1.5">
+              <div className="flex items-center justify-center gap-1.5 relative w-full h-16">
                 <UnitInput
                   disabled={disabled}
                   value={typingState.paddingLeft}
                   onChange={nullableUnitChange((v) => handleChange('paddingLeft', v !== null ? Math.max(0, v) : null))}
                   unit="mm"
-                  step={0.5}
+                  step={0.1}
                   min={0}
-                  className="w-20"
+                  showStepButtons2
+                  className="w-28 absolute top-1 left-1 bg-popover"
                 />
                 <div className="size-14 rounded-md border border-input bg-muted/40" />
                 <UnitInput
@@ -313,9 +317,10 @@ export function TdStylePopover({
                   value={typingState.paddingRight}
                   onChange={nullableUnitChange((v) => handleChange('paddingRight', v !== null ? Math.max(0, v) : null))}
                   unit="mm"
-                  step={0.5}
+                  step={0.1}
                   min={0}
-                  className="w-20"
+                  showStepButtons2
+                  className="w-28 absolute bottom-1 right-1 bg-popover"
                 />
               </div>
               <UnitInput
@@ -323,9 +328,10 @@ export function TdStylePopover({
                 value={typingState.paddingBottom}
                 onChange={nullableUnitChange((v) => handleChange('paddingBottom', v !== null ? Math.max(0, v) : null))}
                 unit="mm"
-                step={0.5}
+                step={0.1}
                 min={0}
-                className="w-20"
+                showStepButtons2
+                className="w-28"
               />
             </div>
           </div>
@@ -340,10 +346,10 @@ export function TdStylePopover({
             </Label>
             <div className="flex flex-col items-center gap-1.5">
               {renderBorderSide('Top')}
-              <div className="flex items-center gap-1.5">
-                {renderBorderSide('Left')}
+              <div className="flex items-center justify-center gap-1.5 relative w-full h-24">
+                {renderBorderSide('Left', 'absolute top-1 left-1 [&_div]:bg-popover [&_button]:bg-popover')}
                 <div className="size-14 rounded-md border-2 border-dashed border-input bg-muted/40" />
-                {renderBorderSide('Right')}
+                {renderBorderSide('Right', 'absolute bottom-1 right-1 [&_div]:bg-popover [&_button]:bg-popover')}
               </div>
               {renderBorderSide('Bottom')}
             </div>
@@ -464,7 +470,8 @@ export function TdStylePopover({
               </div>
             </div>
             <div className="flex items-center gap-2">
-              <span className="text-xs text-muted-foreground w-12 shrink-0">굵기</span>
+              <Ruler className="size-3.5 shrink-0 text-muted-foreground" />
+              <span className="text-xs text-muted-foreground w-10 shrink-0">굵기</span>
               <UnitInput
                 disabled={disabled}
                 value={typingState.diagonalWidth}
@@ -472,6 +479,7 @@ export function TdStylePopover({
                 unit="mm"
                 step={0.1}
                 min={0}
+                showStepButtons
                 className="flex-1"
               />
             </div>

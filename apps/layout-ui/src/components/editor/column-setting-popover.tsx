@@ -247,7 +247,7 @@ export function ColumnSettingPopover({
                 <button
                   type="button"
                   onMouseDown={preventFocus}
-                  className="inline-flex items-center gap-1 rounded-md px-2.5 py-1.5 text-sm font-medium transition-colors hover:bg-accent hover:text-accent-foreground data-[popup-open]:bg-accent data-[popup-open]:text-accent-foreground"
+                  className="inline-flex items-center gap-1 rounded-md px-2.5 py-1.5 text-sm font-medium transition-colors hover:bg-accent hover:text-accent-foreground data-popup-open:bg-accent data-popup-open:text-accent-foreground"
                   aria-label="단 설정"
                 />
               }
@@ -262,35 +262,33 @@ export function ColumnSettingPopover({
         <PopoverHeader>
           <PopoverTitle className="flex flex-row gap-2 items-center"><Columns3 fontSize="small" />단 설정</PopoverTitle>
         </PopoverHeader>
-        <div className="flex flex-col gap-4">
+        <div className="flex flex-col gap-1.5">
           {/* Column count and gap */}
-          <div className="grid grid-cols-2 gap-6">
-            <div className="flex flex-row gap-2 items-center">
-              <Label className="w-12 text-xs text-muted-foreground" htmlFor="popover-column-count">단 수</Label>
-              <UnitInput
-                id="popover-column-count"
-                disabled={disabled}
-                value={columnCount}
-                onChange={(e) => handleColumnCountChange(Number(e.target.value))}
-                unit=""
-                step={1}
-                min={MIN_COLUMNS}
-                max={MAX_COLUMNS}
-              />
-            </div>
-            <div className="flex flex-row gap-2 items-center">
-              <Label className="w-20 text-xs text-muted-foreground" htmlFor="popover-column-gap">단 간격</Label>
-              <UnitInput
-                id="popover-column-gap"
-                disabled={disabled}
-                value={Math.round(gap * 10) / 10}
-                onChange={(e) => handleGapChange(Number(e.target.value))}
-                unit="mm"
-                step={0.1}
-                min={0}
-                className="w-full"
-              />
-            </div>
+          <div className="flex flex-row gap-2 items-center">
+            <Label className="w-16 text-xs text-muted-foreground" htmlFor="popover-column-count">단 수</Label>
+            <UnitInput
+              id="popover-column-count"
+              disabled={disabled}
+              value={columnCount}
+              onChange={(e) => handleColumnCountChange(Number(e.target.value))}
+              step={1}
+              showStepButtons2
+              min={MIN_COLUMNS}
+              max={MAX_COLUMNS}
+            />
+          </div>
+          <div className="flex flex-row gap-2 items-center">
+            <Label className="w-16 text-xs text-muted-foreground" htmlFor="popover-column-gap">단 간격</Label>
+            <UnitInput
+              id="popover-column-gap"
+              disabled={disabled}
+              value={Math.round(gap * 10) / 10}
+              onChange={(e) => handleGapChange(Number(e.target.value))}
+              unit="mm"
+              step={0.1}
+              min={0}
+              showStepButtons2
+            />
           </div>
 
           {/* Per-column widths */}
@@ -304,7 +302,7 @@ export function ColumnSettingPopover({
                 const active = i < columnCount;
                 return (
                   <div key={i} className={cn('flex items-center gap-2', !active && 'opacity-40')}>
-                    <span className="text-xs text-muted-foreground w-8 shrink-0">
+                    <span className="text-xs text-muted-foreground w-12 shrink-0">
                       {i + 1}단
                     </span>
                     <UnitInput
@@ -314,7 +312,7 @@ export function ColumnSettingPopover({
                       unit="mm"
                       step={0.1}
                       min={0}
-                      className="flex-1"
+                      showStepButtons
                     />
                   </div>
                 );

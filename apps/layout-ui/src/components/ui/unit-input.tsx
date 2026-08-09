@@ -50,6 +50,7 @@ type UnitInputProps = {
   max?: number;
   /** ±스텝 버튼 표시 여부 */
   showStepButtons?: boolean;
+  showStepButtons2?: boolean;
   /** 비활성화 여부 */
   disabled?: boolean;
   /** 추가 className */
@@ -66,6 +67,7 @@ function UnitInput({
   min,
   max,
   showStepButtons = false,
+  showStepButtons2 = false,
   disabled = false,
   className,
   id,
@@ -116,6 +118,7 @@ function UnitInput({
       data-disabled={disabled || undefined}
       className={cn(
         showStepButtons ? '' : 'h-8',
+        showStepButtons2 ? '' : 'h-8',
         'rounded-lg shadow-none hover:bg-muted overflow-hidden transition-colors',
         'data-[disabled=true]:bg-input/25 data-[disabled=true]:pointer-events-none',
         className,
@@ -162,6 +165,30 @@ function UnitInput({
             aria-label="증가"
           >
             +
+          </InputGroupButton>
+        </InputGroupAddon>
+      )}
+      {showStepButtons2 && (
+        <InputGroupAddon align="inline-end" className="flex flex-col border-none gap-0 -ml-1">
+          <InputGroupButton
+            type="button"
+            variant="outline"
+            className="text-[9px] py-0 h-3 rounded-b-none w-full border-b-0 focus-visible:ring-0"
+            onClick={handleIncrement}
+            disabled={disabled || isNull || (max !== undefined && value >= max)}
+            aria-label="증가"
+          >
+            +
+          </InputGroupButton>
+          <InputGroupButton
+            type="button"
+            variant="outline"
+            className="text-[9px] py-0 h-3 rounded-t-none w-full focus-visible:ring-0"
+            onClick={handleDecrement}
+            disabled={disabled || isNull || (min !== undefined && value <= min)}
+            aria-label="감소"
+          >
+            −
           </InputGroupButton>
         </InputGroupAddon>
       )}

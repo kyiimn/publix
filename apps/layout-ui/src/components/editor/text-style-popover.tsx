@@ -401,9 +401,10 @@ export function TextStylePopover({
                   handleTextStyleChange('fontSize', v !== null ? Math.max(1, v) : null);
                 })}
                 unit="mm"
-                step={0.5}
+                step={0.1}
                 min={1}
                 max={72}
+                showStepButtons2
                 className="flex-1"
               />
             </div>
@@ -420,6 +421,7 @@ export function TextStylePopover({
                 step={1}
                 min={50}
                 max={300}
+                showStepButtons2
                 className="flex-1"
               />
             </div>
@@ -438,6 +440,7 @@ export function TextStylePopover({
                 })}
                 unit="%"
                 step={1}
+                showStepButtons2
                 className="flex-1"
               />
             </div>
@@ -454,6 +457,7 @@ export function TextStylePopover({
                 step={1}
                 min={10}
                 max={200}
+                showStepButtons2
                 className="flex-1"
               />
             </div>
@@ -566,6 +570,7 @@ export function TextStylePopover({
                 step={1}
                 min={0}
                 max={100}
+                showStepButtons2
                 className="flex-1"
               />
             </div>
@@ -582,6 +587,7 @@ export function TextStylePopover({
                 step={1}
                 min={5}
                 max={100}
+                showStepButtons2
                 className="flex-1"
               />
             </div>

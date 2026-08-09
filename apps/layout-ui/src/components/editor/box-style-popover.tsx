@@ -341,19 +341,21 @@ export function BoxStylePopover({
                 value={typingState.paddingTop}
                 onChange={nullableUnitChange((v) => handleChange('paddingTop', v !== null ? Math.max(0, v) : null))}
                 unit="mm"
-                step={1}
+                step={0.1}
                 min={0}
-                className="w-20"
+                showStepButtons2
+                className="w-28"
               />
-              <div className="flex items-center gap-1.5">
+              <div className="flex items-center justify-center gap-1.5 relative w-full h-16">
                 <UnitInput
                   disabled={disabled}
                   value={typingState.paddingLeft}
                   onChange={nullableUnitChange((v) => handleChange('paddingLeft', v !== null ? Math.max(0, v) : null))}
                   unit="mm"
-                  step={1}
+                  step={0.1}
                   min={0}
-                  className="w-20"
+                  showStepButtons2
+                  className="w-28 absolute top-1 left-1 bg-popover"
                 />
                 <div className="size-16 rounded-md border border-input bg-muted/40" />
                 <UnitInput
@@ -361,9 +363,10 @@ export function BoxStylePopover({
                   value={typingState.paddingRight}
                   onChange={nullableUnitChange((v) => handleChange('paddingRight', v !== null ? Math.max(0, v) : null))}
                   unit="mm"
-                  step={1}
+                  step={0.1}
                   min={0}
-                  className="w-20"
+                  showStepButtons2
+                  className="w-28 absolute bottom-1 right-1 bg-popover"
                 />
               </div>
               <UnitInput
@@ -371,9 +374,10 @@ export function BoxStylePopover({
                 value={typingState.paddingBottom}
                 onChange={nullableUnitChange((v) => handleChange('paddingBottom', v !== null ? Math.max(0, v) : null))}
                 unit="mm"
-                step={1}
+                step={0.1}
                 min={0}
-                className="w-20"
+                showStepButtons2
+                className="w-28"
               />
             </div>
           </div>
@@ -392,19 +396,21 @@ export function BoxStylePopover({
                 value={typingState.borderTopWidth}
                 onChange={nullableUnitChange((v) => handleChange('borderTopWidth', v !== null ? Math.max(0, v) : null))}
                 unit="mm"
-                step={1}
+                step={0.1}
                 min={0}
-                className="w-20"
+                showStepButtons2
+                className="w-28"
               />
-              <div className="flex items-center gap-1.5">
+              <div className="flex items-center justify-center gap-1.5 relative w-full h-16">
                 <UnitInput
                   disabled={disabled}
                   value={typingState.borderLeftWidth}
                   onChange={nullableUnitChange((v) => handleChange('borderLeftWidth', v !== null ? Math.max(0, v) : null))}
                   unit="mm"
-                  step={1}
+                  step={0.1}
                   min={0}
-                  className="w-20"
+                  showStepButtons2
+                  className="w-28 absolute top-1 left-1 bg-popover"
                 />
                 <div className="size-16 rounded-md border-2 border-dashed border-input bg-muted/40" />
                 <UnitInput
@@ -412,9 +418,10 @@ export function BoxStylePopover({
                   value={typingState.borderRightWidth}
                   onChange={nullableUnitChange((v) => handleChange('borderRightWidth', v !== null ? Math.max(0, v) : null))}
                   unit="mm"
-                  step={1}
+                  step={0.1}
                   min={0}
-                  className="w-20"
+                  showStepButtons2
+                  className="w-28 absolute bottom-1 right-1 bg-popover"
                 />
               </div>
               <UnitInput
@@ -422,9 +429,10 @@ export function BoxStylePopover({
                 value={typingState.borderBottomWidth}
                 onChange={nullableUnitChange((v) => handleChange('borderBottomWidth', v !== null ? Math.max(0, v) : null))}
                 unit="mm"
-                step={1}
+                step={0.1}
                 min={0}
-                className="w-20"
+                showStepButtons2
+                className="w-28"
               />
             </div>
           </div>
@@ -610,6 +618,7 @@ export function BoxStylePopover({
               step={1}
               min={0}
               max={Z_INDEX_MAX_LAYOUT}
+              showStepButtons
               className="flex-1"
             />
           </div>
@@ -623,6 +632,7 @@ export function BoxStylePopover({
                 onChange={nullableUnitChange((v) => handleChange('priority', v))}
                 unit=""
                 step={1}
+                showStepButtons
                 className="flex-1"
               />
             </div>

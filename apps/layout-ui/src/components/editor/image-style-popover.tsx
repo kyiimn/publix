@@ -390,6 +390,7 @@ export function ImageStylePopover({
               onChange={nullableUnitChange((v) => handleChange('x', v))}
               unit="mm"
               step={0.1}
+              showStepButtons
               className="flex-1"
             />
           </div>
@@ -401,6 +402,7 @@ export function ImageStylePopover({
               onChange={nullableUnitChange((v) => handleChange('y', v))}
               unit="mm"
               step={0.1}
+              showStepButtons
               className="flex-1"
             />
           </div>
@@ -412,6 +414,7 @@ export function ImageStylePopover({
               onChange={nullableUnitChange((v) => handleChange('width', v))}
               unit="mm"
               step={0.1}
+              showStepButtons
               className="flex-1"
             />
           </div>
@@ -423,6 +426,7 @@ export function ImageStylePopover({
               onChange={nullableUnitChange((v) => handleChange('height', v))}
               unit="mm"
               step={0.1}
+              showStepButtons
               className="flex-1"
             />
           </div>
@@ -440,19 +444,21 @@ export function ImageStylePopover({
                 value={typingState.overlapPaddingTop}
                 onChange={nullableUnitChange((v) => handleOverlapPaddingChange('top', v !== null ? Math.max(0, v) : null))}
                 unit="mm"
-                step={0.5}
+                step={0.1}
                 min={0}
-                className="w-20"
+                showStepButtons2
+                className="w-28"
               />
-              <div className="flex items-center gap-1.5">
+              <div className="flex items-center justify-center gap-1.5 relative w-full h-16">
                 <UnitInput
                   disabled={disabled}
                   value={typingState.overlapPaddingLeft}
                   onChange={nullableUnitChange((v) => handleOverlapPaddingChange('left', v !== null ? Math.max(0, v) : null))}
                   unit="mm"
-                  step={0.5}
+                  step={0.1}
                   min={0}
-                  className="w-20"
+                  showStepButtons2
+                  className="w-28 absolute top-1 left-1 bg-popover"
                 />
                 <div className="size-16 rounded-md border border-input bg-muted/40" />
                 <UnitInput
@@ -460,9 +466,10 @@ export function ImageStylePopover({
                   value={typingState.overlapPaddingRight}
                   onChange={nullableUnitChange((v) => handleOverlapPaddingChange('right', v !== null ? Math.max(0, v) : null))}
                   unit="mm"
-                  step={0.5}
+                  step={0.1}
                   min={0}
-                  className="w-20"
+                  showStepButtons2
+                  className="w-28 absolute bottom-1 right-1 bg-popover"
                 />
               </div>
               <UnitInput
@@ -470,9 +477,10 @@ export function ImageStylePopover({
                 value={typingState.overlapPaddingBottom}
                 onChange={nullableUnitChange((v) => handleOverlapPaddingChange('bottom', v !== null ? Math.max(0, v) : null))}
                 unit="mm"
-                step={0.5}
+                step={0.1}
                 min={0}
-                className="w-20"
+                showStepButtons2
+                className="w-28"
               />
             </div>
           </div>
