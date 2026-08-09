@@ -1,6 +1,5 @@
 import * as React from 'react';
-import type { EditManager, EditManagerEvent } from 'layout-element/react';
-import type { LayoutBoxElement } from 'layout-element';
+import type { EditManager, EditManagerEvent, LayoutElement } from 'layout-element/react';
 import type { TextStyle, ParagraphStyle } from 'layout-element/react';
 import type { ColumnSetting } from '@/components/editor/column-setting';
 import { resolveParagraphsFromLayouts } from '@/components/editor/column-setting';
@@ -24,9 +23,9 @@ type UseEditorSelectionStyleOptions = {
 };
 
 export type UseEditorSelectionStyleResult = {
-  selectedLayouts: readonly LayoutBoxElement[];
-  setSelectedLayouts: React.Dispatch<React.SetStateAction<readonly LayoutBoxElement[]>>;
-  selectedLayoutsRef: React.RefObject<readonly LayoutBoxElement[]>;
+  selectedLayouts: readonly LayoutElement[];
+  setSelectedLayouts: React.Dispatch<React.SetStateAction<readonly LayoutElement[]>>;
+  selectedLayoutsRef: React.RefObject<readonly LayoutElement[]>;
   selectionTextStyle: Partial<TextStyle> | undefined;
   selectionParagraphStyle: Partial<ParagraphStyle> | undefined;
   selectionColumnSetting: ColumnSetting | undefined;
@@ -42,8 +41,8 @@ export type UseEditorSelectionStyleResult = {
   setSelectionParagraphStyle: React.Dispatch<React.SetStateAction<Partial<ParagraphStyle> | undefined>>;
   setSelectionColumnSetting: React.Dispatch<React.SetStateAction<ColumnSetting | undefined>>;
   setSelectionEditableWidth: React.Dispatch<React.SetStateAction<number | undefined>>;
-  recomputeSelectionBoxStyle: (layouts: readonly LayoutBoxElement[]) => void;
-  recomputeSelectionImageStyle: (layouts: readonly LayoutBoxElement[]) => void;
+  recomputeSelectionBoxStyle: (layouts: readonly LayoutElement[]) => void;
+  recomputeSelectionImageStyle: (layouts: readonly LayoutElement[]) => void;
 };
 
 /**
@@ -66,8 +65,8 @@ export type UseEditorSelectionStyleResult = {
 export const useEditorSelectionStyle = ({
   editManagerRef,
 }: UseEditorSelectionStyleOptions): UseEditorSelectionStyleResult => {
-  const [selectedLayouts, setSelectedLayouts] = React.useState<readonly LayoutBoxElement[]>([]);
-  const selectedLayoutsRef = React.useRef<readonly LayoutBoxElement[]>(selectedLayouts);
+  const [selectedLayouts, setSelectedLayouts] = React.useState<readonly LayoutElement[]>([]);
+  const selectedLayoutsRef = React.useRef<readonly LayoutElement[]>(selectedLayouts);
 
   /**
    * EditManager.currentStyle 기반으로 Popover에 전달할 선택 스타일.
@@ -103,21 +102,21 @@ export const useEditorSelectionStyle = ({
   const [selectedTds, setSelectedTds] = React.useState<readonly LayoutTableCellElement[]>([]);
 
   const recomputeSelectionBoxStyle = React.useCallback(
-    (layouts: readonly LayoutBoxElement[]): void => {
+    (layouts: readonly LayoutElement[]): void => {
       setSelectionBoxStyle(computeSelectionBoxStyle(layouts));
     },
     [],
   );
 
   const recomputeSelectionImageStyle = React.useCallback(
-    (layouts: readonly LayoutBoxElement[]): void => {
+    (layouts: readonly LayoutElement[]): void => {
       setSelectionImageStyle(computeSelectionImageStyle(layouts));
     },
     [],
   );
 
   const recomputeSelectionTdStyle = React.useCallback(
-    (layouts: readonly LayoutBoxElement[]): void => {
+    (layouts: readonly LayoutElement[]): void => {
       const tds = resolveTdsFromLayouts(layouts);
       setSelectedTds(tds);
       setSelectionTdStyle(computeSelectionTdStyle(tds));

@@ -3,8 +3,8 @@
  * ColumnSettingDialog 컴포넌트와 LayoutEditor 모두 사용하는 공유 타입/상수를 제공한다.
  */
 
-import type { LayoutBoxElement } from 'layout-element';
-import { LayoutParagraphElement } from 'layout-element';
+import type { LayoutElement } from 'layout-element/react';
+import { LayoutParagraphElement, LayoutBoxElement } from 'layout-element';
 
 /** 단 설정 상태 (부모 폼에서 관리) */
 export type ColumnSetting = {
@@ -111,10 +111,11 @@ export const resolveParagraphFromLayout = (box: LayoutBoxElement): LayoutParagra
  * for (const p of paragraphs) { p.textStyle = ... }
  */
 export const resolveParagraphsFromLayouts = (
-  layouts: readonly LayoutBoxElement[],
+  layouts: readonly LayoutElement[],
 ): LayoutParagraphElement[] => {
   const result: LayoutParagraphElement[] = [];
   for (const layout of layouts) {
+    if (!(layout instanceof LayoutBoxElement)) continue;
     if (layout.contentType !== 'paragraph') continue;
     const paragraph = resolveParagraphFromLayout(layout);
     if (paragraph !== null) result.push(paragraph);

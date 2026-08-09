@@ -8,10 +8,10 @@
  * @module pattern-data
  */
 
-import type { BoxData, ParagraphData, TextData, ImageData } from 'layout-element/react';
+import type { BoxData, ParagraphData, TextData, ImageData, TableData, TableRowData, TableCellData } from 'layout-element/react';
 
 /** `id`를 가질 수 있는 레이아웃 자식 데이터의 유니언 타입. */
-type LayoutChildData = BoxData | ParagraphData | TextData | ImageData;
+type LayoutChildData = BoxData | ParagraphData | TextData | ImageData | TableData;
 
 /**
  * `BoxData.children`이 배열이면 각 요소에 대해 재귀 호출을 수행하고,
@@ -28,7 +28,7 @@ const stripIdsInChildren = (
   if (Array.isArray(children)) {
     return children.map((c) => stripChildIdsDeep(c)) as BoxData[];
   }
-  return stripChildIdsDeep(children) as ParagraphData | TextData | ImageData;
+  return stripChildIdsDeep(children) as ParagraphData | TextData | ImageData | TableData;
 };
 
 /**
@@ -48,7 +48,35 @@ const stripChildIdsDeep = (child: LayoutChildData): LayoutChildData => {
   if (rest.type === 'box') {
     return { ...rest, children: stripIdsInChildren(rest.children) };
   }
+  if (rest.type === 'table') {
+    return { ...rest, children: stripIdsInTableRows(rest.children) };
+  }
   return rest;
+};
+
+/**
+ * `TableRowData[]`에서 `id`를 재귀적으로 제거한다.
+ *
+ * 각 행의 `id`를 제거하고, 행의 셀(`TableCellData`)의 `id`도 제거하며,
+ * 셀 내부 `BoxData[]`에 대해서도 `stripIdsInChildren`을 재귀 호출한다.
+ *
+ * @param rows - 원본 행 배열
+ * @returns `id`가 재귀적으로 제거된 새 행 배열 (원본은 변경하지 않음)
+ * @throws 이 함수는 예외를 발생시키지 않습니다.
+ */
+const stripIdsInTableRows = (rows: TableRowData[]): TableRowData[] => {
+  return rows.map((row): TableRowData => {
+    const { id: _rowId, ...rowRest } = row;
+    void _rowId;
+    return {
+      ...rowRest,
+      children: rowRest.children.map((cell): TableCellData => {
+        const { id: _cellId, ...cellRest } = cell;
+        void _cellId;
+        return { ...cellRest, children: cellRest.children.map((box) => stripIdsDeep(box)) };
+      }),
+    };
+  });
 };
 
 /**

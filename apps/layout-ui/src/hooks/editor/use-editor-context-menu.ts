@@ -1,5 +1,5 @@
 import * as React from 'react';
-import type { BoxPosition, BoxRole, BoxData, DocumentData } from 'layout-element/react';
+import type { BoxPosition, BoxRole, BoxData, DocumentData, LayoutElement } from 'layout-element/react';
 import { LayoutBoxElement } from 'layout-element/react';
 import { LayoutParagraphElement } from 'layout-element/react';
 import { LayoutTableCellElement } from 'layout-element';
@@ -32,9 +32,9 @@ export type PatternDialogState = {
 export type UseEditorContextMenuOptions = {
   editManager: React.RefObject<EditManager | null>;
   rootRef: React.RefObject<HTMLElement | null>;
-  selectedLayoutsRef: React.RefObject<readonly LayoutBoxElement[]>;
+  selectedLayoutsRef: React.RefObject<readonly LayoutElement[]>;
   syncDocumentDataFromElement: () => void;
-  recomputeSelectionBoxStyle: (layouts: readonly LayoutBoxElement[]) => void;
+  recomputeSelectionBoxStyle: (layouts: readonly LayoutElement[]) => void;
   role: LayoutEditorRole;
   isReady: boolean;
   onDeleteRequest: () => void;
@@ -157,7 +157,9 @@ export const useEditorContextMenu = ({
     setAnchorRect(null);
     if (!target) return;
     const targets = selectedLayoutsRef.current.length > 0 ? selectedLayoutsRef.current : [target];
-    for (const t of targets) { t.role = boxRole; }
+    for (const t of targets) {
+      if (t instanceof LayoutBoxElement) t.role = boxRole;
+    }
     syncDocumentDataFromElement();
     recomputeSelectionBoxStyle(targets);
   }, [selectedLayoutsRef, syncDocumentDataFromElement, recomputeSelectionBoxStyle]);
@@ -167,6 +169,7 @@ export const useEditorContextMenu = ({
     if (!target) { close(); return; }
     const targets = selectedLayoutsRef.current.length > 0 ? selectedLayoutsRef.current : [target];
     for (const t of targets) {
+      if (!(t instanceof LayoutBoxElement)) continue;
       if (t.position !== position) t.convertPosition(position);
     }
     syncDocumentDataFromElement();
@@ -349,7 +352,9 @@ export const useEditorContextMenu = ({
     // 우클릭 메뉴에만 '선택 안함' 옵션을 맨 앞에 추가
     const options = [NONE_ROLE_OPTION, ...baseOptions];
     const target = targetRef.current;
-    const selected = selectedLayoutsRef.current;
+    const selected = selectedLayoutsRef.current.filter(
+      (l): l is LayoutBoxElement => l instanceof LayoutBoxElement,
+    );
     const currentRole = target
       ? (selected.length > 0
         ? (selected.every((b) => b.role === selected[0]!.role) ? selected[0]!.role : 'none')

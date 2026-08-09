@@ -13,7 +13,7 @@ import type {
   EditModeState,
   LayoutEditModeInput,
 } from 'layout-element/react';
-import type { TextStyle, ParagraphStyle, ImageObjectFit } from 'layout-element/react';
+import type { TextStyle, ParagraphStyle, ImageObjectFit, LayoutElement } from 'layout-element/react';
 import { LayoutBoxElement, LayoutImageElement, LayoutTableCellElement, Z_INDEX_MAX_LAYOUT } from 'layout-element';
 import {
   DEFAULT_COLUMN_SETTING,
@@ -422,9 +422,12 @@ export const recomputeSelectionColumnSetting = (
  * // 상단 툴바에서 z-index를 5 → 7로 변경
  * buildSelectionKey([boxA]) // 'id-a:7' (키가 변경되어 Popover 동기화 트리거)
  */
-export const buildSelectionKey = (layouts: readonly LayoutBoxElement[]): string => {
+export const buildSelectionKey = (layouts: readonly LayoutElement[]): string => {
   if (layouts.length === 0) return '';
-  return layouts.map((l) => `${l.id}:${l.zIndex}`).sort().join('|');
+  return layouts.map((l) => {
+    const z = l instanceof LayoutBoxElement ? l.zIndex : 0;
+    return `${l.id}:${z}`;
+  }).sort().join('|');
 };
 
 /**
@@ -472,9 +475,10 @@ export const extractColumnSettingFromParagraph = (
  * @param layouts - Selected box element array
  * @returns Partial box style with conflicting fields removed
  */
-export const computeSelectionBoxStyle = (layouts: readonly LayoutBoxElement[]): PartialBoxStyle | undefined => {
-  if (layouts.length < 1) return undefined;
-  const first = layouts[0]!;
+export const computeSelectionBoxStyle = (layouts: readonly LayoutElement[]): PartialBoxStyle | undefined => {
+  const boxes = layouts.filter((l): l is LayoutBoxElement => l instanceof LayoutBoxElement);
+  if (boxes.length < 1) return undefined;
+  const first = boxes[0]!;
   const next: PartialBoxStyle = {
     paddingTop: first.paddingTop,
     paddingRight: first.paddingRight,
@@ -494,8 +498,8 @@ export const computeSelectionBoxStyle = (layouts: readonly LayoutBoxElement[]): 
     priority: first.priority,
   };
 
-  for (let i = 1; i < layouts.length; i++) {
-    const b = layouts[i]!;
+  for (let i = 1; i < boxes.length; i++) {
+    const b = boxes[i]!;
     if (next.paddingTop !== b.paddingTop) delete next.paddingTop;
     if (next.paddingRight !== b.paddingRight) delete next.paddingRight;
     if (next.paddingBottom !== b.paddingBottom) delete next.paddingBottom;
@@ -523,8 +527,10 @@ export const computeSelectionBoxStyle = (layouts: readonly LayoutBoxElement[]): 
  * @param layouts - Selected box element array
  * @returns Partial image style with conflicting fields removed
  */
-export const computeSelectionImageStyle = (layouts: readonly LayoutBoxElement[]): PartialImageStyle | undefined => {
-  const imageBoxes = layouts.filter((l) => l.contentType === 'image');
+export const computeSelectionImageStyle = (layouts: readonly LayoutElement[]): PartialImageStyle | undefined => {
+  const imageBoxes = layouts.filter(
+    (l): l is LayoutBoxElement => l instanceof LayoutBoxElement && l.contentType === 'image',
+  );
   if (imageBoxes.length < 1) return undefined;
   const imageElements = imageBoxes
     .map((b) => b.items[0])
@@ -590,12 +596,13 @@ export const computeSelectionImageStyle = (layouts: readonly LayoutBoxElement[])
  * applyZIndexOrderChange(selectedLayouts, 'bring-to-front'); // 비교 대상에서 lock/예약 제외 → 선택 박스만 남아 z 유지
  */
 export const applyZIndexOrderChange = (
-  selectedLayouts: readonly LayoutBoxElement[],
+  selectedLayouts: readonly LayoutElement[],
   order: 'bring-to-front' | 'bring-forward' | 'send-backward' | 'send-to-back',
 ): void => {
-  if (selectedLayouts.length < 1) return;
+  const boxes = selectedLayouts.filter((l): l is LayoutBoxElement => l instanceof LayoutBoxElement);
+  if (boxes.length < 1) return;
 
-  for (const box of selectedLayouts) {
+  for (const box of boxes) {
     const parent = box.parentElement;
     if (!parent) continue;
 
@@ -738,13 +745,14 @@ export const applyPopoverColumnSetting = (
  * @param partial - Partial box style to apply
  */
 export const applyPopoverBoxStyle = (
-  selectedLayouts: readonly LayoutBoxElement[],
+  selectedLayouts: readonly LayoutElement[],
   partial: PartialBoxStyle,
 ): void => {
-  if (selectedLayouts.length < 1) return;
+  const boxes = selectedLayouts.filter((l): l is LayoutBoxElement => l instanceof LayoutBoxElement);
+  if (boxes.length < 1) return;
   const pKey = Object.keys(partial) as (keyof PartialBoxStyle)[];
-  for (let i = 0; i < selectedLayouts.length; i++) {
-    const box = selectedLayouts[i]!;
+  for (let i = 0; i < boxes.length; i++) {
+    const box = boxes[i]!;
     for (let j = 0; j < pKey.length; j++) {
       const key = pKey[j]!;
       const value = partial[key];
@@ -785,10 +793,12 @@ export const applyPopoverBoxStyle = (
  * @param partial - Partial image style to apply
  */
 export const applyPopoverImageStyle = (
-  selectedLayouts: readonly LayoutBoxElement[],
+  selectedLayouts: readonly LayoutElement[],
   partial: PartialImageStyle,
 ): void => {
-  const imageBoxes = selectedLayouts.filter((l) => l.contentType === 'image');
+  const imageBoxes = selectedLayouts.filter(
+    (l): l is LayoutBoxElement => l instanceof LayoutBoxElement && l.contentType === 'image',
+  );
   if (imageBoxes.length < 1) return;
   const imageElements = imageBoxes
     .map((b) => b.items[0])
@@ -828,7 +838,7 @@ export { resolveParagraphsFromLayouts };
  * @returns 중복 제거된 TD 요소 배열. 어떤 박스도 TD 내부에 없으면 빈 배열.
  */
 export const resolveTdsFromLayouts = (
-  layouts: readonly LayoutBoxElement[],
+  layouts: readonly LayoutElement[],
 ): LayoutTableCellElement[] => {
   const tds: LayoutTableCellElement[] = [];
   const seen = new Set<LayoutTableCellElement>();
@@ -862,15 +872,15 @@ export const computeSelectionTdStyle = (
   const first = tds[0]!;
   const diagonals = first.diagonals ?? [];
   const next: PartialTdStyle = {
-    borderTopWidth: first.borderTop?.width ?? 0,
-    borderColor: first.borderTop?.color ?? undefined,
-    borderTopStyle: first.borderTop?.style ?? 'solid',
-    borderRightWidth: first.borderRight?.width ?? 0,
-    borderRightStyle: first.borderRight?.style ?? 'solid',
-    borderBottomWidth: first.borderBottom?.width ?? 0,
-    borderBottomStyle: first.borderBottom?.style ?? 'solid',
-    borderLeftWidth: first.borderLeft?.width ?? 0,
-    borderLeftStyle: first.borderLeft?.style ?? 'solid',
+    borderTopWidth: first.borderTopWidth ?? 0,
+    borderColor: first.borderTopColor ?? undefined,
+    borderTopStyle: first.borderTopStyle ?? 'solid',
+    borderRightWidth: first.borderRightWidth ?? 0,
+    borderRightStyle: first.borderRightStyle ?? 'solid',
+    borderBottomWidth: first.borderBottomWidth ?? 0,
+    borderBottomStyle: first.borderBottomStyle ?? 'solid',
+    borderLeftWidth: first.borderLeftWidth ?? 0,
+    borderLeftStyle: first.borderLeftStyle ?? 'solid',
     paddingTop: first.paddingTop,
     paddingRight: first.paddingRight,
     paddingBottom: first.paddingBottom,
@@ -886,15 +896,15 @@ export const computeSelectionTdStyle = (
   for (let i = 1; i < tds.length; i++) {
     const td = tds[i]!;
     const tdDiagonals = td.diagonals ?? [];
-    if (next.borderTopWidth !== (td.borderTop?.width ?? 0)) delete next.borderTopWidth;
-    if (next.borderColor !== (td.borderTop?.color ?? undefined)) delete next.borderColor;
-    if (next.borderTopStyle !== (td.borderTop?.style ?? 'solid')) delete next.borderTopStyle;
-    if (next.borderRightWidth !== (td.borderRight?.width ?? 0)) delete next.borderRightWidth;
-    if (next.borderRightStyle !== (td.borderRight?.style ?? 'solid')) delete next.borderRightStyle;
-    if (next.borderBottomWidth !== (td.borderBottom?.width ?? 0)) delete next.borderBottomWidth;
-    if (next.borderBottomStyle !== (td.borderBottom?.style ?? 'solid')) delete next.borderBottomStyle;
-    if (next.borderLeftWidth !== (td.borderLeft?.width ?? 0)) delete next.borderLeftWidth;
-    if (next.borderLeftStyle !== (td.borderLeft?.style ?? 'solid')) delete next.borderLeftStyle;
+    if (next.borderTopWidth !== (td.borderTopWidth ?? 0)) delete next.borderTopWidth;
+    if (next.borderColor !== (td.borderTopColor ?? undefined)) delete next.borderColor;
+    if (next.borderTopStyle !== (td.borderTopStyle ?? 'solid')) delete next.borderTopStyle;
+    if (next.borderRightWidth !== (td.borderRightWidth ?? 0)) delete next.borderRightWidth;
+    if (next.borderRightStyle !== (td.borderRightStyle ?? 'solid')) delete next.borderRightStyle;
+    if (next.borderBottomWidth !== (td.borderBottomWidth ?? 0)) delete next.borderBottomWidth;
+    if (next.borderBottomStyle !== (td.borderBottomStyle ?? 'solid')) delete next.borderBottomStyle;
+    if (next.borderLeftWidth !== (td.borderLeftWidth ?? 0)) delete next.borderLeftWidth;
+    if (next.borderLeftStyle !== (td.borderLeftStyle ?? 'solid')) delete next.borderLeftStyle;
     if (next.paddingTop !== td.paddingTop) delete next.paddingTop;
     if (next.paddingRight !== td.paddingRight) delete next.paddingRight;
     if (next.paddingBottom !== td.paddingBottom) delete next.paddingBottom;
@@ -912,12 +922,22 @@ export const computeSelectionTdStyle = (
 /**
  * 부분 TD 스타일을 선택된 TD 요소들에 적용한다.
  *
- * border 변경 시 TD의 `data` setter를 통해 전체 data를 재설정하여 border 레이어가
- * 갱신되도록 한다. padding/diagonals/backgroundColor는 TD의 setter로 직접 적용한다.
- * border 변경 후 parent table의 `layout()`을 호출하여 border 렌더링을 갱신한다.
+ * 사용자가 설정한 값을 TD 요소의 setter에 그대로 넘긴다. 드로잉 여부/시점은 TD 요소가
+ * 스스로 결정한다(각 setter는 `isConnected`/`_refreshParentTableBorder`/`layout()`/
+ * `_renderDiagonals()` 등을 내장). border 4면 color는 `borderColor` 하나로 통합 적용하고,
+ * 대각선 토글(`diagonalTlBr`/`diagonalTrBl`)은 기존 `diagonals` 배열과 병합한다.
  *
  * @param tds - 적용 대상 TD 요소 배열
  * @param partial - 부분 TD 스타일
+ * @returns 없음(void). setter 호출만 수행한다.
+ * @throws TD setter가 예외를 던지면 전파한다.
+ * @example
+ * // 상단 border 너비 2px, 배경 빨강
+ * applyPopoverTdStyle([td], { borderTopWidth: 2, backgroundColor: '#ff0000' });
+ * // 모든 면의 border 색을 검정으로 통합
+ * applyPopoverTdStyle([td], { borderColor: '#000000' });
+ * // tl-br 대각선 토글 on
+ * applyPopoverTdStyle([td], { diagonalTlBr: true });
  */
 export const applyPopoverTdStyle = (
   tds: readonly LayoutTableCellElement[],
@@ -925,60 +945,30 @@ export const applyPopoverTdStyle = (
 ): void => {
   if (tds.length < 1) return;
 
-  const pKeys = Object.keys(partial) as (keyof PartialTdStyle)[];
-
-  const hasBorderKey = (side: 'Top' | 'Right' | 'Bottom' | 'Left'): boolean =>
-    pKeys.includes(`border${side}Width` as keyof PartialTdStyle)
-    || pKeys.includes(`border${side}Style` as keyof PartialTdStyle);
-
-  const hasBorderColor = pKeys.includes('borderColor');
-  const hasAnyBorderKey = hasBorderKey('Top') || hasBorderKey('Right') || hasBorderKey('Bottom') || hasBorderKey('Left') || hasBorderColor;
-
-  const hasDiagonalKey = pKeys.includes('diagonalTlBr') || pKeys.includes('diagonalTrBl');
-
   for (const td of tds) {
-    if (hasAnyBorderKey) {
-      const currentData = td.data;
+    let pendingDiagonals: Set<'tl-br' | 'tr-bl'> | null = null;
 
-      const buildEdge = (
-        existing: { width: number; color: string; style?: BoxBorderStyle } | undefined,
-        side: 'Top' | 'Right' | 'Bottom' | 'Left',
-      ): { width: number; color: string; style?: BoxBorderStyle } | undefined => {
-        const widthKey = `border${side}Width` as keyof PartialTdStyle;
-        const styleKey = `border${side}Style` as keyof PartialTdStyle;
-        const width = partial[widthKey] !== undefined ? (partial[widthKey] as number) : existing?.width;
-        const color = hasBorderColor
-          ? (partial.borderColor as string | null) ?? undefined
-          : existing?.color;
-        const style = partial[styleKey] !== undefined ? (partial[styleKey] as BoxBorderStyle) : existing?.style ?? 'solid';
-        if (width === undefined && color === undefined) return existing;
-        if (color === undefined) return undefined;
-        return { width: width ?? 0, color, style };
-      };
-
-      if (hasBorderKey('Top')) td.borderTop = buildEdge(currentData.borderTop, 'Top');
-      if (hasBorderKey('Right')) td.borderRight = buildEdge(currentData.borderRight, 'Right');
-      if (hasBorderKey('Bottom')) td.borderBottom = buildEdge(currentData.borderBottom, 'Bottom');
-      if (hasBorderKey('Left')) td.borderLeft = buildEdge(currentData.borderLeft, 'Left');
-    }
-
-    if (hasDiagonalKey) {
-      const currentDiagonals = new Set(td.diagonals ?? []);
-      if (pKeys.includes('diagonalTlBr')) {
-        if (partial.diagonalTlBr) currentDiagonals.add('tl-br');
-        else currentDiagonals.delete('tl-br');
-      }
-      if (pKeys.includes('diagonalTrBl')) {
-        if (partial.diagonalTrBl) currentDiagonals.add('tr-bl');
-        else currentDiagonals.delete('tr-bl');
-      }
-      td.diagonals = currentDiagonals.size > 0 ? Array.from(currentDiagonals) as Array<'tl-br' | 'tr-bl'> : undefined;
-    }
-
-    for (const key of pKeys) {
+    for (const key of Object.keys(partial) as (keyof PartialTdStyle)[]) {
       const value = partial[key];
-      if (value === undefined) continue;
+      //if (value === undefined) continue;
+
       switch (key) {
+        case 'borderTopWidth': td.borderTopWidth = value as number; break;
+        case 'borderTopStyle': td.borderTopStyle = value as BoxBorderStyle; break;
+        case 'borderRightWidth': td.borderRightWidth = value as number; break;
+        case 'borderRightStyle': td.borderRightStyle = value as BoxBorderStyle; break;
+        case 'borderBottomWidth': td.borderBottomWidth = value as number; break;
+        case 'borderBottomStyle': td.borderBottomStyle = value as BoxBorderStyle; break;
+        case 'borderLeftWidth': td.borderLeftWidth = value as number; break;
+        case 'borderLeftStyle': td.borderLeftStyle = value as BoxBorderStyle; break;
+        case 'borderColor': {
+          const color = (value as string | null) ?? undefined;
+          td.borderTopColor = color;
+          td.borderRightColor = color;
+          td.borderBottomColor = color;
+          td.borderLeftColor = color;
+          break;
+        }
         case 'paddingTop': td.paddingTop = value as number; break;
         case 'paddingRight': td.paddingRight = value as number; break;
         case 'paddingBottom': td.paddingBottom = value as number; break;
@@ -987,8 +977,28 @@ export const applyPopoverTdStyle = (
         case 'backgroundOpacity': td.backgroundOpacity = value as number; break;
         case 'diagonalWidth': td.diagonalWidth = value as number; break;
         case 'diagonalColor': td.diagonalColor = (value as string) || undefined; break;
+        case 'diagonalTlBr':
+        case 'diagonalTrBl': {
+          if (pendingDiagonals === null) {
+            pendingDiagonals = new Set(td.diagonals ?? []);
+          }
+          if (key === 'diagonalTlBr') {
+            if (value) pendingDiagonals.add('tl-br');
+            else pendingDiagonals.delete('tl-br');
+          } else {
+            if (value) pendingDiagonals.add('tr-bl');
+            else pendingDiagonals.delete('tr-bl');
+          }
+          break;
+        }
         default: break;
       }
+    }
+
+    if (pendingDiagonals !== null) {
+      td.diagonals = pendingDiagonals.size > 0
+        ? Array.from(pendingDiagonals) as Array<'tl-br' | 'tr-bl'>
+        : undefined;
     }
   }
 };

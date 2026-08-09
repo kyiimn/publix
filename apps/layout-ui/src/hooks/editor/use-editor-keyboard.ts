@@ -1,6 +1,5 @@
 import * as React from 'react';
-import type { EditManager } from 'layout-element/react';
-import type { LayoutBoxElement } from 'layout-element';
+import type { EditManager, LayoutElement } from 'layout-element/react';
 import type { ToolbarMode } from '@/components/editor/editor-mode-toolbar';
 import type { ZIndexOrder } from '@/components/editor/editor-toolbar';
 import { ZOOM_SLIDER_MIN, ZOOM_SLIDER_MAX, ZOOM_WHEEL_STEP } from '@/components/editor/zoom-bar';
@@ -9,7 +8,7 @@ type UseEditorKeyboardOptions = {
   /** EditManager ref — 포커스/모드/단축키 동작 제어용. */
   editManagerRef: React.RefObject<EditManager | null>;
   /** 현재 선택된 레이아웃 ref (최신값을 읽기 위한 ref). */
-  selectedLayoutsRef: React.RefObject<readonly LayoutBoxElement[]>;
+  selectedLayoutsRef: React.RefObject<readonly LayoutElement[]>;
   /** 툴바 모드 setter. `draw-table` 요청 시 다이얼로그를 여는 wrapper일 수도 있다. */
   setToolbarMode: (mode: ToolbarMode) => void;
   /** Ctrl 키 누름 여부 setter. */

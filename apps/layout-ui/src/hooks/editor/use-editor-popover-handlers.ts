@@ -1,5 +1,5 @@
 import * as React from 'react';
-import type { LayoutBoxElement } from 'layout-element';
+import type { LayoutElement } from 'layout-element/react';
 import type { TextStyle, ParagraphStyle } from 'layout-element/react';
 import type { ColumnSetting } from '@/components/editor/column-setting';
 import { resolveParagraphsFromLayouts } from '@/components/editor/column-setting';
@@ -27,13 +27,13 @@ import {
 
 type UseEditorPopoverHandlersOptions = {
   /** 현재 선택된 레이아웃 요소 배열. */
-  selectedLayouts: readonly LayoutBoxElement[];
+  selectedLayouts: readonly LayoutElement[];
   /** LayoutDocumentElement.data 동기화 콜백. */
   syncDocumentDataFromElement: () => void;
   /** selectionBoxStyle 갱신 콜백 (z-index/role/priority 변경 후 동기화). */
-  recomputeSelectionBoxStyle: (layouts: readonly LayoutBoxElement[]) => void;
+  recomputeSelectionBoxStyle: (layouts: readonly LayoutElement[]) => void;
   /** selectionImageStyle 갱신 콜백. */
-  recomputeSelectionImageStyle: (layouts: readonly LayoutBoxElement[]) => void;
+  recomputeSelectionImageStyle: (layouts: readonly LayoutElement[]) => void;
   /** selectionTextStyle 갱신 setter. */
   setSelectionTextStyle: (value: Partial<TextStyle> | undefined) => void;
   /** selectionParagraphStyle 갱신 setter. */
