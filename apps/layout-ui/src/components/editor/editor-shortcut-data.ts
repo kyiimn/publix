@@ -115,4 +115,23 @@ export const SHORTCUT_CATEGORIES: readonly ShortcutCategory[] = [
       { keys: ['(드래그 중)', '+', 'Esc'], action: '삽입 취소 (모드 유지)' },
     ],
   },
+  {
+    title: '표 편집',
+    entries: [
+      { keys: ['F5'], action: '셀 블록 모드 전환 (단일 → 범위 → 전체 → 단일)' },
+      { keys: ['F7'], action: '현재 열 전체 선택' },
+      { keys: ['F8'], action: '현재 행 전체 선택' },
+      { keys: ['Esc'], action: '셀 블록 종료 + 텍스트 편집 모드 시 해당 셀 포커스' },
+      { keys: ['←', '/', '↑', '/', '→', '/', '↓'], action: '셀 이동 (병합 셀 건너뜀)' },
+      { keys: ['Alt', '+', '←', '/', '→'], action: '열 너비 1mm 리사이즈' },
+      { keys: ['Alt', '+', '↑', '/', '↓'], action: '행 높이 1mm 리사이즈' },
+      { keys: ['Ctrl', '+', 'Alt', '+', '↑'], action: '위쪽에 행 추가' },
+      { keys: ['Ctrl', '+', 'Alt', '+', '↓'], action: '아래쪽에 행 추가' },
+      { keys: ['Ctrl', '+', 'Alt', '+', '←'], action: '왼쪽에 열 추가' },
+      { keys: ['Ctrl', '+', 'Alt', '+', '→'], action: '오른쪽에 열 추가' },
+      { keys: ['M'], action: '셀 병합/해제 토글' },
+      { keys: ['W'], action: '선택 영역 열 너비 균등 분할' },
+      { keys: ['H'], action: '선택 영역 행 높이 균등 분할' },
+    ],
+  },
 ] as const;
