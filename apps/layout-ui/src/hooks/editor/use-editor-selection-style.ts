@@ -1,7 +1,6 @@
 import * as React from 'react';
 import type { EditManager, EditManagerEvent, LayoutElement } from 'layout-element/react';
 import type { TextStyle, ParagraphStyle } from 'layout-element/react';
-import type { TableStructureEditor, TableCellSelection } from 'layout-element/react';
 import type { ColumnSetting } from '@/components/editor/column-setting';
 import { resolveParagraphsFromLayouts } from '@/components/editor/column-setting';
 import type { PartialBoxStyle } from '@/components/editor/box-style-popover';
@@ -44,16 +43,6 @@ export type UseEditorSelectionStyleResult = {
   setSelectionEditableWidth: React.Dispatch<React.SetStateAction<number | undefined>>;
   recomputeSelectionBoxStyle: (layouts: readonly LayoutElement[]) => void;
   recomputeSelectionImageStyle: (layouts: readonly LayoutElement[]) => void;
-  /** 셀 블록(F5/F7/F8) 활성 여부. `cellSelectionChange` 이벤트로 추적. */
-  cellBlockActive: boolean;
-  /** 현재 셀 블록이 속한 테이블의 TableStructureEditor. 셀 블록 비활성 시 null. */
-  tableStructureEditorRef: React.RefObject<TableStructureEditor | null>;
-  /** 셀 병합 가능 여부. range/all 모드에서 2개 이상 셀 선택 시 true. */
-  canMerge: boolean;
-  /** 셀 분할 가능 여부. 포커스 셀의 colspan/rowspan > 1일 때 true. */
-  canUnmerge: boolean;
-  /** 현재 셀 블록 선택 상태. merge/unmerge 시 필요. 셀 블록 비활성 시 null. */
-  tableCellSelectionRef: React.RefObject<TableCellSelection | null>;
 };
 
 /**
@@ -111,11 +100,6 @@ export const useEditorSelectionStyle = ({
 
   const [selectionTdStyle, setSelectionTdStyle] = React.useState<PartialTdStyle | undefined>(undefined);
   const [selectedTds, setSelectedTds] = React.useState<readonly LayoutTableCellElement[]>([]);
-  const [cellBlockActive, setCellBlockActive] = React.useState(false);
-  const [canMerge, setCanMerge] = React.useState(false);
-  const [canUnmerge, setCanUnmerge] = React.useState(false);
-  const tableStructureEditorRef = React.useRef<TableStructureEditor | null>(null);
-  const tableCellSelectionRef = React.useRef<TableCellSelection | null>(null);
 
   const recomputeSelectionBoxStyle = React.useCallback(
     (layouts: readonly LayoutElement[]): void => {
@@ -186,37 +170,6 @@ export const useEditorSelectionStyle = ({
     };
   }, [editManagerRef, recomputeSelectionBoxStyle, recomputeSelectionImageStyle, recomputeSelectionTdStyle]);
 
-  React.useEffect(() => {
-    if (!editManagerRef.current) return;
-    const manager = editManagerRef.current;
-    const handleCellSelectionChange = (event: EditManagerEvent): void => {
-      const detail = event.cellSelectionDetail;
-      if (!detail) return;
-      const active = detail.selection !== null;
-      setCellBlockActive(active);
-      tableCellSelectionRef.current = detail.selection;
-      if (active && detail.selectedCells.length > 0) {
-        const tableEl = detail.selectedCells[0]?.closest('x-layout-table') as
-          | { structureEditor: TableStructureEditor | null }
-          | null;
-        tableStructureEditorRef.current = tableEl?.structureEditor ?? null;
-        setCanMerge(detail.selection?.mode !== 'single' && detail.selectedCells.length >= 2);
-        const focusCell = detail.selectedCells[0];
-        const cs = focusCell?.colspan ?? 1;
-        const rs = focusCell?.rowspan ?? 1;
-        setCanUnmerge(cs > 1 || rs > 1);
-      } else {
-        tableStructureEditorRef.current = null;
-        setCanMerge(false);
-        setCanUnmerge(false);
-      }
-    };
-    manager.addEventListener('cellSelectionChange', handleCellSelectionChange);
-    return () => {
-      manager.removeEventListener('cellSelectionChange', handleCellSelectionChange);
-    };
-  }, [editManagerRef]);
-
   return {
     selectedLayouts,
     setSelectedLayouts,
@@ -238,10 +191,5 @@ export const useEditorSelectionStyle = ({
     setSelectionEditableWidth,
     recomputeSelectionBoxStyle,
     recomputeSelectionImageStyle,
-    cellBlockActive,
-    tableStructureEditorRef,
-    canMerge,
-    canUnmerge,
-    tableCellSelectionRef,
   };
 };

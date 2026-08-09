@@ -5,7 +5,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Separator } from '@/components/ui/separator';
 import { Kbd, KbdGroup } from '@/components/ui/kbd';
-import { Settings2, PanelRightIcon, PanelRightCloseIcon, Trash2, ChevronsUp, ChevronUp, ChevronDown, ChevronsDown, Undo2, Redo2, Magnet, PenTool, SquareDashed, ArrowUpFromLine, ArrowDownFromLine, ArrowLeftFromLine, ArrowRightFromLine, Rows2, Columns2, TableCellsMerge, TableCellsSplit } from 'lucide-react';
+import { Settings2, PanelRightIcon, PanelRightCloseIcon, Trash2, ChevronsUp, ChevronUp, ChevronDown, ChevronsDown, Undo2, Redo2, Magnet, PenTool, SquareDashed, ArrowUpFromLine, ArrowDownFromLine, ArrowLeftFromLine, ArrowRightFromLine, Rows2, Columns2, TableCellsMerge, TableCellsSplit, AlignHorizontalDistributeCenter, AlignVerticalDistributeCenter } from 'lucide-react';
 import type { BoxPosition, BoxBorderStyle } from 'layout-element/react';
 import { TextStylePopover } from '@/components/editor/text-style-popover';
 import { ColumnSettingPopover } from '@/components/editor/column-setting-popover';
@@ -144,6 +144,12 @@ type EditorToolbarProps = {
   onMerge: () => void;
   /** 셀 분할 콜백. */
   onUnmerge: () => void;
+  /** 열 너비/행 높이 균등분할 가능 여부. range 모드일 때 true. */
+  canEqualize: boolean;
+  /** 열 너비 균등분할 콜백. */
+  onEqualizeColWidth: () => void;
+  /** 행 높이 균등분할 콜백. */
+  onEqualizeRowHeight: () => void;
 };
 
 /**
@@ -233,6 +239,9 @@ export function EditorToolbar({
   canUnmerge,
   onMerge,
   onUnmerge,
+  canEqualize,
+  onEqualizeColWidth,
+  onEqualizeRowHeight,
 }: EditorToolbarProps): React.ReactElement {
   return (
     <div className="flex items-center gap-2 border-b bg-card px-3 py-1.5">
@@ -657,6 +666,44 @@ export function EditorToolbar({
             )}
           />
           <TooltipContent>셀 분할</TooltipContent>
+        </Tooltip>
+        <Tooltip>
+          <TooltipTrigger
+            render={(props) => (
+              <Button
+                {...props}
+                type="button"
+                variant="ghost"
+                size="icon"
+                onClick={onEqualizeColWidth}
+                disabled={!canEqualize}
+                className={cn('size-7', !canEqualize && 'opacity-50')}
+                aria-label="열 너비 균등분할"
+              >
+                <AlignHorizontalDistributeCenter className="size-3.5" />
+              </Button>
+            )}
+          />
+          <TooltipContent>열 너비 균등분할</TooltipContent>
+        </Tooltip>
+        <Tooltip>
+          <TooltipTrigger
+            render={(props) => (
+              <Button
+                {...props}
+                type="button"
+                variant="ghost"
+                size="icon"
+                onClick={onEqualizeRowHeight}
+                disabled={!canEqualize}
+                className={cn('size-7', !canEqualize && 'opacity-50')}
+                aria-label="행 높이 균등분할"
+              >
+                <AlignVerticalDistributeCenter className="size-3.5" />
+              </Button>
+            )}
+          />
+          <TooltipContent>행 높이 균등분할</TooltipContent>
         </Tooltip>
       </div>
       <Separator orientation="vertical" />
