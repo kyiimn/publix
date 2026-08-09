@@ -5,7 +5,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Separator } from '@/components/ui/separator';
 import { Kbd, KbdGroup } from '@/components/ui/kbd';
-import { Settings2, PanelRightIcon, PanelRightCloseIcon, Trash2, ChevronsUp, ChevronUp, ChevronDown, ChevronsDown, Undo2, Redo2, Magnet, PenTool, SquareDashed } from 'lucide-react';
+import { Settings2, PanelRightIcon, PanelRightCloseIcon, Trash2, ChevronsUp, ChevronUp, ChevronDown, ChevronsDown, Undo2, Redo2, Magnet, PenTool, SquareDashed, ArrowUpFromLine, ArrowDownFromLine, ArrowLeftFromLine, ArrowRightFromLine, Rows2, Columns2, TableCellsMerge, TableCellsSplit } from 'lucide-react';
 import type { BoxPosition, BoxBorderStyle } from 'layout-element/react';
 import { TextStylePopover } from '@/components/editor/text-style-popover';
 import { ColumnSettingPopover } from '@/components/editor/column-setting-popover';
@@ -122,6 +122,28 @@ type EditorToolbarProps = {
   showPlaceholderBorders: boolean;
   /** placeholder border 표시 토글 콜백. */
   onShowPlaceholderBordersChange: (enabled: boolean) => void;
+  /** 셀 블록(F5) 활성 여부. false면 표 편집 버튼 그룹 비활성화. */
+  cellBlockActive: boolean;
+  /** 위쪽에 행 삽입 콜백. */
+  onInsertRowAbove: () => void;
+  /** 아랫쪽에 행 삽입 콜백. */
+  onInsertRowBelow: () => void;
+  /** 왼쪽에 열 삽입 콜백. */
+  onInsertColLeft: () => void;
+  /** 오른쪽에 열 삽입 콜백. */
+  onInsertColRight: () => void;
+  /** 행 삭제 콜백. */
+  onDeleteRow: () => void;
+  /** 열 삭제 콜백. */
+  onDeleteCol: () => void;
+  /** 셀 병합 가능 여부. range/all 모드에서 2개 이상 셀 선택 시 true. */
+  canMerge: boolean;
+  /** 셀 분할 가능 여부. 포커스 셀이 병합된 셀(colspan/rowspan > 1)일 때 true. */
+  canUnmerge: boolean;
+  /** 셀 병합 콜백. */
+  onMerge: () => void;
+  /** 셀 분할 콜백. */
+  onUnmerge: () => void;
 };
 
 /**
@@ -200,6 +222,17 @@ export function EditorToolbar({
   onPersistentDrawModeChange,
   showPlaceholderBorders,
   onShowPlaceholderBordersChange,
+  cellBlockActive,
+  onInsertRowAbove,
+  onInsertRowBelow,
+  onInsertColLeft,
+  onInsertColRight,
+  onDeleteRow,
+  onDeleteCol,
+  canMerge,
+  canUnmerge,
+  onMerge,
+  onUnmerge,
 }: EditorToolbarProps): React.ReactElement {
   return (
     <div className="flex items-center gap-2 border-b bg-card px-3 py-1.5">
@@ -468,6 +501,164 @@ export function EditorToolbar({
         />
         <TooltipContent>안내선 표시 (켜짐: 보더 없는 요소에 점선 표시 / 꺼짐: 숨김)</TooltipContent>
       </Tooltip>
+      <Separator orientation="vertical" />
+      <div className="flex items-center" role="group" aria-label="표 행/열 삽입/삭제">
+        <Tooltip>
+          <TooltipTrigger
+            render={(props) => (
+              <Button
+                {...props}
+                type="button"
+                variant="ghost"
+                size="icon"
+                onClick={onInsertRowAbove}
+                disabled={!cellBlockActive}
+                className={cn('size-7', !cellBlockActive && 'opacity-50')}
+                aria-label="위쪽에 행 삽입"
+              >
+                <ArrowUpFromLine className="size-3.5" />
+              </Button>
+            )}
+          />
+          <TooltipContent>위쪽에 행 삽입</TooltipContent>
+        </Tooltip>
+        <Tooltip>
+          <TooltipTrigger
+            render={(props) => (
+              <Button
+                {...props}
+                type="button"
+                variant="ghost"
+                size="icon"
+                onClick={onInsertRowBelow}
+                disabled={!cellBlockActive}
+                className={cn('size-7', !cellBlockActive && 'opacity-50')}
+                aria-label="아랫쪽에 행 삽입"
+              >
+                <ArrowDownFromLine className="size-3.5" />
+              </Button>
+            )}
+          />
+          <TooltipContent>아랫쪽에 행 삽입</TooltipContent>
+        </Tooltip>
+        <Tooltip>
+          <TooltipTrigger
+            render={(props) => (
+              <Button
+                {...props}
+                type="button"
+                variant="ghost"
+                size="icon"
+                onClick={onInsertColLeft}
+                disabled={!cellBlockActive}
+                className={cn('size-7', !cellBlockActive && 'opacity-50')}
+                aria-label="왼쪽에 열 삽입"
+              >
+                <ArrowLeftFromLine className="size-3.5" />
+              </Button>
+            )}
+          />
+          <TooltipContent>왼쪽에 열 삽입</TooltipContent>
+        </Tooltip>
+        <Tooltip>
+          <TooltipTrigger
+            render={(props) => (
+              <Button
+                {...props}
+                type="button"
+                variant="ghost"
+                size="icon"
+                onClick={onInsertColRight}
+                disabled={!cellBlockActive}
+                className={cn('size-7', !cellBlockActive && 'opacity-50')}
+                aria-label="오른쪽에 열 삽입"
+              >
+                <ArrowRightFromLine className="size-3.5" />
+              </Button>
+            )}
+          />
+          <TooltipContent>오른쪽에 열 삽입</TooltipContent>
+        </Tooltip>
+        <Tooltip>
+          <TooltipTrigger
+            render={(props) => (
+              <Button
+                {...props}
+                type="button"
+                variant="ghost"
+                size="icon"
+                onClick={onDeleteRow}
+                disabled={!cellBlockActive}
+                className={cn('size-7 text-destructive hover:text-destructive', !cellBlockActive && 'opacity-50')}
+                aria-label="행 삭제"
+              >
+                <Rows2 className="size-3.5" />
+              </Button>
+            )}
+          />
+          <TooltipContent>행 삭제</TooltipContent>
+        </Tooltip>
+        <Tooltip>
+          <TooltipTrigger
+            render={(props) => (
+              <Button
+                {...props}
+                type="button"
+                variant="ghost"
+                size="icon"
+                onClick={onDeleteCol}
+                disabled={!cellBlockActive}
+                className={cn('size-7 text-destructive hover:text-destructive', !cellBlockActive && 'opacity-50')}
+                aria-label="열 삭제"
+              >
+                <Columns2 className="size-3.5" />
+              </Button>
+            )}
+          />
+          <TooltipContent>열 삭제</TooltipContent>
+        </Tooltip>
+      </div>
+      <Separator orientation="vertical" />
+      <div className="flex items-center" role="group" aria-label="표 병합/해제">
+        <Tooltip>
+          <TooltipTrigger
+            render={(props) => (
+              <Button
+                {...props}
+                type="button"
+                variant="ghost"
+                size="icon"
+                onClick={onMerge}
+                disabled={!canMerge}
+                className={cn('size-7', !canMerge && 'opacity-50')}
+                aria-label="셀 병합"
+              >
+                <TableCellsMerge className="size-3.5" />
+              </Button>
+            )}
+          />
+          <TooltipContent>셀 병합</TooltipContent>
+        </Tooltip>
+        <Tooltip>
+          <TooltipTrigger
+            render={(props) => (
+              <Button
+                {...props}
+                type="button"
+                variant="ghost"
+                size="icon"
+                onClick={onUnmerge}
+                disabled={!canUnmerge}
+                className={cn('size-7', !canUnmerge && 'opacity-50')}
+                aria-label="셀 분할"
+              >
+                <TableCellsSplit className="size-3.5" />
+              </Button>
+            )}
+          />
+          <TooltipContent>셀 분할</TooltipContent>
+        </Tooltip>
+      </div>
       <Separator orientation="vertical" />
       <Tooltip>
         <TooltipTrigger

@@ -290,6 +290,11 @@ export function LayoutEditor({
     setSelectionTdStyle,
     recomputeSelectionBoxStyle,
     recomputeSelectionImageStyle,
+    cellBlockActive,
+    tableStructureEditorRef,
+    canMerge,
+    canUnmerge,
+    tableCellSelectionRef,
   } = useEditorSelectionStyle({ editManagerRef });
 
   // ── Popover/툴바 change 핸들러 ─────────────────────────────────
@@ -672,6 +677,55 @@ export function LayoutEditor({
           onPersistentDrawModeChange={setPersistentDrawMode}
           showPlaceholderBorders={showPlaceholderBorders}
           onShowPlaceholderBordersChange={setShowPlaceholderBorders}
+          cellBlockActive={cellBlockActive}
+          onInsertRowAbove={(): void => {
+            tableStructureEditorRef.current?.insertRowAbove();
+            syncDocumentDataFromElement();
+            pushSnapshot();
+          }}
+          onInsertRowBelow={(): void => {
+            tableStructureEditorRef.current?.insertRowBelow();
+            syncDocumentDataFromElement();
+            pushSnapshot();
+          }}
+          onInsertColLeft={(): void => {
+            tableStructureEditorRef.current?.insertColLeft();
+            syncDocumentDataFromElement();
+            pushSnapshot();
+          }}
+          onInsertColRight={(): void => {
+            tableStructureEditorRef.current?.insertColRight();
+            syncDocumentDataFromElement();
+            pushSnapshot();
+          }}
+          onDeleteRow={(): void => {
+            tableStructureEditorRef.current?.deleteRow();
+            syncDocumentDataFromElement();
+            pushSnapshot();
+          }}
+          onDeleteCol={(): void => {
+            tableStructureEditorRef.current?.deleteCol();
+            syncDocumentDataFromElement();
+            pushSnapshot();
+          }}
+          canMerge={canMerge}
+          canUnmerge={canUnmerge}
+          onMerge={(): void => {
+            const se = tableStructureEditorRef.current;
+            const sel = tableCellSelectionRef.current;
+            if (!se || !sel || sel.mode === 'single') return;
+            se.mergeCells(sel);
+            syncDocumentDataFromElement();
+            pushSnapshot();
+          }}
+          onUnmerge={(): void => {
+            const se = tableStructureEditorRef.current;
+            const sel = tableCellSelectionRef.current;
+            if (!se || !sel) return;
+            se.unmergeCell(sel.focus);
+            syncDocumentDataFromElement();
+            pushSnapshot();
+          }}
         />
       )}
 
