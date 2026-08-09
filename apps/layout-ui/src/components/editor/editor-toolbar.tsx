@@ -5,12 +5,13 @@ import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Separator } from '@/components/ui/separator';
 import { Kbd, KbdGroup } from '@/components/ui/kbd';
-import { Settings2, PanelRightIcon, PanelRightCloseIcon, Trash2, ChevronsUp, ChevronUp, ChevronDown, ChevronsDown, Undo2, Redo2, Magnet, PenTool } from 'lucide-react';
+import { Settings2, PanelRightIcon, PanelRightCloseIcon, Trash2, ChevronsUp, ChevronUp, ChevronDown, ChevronsDown, Undo2, Redo2, Magnet, PenTool, SquareDashed } from 'lucide-react';
 import type { BoxPosition, BoxBorderStyle } from 'layout-element/react';
 import { TextStylePopover } from '@/components/editor/text-style-popover';
 import { ColumnSettingPopover } from '@/components/editor/column-setting-popover';
 import { BoxStylePopover, type PartialBoxStyle } from '@/components/editor/box-style-popover';
 import { ImageStylePopover, type PartialImageStyle } from '@/components/editor/image-style-popover';
+import { TdStylePopover, type PartialTdStyle } from '@/components/editor/td-style-popover';
 import type { ColumnSetting } from '@/components/editor/column-setting';
 import type { TextStyle, ParagraphStyle } from 'layout-element/react';
 import { type LayoutEditorRole } from '@/components/editor/box-role';
@@ -19,7 +20,7 @@ import { type LayoutEditorRole } from '@/components/editor/box-role';
  * 편집기 상단 툴바에서 관리하는 팝오버 활성 상태.
  * @readonly
  */
-export type ActivePopover = 'text-style' | 'column-setting' | 'box-style' | 'image-style' | null;
+export type ActivePopover = 'text-style' | 'column-setting' | 'box-style' | 'image-style' | 'td-style' | null;
 
 /**
  * z-index 순서 변경 방향.
@@ -72,6 +73,12 @@ type EditorToolbarProps = {
   onImageStyleChange: (partial: PartialImageStyle) => void;
   /** 이미지 박스 수 — 0이면 이미지 팝오버 비활성화. */
   imageBoxCount: number;
+  /** 선택된 TD에서 추출한 셀 스타일. undefined면 TD 팝오버 비활성화. */
+  tdStyle: PartialTdStyle | undefined;
+  /** TD 스타일 변경 콜백. */
+  onTdStyleChange: (partial: PartialTdStyle) => void;
+  /** 선택된 TD 수 — 0이면 TD 팝오버 비활성화. */
+  tdCount: number;
   /**
    * 선택 대상의 고유 키. 팝오버 내부의 숫자 입력 필드가
    * 부모 재렌더링에 의해 덮어써지지 않도록 동기화 기준으로 사용된다.
@@ -111,6 +118,10 @@ type EditorToolbarProps = {
   persistentDrawMode: boolean;
   /** 연속 그리기 모드 토글 콜백. */
   onPersistentDrawModeChange: (enabled: boolean) => void;
+  /** 보더 없는 요소의 placeholder border 표시 여부. */
+  showPlaceholderBorders: boolean;
+  /** placeholder border 표시 토글 콜백. */
+  onShowPlaceholderBordersChange: (enabled: boolean) => void;
 };
 
 /**
@@ -168,6 +179,9 @@ export function EditorToolbar({
   imageStyle,
   onImageStyleChange,
   imageBoxCount,
+  tdStyle,
+  onTdStyleChange,
+  tdCount,
   selectionKey,
   activePopover,
   onActivePopoverChange,
@@ -184,6 +198,8 @@ export function EditorToolbar({
   onSnapEnabledChange,
   persistentDrawMode,
   onPersistentDrawModeChange,
+  showPlaceholderBorders,
+  onShowPlaceholderBordersChange,
 }: EditorToolbarProps): React.ReactElement {
   return (
     <div className="flex items-center gap-2 border-b bg-card px-3 py-1.5">
@@ -433,6 +449,25 @@ export function EditorToolbar({
         />
         <TooltipContent>연속 그리기 (켜짐: 도구 유지 / 꺼짐: 그린 후 자동 전환)</TooltipContent>
       </Tooltip>
+      <Tooltip>
+        <TooltipTrigger
+          render={(props) => (
+            <Button
+              {...props}
+              type="button"
+              variant="ghost"
+              size="icon"
+              onClick={() => onShowPlaceholderBordersChange(!showPlaceholderBorders)}
+              className={cn('size-7', showPlaceholderBorders && 'bg-primary/15 text-primary')}
+              aria-label="안내선 표시"
+              aria-pressed={showPlaceholderBorders}
+            >
+              <SquareDashed className="size-3.5" />
+            </Button>
+          )}
+        />
+        <TooltipContent>안내선 표시 (켜짐: 보더 없는 요소에 점선 표시 / 꺼짐: 숨김)</TooltipContent>
+      </Tooltip>
       <Separator orientation="vertical" />
       <Tooltip>
         <TooltipTrigger
@@ -524,6 +559,17 @@ export function EditorToolbar({
         tooltip="이미지 스타일"
         onOpenChange={(nextOpen): void => {
           onActivePopoverChange(nextOpen ? 'image-style' : null);
+        }}
+      />
+      <TdStylePopover
+        tdStyle={tdStyle}
+        onTdStyleChange={onTdStyleChange}
+        tdCount={tdCount}
+        open={activePopover === 'td-style'}
+        selectionKey={selectionKey}
+        tooltip="셀 스타일"
+        onOpenChange={(nextOpen): void => {
+          onActivePopoverChange(nextOpen ? 'td-style' : null);
         }}
       />
       <Separator orientation="vertical" />

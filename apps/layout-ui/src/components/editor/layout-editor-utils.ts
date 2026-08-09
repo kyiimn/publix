@@ -14,7 +14,7 @@ import type {
   LayoutEditModeInput,
 } from 'layout-element/react';
 import type { TextStyle, ParagraphStyle, ImageObjectFit } from 'layout-element/react';
-import { LayoutBoxElement, LayoutImageElement, Z_INDEX_MAX_LAYOUT } from 'layout-element';
+import { LayoutBoxElement, LayoutImageElement, LayoutTableCellElement, Z_INDEX_MAX_LAYOUT } from 'layout-element';
 import {
   DEFAULT_COLUMN_SETTING,
   type ColumnSetting,
@@ -32,6 +32,7 @@ import {
   type OverlapPadding,
   normalizeOverlapPadding,
 } from '@/components/editor/image-style-popover';
+import type { PartialTdStyle } from '@/components/editor/td-style-popover';
 import { type LayoutEditorRole, PROTECTED_ROLES } from '@/components/editor/box-role';
 
 /**
@@ -817,3 +818,176 @@ export const applyPopoverImageStyle = (
 
 // re-export for convenience
 export { resolveParagraphsFromLayouts };
+
+/**
+ * 선택된 박스 배열에서 각 박스의 parentElement 체인을 따라 가장 가까운
+ * `LayoutTableCellElement`를 찾아 반환한다. 중첩 테이블을 고려하여 각 박스마다
+ * 독립적으로 탐색한다.
+ *
+ * @param layouts - 선택된 박스 요소 배열
+ * @returns 중복 제거된 TD 요소 배열. 어떤 박스도 TD 내부에 없으면 빈 배열.
+ */
+export const resolveTdsFromLayouts = (
+  layouts: readonly LayoutBoxElement[],
+): LayoutTableCellElement[] => {
+  const tds: LayoutTableCellElement[] = [];
+  const seen = new Set<LayoutTableCellElement>();
+  for (const box of layouts) {
+    let el: Element | null = box;
+    while (el) {
+      if (el instanceof LayoutTableCellElement) {
+        if (!seen.has(el)) {
+          seen.add(el);
+          tds.push(el);
+        }
+        break;
+      }
+      el = el.parentElement;
+    }
+  }
+  return tds;
+};
+
+/**
+ * 선택된 TD 배열에서 공통으로 겹치는 셀 스타일을 계산한다.
+ * 값이 서로 다르면 해당 필드를 제거하여 "혼합" 상태로 표시한다.
+ *
+ * @param tds - 선택된 TD 요소 배열
+ * @returns 충돌 필드가 제거된 부분 TD 스타일. TD가 없으면 `undefined`.
+ */
+export const computeSelectionTdStyle = (
+  tds: readonly LayoutTableCellElement[],
+): PartialTdStyle | undefined => {
+  if (tds.length < 1) return undefined;
+  const first = tds[0]!;
+  const diagonals = first.diagonals ?? [];
+  const next: PartialTdStyle = {
+    borderTopWidth: first.borderTop?.width ?? 0,
+    borderColor: first.borderTop?.color ?? undefined,
+    borderTopStyle: first.borderTop?.style ?? 'solid',
+    borderRightWidth: first.borderRight?.width ?? 0,
+    borderRightStyle: first.borderRight?.style ?? 'solid',
+    borderBottomWidth: first.borderBottom?.width ?? 0,
+    borderBottomStyle: first.borderBottom?.style ?? 'solid',
+    borderLeftWidth: first.borderLeft?.width ?? 0,
+    borderLeftStyle: first.borderLeft?.style ?? 'solid',
+    paddingTop: first.paddingTop,
+    paddingRight: first.paddingRight,
+    paddingBottom: first.paddingBottom,
+    paddingLeft: first.paddingLeft,
+    backgroundColor: first.backgroundColor ?? undefined,
+    backgroundOpacity: first.backgroundOpacity ?? 1,
+    diagonalWidth: first.diagonalWidth,
+    diagonalColor: first.diagonalColor ?? undefined,
+    diagonalTlBr: diagonals.includes('tl-br'),
+    diagonalTrBl: diagonals.includes('tr-bl'),
+  };
+
+  for (let i = 1; i < tds.length; i++) {
+    const td = tds[i]!;
+    const tdDiagonals = td.diagonals ?? [];
+    if (next.borderTopWidth !== (td.borderTop?.width ?? 0)) delete next.borderTopWidth;
+    if (next.borderColor !== (td.borderTop?.color ?? undefined)) delete next.borderColor;
+    if (next.borderTopStyle !== (td.borderTop?.style ?? 'solid')) delete next.borderTopStyle;
+    if (next.borderRightWidth !== (td.borderRight?.width ?? 0)) delete next.borderRightWidth;
+    if (next.borderRightStyle !== (td.borderRight?.style ?? 'solid')) delete next.borderRightStyle;
+    if (next.borderBottomWidth !== (td.borderBottom?.width ?? 0)) delete next.borderBottomWidth;
+    if (next.borderBottomStyle !== (td.borderBottom?.style ?? 'solid')) delete next.borderBottomStyle;
+    if (next.borderLeftWidth !== (td.borderLeft?.width ?? 0)) delete next.borderLeftWidth;
+    if (next.borderLeftStyle !== (td.borderLeft?.style ?? 'solid')) delete next.borderLeftStyle;
+    if (next.paddingTop !== td.paddingTop) delete next.paddingTop;
+    if (next.paddingRight !== td.paddingRight) delete next.paddingRight;
+    if (next.paddingBottom !== td.paddingBottom) delete next.paddingBottom;
+    if (next.paddingLeft !== td.paddingLeft) delete next.paddingLeft;
+    if (next.backgroundColor !== (td.backgroundColor ?? undefined)) delete next.backgroundColor;
+    if (next.backgroundOpacity !== (td.backgroundOpacity ?? 1)) delete next.backgroundOpacity;
+    if (next.diagonalTlBr !== tdDiagonals.includes('tl-br')) delete next.diagonalTlBr;
+    if (next.diagonalTrBl !== tdDiagonals.includes('tr-bl')) delete next.diagonalTrBl;
+    if (next.diagonalWidth !== td.diagonalWidth) delete next.diagonalWidth;
+    if (next.diagonalColor !== (td.diagonalColor ?? undefined)) delete next.diagonalColor;
+  }
+  return next;
+};
+
+/**
+ * 부분 TD 스타일을 선택된 TD 요소들에 적용한다.
+ *
+ * border 변경 시 TD의 `data` setter를 통해 전체 data를 재설정하여 border 레이어가
+ * 갱신되도록 한다. padding/diagonals/backgroundColor는 TD의 setter로 직접 적용한다.
+ * border 변경 후 parent table의 `layout()`을 호출하여 border 렌더링을 갱신한다.
+ *
+ * @param tds - 적용 대상 TD 요소 배열
+ * @param partial - 부분 TD 스타일
+ */
+export const applyPopoverTdStyle = (
+  tds: readonly LayoutTableCellElement[],
+  partial: PartialTdStyle,
+): void => {
+  if (tds.length < 1) return;
+
+  const pKeys = Object.keys(partial) as (keyof PartialTdStyle)[];
+
+  const hasBorderKey = (side: 'Top' | 'Right' | 'Bottom' | 'Left'): boolean =>
+    pKeys.includes(`border${side}Width` as keyof PartialTdStyle)
+    || pKeys.includes(`border${side}Style` as keyof PartialTdStyle);
+
+  const hasBorderColor = pKeys.includes('borderColor');
+  const hasAnyBorderKey = hasBorderKey('Top') || hasBorderKey('Right') || hasBorderKey('Bottom') || hasBorderKey('Left') || hasBorderColor;
+
+  const hasDiagonalKey = pKeys.includes('diagonalTlBr') || pKeys.includes('diagonalTrBl');
+
+  for (const td of tds) {
+    if (hasAnyBorderKey) {
+      const currentData = td.data;
+
+      const buildEdge = (
+        existing: { width: number; color: string; style?: BoxBorderStyle } | undefined,
+        side: 'Top' | 'Right' | 'Bottom' | 'Left',
+      ): { width: number; color: string; style?: BoxBorderStyle } | undefined => {
+        const widthKey = `border${side}Width` as keyof PartialTdStyle;
+        const styleKey = `border${side}Style` as keyof PartialTdStyle;
+        const width = partial[widthKey] !== undefined ? (partial[widthKey] as number) : existing?.width;
+        const color = hasBorderColor
+          ? (partial.borderColor as string | null) ?? undefined
+          : existing?.color;
+        const style = partial[styleKey] !== undefined ? (partial[styleKey] as BoxBorderStyle) : existing?.style ?? 'solid';
+        if (width === undefined || width === 0 || color === undefined) return undefined;
+        return { width, color, style };
+      };
+
+      if (hasBorderKey('Top')) td.borderTop = buildEdge(currentData.borderTop, 'Top');
+      if (hasBorderKey('Right')) td.borderRight = buildEdge(currentData.borderRight, 'Right');
+      if (hasBorderKey('Bottom')) td.borderBottom = buildEdge(currentData.borderBottom, 'Bottom');
+      if (hasBorderKey('Left')) td.borderLeft = buildEdge(currentData.borderLeft, 'Left');
+    }
+
+    if (hasDiagonalKey) {
+      const currentDiagonals = new Set(td.diagonals ?? []);
+      if (pKeys.includes('diagonalTlBr')) {
+        if (partial.diagonalTlBr) currentDiagonals.add('tl-br');
+        else currentDiagonals.delete('tl-br');
+      }
+      if (pKeys.includes('diagonalTrBl')) {
+        if (partial.diagonalTrBl) currentDiagonals.add('tr-bl');
+        else currentDiagonals.delete('tr-bl');
+      }
+      td.diagonals = currentDiagonals.size > 0 ? Array.from(currentDiagonals) as Array<'tl-br' | 'tr-bl'> : undefined;
+    }
+
+    for (const key of pKeys) {
+      const value = partial[key];
+      if (value === undefined) continue;
+      switch (key) {
+        case 'paddingTop': td.paddingTop = value as number; break;
+        case 'paddingRight': td.paddingRight = value as number; break;
+        case 'paddingBottom': td.paddingBottom = value as number; break;
+        case 'paddingLeft': td.paddingLeft = value as number; break;
+        case 'backgroundColor': td.backgroundColor = (value as string) || undefined; break;
+        case 'backgroundOpacity': td.backgroundOpacity = value as number; break;
+        case 'diagonalWidth': td.diagonalWidth = value as number; break;
+        case 'diagonalColor': td.diagonalColor = (value as string) || undefined; break;
+        default: break;
+      }
+    }
+  }
+};

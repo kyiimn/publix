@@ -140,6 +140,7 @@ export function LayoutEditor({
   const [ctrlPressed, setCtrlPressed] = React.useState(false);
   const [snapEnabled, setSnapEnabled] = React.useState(true);
   const [persistentDrawMode, setPersistentDrawMode] = React.useState(false);
+  const [showPlaceholderBorders, setShowPlaceholderBorders] = React.useState(true);
   const persistentDrawModeRef = React.useRef(persistentDrawMode);
   React.useEffect(() => { persistentDrawModeRef.current = persistentDrawMode; }, [persistentDrawMode]);
 
@@ -278,12 +279,15 @@ export function LayoutEditor({
     selectionEditableWidth,
     selectionBoxStyle,
     selectionImageStyle,
+    selectionTdStyle,
+    selectedTds,
     setSelectionTextStyle,
     setSelectionParagraphStyle,
     setSelectionColumnSetting,
     setSelectionEditableWidth,
     setSelectionBoxStyle,
     setSelectionImageStyle,
+    setSelectionTdStyle,
     recomputeSelectionBoxStyle,
     recomputeSelectionImageStyle,
   } = useEditorSelectionStyle({ editManagerRef });
@@ -296,6 +300,7 @@ export function LayoutEditor({
     handlePopoverBoxStyleChange,
     handleZIndexOrderChange,
     handlePopoverImageStyleChange,
+    handlePopoverTdStyleChange,
   } = useEditorPopoverHandlers({
     selectedLayouts,
     syncDocumentDataFromElement,
@@ -307,6 +312,8 @@ export function LayoutEditor({
     setSelectionEditableWidth,
     setSelectionBoxStyle,
     setSelectionImageStyle,
+    selectedTds,
+    setSelectionTdStyle,
   });
 
   React.useEffect(() => {
@@ -314,6 +321,12 @@ export function LayoutEditor({
     const manager = editManagerRef.current;
     manager.snapEnabled = snapEnabled;
   }, [snapEnabled]);
+
+  React.useEffect(() => {
+    if (!editManagerRef.current) return;
+    const manager = editManagerRef.current;
+    manager.showPlaceholderBorders = showPlaceholderBorders;
+  }, [showPlaceholderBorders]);
 
   React.useEffect(() => {
     toolbarModeRef.current = toolbarMode;
@@ -638,6 +651,9 @@ export function LayoutEditor({
           imageStyle={selectionImageStyle}
           onImageStyleChange={handlePopoverImageStyleChange}
           imageBoxCount={selectedLayouts.filter((l) => l.contentType === 'image').length}
+          tdStyle={selectionTdStyle}
+          onTdStyleChange={handlePopoverTdStyleChange}
+          tdCount={selectedTds.length}
           selectionKey={buildSelectionKey(selectedLayouts)}
           activePopover={activePopover}
           onActivePopoverChange={setActivePopover}
@@ -654,6 +670,8 @@ export function LayoutEditor({
           onSnapEnabledChange={setSnapEnabled}
           persistentDrawMode={persistentDrawMode}
           onPersistentDrawModeChange={setPersistentDrawMode}
+          showPlaceholderBorders={showPlaceholderBorders}
+          onShowPlaceholderBordersChange={setShowPlaceholderBorders}
         />
       )}
 

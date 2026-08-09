@@ -6,6 +6,8 @@ import { resolveParagraphsFromLayouts } from '@/components/editor/column-setting
 import type { ZIndexOrder } from '@/components/editor/editor-toolbar';
 import type { PartialBoxStyle } from '@/components/editor/box-style-popover';
 import type { PartialImageStyle } from '@/components/editor/image-style-popover';
+import type { PartialTdStyle } from '@/components/editor/td-style-popover';
+import type { LayoutTableCellElement } from 'layout-element';
 import {
   recomputeSelectionTextStyle,
   recomputeSelectionParagraphStyle,
@@ -17,6 +19,9 @@ import {
   applyPopoverColumnSetting,
   applyPopoverBoxStyle,
   applyPopoverImageStyle,
+  applyPopoverTdStyle,
+  computeSelectionTdStyle,
+  resolveTdsFromLayouts,
   applyZIndexOrderChange,
 } from '@/components/editor/layout-editor-utils';
 
@@ -41,6 +46,10 @@ type UseEditorPopoverHandlersOptions = {
   setSelectionBoxStyle: (value: PartialBoxStyle | undefined) => void;
   /** selectionImageStyle 갱신 setter. */
   setSelectionImageStyle: (value: PartialImageStyle | undefined) => void;
+  /** 선택된 TD 배열. */
+  selectedTds: readonly LayoutTableCellElement[];
+  /** selectionTdStyle 갱신 setter. */
+  setSelectionTdStyle: (value: PartialTdStyle | undefined) => void;
 };
 
 export type UseEditorPopoverHandlersResult = {
@@ -56,6 +65,8 @@ export type UseEditorPopoverHandlersResult = {
   handleZIndexOrderChange: (order: ZIndexOrder) => void;
   /** Popover에서 이미지 스타일 변경 시 호출. */
   handlePopoverImageStyleChange: (partial: PartialImageStyle) => void;
+  /** Popover에서 TD 스타일 변경 시 호출. */
+  handlePopoverTdStyleChange: (partial: PartialTdStyle) => void;
 };
 
 /**
@@ -97,6 +108,8 @@ export const useEditorPopoverHandlers = ({
   setSelectionEditableWidth,
   setSelectionBoxStyle,
   setSelectionImageStyle,
+  selectedTds,
+  setSelectionTdStyle,
 }: UseEditorPopoverHandlersOptions): UseEditorPopoverHandlersResult => {
   const handlePopoverTextStyleChange = React.useCallback(
     (partial: Partial<TextStyle>): void => {
@@ -163,6 +176,16 @@ export const useEditorPopoverHandlers = ({
     [selectedLayouts, syncDocumentDataFromElement, recomputeSelectionImageStyle],
   );
 
+  const handlePopoverTdStyleChange = React.useCallback(
+    (partial: PartialTdStyle): void => {
+      if (selectedTds.length < 1) return;
+      applyPopoverTdStyle(selectedTds, partial);
+      syncDocumentDataFromElement();
+      setSelectionTdStyle(computeSelectionTdStyle(resolveTdsFromLayouts(selectedLayouts)));
+    },
+    [selectedTds, selectedLayouts, syncDocumentDataFromElement, setSelectionTdStyle],
+  );
+
   return {
     handlePopoverTextStyleChange,
     handlePopoverParagraphStyleChange,
@@ -170,5 +193,6 @@ export const useEditorPopoverHandlers = ({
     handlePopoverBoxStyleChange,
     handleZIndexOrderChange,
     handlePopoverImageStyleChange,
+    handlePopoverTdStyleChange,
   };
 };

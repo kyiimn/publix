@@ -6,12 +6,16 @@ import type { ColumnSetting } from '@/components/editor/column-setting';
 import { resolveParagraphsFromLayouts } from '@/components/editor/column-setting';
 import type { PartialBoxStyle } from '@/components/editor/box-style-popover';
 import type { PartialImageStyle } from '@/components/editor/image-style-popover';
+import type { PartialTdStyle } from '@/components/editor/td-style-popover';
+import type { LayoutTableCellElement } from 'layout-element';
 import {
   recomputeSelectionTextStyle,
   recomputeSelectionParagraphStyle,
   recomputeSelectionColumnSetting,
   computeSelectionBoxStyle,
   computeSelectionImageStyle,
+  computeSelectionTdStyle,
+  resolveTdsFromLayouts,
 } from '@/components/editor/layout-editor-utils';
 
 type UseEditorSelectionStyleOptions = {
@@ -29,8 +33,11 @@ export type UseEditorSelectionStyleResult = {
   selectionEditableWidth: number | undefined;
   selectionBoxStyle: PartialBoxStyle | undefined;
   selectionImageStyle: PartialImageStyle | undefined;
+  selectionTdStyle: PartialTdStyle | undefined;
+  selectedTds: readonly LayoutTableCellElement[];
   setSelectionBoxStyle: React.Dispatch<React.SetStateAction<PartialBoxStyle | undefined>>;
   setSelectionImageStyle: React.Dispatch<React.SetStateAction<PartialImageStyle | undefined>>;
+  setSelectionTdStyle: React.Dispatch<React.SetStateAction<PartialTdStyle | undefined>>;
   setSelectionTextStyle: React.Dispatch<React.SetStateAction<Partial<TextStyle> | undefined>>;
   setSelectionParagraphStyle: React.Dispatch<React.SetStateAction<Partial<ParagraphStyle> | undefined>>;
   setSelectionColumnSetting: React.Dispatch<React.SetStateAction<ColumnSetting | undefined>>;
@@ -92,6 +99,9 @@ export const useEditorSelectionStyle = ({
 
   const [selectionImageStyle, setSelectionImageStyle] = React.useState<PartialImageStyle | undefined>(undefined);
 
+  const [selectionTdStyle, setSelectionTdStyle] = React.useState<PartialTdStyle | undefined>(undefined);
+  const [selectedTds, setSelectedTds] = React.useState<readonly LayoutTableCellElement[]>([]);
+
   const recomputeSelectionBoxStyle = React.useCallback(
     (layouts: readonly LayoutBoxElement[]): void => {
       setSelectionBoxStyle(computeSelectionBoxStyle(layouts));
@@ -102,6 +112,15 @@ export const useEditorSelectionStyle = ({
   const recomputeSelectionImageStyle = React.useCallback(
     (layouts: readonly LayoutBoxElement[]): void => {
       setSelectionImageStyle(computeSelectionImageStyle(layouts));
+    },
+    [],
+  );
+
+  const recomputeSelectionTdStyle = React.useCallback(
+    (layouts: readonly LayoutBoxElement[]): void => {
+      const tds = resolveTdsFromLayouts(layouts);
+      setSelectedTds(tds);
+      setSelectionTdStyle(computeSelectionTdStyle(tds));
     },
     [],
   );
@@ -138,16 +157,19 @@ export const useEditorSelectionStyle = ({
       if (layouts.length < 1) {
         setSelectionBoxStyle(undefined);
         setSelectionImageStyle(undefined);
+        setSelectedTds([]);
+        setSelectionTdStyle(undefined);
       } else {
         recomputeSelectionBoxStyle(layouts);
         recomputeSelectionImageStyle(layouts);
+        recomputeSelectionTdStyle(layouts);
       }
     };
     manager.addEventListener('layoutSelectionChange', handleLayoutSelectionChange);
     return () => {
       manager.removeEventListener('layoutSelectionChange', handleLayoutSelectionChange);
     };
-  }, [editManagerRef, recomputeSelectionBoxStyle, recomputeSelectionImageStyle]);
+  }, [editManagerRef, recomputeSelectionBoxStyle, recomputeSelectionImageStyle, recomputeSelectionTdStyle]);
 
   return {
     selectedLayouts,
@@ -159,8 +181,11 @@ export const useEditorSelectionStyle = ({
     selectionEditableWidth,
     selectionBoxStyle,
     selectionImageStyle,
+    selectionTdStyle,
+    selectedTds,
     setSelectionBoxStyle,
     setSelectionImageStyle,
+    setSelectionTdStyle,
     setSelectionTextStyle,
     setSelectionParagraphStyle,
     setSelectionColumnSetting,
