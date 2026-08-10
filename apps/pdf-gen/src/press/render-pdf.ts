@@ -1,11 +1,11 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { createLogger } from '@paper-gen/core';
-import { drawBorder, drawBackground } from '@paper-gen/imaging';
+import { drawBorder, drawBackground, drawTableBorderEdges, drawDiagonals } from '@paper-gen/imaging';
 import { PDFDocument, PDFFont, cmyk } from 'pdf-lib';
 import { pushGraphicsState, popGraphicsState, translate, scale } from 'pdf-lib';
 import fontkit from '@pdf-lib/fontkit';
-import type { PrintPostData, PrintPostDataChar, BoxData, ImageData, ParagraphData, BoxBorderStyle } from 'layout-element';
+import type { PrintPostData, PrintPostDataChar, BoxData, ImageData, ParagraphData, TableCellData, TableData, BoxBorderStyle } from 'layout-element';
 import { overlayImageOnPdf } from '../lib/overlay-image.js';
 import type { FontEntry } from '../lib/load-fonts.js';
 import type { RealImageInfo } from '../lib/inline-images.js';
@@ -135,10 +135,48 @@ export const renderPdf = async (options: RenderPdfOptions): Promise<RenderPdfRes
   logger.log('Embedding fonts', { count: fonts.length });
   const fontCache = await embedFonts(pdfDoc, fonts);
 
+  // 배경(td, box)은 테두리/내용 아래에 깔려야 하므로 먼저 그린다.
+  // postData는 table → TR → TD → box → paragraph/image 순서로 push되므로,
+  // 단일 루프로 처리하면 table border 위에 td 배경이 덮이는 문제가 발생한다.
   for (const postItem of postData) {
     const type = postItem.data.type;
 
-    if (type === 'paragraph') {
+    if (type === 'td') {
+      const { backgroundColor, backgroundOpacity, rect } = postItem as PrintPostData<TableCellData>;
+      if (backgroundColor !== undefined) {
+        drawBackground(page, {
+          color: backgroundColor,
+          rect,
+          ...(backgroundOpacity !== undefined && { opacity: backgroundOpacity }),
+        });
+      }
+    } else if (type === 'box') {
+      const { data, rect, backgroundColor, backgroundOpacity } = postItem as PrintPostData<BoxData>;
+      if (backgroundColor !== undefined) {
+        drawBackground(page, {
+          color: backgroundColor,
+          rect,
+          ...(backgroundOpacity !== undefined && { opacity: backgroundOpacity }),
+        });
+      }
+    }
+  }
+
+  // 테두리(table border edges, box border) + 대각선(td) + 내용(paragraph, image)을 그린다.
+  for (const postItem of postData) {
+    const type = postItem.data.type;
+
+    if (type === 'table') {
+      const { borderEdges } = postItem as PrintPostData<TableData>;
+      if (borderEdges !== undefined && borderEdges.length > 0) {
+        drawTableBorderEdges(page, { edges: borderEdges });
+      }
+    } else if (type === 'td') {
+      const { diagonals } = postItem as PrintPostData<TableCellData>;
+      if (diagonals !== undefined && diagonals.length > 0) {
+        drawDiagonals(page, { diagonals });
+      }
+    } else if (type === 'paragraph') {
       const { chars } = postItem as PrintPostData<ParagraphData>;
       if (chars !== undefined && chars.length > 0) {
         drawParagraphChars(page, fontCache, chars);
@@ -168,16 +206,7 @@ export const renderPdf = async (options: RenderPdfOptions): Promise<RenderPdfRes
         },
       });
     } else if (type === 'box') {
-      const { data, rect, color, backgroundColor, backgroundOpacity } = postItem as PrintPostData<BoxData>;
-
-      // 배경색 — 테두리/내용 아래에 깔려야 하므로 먼저 그린다.
-      if (backgroundColor !== undefined) {
-        drawBackground(page, {
-          color: backgroundColor,
-          rect,
-          ...(backgroundOpacity !== undefined && { opacity: backgroundOpacity }),
-        });
-      }
+      const { data, rect, color } = postItem as PrintPostData<BoxData>;
 
       // 테두리 — borderColor(color)가 있고 두께가 0보다 큰 선분만 그린다.
       const hasBorder = color !== undefined

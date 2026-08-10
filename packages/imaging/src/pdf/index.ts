@@ -19,3 +19,13 @@ export {
   drawBackground,
   type DrawBackgroundConfig,
 } from './draw-background.js';
+export {
+  drawTableBorderEdges,
+  type DrawTableBorderEdgesConfig,
+  type TableBorderEdge,
+} from './draw-table-border.js';
+export {
+  drawDiagonals,
+  type DrawDiagonalsConfig,
+  type TableDiagonal,
+} from './draw-diagonal.js';
