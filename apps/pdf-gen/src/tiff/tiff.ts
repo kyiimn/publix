@@ -4,7 +4,7 @@ import { readFile, unlink } from 'node:fs/promises';
 import { join } from 'node:path';
 import { exec } from 'node:child_process';
 import { promisify } from 'node:util';
-import { tiffToGrayRaw, getTiffDimensions, trapPlates, cleanupTrappedPlates, type TrapConfig } from '@paper-gen/imaging';
+import { tiffToGrayRaw, getTiffDimensions } from '@paper-gen/imaging';
 import { fetchPrintControl, type PrintControlTarget } from '../lib/print-control.js';
 import { storage } from '../lib/storage.js';
 import { parseOutputTarget, buildFilename, updateStatus, updateStatusWithError, sleep } from '../lib/output-target.js';
@@ -12,8 +12,25 @@ import { parseOutputTarget, buildFilename, updateStatus, updateStatusWithError, 
 const logger = createLogger('Tiff');
 const execAsync = promisify(exec);
 
+/**
+ * 출력 해상도 (DPI).
+ *
+ * 1200 DPI = 신문 웹 오프셋 표준 (SNAP 권장).
+ * 셀 크기 = DPI / LPI. 1200/100 = 12px/cell → 144 톤 레벨.
+ * 1500 DPI 로 올리면 15px/cell → 225 레벨 (톤 손실 감소).
+ */
 const TIFF_DPI = 1200;
+
+/**
+ * 망점 주파수 (LPI).
+ *
+ * 100 LPI = ISO 12647-3 신문 표준.
+ * 85 LPI = SNAP 권장 (셀 14px → 196 레벨, 모아레 위험 감소).
+ * 값을 변경하면 fixed 모드의 모든 판 주파수가 이 값으로 설정된다.
+ * rational-tangent 모드는 판별 최적화 주파수를 사용하므로 이 값은 참조용이다.
+ */
 const TIFF_LPI = 100;
+
 const ICC_PROFILE_CMYK = 'WAN-IFRAnewspaper26v5.icc';
 const ICC_PROFILE_GRAY = 'WAN-IFRAnewspaper26v5_gr.icc';
 
@@ -25,7 +42,7 @@ const ICC_PROFILE_GRAY = 'WAN-IFRAnewspaper26v5_gr.icc';
  *   최대 3.4° 오차 발생, 로제트 패턴 불안정 → 모아레 가시성 증가.
  * - **rational-tangent**: 유리 탄젠트 정확 각도 + 판별 최적화 주파수.
  *   atan(h/w)로 디지털 격자에서 반올림 없이 정확히 구현 가능한 각도 사용.
- *   Yellow 주파수 +8% 오프셋으로 Yellow 모아레 억제.
+ *   Yellow 주파수 +14% 오프셋으로 Yellow 모아레 억제.
  *   ISO 12647-3 신문 스크리닝 권장 방식.
  *
  * 기본값은 `rational-tangent`. 고정 각도로 되돌리려면 `SCREENING_MODE = 'fixed'`로 변경.
@@ -34,20 +51,16 @@ type ScreeningMode = 'fixed' | 'rational-tangent';
 const SCREENING_MODE: ScreeningMode = 'rational-tangent';
 
 /**
- * Captrap 트래핑 오프셋 (픽셀 단위, 1200 DPI 기준).
+ * Captrap 트랩 폭 (픽셀 단위).
  *
  * 웹 오프셋 신문용 100 LPI 표준 트랩 폭 0.15mm를 목표로,
- * 1200 DPI에서 0.15mm ≈ 7.1px. Captrap의 TrapX/TrapY는 트랩 폭의 절반에 해당하므로
- * 4px 지정 시 실제 트랩 폭 ≈ 0.17mm (약간 보수적).
+ * 1200 DPI에서 0.15mm ≈ 7.1px. Captrap의 TrapX/TrapY는 트랩 폭에 해당.
  *
  * 신문 용지의 26% 도트 게인이 작은 갭을 자체 보완하므로 과도한 트랩은 불필요.
  * BlackText/KPreserve/Overprint로 K 판 경계는 이미 보호되어 있어 C/M/Y 경계 보완용.
  */
-const TRAP_X_PIXELS = 4;
-const TRAP_Y_PIXELS = 4;
-
-/** Post-separation trap radius (ImageMagick Diamond:N). N=3 ≈ 7px at 1200 DPI (0.15mm). */
-const TRAP_RADIUS = 3;
+const TRAP_X_PIXELS = 7;
+const TRAP_Y_PIXELS = 7;
 
 /**
  * CMYK 잉크 처리 순서 (어두운 색 → 밝은 색).
@@ -58,7 +71,17 @@ const TRAP_RADIUS = 3;
  */
 const CMYK_TRAP_ORDER = '[3 1 0 2]';
 
-const DOT_SHAPE = '{ abs exch abs 2 copy add 1 gt { 1 sub dup mul exch 1 sub dup mul add 1 sub } { dup mul exch dup mul add 1 exch sub } ifelse }';
+/**
+ * 망점 형태 (SpotFunction).
+ *
+ * Elliptical dot: 50%에서 도트가 십자가가 아닌 타원형으로 연결되어
+ * 모아레 발생 시점을 지연시키고 중간톤의 부드러움이 향상됨.
+ * 신문 웹 오프셋에서 상용 RIP이 권장하는 dot shape.
+ *
+ * 수식: abs(x)와 abs(y) 중 큰 값에 가중치(0.8)를 적용하여
+ * 십자가 연결을 지연시킨다.
+ */
+const DOT_SHAPE = '{ abs exch abs 2 copy add 1 gt { 1 sub dup mul exch 1 sub dup mul 0.8 mul add 1 sub } { dup mul exch dup mul 0.8 mul add 1 exch sub } ifelse }';
 
 type Plate = {
   name: string;
@@ -72,19 +95,17 @@ type Plate = {
 };
 
 const CMYK_PLATES: Plate[] = [
-  // fixed 모드: C=75, M=45, Y=0, K=15 (Euclidean dot)
+  // fixed 모드: C=75, M=45, Y=0, K=15
   // rational-tangent 모드: 1200 DPI 기준
   //   C: atan(11/3)=74.74°, 셀 11×3, 주파수=1200/sqrt(121+9)=105.2 LPI
   //   M: 45° 정확 (atan 1/1), 8×8 셀, 주파수=1200/(8√2)=106.07 LPI
-  //   Y: 0° 정확, 주파수 +8% 오프셋=108 LPI (Yellow 모아레 억제)
+  //   Y: 0° 정확, 주파수 120 LPI (+14% 오프셋, Yellow 모아레 억제)
   //   K: atan(3/11)=15.26°, 셀 11×3, 주파수=105.2 LPI
   { name: 'Cyan', short: 'C', angle: 75, rtAngle: 74.74, rtFrequency: 105.2 },
   { name: 'Magenta', short: 'M', angle: 45, rtAngle: 45.0, rtFrequency: 106.07 },
-  { name: 'Yellow', short: 'Y', angle: 0, rtAngle: 0.0, rtFrequency: 108.0 },
+  { name: 'Yellow', short: 'Y', angle: 0, rtAngle: 0.0, rtFrequency: 120.0 },
   { name: 'Black', short: 'K', angle: 15, rtAngle: 15.26, rtFrequency: 105.2 },
 ];
-
-/* C: 75, M: 45, Y: 0, K: 15, Dot Shape: 'Euclidean' */
 
 const GRAY_PLATES: Plate[] = [
   { name: 'Black', short: 'B', angle: 15, rtAngle: 15.26, rtFrequency: 105.2 },
@@ -93,14 +114,16 @@ const GRAY_PLATES: Plate[] = [
 /**
  * TIFF 분판의 색상 모드 설정.
  *
- * - **CMYK**: `tiffsep` 장치로 4판(C/M/Y/K) 분리, CMYK ICC 프로파일 적용.
+ * - **CMYK**: `tiffscaled32` 장치로 CMYK composite 렌더링 + CapTrap 트래핑 후
+ *   ImageMagick으로 채널 분리하여 4판(C/M/Y/K) 8-bit grayscale TIFF 생성.
  * - **GRAY**: `tiffgray` 장치로 단일 흑백판(B) 변환, GRAY ICC 프로파일 적용.
  *
  * @property plates            - 출력할 판 목록 (CMYK는 4판, GRAY는 1판).
  * @property outputIccProfile  - 출력 장치의 ICC 프로파일 파일명.
  * @property inputCmykIccProfile - 입력 PDF의 CMYK 데이터를 해석하기 위한 ICC 프로파일 파일명.
- * @property device            - Step 1에서 사용할 Ghostscript 장치 (`tiffsep` 또는 `tiffgray`).
+ * @property device            - Step 1에서 사용할 Ghostscript 장치.
  * @property extraSepArgs      - Step 1에서 색상 모드별로 추가할 Ghostscript 인자.
+ * @property trapOrder         - Captrap 잉크 처리 순서 (PostScript 배열). null 시 트래핑 비활성.
  * @property getPlateSrc       - Step 2에서 각 판의 원본 TIFF 경로를 반환하는 함수.
  * @property deleteSrcAfterExtract - Step 2 추출 후 원본 TIFF 삭제 여부.
  */
@@ -110,7 +133,7 @@ type ColorMode = {
   inputCmykIccProfile: string;
   device: string;
   extraSepArgs: string[];
-  /** Captrap 잉크 처리 순서 (PostScript 배열 리터럴 문자열). undefined 시 트래핑 비활성. */
+  /** Captrap 잉크 처리 순서 (PostScript 배열 리터럴 문자열). null 시 트래핑 비활성. */
   trapOrder: string | null;
   getPlateSrc: (workDir: string, plate: Plate) => string;
   deleteSrcAfterExtract: boolean;
@@ -120,21 +143,18 @@ const CMYK_MODE: ColorMode = {
   plates: CMYK_PLATES,
   outputIccProfile: ICC_PROFILE_CMYK,
   inputCmykIccProfile: ICC_PROFILE_CMYK,
-  device: 'tiffsep',
+  device: 'tiffscaled32',
   extraSepArgs: [
     '-dBlackText=true',
     '-dKPreserve=2',
     '-dOverprint=/enable',
     '-dOPM=1',
-    // TrapX/TrapY disabled: tiffsep does not support in-RIP trapping.
-    // These parameters only work with downscaler-based devices (tiffscaled*),
-    // not tiffsep. Enabling them causes blank (white) TIFF output at 1200 DPI.
-    // See: packages/imaging trap strategy research (2026-08).
-    //    `-dTrapX=${TRAP_X_PIXELS}`,
-    //    `-dTrapY=${TRAP_Y_PIXELS}`,
+    `-dTrapX=${TRAP_X_PIXELS}`,
+    `-dTrapY=${TRAP_Y_PIXELS}`,
+    '-dDownScaleFactor=1',
   ],
   trapOrder: CMYK_TRAP_ORDER,
-  getPlateSrc: (workDir, plate) => join(workDir, `temp_plate(${plate.name}).tif`),
+  getPlateSrc: (workDir, plate) => join(workDir, `temp_plate_${plate.name}.tif`),
   deleteSrcAfterExtract: true,
 };
 
@@ -144,8 +164,7 @@ const GRAY_MODE: ColorMode = {
   inputCmykIccProfile: ICC_PROFILE_CMYK,
   device: 'tiffgray',
   // BlackText: 검은 글자를 ICC 변환하지 않고 순흑(255)으로 렌더 — GRAY에서도 필수.
-  // KPreserve/Overprint/OPM: CMYK 4판 분리에만 의미 있으므로 제외.
-  // TrapX/TrapY/TrapOrder: 단일 판이므로 트래핑 대상 없음.
+  // KPreserve/Overprint/OPM/TrapX/TrapY: CMYK 4판 분리에만 의미 있으므로 제외.
   extraSepArgs: [
     '-dBlackText=true',
   ],
@@ -245,10 +264,41 @@ const processPlate = async (
 };
 
 /**
+ * CMYK composite TIFF에서 각 채널을 분리하여 8-bit grayscale TIFF로 저장한다.
+ *
+ * `tiffscaled32` 장치는 CMYK 4채널을 하나의 TIFF로 출력하므로,
+ * ImageMagick `-channel` 옵션으로 각 채널을 개별 파일로 분리한다.
+ *
+ * @param compositePath - CMYK composite TIFF 경로.
+ * @param workDir       - 작업 디렉토리.
+ * @param plates        - 분리할 판 목록.
+ * @throws ImageMagick 실행 실패 시 예외.
+ */
+const separateChannels = async (
+  compositePath: string,
+  workDir: string,
+  plates: Plate[],
+): Promise<void> => {
+  const channelMap: Record<string, string> = {
+    Cyan: 'C',
+    Magenta: 'M',
+    Yellow: 'Y',
+    Black: 'K',
+  };
+
+  for (const plate of plates) {
+    const ch = channelMap[plate.name] ?? 'C';
+    const outPath = join(workDir, `temp_plate_${plate.name}.tif`);
+    await execAsync(`magick "${compositePath}" -channel ${ch} -separate +channel "${outPath}"`);
+  }
+};
+
+/**
  * press-PDF를 받아 색상 모드에 따라 분판 TIFF를 생성한다.
  *
- * CMYK 모드: 4판(C/M/Y/K) 1-bit TIFF 생성, CMYK ICC 프로파일 적용.
- * GRAY 모드: 1판(B) 1-bit TIFF 생성, GRAY ICC 프로파일 적용.
+ * CMYK 모드: `tiffscaled32` 장치로 CMYK composite 렌더링 + CapTrap 트래핑 후
+ * ImageMagick 채널 분리 → 4판(C/M/Y/K) 1-bit TIFF 생성.
+ * GRAY 모드: `tiffgray` 장치로 단일 흑백판(B) 1-bit TIFF 생성.
  *
  * @param target - PrintControl 작업 대상
  * @returns {Promise<void>}
@@ -270,7 +320,13 @@ const generateTiffPlates = async (target: PrintControlTarget): Promise<void> => 
   const outputIccPath = join(process.cwd(), 'icc', mode.outputIccProfile);
   const inputCmykIccPath = join(process.cwd(), 'icc', mode.inputCmykIccProfile);
 
-  logger.log('Step 1: Contone separation', { uid: target.uid, device: mode.device, colorType: target.colorType });
+  logger.log('Step 1: Contone rendering + in-RIP trapping', {
+    uid: target.uid,
+    device: mode.device,
+    colorType: target.colorType,
+    trapX: mode === CMYK_MODE ? TRAP_X_PIXELS : null,
+    trapY: mode === CMYK_MODE ? TRAP_Y_PIXELS : null,
+  });
   const gsSepCmd = [
     'gs',
     `-sDEVICE=${mode.device}`,
@@ -278,13 +334,13 @@ const generateTiffPlates = async (target: PrintControlTarget): Promise<void> => 
     `-r${TIFF_DPI}`,
     '-dTextAlphaBits=1',
     '-dGraphicsAlphaBits=1',
-    '-sCompression=lzw',
+    ...(mode === CMYK_MODE ? ['-sCompression=lzw'] : ['-sCompression=lzw']),
     `-sDefaultCMYKProfile="${inputCmykIccPath}"`,
     `-sOutputICCProfile="${outputIccPath}"`,
     '-dRenderIntent=1',
     '-dUseCIEColor=true',
     ...mode.extraSepArgs,
-    `-sOutputFile="${join(workDir, 'temp_plate.tif')}"`,
+    `-sOutputFile="${join(workDir, 'temp_composite.tif')}"`,
     ...(mode.trapOrder !== null
       ? ['-c', `"<< /TrapOrder ${mode.trapOrder} >> setpagedevice"`]
       : []),
@@ -293,34 +349,16 @@ const generateTiffPlates = async (target: PrintControlTarget): Promise<void> => 
 
   await execAsync(gsSepCmd);
 
-  // --- Step 1.5: Post-separation trapping (CMYK only) ---
-  let trappedPlatePaths: { Cyan: string; Magenta: string; Yellow: string; Black: string } | null = null;
-  let originalPlatePaths: { Cyan: string; Magenta: string; Yellow: string; Black: string } | null = null;
-
+  // --- Step 1.5: Channel separation (CMYK only) ---
   if (mode === CMYK_MODE) {
-    logger.log('Step 1.5: Post-separation trapping', { uid: target.uid, trapRadius: TRAP_RADIUS });
-
-    const cyanSrc = CMYK_MODE.getPlateSrc(workDir, CMYK_PLATES[0]!);
-    const magentaSrc = CMYK_MODE.getPlateSrc(workDir, CMYK_PLATES[1]!);
-    const yellowSrc = CMYK_MODE.getPlateSrc(workDir, CMYK_PLATES[2]!);
-    const blackSrc = CMYK_MODE.getPlateSrc(workDir, CMYK_PLATES[3]!);
-
-    originalPlatePaths = { Cyan: cyanSrc, Magenta: magentaSrc, Yellow: yellowSrc, Black: blackSrc };
-
-    const trapConfig: TrapConfig = {
-      cmykPlates: { Cyan: cyanSrc, Magenta: magentaSrc, Yellow: yellowSrc, Black: blackSrc },
-      trapRadius: TRAP_RADIUS,
-      workDir,
-    };
-
-    trappedPlatePaths = await trapPlates(trapConfig);
+    logger.log('Step 1.5: Channel separation (ImageMagick)', { uid: target.uid });
+    await separateChannels(join(workDir, 'temp_composite.tif'), workDir, CMYK_PLATES);
+    await unlink(join(workDir, 'temp_composite.tif')).catch(() => {});
   }
 
   logger.log('Step 2: RAW extraction (ImageMagick)', { uid: target.uid });
   for (const plate of mode.plates) {
-    const src = (trappedPlatePaths && mode === CMYK_MODE)
-      ? trappedPlatePaths[plate.short === 'C' ? 'Cyan' : plate.short === 'M' ? 'Magenta' : plate.short === 'Y' ? 'Yellow' : 'Black']
-      : mode.getPlateSrc(workDir, plate);
+    const src = mode.getPlateSrc(workDir, plate);
     const dst = join(workDir, `temp_plate_${plate.name}.gray`);
     try {
       await tiffToGrayRaw(src, dst);
@@ -333,7 +371,10 @@ const generateTiffPlates = async (target: PrintControlTarget): Promise<void> => 
   }
 
   logger.log('Step 3: Halftoning (screening)', { uid: target.uid, screeningMode: SCREENING_MODE });
-  const { width, height } = await getTiffDimensions(join(workDir, 'temp_plate.tif'));
+  const dimPath = mode === CMYK_MODE
+    ? join(workDir, `temp_plate_${CMYK_PLATES[0]!.name}.tif`)
+    : join(workDir, 'temp_plate.tif');
+  const { width, height } = await getTiffDimensions(dimPath);
 
   const tempOutputPrefix = join(tempDir, `tiff_out_${target.uid}`);
 
@@ -369,10 +410,6 @@ const generateTiffPlates = async (target: PrintControlTarget): Promise<void> => 
     try {
       await execAsync(`rm -f "${plateFile}"`);
     } catch { /* ignore */ }
-  }
-
-  if (trappedPlatePaths && originalPlatePaths) {
-    await cleanupTrappedPlates(trappedPlatePaths, originalPlatePaths);
   }
 
   await updateStatus(target.uid, 'COMPLETE', target.version, { psAt: new Date() });
