@@ -52,7 +52,10 @@ const productionObfuscatorOptions: ObfuscatorOptions = {
   target: 'browser',
 };
 
+const basePath = process.env.VITE_BASE_PATH || '/';
+
 export default defineConfig({
+  base: basePath,
   plugins: [
     TanStackRouterVite({
       routesDirectory: './src/routes',

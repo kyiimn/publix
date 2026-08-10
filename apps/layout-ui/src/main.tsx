@@ -14,8 +14,11 @@ preventRefresh();
 // calls to /code/font-info and /code/color-info.
 registerLayoutLoaders();
 
+const basepath = (import.meta.env.VITE_BASE_PATH as string | undefined) || '/';
+
 const router = createRouter({
   routeTree,
+  basepath,
   context: { auth: undefined! },
 });
 

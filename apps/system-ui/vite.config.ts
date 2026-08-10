@@ -4,8 +4,10 @@ import { TanStackRouterVite } from '@tanstack/router-plugin/vite';
 import tailwindcss from '@tailwindcss/vite';
 import path from 'node:path';
 
+const basePath = process.env.VITE_BASE_PATH || '/';
+
 export default defineConfig({
-  base: '/',
+  base: basePath,
   plugins: [
     TanStackRouterVite({
       routesDirectory: './src/routes',
