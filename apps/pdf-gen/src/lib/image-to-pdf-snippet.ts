@@ -6,9 +6,11 @@ import {
   extractClipPathAsSvg,
   extractMaskChannelAsSvg,
   extractSvgPathData,
+  extractSvgPathDataEx,
   getImageMeta,
   convertImageToPdf,
   transformSvgPathToPdfOps,
+  type SvgPathDataEx,
 } from '@paper-gen/imaging';
 import { isFileValid, quietUnlink } from './utils.js';
 import { randomUUID } from 'node:crypto';
@@ -60,7 +62,20 @@ export const imageToPdfSnippet = async (inputPath: string, input: SnippetInput):
     if (!svgPathFile) {
       svgPathFile = await extractMaskChannelAsSvg(inputPath);
     }
-    const dValue = svgPathFile ? await extractSvgPathData(svgPathFile) : null;
+
+    // Strategy A/E: SVG 가 Potrace 나 단일 path 클립이면 viewBox 메타데이터로
+    // 좌표계를 정규화한다. 실패 시 레거시 extractSvgPathData 로 폴백.
+    let svgDataEx: SvgPathDataEx | null = null;
+    let dValue: string | null = null;
+
+    if (svgPathFile) {
+      svgDataEx = await extractSvgPathDataEx(svgPathFile);
+      if (!svgDataEx) {
+        dValue = await extractSvgPathData(svgPathFile);
+      } else {
+        dValue = svgDataEx.d;
+      }
+    }
 
     const srcPdfBytes = await fs.readFile(tempSrcPdf);
     const pdfDoc = await PDFDocument.create();
@@ -94,8 +109,18 @@ export const imageToPdfSnippet = async (inputPath: string, input: SnippetInput):
     page.pushOperators(pushGraphicsState());
 
     if (dValue) {
-      const displayScaleX = imageWidthPt / pixelWidth;
-      const displayScaleY = imageHeightPt / pixelHeight;
+      // 좌표계 정규화: SVG 의 viewBox 단위를 페이지 pt 단위로 변환.
+      // svgDataEx 가 있으면 viewBox 기반 스케일링 (Layer 1),
+      // 없으면 픽셀 기반 스케일링 (레거시) 을 사용한다.
+      const refWidth = svgDataEx?.viewBoxWidth && svgDataEx.viewBoxWidth > 0
+        ? svgDataEx.viewBoxWidth
+        : pixelWidth;
+      const refHeight = svgDataEx?.viewBoxHeight && svgDataEx.viewBoxHeight > 0
+        ? svgDataEx.viewBoxHeight
+        : pixelHeight;
+
+      const displayScaleX = imageWidthPt / refWidth;
+      const displayScaleY = imageHeightPt / refHeight;
 
       const transX = (x: number): number => x * displayScaleX + imageXPt;
       const transY = (y: number): number => pageHeightPt - imageYPt - (y * displayScaleY);

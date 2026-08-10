@@ -7,7 +7,11 @@
  * @module eps
  */
 
-export { extractClipPathAsSvg, extractMaskChannelAsSvg } from './extract-clip-mask.js';
-export { extractSvgPathData } from './svg-path-data.js';
+export {
+  extractClipPathAsSvg,
+  extractMaskChannelAsSvg,
+  type ClipPathStrategy,
+} from './extract-clip-mask.js';
+export { extractSvgPathData, extractSvgPathDataEx, type SvgPathDataEx } from './svg-path-data.js';
 export { tracePbmToSvg, resolvePotraceBackend } from './potrace-runner.js';
 export type { PotraceBackend } from './potrace-runner.js';

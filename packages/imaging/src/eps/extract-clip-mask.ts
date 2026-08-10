@@ -32,21 +32,51 @@ const logger = createLogger('extract-clip-mask');
 const VECTOR_EXTENSIONS = new Set(['.eps', '.ai', '.pdf', '.svg']);
 
 /**
+ * 클립 경로 추출 전략.
+ *
+ * - `'8bim-only'` — Photoshop 8BIM 메타데이터만 사용. 없으면 `null`.
+ *   EPS 의 Inkscape SVG 변환이 도면 전체를 추출하는 문제를 회피.
+ * - `'inkscape-threshold'` — 8BIM 우선, Inkscape 폴백 시 path 개수로
+ *   클립 경로 vs 도면 판별 (기본값).
+ */
+export type ClipPathStrategy = '8bim-only' | 'inkscape-threshold';
+
+/** path 개수 임계값 — 이 값을 초과하면 도면으로 판정. */
+const CLIP_PATH_COUNT_THRESHOLD = 100;
+
+/**
+ * Inkscape 로 추출한 SVG 가 클립 경로가 아니라 도면인지 검증한다.
+ *
+ * path 개수가 {@link CLIP_PATH_COUNT_THRESHOLD} 를 초과하면
+ * Illustrator 도면으로 판정하여 `false` 를 반환한다.
+ *
+ * @param svgContent - 검사할 SVG 파일 내용
+ * @returns 클립 경로로 사용 가능하면 `true`
+ */
+const isClipPathSvg = (svgContent: string): boolean => {
+  const pathCount = (svgContent.match(/<path/g) ?? []).length;
+  return pathCount > 0 && pathCount <= CLIP_PATH_COUNT_THRESHOLD;
+};
+
+/**
  * Extracts a clip path from the source file and saves it as an SVG.
  *
- * Resolution order:
- * 1. **ImageMagick 8BIM** — Extracts Photoshop Clipping Path metadata
- *    directly from embedded resource blocks. Works for any format that
- *    carries 8BIM resources (TIFF, PSD, embedded EPS, etc.).
- * 2. **Inkscape vector conversion** — Falls back to full SVG export for
- *    vector source files (`.eps`, `.ai`, `.pdf`, `.svg`). Raster formats
- *    (TIFF, JPG, PNG) are **not** passed to Inkscape because they would
- *    produce an embedded-image SVG rather than usable vector paths.
+ * Resolution order depends on `strategy`:
+ * 1. **ImageMagick 8BIM** (all strategies) — Extracts Photoshop Clipping
+ *    Path metadata directly from embedded resource blocks. Works for any
+ *    format that carries 8BIM resources.
+ * 2. **Inkscape fallback** — Falls back to full SVG export for vector
+ *    source files (`.eps`, `.ai`, `.pdf`, `.svg`). Raster formats are
+ *    never passed to Inkscape.
+ *    - `'8bim-only'` — skips Inkscape fallback entirely.
+ *    - `'inkscape-threshold'` (default) — accepts Inkscape SVG only when
+ *      path count is within {@link CLIP_PATH_COUNT_THRESHOLD}.
  *
  * The resulting SVG has all `fill`, `stroke`, and `style` attributes
  * stripped so it can be used as a pure opacity mask.
  *
  * @param sourceFilePath - Absolute path to the source image file.
+ * @param strategy - Clip path extraction strategy (default: `'inkscape-threshold'`).
  * @returns Absolute path to the generated temporary SVG file, or `null`
  *   if no usable clip path was found. Caller **must** delete the file
  *   after use.
@@ -54,6 +84,7 @@ const VECTOR_EXTENSIONS = new Set(['.eps', '.ai', '.pdf', '.svg']);
  */
 export const extractClipPathAsSvg = async (
   sourceFilePath: string,
+  strategy: ClipPathStrategy = 'inkscape-threshold',
 ): Promise<string | null> => {
   const tempFileName = `clipping_path_${Date.now()}_${Math.random().toString(36).substring(7)}.svg`;
   const destSvgPath = path.join(await getTempDir(), tempFileName);
@@ -83,6 +114,13 @@ export const extractClipPathAsSvg = async (
       return null;
     }
 
+    if (strategy === '8bim-only') {
+      logger.debug('8BIM-only strategy: skipping Inkscape fallback');
+      await quietUnlink(destSvgPath);
+      return null;
+    }
+
+    // strategy === 'inkscape-threshold'
     const inkscapeCommand = `inkscape "${sourceFilePath}" --export-type=svg --export-plain-svg --export-filename="${destSvgPath}"`;
 
     try {
@@ -104,6 +142,14 @@ export const extractClipPathAsSvg = async (
 
       if (!hasVectorPath) {
         logger.debug('SVG has no vector paths — likely raster wrapper');
+        await quietUnlink(destSvgPath);
+        return null;
+      }
+
+      if (!isClipPathSvg(rawSvg)) {
+        logger.debug('Inkscape SVG has too many paths — treating as illustration, not clip', {
+          pathCount: (rawSvg.match(/<path/g) ?? []).length,
+        });
         await quietUnlink(destSvgPath);
         return null;
       }
