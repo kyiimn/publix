@@ -45,7 +45,7 @@ export const MediaThumbnailCard = ({
   return (
     <div
       className={cn(
-        'flex cursor-pointer flex-col gap-1 rounded-lg border p-2 hover:bg-accent',
+        'flex max-w-40 cursor-pointer flex-col gap-1 rounded-lg border p-2 hover:bg-accent',
         selected && 'border-primary ring-2 ring-primary/30',
       )}
       onClick={onClick}
