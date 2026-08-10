@@ -44,7 +44,7 @@ export const LoginPage = (): React.ReactElement => {
                 <Logo className="size-16" />
               </div>
               <h1 className="mb-1 text-3xl font-bold tracking-tight">
-                PaperGen <span className="text-xl font-medium">Layout</span>
+                PaperGen
               </h1>
             </CardTitle>
             <CardDescription>
