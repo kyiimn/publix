@@ -72,43 +72,42 @@ const TRAP_PAIRS: TrapPair[] = [
 /**
  * Build the darker-ink mask for a trap pair.
  *
- * Creates a single TIFF where any pixel with ink in ANY of the darker
- * plates is non-zero. Uses ImageMagick `-evaluate-sequence Max` to
- * merge multiple plates into one mask.
+ * Creates a 1-bit TIFF where any pixel with ink in ANY of the darker
+ * plates is set. Each plate is thresholded to 1-bit before merging
+ * to minimize memory usage (1/8 of 8-bit).
  *
  * @param darkerPaths - File paths of all darker plates.
- * @param outputPath  - Output mask file path.
+ * @param outputPath  - Output 1-bit mask file path.
  * @throws ImageMagick execution failure.
  */
 const buildDarkerMask = async (
   darkerPaths: string[],
   outputPath: string,
 ): Promise<void> => {
+  const imLimit = `-limit memory ${IM_MEMORY_LIMIT} -limit map ${IM_MAP_LIMIT}`;
+
   if (darkerPaths.length === 1) {
-    await fs.copyFile(darkerPaths[0]!, outputPath);
+    await execAsync(`magick ${imLimit} "${darkerPaths[0]}" -threshold 1 "${outputPath}"`);
     return;
   }
 
-  const cmd = `magick -limit memory ${IM_MEMORY_LIMIT} -limit map ${IM_MAP_LIMIT} ${darkerPaths.map((p) => `"${p}"`).join(' ')} -evaluate-sequence Max "${outputPath}"`;
+  const cmd = `magick ${imLimit} ${darkerPaths.map((p) => `"${p}"`).join(' ')} -threshold 1 -evaluate-sequence Max "${outputPath}"`;
   await execAsync(cmd);
 };
 
 /**
  * Apply trapping to a single lighter plate.
  *
- * Produces a trapped version of the lighter plate where it spreads
- * into darker ink boundaries by the configured trap radius.
+ * Intermediate masks (darker mask, NOT lighter, trap zone) are 1-bit
+ * to minimize I/O and memory. The final composite merges the 1-bit
+ * trap zone back into the 8-bit original using Lighten (255=ink full).
  *
- * Formula:
- *   trap_zone = dilate(lighter) AND NOT lighter AND darker_mask
- *   result    = lighter OR trap_zone
+ * Ink convention: 8-bit plates use 0=no ink, 255=full ink.
+ * 1-bit masks use 0=no ink, 1=ink present (ImageMagick -threshold 1).
  *
- * Uses intermediate files to avoid shell escaping issues with
- * ImageMagick's parenthesis grouping.
- *
- * @param lighterPath    - Source TIFF path of the lighter plate.
- * @param darkerMaskPath - Darker-ink mask TIFF path.
- * @param outputPath     - Output trapped TIFF path.
+ * @param lighterPath    - Source TIFF path of the lighter plate (8-bit).
+ * @param darkerMaskPath - Darker-ink mask TIFF path (1-bit).
+ * @param outputPath     - Output trapped TIFF path (8-bit).
  * @param trapRadius     - Morphology radius (Diamond:N).
  * @param workDir        - Directory for intermediate files.
  * @throws ImageMagick execution failure.
@@ -121,17 +120,26 @@ const trapLighterPlate = async (
   workDir: string,
 ): Promise<void> => {
   const kernel = `Diamond:${trapRadius}`;
-  const dilPath = path.join(workDir, `dil_${path.basename(outputPath)}`);
-  const notLighterPath = path.join(workDir, `not_${path.basename(outputPath)}`);
-  const trapZonePath = path.join(workDir, `zone_${path.basename(outputPath)}`);
+  const baseName = path.basename(outputPath);
+  const dilPath = path.join(workDir, `dil_${baseName}`);
+  const notLighterPath = path.join(workDir, `not_${baseName}`);
+  const trapZonePath = path.join(workDir, `zone_${baseName}`);
 
   try {
     const imLimit = `-limit memory ${IM_MEMORY_LIMIT} -limit map ${IM_MAP_LIMIT}`;
-    await execAsync(`magick ${imLimit} "${lighterPath}" -morphology Dilate ${kernel} "${dilPath}"`);
+
+    // 1-bit dilate of lighter (fast morphology)
+    await execAsync(`magick ${imLimit} "${lighterPath}" -threshold 1 -morphology Dilate ${kernel} "${dilPath}"`);
+
+    // 1-bit NOT lighter
     await execAsync(`magick ${imLimit} "${lighterPath}" -threshold 1 -negate "${notLighterPath}"`);
+
+    // 1-bit trap_zone = dilate AND NOT lighter AND darker_mask
     await execAsync(
       `magick ${imLimit} "${dilPath}" "${notLighterPath}" -compose Multiply -composite "${darkerMaskPath}" -compose Multiply -composite "${trapZonePath}"`,
     );
+
+    // 8-bit result = original 8-bit lighter OR 1-bit trap_zone (Lighten = max)
     await execAsync(
       `magick ${imLimit} "${lighterPath}" "${trapZonePath}" -compose Lighten -composite "${outputPath}"`,
     );
