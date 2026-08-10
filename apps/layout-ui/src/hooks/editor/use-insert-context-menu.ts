@@ -2,8 +2,8 @@ import * as React from 'react';
 import type { BoxRole } from 'layout-element/react';
 import { LayoutBoxElement } from 'layout-element/react';
 import type { ContextMenuItemDescriptor } from '@/components/editor/context-menu';
-import type { LayoutEditorRole } from '@/components/editor/box-role';
-import { buildRoleMenuItems, getBaseRoleOptions } from '@/hooks/editor/build-role-menu-items';
+import { ROLE_MENU_LABEL_BY_CONTENT_TYPE, type LayoutEditorRole } from '@/components/editor/box-role';
+import { getBaseRoleOptions } from '@/hooks/editor/build-role-menu-items';
 
 type InsertContextMenuTarget = LayoutBoxElement | null;
 
@@ -80,14 +80,24 @@ export const useInsertContextMenu = ({
   }, [enabled]);
 
   // ── 메뉴 항목 memo ───────────────────────────────────────────────
-  // insert 메뉴는 단일 요소만 다루므로 멀티 선택 분기가 없다.
+  // insert 메뉴는 단일 요소만 다루며 역할 선택만 노출한다.
+  // 우클릭 메뉴와 달리 하위 메뉴를 거치지 않고 최상위에 라벨 + radio를 펼친다.
   // insert용에는 '선택 안함' 옵션이 없다 (우클릭 메뉴에만 존재).
   const items = React.useMemo<ContextMenuItemDescriptor[]>(() => {
     if (!open) return [];
     const options = getBaseRoleOptions(contentType);
     const target = targetRef.current;
     const currentRole = target ? target.role : 'none';
-    return buildRoleMenuItems(contentType, options, currentRole, applyRole);
+    const label = ROLE_MENU_LABEL_BY_CONTENT_TYPE[contentType];
+    return [
+      { type: 'label', label },
+      ...options.map((option): ContextMenuItemDescriptor => ({
+        type: 'radio',
+        label: option.label,
+        checked: option.value === currentRole,
+        onSelect: () => { applyRole(option.value); },
+      })),
+    ];
   }, [applyRole, contentType, open]);
 
   return { open, anchorRect, items, onClose: close, openForInsertedElement };
