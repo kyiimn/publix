@@ -123,8 +123,12 @@ const CMYK_MODE: ColorMode = {
     '-dKPreserve=2',
     '-dOverprint=/enable',
     '-dOPM=1',
-    `-dTrapX=${TRAP_X_PIXELS}`,
-    `-dTrapY=${TRAP_Y_PIXELS}`,
+    // TrapX/TrapY disabled: tiffsep does not support in-RIP trapping.
+    // These parameters only work with downscaler-based devices (tiffscaled*),
+    // not tiffsep. Enabling them causes blank (white) TIFF output at 1200 DPI.
+    // See: packages/imaging trap strategy research (2026-08).
+    //    `-dTrapX=${TRAP_X_PIXELS}`,
+    //    `-dTrapY=${TRAP_Y_PIXELS}`,
   ],
   trapOrder: CMYK_TRAP_ORDER,
   getPlateSrc: (workDir, plate) => join(workDir, `temp_plate(${plate.name}).tif`),
