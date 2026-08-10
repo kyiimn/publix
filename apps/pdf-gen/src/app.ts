@@ -1,11 +1,11 @@
 import { createLogger } from '@paper-gen/core';
 import { runPress } from './press/index.js';
 import { runPdf } from './pdf/index.js';
-import { runTiff } from './tiff/index.js';
+import { runTiff, runTiff2 } from './tiff/index.js';
 
 const logger = createLogger('PdfGen');
 
-const VALID_OPERATIONS = ['press', 'pdf', 'tiff'] as const;
+const VALID_OPERATIONS = ['press', 'pdf', 'tiff', 'tiff2'] as const;
 
 type CliArgs = {
   operation: (typeof VALID_OPERATIONS)[number];
@@ -43,6 +43,10 @@ const run = async (): Promise<void> => {
     }
     case 'tiff': {
       await runTiff();
+      break;
+    }
+    case 'tiff2': {
+      await runTiff2();
       break;
     }
   }

@@ -9,3 +9,4 @@
 
 export { tiffToGrayRaw } from './tiff-to-gray-raw.js';
 export { getTiffDimensions } from './get-tiff-dimensions.js';
+export { trapCompositeCmyk, type CompositeTrapConfig } from './composite-trap.js';
