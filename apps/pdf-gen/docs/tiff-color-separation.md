@@ -28,7 +28,7 @@ TIFF 분판 브랜치는 공정모니터링(PrintControl) 시스템에서 `TIFF`
                 +--> temp_plate(Black).tif
                 |
                 v
-[Step 2: RAW 추출] -- ImageMagick, 8-bit grayscale raw
+[Step 2: RAW 추출] -- @paper-gen/imaging tiffToGrayRaw(), 8-bit grayscale raw
                 |
                 +--> temp_plate_Cyan.gray
                 +--> temp_plate_Magenta.gray
@@ -55,8 +55,8 @@ TIFF 분판 브랜치는 공정모니터링(PrintControl) 시스템에서 `TIFF`
 | 단계 | 도구 | 목적 |
 |------|------|------|
 | Step 1 | Ghostscript `tiffsep` | press-PDF를 CMYK 4채널의 연조(Contone) TIFF로 분리하고, ICC 프로파일 기반 색상 변환 및 블랙 오버프린트를 적용합니다. |
-| Step 2 | ImageMagick `magick` | 각 채널 TIFF에서 헤더를 제거한 8-bit 흑백(raw) 픽셀 데이터만 추출합니다. |
-| Step 3 | Ghostscript `tiffg4` + PostScript | 각 채널을 100 LPI, 표준 각도, Euclidean dot으로 1-bit 망점화합니다. |
+| Step 2 | `@paper-gen/imaging` `tiffToGrayRaw()` (ImageMagick `magick`) | 각 채널 TIFF에서 헤더를 제거한 8-bit 흑백(raw) 픽셀 데이터만 추출합니다. |
+| Step 3 | `@paper-gen/imaging` `getTiffDimensions()` + Ghostscript `tiffg4` + PostScript | 각 채널을 판별 최적화 주파수, rational-tangent 각도, Euclidean dot으로 1-bit 망점화합니다. |
 | Output | `@paper-gen/storage` | LOCAL 설정 시 `output/{companyUid}/tiff/` 아래에 `{filename}_{C/M/Y/K}.tif`로 저장합니다. |
 
 ---
@@ -290,9 +290,13 @@ Artifex 공식 문서에 명시된 경고:
 ### 5.1 ImageMagick 변환
 
 각 분판 TIFF 파일을 헤더가 없는 8-bit 흑백 raw 데이터로 변환합니다.
+`@paper-gen/imaging` 패키지의 `tiffToGrayRaw()` 함수를 사용합니다.
 
-```bash
-magick "temp_plate(Cyan).tif" -depth 8 gray:"temp_plate_Cyan.gray"
+```typescript
+import { tiffToGrayRaw } from '@paper-gen/imaging';
+
+await tiffToGrayRaw(src, dst);
+// 내부적으로 `magick "${src}" -depth 8 gray:"${dst}"` 실행
 ```
 
 `-depth 8`은 각 픽셀을 1바이트(0~255) 그레이스케일로 출력하도록 지정합니다.
@@ -301,17 +305,23 @@ magick "temp_plate(Cyan).tif" -depth 8 gray:"temp_plate_Cyan.gray"
 ### 5.2 처리 로직
 
 ```typescript
-for (const plate of PLATES) {
-  const src = join(workDir, `temp_plate(${plate.name}).tif`);
+import { tiffToGrayRaw } from '@paper-gen/imaging';
+
+for (const plate of mode.plates) {
+  const src = mode.getPlateSrc(workDir, plate);
   const dst = join(workDir, `temp_plate_${plate.name}.gray`);
   try {
-    await execAsync(`magick "${src}" -depth 8 gray:"${dst}"`);
-    await execAsync(`rm -f "${src}"`);
+    await tiffToGrayRaw(src, dst);
+    if (mode.deleteSrcAfterExtract) {
+      await unlink(src).catch(() => {});
+    }
   } catch {
     await execAsync(`touch "${dst}"`);
   }
 }
 ```
+
+CMYK 모드(`deleteSrcAfterExtract: true`)에서는 추출 후 원본 분판 TIFF를 삭제하여 디스크 공간을 절약합니다. GRAY 모드(`deleteSrcAfterExtract: false`)에서는 원본을 남겨둡니다 — `getTiffDimensions()`가 Step 3에서 이 파일의 크기를 측정해야 하기 때문입니다.
 
 해당 색상 정보가 PDF에 없어서 분판 파일이 존재하지 않을 경우, 예외를 catch하고 0바이트 파일을 생성합니다.
 이는 후속 스크리닝 단계에서 누락된 색상 판으로 인해 파이프라인이 중단되는 것을 방지합니다.
@@ -334,20 +344,20 @@ Step 3에서는 0바이트 파일을 검사하여 실제 처리를 건너뜁니�
 
 ### 6.1 이미지 크기 측정
 
-Step 2에서 합성 파일 `temp_plate.tif`는 삭제되지 않고 남겨둡니다.
+Step 2에서 CMYK 모드는 합성 파일 `temp_plate.tif`가 삭제되지 않고 남겨둡니다(`deleteSrcAfterExtract: false`).
+GRAY 모드는 원본 `temp_plate.tif` 자체가 분판이므로 그대로 남습니다.
 이 파일을 기준으로 최종 출력물의 픽셀 크기를 측정합니다.
 
-```bash
-magick identify -format "%w %h" "temp_plate.tif"
+`@paper-gen/imaging` 패키지의 `getTiffDimensions()` 함수를 사용합니다.
+
+```typescript
+import { getTiffDimensions } from '@paper-gen/imaging';
+
+const { width, height } = await getTiffDimensions(join(workDir, 'temp_plate.tif'));
+// 내부적으로 `magick identify -format "%w %h" "temp_plate.tif"` 실행
 ```
 
-출력 예시:
-
-```text
-9933 14043
-```
-
-측정된 `WIDTH`와 `HEIGHT`는 Step 3의 Ghostscript 인자 `-g${WIDTH}x${HEIGHT}`와 PostScript 코드의 `ImageMatrix`에 사용됩니다.
+측정된 `width`와 `height`는 Step 3의 Ghostscript 인자 `-g${width}x${height}`와 PostScript 코드의 `ImageMatrix`에 사용됩니다.
 
 ### 6.2 실행 명령어
 
@@ -739,15 +749,21 @@ output/{companyUid}/tiff/{filename}_{C}.tif
 ### 10.1 병렬 판 처리
 
 Step 3의 4개 판은 `Promise.all`을 통해 동시에 처리됩니다.
+`SCREENING_MODE`에 따라 각 판의 각도와 주파수를 선택하여 `processPlate`에 전달합니다.
 
 ```typescript
 await Promise.all(
-  PLATES.map((p) => processPlate(p.name, p.angle, workDir, width, height, tempOutputPrefix)),
+  mode.plates.map((p) => {
+    const angle = SCREENING_MODE === 'rational-tangent' ? p.rtAngle : p.angle;
+    const frequency = SCREENING_MODE === 'rational-tangent' ? p.rtFrequency : TIFF_LPI;
+    return processPlate(p.name, angle, frequency, workDir, width, height, tempOutputPrefix);
+  }),
 );
 ```
 
-이는 4개의 독립적인 Ghostscript 프로세스가 거의 동시에 실행됨을 의미합니다.
-CPU가 4코어 이상인 환경에서 이론적으로 거의 4배에 가까운 시간 절약이 가능합니다.
+`processPlate`는 `frequency` 파라미터를 받아 PostScript `/Frequency`에 주입합니다.
+`fixed` 모드에서는 모든 판이 동일한 `TIFF_LPI`(100 LPI)를 사용하고,
+`rational-tangent` 모드에서는 판별 최적화 주파수(`rtFrequency`)를 사용합니다.
 
 ### 10.2 I/O 및 메모리
 
@@ -771,8 +787,9 @@ Step 2에서 raw로 추출하면 헤더와 압축이 모두 제거되므로, Ste
 초기 실험에서는 `magick ... ps:- | gs ...` 파이프 방식을 사용했습니다.
 이 방식은 1GB 이상의 고해상도 이미지를 PostScript 텍스트 스트림으로 변환하여 CPU 부하가 크고 느립니다.
 
-현재 구현은 ImageMagick으로 TIFF에서 raw만 추출한 뒤, Ghostscript가 raw 파일을 직접 읽도록 합니다.
-이 방식이 파이프 방식보다 훨씬 빠르고 안정적입니다.
+현재 구현은 `@paper-gen/imaging` 패키지의 `tiffToGrayRaw()`로 TIFF에서 raw만 추출한 뒤, Ghostscript가 raw 파일을 직접 읽도록 합니다.
+`tiffToGrayRaw()`는 내부적으로 ImageMagick `magick` CLI를 사용하지만, TIFF 헤더 제거만 수행하므로 파이프 방식보다 훨씬 빠르고 안정적입니다.
+이미지 크기 측정도 `getTiffDimensions()` 함수를 통해 일관되게 처리합니다.
 
 ---
 
@@ -818,16 +835,17 @@ Step 2에서 raw로 추출하면 헤더와 압축이 모두 제거되므로, Ste
      +----------+ +----------+ +----------+ +----------+
            |             |             |             |
            v             v             v             v
-     +----------+ +----------+ +----------+ +----------+
-     | _C.gray  | | _M.gray  | | _Y.gray  | | _K.gray  |
-     +----------+ +----------+ +----------+ +----------+
-           |             |             |             |
-           +-------------+-------------+-------------+
-                         |
-                         v
+      +----------+ +----------+ +----------+ +----------+
+      | _C.gray  | | _M.gray  | | _Y.gray  | | _K.gray  |
+      +----------+ +----------+ +----------+ +----------+
+            |             |             |             |
+            +-------------+-------------+-------------+
+                          |
+                          v
 +----------------------------------------------------+
 |  Step 3: gs tiffg4 (parallel via Promise.all)      |
-|  - 100 LPI, standard angles                         |
+|  - getTiffDimensions() for pixel size              |
+|  - rational-tangent angles + optimized frequencies  |
 |  - Euclidean dot spot function                      |
 |  - 1-bit G4 TIFF                                    |
 +----------------------------------------------------+
@@ -892,6 +910,9 @@ gs \
 
 ### 12.2 Step 2: RAW 추출
 
+> 코드에서는 `@paper-gen/imaging`의 `tiffToGrayRaw()` 함수를 사용합니다.
+> 아래는 동일한 동작을 수행하는 CLI 명령어입니다.
+
 ```bash
 for COLOR in Cyan Magenta Yellow Black; do
   SRC="${WORK_DIR}/temp_plate(${COLOR}).tif"
@@ -906,6 +927,9 @@ done
 ```
 
 ### 12.3 Step 3: 망점 처리 (Cyan 예시, rational-tangent 모드)
+
+> 코드에서는 `@paper-gen/imaging`의 `getTiffDimensions()` 함수로 픽셀 크기를 측정합니다.
+> 아래는 동일한 동작을 수행하는 CLI 명령어입니다.
 
 ```bash
 DIMENSIONS=$(magick identify -format "%w %h" "${WORK_DIR}/temp_plate.tif")
@@ -1138,3 +1162,9 @@ Captrap 활성화를 위해서는 Ghostscript가 `ENABLE_TRAPPING` 매크로로 
 - `apps/pdf-gen/icc/WAN-IFRAnewspaper26v5.icc`: 신문 인쇄용 ICC 프로파일
 - `apps/pdf-gen/ARCHITECTURE.md`: pdf-gen 패키지 전체 구조
 - `paper-gen/RULES.md`: 루트 코딩 표준
+- `packages/imaging/src/tiff/tiff-to-gray-raw.ts`: `tiffToGrayRaw()` — Step 2 RAW 추출
+- `packages/imaging/src/tiff/get-tiff-dimensions.ts`: `getTiffDimensions()` — Step 3 이미지 크기 측정
+- `packages/imaging/src/image/image-meta.ts`: `getImageMeta()` — `getTiffDimensions`의 기반 함수
+- `packages/imaging/src/image/image-meta-extended.ts`: `getImageMetaExtended()` — colorspace 분류 포함 메타데이터
+- `packages/imaging/src/image/thumbnail.ts`: `generateThumbnail()` — 썸네일 생성
+- `packages/imaging/src/eps/potrace-runner.ts`: Potrace 백엔드 추상화 (WASM/CLI, `POTRACE_BACKEND` 환경 변수)

@@ -365,11 +365,35 @@ export type PrintPostDataChar = {
   color: CMYKColor;     // ColorRegistry에서 조회한 값
 };
 
-export type PrintPostData<T = BoxData | ImageData | ParagraphData> = {
+export type PrintPostBorderEdge = {
+  direction: 'horizontal' | 'vertical';
+  x: number;          // px (절대)
+  y: number;          // px (절대)
+  length: number;      // px
+  width: number;       // px (보더 두께)
+  color: CMYKColor;
+  style: 'solid' | 'dotted' | 'dashed';
+};
+
+export type PrintPostDiagonal = {
+  direction: 'tl-br' | 'tr-bl';
+  x1: number;  // px (절대)
+  y1: number;  // px (절대)
+  x2: number;  // px (절대)
+  y2: number;  // px (절대)
+  width: number; // px (선 두께)
+  color: CMYKColor;
+};
+
+export type PrintPostData<T = BoxData | ImageData | ParagraphData | TableData | TableRowData | TableCellData> = {
   color?: CMYKColor;
+  backgroundColor?: CMYKColor;       // box / td 배경색
+  backgroundOpacity?: number;         // box / td 배경 투명도 (0~1)
   data: T;
   rect: PrintPostDataRect;
-  chars?: PrintPostDataChar[];
+  chars?: PrintPostDataChar[];        // paragraph만 사용
+  borderEdges?: PrintPostBorderEdge[]; // table만 사용
+  diagonals?: PrintPostDiagonal[];     // td만 사용
 };
 ```
 
@@ -501,6 +525,111 @@ get printPostData(): PrintPostData[] {
 
 `ImageData`에는 `x`, `y`, `width`, `height`, `dpi`, `objectFit`, `originalWidth`, `originalHeight` 등이 포함된다. PDF 생성 단계에서는 `data.x/y/width/height`를 이용해 원본 이미지 내 잘라낼 영역(mm)을 계산한다.
 
+#### 3.5.5 Table
+
+`LayoutTableElement.printPostData`는 테이블 전체의 `getBoundingClientRect()`와 `data`를 반환하며, `borderEdges`에 `border-resolver`가 해석한 border-collapse 엣지들을 절대 픽셀 좌표로 담는다.
+
+```typescript
+get printPostData(): PrintPostData[] {
+  const data: PrintPostData[] = [];
+  const ppm = GridCalculator.ppm;
+  const colorRegistry = ColorRegistry.getInstance();
+  const tableRect = this.getBoundingClientRect();
+
+  const borderEdges: PrintPostBorderEdge[] = [];
+  if (this._borderResolution) {
+    for (const edge of this._borderResolution.edges) {
+      borderEdges.push({
+        direction: edge.direction,
+        x: tableRect.x + window.scrollX + edge.x * ppm,
+        y: tableRect.y + window.scrollY + edge.y * ppm,
+        length: edge.length * ppm,
+        width: Math.ceil(edge.width * ppm),
+        color: colorRegistry.get(edge.color),
+        style: edge.style,
+      });
+    }
+  }
+
+  data.push({
+    data: this.data,
+    rect: { x: tableRect.x + window.scrollX, y: tableRect.y + window.scrollY,
+            width: tableRect.width, height: tableRect.height },
+    borderEdges: borderEdges.length > 0 ? borderEdges : undefined,
+  });
+
+  for (const tr of this.items) {
+    data.push(...tr.printPostData);
+  }
+
+  return data;
+}
+```
+
+`border-resolver`(`packages/layout-element/src/core/border-resolver.ts`)는 인접 셀의 보더 선언을 border-collapse 규칙으로 해석하여 단일 엣지 집합을 생성한다. 각 엣지는 `direction`(horizontal/vertical), 시작 좌표(x/y, mm 단위, 테이블 기준), 길이(length, mm), 두께(width, mm), 색상, 스타일을 가진다. `printPostData`에서는 이를 `ppm`(pixels-per-mm)으로 변환하여 절대 픽셀 좌표로 제공한다.
+
+#### 3.5.6 TableRow
+
+`LayoutTableRowElement.printPostData`는 자체 데이터를 반환하지 않고 자식 TD들의 `printPostData`를 모아서 반환한다. TR은 렌더링 항목(배경/테두리/내용)이 없으므로 `PrintPostData` 배열에 TR 타입 항목이 추가되지 않는다.
+
+```typescript
+get printPostData(): PrintPostData[] {
+  const data: PrintPostData[] = [];
+  for (const td of this.items) {
+    data.push(...td.printPostData);
+  }
+  return data;
+}
+```
+
+#### 3.5.7 TableCell
+
+`LayoutTableCellElement.printPostData`는 셀의 `getBoundingClientRect()`, `data`, 배경색(`backgroundColor`/`backgroundOpacity`), 대각선(`diagonals`)을 반환한다. 그리고 자식 box들의 `printPostData`를 이어서 반환한다.
+
+```typescript
+get printPostData(): PrintPostData[] {
+  const data: PrintPostData[] = [];
+  const rect = this.getBoundingClientRect();
+  const colorRegistry = ColorRegistry.getInstance();
+
+  const diagonals: PrintPostDiagonal[] = [];
+  if (this._diagonals && this._diagonals.length > 0) {
+    const ppm = GridCalculator.ppm;
+    const color = colorRegistry.get(this._diagonalColor ?? 'black');
+    const widthPx = Math.max(1, Math.ceil(this._diagonalWidth * ppm));
+    const x1 = rect.x + window.scrollX;
+    const y1 = rect.y + window.scrollY;
+    const x2 = x1 + rect.width;
+    const y2 = y1 + rect.height;
+    for (const dir of this._diagonals) {
+      if (dir === 'tl-br') {
+        diagonals.push({ direction: 'tl-br', x1, y1, x2, y2, width: widthPx, color });
+      } else {
+        diagonals.push({ direction: 'tr-bl', x1: x2, y1, x2: x1, y2, width: widthPx, color });
+      }
+    }
+  }
+
+  data.push({
+    backgroundColor: this._backgroundColor
+      ? colorRegistry.get(this._backgroundColor) : undefined,
+    backgroundOpacity: this._backgroundOpacity,
+    data: this.data,
+    rect: { x: rect.x + window.scrollX, y: rect.y + window.scrollY,
+            width: rect.width, height: rect.height },
+    diagonals: diagonals.length > 0 ? diagonals : undefined,
+  });
+
+  const sortedItems = [...this.items].sort((a, b) => a.zIndex - b.zIndex);
+  for (const item of sortedItems) {
+    data.push(...item.printPostData);
+  }
+  return data;
+}
+```
+
+대각선은 셀 내부에 그려지며 보더 공유 대상이 아니다. `direction`이 `'tl-br'`이면 좌상단→우하단, `'tr-bl'`이면 우상단→좌하단이다. 복수 지정 가능(X 표시).
+
 ### 3.6 Playwright 추출 단계의 종료
 
 추출이 끝나면 브라우저를 닫는다.
@@ -551,7 +680,68 @@ const embedFonts = async (pdfDoc: PDFDocument, fonts: FontEntry[]): Promise<Font
 
 `subset: true`는 필요한 글리프만 포함시켜 파일 크기를 줄인다.
 
-### 4.2 글자 그리기
+### 4.2 postData 처리 (2-pass)
+
+`renderPdf()`는 `postData` 배열을 **두 번 순회**하여 처리한다. 이는 `postData`의 push 순서와 PDF 렌더링 순서(z-index)의 불일치를 해결하기 위함이다.
+
+`postData`는 layout-element에서 `table → TR → TD → box → paragraph/image` 순서로 push된다. PDF에서는 나중에 그린 것이 위에 렌더링되므로, 단일 루프로 처리하면 **table border 위에 TD 배경이 덮이는 문제**가 발생한다. 이를 해결하기 위해:
+
+1. **Pass 1 (배경)**: `td`와 `box`의 `backgroundColor`를 먼저 그린다. 테두리/내용 아래에 깔려야 하므로 가장 먼저 처리한다.
+2. **Pass 2 (테두리 + 대각선 + 내용)**: `table`의 `borderEdges`, `td`의 `diagonals`, `box`의 `border`, `paragraph`의 `chars`, `image`를 그린다.
+
+```typescript
+// Pass 1: 배경색 (td, box)
+for (const postItem of postData) {
+  const type = postItem.data.type;
+
+  if (type === 'td') {
+    const { backgroundColor, backgroundOpacity, rect } = postItem as PrintPostData<TableCellData>;
+    if (backgroundColor !== undefined) {
+      drawBackground(page, {
+        color: backgroundColor,
+        rect,
+        ...(backgroundOpacity !== undefined && { opacity: backgroundOpacity }),
+      });
+    }
+  } else if (type === 'box') {
+    const { data, rect, backgroundColor, backgroundOpacity } = postItem as PrintPostData<BoxData>;
+    if (backgroundColor !== undefined) {
+      drawBackground(page, {
+        color: backgroundColor,
+        rect,
+        ...(backgroundOpacity !== undefined && { opacity: backgroundOpacity }),
+      });
+    }
+  }
+}
+
+// Pass 2: 테두리 + 대각선 + 내용
+for (const postItem of postData) {
+  const type = postItem.data.type;
+
+  if (type === 'table') {
+    const { borderEdges } = postItem as PrintPostData<TableData>;
+    if (borderEdges !== undefined && borderEdges.length > 0) {
+      drawTableBorderEdges(page, { edges: borderEdges });
+    }
+  } else if (type === 'td') {
+    const { diagonals } = postItem as PrintPostData<TableCellData>;
+    if (diagonals !== undefined && diagonals.length > 0) {
+      drawDiagonals(page, { diagonals });
+    }
+  } else if (type === 'paragraph') {
+    // → §4.3 글자 그리기
+  } else if (type === 'image') {
+    // → §4.4 이미지 그리기
+  } else if (type === 'box') {
+    // → §4.5 테두리 그리기
+  }
+}
+```
+
+`tr` 타입은 `printPostData`에 추가되지 않으므로 (TR은 자식 TD들의 데이터만 모아서 반환) 처리 분기에 없다.
+
+### 4.3 글자 그리기
 
 `printPostData` 중 `data.type === 'paragraph'`인 항목은 `chars` 배열을 순회하며 글자를 그린다. 핵심은 글자별 `rect`를 PDF 좌표계로 변환하고, 장평(`widthRatio`)이 1이 아닐 때는 `scale` 변환을 사용하는 것이다.
 
@@ -580,7 +770,7 @@ const drawParagraphChars = (
         // 그대로 적용하면 브라우저에서 측정한 span 너비와 PDF에 그려진 글자 너비가
         // 어긋나 줄바꿈/정렬이 틀어진다. 이 오차를 보정하기 위해 widthRatio에
         // 0.95를 곱해 PDF 렌더링 너비를 브라우저 측정값에 맞춘다.
-        // 상세한 배경과 검증 과정은 본 절 §4.2.1 참조.
+        // 상세한 배경과 검증 과정은 본 절 §4.3.1 참조.
         page.pushOperators(
           pushGraphicsState(),
           translate(xPt, yPt),
@@ -620,7 +810,7 @@ const drawParagraphChars = (
 
 `widthRatio`가 1이 아닐 때의 처리는 매우 중요하다. 한글 인쇄에서는 글자 가로 폭을 조절하는 장평이 자주 사용된다. CSS `scale: {ratio} 1`을 적용하면 브라우저에서 span의 실제 너비가 줄어든다. PDF에서는 `pushGraphicsState` → `translate` → `scale(widthRatio * 0.95, 1)` → `drawText(0, 0)` → `popGraphicsState` 순서로 동일한 효과를 낸다. 여기서 `scale(widthRatio * 0.95, 1)`은 x축만 압축하고 y축은 그대로 유지한다.
 
-#### 4.2.1 `widthRatio * 0.95` 보정 계수 (절대 제거 금지)
+#### 4.3.1 `widthRatio * 0.95` 보정 계수 (절대 제거 금지)
 
 `scale()`에 전달되는 `c.widthRatio * 0.95`에서 `0.95`는 **단순한 매직 넘버가 아니다.** 이 값은 opentype.js의 글리프 너비 계산과 pdf-lib의 실제 PDF 렌더링 간에 존재하는 체계적 오차를 보정하기 위한 값이며, 실험을 통해 도출되었다. **이유를 모른 채 제거하거나 다른 값으로 교체하면 안 된다.**
 
@@ -652,7 +842,7 @@ const drawParagraphChars = (
 const color = cmyk(c.color.c / 255, c.color.m / 255, c.color.y / 255, c.color.k / 255);
 ```
 
-### 4.3 이미지 그리기
+### 4.4 이미지 그리기
 
 `data.type === 'image'`인 항목은 `overlayImageOnPdf()`를 호출해 처리한다. 이 함수는 `realImages` 맵에서 원본 이미지 경로를 찾고, 이를 `imageToPdfSnippet()`으로 PDF snippet으로 변환한 뒤 메인 PDF에 `drawPage()`로 덮어쓴다.
 
@@ -739,29 +929,33 @@ export const overlayImageOnPdf = async (config: OverlayConfig): Promise<void> =>
 
 이미지 처리에 대한 자세한 내용은 5장에서 다룬다.
 
-### 4.4 테두리 그리기
+### 4.5 테두리 그리기
 
-`data.type === 'box'`이고 `border*Width`가 하나라도 있으며 `color`가 정의된 경우 `drawBorder()`를 호출한다.
+Pass 2에서 처리되는 테두리는 세 가지 타입이 있다: box 테두리, table border edges, td 대각선.
+
+#### 4.5.1 Box 테두리 (drawBorder)
+
+`data.type === 'box'`이고 `border*Width`가 하나라도 있으며 `color`가 정의된 경우 `drawBorder()`를 호출한다. box 배경색은 Pass 1에서 이미 처리되었다.
 
 ```typescript
 } else if (type === 'box') {
   const { data, rect, color } = postItem as PrintPostData<BoxData>;
-  if (
-    color === undefined ||
-    (!data.borderBottomWidth && !data.borderLeftWidth && !data.borderRightWidth && !data.borderTopWidth)
-  ) continue;
 
-  drawBorder(page, {
-    color,
-    rect,
-    style: data.borderStyle ?? DEFAULT_BORDER_STYLE,
-    width: {
-      top: data.borderTopWidth ?? 0,
-      right: data.borderRightWidth ?? 0,
-      bottom: data.borderBottomWidth ?? 0,
-      left: data.borderLeftWidth ?? 0,
-    },
-  });
+  const hasBorder = color !== undefined
+    && (data.borderTopWidth || data.borderBottomWidth || data.borderLeftWidth || data.borderRightWidth);
+  if (hasBorder) {
+    drawBorder(page, {
+      color,
+      rect,
+      style: data.borderStyle ?? DEFAULT_BORDER_STYLE,
+      width: {
+        top: data.borderTopWidth ?? 0,
+        right: data.borderRightWidth ?? 0,
+        bottom: data.borderBottomWidth ?? 0,
+        left: data.borderLeftWidth ?? 0,
+      },
+    });
+  }
 }
 ```
 
@@ -812,7 +1006,137 @@ const drawBorder = (page: PDFPage, config: DrawBorderConfig): void => {
 - `LineCapStyle.Butt`를 사용해 선분 끝을 잘라내고, 모서리에서 삐져나오지 않도록 한다.
 - `dashed`와 `dotted`는 `dashArray`를 설정한다.
 
-### 4.5 최종 저장
+#### 4.5.2 Table border edges (drawTableBorderEdges)
+
+`data.type === 'table'`이고 `borderEdges`가 정의된 경우 `drawTableBorderEdges()`를 호출한다. `borderEdges`는 `border-resolver`가 border-collapse 규칙으로 해석한 엣지 집합으로, 인접 셀의 보더 선언에서 중복을 제거한 단일 선분들이다.
+
+```typescript
+if (type === 'table') {
+  const { borderEdges } = postItem as PrintPostData<TableData>;
+  if (borderEdges !== undefined && borderEdges.length > 0) {
+    drawTableBorderEdges(page, { edges: borderEdges });
+  }
+}
+```
+
+`drawTableBorderEdges()`는 `packages/imaging/src/pdf/draw-table-border.ts`에 있으며, 각 엣지를 절대 픽셀 좌표에서 pt로 변환하여 선분으로 그린다.
+
+```typescript
+export const drawTableBorderEdges = (
+  page: PDFPage,
+  config: DrawTableBorderEdgesConfig,
+): void => {
+  const { height: pdfHeightPt } = page.getSize();
+
+  for (const edge of config.edges) {
+    if (edge.width <= 0) continue;
+
+    const color = cmyk(
+      edge.color.c / 255, edge.color.m / 255,
+      edge.color.y / 255, edge.color.k / 255,
+    );
+
+    const startXPt = edge.x * PX_TO_PT;
+    const startYPt = pdfHeightPt - (edge.y * PX_TO_PT);
+    const lengthPt = edge.length * PX_TO_PT;
+    const thicknessPt = edge.width * PX_TO_PT;
+
+    const start = { x: startXPt, y: startYPt };
+    const end = edge.direction === 'horizontal'
+      ? { x: startXPt + lengthPt, y: startYPt }
+      : { x: startXPt, y: startYPt - lengthPt };
+
+    const dash = getDash(edge.style, thicknessPt);
+    page.drawLine({
+      start, end,
+      thickness: thicknessPt,
+      color,
+      lineCap: LineCapStyle.Butt,
+      ...(dash.length > 0 && { dashArray: dash }),
+    });
+  }
+};
+```
+
+box의 `drawBorder`와의 차이점:
+
+- `drawBorder`는 box rect 기준으로 상/하/좌/우 4개 선분을 계산하지만, `drawTableBorderEdges`는 이미 계산된 절대 좌표 엣지들을 그대로 그린다.
+- `drawBorder`는 두께가 mm 단위이지만, `drawTableBorderEdges`는 두께가 px 단위(`PrintPostBorderEdge.width`)로 이미 변환되어 있다.
+- 좌표 변환은 동일하게 `PX_TO_PT`를 사용하며, PDF 좌하단 원점 변환도 동일하다.
+
+#### 4.5.3 Cell 대각선 (drawDiagonals)
+
+`data.type === 'td'`이고 `diagonals`가 정의된 경우 `drawDiagonals()`를 호출한다. 대각선은 셀 내부에 그려지며 보더 공유 대상이 아니다.
+
+```typescript
+} else if (type === 'td') {
+  const { diagonals } = postItem as PrintPostData<TableCellData>;
+  if (diagonals !== undefined && diagonals.length > 0) {
+    drawDiagonals(page, { diagonals });
+  }
+}
+```
+
+`drawDiagonals()`는 `packages/imaging/src/pdf/draw-diagonal.ts`에 있으며, 각 대각선을 절대 픽셀 좌표에서 pt로 변환하여 그린다.
+
+```typescript
+export const drawDiagonals = (
+  page: PDFPage,
+  config: DrawDiagonalsConfig,
+): void => {
+  const { height: pdfHeightPt } = page.getSize();
+
+  for (const diag of config.diagonals) {
+    if (diag.width <= 0) continue;
+
+    const color = cmyk(
+      diag.color.c / 255, diag.color.m / 255,
+      diag.color.y / 255, diag.color.k / 255,
+    );
+
+    const thicknessPt = diag.width * PX_TO_PT;
+
+    page.drawLine({
+      start: { x: diag.x1 * PX_TO_PT, y: pdfHeightPt - (diag.y1 * PX_TO_PT) },
+      end: { x: diag.x2 * PX_TO_PT, y: pdfHeightPt - (diag.y2 * PX_TO_PT) },
+      thickness: thicknessPt,
+      color,
+      lineCap: LineCapStyle.Butt,
+    });
+  }
+};
+```
+
+`direction`이 `'tl-br'`이면 좌상단→우하단, `'tr-bl'`이면 우상단→좌하단 대각선이다. 복수 지정 가능(X 표시)하며, `PrintPostDiagonal`의 `x1/y1/x2/y2`가 이미 방향에 따라 정렬되어 있으므로 `direction` 필드는 참고용이다.
+
+#### 4.5.4 배경색 (drawBackground)
+
+`drawBackground()`는 `packages/imaging/src/pdf/draw-background.ts`에 있으며, Pass 1에서 td와 box의 배경색을 그린다. `drawBorder`와 동일한 좌표 변환 로직을 사용하므로, 동일한 `rect`로 `drawBackground`를 먼저 호출하고 `drawBorder`를 이어 호출하면 테두리 안쪽에 배경이 깔린다.
+
+```typescript
+const drawBackground = (page: PDFPage, config: DrawBackgroundConfig): void => {
+  const { height: pdfHeightPt } = page.getSize();
+
+  const w = config.rect.width * PX_TO_PT;
+  const h = config.rect.height * PX_TO_PT;
+  const x = config.rect.x * PX_TO_PT;
+  const y = pdfHeightPt - (config.rect.y * PX_TO_PT) - h;
+
+  const color = cmyk(
+    config.color.c / 255, config.color.m / 255,
+    config.color.y / 255, config.color.k / 255,
+  );
+
+  page.drawRectangle({
+    x, y, width: w, height: h, color,
+    ...(config.opacity !== undefined && { opacity: config.opacity }),
+  });
+};
+```
+
+`opacity`는 pdf-lib `drawRectangle`의 `opacity` 파라미터에 직접 전달되며, pdf-lib가 PDF `ExtGState`의 fill alpha(`ca`) 상수로 처리한다.
+
+### 4.6 최종 저장
 
 모든 요소를 그린 뒤 임시 디렉터리에 저장한다.
 
@@ -1345,16 +1669,20 @@ press PDF 파이프라인은 세 개의 좌표계를 오가며 작동한다.
 
 - `apps/pdf-gen/src/press/press.ts` — 메인 파이프라인
 - `apps/pdf-gen/src/press/extract-post-data.ts` — Playwright printPostData 추출
-- `apps/pdf-gen/src/press/render-pdf.ts` — pdf-lib PDF 생성
+- `apps/pdf-gen/src/press/render-pdf.ts` — pdf-lib PDF 생성 (2-pass 처리)
 - `apps/pdf-gen/src/lib/inline-images.ts` — 이미지 인라인 + 실제 경로 수집
 - `apps/pdf-gen/src/lib/image-to-pdf-snippet.ts` — 이미지 → PDF snippet
 - `apps/pdf-gen/src/lib/overlay-image.ts` — snippet 합성
 - `apps/pdf-gen/src/lib/output-target.ts` — 출력 대상/파일명/상태 갱신
 - `apps/pdf-gen/src/lib/print-control.ts` — PrintControl DB 조회
-- `packages/layout-element/src/types/print/post-data.type.ts` — 타입 정의
-- `packages/layout-element/src/components/layout/{paragraph,box,document,image}.element.ts` — `printPostData` getter
+- `packages/layout-element/src/types/print/post-data.type.ts` — 타입 정의 (PrintPostData, PrintPostBorderEdge, PrintPostDiagonal)
+- `packages/layout-element/src/components/layout/{paragraph,box,document,image,table,tr,td}.element.ts` — `printPostData` getter
+- `packages/layout-element/src/core/border-resolver.ts` — table border-collapse 엣지 해석
 - `packages/imaging/src/image/image-to-pdf.ts` — Ghostscript/ImageMagick 변환
-- `packages/imaging/src/pdf/draw-border.ts` — 테두리 그리기
+- `packages/imaging/src/pdf/draw-border.ts` — box 테두리 그리기
+- `packages/imaging/src/pdf/draw-background.ts` — 배경색 그리기
+- `packages/imaging/src/pdf/draw-table-border.ts` — table border edges 그리기
+- `packages/imaging/src/pdf/draw-diagonal.ts` — 셀 대각선 그리기
 - `packages/imaging/src/eps/extract-clip-mask.ts` — 클리핑/마스크 추출
 
 ### 과거 기술 참고 자료
@@ -1371,8 +1699,8 @@ press PDF 파이프라인은 세 개의 좌표계를 오가며 작동한다.
 
 `paper-gen`의 press PDF 생성은 "브라우저에서 렌더링한 뒤 좌표를 추출하고, pdf-lib로 다시 그린다"는 2단계 접근이다.
 
-1. **Playwright + layout-element**는 실제 DOM을 렌더링하고, 글자/이미지/박스의 픽셀 좌표, 폰트, 장평, CMYK 색상을 `printPostData`로 반환한다.
-2. **pdf-lib + @paper-gen/imaging**은 `printPostData`를 바탕으로 페이지를 만들고, 글자를 한 글자씩 그리며, 이미지는 원본 고해상도 파일로 합성하고, 박스 테두리를 그린다.
+1. **Playwright + layout-element**는 실제 DOM을 렌더링하고, 글자/이미지/박스/테이블의 픽셀 좌표, 폰트, 장평, CMYK 색상, border edges, 대각선을 `printPostData`로 반환한다.
+2. **pdf-lib + @paper-gen/imaging**은 `printPostData`를 바탕으로 2-pass로 페이지를 만든다. Pass 1에서 td/box 배경색을 그리고, Pass 2에서 table border edges, td 대각선, box 테두리, 글자, 이미지를 그린다.
 3. **Ghostscript/ImageMagick/Inkscape/Potrace**는 이미지를 PDF로 변환하고, 클리핑 경로와 마스크를 추출해 투명도와 자르기를 유지한다.
 4. **스토리지 + output 복사**로 결과물을 저장하고, `PrintControl` 상태를 다음 단계로 전이한다.
 
