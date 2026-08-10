@@ -9,3 +9,4 @@
 
 export { tiffToGrayRaw } from './tiff-to-gray-raw.js';
 export { getTiffDimensions } from './get-tiff-dimensions.js';
+export { trapPlates, cleanupTrappedPlates, type TrapConfig } from './trap-plates.js';

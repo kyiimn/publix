@@ -4,7 +4,7 @@ import { readFile, unlink } from 'node:fs/promises';
 import { join } from 'node:path';
 import { exec } from 'node:child_process';
 import { promisify } from 'node:util';
-import { tiffToGrayRaw, getTiffDimensions } from '@paper-gen/imaging';
+import { tiffToGrayRaw, getTiffDimensions, trapPlates, cleanupTrappedPlates, type TrapConfig } from '@paper-gen/imaging';
 import { fetchPrintControl, type PrintControlTarget } from '../lib/print-control.js';
 import { storage } from '../lib/storage.js';
 import { parseOutputTarget, buildFilename, updateStatus, updateStatusWithError, sleep } from '../lib/output-target.js';
@@ -45,6 +45,9 @@ const SCREENING_MODE: ScreeningMode = 'rational-tangent';
  */
 const TRAP_X_PIXELS = 4;
 const TRAP_Y_PIXELS = 4;
+
+/** Post-separation trap radius (ImageMagick Diamond:N). N=3 ≈ 7px at 1200 DPI (0.15mm). */
+const TRAP_RADIUS = 3;
 
 /**
  * CMYK 잉크 처리 순서 (어두운 색 → 밝은 색).
@@ -290,9 +293,34 @@ const generateTiffPlates = async (target: PrintControlTarget): Promise<void> => 
 
   await execAsync(gsSepCmd);
 
+  // --- Step 1.5: Post-separation trapping (CMYK only) ---
+  let trappedPlatePaths: { Cyan: string; Magenta: string; Yellow: string; Black: string } | null = null;
+  let originalPlatePaths: { Cyan: string; Magenta: string; Yellow: string; Black: string } | null = null;
+
+  if (mode === CMYK_MODE) {
+    logger.log('Step 1.5: Post-separation trapping', { uid: target.uid, trapRadius: TRAP_RADIUS });
+
+    const cyanSrc = CMYK_MODE.getPlateSrc(workDir, CMYK_PLATES[0]!);
+    const magentaSrc = CMYK_MODE.getPlateSrc(workDir, CMYK_PLATES[1]!);
+    const yellowSrc = CMYK_MODE.getPlateSrc(workDir, CMYK_PLATES[2]!);
+    const blackSrc = CMYK_MODE.getPlateSrc(workDir, CMYK_PLATES[3]!);
+
+    originalPlatePaths = { Cyan: cyanSrc, Magenta: magentaSrc, Yellow: yellowSrc, Black: blackSrc };
+
+    const trapConfig: TrapConfig = {
+      cmykPlates: { Cyan: cyanSrc, Magenta: magentaSrc, Yellow: yellowSrc, Black: blackSrc },
+      trapRadius: TRAP_RADIUS,
+      workDir,
+    };
+
+    trappedPlatePaths = await trapPlates(trapConfig);
+  }
+
   logger.log('Step 2: RAW extraction (ImageMagick)', { uid: target.uid });
   for (const plate of mode.plates) {
-    const src = mode.getPlateSrc(workDir, plate);
+    const src = (trappedPlatePaths && mode === CMYK_MODE)
+      ? trappedPlatePaths[plate.short === 'C' ? 'Cyan' : plate.short === 'M' ? 'Magenta' : plate.short === 'Y' ? 'Yellow' : 'Black']
+      : mode.getPlateSrc(workDir, plate);
     const dst = join(workDir, `temp_plate_${plate.name}.gray`);
     try {
       await tiffToGrayRaw(src, dst);
@@ -341,6 +369,10 @@ const generateTiffPlates = async (target: PrintControlTarget): Promise<void> => 
     try {
       await execAsync(`rm -f "${plateFile}"`);
     } catch { /* ignore */ }
+  }
+
+  if (trappedPlatePaths && originalPlatePaths) {
+    await cleanupTrappedPlates(trappedPlatePaths, originalPlatePaths);
   }
 
   await updateStatus(target.uid, 'COMPLETE', target.version, { psAt: new Date() });
