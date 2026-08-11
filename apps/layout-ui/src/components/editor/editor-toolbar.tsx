@@ -725,7 +725,12 @@ export function EditorToolbar({
             </Button>
           )}
         />
-        <TooltipContent>요소 삭제</TooltipContent>
+        <TooltipContent>
+          요소 삭제
+          <KbdGroup>
+            <Kbd>Del</Kbd>
+          </KbdGroup>
+        </TooltipContent>
       </Tooltip>
       <div className="flex-1" />
       {aiFitMode && onAiFitModeChange && (
