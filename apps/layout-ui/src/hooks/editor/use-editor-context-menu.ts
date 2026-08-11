@@ -486,6 +486,7 @@ export const useEditorContextMenu = ({
       const currentPosition = selected.length > 0
         ? (selected.every((b) => b.position === selected[0]!.position) ? selected[0]!.position : null)
         : target.position;
+      const td = target.closest('x-layout-td');
       menuItems.push(
         { type: 'separator' },
         {
@@ -498,34 +499,38 @@ export const useEditorContextMenu = ({
             onSelect: () => { applyPosition(option.value); },
           })),
         },
-        { type: 'separator' },
-        {
-          type: 'submenu',
-          label: '순서이동',
-          items: [
-            { type: 'item', label: '맨 앞으로', shortcut: ['Ctrl', 'Shift', ']'], onSelect: () => handleZIndexOrder('bring-to-front') },
-            { type: 'item', label: '맨 뒤로', shortcut: ['Ctrl', 'Shift', '['], onSelect: () => handleZIndexOrder('send-to-back') },
-            { type: 'item', label: '앞으로', shortcut: ['Ctrl', ']'], onSelect: () => handleZIndexOrder('bring-forward') },
-            { type: 'item', label: '뒤로', shortcut: ['Ctrl', '['], onSelect: () => handleZIndexOrder('send-backward') },
-          ],
-        },
-        {
-          type: 'submenu',
-          label: '영역맞춤',
-          items: [
-            { type: 'item', label: '좌우 확장', onSelect: () => applyExpandPush('expandHorizontal') },
-            { type: 'item', label: '상하 확장', onSelect: () => applyExpandPush('expandVertical') },
-            { type: 'item', label: '영역 확장', onSelect: () => applyExpandPush('expandArea') },
-            { type: 'separator' },
-            { type: 'item', label: '좌측으로 밀기', onSelect: () => applyExpandPush('pushLeft') },
-            { type: 'item', label: '우측으로 밀기', onSelect: () => applyExpandPush('pushRight') },
-            { type: 'item', label: '상단으로 밀기', onSelect: () => applyExpandPush('pushTop') },
-            { type: 'item', label: '하단으로 밀기', onSelect: () => applyExpandPush('pushBottom') },
-          ],
-        },
       );
 
-      const td = target.closest('x-layout-td');
+      if (!td) {
+        menuItems.push(
+          { type: 'separator' },
+          {
+            type: 'submenu',
+            label: '순서이동',
+            items: [
+              { type: 'item', label: '맨 앞으로', shortcut: ['Ctrl', 'Shift', ']'], onSelect: () => handleZIndexOrder('bring-to-front') },
+              { type: 'item', label: '맨 뒤로', shortcut: ['Ctrl', 'Shift', '['], onSelect: () => handleZIndexOrder('send-to-back') },
+              { type: 'item', label: '앞으로', shortcut: ['Ctrl', ']'], onSelect: () => handleZIndexOrder('bring-forward') },
+              { type: 'item', label: '뒤로', shortcut: ['Ctrl', '['], onSelect: () => handleZIndexOrder('send-backward') },
+            ],
+          },
+          {
+            type: 'submenu',
+            label: '영역맞춤',
+            items: [
+              { type: 'item', label: '좌우 확장', onSelect: () => applyExpandPush('expandHorizontal') },
+              { type: 'item', label: '상하 확장', onSelect: () => applyExpandPush('expandVertical') },
+              { type: 'item', label: '영역 확장', onSelect: () => applyExpandPush('expandArea') },
+              { type: 'separator' },
+              { type: 'item', label: '좌측으로 밀기', onSelect: () => applyExpandPush('pushLeft') },
+              { type: 'item', label: '우측으로 밀기', onSelect: () => applyExpandPush('pushRight') },
+              { type: 'item', label: '상단으로 밀기', onSelect: () => applyExpandPush('pushTop') },
+              { type: 'item', label: '하단으로 밀기', onSelect: () => applyExpandPush('pushBottom') },
+            ],
+          },
+        );
+      }
+
       if (td) {
         const tableEditItems: ContextMenuItemDescriptor[] = [
           { type: 'item', label: '위쪽에 행 삽입', shortcut: ['Ctrl', 'Alt', '↑'], onSelect: () => handleTableInsert('insertRowAbove') },
