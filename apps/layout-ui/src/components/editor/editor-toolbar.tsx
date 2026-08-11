@@ -5,8 +5,8 @@ import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Separator } from '@/components/ui/separator';
 import { Kbd, KbdGroup } from '@/components/ui/kbd';
-import { Settings2, PanelRightIcon, PanelRightCloseIcon, Trash2, ChevronsUp, ChevronUp, ChevronDown, ChevronsDown, Undo2, Redo2, Magnet, PenTool, SquareDashed, ArrowUpFromLine, ArrowDownFromLine, ArrowLeftFromLine, ArrowRightFromLine, Rows2, Columns2, TableCellsMerge, TableCellsSplit, AlignHorizontalDistributeCenter, AlignVerticalDistributeCenter } from 'lucide-react';
-import type { BoxPosition, BoxBorderStyle } from 'layout-element/react';
+import { Settings2, PanelRightIcon, PanelRightCloseIcon, Trash2, Undo2, Redo2, Magnet, PenTool, SquareDashed, TableCellsMerge, TableCellsSplit, AlignHorizontalDistributeCenter, AlignVerticalDistributeCenter } from 'lucide-react';
+import type { BoxPosition } from 'layout-element/react';
 import { TextStylePopover } from '@/components/editor/text-style-popover';
 import { ColumnSettingPopover } from '@/components/editor/column-setting-popover';
 import { BoxStylePopover, type PartialBoxStyle } from '@/components/editor/box-style-popover';
@@ -15,6 +15,7 @@ import { TdStylePopover, type PartialTdStyle } from '@/components/editor/td-styl
 import type { ColumnSetting } from '@/components/editor/column-setting';
 import type { TextStyle, ParagraphStyle } from 'layout-element/react';
 import { type LayoutEditorRole } from '@/components/editor/box-role';
+import { BringForward, BringToFront, ColumnMinusRightIcon, ColumnPlusLeftIcon, ColumnPlusRightIcon, RowMinusBottomIcon, RowPlusBottomIcon, RowPlusTopIcon, SendBackward, SendToBack } from './icons';
 
 /**
  * 편집기 상단 툴바에서 관리하는 팝오버 활성 상태.
@@ -259,7 +260,7 @@ export function EditorToolbar({
                 className="size-7"
                 aria-label="실행 취소"
               >
-                <Undo2 className="size-3.5" />
+                <Undo2 className="size-4" />
               </Button>
             )}
           />
@@ -286,7 +287,7 @@ export function EditorToolbar({
                 className="size-7"
                 aria-label="다시 실행"
               >
-                <Redo2 className="size-3.5" />
+                <Redo2 className="size-4" />
               </Button>
             )}
           />
@@ -350,7 +351,7 @@ export function EditorToolbar({
                 className={cn('size-7', selectedLayoutCount === 0 && 'opacity-50')}
                 aria-label="맨 앞으로"
               >
-                <ChevronsUp className="size-4" />
+                <BringToFront className="size-4" />
               </Button>
             )}
           />
@@ -373,12 +374,40 @@ export function EditorToolbar({
                 type="button"
                 variant="ghost"
                 size="icon"
+                onClick={() => onZIndexOrderChange('send-to-back')}
+                disabled={selectedLayoutCount === 0}
+                className={cn('size-7', selectedLayoutCount === 0 && 'opacity-50')}
+                aria-label="맨 뒤로"
+              >
+                <SendToBack size={4} />
+              </Button>
+            )}
+          />
+          <TooltipContent>
+            <div className="flex items-center gap-1.5">
+              <span>맨 뒤로</span>
+              <KbdGroup>
+                <Kbd>Ctrl</Kbd>
+                <Kbd>Shift</Kbd>
+                <Kbd>[</Kbd>
+              </KbdGroup>
+            </div>
+          </TooltipContent>
+        </Tooltip>
+        <Tooltip>
+          <TooltipTrigger
+            render={(props) => (
+              <Button
+                {...props}
+                type="button"
+                variant="ghost"
+                size="icon"
                 onClick={() => onZIndexOrderChange('bring-forward')}
                 disabled={selectedLayoutCount === 0}
                 className={cn('size-7', selectedLayoutCount === 0 && 'opacity-50')}
                 aria-label="앞으로"
               >
-                <ChevronUp className="size-4" />
+                <BringForward />
               </Button>
             )}
           />
@@ -405,7 +434,7 @@ export function EditorToolbar({
                 className={cn('size-7', selectedLayoutCount === 0 && 'opacity-50')}
                 aria-label="뒤로"
               >
-                <ChevronDown className="size-4" />
+                <SendBackward size={4} />
               </Button>
             )}
           />
@@ -414,34 +443,6 @@ export function EditorToolbar({
               <span>뒤로</span>
               <KbdGroup>
                 <Kbd>Ctrl</Kbd>
-                <Kbd>[</Kbd>
-              </KbdGroup>
-            </div>
-          </TooltipContent>
-        </Tooltip>
-        <Tooltip>
-          <TooltipTrigger
-            render={(props) => (
-              <Button
-                {...props}
-                type="button"
-                variant="ghost"
-                size="icon"
-                onClick={() => onZIndexOrderChange('send-to-back')}
-                disabled={selectedLayoutCount === 0}
-                className={cn('size-7', selectedLayoutCount === 0 && 'opacity-50')}
-                aria-label="맨 뒤로"
-              >
-                <ChevronsDown className="size-4" />
-              </Button>
-            )}
-          />
-          <TooltipContent>
-            <div className="flex items-center gap-1.5">
-              <span>맨 뒤로</span>
-              <KbdGroup>
-                <Kbd>Ctrl</Kbd>
-                <Kbd>Shift</Kbd>
                 <Kbd>[</Kbd>
               </KbdGroup>
             </div>
@@ -461,10 +462,10 @@ export function EditorToolbar({
             render={
               <TabsList className="h-7" aria-label="스냅 토글">
                 <TabsTrigger value="on" className="px-2 text-xs">
-                  <Magnet className="size-3.5" />
+                  <Magnet className="size-4" />
                 </TabsTrigger>
                 <TabsTrigger value="off" className="px-2 text-xs">
-                  <Magnet className="size-3.5 opacity-30" />
+                  <Magnet className="size-4 opacity-30" />
                 </TabsTrigger>
               </TabsList>
             }
@@ -485,7 +486,7 @@ export function EditorToolbar({
               aria-label="연속 그리기"
               aria-pressed={persistentDrawMode}
             >
-              <PenTool className="size-3.5" />
+              <PenTool className="size-4" />
             </Button>
           )}
         />
@@ -504,7 +505,7 @@ export function EditorToolbar({
               aria-label="안내선 표시"
               aria-pressed={showPlaceholderBorders}
             >
-              <SquareDashed className="size-3.5" />
+              <SquareDashed className="size-4" />
             </Button>
           )}
         />
@@ -525,7 +526,7 @@ export function EditorToolbar({
                 className={cn('size-7', !cellBlockActive && 'opacity-50')}
                 aria-label="위쪽에 행 삽입"
               >
-                <ArrowUpFromLine className="size-3.5" />
+                <RowPlusTopIcon className="size-5" />
               </Button>
             )}
           />
@@ -544,7 +545,7 @@ export function EditorToolbar({
                 className={cn('size-7', !cellBlockActive && 'opacity-50')}
                 aria-label="아랫쪽에 행 삽입"
               >
-                <ArrowDownFromLine className="size-3.5" />
+                <RowPlusBottomIcon className="size-5" />
               </Button>
             )}
           />
@@ -563,7 +564,7 @@ export function EditorToolbar({
                 className={cn('size-7', !cellBlockActive && 'opacity-50')}
                 aria-label="왼쪽에 열 삽입"
               >
-                <ArrowLeftFromLine className="size-3.5" />
+                <ColumnPlusLeftIcon className="size-5" />
               </Button>
             )}
           />
@@ -582,7 +583,7 @@ export function EditorToolbar({
                 className={cn('size-7', !cellBlockActive && 'opacity-50')}
                 aria-label="오른쪽에 열 삽입"
               >
-                <ArrowRightFromLine className="size-3.5" />
+                <ColumnPlusRightIcon className="size-5" />
               </Button>
             )}
           />
@@ -601,7 +602,7 @@ export function EditorToolbar({
                 className={cn('size-7 text-destructive hover:text-destructive', !cellBlockActive && 'opacity-50')}
                 aria-label="행 삭제"
               >
-                <Rows2 className="size-3.5" />
+                <RowMinusBottomIcon className="size-5" />
               </Button>
             )}
           />
@@ -620,7 +621,7 @@ export function EditorToolbar({
                 className={cn('size-7 text-destructive hover:text-destructive', !cellBlockActive && 'opacity-50')}
                 aria-label="열 삭제"
               >
-                <Columns2 className="size-3.5" />
+                <ColumnMinusRightIcon className="size-5" />
               </Button>
             )}
           />
@@ -642,7 +643,7 @@ export function EditorToolbar({
                 className={cn('size-7', !canMerge && 'opacity-50')}
                 aria-label="셀 병합"
               >
-                <TableCellsMerge className="size-3.5" />
+                <TableCellsMerge className="size-4" />
               </Button>
             )}
           />
@@ -661,7 +662,7 @@ export function EditorToolbar({
                 className={cn('size-7', !canUnmerge && 'opacity-50')}
                 aria-label="셀 분할"
               >
-                <TableCellsSplit className="size-3.5" />
+                <TableCellsSplit className="size-4" />
               </Button>
             )}
           />
@@ -680,7 +681,7 @@ export function EditorToolbar({
                 className={cn('size-7', !canEqualize && 'opacity-50')}
                 aria-label="열 너비 균등분할"
               >
-                <AlignHorizontalDistributeCenter className="size-3.5" />
+                <AlignHorizontalDistributeCenter className="size-5" />
               </Button>
             )}
           />
