@@ -386,13 +386,25 @@ function AdEditorPage(): React.ReactElement {
 
   // ── 지면 열기 다이얼로그 ─────────────────────────────────────────────
   const lastLoadedPubDateRef = React.useRef<string>('');
-  const handleOpenPage = React.useCallback(async (): Promise<void> => {
+  /**
+   * 광고 지면 열기 다이얼로그를 열고 광고 지면 목록을 로드한다.
+   *
+   * @param overridePubDate - 명시적으로 조회할 게재일(YYYYMMDD). 생략 시 편집 중 지면의 pubDate, 없으면 state의 pubDate 사용.
+   * @returns 완료 시 resolve
+   *
+   * @example
+   * // 사이드바 "열기":
+   * await handleOpenPage();
+   * // 다이얼로그 게재일 변경(useEffect):
+   * await handleOpenPage(pubDate);
+   */
+  const handleOpenPage = React.useCallback(async (overridePubDate?: string): Promise<void> => {
     if (!mediaUid) {
       toast.add({ type: 'error', description: '매체를 먼저 선택해주세요.' });
       return;
     }
-    const queryPubDate = adLayout?.pubDate ?? pubDate;
-    if (adLayout) {
+    const queryPubDate = overridePubDate ?? adLayout?.pubDate ?? pubDate;
+    if (adLayout && overridePubDate === undefined) {
       lastLoadedPubDateRef.current = queryPubDate;
       setPubDate(queryPubDate);
     }
@@ -454,7 +466,7 @@ function AdEditorPage(): React.ReactElement {
   React.useEffect(() => {
     if (openDialogOpen && pubDate !== lastLoadedPubDateRef.current) {
       lastLoadedPubDateRef.current = pubDate;
-      void handleOpenPage();
+      void handleOpenPage(pubDate);
     }
   }, [pubDate, openDialogOpen, handleOpenPage]);
 
@@ -647,7 +659,7 @@ function AdEditorPage(): React.ReactElement {
                       <CardDescription>편집할 광고 지면을 열어주세요.</CardDescription>
                     </CardHeader>
                     <CardContent className="flex flex-col gap-3">
-                      <Button variant="outline" size="lg" className="w-full" onClick={handleOpenPage}>
+                      <Button variant="outline" size="lg" className="w-full" onClick={(): void => { void handleOpenPage(); }}>
                         <FolderOpen className="size-4" />
                         광고 지면 열기
                       </Button>
