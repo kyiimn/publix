@@ -511,7 +511,7 @@ export const useEditorContextMenu = ({
         },
         {
           type: 'submenu',
-          label: '영역 맞춤',
+          label: '영역맞춤',
           items: [
             { type: 'item', label: '좌우 확장', onSelect: () => applyExpandPush('expandHorizontal') },
             { type: 'item', label: '상하 확장', onSelect: () => applyExpandPush('expandVertical') },
