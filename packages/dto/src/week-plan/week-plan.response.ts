@@ -38,3 +38,9 @@ export type WeekPlanListResponse = {
   items: WeekPlanResponse[];
   total: number;
 };
+
+/** Response for POST /copy — counts of rows deleted and created. */
+export type WeekPlanCopyResponse = {
+  deleted: number;
+  created: number;
+};

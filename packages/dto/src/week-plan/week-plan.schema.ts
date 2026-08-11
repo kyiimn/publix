@@ -121,3 +121,32 @@ export const weekPlanListQuerySchema = z.object({
 export type WeekPlanListQuery = z.infer<typeof weekPlanListQuerySchema>;
 export type CreateWeekPlanRequest = z.infer<typeof createWeekPlanSchema>;
 export type UpdateWeekPlanRequest = z.infer<typeof updateWeekPlanSchema>;
+
+/**
+ * Schema for copying all WeekPlan entries of a source day to a target day
+ * within the same media.
+ *
+ * `mediaUid` scopes the operation. `sourceDay` is the day whose plans are
+ * copied (0=Sunday … 6=Saturday). `targetDay` is the destination day whose
+ * existing plans are **deleted** and then replaced with copies of the source
+ * day's plans. Both fields are required and must differ.
+ *
+ * @example
+ * const dto = copyWeekPlanSchema.parse({
+ *   mediaUid: "11111111-1111-1111-1111-111111111111",
+ *   sourceDay: 1, // Monday
+ *   targetDay: 2, // Tuesday — Monday's plans overwrite Tuesday's
+ * });
+ */
+export const copyWeekPlanSchema = z
+  .object({
+    mediaUid: z.string().uuid(),
+    sourceDay: z.number().int().min(0).max(6),
+    targetDay: z.number().int().min(0).max(6),
+  })
+  .refine((data) => data.sourceDay !== data.targetDay, {
+    message: "sourceDay와 targetDay는 서로 달라야 합니다.",
+    path: ["targetDay"],
+  });
+
+export type CopyWeekPlanRequest = z.infer<typeof copyWeekPlanSchema>;

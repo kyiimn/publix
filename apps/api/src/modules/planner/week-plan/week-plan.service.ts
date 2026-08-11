@@ -7,6 +7,8 @@ import type {
   UpdateWeekPlanRequest,
   WeekPlanListQuery,
   WeekPlanResponse,
+  CopyWeekPlanRequest,
+  WeekPlanCopyResponse,
 } from "@paper-gen/dto";
 
 const logger = createLogger("WeekPlanService");
@@ -158,5 +160,50 @@ export class WeekPlanService {
     await this.getByUid(companyUid, uid);
     await prisma.weekPlan.delete({ where: { uid } });
     logger.log("WeekPlan deleted", { uid });
+  };
+
+  copyToDay = async (companyUid: string, dto: CopyWeekPlanRequest): Promise<WeekPlanCopyResponse> => {
+    const { mediaUid, sourceDay, targetDay } = dto;
+
+    const sourceRows = await prisma.weekPlan.findMany({
+      where: {
+        mediaUid,
+        day: sourceDay,
+        media: { companyUid },
+      },
+    });
+
+    if (sourceRows.length === 0) {
+      throw new HttpError(404, "복사할 주간계획이 없습니다.", "NOT_FOUND");
+    }
+
+    const result = await prisma.$transaction(async (tx) => {
+      const deleted = await tx.weekPlan.deleteMany({
+        where: { mediaUid, day: targetDay, media: { companyUid } },
+      });
+
+      const created = await tx.weekPlan.createMany({
+        data: sourceRows.map((row) => ({
+          mediaUid: row.mediaUid,
+          day: targetDay,
+          sectionUid: row.sectionUid,
+          regionUid: row.regionUid,
+          pageStructUid: row.pageStructUid,
+          pageName: row.pageName,
+          page: row.page,
+          sectionPage: row.sectionPage,
+          colorType: row.colorType,
+          adInfoUid: row.adInfoUid,
+          workerUserUid: row.workerUserUid,
+          pageHeaderUid: row.pageHeaderUid,
+          pageTemplateUid: row.pageTemplateUid,
+        })),
+      });
+
+      return { deleted: deleted.count, created: created.count };
+    });
+
+    logger.log("WeekPlan copied", { mediaUid, sourceDay, targetDay, ...result });
+    return result;
   };
 }

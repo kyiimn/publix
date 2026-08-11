@@ -3,9 +3,11 @@ import * as React from 'react';
 import { z } from 'zod';
 import { columns } from '@/components/week-plan/columns';
 import { WeekPlanDialog, type WeekPlanFormData } from '@/components/week-plan/week-plan-dialog';
+import { WeekPlanCopyDialog } from '@/components/week-plan/week-plan-copy-dialog';
 import type {
   WeekPlanResponse,
   WeekPlanListResponse,
+  WeekPlanCopyResponse,
   SectionListResponse,
   RegionListResponse,
   PageStructListResponse,
@@ -20,7 +22,7 @@ import { fetchApi, ApiError, buildQueryString } from '@/lib/api';
 import { DataTable } from '@/components/data-table/data-table';
 import { RowContextMenu } from '@/components/data-table/row-context-menu';
 import { Button } from '@/components/ui/button';
-import { Plus } from 'lucide-react';
+import { Plus, Copy } from 'lucide-react';
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { useSaveRouteSearch } from '@/contexts/route-search-memory-context';
 
@@ -56,6 +58,7 @@ function WeeklyPage(): React.ReactElement {
   const [error, setError] = React.useState<string | null>(null);
   const [dialogOpen, setDialogOpen] = React.useState(false);
   const [editItem, setEditItem] = React.useState<WeekPlanResponse | undefined>(undefined);
+  const [copyDialogOpen, setCopyDialogOpen] = React.useState(false);
 
   const dayApiParam = Number(day);
 
@@ -182,6 +185,14 @@ function WeeklyPage(): React.ReactElement {
                   <Plus />
                   지면 추가
                 </Button>
+                <Button
+                  variant="outline"
+                  onClick={() => setCopyDialogOpen(true)}
+                  disabled={!mediaUid || data.items.length === 0}
+                >
+                  <Copy className="h-4 w-4" />
+                  복사
+                </Button>
               </div>
             )}
           />
@@ -256,6 +267,23 @@ function WeeklyPage(): React.ReactElement {
           if (!mediaUid) return [];
           const result = await fetchApi<PageListResponse>(`/planner/page${buildQueryString({ mediaUid })}`);
           return result?.items.map((p) => p.name) ?? [];
+        }}
+      />
+      <WeekPlanCopyDialog
+        open={copyDialogOpen}
+        onOpenChange={setCopyDialogOpen}
+        onCopied={(targetDay) => {
+          void navigate({ to: '/planner/weekly', search: { day: String(targetDay) as DayValue } });
+        }}
+        currentDay={dayApiParam}
+        onCopy={async (sourceDay, targetDay) => {
+          if (!mediaUid) throw new Error('매체를 선택하세요.');
+          const result = await fetchApi<WeekPlanCopyResponse>('/planner/week-plan/copy', {
+            method: 'POST',
+            body: JSON.stringify({ mediaUid, sourceDay, targetDay }),
+          });
+          if (!result) throw new Error('복사에 실패했습니다.');
+          return result;
         }}
       />
     </div>

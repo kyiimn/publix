@@ -5,6 +5,7 @@ import {
   updateWeekPlanSchema,
   uidParamSchema,
   weekPlanListQuerySchema,
+  copyWeekPlanSchema,
 } from "@paper-gen/dto";
 import { requireUser } from "@/lib/request-guards";
 
@@ -62,6 +63,17 @@ export class WeekPlanController {
       const { uid } = uidParamSchema.parse(req.params);
       await this._service.delete(companyUid, uid);
       res.status(204).send();
+    } catch (error) {
+      next(error);
+    }
+  };
+
+  copyToDay = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+    try {
+      const { companyUid } = requireUser(req);
+      const dto = copyWeekPlanSchema.parse(req.body);
+      const result = await this._service.copyToDay(companyUid, dto);
+      res.status(200).json({ ok: true, data: result });
     } catch (error) {
       next(error);
     }
