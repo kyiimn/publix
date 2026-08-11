@@ -11,6 +11,7 @@ import type {
 import { useWorkspace } from '@/contexts/workspace-context';
 import { fetchApi, fetchBlob, ApiError, buildQueryString } from '@/lib/api';
 import { DataTable } from '@/components/data-table/data-table';
+import { RowContextMenu } from '@/components/data-table/row-context-menu';
 import { LayoutEditor } from '@/components/editor/layout-editor';
 import type { DocumentData } from 'layout-element/react';
 import { Input } from '@/components/ui/input';
@@ -195,54 +196,67 @@ function HeaderPage(): React.ReactElement {
             {listError}
           </div>
         )}
-        <DataTable
-          columns={columns}
-          data={data.items}
-          serverSide
-          total={data.total}
-          pageCount={pageCount}
-          sorting={sorting}
-          onSortingChange={setSorting}
-          pageIndex={page - 1}
-          onPageIndexChange={handlePageIndexChange}
-          pageSize={limit}
-          onPageSizeChange={handlePageSizeChange}
-          onRowDoubleClick={startEdit}
-          onRowClick={handleRowClick}
-          toolbar={() => (
-            <div className="flex items-center gap-2">
-              <Select value={pageStructUid} onValueChange={handlePageStructChange}>
-                <SelectTrigger className="w-[160px]">
-                  <SelectValue placeholder="전체 지면구조">
-                    {pageStructUid
-                      ? (pageStructs.find((ps) => ps.uid === pageStructUid)?.name ?? '전체 지면구조')
-                      : '전체 지면구조'}
-                  </SelectValue>
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="">전체 지면구조</SelectItem>
-                  {pageStructs.map((pageStruct) => (
-                    <SelectItem key={pageStruct.uid} value={pageStruct.uid}>
-                      {pageStruct.name} ({pageStruct.data.width}×{pageStruct.data.height})
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-              <Input
-                placeholder="이름으로 검색..."
-                value={inputValue}
-                onChange={(event) => {
-                  setInputValue(event.target.value);
-                }}
-                className="max-w-[160px]"
-              />
-              <Button className="ml-auto" onClick={startAdd}>
-                <Plus />
-                면머리 추가
-              </Button>
-            </div>
+        <RowContextMenu<PageHeaderResponse>
+          subject="면머리"
+          triggerClassName="flex flex-col gap-4 flex-1 min-w-0"
+          onEdit={startEdit}
+          onDelete={async (header) => {
+            await fetchApi(`/planner/page-header/${header.uid}`, { method: 'DELETE' });
+            await refreshData();
+          }}
+        >
+          {(onRowContextMenu) => (
+            <DataTable
+              columns={columns}
+              data={data.items}
+              serverSide
+              total={data.total}
+              pageCount={pageCount}
+              sorting={sorting}
+              onSortingChange={setSorting}
+              pageIndex={page - 1}
+              onPageIndexChange={handlePageIndexChange}
+              pageSize={limit}
+              onPageSizeChange={handlePageSizeChange}
+              onRowDoubleClick={startEdit}
+              onRowClick={handleRowClick}
+              onRowContextMenu={onRowContextMenu}
+              toolbar={() => (
+                <div className="flex items-center gap-2">
+                  <Select value={pageStructUid} onValueChange={handlePageStructChange}>
+                    <SelectTrigger className="w-[160px]">
+                      <SelectValue placeholder="전체 지면구조">
+                        {pageStructUid
+                          ? (pageStructs.find((ps) => ps.uid === pageStructUid)?.name ?? '전체 지면구조')
+                          : '전체 지면구조'}
+                      </SelectValue>
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="">전체 지면구조</SelectItem>
+                      {pageStructs.map((pageStruct) => (
+                        <SelectItem key={pageStruct.uid} value={pageStruct.uid}>
+                          {pageStruct.name} ({pageStruct.data.width}×{pageStruct.data.height})
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                  <Input
+                    placeholder="이름으로 검색..."
+                    value={inputValue}
+                    onChange={(event) => {
+                      setInputValue(event.target.value);
+                    }}
+                    className="max-w-[160px]"
+                  />
+                  <Button className="ml-auto" onClick={startAdd}>
+                    <Plus />
+                    면머리 추가
+                  </Button>
+                </div>
+              )}
+            />
           )}
-        />
+        </RowContextMenu>
       </div>
 
       <div className="flex flex-col flex-1 min-w-0 gap-2">

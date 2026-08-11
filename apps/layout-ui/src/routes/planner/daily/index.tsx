@@ -19,6 +19,7 @@ import type {
 import { useWorkspace } from '@/contexts/workspace-context';
 import { fetchApi, ApiError, buildQueryString } from '@/lib/api';
 import { DataTable } from '@/components/data-table/data-table';
+import { RowContextMenu } from '@/components/data-table/row-context-menu';
 import { Button } from '@/components/ui/button';
 import { DatePicker } from '@/components/ui/date-picker';
 import { Plus } from 'lucide-react';
@@ -163,38 +164,50 @@ function DailyPage(): React.ReactElement {
           {error}
         </div>
       )}
-      <DataTable
-        columns={columns}
-        data={data.items}
-        hidePagination
-        onRowDoubleClick={(item) => { setEditItem(item); setDialogOpen(true); }}
-        toolbar={() => (
-          <div className="flex items-center gap-2">
-            <DatePicker
-              value={pubDate}
-              onChange={(val) => handlePubDateChange(val)}
-              placeholder="게재일을 선택하세요"
-              className="w-45"
-            />
-            <div className="flex-1" />
-            <Button
-              variant="outline"
-              onClick={() => setCreatePublishOpen(true)}
-              disabled={!mediaUid}
-            >
-              일일 계획 생성
-            </Button>
-            <Button
-              className="ml-auto"
-              onClick={() => { setEditItem(undefined); setDialogOpen(true); }}
-              disabled={!mediaUid}
-            >
-              <Plus />
-              지면 추가
-            </Button>
-          </div>
+      <RowContextMenu<PagePlanResponse>
+        subject="일일계획"
+        onEdit={(item) => { setEditItem(item); setDialogOpen(true); }}
+        onDelete={async (item) => {
+          await fetchApi(`/planner/daily-plan/${item.uid}`, { method: 'DELETE' });
+          await refreshData();
+        }}
+      >
+        {(onRowContextMenu) => (
+          <DataTable
+            columns={columns}
+            data={data.items}
+            hidePagination
+            onRowDoubleClick={(item) => { setEditItem(item); setDialogOpen(true); }}
+            onRowContextMenu={onRowContextMenu}
+            toolbar={() => (
+              <div className="flex items-center gap-2">
+                <DatePicker
+                  value={pubDate}
+                  onChange={(val) => handlePubDateChange(val)}
+                  placeholder="게재일을 선택하세요"
+                  className="w-45"
+                />
+                <div className="flex-1" />
+                <Button
+                  variant="outline"
+                  onClick={() => setCreatePublishOpen(true)}
+                  disabled={!mediaUid}
+                >
+                  일일 계획 생성
+                </Button>
+                <Button
+                  className="ml-auto"
+                  onClick={() => { setEditItem(undefined); setDialogOpen(true); }}
+                  disabled={!mediaUid}
+                >
+                  <Plus />
+                  지면 추가
+                </Button>
+              </div>
+            )}
+          />
         )}
-      />
+      </RowContextMenu>
       <PagePlanDialog
         open={dialogOpen}
         onOpenChange={setDialogOpen}

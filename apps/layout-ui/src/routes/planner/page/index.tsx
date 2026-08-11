@@ -8,6 +8,7 @@ import type { PageResponse, PageListResponse, MediaListResponse } from '@paper-g
 import { useWorkspace } from '@/contexts/workspace-context';
 import { fetchApi, ApiError, buildQueryString } from '@/lib/api';
 import { DataTable } from '@/components/data-table/data-table';
+import { RowContextMenu } from '@/components/data-table/row-context-menu';
 import { Input } from '@/components/ui/input';
 import { useDebouncedSearch } from '@/hooks/use-debounced-search';
 import { Button } from '@/components/ui/button';
@@ -123,43 +124,55 @@ function PagePage(): React.ReactElement {
           {error}
         </div>
       )}
-      <DataTable
-        columns={columns}
-        data={data.items}
-        serverSide
-        total={data.total}
-        pageCount={pageCount}
-        sorting={sorting}
-        onSortingChange={setSorting}
-        pageIndex={page - 1}
-        onPageIndexChange={handlePageIndexChange}
-        pageSize={limit}
-        onPageSizeChange={handlePageSizeChange}
-        onRowDoubleClick={(p) => { setEditPage(p); setDialogOpen(true); }}
-        toolbar={() => (
-          <div className="flex items-center gap-2">
-            <Input
-              placeholder="면명으로 검색..."
-              value={inputValue}
-              onChange={(event) => {
-                setInputValue(event.target.value);
-              }}
-              className="max-w-[160px]"
-            />
-            <Tabs value={isUse} onValueChange={(value) => handleIsUseChange(value as IsUseFilter)}>
-              <TabsList>
-                <TabsTrigger value="all">전체</TabsTrigger>
-                <TabsTrigger value="active">활성</TabsTrigger>
-                <TabsTrigger value="inactive">비활성</TabsTrigger>
-              </TabsList>
-            </Tabs>
-            <Button className="ml-auto" onClick={() => { setEditPage(undefined); setDialogOpen(true); }}>
-              <Plus />
-              면정보 추가
-            </Button>
-          </div>
+      <RowContextMenu<PageResponse>
+        subject="면정보"
+        onEdit={(p) => { setEditPage(p); setDialogOpen(true); }}
+        onDelete={async (p) => {
+          await fetchApi(`/planner/page/${p.uid}`, { method: 'DELETE' });
+          await refreshData();
+        }}
+      >
+        {(onRowContextMenu) => (
+          <DataTable
+            columns={columns}
+            data={data.items}
+            serverSide
+            total={data.total}
+            pageCount={pageCount}
+            sorting={sorting}
+            onSortingChange={setSorting}
+            pageIndex={page - 1}
+            onPageIndexChange={handlePageIndexChange}
+            pageSize={limit}
+            onPageSizeChange={handlePageSizeChange}
+            onRowDoubleClick={(p) => { setEditPage(p); setDialogOpen(true); }}
+            onRowContextMenu={onRowContextMenu}
+            toolbar={() => (
+              <div className="flex items-center gap-2">
+                <Input
+                  placeholder="면명으로 검색..."
+                  value={inputValue}
+                  onChange={(event) => {
+                    setInputValue(event.target.value);
+                  }}
+                  className="max-w-[160px]"
+                />
+                <Tabs value={isUse} onValueChange={(value) => handleIsUseChange(value as IsUseFilter)}>
+                  <TabsList>
+                    <TabsTrigger value="all">전체</TabsTrigger>
+                    <TabsTrigger value="active">활성</TabsTrigger>
+                    <TabsTrigger value="inactive">비활성</TabsTrigger>
+                  </TabsList>
+                </Tabs>
+                <Button className="ml-auto" onClick={() => { setEditPage(undefined); setDialogOpen(true); }}>
+                  <Plus />
+                  면정보 추가
+                </Button>
+              </div>
+            )}
+          />
         )}
-      />
+      </RowContextMenu>
       <PageDialog
         open={dialogOpen}
         onOpenChange={setDialogOpen}

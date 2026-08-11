@@ -18,6 +18,7 @@ import type {
 import { useWorkspace } from '@/contexts/workspace-context';
 import { fetchApi, ApiError, buildQueryString } from '@/lib/api';
 import { DataTable } from '@/components/data-table/data-table';
+import { RowContextMenu } from '@/components/data-table/row-context-menu';
 import { Button } from '@/components/ui/button';
 import { Plus } from 'lucide-react';
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
@@ -153,27 +154,39 @@ function WeeklyPage(): React.ReactElement {
           {error}
         </div>
       )}
-      <DataTable
-        columns={columns}
-        data={data.items}
-        hidePagination
-        onRowDoubleClick={(item) => { setEditItem(item); setDialogOpen(true); }}
-        toolbar={() => (
-          <div className="flex items-center gap-2">
-            <Tabs value={day} onValueChange={(value) => handleDayChange(value as DayValue)}>
-              <TabsList>
-                {DAY_TABS.map((tab) => (
-                  <TabsTrigger key={tab.value} value={tab.value}>{tab.label}</TabsTrigger>
-                ))}
-              </TabsList>
-            </Tabs>
-            <Button className="ml-auto" onClick={() => { setEditItem(undefined); setDialogOpen(true); }}>
-              <Plus />
-              지면 추가
-            </Button>
-          </div>
+      <RowContextMenu<WeekPlanResponse>
+        subject="주간계획"
+        onEdit={(item) => { setEditItem(item); setDialogOpen(true); }}
+        onDelete={async (item) => {
+          await fetchApi(`/planner/week-plan/${item.uid}`, { method: 'DELETE' });
+          await refreshData();
+        }}
+      >
+        {(onRowContextMenu) => (
+          <DataTable
+            columns={columns}
+            data={data.items}
+            hidePagination
+            onRowDoubleClick={(item) => { setEditItem(item); setDialogOpen(true); }}
+            onRowContextMenu={onRowContextMenu}
+            toolbar={() => (
+              <div className="flex items-center gap-2">
+                <Tabs value={day} onValueChange={(value) => handleDayChange(value as DayValue)}>
+                  <TabsList>
+                    {DAY_TABS.map((tab) => (
+                      <TabsTrigger key={tab.value} value={tab.value}>{tab.label}</TabsTrigger>
+                    ))}
+                  </TabsList>
+                </Tabs>
+                <Button className="ml-auto" onClick={() => { setEditItem(undefined); setDialogOpen(true); }}>
+                  <Plus />
+                  지면 추가
+                </Button>
+              </div>
+            )}
+          />
         )}
-      />
+      </RowContextMenu>
       <WeekPlanDialog
         open={dialogOpen}
         onOpenChange={setDialogOpen}
