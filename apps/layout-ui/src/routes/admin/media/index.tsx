@@ -9,18 +9,13 @@ import { upsertMediaAiSchema } from '@paper-gen/dto';
 import type { AiModelsResponse, MediaAiResponse, MediaResponse, MediaListResponse } from '@paper-gen/dto';
 import { fetchApi, ApiError, buildQueryString, getErrorMessage } from '@/lib/api';
 import { DataTable } from '@/components/data-table/data-table';
+import { RowContextMenu } from '@/components/data-table/row-context-menu';
 import { Input } from '@/components/ui/input';
 import { useDebouncedSearch } from '@/hooks/use-debounced-search';
 import { Button } from '@/components/ui/button';
 import { Plus } from 'lucide-react';
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
-import {
-  ContextMenu,
-  ContextMenuContent,
-  ContextMenuItem,
-  ContextMenuSeparator,
-  ContextMenuTrigger,
-} from '@/components/ui/context-menu';
+import { ContextMenuItem } from '@/components/ui/context-menu';
 import { useSaveRouteSearch } from '@/contexts/route-search-memory-context';
 import { useWorkspace } from '@/contexts/workspace-context';
 
@@ -57,7 +52,6 @@ function MediaPage(): React.ReactElement {
   const [editMedia, setEditMedia] = React.useState<MediaResponse | undefined>(undefined);
   const [aiDialogOpen, setAiDialogOpen] = React.useState(false);
   const [aiMedia, setAiMedia] = React.useState<MediaResponse | undefined>(undefined);
-  const [contextMenuRow, setContextMenuRow] = React.useState<MediaResponse | null>(null);
 
   const { inputValue, setInputValue } = useDebouncedSearch({
     value: search,
@@ -145,10 +139,6 @@ function MediaPage(): React.ReactElement {
     }
   }, [refreshData, refreshMedias]);
 
-  const handleRowContextMenu = React.useCallback((row: MediaResponse): void => {
-    setContextMenuRow(row);
-  }, []);
-
   return (
     <div className="space-y-4 flex-1 flex flex-col overflow-hidden">
       <h1 className="text-2xl font-bold">매체 관리</h1>
@@ -157,8 +147,17 @@ function MediaPage(): React.ReactElement {
           {error}
         </div>
       )}
-      <ContextMenu>
-        <ContextMenuTrigger className="flex flex-col flex-1 overflow-hidden">
+      <RowContextMenu<MediaResponse>
+        subject="매체"
+        onEdit={handleContextEdit}
+        onDelete={handleContextDelete}
+        extraItems={(row) => (
+          <ContextMenuItem onClick={() => handleContextAiSettings(row)}>
+            AI 설정
+          </ContextMenuItem>
+        )}
+      >
+        {(onRowContextMenu) => (
           <DataTable
             columns={columns}
             data={data.items}
@@ -172,7 +171,7 @@ function MediaPage(): React.ReactElement {
             pageSize={limit}
             onPageSizeChange={handlePageSizeChange}
             onRowDoubleClick={(media) => { setEditMedia(media); setDialogOpen(true); }}
-            onRowContextMenu={handleRowContextMenu}
+            onRowContextMenu={onRowContextMenu}
             toolbar={() => (
               <div className="flex items-center gap-2">
                 <Input
@@ -197,20 +196,8 @@ function MediaPage(): React.ReactElement {
               </div>
             )}
           />
-        </ContextMenuTrigger>
-        <ContextMenuContent>
-          <ContextMenuItem onClick={() => { if (contextMenuRow) handleContextEdit(contextMenuRow); }}>
-            편집
-          </ContextMenuItem>
-          <ContextMenuItem onClick={() => { if (contextMenuRow) handleContextAiSettings(contextMenuRow); }}>
-            AI 설정
-          </ContextMenuItem>
-          <ContextMenuSeparator />
-          <ContextMenuItem variant="destructive" onClick={() => { if (contextMenuRow) { void handleContextDelete(contextMenuRow); } }}>
-            삭제
-          </ContextMenuItem>
-        </ContextMenuContent>
-      </ContextMenu>
+        )}
+      </RowContextMenu>
       <MediaDialog
         open={dialogOpen}
         onOpenChange={setDialogOpen}

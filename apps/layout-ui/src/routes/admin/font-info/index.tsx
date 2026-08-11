@@ -7,6 +7,7 @@ import { FontInfoDialog, type FontInfoFormData } from '@/components/font-info/fo
 import type { FontInfoResponse, FontInfoListResponse } from '@paper-gen/dto';
 import { fetchApi, ApiError, buildQueryString } from '@/lib/api';
 import { DataTable } from '@/components/data-table/data-table';
+import { RowContextMenu } from '@/components/data-table/row-context-menu';
 import { Input } from '@/components/ui/input';
 import { useDebouncedSearch } from '@/hooks/use-debounced-search';
 import { Button } from '@/components/ui/button';
@@ -120,43 +121,55 @@ function FontInfoPage(): React.ReactElement {
           {error}
         </div>
       )}
-      <DataTable
-        columns={columns}
-        data={data.items}
-        serverSide
-        total={data.total}
-        pageCount={pageCount}
-        sorting={sorting}
-        onSortingChange={setSorting}
-        pageIndex={page - 1}
-        onPageIndexChange={handlePageIndexChange}
-        pageSize={limit}
-        onPageSizeChange={handlePageSizeChange}
-        onRowDoubleClick={(fi) => { setEditFontInfo(fi); setDialogOpen(true); }}
-        toolbar={() => (
-          <div className="flex items-center gap-2">
-            <Input
-              placeholder="글꼴명으로 검색..."
-              value={inputValue}
-              onChange={(event) => {
-                setInputValue(event.target.value);
-              }}
-              className="max-w-[160px]"
-            />
-            <Tabs value={isUse} onValueChange={(value) => handleIsUseChange(value as IsUseFilter)}>
-              <TabsList>
-                <TabsTrigger value="all">전체</TabsTrigger>
-                <TabsTrigger value="active">활성</TabsTrigger>
-                <TabsTrigger value="inactive">비활성</TabsTrigger>
-              </TabsList>
-            </Tabs>
-            <Button className="ml-auto" onClick={() => { setEditFontInfo(undefined); setDialogOpen(true); }}>
-              <Plus />
-              글꼴 추가
-            </Button>
-          </div>
+      <RowContextMenu<FontInfoResponse>
+        subject="글꼴"
+        onEdit={(fi) => { setEditFontInfo(fi); setDialogOpen(true); }}
+        onDelete={async (fi) => {
+          await fetchApi(`/admin/font-info/${fi.uid}`, { method: 'DELETE' });
+          await refreshData();
+        }}
+      >
+        {(onRowContextMenu) => (
+          <DataTable
+            columns={columns}
+            data={data.items}
+            serverSide
+            total={data.total}
+            pageCount={pageCount}
+            sorting={sorting}
+            onSortingChange={setSorting}
+            pageIndex={page - 1}
+            onPageIndexChange={handlePageIndexChange}
+            pageSize={limit}
+            onPageSizeChange={handlePageSizeChange}
+            onRowDoubleClick={(fi) => { setEditFontInfo(fi); setDialogOpen(true); }}
+            onRowContextMenu={onRowContextMenu}
+            toolbar={() => (
+              <div className="flex items-center gap-2">
+                <Input
+                  placeholder="글꼴명으로 검색..."
+                  value={inputValue}
+                  onChange={(event) => {
+                    setInputValue(event.target.value);
+                  }}
+                  className="max-w-[160px]"
+                />
+                <Tabs value={isUse} onValueChange={(value) => handleIsUseChange(value as IsUseFilter)}>
+                  <TabsList>
+                    <TabsTrigger value="all">전체</TabsTrigger>
+                    <TabsTrigger value="active">활성</TabsTrigger>
+                    <TabsTrigger value="inactive">비활성</TabsTrigger>
+                  </TabsList>
+                </Tabs>
+                <Button className="ml-auto" onClick={() => { setEditFontInfo(undefined); setDialogOpen(true); }}>
+                  <Plus />
+                  글꼴 추가
+                </Button>
+              </div>
+            )}
+          />
         )}
-      />
+      </RowContextMenu>
       <FontInfoDialog
         open={dialogOpen}
         onOpenChange={setDialogOpen}

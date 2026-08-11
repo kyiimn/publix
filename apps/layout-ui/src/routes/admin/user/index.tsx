@@ -8,6 +8,7 @@ import type { UserForm, UserEditForm } from '@/components/user/user-dialog';
 import type { UserResponse, UserListResponse, DeptResponse, DeptListResponse, CheckLoginIdResponse, MediaResponse, MediaListResponse } from '@paper-gen/dto';
 import { fetchApi, ApiError, buildQueryString } from '@/lib/api';
 import { DataTable } from '@/components/data-table/data-table';
+import { RowContextMenu } from '@/components/data-table/row-context-menu';
 import { Input } from '@/components/ui/input';
 import { useDebouncedSearch } from '@/hooks/use-debounced-search';
 import { Button } from '@/components/ui/button';
@@ -169,66 +170,78 @@ function UserPage(): React.ReactElement {
           {error}
         </div>
       )}
-      <DataTable
-        columns={columns}
-        data={data.items}
-        serverSide
-        total={data.total}
-        pageCount={pageCount}
-        sorting={sorting}
-        onSortingChange={setSorting}
-        pageIndex={page - 1}
-        onPageIndexChange={handlePageIndexChange}
-        pageSize={limit}
-        onPageSizeChange={handlePageSizeChange}
-        onRowDoubleClick={(u) => { setEditUser(u); setDialogOpen(true); }}
-        toolbar={() => (
-          <div className="flex items-center gap-2">
-            <Select value={deptUid} onValueChange={handleDeptChange}>
-              <SelectTrigger className="w-[160px]">
-                <SelectValue placeholder="전체 부서">
-                  {deptUid ? (depts.find((d) => d.uid === deptUid)?.name ?? '전체 부서') : '전체 부서'}
-                </SelectValue>
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="">전체 부서</SelectItem>
-                {depts.map((dept) => (
-                  <SelectItem key={dept.uid} value={dept.uid}>
-                    {dept.name}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-            <Input
-              placeholder="이름 또는 로그인 ID로 검색..."
-              value={inputValue}
-              onChange={(event) => {
-                setInputValue(event.target.value);
-              }}
-              className="max-w-[160px]"
-            />
-            <Tabs value={isUse} onValueChange={(value) => handleIsUseChange(value as IsUseFilter)}>
-              <TabsList>
-                <TabsTrigger value="all">전체</TabsTrigger>
-                <TabsTrigger value="active">활성</TabsTrigger>
-                <TabsTrigger value="inactive">비활성</TabsTrigger>
-              </TabsList>
-            </Tabs>
-            <Tabs value={role} onValueChange={(value) => handleRoleChange(value as RoleFilter)}>
-              <TabsList>
-                <TabsTrigger value="all">모두</TabsTrigger>
-                <TabsTrigger value="planner">계획자</TabsTrigger>
-                <TabsTrigger value="editor">편집자</TabsTrigger>
-                <TabsTrigger value="admin">관리자</TabsTrigger>
-              </TabsList>
-            </Tabs>
-            <Button className="ml-auto" onClick={() => { setEditUser(undefined); setDialogOpen(true); }}>
-              <Plus />
-              사용자 추가
-            </Button>
-          </div>
+      <RowContextMenu<UserResponse>
+        subject="사용자"
+        onEdit={(u) => { setEditUser(u); setDialogOpen(true); }}
+        onDelete={async (u) => {
+          await fetchApi(`/admin/user/${u.uid}`, { method: 'DELETE' });
+          await refreshData();
+        }}
+      >
+        {(onRowContextMenu) => (
+          <DataTable
+            columns={columns}
+            data={data.items}
+            serverSide
+            total={data.total}
+            pageCount={pageCount}
+            sorting={sorting}
+            onSortingChange={setSorting}
+            pageIndex={page - 1}
+            onPageIndexChange={handlePageIndexChange}
+            pageSize={limit}
+            onPageSizeChange={handlePageSizeChange}
+            onRowDoubleClick={(u) => { setEditUser(u); setDialogOpen(true); }}
+            onRowContextMenu={onRowContextMenu}
+            toolbar={() => (
+              <div className="flex items-center gap-2">
+                <Select value={deptUid} onValueChange={handleDeptChange}>
+                  <SelectTrigger className="w-[160px]">
+                    <SelectValue placeholder="전체 부서">
+                      {deptUid ? (depts.find((d) => d.uid === deptUid)?.name ?? '전체 부서') : '전체 부서'}
+                    </SelectValue>
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="">전체 부서</SelectItem>
+                    {depts.map((dept) => (
+                      <SelectItem key={dept.uid} value={dept.uid}>
+                        {dept.name}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+                <Input
+                  placeholder="이름 또는 로그인 ID로 검색..."
+                  value={inputValue}
+                  onChange={(event) => {
+                    setInputValue(event.target.value);
+                  }}
+                  className="max-w-[160px]"
+                />
+                <Tabs value={isUse} onValueChange={(value) => handleIsUseChange(value as IsUseFilter)}>
+                  <TabsList>
+                    <TabsTrigger value="all">전체</TabsTrigger>
+                    <TabsTrigger value="active">활성</TabsTrigger>
+                    <TabsTrigger value="inactive">비활성</TabsTrigger>
+                  </TabsList>
+                </Tabs>
+                <Tabs value={role} onValueChange={(value) => handleRoleChange(value as RoleFilter)}>
+                  <TabsList>
+                    <TabsTrigger value="all">모두</TabsTrigger>
+                    <TabsTrigger value="planner">계획자</TabsTrigger>
+                    <TabsTrigger value="editor">편집자</TabsTrigger>
+                    <TabsTrigger value="admin">관리자</TabsTrigger>
+                  </TabsList>
+                </Tabs>
+                <Button className="ml-auto" onClick={() => { setEditUser(undefined); setDialogOpen(true); }}>
+                  <Plus />
+                  사용자 추가
+                </Button>
+              </div>
+            )}
+          />
         )}
-      />
+      </RowContextMenu>
       <UserDialog
         open={dialogOpen}
         onOpenChange={setDialogOpen}

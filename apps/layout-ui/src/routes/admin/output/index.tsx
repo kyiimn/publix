@@ -7,6 +7,7 @@ import { OutputInfoDialog, type OutputInfoFormData } from '@/components/output-i
 import type { OutputInfoResponse, OutputInfoListResponse } from '@paper-gen/dto';
 import { fetchApi, ApiError, buildQueryString } from '@/lib/api';
 import { DataTable } from '@/components/data-table/data-table';
+import { RowContextMenu } from '@/components/data-table/row-context-menu';
 import { Input } from '@/components/ui/input';
 import { useDebouncedSearch } from '@/hooks/use-debounced-search';
 import { Button } from '@/components/ui/button';
@@ -109,36 +110,48 @@ function OutputPage(): React.ReactElement {
           {error}
         </div>
       )}
-      <DataTable
-        columns={columns}
-        data={data.items}
-        serverSide
-        total={data.total}
-        pageCount={pageCount}
-        sorting={sorting}
-        onSortingChange={setSorting}
-        pageIndex={page - 1}
-        onPageIndexChange={handlePageIndexChange}
-        pageSize={limit}
-        onPageSizeChange={handlePageSizeChange}
-        onRowDoubleClick={(item) => { setEditItem(item); setDialogOpen(true); }}
-        toolbar={() => (
-          <div className="flex items-center gap-2">
-            <Input
-              placeholder="이름으로 검색..."
-              value={inputValue}
-              onChange={(event) => {
-                setInputValue(event.target.value);
-              }}
-              className="max-w-[160px]"
-            />
-            <Button className="ml-auto" onClick={() => { setEditItem(undefined); setDialogOpen(true); }}>
-              <Plus />
-              전송 추가
-            </Button>
-          </div>
+      <RowContextMenu<OutputInfoResponse>
+        subject="전송"
+        onEdit={(item) => { setEditItem(item); setDialogOpen(true); }}
+        onDelete={async (item) => {
+          await fetchApi(`/admin/output/${item.uid}`, { method: 'DELETE' });
+          await refreshData();
+        }}
+      >
+        {(onRowContextMenu) => (
+          <DataTable
+            columns={columns}
+            data={data.items}
+            serverSide
+            total={data.total}
+            pageCount={pageCount}
+            sorting={sorting}
+            onSortingChange={setSorting}
+            pageIndex={page - 1}
+            onPageIndexChange={handlePageIndexChange}
+            pageSize={limit}
+            onPageSizeChange={handlePageSizeChange}
+            onRowDoubleClick={(item) => { setEditItem(item); setDialogOpen(true); }}
+            onRowContextMenu={onRowContextMenu}
+            toolbar={() => (
+              <div className="flex items-center gap-2">
+                <Input
+                  placeholder="이름으로 검색..."
+                  value={inputValue}
+                  onChange={(event) => {
+                    setInputValue(event.target.value);
+                  }}
+                  className="max-w-[160px]"
+                />
+                <Button className="ml-auto" onClick={() => { setEditItem(undefined); setDialogOpen(true); }}>
+                  <Plus />
+                  전송 추가
+                </Button>
+              </div>
+            )}
+          />
         )}
-      />
+      </RowContextMenu>
       <OutputInfoDialog
         open={dialogOpen}
         onOpenChange={setDialogOpen}

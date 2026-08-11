@@ -8,6 +8,7 @@ import { HolidayPublicDialog } from '@/components/holiday/holiday-public-dialog'
 import type { HolidayResponse, HolidayListResponse, MediaResponse, MediaListResponse, HolidayBatchCreateResponse, PublicHolidayItemResponse } from '@paper-gen/dto';
 import { fetchApi, ApiError, buildQueryString } from '@/lib/api';
 import { DataTable } from '@/components/data-table/data-table';
+import { RowContextMenu } from '@/components/data-table/row-context-menu';
 import { Input } from '@/components/ui/input';
 import { useDebouncedSearch } from '@/hooks/use-debounced-search';
 import { Button } from '@/components/ui/button';
@@ -166,73 +167,85 @@ function HolidayPage(): React.ReactElement {
           {error}
         </div>
       )}
-      <DataTable
-        columns={columns}
-        data={data.items}
-        serverSide
-        total={data.total}
-        pageCount={pageCount}
-        pageIndex={page - 1}
-        onPageIndexChange={handlePageIndexChange}
-        pageSize={limit}
-        onPageSizeChange={handlePageSizeChange}
-        onRowDoubleClick={(h) => { setEditHoliday(h); setDialogOpen(true); }}
-        toolbar={() => (
-          <div className="flex items-center gap-2">
-            <Select value={mediaUid} onValueChange={handleMediaChange}>
-              <SelectTrigger className="w-40">
-                <SelectValue placeholder="전체 매체">
-                  {mediaUid ? (medias.find((m) => m.uid === mediaUid)?.name ?? '전체 매체') : '전체 매체'}
-                </SelectValue>
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="">전체 매체</SelectItem>
-                {medias.map((media) => (
-                  <SelectItem key={media.uid} value={media.uid}>
-                    {media.name}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-            <Select value={String(year)} onValueChange={handleYearChange}>
-              <SelectTrigger className="w-25">
-                <SelectValue placeholder="연도">{String(year)}</SelectValue>
-              </SelectTrigger>
-              <SelectContent>
-                {yearOptions.map((y) => (
-                  <SelectItem key={y} value={String(y)}>
-                    {y}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-            <Input
-              placeholder="휴간일명으로 검색..."
-              value={inputValue}
-              onChange={(event) => {
-                setInputValue(event.target.value);
-              }}
-              className="max-w-40"
-            />
-            <Button variant="outline" className="ml-auto" onClick={() => setPublicDialogOpen(true)}>
-              <Landmark className="mr-1 h-4 w-4" />
-              자동(공휴일)
-            </Button>
-            <Button onClick={() => { setEditHoliday(undefined); setDialogOpen(true); }}>
-              <Plus />
-              휴간일 추가
-            </Button>
-            <Button
-              variant="outline"
-              className="border-destructive/50 text-destructive hover:border-destructive hover:bg-destructive hover:text-white"
-              onClick={() => setDeleteAllAlertOpen(true)}
-            >
-              <Trash2 className="mr-1 h-4 w-4" />
-              모두 삭제
-            </Button>
-          </div>
+      <RowContextMenu<HolidayResponse>
+        subject="휴간일"
+        onEdit={(h) => { setEditHoliday(h); setDialogOpen(true); }}
+        onDelete={async (h) => {
+          await fetchApi(`/admin/holiday/${h.uid}`, { method: 'DELETE' });
+          await refreshData();
+        }}
+      >
+        {(onRowContextMenu) => (
+          <DataTable
+            columns={columns}
+            data={data.items}
+            serverSide
+            total={data.total}
+            pageCount={pageCount}
+            pageIndex={page - 1}
+            onPageIndexChange={handlePageIndexChange}
+            pageSize={limit}
+            onPageSizeChange={handlePageSizeChange}
+            onRowDoubleClick={(h) => { setEditHoliday(h); setDialogOpen(true); }}
+            onRowContextMenu={onRowContextMenu}
+            toolbar={() => (
+              <div className="flex items-center gap-2">
+                <Select value={mediaUid} onValueChange={handleMediaChange}>
+                  <SelectTrigger className="w-40">
+                    <SelectValue placeholder="전체 매체">
+                      {mediaUid ? (medias.find((m) => m.uid === mediaUid)?.name ?? '전체 매체') : '전체 매체'}
+                    </SelectValue>
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="">전체 매체</SelectItem>
+                    {medias.map((media) => (
+                      <SelectItem key={media.uid} value={media.uid}>
+                        {media.name}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+                <Select value={String(year)} onValueChange={handleYearChange}>
+                  <SelectTrigger className="w-25">
+                    <SelectValue placeholder="연도">{String(year)}</SelectValue>
+                  </SelectTrigger>
+                  <SelectContent>
+                    {yearOptions.map((y) => (
+                      <SelectItem key={y} value={String(y)}>
+                        {y}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+                <Input
+                  placeholder="휴간일명으로 검색..."
+                  value={inputValue}
+                  onChange={(event) => {
+                    setInputValue(event.target.value);
+                  }}
+                  className="max-w-40"
+                />
+                <Button variant="outline" className="ml-auto" onClick={() => setPublicDialogOpen(true)}>
+                  <Landmark className="mr-1 h-4 w-4" />
+                  자동(공휴일)
+                </Button>
+                <Button onClick={() => { setEditHoliday(undefined); setDialogOpen(true); }}>
+                  <Plus />
+                  휴간일 추가
+                </Button>
+                <Button
+                  variant="outline"
+                  className="border-destructive/50 text-destructive hover:border-destructive hover:bg-destructive hover:text-white"
+                  onClick={() => setDeleteAllAlertOpen(true)}
+                >
+                  <Trash2 className="mr-1 h-4 w-4" />
+                  모두 삭제
+                </Button>
+              </div>
+            )}
+          />
         )}
-      />
+      </RowContextMenu>
       <HolidayDialog
         open={dialogOpen}
         onOpenChange={setDialogOpen}
