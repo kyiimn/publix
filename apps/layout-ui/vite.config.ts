@@ -52,10 +52,24 @@ const productionObfuscatorOptions: ObfuscatorOptions = {
   target: 'browser',
 };
 
+/**
+ * Base path for deployment under a sub-path.
+ *
+ * Resolution order:
+ * 1. `VITE_BASE_PATH` environment variable (CI/CD: `VITE_BASE_PATH=/paper-gen pnpm build`)
+ * 2. `.env` file (`VITE_BASE_PATH=/paper-gen`)
+ * 3. Fallback: `/` (root deployment)
+ *
+ * The value is injected into `import.meta.env.VITE_BASE_PATH` via `define`
+ * so that `main.tsx` can read it at runtime without a separate `.env` entry.
+ */
 const basePath = process.env.VITE_BASE_PATH || '/';
 
 export default defineConfig({
   base: basePath,
+  define: {
+    'import.meta.env.VITE_BASE_PATH': JSON.stringify(basePath),
+  },
   plugins: [
     TanStackRouterVite({
       routesDirectory: './src/routes',
