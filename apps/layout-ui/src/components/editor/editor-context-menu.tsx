@@ -2,6 +2,7 @@ import * as React from 'react';
 import { CheckIcon, ChevronRightIcon } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import type { ContextMenuItemDescriptor } from '@/components/editor/context-menu';
+import { Kbd, KbdGroup } from '@/components/ui/kbd';
 
 /**
  * 범용 프로그래밍 방식 컨텍스트 메뉴.
@@ -31,7 +32,8 @@ const estimateMenuSize = (items: ContextMenuItemDescriptor[]): { width: number; 
   for (const item of items) {
     if (item.type === 'separator') continue;
     const labelWidth = item.label.length * 14 + 32 + (item.type === 'radio' ? 20 : 0) + (item.type === 'submenu' ? 20 : 0);
-    maxWidth = Math.max(maxWidth, labelWidth);
+    const shortcutWidth = item.type === 'item' && item.shortcut ? item.shortcut.length * 20 + 8 : 0;
+    maxWidth = Math.max(maxWidth, labelWidth + shortcutWidth);
   }
   const width = Math.max(144, maxWidth);
   const separatorCount = items.filter((i) => i.type === 'separator').length;
@@ -104,7 +106,7 @@ function EditorSubmenu({ label, items, disabled, onClose }: EditorSubmenuProps):
     closeTimerRef.current = setTimeout(() => {
       setOpen(false);
       closeTimerRef.current = null;
-    }, 300);
+    }, 1);
   };
 
   const handleEnter = (): void => {
@@ -169,7 +171,7 @@ function EditorSubmenu({ label, items, disabled, onClose }: EditorSubmenuProps):
           ref={submenuRef}
           role="menu"
           className={cn(
-            'fixed z-[100000] min-w-36 origin-top-left overflow-x-hidden overflow-y-auto',
+            'fixed z-100000 min-w-36 origin-top-left overflow-x-hidden overflow-y-auto',
             'rounded-lg bg-popover p-1 text-popover-foreground shadow-md',
             'ring-1 ring-foreground/10 outline-none',
             'animate-in fade-in-0 zoom-in-95 duration-100',
@@ -268,6 +270,13 @@ function EditorSubmenu({ label, items, disabled, onClose }: EditorSubmenuProps):
                 }}
               >
                 {subItem.label}
+                {subItem.shortcut && (
+                  <KbdGroup className="ml-auto">
+                    {subItem.shortcut.map((token, i) => (
+                      <Kbd key={`${token}-${i}`}>{token}</Kbd>
+                    ))}
+                  </KbdGroup>
+                )}
               </div>
             );
           })}
@@ -421,6 +430,13 @@ export function EditorContextMenu({
             }}
           >
             {item.label}
+            {item.shortcut && (
+              <KbdGroup className="ml-auto">
+                {item.shortcut.map((token, i) => (
+                  <Kbd key={`${token}-${i}`}>{token}</Kbd>
+                ))}
+              </KbdGroup>
+            )}
           </div>
         );
       })}

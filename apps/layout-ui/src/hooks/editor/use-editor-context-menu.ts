@@ -16,6 +16,7 @@ import { fetchApi } from '@/lib/api';
 import type { PagePatternResponse } from '@paper-gen/dto';
 import { stripIdsDeep, normalizePatternBoxData } from '@/lib/pattern-data';
 import { BOX_POSITION_OPTIONS } from '@/components/editor/box-position';
+import type { ZIndexOrder } from '@/components/editor/editor-toolbar';
 
 type EditorContextMenuTarget = LayoutBoxElement | null;
 
@@ -38,8 +39,24 @@ export type UseEditorContextMenuOptions = {
   role: LayoutEditorRole;
   isReady: boolean;
   onDeleteRequest: () => void;
+  /** 컨텍스트 메뉴에서 z-index 순서 변경 시 호출. */
+  onZIndexOrderChange: (order: ZIndexOrder) => void;
   mediaUid: string | undefined;
   documentData: DocumentData;
+  /** 셀 병합 가능 여부. range/all 모드에서 2개 이상 셀 선택 시 true. */
+  canMerge: boolean;
+  /** 셀 분할 가능 여부. 포커스 셀이 병합된 셀(colspan/rowspan > 1)일 때 true. */
+  canUnmerge: boolean;
+  /** 열 너비/행 높이 균등분할 가능 여부. range 모드일 때 true. */
+  canEqualize: boolean;
+  /** 셀 병합 콜백. */
+  onMerge: () => void;
+  /** 셀 분할 콜백. */
+  onUnmerge: () => void;
+  /** 열 너비 균등분할 콜백. */
+  onEqualizeColWidth: () => void;
+  /** 행 높이 균등분할 콜백. */
+  onEqualizeRowHeight: () => void;
 };
 
 export type UseEditorContextMenuResult = {
@@ -63,7 +80,8 @@ export type UseEditorContextMenuResult = {
  * - 브라우저 기본 contextmenu를 차단한다.
  * - lock된 박스, 빈 공간, document 우클릭은 무시한다.
  * - 역할/position 변경 시 멀티 선택이면 모든 선택된 박스에 적용한다.
- * - '선택 안함' 역할 옵션, 위치 모드, 삭제, 단일 선택 시 위치/크기 정보를 표시한다.
+ * - '선택 안함' 역할 옵션, 위치 모드, 순서이동, 표 편집(셀 병합/분할/균등분할), 삭제, 단일 선택 시 위치/크기 정보를 표시한다.
+ * - 표 편집 항목 중 병합/분할/균등분할은 발동 조건(canMerge/canUnmerge/canEqualize)을 만족할 때만 표시된다.
  * - 삽입 후 메뉴는 `useInsertContextMenu` 훅이 담당한다.
  */
 export const useEditorContextMenu = ({
@@ -75,8 +93,16 @@ export const useEditorContextMenu = ({
   role,
   isReady,
   onDeleteRequest,
+  onZIndexOrderChange,
   mediaUid,
   documentData,
+  canMerge,
+  canUnmerge,
+  canEqualize,
+  onMerge,
+  onUnmerge,
+  onEqualizeColWidth,
+  onEqualizeRowHeight,
 }: UseEditorContextMenuOptions): UseEditorContextMenuResult => {
   const enabled = role === 'layout' || role === 'template';
   const [open, setOpen] = React.useState(false);
@@ -101,8 +127,11 @@ export const useEditorContextMenu = ({
         const innerBox = target.items[0];
         if (!innerBox) return;
         if (innerBox.lock) return;
-        const tableEl = target.closest('x-layout-table') as unknown as { keyboardController?: { selectCell: (td: LayoutTableCellElement) => void } } | null;
-        tableEl?.keyboardController?.selectCell(target);
+        const tableEl = target.closest('x-layout-table') as unknown as { keyboardController?: { getSelectedCells: () => LayoutTableCellElement[]; selectCell: (td: LayoutTableCellElement) => void } } | null;
+        const kc = tableEl?.keyboardController;
+        if (kc && !kc.getSelectedCells().some((c) => c === target)) {
+          kc.selectCell(target);
+        }
         targetRef.current = innerBox;
         const ct = innerBox.contentType;
         setAnchorRect(new DOMRect(detail.mouseX, detail.mouseY, 0, 0));
@@ -117,8 +146,11 @@ export const useEditorContextMenu = ({
       if (ct !== 'image' && ct !== 'paragraph' && ct !== 'table' && ct !== null) return;
       const td = target.closest('x-layout-td');
       if (td && td instanceof LayoutTableCellElement) {
-        const tableEl = td.closest('x-layout-table') as unknown as { keyboardController?: { selectCell: (tdEl: LayoutTableCellElement) => void } } | null;
-        tableEl?.keyboardController?.selectCell(td);
+        const tableEl = td.closest('x-layout-table') as unknown as { keyboardController?: { getSelectedCells: () => LayoutTableCellElement[]; selectCell: (tdEl: LayoutTableCellElement) => void } } | null;
+        const kc = tableEl?.keyboardController;
+        if (kc && !kc.getSelectedCells().some((c) => c === td)) {
+          kc.selectCell(td);
+        }
       }
       targetRef.current = target;
       setAnchorRect(new DOMRect(detail.mouseX, detail.mouseY, 0, 0));
@@ -177,10 +209,98 @@ export const useEditorContextMenu = ({
     close();
   }, [selectedLayoutsRef, syncDocumentDataFromElement, recomputeSelectionBoxStyle, close]);
 
+  /**
+   * 선택된 박스들을 부모 영역 기준으로 확장하거나 밀어 붙인다.
+   *
+   * - `expandHorizontal`: left=0, 너비=최대 (좌우 확장)
+   * - `expandVertical`: top=0, 높이=최대 (상하 확장)
+   * - `expandArea`: left=0, top=0, 너비·높이=최대 (영역 확장)
+   * - `pushLeft` / `pushRight`: 좌측/우측 끝으로 이동
+   * - `pushTop` / `pushBottom`: 상단/하단 끝으로 이동
+   *
+   * static 위치 모드에서는 컬럼 인덱스/라인 인덱스 단위로,
+   * absolute 위치 모드에서는 mm 단위로 동작한다.
+   *
+   * @param mode - 확장/밀기 모드
+   * @example
+   * // 선택된 모든 박스를 좌우로 최대 확장
+   * applyExpandPush('expandHorizontal');
+   */
+  const applyExpandPush = React.useCallback((mode: 'expandHorizontal' | 'expandVertical' | 'expandArea' | 'pushLeft' | 'pushRight' | 'pushTop' | 'pushBottom'): void => {
+    const target = targetRef.current;
+    if (!target) { close(); return; }
+    const targets = selectedLayoutsRef.current.length > 0 ? selectedLayoutsRef.current : [target];
+    for (const t of targets) {
+      if (!(t instanceof LayoutBoxElement)) continue;
+      const parentModel = t.parentModel;
+      if (!parentModel) continue;
+      const isAbsolute = t.position === 'absolute';
+      const { editableWidth, editableHeight, contentHeight, columnCount, lineHeight } = parentModel;
+      const maxLines = Math.floor(editableHeight / lineHeight);
+
+      switch (mode) {
+        case 'expandHorizontal':
+          t.left = 0;
+          t.width = isAbsolute ? editableWidth : columnCount;
+          break;
+        case 'expandVertical':
+          t.top = 0;
+          t.height = isAbsolute ? contentHeight : maxLines;
+          break;
+        case 'expandArea':
+          t.left = 0;
+          t.top = 0;
+          t.width = isAbsolute ? editableWidth : columnCount;
+          t.height = isAbsolute ? contentHeight : maxLines;
+          break;
+        case 'pushLeft':
+          t.left = 0;
+          break;
+        case 'pushRight':
+          t.left = Math.max(0, (isAbsolute ? editableWidth : columnCount) - t.width);
+          break;
+        case 'pushTop':
+          t.top = 0;
+          break;
+        case 'pushBottom':
+          t.top = Math.max(0, (isAbsolute ? contentHeight : maxLines - 1) - t.height);
+          break;
+      }
+    }
+    syncDocumentDataFromElement();
+    recomputeSelectionBoxStyle(targets);
+    close();
+  }, [selectedLayoutsRef, syncDocumentDataFromElement, recomputeSelectionBoxStyle, close]);
+
   const handleDelete = React.useCallback((): void => {
     close();
     onDeleteRequest();
   }, [close, onDeleteRequest]);
+
+  const handleZIndexOrder = React.useCallback((order: ZIndexOrder): void => {
+    close();
+    onZIndexOrderChange(order);
+  }, [close, onZIndexOrderChange]);
+
+  const handleMerge = React.useCallback((): void => {
+    close();
+    onMerge();
+  }, [close, onMerge]);
+
+  const handleUnmerge = React.useCallback((): void => {
+    close();
+    onUnmerge();
+  }, [close, onUnmerge]);
+
+  const handleEqualizeColWidth = React.useCallback((): void => {
+    close();
+    onEqualizeColWidth();
+  }, [close, onEqualizeColWidth]);
+
+  const handleEqualizeRowHeight = React.useCallback((): void => {
+    close();
+    onEqualizeRowHeight();
+  }, [close, onEqualizeRowHeight]);
 
   const findTableKeyboardController = React.useCallback((td: HTMLElement): {
     insertRowAbove: () => void;
@@ -378,24 +498,69 @@ export const useEditorContextMenu = ({
             onSelect: () => { applyPosition(option.value); },
           })),
         },
+        { type: 'separator' },
+        {
+          type: 'submenu',
+          label: '순서이동',
+          items: [
+            { type: 'item', label: '맨 앞으로', shortcut: ['Ctrl', 'Shift', ']'], onSelect: () => handleZIndexOrder('bring-to-front') },
+            { type: 'item', label: '맨 뒤로', shortcut: ['Ctrl', 'Shift', '['], onSelect: () => handleZIndexOrder('send-to-back') },
+            { type: 'item', label: '앞으로', shortcut: ['Ctrl', ']'], onSelect: () => handleZIndexOrder('bring-forward') },
+            { type: 'item', label: '뒤로', shortcut: ['Ctrl', '['], onSelect: () => handleZIndexOrder('send-backward') },
+          ],
+        },
+        {
+          type: 'submenu',
+          label: '영역 맞춤',
+          items: [
+            { type: 'item', label: '좌우 확장', onSelect: () => applyExpandPush('expandHorizontal') },
+            { type: 'item', label: '상하 확장', onSelect: () => applyExpandPush('expandVertical') },
+            { type: 'item', label: '영역 확장', onSelect: () => applyExpandPush('expandArea') },
+            { type: 'separator' },
+            { type: 'item', label: '좌측으로 밀기', onSelect: () => applyExpandPush('pushLeft') },
+            { type: 'item', label: '우측으로 밀기', onSelect: () => applyExpandPush('pushRight') },
+            { type: 'item', label: '상단으로 밀기', onSelect: () => applyExpandPush('pushTop') },
+            { type: 'item', label: '하단으로 밀기', onSelect: () => applyExpandPush('pushBottom') },
+          ],
+        },
       );
 
       const td = target.closest('x-layout-td');
       if (td) {
+        const tableEditItems: ContextMenuItemDescriptor[] = [
+          { type: 'item', label: '위쪽에 행 삽입', shortcut: ['Ctrl', 'Alt', '↑'], onSelect: () => handleTableInsert('insertRowAbove') },
+          { type: 'item', label: '아래쪽에 행 삽입', shortcut: ['Ctrl', 'Alt', '↓'], onSelect: () => handleTableInsert('insertRowBelow') },
+          { type: 'item', label: '왼쪽에 열 삽입', shortcut: ['Ctrl', 'Alt', '←'], onSelect: () => handleTableInsert('insertColLeft') },
+          { type: 'item', label: '오른쪽에 열 삽입', shortcut: ['Ctrl', 'Alt', '→'], onSelect: () => handleTableInsert('insertColRight') },
+          { type: 'separator' },
+          { type: 'item', label: '행 삭제', destructive: true, onSelect: () => handleTableDeleteRequest('row') },
+          { type: 'item', label: '열 삭제', destructive: true, onSelect: () => handleTableDeleteRequest('col') },
+        ];
+        if (canMerge) {
+          tableEditItems.push(
+            { type: 'separator' },
+            { type: 'item', label: '셀 병합', shortcut: ['M'], onSelect: handleMerge },
+          );
+        }
+        if (canUnmerge) {
+          tableEditItems.push(
+            { type: 'separator' },
+            { type: 'item', label: '셀 분할', onSelect: handleUnmerge },
+          );
+        }
+        if (canEqualize) {
+          tableEditItems.push(
+            { type: 'separator' },
+            { type: 'item', label: '열 너비 균등분할', shortcut: ['W'], onSelect: handleEqualizeColWidth },
+            { type: 'item', label: '행 높이 균등분할', shortcut: ['H'], onSelect: handleEqualizeRowHeight },
+          );
+        }
         menuItems.push(
           { type: 'separator' },
           {
             type: 'submenu',
             label: '표 편집',
-            items: [
-              { type: 'item', label: '위쪽에 행 삽입', onSelect: () => handleTableInsert('insertRowAbove') },
-              { type: 'item', label: '아래쪽에 행 삽입', onSelect: () => handleTableInsert('insertRowBelow') },
-              { type: 'item', label: '왼쪽에 열 삽입', onSelect: () => handleTableInsert('insertColLeft') },
-              { type: 'item', label: '오른쪽에 열 삽입', onSelect: () => handleTableInsert('insertColRight') },
-              { type: 'separator' },
-              { type: 'item', label: '행 삭제', destructive: true, onSelect: () => handleTableDeleteRequest('row') },
-              { type: 'item', label: '열 삭제', destructive: true, onSelect: () => handleTableDeleteRequest('col') },
-            ],
+            items: tableEditItems,
           },
         );
       }
@@ -410,7 +575,7 @@ export const useEditorContextMenu = ({
         );
       }
       menuItems.push({ type: 'separator' });
-      menuItems.push({ type: 'item', label: '삭제', destructive: true, onSelect: handleDelete });
+      menuItems.push({ type: 'item', label: '삭제', destructive: true, shortcut: ['Del'], onSelect: handleDelete });
 
       if (singleSelection) {
         menuItems.push(
@@ -422,7 +587,7 @@ export const useEditorContextMenu = ({
     }
 
     return menuItems;
-  }, [applyRole, applyPosition, handleDelete, handleTableInsert, handleTableDeleteRequest, handleSaveElementPattern, handleSaveStylePattern, contentType, singleSelection, open, selectedLayoutsRef]);
+  }, [applyRole, applyPosition, applyExpandPush, handleDelete, handleZIndexOrder, handleMerge, handleUnmerge, handleEqualizeColWidth, handleEqualizeRowHeight, handleTableInsert, handleTableDeleteRequest, handleSaveElementPattern, handleSaveStylePattern, canMerge, canUnmerge, canEqualize, contentType, singleSelection, open, selectedLayoutsRef]);
 
   return {
     open,

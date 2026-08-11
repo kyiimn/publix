@@ -11,12 +11,29 @@ import {
   ContextMenuSubTrigger,
   ContextMenuTrigger,
 } from '@/components/ui/context-menu';
+import { Kbd, KbdGroup } from '@/components/ui/kbd';
+
+/**
+ * 단축키 토큰 배열.
+ *
+ * - 실제 키(예: `'Ctrl'`, `'Delete'`, `']'`)는 `<Kbd>` 키캡으로 렌더링된다.
+ * - `'+'`는 동시 조합 구분자(회색 +).
+ * - `'/'`는 대체 키 구분자(회색 /).
+ *
+ * `apps/layout-ui/src/components/editor/editor-shortcut-data.ts`의
+ * `ShortcutEntry.keys`와 동일한 인코딩을 사용한다.
+ *
+ * @example
+ * ['Ctrl', '+', 'Shift', '+', ']'] // Ctrl + Shift + ]
+ * ['Delete', '/', 'Backspace']     // Delete / Backspace
+ */
+export type ShortcutTokens = readonly string[];
 
 /**
  * 컨텍스트 메뉴 항목 디스크립터.
  *
  * - `item`: 클릭 가능한 메뉴 항목. `destructive`는 위험 액션 스타일,
- *   `disabled`는 상호작용 차단.
+ *   `disabled`는 상호작용 차단. `shortcut`을 주면 우측에 단축키 표시.
  * - `label`: 비대화형 그룹 제목.
  * - `separator`: 그룹 간 가로 구분선.
  * - `submenu`: hover/focus 시 하위 메뉴를 펼친다.
@@ -31,6 +48,7 @@ import {
  *   { type: 'submenu', label: '정렬', items: [
  *     { type: 'item', label: '왼쪽', onSelect: () => align('left') },
  *   ]},
+ *   { type: 'item', label: '삭제', destructive: true, shortcut: ['Delete', '/', 'Backspace'], onSelect: () => remove() },
  * ];
  */
 export type ContextMenuItemDescriptor =
@@ -40,6 +58,7 @@ export type ContextMenuItemDescriptor =
       onSelect: () => void;
       destructive?: boolean;
       disabled?: boolean;
+      shortcut?: ShortcutTokens;
     }
   | { type: 'label'; label: string }
   | { type: 'separator' }
@@ -115,6 +134,13 @@ export function renderContextMenuItems(
         onClick={item.onSelect}
       >
         {item.label}
+        {item.shortcut && (
+          <KbdGroup className="ml-auto">
+            {item.shortcut.map((token, i) => (
+              <Kbd key={`${token}-${i}`}>{token}</Kbd>
+            ))}
+          </KbdGroup>
+        )}
       </ContextMenuItem>
     );
   });
