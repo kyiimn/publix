@@ -38,6 +38,7 @@ import { LayoutEditor, type PageInfo } from '@/components/editor/layout-editor';
 import { useWorkspace } from '@/contexts/workspace-context';
 import { AdEditorDialogProvider } from '@/contexts/ad-editor-dialog-context';
 import { useUnsavedChangesGuard } from '@/hooks/use-unsaved-changes-guard';
+import { SidebarAutoToggle } from '@/hooks/use-sidebar-auto-toggle';
 import { fetchApi, ApiError, buildQueryString, getErrorMessage } from '@/lib/api';
 import { setLock, clearLock, transitionLock, peekLock } from '@/lib/layout-lock';
 import { formatPubDate } from '@/lib/utils';
@@ -627,6 +628,7 @@ function AdEditorPage(): React.ReactElement {
               setCurrentEditionUid,
             }}
           >
+            <SidebarAutoToggle active={isEditing} />
             <AppShell
               roleLabel="광고편집"
               groups={groups}
