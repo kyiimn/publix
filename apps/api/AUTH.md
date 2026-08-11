@@ -31,8 +31,7 @@ auth/
 ├── auth.types.ts              # AuthUserEntity, TokenPair 타입 정의
 ├── auth.service.ts            # 핵심 인증 로직 (login, refresh, logout, verifyAccessToken, releaseAllLocks)
 ├── auth.controller.ts         # HTTP 요청/응답 어댑터 (쿠키 설정/삭제 포함)
-├── auth.middleware.ts         # authenticate 미들웨어 (쿠키 기반 + 자동 Refresh Rotation)
-├── storage-auth.middleware.ts  # storageAuth 미들웨어 (쿠키 전용, 갱신 없음)
+├── auth.middleware.ts         # authenticate 미들웨어 (쿠키 기반 + 자동 Refresh Rotation, in-flight dedup + grace cache)
 ├── auth.route.ts              # Express 라우터 + DI 어셈블리
 ├── auth-codes.ts              # 머신 판독용 에러 코드
 ├── cookie-options.ts          # ACCESS_COOKIE_OPTIONS, REFRESH_COOKIE_OPTIONS
@@ -43,11 +42,11 @@ auth/
 
 ```
 Route → Controller → Service → (Prisma + jose + bcrypt)
-                ↓
-  authenticate / storageAuth 미들웨어 (Service 사용)
+                 ↓
+   authenticate 미들웨어 (Service 사용)
 ```
 
-`auth.route.ts`에서 `AuthService` 인스턴스를 하나 생성하고, 이를 `AuthController`, `createAuthenticate`, `createStorageAuth`에 주입합니다. 생성된 `authenticate`와 `storageAuth` 미들웨어는 다른 모든 모듈 라우터에서 import하여 사용합니다.
+`auth.route.ts`에서 `AuthService` 인스턴스를 하나 생성하고, 이를 `AuthController`, `createAuthenticate`에 주입합니다. 생성된 `authenticate` 미들웨어는 다른 모든 모듈 라우터(`/storage` 포함)에서 import하여 사용합니다.
 
 ### 데이터 모델 관계
 
@@ -208,11 +207,12 @@ Route → Controller → Service → (Prisma + jose + bcrypt)
   │                               │──► 204 No Content
   └──────────────────────────────┘
 
-스토리지 접근 (@font-face 등):
+스토리지 접근 (폰트, 이미지, 레이아웃 JSON 등):
   ┌─────────────────────────────┐
   │  GET /storage/:type/:uid     │──► Cookie: access_token 자동 전송
-  │  (storageAuth 미들웨어)       │──► 쿠키만 검증 (갱신 없음)
-  │                              │──► 실패 시 clearCookie + 401 AUTH_REQUIRED
+  │  (authenticate 미들웨어)       │──► 만료 시 refresh_token으로 자동 갱신
+  │                              │     (in-flight dedup + grace cache)
+  │                              │──► 실패 시 clearCookie + 401 UNAUTHORIZED
   └─────────────────────────────┘
 ```
 
@@ -327,25 +327,9 @@ Client → GET /any-protected-route (Cookie: access_token, refresh_token)
         └── 401 { ok: false, message: "Unauthorized", code: "UNAUTHORIZED" }
 ```
 
-> **자동 갱신 (Auto Refresh Rotation):** `/auth/refresh` 엔드포인트는 **존재하지 않습니다**. Refresh는 `authenticate` 미들웨어 내부에서 access token이 만료/무효일 때 자동으로 수행됩니다. 클라이언트는 refresh를 직접 호출할 필요가 없습니다.
+> **자동 갱신 (Auto Refresh Rotation):** `/auth/refresh` 엔드포인트는 **존재하지 않습니다**. Refresh는 `authenticate` 미들웨어 내부에서 access token이 만료/무효일 때 자동으로 수행됩니다. 클라이언트는 refresh를 직접 호출할 필요가 없습니다. `/storage/*` 경로도 동일한 `authenticate` 미들웨어를 사용하므로 폰트/이미지/레이아웃 파일 요청 시에도 자동 갱신이 적용됩니다.
 
-### 4.3 스토리지 접근 플로우 (storageAuth 미들웨어)
-
-```
-Client → GET /storage/:type/:uid (Cookie: access_token)
-  │
-  ├── access_token 쿠키 시도
-  │     ├── 존재 → verifyAccessToken(token)
-  │     │     ├── req.user = AuthUserEntity
-  │     │     └── next()  ✓
-  │     └── 실패 → clearCookie: access_token (path=/)
-  │
-  └── 401 { ok: false, message: "Authentication required", code: "AUTH_REQUIRED" }
-```
-
-> `storageAuth`는 `authenticate`와 달리 refresh rotation을 수행하지 않습니다. `@font-face`로 폰트를 로드하는 브라우저 요청은 응답 본문을 파싱할 수 없기 때문에, 만료된 access token은 쿠키를 삭제하고 401로 응답합니다. 이후 메인 페이지에서 `authenticate` 미들웨어가 refresh rotation을 수행하여 새 access token 쿠키를 설정하면, 다음 폰트 요청은 성공합니다.
-
-### 4.4 로그아웃 플로우
+### 4.3 로그아웃 플로우
 
 ```
 Client → POST /auth/logout (Cookie: access_token, refresh_token)
@@ -370,7 +354,7 @@ Client → POST /auth/logout (Cookie: access_token, refresh_token)
   └── 204 No Content
 ```
 
-### 4.5 잠금 해제 (releaseAllLocks)
+### 4.4 잠금 해제 (releaseAllLocks)
 
 로그아웃 시 사용자가 보유한 모든 콘텐츠 잠금을 5개 테이블에서 해제합니다:
 
@@ -580,17 +564,18 @@ await fetch("/api/auth/logout", {
 // 두 쿠키(access_token, refresh_token)가 삭제됨
 ```
 
-### 7.6 스토리지 접근 (폰트 등)
+### 7.6 스토리지 접근 (폰트, 이미지, 레이아웃 JSON)
 
-```css
-/* 브라우저는 쿠키를 자동 전송하므로 별도 설정 불필요 */
-@font-face {
-  font-family: "MyFont";
-  src: url("/api/storage/fonts/uuid") format("woff2");
-}
+```typescript
+// 프론트엔드는 fetch로 credentials: 'include'와 함께 호출
+const res = await fetch("/api/storage/font/uuid", {
+  credentials: "include",  // 필수: access_token / refresh_token 쿠키 전송
+});
+const buffer = await res.arrayBuffer();
+// → FontFace API 등으로 로드
 ```
 
-> `storageAuth` 미들웨어는 `access_token` 쿠키만 검증합니다. Refresh rotation이 없으므로, access token이 만료된 상태에서 폰트 로드가 실패하면 메인 페이지 로드 시 `authenticate`가 갱신한 새 쿠키로 다시 시도됩니다.
+> `/storage/*` 경로는 다른 API 라우트와 동일하게 `authenticate` 미들웨어를 사용합니다. access token이 만료되어도 refresh_token 쿠키로 자동 갱신되므로, 별도의 토큰 갱신 처리가 필요 없습니다.
 
 ### 7.7 401 처리 패턴
 
@@ -637,8 +622,8 @@ async function apiFetch(url: string, options: RequestInit = {}) {
 | `TOKEN_EXPIRED`         | 401  | `"Invalid or expired refresh token"`| refresh token DB 레코드 없음 또는 만료  |
 | `INVALID_TOKEN`         | 401  | `"Invalid refresh token"`           | refresh token JWT 검증 실패              |
 | `INVALID_TOKEN_PAYLOAD` | 401  | `"Invalid token payload"`           | access token에 `sub` 필드 없음          |
-| `UNAUTHORIZED`          | 401  | `"Unauthorized"`                    | `authenticate` 미들웨어: 유효한 토큰 없음 |
-| `AUTH_REQUIRED`         | 401  | `"Authentication required"`         | `storageAuth` 미들웨어: access_token 쿠키 없음 |
+| `UNAUTHORIZED`          | 401  | `"Unauthorized"`                    | `authenticate` 미들웨어: access/refresh 토큰 모두 없음 또는 무효 |
+| `AUTH_REQUIRED`         | 401  | `"Authentication required"`         | `requireUser` 가드: `req.user`가 설정되지 않음 (미들웨어 누락 시) |
 | `ADMIN_REQUIRED`        | 403  | `"Admin access required"`           | `requireAdmin` 미들웨어: `isAdmin !== true` |
 
 > `ADMIN_REQUIRED`는 auth 모듈이 아닌 `admin.middleware.ts`에서 사용되지만, `AUTH_CODES`에 정의되어 있습니다.
@@ -700,7 +685,7 @@ async function apiFetch(url: string, options: RequestInit = {}) {
 
 쿠키 `path`를 `/auth`로 제한하지 않고 `/`로 설정한 이유:
 - 역방향 프록시(Vite/nginx)가 `/api` prefix를 제거하는 환경에서도 쿠키 정상 전송
-- `storageAuth`가 `/storage/*` 경로에서도 `access_token` 쿠키를 사용해야 함
+- `/storage/*` 경로에서도 `access_token` / `refresh_token` 쿠키를 사용해야 함 (`authenticate` 미들웨어가 `/storage`에도 적용되므로)
 - `sameSite=lax`와 `httpOnly`로 충분한 보안 보장
 
 ### 잠금 해제 보장

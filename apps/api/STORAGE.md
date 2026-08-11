@@ -38,7 +38,7 @@ src/modules/storage/
 └── storage.route.ts        # Express 라우터 + DI 와이어링
 
 # 연관 파일 (storage 모듈 외부)
-src/modules/auth/storage-auth.middleware.ts  # Bearer + 쿠키 폴백 인증
+src/modules/auth/auth.middleware.ts        # authenticate 미들웨어 (쿠키 기반 + 자동 Refresh Rotation)
 src/modules/admin/font-info/                # 폰트 업로드 (multer → storage.save)
 src/modules/planner/page-template/          # 템플릿 JSON 저장 (storage.save)
 ```
@@ -51,7 +51,7 @@ src/modules/planner/page-template/          # 템플릿 JSON 저장 (storage.sav
 ┌──────────────────────────────────────────────────────────┐
 │  HTTP Layer                                               │
 │  storage.route.ts  →  storage.controller.ts               │
-│  (storageAuth)            (Zod 파싱 + 디스패치)            │
+│  (authenticate)            (Zod 파싱 + 디스패치)            │
 ├──────────────────────────────────────────────────────────┤
 │  Service Layer (storage 모듈 외부의 도메인 서비스)          │
 │  FontInfoService / PageTemplateService                    │
@@ -214,7 +214,7 @@ const relativePath = await storage.save("template", companyUid, entity.uid, json
 
 ```
 GET /storage/:type/:uid
-  → storageAuth 미들웨어 (Bearer OR access_token 쿠키)
+  → authenticate 미들웨어 (access_token 쿠키, 만료 시 refresh_token 자동 갱신)
   → controller.getFile
      ├── type 화이트리스트 검증 (font | template)
      ├── uidParamSchema.parse(req.params)
@@ -241,14 +241,14 @@ GET /storage/:type/:uid
 
 | Method | Path | Auth | 설명 |
 | --- | --- | --- | --- |
-| `GET` | `/storage/:type/:uid` | `storageAuth` | 저장된 파일 바이너리 응답 (`Content-Type: font/ttf` 등) |
+| `GET` | `/storage/:type/:uid` | `authenticate` | 저장된 파일 바이너리 응답 (`Content-Type: font/ttf` 등) |
 
 | 상태 코드 | 에러 코드 | 조건 |
 | --- | --- | --- |
 | `200` | — | 파일 응답 |
 | `400` | `INVALID_STORAGE_TYPE` | 지원하지 않는 `type` 값 |
 | `400` | `INVALID_UUID` (Zod) | `uid`가 UUID 형식이 아님 |
-| `401` | `AUTH_REQUIRED` | Bearer 토큰과 쿠키 모두 없음 / 둘 다 무효 |
+| `401` | `UNAUTHORIZED` | access/refresh 토큰 모두 없음 또는 무효 |
 | `404` | `NOT_FOUND` | 엔티티가 없거나 다른 회사의 소유 |
 | `404` | `FILE_NOT_FOUND` | DB 레코드는 존재하나 디스크에 파일이 없음 |
 | `500` | — | 기타 readFile 실패 등 |
@@ -263,20 +263,18 @@ Cache-Control:       private, max-age=3600
 
 ---
 
-## 8. 인증 — `storageAuth` 미들웨어
+## 8. 인증 — `authenticate` 미들웨어
 
-> 일반 API 라우트와 달리 `/storage/*`는 **두 가지 인증 경로**를 허용한다.
-> 이유: 브라우저의 `@font-face`는 `Authorization` 헤더를 보낼 수 없으므로
-> `access_token` HttpOnly 쿠키가 필요하다. `POST /auth/storage-cookie`로 쿠키 발급.
+> `/storage/*` 경로는 다른 API 라우트와 동일한 `authenticate` 미들웨어를 사용합니다.
+> 프론트엔드는 `fetch(..., { credentials: 'include' })`로 storage 파일을 로드하므로,
+> access_token이 만료되면 refresh_token 쿠키로 자동 갱신(in-flight dedup + grace cache)이 수행됩니다.
 
-순서 (둘 중 하나라도 성공하면 통과):
+인증 순서:
+1. `Cookie: access_token=<jwt>` — `verifyAccessToken`으로 검증. 성공 시 `req.user` 설정.
+2. access_token 무효/만료 시 `Cookie: refresh_token=<jwt>` — `authService.refresh()`로 토큰 로테이션. 새 access/refresh 토큰을 쿠키에 재설정 후 `req.user` 설정.
+3. 둘 다 실패하면 `clearCookie: access_token / refresh_token` + `401 UNAUTHORIZED`.
 
-1. `Authorization: Bearer <token>` — 일반 API 클라이언트용.
-2. `Cookie: access_token=<jwt>` — 브라우저용. `path=/storage`로 스코프되어 있어 `/storage/*`에서만 자동 전송.
-
-둘 다 실패하면 `401 AUTH_REQUIRED`. 무효한 쿠키는 `Set-Cookie`로 만료시켜 클라이언트를 정리한다.
-
-자세한 흐름은 [`AUTH.md`](./AUTH.md) § POST /auth/storage-cookie 참조.
+자세한 흐름은 [`AUTH.md`](./AUTH.md) § 4.2 API 요청 플로우 참조.
 
 ---
 
@@ -361,7 +359,7 @@ Cache-Control:       private, max-age=3600
 ## 13. 관련 문서
 
 - [`ENDPOINT.md`](./ENDPOINT.md) § Storage — HTTP 응답 스키마
-- [`AUTH.md`](./AUTH.md) § POST /auth/storage-cookie — 쿠키 발급 흐름
+- [`AUTH.md`](./AUTH.md) § 4.2 API 요청 플로우 (authenticate 미들웨어) — `/storage/*`도 동일한 인증 흐름 사용
 - [`ARCHITECTURE.md`](./ARCHITECTURE.md) — 모듈 / 레이어 규칙, DI 패턴
 - [`RULES.md`](../../RULES.md) — TypeScript strict, logger, DTO 규칙
 - [`/AGENTS.md`](../../AGENTS.md) — 패키지 구조, 명령어

@@ -122,8 +122,7 @@ All `GET` list endpoints support pagination, sorting, and search via query param
 
 | Middleware                      | Scope  | Purpose                                                |
 |---------------------------------|--------|--------------------------------------------------------|
-| `authenticate`                  | Most routes | Validates `access_token` cookie, auto-rotates via `refresh_token` cookie, sets `req.user` |
-| `storageAuth`                   | `/storage` | Validates `access_token` cookie only (no rotation), sets `req.user` |
+| `authenticate`                  | Most routes (incl. `/storage`) | Validates `access_token` cookie, auto-rotates via `refresh_token` cookie (in-flight dedup + grace cache), sets `req.user` |
 | `requireAdmin`                  | `/admin` | `req.user.isAdmin === true` (403 otherwise)            |
 | `requirePlanner`                | `/planner` | `req.user.isPlanner \|\| req.user.isAdmin` (403 otherwise) |
 | `requireEditor`                 | `/editor` | `req.user.isEditor \|\| req.user.isPlanner \|\| req.user.isAdmin` (403 otherwise) |
@@ -782,7 +781,7 @@ Ad upload uses `multer` multipart middleware (max 100MB).
 
 Base path: `/storage`
 
-Middleware: `storageAuth` (cookie-only JWT — validates `access_token` cookie, no refresh rotation)
+Middleware: `authenticate` (cookie-based JWT — validates `access_token` cookie, auto-rotates via `refresh_token` cookie with in-flight dedup + grace cache)
 
 ### `GET /storage/:type/:uid`
 
