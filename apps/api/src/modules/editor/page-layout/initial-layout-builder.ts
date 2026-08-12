@@ -133,7 +133,7 @@ export class InitialLayoutBuilder {
             paddingRight?: number;
             paddingBottom?: number;
           };
-          const adBox = buildAdBox(adInfo.width, adInfo.height, plan.sectionPage, structData);
+          const adBox = buildAdBox(Number(adInfo.width), Number(adInfo.height), plan.sectionPage, structData);
           documentData["children"] = [...(documentData["children"] as unknown[]), adBox];
         }
       }

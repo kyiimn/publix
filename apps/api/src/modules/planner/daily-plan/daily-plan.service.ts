@@ -292,7 +292,7 @@ export class PagePlanService {
         });
         if (adInfo) {
           const structData = await this._loadPageStructData(plan.pageStructUid);
-          newAdBox = buildAdBox(adInfo.width, adInfo.height, plan.sectionPage, structData);
+          newAdBox = buildAdBox(Number(adInfo.width), Number(adInfo.height), plan.sectionPage, structData);
         } else {
           newAdBox = null;
         }
