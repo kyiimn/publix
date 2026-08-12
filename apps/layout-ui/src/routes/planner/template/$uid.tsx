@@ -39,7 +39,6 @@ import { useSaveRouteSearch } from '@/contexts/route-search-memory-context';
 
 const pageTemplateFormSchema = z.object({
   mediaUid: z.string().uuid('매체를 선택하세요'),
-  pageStructUid: z.string().uuid('지면구조를 선택하세요'),
   pageHeaderUid: z.string().uuid('면머리를 선택하세요'),
   title: z.string().min(1, '이름을 입력하세요').max(128, '이름은 128자 이하여야 합니다'),
   description: z.string().max(4096, '설명은 4096자 이하여야 합니다').optional(),
@@ -93,7 +92,6 @@ function TemplateFormPage(): React.ReactElement {
 
   // ── 폼 필드 state ──────────────────────────────────────────────────────
   const [formMediaUid, setFormMediaUid] = React.useState('');
-  const [formPageStructUid, setFormPageStructUid] = React.useState('');
   const [formPageHeaderUid, setFormPageHeaderUid] = React.useState('');
   const [formTitle, setFormTitle] = React.useState(INITIAL_TITLE);
   const [formDescription, setFormDescription] = React.useState(INITIAL_DESCRIPTION);
@@ -102,7 +100,6 @@ function TemplateFormPage(): React.ReactElement {
   const [pageHeaders, setPageHeaders] = React.useState<PageHeaderListResponse['items']>([]);
 
   useSelectDefault(formMediaUid, setFormMediaUid, medias.map((m) => ({ value: m.uid })));
-  useSelectDefault(formPageStructUid, setFormPageStructUid, pageStructs.map((ps) => ({ value: ps.uid })));
   useSelectDefault(formPageHeaderUid, setFormPageHeaderUid, pageHeaders.map((h) => ({ value: h.uid })));
 
   // ── 폼 메타 state ─────────────────────────────────────────────────────
@@ -144,11 +141,8 @@ function TemplateFormPage(): React.ReactElement {
   // ── 폼 초기화 / 기존 템플릿 로드 ──────────────────────────────────────
   React.useEffect(() => {
     if (selectedUid === null) {
-      // 새 템플릿 작성 모드
       const currentMediaUid = workspaceMediaUid ?? '';
       setFormMediaUid(currentMediaUid);
-      const firstPageStruct = pageStructs.find((ps) => ps.mediaUid === currentMediaUid);
-      setFormPageStructUid(firstPageStruct?.uid ?? '');
       setFormPageHeaderUid('');
       setFormTitle(INITIAL_TITLE);
       setFormDescription(INITIAL_DESCRIPTION);
@@ -172,7 +166,6 @@ function TemplateFormPage(): React.ReactElement {
         const result = await fetchApi<PageTemplateResponse>(`/planner/page-template/${selectedUid}`);
         if (cancelled || !result) return;
         setFormMediaUid(result.mediaUid);
-        setFormPageStructUid(result.pageStructUid ?? '');
         setFormPageHeaderUid(result.pageHeaderUid ?? '');
         setFormTitle(result.title);
         setFormDescription(result.description ?? '');
@@ -200,18 +193,6 @@ function TemplateFormPage(): React.ReactElement {
     return () => { cancelled = true; };
   }, [selectedUid, workspaceMediaUid]); // pageStructs는 아래 effect에서 별도 처리
 
-  // `pageStructs`가 비동기로 로드된 뒤 새 템플릿 모드의 기본 지면구조를 잡기 위한 보정.
-  // 위 effect의 의존성에서 pageStructs를 빼고, 별도 effect로 처리한다.
-  React.useEffect(() => {
-    if (selectedUid !== null) return;
-    if (formPageStructUid) return;
-    const currentMediaUid = workspaceMediaUid ?? '';
-    const firstPageStruct = pageStructs.find((ps) => ps.mediaUid === currentMediaUid);
-    if (firstPageStruct) {
-      setFormPageStructUid(firstPageStruct.uid);
-    }
-  }, [pageStructs, selectedUid, workspaceMediaUid, formPageStructUid]);
-
   // ── 면머리 목록 로드 (매체 변경 시) ───────────────────────────────────
   React.useEffect(() => {
     if (!formMediaUid) {
@@ -234,17 +215,21 @@ function TemplateFormPage(): React.ReactElement {
   }, [formMediaUid]);
 
   const selectedPageStruct = React.useMemo(() => {
-    return pageStructs.find((ps) => ps.uid === formPageStructUid) ?? null;
-  }, [pageStructs, formPageStructUid]);
+    if (!formPageHeaderUid) return null;
+    const header = pageHeaders.find((ph) => ph.uid === formPageHeaderUid);
+    if (!header?.pageStructUid) return null;
+    return pageStructs.find((ps) => ps.uid === header.pageStructUid) ?? null;
+  }, [pageStructs, pageHeaders, formPageHeaderUid]);
 
-  // ── 지면구조 변경 → initialDocumentData 갱신 (새 템플릿 모드) ────────
-  /**
-   * 지면구조가 변경되면 새 템플릿 추가 모드에서 initialDocumentData를 갱신한다.
-   * 지면구조 uid가 변경된 경우에만 기존 편집 내용을 버리고 완전히 새로 생성한다.
-   * 객체 참조만 바뀐 경우(pageStructs 리프레시 등)에는 기존 편집 내용을 보존한다.
-   * 기존 템플릿 편집 모드에서는 서버에서 불러온 데이터를 그대로 사용한다.
-   */
-  const prevPageStructUidRef = React.useRef(formPageStructUid);
+  const pageStructUidForBuilder = React.useMemo(() => {
+    if (formPageHeaderUid) {
+      return pageHeaders.find((ph) => ph.uid === formPageHeaderUid)?.pageStructUid ?? '';
+    }
+    return '';
+  }, [pageHeaders, formPageHeaderUid]);
+
+  // ── 면머리 변경 → initialDocumentData 갱신 (새 템플릿 모드) ────────
+  const prevPageStructUidRef = React.useRef<string | undefined>(undefined);
   React.useEffect(() => {
     if (selectedUid !== null) return;
     if (!selectedPageStruct) {
@@ -252,16 +237,10 @@ function TemplateFormPage(): React.ReactElement {
       setLatestDocumentData(null);
       return;
     }
-    if (prevPageStructUidRef.current !== formPageStructUid) {
-      prevPageStructUidRef.current = formPageStructUid;
-      // 지면구조가 바뀌면 편집 내용을 버린다
-      setInjectedDocumentData(null);
-      setLatestDocumentData(null);
-    }
-    if (latestDocumentData) {
-      setInjectedDocumentData(latestDocumentData);
+    if (prevPageStructUidRef.current === pageStructUidForBuilder && latestDocumentData) {
       return;
     }
+    prevPageStructUidRef.current = pageStructUidForBuilder;
     const data: DocumentData = {
       width: selectedPageStruct.data.width,
       height: selectedPageStruct.data.height,
@@ -277,7 +256,7 @@ function TemplateFormPage(): React.ReactElement {
     };
     setInjectedDocumentData(data);
     setLatestDocumentData(data);
-  }, [selectedPageStruct, formPageStructUid, selectedUid]); // latestDocumentData 의도적 제외
+  }, [selectedPageStruct, pageStructUidForBuilder, selectedUid, latestDocumentData]);
 
   // ── 면머리 선택 → 헤더 박스 반영 ─────────────────────────────────────
   /**
@@ -378,7 +357,6 @@ function TemplateFormPage(): React.ReactElement {
 
       const payload: PageTemplateFormData = {
         mediaUid: formMediaUid,
-        pageStructUid: formPageStructUid,
         pageHeaderUid: formPageHeaderUid,
         title: formTitle,
         ...(formDescription !== '' ? { description: formDescription } : {}),
@@ -395,7 +373,6 @@ function TemplateFormPage(): React.ReactElement {
       try {
         const body = selectedUid
           ? JSON.stringify({
-              pageStructUid: result.data.pageStructUid,
               pageHeaderUid: result.data.pageHeaderUid,
               title: result.data.title,
               ...(result.data.description !== undefined && result.data.description !== ''
@@ -431,7 +408,7 @@ function TemplateFormPage(): React.ReactElement {
       }
     },
     [
-      formMediaUid, formPageStructUid, formPageHeaderUid,
+      formMediaUid, formPageHeaderUid,
       formTitle, formDescription, selectedUid, latestDocumentData, goToList,
     ],
   );
@@ -497,8 +474,6 @@ function TemplateFormPage(): React.ReactElement {
                 onValueChange={(value) => {
                   const newMediaUid = value ?? '';
                   setFormMediaUid(newMediaUid);
-                  const firstPageStruct = pageStructs.find((ps) => ps.mediaUid === newMediaUid);
-                  setFormPageStructUid(firstPageStruct?.uid ?? '');
                   setFormPageHeaderUid('');
                 }}
                 disabled={selectedUid !== null}
@@ -524,37 +499,6 @@ function TemplateFormPage(): React.ReactElement {
             </div>
 
             <div className="grid gap-2">
-              <Label htmlFor="pageStructUid">
-                지면구조 <span className="text-destructive">*</span>
-              </Label>
-              <Select
-                value={formPageStructUid}
-                onValueChange={(value) => setFormPageStructUid(value ?? '')}
-                disabled={!formMediaUid}
-              >
-                <SelectTrigger id="pageStructUid" className="w-full">
-                  <SelectValue placeholder="지면구조를 선택하세요">
-                    {formPageStructUid
-                      ? (pageStructs.find((ps) => ps.uid === formPageStructUid)?.name ?? '지면구조를 선택하세요')
-                      : '지면구조를 선택하세요'}
-                  </SelectValue>
-                </SelectTrigger>
-                <SelectContent>
-                  {pageStructs
-                    .filter((ps) => ps.mediaUid === formMediaUid)
-                    .map((pageStruct) => (
-                      <SelectItem key={pageStruct.uid} value={pageStruct.uid}>
-                        {pageStruct.name} ({pageStruct.data.width}×{pageStruct.data.height})
-                      </SelectItem>
-                    ))}
-                </SelectContent>
-              </Select>
-              {fieldErrors.pageStructUid && (
-                <p className="text-sm text-destructive">{fieldErrors.pageStructUid.join(', ')}</p>
-              )}
-            </div>
-
-            <div className="grid gap-2">
               <Label htmlFor="pageHeaderUid">
                 면머리 <span className="text-destructive">*</span>
               </Label>
@@ -566,16 +510,24 @@ function TemplateFormPage(): React.ReactElement {
                 <SelectTrigger id="pageHeaderUid" className="w-full">
                   <SelectValue placeholder="면머리를 선택하세요">
                     {formPageHeaderUid
-                      ? (pageHeaders.find((ph) => ph.uid === formPageHeaderUid)?.name ?? '면머리를 선택하세요')
+                      ? (() => {
+                          const ph = pageHeaders.find((h) => h.uid === formPageHeaderUid);
+                          if (!ph) return '면머리를 선택하세요';
+                          const psName = pageStructs.find((ps) => ps.uid === ph.pageStructUid)?.name;
+                          return psName ? `[${psName}] ${ph.name}` : ph.name;
+                        })()
                       : '면머리를 선택하세요'}
                   </SelectValue>
                 </SelectTrigger>
                 <SelectContent>
-                  {pageHeaders.map((pageHeader) => (
-                    <SelectItem key={pageHeader.uid} value={pageHeader.uid}>
-                      {pageHeader.name}
-                    </SelectItem>
-                  ))}
+                  {pageHeaders.map((pageHeader) => {
+                    const psName = pageStructs.find((ps) => ps.uid === pageHeader.pageStructUid)?.name;
+                    return (
+                      <SelectItem key={pageHeader.uid} value={pageHeader.uid}>
+                        {psName ? `[${psName}] ${pageHeader.name}` : pageHeader.name}
+                      </SelectItem>
+                    );
+                  })}
                 </SelectContent>
               </Select>
               {fieldErrors.pageHeaderUid && (
@@ -626,7 +578,7 @@ function TemplateFormPage(): React.ReactElement {
             />
           ) : (
             <div className="flex flex-1 items-center justify-center min-w-0 rounded-lg border border-dashed bg-muted/50">
-              <span className="text-muted-foreground">지면구조를 선택하면 편집 영역이 표시됩니다</span>
+              <span className="text-muted-foreground">면머리를 선택하면 편집 영역이 표시됩니다</span>
             </div>
           )}
         </div>

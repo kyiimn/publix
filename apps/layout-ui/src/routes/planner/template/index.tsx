@@ -296,9 +296,9 @@ function TemplatePage(): React.ReactElement {
                 {previewTemplate.pageHeaderName}
               </span>
             )}
-            {previewTemplate.pageStructName && (
+            {previewTemplate.pageHeaderPageStructName && (
               <span className="text-xs text-muted-foreground truncate">
-                · {previewTemplate.pageStructName}
+                · {previewTemplate.pageHeaderPageStructName}
               </span>
             )}
           </div>
