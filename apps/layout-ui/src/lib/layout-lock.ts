@@ -65,6 +65,11 @@ function closeEndpoint(kind: LayoutLockKind, uid: string): string {
   return `/${KIND_TO_SECTION[kind]}/${uid}/close`;
 }
 
+/** @see closeEndpoint – open counterpart: `/${section}/${uid}/open` */
+function openEndpoint(kind: LayoutLockKind, uid: string): string {
+  return `/${KIND_TO_SECTION[kind]}/${uid}/open`;
+}
+
 /**
  * Fire-and-forget close request. Logs failures but does not throw so
  * callers never need to await or try/catch.
@@ -215,7 +220,7 @@ export async function transitionLock<T extends Record<string, unknown>>(
   pathname: string,
 ): Promise<T | undefined> {
   await sendClose(kind, prevUid, `transition to ${nextUid}`);
-  const openResult = await fetchApi<T>(closeEndpoint(kind, nextUid) + '/open', { method: 'POST' });
+  const openResult = await fetchApi<T>(openEndpoint(kind, nextUid), { method: 'POST' });
   lock = { kind, uid: nextUid, pathname };
   logger.debug('lock transitioned', { kind, prevUid, nextUid });
   return openResult;
