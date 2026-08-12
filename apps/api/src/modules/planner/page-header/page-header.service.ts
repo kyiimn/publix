@@ -5,7 +5,7 @@ import { throwPrismaAsHttpError } from "@/lib/db-error";
 import { DEFAULT_LIMIT } from "@paper-gen/dto";
 import { buildStoragePath } from "@paper-gen/storage";
 import { storage } from "@/lib/storage";
-import type { CreatePageHeaderRequest, UpdatePageHeaderRequest, PageHeaderListQuery } from "@paper-gen/dto";
+import type { CreatePageHeaderRequest, UpdatePageHeaderRequest, PageHeaderListQuery, CopyPageHeaderRequest } from "@paper-gen/dto";
 
 const logger = createLogger("PageHeaderService");
 
@@ -140,5 +140,40 @@ export class PageHeaderService {
     }
     await prisma.pageHeader.delete({ where: { uid } });
     logger.log("PageHeader deleted", { uid });
+  };
+
+  copy = async (companyUid: string, sourceUid: string, dto: CopyPageHeaderRequest, userUid: string) => {
+    const source = await prisma.pageHeader.findUnique({ where: { uid: sourceUid }, include: PAGE_HEADER_INCLUDE });
+    if (!source || source.media.companyUid !== companyUid) {
+      throw new HttpError(404, "PageHeader not found", "NOT_FOUND");
+    }
+
+    const name = dto.name ?? `${source.name} (사본)`;
+    const description = dto.description !== undefined ? dto.description : source.description;
+
+    try {
+      const entity = await prisma.pageHeader.create({
+        data: {
+          mediaUid: source.mediaUid,
+          pageStructUid: source.pageStructUid,
+          name,
+          ...(description !== null ? { description } : {}),
+          height: source.height,
+          createdUserUid: userUid,
+        },
+        include: PAGE_HEADER_INCLUDE,
+      });
+
+      const sourcePath = buildStoragePath("header", companyUid, sourceUid, "json");
+      const sourceBuffer = await storage.read(sourcePath);
+      const jsonBuffer = sourceBuffer;
+      const relativePath = await storage.save("header", companyUid, entity.uid, jsonBuffer, "json");
+      logger.log("PageHeader copied file", { sourceUid, newUid: entity.uid, relativePath });
+
+      logger.log("PageHeader copied", { sourceUid, newUid: entity.uid });
+      return formatPageHeader(entity);
+    } catch (error) {
+      return throwPrismaAsHttpError(error, { name: "name" });
+    }
   };
 }

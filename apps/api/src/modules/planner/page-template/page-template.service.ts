@@ -5,7 +5,7 @@ import { throwPrismaAsHttpError } from "@/lib/db-error";
 import { DEFAULT_LIMIT } from "@paper-gen/dto";
 import { buildStoragePath } from "@paper-gen/storage";
 import { storage } from "@/lib/storage";
-import type { CreatePageTemplateRequest, UpdatePageTemplateRequest, PageTemplateListQuery } from "@paper-gen/dto";
+import type { CreatePageTemplateRequest, UpdatePageTemplateRequest, PageTemplateListQuery, CopyPageTemplateRequest } from "@paper-gen/dto";
 
 const logger = createLogger("PageTemplateService");
 
@@ -137,5 +137,40 @@ export class PageTemplateService {
     }
     await prisma.pageTemplate.delete({ where: { uid } });
     logger.log("PageTemplate deleted", { uid });
+  };
+
+  copy = async (companyUid: string, sourceUid: string, dto: CopyPageTemplateRequest, userUid: string) => {
+    const source = await prisma.pageTemplate.findUnique({ where: { uid: sourceUid }, include: PAGE_TEMPLATE_INCLUDE });
+    if (!source || source.media.companyUid !== companyUid) {
+      throw new HttpError(404, "PageTemplate not found", "NOT_FOUND");
+    }
+
+    const title = dto.title ?? `${source.title} (사본)`;
+    const description = dto.description !== undefined ? dto.description : source.description;
+
+    try {
+      const entity = await prisma.pageTemplate.create({
+        data: {
+          mediaUid: source.mediaUid,
+          pageStructUid: source.pageStructUid,
+          pageHeaderUid: source.pageHeaderUid,
+          title,
+          ...(description !== null ? { description } : {}),
+          createdUserUid: userUid,
+        },
+        include: PAGE_TEMPLATE_INCLUDE,
+      });
+
+      const sourcePath = buildStoragePath("template", companyUid, sourceUid, "json");
+      const sourceBuffer = await storage.read(sourcePath);
+      const jsonBuffer = sourceBuffer;
+      const relativePath = await storage.save("template", companyUid, entity.uid, jsonBuffer, "json");
+      logger.log("PageTemplate copied file", { sourceUid, newUid: entity.uid, relativePath });
+
+      logger.log("PageTemplate copied", { sourceUid, newUid: entity.uid });
+      return formatPageTemplate(entity);
+    } catch (error) {
+      return throwPrismaAsHttpError(error, { title: "title" });
+    }
   };
 }

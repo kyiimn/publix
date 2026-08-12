@@ -8,6 +8,7 @@ import type { EditionResponse, EditionListResponse, MediaResponse, MediaListResp
 import { fetchApi, ApiError, buildQueryString } from '@/lib/api';
 import { DataTable } from '@/components/data-table/data-table';
 import { RowContextMenu } from '@/components/data-table/row-context-menu';
+import { useCrudRowMenu } from '@/hooks/use-crud-row-menu';
 import { Input } from '@/components/ui/input';
 import { useDebouncedSearch } from '@/hooks/use-debounced-search';
 import { Button } from '@/components/ui/button';
@@ -144,6 +145,15 @@ function EditionPage(): React.ReactElement {
     });
   }, [search, limit, isUse, navigate]);
 
+  const { onRowContextMenu: handleRowContextMenu, items: contextMenuItems, deleteConfirmDialog } = useCrudRowMenu<EditionResponse>({
+    subject: '판',
+    onEdit: (e) => { setEditEdition(e); setDialogOpen(true); },
+    onDelete: async (e) => {
+      await fetchApi(`/admin/edition/${e.uid}`, { method: 'DELETE' });
+      await refreshData();
+    },
+  });
+
   return (
     <div className="space-y-4 flex-1 flex flex-col overflow-hidden">
       <h1 className="text-2xl font-bold">판 관리</h1>
@@ -153,12 +163,7 @@ function EditionPage(): React.ReactElement {
         </div>
       )}
       <RowContextMenu<EditionResponse>
-        subject="판"
-        onEdit={(e) => { setEditEdition(e); setDialogOpen(true); }}
-        onDelete={async (e) => {
-          await fetchApi(`/admin/edition/${e.uid}`, { method: 'DELETE' });
-          await refreshData();
-        }}
+        items={contextMenuItems}
       >
         {(onRowContextMenu) => (
           <DataTable
@@ -216,6 +221,7 @@ function EditionPage(): React.ReactElement {
           />
         )}
       </RowContextMenu>
+      {deleteConfirmDialog}
       <EditionDialog
         open={dialogOpen}
         onOpenChange={setDialogOpen}

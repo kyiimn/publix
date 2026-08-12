@@ -10,6 +10,7 @@ import { useWorkspace } from '@/contexts/workspace-context';
 import { fetchApi, ApiError, buildQueryString } from '@/lib/api';
 import { DataTable } from '@/components/data-table/data-table';
 import { RowContextMenu } from '@/components/data-table/row-context-menu';
+import { useCrudRowMenu } from '@/hooks/use-crud-row-menu';
 import { Input } from '@/components/ui/input';
 import { useDebouncedSearch } from '@/hooks/use-debounced-search';
 import { Button } from '@/components/ui/button';
@@ -139,6 +140,15 @@ function HolidayPage(): React.ReactElement {
     return years;
   }, [currentYear]);
 
+  const { onRowContextMenu: handleRowContextMenu, items: contextMenuItems, deleteConfirmDialog } = useCrudRowMenu<HolidayResponse>({
+    subject: '휴간일',
+    onEdit: (h) => { setEditHoliday(h); setDialogOpen(true); },
+    onDelete: async (h) => {
+      await fetchApi(`/planner/holiday/${h.uid}`, { method: 'DELETE' });
+      await refreshData();
+    },
+  });
+
   return (
     <div className="space-y-4 flex-1 flex flex-col overflow-hidden">
       <h1 className="text-2xl font-bold">휴간일 관리</h1>
@@ -148,12 +158,7 @@ function HolidayPage(): React.ReactElement {
         </div>
       )}
       <RowContextMenu<HolidayResponse>
-        subject="휴간일"
-        onEdit={(h) => { setEditHoliday(h); setDialogOpen(true); }}
-        onDelete={async (h) => {
-          await fetchApi(`/planner/holiday/${h.uid}`, { method: 'DELETE' });
-          await refreshData();
-        }}
+        items={contextMenuItems}
       >
         {(onRowContextMenu) => (
           <DataTable
@@ -213,6 +218,7 @@ function HolidayPage(): React.ReactElement {
           />
         )}
       </RowContextMenu>
+      {deleteConfirmDialog}
       <HolidayDialog
         open={dialogOpen}
         onOpenChange={setDialogOpen}

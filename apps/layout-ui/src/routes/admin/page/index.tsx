@@ -8,6 +8,7 @@ import type { PageResponse, PageListResponse, MediaResponse, MediaListResponse }
 import { fetchApi, ApiError, buildQueryString } from '@/lib/api';
 import { DataTable } from '@/components/data-table/data-table';
 import { RowContextMenu } from '@/components/data-table/row-context-menu';
+import { useCrudRowMenu } from '@/hooks/use-crud-row-menu';
 import { Input } from '@/components/ui/input';
 import { useDebouncedSearch } from '@/hooks/use-debounced-search';
 import { Button } from '@/components/ui/button';
@@ -144,6 +145,15 @@ function PagePage(): React.ReactElement {
     });
   }, [search, limit, isUse, navigate]);
 
+  const { onRowContextMenu: handleRowContextMenu, items: contextMenuItems, deleteConfirmDialog } = useCrudRowMenu<PageResponse>({
+    subject: '면정보',
+    onEdit: (p) => { setEditPage(p); setDialogOpen(true); },
+    onDelete: async (p) => {
+      await fetchApi(`/admin/page/${p.uid}`, { method: 'DELETE' });
+      await refreshData();
+    },
+  });
+
   return (
     <div className="space-y-4 flex-1 flex flex-col overflow-hidden">
       <h1 className="text-2xl font-bold">면정보 관리</h1>
@@ -153,12 +163,7 @@ function PagePage(): React.ReactElement {
         </div>
       )}
       <RowContextMenu<PageResponse>
-        subject="면정보"
-        onEdit={(p) => { setEditPage(p); setDialogOpen(true); }}
-        onDelete={async (p) => {
-          await fetchApi(`/admin/page/${p.uid}`, { method: 'DELETE' });
-          await refreshData();
-        }}
+        items={contextMenuItems}
       >
         {(onRowContextMenu) => (
           <DataTable
@@ -216,6 +221,7 @@ function PagePage(): React.ReactElement {
           />
         )}
       </RowContextMenu>
+      {deleteConfirmDialog}
       <PageDialog
         open={dialogOpen}
         onOpenChange={setDialogOpen}

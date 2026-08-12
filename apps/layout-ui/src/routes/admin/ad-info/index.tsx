@@ -8,6 +8,7 @@ import type { AdInfoResponse, AdInfoListResponse, MediaResponse, MediaListRespon
 import { fetchApi, ApiError, buildQueryString } from '@/lib/api';
 import { DataTable } from '@/components/data-table/data-table';
 import { RowContextMenu } from '@/components/data-table/row-context-menu';
+import { useCrudRowMenu } from '@/hooks/use-crud-row-menu';
 import { Input } from '@/components/ui/input';
 import { useDebouncedSearch } from '@/hooks/use-debounced-search';
 import { Button } from '@/components/ui/button';
@@ -144,6 +145,15 @@ function AdPage(): React.ReactElement {
     });
   }, [search, limit, isUse, navigate]);
 
+  const { onRowContextMenu: handleRowContextMenu, items: contextMenuItems, deleteConfirmDialog } = useCrudRowMenu<AdInfoResponse>({
+    subject: '광고규격',
+    onEdit: (ad) => { setEditAd(ad); setDialogOpen(true); },
+    onDelete: async (ad) => {
+      await fetchApi(`/admin/ad-info/${ad.uid}`, { method: 'DELETE' });
+      await refreshData();
+    },
+  });
+
   return (
     <div className="space-y-4 flex-1 flex flex-col overflow-hidden">
       <h1 className="text-2xl font-bold">광고규격 관리</h1>
@@ -153,12 +163,7 @@ function AdPage(): React.ReactElement {
         </div>
       )}
       <RowContextMenu<AdInfoResponse>
-        subject="광고규격"
-        onEdit={(ad) => { setEditAd(ad); setDialogOpen(true); }}
-        onDelete={async (ad) => {
-          await fetchApi(`/admin/ad-info/${ad.uid}`, { method: 'DELETE' });
-          await refreshData();
-        }}
+        items={contextMenuItems}
       >
         {(onRowContextMenu) => (
           <DataTable
@@ -216,6 +221,7 @@ function AdPage(): React.ReactElement {
           />
         )}
       </RowContextMenu>
+      {deleteConfirmDialog}
       <AdInfoDialog
         open={dialogOpen}
         onOpenChange={setDialogOpen}

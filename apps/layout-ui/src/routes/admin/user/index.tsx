@@ -9,6 +9,7 @@ import type { UserResponse, UserListResponse, DeptResponse, DeptListResponse, Ch
 import { fetchApi, ApiError, buildQueryString } from '@/lib/api';
 import { DataTable } from '@/components/data-table/data-table';
 import { RowContextMenu } from '@/components/data-table/row-context-menu';
+import { useCrudRowMenu } from '@/hooks/use-crud-row-menu';
 import { Input } from '@/components/ui/input';
 import { useDebouncedSearch } from '@/hooks/use-debounced-search';
 import { Button } from '@/components/ui/button';
@@ -162,6 +163,15 @@ function UserPage(): React.ReactElement {
     });
   }, [search, limit, isUse, role, navigate]);
 
+  const { onRowContextMenu: handleRowContextMenu, items: contextMenuItems, deleteConfirmDialog } = useCrudRowMenu<UserResponse>({
+    subject: '사용자',
+    onEdit: (u) => { setEditUser(u); setDialogOpen(true); },
+    onDelete: async (u) => {
+      await fetchApi(`/admin/user/${u.uid}`, { method: 'DELETE' });
+      await refreshData();
+    },
+  });
+
   return (
     <div className="space-y-4 flex-1 flex flex-col overflow-hidden">
       <h1 className="text-2xl font-bold">사용자 관리</h1>
@@ -171,12 +181,7 @@ function UserPage(): React.ReactElement {
         </div>
       )}
       <RowContextMenu<UserResponse>
-        subject="사용자"
-        onEdit={(u) => { setEditUser(u); setDialogOpen(true); }}
-        onDelete={async (u) => {
-          await fetchApi(`/admin/user/${u.uid}`, { method: 'DELETE' });
-          await refreshData();
-        }}
+        items={contextMenuItems}
       >
         {(onRowContextMenu) => (
           <DataTable
@@ -242,6 +247,7 @@ function UserPage(): React.ReactElement {
           />
         )}
       </RowContextMenu>
+      {deleteConfirmDialog}
       <UserDialog
         open={dialogOpen}
         onOpenChange={setDialogOpen}

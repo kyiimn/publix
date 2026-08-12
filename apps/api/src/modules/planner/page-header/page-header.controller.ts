@@ -1,6 +1,6 @@
 import { Request, Response, NextFunction } from "express";
 import { PageHeaderService } from "./page-header.service";
-import { createPageHeaderSchema, updatePageHeaderSchema, uidParamSchema, pageHeaderListQuerySchema } from "@paper-gen/dto";
+import { createPageHeaderSchema, updatePageHeaderSchema, copyPageHeaderSchema, uidParamSchema, pageHeaderListQuerySchema } from "@paper-gen/dto";
 import { requireUser } from "@/lib/request-guards";
 
 export class PageHeaderController {
@@ -57,6 +57,18 @@ export class PageHeaderController {
       const { uid } = uidParamSchema.parse(req.params);
       await this._service.delete(companyUid, uid);
       res.status(204).send();
+    } catch (error) {
+      next(error);
+    }
+  };
+
+  copy = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+    try {
+      const { companyUid, uid: userUid } = requireUser(req);
+      const { uid } = uidParamSchema.parse(req.params);
+      const dto = copyPageHeaderSchema.parse(req.body);
+      const entity = await this._service.copy(companyUid, uid, dto, userUid);
+      res.status(201).json({ ok: true, data: entity });
     } catch (error) {
       next(error);
     }

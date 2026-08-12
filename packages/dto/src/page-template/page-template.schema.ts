@@ -39,6 +39,18 @@ export const pageTemplateListQuerySchema = paginationSchema.extend({
   pageHeaderUid: z.string().uuid().optional(),
 }).merge(searchSchema);
 
+/**
+ * Schema for copying a page template.
+ * Creates a new template by cloning an existing one.
+ * `title` and `description` override the source values.
+ * If `title` is omitted, the source title is used with a " (사본)" suffix.
+ */
+export const copyPageTemplateSchema = z.object({
+  title: z.string().min(1).max(128).optional(),
+  description: z.string().max(4096).optional().nullable(),
+});
+
 export type PageTemplateListQuery = z.infer<typeof pageTemplateListQuerySchema>;
 export type CreatePageTemplateRequest = z.infer<typeof createPageTemplateSchema>;
 export type UpdatePageTemplateRequest = z.infer<typeof updatePageTemplateSchema>;
+export type CopyPageTemplateRequest = z.infer<typeof copyPageTemplateSchema>;

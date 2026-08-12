@@ -8,6 +8,7 @@ import type { SectionResponse, SectionListResponse, MediaResponse, MediaListResp
 import { fetchApi, ApiError, buildQueryString } from '@/lib/api';
 import { DataTable } from '@/components/data-table/data-table';
 import { RowContextMenu } from '@/components/data-table/row-context-menu';
+import { useCrudRowMenu } from '@/hooks/use-crud-row-menu';
 import { Input } from '@/components/ui/input';
 import { useDebouncedSearch } from '@/hooks/use-debounced-search';
 import { Button } from '@/components/ui/button';
@@ -144,6 +145,15 @@ function SectionPage(): React.ReactElement {
     });
   }, [search, limit, isUse, navigate]);
 
+  const { onRowContextMenu: handleRowContextMenu, items: contextMenuItems, deleteConfirmDialog } = useCrudRowMenu<SectionResponse>({
+    subject: '섹션',
+    onEdit: (s) => { setEditSection(s); setDialogOpen(true); },
+    onDelete: async (s) => {
+      await fetchApi(`/admin/section/${s.uid}`, { method: 'DELETE' });
+      await refreshData();
+    },
+  });
+
   return (
     <div className="space-y-4 flex-1 flex flex-col overflow-hidden">
       <h1 className="text-2xl font-bold">섹션 관리</h1>
@@ -153,12 +163,7 @@ function SectionPage(): React.ReactElement {
         </div>
       )}
       <RowContextMenu<SectionResponse>
-        subject="섹션"
-        onEdit={(s) => { setEditSection(s); setDialogOpen(true); }}
-        onDelete={async (s) => {
-          await fetchApi(`/admin/section/${s.uid}`, { method: 'DELETE' });
-          await refreshData();
-        }}
+        items={contextMenuItems}
       >
         {(onRowContextMenu) => (
           <DataTable
@@ -216,6 +221,7 @@ function SectionPage(): React.ReactElement {
           />
         )}
       </RowContextMenu>
+      {deleteConfirmDialog}
       <SectionDialog
         open={dialogOpen}
         onOpenChange={setDialogOpen}

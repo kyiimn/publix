@@ -8,6 +8,7 @@ import type { FontInfoResponse, FontInfoListResponse } from '@paper-gen/dto';
 import { fetchApi, ApiError, buildQueryString } from '@/lib/api';
 import { DataTable } from '@/components/data-table/data-table';
 import { RowContextMenu } from '@/components/data-table/row-context-menu';
+import { useCrudRowMenu } from '@/hooks/use-crud-row-menu';
 import { Input } from '@/components/ui/input';
 import { useDebouncedSearch } from '@/hooks/use-debounced-search';
 import { Button } from '@/components/ui/button';
@@ -113,6 +114,15 @@ function FontInfoPage(): React.ReactElement {
     });
   }, [search, limit, navigate]);
 
+  const { onRowContextMenu: handleRowContextMenu, items: contextMenuItems, deleteConfirmDialog } = useCrudRowMenu<FontInfoResponse>({
+    subject: '글꼴',
+    onEdit: (fi) => { setEditFontInfo(fi); setDialogOpen(true); },
+    onDelete: async (fi) => {
+      await fetchApi(`/admin/font-info/${fi.uid}`, { method: 'DELETE' });
+      await refreshData();
+    },
+  });
+
   return (
     <div className="space-y-4 flex-1 flex flex-col overflow-hidden">
       <h1 className="text-2xl font-bold">글꼴 관리</h1>
@@ -122,12 +132,7 @@ function FontInfoPage(): React.ReactElement {
         </div>
       )}
       <RowContextMenu<FontInfoResponse>
-        subject="글꼴"
-        onEdit={(fi) => { setEditFontInfo(fi); setDialogOpen(true); }}
-        onDelete={async (fi) => {
-          await fetchApi(`/admin/font-info/${fi.uid}`, { method: 'DELETE' });
-          await refreshData();
-        }}
+        items={contextMenuItems}
       >
         {(onRowContextMenu) => (
           <DataTable
@@ -170,6 +175,7 @@ function FontInfoPage(): React.ReactElement {
           />
         )}
       </RowContextMenu>
+      {deleteConfirmDialog}
       <FontInfoDialog
         open={dialogOpen}
         onOpenChange={setDialogOpen}

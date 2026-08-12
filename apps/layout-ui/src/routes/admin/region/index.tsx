@@ -8,6 +8,7 @@ import type { RegionResponse, RegionListResponse, MediaResponse, MediaListRespon
 import { fetchApi, ApiError, buildQueryString } from '@/lib/api';
 import { DataTable } from '@/components/data-table/data-table';
 import { RowContextMenu } from '@/components/data-table/row-context-menu';
+import { useCrudRowMenu } from '@/hooks/use-crud-row-menu';
 import { Input } from '@/components/ui/input';
 import { useDebouncedSearch } from '@/hooks/use-debounced-search';
 import { Button } from '@/components/ui/button';
@@ -144,6 +145,15 @@ function RegionPage(): React.ReactElement {
     });
   }, [search, limit, isUse, navigate]);
 
+  const { onRowContextMenu: handleRowContextMenu, items: contextMenuItems, deleteConfirmDialog } = useCrudRowMenu<RegionResponse>({
+    subject: '지역',
+    onEdit: (r) => { setEditRegion(r); setDialogOpen(true); },
+    onDelete: async (r) => {
+      await fetchApi(`/admin/region/${r.uid}`, { method: 'DELETE' });
+      await refreshData();
+    },
+  });
+
   return (
     <div className="space-y-4 flex-1 flex flex-col overflow-hidden">
       <h1 className="text-2xl font-bold">지역 관리</h1>
@@ -153,12 +163,7 @@ function RegionPage(): React.ReactElement {
         </div>
       )}
       <RowContextMenu<RegionResponse>
-        subject="지역"
-        onEdit={(r) => { setEditRegion(r); setDialogOpen(true); }}
-        onDelete={async (r) => {
-          await fetchApi(`/admin/region/${r.uid}`, { method: 'DELETE' });
-          await refreshData();
-        }}
+        items={contextMenuItems}
       >
         {(onRowContextMenu) => (
           <DataTable
@@ -216,6 +221,7 @@ function RegionPage(): React.ReactElement {
           />
         )}
       </RowContextMenu>
+      {deleteConfirmDialog}
       <RegionDialog
         open={dialogOpen}
         onOpenChange={setDialogOpen}

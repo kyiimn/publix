@@ -12,12 +12,14 @@ import { useWorkspace } from '@/contexts/workspace-context';
 import { fetchApi, ApiError, buildQueryString, fetchBlob } from '@/lib/api';
 import { DataTable } from '@/components/data-table/data-table';
 import { RowContextMenu } from '@/components/data-table/row-context-menu';
+import { useCrudRowMenu } from '@/hooks/use-crud-row-menu';
 import { LayoutEditor } from '@/components/editor/layout-editor';
 import type { DocumentData } from 'layout-element/react';
 import { Input } from '@/components/ui/input';
 import { useDebouncedSearch } from '@/hooks/use-debounced-search';
 import { Button } from '@/components/ui/button';
-import { Plus } from 'lucide-react';
+import { Plus, Copy } from 'lucide-react';
+import { ContextMenuItem } from '@/components/ui/context-menu';
 import {
   Select,
   SelectContent,
@@ -26,6 +28,7 @@ import {
   SelectValue,
 } from '@/components/ui/select';
 import { useSaveRouteSearch } from '@/contexts/route-search-memory-context';
+import { PageTemplateCopyDialog } from '@/components/page-template/page-template-copy-dialog';
 
 const templateSearchSchema = z.object({
   search: z.string().default('').catch(''),
@@ -67,6 +70,9 @@ function TemplatePage(): React.ReactElement {
   const [previewDocumentData, setPreviewDocumentData] = React.useState<DocumentData | null>(null);
   const [previewLoading, setPreviewLoading] = React.useState(false);
   const [previewError, setPreviewError] = React.useState<string | null>(null);
+
+  const [copySource, setCopySource] = React.useState<PageTemplateResponse | null>(null);
+  const [copyDialogOpen, setCopyDialogOpen] = React.useState(false);
 
   React.useEffect(() => {
     let cancelled = false;
@@ -122,6 +128,15 @@ function TemplatePage(): React.ReactElement {
       setListError(message);
     }
   }, [page, limit, sorting, search, mediaUid, pageStructUid]);
+
+  const handleCopyTemplate = React.useCallback(async (sourceUid: string, title: string, description: string | null): Promise<void> => {
+    await fetchApi(`/planner/page-template/${sourceUid}/copy`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ title, description }),
+    });
+    await refreshData();
+  }, [refreshData]);
 
   React.useEffect(() => {
     void refreshData();
@@ -188,6 +203,21 @@ function TemplatePage(): React.ReactElement {
     })();
   }, [previewTemplate?.uid, previewDocumentData]);
 
+  const { onRowContextMenu: handleRowContextMenu, items: contextMenuItems, deleteConfirmDialog } = useCrudRowMenu<PageTemplateResponse>({
+    subject: '템플릿',
+    onEdit: startEdit,
+    onDelete: async (pt) => {
+      await fetchApi(`/planner/page-template/${pt.uid}`, { method: 'DELETE' });
+      await refreshData();
+    },
+    extraItems: (pt) => (
+      <ContextMenuItem onClick={() => { setCopySource(pt); setCopyDialogOpen(true); }}>
+        <Copy className="mr-2 h-4 w-4" />
+        복사
+      </ContextMenuItem>
+    ),
+  });
+
   return (
     <div className="flex flex-row gap-4 h-full">
       <div className="flex flex-col gap-4 flex-1 min-w-0">
@@ -197,13 +227,8 @@ function TemplatePage(): React.ReactElement {
           </div>
         )}
         <RowContextMenu<PageTemplateResponse>
-          subject="템플릿"
           triggerClassName="flex flex-col gap-4 flex-1 min-w-0"
-          onEdit={startEdit}
-          onDelete={async (pt) => {
-            await fetchApi(`/planner/page-template/${pt.uid}`, { method: 'DELETE' });
-            await refreshData();
-          }}
+          items={contextMenuItems}
         >
           {(onRowContextMenu) => (
             <DataTable
@@ -257,6 +282,14 @@ function TemplatePage(): React.ReactElement {
             />
           )}
         </RowContextMenu>
+        {deleteConfirmDialog}
+
+        <PageTemplateCopyDialog
+          open={copyDialogOpen}
+          onOpenChange={setCopyDialogOpen}
+          source={copySource}
+          onCopy={handleCopyTemplate}
+        />
       </div>
 
       <div className="flex flex-col flex-1 min-w-0 gap-2">

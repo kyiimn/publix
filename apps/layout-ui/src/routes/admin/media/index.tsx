@@ -10,6 +10,7 @@ import type { AiModelsResponse, MediaAiResponse, MediaResponse, MediaListRespons
 import { fetchApi, ApiError, buildQueryString, getErrorMessage } from '@/lib/api';
 import { DataTable } from '@/components/data-table/data-table';
 import { RowContextMenu } from '@/components/data-table/row-context-menu';
+import { useCrudRowMenu } from '@/hooks/use-crud-row-menu';
 import { Input } from '@/components/ui/input';
 import { useDebouncedSearch } from '@/hooks/use-debounced-search';
 import { Button } from '@/components/ui/button';
@@ -139,6 +140,17 @@ function MediaPage(): React.ReactElement {
     }
   }, [refreshData, refreshMedias]);
 
+  const { onRowContextMenu: handleRowContextMenu, items: contextMenuItems, deleteConfirmDialog } = useCrudRowMenu<MediaResponse>({
+    subject: '매체',
+    onEdit: handleContextEdit,
+    onDelete: handleContextDelete,
+    extraItems: (row) => (
+      <ContextMenuItem onClick={() => handleContextAiSettings(row)}>
+        AI 설정
+      </ContextMenuItem>
+    ),
+  });
+
   return (
     <div className="space-y-4 flex-1 flex flex-col overflow-hidden">
       <h1 className="text-2xl font-bold">매체 관리</h1>
@@ -148,14 +160,7 @@ function MediaPage(): React.ReactElement {
         </div>
       )}
       <RowContextMenu<MediaResponse>
-        subject="매체"
-        onEdit={handleContextEdit}
-        onDelete={handleContextDelete}
-        extraItems={(row) => (
-          <ContextMenuItem onClick={() => handleContextAiSettings(row)}>
-            AI 설정
-          </ContextMenuItem>
-        )}
+        items={contextMenuItems}
       >
         {(onRowContextMenu) => (
           <DataTable
@@ -198,6 +203,7 @@ function MediaPage(): React.ReactElement {
           />
         )}
       </RowContextMenu>
+      {deleteConfirmDialog}
       <MediaDialog
         open={dialogOpen}
         onOpenChange={setDialogOpen}

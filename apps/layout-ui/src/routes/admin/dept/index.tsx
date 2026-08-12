@@ -8,6 +8,7 @@ import type { DeptResponse, DeptListResponse } from '@paper-gen/dto';
 import { fetchApi, ApiError, buildQueryString } from '@/lib/api';
 import { DataTable } from '@/components/data-table/data-table';
 import { RowContextMenu } from '@/components/data-table/row-context-menu';
+import { useCrudRowMenu } from '@/hooks/use-crud-row-menu';
 import { Input } from '@/components/ui/input';
 import { useDebouncedSearch } from '@/hooks/use-debounced-search';
 import { Button } from '@/components/ui/button';
@@ -113,6 +114,15 @@ function DeptPage(): React.ReactElement {
     });
   }, [search, limit, navigate]);
 
+  const { onRowContextMenu: handleRowContextMenu, items: contextMenuItems, deleteConfirmDialog } = useCrudRowMenu<DeptResponse>({
+    subject: '부서',
+    onEdit: (dept) => { setEditDept(dept); setDialogOpen(true); },
+    onDelete: async (dept) => {
+      await fetchApi(`/admin/dept/${dept.uid}`, { method: 'DELETE' });
+      await refreshData();
+    },
+  });
+
   return (
     <div className="space-y-4 flex-1 flex flex-col overflow-hidden">
       <h1 className="text-2xl font-bold">부서 관리</h1>
@@ -122,12 +132,7 @@ function DeptPage(): React.ReactElement {
         </div>
       )}
       <RowContextMenu<DeptResponse>
-        subject="부서"
-        onEdit={(dept) => { setEditDept(dept); setDialogOpen(true); }}
-        onDelete={async (dept) => {
-          await fetchApi(`/admin/dept/${dept.uid}`, { method: 'DELETE' });
-          await refreshData();
-        }}
+        items={contextMenuItems}
       >
         {(onRowContextMenu) => (
           <DataTable
@@ -170,6 +175,7 @@ function DeptPage(): React.ReactElement {
           />
         )}
       </RowContextMenu>
+      {deleteConfirmDialog}
       <DeptDialog
         open={dialogOpen}
         onOpenChange={setDialogOpen}

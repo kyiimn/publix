@@ -42,6 +42,18 @@ export const pageHeaderListQuerySchema = paginationSchema.extend({
   pageStructUid: z.string().uuid().optional(),
 }).merge(searchSchema);
 
+/**
+ * Schema for copying a page header.
+ * Creates a new header by cloning an existing one.
+ * `name` and `description` override the source values.
+ * If `name` is omitted, the source name is used with a " (사본)" suffix.
+ */
+export const copyPageHeaderSchema = z.object({
+  name: z.string().min(1).max(128).optional(),
+  description: z.string().optional().nullable(),
+});
+
 export type PageHeaderListQuery = z.infer<typeof pageHeaderListQuerySchema>;
 export type CreatePageHeaderRequest = z.infer<typeof createPageHeaderSchema>;
 export type UpdatePageHeaderRequest = z.infer<typeof updatePageHeaderSchema>;
+export type CopyPageHeaderRequest = z.infer<typeof copyPageHeaderSchema>;

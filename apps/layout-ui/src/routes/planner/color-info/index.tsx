@@ -8,6 +8,7 @@ import type { ColorInfoResponse, ColorInfoListResponse } from '@paper-gen/dto';
 import { fetchApi, ApiError, buildQueryString } from '@/lib/api';
 import { DataTable } from '@/components/data-table/data-table';
 import { RowContextMenu } from '@/components/data-table/row-context-menu';
+import { useCrudRowMenu } from '@/hooks/use-crud-row-menu';
 import { Input } from '@/components/ui/input';
 import { useDebouncedSearch } from '@/hooks/use-debounced-search';
 import { Button } from '@/components/ui/button';
@@ -120,6 +121,15 @@ function ColorInfoPage(): React.ReactElement {
     });
   }, [search, limit, navigate]);
 
+  const { onRowContextMenu: handleRowContextMenu, items: contextMenuItems, deleteConfirmDialog } = useCrudRowMenu<ColorInfoResponse>({
+    subject: '색상',
+    onEdit: (ci) => { setEditColorInfo(ci); setDialogOpen(true); },
+    onDelete: async (ci) => {
+      await fetchApi(`/planner/color-info/${ci.uid}`, { method: 'DELETE' });
+      await refreshData();
+    },
+  });
+
   return (
     <div className="space-y-4 flex-1 flex flex-col overflow-hidden">
       <h1 className="text-2xl font-bold">색상 관리</h1>
@@ -129,12 +139,7 @@ function ColorInfoPage(): React.ReactElement {
         </div>
       )}
       <RowContextMenu<ColorInfoResponse>
-        subject="색상"
-        onEdit={(ci) => { setEditColorInfo(ci); setDialogOpen(true); }}
-        onDelete={async (ci) => {
-          await fetchApi(`/planner/color-info/${ci.uid}`, { method: 'DELETE' });
-          await refreshData();
-        }}
+        items={contextMenuItems}
       >
         {(onRowContextMenu) => (
           <DataTable
@@ -177,6 +182,7 @@ function ColorInfoPage(): React.ReactElement {
           />
         )}
       </RowContextMenu>
+      {deleteConfirmDialog}
       <ColorInfoDialog
         open={dialogOpen}
         onOpenChange={setDialogOpen}

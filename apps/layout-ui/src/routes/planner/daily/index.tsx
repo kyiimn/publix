@@ -20,6 +20,7 @@ import { useWorkspace } from '@/contexts/workspace-context';
 import { fetchApi, ApiError, buildQueryString } from '@/lib/api';
 import { DataTable } from '@/components/data-table/data-table';
 import { RowContextMenu } from '@/components/data-table/row-context-menu';
+import { useCrudRowMenu } from '@/hooks/use-crud-row-menu';
 import { Button } from '@/components/ui/button';
 import { DatePicker } from '@/components/ui/date-picker';
 import { Plus } from 'lucide-react';
@@ -156,6 +157,15 @@ function DailyPage(): React.ReactElement {
     return body;
   }, []);
 
+  const { onRowContextMenu: handleRowContextMenu, items: contextMenuItems, deleteConfirmDialog } = useCrudRowMenu<PagePlanResponse>({
+    subject: '일일계획',
+    onEdit: (item) => { setEditItem(item); setDialogOpen(true); },
+    onDelete: async (item) => {
+      await fetchApi(`/planner/daily-plan/${item.uid}`, { method: 'DELETE' });
+      await refreshData();
+    },
+  });
+
   return (
     <div className="space-y-4 flex-1 flex flex-col overflow-hidden">
       <h1 className="text-2xl font-bold">일일계획 관리</h1>
@@ -165,12 +175,7 @@ function DailyPage(): React.ReactElement {
         </div>
       )}
       <RowContextMenu<PagePlanResponse>
-        subject="일일계획"
-        onEdit={(item) => { setEditItem(item); setDialogOpen(true); }}
-        onDelete={async (item) => {
-          await fetchApi(`/planner/daily-plan/${item.uid}`, { method: 'DELETE' });
-          await refreshData();
-        }}
+        items={contextMenuItems}
       >
         {(onRowContextMenu) => (
           <DataTable
@@ -208,6 +213,7 @@ function DailyPage(): React.ReactElement {
           />
         )}
       </RowContextMenu>
+      {deleteConfirmDialog}
       <PagePlanDialog
         open={dialogOpen}
         onOpenChange={setDialogOpen}

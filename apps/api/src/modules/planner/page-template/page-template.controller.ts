@@ -1,6 +1,6 @@
 import { Request, Response, NextFunction } from "express";
 import { PageTemplateService } from "./page-template.service";
-import { createPageTemplateSchema, updatePageTemplateSchema, uidParamSchema, pageTemplateListQuerySchema } from "@paper-gen/dto";
+import { createPageTemplateSchema, updatePageTemplateSchema, copyPageTemplateSchema, uidParamSchema, pageTemplateListQuerySchema } from "@paper-gen/dto";
 import { requireUser } from "@/lib/request-guards";
 
 export class PageTemplateController {
@@ -57,6 +57,18 @@ export class PageTemplateController {
       const { uid } = uidParamSchema.parse(req.params);
       await this._service.delete(companyUid, uid);
       res.status(204).send();
+    } catch (error) {
+      next(error);
+    }
+  };
+
+  copy = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+    try {
+      const { companyUid, uid: userUid } = requireUser(req);
+      const { uid } = uidParamSchema.parse(req.params);
+      const dto = copyPageTemplateSchema.parse(req.body);
+      const entity = await this._service.copy(companyUid, uid, dto, userUid);
+      res.status(201).json({ ok: true, data: entity });
     } catch (error) {
       next(error);
     }

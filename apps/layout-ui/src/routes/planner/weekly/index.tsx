@@ -21,6 +21,7 @@ import { useWorkspace } from '@/contexts/workspace-context';
 import { fetchApi, ApiError, buildQueryString } from '@/lib/api';
 import { DataTable } from '@/components/data-table/data-table';
 import { RowContextMenu } from '@/components/data-table/row-context-menu';
+import { useCrudRowMenu } from '@/hooks/use-crud-row-menu';
 import { Button } from '@/components/ui/button';
 import { Plus, Copy } from 'lucide-react';
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
@@ -149,6 +150,15 @@ function WeeklyPage(): React.ReactElement {
     return body;
   }, []);
 
+  const { onRowContextMenu: handleRowContextMenu, items: contextMenuItems, deleteConfirmDialog } = useCrudRowMenu<WeekPlanResponse>({
+    subject: '주간계획',
+    onEdit: (item) => { setEditItem(item); setDialogOpen(true); },
+    onDelete: async (item) => {
+      await fetchApi(`/planner/weekly-plan/${item.uid}`, { method: 'DELETE' });
+      await refreshData();
+    },
+  });
+
   return (
     <div className="space-y-4 flex-1 flex flex-col overflow-hidden">
       <h1 className="text-2xl font-bold">주간계획 관리</h1>
@@ -158,12 +168,7 @@ function WeeklyPage(): React.ReactElement {
         </div>
       )}
       <RowContextMenu<WeekPlanResponse>
-        subject="주간계획"
-        onEdit={(item) => { setEditItem(item); setDialogOpen(true); }}
-        onDelete={async (item) => {
-          await fetchApi(`/planner/week-plan/${item.uid}`, { method: 'DELETE' });
-          await refreshData();
-        }}
+        items={contextMenuItems}
       >
         {(onRowContextMenu) => (
           <DataTable
@@ -198,6 +203,7 @@ function WeeklyPage(): React.ReactElement {
           />
         )}
       </RowContextMenu>
+      {deleteConfirmDialog}
       <WeekPlanDialog
         open={dialogOpen}
         onOpenChange={setDialogOpen}
