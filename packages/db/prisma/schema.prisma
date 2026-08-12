@@ -179,8 +179,8 @@ model AdInfo {
   mediaUid    String   @map("media_uid")
   name        String   @db.VarChar(128)
   description String?  @db.VarChar(4096)
-  height      Int
-  width       Int
+  height      Decimal @db.Decimal(6,1)
+  width       Decimal @db.Decimal(6,1)
   isUse       Boolean  @default(true)
   sort        Int      @default(0)
   createdAt   DateTime @default(now()) @map("created_at")

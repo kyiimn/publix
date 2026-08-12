@@ -4,6 +4,7 @@ import cookieParser from "cookie-parser";
 import { ZodError } from "zod";
 import { createLogger } from "@paper-gen/core";
 import { allowIP } from "@/middlewares/ip-filter.middleware";
+import { decimalJsonMiddleware } from "@/middlewares/decimal-json.middleware";
 import authRouter from "@/modules/auth/auth.route";
 import systemRouter from "@/modules/system/system.route";
 import adminRouter from "@/modules/admin/admin.route";
@@ -24,6 +25,7 @@ app.use(cors({
 app.use(express.json());
 app.use(express.urlencoded({ extended: true }));
 app.use(cookieParser());
+app.use(decimalJsonMiddleware());
 
 const ADMIN_ALLOWED_IPS = (process.env.ADMIN_ALLOWED_IPS ?? "127.0.0.1,::1")
   .split(",")
