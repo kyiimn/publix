@@ -239,14 +239,28 @@ function HeaderFormPage(): React.ReactElement {
 
     const current = latestDocumentData;
     if (current) {
+      const editableWidth = selectedPageStruct.data.width - selectedPageStruct.data.paddingLeft - selectedPageStruct.data.paddingRight;
       const children = Array.isArray(current.children)
         ? current.children.map((child) =>
           child.type === 'box' && child.role === 'header'
-            ? { ...child, height: formHeight }
+            ? { ...child, left: selectedPageStruct.data.paddingLeft, width: editableWidth, height: formHeight }
             : child,
         )
         : current.children;
-      const merged = { ...current, children };
+      const merged: DocumentData = {
+        ...current,
+        width: selectedPageStruct.data.width,
+        height: selectedPageStruct.data.height,
+        paddingTop: selectedPageStruct.data.paddingTop,
+        paddingBottom: selectedPageStruct.data.paddingBottom,
+        paddingLeft: selectedPageStruct.data.paddingLeft,
+        paddingRight: selectedPageStruct.data.paddingRight,
+        columns: selectedPageStruct.data.columns,
+        gap: selectedPageStruct.data.gap,
+        paragraphStyle: selectedPageStruct.data.paragraphStyle,
+        textStyle: selectedPageStruct.data.textStyle,
+        children,
+      };
       setInjectedDocumentData(merged);
       setLatestDocumentData(merged);
     } else {

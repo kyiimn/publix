@@ -228,10 +228,9 @@ function TemplateFormPage(): React.ReactElement {
     return '';
   }, [pageHeaders, formPageHeaderUid]);
 
-  // ── 면머리 변경 → initialDocumentData 갱신 (새 템플릿 모드) ────────
+  // ── 면머리/지면구조 변경 → initialDocumentData 갱신 ─────────────────
   const prevPageStructUidRef = React.useRef<string | undefined>(undefined);
   React.useEffect(() => {
-    if (selectedUid !== null) return;
     if (!selectedPageStruct) {
       setInjectedDocumentData(null);
       setLatestDocumentData(null);
@@ -241,7 +240,8 @@ function TemplateFormPage(): React.ReactElement {
       return;
     }
     prevPageStructUidRef.current = pageStructUidForBuilder;
-    const data: DocumentData = {
+
+    const newSkeleton = {
       width: selectedPageStruct.data.width,
       height: selectedPageStruct.data.height,
       paddingTop: selectedPageStruct.data.paddingTop,
@@ -252,24 +252,20 @@ function TemplateFormPage(): React.ReactElement {
       gap: selectedPageStruct.data.gap,
       paragraphStyle: selectedPageStruct.data.paragraphStyle,
       textStyle: selectedPageStruct.data.textStyle,
-      children: [],
     };
-    setInjectedDocumentData(data);
-    setLatestDocumentData(data);
-  }, [selectedPageStruct, pageStructUidForBuilder, selectedUid, latestDocumentData]);
+
+    if (latestDocumentData) {
+      const merged: DocumentData = { ...latestDocumentData, ...newSkeleton };
+      setInjectedDocumentData(merged);
+      setLatestDocumentData(merged);
+    } else {
+      const data: DocumentData = { ...newSkeleton, children: [] };
+      setInjectedDocumentData(data);
+      setLatestDocumentData(data);
+    }
+  }, [selectedPageStruct, pageStructUidForBuilder, latestDocumentData]);
 
   // ── 면머리 선택 → 헤더 박스 반영 ─────────────────────────────────────
-  /**
-   * 면머리가 선택되면 해당 면머리 파일을 불러와 템플릿에 반영한다.
-   * 면머리 documentData의 children 중 role이 'header'인 항목을 추출하고,
-   * 템플릿 documentData의 children에서 기존 role==='header' 항목을 제거한 뒤
-   * 추출한 header를 새 id로 붙여넣어 Editor에 적용한다.
-   *
-   * @example
-   * // 면머리 선택 → 헤더 박스 로딩 → 템플릿 children 교체
-   * // 기존: [headerBox, articleBox, ...] → [articleBox, ...]
-   * // 교체 후: [articleBox, ..., newHeaderBox]
-   */
   React.useEffect(() => {
     if (!formPageHeaderUid) return;
     let cancelled = false;
@@ -295,6 +291,18 @@ function TemplateFormPage(): React.ReactElement {
         }));
         const merged: DocumentData = {
           ...current,
+          ...(selectedPageStruct ? {
+            width: selectedPageStruct.data.width,
+            height: selectedPageStruct.data.height,
+            paddingTop: selectedPageStruct.data.paddingTop,
+            paddingBottom: selectedPageStruct.data.paddingBottom,
+            paddingLeft: selectedPageStruct.data.paddingLeft,
+            paddingRight: selectedPageStruct.data.paddingRight,
+            columns: selectedPageStruct.data.columns,
+            gap: selectedPageStruct.data.gap,
+            paragraphStyle: selectedPageStruct.data.paragraphStyle,
+            textStyle: selectedPageStruct.data.textStyle,
+          } : {}),
           children: [...remainingChildren, ...newHeaderBoxes],
         };
         setInjectedDocumentData(merged);
