@@ -26,13 +26,17 @@ export type NextPubDateQuery = z.infer<typeof nextPubDateQuerySchema>;
  * Schema for generating a daily plan set from WeekPlan.
  *
  * Creates a Publish row, updates `MediaInfo.pressNum`, and copies matching
- * WeekPlan rows (by weekday of `pubDate`) into PagePlan rows linked to the
- * new Publish.
+ * WeekPlan rows (by weekday) into PagePlan rows linked to the new Publish.
+ *
+ * When `day` is provided, it overrides the weekday derived from `pubDate`.
+ * This allows copying WeekPlan data from a different day than the pubDate's weekday.
+ * Values: 0=Sunday, 1=Monday, …, 6=Saturday.
  */
 export const generateDailySchema = z.object({
   mediaUid: z.string().uuid(),
   pubDate: z.string().regex(/^\d{8}$/, "pubDate must be YYYYMMDD"),
   pressNum: z.number().int().min(1),
+  day: z.number().int().min(0).max(6).optional(),
 });
 
 export type GenerateDailyRequest = z.infer<typeof generateDailySchema>;

@@ -730,6 +730,9 @@ export class PagePlanService {
    * @example
    * generateDaily(companyUid, { mediaUid: "...", pubDate: "20260727", pressNum: 2 }, userUid)
    * // { publish: { uid, mediaUid, pubDate: "20260727", pressNum: 2 }, copiedCount: 5 }
+   * @example
+   * // Override the weekday — copy Monday's week plans even though pubDate is a Sunday
+   * generateDaily(companyUid, { mediaUid: "...", pubDate: "20260727", pressNum: 2, day: 1 }, userUid)
    */
   generateDaily = async (companyUid: string, dto: GenerateDailyRequest, userUid: string): Promise<GenerateDailyResponse> => {
     const { mediaUid, pubDate, pressNum } = dto;
@@ -743,7 +746,7 @@ export class PagePlanService {
     }
 
     const [y, m, d] = [Number(pubDate.slice(0, 4)), Number(pubDate.slice(4, 6)) - 1, Number(pubDate.slice(6, 8))];
-    const weekday = new Date(y, m, d).getDay();
+    const weekday = dto.day ?? new Date(y, m, d).getDay();
 
     try {
       const result = await prisma.$transaction(async (tx) => {

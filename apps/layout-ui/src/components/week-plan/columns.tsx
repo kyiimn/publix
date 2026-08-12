@@ -13,6 +13,7 @@ export const columns: ColumnDef<WeekPlanResponse>[] = [
   {
     accessorKey: 'day',
     enableSorting: false,
+    meta: { className: 'w-16' },
     header: ({ column }) => (
       <DataTableColumnHeader column={column} title="요일" />
     ),
@@ -24,6 +25,7 @@ export const columns: ColumnDef<WeekPlanResponse>[] = [
   {
     accessorKey: 'page',
     enableSorting: false,
+    meta: { className: 'w-20' },
     header: ({ column }) => (
       <DataTableColumnHeader column={column} title="면" />
     ),
@@ -31,20 +33,20 @@ export const columns: ColumnDef<WeekPlanResponse>[] = [
   {
     accessorKey: 'sectionName',
     enableSorting: false,
+    meta: { className: 'w-20' },
     header: ({ column }) => (
       <DataTableColumnHeader column={column} title="섹션" />
     ),
-  },
-  {
-    accessorKey: 'sectionPage',
-    enableSorting: false,
-    header: ({ column }) => (
-      <DataTableColumnHeader column={column} title="섹션면" />
+    cell: ({ getValue, row }) => (
+      <span className="font-mono text-xs">
+        {`${getValue<string>()}${row.original.sectionPage}`}
+      </span>
     ),
   },
   {
     accessorKey: 'regionName',
     enableSorting: false,
+    meta: { className: 'w-20' },
     header: ({ column }) => (
       <DataTableColumnHeader column={column} title="지역" />
     ),
@@ -59,6 +61,7 @@ export const columns: ColumnDef<WeekPlanResponse>[] = [
   {
     accessorKey: 'colorType',
     enableSorting: false,
+    meta: { className: 'w-20' },
     header: ({ column }) => (
       <DataTableColumnHeader column={column} title="색상" />
     ),
