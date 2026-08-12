@@ -98,10 +98,19 @@ export class InitialLayoutBuilder {
     };
     const children = (documentData["children"] as unknown[]) ?? [];
     if (mode === "page") {
-      // 헤더 박스에만 치환
-      applyTextReplacements(children.filter((c) => (c as { role?: string }).role === "header"), replacements);
+      // filter()가 새 배열을 반환하므로 in-place 치환 결과를 원본 children에 매핑해야 documentData에 반영됨
+      const replacedHeaders = applyTextReplacements(
+        children.filter((c) => (c as { role?: string }).role === "header"),
+        replacements,
+      );
+      let hi = 0;
+      for (let i = 0; i < children.length; i += 1) {
+        if ((children[i] as { role?: string }).role === "header") {
+          children[i] = replacedHeaders[hi++];
+        }
+      }
     } else {
-      // 전체 children 치환
+      // children === documentData["children"], in-place 반영
       applyTextReplacements(children, replacements);
     }
 
