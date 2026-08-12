@@ -1,8 +1,11 @@
 import * as React from 'react';
 import { Pencil, Trash2 } from 'lucide-react';
 import {
+  ContextMenu,
+  ContextMenuContent,
   ContextMenuItem,
   ContextMenuSeparator,
+  ContextMenuTrigger,
 } from '@/components/ui/context-menu';
 import {
   AlertDialog,
@@ -20,7 +23,7 @@ import {
  *
  * @param TData - Row data type tracked by the context menu.
  */
-export type UseRowContextMenuOptions<TData> = {
+export type UseCrudRowMenuOptions<TData> = {
   /** Human-readable subject used in the confirm dialog (e.g. "부서", "매체"). */
   subject: string;
   /** Open the editor for the right-clicked row. */
@@ -33,6 +36,8 @@ export type UseRowContextMenuOptions<TData> = {
   deleteLabel?: string;
   /** Optional extra items rendered between "편집" and the separator. */
   extraItems?: (row: TData) => React.ReactNode;
+  /** Trigger className forwarded to {@link ContextMenuTrigger}. */
+  triggerClassName?: string;
 };
 
 /**
@@ -40,11 +45,21 @@ export type UseRowContextMenuOptions<TData> = {
  *
  * @param TData - Row data type tracked by the context menu.
  */
-export type UseRowContextMenuReturn<TData> = {
-  /** Callback to pass to DataTable's `onRowContextMenu` prop. */
-  onRowContextMenu: (row: TData) => void;
-  /** Render function producing `<ContextMenuItem>` elements for the menu. */
-  items: (row: TData) => React.ReactNode;
+export type UseCrudRowMenuReturn<TData> = {
+  /**
+   * Render-prop that wraps children in a `<ContextMenu>` with
+   * `<ContextMenuTrigger>` and `<ContextMenuContent>`. Pass a function
+   * receiving `onRowContextMenu` to forward to `<DataTable>`.
+   *
+   * @example
+   * ```tsx
+   * {contextMenuWrapper((onRowContextMenu) => (
+   *   <DataTable columns={columns} data={data.items} onRowContextMenu={onRowContextMenu} />
+   * ))}
+   * {deleteConfirmDialog}
+   * ```
+   */
+  contextMenuWrapper: (children: (onRowContextMenu: (row: TData) => void) => React.ReactNode) => React.ReactElement;
   /** AlertDialog JSX for delete confirmation — render this in your component. */
   deleteConfirmDialog: React.ReactElement;
 };
@@ -54,25 +69,25 @@ export type UseRowContextMenuReturn<TData> = {
  *
  * @example
  * ```tsx
- * const { onRowContextMenu, items, deleteConfirmDialog } = useCrudRowMenu({
+ * const { contextMenuWrapper, deleteConfirmDialog } = useCrudRowMenu({
  *   subject: '부서',
  *   onEdit: (row) => { setEditDept(row); setDialogOpen(true); },
  *   onDelete: async (row) => { await fetchApi(`/admin/dept/${row.uid}`, { method: 'DELETE' }); await refreshData(); },
  * });
  *
  * // In JSX:
- * <RowContextMenu items={items}>
- *   {(onRowContextMenu) => <DataTable ... onRowContextMenu={onRowContextMenu} />}
- * </RowContextMenu>
+ * {contextMenuWrapper((onRowContextMenu) => (
+ *   <DataTable ... onRowContextMenu={onRowContextMenu} />
+ * ))}
  * {deleteConfirmDialog}
  * ```
  *
- * @param options - See {@link UseRowContextMenuOptions}.
- * @returns Hook state and render helpers — see {@link UseRowContextMenuReturn}.
+ * @param options - See {@link UseCrudRowMenuOptions}.
+ * @returns Hook state and render helpers — see {@link UseCrudRowMenuReturn}.
  */
 export const useCrudRowMenu = <TData,>(
-  options: UseRowContextMenuOptions<TData>,
-): UseRowContextMenuReturn<TData> => {
+  options: UseCrudRowMenuOptions<TData>,
+): UseCrudRowMenuReturn<TData> => {
   const {
     subject,
     onEdit,
@@ -80,6 +95,7 @@ export const useCrudRowMenu = <TData,>(
     editLabel = '편집',
     deleteLabel = '삭제',
     extraItems,
+    triggerClassName,
   } = options;
 
   const [contextMenuRow, setContextMenuRow] = React.useState<TData | null>(null);
@@ -106,22 +122,34 @@ export const useCrudRowMenu = <TData,>(
     }
   }, [contextMenuRow, onDelete]);
 
-  const items = React.useCallback(
-    (row: TData): React.ReactNode => (
-      <>
-        <ContextMenuItem onClick={() => onEdit(row)}>
-          <Pencil className="mr-2 h-4 w-4" />
-          {editLabel}
-        </ContextMenuItem>
-        {extraItems ? extraItems(row) : null}
-        <ContextMenuSeparator />
-        <ContextMenuItem variant="destructive" onClick={() => { setDeleteError(null); setDeleteAlertOpen(true); }}>
-          <Trash2 className="mr-2 h-4 w-4" />
-          {deleteLabel}
-        </ContextMenuItem>
-      </>
+  const contextMenuWrapper = React.useCallback(
+    (children: (onRowContextMenu: (row: TData) => void) => React.ReactNode): React.ReactElement => (
+      <ContextMenu>
+        <ContextMenuTrigger className={triggerClassName}>
+          {children(handleRowContextMenu)}
+        </ContextMenuTrigger>
+        <ContextMenuContent>
+          {contextMenuRow ? (
+            <>
+              <ContextMenuItem onClick={() => onEdit(contextMenuRow)}>
+                <Pencil className="mr-2 h-4 w-4" />
+                {editLabel}
+              </ContextMenuItem>
+              {extraItems ? extraItems(contextMenuRow) : null}
+              <ContextMenuSeparator />
+              <ContextMenuItem
+                variant="destructive"
+                onClick={() => { setDeleteError(null); setDeleteAlertOpen(true); }}
+              >
+                <Trash2 className="mr-2 h-4 w-4" />
+                {deleteLabel}
+              </ContextMenuItem>
+            </>
+          ) : null}
+        </ContextMenuContent>
+      </ContextMenu>
     ),
-    [onEdit, extraItems, editLabel, deleteLabel],
+    [handleRowContextMenu, contextMenuRow, onEdit, extraItems, editLabel, deleteLabel, triggerClassName],
   );
 
   const deleteConfirmDialog = (
@@ -162,8 +190,7 @@ export const useCrudRowMenu = <TData,>(
   );
 
   return {
-    onRowContextMenu: handleRowContextMenu,
-    items,
+    contextMenuWrapper,
     deleteConfirmDialog,
   };
 };

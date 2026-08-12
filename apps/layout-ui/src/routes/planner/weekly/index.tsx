@@ -20,7 +20,6 @@ import type {
 import { useWorkspace } from '@/contexts/workspace-context';
 import { fetchApi, ApiError, buildQueryString } from '@/lib/api';
 import { DataTable } from '@/components/data-table/data-table';
-import { RowContextMenu } from '@/components/data-table/row-context-menu';
 import { useCrudRowMenu } from '@/hooks/use-crud-row-menu';
 import { Button } from '@/components/ui/button';
 import { Plus, Copy } from 'lucide-react';
@@ -150,7 +149,7 @@ function WeeklyPage(): React.ReactElement {
     return body;
   }, []);
 
-  const { onRowContextMenu: handleRowContextMenu, items: contextMenuItems, deleteConfirmDialog } = useCrudRowMenu<WeekPlanResponse>({
+  const { contextMenuWrapper, deleteConfirmDialog } = useCrudRowMenu<WeekPlanResponse>({
     subject: '주간계획',
     onEdit: (item) => { setEditItem(item); setDialogOpen(true); },
     onDelete: async (item) => {
@@ -167,11 +166,8 @@ function WeeklyPage(): React.ReactElement {
           {error}
         </div>
       )}
-      <RowContextMenu<WeekPlanResponse>
-        items={contextMenuItems}
-      >
-        {(onRowContextMenu) => (
-          <DataTable
+      {contextMenuWrapper((onRowContextMenu) => (
+        <DataTable
             columns={columns}
             data={data.items}
             hidePagination
@@ -201,8 +197,7 @@ function WeeklyPage(): React.ReactElement {
               </div>
             )}
           />
-        )}
-      </RowContextMenu>
+      ))}
       {deleteConfirmDialog}
       <WeekPlanDialog
         open={dialogOpen}

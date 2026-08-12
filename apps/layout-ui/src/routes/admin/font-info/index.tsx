@@ -7,7 +7,6 @@ import { FontInfoDialog, type FontInfoFormData } from '@/components/font-info/fo
 import type { FontInfoResponse, FontInfoListResponse } from '@paper-gen/dto';
 import { fetchApi, ApiError, buildQueryString } from '@/lib/api';
 import { DataTable } from '@/components/data-table/data-table';
-import { RowContextMenu } from '@/components/data-table/row-context-menu';
 import { useCrudRowMenu } from '@/hooks/use-crud-row-menu';
 import { Input } from '@/components/ui/input';
 import { useDebouncedSearch } from '@/hooks/use-debounced-search';
@@ -114,7 +113,7 @@ function FontInfoPage(): React.ReactElement {
     });
   }, [search, limit, navigate]);
 
-  const { onRowContextMenu: handleRowContextMenu, items: contextMenuItems, deleteConfirmDialog } = useCrudRowMenu<FontInfoResponse>({
+  const { contextMenuWrapper, deleteConfirmDialog } = useCrudRowMenu<FontInfoResponse>({
     subject: '글꼴',
     onEdit: (fi) => { setEditFontInfo(fi); setDialogOpen(true); },
     onDelete: async (fi) => {
@@ -131,11 +130,8 @@ function FontInfoPage(): React.ReactElement {
           {error}
         </div>
       )}
-      <RowContextMenu<FontInfoResponse>
-        items={contextMenuItems}
-      >
-        {(onRowContextMenu) => (
-          <DataTable
+      {contextMenuWrapper((onRowContextMenu) => (
+        <DataTable
             columns={columns}
             data={data.items}
             serverSide
@@ -173,8 +169,7 @@ function FontInfoPage(): React.ReactElement {
               </div>
             )}
           />
-        )}
-      </RowContextMenu>
+      ))}
       {deleteConfirmDialog}
       <FontInfoDialog
         open={dialogOpen}

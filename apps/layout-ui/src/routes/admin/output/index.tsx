@@ -7,7 +7,6 @@ import { OutputInfoDialog, type OutputInfoFormData } from '@/components/output-i
 import type { OutputInfoResponse, OutputInfoListResponse } from '@paper-gen/dto';
 import { fetchApi, ApiError, buildQueryString } from '@/lib/api';
 import { DataTable } from '@/components/data-table/data-table';
-import { RowContextMenu } from '@/components/data-table/row-context-menu';
 import { useCrudRowMenu } from '@/hooks/use-crud-row-menu';
 import { Input } from '@/components/ui/input';
 import { useDebouncedSearch } from '@/hooks/use-debounced-search';
@@ -103,7 +102,7 @@ function OutputPage(): React.ReactElement {
     });
   }, [search, limit, navigate]);
 
-  const { onRowContextMenu: handleRowContextMenu, items: contextMenuItems, deleteConfirmDialog } = useCrudRowMenu<OutputInfoResponse>({
+  const { contextMenuWrapper, deleteConfirmDialog } = useCrudRowMenu<OutputInfoResponse>({
     subject: '전송',
     onEdit: (item) => { setEditItem(item); setDialogOpen(true); },
     onDelete: async (item) => {
@@ -120,11 +119,8 @@ function OutputPage(): React.ReactElement {
           {error}
         </div>
       )}
-      <RowContextMenu<OutputInfoResponse>
-        items={contextMenuItems}
-      >
-        {(onRowContextMenu) => (
-          <DataTable
+      {contextMenuWrapper((onRowContextMenu) => (
+        <DataTable
             columns={columns}
             data={data.items}
             serverSide
@@ -155,8 +151,7 @@ function OutputPage(): React.ReactElement {
               </div>
             )}
           />
-        )}
-      </RowContextMenu>
+      ))}
       {deleteConfirmDialog}
       <OutputInfoDialog
         open={dialogOpen}

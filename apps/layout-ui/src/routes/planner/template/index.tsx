@@ -11,7 +11,6 @@ import type {
 import { useWorkspace } from '@/contexts/workspace-context';
 import { fetchApi, ApiError, buildQueryString, fetchBlob } from '@/lib/api';
 import { DataTable } from '@/components/data-table/data-table';
-import { RowContextMenu } from '@/components/data-table/row-context-menu';
 import { useCrudRowMenu } from '@/hooks/use-crud-row-menu';
 import { LayoutEditor } from '@/components/editor/layout-editor';
 import type { DocumentData } from 'layout-element/react';
@@ -203,13 +202,14 @@ function TemplatePage(): React.ReactElement {
     })();
   }, [previewTemplate?.uid, previewDocumentData]);
 
-  const { onRowContextMenu: handleRowContextMenu, items: contextMenuItems, deleteConfirmDialog } = useCrudRowMenu<PageTemplateResponse>({
+  const { contextMenuWrapper, deleteConfirmDialog } = useCrudRowMenu<PageTemplateResponse>({
     subject: '템플릿',
     onEdit: startEdit,
     onDelete: async (pt) => {
       await fetchApi(`/planner/page-template/${pt.uid}`, { method: 'DELETE' });
       await refreshData();
     },
+    triggerClassName: 'flex flex-col gap-4 flex-1 min-w-0',
     extraItems: (pt) => (
       <ContextMenuItem onClick={() => { setCopySource(pt); setCopyDialogOpen(true); }}>
         <Copy className="mr-2 h-4 w-4" />
@@ -226,12 +226,8 @@ function TemplatePage(): React.ReactElement {
             {listError}
           </div>
         )}
-        <RowContextMenu<PageTemplateResponse>
-          triggerClassName="flex flex-col gap-4 flex-1 min-w-0"
-          items={contextMenuItems}
-        >
-          {(onRowContextMenu) => (
-            <DataTable
+        {contextMenuWrapper((onRowContextMenu) => (
+          <DataTable
               columns={columns}
               data={data.items}
               serverSide
@@ -280,8 +276,7 @@ function TemplatePage(): React.ReactElement {
                 </div>
               )}
             />
-          )}
-        </RowContextMenu>
+        ))}
         {deleteConfirmDialog}
 
         <PageTemplateCopyDialog

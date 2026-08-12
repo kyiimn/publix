@@ -7,7 +7,6 @@ import { AdRegionDialog, type AdRegionFormData } from '@/components/ad-region/ad
 import type { AdRegionResponse, AdRegionListResponse, MediaResponse, MediaListResponse } from '@paper-gen/dto';
 import { fetchApi, ApiError, buildQueryString } from '@/lib/api';
 import { DataTable } from '@/components/data-table/data-table';
-import { RowContextMenu } from '@/components/data-table/row-context-menu';
 import { useCrudRowMenu } from '@/hooks/use-crud-row-menu';
 import { Input } from '@/components/ui/input';
 import { useDebouncedSearch } from '@/hooks/use-debounced-search';
@@ -145,7 +144,7 @@ function AdRegionPage(): React.ReactElement {
     });
   }, [search, limit, isUse, navigate]);
 
-  const { onRowContextMenu: handleRowContextMenu, items: contextMenuItems, deleteConfirmDialog } = useCrudRowMenu<AdRegionResponse>({
+  const { contextMenuWrapper, deleteConfirmDialog } = useCrudRowMenu<AdRegionResponse>({
     subject: '광고지역',
     onEdit: (ar) => { setEditAdRegion(ar); setDialogOpen(true); },
     onDelete: async (ar) => {
@@ -162,11 +161,8 @@ function AdRegionPage(): React.ReactElement {
           {error}
         </div>
       )}
-      <RowContextMenu<AdRegionResponse>
-        items={contextMenuItems}
-      >
-        {(onRowContextMenu) => (
-          <DataTable
+      {contextMenuWrapper((onRowContextMenu) => (
+        <DataTable
             columns={columns}
             data={data.items}
             serverSide
@@ -219,8 +215,7 @@ function AdRegionPage(): React.ReactElement {
               </div>
             )}
           />
-        )}
-      </RowContextMenu>
+      ))}
       {deleteConfirmDialog}
       <AdRegionDialog
         open={dialogOpen}

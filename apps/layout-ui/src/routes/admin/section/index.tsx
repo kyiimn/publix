@@ -7,7 +7,6 @@ import { SectionDialog, type SectionFormData } from '@/components/section/sectio
 import type { SectionResponse, SectionListResponse, MediaResponse, MediaListResponse } from '@paper-gen/dto';
 import { fetchApi, ApiError, buildQueryString } from '@/lib/api';
 import { DataTable } from '@/components/data-table/data-table';
-import { RowContextMenu } from '@/components/data-table/row-context-menu';
 import { useCrudRowMenu } from '@/hooks/use-crud-row-menu';
 import { Input } from '@/components/ui/input';
 import { useDebouncedSearch } from '@/hooks/use-debounced-search';
@@ -145,7 +144,7 @@ function SectionPage(): React.ReactElement {
     });
   }, [search, limit, isUse, navigate]);
 
-  const { onRowContextMenu: handleRowContextMenu, items: contextMenuItems, deleteConfirmDialog } = useCrudRowMenu<SectionResponse>({
+  const { contextMenuWrapper, deleteConfirmDialog } = useCrudRowMenu<SectionResponse>({
     subject: '섹션',
     onEdit: (s) => { setEditSection(s); setDialogOpen(true); },
     onDelete: async (s) => {
@@ -162,11 +161,8 @@ function SectionPage(): React.ReactElement {
           {error}
         </div>
       )}
-      <RowContextMenu<SectionResponse>
-        items={contextMenuItems}
-      >
-        {(onRowContextMenu) => (
-          <DataTable
+      {contextMenuWrapper((onRowContextMenu) => (
+        <DataTable
             columns={columns}
             data={data.items}
             serverSide
@@ -219,8 +215,7 @@ function SectionPage(): React.ReactElement {
               </div>
             )}
           />
-        )}
-      </RowContextMenu>
+      ))}
       {deleteConfirmDialog}
       <SectionDialog
         open={dialogOpen}

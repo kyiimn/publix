@@ -7,7 +7,6 @@ import { RegionDialog, type RegionFormData } from '@/components/region/region-di
 import type { RegionResponse, RegionListResponse, MediaResponse, MediaListResponse } from '@paper-gen/dto';
 import { fetchApi, ApiError, buildQueryString } from '@/lib/api';
 import { DataTable } from '@/components/data-table/data-table';
-import { RowContextMenu } from '@/components/data-table/row-context-menu';
 import { useCrudRowMenu } from '@/hooks/use-crud-row-menu';
 import { Input } from '@/components/ui/input';
 import { useDebouncedSearch } from '@/hooks/use-debounced-search';
@@ -145,7 +144,7 @@ function RegionPage(): React.ReactElement {
     });
   }, [search, limit, isUse, navigate]);
 
-  const { onRowContextMenu: handleRowContextMenu, items: contextMenuItems, deleteConfirmDialog } = useCrudRowMenu<RegionResponse>({
+  const { contextMenuWrapper, deleteConfirmDialog } = useCrudRowMenu<RegionResponse>({
     subject: '지역',
     onEdit: (r) => { setEditRegion(r); setDialogOpen(true); },
     onDelete: async (r) => {
@@ -162,11 +161,8 @@ function RegionPage(): React.ReactElement {
           {error}
         </div>
       )}
-      <RowContextMenu<RegionResponse>
-        items={contextMenuItems}
-      >
-        {(onRowContextMenu) => (
-          <DataTable
+      {contextMenuWrapper((onRowContextMenu) => (
+        <DataTable
             columns={columns}
             data={data.items}
             serverSide
@@ -219,8 +215,7 @@ function RegionPage(): React.ReactElement {
               </div>
             )}
           />
-        )}
-      </RowContextMenu>
+      ))}
       {deleteConfirmDialog}
       <RegionDialog
         open={dialogOpen}

@@ -7,7 +7,6 @@ import { DeptDialog, type DeptFormData } from '@/components/dept/dept-dialog';
 import type { DeptResponse, DeptListResponse } from '@paper-gen/dto';
 import { fetchApi, ApiError, buildQueryString } from '@/lib/api';
 import { DataTable } from '@/components/data-table/data-table';
-import { RowContextMenu } from '@/components/data-table/row-context-menu';
 import { useCrudRowMenu } from '@/hooks/use-crud-row-menu';
 import { Input } from '@/components/ui/input';
 import { useDebouncedSearch } from '@/hooks/use-debounced-search';
@@ -114,7 +113,7 @@ function DeptPage(): React.ReactElement {
     });
   }, [search, limit, navigate]);
 
-  const { onRowContextMenu: handleRowContextMenu, items: contextMenuItems, deleteConfirmDialog } = useCrudRowMenu<DeptResponse>({
+  const { contextMenuWrapper, deleteConfirmDialog } = useCrudRowMenu<DeptResponse>({
     subject: '부서',
     onEdit: (dept) => { setEditDept(dept); setDialogOpen(true); },
     onDelete: async (dept) => {
@@ -131,11 +130,8 @@ function DeptPage(): React.ReactElement {
           {error}
         </div>
       )}
-      <RowContextMenu<DeptResponse>
-        items={contextMenuItems}
-      >
-        {(onRowContextMenu) => (
-          <DataTable
+      {contextMenuWrapper((onRowContextMenu) => (
+        <DataTable
             columns={columns}
             data={data.items}
             serverSide
@@ -173,8 +169,7 @@ function DeptPage(): React.ReactElement {
               </div>
             )}
           />
-        )}
-      </RowContextMenu>
+      ))}
       {deleteConfirmDialog}
       <DeptDialog
         open={dialogOpen}

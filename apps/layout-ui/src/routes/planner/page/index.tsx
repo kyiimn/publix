@@ -8,7 +8,6 @@ import type { PageResponse, PageListResponse, MediaListResponse } from '@paper-g
 import { useWorkspace } from '@/contexts/workspace-context';
 import { fetchApi, ApiError, buildQueryString } from '@/lib/api';
 import { DataTable } from '@/components/data-table/data-table';
-import { RowContextMenu } from '@/components/data-table/row-context-menu';
 import { useCrudRowMenu } from '@/hooks/use-crud-row-menu';
 import { Input } from '@/components/ui/input';
 import { useDebouncedSearch } from '@/hooks/use-debounced-search';
@@ -117,7 +116,7 @@ function PagePage(): React.ReactElement {
     });
   }, [search, limit, navigate]);
 
-  const { onRowContextMenu: handleRowContextMenu, items: contextMenuItems, deleteConfirmDialog } = useCrudRowMenu<PageResponse>({
+  const { contextMenuWrapper, deleteConfirmDialog } = useCrudRowMenu<PageResponse>({
     subject: '면정보',
     onEdit: (p) => { setEditPage(p); setDialogOpen(true); },
     onDelete: async (p) => {
@@ -134,11 +133,8 @@ function PagePage(): React.ReactElement {
           {error}
         </div>
       )}
-      <RowContextMenu<PageResponse>
-        items={contextMenuItems}
-      >
-        {(onRowContextMenu) => (
-          <DataTable
+      {contextMenuWrapper((onRowContextMenu) => (
+        <DataTable
             columns={columns}
             data={data.items}
             serverSide
@@ -176,8 +172,7 @@ function PagePage(): React.ReactElement {
               </div>
             )}
           />
-        )}
-      </RowContextMenu>
+      ))}
       {deleteConfirmDialog}
       <PageDialog
         open={dialogOpen}

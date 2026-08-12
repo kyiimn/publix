@@ -9,7 +9,6 @@ import { upsertMediaAiSchema } from '@paper-gen/dto';
 import type { AiModelsResponse, MediaAiResponse, MediaResponse, MediaListResponse } from '@paper-gen/dto';
 import { fetchApi, ApiError, buildQueryString, getErrorMessage } from '@/lib/api';
 import { DataTable } from '@/components/data-table/data-table';
-import { RowContextMenu } from '@/components/data-table/row-context-menu';
 import { useCrudRowMenu } from '@/hooks/use-crud-row-menu';
 import { Input } from '@/components/ui/input';
 import { useDebouncedSearch } from '@/hooks/use-debounced-search';
@@ -140,7 +139,7 @@ function MediaPage(): React.ReactElement {
     }
   }, [refreshData, refreshMedias]);
 
-  const { onRowContextMenu: handleRowContextMenu, items: contextMenuItems, deleteConfirmDialog } = useCrudRowMenu<MediaResponse>({
+  const { contextMenuWrapper, deleteConfirmDialog } = useCrudRowMenu<MediaResponse>({
     subject: '매체',
     onEdit: handleContextEdit,
     onDelete: handleContextDelete,
@@ -159,11 +158,8 @@ function MediaPage(): React.ReactElement {
           {error}
         </div>
       )}
-      <RowContextMenu<MediaResponse>
-        items={contextMenuItems}
-      >
-        {(onRowContextMenu) => (
-          <DataTable
+      {contextMenuWrapper((onRowContextMenu) => (
+        <DataTable
             columns={columns}
             data={data.items}
             serverSide
@@ -201,8 +197,7 @@ function MediaPage(): React.ReactElement {
               </div>
             )}
           />
-        )}
-      </RowContextMenu>
+      ))}
       {deleteConfirmDialog}
       <MediaDialog
         open={dialogOpen}

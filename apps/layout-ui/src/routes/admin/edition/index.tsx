@@ -7,7 +7,6 @@ import { EditionDialog, type EditionFormData } from '@/components/edition/editio
 import type { EditionResponse, EditionListResponse, MediaResponse, MediaListResponse } from '@paper-gen/dto';
 import { fetchApi, ApiError, buildQueryString } from '@/lib/api';
 import { DataTable } from '@/components/data-table/data-table';
-import { RowContextMenu } from '@/components/data-table/row-context-menu';
 import { useCrudRowMenu } from '@/hooks/use-crud-row-menu';
 import { Input } from '@/components/ui/input';
 import { useDebouncedSearch } from '@/hooks/use-debounced-search';
@@ -145,7 +144,7 @@ function EditionPage(): React.ReactElement {
     });
   }, [search, limit, isUse, navigate]);
 
-  const { onRowContextMenu: handleRowContextMenu, items: contextMenuItems, deleteConfirmDialog } = useCrudRowMenu<EditionResponse>({
+  const { contextMenuWrapper, deleteConfirmDialog } = useCrudRowMenu<EditionResponse>({
     subject: '판',
     onEdit: (e) => { setEditEdition(e); setDialogOpen(true); },
     onDelete: async (e) => {
@@ -162,11 +161,8 @@ function EditionPage(): React.ReactElement {
           {error}
         </div>
       )}
-      <RowContextMenu<EditionResponse>
-        items={contextMenuItems}
-      >
-        {(onRowContextMenu) => (
-          <DataTable
+      {contextMenuWrapper((onRowContextMenu) => (
+        <DataTable
             columns={columns}
             data={data.items}
             serverSide
@@ -219,8 +215,7 @@ function EditionPage(): React.ReactElement {
               </div>
             )}
           />
-        )}
-      </RowContextMenu>
+      ))}
       {deleteConfirmDialog}
       <EditionDialog
         open={dialogOpen}

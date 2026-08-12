@@ -9,7 +9,6 @@ import type { HolidayResponse, HolidayListResponse, MediaListResponse, HolidayBa
 import { useWorkspace } from '@/contexts/workspace-context';
 import { fetchApi, ApiError, buildQueryString } from '@/lib/api';
 import { DataTable } from '@/components/data-table/data-table';
-import { RowContextMenu } from '@/components/data-table/row-context-menu';
 import { useCrudRowMenu } from '@/hooks/use-crud-row-menu';
 import { Input } from '@/components/ui/input';
 import { useDebouncedSearch } from '@/hooks/use-debounced-search';
@@ -140,7 +139,7 @@ function HolidayPage(): React.ReactElement {
     return years;
   }, [currentYear]);
 
-  const { onRowContextMenu: handleRowContextMenu, items: contextMenuItems, deleteConfirmDialog } = useCrudRowMenu<HolidayResponse>({
+  const { contextMenuWrapper, deleteConfirmDialog } = useCrudRowMenu<HolidayResponse>({
     subject: '휴간일',
     onEdit: (h) => { setEditHoliday(h); setDialogOpen(true); },
     onDelete: async (h) => {
@@ -157,11 +156,8 @@ function HolidayPage(): React.ReactElement {
           {error}
         </div>
       )}
-      <RowContextMenu<HolidayResponse>
-        items={contextMenuItems}
-      >
-        {(onRowContextMenu) => (
-          <DataTable
+      {contextMenuWrapper((onRowContextMenu) => (
+        <DataTable
             columns={columns}
             data={data.items}
             serverSide
@@ -216,8 +212,7 @@ function HolidayPage(): React.ReactElement {
               </div>
             )}
           />
-        )}
-      </RowContextMenu>
+      ))}
       {deleteConfirmDialog}
       <HolidayDialog
         open={dialogOpen}

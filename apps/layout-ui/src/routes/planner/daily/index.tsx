@@ -19,7 +19,6 @@ import type {
 import { useWorkspace } from '@/contexts/workspace-context';
 import { fetchApi, ApiError, buildQueryString } from '@/lib/api';
 import { DataTable } from '@/components/data-table/data-table';
-import { RowContextMenu } from '@/components/data-table/row-context-menu';
 import { useCrudRowMenu } from '@/hooks/use-crud-row-menu';
 import { Button } from '@/components/ui/button';
 import { DatePicker } from '@/components/ui/date-picker';
@@ -157,7 +156,7 @@ function DailyPage(): React.ReactElement {
     return body;
   }, []);
 
-  const { onRowContextMenu: handleRowContextMenu, items: contextMenuItems, deleteConfirmDialog } = useCrudRowMenu<PagePlanResponse>({
+  const { contextMenuWrapper, deleteConfirmDialog } = useCrudRowMenu<PagePlanResponse>({
     subject: '일일계획',
     onEdit: (item) => { setEditItem(item); setDialogOpen(true); },
     onDelete: async (item) => {
@@ -174,11 +173,8 @@ function DailyPage(): React.ReactElement {
           {error}
         </div>
       )}
-      <RowContextMenu<PagePlanResponse>
-        items={contextMenuItems}
-      >
-        {(onRowContextMenu) => (
-          <DataTable
+      {contextMenuWrapper((onRowContextMenu) => (
+        <DataTable
             columns={columns}
             data={data.items}
             hidePagination
@@ -211,8 +207,7 @@ function DailyPage(): React.ReactElement {
               </div>
             )}
           />
-        )}
-      </RowContextMenu>
+      ))}
       {deleteConfirmDialog}
       <PagePlanDialog
         open={dialogOpen}
