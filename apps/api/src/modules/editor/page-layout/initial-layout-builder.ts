@@ -1,18 +1,17 @@
 import { prisma } from "@paper-gen/db";
 import { createLogger } from "@paper-gen/core";
 import { HttpError } from "@/lib/http-error";
-import { buildStoragePath, buildStorageDir } from "@paper-gen/storage";
+import { buildStorageDir } from "@paper-gen/storage";
 import { join } from "node:path";
 import { storage } from "@/lib/storage";
 import {
-  extractHeaderBoxes,
-  removeHeaderBoxes,
   applyTextReplacements,
   buildAdBox,
   extractAdBoxes,
   removeAdBoxes,
   lockAllChildren,
 } from "./layout-sync-helpers";
+import { loadHeaderDocument, loadTemplateDocument } from "./layout-doc-loader";
 
 const logger = createLogger("InitialLayoutBuilder");
 
@@ -23,13 +22,13 @@ export type LayoutBuilderMode = "page" | "ad";
  * PagePlan + EditionInfo로부터 초기 지면 데이터를 조립하는 빌더.
  *
  * 처리 순서:
- * 1. PageStructInfo.data로 기본 DocumentData 생성
- * 2. 면머리(PageHeader) 또는 템플릿(PageTemplate → PageHeader)에서 header 박스 추출
- * 3. 텍스트 플레이스홀더($PAGE$, $SEC$, ...) 치환
+ * 1. 면머리(PageHeader) 또는 템플릿(PageTemplate) 유틸리티로 DocumentData 로드
+ *    - 유틸리티 내부에서 PageStructInfo.data로 스켈레톤을 구성하고
+ *      storage 파일에서 role="header" (및 비헤더) 박스를 추출하여 주입
+ * 2. 텍스트 플레이스홀더($PAGE$, $SEC$, ...) 치환
  *    - `'page'` 모드: 헤더 박스에만 치환 적용 (기본)
  *    - `'ad'` 모드: 헤더 + 템플릿 박스 전체에 치환 적용
- * 4. 템플릿의 경우 header를 제거한 나머지 박스 결합
- * 5. AdInfo로 광고 박스 생성 및 배치
+ * 3. AdInfo로 광고 박스 생성 및 배치
  *
  * @param planUid - PagePlan uid
  * @param editionUid - EditionInfo uid
@@ -39,9 +38,6 @@ export type LayoutBuilderMode = "page" | "ad";
  * @throws HttpError 500 if storage 파일 읽기 실패
  */
 export class InitialLayoutBuilder {
-  /**
-   * @param companyUid - 회사 범위 (storage 경로 구성용)
-   */
   constructor(private readonly _companyUid: string) { }
 
   build = async (planUid: string, editionUid: string, mode: LayoutBuilderMode = "page"): Promise<Record<string, unknown>> => {
@@ -73,43 +69,21 @@ export class InitialLayoutBuilder {
       throw new HttpError(404, "EditionInfo not found", "NOT_FOUND");
     }
 
-    // 1. PageStructInfo.data로 기본 DocumentData 생성
-    const pageStruct = await prisma.pageStructInfo.findUnique({
-      where: { uid: plan.pageStructUid },
-      select: { data: true },
-    });
-    if (!pageStruct) {
-      throw new HttpError(404, "PageStructInfo not found", "NOT_FOUND");
+    // 1. 면머리 또는 템플릿 유틸리티로 DocumentData 로드 (스켈레톤 + 박스 주입)
+    let documentData: Record<string, unknown>;
+    if (plan.pageHeaderUid) {
+      documentData = await loadHeaderDocument(this._companyUid, plan.pageHeaderUid);
+    } else if (plan.pageTemplateUid) {
+      documentData = await loadTemplateDocument(this._companyUid, plan.pageTemplateUid);
+    } else {
+      throw new HttpError(
+        422,
+        "PagePlan에 PageHeader 또는 PageTemplate이 지정되어 있지 않습니다.",
+        "INITIAL_SOURCE_MISSING",
+      );
     }
 
-    const structData = pageStruct.data as {
-      width: number;
-      height: number;
-      paddingTop?: number;
-      paddingBottom?: number;
-      paddingLeft?: number;
-      paddingRight?: number;
-      columns: number[];
-      gap: number;
-      textStyle?: Record<string, unknown>;
-      paragraphStyle?: Record<string, unknown>;
-    };
-
-    const documentData: Record<string, unknown> = {
-      width: structData.width,
-      height: structData.height,
-      ...(structData.paddingTop !== undefined && { paddingTop: structData.paddingTop }),
-      ...(structData.paddingBottom !== undefined && { paddingBottom: structData.paddingBottom }),
-      ...(structData.paddingLeft !== undefined && { paddingLeft: structData.paddingLeft }),
-      ...(structData.paddingRight !== undefined && { paddingRight: structData.paddingRight }),
-      columns: structData.columns,
-      gap: structData.gap,
-      ...(structData.paragraphStyle && { paragraphStyle: structData.paragraphStyle }),
-      ...(structData.textStyle && { textStyle: structData.textStyle }),
-      children: [] as unknown[],
-    };
-
-    // 치환 맵
+    // 2. 텍스트 플레이스홀더 치환
     const pubDate = plan.publish.pubDate;
     const replacements: Record<string, string> = {
       "$PG$": String(plan.page),
@@ -122,53 +96,37 @@ export class InitialLayoutBuilder {
       "$PMM$": String(parseInt(pubDate.slice(4, 6))),
       "$PDD$": String(parseInt(pubDate.slice(6, 8))),
     };
-
-    // 2. 면머리 또는 템플릿에서 header 추출 + 결합
-    let headerBoxes: unknown[] = [];
-    let templateBoxes: unknown[] = [];
-
-    if (plan.pageHeaderUid) {
-      headerBoxes = await this._loadAndExtractHeaders(plan.pageHeaderUid);
-    } else if (plan.pageTemplateUid) {
-      const template = await prisma.pageTemplate.findUnique({
-        where: { uid: plan.pageTemplateUid },
-        select: { pageHeaderUid: true },
-      });
-      if (template?.pageHeaderUid) {
-        headerBoxes = await this._loadAndExtractHeaders(template.pageHeaderUid);
-      }
-      templateBoxes = await this._loadAndExtractNonHeaders(plan.pageTemplateUid);
-    } else {
-      throw new HttpError(
-        422,
-        "PagePlan에 PageHeader 또는 PageTemplate이 지정되어 있지 않습니다.",
-        "INITIAL_SOURCE_MISSING",
-      );
-    }
-
-    // 3. 텍스트 치환 ('page' 모드에서만, role="header" 박스에만 적용)
+    const children = (documentData["children"] as unknown[]) ?? [];
     if (mode === "page") {
-      applyTextReplacements(headerBoxes, replacements);
+      // 헤더 박스에만 치환
+      applyTextReplacements(children.filter((c) => (c as { role?: string }).role === "header"), replacements);
+    } else {
+      // 전체 children 치환
+      applyTextReplacements(children, replacements);
     }
 
-    documentData["children"] = [...(documentData["children"] as unknown[]), ...headerBoxes];
-
-    // 4. 템플릿의 경우 header 제거한 나머지 박스 결합
-    if (templateBoxes.length > 0) {
-      const allChildren = [...(documentData["children"] as unknown[]), ...templateBoxes];
-      documentData["children"] = allChildren;
-    }
-
-    // 5. 광고 박스 생성
+    // 3. 광고 박스 생성
     if (plan.adInfoUid) {
       const adInfo = await prisma.adInfo.findUnique({
         where: { uid: plan.adInfoUid },
         select: { width: true, height: true },
       });
       if (adInfo) {
-        const adBox = buildAdBox(adInfo.width, adInfo.height, plan.sectionPage, structData);
-        const allChildren = [...(documentData["children"] as unknown[]), adBox];
-        documentData["children"] = allChildren;
+        const pageStruct = await prisma.pageStructInfo.findUnique({
+          where: { uid: plan.pageStructUid },
+          select: { data: true },
+        });
+        if (pageStruct) {
+          const structData = pageStruct.data as {
+            width: number;
+            height: number;
+            paddingLeft?: number;
+            paddingRight?: number;
+            paddingBottom?: number;
+          };
+          const adBox = buildAdBox(adInfo.width, adInfo.height, plan.sectionPage, structData);
+          documentData["children"] = [...(documentData["children"] as unknown[]), adBox];
+        }
       }
     }
 
@@ -294,47 +252,5 @@ export class InitialLayoutBuilder {
     const adDoc = JSON.parse(adBuffer.toString("utf-8")) as Record<string, unknown>;
     logger.log("Preview built (ad only)", { pageLayoutAdUid });
     return adDoc;
-  };
-
-  /**
-   * PageHeader storage 파일에서 role="header"인 박스를 추출하여 반환.
-   *
-   * @param pageHeaderUid - PageHeader uid
-   * @returns header role 박스 배열
-   * @throws HttpError 500 if storage 파일 읽기 실패
-   */
-  private _loadAndExtractHeaders = async (pageHeaderUid: string): Promise<unknown[]> => {
-    const headerPath = buildStoragePath("header", this._companyUid, pageHeaderUid, "json");
-    let buffer: Buffer;
-    try {
-      buffer = await storage.read(headerPath);
-    } catch {
-      throw new HttpError(500, "PageHeader 파일을 읽을 수 없습니다.", "HEADER_FILE_MISSING");
-    }
-
-    const headerDoc = JSON.parse(buffer.toString("utf-8")) as { children?: unknown[] };
-    const children = headerDoc.children ?? [];
-    return extractHeaderBoxes(children);
-  };
-
-  /**
-   * PageTemplate storage 파일에서 role="header"인 박스를 제거한 나머지를 반환.
-   *
-   * @param pageTemplateUid - PageTemplate uid
-   * @returns header가 제거된 박스 배열
-   * @throws HttpError 500 if storage 파일 읽기 실패
-   */
-  private _loadAndExtractNonHeaders = async (pageTemplateUid: string): Promise<unknown[]> => {
-    const templatePath = buildStoragePath("template", this._companyUid, pageTemplateUid, "json");
-    let buffer: Buffer;
-    try {
-      buffer = await storage.read(templatePath);
-    } catch {
-      throw new HttpError(500, "PageTemplate 파일을 읽을 수 없습니다.", "TEMPLATE_FILE_MISSING");
-    }
-
-    const templateDoc = JSON.parse(buffer.toString("utf-8")) as { children?: unknown[] };
-    const children = templateDoc.children ?? [];
-    return removeHeaderBoxes(children);
   };
 }

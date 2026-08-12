@@ -3,7 +3,7 @@ import { prisma } from "@paper-gen/db";
 import { createLogger } from "@paper-gen/core";
 import { HttpError } from "@/lib/http-error";
 import { throwPrismaAsHttpError } from "@/lib/db-error";
-import { buildStorageDir, buildStoragePath } from "@paper-gen/storage";
+import { buildStorageDir } from "@paper-gen/storage";
 import { storage } from "@/lib/storage";
 import {
   extractHeaderBoxes,
@@ -12,6 +12,7 @@ import {
   applyTextReplacements,
   buildAdBox,
 } from "@/modules/editor/page-layout/layout-sync-helpers";
+import { loadHeaderDocument } from "@/modules/editor/page-layout/layout-doc-loader";
 import { InitialLayoutBuilder } from "@/modules/editor/page-layout/initial-layout-builder";
 import { createInitialPageLayout, createInitialPageLayoutsForPublish } from "@/modules/editor/page-layout/page-layout-creator";
 import type {
@@ -273,7 +274,12 @@ export class PagePlanService {
     let newHeaderBoxes: unknown[] | null = null;
     if (changes.headerChanged) {
       const sourceHeaderUid = await this._resolveHeaderSourceUid(changes.nextHeader, changes.nextTemplate);
-      newHeaderBoxes = sourceHeaderUid ? await this._loadHeaderBoxes(companyUid, sourceHeaderUid) : [];
+      if (sourceHeaderUid) {
+        const headerDoc = await loadHeaderDocument(companyUid, sourceHeaderUid);
+        newHeaderBoxes = extractHeaderBoxes((headerDoc.children as unknown[] | undefined) ?? []);
+      } else {
+        newHeaderBoxes = [];
+      }
     }
 
     // undefined=adInfoChanged 아님, null=제거만, 객체=새 박스 삽입
@@ -449,26 +455,6 @@ export class PagePlanService {
       return template?.pageHeaderUid ?? null;
     }
     return null;
-  };
-
-  /**
-   * PageHeader storage 파일에서 role="header" 박스를 추출해 반환한다.
-   *
-   * @param companyUid - 회사 범위
-   * @param pageHeaderUid - PageHeader uid
-   * @returns role="header" 박스 배열 (빈 배열일 수 있음)
-   * @throws HttpError 500 if storage 파일 읽기에 실패한 경우
-   */
-  private _loadHeaderBoxes = async (companyUid: string, pageHeaderUid: string): Promise<unknown[]> => {
-    const headerPath = buildStoragePath("header", companyUid, pageHeaderUid, "json");
-    let buffer: Buffer;
-    try {
-      buffer = await storage.read(headerPath);
-    } catch {
-      throw new HttpError(500, "PageHeader 파일을 읽을 수 없습니다.", "HEADER_FILE_MISSING");
-    }
-    const headerDoc = JSON.parse(buffer.toString("utf-8")) as { children?: unknown[] };
-    return extractHeaderBoxes(headerDoc.children ?? []);
   };
 
   /**

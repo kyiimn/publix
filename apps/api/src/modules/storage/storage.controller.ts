@@ -8,6 +8,7 @@ import type { StorageType } from "@paper-gen/storage";
 import { storage } from "@/lib/storage";
 import { FontInfoService } from "@/modules/admin/font-info/font-info.service";
 import { prisma } from "@paper-gen/db";
+import { loadHeaderDocument, loadTemplateDocument } from "@/modules/editor/page-layout/layout-doc-loader";
 
 type FileResolver = (
   companyUid: string,
@@ -21,8 +22,8 @@ export class StorageController {
   constructor(fontInfoService: FontInfoService) {
     this._resolvers = {
       font: (companyUid, uid) => fontInfoService.getFile(companyUid, uid),
-      template: (companyUid, uid) => this._getJsonFile("template", companyUid, uid),
-      header: (companyUid, uid) => this._getJsonFile("header", companyUid, uid),
+      template: (companyUid, uid) => this._getRebuiltDoc("template", companyUid, uid),
+      header: (companyUid, uid) => this._getRebuiltDoc("header", companyUid, uid),
       layout: (companyUid, uid) => this._getLayoutFile(companyUid, uid),
       "ad-layout": (companyUid, uid) => this._getAdLayoutFile(companyUid, uid),
       "print-control": (companyUid, uid) => this._getPrintControlFile(companyUid, uid),
@@ -34,13 +35,15 @@ export class StorageController {
     };
   }
 
-  private _getJsonFile = async (
-    type: StorageType,
+  private _getRebuiltDoc = async (
+    type: "header" | "template",
     companyUid: string,
     uid: string,
   ): Promise<{ buffer: Buffer; mimeType: string; fileName: string }> => {
-    const relativePath = buildStoragePath(type, companyUid, uid, "json");
-    const buffer = await storage.read(relativePath);
+    const doc = type === "header"
+      ? await loadHeaderDocument(companyUid, uid)
+      : await loadTemplateDocument(companyUid, uid);
+    const buffer = Buffer.from(JSON.stringify(doc), "utf-8");
     return { buffer, mimeType: "application/json", fileName: `${uid}.json` };
   };
 
@@ -276,7 +279,14 @@ export class StorageController {
 
       res.setHeader("Content-Type", mimeType);
       res.setHeader("Content-Disposition", `inline; filename="${fileName}"`);
-      res.setHeader("Cache-Control", "no-store");
+      // 특정 UID에 대한 폰트 데이터는 절대 변경되지 않으므로 불변 캐시 헤더를 설정한다.
+      // `private`은 인증 기반 콘텐츠이므로 공유 프록시 캐시를 방지하고 브라우저 전용으로 캐시한다.
+      // `max-age=31536000`(1년), `immutable`로 재검증 요청을 억제한다.
+      if (type === "font") {
+        res.setHeader("Cache-Control", "private, max-age=31536000, immutable");
+      } else {
+        res.setHeader("Cache-Control", "no-store");
+      }
       res.status(200).send(buffer);
     } catch (error) {
       if (error instanceof HttpError) {
