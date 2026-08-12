@@ -125,6 +125,11 @@ type EditorToolbarProps = {
   onShowPlaceholderBordersChange: (enabled: boolean) => void;
   /** 셀 블록(F5) 활성 여부. false면 표 편집 버튼 그룹 비활성화. */
   cellBlockActive: boolean;
+  /**
+   * 현재 선택된 요소가 표 하위인지 여부.
+   * `true`면 표 편집 버튼 그룹을 표시, `false`면 숨김.
+   */
+  tableContextActive: boolean;
   /** 위쪽에 행 삽입 콜백. */
   onInsertRowAbove: () => void;
   /** 아랫쪽에 행 삽입 콜백. */
@@ -238,6 +243,7 @@ export function EditorToolbar({
   showPlaceholderBorders,
   onShowPlaceholderBordersChange,
   cellBlockActive,
+  tableContextActive,
   onInsertRowAbove,
   onInsertRowBelow,
   onInsertColLeft,
@@ -540,7 +546,9 @@ export function EditorToolbar({
         <TooltipContent>안내선 표시 (켜짐: 보더 없는 요소에 점선 표시 / 꺼짐: 숨김)</TooltipContent>
       </Tooltip>
       <Separator orientation="vertical" />
-      <div className="flex items-center" role="group" aria-label="표 행/열 삽입/삭제">
+      {tableContextActive && (
+        <>
+          <div className="flex items-center" role="group" aria-label="표 행/열 삽입/삭제">
         <Tooltip>
           <TooltipTrigger
             render={(props) => (
@@ -736,6 +744,8 @@ export function EditorToolbar({
         </Tooltip>
       </div>
       <Separator orientation="vertical" />
+        </>
+      )}
       <Tooltip>
         <TooltipTrigger
           render={(props) => (

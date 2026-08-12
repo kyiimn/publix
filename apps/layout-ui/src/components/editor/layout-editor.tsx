@@ -664,6 +664,11 @@ export function LayoutEditor({
     pushSnapshot();
   }, [syncDocumentDataFromElement, pushSnapshot]);
 
+  const tableContextActive = React.useMemo((): boolean => {
+    if (selectedLayouts.length === 0) return false;
+    return selectedLayouts.some((el) => el.closest('x-layout-table') !== null);
+  }, [selectedLayouts]);
+
   const handleSidebarToggle = React.useCallback((): void => {
     setSidebarOpen((prev) => !prev);
   }, []);
@@ -726,6 +731,7 @@ export function LayoutEditor({
           showPlaceholderBorders={showPlaceholderBorders}
           onShowPlaceholderBordersChange={setShowPlaceholderBorders}
           cellBlockActive={cellBlockActive}
+          tableContextActive={tableContextActive}
           onInsertRowAbove={insertRowAbove}
           onInsertRowBelow={insertRowBelow}
           onInsertColLeft={insertColLeft}
