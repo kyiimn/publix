@@ -220,7 +220,7 @@ describe('AuthProvider', () => {
       expect(router.navigate).toHaveBeenCalledWith({ to: '/admin' });
     });
 
-    it('navigates to /monitor for users with no special role', async () => {
+    it('navigates to /print-control for users with no special role', async () => {
       const router = createMockRouter();
       setRouterForAuth(router as never);
 
@@ -238,7 +238,7 @@ describe('AuthProvider', () => {
         await result.current.login('user', 'pass');
       });
 
-      expect(router.navigate).toHaveBeenCalledWith({ to: '/monitor' });
+      expect(router.navigate).toHaveBeenCalledWith({ to: '/print-control' });
     });
   });
 
