@@ -11,26 +11,25 @@ const logger = createLogger("PageTemplateService");
 
 const PAGE_TEMPLATE_INCLUDE = {
   media: { select: { companyUid: true, name: true, company: { select: { name: true } } } },
-  pageHeader: { select: { name: true } },
-  pageStruct: { select: { name: true } },
+  pageHeader: { select: { name: true, pageStructUid: true, pageStruct: { select: { name: true } } } },
 } as const;
 
 const formatPageTemplate = (
   pageTemplate: {
     media: { companyUid: string; name: string; company: { name: string } };
-    pageHeader: { name: string };
-    pageStruct: { name: string };
+    pageHeader: { name: string; pageStructUid: string | null; pageStruct: { name: string } | null };
     [k: string]: unknown;
   },
 ) => {
-  const { media, pageHeader, pageStruct, ...rest } = pageTemplate;
+  const { media, pageHeader, ...rest } = pageTemplate;
   return {
     ...rest,
     companyUid: media.companyUid,
     companyName: media.company.name,
     mediaName: media.name,
     pageHeaderName: pageHeader.name,
-    pageStructName: pageStruct.name,
+    pageHeaderPageStructUid: pageHeader.pageStructUid,
+    pageHeaderPageStructName: pageHeader.pageStruct?.name ?? null,
   };
 };
 
@@ -42,7 +41,7 @@ export class PageTemplateService {
     const where = {
       media: { companyUid },
       ...(mediaUid !== undefined && { mediaUid }),
-      ...(pageStructUid !== undefined && { pageStructUid }),
+      ...(pageStructUid !== undefined && { pageHeader: { pageStructUid } }),
       ...(pageHeaderUid !== undefined && { pageHeaderUid }),
       ...(search !== undefined && { title: { contains: search, mode: "insensitive" as const } }),
     };
@@ -79,7 +78,6 @@ export class PageTemplateService {
       const entity = await prisma.pageTemplate.create({
         data: {
           mediaUid: dto.mediaUid,
-          pageStructUid: dto.pageStructUid,
           pageHeaderUid: dto.pageHeaderUid,
           title: dto.title,
           ...(dto.description !== undefined && { description: dto.description }),
@@ -102,7 +100,6 @@ export class PageTemplateService {
   update = async (companyUid: string, uid: string, dto: UpdatePageTemplateRequest, userUid: string) => {
     await this.getByUid(companyUid, uid);
     const data = {
-      ...(dto.pageStructUid !== undefined && { pageStructUid: dto.pageStructUid }),
       ...(dto.pageHeaderUid !== undefined && { pageHeaderUid: dto.pageHeaderUid }),
       ...(dto.title !== undefined && { title: dto.title }),
       ...(dto.description !== undefined && { description: dto.description }),
@@ -152,7 +149,6 @@ export class PageTemplateService {
       const entity = await prisma.pageTemplate.create({
         data: {
           mediaUid: source.mediaUid,
-          pageStructUid: source.pageStructUid,
           pageHeaderUid: source.pageHeaderUid,
           title,
           ...(description !== null ? { description } : {}),
