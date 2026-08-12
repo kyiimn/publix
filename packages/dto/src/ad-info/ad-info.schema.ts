@@ -8,8 +8,8 @@ export const createAdInfoSchema = z.object({
   mediaUid: z.string().uuid(),
   name: z.string().min(1).max(128),
   description: z.string().max(4096).optional(),
-  height: z.number().int().positive(),
-  width: z.number().int().positive(),
+  height: z.number().positive(),
+  width: z.number().positive(),
   isUse: z.boolean().default(true),
   sort: z.number().int().default(0),
 });
@@ -20,8 +20,8 @@ export const createAdInfoSchema = z.object({
 export const updateAdInfoSchema = z.object({
   name: z.string().min(1).max(128).optional(),
   description: z.string().max(4096).optional(),
-  height: z.number().int().positive().optional(),
-  width: z.number().int().positive().optional(),
+  height: z.number().positive().optional(),
+  width: z.number().positive().optional(),
   isUse: z.boolean().optional(),
   sort: z.number().int().optional(),
 });

@@ -34,15 +34,15 @@ export const paragraphStyleSchema = z.object({
  *
  * @example
  * // 유효한 데이터
- * { paddingTop: 10, paddingBottom: 10, paddingLeft: 10, paddingRight: 10, height: 545, width: 391, columns: [381], gap: 5, textStyle: { fontFamily: "명조", fontSize: 4 }, paragraphStyle: { lineGap: 1.5, textAlign: "justify" } }
+ * { paddingTop: 10.5, paddingBottom: 10, paddingLeft: 10, paddingRight: 10, height: 545.5, width: 391.2, columns: [381], gap: 5, textStyle: { fontFamily: "명조", fontSize: 4 }, paragraphStyle: { lineGap: 1.5, textAlign: "justify" } }
  */
 export const pageStructDataSchema = z.object({
-  paddingTop: z.number().int().min(0),
-  paddingBottom: z.number().int().min(0),
-  paddingLeft: z.number().int().min(0),
-  paddingRight: z.number().int().min(0),
-  height: z.number().int().positive(),
-  width: z.number().int().positive(),
+  paddingTop: z.number().min(0),
+  paddingBottom: z.number().min(0),
+  paddingLeft: z.number().min(0),
+  paddingRight: z.number().min(0),
+  height: z.number().positive(),
+  width: z.number().positive(),
   columns: z.array(z.number()).min(1).default([1]),
   gap: z.number().min(0).default(0),
   textStyle: textStyleSchema.optional().default({}),
