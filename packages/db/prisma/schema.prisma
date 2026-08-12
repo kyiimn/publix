@@ -298,7 +298,6 @@ model PageStructInfo {
   isUse    Boolean @default(true)
 
   media         MediaInfo      @relation(fields: [mediaUid], references: [uid], onDelete: Cascade)
-  pageTemplates PageTemplate[]
   pageHeaders   PageHeader[]
   weekPlans     WeekPlan[]
   pagePlans     PagePlan[]
@@ -572,7 +571,6 @@ model PageTemplate {
   uid            String   @id @default(uuid())
   version        Int      @default(1)
   mediaUid       String   @map("media_uid")
-  pageStructUid  String   @map("page_struct_uid")
   pageHeaderUid  String   @map("page_header_uid")
   title          String   @db.VarChar(128)
   description    String?  @db.VarChar(4096)
@@ -583,7 +581,6 @@ model PageTemplate {
 
   media       MediaInfo      @relation(fields: [mediaUid], references: [uid])
   pageHeader  PageHeader     @relation(fields: [pageHeaderUid], references: [uid])
-  pageStruct  PageStructInfo @relation(fields: [pageStructUid], references: [uid])
   createdUser UserInfo?      @relation("page_template_created_user", fields: [createdUserUid], references: [uid], onDelete: SetNull)
   updatedUser UserInfo?      @relation("page_template_updated_user", fields: [updatedUserUid], references: [uid], onDelete: SetNull)
   weekPlans   WeekPlan[]

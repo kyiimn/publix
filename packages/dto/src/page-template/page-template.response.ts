@@ -11,10 +11,10 @@ export type PageTemplateResponse = {
   companyUid: string;
   companyName: string;
   mediaName: string;
-  pageStructUid: string;
-  pageStructName: string;
   pageHeaderUid: string;
   pageHeaderName: string;
+  pageHeaderPageStructUid: string | null;
+  pageHeaderPageStructName: string | null;
   title: string;
   description: string | null;
   createdAt: Date;

@@ -9,7 +9,6 @@ import { z } from "zod";
  */
 export const createPageTemplateSchema = z.object({
   mediaUid: z.string().uuid(),
-  pageStructUid: z.string().uuid(),
   pageHeaderUid: z.string().uuid(),
   title: z.string().min(1).max(128),
   description: z.string().max(4096).optional(),
@@ -22,7 +21,6 @@ export const createPageTemplateSchema = z.object({
  * `documentData` replaces the stored layout JSON when provided.
  */
 export const updatePageTemplateSchema = z.object({
-  pageStructUid: z.string().uuid().optional(),
   pageHeaderUid: z.string().uuid().optional(),
   title: z.string().min(1).max(128).optional(),
   description: z.string().max(4096).optional().nullable(),
@@ -32,7 +30,7 @@ export const updatePageTemplateSchema = z.object({
 import { paginationSchema, sortOrderSchema, searchSchema } from "../shared/pagination.schema.js";
 
 export const pageTemplateListQuerySchema = paginationSchema.extend({
-  sortBy: z.enum(["title", "pageStructUid"]).default("title"),
+  sortBy: z.enum(["title"]).default("title"),
   sortOrder: sortOrderSchema.default("asc"),
   mediaUid: z.string().uuid().optional(),
   pageStructUid: z.string().uuid().optional(),
