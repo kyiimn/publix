@@ -561,7 +561,7 @@ function AdEditorPage(): React.ReactElement {
 
   // ── 사이드바 그룹 ─────────────────────────────────────────────────────
   const baseGroups: readonly NavGroup[] = [
-    { items: [{ label: '열기', icon: FolderOpen, onClick: handleOpenPage }] },
+    { items: [{ label: '열기', icon: FolderOpen, onClick: () => { void handleOpenPage(); } }] },
   ];
 
   const groups = React.useMemo<readonly NavGroup[]>(
@@ -570,7 +570,7 @@ function AdEditorPage(): React.ReactElement {
       return [
         {
           items: [
-            { label: '열기', icon: FolderOpen, onClick: handleOpenPage },
+            { label: '열기', icon: FolderOpen, onClick: () => { void handleOpenPage(); } },
             { label: '닫기', icon: X, onClick: handleSidebarClose },
           ],
         },

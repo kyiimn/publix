@@ -14,6 +14,9 @@ import path from 'node:path';
  * - `selfDefending` off — Vite/Rollup minifies AFTER this plugin (`enforce: "post"`), and selfDefending breaks on any post-transform.
  * - `debugProtection` off — freezes DevTools; bad UX for legitimate users.
  * - `deadCodeInjection` off — up to +200% bundle size.
+ * - `controlFlowFlattening` off — 30~80% performance hit + breaks function references (this._property, callbacks).
+ * - `stringArrayCallsTransform` off — lengthens lookup chain, risk of undefined propagation.
+ * - `stringArrayWrappersType: 'variable'` — faster than 'function', same obfuscation level for our use case.
  * - `stringArrayEncoding: ['base64']` — rc4 is 30-50% slower; base64 is the web sweet spot.
  * - `target: 'browser'` — default; use `'browser-no-eval'` only if CSP forbids eval.
  *
@@ -21,8 +24,8 @@ import path from 'node:path';
  */
 const productionObfuscatorOptions: ObfuscatorOptions = {
   compact: true,
-  controlFlowFlattening: true,
-  controlFlowFlatteningThreshold: 0.75,
+  controlFlowFlattening: false,
+  controlFlowFlatteningThreshold: 0,
   deadCodeInjection: false,
   debugProtection: false,
   debugProtectionInterval: 0,
@@ -33,8 +36,8 @@ const productionObfuscatorOptions: ObfuscatorOptions = {
   selfDefending: false,
   simplify: true,
   stringArray: true,
-  stringArrayCallsTransform: true,
-  stringArrayCallsTransformThreshold: 0.5,
+  stringArrayCallsTransform: false,
+  stringArrayCallsTransformThreshold: 0,
   stringArrayEncoding: ['base64'],
   stringArrayIndexShift: true,
   stringArrayRotate: true,
@@ -42,7 +45,7 @@ const productionObfuscatorOptions: ObfuscatorOptions = {
   stringArrayWrappersCount: 2,
   stringArrayWrappersChainedCalls: true,
   stringArrayWrappersParametersMaxCount: 4,
-  stringArrayWrappersType: 'function',
+  stringArrayWrappersType: 'variable',
   stringArrayThreshold: 0.5,
   transformObjectKeys: false,
   numbersToExpressions: true,
@@ -70,7 +73,9 @@ export default defineConfig(({ mode }) => {
       tailwindcss(),
       obfuscatorPlugin({
         apply: 'build',
-        exclude: [/node_modules/],
+        // layout-element는 자체 빌드에서 이미 난독화됨. workspace symlink가
+        // 실제 경로로 resolve되어 node_modules 패턴을 빠져나가므로 명시적 제외.
+        exclude: [/node_modules/, /packages\/layout-element\//],
         options: productionObfuscatorOptions,
       }),
     ],
