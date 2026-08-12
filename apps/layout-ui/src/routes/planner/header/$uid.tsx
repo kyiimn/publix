@@ -31,10 +31,6 @@ import {
   AlertDialogTitle,
 } from '@/components/ui/alert-dialog';
 import { LayoutEditor } from '@/components/editor/layout-editor';
-import {
-  DEFAULT_TEXT_STYLE_SETTING,
-  DEFAULT_PARAGRAPH_STYLE_SETTING,
-} from '@/components/editor/text-style';
 import { genUUID } from 'layout-element/react';
 import type { DocumentData } from 'layout-element/react';
 import { useSelectDefault } from '@/hooks/use-select-default';
@@ -264,8 +260,8 @@ function HeaderFormPage(): React.ReactElement {
         paddingRight: selectedPageStruct.data.paddingRight,
         columns: selectedPageStruct.data.columns,
         gap: selectedPageStruct.data.gap,
-        paragraphStyle: DEFAULT_PARAGRAPH_STYLE_SETTING,
-        textStyle: DEFAULT_TEXT_STYLE_SETTING,
+        paragraphStyle: selectedPageStruct.data.paragraphStyle,
+        textStyle: selectedPageStruct.data.textStyle,
         children: [{
           type: 'box',
           id: genUUID(),
