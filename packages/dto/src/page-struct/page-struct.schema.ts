@@ -14,6 +14,7 @@ export const textStyleSchema = z.object({
   letterSpacing: z.number().optional(),
   widthRatio: z.number().positive().optional(),
   spaceRatio: z.number().positive().optional(),
+  indent: z.number().min(0).optional(),
 });
 
 /**

@@ -202,6 +202,7 @@ const pageStructFormSchema = z.object({
     letterSpacing: z.number().optional(),
     widthRatio: z.number().positive().optional(),
     spaceRatio: z.number().positive().optional(),
+    indent: z.number().min(0).optional(),
   }).optional().default({}),
   paragraphStyle: z.object({
     lineGap: z.number().positive().optional(),
