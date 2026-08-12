@@ -283,8 +283,12 @@ function DailyPage(): React.ReactElement {
       <CreatePublishDialog
         open={createPublishOpen}
         onOpenChange={setCreatePublishOpen}
-        onCreated={async (pubDate) => {
-          handlePubDateChange(pubDate);
+        onCreated={async (createdPubDate) => {
+          if (createdPubDate === pubDate) {
+            await refreshData();
+          } else {
+            handlePubDateChange(createdPubDate);
+          }
         }}
         media={currentMedia}
       />
