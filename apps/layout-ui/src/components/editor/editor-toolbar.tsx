@@ -5,7 +5,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Separator } from '@/components/ui/separator';
 import { Kbd, KbdGroup } from '@/components/ui/kbd';
-import { Settings2, PanelRightIcon, PanelRightCloseIcon, Trash2, Undo2, Redo2, Magnet, PenTool, SquareDashed, TableCellsMerge, TableCellsSplit, AlignHorizontalDistributeCenter, AlignVerticalDistributeCenter } from 'lucide-react';
+import { Settings2, PanelRightIcon, PanelRightCloseIcon, Trash2, Undo2, Redo2, Magnet, PenTool, SquareDashed, TableCellsMerge, TableCellsSplit, AlignHorizontalDistributeCenter, AlignVerticalDistributeCenter, FlipHorizontal } from 'lucide-react';
 import type { BoxPosition } from 'layout-element/react';
 import { TextStylePopover } from '@/components/editor/text-style-popover';
 import { ColumnSettingPopover } from '@/components/editor/column-setting-popover';
@@ -151,6 +151,14 @@ type EditorToolbarProps = {
   onEqualizeColWidth: () => void;
   /** 행 높이 균등분할 콜백. */
   onEqualizeRowHeight: () => void;
+  /**
+   * 배치 반전(좌우) 실행 콜백.
+   *
+   * 클릭 시 확인 다이얼로그를 연다. 확인 시:
+   * - 선택된 요소가 있으면 해당 요소(`targetId`)에 대해서만 반전
+   * - 선택된 요소가 없으면 루트 전체 반전
+   */
+  onFlipLayoutClick: () => void;
 };
 
 /**
@@ -243,6 +251,7 @@ export function EditorToolbar({
   canEqualize,
   onEqualizeColWidth,
   onEqualizeRowHeight,
+  onFlipLayoutClick,
 }: EditorToolbarProps): React.ReactElement {
   return (
     <div className="flex items-center gap-2 border-b bg-card px-3 py-1.5">
@@ -449,6 +458,25 @@ export function EditorToolbar({
           </TooltipContent>
         </Tooltip>
       </div>
+      <Separator orientation="vertical" />
+      <Tooltip>
+        <TooltipTrigger
+          render={(props) => (
+            <Button
+              {...props}
+              type="button"
+              variant="ghost"
+              size="icon"
+              onClick={onFlipLayoutClick}
+              className="size-7"
+              aria-label="좌우 반전"
+            >
+              <FlipHorizontal className="size-4" />
+            </Button>
+          )}
+        />
+        <TooltipContent>좌우 반전 (선택된 요소가 없으면 전체 반전)</TooltipContent>
+      </Tooltip>
       <Separator orientation="vertical" />
       <Tooltip>
         <Tabs

@@ -150,6 +150,9 @@ export function LayoutEditor({
   const [tableCols, setTableCols] = React.useState(3);
   const [tableFillCells, setTableFillCells] = React.useState(true);
 
+  const [flipLayoutConfirmOpen, setFlipLayoutConfirmOpen] = React.useState(false);
+  const flipTargetIdRef = React.useRef<string | undefined>(undefined);
+
   const [activePopover, setActivePopover] = React.useState<ActivePopover>(null);
 
   const [aiEnabled, setAiEnabled] = React.useState(false);
@@ -641,6 +644,26 @@ export function LayoutEditor({
     [onDocumentDataChange],
   );
 
+  const handleFlipLayoutClick = React.useCallback((): void => {
+    const current = selectedLayoutsRef.current;
+    flipTargetIdRef.current = current.length === 1 ? (current[0]?.id || undefined) : undefined;
+    setFlipLayoutConfirmOpen(true);
+  }, []);
+
+  const handleFlipLayoutConfirm = React.useCallback((): void => {
+    const element = layoutDocRef.current;
+    if (!element) {
+      setFlipLayoutConfirmOpen(false);
+      return;
+    }
+    const targetId = flipTargetIdRef.current;
+    element.flipLayout({ axis: 'horizontal', ...(targetId !== undefined && { targetId }) });
+    flipTargetIdRef.current = undefined;
+    setFlipLayoutConfirmOpen(false);
+    syncDocumentDataFromElement();
+    pushSnapshot();
+  }, [syncDocumentDataFromElement, pushSnapshot]);
+
   const handleSidebarToggle = React.useCallback((): void => {
     setSidebarOpen((prev) => !prev);
   }, []);
@@ -716,6 +739,7 @@ export function LayoutEditor({
           canEqualize={canEqualize}
           onEqualizeColWidth={equalizeColWidth}
           onEqualizeRowHeight={equalizeRowHeight}
+          onFlipLayoutClick={handleFlipLayoutClick}
         />
       )}
 
@@ -816,6 +840,27 @@ export function LayoutEditor({
               <AlertDialogCancel>취소</AlertDialogCancel>
               <AlertDialogAction variant="destructive" onClick={handleDeleteSelectedLayouts}>
                 삭제
+              </AlertDialogAction>
+            </AlertDialogFooter>
+          </AlertDialogContent>
+        </AlertDialog>
+      )}
+
+      {!isViewer && (
+        <AlertDialog open={flipLayoutConfirmOpen} onOpenChange={setFlipLayoutConfirmOpen}>
+          <AlertDialogContent>
+            <AlertDialogHeader>
+              <AlertDialogTitle>좌우 반전</AlertDialogTitle>
+            </AlertDialogHeader>
+            <AlertDialogDescription>
+              {selectedLayouts.length === 1 && selectedLayouts[0]?.id
+                ? '선택된 요소를 좌우 반전하시겠습니까?'
+                : '문서 전체를 좌우 반전하시겠습니까?'}
+            </AlertDialogDescription>
+            <AlertDialogFooter>
+              <AlertDialogCancel>취소</AlertDialogCancel>
+              <AlertDialogAction onClick={handleFlipLayoutConfirm}>
+                반전
               </AlertDialogAction>
             </AlertDialogFooter>
           </AlertDialogContent>
