@@ -38,8 +38,8 @@ const adInfoFormSchema = z.object({
   mediaUid: z.string().uuid('매체를 선택하세요'),
   name: z.string().min(1, '광고규격명을 입력하세요').max(128, '광고규격명은 128자 이하여야 합니다'),
   description: z.string().max(4096, '설명은 4096자 이하여야 합니다').optional().default(''),
-  height: z.number().int().positive('1 이상의 정수를 입력하세요'),
-  width: z.number().int().positive('1 이상의 정수를 입력하세요'),
+  height: z.number().positive('1 이상의 값을 입력하세요'),
+  width: z.number().positive('1 이상의 값을 입력하세요'),
   sort: z.number().int().min(0, '0 이상의 정수를 입력하세요'),
   isUse: z.boolean(),
 });
@@ -275,7 +275,7 @@ export function AdInfoDialog({
                       value={form.height}
                       onChange={(e) => setForm((prev) => ({ ...prev, height: Number(e.target.value) }))}
                       unit="mm"
-                      step={1}
+                      step={0.1}
                       min={1}
                     />
                     {fieldErrors.height && (
@@ -289,7 +289,7 @@ export function AdInfoDialog({
                       value={form.width}
                       onChange={(e) => setForm((prev) => ({ ...prev, width: Number(e.target.value) }))}
                       unit="mm"
-                      step={1}
+                      step={0.1}
                       min={1}
                     />
                     {fieldErrors.width && (

@@ -183,12 +183,12 @@ function computeEditableWidth(
 const pageStructFormSchema = z.object({
   mediaUid: z.string().uuid('매체를 선택하세요'),
   name: z.string().min(1, '지면구조명을 입력하세요').max(128, '지면구조명은 128자 이하여야 합니다'),
-  paddingTop: z.number().int().min(0, '0 이상의 정수를 입력하세요'),
-  paddingBottom: z.number().int().min(0, '0 이상의 정수를 입력하세요'),
-  paddingLeft: z.number().int().min(0, '0 이상의 정수를 입력하세요'),
-  paddingRight: z.number().int().min(0, '0 이상의 정수를 입력하세요'),
-  height: z.number().int().positive('1 이상의 정수를 입력하세요'),
-  width: z.number().int().positive('1 이상의 정수를 입력하세요'),
+  paddingTop: z.number().min(0, '0 이상의 값을 입력하세요'),
+  paddingBottom: z.number().min(0, '0 이상의 값을 입력하세요'),
+  paddingLeft: z.number().min(0, '0 이상의 값을 입력하세요'),
+  paddingRight: z.number().min(0, '0 이상의 값을 입력하세요'),
+  height: z.number().positive('1 이상의 값을 입력하세요'),
+  width: z.number().positive('1 이상의 값을 입력하세요'),
   sort: z.number().int().min(0, '0 이상의 정수를 입력하세요'),
   isUse: z.boolean(),
   columns: z.array(z.number()).min(1, '최소 1개의 단이 필요합니다'),
@@ -730,6 +730,7 @@ export function PageStructDialog({
                           });
                         }}
                         unit="mm"
+                        step={0.1}
                         min={1}
                       />
                       {fieldErrors.width && (
@@ -749,6 +750,7 @@ export function PageStructDialog({
                           });
                         }}
                         unit="mm"
+                        step={0.1}
                         min={1}
                       />
                       {fieldErrors.height && (
