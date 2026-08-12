@@ -81,6 +81,7 @@ const TextStyleBriefing = ({ textStyle }: { textStyle: CombinedStyle }): React.R
       <BriefingRow label="장평" value={formatPercent(textStyle.widthRatio)} />
       <BriefingRow label="자간" value={formatPercent(textStyle.letterSpacing)} />
       <BriefingRow label="공백비율" value={formatPercent(textStyle.spaceRatio)} />
+      <BriefingRow label="들여쓰기" value={formatPercent(textStyle.indent)} />
       <BriefingRow label="색상" value={textStyle.color ?? '-'} />
       <div className="border-t my-1" />
       <BriefingRow label="행간" value={formatPercent(textStyle.lineGap)} />

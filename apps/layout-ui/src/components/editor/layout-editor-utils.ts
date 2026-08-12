@@ -363,6 +363,7 @@ export const recomputeSelectionTextStyle = (paragraphs: LayoutParagraphElement[]
     if (selectionTextStyle.letterSpacing !== layoutTextStyle.letterSpacing) delete selectionTextStyle.letterSpacing;
     if (selectionTextStyle.widthRatio !== layoutTextStyle.widthRatio) delete selectionTextStyle.widthRatio;
     if (selectionTextStyle.spaceRatio !== layoutTextStyle.spaceRatio) delete selectionTextStyle.spaceRatio;
+    if (selectionTextStyle.indent !== layoutTextStyle.indent) delete selectionTextStyle.indent;
   }
   return selectionTextStyle;
 };
