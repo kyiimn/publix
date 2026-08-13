@@ -2,6 +2,7 @@ import { prisma } from "@paper-gen/db";
 import { createLogger } from "@paper-gen/core";
 import { HttpError } from "@/lib/http-error";
 import { throwPrismaAsHttpError } from "@/lib/db-error";
+import { assertMediaOwnership } from "@/lib/scope-assertions";
 import { buildStoragePath } from "@paper-gen/storage";
 import { storage } from "@/lib/storage";
 import { DEFAULT_LIMIT } from "@paper-gen/dto";
@@ -155,6 +156,7 @@ export class PagePatternService {
     userUid: string,
     dto: CreatePagePatternRequest,
   ): Promise<PagePatternResponse> => {
+    await assertMediaOwnership(companyUid, dto.mediaUid);
     try {
       const entity = await prisma.pagePattern.create({
         data: {

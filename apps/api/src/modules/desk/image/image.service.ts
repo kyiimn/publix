@@ -2,6 +2,7 @@ import { prisma } from "@paper-gen/db";
 import { createLogger } from "@paper-gen/core";
 import { HttpError } from "@/lib/http-error";
 import { throwPrismaAsHttpError } from "@/lib/db-error";
+import { assertMediaOwnership } from "@/lib/scope-assertions";
 import { DEFAULT_LIMIT } from "@paper-gen/dto";
 import type { CreateImageRequest, UpdateImageRequest, ImageListQuery } from "@paper-gen/dto";
 import { buildStorageDir } from "@paper-gen/storage";
@@ -125,6 +126,7 @@ export class ImageService {
     file?: { buffer: Buffer; originalName: string },
     userUid?: string,
   ) => {
+    await assertMediaOwnership(companyUid, dto.mediaUid);
     let metadata: ImageMetadata | null = null;
 
     if (file) {

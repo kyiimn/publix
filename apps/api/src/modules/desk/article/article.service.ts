@@ -2,6 +2,7 @@ import { prisma } from "@paper-gen/db";
 import { createLogger } from "@paper-gen/core";
 import { HttpError } from "@/lib/http-error";
 import { throwPrismaAsHttpError } from "@/lib/db-error";
+import { assertMediaOwnership, assertDeptOwnership } from "@/lib/scope-assertions";
 import { DEFAULT_LIMIT } from "@paper-gen/dto";
 import type { CreateArticleRequest, UpdateArticleRequest, ArticleListQuery } from "@paper-gen/dto";
 
@@ -124,6 +125,8 @@ export class ArticleService {
   };
 
   create = async (companyUid: string, dto: CreateArticleRequest, userUid?: string) => {
+    await assertMediaOwnership(companyUid, dto.mediaUid);
+    await assertDeptOwnership(companyUid, dto.deptUid);
     try {
       const article = await prisma.article.create({
         data: {

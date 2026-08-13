@@ -2,6 +2,7 @@ import { prisma } from "@paper-gen/db";
 import { createLogger } from "@paper-gen/core";
 import { HttpError } from "@/lib/http-error";
 import { throwPrismaAsHttpError } from "@/lib/db-error";
+import { assertMediaOwnership } from "@/lib/scope-assertions";
 import { DEFAULT_LIMIT } from "@paper-gen/dto";
 import type { CreateAdRequest, UpdateAdRequest, AdListQuery } from "@paper-gen/dto";
 import { buildStorageDir } from "@paper-gen/storage";
@@ -124,6 +125,7 @@ export class AdService {
     file?: { buffer: Buffer; originalName: string },
     userUid?: string,
   ) => {
+    await assertMediaOwnership(companyUid, dto.mediaUid);
     let metadata: ImageMetadata | null = null;
 
     if (file) {
