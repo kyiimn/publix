@@ -1,21 +1,21 @@
 import * as React from 'react';
 import type { ColumnDef, OnChangeFn, SortingState } from '@tanstack/react-table';
-import { FileIcon } from 'lucide-react';
+import { FileIcon, Plus } from 'lucide-react';
 import { createLogger } from '@paper-gen/core';
 import type {
+  AdListResponse,
+  AdRegionListResponse,
+  AdRegionResponse,
+  AdResponse,
   EditionListResponse,
   EditionResponse,
-  ImageListResponse,
-  ImageResponse,
-  RegionListResponse,
-  RegionResponse,
   SectionListResponse,
   SectionResponse,
 } from '@paper-gen/dto';
 import { DataTable } from '@/components/data-table/data-table';
 import { DataTableColumnHeader } from '@/components/data-table/data-table-column-header';
-import { ImageUploadDialog } from '@/components/image/image-upload-dialog';
-import type { ImageFormData } from '@/components/image/types';
+import { AdUploadDialog } from '@/components/ad/ad-upload-dialog';
+import type { AdFormData } from '@/components/ad/types';
 import {
   AlertDialog,
   AlertDialogAction,
@@ -41,6 +41,7 @@ import { fetchApi, fetchBlob, arrayBufferToBase64, ApiError, buildQueryString, g
 import { getMimeType } from '@/components/media';
 import { pxToMm } from '@/lib/utils';
 import { cn } from '@/lib/utils';
+import { Button } from '@/components/ui/button';
 import {
   ContextMenu,
   ContextMenuContent,
@@ -48,12 +49,12 @@ import {
   renderContextMenuItems,
   type ContextMenuItemDescriptor,
 } from '@/components/editor/context-menu';
-import { addImageToPlaceGun } from '@/components/editor/place-gun-helpers';
+import { addAdToPlaceGun } from '@/components/editor/place-gun-helpers';
 import { useEditManagerContext } from '@/contexts/edit-manager-context';
 
-const logger = createLogger('EditorImagePane');
+const logger = createLogger('EditorAdPane');
 
-const imagePaneColumns: ColumnDef<ImageResponse>[] = [
+const adPaneColumns: ColumnDef<AdResponse>[] = [
   {
     accessorKey: 'title',
     header: ({ column }) => <DataTableColumnHeader column={column} title="제목" />,
@@ -71,12 +72,6 @@ const imagePaneColumns: ColumnDef<ImageResponse>[] = [
     meta: { className: 'w-14' },
   },
   {
-    accessorKey: 'imageType',
-    enableSorting: false,
-    header: ({ column }) => <DataTableColumnHeader column={column} title="구분" />,
-    meta: { className: 'w-16' },
-  },
-  {
     accessorKey: 'colorType',
     enableSorting: false,
     header: ({ column }) => <DataTableColumnHeader column={column} title="색상" />,
@@ -90,16 +85,21 @@ const isSortableField = (value: string): boolean => SORTABLE_FIELDS.includes(val
 
 const LIST_LIMIT = 100;
 
-export type ImagePaneFilters = {
+const today = (): string => {
+  const d = new Date();
+  const pad = (n: number) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}${pad(d.getMonth() + 1)}${pad(d.getDate())}`;
+};
+
+export type AdPaneFilters = {
   pubDate: string;
   pageNumber: number | '';
   editionUid: string;
-  regionUid: string;
-  imageType: 'IMAGE' | 'CUT' | 'GRAPHIC';
+  adRegionUid: string;
   isFixed: 'unfixed' | 'fixed';
 };
 
-const EMPTY_IMAGE_FORM: ImageFormData = {
+const EMPTY_AD_FORM: AdFormData = {
   pubDate: '',
   editionUid: '',
   sectionUid: '',
@@ -108,47 +108,47 @@ const EMPTY_IMAGE_FORM: ImageFormData = {
   baseCode: 1,
   title: '',
   description: '',
-  imageType: 'IMAGE',
   isFixed: false,
 };
 
-type ImagePaneProps = {
+type AdPaneProps = {
   mediaUid: string | undefined;
-  filters: ImagePaneFilters;
-  onFiltersChange: (filters: ImagePaneFilters) => void;
+  filters: AdPaneFilters;
+  onFiltersChange: (filters: AdPaneFilters) => void;
   listRatio: number;
   onListRatioChange: (ratio: number) => void;
-  onImageDoubleClick?: (image: ImageResponse) => void;
+  onAdDoubleClick?: (ad: AdResponse) => void;
 };
 
 const updateFilters = (
-  prev: ImagePaneFilters,
-  patch: Partial<ImagePaneFilters>,
-): ImagePaneFilters => ({ ...prev, ...patch });
+  prev: AdPaneFilters,
+  patch: Partial<AdPaneFilters>,
+): AdPaneFilters => ({ ...prev, ...patch });
 
-export function ImagePane({
+export function AdPane({
   mediaUid,
   filters,
   onFiltersChange,
   listRatio,
   onListRatioChange,
-  onImageDoubleClick,
-}: ImagePaneProps): React.ReactElement {
+  onAdDoubleClick,
+}: AdPaneProps): React.ReactElement {
   const editManager = useEditManagerContext();
-  const { pubDate, pageNumber, editionUid, regionUid, imageType, isFixed } = filters;
+  const { pubDate, pageNumber, editionUid, adRegionUid, isFixed } = filters;
   const isFixedMode = isFixed === 'fixed';
 
   const [sorting, setSorting] = React.useState<SortingState>([{ id: 'page', desc: false }]);
-  const [data, setData] = React.useState<ImageListResponse>({ items: [], total: 0 });
+  const [data, setData] = React.useState<AdListResponse>({ items: [], total: 0 });
   const [listError, setListError] = React.useState<string | null>(null);
   const [editions, setEditions] = React.useState<EditionResponse[]>([]);
   const [sections, setSections] = React.useState<SectionResponse[]>([]);
-  const [regions, setRegions] = React.useState<RegionResponse[]>([]);
-  const [selectedImage, setSelectedImage] = React.useState<ImageResponse | null>(null);
+  const [adRegions, setAdRegions] = React.useState<AdRegionResponse[]>([]);
+  const [selectedAd, setSelectedAd] = React.useState<AdResponse | null>(null);
 
   const [editorOpen, setEditorOpen] = React.useState(false);
-  const [editorImage, setEditorImage] = React.useState<ImageResponse | null>(null);
-  const [form, setForm] = React.useState<ImageFormData>(EMPTY_IMAGE_FORM);
+  const [editorAd, setEditorAd] = React.useState<AdResponse | null>(null);
+  const [mode, setMode] = React.useState<'create' | 'edit'>('create');
+  const [form, setForm] = React.useState<AdFormData>(EMPTY_AD_FORM);
   const [fieldErrors, setFieldErrors] = React.useState<Record<string, string[]>>({});
   const [formError, setFormError] = React.useState<string | null>(null);
   const [submitting, setSubmitting] = React.useState(false);
@@ -167,33 +167,32 @@ export function ImagePane({
       const qs = buildQueryString({
         mediaUid,
         isFixed: isFixedMode,
-        imageType,
         ...(isFixedMode
           ? {}
           : {
             pubDate: pubDate || undefined,
             pageNumber: pageNumber || undefined,
             editionUid: editionUid || undefined,
-            regionUid: regionUid || undefined,
+            adRegionUid: adRegionUid || undefined,
           }),
         page: 1,
         limit: LIST_LIMIT,
         sortBy,
         sortOrder,
       });
-      const result = await fetchApi<ImageListResponse>(`/desk/image${qs}`);
+      const result = await fetchApi<AdListResponse>(`/desk/ad${qs}`);
       if (result) {
         setData(result);
       }
     } catch (err) {
       const message =
         err instanceof ApiError
-          ? `이미지 목록을 불러올 수 없습니다. (${getErrorMessage(err)})`
-          : '이미지 목록을 불러올 수 없습니다.';
+          ? `광고 목록을 불러올 수 없습니다. (${getErrorMessage(err)})`
+          : '광고 목록을 불러올 수 없습니다.';
       setListError(message);
-      logger.error('Failed to load images', { err });
+      logger.error('Failed to load ads', { err });
     }
-  }, [mediaUid, isFixedMode, pubDate, pageNumber, editionUid, regionUid, imageType, sorting]);
+  }, [mediaUid, isFixedMode, pubDate, pageNumber, editionUid, adRegionUid, sorting]);
 
   React.useEffect(() => {
     void refreshData();
@@ -203,18 +202,18 @@ export function ImagePane({
     if (!mediaUid) {
       setEditions([]);
       setSections([]);
-      setRegions([]);
+      setAdRegions([]);
       return;
     }
     try {
-      const [editionResult, sectionResult, regionResult] = await Promise.all([
+      const [editionResult, sectionResult, adRegionResult] = await Promise.all([
         fetchApi<EditionListResponse>(`/code/edition${buildQueryString({ mediaUid })}`),
         fetchApi<SectionListResponse>(`/code/section${buildQueryString({ mediaUid })}`),
-        fetchApi<RegionListResponse>(`/code/region${buildQueryString({ mediaUid })}`),
+        fetchApi<AdRegionListResponse>(`/code/ad-region${buildQueryString({ mediaUid })}`),
       ]);
       setEditions((editionResult?.items ?? []).filter((item) => item.isUse !== false));
       setSections((sectionResult?.items ?? []).filter((item) => item.isUse !== false));
-      setRegions((regionResult?.items ?? []).filter((item) => item.isUse !== false));
+      setAdRegions((adRegionResult?.items ?? []).filter((item) => item.isUse !== false));
     } catch (err) {
       logger.error('Failed to load select options', { err });
     }
@@ -224,30 +223,46 @@ export function ImagePane({
     void loadOptions();
   }, [loadOptions]);
 
-  const handleRowClick = React.useCallback((image: ImageResponse): void => {
-    setSelectedImage(image);
+  const handleRowClick = React.useCallback((ad: AdResponse): void => {
+    setSelectedAd(ad);
   }, []);
 
+  const startCreate = React.useCallback((): void => {
+    setMode('create');
+    setEditorAd(null);
+    setForm({
+      ...EMPTY_AD_FORM,
+      pubDate: pubDate || today(),
+      editionUid: filters.editionUid || (editions[0]?.uid ?? ''),
+      sectionUid: sections[0]?.uid ?? '',
+      regionUid: filters.adRegionUid || '',
+      page: filters.pageNumber || 1,
+    });
+    setFieldErrors({});
+    setFormError(null);
+    setEditorOpen(true);
+  }, [pubDate, filters, editions, sections]);
+
   const openEditor = React.useCallback(
-    async (image: ImageResponse): Promise<void> => {
+    async (ad: AdResponse): Promise<void> => {
       try {
-        await fetchApi(`/desk/image/${image.uid}/lock`, { method: 'POST' });
+        await fetchApi(`/desk/ad/${ad.uid}/lock`, { method: 'POST' });
       } catch (err) {
-        setFormError(getErrorMessage(err, '이미지를 열 수 없습니다.'));
+        setFormError(getErrorMessage(err, '광고를 열 수 없습니다.'));
         return;
       }
-      setEditorImage(image);
+      setMode('edit');
+      setEditorAd(ad);
       setForm({
-        pubDate: image.pubDate,
-        editionUid: image.editionUid,
-        sectionUid: image.sectionUid,
-        regionUid: image.regionUid ?? '',
-        page: image.page,
-        baseCode: image.baseCode,
-        title: image.title,
-        description: image.description ?? '',
-        imageType: image.imageType,
-        isFixed: image.isFixed,
+        pubDate: ad.pubDate,
+        editionUid: ad.editionUid,
+        sectionUid: ad.sectionUid,
+        regionUid: ad.adRegionUid,
+        page: ad.page,
+        baseCode: ad.baseCode,
+        title: ad.title,
+        description: ad.description ?? '',
+        isFixed: ad.isFixed,
       });
       setFieldErrors({});
       setFormError(null);
@@ -257,84 +272,106 @@ export function ImagePane({
   );
 
   const handleRowDoubleClick = React.useCallback(
-    (image: ImageResponse): void => {
-      if (onImageDoubleClick) {
-        onImageDoubleClick(image);
+    (ad: AdResponse): void => {
+      if (onAdDoubleClick) {
+        onAdDoubleClick(ad);
         return;
       }
-      if (editManager) addImageToPlaceGun(editManager, image);
+      if (editManager) addAdToPlaceGun(editManager, ad);
     },
-    [onImageDoubleClick, editManager],
+    [onAdDoubleClick, editManager],
   );
 
   const handleRowContextMenu = React.useCallback(
-    (image: ImageResponse): void => {
-      setSelectedImage(image);
+    (ad: AdResponse): void => {
+      setSelectedAd(ad);
     },
     [],
   );
 
-  const handleContextMenuDelete = React.useCallback((image: ImageResponse): void => {
-    setEditorImage(image);
+  const handleContextMenuDelete = React.useCallback((ad: AdResponse): void => {
+    setEditorAd(ad);
     setDeleteAlertOpen(true);
   }, []);
 
   const contextMenuItems = React.useMemo<ContextMenuItemDescriptor[]>((): ContextMenuItemDescriptor[] => {
-    if (!selectedImage) {
+    if (!selectedAd) {
       return [{ type: 'item', label: 'Place Gun에 추가', onSelect: (): void => { /* no-op */ }, disabled: true }];
     }
     return [
-      { type: 'item', label: 'Place Gun에 추가', onSelect: (): void => { if (editManager) addImageToPlaceGun(editManager, selectedImage); } },
+      { type: 'item', label: 'Place Gun에 추가', onSelect: (): void => { if (editManager) addAdToPlaceGun(editManager, selectedAd); } },
       { type: 'separator' },
-      { type: 'item', label: '편집', onSelect: (): void => { void openEditor(selectedImage); } },
+      { type: 'item', label: '편집', onSelect: (): void => { void openEditor(selectedAd); } },
       { type: 'separator' },
-      { type: 'item', label: '삭제', onSelect: (): void => { handleContextMenuDelete(selectedImage); }, destructive: true },
+      { type: 'item', label: '삭제', onSelect: (): void => { handleContextMenuDelete(selectedAd); }, destructive: true },
     ];
-  }, [selectedImage, openEditor, handleContextMenuDelete, editManager]);
+  }, [selectedAd, openEditor, handleContextMenuDelete, editManager]);
 
   const closeEditor = React.useCallback(async (): Promise<void> => {
-    if (editorImage) {
+    if (mode === 'edit' && editorAd) {
       try {
-        await fetchApi(`/desk/image/${editorImage.uid}/unlock`, { method: 'POST' });
+        await fetchApi(`/desk/ad/${editorAd.uid}/unlock`, { method: 'POST' });
       } catch {
         // Silently ignore unlock errors
       }
     }
     setEditorOpen(false);
-    setEditorImage(null);
-    setForm(EMPTY_IMAGE_FORM);
+    setEditorAd(null);
+    setForm(EMPTY_AD_FORM);
     setFieldErrors({});
     setFormError(null);
     setDeleteAlertOpen(false);
-  }, [editorImage]);
+  }, [mode, editorAd]);
 
   const handleSubmit = React.useCallback(
-    async (formData: ImageFormData, file: File | null): Promise<void> => {
+    async (formData: AdFormData, file: File | null): Promise<void> => {
       if (!mediaUid) {
         setFormError('매체를 선택하세요.');
         return;
       }
-      if (!editorImage) return;
+      if (mode === 'create' && !file) {
+        setFormError('파일을 선택하세요.');
+        return;
+      }
+      if (mode === 'edit' && !editorAd) return;
       setFormError(null);
       setFieldErrors({});
       setSubmitting(true);
       try {
-        const body: Record<string, unknown> = {};
-        if (formData.pubDate !== editorImage.pubDate) body.pubDate = formData.pubDate;
-        if (formData.editionUid !== editorImage.editionUid) body.editionUid = formData.editionUid;
-        if (formData.sectionUid !== editorImage.sectionUid) body.sectionUid = formData.sectionUid;
-        if (formData.regionUid !== (editorImage.regionUid ?? '')) body.regionUid = formData.regionUid || null;
-        if (formData.page !== editorImage.page) body.page = formData.page;
-        if (formData.baseCode !== editorImage.baseCode) body.baseCode = formData.baseCode;
-        if (formData.title !== editorImage.title) body.title = formData.title;
-        if (formData.description !== (editorImage.description ?? '')) body.description = formData.description;
-        if (formData.imageType !== editorImage.imageType) body.imageType = formData.imageType;
-        if (formData.isFixed !== editorImage.isFixed) body.isFixed = formData.isFixed;
+        if (mode === 'create' && file) {
+          const fd = new FormData();
+          fd.append('file', file);
+          fd.append('mediaUid', mediaUid);
+          fd.append('pubDate', formData.pubDate);
+          fd.append('editionUid', formData.editionUid);
+          fd.append('sectionUid', formData.sectionUid);
+          fd.append('adRegionUid', formData.regionUid);
+          fd.append('page', String(formData.page));
+          fd.append('baseCode', String(formData.baseCode));
+          fd.append('title', formData.title);
+          fd.append('isFixed', String(formData.isFixed));
+          fd.append('isLock', 'false');
+          fd.append('version', '1');
+          if (formData.description) fd.append('description', formData.description);
 
-        await fetchApi<ImageResponse>(`/desk/image/${editorImage.uid}`, {
-          method: 'PATCH',
-          body: JSON.stringify(body),
-        });
+          await fetchApi<AdResponse>('/desk/ad', { method: 'POST', body: fd });
+        } else if (mode === 'edit' && editorAd) {
+          const body: Record<string, unknown> = {};
+          if (formData.pubDate !== editorAd.pubDate) body.pubDate = formData.pubDate;
+          if (formData.editionUid !== editorAd.editionUid) body.editionUid = formData.editionUid;
+          if (formData.sectionUid !== editorAd.sectionUid) body.sectionUid = formData.sectionUid;
+          if (formData.regionUid !== (editorAd.adRegionUid ?? '')) body.adRegionUid = formData.regionUid || null;
+          if (formData.page !== editorAd.page) body.page = formData.page;
+          if (formData.baseCode !== editorAd.baseCode) body.baseCode = formData.baseCode;
+          if (formData.title !== editorAd.title) body.title = formData.title;
+          if (formData.description !== (editorAd.description ?? '')) body.description = formData.description;
+          if (formData.isFixed !== editorAd.isFixed) body.isFixed = formData.isFixed;
+
+          await fetchApi<AdResponse>(`/desk/ad/${editorAd.uid}`, {
+            method: 'PATCH',
+            body: JSON.stringify(body),
+          });
+        }
         await refreshData();
         await closeEditor();
       } catch (err) {
@@ -343,32 +380,32 @@ export function ImagePane({
           setFormError('입력값을 확인해주세요.');
         } else {
           setFormError(getErrorMessage(err));
-          logger.error('Failed to save image', { err });
+          logger.error('Failed to save ad', { err });
         }
       } finally {
         setSubmitting(false);
       }
     },
-    [mediaUid, editorImage, refreshData, closeEditor],
+    [mode, mediaUid, editorAd, refreshData, closeEditor],
   );
 
   const handleDelete = React.useCallback(async (): Promise<void> => {
-    const target = editorImage;
+    const target = editorAd;
     if (!target) return;
     setSubmitting(true);
     try {
-      await fetchApi(`/desk/image/${target.uid}`, { method: 'DELETE' });
+      await fetchApi(`/desk/ad/${target.uid}`, { method: 'DELETE' });
       await refreshData();
       await closeEditor();
-      setSelectedImage((prev) => (prev?.uid === target.uid ? null : prev));
+      setSelectedAd((prev) => (prev?.uid === target.uid ? null : prev));
     } catch (err) {
       setFormError(getErrorMessage(err));
-      logger.error('Failed to delete image', { err });
+      logger.error('Failed to delete ad', { err });
     } finally {
       setSubmitting(false);
       setDeleteAlertOpen(false);
     }
-  }, [editorImage, refreshData, closeEditor]);
+  }, [editorAd, refreshData, closeEditor]);
 
   const handleSortingChange: OnChangeFn<SortingState> = React.useCallback((updater) => {
     setSorting(updater);
@@ -439,34 +476,24 @@ export function ImagePane({
           </SelectContent>
         </Select>
         <Select
-          value={regionUid}
-          onValueChange={(v) => onFiltersChange(updateFilters(filters, { regionUid: v ?? '' }))}
+          value={adRegionUid}
+          onValueChange={(v) => onFiltersChange(updateFilters(filters, { adRegionUid: v ?? '' }))}
           disabled={isFixedMode}
         >
-          <SelectTrigger className="w-20" disabled={isFixedMode}>
-            <SelectValue placeholder="지역">
-              {regionUid ? (regions.find((r) => r.uid === regionUid)?.name ?? '지역') : '지역'}
+          <SelectTrigger className="w-24" disabled={isFixedMode}>
+            <SelectValue placeholder="광고지역">
+              {adRegionUid ? (adRegions.find((r) => r.uid === adRegionUid)?.name ?? '광고지역') : '광고지역'}
             </SelectValue>
           </SelectTrigger>
           <SelectContent>
             <SelectItem value="">전체</SelectItem>
-            {regions.map((region) => (
+            {adRegions.map((region) => (
               <SelectItem key={region.uid} value={region.uid}>
                 {region.name}
               </SelectItem>
             ))}
           </SelectContent>
         </Select>
-        <Tabs
-          value={imageType}
-          onValueChange={(v) => onFiltersChange(updateFilters(filters, { imageType: v as 'IMAGE' | 'CUT' | 'GRAPHIC' }))}
-        >
-          <TabsList className="h-8">
-            <TabsTrigger value="IMAGE">이미지</TabsTrigger>
-            <TabsTrigger value="CUT">컷</TabsTrigger>
-            <TabsTrigger value="GRAPHIC">그래픽</TabsTrigger>
-          </TabsList>
-        </Tabs>
         <Tabs
           value={isFixed}
           onValueChange={(v) => onFiltersChange(updateFilters(filters, { isFixed: v as 'unfixed' | 'fixed' }))}
@@ -476,6 +503,17 @@ export function ImagePane({
             <TabsTrigger value="fixed">고정</TabsTrigger>
           </TabsList>
         </Tabs>
+        <div className="flex-1" />
+        <Button
+          type="button"
+          size="sm"
+          className="h-8"
+          onClick={startCreate}
+          disabled={!mediaUid}
+        >
+          <Plus className="size-4" />
+          등록
+        </Button>
       </div>
       {listError && (
         <div className="rounded-md border border-destructive/50 bg-destructive/10 px-3 py-2 text-xs text-destructive">
@@ -487,7 +525,7 @@ export function ImagePane({
           <ContextMenu>
             <ContextMenuTrigger className="flex flex-col flex-1 overflow-hidden">
               <DataTable
-                columns={imagePaneColumns}
+                columns={adPaneColumns}
                 data={data.items}
                 serverSide
                 total={data.total}
@@ -514,25 +552,25 @@ export function ImagePane({
           active={resizing}
         />
         <div style={{ height: `${(1 - listRatio) * 100}%` }} className="min-h-0 overflow-auto rounded-md border bg-muted/30 p-3 text-sm">
-          {selectedImage ? (
-            <ImagePreview image={selectedImage} />
+          {selectedAd ? (
+            <AdPreview ad={selectedAd} />
           ) : (
             <div className="flex h-full items-center justify-center text-muted-foreground">
-              이미지를 선택하면 미리보기가 표시됩니다.
+              광고를 선택하면 미리보기가 표시됩니다.
             </div>
           )}
         </div>
       </div>
 
-      <ImageUploadDialog
+      <AdUploadDialog
         open={editorOpen}
         onOpenChange={setEditorOpen}
-        mode="edit"
+        mode={mode}
         mediaUid={mediaUid ?? ''}
         editions={editions}
         sections={sections}
-        regions={regions}
-        image={editorImage}
+        adRegions={adRegions}
+        ad={editorAd}
         form={form}
         setForm={setForm}
         onSubmit={handleSubmit}
@@ -546,9 +584,9 @@ export function ImagePane({
       <AlertDialog open={deleteAlertOpen} onOpenChange={setDeleteAlertOpen}>
         <AlertDialogContent>
           <AlertDialogHeader>
-            <AlertDialogTitle>이미지 삭제</AlertDialogTitle>
+            <AlertDialogTitle>광고 삭제</AlertDialogTitle>
             <AlertDialogDescription>
-              &quot;{editorImage?.title}&quot; 이미지를 삭제하시겠습니까? 이 작업은 되돌릴 수 없습니다.
+              &quot;{editorAd?.title}&quot; 광고를 삭제하시겠습니까? 이 작업은 되돌릴 수 없습니다.
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
@@ -563,11 +601,11 @@ export function ImagePane({
   );
 }
 
-type ImagePreviewProps = {
-  image: ImageResponse;
+type AdPreviewProps = {
+  ad: AdResponse;
 };
 
-function ImagePreview({ image }: ImagePreviewProps): React.ReactElement {
+function AdPreview({ ad }: AdPreviewProps): React.ReactElement {
   const [workSrc, setWorkSrc] = React.useState<string | null>(null);
   const [loading, setLoading] = React.useState(true);
   const [error, setError] = React.useState<string | null>(null);
@@ -579,22 +617,22 @@ function ImagePreview({ image }: ImagePreviewProps): React.ReactElement {
     setError(null);
     void (async () => {
       try {
-        const buffer = await fetchBlob(`/storage/image/${image.uid}?variant=work`);
+        const buffer = await fetchBlob(`/storage/ad/${ad.uid}?variant=work`);
         if (cancelled) return;
         const base64 = arrayBufferToBase64(buffer);
-        const mimeType = getMimeType(image.extension);
+        const mimeType = getMimeType(ad.extension);
         setWorkSrc(`data:${mimeType};base64,${base64}`);
       } catch (err) {
         if (!cancelled) {
-          setError(getErrorMessage(err, '이미지를 불러올 수 없습니다.'));
-          logger.error('Failed to load work image', { err });
+          setError(getErrorMessage(err, '광고 이미지를 불러올 수 없습니다.'));
+          logger.error('Failed to load work ad image', { err });
         }
       } finally {
         if (!cancelled) setLoading(false);
       }
     })();
     return () => { cancelled = true; };
-  }, [image.uid, image.extension]);
+  }, [ad.uid, ad.extension]);
 
   if (loading) {
     return (
@@ -608,20 +646,23 @@ function ImagePreview({ image }: ImagePreviewProps): React.ReactElement {
     return (
       <div className="flex h-full flex-col items-center justify-center gap-2 text-muted-foreground">
         <FileIcon className="h-12 w-12" />
-        <span className="text-xs">{error ?? '이미지를 표시할 수 없습니다.'}</span>
-        <span className="text-xs uppercase">{image.extension}</span>
+        <span className="text-xs">{error ?? '광고 이미지를 표시할 수 없습니다.'}</span>
+        <span className="text-xs uppercase">{ad.extension}</span>
       </div>
     );
   }
 
   return (
     <div className="flex h-full flex-col gap-2">
-      <div className="text-base font-semibold">{image.title}</div>
+      <div className="text-base font-semibold">{ad.title}</div>
       <div className="text-xs text-muted-foreground">
-        {pxToMm(image.width, image.resolution)}×{pxToMm(image.height, image.resolution)}mm ({image.width}×{image.height}px) · {image.resolution} DPI · {image.colorType}
+        {ad.editionName} · {ad.page}면 · {ad.colorType}
       </div>
-      <div className="flex flex-1 min-h-0 items-center justify-center overflow-auto bg-muted">
-        <img src={workSrc} alt={image.title} className="max-h-full max-w-full object-contain border" />
+      <div className="text-xs text-muted-foreground">
+        크기: {pxToMm(ad.width, ad.resolution)}×{pxToMm(ad.height, ad.resolution)}mm ({ad.width}×{ad.height}px) · {ad.resolution} DPI
+      </div>
+      <div className="flex flex-1 min-h-0 items-center justify-center overflow-auto">
+        <img src={workSrc} alt={ad.title} className="max-h-full max-w-full object-contain" />
       </div>
     </div>
   );

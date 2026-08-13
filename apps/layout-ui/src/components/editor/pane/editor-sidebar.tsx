@@ -1,16 +1,16 @@
 import * as React from 'react';
 import { cn } from '@/lib/utils';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
-import { ArticlePane, type ArticlePaneFilters } from '@/components/editor/article-pane';
-import { ImagePane, type ImagePaneFilters } from '@/components/editor/image-pane';
-import { AdPane, type AdPaneFilters } from '@/components/editor/ad-pane';
-import { PagePatternPane } from '@/components/editor/page-pattern-pane';
+import { ArticlePane, type ArticlePaneFilters } from '@/components/editor/pane/article-pane';
+import { ImagePane, type ImagePaneFilters } from '@/components/editor/pane/image-pane';
+import { AdPane, type AdPaneFilters } from '@/components/editor/pane/ad-pane';
+import { PagePatternPane } from '@/components/editor/pane/page-pattern-pane';
 import { type LayoutEditorRole } from '@/components/editor/box-role';
 import type { DocumentData } from 'layout-element/react';
 import {
   SidebarResizer,
   SIDEBAR_TRANSITION_MS,
-} from '@/components/editor/sidebar-resizer';
+} from '@/components/editor/pane/sidebar-resizer';
 import { type PageInfo } from '@/components/editor/layout-editor';
 
 export type { PageInfo };
@@ -32,7 +32,7 @@ type EditorSidebarProps = {
   rootRef: React.RefObject<HTMLElement | null>;
 };
 
-const SIDEBAR_DEFAULT_WIDTH = 360;
+const SIDEBAR_DEFAULT_WIDTH = 400;
 const SIDEBAR_MIN_WIDTH = 320;
 const SIDEBAR_MAX_WIDTH = 560;
 
@@ -136,7 +136,6 @@ export function EditorSidebar({
       pubDate: 'pubDate',
       pageNumber: 'page',
       editionUid: 'editionUid',
-      regionUid: 'regionUid',
     }),
     [pageInfo],
   );
@@ -145,7 +144,6 @@ export function EditorSidebar({
       pubDate: 'pubDate',
       pageNumber: 'page',
       editionUid: 'editionUid',
-      regionUid: 'regionUid',
     }),
     [pageInfo],
   );

@@ -1,21 +1,22 @@
 import * as React from 'react';
 import type { ColumnDef, OnChangeFn, SortingState } from '@tanstack/react-table';
-import { FileIcon } from 'lucide-react';
+import { Plus } from 'lucide-react';
 import { createLogger } from '@paper-gen/core';
 import type {
-  AdListResponse,
-  AdRegionListResponse,
-  AdRegionResponse,
-  AdResponse,
+  ArticleListResponse,
+  ArticleResponse,
+  DeptListResponse,
+  DeptResponse,
   EditionListResponse,
   EditionResponse,
+  RegionListResponse,
+  RegionResponse,
   SectionListResponse,
   SectionResponse,
 } from '@paper-gen/dto';
 import { DataTable } from '@/components/data-table/data-table';
 import { DataTableColumnHeader } from '@/components/data-table/data-table-column-header';
-import { AdUploadDialog } from '@/components/ad/ad-upload-dialog';
-import type { AdFormData } from '@/components/ad/types';
+import { ArticleEditor, type ArticleFormData } from '@/components/article/article-editor';
 import {
   AlertDialog,
   AlertDialogAction,
@@ -37,10 +38,9 @@ import {
   SelectValue,
 } from '@/components/ui/select';
 
-import { fetchApi, fetchBlob, arrayBufferToBase64, ApiError, buildQueryString, getErrorMessage } from '@/lib/api';
-import { getMimeType } from '@/components/media';
-import { pxToMm } from '@/lib/utils';
+import { fetchApi, ApiError, buildQueryString, getErrorMessage } from '@/lib/api';
 import { cn } from '@/lib/utils';
+import { Button } from '@/components/ui/button';
 import {
   ContextMenu,
   ContextMenuContent,
@@ -48,12 +48,12 @@ import {
   renderContextMenuItems,
   type ContextMenuItemDescriptor,
 } from '@/components/editor/context-menu';
-import { addAdToPlaceGun } from '@/components/editor/place-gun-helpers';
+import { addArticleToPlaceGun } from '@/components/editor/place-gun-helpers';
 import { useEditManagerContext } from '@/contexts/edit-manager-context';
 
-const logger = createLogger('EditorAdPane');
+const logger = createLogger('EditorArticlePane');
 
-const adPaneColumns: ColumnDef<AdResponse>[] = [
+const articlePaneColumns: ColumnDef<ArticleResponse>[] = [
   {
     accessorKey: 'title',
     header: ({ column }) => <DataTableColumnHeader column={column} title="제목" />,
@@ -71,9 +71,15 @@ const adPaneColumns: ColumnDef<AdResponse>[] = [
     meta: { className: 'w-14' },
   },
   {
-    accessorKey: 'colorType',
+    accessorKey: 'charCount',
     enableSorting: false,
-    header: ({ column }) => <DataTableColumnHeader column={column} title="색상" />,
+    header: ({ column }) => <DataTableColumnHeader column={column} title="자수" />,
+    meta: { className: 'w-16' },
+  },
+  {
+    accessorKey: 'manuscriptPages',
+    enableSorting: false,
+    header: ({ column }) => <DataTableColumnHeader column={column} title="매수" />,
     meta: { className: 'w-16' },
   },
 ];
@@ -84,63 +90,80 @@ const isSortableField = (value: string): boolean => SORTABLE_FIELDS.includes(val
 
 const LIST_LIMIT = 100;
 
-export type AdPaneFilters = {
-  pubDate: string;
-  pageNumber: number | '';
-  editionUid: string;
-  adRegionUid: string;
-  isFixed: 'unfixed' | 'fixed';
+const today = (): string => {
+  const d = new Date();
+  const pad = (n: number) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}${pad(d.getMonth() + 1)}${pad(d.getDate())}`;
 };
 
-const EMPTY_AD_FORM: AdFormData = {
+type ArticleFormState = ArticleFormData & {
+  uid?: string;
+  isLock: boolean;
+  version: number;
+};
+
+const EMPTY_FORM: ArticleFormState = {
   pubDate: '',
   editionUid: '',
   sectionUid: '',
   regionUid: '',
+  deptUid: '',
   page: 1,
-  baseCode: 1,
   title: '',
-  description: '',
+  byline: '',
+  content: '',
   isFixed: false,
+  isLock: false,
+  version: 1,
 };
 
-type AdPaneProps = {
+export type ArticlePaneFilters = {
+  pubDate: string;
+  pageNumber: number | '';
+  editionUid: string;
+  regionUid: string;
+  isFixed: 'unfixed' | 'fixed';
+};
+
+type ArticlePaneProps = {
   mediaUid: string | undefined;
-  filters: AdPaneFilters;
-  onFiltersChange: (filters: AdPaneFilters) => void;
+  filters: ArticlePaneFilters;
+  onFiltersChange: (filters: ArticlePaneFilters) => void;
   listRatio: number;
   onListRatioChange: (ratio: number) => void;
-  onAdDoubleClick?: (ad: AdResponse) => void;
+  onArticleDoubleClick?: (article: ArticleResponse) => void;
 };
 
 const updateFilters = (
-  prev: AdPaneFilters,
-  patch: Partial<AdPaneFilters>,
-): AdPaneFilters => ({ ...prev, ...patch });
+  prev: ArticlePaneFilters,
+  patch: Partial<ArticlePaneFilters>,
+): ArticlePaneFilters => ({ ...prev, ...patch });
 
-export function AdPane({
+export function ArticlePane({
   mediaUid,
   filters,
   onFiltersChange,
   listRatio,
   onListRatioChange,
-  onAdDoubleClick,
-}: AdPaneProps): React.ReactElement {
+  onArticleDoubleClick,
+}: ArticlePaneProps): React.ReactElement {
   const editManager = useEditManagerContext();
-  const { pubDate, pageNumber, editionUid, adRegionUid, isFixed } = filters;
+  const { pubDate, pageNumber, editionUid, regionUid, isFixed } = filters;
   const isFixedMode = isFixed === 'fixed';
 
   const [sorting, setSorting] = React.useState<SortingState>([{ id: 'page', desc: false }]);
-  const [data, setData] = React.useState<AdListResponse>({ items: [], total: 0 });
+  const [data, setData] = React.useState<ArticleListResponse>({ items: [], total: 0 });
   const [listError, setListError] = React.useState<string | null>(null);
   const [editions, setEditions] = React.useState<EditionResponse[]>([]);
   const [sections, setSections] = React.useState<SectionResponse[]>([]);
-  const [adRegions, setAdRegions] = React.useState<AdRegionResponse[]>([]);
-  const [selectedAd, setSelectedAd] = React.useState<AdResponse | null>(null);
+  const [regions, setRegions] = React.useState<RegionResponse[]>([]);
+  const [depts, setDepts] = React.useState<DeptResponse[]>([]);
+  const [selectedArticle, setSelectedArticle] = React.useState<ArticleResponse | null>(null);
 
   const [editorOpen, setEditorOpen] = React.useState(false);
-  const [editorAd, setEditorAd] = React.useState<AdResponse | null>(null);
-  const [form, setForm] = React.useState<AdFormData>(EMPTY_AD_FORM);
+  const [editorArticle, setEditorArticle] = React.useState<ArticleResponse | null>(null);
+  const [mode, setMode] = React.useState<'create' | 'edit'>('create');
+  const [form, setForm] = React.useState<ArticleFormState>(EMPTY_FORM);
   const [fieldErrors, setFieldErrors] = React.useState<Record<string, string[]>>({});
   const [formError, setFormError] = React.useState<string | null>(null);
   const [submitting, setSubmitting] = React.useState(false);
@@ -154,7 +177,7 @@ export function AdPane({
     try {
       setListError(null);
       const rawSortBy = sorting[0]?.id;
-      const sortBy = rawSortBy && isSortableField(rawSortBy) ? rawSortBy : 'pubDate';
+      const sortBy = rawSortBy && isSortableField(rawSortBy) ? rawSortBy : 'page';
       const sortOrder = sorting[0]?.desc ? 'desc' : 'asc';
       const qs = buildQueryString({
         mediaUid,
@@ -165,26 +188,26 @@ export function AdPane({
             pubDate: pubDate || undefined,
             pageNumber: pageNumber || undefined,
             editionUid: editionUid || undefined,
-            adRegionUid: adRegionUid || undefined,
+            regionUid: regionUid || undefined,
           }),
         page: 1,
         limit: LIST_LIMIT,
         sortBy,
         sortOrder,
       });
-      const result = await fetchApi<AdListResponse>(`/desk/ad${qs}`);
+      const result = await fetchApi<ArticleListResponse>(`/desk/article${qs}`);
       if (result) {
         setData(result);
       }
     } catch (err) {
       const message =
         err instanceof ApiError
-          ? `광고 목록을 불러올 수 없습니다. (${getErrorMessage(err)})`
-          : '광고 목록을 불러올 수 없습니다.';
+          ? `기사 목록을 불러올 수 없습니다. (${getErrorMessage(err)})`
+          : '기사 목록을 불러올 수 없습니다.';
       setListError(message);
-      logger.error('Failed to load ads', { err });
+      logger.error('Failed to load articles', { err });
     }
-  }, [mediaUid, isFixedMode, pubDate, pageNumber, editionUid, adRegionUid, sorting]);
+  }, [mediaUid, isFixedMode, pubDate, pageNumber, editionUid, regionUid, sorting]);
 
   React.useEffect(() => {
     void refreshData();
@@ -194,18 +217,21 @@ export function AdPane({
     if (!mediaUid) {
       setEditions([]);
       setSections([]);
-      setAdRegions([]);
+      setRegions([]);
+      setDepts([]);
       return;
     }
     try {
-      const [editionResult, sectionResult, adRegionResult] = await Promise.all([
+      const [editionResult, sectionResult, regionResult, deptResult] = await Promise.all([
         fetchApi<EditionListResponse>(`/code/edition${buildQueryString({ mediaUid })}`),
         fetchApi<SectionListResponse>(`/code/section${buildQueryString({ mediaUid })}`),
-        fetchApi<AdRegionListResponse>(`/code/ad-region${buildQueryString({ mediaUid })}`),
+        fetchApi<RegionListResponse>(`/code/region${buildQueryString({ mediaUid })}`),
+        fetchApi<DeptListResponse>('/code/dept'),
       ]);
       setEditions((editionResult?.items ?? []).filter((item) => item.isUse !== false));
       setSections((sectionResult?.items ?? []).filter((item) => item.isUse !== false));
-      setAdRegions((adRegionResult?.items ?? []).filter((item) => item.isUse !== false));
+      setRegions((regionResult?.items ?? []).filter((item) => item.isUse !== false));
+      setDepts((deptResult?.items ?? []).filter((item) => item.isUse !== false));
     } catch (err) {
       logger.error('Failed to load select options', { err });
     }
@@ -215,29 +241,51 @@ export function AdPane({
     void loadOptions();
   }, [loadOptions]);
 
-  const handleRowClick = React.useCallback((ad: AdResponse): void => {
-    setSelectedAd(ad);
+  const handleRowClick = React.useCallback((article: ArticleResponse): void => {
+    setSelectedArticle(article);
   }, []);
 
+  const startCreate = React.useCallback((): void => {
+    setMode('create');
+    setEditorArticle(null);
+    setForm({
+      ...EMPTY_FORM,
+      pubDate: filters.pubDate || today(),
+      editionUid: filters.editionUid || (editions[0]?.uid ?? ''),
+      sectionUid: sections[0]?.uid ?? '',
+      regionUid: filters.regionUid || '',
+      deptUid: depts[0]?.uid ?? '',
+      page: filters.pageNumber || 1,
+    });
+    setFieldErrors({});
+    setFormError(null);
+    setEditorOpen(true);
+  }, [filters, editions, sections, depts]);
+
   const openEditor = React.useCallback(
-    async (ad: AdResponse): Promise<void> => {
+    async (article: ArticleResponse): Promise<void> => {
       try {
-        await fetchApi(`/desk/ad/${ad.uid}/lock`, { method: 'POST' });
+        await fetchApi(`/desk/article/${article.uid}/lock`, { method: 'POST' });
       } catch (err) {
-        setFormError(getErrorMessage(err, '광고를 열 수 없습니다.'));
+        setFormError(getErrorMessage(err, '기사를 열 수 없습니다.'));
         return;
       }
-      setEditorAd(ad);
+      setMode('edit');
+      setEditorArticle(article);
       setForm({
-        pubDate: ad.pubDate,
-        editionUid: ad.editionUid,
-        sectionUid: ad.sectionUid,
-        regionUid: ad.adRegionUid,
-        page: ad.page,
-        baseCode: ad.baseCode,
-        title: ad.title,
-        description: ad.description ?? '',
-        isFixed: ad.isFixed,
+        uid: article.uid,
+        pubDate: article.pubDate,
+        editionUid: article.editionUid,
+        sectionUid: article.sectionUid,
+        regionUid: article.regionUid ?? '',
+        deptUid: article.deptUid,
+        page: article.page,
+        title: article.title,
+        byline: article.byline ?? '',
+        content: article.content,
+        isFixed: article.isFixed,
+        isLock: true,
+        version: article.version,
       });
       setFieldErrors({});
       setFormError(null);
@@ -246,85 +294,121 @@ export function AdPane({
     [],
   );
 
+  const handleContextMenuDelete = React.useCallback((article: ArticleResponse): void => {
+    setEditorArticle(article);
+    setDeleteAlertOpen(true);
+  }, []);
+
   const handleRowDoubleClick = React.useCallback(
-    (ad: AdResponse): void => {
-      if (onAdDoubleClick) {
-        onAdDoubleClick(ad);
+    (article: ArticleResponse): void => {
+      if (onArticleDoubleClick) {
+        onArticleDoubleClick(article);
         return;
       }
-      if (editManager) addAdToPlaceGun(editManager, ad);
+      if (editManager) addArticleToPlaceGun(editManager, article);
     },
-    [onAdDoubleClick, editManager],
+    [onArticleDoubleClick, editManager],
   );
 
   const handleRowContextMenu = React.useCallback(
-    (ad: AdResponse): void => {
-      setSelectedAd(ad);
+    (article: ArticleResponse): void => {
+      setSelectedArticle(article);
     },
     [],
   );
 
-  const handleContextMenuDelete = React.useCallback((ad: AdResponse): void => {
-    setEditorAd(ad);
-    setDeleteAlertOpen(true);
-  }, []);
-
   const contextMenuItems = React.useMemo<ContextMenuItemDescriptor[]>((): ContextMenuItemDescriptor[] => {
-    if (!selectedAd) {
+    if (!selectedArticle) {
       return [{ type: 'item', label: 'Place Gun에 추가', onSelect: (): void => { /* no-op */ }, disabled: true }];
     }
     return [
-      { type: 'item', label: 'Place Gun에 추가', onSelect: (): void => { if (editManager) addAdToPlaceGun(editManager, selectedAd); } },
+      { type: 'item', label: 'Place Gun에 추가', onSelect: (): void => { if (editManager) addArticleToPlaceGun(editManager, selectedArticle); } },
       { type: 'separator' },
-      { type: 'item', label: '편집', onSelect: (): void => { void openEditor(selectedAd); } },
+      { type: 'item', label: '편집', onSelect: (): void => { void openEditor(selectedArticle); } },
       { type: 'separator' },
-      { type: 'item', label: '삭제', onSelect: (): void => { handleContextMenuDelete(selectedAd); }, destructive: true },
+      { type: 'item', label: '삭제', onSelect: (): void => { handleContextMenuDelete(selectedArticle); }, destructive: true },
     ];
-  }, [selectedAd, openEditor, handleContextMenuDelete, editManager]);
+  }, [selectedArticle, openEditor, handleContextMenuDelete, editManager]);
 
   const closeEditor = React.useCallback(async (): Promise<void> => {
-    if (editorAd) {
+    if (mode === 'edit' && form.uid) {
       try {
-        await fetchApi(`/desk/ad/${editorAd.uid}/unlock`, { method: 'POST' });
+        await fetchApi(`/desk/article/${form.uid}/unlock`, { method: 'POST' });
       } catch {
         // Silently ignore unlock errors
       }
     }
     setEditorOpen(false);
-    setEditorAd(null);
-    setForm(EMPTY_AD_FORM);
+    setEditorArticle(null);
+    setForm(EMPTY_FORM);
     setFieldErrors({});
     setFormError(null);
     setDeleteAlertOpen(false);
-  }, [editorAd]);
+  }, [mode, form.uid]);
+
+  const buildCreateBody = (values: ArticleFormState): Record<string, unknown> => {
+    const body: Record<string, unknown> = {
+      mediaUid,
+      deptUid: values.deptUid,
+      pubDate: values.pubDate,
+      editionUid: values.editionUid,
+      sectionUid: values.sectionUid,
+      page: values.page,
+      title: values.title,
+      content: values.content,
+      isFixed: values.isFixed,
+    };
+    if (values.regionUid) {
+      body.regionUid = values.regionUid;
+    }
+    if (values.byline) {
+      body.byline = values.byline;
+    }
+    return body;
+  };
+
+  const buildUpdateBody = React.useCallback(
+    (values: ArticleFormState): Record<string, unknown> => {
+      const body: Record<string, unknown> = {};
+      if (editorArticle && values.pubDate !== editorArticle.pubDate) body.pubDate = values.pubDate;
+      if (editorArticle && values.editionUid !== editorArticle.editionUid) body.editionUid = values.editionUid;
+      if (editorArticle && values.sectionUid !== editorArticle.sectionUid) body.sectionUid = values.sectionUid;
+      if (editorArticle && values.regionUid !== (editorArticle.regionUid ?? '')) body.regionUid = values.regionUid || null;
+      if (editorArticle && values.deptUid !== editorArticle.deptUid) body.deptUid = values.deptUid;
+      if (editorArticle && values.page !== editorArticle.page) body.page = values.page;
+      if (editorArticle && values.title !== editorArticle.title) body.title = values.title;
+      if (editorArticle && values.byline !== (editorArticle.byline ?? '')) body.byline = values.byline || null;
+      if (editorArticle && values.content !== editorArticle.content) body.content = values.content;
+      if (editorArticle && values.isFixed !== editorArticle.isFixed) body.isFixed = values.isFixed;
+      return body;
+    },
+    [editorArticle],
+  );
 
   const handleSubmit = React.useCallback(
-    async (formData: AdFormData, file: File | null): Promise<void> => {
+    async (event: React.FormEvent): Promise<void> => {
+      event.preventDefault();
       if (!mediaUid) {
         setFormError('매체를 선택하세요.');
         return;
       }
-      if (!editorAd) return;
-      void file;
-      setFormError(null);
+      if (!form.uid) return;
       setFieldErrors({});
+      setFormError(null);
       setSubmitting(true);
       try {
-        const body: Record<string, unknown> = {};
-        if (formData.pubDate !== editorAd.pubDate) body.pubDate = formData.pubDate;
-        if (formData.editionUid !== editorAd.editionUid) body.editionUid = formData.editionUid;
-        if (formData.sectionUid !== editorAd.sectionUid) body.sectionUid = formData.sectionUid;
-        if (formData.regionUid !== (editorAd.adRegionUid ?? '')) body.adRegionUid = formData.regionUid || null;
-        if (formData.page !== editorAd.page) body.page = formData.page;
-        if (formData.baseCode !== editorAd.baseCode) body.baseCode = formData.baseCode;
-        if (formData.title !== editorAd.title) body.title = formData.title;
-        if (formData.description !== (editorAd.description ?? '')) body.description = formData.description;
-        if (formData.isFixed !== editorAd.isFixed) body.isFixed = formData.isFixed;
-
-        await fetchApi<AdResponse>(`/desk/ad/${editorAd.uid}`, {
-          method: 'PATCH',
-          body: JSON.stringify(body),
-        });
+        if (mode === 'create') {
+          await fetchApi<ArticleResponse>('/desk/article', {
+            method: 'POST',
+            body: JSON.stringify(buildCreateBody(form)),
+          });
+        } else if (mode === 'edit' && form.uid) {
+          const updateBody = buildUpdateBody(form);
+          await fetchApi<ArticleResponse>(`/desk/article/${form.uid}`, {
+            method: 'PATCH',
+            body: JSON.stringify(updateBody),
+          });
+        }
         await refreshData();
         await closeEditor();
       } catch (err) {
@@ -333,32 +417,32 @@ export function AdPane({
           setFormError('입력값을 확인해주세요.');
         } else {
           setFormError(getErrorMessage(err));
-          logger.error('Failed to save ad', { err });
+          logger.error('Failed to save article', { err });
         }
       } finally {
         setSubmitting(false);
       }
     },
-    [mediaUid, editorAd, refreshData, closeEditor],
+    [form, mediaUid, mode, buildUpdateBody, refreshData, closeEditor],
   );
 
   const handleDelete = React.useCallback(async (): Promise<void> => {
-    const target = editorAd;
+    const target = editorArticle;
     if (!target) return;
     setSubmitting(true);
     try {
-      await fetchApi(`/desk/ad/${target.uid}`, { method: 'DELETE' });
+      await fetchApi(`/desk/article/${target.uid}`, { method: 'DELETE' });
       await refreshData();
       await closeEditor();
-      setSelectedAd((prev) => (prev?.uid === target.uid ? null : prev));
+      setSelectedArticle((prev) => (prev?.uid === target.uid ? null : prev));
     } catch (err) {
       setFormError(getErrorMessage(err));
-      logger.error('Failed to delete ad', { err });
+      logger.error('Failed to delete article', { err });
     } finally {
       setSubmitting(false);
       setDeleteAlertOpen(false);
     }
-  }, [editorAd, refreshData, closeEditor]);
+  }, [editorArticle, refreshData, closeEditor]);
 
   const handleSortingChange: OnChangeFn<SortingState> = React.useCallback((updater) => {
     setSorting(updater);
@@ -367,16 +451,13 @@ export function AdPane({
   const containerRef = React.useRef<HTMLDivElement>(null);
   const [resizing, setResizing] = React.useState(false);
 
-  const handleResize = React.useCallback(
-    (clientY: number): void => {
-      const container = containerRef.current;
-      if (!container) return;
-      const rect = container.getBoundingClientRect();
-      const ratio = (clientY - rect.top) / rect.height;
-      onListRatioChange(Math.max(0.1, Math.min(0.9, ratio)));
-    },
-    [onListRatioChange],
-  );
+  const handleResize = React.useCallback((clientY: number): void => {
+    const container = containerRef.current;
+    if (!container) return;
+    const rect = container.getBoundingClientRect();
+    const ratio = (clientY - rect.top) / rect.height;
+    onListRatioChange(Math.max(0.1, Math.min(0.9, ratio)));
+  }, [onListRatioChange]);
 
   const handleResizeStart = React.useCallback((): void => {
     setResizing(true);
@@ -429,18 +510,18 @@ export function AdPane({
           </SelectContent>
         </Select>
         <Select
-          value={adRegionUid}
-          onValueChange={(v) => onFiltersChange(updateFilters(filters, { adRegionUid: v ?? '' }))}
+          value={regionUid}
+          onValueChange={(v) => onFiltersChange(updateFilters(filters, { regionUid: v ?? '' }))}
           disabled={isFixedMode}
         >
-          <SelectTrigger className="w-24" disabled={isFixedMode}>
-            <SelectValue placeholder="광고지역">
-              {adRegionUid ? (adRegions.find((r) => r.uid === adRegionUid)?.name ?? '광고지역') : '광고지역'}
+          <SelectTrigger className="w-20" disabled={isFixedMode}>
+            <SelectValue placeholder="지역">
+              {regionUid ? (regions.find((r) => r.uid === regionUid)?.name ?? '지역') : '지역'}
             </SelectValue>
           </SelectTrigger>
           <SelectContent>
             <SelectItem value="">전체</SelectItem>
-            {adRegions.map((region) => (
+            {regions.map((region) => (
               <SelectItem key={region.uid} value={region.uid}>
                 {region.name}
               </SelectItem>
@@ -456,6 +537,17 @@ export function AdPane({
             <TabsTrigger value="fixed">고정</TabsTrigger>
           </TabsList>
         </Tabs>
+        <div className="flex-1" />
+        <Button
+          type="button"
+          size="sm"
+          className="h-8"
+          onClick={startCreate}
+          disabled={!mediaUid}
+        >
+          <Plus className="size-4" />
+          등록
+        </Button>
       </div>
       {listError && (
         <div className="rounded-md border border-destructive/50 bg-destructive/10 px-3 py-2 text-xs text-destructive">
@@ -467,7 +559,7 @@ export function AdPane({
           <ContextMenu>
             <ContextMenuTrigger className="flex flex-col flex-1 overflow-hidden">
               <DataTable
-                columns={adPaneColumns}
+                columns={articlePaneColumns}
                 data={data.items}
                 serverSide
                 total={data.total}
@@ -494,41 +586,51 @@ export function AdPane({
           active={resizing}
         />
         <div style={{ height: `${(1 - listRatio) * 100}%` }} className="min-h-0 overflow-auto rounded-md border bg-muted/30 p-3 text-sm">
-          {selectedAd ? (
-            <AdPreview ad={selectedAd} />
+          {selectedArticle ? (
+            <div className="flex h-full flex-col gap-2">
+              <div className="text-base font-semibold">{selectedArticle.title}</div>
+              <div className="text-xs text-muted-foreground">
+                {selectedArticle.editionName} · {selectedArticle.page}면
+                {selectedArticle.byline ? ` · ${selectedArticle.byline}` : ''}
+              </div>
+              <div className="flex-1 min-h-0 overflow-auto whitespace-pre-wrap leading-relaxed">
+                {selectedArticle.content}
+              </div>
+            </div>
           ) : (
             <div className="flex h-full items-center justify-center text-muted-foreground">
-              광고를 선택하면 미리보기가 표시됩니다.
+              기사를 선택하면 미리보기가 표시됩니다.
             </div>
           )}
         </div>
       </div>
 
-      <AdUploadDialog
+      <ArticleEditor
         open={editorOpen}
         onOpenChange={setEditorOpen}
-        mode="edit"
-        mediaUid={mediaUid ?? ''}
+        mode={mode}
+        article={editorArticle}
+        form={form}
+        setForm={setForm as React.Dispatch<React.SetStateAction<ArticleFormData>>}
         editions={editions}
         sections={sections}
-        adRegions={adRegions}
-        ad={editorAd}
-        form={form}
-        setForm={setForm}
+        regions={regions}
+        depts={depts}
+        optionsLoading={false}
+        submitting={submitting}
+        fieldErrors={fieldErrors}
+        formError={formError}
         onSubmit={handleSubmit}
         onCancel={() => { void closeEditor(); }}
         onDelete={() => setDeleteAlertOpen(true)}
-        submitting={submitting}
-        formError={formError}
-        fieldErrors={fieldErrors}
       />
 
       <AlertDialog open={deleteAlertOpen} onOpenChange={setDeleteAlertOpen}>
         <AlertDialogContent>
           <AlertDialogHeader>
-            <AlertDialogTitle>광고 삭제</AlertDialogTitle>
+            <AlertDialogTitle>기사 삭제</AlertDialogTitle>
             <AlertDialogDescription>
-              &quot;{editorAd?.title}&quot; 광고를 삭제하시겠습니까? 이 작업은 되돌릴 수 없습니다.
+              &quot;{editorArticle?.title}&quot; 기사를 삭제하시겠습니까? 이 작업은 되돌릴 수 없습니다.
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
@@ -539,73 +641,6 @@ export function AdPane({
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
-    </div>
-  );
-}
-
-type AdPreviewProps = {
-  ad: AdResponse;
-};
-
-function AdPreview({ ad }: AdPreviewProps): React.ReactElement {
-  const [workSrc, setWorkSrc] = React.useState<string | null>(null);
-  const [loading, setLoading] = React.useState(true);
-  const [error, setError] = React.useState<string | null>(null);
-
-  React.useEffect(() => {
-    let cancelled = false;
-    setWorkSrc(null);
-    setLoading(true);
-    setError(null);
-    void (async () => {
-      try {
-        const buffer = await fetchBlob(`/storage/ad/${ad.uid}?variant=work`);
-        if (cancelled) return;
-        const base64 = arrayBufferToBase64(buffer);
-        const mimeType = getMimeType(ad.extension);
-        setWorkSrc(`data:${mimeType};base64,${base64}`);
-      } catch (err) {
-        if (!cancelled) {
-          setError(getErrorMessage(err, '광고 이미지를 불러올 수 없습니다.'));
-          logger.error('Failed to load work ad image', { err });
-        }
-      } finally {
-        if (!cancelled) setLoading(false);
-      }
-    })();
-    return () => { cancelled = true; };
-  }, [ad.uid, ad.extension]);
-
-  if (loading) {
-    return (
-      <div className="flex h-full items-center justify-center text-muted-foreground">
-        로딩...
-      </div>
-    );
-  }
-
-  if (error || !workSrc) {
-    return (
-      <div className="flex h-full flex-col items-center justify-center gap-2 text-muted-foreground">
-        <FileIcon className="h-12 w-12" />
-        <span className="text-xs">{error ?? '광고 이미지를 표시할 수 없습니다.'}</span>
-        <span className="text-xs uppercase">{ad.extension}</span>
-      </div>
-    );
-  }
-
-  return (
-    <div className="flex h-full flex-col gap-2">
-      <div className="text-base font-semibold">{ad.title}</div>
-      <div className="text-xs text-muted-foreground">
-        {ad.editionName} · {ad.page}면 · {ad.colorType}
-      </div>
-      <div className="text-xs text-muted-foreground">
-        크기: {pxToMm(ad.width, ad.resolution)}×{pxToMm(ad.height, ad.resolution)}mm ({ad.width}×{ad.height}px) · {ad.resolution} DPI
-      </div>
-      <div className="flex flex-1 min-h-0 items-center justify-center overflow-auto">
-        <img src={workSrc} alt={ad.title} className="max-h-full max-w-full object-contain" />
-      </div>
     </div>
   );
 }
@@ -658,7 +693,9 @@ function VerticalResizer({
       onPointerDown={handlePointerDown}
       onPointerMove={handlePointerMove}
       onPointerUp={handlePointerUp}
-      className={cn('shrink-0 cursor-row-resize py-1.5')}
+      className={cn(
+        'shrink-0 cursor-row-resize py-1.5',
+      )}
     >
       <div
         className={cn(

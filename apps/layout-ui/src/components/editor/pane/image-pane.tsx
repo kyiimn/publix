@@ -1,13 +1,12 @@
 import * as React from 'react';
 import type { ColumnDef, OnChangeFn, SortingState } from '@tanstack/react-table';
+import { FileIcon, Plus } from 'lucide-react';
 import { createLogger } from '@paper-gen/core';
 import type {
-  ArticleListResponse,
-  ArticleResponse,
-  DeptListResponse,
-  DeptResponse,
   EditionListResponse,
   EditionResponse,
+  ImageListResponse,
+  ImageResponse,
   RegionListResponse,
   RegionResponse,
   SectionListResponse,
@@ -15,7 +14,8 @@ import type {
 } from '@paper-gen/dto';
 import { DataTable } from '@/components/data-table/data-table';
 import { DataTableColumnHeader } from '@/components/data-table/data-table-column-header';
-import { ArticleEditor, type ArticleFormData } from '@/components/article/article-editor';
+import { ImageUploadDialog } from '@/components/image/image-upload-dialog';
+import type { ImageFormData } from '@/components/image/types';
 import {
   AlertDialog,
   AlertDialogAction,
@@ -37,8 +37,11 @@ import {
   SelectValue,
 } from '@/components/ui/select';
 
-import { fetchApi, ApiError, buildQueryString, getErrorMessage } from '@/lib/api';
+import { fetchApi, fetchBlob, arrayBufferToBase64, ApiError, buildQueryString, getErrorMessage } from '@/lib/api';
+import { getMimeType } from '@/components/media';
+import { pxToMm } from '@/lib/utils';
 import { cn } from '@/lib/utils';
+import { Button } from '@/components/ui/button';
 import {
   ContextMenu,
   ContextMenuContent,
@@ -46,12 +49,12 @@ import {
   renderContextMenuItems,
   type ContextMenuItemDescriptor,
 } from '@/components/editor/context-menu';
-import { addArticleToPlaceGun } from '@/components/editor/place-gun-helpers';
+import { addImageToPlaceGun } from '@/components/editor/place-gun-helpers';
 import { useEditManagerContext } from '@/contexts/edit-manager-context';
 
-const logger = createLogger('EditorArticlePane');
+const logger = createLogger('EditorImagePane');
 
-const articlePaneColumns: ColumnDef<ArticleResponse>[] = [
+const imagePaneColumns: ColumnDef<ImageResponse>[] = [
   {
     accessorKey: 'title',
     header: ({ column }) => <DataTableColumnHeader column={column} title="제목" />,
@@ -69,15 +72,15 @@ const articlePaneColumns: ColumnDef<ArticleResponse>[] = [
     meta: { className: 'w-14' },
   },
   {
-    accessorKey: 'charCount',
+    accessorKey: 'imageType',
     enableSorting: false,
-    header: ({ column }) => <DataTableColumnHeader column={column} title="자수" />,
+    header: ({ column }) => <DataTableColumnHeader column={column} title="구분" />,
     meta: { className: 'w-16' },
   },
   {
-    accessorKey: 'manuscriptPages',
+    accessorKey: 'colorType',
     enableSorting: false,
-    header: ({ column }) => <DataTableColumnHeader column={column} title="매수" />,
+    header: ({ column }) => <DataTableColumnHeader column={column} title="색상" />,
     meta: { className: 'w-16' },
   },
 ];
@@ -88,73 +91,72 @@ const isSortableField = (value: string): boolean => SORTABLE_FIELDS.includes(val
 
 const LIST_LIMIT = 100;
 
-type ArticleFormState = ArticleFormData & {
-  uid?: string;
-  isLock: boolean;
-  version: number;
+const today = (): string => {
+  const d = new Date();
+  const pad = (n: number) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}${pad(d.getMonth() + 1)}${pad(d.getDate())}`;
 };
 
-const EMPTY_FORM: ArticleFormState = {
-  pubDate: '',
-  editionUid: '',
-  sectionUid: '',
-  regionUid: '',
-  deptUid: '',
-  page: 1,
-  title: '',
-  byline: '',
-  content: '',
-  isFixed: false,
-  isLock: false,
-  version: 1,
-};
-
-export type ArticlePaneFilters = {
+export type ImagePaneFilters = {
   pubDate: string;
   pageNumber: number | '';
   editionUid: string;
   regionUid: string;
+  imageType: 'IMAGE' | 'CUT' | 'GRAPHIC';
   isFixed: 'unfixed' | 'fixed';
 };
 
-type ArticlePaneProps = {
+const EMPTY_IMAGE_FORM: ImageFormData = {
+  pubDate: '',
+  editionUid: '',
+  sectionUid: '',
+  regionUid: '',
+  page: 1,
+  baseCode: 1,
+  title: '',
+  description: '',
+  imageType: 'IMAGE',
+  isFixed: false,
+};
+
+type ImagePaneProps = {
   mediaUid: string | undefined;
-  filters: ArticlePaneFilters;
-  onFiltersChange: (filters: ArticlePaneFilters) => void;
+  filters: ImagePaneFilters;
+  onFiltersChange: (filters: ImagePaneFilters) => void;
   listRatio: number;
   onListRatioChange: (ratio: number) => void;
-  onArticleDoubleClick?: (article: ArticleResponse) => void;
+  onImageDoubleClick?: (image: ImageResponse) => void;
 };
 
 const updateFilters = (
-  prev: ArticlePaneFilters,
-  patch: Partial<ArticlePaneFilters>,
-): ArticlePaneFilters => ({ ...prev, ...patch });
+  prev: ImagePaneFilters,
+  patch: Partial<ImagePaneFilters>,
+): ImagePaneFilters => ({ ...prev, ...patch });
 
-export function ArticlePane({
+export function ImagePane({
   mediaUid,
   filters,
   onFiltersChange,
   listRatio,
   onListRatioChange,
-  onArticleDoubleClick,
-}: ArticlePaneProps): React.ReactElement {
+  onImageDoubleClick,
+}: ImagePaneProps): React.ReactElement {
   const editManager = useEditManagerContext();
-  const { pubDate, pageNumber, editionUid, regionUid, isFixed } = filters;
+  const { pubDate, pageNumber, editionUid, regionUid, imageType, isFixed } = filters;
   const isFixedMode = isFixed === 'fixed';
 
   const [sorting, setSorting] = React.useState<SortingState>([{ id: 'page', desc: false }]);
-  const [data, setData] = React.useState<ArticleListResponse>({ items: [], total: 0 });
+  const [data, setData] = React.useState<ImageListResponse>({ items: [], total: 0 });
   const [listError, setListError] = React.useState<string | null>(null);
   const [editions, setEditions] = React.useState<EditionResponse[]>([]);
   const [sections, setSections] = React.useState<SectionResponse[]>([]);
   const [regions, setRegions] = React.useState<RegionResponse[]>([]);
-  const [depts, setDepts] = React.useState<DeptResponse[]>([]);
-  const [selectedArticle, setSelectedArticle] = React.useState<ArticleResponse | null>(null);
+  const [selectedImage, setSelectedImage] = React.useState<ImageResponse | null>(null);
 
   const [editorOpen, setEditorOpen] = React.useState(false);
-  const [editorArticle, setEditorArticle] = React.useState<ArticleResponse | null>(null);
-  const [form, setForm] = React.useState<ArticleFormState>(EMPTY_FORM);
+  const [editorImage, setEditorImage] = React.useState<ImageResponse | null>(null);
+  const [mode, setMode] = React.useState<'create' | 'edit'>('create');
+  const [form, setForm] = React.useState<ImageFormData>(EMPTY_IMAGE_FORM);
   const [fieldErrors, setFieldErrors] = React.useState<Record<string, string[]>>({});
   const [formError, setFormError] = React.useState<string | null>(null);
   const [submitting, setSubmitting] = React.useState(false);
@@ -168,11 +170,12 @@ export function ArticlePane({
     try {
       setListError(null);
       const rawSortBy = sorting[0]?.id;
-      const sortBy = rawSortBy && isSortableField(rawSortBy) ? rawSortBy : 'page';
+      const sortBy = rawSortBy && isSortableField(rawSortBy) ? rawSortBy : 'pubDate';
       const sortOrder = sorting[0]?.desc ? 'desc' : 'asc';
       const qs = buildQueryString({
         mediaUid,
         isFixed: isFixedMode,
+        imageType,
         ...(isFixedMode
           ? {}
           : {
@@ -186,19 +189,19 @@ export function ArticlePane({
         sortBy,
         sortOrder,
       });
-      const result = await fetchApi<ArticleListResponse>(`/desk/article${qs}`);
+      const result = await fetchApi<ImageListResponse>(`/desk/image${qs}`);
       if (result) {
         setData(result);
       }
     } catch (err) {
       const message =
         err instanceof ApiError
-          ? `기사 목록을 불러올 수 없습니다. (${getErrorMessage(err)})`
-          : '기사 목록을 불러올 수 없습니다.';
+          ? `이미지 목록을 불러올 수 없습니다. (${getErrorMessage(err)})`
+          : '이미지 목록을 불러올 수 없습니다.';
       setListError(message);
-      logger.error('Failed to load articles', { err });
+      logger.error('Failed to load images', { err });
     }
-  }, [mediaUid, isFixedMode, pubDate, pageNumber, editionUid, regionUid, sorting]);
+  }, [mediaUid, isFixedMode, pubDate, pageNumber, editionUid, regionUid, imageType, sorting]);
 
   React.useEffect(() => {
     void refreshData();
@@ -209,20 +212,17 @@ export function ArticlePane({
       setEditions([]);
       setSections([]);
       setRegions([]);
-      setDepts([]);
       return;
     }
     try {
-      const [editionResult, sectionResult, regionResult, deptResult] = await Promise.all([
+      const [editionResult, sectionResult, regionResult] = await Promise.all([
         fetchApi<EditionListResponse>(`/code/edition${buildQueryString({ mediaUid })}`),
         fetchApi<SectionListResponse>(`/code/section${buildQueryString({ mediaUid })}`),
         fetchApi<RegionListResponse>(`/code/region${buildQueryString({ mediaUid })}`),
-        fetchApi<DeptListResponse>('/code/dept'),
       ]);
       setEditions((editionResult?.items ?? []).filter((item) => item.isUse !== false));
       setSections((sectionResult?.items ?? []).filter((item) => item.isUse !== false));
       setRegions((regionResult?.items ?? []).filter((item) => item.isUse !== false));
-      setDepts((deptResult?.items ?? []).filter((item) => item.isUse !== false));
     } catch (err) {
       logger.error('Failed to load select options', { err });
     }
@@ -232,33 +232,48 @@ export function ArticlePane({
     void loadOptions();
   }, [loadOptions]);
 
-  const handleRowClick = React.useCallback((article: ArticleResponse): void => {
-    setSelectedArticle(article);
+  const handleRowClick = React.useCallback((image: ImageResponse): void => {
+    setSelectedImage(image);
   }, []);
 
+  const startCreate = React.useCallback((): void => {
+    setMode('create');
+    setEditorImage(null);
+    setForm({
+      ...EMPTY_IMAGE_FORM,
+      pubDate: pubDate || today(),
+      editionUid: filters.editionUid || (editions[0]?.uid ?? ''),
+      sectionUid: sections[0]?.uid ?? '',
+      regionUid: filters.regionUid || '',
+      page: filters.pageNumber || 1,
+      imageType: filters.imageType,
+    });
+    setFieldErrors({});
+    setFormError(null);
+    setEditorOpen(true);
+  }, [pubDate, filters, editions, sections]);
+
   const openEditor = React.useCallback(
-    async (article: ArticleResponse): Promise<void> => {
+    async (image: ImageResponse): Promise<void> => {
       try {
-        await fetchApi(`/desk/article/${article.uid}/lock`, { method: 'POST' });
+        await fetchApi(`/desk/image/${image.uid}/lock`, { method: 'POST' });
       } catch (err) {
-        setFormError(getErrorMessage(err, '기사를 열 수 없습니다.'));
+        setFormError(getErrorMessage(err, '이미지를 열 수 없습니다.'));
         return;
       }
-      setEditorArticle(article);
+      setMode('edit');
+      setEditorImage(image);
       setForm({
-        uid: article.uid,
-        pubDate: article.pubDate,
-        editionUid: article.editionUid,
-        sectionUid: article.sectionUid,
-        regionUid: article.regionUid ?? '',
-        deptUid: article.deptUid,
-        page: article.page,
-        title: article.title,
-        byline: article.byline ?? '',
-        content: article.content,
-        isFixed: article.isFixed,
-        isLock: true,
-        version: article.version,
+        pubDate: image.pubDate,
+        editionUid: image.editionUid,
+        sectionUid: image.sectionUid,
+        regionUid: image.regionUid ?? '',
+        page: image.page,
+        baseCode: image.baseCode,
+        title: image.title,
+        description: image.description ?? '',
+        imageType: image.imageType,
+        isFixed: image.isFixed,
       });
       setFieldErrors({});
       setFormError(null);
@@ -267,93 +282,109 @@ export function ArticlePane({
     [],
   );
 
-  const handleContextMenuDelete = React.useCallback((article: ArticleResponse): void => {
-    setEditorArticle(article);
-    setDeleteAlertOpen(true);
-  }, []);
-
   const handleRowDoubleClick = React.useCallback(
-    (article: ArticleResponse): void => {
-      if (onArticleDoubleClick) {
-        onArticleDoubleClick(article);
+    (image: ImageResponse): void => {
+      if (onImageDoubleClick) {
+        onImageDoubleClick(image);
         return;
       }
-      if (editManager) addArticleToPlaceGun(editManager, article);
+      if (editManager) addImageToPlaceGun(editManager, image);
     },
-    [onArticleDoubleClick, editManager],
+    [onImageDoubleClick, editManager],
   );
 
   const handleRowContextMenu = React.useCallback(
-    (article: ArticleResponse): void => {
-      setSelectedArticle(article);
+    (image: ImageResponse): void => {
+      setSelectedImage(image);
     },
     [],
   );
 
+  const handleContextMenuDelete = React.useCallback((image: ImageResponse): void => {
+    setEditorImage(image);
+    setDeleteAlertOpen(true);
+  }, []);
+
   const contextMenuItems = React.useMemo<ContextMenuItemDescriptor[]>((): ContextMenuItemDescriptor[] => {
-    if (!selectedArticle) {
+    if (!selectedImage) {
       return [{ type: 'item', label: 'Place Gun에 추가', onSelect: (): void => { /* no-op */ }, disabled: true }];
     }
     return [
-      { type: 'item', label: 'Place Gun에 추가', onSelect: (): void => { if (editManager) addArticleToPlaceGun(editManager, selectedArticle); } },
+      { type: 'item', label: 'Place Gun에 추가', onSelect: (): void => { if (editManager) addImageToPlaceGun(editManager, selectedImage); } },
       { type: 'separator' },
-      { type: 'item', label: '편집', onSelect: (): void => { void openEditor(selectedArticle); } },
+      { type: 'item', label: '편집', onSelect: (): void => { void openEditor(selectedImage); } },
       { type: 'separator' },
-      { type: 'item', label: '삭제', onSelect: (): void => { handleContextMenuDelete(selectedArticle); }, destructive: true },
+      { type: 'item', label: '삭제', onSelect: (): void => { handleContextMenuDelete(selectedImage); }, destructive: true },
     ];
-  }, [selectedArticle, openEditor, handleContextMenuDelete, editManager]);
+  }, [selectedImage, openEditor, handleContextMenuDelete, editManager]);
 
   const closeEditor = React.useCallback(async (): Promise<void> => {
-    if (form.uid) {
+    if (mode === 'edit' && editorImage) {
       try {
-        await fetchApi(`/desk/article/${form.uid}/unlock`, { method: 'POST' });
+        await fetchApi(`/desk/image/${editorImage.uid}/unlock`, { method: 'POST' });
       } catch {
         // Silently ignore unlock errors
       }
     }
     setEditorOpen(false);
-    setEditorArticle(null);
-    setForm(EMPTY_FORM);
+    setEditorImage(null);
+    setForm(EMPTY_IMAGE_FORM);
     setFieldErrors({});
     setFormError(null);
     setDeleteAlertOpen(false);
-  }, [form.uid]);
-
-  const buildUpdateBody = React.useCallback(
-    (values: ArticleFormState): Record<string, unknown> => {
-      const body: Record<string, unknown> = {};
-      if (editorArticle && values.pubDate !== editorArticle.pubDate) body.pubDate = values.pubDate;
-      if (editorArticle && values.editionUid !== editorArticle.editionUid) body.editionUid = values.editionUid;
-      if (editorArticle && values.sectionUid !== editorArticle.sectionUid) body.sectionUid = values.sectionUid;
-      if (editorArticle && values.regionUid !== (editorArticle.regionUid ?? '')) body.regionUid = values.regionUid || null;
-      if (editorArticle && values.deptUid !== editorArticle.deptUid) body.deptUid = values.deptUid;
-      if (editorArticle && values.page !== editorArticle.page) body.page = values.page;
-      if (editorArticle && values.title !== editorArticle.title) body.title = values.title;
-      if (editorArticle && values.byline !== (editorArticle.byline ?? '')) body.byline = values.byline || null;
-      if (editorArticle && values.content !== editorArticle.content) body.content = values.content;
-      if (editorArticle && values.isFixed !== editorArticle.isFixed) body.isFixed = values.isFixed;
-      return body;
-    },
-    [editorArticle],
-  );
+  }, [mode, editorImage]);
 
   const handleSubmit = React.useCallback(
-    async (event: React.FormEvent): Promise<void> => {
-      event.preventDefault();
+    async (formData: ImageFormData, file: File | null): Promise<void> => {
       if (!mediaUid) {
         setFormError('매체를 선택하세요.');
         return;
       }
-      if (!form.uid) return;
-      setFieldErrors({});
+      if (mode === 'create' && !file) {
+        setFormError('파일을 선택하세요.');
+        return;
+      }
+      if (mode === 'edit' && !editorImage) return;
       setFormError(null);
+      setFieldErrors({});
       setSubmitting(true);
       try {
-        const updateBody = buildUpdateBody(form);
-        await fetchApi<ArticleResponse>(`/desk/article/${form.uid}`, {
-          method: 'PATCH',
-          body: JSON.stringify(updateBody),
-        });
+        if (mode === 'create' && file) {
+          const fd = new FormData();
+          fd.append('file', file);
+          fd.append('mediaUid', mediaUid);
+          fd.append('pubDate', formData.pubDate);
+          fd.append('editionUid', formData.editionUid);
+          fd.append('sectionUid', formData.sectionUid);
+          fd.append('page', String(formData.page));
+          fd.append('baseCode', String(formData.baseCode));
+          fd.append('imageType', formData.imageType);
+          fd.append('title', formData.title);
+          fd.append('isFixed', String(formData.isFixed));
+          fd.append('isLock', 'false');
+          fd.append('version', '1');
+          if (formData.regionUid) fd.append('regionUid', formData.regionUid);
+          if (formData.description) fd.append('description', formData.description);
+
+          await fetchApi<ImageResponse>('/desk/image', { method: 'POST', body: fd });
+        } else if (mode === 'edit' && editorImage) {
+          const body: Record<string, unknown> = {};
+          if (formData.pubDate !== editorImage.pubDate) body.pubDate = formData.pubDate;
+          if (formData.editionUid !== editorImage.editionUid) body.editionUid = formData.editionUid;
+          if (formData.sectionUid !== editorImage.sectionUid) body.sectionUid = formData.sectionUid;
+          if (formData.regionUid !== (editorImage.regionUid ?? '')) body.regionUid = formData.regionUid || null;
+          if (formData.page !== editorImage.page) body.page = formData.page;
+          if (formData.baseCode !== editorImage.baseCode) body.baseCode = formData.baseCode;
+          if (formData.title !== editorImage.title) body.title = formData.title;
+          if (formData.description !== (editorImage.description ?? '')) body.description = formData.description;
+          if (formData.imageType !== editorImage.imageType) body.imageType = formData.imageType;
+          if (formData.isFixed !== editorImage.isFixed) body.isFixed = formData.isFixed;
+
+          await fetchApi<ImageResponse>(`/desk/image/${editorImage.uid}`, {
+            method: 'PATCH',
+            body: JSON.stringify(body),
+          });
+        }
         await refreshData();
         await closeEditor();
       } catch (err) {
@@ -362,32 +393,32 @@ export function ArticlePane({
           setFormError('입력값을 확인해주세요.');
         } else {
           setFormError(getErrorMessage(err));
-          logger.error('Failed to save article', { err });
+          logger.error('Failed to save image', { err });
         }
       } finally {
         setSubmitting(false);
       }
     },
-    [form, mediaUid, buildUpdateBody, refreshData, closeEditor],
+    [mode, mediaUid, editorImage, refreshData, closeEditor],
   );
 
   const handleDelete = React.useCallback(async (): Promise<void> => {
-    const target = editorArticle;
+    const target = editorImage;
     if (!target) return;
     setSubmitting(true);
     try {
-      await fetchApi(`/desk/article/${target.uid}`, { method: 'DELETE' });
+      await fetchApi(`/desk/image/${target.uid}`, { method: 'DELETE' });
       await refreshData();
       await closeEditor();
-      setSelectedArticle((prev) => (prev?.uid === target.uid ? null : prev));
+      setSelectedImage((prev) => (prev?.uid === target.uid ? null : prev));
     } catch (err) {
       setFormError(getErrorMessage(err));
-      logger.error('Failed to delete article', { err });
+      logger.error('Failed to delete image', { err });
     } finally {
       setSubmitting(false);
       setDeleteAlertOpen(false);
     }
-  }, [editorArticle, refreshData, closeEditor]);
+  }, [editorImage, refreshData, closeEditor]);
 
   const handleSortingChange: OnChangeFn<SortingState> = React.useCallback((updater) => {
     setSorting(updater);
@@ -396,13 +427,16 @@ export function ArticlePane({
   const containerRef = React.useRef<HTMLDivElement>(null);
   const [resizing, setResizing] = React.useState(false);
 
-  const handleResize = React.useCallback((clientY: number): void => {
-    const container = containerRef.current;
-    if (!container) return;
-    const rect = container.getBoundingClientRect();
-    const ratio = (clientY - rect.top) / rect.height;
-    onListRatioChange(Math.max(0.1, Math.min(0.9, ratio)));
-  }, [onListRatioChange]);
+  const handleResize = React.useCallback(
+    (clientY: number): void => {
+      const container = containerRef.current;
+      if (!container) return;
+      const rect = container.getBoundingClientRect();
+      const ratio = (clientY - rect.top) / rect.height;
+      onListRatioChange(Math.max(0.1, Math.min(0.9, ratio)));
+    },
+    [onListRatioChange],
+  );
 
   const handleResizeStart = React.useCallback((): void => {
     setResizing(true);
@@ -474,6 +508,16 @@ export function ArticlePane({
           </SelectContent>
         </Select>
         <Tabs
+          value={imageType}
+          onValueChange={(v) => onFiltersChange(updateFilters(filters, { imageType: v as 'IMAGE' | 'CUT' | 'GRAPHIC' }))}
+        >
+          <TabsList className="h-8">
+            <TabsTrigger value="IMAGE">이미지</TabsTrigger>
+            <TabsTrigger value="CUT">컷</TabsTrigger>
+            <TabsTrigger value="GRAPHIC">그래픽</TabsTrigger>
+          </TabsList>
+        </Tabs>
+        <Tabs
           value={isFixed}
           onValueChange={(v) => onFiltersChange(updateFilters(filters, { isFixed: v as 'unfixed' | 'fixed' }))}
         >
@@ -482,6 +526,17 @@ export function ArticlePane({
             <TabsTrigger value="fixed">고정</TabsTrigger>
           </TabsList>
         </Tabs>
+        <div className="flex-1" />
+        <Button
+          type="button"
+          size="sm"
+          className="h-8"
+          onClick={startCreate}
+          disabled={!mediaUid}
+        >
+          <Plus className="size-4" />
+          등록
+        </Button>
       </div>
       {listError && (
         <div className="rounded-md border border-destructive/50 bg-destructive/10 px-3 py-2 text-xs text-destructive">
@@ -493,7 +548,7 @@ export function ArticlePane({
           <ContextMenu>
             <ContextMenuTrigger className="flex flex-col flex-1 overflow-hidden">
               <DataTable
-                columns={articlePaneColumns}
+                columns={imagePaneColumns}
                 data={data.items}
                 serverSide
                 total={data.total}
@@ -520,51 +575,41 @@ export function ArticlePane({
           active={resizing}
         />
         <div style={{ height: `${(1 - listRatio) * 100}%` }} className="min-h-0 overflow-auto rounded-md border bg-muted/30 p-3 text-sm">
-          {selectedArticle ? (
-            <div className="flex h-full flex-col gap-2">
-              <div className="text-base font-semibold">{selectedArticle.title}</div>
-              <div className="text-xs text-muted-foreground">
-                {selectedArticle.editionName} · {selectedArticle.page}면
-                {selectedArticle.byline ? ` · ${selectedArticle.byline}` : ''}
-              </div>
-              <div className="flex-1 min-h-0 overflow-auto whitespace-pre-wrap leading-relaxed">
-                {selectedArticle.content}
-              </div>
-            </div>
+          {selectedImage ? (
+            <ImagePreview image={selectedImage} />
           ) : (
             <div className="flex h-full items-center justify-center text-muted-foreground">
-              기사를 선택하면 미리보기가 표시됩니다.
+              이미지를 선택하면 미리보기가 표시됩니다.
             </div>
           )}
         </div>
       </div>
 
-      <ArticleEditor
+      <ImageUploadDialog
         open={editorOpen}
         onOpenChange={setEditorOpen}
-        mode="edit"
-        article={editorArticle}
-        form={form}
-        setForm={setForm as React.Dispatch<React.SetStateAction<ArticleFormData>>}
+        mode={mode}
+        mediaUid={mediaUid ?? ''}
         editions={editions}
         sections={sections}
         regions={regions}
-        depts={depts}
-        optionsLoading={false}
-        submitting={submitting}
-        fieldErrors={fieldErrors}
-        formError={formError}
+        image={editorImage}
+        form={form}
+        setForm={setForm}
         onSubmit={handleSubmit}
         onCancel={() => { void closeEditor(); }}
         onDelete={() => setDeleteAlertOpen(true)}
+        submitting={submitting}
+        formError={formError}
+        fieldErrors={fieldErrors}
       />
 
       <AlertDialog open={deleteAlertOpen} onOpenChange={setDeleteAlertOpen}>
         <AlertDialogContent>
           <AlertDialogHeader>
-            <AlertDialogTitle>기사 삭제</AlertDialogTitle>
+            <AlertDialogTitle>이미지 삭제</AlertDialogTitle>
             <AlertDialogDescription>
-              &quot;{editorArticle?.title}&quot; 기사를 삭제하시겠습니까? 이 작업은 되돌릴 수 없습니다.
+              &quot;{editorImage?.title}&quot; 이미지를 삭제하시겠습니까? 이 작업은 되돌릴 수 없습니다.
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
@@ -575,6 +620,70 @@ export function ArticlePane({
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
+    </div>
+  );
+}
+
+type ImagePreviewProps = {
+  image: ImageResponse;
+};
+
+function ImagePreview({ image }: ImagePreviewProps): React.ReactElement {
+  const [workSrc, setWorkSrc] = React.useState<string | null>(null);
+  const [loading, setLoading] = React.useState(true);
+  const [error, setError] = React.useState<string | null>(null);
+
+  React.useEffect(() => {
+    let cancelled = false;
+    setWorkSrc(null);
+    setLoading(true);
+    setError(null);
+    void (async () => {
+      try {
+        const buffer = await fetchBlob(`/storage/image/${image.uid}?variant=work`);
+        if (cancelled) return;
+        const base64 = arrayBufferToBase64(buffer);
+        const mimeType = getMimeType(image.extension);
+        setWorkSrc(`data:${mimeType};base64,${base64}`);
+      } catch (err) {
+        if (!cancelled) {
+          setError(getErrorMessage(err, '이미지를 불러올 수 없습니다.'));
+          logger.error('Failed to load work image', { err });
+        }
+      } finally {
+        if (!cancelled) setLoading(false);
+      }
+    })();
+    return () => { cancelled = true; };
+  }, [image.uid, image.extension]);
+
+  if (loading) {
+    return (
+      <div className="flex h-full items-center justify-center text-muted-foreground">
+        로딩...
+      </div>
+    );
+  }
+
+  if (error || !workSrc) {
+    return (
+      <div className="flex h-full flex-col items-center justify-center gap-2 text-muted-foreground">
+        <FileIcon className="h-12 w-12" />
+        <span className="text-xs">{error ?? '이미지를 표시할 수 없습니다.'}</span>
+        <span className="text-xs uppercase">{image.extension}</span>
+      </div>
+    );
+  }
+
+  return (
+    <div className="flex h-full flex-col gap-2">
+      <div className="text-base font-semibold">{image.title}</div>
+      <div className="text-xs text-muted-foreground">
+        {pxToMm(image.width, image.resolution)}×{pxToMm(image.height, image.resolution)}mm ({image.width}×{image.height}px) · {image.resolution} DPI · {image.colorType}
+      </div>
+      <div className="flex flex-1 min-h-0 items-center justify-center overflow-auto bg-muted">
+        <img src={workSrc} alt={image.title} className="max-h-full max-w-full object-contain border" />
+      </div>
     </div>
   );
 }
@@ -627,9 +736,7 @@ function VerticalResizer({
       onPointerDown={handlePointerDown}
       onPointerMove={handlePointerMove}
       onPointerUp={handlePointerUp}
-      className={cn(
-        'shrink-0 cursor-row-resize py-1.5',
-      )}
+      className={cn('shrink-0 cursor-row-resize py-1.5')}
     >
       <div
         className={cn(
