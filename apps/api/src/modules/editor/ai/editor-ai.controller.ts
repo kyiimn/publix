@@ -2,6 +2,9 @@ import { Request, Response, NextFunction } from "express";
 import { EditorAiService } from "./editor-ai.service";
 import { fitTextRequestSchema, aiStatusQuerySchema } from "@paper-gen/dto";
 import { requireUser } from "@/lib/request-guards";
+import { logService } from "@/modules/log/log.service";
+import { extractActor } from "@/modules/log/log-context";
+import { LogAction, LogModule } from "@paper-gen/db";
 
 export class EditorAiController {
   constructor(private readonly _service: EditorAiService) {}
@@ -38,9 +41,21 @@ export class EditorAiController {
    */
   fitText = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     try {
-      const { companyUid } = requireUser(req);
+      const user = requireUser(req);
       const dto = fitTextRequestSchema.parse(req.body);
-      const result = await this._service.fitText(companyUid, dto);
+      const result = await this._service.fitText(user.companyUid, dto);
+
+      const actor = extractActor(user, req);
+      actor.requestId = req.requestId;
+      await logService.log(actor, {
+        action: LogAction.AI_FIT_TEXT,
+        module: LogModule.EDITOR,
+        entityType: "AIRequest",
+        entityUid: undefined,
+        after: { model: result.model, usage: result.usage },
+        metadata: { mediaUid: dto.mediaUid },
+      });
+
       res.status(200).json({ ok: true, data: result });
     } catch (error) {
       next(error);

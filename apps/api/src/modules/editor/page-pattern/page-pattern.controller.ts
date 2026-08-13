@@ -7,6 +7,9 @@ import {
   uidParamSchema,
 } from "@paper-gen/dto";
 import { requireUser } from "@/lib/request-guards";
+import { logService } from "@/modules/log/log.service";
+import { extractActor } from "@/modules/log/log-context";
+import { LogAction, LogModule } from "@paper-gen/db";
 
 /**
  * Editor-scoped PagePattern controller.
@@ -60,9 +63,20 @@ export class PagePatternController {
    */
   create = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     try {
-      const { companyUid, uid: userUid } = requireUser(req);
+      const user = requireUser(req);
       const dto = createPagePatternSchema.parse(req.body);
-      const entity = await this._service.create(companyUid, userUid, dto);
+      const entity = await this._service.create(user.companyUid, user.uid, dto);
+
+      const actor = extractActor(user, req);
+      actor.requestId = req.requestId;
+      await logService.log(actor, {
+        action: LogAction.CREATE,
+        module: LogModule.EDITOR,
+        entityType: "PagePattern",
+        entityUid: entity.uid,
+        after: { title: dto.title, type: dto.type },
+      });
+
       res.status(201).json({ ok: true, data: entity });
     } catch (error) {
       next(error);
@@ -78,10 +92,21 @@ export class PagePatternController {
    */
   update = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     try {
-      const { companyUid, uid: userUid } = requireUser(req);
+      const user = requireUser(req);
       const { uid } = uidParamSchema.parse(req.params);
       const dto = updatePagePatternSchema.parse(req.body);
-      const entity = await this._service.update(companyUid, userUid, uid, dto);
+      const entity = await this._service.update(user.companyUid, user.uid, uid, dto);
+
+      const actor = extractActor(user, req);
+      actor.requestId = req.requestId;
+      await logService.log(actor, {
+        action: LogAction.UPDATE,
+        module: LogModule.EDITOR,
+        entityType: "PagePattern",
+        entityUid: uid,
+        after: { title: dto.title },
+      });
+
       res.status(200).json({ ok: true, data: entity });
     } catch (error) {
       next(error);
@@ -97,9 +122,19 @@ export class PagePatternController {
    */
   delete = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     try {
-      const { companyUid } = requireUser(req);
+      const user = requireUser(req);
       const { uid } = uidParamSchema.parse(req.params);
-      await this._service.delete(companyUid, uid);
+      await this._service.delete(user.companyUid, uid);
+
+      const actor = extractActor(user, req);
+      actor.requestId = req.requestId;
+      await logService.log(actor, {
+        action: LogAction.DELETE,
+        module: LogModule.EDITOR,
+        entityType: "PagePattern",
+        entityUid: uid,
+      });
+
       res.status(204).send();
     } catch (error) {
       next(error);
