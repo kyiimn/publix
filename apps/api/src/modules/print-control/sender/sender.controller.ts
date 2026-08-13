@@ -2,6 +2,9 @@ import { Request, Response, NextFunction } from "express";
 import { requireUser } from "@/lib/request-guards";
 import { printControlListQuerySchema, assignOutputSchema, printControlPreviewQuerySchema, unpressPageSchema, unpressAdSchema } from "@paper-gen/dto";
 import { SenderService } from "./sender.service";
+import { logService } from "@/modules/log/log.service";
+import { extractActor } from "@/modules/log/log-context";
+import { LogAction, LogModule } from "@paper-gen/db";
 
 export class SenderController {
   constructor(private readonly _service: SenderService) {}
@@ -19,10 +22,20 @@ export class SenderController {
 
   assignOutput = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     try {
-      const { companyUid } = requireUser(req);
+      const user = requireUser(req);
       const dto = assignOutputSchema.parse(req.body);
-      const result = await this._service.assignOutput(companyUid, dto);
-      res.status(200).json({ ok: true, data: result });
+      await this._service.assignOutput(user.companyUid, dto);
+
+      const actor = extractActor(user, req);
+      actor.requestId = req.requestId;
+      await logService.log(actor, {
+        action: LogAction.ASSIGN_OUTPUT,
+        module: LogModule.PRINT_CONTROL,
+        entityType: "PrintControl",
+        after: { outputInfoUid: dto.outputInfoUid, publishUid: dto.publishUid, planUid: dto.planUid, editionUid: dto.editionUid },
+      });
+
+      res.status(200).json({ ok: true, data: null });
     } catch (error) {
       next(error);
     }
@@ -41,10 +54,22 @@ export class SenderController {
 
   unpressPage = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     try {
-      const { companyUid } = requireUser(req);
+      const user = requireUser(req);
       const dto = unpressPageSchema.parse(req.body);
-      const result = await this._service.unpressPage(companyUid, dto);
-      res.status(200).json({ ok: true, data: result });
+      await this._service.unpressPage(user.companyUid, dto);
+
+      const actor = extractActor(user, req);
+      actor.requestId = req.requestId;
+      await logService.log(actor, {
+        action: LogAction.CONTENT_UNPRESS,
+        module: LogModule.PRINT_CONTROL,
+        entityType: "PageLayout",
+        entityUid: dto.pageLayoutUid,
+        before: { status: "PRESS" },
+        after: { status: "EDIT" },
+      });
+
+      res.status(200).json({ ok: true, data: null });
     } catch (error) {
       next(error);
     }
@@ -52,10 +77,22 @@ export class SenderController {
 
   unpressAd = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     try {
-      const { companyUid } = requireUser(req);
+      const user = requireUser(req);
       const dto = unpressAdSchema.parse(req.body);
-      const result = await this._service.unpressAd(companyUid, dto);
-      res.status(200).json({ ok: true, data: result });
+      await this._service.unpressAd(user.companyUid, dto);
+
+      const actor = extractActor(user, req);
+      actor.requestId = req.requestId;
+      await logService.log(actor, {
+        action: LogAction.CONTENT_UNPRESS,
+        module: LogModule.PRINT_CONTROL,
+        entityType: "PageLayoutAd",
+        entityUid: dto.pageLayoutAdUid,
+        before: { status: "PRESS" },
+        after: { status: "EDIT" },
+      });
+
+      res.status(200).json({ ok: true, data: null });
     } catch (error) {
       next(error);
     }

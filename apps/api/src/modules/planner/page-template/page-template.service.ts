@@ -17,9 +17,9 @@ const PAGE_TEMPLATE_INCLUDE = {
 
 const formatPageTemplate = (
   pageTemplate: {
+    uid: string;
     media: { companyUid: string; name: string; company: { name: string } };
     pageHeader: { name: string; pageStructUid: string | null; pageStruct: { name: string } | null };
-    [k: string]: unknown;
   },
 ) => {
   const { media, pageHeader, ...rest } = pageTemplate;

@@ -24,9 +24,9 @@ const PAGE_HEADER_INCLUDE = {
  */
 const formatPageHeader = (
   pageHeader: {
+    uid: string;
     media: { companyUid: string; name: string; company: { name: string } };
     pageStruct: { name: string } | null;
-    [k: string]: unknown;
   },
 ) => {
   const { media, pageStruct, ...rest } = pageHeader;
