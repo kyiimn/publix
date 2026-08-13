@@ -177,28 +177,49 @@ export class AuthService {
    * tables so that logging out never leaves stale locks behind.
    * @param token - The refresh token to revoke
    * @param userUid - The user who is logging out (locks are released by uid)
+   * @returns Array of released locks with entity type and uid
    */
-  async logout(token: string, userUid?: string): Promise<void> {
+  async logout(token: string, userUid?: string): Promise<{ entityType: string; entityUid: string }[]> {
     await prisma.userToken.delete({ where: { refreshToken: token } }).catch(() => {});
     if (userUid) {
-      await this.releaseAllLocks(userUid);
+      return this.releaseAllLocks(userUid);
     }
+    return [];
   }
 
   /**
    * Release every content lock held by `userUid` across all lockable tables.
    * uid is globally unique, so no company scoping is needed.
    * @param userUid - the user whose locks to release
+   * @returns Array of released locks with entity type and uid
    */
-  async releaseAllLocks(userUid: string): Promise<void> {
+  async releaseAllLocks(userUid: string): Promise<{ entityType: string; entityUid: string }[]> {
     const data = { isLock: false, lockUserUid: null };
-    await Promise.all([
-      prisma.pageLayout.updateMany({ where: { isLock: true, lockUserUid: userUid }, data }),
-      prisma.pageLayoutAd.updateMany({ where: { isLock: true, lockUserUid: userUid }, data }),
-      prisma.ad.updateMany({ where: { isLock: true, lockUserUid: userUid }, data }),
-      prisma.article.updateMany({ where: { isLock: true, lockUserUid: userUid }, data }),
-      prisma.image.updateMany({ where: { isLock: true, lockUserUid: userUid }, data }),
+    const lockWhere = { isLock: true, lockUserUid: userUid };
+
+    const [pageLayouts, pageLayoutAds, ads, articles, images] = await Promise.all([
+      prisma.pageLayout.findMany({ where: lockWhere, select: { uid: true } }),
+      prisma.pageLayoutAd.findMany({ where: lockWhere, select: { uid: true } }),
+      prisma.ad.findMany({ where: lockWhere, select: { uid: true } }),
+      prisma.article.findMany({ where: lockWhere, select: { uid: true } }),
+      prisma.image.findMany({ where: lockWhere, select: { uid: true } }),
     ]);
+
+    await Promise.all([
+      prisma.pageLayout.updateMany({ where: lockWhere, data }),
+      prisma.pageLayoutAd.updateMany({ where: lockWhere, data }),
+      prisma.ad.updateMany({ where: lockWhere, data }),
+      prisma.article.updateMany({ where: lockWhere, data }),
+      prisma.image.updateMany({ where: lockWhere, data }),
+    ]);
+
+    return [
+      ...pageLayouts.map((e) => ({ entityType: "PageLayout", entityUid: e.uid })),
+      ...pageLayoutAds.map((e) => ({ entityType: "PageLayoutAd", entityUid: e.uid })),
+      ...ads.map((e) => ({ entityType: "Ad", entityUid: e.uid })),
+      ...articles.map((e) => ({ entityType: "Article", entityUid: e.uid })),
+      ...images.map((e) => ({ entityType: "Image", entityUid: e.uid })),
+    ];
   }
 
   /**

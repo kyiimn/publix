@@ -4,6 +4,9 @@ import { loginSchema, refreshSchema, changePasswordSchema } from "@paper-gen/dto
 import { AUTH_CODES } from "./auth-codes";
 import { REFRESH_COOKIE_OPTIONS, ACCESS_COOKIE_OPTIONS } from "./cookie-options";
 import { requireUser } from "@/lib/request-guards";
+import { logService } from "@/modules/log/log.service";
+import { extractActor, type LogEntryInput } from "@/modules/log/log-context";
+import { LogAction, LogModule } from "@paper-gen/db";
 
 export class AuthController {
   constructor(private readonly _service: AuthService) {}
@@ -12,6 +15,17 @@ export class AuthController {
     try {
       const dto = loginSchema.parse(req.body);
       const tokens = await this._service.login(dto);
+
+      const user = await this._service.verifyAccessToken(tokens.accessToken);
+      const actor = extractActor(user, req);
+      actor.requestId = req.requestId;
+      await logService.log(actor, {
+        action: LogAction.LOGIN,
+        module: LogModule.AUTH,
+        entityType: "UserInfo",
+        entityUid: user.uid,
+        after: { loginId: dto.loginId, loginAt: new Date().toISOString() },
+      });
 
       res.cookie("access_token", tokens.accessToken, ACCESS_COOKIE_OPTIONS);
       res.cookie("refresh_token", tokens.refreshToken, REFRESH_COOKIE_OPTIONS);
@@ -26,24 +40,47 @@ export class AuthController {
       const refreshToken = (req.cookies?.refresh_token as string | undefined)
         ?? refreshSchema.parse(req.body).refreshToken;
 
-      // Best-effort: extract userUid from the access_token cookie so we can
-      // release all content locks held by the logging-out user.
       let userUid: string | undefined;
+      let user: Awaited<ReturnType<typeof this._service.verifyAccessToken>> | undefined;
       const accessToken = req.cookies?.access_token as string | undefined;
       if (accessToken) {
         try {
-          const user = await this._service.verifyAccessToken(accessToken);
+          user = await this._service.verifyAccessToken(accessToken);
           userUid = user.uid;
         } catch {
           // Token invalid — locks won't be released (acceptable fallback)
         }
       }
 
+      let releasedLocks: { entityType: string; entityUid: string }[] = [];
       if (refreshToken) {
-        await this._service.logout(refreshToken, userUid);
+        releasedLocks = await this._service.logout(refreshToken, userUid);
       } else if (userUid) {
-        // No refresh token but we still have the user identity — release locks
-        await this._service.releaseAllLocks(userUid);
+        releasedLocks = await this._service.releaseAllLocks(userUid);
+      }
+
+      if (user) {
+        const actor = extractActor(user, req);
+        actor.requestId = req.requestId;
+        await logService.log(actor, {
+          action: LogAction.LOGOUT,
+          module: LogModule.AUTH,
+          entityType: "UserInfo",
+          entityUid: userUid,
+          before: { sessionEnd: true },
+        });
+
+        if (releasedLocks.length > 0) {
+          const entries: LogEntryInput[] = releasedLocks.map((lock) => ({
+            action: LogAction.LOCK_RELEASE_ALL,
+            module: LogModule.AUTH,
+            entityType: lock.entityType,
+            entityUid: lock.entityUid,
+            before: { isLock: true, lockUserUid: userUid },
+            after: { isLock: false, lockUserUid: null },
+          }));
+          await logService.logMany(actor, entries);
+        }
       }
 
       res.clearCookie("access_token", { path: "/" });
@@ -77,6 +114,16 @@ export class AuthController {
       const dto = changePasswordSchema.parse(req.body);
       const user = requireUser(req);
       await this._service.changePassword(user.uid, dto);
+
+      const actor = extractActor(user, req);
+      actor.requestId = req.requestId;
+      await logService.log(actor, {
+        action: LogAction.PASSWORD_CHANGE,
+        module: LogModule.AUTH,
+        entityType: "UserInfo",
+        entityUid: user.uid,
+      });
+
       res.status(204).send();
     } catch (error) {
       next(error);
