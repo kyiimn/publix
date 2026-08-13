@@ -2,6 +2,7 @@ import { prisma } from "@paper-gen/db";
 import { createLogger } from "@paper-gen/core";
 import { HttpError } from "@/lib/http-error";
 import { throwPrismaAsHttpError } from "@/lib/db-error";
+import { assertMediaOwnership } from "@/lib/scope-assertions";
 import type {
   CreateWeekPlanRequest,
   UpdateWeekPlanRequest,
@@ -98,7 +99,8 @@ export class WeekPlanService {
     return formatWeekPlan(entity);
   };
 
-  create = async (_companyUid: string, dto: CreateWeekPlanRequest) => {
+  create = async (companyUid: string, dto: CreateWeekPlanRequest) => {
+    await assertMediaOwnership(companyUid, dto.mediaUid);
     const data = {
       mediaUid: dto.mediaUid,
       day: dto.day,
