@@ -109,9 +109,9 @@ export class PageLayoutController {
 
   unlock = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     try {
-      const { uid: userUid } = requireUser(req);
+      const { uid: userUid, companyUid } = requireUser(req);
       const { uid } = uidParamSchema.parse(req.params);
-      await this._service.unlock(uid, userUid);
+      await this._service.unlock(companyUid, uid, userUid);
       res.status(204).end();
     } catch (error) {
       next(error);

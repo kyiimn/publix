@@ -5,6 +5,7 @@ import { HttpError } from "@/lib/http-error";
 import { throwPrismaAsHttpError } from "@/lib/db-error";
 import { buildStorageDir } from "@paper-gen/storage";
 import { storage } from "@/lib/storage";
+import { assertEditionOwnership } from "@/lib/scope-assertions";
 import { InitialLayoutBuilder } from "./initial-layout-builder";
 import { createInitialPageLayout } from "./page-layout-creator";
 import type { PageLayoutListQuery, PageLayoutResponse, PageLayoutOpenResponse, PageStatusValue, CreateNewPageLayoutRequest } from "@paper-gen/dto";
@@ -100,7 +101,7 @@ export class PageLayoutService {
     const { mediaUid, pubDate } = query;
 
     const publish = await prisma.publish.findFirst({
-      where: { mediaUid, pubDate },
+      where: { mediaUid, pubDate, media: { companyUid } },
       select: { uid: true },
     });
     if (!publish) {
@@ -120,7 +121,7 @@ export class PageLayoutService {
     });
 
     const editions = await prisma.editionInfo.findMany({
-      where: { mediaUid, isUse: true },
+      where: { mediaUid, isUse: true, media: { companyUid } },
       orderBy: [{ sort: "asc" }],
     });
 
@@ -374,6 +375,8 @@ export class PageLayoutService {
       throw new HttpError(404, "PageLayout not found", "NOT_FOUND");
     }
 
+    await assertEditionOwnership(companyUid, targetEditionUid);
+
     const existing = await prisma.pageLayout.findUnique({
       where: { planUid_editionUid: { planUid: source.planUid, editionUid: targetEditionUid } },
     });
@@ -517,13 +520,17 @@ export class PageLayoutService {
     logger.log("PageLayout closed and unlocked", { uid, userUid });
   };
 
-  unlock = async (uid: string, userUid: string): Promise<void> => {
+  unlock = async (companyUid: string, uid: string, userUid: string): Promise<void> => {
     const entity = await prisma.pageLayout.findUnique({
       where: { uid },
-      select: { isLock: true, lockUserUid: true, updatedAt: true },
+      select: { isLock: true, lockUserUid: true, updatedAt: true, plan: { select: { publish: { select: { media: { select: { companyUid: true } } } } } } },
     });
 
     if (!entity) {
+      throw new HttpError(404, "PageLayout not found", "NOT_FOUND");
+    }
+
+    if (entity.plan.publish.media.companyUid !== companyUid) {
       throw new HttpError(404, "PageLayout not found", "NOT_FOUND");
     }
 
