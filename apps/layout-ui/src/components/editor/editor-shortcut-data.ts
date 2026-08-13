@@ -47,6 +47,8 @@ export const SHORTCUT_CATEGORIES: readonly ShortcutCategory[] = [
       { keys: ['Ctrl', '+', '1'], action: '100% 배율' },
       { keys: ['중간 마우스 드래그'], action: '캔버스 팬이동' },
       { keys: ['Delete', '/', 'Backspace'], action: '요소 삭제 대화상자 (레이아웃 요소 선택)' },
+      { keys: ['Tab'], action: '다음 요소로 이동. 레이아웃/일반 모드: 다음 box 단일 선택, 텍스트 편집 모드: 다음 단락 포커스 (순환)' },
+      { keys: ['Shift', '+', 'Tab'], action: '이전 요소로 이동. 레이아웃/일반 모드: 이전 box 단일 선택, 텍스트 편집 모드: 이전 단락 포커스 (순환)' },
     ],
   },
   {
@@ -132,8 +134,8 @@ export const SHORTCUT_CATEGORIES: readonly ShortcutCategory[] = [
       { keys: ['M'], action: '셀 병합/해제 토글' },
       { keys: ['W'], action: '선택 영역 열 너비 균등 분할' },
       { keys: ['H'], action: '선택 영역 행 높이 균등 분할' },
-      { keys: ['Tab'], action: '다음 셀 단락으로 포커스 이동 (텍스트 편집 중, 순환)' },
-      { keys: ['Shift', '+', 'Tab'], action: '이전 셀 단락으로 포커스 이동 (텍스트 편집 중, 순환)' },
+      { keys: ['Tab'], action: '다음 셀 단락으로 포커스 이동 (텍스트 편집 중). 마지막 셀에서 표 밖으로 빠져나감 (navigateByTab)' },
+      { keys: ['Shift', '+', 'Tab'], action: '이전 셀 단락으로 포커스 이동 (텍스트 편집 중). 첫 셀에서 표 밖으로 빠져나감 (navigateByTab)' },
     ],
   },
 ] as const;
