@@ -2,6 +2,9 @@ import { Request, Response, NextFunction } from "express";
 import { UserService } from "./user.service";
 import { createUserSchema, updateUserSchema, uidParamSchema, userListQuerySchema, checkLoginIdSchema } from "@paper-gen/dto";
 import { requireUser } from "@/lib/request-guards";
+import { logService } from "@/modules/log/log.service";
+import { extractActor } from "@/modules/log/log-context";
+import { LogAction, LogModule } from "@paper-gen/db";
 import type { UserEntity } from "./user.types";
 
 const formatUser = (entity: UserEntity) => ({
@@ -53,10 +56,21 @@ export class UserController {
 
   create = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     try {
-      const { companyUid } = requireUser(req);
+      const user = requireUser(req);
       const dto = createUserSchema.parse(req.body);
-      const user = await this._service.create(companyUid, dto);
-      res.status(201).json({ ok: true, data: formatUser(user) });
+      const created = await this._service.create(user.companyUid, dto);
+
+      const actor = extractActor(user, req);
+      actor.requestId = req.requestId;
+      await logService.log(actor, {
+        action: LogAction.CREATE,
+        module: LogModule.ADMIN,
+        entityType: "UserInfo",
+        entityUid: created.uid,
+        after: { name: dto.name, loginId: dto.loginId },
+      });
+
+      res.status(201).json({ ok: true, data: formatUser(created) });
     } catch (error) {
       next(error);
     }
@@ -64,11 +78,22 @@ export class UserController {
 
   update = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     try {
-      const { companyUid } = requireUser(req);
+      const user = requireUser(req);
       const { uid } = uidParamSchema.parse(req.params);
       const dto = updateUserSchema.parse(req.body);
-      const user = await this._service.update(companyUid, uid, dto);
-      res.status(200).json({ ok: true, data: formatUser(user) });
+      const updated = await this._service.update(user.companyUid, uid, dto);
+
+      const actor = extractActor(user, req);
+      actor.requestId = req.requestId;
+      await logService.log(actor, {
+        action: LogAction.UPDATE,
+        module: LogModule.ADMIN,
+        entityType: "UserInfo",
+        entityUid: uid,
+        after: { name: dto.name },
+      });
+
+      res.status(200).json({ ok: true, data: formatUser(updated) });
     } catch (error) {
       next(error);
     }
@@ -76,9 +101,19 @@ export class UserController {
 
   delete = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     try {
-      const { companyUid } = requireUser(req);
+      const user = requireUser(req);
       const { uid } = uidParamSchema.parse(req.params);
-      await this._service.delete(companyUid, uid);
+      await this._service.delete(user.companyUid, uid);
+
+      const actor = extractActor(user, req);
+      actor.requestId = req.requestId;
+      await logService.log(actor, {
+        action: LogAction.DELETE,
+        module: LogModule.ADMIN,
+        entityType: "UserInfo",
+        entityUid: uid,
+      });
+
       res.status(204).send();
     } catch (error) {
       next(error);

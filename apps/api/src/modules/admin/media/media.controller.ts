@@ -2,6 +2,9 @@ import { Request, Response, NextFunction } from "express";
 import { MediaService } from "./media.service";
 import { createMediaSchema, updateMediaSchema, mediaListQuerySchema, uidParamSchema } from "@paper-gen/dto";
 import { requireUser } from "@/lib/request-guards";
+import { logService } from "@/modules/log/log.service";
+import { extractActor } from "@/modules/log/log-context";
+import { LogAction, LogModule } from "@paper-gen/db";
 
 export class MediaController {
   constructor(private readonly _service: MediaService) {}
@@ -30,9 +33,20 @@ export class MediaController {
 
   create = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     try {
-      const { companyUid } = requireUser(req);
+      const user = requireUser(req);
       const dto = createMediaSchema.parse(req.body);
-      const media = await this._service.create(companyUid, dto);
+      const media = await this._service.create(user.companyUid, dto);
+
+      const actor = extractActor(user, req);
+      actor.requestId = req.requestId;
+      await logService.log(actor, {
+        action: LogAction.CREATE,
+        module: LogModule.ADMIN,
+        entityType: "MediaInfo",
+        entityUid: (media as unknown as { uid: string }).uid,
+        after: { name: dto.name, mediaId: dto.mediaId },
+      });
+
       res.status(201).json({ ok: true, data: media });
     } catch (error) {
       next(error);
@@ -41,10 +55,21 @@ export class MediaController {
 
   update = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     try {
-      const { companyUid } = requireUser(req);
+      const user = requireUser(req);
       const { uid } = uidParamSchema.parse(req.params);
       const dto = updateMediaSchema.parse(req.body);
-      const media = await this._service.update(companyUid, uid, dto);
+      const media = await this._service.update(user.companyUid, uid, dto);
+
+      const actor = extractActor(user, req);
+      actor.requestId = req.requestId;
+      await logService.log(actor, {
+        action: LogAction.UPDATE,
+        module: LogModule.ADMIN,
+        entityType: "MediaInfo",
+        entityUid: uid,
+        after: { name: dto.name },
+      });
+
       res.status(200).json({ ok: true, data: media });
     } catch (error) {
       next(error);
@@ -53,9 +78,19 @@ export class MediaController {
 
   delete = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     try {
-      const { companyUid } = requireUser(req);
+      const user = requireUser(req);
       const { uid } = uidParamSchema.parse(req.params);
-      await this._service.delete(companyUid, uid);
+      await this._service.delete(user.companyUid, uid);
+
+      const actor = extractActor(user, req);
+      actor.requestId = req.requestId;
+      await logService.log(actor, {
+        action: LogAction.DELETE,
+        module: LogModule.ADMIN,
+        entityType: "MediaInfo",
+        entityUid: uid,
+      });
+
       res.status(204).send();
     } catch (error) {
       next(error);

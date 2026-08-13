@@ -2,6 +2,9 @@ import { Request, Response, NextFunction } from "express";
 import { MediaAiService } from "./media-ai.service";
 import { upsertMediaAiSchema } from "@paper-gen/dto";
 import { requireUser, requireScopeCompany, requireScopeMedia } from "@/lib/request-guards";
+import { logService } from "@/modules/log/log.service";
+import { extractActor } from "@/modules/log/log-context";
+import { LogAction, LogModule } from "@paper-gen/db";
 
 /**
  * Admin-scoped MediaAI controller.
@@ -35,10 +38,21 @@ export class MediaAiController {
    */
   upsertByUid = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     try {
-      const { companyUid } = requireUser(req);
+      const user = requireUser(req);
       const { uid } = req.params as { uid: string };
       const dto = upsertMediaAiSchema.parse(req.body);
-      const ai = await this._service.upsertByMediaUid(companyUid, uid, dto);
+      const ai = await this._service.upsertByMediaUid(user.companyUid, uid, dto);
+
+      const actor = extractActor(user, req);
+      actor.requestId = req.requestId;
+      await logService.log(actor, {
+        action: LogAction.UPSERT,
+        module: LogModule.ADMIN,
+        entityType: "MediaAIInfo",
+        entityUid: uid,
+        after: { type: dto.type, isUse: dto.isUse },
+      });
+
       res.status(200).json({ ok: true, data: ai });
     } catch (error) {
       next(error);

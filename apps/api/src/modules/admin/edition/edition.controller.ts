@@ -2,6 +2,9 @@ import { Request, Response, NextFunction } from "express";
 import { EditionService } from "./edition.service";
 import { createEditionSchema, updateEditionSchema, uidParamSchema, editionListQuerySchema } from "@paper-gen/dto";
 import { requireUser } from "@/lib/request-guards";
+import { logService } from "@/modules/log/log.service";
+import { extractActor } from "@/modules/log/log-context";
+import { LogAction, LogModule } from "@paper-gen/db";
 
 export class EditionController {
   constructor(private readonly _service: EditionService) {}
@@ -30,9 +33,20 @@ export class EditionController {
 
   create = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     try {
-      const { companyUid } = requireUser(req);
+      const user = requireUser(req);
       const dto = createEditionSchema.parse(req.body);
-      const entity = await this._service.create(companyUid, dto);
+      const entity = await this._service.create(user.companyUid, dto);
+
+      const actor = extractActor(user, req);
+      actor.requestId = req.requestId;
+      await logService.log(actor, {
+        action: LogAction.CREATE,
+        module: LogModule.ADMIN,
+        entityType: "EditionInfo",
+        entityUid: (entity as unknown as { uid: string }).uid,
+        after: { name: dto.name, id: dto.id },
+      });
+
       res.status(201).json({ ok: true, data: entity });
     } catch (error) {
       next(error);
@@ -41,10 +55,21 @@ export class EditionController {
 
   update = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     try {
-      const { companyUid } = requireUser(req);
+      const user = requireUser(req);
       const { uid } = uidParamSchema.parse(req.params);
       const dto = updateEditionSchema.parse(req.body);
-      const entity = await this._service.update(companyUid, uid, dto);
+      const entity = await this._service.update(user.companyUid, uid, dto);
+
+      const actor = extractActor(user, req);
+      actor.requestId = req.requestId;
+      await logService.log(actor, {
+        action: LogAction.UPDATE,
+        module: LogModule.ADMIN,
+        entityType: "EditionInfo",
+        entityUid: uid,
+        after: { name: dto.name },
+      });
+
       res.status(200).json({ ok: true, data: entity });
     } catch (error) {
       next(error);
@@ -53,9 +78,19 @@ export class EditionController {
 
   delete = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     try {
-      const { companyUid } = requireUser(req);
+      const user = requireUser(req);
       const { uid } = uidParamSchema.parse(req.params);
-      await this._service.delete(companyUid, uid);
+      await this._service.delete(user.companyUid, uid);
+
+      const actor = extractActor(user, req);
+      actor.requestId = req.requestId;
+      await logService.log(actor, {
+        action: LogAction.DELETE,
+        module: LogModule.ADMIN,
+        entityType: "EditionInfo",
+        entityUid: uid,
+      });
+
       res.status(204).send();
     } catch (error) {
       next(error);

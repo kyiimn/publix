@@ -9,7 +9,7 @@ const logger = createLogger("DeptService");
 
 const DEPT_INCLUDE = { company: { select: { name: true } } } as const;
 
-const formatDept = (dept: { company: { name: string }; [k: string]: unknown }) => {
+const formatDept = (dept: { uid: string; company: { name: string } }) => {
   const { company, ...rest } = dept;
   return { ...rest, companyName: company.name };
 };

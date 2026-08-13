@@ -2,6 +2,9 @@ import { Request, Response, NextFunction } from "express";
 import { RegionService } from "./region.service";
 import { createRegionSchema, updateRegionSchema, uidParamSchema, regionListQuerySchema } from "@paper-gen/dto";
 import { requireUser } from "@/lib/request-guards";
+import { logService } from "@/modules/log/log.service";
+import { extractActor } from "@/modules/log/log-context";
+import { LogAction, LogModule } from "@paper-gen/db";
 
 export class RegionController {
   constructor(private readonly _service: RegionService) {}
@@ -30,9 +33,20 @@ export class RegionController {
 
   create = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     try {
-      const { companyUid } = requireUser(req);
+      const user = requireUser(req);
       const dto = createRegionSchema.parse(req.body);
-      const entity = await this._service.create(companyUid, dto);
+      const entity = await this._service.create(user.companyUid, dto);
+
+      const actor = extractActor(user, req);
+      actor.requestId = req.requestId;
+      await logService.log(actor, {
+        action: LogAction.CREATE,
+        module: LogModule.ADMIN,
+        entityType: "RegionInfo",
+        entityUid: (entity as unknown as { uid: string }).uid,
+        after: { name: dto.name, code: dto.code },
+      });
+
       res.status(201).json({ ok: true, data: entity });
     } catch (error) {
       next(error);
@@ -41,10 +55,21 @@ export class RegionController {
 
   update = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     try {
-      const { companyUid } = requireUser(req);
+      const user = requireUser(req);
       const { uid } = uidParamSchema.parse(req.params);
       const dto = updateRegionSchema.parse(req.body);
-      const entity = await this._service.update(companyUid, uid, dto);
+      const entity = await this._service.update(user.companyUid, uid, dto);
+
+      const actor = extractActor(user, req);
+      actor.requestId = req.requestId;
+      await logService.log(actor, {
+        action: LogAction.UPDATE,
+        module: LogModule.ADMIN,
+        entityType: "RegionInfo",
+        entityUid: uid,
+        after: { name: dto.name },
+      });
+
       res.status(200).json({ ok: true, data: entity });
     } catch (error) {
       next(error);
@@ -53,9 +78,19 @@ export class RegionController {
 
   delete = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     try {
-      const { companyUid } = requireUser(req);
+      const user = requireUser(req);
       const { uid } = uidParamSchema.parse(req.params);
-      await this._service.delete(companyUid, uid);
+      await this._service.delete(user.companyUid, uid);
+
+      const actor = extractActor(user, req);
+      actor.requestId = req.requestId;
+      await logService.log(actor, {
+        action: LogAction.DELETE,
+        module: LogModule.ADMIN,
+        entityType: "RegionInfo",
+        entityUid: uid,
+      });
+
       res.status(204).send();
     } catch (error) {
       next(error);

@@ -2,6 +2,9 @@ import { Request, Response, NextFunction } from "express";
 import { PageStructService } from "./page-struct.service";
 import { createPageStructSchema, updatePageStructSchema, uidParamSchema, pageStructListQuerySchema } from "@paper-gen/dto";
 import { requireUser } from "@/lib/request-guards";
+import { logService } from "@/modules/log/log.service";
+import { extractActor } from "@/modules/log/log-context";
+import { LogAction, LogModule } from "@paper-gen/db";
 
 export class PageStructController {
   constructor(private readonly _service: PageStructService) {}
@@ -30,9 +33,20 @@ export class PageStructController {
 
   create = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     try {
-      const { companyUid } = requireUser(req);
+      const user = requireUser(req);
       const dto = createPageStructSchema.parse(req.body);
-      const entity = await this._service.create(companyUid, dto);
+      const entity = await this._service.create(user.companyUid, dto);
+
+      const actor = extractActor(user, req);
+      actor.requestId = req.requestId;
+      await logService.log(actor, {
+        action: LogAction.CREATE,
+        module: LogModule.ADMIN,
+        entityType: "PageStructInfo",
+        entityUid: (entity as unknown as { uid: string }).uid,
+        after: { name: dto.name },
+      });
+
       res.status(201).json({ ok: true, data: entity });
     } catch (error) {
       next(error);
@@ -41,10 +55,21 @@ export class PageStructController {
 
   update = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     try {
-      const { companyUid } = requireUser(req);
+      const user = requireUser(req);
       const { uid } = uidParamSchema.parse(req.params);
       const dto = updatePageStructSchema.parse(req.body);
-      const entity = await this._service.update(companyUid, uid, dto);
+      const entity = await this._service.update(user.companyUid, uid, dto);
+
+      const actor = extractActor(user, req);
+      actor.requestId = req.requestId;
+      await logService.log(actor, {
+        action: LogAction.UPDATE,
+        module: LogModule.ADMIN,
+        entityType: "PageStructInfo",
+        entityUid: uid,
+        after: { sort: dto.sort, isUse: dto.isUse },
+      });
+
       res.status(200).json({ ok: true, data: entity });
     } catch (error) {
       next(error);
@@ -53,9 +78,19 @@ export class PageStructController {
 
   delete = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     try {
-      const { companyUid } = requireUser(req);
+      const user = requireUser(req);
       const { uid } = uidParamSchema.parse(req.params);
-      await this._service.delete(companyUid, uid);
+      await this._service.delete(user.companyUid, uid);
+
+      const actor = extractActor(user, req);
+      actor.requestId = req.requestId;
+      await logService.log(actor, {
+        action: LogAction.DELETE,
+        module: LogModule.ADMIN,
+        entityType: "PageStructInfo",
+        entityUid: uid,
+      });
+
       res.status(204).send();
     } catch (error) {
       next(error);
