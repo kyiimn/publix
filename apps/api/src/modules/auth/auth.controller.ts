@@ -1,8 +1,9 @@
 import { Request, Response, NextFunction } from "express";
 import { AuthService } from "./auth.service";
-import { loginSchema, refreshSchema } from "@paper-gen/dto";
+import { loginSchema, refreshSchema, changePasswordSchema } from "@paper-gen/dto";
 import { AUTH_CODES } from "./auth-codes";
 import { REFRESH_COOKIE_OPTIONS, ACCESS_COOKIE_OPTIONS } from "./cookie-options";
+import { requireUser } from "@/lib/request-guards";
 
 export class AuthController {
   constructor(private readonly _service: AuthService) {}
@@ -59,5 +60,26 @@ export class AuthController {
       return;
     }
     res.status(200).json({ ok: true, data: req.user });
+  };
+
+  /**
+   * Change the authenticated user's own password.
+   * Validates the request body with `changePasswordSchema` and delegates to
+   * the service, which verifies the current password before updating.
+   * @param req - Express request with `req.user` set by `authenticate`
+   * @param res - Express response
+   * @param next - Express error handler
+   * @returns void (sends 204 on success)
+   * @throws HttpError 401 if the current password is incorrect
+   */
+  changePassword = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+    try {
+      const dto = changePasswordSchema.parse(req.body);
+      const user = requireUser(req);
+      await this._service.changePassword(user.uid, dto);
+      res.status(204).send();
+    } catch (error) {
+      next(error);
+    }
   };
 }

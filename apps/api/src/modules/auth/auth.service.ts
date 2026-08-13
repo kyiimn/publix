@@ -1,10 +1,13 @@
 import * as bcrypt from "bcrypt";
 import { SignJWT, jwtVerify } from "jose";
 import { prisma, Prisma } from "@paper-gen/db";
+import { createLogger } from "@paper-gen/core";
 import { HttpError } from "@/lib/http-error";
 import { AUTH_CODES } from "./auth-codes";
 import type { AuthUserEntity, TokenPair } from "./auth.types";
-import type { LoginRequest } from "@paper-gen/dto";
+import type { LoginRequest, ChangePasswordRequest } from "@paper-gen/dto";
+
+const logger = createLogger("AuthService");
 
 const ACCESS_SECRET = new TextEncoder().encode(
   process.env.JWT_ACCESS_SECRET ?? "change-me",
@@ -14,6 +17,7 @@ const REFRESH_SECRET = new TextEncoder().encode(
 );
 const ACCESS_EXPIRE_SEC = Number(process.env.JWT_ACCESS_EXPIRE ?? 3600);
 const REFRESH_EXPIRE_SEC = Number(process.env.JWT_REFRESH_EXPIRE ?? 1209600);
+const SALT_ROUNDS = Number(process.env.PASSWORD_HASH_SALT ?? 10);
 
 /** Extra fields embedded in the JWT access token alongside `sub`. */
 interface AccessPayload {
@@ -241,6 +245,45 @@ export class AuthService {
       isPrintControl: role.isPrintControl,
       isUse: role.isUse,
     };
+  }
+
+  /**
+   * Change the authenticated user's password after verifying the current one.
+   *
+   * Revokes all existing refresh tokens for the user so that other sessions
+   * are forced to re-authenticate with the new password (single-session policy,
+   * consistent with {@link AuthService.issueTokens}).
+   *
+   * @param userUid - The authenticated user's UID (from `req.user.uid`)
+   * @param dto - `{ currentPassword, newPassword }` (validated by `changePasswordSchema`)
+   * @throws HttpError 401 if `currentPassword` does not match the stored hash
+   * @throws HttpError 401 if the user no longer exists
+   * @example
+   * await authService.changePassword(user.uid, {
+   *   currentPassword: 'old-pass-123',
+   *   newPassword: 'new-pass-456',
+   * });
+   */
+  async changePassword(userUid: string, dto: ChangePasswordRequest): Promise<void> {
+    const user = await prisma.userInfo.findUnique({
+      where: { uid: userUid },
+      select: { uid: true, password: true },
+    });
+    if (!user) throw new HttpError(401, "User not found", AUTH_CODES.USER_NOT_FOUND);
+
+    const valid = await bcrypt.compare(dto.currentPassword, user.password);
+    if (!valid) throw new HttpError(401, "Invalid credentials", AUTH_CODES.INVALID_CREDENTIALS);
+
+    const hashedPassword = await bcrypt.hash(dto.newPassword, SALT_ROUNDS);
+    await prisma.userInfo.update({
+      where: { uid: userUid },
+      data: { password: hashedPassword },
+    });
+
+    // Revoke all refresh tokens — forces re-login on other sessions.
+    await prisma.userToken.deleteMany({ where: { userUid } });
+
+    logger.log("Password changed", { userUid });
   }
 
   // ── Private helpers ─────────────────────────────────────────────────
