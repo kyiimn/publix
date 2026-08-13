@@ -9,7 +9,7 @@
 
 import { ApiError } from './api';
 import type { MeResponse } from '@paper-gen/dto';
-import { loginSchema } from '@paper-gen/dto';
+import { loginSchema, changePasswordSchema } from '@paper-gen/dto';
 
 const getApiOrigin = (): string => import.meta.env.VITE_API_ORIGIN || '';
 
@@ -133,4 +133,35 @@ export const authMe = async (): Promise<MeResponse> => {
   }
 
   return (await unwrapEnvelope<MeResponse>(response))!;
+};
+
+/**
+ * POST /auth/change-password — change the authenticated user's own password.
+ * Requires the current password for verification and a new password meeting
+ * the server-side constraints (min 8, max 128, must differ from current).
+ * Authentication is handled by the HttpOnly access_token cookie.
+ * @param currentPassword - The user's current password
+ * @param newPassword - The new password (min 8, max 128)
+ * @throws ApiError on non-OK responses (e.g. 401 for wrong current password)
+ */
+export const authChangePassword = async (
+  currentPassword: string,
+  newPassword: string,
+): Promise<void> => {
+  const parsed = changePasswordSchema.safeParse({ currentPassword, newPassword });
+  if (!parsed.success) {
+    throw new ApiError(400, parsed.error.issues.map((i) => i.message).join(', '));
+  }
+
+  const url = `${getApiOrigin()}${AUTH_PATH}/change-password`;
+  const response = await fetch(url, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(parsed.data),
+    ...CREDENTIALS_INCLUDE,
+  });
+
+  if (!response.ok) {
+    await parseAuthError(response);
+  }
 };
