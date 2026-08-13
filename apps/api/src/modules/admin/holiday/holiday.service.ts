@@ -2,6 +2,7 @@ import { prisma } from "@paper-gen/db";
 import { createLogger } from "@paper-gen/core";
 import { HttpError } from "@/lib/http-error";
 import { throwPrismaAsHttpError } from "@/lib/db-error";
+import { assertMediaOwnership } from "@/lib/scope-assertions";
 import { DEFAULT_LIMIT } from "@paper-gen/dto";
 import type { CreateHolidayRequest, UpdateHolidayRequest, HolidayListQuery, BatchCreateByPublicHolidayRequest, DeleteAllHolidayQuery, PublicHolidayItemResponse } from "@paper-gen/dto";
 import { KOREAN_PUBLIC_HOLIDAYS, resolvePublicHolidays } from "./korean-public-holidays.js";
@@ -61,6 +62,7 @@ export class HolidayService {
   };
 
   create = async (companyUid: string, dto: CreateHolidayRequest) => {
+    await assertMediaOwnership(companyUid, dto.mediaUid);
     try {
       const entity = await prisma.holiday.create({
         data: { ...dto, mediaUid: dto.mediaUid },
@@ -101,6 +103,7 @@ export class HolidayService {
   };
 
   batchCreateByPublicHoliday = async (companyUid: string, dto: BatchCreateByPublicHolidayRequest) => {
+    await assertMediaOwnership(companyUid, dto.mediaUid);
     const { mediaUid, year, holidays: selectedHolidayNames } = dto;
 
     const allResolved = resolvePublicHolidays(year, lunarToSolar);

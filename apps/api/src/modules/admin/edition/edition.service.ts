@@ -2,6 +2,7 @@ import { prisma } from "@paper-gen/db";
 import { createLogger } from "@paper-gen/core";
 import { HttpError } from "@/lib/http-error";
 import { throwPrismaAsHttpError } from "@/lib/db-error";
+import { assertMediaOwnership } from "@/lib/scope-assertions";
 import { DEFAULT_LIMIT } from "@paper-gen/dto";
 import type { CreateEditionRequest, UpdateEditionRequest, EditionListQuery } from "@paper-gen/dto";
 
@@ -53,6 +54,7 @@ export class EditionService {
   };
 
   create = async (companyUid: string, dto: CreateEditionRequest) => {
+    await assertMediaOwnership(companyUid, dto.mediaUid);
     try {
       const entity = await prisma.editionInfo.create({
         data: { ...dto, mediaUid: dto.mediaUid },

@@ -2,6 +2,7 @@ import { prisma } from "@paper-gen/db";
 import { createLogger } from "@paper-gen/core";
 import { HttpError } from "@/lib/http-error";
 import { throwPrismaAsHttpError } from "@/lib/db-error";
+import { assertMediaOwnership } from "@/lib/scope-assertions";
 import { DEFAULT_LIMIT } from "@paper-gen/dto";
 import type { CreateRegionRequest, UpdateRegionRequest, RegionListQuery } from "@paper-gen/dto";
 
@@ -58,6 +59,7 @@ export class RegionService {
   };
 
   create = async (companyUid: string, dto: CreateRegionRequest) => {
+    await assertMediaOwnership(companyUid, dto.mediaUid);
     try {
       const entity = await prisma.regionInfo.create({
         data: { ...dto, mediaUid: dto.mediaUid },

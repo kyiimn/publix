@@ -2,6 +2,7 @@ import { prisma } from "@paper-gen/db";
 import { createLogger } from "@paper-gen/core";
 import { HttpError } from "@/lib/http-error";
 import { throwPrismaAsHttpError } from "@/lib/db-error";
+import { assertMediaOwnership } from "@/lib/scope-assertions";
 import { DEFAULT_LIMIT } from "@paper-gen/dto";
 import type { CreateAdInfoRequest, UpdateAdInfoRequest, AdInfoListQuery } from "@paper-gen/dto";
 
@@ -53,6 +54,7 @@ export class AdInfoService {
   };
 
   create = async (companyUid: string, dto: CreateAdInfoRequest) => {
+    await assertMediaOwnership(companyUid, dto.mediaUid);
     try {
       const adInfo = await prisma.adInfo.create({
         data: {

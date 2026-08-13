@@ -2,6 +2,7 @@ import { prisma } from "@paper-gen/db";
 import { createLogger } from "@paper-gen/core";
 import { HttpError } from "@/lib/http-error";
 import { throwPrismaAsHttpError } from "@/lib/db-error";
+import { assertMediaOwnership } from "@/lib/scope-assertions";
 import { DEFAULT_LIMIT } from "@paper-gen/dto";
 import type { CreateSectionRequest, UpdateSectionRequest, SectionListQuery } from "@paper-gen/dto";
 
@@ -58,6 +59,7 @@ export class SectionService {
   };
 
   create = async (companyUid: string, dto: CreateSectionRequest) => {
+    await assertMediaOwnership(companyUid, dto.mediaUid);
     try {
       const entity = await prisma.sectionInfo.create({
         data: { ...dto, mediaUid: dto.mediaUid },
