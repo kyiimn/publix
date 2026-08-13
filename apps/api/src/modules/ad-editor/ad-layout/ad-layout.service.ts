@@ -5,6 +5,7 @@ import { HttpError } from "@/lib/http-error";
 import { throwPrismaAsHttpError } from "@/lib/db-error";
 import { buildStorageDir } from "@paper-gen/storage";
 import { storage } from "@/lib/storage";
+import { assertEditionOwnership, assertAdRegionOwnership } from "@/lib/scope-assertions";
 import { InitialLayoutBuilder } from "@/modules/editor/page-layout/initial-layout-builder";
 import type {
   AdLayoutListQuery,
@@ -106,7 +107,7 @@ export class AdLayoutService {
     const { mediaUid, pubDate } = query;
 
     const publish = await prisma.publish.findFirst({
-      where: { mediaUid, pubDate },
+      where: { mediaUid, pubDate, media: { companyUid } },
       select: { uid: true },
     });
     if (!publish) {
@@ -130,7 +131,7 @@ export class AdLayoutService {
     });
 
     const editions = await prisma.editionInfo.findMany({
-      where: { mediaUid, isUse: true },
+      where: { mediaUid, isUse: true, media: { companyUid } },
       orderBy: [{ sort: "asc" }],
     });
 
@@ -262,6 +263,9 @@ export class AdLayoutService {
       throw new HttpError(404, "PagePlan not found", "NOT_FOUND");
     }
 
+    await assertEditionOwnership(companyUid, editionUid);
+    await assertAdRegionOwnership(companyUid, adRegionUid);
+
     const existing = await prisma.pageLayoutAd.findUnique({
       where: { planUid_editionUid_adRegionUid: { planUid, editionUid, adRegionUid } },
     });
@@ -322,6 +326,11 @@ export class AdLayoutService {
     });
     if (!plan || plan.publish.media.companyUid !== companyUid) {
       throw new HttpError(404, "PagePlan not found", "NOT_FOUND");
+    }
+
+    await assertEditionOwnership(companyUid, editionUid);
+    for (const adRegionUid of adRegionUids) {
+      await assertAdRegionOwnership(companyUid, adRegionUid);
     }
 
     const existing = await prisma.pageLayoutAd.findMany({
@@ -398,6 +407,11 @@ export class AdLayoutService {
     });
     if (!plan || plan.publish.media.companyUid !== companyUid) {
       throw new HttpError(404, "PagePlan not found", "NOT_FOUND");
+    }
+
+    await assertEditionOwnership(companyUid, editionUid);
+    for (const adRegionUid of adRegionUids) {
+      await assertAdRegionOwnership(companyUid, adRegionUid);
     }
 
     const existing = await prisma.pageLayoutAd.findMany({
@@ -565,13 +579,17 @@ export class AdLayoutService {
     logger.log("AdLayout closed and unlocked", { uid, userUid });
   };
 
-  unlock = async (uid: string, userUid: string): Promise<void> => {
+  unlock = async (companyUid: string, uid: string, userUid: string): Promise<void> => {
     const entity = await prisma.pageLayoutAd.findUnique({
       where: { uid },
-      select: { isLock: true, lockUserUid: true, updatedAt: true },
+      select: { isLock: true, lockUserUid: true, updatedAt: true, plan: { select: { publish: { select: { media: { select: { companyUid: true } } } } } } },
     });
 
     if (!entity) {
+      throw new HttpError(404, "AdLayout not found", "NOT_FOUND");
+    }
+
+    if (entity.plan.publish.media.companyUid !== companyUid) {
       throw new HttpError(404, "AdLayout not found", "NOT_FOUND");
     }
 
@@ -701,6 +719,8 @@ export class AdLayoutService {
     if (!source || source.plan.publish.media.companyUid !== companyUid) {
       throw new HttpError(404, "AdLayout not found", "NOT_FOUND");
     }
+
+    await assertEditionOwnership(companyUid, targetEditionUid);
 
     const existing = await prisma.pageLayoutAd.findUnique({
       where: { planUid_editionUid_adRegionUid: { planUid: source.planUid, editionUid: targetEditionUid, adRegionUid: source.adRegionUid } },
