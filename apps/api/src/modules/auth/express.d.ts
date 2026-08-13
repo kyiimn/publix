@@ -12,6 +12,8 @@ declare global {
       scopeCompany?: import("@paper-gen/db").CompanyInfo;
       /** Media scope entity with company relation, set by validateMediaScope middleware. */
       scopeMedia?: MediaInfoWithCompany;
+      /** Request ID for audit log correlation, set by requestIdMiddleware. */
+      requestId?: string;
     }
   }
 }
