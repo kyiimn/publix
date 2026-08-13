@@ -2,7 +2,7 @@ import express, { Application, Request, Response, NextFunction } from "express";
 import cors from "cors";
 import cookieParser from "cookie-parser";
 import { ZodError } from "zod";
-import { createLogger } from "@paper-gen/core";
+import { createLogger, ErrorCode } from "@paper-gen/core";
 import { allowIP } from "@/middlewares/ip-filter.middleware";
 import { decimalJsonMiddleware } from "@/middlewares/decimal-json.middleware";
 import authRouter from "@/modules/auth/auth.route";
@@ -64,7 +64,7 @@ app.get("/ping", (_req: Request, res: Response) => {
 });
 
 app.use((_req: Request, res: Response) => {
-  res.status(404).json({ ok: false, message: "Not found" });
+  res.status(404).json({ ok: false, message: "Not found", code: ErrorCode.ROUTE_NOT_FOUND });
 });
 
 // Express error-handling middleware REQUIRES exactly 4 parameters.
@@ -74,6 +74,7 @@ app.use((err: unknown, _req: Request, res: Response, _next: NextFunction) => {
     res.status(422).json({
       ok: false,
       message: "Validation error",
+      code: ErrorCode.VALIDATION_ERROR,
       errors: err.flatten().fieldErrors,
     });
     return;

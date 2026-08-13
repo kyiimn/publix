@@ -1,0 +1,354 @@
+/**
+ * Centralized error code registry and Korean message map.
+ *
+ * Single source of truth for machine-readable error codes (returned by the API
+ * in `{ ok, message, code }` responses) and their user-facing Korean messages.
+ *
+ * The API server throws `HttpError(status, message, code)` where `code` is one
+ * of the {@link ErrorCode} values. The UI clients import
+ * {@link resolveErrorMessage} to translate the `code` (or a legacy English
+ * `message` string from pre-code servers) into a localized Korean string.
+ *
+ * ## Resolution order
+ *
+ * `resolveErrorMessage` tries, in order:
+ * 1. `code` → `ERROR_MESSAGES_KR[code]` (primary — machine-readable)
+ * 2. `message` → `LEGACY_MESSAGE_MAP_KR[message]` (fallback for pre-code servers)
+ * 3. HTTP `status` → `HTTP_STATUS_MESSAGES_KR[status]` (generic status fallback)
+ * 4. The server `message` itself if it is already Korean (starts with 가-힣)
+ * 5. The provided `fallback` string
+ *
+ * @example
+ * ```typescript
+ * import { resolveErrorMessage, type ErrorCode } from '@paper-gen/core';
+ *
+ * // In a UI catch block:
+ * catch (err) {
+ *   if (err instanceof ApiError) {
+ *     const msg = resolveErrorMessage(err.code, err.message, err.status);
+ *     toast.error(msg);
+ *   }
+ * }
+ * ```
+ */
+
+// ── Error code constants ────────────────────────────────────────────
+
+/**
+ * Machine-readable error codes used across the paper-gen API.
+ *
+ * Each code travels over the wire in the `code` field of
+ * `{ ok: false, message, code }` error envelopes. Clients map these to
+ * localized strings via {@link ERROR_MESSAGES_KR}.
+ *
+ * Grouped by domain:
+ * - **AUTH** — authentication & authorization
+ * - **SCOPE** — request scope resolution (company/media context)
+ * - **LAYOUT** — page & ad layout editing
+ * - **PLAN** — daily/weekly plan management
+ * - **LOCK** — optimistic locking conflicts
+ * - **FILE** — storage file read errors
+ * - **PRINT** — print-control (press/unpress) state
+ * - **AI** — AI chat & model fetching
+ * - **STORAGE** — storage endpoint errors
+ * - **GENERIC** — cross-cutting codes (not-found, duplicate, validation, etc.)
+ */
+export const ErrorCode = {
+  // AUTH
+  INVALID_CREDENTIALS: 'INVALID_CREDENTIALS',
+  USER_DISABLED: 'USER_DISABLED',
+  COMPANY_DISABLED: 'COMPANY_DISABLED',
+  NO_ROLE: 'NO_ROLE',
+  USER_NOT_FOUND: 'USER_NOT_FOUND',
+  TOKEN_EXPIRED: 'TOKEN_EXPIRED',
+  INVALID_TOKEN: 'INVALID_TOKEN',
+  INVALID_TOKEN_PAYLOAD: 'INVALID_TOKEN_PAYLOAD',
+  UNAUTHORIZED: 'UNAUTHORIZED',
+  AUTH_REQUIRED: 'AUTH_REQUIRED',
+  ADMIN_REQUIRED: 'ADMIN_REQUIRED',
+
+  // SCOPE
+  COMPANY_REQUIRED: 'COMPANY_REQUIRED',
+  SCOPE_COMPANY_MISSING: 'SCOPE_COMPANY_MISSING',
+  SCOPE_MEDIA_MISSING: 'SCOPE_MEDIA_MISSING',
+
+  // LAYOUT
+  DUPLICATE_PAGE_LAYOUT: 'DUPLICATE_PAGE_LAYOUT',
+  PAGE_LAYOUT_LOCKED: 'PAGE_LAYOUT_LOCKED',
+  PAGE_LAYOUT_NOT_LOCKED: 'PAGE_LAYOUT_NOT_LOCKED',
+  DUPLICATE_AD_LAYOUT: 'DUPLICATE_AD_LAYOUT',
+  AD_LAYOUT_LOCKED: 'AD_LAYOUT_LOCKED',
+  AD_LAYOUT_NOT_LOCKED: 'AD_LAYOUT_NOT_LOCKED',
+  INITIAL_SOURCE_MISSING: 'INITIAL_SOURCE_MISSING',
+
+  // PLAN
+  PUBLISH_NOT_FOUND: 'PUBLISH_NOT_FOUND',
+  DAILY_PLAN_HAS_PRESSED_LAYOUT: 'DAILY_PLAN_HAS_PRESSED_LAYOUT',
+  DAILY_PLAN_HAS_LOCKED_LAYOUT: 'DAILY_PLAN_HAS_LOCKED_LAYOUT',
+  HEADER_OR_TEMPLATE_REQUIRED: 'HEADER_OR_TEMPLATE_REQUIRED',
+  NO_PUBLISH_DATE: 'NO_PUBLISH_DATE',
+
+  // LOCK
+  LOCKED_BY_OTHER: 'LOCKED_BY_OTHER',
+
+  // FILE
+  LAYOUT_FILE_MISSING: 'LAYOUT_FILE_MISSING',
+  AD_LAYOUT_FILE_MISSING: 'AD_LAYOUT_FILE_MISSING',
+  HEADER_FILE_MISSING: 'HEADER_FILE_MISSING',
+  TEMPLATE_FILE_MISSING: 'TEMPLATE_FILE_MISSING',
+
+  // PRINT
+  NOT_PRINTABLE: 'NOT_PRINTABLE',
+  NOT_PRESSED: 'NOT_PRESSED',
+  LOCKED: 'LOCKED',
+
+  // AI
+  AI_NOT_CONFIGURED: 'AI_NOT_CONFIGURED',
+  AI_CONFIG_INCOMPLETE: 'AI_CONFIG_INCOMPLETE',
+  AI_CHAT_FAILED: 'AI_CHAT_FAILED',
+  AI_MODELS_FETCH_FAILED: 'AI_MODELS_FETCH_FAILED',
+  AI_MODELS_URL_REQUIRED: 'AI_MODELS_URL_REQUIRED',
+
+  // STORAGE
+  INVALID_STORAGE_TYPE: 'INVALID_STORAGE_TYPE',
+  NOT_IMPLEMENTED: 'NOT_IMPLEMENTED',
+  INTERNAL_ERROR: 'INTERNAL_ERROR',
+
+  // GENERIC
+  NOT_FOUND: 'NOT_FOUND',
+  DUPLICATE: 'DUPLICATE',
+  DB_ERROR: 'DB_ERROR',
+  DEPT_SCOPE_MISMATCH: 'DEPT_SCOPE_MISMATCH',
+  VALIDATION_ERROR: 'VALIDATION_ERROR',
+  ROUTE_NOT_FOUND: 'ROUTE_NOT_FOUND',
+  IP_NOT_DETECTED: 'IP_NOT_DETECTED',
+  IP_NOT_ALLOWED: 'IP_NOT_ALLOWED',
+} as const;
+
+/**
+ * Union type of all known error codes.
+ *
+ * Derived from {@link ErrorCode} via `as const` + `keyof typeof`.
+ * Use this to type parameters that accept an error code string.
+ */
+export type ErrorCode = (typeof ErrorCode)[keyof typeof ErrorCode];
+
+// ── Korean message map ──────────────────────────────────────────────
+
+/**
+ * Korean user-facing messages indexed by {@link ErrorCode}.
+ *
+ * The map is `Readonly<Record<ErrorCode, string>>` so TypeScript enforces
+ * exhaustiveness — adding a new code to {@link ErrorCode} without adding its
+ * message here is a compile error.
+ *
+ * @example
+ * ```typescript
+ * import { ERROR_MESSAGES_KR, ErrorCode } from '@paper-gen/core';
+ *
+ * const msg: string = ERROR_MESSAGES_KR[ErrorCode.INVALID_CREDENTIALS];
+ * // → '아이디 또는 비밀번호가 올바르지 않습니다.'
+ * ```
+ */
+export const ERROR_MESSAGES_KR: Readonly<Record<ErrorCode, string>> = {
+  // AUTH
+  [ErrorCode.INVALID_CREDENTIALS]: '아이디 또는 비밀번호가 올바르지 않습니다.',
+  [ErrorCode.USER_DISABLED]: '비활성화된 계정입니다. 관리자에게 문의해주세요.',
+  [ErrorCode.COMPANY_DISABLED]: '소속 회사가 비활성화되었습니다. 관리자에게 문의해주세요.',
+  [ErrorCode.NO_ROLE]: '역할이 배정되지 않은 계정입니다. 관리자에게 문의해주세요.',
+  [ErrorCode.USER_NOT_FOUND]: '사용자를 찾을 수 없습니다. 다시 로그인해주세요.',
+  [ErrorCode.TOKEN_EXPIRED]: '로그인이 만료되었습니다. 다시 로그인해주세요.',
+  [ErrorCode.INVALID_TOKEN]: '인증이 유효하지 않습니다. 다시 로그인해주세요.',
+  [ErrorCode.INVALID_TOKEN_PAYLOAD]: '인증 정보가 올바르지 않습니다. 다시 로그인해주세요.',
+  [ErrorCode.UNAUTHORIZED]: '인증이 필요합니다. 다시 로그인해주세요.',
+  [ErrorCode.AUTH_REQUIRED]: '인증이 필요합니다. 다시 로그인해주세요.',
+  [ErrorCode.ADMIN_REQUIRED]: '접근 권한이 없습니다.',
+
+  // SCOPE
+  [ErrorCode.COMPANY_REQUIRED]: '회사 정보가 필요합니다. 관리자에게 문의해주세요.',
+  [ErrorCode.SCOPE_COMPANY_MISSING]: '요청 컨텍스트 오류가 발생했습니다. 잠시 후 다시 시도해주세요.',
+  [ErrorCode.SCOPE_MEDIA_MISSING]: '요청 컨텍스트 오류가 발생했습니다. 잠시 후 다시 시도해주세요.',
+
+  // LAYOUT
+  [ErrorCode.DUPLICATE_PAGE_LAYOUT]: '이미 해당 판의 지면이 존재합니다.',
+  [ErrorCode.PAGE_LAYOUT_LOCKED]: '다른 사용자가 편집 중인 지면입니다. 잠시 후 다시 시도하세요.',
+  [ErrorCode.PAGE_LAYOUT_NOT_LOCKED]: '잠금 중이 아닌 지면입니다.',
+  [ErrorCode.DUPLICATE_AD_LAYOUT]: '이미 해당 판·광고지역의 광고 지면이 존재합니다.',
+  [ErrorCode.AD_LAYOUT_LOCKED]: '다른 사용자가 편집 중인 광고 지면입니다. 잠시 후 다시 시도하세요.',
+  [ErrorCode.AD_LAYOUT_NOT_LOCKED]: '잠금 중이 아닌 광고 지면입니다.',
+  [ErrorCode.INITIAL_SOURCE_MISSING]: 'PagePlan에 PageHeader 또는 PageTemplate이 지정되어 있지 않습니다.',
+
+  // PLAN
+  [ErrorCode.PUBLISH_NOT_FOUND]: '해당 매체·게재일의 출판 정보가 없습니다. 일일 계획을 먼저 생성해주세요.',
+  [ErrorCode.DAILY_PLAN_HAS_PRESSED_LAYOUT]: '강판된 지면이 있어 일일계획을 변경할 수 없습니다.',
+  [ErrorCode.DAILY_PLAN_HAS_LOCKED_LAYOUT]: '편집 중인 지면이 있어 일일계획을 변경할 수 없습니다.',
+  [ErrorCode.HEADER_OR_TEMPLATE_REQUIRED]: 'pageHeaderUid 또는 pageTemplateUid 중 하나는 반드시 선택되어야 합니다.',
+  [ErrorCode.NO_PUBLISH_DATE]: '예정된 게재일이 없습니다. 매체의 게재요일 또는 휴일 설정을 확인하세요.',
+
+  // LOCK
+  [ErrorCode.LOCKED_BY_OTHER]: '잠근 사용자만 잠금 해제할 수 있습니다.',
+
+  // FILE
+  [ErrorCode.LAYOUT_FILE_MISSING]: '지면 파일을 읽을 수 없습니다. 관리자에게 문의해주세요.',
+  [ErrorCode.AD_LAYOUT_FILE_MISSING]: '광고 지면 파일을 읽을 수 없습니다. 관리자에게 문의해주세요.',
+  [ErrorCode.HEADER_FILE_MISSING]: '헤더 파일을 읽을 수 없습니다. 관리자에게 문의해주세요.',
+  [ErrorCode.TEMPLATE_FILE_MISSING]: '템플릿 파일을 읽을 수 없습니다. 관리자에게 문의해주세요.',
+
+  // PRINT
+  [ErrorCode.NOT_PRINTABLE]: '출력 가능한 상태가 아닙니다.',
+  [ErrorCode.NOT_PRESSED]: '강판 상태가 아닙니다.',
+  [ErrorCode.LOCKED]: '편집 중인 항목은 강판해제할 수 없습니다.',
+
+  // AI
+  [ErrorCode.AI_NOT_CONFIGURED]: 'AI가 설정되어 있지 않거나 비활성화되어 있습니다.',
+  [ErrorCode.AI_CONFIG_INCOMPLETE]: 'AI API Key 또는 Model이 설정되지 않았습니다.',
+  [ErrorCode.AI_CHAT_FAILED]: 'AI 호출에 실패했습니다. 잠시 후 다시 시도해주세요.',
+  [ErrorCode.AI_MODELS_FETCH_FAILED]: '모델 목록을 불러올 수 없습니다. 잠시 후 다시 시도해주세요.',
+  [ErrorCode.AI_MODELS_URL_REQUIRED]: 'CUSTOM 타입은 API URL이 필요합니다.',
+
+  // STORAGE
+  [ErrorCode.INVALID_STORAGE_TYPE]: '지원하지 않는 저장소 타입입니다.',
+  [ErrorCode.NOT_IMPLEMENTED]: '해당 기능은 지원되지 않습니다.',
+  [ErrorCode.INTERNAL_ERROR]: '서버에 오류가 발생했습니다. 잠시 후 다시 시도해주세요.',
+
+  // GENERIC
+  [ErrorCode.NOT_FOUND]: '대상을 찾을 수 없습니다.',
+  [ErrorCode.DUPLICATE]: '이미 존재하는 값입니다.',
+  [ErrorCode.DB_ERROR]: '데이터베이스 오류가 발생했습니다. 잠시 후 다시 시도해주세요.',
+  [ErrorCode.DEPT_SCOPE_MISMATCH]: '소속 업체의 부서가 아닙니다.',
+  [ErrorCode.VALIDATION_ERROR]: '입력값을 확인해주세요.',
+  [ErrorCode.ROUTE_NOT_FOUND]: '요청한 페이지를 찾을 수 없습니다.',
+  [ErrorCode.IP_NOT_DETECTED]: '클라이언트 IP를 확인할 수 없습니다.',
+  [ErrorCode.IP_NOT_ALLOWED]: '허용되지 않은 IP 주소입니다.',
+};
+
+// ── Legacy English message → Korean map (fallback) ───────────────────
+
+/**
+ * Maps legacy English `message` strings (from pre-code API versions) to
+ * Korean display strings.
+ *
+ * This is a backward-compatibility fallback for servers that return an error
+ * envelope without the `code` field. Modern servers always send `code`, so
+ * this map is only consulted when `code` is missing or unknown.
+ *
+ * @example
+ * ```typescript
+ * import { LEGACY_MESSAGE_MAP_KR } from '@paper-gen/core';
+ *
+ * const kr = LEGACY_MESSAGE_MAP_KR['Invalid credentials'];
+ * // → '아이디 또는 비밀번호가 올바르지 않습니다.'
+ * ```
+ */
+export const LEGACY_MESSAGE_MAP_KR: Readonly<Record<string, string>> = {
+  // Auth — English messages from auth.service.ts
+  'Invalid credentials': '아이디 또는 비밀번호가 올바르지 않습니다.',
+  'User account is disabled': '비활성화된 계정입니다. 관리자에게 문의해주세요.',
+  'Company account is disabled': '소속 회사가 비활성화되었습니다. 관리자에게 문의해주세요.',
+  'User has no role assigned': '역할이 배정되지 않은 계정입니다. 관리자에게 문의해주세요.',
+  'User not found': '사용자를 찾을 수 없습니다. 다시 로그인해주세요.',
+  'Invalid or expired refresh token': '로그인이 만료되었습니다. 다시 로그인해주세요.',
+  'Invalid refresh token': '로그인이 만료되었습니다. 다시 로그인해주세요.',
+  'Invalid or expired token': '로그인이 만료되었습니다. 다시 로그인해주세요.',
+  'Invalid token payload': '인증 정보가 올바르지 않습니다. 다시 로그인해주세요.',
+  'Refresh token required': '로그인이 필요합니다. 다시 로그인해주세요.',
+  Unauthorized: '인증이 필요합니다. 다시 로그인해주세요.',
+  'Authentication required': '인증이 필요합니다. 다시 로그인해주세요.',
+};
+
+// ── HTTP status → Korean fallback map ────────────────────────────────
+
+/**
+ * Generic Korean messages keyed by HTTP status code.
+ *
+ * Used when neither `code` nor `message` matches a known value — the last
+ * resort before the generic fallback string.
+ *
+ * @example
+ * ```typescript
+ * import { HTTP_STATUS_MESSAGES_KR } from '@paper-gen/core';
+ *
+ * const msg = HTTP_STATUS_MESSAGES_KR[500];
+ * // → '서버에 오류가 발생했습니다. 잠시 후 다시 시도해주세요.'
+ * ```
+ */
+export const HTTP_STATUS_MESSAGES_KR: Readonly<Record<number, string>> = {
+  400: '잘못된 요청입니다. 입력값을 확인해주세요.',
+  401: '인증이 필요합니다. 다시 로그인해주세요.',
+  403: '접근 권한이 없습니다.',
+  404: '요청한 리소스를 찾을 수 없습니다.',
+  409: '요청이 충돌했습니다. 잠시 후 다시 시도하세요.',
+  422: '입력값을 확인해주세요.',
+  500: '서버에 오류가 발생했습니다. 잠시 후 다시 시도해주세요.',
+  502: '서버가 현재 사용할 수 없습니다. 잠시 후 다시 시도해주세요.',
+  503: '서버가 현재 사용할 수 없습니다. 잠시 후 다시 시도해주세요.',
+  504: '서버가 현재 사용할 수 없습니다. 잠시 후 다시 시도해주세요.',
+};
+
+// ── Resolution helper ────────────────────────────────────────────────
+
+/**
+ * Resolve an API error to a user-facing Korean message.
+ *
+ * Resolution order:
+ * 1. `code` matches a key in {@link ERROR_MESSAGES_KR} → return that message.
+ * 2. `message` matches a key in {@link LEGACY_MESSAGE_MAP_KR} → return that message.
+ * 3. `status` matches a key in {@link HTTP_STATUS_MESSAGES_KR} → return that message.
+ * 4. `message` starts with a Korean character (가-힣) → return `message` as-is.
+ * 5. Return `fallback`.
+ *
+ * @param code   - Machine-readable error code from the API (may be `undefined`).
+ * @param message - Human-readable error message from the API (may be `undefined`).
+ * @param status - HTTP status code (may be `undefined`).
+ * @param fallback - Default message when no resolution succeeds. Defaults to a generic Korean string.
+ * @returns Resolved Korean message string.
+ *
+ * @example
+ * ```typescript
+ * import { resolveErrorMessage } from '@paper-gen/core';
+ *
+ * // Code-based resolution (modern server)
+ * resolveErrorMessage('INVALID_CREDENTIALS', 'Invalid credentials', 401);
+ * // → '아이디 또는 비밀번호가 올바르지 않습니다.'
+ *
+ * // Legacy message-based resolution (pre-code server)
+ * resolveErrorMessage(undefined, 'User account is disabled', 401);
+ * // → '비활성화된 계정입니다. 관리자에게 문의해주세요.'
+ *
+ * // HTTP status fallback (unknown code + unknown message)
+ * resolveErrorMessage(undefined, 'Something went wrong', 500);
+ * // → '서버에 오류가 발생했습니다. 잠시 후 다시 시도해주세요.'
+ * ```
+ */
+export const resolveErrorMessage = (
+  code: string | undefined,
+  message: string | undefined,
+  status: number | undefined,
+  fallback = '요청을 처리할 수 없습니다. 잠시 후 다시 시도하세요.',
+): string => {
+  // 1. Code-based resolution
+  if (code !== undefined) {
+    const byCode = ERROR_MESSAGES_KR[code as ErrorCode];
+    if (byCode !== undefined) return byCode;
+  }
+
+  // 2. Legacy message-based resolution
+  if (message !== undefined) {
+    const byLegacy = LEGACY_MESSAGE_MAP_KR[message];
+    if (byLegacy !== undefined) return byLegacy;
+  }
+
+  // 3. HTTP status-based resolution
+  if (status !== undefined) {
+    const byStatus = HTTP_STATUS_MESSAGES_KR[status];
+    if (byStatus !== undefined) return byStatus;
+  }
+
+  // 4. Korean message passthrough
+  if (message !== undefined && /^[가-힣]/.test(message)) {
+    return message;
+  }
+
+  // 5. Generic fallback
+  return fallback;
+};

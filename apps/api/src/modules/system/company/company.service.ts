@@ -1,7 +1,8 @@
 import { prisma } from "@paper-gen/db";
-import { createLogger } from "@paper-gen/core";
+import { createLogger, ErrorCode } from "@paper-gen/core";
 import { DEFAULT_LIMIT } from "@paper-gen/dto";
 import type { CreateCompanyRequest, UpdateCompanyRequest, CompanyListQuery } from "@paper-gen/dto";
+import { HttpError } from "@/lib/http-error";
 import type { CompanyEntity } from "./company.types";
 
 const logger = createLogger("CompanyService");
@@ -67,7 +68,7 @@ export class CompanyService {
       where: { uid },
       include: { companyRoles: true },
     });
-    if (!company) throw new Error("Company not found");
+    if (!company) throw new HttpError(404, "Company not found", ErrorCode.NOT_FOUND);
 
     const { companyRoles, ...info } = company;
     const role = companyRoles[0] ?? {
@@ -132,7 +133,7 @@ export class CompanyService {
   update = async (uid: string, dto: UpdateCompanyRequest): Promise<CompanyEntity> => {
     // Verify company exists
     const existing = await prisma.companyInfo.findUnique({ where: { uid } });
-    if (!existing) throw new Error("Company not found");
+    if (!existing) throw new HttpError(404, "Company not found", ErrorCode.NOT_FOUND);
 
     const result = await prisma.$transaction(async (tx) => {
       // Update CompanyInfo fields if provided
@@ -176,7 +177,7 @@ export class CompanyService {
    */
   delete = async (uid: string): Promise<void> => {
     const existing = await prisma.companyInfo.findUnique({ where: { uid } });
-    if (!existing) throw new Error("Company not found");
+    if (!existing) throw new HttpError(404, "Company not found", ErrorCode.NOT_FOUND);
 
     await prisma.companyInfo.delete({ where: { uid } });
     logger.log("Company deleted", { uid });

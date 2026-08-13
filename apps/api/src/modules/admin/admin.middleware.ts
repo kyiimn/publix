@@ -1,6 +1,7 @@
 import { Request, Response, NextFunction } from "express";
 import { HttpError } from "@/lib/http-error";
 import { AUTH_CODES } from "@/modules/auth/auth-codes";
+import { ErrorCode } from "@paper-gen/core";
 
 /**
  * Ensure the authenticated user has a company context (companyUid in JWT).
@@ -12,7 +13,7 @@ export const requireCompanyScope = (
   next: NextFunction,
 ): void => {
   if (!req.user?.companyUid) {
-    _res.status(403).json({ ok: false, message: "Company context required" });
+    _res.status(403).json({ ok: false, message: "Company context required", code: ErrorCode.COMPANY_REQUIRED });
     return;
   }
   next();

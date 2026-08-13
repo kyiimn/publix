@@ -94,6 +94,7 @@ Load only the relevant section anchor:
 | Using the logger     | `RULES.md#logger`                        |
 | DTO / API types      | `RULES.md#dto`                           |
 | Implementing API     | `RULES.md#contract-compliance`           |
+| Error codes          | `packages/core/src/lib/error-codes.ts`  |
 | z-index 변경/검증    | `RULES.md#z-index`                       |
 | API structure/layers | package `ARCHITECTURE.md`                |
 | Frontend structure   | package `ARCHITECTURE.md`                |

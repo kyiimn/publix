@@ -1,5 +1,6 @@
 import { NextFunction, Request, Response } from "express";
 import ipRangeCheck from "ip-range-check";
+import { ErrorCode } from "@paper-gen/core";
 
 /**
  * IP whitelist middleware.
@@ -23,13 +24,13 @@ export const allowIP = (allowedCidrs: string[]) => {
     const clientIp = req.ip ?? req.socket.remoteAddress;
 
     if (!clientIp) {
-      res.status(403).json({ ok: false, message: "IP not detected" });
+      res.status(403).json({ ok: false, message: "IP not detected", code: ErrorCode.IP_NOT_DETECTED });
       return;
     }
     if (!ipRangeCheck(clientIp, allowedCidrs)) {
       res
         .status(403)
-        .json({ ok: false, message: "IP not allowed", ip: clientIp });
+        .json({ ok: false, message: "IP not allowed", ip: clientIp, code: ErrorCode.IP_NOT_ALLOWED });
       return;
     }
     next();
