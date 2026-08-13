@@ -2,6 +2,9 @@ import { Request, Response, NextFunction } from "express";
 import { CompanyService } from "./company.service";
 import { createCompanySchema, updateCompanySchema, companyUidParamSchema, companyListQuerySchema } from "@paper-gen/dto";
 import type { CompanyEntity } from "./company.types";
+import { logService } from "@/modules/log/log.service";
+import { extractSystemActor } from "@/modules/log/log-context";
+import { LogAction, LogModule } from "@paper-gen/db";
 
 /**
  * Format a CompanyEntity (with nested role) into a flat API response.
@@ -65,6 +68,17 @@ export class CompanyController {
     try {
       const dto = createCompanySchema.parse(req.body);
       const company = await this._service.create(dto);
+
+      const actor = extractSystemActor(company.uid, req);
+      actor.requestId = req.requestId;
+      await logService.log(actor, {
+        action: LogAction.CREATE,
+        module: LogModule.SYSTEM,
+        entityType: "CompanyInfo",
+        entityUid: company.uid,
+        after: { name: dto.name },
+      });
+
       res.status(201).json({ ok: true, data: formatCompany(company) });
     } catch (error) {
       next(error);
@@ -82,6 +96,17 @@ export class CompanyController {
       const { uid } = companyUidParamSchema.parse(req.params);
       const dto = updateCompanySchema.parse(req.body);
       const company = await this._service.update(uid, dto);
+
+      const actor = extractSystemActor(uid, req);
+      actor.requestId = req.requestId;
+      await logService.log(actor, {
+        action: LogAction.UPDATE,
+        module: LogModule.SYSTEM,
+        entityType: "CompanyInfo",
+        entityUid: uid,
+        after: { name: dto.name },
+      });
+
       res.status(200).json({ ok: true, data: formatCompany(company) });
     } catch (error) {
       next(error);
@@ -98,6 +123,16 @@ export class CompanyController {
     try {
       const { uid } = companyUidParamSchema.parse(req.params);
       await this._service.delete(uid);
+
+      const actor = extractSystemActor(uid, req);
+      actor.requestId = req.requestId;
+      await logService.log(actor, {
+        action: LogAction.DELETE,
+        module: LogModule.SYSTEM,
+        entityType: "CompanyInfo",
+        entityUid: uid,
+      });
+
       res.status(204).send();
     } catch (error) {
       next(error);

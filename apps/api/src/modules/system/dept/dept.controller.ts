@@ -2,6 +2,9 @@ import { Request, Response, NextFunction } from "express";
 import { DeptService } from "@/modules/admin/dept/dept.service";
 import { createDeptSchema, updateDeptSchema, uidParamSchema, deptListQuerySchema } from "@paper-gen/dto";
 import { requireScopeCompany } from "@/lib/request-guards";
+import { logService } from "@/modules/log/log.service";
+import { extractSystemActor } from "@/modules/log/log-context";
+import { LogAction, LogModule } from "@paper-gen/db";
 
 /**
  * System-scoped Dept controller.
@@ -56,6 +59,17 @@ export class SystemDeptController {
       const { uid: companyUid } = requireScopeCompany(req);
       const dto = createDeptSchema.parse(req.body);
       const dept = await this._service.create(companyUid, dto);
+
+      const actor = extractSystemActor(companyUid, req);
+      actor.requestId = req.requestId;
+      await logService.log(actor, {
+        action: LogAction.CREATE,
+        module: LogModule.SYSTEM,
+        entityType: "DeptInfo",
+        entityUid: dept.uid,
+        after: { name: dto.name, deptId: dto.deptId },
+      });
+
       res.status(201).json({ ok: true, data: dept });
     } catch (error) {
       next(error);
@@ -74,6 +88,17 @@ export class SystemDeptController {
       const { uid } = uidParamSchema.parse(req.params);
       const dto = updateDeptSchema.parse(req.body);
       const dept = await this._service.update(companyUid, uid, dto);
+
+      const actor = extractSystemActor(companyUid, req);
+      actor.requestId = req.requestId;
+      await logService.log(actor, {
+        action: LogAction.UPDATE,
+        module: LogModule.SYSTEM,
+        entityType: "DeptInfo",
+        entityUid: uid,
+        after: { name: dto.name },
+      });
+
       res.status(200).json({ ok: true, data: dept });
     } catch (error) {
       next(error);
@@ -91,6 +116,16 @@ export class SystemDeptController {
       const { uid: companyUid } = requireScopeCompany(req);
       const { uid } = uidParamSchema.parse(req.params);
       await this._service.delete(companyUid, uid);
+
+      const actor = extractSystemActor(companyUid, req);
+      actor.requestId = req.requestId;
+      await logService.log(actor, {
+        action: LogAction.DELETE,
+        module: LogModule.SYSTEM,
+        entityType: "DeptInfo",
+        entityUid: uid,
+      });
+
       res.status(204).send();
     } catch (error) {
       next(error);

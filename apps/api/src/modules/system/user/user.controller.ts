@@ -3,6 +3,9 @@ import { UserService } from "@/modules/admin/user/user.service";
 import { createUserSchema, updateUserSchema, uidParamSchema, userListQuerySchema, checkLoginIdSchema } from "@paper-gen/dto";
 import { requireScopeCompany } from "@/lib/request-guards";
 import type { UserEntity } from "@/modules/admin/user/user.types";
+import { logService } from "@/modules/log/log.service";
+import { extractSystemActor } from "@/modules/log/log-context";
+import { LogAction, LogModule } from "@paper-gen/db";
 
 const formatUser = (entity: UserEntity) => ({
   uid: entity.uid,
@@ -79,6 +82,17 @@ export class SystemUserController {
       const { uid: companyUid } = requireScopeCompany(req);
       const dto = createUserSchema.parse(req.body);
       const user = await this._service.create(companyUid, dto);
+
+      const actor = extractSystemActor(companyUid, req);
+      actor.requestId = req.requestId;
+      await logService.log(actor, {
+        action: LogAction.CREATE,
+        module: LogModule.SYSTEM,
+        entityType: "UserInfo",
+        entityUid: user.uid,
+        after: { name: dto.name, loginId: dto.loginId },
+      });
+
       res.status(201).json({ ok: true, data: formatUser(user) });
     } catch (error) {
       next(error);
@@ -97,6 +111,17 @@ export class SystemUserController {
       const { uid } = uidParamSchema.parse(req.params);
       const dto = updateUserSchema.parse(req.body);
       const user = await this._service.update(companyUid, uid, dto);
+
+      const actor = extractSystemActor(companyUid, req);
+      actor.requestId = req.requestId;
+      await logService.log(actor, {
+        action: LogAction.UPDATE,
+        module: LogModule.SYSTEM,
+        entityType: "UserInfo",
+        entityUid: uid,
+        after: { name: dto.name },
+      });
+
       res.status(200).json({ ok: true, data: formatUser(user) });
     } catch (error) {
       next(error);
@@ -114,6 +139,16 @@ export class SystemUserController {
       const { uid: companyUid } = requireScopeCompany(req);
       const { uid } = uidParamSchema.parse(req.params);
       await this._service.delete(companyUid, uid);
+
+      const actor = extractSystemActor(companyUid, req);
+      actor.requestId = req.requestId;
+      await logService.log(actor, {
+        action: LogAction.DELETE,
+        module: LogModule.SYSTEM,
+        entityType: "UserInfo",
+        entityUid: uid,
+      });
+
       res.status(204).send();
     } catch (error) {
       next(error);

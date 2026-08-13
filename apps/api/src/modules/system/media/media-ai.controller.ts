@@ -2,6 +2,9 @@ import { Request, Response, NextFunction } from "express";
 import { MediaAiService } from "@/modules/admin/media/media-ai.service";
 import { upsertMediaAiSchema } from "@paper-gen/dto";
 import { requireScopeCompany, requireScopeMedia } from "@/lib/request-guards";
+import { logService } from "@/modules/log/log.service";
+import { extractSystemActor } from "@/modules/log/log-context";
+import { LogAction, LogModule } from "@paper-gen/db";
 
 /**
  * System-scoped MediaAI controller.
@@ -41,6 +44,17 @@ export class SystemMediaAiController {
       const { uid: mediaUid } = requireScopeMedia(req);
       const dto = upsertMediaAiSchema.parse(req.body);
       const ai = await this._service.upsertByMediaUid(companyUid, mediaUid, dto);
+
+      const actor = extractSystemActor(companyUid, req);
+      actor.requestId = req.requestId;
+      await logService.log(actor, {
+        action: LogAction.UPSERT,
+        module: LogModule.SYSTEM,
+        entityType: "MediaAIInfo",
+        entityUid: mediaUid,
+        after: { type: dto.type, isUse: dto.isUse },
+      });
+
       res.status(200).json({ ok: true, data: ai });
     } catch (error) {
       next(error);
