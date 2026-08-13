@@ -26,13 +26,13 @@ import {
   DEFAULT_PARAGRAPH_STYLE_SETTING,
 } from '@/components/editor/text-style';
 import type { ToolbarMode } from '@/components/editor/editor-mode-toolbar';
-import type { PartialBoxStyle } from '@/components/editor/box-style-popover';
+import type { PartialBoxStyle } from '@/components/editor/popover/box-style-popover';
 import {
   type PartialImageStyle,
   type OverlapPadding,
   normalizeOverlapPadding,
-} from '@/components/editor/image-style-popover';
-import type { PartialTdStyle } from '@/components/editor/td-style-popover';
+} from '@/components/editor/popover/image-style-popover';
+import type { PartialTdStyle } from '@/components/editor/popover/td-style-popover';
 import { type LayoutEditorRole, PROTECTED_ROLES } from '@/components/editor/box-role';
 
 /**
