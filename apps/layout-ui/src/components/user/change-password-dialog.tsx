@@ -1,0 +1,175 @@
+import * as React from 'react';
+import { z } from 'zod';
+import {
+  Dialog,
+  DialogClose,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/ui/dialog';
+import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
+import { Label } from '@/components/ui/label';
+import { authChangePassword } from '@/lib/auth-api';
+import { getErrorMessage } from '@/lib/api';
+
+const changePasswordFormSchema = z
+  .object({
+    currentPassword: z.string().min(1, '현재 비밀번호를 입력하세요'),
+    newPassword: z
+      .string()
+      .min(8, '비밀번호는 8자 이상이어야 합니다')
+      .max(128, '비밀번호는 128자 이하여야 합니다'),
+    newPasswordConfirm: z
+      .string()
+      .min(8, '비밀번호 확인을 입력하세요')
+      .max(128, '비밀번호 확인은 128자 이하여야 합니다'),
+  })
+  .refine((data) => data.newPassword !== data.currentPassword, {
+    message: '새 비밀번호가 현재 비밀번호와 같습니다',
+    path: ['newPassword'],
+  })
+  .refine((data) => data.newPassword === data.newPasswordConfirm, {
+    message: '비밀번호가 일치하지 않습니다',
+    path: ['newPasswordConfirm'],
+  });
+
+type ChangePasswordForm = z.infer<typeof changePasswordFormSchema>;
+
+interface ChangePasswordDialogProps {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+}
+
+export function ChangePasswordDialog({
+  open,
+  onOpenChange,
+}: ChangePasswordDialogProps): React.ReactElement {
+  const [form, setForm] = React.useState<ChangePasswordForm>({
+    currentPassword: '',
+    newPassword: '',
+    newPasswordConfirm: '',
+  });
+  const [fieldErrors, setFieldErrors] = React.useState<Record<string, string[]>>({});
+  const [error, setError] = React.useState<string | null>(null);
+  const [submitting, setSubmitting] = React.useState(false);
+
+  React.useEffect(() => {
+    if (!open) return;
+    setForm({ currentPassword: '', newPassword: '', newPasswordConfirm: '' });
+    setFieldErrors({});
+    setError(null);
+    setSubmitting(false);
+  }, [open]);
+
+  const handleSubmit = React.useCallback(
+    async (e: React.FormEvent) => {
+      e.preventDefault();
+      setFieldErrors({});
+      setError(null);
+
+      const result = changePasswordFormSchema.safeParse(form);
+      if (!result.success) {
+        setFieldErrors(result.error.flatten().fieldErrors as Record<string, string[]>);
+        return;
+      }
+
+      setSubmitting(true);
+      try {
+        await authChangePassword(result.data.currentPassword, result.data.newPassword);
+        onOpenChange(false);
+      } catch (err) {
+        setError(getErrorMessage(err, '비밀번호 변경에 실패했습니다. 다시 시도해주세요.'));
+      } finally {
+        setSubmitting(false);
+      }
+    },
+    [form, onOpenChange],
+  );
+
+  return (
+    <Dialog
+      open={open}
+      onOpenChange={(v, eventDetails) => {
+        if (v || eventDetails.reason === 'close-press') {
+          onOpenChange(v);
+        }
+      }}
+      disablePointerDismissal
+    >
+      <DialogContent className="sm:max-w-md" disablePointerDismissal showCloseButton={false}>
+        <DialogHeader>
+          <DialogTitle>비밀번호 변경</DialogTitle>
+          <DialogDescription>
+            현재 비밀번호와 새 비밀번호를 입력하세요.
+          </DialogDescription>
+        </DialogHeader>
+        {error && (
+          <div className="rounded-md border border-destructive/50 bg-destructive/10 px-4 py-3 text-sm text-destructive">
+            {error}
+          </div>
+        )}
+        <form id="change-password-form" onSubmit={handleSubmit} className="flex flex-col gap-4 py-2">
+          <div className="grid gap-2">
+            <Label htmlFor="currentPassword">
+              현재 비밀번호 <span className="text-destructive">*</span>
+            </Label>
+            <Input
+              id="currentPassword"
+              type="password"
+              value={form.currentPassword}
+              onChange={(e) => setForm((prev) => ({ ...prev, currentPassword: e.target.value }))}
+              placeholder="현재 비밀번호를 입력하세요"
+              autoComplete="current-password"
+            />
+            {fieldErrors.currentPassword && (
+              <p className="text-sm text-destructive">{fieldErrors.currentPassword.join(', ')}</p>
+            )}
+          </div>
+          <div className="grid gap-2">
+            <Label htmlFor="newPassword">
+              새 비밀번호 <span className="text-destructive">*</span>
+            </Label>
+            <Input
+              id="newPassword"
+              type="password"
+              value={form.newPassword}
+              onChange={(e) => setForm((prev) => ({ ...prev, newPassword: e.target.value }))}
+              placeholder="8자 이상 입력하세요"
+              autoComplete="new-password"
+            />
+            {fieldErrors.newPassword && (
+              <p className="text-sm text-destructive">{fieldErrors.newPassword.join(', ')}</p>
+            )}
+          </div>
+          <div className="grid gap-2">
+            <Label htmlFor="newPasswordConfirm">
+              새 비밀번호 확인 <span className="text-destructive">*</span>
+            </Label>
+            <Input
+              id="newPasswordConfirm"
+              type="password"
+              value={form.newPasswordConfirm}
+              onChange={(e) => setForm((prev) => ({ ...prev, newPasswordConfirm: e.target.value }))}
+              placeholder="새 비밀번호를 다시 입력하세요"
+              autoComplete="new-password"
+            />
+            {fieldErrors.newPasswordConfirm && (
+              <p className="text-sm text-destructive">
+                {fieldErrors.newPasswordConfirm.join(', ')}
+              </p>
+            )}
+          </div>
+        </form>
+        <DialogFooter>
+          <DialogClose render={<Button variant="outline" />}>취소</DialogClose>
+          <Button type="submit" form="change-password-form" disabled={submitting}>
+            {submitting ? '변경 중...' : '변경'}
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
+}

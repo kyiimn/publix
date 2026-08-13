@@ -1,7 +1,8 @@
 import * as React from 'react';
 import { useNavigate } from '@tanstack/react-router';
-import { LogOut, ArrowRightLeft, Check } from 'lucide-react';
+import { LogOut, ArrowRightLeft, Check, KeyRound } from 'lucide-react';
 import { useAuth } from '@/stores/auth-store';
+import { ChangePasswordDialog } from '@/components/user/change-password-dialog';
 import {
   SidebarFooter,
   SidebarMenu,
@@ -73,6 +74,7 @@ export function SidebarUserNav(): React.ReactElement {
   const navigate = useNavigate();
   const { state } = useSidebar();
   const isCollapsed = state === 'collapsed';
+  const [changePasswordOpen, setChangePasswordOpen] = React.useState(false);
 
   const locationPath = typeof window !== 'undefined' ? window.location.pathname : '/';
   const currentScreen = currentScreenFromPath(locationPath);
@@ -183,6 +185,13 @@ export function SidebarUserNav(): React.ReactElement {
               </div>
               <DropdownMenuSeparator />
               <DropdownMenuItem
+                className="cursor-pointer"
+                onClick={() => setChangePasswordOpen(true)}
+              >
+                <KeyRound className="mr-2 size-4" />
+                비밀번호 변경
+              </DropdownMenuItem>
+              <DropdownMenuItem
                 className="cursor-pointer text-destructive focus:text-destructive"
                 onClick={handleLogout}
               >
@@ -193,6 +202,7 @@ export function SidebarUserNav(): React.ReactElement {
           </DropdownMenu>
         </SidebarMenuItem>
       </SidebarMenu>
+      <ChangePasswordDialog open={changePasswordOpen} onOpenChange={setChangePasswordOpen} />
     </SidebarFooter>
   );
 }
