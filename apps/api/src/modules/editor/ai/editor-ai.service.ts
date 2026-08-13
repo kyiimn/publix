@@ -2,6 +2,7 @@ import { MediaAiChatClient } from "@/modules/admin/media/media-ai-chat";
 import { prisma } from "@paper-gen/db";
 import { createLogger } from "@paper-gen/core";
 import type { AiStatusResponse, FitTextRequest, FitTextResponse } from "@paper-gen/dto";
+import { assertMediaOwnership } from "@/lib/scope-assertions";
 
 const logger = createLogger("EditorAiService");
 
@@ -57,14 +58,17 @@ export class EditorAiService {
   /**
    * 매체에 AI 설정이 활성화되어 있는지 확인한다.
    *
+   * @param companyUid - 호출자의 회사 uid (JWT에서 추출)
    * @param mediaUid - 매체 고유 식별자
    * @returns `{ enabled: boolean }` — isUse, type !== 'NONE', apiKey, apiModel 모두 충족 시 true
+   * @throws {HttpError} 404 if media not found, 403 if media belongs to another company
    *
    * @example
-   * const { enabled } = await service.getAiStatus("00000000-0000-4000-8000-000000000000");
+   * const { enabled } = await service.getAiStatus(companyUid, "00000000-0000-4000-8000-000000000000");
    * if (!enabled) return; // AI 토글 숨김
    */
-  getAiStatus = async (mediaUid: string): Promise<AiStatusResponse> => {
+  getAiStatus = async (companyUid: string, mediaUid: string): Promise<AiStatusResponse> => {
+    await assertMediaOwnership(companyUid, mediaUid);
     const ai = await prisma.mediaAIInfo.findUnique({
       where: { mediaUid },
       select: { type: true, apiKey: true, apiModel: true, isUse: true },
@@ -75,8 +79,26 @@ export class EditorAiService {
     return { enabled };
   };
 
-  fitText = async (dto: FitTextRequest): Promise<FitTextResponse> => {
+  /**
+   * 오버플로우 발생 단락의 원문과 렌더링 통계를 받아 AI로 압축 텍스트를 생성한다.
+   *
+   * @param companyUid - 호출자의 회사 uid (JWT에서 추출)
+   * @param dto - {@link FitTextRequest} (mediaUid, originalText, stats)
+   * @returns {@link FitTextResponse} (content, model, usage)
+   * @throws {HttpError} 404 if media not found, 403 if media belongs to another company
+   * @throws {HttpError} 400 if AI not configured for media
+   * @throws {HttpError} 502 on provider call failure
+   *
+   * @example
+   * const res = await service.fitText(companyUid, {
+   *   mediaUid: "00000000-0000-4000-8000-000000000000",
+   *   originalText: "오늘 서울에서 열린…",
+   *   stats: { placed: { chars: 320, lines: 24 }, overflow: { hasOverflow: true, chars: 80, lines: 6 }, columnCount: 2 },
+   * });
+   */
+  fitText = async (companyUid: string, dto: FitTextRequest): Promise<FitTextResponse> => {
     const { mediaUid, originalText, stats } = dto;
+    await assertMediaOwnership(companyUid, mediaUid);
     const targetChars = Math.max(1, Math.floor(stats.placed.chars * 0.99));
 
     const systemPrompt = buildFitTextSystemPrompt(targetChars);

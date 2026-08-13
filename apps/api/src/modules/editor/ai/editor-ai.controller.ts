@@ -17,9 +17,9 @@ export class EditorAiController {
    */
   getStatus = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     try {
-      requireUser(req);
+      const { companyUid } = requireUser(req);
       const query = aiStatusQuerySchema.parse(req.query);
-      const result = await this._service.getAiStatus(query.mediaUid);
+      const result = await this._service.getAiStatus(companyUid, query.mediaUid);
       res.status(200).json({ ok: true, data: result });
     } catch (error) {
       next(error);
@@ -38,9 +38,9 @@ export class EditorAiController {
    */
   fitText = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     try {
-      requireUser(req);
+      const { companyUid } = requireUser(req);
       const dto = fitTextRequestSchema.parse(req.body);
-      const result = await this._service.fitText(dto);
+      const result = await this._service.fitText(companyUid, dto);
       res.status(200).json({ ok: true, data: result });
     } catch (error) {
       next(error);
