@@ -45,6 +45,7 @@ model UserInfo {
   tokens    UserToken[]
   userRoles UserRole[]
   pagePlans PagePlan[]
+  logs      Log[]     @relation("log_user")
 
   @@map("user_info")
 }
@@ -90,6 +91,7 @@ model CompanyInfo {
   fontInfos    FontInfo[]
   colorInfos   ColorInfo[]
   outputInfos  OutputInfo[]
+  logs         Log[]          @relation("log_company")
 
   @@map("company_info")
 }
@@ -138,6 +140,7 @@ model MediaInfo {
   publishes       Publish[]
   pageHeaders     PageHeader[]
   mediaAIInfos    MediaAIInfo[]
+  logs            Log[]      @relation("log_media")
 
   @@unique([mediaId, companyUid])
   @@map("media_info")
@@ -718,8 +721,74 @@ model OutputInfo {
   @@map("output_info")
 }
 
+/// 시스템 감사 로그 — 성공한 주요 이벤트만 기록 (실패는 로깅하지 않음)
+///
+/// @example
+/// // 사용자 로그인 이벤트
+/// {
+///   uid: "abc-123",
+///   companyUid: "comp-001",
+///   userUid: "user-001",
+///   userLoginId: "hong.gildong",
+///   userName: "홍길동",
+///   module: AUTH,
+///   action: LOGIN,
+///   entityType: "UserInfo",
+///   entityUid: "user-001",
+///   ipAddress: "192.168.1.100",
+///   requestId: "req-xyz",
+///   clientSource: "layout-ui",
+///   metadata: { browser: "Chrome", os: "Windows" },
+///   before: null,
+///   after: { loginAt: "2026-08-13T10:00:00Z" },
+///   createdAt: 2026-08-13T10:00:00Z
+/// }
 model Log {
   uid String @id @default(uuid())
+
+  // ── Actor (who) ──────────────────────────────────
+  companyUid  String  @map("company_uid")
+  userUid     String? @map("user_uid")
+  userLoginId String? @map("user_login_id")
+  userName    String? @map("user_name")
+  mediaUid    String? @map("media_uid")
+  userRoles   Json?   @map("user_roles")
+
+  // ── Target (what) ───────────────────────────────
+  module      LogModule
+  action      LogAction
+  entityType  String  @map("entity_type")
+  entityUid   String? @map("entity_uid")
+
+  // ── Request context (how) ───────────────────────
+  method       String? @map("method")
+  route        String? @map("route")
+  clientSource String? @map("client_source")
+  requestId    String? @map("request_id")
+  ipAddress    String? @map("ip_address")
+
+  // ── Data snapshot ────────────────────────────────
+  before   Json?
+  after    Json?
+  metadata Json?
+
+  // ── Timestamp ───────────────────────────────────
+  createdAt DateTime @default(now()) @map("created_at")
+
+  // ── Relations ────────────────────────────────────
+  company CompanyInfo @relation(fields: [companyUid], references: [uid], onDelete: Restrict, name: "log_company")
+  user    UserInfo?   @relation(fields: [userUid], references: [uid], onDelete: SetNull, name: "log_user")
+  media   MediaInfo?   @relation(fields: [mediaUid], references: [uid], onDelete: SetNull, name: "log_media")
+
+  // ── Indexes ──────────────────────────────────────
+  @@index([companyUid, createdAt(sort: Desc)], name: "log_company_created_idx")
+  @@index([userUid, createdAt(sort: Desc)], name: "log_user_created_idx")
+  @@index([entityType, entityUid, createdAt(sort: Desc)], name: "log_entity_type_uid_created_idx")
+  @@index([entityUid, createdAt(sort: Desc)], name: "log_entity_created_idx")
+  @@index([action, createdAt(sort: Desc)], name: "log_action_created_idx")
+  @@index([module, createdAt(sort: Desc)], name: "log_module_created_idx")
+  @@index([requestId], name: "log_request_idx")
+  @@index([companyUid, action, createdAt(sort: Desc)], name: "log_company_action_created_idx")
 
   @@map("log")
 }
@@ -769,4 +838,52 @@ enum BoxPositionType {
 enum PagePatternType {
   ELEMENT
   TEXTSTYLE
+}
+
+/// 로그 액션 종류 — 시스템 내 모든 감사 대상 행동을 정의
+enum LogAction {
+  // Auth
+  LOGIN
+  LOGOUT
+  PASSWORD_CHANGE
+
+  // Lock / Unlock
+  LOCK
+  UNLOCK
+  LOCK_RELEASE_ALL
+
+  // Content lifecycle (layout editing sessions)
+  CONTENT_OPEN
+  CONTENT_CLOSE
+  CONTENT_SAVE
+  CONTENT_PRESS
+  CONTENT_UNPRESS
+  CONTENT_COPY
+
+  // CRUD
+  CREATE
+  UPDATE
+  DELETE
+  BATCH_CREATE
+  BATCH_SYNC
+  BATCH_DELETE
+
+  // Special operations
+  GENERATE_DAILY
+  COPY_TO_DAY
+  ASSIGN_OUTPUT
+  AI_FIT_TEXT
+  UPSERT
+}
+
+/// 로그 모듈 — 어느 기능 영역에서 발생했는지 (clientSource 파생 근거)
+enum LogModule {
+  AUTH
+  DESK
+  EDITOR
+  AD_EDITOR
+  PLANNER
+  PRINT_CONTROL
+  ADMIN
+  SYSTEM
 }
