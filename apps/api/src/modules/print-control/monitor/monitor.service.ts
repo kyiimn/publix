@@ -2,6 +2,7 @@ import { prisma } from "@paper-gen/db";
 import { HttpError } from "@/lib/http-error";
 import { throwPrismaAsHttpError } from "@/lib/db-error";
 import { InitialLayoutBuilder } from "@/modules/editor/page-layout/initial-layout-builder";
+import { assertEditionOwnership } from "@/lib/scope-assertions";
 import type { PrintControlListQuery, PrintControlRow, PrintControlListResponse, PrintControlPreviewQuery, PrintStatusValue } from "@paper-gen/dto";
 import type { PageStatusValue } from "@paper-gen/dto";
 
@@ -339,7 +340,7 @@ export class MonitorService {
 
       const outputInfoNames = outputUidSet.size > 0
         ? await prisma.outputInfo.findMany({
-            where: { uid: { in: [...outputUidSet] } },
+            where: { uid: { in: [...outputUidSet] }, companyUid },
             select: { uid: true, name: true },
           })
         : [];
@@ -375,6 +376,8 @@ export class MonitorService {
     if (!plan || plan.publish.uid !== publishUid || plan.publish.media.companyUid !== companyUid) {
       throw new HttpError(404, "지면 계획을 찾을 수 없습니다.", "NOT_FOUND");
     }
+
+    await assertEditionOwnership(companyUid, editionUid);
 
     const editionInfo = await prisma.editionInfo.findUnique({
       where: { uid: editionUid },

@@ -343,7 +343,7 @@ export class SenderService {
 
       const outputInfoNames = outputUidSet.size > 0
         ? await prisma.outputInfo.findMany({
-            where: { uid: { in: [...outputUidSet] } },
+            where: { uid: { in: [...outputUidSet] }, companyUid },
             select: { uid: true, name: true },
           })
         : [];

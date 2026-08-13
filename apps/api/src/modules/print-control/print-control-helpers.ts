@@ -1,5 +1,6 @@
 import { prisma } from "@paper-gen/db";
 import { HttpError } from "@/lib/http-error";
+import { assertEditionOwnership } from "@/lib/scope-assertions";
 
 type LayoutRow = {
   uid: string;
@@ -63,6 +64,8 @@ export const resolvePrintTarget = async (
   if (!plan || plan.publish.uid !== publishUid || plan.publish.media.companyUid !== companyUid) {
     throw new HttpError(404, "지면 계획을 찾을 수 없습니다.", "NOT_FOUND");
   }
+
+  await assertEditionOwnership(companyUid, editionUid);
 
   const editionInfo = await prisma.editionInfo.findUnique({
     where: { uid: editionUid },
