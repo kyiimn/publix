@@ -2,6 +2,9 @@ import { Request, Response, NextFunction } from "express";
 import { ImageService } from "./image.service";
 import { createImageSchema, updateImageSchema, uidParamSchema, imageListQuerySchema } from "@paper-gen/dto";
 import { requireUser } from "@/lib/request-guards";
+import { logService } from "@/modules/log/log.service";
+import { extractActor } from "@/modules/log/log-context";
+import { LogAction, LogModule } from "@paper-gen/db";
 
 export class ImageController {
   constructor(private readonly _service: ImageService) {}
@@ -30,7 +33,7 @@ export class ImageController {
 
   create = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     try {
-      const { companyUid, uid: userUid } = requireUser(req);
+      const user = requireUser(req);
 
       const raw = req.body as Record<string, unknown>;
       const coerced = {
@@ -51,7 +54,18 @@ export class ImageController {
         ? { buffer: req.file.buffer, originalName: req.file.originalname }
         : undefined;
 
-      const image = await this._service.create(companyUid, dto, file, userUid);
+      const image = await this._service.create(user.companyUid, dto, file, user.uid);
+
+      const actor = extractActor(user, req);
+      actor.requestId = req.requestId;
+      await logService.log(actor, {
+        action: LogAction.CREATE,
+        module: LogModule.DESK,
+        entityType: "Image",
+        entityUid: image.uid,
+        after: { title: dto.title, mediaUid: dto.mediaUid, pubDate: dto.pubDate },
+      });
+
       res.status(201).json({ ok: true, data: image });
     } catch (error) {
       next(error);
@@ -60,28 +74,64 @@ export class ImageController {
 
   lock = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     try {
-      const { companyUid, uid: userUid } = requireUser(req);
+      const user = requireUser(req);
       const { uid } = uidParamSchema.parse(req.params);
-      const image = await this._service.lock(companyUid, uid, userUid);
+      const image = await this._service.lock(user.companyUid, uid, user.uid);
+
+      const actor = extractActor(user, req);
+      actor.requestId = req.requestId;
+      await logService.log(actor, {
+        action: LogAction.LOCK,
+        module: LogModule.DESK,
+        entityType: "Image",
+        entityUid: uid,
+        before: { isLock: false, lockUserUid: null },
+        after: { isLock: true, lockUserUid: user.uid },
+      });
+
       res.status(200).json({ ok: true, data: image });
     } catch (error) { next(error); }
   };
 
   unlock = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     try {
-      const { companyUid, uid: userUid } = requireUser(req);
+      const user = requireUser(req);
       const { uid } = uidParamSchema.parse(req.params);
-      const image = await this._service.unlock(companyUid, uid, userUid);
+      const image = await this._service.unlock(user.companyUid, uid, user.uid);
+
+      const actor = extractActor(user, req);
+      actor.requestId = req.requestId;
+      await logService.log(actor, {
+        action: LogAction.UNLOCK,
+        module: LogModule.DESK,
+        entityType: "Image",
+        entityUid: uid,
+        before: { isLock: true, lockUserUid: user.uid },
+        after: { isLock: false, lockUserUid: null },
+      });
+
       res.status(200).json({ ok: true, data: image });
     } catch (error) { next(error); }
   };
 
   update = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     try {
-      const { companyUid, uid: userUid } = requireUser(req);
+      const user = requireUser(req);
       const { uid } = uidParamSchema.parse(req.params);
       const dto = updateImageSchema.parse(req.body);
-      const image = await this._service.update(companyUid, uid, dto, userUid);
+      const image = await this._service.update(user.companyUid, uid, dto, user.uid);
+
+      const actor = extractActor(user, req);
+      actor.requestId = req.requestId;
+      await logService.log(actor, {
+        action: LogAction.UPDATE,
+        module: LogModule.DESK,
+        entityType: "Image",
+        entityUid: uid,
+        after: { title: dto.title },
+        metadata: { version: image.version },
+      });
+
       res.status(200).json({ ok: true, data: image });
     } catch (error) {
       next(error);
@@ -90,9 +140,19 @@ export class ImageController {
 
   delete = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     try {
-      const { companyUid } = requireUser(req);
+      const user = requireUser(req);
       const { uid } = uidParamSchema.parse(req.params);
-      await this._service.delete(companyUid, uid);
+      await this._service.delete(user.companyUid, uid);
+
+      const actor = extractActor(user, req);
+      actor.requestId = req.requestId;
+      await logService.log(actor, {
+        action: LogAction.DELETE,
+        module: LogModule.DESK,
+        entityType: "Image",
+        entityUid: uid,
+      });
+
       res.status(204).send();
     } catch (error) {
       next(error);

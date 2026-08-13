@@ -49,16 +49,31 @@ const IMAGE_INCLUDE = {
 } as const;
 
 type ImageWithRelations = {
+  uid: string;
+  version: number;
   media: { companyUid: string; name: string; company: { name: string } };
   edition: { name: string };
   section: { name: string };
   region: { name: string } | null;
   createdUser: { name: string } | null;
   updatedUser: { name: string } | null;
+};
+
+type FormattedImage = {
+  uid: string;
+  version: number;
+  companyUid: string;
+  companyName: string;
+  mediaName: string;
+  editionName: string;
+  sectionName: string;
+  regionName: string | null;
+  createdUserName: string | null;
+  updatedUserName: string | null;
   [k: string]: unknown;
 };
 
-const formatImage = (image: ImageWithRelations) => {
+const formatImage = (image: ImageWithRelations): FormattedImage => {
   const { media, edition, section, region, createdUser, updatedUser, ...rest } = image;
   return {
     ...rest,

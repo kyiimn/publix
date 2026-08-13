@@ -19,6 +19,8 @@ const ARTICLE_INCLUDE = {
 } as const;
 
 type ArticleWithRelations = {
+  uid: string;
+  version: number;
   media: { companyUid: string; name: string; company: { name: string } };
   dept: { name: string };
   edition: { name: string };
@@ -26,6 +28,20 @@ type ArticleWithRelations = {
   region: { name: string } | null;
   createdUser: { name: string } | null;
   updatedUser: { name: string } | null;
+};
+
+type FormattedArticle = {
+  uid: string;
+  version: number;
+  companyUid: string;
+  companyName: string;
+  mediaName: string;
+  deptName: string;
+  editionName: string;
+  sectionName: string;
+  regionName: string | null;
+  createdUserName: string | null;
+  updatedUserName: string | null;
   [k: string]: unknown;
 };
 
@@ -62,7 +78,7 @@ const calculateManuscriptPages = (content: string): number => {
   return Math.ceil((totalCells / 200) * 10) / 10;
 };
 
-const formatArticle = (article: ArticleWithRelations) => {
+const formatArticle = (article: ArticleWithRelations): FormattedArticle => {
   const { media, dept, edition, section, region, createdUser, updatedUser, ...rest } = article;
   return {
     ...rest,

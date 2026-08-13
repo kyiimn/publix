@@ -49,16 +49,31 @@ const AD_INCLUDE = {
 } as const;
 
 type AdWithRelations = {
+  uid: string;
+  version: number;
   media: { companyUid: string; name: string; company: { name: string } };
   edition: { name: string };
   section: { name: string };
   adRegion: { name: string };
   createdUser: { name: string } | null;
   updatedUser: { name: string } | null;
+};
+
+type FormattedAd = {
+  uid: string;
+  version: number;
+  companyUid: string;
+  companyName: string;
+  mediaName: string;
+  editionName: string;
+  sectionName: string;
+  adRegionName: string;
+  createdUserName: string | null;
+  updatedUserName: string | null;
   [k: string]: unknown;
 };
 
-const formatAd = (ad: AdWithRelations) => {
+const formatAd = (ad: AdWithRelations): FormattedAd => {
   const { media, edition, section, adRegion, createdUser, updatedUser, ...rest } = ad;
   return {
     ...rest,
