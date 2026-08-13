@@ -15,6 +15,7 @@ import {
 import { loadHeaderDocument } from "@/modules/editor/page-layout/layout-doc-loader";
 import { InitialLayoutBuilder } from "@/modules/editor/page-layout/initial-layout-builder";
 import { createInitialPageLayout, createInitialPageLayoutsForPublish } from "@/modules/editor/page-layout/page-layout-creator";
+import { assertAdInfoOwnership, assertPageHeaderOwnership, assertPageTemplateOwnership, assertPageStructOwnership } from "@/lib/scope-assertions";
 import type {
   CreatePagePlanRequest,
   UpdatePagePlanRequest,
@@ -273,8 +274,9 @@ export class PagePlanService {
 
     let newHeaderBoxes: unknown[] | null = null;
     if (changes.headerChanged) {
-      const sourceHeaderUid = await this._resolveHeaderSourceUid(changes.nextHeader, changes.nextTemplate);
+      const sourceHeaderUid = await this._resolveHeaderSourceUid(companyUid, changes.nextHeader, changes.nextTemplate);
       if (sourceHeaderUid) {
+        await assertPageHeaderOwnership(companyUid, sourceHeaderUid);
         const headerDoc = await loadHeaderDocument(companyUid, sourceHeaderUid);
         newHeaderBoxes = extractHeaderBoxes((headerDoc.children as unknown[] | undefined) ?? []);
       } else {
@@ -286,12 +288,13 @@ export class PagePlanService {
     let newAdBox: Record<string, unknown> | null | undefined = undefined;
     if (changes.adInfoChanged) {
       if (changes.nextAdInfoUid) {
+        await assertAdInfoOwnership(companyUid, changes.nextAdInfoUid);
         const adInfo = await prisma.adInfo.findUnique({
           where: { uid: changes.nextAdInfoUid },
           select: { width: true, height: true },
         });
         if (adInfo) {
-          const structData = await this._loadPageStructData(plan.pageStructUid);
+          const structData = await this._loadPageStructData(companyUid, plan.pageStructUid);
           newAdBox = buildAdBox(Number(adInfo.width), Number(adInfo.height), plan.sectionPage, structData);
         } else {
           newAdBox = null;
@@ -443,11 +446,13 @@ export class PagePlanService {
    * @throws HttpError 422 if pageHeaderUid도 pageTemplateUid도 없는 경우 (이론상 도달 불가 — 상위에서 검증됨)
    */
   private _resolveHeaderSourceUid = async (
+    companyUid: string,
     nextHeader: string | null,
     nextTemplate: string | null,
   ): Promise<string | null> => {
     if (nextHeader) return nextHeader;
     if (nextTemplate) {
+      await assertPageTemplateOwnership(companyUid, nextTemplate);
       const template = await prisma.pageTemplate.findUnique({
         where: { uid: nextTemplate },
         select: { pageHeaderUid: true },
@@ -465,7 +470,7 @@ export class PagePlanService {
    * @returns 지면 구조 데이터 (width, height, padding*, columns, gap 등)
    * @throws HttpError 404 if PageStructInfo가 없는 경우
    */
-  private _loadPageStructData = async (pageStructUid: string): Promise<{
+  private _loadPageStructData = async (companyUid: string, pageStructUid: string): Promise<{
     width: number;
     height: number;
     paddingTop?: number;
@@ -475,6 +480,7 @@ export class PagePlanService {
     columns: number[];
     gap: number;
   }> => {
+    await assertPageStructOwnership(companyUid, pageStructUid);
     const pageStruct = await prisma.pageStructInfo.findUnique({
       where: { uid: pageStructUid },
       select: { data: true },
