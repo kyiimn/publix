@@ -14,7 +14,7 @@ paper-gen/
 │   ├── api/                # API server (Express + DDD + Prisma)
 │   ├── layout-ui/         # Layout UI frontend (React + shadcn/ui + Tailwind 4)
 │   ├── pdf-gen/            # PDF/TIFF generator CLI (LOCAL/FTP transfer)
-│   └── system-ui/          # System admin frontend (React + Astryx + TanStack Router)
+│   └── system-ui/          # System admin frontend (React + Astryx + TanStack Router) — dedicated admin console for the /system API module; operates outside company scope, IP-controlled
 ├── packages/
 │   ├── core/                # Shared configs and libraries
 │   │   ├── tsconfig/        # Base tsconfig variants (base, app, react-lib)
@@ -97,6 +97,7 @@ Load only the relevant section anchor:
 | Error codes          | `packages/core/src/lib/error-codes.ts`  |
 | z-index 변경/검증    | `RULES.md#z-index`                       |
 | API structure/layers | package `ARCHITECTURE.md`                |
+| API company isolation (`companyUid`) | `apps/api/ARCHITECTURE.md` → "Company isolation" |
 | Frontend structure   | package `ARCHITECTURE.md`                |
 | CLI structure        | package `ARCHITECTURE.md`                |
 | layout-element (vanilla JS) | `packages/layout-element/docs/API.md` |

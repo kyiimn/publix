@@ -88,9 +88,30 @@ Top-level routers mounted in `app.ts`. Each module owns its route, controller, s
 | `/storage`      | `storage/storage.route.ts`       | `authenticate` (cookie-based JWT, auto-rotates via `refresh_token` cookie) | —                                         | (inline controller — `GET /:type/:uid`)                                                            |
 | `/ping`         | (inline in `app.ts`)             | —                                                                | —                                         | Health check                                                                                       |
 
-### IP filter
+### `/system` module — system admin area (intentional design)
 
-`/system` is mounted with `allowIP(ADMIN_ALLOWED_IPS)` at the `app.ts` mount point. `ADMIN_ALLOWED_IPS` defaults to `127.0.0.1,::1`. The `trust proxy` setting must be configured for correct `req.ip` resolution behind a reverse proxy.
+The `/system` module is a **system administration area** that transcends the normal company-scoped data model. It is **intentionally** not protected by `authenticate` or any role middleware (`requireAdmin`, etc.).
+
+**Design rationale:**
+
+- `/system` is operated by infrastructure/system administrators, not application users.
+- Access control is handled **solely at the network layer** via `allowIP(ADMIN_ALLOWED_IPS)` — IP allowlist enforcement at the `app.ts` mount point. This is the only gate.
+- No JWT, no `req.user`, no `requireCompanyScope`. The module resolves scope from URL params (`:companyUid`, `:mediaUid`) via `validateSystemCompanyScope` / `validateSystemMediaScope`, not from the caller's identity.
+- `ADMIN_ALLOWED_IPS` defaults to `127.0.0.1,::1` (localhost only). In production it should be set to the system administrator's IP/CIDR range (e.g. internal ops network). The `trust proxy` setting must be configured for correct `req.ip` resolution behind a reverse proxy.
+- The `system-ui` frontend (`apps/system-ui`) is the dedicated admin console for this module — it is a separate application from the user-facing `layout-ui` and connects to `/system` endpoints only.
+
+**Do NOT add `authenticate` or role middleware to `/system`.** This is not a missing security layer — it is the intended design. The IP allowlist is the security boundary. If stricter access control is needed, tighten `ADMIN_ALLOWED_IPS` or front the endpoint with a network-level VPN/bastion, not application-layer auth.
+
+**companyUid scope resolution (URL-based, not JWT-based):**
+
+Because `/system` has no authenticated user, companyUid comes from the URL, not from `req.user`:
+
+| Middleware                    | Sets                          | Source            | Throws                  |
+|-------------------------------|-------------------------------|-------------------|-------------------------|
+| `validateSystemCompanyScope`  | `req.scopeCompany`            | `:companyUid` param | 404 if company not found |
+| `validateSystemMediaScope`    | `req.scopeMedia` (+ `company`) | `:mediaUid` param  | 404 if media not found or not in scoped company |
+
+Use `requireScopeCompany(req)` / `requireScopeMedia(req)` from `@/lib/request-guards` inside system controllers to extract these with a 500 fallback if middleware ordering is wrong.
 
 ---
 
@@ -135,6 +156,60 @@ Use `requireScopeCompany(req)` / `requireScopeMedia(req)` from `@/lib/request-gu
 | `requireScopeCompany`   | `request-guards.ts` | Throws 500 if `req.scopeCompany` missing                     |
 | `requireScopeMedia`     | `request-guards.ts` | Throws 500 if `req.scopeMedia` missing                       |
 | `parsePubDateToDate`    | `pub-date.ts`     | `YYYYMMDD` → `Date` (UTC midnight); 500 on invalid            |
+| `assertMediaOwnership`  | `scope-assertions.ts` | Verifies `mediaUid` belongs to `companyUid` — throws 403/404 |
+| `assertEditionOwnership`| `scope-assertions.ts` | Verifies `editionUid` belongs to `companyUid` (via media) — throws 403/404 |
+| `assertAdRegionOwnership`| `scope-assertions.ts` | Verifies `adRegionUid` belongs to `companyUid` (via media) — throws 403/404 |
+| `assertDeptOwnership`   | `scope-assertions.ts` | Verifies `deptUid` belongs to `companyUid` — throws 403/404 |
+| `assertAdInfoOwnership` | `scope-assertions.ts` | Verifies `adInfoUid` belongs to `companyUid` (via media) — throws 403/404 |
+| `assertPageHeaderOwnership` | `scope-assertions.ts` | Verifies `pageHeaderUid` belongs to `companyUid` (via media) — throws 403/404 |
+| `assertPageTemplateOwnership` | `scope-assertions.ts` | Verifies `pageTemplateUid` belongs to `companyUid` (via media) — throws 403/404 |
+| `assertPageStructOwnership` | `scope-assertions.ts` | Verifies `pageStructUid` belongs to `companyUid` (via media) — throws 403/404 |
+
+---
+
+## Company isolation (`companyUid` scoping)
+
+**Every non-system module must enforce `companyUid` isolation at the service layer — not just at the middleware layer.**
+
+`requireCompanyScope` middleware only checks that `req.user.companyUid` exists (a string). It does **not** prevent a user from passing another company's `mediaUid`, `editionUid`, or other entity uid in the request body. The service layer must independently verify that every entity touched by a request belongs to the caller's `companyUid`.
+
+### Design rules
+
+1. **Every Prisma `where` clause must include `companyUid`** — directly (`companyUid`) or indirectly (`media: { companyUid }`, `plan.publish.media.companyUid`, etc.).
+2. **`getByUid` must post-check ownership** — `findUnique({ where: { uid } })` alone is not enough. Always fetch the `companyUid`-bearing relation and compare: `if (entity.media.companyUid !== companyUid) throw 404`.
+3. **`create` must verify every foreign-key uid in the DTO** — `dto.mediaUid`, `dto.editionUid`, `dto.deptUid`, etc. must be verified as belonging to the caller's company **before** the Prisma `create` call. Use the `assert*Ownership` helpers from `@/lib/scope-assertions`.
+4. **`update` must verify ownership of the target AND any new foreign-key references** — `getByUid(companyUid, uid)` for the target, plus `assert*Ownership` for any new `mediaUid`/`editionUid`/`adRegionUid`/etc. introduced via the update DTO.
+5. **`delete` must verify ownership before deleting** — `getByUid(companyUid, uid)` or a `findUnique` + `companyUid` post-check.
+6. **`getAll` must filter by `companyUid` in the `where` clause** — never rely on client-supplied `mediaUid` alone. If the query joins through `publish`/`media`, include `media: { companyUid }` in the `where`.
+
+### Scope-assertion helpers (`@/lib/scope-assertions`)
+
+Shared helpers that verify a child entity belongs to `companyUid` before a write or cross-resource reference. Each performs a single `findUnique` with `select` on the `companyUid`-bearing relation and throws `HttpError(403, ..., ErrorCode.*_SCOPE_MISMATCH)` on mismatch.
+
+```typescript
+import { assertMediaOwnership, assertEditionOwnership, assertAdRegionOwnership } from "@/lib/scope-assertions";
+
+create = async (companyUid: string, dto: CreateXxxRequest) => {
+  await assertMediaOwnership(companyUid, dto.mediaUid);
+  await assertEditionOwnership(companyUid, dto.editionUid);
+  // ... prisma.xxx.create({ data: dto })
+};
+```
+
+| Helper                          | Verifies                               | Relation path                    | Error code                  |
+|---------------------------------|----------------------------------------|----------------------------------|-----------------------------|
+| `assertMediaOwnership`            | `mediaUid` → `companyUid`              | direct (`MediaInfo.companyUid`)  | `MEDIA_SCOPE_MISMATCH`      |
+| `assertEditionOwnership`          | `editionUid` → `media.companyUid`       | `EditionInfo.media.companyUid`   | `EDITION_SCOPE_MISMATCH`    |
+| `assertAdRegionOwnership`         | `adRegionUid` → `media.companyUid`     | `AdRegionInfo.media.companyUid`  | `AD_REGION_SCOPE_MISMATCH`  |
+| `assertDeptOwnership`             | `deptUid` → `companyUid`               | direct (`DeptInfo.companyUid`)   | `DEPT_SCOPE_MISMATCH`       |
+| `assertAdInfoOwnership`            | `adInfoUid` → `media.companyUid`       | `AdInfo.media.companyUid`        | `MEDIA_SCOPE_MISMATCH`      |
+| `assertPageHeaderOwnership`        | `pageHeaderUid` → `media.companyUid`   | `PageHeader.media.companyUid`    | `MEDIA_SCOPE_MISMATCH`      |
+| `assertPageTemplateOwnership`      | `pageTemplateUid` → `media.companyUid` | `PageTemplate.media.companyUid`  | `MEDIA_SCOPE_MISMATCH`      |
+| `assertPageStructOwnership`        | `pageStructUid` → `media.companyUid`   | `PageStructInfo.media.companyUid`| `MEDIA_SCOPE_MISMATCH`      |
+
+### Exception: `/system` module
+
+The `/system` module is the **only** exception. It operates outside the company scope — companyUid comes from URL params, not JWT. See ["/system module — system admin area"](#system-module--system-admin-area-intentional-design) above.
 
 ---
 
@@ -178,6 +253,9 @@ Cross-module service reuse is allowed for read-only code endpoints — `code/cod
 - Export a class with arrow-function methods or plain async functions
 - **Private member fields must use `_` prefix** (`private readonly _repo`, `private _cache`)
 - Throw `HttpError` for expected error states; let Prisma errors propagate or convert with `throwPrismaAsHttpError`
+- **Every method must accept `companyUid` as the first parameter** (except `/system` module services and methods that don't touch company-scoped data)
+- **Every Prisma `where` clause must include `companyUid`** — directly or via relation (`media: { companyUid }`). See [Company isolation](#company-isolation-companyuid-scoping) for the full rules.
+- **`create` must call `assert*Ownership` for every foreign-key uid in the DTO** before the Prisma create call. Use `@/lib/scope-assertions` helpers.
 
 **`{module}.controller.ts`**
 
@@ -186,6 +264,7 @@ Cross-module service reuse is allowed for read-only code endpoints — `code/cod
 - No business logic — delegate entirely to service
 - Always forward errors with `next(error)` (or use `handleControllerError` for manual formatting)
 - **Private member fields must use `_` prefix** (`private readonly _service`)
+- **Extract `companyUid` from `requireUser(req)` and pass it as the first argument to every service call** — never omit it, never pass `undefined`. The service layer relies on it for company isolation.
 
 **`{module}.route.ts`**
 
@@ -353,3 +432,8 @@ export { requireCompanyScope } from "@/modules/admin/admin.middleware";
 - [ ] Service contains no HTTP code
 - [ ] Shared Zod schemas reused from `@paper-gen/dto` where applicable
 - [ ] `ENDPOINT.md` updated with new endpoints
+- [ ] **Company isolation**: every service method accepts `companyUid` and every Prisma `where` includes it (directly or via relation)
+- [ ] **`create` method**: calls `assert*Ownership` from `@/lib/scope-assertions` for every foreign-key uid in the DTO (`mediaUid`, `editionUid`, `deptUid`, `adRegionUid`, etc.)
+- [ ] **`getByUid` method**: post-checks `entity.media.companyUid !== companyUid` (or equivalent relation path) and throws 404 on mismatch
+- [ ] **`getAll` method**: `where` clause includes `media: { companyUid }` (or `companyUid` directly) — never relies on client-supplied `mediaUid` alone
+- [ ] **Controller**: extracts `companyUid` from `requireUser(req)` and passes it as first argument to every service call

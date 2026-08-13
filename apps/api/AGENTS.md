@@ -51,6 +51,35 @@ Dependency direction: `route → controller → service → (Prisma + types)`
 
 ---
 
+## `/system` MODULE — DO NOT ADD AUTH
+
+The `/system` module is a **system administration area** that transcends the normal company-scoped data model. It is intentionally not protected by `authenticate` or any role middleware.
+
+- **Security boundary = IP allowlist only.** `allowIP(ADMIN_ALLOWED_IPS)` at the `app.ts` mount point is the sole access gate.
+- No JWT, no `req.user`, no `requireCompanyScope`. Scope is resolved from URL params (`:companyUid`, `:mediaUid`).
+- The `system-ui` frontend (`apps/system-ui`) is the dedicated admin console — separate from `layout-ui`, connects to `/system` only.
+
+**Do NOT "fix" the missing `authenticate` / `requireAdmin` on `/system`.** It is intentional design, not a vulnerability. If tighter access control is needed, tighten `ADMIN_ALLOWED_IPS` or add network-level controls (VPN/bastion), not application-layer auth.
+
+See `ARCHITECTURE.md` → "`/system` module — system admin area" for full details.
+
+---
+
+## Company isolation (`companyUid` scoping)
+
+**Every non-system module must enforce `companyUid` isolation at the service layer.** `requireCompanyScope` middleware only checks that `req.user.companyUid` exists — it does NOT prevent a user from passing another company's entity uid in the request body.
+
+### Rules
+
+- **Every Prisma `where` clause must include `companyUid`** — directly (`companyUid`) or indirectly (`media: { companyUid }`, `plan.publish.media.companyUid`).
+- **`create` methods must verify every foreign-key uid in the DTO** (`mediaUid`, `editionUid`, `deptUid`, `adRegionUid`, etc.) using `assert*Ownership` helpers from `@/lib/scope-assertions` before the Prisma create call.
+- **`getByUid` methods must post-check ownership** — fetch the `companyUid`-bearing relation and compare. Throw 404 on mismatch.
+- **Controllers must extract `companyUid` from `requireUser(req)` and pass it as the first argument to every service call.**
+
+See `ARCHITECTURE.md` → "Company isolation" for the full rules, helper table, and code examples.
+
+---
+
 ## SAFETY & PERMISSIONS
 
 **Autonomous:** read files, `tsc --noEmit`, single test.
