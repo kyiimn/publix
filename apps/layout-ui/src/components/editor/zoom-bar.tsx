@@ -73,7 +73,7 @@ export function ZoomBar({
   className,
 }: ZoomBarProps): React.ReactElement {
   return (
-    <div className={cn('absolute right-6 bottom-6 z-[100000] flex w-64 items-center justify-center gap-1.5 rounded-lg border bg-card pr-4 shadow-sm', className)}>
+    <div className={cn('absolute right-6 bottom-6 z-100000 flex w-64 items-center justify-center gap-1.5 rounded-lg border bg-card pr-4 shadow-sm', className)}>
       <ButtonGroup className="border-0">
         <Button
           type="button"
