@@ -209,7 +209,7 @@ function PageStructPage(): React.ReactElement {
                     <TabsTrigger value="inactive">비활성</TabsTrigger>
                   </TabsList>
                 </Tabs>
-                <Button className="ml-auto" onClick={() => { setEditPageStruct(undefined); setDialogOpen(true); }}>
+                <Button className="ml-auto" data-tour="page-struct-add-btn" onClick={() => { setEditPageStruct(undefined); setDialogOpen(true); }}>
                   <Plus />
                   지면구조 추가
                 </Button>

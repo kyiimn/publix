@@ -190,7 +190,7 @@ function MediaPage(): React.ReactElement {
                     <TabsTrigger value="inactive">비활성</TabsTrigger>
                   </TabsList>
                 </Tabs>
-                <Button className="ml-auto" onClick={() => { setEditMedia(undefined); setDialogOpen(true); }}>
+                <Button className="ml-auto" data-tour="media-add-btn" onClick={() => { setEditMedia(undefined); setDialogOpen(true); }}>
                   <Plus />
                   매체 추가
                 </Button>

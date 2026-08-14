@@ -182,7 +182,7 @@ function WeeklyPage(): React.ReactElement {
                     ))}
                   </TabsList>
                 </Tabs>
-                <Button className="ml-auto" onClick={() => { setEditItem(undefined); setDialogOpen(true); }}>
+                <Button className="ml-auto" data-tour="weekly-add-btn" onClick={() => { setEditItem(undefined); setDialogOpen(true); }}>
                   <Plus />
                   지면 추가
                 </Button>

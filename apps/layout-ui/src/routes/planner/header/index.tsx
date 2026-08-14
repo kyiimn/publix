@@ -269,7 +269,7 @@ function HeaderPage(): React.ReactElement {
                     }}
                     className="max-w-[160px]"
                   />
-                  <Button className="ml-auto" onClick={startAdd}>
+                  <Button className="ml-auto" data-tour="header-add-btn" onClick={startAdd}>
                     <Plus />
                     면머리 추가
                   </Button>

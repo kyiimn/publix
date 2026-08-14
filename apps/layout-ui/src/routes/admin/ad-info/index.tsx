@@ -208,7 +208,7 @@ function AdPage(): React.ReactElement {
                     <TabsTrigger value="inactive">비활성</TabsTrigger>
                   </TabsList>
                 </Tabs>
-                <Button className="ml-auto" onClick={() => { setEditAd(undefined); setDialogOpen(true); }}>
+                <Button className="ml-auto" data-tour="ad-info-add-btn" onClick={() => { setEditAd(undefined); setDialogOpen(true); }}>
                   <Plus />
                   광고규격 추가
                 </Button>

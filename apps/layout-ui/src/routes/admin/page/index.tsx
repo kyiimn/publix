@@ -208,7 +208,7 @@ function PagePage(): React.ReactElement {
                     <TabsTrigger value="inactive">비활성</TabsTrigger>
                   </TabsList>
                 </Tabs>
-                <Button className="ml-auto" onClick={() => { setEditPage(undefined); setDialogOpen(true); }}>
+                <Button className="ml-auto" data-tour="page-add-btn" onClick={() => { setEditPage(undefined); setDialogOpen(true); }}>
                   <Plus />
                   면정보 추가
                 </Button>

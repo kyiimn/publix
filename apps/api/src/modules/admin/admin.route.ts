@@ -15,6 +15,7 @@ import holidayRouter from "./holiday/holiday.route";
 import fontInfoRouter from "./font-info/font-info.route";
 import colorInfoRouter from "./color-info/color-info.route";
 import outputInfoRouter from "./output-info/output-info.route";
+import wizardRouter from "./wizard/wizard.route";
 
 const router = Router();
 router.use(authenticate);
@@ -35,5 +36,6 @@ router.use("/holiday", requireCompanyScope, holidayRouter);
 router.use("/font-info", requireCompanyScope, fontInfoRouter);
 router.use("/color-info", requireCompanyScope, colorInfoRouter);
 router.use("/output", requireCompanyScope, outputInfoRouter);
+router.use("/wizard", requireCompanyScope, wizardRouter);
 
 export default router;

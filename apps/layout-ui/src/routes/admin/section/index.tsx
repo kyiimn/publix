@@ -208,7 +208,7 @@ function SectionPage(): React.ReactElement {
                     <TabsTrigger value="inactive">비활성</TabsTrigger>
                   </TabsList>
                 </Tabs>
-                <Button className="ml-auto" onClick={() => { setEditSection(undefined); setDialogOpen(true); }}>
+                <Button className="ml-auto" data-tour="section-add-btn" onClick={() => { setEditSection(undefined); setDialogOpen(true); }}>
                   <Plus />
                   섹션 추가
                 </Button>

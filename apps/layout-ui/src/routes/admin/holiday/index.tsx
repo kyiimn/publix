@@ -226,7 +226,7 @@ function HolidayPage(): React.ReactElement {
                   }}
                   className="max-w-40"
                 />
-                <Button variant="outline" className="ml-auto" onClick={() => setPublicDialogOpen(true)}>
+                <Button variant="outline" className="ml-auto" data-tour="holiday-auto-btn" onClick={() => setPublicDialogOpen(true)}>
                   <Landmark className="mr-1 h-4 w-4" />
                   자동(공휴일)
                 </Button>
