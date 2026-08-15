@@ -308,6 +308,7 @@ export function LayoutEditor({
   } = useEditorPopoverHandlers({
     selectedLayouts,
     syncDocumentDataFromElement,
+    pushSnapshot,
     recomputeSelectionBoxStyle,
     recomputeSelectionImageStyle,
     setSelectionTextStyle,

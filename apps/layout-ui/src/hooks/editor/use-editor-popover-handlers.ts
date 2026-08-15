@@ -30,6 +30,8 @@ type UseEditorPopoverHandlersOptions = {
   selectedLayouts: readonly LayoutElement[];
   /** LayoutDocumentElement.data 동기화 콜백. */
   syncDocumentDataFromElement: () => void;
+  /** undo/redo 히스토리에 스냅샷을 push하는 콜백. */
+  pushSnapshot: () => void;
   /** selectionBoxStyle 갱신 콜백 (z-index/role/priority 변경 후 동기화). */
   recomputeSelectionBoxStyle: (layouts: readonly LayoutElement[]) => void;
   /** selectionImageStyle 갱신 콜백. */
@@ -85,6 +87,7 @@ export type UseEditorPopoverHandlersResult = {
  * const handlers = useEditorPopoverHandlers({
  *   selectedLayouts,
  *   syncDocumentDataFromElement,
+ *   pushSnapshot,
  *   recomputeSelectionBoxStyle,
  *   recomputeSelectionImageStyle,
  *   setSelectionTextStyle,
@@ -93,6 +96,8 @@ export type UseEditorPopoverHandlersResult = {
  *   setSelectionEditableWidth,
  *   setSelectionBoxStyle,
  *   setSelectionImageStyle,
+ *   selectedTds,
+ *   setSelectionTdStyle,
  * });
  * // <EditorToolbar onTextStyleChange={handlers.handlePopoverTextStyleChange} />
  * ```
@@ -100,6 +105,7 @@ export type UseEditorPopoverHandlersResult = {
 export const useEditorPopoverHandlers = ({
   selectedLayouts,
   syncDocumentDataFromElement,
+  pushSnapshot,
   recomputeSelectionBoxStyle,
   recomputeSelectionImageStyle,
   setSelectionTextStyle,
@@ -117,9 +123,10 @@ export const useEditorPopoverHandlers = ({
       if (paragraphLayouts.length < 1) return;
       applyPopoverTextStyle(paragraphLayouts, partial);
       syncDocumentDataFromElement();
+      pushSnapshot();
       setSelectionTextStyle(recomputeSelectionTextStyle(paragraphLayouts));
     },
-    [selectedLayouts, syncDocumentDataFromElement, setSelectionTextStyle],
+    [selectedLayouts, syncDocumentDataFromElement, pushSnapshot, setSelectionTextStyle],
   );
 
   const handlePopoverParagraphStyleChange = React.useCallback(
@@ -128,9 +135,10 @@ export const useEditorPopoverHandlers = ({
       if (paragraphLayouts.length < 1) return;
       applyPopoverParagraphStyle(paragraphLayouts, partial);
       syncDocumentDataFromElement();
+      pushSnapshot();
       setSelectionParagraphStyle(recomputeSelectionParagraphStyle(paragraphLayouts));
     },
-    [selectedLayouts, syncDocumentDataFromElement, setSelectionParagraphStyle],
+    [selectedLayouts, syncDocumentDataFromElement, pushSnapshot, setSelectionParagraphStyle],
   );
 
   const handlePopoverColumnSettingChange = React.useCallback(
@@ -139,11 +147,12 @@ export const useEditorPopoverHandlers = ({
       if (paragraphLayouts.length < 1) return;
       applyPopoverColumnSetting(paragraphLayouts, setting);
       syncDocumentDataFromElement();
+      pushSnapshot();
       const next = recomputeSelectionColumnSetting(paragraphLayouts);
       setSelectionColumnSetting(next.setting);
       setSelectionEditableWidth(next.editableWidth);
     },
-    [selectedLayouts, syncDocumentDataFromElement, setSelectionColumnSetting, setSelectionEditableWidth],
+    [selectedLayouts, syncDocumentDataFromElement, pushSnapshot, setSelectionColumnSetting, setSelectionEditableWidth],
   );
 
   const handlePopoverBoxStyleChange = React.useCallback(
@@ -151,9 +160,10 @@ export const useEditorPopoverHandlers = ({
       if (selectedLayouts.length < 1) return;
       applyPopoverBoxStyle(selectedLayouts, partial);
       syncDocumentDataFromElement();
+      pushSnapshot();
       recomputeSelectionBoxStyle(selectedLayouts);
     },
-    [selectedLayouts, syncDocumentDataFromElement, recomputeSelectionBoxStyle],
+    [selectedLayouts, syncDocumentDataFromElement, pushSnapshot, recomputeSelectionBoxStyle],
   );
 
   const handleZIndexOrderChange = React.useCallback(
@@ -161,9 +171,10 @@ export const useEditorPopoverHandlers = ({
       if (selectedLayouts.length < 1) return;
       applyZIndexOrderChange(selectedLayouts, order);
       syncDocumentDataFromElement();
+      pushSnapshot();
       recomputeSelectionBoxStyle(selectedLayouts);
     },
-    [selectedLayouts, syncDocumentDataFromElement, recomputeSelectionBoxStyle],
+    [selectedLayouts, syncDocumentDataFromElement, pushSnapshot, recomputeSelectionBoxStyle],
   );
 
   const handlePopoverImageStyleChange = React.useCallback(
@@ -171,9 +182,10 @@ export const useEditorPopoverHandlers = ({
       if (selectedLayouts.length < 1) return;
       applyPopoverImageStyle(selectedLayouts, partial);
       syncDocumentDataFromElement();
+      pushSnapshot();
       recomputeSelectionImageStyle(selectedLayouts);
     },
-    [selectedLayouts, syncDocumentDataFromElement, recomputeSelectionImageStyle],
+    [selectedLayouts, syncDocumentDataFromElement, pushSnapshot, recomputeSelectionImageStyle],
   );
 
   const handlePopoverTdStyleChange = React.useCallback(
@@ -181,9 +193,10 @@ export const useEditorPopoverHandlers = ({
       if (selectedTds.length < 1) return;
       applyPopoverTdStyle(selectedTds, partial);
       syncDocumentDataFromElement();
+      pushSnapshot();
       setSelectionTdStyle(computeSelectionTdStyle(resolveTdsFromLayouts(selectedLayouts)));
     },
-    [selectedTds, selectedLayouts, syncDocumentDataFromElement, setSelectionTdStyle],
+    [selectedTds, selectedLayouts, syncDocumentDataFromElement, pushSnapshot, setSelectionTdStyle],
   );
 
   return {
