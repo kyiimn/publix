@@ -13,7 +13,7 @@ import type {
   EditModeState,
   LayoutEditModeInput,
 } from 'layout-element/react';
-import type { TextStyle, ParagraphStyle, ImageObjectFit, LayoutElement } from 'layout-element/react';
+import type { TextStyle, ParagraphStyle, ImageObjectFit, OverlapMode, LayoutElement } from 'layout-element/react';
 import { LayoutBoxElement, LayoutImageElement, LayoutTableCellElement, Z_INDEX_MAX_LAYOUT } from 'layout-element';
 import {
   DEFAULT_COLUMN_SETTING,
@@ -548,6 +548,7 @@ export const computeSelectionImageStyle = (layouts: readonly LayoutElement[]): P
     y: isObjectFitNone ? (first.y ?? 0) : first.y,
     width: isObjectFitNone ? (first.width ?? firstBox.absWidth) : first.width,
     height: isObjectFitNone ? (first.height ?? firstBox.absHeight) : first.height,
+    overlapMode: first.overlapMode,
     overlapPadding: firstNormPadding,
   };
 
@@ -556,6 +557,7 @@ export const computeSelectionImageStyle = (layouts: readonly LayoutElement[]): P
     const box = imageBoxes[i]!;
     const elIsNone = el.objectFit === 'none';
     if (next.objectFit !== el.objectFit) delete next.objectFit;
+    if (next.overlapMode !== el.overlapMode) delete next.overlapMode;
     const elX = elIsNone ? (el.x ?? 0) : el.x;
     const elY = elIsNone ? (el.y ?? 0) : el.y;
     const elW = elIsNone ? (el.width ?? box.absWidth) : el.width;
@@ -816,6 +818,7 @@ export const applyPopoverImageStyle = (
           el.objectFit = value as ImageObjectFit;
           break;
         }
+        case 'overlapMode': el.overlapMode = value as OverlapMode; break;
         case 'x': el.x = value as number; break;
         case 'y': el.y = value as number; break;
         case 'width': el.width = value as number; break;

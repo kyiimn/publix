@@ -2,8 +2,6 @@ import * as React from 'react';
 import {
   Popover,
   PopoverContent,
-  PopoverHeader,
-  PopoverTitle,
   PopoverTrigger,
 } from '@/components/ui/popover';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
@@ -30,7 +28,6 @@ import {
   Palette,
   LineStyle,
   SquareDashedTopSolid,
-  PanelLeftDashed,
   Tag,
   ShieldAlert,
   Droplet,
@@ -325,15 +322,12 @@ export function BoxStylePopover({
         <TooltipContent>{tooltip ?? '박스 스타일'}</TooltipContent>
       </Tooltip>
       <PopoverContent align="end" side="bottom" className="w-72 max-h-[80vh] overflow-y-auto">
-        <PopoverHeader>
-          <PopoverTitle>박스 스타일</PopoverTitle>
-        </PopoverHeader>
         <div className="flex flex-col gap-3">
           {/* 여백 (padding) — 상/하/좌/우 */}
           <div className="flex flex-col gap-1.5">
             <Label className="flex items-center gap-1.5 text-sm">
-              <PanelLeftDashed fontSize="small" />
-              여백
+              <Layers fontSize="small" />
+              박스
             </Label>
             <div className="flex flex-col items-center gap-1.5">
               <UnitInput
@@ -357,7 +351,9 @@ export function BoxStylePopover({
                   showStepButtons2
                   className="w-28 absolute top-1 left-1 bg-popover"
                 />
-                <div className="size-16 rounded-md border border-input bg-muted/40" />
+                <div className="size-16 rounded-md border border-input bg-muted/40 flex items-center justify-center text-xs text-muted-foreground">
+                  여백
+                </div>
                 <UnitInput
                   disabled={disabled}
                   value={typingState.paddingRight}
@@ -412,7 +408,9 @@ export function BoxStylePopover({
                   showStepButtons2
                   className="w-28 absolute top-1 left-1 bg-popover"
                 />
-                <div className="size-16 rounded-md border-2 border-dashed border-input bg-muted/40" />
+                <div className="size-16 rounded-md border-2 border-dashed border-input bg-muted/40 flex items-center justify-center text-xs text-muted-foreground">
+                  굵기
+                </div>
                 <UnitInput
                   disabled={disabled}
                   value={typingState.borderRightWidth}

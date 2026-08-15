@@ -2,8 +2,6 @@ import * as React from 'react';
 import {
   Popover,
   PopoverContent,
-  PopoverHeader,
-  PopoverTitle,
   PopoverTrigger,
 } from '@/components/ui/popover';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
@@ -22,7 +20,7 @@ import { fetchApi } from '@/lib/api';
 import { cmykToHex } from '@/lib/cmyk-to-rgb';
 import type { ColorInfoListResponse } from '@paper-gen/dto';
 import type { BoxBorderStyle } from 'layout-element/react';
-import { TableProperties, PanelLeftDashed, SquareDashedTopSolid, Palette, Droplet, LineStyle, Split, ArrowDownRight, ArrowDownLeft, Ruler } from 'lucide-react';
+import { TableProperties, SquareDashedTopSolid, Palette, Droplet, Split, Ruler, MoveDiagonal, MoveDiagonal2 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 
 const NULL_VALUE = '__null__';
@@ -278,16 +276,13 @@ export function TdStylePopover({
         />
         <TooltipContent>{tooltip ?? '셀 스타일'}</TooltipContent>
       </Tooltip>
-      <PopoverContent align="end" side="bottom" className="w-72 max-h-[80vh] overflow-y-auto">
-        <PopoverHeader>
-          <PopoverTitle>셀 스타일{tdCount > 1 ? ` (${tdCount}개 셀)` : ''}</PopoverTitle>
-        </PopoverHeader>
+      <PopoverContent align="end" side="bottom" className="w-76 max-h-[80vh] overflow-y-auto">
         <div className="flex flex-col gap-3">
           {/* 여백 — 상/좌/우/하 십자 배치 */}
           <div className="flex flex-col gap-1.5">
             <Label className="flex items-center gap-1.5 text-sm">
-              <PanelLeftDashed fontSize="small" />
-              여백
+              <TableProperties fontSize="small" />
+              셀 스타일{tdCount > 1 ? ` (${tdCount}개 셀)` : ''}
             </Label>
             <div className="flex flex-col items-center gap-1.5">
               <UnitInput
@@ -311,7 +306,9 @@ export function TdStylePopover({
                   showStepButtons2
                   className="w-28 absolute top-1 left-1 bg-popover"
                 />
-                <div className="size-14 rounded-md border border-input bg-muted/40" />
+                <div className="size-16 rounded-md border border-input bg-muted/40 flex items-center justify-center text-xs text-muted-foreground">
+                  여백
+                </div>
                 <UnitInput
                   disabled={disabled}
                   value={typingState.paddingRight}
@@ -348,7 +345,9 @@ export function TdStylePopover({
               {renderBorderSide('Top')}
               <div className="flex items-center justify-center gap-1.5 relative w-full h-24">
                 {renderBorderSide('Left', 'absolute top-1 left-1 [&_div]:bg-popover [&_button]:bg-popover')}
-                <div className="size-14 rounded-md border-2 border-dashed border-input bg-muted/40" />
+                <div className="size-16 rounded-md border-2 border-dashed border-input bg-muted/40 flex items-center justify-center text-xs text-muted-foreground">
+                  굵기 /<br />스타일
+                </div>
                 {renderBorderSide('Right', 'absolute bottom-1 right-1 [&_div]:bg-popover [&_button]:bg-popover')}
               </div>
               {renderBorderSide('Bottom')}
@@ -455,7 +454,7 @@ export function TdStylePopover({
                   onCheckedChange={(checked) => handleChange('diagonalTlBr', checked === true)}
                 />
                 <Label htmlFor="td-diagonal-tl-br" className="cursor-pointer flex items-center">
-                  <ArrowDownRight className="size-4" />
+                  <MoveDiagonal2 className="size-4" />
                 </Label>
               </div>
               <div className="flex items-center gap-2">
@@ -465,7 +464,7 @@ export function TdStylePopover({
                   onCheckedChange={(checked) => handleChange('diagonalTrBl', checked === true)}
                 />
                 <Label htmlFor="td-diagonal-tr-bl" className="cursor-pointer flex items-center">
-                  <ArrowDownLeft className="size-4" />
+                  <MoveDiagonal className="size-4" />
                 </Label>
               </div>
             </div>

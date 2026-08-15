@@ -10,17 +10,31 @@ import {
 } from '@/components/ui/select';
 import { UnitInput } from '@/components/ui/unit-input';
 import { BringToFront, ImageIcon, Scaling } from 'lucide-react';
-import type { ImageObjectFit } from 'layout-element/react';
+import type { ImageObjectFit, OverlapMode } from 'layout-element/react';
 
 /**
  * 이미지 스타일 편집에 사용할 수 있는 objectFit 옵션.
  * @readonly
  */
 const OBJECT_FIT_OPTIONS: ReadonlyArray<{ value: ImageObjectFit; label: string }> = [
-  { value: 'cover', label: '채우기 (cover)' },
-  { value: 'contain', label: '맞추기 (contain)' },
-  { value: 'fill', label: '늘리기 (fill)' },
-  { value: 'none', label: '원본 (none)' },
+  { value: 'cover', label: '채우기' },
+  { value: 'contain', label: '맞추기' },
+  { value: 'fill', label: '늘리기' },
+  { value: 'none', label: '원본' },
+];
+
+/**
+ * 이미지 오버랩 모드 편집에 사용할 수 있는 overlapMode 옵션.
+ * @readonly
+ *
+ * - `path`: 이미지 불투명 픽셀 윤곽을 따라 텍스트가 흐른다 (기본값).
+ * - `box`: 이미지 박스 전체를 사각형으로 취급하여 텍스트가 그 주변을 흐른다.
+ * - `none`: 오버랩 회피를 하지 않고 이미지가 텍스트 위를 덮는다.
+ */
+const OVERLAP_MODE_OPTIONS: ReadonlyArray<{ value: OverlapMode; label: string }> = [
+  { value: 'path', label: '이미지 윤곽' },
+  { value: 'box', label: '박스 기준' },
+  { value: 'none', label: '없음' },
 ];
 
 /**
@@ -40,6 +54,7 @@ export type ImageStyle = {
   y?: number;
   width?: number;
   height?: number;
+  overlapMode: OverlapMode;
   overlapPadding: OverlapPadding;
 };
 
@@ -87,14 +102,15 @@ export function normalizeOverlapPadding(
  *
  * @example
  * buildPartialImageStyle('objectFit', 'none') // { objectFit: 'none' }
+ * buildPartialImageStyle('overlapMode', 'box') // { overlapMode: 'box' }
  * buildPartialImageStyle('x', null)             // { x: undefined }
  */
 function buildPartialImageStyle(
   field: keyof ImageStyle,
-  value: number | string | OverlapPadding | null,
+  value: number | string | OverlapPadding | OverlapMode | null,
 ): PartialImageStyle {
   const partial: PartialImageStyle = {};
-  (partial as Record<string, number | string | OverlapPadding | undefined>)[field] =
+  (partial as Record<string, number | string | OverlapPadding | OverlapMode | undefined>)[field] =
     value === null ? undefined : value;
   return partial;
 }
@@ -280,7 +296,7 @@ export function ImageStylePopover({
    * @returns {void}
    */
   const handleChange = React.useCallback(
-    (field: keyof ImageStyle, value: number | string | OverlapPadding | null): void => {
+    (field: keyof ImageStyle, value: number | string | OverlapPadding | OverlapMode | null): void => {
       if (isTypingField(field as keyof ImageTypingState)) {
         setTypingState((prev) => ({
           ...prev,
@@ -436,7 +452,7 @@ export function ImageStylePopover({
           {/* overlapPadding — 상/하/좌/우 십자 배열 (BoxStylePopover padding과 동일 레이아웃) */}
           <div className="flex flex-col gap-1.5">
             <span className="flex items-center gap-1.5 text-sm font-medium">
-              오버랩 여백
+              오버랩
             </span>
             <div className="flex flex-col items-center gap-1.5">
               <UnitInput
@@ -460,7 +476,9 @@ export function ImageStylePopover({
                   showStepButtons2
                   className="w-28 absolute top-1 left-1 bg-popover"
                 />
-                <div className="size-16 rounded-md border border-input bg-muted/40" />
+                <div className="size-16 rounded-md border border-input bg-muted/40 flex items-center justify-center text-xs text-muted-foreground">
+                  여백
+                </div>
                 <UnitInput
                   disabled={disabled}
                   value={typingState.overlapPaddingRight}
@@ -482,6 +500,35 @@ export function ImageStylePopover({
                 showStepButtons2
                 className="w-28"
               />
+            </div>
+
+            <div className="border-t" />
+            {/* overlapMode — 오버랩 회피 방식 */}
+            <div className="flex items-center gap-2">
+              <span className="text-xs text-muted-foreground w-16 shrink-0">모드</span>
+              <Select
+                disabled={disabled}
+                value={imageStyleProp?.overlapMode ?? NULL_VALUE}
+                onValueChange={(value): void => {
+                  handleChange('overlapMode', value === NULL_VALUE ? null : (value as OverlapMode));
+                }}
+              >
+                <SelectTrigger className="flex-1" onMouseDown={preventFocus}>
+                  <SelectValue>
+                    {imageStyleProp?.overlapMode != null
+                      ? (OVERLAP_MODE_OPTIONS.find((o) => o.value === imageStyleProp.overlapMode)?.label ?? '이미지 윤곽')
+                      : '선택안함'}
+                  </SelectValue>
+                </SelectTrigger>
+                <SelectContent>
+                  {showNullOption && <SelectItem value={NULL_VALUE}>선택안함</SelectItem>}
+                  {OVERLAP_MODE_OPTIONS.map((option) => (
+                    <SelectItem key={option.value} value={option.value}>
+                      {option.label}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
             </div>
           </div>
         </div>
