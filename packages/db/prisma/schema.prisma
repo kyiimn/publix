@@ -92,7 +92,6 @@ model CompanyInfo {
   colorInfos   ColorInfo[]
   outputInfos  OutputInfo[]
   logs         Log[]          @relation("log_company")
-  wizardState  WizardState?
 
   @@map("company_info")
 }
@@ -887,17 +886,4 @@ enum LogModule {
   PRINT_CONTROL
   ADMIN
   SYSTEM
-}
-
-model WizardState {
-  uid            String      @id @default(uuid())
-  companyUid     String      @unique @map("company_uid")
-  currentStep    Int         @default(0) @map("current_step")
-  completedSteps String[]    @default([]) @map("completed_steps")
-  createdAt      DateTime    @default(now()) @map("created_at")
-  updatedAt      DateTime    @updatedAt @map("updated_at")
-
-  company CompanyInfo @relation(fields: [companyUid], references: [uid], onDelete: Cascade)
-
-  @@map("wizard_state")
 }
