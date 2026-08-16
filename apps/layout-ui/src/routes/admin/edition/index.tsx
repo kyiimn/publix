@@ -208,7 +208,7 @@ function EditionPage(): React.ReactElement {
                     <TabsTrigger value="inactive">비활성</TabsTrigger>
                   </TabsList>
                 </Tabs>
-                <Button className="ml-auto" data-tour="edition-add-btn" onClick={() => { setEditEdition(undefined); setDialogOpen(true); }}>
+                <Button className="ml-auto" onClick={() => { setEditEdition(undefined); setDialogOpen(true); }}>
                   <Plus />
                   판 추가
                 </Button>

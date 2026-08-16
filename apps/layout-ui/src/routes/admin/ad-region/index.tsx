@@ -208,7 +208,7 @@ function AdRegionPage(): React.ReactElement {
                     <TabsTrigger value="inactive">비활성</TabsTrigger>
                   </TabsList>
                 </Tabs>
-                <Button className="ml-auto" data-tour="ad-region-add-btn" onClick={() => { setEditAdRegion(undefined); setDialogOpen(true); }}>
+                <Button className="ml-auto" onClick={() => { setEditAdRegion(undefined); setDialogOpen(true); }}>
                   <Plus />
                   광고지역 추가
                 </Button>

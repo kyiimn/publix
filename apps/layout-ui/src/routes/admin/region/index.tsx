@@ -208,7 +208,7 @@ function RegionPage(): React.ReactElement {
                     <TabsTrigger value="inactive">비활성</TabsTrigger>
                   </TabsList>
                 </Tabs>
-                <Button className="ml-auto" data-tour="region-add-btn" onClick={() => { setEditRegion(undefined); setDialogOpen(true); }}>
+                <Button className="ml-auto" onClick={() => { setEditRegion(undefined); setDialogOpen(true); }}>
                   <Plus />
                   지역 추가
                 </Button>
