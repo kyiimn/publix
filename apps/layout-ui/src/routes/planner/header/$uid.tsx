@@ -349,18 +349,18 @@ function HeaderFormPage(): React.ReactElement {
       try {
         const body = selectedUid
           ? JSON.stringify({
-              pageStructUid: result.data.pageStructUid,
-              name: result.data.name,
-              height: result.data.height,
-              ...(result.data.description !== undefined && result.data.description !== ''
-                ? { description: result.data.description }
-                : { description: null }),
-              documentData: latestDocumentData ?? {},
-            })
+            pageStructUid: result.data.pageStructUid,
+            name: result.data.name,
+            height: result.data.height,
+            ...(result.data.description !== undefined && result.data.description !== ''
+              ? { description: result.data.description }
+              : { description: null }),
+            documentData: latestDocumentData ?? {},
+          })
           : JSON.stringify({
-              ...result.data,
-              documentData: latestDocumentData ?? {},
-            });
+            ...result.data,
+            documentData: latestDocumentData ?? {},
+          });
 
         if (selectedUid) {
           await fetchApi<PageHeaderResponse>(`/planner/page-header/${selectedUid}`, {
@@ -566,7 +566,7 @@ function HeaderFormPage(): React.ReactElement {
                   ['$PDD$', '게재일'],
                 ].map(([key, label]) => (
                   <div key={key} className="flex items-center gap-2">
-                    <kbd className="inline-flex min-w-[4.5rem] items-center justify-center rounded border border-border bg-background px-1.5 py-0.5 font-mono text-xs font-medium tracking-wide text-foreground shadow-sm">
+                    <kbd className="inline-flex min-w-18 items-center justify-center rounded border border-border bg-background px-1.5 py-0.5 font-mono text-xs font-medium tracking-wide text-foreground shadow-sm">
                       {key}
                     </kbd>
                     <span className="text-sm text-muted-foreground">{label}</span>

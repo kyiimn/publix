@@ -121,36 +121,36 @@ function OutputPage(): React.ReactElement {
       )}
       {contextMenuWrapper((onRowContextMenu) => (
         <DataTable
-            columns={columns}
-            data={data.items}
-            serverSide
-            total={data.total}
-            pageCount={pageCount}
-            sorting={sorting}
-            onSortingChange={setSorting}
-            pageIndex={page - 1}
-            onPageIndexChange={handlePageIndexChange}
-            pageSize={limit}
-            onPageSizeChange={handlePageSizeChange}
-            onRowDoubleClick={(item) => { setEditItem(item); setDialogOpen(true); }}
-            onRowContextMenu={onRowContextMenu}
-            toolbar={() => (
-              <div className="flex items-center gap-2">
-                <Input
-                  placeholder="이름으로 검색..."
-                  value={inputValue}
-                  onChange={(event) => {
-                    setInputValue(event.target.value);
-                  }}
-                  className="max-w-[160px]"
-                />
-                <Button className="ml-auto" onClick={() => { setEditItem(undefined); setDialogOpen(true); }}>
-                  <Plus />
-                  전송 추가
-                </Button>
-              </div>
-            )}
-          />
+          columns={columns}
+          data={data.items}
+          serverSide
+          total={data.total}
+          pageCount={pageCount}
+          sorting={sorting}
+          onSortingChange={setSorting}
+          pageIndex={page - 1}
+          onPageIndexChange={handlePageIndexChange}
+          pageSize={limit}
+          onPageSizeChange={handlePageSizeChange}
+          onRowDoubleClick={(item) => { setEditItem(item); setDialogOpen(true); }}
+          onRowContextMenu={onRowContextMenu}
+          toolbar={() => (
+            <div className="flex items-center gap-2">
+              <Input
+                placeholder="이름으로 검색..."
+                value={inputValue}
+                onChange={(event) => {
+                  setInputValue(event.target.value);
+                }}
+                className="max-w-40"
+              />
+              <Button className="ml-auto" onClick={() => { setEditItem(undefined); setDialogOpen(true); }}>
+                <Plus />
+                전송 추가
+              </Button>
+            </div>
+          )}
+        />
       ))}
       {deleteConfirmDialog}
       <OutputInfoDialog

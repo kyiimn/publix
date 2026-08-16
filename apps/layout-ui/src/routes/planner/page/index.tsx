@@ -135,43 +135,43 @@ function PagePage(): React.ReactElement {
       )}
       {contextMenuWrapper((onRowContextMenu) => (
         <DataTable
-            columns={columns}
-            data={data.items}
-            serverSide
-            total={data.total}
-            pageCount={pageCount}
-            sorting={sorting}
-            onSortingChange={setSorting}
-            pageIndex={page - 1}
-            onPageIndexChange={handlePageIndexChange}
-            pageSize={limit}
-            onPageSizeChange={handlePageSizeChange}
-            onRowDoubleClick={(p) => { setEditPage(p); setDialogOpen(true); }}
-            onRowContextMenu={onRowContextMenu}
-            toolbar={() => (
-              <div className="flex items-center gap-2">
-                <Input
-                  placeholder="면명으로 검색..."
-                  value={inputValue}
-                  onChange={(event) => {
-                    setInputValue(event.target.value);
-                  }}
-                  className="max-w-[160px]"
-                />
-                <Tabs value={isUse} onValueChange={(value) => handleIsUseChange(value as IsUseFilter)}>
-                  <TabsList>
-                    <TabsTrigger value="all">전체</TabsTrigger>
-                    <TabsTrigger value="active">활성</TabsTrigger>
-                    <TabsTrigger value="inactive">비활성</TabsTrigger>
-                  </TabsList>
-                </Tabs>
-                <Button className="ml-auto" onClick={() => { setEditPage(undefined); setDialogOpen(true); }}>
-                  <Plus />
-                  면정보 추가
-                </Button>
-              </div>
-            )}
-          />
+          columns={columns}
+          data={data.items}
+          serverSide
+          total={data.total}
+          pageCount={pageCount}
+          sorting={sorting}
+          onSortingChange={setSorting}
+          pageIndex={page - 1}
+          onPageIndexChange={handlePageIndexChange}
+          pageSize={limit}
+          onPageSizeChange={handlePageSizeChange}
+          onRowDoubleClick={(p) => { setEditPage(p); setDialogOpen(true); }}
+          onRowContextMenu={onRowContextMenu}
+          toolbar={() => (
+            <div className="flex items-center gap-2">
+              <Input
+                placeholder="면명으로 검색..."
+                value={inputValue}
+                onChange={(event) => {
+                  setInputValue(event.target.value);
+                }}
+                className="max-w-40"
+              />
+              <Tabs value={isUse} onValueChange={(value) => handleIsUseChange(value as IsUseFilter)}>
+                <TabsList>
+                  <TabsTrigger value="all">전체</TabsTrigger>
+                  <TabsTrigger value="active">활성</TabsTrigger>
+                  <TabsTrigger value="inactive">비활성</TabsTrigger>
+                </TabsList>
+              </Tabs>
+              <Button className="ml-auto" onClick={() => { setEditPage(undefined); setDialogOpen(true); }}>
+                <Plus />
+                면정보 추가
+              </Button>
+            </div>
+          )}
+        />
       ))}
       {deleteConfirmDialog}
       <PageDialog

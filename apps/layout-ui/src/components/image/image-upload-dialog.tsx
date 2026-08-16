@@ -253,7 +253,7 @@ export const ImageUploadDialog = ({
                   value={initialForm.description}
                   onChange={(e) => setForm((prev) => ({ ...prev, description: e.target.value }))}
                   placeholder="설명을 입력하세요"
-                  className="min-h-[120px] flex-1 resize-none"
+                  className="min-h-30 flex-1 resize-none"
                 />
               </div>
               {renderFieldError('description')}

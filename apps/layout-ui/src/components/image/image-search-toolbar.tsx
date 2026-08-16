@@ -158,7 +158,7 @@ export const ImageSearchToolbar = ({
           placeholder="제목으로 검색..."
           value={inputValue}
           onChange={(event) => onInputChange(event.target.value)}
-          className="max-w-[200px]"
+          className="max-w-50"
         />
         <Tabs value={isFixed} onValueChange={(v) => onToggleFixed(v as 'unfixed' | 'fixed')}>
           <TabsList>

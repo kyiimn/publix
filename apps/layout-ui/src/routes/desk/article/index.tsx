@@ -164,11 +164,11 @@ function ArticlePage(): React.ReactElement {
         ...(isFixedMode
           ? {}
           : {
-              pubDate: pubDate || undefined,
-              pageNumber: pageNumber || undefined,
-              editionUid: editionUid || undefined,
-              sectionUid: sectionUid || undefined,
-            }),
+            pubDate: pubDate || undefined,
+            pageNumber: pageNumber || undefined,
+            editionUid: editionUid || undefined,
+            sectionUid: sectionUid || undefined,
+          }),
         page,
         limit,
         sortBy,
@@ -585,7 +585,7 @@ function ArticlePage(): React.ReactElement {
                 placeholder="제목으로 검색..."
                 value={inputValue}
                 onChange={(event) => setInputValue(event.target.value)}
-                className="max-w-[200px]"
+                className="max-w-50"
               />
               <Tabs
                 value={isFixed}

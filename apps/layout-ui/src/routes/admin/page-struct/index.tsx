@@ -164,58 +164,58 @@ function PageStructPage(): React.ReactElement {
       )}
       {contextMenuWrapper((onRowContextMenu) => (
         <DataTable
-            columns={columns}
-            data={data.items}
-            serverSide
-            total={data.total}
-            pageCount={pageCount}
-            sorting={sorting}
-            onSortingChange={setSorting}
-            pageIndex={page - 1}
-            onPageIndexChange={handlePageIndexChange}
-            pageSize={limit}
-            onPageSizeChange={handlePageSizeChange}
-            onRowDoubleClick={(ps) => { setEditPageStruct(ps); setDialogOpen(true); }}
-            onRowContextMenu={onRowContextMenu}
-            toolbar={() => (
-              <div className="flex items-center gap-2">
-                <Select value={mediaUid} onValueChange={handleMediaChange}>
-                  <SelectTrigger className="w-[160px]">
-                    <SelectValue placeholder="전체 매체">
-                      {mediaUid ? (medias.find((m) => m.uid === mediaUid)?.name ?? '전체 매체') : '전체 매체'}
-                    </SelectValue>
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="">전체 매체</SelectItem>
-                    {medias.map((media) => (
-                      <SelectItem key={media.uid} value={media.uid}>
-                        {media.name}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-                <Input
-                  placeholder="지면구조명으로 검색..."
-                  value={inputValue}
-                  onChange={(event) => {
-                    setInputValue(event.target.value);
-                  }}
-                  className="max-w-[160px]"
-                />
-                <Tabs value={isUse} onValueChange={(value) => handleIsUseChange(value as IsUseFilter)}>
-                  <TabsList>
-                    <TabsTrigger value="all">전체</TabsTrigger>
-                    <TabsTrigger value="active">활성</TabsTrigger>
-                    <TabsTrigger value="inactive">비활성</TabsTrigger>
-                  </TabsList>
-                </Tabs>
-                <Button className="ml-auto" onClick={() => { setEditPageStruct(undefined); setDialogOpen(true); }}>
-                  <Plus />
-                  지면구조 추가
-                </Button>
-              </div>
-            )}
-          />
+          columns={columns}
+          data={data.items}
+          serverSide
+          total={data.total}
+          pageCount={pageCount}
+          sorting={sorting}
+          onSortingChange={setSorting}
+          pageIndex={page - 1}
+          onPageIndexChange={handlePageIndexChange}
+          pageSize={limit}
+          onPageSizeChange={handlePageSizeChange}
+          onRowDoubleClick={(ps) => { setEditPageStruct(ps); setDialogOpen(true); }}
+          onRowContextMenu={onRowContextMenu}
+          toolbar={() => (
+            <div className="flex items-center gap-2">
+              <Select value={mediaUid} onValueChange={handleMediaChange}>
+                <SelectTrigger className="w-40">
+                  <SelectValue placeholder="전체 매체">
+                    {mediaUid ? (medias.find((m) => m.uid === mediaUid)?.name ?? '전체 매체') : '전체 매체'}
+                  </SelectValue>
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="">전체 매체</SelectItem>
+                  {medias.map((media) => (
+                    <SelectItem key={media.uid} value={media.uid}>
+                      {media.name}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+              <Input
+                placeholder="지면구조명으로 검색..."
+                value={inputValue}
+                onChange={(event) => {
+                  setInputValue(event.target.value);
+                }}
+                className="max-w-40"
+              />
+              <Tabs value={isUse} onValueChange={(value) => handleIsUseChange(value as IsUseFilter)}>
+                <TabsList>
+                  <TabsTrigger value="all">전체</TabsTrigger>
+                  <TabsTrigger value="active">활성</TabsTrigger>
+                  <TabsTrigger value="inactive">비활성</TabsTrigger>
+                </TabsList>
+              </Tabs>
+              <Button className="ml-auto" onClick={() => { setEditPageStruct(undefined); setDialogOpen(true); }}>
+                <Plus />
+                지면구조 추가
+              </Button>
+            </div>
+          )}
+        />
       ))}
       {deleteConfirmDialog}
       <PageStructDialog

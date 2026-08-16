@@ -40,7 +40,7 @@ function PageSizeSelect<TData>({ table }: PageSizeSelectProps<TData>): React.Rea
       }}
       items={pageSizeItems}
     >
-      <SelectTrigger className="h-8 w-[70px]">
+      <SelectTrigger className="h-8 w-17.5">
         <SelectValue placeholder={`${table.getState().pagination.pageSize}`} />
       </SelectTrigger>
       <SelectContent side="top">
@@ -74,7 +74,7 @@ export function DataTablePagination<TData>({
           <p className="text-sm font-medium">행 수</p>
           <PageSizeSelect table={table} />
         </div>
-        <div className="flex w-[100px] items-center justify-center text-sm font-medium">
+        <div className="flex w-25 items-center justify-center text-sm font-medium">
           {table.getState().pagination.pageIndex + 1} / {displayPageCount} 페이지
         </div>
         <div className="flex items-center space-x-2">

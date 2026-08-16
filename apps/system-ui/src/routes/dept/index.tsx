@@ -185,7 +185,7 @@ function DeptPage(): React.ReactElement {
         toolbar={() => (
           <div className="flex items-center gap-2">
             <Select value={companyUid} onValueChange={handleCompanyChange}>
-              <SelectTrigger className="w-[160px]">
+              <SelectTrigger className="w-40">
                 <SelectValue placeholder="업체를 선택하세요">
                   {companies.find((c) => c.uid === companyUid)?.name ?? '업체를 선택하세요'}
                 </SelectValue>
@@ -204,7 +204,7 @@ function DeptPage(): React.ReactElement {
               onChange={(event) => {
                 setInputValue(event.target.value);
               }}
-              className="max-w-[160px]"
+              className="max-w-40"
               disabled={noCompanySelected}
             />
             <Tabs value={isUse} onValueChange={(value) => handleIsUseChange(value as IsUseFilter)}>
