@@ -104,6 +104,3 @@ export * from "./page-pattern/page-pattern.response.js";
 
 // ── Editor: AI ──────────────────────────────────────────────────────
 export * from "./editor/ai/fit-text.schema.js";
-
-// ── Wizard ──────────────────────────────────────────────────────────
-export * from "./wizard/wizard.schema.js";
