@@ -144,7 +144,7 @@ function OutputPage(): React.ReactElement {
                   }}
                   className="max-w-[160px]"
                 />
-                <Button className="ml-auto" data-tour="output-add-btn" onClick={() => { setEditItem(undefined); setDialogOpen(true); }}>
+                <Button className="ml-auto" onClick={() => { setEditItem(undefined); setDialogOpen(true); }}>
                   <Plus />
                   전송 추가
                 </Button>
