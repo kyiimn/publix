@@ -162,7 +162,7 @@ function FontInfoPage(): React.ReactElement {
                     <TabsTrigger value="inactive">비활성</TabsTrigger>
                   </TabsList>
                 </Tabs>
-                <Button className="ml-auto" data-tour="font-info-add-btn" onClick={() => { setEditFontInfo(undefined); setDialogOpen(true); }}>
+                <Button className="ml-auto" onClick={() => { setEditFontInfo(undefined); setDialogOpen(true); }}>
                   <Plus />
                   글꼴 추가
                 </Button>

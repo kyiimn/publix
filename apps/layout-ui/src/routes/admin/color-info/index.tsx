@@ -162,7 +162,7 @@ function ColorInfoPage(): React.ReactElement {
                     <TabsTrigger value="inactive">비활성</TabsTrigger>
                   </TabsList>
                 </Tabs>
-                <Button className="ml-auto" data-tour="color-info-add-btn" onClick={() => { setEditColorInfo(undefined); setDialogOpen(true); }}>
+                <Button className="ml-auto" onClick={() => { setEditColorInfo(undefined); setDialogOpen(true); }}>
                   <Plus />
                   색상 추가
                 </Button>
