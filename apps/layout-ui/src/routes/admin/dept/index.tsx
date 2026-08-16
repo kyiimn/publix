@@ -115,6 +115,7 @@ function DeptPage(): React.ReactElement {
 
   const { contextMenuWrapper, deleteConfirmDialog } = useCrudRowMenu<DeptResponse>({
     subject: '부서',
+    triggerClassName: 'flex flex-col gap-4 flex-1 min-w-0 overflow-hidden',
     onEdit: (dept) => { setEditDept(dept); setDialogOpen(true); },
     onDelete: async (dept) => {
       await fetchApi(`/admin/dept/${dept.uid}`, { method: 'DELETE' });

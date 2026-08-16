@@ -151,6 +151,7 @@ function WeeklyPage(): React.ReactElement {
 
   const { contextMenuWrapper, deleteConfirmDialog } = useCrudRowMenu<WeekPlanResponse>({
     subject: '주간계획',
+    triggerClassName: 'flex flex-col gap-4 flex-1 min-w-0 overflow-hidden',
     onEdit: (item) => { setEditItem(item); setDialogOpen(true); },
     onDelete: async (item) => {
       await fetchApi(`/planner/weekly-plan/${item.uid}`, { method: 'DELETE' });
@@ -168,35 +169,35 @@ function WeeklyPage(): React.ReactElement {
       )}
       {contextMenuWrapper((onRowContextMenu) => (
         <DataTable
-            columns={columns}
-            data={data.items}
-            hidePagination
-            onRowDoubleClick={(item) => { setEditItem(item); setDialogOpen(true); }}
-            onRowContextMenu={onRowContextMenu}
-            toolbar={() => (
-              <div className="flex items-center gap-2">
-                <Tabs value={day} onValueChange={(value) => handleDayChange(value as DayValue)}>
-                  <TabsList>
-                    {DAY_TABS.map((tab) => (
-                      <TabsTrigger key={tab.value} value={tab.value}>{tab.label}</TabsTrigger>
-                    ))}
-                  </TabsList>
-                </Tabs>
-                <Button className="ml-auto" onClick={() => { setEditItem(undefined); setDialogOpen(true); }}>
-                  <Plus />
-                  지면 추가
-                </Button>
-                <Button
-                  variant="outline"
-                  onClick={() => setCopyDialogOpen(true)}
-                  disabled={!mediaUid || data.items.length === 0}
-                >
-                  <Copy className="h-4 w-4" />
-                  복사
-                </Button>
-              </div>
-            )}
-          />
+          columns={columns}
+          data={data.items}
+          hidePagination
+          onRowDoubleClick={(item) => { setEditItem(item); setDialogOpen(true); }}
+          onRowContextMenu={onRowContextMenu}
+          toolbar={() => (
+            <div className="flex items-center gap-2">
+              <Tabs value={day} onValueChange={(value) => handleDayChange(value as DayValue)}>
+                <TabsList>
+                  {DAY_TABS.map((tab) => (
+                    <TabsTrigger key={tab.value} value={tab.value}>{tab.label}</TabsTrigger>
+                  ))}
+                </TabsList>
+              </Tabs>
+              <Button className="ml-auto" onClick={() => { setEditItem(undefined); setDialogOpen(true); }}>
+                <Plus />
+                지면 추가
+              </Button>
+              <Button
+                variant="outline"
+                onClick={() => setCopyDialogOpen(true)}
+                disabled={!mediaUid || data.items.length === 0}
+              >
+                <Copy className="h-4 w-4" />
+                복사
+              </Button>
+            </div>
+          )}
+        />
       ))}
       {deleteConfirmDialog}
       <WeekPlanDialog

@@ -146,6 +146,7 @@ function AdRegionPage(): React.ReactElement {
 
   const { contextMenuWrapper, deleteConfirmDialog } = useCrudRowMenu<AdRegionResponse>({
     subject: '광고지역',
+    triggerClassName: 'flex flex-col gap-4 flex-1 min-w-0 overflow-hidden',
     onEdit: (ar) => { setEditAdRegion(ar); setDialogOpen(true); },
     onDelete: async (ar) => {
       await fetchApi(`/admin/ad-region/${ar.uid}`, { method: 'DELETE' });

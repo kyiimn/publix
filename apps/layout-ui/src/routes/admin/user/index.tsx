@@ -163,6 +163,7 @@ function UserPage(): React.ReactElement {
 
   const { contextMenuWrapper, deleteConfirmDialog } = useCrudRowMenu<UserResponse>({
     subject: '사용자',
+    triggerClassName: 'flex flex-col gap-4 flex-1 min-w-0 overflow-hidden',
     onEdit: (u) => { setEditUser(u); setDialogOpen(true); },
     onDelete: async (u) => {
       await fetchApi(`/admin/user/${u.uid}`, { method: 'DELETE' });

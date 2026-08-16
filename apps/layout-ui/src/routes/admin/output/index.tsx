@@ -104,6 +104,7 @@ function OutputPage(): React.ReactElement {
 
   const { contextMenuWrapper, deleteConfirmDialog } = useCrudRowMenu<OutputInfoResponse>({
     subject: '전송',
+    triggerClassName: 'flex flex-col gap-4 flex-1 min-w-0 overflow-hidden',
     onEdit: (item) => { setEditItem(item); setDialogOpen(true); },
     onDelete: async (item) => {
       await fetchApi(`/admin/output/${item.uid}`, { method: 'DELETE' });

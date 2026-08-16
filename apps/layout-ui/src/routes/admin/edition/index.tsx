@@ -145,6 +145,7 @@ function EditionPage(): React.ReactElement {
 
   const { contextMenuWrapper, deleteConfirmDialog } = useCrudRowMenu<EditionResponse>({
     subject: '판',
+    triggerClassName: 'flex flex-col gap-4 flex-1 min-w-0 overflow-hidden',
     onEdit: (e) => { setEditEdition(e); setDialogOpen(true); },
     onDelete: async (e) => {
       await fetchApi(`/admin/edition/${e.uid}`, { method: 'DELETE' });

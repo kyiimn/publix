@@ -145,6 +145,7 @@ function AdPage(): React.ReactElement {
 
   const { contextMenuWrapper, deleteConfirmDialog } = useCrudRowMenu<AdInfoResponse>({
     subject: '광고규격',
+    triggerClassName: 'flex flex-col gap-4 flex-1 min-w-0 overflow-hidden',
     onEdit: (ad) => { setEditAd(ad); setDialogOpen(true); },
     onDelete: async (ad) => {
       await fetchApi(`/admin/ad-info/${ad.uid}`, { method: 'DELETE' });

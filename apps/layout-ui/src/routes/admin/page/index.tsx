@@ -145,6 +145,7 @@ function PagePage(): React.ReactElement {
 
   const { contextMenuWrapper, deleteConfirmDialog } = useCrudRowMenu<PageResponse>({
     subject: '면정보',
+    triggerClassName: 'flex flex-col gap-4 flex-1 min-w-0 overflow-hidden',
     onEdit: (p) => { setEditPage(p); setDialogOpen(true); },
     onDelete: async (p) => {
       await fetchApi(`/admin/page/${p.uid}`, { method: 'DELETE' });

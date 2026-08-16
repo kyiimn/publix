@@ -140,6 +140,7 @@ function HolidayPage(): React.ReactElement {
 
   const { contextMenuWrapper, deleteConfirmDialog } = useCrudRowMenu<HolidayResponse>({
     subject: '휴간일',
+    triggerClassName: 'flex flex-col gap-4 flex-1 min-w-0 overflow-hidden',
     onEdit: (h) => { setEditHoliday(h); setDialogOpen(true); },
     onDelete: async (h) => {
       await fetchApi(`/planner/holiday/${h.uid}`, { method: 'DELETE' });

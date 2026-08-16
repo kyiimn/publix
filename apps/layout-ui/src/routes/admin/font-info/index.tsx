@@ -115,6 +115,7 @@ function FontInfoPage(): React.ReactElement {
 
   const { contextMenuWrapper, deleteConfirmDialog } = useCrudRowMenu<FontInfoResponse>({
     subject: '글꼴',
+    triggerClassName: 'flex flex-col gap-4 flex-1 min-w-0 overflow-hidden',
     onEdit: (fi) => { setEditFontInfo(fi); setDialogOpen(true); },
     onDelete: async (fi) => {
       await fetchApi(`/admin/font-info/${fi.uid}`, { method: 'DELETE' });

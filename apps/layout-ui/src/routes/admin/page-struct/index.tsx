@@ -147,6 +147,7 @@ function PageStructPage(): React.ReactElement {
 
   const { contextMenuWrapper, deleteConfirmDialog } = useCrudRowMenu<PageStructResponse>({
     subject: '지면구조',
+    triggerClassName: 'flex flex-col gap-4 flex-1 min-w-0 overflow-hidden',
     onEdit: (ps) => { setEditPageStruct(ps); setDialogOpen(true); },
     onDelete: async (ps) => {
       await fetchApi(`/admin/page-struct/${ps.uid}`, { method: 'DELETE' });

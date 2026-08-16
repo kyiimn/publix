@@ -122,6 +122,7 @@ function ColorInfoPage(): React.ReactElement {
 
   const { contextMenuWrapper, deleteConfirmDialog } = useCrudRowMenu<ColorInfoResponse>({
     subject: '색상',
+    triggerClassName: 'flex flex-col gap-4 flex-1 min-w-0 overflow-hidden',
     onEdit: (ci) => { setEditColorInfo(ci); setDialogOpen(true); },
     onDelete: async (ci) => {
       await fetchApi(`/planner/color-info/${ci.uid}`, { method: 'DELETE' });

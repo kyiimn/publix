@@ -145,6 +145,7 @@ function SectionPage(): React.ReactElement {
 
   const { contextMenuWrapper, deleteConfirmDialog } = useCrudRowMenu<SectionResponse>({
     subject: '섹션',
+    triggerClassName: 'flex flex-col gap-4 flex-1 min-w-0 overflow-hidden',
     onEdit: (s) => { setEditSection(s); setDialogOpen(true); },
     onDelete: async (s) => {
       await fetchApi(`/admin/section/${s.uid}`, { method: 'DELETE' });

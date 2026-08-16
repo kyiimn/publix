@@ -146,6 +146,7 @@ function RegionPage(): React.ReactElement {
 
   const { contextMenuWrapper, deleteConfirmDialog } = useCrudRowMenu<RegionResponse>({
     subject: '지역',
+    triggerClassName: 'flex flex-col gap-4 flex-1 min-w-0 overflow-hidden',
     onEdit: (r) => { setEditRegion(r); setDialogOpen(true); },
     onDelete: async (r) => {
       await fetchApi(`/admin/region/${r.uid}`, { method: 'DELETE' });
