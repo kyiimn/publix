@@ -71,11 +71,13 @@ model UserToken {
   uid          String   @id @default(uuid())
   userUid      String   @map("user_uid")
   refreshToken String   @unique @map("refresh_token") @db.VarChar(512)
+  sessionId    String   @map("session_id") @db.VarChar(36)
   expiresAt    DateTime @map("expires_at")
   createdAt    DateTime @default(now()) @map("created_at")
 
   user UserInfo @relation(fields: [userUid], references: [uid], onDelete: Cascade)
 
+  @@index([userUid, sessionId])
   @@map("user_token")
 }
 
