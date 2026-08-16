@@ -66,6 +66,7 @@ export const ErrorCode = {
   UNAUTHORIZED: 'UNAUTHORIZED',
   AUTH_REQUIRED: 'AUTH_REQUIRED',
   ADMIN_REQUIRED: 'ADMIN_REQUIRED',
+  SESSION_REVOKED: 'SESSION_REVOKED',
 
   // SCOPE
   COMPANY_REQUIRED: 'COMPANY_REQUIRED',
@@ -166,6 +167,7 @@ export const ERROR_MESSAGES_KR: Readonly<Record<ErrorCode, string>> = {
   [ErrorCode.UNAUTHORIZED]: '인증이 필요합니다. 다시 로그인해주세요.',
   [ErrorCode.AUTH_REQUIRED]: '인증이 필요합니다. 다시 로그인해주세요.',
   [ErrorCode.ADMIN_REQUIRED]: '접근 권한이 없습니다.',
+  [ErrorCode.SESSION_REVOKED]: '다른 기기에서 로그인하여 현재 세션이 만료되었습니다. 다시 로그인해주세요.',
 
   // SCOPE
   [ErrorCode.COMPANY_REQUIRED]: '회사 정보가 필요합니다. 관리자에게 문의해주세요.',
