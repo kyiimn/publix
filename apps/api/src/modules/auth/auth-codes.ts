@@ -19,6 +19,7 @@ export const AUTH_CODES = {
   UNAUTHORIZED: "UNAUTHORIZED",
   AUTH_REQUIRED: "AUTH_REQUIRED",
   ADMIN_REQUIRED: "ADMIN_REQUIRED",
+  SESSION_REVOKED: "SESSION_REVOKED",
 } as const;
 
 export type AuthCode = (typeof AUTH_CODES)[keyof typeof AUTH_CODES];

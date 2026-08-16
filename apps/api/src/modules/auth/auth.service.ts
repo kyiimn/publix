@@ -1,4 +1,5 @@
 import * as bcrypt from "bcrypt";
+import { randomUUID } from "node:crypto";
 import { SignJWT, jwtVerify } from "jose";
 import { prisma, Prisma } from "@paper-gen/db";
 import { createLogger } from "@paper-gen/core";
@@ -22,6 +23,7 @@ const SALT_ROUNDS = Number(process.env.PASSWORD_HASH_SALT ?? 10);
 /** Extra fields embedded in the JWT access token alongside `sub`. */
 interface AccessPayload {
   sub: string;
+  sid: string;
   companyUid: string;
   mediaUid: string | null;
   isAdmin: boolean;
@@ -37,9 +39,15 @@ export class AuthService {
 
   /**
    * Authenticate a user by loginId + password and return a token pair.
+   *
+   * Issues a fresh `sessionId` so that any previously-issued access tokens
+   * (still within their JWT lifetime) are immediately invalidated when
+   * {@link AuthService.verifyAccessToken} compares the token's `sid` claim
+   * against the active session recorded in `UserToken`.
+   *
    * @param dto - Login credentials (loginId, password)
-   * @returns Access and refresh tokens
-   * @throws Error if credentials are invalid
+   * @returns Access and refresh tokens bound to a new session
+   * @throws HttpError 401 if credentials are invalid or the user is deactivated
    */
   async login(dto: LoginRequest): Promise<TokenPair> {
     const user = await prisma.userInfo.findUnique({
@@ -61,6 +69,7 @@ export class AuthService {
 
     return this.issueTokens({
       sub: user.uid,
+      sid: randomUUID(),
       companyUid: user.dept.companyUid,
       mediaUid: role.mediaUid,
       isAdmin: role.isAdmin,
@@ -97,6 +106,7 @@ export class AuthService {
     if (!userUid) {
       throw new HttpError(401, "Invalid token payload", AUTH_CODES.INVALID_TOKEN_PAYLOAD);
     }
+    const sessionSid = typeof payload.sid === "string" ? payload.sid : null;
 
     return prisma.$transaction(async (tx) => {
       await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${userUid}::text))`;
@@ -130,6 +140,7 @@ export class AuthService {
 
         const accessPayload: AccessPayload = {
           sub: user.uid,
+          sid: existing.sessionId,
           companyUid: user.dept.companyUid,
           mediaUid: role.mediaUid,
           isAdmin: role.isAdmin,
@@ -157,8 +168,10 @@ export class AuthService {
 
       this._assertActive(role);
 
+      const sid = sessionSid ?? randomUUID();
       return this.issueTokensWithinTx(tx, {
         sub: user.uid,
+        sid,
         companyUid: user.dept.companyUid,
         mediaUid: role.mediaUid,
         isAdmin: role.isAdmin,
@@ -226,29 +239,48 @@ export class AuthService {
    * Verify an access token and return the authenticated user entity.
    * Re-validates the user's active status from the DB on every request
    * so that deactivated users/companies are blocked even with valid tokens.
+   *
+   * Concurrent-login enforcement: the token's `sid` claim is compared against
+   * the `sessionId` stored on the user's active `UserToken` row. A mismatch
+   * means a newer login has overwritten the session — the older access token
+   * is rejected with `SESSION_REVOKED` even before its JWT expiry.
+   *
    * @param token - JWT access token
    * @returns The authenticated user (without password, with role fields)
-   * @throws Error if the token is invalid or the user is deactivated
+   * @throws HttpError 401 if the token is invalid, the user is deactivated,
+   *         or the session has been superseded by a newer login
    */
   async verifyAccessToken(token: string): Promise<AuthUserEntity> {
     const { payload } = await jwtVerify(token, ACCESS_SECRET);
     const userId = payload.sub;
     if (!userId) throw new HttpError(401, "Invalid token payload", AUTH_CODES.INVALID_TOKEN_PAYLOAD);
+    const tokenSid = typeof payload.sid === "string" ? payload.sid : null;
 
-    const user = await prisma.userInfo.findUnique({
-      where: { uid: userId },
-      omit: { password: true },
-      include: {
-        dept: { select: { companyUid: true, name: true, company: { select: { name: true } } } },
-        userRoles: { include: { media: { include: { company: { include: { companyRoles: true } } } } } },
-      },
-    });
+    const [user, activeToken] = await Promise.all([
+      prisma.userInfo.findUnique({
+        where: { uid: userId },
+        omit: { password: true },
+        include: {
+          dept: { select: { companyUid: true, name: true, company: { select: { name: true } } } },
+          userRoles: { include: { media: { include: { company: { include: { companyRoles: true } } } } } },
+        },
+      }),
+      prisma.userToken.findFirst({
+        where: { userUid: userId, expiresAt: { gt: new Date() } },
+        select: { sessionId: true },
+        orderBy: { createdAt: "desc" },
+      }),
+    ]);
     if (!user) throw new HttpError(401, "User not found", AUTH_CODES.USER_NOT_FOUND);
 
     const role = user.userRoles[0];
     if (!role) throw new HttpError(401, "User has no role assigned", AUTH_CODES.NO_ROLE);
 
     this._assertActive(role);
+
+    if (!tokenSid || !activeToken || activeToken.sessionId !== tokenSid) {
+      throw new HttpError(401, "Session revoked by a newer login", AUTH_CODES.SESSION_REVOKED);
+    }
 
     // eslint-disable-next-line @typescript-eslint/no-unused-vars
     const { dept, userRoles, ...userWithoutRelations } = user;
@@ -335,12 +367,12 @@ export class AuthService {
   ): Promise<TokenPair> {
     const [accessToken, refreshToken] = await Promise.all([
       this.signAccess(payload),
-      this.signRefresh(payload.sub),
+      this.signRefresh(payload.sub, payload.sid),
     ]);
 
     const expiresAt = new Date(Date.now() + REFRESH_EXPIRE_SEC * 1000);
     await tx.userToken.create({
-      data: { userUid: payload.sub, refreshToken, expiresAt },
+      data: { userUid: payload.sub, refreshToken, sessionId: payload.sid, expiresAt },
     });
 
     return { accessToken, refreshToken };
@@ -354,8 +386,8 @@ export class AuthService {
       .sign(ACCESS_SECRET);
   }
 
-  private signRefresh(userId: string): Promise<string> {
-    return new SignJWT({ sub: userId })
+  private signRefresh(userId: string, sessionId: string): Promise<string> {
+    return new SignJWT({ sub: userId, sid: sessionId })
       .setProtectedHeader({ alg: "HS256" })
       .setIssuedAt()
       .setExpirationTime(`${String(REFRESH_EXPIRE_SEC)}s`)
