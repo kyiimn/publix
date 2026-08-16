@@ -15,7 +15,7 @@ import type { LayoutDocumentElement } from 'layout-element/react';
 import type { DocumentData } from 'layout-element/react';
 import type { ParagraphStyle, TextStyle } from 'layout-element/react';
 import type { EditManagerEvent } from 'layout-element/react';
-import { ColorRegistry, FontLoader, LayoutBoxElement } from 'layout-element';
+import { ColorRegistry, FontLoader, LayoutBoxElement, LayoutParagraphElement } from 'layout-element';
 import { createLogger } from '@paper-gen/core';
 import { DocumentSettingDialog } from '@/components/editor/popover/document-setting-dialog';
 import type { ColumnSetting } from '@/components/editor/column-setting';
@@ -552,7 +552,7 @@ export function LayoutEditor({
    * 모두 `useAiFitLoop` 내부에서 관리된다.
    */
   useAiFitLoop({ editManager: editManagerRef, aiFitMode, mediaUid });
-  useBylinePosition({ layoutDocRef, editManager: editManagerRef });
+  useBylinePosition({ layoutDocRef });
 
   React.useEffect(() => {
     if (!editManagerRef.current) return;
@@ -574,6 +574,19 @@ export function LayoutEditor({
         const current = selectedLayoutsRef.current;
         if (current.length > 0) {
           recomputeSelectionBoxStyle(current);
+        }
+      }
+      // role이 byline으로 변경되면 내부 paragraph의 overlapMode를 'none'으로,
+      // byline에서 다른 role로 변경되면 'box'로 복귀시킨다.
+      // byline은 body 텍스트 끝에 따라붙는 기자 정보로, body paragraph가
+      // byline을 텍스트 회피 대상(overlay)으로 취급하면 무한 루프가 발생한다.
+      if (prop === 'role') {
+        const box = event.boxPropertyDetail?.box;
+        if (box instanceof LayoutBoxElement) {
+          const paragraph = box.contentElement;
+          if (paragraph instanceof LayoutParagraphElement) {
+            paragraph.overlapMode = box.role === 'byline' ? 'none' : 'box';
+          }
         }
       }
     };

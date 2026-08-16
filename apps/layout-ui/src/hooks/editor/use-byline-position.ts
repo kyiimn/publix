@@ -1,5 +1,4 @@
 import * as React from 'react';
-import type { EditManager } from 'layout-element/react';
 import { LayoutBoxElement, LayoutDocumentElement, LayoutParagraphElement } from 'layout-element';
 import { createLogger } from '@paper-gen/core';
 
@@ -16,11 +15,6 @@ export interface UseBylinePositionParams {
    * `render-complete` 이벤트 리스너를 문서 루트에 등록하는 데 사용한다.
    */
   layoutDocRef: React.RefObject<LayoutDocumentElement | null>;
-  /**
-   * `EditManager` 인스턴스를 보유한 ref.
-   * AI 맞춤 루프 실행 중(`aiProcessing`)인 paragraph를 건너뛰기 위해 사용한다.
-   */
-  editManager: React.RefObject<EditManager | null>;
 }
 
 /**
@@ -105,21 +99,49 @@ const getLastTextPosition = (
  *
  * 조건을 만족하지 않으면 아무 동작도 하지 않는다.
  *
- * ## 보정 공식
+ * ## 좌표계 (mm 기반 absolute)
+ *
+ * byline 박스는 `position: 'absolute'`로 설정되어 mm 좌표계로 직접 배치된다.
+ * 본문 단락의 paragraph 자체 `lineHeight`(mm)를 기준으로 텍스트가 차지하는 실제
+ * 높이를 계산하여 byline의 `top`을 정한다. 본문 박스의 컬럼 그리드
+ * (`parentModel.columnCoords`)를 기준으로 마지막 단의 mm 좌표/너비를 구해
+ * byline의 `left`/`width`를 정한다.
+ *
+ * ## 보정 공식 (모든 단위는 mm)
  *
  * ```
- * columnsPerSpan = floor(bodyBox.width / columnCount)
- * byline.left  = bodyBox.left + lastColumnIndex * columnsPerSpan
- * byline.top   = min(bodyBox.top + visibleLineCount, bodyBox.top + bodyBox.height - byline.height)
- * byline.width = columnsPerSpan
+ * paragraphLineHeight = paragraph.model.lineHeight
+ * linesPerColumn = static ? bodyBox.height : floor(textAreaHeight / paragraphLineHeight)
+ *
+ * // 마지막 단이 꽉 찼고 마지막 단이 아니면 다음 단의 시작으로 밀기
+ * effectiveColumnIndex = (isLastColumnFull && !isLastColumn)
+ *   ? lastPos.columnIndex + 1 : lastPos.columnIndex
+ * effectiveVisibleLineCount = (isLastColumnFull && !isLastColumn)
+ *   ? 0 : lastPos.visibleLineCount
+ *
+ * textBottomMm = bodyBox.absTop + effectiveVisibleLineCount * paragraphLineHeight
+ *
+ * byline.left  = bodyColumnCoords[bodyBox.left + effectiveColumnIndex].x1
+ * byline.top   = min(textBottomMm, bodyBox.absTop + bodyBox.absHeight - byline.absHeight)
+ * byline.width = bodyColumnCoords[bodyBox.left + effectiveColumnIndex].x2 - .x1
  * ```
  *
  * - `visibleLineCount`: 마지막 단의 보이는 라인 수 (DOM에서 `display: none`이 아닌 라인)
- * - `bodyBox.height`: 본문 박스의 높이 (라인 수) — 마지노선 기준
+ * - `paragraphLineHeight`: paragraph 자체 스타일의 `fontSize × lineGap` (mm).
+ *   paragraph가 document 기본 스타일과 달라도 정확한 mm 높이로 환산된다.
+ * - `linesPerColumn`: 단당 최대 라인 수. static 모드에서는 `bodyBox.height`(줄 수),
+ *   absolute 모드에서는 `absHeight`에 `(lineHeight - fontSize)` 보정을 더한 텍스트 영역
+ *   높이를 `paragraphLineHeight`로 나눈다.
+ * - 마지막 단이 꽉 찼고 마지막 단이 아니면 byline을 다음 단의 시작으로 밀어
+ *   body 텍스트와 겹치지 않게 한다. 마지막 단이 꽉 찼고 그게 마지막 단이면
+ *   밀 곳이 없으므로 현재 단 맨 아래에 배치한다 (body 텍스트와 겹침).
+ * - `bodyBox.absHeight`: 본문 박스의 실제 높이 (mm) — 마지노선 기준
  * - byline이 본문 박스를 벗어나지 않도록 `top`을 클램핑한다.
  *
  * ## 가드
  *
+ * - byline 박스를 absolute 모드로 전환(`convertPosition('absolute')`)한 뒤 mm 좌표를 적용한다.
+ *   이미 absolute 모드이면 전환을 생략한다.
  * - 계산된 `left`/`top`/`width`가 모두 현재 값과 같으면 갱신하지 않는다 (재배치 루프 방지).
  * - `paragraph.aiProcessing === true`이면 보정을 건너뛴다 (AI 맞춤 루프 중 충돌 방지).
  *
@@ -127,8 +149,7 @@ const getLastTextPosition = (
  * ```tsx
  * function Editor(): React.ReactElement {
  *   const layoutDocRef = React.useRef<LayoutDocumentElement>(null);
- *   const editManager = layoutDocRef.current?.editManager ?? null;
- *   useBylinePosition({ layoutDocRef, editManager });
+ *   useBylinePosition({ layoutDocRef });
  *   return <LayoutDocument ref={layoutDocRef} />;
  * }
  * ```
@@ -137,7 +158,7 @@ const getLastTextPosition = (
  * @returns {void}
  */
 export function useBylinePosition(params: UseBylinePositionParams): void {
-  const { layoutDocRef, editManager } = params;
+  const { layoutDocRef } = params;
 
   React.useEffect(() => {
     let rafId: number | null = null;
@@ -164,36 +185,140 @@ export function useBylinePosition(params: UseBylinePositionParams): void {
       const lastPos = getLastTextPosition(target);
       if (!lastPos) return;
 
+      // paragraph 자체 lineHeight (mm). paragraph가 document 기본 스타일과
+      // 달라도 이 값이 paragraph 텍스트의 실제 줄 높이이다.
+      const paragraphModel = target.model;
+      const paragraphLineHeight = paragraphModel?.lineHeight ?? 0;
+      if (paragraphLineHeight <= 0) return;
+
+      // 본문 박스의 컬럼 좌표(mm, body 박스 부모 기준).
+      // byline을 마지막 단의 너비에 정렬하기 위해 사용.
+      // bodyBox.parentModel은 body 박스가 static일 때 유효하다.
+      const bodyParentModel = bodyBox.parentModel;
+      if (!bodyParentModel) return;
+      const bodyColumnCoords = bodyParentModel.columnCoords;
+
+      // byline을 absolute 모드로 전환 (필요 시).
+      // 전환 전에는 left/top/width가 static 단위이므로 mm 비교가 무의미하다.
+      // 전환 후에 byline.absHeight가 mm 값으로 확정된다.
+      if (bylineBox.position !== 'absolute') {
+        bylineBox.convertPosition('absolute');
+      }
+
+      const bylineAbsHeight = bylineBox.absHeight;
+      const bylineParent = bylineBox.parentElement;
+      if (!bylineParent) return;
+
+      // 모든 좌표를 byline 부모 기준 상대 mm로 변환한다.
+      // byline.left/top은 byline 부모 기준 상대 좌표이기 때문이다.
+      // body 박스와 byline 박스가 같은 부모를 공유하는 일반적인 경우에는
+      // bodyColumnCoords 값과 bodyBox.absTop이 그대로 byline 부모 기준이 된다.
+      // 부모가 다르거나 부모에 padding/offset이 있어도 절대 좌표끼리의 차로
+      // 정확한 상대 좌표를 얻을 수 있다.
+      // document는 절대 원점이 (0, 0)이므로 0을 사용한다.
+      const bylineParentAbsLeft = bylineParent instanceof LayoutBoxElement ? bylineParent.absLeft : 0;
+      const bylineParentAbsTop = bylineParent instanceof LayoutBoxElement ? bylineParent.absTop : 0;
+
+      // byline left/width: body 마지막 단의 mm 좌표를 byline 부모 기준으로 변환.
+      // bodyColumnCoords는 body 박스 부모 기준이므로, body 박스 부모의 절대 원점을
+      // 더해 절대 좌표로 만든 뒤 byline 부모의 절대 원점을 뺀다.
+      // document는 절대 원점이 (0, 0)이므로 0을 사용한다.
+      const bodyParent = bodyBox.parentElement;
+      const bodyParentAbsLeft = bodyParent instanceof LayoutBoxElement ? bodyParent.absLeft : 0;
+
+      // paragraph 텍스트가 실제로 끝나는 y(mm, 절대 좌표).
+      // 모든 단은 paragraph 상단(absTop)에서 y=0으로 시작하므로(각 단의 top=0),
+      // 단 인덱스에 따른 y 오프셋은 0이다. 마지막 단의 보이는 라인 수만큼
+      // paragraphLineHeight를 더하면 텍스트 끝의 y 좌표가 된다.
+      const bodyAbsTop = bodyBox.absTop;
+
+      // 단당 최대 라인 수.
+      // static 모드에서 bodyBox.height는 줄 수(정수)이므로 그대로 사용한다.
+      // absolute 모드에서는 mm 높이를 paragraphLineHeight로 나눈다.
+      // box.absHeight는 lineHeight * height - (lineHeight - fontSize)로 계산되어
+      // 마지막 라인의 lineHeight - fontSize 만큼이 빠져 있으므로, absolute 모드에서는
+      // absHeight에 (lineHeight - fontSize)를 다시 더한 실제 텍스트 영역 높이로 나눈다
+      // (GridCalculator.editableTextHeight와 동일한 보정).
+      const bodyAbsHeight = bodyBox.absHeight;
+      const linesPerColumn = bodyBox.position === 'static'
+        ? bodyBox.height
+        : (() => {
+            const paragraphFontSize = paragraphModel?.textStyle?.fontSize ?? paragraphLineHeight;
+            const textAreaHeight = bodyAbsHeight + (paragraphLineHeight - paragraphFontSize);
+            return textAreaHeight > 0
+              ? Math.floor(textAreaHeight / paragraphLineHeight)
+              : 0;
+          })();
+
+      // 마지막 단이 꽉 찼고(= linesPerColumn과 visibleLineCount가 같고,
+      // linesPerColumn이 0보다 크고), 마지막 단이 전체 단 중 마지막이 아니면
+      // byline을 다음 단의 시작으로 밀어 body 텍스트와 겹치지 않게 한다.
+      // 마지막 단이 꽉 찼고 그게 마지막 단이면 밀 곳이 없으므로 현재 단 맨 아래에
+      // 배치한다(body 텍스트와 겹침).
       const columnCount = target.columnEl.length;
-      const columnsPerSpan = Math.floor(bodyBox.width / columnCount);
+      const isLastColumnFull = linesPerColumn > 0 && lastPos.visibleLineCount >= linesPerColumn;
+      const isLastColumn = lastPos.columnIndex >= columnCount - 1;
+      const effectiveVisibleLineCount = (isLastColumnFull && !isLastColumn)
+        ? 0
+        : lastPos.visibleLineCount;
+      const effectiveColumnIndex = (isLastColumnFull && !isLastColumn)
+        ? lastPos.columnIndex + 1
+        : lastPos.columnIndex;
 
-      const newLeft = bodyBox.left + lastPos.columnIndex * columnsPerSpan;
-      const newWidth = columnsPerSpan;
+      const textBottomMm = bodyAbsTop + effectiveVisibleLineCount * paragraphLineHeight;
 
-      const desiredTop = bodyBox.top + lastPos.visibleLineCount;
-      const maxTop = bodyBox.top + bodyBox.height - bylineBox.height;
-      const newTop = Math.min(desiredTop, maxTop);
+      // byline left/width: effectiveColumnIndex 기준으로 다시 계산.
+      // 마지막 단이 꽉 찼으면 다음 단의 좌표를 사용한다.
+      const effectiveBodyLastColIdx = bodyBox.left + effectiveColumnIndex;
+      const effectiveBodyLastColCoord = bodyColumnCoords[effectiveBodyLastColIdx];
+      if (!effectiveBodyLastColCoord) return;
+      const finalLeftMm = (bodyParentAbsLeft + effectiveBodyLastColCoord.x1) - bylineParentAbsLeft;
+      const finalWidthMm = effectiveBodyLastColCoord.x2 - effectiveBodyLastColCoord.x1;
 
-      if (bylineBox.left === newLeft && bylineBox.top === newTop && bylineBox.width === newWidth) return;
+      // byline top: 텍스트 끝 바로 아래.
+      // 최소 body 시작 위치 + 1줄 높이(텍스트 입력 공간 확보), 최대 body 박스 하단.
+      // 모든 값을 byline 부모 기준 상대 mm로 변환한다.
+      const bodyAbsBottom = bodyAbsTop + bodyAbsHeight;
+      const desiredTopMm = textBottomMm - bylineParentAbsTop;
+      const minTopMm = bodyAbsTop + paragraphLineHeight - bylineParentAbsTop;
+      const maxTopMm = Math.max(
+        minTopMm,
+        bodyAbsBottom - bylineParentAbsTop - bylineAbsHeight,
+      );
+      const newTopMm = Math.min(Math.max(desiredTopMm, minTopMm), maxTopMm);
+
+      if (
+        bylineBox.left === finalLeftMm
+        && bylineBox.top === newTopMm
+        && bylineBox.width === finalWidthMm
+      ) return;
 
       reentryDepth++;
-      bylineBox.left = newLeft;
-      bylineBox.top = newTop;
-      bylineBox.width = newWidth;
+      bylineBox.left = finalLeftMm;
+      bylineBox.top = newTopMm;
+      bylineBox.width = finalWidthMm;
       reentryDepth--;
       logger.debug('byline position adjusted', {
         bylineId: bylineBox.id,
-        bodyLeft: bodyBox.left,
-        bodyTop: bodyBox.top,
-        bodyHeight: bodyBox.height,
+        bodyAbsLeft: bodyBox.absLeft,
+        bodyAbsTop,
+        bodyAbsHeight,
         lastColumnIndex: lastPos.columnIndex,
         lastVisibleLineCount: lastPos.visibleLineCount,
-        bylineHeight: bylineBox.height,
-        desiredTop,
-        maxTop,
-        newTop,
-        newLeft,
-        newWidth,
+        paragraphLineHeight,
+        linesPerColumn,
+        isLastColumnFull,
+        isLastColumn,
+        effectiveColumnIndex,
+        effectiveVisibleLineCount,
+        bylineAbsHeight,
+        bylineParentAbsLeft,
+        bylineParentAbsTop,
+        desiredTopMm,
+        maxTopMm,
+        newTopMm,
+        finalLeftMm,
+        finalWidthMm,
         reentryDepth,
       });
     };
@@ -213,5 +338,5 @@ export function useBylinePosition(params: UseBylinePositionParams): void {
       if (rafId !== null) cancelAnimationFrame(rafId);
       if (docEl) docEl.removeEventListener('render-complete', handleRenderComplete);
     };
-  }, [layoutDocRef, editManager]);
+  }, [layoutDocRef]);
 }
