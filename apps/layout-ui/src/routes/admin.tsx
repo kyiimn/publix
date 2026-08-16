@@ -15,15 +15,11 @@ import {
   LayoutGrid,
   CalendarOff,
   Send,
-  Sparkles,
 } from 'lucide-react';
 import { SidebarProvider } from '@/components/ui/sidebar';
 import { TooltipProvider } from '@/components/ui/tooltip';
 import { AppShell, type NavGroup } from '@/components/layout/app-shell';
 import { useRouteSearchMemory } from '@/contexts/route-search-memory-context';
-import { SetupTour } from '@/components/setup-tour/setup-tour';
-import { fetchApi } from '@/lib/api';
-import type { WizardProgress } from '@paper-gen/dto';
 
 const MEDIA_FILTER_ITEMS = new Set([
   '/admin/section',
@@ -37,29 +33,29 @@ const MEDIA_FILTER_ITEMS = new Set([
 ]);
 
 const ACCOUNT_ITEMS = [
-  { label: '사용자', icon: Users, to: '/admin/user' as const, dataTour: 'admin-user' },
-  { label: '부서', icon: Landmark, to: '/admin/dept' as const, dataTour: 'admin-dept' },
+  { label: '사용자', icon: Users, to: '/admin/user' as const },
+  { label: '부서', icon: Landmark, to: '/admin/dept' as const },
 ] as const;
 
 const PUBLISH_ITEMS = [
-  { label: '매체', icon: Newspaper, to: '/admin/media' as const, dataTour: 'admin-media' },
-  { label: '섹션', icon: Layers, to: '/admin/section' as const, dataTour: 'admin-section' },
-  { label: '판', icon: BookCopy, to: '/admin/edition' as const, dataTour: 'admin-edition' },
-  { label: '지역', icon: MapPin, to: '/admin/region' as const, dataTour: 'admin-region' },
-  { label: '광고지역', icon: MapIcon, to: '/admin/ad-region' as const, dataTour: 'admin-ad-region' },
+  { label: '매체', icon: Newspaper, to: '/admin/media' as const },
+  { label: '섹션', icon: Layers, to: '/admin/section' as const },
+  { label: '판', icon: BookCopy, to: '/admin/edition' as const },
+  { label: '지역', icon: MapPin, to: '/admin/region' as const },
+  { label: '광고지역', icon: MapIcon, to: '/admin/ad-region' as const },
 ] as const;
 
 const LAYOUT_ITEMS = [
-  { label: '글꼴', icon: Type, to: '/admin/font-info' as const, dataTour: 'admin-font-info' },
-  { label: '색상', icon: Palette, to: '/admin/color-info' as const, dataTour: 'admin-color-info' },
-  { label: '면정보', icon: FileText, to: '/admin/page' as const, dataTour: 'admin-page' },
-  { label: '지면구조', icon: LayoutGrid, to: '/admin/page-struct' as const, dataTour: 'admin-page-struct' },
-  { label: '광고규격', icon: Megaphone, to: '/admin/ad-info' as const, dataTour: 'admin-ad-info' },
-  { label: '휴간일', icon: CalendarOff, to: '/admin/holiday' as const, dataTour: 'admin-holiday' },
+  { label: '글꼴', icon: Type, to: '/admin/font-info' as const },
+  { label: '색상', icon: Palette, to: '/admin/color-info' as const },
+  { label: '면정보', icon: FileText, to: '/admin/page' as const },
+  { label: '지면구조', icon: LayoutGrid, to: '/admin/page-struct' as const },
+  { label: '광고규격', icon: Megaphone, to: '/admin/ad-info' as const },
+  { label: '휴간일', icon: CalendarOff, to: '/admin/holiday' as const },
 ] as const;
 
 const OUTPUT_ITEMS = [
-  { label: '전송', icon: Send, to: '/admin/output' as const, dataTour: 'admin-output' },
+  { label: '전송', icon: Send, to: '/admin/output' as const },
 ] as const;
 
 const ADMIN_GROUPS: readonly NavGroup[] = [
@@ -84,27 +80,6 @@ function AdminLayout(): React.ReactElement {
     select: (s) => (s.location.search as { mediaUid?: string }).mediaUid ?? '',
   });
   const { getSearch } = useRouteSearchMemory();
-  const [tourActive, setTourActive] = React.useState(false);
-
-  React.useEffect(() => {
-    let cancelled = false;
-    const checkProgress = async (): Promise<void> => {
-      try {
-        const data = await fetchApi<WizardProgress>('/admin/wizard/progress');
-        if (!cancelled && data && data.media < 5) {
-          setTourActive(true);
-        }
-      } catch {
-        // non-fatal
-      }
-    };
-    void checkProgress();
-    return () => { cancelled = true; };
-  }, []);
-
-  const handleTourComplete = React.useCallback((): void => {
-    setTourActive(false);
-  }, []);
 
   const buildLinkProps = (to: string) => {
     const saved = getSearch(to);
@@ -120,7 +95,6 @@ function AdminLayout(): React.ReactElement {
         <AppShell roleLabel="관리" groups={ADMIN_GROUPS} linkProps={buildLinkProps}>
           <Outlet />
         </AppShell>
-        {tourActive && <SetupTour onComplete={handleTourComplete} />}
       </TooltipProvider>
     </SidebarProvider>
   );
