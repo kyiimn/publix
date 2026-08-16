@@ -26,7 +26,6 @@ export type NavItem = {
   icon: React.ComponentType<{ className?: string }>;
   to?: string;
   onClick?: () => void;
-  dataTour?: string;
 };
 
 export type NavGroup = {
@@ -93,7 +92,6 @@ export const AppShell = ({
                     {group.items.map((item) => (
                       <SidebarMenuItem key={item.label}>
                         <SidebarMenuButton
-                          {...(item.dataTour ? { 'data-tour': item.dataTour } : {})}
                           {...(item.to
                             ? { render: <Link {...linkProps(item.to)} />, isActive: locationPath === item.to }
                             : { onClick: item.onClick })}

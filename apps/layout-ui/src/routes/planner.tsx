@@ -8,12 +8,12 @@ import { MediaSelector } from '@/components/layout/media-selector';
 
 const PLAN_ITEMS = [
   { label: '일일계획' as const, icon: CalendarDays, to: '/planner/daily' as const },
-  { label: '주간계획' as const, icon: CalendarRange, to: '/planner/weekly' as const, dataTour: 'planner-weekly' },
+  { label: '주간계획' as const, icon: CalendarRange, to: '/planner/weekly' as const },
 ];
 
 const TEMPLATE_ITEMS = [
-  { label: '면머리' as const, icon: Heading, to: '/planner/header' as const, dataTour: 'planner-header' },
-  { label: '템플릿' as const, icon: LayoutTemplate, to: '/planner/template' as const, dataTour: 'planner-template' },
+  { label: '면머리' as const, icon: Heading, to: '/planner/header' as const },
+  { label: '템플릿' as const, icon: LayoutTemplate, to: '/planner/template' as const },
 ];
 
 const CODE_ITEMS = [
