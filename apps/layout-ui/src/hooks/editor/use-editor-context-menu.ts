@@ -3,8 +3,10 @@ import type { BoxPosition, BoxRole, BoxData, DocumentData, LayoutElement } from 
 import { LayoutBoxElement } from 'layout-element/react';
 import { LayoutParagraphElement } from 'layout-element/react';
 import { LayoutTableCellElement } from 'layout-element';
+import { LayoutTableElement } from 'layout-element';
 import type { TextStyle, ParagraphStyle } from 'layout-element/react';
 import type { EditManager, EditManagerEvent } from 'layout-element/react';
+import type { TableKeyboardController } from 'layout-element';
 import type { ContextMenuItemDescriptor } from '@/components/editor/context-menu';
 import {
   NONE_ROLE_OPTION,
@@ -127,7 +129,7 @@ export const useEditorContextMenu = ({
         const innerBox = target.items[0];
         if (!innerBox) return;
         if (innerBox.lock) return;
-        const tableEl = target.closest('x-layout-table') as unknown as { keyboardController?: { getSelectedCells: () => LayoutTableCellElement[]; selectCell: (td: LayoutTableCellElement) => void } } | null;
+        const tableEl = target.closest('x-layout-table') as LayoutTableElement | null;
         const kc = tableEl?.keyboardController;
         if (kc && !kc.getSelectedCells().some((c) => c === target)) {
           kc.selectCell(target);
@@ -146,7 +148,7 @@ export const useEditorContextMenu = ({
       if (ct !== 'image' && ct !== 'paragraph' && ct !== 'table' && ct !== null) return;
       const td = target.closest('x-layout-td');
       if (td && td instanceof LayoutTableCellElement) {
-        const tableEl = td.closest('x-layout-table') as unknown as { keyboardController?: { getSelectedCells: () => LayoutTableCellElement[]; selectCell: (tdEl: LayoutTableCellElement) => void } } | null;
+        const tableEl = td.closest('x-layout-table') as LayoutTableElement | null;
         const kc = tableEl?.keyboardController;
         if (kc && !kc.getSelectedCells().some((c) => c === td)) {
           kc.selectCell(td);
@@ -302,29 +304,11 @@ export const useEditorContextMenu = ({
     onEqualizeRowHeight();
   }, [close, onEqualizeRowHeight]);
 
-  const findTableKeyboardController = React.useCallback((td: HTMLElement): {
-    insertRowAbove: () => void;
-    insertRowBelow: () => void;
-    insertColLeft: () => void;
-    insertColRight: () => void;
-    deleteRow: () => void;
-    deleteCol: () => void;
-  } | null => {
+  const findTableKeyboardController = React.useCallback((td: HTMLElement): TableKeyboardController | null => {
     let el: Element | null = td;
     while (el) {
-      if (el instanceof HTMLElement && el.localName === 'x-layout-table') {
-        const kc = (el as unknown as {
-          keyboardController?: {
-            insertRowAbove: () => void;
-            insertRowBelow: () => void;
-            insertColLeft: () => void;
-            insertColRight: () => void;
-            deleteRow: () => void;
-            deleteCol: () => void;
-          }
-        }).keyboardController;
-        if (kc) return kc;
-        return null;
+      if (el instanceof LayoutTableElement) {
+        return el.keyboardController;
       }
       el = el.parentElement;
     }
