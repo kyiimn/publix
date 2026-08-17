@@ -195,6 +195,25 @@ export function PatternPreview({
   initialZoomMode = 'width',
   className,
 }: PatternPreviewProps): React.ReactElement {
+  // documentData에서 미리보기에 실제로 필요한 필드만 추출하여 안정적인 키를 만든다.
+  // 지면 편집 중 박스 이동/텍스트 수정 등으로 documentData 객체 참조가 바뀌어도,
+  // 문서 구조 메타데이터(columns, gap, fontSize, lineGap, padding)가 같으면
+  // 미리보기가 재렌더링되지 않도록 한다.
+  const documentMetaKey = React.useMemo<string>(() => {
+    if (!documentData) return '';
+    return JSON.stringify({
+      width: documentData.width,
+      columns: documentData.columns,
+      gap: documentData.gap,
+      paddingLeft: documentData.paddingLeft,
+      paddingRight: documentData.paddingRight,
+      fontSize: documentData.textStyle?.fontSize,
+      lineGap: documentData.paragraphStyle?.lineGap,
+      textStyle: documentData.textStyle,
+      paragraphStyle: documentData.paragraphStyle,
+    });
+  }, [documentData]);
+
   const previewData = React.useMemo<DocumentData>(() => {
     if (boxData) {
       const baseDocument = buildElementPreviewDocument(boxData, documentData);
@@ -224,7 +243,9 @@ export function PatternPreview({
       };
     }
     return EMPTY_PREVIEW_DOCUMENT;
-  }, [boxData, documentData, textStyle, paragraphStyle]);
+    // documentData 대신 documentMetaKey를 의존성으로 사용하여
+    // 불필요한 재렌더링을 방지한다.
+  }, [boxData, documentMetaKey, textStyle, paragraphStyle]);
 
   return (
     <LayoutEditor
