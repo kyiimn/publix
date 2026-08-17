@@ -14,7 +14,7 @@ import type {
   LayoutEditModeInput,
 } from 'layout-element/react';
 import type { TextStyle, ParagraphStyle, ImageObjectFit, OverlapMode, LayoutElement } from 'layout-element/react';
-import { LayoutBoxElement, LayoutImageElement, LayoutTableCellElement, Z_INDEX_MAX_LAYOUT } from 'layout-element';
+import { LayoutBoxElement, LayoutDocumentElement, LayoutImageElement, LayoutTableCellElement, Z_INDEX_MAX_LAYOUT } from 'layout-element';
 import {
   DEFAULT_COLUMN_SETTING,
   type ColumnSetting,
@@ -609,15 +609,10 @@ export const applyZIndexOrderChange = (
     const parent = box.parentElement;
     if (!parent) continue;
 
-    // parent는 LayoutBoxElement | LayoutDocumentElement이며, 둘 다 items 게터를
-    // 가지지만 items는 paragraph/image/table을 포함한 혼합 타입을 반환할 수 있어
-    // union 추론 시 zIndex setter가 read-only로 좁혀지는 문제가 있다.
-    // children(HTMLCollection) + instanceof 가드가 LayoutBoxElement로 정확히
-    // 좁히므로 이 방식을 유지한다.
-    const siblings = Array.from(parent.children).filter(
-      (c): c is LayoutBoxElement =>
-        c instanceof LayoutBoxElement && c !== box && !c.lock && (c.zIndex ?? 0) < Z_INDEX_MAX_LAYOUT,
-    );
+    const siblings = (parent instanceof LayoutDocumentElement
+      ? parent.items
+      : parent.items.filter((c): c is LayoutBoxElement => c instanceof LayoutBoxElement)
+    ).filter((c) => c !== box && !c.lock && (c.zIndex ?? 0) < Z_INDEX_MAX_LAYOUT);
     const currentZ = box.zIndex;
 
     const higher = siblings
