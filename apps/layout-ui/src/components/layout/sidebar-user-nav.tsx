@@ -51,8 +51,6 @@ function canAccess(path: RedirectPath, user: { isAdmin?: boolean; isPlanner?: bo
       return user.isAd === true || user.isAdmin === true;
     case '/print-control':
       return true;
-    case '/monitor':
-      return true; // 모든 인증된 사용자 접근 가능
     default:
       return false;
   }
@@ -65,8 +63,7 @@ function currentScreenFromPath(pathname: string): RedirectPath {
   if (pathname.startsWith('/ad-editor')) return '/ad-editor';
   if (pathname.startsWith('/print-control')) return '/print-control';
   if (pathname.startsWith('/desk')) return '/desk';
-  if (pathname.startsWith('/editor')) return '/editor';
-  return '/monitor';
+  return '/editor';
 }
 
 export function SidebarUserNav(): React.ReactElement {

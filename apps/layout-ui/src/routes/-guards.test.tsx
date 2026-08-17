@@ -7,7 +7,6 @@ import { Route as AdminRoute } from '@/routes/admin';
 import { Route as PlannerRoute } from '@/routes/planner/index';
 import { Route as EditorRoute } from '@/routes/editor';
 import { Route as PrintControlRoute } from '@/routes/print-control';
-import { Route as MonitorRoute } from '@/routes/monitor/index';
 
 // ── Fixtures ──────────────────────────────────────────────────────────
 
@@ -249,45 +248,6 @@ describe('PrintControl route guard', () => {
   it('allows access when user has no special roles (open to all authenticated users)', () => {
     const auth = makeAuthContext({
       user: makeUser(),
-      isAuthenticated: true,
-    });
-    expectNoRedirect(beforeLoad, auth);
-  });
-
-  it('does not redirect when isLoading is true', () => {
-    const auth = makeAuthContext({
-      user: null,
-      isAuthenticated: false,
-      isLoading: true,
-    });
-    expectNoRedirect(beforeLoad, auth);
-  });
-
-  it('redirects to / when user is null (unauthenticated)', () => {
-    const auth = makeAuthContext({
-      user: null,
-      isAuthenticated: false,
-    });
-    expectRedirect(beforeLoad, auth);
-  });
-});
-
-// ── Monitor route guard ────────────────────────────────────────────────
-
-describe('Monitor route guard', () => {
-  const beforeLoad = MonitorRoute.options.beforeLoad as BeforeLoadFn;
-
-  it('allows access when user is authenticated with no roles', () => {
-    const auth = makeAuthContext({
-      user: makeUser(),
-      isAuthenticated: true,
-    });
-    expectNoRedirect(beforeLoad, auth);
-  });
-
-  it('allows access when user is admin', () => {
-    const auth = makeAuthContext({
-      user: makeUser({ isAdmin: true }),
       isAuthenticated: true,
     });
     expectNoRedirect(beforeLoad, auth);
