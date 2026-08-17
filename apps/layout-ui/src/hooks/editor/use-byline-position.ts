@@ -49,45 +49,6 @@ const findBylineBox = (groupArticle: LayoutBoxElement): LayoutBoxElement | null 
 };
 
 /**
- * 다단 본문에서 텍스트가 실제 끝나는 단과 그 단의 보이는 라인 수를 구한다.
- *
- * 렌더된 DOM에서 직접 측정한다 — 각 컬럼 요소의 shadow DOM에서
- * `display: none`이 아닌 line div의 수를 센다.
- * 보이는 라인이 있는 가장 마지막 단이 텍스트의 끝이다.
- *
- * @param paragraph - 본문 단락 요소
- * @returns `{ columnIndex, visibleLineCount }` — 텍스트가 끝나는 단 인덱스(0부터)와
- *   그 단의 보이는 라인 수. 단이 없으면 `null`.
- */
-const getLastTextPosition = (
-  paragraph: LayoutParagraphElement,
-): { columnIndex: number; visibleLineCount: number } | null => {
-  const columns = paragraph.columnEl;
-  if (columns.length === 0) return null;
-
-  let result: { columnIndex: number; visibleLineCount: number } | null = null;
-
-  for (let c = 0; c < columns.length; c++) {
-    const column = columns[c];
-    if (!column || !column.shadowRoot) continue;
-
-    const lineDivs = Array.from(column.shadowRoot.children).filter(
-      (child): child is HTMLDivElement => child.tagName === 'DIV',
-    );
-    let visibleCount = 0;
-    for (const lineDiv of lineDivs) {
-      if (lineDiv.style.display !== 'none') visibleCount++;
-    }
-
-    if (visibleCount > 0) {
-      result = { columnIndex: c, visibleLineCount: visibleCount };
-    }
-  }
-
-  return result;
-};
-
-/**
  * 기사 본문 단락의 `render-complete` 이벤트를 구독하여,
  * 동일 `group-article` 내의 `byline` 박스 `left`/`top`/`width`를 자동 보정하는 훅.
  *
@@ -182,7 +143,7 @@ export function useBylinePosition(params: UseBylinePositionParams): void {
       const bylineBox = findBylineBox(groupArticle);
       if (!bylineBox) return;
 
-      const lastPos = getLastTextPosition(target);
+      const lastPos = target.getVisibleLineCount();
       if (!lastPos) return;
 
       // paragraph 자체 lineHeight (mm). paragraph가 document 기본 스타일과
