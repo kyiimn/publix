@@ -683,6 +683,13 @@ export function LayoutEditor({
     };
   }, []);
 
+  React.useEffect(() => {
+    if (!editManagerRef.current) return;
+    return () => {
+      editManagerRef.current?.reset();
+    };
+  }, []);
+
   const handleDocumentSettingConfirm = React.useCallback(
     (column: ColumnSetting, text: TextStyleSetting, paragraph: ParagraphStyleSetting): void => {
       setColumnSetting(column);

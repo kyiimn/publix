@@ -140,18 +140,36 @@ export const registerLayoutLoaders = (): void => {
     return colorSet;
   });
 
+  const imageUrlCache = new Map<string, string>();
+
+  const resolveImageUrl = async (prefix: string, url: string): Promise<string> => {
+    const cached = imageUrlCache.get(url);
+    if (cached) return cached;
+    const uid = url.slice(prefix.length);
+    const buffer = await fetchBlob(`/storage/image/${uid}?variant=work`);
+    const blob = new Blob([buffer]);
+    const blobUrl = URL.createObjectURL(blob);
+    imageUrlCache.set(url, blobUrl);
+    return blobUrl;
+  };
+
+  const resolveAdUrl = async (prefix: string, url: string): Promise<string> => {
+    const cached = imageUrlCache.get(url);
+    if (cached) return cached;
+    const uid = url.slice(prefix.length);
+    const buffer = await fetchBlob(`/storage/ad/${uid}?variant=work`);
+    const blob = new Blob([buffer]);
+    const blobUrl = URL.createObjectURL(blob);
+    imageUrlCache.set(url, blobUrl);
+    return blobUrl;
+  };
+
   const imageUrlLoader: URLLoader = async (url: string): Promise<string | null | undefined> => {
     if (url.startsWith('IMAGE/')) {
-      const uid = url.slice('IMAGE/'.length);
-      const buffer = await fetchBlob(`/storage/image/${uid}?variant=work`);
-      const blob = new Blob([buffer]);
-      return URL.createObjectURL(blob);
+      return resolveImageUrl('IMAGE/', url);
     }
     if (url.startsWith('AD/')) {
-      const uid = url.slice('AD/'.length);
-      const buffer = await fetchBlob(`/storage/ad/${uid}?variant=work`);
-      const blob = new Blob([buffer]);
-      return URL.createObjectURL(blob);
+      return resolveAdUrl('AD/', url);
     }
     return url;
   };
