@@ -5,7 +5,7 @@ import { drawBorder, drawBackground, drawTableBorderEdges, drawDiagonals } from 
 import { PDFDocument, PDFFont, cmyk } from 'pdf-lib';
 import { pushGraphicsState, popGraphicsState, translate, scale } from 'pdf-lib';
 import fontkit from '@pdf-lib/fontkit';
-import type { PrintPostData, PrintPostDataChar, BoxData, ImageData, ParagraphData, TableCellData, TableData, BoxBorderStyle } from 'layout-element';
+import type { PrintPostData, PrintPostDataChar, BoxData, ImageData, ParagraphData, TableCellData, TableData, BoxBorderStyle } from 'layout-element/engine';
 import { overlayImageOnPdf } from '../lib/overlay-image.js';
 import type { FontEntry } from '../lib/load-fonts.js';
 import type { RealImageInfo } from '../lib/inline-images.js';
@@ -13,7 +13,6 @@ import { storage } from '../lib/storage.js';
 
 const logger = createLogger('RenderPdf');
 
-const PX_TO_PT = 72 / 96;
 const MM_TO_PT = 72 / 25.4;
 const DEFAULT_BORDER_STYLE: BoxBorderStyle = 'solid';
 
@@ -35,15 +34,8 @@ type FontCache = Map<FontKey, PDFFont>;
 
 const buildFontKey = (family: string, weight: number): FontKey => `${family}|${weight}`;
 
-const parseWeight = (fontWeight: string): number => {
-  switch (fontWeight) {
-    case 'normal': return 400;
-    case 'bold': return 700;
-    default: {
-      const n = parseInt(fontWeight, 10);
-      return Number.isNaN(n) ? 400 : n;
-    }
-  }
+const normalizeWeight = (fontWeight: number): number => {
+  return fontWeight > 0 ? fontWeight : 400;
 };
 
 const embedFonts = async (pdfDoc: PDFDocument, fonts: FontEntry[]): Promise<FontCache> => {
@@ -58,8 +50,8 @@ const embedFonts = async (pdfDoc: PDFDocument, fonts: FontEntry[]): Promise<Font
   return cache;
 };
 
-const resolveFont = (cache: FontCache, fontFamily: string, fontWeight: string): PDFFont => {
-  const weight = parseWeight(fontWeight);
+const resolveFont = (cache: FontCache, fontFamily: string, fontWeight: number): PDFFont => {
+  const weight = normalizeWeight(fontWeight);
   const exact = cache.get(buildFontKey(fontFamily, weight));
   if (exact !== undefined) return exact;
   const familyMatch = [...cache.entries()].find(([k]) => k.startsWith(`${fontFamily}|`));
@@ -77,47 +69,36 @@ const drawParagraphChars = (
   const { height: pdfHeightPt } = page.getSize();
   for (const c of chars) {
     const font = resolveFont(cache, c.fontFamily, c.fontWeight);
-    const fontSizePt = c.rect.height * PX_TO_PT;
+    const fontSizePt = c.fontSize * MM_TO_PT;
     const ascent = font.heightAtSize(fontSizePt, { descender: false });
     const color = cmyk(c.color.c / 255, c.color.m / 255, c.color.y / 255, c.color.k / 255);
 
-    const xPt = c.rect.x * PX_TO_PT;
-    const yTopPt = c.rect.y * PX_TO_PT;
+    const xPt = c.rect.x * MM_TO_PT;
+    const yTopPt = c.rect.y * MM_TO_PT;
     const yPt = pdfHeightPt - yTopPt - ascent;
 
-    try {
-      if (c.widthRatio !== 1) {
-        // ⚠️ 0.95 보정 계수 — 절대 임의로 제거/변경하지 말 것.
-        // opentype.js가 계산한 글리프 너비(width)와 pdf-lib이 실제 PDF에
-        // 렌더링한 글리프 너비 사이에는 약 5% 오차가 존재한다. 장평(widthRatio)을
-        // 그대로 적용하면 브라우저에서 측정한 span 너비와 PDF에 그려진 글자 너비가
-        // 어긋나 줄바꿈/정렬이 틀어진다. 이 오차를 보정하기 위해 widthRatio에
-        // 0.95를 곱해 PDF 렌더링 너비를 브라우저 측정값에 맞춘다.
-        // 상세한 배경과 검증 과정은 docs/press-pdf-generation.md §4.2 참조.
-        page.pushOperators(
-          pushGraphicsState(),
-          translate(xPt, yPt),
-          scale(c.widthRatio * 0.95, 1),
-        );
-        page.drawText(c.char, {
-          x: 0,
-          y: 0,
-          size: fontSizePt,
-          font,
-          color,
-        });
-        page.pushOperators(popGraphicsState());
-      } else {
-        page.drawText(c.char, {
-          x: xPt,
-          y: yPt,
-          size: fontSizePt,
-          font,
-          color,
-        });
-      }
-    } catch (err) {
-      logger.warn('drawText failed for char, skipping', { char: c.char, error: err });
+    if (c.widthRatio !== 1) {
+      page.pushOperators(
+        pushGraphicsState(),
+        translate(xPt, yPt),
+        scale(c.widthRatio * 0.95, 1),
+      );
+      page.drawText(c.char, {
+        x: 0,
+        y: 0,
+        size: fontSizePt,
+        font,
+        color,
+      });
+      page.pushOperators(popGraphicsState());
+    } else {
+      page.drawText(c.char, {
+        x: xPt,
+        y: yPt,
+        size: fontSizePt,
+        font,
+        color,
+      });
     }
   }
 };

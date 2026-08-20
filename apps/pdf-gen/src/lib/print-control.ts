@@ -3,7 +3,7 @@ import { prisma } from '@paper-gen/db';
 import type { PrintStatus, ColorType } from '@paper-gen/db';
 import { buildStorageDir } from '@paper-gen/storage';
 import { join } from 'node:path';
-import type { DocumentData } from 'layout-element';
+import type { DocumentData } from 'layout-element/engine';
 import { storage } from './storage.js';
 
 const logger = createLogger('PrintControl');

@@ -2,7 +2,7 @@ import { createLogger } from '@paper-gen/core';
 import { prisma } from '@paper-gen/db';
 import { buildStorageDir } from '@paper-gen/storage';
 import { join } from 'node:path';
-import type { BoxData, DocumentData, ImageData } from 'layout-element';
+import type { BoxData, DocumentData, ImageData } from 'layout-element/engine';
 import { storage } from './storage.js';
 
 const logger = createLogger('InlineImages');

@@ -1,12 +1,11 @@
 import * as fs from 'node:fs';
-import type { PrintPostDataRect } from 'layout-element';
+import type { PrintPostDataRect } from 'layout-element/engine';
 import { PDFDocument } from 'pdf-lib';
 import { createLogger } from '@paper-gen/core';
 import { imageToPdfSnippet } from './image-to-pdf-snippet.js';
 
 const logger = createLogger('OverlayImage');
 
-const PX_TO_PT = 72 / 96;
 const MM_TO_PT = 72 / 25.4;
 
 type ImageDisplay = {
@@ -33,21 +32,21 @@ export const overlayImageOnPdf = async (config: OverlayConfig): Promise<void> =>
     }
     const { height: pdfHeightPt } = page.getSize();
 
-    const rectXPt = config.rect.x * PX_TO_PT;
-    const rectYPt = config.rect.y * PX_TO_PT;
-    const rectWPt = config.rect.width * PX_TO_PT;
-    const rectHPt = config.rect.height * PX_TO_PT;
+    const rectXPt = config.rect.x * MM_TO_PT;
+    const rectYPt = config.rect.y * MM_TO_PT;
+    const rectWPt = config.rect.width * MM_TO_PT;
+    const rectHPt = config.rect.height * MM_TO_PT;
     const overlayYpt = pdfHeightPt - rectYPt - rectHPt;
 
     logger.debug('Overlay coords', {
-      rectPx: { x: config.rect.x, y: config.rect.y, w: config.rect.width, h: config.rect.height },
+      rectMm: { x: config.rect.x, y: config.rect.y, w: config.rect.width, h: config.rect.height },
       pdfHeightPt,
       rectPt: { x: rectXPt, y: overlayYpt, w: rectWPt, h: rectHPt },
       imageMm: config.image,
     });
 
-    const pageWidthMm = config.rect.width * 25.4 / 96;
-    const pageHeightMm = config.rect.height * 25.4 / 96;
+    const pageWidthMm = config.rect.width;
+    const pageHeightMm = config.rect.height;
 
     snippetPath = await imageToPdfSnippet(config.imagePath, {
       pageWidthMm,
