@@ -86,7 +86,7 @@ const buildDefaultFilters = <T extends Record<string, unknown>>(
   return result;
 };
 
-export function EditorSidebar({
+function EditorSidebarImpl({
   role,
   documentData,
   pageInfo,
@@ -289,3 +289,5 @@ export function EditorSidebar({
     </>
   );
 }
+
+export const EditorSidebar = React.memo(EditorSidebarImpl);

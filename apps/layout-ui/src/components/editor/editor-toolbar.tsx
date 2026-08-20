@@ -200,7 +200,7 @@ type EditorToolbarProps = {
  * />
  * ```
  */
-export function EditorToolbar({
+const EditorToolbarImpl = ({
   positionValue,
   onPositionChange,
   selectedLayoutCount,
@@ -258,7 +258,7 @@ export function EditorToolbar({
   onEqualizeColWidth,
   onEqualizeRowHeight,
   onFlipLayoutClick,
-}: EditorToolbarProps): React.ReactElement {
+}: EditorToolbarProps): React.ReactElement => {
   return (
     <div className="flex items-center gap-2 border-b bg-card px-3 py-1.5">
       <div className="flex items-center" role="group" aria-label="undo redo">
@@ -900,3 +900,9 @@ export function EditorToolbar({
     </div>
   );
 }
+
+/**
+ * `React.memo`로 감싼 `EditorToolbar`. 부모가 리렌더되어도 props가 변경되지 않으면
+ * 리렌더되지 않아 LayoutEditor의 빈번한 리렌더가 툴바까지 전파되는 것을 차단한다.
+ */
+export const EditorToolbar = React.memo(EditorToolbarImpl);
