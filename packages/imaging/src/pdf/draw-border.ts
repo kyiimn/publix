@@ -1,8 +1,7 @@
 import { cmyk, LineCapStyle } from 'pdf-lib';
 import type { PDFPage } from 'pdf-lib';
 
-const PX_TO_PT = 72 / 96;
-const MM_TO_PT = 2.83465;
+const MM_TO_PT = 72 / 25.4;
 
 /**
  * 테두리 두께(mm). 상/하/좌/우 각각 지정 가능.
@@ -45,7 +44,7 @@ export type DrawBorderConfig = {
 /**
  * PDF 페이지에 박스 테두리를 그린다.
  *
- * `rect`는 CSS 픽셀 단위의 박스 위치/크기(`PrintPostDataRect`와 동일)이며,
+ * `rect`는 mm 단위의 박스 위치/크기(`PrintPostDataRect`와 동일)이며,
  * `width`는 mm 단위의 테두리 두께다. 내부에서 각 단위를 pt로 변환한다.
  *
  * 테두리는 상/하/좌/우 4개의 선분으로 그려지며, `LineCapStyle.Butt`를
@@ -71,10 +70,10 @@ export const drawBorder = (
 ): void => {
   const { height: pdfHeightPt } = page.getSize();
 
-  const baseW = config.rect.width * PX_TO_PT;
-  const baseH = config.rect.height * PX_TO_PT;
-  const baseX = config.rect.x * PX_TO_PT;
-  const baseY = pdfHeightPt - (config.rect.y * PX_TO_PT) - baseH;
+  const baseW = config.rect.width * MM_TO_PT;
+  const baseH = config.rect.height * MM_TO_PT;
+  const baseX = config.rect.x * MM_TO_PT;
+  const baseY = pdfHeightPt - (config.rect.y * MM_TO_PT) - baseH;
 
   const tTop = config.width.top * MM_TO_PT;
   const tBottom = config.width.bottom * MM_TO_PT;

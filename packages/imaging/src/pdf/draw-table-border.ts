@@ -2,29 +2,29 @@ import { cmyk, LineCapStyle } from 'pdf-lib';
 import type { PDFPage } from 'pdf-lib';
 import type { CMYKColor } from './draw-border.js';
 
-const PX_TO_PT = 72 / 96;
+const MM_TO_PT = 72 / 25.4;
 
 /**
- * 테이블 보더 엣지 (절대 픽셀 좌표).
+ * 테이블 보더 엣지 (절대 mm 좌표).
  *
  * `layout-element`의 `PrintPostBorderEdge`와 동일한 구조.
  * `border-resolver`가 border-collapse 규칙으로 해석한 결과를
- * 절대 픽셀 좌표로 변환한 것이다.
+ * 절대 mm 좌표로 변환한 것이다.
  */
 export type TableBorderEdge = {
   /** 엣지 방향 */
   direction: 'horizontal' | 'vertical';
 
-  /** 시작 X (픽셀, 절대) */
+  /** 시작 X (mm, 절대) */
   x: number;
 
-  /** 시작 Y (픽셀, 절대) */
+  /** 시작 Y (mm, 절대) */
   y: number;
 
-  /** 엣지 길이 (픽셀) */
+  /** 엣지 길이 (mm) */
   length: number;
 
-  /** 보더 두께 (픽셀) */
+  /** 보더 두께 (mm) */
   width: number;
 
   /** 보더 색상 (CMYK) */
@@ -46,9 +46,9 @@ export type DrawTableBorderEdgesConfig = {
  *
  * 각 엣지는 `layout-element`의 `border-resolver`가 해석한 결과로,
  * 인접 셀의 보더 선언을 중복 제거한 단일 선분이다. 엣지의 `x`/`y`는
- * 절대 픽셀 좌표(문서 기준)이며, `length`/`width`도 픽셀 단위다.
+ * 절대 mm 좌표(문서 기준)이며, `length`/`width`도 mm 단위다.
  *
- * 좌표 변환은 `drawBorder`와 동일하게 `PX_TO_PT`를 사용한다.
+ * 좌표 변환은 `drawBorder`와 동일하게 `MM_TO_PT`를 사용한다.
  * PDF 좌표계는 좌하단 원점이므로 Y축을 뒤집는다.
  *
  * 보더 두께(`width`)가 0 이하인 엣지는 건너뛴다.
@@ -87,10 +87,10 @@ export const drawTableBorderEdges = (
       edge.color.k / 255,
     );
 
-    const startXPt = edge.x * PX_TO_PT;
-    const startYPt = pdfHeightPt - (edge.y * PX_TO_PT);
-    const lengthPt = edge.length * PX_TO_PT;
-    const thicknessPt = edge.width * PX_TO_PT;
+    const startXPt = edge.x * MM_TO_PT;
+    const startYPt = pdfHeightPt - (edge.y * MM_TO_PT);
+    const lengthPt = edge.length * MM_TO_PT;
+    const thicknessPt = edge.width * MM_TO_PT;
 
     const getDash = (): number[] => {
       if (edge.style === 'dashed') return [thicknessPt * 3, thicknessPt * 1.5];
