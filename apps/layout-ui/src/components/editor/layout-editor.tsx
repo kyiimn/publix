@@ -14,6 +14,7 @@ import { LayoutDocument, LayoutProvider, EditManager } from 'layout-element/reac
 import type { LayoutDocumentElement } from 'layout-element/react';
 import type { DocumentData } from 'layout-element/react';
 import type { ParagraphStyle, TextStyle } from 'layout-element/react';
+import type { BoxPosition } from 'layout-element/react';
 import type { EditManagerEvent } from 'layout-element/react';
 import { ColorRegistry, FontLoader, LayoutBoxElement, LayoutParagraphElement } from 'layout-element';
 import { createLogger } from '@paper-gen/core';
@@ -114,6 +115,14 @@ export function LayoutEditor({
   const layoutDocRef = React.useRef<LayoutDocumentElement>(null);
   const editManagerRef = React.useRef<EditManager | null>(null);
   const [editManagerForProvider, setEditManagerForProvider] = React.useState<EditManager | null>(null);
+  /**
+   * rAF flush에서 읽은 `element.data`의 reference를 저장한다.
+   * `initialDocumentData` effect가 편집 기원의 데이터 변경에 의해 재실행될 때,
+   * `element.data = applied` 재주입을 suppress하기 위한 가드로 사용한다.
+   * element가 이미 해당 데이터를 반영하고 있으면 재주입이 전체 트리 reconcile을
+   * 유발하므로 성능 병목이 된다.
+   */
+  const lastSyncedElementDataRef = React.useRef<DocumentData | null>(null);
   const width = documentData.width;
   const height = documentData.height;
   const paddingTop = documentData.paddingTop ?? 0;
@@ -186,15 +195,23 @@ export function LayoutEditor({
   /**
    * `initialDocumentData` prop이 변경되면 LayoutDocumentElement의 data를
    * 업데이트하여 외부 상태 변경이 즉시 반영되도록 한다.
+   *
+   * 편집 기원 가드: rAF flush가 `onDocumentDataChange`를 통해 부모를 리렌더하고,
+   * 부모가 새 `initialDocumentData` prop reference를 전달하면 이 effect가 재실행된다.
+   * 이때 element가 이미 해당 데이터를 반영하고 있으면 `element.data = applied`가
+   * 불필요하게 전체 트리 reconcile을 유발하므로, `lastSyncedElementDataRef`와
+   * reference 비교하여 동일하면 skip한다.
    */
   React.useEffect(() => {
     if (!resourcesReady) return;
     const element = layoutDocRef.current;
     if (!element) return;
     const applied = applyRoleToDocumentData(ensureIdsDeep(initialDocumentData), role);
+    if (lastSyncedElementDataRef.current === applied) return;
     element.data = applied;
+    lastSyncedElementDataRef.current = applied;
     setDocumentData(applied);
-  }, [initialDocumentData, resourcesReady, role, onDocumentDataChange]);
+  }, [initialDocumentData, resourcesReady, role]);
 
   /**
    * EditManager 이벤트로부터 LayoutDocumentElement의 현재 data를 읽어와
@@ -206,6 +223,7 @@ export function LayoutEditor({
     const element = layoutDocRef.current;
     if (!element) return;
     const currentData = element.data;
+    lastSyncedElementDataRef.current = currentData;
     setDocumentData(currentData);
     const emitted: DocumentData = Array.isArray(currentData.children)
       ? { ...currentData, children: stripLocksDeep(currentData.children) }
@@ -558,17 +576,43 @@ export function LayoutEditor({
     if (!editManagerRef.current) return;
     const manager = editManagerRef.current;
 
+    /**
+     * mutation 이벤트 동기식 sync.
+     *
+     * 사용자가 언제 저장할지 모르므로 documentData는 항상 최종 본임을 보장해야 한다.
+     * 따라서 rAF 배치 없이 매 mutation 이벤트마다 즉시 동기화한다.
+     *
+     * `element.data` getter를 한 번만 호출하여 sync와 push가 같은 객체를 공유하여
+     * getter 중복 호출 비용을 제거한다 (수정 2).
+     */
     const handleMutation = (event: EditManagerEvent): void => {
       if (isRestoringRef.current) return;
       if (event.canceled) return;
-      syncDocumentDataFromElement();
-      pushSnapshot();
+      const element = layoutDocRef.current;
+      if (!element) return;
+      const currentData = element.data;
+      lastSyncedElementDataRef.current = currentData;
+      setDocumentData(currentData);
+      const emitted: DocumentData = Array.isArray(currentData.children)
+        ? { ...currentData, children: stripLocksDeep(currentData.children) }
+        : currentData;
+      onDocumentDataChange?.(emitted);
+      pushSnapshot(currentData);
     };
 
     const handleBoxPropertyChange = (event: EditManagerEvent): void => {
       if (isRestoringRef.current) return;
-      syncDocumentDataFromElement();
-      pushSnapshot();
+      if (event.canceled) return;
+      const element = layoutDocRef.current;
+      if (!element) return;
+      const currentData = element.data;
+      lastSyncedElementDataRef.current = currentData;
+      setDocumentData(currentData);
+      const emitted: DocumentData = Array.isArray(currentData.children)
+        ? { ...currentData, children: stripLocksDeep(currentData.children) }
+        : currentData;
+      onDocumentDataChange?.(emitted);
+      pushSnapshot(currentData);
       const prop = event.boxPropertyDetail?.property;
       if (prop === 'zIndex' || prop === 'role' || prop === 'priority') {
         const current = selectedLayoutsRef.current;
@@ -604,7 +648,7 @@ export function LayoutEditor({
       manager.removeEventListener('layoutRemove', handleMutation);
       manager.removeEventListener('boxPropertyChange', handleBoxPropertyChange);
     };
-  }, [syncDocumentDataFromElement, recomputeSelectionBoxStyle, pushSnapshot, isRestoringRef, selectedLayoutsRef]);
+  }, [onDocumentDataChange, pushSnapshot, recomputeSelectionBoxStyle, isRestoringRef, selectedLayoutsRef]);
 
   React.useEffect(() => {
     const colorRegistry = ColorRegistry.getInstance();
@@ -652,8 +696,10 @@ export function LayoutEditor({
       element.paragraphStyle = { ...paragraph } as ParagraphStyle;
       element.textStyle = { ...text } as TextStyle;
 
-      setDocumentData(element.data);
-      onDocumentDataChange?.(element.data);
+      const currentData = element.data;
+      lastSyncedElementDataRef.current = currentData;
+      setDocumentData(currentData);
+      onDocumentDataChange?.(currentData);
     },
     [onDocumentDataChange],
   );
@@ -687,6 +733,58 @@ export function LayoutEditor({
     setSidebarOpen((prev) => !prev);
   }, []);
 
+  /**
+   * LayoutDocumentElement ref callback.
+   *
+   * 안정적인 `useCallback`으로 고정하여 React가 매 렌더마다 ref를 재호출하지
+   * 않도록 한다. 과거에는 인라인 arrow function을 사용하여 매 렌더마다
+   * ref identity가 변경 → React가 ref를 `null` → element로 재호출 →
+   * `setEditManagerForProvider` 실행 → `EditManagerProvider` value 변경 →
+   * 모든 consumer 리렌더 루프가 발생했다.
+   *
+   * `setEditManagerForProvider`는 이전 ref의 editManager와 동일하면
+   * setState를 건너뛰어 불필요한 리렌더를 방지한다.
+   */
+  const lastEditManagerRef = React.useRef<EditManager | null>(null);
+  const handleLayoutDocumentRef = React.useCallback((el: LayoutDocumentElement | null): void => {
+    layoutDocRef.current = el;
+    const manager = el?.editManager ?? null;
+    editManagerRef.current = manager;
+    if (lastEditManagerRef.current !== manager) {
+      lastEditManagerRef.current = manager;
+      setEditManagerForProvider(manager);
+    }
+  }, []);
+  const handlePositionChange = React.useCallback(
+    (position: BoxPosition): void => {
+      handlePopoverBoxStyleChange({ position });
+    },
+    [handlePopoverBoxStyleChange],
+  );
+  const handleDeleteClick = React.useCallback((): void => {
+    setDeleteConfirmOpen(true);
+  }, []);
+  const handleDocumentSettingOpen = React.useCallback((): void => {
+    setDocumentSettingOpen(true);
+  }, []);
+  const boxContentType = React.useMemo<'image' | 'paragraph' | 'table' | null>(() => {
+    if (selectedLayouts.length !== 1) return null;
+    if (!(selectedLayouts[0] instanceof LayoutBoxElement)) return null;
+    return selectedLayouts[0].contentType;
+  }, [selectedLayouts]);
+  const paragraphBoxCount = React.useMemo(
+    (): number => selectedLayouts.filter((l) => l.contentType === 'paragraph').length,
+    [selectedLayouts],
+  );
+  const imageBoxCount = React.useMemo(
+    (): number => selectedLayouts.filter((l) => l.contentType === 'image').length,
+    [selectedLayouts],
+  );
+  const selectionKey = React.useMemo(
+    (): string => buildSelectionKey(selectedLayouts),
+    [selectedLayouts],
+  );
+
   return (
     <EditManagerProvider editManager={editManagerForProvider}>
       <div
@@ -704,13 +802,13 @@ export function LayoutEditor({
         {!isViewer && (
           <EditorToolbar
             positionValue={selectionBoxStyle?.position ?? null}
-            onPositionChange={(position): void => { handlePopoverBoxStyleChange({ position }); }}
+            onPositionChange={handlePositionChange}
             selectedLayoutCount={selectedLayouts.length}
-            onDeleteClick={() => setDeleteConfirmOpen(true)}
+            onDeleteClick={handleDeleteClick}
             onZIndexOrderChange={handleZIndexOrderChange}
             boxStyle={selectionBoxStyle}
             onBoxStyleChange={handlePopoverBoxStyleChange}
-            boxContentType={selectedLayouts.length === 1 && selectedLayouts[0] instanceof LayoutBoxElement ? selectedLayouts[0].contentType : null}
+            boxContentType={boxContentType}
             editorRole={role}
             columnSetting={selectionColumnSetting}
             onColumnSettingChange={handlePopoverColumnSettingChange}
@@ -719,17 +817,17 @@ export function LayoutEditor({
             onTextStyleChange={handlePopoverTextStyleChange}
             paragraphStyle={selectionParagraphStyle}
             onParagraphStyleChange={handlePopoverParagraphStyleChange}
-            paragraphBoxCount={selectedLayouts.filter((l) => l.contentType === 'paragraph').length}
+            paragraphBoxCount={paragraphBoxCount}
             imageStyle={selectionImageStyle}
             onImageStyleChange={handlePopoverImageStyleChange}
-            imageBoxCount={selectedLayouts.filter((l) => l.contentType === 'image').length}
+            imageBoxCount={imageBoxCount}
             tdStyle={selectionTdStyle}
             onTdStyleChange={handlePopoverTdStyleChange}
             tdCount={selectedTds.length}
-            selectionKey={buildSelectionKey(selectedLayouts)}
+            selectionKey={selectionKey}
             activePopover={activePopover}
             onActivePopoverChange={setActivePopover}
-            onDocumentSettingOpen={() => setDocumentSettingOpen(true)}
+            onDocumentSettingOpen={handleDocumentSettingOpen}
             sidebarOpen={sidebarOpen}
             onSidebarToggle={handleSidebarToggle}
             aiFitMode={aiFitMode}
@@ -789,11 +887,7 @@ export function LayoutEditor({
                   }}
                 >
                   <LayoutProvider>
-                    <LayoutDocument ref={(el: LayoutDocumentElement | null): void => {
-                      layoutDocRef.current = el;
-                      editManagerRef.current = el?.editManager ?? null;
-                      setEditManagerForProvider(el?.editManager ?? null);
-                    }} />
+                    <LayoutDocument ref={handleLayoutDocumentRef} />
                   </LayoutProvider>
                 </div>
               </div>

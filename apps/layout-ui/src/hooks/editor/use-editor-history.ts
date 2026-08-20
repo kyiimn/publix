@@ -152,19 +152,55 @@ function restoreSnapshot(
 }
 
 /**
- * 두 DocumentData가 동등한지 JSON 직렬화 비교로 판단한다.
+ * 두 DocumentData가 동등한지 판별한다.
  *
  * ESC 취소된 드래그/리사이즈 등 실제 데이터 변경이 없는 경우
  * 불필요한 undo 항목 push를 막기 위해 사용한다.
  *
+ * 과거에는 `JSON.stringify` 전체 직렬화 비교를 사용했으나, 문서 규모가 커지면
+ * 매 편집 이벤트마다 O(n) 직렬화 비용이 발생하여 렌더링 병목의 원인이 되었다.
+ * 현재는 shallow 단계(스칼라 필드 + children 길이 + 자식 id 순서) 비교로
+ * 대부분의 동일 케이스를 빠르게 걸러내고, shallow가 동일하면 최종적으로
+ * `JSON.stringify`로 확정한다. shallow가 다르면 즉시 다르다고 판단하여
+ * 직렬화 비용을 회피한다.
+ *
  * @param a - 첫 번째 DocumentData
  * @param b - 두 번째 DocumentData
- * @returns JSON 문자열이 동일하면 true
+ * @returns 두 문서가 동등하면 true
  *
  * @example
  * if (documentDataEqual(lastPushed, current)) return; // 가드 통과
  */
 function documentDataEqual(a: DocumentData, b: DocumentData): boolean {
+  // 1단계 — 스칼라 필드 비교 (빠른 거르기)
+  if (
+    a.width !== b.width ||
+    a.height !== b.height ||
+    a.paddingTop !== b.paddingTop ||
+    a.paddingBottom !== b.paddingBottom ||
+    a.paddingLeft !== b.paddingLeft ||
+    a.paddingRight !== b.paddingRight ||
+    a.columns !== b.columns ||
+    a.gap !== b.gap
+  ) {
+    return false;
+  }
+
+  // 2단계 — children 길이 비교
+  const ac = a.children ?? [];
+  const bc = b.children ?? [];
+  if (ac.length !== bc.length) return false;
+
+  // 3단계 — 자식 id 순서 비교 (추가/삭제/순서 변경 즉시 감지)
+  for (let i = 0; i < ac.length; i++) {
+    const aChild = ac[i];
+    const bChild = bc[i];
+    if (aChild === undefined || bChild === undefined) return false;
+    if (aChild.id !== bChild.id) return false;
+  }
+
+  // 4단계 — shallow가 동일하면 최종 JSON 직렬화 비교
+  // (id가 같아도 내용이 바뀔 수 있으므로 한 번 더 확인)
   return JSON.stringify(a) === JSON.stringify(b);
 }
 
@@ -188,8 +224,16 @@ type UseEditorHistoryResult = {
   canUndo: boolean;
   /** redo 스택에 항목이 있으면 true. */
   canRedo: boolean;
-  /** 현재 편집 세션 시작 시점의 스냅샷 (coalescing용). */
-  pushSnapshot: () => void;
+  /**
+   * 현재 문서 상태를 undo 스택에 push한다.
+   *
+   * `preloadedData`를 전달하면 `element.data` getter를 다시 호출하지 않고
+   * 전달된 객체를 사용한다. `syncDocumentDataFromElement`가 이미 읽은
+   * `element.data`를 재사용하여 중복 직렬화 비용을 회피하기 위함이다.
+   *
+   * @param preloadedData - caller가 이미 읽은 element.data. 생략 시 내부에서 getter 호출.
+   */
+  pushSnapshot: (preloadedData?: DocumentData) => void;
   /** undo 실행. 복원 중 이벤트가 push되지 않도록 가드한다. */
   undo: () => void;
   /** redo 실행. 복원 중 이벤트가 push되지 않도록 가드한다. */
@@ -249,13 +293,14 @@ export function useEditorHistory({
     setCanRedo(redoStackRef.current.length > 0);
   }, []);
 
-  const pushSnapshot = React.useCallback((): void => {
+  const pushSnapshot = React.useCallback((preloadedData?: DocumentData): void => {
     if (isRestoringRef.current) return;
     const element = elementRef.current;
     const manager = managerRef.current;
     if (!element || !manager) return;
 
-    const currentData = element.data;
+    // caller가 이미 읽은 element.data를 재사용하여 중복 getter 호출 회피
+    const currentData = preloadedData ?? element.data;
     // 2-stage 가드: 직전 push와 동일한 documentData면 push 생략
     if (lastPushedDataRef.current && documentDataEqual(lastPushedDataRef.current, currentData)) {
       return;
