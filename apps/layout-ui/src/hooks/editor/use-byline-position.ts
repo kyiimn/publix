@@ -126,6 +126,34 @@ export function useBylinePosition(params: UseBylinePositionParams): void {
     let docEl: LayoutDocumentElement | null = null;
     let reentryDepth = 0;
 
+    /**
+     * paragraph id → 마지막으로 관측된 렌더 파라미터 캐시.
+     * render-complete는 모든 paragraph reflow마다 발생하지만, 아래 입력값들이 모두
+     * 동일하면 150줄 좌표 연산을 건너뛰어 불필요한 byline box mutation과 후속
+     * render-complete 캐스케이드를 방지한다.
+     *
+     * 캐시 키에 포함된 값:
+     * - columnIndex / visibleLineCount: paragraph의 단 위치와 보이는 라인 수
+     * - lineHeight / fontSize: 글자크기/행간 변경 시 byline top/width 재계산 필요
+     * - bodyAbsTop / bodyAbsHeight / bodyLeft: body 박스 위치/크기 변경 시 재계산 필요
+     * - bylineAbsHeight: byline 박스 높이 변경 시 top 클램핑 재계산 필요
+     * - columnCount: 단 수 변경 시 isLastColumn 판단이 달라지므로 재계산 필요
+     */
+    const lastRenderCache = new Map<
+      string,
+      {
+        columnIndex: number;
+        visibleLineCount: number;
+        lineHeight: number;
+        fontSize: number;
+        bodyAbsTop: number;
+        bodyAbsHeight: number;
+        bodyLeft: number;
+        bylineAbsHeight: number;
+        columnCount: number;
+      }
+    >();
+
     const handleRenderComplete = (event: Event): void => {
       if (reentryDepth >= MAX_REENTRY_DEPTH) return;
 
@@ -152,6 +180,9 @@ export function useBylinePosition(params: UseBylinePositionParams): void {
       const paragraphLineHeight = paragraphModel?.lineHeight ?? 0;
       if (paragraphLineHeight <= 0) return;
 
+      // fontSize (mm). 글자크기 변경 시 byline top 계산이 달라지므로 캐시 키에 포함.
+      const paragraphFontSize = paragraphModel?.fontSize ?? 0;
+
       // 본문 박스의 컬럼 좌표(mm, body 박스 부모 기준).
       // byline을 마지막 단의 너비에 정렬하기 위해 사용.
       // bodyBox.parentModel은 body 박스가 static일 때 유효하다.
@@ -169,6 +200,47 @@ export function useBylinePosition(params: UseBylinePositionParams): void {
       const bylineAbsHeight = bylineBox.absHeight;
       const bylineParent = bylineBox.parentElement;
       if (!bylineParent) return;
+
+      // 캐시에 포함할 body 박스 geometry — 위치/크기 변경 시 byline 재계산 필요
+      const bodyAbsTop = bodyBox.absTop;
+      const bodyAbsHeight = bodyBox.absHeight;
+      const bodyLeft = bodyBox.left;
+      const columnCount = target.columnEl.length;
+
+      // paragraph id가 있으면 캐시 조회 — 모든 입력값이 동일하면 150줄 연산을 skip
+      const paragraphId = target.id;
+      if (paragraphId) {
+        const cached = lastRenderCache.get(paragraphId);
+        if (
+          cached
+          && cached.columnIndex === lastPos.columnIndex
+          && cached.visibleLineCount === lastPos.visibleLineCount
+          && cached.lineHeight === paragraphLineHeight
+          && cached.fontSize === paragraphFontSize
+          && cached.bodyAbsTop === bodyAbsTop
+          && cached.bodyAbsHeight === bodyAbsHeight
+          && cached.bodyLeft === bodyLeft
+          && cached.bylineAbsHeight === bylineAbsHeight
+          && cached.columnCount === columnCount
+        ) {
+          return;
+        }
+        lastRenderCache.set(paragraphId, {
+          columnIndex: lastPos.columnIndex,
+          visibleLineCount: lastPos.visibleLineCount,
+          lineHeight: paragraphLineHeight,
+          fontSize: paragraphFontSize,
+          bodyAbsTop,
+          bodyAbsHeight,
+          bodyLeft,
+          bylineAbsHeight,
+          columnCount,
+        });
+      }
+
+      // 본문 박스의 컬럼 좌표(mm, body 박스 부모 기준)는 캐싱 블록에서 이미 선언됨.
+      // bodyColumnCoords, bodyParentModel, bylineAbsHeight, bylineParent,
+      // bodyAbsTop, bodyAbsHeight, columnCount는 위에서 선언되었다.
 
       // 모든 좌표를 byline 부모 기준 상대 mm로 변환한다.
       // byline.left/top은 byline 부모 기준 상대 좌표이기 때문이다.
@@ -191,7 +263,7 @@ export function useBylinePosition(params: UseBylinePositionParams): void {
       // 모든 단은 paragraph 상단(absTop)에서 y=0으로 시작하므로(각 단의 top=0),
       // 단 인덱스에 따른 y 오프셋은 0이다. 마지막 단의 보이는 라인 수만큼
       // paragraphLineHeight를 더하면 텍스트 끝의 y 좌표가 된다.
-      const bodyAbsTop = bodyBox.absTop;
+      // bodyAbsTop은 캐싱 블록에서 이미 선언됨.
 
       // 단당 최대 라인 수.
       // static 모드에서 bodyBox.height는 줄 수(정수)이므로 그대로 사용한다.
@@ -200,7 +272,7 @@ export function useBylinePosition(params: UseBylinePositionParams): void {
       // 마지막 라인의 lineHeight - fontSize 만큼이 빠져 있으므로, absolute 모드에서는
       // absHeight에 (lineHeight - fontSize)를 다시 더한 실제 텍스트 영역 높이로 나눈다
       // (GridCalculator.editableTextHeight와 동일한 보정).
-      const bodyAbsHeight = bodyBox.absHeight;
+      // bodyAbsHeight는 캐싱 블록에서 이미 선언됨.
       const linesPerColumn = bodyBox.position === 'static'
         ? bodyBox.height
         : (() => {
@@ -216,7 +288,7 @@ export function useBylinePosition(params: UseBylinePositionParams): void {
       // byline을 다음 단의 시작으로 밀어 body 텍스트와 겹치지 않게 한다.
       // 마지막 단이 꽉 찼고 그게 마지막 단이면 밀 곳이 없으므로 현재 단 맨 아래에
       // 배치한다(body 텍스트와 겹침).
-      const columnCount = target.columnEl.length;
+      // columnCount는 캐싱 블록에서 이미 선언됨.
       const isLastColumnFull = linesPerColumn > 0 && lastPos.visibleLineCount >= linesPerColumn;
       const isLastColumn = lastPos.columnIndex >= columnCount - 1;
       const effectiveVisibleLineCount = (isLastColumnFull && !isLastColumn)
