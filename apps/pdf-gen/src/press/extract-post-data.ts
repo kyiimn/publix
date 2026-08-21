@@ -52,6 +52,8 @@ export const extractPostData = async (options: ExtractPostDataOptions): Promise<
   await fontLoader.init(fontInputs);
 
   const engine = DocumentEngine.create(documentData, fontLoader, colorRegistry, undefined);
+  // ESM / tsx ESM 환경에서 필수 — layout() 전에 pngjs 사전 로드
+  await engine.prepareImageDecoder();
   engine.layout();
 
   const postData = engine.printPostData;
