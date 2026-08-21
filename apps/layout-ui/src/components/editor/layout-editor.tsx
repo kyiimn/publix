@@ -682,14 +682,11 @@ export function LayoutEditor({
   React.useEffect(() => {
     if (!editManagerRef.current) return;
     return () => {
-      editManagerRef.current?.reset();
-    };
-  }, []);
-
-  React.useEffect(() => {
-    if (!editManagerRef.current) return;
-    return () => {
-      editManagerRef.current?.reset();
+      const manager = editManagerRef.current;
+      if (manager) {
+        manager.reset();
+        manager.reattachControllers();
+      }
     };
   }, []);
 
