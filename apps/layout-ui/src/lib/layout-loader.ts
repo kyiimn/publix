@@ -140,39 +140,53 @@ export const registerLayoutLoaders = (): void => {
     return colorSet;
   });
 
-  const imageUrlCache = new Map<string, string>();
-
-  const resolveImageUrl = async (prefix: string, url: string): Promise<string> => {
-    const cached = imageUrlCache.get(url);
-    if (cached) return cached;
-    const uid = url.slice(prefix.length);
-    const buffer = await fetchBlob(`/storage/image/${uid}?variant=work`);
-    const blob = new Blob([buffer]);
-    const blobUrl = URL.createObjectURL(blob);
-    imageUrlCache.set(url, blobUrl);
-    return blobUrl;
-  };
-
-  const resolveAdUrl = async (prefix: string, url: string): Promise<string> => {
-    const cached = imageUrlCache.get(url);
-    if (cached) return cached;
-    const uid = url.slice(prefix.length);
-    const buffer = await fetchBlob(`/storage/ad/${uid}?variant=work`);
-    const blob = new Blob([buffer]);
-    const blobUrl = URL.createObjectURL(blob);
-    imageUrlCache.set(url, blobUrl);
-    return blobUrl;
-  };
-
-  const imageUrlLoader: URLLoader = async (url: string): Promise<string | null | undefined> => {
-    if (url.startsWith('IMAGE/')) {
-      return resolveImageUrl('IMAGE/', url);
-    }
-    if (url.startsWith('AD/')) {
-      return resolveAdUrl('AD/', url);
-    }
-    return url;
-  };
-
   LayoutImageElement.urlLoader = imageUrlLoader;
+};
+
+const imageUrlCache = new Map<string, string>();
+
+const resolveImageUrl = async (prefix: string, url: string): Promise<string> => {
+  const cached = imageUrlCache.get(url);
+  if (cached) return cached;
+  const uid = url.slice(prefix.length);
+  const buffer = await fetchBlob(`/storage/image/${uid}?variant=work`);
+  const blob = new Blob([buffer]);
+  const blobUrl = URL.createObjectURL(blob);
+  imageUrlCache.set(url, blobUrl);
+  return blobUrl;
+};
+
+const resolveAdUrl = async (prefix: string, url: string): Promise<string> => {
+  const cached = imageUrlCache.get(url);
+  if (cached) return cached;
+  const uid = url.slice(prefix.length);
+  const buffer = await fetchBlob(`/storage/ad/${uid}?variant=work`);
+  const blob = new Blob([buffer]);
+  const blobUrl = URL.createObjectURL(blob);
+  imageUrlCache.set(url, blobUrl);
+  return blobUrl;
+};
+
+const imageUrlLoader: URLLoader = async (url: string): Promise<string | null | undefined> => {
+  if (url.startsWith('IMAGE/')) {
+    return resolveImageUrl('IMAGE/', url);
+  }
+  if (url.startsWith('AD/')) {
+    return resolveAdUrl('AD/', url);
+  }
+  return url;
+};
+
+/**
+ * Release all cached blob URLs and clear the image URL cache.
+ *
+ * Call this when the LayoutEditor unmounts or the app session ends
+ * to free memory held by `URL.createObjectURL` blobs.
+ * After calling this, subsequent image loads will re-fetch from the server.
+ */
+export const releaseLayoutImageCache = (): void => {
+  for (const blobUrl of imageUrlCache.values()) {
+    URL.revokeObjectURL(blobUrl);
+  }
+  imageUrlCache.clear();
 };

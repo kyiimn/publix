@@ -53,6 +53,7 @@ import { StylePatternDialog } from '@/components/editor/style-pattern-dialog';
 import { TableInsertDialog } from '@/components/editor/table-insert-dialog';
 import { Loader2 } from 'lucide-react';
 import { getAiStatus } from '@/lib/editor-ai';
+import { releaseLayoutImageCache } from '@/lib/layout-loader';
 import { useAiFitLoop } from '@/hooks/editor/use-ai-fit-loop';
 import { useBylinePosition } from '@/hooks/editor/use-byline-position';
 import { useEditorContextMenu } from '@/hooks/editor/use-editor-context-menu';
@@ -664,6 +665,8 @@ export function LayoutEditor({
       setResourcesReady(true);
     })();
   }, []);
+
+  React.useEffect(() => () => { releaseLayoutImageCache(); }, []);
 
   /**
    * CSS `transform: scale(previewScale)`이 적용된 환경에서 mouse clientX/Y가
