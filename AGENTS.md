@@ -63,7 +63,9 @@ Type-check and test: run autonomously after implementation. Build/deploy: requir
 
 **Autonomous:** read files, `tsc --noEmit`, single test file.
 
-**Require approval:** `pnpm add/remove`, `git push`, branch/PR creation, file/directory deletion, full build/deploy.
+**Require approval:** `pnpm add/remove`, `git push`, branch/PR creation, file/directory deletion, full build/deploy, **git commit**.
+
+**Git commits only when explicitly instructed.** Do not commit changes automatically, even after completing implementation. Only run `git commit` when the user explicitly asks to commit.
 
 **Require approval for `packages/layout-element/`:** Any modification to the `layout-element` package — code changes, type changes, API changes, documentation updates — requires explicit user approval. This package is a shared layout engine used across multiple apps and its stability is critical. Only modify it when the user explicitly requests it or approves a proposed change.
 
