@@ -173,6 +173,7 @@ export const renderPdf = async (options: RenderPdfOptions): Promise<RenderPdfRes
         id: data.id,
         imagePath: absolutePath,
         rect: { x: rect.x, y: rect.y, width: rect.width, height: rect.height },
+        imageRect: { x: data.x ?? 0, y: data.y ?? 0, width: data.width ?? 0, height: data.height ?? 0 },
       });
 
       await overlayImageOnPdf({
