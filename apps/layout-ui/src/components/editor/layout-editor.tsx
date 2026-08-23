@@ -124,6 +124,14 @@ export function LayoutEditor({
    * 유발하므로 성능 병목이 된다.
    */
   const lastSyncedElementDataRef = React.useRef<DocumentData | null>(null);
+  /**
+   * rAF 배치: 한 프레임 내에 여러 mutation 이벤트가 발생하면
+   * element.data → setDocumentData → onDocumentDataChange → pushSnapshot
+   * 파이프라인을 최초 1회만 실행하고, 이후 이벤트는 dirty flag만 올린다.
+   * rAF 콜백에서 dirty flag를 확인하여 flush 시 최신 data를 한 번만 읽는다.
+   */
+  const pendingSyncRafRef = React.useRef<number | null>(null);
+  const dirtyDataRef = React.useRef(false);
   const width = documentData.width;
   const height = documentData.height;
   const paddingTop = documentData.paddingTop ?? 0;
@@ -217,12 +225,24 @@ export function LayoutEditor({
   /**
    * EditManager 이벤트로부터 LayoutDocumentElement의 현재 data를 읽어와
    * React state(documentData)를 동기화한다.
-   * 편집 중 발생하는 모든 변경(텍스트 수정, 레이아웃 이동/리사이즈, 요소 추가/제거)을
-   * Custom Element가 내부적으로 처리한 후, 변경된 data를 읽어온다.
+   *
+   * rAF 배치: 한 프레임 내에 여러 mutation 이벤트가 발생하더라도
+   * `element.data` getter → `setDocumentData` → `onDocumentDataChange` → `pushSnapshot`
+   * 파이프라인을 최초 1회만 실행한다. 이후 이벤트는 dirty flag만 설정하고
+   * 다음 rAF에서 flush된다.
+   *
+   * 직접 호출(clipboard, popover, undo/redo) 시에는 대기 중인 rAF를 취소하고
+   * 즉시 동기 실행하여 항상 최신 상태를 보장한다.
    */
   const syncDocumentDataFromElement = React.useCallback((): void => {
     const element = layoutDocRef.current;
     if (!element) return;
+    // 직접 호출 시: 대기 중인 rAF를 취소하고 즉시 동기 실행
+    if (pendingSyncRafRef.current !== null) {
+      cancelAnimationFrame(pendingSyncRafRef.current);
+      pendingSyncRafRef.current = null;
+      dirtyDataRef.current = false;
+    }
     const currentData = element.data;
     lastSyncedElementDataRef.current = currentData;
     setDocumentData(currentData);
@@ -578,17 +598,14 @@ export function LayoutEditor({
     const manager = editManagerRef.current;
 
     /**
-     * mutation 이벤트 동기식 sync.
+     * rAF 배치: 동일 프레임 내 여러 mutation 이벤트가 발생하더라도
+     * element.data getter → setDocumentData → onDocumentDataChange → pushSnapshot
+     * 파이프라인을 최대 1회만 실행한다.
      *
-     * 사용자가 언제 저장할지 모르므로 documentData는 항상 최종 본임을 보장해야 한다.
-     * 따라서 rAF 배치 없이 매 mutation 이벤트마다 즉시 동기화한다.
-     *
-     * `element.data` getter를 한 번만 호출하여 sync와 push가 같은 객체를 공유하여
-     * getter 중복 호출 비용을 제거한다 (수정 2).
+     * 첫 이벤트는 즉시 동기 실행(저장 시점에 항상 최종 본을 보장해야 하므로),
+     * 이후 이벤트는 dirty flag만 올리고 rAF에서 flush한다.
      */
-    const handleMutation = (event: EditManagerEvent): void => {
-      if (isRestoringRef.current) return;
-      if (event.canceled) return;
+    const scheduleDataSync = (): void => {
       const element = layoutDocRef.current;
       if (!element) return;
       const currentData = element.data;
@@ -601,19 +618,44 @@ export function LayoutEditor({
       pushSnapshot(currentData);
     };
 
+    const flushDataSync = (): void => {
+      pendingSyncRafRef.current = null;
+      if (!dirtyDataRef.current) return;
+      dirtyDataRef.current = false;
+      scheduleDataSync();
+    };
+
+    const handleMutation = (event: EditManagerEvent): void => {
+      if (isRestoringRef.current) return;
+      if (event.canceled) return;
+      if (pendingSyncRafRef.current !== null) {
+        dirtyDataRef.current = true;
+        return;
+      }
+      scheduleDataSync();
+      pendingSyncRafRef.current = requestAnimationFrame(flushDataSync);
+    };
+
     const handleBoxPropertyChange = (event: EditManagerEvent): void => {
       if (isRestoringRef.current) return;
       if (event.canceled) return;
       const element = layoutDocRef.current;
       if (!element) return;
-      const currentData = element.data;
-      lastSyncedElementDataRef.current = currentData;
-      setDocumentData(currentData);
-      const emitted: DocumentData = Array.isArray(currentData.children)
-        ? { ...currentData, children: stripLocksDeep(currentData.children) }
-        : currentData;
-      onDocumentDataChange?.(emitted);
-      pushSnapshot(currentData);
+
+      if (pendingSyncRafRef.current !== null) {
+        dirtyDataRef.current = true;
+      } else {
+        const currentData = element.data;
+        lastSyncedElementDataRef.current = currentData;
+        setDocumentData(currentData);
+        const emitted: DocumentData = Array.isArray(currentData.children)
+          ? { ...currentData, children: stripLocksDeep(currentData.children) }
+          : currentData;
+        onDocumentDataChange?.(emitted);
+        pushSnapshot(currentData);
+        pendingSyncRafRef.current = requestAnimationFrame(flushDataSync);
+      }
+
       const prop = event.boxPropertyDetail?.property;
       if (prop === 'zIndex' || prop === 'role' || prop === 'priority') {
         const current = selectedLayoutsRef.current;
@@ -621,10 +663,6 @@ export function LayoutEditor({
           recomputeSelectionBoxStyle(current);
         }
       }
-      // role이 byline으로 변경되면 내부 paragraph의 overlapMode를 'none'으로,
-      // byline에서 다른 role로 변경되면 'box'로 복귀시킨다.
-      // byline은 body 텍스트 끝에 따라붙는 기자 정보로, body paragraph가
-      // byline을 텍스트 회피 대상(overlay)으로 취급하면 무한 루프가 발생한다.
       if (prop === 'role') {
         const box = event.boxPropertyDetail?.box;
         if (box instanceof LayoutBoxElement) {
@@ -648,6 +686,10 @@ export function LayoutEditor({
       manager.removeEventListener('layoutAdd', handleMutation);
       manager.removeEventListener('layoutRemove', handleMutation);
       manager.removeEventListener('boxPropertyChange', handleBoxPropertyChange);
+      if (pendingSyncRafRef.current !== null) {
+        cancelAnimationFrame(pendingSyncRafRef.current);
+        pendingSyncRafRef.current = null;
+      }
     };
   }, [onDocumentDataChange, pushSnapshot, recomputeSelectionBoxStyle, isRestoringRef, selectedLayoutsRef]);
 

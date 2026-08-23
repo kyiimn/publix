@@ -151,59 +151,6 @@ function restoreSnapshot(
   return true;
 }
 
-/**
- * 두 DocumentData가 동등한지 판별한다.
- *
- * ESC 취소된 드래그/리사이즈 등 실제 데이터 변경이 없는 경우
- * 불필요한 undo 항목 push를 막기 위해 사용한다.
- *
- * 과거에는 `JSON.stringify` 전체 직렬화 비교를 사용했으나, 문서 규모가 커지면
- * 매 편집 이벤트마다 O(n) 직렬화 비용이 발생하여 렌더링 병목의 원인이 되었다.
- * 현재는 shallow 단계(스칼라 필드 + children 길이 + 자식 id 순서) 비교로
- * 대부분의 동일 케이스를 빠르게 걸러내고, shallow가 동일하면 최종적으로
- * `JSON.stringify`로 확정한다. shallow가 다르면 즉시 다르다고 판단하여
- * 직렬화 비용을 회피한다.
- *
- * @param a - 첫 번째 DocumentData
- * @param b - 두 번째 DocumentData
- * @returns 두 문서가 동등하면 true
- *
- * @example
- * if (documentDataEqual(lastPushed, current)) return; // 가드 통과
- */
-function documentDataEqual(a: DocumentData, b: DocumentData): boolean {
-  // 1단계 — 스칼라 필드 비교 (빠른 거르기)
-  if (
-    a.width !== b.width ||
-    a.height !== b.height ||
-    a.paddingTop !== b.paddingTop ||
-    a.paddingBottom !== b.paddingBottom ||
-    a.paddingLeft !== b.paddingLeft ||
-    a.paddingRight !== b.paddingRight ||
-    a.columns !== b.columns ||
-    a.gap !== b.gap
-  ) {
-    return false;
-  }
-
-  // 2단계 — children 길이 비교
-  const ac = a.children ?? [];
-  const bc = b.children ?? [];
-  if (ac.length !== bc.length) return false;
-
-  // 3단계 — 자식 id 순서 비교 (추가/삭제/순서 변경 즉시 감지)
-  for (let i = 0; i < ac.length; i++) {
-    const aChild = ac[i];
-    const bChild = bc[i];
-    if (aChild === undefined || bChild === undefined) return false;
-    if (aChild.id !== bChild.id) return false;
-  }
-
-  // 4단계 — shallow가 동일하면 최종 JSON 직렬화 비교
-  // (id가 같아도 내용이 바뀔 수 있으므로 한 번 더 확인)
-  return JSON.stringify(a) === JSON.stringify(b);
-}
-
 type UseEditorHistoryOptions = {
   /** LayoutDocumentElement ref — data getter/setter 접근용. */
   elementRef: React.RefObject<LayoutDocumentElement | null>;
@@ -285,6 +232,7 @@ export function useEditorHistory({
   const redoStackRef = React.useRef<EditorSnapshot[]>([]);
   const isRestoringRef = React.useRef(false);
   const lastPushedDataRef = React.useRef<DocumentData | null>(null);
+  const lastPushedVersionRef = React.useRef<number>(-1);
   const [canUndo, setCanUndo] = React.useState(false);
   const [canRedo, setCanRedo] = React.useState(false);
 
@@ -299,10 +247,10 @@ export function useEditorHistory({
     const manager = managerRef.current;
     if (!element || !manager) return;
 
-    // caller가 이미 읽은 element.data를 재사용하여 중복 getter 호출 회피
     const currentData = preloadedData ?? element.data;
-    // 2-stage 가드: 직전 push와 동일한 documentData면 push 생략
-    if (lastPushedDataRef.current && documentDataEqual(lastPushedDataRef.current, currentData)) {
+    // O(1) 변경 감지: dataVersion이 마지막 push와 동일하면 skip
+    const currentVersion = element.dataVersion;
+    if (currentVersion === lastPushedVersionRef.current) {
       return;
     }
 
@@ -317,9 +265,9 @@ export function useEditorHistory({
     if (undoStackRef.current.length > maxHistory) {
       undoStackRef.current.shift();
     }
-    // 새 push 시 redo 스택 초기화 (undo 후 새 편집이 들어오면 redo 불가)
     redoStackRef.current = [];
     lastPushedDataRef.current = currentData;
+    lastPushedVersionRef.current = currentVersion;
     updateFlags();
   }, [elementRef, managerRef, scrollContainerRef, toolbarModeRef, maxHistory, updateFlags]);
 
@@ -341,6 +289,7 @@ export function useEditorHistory({
     isRestoringRef.current = true;
     restoreSnapshot(snapshot, element, manager, setToolbarMode, scrollContainerRef.current);
     lastPushedDataRef.current = snapshot.documentData;
+    lastPushedVersionRef.current = element.dataVersion;
 
     requestAnimationFrame(() => {
       requestAnimationFrame(() => {
@@ -361,8 +310,8 @@ export function useEditorHistory({
     isRestoringRef.current = true;
     restoreSnapshot(snapshot, element, manager, setToolbarMode, scrollContainerRef.current);
     lastPushedDataRef.current = snapshot.documentData;
+    lastPushedVersionRef.current = element.dataVersion;
 
-    // 복원한 상태를 undo 스택 top에 추가 (현재 상태를 나타냄)
     undoStackRef.current.push(snapshot);
 
     requestAnimationFrame(() => {
@@ -377,7 +326,7 @@ export function useEditorHistory({
     undoStackRef.current = [];
     redoStackRef.current = [];
     lastPushedDataRef.current = null;
-    // 초기 상태를 첫 undo 항목으로 push — 모든 편집을 undo하면 원본으로 복귀
+    lastPushedVersionRef.current = -1;
     const element = elementRef.current;
     const manager = managerRef.current;
     if (element && manager) {
@@ -390,6 +339,7 @@ export function useEditorHistory({
       );
       undoStackRef.current.push(snapshot);
       lastPushedDataRef.current = currentData;
+      lastPushedVersionRef.current = element.dataVersion;
     }
     updateFlags();
   }, [elementRef, managerRef, scrollContainerRef, toolbarModeRef, updateFlags]);
