@@ -64,7 +64,8 @@ const stripChildIdsDeep = (child: LayoutChildData): LayoutChildData => {
  * @returns `id`가 재귀적으로 제거된 새 행 배열 (원본은 변경하지 않음)
  * @throws 이 함수는 예외를 발생시키지 않습니다.
  */
-const stripIdsInTableRows = (rows: TableRowData[]): TableRowData[] => {
+const stripIdsInTableRows = (rows: TableRowData[] | undefined): TableRowData[] | undefined => {
+  if (rows === undefined) return undefined;
   return rows.map((row): TableRowData => {
     const { id: _rowId, ...rowRest } = row;
     void _rowId;
