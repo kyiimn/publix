@@ -148,9 +148,14 @@ export const renderPdf = async (options: RenderPdfOptions): Promise<RenderPdfRes
     const type = postItem.data.type;
 
     if (type === 'table') {
-      const { borderEdges } = postItem as PrintPostData<TableData>;
+      const tablePost = postItem as PrintPostData<TableData>;
+      const { borderEdges, tableRowCount, tableColCount } = tablePost;
       if (borderEdges !== undefined && borderEdges.length > 0) {
-        drawTableBorderEdges(page, { edges: borderEdges });
+        drawTableBorderEdges(page, {
+          edges: borderEdges,
+          rowCount: tableRowCount ?? 0,
+          colCount: tableColCount ?? 0,
+        });
       }
     } else if (type === 'td') {
       const { diagonals } = postItem as PrintPostData<TableCellData>;
