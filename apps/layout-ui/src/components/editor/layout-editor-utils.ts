@@ -12,6 +12,7 @@ import type {
   InsertMode,
   EditModeState,
   LayoutEditModeInput,
+  TableData,
 } from 'layout-element/react';
 import type { TextStyle, ParagraphStyle, ImageObjectFit, OverlapMode, LayoutElement } from 'layout-element/react';
 import { LayoutBoxElement, LayoutDocumentElement, LayoutImageElement, LayoutTableCellElement, Z_INDEX_MAX_LAYOUT } from 'layout-element';
@@ -150,7 +151,10 @@ export const resolveToolbarModeFromModeState = (
 };
 
 export const isBoxData = (child: BoxData[] | unknown): child is BoxData[] =>
-  Array.isArray(child);
+  Array.isArray(child) && child.length > 0 && (child[0] as { type?: string }).type === 'box';
+
+export const isTableData = (child: unknown): child is TableData =>
+  child != null && typeof child === 'object' && (child as { type?: string }).type === 'table';
 
 export const setBoxLockDeep = (box: BoxData, lock: boolean): BoxData => {
   const next: BoxData = { ...box };
@@ -161,9 +165,22 @@ export const setBoxLockDeep = (box: BoxData, lock: boolean): BoxData => {
   }
   if (isBoxData(next.children)) {
     next.children = next.children.map((child) => setBoxLockDeep(child, lock));
+  } else if (isTableData(next.children)) {
+    next.children = setTableLockDeep(next.children, lock);
   }
   return next;
 };
+
+export const setTableLockDeep = (table: TableData, lock: boolean): TableData => ({
+  ...table,
+  children: (table.children ?? []).map((row) => ({
+    ...row,
+    children: row.children.map((cell) => ({
+      ...cell,
+      children: cell.children.map((child) => setBoxLockDeep(child, lock)),
+    })),
+  })),
+});
 
 export const filterByRole = (children: BoxData[], role: BoxRole): BoxData[] =>
   children.filter((child) => child.role === role);
@@ -174,6 +191,17 @@ export const stripLocksDeep = (children: BoxData[]): BoxData[] =>
     delete next.lock;
     if (isBoxData(next.children)) {
       next.children = stripLocksDeep(next.children);
+    } else if (isTableData(next.children)) {
+      next.children = {
+        ...next.children,
+        children: (next.children.children ?? []).map((row) => ({
+          ...row,
+          children: row.children.map((cell) => ({
+            ...cell,
+            children: stripLocksDeep(cell.children),
+          })),
+        })),
+      };
     }
     return next;
   });
