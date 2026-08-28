@@ -21,12 +21,12 @@ export const updateDeptSchema = z.object({
   isUse: z.boolean().optional(),
 });
 
-import { paginationSchema, sortOrderSchema, searchSchema } from "../shared/pagination.schema.js";
+import { paginationSchema, sortOrderSchema, searchSchema, booleanFilterSchema } from "../shared/pagination.schema.js";
 
 export const deptListQuerySchema = paginationSchema.extend({
   sortBy: z.enum(["sort", "name", "deptId", "createdAt"]).default("sort"),
   sortOrder: sortOrderSchema.default("asc"),
-  isUse: z.coerce.boolean().optional(),
+  isUse: booleanFilterSchema,
 }).merge(searchSchema);
 
 export type DeptListQuery = z.infer<typeof deptListQuerySchema>;

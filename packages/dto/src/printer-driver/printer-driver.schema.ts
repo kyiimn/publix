@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { paginationSchema, sortOrderSchema, searchSchema } from '../shared/pagination.schema.js';
+import { paginationSchema, sortOrderSchema, searchSchema, booleanFilterSchema } from '../shared/pagination.schema.js';
 
 /**
  * 프린터 드라이버 생성 요청 스키마.
@@ -46,7 +46,7 @@ export const printerDriverListQuerySchema = paginationSchema.extend({
   sortBy: z.enum(['driver', 'manufacturer', 'name', 'createdAt', 'updatedAt']).default('createdAt'),
   sortOrder: sortOrderSchema.default('desc'),
   manufacturer: z.string().min(1).max(128).optional(),
-  isUse: z.boolean().optional(),
+  isUse: booleanFilterSchema,
 }).merge(searchSchema);
 
 /** {@link printerDriverListQuerySchema}에서 추론된 타입. */
