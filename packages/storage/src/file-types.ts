@@ -10,7 +10,7 @@ import type { DateSource, FileTypeDef } from './types.js';
  *
  * `dateSource` determines which date is used for date-partitioned paths:
  * - `'pubDate'`    — layout, ad-layout, print-control (게재일 기준 분할)
- * - `'createdAt'` — image, ad, pattern (생성일 기준 분할)
+ * - `'createdAt'` — image, ad, pattern, proof-print (생성일 기준 분할)
  * - `null`         — font, template, header (분할 없음)
  */
 export const FILE_TYPES = {
@@ -20,6 +20,7 @@ export const FILE_TYPES = {
   layout: { extensions: ['.json'], partitionByDate: true, pathPrefix: 'layout', dateSource: 'pubDate' },
   'ad-layout': { extensions: ['.json'], partitionByDate: true, pathPrefix: 'ad-layout', dateSource: 'pubDate' },
   'print-control': { extensions: ['.json'], partitionByDate: true, pathPrefix: 'print-control', dateSource: 'pubDate' },
+  'proof-print': { extensions: ['.json'], partitionByDate: true, pathPrefix: 'proof-print', dateSource: 'createdAt' },
   'press-pdf': { extensions: ['.pdf'], partitionByDate: true, pathPrefix: 'press-pdf', dateSource: 'pubDate' },
   output: { extensions: ['.pdf', '.tif', '.tiff'], partitionByDate: false, pathPrefix: 'output', dateSource: null },
   image: { extensions: [...ALLOWED_IMAGE_EXTENSIONS], partitionByDate: true, pathPrefix: 'image', dateSource: 'createdAt' },
