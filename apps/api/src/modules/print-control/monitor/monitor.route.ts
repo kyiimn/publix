@@ -8,6 +8,8 @@ const controller = new MonitorController(service);
 const router = Router({ mergeParams: true });
 
 router.get("/page-layout", controller.getList);
+router.get("/proof-print", controller.getProofPrintList);
+router.post("/proof-print/:uid/retry", controller.retryProofPrint);
 router.get("/preview", controller.getPreview);
 
 export default router;

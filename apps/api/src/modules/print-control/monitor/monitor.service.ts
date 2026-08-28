@@ -1,10 +1,14 @@
 import { prisma } from "@paper-gen/db";
+import { createLogger } from "@paper-gen/core";
+import { ProofPrintStatus } from "@paper-gen/dto";
 import { HttpError } from "@/lib/http-error";
 import { throwPrismaAsHttpError } from "@/lib/db-error";
 import { InitialLayoutBuilder } from "@/modules/editor/page-layout/initial-layout-builder";
 import { assertEditionOwnership } from "@/lib/scope-assertions";
-import type { PrintControlListQuery, PrintControlRow, PrintControlListResponse, PrintControlPreviewQuery, PrintStatusValue } from "@paper-gen/dto";
+import type { PrintControlListQuery, PrintControlRow, PrintControlListResponse, PrintControlPreviewQuery, PrintStatusValue, ProofPrintControlRow, ProofPrintControlRowListResponse, ProofPrintMonitorQuery } from "@paper-gen/dto";
 import type { PageStatusValue } from "@paper-gen/dto";
+
+const logger = createLogger("MonitorService");
 
 export class MonitorService {
   getList = async (companyUid: string, query: PrintControlListQuery): Promise<PrintControlListResponse> => {
@@ -413,5 +417,147 @@ export class MonitorService {
 
     const builder = new InitialLayoutBuilder(companyUid);
     return builder.buildPreview(matchedLayout.uid, matchedAdUid, true, true);
+  };
+
+  /**
+   * 교정지 출력 현황 목록을 조회한다 (공정모니터링).
+   * `mediaUid` + `pubDate`로 스코프를 지정하며, PagePlan → Publish 조인으로
+   * 게재일을 필터링한다. `pageType`에 따라 PageLayout/PageLayoutAd를 조인해
+   * 면·섹션·판 정보를 평탄화한다.
+   *
+   * @param companyUid - 호출자 회사 uid (JWT)
+   * @param query - 목록 조회 쿼리 (mediaUid, pubDate)
+   * @returns 교정출력 현황 행 목록
+   */
+  getProofPrintList = async (
+    companyUid: string,
+    query: ProofPrintMonitorQuery,
+  ): Promise<ProofPrintControlRowListResponse> => {
+    const { mediaUid, pubDate } = query;
+
+    const media = await prisma.mediaInfo.findUnique({
+      where: { uid: mediaUid },
+      select: { uid: true, companyUid: true },
+    });
+    if (!media || media.companyUid !== companyUid) {
+      throw new HttpError(404, "매체를 찾을 수 없습니다.", "NOT_FOUND");
+    }
+
+    const controls = await prisma.proofPrintControl.findMany({
+      where: { mediaUid },
+      orderBy: { createdAt: "desc" },
+      include: {
+        printer: { select: { name: true } },
+        printedUser: { select: { name: true } },
+      },
+    });
+    if (controls.length === 0) {
+      return { items: [], total: 0 };
+    }
+
+    const pageLayoutTargets = controls
+      .filter((c) => c.pageType === "PAGE_LAYOUT")
+      .map((c) => c.targetUid);
+    const pageLayoutAdTargets = controls
+      .filter((c) => c.pageType === "PAGE_LAYOUT_AD")
+      .map((c) => c.targetUid);
+
+    const [layouts, layoutAds] = await Promise.all([
+      pageLayoutTargets.length > 0
+        ? prisma.pageLayout.findMany({
+            where: { uid: { in: pageLayoutTargets }, plan: { publish: { pubDate, media: { companyUid } } } },
+            select: {
+              uid: true,
+              editionUid: true,
+              edition: { select: { name: true } },
+              plan: {
+                select: {
+                  page: true,
+                  pageName: true,
+                  sectionPage: true,
+                  section: { select: { name: true } },
+                  publish: { select: { pubDate: true } },
+                },
+              },
+            },
+          })
+        : Promise.resolve([]),
+      pageLayoutAdTargets.length > 0
+        ? prisma.pageLayoutAd.findMany({
+            where: { uid: { in: pageLayoutAdTargets }, plan: { publish: { pubDate, media: { companyUid } } } },
+            select: {
+              uid: true,
+              editionUid: true,
+              edition: { select: { name: true } },
+              plan: {
+                select: {
+                  page: true,
+                  pageName: true,
+                  sectionPage: true,
+                  section: { select: { name: true } },
+                  publish: { select: { pubDate: true } },
+                },
+              },
+            },
+          })
+        : Promise.resolve([]),
+    ]);
+
+    const layoutMap = new Map(layouts.map((l) => [l.uid, l]));
+    const layoutAdMap = new Map(layoutAds.map((a) => [a.uid, a]));
+
+    const items: ProofPrintControlRow[] = [];
+    for (const control of controls) {
+      const info = control.pageType === "PAGE_LAYOUT"
+        ? layoutMap.get(control.targetUid)
+        : layoutAdMap.get(control.targetUid);
+      // target 지면이 다른 게재일이거나 스코프 밖이면 이 게재일 검색에서 제외
+      if (!info) continue;
+      items.push({
+        uid: control.uid,
+        mediaUid: control.mediaUid,
+        printerName: control.printer.name,
+        pageType: control.pageType,
+        targetUid: control.targetUid,
+        status: control.status,
+        printedUserName: control.printedUser.name,
+        pubDate: info.plan.publish.pubDate,
+        page: info.plan.page,
+        sectionName: info.plan.section.name,
+        sectionPage: info.plan.sectionPage,
+        editionUid: info.editionUid,
+        editionName: info.edition.name,
+        pageName: info.plan.pageName,
+        createdAt: control.createdAt.toISOString(),
+        updatedAt: control.updatedAt.toISOString(),
+      });
+    }
+
+    return { items, total: items.length };
+  };
+
+  /**
+   * 교정지 출력을 재시도한다 (공정모니터링).
+   * 대상 레코드의 상태를 INIT으로 되돌려 워커가 다시 출력을 시도하도록 한다.
+   * 회사 스코프는 media 관계를 경유해 검증한다.
+   *
+   * @param companyUid - 호출자 회사 uid (JWT)
+   * @param uid - ProofPrintControl uid
+   * @throws HttpError 404 if not found or outside company scope
+   */
+  retryProofPrint = async (companyUid: string, uid: string): Promise<void> => {
+    const entity = await prisma.proofPrintControl.findUnique({
+      where: { uid },
+      select: { uid: true, status: true, media: { select: { companyUid: true } } },
+    });
+    if (!entity || entity.media.companyUid !== companyUid) {
+      throw new HttpError(404, "Proof print control not found", "NOT_FOUND");
+    }
+
+    await prisma.proofPrintControl.update({
+      where: { uid },
+      data: { status: ProofPrintStatus.INIT },
+    });
+    logger.log("ProofPrintControl retry requested", { uid, previousStatus: entity.status });
   };
 }
