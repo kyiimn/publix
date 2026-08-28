@@ -102,6 +102,10 @@ export * from "./print-control/print-control.response.js";
 export * from "./printer-driver/printer-driver.schema.js";
 export * from "./printer-driver/printer-driver.response.js";
 
+// ── Printer Info ─────────────────────────────────────────────────────
+export * from "./printer-info/printer-info.schema.js";
+export * from "./printer-info/printer-info.response.js";
+
 // ── Page Pattern ────────────────────────────────────────────────────
 export * from "./page-pattern/page-pattern.schema.js";
 export * from "./page-pattern/page-pattern.response.js";
