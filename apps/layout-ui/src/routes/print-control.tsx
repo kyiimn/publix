@@ -1,6 +1,6 @@
 import * as React from 'react';
 import { createFileRoute, Outlet, redirect } from '@tanstack/react-router';
-import { MonitorDot, Send } from 'lucide-react';
+import { MonitorDot, Printer, Send } from 'lucide-react';
 import { useAuth } from '@/stores/auth-store';
 import { SidebarProvider } from '@/components/ui/sidebar';
 import { TooltipProvider } from '@/components/ui/tooltip';
@@ -9,6 +9,10 @@ import { MediaSelector } from '@/components/layout/media-selector';
 
 const MONITOR_ITEMS = [
   { label: '지면 모니터링', icon: MonitorDot, to: '/print-control/monitor' as const },
+] as const;
+
+const PROOF_ITEMS = [
+  { label: '교정출력', icon: Printer, to: '/print-control/proof' as const },
 ] as const;
 
 const SEND_ITEMS = [
@@ -30,7 +34,7 @@ function PrintControlLayout(): React.ReactElement {
   const canSend = user?.isAdmin === true || user?.isPrintControl === true;
 
   const groups: readonly NavGroup[] = [
-    { items: canSend ? [...MONITOR_ITEMS, ...SEND_ITEMS] : [...MONITOR_ITEMS] },
+    { items: canSend ? [...MONITOR_ITEMS, ...PROOF_ITEMS, ...SEND_ITEMS] : [...MONITOR_ITEMS, ...PROOF_ITEMS] },
   ];
 
   return (
