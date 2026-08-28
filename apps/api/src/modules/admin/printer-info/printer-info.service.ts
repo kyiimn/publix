@@ -54,7 +54,7 @@ export class PrinterInfoService {
    * @returns 목록 응답 (items, total, page, limit)
    */
   getAll = async (companyUid: string, query: PrinterInfoListQuery) => {
-    const { page, limit, sortBy, sortOrder, search, mediaUid, printerDriverUid } = query;
+    const { page, limit, sortBy, sortOrder, search, mediaUid, printerDriverUid, isUse } = query;
     const effectiveLimit = page ? (limit ?? DEFAULT_LIMIT) : undefined;
 
     const where = {
@@ -62,6 +62,7 @@ export class PrinterInfoService {
       ...(mediaUid !== undefined && { mediaUid }),
       ...(printerDriverUid !== undefined && { printerDriverUid }),
       ...(search !== undefined && { name: { contains: search, mode: "insensitive" as const } }),
+      ...(isUse !== undefined && { isUse }),
     };
 
     const items = effectiveLimit
