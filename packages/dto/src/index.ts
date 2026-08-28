@@ -98,6 +98,10 @@ export * from "./output-info/output-info.response.js";
 export * from "./print-control/print-control.schema.js";
 export * from "./print-control/print-control.response.js";
 
+// ── Printer Driver ───────────────────────────────────────────────────
+export * from "./printer-driver/printer-driver.schema.js";
+export * from "./printer-driver/printer-driver.response.js";
+
 // ── Page Pattern ────────────────────────────────────────────────────
 export * from "./page-pattern/page-pattern.schema.js";
 export * from "./page-pattern/page-pattern.response.js";

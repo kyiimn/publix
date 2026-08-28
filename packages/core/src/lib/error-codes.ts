@@ -102,6 +102,8 @@ export const ErrorCode = {
   NOT_PRINTABLE: 'NOT_PRINTABLE',
   NOT_PRESSED: 'NOT_PRESSED',
   LOCKED: 'LOCKED',
+  CUPS_SYNC_FAILED: 'CUPS_SYNC_FAILED',
+  CUPS_DRIVERS_IN_USE: 'CUPS_DRIVERS_IN_USE',
 
   // AI
   AI_NOT_CONFIGURED: 'AI_NOT_CONFIGURED',
@@ -203,6 +205,8 @@ export const ERROR_MESSAGES_KR: Readonly<Record<ErrorCode, string>> = {
   [ErrorCode.NOT_PRINTABLE]: '출력 가능한 상태가 아닙니다.',
   [ErrorCode.NOT_PRESSED]: '강판 상태가 아닙니다.',
   [ErrorCode.LOCKED]: '편집 중인 항목은 강판해제할 수 없습니다.',
+  [ErrorCode.CUPS_SYNC_FAILED]: 'CUPS 드라이버 동기화에 실패했습니다.',
+  [ErrorCode.CUPS_DRIVERS_IN_USE]: '다른 곳에서 사용 중인 드라이버가 있어 동기화가 중단되었습니다.',
 
   // AI
   [ErrorCode.AI_NOT_CONFIGURED]: 'AI가 설정되어 있지 않거나 비활성화되어 있습니다.',
