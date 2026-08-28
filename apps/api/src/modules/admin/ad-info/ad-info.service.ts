@@ -17,13 +17,14 @@ const formatAdInfo = (adInfo: { media: { companyUid: string; name: string; compa
 
 export class AdInfoService {
   getAll = async (companyUid: string, query: AdInfoListQuery) => {
-    const { page, limit, sortBy, sortOrder, search, mediaUid } = query;
+    const { page, limit, sortBy, sortOrder, search, mediaUid, isUse } = query;
     const effectiveLimit = page ? (limit ?? DEFAULT_LIMIT) : undefined;
 
     const where = {
       media: { companyUid },
       ...(mediaUid !== undefined && { mediaUid }),
       ...(search !== undefined && { name: { contains: search, mode: "insensitive" as const } }),
+      ...(isUse !== undefined && { isUse }),
     };
 
     const items = effectiveLimit

@@ -17,7 +17,7 @@ const formatRegion = (region: { media: { companyUid: string; name: string; compa
 
 export class RegionService {
   getAll = async (companyUid: string, query: RegionListQuery) => {
-    const { page, limit, sortBy, sortOrder, search, mediaUid } = query;
+    const { page, limit, sortBy, sortOrder, search, mediaUid, isUse } = query;
     const effectiveLimit = page ? (limit ?? DEFAULT_LIMIT) : undefined;
 
     const where = {
@@ -29,6 +29,7 @@ export class RegionService {
           { code: { contains: search, mode: "insensitive" as const } },
         ],
       }),
+      ...(isUse !== undefined && { isUse }),
     };
 
     const items = effectiveLimit
