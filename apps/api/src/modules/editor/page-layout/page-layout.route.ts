@@ -18,5 +18,6 @@ router.put("/:uid/unpress", controller.unpress);
 router.post("/:uid/close", controller.close);
 router.post("/:uid/unlock", controller.unlock);
 router.post("/:uid/copy", controller.copyToEdition);
+router.post("/:uid/proof", controller.proof);
 
 export default router;

@@ -1,6 +1,6 @@
 import { Request, Response, NextFunction } from "express";
 import { PageLayoutService } from "./page-layout.service";
-import { pageLayoutListQuerySchema, uidParamSchema, createPageLayoutSchema, savePageLayoutSchema, copyToEditionSchema, createNewPageLayoutSchema } from "@paper-gen/dto";
+import { pageLayoutListQuerySchema, uidParamSchema, createPageLayoutSchema, savePageLayoutSchema, copyToEditionSchema, createNewPageLayoutSchema, proofPageLayoutSchema } from "@paper-gen/dto";
 import { requireUser } from "@/lib/request-guards";
 import { logService } from "@/modules/log/log.service";
 import { extractActor } from "@/modules/log/log-context";
@@ -236,6 +236,29 @@ export class PageLayoutController {
       });
 
       res.status(201).json({ ok: true, data: result });
+    } catch (error) {
+      next(error);
+    }
+  };
+
+  proof = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+    try {
+      const user = requireUser(req);
+      const { uid } = uidParamSchema.parse(req.params);
+      const dto = proofPageLayoutSchema.parse(req.body);
+      const { controlUid, snapshotPath } = await this._service.proof(user.companyUid, uid, user.uid, dto);
+
+      const actor = extractActor(user, req);
+      actor.requestId = req.requestId;
+      await logService.log(actor, {
+        action: LogAction.PROOF_PRINT,
+        module: LogModule.EDITOR,
+        entityType: "ProofPrintControl",
+        entityUid: controlUid,
+        after: { printerUid: dto.printerUid, targetUid: uid, snapshotPath },
+      });
+
+      res.status(201).json({ ok: true, data: null });
     } catch (error) {
       next(error);
     }

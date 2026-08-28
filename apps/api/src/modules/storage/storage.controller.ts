@@ -32,6 +32,7 @@ export class StorageController {
       pattern: (companyUid, uid) => this._getPatternFile(companyUid, uid),
       output: () => this._notImplemented("output"),
       "press-pdf": () => this._notImplemented("press-pdf"),
+      "proof-print": () => this._notImplemented("proof-print"),
     };
   }
 
