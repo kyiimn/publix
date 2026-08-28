@@ -376,6 +376,22 @@ function EditorPage(): React.ReactElement {
     setProofDialogOpen(true);
   }, []);
 
+  const handleProofConfirm = React.useCallback(
+    async (printerUid: string): Promise<void> => {
+      if (!editingUid || !latestDocumentData) return;
+      try {
+        await fetchApi(`/editor/page-layout/${editingUid}/proof`, {
+          method: 'POST',
+          body: JSON.stringify({ printerUid, documentData: latestDocumentData }),
+        });
+        toast.add({ type: 'success', description: '교정출력을 요청했습니다.' });
+      } catch (err) {
+        toast.add({ type: 'error', description: getErrorMessage(err, '교정출력 요청에 실패했습니다.') });
+      }
+    },
+    [editingUid, latestDocumentData],
+  );
+
   const handleCopyConfirm = React.useCallback((targetEditionUid: string): void => {
     setCopyDialogOpen(false);
     void handleCopyToEdition(targetEditionUid);
@@ -771,7 +787,7 @@ function EditorPage(): React.ReactElement {
               mediaUid={pageLayout?.mediaUid ?? null}
               onConfirm={(printer): void => {
                 setProofDialogOpen(false);
-                logger.debug('Proof printer selected', { uid: printer.uid, name: printer.name });
+                void handleProofConfirm(printer.uid);
               }}
             />
 
