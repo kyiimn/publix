@@ -4,6 +4,7 @@ import { createLogger } from "@paper-gen/core";
 import { HttpError } from "@/lib/http-error";
 import { throwPrismaAsHttpError } from "@/lib/db-error";
 import { buildStorageDir } from "@paper-gen/storage";
+import { ProofPrintPageType, ProofPrintStatus } from "@paper-gen/dto";
 import { storage } from "@/lib/storage";
 import { assertEditionOwnership, assertAdRegionOwnership } from "@/lib/scope-assertions";
 import { InitialLayoutBuilder } from "@/modules/editor/page-layout/initial-layout-builder";
@@ -755,6 +756,77 @@ export class AdLayoutService {
       pressedAt: created.pressedAt ? created.pressedAt.toISOString() : null,
       documentData,
     };
+  };
+
+  /**
+   * 광고 지면 교정출력을 요청한다. PAGE_LAYOUT_AD 타입의 ProofPrintControl을 생성하고
+   * 지면 데이터 스냅샷을 스토리지에 저장한다.
+   * 프린터가 해당 지면의 매체에 속하고 사용중(isUse=true)인지 검증하며,
+   * 스냅샷은 ProofPrintControl 생성일시 기준
+   * `proof-print/{companyUid}/{yyyy}/{MM}/{dd}/{uid}.json` 경로에 저장된다.
+   *
+   * @param companyUid - Company scope from JWT
+   * @param uid - PageLayoutAd uid (교정 대상 광고 지면)
+   * @param userUid - Acting user uid (printedUserUid)
+   * @param dto - proof 요청 (printerUid, documentData)
+   * @returns 생성된 ProofPrintControl uid와 저장된 스냅샷 파일의 상대 경로
+   * @throws HttpError 404 if layout or printer not found or outside company scope
+   * @throws HttpError 409 if printer is not in use
+   */
+  proof = async (
+    companyUid: string,
+    uid: string,
+    userUid: string,
+    dto: { printerUid: string; documentData: Record<string, unknown> },
+  ): Promise<{ controlUid: string; snapshotPath: string }> => {
+    const entity = await prisma.pageLayoutAd.findUnique({
+      where: { uid },
+      select: {
+        uid: true,
+        plan: {
+          select: {
+            publish: { select: { mediaUid: true, media: { select: { companyUid: true } } } },
+          },
+        },
+      },
+    });
+
+    if (!entity || entity.plan.publish.media.companyUid !== companyUid) {
+      throw new HttpError(404, "AdLayout not found", "NOT_FOUND");
+    }
+
+    const printer = await prisma.printerInfo.findUnique({
+      where: { uid: dto.printerUid },
+      select: { uid: true, mediaUid: true, isUse: true },
+    });
+    if (!printer || printer.mediaUid !== entity.plan.publish.mediaUid) {
+      throw new HttpError(404, "Printer not found for this media", "NOT_FOUND");
+    }
+    if (!printer.isUse) {
+      throw new HttpError(409, "Printer is not in use", "PRINTER_NOT_IN_USE");
+    }
+
+    const control = await prisma.proofPrintControl.create({
+      data: {
+        mediaUid: entity.plan.publish.mediaUid,
+        printerUid: dto.printerUid,
+        pageType: ProofPrintPageType.PAGE_LAYOUT_AD,
+        targetUid: entity.uid,
+        status: ProofPrintStatus.INIT,
+        printedUserUid: userUid,
+      },
+    });
+
+    const snapshotPath = await storage.save(
+      "proof-print",
+      companyUid,
+      control.uid,
+      Buffer.from(JSON.stringify(dto.documentData), "utf-8"),
+      "json",
+      { createdAt: control.createdAt },
+    );
+    logger.log("ProofPrintControl created (ad)", { layoutUid: uid, printerUid: dto.printerUid, controlUid: control.uid, snapshotPath });
+    return { controlUid: control.uid, snapshotPath };
   };
 
   /**
