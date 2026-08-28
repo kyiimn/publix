@@ -148,17 +148,20 @@ export class PrinterInfoService {
   };
 
   /**
-   * 프린터 정보를 수정한다. name/mediaUid/printerDriverUid는 변경 불가(DTO에서 제외).
+   * 프린터 정보를 수정한다. mediaUid/printerDriverUid는 FK이므로 변경 불가(DTO에서 제외).
+   * name은 unique 키 (mediaUid, name)의 일부지만 매체가 고정이므로 변경을 허용하며,
+   * 동일 매체 내 중복 이름은 Prisma P2002 에러를 422(DUPLICATE)로 매핑해 반환한다.
    *
    * @param companyUid - 호출자 회사 uid (JWT)
    * @param uid - 프린터 정보 uid
-   * @param dto - 수정 요청 DTO (ip, port, sort, isUse)
+   * @param dto - 수정 요청 DTO (name, ip, port, type, queueName, sort, isUse)
    * @returns 수정된 프린터 정보 응답
-   * @throws {HttpError} 404 if not found or outside company scope
+   * @throws {HttpError} 404 if not found or outside company scope, 422 if duplicate name
    */
   update = async (companyUid: string, uid: string, dto: UpdatePrinterInfoRequest) => {
     await this.getByUid(companyUid, uid);
     const data = {
+      ...(dto.name !== undefined && { name: dto.name }),
       ...(dto.ip !== undefined && { ip: dto.ip }),
       ...(dto.port !== undefined && { port: dto.port }),
       ...(dto.type !== undefined && { type: dto.type }),
@@ -175,7 +178,7 @@ export class PrinterInfoService {
       logger.log("PrinterInfo updated", { uid });
       return formatPrinterInfo(entity);
     } catch (error) {
-      throwPrismaAsHttpError(error);
+      throwPrismaAsHttpError(error, { name: "name", mediaUid: "mediaUid" });
     }
   };
 

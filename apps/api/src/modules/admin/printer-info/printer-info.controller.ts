@@ -88,7 +88,7 @@ export class PrinterInfoController {
         module: LogModule.ADMIN,
         entityType: "PrinterInfo",
         entityUid: uid,
-        after: { sort: dto.sort, isUse: dto.isUse },
+        after: { name: dto.name, sort: dto.sort, isUse: dto.isUse },
       });
 
       res.status(200).json({ ok: true, data: entity });
