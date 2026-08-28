@@ -301,16 +301,17 @@ model PrinterDriver {
 }
 
 model PrinterInfo {
-  uid              String   @id @default(uuid())
-  mediaUid         String   @map("media_uid")
-  printerDriverUid String   @map("printer_driver_uid") @db.VarChar(128)
-  name             String   @map("name") @db.VarChar(128)
-  ip               String?  @db.VarChar(15)
+  uid              String             @id @default(uuid())
+  mediaUid         String             @map("media_uid")
+  printerDriverUid String             @map("printer_driver_uid") @db.VarChar(128)
+  name             String             @map("name") @db.VarChar(128)
+  ip               String             @db.VarChar(15)
   port             Int
-  sort             Int      @default(0)
-  isUse            Boolean  @default(true) @map("is_use")
-  createdAt        DateTime @default(now()) @map("created_at")
-  updatedAt        DateTime @updatedAt @map("updated_at")
+  type             NetworkPrinterType @default(JetDirect)
+  sort             Int                @default(0)
+  isUse            Boolean            @default(true) @map("is_use")
+  createdAt        DateTime           @default(now()) @map("created_at")
+  updatedAt        DateTime           @updatedAt @map("updated_at")
 
   media         MediaInfo     @relation(fields: [mediaUid], references: [uid], onDelete: Cascade)
   printerDriver PrinterDriver @relation(fields: [printerDriverUid], references: [driver], onDelete: Cascade)
@@ -912,4 +913,10 @@ enum LogModule {
   PRINT_CONTROL
   ADMIN
   SYSTEM
+}
+
+enum NetworkPrinterType {
+  JetDirect
+  IPP
+  LPD
 }
