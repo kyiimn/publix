@@ -16,7 +16,7 @@
 
 1. DB에서 인쇄 대상 `PrintControl` 행을 조회한다.
 2. 레이아웃 JSON, 폰트, 색상, 이미지를 로드한다.
-3. Playwright + `layout-element`로 문서를 실제로 렌더링하고, 글자/이미지/박스 단위의 렌더링 좌표를 추출한다.
+3. Node.js에서 `layout-element`의 `DocumentEngine`을 직접 구동해, 글자/이미지/박스 단위의 렌더링 좌표(mm)를 추출한다.
 4. 추출된 좌표를 바탕으로 `pdf-lib`와 외부 이미징 도구를 사용해 CMYK PDF를 직접 그린다.
 5. 완성된 PDF를 스토리지와 출력 대상(LOCAL/FTP)에 저장한다.
 6. 다음 단계(PDF/TIFF/COMPLETE)로 상태를 전이한다.
@@ -47,8 +47,8 @@
                               ▼
               ┌───────────────────────────────┐
               │ extractPostData()              │
-              │ (Playwright + layout-element)  │
-              │  └─ printPostData 추출        │
+              │ (DocumentEngine, Node.js)      │
+              │  └─ printPostData 추출 (mm)   │
               └───────────────┬───────────────┘
                               │
                               ▼
@@ -112,7 +112,7 @@ export const runPress = async (): Promise<void> => {
 
 - `publish` → `pubDate`, `media` → `companyUid`, `mediaId`
 - `edition` → `id`(`editionId`)
-- `plan` → `page`, `section` → `code`, `region` → `code`
+- `plan` → `page`, `colorType`, `section` → `code`, `region` → `code`
 - `adRegion` → `code`
 - `output` → `enablePdf`, `enablePressPdf`, `enableTiff`, `pdfTarget`, `pressPdfTarget`, `tiffTarget`
 
@@ -131,6 +131,7 @@ export type PrintControlTarget = {
   regionCode: string;
   adRegionCode: string | null;
   page: number;
+  colorType: ColorType;     // 지면 색상 타입 (plan.colorType) — TIFF 분판 CMYK/GRAY 분기에 사용
 };
 ```
 
@@ -163,7 +164,7 @@ return JSON.parse(buffer.toString('utf-8')) as DocumentData;
 
 ### 2.4 폰트/색상/이미지 로드
 
-세 가지 리소스를 거의 동시에 로드한다.
+세 가지 리소스를 순차적으로 로드한다.
 
 #### 2.4.1 폰트 로드
 
@@ -216,7 +217,7 @@ for (const color of colorInfos) {
 
 `inlineImages(documentData, companyUid)`는 `DocumentData`를 순회하며 `ImageData.url`이 `IMAGE/{uid}` 또는 `AD/{uid}` 형태인 노드를 찾는다. 이 URL을 두 가지 방식으로 처리한다.
 
-1. **브라우저 렌더링용 base64 치환**
+1. **엔진 렌더링용 base64 치환**
    - `Image` 또는 `Ad` 테이블에서 해당 UID의 메타데이터(확장자, 버전, 소속 회사)를 조회한다.
    - 회사 UID가 일치하지 않으면 무시한다.
    - `buildStorageDir('image' | 'ad', companyUid, { createdAt })` 아래의 `{uid}.work.{version}.png` 파일을 읽어 base64로 변환한다.
@@ -243,145 +244,108 @@ const { documentData: inlinedDoc, realImages } = await inlineImages(documentData
 
 ---
 
-## 3. printPostData 추출 (Playwright + layout-element)
+## 3. printPostData 추출 (DocumentEngine, Node.js)
 
-이 단계는 전체 파이프라인에서 가장 중요한 부분이다. 브라우저 안에서 실제로 문서를 렌더링한 뒤, 각 요소의 픽셀 좌표, 글자별 좌표, 폰트, 장평, CMYK 색상을 추출한다.
+이 단계는 전체 파이프라인에서 가장 중요한 부분이다. Node.js 환경에서 `layout-element`의 `DocumentEngine`을 직접 구동해 레이아웃을 계산한 뒤, 각 요소의 렌더링 좌표(mm), 글자별 좌표, 폰트, 장평, CMYK 색상을 추출한다.
 
-### 3.1 브라우저 환경 구성
+구현은 엔진 계층만으로 printPostData를 생성한다. 모든 좌표 단위는 **mm**이며, 엔진의 그리드/메트릭 계산 결과가 정답 기준이 된다.
 
-`apps/pdf-gen/src/press/extract-post-data.ts`의 `extractPostData()`는 Playwright Chromium을 headless 모드로 실행한다.
+### 3.1 엔진 초기화
 
-```typescript
-const browser = await chromium.launch({ headless: true });
-const context = await browser.newContext({ deviceScaleFactor: 4 });
-const page = await context.newPage();
-await page.emulateMedia({ media: 'print' });
-```
-
-`deviceScaleFactor: 4`는 측정 정확도를 높이기 위한 설정이다. 브라우저 CSS 픽셀(`px`)은 PDF의 1/96 inch를 기준으로 하며, device scale factor는 물리 픽셀 비율만 바꾸고 CSS 픽셀 크기 자체는 변하지 않는다. 따라서 `getBoundingClientRect()`는 여전히 CSS 픽셀을 반환하지만, 글자 모양과 위치가 고해상도로 렌더링되어 rounding 오차가 줄어든다.
-
-페이지 콘텐츠는 다음과 같이 구성한다.
+`apps/pdf-gen/src/press/extract-post-data.ts`의 `extractPostData()`는 순수 Node.js에서 동작한다. `layout-element`의 Node.js 호환 엔진 구현체(`FontLoaderEngineImpl`, `ColorRegistryEngineImpl`)를 가져와 리소스를 주입한다.
 
 ```typescript
-await page.setContent(
-  `<html><head><title>PDF Render</title><style id="color-manager"></style></head><body><x-layout-document></x-layout-document></body></html>`,
-);
+import {
+  DocumentEngine,
+  FontLoaderEngineImpl,
+  ColorRegistryEngineImpl,
+  type DocumentData,
+  type PrintPostData,
+  type CMYKColorSet,
+  type Font,
+} from 'layout-element/engine';
+
+const colorRegistry = ColorRegistryEngineImpl.create();
+colorRegistry.init(colorSet);            // CMYKColorSet (0~255) 주입
+
+const fontLoader = FontLoaderEngineImpl.create();
+const fontInputs: Font[] = fonts.map((f) => ({
+  family: f.family,
+  weight: f.weight,
+  style: f.style,
+  base64Data: f.base64Data,              // base64 폰트 데이터
+}));
+await fontLoader.init(fontInputs);       // opentype.js로 폰트 파싱
 ```
 
-그리고 `@page` 규칙을 `@paper-gen/storage`에 맞춰 0 margin으로 설정한다.
+- `ColorRegistryEngineImpl`은 색상 이름 → CMYK 값 조회만 제공하는 경량 레지스트리다. `color.json`을 fetch하지 않고 주입된 `colorSet`만 사용한다.
+- `FontLoaderEngineImpl`은 `FontFace`/`document.fonts` 의존성을 제거하고 opentype.js 파싱만 수행한다. `init()`은 base64를 디코딩해 `opentype.parse()`로 글리프 메트릭을 준비하며, 개별 폰트 파싱 실패는 해당 폰트만 조용히 건너뛴다.
+
+### 3.2 DocumentEngine 구동
 
 ```typescript
-const globalCSS = `@media print { @page { size: ${documentData.width}mm ${documentData.height}mm; margin: 0;} body { margin: 0; padding: 0; } }`;
-await page.addStyleTag({ content: globalCSS });
+const engine = DocumentEngine.create(documentData, fontLoader, colorRegistry, undefined);
+// ESM 환경에서 필수 — layout() 전에 pngjs 사전 로드
+engine.childrenData = documentData.children ?? [];
+await engine.prepareImageDecoder();
+engine.layout();
+
+const postData = engine.printPostData;
+logger.log('printPostData extracted', { items: postData.length });
+
+return { postData };
 ```
 
-### 3.2 layout-element IIFE 주입
+- `DocumentEngine.create(data, fontLoader, colorRegistry, ppm?)`의 마지막 `ppm` 인자는 옵셔널이며 엔진 연산에 사용되지 않는다.
+- `prepareImageDecoder()`는 Node.js에서 base64 data URI(`data:image/png;base64,...`)를 RGBA 픽셀로 디코딩할 `pngjs` 모듈을 미리 로드한다. ESM/번들 환경에서는 동기 `require`가 실패하므로 `module.createRequire` → dynamic import 순으로 폴백한다. `layout()` 전에 반드시 호출해야 `ImageEngine`이 이미지 픽셀 데이터를 얻을 수 있다.
+- `engine.layout()`은 `DocumentData`의 박스 트리를 재귀적으로 계산해 `BoxEngine`/`ParagraphEngine`/`ImageEngine`/`TableEngine` 트리를 구축한다.
 
-`layout-element`는 Custom Element 기반 레이아웃 엔진이다. 브라우저 환경에서 사용하려면 IIFE 번들(`dist/layout-element.iife.js`)을 주입해야 한다. `resolveLayoutElementScript()`는 다음 두 경로를 순서대로 찾는다.
+### 3.3 printPostData 배열의 구조
 
-1. `{cwd}/node_modules/layout-element/dist/layout-element.iife.js`
-2. `{cwd}/../../packages/layout-element/dist/layout-element.iife.js`(pnpm workspace 개발 환경)
+`engine.printPostData`는 평탄한 배열이며, 요소는 z-index **오름차순**으로 정렬되어 있다. PDF는 나중에 그린 것이 위에 렌더링되므로, 이 순서를 그대로 그리면 뒤 요소가 앞 요소를 덮는다 — 이 때문에 §4.2의 2-pass 처리가 필요하다.
 
-```typescript
-const scriptPath = resolveLayoutElementScript();
-const scriptContent = fs.readFileSync(scriptPath, 'utf-8');
-await page.addScriptTag({ content: scriptContent });
-await page.waitForLoadState();
-await page.evaluateHandle(() => document.fonts.ready);
-```
-
-IIFE는 `globalThis.LayoutElement` 네임스페이스에 `ColorRegistry`와 `FontLoader` 등의 싱글턴을 노출한다.
-
-### 3.3 ColorRegistry/FontLoader 초기화
-
-인쇄 모드에서는 `layout-element`가 서버에서 `color.json`이나 `fonts.json`을 `fetch()`하지 않는다. 대신 `init()`에 데이터를 직접 주입해야 한다.
-
-```typescript
-await page.evaluate((params: { fonts: FontEntry[]; colorSet: CMYKColorSet }) => {
-  const LE = (globalThis as unknown as Record<string, unknown>).LayoutElement as Record<string, unknown>;
-  const colorRegistry = LE.ColorRegistry as { getInstance: () => { init: (cs: unknown) => Promise<void>; colorMap: ColorMap[] } };
-  const fontLoader = LE.FontLoader as { getInstance: () => { init: (f: unknown) => Promise<void> } };
-
-  const cr = colorRegistry.getInstance();
-  const fl = fontLoader.getInstance();
-
-  void cr.init(params.colorSet);
-  void fl.init(params.fonts);
-}, { fonts, colorSet });
-
-await page.evaluateHandle(() => document.fonts.ready);
-```
-
-`ColorRegistry.init()`은 CMYK 값을 CSS 변수 `--colorman-{name}`으로 변환해 주입하고, `colorMap`을 메모리에 유지한다. `FontLoader.init()`은 `data:font/ttf;base64,...` 형태의 `FontFace`를 등록한다. 두 초기화가 끝난 뒤 `document.fonts.ready`를 다시 기다려 글꼴 로딩이 완료되었는지 확인한다.
-
-### 3.4 문서 렌더링 및 printPostData 추출
-
-초기화가 끝나면 `<x-layout-document>` 요소를 찾아 `data`를 주입하고, `layout()` → `render()`를 순서대로 호출한다.
-
-```typescript
-const [postData, _ppm] = await page.evaluate(async (docData: DocumentData) => {
-  const doc = document.querySelector('x-layout-document') as
-    | (HTMLElement & {
-        data: DocumentData;
-        layout: () => unknown;
-        render: () => Promise<unknown>;
-        printPostData: PrintPostData[];
-        colorManager: { colorMap: ColorMap[] };
-        model: { ppm: number };
-      })
-    | null;
-
-  if (!doc) {
-    throw new Error('x-layout-document element not found');
-  }
-
-  doc.data = docData;
-  doc.layout();
-  await doc.render();
-
-  return [doc.printPostData, doc.model.ppm] as const;
-}, documentData);
-```
-
-`printPostData`는 평탄한 배열이며, 요소는 z-index 내림차순으로 정렬되어 있다. 이 정렬은 `LayoutDocumentElement.printPostData`가 자식을 `zIndex` 역순으로 순회하기 때문이며, PDF 그리기 순서(뒤쪽 요소부터 앞쪽 요소로)와 일치한다.
+모든 좌표·크기 단위는 **mm**다. pt 변환은 render-pdf.ts에서 수행한다.
 
 `PrintPostData`의 타입은 `packages/layout-element/src/types/print/post-data.type.ts`에 정의되어 있다.
 
 ```typescript
 export type PrintPostDataRect = {
-  x: number;        // px
-  y: number;        // px
-  width: number;    // px
-  height: number;   // px
+  x: number;        // mm (문서 기준 절대)
+  y: number;        // mm (문서 기준 절대)
+  width: number;    // mm
+  height: number;   // mm
 };
 
 export type PrintPostDataChar = {
   char: string;
   rect: PrintPostDataRect;
-  fontFamily: string;
-  fontSize: string;     // 예: "16px"
-  fontWeight: string;   // 예: "normal", "700"
-  widthRatio: number;   // CSS scale 값, 예: 0.9
-  color: CMYKColor;     // ColorRegistry에서 조회한 값
+  fontFamily: string;    // FontLoader에 등록된 family 이름
+  fontSize: number;      // mm
+  fontWeight: number;    // 예: 400, 700
+  widthRatio: number;    // 장평 비율, 예: 0.9
+  letterSpacing: number; // 자간 (em)
+  spaceRatio: number;    // 공백 너비 비율 (em)
+  color: CMYKColor;      // ColorRegistry에서 조회한 값
 };
 
 export type PrintPostBorderEdge = {
   direction: 'horizontal' | 'vertical';
-  x: number;          // px (절대)
-  y: number;          // px (절대)
-  length: number;      // px
-  width: number;       // px (보더 두께)
+  x: number;          // mm (절대)
+  y: number;          // mm (절대)
+  length: number;     // mm
+  width: number;      // mm (보더 두께)
   color: CMYKColor;
   style: 'solid' | 'dotted' | 'dashed';
+  lineIndex: number;  // 그리드 라인 인덱스 — 외곽/내부 보더 정렬용
 };
 
 export type PrintPostDiagonal = {
   direction: 'tl-br' | 'tr-bl';
-  x1: number;  // px (절대)
-  y1: number;  // px (절대)
-  x2: number;  // px (절대)
-  y2: number;  // px (절대)
-  width: number; // px (선 두께)
+  x1: number;  // mm (절대)
+  y1: number;  // mm (절대)
+  x2: number;  // mm (절대)
+  y2: number;  // mm (절대)
+  width: number; // mm (선 두께)
   color: CMYKColor;
 };
 
@@ -393,252 +357,265 @@ export type PrintPostData<T = BoxData | ImageData | ParagraphData | TableData | 
   rect: PrintPostDataRect;
   chars?: PrintPostDataChar[];        // paragraph만 사용
   borderEdges?: PrintPostBorderEdge[]; // table만 사용
+  tableRowCount?: number;             // table만 사용 — 보더 외곽 판정용
+  tableColCount?: number;             // table만 사용 — 보더 외곽 판정용
   diagonals?: PrintPostDiagonal[];     // td만 사용
 };
 ```
 
-### 3.5 layout-element 내부에서 printPostData가 생성되는 방식
+타입 참고: `fontSize`는 mm 단위 숫자, `fontWeight`는 숫자이며, `letterSpacing`, `spaceRatio`, `lineIndex`, `tableRowCount`, `tableColCount` 필드를 함께 제공한다.
 
-각 요소는 자신의 `printPostData` getter를 구현하고 있다.
+### 3.4 엔진별 printPostData 생성 방식
 
-#### 3.5.1 Document
+각 엔진 클래스가 자신의 `printPostData` getter를 구현하고 있으며, DOM 없이 엔진 데이터만으로 좌표를 생성한다.
 
-`LayoutDocumentElement.printPostData`는 자식 박스를 z-index 역순으로 순회하며 각 박스의 `printPostData`를 펼친다. 가이드 컬럼도 같은 방식으로 추가된다.
+#### 3.4.1 DocumentEngine
+
+`DocumentEngine.printPostData`는 자식 BoxEngine을 z-index 오름차순으로 정렬해 순회하며 각 박스의 `printPostData`를 펼친다.
 
 ```typescript
-get printPostData() {
+get printPostData(): PrintPostData[] {
+  if (this._dirty) throw createDirtyError('DocumentEngine');
   const data: PrintPostData[] = [];
-  const sortedItems = [...this.items].sort((a, b) => a.zIndex - b.zIndex).reverse();
-  for (const item of sortedItems) {
-    data.push(...item.printPostData);
+  const sorted = [...this._childBoxEngines].sort((a, b) => a.zIndex - b.zIndex);
+  for (const boxEngine of sorted) {
+    data.push(...boxEngine.printPostData);
   }
-  this.querySelectorAll('x-layout-guide-column').forEach((gc: any) => {
-    if (gc.printPostData) data.push(...gc.printPostData);
-  });
   return data;
 }
 ```
 
-#### 3.5.2 Box
+`layout()` 호출 후 데이터가 변경되었으면(`_dirty`) `createDirtyError`를 던진다. 모든 엔진 getter가 동일하게 dirty 체크를 수행한다.
 
-`LayoutBoxElement.printPostData`는 `box.data`와 `getBoundingClientRect()` 결과를 반환한다. 테두리가 있는 경우 `color` 필드에 `borderColor`에 해당하는 CMYK 값을 담는다. 자식 요소는 document 단계에서 이미 펼쳐지므로 box getter는 자신만 반환한다.
+#### 3.4.2 BoxEngine
 
-#### 3.5.3 Paragraph
-
-`LayoutParagraphElement.printPostData`는 문단 전체의 `getBoundingClientRect()`와, 각 컬럼/라인/part/span을 순회하며 추출한 `chars` 배열을 반환한다. 핵심 로직은 다음과 같다.
+`BoxEngine.printPostData`는 자신의 항목(테두리 색 `color`, 배경색 `backgroundColor`/`backgroundOpacity`, rect)을 먼저 push하고, 자식 엔진을 z-index 오름차순으로 정렬해 재귀적으로 펼친다. 자식 타입에 따라 `BoxEngine`/`ParagraphEngine`/`ImageEngine`/`TableEngine`으로 분기한다.
 
 ```typescript
-for (const col of this.columnEl) {
-  const root = col.shadowRoot;
-  if (root === null) continue;
-  const lineDivs = Array.from(root.children).filter(
-    (c): c is HTMLDivElement => c.tagName === 'DIV',
+get printPostData(): PrintPostData[] {
+  if (this._dirty) throw createDirtyError('BoxEngine');
+  const data: PrintPostData[] = [];
+
+  const doc = this._findDocumentEngine();
+  const colorRegistry = doc?._colorRegistry;
+
+  const rect = this.absRect;
+  data.push({
+    color: this._data.borderColor && colorRegistry
+      ? colorRegistry.get(this._data.borderColor)
+      : undefined,
+    backgroundColor: this._data.backgroundColor && colorRegistry
+      ? colorRegistry.get(this._data.backgroundColor)
+      : undefined,
+    backgroundOpacity: this._data.backgroundOpacity ?? 1,
+    data: this.extractData,
+    rect: {
+      x: rect.absLeft,
+      y: rect.absTop,
+      width: rect.absWidth,
+      height: rect.absHeight,
+    },
+  });
+
+  const sorted = [...this._childEngines].sort((a, b) => {
+    const az = a instanceof BoxEngine ? a.zIndex : 0;
+    const bz = b instanceof BoxEngine ? b.zIndex : 0;
+    return az - bz;
+  });
+  for (const child of sorted) {
+    if (child instanceof BoxEngine) data.push(...child.printPostData);
+    else if (child instanceof ParagraphEngine) data.push(...child.printPostData);
+    else if (child instanceof ImageEngine) {
+      data.push(...child.buildPrintPostData(this.contentAbsRect));
+    }
+    else if (child instanceof TableEngine) {
+      data.push(...child.printPostData);
+    }
+  }
+
+  return data;
+}
+```
+
+rect는 `absRect`(문서 기준 절대 mm 좌표)에서 온다. 좌표가 px가 아닌 mm임에 주의한다.
+
+#### 3.4.3 ParagraphEngine
+
+`ParagraphEngine.printPostData`는 `buildParagraphPrintPostData()`를 호출해 문단 전체 rect와 각 글자의 `chars` 배열을 생성한다. DOM이 없으므로 `columnContents`(엔진이 계산한 컬럼/라인/part 구조)를 직접 순회한다.
+
+```typescript
+get printPostData(): PrintPostData[] {
+  if (this._dirty) throw createDirtyError('ParagraphEngine');
+  const cr = this._resources.colorRegistry;
+  const fl = this._resources.fontLoader;
+  const parentAbsRect = this._data.parentAbsRect;
+  return buildParagraphPrintPostData(
+    this, cr, fl,
+    this.extractData,
+    parentAbsRect.absLeft, parentAbsRect.absTop,
+    this._inheritStyle?.parentWidth ?? 0,
+    this._inheritStyle?.parentHeight ?? 0,
   );
+}
+```
 
-  const columnIndex = col.index;
-  const lines = model !== undefined && columnIndex !== undefined
-    ? model.columnContents[columnIndex] ?? []
-    : [];
+`buildParagraphPrintPostData()`의 핵심 로직은 다음과 같다.
 
-  for (let li = 0; li < lineDivs.length; li++) {
-    const lineDiv = lineDivs[li]!;
-    if (lineDiv.style.display === 'none') continue;  // 오버플로우 라인 제외
-    const lineData = lines[li];
-    if (lineData === undefined) continue;
-    const colorName = lineData?.textBlockStyle?.color;
+```typescript
+for (let colIdx = 0; colIdx < columnContents.length; colIdx++) {
+  const col = columnContents[colIdx];
+  // 컬럼 좌측 오프셋 계산 (columnWidths/gaps 누적)
+  for (let li = 0; li < col.length; li++) {
+    const lineData = col[li];
+    // 컬럼 높이 초과 라인(오버플로우)은 break로 제외
+    if (effectiveColumnHeightMm > 0 && visibleLineIndex * lineHeightMm >= effectiveColumnHeightMm) break;
+
+    const { textBlockStyle } = lineData;
+    const colorName = textBlockStyle?.color ?? textStyle?.color ?? inheritStyle?.color;
     const cmyk = colorName !== undefined
-      ? registry.get(colorName)
-      : registry.get('default');
+      ? colorRegistry.get(colorName)
+      : { c: 0, m: 0, y: 0, k: 255 };   // 미지정 시 K100 검정
 
-    const partDivs = Array.from(lineDiv.children).filter(
-      (c): c is HTMLDivElement => c.tagName === 'DIV',
-    );
-    for (const partDiv of partDivs) {
-      const spans = partDiv.querySelectorAll<HTMLSpanElement>(':scope > span[data-source-offset]');
-      for (const span of spans) {
-        const char = span.innerText;
-        if (char.length === 0) continue;
+    // 라인 상단 y = 문단 절대 y + 정렬 오프셋 + 라인 인덱스 × 행간
+    const lineTopMm = absTopMm + alignOffsetMm + visibleLineIndex * lineHeightMm;
 
-        const spanRect = span.getBoundingClientRect();
-        const style = window.getComputedStyle(span);
+    for (const part of lineData.parts) {
+      // charOffsets: 라인 내 각 글자의 x 오프셋(mm)
+      for (let j = stripStart; j < stripEnd; j++) {
+        const charOffsetMm = charOffsets?.[j - stripStart] ?? 0;
+        const charXMm = colLeftMm + partAbsLeftMm + charOffsetMm;
 
-        const scaleValue = style.scale || '1 1';
-        const widthRatio = parseFloat(scaleValue.split(' ')[0] || '1');
-        if (Number.isNaN(widthRatio)) continue;
-
-        const charFontFamily = lineData?.textBlockStyle?.fontFamily
-          ? FontLoader.getInstance().getFontFamily(lineData.textBlockStyle.fontFamily)
-          : style.fontFamily;
-        const charFontSize = lineData?.textBlockStyle?.fontSize !== undefined
-          ? `${lineData.textBlockStyle.fontSize}mm`
-          : style.fontSize;
-        const charFontWeight = lineData?.textBlockStyle?.fontWeight !== undefined
-          ? String(lineData.textBlockStyle.fontWeight)
-          : style.fontWeight;
+        const { swidth } = engine.getCharWidths(char, textBlockStyle);
 
         chars.push({
           char,
-          rect: {
-            x: spanRect.x + window.scrollX,
-            y: spanRect.y + window.scrollY,
-            width: spanRect.width,
-            height: spanRect.height,
-          },
-          fontFamily: charFontFamily,
-          fontSize: charFontSize,
-          fontWeight: charFontWeight,
-          widthRatio,
+          rect: { x: charXMm, y: lineTopMm, width: charWidthMm, height: charHeightMm },
+          fontFamily: fontLoader.getFontFamily(charFontFamilyName),
+          fontSize: fontSizeMm,
+          fontWeight: textBlockStyle?.fontWeight ?? textStyle?.fontWeight ?? inheritStyle?.fontWeight ?? 400,
+          widthRatio: engine.widthRatio,
+          letterSpacing: engine.effectiveTextStyle.letterSpacing!,
+          spaceRatio: engine.spaceRatio,
           color: cmyk,
         });
       }
     }
+    visibleLineIndex++;
   }
 }
 ```
 
 핵심 포인트는 다음과 같다.
 
-- `display: none`인 라인은 오버플로우로 판단하고 제외한다.
-- `style.scale`의 첫 번째 값을 `widthRatio`로 사용해 장평(가로 비율)을 추출한다.
-- `lineData.textBlockStyle.color`가 있으면 `ColorRegistry.get(colorName)`으로 CMYK를, 없으면 `'default'` 색상을 사용한다.
-- `fontFamily`는 `FontLoader.getFontFamily()`를 통해 내부 매핑된 이름으로 변환한다. 현재 이 함수는 `'Myoungjo'`를 하드코딩하여 반환하지만, 향후 폰트 매핑이 확장되면 이 값이 실제 폰트명이 된다.
-- `fontSize`는 `TextBlockStyle`에 mm 단위 값이 있으면 `"{value}mm"` 문자열로, 없으면 computed style의 `px` 값을 그대로 사용한다.
+- 오버플로우 라인(컬럼 높이 초과)은 `break`로 제외한다.
+- `textBlockStyle.color` → `textStyle.color` → `inheritStyle.color` 순으로 색상을 찾고, 없으면 K100 검정을 사용한다.
+- 각 글자의 x좌표는 `charOffsets`(엔진이 계산한 글자별 오프셋, mm)로 결정된다.
+- 장평(`widthRatio`)은 엔진 레벨 값이며, 글자 폭은 `getCharWidths()`가 폰트 메트릭에서 계산한다.
+- `fontFamily`는 `FontLoader.getFontFamily()`를 통해 내부 매핑된 이름으로 변환한다.
 
-#### 3.5.4 Image
+#### 3.4.4 ImageEngine
 
-`LayoutImageElement.printPostData`는 이미지 요소의 `getBoundingClientRect()`와 `data`를 반환한다.
+`ImageEngine`에는 `printPostData` getter가 없고 `buildPrintPostData(absRect)` 메서드만 있다. 부모 BoxEngine이 자신의 컨텐츠 영역(`contentAbsRect`)을 넘겨준다. 표시 rect를 `ImageData.x/y/width/height`(박스 내부 상대 좌표, mm)로 환산해 담는다.
 
 ```typescript
-get printPostData(): PrintPostData[] {
-  const rect = this.getBoundingClientRect();
+buildPrintPostData(absRect: AbsRect): PrintPostData[] {
+  const display = this.displayRect;
+  const x = display.absLeft - absRect.absLeft;
+  const y = display.absTop - absRect.absTop;
+  const width = display.absWidth;
+  const height = display.absHeight;
+
+  const base = this.extractData;
+  const data: ImageData = {
+    ...base,
+    x, y, width, height,
+  };
+
   return [{
-    data: this.data,
-    rect: {
-      x: rect.left + window.scrollX,
-      y: rect.top + window.scrollY,
-      width: rect.width,
-      height: rect.height
-    }
+    data,
+    rect: { x: absRect.absLeft, y: absRect.absTop, width: absRect.absWidth, height: absRect.absHeight },
   }];
 }
 ```
 
-`ImageData`에는 `x`, `y`, `width`, `height`, `dpi`, `objectFit`, `originalWidth`, `originalHeight` 등이 포함된다. PDF 생성 단계에서는 `data.x/y/width/height`를 이용해 원본 이미지 내 잘라낼 영역(mm)을 계산한다.
+PDF 생성 단계에서는 `data.x/y/width/height`를 이용해 원본 이미지 내 잘라낼 영역(mm)을 계산한다.
 
-#### 3.5.5 Table
+#### 3.4.5 TableEngine
 
-`LayoutTableElement.printPostData`는 테이블 전체의 `getBoundingClientRect()`와 `data`를 반환하며, `borderEdges`에 `border-resolver`가 해석한 border-collapse 엣지들을 절대 픽셀 좌표로 담는다.
+`TableEngine.printPostData`는 ① 테이블 전체 항목 + `borderEdges`, ② 각 셀의 td 항목(배경/대각선), ③ 셀 내부 box 항목 순으로 생성한다. `borderEdges`는 `TableBorderStore.toSegments()`가 border-collapse 규칙으로 해석한 선분을 부모 rect 기준 절대 mm 좌표로 변환한 것이다.
 
 ```typescript
 get printPostData(): PrintPostData[] {
+  if (this._dirty) throw createDirtyError('TableEngine');
   const data: PrintPostData[] = [];
-  const ppm = GridCalculator.ppm;
-  const colorRegistry = ColorRegistry.getInstance();
-  const tableRect = this.getBoundingClientRect();
+  const colorRegistry = this._getColorRegistry();
+  const parentAbsRect = this._parentBox.absRect;
 
+  // 1. table 항목 + borderEdges
   const borderEdges: PrintPostBorderEdge[] = [];
-  if (this._borderResolution) {
-    for (const edge of this._borderResolution.edges) {
+  if (this._gridResolution && this._borderStore) {
+    const segments = this._borderStore.toSegments(
+      this._gridResolution.rowHeights,
+      this._gridResolution.colWidths,
+    );
+    for (const seg of segments) {
       borderEdges.push({
-        direction: edge.direction,
-        x: tableRect.x + window.scrollX + edge.x * ppm,
-        y: tableRect.y + window.scrollY + edge.y * ppm,
-        length: edge.length * ppm,
-        width: Math.ceil(edge.width * ppm),
-        color: colorRegistry.get(edge.color),
-        style: edge.style,
+        direction: seg.direction,
+        x: parentAbsRect.absLeft + seg.x,
+        y: parentAbsRect.absTop + seg.y,
+        length: seg.length,
+        width: seg.width,
+        color: colorRegistry ? colorRegistry.get(seg.color) : { c: 0, m: 0, y: 0, k: 255 },
+        style: seg.style,
+        lineIndex: seg.lineIndex,
       });
     }
   }
 
   data.push({
-    data: this.data,
-    rect: { x: tableRect.x + window.scrollX, y: tableRect.y + window.scrollY,
-            width: tableRect.width, height: tableRect.height },
+    data: this._data,
+    rect: { x: parentAbsRect.absLeft, y: parentAbsRect.absTop, width: parentAbsRect.absWidth, height: parentAbsRect.absHeight },
     borderEdges: borderEdges.length > 0 ? borderEdges : undefined,
+    tableRowCount: this._gridResolution?.rowCount,
+    tableColCount: this._gridResolution?.colCount,
   });
 
-  for (const tr of this.items) {
-    data.push(...tr.printPostData);
-  }
+  // 2. 각 셀별 td 항목 + 내부 box printPostData
+  for (const rowEngine of this._rowEngines) {
+    for (const cellEngine of rowEngine.cellEngines) {
+      // td 항목: backgroundColor, backgroundOpacity, diagonals
+      // 대각선 끝점은 보더 안쪽 가장자리로 보정 (EDITING_TABLE.md 9.4 규칙)
+      // ...
+      data.push({
+        backgroundColor: cellData?.backgroundColor && colorRegistry
+          ? colorRegistry.get(cellData.backgroundColor)
+          : undefined,
+        backgroundOpacity: cellData?.backgroundOpacity,
+        data: cellData ?? { type: 'td', children: [] },
+        rect: { x: cellAbsRect.absLeft, y: cellAbsRect.absTop, width: cellAbsRect.absWidth, height: cellAbsRect.absHeight },
+        diagonals: diagonals.length > 0 ? diagonals : undefined,
+      });
 
-  return data;
-}
-```
-
-`border-resolver`(`packages/layout-element/src/core/border-resolver.ts`)는 인접 셀의 보더 선언을 border-collapse 규칙으로 해석하여 단일 엣지 집합을 생성한다. 각 엣지는 `direction`(horizontal/vertical), 시작 좌표(x/y, mm 단위, 테이블 기준), 길이(length, mm), 두께(width, mm), 색상, 스타일을 가진다. `printPostData`에서는 이를 `ppm`(pixels-per-mm)으로 변환하여 절대 픽셀 좌표로 제공한다.
-
-#### 3.5.6 TableRow
-
-`LayoutTableRowElement.printPostData`는 자체 데이터를 반환하지 않고 자식 TD들의 `printPostData`를 모아서 반환한다. TR은 렌더링 항목(배경/테두리/내용)이 없으므로 `PrintPostData` 배열에 TR 타입 항목이 추가되지 않는다.
-
-```typescript
-get printPostData(): PrintPostData[] {
-  const data: PrintPostData[] = [];
-  for (const td of this.items) {
-    data.push(...td.printPostData);
-  }
-  return data;
-}
-```
-
-#### 3.5.7 TableCell
-
-`LayoutTableCellElement.printPostData`는 셀의 `getBoundingClientRect()`, `data`, 배경색(`backgroundColor`/`backgroundOpacity`), 대각선(`diagonals`)을 반환한다. 그리고 자식 box들의 `printPostData`를 이어서 반환한다.
-
-```typescript
-get printPostData(): PrintPostData[] {
-  const data: PrintPostData[] = [];
-  const rect = this.getBoundingClientRect();
-  const colorRegistry = ColorRegistry.getInstance();
-
-  const diagonals: PrintPostDiagonal[] = [];
-  if (this._diagonals && this._diagonals.length > 0) {
-    const ppm = GridCalculator.ppm;
-    const color = colorRegistry.get(this._diagonalColor ?? 'black');
-    const widthPx = Math.max(1, Math.ceil(this._diagonalWidth * ppm));
-    const x1 = rect.x + window.scrollX;
-    const y1 = rect.y + window.scrollY;
-    const x2 = x1 + rect.width;
-    const y2 = y1 + rect.height;
-    for (const dir of this._diagonals) {
-      if (dir === 'tl-br') {
-        diagonals.push({ direction: 'tl-br', x1, y1, x2, y2, width: widthPx, color });
-      } else {
-        diagonals.push({ direction: 'tr-bl', x1: x2, y1, x2: x1, y2, width: widthPx, color });
+      const boxEngine = cellEngine.boxEngine;
+      if (boxEngine) {
+        data.push(...boxEngine.printPostData);
       }
     }
   }
 
-  data.push({
-    backgroundColor: this._backgroundColor
-      ? colorRegistry.get(this._backgroundColor) : undefined,
-    backgroundOpacity: this._backgroundOpacity,
-    data: this.data,
-    rect: { x: rect.x + window.scrollX, y: rect.y + window.scrollY,
-            width: rect.width, height: rect.height },
-    diagonals: diagonals.length > 0 ? diagonals : undefined,
-  });
-
-  const sortedItems = [...this.items].sort((a, b) => a.zIndex - b.zIndex);
-  for (const item of sortedItems) {
-    data.push(...item.printPostData);
-  }
   return data;
 }
 ```
 
-대각선은 셀 내부에 그려지며 보더 공유 대상이 아니다. `direction`이 `'tl-br'`이면 좌상단→우하단, `'tr-bl'`이면 우상단→좌하단이다. 복수 지정 가능(X 표시).
+- `borderEdges`의 각 엣지는 `direction`(horizontal/vertical), 시작 좌표(x/y, mm), 길이(length, mm), 두께(width, mm), 색상, 스타일, `lineIndex`(그리드 라인 인덱스)를 가진다.
+- 대각선 끝점은 셀 경계에서 보더 두께만큼 안쪽으로 보정된다(외곽 면은 전체 두께, 내부 면은 절반 — EDITING_TABLE.md 9.4 정렬 규칙).
+- td 항목에는 `diagonals`가 포함되며, `direction`이 `'tl-br'`이면 좌상단→우하단, `'tr-bl'`이면 우상단→좌하단이다. 복수 지정 가능(X 표시).
 
-### 3.6 Playwright 추출 단계의 종료
+TR(TableRow)은 렌더링 항목(배경/테두리/내용)이 없으므로 `PrintPostData` 배열에 별도 항목이 추가되지 않는다.
 
-추출이 끝나면 브라우저를 닫는다.
+### 3.5 extractPostData 종료
 
-```typescript
-await browser.close();
-logger.log('printPostData extracted', { items: postData.length });
-return { postData };
-```
+추출 단계에는 별도의 정리 작업이 없다. `engine.printPostData`에 접근하는 시점에 모든 엔진이 clean 상태여야 한다(dirty면 `createDirtyError` 발생).
 
 ---
 
@@ -658,9 +635,10 @@ const page = pdfDoc.addPage([widthMm * MM_TO_PT, heightMm * MM_TO_PT]);
 단위 변환 상수는 다음과 같다.
 
 ```typescript
-const PX_TO_PT = 72 / 96;      // 1 CSS px = 0.75 pt
-const MM_TO_PT = 72 / 25.4;    // 1 mm  = 2.834645... pt
+const MM_TO_PT = 72 / 25.4;    // 1 mm = 2.834645... pt
 ```
+
+printPostData의 모든 좌표가 mm 단위이므로 px 변환 상수(`PX_TO_PT = 72/96`)는 존재하지 않는다.
 
 폰트는 `fonts` 배열을 순회하며 key(`family|weight`)별로 한 번만 임베딩한다.
 
@@ -684,7 +662,7 @@ const embedFonts = async (pdfDoc: PDFDocument, fonts: FontEntry[]): Promise<Font
 
 `renderPdf()`는 `postData` 배열을 **두 번 순회**하여 처리한다. 이는 `postData`의 push 순서와 PDF 렌더링 순서(z-index)의 불일치를 해결하기 위함이다.
 
-`postData`는 layout-element에서 `table → TR → TD → box → paragraph/image` 순서로 push된다. PDF에서는 나중에 그린 것이 위에 렌더링되므로, 단일 루프로 처리하면 **table border 위에 TD 배경이 덮이는 문제**가 발생한다. 이를 해결하기 위해:
+`postData`는 layout-element 엔진에서 `table → td → 셀 내부 box → paragraph/image` 순서로 push된다(테이블 항목이 셀 항목보다 먼저 온다). PDF에서는 나중에 그린 것이 위에 렌더링되므로, 단일 루프로 처리하면 **table border 위에 TD 배경이 덮이는 문제**가 발생한다. 이를 해결하기 위해:
 
 1. **Pass 1 (배경)**: `td`와 `box`의 `backgroundColor`를 먼저 그린다. 테두리/내용 아래에 깔려야 하므로 가장 먼저 처리한다.
 2. **Pass 2 (테두리 + 대각선 + 내용)**: `table`의 `borderEdges`, `td`의 `diagonals`, `box`의 `border`, `paragraph`의 `chars`, `image`를 그린다.
@@ -720,9 +698,14 @@ for (const postItem of postData) {
   const type = postItem.data.type;
 
   if (type === 'table') {
-    const { borderEdges } = postItem as PrintPostData<TableData>;
+    const tablePost = postItem as PrintPostData<TableData>;
+    const { borderEdges, tableRowCount, tableColCount } = tablePost;
     if (borderEdges !== undefined && borderEdges.length > 0) {
-      drawTableBorderEdges(page, { edges: borderEdges });
+      drawTableBorderEdges(page, {
+        edges: borderEdges,
+        rowCount: tableRowCount ?? 0,
+        colCount: tableColCount ?? 0,
+      });
     }
   } else if (type === 'td') {
     const { diagonals } = postItem as PrintPostData<TableCellData>;
@@ -739,7 +722,7 @@ for (const postItem of postData) {
 }
 ```
 
-`tr` 타입은 `printPostData`에 추가되지 않으므로 (TR은 자식 TD들의 데이터만 모아서 반환) 처리 분기에 없다.
+`tr` 타입은 `printPostData` 배열에 항목으로 추가되지 않는다(TableEngine이 셀 항목을 직접 생성하므로), 처리 분기에 없다.
 
 ### 4.3 글자 그리기
 
@@ -754,47 +737,43 @@ const drawParagraphChars = (
   const { height: pdfHeightPt } = page.getSize();
   for (const c of chars) {
     const font = resolveFont(cache, c.fontFamily, c.fontWeight);
-    const fontSizePt = c.rect.height * PX_TO_PT;
+    const fontSizePt = c.fontSize * MM_TO_PT;
     const ascent = font.heightAtSize(fontSizePt, { descender: false });
     const color = cmyk(c.color.c / 255, c.color.m / 255, c.color.y / 255, c.color.k / 255);
 
-    const xPt = c.rect.x * PX_TO_PT;
-    const yTopPt = c.rect.y * PX_TO_PT;
+    const xPt = c.rect.x * MM_TO_PT;
+    const yTopPt = c.rect.y * MM_TO_PT;
     const yPt = pdfHeightPt - yTopPt - ascent;
 
-    try {
-      if (c.widthRatio !== 1) {
-        // ⚠️ 0.95 보정 계수 — 절대 임의로 제거/변경하지 말 것.
-        // opentype.js가 계산한 글리프 너비(width)와 pdf-lib이 실제 PDF에
-        // 렌더링한 글리프 너비 사이에는 약 5% 오차가 존재한다. 장평(widthRatio)을
-        // 그대로 적용하면 브라우저에서 측정한 span 너비와 PDF에 그려진 글자 너비가
-        // 어긋나 줄바꿈/정렬이 틀어진다. 이 오차를 보정하기 위해 widthRatio에
-        // 0.95를 곱해 PDF 렌더링 너비를 브라우저 측정값에 맞춘다.
-        // 상세한 배경과 검증 과정은 본 절 §4.3.1 참조.
-        page.pushOperators(
-          pushGraphicsState(),
-          translate(xPt, yPt),
-          scale(c.widthRatio * 0.95, 1),
-        );
-        page.drawText(c.char, {
-          x: 0,
-          y: 0,
-          size: fontSizePt,
-          font,
-          color,
-        });
-        page.pushOperators(popGraphicsState());
-      } else {
-        page.drawText(c.char, {
-          x: xPt,
-          y: yPt,
-          size: fontSizePt,
-          font,
-          color,
-        });
-      }
-    } catch (err) {
-      logger.warn('drawText failed for char, skipping', { char: c.char, error: err });
+    if (c.widthRatio !== 1) {
+      // ⚠️ 0.95 보정 계수 — 절대 임의로 제거/변경하지 말 것.
+      // opentype.js가 계산한 글리프 너비(width)와 pdf-lib이 실제 PDF에
+      // 렌더링한 글리프 너비 사이에는 약 5% 오차가 존재한다. 장평(widthRatio)을
+      // 그대로 적용하면 엔진이 계산한 글자 폭과 PDF에 그려진 글자 너비가
+      // 어긋나 줄바꿈/정렬이 틀어진다. 이 오차를 보정하기 위해 widthRatio에
+      // 0.95를 곱해 PDF 렌더링 너비를 엔진 계산값에 맞춘다.
+      // 상세한 배경과 검증 과정은 본 절 §4.3.1 참조.
+      page.pushOperators(
+        pushGraphicsState(),
+        translate(xPt, yPt),
+        scale(c.widthRatio * 0.95, 1),
+      );
+      page.drawText(c.char, {
+        x: 0,
+        y: 0,
+        size: fontSizePt,
+        font,
+        color,
+      });
+      page.pushOperators(popGraphicsState());
+    } else {
+      page.drawText(c.char, {
+        x: xPt,
+        y: yPt,
+        size: fontSizePt,
+        font,
+        color,
+      });
     }
   }
 };
@@ -802,13 +781,13 @@ const drawParagraphChars = (
 
 좌표 변환 설명.
 
-- `xPt = rect.x * PX_TO_PT` — 브라우저 좌상단 기준 x를 PDF pt로 변환. PDF도 좌측 기준이므로 그대로 사용한다.
-- `yTopPt = rect.y * PX_TO_PT` — 브라우저 좌상단 기준 y를 PDF pt로 변환.
+- `xPt = rect.x * MM_TO_PT` — 문서 기준 절대 mm x를 PDF pt로 변환. PDF도 좌측 기준이므로 그대로 사용한다.
+- `yTopPt = rect.y * MM_TO_PT` — 문서 기준 절대 mm y를 PDF pt로 변환.
 - `yPt = pdfHeightPt - yTopPt - ascent` — PDF는 좌하단이 원점이므로 Y축을 뒤집는다. 여기서 `ascent`는 글자의 기준선 위 높이로, `font.heightAtSize(fontSizePt, { descender: false })`로 계산한다. 이렇게 하면 글자의 밑줄(baseline)이 PDF의 y좌표가 된다.
 
-`fontSizePt = rect.height * PX_TO_PT`로 계산하는 이유는 `layout-element`가 span의 높이를 `fontSize`에 맞춰 렌더링하기 때문이다. 대부분의 경우 `rect.height`는 `fontSize`와 거의 같다.
+`fontSizePt = c.fontSize * MM_TO_PT`로 계산한다. `c.fontSize`는 엔진이 계산한 글자 크기(mm)다.
 
-`widthRatio`가 1이 아닐 때의 처리는 매우 중요하다. 한글 인쇄에서는 글자 가로 폭을 조절하는 장평이 자주 사용된다. CSS `scale: {ratio} 1`을 적용하면 브라우저에서 span의 실제 너비가 줄어든다. PDF에서는 `pushGraphicsState` → `translate` → `scale(widthRatio * 0.95, 1)` → `drawText(0, 0)` → `popGraphicsState` 순서로 동일한 효과를 낸다. 여기서 `scale(widthRatio * 0.95, 1)`은 x축만 압축하고 y축은 그대로 유지한다.
+`widthRatio`가 1이 아닐 때의 처리는 매우 중요하다. 한글 인쇄에서는 글자 가로 폭을 조절하는 장평이 자주 사용된다. 엔진은 장평을 반영해 글자별 x 오프셋(`charOffsets`)을 계산한다. PDF에서는 `pushGraphicsState` → `translate` → `scale(widthRatio * 0.95, 1)` → `drawText(0, 0)` → `popGraphicsState` 순서로 동일한 효과를 낸다. 여기서 `scale(widthRatio * 0.95, 1)`은 x축만 압축하고 y축은 그대로 유지한다.
 
 #### 4.3.1 `widthRatio * 0.95` 보정 계수 (절대 제거 금지)
 
@@ -816,17 +795,17 @@ const drawParagraphChars = (
 
 **왜 이 보정이 필요한가:**
 
-1. `layout-element`는 브라우저 안에서 각 span에 CSS `scale: {widthRatio} 1`을 적용하고, `getBoundingClientRect()`로 측정한 span의 최종 너비를 `PrintPostDataChar.rect.width`에 담아 PDF 렌더링 단계로 전달한다. 이 측정값이 "정답"이다. 줄바꿈 위치와 문단 정렬이 모두 이 측정값을 기준으로 결정된다.
+1. `layout-element` 엔진은 문단을 컬럼/라인/part 구조로 계산하고, 장평(`widthRatio`)을 반영한 글자별 x 오프셋(`charOffsets`)과 글자 폭(`getCharWidths()`의 `swidth`)을 산출한다. 이 계산값이 "정답"이다. 줄바꿈 위치와 문단 정렬이 모두 이 계산값을 기준으로 결정된다.
 
-2. PDF 렌더링 단계에서는 `pdf-lib`이 `drawText()`로 글리프를 그린다. `pdf-lib`은 폰트 파일의 글리프 메트릭을 opentype.js 파서로 읽어 글리프 너비를 계산하는데, 이 계산값이 Chromium의 `getBoundingClientRect()` 결과와 **약 5% 차이**가 난다. 이 차이는 opentype.js의 hinting/rounding 처리와 Chromium의 렌더링 파이프라인 차이에서 기인한다.
+2. PDF 렌더링 단계에서는 `pdf-lib`이 `drawText()`로 글리프를 그린다. `pdf-lib`은 폰트 파일의 글리프 메트릭을 opentype.js 파서로 읽어 글리프 너비를 계산하는데, 이 계산값이 엔진의 폰트 메트릭 계산 결과와 **약 5% 차이**가 난다. 이 차이는 opentype.js의 hinting/rounding 처리와 엔진의 메트릭 계산 파이프라인 차이에서 기인한다.
 
-3. 장평이 관여하지 않을 때(`widthRatio === 1`)는 이 5% 오차가 눈에 띄지 않는다. 하지만 `widthRatio !== 1`인 경우, PDF의 `scale()` 연산자는 글리프의 *원본* 너비에 ratio를 곱한다. 원본 너비 자체가 브라우저 측정값보다 5% 크므로, ratio를 그대로 곱하면 PDF에 그려진 글자 너비가 브라우저에서 측정한 span 너비보다 약 5% 커진다. 이 어긋남이 문단 전체에 누적되면 줄바꿈 위치가 틀어지고, 자간이 벌어지거나, 텍스트 박스를 넘어서는 오버플로우가 발생한다.
+3. 장평이 관여하지 않을 때(`widthRatio === 1`)는 이 5% 오차가 눈에 띄지 않는다. 하지만 `widthRatio !== 1`인 경우, PDF의 `scale()` 연산자는 글리프의 *원본* 너비에 ratio를 곱한다. 원본 너비 자체가 엔진 계산값보다 5% 크므로, ratio를 그대로 곱하면 PDF에 그려진 글자 너비가 엔진이 계산한 글자 폭보다 약 5% 커진다. 이 어긋남이 문단 전체에 누적되면 줄바꿈 위치가 틀어지고, 자간이 벌어지거나, 텍스트 박스를 넘어서는 오버플로우가 발생한다.
 
-4. `0.95`를 곱하면 `scale(widthRatio * 0.95, 1)`이 되어, PDF의 글리프 원본 너비 × widthRatio × 0.95 ≒ 브라우저 측정 span 너비 × widthRatio 가 성립한다. 즉 브라우저 측정값을 기준으로 PDF 렌더링 너비를 맞추는 것이다.
+4. `0.95`를 곱하면 `scale(widthRatio * 0.95, 1)`이 되어, PDF의 글리프 원본 너비 × widthRatio × 0.95 ≒ 엔진 계산 글자 폭 × widthRatio 가 성립한다. 즉 엔진 계산값을 기준으로 PDF 렌더링 너비를 맞추는 것이다.
 
 **검증 방법:**
 
-- 장평이 적용된 문단을 브라우저와 PDF 양쪽에서 렌더링한 뒤, 동일한 텍스트 라인의 시작 x좌표와 끝 x좌표를 비교한다.
+- 장평이 적용된 문단을 엔진 계산과 PDF 양쪽에서 렌더링한 뒤, 동일한 텍스트 라인의 시작 x좌표와 끝 x좌표를 비교한다.
 - `0.95`를 제거하면 오버플로우가 발생하고, 너무 작게 잡으면(예: 0.90) 글자가 오버랩된다.
 - 현재 `0.95`는 실험적으로 가장 오차가 적은 값으로 확인되었다. 폰트 교체나 opentype.js/pdf-lib 버전 변경 시 이 값 재검증이 필요하다.
 
@@ -878,17 +857,19 @@ export const overlayImageOnPdf = async (config: OverlayConfig): Promise<void> =>
 
   try {
     const page = config.mainPdfDoc.getPages()[0];
-    if (page === undefined) throw new Error('PDF document has no pages');
+    if (page === undefined) {
+      throw new Error('PDF document has no pages');
+    }
     const { height: pdfHeightPt } = page.getSize();
 
-    const rectXPt = config.rect.x * PX_TO_PT;
-    const rectYPt = config.rect.y * PX_TO_PT;
-    const rectWPt = config.rect.width * PX_TO_PT;
-    const rectHPt = config.rect.height * PX_TO_PT;
+    const rectXPt = config.rect.x * MM_TO_PT;
+    const rectYPt = config.rect.y * MM_TO_PT;
+    const rectWPt = config.rect.width * MM_TO_PT;
+    const rectHPt = config.rect.height * MM_TO_PT;
     const overlayYpt = pdfHeightPt - rectYPt - rectHPt;
 
-    const pageWidthMm = config.rect.width * 25.4 / 96;
-    const pageHeightMm = config.rect.height * 25.4 / 96;
+    const pageWidthMm = config.rect.width;
+    const pageHeightMm = config.rect.height;
 
     snippetPath = await imageToPdfSnippet(config.imagePath, {
       pageWidthMm,
@@ -921,9 +902,9 @@ export const overlayImageOnPdf = async (config: OverlayConfig): Promise<void> =>
 
 좌표 변환 요약.
 
-- `rectXPt`, `rectYPt`, `rectWPt`, `rectHPt`는 HTML px rect를 PDF pt로 변환한다.
+- `rectXPt`, `rectYPt`, `rectWPt`, `rectHPt`는 mm rect를 PDF pt로 변환한다 (`MM_TO_PT`).
 - `overlayYpt = pdfHeightPt - rectYPt - rectHPt` — PDF 좌하단 기준 y를 구한다.
-- snippet 페이지 크기는 px를 mm로 변환한 값이다. `pageWidthMm = rect.width * 25.4 / 96`.
+- snippet 페이지 크기는 rect의 mm 값을 그대로 사용한다. `pageWidthMm = rect.width`.
 - snippet 내부에서 이미지는 `imageX`, `imageY`, `imageWidth`, `imageHeight`(mm)만큼 잘라서 그린다.
 - 완성된 snippet PDF 페이지를 메인 PDF에 `drawPage()`로 덮어쓴다.
 
@@ -965,10 +946,10 @@ Pass 2에서 처리되는 테두리는 세 가지 타입이 있다: box 테두�
 const drawBorder = (page: PDFPage, config: DrawBorderConfig): void => {
   const { height: pdfHeightPt } = page.getSize();
 
-  const baseW = config.rect.width * PX_TO_PT;
-  const baseH = config.rect.height * PX_TO_PT;
-  const baseX = config.rect.x * PX_TO_PT;
-  const baseY = pdfHeightPt - (config.rect.y * PX_TO_PT) - baseH;
+  const baseW = config.rect.width * MM_TO_PT;
+  const baseH = config.rect.height * MM_TO_PT;
+  const baseX = config.rect.x * MM_TO_PT;
+  const baseY = pdfHeightPt - (config.rect.y * MM_TO_PT) - baseH;
 
   const tTop = config.width.top * MM_TO_PT;
   const tBottom = config.width.bottom * MM_TO_PT;
@@ -988,38 +969,73 @@ const drawBorder = (page: PDFPage, config: DrawBorderConfig): void => {
     return [];
   };
 
-  const drawLine = (start, end, thick) => {
+  const drawLine = (start: { x: number; y: number }, end: { x: number; y: number }, thick: number): void => {
     if (thick <= 0) return;
-    page.drawLine({ start, end, thickness: thick, color: borderColor, lineCap: LineCapStyle.Butt, dashArray: getDash(thick) });
+    const dash = getDash(thick);
+    const drawOptions: Parameters<typeof page.drawLine>[0] = {
+      start,
+      end,
+      thickness: thick,
+      color: borderColor,
+      lineCap: LineCapStyle.Butt,
+    };
+    if (dash.length > 0) {
+      drawOptions.dashArray = dash;
+    }
+    page.drawLine(drawOptions);
   };
 
-  drawLine({ x: baseX, y: baseY + baseH - (tTop / 2) }, { x: baseX + baseW, y: baseY + baseH - (tTop / 2) }, tTop);
-  drawLine({ x: baseX, y: baseY + (tBottom / 2) }, { x: baseX + baseW, y: baseY + (tBottom / 2) }, tBottom);
-  drawLine({ x: baseX + (tLeft / 2), y: baseY + tBottom }, { x: baseX + (tLeft / 2), y: baseY + baseH - tTop }, tLeft);
-  drawLine({ x: baseX + baseW - (tRight / 2), y: baseY + tBottom }, { x: baseX + baseW - (tRight / 2), y: baseY + baseH - tTop }, tRight);
+  drawLine(
+    { x: baseX, y: baseY + baseH - (tTop / 2) },
+    { x: baseX + baseW, y: baseY + baseH - (tTop / 2) },
+    tTop,
+  );
+
+  drawLine(
+    { x: baseX, y: baseY + (tBottom / 2) },
+    { x: baseX + baseW, y: baseY + (tBottom / 2) },
+    tBottom,
+  );
+
+  drawLine(
+    { x: baseX + (tLeft / 2), y: baseY + tBottom },
+    { x: baseX + (tLeft / 2), y: baseY + baseH - tTop },
+    tLeft,
+  );
+
+  drawLine(
+    { x: baseX + baseW - (tRight / 2), y: baseY + tBottom },
+    { x: baseX + baseW - (tRight / 2), y: baseY + baseH - tTop },
+    tRight,
+  );
 };
 ```
 
 핵심 포인트.
 
-- `rect`는 px 단위이고, 두께는 mm 단위이므로 각각 다른 변환 상수를 사용한다.
+- `rect`와 두께 모두 mm 단위이며 동일한 `MM_TO_PT` 상수를 사용한다.
 - `LineCapStyle.Butt`를 사용해 선분 끝을 잘라내고, 모서리에서 삐져나오지 않도록 한다.
 - `dashed`와 `dotted`는 `dashArray`를 설정한다.
 
 #### 4.5.2 Table border edges (drawTableBorderEdges)
 
-`data.type === 'table'`이고 `borderEdges`가 정의된 경우 `drawTableBorderEdges()`를 호출한다. `borderEdges`는 `border-resolver`가 border-collapse 규칙으로 해석한 엣지 집합으로, 인접 셀의 보더 선언에서 중복을 제거한 단일 선분들이다.
+`data.type === 'table'`이고 `borderEdges`가 정의된 경우 `drawTableBorderEdges()`를 호출한다. `borderEdges`는 `TableBorderStore.toSegments()`가 border-collapse 규칙으로 해석한 엣지 집합으로, 인접 셀의 보더 선언에서 중복을 제거한 단일 선분들이다.
 
 ```typescript
 if (type === 'table') {
-  const { borderEdges } = postItem as PrintPostData<TableData>;
+  const tablePost = postItem as PrintPostData<TableData>;
+  const { borderEdges, tableRowCount, tableColCount } = tablePost;
   if (borderEdges !== undefined && borderEdges.length > 0) {
-    drawTableBorderEdges(page, { edges: borderEdges });
+    drawTableBorderEdges(page, {
+      edges: borderEdges,
+      rowCount: tableRowCount ?? 0,
+      colCount: tableColCount ?? 0,
+    });
   }
 }
 ```
 
-`drawTableBorderEdges()`는 `packages/imaging/src/pdf/draw-table-border.ts`에 있으며, 각 엣지를 절대 픽셀 좌표에서 pt로 변환하여 선분으로 그린다.
+`drawTableBorderEdges()`는 `packages/imaging/src/pdf/draw-table-border.ts`에 있으며, 각 엣지를 절대 mm 좌표에서 pt로 변환하여 선분으로 그린다. `lineIndex`와 `rowCount`/`colCount`로 외곽/내부 보더 정렬(EDITING_TABLE.md 9.4 규칙)을 계산한다.
 
 ```typescript
 export const drawTableBorderEdges = (
@@ -1027,8 +1043,9 @@ export const drawTableBorderEdges = (
   config: DrawTableBorderEdgesConfig,
 ): void => {
   const { height: pdfHeightPt } = page.getSize();
+  const { edges, rowCount, colCount } = config;
 
-  for (const edge of config.edges) {
+  for (const edge of edges) {
     if (edge.width <= 0) continue;
 
     const color = cmyk(
@@ -1036,19 +1053,42 @@ export const drawTableBorderEdges = (
       edge.color.y / 255, edge.color.k / 255,
     );
 
-    const startXPt = edge.x * PX_TO_PT;
-    const startYPt = pdfHeightPt - (edge.y * PX_TO_PT);
-    const lengthPt = edge.length * PX_TO_PT;
-    const thicknessPt = edge.width * PX_TO_PT;
+    const isOuterTopOrLeft = edge.lineIndex === 0;
+    const isOuterBottom = edge.direction === 'horizontal' && edge.lineIndex === rowCount;
+    const isOuterRight = edge.direction === 'vertical' && edge.lineIndex === colCount;
+    const isOuterBottomOrRight = isOuterBottom || isOuterRight;
 
-    const start = { x: startXPt, y: startYPt };
+    // pdf-lib drawLine 은 선의 중심축을 start/end 좌표로 사용한다 (두께가 ±width/2 로 양분).
+    // 9.4 규칙에 따라 보더 중심을 화면 좌표계에서 계산한 뒤 PDF 좌표로 변환한다.
+    //   - 내부: 보더 중심 = 셀 경계 (offset 0)
+    //   - 외곽 상단/좌측: 보더가 테이블 안쪽으로만 → 중심 = 경계 + width/2
+    //   - 외곽 하단/우측: 보더가 테이블 안쪽으로만 → 중심 = 경계 - width/2
+    const centerShiftMm = isOuterTopOrLeft
+      ? edge.width / 2
+      : isOuterBottomOrRight
+        ? -edge.width / 2
+        : 0;
+
+    const thicknessPt = edge.width * MM_TO_PT;
+    const lengthPt = edge.length * MM_TO_PT;
+
+    const getDash = (): number[] => {
+      if (edge.style === 'dashed') return [thicknessPt * 3, thicknessPt * 1.5];
+      if (edge.style === 'dotted') return [thicknessPt, thicknessPt];
+      return [];
+    };
+
+    const start = edge.direction === 'horizontal'
+      ? { x: edge.x * MM_TO_PT, y: pdfHeightPt - (edge.y + centerShiftMm) * MM_TO_PT }
+      : { x: (edge.x + centerShiftMm) * MM_TO_PT, y: pdfHeightPt - (edge.y * MM_TO_PT) };
     const end = edge.direction === 'horizontal'
-      ? { x: startXPt + lengthPt, y: startYPt }
-      : { x: startXPt, y: startYPt - lengthPt };
+      ? { x: (edge.x + edge.length) * MM_TO_PT, y: pdfHeightPt - (edge.y + centerShiftMm) * MM_TO_PT }
+      : { x: (edge.x + centerShiftMm) * MM_TO_PT, y: pdfHeightPt - (edge.y + edge.length) * MM_TO_PT };
 
-    const dash = getDash(edge.style, thicknessPt);
+    const dash = getDash();
     page.drawLine({
-      start, end,
+      start,
+      end,
       thickness: thicknessPt,
       color,
       lineCap: LineCapStyle.Butt,
@@ -1061,8 +1101,8 @@ export const drawTableBorderEdges = (
 box의 `drawBorder`와의 차이점:
 
 - `drawBorder`는 box rect 기준으로 상/하/좌/우 4개 선분을 계산하지만, `drawTableBorderEdges`는 이미 계산된 절대 좌표 엣지들을 그대로 그린다.
-- `drawBorder`는 두께가 mm 단위이지만, `drawTableBorderEdges`는 두께가 px 단위(`PrintPostBorderEdge.width`)로 이미 변환되어 있다.
-- 좌표 변환은 동일하게 `PX_TO_PT`를 사용하며, PDF 좌하단 원점 변환도 동일하다.
+- `drawTableBorderEdges`는 `lineIndex`/`rowCount`/`colCount`로 외곽/내부 판정을 수행하고, 외곽 보더가 테이블 안쪽으로만 그려지도록 `centerShiftMm`으로 선 중심을 보정한다.
+- 좌표·두께 모두 mm 단위로 `MM_TO_PT`를 사용하며, PDF 좌하단 원점 변환도 동일하다.
 
 #### 4.5.3 Cell 대각선 (drawDiagonals)
 
@@ -1077,7 +1117,7 @@ box의 `drawBorder`와의 차이점:
 }
 ```
 
-`drawDiagonals()`는 `packages/imaging/src/pdf/draw-diagonal.ts`에 있으며, 각 대각선을 절대 픽셀 좌표에서 pt로 변환하여 그린다.
+`drawDiagonals()`는 `packages/imaging/src/pdf/draw-diagonal.ts`에 있으며, 각 대각선을 절대 mm 좌표에서 pt로 변환하여 그린다.
 
 ```typescript
 export const drawDiagonals = (
@@ -1094,11 +1134,11 @@ export const drawDiagonals = (
       diag.color.y / 255, diag.color.k / 255,
     );
 
-    const thicknessPt = diag.width * PX_TO_PT;
+    const thicknessPt = diag.width * MM_TO_PT;
 
     page.drawLine({
-      start: { x: diag.x1 * PX_TO_PT, y: pdfHeightPt - (diag.y1 * PX_TO_PT) },
-      end: { x: diag.x2 * PX_TO_PT, y: pdfHeightPt - (diag.y2 * PX_TO_PT) },
+      start: { x: diag.x1 * MM_TO_PT, y: pdfHeightPt - (diag.y1 * MM_TO_PT) },
+      end: { x: diag.x2 * MM_TO_PT, y: pdfHeightPt - (diag.y2 * MM_TO_PT) },
       thickness: thicknessPt,
       color,
       lineCap: LineCapStyle.Butt,
@@ -1117,10 +1157,10 @@ export const drawDiagonals = (
 const drawBackground = (page: PDFPage, config: DrawBackgroundConfig): void => {
   const { height: pdfHeightPt } = page.getSize();
 
-  const w = config.rect.width * PX_TO_PT;
-  const h = config.rect.height * PX_TO_PT;
-  const x = config.rect.x * PX_TO_PT;
-  const y = pdfHeightPt - (config.rect.y * PX_TO_PT) - h;
+  const w = config.rect.width * MM_TO_PT;
+  const h = config.rect.height * MM_TO_PT;
+  const x = config.rect.x * MM_TO_PT;
+  const y = pdfHeightPt - (config.rect.y * MM_TO_PT) - h;
 
   const color = cmyk(
     config.color.c / 255, config.color.m / 255,
@@ -1157,9 +1197,9 @@ return { finalPdfPath: outputPath };
 
 paper-gen의 이미지 처리는 **2단계 전략**으로 동작한다. 이 구조가 필요한 이유를 이해하는 것이 전체 파이프라인의 핵심이다.
 
-#### 배경: 브라우저 렌더링과 인쇄 출력의 단위 불일치
+#### 배경: 엔진 렌더링과 인쇄 출력의 품질 불일치
 
-`layout-element`가 브라우저에서 이미지를 렌더링할 때, 원본 EPS/TIFF 파일을 직접 사용하지 않는다. 대신 `inlineImages()`가 각 이미지의 **작업용 변환본(work variant)** PNG 파일을 base64 data URI로 로드한다. 이 PNG는 미리보기용으로 낮은 해상도로 생성되어 있으며, 브라우저에서 빠르게 표시할 수 있다.
+`layout-element` 엔진이 이미지를 계산할 때, 원본 EPS/TIFF 파일을 직접 사용하지 않는다. 대신 `inlineImages()`가 각 이미지의 **작업용 변환본(work variant)** PNG 파일을 base64 data URI로 로드한다. 이 PNG은 미리보기용으로 낮은 해상도로 생성되어 있으며, 엔진의 objectFit 계산과 rgbaData 주입에 사용된다.
 
 그러나 인쇄용 PDF에는 원본 고해상도 파일(EPS/TIFF/PDF, 수십 MB)을 그대로 사용해야 한다. PNG를 PDF에 넣으면 해상도 손실이 발생하고, 특히 EPS의 벡터 데이터를 래스터 PNG로 변환하면 인쇄 품질이 크게 떨어진다.
 
@@ -1181,7 +1221,7 @@ Snippet PDF (박스 크기 페이지, 클리핑 적용됨)
 
 1. **클리핑 경로 보존**: EPS 파일에 포함된 Photoshop 클리핑 패스(8BIM)는 이미지의 투명 영역을 정의한다. pdf-lib의 `drawPage`는 단순히 이미지를 그릴 수만 있고, 복잡한 벡터 클리핑 패스를 직접 적용할 수 없다. snippet PDF 내에서 PostScript/PDF clip 연산자로 클리핑 경로를 먼저 적용한 뒤, 완성된 snippet을 메인 PDF에 합성한다.
 
-2. **objectFit 크롭 재현**: `ImageData`의 `x/y/width/height`(mm)는 `objectFit: 'cover'` 등에 의해 계산된 표시 영역이다. 원본 이미지 전체를 snippet 페이지(박스 크기)에 그릴 때 `drawPage`의 `width/height`로 크롭 비율을 강제하고, `x/y`로 위치를 조정한다. snippet 페이지 경계에서 자동으로 clip되므로 별도의 크롭 로직이 불필요하다.
+2. **objectFit 크롭 재현**: `ImageData`의 `x/y/width/height`(mm)는 엔진의 objectFit 계산에 의해 산출된 표시 영역이다. 원본 이미지 전체를 snippet 페이지(박스 크기)에 그릴 때 `drawPage`의 `width/height`로 크롭 비율을 강제하고, `x/y`로 위치를 조정한다. snippet 페이지 경계에서 자동으로 clip되므로 별도의 크롭 로직이 불필요하다.
 
 3. **다양한 포맷 통합**: EPS, TIFF, JPG, PNG, AI, PDF 등 다양한 원본 포맷을 모두 "단일 페이지 PDF"로 정규화한 뒤 처리하므로, 후속 합성 로직이 포맷별로 분기할 필요가 없다.
 
@@ -1193,12 +1233,12 @@ Snippet PDF (박스 크기 페이지, 클리핑 적용됨)
 1. inlineImages() — DocumentData 순회
    ├── IMAGE/{uid} 또는 AD/{uid} URL 발견
    ├── storage에서 {uid}.work.{version}.png (work variant) 읽기
-   ├── image.url = data:image/png;base64,... (브라우저용)
+   ├── image.url = data:image/png;base64,... (엔진 렌더링용)
    ├── image.id = "IMAGE/{uid}" (후속 식별자)
    └── realImages.set("IMAGE/{uid}", { uid, type, storagePath })
-       storagePath = image/{companyUid}/{yyyy}/{MM}/{dd}/{uid}.{version}.{extension}
+       storagePath = image|ad/{companyUid}/{yyyy}/{MM}/{dd}/{uid}.{version}.{extension}
 
-2. extractPostData() — Playwright에서 printPostData 추출
+2. extractPostData() — DocumentEngine에서 printPostData 추출 (mm 단위)
    └── PrintPostData<ImageData>.data.id = "IMAGE/{uid}"
 
 3. renderPdf() — pdf-lib로 PDF 생성
@@ -1208,8 +1248,10 @@ Snippet PDF (박스 크기 페이지, 클리핑 적용됨)
    └── overlayImageOnPdf({ imagePath: 절대경로, rect, image })
 
 4. overlayImageOnPdf() — snippet 합성
-   ├── pageWidthMm = rect.width * 25.4 / 96  (px → mm)
-   ├── pageHeightMm = rect.height * 25.4 / 96
+   ├── rectXPt/rectWPt 등 = rect mm → pt (MM_TO_PT)
+   ├── overlayYpt = pdfHeightPt - rectYPt - rectHPt
+   ├── pageWidthMm = rect.width (mm 그대로)
+   ├── pageHeightMm = rect.height (mm 그대로)
    ├── imageToPdfSnippet(imagePath, { pageWidthMm, pageHeightMm, imageX, imageY, imageWidth, imageHeight })
    │   ├── getImageMeta(imagePath) → { pixelWidth, pixelHeight, dpi }
    │   ├── convertImageToPdf(imagePath, tempSrcPdf, dpi)
@@ -1245,12 +1287,12 @@ Snippet PDF (박스 크기 페이지, 클리핑 적용됨)
 
 | 단계                | 단위     | 원점     | 비고                                            |
 | ------------------- | -------- | -------- | ----------------------------------------------- |
-| `PrintPostDataRect` | px       | 좌상단   | Playwright `getBoundingClientRect()` (deviceScaleFactor: 4) |
-| `overlayImageOnPdf` rect → pt | pt | — | `px * 72/96` (PX_TO_PT) |
-| `overlayImageOnPdf` rect → mm | mm | — | `px * 25.4/96` (snippet 페이지 크기) |
-| `ImageData.x/y/w/h` | mm       | 좌상단   | 편집 UI에서 `px / dpi * 25.4`로 계산하여 주입    |
+| `PrintPostDataRect` | mm       | 좌상단   | DocumentEngine이 계산한 문서 기준 절대 좌표     |
+| `overlayImageOnPdf` rect → pt | pt | — | `mm * 72/25.4` (MM_TO_PT) |
+| `overlayImageOnPdf` snippet 페이지 | mm | — | rect mm 값 그대로 |
+| `ImageData.x/y/w/h` | mm       | 좌상단   | 엔진이 objectFit 계산으로 산출 (박스 내부 상대 좌표) |
 | snippet 내부 이미지 배치 | pt | 좌하단 | mm → pt 변환: `mm * 72/25.4` (MM_TO_PT) |
-| snippet → 메인 PDF 합성 | pt | 좌하단 | rect px → pt: `px * 72/96` (PX_TO_PT) |
+| snippet → 메인 PDF 합성 | pt | 좌하단 | rect mm → pt: `mm * 72/25.4` (MM_TO_PT) |
 | 클리핑 경로 (SVG)   | px (원본 이미지 픽셀) | 좌상단 | displayScale로 pt 변환 후 snippet 내 배치 |
 
 ### 5.1 개요
@@ -1546,7 +1588,6 @@ export const storage = new LocalStorageProvider(
 
 - **Node.js + pnpm** — CLI 실행 환경
 - **PostgreSQL** — `PrintControl`, `OutputInfo`, `Image`, `Ad`, `FontInfo`, `ColorInfo` 등 저장
-- **Playwright Chromium** — `extractPostData()`
 - **Ghostscript (`gs`)** — EPS/PDF → PDF 변환, 추후 TIFF 판별
 - **ImageMagick (`magick`)** — 래스터 이미지 → PDF 변환, 메타데이터 조회, 채널 분리
 - **Inkscape** — 벡터 클리핑 경로 추출 폴백
@@ -1600,17 +1641,7 @@ export const updateStatusWithError = async (uid: string, version: number): Promi
 
 ### 8.5 글자 그리기 실패
 
-`drawParagraphChars()`는 `try/catch`로 각 글자를 감싸고, 실패 시 해당 글자만 건너뛴다.
-
-```typescript
-try {
-  // drawText
-} catch (err) {
-  logger.warn('drawText failed for char, skipping', { char: c.char, error: err });
-}
-```
-
-이는 폰트에 특정 글리프가 없는 경우 전체 PDF 생성이 멈추는 것을 방지한다.
+`drawParagraphChars()`에는 글자 단위 예외 처리가 없다. `resolveFont()`가 매칭 폰트를 찾지 못하면 `No fonts embedded in PDF document` 오류가 던져지고, 이는 상위 `generatePressPdf()`까지 전파되어 해당 작업 전체가 ERROR 상태로 처리된다. 따라서 지면 JSON이 참조하는 폰트명이 DB에 등록된 폰트와 일치하는지가 사전에 보장되어야 한다.
 
 ### 8.6 클리핑 경로 추출 실패
 
@@ -1626,49 +1657,45 @@ try {
 
 ### 9.1 좌표계 정리
 
-press PDF 파이프라인은 세 개의 좌표계를 오가며 작동한다.
+press PDF 파이프라인은 두 개의 좌표계를 오가며 작동한다.
 
 | 좌표계 | 단위 | 원점 | 사용처 |
 | --- | --- | --- | --- |
-| CSS/브라우저 | px | 좌상단 | `printPostData.rect`, `printPostDataChar.rect` |
-| 레이아웃/이미지 | mm | 좌상단 | `ImageData.x/y/width/height`, 박스 크기 |
+| 레이아웃/엔진 | mm | 좌상단 | `printPostData.rect`, `printPostDataChar.rect`, `ImageData.x/y/width/height` |
 | PDF | pt | 좌하단 | `pdf-lib` drawText/drawPage/drawLine |
 
 변환 공식.
 
-- `pt = px * 72 / 96`
-- `pt = mm * 72 / 25.4`
-- `px = mm * 96 / 25.4`
-- PDF Y 변환: `yPt = pageHeightPt - (yPx * PX_TO_PT) - heightPt`
+- `pt = mm * 72 / 25.4` (MM_TO_PT)
+- PDF Y 변환: `yPt = pageHeightPt - (yMm * MM_TO_PT) - heightPt`
 
-### 9.2 인쇄 모드와 스크린 모드의 차이
+### 9.2 엔진 모드와 리소스 주입
 
-`layout-element`는 `window.matchMedia("print")`로 인쇄 모드를 감지한다. 인쇄 모드에서 다음이 달라진다.
+`layout-element`는 Node.js 호환 엔진 구현체(`FontLoaderEngineImpl`, `ColorRegistryEngineImpl`)를 제공하며, pdf-gen은 이를 사용한다.
 
-- `ColorRegistry`와 `FontLoader`가 데이터를 `fetch()`하지 않고 `init()` 주입을 기다린다.
-- 이미지와 가이드 컬럼은 `@media print` 규칙으로 숨겨진다.
-- `printPostData` getter가 활성화되어 실제 좌표를 수집한다.
-- 편집 기능(`editableLayout`, `editableText`)이 완전히 차단된다.
-- `connectedCallback`에서 자동으로 `layout()`/`render()`를 호출하지 않는다. 외부에서 `data` 주입 후 `layout()`/`render()`를 직접 호출해야 한다.
+- 엔진 구현체는 `fetch()`로 리소스를 가져오지 않는다. `init()`에 데이터(폰트 base64, CMYKColorSet)를 직접 주입해야 한다.
+- 이미지는 base64 data URI로 치환되어 들어오며, Node.js에서 RGBA 디코딩을 위해 `prepareImageDecoder()`(pngjs 로드)를 `layout()` 전에 호출해야 한다.
+- 편집 기능(`editableLayout`, `editableText`)은 엔진 계층에 존재하지 않으므로 관련 처리가 없다.
+- `DocumentEngine`은 `create()` → `childrenData` 주입 → `layout()` 순서로 구동하며, 이후 `printPostData` getter로 결과를 읽는다. 데이터가 변경되었으면 getter가 `createDirtyError`를 던진다.
 
 ### 9.3 폰트 매핑 한계
 
-현재 `LayoutImageElement`가 아닌 `LayoutParagraphElement`의 `printPostData` getter에서 `FontLoader.getFontFamily()`를 호출할 때, 이 함수는 `'Myoungjo'`를 하드코딩하여 반환한다. 따라서 실제로 PDF에 임베딩된 폰트 family 이름과 다를 수 있다. `render-pdf.ts`의 `resolveFont()`는 `family|weight` 정확 매칭 → family 접두사 매칭 → 첫 번째 폰트 순으로 폴백하기 때문에, 하드코딩된 이름이 실제 폰트명과 다르면 첫 번째 폰트로 돌아갈 수 있다. 이 부분은 `layout-element`의 폰트 매핑이 완료되면 자연스럽게 해결된다.
+`ParagraphEngine`의 `printPostData` 생성(`buildParagraphPrintPostData()`)에서 `FontLoader.getFontFamily()`를 호출할 때, 이 함수는 요청한 이름의 등록된 폰트 family를 반환하되, 찾지 못하면 첫 번째 폰트로 폴백한다. 따라서 문단에서 참조한 폰트명이 DB에 등록된 폰트명과 다르면 의도치 않은 폰트가 선택될 수 있다. `render-pdf.ts`의 `resolveFont()` 역시 `family|weight` 정확 매칭 → family 접두사 매칭 → 첫 번째 폰트 순으로 폴백하기 때문에, 폰트명 불일치는 최종적으로 첫 번째 임베딩 폰트로 수렴한다. 폰트명 일관성은 DB의 `FontInfo.name`과 지면 JSON의 `textStyle.fontFamily`가 같은 값을 쓰도록 유지하는 것으로 보장한다.
 
 ### 9.4 이미지 ID 의존
 
-`inlineImages()`에서 `image.id = originalUrl`로 설정하는 이유는, `printPostData`에는 이미지의 원본 `IMAGE/{uid}` 또는 `AD/{uid}` URL이 더 이상 없고 `data:image/png;base64,...`로 치환되었기 때문이다. PDF 생성 단계에서는 `data.id`를 키로 `realImages` 맵을 조회해 원본 파일 경로를 얻는다. 만약 `data.id`가 누띻되면 이미지를 합성할 수 없다.
+`printPostData`의 이미지 `url`은 `data:image/png;base64,...`로 치환되어 원본 `IMAGE/{uid}` 또는 `AD/{uid}` 식별자가 유지되지 않는다. 이를 위해 `inlineImages()`에서 `image.id = originalUrl`로 설정한다. PDF 생성 단계에서는 `data.id`를 키로 `realImages` 맵을 조회해 원본 파일 경로를 얻는다. 만약 `data.id`가 누락되면 이미지를 합성할 수 없다.
 
 ---
 
 ## 10. 참고 자료
 
-이 문서는 다음 소스 파일과 과거 기술 자료를 참고해 작성했다.
+이 문서는 다음 소스 파일을 참고해 작성했다.
 
 ### 핵심 소스
 
 - `apps/pdf-gen/src/press/press.ts` — 메인 파이프라인
-- `apps/pdf-gen/src/press/extract-post-data.ts` — Playwright printPostData 추출
+- `apps/pdf-gen/src/press/extract-post-data.ts` — DocumentEngine printPostData 추출 (Node.js)
 - `apps/pdf-gen/src/press/render-pdf.ts` — pdf-lib PDF 생성 (2-pass 처리)
 - `apps/pdf-gen/src/lib/inline-images.ts` — 이미지 인라인 + 실제 경로 수집
 - `apps/pdf-gen/src/lib/image-to-pdf-snippet.ts` — 이미지 → PDF snippet
@@ -1676,8 +1703,9 @@ press PDF 파이프라인은 세 개의 좌표계를 오가며 작동한다.
 - `apps/pdf-gen/src/lib/output-target.ts` — 출력 대상/파일명/상태 갱신
 - `apps/pdf-gen/src/lib/print-control.ts` — PrintControl DB 조회
 - `packages/layout-element/src/types/print/post-data.type.ts` — 타입 정의 (PrintPostData, PrintPostBorderEdge, PrintPostDiagonal)
-- `packages/layout-element/src/components/layout/{paragraph,box,document,image,table,tr,td}.element.ts` — `printPostData` getter
-- `packages/layout-element/src/core/border-resolver.ts` — table border-collapse 엣지 해석
+- `packages/layout-element/src/engine/{document,box,paragraph,image,table}-engine.ts` — `printPostData` getter / `buildPrintPostData()`
+- `packages/layout-element/src/engine/border-store.ts` — 테이블 보더 엣지 해석 (`TableBorderStore.toSegments()`)
+- `packages/layout-element/src/engine/{font-loader-engine,color-registry-engine,image-decoder}.ts` — Node.js 리소스 엔진
 - `packages/imaging/src/image/image-to-pdf.ts` — Ghostscript/ImageMagick 변환
 - `packages/imaging/src/pdf/draw-border.ts` — box 테두리 그리기
 - `packages/imaging/src/pdf/draw-background.ts` — 배경색 그리기
@@ -1685,23 +1713,15 @@ press PDF 파이프라인은 세 개의 좌표계를 오가며 작동한다.
 - `packages/imaging/src/pdf/draw-diagonal.ts` — 셀 대각선 그리기
 - `packages/imaging/src/eps/extract-clip-mask.ts` — 클리핑/마스크 추출
 
-### 과거 기술 참고 자료
-
-- `cmyk pdf 검증.md` — PDF 내부 CMYK 판별 방법
-- `rgbpdf 색상 CMYK로 변환 - 최종.md` — pdf-lib 기반 RGB→CMYK 변환 전략
-- `이미지 후처리 - 최종.md` — ImageMagick을 이용한 이미지 클립/크롭/합성
-- `후처리 (Image Replacement): muhammara ... .md` — 좌표 변환과 이미지 덮어쓰기
-- `rgbpdf를 미리 정의된 cmyk 색상 pdf로 변환.md` — 사전 기반 색상 치환 워크플로우
-
 ---
 
 ## 11. 요약
 
-`paper-gen`의 press PDF 생성은 "브라우저에서 렌더링한 뒤 좌표를 추출하고, pdf-lib로 다시 그린다"는 2단계 접근이다.
+`paper-gen`의 press PDF 생성은 "엔진에서 레이아웃을 계산해 좌표를 추출하고, pdf-lib로 다시 그린다"는 2단계 접근이다.
 
-1. **Playwright + layout-element**는 실제 DOM을 렌더링하고, 글자/이미지/박스/테이블의 픽셀 좌표, 폰트, 장평, CMYK 색상, border edges, 대각선을 `printPostData`로 반환한다.
+1. **DocumentEngine (layout-element, Node.js)**은 레이아웃 트리를 계산하고, 글자/이미지/박스/테이블의 mm 좌표, 폰트, 장평, CMYK 색상, border edges, 대각선을 `printPostData`로 반환한다.
 2. **pdf-lib + @paper-gen/imaging**은 `printPostData`를 바탕으로 2-pass로 페이지를 만든다. Pass 1에서 td/box 배경색을 그리고, Pass 2에서 table border edges, td 대각선, box 테두리, 글자, 이미지를 그린다.
 3. **Ghostscript/ImageMagick/Inkscape/Potrace**는 이미지를 PDF로 변환하고, 클리핑 경로와 마스크를 추출해 투명도와 자르기를 유지한다.
 4. **스토리지 + output 복사**로 결과물을 저장하고, `PrintControl` 상태를 다음 단계로 전이한다.
 
-이 구조의 핵심 장점은 HTML/CSS 레이아웃 엔진의 복잡한 텍스트 래핑과 장평 계산을 그대로 활용하면서도, 최종 출력물은 인쇄소에 맞는 CMYK PDF를 만들 수 있다는 점이다. 단점은 Playwright 브라우저를 띄워야 하고, 외부 이미징 도구에 의존하며, 좌표 변환과 클리핑 경로 처리에서 정밀한 조정이 필요하다는 것이다.
+이 구조의 핵심 장점은 레이아웃 엔진의 복잡한 텍스트 래핑과 장평 계산을 그대로 활용하면서도, 최종 출력물은 인쇄소에 맞는 CMYK PDF를 만들 수 있다는 점이다. 순수 Node.js에서 동작하므로 실행 환경이 가볍다. 단점은 외부 이미징 도구에 의존하며, 좌표 변환과 클리핑 경로 처리에서 정밀한 조정이 필요하다는 것이다.

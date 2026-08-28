@@ -6,7 +6,7 @@ import { storage } from './storage.js';
 const logger = createLogger('LoadFonts');
 
 /**
- * Font entry for browser rendering — matches `layout-element`'s `Font` type.
+ * Font entry for engine rendering — matches `layout-element`'s `Font` type.
  *
  * @property family     - Font family name (e.g. "Pretendard", "Myoungjo")
  * @property weight     - Font weight (400, 700, etc.)
@@ -25,7 +25,7 @@ export type FontEntry = {
  *
  * Queries `FontInfo` rows where `isUse = true` for the given company,
  * reads each font file from storage, and returns base64-encoded entries
- * ready for Playwright browser injection.
+ * for DocumentEngine font loading.
  *
  * @param companyUid - Company UID to load fonts for.
  * @returns Array of {@link FontEntry} with base64-encoded font data.

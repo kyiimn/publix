@@ -34,9 +34,8 @@
 | Module system | ESM (`"type": "module"`) |
 | Logger | `@paper-gen/core` (shared) |
 | PDF library | pdf-lib + @pdf-lib/fontkit |
-| Browser automation | Playwright (Chromium headless) — `extractPostData()`에서 레이아웃 렌더링 |
 | Imaging | `@paper-gen/imaging` (clip path, mask, color conversion) |
-| Layout engine | `layout-element` (Custom Element 기반, IIFE 번들 주입) |
+| Layout engine | `layout-element` (DocumentEngine, Node.js에서 직접 구동) — `extractPostData()`에서 printPostData 추출 |
 | External tools | Ghostscript (`gs`), ImageMagick (`magick`), Inkscape, Potrace |
 | Database | `@paper-gen/db` (Prisma) |
 
@@ -51,7 +50,7 @@ pdf-gen/
 │   │   ├── index.ts            # barrel export
 │   │   ├── press.ts            # runPress() — polling 루프 + generatePressPdf()
 │   │   ├── render-pdf.ts       # pdf-lib로 PDF 생성 (text/image/border)
-│   │   └── extract-post-data.ts # Playwright + layout-element로 printPostData 추출
+│   │   └── extract-post-data.ts # DocumentEngine(layout-element)으로 printPostData 추출 (Node.js)
 │   ├── pdf/                    # Screen PDF 브랜치
 │   │   ├── index.ts            # barrel export
 │   │   └── pdf.ts              # runPdf() — Ghostscript로 PC PDF 변환
@@ -109,7 +108,7 @@ PrintControl (status=INIT)
   → readPrintControlFile()       # layout JSON 읽기
   → loadFonts() + loadColors()   # DB에서 리소스 로드
   → inlineImages()               # 이미지 URL → base64 + 실제 경로 수집
-  → extractPostData()            # Playwright + layout-element → printPostData
+  → extractPostData()            # DocumentEngine(Node.js) → printPostData (mm)
   → renderPdf()                  # pdf-lib로 CMYK PDF 생성
   → storage.writeRaw()           # press-pdf 저장
   → output 복사 (enablePressPdf)
@@ -147,7 +146,7 @@ PrintControl (status=TIFF)
 - Prefer built-in Node.js APIs over external packages where feasible
 - Shared logger is provided by `@paper-gen/core` — do not introduce a separate logger package
 - `@paper-gen/imaging` provides clip path extraction, mask rendering, color conversion, and image-to-PDF conversion — do not re-implement these
-- `layout-element` is the Web Component layout engine — always inject via IIFE in Playwright, never import directly in Node.js code
+- `layout-element` is the Web Component layout engine — import only its Node.js engine layer (`DocumentEngine` + `FontLoaderEngineImpl`/`ColorRegistryEngineImpl`) in `extractPostData()`. The custom elements / IIFE bundle are browser-only artifacts and must not be imported in Node.js code.
 
 ## LINT POLICY
 
@@ -163,7 +162,6 @@ Revisit ESLint integration once `typescript-eslint` ships TS7 support.
 | ImageMagick (`magick`) | `tiff.ts`, `@paper-gen/imaging` | 이미지 메타 조회, CMYK 변환, 채널 분리 |
 | Inkscape | `@paper-gen/imaging` | 벡터 클리핑 경로 추출 폴백 |
 | Potrace | `@paper-gen/imaging` | 마스크 채널 → SVG 변환 |
-| Playwright Chromium | `extract-post-data.ts` | layout-element 렌더링 + printPostData 추출 |
 
 ## ENVIRONMENT VARIABLES
 
