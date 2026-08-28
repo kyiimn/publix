@@ -1,15 +1,10 @@
-import { createLogger, getTempDir } from '@paper-gen/core';
+import { createLogger } from '@paper-gen/core';
 import { buildStoragePath, buildStorageDir } from '@paper-gen/storage';
-import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { PrintStatus } from '@paper-gen/db';
 import { fetchPrintControl, readPrintControlFile, type PrintControlTarget } from '../lib/print-control.js';
-import { loadFonts } from '../lib/load-fonts.js';
-import { loadColors } from '../lib/load-colors.js';
-import { inlineImages } from '../lib/inline-images.js';
+import { generateDocumentPdf } from '../document-pdf/index.js';
 import { storage } from '../lib/storage.js';
-import { extractPostData } from './extract-post-data.js';
-import { renderPdf } from './render-pdf.js';
 import { parseOutputTarget, buildFilename, updateStatus, updateStatusWithError, sleep } from '../lib/output-target.js';
 
 const logger = createLogger('Press');
@@ -18,28 +13,11 @@ const generatePressPdf = async (target: PrintControlTarget): Promise<void> => {
   await updateStatus(target.uid, 'PRESS_PDF_GEN', target.version);
 
   const documentData = await readPrintControlFile(target);
-  const fonts = await loadFonts(target.companyUid);
-  const colorSet = await loadColors(target.companyUid);
-  const { documentData: inlinedDoc, realImages } = await inlineImages(documentData, target.companyUid);
 
-  const outputDir = await getTempDir();
-
-  const { postData } = await extractPostData({
-    documentData: inlinedDoc,
-    fonts,
-    colorSet,
+  const { pdfBuffer } = await generateDocumentPdf({
+    companyUid: target.companyUid,
+    documentData,
   });
-
-  const result = await renderPdf({
-    widthMm: inlinedDoc.width,
-    heightMm: inlinedDoc.height,
-    postData,
-    fonts,
-    realImages,
-    outputDir,
-  });
-
-  const pdfBuffer = await readFile(result.finalPdfPath);
 
   const pressPdfPath = buildStoragePath('press-pdf', target.companyUid, target.uid, 'pdf', { pubDate: target.pubDate });
   await storage.writeRaw(pressPdfPath, pdfBuffer);

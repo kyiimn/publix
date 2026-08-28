@@ -8,7 +8,7 @@ import {
   type CMYKColorSet,
   type Font,
 } from 'layout-element/engine';
-import type { FontEntry } from '../lib/load-fonts.js';
+import type { FontEntry } from './types.js';
 
 const logger = createLogger('ExtractPostData');
 

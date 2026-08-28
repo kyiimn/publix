@@ -20,6 +20,8 @@ export type PrinterInfoResponse = {
   port: number;
   /** 네트워크 프린터 프로토콜 타입. Prisma enum NetworkPrinterType과 동기화. */
   type: NetworkPrinterType;
+  /** LPD 원격 큐명. type이 LPD일 때만 존재하며 `lpd://{ip}:{port}/{queueName}` URI에 사용된다. */
+  queueName: string | null;
   sort: number;
   isUse: boolean;
   createdAt: string; // ISO 8601

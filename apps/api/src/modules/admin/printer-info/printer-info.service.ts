@@ -134,6 +134,7 @@ export class PrinterInfoService {
           ip: dto.ip,
           port: dto.port,
           type: dto.type,
+          ...(dto.queueName !== undefined && { queueName: dto.queueName }),
           sort: dto.sort,
           isUse: dto.isUse,
         },
@@ -161,6 +162,7 @@ export class PrinterInfoService {
       ...(dto.ip !== undefined && { ip: dto.ip }),
       ...(dto.port !== undefined && { port: dto.port }),
       ...(dto.type !== undefined && { type: dto.type }),
+      ...(dto.queueName !== undefined && { queueName: dto.queueName }),
       ...(dto.sort !== undefined && { sort: dto.sort }),
       ...(dto.isUse !== undefined && { isUse: dto.isUse }),
     };

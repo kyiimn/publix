@@ -35,9 +35,17 @@ export const createPrinterInfoSchema = z.object({
   ip: z.string().ipv4(),
   port: z.number().int().min(PORT_MIN).max(PORT_MAX),
   type: z.enum([NetworkPrinterType.JET_DIRECT, NetworkPrinterType.IPP, NetworkPrinterType.LPD]).default(NetworkPrinterType.JET_DIRECT),
+  /** LPD 원격 큐명. `type`이 LPD일 때만 필수이며 `lpd://{ip}:{port}/{queueName}` URI에 사용된다. */
+  queueName: z.string().min(1).max(128).optional(),
   sort: z.number().int().default(0),
   isUse: z.boolean().default(true),
-});
+}).refine(
+  (data) => data.type !== NetworkPrinterType.LPD || (data.queueName !== undefined && data.queueName.length > 0),
+  {
+    message: "LPD 프로토콜에서는 원격 큐명(queueName)이 필수입니다.",
+    path: ["queueName"],
+  },
+);
 
 /** {@link createPrinterInfoSchema}에서 추론된 타입. */
 export type CreatePrinterInfoRequest = z.infer<typeof createPrinterInfoSchema>;
@@ -51,9 +59,17 @@ export const updatePrinterInfoSchema = z.object({
   ip: z.string().ipv4().optional(),
   port: z.number().int().min(PORT_MIN).max(PORT_MAX).optional(),
   type: z.enum([NetworkPrinterType.JET_DIRECT, NetworkPrinterType.IPP, NetworkPrinterType.LPD]).optional(),
+  /** LPD 원격 큐명. `type`이 LPD일 때만 필수이며 `lpd://{ip}:{port}/{queueName}` URI에 사용된다. */
+  queueName: z.string().min(1).max(128).nullable().optional(),
   sort: z.number().int().optional(),
   isUse: z.boolean().optional(),
-});
+}).refine(
+  (data) => data.type !== NetworkPrinterType.LPD || (data.queueName !== undefined && data.queueName !== null && data.queueName.length > 0),
+  {
+    message: "LPD 프로토콜에서는 원격 큐명(queueName)이 필수입니다.",
+    path: ["queueName"],
+  },
+);
 
 /** {@link updatePrinterInfoSchema}에서 추론된 타입. */
 export type UpdatePrinterInfoRequest = z.infer<typeof updatePrinterInfoSchema>;

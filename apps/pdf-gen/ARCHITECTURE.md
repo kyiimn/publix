@@ -46,30 +46,37 @@ pdf-gen/
 ├── src/
 │   ├── app.ts                  # Entry point — 인자 파싱 + 브랜치 분기
 │   ├── app.test.ts             # Smoke test
-│   ├── press/                  # Press PDF 브랜치
+│   ├── document-pdf/           # 공통 모듈 — 지면 JSON → PDF 생성 파이프라인
 │   │   ├── index.ts            # barrel export
-│   │   ├── press.ts            # runPress() — polling 루프 + generatePressPdf()
+│   │   ├── generate-document-pdf.ts # generateDocumentPdf() — 파이프라인 단일 진입점
+│   │   ├── extract-post-data.ts # DocumentEngine(layout-element)으로 printPostData 추출 (Node.js)
 │   │   ├── render-pdf.ts       # pdf-lib로 PDF 생성 (text/image/border)
-│   │   └── extract-post-data.ts # DocumentEngine(layout-element)으로 printPostData 추출 (Node.js)
+│   │   ├── load-fonts.ts       # DB에서 폰트 로드 + base64 변환
+│   │   ├── load-colors.ts      # DB에서 CMYK 색상 로드
+│   │   ├── inline-images.ts    # DocumentData 순회 → 이미지 URL 인라인 + 실제 경로 수집
+│   │   └── types.ts            # FontEntry 등 공통 타입
+│   ├── press/                  # Press PDF 브랜치 (document-pdf 소비)
+│   │   ├── index.ts            # barrel export
+│   │   └── press.ts            # runPress() — polling 루프 + 저장/상태 전이
 │   ├── pdf/                    # Screen PDF 브랜치
 │   │   ├── index.ts            # barrel export
 │   │   └── pdf.ts              # runPdf() — Ghostscript로 PC PDF 변환
 │   ├── tiff/                   # TIFF 분판 브랜치
 │   │   ├── index.ts            # barrel export
 │   │   └── tiff.ts             # runTiff() — tiffsep → halftone 파이프라인
+│   ├── proof/                  # 교정출력 브랜치 (document-pdf 소비)
+│   │   ├── index.ts            # barrel export
+│   │   ├── proof.ts            # runProof() — polling 루프 + 스냅샷 읽기 + 프린터 전송
+│   │   └── print-proof.ts      # JetDirect raw 전송 (TCP 9100)
 │   └── lib/                    # 공통 라이브러리
 │       ├── index.ts            # barrel export
 │       ├── print-control.ts    # PrintControl DB 조회 + 파일 읽기
 │       ├── output-target.ts    # OutputTarget 파싱, 파일명 템플릿, 상태 업데이트
 │       ├── storage.ts          # LocalStorageProvider 인스턴스
-│       ├── load-fonts.ts       # DB에서 폰트 로드 + base64 변환
-│       ├── load-colors.ts      # DB에서 CMYK 색상 로드
-│       ├── inline-images.ts    # DocumentData 순회 → 이미지 URL 인라인 + 실제 경로 수집
 │       ├── overlay-image.ts    # PDF에 이미지 snippet 합성
 │       ├── image-to-pdf-snippet.ts # 이미지 → PDF snippet (clip path + crop)
 │       ├── sleep.ts            # Promise-based sleep
-│       ├── utils.ts            # isFileValid, quietUnlink
-│       └── .gitkeep
+│       └── utils.ts            # isFileValid, quietUnlink
 ├── icc/
 │   └── WAN-IFRAnewspaper26v5.icc  # 신문 인쇄용 ICC 프로파일
 ├── docs/
@@ -93,6 +100,7 @@ pdf-gen/
 | Press branch | `vite-node src/app.ts press` | Polling loop: `fetchPrintControl('INIT')` → generate press PDF |
 | PDF branch | `vite-node src/app.ts pdf` | Polling loop: `fetchPrintControl('PDF')` → Ghostscript PC PDF 변환 |
 | TIFF branch | `vite-node src/app.ts tiff` | Polling loop: `fetchPrintControl('TIFF')` → 분판 TIFF 생성 |
+| Proof branch | `vite-node src/app.ts proof` | Polling loop: `ProofPrintControl(INIT)` → 교정 PDF 생성 → 프린터 전송 |
 
 ### Prohibited tools
 `ts-node`, `tsx`, `esbuild` (direct), `webpack` — do not introduce these.
@@ -106,13 +114,22 @@ PrintControl (status=INIT)
   → fetchPrintControl('INIT')
   → updateStatus(PRESS_PDF_GEN)
   → readPrintControlFile()       # layout JSON 읽기
-  → loadFonts() + loadColors()   # DB에서 리소스 로드
-  → inlineImages()               # 이미지 URL → base64 + 실제 경로 수집
-  → extractPostData()            # DocumentEngine(Node.js) → printPostData (mm)
-  → renderPdf()                  # pdf-lib로 CMYK PDF 생성
+  → generateDocumentPdf()        # document-pdf 공통 모듈 (아래 참조)
   → storage.writeRaw()           # press-pdf 저장
   → output 복사 (enablePressPdf)
   → updateStatus(PDF|TIFF|COMPLETE)
+```
+
+`generateDocumentPdf()`(`src/document-pdf/`)는 지면 JSON(DocumentData) → PDF 생성 파이프라인의
+단일 진입점으로, press 브랜치와 교정출력(proof print) 등 모든 문서→PDF 소비자가 공유한다.
+
+```
+generateDocumentPdf({ companyUid, documentData })
+  → loadFonts() + loadColors()   # DB에서 리소스 로드 (사전 주입 가능)
+  → inlineImages()               # 이미지 URL → base64 + 실제 경로 수집
+  → extractPostData()            # DocumentEngine(Node.js) → printPostData (mm)
+  → renderPdf()                  # pdf-lib로 CMYK PDF 생성
+  → { pdfBuffer, realImages }    # 저장 위치는 호출자가 결정
 ```
 
 ### PDF 브랜치
@@ -139,6 +156,18 @@ PrintControl (status=TIFF)
   → updateStatus(COMPLETE, psAt)
 ```
 
+### Proof 브랜치 (교정출력)
+
+```
+ProofPrintControl (status=INIT)
+  → fetchProofPrintControl()     # 가장 오래된 INIT 행 + PrinterInfo join
+  → updateStatus(PRINTING)
+  → readProofSnapshot()          # proof-print/{mediaUid}/{yyyy}/{MM}/{dd}/{uid}.json 읽기
+  → generateDocumentPdf()        # document-pdf 공통 모듈로 교정 PDF 생성
+  → printProof()                 # JetDirect(TCP 9100) raw 전송
+  → updateStatus(SUCCESS|ERROR)
+```
+
 ## DEPENDENCY POLICY
 
 - New **runtime** dependencies require user approval before install (`pnpm add`)
@@ -162,6 +191,7 @@ Revisit ESLint integration once `typescript-eslint` ships TS7 support.
 | ImageMagick (`magick`) | `tiff.ts`, `@paper-gen/imaging` | 이미지 메타 조회, CMYK 변환, 채널 분리 |
 | Inkscape | `@paper-gen/imaging` | 벡터 클리핑 경로 추출 폴백 |
 | Potrace | `@paper-gen/imaging` | 마스크 채널 → SVG 변환 |
+| CUPS (`lpadmin`, `lp`, `lpstat`) | `src/proof/print-proof.ts` | 교정출력 — 1회성 큐 등록/인쇄/스풀링 대기/정리 |
 
 ## ENVIRONMENT VARIABLES
 

@@ -122,27 +122,28 @@ model MediaInfo {
   publishDays   String  @default("0,1,2,3,4,5,6") @map("publish_days")
   isUse         Boolean @default(true)
 
-  company         CompanyInfo      @relation(fields: [companyUid], references: [uid], onDelete: Cascade)
-  adRegionInfos   AdRegionInfo[]
-  regionInfos     RegionInfo[]
-  pageInfos       PageInfo[]
-  editionInfos    EditionInfo[]
-  sectionInfos    SectionInfo[]
-  pageStructInfos PageStructInfo[]
-  printerInfos    PrinterInfo[]
-  holidays        Holiday[]
-  ads             Ad[]
-  articles        Article[]
-  images          Image[]
-  adInfos         AdInfo[]
-  pagePatterns    PagePattern[]
-  pageTemplates   PageTemplate[]
-  weekPlans       WeekPlan[]
-  userRoles       UserRole[]
-  publishes       Publish[]
-  pageHeaders     PageHeader[]
-  mediaAIInfos    MediaAIInfo[]
-  logs            Log[]            @relation("log_media")
+  company            CompanyInfo         @relation(fields: [companyUid], references: [uid], onDelete: Cascade)
+  adRegionInfos      AdRegionInfo[]
+  regionInfos        RegionInfo[]
+  pageInfos          PageInfo[]
+  editionInfos       EditionInfo[]
+  sectionInfos       SectionInfo[]
+  pageStructInfos    PageStructInfo[]
+  printerInfos       PrinterInfo[]
+  holidays           Holiday[]
+  ads                Ad[]
+  articles           Article[]
+  images             Image[]
+  adInfos            AdInfo[]
+  pagePatterns       PagePattern[]
+  pageTemplates      PageTemplate[]
+  weekPlans          WeekPlan[]
+  userRoles          UserRole[]
+  publishes          Publish[]
+  pageHeaders        PageHeader[]
+  mediaAIInfos       MediaAIInfo[]
+  logs               Log[]               @relation("log_media")
+  proofPrintControls ProofPrintControl[]
 
   @@unique([mediaId, companyUid])
   @@map("media_info")
@@ -308,13 +309,15 @@ model PrinterInfo {
   ip               String             @db.VarChar(15)
   port             Int
   type             NetworkPrinterType @default(JetDirect)
+  queueName        String?            @map("queue_name") @db.VarChar(128)
   sort             Int                @default(0)
   isUse            Boolean            @default(true) @map("is_use")
   createdAt        DateTime           @default(now()) @map("created_at")
   updatedAt        DateTime           @updatedAt @map("updated_at")
 
-  media         MediaInfo     @relation(fields: [mediaUid], references: [uid], onDelete: Cascade)
-  printerDriver PrinterDriver @relation(fields: [printerDriverUid], references: [driver], onDelete: Cascade)
+  media             MediaInfo           @relation(fields: [mediaUid], references: [uid], onDelete: Cascade)
+  printerDriver     PrinterDriver       @relation(fields: [printerDriverUid], references: [driver], onDelete: Cascade)
+  proofPrintControl ProofPrintControl[]
 
   @@unique([mediaUid, name])
   @@map("printer_info")
@@ -740,6 +743,9 @@ model ProofPrintControl {
   printedUserUid String             @map("printed_user_uid")
   createdAt      DateTime           @default(now()) @map("created_at")
   updatedAt      DateTime           @updatedAt @map("updated_at")
+
+  printer PrinterInfo @relation(fields: [printerUid], references: [uid], onDelete: Cascade)
+  media   MediaInfo   @relation(fields: [mediaUid], references: [uid], onDelete: Cascade)
 
   @@map("proof_print_control")
 }

@@ -58,9 +58,16 @@ const printerInfoFormSchema = z.object({
   ip: z.string().min(1, 'IP를 입력하세요').ipv4('올바른 IPv4 형식이 아닙니다'),
   port: z.coerce.number().int().min(PORT_MIN, '포트는 1 이상이어야 합니다').max(PORT_MAX, '포트는 65535 이하여야 합니다'),
   type: z.enum([NetworkPrinterType.JET_DIRECT, NetworkPrinterType.IPP, NetworkPrinterType.LPD]),
+  queueName: z.string().max(128).optional(),
   sort: z.coerce.number().int(),
   isUse: z.boolean(),
-});
+}).refine(
+  (data) => data.type !== NetworkPrinterType.LPD || (data.queueName !== undefined && data.queueName.length > 0),
+  {
+    message: 'LPD에서는 원격 큐명이 필수입니다',
+    path: ['queueName'],
+  },
+);
 
 export type PrinterInfoFormData = z.infer<typeof printerInfoFormSchema>;
 
@@ -125,6 +132,7 @@ export function PrinterInfoDialog({
     ip: '',
     port: 9100,
     type: NetworkPrinterType.JET_DIRECT,
+    queueName: '',
     sort: 0,
     isUse: true,
   });
@@ -177,6 +185,7 @@ export function PrinterInfoDialog({
             ip: fresh.ip,
             port: fresh.port,
             type: fresh.type,
+            queueName: fresh.queueName ?? '',
             sort: fresh.sort,
             isUse: fresh.isUse,
           });
@@ -196,6 +205,7 @@ export function PrinterInfoDialog({
         ip: '',
         port: 9100,
         type: NetworkPrinterType.JET_DIRECT,
+        queueName: '',
         sort: 0,
         isUse: true,
       });
@@ -455,6 +465,20 @@ export function PrinterInfoDialog({
                   )}
                 </div>
               </div>
+              {form.type === NetworkPrinterType.LPD && (
+                <div className="grid gap-2">
+                  <Label htmlFor="queueName">원격 큐명 <span className="text-destructive">*</span></Label>
+                  <Input
+                    id="queueName"
+                    value={form.queueName ?? ''}
+                    onChange={(e) => setForm((prev) => ({ ...prev, queueName: e.target.value }))}
+                    placeholder="PASSTHRU"
+                  />
+                  {fieldErrors.queueName && (
+                    <p className="text-sm text-destructive">{fieldErrors.queueName.join(', ')}</p>
+                  )}
+                </div>
+              )}
               <div className="grid grid-cols-2 gap-2">
                 <div className="grid gap-2">
                   <Label htmlFor="sort">정렬</Label>

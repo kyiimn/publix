@@ -7,8 +7,8 @@ import { pushGraphicsState, popGraphicsState, translate, scale } from 'pdf-lib';
 import fontkit from '@pdf-lib/fontkit';
 import type { PrintPostData, PrintPostDataChar, BoxData, ImageData, ParagraphData, TableCellData, TableData, BoxBorderStyle } from 'layout-element/engine';
 import { overlayImageOnPdf } from '../lib/overlay-image.js';
-import type { FontEntry } from '../lib/load-fonts.js';
-import type { RealImageInfo } from '../lib/inline-images.js';
+import type { FontEntry } from './types.js';
+import type { RealImageInfo } from './inline-images.js';
 import { storage } from '../lib/storage.js';
 
 const logger = createLogger('RenderPdf');
