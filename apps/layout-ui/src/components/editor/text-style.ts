@@ -19,6 +19,38 @@ import {
 export type TextStyleSetting = Required<TextStyle>;
 export type ParagraphStyleSetting = Required<ParagraphStyle>;
 
+/**
+ * 편집기에서 선택 가능한 최소 폰트 굵기.
+ * 단일 폰트 파일(Regular)만 사용하므로 400 미만은 합성으로도 표현할 수 없다.
+ */
+export const MIN_FONT_WEIGHT = 400;
+
+/**
+ * 폰트 굵기 선택 옵션 (400~900).
+ * 모든 텍스트 스타일 Select(text-style-popover, document-setting-dialog,
+ * page-struct-dialog)가 이 옵션 배열을 공유한다.
+ */
+export const FONT_WEIGHT_OPTIONS = [
+  { value: '400', label: '400 (Regular)' },
+  { value: '500', label: '500 (Medium)' },
+  { value: '600', label: '600 (SemiBold)' },
+  { value: '700', label: '700 (Bold)' },
+  { value: '800', label: '800 (ExtraBold)' },
+  { value: '900', label: '900 (Black)' },
+] as const;
+
+/**
+ * 폰트 굵기를 편집기 선택 범위(MIN_FONT_WEIGHT 이상)로 클램프한다.
+ * 400 미만이 저장된 기존 레이아웃 데이터를 다이얼로그에서 열 때 사용한다.
+ *
+ * @param weight - 클램프 대상 굵기 (undefined 허용)
+ * @returns `MIN_FONT_WEIGHT` 이상의 굵기. 입력이 undefined이면 무시되고 undefined 반환
+ */
+export const clampFontWeight = (weight: number | undefined): number | undefined => {
+  if (weight === undefined) return undefined;
+  return Math.max(MIN_FONT_WEIGHT, weight);
+};
+
 export const DEFAULT_TEXT_STYLE_SETTING: TextStyleSetting = {
   fontFamily: '',
   color: '',
