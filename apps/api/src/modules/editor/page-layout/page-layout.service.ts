@@ -3,7 +3,7 @@ import { prisma } from "@paper-gen/db";
 import { createLogger } from "@paper-gen/core";
 import { HttpError } from "@/lib/http-error";
 import { throwPrismaAsHttpError } from "@/lib/db-error";
-import { buildStorageDir } from "@paper-gen/storage";
+import { buildStorageDir, buildStoragePath } from "@paper-gen/storage";
 import { storage } from "@/lib/storage";
 import { assertEditionOwnership } from "@/lib/scope-assertions";
 import { InitialLayoutBuilder } from "./initial-layout-builder";
@@ -712,14 +712,10 @@ export class PageLayoutService {
       },
     });
 
-    const snapshotPath = await storage.save(
-      "proof-print",
-      companyUid,
-      control.uid,
-      Buffer.from(JSON.stringify(dto.documentData), "utf-8"),
-      "json",
-      { createdAt: control.createdAt },
-    );
+    const snapshotPath = buildStoragePath("proof-print", companyUid, control.uid, "json", {
+      createdAt: control.createdAt,
+    });
+    await storage.writeRaw(snapshotPath, Buffer.from(JSON.stringify(dto.documentData), "utf-8"));
     logger.log("ProofPrintControl created", { layoutUid: uid, printerUid: dto.printerUid, controlUid: control.uid, snapshotPath });
     return { controlUid: control.uid, snapshotPath };
   };
