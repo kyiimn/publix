@@ -65,3 +65,10 @@ export const copyToEditionSchema = z.object({
 });
 
 export type CopyToEditionRequest = z.infer<typeof copyToEditionSchema>;
+
+export const proofPageLayoutSchema = z.object({
+  printerUid: z.string().uuid(),
+  documentData: z.record(z.string(), z.unknown()),
+});
+
+export type ProofPageLayoutRequest = z.infer<typeof proofPageLayoutSchema>;
