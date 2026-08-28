@@ -98,6 +98,11 @@ export * from "./output-info/output-info.response.js";
 export * from "./print-control/print-control.schema.js";
 export * from "./print-control/print-control.response.js";
 
+// ── Proof Print Control ─────────────────────────────────────────────
+export * from "./proof-print-control/proof-print-control.enum.js";
+export * from "./proof-print-control/proof-print-control.schema.js";
+export * from "./proof-print-control/proof-print-control.response.js";
+
 // ── Printer Driver ───────────────────────────────────────────────────
 export * from "./printer-driver/printer-driver.schema.js";
 export * from "./printer-driver/printer-driver.response.js";
