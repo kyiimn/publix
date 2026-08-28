@@ -730,6 +730,21 @@ model PrintControl {
   @@map("print_control")
 }
 
+model ProofPrintControl {
+  uid            String             @id @default(uuid())
+  mediaUid       String             @map("media_uid")
+  printerUid     String             @map("printer_uid")
+  pageType       ProofPrintPageType @map("page_type")
+  targetUid      String             @map("target_uid")
+  data           String             @db.Text()
+  status         ProofPrintStatus   @default(INIT)
+  printedUserUid String             @map("printed_user_uid")
+  createdAt      DateTime           @default(now()) @map("created_at")
+  updatedAt      DateTime           @updatedAt @map("updated_at")
+
+  @@map("proof_print_control")
+}
+
 model OutputInfo {
   uid            String   @id @default(uuid())
   companyUid     String
@@ -919,4 +934,16 @@ enum NetworkPrinterType {
   JetDirect
   IPP
   LPD
+}
+
+enum ProofPrintPageType {
+  PAGE_LAYOUT
+  PAGE_LAYOUT_AD
+}
+
+enum ProofPrintStatus {
+  INIT
+  PRINTING
+  SUCCESS
+  ERROR
 }
