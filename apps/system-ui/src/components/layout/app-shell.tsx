@@ -6,6 +6,7 @@ import {
   Landmark,
   Newspaper,
   FileText,
+  Printer,
   PanelLeftCloseIcon,
   PanelLeftIcon,
 } from 'lucide-react';
@@ -28,12 +29,27 @@ import {
 import { Separator } from '@/components/ui/separator';
 import { useRouteSearchMemory } from '@/contexts/route-search-memory-context';
 
-const MANAGEMENT_ITEMS = [
-  { label: '업체', icon: Building2, to: '/company' as const, requiresCompanyUid: false },
-  { label: '사용자', icon: Users, to: '/user' as const, requiresCompanyUid: true },
-  { label: '부서', icon: Landmark, to: '/dept' as const, requiresCompanyUid: true },
-  { label: '매체', icon: Newspaper, to: '/media' as const, requiresCompanyUid: true },
-] as const;
+type SystemNavItem = {
+  label: string;
+  icon: React.ComponentType<{ className?: string }>;
+  to: '/company' | '/user' | '/dept' | '/media' | '/printer-driver' | '/';
+  requiresCompanyUid: boolean;
+};
+
+const COMPANY_ITEMS: readonly SystemNavItem[] = [
+  { label: '업체', icon: Building2, to: '/company', requiresCompanyUid: false },
+];
+
+const ACCOUNT_ITEMS: readonly SystemNavItem[] = [
+  { label: '사용자', icon: Users, to: '/user', requiresCompanyUid: true },
+  { label: '부서', icon: Landmark, to: '/dept', requiresCompanyUid: true },
+  { label: '매체', icon: Newspaper, to: '/media', requiresCompanyUid: true },
+];
+
+const SYSTEM_ITEMS: readonly SystemNavItem[] = [
+  { label: '프린터드라이버', icon: Printer, to: '/printer-driver', requiresCompanyUid: false },
+  { label: '로그', icon: FileText, to: '/', requiresCompanyUid: false },
+];
 
 interface AppShellProps {
   children: ReactNode;
@@ -68,10 +84,9 @@ export function AppShell({ children }: AppShellProps): React.ReactElement {
         <Separator />
         <SidebarContent>
           <SidebarGroup>
-            <SidebarGroupLabel>계정</SidebarGroupLabel>
             <SidebarGroupContent>
               <SidebarMenu className="space-y-2">
-                {MANAGEMENT_ITEMS.map((item) => {
+                {COMPANY_ITEMS.map((item) => {
                   const saved = getSearch(item.to);
                   const linkProps = item.requiresCompanyUid && companyUid
                     ? { to: item.to, search: { ...(saved ?? {}), companyUid } }
@@ -96,14 +111,57 @@ export function AppShell({ children }: AppShellProps): React.ReactElement {
           </SidebarGroup>
           <Separator />
           <SidebarGroup>
+            <SidebarGroupLabel>계정</SidebarGroupLabel>
             <SidebarGroupContent>
-              <SidebarMenu>
-                <SidebarMenuItem>
-                  <SidebarMenuButton>
-                    <FileText className="size-4" />
-                    <span>로그</span>
-                  </SidebarMenuButton>
-                </SidebarMenuItem>
+              <SidebarMenu className="space-y-2">
+                {ACCOUNT_ITEMS.map((item) => {
+                  const saved = getSearch(item.to);
+                  const linkProps = item.requiresCompanyUid && companyUid
+                    ? { to: item.to, search: { ...(saved ?? {}), companyUid } }
+                    : saved
+                      ? { to: item.to, search: saved }
+                      : { to: item.to };
+                  return (
+                    <SidebarMenuItem key={item.label}>
+                      <SidebarMenuButton
+                        isActive={locationPath === item.to}
+                        render={<Link {...linkProps} />}
+                        tooltip={item.label}
+                      >
+                        <item.icon className="size-4" />
+                        <span>{item.label}</span>
+                      </SidebarMenuButton>
+                    </SidebarMenuItem>
+                  );
+                })}
+              </SidebarMenu>
+            </SidebarGroupContent>
+          </SidebarGroup>
+          <Separator />
+          <SidebarGroup>
+            <SidebarGroupLabel>시스템</SidebarGroupLabel>
+            <SidebarGroupContent>
+              <SidebarMenu className="space-y-2">
+                {SYSTEM_ITEMS.map((item) => {
+                  const saved = getSearch(item.to);
+                  const linkProps = item.requiresCompanyUid && companyUid
+                    ? { to: item.to, search: { ...(saved ?? {}), companyUid } }
+                    : saved
+                      ? { to: item.to, search: saved }
+                      : { to: item.to };
+                  return (
+                    <SidebarMenuItem key={item.label}>
+                      <SidebarMenuButton
+                        isActive={locationPath === item.to}
+                        render={<Link {...linkProps} />}
+                        tooltip={item.label}
+                      >
+                        <item.icon className="size-4" />
+                        <span>{item.label}</span>
+                      </SidebarMenuButton>
+                    </SidebarMenuItem>
+                  );
+                })}
               </SidebarMenu>
             </SidebarGroupContent>
           </SidebarGroup>
