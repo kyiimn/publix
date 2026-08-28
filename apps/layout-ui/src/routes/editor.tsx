@@ -58,6 +58,7 @@ import type {
   PageLayoutListResponse,
   PageLayoutResponse,
   PageLayoutOpenResponse,
+  PrinterInfoListResponse,
 } from '@paper-gen/dto';
 
 const logger = createLogger('Editor');
@@ -122,6 +123,8 @@ function EditorPage(): React.ReactElement {
     description: string;
     onConfirm: () => void;
   } | null>(null);
+
+  const [hasProofPrinter, setHasProofPrinter] = React.useState(false);
 
   const setPressedState = React.useCallback((pressed: boolean): void => {
     setPageStatus((prev) => (prev === null ? prev : (pressed ? 'PRESS' : 'EDIT')));
@@ -199,6 +202,39 @@ function EditorPage(): React.ReactElement {
     setPageStatus(null);
     setCurrentEditionUid('');
   }, [editingUid, closeLayout]);
+
+  /**
+   * 열린 지면의 매체에 지정된 교정프린터(사용중) 존재 여부를 조회한다.
+   * 교정프린터가 없으면 사이드바의 교정출력 항목과 분리선을 숨긴다.
+   *
+   * @example
+   * // 지면 열기(pageLayout 설정) 시 자동 실행:
+   * // GET /code/printer-info?mediaUid=...&isUse=true → items.length > 0
+   */
+  React.useEffect(() => {
+    const mediaUidOfLayout = pageLayout?.mediaUid;
+    if (!mediaUidOfLayout) {
+      setHasProofPrinter(false);
+      return;
+    }
+    let cancelled = false;
+    void (async (): Promise<void> => {
+      try {
+        const result = await fetchApi<PrinterInfoListResponse>(
+          `/code/printer-info${buildQueryString({ mediaUid: mediaUidOfLayout, isUse: true })}`,
+        );
+        if (!cancelled) {
+          setHasProofPrinter((result?.items.length ?? 0) > 0);
+        }
+      } catch (err) {
+        logger.warn('Failed to load proof printers', { mediaUid: mediaUidOfLayout, error: err });
+        if (!cancelled) setHasProofPrinter(false);
+      }
+    })();
+    return (): void => {
+      cancelled = true;
+    };
+  }, [pageLayout?.mediaUid]);
 
   // ── 저장 / 강판 / 강판해제 / 개판 ──────────────────────────────────────
   const handleDocumentDataChange = React.useCallback((next: DocumentData): void => {
@@ -523,6 +559,7 @@ function EditorPage(): React.ReactElement {
   const groups = React.useMemo<readonly NavGroup[]>(
     () => {
       if (!isEditing) return baseGroups;
+      const proofGroup: NavGroup = { items: [{ label: '교정출력', icon: Printer, onClick: noop }] };
       return [
         {
           items: [
@@ -531,7 +568,7 @@ function EditorPage(): React.ReactElement {
           ],
         },
         { items: [{ label: '저장', icon: Save, onClick: handleSidebarSave }] },
-        { items: [{ label: '교정출력', icon: Printer, onClick: noop }] },
+        ...(hasProofPrinter ? [proofGroup] : []),
         {
           items: isPressed
             ? [{ label: '강판해제', icon: LockOpen, onClick: handleSidebarUnpress }]
@@ -541,7 +578,7 @@ function EditorPage(): React.ReactElement {
       ];
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [isEditing, isPressed, handleCreateNewPage, handleOpenPage, handleSidebarClose, handleSidebarSave, handleSidebarPress, handleSidebarUnpress, handleSidebarCopy],
+    [isEditing, isPressed, hasProofPrinter, handleCreateNewPage, handleOpenPage, handleSidebarClose, handleSidebarSave, handleSidebarPress, handleSidebarUnpress, handleSidebarCopy],
   );
 
   const pageInfo = React.useMemo<PageInfo | null>(() => {
