@@ -58,3 +58,18 @@ export const proofPrintControlListQuerySchema = z.object({
 
 /** {@link proofPrintControlListQuerySchema}에서 추론된 타입. */
 export type ProofPrintControlListQuery = z.infer<typeof proofPrintControlListQuerySchema>;
+
+/**
+ * 교정지 출력 현황 목록 조회 쿼리 (공정모니터링).
+ * `mediaUid` + `pubDate`로 스코프를 지정한다.
+ *
+ * @example
+ * // GET /print-control/monitor/proof-print?mediaUid=0c9d7a2e-...&pubDate=20260828
+ */
+export const proofPrintMonitorQuerySchema = z.object({
+  mediaUid: z.string().uuid(),
+  pubDate: z.string().regex(/^\d{8}$/, "pubDate must be YYYYMMDD"),
+});
+
+/** {@link proofPrintMonitorQuerySchema}에서 추론된 타입. */
+export type ProofPrintMonitorQuery = z.infer<typeof proofPrintMonitorQuerySchema>;
