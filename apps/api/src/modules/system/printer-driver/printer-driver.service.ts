@@ -174,16 +174,20 @@ export class PrinterDriverService {
 
   /**
    * 삭제 예정 드라이버 중 다른 테이블에서 참조 중인 항목을 찾는다.
-   * 현재 PrinterDriver를 참조하는 스키마가 없으므로 항상 빈 목록을 반환한다.
-   * 향후 FK가 추가되면(예: PrinterInfo.driver) 이 메서드만 확장하면 된다.
+   * PrinterInfo.printerDriverUid FK가 PrinterDriver.driver를 참조하므로
+   * 프린터 정보에서 참조 중인 driver를 조회한다.
    *
    * @param driverIds - 삭제 검사 대상 driver PK 목록
    * @returns 참조 중인 driver PK 집합
    */
   private findReferencedDrivers = async (driverIds: string[]): Promise<Set<string>> => {
     if (driverIds.length === 0) return new Set();
-    // TODO(fk): PrinterDriver를 참조하는 스키마가 추가되면 여기서 조회한다.
-    return new Set();
+    const rows = await prisma.printerInfo.findMany({
+      where: { printerDriverUid: { in: driverIds } },
+      select: { printerDriverUid: true },
+      distinct: ["printerDriverUid"],
+    });
+    return new Set(rows.map((row) => row.printerDriverUid));
   };
 }
 
