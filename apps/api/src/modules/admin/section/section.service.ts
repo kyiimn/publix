@@ -17,7 +17,7 @@ const formatSection = (section: { media: { companyUid: string; name: string; com
 
 export class SectionService {
   getAll = async (companyUid: string, query: SectionListQuery) => {
-    const { page, limit, sortBy, sortOrder, search, mediaUid } = query;
+    const { page, limit, sortBy, sortOrder, search, mediaUid, isUse } = query;
     const effectiveLimit = page ? (limit ?? DEFAULT_LIMIT) : undefined;
 
     const where = {
@@ -29,6 +29,7 @@ export class SectionService {
           { code: { contains: search, mode: "insensitive" as const } },
         ],
       }),
+      ...(isUse !== undefined && { isUse }),
     };
 
     const items = effectiveLimit

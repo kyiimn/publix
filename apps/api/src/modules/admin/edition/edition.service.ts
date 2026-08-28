@@ -17,13 +17,14 @@ const formatEdition = (edition: { media: { companyUid: string; name: string; com
 
 export class EditionService {
   getAll = async (companyUid: string, query: EditionListQuery) => {
-    const { page, limit, sortBy, sortOrder, search, mediaUid } = query;
+    const { page, limit, sortBy, sortOrder, search, mediaUid, isUse } = query;
     const effectiveLimit = page ? (limit ?? DEFAULT_LIMIT) : undefined;
 
     const where = {
       media: { companyUid },
       ...(mediaUid !== undefined && { mediaUid }),
       ...(search !== undefined && { name: { contains: search, mode: "insensitive" as const } }),
+      ...(isUse !== undefined && { isUse }),
     };
 
     const items = effectiveLimit
