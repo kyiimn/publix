@@ -15,6 +15,7 @@ import {
   LayoutGrid,
   CalendarOff,
   Send,
+  Printer,
 } from 'lucide-react';
 import { SidebarProvider } from '@/components/ui/sidebar';
 import { TooltipProvider } from '@/components/ui/tooltip';
@@ -30,6 +31,7 @@ const MEDIA_FILTER_ITEMS = new Set([
   '/admin/page',
   '/admin/page-struct',
   '/admin/holiday',
+  '/admin/printer',
 ]);
 
 const ACCOUNT_ITEMS = [
@@ -56,6 +58,7 @@ const LAYOUT_ITEMS = [
 
 const OUTPUT_ITEMS = [
   { label: '전송', icon: Send, to: '/admin/output' as const },
+  { label: '교정프린터', icon: Printer, to: '/admin/printer' as const },
 ] as const;
 
 const ADMIN_GROUPS: readonly NavGroup[] = [
