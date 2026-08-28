@@ -32,7 +32,7 @@ export class StorageController {
       pattern: (companyUid, uid) => this._getPatternFile(companyUid, uid),
       output: () => this._notImplemented("output"),
       "press-pdf": () => this._notImplemented("press-pdf"),
-      "proof-print": () => this._notImplemented("proof-print"),
+      "proof-print": (companyUid, uid) => this._getProofPrintFile(companyUid, uid),
     };
   }
 
@@ -157,6 +157,42 @@ export class StorageController {
     const fileName = `${uid}.${entity.version}.json`;
     const buffer = await storage.read(join(dir, fileName));
     return { buffer, mimeType: "application/json", fileName };
+  };
+
+  /**
+   * Resolve a date-partitioned proof-print snapshot JSON file.
+   *
+   * Looks up the ProofPrintControl record to obtain the `mediaUid` scope and
+   * `createdAt` (used for the date partition), verifies company scope via
+   * `media.companyUid`, then reads
+   * `proof-print/{companyUid}/{yyyy}/{MM}/{dd}/{uid}.json`.
+   *
+   * @param companyUid - Company scope from JWT
+   * @param uid - ProofPrintControl uid
+   * @returns File buffer, MIME type, and download filename
+   * @throws HttpError 404 if the ProofPrintControl is not found or out of scope
+   */
+  private _getProofPrintFile = async (
+    companyUid: string,
+    uid: string,
+  ): Promise<{ buffer: Buffer; mimeType: string; fileName: string }> => {
+    const entity = await prisma.proofPrintControl.findUnique({
+      where: { uid },
+      select: {
+        createdAt: true,
+        media: { select: { companyUid: true } },
+      },
+    });
+
+    if (!entity || entity.media.companyUid !== companyUid) {
+      throw new HttpError(404, "Proof print control not found", "NOT_FOUND");
+    }
+
+    const relativePath = buildStoragePath("proof-print", companyUid, uid, "json", {
+      createdAt: entity.createdAt,
+    });
+    const buffer = await storage.read(relativePath);
+    return { buffer, mimeType: "application/json", fileName: `${uid}.json` };
   };
 
   private _getDatedFile = async (
