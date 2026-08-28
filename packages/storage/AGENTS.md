@@ -33,7 +33,7 @@ Each storage type declares a `dateSource` in `FILE_TYPES`. The path builder auto
 | `layout`        | `'pubDate'`  | `layout/{companyUid}/{yyyy}/{MM}/{dd}/{uid}.json`                 |
 | `ad-layout`     | `'pubDate'`  | `ad-layout/{companyUid}/{yyyy}/{MM}/{dd}/{uid}.json`               |
 | `print-control` | `'pubDate'`  | `print-control/{companyUid}/{yyyy}/{MM}/{dd}/{uid}.{version}.json` |
-| `proof-print`   | `'createdAt'`| `proof-print/{mediaUid}/{yyyy}/{MM}/{dd}/{uid}.json`              |
+| `proof-print`   | `'createdAt'`| `proof-print/{companyUid}/{yyyy}/{MM}/{dd}/{uid}.json`            |
 | `image`         | `'createdAt'`| `image/{companyUid}/{yyyy}/{MM}/{dd}/{uid}.{ver}.{ext}`           |
 | `ad`            | `'createdAt'`| `image/{companyUid}/{yyyy}/{MM}/{dd}/{uid}.{ver}.{ext}`           |
 

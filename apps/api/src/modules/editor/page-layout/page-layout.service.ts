@@ -657,7 +657,8 @@ export class PageLayoutService {
    * 교정출력을 요청한다. ProofPrintControl 레코드를 생성하고 지면 데이터 스냅샷을 스토리지에 저장한다.
    * 프린터가 해당 지면의 매체에 속하고 사용중(isUse=true)인지 검증하며,
    * 스냅샷은 ProofPrintControl 생성일시 기준
-   * `proof-print/{mediaUid}/{yyyy}/{MM}/{dd}/{uid}.json` 경로에 저장된다.
+   * `proof-print/{companyUid}/{yyyy}/{MM}/{dd}/{uid}.json` 경로에 저장된다.
+   * (companyUid는 ProofPrintControl의 media 관계를 경유해 확인한다)
    *
    * @param companyUid - Company scope from JWT
    * @param uid - PageLayout uid (교정 대상 지면)
@@ -713,7 +714,7 @@ export class PageLayoutService {
 
     const snapshotPath = await storage.save(
       "proof-print",
-      entity.plan.publish.mediaUid,
+      companyUid,
       control.uid,
       Buffer.from(JSON.stringify(dto.documentData), "utf-8"),
       "json",
