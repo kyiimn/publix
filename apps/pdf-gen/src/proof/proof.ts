@@ -121,9 +121,11 @@ const deliverProofPdf = async (target: ProofPrintTarget, pdfBuffer: Buffer): Pro
 };
 
 const generateAndPrintProof = async (target: ProofPrintTarget): Promise<void> => {
-  await setProofStatus(target.uid, 'PRINTING');
+  await setProofStatus(target.uid, 'PRESS_PDF_GEN');
 
   const pdfBuffer = await generateProofPdf(target);
+
+  await setProofStatus(target.uid, 'PRINTING');
   await deliverProofPdf(target, pdfBuffer);
 };
 
