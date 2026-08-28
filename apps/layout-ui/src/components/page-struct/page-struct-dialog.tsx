@@ -61,7 +61,7 @@ import {
   VerticalAlignTop,
   WidthWide,
 } from '@mui/icons-material';
-import { TextStyleSetting, ParagraphStyleSetting, DEFAULT_TEXT_STYLE_SETTING, DEFAULT_PARAGRAPH_STYLE_SETTING } from '@/components/editor/text-style';
+import { TextStyleSetting, ParagraphStyleSetting, DEFAULT_TEXT_STYLE_SETTING, DEFAULT_PARAGRAPH_STYLE_SETTING, FONT_WEIGHT_OPTIONS, clampFontWeight } from '@/components/editor/text-style';
 import { useSelectDefault } from '@/hooks/use-select-default';
 
 const MAX_COLUMNS = 10;
@@ -71,18 +71,6 @@ const ALL_COLUMN_INDICES = Array.from({ length: MAX_COLUMNS }, (_, i) => i);
 
 type FontOption = { name: string };
 type ColorOption = { name: string; cyan: number; magenta: number; yellow: number; black: number };
-
-const FONT_WEIGHT_OPTIONS = [
-  { value: '100', label: '100 (Thin)' },
-  { value: '200', label: '200 (ExtraLight)' },
-  { value: '300', label: '300 (Light)' },
-  { value: '400', label: '400 (Regular)' },
-  { value: '500', label: '500 (Medium)' },
-  { value: '600', label: '600 (SemiBold)' },
-  { value: '700', label: '700 (Bold)' },
-  { value: '800', label: '800 (ExtraBold)' },
-  { value: '900', label: '900 (Black)' },
-] as const;
 
 const TEXT_ALIGN_OPTIONS: { value: TextAlign; icon: React.ReactElement }[] = [
   { value: 'justify', icon: <FormatAlignJustify fontSize="small" /> },
@@ -357,7 +345,7 @@ export function PageStructDialog({
           setTextStyle(freshTextStyle);
           setParagraphStyle(freshParagraphStyle);
           setTsFontFamily(freshTextStyle.fontFamily);
-          setTsFontWeight(freshTextStyle.fontWeight);
+          setTsFontWeight(clampFontWeight(freshTextStyle.fontWeight) ?? DEFAULT_TEXT_STYLE_SETTING.fontWeight);
           setTsFontSize(freshTextStyle.fontSize);
           setTsFontStyle(freshTextStyle.fontStyle);
           setTsColor(freshTextStyle.color);
@@ -405,7 +393,7 @@ export function PageStructDialog({
       setTextStyle(freshTextStyle);
       setParagraphStyle(freshParagraphStyle);
       setTsFontFamily(freshTextStyle.fontFamily);
-      setTsFontWeight(freshTextStyle.fontWeight);
+      setTsFontWeight(clampFontWeight(freshTextStyle.fontWeight) ?? DEFAULT_TEXT_STYLE_SETTING.fontWeight);
       setTsFontSize(freshTextStyle.fontSize);
       setTsFontStyle(freshTextStyle.fontStyle);
       setTsColor(freshTextStyle.color);
