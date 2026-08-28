@@ -35,6 +35,7 @@ import { OpenAdLayoutDialog, type EditionOption } from '@/components/page-layout
 import { SetAdRegionDialog } from '@/components/page-layout-ad/set-ad-region-dialog';
 import { CopyLayoutDialog } from '@/components/page-layout/copy-layout-dialog';
 import { LayoutEditor, type PageInfo } from '@/components/editor/layout-editor';
+import { ProofPrinterSelectDialog } from '@/components/printer-info/proof-printer-select-dialog';
 import { useWorkspace } from '@/contexts/workspace-context';
 import { AdEditorDialogProvider } from '@/contexts/ad-editor-dialog-context';
 import { useUnsavedChangesGuard } from '@/hooks/use-unsaved-changes-guard';
@@ -53,10 +54,10 @@ import type {
   AdInfoListResponse,
   AdLayoutResponse,
   AdLayoutOpenResponse,
+  PrinterInfoListResponse,
 } from '@paper-gen/dto';
 
 const logger = createLogger('AdEditor');
-const noop = (): void => { };
 
 const today = (): string => {
   const d = new Date();
@@ -168,6 +169,9 @@ function AdEditorPage(): React.ReactElement {
     onConfirm: () => void;
   } | null>(null);
 
+  const [hasProofPrinter, setHasProofPrinter] = React.useState(false);
+  const [proofDialogOpen, setProofDialogOpen] = React.useState(false);
+
   const setPressedState = React.useCallback((pressed: boolean): void => {
     setPageStatus((prev) => (prev === null ? prev : (pressed ? 'PRESS' : 'EDIT')));
   }, []);
@@ -244,6 +248,39 @@ function AdEditorPage(): React.ReactElement {
     setPageStatus(null);
     setCurrentEditionUid('');
   }, [editingUid, closeLayout]);
+
+  /**
+   * 열린 광고 지면의 매체에 지정된 교정프린터(사용중) 존재 여부를 조회한다.
+   * 교정프린터가 없으면 사이드바의 교정출력 항목과 분리선을 숨긴다.
+   *
+   * @example
+   * // 광고 지면 열기(adLayout 설정) 시 자동 실행:
+   * // GET /code/printer-info?mediaUid=...&isUse=true → items.length > 0
+   */
+  React.useEffect(() => {
+    const mediaUidOfLayout = adLayout?.mediaUid;
+    if (!mediaUidOfLayout) {
+      setHasProofPrinter(false);
+      return;
+    }
+    let cancelled = false;
+    void (async (): Promise<void> => {
+      try {
+        const result = await fetchApi<PrinterInfoListResponse>(
+          `/code/printer-info${buildQueryString({ mediaUid: mediaUidOfLayout, isUse: true })}`,
+        );
+        if (!cancelled) {
+          setHasProofPrinter((result?.items.length ?? 0) > 0);
+        }
+      } catch (err) {
+        logger.warn('Failed to load proof printers', { mediaUid: mediaUidOfLayout, error: err });
+        if (!cancelled) setHasProofPrinter(false);
+      }
+    })();
+    return (): void => {
+      cancelled = true;
+    };
+  }, [adLayout?.mediaUid]);
 
   // ── 저장 / 강판 / 강판해제 / 개판 ──────────────────────────────────────
   const handleDocumentDataChange = React.useCallback((next: DocumentData): void => {
@@ -384,6 +421,26 @@ function AdEditorPage(): React.ReactElement {
     setCopyDialogOpen(false);
     void handleCopyToEdition(targetEditionUid);
   }, [handleCopyToEdition]);
+
+  const handleSidebarProof = React.useCallback((): void => {
+    setProofDialogOpen(true);
+  }, []);
+
+  const handleProofConfirm = React.useCallback(
+    async (printerUid: string): Promise<void> => {
+      if (!editingUid || !latestDocumentData) return;
+      try {
+        await fetchApi(`/ad-editor/ad-layout/${editingUid}/proof`, {
+          method: 'POST',
+          body: JSON.stringify({ printerUid, documentData: latestDocumentData }),
+        });
+        toast.add({ type: 'success', description: '교정출력을 요청했습니다.' });
+      } catch (err) {
+        toast.add({ type: 'error', description: getErrorMessage(err, '교정출력 요청에 실패했습니다.') });
+      }
+    },
+    [editingUid, latestDocumentData],
+  );
 
   // ── 지면 열기 다이얼로그 ─────────────────────────────────────────────
   const lastLoadedPubDateRef = React.useRef<string>('');
@@ -575,7 +632,7 @@ function AdEditorPage(): React.ReactElement {
           ],
         },
         { items: [{ label: '저장', icon: Save, onClick: handleSidebarSave }] },
-        { items: [{ label: '교정출력', icon: Printer, onClick: noop }] },
+        ...(hasProofPrinter ? [{ items: [{ label: '교정출력', icon: Printer, onClick: handleSidebarProof }] }] : []),
         {
           items: isPressed
             ? [{ label: '강판해제', icon: LockOpen, onClick: handleSidebarUnpress }]
@@ -585,7 +642,7 @@ function AdEditorPage(): React.ReactElement {
       ];
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [isEditing, isPressed, handleOpenPage, handleSidebarClose, handleSidebarSave, handleSidebarPress, handleSidebarUnpress, handleSidebarCopy],
+    [isEditing, isPressed, hasProofPrinter, handleOpenPage, handleSidebarClose, handleSidebarSave, handleSidebarProof, handleSidebarPress, handleSidebarUnpress, handleSidebarCopy],
   );
 
   const pageInfo = React.useMemo<PageInfo | null>(() => {
@@ -719,6 +776,16 @@ function AdEditorPage(): React.ReactElement {
               editions={allEditions}
               currentEditionUid={currentEditionUid}
               onConfirm={handleCopyConfirm}
+            />
+
+            <ProofPrinterSelectDialog
+              open={proofDialogOpen}
+              onOpenChange={setProofDialogOpen}
+              mediaUid={adLayout?.mediaUid ?? null}
+              onConfirm={(printer): void => {
+                setProofDialogOpen(false);
+                void handleProofConfirm(printer.uid);
+              }}
             />
 
             {ConfirmLeaveDialog}
