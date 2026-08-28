@@ -2,8 +2,18 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { createLogger } from '@paper-gen/core';
 import { drawBorder, drawBackground, drawTableBorderEdges, drawDiagonals } from '@paper-gen/imaging';
-import { PDFDocument, PDFFont, cmyk } from 'pdf-lib';
-import { pushGraphicsState, popGraphicsState, translate, scale } from 'pdf-lib';
+import { PDFDocument, PDFFont, cmyk, degrees } from 'pdf-lib';
+import {
+  pushGraphicsState,
+  popGraphicsState,
+  translate,
+  scale,
+  skewDegrees,
+  setLineWidth,
+  setStrokingCmykColor,
+  setTextRenderingMode,
+  TextRenderingMode,
+} from 'pdf-lib';
 import fontkit from '@pdf-lib/fontkit';
 import type { PrintPostData, PrintPostDataChar, BoxData, ImageData, ParagraphData, TableCellData, TableData, BoxBorderStyle } from 'layout-element/engine';
 import { overlayImageOnPdf } from '../lib/overlay-image.js';
@@ -37,6 +47,19 @@ const buildFontKey = (family: string, weight: number): FontKey => `${family}|${w
 const normalizeWeight = (fontWeight: number): number => {
   return fontWeight > 0 ? fontWeight : 400;
 };
+
+/**
+ * 합성 bold의 stroke 두께 계수 분모 (fontSizePt 대비).
+ * weight 500 → 1/60, 600 → 1/40, 700 → 1/30, 800 → 1/24, 900 → 1/18.
+ * weight가 커질수록 두꺼워지는 선형 매핑이다.
+ */
+const SYNTHETIC_BOLD_DENOMINATOR_PER_UNIT = 12000;
+
+/**
+ * 합성 italic의 xSkew 각도 (도).
+ * 브라우저 faux italic(oblique)의 약 14도 기울기를 근사한다.
+ */
+const SYNTHETIC_ITALIC_SKEW_DEGREES = 14;
 
 const embedFonts = async (pdfDoc: PDFDocument, fonts: FontEntry[]): Promise<FontCache> => {
   const cache: FontCache = new Map();
@@ -77,19 +100,27 @@ const drawParagraphChars = (
     const yTopPt = c.rect.y * MM_TO_PT;
     const yPt = pdfHeightPt - yTopPt - ascent;
 
-    if (c.widthRatio !== 1) {
+    // 합성 bold: stroke 두께를 weight에 비례시킨 연속 표현 (400 미만은 원본 그대로)
+    const strokePt = (c.fontWeight - 400) * (fontSizePt / SYNTHETIC_BOLD_DENOMINATOR_PER_UNIT);
+    const isBold = strokePt > 0;
+    const isItalic = c.fontStyle === 'italic';
+    const hasWidthRatio = c.widthRatio !== 1;
+
+    if (hasWidthRatio || isBold || isItalic) {
       page.pushOperators(
         pushGraphicsState(),
         translate(xPt, yPt),
-        scale(c.widthRatio * 0.95, 1),
+        ...hasWidthRatio ? [scale(c.widthRatio * 0.95, 1)] : [],
+        ...isItalic ? [skewDegrees(SYNTHETIC_ITALIC_SKEW_DEGREES, 0)] : [],
       );
-      page.drawText(c.char, {
-        x: 0,
-        y: 0,
-        size: fontSizePt,
-        font,
-        color,
-      });
+      if (isBold) {
+        page.pushOperators(
+          setLineWidth(strokePt),
+          setStrokingCmykColor(c.color.c / 255, c.color.m / 255, c.color.y / 255, c.color.k / 255),
+          setTextRenderingMode(TextRenderingMode.FillAndOutline),
+        );
+      }
+      page.drawText(c.char, { x: 0, y: 0, size: fontSizePt, font, color });
       page.pushOperators(popGraphicsState());
     } else {
       page.drawText(c.char, {
