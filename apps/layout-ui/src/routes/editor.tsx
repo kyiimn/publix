@@ -35,6 +35,7 @@ import { NewPageLayoutDialog, type NewPageLayoutFormData } from '@/components/pa
 import { OpenPageLayoutDialog, type EditionOption } from '@/components/page-layout/open-page-layout-dialog';
 import { CopyLayoutDialog } from '@/components/page-layout/copy-layout-dialog';
 import { LayoutEditor, type PageInfo } from '@/components/editor/layout-editor';
+import { ProofPrinterSelectDialog } from '@/components/printer-info/proof-printer-select-dialog';
 import { useWorkspace } from '@/contexts/workspace-context';
 import { EditorDialogProvider } from '@/contexts/editor-dialog-context';
 import { useUnsavedChangesGuard } from '@/hooks/use-unsaved-changes-guard';
@@ -59,6 +60,7 @@ import type {
   PageLayoutResponse,
   PageLayoutOpenResponse,
   PrinterInfoListResponse,
+  PrinterInfoResponse,
 } from '@paper-gen/dto';
 
 const logger = createLogger('Editor');
@@ -125,6 +127,7 @@ function EditorPage(): React.ReactElement {
   } | null>(null);
 
   const [hasProofPrinter, setHasProofPrinter] = React.useState(false);
+  const [proofDialogOpen, setProofDialogOpen] = React.useState(false);
 
   const setPressedState = React.useCallback((pressed: boolean): void => {
     setPageStatus((prev) => (prev === null ? prev : (pressed ? 'PRESS' : 'EDIT')));
@@ -369,6 +372,10 @@ function EditorPage(): React.ReactElement {
     }
   }, [mediaUid]);
 
+  const handleSidebarProof = React.useCallback((): void => {
+    setProofDialogOpen(true);
+  }, []);
+
   const handleCopyConfirm = React.useCallback((targetEditionUid: string): void => {
     setCopyDialogOpen(false);
     void handleCopyToEdition(targetEditionUid);
@@ -559,7 +566,6 @@ function EditorPage(): React.ReactElement {
   const groups = React.useMemo<readonly NavGroup[]>(
     () => {
       if (!isEditing) return baseGroups;
-      const proofGroup: NavGroup = { items: [{ label: '교정출력', icon: Printer, onClick: noop }] };
       return [
         {
           items: [
@@ -568,7 +574,7 @@ function EditorPage(): React.ReactElement {
           ],
         },
         { items: [{ label: '저장', icon: Save, onClick: handleSidebarSave }] },
-        ...(hasProofPrinter ? [proofGroup] : []),
+        ...(hasProofPrinter ? [{ items: [{ label: '교정출력', icon: Printer, onClick: handleSidebarProof }] }] : []),
         {
           items: isPressed
             ? [{ label: '강판해제', icon: LockOpen, onClick: handleSidebarUnpress }]
@@ -578,7 +584,7 @@ function EditorPage(): React.ReactElement {
       ];
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [isEditing, isPressed, hasProofPrinter, handleCreateNewPage, handleOpenPage, handleSidebarClose, handleSidebarSave, handleSidebarPress, handleSidebarUnpress, handleSidebarCopy],
+    [isEditing, isPressed, hasProofPrinter, handleCreateNewPage, handleOpenPage, handleSidebarClose, handleSidebarSave, handleSidebarProof, handleSidebarPress, handleSidebarUnpress, handleSidebarCopy],
   );
 
   const pageInfo = React.useMemo<PageInfo | null>(() => {
@@ -757,6 +763,16 @@ function EditorPage(): React.ReactElement {
               editions={allEditions}
               currentEditionUid={currentEditionUid}
               onConfirm={handleCopyConfirm}
+            />
+
+            <ProofPrinterSelectDialog
+              open={proofDialogOpen}
+              onOpenChange={setProofDialogOpen}
+              mediaUid={pageLayout?.mediaUid ?? null}
+              onConfirm={(printer): void => {
+                setProofDialogOpen(false);
+                logger.debug('Proof printer selected', { uid: printer.uid, name: printer.name });
+              }}
             />
 
             {ConfirmLeaveDialog}
