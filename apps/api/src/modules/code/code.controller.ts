@@ -49,7 +49,7 @@ export class CodeDeptController {
       const { companyUid } = requireUser(req);
       const query = deptListQuerySchema.parse(req.query);
       const { page, limit, ...filter } = query;
-      const { items, total } = await this._service.getAll(companyUid, filter);
+      const { items, total } = await this._service.getAll(companyUid, { ...filter, isUse: true });
       res.status(200).json({ ok: true, data: { items, total } });
     } catch (error) {
       next(error);
@@ -79,7 +79,7 @@ export class CodeUserController {
       const { companyUid } = requireUser(req);
       const query = userListQuerySchema.parse(req.query);
       const { page, limit, ...filter } = query;
-      const { items, total } = await this._service.getAll(companyUid, filter);
+      const { items, total } = await this._service.getAll(companyUid, { ...filter, isUse: true });
       res.status(200).json({ ok: true, data: { items, total } });
     } catch (error) {
       next(error);
@@ -109,7 +109,7 @@ export class CodeMediaController {
       const { companyUid } = requireUser(req);
       const query = mediaListQuerySchema.parse(req.query);
       const { page, limit, ...filter } = query;
-      const { items, total } = await this._service.getAll(companyUid, filter);
+      const { items, total } = await this._service.getAll(companyUid, { ...filter, isUse: true });
       res.status(200).json({ ok: true, data: { items, total } });
     } catch (error) {
       next(error);
@@ -139,7 +139,7 @@ export class CodeAdInfoController {
       const { companyUid } = requireUser(req);
       const query = adInfoListQuerySchema.parse(req.query);
       const { page, limit, ...filter } = query;
-      const { items, total } = await this._service.getAll(companyUid, filter);
+      const { items, total } = await this._service.getAll(companyUid, { ...filter, isUse: true });
       res.status(200).json({ ok: true, data: { items, total } });
     } catch (error) {
       next(error);
@@ -169,7 +169,7 @@ export class CodeAdRegionController {
       const { companyUid } = requireUser(req);
       const query = adRegionListQuerySchema.parse(req.query);
       const { page, limit, ...filter } = query;
-      const { items, total } = await this._service.getAll(companyUid, filter);
+      const { items, total } = await this._service.getAll(companyUid, { ...filter, isUse: true });
       res.status(200).json({ ok: true, data: { items, total } });
     } catch (error) {
       next(error);
@@ -199,7 +199,7 @@ export class CodeRegionController {
       const { companyUid } = requireUser(req);
       const query = regionListQuerySchema.parse(req.query);
       const { page, limit, ...filter } = query;
-      const { items, total } = await this._service.getAll(companyUid, filter);
+      const { items, total } = await this._service.getAll(companyUid, { ...filter, isUse: true });
       res.status(200).json({ ok: true, data: { items, total } });
     } catch (error) {
       next(error);
@@ -229,7 +229,7 @@ export class CodePageController {
       const { companyUid } = requireUser(req);
       const query = pageListQuerySchema.parse(req.query);
       const { page, limit, ...filter } = query;
-      const { items, total } = await this._service.getAll(companyUid, filter);
+      const { items, total } = await this._service.getAll(companyUid, { ...filter, isUse: true });
       res.status(200).json({ ok: true, data: { items, total } });
     } catch (error) {
       next(error);
@@ -259,7 +259,7 @@ export class CodeEditionController {
       const { companyUid } = requireUser(req);
       const query = editionListQuerySchema.parse(req.query);
       const { page, limit, ...filter } = query;
-      const { items, total } = await this._service.getAll(companyUid, filter);
+      const { items, total } = await this._service.getAll(companyUid, { ...filter, isUse: true });
       res.status(200).json({ ok: true, data: { items, total } });
     } catch (error) {
       next(error);
@@ -289,7 +289,7 @@ export class CodeSectionController {
       const { companyUid } = requireUser(req);
       const query = sectionListQuerySchema.parse(req.query);
       const { page, limit, ...filter } = query;
-      const { items, total } = await this._service.getAll(companyUid, filter);
+      const { items, total } = await this._service.getAll(companyUid, { ...filter, isUse: true });
       res.status(200).json({ ok: true, data: { items, total } });
     } catch (error) {
       next(error);
@@ -319,7 +319,7 @@ export class CodePageStructController {
       const { companyUid } = requireUser(req);
       const query = pageStructListQuerySchema.parse(req.query);
       const { page, limit, ...filter } = query;
-      const { items, total } = await this._service.getAll(companyUid, filter);
+      const { items, total } = await this._service.getAll(companyUid, { ...filter, isUse: true });
       res.status(200).json({ ok: true, data: { items, total } });
     } catch (error) {
       next(error);
@@ -379,7 +379,7 @@ export class CodeFontInfoController {
       const { companyUid } = requireUser(req);
       const query = fontInfoListQuerySchema.parse(req.query);
       const { page, limit, ...filter } = query;
-      const { items, total } = await this._service.getAll(companyUid, filter);
+      const { items, total } = await this._service.getAll(companyUid, { ...filter, isUse: true });
       res.status(200).json({ ok: true, data: { items, total } });
     } catch (error) {
       next(error);
@@ -419,7 +419,7 @@ export class CodeColorInfoController {
       const { companyUid } = requireUser(req);
       const query = colorInfoListQuerySchema.parse(req.query);
       const { page, limit, ...filter } = query;
-      const { items, total } = await this._service.getAll(companyUid, filter);
+      const { items, total } = await this._service.getAll(companyUid, { ...filter, isUse: true });
       res.status(200).json({ ok: true, data: { items, total } });
     } catch (error) {
       next(error);
@@ -495,7 +495,7 @@ export class CodePrinterDriverController {
       requireUser(req);
       const query = printerDriverListQuerySchema.parse(req.query);
       const { page, limit, ...filter } = query;
-      const { items, total } = await this._service.getAll(filter);
+      const { items, total } = await this._service.getAll({ ...filter, isUse: true });
       res.status(200).json({ ok: true, data: { items, total } });
     } catch (error) {
       next(error);
@@ -525,7 +525,7 @@ export class CodePrinterInfoController {
       const { companyUid } = requireUser(req);
       const query = printerInfoListQuerySchema.parse(req.query);
       const { page, limit, ...filter } = query;
-      const { items, total } = await this._service.getAll(companyUid, filter);
+      const { items, total } = await this._service.getAll(companyUid, { ...filter, isUse: true });
       res.status(200).json({ ok: true, data: { items, total } });
     } catch (error) {
       next(error);
