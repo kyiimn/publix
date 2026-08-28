@@ -952,6 +952,7 @@ enum ProofPrintPageType {
 
 enum ProofPrintStatus {
   INIT
+  PRESS_PDF_GEN
   PRINTING
   SUCCESS
   ERROR
