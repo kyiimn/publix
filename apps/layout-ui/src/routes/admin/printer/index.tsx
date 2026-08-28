@@ -280,7 +280,7 @@ function PrinterPage(): React.ReactElement {
           if (isEdit && uid) {
             await fetchApi<PrinterInfoResponse>(`/admin/printer-info/${uid}`, {
               method: 'PATCH',
-              body: JSON.stringify({ ip: data.ip, port: data.port, type: data.type, sort: data.sort, isUse: data.isUse }),
+              body: JSON.stringify({ name: data.name, ip: data.ip, port: data.port, type: data.type, sort: data.sort, isUse: data.isUse }),
             });
           } else {
             await fetchApi<PrinterInfoResponse>('/admin/printer-info', {

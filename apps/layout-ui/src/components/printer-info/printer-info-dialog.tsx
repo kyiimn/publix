@@ -89,8 +89,9 @@ interface PrinterInfoDialogProps {
 
 /**
  * Dialog for creating and editing printer info (교정프린터).
- * mediaUid and printerDriverUid are only editable at create time
- * (both are FKs; name is part of the (mediaUid, name) unique key).
+ * mediaUid and printerDriverUid are only editable at create time (both are FKs).
+ * name is editable in both modes — it is part of the (mediaUid, name) unique key,
+ * but mediaUid is fixed at edit time, so duplicates are rejected by the server (422).
  *
  * @param props - {@link PrinterInfoDialogProps}
  * @returns The rendered dialog component.
@@ -406,7 +407,6 @@ export function PrinterInfoDialog({
                   value={form.name}
                   onChange={(e) => setForm((prev) => ({ ...prev, name: e.target.value }))}
                   placeholder="프린터명을 입력하세요"
-                  disabled={isEdit}
                 />
                 {fieldErrors.name && (
                   <p className="text-sm text-destructive">{fieldErrors.name.join(', ')}</p>
