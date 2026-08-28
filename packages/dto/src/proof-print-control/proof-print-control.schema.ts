@@ -29,14 +29,14 @@ export type CreateProofPrintControlRequest = z.infer<typeof createProofPrintCont
 
 /**
  * 교정지 출력 상태 변경 요청 스키마.
- * 출력 진행(`PRINTING`), 성공(`SUCCESS`), 실패(`ERROR`)로 상태를 전이할 때 사용한다.
+ * 출력 진행(`PRESS_PDF_GEN`, `PRINTING`), 성공(`SUCCESS`), 실패(`ERROR`)로 상태를 전이할 때 사용한다.
  *
  * @example
  * // PATCH /proof-print-controls/{uid}/status
  * { status: ProofPrintStatus.SUCCESS }
  */
 export const updateProofPrintControlStatusSchema = z.object({
-  status: z.enum([ProofPrintStatus.INIT, ProofPrintStatus.PRINTING, ProofPrintStatus.SUCCESS, ProofPrintStatus.ERROR]),
+  status: z.enum([ProofPrintStatus.INIT, ProofPrintStatus.PRESS_PDF_GEN, ProofPrintStatus.PRINTING, ProofPrintStatus.SUCCESS, ProofPrintStatus.ERROR]),
 });
 
 /** {@link updateProofPrintControlStatusSchema}에서 추론된 타입. */
@@ -52,7 +52,7 @@ export type UpdateProofPrintControlStatusRequest = z.infer<typeof updateProofPri
 export const proofPrintControlListQuerySchema = z.object({
   mediaUid: z.string().uuid(),
   pageType: z.enum([ProofPrintPageType.PAGE_LAYOUT, ProofPrintPageType.PAGE_LAYOUT_AD]).optional(),
-  status: z.enum([ProofPrintStatus.INIT, ProofPrintStatus.PRINTING, ProofPrintStatus.SUCCESS, ProofPrintStatus.ERROR]).optional(),
+  status: z.enum([ProofPrintStatus.INIT, ProofPrintStatus.PRESS_PDF_GEN, ProofPrintStatus.PRINTING, ProofPrintStatus.SUCCESS, ProofPrintStatus.ERROR]).optional(),
   targetUid: z.string().uuid().optional(),
 });
 

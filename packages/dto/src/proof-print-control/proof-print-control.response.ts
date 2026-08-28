@@ -3,6 +3,7 @@ import type { ProofPrintPageType, ProofPrintStatus } from "./proof-print-control
 /** 교정지 출력 상태 한글 라벨. */
 export const PROOF_PRINT_STATUS_LABELS: Record<ProofPrintStatus, string> = {
   INIT: "대기",
+  PRESS_PDF_GEN: "인쇄PDF 생성",
   PRINTING: "출력중",
   SUCCESS: "완료",
   ERROR: "오류",
@@ -11,6 +12,7 @@ export const PROOF_PRINT_STATUS_LABELS: Record<ProofPrintStatus, string> = {
 /** 교정지 출력 상태 배지 스타일. */
 export const PROOF_PRINT_STATUS_STYLES: Record<ProofPrintStatus, string> = {
   INIT: "bg-muted text-muted-foreground",
+  PRESS_PDF_GEN: "bg-amber-100 text-amber-800 dark:bg-amber-900 dark:text-amber-200",
   PRINTING: "bg-amber-100 text-amber-800 dark:bg-amber-900 dark:text-amber-200",
   SUCCESS: "bg-green-100 text-green-800 dark:bg-green-900 dark:text-green-200",
   ERROR: "bg-red-100 text-red-800 dark:bg-red-900 dark:text-red-200",
