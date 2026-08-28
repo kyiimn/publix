@@ -14,6 +14,7 @@ import { FontInfoService } from "@/modules/admin/font-info/font-info.service";
 import { ColorInfoService } from "@/modules/admin/color-info/color-info.service";
 import { PageHeaderService } from "@/modules/planner/page-header/page-header.service";
 import { PageTemplateService } from "@/modules/planner/page-template/page-template.service";
+import { PrinterDriverService } from "@/modules/system/printer-driver/printer-driver.service";
 import { requireUser } from "@/lib/request-guards";
 import {
   uidParamSchema,
@@ -32,6 +33,7 @@ import {
   colorInfoListQuerySchema,
   pageHeaderListQuerySchema,
   pageTemplateListQuerySchema,
+  printerDriverListQuerySchema,
 } from "@paper-gen/dto";
 
 /* ------------------------------------------------------------------ */
@@ -474,6 +476,36 @@ export class CodePageTemplateController {
       const query = pageTemplateListQuerySchema.parse(req.query);
       const result = await this._service.getAll(companyUid, query);
       res.status(200).json({ ok: true, data: result });
+    } catch (error) {
+      next(error);
+    }
+  };
+}
+
+/* ------------------------------------------------------------------ */
+/*  PrinterDriver (read-only, system service reused)                  */
+/* ------------------------------------------------------------------ */
+export class CodePrinterDriverController {
+  constructor(private readonly _service: PrinterDriverService) {}
+
+  getAll = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+    try {
+      requireUser(req);
+      const query = printerDriverListQuerySchema.parse(req.query);
+      const { page, limit, ...filter } = query;
+      const { items, total } = await this._service.getAll(filter);
+      res.status(200).json({ ok: true, data: { items, total } });
+    } catch (error) {
+      next(error);
+    }
+  };
+
+  getByUid = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+    try {
+      requireUser(req);
+      const driver = String(req.params.driver ?? "");
+      const row = await this._service.getByUid(driver);
+      res.status(200).json({ ok: true, data: row });
     } catch (error) {
       next(error);
     }

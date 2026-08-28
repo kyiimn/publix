@@ -16,6 +16,7 @@ import { FontInfoService } from "@/modules/admin/font-info/font-info.service";
 import { ColorInfoService } from "@/modules/admin/color-info/color-info.service";
 import { PageHeaderService } from "@/modules/planner/page-header/page-header.service";
 import { PageTemplateService } from "@/modules/planner/page-template/page-template.service";
+import { PrinterDriverService } from "@/modules/system/printer-driver/printer-driver.service";
 import {
   CodeDeptController,
   CodeUserController,
@@ -32,6 +33,7 @@ import {
   CodeColorInfoController,
   CodePageHeaderController,
   CodePageTemplateController,
+  CodePrinterDriverController,
 } from "./code.controller";
 
 // Services (shared with admin module)
@@ -50,6 +52,7 @@ const fontInfoService = new FontInfoService();
 const colorInfoService = new ColorInfoService();
 const pageHeaderService = new PageHeaderService();
 const pageTemplateService = new PageTemplateService();
+const printerDriverService = new PrinterDriverService();
 
 // Controllers (read-only)
 const deptController = new CodeDeptController(deptService);
@@ -67,6 +70,7 @@ const fontInfoController = new CodeFontInfoController(fontInfoService);
 const colorInfoController = new CodeColorInfoController(colorInfoService);
 const pageHeaderController = new CodePageHeaderController(pageHeaderService);
 const pageTemplateController = new CodePageTemplateController(pageTemplateService);
+const printerDriverController = new CodePrinterDriverController(printerDriverService);
 
 // Sub-routers (GET only)
 const deptRouter = Router({ mergeParams: true });
@@ -129,6 +133,10 @@ pageHeaderRouter.get("/", pageHeaderController.getAll);
 const pageTemplateRouter = Router({ mergeParams: true });
 pageTemplateRouter.get("/", pageTemplateController.getAll);
 
+const printerDriverRouter = Router({ mergeParams: true });
+printerDriverRouter.get("/", printerDriverController.getAll);
+printerDriverRouter.get("/:driver", printerDriverController.getByUid);
+
 // Main router — authenticate + requireCompanyScope (no requireAdmin)
 const router = Router();
 router.use(authenticate);
@@ -149,5 +157,6 @@ router.use("/font-info", fontInfoRouter);
 router.use("/color-info", colorInfoRouter);
 router.use("/page-header", pageHeaderRouter);
 router.use("/page-template", pageTemplateRouter);
+router.use("/printer-driver", printerDriverRouter);
 
 export default router;
