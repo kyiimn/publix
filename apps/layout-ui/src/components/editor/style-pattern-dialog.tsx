@@ -15,9 +15,6 @@ import { PatternPreview } from '@/components/editor/pattern-preview';
 import { Textarea } from '../ui/textarea';
 
 const FONT_WEIGHT_LABELS: Record<number, string> = {
-  100: '100 (Thin)',
-  200: '200 (ExtraLight)',
-  300: '300 (Light)',
   400: '400 (Regular)',
   500: '500 (Medium)',
   600: '600 (SemiBold)',

@@ -35,23 +35,12 @@ import {
   WidthWide,
 } from '@mui/icons-material';
 import { CaseSensitive } from 'lucide-react';
+import { FONT_WEIGHT_OPTIONS } from '../text-style';
 
 type FontOption = { name: string };
 type ColorOption = { name: string; cyan: number; magenta: number; yellow: number; black: number };
 
 const NULL_VALUE = '__null__';
-
-const FONT_WEIGHT_OPTIONS = [
-  { value: '100', label: '100 (Thin)' },
-  { value: '200', label: '200 (ExtraLight)' },
-  { value: '300', label: '300 (Light)' },
-  { value: '400', label: '400 (Regular)' },
-  { value: '500', label: '500 (Medium)' },
-  { value: '600', label: '600 (SemiBold)' },
-  { value: '700', label: '700 (Bold)' },
-  { value: '800', label: '800 (ExtraBold)' },
-  { value: '900', label: '900 (Black)' },
-] as const;
 
 const TEXT_ALIGN_OPTIONS: { value: TextAlign; icon: React.ReactElement }[] = [
   { value: 'justify', icon: <FormatAlignJustify fontSize="small" /> },
