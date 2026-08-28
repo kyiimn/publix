@@ -23,12 +23,13 @@ export const updateAdRegionSchema = z.object({
   isUse: z.boolean().optional(),
 });
 
-import { paginationSchema, sortOrderSchema, searchSchema } from "../shared/pagination.schema.js";
+import { paginationSchema, sortOrderSchema, searchSchema, booleanFilterSchema } from "../shared/pagination.schema.js";
 
 export const adRegionListQuerySchema = paginationSchema.extend({
   sortBy: z.enum(["sort", "name", "code"]).default("sort"),
   sortOrder: sortOrderSchema.default("asc"),
   mediaUid: z.string().uuid().optional(),
+  isUse: booleanFilterSchema,
 }).merge(searchSchema);
 
 export type AdRegionListQuery = z.infer<typeof adRegionListQuerySchema>;

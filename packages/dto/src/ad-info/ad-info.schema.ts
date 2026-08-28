@@ -26,12 +26,13 @@ export const updateAdInfoSchema = z.object({
   sort: z.number().int().optional(),
 });
 
-import { paginationSchema, sortOrderSchema, searchSchema } from "../shared/pagination.schema.js";
+import { paginationSchema, sortOrderSchema, searchSchema, booleanFilterSchema } from "../shared/pagination.schema.js";
 
 export const adInfoListQuerySchema = paginationSchema.extend({
   sortBy: z.enum(["sort", "name", "createdAt"]).default("sort"),
   sortOrder: sortOrderSchema.default("asc"),
   mediaUid: z.string().uuid().optional(),
+  isUse: booleanFilterSchema,
 }).merge(searchSchema);
 
 export type AdInfoListQuery = z.infer<typeof adInfoListQuerySchema>;
