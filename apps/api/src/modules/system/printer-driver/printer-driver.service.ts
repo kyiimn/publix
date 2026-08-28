@@ -36,12 +36,13 @@ const parseLpinfoOutput = (stdout: string): CupsDriverRow[] => {
 
 export class PrinterDriverService {
   getAll = async (query: PrinterDriverListQuery) => {
-    const { page, limit, sortBy, sortOrder, search, manufacturer } = query;
+    const { page, limit, sortBy, sortOrder, search, manufacturer, isUse } = query;
     const effectiveLimit = page ? (limit ?? DEFAULT_LIMIT) : undefined;
 
     const where = {
       ...(search !== undefined && { name: { contains: search, mode: "insensitive" as const } }),
       ...(manufacturer !== undefined && { manufacturer }),
+      ...(isUse !== undefined && { isUse }),
     };
 
     const items = effectiveLimit
