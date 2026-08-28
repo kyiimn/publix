@@ -45,7 +45,7 @@ model UserInfo {
   tokens    UserToken[]
   userRoles UserRole[]
   pagePlans PagePlan[]
-  logs      Log[]     @relation("log_user")
+  logs      Log[]       @relation("log_user")
 
   @@map("user_info")
 }
@@ -93,7 +93,7 @@ model CompanyInfo {
   fontInfos    FontInfo[]
   colorInfos   ColorInfo[]
   outputInfos  OutputInfo[]
-  logs         Log[]          @relation("log_company")
+  logs         Log[]         @relation("log_company")
 
   @@map("company_info")
 }
@@ -142,7 +142,7 @@ model MediaInfo {
   publishes       Publish[]
   pageHeaders     PageHeader[]
   mediaAIInfos    MediaAIInfo[]
-  logs            Log[]      @relation("log_media")
+  logs            Log[]            @relation("log_media")
 
   @@unique([mediaId, companyUid])
   @@map("media_info")
@@ -184,8 +184,8 @@ model AdInfo {
   mediaUid    String   @map("media_uid")
   name        String   @db.VarChar(128)
   description String?  @db.VarChar(4096)
-  height      Decimal @db.Decimal(6,1)
-  width       Decimal @db.Decimal(6,1)
+  height      Decimal  @db.Decimal(6, 1)
+  width       Decimal  @db.Decimal(6, 1)
   isUse       Boolean  @default(true)
   sort        Int      @default(0)
   createdAt   DateTime @default(now()) @map("created_at")
@@ -286,11 +286,36 @@ model SectionInfo {
   @@map("section_info")
 }
 
-model PrinterInfo {
-  uid          String     @id @default(uuid())
-  mediaInfo    MediaInfo? @relation(fields: [mediaInfoUid], references: [uid])
-  mediaInfoUid String?
+model PrinterDriver {
+  driver       String   @id @db.VarChar(128)
+  manufacturer String   @db.VarChar(128)
+  name         String   @db.VarChar(256)
+  isUse        Boolean  @default(true)
+  createdAt    DateTime @default(now()) @map("created_at")
+  updatedAt    DateTime @updatedAt @map("updated_at")
 
+  printerInfos PrinterInfo[]
+
+  @@index([manufacturer, name])
+  @@map("printer_driver")
+}
+
+model PrinterInfo {
+  uid              String   @id @default(uuid())
+  mediaUid         String   @map("media_uid")
+  printerDriverUid String   @map("printer_driver_uid") @db.VarChar(128)
+  name             String   @map("name") @db.VarChar(128)
+  ip               String?  @db.VarChar(15)
+  port             Int
+  sort             Int      @default(0)
+  isUse            Boolean  @default(true) @map("is_use")
+  createdAt        DateTime @default(now()) @map("created_at")
+  updatedAt        DateTime @updatedAt @map("updated_at")
+
+  media         MediaInfo     @relation(fields: [mediaUid], references: [uid], onDelete: Cascade)
+  printerDriver PrinterDriver @relation(fields: [printerDriverUid], references: [driver], onDelete: Cascade)
+
+  @@unique([mediaUid, name])
   @@map("printer_info")
 }
 
@@ -302,10 +327,10 @@ model PageStructInfo {
   sort     Int     @default(0)
   isUse    Boolean @default(true)
 
-  media         MediaInfo      @relation(fields: [mediaUid], references: [uid], onDelete: Cascade)
-  pageHeaders   PageHeader[]
-  weekPlans     WeekPlan[]
-  pagePlans     PagePlan[]
+  media       MediaInfo    @relation(fields: [mediaUid], references: [uid], onDelete: Cascade)
+  pageHeaders PageHeader[]
+  weekPlans   WeekPlan[]
+  pagePlans   PagePlan[]
 
   @@unique([mediaUid, name])
   @@map("page_struct_info")
@@ -584,10 +609,10 @@ model PageTemplate {
   updatedUserUid String?  @map("updated_user_uid")
   updatedAt      DateTime @updatedAt @map("updated_at")
 
-  media       MediaInfo      @relation(fields: [mediaUid], references: [uid])
-  pageHeader  PageHeader     @relation(fields: [pageHeaderUid], references: [uid])
-  createdUser UserInfo?      @relation("page_template_created_user", fields: [createdUserUid], references: [uid], onDelete: SetNull)
-  updatedUser UserInfo?      @relation("page_template_updated_user", fields: [updatedUserUid], references: [uid], onDelete: SetNull)
+  media       MediaInfo  @relation(fields: [mediaUid], references: [uid])
+  pageHeader  PageHeader @relation(fields: [pageHeaderUid], references: [uid])
+  createdUser UserInfo?  @relation("page_template_created_user", fields: [createdUserUid], references: [uid], onDelete: SetNull)
+  updatedUser UserInfo?  @relation("page_template_updated_user", fields: [updatedUserUid], references: [uid], onDelete: SetNull)
   weekPlans   WeekPlan[]
   pagePlans   PagePlan[]
 
@@ -757,10 +782,10 @@ model Log {
   userRoles   Json?   @map("user_roles")
 
   // ── Target (what) ───────────────────────────────
-  module      LogModule
-  action      LogAction
-  entityType  String  @map("entity_type")
-  entityUid   String? @map("entity_uid")
+  module     LogModule
+  action     LogAction
+  entityType String    @map("entity_type")
+  entityUid  String?   @map("entity_uid")
 
   // ── Request context (how) ───────────────────────
   method       String? @map("method")
@@ -780,7 +805,7 @@ model Log {
   // ── Relations ────────────────────────────────────
   company CompanyInfo @relation(fields: [companyUid], references: [uid], onDelete: Restrict, name: "log_company")
   user    UserInfo?   @relation(fields: [userUid], references: [uid], onDelete: SetNull, name: "log_user")
-  media   MediaInfo?   @relation(fields: [mediaUid], references: [uid], onDelete: SetNull, name: "log_media")
+  media   MediaInfo?  @relation(fields: [mediaUid], references: [uid], onDelete: SetNull, name: "log_media")
 
   // ── Indexes ──────────────────────────────────────
   @@index([companyUid, createdAt(sort: Desc)], name: "log_company_created_idx")
@@ -791,7 +816,6 @@ model Log {
   @@index([module, createdAt(sort: Desc)], name: "log_module_created_idx")
   @@index([requestId], name: "log_request_idx")
   @@index([companyUid, action, createdAt(sort: Desc)], name: "log_company_action_created_idx")
-
   @@map("log")
 }
 
