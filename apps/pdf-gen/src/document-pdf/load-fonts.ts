@@ -19,7 +19,7 @@ const logger = createLogger('LoadFonts');
  * @example
  * ```ts
  * const fonts = await loadFonts('company-001');
- * // → [{ family: 'Pretendard', weight: 400, style: 'normal', base64Data: 'AA...' }]
+ * // → [{ family: 'Pretendard', base64Data: 'AA...' }]
  * ```
  */
 export const loadFonts = async (companyUid: string): Promise<FontEntry[]> => {
@@ -47,8 +47,6 @@ export const loadFonts = async (companyUid: string): Promise<FontEntry[]> => {
 
       fonts.push({
         family: fontInfo.name,
-        weight: 400,
-        style: 'normal',
         base64Data,
       });
 

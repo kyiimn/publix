@@ -36,8 +36,6 @@ const toFonts = async (items: FontInfoListResponse['items']): Promise<Font[]> =>
       const base64Data = await fetchFontBase64(f.uid);
       return {
         family: f.name,
-        weight: 400,
-        style: 'normal' as const,
         ttfFilename: `${origin}/storage/font/${f.uid}`,
         base64Data,
       };

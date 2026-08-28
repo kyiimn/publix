@@ -45,8 +45,6 @@ export const extractPostData = async (options: ExtractPostDataOptions): Promise<
   const fontLoader = FontLoaderEngineImpl.create();
   const fontInputs: Font[] = fonts.map((f) => ({
     family: f.family,
-    weight: f.weight,
-    style: f.style,
     base64Data: f.base64Data,
   }));
   await fontLoader.init(fontInputs);

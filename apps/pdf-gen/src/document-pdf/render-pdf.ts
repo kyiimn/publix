@@ -42,11 +42,7 @@ export type RenderPdfResult = {
 type FontKey = string;
 type FontCache = Map<FontKey, PDFFont>;
 
-const buildFontKey = (family: string, weight: number): FontKey => `${family}|${weight}`;
-
-const normalizeWeight = (fontWeight: number): number => {
-  return fontWeight > 0 ? fontWeight : 400;
-};
+const buildFontKey = (family: string): FontKey => family;
 
 /**
  * 합성 bold의 stroke 두께 계수 분모 (fontSizePt 대비).
@@ -64,7 +60,7 @@ const SYNTHETIC_ITALIC_SKEW_DEGREES = 14;
 const embedFonts = async (pdfDoc: PDFDocument, fonts: FontEntry[]): Promise<FontCache> => {
   const cache: FontCache = new Map();
   for (const entry of fonts) {
-    const key = buildFontKey(entry.family, entry.weight);
+    const key = buildFontKey(entry.family);
     if (cache.has(key)) continue;
     const buffer = Buffer.from(entry.base64Data, 'base64');
     const font = await pdfDoc.embedFont(buffer, { subset: true });
@@ -73,12 +69,9 @@ const embedFonts = async (pdfDoc: PDFDocument, fonts: FontEntry[]): Promise<Font
   return cache;
 };
 
-const resolveFont = (cache: FontCache, fontFamily: string, fontWeight: number): PDFFont => {
-  const weight = normalizeWeight(fontWeight);
-  const exact = cache.get(buildFontKey(fontFamily, weight));
+const resolveFont = (cache: FontCache, fontFamily: string): PDFFont => {
+  const exact = cache.get(buildFontKey(fontFamily));
   if (exact !== undefined) return exact;
-  const familyMatch = [...cache.entries()].find(([k]) => k.startsWith(`${fontFamily}|`));
-  if (familyMatch !== undefined) return familyMatch[1];
   const fallback = cache.values().next();
   if (fallback.done === false) return fallback.value;
   throw new Error('No fonts embedded in PDF document');
@@ -91,7 +84,7 @@ const drawParagraphChars = (
 ): void => {
   const { height: pdfHeightPt } = page.getSize();
   for (const c of chars) {
-    const font = resolveFont(cache, c.fontFamily, c.fontWeight);
+    const font = resolveFont(cache, c.fontFamily);
     const fontSizePt = c.fontSize * MM_TO_PT;
     const ascent = font.heightAtSize(fontSizePt, { descender: false });
     const color = cmyk(c.color.c / 255, c.color.m / 255, c.color.y / 255, c.color.k / 255);
