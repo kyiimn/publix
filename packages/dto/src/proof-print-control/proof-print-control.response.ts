@@ -11,7 +11,6 @@ export type ProofPrintControlResponse = {
   printerUid: string;
   pageType: ProofPrintPageType;
   targetUid: string;
-  data: string; // JSON 직렬화된 교정지 렌더링 스냅샷 (@db.Text)
   status: ProofPrintStatus;
   printedUserUid: string;
   createdAt: string; // ISO 8601
