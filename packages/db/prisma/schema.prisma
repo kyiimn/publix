@@ -736,7 +736,6 @@ model ProofPrintControl {
   printerUid     String             @map("printer_uid")
   pageType       ProofPrintPageType @map("page_type")
   targetUid      String             @map("target_uid")
-  data           String             @db.Text()
   status         ProofPrintStatus   @default(INIT)
   printedUserUid String             @map("printed_user_uid")
   createdAt      DateTime           @default(now()) @map("created_at")
@@ -914,6 +913,7 @@ enum LogAction {
   GENERATE_DAILY
   COPY_TO_DAY
   ASSIGN_OUTPUT
+  PROOF_PRINT
   AI_FIT_TEXT
   UPSERT
 }
