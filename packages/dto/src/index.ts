@@ -103,6 +103,7 @@ export * from "./printer-driver/printer-driver.schema.js";
 export * from "./printer-driver/printer-driver.response.js";
 
 // ── Printer Info ─────────────────────────────────────────────────────
+export * from "./printer-info/printer-info.enum.js";
 export * from "./printer-info/printer-info.schema.js";
 export * from "./printer-info/printer-info.response.js";
 
