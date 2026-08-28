@@ -15,6 +15,7 @@ import { ColorInfoService } from "@/modules/admin/color-info/color-info.service"
 import { PageHeaderService } from "@/modules/planner/page-header/page-header.service";
 import { PageTemplateService } from "@/modules/planner/page-template/page-template.service";
 import { PrinterDriverService } from "@/modules/system/printer-driver/printer-driver.service";
+import { PrinterInfoService } from "@/modules/admin/printer-info/printer-info.service";
 import { requireUser } from "@/lib/request-guards";
 import {
   uidParamSchema,
@@ -34,6 +35,7 @@ import {
   pageHeaderListQuerySchema,
   pageTemplateListQuerySchema,
   printerDriverListQuerySchema,
+  printerInfoListQuerySchema,
 } from "@paper-gen/dto";
 
 /* ------------------------------------------------------------------ */
@@ -506,6 +508,25 @@ export class CodePrinterDriverController {
       const driver = String(req.params.driver ?? "");
       const row = await this._service.getByUid(driver);
       res.status(200).json({ ok: true, data: row });
+    } catch (error) {
+      next(error);
+    }
+  };
+}
+
+/* ------------------------------------------------------------------ */
+/*  PrinterInfo (read-only, admin service reused)                     */
+/* ------------------------------------------------------------------ */
+export class CodePrinterInfoController {
+  constructor(private readonly _service: PrinterInfoService) {}
+
+  getAll = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+    try {
+      const { companyUid } = requireUser(req);
+      const query = printerInfoListQuerySchema.parse(req.query);
+      const { page, limit, ...filter } = query;
+      const { items, total } = await this._service.getAll(companyUid, filter);
+      res.status(200).json({ ok: true, data: { items, total } });
     } catch (error) {
       next(error);
     }

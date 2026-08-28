@@ -17,6 +17,7 @@ import { ColorInfoService } from "@/modules/admin/color-info/color-info.service"
 import { PageHeaderService } from "@/modules/planner/page-header/page-header.service";
 import { PageTemplateService } from "@/modules/planner/page-template/page-template.service";
 import { PrinterDriverService } from "@/modules/system/printer-driver/printer-driver.service";
+import { PrinterInfoService } from "@/modules/admin/printer-info/printer-info.service";
 import {
   CodeDeptController,
   CodeUserController,
@@ -34,6 +35,7 @@ import {
   CodePageHeaderController,
   CodePageTemplateController,
   CodePrinterDriverController,
+  CodePrinterInfoController,
 } from "./code.controller";
 
 // Services (shared with admin module)
@@ -53,6 +55,7 @@ const colorInfoService = new ColorInfoService();
 const pageHeaderService = new PageHeaderService();
 const pageTemplateService = new PageTemplateService();
 const printerDriverService = new PrinterDriverService();
+const printerInfoService = new PrinterInfoService();
 
 // Controllers (read-only)
 const deptController = new CodeDeptController(deptService);
@@ -71,6 +74,7 @@ const colorInfoController = new CodeColorInfoController(colorInfoService);
 const pageHeaderController = new CodePageHeaderController(pageHeaderService);
 const pageTemplateController = new CodePageTemplateController(pageTemplateService);
 const printerDriverController = new CodePrinterDriverController(printerDriverService);
+const printerInfoController = new CodePrinterInfoController(printerInfoService);
 
 // Sub-routers (GET only)
 const deptRouter = Router({ mergeParams: true });
@@ -137,6 +141,9 @@ const printerDriverRouter = Router({ mergeParams: true });
 printerDriverRouter.get("/", printerDriverController.getAll);
 printerDriverRouter.get("/:driver", printerDriverController.getByUid);
 
+const printerInfoRouter = Router({ mergeParams: true });
+printerInfoRouter.get("/", printerInfoController.getAll);
+
 // Main router — authenticate + requireCompanyScope (no requireAdmin)
 const router = Router();
 router.use(authenticate);
@@ -158,5 +165,6 @@ router.use("/color-info", colorInfoRouter);
 router.use("/page-header", pageHeaderRouter);
 router.use("/page-template", pageTemplateRouter);
 router.use("/printer-driver", printerDriverRouter);
+router.use("/printer-info", printerInfoRouter);
 
 export default router;
