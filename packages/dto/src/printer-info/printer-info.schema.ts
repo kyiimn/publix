@@ -52,10 +52,12 @@ export type CreatePrinterInfoRequest = z.infer<typeof createPrinterInfoSchema>;
 
 /**
  * 프린터 정보 수정 요청 스키마.
- * `name`은 unique 키 (mediaUid, name)의 일부이므로 의도적으로 제외되어 변경할 수 없다.
- * `mediaUid`, `printerDriverUid`도 FK이므로 수정 대상에서 제외한다.
+ * `name`은 unique 키 (mediaUid, name)의 일부이지만 매체(mediaUid)가 수정 시 고정되므로
+ * 프린터명 변경을 허용한다. 동일 매체 내 중복 이름은 422(DUPLICATE)로 반환된다.
+ * `mediaUid`, `printerDriverUid`는 FK이므로 수정 대상에서 제외한다.
  */
 export const updatePrinterInfoSchema = z.object({
+  name: z.string().min(1).max(128).optional(),
   ip: z.string().ipv4().optional(),
   port: z.number().int().min(PORT_MIN).max(PORT_MAX).optional(),
   type: z.enum([NetworkPrinterType.JET_DIRECT, NetworkPrinterType.IPP, NetworkPrinterType.LPD]).optional(),
