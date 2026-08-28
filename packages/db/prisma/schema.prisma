@@ -41,11 +41,12 @@ model UserInfo {
   pageHeadersCreated   PageHeader[]   @relation("page_header_created_user")
   pageHeadersUpdated   PageHeader[]   @relation("page_header_updated_user")
 
-  weekPlans WeekPlan[]
-  tokens    UserToken[]
-  userRoles UserRole[]
-  pagePlans PagePlan[]
-  logs      Log[]       @relation("log_user")
+  weekPlans          WeekPlan[]
+  tokens             UserToken[]
+  userRoles          UserRole[]
+  pagePlans          PagePlan[]
+  logs               Log[]               @relation("log_user")
+  proofPrintControls ProofPrintControl[]
 
   @@map("user_info")
 }
@@ -744,9 +745,11 @@ model ProofPrintControl {
   createdAt      DateTime           @default(now()) @map("created_at")
   updatedAt      DateTime           @updatedAt @map("updated_at")
 
-  printer PrinterInfo @relation(fields: [printerUid], references: [uid], onDelete: Cascade)
-  media   MediaInfo   @relation(fields: [mediaUid], references: [uid], onDelete: Cascade)
+  printedUser UserInfo    @relation(fields: [printedUserUid], references: [uid], onDelete: Cascade)
+  printer     PrinterInfo @relation(fields: [printerUid], references: [uid], onDelete: Cascade)
+  media       MediaInfo   @relation(fields: [mediaUid], references: [uid], onDelete: Cascade)
 
+  @@index([mediaUid, createdAt], name: "idx_proof_print_control_media_created")
   @@map("proof_print_control")
 }
 
