@@ -17,6 +17,25 @@ import {
   resolveTdsFromLayouts,
 } from '@/components/editor/layout-editor-utils';
 
+/**
+ * 두 부분 스타일 객체를 필드 단위로 비교한다.
+ * 커서 이동마다 발화하는 `styleChange` 이벤트에서 동일 값 재렌더를 막기 위함이다.
+ *
+ * @param a - 이전 부분 스타일 (undefined 가능)
+ * @param b - 새 부분 스타일 (undefined 가능)
+ * @returns 모든 필드가 동등하면 true (undefined === undefined 포함)
+ */
+const shallowEqualStyle = (
+  a: Record<string, unknown> | undefined,
+  b: Record<string, unknown> | undefined,
+): boolean => {
+  if (a === b) return true;
+  if (!a || !b) return false;
+  const aKeys = Object.keys(a);
+  if (aKeys.length !== Object.keys(b).length) return false;
+  return aKeys.every((key) => a[key] === b[key]);
+};
+
 type UseEditorSelectionStyleOptions = {
   /** EditManager ref — 이벤트 구독용. */
   editManagerRef: React.RefObject<EditManager | null>;
@@ -169,6 +188,50 @@ export const useEditorSelectionStyle = ({
       manager.removeEventListener('layoutSelectionChange', handleLayoutSelectionChange);
     };
   }, [editManagerRef, recomputeSelectionBoxStyle, recomputeSelectionImageStyle, recomputeSelectionTdStyle]);
+
+  React.useEffect(() => {
+    if (!editManagerRef.current) return;
+    const manager = editManagerRef.current;
+
+    /**
+     * 텍스트 편집 포커스 중에는 런(인라인) 스타일이 커서/selection 위치를
+     * 따라가므로, 서브모듈이 계산한 유효 스타일 페이로드를 그대로 채택한다.
+     * 커서 이동마다 발화하므로 동일 값 재렌더를 shallow 비교로 스킵한다.
+     */
+    const handleStyleChange = (event: EditManagerEvent): void => {
+      const style = event.style;
+      if (!style) return;
+      setSelectionTextStyle((prev) =>
+        shallowEqualStyle(prev, style.textStyle) ? prev : style.textStyle,
+      );
+      setSelectionParagraphStyle((prev) =>
+        shallowEqualStyle(prev, style.paragraphStyle) ? prev : style.paragraphStyle,
+      );
+    };
+
+    /**
+     * 포커스가 사라지면 런 기반 표시는 무효가 된다 — 선택 상태를
+     * layoutSelectionChange 경로와 동일한 paragraph 기준 계산으로 되돌린다.
+     */
+    const handleFocusChange = (): void => {
+      if (manager.focusedParagraph) return;
+      const paragraphLayouts = resolveParagraphsFromLayouts(selectedLayoutsRef.current);
+      if (paragraphLayouts.length < 1) {
+        setSelectionTextStyle(undefined);
+        setSelectionParagraphStyle(undefined);
+      } else {
+        setSelectionTextStyle(recomputeSelectionTextStyle(paragraphLayouts));
+        setSelectionParagraphStyle(recomputeSelectionParagraphStyle(paragraphLayouts));
+      }
+    };
+
+    manager.addEventListener('styleChange', handleStyleChange);
+    manager.addEventListener('focusChange', handleFocusChange);
+    return () => {
+      manager.removeEventListener('styleChange', handleStyleChange);
+      manager.removeEventListener('focusChange', handleFocusChange);
+    };
+  }, [editManagerRef]);
 
   return {
     selectedLayouts,
