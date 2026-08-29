@@ -30,7 +30,7 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from '@/components/ui/alert-dialog';
-import { LayoutEditor } from '@/components/editor/layout-editor';
+import { LayoutEditor, type LayoutEditorHandle } from '@/components/editor/layout-editor';
 import { genUUID } from 'layout-element/react';
 import type { DocumentData, BoxData } from 'layout-element/react';
 import { useSelectDefault } from '@/hooks/use-select-default';
@@ -109,15 +109,14 @@ function TemplateFormPage(): React.ReactElement {
   const [deleteAlertOpen, setDeleteAlertOpen] = React.useState(false);
   const [loadingTemplate, setLoadingTemplate] = React.useState(false);
 
+  const editorRef = React.useRef<LayoutEditorHandle>(null);
+
   // ── LayoutEditor 데이터 ────────────────────────────────────────────────
-  // dirty 추적을 위해 ref 대신 state를 사용한다.
   // - injectedDocumentData: 서버에서 불러온(또는 새로 생성한) 초기 데이터. 저장 baseline.
-  // - latestDocumentData: LayoutEditor의 onDocumentDataChange로 갱신되는 현재 데이터.
-  // - isDirty = JSON.stringify(injected) !== JSON.stringify(latest)
+  // - isDirty: LayoutEditor의 onDirtyChange로 갱신되는 dirty flag.
   const [injectedDocumentData, setInjectedDocumentData] =
     React.useState<DocumentData | null>(null);
-  const [latestDocumentData, setLatestDocumentData] =
-    React.useState<DocumentData | null>(null);
+  const [isDirty, setIsDirty] = React.useState(false);
 
   // ── 페이지 구조 목록 로드 ────────────────────────────────────────────
   React.useEffect(() => {
@@ -147,7 +146,7 @@ function TemplateFormPage(): React.ReactElement {
       setFormTitle(INITIAL_TITLE);
       setFormDescription(INITIAL_DESCRIPTION);
       setInjectedDocumentData(null);
-      setLatestDocumentData(null);
+      setIsDirty(false);
       setFormError(null);
       setFieldErrors({});
       setDeleteAlertOpen(false);
@@ -174,7 +173,7 @@ function TemplateFormPage(): React.ReactElement {
         if (cancelled) return;
         const parsed = JSON.parse(new TextDecoder().decode(storedData)) as DocumentData;
         setInjectedDocumentData(parsed);
-        setLatestDocumentData(parsed);
+        setIsDirty(false);
       } catch (err) {
         if (!cancelled) {
           const message =
@@ -230,122 +229,104 @@ function TemplateFormPage(): React.ReactElement {
 
   // ── 면머리/지면구조 변경 → initialDocumentData 갱신 ─────────────────
   const prevPageStructUidRef = React.useRef<string | undefined>(undefined);
-  React.useEffect(() => {
-    if (!selectedPageStruct) {
-      setInjectedDocumentData(null);
-      setLatestDocumentData(null);
-      return;
-    }
-    if (prevPageStructUidRef.current === pageStructUidForBuilder && latestDocumentData) {
-      return;
-    }
-    prevPageStructUidRef.current = pageStructUidForBuilder;
+   React.useEffect(() => {
+     if (!selectedPageStruct) {
+       setInjectedDocumentData(null);
+       setIsDirty(false);
+       return;
+     }
+     if (prevPageStructUidRef.current === pageStructUidForBuilder && injectedDocumentData) {
+       return;
+     }
+     prevPageStructUidRef.current = pageStructUidForBuilder;
 
-    const newSkeleton = {
-      width: selectedPageStruct.data.width,
-      height: selectedPageStruct.data.height,
-      paddingTop: selectedPageStruct.data.paddingTop,
-      paddingBottom: selectedPageStruct.data.paddingBottom,
-      paddingLeft: selectedPageStruct.data.paddingLeft,
-      paddingRight: selectedPageStruct.data.paddingRight,
-      columns: selectedPageStruct.data.columns,
-      gap: selectedPageStruct.data.gap,
-      paragraphStyle: selectedPageStruct.data.paragraphStyle,
-      textStyle: selectedPageStruct.data.textStyle,
-    };
+     const newSkeleton = {
+       width: selectedPageStruct.data.width,
+       height: selectedPageStruct.data.height,
+       paddingTop: selectedPageStruct.data.paddingTop,
+       paddingBottom: selectedPageStruct.data.paddingBottom,
+       paddingLeft: selectedPageStruct.data.paddingLeft,
+       paddingRight: selectedPageStruct.data.paddingRight,
+       columns: selectedPageStruct.data.columns,
+       gap: selectedPageStruct.data.gap,
+       paragraphStyle: selectedPageStruct.data.paragraphStyle,
+       textStyle: selectedPageStruct.data.textStyle,
+     };
 
-    if (latestDocumentData) {
-      const merged: DocumentData = { ...latestDocumentData, ...newSkeleton };
-      setInjectedDocumentData(merged);
-      setLatestDocumentData(merged);
-    } else {
-      const data: DocumentData = { ...newSkeleton, children: [] };
-      setInjectedDocumentData(data);
-      setLatestDocumentData(data);
-    }
-  }, [selectedPageStruct, pageStructUidForBuilder, latestDocumentData]);
+     const current = editorRef.current?.getDocumentData();
+     if (current) {
+       const merged: DocumentData = { ...current, ...newSkeleton };
+       setInjectedDocumentData(merged);
+       setIsDirty(false);
+     } else {
+       const data: DocumentData = { ...newSkeleton, children: [] };
+       setInjectedDocumentData(data);
+       setIsDirty(false);
+     }
+   }, [selectedPageStruct, pageStructUidForBuilder, injectedDocumentData]);
 
-  // ── 면머리 선택 → 헤더 박스 반영 ─────────────────────────────────────
-  React.useEffect(() => {
-    if (!formPageHeaderUid) return;
-    let cancelled = false;
-    void (async () => {
-      try {
-        const storedData = await fetchBlob(`/storage/header/${formPageHeaderUid}`);
-        if (cancelled) return;
-        const parsed = JSON.parse(new TextDecoder().decode(storedData)) as DocumentData;
-        const headerBoxes = (parsed.children ?? []).filter(
-          (child): child is BoxData => child.type === 'box' && child.role === 'header',
-        );
-        if (headerBoxes.length === 0) return;
+   // ── 면머리 선택 → 헤더 박스 반영 ─────────────────────────────────────
+   React.useEffect(() => {
+     if (!formPageHeaderUid) return;
+     let cancelled = false;
+     void (async () => {
+       try {
+         const storedData = await fetchBlob(`/storage/header/${formPageHeaderUid}`);
+         if (cancelled) return;
+         const parsed = JSON.parse(new TextDecoder().decode(storedData)) as DocumentData;
+         const headerBoxes = (parsed.children ?? []).filter(
+           (child): child is BoxData => child.type === 'box' && child.role === 'header',
+         );
+         if (headerBoxes.length === 0) return;
 
-        const current = latestDocumentData;
-        if (!current) return;
+         const current = editorRef.current?.getDocumentData();
+         if (!current) return;
 
-        const remainingChildren = (current.children ?? []).filter(
-          (child) => !(child.type === 'box' && child.role === 'header'),
-        );
-        const newHeaderBoxes: BoxData[] = headerBoxes.map((box) => ({
-          ...box,
-          id: genUUID(),
-        }));
-        const merged: DocumentData = {
-          ...current,
-          ...(selectedPageStruct ? {
-            width: selectedPageStruct.data.width,
-            height: selectedPageStruct.data.height,
-            paddingTop: selectedPageStruct.data.paddingTop,
-            paddingBottom: selectedPageStruct.data.paddingBottom,
-            paddingLeft: selectedPageStruct.data.paddingLeft,
-            paddingRight: selectedPageStruct.data.paddingRight,
-            columns: selectedPageStruct.data.columns,
-            gap: selectedPageStruct.data.gap,
-            paragraphStyle: selectedPageStruct.data.paragraphStyle,
-            textStyle: selectedPageStruct.data.textStyle,
-          } : {}),
-          children: [...remainingChildren, ...newHeaderBoxes],
-        };
-        setInjectedDocumentData(merged);
-        setLatestDocumentData(merged);
-      } catch {
-        if (!cancelled) {
-          setFormError('면머리 파일을 불러올 수 없습니다.');
-        }
-      }
-    })();
-    return () => { cancelled = true; };
-  }, [formPageHeaderUid]); // latestDocumentData 의도적 제외
+         const remainingChildren = (current.children ?? []).filter(
+           (child) => !(child.type === 'box' && child.role === 'header'),
+         );
+         const newHeaderBoxes: BoxData[] = headerBoxes.map((box) => ({
+           ...box,
+           id: genUUID(),
+         }));
+         const merged: DocumentData = {
+           ...current,
+           ...(selectedPageStruct ? {
+             width: selectedPageStruct.data.width,
+             height: selectedPageStruct.data.height,
+             paddingTop: selectedPageStruct.data.paddingTop,
+             paddingBottom: selectedPageStruct.data.paddingBottom,
+             paddingLeft: selectedPageStruct.data.paddingLeft,
+             paddingRight: selectedPageStruct.data.paddingRight,
+             columns: selectedPageStruct.data.columns,
+             gap: selectedPageStruct.data.gap,
+             paragraphStyle: selectedPageStruct.data.paragraphStyle,
+             textStyle: selectedPageStruct.data.textStyle,
+           } : {}),
+           children: [...remainingChildren, ...newHeaderBoxes],
+         };
+         setInjectedDocumentData(merged);
+         setIsDirty(false);
+       } catch {
+         if (!cancelled) {
+           setFormError('면머리 파일을 불러올 수 없습니다.');
+         }
+       }
+     })();
+     return () => { cancelled = true; };
+   }, [formPageHeaderUid, selectedPageStruct]);
 
-  // ── LayoutEditor 변경 콜백 ───────────────────────────────────────────
-  const handleDocumentDataChange = React.useCallback((data: DocumentData): void => {
-    setLatestDocumentData(data);
-  }, []);
+   const handleDirtyChange = React.useCallback((): void => {
+     setIsDirty(true);
+   }, []);
 
-  // ── dirty 계산 (폼 필드 + 문서 데이터) ───────────────────────────────
-  /**
-   * 폼 필드 변경 여부. 새 템플릿 모드에서는 초기값과 비교,
-   * 수정 모드에서는 서버에서 불러온 값과 비교한다.
-   */
-  const isFieldDirty = React.useMemo(() => {
-    // injectedDocumentData가 로드되지 않았으면 무조건 dirty 아님
-    // (아직 초기화 중이므로 변경사항으로 간주하지 않음)
-    if (injectedDocumentData === null) return false;
-    // 문서 데이터 비교
-    if (JSON.stringify(injectedDocumentData) !== JSON.stringify(latestDocumentData)) {
-      return true;
-    }
-    // 폼 필드는 저장 후에만 dirty 검사 대상. 단순화를 위해 항상 false (문서 데이터만 검사)
-    // 폼 필드(title, description, media, struct, header) 변경은 저장 버튼을 누를 때 검증됨.
-    return false;
-  }, [injectedDocumentData, latestDocumentData]);
-
-  // ── confirm on leave ─────────────────────────────────────────────────
-  const isClosingRef = React.useRef(false);
-  const ConfirmDialog = useUnsavedChangesGuard({
-    isDirty: isFieldDirty,
-    isClosingRef,
-    title: '저장하지 않은 변경사항이 있습니다',
-    description: '저장하지 않고 이동하면 변경사항이 손실됩니다.',
+   // ── confirm on leave ─────────────────────────────────────────────────
+   const isClosingRef = React.useRef(false);
+   const ConfirmDialog = useUnsavedChangesGuard({
+     isDirty: isDirty,
+     isClosingRef,
+     title: '저장하지 않은 변경사항이 있습니다',
+     description: '저장하지 않고 이동하면 변경사항이 손실됩니다.',
   });
 
   // ── 저장 / 삭제 후 list로 이동 ────────────────────────────────────────
@@ -379,6 +360,7 @@ function TemplateFormPage(): React.ReactElement {
 
       setSubmitting(true);
       try {
+        const docData = editorRef.current?.getDocumentData() ?? {};
         const body = selectedUid
           ? JSON.stringify({
               pageHeaderUid: result.data.pageHeaderUid,
@@ -386,12 +368,12 @@ function TemplateFormPage(): React.ReactElement {
               ...(result.data.description !== undefined && result.data.description !== ''
                 ? { description: result.data.description }
                 : { description: null }),
-              documentData: latestDocumentData ?? {},
+              documentData: docData,
             })
           : JSON.stringify({
-              ...result.data,
-              documentData: latestDocumentData ?? {},
-            });
+            ...result.data,
+            documentData: docData,
+          });
 
         if (selectedUid) {
           await fetchApi<PageTemplateResponse>(`/planner/page-template/${selectedUid}`, {
@@ -417,7 +399,7 @@ function TemplateFormPage(): React.ReactElement {
     },
     [
       formMediaUid, formPageHeaderUid,
-      formTitle, formDescription, selectedUid, latestDocumentData, goToList,
+      formTitle, formDescription, selectedUid, goToList,
     ],
   );
 
@@ -578,8 +560,9 @@ function TemplateFormPage(): React.ReactElement {
           {/* Right panel — editor fills remaining space */}
           {injectedDocumentData ? (
             <LayoutEditor
+              ref={editorRef}
               initialDocumentData={injectedDocumentData}
-              onDocumentDataChange={handleDocumentDataChange}
+              onDirtyChange={handleDirtyChange}
               role="template"
               pageInfo={{ mediaUid: formMediaUid || undefined }}
               className="flex-1"

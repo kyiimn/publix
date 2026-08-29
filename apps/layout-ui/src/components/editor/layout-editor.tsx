@@ -77,9 +77,45 @@ export type PageInfo = {
   adRegionUid?: string;
 };
 
+/**
+ * {@link LayoutEditor}의 ref를 통해 외부에서 호출할 수 있는 메서드.
+ *
+ * 저장·교정출력·강판·개판 등 데이터가 필요한 시점에 {@link getDocumentData}를
+ * 호출하면, {@link LayoutEditor} 내부의 {@link LayoutDocumentElement}에서
+ * 최신 `documentData`를 즉시 추출하여 반환한다. 대기 중인 rAF 동기화가
+ * 있으면 취소 후 동기적으로 읽으므로 항상 최종 편집본을 보장한다.
+ */
+export type LayoutEditorHandle = {
+  /**
+   * 현재 {@link LayoutEditor}의 최신 `documentData`를 추출하여 반환한다.
+   *
+   * 내부적으로 `layoutDocRef.current.data`에서 직접 읽으며, lock 프로퍼티를
+   * 제거한 복사본을 반환한다. `LayoutDocumentElement`가 아직 마운트되지
+   * 않았거나 리소스 초기화가 완료되지 않은 경우 `null`을 반환한다.
+   *
+   * @returns 최신 documentData (lock 제거), 또는 준비되지 않았으면 null
+   *
+   * @example
+   * // 저장 버튼 클릭 시:
+   * const data = editorRef.current?.getDocumentData();
+   * if (data) {
+   *   await fetchApi('/editor/page-layout/uid/save', {
+   *     method: 'PUT',
+   *     body: JSON.stringify({ documentData: data }),
+   *   });
+   * }
+   */
+  getDocumentData: () => DocumentData | null;
+};
+
 type LayoutEditorProps = {
   initialDocumentData: DocumentData;
-  onDocumentDataChange?: (data: DocumentData) => void;
+  /**
+   * 편집으로 인해 문서가 변경되었을 때 호출된다.
+   * 데이터 본체는 전달하지 않고 dirty 신호만 보낸다.
+   * 외부에서 데이터가 필요한 시점에 `ref.current.getDocumentData()`를 호출한다.
+   */
+  onDirtyChange?: () => void;
   role?: LayoutEditorRole;
   className?: string;
   /** 현재 지면 정보. mediaUid는 AI 자동 맞춤·사이드바 패널 검색조건 모두에 사용. */
@@ -98,15 +134,15 @@ type LayoutEditorProps = {
   initialCustomZoom?: number;
 };
 
-export function LayoutEditor({
+export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorProps>(function LayoutEditor({
   initialDocumentData,
-  onDocumentDataChange,
+  onDirtyChange,
   role = 'layout',
   className,
   pageInfo,
   initialZoomMode = 'width',
   initialCustomZoom = 100,
-}: LayoutEditorProps): React.ReactElement {
+}, ref): React.ReactElement {
   const mediaUid = pageInfo?.mediaUid;
   const isViewer = role === 'viewer';
   const [resourcesReady, setResourcesReady] = React.useState(false);
@@ -126,12 +162,23 @@ export function LayoutEditor({
   const lastSyncedElementDataRef = React.useRef<DocumentData | null>(null);
   /**
    * rAF 배치: 한 프레임 내에 여러 mutation 이벤트가 발생하면
-   * element.data → setDocumentData → onDocumentDataChange → pushSnapshot
+   * element.data → setDocumentData → pushSnapshot
    * 파이프라인을 최초 1회만 실행하고, 이후 이벤트는 dirty flag만 올린다.
    * rAF 콜백에서 dirty flag를 확인하여 flush 시 최신 data를 한 번만 읽는다.
    */
   const pendingSyncRafRef = React.useRef<number | null>(null);
   const dirtyDataRef = React.useRef(false);
+
+  /**
+   * textChange 이벤트의 debounce 타이머 ID.
+   * 타이핑 중에는 5초 동안 element.data 추출/emit/pushSnapshot을 지연하고,
+   * 타이핑이 멈추면 한 번만 실행하여 부하를 줄인다.
+   * 비텍스트 mutation이나 undo/redo/getDocumentData 호출 시 즉시 flush된다.
+   */
+  const textDebounceTimerRef = React.useRef<ReturnType<typeof setTimeout> | null>(null);
+  const TEXT_DEBOUNCE_MS = 5000;
+  /** textChange debounce가 대기 중인지 여부. flush 분기용. */
+  const textDebouncingRef = React.useRef(false);
   const width = documentData.width;
   const height = documentData.height;
   const paddingTop = documentData.paddingTop ?? 0;
@@ -205,8 +252,7 @@ export function LayoutEditor({
    * `initialDocumentData` prop이 변경되면 LayoutDocumentElement의 data를
    * 업데이트하여 외부 상태 변경이 즉시 반영되도록 한다.
    *
-   * 편집 기원 가드: rAF flush가 `onDocumentDataChange`를 통해 부모를 리렌더하고,
-   * 부모가 새 `initialDocumentData` prop reference를 전달하면 이 effect가 재실행된다.
+   * 편집 기원 가드: 부모가 새 `initialDocumentData` prop reference를 전달하면 이 effect가 재실행된다.
    * 이때 element가 이미 해당 데이터를 반영하고 있으면 `element.data = applied`가
    * 불필요하게 전체 트리 reconcile을 유발하므로, `lastSyncedElementDataRef`와
    * reference 비교하여 동일하면 skip한다.
@@ -227,12 +273,12 @@ export function LayoutEditor({
    * React state(documentData)를 동기화한다.
    *
    * rAF 배치: 한 프레임 내에 여러 mutation 이벤트가 발생하더라도
-   * `element.data` getter → `setDocumentData` → `onDocumentDataChange` → `pushSnapshot`
+   * `element.data` getter → `setDocumentData` → `pushSnapshot`
    * 파이프라인을 최초 1회만 실행한다. 이후 이벤트는 dirty flag만 설정하고
    * 다음 rAF에서 flush된다.
    *
-   * 직접 호출(clipboard, popover, undo/redo) 시에는 대기 중인 rAF를 취소하고
-   * 즉시 동기 실행하여 항상 최신 상태를 보장한다.
+   * 직접 호출(clipboard, popover, undo/redo) 시에는 대기 중인 rAF와
+   * textChange debounce 타이머를 취소하고 즉시 동기 실행하여 항상 최신 상태를 보장한다.
    */
   const syncDocumentDataFromElement = React.useCallback((): void => {
     const element = layoutDocRef.current;
@@ -243,14 +289,45 @@ export function LayoutEditor({
       pendingSyncRafRef.current = null;
       dirtyDataRef.current = false;
     }
+    // 대기 중인 textChange debounce도 즉시 flush
+    if (textDebounceTimerRef.current !== null) {
+      clearTimeout(textDebounceTimerRef.current);
+      textDebounceTimerRef.current = null;
+      textDebouncingRef.current = false;
+    }
     const currentData = element.data;
     lastSyncedElementDataRef.current = currentData;
     setDocumentData(currentData);
-    const emitted: DocumentData = Array.isArray(currentData.children)
-      ? { ...currentData, children: stripLocksDeep(currentData.children) }
-      : currentData;
-    onDocumentDataChange?.(emitted);
-  }, [onDocumentDataChange]);
+  }, []);
+
+  /**
+   * 외부 ref에게 노출되는 imperative handle.
+   * 저장·교정출력·강판·개판 등 필요한 시점에 호출하면 최신 documentData를
+   * 동기적으로 추출하여 반환한다. 대기 중인 rAF 동기화나 textChange debounce가
+   * 있으면 취소 후 즉시 element.data를 읽어 항상 최종 편집본을 보장한다.
+   */
+  React.useImperativeHandle(ref, (): LayoutEditorHandle => ({
+    getDocumentData: (): DocumentData | null => {
+      const element = layoutDocRef.current;
+      if (!element) return null;
+      if (pendingSyncRafRef.current !== null) {
+        cancelAnimationFrame(pendingSyncRafRef.current);
+        pendingSyncRafRef.current = null;
+        dirtyDataRef.current = false;
+      }
+      if (textDebounceTimerRef.current !== null) {
+        clearTimeout(textDebounceTimerRef.current);
+        textDebounceTimerRef.current = null;
+        textDebouncingRef.current = false;
+      }
+      const currentData = element.data;
+      lastSyncedElementDataRef.current = currentData;
+      setDocumentData(currentData);
+      return Array.isArray(currentData.children)
+        ? { ...currentData, children: stripLocksDeep(currentData.children) }
+        : currentData;
+    },
+  }), []);
 
   const {
     canUndo,
@@ -499,7 +576,7 @@ export function LayoutEditor({
     closeAllContextMenus();
     undo();
     // restoreSnapshot이 element.data를 동기적으로 갱신하므로,
-    // undo 직후 React documentData state와 onDocumentDataChange를 동기화한다.
+    // undo 직후 React documentData state를 동기화한다.
     // 이렇게 하지 않으면 저장 시 undo 이전의 stale한 documentData가 저장된다.
     syncDocumentDataFromElement();
   }, [closeAllContextMenus, undo, syncDocumentDataFromElement]);
@@ -508,7 +585,7 @@ export function LayoutEditor({
     closeAllContextMenus();
     redo();
     // restoreSnapshot이 element.data를 동기적으로 갱신하므로,
-    // redo 직후 React documentData state와 onDocumentDataChange를 동기화한다.
+    // redo 직후 React documentData state를 동기화한다.
     // 이렇게 하지 않으면 저장 시 redo 이전의 stale한 documentData가 저장된다.
     syncDocumentDataFromElement();
   }, [closeAllContextMenus, redo, syncDocumentDataFromElement]);
@@ -599,12 +676,9 @@ export function LayoutEditor({
     const manager = editManagerRef.current;
 
     /**
-     * rAF 배치: 동일 프레임 내 여러 mutation 이벤트가 발생하더라도
-     * element.data getter → setDocumentData → onDocumentDataChange → pushSnapshot
-     * 파이프라인을 최대 1회만 실행한다.
-     *
-     * 첫 이벤트는 즉시 동기 실행(저장 시점에 항상 최종 본을 보장해야 하므로),
-     * 이후 이벤트는 dirty flag만 올리고 rAF에서 flush한다.
+     * element.data 추출 → setDocumentData → pushSnapshot 파이프라인.
+     * onDocumentDataChange는 제거되었다 — 외부에서 데이터가 필요하면
+     * ref.current.getDocumentData()를 호출한다.
      */
     const scheduleDataSync = (): void => {
       const element = layoutDocRef.current;
@@ -612,11 +686,8 @@ export function LayoutEditor({
       const currentData = element.data;
       lastSyncedElementDataRef.current = currentData;
       setDocumentData(currentData);
-      const emitted: DocumentData = Array.isArray(currentData.children)
-        ? { ...currentData, children: stripLocksDeep(currentData.children) }
-        : currentData;
-      onDocumentDataChange?.(emitted);
       pushSnapshot(currentData);
+      onDirtyChange?.();
     };
 
     const flushDataSync = (): void => {
@@ -626,9 +697,52 @@ export function LayoutEditor({
       scheduleDataSync();
     };
 
+    /**
+     * textChange debounce flush: 5초 대기 후 한 번만 실행.
+     * 타이핑 중 매 키스트로크마다 element.data를 추출하는 부하를 회피한다.
+     */
+    const flushTextDebounce = (): void => {
+      textDebounceTimerRef.current = null;
+      textDebouncingRef.current = false;
+      scheduleDataSync();
+    };
+
+    /**
+     * textChange: 5초 debounce 후 pushSnapshot.
+     * debounce 대기 중 비텍스트 mutation이 들어오면 즉시 flush 후 처리.
+     */
+    const handleTextChange = (): void => {
+      if (isRestoringRef.current) return;
+      // 대기 중인 rAF가 있으면 취소하고 debounce로 전환
+      if (pendingSyncRafRef.current !== null) {
+        cancelAnimationFrame(pendingSyncRafRef.current);
+        pendingSyncRafRef.current = null;
+        dirtyDataRef.current = false;
+      }
+      // 기존 debounce 타이머가 있으면 연장
+      if (textDebounceTimerRef.current !== null) {
+        clearTimeout(textDebounceTimerRef.current);
+      }
+      textDebouncingRef.current = true;
+      textDebounceTimerRef.current = setTimeout(flushTextDebounce, TEXT_DEBOUNCE_MS);
+    };
+
+    /**
+     * 비텍스트 mutation: 즉시 실행.
+     * textChange debounce가 대기 중이면 먼저 flush하여 타이핑 분량을 보존.
+     */
     const handleMutation = (event: EditManagerEvent): void => {
       if (isRestoringRef.current) return;
       if (event.canceled) return;
+      // textChange debounce가 대기 중이면 즉시 flush
+      if (textDebouncingRef.current) {
+        if (textDebounceTimerRef.current !== null) {
+          clearTimeout(textDebounceTimerRef.current);
+          textDebounceTimerRef.current = null;
+        }
+        textDebouncingRef.current = false;
+        scheduleDataSync();
+      }
       if (pendingSyncRafRef.current !== null) {
         dirtyDataRef.current = true;
         return;
@@ -642,6 +756,15 @@ export function LayoutEditor({
       if (event.canceled) return;
       const element = layoutDocRef.current;
       if (!element) return;
+      // textChange debounce가 대기 중이면 즉시 flush
+      if (textDebouncingRef.current) {
+        if (textDebounceTimerRef.current !== null) {
+          clearTimeout(textDebounceTimerRef.current);
+          textDebounceTimerRef.current = null;
+        }
+        textDebouncingRef.current = false;
+        scheduleDataSync();
+      }
 
       if (pendingSyncRafRef.current !== null) {
         dirtyDataRef.current = true;
@@ -649,11 +772,8 @@ export function LayoutEditor({
         const currentData = element.data;
         lastSyncedElementDataRef.current = currentData;
         setDocumentData(currentData);
-        const emitted: DocumentData = Array.isArray(currentData.children)
-          ? { ...currentData, children: stripLocksDeep(currentData.children) }
-          : currentData;
-        onDocumentDataChange?.(emitted);
         pushSnapshot(currentData);
+        onDirtyChange?.();
         pendingSyncRafRef.current = requestAnimationFrame(flushDataSync);
       }
 
@@ -674,14 +794,14 @@ export function LayoutEditor({
         }
       }
     };
-    manager.addEventListener('textChange', handleMutation);
+    manager.addEventListener('textChange', handleTextChange);
     manager.addEventListener('layoutMove', handleMutation);
     manager.addEventListener('layoutResize', handleMutation);
     manager.addEventListener('layoutAdd', handleMutation);
     manager.addEventListener('layoutRemove', handleMutation);
     manager.addEventListener('boxPropertyChange', handleBoxPropertyChange);
     return () => {
-      manager.removeEventListener('textChange', handleMutation);
+      manager.removeEventListener('textChange', handleTextChange);
       manager.removeEventListener('layoutMove', handleMutation);
       manager.removeEventListener('layoutResize', handleMutation);
       manager.removeEventListener('layoutAdd', handleMutation);
@@ -691,8 +811,12 @@ export function LayoutEditor({
         cancelAnimationFrame(pendingSyncRafRef.current);
         pendingSyncRafRef.current = null;
       }
+      if (textDebounceTimerRef.current !== null) {
+        clearTimeout(textDebounceTimerRef.current);
+        textDebounceTimerRef.current = null;
+      }
     };
-  }, [onDocumentDataChange, pushSnapshot, recomputeSelectionBoxStyle, isRestoringRef, selectedLayoutsRef]);
+  }, [onDirtyChange, pushSnapshot, recomputeSelectionBoxStyle, isRestoringRef, selectedLayoutsRef]);
 
   React.useEffect(() => {
     const colorRegistry = ColorRegistry.getInstance();
@@ -749,9 +873,10 @@ export function LayoutEditor({
       const currentData = element.data;
       lastSyncedElementDataRef.current = currentData;
       setDocumentData(currentData);
-      onDocumentDataChange?.(currentData);
+      pushSnapshot(currentData);
+      onDirtyChange?.();
     },
-    [onDocumentDataChange],
+    [pushSnapshot, onDirtyChange],
   );
 
   const handleFlipLayoutClick = React.useCallback((): void => {
@@ -1091,4 +1216,4 @@ export function LayoutEditor({
       </div>
     </EditManagerProvider>
   );
-}
+});

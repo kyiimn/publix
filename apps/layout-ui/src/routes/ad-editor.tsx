@@ -34,7 +34,7 @@ import {
 import { OpenAdLayoutDialog, type EditionOption } from '@/components/page-layout-ad/open-ad-layout-dialog';
 import { SetAdRegionDialog } from '@/components/page-layout-ad/set-ad-region-dialog';
 import { CopyLayoutDialog } from '@/components/page-layout/copy-layout-dialog';
-import { LayoutEditor, type PageInfo } from '@/components/editor/layout-editor';
+import { LayoutEditor, type PageInfo, type LayoutEditorHandle } from '@/components/editor/layout-editor';
 import { ProofPrinterSelectDialog } from '@/components/printer-info/proof-printer-select-dialog';
 import { useWorkspace } from '@/contexts/workspace-context';
 import { AdEditorDialogProvider } from '@/contexts/ad-editor-dialog-context';
@@ -130,7 +130,7 @@ function AdEditorPage(): React.ReactElement {
   // ── 편집 상태 (기존 $uid.tsx + index.tsx 흡수) ─────────────────────────
   const [editingUid, setEditingUid] = React.useState<string | null>(null);
   const [injectedDocumentData, setInjectedDocumentData] = React.useState<DocumentData | null>(null);
-  const [latestDocumentData, setLatestDocumentData] = React.useState<DocumentData | null>(null);
+  const [isDirty, setIsDirty] = React.useState(false);
   const [adLayout, setAdLayout] = React.useState<AdLayoutResponse | null>(null);
   const [pageStatus, setPageStatus] = React.useState<AdLayoutOpenResponse['status'] | null>(null);
 
@@ -139,13 +139,7 @@ function AdEditorPage(): React.ReactElement {
 
   const isClosingRef = React.useRef(false);
 
-  const isDirty = React.useMemo(
-    () =>
-      injectedDocumentData != null &&
-      latestDocumentData != null &&
-      JSON.stringify(injectedDocumentData) !== JSON.stringify(latestDocumentData),
-    [injectedDocumentData, latestDocumentData],
-  );
+  const editorRef = React.useRef<LayoutEditorHandle>(null);
 
   // ── 다이얼로그 / 목록 상태 ────────────────────────────────────────────
   const [openDialogOpen, setOpenDialogOpen] = React.useState(false);
@@ -205,7 +199,7 @@ function AdEditorPage(): React.ReactElement {
       }
       setEditingUid(uid);
       setInjectedDocumentData(openResult.documentData as DocumentData);
-      setLatestDocumentData(openResult.documentData as DocumentData);
+      setIsDirty(false);
       setAdLayout(layoutResult);
       setPageStatus(openResult.status);
       setCurrentEditionUid(layoutResult.editionUid);
@@ -243,7 +237,7 @@ function AdEditorPage(): React.ReactElement {
     clearLock('ad-editor', uid);
     setEditingUid(null);
     setInjectedDocumentData(null);
-    setLatestDocumentData(null);
+    setIsDirty(false);
     setAdLayout(null);
     setPageStatus(null);
     setCurrentEditionUid('');
@@ -283,44 +277,48 @@ function AdEditorPage(): React.ReactElement {
   }, [adLayout?.mediaUid]);
 
   // ── 저장 / 강판 / 강판해제 / 개판 ──────────────────────────────────────
-  const handleDocumentDataChange = React.useCallback((next: DocumentData): void => {
-    setLatestDocumentData(next);
+  const handleDirtyChange = React.useCallback((): void => {
+    setIsDirty(true);
   }, []);
 
   const applyOpenResult = React.useCallback((result: AdLayoutOpenResponse): void => {
     const data = result.documentData as DocumentData;
     setInjectedDocumentData(data);
-    setLatestDocumentData(data);
+    setIsDirty(false);
     setPageStatus(result.status);
   }, []);
 
   const handleSave = React.useCallback(async (): Promise<void> => {
-    if (!editingUid || !latestDocumentData) return;
-    const adUid = extractAdUid(latestDocumentData);
+    if (!editingUid) return;
+    const data = editorRef.current?.getDocumentData();
+    if (!data) return;
+    const adUid = extractAdUid(data);
     try {
       const result = await fetchApi<AdLayoutOpenResponse>(`/ad-editor/ad-layout/${editingUid}/save`, {
         method: 'PUT',
-        body: JSON.stringify({ documentData: latestDocumentData, ...(adUid ? { adUid } : {}) }),
+        body: JSON.stringify({ documentData: data, ...(adUid ? { adUid } : {}) }),
       });
       if (result) applyOpenResult(result);
     } catch (err) {
       toast.add({ type: 'error', description: getErrorMessage(err, '저장에 실패했습니다.') });
     }
-  }, [editingUid, latestDocumentData, applyOpenResult]);
+  }, [editingUid, applyOpenResult]);
 
   const handlePress = React.useCallback(async (): Promise<void> => {
-    if (!editingUid || !latestDocumentData) return;
-    const adUid = extractAdUid(latestDocumentData);
+    if (!editingUid) return;
+    const data = editorRef.current?.getDocumentData();
+    if (!data) return;
+    const adUid = extractAdUid(data);
     try {
       const result = await fetchApi<AdLayoutOpenResponse>(`/ad-editor/ad-layout/${editingUid}/press`, {
         method: 'PUT',
-        body: JSON.stringify({ documentData: latestDocumentData, ...(adUid ? { adUid } : {}) }),
+        body: JSON.stringify({ documentData: data, ...(adUid ? { adUid } : {}) }),
       });
       if (result) applyOpenResult(result);
     } catch (err) {
       toast.add({ type: 'error', description: getErrorMessage(err, '강판에 실패했습니다.') });
     }
-  }, [editingUid, latestDocumentData, applyOpenResult]);
+  }, [editingUid, applyOpenResult]);
 
   const handleUnpress = React.useCallback(async (): Promise<void> => {
     if (!editingUid) return;
@@ -335,12 +333,14 @@ function AdEditorPage(): React.ReactElement {
   }, [editingUid, applyOpenResult]);
 
   const handleCopyToEdition = React.useCallback(async (targetEditionUid: string): Promise<void> => {
-    if (!editingUid || !latestDocumentData) return;
+    if (!editingUid) return;
+    const data = editorRef.current?.getDocumentData();
+    if (!data) return;
     const prevUid = editingUid;
     try {
       const result = await fetchApi<AdLayoutOpenResponse>(`/ad-editor/ad-layout/${editingUid}/copy`, {
         method: 'POST',
-        body: JSON.stringify({ editionUid: targetEditionUid, documentData: latestDocumentData }),
+        body: JSON.stringify({ editionUid: targetEditionUid, documentData: data }),
       });
       if (result?.uid) {
         const openResult = await transitionLock<AdLayoutOpenResponse>('ad-editor', prevUid, result.uid, '/ad-editor');
@@ -348,7 +348,7 @@ function AdEditorPage(): React.ReactElement {
         setEditingUid(result.uid);
         if (openResult) {
           setInjectedDocumentData(openResult.documentData as DocumentData);
-          setLatestDocumentData(openResult.documentData as DocumentData);
+          setIsDirty(false);
           setPageStatus(openResult.status);
         }
         if (newLayout) {
@@ -359,7 +359,7 @@ function AdEditorPage(): React.ReactElement {
     } catch (err) {
       toast.add({ type: 'error', description: getErrorMessage(err, '개판에 실패했습니다.') });
     }
-  }, [editingUid, latestDocumentData]);
+  }, [editingUid]);
 
   // ── 사이드바 핸들러 ──────────────────────────────────────────────────
   const confirmIfDirty = React.useCallback(
@@ -428,18 +428,20 @@ function AdEditorPage(): React.ReactElement {
 
   const handleProofConfirm = React.useCallback(
     async (printerUid: string): Promise<void> => {
-      if (!editingUid || !latestDocumentData) return;
+      if (!editingUid) return;
+      const data = editorRef.current?.getDocumentData();
+      if (!data) return;
       try {
         await fetchApi(`/ad-editor/ad-layout/${editingUid}/proof`, {
           method: 'POST',
-          body: JSON.stringify({ printerUid, documentData: latestDocumentData }),
+          body: JSON.stringify({ printerUid, documentData: data }),
         });
         toast.add({ type: 'success', description: '교정출력을 요청했습니다.' });
       } catch (err) {
         toast.add({ type: 'error', description: getErrorMessage(err, '교정출력 요청에 실패했습니다.') });
       }
     },
-    [editingUid, latestDocumentData],
+    [editingUid],
   );
 
   // ── 지면 열기 다이얼로그 ─────────────────────────────────────────────
@@ -703,8 +705,9 @@ function AdEditorPage(): React.ReactElement {
                   </div>
                   <div className="min-h-0 flex-1">
                     <LayoutEditor
+                      ref={editorRef}
                       initialDocumentData={injectedDocumentData}
-                      onDocumentDataChange={handleDocumentDataChange}
+                      onDirtyChange={handleDirtyChange}
                       role={isPressed ? 'viewer' : 'ad'}
                       pageInfo={pageInfo}
                     />

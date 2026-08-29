@@ -1098,7 +1098,6 @@ export function PageStructDialog({
                 {previewDocumentData ? (
                   <LayoutEditor
                     initialDocumentData={previewDocumentData}
-                    onDocumentDataChange={() => { }}
                     role="viewer"
                     className="w-125 h-130"
                   />

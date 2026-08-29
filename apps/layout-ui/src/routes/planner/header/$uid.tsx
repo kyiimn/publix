@@ -30,7 +30,7 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from '@/components/ui/alert-dialog';
-import { LayoutEditor } from '@/components/editor/layout-editor';
+import { LayoutEditor, type LayoutEditorHandle } from '@/components/editor/layout-editor';
 import { genUUID } from 'layout-element/react';
 import type { DocumentData } from 'layout-element/react';
 import { useSelectDefault } from '@/hooks/use-select-default';
@@ -111,14 +111,14 @@ function HeaderFormPage(): React.ReactElement {
   const [deleteAlertOpen, setDeleteAlertOpen] = React.useState(false);
   const [loadingHeader, setLoadingHeader] = React.useState(false);
 
+  const editorRef = React.useRef<LayoutEditorHandle>(null);
+
   // ── LayoutEditor 데이터 ────────────────────────────────────────────────
-  // dirty 추적을 위해 ref 대신 state를 사용한다.
   // - injectedDocumentData: 서버에서 불러온(또는 새로 생성한) 초기 데이터. 저장 baseline.
-  // - latestDocumentData: LayoutEditor의 onDocumentDataChange로 갱신되는 현재 데이터.
+  // - isDirty: LayoutEditor의 onDirtyChange로 갱신되는 dirty flag.
   const [injectedDocumentData, setInjectedDocumentData] =
     React.useState<DocumentData | null>(null);
-  const [latestDocumentData, setLatestDocumentData] =
-    React.useState<DocumentData | null>(null);
+  const [isDirty, setIsDirty] = React.useState(false);
 
   // ── 페이지 구조 목록 로드 ────────────────────────────────────────────
   React.useEffect(() => {
@@ -151,7 +151,7 @@ function HeaderFormPage(): React.ReactElement {
       setFormDescription(INITIAL_DESCRIPTION);
       setFormHeight(INITIAL_HEIGHT);
       setInjectedDocumentData(null);
-      setLatestDocumentData(null);
+      setIsDirty(false);
       setFormError(null);
       setFieldErrors({});
       setDeleteAlertOpen(false);
@@ -179,7 +179,7 @@ function HeaderFormPage(): React.ReactElement {
         if (cancelled) return;
         const parsed = JSON.parse(new TextDecoder().decode(storedData)) as DocumentData;
         setInjectedDocumentData(parsed);
-        setLatestDocumentData(parsed);
+        setIsDirty(false);
       } catch (err) {
         if (!cancelled) {
           const message =
@@ -221,95 +221,85 @@ function HeaderFormPage(): React.ReactElement {
    * - 편집 모드: 높이 변경 시 기존 편집 내용을 보존하고 header box 높이만 갱신한다.
    *   지면구조/매체 변경은 편집 모드에서 비활성화되어 있으므로 발생하지 않는다.
    */
-  const prevPageStructUidRef = React.useRef(formPageStructUid);
-  React.useEffect(() => {
-    if (!selectedPageStruct) {
-      setInjectedDocumentData(null);
-      setLatestDocumentData(null);
-      return;
-    }
+   const prevPageStructUidRef = React.useRef(formPageStructUid);
+   React.useEffect(() => {
+     if (!selectedPageStruct) {
+       setInjectedDocumentData(null);
+       setIsDirty(false);
+       return;
+     }
 
-    const isNew = selectedUid === null;
+     const isNew = selectedUid === null;
 
-    if (isNew && prevPageStructUidRef.current !== formPageStructUid) {
-      prevPageStructUidRef.current = formPageStructUid;
-      setInjectedDocumentData(null);
-      setLatestDocumentData(null);
-    }
+     if (isNew && prevPageStructUidRef.current !== formPageStructUid) {
+       prevPageStructUidRef.current = formPageStructUid;
+       setInjectedDocumentData(null);
+       setIsDirty(false);
+     }
 
-    const current = latestDocumentData;
-    if (current) {
-      const editableWidth = selectedPageStruct.data.width - selectedPageStruct.data.paddingLeft - selectedPageStruct.data.paddingRight;
-      const children = Array.isArray(current.children)
-        ? current.children.map((child) =>
-          child.type === 'box' && child.role === 'header'
-            ? { ...child, left: selectedPageStruct.data.paddingLeft, width: editableWidth, height: formHeight }
-            : child,
-        )
-        : current.children;
-      const merged: DocumentData = {
-        ...current,
-        width: selectedPageStruct.data.width,
-        height: selectedPageStruct.data.height,
-        paddingTop: selectedPageStruct.data.paddingTop,
-        paddingBottom: selectedPageStruct.data.paddingBottom,
-        paddingLeft: selectedPageStruct.data.paddingLeft,
-        paddingRight: selectedPageStruct.data.paddingRight,
-        columns: selectedPageStruct.data.columns,
-        gap: selectedPageStruct.data.gap,
-        paragraphStyle: selectedPageStruct.data.paragraphStyle,
-        textStyle: selectedPageStruct.data.textStyle,
-        children,
-      };
-      setInjectedDocumentData(merged);
-      setLatestDocumentData(merged);
-    } else {
-      const editableWidth = selectedPageStruct.data.width - selectedPageStruct.data.paddingLeft - selectedPageStruct.data.paddingRight;
-      const data: DocumentData = {
-        width: selectedPageStruct.data.width,
-        height: selectedPageStruct.data.height,
-        paddingTop: selectedPageStruct.data.paddingTop,
-        paddingBottom: selectedPageStruct.data.paddingBottom,
-        paddingLeft: selectedPageStruct.data.paddingLeft,
-        paddingRight: selectedPageStruct.data.paddingRight,
-        columns: selectedPageStruct.data.columns,
-        gap: selectedPageStruct.data.gap,
-        paragraphStyle: selectedPageStruct.data.paragraphStyle,
-        textStyle: selectedPageStruct.data.textStyle,
-        children: [{
-          type: 'box',
-          id: genUUID(),
-          role: 'header',
-          position: 'absolute',
-          left: selectedPageStruct.data.paddingLeft,
-          top: selectedPageStruct.data.paddingTop,
-          width: editableWidth,
-          height: formHeight,
-        }],
-      };
-      setInjectedDocumentData(data);
-      setLatestDocumentData(data);
-    }
-  }, [selectedPageStruct, formHeight, formPageStructUid, selectedUid]); // latestDocumentData 의도적 제외
+     const current = editorRef.current?.getDocumentData();
+     if (current) {
+       const editableWidth = selectedPageStruct.data.width - selectedPageStruct.data.paddingLeft - selectedPageStruct.data.paddingRight;
+       const children = Array.isArray(current.children)
+         ? current.children.map((child) =>
+           child.type === 'box' && child.role === 'header'
+             ? { ...child, left: selectedPageStruct.data.paddingLeft, width: editableWidth, height: formHeight }
+             : child,
+         )
+         : current.children;
+       const merged: DocumentData = {
+         ...current,
+         width: selectedPageStruct.data.width,
+         height: selectedPageStruct.data.height,
+         paddingTop: selectedPageStruct.data.paddingTop,
+         paddingBottom: selectedPageStruct.data.paddingBottom,
+         paddingLeft: selectedPageStruct.data.paddingLeft,
+         paddingRight: selectedPageStruct.data.paddingRight,
+         columns: selectedPageStruct.data.columns,
+         gap: selectedPageStruct.data.gap,
+         paragraphStyle: selectedPageStruct.data.paragraphStyle,
+         textStyle: selectedPageStruct.data.textStyle,
+         children,
+       };
+       setInjectedDocumentData(merged);
+       setIsDirty(false);
+     } else {
+       const editableWidth = selectedPageStruct.data.width - selectedPageStruct.data.paddingLeft - selectedPageStruct.data.paddingRight;
+       const data: DocumentData = {
+         width: selectedPageStruct.data.width,
+         height: selectedPageStruct.data.height,
+         paddingTop: selectedPageStruct.data.paddingTop,
+         paddingBottom: selectedPageStruct.data.paddingBottom,
+         paddingLeft: selectedPageStruct.data.paddingLeft,
+         paddingRight: selectedPageStruct.data.paddingRight,
+         columns: selectedPageStruct.data.columns,
+         gap: selectedPageStruct.data.gap,
+         paragraphStyle: selectedPageStruct.data.paragraphStyle,
+         textStyle: selectedPageStruct.data.textStyle,
+         children: [{
+           type: 'box',
+           id: genUUID(),
+           role: 'header',
+           position: 'absolute',
+           left: selectedPageStruct.data.paddingLeft,
+           top: selectedPageStruct.data.paddingTop,
+           width: editableWidth,
+           height: formHeight,
+         }],
+       };
+       setInjectedDocumentData(data);
+       setIsDirty(false);
+     }
+   }, [selectedPageStruct, formHeight, formPageStructUid, selectedUid]);
 
-  // ── LayoutEditor 변경 콜백 ───────────────────────────────────────────
-  const handleDocumentDataChange = React.useCallback((data: DocumentData): void => {
-    setLatestDocumentData(data);
-  }, []);
+   const handleDirtyChange = React.useCallback((): void => {
+     setIsDirty(true);
+   }, []);
 
-  // ── dirty 계산 ───────────────────────────────────────────────────────
-  const isFieldDirty = React.useMemo(() => {
-    if (injectedDocumentData === null) return false;
-    if (JSON.stringify(injectedDocumentData) !== JSON.stringify(latestDocumentData)) {
-      return true;
-    }
-    return false;
-  }, [injectedDocumentData, latestDocumentData]);
-
-  // ── confirm on leave ─────────────────────────────────────────────────
+   // ── confirm on leave ─────────────────────────────────────────────────
   const isClosingRef = React.useRef(false);
   const ConfirmDialog = useUnsavedChangesGuard({
-    isDirty: isFieldDirty,
+     isDirty: isDirty,
     isClosingRef,
     title: '저장하지 않은 변경사항이 있습니다',
     description: '저장하지 않고 이동하면 변경사항이 손실됩니다.',
@@ -347,6 +337,7 @@ function HeaderFormPage(): React.ReactElement {
 
       setSubmitting(true);
       try {
+        const docData = editorRef.current?.getDocumentData() ?? {};
         const body = selectedUid
           ? JSON.stringify({
             pageStructUid: result.data.pageStructUid,
@@ -355,11 +346,11 @@ function HeaderFormPage(): React.ReactElement {
             ...(result.data.description !== undefined && result.data.description !== ''
               ? { description: result.data.description }
               : { description: null }),
-            documentData: latestDocumentData ?? {},
+            documentData: docData,
           })
           : JSON.stringify({
             ...result.data,
-            documentData: latestDocumentData ?? {},
+            documentData: docData,
           });
 
         if (selectedUid) {
@@ -386,7 +377,7 @@ function HeaderFormPage(): React.ReactElement {
     },
     [
       formMediaUid, formPageStructUid, formName, formDescription, formHeight,
-      selectedUid, latestDocumentData, goToList,
+      selectedUid, goToList,
     ],
   );
 
@@ -579,8 +570,9 @@ function HeaderFormPage(): React.ReactElement {
 
           {injectedDocumentData ? (
             <LayoutEditor
+              ref={editorRef}
               initialDocumentData={injectedDocumentData}
-              onDocumentDataChange={handleDocumentDataChange}
+              onDirtyChange={handleDirtyChange}
               role="header"
               pageInfo={{ mediaUid: formMediaUid || undefined }}
               className="flex-1"
