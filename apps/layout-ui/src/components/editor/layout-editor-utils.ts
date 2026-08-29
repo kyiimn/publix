@@ -1,6 +1,6 @@
 import { genUUID } from 'layout-element/react';
 import { LayoutParagraphElement } from 'layout-element';
-import type { DocumentData, InheritStyle } from 'layout-element/react';
+import type { DocumentData } from 'layout-element/react';
 import type {
   BoxData,
   BoxRole,
@@ -694,61 +694,28 @@ export const applyZIndexOrderChange = (
 };
 
 /**
- * Apply a partial text style to the selected paragraph layouts.
- * Fields equal to the inherited value are deleted (revert to inherit).
+ * Partial 객체에서 `undefined` 값을 제거한 복사본을 반환한다.
  *
- * @param paragraphLayouts - Target paragraph elements
- * @param partial - Partial text style to apply
- */
-export const applyPopoverTextStyle = (
-  paragraphLayouts: readonly LayoutParagraphElement[],
-  partial: Partial<TextStyle>,
-): void => {
-  for (let i = 0; i < paragraphLayouts.length; i++) {
-    const newTextStyle: TextStyle = { ...paragraphLayouts[i]!.textStyle };
-    const inheritStyle: InheritStyle | undefined = paragraphLayouts[i]!.inheritStyle;
-    const pKey = Object.keys(partial) as (keyof TextStyle)[];
-    for (let j = 0; j < pKey.length; j++) {
-      const key = pKey[j]!;
-      if (partial[key] === undefined) continue;
-      if (inheritStyle?.[key] === partial[key]) {
-        delete newTextStyle[key];
-      } else {
-        const record = newTextStyle as Record<string, unknown>;
-        record[key as string] = partial[key];
-      }
-    }
-    paragraphLayouts[i]!.textStyle = newTextStyle;
-  }
-};
-
-/**
- * Apply a partial paragraph style to the selected paragraph layouts.
- * Fields equal to the inherited value are deleted (revert to inherit).
+ * `EditManager.applyTextStyle`은 명시적으로 전달된 `undefined` 필드를
+ * "오버라이드 제거(기본 회귀)"로 해석한다. Popover가 완성 객체에
+ * undefined 잔여 필드를 담아 보내는 경우 이를 사전 정리하지 않으면
+ * 원치 않는 오버라이드 제거가 발생하므로, 주입 전에 반드시 거친다.
  *
- * @param paragraphLayouts - Target paragraph elements
- * @param partial - Partial paragraph style to apply
+ * @param partial - 정리할 partial 스타일 객체
+ * @returns `undefined` 값이 제거된 새 객체 (원본은 변경하지 않음)
+ *
+ * @example
+ * pickDefined({ fontSize: 4, color: undefined }) // → { fontSize: 4 }
+ * pickDefined({}) // → {}
  */
-export const applyPopoverParagraphStyle = (
-  paragraphLayouts: readonly LayoutParagraphElement[],
-  partial: Partial<ParagraphStyle>,
-): void => {
-  for (let i = 0; i < paragraphLayouts.length; i++) {
-    const newParagraphStyle: ParagraphStyle = { ...paragraphLayouts[i]!.paragraphStyle };
-    const inheritStyle: InheritStyle = paragraphLayouts[i]!.inheritStyle ?? ({} as InheritStyle);
-    const pKey = Object.keys(partial) as (keyof ParagraphStyle)[];
-    for (let j = 0; j < pKey.length; j++) {
-      const key = pKey[j]!;
-      if (partial[key] === undefined) continue;
-      if (inheritStyle[key] === partial[key]) {
-        delete newParagraphStyle[key];
-      } else {
-        const record = newParagraphStyle as Record<string, unknown>;
-        record[key as string] = partial[key];
-      }
+export const pickDefined = <T extends object>(partial: T): Partial<T> => {
+  const result: Partial<T> = {};
+  for (const key of Object.keys(partial) as (keyof T)[]) {
+    if (partial[key] !== undefined) {
+      result[key] = partial[key];
     }
-    paragraphLayouts[i]!.paragraphStyle = newParagraphStyle;
   }
+  return result;
 };
 
 /**

@@ -105,7 +105,12 @@ function restoreSnapshot(
   setToolbarMode: (mode: ToolbarMode) => void,
   scrollContainer: HTMLElement | null,
 ): boolean {
-  // 1. documentData 복원 — data setter가 전체 트리 재구축
+  // 0. 텍스트 포커스 해제 — paragraph.data setter의 isEditingThis 가드를 해제한다.
+  // 포커스 유지 상태에서 data 복원 시 _model.textContent(런 배열 포함) 반영이
+  // 스킵되어 undo 내용이 반영되지 않는다 (docs/EDITING_TEXT.md § 6A.5.1).
+  manager.blurParagraph();
+
+  // 1. documentData 복원 — data setter가 전체 트리 재구축 (런 배열 포함)
   element.data = snapshot.documentData;
 
   // 2. 툴바 모드 복원

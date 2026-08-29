@@ -346,6 +346,7 @@ export function LayoutEditor({
     handlePopoverTdStyleChange,
   } = useEditorPopoverHandlers({
     selectedLayouts,
+    editManagerRef,
     syncDocumentDataFromElement,
     pushSnapshot,
     recomputeSelectionBoxStyle,

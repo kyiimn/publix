@@ -1,5 +1,5 @@
 import * as React from 'react';
-import type { LayoutElement } from 'layout-element/react';
+import type { EditManager, LayoutElement } from 'layout-element/react';
 import type { TextStyle, ParagraphStyle } from 'layout-element/react';
 import type { ColumnSetting } from '@/components/editor/column-setting';
 import { resolveParagraphsFromLayouts } from '@/components/editor/column-setting';
@@ -9,13 +9,12 @@ import type { PartialImageStyle } from '@/components/editor/popover/image-style-
 import type { PartialTdStyle } from '@/components/editor/popover/td-style-popover';
 import type { LayoutTableCellElement } from 'layout-element';
 import {
+  pickDefined,
   recomputeSelectionTextStyle,
   recomputeSelectionParagraphStyle,
   recomputeSelectionColumnSetting,
   computeSelectionBoxStyle,
   computeSelectionImageStyle,
-  applyPopoverTextStyle,
-  applyPopoverParagraphStyle,
   applyPopoverColumnSetting,
   applyPopoverBoxStyle,
   applyPopoverImageStyle,
@@ -28,6 +27,8 @@ import {
 type UseEditorPopoverHandlersOptions = {
   /** 현재 선택된 레이아웃 요소 배열. */
   selectedLayouts: readonly LayoutElement[];
+  /** EditManager ref — 텍스트/문단 스타일 주입(`applyTextStyle`) 위임용. */
+  editManagerRef: React.RefObject<EditManager | null>;
   /** LayoutDocumentElement.data 동기화 콜백. */
   syncDocumentDataFromElement: () => void;
   /** undo/redo 히스토리에 스냅샷을 push하는 콜백. */
@@ -104,6 +105,7 @@ export type UseEditorPopoverHandlersResult = {
  */
 export const useEditorPopoverHandlers = ({
   selectedLayouts,
+  editManagerRef,
   syncDocumentDataFromElement,
   pushSnapshot,
   recomputeSelectionBoxStyle,
@@ -119,26 +121,30 @@ export const useEditorPopoverHandlers = ({
 }: UseEditorPopoverHandlersOptions): UseEditorPopoverHandlersResult => {
   const handlePopoverTextStyleChange = React.useCallback(
     (partial: Partial<TextStyle>): void => {
-      const paragraphLayouts = resolveParagraphsFromLayouts(selectedLayouts);
-      if (paragraphLayouts.length < 1) return;
-      applyPopoverTextStyle(paragraphLayouts, partial);
+      const manager = editManagerRef.current;
+      if (!manager) return;
+      const textPatch = pickDefined(partial);
+      if (Object.keys(textPatch).length < 1) return;
+      manager.applyTextStyle(textPatch);
       syncDocumentDataFromElement();
       pushSnapshot();
-      setSelectionTextStyle(recomputeSelectionTextStyle(paragraphLayouts));
+      setSelectionTextStyle(recomputeSelectionTextStyle(resolveParagraphsFromLayouts(selectedLayouts)));
     },
-    [selectedLayouts, syncDocumentDataFromElement, pushSnapshot, setSelectionTextStyle],
+    [editManagerRef, selectedLayouts, syncDocumentDataFromElement, pushSnapshot, setSelectionTextStyle],
   );
 
   const handlePopoverParagraphStyleChange = React.useCallback(
     (partial: Partial<ParagraphStyle>): void => {
-      const paragraphLayouts = resolveParagraphsFromLayouts(selectedLayouts);
-      if (paragraphLayouts.length < 1) return;
-      applyPopoverParagraphStyle(paragraphLayouts, partial);
+      const manager = editManagerRef.current;
+      if (!manager) return;
+      const paragraphPatch = pickDefined(partial);
+      if (Object.keys(paragraphPatch).length < 1) return;
+      manager.applyTextStyle({}, paragraphPatch);
       syncDocumentDataFromElement();
       pushSnapshot();
-      setSelectionParagraphStyle(recomputeSelectionParagraphStyle(paragraphLayouts));
+      setSelectionParagraphStyle(recomputeSelectionParagraphStyle(resolveParagraphsFromLayouts(selectedLayouts)));
     },
-    [selectedLayouts, syncDocumentDataFromElement, pushSnapshot, setSelectionParagraphStyle],
+    [editManagerRef, selectedLayouts, syncDocumentDataFromElement, pushSnapshot, setSelectionParagraphStyle],
   );
 
   const handlePopoverColumnSettingChange = React.useCallback(
