@@ -360,15 +360,17 @@ export const extractParagraphStyleSetting = (data: DocumentData | null): Paragra
 });
 
 export const mergeTextStyle = (paragraph: LayoutParagraphElement): TextStyle => {
+  const sourceTextStyle = paragraph.textStyle ?? {};
   const filtered: TextStyle = Object.fromEntries(
-    Object.entries(paragraph.textStyle).filter(([, value]) => value !== undefined),
+    Object.entries(sourceTextStyle).filter(([, value]) => value !== undefined),
   );
   return Object.assign({ ...paragraph.inheritStyle ?? {} }, filtered);
 };
 
 export const mergeParagraphStyle = (paragraph: LayoutParagraphElement): ParagraphStyle => {
+  const sourceParagraphStyle = paragraph.paragraphStyle ?? {};
   const filtered: ParagraphStyle = Object.fromEntries(
-    Object.entries(paragraph.paragraphStyle).filter(([, value]) => value !== undefined),
+    Object.entries(sourceParagraphStyle).filter(([, value]) => value !== undefined),
   );
   return Object.assign({ ...paragraph.inheritStyle ?? {} }, filtered);
 };
@@ -376,10 +378,11 @@ export const mergeParagraphStyle = (paragraph: LayoutParagraphElement): Paragrap
 /**
  * 여러 단락에서 공통으로 겹치는 텍스트 스타일을 계산한다.
  * 값이 서로 다르면 해당 필드를 제거하여 "혼합" 상태를 표현한다.
- * @param paragraphs - 선택된 단락 요소 배열
+ * @param paragraphs - 선택된 단락 요소 배열 (빈 배열이면 빈 TextStyle 반환)
  * @returns 첫 번째 단락을 기준으로 충돌 필드를 제거한 TextStyle
  */
 export const recomputeSelectionTextStyle = (paragraphs: LayoutParagraphElement[]): TextStyle => {
+  if (paragraphs.length === 0) return {};
   const selectionTextStyle = mergeTextStyle(paragraphs[0]!);
   for (let i = 1; i < paragraphs.length; i++) {
     const layoutTextStyle = mergeTextStyle(paragraphs[i]!);
@@ -399,10 +402,11 @@ export const recomputeSelectionTextStyle = (paragraphs: LayoutParagraphElement[]
 /**
  * 여러 단락에서 공통으로 겹치는 단락 스타일을 계산한다.
  * 값이 서로 다르면 해당 필드를 제거하여 "혼합" 상태를 표현한다.
- * @param paragraphs - 선택된 단락 요소 배열
+ * @param paragraphs - 선택된 단락 요소 배열 (빈 배열이면 빈 ParagraphStyle 반환)
  * @returns 첫 번째 단락을 기준으로 충돌 필드를 제거한 ParagraphStyle
  */
 export const recomputeSelectionParagraphStyle = (paragraphs: LayoutParagraphElement[]): ParagraphStyle => {
+  if (paragraphs.length === 0) return {};
   const selectionParagraphStyle = mergeParagraphStyle(paragraphs[0]!);
   for (let i = 1; i < paragraphs.length; i++) {
     const layoutParagraphStyle = mergeParagraphStyle(paragraphs[i]!);
