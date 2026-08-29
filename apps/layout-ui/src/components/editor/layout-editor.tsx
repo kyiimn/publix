@@ -160,6 +160,28 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
    * 유발하므로 성능 병목이 된다.
    */
   const lastSyncedElementDataRef = React.useRef<DocumentData | null>(null);
+
+  /**
+   * element.data getter가 engine.extractData에 위임하므로, paragraph 엔진이
+   * dirty 상태(scheduleRender 미실행)면 throw한다. try-catch로 감싸고,
+   * throw 시에만 layout() + flushRender()로 동기 flush 후 재읽기한다.
+   * 정상(clean) 상태에서는 불필요한 layout() 호출을 회피하여 성능을 보존한다.
+   *
+   * @param element - LayoutDocumentElement
+   * @returns element.data (flush 후 보장된 최신값)
+   */
+  const readElementDataSafe = React.useCallback((element: LayoutDocumentElement): DocumentData => {
+    try {
+      return element.data;
+    } catch {
+      element.layout();
+      const paragraphs = element.querySelectorAll('x-layout-paragraph');
+      for (const p of paragraphs) {
+        if (p instanceof LayoutParagraphElement) p.flushRender();
+      }
+      return element.data;
+    }
+  }, []);
   /**
    * rAF 배치: 한 프레임 내에 여러 mutation 이벤트가 발생하면
    * element.data → setDocumentData → pushSnapshot
@@ -171,12 +193,12 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
 
   /**
    * textChange 이벤트의 debounce 타이머 ID.
-   * 타이핑 중에는 5초 동안 element.data 추출/emit/pushSnapshot을 지연하고,
+   * 타이핑 중에는 2초 동안 element.data 추출/emit/pushSnapshot을 지연하고,
    * 타이핑이 멈추면 한 번만 실행하여 부하를 줄인다.
    * 비텍스트 mutation이나 undo/redo/getDocumentData 호출 시 즉시 flush된다.
    */
   const textDebounceTimerRef = React.useRef<ReturnType<typeof setTimeout> | null>(null);
-  const TEXT_DEBOUNCE_MS = 5000;
+  const TEXT_DEBOUNCE_MS = 2000;
   /** textChange debounce가 대기 중인지 여부. flush 분기용. */
   const textDebouncingRef = React.useRef(false);
   const width = documentData.width;
@@ -295,10 +317,11 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
       textDebounceTimerRef.current = null;
       textDebouncingRef.current = false;
     }
-    const currentData = element.data;
+    // 엔진이 dirty 상태면 extractData가 throw하므로 readElementDataSafe로 안전 읽기
+    const currentData = readElementDataSafe(element);
     lastSyncedElementDataRef.current = currentData;
     setDocumentData(currentData);
-  }, []);
+  }, [readElementDataSafe]);
 
   /**
    * 외부 ref에게 노출되는 imperative handle.
@@ -320,14 +343,14 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
         textDebounceTimerRef.current = null;
         textDebouncingRef.current = false;
       }
-      const currentData = element.data;
+      const currentData = readElementDataSafe(element);
       lastSyncedElementDataRef.current = currentData;
       setDocumentData(currentData);
       return Array.isArray(currentData.children)
         ? { ...currentData, children: stripLocksDeep(currentData.children) }
         : currentData;
     },
-  }), []);
+  }), [readElementDataSafe]);
 
   const {
     canUndo,
@@ -679,11 +702,16 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
      * element.data 추출 → setDocumentData → pushSnapshot 파이프라인.
      * onDocumentDataChange는 제거되었다 — 외부에서 데이터가 필요하면
      * ref.current.getDocumentData()를 호출한다.
+     *
+     * element.data getter는 engine.extractData에 위임하므로, 엔진이 dirty
+     * 상태(paragraph.data setter 후 scheduleRender가 아직 실행되지 않은 경우 등)면
+     * createDirtyError가 throw된다. 이를 방지하기 위해 먼저 element.layout()을
+     * 호출하여 전체 엔진 트리를 동기적으로 clean 상태로 만든다.
      */
     const scheduleDataSync = (): void => {
       const element = layoutDocRef.current;
       if (!element) return;
-      const currentData = element.data;
+      const currentData = readElementDataSafe(element);
       lastSyncedElementDataRef.current = currentData;
       setDocumentData(currentData);
       pushSnapshot(currentData);
@@ -698,7 +726,7 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
     };
 
     /**
-     * textChange debounce flush: 5초 대기 후 한 번만 실행.
+     * textChange debounce flush: 2초 대기 후 한 번만 실행.
      * 타이핑 중 매 키스트로크마다 element.data를 추출하는 부하를 회피한다.
      */
     const flushTextDebounce = (): void => {
@@ -708,7 +736,7 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
     };
 
     /**
-     * textChange: 5초 debounce 후 pushSnapshot.
+     * textChange: 2초 debounce 후 pushSnapshot.
      * debounce 대기 중 비텍스트 mutation이 들어오면 즉시 flush 후 처리.
      */
     const handleTextChange = (): void => {
@@ -754,8 +782,6 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
     const handleBoxPropertyChange = (event: EditManagerEvent): void => {
       if (isRestoringRef.current) return;
       if (event.canceled) return;
-      const element = layoutDocRef.current;
-      if (!element) return;
       // textChange debounce가 대기 중이면 즉시 flush
       if (textDebouncingRef.current) {
         if (textDebounceTimerRef.current !== null) {
@@ -769,11 +795,7 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
       if (pendingSyncRafRef.current !== null) {
         dirtyDataRef.current = true;
       } else {
-        const currentData = element.data;
-        lastSyncedElementDataRef.current = currentData;
-        setDocumentData(currentData);
-        pushSnapshot(currentData);
-        onDirtyChange?.();
+        scheduleDataSync();
         pendingSyncRafRef.current = requestAnimationFrame(flushDataSync);
       }
 
@@ -870,13 +892,13 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
       element.paragraphStyle = { ...paragraph } as ParagraphStyle;
       element.textStyle = { ...text } as TextStyle;
 
-      const currentData = element.data;
+      const currentData = readElementDataSafe(element);
       lastSyncedElementDataRef.current = currentData;
       setDocumentData(currentData);
       pushSnapshot(currentData);
       onDirtyChange?.();
     },
-    [pushSnapshot, onDirtyChange],
+    [pushSnapshot, onDirtyChange, readElementDataSafe],
   );
 
   const handleFlipLayoutClick = React.useCallback((): void => {
