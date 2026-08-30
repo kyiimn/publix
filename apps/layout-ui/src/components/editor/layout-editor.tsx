@@ -368,6 +368,11 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
     toolbarModeRef,
   });
 
+  const canUndoRef = React.useRef(canUndo);
+  const canRedoRef = React.useRef(canRedo);
+  React.useEffect(() => { canUndoRef.current = canUndo; }, [canUndo]);
+  React.useEffect(() => { canRedoRef.current = canRedo; }, [canRedo]);
+
   // ── 줌/팬 ─────────────────────────────────────────────────────
   const {
     zoomMode,
@@ -612,6 +617,28 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
     // 이렇게 하지 않으면 저장 시 redo 이전의 stale한 documentData가 저장된다.
     syncDocumentDataFromElement();
   }, [closeAllContextMenus, redo, syncDocumentDataFromElement]);
+
+  // 페이지 전역에서 undo/redo 단축키를 가로채 브라우저 기본 동작을 차단한다.
+  // undo/redo 스택이 비어있어도 preventDefault로 브라우저의 예상치 못한 동작을 막는다.
+  React.useEffect(() => {
+    const isUndoShortcut = (e: KeyboardEvent): boolean =>
+      (e.ctrlKey || e.metaKey) && e.key === 'z' && !e.shiftKey;
+    const isRedoShortcut = (e: KeyboardEvent): boolean =>
+      (e.ctrlKey || e.metaKey) && (e.key === 'y' || (e.key === 'z' && e.shiftKey));
+
+    const handleKeyDown = (e: KeyboardEvent): void => {
+      if (isUndoShortcut(e)) {
+        e.preventDefault();
+        if (canUndoRef.current) handleUndo();
+      } else if (isRedoShortcut(e)) {
+        e.preventDefault();
+        if (canRedoRef.current) handleRedo();
+      }
+    };
+
+    window.addEventListener('keydown', handleKeyDown, true);
+    return () => window.removeEventListener('keydown', handleKeyDown, true);
+  }, [handleUndo, handleRedo]);
 
   /**
    * 좌측 툴바 모드 변경을 가로채 필요한 전처리를 수행하는 wrapper.

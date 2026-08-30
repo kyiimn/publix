@@ -135,22 +135,6 @@ function restoreSnapshot(
         selection,
       });
     }
-
-    // 3-3. 스크롤 복원 (하이브리드: zoom 유지, 편집 위치가 보이도록)
-    if (scrollContainer) {
-      scrollContainer.scrollTop = snapshot.scrollTop;
-      scrollContainer.scrollLeft = snapshot.scrollLeft;
-
-      // 포커스된 단락이 화면 밖이면 보이도록 보정
-      if (snapshot.focusedParagraphId) {
-        const paragraph = element.querySelector(
-          '#' + CSS.escape(snapshot.focusedParagraphId),
-        );
-        if (paragraph instanceof LayoutParagraphElement) {
-          paragraph.scrollIntoView({ block: 'center', behavior: 'auto' });
-        }
-      }
-    }
   });
 
   return true;
