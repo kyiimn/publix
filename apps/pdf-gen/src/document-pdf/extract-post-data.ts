@@ -31,6 +31,9 @@ export type ExtractPostDataResult = {
  * 엔진의 printPostData는 모든 단위가 mm이며, 변환 없이 그대로 반환한다.
  * render-pdf.ts에서 mm → pt 변환을 수행한다.
  *
+ * 읽기 계약: `printPostData`/`extractData`는 순수 읽기(dirty 시 `DirtyPendingError`
+ * throw, 자가 치유 없음)이므로 `engine.layout()`을 커밋 경계로 먼저 수행한 뒤 읽는다.
+ *
  * @param options - {@link ExtractPostDataOptions}
  * @returns `postData` (요소별 렌더링 정보, mm 단위)
  */
