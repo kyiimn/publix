@@ -29,7 +29,6 @@ export const ROLE_OPTIONS_BY_CONTENT_TYPE = {
   paragraph: [
     { value: 'title', label: '제목' },
     { value: 'body', label: '본문' },
-    { value: 'byline', label: '바이라인' },
     { value: 'caption', label: '캡션' },
   ] as const satisfies ReadonlyArray<RoleOption>,
   box: [
@@ -61,7 +60,6 @@ export const IMAGE_ROLE_OPTIONS: ReadonlyArray<RoleOption> = [
 export const PARAGRAPH_ROLE_OPTIONS: ReadonlyArray<RoleOption> = [
   { value: 'title', label: '제목' },
   { value: 'body', label: '본문' },
-  { value: 'byline', label: '바이라인' },
   { value: 'caption', label: '캡션' },
 ];
 

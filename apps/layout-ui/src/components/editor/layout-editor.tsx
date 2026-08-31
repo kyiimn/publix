@@ -55,7 +55,6 @@ import { Loader2 } from 'lucide-react';
 import { getAiStatus } from '@/lib/editor-ai';
 import { releaseLayoutImageCache } from '@/lib/layout-loader';
 import { useAiFitLoop } from '@/hooks/editor/use-ai-fit-loop';
-import { useBylinePosition } from '@/hooks/editor/use-byline-position';
 import { useEditorContextMenu } from '@/hooks/editor/use-editor-context-menu';
 import { useInsertContextMenu } from '@/hooks/editor/use-insert-context-menu';
 
@@ -719,7 +718,6 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
    * 모두 `useAiFitLoop` 내부에서 관리된다.
    */
   useAiFitLoop({ editManager: editManagerRef, aiFitMode, mediaUid });
-  useBylinePosition({ layoutDocRef });
 
   React.useEffect(() => {
     if (!editManagerRef.current) return;
@@ -831,15 +829,6 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
         const current = selectedLayoutsRef.current;
         if (current.length > 0) {
           recomputeSelectionBoxStyle(current);
-        }
-      }
-      if (prop === 'role') {
-        const box = event.boxPropertyDetail?.box;
-        if (box instanceof LayoutBoxElement) {
-          const paragraph = box.contentElement;
-          if (paragraph instanceof LayoutParagraphElement) {
-            paragraph.overlapMode = box.role === 'byline' ? 'none' : 'box';
-          }
         }
       }
     };
