@@ -66,8 +66,8 @@ pdf-gen/
 │   │   └── tiff.ts             # runTiff() — tiffsep → halftone 파이프라인
 │   ├── proof/                  # 교정출력 브랜치 (document-pdf 소비)
 │   │   ├── index.ts            # barrel export
-│   │   ├── proof.ts            # runProof() — polling 루프 + 스냅샷 읽기 + 프린터 전송
-│   │   └── print-proof.ts      # JetDirect raw 전송 (TCP 9100)
+│   │   ├── proof.ts            # runProof() — polling 루프 + 스냅샷 읽기 + 상태 전이 + 프린터 전송
+│   │   └── print-proof.ts      # CUPS 임시 큐 등록/인쇄 (lpadmin/lp/lpstat)
 │   └── lib/                    # 공통 라이브러리
 │       ├── index.ts            # barrel export
 │       ├── print-control.ts    # PrintControl DB 조회 + 파일 읽기
@@ -161,12 +161,19 @@ PrintControl (status=TIFF)
 ```
 ProofPrintControl (status=INIT)
   → fetchProofPrintControl()     # 가장 오래된 INIT 행 + PrinterInfo join
-  → updateStatus(PRINTING)
-  → readProofSnapshot()          # proof-print/{mediaUid}/{yyyy}/{MM}/{dd}/{uid}.json 읽기
+  → updateStatus(PRESS_PDF_GEN)
+  → readProofSnapshot()          # proof-print/{companyUid}/{yyyy}/{MM}/{dd}/{uid}.json 읽기
   → generateDocumentPdf()        # document-pdf 공통 모듈로 교정 PDF 생성
-  → printProof()                 # JetDirect(TCP 9100) raw 전송
+  → updateStatus(PRINTING)
+  → printProof()                 # CUPS 임시 큐 등록 → lp 제출 → 스풀 완료 폴링 → 최종 상태 검증 → 큐 삭제
   → updateStatus(SUCCESS|ERROR)
 ```
+
+`printProof()`(`src/proof/print-proof.ts`)는 매 출력마다 `lpadmin -p tmp_{uuid} -v {device-uri} -E -m {driver}`로
+일회성 CUPS 큐를 등록하고 `lp -o fit-to-page`로 PDF를 제출한 뒤, `lpstat -o` 폴링으로 스풀 이탈을
+확인하고 `lpstat -W completed`로 최종 상태(completed/canceled/aborted)까지 검증한 후
+`lpadmin -x`로 큐를 정리한다. device URI는 프린터 프로토콜에 따라
+`socket://`(JetDirect), `ipp://`, `lpd://`로 구성된다.
 
 ## DEPENDENCY POLICY
 
@@ -192,6 +199,19 @@ Revisit ESLint integration once `typescript-eslint` ships TS7 support.
 | Inkscape | `@paper-gen/imaging` | 벡터 클리핑 경로 추출 폴백 |
 | Potrace | `@paper-gen/imaging` | 마스크 채널 → SVG 변환 |
 | CUPS (`lpadmin`, `lp`, `lpstat`) | `src/proof/print-proof.ts` | 교정출력 — 1회성 큐 등록/인쇄/스풀링 대기/정리 |
+
+### CUPS 배포 전제조건 {#cups-prerequisites}
+
+proof 브랜치가 실행되는 호스트는 다음 조건을 충족해야 한다. 미충족 시 교정출력이 모두 실패한다:
+
+| 조건 | 이유 |
+|------|------|
+| CUPS 데몬(`cupsd`) 실행 중 | `lp`/`lpstat`/`lpadmin`이 모두 로컬 cupsd(localhost:631)와 통신 |
+| pdf-gen 실행 계정이 CUPS 관리 그룹 멤버 | `lpadmin` 큐 등록/삭제는 `cups-files.conf`의 `SystemGroup`(예: `sys root wheel`, 데비안계는 `lpadmin`) 멤버 권한 필요 |
+| cups-filters 설치 (`lpinfo -m` 동작 확인) | PDF → 프린터 형식 변환 필터 체인(`universal`, `gstoraster` 등) 제공. `PrinterDriver` 동기화(`lpinfo -m`)도 동일 의존 |
+
+`PrinterDriver`는 생성 API가 없어 `POST /system/printer-driver/sync`(`lpinfo -m` 기반 upsert)로만 등록되며,
+UI에서도 동기화된 목록의 Select 선택만 허용하므로 `lpadmin -m`에 유효하지 않은 driverId가 유입될 경로가 없다.
 
 ## ENVIRONMENT VARIABLES
 
