@@ -1,17 +1,19 @@
-import { createLogger } from '@paper-gen/core';
+import { createLogger, getTempDir } from '@paper-gen/core';
 import { prisma } from '@paper-gen/db';
 import type { ProofPrintPageType, ProofPrintStatus } from '@paper-gen/db';
 import { buildStoragePath } from '@paper-gen/storage';
 import type { DocumentData } from 'layout-element/engine';
+import { execFile } from 'node:child_process';
+import { promisify } from 'node:util';
 import { writeFile, unlink } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { generateDocumentPdf } from '../document-pdf/index.js';
-import { printProof } from './print-proof.js';
+import { printProof, EPHEMERAL_QUEUE_PREFIX } from './print-proof.js';
 import { sleep } from '../lib/sleep.js';
 import { storage } from '../lib/storage.js';
 
+const execFileAsync = promisify(execFile);
 const logger = createLogger('Proof');
 
 const POLL_INTERVAL_MS = 30_000;
@@ -91,7 +93,8 @@ const generateProofPdf = async (target: ProofPrintTarget): Promise<Buffer> => {
  * @param pdfBuffer - Generated press PDF bytes.
  */
 const deliverProofPdf = async (target: ProofPrintTarget, pdfBuffer: Buffer): Promise<void> => {
-  const pdfFilePath = join(tmpdir(), `proof_${randomUUID()}.pdf`);
+  const tempDir = await getTempDir();
+  const pdfFilePath = join(tempDir, `proof_${randomUUID()}.pdf`);
   await writeFile(pdfFilePath, pdfBuffer);
 
   try {
@@ -129,7 +132,63 @@ const generateAndPrintProof = async (target: ProofPrintTarget): Promise<void> =>
   await deliverProofPdf(target, pdfBuffer);
 };
 
+/**
+ * Remove orphaned ephemeral proof queues left behind by a previous process
+ * that was killed before its `finally` cleanup could run (SIGKILL, power loss,
+ * crash between submit and `lpadmin -x`).
+ *
+ * Our queues all carry the reserved `tmp_` name prefix (see {@link printProof}),
+ * so only those are removed — user-created CUPS queues are untouched. Errors
+ * on a single queue are logged and skipped so one bad queue cannot prevent
+ * worker startup.
+ *
+ * Queue names follow `tmp_{8-hex}`; CUPS destination names are case-sensitive,
+ * so the exact prefix match is sufficient.
+ *
+ * @returns Number of orphaned queues removed.
+ * @throws Nothing — CUPS being unavailable only logs a warning and returns 0.
+ *
+ * @example
+ * ```ts
+ * // At worker startup:
+ * const removed = await removeOrphanedQueues();
+ * logger.log(`Removed ${removed} orphaned tmp_ queues`);
+ * ```
+ */
+const removeOrphanedQueues = async (): Promise<number> => {
+  let stdout: string;
+  try {
+    ({ stdout } = await execFileAsync('lpstat', ['-p']));
+  } catch (error) {
+    logger.warn('Skipping orphaned-queue cleanup: lpstat -p failed', { error: error as Error });
+    return 0;
+  }
+
+  const orphanedQueues = stdout
+    .split('\n')
+    // lpstat -p line: `printer <name> is idle. ...` / `printer <name> disabled since ...`
+    .map((line) => /^printer\s+(\S+)\s/.exec(line)?.[1] ?? null)
+    .filter((name): name is string => name !== null && name.startsWith(EPHEMERAL_QUEUE_PREFIX));
+  if (orphanedQueues.length === 0) {
+    return 0;
+  }
+
+  let removed = 0;
+  for (const queueName of orphanedQueues) {
+    try {
+      await execFileAsync('lpadmin', ['-x', queueName]);
+      removed += 1;
+      logger.log('Removed orphaned ephemeral CUPS queue', { queueName });
+    } catch (error) {
+      logger.warn('Failed to remove orphaned ephemeral CUPS queue', { queueName, error: error as Error });
+    }
+  }
+  logger.log('Orphaned queue cleanup finished', { removed, found: orphanedQueues.length });
+  return removed;
+};
+
 export const runProof = async (): Promise<void> => {
+  await removeOrphanedQueues();
   for (;;) {
     const target = await fetchProofPrintControl();
     if (target === null) {
