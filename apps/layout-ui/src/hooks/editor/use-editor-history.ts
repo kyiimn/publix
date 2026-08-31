@@ -2,8 +2,8 @@ import * as React from 'react';
 import type { DocumentData } from 'layout-element/react';
 import type { EditManager } from 'layout-element/react';
 import { SelectionRange } from 'layout-element';
-import { LayoutParagraphElement } from 'layout-element';
 import type { LayoutDocumentElement } from 'layout-element';
+import { readDocumentDataFlushed } from '@/lib/read-document-data';
 import type { ToolbarMode } from '@/components/editor/editor-mode-toolbar';
 
 /**
@@ -297,16 +297,7 @@ export function useEditorHistory({
     if (preloadedData) {
       currentData = preloadedData;
     } else {
-      try {
-        currentData = element.data;
-      } catch {
-        element.layout();
-        const paragraphs = element.querySelectorAll('x-layout-paragraph');
-        for (const p of paragraphs) {
-          if (p instanceof LayoutParagraphElement) p.flushRender();
-        }
-        currentData = element.data;
-      }
+      currentData = readDocumentDataFlushed(element);
     }
     // 2-stage 가드: 직전 push와 동일한 documentData면 push 생략
     if (lastPushedDataRef.current && documentDataEqual(lastPushedDataRef.current, currentData)) {
@@ -390,17 +381,7 @@ export function useEditorHistory({
     const element = elementRef.current;
     const manager = managerRef.current;
     if (element && manager) {
-      let currentData: DocumentData;
-      try {
-        currentData = element.data;
-      } catch {
-        element.layout();
-        const paragraphs = element.querySelectorAll('x-layout-paragraph');
-        for (const p of paragraphs) {
-          if (p instanceof LayoutParagraphElement) p.flushRender();
-        }
-        currentData = element.data;
-      }
+      const currentData = readDocumentDataFlushed(element);
       const snapshot = captureSnapshot(
         currentData,
         manager,

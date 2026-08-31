@@ -17,6 +17,7 @@ import type { ParagraphStyle, TextStyle } from 'layout-element/react';
 import type { BoxPosition } from 'layout-element/react';
 import type { EditManagerEvent } from 'layout-element/react';
 import { ColorRegistry, FontLoader, LayoutBoxElement, LayoutParagraphElement } from 'layout-element';
+import { readDocumentDataFlushed } from '@/lib/read-document-data';
 import { createLogger } from '@paper-gen/core';
 import { DocumentSettingDialog } from '@/components/editor/popover/document-setting-dialog';
 import type { ColumnSetting } from '@/components/editor/column-setting';
@@ -161,25 +162,15 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
   const lastSyncedElementDataRef = React.useRef<DocumentData | null>(null);
 
   /**
-   * element.data getter가 engine.extractData에 위임하므로, paragraph 엔진이
-   * dirty 상태(scheduleRender 미실행)면 throw한다. try-catch로 감싸고,
-   * throw 시에만 layout() + flushRender()로 동기 flush 후 재읽기한다.
-   * 정상(clean) 상태에서는 불필요한 layout() 호출을 회피하여 성능을 보존한다.
+   * LayoutDocumentElement에서 일관 스냅샷으로 data를 읽는다 (flush-then-read).
+   * 엔진 dirty 시 `DirtyPendingError`를 throw하는 계약(자가 치유 없음)을 따르며,
+   * 읽기 전 `ensureCommitted` + 편집 중 단락 `flushRender`를 수행한다.
    *
    * @param element - LayoutDocumentElement
    * @returns element.data (flush 후 보장된 최신값)
    */
   const readElementDataSafe = React.useCallback((element: LayoutDocumentElement): DocumentData => {
-    try {
-      return element.data;
-    } catch {
-      element.layout();
-      const paragraphs = element.querySelectorAll('x-layout-paragraph');
-      for (const p of paragraphs) {
-        if (p instanceof LayoutParagraphElement) p.flushRender();
-      }
-      return element.data;
-    }
+    return readDocumentDataFlushed(element);
   }, []);
   /**
    * rAF 배치: 한 프레임 내에 여러 mutation 이벤트가 발생하면
