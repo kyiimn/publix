@@ -569,6 +569,7 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
     rootRef,
     selectedLayoutsRef,
     syncDocumentDataFromElement,
+    pushSnapshot,
     recomputeSelectionBoxStyle,
     role,
     isReady: resourcesReady,

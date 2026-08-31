@@ -335,8 +335,6 @@ export function useEditorHistory({
     // 그 이전 상태를 복원
     const snapshot = undoStackRef.current[undoStackRef.current.length - 1]!;
 
-    console.log('[undo] injecting documentData:', snapshot.documentData);
-
     isRestoringRef.current = true;
     restoreSnapshot(snapshot, element, manager, setToolbarMode, scrollContainerRef.current);
 
@@ -357,8 +355,6 @@ export function useEditorHistory({
     if (!element || !manager) return;
 
     const snapshot = redoStackRef.current.pop()!;
-
-    console.log('[redo] injecting documentData:', snapshot.documentData);
 
     isRestoringRef.current = true;
     restoreSnapshot(snapshot, element, manager, setToolbarMode, scrollContainerRef.current);

@@ -37,6 +37,8 @@ export type UseEditorContextMenuOptions = {
   rootRef: React.RefObject<HTMLElement | null>;
   selectedLayoutsRef: React.RefObject<readonly LayoutElement[]>;
   syncDocumentDataFromElement: () => void;
+  /** undo 스택에 현재 상태 push. 위치모드/영역맞춤/표편집 변경 후 호출된다. */
+  pushSnapshot: () => void;
   recomputeSelectionBoxStyle: (layouts: readonly LayoutElement[]) => void;
   role: LayoutEditorRole;
   isReady: boolean;
@@ -91,6 +93,7 @@ export const useEditorContextMenu = ({
   rootRef,
   selectedLayoutsRef,
   syncDocumentDataFromElement,
+  pushSnapshot,
   recomputeSelectionBoxStyle,
   role,
   isReady,
@@ -207,9 +210,10 @@ export const useEditorContextMenu = ({
       if (t.position !== position) t.convertPosition(position);
     }
     syncDocumentDataFromElement();
+    pushSnapshot();
     recomputeSelectionBoxStyle(targets);
     close();
-  }, [selectedLayoutsRef, syncDocumentDataFromElement, recomputeSelectionBoxStyle, close]);
+  }, [selectedLayoutsRef, syncDocumentDataFromElement, pushSnapshot, recomputeSelectionBoxStyle, close]);
 
   /**
    * 선택된 박스들을 부모 영역 기준으로 확장하거나 밀어 붙인다.
@@ -270,9 +274,10 @@ export const useEditorContextMenu = ({
       }
     }
     syncDocumentDataFromElement();
+    pushSnapshot();
     recomputeSelectionBoxStyle(targets);
     close();
-  }, [selectedLayoutsRef, syncDocumentDataFromElement, recomputeSelectionBoxStyle, close]);
+  }, [selectedLayoutsRef, syncDocumentDataFromElement, pushSnapshot, recomputeSelectionBoxStyle, close]);
 
   const handleDelete = React.useCallback((): void => {
     close();
@@ -325,7 +330,8 @@ export const useEditorContextMenu = ({
     if (!kc) return;
     kc[action]();
     syncDocumentDataFromElement();
-  }, [close, findTableKeyboardController, syncDocumentDataFromElement]);
+    pushSnapshot();
+  }, [close, findTableKeyboardController, syncDocumentDataFromElement, pushSnapshot]);
 
   const handleTableDeleteRequest = React.useCallback((type: 'row' | 'col'): void => {
     const target = targetRef.current;
@@ -345,7 +351,8 @@ export const useEditorContextMenu = ({
     if (pending.type === 'row') kc.deleteRow();
     else kc.deleteCol();
     syncDocumentDataFromElement();
-  }, [tableDeleteConfirm, findTableKeyboardController, syncDocumentDataFromElement]);
+    pushSnapshot();
+  }, [tableDeleteConfirm, findTableKeyboardController, syncDocumentDataFromElement, pushSnapshot]);
 
   const [patternDialog, setPatternDialog] = React.useState<PatternDialogState>({
     open: false,
