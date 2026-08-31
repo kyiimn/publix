@@ -177,7 +177,7 @@ export function useBylinePosition(params: UseBylinePositionParams): void {
       // paragraph 자체 lineHeight (mm). paragraph가 document 기본 스타일과
       // 달라도 이 값이 paragraph 텍스트의 실제 줄 높이이다.
       const paragraphModel = target.model;
-      const paragraphLineHeight = paragraphModel?.lineHeight ?? 0;
+      const paragraphLineHeight = paragraphModel?.baseLineHeight ?? 0;
       if (paragraphLineHeight <= 0) return;
 
       // fontSize (mm). 글자크기 변경 시 byline top 계산이 달라지므로 캐시 키에 포함.
