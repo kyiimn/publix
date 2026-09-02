@@ -19,6 +19,17 @@ type UnitInputProps = {
   min?: number;
   /** 최댓값 — ±버튼/휠/blur 시에만 적용, 타이핑 중에는 클램핑하지 않음 */
   max?: number;
+  /**
+   * 표시할 최대 소수점 자릿수.
+   * 입력값은 그대로 부모에 전달하며, 화면 표시만 지정 자릿수로 반올림한다.
+   * 타이핑 중에는 원시 문자열을 그대로 보여주고,
+   * blur/Enter 및 외부 value 동기화 시에만 표시를 반올림한다.
+   * 지정하지 않으면 반올림하지 않는다.
+   *
+   * @example
+   * maxDecimalDigits={2} // 값 1.2345 → 표시 "1.23", 커밋 값은 1.2345 그대로
+   */
+  maxDecimalDigits?: number;
   /** ±스텝 버튼 표시 여부 */
   showStepButtons?: boolean;
   showStepButtons2?: boolean;
@@ -39,6 +50,7 @@ function UnitInput({
   step = 1,
   min,
   max,
+  maxDecimalDigits,
   showStepButtons = false,
   showStepButtons2 = false,
   disabled = false,
@@ -59,10 +71,23 @@ function UnitInput({
   );
 
   /**
+   * 표시용 소수점 반올림. maxDecimalDigits가 지정되면 해당 자릿수로,
+   * 아니면 원값 문자열을 그대로 반환한다.
+   */
+  const formatDisplay = React.useCallback(
+    (v: number): string => {
+      if (maxDecimalDigits === undefined) return String(v);
+      const factor = 10 ** maxDecimalDigits;
+      return String(Math.round(v * factor) / factor);
+    },
+    [maxDecimalDigits],
+  );
+
+  /**
    * 내부 표시 값. 타이핑 중에는 사용자가 입력한 원시 값을 그대로 보여주고,
    * blur/Enter 시에만 min/max 클램핑을 적용하여 onChange로 커밋한다.
    */
-  const [localValue, setLocalValue] = React.useState<string>(isNull ? '' : String(value));
+  const [localValue, setLocalValue] = React.useState<string>(isNull ? '' : formatDisplay(value as number));
   const committedRef = React.useRef(false);
 
   // 외부 value가 바뀌면(선택 변경 등) 내부 표시 값을 동기화한다.
@@ -72,8 +97,8 @@ function UnitInput({
       committedRef.current = false;
       return;
     }
-    setLocalValue(isNull ? '' : String(value));
-  }, [value, isNull]);
+    setLocalValue(isNull ? '' : formatDisplay(value as number));
+  }, [value, isNull, formatDisplay]);
 
   const emitChange = React.useCallback(
     (next: number | null): void => {
@@ -91,7 +116,7 @@ function UnitInput({
     [],
   );
 
-  /** blur/Enter: min/max 클램핑 후 onChange로 커밋. */
+  /** blur/Enter: min/max 클램핑 후 onChange로 커밋. 표시는 반올림, 커밋 값은 원본 그대로. */
   const commitValue = React.useCallback((): void => {
     const raw = localValue.trim();
     if (raw === '') {
@@ -102,9 +127,9 @@ function UnitInput({
     const num = Number(raw);
     if (isNaN(num)) return;
     const clamped = clamp(num);
-    setLocalValue(String(clamped));
+    setLocalValue(formatDisplay(clamped));
     emitChange(clamped);
-  }, [localValue, clamp, emitChange]);
+  }, [localValue, clamp, formatDisplay, emitChange]);
 
   const handleBlur = React.useCallback((): void => {
     commitValue();
@@ -122,16 +147,16 @@ function UnitInput({
   const handleDecrement = React.useCallback(() => {
     const current = isNull ? 0 : value;
     const next = clamp(Math.round((current - step) * 1000) / 1000);
-    setLocalValue(String(next));
+    setLocalValue(formatDisplay(next));
     emitChange(next);
-  }, [value, isNull, step, clamp, emitChange]);
+  }, [value, isNull, step, clamp, formatDisplay, emitChange]);
 
   const handleIncrement = React.useCallback(() => {
     const current = isNull ? 0 : value;
     const next = clamp(Math.round((current + step) * 1000) / 1000);
-    setLocalValue(String(next));
+    setLocalValue(formatDisplay(next));
     emitChange(next);
-  }, [value, isNull, step, clamp, emitChange]);
+  }, [value, isNull, step, clamp, formatDisplay, emitChange]);
 
   const containerRef = React.useRef<HTMLDivElement | null>(null);
   React.useEffect(() => {
@@ -143,12 +168,12 @@ function UnitInput({
       const current = isNull ? 0 : value;
       const delta = e.deltaY < 0 ? step : -step;
       const next = clamp(Math.round((current + delta) * 1000) / 1000);
-      setLocalValue(String(next));
+      setLocalValue(formatDisplay(next));
       emitChange(next);
     };
     el.addEventListener('wheel', onWheel, { passive: false });
     return () => { el.removeEventListener('wheel', onWheel); };
-  }, [disabled, isNull, value, step, clamp, emitChange]);
+  }, [disabled, isNull, value, step, clamp, formatDisplay, emitChange]);
 
   return (
     <InputGroup
