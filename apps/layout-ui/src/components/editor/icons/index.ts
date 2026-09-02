@@ -20,3 +20,7 @@ export * from './border-none.icon';
 export * from './border-style-solid.icon';
 export * from './border-style-dotted.icon';
 export * from './border-style-dashed.icon';
+
+export * from './wrap-path.icon';
+export * from './wrap-box.icon';
+export * from './wrap-none.icon';
