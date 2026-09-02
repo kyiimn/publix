@@ -440,7 +440,7 @@ const BoxToolbarGroupImpl = ({
       <Tooltip>
         <TooltipTrigger
           render={(props) => (
-            <div {...props} className="flex items-center gap-1">
+            <div {...props} className="flex items-center gap-0.5">
               <Droplets className="size-3.5 shrink-0 text-muted-foreground" />
               <OpacityInput
                 value={bgOpacity}

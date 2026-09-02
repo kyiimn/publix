@@ -252,7 +252,7 @@ const TextStyleToolbarGroupImpl = ({
       <Tooltip>
         <TooltipTrigger
           render={(props) => (
-            <div {...props} className="flex items-center gap-1">
+            <div {...props} className="flex items-center gap-0.5">
               <FormatSize fontSize="small" className="shrink-0 text-muted-foreground" />
               <UnitInput
                 disabled={textStyleDisabled}
@@ -279,7 +279,7 @@ const TextStyleToolbarGroupImpl = ({
       <Tooltip>
         <TooltipTrigger
           render={(props) => (
-            <div {...props} className="flex items-center gap-1">
+            <div {...props} className="flex items-center gap-0.5">
               <FormatLineSpacing fontSize="small" className="shrink-0 text-muted-foreground" />
               <UnitInput
                 disabled={paragraphStyleDisabled}
@@ -306,7 +306,7 @@ const TextStyleToolbarGroupImpl = ({
       <Tooltip>
         <TooltipTrigger
           render={(props) => (
-            <div {...props} className="flex items-center gap-1">
+            <div {...props} className="flex items-center gap-0.5">
               <TextIncrease fontSize="small" className="shrink-0 text-muted-foreground" />
               <UnitInput
                 disabled={textStyleDisabled}
@@ -331,7 +331,7 @@ const TextStyleToolbarGroupImpl = ({
       <Tooltip>
         <TooltipTrigger
           render={(props) => (
-            <div {...props} className="flex items-center gap-1">
+            <div {...props} className="flex items-center gap-0.5">
               <WidthWide fontSize="small" className="shrink-0 text-muted-foreground" />
               <UnitInput
                 disabled={textStyleDisabled}
@@ -489,7 +489,7 @@ const TextStyleToolbarGroupImpl = ({
       <Tooltip>
         <TooltipTrigger
           render={(props) => (
-            <div {...props} className="flex items-center gap-1">
+            <div {...props} className="flex items-center gap-0.5">
               <FormatIndentIncrease fontSize="small" className="shrink-0 text-muted-foreground" />
               <UnitInput
                 disabled={textStyleDisabled}
@@ -516,7 +516,7 @@ const TextStyleToolbarGroupImpl = ({
       <Tooltip>
         <TooltipTrigger
           render={(props) => (
-            <div {...props} className="flex items-center gap-1">
+            <div {...props} className="flex items-center gap-0.5">
               <SpaceBar fontSize="small" className="shrink-0 text-muted-foreground" />
               <UnitInput
                 disabled={textStyleDisabled}
