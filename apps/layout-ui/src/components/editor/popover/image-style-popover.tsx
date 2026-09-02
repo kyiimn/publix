@@ -20,7 +20,7 @@ const OBJECT_FIT_OPTIONS: ReadonlyArray<{ value: ImageObjectFit; label: string }
   { value: 'cover', label: '채우기' },
   { value: 'contain', label: '맞추기' },
   { value: 'fill', label: '늘리기' },
-  { value: 'none', label: '원본' },
+  { value: 'none', label: '사용자정의' },
 ];
 
 /**
@@ -268,6 +268,8 @@ export function ImageStylePopover({
 }: ImageStylePopoverProps): React.ReactElement {
   const disabled = imageStyleProp === undefined;
   const showNullOption = imageBoxCount !== 1;
+  /** objectFit이 'none'일 때만 x/y/width/height 편집 가능. cover/contain/fill은 엔진이 자동 계산하므로 비활성화. */
+  const positionEditable = imageStyleProp?.objectFit === 'none';
 
   const [typingState, setTypingState] = React.useState<ImageTypingState>(() =>
     extractImageTypingState(imageStyleProp),
@@ -396,12 +398,12 @@ export function ImageStylePopover({
             </Select>
           </div>
 
-          {/* X / Y / 너비 / 높이 — 항상 편집 가능 */}
+          {/* X / Y / 너비 / 높이 — objectFit이 'none'일 때만 편집 가능 */}
           <div className="border-t" />
           <div className="flex items-center gap-2">
             <span className="text-xs text-muted-foreground w-16 shrink-0">X</span>
             <UnitInput
-              disabled={disabled}
+              disabled={disabled || !positionEditable}
               value={typingState.x}
               onChange={nullableUnitChange((v) => handleChange('x', v))}
               unit="mm"
@@ -413,7 +415,7 @@ export function ImageStylePopover({
           <div className="flex items-center gap-2">
             <span className="text-xs text-muted-foreground w-16 shrink-0">Y</span>
             <UnitInput
-              disabled={disabled}
+              disabled={disabled || !positionEditable}
               value={typingState.y}
               onChange={nullableUnitChange((v) => handleChange('y', v))}
               unit="mm"
@@ -425,7 +427,7 @@ export function ImageStylePopover({
           <div className="flex items-center gap-2">
             <span className="text-xs text-muted-foreground w-16 shrink-0">너비</span>
             <UnitInput
-              disabled={disabled}
+              disabled={disabled || !positionEditable}
               value={typingState.width}
               onChange={nullableUnitChange((v) => handleChange('width', v))}
               unit="mm"
@@ -437,7 +439,7 @@ export function ImageStylePopover({
           <div className="flex items-center gap-2">
             <span className="text-xs text-muted-foreground w-16 shrink-0">높이</span>
             <UnitInput
-              disabled={disabled}
+              disabled={disabled || !positionEditable}
               value={typingState.height}
               onChange={nullableUnitChange((v) => handleChange('height', v))}
               unit="mm"
