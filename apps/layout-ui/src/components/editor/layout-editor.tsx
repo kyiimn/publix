@@ -26,6 +26,7 @@ import { EditorSidebar } from '@/components/editor/pane/editor-sidebar';
 import { ZoomBar, type ZoomMode } from '@/components/editor/zoom-bar';
 import { PlaceGunPanel } from '@/components/editor/pane/place-gun-panel';
 import { EditorToolbar, type ActivePopover } from '@/components/editor/editor-toolbar';
+import { EditorBottomBar } from '@/components/editor/editor-bottom-bar';
 import { EditManagerProvider } from '@/contexts/edit-manager-context';
 import { EditorModeToolbar, type ToolbarMode } from '@/components/editor/editor-mode-toolbar';
 import { useEditorHistory } from '@/hooks/editor/use-editor-history';
@@ -1006,6 +1007,10 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
         )}
         {!isViewer && (
           <EditorToolbar
+            canUndo={canUndo}
+            canRedo={canRedo}
+            onUndo={handleUndo}
+            onRedo={handleRedo}
             positionValue={selectionBoxStyle?.position ?? null}
             onPositionChange={handlePositionChange}
             selectedLayoutCount={selectedLayouts.length}
@@ -1032,21 +1037,8 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
             selectionKey={selectionKey}
             activePopover={activePopover}
             onActivePopoverChange={setActivePopover}
-            onDocumentSettingOpen={handleDocumentSettingOpen}
             sidebarOpen={sidebarOpen}
             onSidebarToggle={handleSidebarToggle}
-            aiFitMode={aiFitMode}
-            onAiFitModeChange={setAiFitMode}
-            canUndo={canUndo}
-            canRedo={canRedo}
-            onUndo={handleUndo}
-            onRedo={handleRedo}
-            snapEnabled={snapEnabled}
-            onSnapEnabledChange={setSnapEnabled}
-            persistentDrawMode={persistentDrawMode}
-            onPersistentDrawModeChange={setPersistentDrawMode}
-            showPlaceholderBorders={showPlaceholderBorders}
-            onShowPlaceholderBordersChange={setShowPlaceholderBorders}
             cellBlockActive={cellBlockActive}
             tableContextActive={tableContextActive}
             onInsertRowAbove={insertRowAbove}
@@ -1068,7 +1060,18 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
 
         <div className="flex-1 flex min-h-0">
           {!isViewer && (
-            <EditorModeToolbar mode={toolbarMode} onModeChange={handleToolbarModeChange} />
+            <EditorModeToolbar
+              mode={toolbarMode}
+              onModeChange={handleToolbarModeChange}
+              snapEnabled={snapEnabled}
+              onSnapEnabledChange={setSnapEnabled}
+              persistentDrawMode={persistentDrawMode}
+              onPersistentDrawModeChange={setPersistentDrawMode}
+              showPlaceholderBorders={showPlaceholderBorders}
+              onShowPlaceholderBordersChange={setShowPlaceholderBorders}
+              editorRole={role}
+              onDocumentSettingOpen={handleDocumentSettingOpen}
+            />
           )}
           <div ref={previewRef} className="relative flex-1 min-w-0 min-h-0 bg-muted/90">
             <div
@@ -1115,6 +1118,10 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
             <EditorSidebar open={sidebarOpen} rootRef={rootRef} role={role} documentData={documentData} pageInfo={pageInfo} />
           )}
         </div>
+
+        {!isViewer && (
+          <EditorBottomBar aiFitMode={aiFitMode} onAiFitModeChange={setAiFitMode} />
+        )}
 
         {!isViewer && (
           <DocumentSettingDialog

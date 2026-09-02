@@ -1,11 +1,12 @@
 import * as React from 'react';
-import { cn } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
-import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Separator } from '@/components/ui/separator';
-import { Kbd, KbdGroup } from '@/components/ui/kbd';
-import { Settings2, PanelRightIcon, PanelRightCloseIcon, Trash2, Undo2, Redo2, Magnet, PenTool, SquareDashed, TableCellsMerge, TableCellsSplit, AlignHorizontalDistributeCenter, AlignVerticalDistributeCenter, FlipHorizontal } from 'lucide-react';
+import { PanelRightIcon, PanelRightCloseIcon } from 'lucide-react';
+import { BoxToolbarGroup } from '@/components/editor/toolbar/box-toolbar-group';
+import { TableToolbarGroup } from '@/components/editor/toolbar/table-toolbar-group';
+import { EditToolbarGroup } from '@/components/editor/toolbar/edit-toolbar-group';
+import { TextStyleToolbarGroup } from '@/components/editor/toolbar/text-style-toolbar-group';
 import type { BoxPosition } from 'layout-element/react';
 import { TextStylePopover } from '@/components/editor/popover/text-style-popover';
 import { ColumnSettingPopover } from '@/components/editor/popover/column-setting-popover';
@@ -15,7 +16,6 @@ import { TdStylePopover, type PartialTdStyle } from '@/components/editor/popover
 import type { ColumnSetting } from '@/components/editor/column-setting';
 import type { TextStyle, ParagraphStyle } from 'layout-element/react';
 import { type LayoutEditorRole } from '@/components/editor/box-role';
-import { BringForward, BringToFront, ColumnMinusRightIcon, ColumnPlusLeftIcon, ColumnPlusRightIcon, RowMinusBottomIcon, RowPlusBottomIcon, RowPlusTopIcon, SendBackward, SendToBack } from './icons';
 
 /**
  * 편집기 상단 툴바에서 관리하는 팝오버 활성 상태.
@@ -34,7 +34,10 @@ export type ActivePopover = 'text-style' | 'column-setting' | 'box-style' | 'ima
 export type ZIndexOrder = 'bring-to-front' | 'bring-forward' | 'send-backward' | 'send-to-back';
 
 type EditorToolbarProps = {
-  /** 박스 position 전환 탭의 현재 값. 선택 없으면 `null`. */
+  canUndo: boolean;
+  canRedo: boolean;
+  onUndo: () => void;
+  onRedo: () => void;
   positionValue: BoxPosition | null;
   /** position 탭 변경 콜백. */
   onPositionChange: (position: BoxPosition) => void;
@@ -89,40 +92,9 @@ type EditorToolbarProps = {
   activePopover: ActivePopover;
   /** 팝오버 활성 상태 변경 콜백. */
   onActivePopoverChange: (popover: ActivePopover) => void;
-  /** 문서 설정 다이얼로그 열기 콜백. */
-  onDocumentSettingOpen: () => void;
-  /** 사이드바 열림 여부. */
   sidebarOpen: boolean;
   /** 사이드바 토글 콜백. */
   onSidebarToggle: () => void;
-  /**
-   * AI 자동 맞춤 모드. `'auto'`면 오버플로우 발생 시 자동 실행,
-   * `'manual'`이면 사용자가 수동으로 실행해야 한다.
-   * `undefined`면 AI 기능이 비활성화되어 토글이 표시되지 않는다.
-   */
-  aiFitMode?: 'auto' | 'manual';
-  /** AI 자동 맞춤 모드 변경 콜백. */
-  onAiFitModeChange?: (mode: 'auto' | 'manual') => void;
-  /** undo 실행 가능 여부. */
-  canUndo: boolean;
-  /** redo 실행 가능 여부. */
-  canRedo: boolean;
-  /** undo 실행 콜백. */
-  onUndo: () => void;
-  /** redo 실행 콜백. */
-  onRedo: () => void;
-  /** 그리드 스냅 활성 여부. */
-  snapEnabled: boolean;
-  /** 그리드 스냅 토글 콜백. */
-  onSnapEnabledChange: (enabled: boolean) => void;
-  /** 연속 그리기 모드 활성 여부. */
-  persistentDrawMode: boolean;
-  /** 연속 그리기 모드 토글 콜백. */
-  onPersistentDrawModeChange: (enabled: boolean) => void;
-  /** 보더 없는 요소의 placeholder border 표시 여부. */
-  showPlaceholderBorders: boolean;
-  /** placeholder border 표시 토글 콜백. */
-  onShowPlaceholderBordersChange: (enabled: boolean) => void;
   /** 셀 블록(F5) 활성 여부. false면 표 편집 버튼 그룹 비활성화. */
   cellBlockActive: boolean;
   /**
@@ -194,13 +166,16 @@ type EditorToolbarProps = {
  *   paragraphBoxCount={selectedLayouts.filter(l => l.contentType === 'paragraph').length}
  *   activePopover={activePopover}
  *   onActivePopoverChange={setActivePopover}
- *   onDocumentSettingOpen={() => setDocumentSettingOpen(true)}
  *   sidebarOpen={sidebarOpen}
  *   onSidebarToggle={handleSidebarToggle}
  * />
  * ```
  */
 const EditorToolbarImpl = ({
+  canUndo,
+  canRedo,
+  onUndo,
+  onRedo,
   positionValue,
   onPositionChange,
   selectedLayoutCount,
@@ -227,21 +202,8 @@ const EditorToolbarImpl = ({
   selectionKey,
   activePopover,
   onActivePopoverChange,
-  onDocumentSettingOpen,
   sidebarOpen,
   onSidebarToggle,
-  aiFitMode,
-  onAiFitModeChange,
-  canUndo,
-  canRedo,
-  onUndo,
-  onRedo,
-  snapEnabled,
-  onSnapEnabledChange,
-  persistentDrawMode,
-  onPersistentDrawModeChange,
-  showPlaceholderBorders,
-  onShowPlaceholderBordersChange,
   cellBlockActive,
   tableContextActive,
   onInsertRowAbove,
@@ -261,540 +223,59 @@ const EditorToolbarImpl = ({
 }: EditorToolbarProps): React.ReactElement => {
   return (
     <div className="flex items-center gap-2 border-b bg-card px-3 py-1.5">
-      <div className="flex items-center" role="group" aria-label="undo redo">
-        <Tooltip>
-          <TooltipTrigger
-            render={(props) => (
-              <Button
-                {...props}
-                type="button"
-                variant="ghost"
-                size="icon"
-                onClick={onUndo}
-                disabled={!canUndo}
-                className="size-7"
-                aria-label="실행 취소"
-              >
-                <Undo2 className="size-4" />
-              </Button>
-            )}
-          />
-          <TooltipContent>
-            <div className="flex items-center gap-1.5">
-              <span>실행 취소</span>
-              <KbdGroup>
-                <Kbd>Ctrl</Kbd>
-                <Kbd>Z</Kbd>
-              </KbdGroup>
-            </div>
-          </TooltipContent>
-        </Tooltip>
-        <Tooltip>
-          <TooltipTrigger
-            render={(props) => (
-              <Button
-                {...props}
-                type="button"
-                variant="ghost"
-                size="icon"
-                onClick={onRedo}
-                disabled={!canRedo}
-                className="size-7"
-                aria-label="다시 실행"
-              >
-                <Redo2 className="size-4" />
-              </Button>
-            )}
-          />
-          <TooltipContent>
-            <div className="flex items-center gap-1.5">
-              <span>다시 실행</span>
-              <KbdGroup>
-                <Kbd>Ctrl</Kbd>
-                <Kbd>Shift</Kbd>
-                <Kbd>Z</Kbd>
-              </KbdGroup>
-            </div>
-          </TooltipContent>
-        </Tooltip>
+      <div className="flex gap-2 flex-wrap">
+        <EditToolbarGroup canUndo={canUndo} canRedo={canRedo} onUndo={onUndo} onRedo={onRedo} />
+        {boxStyle != null && (
+          <>
+            <Separator orientation="vertical" />
+            <BoxToolbarGroup
+              positionValue={positionValue}
+              onPositionChange={onPositionChange}
+              selectedLayoutCount={selectedLayoutCount}
+              onDeleteClick={onDeleteClick}
+              onZIndexOrderChange={onZIndexOrderChange}
+              onFlipLayoutClick={onFlipLayoutClick}
+              onBoxStyleChange={onBoxStyleChange}
+              boxStyle={boxStyle}
+            />
+          </>
+        )}
+        {tableContextActive && (
+          <>
+            <Separator orientation="vertical" />
+            <TableToolbarGroup
+              cellBlockActive={cellBlockActive}
+              onInsertRowAbove={onInsertRowAbove}
+              onInsertRowBelow={onInsertRowBelow}
+              onInsertColLeft={onInsertColLeft}
+              onInsertColRight={onInsertColRight}
+              onDeleteRow={onDeleteRow}
+              onDeleteCol={onDeleteCol}
+              canMerge={canMerge}
+              canUnmerge={canUnmerge}
+              onMerge={onMerge}
+              onUnmerge={onUnmerge}
+              canEqualize={canEqualize}
+              onEqualizeColWidth={onEqualizeColWidth}
+              onEqualizeRowHeight={onEqualizeRowHeight}
+            />
+          </>
+        )}
+        {paragraphBoxCount > 0 && (
+          <>
+            <Separator orientation="vertical" />
+            <TextStyleToolbarGroup
+              textStyle={textStyle}
+              onTextStyleChange={onTextStyleChange}
+              paragraphStyle={paragraphStyle}
+              onParagraphStyleChange={onParagraphStyleChange}
+              paragraphBoxCount={paragraphBoxCount}
+              selectionKey={selectionKey}
+            />
+          </>
+        )}
       </div>
-      <Separator orientation="vertical" />
-      <Tooltip>
-        <Tabs
-          value={positionValue}
-          onValueChange={(value): void => {
-            if (value === null) return;
-            onPositionChange(value as BoxPosition);
-          }}
-          className="flex-row gap-0"
-        >
-          <TooltipTrigger
-            render={
-              <TabsList className="h-7" aria-label="박스 position 전환">
-                <TabsTrigger
-                  value="static"
-                  disabled={selectedLayoutCount === 0}
-                  className="px-2 text-xs"
-                >
-                  정적
-                </TabsTrigger>
-                <TabsTrigger
-                  value="absolute"
-                  disabled={selectedLayoutCount === 0}
-                  className="px-2 text-xs"
-                >
-                  절대
-                </TabsTrigger>
-              </TabsList>
-            }
-          />
-        </Tabs>
-        <TooltipContent>박스 위치 기준 (정적: 컬럼 그리드 / 절대: mm 좌표)</TooltipContent>
-      </Tooltip>
-      <Separator orientation="vertical" />
-      <div className="flex items-center" role="group" aria-label="z-index 순서 변경">
-        <Tooltip>
-          <TooltipTrigger
-            render={(props) => (
-              <Button
-                {...props}
-                type="button"
-                variant="ghost"
-                size="icon"
-                onClick={() => onZIndexOrderChange('bring-to-front')}
-                disabled={selectedLayoutCount === 0}
-                className={cn('size-7', selectedLayoutCount === 0 && 'opacity-50')}
-                aria-label="맨 앞으로"
-              >
-                <BringToFront className="size-4" />
-              </Button>
-            )}
-          />
-          <TooltipContent>
-            <div className="flex items-center gap-1.5">
-              <span>맨 앞으로</span>
-              <KbdGroup>
-                <Kbd>Ctrl</Kbd>
-                <Kbd>Shift</Kbd>
-                <Kbd>]</Kbd>
-              </KbdGroup>
-            </div>
-          </TooltipContent>
-        </Tooltip>
-        <Tooltip>
-          <TooltipTrigger
-            render={(props) => (
-              <Button
-                {...props}
-                type="button"
-                variant="ghost"
-                size="icon"
-                onClick={() => onZIndexOrderChange('send-to-back')}
-                disabled={selectedLayoutCount === 0}
-                className={cn('size-7', selectedLayoutCount === 0 && 'opacity-50')}
-                aria-label="맨 뒤로"
-              >
-                <SendToBack size={4} />
-              </Button>
-            )}
-          />
-          <TooltipContent>
-            <div className="flex items-center gap-1.5">
-              <span>맨 뒤로</span>
-              <KbdGroup>
-                <Kbd>Ctrl</Kbd>
-                <Kbd>Shift</Kbd>
-                <Kbd>[</Kbd>
-              </KbdGroup>
-            </div>
-          </TooltipContent>
-        </Tooltip>
-        <Tooltip>
-          <TooltipTrigger
-            render={(props) => (
-              <Button
-                {...props}
-                type="button"
-                variant="ghost"
-                size="icon"
-                onClick={() => onZIndexOrderChange('bring-forward')}
-                disabled={selectedLayoutCount === 0}
-                className={cn('size-7', selectedLayoutCount === 0 && 'opacity-50')}
-                aria-label="앞으로"
-              >
-                <BringForward />
-              </Button>
-            )}
-          />
-          <TooltipContent>
-            <div className="flex items-center gap-1.5">
-              <span>앞으로</span>
-              <KbdGroup>
-                <Kbd>Ctrl</Kbd>
-                <Kbd>]</Kbd>
-              </KbdGroup>
-            </div>
-          </TooltipContent>
-        </Tooltip>
-        <Tooltip>
-          <TooltipTrigger
-            render={(props) => (
-              <Button
-                {...props}
-                type="button"
-                variant="ghost"
-                size="icon"
-                onClick={() => onZIndexOrderChange('send-backward')}
-                disabled={selectedLayoutCount === 0}
-                className={cn('size-7', selectedLayoutCount === 0 && 'opacity-50')}
-                aria-label="뒤로"
-              >
-                <SendBackward size={4} />
-              </Button>
-            )}
-          />
-          <TooltipContent>
-            <div className="flex items-center gap-1.5">
-              <span>뒤로</span>
-              <KbdGroup>
-                <Kbd>Ctrl</Kbd>
-                <Kbd>[</Kbd>
-              </KbdGroup>
-            </div>
-          </TooltipContent>
-        </Tooltip>
-      </div>
-      <Separator orientation="vertical" />
-      <Tooltip>
-        <TooltipTrigger
-          render={(props) => (
-            <Button
-              {...props}
-              type="button"
-              variant="ghost"
-              size="icon"
-              onClick={onFlipLayoutClick}
-              className="size-7"
-              aria-label="좌우 반전"
-            >
-              <FlipHorizontal className="size-4" />
-            </Button>
-          )}
-        />
-        <TooltipContent>좌우 반전 (선택된 요소가 없으면 전체 반전)</TooltipContent>
-      </Tooltip>
-      <Separator orientation="vertical" />
-      <Tooltip>
-        <Tabs
-          value={snapEnabled ? 'on' : 'off'}
-          onValueChange={(value): void => {
-            onSnapEnabledChange(value === 'on');
-          }}
-          className="flex-row gap-0"
-        >
-          <TooltipTrigger
-            render={
-              <TabsList className="h-7" aria-label="스냅 토글">
-                <TabsTrigger value="on" className="px-2 text-xs">
-                  <Magnet className="size-4" />
-                </TabsTrigger>
-                <TabsTrigger value="off" className="px-2 text-xs">
-                  <Magnet className="size-4 opacity-30" />
-                </TabsTrigger>
-              </TabsList>
-            }
-          />
-        </Tabs>
-        <TooltipContent>스냅 (켜기: 그리드 흡착 / 끄기: 자유 이동)</TooltipContent>
-      </Tooltip>
-      <Tooltip>
-        <TooltipTrigger
-          render={(props) => (
-            <Button
-              {...props}
-              type="button"
-              variant="ghost"
-              size="icon"
-              onClick={() => onPersistentDrawModeChange(!persistentDrawMode)}
-              className={cn('size-7', persistentDrawMode && 'bg-primary/15 text-primary')}
-              aria-label="연속 그리기"
-              aria-pressed={persistentDrawMode}
-            >
-              <PenTool className="size-4" />
-            </Button>
-          )}
-        />
-        <TooltipContent>연속 그리기 (켜짐: 도구 유지 / 꺼짐: 그린 후 자동 전환)</TooltipContent>
-      </Tooltip>
-      <Tooltip>
-        <TooltipTrigger
-          render={(props) => (
-            <Button
-              {...props}
-              type="button"
-              variant="ghost"
-              size="icon"
-              onClick={() => onShowPlaceholderBordersChange(!showPlaceholderBorders)}
-              className={cn('size-7', showPlaceholderBorders && 'bg-primary/15 text-primary')}
-              aria-label="안내선 표시"
-              aria-pressed={showPlaceholderBorders}
-            >
-              <SquareDashed className="size-4" />
-            </Button>
-          )}
-        />
-        <TooltipContent>안내선 표시 (켜짐: 보더 없는 요소에 점선 표시 / 꺼짐: 숨김)</TooltipContent>
-      </Tooltip>
-      <Separator orientation="vertical" />
-      {tableContextActive && (
-        <>
-          <div className="flex items-center" role="group" aria-label="표 행/열 삽입/삭제">
-        <Tooltip>
-          <TooltipTrigger
-            render={(props) => (
-              <Button
-                {...props}
-                type="button"
-                variant="ghost"
-                size="icon"
-                onClick={onInsertRowAbove}
-                disabled={!cellBlockActive}
-                className={cn('size-7', !cellBlockActive && 'opacity-50')}
-                aria-label="위쪽에 행 삽입"
-              >
-                <RowPlusTopIcon className="size-5" />
-              </Button>
-            )}
-          />
-          <TooltipContent>위쪽에 행 삽입</TooltipContent>
-        </Tooltip>
-        <Tooltip>
-          <TooltipTrigger
-            render={(props) => (
-              <Button
-                {...props}
-                type="button"
-                variant="ghost"
-                size="icon"
-                onClick={onInsertRowBelow}
-                disabled={!cellBlockActive}
-                className={cn('size-7', !cellBlockActive && 'opacity-50')}
-                aria-label="아랫쪽에 행 삽입"
-              >
-                <RowPlusBottomIcon className="size-5" />
-              </Button>
-            )}
-          />
-          <TooltipContent>아랫쪽에 행 삽입</TooltipContent>
-        </Tooltip>
-        <Tooltip>
-          <TooltipTrigger
-            render={(props) => (
-              <Button
-                {...props}
-                type="button"
-                variant="ghost"
-                size="icon"
-                onClick={onInsertColLeft}
-                disabled={!cellBlockActive}
-                className={cn('size-7', !cellBlockActive && 'opacity-50')}
-                aria-label="왼쪽에 열 삽입"
-              >
-                <ColumnPlusLeftIcon className="size-5" />
-              </Button>
-            )}
-          />
-          <TooltipContent>왼쪽에 열 삽입</TooltipContent>
-        </Tooltip>
-        <Tooltip>
-          <TooltipTrigger
-            render={(props) => (
-              <Button
-                {...props}
-                type="button"
-                variant="ghost"
-                size="icon"
-                onClick={onInsertColRight}
-                disabled={!cellBlockActive}
-                className={cn('size-7', !cellBlockActive && 'opacity-50')}
-                aria-label="오른쪽에 열 삽입"
-              >
-                <ColumnPlusRightIcon className="size-5" />
-              </Button>
-            )}
-          />
-          <TooltipContent>오른쪽에 열 삽입</TooltipContent>
-        </Tooltip>
-        <Tooltip>
-          <TooltipTrigger
-            render={(props) => (
-              <Button
-                {...props}
-                type="button"
-                variant="ghost"
-                size="icon"
-                onClick={onDeleteRow}
-                disabled={!cellBlockActive}
-                className={cn('size-7 text-destructive hover:text-destructive', !cellBlockActive && 'opacity-50')}
-                aria-label="행 삭제"
-              >
-                <RowMinusBottomIcon className="size-5" />
-              </Button>
-            )}
-          />
-          <TooltipContent>행 삭제</TooltipContent>
-        </Tooltip>
-        <Tooltip>
-          <TooltipTrigger
-            render={(props) => (
-              <Button
-                {...props}
-                type="button"
-                variant="ghost"
-                size="icon"
-                onClick={onDeleteCol}
-                disabled={!cellBlockActive}
-                className={cn('size-7 text-destructive hover:text-destructive', !cellBlockActive && 'opacity-50')}
-                aria-label="열 삭제"
-              >
-                <ColumnMinusRightIcon className="size-5" />
-              </Button>
-            )}
-          />
-          <TooltipContent>열 삭제</TooltipContent>
-        </Tooltip>
-      </div>
-      <Separator orientation="vertical" />
-      <div className="flex items-center" role="group" aria-label="표 병합/해제">
-        <Tooltip>
-          <TooltipTrigger
-            render={(props) => (
-              <Button
-                {...props}
-                type="button"
-                variant="ghost"
-                size="icon"
-                onClick={onMerge}
-                disabled={!canMerge}
-                className={cn('size-7', !canMerge && 'opacity-50')}
-                aria-label="셀 병합"
-              >
-                <TableCellsMerge className="size-4" />
-              </Button>
-            )}
-          />
-          <TooltipContent>셀 병합</TooltipContent>
-        </Tooltip>
-        <Tooltip>
-          <TooltipTrigger
-            render={(props) => (
-              <Button
-                {...props}
-                type="button"
-                variant="ghost"
-                size="icon"
-                onClick={onUnmerge}
-                disabled={!canUnmerge}
-                className={cn('size-7', !canUnmerge && 'opacity-50')}
-                aria-label="셀 분할"
-              >
-                <TableCellsSplit className="size-4" />
-              </Button>
-            )}
-          />
-          <TooltipContent>셀 분할</TooltipContent>
-        </Tooltip>
-        <Tooltip>
-          <TooltipTrigger
-            render={(props) => (
-              <Button
-                {...props}
-                type="button"
-                variant="ghost"
-                size="icon"
-                onClick={onEqualizeColWidth}
-                disabled={!canEqualize}
-                className={cn('size-7', !canEqualize && 'opacity-50')}
-                aria-label="열 너비 균등분할"
-              >
-                <AlignHorizontalDistributeCenter className="size-5" />
-              </Button>
-            )}
-          />
-          <TooltipContent>열 너비 균등분할</TooltipContent>
-        </Tooltip>
-        <Tooltip>
-          <TooltipTrigger
-            render={(props) => (
-              <Button
-                {...props}
-                type="button"
-                variant="ghost"
-                size="icon"
-                onClick={onEqualizeRowHeight}
-                disabled={!canEqualize}
-                className={cn('size-7', !canEqualize && 'opacity-50')}
-                aria-label="행 높이 균등분할"
-              >
-                <AlignVerticalDistributeCenter className="size-3.5" />
-              </Button>
-            )}
-          />
-          <TooltipContent>행 높이 균등분할</TooltipContent>
-        </Tooltip>
-      </div>
-      <Separator orientation="vertical" />
-        </>
-      )}
-      <Tooltip>
-        <TooltipTrigger
-          render={(props) => (
-            <Button
-              {...props}
-              type="button"
-              variant="ghost"
-              size="icon"
-              onClick={onDeleteClick}
-              disabled={selectedLayoutCount === 0}
-              className={cn('size-7 text-destructive hover:text-destructive', selectedLayoutCount === 0 && 'opacity-50')}
-              aria-label="요소 삭제"
-            >
-              <Trash2 className="size-4" />
-            </Button>
-          )}
-        />
-        <TooltipContent>
-          요소 삭제
-          <KbdGroup>
-            <Kbd>Del</Kbd>
-          </KbdGroup>
-        </TooltipContent>
-      </Tooltip>
       <div className="flex-1" />
-      {aiFitMode && onAiFitModeChange && (
-        <>
-          <Tooltip>
-            <Tabs
-              value={aiFitMode}
-              onValueChange={(value): void => {
-                if (value === 'auto' || value === 'manual') onAiFitModeChange(value);
-              }}
-              className="flex-row gap-0"
-            >
-              <TooltipTrigger
-                render={
-                  <TabsList className="h-7" aria-label="AI 자동 맞춤">
-                    <TabsTrigger value="manual" className="px-2 text-xs">수동 맞춤</TabsTrigger>
-                    <TabsTrigger value="auto" className="px-2 text-xs">자동 맞춤</TabsTrigger>
-                  </TabsList>
-                }
-              />
-            </Tabs>
-            <TooltipContent>AI 글자수 맞춤 (수동: 직접 실행 / 자동: 오버플로우 시 자동 압축)</TooltipContent>
-          </Tooltip>
-          <Separator orientation="vertical" />
-        </>
-      )}
       <BoxStylePopover
         boxStyle={boxStyle}
         onBoxStyleChange={onBoxStyleChange}
@@ -855,28 +336,6 @@ const EditorToolbarImpl = ({
         }}
       />
       <Separator orientation="vertical" />
-      {editorRole !== 'header' && (
-        <>
-          <Tooltip>
-            <TooltipTrigger
-              render={(props) => (
-                <Button
-                  {...props}
-                  type="button"
-                  variant="ghost"
-                  onClick={onDocumentSettingOpen}
-                  aria-label="문서 설정"
-                >
-                  <Settings2 className="size-3.5 mr-1" />
-                  문서 설정
-                </Button>
-              )}
-            />
-            <TooltipContent>문서 설정</TooltipContent>
-          </Tooltip>
-          <Separator orientation="vertical" />
-        </>
-      )}
       <Tooltip>
         <TooltipTrigger
           render={(props) => (

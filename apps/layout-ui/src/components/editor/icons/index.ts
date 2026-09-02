@@ -9,3 +9,14 @@ export * from './bring-to-front.icon';
 export * from "./bring-forward.icon";
 export * from './send-to-back.icon';
 export * from './send-backward.icon';
+
+export * from './border-top.icon';
+export * from './border-right.icon';
+export * from './border-bottom.icon';
+export * from './border-left.icon';
+export * from './border-all.icon';
+export * from './border-none.icon';
+
+export * from './border-style-solid.icon';
+export * from './border-style-dotted.icon';
+export * from './border-style-dashed.icon';

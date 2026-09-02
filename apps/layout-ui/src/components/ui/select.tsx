@@ -28,10 +28,12 @@ function SelectValue({ className, ...props }: SelectPrimitive.Value.Props) {
 
 function SelectTrigger({
   className,
+  hiddenArrow,
   size = "default",
   children,
   ...props
 }: SelectPrimitive.Trigger.Props & {
+  hiddenArrow?: boolean;
   size?: "sm" | "default"
 }) {
   return (
@@ -47,7 +49,7 @@ function SelectTrigger({
       {children}
       <SelectPrimitive.Icon
         render={
-          <ChevronDownIcon className="pointer-events-none size-4 text-muted-foreground" />
+          <>{!hiddenArrow && <ChevronDownIcon className="pointer-events-none size-4 text-muted-foreground" />}</>
         }
       />
     </SelectPrimitive.Trigger>

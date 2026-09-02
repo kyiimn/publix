@@ -14,6 +14,10 @@ import {
   SquarePilcrow,
   ImagePlus,
   Table,
+  Magnet,
+  PenTool,
+  SquareDashed,
+  Settings2,
 } from 'lucide-react';
 
 /**
@@ -57,11 +61,29 @@ const TOOLBAR_ITEMS: ReadonlyArray<{
   { mode: 'draw-table', label: '표 영역 그리기', shortcutKey: 'Shift+T', Icon: Table },
 ] as const;
 
+import { type LayoutEditorRole } from '@/components/editor/box-role';
+
 type EditorModeToolbarProps = {
   /** 현재 활성 툴바 모드. */
   mode: ToolbarMode;
   /** 툴바 모드 변경 콜백. */
   onModeChange: (mode: ToolbarMode) => void;
+  /** 그리드 스냅 활성 여부. */
+  snapEnabled: boolean;
+  /** 그리드 스냅 토글 콜백. */
+  onSnapEnabledChange: (enabled: boolean) => void;
+  /** 연속 그리기 모드 활성 여부. */
+  persistentDrawMode: boolean;
+  /** 연속 그리기 모드 토글 콜백. */
+  onPersistentDrawModeChange: (enabled: boolean) => void;
+  /** 보더 없는 요소의 placeholder border 표시 여부. */
+  showPlaceholderBorders: boolean;
+  /** placeholder border 표시 토글 콜백. */
+  onShowPlaceholderBordersChange: (enabled: boolean) => void;
+  /** LayoutEditor의 역할. `'header'`면 문서 설정 버튼 숨김. */
+  editorRole: LayoutEditorRole | undefined;
+  /** 문서 설정 다이얼로그 열기 콜백. */
+  onDocumentSettingOpen: () => void;
 };
 
 /**
@@ -108,6 +130,14 @@ function ShortcutKeys({ keys }: { keys: string[] }): React.ReactElement {
 export function EditorModeToolbar({
   mode,
   onModeChange,
+  snapEnabled,
+  onSnapEnabledChange,
+  persistentDrawMode,
+  onPersistentDrawModeChange,
+  showPlaceholderBorders,
+  onShowPlaceholderBordersChange,
+  editorRole,
+  onDocumentSettingOpen,
 }: EditorModeToolbarProps): React.ReactElement {
   return (
     <div className="flex w-11 shrink-0 flex-col items-center gap-1 border-r bg-card py-2">
@@ -140,7 +170,90 @@ export function EditorModeToolbar({
           </Tooltip>
         </React.Fragment>
       ))}
+      <Separator className="my-1 w-6" />
+      <Tooltip>
+        <TooltipTrigger
+          render={(props) => (
+            <Button
+              {...props}
+              type="button"
+              variant="ghost"
+              size="icon"
+              onClick={() => onSnapEnabledChange(!snapEnabled)}
+              className={cn('size-8', snapEnabled && 'bg-primary/15 text-primary')}
+              aria-label={snapEnabled ? '스냅 끄기' : '스냅 켜기'}
+              aria-pressed={snapEnabled}
+            >
+              <Magnet className={cn('size-4', !snapEnabled && 'opacity-30')} />
+            </Button>
+          )}
+        />
+        <TooltipContent side="right">
+          {snapEnabled ? '스냅 켜짐 (그리드 흡착) — 클릭하여 끄기' : '스냅 꺼짐 (자유 이동) — 클릭하여 켜기'}
+        </TooltipContent>
+      </Tooltip>
+      <Tooltip>
+        <TooltipTrigger
+          render={(props) => (
+            <Button
+              {...props}
+              type="button"
+              variant="ghost"
+              size="icon"
+              onClick={() => onPersistentDrawModeChange(!persistentDrawMode)}
+              className={cn('size-8', persistentDrawMode && 'bg-primary/15 text-primary')}
+              aria-label="연속 그리기"
+              aria-pressed={persistentDrawMode}
+            >
+              <PenTool className="size-4" />
+            </Button>
+          )}
+        />
+        <TooltipContent side="right">연속 그리기 (켜짐: 도구 유지 / 꺼짐: 그린 후 자동 전환)</TooltipContent>
+      </Tooltip>
+      <Tooltip>
+        <TooltipTrigger
+          render={(props) => (
+            <Button
+              {...props}
+              type="button"
+              variant="ghost"
+              size="icon"
+              onClick={() => onShowPlaceholderBordersChange(!showPlaceholderBorders)}
+              className={cn('size-8', showPlaceholderBorders && 'bg-primary/15 text-primary')}
+              aria-label="안내선 표시"
+              aria-pressed={showPlaceholderBorders}
+            >
+              <SquareDashed className="size-4" />
+            </Button>
+          )}
+        />
+        <TooltipContent side="right">안내선 표시 (켜짐: 보더 없는 요소에 점선 표시 / 꺼짐: 숨김)</TooltipContent>
+      </Tooltip>
       <div className="flex-1" />
+      {editorRole !== 'header' && (
+        <>
+          <Tooltip>
+            <TooltipTrigger
+              render={(props) => (
+                <Button
+                  {...props}
+                  type="button"
+                  variant="ghost"
+                  onClick={onDocumentSettingOpen}
+                  className="flex h-auto w-8 flex-col items-center gap-1.5 py-1.5"
+                  aria-label="문서 설정"
+                >
+                  <Settings2 className="size-4" />
+                  <span className="text-sm text-muted-foreground" style={{ writingMode: 'vertical-rl' }}>문서 설정</span>
+                </Button>
+              )}
+            />
+            <TooltipContent side="right">문서 설정</TooltipContent>
+          </Tooltip>
+          <Separator />
+        </>
+      )}
       <ShortcutHelpDialog />
     </div>
   );

@@ -758,30 +758,30 @@ export const applyPopoverBoxStyle = (
     for (let j = 0; j < pKey.length; j++) {
       const key = pKey[j]!;
       const value = partial[key];
-      if (value === undefined) continue;
       switch (key) {
-        case 'paddingTop': box.paddingTop = value as number; break;
-        case 'paddingRight': box.paddingRight = value as number; break;
-        case 'paddingBottom': box.paddingBottom = value as number; break;
-        case 'paddingLeft': box.paddingLeft = value as number; break;
-        case 'borderTopWidth': box.borderTopWidth = value as number; break;
-        case 'borderRightWidth': box.borderRightWidth = value as number; break;
-        case 'borderBottomWidth': box.borderBottomWidth = value as number; break;
-        case 'borderLeftWidth': box.borderLeftWidth = value as number; break;
-        case 'borderStyle': box.borderStyle = value as BoxBorderStyle; break;
-        case 'borderColor': box.borderColor = value as string; break;
-        case 'backgroundColor': box.backgroundColor = value as string; break;
-        case 'backgroundOpacity': box.backgroundOpacity = value as number; break;
+        case 'paddingTop': if (value !== undefined) box.paddingTop = value as number; break;
+        case 'paddingRight': if (value !== undefined) box.paddingRight = value as number; break;
+        case 'paddingBottom': if (value !== undefined) box.paddingBottom = value as number; break;
+        case 'paddingLeft': if (value !== undefined) box.paddingLeft = value as number; break;
+        case 'borderTopWidth': if (value !== undefined) box.borderTopWidth = value as number; break;
+        case 'borderRightWidth': if (value !== undefined) box.borderRightWidth = value as number; break;
+        case 'borderBottomWidth': if (value !== undefined) box.borderBottomWidth = value as number; break;
+        case 'borderLeftWidth': if (value !== undefined) box.borderLeftWidth = value as number; break;
+        case 'borderStyle': if (value !== undefined) box.borderStyle = value as BoxBorderStyle; break;
+        case 'borderColor': box.borderColor = value as string | undefined; break;
+        case 'backgroundColor': box.backgroundColor = value as string | undefined; break;
+        case 'backgroundOpacity': box.backgroundOpacity = value as number | undefined; break;
         case 'position': {
+          if (value === undefined) break;
           const targetPosition = value as BoxPosition;
           if (box.position !== targetPosition) {
             box.convertPosition(targetPosition);
           }
           break;
         }
-        case 'zIndex': box.zIndex = Math.max(0, Math.min(value as number, Z_INDEX_MAX_LAYOUT)); break;
-        case 'role': box.role = value as BoxRole; break;
-        case 'priority': box.priority = value as number; break;
+        case 'zIndex': box.zIndex = value === undefined ? 0 : Math.max(0, Math.min(value as number, Z_INDEX_MAX_LAYOUT)); break;
+        case 'role': if (value !== undefined) box.role = value as BoxRole; break;
+        case 'priority': if (value !== undefined) box.priority = value as number; break;
         default: break;
       }
     }

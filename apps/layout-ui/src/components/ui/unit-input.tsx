@@ -8,35 +8,6 @@ import {
 } from '@/components/ui/input-group';
 import { cn } from '@/lib/utils';
 
-/**
- * UnitInput 컴포넌트의 속성.
- *
- * `type="number"` 입력에 단위 접미사(mm, %, em 등)를 표시하고
- * 선택적으로 ±스텝 버튼을 제공한다.
- *
- * @param value - 입력 값
- * @param onChange - 값 변경 콜백
- * @param unit - 단위 접미사 텍스트 (예: "mm", "%", "em")
- * @param step - ±버튼의 증/감량 (기본값: 1)
- * @param min - 최솟값
- * @param max - 최댓값
- * @param showStepButtons - ±버튼 표시 여부 (기본값: false)
- * @param disabled - 비활성화 여부
- * @param className - 추가 className
- * @param id - label 연결용 id
- *
- * @example
- * <UnitInput
- *   value={fontSize}
- *   onChange={(e) => setFontSize(Number(e.target.value))}
- *   unit="mm"
- *   step={0.5}
- *   min={1}
- *   max={72}
- *   showStepButtons
- *   id="font-size"
- * />
- */
 type UnitInputProps = {
   value: number | null;
   onChange: React.ChangeEventHandler<HTMLInputElement>;
@@ -44,15 +15,17 @@ type UnitInputProps = {
   unit?: string;
   /** ±버튼의 증/감량 */
   step?: number;
-  /** 최솟값 */
+  /** 최솟값 — ±버튼/휠/blur 시에만 적용, 타이핑 중에는 클램핑하지 않음 */
   min?: number;
-  /** 최댓값 */
+  /** 최댓값 — ±버튼/휠/blur 시에만 적용, 타이핑 중에는 클램핑하지 않음 */
   max?: number;
   /** ±스텝 버튼 표시 여부 */
   showStepButtons?: boolean;
   showStepButtons2?: boolean;
   /** 비활성화 여부 */
   disabled?: boolean;
+  /** 표시 변형. 'compact'는 툴바 등 좁은 공간에 맞게 패딩/글꼴을 줄인다. */
+  variant?: 'default' | 'compact';
   /** 추가 className */
   className?: string;
   /** label 연결용 id */
@@ -69,6 +42,7 @@ function UnitInput({
   showStepButtons = false,
   showStepButtons2 = false,
   disabled = false,
+  variant = 'default',
   className,
   id,
 }: UnitInputProps): React.ReactElement {
@@ -84,17 +58,80 @@ function UnitInput({
     [min, max],
   );
 
+  /**
+   * 내부 표시 값. 타이핑 중에는 사용자가 입력한 원시 값을 그대로 보여주고,
+   * blur/Enter 시에만 min/max 클램핑을 적용하여 onChange로 커밋한다.
+   */
+  const [localValue, setLocalValue] = React.useState<string>(isNull ? '' : String(value));
+  const committedRef = React.useRef(false);
+
+  // 외부 value가 바뀌면(선택 변경 등) 내부 표시 값을 동기화한다.
+  // 단, 방금 커밋한 직후에는 건너뛴다.
+  React.useEffect(() => {
+    if (committedRef.current) {
+      committedRef.current = false;
+      return;
+    }
+    setLocalValue(isNull ? '' : String(value));
+  }, [value, isNull]);
+
+  const emitChange = React.useCallback(
+    (next: number | null): void => {
+      committedRef.current = true;
+      onChange({ target: { value: next === null ? '' : String(next) } } as React.ChangeEvent<HTMLInputElement>);
+    },
+    [onChange],
+  );
+
+  /** 타이핑 중: 원시 문자열만 로컬 상태에 저장. onChange를 호출하지 않는다. */
+  const handleInputChange: React.ChangeEventHandler<HTMLInputElement> = React.useCallback(
+    (e) => {
+      setLocalValue(e.target.value);
+    },
+    [],
+  );
+
+  /** blur/Enter: min/max 클램핑 후 onChange로 커밋. */
+  const commitValue = React.useCallback((): void => {
+    const raw = localValue.trim();
+    if (raw === '') {
+      emitChange(null);
+      setLocalValue('');
+      return;
+    }
+    const num = Number(raw);
+    if (isNaN(num)) return;
+    const clamped = clamp(num);
+    setLocalValue(String(clamped));
+    emitChange(clamped);
+  }, [localValue, clamp, emitChange]);
+
+  const handleBlur = React.useCallback((): void => {
+    commitValue();
+  }, [commitValue]);
+
+  const handleKeyDown = React.useCallback(
+    (e: React.KeyboardEvent<HTMLInputElement>): void => {
+      if (e.key === 'Enter') {
+        commitValue();
+      }
+    },
+    [commitValue],
+  );
+
   const handleDecrement = React.useCallback(() => {
     const current = isNull ? 0 : value;
     const next = clamp(Math.round((current - step) * 1000) / 1000);
-    onChange({ target: { value: String(next) } } as React.ChangeEvent<HTMLInputElement>);
-  }, [value, isNull, step, clamp, onChange]);
+    setLocalValue(String(next));
+    emitChange(next);
+  }, [value, isNull, step, clamp, emitChange]);
 
   const handleIncrement = React.useCallback(() => {
     const current = isNull ? 0 : value;
     const next = clamp(Math.round((current + step) * 1000) / 1000);
-    onChange({ target: { value: String(next) } } as React.ChangeEvent<HTMLInputElement>);
-  }, [value, isNull, step, clamp, onChange]);
+    setLocalValue(String(next));
+    emitChange(next);
+  }, [value, isNull, step, clamp, emitChange]);
 
   const containerRef = React.useRef<HTMLDivElement | null>(null);
   React.useEffect(() => {
@@ -106,11 +143,12 @@ function UnitInput({
       const current = isNull ? 0 : value;
       const delta = e.deltaY < 0 ? step : -step;
       const next = clamp(Math.round((current + delta) * 1000) / 1000);
-      onChange({ target: { value: String(next) } } as React.ChangeEvent<HTMLInputElement>);
+      setLocalValue(String(next));
+      emitChange(next);
     };
     el.addEventListener('wheel', onWheel, { passive: false });
     return () => { el.removeEventListener('wheel', onWheel); };
-  }, [disabled, isNull, value, step, clamp, onChange]);
+  }, [disabled, isNull, value, step, clamp, emitChange]);
 
   return (
     <InputGroup
@@ -121,6 +159,10 @@ function UnitInput({
         showStepButtons2 ? '' : 'h-8',
         'rounded-lg shadow-none hover:bg-muted overflow-hidden transition-colors',
         'data-[disabled=true]:bg-input/25 data-[disabled=true]:pointer-events-none',
+        variant === 'compact' && [
+          'h-7 text-xs',
+          '**:data-[slot=input-group-addon]:py-0.5 **:data-[slot=input-group-addon]:px-1 **:data-[slot=input-group-addon]:text-[10px]',
+        ],
         className,
       )}
     >
@@ -141,17 +183,21 @@ function UnitInput({
       <InputGroupInput
         id={id}
         type="number"
-        value={isNull ? '' : value}
-        onChange={onChange}
-        min={min}
-        max={max}
+        value={localValue}
+        onChange={handleInputChange}
+        onBlur={handleBlur}
+        onKeyDown={handleKeyDown}
         step={step}
         disabled={disabled}
-        className={cn('text-center [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none disabled:bg-transparent', isNull && 'text-muted-foreground')}
+        className={cn(
+          'text-center [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none disabled:bg-transparent',
+          isNull && 'text-muted-foreground',
+          variant === 'compact' && 'text-xs h-7 py-0 px-0!',
+        )}
       />
       {unit !== '' && (
         <InputGroupAddon align="inline-end">
-          <InputGroupText>{unit}</InputGroupText>
+          <InputGroupText className={cn(variant === 'compact' && 'text-xs!')}>{unit}</InputGroupText>
         </InputGroupAddon>
       )}
       {showStepButtons && (
@@ -169,11 +215,14 @@ function UnitInput({
         </InputGroupAddon>
       )}
       {showStepButtons2 && (
-        <InputGroupAddon align="inline-end" className="flex flex-col border-none gap-0 -ml-1">
+        <InputGroupAddon align="inline-end" className={cn('flex flex-col border-none gap-0', variant === 'compact' ? '-ml-0.5' : '-ml-1')}>
           <InputGroupButton
             type="button"
             variant="outline"
-            className="text-[9px] py-0 h-3 rounded-b-none w-full border-b-0 focus-visible:ring-0"
+            className={cn(
+              'py-0 rounded-b-none w-full border-b-0 focus-visible:ring-0',
+              variant === 'compact' ? 'text-[9px] h-3.5 rounded-none' : 'text-[9px] h-3',
+            )}
             onClick={handleIncrement}
             disabled={disabled || isNull || (max !== undefined && value >= max)}
             aria-label="증가"
@@ -183,7 +232,10 @@ function UnitInput({
           <InputGroupButton
             type="button"
             variant="outline"
-            className="text-[9px] py-0 h-3 rounded-t-none w-full focus-visible:ring-0"
+            className={cn(
+              'py-0 rounded-t-none w-full focus-visible:ring-0',
+              variant === 'compact' ? 'text-[9px] h-3.5 rounded-none' : 'text-[9px] h-3',
+            )}
             onClick={handleDecrement}
             disabled={disabled || isNull || (min !== undefined && value <= min)}
             aria-label="감소"
