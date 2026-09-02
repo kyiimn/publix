@@ -7,6 +7,7 @@ import { BoxToolbarGroup } from '@/components/editor/toolbar/box-toolbar-group';
 import { TableToolbarGroup } from '@/components/editor/toolbar/table-toolbar-group';
 import { EditToolbarGroup } from '@/components/editor/toolbar/edit-toolbar-group';
 import { TextStyleToolbarGroup } from '@/components/editor/toolbar/text-style-toolbar-group';
+import { ImageStyleToolbarGroup } from '@/components/editor/toolbar/image-style-toolbar-group';
 import type { BoxPosition } from 'layout-element/react';
 import { TextStylePopover } from '@/components/editor/popover/text-style-popover';
 import { ColumnSettingPopover } from '@/components/editor/popover/column-setting-popover';
@@ -240,6 +241,30 @@ const EditorToolbarImpl = ({
             />
           </>
         )}
+        {paragraphBoxCount > 0 && (
+          <>
+            <Separator orientation="vertical" />
+            <TextStyleToolbarGroup
+              textStyle={textStyle}
+              onTextStyleChange={onTextStyleChange}
+              paragraphStyle={paragraphStyle}
+              onParagraphStyleChange={onParagraphStyleChange}
+              paragraphBoxCount={paragraphBoxCount}
+              selectionKey={selectionKey}
+            />
+          </>
+        )}
+        {imageBoxCount > 0 && (
+          <>
+            <Separator orientation="vertical" />
+            <ImageStyleToolbarGroup
+              imageStyle={imageStyle}
+              onImageStyleChange={onImageStyleChange}
+              imageBoxCount={imageBoxCount}
+              selectionKey={selectionKey}
+            />
+          </>
+        )}
         {tableContextActive && (
           <>
             <Separator orientation="vertical" />
@@ -258,19 +283,6 @@ const EditorToolbarImpl = ({
               canEqualize={canEqualize}
               onEqualizeColWidth={onEqualizeColWidth}
               onEqualizeRowHeight={onEqualizeRowHeight}
-            />
-          </>
-        )}
-        {paragraphBoxCount > 0 && (
-          <>
-            <Separator orientation="vertical" />
-            <TextStyleToolbarGroup
-              textStyle={textStyle}
-              onTextStyleChange={onTextStyleChange}
-              paragraphStyle={paragraphStyle}
-              onParagraphStyleChange={onParagraphStyleChange}
-              paragraphBoxCount={paragraphBoxCount}
-              selectionKey={selectionKey}
             />
           </>
         )}
