@@ -3,7 +3,7 @@ import type { EditManager, LayoutElement } from 'layout-element/react';
 import type { TextStyle, ParagraphStyle } from 'layout-element/react';
 import type { ColumnSetting } from '@/components/editor/column-setting';
 import { resolveParagraphsFromLayouts } from '@/components/editor/column-setting';
-import type { ZIndexOrder } from '@/components/editor/editor-toolbar';
+import type { ZIndexOrder } from '@/components/editor/toolbar/shared';
 import type { PartialBoxStyle } from '@/components/editor/popover/box-style-popover';
 import type { PartialImageStyle } from '@/components/editor/popover/image-style-popover';
 import type { PartialTdStyle } from '@/components/editor/popover/td-style-popover';

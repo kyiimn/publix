@@ -18,7 +18,7 @@ import { fetchApi } from '@/lib/api';
 import type { PagePatternResponse } from '@paper-gen/dto';
 import { stripIdsDeep, normalizePatternBoxData } from '@/lib/pattern-data';
 import { BOX_POSITION_OPTIONS } from '@/components/editor/box-position';
-import type { ZIndexOrder } from '@/components/editor/editor-toolbar';
+import type { ZIndexOrder } from '@/components/editor/toolbar/shared';
 
 type EditorContextMenuTarget = LayoutBoxElement | null;
 

@@ -1,7 +1,7 @@
 import * as React from 'react';
 import type { EditManager, LayoutElement } from 'layout-element/react';
 import type { ToolbarMode } from '@/components/editor/editor-mode-toolbar';
-import type { ZIndexOrder } from '@/components/editor/editor-toolbar';
+import type { ZIndexOrder } from '@/components/editor/toolbar/shared';
 import { ZOOM_SLIDER_MIN, ZOOM_SLIDER_MAX, ZOOM_WHEEL_STEP } from '@/components/editor/zoom-bar';
 
 type UseEditorKeyboardOptions = {
