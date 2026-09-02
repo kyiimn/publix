@@ -472,6 +472,9 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
     unmerge: unmergeCell,
     equalizeColWidth,
     equalizeRowHeight,
+    selectedCellCount,
+    applyTableBorder,
+    applyTableDiagonalAction,
   } = useEditorTableActions({
     editManagerRef,
     syncDocumentDataFromElement,
@@ -1055,6 +1058,9 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
             onEqualizeColWidth={equalizeColWidth}
             onEqualizeRowHeight={equalizeRowHeight}
             onFlipLayoutClick={handleFlipLayoutClick}
+            selectedCellCount={selectedCellCount}
+            onApplyTableBorder={applyTableBorder}
+            onApplyTableDiagonal={applyTableDiagonalAction}
           />
         )}
 

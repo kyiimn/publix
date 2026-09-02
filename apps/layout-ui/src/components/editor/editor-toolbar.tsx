@@ -17,6 +17,7 @@ import { TdStylePopover, type PartialTdStyle } from '@/components/editor/popover
 import type { ColumnSetting } from '@/components/editor/column-setting';
 import type { TextStyle, ParagraphStyle } from 'layout-element/react';
 import { type LayoutEditorRole } from '@/components/editor/box-role';
+import { type TableBorderSide, type TableBorderFaceValue, type TableDiagonalSide } from '@/components/editor/table-border-utils';
 
 /**
  * 편집기 상단 툴바에서 관리하는 팝오버 활성 상태.
@@ -137,6 +138,12 @@ type EditorToolbarProps = {
    * - 선택된 요소가 없으면 루트 전체 반전
    */
   onFlipLayoutClick: () => void;
+  /** 현재 선택된 표 셀 수. 테두리 inner/horizontal/vertical 활성화 판단에 사용. */
+  selectedCellCount: number;
+  /** 표 테두리 주입 콜백. */
+  onApplyTableBorder: (side: TableBorderSide, face: TableBorderFaceValue) => void;
+  /** 표 대각선 토글 콜백. */
+  onApplyTableDiagonal: (side: TableDiagonalSide, width: number, color: string) => void;
 };
 
 /**
@@ -221,6 +228,9 @@ const EditorToolbarImpl = ({
   onEqualizeColWidth,
   onEqualizeRowHeight,
   onFlipLayoutClick,
+  selectedCellCount,
+  onApplyTableBorder,
+  onApplyTableDiagonal,
 }: EditorToolbarProps): React.ReactElement => {
   return (
     <div className="flex items-center gap-2 border-b bg-card px-3 py-1.5">
@@ -283,6 +293,11 @@ const EditorToolbarImpl = ({
               canEqualize={canEqualize}
               onEqualizeColWidth={onEqualizeColWidth}
               onEqualizeRowHeight={onEqualizeRowHeight}
+              selectedCellCount={selectedCellCount}
+              onApplyTableBorder={onApplyTableBorder}
+              tdStyle={tdStyle}
+              onTdStyleChange={onTdStyleChange}
+              onApplyTableDiagonal={onApplyTableDiagonal}
             />
           </>
         )}
