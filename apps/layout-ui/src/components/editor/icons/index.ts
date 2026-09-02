@@ -24,3 +24,9 @@ export * from './border-style-dashed.icon';
 export * from './wrap-path.icon';
 export * from './wrap-box.icon';
 export * from './wrap-none.icon';
+
+export * from './table-border-all.icon';
+export * from './table-border-inner.icon';
+export * from './table-border-horizontal.icon';
+export * from './table-border-vertical.icon';
+export * from './table-border-outer.icon';
