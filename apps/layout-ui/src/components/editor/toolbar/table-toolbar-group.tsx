@@ -7,9 +7,7 @@ import { IconCombo } from '@/components/ui/icon-combo';
 import { UnitInput } from '@/components/ui/unit-input';
 import { OpacityInput } from '@/components/ui/opacity-input';
 import { TableCellsMerge, TableCellsSplit, AlignHorizontalDistributeCenter, AlignVerticalDistributeCenter, Droplets, MoveDiagonal, MoveDiagonal2 } from 'lucide-react';
-import { fetchApi } from '@/lib/api';
 import { cmykToHex } from '@/lib/cmyk-to-rgb';
-import type { ColorInfoListResponse } from '@paper-gen/dto';
 import type { BoxBorderStyle } from 'layout-element/react';
 import { ColumnMinusRightIcon, ColumnPlusLeftIcon, ColumnPlusRightIcon, RowMinusBottomIcon, RowPlusBottomIcon, RowPlusTopIcon } from '@/components/editor/icons';
 import {
@@ -34,8 +32,7 @@ import {
   isBorderSideEnabled,
 } from '@/components/editor/table-border-utils';
 import type { PartialTdStyle } from '@/components/editor/popover/td-style-popover';
-
-type ColorOption = { name: string; cyan: number; magenta: number; yellow: number; black: number };
+import { type ToolbarColorOption, getColorHex } from '@/components/editor/toolbar/shared';
 
 const TABLE_BORDER_STYLE_OPTIONS: ReadonlyArray<{ value: BoxBorderStyle; label: string }> = [
   { value: 'solid', label: '실선' },
@@ -96,21 +93,24 @@ type TableToolbarGroupProps = {
   onTdStyleChange: (partial: PartialTdStyle) => void;
   /** 표 대각선 토글 콜백. */
   onApplyTableDiagonal: (side: TableDiagonalSide, width: number, color: string) => void;
+  /** 공유 색상 옵션 (EditorToolbar에서 로드). */
+  colorOptions: ToolbarColorOption[];
+  /** 테두리 브러시 스타일 — 상위(EditorToolbar)에서 유지되는 로컬 상태. */
+  brushStyle: BoxBorderStyle;
+  onBrushStyleChange: (style: BoxBorderStyle) => void;
+  /** 테두리 브러시 굵기 (mm). */
+  brushWidth: number;
+  onBrushWidthChange: (width: number) => void;
+  /** 테두리 브러시 색상. null이면 미선택. */
+  brushColor: string | null;
+  onBrushColorChange: (color: string | null) => void;
+  /** 대각선 브러시 굵기 (mm). */
+  diagonalWidth: number;
+  onDiagonalWidthChange: (width: number) => void;
+  /** 대각선 브러시 색상. null이면 미선택. */
+  diagonalColor: string | null;
+  onDiagonalColorChange: (color: string | null) => void;
 };
-
-/**
- * 색상 옵션 목록에서 이름에 해당하는 hex 색상을 조회한다.
- *
- * @param options - 색상 옵션 배열
- * @param name - 색상 이름. 없으면 transparent
- * @returns hex 색상 문자열
- */
-function getColorHex(options: ColorOption[], name: string | null): string {
-  if (!name) return 'transparent';
-  const found = options.find((o) => o.name === name);
-  if (!found) return name;
-  return cmykToHex(found.cyan, found.magenta, found.yellow, found.black);
-}
 
 const TableToolbarGroupImpl = ({
   cellBlockActive,
@@ -132,17 +132,19 @@ const TableToolbarGroupImpl = ({
   tdStyle,
   onTdStyleChange,
   onApplyTableDiagonal,
+  colorOptions,
+  brushStyle,
+  onBrushStyleChange,
+  brushWidth,
+  onBrushWidthChange,
+  brushColor,
+  onBrushColorChange,
+  diagonalWidth,
+  onDiagonalWidthChange,
+  diagonalColor,
+  onDiagonalColorChange,
 }: TableToolbarGroupProps): React.ReactElement => {
   const disabled = !cellBlockActive;
-
-  /** 브러시 스타일/굵기/색상 — 툴바 로컬 상태. 셀 선택과 동기화하지 않는다. */
-  const [brushStyle, setBrushStyle] = React.useState<BoxBorderStyle>('solid');
-  const [brushWidth, setBrushWidth] = React.useState<number>(0.3);
-  const [brushColor, setBrushColor] = React.useState<string | null>(null);
-
-  /** 대각선 브러시 굵기/색상 — 툴바 로컬 상태. */
-  const [diagonalWidth, setDiagonalWidth] = React.useState<number>(0.2);
-  const [diagonalColor, setDiagonalColor] = React.useState<string | null>(null);
 
   /**
    * 배경 투명도 표시값(%). tdStyle.backgroundOpacity와 동기화.
@@ -151,26 +153,6 @@ const TableToolbarGroupImpl = ({
   const bgOpacityPct = tdStyle?.backgroundOpacity != null
     ? Math.round(tdStyle.backgroundOpacity * 100)
     : 100;
-
-  const [colorOptions, setColorOptions] = React.useState<ColorOption[]>([]);
-
-  React.useEffect(() => {
-    void fetchApi<ColorInfoListResponse>('/code/color-info?isUse=true')
-      .then((data) => {
-        if (data) {
-          setColorOptions(
-            data.items.map((c) => ({
-              name: c.name,
-              cyan: c.cyan,
-              magenta: c.magenta,
-              yellow: c.yellow,
-              black: c.black,
-            })),
-          );
-        }
-      })
-      .catch(() => { });
-  }, []);
 
   /** 테두리 주입/제거에 사용할 면 값. none이면 width 0. */
   const injectFace = React.useCallback(
@@ -222,7 +204,7 @@ const TableToolbarGroupImpl = ({
                 {...props}
                 value={brushStyle}
                 onValueChange={(v) => {
-                  if (v !== null) setBrushStyle(v);
+                  if (v !== null) onBrushStyleChange(v);
                 }}
                 options={TABLE_BORDER_STYLE_OPTIONS}
                 disabled={disabled}
@@ -252,7 +234,7 @@ const TableToolbarGroupImpl = ({
                 {...props}
                 value={brushColor}
                 onValueChange={(v) => {
-                  setBrushColor(v);
+                  onBrushColorChange(v);
                 }}
                 options={colorOptions.map((c) => ({ value: c.name, label: c.name }))}
                 nullable
@@ -295,7 +277,7 @@ const TableToolbarGroupImpl = ({
                 value={brushWidth}
                 onChange={(e) => {
                   const v = Number(e.target.value);
-                  setBrushWidth(isNaN(v) ? 0 : Math.max(0, v));
+                  onBrushWidthChange(isNaN(v) ? 0 : Math.max(0, v));
                 }}
                 unit="mm"
                 step={0.1}
@@ -420,7 +402,7 @@ const TableToolbarGroupImpl = ({
                 {...props}
                 value={diagonalColor}
                 onValueChange={(v) => {
-                  setDiagonalColor(v);
+                  onDiagonalColorChange(v);
                 }}
                 options={colorOptions.map((c) => ({ value: c.name, label: c.name }))}
                 nullable
@@ -463,7 +445,7 @@ const TableToolbarGroupImpl = ({
                 value={diagonalWidth}
                 onChange={(e) => {
                   const v = Number(e.target.value);
-                  setDiagonalWidth(isNaN(v) ? 0 : Math.max(0, v));
+                  onDiagonalWidthChange(isNaN(v) ? 0 : Math.max(0, v));
                 }}
                 unit="mm"
                 step={0.1}

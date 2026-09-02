@@ -9,9 +9,7 @@ import { IconCombo } from '@/components/ui/icon-combo';
 import { OpacityInput } from '@/components/ui/opacity-input';
 import { UnitInput } from '@/components/ui/unit-input';
 import { Trash2, FlipHorizontal, Droplets } from 'lucide-react';
-import { fetchApi } from '@/lib/api';
 import { cmykToHex } from '@/lib/cmyk-to-rgb';
-import type { ColorInfoListResponse } from '@paper-gen/dto';
 import type { BoxPosition, BoxBorderStyle } from 'layout-element/react';
 import { BringForward, BringToFront, SendBackward, SendToBack } from '../icons';
 import {
@@ -25,7 +23,7 @@ import {
   BorderStyleDottedIcon,
   BorderStyleDashedIcon,
 } from '@/components/editor/icons';
-import type { ZIndexOrder } from '../editor-toolbar';
+import { type ZIndexOrder, type ToolbarColorOption, getColorHex } from './shared';
 import { type PartialBoxStyle, type BoxStyle } from '@/components/editor/popover/box-style-popover';
 
 const NULL_VALUE = '__null__';
@@ -42,8 +40,6 @@ const STYLE_ICON_MAP: Record<BoxBorderStyle, React.FC<React.SVGProps<SVGSVGEleme
   dashed: BorderStyleDashedIcon,
 };
 
-type ColorOption = { name: string; cyan: number; magenta: number; yellow: number; black: number };
-
 type BoxToolbarGroupProps = {
   positionValue: BoxPosition | null;
   onPositionChange: (position: BoxPosition) => void;
@@ -53,6 +49,8 @@ type BoxToolbarGroupProps = {
   onFlipLayoutClick: () => void;
   onBoxStyleChange: (partial: PartialBoxStyle) => void;
   boxStyle: PartialBoxStyle | undefined;
+  /** 공유 색상 옵션 (EditorToolbar에서 로드). 그룹 언마운트 시에도 유지된다. */
+  colorOptions: ToolbarColorOption[];
 };
 
 const BoxToolbarGroupImpl = ({
@@ -64,6 +62,7 @@ const BoxToolbarGroupImpl = ({
   onFlipLayoutClick,
   onBoxStyleChange,
   boxStyle,
+  colorOptions,
 }: BoxToolbarGroupProps): React.ReactElement => {
   const disabled = selectedLayoutCount === 0;
 
@@ -81,26 +80,6 @@ const BoxToolbarGroupImpl = ({
     setBgColor(boxStyle.backgroundColor ?? null);
     setBgOpacity(boxStyle.backgroundOpacity != null ? Math.round(boxStyle.backgroundOpacity * 100) : 100);
   }, [boxStyle?.borderStyle, boxStyle?.borderTopWidth, boxStyle?.borderColor, boxStyle?.backgroundColor, boxStyle?.backgroundOpacity]);
-
-  const [colorOptions, setColorOptions] = React.useState<ColorOption[]>([]);
-
-  React.useEffect(() => {
-    void fetchApi<ColorInfoListResponse>('/code/color-info?isUse=true')
-      .then((data) => {
-        if (data) {
-          setColorOptions(
-            data.items.map((c) => ({
-              name: c.name,
-              cyan: c.cyan,
-              magenta: c.magenta,
-              yellow: c.yellow,
-              black: c.black,
-            })),
-          );
-        }
-      })
-      .catch(() => { });
-  }, []);
 
   const injectBorder = React.useCallback(
     (side: 'Top' | 'Right' | 'Bottom' | 'Left'): void => {
@@ -615,12 +594,5 @@ const BoxToolbarGroupImpl = ({
     </div>
   );
 };
-
-function getColorHex(options: ColorOption[], name: string | null): string {
-  if (!name) return 'transparent';
-  const found = options.find((o) => o.name === name);
-  if (!found) return name;
-  return cmykToHex(found.cyan, found.magenta, found.yellow, found.black);
-}
 
 export const BoxToolbarGroup = React.memo(BoxToolbarGroupImpl);

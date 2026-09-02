@@ -13,9 +13,7 @@ import {
 } from '@/components/ui/select';
 import { UnitInput } from '@/components/ui/unit-input';
 import { IconCombo } from '@/components/ui/icon-combo';
-import { fetchApi } from '@/lib/api';
 import { cmykToHex } from '@/lib/cmyk-to-rgb';
-import type { FontInfoListResponse, ColorInfoListResponse } from '@paper-gen/dto';
 import type { TextStyle, ParagraphStyle, TextAlign, VerticalAlign } from 'layout-element/react';
 import {
   FormatAlignCenter,
@@ -36,9 +34,7 @@ import {
   WidthWide,
 } from '@mui/icons-material';
 import { FONT_WEIGHT_OPTIONS } from '../text-style';
-
-type FontOption = { name: string };
-type ColorOption = { name: string; cyan: number; magenta: number; yellow: number; black: number };
+import { type ToolbarColorOption, type ToolbarFontOption, getColorHex } from '@/components/editor/toolbar/shared';
 
 const NULL_VALUE = '__null__';
 
@@ -131,13 +127,6 @@ function preventFocus(e: React.MouseEvent): void {
   e.stopPropagation();
 }
 
-function getColorHex(options: ColorOption[], name: string | null): string {
-  if (!name) return 'transparent';
-  const found = options.find((o) => o.name === name);
-  if (!found) return name;
-  return cmykToHex(found.cyan, found.magenta, found.yellow, found.black);
-}
-
 type TextStyleToolbarGroupProps = {
   textStyle: PartialTextStyle | undefined;
   onTextStyleChange: (style: PartialTextStyle) => void;
@@ -146,6 +135,10 @@ type TextStyleToolbarGroupProps = {
   /** 선택된 paragraph 박스 수. 1이면 "선택안함" 옵션 숨김. */
   paragraphBoxCount: number;
   selectionKey: string;
+  /** 공유 글꼴 옵션 (EditorToolbar에서 로드). */
+  fontOptions: ToolbarFontOption[];
+  /** 공유 색상 옵션 (EditorToolbar에서 로드). */
+  colorOptions: ToolbarColorOption[];
 };
 
 const TextStyleToolbarGroupImpl = ({
@@ -155,13 +148,13 @@ const TextStyleToolbarGroupImpl = ({
   onParagraphStyleChange,
   paragraphBoxCount,
   selectionKey,
+  fontOptions,
+  colorOptions,
 }: TextStyleToolbarGroupProps): React.ReactElement => {
   const textStyleDisabled = textStyleProp === undefined;
   const paragraphStyleDisabled = paragraphStyleProp === undefined;
   const showNullOption = paragraphBoxCount !== 1;
 
-  const [fontOptions, setFontOptions] = React.useState<FontOption[]>([]);
-  const [colorOptions, setColorOptions] = React.useState<ColorOption[]>([]);
   const [textTypingState, setTextTypingState] = React.useState<TextTypingState>(() =>
     extractTextTypingState(textStyleProp),
   );
@@ -177,19 +170,6 @@ const TextStyleToolbarGroupImpl = ({
     setTextTypingState(extractTextTypingState(textStyleProp));
     setParagraphTypingState(extractParagraphTypingState(paragraphStyleProp));
   }, [selectionKey, textStyleProp, paragraphStyleProp]);
-
-  React.useEffect(() => {
-    void fetchApi<FontInfoListResponse>('/code/font-info?isUse=true')
-      .then((data) => {
-        if (data) setFontOptions(data.items.map((f) => ({ name: f.name })));
-      })
-      .catch(() => { });
-    void fetchApi<ColorInfoListResponse>('/code/color-info?isUse=true')
-      .then((data) => {
-        if (data) setColorOptions(data.items.map((c) => ({ name: c.name, cyan: c.cyan, magenta: c.magenta, yellow: c.yellow, black: c.black })));
-      })
-      .catch(() => { });
-  }, []);
 
   const handleTextStyleChange = React.useCallback(
     (field: keyof TextStyle, value: number | string | null): void => {

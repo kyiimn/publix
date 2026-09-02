@@ -8,7 +8,7 @@ import { TableToolbarGroup } from '@/components/editor/toolbar/table-toolbar-gro
 import { EditToolbarGroup } from '@/components/editor/toolbar/edit-toolbar-group';
 import { TextStyleToolbarGroup } from '@/components/editor/toolbar/text-style-toolbar-group';
 import { ImageStyleToolbarGroup } from '@/components/editor/toolbar/image-style-toolbar-group';
-import type { BoxPosition } from 'layout-element/react';
+import type { BoxPosition, BoxBorderStyle } from 'layout-element/react';
 import { TextStylePopover } from '@/components/editor/popover/text-style-popover';
 import { ColumnSettingPopover } from '@/components/editor/popover/column-setting-popover';
 import { BoxStylePopover, type PartialBoxStyle } from '@/components/editor/popover/box-style-popover';
@@ -18,6 +18,9 @@ import type { ColumnSetting } from '@/components/editor/column-setting';
 import type { TextStyle, ParagraphStyle } from 'layout-element/react';
 import { type LayoutEditorRole } from '@/components/editor/box-role';
 import { type TableBorderSide, type TableBorderFaceValue, type TableDiagonalSide } from '@/components/editor/table-border-utils';
+import { type ToolbarColorOption, type ToolbarFontOption, type ZIndexOrder } from '@/components/editor/toolbar/shared';
+import { fetchApi } from '@/lib/api';
+import type { ColorInfoListResponse, FontInfoListResponse } from '@paper-gen/dto';
 
 /**
  * 편집기 상단 툴바에서 관리하는 팝오버 활성 상태.
@@ -25,15 +28,9 @@ import { type TableBorderSide, type TableBorderFaceValue, type TableDiagonalSide
  */
 export type ActivePopover = 'text-style' | 'column-setting' | 'box-style' | 'image-style' | 'td-style' | null;
 
-/**
- * z-index 순서 변경 방향.
- * - `'bring-to-front'`: 맨 앞으로 (최대 z-index + 1)
- * - `'bring-forward'`: 앞으로 (바로 앞 형제 z-index + 1)
- * - `'send-backward'`: 뒤로 (바로 뒤 형제 z-index - 1)
- * - `'send-to-back'`: 맨 뒤로 (최소 z-index - 1)
- * @readonly
- */
-export type ZIndexOrder = 'bring-to-front' | 'bring-forward' | 'send-backward' | 'send-to-back';
+/** 하위 호환 재export — 기존 import 경로 유지용. 신규 코드는 toolbar/shared에서 직접 import한다. */
+export type { ToolbarColorOption, ToolbarFontOption } from '@/components/editor/toolbar/shared';
+export type { ZIndexOrder } from '@/components/editor/toolbar/shared';
 
 type EditorToolbarProps = {
   canUndo: boolean;
@@ -234,7 +231,44 @@ const EditorToolbarImpl = React.forwardRef<HTMLDivElement, EditorToolbarProps>(
       onApplyTableBorder,
       onApplyTableDiagonal,
     } = props;
-  return (
+
+    // ── 툴바 공유 상태 — 조건부 그룹이 언마운트되어도 유지되어야 하는 값들 ──
+    // 색상/글꼴 옵션은 그룹 마운트마다 재fetch되지 않도록 상위에서 1회만 로드한다.
+    const [colorOptions, setColorOptions] = React.useState<ToolbarColorOption[]>([]);
+    const [fontOptions, setFontOptions] = React.useState<ToolbarFontOption[]>([]);
+
+    React.useEffect(() => {
+      void fetchApi<ColorInfoListResponse>('/code/color-info?isUse=true')
+        .then((data) => {
+          if (data) {
+            setColorOptions(
+              data.items.map((c) => ({
+                name: c.name,
+                cyan: c.cyan,
+                magenta: c.magenta,
+                yellow: c.yellow,
+                black: c.black,
+              })),
+            );
+          }
+        })
+        .catch(() => { });
+      void fetchApi<FontInfoListResponse>('/code/font-info?isUse=true')
+        .then((data) => {
+          if (data) setFontOptions(data.items.map((f) => ({ name: f.name })));
+        })
+        .catch(() => { });
+    }, []);
+
+    // 표 테두리/대각선 브러시 — 셀 선택과 동기화하지 않는 로컬 값.
+    // tableContextActive가 꺼져 그룹이 언마운트되어도 여기서 유지된다.
+    const [tableBrushStyle, setTableBrushStyle] = React.useState<BoxBorderStyle>('solid');
+    const [tableBrushWidth, setTableBrushWidth] = React.useState<number>(0.3);
+    const [tableBrushColor, setTableBrushColor] = React.useState<string | null>(null);
+    const [tableDiagonalWidth, setTableDiagonalWidth] = React.useState<number>(0.2);
+    const [tableDiagonalColor, setTableDiagonalColor] = React.useState<string | null>(null);
+
+    return (
     <div ref={ref} className="flex items-center gap-2 border-b bg-card px-3 py-1.5">
       <div className="flex gap-2 flex-wrap">
         <EditToolbarGroup canUndo={canUndo} canRedo={canRedo} onUndo={onUndo} onRedo={onRedo} />
@@ -250,6 +284,7 @@ const EditorToolbarImpl = React.forwardRef<HTMLDivElement, EditorToolbarProps>(
               onFlipLayoutClick={onFlipLayoutClick}
               onBoxStyleChange={onBoxStyleChange}
               boxStyle={boxStyle}
+              colorOptions={colorOptions}
             />
           </>
         )}
@@ -263,6 +298,8 @@ const EditorToolbarImpl = React.forwardRef<HTMLDivElement, EditorToolbarProps>(
               onParagraphStyleChange={onParagraphStyleChange}
               paragraphBoxCount={paragraphBoxCount}
               selectionKey={selectionKey}
+              fontOptions={fontOptions}
+              colorOptions={colorOptions}
             />
           </>
         )}
@@ -300,6 +337,17 @@ const EditorToolbarImpl = React.forwardRef<HTMLDivElement, EditorToolbarProps>(
               tdStyle={tdStyle}
               onTdStyleChange={onTdStyleChange}
               onApplyTableDiagonal={onApplyTableDiagonal}
+              colorOptions={colorOptions}
+              brushStyle={tableBrushStyle}
+              onBrushStyleChange={setTableBrushStyle}
+              brushWidth={tableBrushWidth}
+              onBrushWidthChange={setTableBrushWidth}
+              brushColor={tableBrushColor}
+              onBrushColorChange={setTableBrushColor}
+              diagonalWidth={tableDiagonalWidth}
+              onDiagonalWidthChange={setTableDiagonalWidth}
+              diagonalColor={tableDiagonalColor}
+              onDiagonalColorChange={setTableDiagonalColor}
             />
           </>
         )}
