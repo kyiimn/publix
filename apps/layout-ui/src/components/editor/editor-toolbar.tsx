@@ -179,61 +179,63 @@ type EditorToolbarProps = {
  * />
  * ```
  */
-const EditorToolbarImpl = ({
-  canUndo,
-  canRedo,
-  onUndo,
-  onRedo,
-  positionValue,
-  onPositionChange,
-  selectedLayoutCount,
-  onDeleteClick,
-  onZIndexOrderChange,
-  boxStyle,
-  onBoxStyleChange,
-  boxContentType,
-  editorRole,
-  columnSetting,
-  onColumnSettingChange,
-  editableWidth,
-  textStyle,
-  onTextStyleChange,
-  paragraphStyle,
-  onParagraphStyleChange,
-  paragraphBoxCount,
-  imageStyle,
-  onImageStyleChange,
-  imageBoxCount,
-  tdStyle,
-  onTdStyleChange,
-  tdCount,
-  selectionKey,
-  activePopover,
-  onActivePopoverChange,
-  sidebarOpen,
-  onSidebarToggle,
-  cellBlockActive,
-  tableContextActive,
-  onInsertRowAbove,
-  onInsertRowBelow,
-  onInsertColLeft,
-  onInsertColRight,
-  onDeleteRow,
-  onDeleteCol,
-  canMerge,
-  canUnmerge,
-  onMerge,
-  onUnmerge,
-  canEqualize,
-  onEqualizeColWidth,
-  onEqualizeRowHeight,
-  onFlipLayoutClick,
-  selectedCellCount,
-  onApplyTableBorder,
-  onApplyTableDiagonal,
-}: EditorToolbarProps): React.ReactElement => {
+const EditorToolbarImpl = React.forwardRef<HTMLDivElement, EditorToolbarProps>(
+  function EditorToolbar(props: EditorToolbarProps, ref: React.ForwardedRef<HTMLDivElement>): React.ReactElement {
+    const {
+      canUndo,
+      canRedo,
+      onUndo,
+      onRedo,
+      positionValue,
+      onPositionChange,
+      selectedLayoutCount,
+      onDeleteClick,
+      onZIndexOrderChange,
+      boxStyle,
+      onBoxStyleChange,
+      boxContentType,
+      editorRole,
+      columnSetting,
+      onColumnSettingChange,
+      editableWidth,
+      textStyle,
+      onTextStyleChange,
+      paragraphStyle,
+      onParagraphStyleChange,
+      paragraphBoxCount,
+      imageStyle,
+      onImageStyleChange,
+      imageBoxCount,
+      tdStyle,
+      onTdStyleChange,
+      tdCount,
+      selectionKey,
+      activePopover,
+      onActivePopoverChange,
+      sidebarOpen,
+      onSidebarToggle,
+      cellBlockActive,
+      tableContextActive,
+      onInsertRowAbove,
+      onInsertRowBelow,
+      onInsertColLeft,
+      onInsertColRight,
+      onDeleteRow,
+      onDeleteCol,
+      canMerge,
+      canUnmerge,
+      onMerge,
+      onUnmerge,
+      canEqualize,
+      onEqualizeColWidth,
+      onEqualizeRowHeight,
+      onFlipLayoutClick,
+      selectedCellCount,
+      onApplyTableBorder,
+      onApplyTableDiagonal,
+    } = props;
   return (
-    <div className="flex items-center gap-2 border-b bg-card px-3 py-1.5">
+    <div ref={ref} className="flex items-center gap-2 border-b bg-card px-3 py-1.5">
       <div className="flex gap-2 flex-wrap">
         <EditToolbarGroup canUndo={canUndo} canRedo={canRedo} onUndo={onUndo} onRedo={onRedo} />
         {boxStyle != null && (
@@ -385,10 +387,11 @@ const EditorToolbarImpl = ({
       </Tooltip>
     </div>
   );
-}
+});
 
 /**
  * `React.memo`로 감싼 `EditorToolbar`. 부모가 리렌더되어도 props가 변경되지 않으면
  * 리렌더되지 않아 LayoutEditor의 빈번한 리렌더가 툴바까지 전파되는 것을 차단한다.
+ * 높이 변화 추적용 ref를 루트 div에 포워딩한다 (useToolbarScrollCompensation).
  */
 export const EditorToolbar = React.memo(EditorToolbarImpl);

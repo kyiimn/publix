@@ -36,6 +36,7 @@ import { useEditorSelectionStyle } from '@/hooks/editor/use-editor-selection-sty
 import { useEditorTableActions } from '@/hooks/editor/use-editor-table-actions';
 import { useEditorPopoverHandlers } from '@/hooks/editor/use-editor-popover-handlers';
 import { useEditorKeyboard } from '@/hooks/editor/use-editor-keyboard';
+import { useToolbarScrollCompensation } from '@/hooks/editor/use-toolbar-scroll-compensation';
 import {
   resolveEditState,
   resolveToolbarModeFromModeState,
@@ -200,6 +201,7 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
   const paddingRight = documentData.paddingRight ?? 0;
   const previewRef = React.useRef<HTMLDivElement>(null);
   const previewScrollRef = React.useRef<HTMLDivElement>(null);
+  const toolbarRef = React.useRef<HTMLDivElement>(null);
   const [documentSettingOpen, setDocumentSettingOpen] = React.useState(false);
 
   const [columnSetting, setColumnSetting] = React.useState<ColumnSetting>(() =>
@@ -386,6 +388,8 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
     resourcesReady,
     previewRef,
   });
+
+  useToolbarScrollCompensation({ toolbarRef, scrollRef: previewScrollRef });
 
   /**
    * 네이티브 wheel 이벤트 핸들러에서 최신 표시 배율을 참조하기 위한 ref.
@@ -1010,6 +1014,7 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
         )}
         {!isViewer && (
           <EditorToolbar
+            ref={toolbarRef}
             canUndo={canUndo}
             canRedo={canRedo}
             onUndo={handleUndo}
