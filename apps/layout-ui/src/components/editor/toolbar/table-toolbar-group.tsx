@@ -6,7 +6,7 @@ import { Separator } from '@/components/ui/separator';
 import { IconCombo } from '@/components/ui/icon-combo';
 import { UnitInput } from '@/components/ui/unit-input';
 import { OpacityInput } from '@/components/ui/opacity-input';
-import { TableCellsMerge, TableCellsSplit, AlignHorizontalDistributeCenter, AlignVerticalDistributeCenter, Droplets, MoveDiagonal, MoveDiagonal2 } from 'lucide-react';
+import { TableCellsMerge, TableCellsSplit, AlignHorizontalDistributeCenter, AlignVerticalDistributeCenter, Droplets } from 'lucide-react';
 import { cmykToHex } from '@/lib/cmyk-to-rgb';
 import type { BoxBorderStyle } from 'layout-element/react';
 import { ColumnMinusRightIcon, ColumnPlusLeftIcon, ColumnPlusRightIcon, RowMinusBottomIcon, RowPlusBottomIcon, RowPlusTopIcon } from '@/icons';
@@ -16,6 +16,8 @@ import {
   TableBorderHorizontalIcon,
   TableBorderVerticalIcon,
   TableBorderOuterIcon,
+  TableDiagonalTlBrIcon,
+  TableDiagonalTrBlIcon,
   BorderTopIcon,
   BorderRightIcon,
   BorderBottomIcon,
@@ -369,7 +371,7 @@ const TableToolbarGroupImpl = ({
                 className={cn('size-7', disabled && 'opacity-50')}
                 aria-label="대각선 좌상-우하"
               >
-                <MoveDiagonal2 className="size-3.5" />
+                <TableDiagonalTlBrIcon className="size-4" />
               </Button>
             )}
           />
@@ -388,7 +390,7 @@ const TableToolbarGroupImpl = ({
                 className={cn('size-7', disabled && 'opacity-50')}
                 aria-label="대각선 우상-좌하"
               >
-                <MoveDiagonal className="size-3.5" />
+                <TableDiagonalTrBlIcon className="size-4" />
               </Button>
             )}
           />
