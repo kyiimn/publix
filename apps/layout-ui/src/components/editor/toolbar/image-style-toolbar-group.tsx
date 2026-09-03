@@ -13,7 +13,7 @@ import { Button } from '@/components/ui/button';
 import type { ImageObjectFit, OverlapMode } from 'layout-element/react';
 import type { PartialImageStyle, OverlapPadding } from '@/components/editor/popover/image-style-popover';
 import { Separator } from '@/components/ui/separator';
-import { WrapPathIcon, WrapBoxIcon, WrapNoneIcon } from '@/components/editor/icons';
+import { WrapPathIcon, WrapBoxIcon, WrapNoneIcon } from '@/icons';
 import { ChevronsDownUpIcon } from 'lucide-react';
 
 /**
@@ -274,6 +274,8 @@ const ImageStyleToolbarGroupImpl = ({
         </SelectContent>
       </Select>
 
+      <Separator orientation="vertical" />
+      <label className="text-sm px-1">위치</label>
       <Tooltip>
         <TooltipTrigger
           render={(props) => (
@@ -318,6 +320,8 @@ const ImageStyleToolbarGroupImpl = ({
         <TooltipContent>이미지 Y 위치</TooltipContent>
       </Tooltip>
 
+      <Separator orientation="vertical" />
+      <label className="text-sm px-1">크기</label>
       <Tooltip>
         <TooltipTrigger
           render={(props) => (

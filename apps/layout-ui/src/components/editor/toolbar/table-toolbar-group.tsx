@@ -9,7 +9,7 @@ import { OpacityInput } from '@/components/ui/opacity-input';
 import { TableCellsMerge, TableCellsSplit, AlignHorizontalDistributeCenter, AlignVerticalDistributeCenter, Droplets, MoveDiagonal, MoveDiagonal2 } from 'lucide-react';
 import { cmykToHex } from '@/lib/cmyk-to-rgb';
 import type { BoxBorderStyle } from 'layout-element/react';
-import { ColumnMinusRightIcon, ColumnPlusLeftIcon, ColumnPlusRightIcon, RowMinusBottomIcon, RowPlusBottomIcon, RowPlusTopIcon } from '@/components/editor/icons';
+import { ColumnMinusRightIcon, ColumnPlusLeftIcon, ColumnPlusRightIcon, RowMinusBottomIcon, RowPlusBottomIcon, RowPlusTopIcon } from '@/icons';
 import {
   TableBorderAllIcon,
   TableBorderInnerIcon,
@@ -24,7 +24,7 @@ import {
   BorderStyleSolidIcon,
   BorderStyleDottedIcon,
   BorderStyleDashedIcon,
-} from '@/components/editor/icons';
+} from '@/icons';
 import {
   type TableBorderSide,
   type TableBorderFaceValue,
@@ -92,7 +92,7 @@ type TableToolbarGroupProps = {
   /** 셀 스타일(배경/투명도) 변경 콜백. */
   onTdStyleChange: (partial: PartialTdStyle) => void;
   /** 표 대각선 토글 콜백. */
-  onApplyTableDiagonal: (side: TableDiagonalSide, width: number, color: string) => void;
+  onApplyTableDiagonal: (side: TableDiagonalSide, width: number, color: string | undefined) => void;
   /** 공유 색상 옵션 (EditorToolbar에서 로드). */
   colorOptions: ToolbarColorOption[];
   /** 테두리 브러시 스타일 — 상위(EditorToolbar)에서 유지되는 로컬 상태. */
@@ -109,7 +109,6 @@ type TableToolbarGroupProps = {
   onDiagonalWidthChange: (width: number) => void;
   /** 대각선 브러시 색상. null이면 미선택. */
   diagonalColor: string | null;
-  onDiagonalColorChange: (color: string | null) => void;
 };
 
 const TableToolbarGroupImpl = ({
@@ -142,7 +141,6 @@ const TableToolbarGroupImpl = ({
   diagonalWidth,
   onDiagonalWidthChange,
   diagonalColor,
-  onDiagonalColorChange,
 }: TableToolbarGroupProps): React.ReactElement => {
   const disabled = !cellBlockActive;
 
@@ -154,13 +152,13 @@ const TableToolbarGroupImpl = ({
     ? Math.round(tdStyle.backgroundOpacity * 100)
     : 100;
 
-  /** 테두리 주입/제거에 사용할 면 값. none이면 width 0. */
+  /** 테두리 주입/제거에 사용할 면 값. none이면 width 0. 색상 미선택 시 undefined. */
   const injectFace = React.useCallback(
     (side: TableBorderSide): TableBorderFaceValue => {
       if (side === 'none') {
-        return { width: 0, color: brushColor ?? 'black', style: brushStyle };
+        return { width: 0, color: brushColor ?? undefined, style: brushStyle };
       }
-      return { width: brushWidth, color: brushColor ?? 'black', style: brushStyle };
+      return { width: brushWidth, color: brushColor ?? undefined, style: brushStyle };
     },
     [brushWidth, brushColor, brushStyle],
   );
@@ -235,10 +233,11 @@ const TableToolbarGroupImpl = ({
                 value={brushColor}
                 onValueChange={(v) => {
                   onBrushColorChange(v);
+                  if (v !== null) onTdStyleChange({ borderColor: v });
                 }}
                 options={colorOptions.map((c) => ({ value: c.name, label: c.name }))}
-                nullable
-                nullLabel="없음"
+                nullable={selectedCellCount > 1}
+                nullLabel="혼합"
                 disabled={disabled}
                 className="overflow-hidden"
                 renderTrigger={() => (
@@ -365,7 +364,7 @@ const TableToolbarGroupImpl = ({
                 type="button"
                 variant={tdStyle?.diagonalTlBr ? 'default' : 'outline'}
                 size="icon"
-                onClick={() => onApplyTableDiagonal('tl-br', diagonalWidth, diagonalColor ?? 'black')}
+                onClick={() => onApplyTableDiagonal('tl-br', diagonalWidth, diagonalColor ?? undefined)}
                 disabled={disabled}
                 className={cn('size-7', disabled && 'opacity-50')}
                 aria-label="대각선 좌상-우하"
@@ -384,7 +383,7 @@ const TableToolbarGroupImpl = ({
                 type="button"
                 variant={tdStyle?.diagonalTrBl ? 'default' : 'outline'}
                 size="icon"
-                onClick={() => onApplyTableDiagonal('tr-bl', diagonalWidth, diagonalColor ?? 'black')}
+                onClick={() => onApplyTableDiagonal('tr-bl', diagonalWidth, diagonalColor ?? undefined)}
                 disabled={disabled}
                 className={cn('size-7', disabled && 'opacity-50')}
                 aria-label="대각선 우상-좌하"
@@ -402,11 +401,11 @@ const TableToolbarGroupImpl = ({
                 {...props}
                 value={diagonalColor}
                 onValueChange={(v) => {
-                  onDiagonalColorChange(v);
+                  if (v !== null) onTdStyleChange({ diagonalColor: v });
                 }}
                 options={colorOptions.map((c) => ({ value: c.name, label: c.name }))}
-                nullable
-                nullLabel="없음"
+                nullable={selectedCellCount > 1}
+                nullLabel="혼합"
                 disabled={disabled}
                 className="overflow-hidden"
                 renderTrigger={() => (

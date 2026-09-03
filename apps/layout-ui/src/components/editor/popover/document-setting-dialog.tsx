@@ -11,7 +11,6 @@ import {
   FormatSize,
   Palette,
   SpaceBar,
-  TextIncrease,
   Title,
   VerticalAlignBottom,
   VerticalAlignCenter,
@@ -56,6 +55,7 @@ import {
   LayoutDocument,
 } from 'layout-element/react';
 import type { DocumentData, TextStyle, ParagraphStyle, TextAlign, VerticalAlign } from 'layout-element/react';
+import { LetterSpacingIcon } from '@/icons';
 import type { ColumnSetting } from '@/components/editor/column-setting';
 import {
   computeEqualColumnWidths,
@@ -587,7 +587,7 @@ export function DocumentSettingDialog({
 
                 <div className="grid grid-cols-2 gap-4">
                   <div className="flex items-center gap-2">
-                    <TextIncrease fontSize="small" className="shrink-0 text-muted-foreground" />
+                    <LetterSpacingIcon size={20} className="shrink-0 text-muted-foreground" />
                     <UnitInput
                       value={letterSpacing}
                       onChange={(e) => setLetterSpacing(Number(e.target.value))}

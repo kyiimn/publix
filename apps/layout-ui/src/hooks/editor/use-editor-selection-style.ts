@@ -62,6 +62,7 @@ export type UseEditorSelectionStyleResult = {
   setSelectionEditableWidth: React.Dispatch<React.SetStateAction<number | undefined>>;
   recomputeSelectionBoxStyle: (layouts: readonly LayoutElement[]) => void;
   recomputeSelectionImageStyle: (layouts: readonly LayoutElement[]) => void;
+  recomputeSelectionTdStyle: (layouts: readonly LayoutElement[]) => void;
 };
 
 /**
@@ -254,5 +255,6 @@ export const useEditorSelectionStyle = ({
     setSelectionEditableWidth,
     recomputeSelectionBoxStyle,
     recomputeSelectionImageStyle,
+    recomputeSelectionTdStyle,
   };
 };

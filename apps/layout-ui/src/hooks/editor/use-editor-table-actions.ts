@@ -42,7 +42,7 @@ export type UseEditorTableActionsResult = {
   /** 표 테두리 주입 실행. side 방향의 면에 face를 적용한다. */
   applyTableBorder: (side: TableBorderSide, face: TableBorderFaceValue) => void;
   /** 표 대각선 토글 실행. side 방향 대각선을 선택 영역 셀에 적용/해제한다. */
-  applyTableDiagonalAction: (side: TableDiagonalSide, width: number, color: string) => void;
+  applyTableDiagonalAction: (side: TableDiagonalSide, width: number, color: string | undefined) => void;
 };
 
 /**
@@ -235,7 +235,7 @@ export const useEditorTableActions = ({
    * @returns void
    */
   const applyTableDiagonalAction = React.useCallback(
-    (side: TableDiagonalSide, width: number, color: string): void => {
+    (side: TableDiagonalSide, width: number, color: string | undefined): void => {
       const sel = cellSelectionRef.current;
       if (!sel) return;
       const tableEl = tableElRef.current;

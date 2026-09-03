@@ -27,6 +27,7 @@ import { ZoomBar, type ZoomMode } from '@/components/editor/zoom-bar';
 import { PlaceGunPanel } from '@/components/editor/pane/place-gun-panel';
 import { EditorToolbar, type ActivePopover } from '@/components/editor/editor-toolbar';
 import { EditorBottomBar } from '@/components/editor/editor-bottom-bar';
+import type { BoxDimensions } from '@/components/editor/layout-editor-utils';
 import { EditManagerProvider } from '@/contexts/edit-manager-context';
 import { EditorModeToolbar, type ToolbarMode } from '@/components/editor/editor-mode-toolbar';
 import { useEditorHistory } from '@/hooks/editor/use-editor-history';
@@ -48,12 +49,14 @@ import {
   extractParagraphStyleSetting,
   stripLocksDeep,
   buildSelectionKey,
+  computeBoxDimensions,
 } from '@/components/editor/layout-editor-utils';
 import { type LayoutEditorRole } from '@/components/editor/box-role';
 import { EditorContextMenu } from '@/components/editor/editor-context-menu';
 import { ElementPatternDialog } from '@/components/editor/element-pattern-dialog';
 import { StylePatternDialog } from '@/components/editor/style-pattern-dialog';
 import { TableInsertDialog } from '@/components/editor/table-insert-dialog';
+import type { TableBorderSide, TableBorderFaceValue, TableDiagonalSide } from '@/components/editor/table-border-utils';
 import { Loader2 } from 'lucide-react';
 import { getAiStatus } from '@/lib/editor-ai';
 import { releaseLayoutImageCache } from '@/lib/layout-loader';
@@ -433,6 +436,7 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
     setSelectionTdStyle,
     recomputeSelectionBoxStyle,
     recomputeSelectionImageStyle,
+    recomputeSelectionTdStyle,
   } = useEditorSelectionStyle({ editManagerRef });
 
   // ── Popover/툴바 change 핸들러 ─────────────────────────────────
@@ -484,6 +488,60 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
     syncDocumentDataFromElement,
     pushSnapshot,
   });
+
+  const handleApplyTableBorder = React.useCallback(
+    (side: TableBorderSide, face: TableBorderFaceValue): void => {
+      applyTableBorder(side, face);
+      recomputeSelectionTdStyle(selectedLayouts);
+    },
+    [applyTableBorder, recomputeSelectionTdStyle, selectedLayouts],
+  );
+
+  const handleApplyTableDiagonal = React.useCallback(
+    (side: TableDiagonalSide, width: number, color: string | undefined): void => {
+      applyTableDiagonalAction(side, width, color);
+      recomputeSelectionTdStyle(selectedLayouts);
+    },
+    [applyTableDiagonalAction, recomputeSelectionTdStyle, selectedLayouts],
+  );
+
+  const handleBoxDimensionChange = React.useCallback(
+    (field: 'x' | 'y' | 'w' | 'h', value: number): void => {
+      const boxes = selectedLayouts.filter((l): l is LayoutBoxElement => l instanceof LayoutBoxElement);
+      if (boxes.length < 1) return;
+      for (const box of boxes) {
+        switch (field) {
+          case 'x': box.left = value; break;
+          case 'y': box.top = value; break;
+          case 'w': box.width = value; break;
+          case 'h': box.height = value; break;
+        }
+      }
+      syncDocumentDataFromElement();
+      pushSnapshot();
+      recomputeSelectionBoxStyle(selectedLayouts);
+    },
+    [selectedLayouts, syncDocumentDataFromElement, pushSnapshot, recomputeSelectionBoxStyle],
+  );
+
+  const handlePaddingChange = React.useCallback(
+    (field: 'pt' | 'pr' | 'pb' | 'pl', value: number): void => {
+      const boxes = selectedLayouts.filter((l): l is LayoutBoxElement => l instanceof LayoutBoxElement);
+      if (boxes.length < 1) return;
+      for (const box of boxes) {
+        switch (field) {
+          case 'pt': box.paddingTop = value; break;
+          case 'pr': box.paddingRight = value; break;
+          case 'pb': box.paddingBottom = value; break;
+          case 'pl': box.paddingLeft = value; break;
+        }
+      }
+      syncDocumentDataFromElement();
+      pushSnapshot();
+      recomputeSelectionBoxStyle(selectedLayouts);
+    },
+    [selectedLayouts, syncDocumentDataFromElement, pushSnapshot, recomputeSelectionBoxStyle],
+  );
 
   React.useEffect(() => {
     if (!editManagerRef.current) return;
@@ -1064,8 +1122,8 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
             onEqualizeRowHeight={equalizeRowHeight}
             onFlipLayoutClick={handleFlipLayoutClick}
             selectedCellCount={selectedCellCount}
-            onApplyTableBorder={applyTableBorder}
-            onApplyTableDiagonal={applyTableDiagonalAction}
+            onApplyTableBorder={handleApplyTableBorder}
+            onApplyTableDiagonal={handleApplyTableDiagonal}
           />
         )}
 
@@ -1131,7 +1189,7 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
         </div>
 
         {!isViewer && (
-          <EditorBottomBar aiFitMode={aiFitMode} onAiFitModeChange={setAiFitMode} />
+          <EditorBottomBar aiFitMode={aiFitMode} onAiFitModeChange={setAiFitMode} boxDimensions={computeBoxDimensions(selectedLayouts)} onBoxDimensionChange={handleBoxDimensionChange} onPaddingChange={handlePaddingChange} />
         )}
 
         {!isViewer && (

@@ -54,7 +54,6 @@ import {
   FormatSize,
   Palette,
   SpaceBar,
-  TextIncrease,
   Title,
   VerticalAlignBottom,
   VerticalAlignCenter,
@@ -62,6 +61,7 @@ import {
   WidthWide,
 } from '@mui/icons-material';
 import { TextStyleSetting, ParagraphStyleSetting, DEFAULT_TEXT_STYLE_SETTING, DEFAULT_PARAGRAPH_STYLE_SETTING, FONT_WEIGHT_OPTIONS, clampFontWeight } from '@/components/editor/text-style';
+import { LetterSpacingIcon } from '@/icons';
 import { useSelectDefault } from '@/hooks/use-select-default';
 
 const MAX_COLUMNS = 10;
@@ -964,7 +964,7 @@ export function PageStructDialog({
 
                   <div className="grid grid-cols-2 gap-4">
                     <div className="flex items-center gap-2">
-                      <TextIncrease fontSize="small" className="shrink-0 text-muted-foreground" />
+                      <LetterSpacingIcon size={20} className="shrink-0 text-muted-foreground" />
                       <UnitInput
                         value={tsLetterSpacing}
                         onChange={(e) => { const v = parseNumericInput(e); if (!Number.isNaN(v)) setTsLetterSpacing(v); }}

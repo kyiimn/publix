@@ -140,7 +140,7 @@ type EditorToolbarProps = {
   /** 표 테두리 주입 콜백. */
   onApplyTableBorder: (side: TableBorderSide, face: TableBorderFaceValue) => void;
   /** 표 대각선 토글 콜백. */
-  onApplyTableDiagonal: (side: TableDiagonalSide, width: number, color: string) => void;
+  onApplyTableDiagonal: (side: TableDiagonalSide, width: number, color: string | undefined) => void;
 };
 
 /**
@@ -260,13 +260,18 @@ const EditorToolbarImpl = React.forwardRef<HTMLDivElement, EditorToolbarProps>(
         .catch(() => { });
     }, []);
 
-    // 표 테두리/대각선 브러시 — 셀 선택과 동기화하지 않는 로컬 값.
+    // 표 테두리 브러시 — 셀 선택과 동기화하지 않는 로컬 값.
     // tableContextActive가 꺼져 그룹이 언마운트되어도 여기서 유지된다.
     const [tableBrushStyle, setTableBrushStyle] = React.useState<BoxBorderStyle>('solid');
     const [tableBrushWidth, setTableBrushWidth] = React.useState<number>(0.3);
     const [tableBrushColor, setTableBrushColor] = React.useState<string | null>(null);
     const [tableDiagonalWidth, setTableDiagonalWidth] = React.useState<number>(0.2);
-    const [tableDiagonalColor, setTableDiagonalColor] = React.useState<string | null>(null);
+
+    React.useEffect(() => {
+      if (colorOptions.length > 0 && tableBrushColor === null) {
+        setTableBrushColor(colorOptions[0]!.name);
+      }
+    }, [colorOptions, tableBrushColor]);
 
     return (
     <div ref={ref} className="flex items-center gap-2 border-b bg-card px-3 py-1.5">
@@ -346,8 +351,7 @@ const EditorToolbarImpl = React.forwardRef<HTMLDivElement, EditorToolbarProps>(
               onBrushColorChange={setTableBrushColor}
               diagonalWidth={tableDiagonalWidth}
               onDiagonalWidthChange={setTableDiagonalWidth}
-              diagonalColor={tableDiagonalColor}
-              onDiagonalColorChange={setTableDiagonalColor}
+              diagonalColor={tdStyle?.diagonalColor ?? null}
             />
           </>
         )}

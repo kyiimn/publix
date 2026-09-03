@@ -26,7 +26,6 @@ import {
   FormatSize,
   Palette,
   SpaceBar,
-  TextIncrease,
   Title,
   VerticalAlignBottom,
   VerticalAlignCenter,
@@ -35,6 +34,8 @@ import {
 } from '@mui/icons-material';
 import { FONT_WEIGHT_OPTIONS } from '../text-style';
 import { type ToolbarColorOption, type ToolbarFontOption, getColorHex } from '@/components/editor/toolbar/shared';
+import { LetterSpacingIcon } from '@/icons';
+import { BoldIcon } from 'lucide-react';
 
 const NULL_VALUE = '__null__';
 
@@ -205,29 +206,6 @@ const TextStyleToolbarGroupImpl = ({
         </SelectContent>
       </Select>
 
-      {/* 굵기 */}
-      <Select
-        disabled={textStyleDisabled}
-        value={textStyleProp?.fontWeight !== undefined ? String(textStyleProp.fontWeight) : NULL_VALUE}
-        onValueChange={(value) => handleTextStyleChange('fontWeight', value === NULL_VALUE ? null : Number(value))}
-      >
-        <SelectTrigger className="w-20 h-7 text-xs" onMouseDown={preventFocus}>
-          <SelectValue>
-            {textStyleProp?.fontWeight !== undefined
-              ? (FONT_WEIGHT_OPTIONS.find((o) => o.value === String(textStyleProp.fontWeight))?.value ?? '400')
-              : '굵기'}
-          </SelectValue>
-        </SelectTrigger>
-        <SelectContent>
-          {showNullOption && <SelectItem value={NULL_VALUE}>선택안함</SelectItem>}
-          {FONT_WEIGHT_OPTIONS.map((option) => (
-            <SelectItem key={option.value} value={option.value}>{option.label}</SelectItem>
-          ))}
-        </SelectContent>
-      </Select>
-
-      <Separator orientation="vertical" />
-
       {/* 크기 */}
       <Tooltip>
         <TooltipTrigger
@@ -255,86 +233,38 @@ const TextStyleToolbarGroupImpl = ({
         <TooltipContent>크기</TooltipContent>
       </Tooltip>
 
-      {/* 행간 */}
-      <Tooltip>
-        <TooltipTrigger
-          render={(props) => (
-            <div {...props} className="flex items-center gap-0.5">
-              <FormatLineSpacing fontSize="small" className="shrink-0 text-muted-foreground" />
-              <UnitInput
-                disabled={paragraphStyleDisabled}
-                value={paragraphTypingState.lineGap}
-                onChange={nullableUnitChange((v) => {
-                  setParagraphTypingState((prev) => setParagraphTypingField(prev, 'lineGap', v));
-                  handleParagraphStyleChange('lineGap', v !== null ? Math.max(50, Math.min(300, v)) / 100 : null);
-                })}
-                unit="%"
-                step={1}
-                min={50}
-                max={300}
-                showStepButtons2
-                variant="compact"
-                className="w-20"
-              />
-            </div>
-          )}
-        />
-        <TooltipContent>행간</TooltipContent>
-      </Tooltip>
-
-      {/* 자간 */}
-      <Tooltip>
-        <TooltipTrigger
-          render={(props) => (
-            <div {...props} className="flex items-center gap-0.5">
-              <TextIncrease fontSize="small" className="shrink-0 text-muted-foreground" />
-              <UnitInput
-                disabled={textStyleDisabled}
-                value={textTypingState.letterSpacing}
-                onChange={nullableUnitChange((v) => {
-                  setTextTypingState((prev) => setTextTypingField(prev, 'letterSpacing', v));
-                  handleTextStyleChange('letterSpacing', v !== null ? v / 100 : null);
-                })}
-                unit="%"
-                step={1}
-                showStepButtons2
-                variant="compact"
-                className="w-20"
-              />
-            </div>
-          )}
-        />
-        <TooltipContent>자간</TooltipContent>
-      </Tooltip>
-
-      {/* 장평 */}
-      <Tooltip>
-        <TooltipTrigger
-          render={(props) => (
-            <div {...props} className="flex items-center gap-0.5">
-              <WidthWide fontSize="small" className="shrink-0 text-muted-foreground" />
-              <UnitInput
-                disabled={textStyleDisabled}
-                value={textTypingState.widthRatio}
-                onChange={nullableUnitChange((v) => {
-                  setTextTypingState((prev) => setTextTypingField(prev, 'widthRatio', v !== null ? Math.max(10, Math.min(200, v)) : null));
-                  handleTextStyleChange('widthRatio', v !== null ? Math.max(10, Math.min(200, v)) / 100 : null);
-                })}
-                unit="%"
-                step={1}
-                min={10}
-                max={200}
-                showStepButtons2
-                variant="compact"
-                className="w-20"
-              />
-            </div>
-          )}
-        />
-        <TooltipContent>장평</TooltipContent>
-      </Tooltip>
-
       <Separator orientation="vertical" />
+
+      {/* 굵기 */}
+      <Tooltip>
+        <TooltipTrigger
+          render={(props) => (
+            <div {...props} className="flex items-center gap-0.5">
+              <BoldIcon className="size-4 shrink-0 text-muted-foreground" />
+              <Select
+                disabled={textStyleDisabled}
+                value={textStyleProp?.fontWeight !== undefined ? String(textStyleProp.fontWeight) : NULL_VALUE}
+                onValueChange={(value) => handleTextStyleChange('fontWeight', value === NULL_VALUE ? null : Number(value))}
+              >
+                <SelectTrigger className="w-20 h-7 text-xs" onMouseDown={preventFocus}>
+                  <SelectValue>
+                    {textStyleProp?.fontWeight !== undefined
+                      ? (FONT_WEIGHT_OPTIONS.find((o) => o.value === String(textStyleProp.fontWeight))?.value ?? '400')
+                      : '굵기'}
+                  </SelectValue>
+                </SelectTrigger>
+                <SelectContent>
+                  {showNullOption && <SelectItem value={NULL_VALUE}>선택안함</SelectItem>}
+                  {FONT_WEIGHT_OPTIONS.map((option) => (
+                    <SelectItem key={option.value} value={option.value}>{option.label}</SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+          )}
+        />
+        <TooltipContent>굵기</TooltipContent>
+      </Tooltip>
 
       {/* 기울임 */}
       <ButtonGroup>
@@ -462,6 +392,89 @@ const TextStyleToolbarGroupImpl = ({
         />
         <TooltipContent>글자색</TooltipContent>
       </Tooltip>
+
+      <Separator orientation="vertical" />
+
+      {/* 행간 */}
+      <Tooltip>
+        <TooltipTrigger
+          render={(props) => (
+            <div {...props} className="flex items-center gap-0.5">
+              <FormatLineSpacing fontSize="small" className="shrink-0 text-muted-foreground" />
+              <UnitInput
+                disabled={paragraphStyleDisabled}
+                value={paragraphTypingState.lineGap}
+                onChange={nullableUnitChange((v) => {
+                  setParagraphTypingState((prev) => setParagraphTypingField(prev, 'lineGap', v));
+                  handleParagraphStyleChange('lineGap', v !== null ? Math.max(50, Math.min(300, v)) / 100 : null);
+                })}
+                unit="%"
+                step={1}
+                min={50}
+                max={300}
+                showStepButtons2
+                variant="compact"
+                className="w-20"
+              />
+            </div>
+          )}
+        />
+        <TooltipContent>행간</TooltipContent>
+      </Tooltip>
+
+      {/* 자간 */}
+      <Tooltip>
+        <TooltipTrigger
+          render={(props) => (
+            <div {...props} className="flex items-center gap-0.5">
+              <LetterSpacingIcon size={20} className="shrink-0 text-muted-foreground" />
+              <UnitInput
+                disabled={textStyleDisabled}
+                value={textTypingState.letterSpacing}
+                onChange={nullableUnitChange((v) => {
+                  setTextTypingState((prev) => setTextTypingField(prev, 'letterSpacing', v));
+                  handleTextStyleChange('letterSpacing', v !== null ? v / 100 : null);
+                })}
+                unit="%"
+                step={1}
+                showStepButtons2
+                variant="compact"
+                className="w-20"
+              />
+            </div>
+          )}
+        />
+        <TooltipContent>자간</TooltipContent>
+      </Tooltip>
+
+      {/* 장평 */}
+      <Tooltip>
+        <TooltipTrigger
+          render={(props) => (
+            <div {...props} className="flex items-center gap-0.5">
+              <WidthWide fontSize="small" className="shrink-0 text-muted-foreground" />
+              <UnitInput
+                disabled={textStyleDisabled}
+                value={textTypingState.widthRatio}
+                onChange={nullableUnitChange((v) => {
+                  setTextTypingState((prev) => setTextTypingField(prev, 'widthRatio', v !== null ? Math.max(10, Math.min(200, v)) : null));
+                  handleTextStyleChange('widthRatio', v !== null ? Math.max(10, Math.min(200, v)) / 100 : null);
+                })}
+                unit="%"
+                step={1}
+                min={10}
+                max={200}
+                showStepButtons2
+                variant="compact"
+                className="w-20"
+              />
+            </div>
+          )}
+        />
+        <TooltipContent>장평</TooltipContent>
+      </Tooltip>
+
+
 
       <Separator orientation="vertical" />
 

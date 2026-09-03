@@ -11,7 +11,7 @@ import { UnitInput } from '@/components/ui/unit-input';
 import { Trash2, FlipHorizontal, Droplets } from 'lucide-react';
 import { cmykToHex } from '@/lib/cmyk-to-rgb';
 import type { BoxPosition, BoxBorderStyle } from 'layout-element/react';
-import { BringForward, BringToFront, SendBackward, SendToBack } from '../icons';
+import { BringForward, BringToFront, SendBackward, SendToBack } from '@/icons';
 import {
   BorderTopIcon,
   BorderRightIcon,
@@ -22,7 +22,7 @@ import {
   BorderStyleSolidIcon,
   BorderStyleDottedIcon,
   BorderStyleDashedIcon,
-} from '@/components/editor/icons';
+} from '@/icons';
 import { type ZIndexOrder, type ToolbarColorOption, getColorHex } from './shared';
 import { type PartialBoxStyle, type BoxStyle } from '@/components/editor/popover/box-style-popover';
 

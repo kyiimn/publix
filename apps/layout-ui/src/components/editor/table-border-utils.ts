@@ -29,10 +29,12 @@ export type TableBorderSide =
 
 /**
  * 테두리 주입에 사용하는 면(face) 값.
+ * `color`가 `undefined`면 색상 없음(테두리를 그리지 않음)을 의미한다.
  */
 export type TableBorderFaceValue = {
   width: number;
-  color: string;
+  /** 색상 이름. `undefined`면 혼합 상태(기존 색상 유지). */
+  color: string | undefined;
   style: BoxBorderStyle;
 };
 
@@ -152,11 +154,24 @@ export function applyFaces(
     const engine = (td as unknown as { _cellEngine?: { cellData?: unknown } })._cellEngine;
     if (!engine) continue;
     for (const s of sides) {
-      tableEl.setCellBorder(
-        engine as Parameters<LayoutTableElement['setCellBorder']>[0],
-        s,
-        { width: face.width, color: face.color, style: face.style },
-      );
+      if (face.color === undefined) {
+        const existing = tableEl.getCellBorder(
+          engine as Parameters<LayoutTableElement['setCellBorder']>[0],
+          s,
+        );
+        const color = existing?.color ?? 'black';
+        tableEl.setCellBorder(
+          engine as Parameters<LayoutTableElement['setCellBorder']>[0],
+          s,
+          { width: face.width, color, style: face.style },
+        );
+      } else {
+        tableEl.setCellBorder(
+          engine as Parameters<LayoutTableElement['setCellBorder']>[0],
+          s,
+          { width: face.width, color: face.color, style: face.style },
+        );
+      }
     }
   }
   return cells.length > 0;
@@ -289,18 +304,20 @@ export function applySingleCellBorder(
 ): void {
   const apply = (on: boolean): void => {
     if (!on) return;
-    td.borderTopWidth = face.width;
+    const w = face.width;
+    const c = face.color;
+    td.borderTopWidth = w;
     td.borderTopStyle = face.style;
-    td.borderTopColor = face.color;
-    td.borderRightWidth = face.width;
+    if (c !== undefined) td.borderTopColor = c;
+    td.borderRightWidth = w;
     td.borderRightStyle = face.style;
-    td.borderRightColor = face.color;
-    td.borderBottomWidth = face.width;
+    if (c !== undefined) td.borderRightColor = c;
+    td.borderBottomWidth = w;
     td.borderBottomStyle = face.style;
-    td.borderBottomColor = face.color;
-    td.borderLeftWidth = face.width;
+    if (c !== undefined) td.borderBottomColor = c;
+    td.borderLeftWidth = w;
     td.borderLeftStyle = face.style;
-    td.borderLeftColor = face.color;
+    if (c !== undefined) td.borderLeftColor = c;
   };
   switch (side) {
     case 'all':
@@ -316,22 +333,22 @@ export function applySingleCellBorder(
     case 'top':
       td.borderTopWidth = face.width;
       td.borderTopStyle = face.style;
-      td.borderTopColor = face.color;
+      if (face.color !== undefined) td.borderTopColor = face.color;
       return;
     case 'right':
       td.borderRightWidth = face.width;
       td.borderRightStyle = face.style;
-      td.borderRightColor = face.color;
+      if (face.color !== undefined) td.borderRightColor = face.color;
       return;
     case 'bottom':
       td.borderBottomWidth = face.width;
       td.borderBottomStyle = face.style;
-      td.borderBottomColor = face.color;
+      if (face.color !== undefined) td.borderBottomColor = face.color;
       return;
     case 'left':
       td.borderLeftWidth = face.width;
       td.borderLeftStyle = face.style;
-      td.borderLeftColor = face.color;
+      if (face.color !== undefined) td.borderLeftColor = face.color;
       return;
     default:
       return;
@@ -388,7 +405,7 @@ export function applyTableDiagonal(
   bounds: { minRow: number; maxRow: number; minCol: number; maxCol: number },
   side: TableDiagonalSide,
   width: number,
-  color: string,
+  color: string | undefined,
 ): boolean {
   const cells = collectCellSides('all', bounds, tableEl);
   let applied = false;
@@ -413,14 +430,14 @@ export function applyTableDiagonal(
  * @param td - 대상 셀 요소
  * @param side - 대각선 방향
  * @param width - 대각선 굵기 (mm)
- * @param color - 대각선 색상 이름
+ * @param color - 대각선 색상 이름. `undefined`면 색상 없음
  * @returns void
  */
 export function applySingleCellDiagonal(
   td: LayoutTableCellElement,
   side: TableDiagonalSide,
   width: number,
-  color: string,
+  color: string | undefined,
 ): void {
   const current = new Set<'tl-br' | 'tr-bl'>(td.diagonals ?? []);
   if (current.has(side)) {

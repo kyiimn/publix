@@ -830,6 +830,25 @@ export const applyPopoverImageStyle = (
 };
 
 // re-export for convenience
+/**
+ * 하단 툴바에 표시할 박스 위치/크기 정보.
+ * - 단일 또는 다중 선택에서 값이 동일: 값 표시
+ * - 다중 선택에서 값이 다름: undefined (비어 있음)
+ * - mixedPosition: position이 섞인 경우 → 모든 필드 disabled
+ */
+export type BoxDimensions = {
+  position: 'static' | 'absolute';
+  x: number | undefined;
+  y: number | undefined;
+  w: number | undefined;
+  h: number | undefined;
+  pt: number | undefined;
+  pr: number | undefined;
+  pb: number | undefined;
+  pl: number | undefined;
+  mixedPosition: boolean;
+} | undefined;
+
 export { resolveParagraphsFromLayouts };
 
 /**
@@ -966,10 +985,12 @@ export const applyPopoverTdStyle = (
         case 'borderLeftStyle': td.borderLeftStyle = value as BoxBorderStyle; break;
         case 'borderColor': {
           const color = (value as string | null) ?? undefined;
-          td.borderTopColor = color;
-          td.borderRightColor = color;
-          td.borderBottomColor = color;
-          td.borderLeftColor = color;
+          if (color !== undefined) {
+            td.borderTopColor = color;
+            td.borderRightColor = color;
+            td.borderBottomColor = color;
+            td.borderLeftColor = color;
+          }
           break;
         }
         case 'paddingTop': td.paddingTop = value as number; break;
@@ -979,7 +1000,13 @@ export const applyPopoverTdStyle = (
         case 'backgroundColor': td.backgroundColor = (value as string) || undefined; break;
         case 'backgroundOpacity': td.backgroundOpacity = value as number; break;
         case 'diagonalWidth': td.diagonalWidth = value as number; break;
-        case 'diagonalColor': td.diagonalColor = (value as string) || undefined; break;
+        case 'diagonalColor': {
+          const diagColor = (value as string) || undefined;
+          if (diagColor !== undefined) {
+            td.diagonalColor = diagColor;
+          }
+          break;
+        }
         case 'diagonalTlBr':
         case 'diagonalTrBl': {
           if (pendingDiagonals === null) {
@@ -1004,4 +1031,66 @@ export const applyPopoverTdStyle = (
         : undefined;
     }
   }
+};
+
+/**
+ * 선택된 레이아웃에서 박스 위치/크기 정보를 계산한다.
+ *
+ * - static: x/w = 단, y/h = 라인
+ * - absolute: x/y/w/h = mm
+ * - 다중 선택에서 position이 섞이면 mixedPosition = true
+ * - 다중 선택에서 값이 다르면 해당 필드 = undefined
+ *
+ * @param layouts - 선택된 레이아웃 요소 배열
+ * @returns 박스 위치/크기 정보. 박스가 없으면 undefined.
+ */
+export const computeBoxDimensions = (
+  layouts: readonly LayoutElement[],
+): BoxDimensions => {
+  const boxes = layouts.filter((l): l is LayoutBoxElement => l instanceof LayoutBoxElement);
+  if (boxes.length < 1) return undefined;
+  const first = boxes[0]!;
+  const firstPos = first.position ?? 'static';
+
+  const allSamePosition = boxes.every((b) => (b.position ?? 'static') === firstPos);
+  if (!allSamePosition) {
+    return { position: firstPos, x: undefined, y: undefined, w: undefined, h: undefined, pt: undefined, pr: undefined, pb: undefined, pl: undefined, mixedPosition: true };
+  }
+
+  if (boxes.length === 1) {
+    return {
+      position: firstPos,
+      x: first.left,
+      y: first.top,
+      w: first.width,
+      h: first.height,
+      pt: first.paddingTop ?? 0,
+      pr: first.paddingRight ?? 0,
+      pb: first.paddingBottom ?? 0,
+      pl: first.paddingLeft ?? 0,
+      mixedPosition: false,
+    };
+  }
+
+  const xSet = new Set(boxes.map((b) => b.left));
+  const ySet = new Set(boxes.map((b) => b.top));
+  const wSet = new Set(boxes.map((b) => b.width));
+  const hSet = new Set(boxes.map((b) => b.height));
+  const ptSet = new Set(boxes.map((b) => b.paddingTop ?? 0));
+  const prSet = new Set(boxes.map((b) => b.paddingRight ?? 0));
+  const pbSet = new Set(boxes.map((b) => b.paddingBottom ?? 0));
+  const plSet = new Set(boxes.map((b) => b.paddingLeft ?? 0));
+
+  return {
+    position: firstPos,
+    x: xSet.size === 1 ? first.left : undefined,
+    y: ySet.size === 1 ? first.top : undefined,
+    w: wSet.size === 1 ? first.width : undefined,
+    h: hSet.size === 1 ? first.height : undefined,
+    pt: ptSet.size === 1 ? (first.paddingTop ?? 0) : undefined,
+    pr: prSet.size === 1 ? (first.paddingRight ?? 0) : undefined,
+    pb: pbSet.size === 1 ? (first.paddingBottom ?? 0) : undefined,
+    pl: plSet.size === 1 ? (first.paddingLeft ?? 0) : undefined,
+    mixedPosition: false,
+  };
 };

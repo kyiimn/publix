@@ -27,7 +27,6 @@ import {
   FormatSize,
   Palette,
   SpaceBar,
-  TextIncrease,
   Title,
   VerticalAlignBottom,
   VerticalAlignCenter,
@@ -36,6 +35,7 @@ import {
 } from '@mui/icons-material';
 import { CaseSensitive } from 'lucide-react';
 import { FONT_WEIGHT_OPTIONS } from '../text-style';
+import { LetterSpacingIcon } from '@/icons';
 
 type FontOption = { name: string };
 type ColorOption = { name: string; cyan: number; magenta: number; yellow: number; black: number };
@@ -419,7 +419,7 @@ export function TextStylePopover({
           {/* letterSpacing | widthRatio */}
           <div className="grid grid-cols-2 gap-4">
             <div className="flex items-center gap-2">
-              <TextIncrease fontSize="small" className="shrink-0 text-muted-foreground" />
+              <LetterSpacingIcon size={20} className="shrink-0 text-muted-foreground" />
               <UnitInput
                 disabled={textStyleDisabled}
                 value={textTypingState.letterSpacing}
