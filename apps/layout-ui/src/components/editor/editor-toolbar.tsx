@@ -8,11 +8,9 @@ import { EditToolbarGroup } from '@/components/editor/toolbar/edit-toolbar-group
 import { TextStyleToolbarGroup } from '@/components/editor/toolbar/text-style-toolbar-group';
 import { ImageStyleToolbarGroup } from '@/components/editor/toolbar/image-style-toolbar-group';
 import type { BoxPosition, BoxBorderStyle } from 'layout-element/react';
-import { TextStylePopover } from '@/components/editor/popover/text-style-popover';
-import { ColumnSettingPopover } from '@/components/editor/popover/column-setting-popover';
-import { BoxStylePopover, type PartialBoxStyle } from '@/components/editor/popover/box-style-popover';
-import { ImageStylePopover, type PartialImageStyle } from '@/components/editor/popover/image-style-popover';
-import { TdStylePopover, type PartialTdStyle } from '@/components/editor/popover/td-style-popover';
+import { type PartialBoxStyle } from '@/components/editor/popover/box-style-dialog';
+import { type PartialImageStyle } from '@/components/editor/popover/image-style-dialog';
+import { type PartialTdStyle } from '@/components/editor/popover/td-style-dialog';
 import type { ColumnSetting } from '@/components/editor/column-setting';
 import type { TextStyle, ParagraphStyle } from 'layout-element/react';
 import { type LayoutEditorRole } from '@/components/editor/box-role';
@@ -20,12 +18,6 @@ import { type TableBorderSide, type TableBorderFaceValue, type TableDiagonalSide
 import { type ToolbarColorOption, type ToolbarFontOption, type ZIndexOrder } from '@/components/editor/toolbar/shared';
 import { fetchApi } from '@/lib/api';
 import type { ColorInfoListResponse, FontInfoListResponse } from '@paper-gen/dto';
-
-/**
- * 편집기 상단 툴바에서 관리하는 팝오버 활성 상태.
- * @readonly
- */
-export type ActivePopover = 'text-style' | 'column-setting' | 'box-style' | 'image-style' | 'td-style' | null;
 
 /** 하위 호환 재export — 기존 import 경로 유지용. 신규 코드는 toolbar/shared에서 직접 import한다. */
 export type { ToolbarColorOption, ToolbarFontOption } from '@/components/editor/toolbar/shared';
@@ -86,10 +78,6 @@ type EditorToolbarProps = {
    * 부모 재렌더링에 의해 덮어써지지 않도록 동기화 기준으로 사용된다.
    */
   selectionKey: string;
-  /** 활성 팝오버 상태. */
-  activePopover: ActivePopover;
-  /** 팝오버 활성 상태 변경 콜백. */
-  onActivePopoverChange: (popover: ActivePopover) => void;
   /** 셀 블록(F5) 활성 여부. false면 표 편집 버튼 그룹 비활성화. */
   cellBlockActive: boolean;
   /**
@@ -165,8 +153,6 @@ type EditorToolbarProps = {
  *   paragraphStyle={selectionParagraphStyle}
  *   onParagraphStyleChange={handlePopoverParagraphStyleChange}
  *   paragraphBoxCount={selectedLayouts.filter(l => l.contentType === 'paragraph').length}
- *   activePopover={activePopover}
- *   onActivePopoverChange={setActivePopover}
  *   sidebarOpen={sidebarOpen}
  *   onSidebarToggle={handleSidebarToggle}
  * />
@@ -203,8 +189,6 @@ const EditorToolbarImpl = React.forwardRef<HTMLDivElement, EditorToolbarProps>(
       onTdStyleChange,
       tdCount,
       selectionKey,
-      activePopover,
-      onActivePopoverChange,
       cellBlockActive,
       tableContextActive,
       onInsertRowAbove,
@@ -351,65 +335,6 @@ const EditorToolbarImpl = React.forwardRef<HTMLDivElement, EditorToolbarProps>(
         )}
       </div>
       <div className="flex-1" />
-      <BoxStylePopover
-        boxStyle={boxStyle}
-        onBoxStyleChange={onBoxStyleChange}
-        contentType={boxContentType}
-        editorRole={editorRole}
-        boxCount={selectedLayoutCount}
-        open={activePopover === 'box-style'}
-        selectionKey={selectionKey}
-        tooltip="박스 스타일"
-        onOpenChange={(nextOpen): void => {
-          onActivePopoverChange(nextOpen ? 'box-style' : null);
-        }}
-      />
-      <ColumnSettingPopover
-        columnSetting={columnSetting}
-        onColumnSettingChange={onColumnSettingChange}
-        editableWidth={editableWidth}
-        open={activePopover === 'column-setting'}
-        selectionKey={selectionKey}
-        tooltip="단 설정"
-        onOpenChange={(nextOpen): void => {
-          onActivePopoverChange(nextOpen ? 'column-setting' : null);
-        }}
-      />
-      <TextStylePopover
-        textStyle={textStyle}
-        onTextStyleChange={onTextStyleChange}
-        paragraphStyle={paragraphStyle}
-        onParagraphStyleChange={onParagraphStyleChange}
-        paragraphBoxCount={paragraphBoxCount}
-        open={activePopover === 'text-style'}
-        selectionKey={selectionKey}
-        tooltip="글자 스타일"
-        onOpenChange={(nextOpen): void => {
-          onActivePopoverChange(nextOpen ? 'text-style' : null);
-        }}
-      />
-      <ImageStylePopover
-        imageStyle={imageStyle}
-        onImageStyleChange={onImageStyleChange}
-        imageBoxCount={imageBoxCount}
-        open={activePopover === 'image-style'}
-        selectionKey={selectionKey}
-        tooltip="이미지 스타일"
-        onOpenChange={(nextOpen): void => {
-          onActivePopoverChange(nextOpen ? 'image-style' : null);
-        }}
-      />
-      <TdStylePopover
-        tdStyle={tdStyle}
-        onTdStyleChange={onTdStyleChange}
-        tdCount={tdCount}
-        open={activePopover === 'td-style'}
-        selectionKey={selectionKey}
-        tooltip="셀 스타일"
-        onOpenChange={(nextOpen): void => {
-          onActivePopoverChange(nextOpen ? 'td-style' : null);
-        }}
-      />
     </div>
   );
 });

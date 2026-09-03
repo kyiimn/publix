@@ -4,9 +4,9 @@ import type { TextStyle, ParagraphStyle } from 'layout-element/react';
 import type { ColumnSetting } from '@/components/editor/column-setting';
 import { resolveParagraphsFromLayouts } from '@/components/editor/column-setting';
 import type { ZIndexOrder } from '@/components/editor/toolbar/shared';
-import type { PartialBoxStyle } from '@/components/editor/popover/box-style-popover';
-import type { PartialImageStyle } from '@/components/editor/popover/image-style-popover';
-import type { PartialTdStyle } from '@/components/editor/popover/td-style-popover';
+import type { PartialBoxStyle } from '@/components/editor/popover/box-style-dialog';
+import type { PartialImageStyle } from '@/components/editor/popover/image-style-dialog';
+import type { PartialTdStyle } from '@/components/editor/popover/td-style-dialog';
 import type { LayoutTableCellElement } from 'layout-element';
 import {
   pickDefined,

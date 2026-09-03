@@ -27,13 +27,13 @@ import {
   DEFAULT_PARAGRAPH_STYLE_SETTING,
 } from '@/components/editor/text-style';
 import type { ToolbarMode } from '@/components/editor/editor-mode-toolbar';
-import type { PartialBoxStyle } from '@/components/editor/popover/box-style-popover';
+import type { PartialBoxStyle } from '@/components/editor/popover/box-style-dialog';
 import {
   type PartialImageStyle,
   type OverlapPadding,
   normalizeOverlapPadding,
-} from '@/components/editor/popover/image-style-popover';
-import type { PartialTdStyle } from '@/components/editor/popover/td-style-popover';
+} from '@/components/editor/popover/image-style-dialog';
+import type { PartialTdStyle } from '@/components/editor/popover/td-style-dialog';
 import { type LayoutEditorRole, PROTECTED_ROLES } from '@/components/editor/box-role';
 
 /**
@@ -895,13 +895,16 @@ export const computeSelectionTdStyle = (
   const diagonals = first.diagonals ?? [];
   const next: PartialTdStyle = {
     borderTopWidth: first.borderTopWidth ?? 0,
-    borderColor: first.borderTopColor ?? undefined,
+    borderTopColor: first.borderTopColor ?? undefined,
     borderTopStyle: first.borderTopStyle ?? 'solid',
     borderRightWidth: first.borderRightWidth ?? 0,
+    borderRightColor: first.borderRightColor ?? undefined,
     borderRightStyle: first.borderRightStyle ?? 'solid',
     borderBottomWidth: first.borderBottomWidth ?? 0,
+    borderBottomColor: first.borderBottomColor ?? undefined,
     borderBottomStyle: first.borderBottomStyle ?? 'solid',
     borderLeftWidth: first.borderLeftWidth ?? 0,
+    borderLeftColor: first.borderLeftColor ?? undefined,
     borderLeftStyle: first.borderLeftStyle ?? 'solid',
     paddingTop: first.paddingTop,
     paddingRight: first.paddingRight,
@@ -919,13 +922,16 @@ export const computeSelectionTdStyle = (
     const td = tds[i]!;
     const tdDiagonals = td.diagonals ?? [];
     if (next.borderTopWidth !== (td.borderTopWidth ?? 0)) delete next.borderTopWidth;
-    if (next.borderColor !== (td.borderTopColor ?? undefined)) delete next.borderColor;
+    if (next.borderTopColor !== (td.borderTopColor ?? undefined)) delete next.borderTopColor;
     if (next.borderTopStyle !== (td.borderTopStyle ?? 'solid')) delete next.borderTopStyle;
     if (next.borderRightWidth !== (td.borderRightWidth ?? 0)) delete next.borderRightWidth;
+    if (next.borderRightColor !== (td.borderRightColor ?? undefined)) delete next.borderRightColor;
     if (next.borderRightStyle !== (td.borderRightStyle ?? 'solid')) delete next.borderRightStyle;
     if (next.borderBottomWidth !== (td.borderBottomWidth ?? 0)) delete next.borderBottomWidth;
+    if (next.borderBottomColor !== (td.borderBottomColor ?? undefined)) delete next.borderBottomColor;
     if (next.borderBottomStyle !== (td.borderBottomStyle ?? 'solid')) delete next.borderBottomStyle;
     if (next.borderLeftWidth !== (td.borderLeftWidth ?? 0)) delete next.borderLeftWidth;
+    if (next.borderLeftColor !== (td.borderLeftColor ?? undefined)) delete next.borderLeftColor;
     if (next.borderLeftStyle !== (td.borderLeftStyle ?? 'solid')) delete next.borderLeftStyle;
     if (next.paddingTop !== td.paddingTop) delete next.paddingTop;
     if (next.paddingRight !== td.paddingRight) delete next.paddingRight;
@@ -956,8 +962,8 @@ export const computeSelectionTdStyle = (
  * @example
  * // 상단 border 너비 2px, 배경 빨강
  * applyPopoverTdStyle([td], { borderTopWidth: 2, backgroundColor: '#ff0000' });
- * // 모든 면의 border 색을 검정으로 통합
- * applyPopoverTdStyle([td], { borderColor: '#000000' });
+ * // 각 면의 border 색을 개별 적용
+ * applyPopoverTdStyle([td], { borderTopColor: '#000000' });
  * // tl-br 대각선 토글 on
  * applyPopoverTdStyle([td], { diagonalTlBr: true });
  */
@@ -976,23 +982,17 @@ export const applyPopoverTdStyle = (
 
       switch (key) {
         case 'borderTopWidth': td.borderTopWidth = value as number; break;
+        case 'borderTopColor': td.borderTopColor = (value as string) || undefined; break;
         case 'borderTopStyle': td.borderTopStyle = value as BoxBorderStyle; break;
         case 'borderRightWidth': td.borderRightWidth = value as number; break;
+        case 'borderRightColor': td.borderRightColor = (value as string) || undefined; break;
         case 'borderRightStyle': td.borderRightStyle = value as BoxBorderStyle; break;
         case 'borderBottomWidth': td.borderBottomWidth = value as number; break;
+        case 'borderBottomColor': td.borderBottomColor = (value as string) || undefined; break;
         case 'borderBottomStyle': td.borderBottomStyle = value as BoxBorderStyle; break;
         case 'borderLeftWidth': td.borderLeftWidth = value as number; break;
+        case 'borderLeftColor': td.borderLeftColor = (value as string) || undefined; break;
         case 'borderLeftStyle': td.borderLeftStyle = value as BoxBorderStyle; break;
-        case 'borderColor': {
-          const color = (value as string | null) ?? undefined;
-          if (color !== undefined) {
-            td.borderTopColor = color;
-            td.borderRightColor = color;
-            td.borderBottomColor = color;
-            td.borderLeftColor = color;
-          }
-          break;
-        }
         case 'paddingTop': td.paddingTop = value as number; break;
         case 'paddingRight': td.paddingRight = value as number; break;
         case 'paddingBottom': td.paddingBottom = value as number; break;

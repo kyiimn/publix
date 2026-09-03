@@ -24,7 +24,7 @@ import {
   BorderStyleDashedIcon,
 } from '@/icons';
 import { type ZIndexOrder, type ToolbarColorOption, getColorHex } from './shared';
-import { type PartialBoxStyle, type BoxStyle } from '@/components/editor/popover/box-style-popover';
+import { type PartialBoxStyle, type BoxStyle } from '@/components/editor/popover/box-style-dialog';
 
 const NULL_VALUE = '__null__';
 

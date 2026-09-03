@@ -31,7 +31,7 @@ import {
   type TableDiagonalSide,
   isBorderSideEnabled,
 } from '@/components/editor/table-border-utils';
-import type { PartialTdStyle } from '@/components/editor/popover/td-style-popover';
+import type { PartialTdStyle } from '@/components/editor/popover/td-style-dialog';
 import { type ToolbarColorOption, getColorHex } from '@/components/editor/toolbar/shared';
 
 const TABLE_BORDER_STYLE_OPTIONS: ReadonlyArray<{ value: BoxBorderStyle; label: string }> = [
@@ -233,7 +233,7 @@ const TableToolbarGroupImpl = ({
                 value={brushColor}
                 onValueChange={(v) => {
                   onBrushColorChange(v);
-                  if (v !== null) onTdStyleChange({ borderColor: v });
+                  if (v !== null) onTdStyleChange({ borderTopColor: v, borderRightColor: v, borderBottomColor: v, borderLeftColor: v });
                 }}
                 options={colorOptions.map((c) => ({ value: c.name, label: c.name }))}
                 nullable={selectedCellCount > 1}
