@@ -139,7 +139,7 @@ function EditorPage(): React.ReactElement {
    * // 지면 열기 다이얼로그에서 선택 시:
    * await openLayout('abc-123');
    */
-  const openLayout = React.useCallback(async (uid: string): Promise<void> => {
+  const openLayout = React.useCallback(async (uid: string): Promise<boolean> => {
     try {
       const current = peekLock();
       let openResult: PageLayoutOpenResponse | undefined;
@@ -161,9 +161,11 @@ function EditorPage(): React.ReactElement {
       setPageStatus(openResult.status);
       setCurrentEditionUid(layoutResult.editionUid);
       logger.debug('page layout opened', { uid, status: openResult.status });
+      return true;
     } catch (err) {
       logger.error('Failed to open page layout', { uid, error: err });
       toast.add({ type: 'error', description: getErrorMessage(err, '지면을 불러올 수 없습니다.') });
+      return false;
     }
   }, []);
 
@@ -491,9 +493,9 @@ function EditorPage(): React.ReactElement {
   const handleSelectPage = React.useCallback(
     async (uid: string, planUid: string, editionUid: string): Promise<void> => {
       const proceed = async (): Promise<void> => {
-        setOpenDialogOpen(false);
         if (uid) {
-          void openLayout(uid);
+          const ok = await openLayout(uid);
+          if (ok) setOpenDialogOpen(false);
           return;
         }
         // 새 지면 생성 후 open
@@ -503,7 +505,8 @@ function EditorPage(): React.ReactElement {
             body: JSON.stringify({ planUid, editionUid }),
           });
           if (created?.uid) {
-            void openLayout(created.uid);
+            const ok = await openLayout(created.uid);
+            if (ok) setOpenDialogOpen(false);
           }
         } catch (err) {
           toast.add({

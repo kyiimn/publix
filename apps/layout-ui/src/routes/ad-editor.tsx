@@ -182,7 +182,7 @@ function AdEditorPage(): React.ReactElement {
    * // 지면 열기 다이얼로그에서 선택 시:
    * await openLayout('abc-123');
    */
-  const openLayout = React.useCallback(async (uid: string): Promise<void> => {
+  const openLayout = React.useCallback(async (uid: string): Promise<boolean> => {
     try {
       const current = peekLock();
       let openResult: AdLayoutOpenResponse | undefined;
@@ -204,9 +204,11 @@ function AdEditorPage(): React.ReactElement {
       setPageStatus(openResult.status);
       setCurrentEditionUid(layoutResult.editionUid);
       logger.debug('ad layout opened', { uid, status: openResult.status });
+      return true;
     } catch (err) {
       logger.error('Failed to open ad layout', { uid, error: err });
       toast.add({ type: 'error', description: getErrorMessage(err, '광고 지면을 불러올 수 없습니다.') });
+      return false;
     }
   }, []);
 
@@ -531,16 +533,16 @@ function AdEditorPage(): React.ReactElement {
   }, [pubDate, openDialogOpen, handleOpenPage]);
 
   const handleSelectPage = React.useCallback((uid: string): void => {
-    const proceed = (): void => {
-      setOpenDialogOpen(false);
-      void openLayout(uid);
+    const proceed = async (): Promise<void> => {
+      const ok = await openLayout(uid);
+      if (ok) setOpenDialogOpen(false);
     };
     if (!confirmIfDirty(
       '저장하지 않은 변경사항이 있습니다',
       '저장하지 않고 다른 지면을 열면 변경사항이 손실됩니다.',
-      proceed,
+      (): void => { void proceed(); },
     )) return;
-    proceed();
+    void proceed();
   }, [confirmIfDirty, openLayout]);
 
   // ── 광고지역 설정 다이얼로그 ──────────────────────────────────────────
