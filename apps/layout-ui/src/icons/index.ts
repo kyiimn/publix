@@ -30,5 +30,7 @@ export * from './table-border-inner.icon';
 export * from './table-border-horizontal.icon';
 export * from './table-border-vertical.icon';
 export * from './table-border-outer.icon';
+export * from './table-diagonal-tl-br.icon';
+export * from './table-diagonal-tr-bl.icon';
 
 export * from './letter-spacing.icon';
