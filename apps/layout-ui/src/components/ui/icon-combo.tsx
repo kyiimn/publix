@@ -84,10 +84,10 @@ function IconCombo<T extends string>({
             : null}
       </PopoverPrimitive.Trigger>
       <PopoverPrimitive.Portal>
-        <PopoverPrimitive.Positioner sideOffset={4} align="start">
+        <PopoverPrimitive.Positioner className="z-100001" sideOffset={4} align="start">
           <PopoverPrimitive.Popup
             data-slot="icon-combo-popup"
-            className="z-50 rounded-md border bg-popover p-1 shadow-md data-[side=bottom]:slide-in-from-top-2 data-[side=top]:slide-in-from-bottom-2"
+            className="rounded-md border bg-popover p-1 shadow-md data-[side=bottom]:slide-in-from-top-2 data-[side=top]:slide-in-from-bottom-2"
           >
             <div
               className="grid gap-1"
