@@ -147,6 +147,7 @@ enum LogAction {
   GENERATE_DAILY     // 일간 계획 자동 생성
   COPY_TO_DAY        // 요일별 계획 복사
   ASSIGN_OUTPUT      // 출력 할당
+  PROOF_PRINT        // 교정출력 요청
   AI_FIT_TEXT        // AI 텍스트 맞춤
   UPSERT             // upsert (create or update)
 }
@@ -162,7 +163,7 @@ enum LogModule {
   AD_EDITOR       // /ad-editor (ad-layout)
   PLANNER         // /planner (page-header, page-template, week-plan, daily-plan)
   PRINT_CONTROL   // /print-control (sender)
-  ADMIN           // /admin (14개 엔티티 CRUD)
+  ADMIN           // /admin (15개 엔티티 CRUD)
   SYSTEM          // /system (company, dept, user, media — IP 기반)
 }
 ```
@@ -372,6 +373,7 @@ if (releasedLocks.length > 0) {
 | `PagePlan`          | PagePlan          | EDITOR (createNewPage), PLANNER (daily-plan)       |
 | `PagePattern`       | PagePattern       | EDITOR                                             |
 | `AIRequest`         | (가상 엔티티)     | EDITOR (AI_FIT_TEXT — entityUid 없음)              |
+| `ProofPrintControl` | ProofPrintControl | EDITOR, AD_EDITOR (PROOF_PRINT)                    |
 | `WeekPlan`          | WeekPlan          | PLANNER                                            |
 | `PageHeader`        | PageHeader        | PLANNER                                            |
 | `PageTemplate`      | PageTemplate      | PLANNER                                            |
@@ -390,6 +392,7 @@ if (releasedLocks.length > 0) {
 | `FontInfo`          | FontInfo          | ADMIN                                              |
 | `ColorInfo`         | ColorInfo         | ADMIN                                              |
 | `OutputInfo`        | OutputInfo        | ADMIN                                              |
+| `PrinterInfo`       | PrinterInfo       | ADMIN (교정프린터)                                 |
 | `CompanyInfo`       | CompanyInfo       | SYSTEM                                             |
 
 ---
@@ -428,8 +431,9 @@ if (releasedLocks.length > 0) {
 | `CONTENT_SAVE`    | `PageLayout`  | uid       | `{ version: N-1 }`                               | `{ version: N, status }`                         | `{ version: N }`                      |
 | `CONTENT_PRESS`   | `PageLayout`  | uid       | `{ status: "EDIT", version: N-1 }`               | `{ status, version, pressedCount }`              | `{ version, pressedCount }`           |
 | `CONTENT_UNPRESS` | `PageLayout`  | uid       | `{ status: "PRESS" }`                            | `{ status, version }`                            | `{ version }`                         |
-| `UNLOCK`          | `PageLayout`  | uid       | `{ isLock: true, lockUserUid: userUid }`         | `{ isLock: false, lockUserUid: null }`           |                                       |
+| `UNLOCK`          | `PageLayout`  | uid       | `{ isLock: true, lockUserUid: userUid }`         | `{ isLock: false, lockUserUid: null }`         |                                       |
 | `CONTENT_COPY`    | `PageLayout`  | 생성 uid  | (없음)                                           | `{ sourceUid, targetEditionUid, version }`      |                                       |
+| `PROOF_PRINT`     | `ProofPrintControl` | 생성 controlUid | (없음)                              | `{ printerUid, targetUid, snapshotPath }`      |                                       |
 
 #### PagePattern
 
@@ -442,8 +446,14 @@ if (releasedLocks.length > 0) {
 #### AI
 
 | 액션          | entityType  | entityUid | after                          | metadata                |
-| ------------- | ----------- | --------- | ------------------------------ | ----------------------- |
+| ------------- | ----------- | --------- | ------------------------------- | ----------------------- |
 | `AI_FIT_TEXT` | `AIRequest` | (없음)    | `{ model, usage }`             | `{ mediaUid }`          |
+
+#### ProofPrintControl
+
+| 액션           | entityType           | entityUid     | before   | after                                            |
+| -------------- | -------------------- | ------------- | -------- | ------------------------------------------------ |
+| `PROOF_PRINT`  | `ProofPrintControl`  | 생성 controlUid | (없음)  | `{ printerUid, targetUid, snapshotPath }`        |
 
 ### AD_EDITOR (`/ad-editor`)
 
@@ -459,6 +469,7 @@ if (releasedLocks.length > 0) {
 | `CONTENT_UNPRESS` | `PageLayoutAd`  | uid       | `{ status: "PRESS" }`         | `{ status }`                                   |                                       |
 | `UNLOCK`          | `PageLayoutAd`  | uid       | `{ isLock: true, lockUserUid }` | `{ isLock: false, lockUserUid: null }`       |                                       |
 | `CONTENT_COPY`    | `PageLayoutAd`  | 생성 uid  | (없음)                        | `{ sourceUid, targetEditionUid }`              |                                       |
+| `PROOF_PRINT`     | `ProofPrintControl` | 생성 controlUid | (없음)              | `{ printerUid, targetUid, snapshotPath }`      |                                       |
 
 ### PLANNER (`/planner`)
 
@@ -491,11 +502,11 @@ if (releasedLocks.length > 0) {
 
 ### ADMIN (`/admin`)
 
-모든 14개 엔티티에 동일 패턴 적용:
+모든 15개 엔티티에 동일 패턴 적용:
 
 | 액션             | entityType                                              | entityUid |
 | ---------------- | ------------------------------------------------------- | --------- |
-| `CREATE`         | `DeptInfo`/`UserInfo`/`MediaInfo`/`AdInfo`/`AdRegionInfo`/`RegionInfo`/`PageInfo`/`EditionInfo`/`SectionInfo`/`PageStructInfo`/`Holiday`/`FontInfo`/`ColorInfo`/`OutputInfo` | 생성 uid |
+| `CREATE`         | `DeptInfo`/`UserInfo`/`MediaInfo`/`AdInfo`/`AdRegionInfo`/`RegionInfo`/`PageInfo`/`EditionInfo`/`SectionInfo`/`PageStructInfo`/`Holiday`/`FontInfo`/`ColorInfo`/`OutputInfo`/`PrinterInfo` | 생성 uid |
 | `UPDATE`         | (동일)                                                  | uid       |
 | `DELETE`         | (동일)                                                  | uid       |
 | `UPSERT`         | `MediaAIInfo`                                           | uid       |
