@@ -25,6 +25,8 @@ type EditorSidebarProps = {
   pageInfo?: PageInfo;
   /** Whether the sidebar is currently open. Controlled by the parent. */
   open: boolean;
+  /** Called when the user requests to toggle the sidebar open/close state. */
+  onToggle: () => void;
   /**
    * Ref to the layout-editor root element. Used to compute the available width
    * during a resize drag (`rootRect.right - clientX`).
@@ -91,6 +93,7 @@ function EditorSidebarImpl({
   documentData,
   pageInfo,
   open,
+  onToggle,
   rootRef,
 }: EditorSidebarProps): React.ReactElement {
   const [sidebarWidth, setSidebarWidth] =
@@ -186,10 +189,10 @@ function EditorSidebarImpl({
   return (
     <>
       <SidebarResizer
-        visible={open}
-        animating={sidebarAnimating}
+        open={open}
         onResizeStart={handleResizeStart}
         onResize={handleResize}
+        onToggle={onToggle}
       />
       <div
         style={{

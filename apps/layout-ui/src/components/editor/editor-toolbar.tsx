@@ -2,7 +2,6 @@ import * as React from 'react';
 import { Button } from '@/components/ui/button';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { Separator } from '@/components/ui/separator';
-import { PanelRightIcon, PanelRightCloseIcon } from 'lucide-react';
 import { BoxToolbarGroup } from '@/components/editor/toolbar/box-toolbar-group';
 import { TableToolbarGroup } from '@/components/editor/toolbar/table-toolbar-group';
 import { EditToolbarGroup } from '@/components/editor/toolbar/edit-toolbar-group';
@@ -91,9 +90,6 @@ type EditorToolbarProps = {
   activePopover: ActivePopover;
   /** 팝오버 활성 상태 변경 콜백. */
   onActivePopoverChange: (popover: ActivePopover) => void;
-  sidebarOpen: boolean;
-  /** 사이드바 토글 콜백. */
-  onSidebarToggle: () => void;
   /** 셀 블록(F5) 활성 여부. false면 표 편집 버튼 그룹 비활성화. */
   cellBlockActive: boolean;
   /**
@@ -209,8 +205,6 @@ const EditorToolbarImpl = React.forwardRef<HTMLDivElement, EditorToolbarProps>(
       selectionKey,
       activePopover,
       onActivePopoverChange,
-      sidebarOpen,
-      onSidebarToggle,
       cellBlockActive,
       tableContextActive,
       onInsertRowAbove,
@@ -416,27 +410,6 @@ const EditorToolbarImpl = React.forwardRef<HTMLDivElement, EditorToolbarProps>(
           onActivePopoverChange(nextOpen ? 'td-style' : null);
         }}
       />
-      <Separator orientation="vertical" />
-      <Tooltip>
-        <TooltipTrigger
-          render={(props) => (
-            <Button
-              {...props}
-              type="button"
-              variant="ghost"
-              size="icon"
-              onClick={onSidebarToggle}
-              className="size-7"
-              aria-label={sidebarOpen ? '사이드바 접기' : '사이드바 펼치기'}
-            >
-              {sidebarOpen
-                ? <PanelRightCloseIcon className="size-3.5" />
-                : <PanelRightIcon className="size-3.5" />}
-            </Button>
-          )}
-        />
-        <TooltipContent>{sidebarOpen ? '사이드바 접기' : '사이드바 펼치기'}</TooltipContent>
-      </Tooltip>
     </div>
   );
 });

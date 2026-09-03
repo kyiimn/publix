@@ -1103,8 +1103,6 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
             selectionKey={selectionKey}
             activePopover={activePopover}
             onActivePopoverChange={setActivePopover}
-            sidebarOpen={sidebarOpen}
-            onSidebarToggle={handleSidebarToggle}
             cellBlockActive={cellBlockActive}
             tableContextActive={tableContextActive}
             onInsertRowAbove={insertRowAbove}
@@ -1184,7 +1182,7 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
           </div>
 
           {!isViewer && (
-            <EditorSidebar open={sidebarOpen} rootRef={rootRef} role={role} documentData={documentData} pageInfo={pageInfo} />
+            <EditorSidebar open={sidebarOpen} onToggle={handleSidebarToggle} rootRef={rootRef} role={role} documentData={documentData} pageInfo={pageInfo} />
           )}
         </div>
 
