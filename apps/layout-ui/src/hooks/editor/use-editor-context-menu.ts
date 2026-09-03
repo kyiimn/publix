@@ -75,6 +75,26 @@ export type UseEditorContextMenuResult = {
   tableDeleteConfirm: { type: 'row' | 'col'; td: HTMLElement } | null;
   onTableDeleteConfirm: () => void;
   onTableDeleteCancel: () => void;
+  /** 글자 스타일 다이얼로그 열림 상태. */
+  textStyleDialogOpen: boolean;
+  /** 글자 스타일 다이얼로그 열림 상태 변경. */
+  onTextStyleDialogOpenChange: (open: boolean) => void;
+  /** 단 설정 다이얼로그 열림 상태. */
+  columnSettingDialogOpen: boolean;
+  /** 단 설정 다이얼로그 열림 상태 변경. */
+  onColumnSettingDialogOpenChange: (open: boolean) => void;
+  /** 박스 스타일 다이얼로그 열림 상태. */
+  boxStyleDialogOpen: boolean;
+  /** 박스 스타일 다이얼로그 열림 상태 변경. */
+  onBoxStyleDialogOpenChange: (open: boolean) => void;
+  /** 이미지 스타일 다이얼로그 열림 상태. */
+  imageStyleDialogOpen: boolean;
+  /** 이미지 스타일 다이얼로그 열림 상태 변경. */
+  onImageStyleDialogOpenChange: (open: boolean) => void;
+  /** 셀 스타일 다이얼로그 열림 상태. */
+  tdStyleDialogOpen: boolean;
+  /** 셀 스타일 다이얼로그 열림 상태 변경. */
+  onTdStyleDialogOpenChange: (open: boolean) => void;
 };
 
 /**
@@ -365,6 +385,37 @@ export const useEditorContextMenu = ({
   });
   const patternTargetRef = React.useRef<EditorContextMenuTarget>(null);
 
+  const [textStyleDialogOpen, setTextStyleDialogOpen] = React.useState(false);
+  const [columnSettingDialogOpen, setColumnSettingDialogOpen] = React.useState(false);
+  const [boxStyleDialogOpen, setBoxStyleDialogOpen] = React.useState(false);
+  const [imageStyleDialogOpen, setImageStyleDialogOpen] = React.useState(false);
+  const [tdStyleDialogOpen, setTdStyleDialogOpen] = React.useState(false);
+
+  const handleOpenTextStyleDialog = React.useCallback((): void => {
+    close();
+    setTextStyleDialogOpen(true);
+  }, [close]);
+
+  const handleOpenColumnSettingDialog = React.useCallback((): void => {
+    close();
+    setColumnSettingDialogOpen(true);
+  }, [close]);
+
+  const handleOpenBoxStyleDialog = React.useCallback((): void => {
+    close();
+    setBoxStyleDialogOpen(true);
+  }, [close]);
+
+  const handleOpenImageStyleDialog = React.useCallback((): void => {
+    close();
+    setImageStyleDialogOpen(true);
+  }, [close]);
+
+  const handleOpenTdStyleDialog = React.useCallback((): void => {
+    close();
+    setTdStyleDialogOpen(true);
+  }, [close]);
+
   const closePatternDialog = React.useCallback((): void => {
     setPatternDialog((prev) => ({ ...prev, open: false }));
     patternTargetRef.current = null;
@@ -561,6 +612,13 @@ export const useEditorContextMenu = ({
         );
       }
 
+      if (td) {
+        menuItems.push(
+          { type: 'separator' },
+          { type: 'item', label: '셀 속성', onSelect: handleOpenTdStyleDialog },
+        );
+      }
+
       menuItems.push(
         { type: 'separator' },
         { type: 'item', label: '요소 → 패턴 저장', onSelect: handleSaveElementPattern },
@@ -570,6 +628,19 @@ export const useEditorContextMenu = ({
           { type: 'item', label: '스타일 → 패턴 저장', onSelect: handleSaveStylePattern },
         );
       }
+      menuItems.push({ type: 'separator' });
+      if (contentType === 'paragraph') {
+        if (singleSelection) {
+          menuItems.push({ type: 'item', label: '단 설정', onSelect: handleOpenColumnSettingDialog });
+        }
+        menuItems.push({ type: 'item', label: '텍스트 속성', onSelect: handleOpenTextStyleDialog });
+        menuItems.push({ type: 'separator' });
+      }
+      if (contentType === 'image') {
+        menuItems.push({ type: 'item', label: '이미지 속성', onSelect: handleOpenImageStyleDialog });
+        menuItems.push({ type: 'separator' });
+      }
+      menuItems.push({ type: 'item', label: '박스 속성', onSelect: handleOpenBoxStyleDialog });
       menuItems.push({ type: 'separator' });
       menuItems.push({ type: 'item', label: '삭제', destructive: true, shortcut: ['Del'], onSelect: handleDelete });
 
@@ -583,7 +654,7 @@ export const useEditorContextMenu = ({
     }
 
     return menuItems;
-  }, [applyRole, applyPosition, applyExpandPush, handleDelete, handleZIndexOrder, handleMerge, handleUnmerge, handleEqualizeColWidth, handleEqualizeRowHeight, handleTableInsert, handleTableDeleteRequest, handleSaveElementPattern, handleSaveStylePattern, canMerge, canUnmerge, canEqualize, contentType, singleSelection, open, selectedLayoutsRef]);
+  }, [applyRole, applyPosition, applyExpandPush, handleDelete, handleZIndexOrder, handleMerge, handleUnmerge, handleEqualizeColWidth, handleEqualizeRowHeight, handleTableInsert, handleTableDeleteRequest, handleSaveElementPattern, handleSaveStylePattern, handleOpenTextStyleDialog, handleOpenColumnSettingDialog, handleOpenBoxStyleDialog, handleOpenImageStyleDialog, handleOpenTdStyleDialog, canMerge, canUnmerge, canEqualize, contentType, singleSelection, open, selectedLayoutsRef]);
 
   return {
     open,
@@ -597,5 +668,15 @@ export const useEditorContextMenu = ({
     tableDeleteConfirm,
     onTableDeleteConfirm: handleTableDeleteConfirm,
     onTableDeleteCancel: () => setTableDeleteConfirm(null),
+    textStyleDialogOpen,
+    onTextStyleDialogOpenChange: setTextStyleDialogOpen,
+    columnSettingDialogOpen,
+    onColumnSettingDialogOpenChange: setColumnSettingDialogOpen,
+    boxStyleDialogOpen,
+    onBoxStyleDialogOpenChange: setBoxStyleDialogOpen,
+    imageStyleDialogOpen,
+    onImageStyleDialogOpenChange: setImageStyleDialogOpen,
+    tdStyleDialogOpen,
+    onTdStyleDialogOpenChange: setTdStyleDialogOpen,
   };
 };

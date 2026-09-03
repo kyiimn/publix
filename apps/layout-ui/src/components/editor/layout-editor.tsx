@@ -25,7 +25,7 @@ import type { TextStyleSetting, ParagraphStyleSetting } from '@/components/edito
 import { EditorSidebar } from '@/components/editor/pane/editor-sidebar';
 import { ZoomBar, type ZoomMode } from '@/components/editor/zoom-bar';
 import { PlaceGunPanel } from '@/components/editor/pane/place-gun-panel';
-import { EditorToolbar, type ActivePopover } from '@/components/editor/editor-toolbar';
+import { EditorToolbar } from '@/components/editor/editor-toolbar';
 import { EditorBottomBar } from '@/components/editor/editor-bottom-bar';
 import type { BoxDimensions } from '@/components/editor/layout-editor-utils';
 import { EditManagerProvider } from '@/contexts/edit-manager-context';
@@ -55,6 +55,11 @@ import { type LayoutEditorRole } from '@/components/editor/box-role';
 import { EditorContextMenu } from '@/components/editor/editor-context-menu';
 import { ElementPatternDialog } from '@/components/editor/element-pattern-dialog';
 import { StylePatternDialog } from '@/components/editor/style-pattern-dialog';
+import { TextStyleDialog } from '@/components/editor/popover/text-style-dialog';
+import { ColumnSettingDialog } from '@/components/editor/popover/column-setting-dialog';
+import { BoxStyleDialog } from '@/components/editor/popover/box-style-dialog';
+import { ImageStyleDialog } from '@/components/editor/popover/image-style-dialog';
+import { TdStyleDialog } from '@/components/editor/popover/td-style-dialog';
 import { TableInsertDialog } from '@/components/editor/table-insert-dialog';
 import type { TableBorderSide, TableBorderFaceValue, TableDiagonalSide } from '@/components/editor/table-border-utils';
 import { Loader2 } from 'lucide-react';
@@ -235,8 +240,6 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
 
   const [flipLayoutConfirmOpen, setFlipLayoutConfirmOpen] = React.useState(false);
   const flipTargetIdRef = React.useRef<string | undefined>(undefined);
-
-  const [activePopover, setActivePopover] = React.useState<ActivePopover>(null);
 
   const [aiEnabled, setAiEnabled] = React.useState(false);
   const [aiFitMode, setAiFitMode] = React.useState<'auto' | 'manual' | undefined>(undefined);
@@ -1101,8 +1104,6 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
             onTdStyleChange={handlePopoverTdStyleChange}
             tdCount={selectedTds.length}
             selectionKey={selectionKey}
-            activePopover={activePopover}
-            onActivePopoverChange={setActivePopover}
             cellBlockActive={cellBlockActive}
             tableContextActive={tableContextActive}
             onInsertRowAbove={insertRowAbove}
@@ -1315,6 +1316,65 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
             paragraphStyle={editorContextMenu.patternDialog.paragraphStyle}
             onSubmit={editorContextMenu.submitStylePattern}
             onCancel={editorContextMenu.closePatternDialog}
+          />
+        )}
+
+        {!isViewer && (
+          <TextStyleDialog
+            textStyle={selectionTextStyle}
+            onTextStyleChange={handlePopoverTextStyleChange}
+            paragraphStyle={selectionParagraphStyle}
+            onParagraphStyleChange={handlePopoverParagraphStyleChange}
+            paragraphBoxCount={paragraphBoxCount}
+            open={editorContextMenu.textStyleDialogOpen}
+            onOpenChange={editorContextMenu.onTextStyleDialogOpenChange}
+            selectionKey={selectionKey}
+          />
+        )}
+
+        {!isViewer && (
+          <ColumnSettingDialog
+            columnSetting={selectionColumnSetting}
+            onColumnSettingChange={handlePopoverColumnSettingChange}
+            editableWidth={selectionEditableWidth}
+            open={editorContextMenu.columnSettingDialogOpen}
+            onOpenChange={editorContextMenu.onColumnSettingDialogOpenChange}
+            selectionKey={selectionKey}
+          />
+        )}
+
+        {!isViewer && (
+          <BoxStyleDialog
+            boxStyle={selectionBoxStyle}
+            onBoxStyleChange={handlePopoverBoxStyleChange}
+            contentType={boxContentType}
+            editorRole={role}
+            boxCount={selectedLayouts.length}
+            open={editorContextMenu.boxStyleDialogOpen}
+            onOpenChange={editorContextMenu.onBoxStyleDialogOpenChange}
+            selectionKey={selectionKey}
+          />
+        )}
+
+        {!isViewer && (
+          <ImageStyleDialog
+            imageStyle={selectionImageStyle}
+            onImageStyleChange={handlePopoverImageStyleChange}
+            imageBoxCount={imageBoxCount}
+            open={editorContextMenu.imageStyleDialogOpen}
+            onOpenChange={editorContextMenu.onImageStyleDialogOpenChange}
+            selectionKey={selectionKey}
+          />
+        )}
+
+        {!isViewer && (
+          <TdStyleDialog
+            tdStyle={selectionTdStyle}
+            onTdStyleChange={handlePopoverTdStyleChange}
+            tdCount={selectedTds.length}
+            open={editorContextMenu.tdStyleDialogOpen}
+            onOpenChange={editorContextMenu.onTdStyleDialogOpenChange}
+            selectionKey={selectionKey}
           />
         )}
       </div>
