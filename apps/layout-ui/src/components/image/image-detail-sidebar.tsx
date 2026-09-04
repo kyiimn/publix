@@ -31,7 +31,7 @@ export const ImageDetailSidebar = ({ image }: ImageDetailSidebarProps): React.Re
       }
     })();
     return () => { cancelled = true; };
-  }, [image.uid, image.extension]);
+  }, [image.uid, image.extension, image.updatedAt]);
 
   return (
     <div className="flex w-72 shrink-0 flex-col gap-2 overflow-auto border-l pl-4">
@@ -47,7 +47,7 @@ export const ImageDetailSidebar = ({ image }: ImageDetailSidebarProps): React.Re
           </div>
         )}
       </div>
-      <div className="text-xl font-medium">{image.title}</div>
+      <div className="text-xl font-medium truncate">{image.title}</div>
       {image.description && (
         <div className="text-base text-muted-foreground">{image.description}</div>
       )}

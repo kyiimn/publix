@@ -632,7 +632,7 @@ function AdPreview({ ad }: AdPreviewProps): React.ReactElement {
       }
     })();
     return () => { cancelled = true; };
-  }, [ad.uid, ad.extension]);
+  }, [ad.uid, ad.extension, ad.updatedAt]);
 
   if (loading) {
     return (

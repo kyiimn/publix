@@ -31,7 +31,7 @@ export const AdDetailSidebar = ({ ad }: AdDetailSidebarProps): React.ReactElemen
       }
     })();
     return () => { cancelled = true; };
-  }, [ad.uid, ad.extension]);
+  }, [ad.uid, ad.extension, ad.updatedAt]);
 
   return (
     <div className="flex w-72 shrink-0 flex-col gap-2 overflow-auto border-l pl-4">
@@ -47,7 +47,7 @@ export const AdDetailSidebar = ({ ad }: AdDetailSidebarProps): React.ReactElemen
           </div>
         )}
       </div>
-      <div className="text-xl font-medium">{ad.title}</div>
+      <div className="text-xl font-medium truncate">{ad.title}</div>
       {ad.description && (
         <div className="text-base text-muted-foreground">{ad.description}</div>
       )}
