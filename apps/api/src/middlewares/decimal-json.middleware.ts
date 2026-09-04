@@ -33,12 +33,20 @@ const isPrismaDecimal = (value: unknown): value is Prisma.Decimal =>
 /**
  * 값에서 Prisma.Decimal을 number로 재귀 변환한다.
  *
+ * `Date`와 다른 내장 전역 객체는 원본 그대로 유지한다 — 일반 객체로 재구성하면
+ * `Object.entries(Date)`가 빈 배열을 반환해 `{}`로 붕괴되고, 이후 JSON 직렬화 시
+ * 날짜 정보가 모두 소실된다.
+ *
  * @param value - 변환할 값
  * @returns Decimal이 number로 변환된 값
  *
  * @example
  * convertDecimal({ width: new Prisma.Decimal("123.5") })
  * // → { width: 123.5 }
+ *
+ * @example
+ * convertDecimal({ createdAt: new Date("2026-09-04T00:00:00Z") })
+ * // → { createdAt: Date (원본 유지) }
  */
 function convertDecimal(value: unknown): unknown {
   if (isPrismaDecimal(value)) {
@@ -46,6 +54,9 @@ function convertDecimal(value: unknown): unknown {
   }
   if (Array.isArray(value)) {
     return value.map(convertDecimal);
+  }
+  if (value instanceof Date) {
+    return value;
   }
   if (value !== null && typeof value === "object") {
     const result: Record<string, unknown> = {};
