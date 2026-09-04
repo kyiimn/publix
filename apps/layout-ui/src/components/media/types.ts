@@ -9,6 +9,7 @@ export type MediaItem = {
   editionName: string;
   typeLabel: string;
   extension: string;
+  updatedAt: string;
 };
 
 export type MediaFormData = {
@@ -37,6 +38,7 @@ export const imageToMediaItem = (image: ImageResponse): MediaItem => ({
   editionName: image.editionName,
   typeLabel: image.imageType,
   extension: image.extension,
+  updatedAt: image.updatedAt,
 });
 
 export const adToMediaItem = (ad: AdResponse): MediaItem => ({
@@ -46,4 +48,5 @@ export const adToMediaItem = (ad: AdResponse): MediaItem => ({
   editionName: ad.editionName,
   typeLabel: ad.adRegionName,
   extension: ad.extension,
+  updatedAt: ad.updatedAt,
 });

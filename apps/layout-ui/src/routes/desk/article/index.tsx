@@ -42,6 +42,7 @@ import {
 import { useWorkspace } from '@/contexts/workspace-context';
 import { fetchApi, ApiError, buildQueryString, getErrorMessage } from '@/lib/api';
 import { useDebouncedSearch } from '@/hooks/use-debounced-search';
+import { useCrudRowMenu } from '@/hooks/use-crud-row-menu';
 import { cn } from '@/lib/utils';
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { useSaveRouteSearch } from '@/contexts/route-search-memory-context';
@@ -439,6 +440,15 @@ function ArticlePage(): React.ReactElement {
     }
   }, [form.uid, refreshData, closeEditor]);
 
+  const { contextMenuWrapper, deleteConfirmDialog } = useCrudRowMenu<ArticleResponse>({
+    subject: '기사',
+    onEdit: (article) => { void startEdit(article); },
+    onDelete: async (article) => {
+      await fetchApi(`/desk/article/${article.uid}`, { method: 'DELETE' });
+      await refreshData();
+    },
+  });
+
   return (
     <div className="flex h-full min-h-0 flex-col gap-4 p-4">
       <div className="flex flex-1 flex-col overflow-hidden">
@@ -454,6 +464,7 @@ function ArticlePage(): React.ReactElement {
             {listError}
           </div>
         )}
+        {contextMenuWrapper((onRowContextMenu) => (
         <DataTable
           columns={articleColumns}
           data={data.items}
@@ -467,6 +478,7 @@ function ArticlePage(): React.ReactElement {
           pageSize={limit}
           onPageSizeChange={handlePageSizeChange}
           onRowDoubleClick={(article) => { void startEdit(article); }}
+          onRowContextMenu={onRowContextMenu}
           toolbar={() => (
             <div className="flex flex-wrap items-center gap-2">
               <div className={cn('w-40', isFixedMode && 'pointer-events-none opacity-50')}>
@@ -613,6 +625,7 @@ function ArticlePage(): React.ReactElement {
             </div>
           )}
         />
+        ))}
       </div>
 
       <ArticleEditor
@@ -651,6 +664,8 @@ function ArticlePage(): React.ReactElement {
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
+
+      {deleteConfirmDialog}
     </div>
   );
 }

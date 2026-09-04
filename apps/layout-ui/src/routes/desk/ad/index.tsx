@@ -371,6 +371,8 @@ function AdPage(): React.ReactElement {
                 selected={ad.uid === selectedAdUid}
                 onClick={() => setSelectedAdUid(ad.uid)}
                 onDoubleClick={() => { void startEdit(ad); }}
+                onEdit={() => { void startEdit(ad); }}
+                onDelete={() => { setSelectedAd(ad); setDeleteAlertOpen(true); }}
               />
             ))
           )}
