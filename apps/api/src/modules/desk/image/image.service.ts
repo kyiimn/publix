@@ -39,6 +39,49 @@ const extractImageMetadata = async (
   };
 };
 
+/**
+ * Renders work PNG and thumbnail from an original image buffer and writes them to storage.
+ *
+ * @param companyUid  - Company scope for the storage path.
+ * @param image       - DB row carrying uid, version, extension, createdAt.
+ * @param buffer      - Original image file bytes.
+ * @param skipPathExtraction - When true, renderMaskedPng skips clip-path extraction.
+ * @throws {Error} If rendering or storage write fails.
+ */
+const writeWorkAndThumb = async (
+  companyUid: string,
+  image: { uid: string; version: number; extension: string; createdAt: Date },
+  buffer: Buffer,
+  skipPathExtraction: boolean,
+): Promise<void> => {
+  const baseDir = buildStorageDir("image", companyUid, { createdAt: image.createdAt });
+  const ver = image.version;
+  const workPath = `${baseDir}/${image.uid}.work.${ver}.png`;
+  const thumbPath = `${baseDir}/${image.uid}.thumb.${ver}.png`;
+
+  const tmpOriginal = join(tmpdir(), `${image.uid}.${image.extension}`);
+  const tmpWork = join(tmpdir(), `${image.uid}.work.png`);
+  const tmpThumb = join(tmpdir(), `${image.uid}.thumb.png`);
+
+  try {
+    await writeFile(tmpOriginal, buffer);
+    await renderMaskedPng(tmpOriginal, tmpWork, { skipPathExtraction });
+
+    const workBuffer = await readFile(tmpWork);
+    await storage.writeRaw(workPath, workBuffer);
+
+    await generateThumbnail(tmpWork, tmpThumb);
+    const thumbBuffer = await readFile(tmpThumb);
+    await storage.writeRaw(thumbPath, thumbBuffer);
+  } finally {
+    await Promise.allSettled([
+      unlink(tmpOriginal),
+      unlink(tmpWork),
+      unlink(tmpThumb),
+    ]);
+  }
+};
+
 const IMAGE_INCLUDE = {
   media: { select: { companyUid: true, name: true, company: { select: { name: true } } } },
   edition: { select: { name: true } },
@@ -177,6 +220,7 @@ export class ImageService {
           ...(dto.description !== undefined && { description: dto.description }),
           ...(dto.regionUid !== undefined && { regionUid: dto.regionUid }),
           isFixed: dto.isFixed,
+          skipPathExtraction: dto.skipPathExtraction,
           isLock: dto.isLock,
           ...(dto.orgId !== undefined && { orgId: dto.orgId }),
           version: 1,
@@ -193,27 +237,13 @@ export class ImageService {
         await storage.writeRaw(originalPath, file.buffer);
         logger.log("Image original saved", { uid: image.uid, path: originalPath });
 
-        const tmpOriginal = join(tmpdir(), `${image.uid}.${extension}`);
-        const tmpWork = join(tmpdir(), `${image.uid}.work.png`);
-        await writeFile(tmpOriginal, file.buffer);
-        await renderMaskedPng(tmpOriginal, tmpWork);
-        const workBuffer = await readFile(tmpWork);
-        const workPath = `${baseDir}/${image.uid}.work.${ver}.png`;
-        await storage.writeRaw(workPath, workBuffer);
-        logger.log("Image work PNG saved", { uid: image.uid, path: workPath });
-
-        const tmpThumb = join(tmpdir(), `${image.uid}.thumb.png`);
-        await generateThumbnail(tmpWork, tmpThumb);
-        const thumbBuffer = await readFile(tmpThumb);
-        const thumbPath = `${baseDir}/${image.uid}.thumb.${ver}.png`;
-        await storage.writeRaw(thumbPath, thumbBuffer);
-        logger.log("Image thumb PNG saved", { uid: image.uid, path: thumbPath });
-
-        await Promise.allSettled([
-          unlink(tmpOriginal),
-          unlink(tmpWork),
-          unlink(tmpThumb),
-        ]);
+        await writeWorkAndThumb(
+          companyUid,
+          { uid: image.uid, version: ver, extension, createdAt: image.createdAt },
+          file.buffer,
+          dto.skipPathExtraction,
+        );
+        logger.log("Image work/thumb PNG saved", { uid: image.uid });
       }
 
       logger.log("Image created", { uid: image.uid });
@@ -269,11 +299,12 @@ export class ImageService {
     await this.getByUid(companyUid, uid);
     const lockState = await prisma.image.findUnique({
       where: { uid },
-      select: { isLock: true, lockUserUid: true },
+      select: { isLock: true, lockUserUid: true, skipPathExtraction: true },
     });
     if (lockState?.isLock === true && lockState.lockUserUid !== userUid) {
       throw new HttpError(409, "Image is locked by another user", "IMAGE_LOCKED");
     }
+    const previousSkipPathExtraction = lockState?.skipPathExtraction ?? false;
     const data: Record<string, unknown> = {
       ...(dto.mediaUid !== undefined && { mediaUid: dto.mediaUid }),
       ...(dto.pubDate !== undefined && { pubDate: dto.pubDate }),
@@ -292,6 +323,7 @@ export class ImageService {
       ...(dto.title !== undefined && { title: dto.title }),
       ...(dto.description !== undefined && { description: dto.description }),
       ...(dto.isFixed !== undefined && { isFixed: dto.isFixed }),
+      ...(dto.skipPathExtraction !== undefined && { skipPathExtraction: dto.skipPathExtraction }),
       ...(dto.orgId !== undefined && { orgId: dto.orgId }),
       ...(userUid && { updatedUserUid: userUid }),
     };
@@ -303,11 +335,43 @@ export class ImageService {
         data,
         include: IMAGE_INCLUDE,
       });
+
+      if (dto.skipPathExtraction !== undefined && dto.skipPathExtraction !== previousSkipPathExtraction) {
+        await this.regenerateWorkAndThumb(companyUid, uid, dto.skipPathExtraction);
+      }
+
       logger.log("Image updated", { uid });
       return formatImage(image as unknown as ImageWithRelations);
     } catch (error) {
       throwPrismaAsHttpError(error);
     }
+  };
+
+  /**
+   * Regenerates work PNG and thumbnail from the stored original image
+   * with the new skipPathExtraction flag value.
+   *
+   * @param companyUid - Company scope for the storage path.
+   * @param uid - Image UID.
+   * @param skipPathExtraction - New flag value to apply when re-rendering.
+   * @throws {HttpError} 404 if the image record is not found or out of scope.
+   * @throws {HttpError} 500 if the original file is missing from storage.
+   */
+  regenerateWorkAndThumb = async (companyUid: string, uid: string, skipPathExtraction: boolean): Promise<void> => {
+    const image = await prisma.image.findUnique({
+      where: { uid },
+      select: { version: true, extension: true, createdAt: true, media: { select: { companyUid: true } } },
+    });
+    if (!image || image.media.companyUid !== companyUid) {
+      throw new HttpError(404, "Image not found", "NOT_FOUND");
+    }
+
+    const baseDir = buildStorageDir("image", companyUid, { createdAt: image.createdAt });
+    const originalPath = `${baseDir}/${uid}.${image.version}.${image.extension}`;
+    const buffer = await storage.read(originalPath);
+
+    await writeWorkAndThumb(companyUid, { uid, ...image }, buffer, skipPathExtraction);
+    logger.log("Image work/thumb regenerated", { uid, skipPathExtraction });
   };
 
   delete = async (companyUid: string, uid: string): Promise<void> => {

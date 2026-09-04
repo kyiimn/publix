@@ -194,7 +194,7 @@ export class AdService {
         const tmpOriginal = join(tmpdir(), `${ad.uid}.${extension}`);
         const tmpWork = join(tmpdir(), `${ad.uid}.work.png`);
         await writeFile(tmpOriginal, file.buffer);
-        await renderMaskedPng(tmpOriginal, tmpWork);
+        await renderMaskedPng(tmpOriginal, tmpWork, { skipPathExtraction: true });
         const workBuffer = await readFile(tmpWork);
         const workPath = `${baseDir}/${ad.uid}.work.${ver}.png`;
         await storage.writeRaw(workPath, workBuffer);

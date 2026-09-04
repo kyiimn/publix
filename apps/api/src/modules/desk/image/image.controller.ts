@@ -46,6 +46,7 @@ export class ImageController {
         fileSize: typeof raw.fileSize === "string" ? Number(raw.fileSize) : raw.fileSize,
         isFixed: typeof raw.isFixed === "string" ? raw.isFixed === "true" : raw.isFixed,
         isLock: typeof raw.isLock === "string" ? raw.isLock === "true" : raw.isLock,
+        skipPathExtraction: typeof raw.skipPathExtraction === "string" ? raw.skipPathExtraction === "true" : raw.skipPathExtraction,
         version: typeof raw.version === "string" ? Number(raw.version) : raw.version,
       };
 
