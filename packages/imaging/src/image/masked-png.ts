@@ -54,6 +54,22 @@ const readDimensions = async (filePath: string): Promise<Dimensions> => {
 };
 
 /**
+ * Options for {@link renderMaskedPng}.
+ */
+export type RenderMaskedPngOptions = {
+  /**
+   * When `true`, skip clip-path and mask-channel extraction entirely
+   * and perform a plain first-frame conversion to PNG.
+   *
+   * Use this for images that are known to have no clipping path
+   * or when path extraction should be deliberately excluded.
+   *
+   * @default false
+   */
+  skipPathExtraction?: boolean;
+};
+
+/**
  * Renders a source image file (AI, PDF, EPS, SVG, TIFF, etc.) as a masked PNG.
  *
  * Resolution order for mask extraction:
@@ -73,6 +89,7 @@ const readDimensions = async (filePath: string): Promise<Dimensions> => {
  * @param inputPath - Absolute path to the source image file.
  * @param outputPath - Absolute path for the output PNG file.
  *   Must be provided explicitly — no default path is generated.
+ * @param options - Rendering options.
  * @returns The same `outputPath` on success.
  * @throws {Error} If PNG generation fails or the output file is invalid.
  *
@@ -80,16 +97,40 @@ const readDimensions = async (filePath: string): Promise<Dimensions> => {
  * ```typescript
  * import { renderMaskedPng } from '@paper-gen/imaging';
  *
+ * // With clip-path extraction (default)
  * const result = await renderMaskedPng(
  *   '/data/product-photo.eps',
  *   '/out/product-photo.png',
+ * );
+ *
+ * // Skip clip-path extraction — plain conversion only
+ * const plain = await renderMaskedPng(
+ *   '/data/product-photo.eps',
+ *   '/out/product-photo.png',
+ *   { skipPathExtraction: true },
  * );
  * ```
  */
 export const renderMaskedPng = async (
   inputPath: string,
   outputPath: string,
+  options: RenderMaskedPngOptions = {},
 ): Promise<string> => {
+  const { skipPathExtraction = false } = options;
+
+  if (skipPathExtraction) {
+    try {
+      await execAsync(`magick "${inputPath}[0]" "${outputPath}"`);
+      if (!(await isFileValid(outputPath))) {
+        throw new Error('PNG generation failed.');
+      }
+      return outputPath;
+    } catch (error) {
+      logger.error('renderMaskedPng (skipPathExtraction) failed', { inputPath, outputPath, error });
+      throw error;
+    }
+  }
+
   let svgPathFile: string | null = null;
 
   try {

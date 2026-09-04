@@ -7,7 +7,7 @@
  * @module image
  */
 
-export { renderMaskedPng } from './masked-png.js';
+export { renderMaskedPng, type RenderMaskedPngOptions } from './masked-png.js';
 export { getImageMeta, type ImageMeta } from './image-meta.js';
 export { getImageMetaExtended, type ImageMetaExtended, type ColorType } from './image-meta-extended.js';
 export { generateThumbnail } from './thumbnail.js';
