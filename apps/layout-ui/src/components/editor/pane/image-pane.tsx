@@ -117,6 +117,7 @@ const EMPTY_IMAGE_FORM: ImageFormData = {
   description: '',
   imageType: 'IMAGE',
   isFixed: false,
+  skipPathExtraction: false,
 };
 
 type ImagePaneProps = {
@@ -274,6 +275,7 @@ export function ImagePane({
         description: image.description ?? '',
         imageType: image.imageType,
         isFixed: image.isFixed,
+        skipPathExtraction: image.skipPathExtraction,
       });
       setFieldErrors({});
       setFormError(null);
@@ -362,6 +364,7 @@ export function ImagePane({
           fd.append('title', formData.title);
           fd.append('isFixed', String(formData.isFixed));
           fd.append('isLock', 'false');
+          fd.append('skipPathExtraction', String(formData.skipPathExtraction));
           fd.append('version', '1');
           if (formData.regionUid) fd.append('regionUid', formData.regionUid);
           if (formData.description) fd.append('description', formData.description);
@@ -379,6 +382,7 @@ export function ImagePane({
           if (formData.description !== (editorImage.description ?? '')) body.description = formData.description;
           if (formData.imageType !== editorImage.imageType) body.imageType = formData.imageType;
           if (formData.isFixed !== editorImage.isFixed) body.isFixed = formData.isFixed;
+          if (formData.skipPathExtraction !== editorImage.skipPathExtraction) body.skipPathExtraction = formData.skipPathExtraction;
 
           await fetchApi<ImageResponse>(`/desk/image/${editorImage.uid}`, {
             method: 'PATCH',
@@ -655,7 +659,7 @@ function ImagePreview({ image }: ImagePreviewProps): React.ReactElement {
       }
     })();
     return () => { cancelled = true; };
-  }, [image.uid, image.extension]);
+  }, [image.uid, image.extension, image.updatedAt]);
 
   if (loading) {
     return (

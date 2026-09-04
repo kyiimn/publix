@@ -62,6 +62,7 @@ const EMPTY_IMAGE_FORM: ImageFormData = {
   description: '',
   imageType: 'IMAGE',
   isFixed: false,
+  skipPathExtraction: false,
 };
 
 export const Route = createFileRoute('/desk/image/')({
@@ -246,6 +247,7 @@ function ImagePage(): React.ReactElement {
         description: image.description ?? '',
         imageType: image.imageType,
         isFixed: image.isFixed,
+        skipPathExtraction: image.skipPathExtraction,
       });
       setFieldErrors({});
       setFormError(null);
@@ -281,6 +283,7 @@ function ImagePage(): React.ReactElement {
           fd.append('title', formData.title);
           fd.append('isFixed', String(formData.isFixed));
           fd.append('isLock', 'false');
+          fd.append('skipPathExtraction', String(formData.skipPathExtraction));
           fd.append('version', '1');
           if (formData.regionUid) fd.append('regionUid', formData.regionUid);
           if (formData.description) fd.append('description', formData.description);
@@ -298,6 +301,7 @@ function ImagePage(): React.ReactElement {
           if (formData.description !== (selectedImage.description ?? '')) body.description = formData.description;
           if (formData.imageType !== selectedImage.imageType) body.imageType = formData.imageType;
           if (formData.isFixed !== selectedImage.isFixed) body.isFixed = formData.isFixed;
+          if (formData.skipPathExtraction !== selectedImage.skipPathExtraction) body.skipPathExtraction = formData.skipPathExtraction;
 
           await fetchApi<ImageResponse>(`/desk/image/${selectedImage.uid}`, {
             method: 'PATCH',
@@ -374,6 +378,8 @@ function ImagePage(): React.ReactElement {
                 selected={image.uid === selectedImageUid}
                 onClick={() => setSelectedImageUid(image.uid)}
                 onDoubleClick={() => { void startEdit(image); }}
+                onEdit={() => { void startEdit(image); }}
+                onDelete={() => { setSelectedImage(image); setDeleteAlertOpen(true); }}
               />
             ))
           )}

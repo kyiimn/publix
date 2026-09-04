@@ -418,12 +418,10 @@ export const ImageUploadDialog = ({
               {renderFieldError('imageType')}
             </div>
 
-            <div className="grid gap-1">
-              <div className="flex items-center gap-2">
-                <Label htmlFor="isFixed" className="w-20 shrink-0 justify-end">
-                  고정
-                </Label>
-                <div className="flex flex-1 items-center gap-2">
+            <div className="grid gap-1 pl-14">
+              <div className="flex flex-1 flex-wrap items-center gap-4">
+                <div className="flex items-center gap-2">
+                  <Label htmlFor="isFixed" className="shrink-0">고정</Label>
                   <Switch
                     id="isFixed"
                     checked={initialForm.isFixed}
@@ -432,8 +430,19 @@ export const ImageUploadDialog = ({
                     }
                   />
                 </div>
+                <div className="flex items-center gap-2">
+                  <Label htmlFor="skipPathExtraction" className="shrink-0">Path 제외</Label>
+                  <Switch
+                    id="skipPathExtraction"
+                    checked={initialForm.skipPathExtraction}
+                    onCheckedChange={(checked) =>
+                      setForm((prev) => ({ ...prev, skipPathExtraction: checked === true }))
+                    }
+                  />
+                </div>
               </div>
               {renderFieldError('isFixed')}
+              {renderFieldError('skipPathExtraction')}
             </div>
           </div>
 

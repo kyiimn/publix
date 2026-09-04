@@ -9,4 +9,5 @@ export type ImageFormData = {
   description: string;
   imageType: 'CUT' | 'IMAGE' | 'GRAPHIC';
   isFixed: boolean;
+  skipPathExtraction: boolean;
 };
