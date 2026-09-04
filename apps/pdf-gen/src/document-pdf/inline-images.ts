@@ -34,6 +34,7 @@ export type RealImageInfo = {
   uid: string;
   type: 'image' | 'ad';
   storagePath: string;
+  skipPathExtraction: boolean;
 };
 
 /**
@@ -131,15 +132,37 @@ const resolveRealImagePath = async (
   parsed: ParsedImageUrl,
   companyUid: string,
 ): Promise<RealImageInfo | null> => {
-  const entity = parsed.type === 'image'
-    ? await prisma.image.findUnique({
-      where: { uid: parsed.uid },
-      select: { extension: true, createdAt: true, version: true, media: { select: { companyUid: true } } },
-    })
-    : await prisma.ad.findUnique({
+  // Ads never require path extraction — always skip. Images follow the DB flag.
+  if (parsed.type === 'ad') {
+    const ad = await prisma.ad.findUnique({
       where: { uid: parsed.uid },
       select: { extension: true, createdAt: true, version: true, media: { select: { companyUid: true } } },
     });
+
+    if (ad === null) {
+      logger.warn('Ad record not found in DB', { uid: parsed.uid, type: parsed.type });
+      return null;
+    }
+    if (ad.media.companyUid !== companyUid) {
+      logger.warn('Ad does not belong to company', { uid: parsed.uid, type: parsed.type });
+      return null;
+    }
+
+    const dir = buildStorageDir(parsed.type, companyUid, { createdAt: ad.createdAt });
+    const relativePath = join(dir, `${parsed.uid}.${ad.version}.${ad.extension}`);
+
+    return {
+      uid: parsed.uid,
+      type: parsed.type,
+      storagePath: relativePath,
+      skipPathExtraction: true,
+    };
+  }
+
+  const entity = await prisma.image.findUnique({
+    where: { uid: parsed.uid },
+    select: { extension: true, createdAt: true, version: true, skipPathExtraction: true, media: { select: { companyUid: true } } },
+  });
 
   if (entity === null) {
     logger.warn('Image record not found in DB', { uid: parsed.uid, type: parsed.type });
@@ -159,6 +182,7 @@ const resolveRealImagePath = async (
     uid: parsed.uid,
     type: parsed.type,
     storagePath: relativePath,
+    skipPathExtraction: entity.skipPathExtraction,
   };
 };
 

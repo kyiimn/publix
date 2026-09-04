@@ -28,6 +28,16 @@ type SnippetInput = {
   imageHeight: number;
 };
 
+type SnippetOptions = {
+  /**
+   * When `true`, skip clip-path and mask-channel extraction entirely.
+   * The image is embedded in the PDF without any clipping path applied.
+   *
+   * @default false
+   */
+  skipPathExtraction?: boolean;
+};
+
 /**
  * Convert an image (EPS/PDF/TIFF/JPG) to a PDF snippet that replicates the
  * canvas clip-as-crop model.
@@ -38,13 +48,17 @@ type SnippetInput = {
  *
  * If a vector clipping path or alpha mask is found in the source image,
  * it is applied as an additional clip region inside the snippet PDF.
+ * When `options.skipPathExtraction` is `true`, path extraction is skipped
+ * and the image is embedded without any clipping path.
  *
  * @param inputPath - Absolute path to the source image.
  * @param input - {@link SnippetInput} (page size + image display rect, mm).
+ * @param options - Rendering options.
  * @returns Absolute path to the generated snippet PDF.
  * @throws {Error} If PDF generation fails.
  */
-export const imageToPdfSnippet = async (inputPath: string, input: SnippetInput): Promise<string> => {
+export const imageToPdfSnippet = async (inputPath: string, input: SnippetInput, options: SnippetOptions = {}): Promise<string> => {
+  const { skipPathExtraction = false } = options;
   const uniqueId = randomUUID();
   const tempDir = await getTempDir();
   const finalPdfPath = join(tempDir, `snippet_${uniqueId}.pdf`);
@@ -58,9 +72,14 @@ export const imageToPdfSnippet = async (inputPath: string, input: SnippetInput):
 
     await convertImageToPdf(inputPath, tempSrcPdf, dpi);
 
-    svgPathFile = await extractClipPathAsSvg(inputPath);
-    if (!svgPathFile) {
-      svgPathFile = await extractMaskChannelAsSvg(inputPath);
+    if (skipPathExtraction) {
+      // Path extraction explicitly skipped — embed image without clipping path
+      logger.debug('Path extraction skipped for image', { inputPath });
+    } else {
+      svgPathFile = await extractClipPathAsSvg(inputPath);
+      if (!svgPathFile) {
+        svgPathFile = await extractMaskChannelAsSvg(inputPath);
+      }
     }
 
     // Strategy A/E: SVG 가 Potrace 나 단일 path 클립이면 viewBox 메타데이터로

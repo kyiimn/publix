@@ -215,6 +215,7 @@ export const renderPdf = async (options: RenderPdfOptions): Promise<RenderPdfRes
           width: data.width ?? 0,
           height: data.height ?? 0,
         },
+        skipPathExtraction: realInfo.skipPathExtraction,
       });
     } else if (type === 'box') {
       const { data, rect, color } = postItem as PrintPostData<BoxData>;

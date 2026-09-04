@@ -20,6 +20,7 @@ type OverlayConfig = {
   imagePath: string;
   rect: PrintPostDataRect;
   image: ImageDisplay;
+  skipPathExtraction?: boolean;
 };
 
 export const overlayImageOnPdf = async (config: OverlayConfig): Promise<void> => {
@@ -55,7 +56,7 @@ export const overlayImageOnPdf = async (config: OverlayConfig): Promise<void> =>
       imageY: config.image.y,
       imageWidth: config.image.width,
       imageHeight: config.image.height,
-    });
+    }, { skipPathExtraction: config.skipPathExtraction ?? false });
 
     const snippetBuffer = fs.readFileSync(snippetPath);
     const snippetDoc = await PDFDocument.load(snippetBuffer);
