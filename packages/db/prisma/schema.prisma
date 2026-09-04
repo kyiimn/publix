@@ -508,6 +508,7 @@ model Image {
   imageType      ImageType @map("image_type")
   title          String    @db.VarChar(255)
   description    String?   @db.VarChar(4096)
+  skipPathExtraction Boolean @default(false) @map("skip_path_extraction")
   isFixed        Boolean   @default(false) @map("is_fixed")
   isLock         Boolean   @default(false) @map("is_lock")
   lockUserUid    String?   @map("lock_user_uid")
