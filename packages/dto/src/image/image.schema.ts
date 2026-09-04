@@ -21,6 +21,7 @@ export const createImageSchema = z.object({
   title: z.string().min(1).max(255),
   description: z.string().max(4096).optional(),
   regionUid: z.string().uuid().optional(),
+  skipPathExtraction: z.boolean().default(false),
   isFixed: z.boolean().default(false),
   isLock: z.boolean().default(false),
   orgId: z.string().max(48).optional(),
@@ -49,6 +50,7 @@ export const updateImageSchema = z.object({
   title: z.string().min(1).max(255).optional(),
   description: z.string().max(4096).optional(),
   isFixed: z.boolean().optional(),
+  skipPathExtraction: z.boolean().optional(),
   orgId: z.string().max(48).optional(),
 });
 

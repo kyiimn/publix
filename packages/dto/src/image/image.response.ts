@@ -27,6 +27,7 @@ export type ImageResponse = {
   title: string;
   description: string | null;
   isFixed: boolean;
+  skipPathExtraction: boolean;
   isLock: boolean;
   lockUserUid: string | null;
   orgId: string | null;
