@@ -110,6 +110,7 @@ Inherits from `/AGENTS.md`. Conventional Commits. Pass `tsc --noEmit` before PR.
 | Implementing API  | `RULES.md#contract-compliance`    |
 | Adding error codes| `packages/core/src/lib/error-codes.ts` |
 | API endpoints     | `ENDPOINT.md`                     |
+| Authentication    | `AUTH.md`                         |
 | DB schema         | `packages/db/prisma/schema.prisma`|
 | Env vars          | `.env.example`                    |
 
