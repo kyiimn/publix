@@ -49,7 +49,7 @@ export const ImageDetailSidebar = ({ image }: ImageDetailSidebarProps): React.Re
       </div>
       <div className="text-xl font-medium truncate">{image.title}</div>
       {image.description && (
-        <div className="text-base text-muted-foreground">{image.description}</div>
+        <div className="text-base text-muted-foreground wrap-anywhere">{image.description}</div>
       )}
       <Separator />
       <div className="space-y-1.5 text-sm text-muted-foreground">

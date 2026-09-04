@@ -49,7 +49,7 @@ export const AdDetailSidebar = ({ ad }: AdDetailSidebarProps): React.ReactElemen
       </div>
       <div className="text-xl font-medium truncate">{ad.title}</div>
       {ad.description && (
-        <div className="text-base text-muted-foreground">{ad.description}</div>
+        <div className="text-base text-muted-foreground wrap-anywhere">{ad.description}</div>
       )}
       <Separator />
       <div className="space-y-1.5 text-sm text-muted-foreground">
