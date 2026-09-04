@@ -188,13 +188,16 @@ export function ImageStyleDialog({
 
   const prevOpenRef = React.useRef(open);
   const prevKeyRef = React.useRef(selectionKey);
+  const prevImageStyleRef = React.useRef(imageStyleProp);
 
   React.useEffect(() => {
     const openChanged = prevOpenRef.current !== open;
     const keyChanged = prevKeyRef.current !== selectionKey;
-    if (!openChanged && !keyChanged) return;
+    const imageStyleChanged = prevImageStyleRef.current !== imageStyleProp;
+    if (!openChanged && !keyChanged && !imageStyleChanged) return;
     prevOpenRef.current = open;
     prevKeyRef.current = selectionKey;
+    prevImageStyleRef.current = imageStyleProp;
     setTypingState(extractImageTypingState(imageStyleProp));
     setLocalImageStyle({ ...imageStyleProp ?? {} });
   }, [open, selectionKey, imageStyleProp]);

@@ -164,10 +164,18 @@ const TextStyleToolbarGroupImpl = ({
   );
 
   const prevKeyRef = React.useRef(selectionKey);
+  const prevTextStyleRef = React.useRef(textStyleProp);
+  const prevParagraphStyleRef = React.useRef(paragraphStyleProp);
 
   React.useEffect(() => {
-    if (prevKeyRef.current === selectionKey) return;
+    const keyChanged = prevKeyRef.current !== selectionKey;
+    const textStyleChanged = prevTextStyleRef.current !== textStyleProp;
+    const paragraphStyleChanged = prevParagraphStyleRef.current !== paragraphStyleProp;
+    if (!keyChanged && !textStyleChanged && !paragraphStyleChanged) return;
+
     prevKeyRef.current = selectionKey;
+    prevTextStyleRef.current = textStyleProp;
+    prevParagraphStyleRef.current = paragraphStyleProp;
     setTextTypingState(extractTextTypingState(textStyleProp));
     setParagraphTypingState(extractParagraphTypingState(paragraphStyleProp));
   }, [selectionKey, textStyleProp, paragraphStyleProp]);

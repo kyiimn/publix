@@ -168,13 +168,16 @@ export function TdStyleDialog({
 
   const prevOpenRef = React.useRef(open);
   const prevKeyRef = React.useRef(selectionKey);
+  const prevTdStyleRef = React.useRef(tdStyleProp);
 
   React.useEffect(() => {
     const openChanged = prevOpenRef.current !== open;
     const keyChanged = prevKeyRef.current !== selectionKey;
-    if (!openChanged && !keyChanged) return;
+    const tdStyleChanged = prevTdStyleRef.current !== tdStyleProp;
+    if (!openChanged && !keyChanged && !tdStyleChanged) return;
     prevOpenRef.current = open;
     prevKeyRef.current = selectionKey;
+    prevTdStyleRef.current = tdStyleProp;
     setTypingState(extractTdTypingState(tdStyleProp));
     setLocalTdStyle({ ...tdStyleProp ?? {} });
   }, [open, selectionKey, tdStyleProp]);

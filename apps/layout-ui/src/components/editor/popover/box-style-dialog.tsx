@@ -209,13 +209,16 @@ export function BoxStyleDialog({
 
   const prevOpenRef = React.useRef(open);
   const prevKeyRef = React.useRef(selectionKey);
+  const prevBoxStyleRef = React.useRef(boxStyleProp);
 
   React.useEffect(() => {
     const openChanged = prevOpenRef.current !== open;
     const keyChanged = prevKeyRef.current !== selectionKey;
-    if (!openChanged && !keyChanged) return;
+    const boxStyleChanged = prevBoxStyleRef.current !== boxStyleProp;
+    if (!openChanged && !keyChanged && !boxStyleChanged) return;
     prevOpenRef.current = open;
     prevKeyRef.current = selectionKey;
+    prevBoxStyleRef.current = boxStyleProp;
     setTypingState(extractBoxTypingState(boxStyleProp));
     setLocalBoxStyle({ ...boxStyleProp ?? {} });
   }, [open, selectionKey, boxStyleProp]);

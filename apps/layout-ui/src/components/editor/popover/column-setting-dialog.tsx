@@ -113,13 +113,16 @@ export function ColumnSettingDialog({
   );
   const prevOpenRef = React.useRef(open);
   const prevKeyRef = React.useRef(selectionKey);
+  const prevColumnSettingRef = React.useRef(columnSettingProp);
 
   React.useEffect(() => {
     const openChanged = prevOpenRef.current !== open;
     const keyChanged = prevKeyRef.current !== selectionKey;
-    if (!openChanged && !keyChanged) return;
+    const columnSettingChanged = prevColumnSettingRef.current !== columnSettingProp;
+    if (!openChanged && !keyChanged && !columnSettingChanged) return;
     prevOpenRef.current = open;
     prevKeyRef.current = selectionKey;
+    prevColumnSettingRef.current = columnSettingProp;
     setTypingState(extractColumnTypingState(columnSettingProp, editableWidth));
   }, [open, selectionKey, columnSettingProp, editableWidth]);
 

@@ -221,14 +221,20 @@ export function TextStyleDialog({
 
   const prevOpenRef = React.useRef(open);
   const prevKeyRef = React.useRef(selectionKey);
+  const prevTextStyleRef = React.useRef(textStyleProp);
+  const prevParagraphStyleRef = React.useRef(paragraphStyleProp);
 
-  // Dialog가 열리거나 선택 대상이 바뀔 때 prop → local state 동기화
+  // Dialog가 열리거나 선택 대상이 바뀌거나 prop 스타일이 바뀔 때 prop → local state 동기화
   React.useEffect(() => {
     const openChanged = prevOpenRef.current !== open;
     const keyChanged = prevKeyRef.current !== selectionKey;
-    if (!openChanged && !keyChanged) return;
+    const textStyleChanged = prevTextStyleRef.current !== textStyleProp;
+    const paragraphStyleChanged = prevParagraphStyleRef.current !== paragraphStyleProp;
+    if (!openChanged && !keyChanged && !textStyleChanged && !paragraphStyleChanged) return;
     prevOpenRef.current = open;
     prevKeyRef.current = selectionKey;
+    prevTextStyleRef.current = textStyleProp;
+    prevParagraphStyleRef.current = paragraphStyleProp;
     setTextTypingState(extractTextTypingState(textStyleProp));
     setParagraphTypingState(extractParagraphTypingState(paragraphStyleProp));
     setLocalTextStyle({ ...textStyleProp ?? {} });

@@ -196,14 +196,14 @@ const ImageStyleToolbarGroupImpl = ({
     extractImageTypingState(imageStyleProp),
   );
   const prevKeyRef = React.useRef(selectionKey);
-  const prevObjectFitRef = React.useRef(imageStyleProp?.objectFit);
+  const prevImageStyleRef = React.useRef(imageStyleProp);
 
   React.useEffect(() => {
     const keyChanged = prevKeyRef.current !== selectionKey;
-    const objectFitChanged = prevObjectFitRef.current !== imageStyleProp?.objectFit;
-    if (!keyChanged && !objectFitChanged) return;
+    const imageStyleChanged = prevImageStyleRef.current !== imageStyleProp;
+    if (!keyChanged && !imageStyleChanged) return;
     prevKeyRef.current = selectionKey;
-    prevObjectFitRef.current = imageStyleProp?.objectFit;
+    prevImageStyleRef.current = imageStyleProp;
     setTypingState(extractImageTypingState(imageStyleProp));
   }, [selectionKey, imageStyleProp]);
 
