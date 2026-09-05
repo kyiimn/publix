@@ -37,6 +37,7 @@ function OpacityInput({
     <PopoverPrimitive.Root open={open} onOpenChange={setOpen}>
       <PopoverPrimitive.Trigger
         data-slot="opacity-input-trigger"
+        nativeButton={false}
         className={cn(
           "inline-flex h-7 w-14 items-center rounded-md border border-input bg-background px-1.5 text-xs tabular-nums",
           "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
