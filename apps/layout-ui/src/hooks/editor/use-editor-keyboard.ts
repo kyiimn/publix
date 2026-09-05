@@ -19,14 +19,6 @@ type UseEditorKeyboardOptions = {
   setCustomZoom: React.Dispatch<React.SetStateAction<number>>;
   /** zoomMode setter. */
   setZoomMode: React.Dispatch<React.SetStateAction<import('@/components/editor/zoom-bar').ZoomMode>>;
-  /** undo 가능 여부. */
-  canUndo: boolean;
-  /** redo 가능 여부. */
-  canRedo: boolean;
-  /** undo 핸들러. */
-  handleUndo: () => void;
-  /** redo 핸들러. */
-  handleRedo: () => void;
   /** copy 핸들러. */
   handleCopy: () => void;
   /** cut 핸들러. */
@@ -45,8 +37,6 @@ type UseEditorKeyboardOptions = {
  * LayoutEditor의 키보드 단축키를 관리하는 훅.
  *
  * 단축키 목록:
- * - Ctrl+Z / Cmd+Z: undo
- * - Ctrl+Shift+Z / Cmd+Shift+Z / Ctrl+Y: redo
  * - Ctrl+C/X/V: copy/cut/paste (텍스트 편집/입력 필드 제외)
  * - Ctrl+[ / ]: z-index 순서 변경 (Shift: 끝으로)
  * - Ctrl+= / - / 0 / 1: 줌 확대/축소/auto/100%
@@ -54,6 +44,9 @@ type UseEditorKeyboardOptions = {
  * - V/M/T/B/Shift+B/P/I/Shift+T: 도구 단축키
  * - 방향키: 선택 요소 nudge (Shift: 10배)
  * - Delete/Backspace: 삭제 확인 다이얼로그
+ *
+ * undo/redo(Ctrl+Z/Y)는 여기서 처리하지 않는다 —
+ * layout-editor.tsx의 window capture 리스너가 단일 경로로 처리한다.
  *
  * @param options - {@link UseEditorKeyboardOptions}
  * @returns void (side-effect only)
@@ -68,10 +61,6 @@ type UseEditorKeyboardOptions = {
  *   displayZoomPercentRef,
  *   setCustomZoom,
  *   setZoomMode,
- *   canUndo,
- *   canRedo,
- *   handleUndo,
- *   handleRedo,
  *   handleCopy,
  *   handleCut,
  *   handlePaste,
@@ -89,10 +78,6 @@ export const useEditorKeyboard = ({
   displayZoomPercentRef,
   setCustomZoom,
   setZoomMode,
-  canUndo,
-  canRedo,
-  handleUndo,
-  handleRedo,
   handleCopy,
   handleCut,
   handlePaste,
@@ -114,19 +99,9 @@ export const useEditorKeyboard = ({
           (active instanceof HTMLElement && active.isContentEditable);
         if (!inInput) e.preventDefault();
       }
-      // undo: Ctrl+Z (Mac: Cmd+Z)
-      // redo: Ctrl+Shift+Z (Mac: Cmd+Shift+Z) 또는 Ctrl+Y
-      if ((e.ctrlKey || e.metaKey) && (e.key === 'z' || e.key === 'Z' || e.key === 'y')) {
-        const isRedo = e.shiftKey ? e.key === 'z' || e.key === 'Z' : e.key === 'y';
-        const isUndo = !e.shiftKey && (e.key === 'z' || e.key === 'Z');
-        if (isUndo && canUndo) {
-          e.preventDefault();
-          handleUndo();
-        } else if (isRedo && canRedo) {
-          e.preventDefault();
-          handleRedo();
-        }
-      }
+      // undo/redo 단축키는 layout-editor.tsx의 window capture 리스너가
+      // 유일하게 처리한다 (입력 필드 가드 포함). 여기서 중복 처리하면
+      // 한 번의 Ctrl+Z에 undo가 두 단계씩 실행되므로 제거했다.
       if ((e.ctrlKey || e.metaKey) && !e.shiftKey) {
         const manager = editManagerRef.current;
         if (manager && !manager.focusedParagraph) {
@@ -286,10 +261,6 @@ export const useEditorKeyboard = ({
     setZoomMode,
     editManagerRef,
     selectedLayoutsRef,
-    canUndo,
-    canRedo,
-    handleUndo,
-    handleRedo,
     handleCopy,
     handleCut,
     handlePaste,

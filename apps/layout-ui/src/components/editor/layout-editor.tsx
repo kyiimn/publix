@@ -367,10 +367,51 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
     toolbarModeRef,
   });
 
-  const canUndoRef = React.useRef(canUndo);
-  const canRedoRef = React.useRef(canRedo);
-  React.useEffect(() => { canUndoRef.current = canUndo; }, [canUndo]);
-  React.useEffect(() => { canRedoRef.current = canRedo; }, [canRedo]);
+  /**
+   * 대기 중인 rAF 배치 동기화와 textChange debounce를 즉시 확정(flush)하여
+   * 최신 문서 상태를 undo 스택에 push한다.
+   *
+   * undo/redo 실행 직전에 호출한다. 타이핑 직후(2초 debounce 대기 중) Ctrl+Z를
+   * 누르면 아직 push되지 않은 편집 내용이 undo와 함께 DOM에서 사라지고 redo로도
+   * 복구할 수 없다. flush를 먼저 실행하면 편집 내용이 하나의 undo 단위로 스택에
+   * 남아 Ctrl+Z가 편집 내용만 되돌리고, redo로 다시 복원할 수 있다.
+   *
+   * 대기 중인 작업이 없으면 `pushSnapshot` 내부의 `documentDataEqual` 가드가
+   * 동일 데이터 push를 차단하므로 부작용 없다.
+   *
+   * @example
+   * ```tsx
+   * const handleUndo = React.useCallback((): void => {
+   *   closeAllContextMenus();
+   *   flushPendingMutations(); // debounce 대기 중인 타이핑을 스택에 확정
+   *   undo();
+   *   syncDocumentDataFromElement();
+   * }, [closeAllContextMenus, flushPendingMutations, undo, syncDocumentDataFromElement]);
+   * ```
+   *
+   * @returns void — 동기 flush 결과는 React state(documentData)와 undo 스택에 반영된다
+   */
+  const flushPendingMutations = React.useCallback((): void => {
+    const element = layoutDocRef.current;
+    if (!element) return;
+    // 대기 중인 rAF 배치 취소 — 이 함수가 동기 flush를 대신한다.
+    if (pendingSyncRafRef.current !== null) {
+      cancelAnimationFrame(pendingSyncRafRef.current);
+      pendingSyncRafRef.current = null;
+      dirtyDataRef.current = false;
+    }
+    // 대기 중인 textChange debounce 취소 — 마지막 편집까지 한 번에 push한다.
+    if (textDebounceTimerRef.current !== null) {
+      clearTimeout(textDebounceTimerRef.current);
+      textDebounceTimerRef.current = null;
+      textDebouncingRef.current = false;
+    }
+    const currentData = readElementDataSafe(element);
+    lastSyncedElementDataRef.current = currentData;
+    setDocumentData(currentData);
+    pushSnapshot(currentData);
+    onDirtyChange?.();
+  }, [readElementDataSafe, pushSnapshot, onDirtyChange]);
 
   // ── 줌/팬 ─────────────────────────────────────────────────────
   const {
@@ -662,43 +703,52 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
 
   const handleUndo = React.useCallback((): void => {
     closeAllContextMenus();
+    flushPendingMutations();
     undo();
     // restoreSnapshot이 element.data를 동기적으로 갱신하므로,
     // undo 직후 React documentData state를 동기화한다.
     // 이렇게 하지 않으면 저장 시 undo 이전의 stale한 documentData가 저장된다.
     syncDocumentDataFromElement();
-  }, [closeAllContextMenus, undo, syncDocumentDataFromElement]);
+  }, [closeAllContextMenus, flushPendingMutations, undo, syncDocumentDataFromElement]);
 
   const handleRedo = React.useCallback((): void => {
     closeAllContextMenus();
+    flushPendingMutations();
     redo();
     // restoreSnapshot이 element.data를 동기적으로 갱신하므로,
     // redo 직후 React documentData state를 동기화한다.
     // 이렇게 하지 않으면 저장 시 redo 이전의 stale한 documentData가 저장된다.
     syncDocumentDataFromElement();
-  }, [closeAllContextMenus, redo, syncDocumentDataFromElement]);
+  }, [closeAllContextMenus, flushPendingMutations, redo, syncDocumentDataFromElement]);
 
-  // 페이지 전역에서 undo/redo 단축키를 가로채 브라우저 기본 동작을 차단한다.
-  // undo/redo 스택이 비어있어도 preventDefault로 브라우저의 예상치 못한 동작을 막는다.
   React.useEffect(() => {
     const isUndoShortcut = (e: KeyboardEvent): boolean =>
-      (e.ctrlKey || e.metaKey) && e.key === 'z' && !e.shiftKey;
+      (e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z' && !e.shiftKey;
     const isRedoShortcut = (e: KeyboardEvent): boolean =>
-      (e.ctrlKey || e.metaKey) && (e.key === 'y' || (e.key === 'z' && e.shiftKey));
+      (e.ctrlKey || e.metaKey) && (e.key === 'y' || (e.key.toLowerCase() === 'z' && e.shiftKey));
+
+    const isEditableTarget = (target: EventTarget | null): boolean => {
+      const active = target instanceof Element ? target : null;
+      return active instanceof HTMLInputElement
+        || active instanceof HTMLTextAreaElement
+        || active instanceof HTMLSelectElement
+        || (active instanceof HTMLElement && active.isContentEditable);
+    };
 
     const handleKeyDown = (e: KeyboardEvent): void => {
-      if (isUndoShortcut(e)) {
-        e.preventDefault();
-        if (canUndoRef.current) handleUndo();
-      } else if (isRedoShortcut(e)) {
-        e.preventDefault();
-        if (canRedoRef.current) handleRedo();
-      }
+      if (!isUndoShortcut(e) && !isRedoShortcut(e)) return;
+      const manager = editManagerRef.current;
+      // 레이아웃 단락 편집 중(focusedParagraph)에도 문서 단위 undo를 실행한다(기존 동작).
+      // 그 외 입력 필드(다이얼로그 등)에서는 브라우저 native undo가 우선한다.
+      if (!manager?.focusedParagraph && isEditableTarget(e.target)) return;
+      e.preventDefault();
+      if (isUndoShortcut(e)) handleUndo();
+      else handleRedo();
     };
 
     window.addEventListener('keydown', handleKeyDown, true);
     return () => window.removeEventListener('keydown', handleKeyDown, true);
-  }, [handleUndo, handleRedo]);
+  }, [handleUndo, handleRedo, editManagerRef]);
 
   /**
    * 좌측 툴바 모드 변경을 가로채 필요한 전처리를 수행하는 wrapper.
@@ -729,10 +779,6 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
     displayZoomPercentRef,
     setCustomZoom,
     setZoomMode,
-    canUndo,
-    canRedo,
-    handleUndo,
-    handleRedo,
     handleCopy,
     handleCut,
     handlePaste,
