@@ -234,6 +234,34 @@ export const useEditorSelectionStyle = ({
     };
   }, [editManagerRef]);
 
+  /**
+   * 이미지 편집 모드에서 드래그/리사이즈/속성 변경 시 선택된 이미지의
+   * 스타일을 재계산한다. 이벤트가 발생하면 현재 선택된 레이아웃에서
+   * 이미지 스타일을 다시 추출하여 툴바에 반영한다.
+   */
+  React.useEffect(() => {
+    if (!editManagerRef.current) return;
+    const manager = editManagerRef.current;
+
+    const handleImageStyleUpdate = (): void => {
+      const layouts = selectedLayoutsRef.current;
+      if (layouts.length < 1) {
+        setSelectionImageStyle(undefined);
+      } else {
+        recomputeSelectionImageStyle(layouts);
+      }
+    };
+
+    manager.addEventListener('imageMove', handleImageStyleUpdate);
+    manager.addEventListener('imageResize', handleImageStyleUpdate);
+    manager.addEventListener('imagePropertyChange', handleImageStyleUpdate);
+    return () => {
+      manager.removeEventListener('imageMove', handleImageStyleUpdate);
+      manager.removeEventListener('imageResize', handleImageStyleUpdate);
+      manager.removeEventListener('imagePropertyChange', handleImageStyleUpdate);
+    };
+  }, [editManagerRef, recomputeSelectionImageStyle]);
+
   return {
     selectedLayouts,
     setSelectedLayouts,

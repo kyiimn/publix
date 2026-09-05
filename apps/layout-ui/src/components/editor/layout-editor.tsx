@@ -609,11 +609,12 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
   }, [initialDocumentData, resourcesReady, resetHistory]);
 
   React.useEffect(() => {
-    const { insertMode, layoutEditMode, textEditMode } = resolveEditState(toolbarMode, ctrlPressed, tableRows, tableCols, tableFillCells);
+    const { insertMode, layoutEditMode, textEditMode, imageEditMode } = resolveEditState(toolbarMode, ctrlPressed, tableRows, tableCols, tableFillCells);
     if (!editManagerRef.current) return;
     const manager = editManagerRef.current;
     manager.layoutEditMode = layoutEditMode;
     manager.textEditMode = textEditMode;
+    manager.imageEditMode = imageEditMode;
     manager.insertMode = insertMode;
   }, [toolbarMode, ctrlPressed, tableRows, tableCols, tableFillCells]);
 

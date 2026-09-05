@@ -41,7 +41,7 @@ type UseEditorKeyboardOptions = {
  * - Ctrl+[ / ]: z-index 순서 변경 (Shift: 끝으로)
  * - Ctrl+= / - / 0 / 1: 줌 확대/축소/auto/100%
  * - Escape: 모드 해제
- * - V/M/T/B/Shift+B/P/I/Shift+T: 도구 단축키
+ * - V/M/T/Shift+I/B/Shift+B/P/I/Shift+T: 도구 단축키
  * - 방향키: 선택 요소 nudge (Shift: 10배)
  * - Delete/Backspace: 삭제 확인 다이얼로그
  *
@@ -177,6 +177,11 @@ export const useEditorKeyboard = ({
             setToolbarMode('select');
             return;
           }
+          if (manager.imageEditMode) {
+            e.preventDefault();
+            setToolbarMode('select');
+            return;
+          }
           if (manager.layoutEditMode) {
             e.preventDefault();
             setToolbarMode('select');
@@ -205,10 +210,11 @@ export const useEditorKeyboard = ({
             V: 'select',
             M: 'layout-edit',
             T: 'text-edit',
+            I: 'image-edit',
             B: 'draw-box',
             'SHIFT+B': 'draw-title',
             P: 'draw-body',
-            I: 'draw-image',
+            'SHIFT+I': 'draw-image',
             'SHIFT+T': 'draw-table',
           };
           const next = modeMap[key];

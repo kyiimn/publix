@@ -13,6 +13,7 @@ import {
   WholeWord,
   SquarePilcrow,
   ImagePlus,
+  Image as ImageIcon,
   Table,
   Magnet,
   PenTool,
@@ -23,9 +24,10 @@ import {
 /**
  * 툴바 모드 — 모든 툴바 버튼은 라디오 그룹처럼 하나만 활성화된다.
  *
- * - `'select'` — 선택 모드 (insertMode=null, textEditMode=false, layoutEditMode=false)
+ * - `'select'` — 선택 모드 (insertMode=null, textEditMode=false, layoutEditMode=false, imageEditMode=false)
  * - `'layout-edit'` — 레이아웃 편집 모드 (layoutEditMode=true)
  * - `'text-edit'` — 텍스트 편집 모드 (textEditMode=true)
+ * - `'image-edit'` — 이미지 편집 모드 (imageEditMode=true)
  * - `'draw-box'` — 박스 영역 그리기 (insertMode={type:'box', position:'static'})
  * - `'draw-title'` — 제목 영역 그리기 (insertMode={type:'text', position:'static'})
  * - `'draw-body'` — 본문 영역 그리기 (insertMode={type:'paragraph', position:'static'})
@@ -36,6 +38,7 @@ export type ToolbarMode =
   | 'select'
   | 'layout-edit'
   | 'text-edit'
+  | 'image-edit'
   | 'draw-box'
   | 'draw-title'
   | 'draw-body'
@@ -54,10 +57,11 @@ const TOOLBAR_ITEMS: ReadonlyArray<{
   { mode: 'select', label: '선택 모드', shortcutKey: 'V', Icon: MousePointer2 },
   { mode: 'layout-edit', label: '레이아웃 편집 모드', shortcutKey: 'M', Icon: PencilRuler },
   { mode: 'text-edit', label: '텍스트 편집 모드', shortcutKey: 'T', Icon: PencilLine },
+  { mode: 'image-edit', label: '이미지 편집 모드', shortcutKey: 'I', Icon: ImageIcon },
   { mode: 'draw-box', label: '박스 영역 그리기', shortcutKey: 'B', Icon: VectorSquare, separatorAfter: true },
   { mode: 'draw-title', label: '제목 영역 그리기', shortcutKey: 'Shift+B', Icon: WholeWord },
   { mode: 'draw-body', label: '본문 영역 그리기', shortcutKey: 'P', Icon: SquarePilcrow },
-  { mode: 'draw-image', label: '이미지 영역 그리기', shortcutKey: 'I', Icon: ImagePlus },
+  { mode: 'draw-image', label: '이미지 영역 그리기', shortcutKey: 'Shift+I', Icon: ImagePlus },
   { mode: 'draw-table', label: '표 영역 그리기', shortcutKey: 'Shift+T', Icon: Table },
 ] as const;
 

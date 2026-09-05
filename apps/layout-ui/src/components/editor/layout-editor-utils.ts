@@ -42,7 +42,7 @@ import { type LayoutEditorRole, PROTECTED_ROLES } from '@/components/editor/box-
  * @param ctrlPressed - Ctrl 키 누름 여부
  *   - layout-edit 모드: reparent 모드 활성화
  *   - draw-* 모드: insert position (absolute vs static)
- * @returns EditManager에 적용할 insertMode, layoutEditMode, textEditMode
+ * @returns EditManager에 적용할 insertMode, layoutEditMode, textEditMode, imageEditMode
  */
 export const resolveEditState = (
   mode: ToolbarMode,
@@ -54,33 +54,37 @@ export const resolveEditState = (
   insertMode: InsertMode | null;
   layoutEditMode: LayoutEditModeInput;
   textEditMode: boolean;
+  imageEditMode: boolean;
 } => {
   switch (mode) {
     case 'select':
-      return { insertMode: null, layoutEditMode: false, textEditMode: false };
+      return { insertMode: null, layoutEditMode: false, textEditMode: false, imageEditMode: false };
     case 'layout-edit':
       return {
         insertMode: null,
         layoutEditMode: ctrlPressed ? { type: 'reparent' } : { type: 'move' },
         textEditMode: false,
+        imageEditMode: false,
       };
     case 'text-edit':
-      return { insertMode: null, layoutEditMode: false, textEditMode: true };
+      return { insertMode: null, layoutEditMode: false, textEditMode: true, imageEditMode: false };
+    case 'image-edit':
+      return { insertMode: null, layoutEditMode: false, textEditMode: false, imageEditMode: true };
     case 'draw-box': {
       const position = ctrlPressed ? 'absolute' as const : 'static' as const;
-      return { insertMode: { type: 'box', position }, layoutEditMode: false, textEditMode: false };
+      return { insertMode: { type: 'box', position }, layoutEditMode: false, textEditMode: false, imageEditMode: false };
     }
     case 'draw-title': {
       const position = ctrlPressed ? 'absolute' as const : 'static' as const;
-      return { insertMode: { type: 'text', position }, layoutEditMode: false, textEditMode: false };
+      return { insertMode: { type: 'text', position }, layoutEditMode: false, textEditMode: false, imageEditMode: false };
     }
     case 'draw-body': {
       const position = ctrlPressed ? 'absolute' as const : 'static' as const;
-      return { insertMode: { type: 'paragraph', position }, layoutEditMode: false, textEditMode: false };
+      return { insertMode: { type: 'paragraph', position }, layoutEditMode: false, textEditMode: false, imageEditMode: false };
     }
     case 'draw-image': {
       const position = ctrlPressed ? 'absolute' as const : 'static' as const;
-      return { insertMode: { type: 'image', position }, layoutEditMode: false, textEditMode: false };
+      return { insertMode: { type: 'image', position }, layoutEditMode: false, textEditMode: false, imageEditMode: false };
     }
     case 'draw-table': {
       const position = ctrlPressed ? 'absolute' as const : 'static' as const;
@@ -88,6 +92,7 @@ export const resolveEditState = (
         insertMode: { type: 'table', position, tableRows, tableCols, tableFillCells },
         layoutEditMode: false,
         textEditMode: false,
+        imageEditMode: false,
       };
     }
   }
@@ -131,6 +136,9 @@ export const resolveEditState = (
 export const resolveToolbarModeFromModeState = (
   state: EditModeState,
 ): { mode: ToolbarMode; ctrlPressed: boolean | undefined } => {
+  if (state.imageEditMode) {
+    return { mode: 'image-edit', ctrlPressed: undefined };
+  }
   if (state.textEditMode) {
     return { mode: 'text-edit', ctrlPressed: undefined };
   }
