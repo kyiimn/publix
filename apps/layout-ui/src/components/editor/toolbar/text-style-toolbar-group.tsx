@@ -13,6 +13,7 @@ import {
 } from '@/components/ui/select';
 import { UnitInput } from '@/components/ui/unit-input';
 import { IconCombo } from '@/components/ui/icon-combo';
+import { Kbd, KbdGroup } from '@/components/ui/kbd';
 import { cmykToHex } from '@/lib/cmyk-to-rgb';
 import type { TextStyle, ParagraphStyle, TextAlign, VerticalAlign } from 'layout-element/react';
 import {
@@ -39,17 +40,17 @@ import { BoldIcon } from 'lucide-react';
 
 const NULL_VALUE = '__null__';
 
-const TEXT_ALIGN_OPTIONS: { value: TextAlign; icon: React.ReactElement }[] = [
-  { value: 'justify', icon: <FormatAlignJustify fontSize="small" /> },
-  { value: 'left', icon: <FormatAlignLeft fontSize="small" /> },
-  { value: 'center', icon: <FormatAlignCenter fontSize="small" /> },
-  { value: 'right', icon: <FormatAlignRight fontSize="small" /> },
+const TEXT_ALIGN_OPTIONS: { value: TextAlign; label: string; icon: React.ReactElement; }[] = [
+  { value: 'justify', label: '양쪽정렬', icon: <FormatAlignJustify fontSize="small" /> },
+  { value: 'left', label: '왼쪽정렬', icon: <FormatAlignLeft fontSize="small" /> },
+  { value: 'center', label: '가운데정렬', icon: <FormatAlignCenter fontSize="small" /> },
+  { value: 'right', label: '오른쪽정렬', icon: <FormatAlignRight fontSize="small" /> },
 ];
 
-const VERTICAL_ALIGN_OPTIONS: { value: VerticalAlign; icon: React.ReactElement }[] = [
-  { value: 'top', icon: <VerticalAlignTop fontSize="small" /> },
-  { value: 'center', icon: <VerticalAlignCenter fontSize="small" /> },
-  { value: 'bottom', icon: <VerticalAlignBottom fontSize="small" /> },
+const VERTICAL_ALIGN_OPTIONS: { value: VerticalAlign; label: string; icon: React.ReactElement; }[] = [
+  { value: 'top', label: '위쪽정렬', icon: <VerticalAlignTop fontSize="small" /> },
+  { value: 'center', label: '가운데정렬', icon: <VerticalAlignCenter fontSize="small" /> },
+  { value: 'bottom', label: '아래쪽정렬', icon: <VerticalAlignBottom fontSize="small" /> },
 ];
 
 type PartialTextStyle = Partial<TextStyle>;
@@ -126,6 +127,46 @@ function nullableUnitChange(handler: (value: number | null) => void): React.Chan
 function preventFocus(e: React.MouseEvent): void {
   e.preventDefault();
   e.stopPropagation();
+}
+
+/**
+ * 증감 단축키 툴팁 내용 — 라벨 + 공통 키 + 차이 키 두 개를 한 줄로 렌더링한다.
+ *
+ * 증감 계열 단축키는 공통 수정자(Ctrl/Alt/Shift) 뒤에 증가/감소 키만 달라지므로,
+ * 공통 키는 한 번만 keycap으로 표시하고 차이 키만 `/`로 구분한다.
+ *
+ * @example
+ * ```tsx
+ * <AdjustableTooltipContent label="크기" commonKeys={['Ctrl', 'Shift']} variantKeys={[',', '.']} />
+ * ```
+ *
+ * @param props.label - 항목 라벨 (예: "크기")
+ * @param props.commonKeys - 공통 키 조합 (예: ['Ctrl', 'Shift'])
+ * @param props.variantKeys - 증감 차이 키 2개, 물리 키 왼쪽→오른쪽 순서 (예: [',', '.'])
+ * @returns 라벨 + 키 조합 한 줄 구조의 툴팁 콘텐츠 요소
+ */
+function AdjustableTooltipContent({
+  label,
+  commonKeys,
+  variantKeys,
+}: {
+  label: string;
+  commonKeys: readonly string[];
+  variantKeys: readonly [string, string];
+}): React.ReactElement {
+  return (
+    <div className="flex items-center gap-1.5">
+      <span>{label}</span>
+      <KbdGroup>
+        {commonKeys.map((key) => (
+          <Kbd key={key}>{key}</Kbd>
+        ))}
+        <Kbd>{variantKeys[0]}</Kbd>
+        <span className="text-background/70 text-sm">/</span>
+        <Kbd>{variantKeys[1]}</Kbd>
+      </KbdGroup>
+    </div>
+  );
 }
 
 type TextStyleToolbarGroupProps = {
@@ -238,7 +279,13 @@ const TextStyleToolbarGroupImpl = ({
             </div>
           )}
         />
-        <TooltipContent>크기</TooltipContent>
+        <TooltipContent>
+          <AdjustableTooltipContent
+            label="크기"
+            commonKeys={['Ctrl', 'Shift']}
+            variantKeys={[',', '.']}
+          />
+        </TooltipContent>
       </Tooltip>
 
       <Separator orientation="vertical" />
@@ -271,7 +318,15 @@ const TextStyleToolbarGroupImpl = ({
             </div>
           )}
         />
-        <TooltipContent>굵기</TooltipContent>
+        <TooltipContent>
+          <div className="flex items-center gap-1.5">
+            <span>굵기</span>
+            <KbdGroup>
+              <Kbd>Ctrl</Kbd>
+              <Kbd>B</Kbd>
+            </KbdGroup>
+          </div>
+        </TooltipContent>
       </Tooltip>
 
       {/* 기울임 */}
@@ -302,7 +357,15 @@ const TextStyleToolbarGroupImpl = ({
               </Button>
             )}
           />
-          <TooltipContent>기울임</TooltipContent>
+          <TooltipContent>
+            <div className="flex items-center gap-1.5">
+              <span>기울임</span>
+              <KbdGroup>
+                <Kbd>Ctrl</Kbd>
+                <Kbd>I</Kbd>
+              </KbdGroup>
+            </div>
+          </TooltipContent>
         </Tooltip>
       </ButtonGroup>
 
@@ -321,13 +384,13 @@ const TextStyleToolbarGroupImpl = ({
                   disabled={paragraphStyleDisabled}
                   onMouseDown={preventFocus}
                   onClick={() => handleParagraphStyleChange('textAlign', paragraphStyleProp?.textAlign === opt.value ? null : opt.value)}
-                  aria-label={opt.value}
+                  aria-label={opt.label}
                 >
                   {opt.icon}
                 </Button>
               )}
             />
-            <TooltipContent>가로정렬: {opt.value}</TooltipContent>
+            <TooltipContent>좌우정렬: {opt.label}</TooltipContent>
           </Tooltip>
         ))}
       </ButtonGroup>
@@ -347,13 +410,13 @@ const TextStyleToolbarGroupImpl = ({
                   disabled={paragraphStyleDisabled}
                   onMouseDown={preventFocus}
                   onClick={() => handleParagraphStyleChange('verticalAlign', paragraphStyleProp?.verticalAlign === opt.value ? null : opt.value)}
-                  aria-label={opt.value}
+                  aria-label={opt.label}
                 >
                   {opt.icon}
                 </Button>
               )}
             />
-            <TooltipContent>상하정렬: {opt.value}</TooltipContent>
+            <TooltipContent>상하정렬: {opt.label}</TooltipContent>
           </Tooltip>
         ))}
       </ButtonGroup>
@@ -452,7 +515,13 @@ const TextStyleToolbarGroupImpl = ({
             </div>
           )}
         />
-        <TooltipContent>자간</TooltipContent>
+        <TooltipContent>
+          <AdjustableTooltipContent
+            label="자간"
+            commonKeys={['Ctrl', 'Alt', 'Shift']}
+            variantKeys={['[', ']']}
+          />
+        </TooltipContent>
       </Tooltip>
 
       {/* 장평 */}
@@ -479,7 +548,13 @@ const TextStyleToolbarGroupImpl = ({
             </div>
           )}
         />
-        <TooltipContent>장평</TooltipContent>
+        <TooltipContent>
+          <AdjustableTooltipContent
+            label="장평"
+            commonKeys={['Ctrl', 'Alt']}
+            variantKeys={['[', ']']}
+          />
+        </TooltipContent>
       </Tooltip>
 
 
@@ -537,7 +612,13 @@ const TextStyleToolbarGroupImpl = ({
             </div>
           )}
         />
-        <TooltipContent>스페이스</TooltipContent>
+        <TooltipContent>
+          <AdjustableTooltipContent
+            label="스페이스"
+            commonKeys={['Ctrl', 'Alt', 'Shift']}
+            variantKeys={[',', '.']}
+          />
+        </TooltipContent>
       </Tooltip>
     </div>
   );

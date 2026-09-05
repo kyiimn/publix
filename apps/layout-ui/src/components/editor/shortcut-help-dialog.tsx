@@ -17,15 +17,29 @@ import {
   type ShortcutEntry,
 } from '@/components/editor/editor-shortcut-data';
 
-/** 2열 레이아웃에서 좌측/우측 컬럼에 배치할 카테고리 인덱스 분할. */
-const HALF = Math.ceil(SHORTCUT_CATEGORIES.length / 2);
-const LEFT_CATEGORIES = SHORTCUT_CATEGORIES.slice(0, HALF);
-const RIGHT_CATEGORIES = SHORTCUT_CATEGORIES.slice(HALF);
+/** 좌측 컬럼에 배치할 카테고리 (나머지는 우측). 레이아웃 편집을 우측으로 이동. */
+const LEFT_TITLES = ['전역', '도구 전환', '텍스트 편집'] as const;
+const LEFT_CATEGORIES = SHORTCUT_CATEGORIES.filter((c) =>
+  (LEFT_TITLES as readonly string[]).includes(c.title),
+);
+const RIGHT_CATEGORIES = SHORTCUT_CATEGORIES.filter(
+  (c) => !(LEFT_TITLES as readonly string[]).includes(c.title),
+);
+
+/** 카테고리 제목을 스크롤 앵커 id로 변환한다. 한글/공백을 그대로 사용 가능하다.
+ *
+ * @param title - 카테고리 제목
+ * @returns 스크롤 앵커로 사용할 DOM id
+ */
+function sectionId(title: string): string {
+  return `shortcut-section-${title}`;
+}
 
 /**
  * 단축키 도움말 Dialog — 좌측 툴바 하단 ? 버튼으로 화면 중앙 Modal 표시.
  *
  * 검색 필터로 단축키를 실시간 필터링하고, 카테고리별로 2열 그리드로 배치한다.
+ * 검색 바 아래 섹션 버튼을 클릭하면 해당 카테고리로 스크롤한다.
  * 각 키는 `Kbd` keycap 컴포넌트로 렌더링된다.
  *
  * @returns 도움말 버튼 + Dialog JSX
@@ -48,6 +62,18 @@ export function ShortcutHelpDialog(): React.ReactElement {
     [query],
   );
   const hasResults = filteredLeft.length > 0 || filteredRight.length > 0;
+
+  /**
+   * 섹션 버튼 클릭 — 해당 카테고리 제목으로 스크롤한다.
+   *
+   * @param title - 이동할 카테고리 제목
+   * @returns void (side-effect only)
+   */
+  const handleSectionJump = (title: string): void => {
+    document
+      .getElementById(sectionId(title))
+      ?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  };
 
   return (
     <>
@@ -87,6 +113,20 @@ export function ShortcutHelpDialog(): React.ReactElement {
               className="pl-8"
               aria-label="단축키 검색"
             />
+          </div>
+          <div className="flex flex-wrap gap-1.5" aria-label="섹션 바로가기">
+            {SHORTCUT_CATEGORIES.map((category) => (
+              <Button
+                key={category.title}
+                type="button"
+                variant="outline"
+                size="sm"
+                className="h-7 text-xs"
+                onClick={() => handleSectionJump(category.title)}
+              >
+                {category.title}
+              </Button>
+            ))}
           </div>
           {hasResults ? (
             <div className="grid grid-cols-2 gap-x-6 gap-y-4 overflow-y-auto max-h-[60vh] pr-1">
@@ -132,7 +172,11 @@ function filterCategories(
     .filter((category) => category.entries.length > 0);
 }
 
-/** 단축키 카테고리 컬럼 렌더링 — 여러 카테고리를 세로로 나열한다. */
+/** 단축키 카테고리 컬럼 렌더링 — 여러 카테고리를 세로로 나열한다.
+ *
+ * @param props.categories - 렌더링할 카테고리 목록
+ * @returns 카테고리 섹션들이 세로로 나열된 컬럼 요소
+ */
 function ShortcutColumn({
   categories,
 }: {
@@ -141,7 +185,11 @@ function ShortcutColumn({
   return (
     <div className="flex flex-col gap-4">
       {categories.map((category) => (
-        <section key={category.title} className="flex flex-col gap-1.5">
+        <section
+          key={category.title}
+          id={sectionId(category.title)}
+          className="flex flex-col gap-1.5 scroll-mt-2"
+        >
           <h3 className="text-base font-semibold tracking-wide text-muted-foreground uppercase">
             {category.title}
           </h3>
