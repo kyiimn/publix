@@ -22,7 +22,7 @@ import { createLogger } from '@paper-gen/core';
 import { DocumentSettingDialog } from '@/components/editor/popover/document-setting-dialog';
 import type { ColumnSetting } from '@/components/editor/column-setting';
 import type { TextStyleSetting, ParagraphStyleSetting } from '@/components/editor/text-style';
-import { EditorSidebar } from '@/components/editor/pane/editor-sidebar';
+import { EditorSidebar, type EditorSidebarHandle } from '@/components/editor/pane/editor-sidebar';
 import { ZoomBar, type ZoomMode } from '@/components/editor/zoom-bar';
 import { PlaceGunPanel } from '@/components/editor/pane/place-gun-panel';
 import { EditorToolbar } from '@/components/editor/editor-toolbar';
@@ -68,6 +68,7 @@ import { releaseLayoutImageCache } from '@/lib/layout-loader';
 import { useAiFitLoop } from '@/hooks/editor/use-ai-fit-loop';
 import { useEditorContextMenu } from '@/hooks/editor/use-editor-context-menu';
 import { useInsertContextMenu } from '@/hooks/editor/use-insert-context-menu';
+import type { EditorMetadata } from '@/lib/editor-metadata';
 
 const logger = createLogger('LayoutEditor');
 
@@ -116,6 +117,33 @@ export type LayoutEditorHandle = {
    * }
    */
   getDocumentData: () => DocumentData | null;
+
+  /**
+   * 현재 편집기 UI 상태를 {@link EditorMetadata}로 추출하여 반환한다.
+   *
+   * 편집 모드, 선택된 요소 ID, 확대/축소 상태, 스크롤 위치,
+   * 사이드바 열림 상태 및 활성 탭, 사이드바 패널 검색 조건 등을
+   * 포함한다. 저장 시 `documentData._editorMetadata`에 포함하여
+   * 다음 열기 시 UI를 복원하는 데 사용한다.
+   *
+   * 지면편집·광고지면편집에서만 사용한다.
+   * 미리보기·지면모니터링에서는 사용하지 않는다.
+   *
+   * @returns 현재 편집기 UI 상태 메타데이터
+   *
+   * @example
+   * // 저장 시 메타데이터 포함:
+   * const data = editorRef.current?.getDocumentData();
+   * const metadata = editorRef.current?.getEditorMetadata();
+   * if (data && metadata) {
+   *   data._editorMetadata = metadata;
+   *   await fetchApi(`/editor/page-layout/${uid}/save`, {
+   *     method: 'PUT',
+   *     body: JSON.stringify({ documentData: data }),
+   *   });
+   * }
+   */
+  getEditorMetadata: () => EditorMetadata;
 };
 
 type LayoutEditorProps = {
@@ -142,6 +170,13 @@ type LayoutEditorProps = {
    * 기본값 100.
    */
   initialCustomZoom?: number;
+  /**
+   * 이전 편집 세션에서 저장된 UI 상태 메타데이터.
+   * 지면편집·광고지면편집에서 열 때 복원에 사용한다.
+   * 미리보기·지면모니터링에서는 전달하지 않는다.
+   * 마운트 시점에만 참조한다.
+   */
+  initialEditorMetadata?: EditorMetadata;
 };
 
 export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorProps>(function LayoutEditor({
@@ -152,6 +187,7 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
   pageInfo,
   initialZoomMode = 'width',
   initialCustomZoom = 100,
+  initialEditorMetadata,
 }, ref): React.ReactElement {
   const mediaUid = pageInfo?.mediaUid;
   const isViewer = role === 'viewer';
@@ -221,15 +257,24 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
   const [paragraphStyle, setParagraphStyle] =
     React.useState<ParagraphStyleSetting>(() => extractParagraphStyleSetting(documentData));
 
-  const [sidebarOpen, setSidebarOpen] = React.useState(role !== 'header' && role !== 'template');
+  const [sidebarOpen, setSidebarOpen] = React.useState(
+    initialEditorMetadata?.sidebarOpen ?? (role !== 'header' && role !== 'template'),
+  );
+  const sidebarRef = React.useRef<EditorSidebarHandle>(null);
   const rootRef = React.useRef<HTMLDivElement>(null);
 
-  const [toolbarMode, setToolbarMode] = React.useState<ToolbarMode>('select');
+  const [toolbarMode, setToolbarMode] = React.useState<ToolbarMode>(
+    initialEditorMetadata?.toolbarMode ?? 'select',
+  );
   const toolbarModeRef = React.useRef<ToolbarMode>(toolbarMode);
   const [ctrlPressed, setCtrlPressed] = React.useState(false);
-  const [snapEnabled, setSnapEnabled] = React.useState(true);
+  const [snapEnabled, setSnapEnabled] = React.useState(
+    initialEditorMetadata?.snapEnabled ?? true,
+  );
   const [persistentDrawMode, setPersistentDrawMode] = React.useState(false);
-  const [showPlaceholderBorders, setShowPlaceholderBorders] = React.useState(true);
+  const [showPlaceholderBorders, setShowPlaceholderBorders] = React.useState(
+    initialEditorMetadata?.showPlaceholderBorders ?? true,
+  );
   const persistentDrawModeRef = React.useRef(persistentDrawMode);
   React.useEffect(() => { persistentDrawModeRef.current = persistentDrawMode; }, [persistentDrawMode]);
 
@@ -322,35 +367,6 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
     setDocumentData(currentData);
   }, [readElementDataSafe]);
 
-  /**
-   * 외부 ref에게 노출되는 imperative handle.
-   * 저장·교정출력·강판·개판 등 필요한 시점에 호출하면 최신 documentData를
-   * 동기적으로 추출하여 반환한다. 대기 중인 rAF 동기화나 textChange debounce가
-   * 있으면 취소 후 즉시 element.data를 읽어 항상 최종 편집본을 보장한다.
-   */
-  React.useImperativeHandle(ref, (): LayoutEditorHandle => ({
-    getDocumentData: (): DocumentData | null => {
-      const element = layoutDocRef.current;
-      if (!element) return null;
-      if (pendingSyncRafRef.current !== null) {
-        cancelAnimationFrame(pendingSyncRafRef.current);
-        pendingSyncRafRef.current = null;
-        dirtyDataRef.current = false;
-      }
-      if (textDebounceTimerRef.current !== null) {
-        clearTimeout(textDebounceTimerRef.current);
-        textDebounceTimerRef.current = null;
-        textDebouncingRef.current = false;
-      }
-      const currentData = readElementDataSafe(element);
-      lastSyncedElementDataRef.current = currentData;
-      setDocumentData(currentData);
-      return Array.isArray(currentData.children)
-        ? { ...currentData, children: stripLocksDeep(currentData.children) }
-        : currentData;
-    },
-  }), [readElementDataSafe]);
-
   const {
     canUndo,
     canRedo,
@@ -439,6 +455,29 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
   useToolbarScrollCompensation({ toolbarRef, scrollRef: previewScrollRef });
 
   /**
+   * `initialEditorMetadata`의 스크롤 위치를 복원한다.
+   * 리소스가 준비되고 문서가 렌더링된 후에만 의미가 있으므로
+   * `resourcesReady`가 true가 될 때 실행한다.
+   * 마운트 시점에만 실행하기 위해 `initialEditorMetadata`를 ref로 보관한다.
+   */
+  const initialScrollPositionRef = React.useRef(initialEditorMetadata?.scrollPosition);
+  React.useEffect(() => {
+    if (!resourcesReady) return;
+    const scroll = initialScrollPositionRef.current;
+    if (!scroll) return;
+    const container = previewScrollRef.current;
+    if (!container) return;
+    // Use requestAnimationFrame to ensure the layout has been painted
+    // before we attempt to restore scroll position.
+    const rafId = requestAnimationFrame(() => {
+      container.scrollLeft = scroll.scrollLeft;
+      container.scrollTop = scroll.scrollTop;
+    });
+    initialScrollPositionRef.current = undefined;
+    return () => cancelAnimationFrame(rafId);
+  }, [resourcesReady]);
+
+  /**
    * 네이티브 wheel 이벤트 핸들러에서 최신 표시 배율을 참조하기 위한 ref.
    * 이벤트 리스너 재등록 없이 항상 최신 상태를 읽기 위한 패턴이다.
    */
@@ -482,6 +521,62 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
     recomputeSelectionImageStyle,
     recomputeSelectionTdStyle,
   } = useEditorSelectionStyle({ editManagerRef });
+
+  /**
+   * 외부 ref에게 노출되는 imperative handle.
+   * 저장·교정출력·강판·개판 등 필요한 시점에 호출하면 최신 documentData를
+   * 동기적으로 추출하여 반환한다. 대기 중인 rAF 동기화나 textChange debounce가
+   * 있으면 취소 후 즉시 element.data를 읽어 항상 최종 편집본을 보장한다.
+   */
+  React.useImperativeHandle(ref, (): LayoutEditorHandle => ({
+    getDocumentData: (): DocumentData | null => {
+      const element = layoutDocRef.current;
+      if (!element) return null;
+      if (pendingSyncRafRef.current !== null) {
+        cancelAnimationFrame(pendingSyncRafRef.current);
+        pendingSyncRafRef.current = null;
+        dirtyDataRef.current = false;
+      }
+      if (textDebounceTimerRef.current !== null) {
+        clearTimeout(textDebounceTimerRef.current);
+        textDebounceTimerRef.current = null;
+        textDebouncingRef.current = false;
+      }
+      const currentData = readElementDataSafe(element);
+      lastSyncedElementDataRef.current = currentData;
+      setDocumentData(currentData);
+      return Array.isArray(currentData.children)
+        ? { ...currentData, children: stripLocksDeep(currentData.children) }
+        : currentData;
+    },
+    getEditorMetadata: (): EditorMetadata => {
+      const scrollContainer = previewScrollRef.current;
+      const sidebarState = sidebarRef.current?.getFilters();
+      const selectedIds = selectedLayoutsRef.current
+        .map((l) => l.id)
+        .filter((id): id is string => typeof id === 'string' && id.length > 0);
+
+      const metadata: EditorMetadata = {
+        toolbarMode: toolbarModeRef.current,
+        selectedElementIds: selectedIds,
+        zoom: {
+          mode: zoomMode,
+          customZoom,
+        },
+        scrollPosition: scrollContainer
+          ? { scrollLeft: scrollContainer.scrollLeft, scrollTop: scrollContainer.scrollTop }
+          : undefined,
+        sidebarOpen,
+        sidebarTab: sidebarState?.activeTab,
+        articleFilters: sidebarState?.articleFilters,
+        imageFilters: sidebarState?.imageFilters,
+        adFilters: sidebarState?.adFilters,
+        snapEnabled,
+        showPlaceholderBorders,
+      };
+      return metadata;
+    },
+  }), [readElementDataSafe, zoomMode, customZoom, sidebarOpen, snapEnabled, showPlaceholderBorders, selectedLayoutsRef]);
 
   // ── Popover/툴바 change 핸들러 ─────────────────────────────────
   const {
@@ -1230,7 +1325,12 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
           </div>
 
           {!isViewer && (
-            <EditorSidebar open={sidebarOpen} onToggle={handleSidebarToggle} rootRef={rootRef} role={role} documentData={documentData} pageInfo={pageInfo} />
+             <EditorSidebar ref={sidebarRef} open={sidebarOpen} onToggle={handleSidebarToggle} rootRef={rootRef} role={role} documentData={documentData} pageInfo={pageInfo} initialSidebarState={initialEditorMetadata ? {
+               activeTab: initialEditorMetadata.sidebarTab,
+               articleFilters: initialEditorMetadata.articleFilters,
+               imageFilters: initialEditorMetadata.imageFilters,
+               adFilters: initialEditorMetadata.adFilters,
+             } : undefined} />
           )}
         </div>
 

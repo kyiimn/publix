@@ -12,8 +12,34 @@ import {
   SIDEBAR_TRANSITION_MS,
 } from '@/components/editor/pane/sidebar-resizer';
 import { type PageInfo } from '@/components/editor/layout-editor';
+import type { SidebarTab } from '@/lib/editor-metadata';
 
 export type { PageInfo };
+
+/**
+ * {@link EditorSidebar}의 ref를 통해 외부에서 읽을 수 있는 메서드.
+ * 사이드바의 현재 필터 상태를 수집하는 데 사용한다.
+ */
+export type EditorSidebarHandle = {
+  /**
+   * 현재 사이드바의 활성 탭과 각 패널의 필터 상태를 반환한다.
+   * EditorMetadata 저장 시 호출하여 사이드바 상태를 수집한다.
+   *
+   * @returns 현재 사이드바 탭과 필터 상태
+   *
+   * @example
+   * ```ts
+   * const sidebarState = sidebarRef.current?.getFilters();
+   * // sidebarState = { activeTab: 'article', articleFilters: {...}, ... }
+   * ```
+   */
+  getFilters: () => {
+    activeTab: SidebarTab;
+    articleFilters: ArticlePaneFilters;
+    imageFilters: ImagePaneFilters;
+    adFilters: AdPaneFilters;
+  };
+};
 
 type EditorSidebarProps = {
   className?: string;
@@ -32,6 +58,13 @@ type EditorSidebarProps = {
    * during a resize drag (`rootRect.right - clientX`).
    */
   rootRef: React.RefObject<HTMLElement | null>;
+  /** 이전 편집 세션에서 복원할 사이드바 초기 상태. 마운트 시점에만 참조한다. */
+  initialSidebarState?: {
+    activeTab?: SidebarTab;
+    articleFilters?: Partial<ArticlePaneFilters>;
+    imageFilters?: Partial<ImagePaneFilters>;
+    adFilters?: Partial<AdPaneFilters>;
+  };
 };
 
 const SIDEBAR_DEFAULT_WIDTH = 400;
@@ -88,14 +121,15 @@ const buildDefaultFilters = <T extends Record<string, unknown>>(
   return result;
 };
 
-function EditorSidebarImpl({
+const EditorSidebar = React.forwardRef<EditorSidebarHandle, EditorSidebarProps>(function EditorSidebar({
   role,
   documentData,
   pageInfo,
   open,
   onToggle,
   rootRef,
-}: EditorSidebarProps): React.ReactElement {
+  initialSidebarState,
+}, sidebarRef): React.ReactElement {
   const [sidebarWidth, setSidebarWidth] =
     React.useState<number>(SIDEBAR_DEFAULT_WIDTH);
   const [sidebarAnimating, setSidebarAnimating] =
@@ -135,31 +169,34 @@ function EditorSidebarImpl({
   }, [rootRef]);
 
   const initialArticleFilters = React.useMemo(
-    () => buildDefaultFilters(DEFAULT_ARTICLE_FILTERS, pageInfo, {
+    () => ({ ...buildDefaultFilters(DEFAULT_ARTICLE_FILTERS, pageInfo, {
       pubDate: 'pubDate',
       pageNumber: 'page',
       editionUid: 'editionUid',
-    }),
-    [pageInfo],
+    }), ...initialSidebarState?.articleFilters }),
+    [pageInfo, initialSidebarState?.articleFilters],
   );
   const initialImageFilters = React.useMemo(
-    () => buildDefaultFilters(DEFAULT_IMAGE_FILTERS, pageInfo, {
+    () => ({ ...buildDefaultFilters(DEFAULT_IMAGE_FILTERS, pageInfo, {
       pubDate: 'pubDate',
       pageNumber: 'page',
       editionUid: 'editionUid',
-    }),
-    [pageInfo],
+    }), ...initialSidebarState?.imageFilters }),
+    [pageInfo, initialSidebarState?.imageFilters],
   );
   const initialAdFilters = React.useMemo(
-    () => buildDefaultFilters(DEFAULT_AD_FILTERS, pageInfo, {
+    () => ({ ...buildDefaultFilters(DEFAULT_AD_FILTERS, pageInfo, {
       pubDate: 'pubDate',
       pageNumber: 'page',
       editionUid: 'editionUid',
       adRegionUid: 'adRegionUid',
-    }),
-    [pageInfo],
+    }), ...initialSidebarState?.adFilters }),
+    [pageInfo, initialSidebarState?.adFilters],
   );
   const effectiveMediaUid = pageInfo?.mediaUid;
+
+  const defaultTab: SidebarTab = role === 'ad' ? 'ad' : (initialSidebarState?.activeTab ?? 'article');
+  const [activeTab, setActiveTab] = React.useState<SidebarTab>(defaultTab);
 
   const [articleFilters, setArticleFilters] =
     React.useState<ArticlePaneFilters>(initialArticleFilters);
@@ -184,6 +221,15 @@ function EditorSidebarImpl({
     setAdFilters(initialAdFilters);
   }, [initialAdFilters]);
 
+  React.useImperativeHandle(sidebarRef, (): EditorSidebarHandle => ({
+    getFilters: () => ({
+      activeTab,
+      articleFilters,
+      imageFilters,
+      adFilters,
+    }),
+  }), [activeTab, articleFilters, imageFilters, adFilters]);
+
   const isAdOnly = role === 'ad';
 
   return (
@@ -203,7 +249,7 @@ function EditorSidebarImpl({
         }}
         className="flex h-full shrink-0 flex-col overflow-hidden bg-background"
       >
-        <Tabs defaultValue={isAdOnly ? 'ad' : 'article'} className="flex h-full flex-col gap-0">
+        <Tabs value={activeTab} onValueChange={setActiveTab} className="flex h-full flex-col gap-0">
           <TabsList className="h-auto w-full rounded-none p-0 justify-start bg-gray-100 border-b border-b-gray-200">
             {isAdOnly ? (
               <TabsTrigger
@@ -291,6 +337,6 @@ function EditorSidebarImpl({
       </div>
     </>
   );
-}
+});
 
-export const EditorSidebar = React.memo(EditorSidebarImpl);
+export { EditorSidebar };
