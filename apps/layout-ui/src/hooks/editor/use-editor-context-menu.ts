@@ -129,7 +129,7 @@ export const useEditorContextMenu = ({
   onEqualizeColWidth,
   onEqualizeRowHeight,
 }: UseEditorContextMenuOptions): UseEditorContextMenuResult => {
-  const enabled = role === 'layout' || role === 'template';
+  const enabled = role === 'layout' || role === 'template' || role === 'header';
   const [open, setOpen] = React.useState(false);
   const [anchorRect, setAnchorRect] = React.useState<DOMRect | null>(null);
   const targetRef = React.useRef<EditorContextMenuTarget>(null);

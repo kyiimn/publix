@@ -42,7 +42,7 @@ export const useInsertContextMenu = ({
   recomputeSelectionBoxStyle,
   role,
 }: UseInsertContextMenuOptions): UseInsertContextMenuResult => {
-  const enabled = role === 'layout' || role === 'template';
+  const enabled = role === 'layout' || role === 'template' || role === 'header';
   const [open, setOpen] = React.useState(false);
   const [anchorRect, setAnchorRect] = React.useState<DOMRect | null>(null);
   const targetRef = React.useRef<InsertContextMenuTarget>(null);
