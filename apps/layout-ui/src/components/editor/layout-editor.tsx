@@ -846,15 +846,23 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
     return () => window.removeEventListener('keydown', handleKeyDown, true);
   }, [handleUndo, handleRedo, editManagerRef]);
 
-  /** 지면 편집 영역 클릭 시 툴바 input/button에서 blur하여 포커스를 해제한다. */
+  /**
+   * 지면 편집 영역(preview) 클릭 시 상단 툴바·좌측 모드 툴바·우측 사이드바의
+   * input/button에서 blur하여 포커스를 해제한다.
+   *
+   * mousedown이 편집 영역 내부에서 발생한 경우에만 blur하고,
+   * 툴바·사이드바·모드 툴바 내부에서 발생한 클릭은 무시한다.
+   * rootRef 내의 모든 UI 패널에 포커스가 있을 수 있으므로
+   * activeElement가 rootRef 내부에 속해 있으면 blur한다.
+   */
   React.useEffect(() => {
     const handleMouseDown = (e: MouseEvent): void => {
-      const toolbar = toolbarRef.current;
-      if (!toolbar) return;
-      // mousedown이 툴바 내부에서 발생한 경우에는 blur하지 않는다.
-      if (toolbar.contains(e.target as Node)) return;
+      const root = rootRef.current;
+      const preview = previewRef.current;
+      if (!root || !preview) return;
+      if (!preview.contains(e.target as Node)) return;
       const active = document.activeElement;
-      if (active instanceof HTMLElement && toolbar.contains(active)) {
+      if (active instanceof HTMLElement && root.contains(active) && active !== root) {
         active.blur();
       }
     };
