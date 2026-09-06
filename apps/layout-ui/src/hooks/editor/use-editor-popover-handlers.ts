@@ -119,6 +119,18 @@ export const useEditorPopoverHandlers = ({
   selectedTds,
   setSelectionTdStyle,
 }: UseEditorPopoverHandlersOptions): UseEditorPopoverHandlersResult => {
+  /**
+   * Popover/툴바에서 텍스트 스타일 변경 시 호출된다.
+   *
+   * 주입 후 툴바 동기화 소스는 편집 포커스 여부로 결정한다:
+   * - 포커스 O → `EditManager.currentStyle` (커서/selection 위치 기반 유효 스타일.
+   *   인라인 런에 주입된 스타일이 그대로 툴바에 표시된다)
+   * - 포커스 X → 문단 요소 기반 재계산 (레이아웃 선택 상태의 기존 경로 유지)
+   *
+   * @param partial - 적용할 TextStyle 부분 객체
+   * @returns 반환값 없음 — 주입 결과는 selectionTextStyle 갱신으로 반영됨
+   * @throws 발생시키지 않음 — EditManager 미연결 또는 빈 patch는 조기 반환
+   */
   const handlePopoverTextStyleChange = React.useCallback(
     (partial: Partial<TextStyle>): void => {
       const manager = editManagerRef.current;
@@ -128,11 +140,27 @@ export const useEditorPopoverHandlers = ({
       manager.applyTextStyle(textPatch);
       syncDocumentDataFromElement();
       pushSnapshot();
-      setSelectionTextStyle(recomputeSelectionTextStyle(resolveParagraphsFromLayouts(selectedLayouts)));
+      const focusedStyle = manager.currentStyle;
+      setSelectionTextStyle(
+        focusedStyle !== null
+          ? focusedStyle.textStyle
+          : recomputeSelectionTextStyle(resolveParagraphsFromLayouts(selectedLayouts)),
+      );
     },
     [editManagerRef, selectedLayouts, syncDocumentDataFromElement, pushSnapshot, setSelectionTextStyle],
   );
 
+  /**
+   * Popover/툴바에서 단락 스타일 변경 시 호출된다.
+   *
+   * 툴바 동기화 소스는 텍스트 스타일 핸들러와 동일하게 포커스 여부로 결정한다:
+   * 포커스 O → `EditManager.currentStyle.paragraphStyle`(유효 단락 스타일),
+   * 포커스 X → 문단 요소 기반 재계산.
+   *
+   * @param partial - 적용할 ParagraphStyle 부분 객체
+   * @returns 반환값 없음 — 주입 결과는 selectionParagraphStyle 갱신으로 반영됨
+   * @throws 발생시키지 않음 — EditManager 미연결 또는 빈 patch는 조기 반환
+   */
   const handlePopoverParagraphStyleChange = React.useCallback(
     (partial: Partial<ParagraphStyle>): void => {
       const manager = editManagerRef.current;
@@ -142,7 +170,12 @@ export const useEditorPopoverHandlers = ({
       manager.applyTextStyle({}, paragraphPatch);
       syncDocumentDataFromElement();
       pushSnapshot();
-      setSelectionParagraphStyle(recomputeSelectionParagraphStyle(resolveParagraphsFromLayouts(selectedLayouts)));
+      const focusedStyle = manager.currentStyle;
+      setSelectionParagraphStyle(
+        focusedStyle !== null
+          ? focusedStyle.paragraphStyle
+          : recomputeSelectionParagraphStyle(resolveParagraphsFromLayouts(selectedLayouts)),
+      );
     },
     [editManagerRef, selectedLayouts, syncDocumentDataFromElement, pushSnapshot, setSelectionParagraphStyle],
   );
