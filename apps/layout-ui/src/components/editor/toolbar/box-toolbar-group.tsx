@@ -73,6 +73,12 @@ const BoxToolbarGroupImpl = ({
   const [bgOpacity, setBgOpacity] = React.useState<number>(100);
 
   React.useEffect(() => {
+    if (colorOptions.length > 0 && brushColor === null) {
+      setBrushColor(colorOptions[0]!.name);
+    }
+  }, [colorOptions, brushColor]);
+
+  React.useEffect(() => {
     if (!boxStyle) return;
     setBrushStyle(boxStyle.borderStyle ?? 'solid');
     setBrushWidth(boxStyle.borderTopWidth ?? 0.5);
@@ -88,11 +94,11 @@ const BoxToolbarGroupImpl = ({
       const partial: PartialBoxStyle = {
         [widthKey]: brushWidth,
         borderStyle: brushStyle,
-        borderColor: brushColor ?? undefined,
+        borderColor: brushColor ?? colorOptions[0]?.name,
       };
       onBoxStyleChange(partial);
     },
-    [disabled, brushStyle, brushWidth, brushColor, onBoxStyleChange],
+    [disabled, brushStyle, brushWidth, brushColor, colorOptions, onBoxStyleChange],
   );
 
   const injectAll = React.useCallback((): void => {
@@ -103,18 +109,17 @@ const BoxToolbarGroupImpl = ({
       borderBottomWidth: brushWidth,
       borderLeftWidth: brushWidth,
       borderStyle: brushStyle,
-      borderColor: brushColor ?? undefined,
+      borderColor: brushColor ?? colorOptions[0]?.name,
     });
-  }, [disabled, brushStyle, brushWidth, brushColor, onBoxStyleChange]);
+  }, [disabled, brushStyle, brushWidth, brushColor, colorOptions, onBoxStyleChange]);
 
   const clearAll = React.useCallback((): void => {
     if (disabled) return;
     onBoxStyleChange({
-      borderTopWidth: undefined,
-      borderRightWidth: undefined,
-      borderBottomWidth: undefined,
-      borderLeftWidth: undefined,
-      borderStyle: undefined,
+      borderTopWidth: 0,
+      borderRightWidth: 0,
+      borderBottomWidth: 0,
+      borderLeftWidth: 0,
       borderColor: undefined,
     });
   }, [disabled, onBoxStyleChange]);
