@@ -36,7 +36,8 @@
 ## 아키텍처 개요
 
 ```
-요청 → requestIdMiddleware (req.requestId 부여)
+요청 → decimalJsonMiddleware (Decimal 직렬화)
+     → requestIdMiddleware (req.requestId 부여)
      → authenticate (req.user 설정)
      → controller
          → service 호출 (비즈니스 로직)
@@ -162,11 +163,13 @@ enum LogModule {
   EDITOR          // /editor (page-layout, page-pattern, ai)
   AD_EDITOR       // /ad-editor (ad-layout)
   PLANNER         // /planner (page-header, page-template, week-plan, daily-plan)
-  PRINT_CONTROL   // /print-control (sender)
+  PRINT_CONTROL   // /print-control (sender, monitor)
   ADMIN           // /admin (15개 엔티티 CRUD)
-  SYSTEM          // /system (company, dept, user, media — IP 기반)
+  SYSTEM          // /system (company, dept, user, media, printer-driver* — IP 기반)
 }
 ```
+
+> \* printer-driver의 드라이버 동기화(`sync`)·사용 여부 변경(`PATCH`)은 현재 감사 로깅 대상이 아닙니다.
 
 ### 인덱스
 
@@ -373,7 +376,7 @@ if (releasedLocks.length > 0) {
 | `PagePlan`          | PagePlan          | EDITOR (createNewPage), PLANNER (daily-plan)       |
 | `PagePattern`       | PagePattern       | EDITOR                                             |
 | `AIRequest`         | (가상 엔티티)     | EDITOR (AI_FIT_TEXT — entityUid 없음)              |
-| `ProofPrintControl` | ProofPrintControl | EDITOR, AD_EDITOR (PROOF_PRINT)                    |
+| `ProofPrintControl` | ProofPrintControl | EDITOR, AD_EDITOR (PROOF_PRINT), PRINT_CONTROL (재시도 UPDATE) |
 | `WeekPlan`          | WeekPlan          | PLANNER                                            |
 | `PageHeader`        | PageHeader        | PLANNER                                            |
 | `PageTemplate`      | PageTemplate      | PLANNER                                            |
@@ -499,6 +502,10 @@ if (releasedLocks.length > 0) {
 | `ASSIGN_OUTPUT`   | `PrintControl`  | (없음)           | (없음)              | `{ outputInfoUid, publishUid, planUid, editionUid }` | |
 | `CONTENT_UNPRESS` | `PageLayout`    | `pageLayoutUid`  | `{ status: "PRESS" }` | `{ status: "EDIT" }`             |                                       |
 | `CONTENT_UNPRESS` | `PageLayoutAd`  | `pageLayoutAdUid`| `{ status: "PRESS" }` | `{ status: "EDIT" }`             |                                       |
+| `UPDATE` (교정출력 재시도) | `ProofPrintControl` | `proofPrintControlUid` | (없음) | `{ status: "INIT" }` | |
+
+> 교정출력 재시도(`POST /print-control/proof-print/:uid/retry`)는 모니터링 화면에서 실행되며,
+> 상태를 `INIT`로 초기화한 뒤 `UPDATE` 액션으로 기록됩니다.
 
 ### ADMIN (`/admin`)
 
@@ -684,7 +691,7 @@ ORDER BY created_at ASC;
 | **성공한 이벤트만 로깅**              | 실패(검증 오류, 권한 거절, 서버 에러)는 로깅하지 않음. 컨트롤러에서 `try-catch`의 `catch` 블록 전에 로깅 |
 | **Best-effort**                       | `logService.log()` 실패 시 예외를 삼킴. 비즈니스 로직에 영향 X                            |
 | **컨트롤러 레이어 로깅**              | 서비스가 아닌 컨트롤러에서 로깅. HTTP 컨텍스트(req.user, req.ip, req.requestId) 접근 가능  |
-| **Append-only**                       | `createdAt`만 있음. 수정/삭제 없는 감사 로그. Log 모델에 `update` / `delete` 메서드 없음   |
+| **Append-only**                       | `createdAt`만 있음. 수정/삭제 없는 감사 로그. API 코드베이스에서 Log 행을 수정/삭제하는 호출 없음 |
 | **companyUid 테넌트 격리**            | 모든 로그 행에 `companyUid` 포함. 회사별 격리 보장                                        |
 | **스냅샷 보존**                       | `userLoginId`, `userName`, `userRoles`는 사용자 삭제 후에도 보존 (FK가 아닌 값 필드)     |
 | **FK는 SetNull**                      | `userUid`, `mediaUid`는 사용자/미디어 삭제 시 null로 설정 (로그 자체는 보존)             |
