@@ -51,6 +51,9 @@ type BoxToolbarGroupProps = {
   boxStyle: PartialBoxStyle | undefined;
   /** 공유 색상 옵션 (EditorToolbar에서 로드). 그룹 언마운트 시에도 유지된다. */
   colorOptions: ToolbarColorOption[];
+  /** 박스 테두리 브러시 굵기 — 셀/박스 선택과 동기화하지 않는 로컬 값. EditorToolbar에서 유지한다. */
+  brushWidth: number;
+  onBrushWidthChange: (width: number) => void;
 };
 
 const BoxToolbarGroupImpl = ({
@@ -63,11 +66,12 @@ const BoxToolbarGroupImpl = ({
   onBoxStyleChange,
   boxStyle,
   colorOptions,
+  brushWidth,
+  onBrushWidthChange,
 }: BoxToolbarGroupProps): React.ReactElement => {
   const disabled = selectedLayoutCount === 0;
 
   const [brushStyle, setBrushStyle] = React.useState<BoxBorderStyle>('solid');
-  const [brushWidth, setBrushWidth] = React.useState<number>(0.5);
   const [brushColor, setBrushColor] = React.useState<string | null>(null);
   const [bgColor, setBgColor] = React.useState<string | null>(null);
   const [bgOpacity, setBgOpacity] = React.useState<number>(100);
@@ -78,14 +82,23 @@ const BoxToolbarGroupImpl = ({
     }
   }, [colorOptions, brushColor]);
 
+  /** borderStyle, borderColor는 boxStyle에서 동기화한다. brushWidth는 툴바 내부 상태로만 관리한다. */
   React.useEffect(() => {
     if (!boxStyle) return;
     setBrushStyle(boxStyle.borderStyle ?? 'solid');
-    setBrushWidth(boxStyle.borderTopWidth ?? 0.5);
     setBrushColor(boxStyle.borderColor ?? null);
+  }, [boxStyle?.borderStyle, boxStyle?.borderColor]);
+
+  /** 배경 상태는 선택 변경 시에만 boxStyle에서 초기화한다. */
+  const prevSelectedRef = React.useRef(selectedLayoutCount);
+  React.useEffect(() => {
+    if (!boxStyle) return;
+    const prevCount = prevSelectedRef.current;
+    prevSelectedRef.current = selectedLayoutCount;
+    if (prevCount > 0 || selectedLayoutCount === 0) return;
     setBgColor(boxStyle.backgroundColor ?? null);
     setBgOpacity(boxStyle.backgroundOpacity != null ? Math.round(boxStyle.backgroundOpacity * 100) : 100);
-  }, [boxStyle?.borderStyle, boxStyle?.borderTopWidth, boxStyle?.borderColor, boxStyle?.backgroundColor, boxStyle?.backgroundOpacity]);
+  }, [boxStyle, selectedLayoutCount]);
 
   const injectBorder = React.useCallback(
     (side: 'Top' | 'Right' | 'Bottom' | 'Left'): void => {
@@ -362,7 +375,7 @@ const BoxToolbarGroupImpl = ({
               value={brushWidth}
               onChange={(e) => {
                 const v = Number(e.target.value);
-                setBrushWidth(isNaN(v) ? 0 : Math.max(0, v));
+                onBrushWidthChange(isNaN(v) ? 0 : Math.max(0, v));
               }}
               unit="mm"
               step={0.1}

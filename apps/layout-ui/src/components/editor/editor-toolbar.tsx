@@ -238,6 +238,10 @@ const EditorToolbarImpl = React.forwardRef<HTMLDivElement, EditorToolbarProps>(
         .catch(() => { });
     }, []);
 
+    // 박스 테두리 브러시 굵기 — 박스 선택과 동기화하지 않는 로컬 값.
+    // boxStyle이 null이 되어 그룹이 언마운트되어도 여기서 유지된다.
+    const [boxBrushWidth, setBoxBrushWidth] = React.useState<number>(0.5);
+
     // 표 테두리 브러시 — 셀 선택과 동기화하지 않는 로컬 값.
     // tableContextActive가 꺼져 그룹이 언마운트되어도 여기서 유지된다.
     const [tableBrushStyle, setTableBrushStyle] = React.useState<BoxBorderStyle>('solid');
@@ -268,6 +272,8 @@ const EditorToolbarImpl = React.forwardRef<HTMLDivElement, EditorToolbarProps>(
               onBoxStyleChange={onBoxStyleChange}
               boxStyle={boxStyle}
               colorOptions={colorOptions}
+              brushWidth={boxBrushWidth}
+              onBrushWidthChange={setBoxBrushWidth}
             />
           </>
         )}
