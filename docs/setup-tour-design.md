@@ -1,6 +1,13 @@
 # 시스템 초기화 투어 — 설계 문서
 
-> **상태**: 설계 완료 (구현 대기)
+> **⚠️ 폐기됨 (2026-08-16)**: 본 설계는 한때 구현되었으나 아래 커밋에서 전량 제거되었습니다.
+> 현재 소스에는 본 문서가 설명하는 기능이 존재하지 않으므로 **구현 참조 문서로 사용하지 마세요.**
+> 초창기 설정은 [setup-workflow-manual.md](./setup-workflow-manual.md)를 따릅니다.
+>
+> 제거 커밋: `2eeeac4` (WizardState Prisma 모델 제거) → `49f9f54` (wizard DTO 제거) → `a0d125f` (wizard API 모듈 제거) → `ffe2382` (setup-tour 컴포넌트 제거, 1,162줄)
+>
+> ---
+> **상태**: 설계 완료 (구현 대기) — *아래 본문은 폐기 당시 원문 그대로 보존*
 > **작성일**: 2026-08-14
 > **대상 앱**: `apps/layout-ui`
 > **참조**: [`setup-workflow-manual.md`](./setup-workflow-manual.md) — 수동 설정 가이드
