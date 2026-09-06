@@ -846,6 +846,22 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
     return () => window.removeEventListener('keydown', handleKeyDown, true);
   }, [handleUndo, handleRedo, editManagerRef]);
 
+  /** 지면 편집 영역 클릭 시 툴바 input/button에서 blur하여 포커스를 해제한다. */
+  React.useEffect(() => {
+    const handleMouseDown = (e: MouseEvent): void => {
+      const toolbar = toolbarRef.current;
+      if (!toolbar) return;
+      // mousedown이 툴바 내부에서 발생한 경우에는 blur하지 않는다.
+      if (toolbar.contains(e.target as Node)) return;
+      const active = document.activeElement;
+      if (active instanceof HTMLElement && toolbar.contains(active)) {
+        active.blur();
+      }
+    };
+    document.addEventListener('mousedown', handleMouseDown, true);
+    return () => document.removeEventListener('mousedown', handleMouseDown, true);
+  }, []);
+
   /**
    * 좌측 툴바 모드 변경을 가로채 필요한 전처리를 수행하는 wrapper.
    *
