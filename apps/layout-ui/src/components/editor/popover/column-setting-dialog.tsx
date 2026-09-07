@@ -15,6 +15,7 @@ import type { ColumnSetting } from '@/components/editor/column-setting';
 import {
   computeEqualColumnWidths,
 } from '@/components/editor/column-setting';
+import { Separator } from '@/components/ui/separator';
 
 const MAX_COLUMNS = 10;
 const MIN_COLUMNS = 1;
@@ -141,13 +142,16 @@ export function ColumnSettingDialog({
 
   const isOverflow = editableWidth > 0 && totalUsedWidth > editableWidth;
   const remainingWidth = editableWidth - totalUsedWidth;
+  /** 총 사용 너비가 편집 가능 너비와 정확히 일치하는지 여부 (부동소수점 오차 허용) */
+  const isWidthMatch = editableWidth > 0 && Math.abs(totalUsedWidth - editableWidth) < 0.05;
 
   const handleConfirm = React.useCallback((): void => {
+    if (!isWidthMatch) return;
     const nextWidths = columnWidths.slice(0, columnCount);
     const next: ColumnSetting = { columnCount, columnWidths: nextWidths, gap };
     onColumnSettingChange(next);
     onOpenChange(false);
-  }, [columnWidths, columnCount, gap, onColumnSettingChange, onOpenChange]);
+  }, [columnWidths, columnCount, gap, onColumnSettingChange, onOpenChange, isWidthMatch]);
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange} modal>
@@ -167,7 +171,27 @@ export function ColumnSettingDialog({
               value={columnCount}
               onChange={(e) => {
                 const newCount = Math.max(MIN_COLUMNS, Math.min(MAX_COLUMNS, Number(e.target.value)));
-                const newWidths = computeEqualColumnWidths(editableWidth, newCount, typingState.gap);
+                if (newCount === columnCount) {
+                  // 값 변경 없이 포커스만 이동한 경우 — 기존 단너비 보존
+                  return;
+                }
+                // 단 수가 실제로 변경됨 — 기존 단너비 비율을 유지하며 새 단 수에 재분배
+                const oldWidths = columnWidths.slice(0, columnCount);
+                const oldTotal = oldWidths.reduce((s, w) => s + w, 0);
+                const totalGaps = newCount > 1 ? typingState.gap * (newCount - 1) : 0;
+                const availableWidth = Math.max(0, editableWidth - totalGaps);
+                let newWidths: number[];
+                if (oldTotal > 0 && availableWidth > 0) {
+                  // 기존 비율을 유지하며 재분배
+                  const ratio = availableWidth / oldTotal;
+                  newWidths = Array.from({ length: newCount }, (_, i) =>
+                    i < oldWidths.length
+                      ? Math.round(oldWidths[i]! * ratio * 1000) / 1000
+                      : Math.round((availableWidth / newCount) * 1000) / 1000,
+                  );
+                } else {
+                  newWidths = computeEqualColumnWidths(editableWidth, newCount, typingState.gap);
+                }
                 setTypingState(extractColumnTypingState(
                   { columnCount: newCount, columnWidths: newWidths, gap: typingState.gap },
                   editableWidth,
@@ -187,9 +211,25 @@ export function ColumnSettingDialog({
               value={Math.round(gap * 10) / 10}
               onChange={(e) => {
                 const newGap = Math.max(0, Number(e.target.value));
-                const newWidths = computeEqualColumnWidths(editableWidth, typingState.columnCount, newGap);
+                if (newGap === gap) {
+                  return;
+                }
+                // 갭 변경 시 기존 단너비 비율을 유지하며 여백 재분배
+                const oldWidths = columnWidths.slice(0, columnCount);
+                const oldTotal = oldWidths.reduce((s, w) => s + w, 0);
+                const totalGaps = columnCount > 1 ? newGap * (columnCount - 1) : 0;
+                const availableWidth = Math.max(0, editableWidth - totalGaps);
+                let newWidths: number[];
+                if (oldTotal > 0 && availableWidth > 0) {
+                  const ratio = availableWidth / oldTotal;
+                  newWidths = oldWidths.map((w) =>
+                    Math.round(w * ratio * 1000) / 1000,
+                  );
+                } else {
+                  newWidths = computeEqualColumnWidths(editableWidth, columnCount, newGap);
+                }
                 setTypingState(extractColumnTypingState(
-                  { columnCount: typingState.columnCount, columnWidths: newWidths, gap: newGap },
+                  { columnCount: columnCount, columnWidths: newWidths, gap: newGap },
                   editableWidth,
                 ));
               }}
@@ -200,12 +240,9 @@ export function ColumnSettingDialog({
             />
           </div>
 
+          <Separator />
           {/* Per-column widths */}
           <div className="flex flex-col gap-2">
-            <Label className="flex flex-row gap-2 items-center">
-              <RulerDimensionLine fontSize="small" />
-              단별 너비
-            </Label>
             <div className="flex flex-col gap-1.5">
               {ALL_COLUMN_INDICES.map((i) => {
                 const active = i < columnCount;
@@ -260,22 +297,28 @@ export function ColumnSettingDialog({
                 {totalUsedWidth.toFixed(1)} mm
               </span>
             </div>
-            {isOverflow && (
-              <p className="text-destructive">
-                편집 가능 너비({editableWidth.toFixed(1)}mm)를 초과합니다.
-                {(remainingWidth * -1).toFixed(1)}mm 초과.
-              </p>
+            {isOverflow && (<>
+              <Separator />
+              <div className="text-destructive flex justify-between font-medium">
+                <span>초과 너비</span>
+                <span className='font-mono'>{(remainingWidth * -1).toFixed(1)} mm</span>
+              </div>
+            </>
             )}
-            {!isOverflow && remainingWidth > 0 && editableWidth > 0 && (
-              <p className="text-muted-foreground">
-                남은 여백: {remainingWidth.toFixed(1)}mm
-              </p>
+            {!isOverflow && !isWidthMatch && editableWidth > 0 && (<>
+              <Separator />
+              <div className="text-destructive flex justify-between font-medium">
+                <span>남은 여백</span>
+                <span className='font-mono'>{remainingWidth.toFixed(1)} mm</span>
+              </div>
+            </>
             )}
+
           </div>
         </div>
         <DialogFooter>
           <Button variant="outline" onClick={() => onOpenChange(false)}>취소</Button>
-          <Button onClick={handleConfirm}>확인</Button>
+          <Button onClick={handleConfirm} disabled={!isWidthMatch}>확인</Button>
         </DialogFooter>
       </DialogContent>
     </Dialog>
