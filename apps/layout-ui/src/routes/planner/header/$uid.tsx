@@ -402,8 +402,12 @@ function HeaderFormPage(): React.ReactElement {
 
   // ── 취소 (명시적 이탈) ───────────────────────────────────────────────
   const cancelEdit = React.useCallback((): void => {
-    goToList();
-  }, [goToList]);
+    if (isDirty) {
+      void navigate({ to: '/planner/header' });
+    } else {
+      goToList();
+    }
+  }, [isDirty, navigate, goToList]);
 
   return (
     <div className="flex flex-col gap-4 w-full flex-1 min-h-0">

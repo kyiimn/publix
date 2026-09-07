@@ -308,7 +308,10 @@ function AdEditorPage(): React.ReactElement {
         method: 'PUT',
         body: JSON.stringify({ documentData: metadata ? injectEditorMetadata(data, metadata) : data, ...(adUid ? { adUid } : {}) }),
       });
-      if (result) applyOpenResult(result);
+      if (result) {
+        applyOpenResult(result);
+        toast.add({ type: 'success', description: '저장되었습니다.' });
+      }
     } catch (err) {
       toast.add({ type: 'error', description: getErrorMessage(err, '저장에 실패했습니다.') });
     }
@@ -325,7 +328,10 @@ function AdEditorPage(): React.ReactElement {
         method: 'PUT',
         body: JSON.stringify({ documentData: metadata ? injectEditorMetadata(data, metadata) : data, ...(adUid ? { adUid } : {}) }),
       });
-      if (result) applyOpenResult(result);
+      if (result) {
+        applyOpenResult(result);
+        toast.add({ type: 'success', description: '강판되었습니다.' });
+      }
     } catch (err) {
       toast.add({ type: 'error', description: getErrorMessage(err, '강판에 실패했습니다.') });
     }
@@ -337,7 +343,10 @@ function AdEditorPage(): React.ReactElement {
       const result = await fetchApi<AdLayoutOpenResponse>(`/ad-editor/ad-layout/${editingUid}/unpress`, {
         method: 'PUT',
       });
-      if (result) applyOpenResult(result);
+      if (result) {
+        applyOpenResult(result);
+        toast.add({ type: 'success', description: '강판이 해제되었습니다.' });
+      }
     } catch (err) {
       toast.add({ type: 'error', description: getErrorMessage(err, '강판 해제에 실패했습니다.') });
     }
