@@ -521,7 +521,7 @@ export class PageLayoutService {
     logger.log("PageLayout closed and unlocked", { uid, userUid });
   };
 
-  unlock = async (companyUid: string, uid: string, userUid: string): Promise<void> => {
+  unlock = async (companyUid: string, uid: string, userUid: string, isAdmin: boolean): Promise<void> => {
     const entity = await prisma.pageLayout.findUnique({
       where: { uid },
       select: { isLock: true, lockUserUid: true, updatedAt: true, plan: { select: { publish: { select: { media: { select: { companyUid: true } } } } } } },
@@ -537,7 +537,7 @@ export class PageLayoutService {
 
     if (!entity.isLock) return;
 
-    if (entity.lockUserUid !== userUid) {
+    if (!isAdmin && entity.lockUserUid !== userUid) {
       throw new HttpError(409, "잠근 사용자만 잠금 해제할 수 있습니다.", "LOCKED_BY_OTHER");
     }
 
@@ -545,7 +545,7 @@ export class PageLayoutService {
       where: { uid },
       data: { isLock: false, lockUserUid: null, updatedAt: entity.updatedAt },
     });
-    logger.log("PageLayout unlocked by owner", { uid, userUid });
+    logger.log("PageLayout unlocked", { uid, userUid, isAdmin });
   };
 
   /**

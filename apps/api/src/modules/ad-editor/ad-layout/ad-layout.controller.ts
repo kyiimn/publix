@@ -219,7 +219,7 @@ export class AdLayoutController {
     try {
       const user = requireUser(req);
       const { uid } = uidParamSchema.parse(req.params);
-      await this._service.unlock(user.companyUid, uid, user.uid);
+      await this._service.unlock(user.companyUid, uid, user.uid, user.isAdmin);
 
       const actor = extractActor(user, req);
       actor.requestId = req.requestId;
@@ -228,7 +228,7 @@ export class AdLayoutController {
         module: LogModule.AD_EDITOR,
         entityType: "PageLayoutAd",
         entityUid: uid,
-        before: { isLock: true, lockUserUid: user.uid },
+        before: { isLock: true, lockUserUid: null },
         after: { isLock: false, lockUserUid: null },
       });
 

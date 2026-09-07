@@ -259,8 +259,8 @@ function OpenAdLayoutDialog({
 
   const canUnlock = React.useCallback(
     (row: AdLayoutResponse): boolean =>
-      row.isLock && row.lockUserUid === user?.uid && row.uid !== editingUid && !!onUnlockPage,
-    [user?.uid, editingUid, onUnlockPage],
+      row.isLock && (row.lockUserUid === user?.uid || user?.isAdmin === true) && row.uid !== editingUid && !!onUnlockPage,
+    [user?.uid, user?.isAdmin, editingUid, onUnlockPage],
   );
 
   const handleRowDoubleClick = (row: AdLayoutResponse): void => {
