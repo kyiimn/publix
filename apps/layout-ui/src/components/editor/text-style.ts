@@ -2,7 +2,7 @@
  * 글자/문단 스타일 관련 타입과 기본값.
  * TextStyleDialog 컴포넌트와 LayoutEditor 모두 사용하는 공유 타입/상수를 제공한다.
  */
-import type { TextStyle, ParagraphStyle } from 'layout-element/react';
+import type { TextStyle, ParagraphStyle, HangingPunctuationConfig } from 'layout-element/react';
 import {
   DEFAULT_FONT_SIZE,
   DEFAULT_FONT_STYLE,
@@ -14,6 +14,7 @@ import {
   DEFAULT_LINE_GAP,
   DEFAULT_TEXT_ALIGN,
   DEFAULT_VERTICAL_ALIGN,
+  DEFAULT_HANGING_PUNCTUATION,
 } from 'layout-element/react';
 
 export type TextStyleSetting = Required<TextStyle>;
@@ -67,4 +68,34 @@ export const DEFAULT_PARAGRAPH_STYLE_SETTING: ParagraphStyleSetting = {
   lineGap: DEFAULT_LINE_GAP,
   textAlign: DEFAULT_TEXT_ALIGN,
   verticalAlign: DEFAULT_VERTICAL_ALIGN,
+  hangingPunctuation: DEFAULT_HANGING_PUNCTUATION,
+};
+
+/**
+ * `hangingPunctuation` 값을 행말/행두 개별 토글 상태로 분해한다.
+ * `undefined`는 다중 선택 시 값이 혼합된 상태를 나타낸다.
+ * 행말(lineEnd)은 3상태다: `false`(끔) / `true`(표준 걸침) / `'always'`(강제 걸침).
+ */
+export const extractHangingState = (
+  hp: boolean | HangingPunctuationConfig | undefined,
+): { lineEnd: boolean | 'always' | undefined; lineStart: boolean | undefined } => {
+  if (hp === undefined) return { lineEnd: undefined, lineStart: undefined };
+  if (hp === true) return { lineEnd: true, lineStart: true };
+  if (hp === false) return { lineEnd: false, lineStart: false };
+  return { lineEnd: hp.lineEnd ?? false, lineStart: hp.lineStart ?? false };
+};
+
+/**
+ * 행말/행두 토글 상태를 `hangingPunctuation` 값으로 병합한다.
+ * 둘 다 같은 값이면 `boolean`, 다르면 `HangingPunctuationConfig`를 반환한다.
+ * 행말(lineEnd)의 3상태(`false`/`true`/`'always'`)를 보존한다.
+ */
+export const mergeHangingState = (
+  lineEnd: boolean | 'always' | undefined,
+  lineStart: boolean | undefined,
+): boolean | HangingPunctuationConfig | undefined => {
+  if (lineEnd === undefined && lineStart === undefined) return undefined;
+  if (lineEnd === true && lineStart === true) return true;
+  if (lineEnd === false && lineStart === false) return false;
+  return { ...(lineEnd !== undefined && { lineEnd }), ...(lineStart !== undefined && { lineStart }) };
 };
