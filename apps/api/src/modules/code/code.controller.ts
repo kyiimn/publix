@@ -1,6 +1,7 @@
 import { Request, Response, NextFunction } from "express";
 import { DeptService } from "@/modules/admin/dept/dept.service";
 import { UserService } from "@/modules/admin/user/user.service";
+import { UnitInfoService } from "@/modules/admin/unit-info/unit-info.service";
 import { MediaService } from "@/modules/admin/media/media.service";
 import { AdInfoService } from "@/modules/admin/ad-info/ad-info.service";
 import { AdRegionService } from "@/modules/admin/ad-region/ad-region.service";
@@ -527,6 +528,29 @@ export class CodePrinterInfoController {
       const { page, limit, ...filter } = query;
       const { items, total } = await this._service.getAll(companyUid, { ...filter, isUse: true });
       res.status(200).json({ ok: true, data: { items, total } });
+    } catch (error) {
+      next(error);
+    }
+  };
+}
+/* ------------------------------------------------------------------ */
+/*  UnitInfo (read-only, admin service reused)                        */
+/* ------------------------------------------------------------------ */
+export class CodeUnitInfoController {
+  constructor(private readonly _service: UnitInfoService) {}
+
+  /**
+   * GET /code/unit-info — Get the authenticated company's unit setting.
+   * 설정 행이 없으면 404를 반환한다 — 클라이언트는 404를 기본값(mm/%/%)으로 해석한다.
+   * @param req - Express request (companyUid from JWT)
+   * @param res - Express response
+   * @param next - Express next middleware
+   */
+  get = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+    try {
+      const { companyUid } = requireUser(req);
+      const unitInfo = await this._service.get(companyUid);
+      res.status(200).json({ ok: true, data: unitInfo });
     } catch (error) {
       next(error);
     }

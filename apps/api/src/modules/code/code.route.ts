@@ -14,6 +14,7 @@ import { PageStructService } from "@/modules/admin/page-struct/page-struct.servi
 import { HolidayService } from "@/modules/admin/holiday/holiday.service";
 import { FontInfoService } from "@/modules/admin/font-info/font-info.service";
 import { ColorInfoService } from "@/modules/admin/color-info/color-info.service";
+import { UnitInfoService } from "@/modules/admin/unit-info/unit-info.service";
 import { PageHeaderService } from "@/modules/planner/page-header/page-header.service";
 import { PageTemplateService } from "@/modules/planner/page-template/page-template.service";
 import { PrinterDriverService } from "@/modules/system/printer-driver/printer-driver.service";
@@ -36,6 +37,7 @@ import {
   CodePageTemplateController,
   CodePrinterDriverController,
   CodePrinterInfoController,
+  CodeUnitInfoController,
 } from "./code.controller";
 
 // Services (shared with admin module)
@@ -56,6 +58,7 @@ const pageHeaderService = new PageHeaderService();
 const pageTemplateService = new PageTemplateService();
 const printerDriverService = new PrinterDriverService();
 const printerInfoService = new PrinterInfoService();
+const unitInfoService = new UnitInfoService();
 
 // Controllers (read-only)
 const deptController = new CodeDeptController(deptService);
@@ -75,6 +78,7 @@ const pageHeaderController = new CodePageHeaderController(pageHeaderService);
 const pageTemplateController = new CodePageTemplateController(pageTemplateService);
 const printerDriverController = new CodePrinterDriverController(printerDriverService);
 const printerInfoController = new CodePrinterInfoController(printerInfoService);
+const unitInfoController = new CodeUnitInfoController(unitInfoService);
 
 // Sub-routers (GET only)
 const deptRouter = Router({ mergeParams: true });
@@ -144,6 +148,9 @@ printerDriverRouter.get("/:driver", printerDriverController.getByUid);
 const printerInfoRouter = Router({ mergeParams: true });
 printerInfoRouter.get("/", printerInfoController.getAll);
 
+const unitInfoRouter = Router({ mergeParams: true });
+unitInfoRouter.get("/", unitInfoController.get);
+
 // Main router — authenticate + requireCompanyScope (no requireAdmin)
 const router = Router();
 router.use(authenticate);
@@ -166,5 +173,6 @@ router.use("/page-header", pageHeaderRouter);
 router.use("/page-template", pageTemplateRouter);
 router.use("/printer-driver", printerDriverRouter);
 router.use("/printer-info", printerInfoRouter);
+router.use("/unit-info", unitInfoRouter);
 
 export default router;
