@@ -95,6 +95,7 @@ model CompanyInfo {
   colorInfos   ColorInfo[]
   outputInfos  OutputInfo[]
   logs         Log[]         @relation("log_company")
+  unitInfos    UnitInfo[]
 
   @@map("company_info")
 }
@@ -111,6 +112,18 @@ model CompanyRole {
 
   @@unique([companyUid])
   @@map("company_role")
+}
+
+model UnitInfo {
+  uid           String @id @default(uuid())
+  companyUid    String @unique @map("company_uid")
+  fontSize      String @default("mm") @map("font_size") @db.VarChar(10)
+  lineGap       String @default("percent") @map("line_gap") @db.VarChar(10)
+  letterSpacing String @default("percent") @map("letter_spacing") @db.VarChar(10)
+
+  company CompanyInfo @relation(fields: [companyUid], references: [uid], onDelete: Cascade)
+
+  @@map("unit_info")
 }
 
 model MediaInfo {
@@ -489,33 +502,33 @@ model Article {
 }
 
 model Image {
-  uid            String    @id @default(uuid())
-  orgId          String?   @map("org_id") @db.VarChar(48)
-  version        Int       @default(1)
-  mediaUid       String    @map("media_uid")
-  pubDate        String    @map("pub_date") @db.Char(8)
-  editionUid     String    @map("edition_uid")
-  sectionUid     String    @map("section_uid")
-  regionUid      String?   @map("region_uid")
-  page           Int       @map("page")
-  baseCode       Int       @map("base_code")
-  height         Int
-  width          Int
-  resolution     Int
-  extension      String    @db.VarChar(4)
-  fileSize       Int       @map("file_size")
-  colorType      ColorType @map("color_type")
-  imageType      ImageType @map("image_type")
-  title          String    @db.VarChar(255)
-  description    String?   @db.VarChar(4096)
-  skipPathExtraction Boolean @default(false) @map("skip_path_extraction")
-  isFixed        Boolean   @default(false) @map("is_fixed")
-  isLock         Boolean   @default(false) @map("is_lock")
-  lockUserUid    String?   @map("lock_user_uid")
-  createdUserUid String?   @map("created_user_uid")
-  createdAt      DateTime  @default(now()) @map("created_at")
-  updatedUserUid String?   @map("updated_user_uid")
-  updatedAt      DateTime  @updatedAt @map("updated_at")
+  uid                String    @id @default(uuid())
+  orgId              String?   @map("org_id") @db.VarChar(48)
+  version            Int       @default(1)
+  mediaUid           String    @map("media_uid")
+  pubDate            String    @map("pub_date") @db.Char(8)
+  editionUid         String    @map("edition_uid")
+  sectionUid         String    @map("section_uid")
+  regionUid          String?   @map("region_uid")
+  page               Int       @map("page")
+  baseCode           Int       @map("base_code")
+  height             Int
+  width              Int
+  resolution         Int
+  extension          String    @db.VarChar(4)
+  fileSize           Int       @map("file_size")
+  colorType          ColorType @map("color_type")
+  imageType          ImageType @map("image_type")
+  title              String    @db.VarChar(255)
+  description        String?   @db.VarChar(4096)
+  skipPathExtraction Boolean   @default(false) @map("skip_path_extraction")
+  isFixed            Boolean   @default(false) @map("is_fixed")
+  isLock             Boolean   @default(false) @map("is_lock")
+  lockUserUid        String?   @map("lock_user_uid")
+  createdUserUid     String?   @map("created_user_uid")
+  createdAt          DateTime  @default(now()) @map("created_at")
+  updatedUserUid     String?   @map("updated_user_uid")
+  updatedAt          DateTime  @updatedAt @map("updated_at")
 
   media       MediaInfo   @relation(fields: [mediaUid], references: [uid])
   edition     EditionInfo @relation(fields: [editionUid], references: [uid])

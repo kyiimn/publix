@@ -30,6 +30,11 @@ export * from "./font-info/font-info.response.js";
 export * from "./color-info/color-info.schema.js";
 export * from "./color-info/color-info.response.js";
 
+// ── UnitInfo (조판 단위 설정) ───────────────────────────────────────
+export * from "./unit-info/unit-info.enum.js";
+export * from "./unit-info/unit-info.schema.js";
+export * from "./unit-info/unit-info.response.js";
+
 // ── Admin: Media-scoped ─────────────────────────────────────────────
 export * from "./ad-info/ad-info.schema.js";
 export * from "./ad-info/ad-info.response.js";
