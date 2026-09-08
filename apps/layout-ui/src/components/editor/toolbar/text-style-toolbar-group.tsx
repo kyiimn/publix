@@ -244,7 +244,7 @@ const TextStyleToolbarGroupImpl = ({
         value={textStyleProp?.fontFamily ?? NULL_VALUE}
         onValueChange={(value) => handleTextStyleChange('fontFamily', value === NULL_VALUE ? null : (value ?? null))}
       >
-        <SelectTrigger className="w-32 h-7 text-xs" onMouseDown={preventFocus}>
+        <SelectTrigger className="w-32 max-h-7 text-xs" onMouseDown={preventFocus}>
           <SelectValue>{textStyleProp?.fontFamily ?? '글꼴'}</SelectValue>
         </SelectTrigger>
         <SelectContent>
@@ -301,7 +301,7 @@ const TextStyleToolbarGroupImpl = ({
                 value={textStyleProp?.fontWeight !== undefined ? String(textStyleProp.fontWeight) : NULL_VALUE}
                 onValueChange={(value) => handleTextStyleChange('fontWeight', value === NULL_VALUE ? null : Number(value))}
               >
-                <SelectTrigger className="w-20 h-7 text-xs" onMouseDown={preventFocus}>
+                <SelectTrigger className="w-20 max-h-7 text-xs" onMouseDown={preventFocus}>
                   <SelectValue>
                     {textStyleProp?.fontWeight !== undefined
                       ? (FONT_WEIGHT_OPTIONS.find((o) => o.value === String(textStyleProp.fontWeight))?.value ?? '400')

@@ -246,14 +246,14 @@ export function EditorModeToolbar({
                   variant="ghost"
                   onClick={onDocumentSettingOpen}
                   className="flex h-auto w-8 flex-col items-center gap-1.5 py-1.5"
-                  aria-label="문서 설정"
+                  aria-label="문서설정"
                 >
                   <Settings2 className="size-4" />
-                  <span className="text-sm text-muted-foreground" style={{ writingMode: 'vertical-rl' }}>문서 설정</span>
+                  <span className="text-xs text-muted-foreground" style={{ writingMode: 'vertical-rl' }}>문서설정</span>
                 </Button>
               )}
             />
-            <TooltipContent side="right">문서 설정</TooltipContent>
+            <TooltipContent side="right">문서설정</TooltipContent>
           </Tooltip>
           <Separator />
         </>
