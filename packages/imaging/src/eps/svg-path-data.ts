@@ -1,4 +1,5 @@
 import { promises as fs } from 'node:fs';
+import { makeAbsolute, parseSVG, type CommandMadeAbsolute } from 'svg-path-parser';
 
 /**
  * SVG path 추출 결과 + 좌표계 메타데이터.
@@ -12,6 +13,267 @@ export type SvgPathDataEx = {
   viewBoxHeight: number;
 };
 
+/**
+ * 2D affine transform — SVG `matrix(a,b,c,d,e,f)` 형태.
+ *
+ * 점 (x, y) 에 적용하면 `x' = a*x + c*y + e`, `y' = b*x + d*y + f`.
+ */
+type AffineTransform = {
+  a: number;
+  b: number;
+  c: number;
+  d: number;
+  e: number;
+  f: number;
+};
+
+const IDENTITY_TRANSFORM: AffineTransform = { a: 1, b: 0, c: 0, d: 1, e: 0, f: 0 };
+
+/** SVG `transform` 속성값에서 숫자 토큰을 추출하는 정규식. */
+const TRANSFORM_NUMBER_TOKENS = /[-+]?(?:\d*\.\d+|\d+)(?:[eE][-+]?\d+)?/g;
+
+/**
+ * `<g>` / `</g>` / `<path>` 태그를 순서대로 잡아내는 정규식.
+ * - 그룹 1: `<g ...>` 의 속성 문자열
+ * - 그룹 2: `<path ...>` 의 속성 문자열
+ * - 둘 다 없으면 `</g>`
+ */
+const STRUCTURAL_TAG_PATTERN = /<g\b([^>]*)>|<\/g\b[^>]*>|<path\b([^>]*)>/gi;
+
+/** 태그 속성 문자열에서 특정 속성값을 추출하는 정규식을 만든다. */
+const attributePattern = (name: string): RegExp =>
+  new RegExp(`\\b${name}\\s*=\\s*["']([^"']*)["']`, 'i');
+
+/**
+ * 소수 6자리로 반올림해 path 토큰으로 포맷한다.
+ *
+ * @param value - 포맷할 숫자
+ * @returns 정수면 정수 표기, 아니면 최대 6자리 소수 문자열
+ */
+const fmt = (value: number): string => String(Math.round(value * 1e6) / 1e6);
+
+/**
+ * 두 affine transform을 결합한다.
+ *
+ * SVG 명세상 `transform="A B"` 는 A 를 먼저 적용한 뒤 B 를 적용한다.
+ * `composeTransforms(child, parent)` 는 점에 child 를 먼저, 그 다음
+ * parent 를 적용하는 합성 transform을 반환한다.
+ *
+ * @param child  - 먼저 적용할 transform
+ * @param parent - 나중에 적용할 transform
+ * @returns 합성된 affine transform
+ *
+ * @example
+ * ```ts
+ * // <g transform="scale(2)"> 안의 <path transform="translate(10,0)">
+ * const m = composeTransforms(
+ *   { a: 1, b: 0, c: 0, d: 1, e: 10, f: 0 }, // child
+ *   { a: 2, b: 0, c: 0, d: 2, e: 0, f: 0 },  // parent
+ * );
+ * // (1,1) → child 적용 (11,1) → parent 적용 (22,2)
+ * ```
+ */
+const composeTransforms = (
+  child: AffineTransform,
+  parent: AffineTransform,
+): AffineTransform => ({
+  a: parent.a * child.a + parent.c * child.b,
+  b: parent.b * child.a + parent.d * child.b,
+  c: parent.a * child.c + parent.c * child.d,
+  d: parent.b * child.c + parent.d * child.d,
+  e: parent.a * child.e + parent.c * child.f + parent.e,
+  f: parent.b * child.e + parent.d * child.f + parent.f,
+});
+
+/**
+ * SVG `transform` 속성 문자열을 하나의 affine transform으로 합성한다.
+ *
+ * 지원 함수: `matrix`, `translate`, `scale`, `rotate`, `skewX`, `skewY`.
+ * potrace (`translate`+`scale`) 와 Inkscape (`matrix`) 출력을 커버하기 위한
+ * 최소 구현이다. 지원하지 않는 함수가 포함되면 `null` 을 반환해 호출자가
+ * 해당 SVG를 클립으로 사용하지 않도록 한다.
+ *
+ * @param attrValue - `transform` 속성값 (예: `"matrix(0.13,0,0,-0.13,0,178.67)"`)
+ * @returns 합성된 affine transform, 파싱 실패 시 `null`
+ *
+ * @example
+ * ```ts
+ * parseSvgTransform('translate(10,20) scale(2)');
+ * // → { a: 2, b: 0, c: 0, d: 2, e: 10, f: 20 }
+ * ```
+ */
+const parseSvgTransform = (attrValue: string): AffineTransform | null => {
+  const functionPattern = /(matrix|translate|scale|rotate|skewX|skewY)\s*\(([^)]*)\)/gi;
+
+  let result: AffineTransform = IDENTITY_TRANSFORM;
+  let matched = false;
+
+  for (const match of attrValue.matchAll(functionPattern)) {
+    matched = true;
+    const fn = match[1]?.toLowerCase();
+    const args = (match[2] ?? '')
+      .match(TRANSFORM_NUMBER_TOKENS)
+      ?.map((token) => parseFloat(token)) ?? [];
+
+    if (args.some((v) => Number.isNaN(v))) return null;
+
+    let step: AffineTransform;
+    switch (fn) {
+      case 'matrix': {
+        if (args.length !== 6) return null;
+        const [a, b, c, d, e, f] = args;
+        if (a === undefined || b === undefined || c === undefined
+          || d === undefined || e === undefined || f === undefined) return null;
+        step = { a, b, c, d, e, f };
+        break;
+      }
+      case 'translate': {
+        const [tx, ty = 0] = args;
+        if (tx === undefined || Number.isNaN(tx) || Number.isNaN(ty)) return null;
+        step = { ...IDENTITY_TRANSFORM, e: tx, f: ty };
+        break;
+      }
+      case 'scale': {
+        const [sx, syArg] = args;
+        if (sx === undefined) return null;
+        const sy = syArg ?? sx;
+        if (Number.isNaN(sx) || Number.isNaN(sy)) return null;
+        step = { ...IDENTITY_TRANSFORM, a: sx, d: sy };
+        break;
+      }
+      case 'rotate': {
+        const [angleDeg, cx = 0, cy = 0] = args;
+        if (angleDeg === undefined || Number.isNaN(angleDeg)
+          || Number.isNaN(cx) || Number.isNaN(cy)) return null;
+        const rad = (angleDeg * Math.PI) / 180;
+        const cos = Math.cos(rad);
+        const sin = Math.sin(rad);
+        // rotate(θ, cx, cy) ≡ translate(-cx,-cy) · rotate(θ) · translate(cx,cy)
+        const rotation = { a: cos, b: sin, c: -sin, d: cos, e: 0, f: 0 };
+        step = composeTransforms(
+          composeTransforms(
+            { ...IDENTITY_TRANSFORM, e: -cx, f: -cy },
+            rotation,
+          ),
+          { ...IDENTITY_TRANSFORM, e: cx, f: cy },
+        );
+        break;
+      }
+      case 'skewX': {
+        const [angleDeg] = args;
+        if (angleDeg === undefined || Number.isNaN(angleDeg)) return null;
+        step = { ...IDENTITY_TRANSFORM, c: Math.tan((angleDeg * Math.PI) / 180) };
+        break;
+      }
+      case 'skewY': {
+        const [angleDeg] = args;
+        if (angleDeg === undefined || Number.isNaN(angleDeg)) return null;
+        step = { ...IDENTITY_TRANSFORM, b: Math.tan((angleDeg * Math.PI) / 180) };
+        break;
+      }
+      default:
+        return null;
+    }
+    result = composeTransforms(step, result);
+  }
+
+  return matched ? result : null;
+};
+
+/**
+ * Affine transform을 점 (x, y) 에 적용한다.
+ *
+ * @param matrix - 적용할 affine transform
+ * @param x      - 변환 전 X 좌표
+ * @param y      - 변환 전 Y 좌표
+ * @returns 변환된 좌표 `[x', y']`
+ */
+const applyTransform = (
+  matrix: AffineTransform,
+  x: number,
+  y: number,
+): readonly [number, number] => [
+  matrix.a * x + matrix.c * y + matrix.e,
+  matrix.b * x + matrix.d * y + matrix.f,
+];
+
+/**
+ * 절대 좌표 명령 시퀀스를 M/L/C/Q/Z 정규형 `d` 문자열로 직렬화한다.
+ *
+ * H/V 는 L 로 직렬화하고(`makeAbsolute` 가 x/y 를 채워준다),
+ * S/T 는 이전 곡선의 제어점 반사 없이 end-point 기반으로 확장한다.
+ * Elliptical arc(A) 는 직선 근사 없이 건너뛴다.
+ * 좌표에는 항상 {@link matrix} 를 적용한 뒤 6자리 소수로 반올림한다.
+ *
+ * @param commands - `makeAbsolute` 로 절대 좌표화된 명령 배열
+ * @param matrix   - 각 좌표에 적용할 affine transform
+ * @returns 직렬화된 `d` 문자열. 유효한 토큰이 없으면 빈 문자열.
+ */
+const serializeCommands = (
+  commands: readonly CommandMadeAbsolute[],
+  matrix: AffineTransform,
+): string => {
+  const tokens: string[] = [];
+
+  for (const cmd of commands) {
+    switch (cmd.code) {
+      case 'M': {
+        const [x, y] = applyTransform(matrix, cmd.x, cmd.y);
+        tokens.push(`M ${fmt(x)} ${fmt(y)}`);
+        break;
+      }
+      case 'L': {
+        const [x, y] = applyTransform(matrix, cmd.x, cmd.y);
+        tokens.push(`L ${fmt(x)} ${fmt(y)}`);
+        break;
+      }
+      case 'H': {
+        const [x, y] = applyTransform(matrix, cmd.x, cmd.y);
+        tokens.push(`L ${fmt(x)} ${fmt(y)}`);
+        break;
+      }
+      case 'V': {
+        const [x, y] = applyTransform(matrix, cmd.x, cmd.y);
+        tokens.push(`L ${fmt(x)} ${fmt(y)}`);
+        break;
+      }
+      case 'C': {
+        const [x1, y1] = applyTransform(matrix, cmd.x1, cmd.y1);
+        const [x2, y2] = applyTransform(matrix, cmd.x2, cmd.y2);
+        const [x, y] = applyTransform(matrix, cmd.x, cmd.y);
+        tokens.push(`C ${fmt(x1)} ${fmt(y1)} ${fmt(x2)} ${fmt(y2)} ${fmt(x)} ${fmt(y)}`);
+        break;
+      }
+      case 'S': {
+        // 클립 경로에서 end-point 가 지배적 — x1/y1 = end 근사로 확장
+        const [x2, y2] = applyTransform(matrix, cmd.x2, cmd.y2);
+        const [x, y] = applyTransform(matrix, cmd.x, cmd.y);
+        tokens.push(`C ${fmt(x)} ${fmt(y)} ${fmt(x2)} ${fmt(y2)} ${fmt(x)} ${fmt(y)}`);
+        break;
+      }
+      case 'Q': {
+        const [x1, y1] = applyTransform(matrix, cmd.x1, cmd.y1);
+        const [x, y] = applyTransform(matrix, cmd.x, cmd.y);
+        tokens.push(`Q ${fmt(x1)} ${fmt(y1)} ${fmt(x)} ${fmt(y)}`);
+        break;
+      }
+      case 'T': {
+        const [x, y] = applyTransform(matrix, cmd.x, cmd.y);
+        tokens.push(`Q ${fmt(x)} ${fmt(y)} ${fmt(x)} ${fmt(y)}`);
+        break;
+      }
+      case 'Z': {
+        tokens.push('Z');
+        break;
+      }
+      default:
+        // Elliptical arc — 벡터 클립 소스(potrace/Inkscape)에서는 발생하지 않는다
+        break;
+    }
+  }
+
+  return tokens.join(' ');
+};
 /**
  * SVG 파일에서 `<path>` 요소의 `d` 속성값을 추출한다.
  *
@@ -46,17 +308,51 @@ export async function extractSvgPathData(svgFilePath: string): Promise<string | 
 }
 
 /**
- * SVG 파일의 모든 `<path>` 요소의 `d` 속성값을 합성하여 반환한다.
+ * 단일 path `d` 문자열을 절대 좌표로 정규화하고 matrix 를 적용해 직렬화한다.
  *
- * Inkscape 가 EPS 를 SVG 로 변환할 때 하나의 클립 경로가 아니라
- * 수천 개의 도면 path 를 생성하는 경우를 대비한 함수다.
- * SVG 의 `viewBox` 또는 `width`/`height` 를 함께 반환하여
- * 호출자가 path 좌표를 페이지 좌표계로 정확히 스케일링할 수 있도록 한다.
+ * 각 `<path>` 를 개별적으로 파싱하는 것이 핵심이다. 한 번에 이어 붙이면
+ * SVG 명세상 첫 `m` 외의 하위 `m` 명령이 "이전 하위 경로의 끝점 기준
+ * 상대 이동"으로 해석되어 path 들이 표류(drift)한다.
+ *
+ * @param dValue - `<path>` 의 `d` 속성값
+ * @param matrix - d 좌표에 적용할 affine transform (viewBox 공간으로)
+ * @returns M/L/C/Q/Z 정규형 `d` 문자열, 파싱 실패 시 빈 문자열
+ */
+const serializeSinglePath = (
+  dValue: string,
+  matrix: AffineTransform,
+): string => {
+  const cleanD = dValue.replace(/[\n\r]+/g, ' ').trim();
+  if (!cleanD || !/^[Mm]/.test(cleanD)) return '';
+
+  try {
+    const commands = makeAbsolute(parseSVG(cleanD));
+    return serializeCommands(commands, matrix);
+  } catch {
+    return '';
+  }
+};
+
+/**
+ * SVG 파일의 모든 `<path>` 요소를 좌표계에 맞춰 정규화한 뒤 하나의
+ * `d` 문자열로 합성하여 반환한다.
+ *
+ * Inkscape 가 EPS 를 SVG 로 변환하면 path `d` 좌표는 원본 PostScript
+ * 사용자 공간에 남고 실제 viewBox 매핑은 각 `<path>` 의
+ * `transform="matrix(...)"` 속성에 들어간다. potrace 는 부모 `<g>` 의
+ * `translate()+scale()` 로 좌표계를 이동한다. 이 함수는 두 형태를 모두
+ * 파싱해 d 좌표를 **viewBox 공간의 절대 좌표**로 정규화한다.
+ *
+ * 또한 각 `<path>` 를 개별적으로 파싱한다. 이전 구현은 모든 `d` 값을
+ * 공백으로 이어 붙인 뒤 한 번에 파싱했는데, SVG 명세상 첫 `m` 을 제외한
+ * 모든 하위 `m` 명령은 이전 하위 경로의 끝점을 기준으로 상대 이동하므로
+ * path 들이 의도치 않게 표류했다.
  *
  * 추출 로직:
- * 1. SVG 루트의 `viewBox="x y w h"` 또는 `width="w" height="h"` 파싱
- * 2. 모든 `<path d="...">` 의 `d` 값을 순서대로 이어 붙임
- *    (PDF clip 은 복수 path 의 union 으로 동작)
+ * 1. SVG 루트의 `viewBox="x y w h"` 또는 `width`/`height` 파싱
+ * 2. `<g>`/`<path>` 계층의 `transform` 속성 파싱 → affine matrix 합성
+ * 3. 각 `<path>` `d` 를 개별 파싱 → `makeAbsolute` → matrix 적용 →
+ *    M/L/C/Q/Z 정규형으로 직렬화
  *
  * @param svgFilePath - SVG 파일 절대 경로
  * @returns `{ d, viewBoxWidth, viewBoxHeight }` 또는 `null`
@@ -96,15 +392,54 @@ export async function extractSvgPathDataEx(
       viewBoxHeight = parseFloat(heightMatch[1] ?? '0');
     }
 
-    const dMatches = [...content.matchAll(/<path[^>]*\bd\s*=\s*["']([^"']+)["']/gi)];
-    if (dMatches.length === 0) {
+    // `<g ...>` / `</g>` / `<path ...>` 태그를 문서 순서대로 스캔하며
+    // 각 `<path>` 에 자신의 transform + 조상 <g> transform 을 합성 적용한다.
+    const dParts: string[] = [];
+    const groupStack: (AffineTransform | null)[] = [];
+
+    for (const match of content.matchAll(STRUCTURAL_TAG_PATTERN)) {
+      if (match[1] !== undefined) {
+        // <g ...> — transform 속성이 없으면 IDENTITY, 파싱 실패면 null
+        const attr = match[1].match(attributePattern('transform'))?.[1] ?? null;
+        groupStack.push(attr === null ? IDENTITY_TRANSFORM : parseSvgTransform(attr));
+      } else if (match[2] !== undefined) {
+        // <path ...> — 파싱 불가 transform 이 조상에 하나라 있으면 건너뛴다
+        if (groupStack.includes(null)) continue;
+
+        const ownAttr = match[2].match(attributePattern('transform'))?.[1] ?? null;
+        // 속성이 없으면 IDENTITY, 있으면 파싱 (실패 시 null)
+        const ownMatrix = ownAttr === null ? IDENTITY_TRANSFORM : parseSvgTransform(ownAttr);
+
+        const dMatch = match[2].match(attributePattern('d'));
+        if (dMatch === null) continue;
+        const dValue = dMatch[1] ?? '';
+        if (ownMatrix === null || dValue.trim().length === 0) continue;
+
+        // 조상 <g> transform 들을 바깥부터 안쪽 순서로 합성
+        let composed = ownMatrix;
+        for (let i = groupStack.length - 1; i >= 0; i -= 1) {
+          const ancestor = groupStack[i];
+          if (ancestor !== null && ancestor !== undefined) {
+            composed = composeTransforms(composed, ancestor);
+          }
+        }
+
+        const serialized = serializeSinglePath(dValue, composed);
+        if (serialized.length > 0) {
+          dParts.push(serialized);
+        }
+      } else {
+        // </g>
+        groupStack.pop();
+      }
+    }
+
+    if (dParts.length === 0) {
       return null;
     }
 
-    const combinedD = dMatches.map((m) => m[1] ?? '').join(' ');
-
     return {
-      d: combinedD,
+      d: dParts.join(' '),
       viewBoxWidth,
       viewBoxHeight,
     };
