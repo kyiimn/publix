@@ -8,6 +8,7 @@
 - [`#dto`](#dto) — DTO & API type definitions · centralized in packages/dto
 - [`#contract-compliance`](#contract-compliance) — API contract verification during implementation
 - [`#select`](#select) — Base UI Select · SelectValue label 표시 규칙 · Do/Don't
+- [`#units`](#units) — 조판 엔진 단위 체계 (Q·H·Em·U) · 변환 공식 · Do/Don't
 
 ---
 
@@ -496,3 +497,62 @@ children에 현재 value에 대응되는 label을 찾아 표시합니다.
 - **Do** placeholder는 value가 없을 때 표시되는 텍스트로 사용
 - **Don't** `<SelectValue />` 또는 `<SelectValue placeholder="..." />` 만 사용해서 raw value가 표시되도록 방치
 - **Don't** Select 컴포넌트 자체(`components/ui/select.tsx`)를 수정 — wrapper 패턴 사용
+
+---
+
+## TYPESSETTING UNITS {#units}
+
+> 조판 엔진에서 사용하는 단위 체계. 모든 수치 계산은 이 절의 변환 공식을 따른다.
+> `packages/layout-element`의 렌더링 엔진과 `apps/layout-ui`·`apps/pdf-gen`의 UI/PDF 출력이 이 체계에 의존한다.
+
+### 단위 정의
+
+| 단위 | 한글 | 타입 | 기준 | 용도 |
+|------|------|------|------|------|
+| **Q** | 급 | 절대 | 1 Q = 0.25 mm | 글자 크기. 1 pt ≈ 1.411 Q |
+| **H** | 배 | 절대 | 1 H = 0.25 mm | 줄간격 / 행간 이동 |
+| **Em** | 각 | 상대 | 1 Em = Font Size (mm) | 들여쓰기 / 전각 글자 폭 |
+| **U** | — | 상대 | 1 U = 1/32 Em | 미세 자간 조절. 시스템 기본값: 32 U |
+
+### 변환 공식
+
+절대 단위(Q·H)는 mm와 고정 비율로 변환된다. 상대 단위(Em·U)는 현재 폰트 크기(mm)에 의존한다.
+
+```
+Q → mm:   value × 0.25
+H → mm:   value × 0.25
+Em → mm:  value × fontSize
+U → mm:   value × (fontSize / 32)
+pt → Q:   value × 1.411
+Q → pt:   value / 1.411
+```
+
+폰트 크기가 주어졌을 때 상호 변환:
+
+```
+Em → U:   value × 32
+U → Em:   value / 32
+Em → Q:   (value × fontSize) / 0.25
+Q → Em:   (value × 0.25) / fontSize
+```
+
+### 예시 (fontSize = 4 mm 기준)
+
+| 입력 | 변환 | 결과 |
+|------|------|------|
+| 16 Q | → mm | 16 × 0.25 = **4 mm** |
+| 1.5 H | → mm | 1.5 × 0.25 = **0.375 mm** |
+| 2 Em | → mm | 2 × 4 = **8 mm** |
+| 32 U | → mm | 32 × (4/32) = **4 mm** (= 1 Em) |
+| 12 pt | → Q | 12 × 1.411 ≈ **16.93 Q** |
+
+### Do / Don't
+
+- **Do** Q·H→mm 변환에 `0.25` 곱셈 사용 — `0.25`는 매직 넘버가 아니라 단위 정의값이므로 직접 사용
+- **Do** Em→mm 변환 시 항상 현재 `fontSize`(mm)를 곱할 것 — Em은 폰트 크기에 종속적
+- **Do** U→mm 변환 시 `fontSize / 32`로 계산할 것 — `1/32`는 U 단위의 정의값
+- **Do** 새 단위 상수를 정의할 때 `packages/layout-element/src/constants/defaults.ts`에 추가할 것
+- **Do** UI 입력에서 단위 변환 시 `UnitInput` 컴포넌트의 `unit` prop으로 단위 접미사(Q, H, Em, U, mm) 표시
+- **Don't** Q·H 변환에 `0.25` 이외의 값을 사용하지 말 것 — 1 Q = 1 H = 0.25 mm이며 다른 비율은 버그
+- **Don't** Em을 mm로 변환할 때 폰트 크기를 생략하거나 하드코딩하지 말 것 — 반드시 런타임 `fontSize` 사용
+- **Don't** pt를 Q로 변환할 때 `1.411` 이외의 근사치를 사용하지 말 것

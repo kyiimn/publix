@@ -98,6 +98,7 @@ Load only the relevant section anchor:
 | Implementing API     | `RULES.md#contract-compliance`           |
 | Error codes          | `packages/core/src/lib/error-codes.ts`  |
 | z-index 변경/검증    | `RULES.md#z-index`                       |
+| 조판 단위 변환 (Q·H·Em·U) | `RULES.md#units`                    |
 | API structure/layers | package `ARCHITECTURE.md`                |
 | API company isolation (`companyUid`) | `apps/api/ARCHITECTURE.md` → "Company isolation" |
 | Frontend structure   | package `ARCHITECTURE.md`                |
