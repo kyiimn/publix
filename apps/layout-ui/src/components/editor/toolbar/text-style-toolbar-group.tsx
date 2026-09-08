@@ -16,6 +16,7 @@ import { IconCombo } from '@/components/ui/icon-combo';
 import { Kbd, KbdGroup } from '@/components/ui/kbd';
 import { cmykToHex } from '@/lib/cmyk-to-rgb';
 import { useUnits } from '@/contexts/unit-context';
+import { getShortcutMetricSteps } from '@/lib/units';
 import { DEFAULT_FONT_SIZE } from 'layout-element/react';
 import type { TextStyle, ParagraphStyle, TextAlign, VerticalAlign } from 'layout-element/react';
 import {
@@ -237,6 +238,11 @@ const TextStyleToolbarGroupImpl = ({
   /** 행간 크로스 도메인 표시 기준 글자크기 (mm) — 스타일에 없으면 엔진 기본값 */
   const lineGapBaseFontSizeMm = textStyleProp?.fontSize ?? DEFAULT_FONT_SIZE;
 
+  /** ±버튼/휠 증감량(표시 단위) — 단축키 스텝과 동일하게 표시값 1씩 움직인다 */
+  const shortcutSteps = getShortcutMetricSteps(unitContext.units);
+  const fontSizeUiStep = unitContext.fontSizeToUi(shortcutSteps.fontSize);
+  const letterSpacingUiStep = unitContext.letterSpacingToUi(shortcutSteps.letterSpacing);
+
   const [textTypingState, setTextTypingState] = React.useState<TextTypingState>(() =>
     extractTextTypingState(textStyleProp, unitContext),
   );
@@ -310,7 +316,7 @@ const TextStyleToolbarGroupImpl = ({
                   handleTextStyleChange('fontSize', engineValue);
                 })}
                 unit={unitContext.labels.fontSize}
-                step={0.1}
+                step={fontSizeUiStep}
                 min={1}
                 max={72}
                 maxDecimalDigits={2}
@@ -554,7 +560,7 @@ const TextStyleToolbarGroupImpl = ({
                   handleTextStyleChange('letterSpacing', v !== null ? unitContext.letterSpacingToStyle(v) : null);
                 })}
                 unit={unitContext.labels.letterSpacing}
-                step={1}
+                step={letterSpacingUiStep}
                 maxDecimalDigits={2}
                 showStepButtons2
                 variant="compact"

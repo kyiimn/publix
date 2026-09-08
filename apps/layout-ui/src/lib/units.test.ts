@@ -7,6 +7,7 @@
  * 부동소수 비교는 `toBeCloseTo`를 사용한다 (왕복 안정성은 오차 1e-9 이내).
  */
 import { describe, it, expect } from 'vitest';
+import { DEFAULT_SHORTCUT_METRIC_STEPS } from 'layout-element/react';
 import {
   MM_PER_Q,
   MM_PER_H,
@@ -19,6 +20,7 @@ import {
   convertLineGapToStyle,
   convertLetterSpacingToUi,
   convertLetterSpacingToStyle,
+  getShortcutMetricSteps,
 } from './units';
 
 const FS = 4; // 기준 글자크기 4mm (신문 본문 표준)
@@ -193,5 +195,58 @@ describe('자간 변환 (엔진 em ↔ UI)', () => {
       const roundTrip = convertLetterSpacingToUi(convertLetterSpacingToStyle(uiValue, unit), unit);
       expect(roundTrip).toBeCloseTo(uiValue, 9);
     }
+  });
+});
+describe('getShortcutMetricSteps (단축키/±버튼 증감량)', () => {
+  it('Q 업체: fontSize step = 1Q (0.25mm)', () => {
+    const steps = getShortcutMetricSteps({ fontSize: 'Q', lineGap: 'percent', letterSpacing: 'percent' });
+    expect(steps.fontSize).toBeCloseTo(MM_PER_Q, 12);
+  });
+
+  it('pt 업체: fontSize step = 0.5pt (≈0.17639mm)', () => {
+    const steps = getShortcutMetricSteps({ fontSize: 'pt', lineGap: 'percent', letterSpacing: 'percent' });
+    expect(steps.fontSize).toBeCloseTo(MM_PER_PT / 2, 12);
+  });
+
+  it('mm 업체: fontSize step = 엔진 기본값(0.1mm)', () => {
+    const steps = getShortcutMetricSteps({ fontSize: 'mm', lineGap: 'percent', letterSpacing: 'percent' });
+    expect(steps.fontSize).toBe(DEFAULT_SHORTCUT_METRIC_STEPS.fontSize);
+    expect(steps.fontSize).toBe(0.1);
+  });
+
+  it('U 업체: letterSpacing step = 1U (0.03125em)', () => {
+    const steps = getShortcutMetricSteps({ fontSize: 'mm', lineGap: 'percent', letterSpacing: 'U' });
+    expect(steps.letterSpacing).toBeCloseTo(1 / U_PER_EM, 12);
+  });
+
+  it('% 업체: letterSpacing step = 엔진 기본값(0.01em = 1%)', () => {
+    const steps = getShortcutMetricSteps({ fontSize: 'mm', lineGap: 'percent', letterSpacing: 'percent' });
+    expect(steps.letterSpacing).toBe(DEFAULT_SHORTCUT_METRIC_STEPS.letterSpacing);
+    expect(steps.letterSpacing).toBe(0.01);
+  });
+
+  it('장평·공백비율은 단위 무관 엔진 기본값 고정 (항상 % 표시)', () => {
+    for (const fontSize of ['Q', 'pt', 'mm'] as const) {
+      const steps = getShortcutMetricSteps({ fontSize, lineGap: 'percent', letterSpacing: 'U' });
+      expect(steps.widthRatio).toBe(DEFAULT_SHORTCUT_METRIC_STEPS.widthRatio);
+      expect(steps.spaceRatio).toBe(DEFAULT_SHORTCUT_METRIC_STEPS.spaceRatio);
+    }
+  });
+
+  it('표시값 정합성: step을 표시 단위로 환산하면 정확히 1', () => {
+    const qSteps = getShortcutMetricSteps({ fontSize: 'Q', lineGap: 'percent', letterSpacing: 'percent' });
+    expect(convertFontSizeToUi(qSteps.fontSize, 'Q')).toBeCloseTo(1, 12);
+
+    const ptSteps = getShortcutMetricSteps({ fontSize: 'pt', lineGap: 'percent', letterSpacing: 'percent' });
+    expect(convertFontSizeToUi(ptSteps.fontSize, 'pt')).toBeCloseTo(0.5, 12);
+
+    const uSteps = getShortcutMetricSteps({ fontSize: 'mm', lineGap: 'percent', letterSpacing: 'U' });
+    expect(convertLetterSpacingToUi(uSteps.letterSpacing, 'U')).toBeCloseTo(1, 12);
+  });
+
+  it('최초 미설정 상태(폴백 mm/%/%)의 증감량은 엔진 기본값과 완전히 동일하다', () => {
+    // UnitContext가 404/오류 폴백으로 사용하는 기본 단위 세트와 동일 구성
+    const defaultSteps = getShortcutMetricSteps({ fontSize: 'mm', lineGap: 'percent', letterSpacing: 'percent' });
+    expect(defaultSteps).toEqual(DEFAULT_SHORTCUT_METRIC_STEPS);
   });
 });

@@ -17,7 +17,11 @@
  * 모든 변환은 반올림하지 않는다. 화면 표시 자릿수는 소비 측
  * (`UnitInput`의 `maxDecimalDigits`)의 책임이다.
  */
-import type { LineGapMode } from 'layout-element/react';
+import {
+  DEFAULT_SHORTCUT_METRIC_STEPS,
+  type LineGapMode,
+  type ShortcutMetricSteps,
+} from 'layout-element/react';
 
 /** 글자크기 UI 표시 단위. 엔진 저장값은 mm. */
 export type FontSizeUnit = 'Q' | 'pt' | 'mm';
@@ -255,3 +259,34 @@ export const convertLetterSpacingToStyle = (uiValue: number, unit: LetterSpacing
       return uiValue / 100;
   }
 };
+
+/**
+ * 업체 표시 단위에 맞는 단축키/±버튼 증감량(엔진 저장 단위)을 반환한다.
+ *
+ * - Q·U 등 비기본 단위: 단축키 1회가 **표시값 1만큼** 움직이도록 환산한다.
+ * - mm·percent(기본 단위, 설정 없는 업체의 폴백): 엔진 기본 상수
+ *   `DEFAULT_SHORTCUT_METRIC_STEPS`와 정확히 동일한 값을 반환한다 —
+ *   최초 미설정 상태에서의 증감량은 기존 엔진 기본 동작과 같다.
+ * - 장평(widthRatio)·공백비율(spaceRatio)은 항상 % 표시이므로 단위 무관 기본값 고정.
+ *
+ * `EditManager.shortcutSteps`에 주입하면 엔진 단축키가 이 값을 사용한다.
+ *
+ * @param units - 업체별 단위 설정
+ * @returns 필드별 증감량 (엔진 저장 단위: fontSize=mm, letterSpacing=em)
+ *
+ * @example
+ * getShortcutMetricSteps({ fontSize: 'Q', ... });   // fontSize: 0.25 (1Q)
+ * getShortcutMetricSteps({ fontSize: 'mm', ... });  // fontSize: 0.1 (엔진 기본값 그대로)
+ */
+export const getShortcutMetricSteps = (units: CompanyUnitConfig): ShortcutMetricSteps => ({
+  fontSize: units.fontSize === 'Q'
+    ? MM_PER_Q
+    : units.fontSize === 'pt'
+      ? MM_PER_PT / 2
+      : DEFAULT_SHORTCUT_METRIC_STEPS.fontSize,
+  letterSpacing: units.letterSpacing === 'U'
+    ? 1 / U_PER_EM
+    : DEFAULT_SHORTCUT_METRIC_STEPS.letterSpacing,
+  widthRatio: DEFAULT_SHORTCUT_METRIC_STEPS.widthRatio,
+  spaceRatio: DEFAULT_SHORTCUT_METRIC_STEPS.spaceRatio,
+});

@@ -26,6 +26,7 @@ import {
 } from '@/components/ui/select';
 import { UnitInput } from '@/components/ui/unit-input';
 import { useUnits } from '@/contexts/unit-context';
+import { getShortcutMetricSteps } from '@/lib/units';
 import {
   FONT_WEIGHT_OPTIONS,
   clampFontWeight,
@@ -123,7 +124,21 @@ export function TextStylePanel({
   paragraphDisabled,
   fieldErrors,
 }: TextStylePanelProps): React.ReactElement {
-  const { labels, fontSizeToUi, fontSizeToStyle, lineGapToUi, lineGapToStyle, letterSpacingToUi, letterSpacingToStyle } = useUnits();
+  const {
+    labels,
+    units,
+    fontSizeToUi,
+    fontSizeToStyle,
+    lineGapToUi,
+    lineGapToStyle,
+    letterSpacingToUi,
+    letterSpacingToStyle,
+  } = useUnits();
+
+  /** ±버튼 증감량(표시 단위) — 단축키 스텝과 동일 소스에서 파생 */
+  const shortcutSteps = getShortcutMetricSteps(units);
+  const fontSizeUiStep = fontSizeToUi(shortcutSteps.fontSize);
+  const letterSpacingUiStep = letterSpacingToUi(shortcutSteps.letterSpacing);
 
   const textStyleDisabled = disabled;
   const paragraphStyleDisabled = paragraphDisabled ?? disabled;
@@ -274,7 +289,7 @@ export function TextStylePanel({
               onTextStyleChange({ fontSize: Math.max(1, fontSizeToStyle(uiValue)) });
             }}
             unit={labels.fontSize}
-            step={0.1}
+            step={fontSizeUiStep}
             min={1}
             max={72}
             maxDecimalDigits={2}
@@ -325,7 +340,7 @@ export function TextStylePanel({
               onTextStyleChange({ letterSpacing: letterSpacingToStyle(uiValue) });
             }}
             unit={labels.letterSpacing}
-            step={1}
+            step={letterSpacingUiStep}
             maxDecimalDigits={2}
             showStepButtons2
             className="flex-1"

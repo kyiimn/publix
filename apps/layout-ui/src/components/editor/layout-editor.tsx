@@ -29,6 +29,8 @@ import { EditorToolbar } from '@/components/editor/editor-toolbar';
 import { EditorBottomBar } from '@/components/editor/editor-bottom-bar';
 import type { BoxDimensions } from '@/components/editor/layout-editor-utils';
 import { EditManagerProvider } from '@/contexts/edit-manager-context';
+import { useUnits } from '@/contexts/unit-context';
+import { useShortcutMetricSteps } from '@/hooks/editor/use-shortcut-metric-steps';
 import { EditorModeToolbar, type ToolbarMode } from '@/components/editor/editor-mode-toolbar';
 import { useEditorHistory } from '@/hooks/editor/use-editor-history';
 import { useEditorZoom } from '@/hooks/editor/use-editor-zoom';
@@ -198,6 +200,8 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
   const layoutDocRef = React.useRef<LayoutDocumentElement>(null);
   const editManagerRef = React.useRef<EditManager | null>(null);
   const [editManagerForProvider, setEditManagerForProvider] = React.useState<EditManager | null>(null);
+  const { units } = useUnits();
+  useShortcutMetricSteps(editManagerForProvider, units);
   /**
    * rAF flush에서 읽은 `element.data`의 reference를 저장한다.
    * `initialDocumentData` effect가 편집 기원의 데이터 변경에 의해 재실행될 때,
