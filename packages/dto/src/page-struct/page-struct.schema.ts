@@ -26,6 +26,13 @@ export const paragraphStyleSchema = z.object({
   lineGap: z.number().positive().optional(),
   verticalAlign: z.enum(["top", "center", "bottom"]).optional(),
   textAlign: z.enum(["left", "right", "center", "justify"]).optional(),
+  hangingPunctuation: z.union([
+    z.boolean(),
+    z.object({
+      lineEnd: z.union([z.boolean(), z.literal("always")]).optional(),
+      lineStart: z.boolean().optional(),
+    }),
+  ]).optional(),
 });
 
 /**
