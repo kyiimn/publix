@@ -61,6 +61,45 @@ export function computeEditableWidth(
 }
 
 /**
+ * 단 설정 패널/다이얼로그가 렌더링하는 최대 단 행 수.
+ * 단별 너비 입력 목록은 이 길이만큼 고정 렌더링되고, 비활성 단은 비활성화된다.
+ */
+export const MAX_COLUMNS = 10;
+/** 단 수 최소값. */
+export const MIN_COLUMNS = 1;
+
+/**
+ * 단별 너비 배열을 MAX_COLUMNS 길이로 채운다.
+ * columnCount 이하 인덱스는 실제 너비를 유지하고, 비어 있으면 균등 폭 기본값으로 채운다.
+ * columnCount 초과 인덱스는 0으로 채워 비활성 상태를 나타낸다.
+ *
+ * @param widths - 실제 단별 너비 배열 (길이 무관)
+ * @param columnCount - 활성 단 수
+ * @param editableWidth - 사용 가능 너비(mm)
+ * @param gap - 단 간격(mm)
+ * @returns 길이 MAX_COLUMNS인 너비 배열
+ * @example
+ * padColumnWidths([100], 1, 371, 0) // [100, 0, 0, ..., 0] (길이 10)
+ */
+export function padColumnWidths(
+  widths: number[],
+  columnCount: number,
+  editableWidth: number,
+  gap: number,
+): number[] {
+  const defaults = computeEqualColumnWidths(editableWidth, columnCount, gap);
+  const result: number[] = [];
+  for (let i = 0; i < MAX_COLUMNS; i++) {
+    if (i < columnCount) {
+      result.push(i < widths.length && widths[i] !== undefined ? widths[i]! : (defaults[i] ?? defaults[0]!));
+    } else {
+      result.push(0);
+    }
+  }
+  return result;
+}
+
+/**
  * 레이아웃 박스의 직접 자식이 단락인 경우에만 단락 요소를 반환한다.
  *
  * `LayoutBoxElement.contentType`은 재귀적 판별을 수행하므로
