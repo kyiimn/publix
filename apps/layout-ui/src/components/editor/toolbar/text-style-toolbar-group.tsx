@@ -15,6 +15,8 @@ import { UnitInput } from '@/components/ui/unit-input';
 import { IconCombo } from '@/components/ui/icon-combo';
 import { Kbd, KbdGroup } from '@/components/ui/kbd';
 import { cmykToHex } from '@/lib/cmyk-to-rgb';
+import { useUnits } from '@/contexts/unit-context';
+import { DEFAULT_FONT_SIZE } from 'layout-element/react';
 import type { TextStyle, ParagraphStyle, TextAlign, VerticalAlign } from 'layout-element/react';
 import {
   FormatAlignCenter,
@@ -56,6 +58,11 @@ const VERTICAL_ALIGN_OPTIONS: { value: VerticalAlign; label: string; icon: React
 type PartialTextStyle = Partial<TextStyle>;
 type PartialParagraphStyle = Partial<ParagraphStyle>;
 
+/**
+ * 툴바 UnitInput 필드의 로컬 타이핑 상태.
+ * 값은 업체 표시 단위값(변환 후)으로 저장한다 — 타이핑 중 원시 문자열을
+ * 보존하기 위한 typing state이며, 커밋 시 UnitContext 변환을 거쳐 엔진값이 된다.
+ */
 type TextTypingState = {
   fontSize: number | null;
   letterSpacing: number | null;
@@ -68,16 +75,45 @@ type ParagraphTypingState = {
   lineGap: number | null;
 };
 
-const extractTextTypingState = (prop: PartialTextStyle | undefined): TextTypingState => ({
-  fontSize: prop?.fontSize ?? null,
-  letterSpacing: prop?.letterSpacing != null ? prop.letterSpacing * 100 : null,
+/**
+ * 스타일 prop(엔진 저장값)을 타이핑 상태(업체 표시 단위값)로 추출한다.
+ *
+ * fontSize/letterSpacing/lineGap은 UnitContext 변환을 적용하고,
+ * widthRatio/spaceRatio/indent는 종래처럼 ×100 percent로 유지한다
+ * (이 필드들은 UnitContext 관리 단위가 아니다).
+ *
+ * @param prop - 스타일 부분 객체 (엔진 저장값)
+ * @param units - UnitContext 값 (변환 함수 바인딩)
+ * @returns 타이핑 상태
+ */
+const extractTextTypingState = (
+  prop: PartialTextStyle | undefined,
+  units: ReturnType<typeof useUnits>,
+): TextTypingState => ({
+  fontSize: prop?.fontSize != null ? units.fontSizeToUi(prop.fontSize) : null,
+  letterSpacing: prop?.letterSpacing != null ? units.letterSpacingToUi(prop.letterSpacing) : null,
   widthRatio: prop?.widthRatio != null ? prop.widthRatio * 100 : null,
   spaceRatio: prop?.spaceRatio != null ? prop.spaceRatio * 100 : null,
   indent: prop?.indent != null ? prop.indent * 100 : null,
 });
 
-const extractParagraphTypingState = (prop: PartialParagraphStyle | undefined): ParagraphTypingState => ({
-  lineGap: prop?.lineGap != null ? prop.lineGap * 100 : null,
+/**
+ * 문단 스타일 prop(엔진 저장값)을 타이핑 상태(업체 표시 단위값)로 추출한다.
+ * 크로스 도메인 표시를 위해 기준 fontSize(mm)가 필요하다.
+ *
+ * @param prop - 문단 스타일 부분 객체 (엔진 저장값)
+ * @param fontSizeMm - 기준 글자크기 (mm)
+ * @param units - UnitContext 값 (변환 함수 바인딩)
+ * @returns 타이핑 상태
+ */
+const extractParagraphTypingState = (
+  prop: PartialParagraphStyle | undefined,
+  fontSizeMm: number,
+  units: ReturnType<typeof useUnits>,
+): ParagraphTypingState => ({
+  lineGap: prop?.lineGap != null
+    ? units.lineGapToUi(prop.lineGap, prop.lineGapMode ?? 'ratio', fontSizeMm)
+    : null,
 });
 
 const setTextTypingField = (
@@ -193,15 +229,19 @@ const TextStyleToolbarGroupImpl = ({
   fontOptions,
   colorOptions,
 }: TextStyleToolbarGroupProps): React.ReactElement => {
+  const unitContext = useUnits();
   const textStyleDisabled = textStyleProp === undefined;
   const paragraphStyleDisabled = paragraphStyleProp === undefined;
   const showNullOption = paragraphBoxCount !== 1;
 
+  /** 행간 크로스 도메인 표시 기준 글자크기 (mm) — 스타일에 없으면 엔진 기본값 */
+  const lineGapBaseFontSizeMm = textStyleProp?.fontSize ?? DEFAULT_FONT_SIZE;
+
   const [textTypingState, setTextTypingState] = React.useState<TextTypingState>(() =>
-    extractTextTypingState(textStyleProp),
+    extractTextTypingState(textStyleProp, unitContext),
   );
   const [paragraphTypingState, setParagraphTypingState] = React.useState<ParagraphTypingState>(() =>
-    extractParagraphTypingState(paragraphStyleProp),
+    extractParagraphTypingState(paragraphStyleProp, lineGapBaseFontSizeMm, unitContext),
   );
 
   const prevKeyRef = React.useRef(selectionKey);
@@ -217,9 +257,9 @@ const TextStyleToolbarGroupImpl = ({
     prevKeyRef.current = selectionKey;
     prevTextStyleRef.current = textStyleProp;
     prevParagraphStyleRef.current = paragraphStyleProp;
-    setTextTypingState(extractTextTypingState(textStyleProp));
-    setParagraphTypingState(extractParagraphTypingState(paragraphStyleProp));
-  }, [selectionKey, textStyleProp, paragraphStyleProp]);
+    setTextTypingState(extractTextTypingState(textStyleProp, unitContext));
+    setParagraphTypingState(extractParagraphTypingState(paragraphStyleProp, lineGapBaseFontSizeMm, unitContext));
+  }, [selectionKey, textStyleProp, paragraphStyleProp, unitContext, lineGapBaseFontSizeMm]);
 
   const handleTextStyleChange = React.useCallback(
     (field: keyof TextStyle, value: number | string | null): void => {
@@ -265,13 +305,15 @@ const TextStyleToolbarGroupImpl = ({
                 disabled={textStyleDisabled}
                 value={textTypingState.fontSize}
                 onChange={nullableUnitChange((v) => {
-                  setTextTypingState((prev) => setTextTypingField(prev, 'fontSize', v !== null ? Math.max(1, v) : null));
-                  handleTextStyleChange('fontSize', v !== null ? Math.max(1, v) : null);
+                  const engineValue = v !== null ? Math.max(1, unitContext.fontSizeToStyle(v)) : null;
+                  setTextTypingState((prev) => setTextTypingField(prev, 'fontSize', v));
+                  handleTextStyleChange('fontSize', engineValue);
                 })}
-                unit="mm"
+                unit={unitContext.labels.fontSize}
                 step={0.1}
                 min={1}
                 max={72}
+                maxDecimalDigits={2}
                 showStepButtons2
                 variant="compact"
                 className="w-24"
@@ -477,12 +519,17 @@ const TextStyleToolbarGroupImpl = ({
                 value={paragraphTypingState.lineGap}
                 onChange={nullableUnitChange((v) => {
                   setParagraphTypingState((prev) => setParagraphTypingField(prev, 'lineGap', v));
-                  handleParagraphStyleChange('lineGap', v !== null ? Math.max(50, Math.min(300, v)) / 100 : null);
+                  if (v === null) {
+                    handleParagraphStyleChange('lineGap', null);
+                    return;
+                  }
+                  const { lineGap, lineGapMode } = unitContext.lineGapToStyle(v);
+                  handleParagraphStyleChange('lineGap', lineGap);
+                  handleParagraphStyleChange('lineGapMode', lineGapMode);
                 })}
-                unit="%"
+                unit={unitContext.labels.lineGap}
                 step={1}
-                min={50}
-                max={300}
+                maxDecimalDigits={2}
                 showStepButtons2
                 variant="compact"
                 className="w-20"
@@ -504,10 +551,11 @@ const TextStyleToolbarGroupImpl = ({
                 value={textTypingState.letterSpacing}
                 onChange={nullableUnitChange((v) => {
                   setTextTypingState((prev) => setTextTypingField(prev, 'letterSpacing', v));
-                  handleTextStyleChange('letterSpacing', v !== null ? v / 100 : null);
+                  handleTextStyleChange('letterSpacing', v !== null ? unitContext.letterSpacingToStyle(v) : null);
                 })}
-                unit="%"
+                unit={unitContext.labels.letterSpacing}
                 step={1}
+                maxDecimalDigits={2}
                 showStepButtons2
                 variant="compact"
                 className="w-20"

@@ -3,12 +3,18 @@
  * text-style-dialog, document-setting-dialog, page-struct-dialog이
  * 동일한 UI를 공유하도록 추출한 controlled component.
  *
- * - `Partial<TextStyle>` / `Partial<ParagraphStyle>` 값을 받아 렌더링한다.
+ * - `Partial<TextStyle>` / `Partial<ParagraphStyle>` 값(엔진 저장값)을 받아 렌더링한다.
  * - `undefined` 필드는 "선택안함"으로 표시된다.
- * - 변경 시 해당 필드만 포함한 patch 객체를 `onTextStyleChange` / `onParagraphStyleChange`로 전달한다.
+ * - 변경 시 해당 필드만 포함한 patch 객체(엔진 저장값)를
+ *   `onTextStyleChange` / `onParagraphStyleChange`로 전달한다.
+ * - 표시 단위는 `UnitContext`(useUnits)가 제공하는 업체별 단위로 변환한다.
+ *   패널 외부(다이얼로그)는 단위 변환에 관여하지 않는다.
+ * - 행간 크로스 도메인 설정 시 patch에 `lineGapMode`가 함께 전달된다
+ *   (예: 스타일 ratio + 업체 H 단위 → `{ lineGap, lineGapMode: 'fixed' }`).
  */
 import * as React from 'react';
 import type { TextStyle, ParagraphStyle, TextAlign, VerticalAlign, HangingPunctuationConfig } from 'layout-element/react';
+import { DEFAULT_FONT_SIZE } from 'layout-element/react';
 import { Button } from '@/components/ui/button';
 import { ButtonGroup } from '@/components/ui/button-group';
 import {
@@ -19,6 +25,7 @@ import {
   SelectValue,
 } from '@/components/ui/select';
 import { UnitInput } from '@/components/ui/unit-input';
+import { useUnits } from '@/contexts/unit-context';
 import {
   FONT_WEIGHT_OPTIONS,
   clampFontWeight,
@@ -116,8 +123,17 @@ export function TextStylePanel({
   paragraphDisabled,
   fieldErrors,
 }: TextStylePanelProps): React.ReactElement {
+  const { labels, fontSizeToUi, fontSizeToStyle, lineGapToUi, lineGapToStyle, letterSpacingToUi, letterSpacingToStyle } = useUnits();
+
   const textStyleDisabled = disabled;
   const paragraphStyleDisabled = paragraphDisabled ?? disabled;
+
+  /**
+   * 행간 크로스 도메인 표시의 기준 글자크기 (mm).
+   * ratio 스타일을 fixed 계열 단위(H·pt·mm)로 표시할 때 행높이 mm 산출에 필요하다.
+   * 문단 스타일에 fontSize가 없으면(다중 선택 등) 엔진 기본값을 사용한다.
+   */
+  const lineGapBaseFontSizeMm = ts.fontSize ?? DEFAULT_FONT_SIZE;
 
   const handleFontFamilyChange = React.useCallback(
     (value: string | null) => {
@@ -246,15 +262,22 @@ export function TextStylePanel({
           <FormatSize fontSize="small" className="shrink-0 text-muted-foreground" />
           <UnitInput
             disabled={textStyleDisabled}
-            value={ts.fontSize != null ? ts.fontSize : null}
+            value={ts.fontSize != null ? fontSizeToUi(ts.fontSize) : null}
             onChange={(e) => {
-              const v = Number(e.target.value);
-              onTextStyleChange({ fontSize: Number.isNaN(v) ? undefined : Math.max(1, v) });
+              const raw = e.target.value;
+              if (raw === '') {
+                onTextStyleChange({ fontSize: undefined });
+                return;
+              }
+              const uiValue = Number(raw);
+              if (Number.isNaN(uiValue)) return;
+              onTextStyleChange({ fontSize: Math.max(1, fontSizeToStyle(uiValue)) });
             }}
-            unit="mm"
+            unit={labels.fontSize}
             step={0.1}
             min={1}
             max={72}
+            maxDecimalDigits={2}
             showStepButtons2
             className="flex-1"
           />
@@ -263,15 +286,21 @@ export function TextStylePanel({
           <FormatLineSpacing fontSize="small" className="shrink-0 text-muted-foreground" />
           <UnitInput
             disabled={paragraphStyleDisabled}
-            value={ps.lineGap != null ? ps.lineGap * 100 : null}
+            value={ps.lineGap != null ? lineGapToUi(ps.lineGap, ps.lineGapMode ?? 'ratio', lineGapBaseFontSizeMm) : null}
             onChange={(e) => {
-              const v = Number(e.target.value);
-              onParagraphStyleChange({ lineGap: Number.isNaN(v) ? undefined : Math.max(50, Math.min(300, v)) / 100 });
+              const raw = e.target.value;
+              if (raw === '') {
+                onParagraphStyleChange({ lineGap: undefined, lineGapMode: undefined });
+                return;
+              }
+              const uiValue = Number(raw);
+              if (Number.isNaN(uiValue)) return;
+              const { lineGap, lineGapMode } = lineGapToStyle(uiValue);
+              onParagraphStyleChange({ lineGap, lineGapMode });
             }}
-            unit="%"
+            unit={labels.lineGap}
             step={1}
-            min={50}
-            max={300}
+            maxDecimalDigits={2}
             showStepButtons2
             className="flex-1"
           />
@@ -284,13 +313,20 @@ export function TextStylePanel({
           <LetterSpacingIcon size={20} className="shrink-0 text-muted-foreground" />
           <UnitInput
             disabled={textStyleDisabled}
-            value={ts.letterSpacing != null ? ts.letterSpacing * 100 : null}
+            value={ts.letterSpacing != null ? letterSpacingToUi(ts.letterSpacing) : null}
             onChange={(e) => {
-              const v = Number(e.target.value);
-              onTextStyleChange({ letterSpacing: Number.isNaN(v) ? undefined : v / 100 });
+              const raw = e.target.value;
+              if (raw === '') {
+                onTextStyleChange({ letterSpacing: undefined });
+                return;
+              }
+              const uiValue = Number(raw);
+              if (Number.isNaN(uiValue)) return;
+              onTextStyleChange({ letterSpacing: letterSpacingToStyle(uiValue) });
             }}
-            unit="%"
+            unit={labels.letterSpacing}
             step={1}
+            maxDecimalDigits={2}
             showStepButtons2
             className="flex-1"
           />

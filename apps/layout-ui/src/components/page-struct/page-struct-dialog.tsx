@@ -30,7 +30,7 @@ import { fetchApi } from '@/lib/api';
 import { LayoutEditor } from '@/components/editor/layout-editor';
 import type { DocumentData } from 'layout-element/react';
 import type { TextStyle } from 'layout-element/react';
-import type { ParagraphStyle } from 'layout-element/react';
+import type { ParagraphStyle, LineGapMode } from 'layout-element/react';
 import type { TextAlign, VerticalAlign, HangingPunctuationConfig } from 'layout-element/react';
 import {
   Select,
@@ -192,7 +192,9 @@ export function PageStructDialog({
   const [tsIndent, setTsIndent] = React.useState<number>(DEFAULT_TEXT_STYLE_SETTING.indent * 100);
   const [tsSpaceRatio, setTsSpaceRatio] = React.useState<number>(DEFAULT_TEXT_STYLE_SETTING.spaceRatio * 100);
 
-  const [psLineGap, setPsLineGap] = React.useState<number>(DEFAULT_PARAGRAPH_STYLE_SETTING.lineGap * 100);
+  // lineGap/lineGapMode — 엔진 저장값 쌍으로 보존 (단위 변환은 TextStylePanel이 담당)
+  const [psLineGap, setPsLineGap] = React.useState<number>(DEFAULT_PARAGRAPH_STYLE_SETTING.lineGap);
+  const [psLineGapMode, setPsLineGapMode] = React.useState<LineGapMode>(DEFAULT_PARAGRAPH_STYLE_SETTING.lineGapMode);
   const [psTextAlign, setPsTextAlign] = React.useState<TextAlign>(DEFAULT_PARAGRAPH_STYLE_SETTING.textAlign);
   const [psVerticalAlign, setPsVerticalAlign] = React.useState<VerticalAlign>(DEFAULT_PARAGRAPH_STYLE_SETTING.verticalAlign);
   const [psHangingPunctuation, setPsHangingPunctuation] = React.useState<boolean | HangingPunctuationConfig>(DEFAULT_PARAGRAPH_STYLE_SETTING.hangingPunctuation);
@@ -274,7 +276,8 @@ export function PageStructDialog({
           setTsWidthRatio(freshTextStyle.widthRatio * 100);
           setTsIndent(freshTextStyle.indent * 100);
           setTsSpaceRatio(freshTextStyle.spaceRatio * 100);
-          setPsLineGap(freshParagraphStyle.lineGap * 100);
+          setPsLineGap(freshParagraphStyle.lineGap);
+          setPsLineGapMode(freshParagraphStyle.lineGapMode);
           setPsTextAlign(freshParagraphStyle.textAlign);
           setPsVerticalAlign(freshParagraphStyle.verticalAlign);
           setPsHangingPunctuation(freshParagraphStyle.hangingPunctuation);
@@ -323,7 +326,8 @@ export function PageStructDialog({
       setTsWidthRatio(freshTextStyle.widthRatio * 100);
       setTsIndent(freshTextStyle.indent * 100);
       setTsSpaceRatio(freshTextStyle.spaceRatio * 100);
-      setPsLineGap(freshParagraphStyle.lineGap * 100);
+      setPsLineGap(freshParagraphStyle.lineGap);
+      setPsLineGapMode(freshParagraphStyle.lineGapMode);
       setPsTextAlign(freshParagraphStyle.textAlign);
       setPsVerticalAlign(freshParagraphStyle.verticalAlign);
       setPsHangingPunctuation(freshParagraphStyle.hangingPunctuation);
@@ -366,7 +370,8 @@ export function PageStructDialog({
         color: tsColor,
       };
       const submittedParagraphStyle: ParagraphStyleSetting = {
-        lineGap: psLineGap / 100,
+        lineGap: psLineGap,
+        lineGapMode: psLineGapMode,
         textAlign: psTextAlign,
         verticalAlign: psVerticalAlign,
         hangingPunctuation: psHangingPunctuation,
@@ -387,7 +392,7 @@ export function PageStructDialog({
         setSubmitting(false);
       }
     },
-    [form, tsFontFamily, tsFontSize, tsFontWeight, tsFontStyle, tsColor, tsLetterSpacing, tsWidthRatio, tsIndent, tsSpaceRatio, psLineGap, psTextAlign, psVerticalAlign, psHangingPunctuation, isEdit, pageStruct, onSaved, onOpenChange, onSubmit],
+    [form, tsFontFamily, tsFontSize, tsFontWeight, tsFontStyle, tsColor, tsLetterSpacing, tsWidthRatio, tsIndent, tsSpaceRatio, psLineGap, psLineGapMode, psTextAlign, psVerticalAlign, psHangingPunctuation, isEdit, pageStruct, onSaved, onOpenChange, onSubmit],
   );
 
   const handleDelete = React.useCallback(async () => {
@@ -438,7 +443,8 @@ export function PageStructDialog({
       ...(tsColor !== '' && { color: tsColor }),
     };
     const previewParagraphStyle: ParagraphStyle = {
-      lineGap: psLineGap / 100,
+      lineGap: psLineGap,
+      lineGapMode: psLineGapMode,
       textAlign: psTextAlign,
       verticalAlign: psVerticalAlign,
       hangingPunctuation: psHangingPunctuation,
@@ -468,7 +474,7 @@ export function PageStructDialog({
         },
       }],
     };
-  }, [form.width, form.height, form.paddingTop, form.paddingBottom, form.paddingLeft, form.paddingRight, columnWidths, columnCount, form.gap, tsFontFamily, tsFontSize, tsFontWeight, tsFontStyle, tsColor, tsLetterSpacing, tsWidthRatio, tsIndent, tsSpaceRatio, psLineGap, psTextAlign, psVerticalAlign, psHangingPunctuation]);
+  }, [form.width, form.height, form.paddingTop, form.paddingBottom, form.paddingLeft, form.paddingRight, columnWidths, columnCount, form.gap, tsFontFamily, tsFontSize, tsFontWeight, tsFontStyle, tsColor, tsLetterSpacing, tsWidthRatio, tsIndent, tsSpaceRatio, psLineGap, psLineGapMode, psTextAlign, psVerticalAlign, psHangingPunctuation]);
 
   const syncColumnWidthsOnPaddingOrWidthChange = React.useCallback(() => {
     const nextEditableWidth = computeEditableWidth(form.width, form.paddingLeft, form.paddingRight);
@@ -758,7 +764,8 @@ export function PageStructDialog({
                       color: tsColor,
                     }}
                     paragraphStyle={{
-                      lineGap: psLineGap / 100,
+                      lineGap: psLineGap,
+                      lineGapMode: psLineGapMode,
                       textAlign: psTextAlign,
                       verticalAlign: psVerticalAlign,
                       hangingPunctuation: psHangingPunctuation,
@@ -775,7 +782,8 @@ export function PageStructDialog({
                       if ('color' in patch) setTsColor(patch.color ?? '');
                     }}
                     onParagraphStyleChange={(patch) => {
-                      if (patch.lineGap !== undefined) setPsLineGap(patch.lineGap * 100);
+                      if (patch.lineGap !== undefined) setPsLineGap(patch.lineGap);
+                      if (patch.lineGapMode !== undefined) setPsLineGapMode(patch.lineGapMode);
                       if (patch.textAlign !== undefined) setPsTextAlign(patch.textAlign);
                       if (patch.verticalAlign !== undefined) setPsVerticalAlign(patch.verticalAlign);
                       if (patch.hangingPunctuation !== undefined) setPsHangingPunctuation(patch.hangingPunctuation);

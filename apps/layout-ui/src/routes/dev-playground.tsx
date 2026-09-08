@@ -3,6 +3,7 @@ import { createFileRoute, redirect } from '@tanstack/react-router';
 import { SidebarProvider } from '@/components/ui/sidebar';
 import { TooltipProvider } from '@/components/ui/tooltip';
 import { LayoutEditor } from '@/components/editor/layout-editor';
+import { UnitProvider } from '@/contexts/unit-context';
 import type { DocumentData } from 'layout-element/react';
 
 /**
@@ -126,8 +127,9 @@ function DevPlaygroundPage(): React.ReactElement {
   const [isDirty, setIsDirty] = React.useState(false);
 
   return (
-    <div className="flex h-svh overflow-hidden">
-      <SidebarProvider>
+    <UnitProvider companyUid="">
+      <div className="flex h-svh overflow-hidden">
+        <SidebarProvider>
         <TooltipProvider>
           <div className="flex w-full h-full flex-col">
             <div className="flex items-center gap-2 bg-muted/50 px-4 py-1.5 text-xs text-muted-foreground">
@@ -145,6 +147,7 @@ function DevPlaygroundPage(): React.ReactElement {
           </div>
         </TooltipProvider>
       </SidebarProvider>
-    </div>
+      </div>
+    </UnitProvider>
   );
 }

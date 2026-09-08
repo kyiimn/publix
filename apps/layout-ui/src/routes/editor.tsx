@@ -38,6 +38,7 @@ import { LayoutEditor, type PageInfo, type LayoutEditorHandle } from '@/componen
 import { ProofPrinterSelectDialog } from '@/components/printer-info/proof-printer-select-dialog';
 import { useWorkspace } from '@/contexts/workspace-context';
 import { EditorDialogProvider } from '@/contexts/editor-dialog-context';
+import { UnitProvider } from '@/contexts/unit-context';
 import { useUnsavedChangesGuard } from '@/hooks/use-unsaved-changes-guard';
 import { SidebarAutoToggle } from '@/hooks/use-sidebar-auto-toggle';
 import { fetchApi, ApiError, buildQueryString, getErrorMessage } from '@/lib/api';
@@ -47,6 +48,7 @@ import { toast } from '@/components/ui/toast';
 import { createLogger } from '@paper-gen/core';
 import type { DocumentData } from 'layout-element/react';
 import { extractEditorMetadata, injectEditorMetadata, type EditorMetadata } from '@/lib/editor-metadata';
+import { useAuth } from '@/stores/auth-store';
 import type { ZoomMode } from '@/components/editor/zoom-bar';
 import type {
   SectionListResponse,
@@ -87,6 +89,7 @@ export const Route = createFileRoute('/editor')({
 
 function EditorPage(): React.ReactElement {
   const { mediaUid, medias } = useWorkspace();
+  const { user } = useAuth();
   const [pubDate, setPubDate] = React.useState<string>(today());
 
   // ── 편집 상태 (기존 $uid.tsx + index.tsx 흡수) ─────────────────────────
@@ -655,8 +658,9 @@ function EditorPage(): React.ReactElement {
   }, [pageLayout]);
 
   return (
-    <div className="flex h-svh overflow-hidden">
-      <SidebarProvider>
+    <UnitProvider companyUid={user?.companyUid ?? ''}>
+      <div className="flex h-svh overflow-hidden">
+        <SidebarProvider>
         <TooltipProvider>
           <EditorDialogProvider
             value={{
@@ -826,6 +830,7 @@ function EditorPage(): React.ReactElement {
           </EditorDialogProvider>
         </TooltipProvider>
       </SidebarProvider>
-    </div>
+      </div>
+    </UnitProvider>
   );
 }

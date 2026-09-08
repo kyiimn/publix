@@ -11,6 +11,7 @@ import {
   MapIcon,
   Type,
   Palette,
+  Ruler,
   FileText,
   LayoutGrid,
   CalendarOff,
@@ -21,6 +22,9 @@ import { SidebarProvider } from '@/components/ui/sidebar';
 import { TooltipProvider } from '@/components/ui/tooltip';
 import { AppShell, type NavGroup } from '@/components/layout/app-shell';
 import { useRouteSearchMemory } from '@/contexts/route-search-memory-context';
+import { UnitProvider } from '@/contexts/unit-context';
+import { UnitInfoDialog } from '@/components/unit-info/unit-info-dialog';
+import { useAuth } from '@/stores/auth-store';
 
 const MEDIA_FILTER_ITEMS = new Set([
   '/admin/section',
@@ -47,26 +51,10 @@ const PUBLISH_ITEMS = [
   { label: '광고지역', icon: MapIcon, to: '/admin/ad-region' as const },
 ] as const;
 
-const LAYOUT_ITEMS = [
-  { label: '글꼴', icon: Type, to: '/admin/font-info' as const },
-  { label: '색상', icon: Palette, to: '/admin/color-info' as const },
-  { label: '면정보', icon: FileText, to: '/admin/page' as const },
-  { label: '지면구조', icon: LayoutGrid, to: '/admin/page-struct' as const },
-  { label: '광고규격', icon: Megaphone, to: '/admin/ad-info' as const },
-  { label: '휴간일', icon: CalendarOff, to: '/admin/holiday' as const },
-] as const;
-
 const OUTPUT_ITEMS = [
   { label: '전송', icon: Send, to: '/admin/output' as const },
   { label: '교정프린터', icon: Printer, to: '/admin/printer' as const },
 ] as const;
-
-const ADMIN_GROUPS: readonly NavGroup[] = [
-  { label: '계정', items: ACCOUNT_ITEMS },
-  { label: '게재', items: PUBLISH_ITEMS },
-  { label: '조판', items: LAYOUT_ITEMS },
-  { label: '송출', items: OUTPUT_ITEMS },
-];
 
 export const Route = createFileRoute('/admin')({
   beforeLoad: ({ context }) => {
@@ -79,10 +67,29 @@ export const Route = createFileRoute('/admin')({
 });
 
 function AdminLayout(): React.ReactElement {
+  const { user } = useAuth();
   const mediaUid = useRouterState({
     select: (s) => (s.location.search as { mediaUid?: string }).mediaUid ?? '',
   });
   const { getSearch } = useRouteSearchMemory();
+  const [unitDialogOpen, setUnitDialogOpen] = React.useState(false);
+
+  const LAYOUT_ITEMS = [
+    { label: '글꼴', icon: Type, to: '/admin/font-info' as const },
+    { label: '색상', icon: Palette, to: '/admin/color-info' as const },
+    { label: '단위', icon: Ruler, onClick: (): void => { setUnitDialogOpen(true); } },
+    { label: '면정보', icon: FileText, to: '/admin/page' as const },
+    { label: '지면구조', icon: LayoutGrid, to: '/admin/page-struct' as const },
+    { label: '광고규격', icon: Megaphone, to: '/admin/ad-info' as const },
+    { label: '휴간일', icon: CalendarOff, to: '/admin/holiday' as const },
+  ] as const;
+
+  const ADMIN_GROUPS: readonly NavGroup[] = [
+    { label: '계정', items: ACCOUNT_ITEMS },
+    { label: '게재', items: PUBLISH_ITEMS },
+    { label: '조판', items: LAYOUT_ITEMS },
+    { label: '송출', items: OUTPUT_ITEMS },
+  ];
 
   const buildLinkProps = (to: string) => {
     const saved = getSearch(to);
@@ -93,12 +100,15 @@ function AdminLayout(): React.ReactElement {
   };
 
   return (
-    <SidebarProvider className="max-h-svh">
-      <TooltipProvider>
-        <AppShell roleLabel="관리" groups={ADMIN_GROUPS} linkProps={buildLinkProps}>
-          <Outlet />
-        </AppShell>
-      </TooltipProvider>
-    </SidebarProvider>
+    <UnitProvider companyUid={user?.companyUid ?? ''}>
+      <SidebarProvider className="max-h-svh">
+        <TooltipProvider>
+          <AppShell roleLabel="관리" groups={ADMIN_GROUPS} linkProps={buildLinkProps}>
+            <Outlet />
+          </AppShell>
+        </TooltipProvider>
+      </SidebarProvider>
+      <UnitInfoDialog open={unitDialogOpen} onOpenChange={setUnitDialogOpen} />
+    </UnitProvider>
   );
 }

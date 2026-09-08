@@ -5,6 +5,8 @@ import { SidebarProvider } from '@/components/ui/sidebar';
 import { TooltipProvider } from '@/components/ui/tooltip';
 import { AppShell, type NavGroup } from '@/components/layout/app-shell';
 import { MediaSelector } from '@/components/layout/media-selector';
+import { UnitProvider } from '@/contexts/unit-context';
+import { useAuth } from '@/stores/auth-store';
 
 const PLAN_ITEMS = [
   { label: '일일계획' as const, icon: CalendarDays, to: '/planner/daily' as const },
@@ -40,15 +42,19 @@ export const Route = createFileRoute('/planner')({
 });
 
 function PlannerLayout(): React.ReactElement {
+  const { user } = useAuth();
+
   return (
-    <div className="flex h-svh overflow-hidden">
-      <SidebarProvider>
-        <TooltipProvider>
-          <AppShell roleLabel="지면계획" groups={PLANNER_GROUPS} mediaSelector={<MediaSelector />}>
-            <Outlet />
-          </AppShell>
-        </TooltipProvider>
-      </SidebarProvider>
-    </div>
+    <UnitProvider companyUid={user?.companyUid ?? ''}>
+      <div className="flex h-svh overflow-hidden">
+        <SidebarProvider>
+          <TooltipProvider>
+            <AppShell roleLabel="지면계획" groups={PLANNER_GROUPS} mediaSelector={<MediaSelector />}>
+              <Outlet />
+            </AppShell>
+          </TooltipProvider>
+        </SidebarProvider>
+      </div>
+    </UnitProvider>
   );
 }

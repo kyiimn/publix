@@ -36,7 +36,7 @@ import {
   DEFAULT_VERTICAL_ALIGN,
   LayoutDocument,
 } from 'layout-element/react';
-import type { DocumentData, TextStyle, ParagraphStyle, TextAlign, VerticalAlign, HangingPunctuationConfig } from 'layout-element/react';
+import type { DocumentData, TextStyle, ParagraphStyle, TextAlign, VerticalAlign, HangingPunctuationConfig, LineGapMode } from 'layout-element/react';
 import type { ColumnSetting } from '@/components/editor/column-setting';
 import {
   computeEqualColumnWidths,
@@ -108,7 +108,9 @@ export function DocumentSettingDialog({
   const [widthRatio, setWidthRatio] = React.useState<number>(textStyleProp.widthRatio * 100);
   const [indent, setIndent] = React.useState<number>(textStyleProp.indent * 100);
   const [spaceRatio, setSpaceRatio] = React.useState<number>(textStyleProp.spaceRatio * 100);
-  const [lineGap, setLineGap] = React.useState<number>(paragraphStyleProp.lineGap * 100);
+  // lineGap/lineGapMode — 엔진 저장값 쌍으로 보존 (단위 변환은 TextStylePanel이 담당)
+  const [lineGap, setLineGap] = React.useState<number>(paragraphStyleProp.lineGap);
+  const [lineGapMode, setLineGapMode] = React.useState<LineGapMode>(paragraphStyleProp.lineGapMode);
   const [textAlign, setTextAlign] = React.useState<TextAlign>(paragraphStyleProp.textAlign);
   const [verticalAlign, setVerticalAlign] = React.useState<VerticalAlign>(paragraphStyleProp.verticalAlign);
   const [hangingPunctuation, setHangingPunctuation] = React.useState<boolean | HangingPunctuationConfig>(paragraphStyleProp.hangingPunctuation);
@@ -131,7 +133,8 @@ export function DocumentSettingDialog({
     setWidthRatio(textStyleProp.widthRatio * 100);
     setIndent(textStyleProp.indent * 100);
     setSpaceRatio(textStyleProp.spaceRatio * 100);
-    setLineGap(paragraphStyleProp.lineGap * 100);
+    setLineGap(paragraphStyleProp.lineGap);
+    setLineGapMode(paragraphStyleProp.lineGapMode);
     setTextAlign(paragraphStyleProp.textAlign);
     setVerticalAlign(paragraphStyleProp.verticalAlign);
     setHangingPunctuation(paragraphStyleProp.hangingPunctuation);
@@ -220,7 +223,8 @@ export function DocumentSettingDialog({
       ...(color !== '' && { color }),
     };
     const paragraphStyleValue: ParagraphStyle = {
-      lineGap: lineGap / 100,
+      lineGap,
+      lineGapMode,
       textAlign,
       verticalAlign,
       hangingPunctuation,
@@ -250,7 +254,7 @@ export function DocumentSettingDialog({
         },
       }],
     };
-  }, [fontFamily, fontWeight, fontSize, fontStyle, color, letterSpacing, widthRatio, indent, spaceRatio, lineGap, textAlign, verticalAlign, hangingPunctuation]);
+  }, [fontFamily, fontWeight, fontSize, fontStyle, color, letterSpacing, widthRatio, indent, spaceRatio, lineGap, lineGapMode, textAlign, verticalAlign, hangingPunctuation]);
 
   const handleConfirm = React.useCallback(() => {
     const activeWidths = columnWidths.slice(0, columnCount);
@@ -267,14 +271,15 @@ export function DocumentSettingDialog({
       color,
     };
     const paragraphResult: ParagraphStyleSetting = {
-      lineGap: lineGap / 100,
+      lineGap,
+      lineGapMode,
       textAlign,
       verticalAlign,
       hangingPunctuation,
     };
     onConfirm(columnResult, textResult, paragraphResult);
     onOpenChange(false);
-  }, [columnCount, columnWidths, gap, fontFamily, fontSize, fontWeight, fontStyle, color, letterSpacing, widthRatio, indent, spaceRatio, lineGap, textAlign, verticalAlign, hangingPunctuation, onConfirm, onOpenChange]);
+  }, [columnCount, columnWidths, gap, fontFamily, fontSize, fontWeight, fontStyle, color, letterSpacing, widthRatio, indent, spaceRatio, lineGap, lineGapMode, textAlign, verticalAlign, hangingPunctuation, onConfirm, onOpenChange]);
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -372,7 +377,8 @@ export function DocumentSettingDialog({
                   color,
                 }}
                 paragraphStyle={{
-                  lineGap: lineGap / 100,
+                  lineGap,
+                  lineGapMode,
                   textAlign,
                   verticalAlign,
                   hangingPunctuation,
@@ -389,7 +395,8 @@ export function DocumentSettingDialog({
                   if ('color' in patch) setColor(patch.color ?? colorOptions[0]?.name ?? '');
                 }}
                 onParagraphStyleChange={(patch) => {
-                  if (patch.lineGap !== undefined) setLineGap(patch.lineGap * 100);
+                  if (patch.lineGap !== undefined) setLineGap(patch.lineGap);
+                  if (patch.lineGapMode !== undefined) setLineGapMode(patch.lineGapMode);
                   if (patch.textAlign !== undefined) setTextAlign(patch.textAlign);
                   if (patch.verticalAlign !== undefined) setVerticalAlign(patch.verticalAlign);
                   if (patch.hangingPunctuation !== undefined) setHangingPunctuation(patch.hangingPunctuation);

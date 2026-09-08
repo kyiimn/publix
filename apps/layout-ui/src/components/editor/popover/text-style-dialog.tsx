@@ -24,20 +24,12 @@ type TextTypingState = {
   indent: number | null;
 };
 
-type ParagraphTypingState = {
-  lineGap: number | null;
-};
-
 const extractTextTypingState = (prop: PartialTextStyle | undefined): TextTypingState => ({
   fontSize: prop?.fontSize ?? null,
   letterSpacing: prop?.letterSpacing != null ? prop.letterSpacing * 100 : null,
   widthRatio: prop?.widthRatio != null ? prop.widthRatio * 100 : null,
   spaceRatio: prop?.spaceRatio != null ? prop.spaceRatio * 100 : null,
   indent: prop?.indent != null ? prop.indent * 100 : null,
-});
-
-const extractParagraphTypingState = (prop: PartialParagraphStyle | undefined): ParagraphTypingState => ({
-  lineGap: prop?.lineGap != null ? prop.lineGap * 100 : null,
 });
 
 export type TextStyleDialogProps = {
@@ -72,8 +64,11 @@ export type TextStyleDialogProps = {
  * 멀티 선택 시 일치하지 않는 필드는 undefined로 표시되며,
  * 확인 시 undefined인 필드는 제외하고 적용한다.
  *
- * letterSpacing, widthRatio, spaceRatio, lineGap은 UI에서 퍼센트(×100)로 표시되며,
- * 적용 시 1/100로 환원한다.
+ * UnitInput 필드의 단위 변환(fontSize/lineGap/letterSpacing)은 TextStylePanel이
+ * UnitContext로 내부 처리한다. 이 다이얼로그는 엔진 저장값만 다룬다 —
+ * lineGap은 `localParagraphStyle`의 `{ lineGap, lineGapMode }` 쌍으로 보존되며
+ * (크로스 도메인 설정 시 mode가 함께 변경된다), 확인 시 그대로 patch에 담는다.
+ * widthRatio/spaceRatio/indent/letterSpacing의 ×100 percent 표시는 종래 유지다.
  *
  * @param props - {@link TextStyleDialogProps}
  * @returns Dialog React 요소
@@ -98,10 +93,8 @@ export function TextStyleDialog({
   const [textTypingState, setTextTypingState] = React.useState<TextTypingState>(() =>
     extractTextTypingState(textStyleProp),
   );
-  const [paragraphTypingState, setParagraphTypingState] = React.useState<ParagraphTypingState>(() =>
-    extractParagraphTypingState(paragraphStyleProp),
-  );
   // Select 컨트롤 상태 (fontFamily, fontWeight, fontStyle, color, textAlign, verticalAlign)
+  // + lineGap/lineGapMode — 엔진 저장값 쌍으로 보존 (단위 변환은 패널이 담당)
   const [localTextStyle, setLocalTextStyle] = React.useState<PartialTextStyle>(() => ({ ...textStyleProp ?? {} }));
   const [localParagraphStyle, setLocalParagraphStyle] = React.useState<PartialParagraphStyle>(() => ({ ...paragraphStyleProp ?? {} }));
 
@@ -122,7 +115,6 @@ export function TextStyleDialog({
     prevTextStyleRef.current = textStyleProp;
     prevParagraphStyleRef.current = paragraphStyleProp;
     setTextTypingState(extractTextTypingState(textStyleProp));
-    setParagraphTypingState(extractParagraphTypingState(paragraphStyleProp));
     setLocalTextStyle({ ...textStyleProp ?? {} });
     setLocalParagraphStyle({ ...paragraphStyleProp ?? {} });
   }, [open, selectionKey, textStyleProp, paragraphStyleProp]);
@@ -155,9 +147,6 @@ export function TextStyleDialog({
     ...(textTypingState.spaceRatio !== null && { spaceRatio: textTypingState.spaceRatio / 100 }),
     ...(textTypingState.indent !== null && { indent: textTypingState.indent / 100 }),
   };
-  const paragraphTypingValue: PartialParagraphStyle = {
-    ...(paragraphTypingState.lineGap !== null && { lineGap: paragraphTypingState.lineGap / 100 }),
-  };
 
   // ── 확인: 로컬 편집 상태를 부모에 일괄 반영 ──
   const handleConfirm = React.useCallback((): void => {
@@ -181,9 +170,6 @@ export function TextStyleDialog({
     if (textTypingState.indent !== null) {
       textPatch.indent = Math.max(0, Math.min(100, textTypingState.indent)) / 100;
     }
-    if (paragraphTypingState.lineGap !== null) {
-      paragraphPatch.lineGap = Math.max(50, Math.min(300, paragraphTypingState.lineGap)) / 100;
-    }
 
     // Select/toggle 필드: undefined가 아니면 적용 (undefined는 "일치하지 않음"이므로 건너뛰기)
     if (localTextStyle.fontFamily !== undefined) textPatch.fontFamily = localTextStyle.fontFamily || undefined;
@@ -191,13 +177,14 @@ export function TextStyleDialog({
     if (localTextStyle.fontStyle !== undefined) textPatch.fontStyle = localTextStyle.fontStyle;
     if (localTextStyle.color !== undefined) textPatch.color = localTextStyle.color || undefined;
 
+    // lineGap/lineGapMode — 패널이 UnitContext로 변환해 엔진값 쌍으로 저장한 것을 그대로 적용
+    if (localParagraphStyle.lineGap !== undefined) paragraphPatch.lineGap = localParagraphStyle.lineGap;
+    if (localParagraphStyle.lineGapMode !== undefined) paragraphPatch.lineGapMode = localParagraphStyle.lineGapMode;
     if (localParagraphStyle.textAlign !== undefined) paragraphPatch.textAlign = localParagraphStyle.textAlign;
     if (localParagraphStyle.verticalAlign !== undefined) paragraphPatch.verticalAlign = localParagraphStyle.verticalAlign;
     if (localParagraphStyle.hangingPunctuation !== undefined) {
       paragraphPatch.hangingPunctuation = localParagraphStyle.hangingPunctuation;
     }
-
-    // lineGap은 이미 위에서 처리됨
 
     if (Object.keys(textPatch).length > 0) {
       onTextStyleChange(textPatch);
@@ -207,7 +194,7 @@ export function TextStyleDialog({
     }
 
     onOpenChange(false);
-  }, [textTypingState, paragraphTypingState, localTextStyle, localParagraphStyle, onTextStyleChange, onParagraphStyleChange, onOpenChange]);
+  }, [textTypingState, localTextStyle, localParagraphStyle, onTextStyleChange, onParagraphStyleChange, onOpenChange]);
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange} modal>
@@ -219,11 +206,12 @@ export function TextStyleDialog({
         </DialogHeader>
         <TextStylePanel
           textStyle={{ ...localTextStyle, ...textTypingValue }}
-          paragraphStyle={{ ...localParagraphStyle, ...paragraphTypingValue }}
+          paragraphStyle={{ ...localParagraphStyle }}
           onTextStyleChange={(patch) => {
             setLocalTextStyle((prev) => ({ ...prev, ...patch }));
             setTextTypingState((prev) => ({
               ...prev,
+              // fontSize=엔진값 그대로, letterSpacing/widthRatio/spaceRatio/indent=percent 저장
               ...(patch.fontSize !== undefined && { fontSize: patch.fontSize }),
               ...(patch.letterSpacing !== undefined && { letterSpacing: patch.letterSpacing * 100 }),
               ...(patch.widthRatio !== undefined && { widthRatio: patch.widthRatio * 100 }),
@@ -233,10 +221,6 @@ export function TextStyleDialog({
           }}
           onParagraphStyleChange={(patch) => {
             setLocalParagraphStyle((prev) => ({ ...prev, ...patch }));
-            setParagraphTypingState((prev) => ({
-              ...prev,
-              ...(patch.lineGap !== undefined && { lineGap: patch.lineGap * 100 }),
-            }));
           }}
           fontOptions={fontOptions}
           colorOptions={colorOptions}
