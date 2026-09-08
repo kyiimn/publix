@@ -21,20 +21,17 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog';
 import { Button } from '@/components/ui/button';
-import { ButtonGroup } from '@/components/ui/button-group';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui/tabs';
 import { UnitInput } from '@/components/ui/unit-input';
 import { cn } from '@/lib/utils';
 import { fetchApi } from '@/lib/api';
-import { cmykToHex } from '@/lib/cmyk-to-rgb';
 import { LayoutEditor } from '@/components/editor/layout-editor';
 import type { DocumentData } from 'layout-element/react';
 import type { TextStyle } from 'layout-element/react';
 import type { ParagraphStyle } from 'layout-element/react';
-import type { TextAlign, VerticalAlign } from 'layout-element/react';
-import { DEFAULT_FONT_SIZE, DEFAULT_FONT_STYLE, DEFAULT_FONT_WEIGHT, DEFAULT_SPACE_RATIO, DEFAULT_LETTER_SPACING, DEFAULT_WIDTH_RATIO, DEFAULT_LINE_GAP, DEFAULT_TEXT_ALIGN, DEFAULT_VERTICAL_ALIGN } from 'layout-element/react';
+import type { TextAlign, VerticalAlign, HangingPunctuationConfig } from 'layout-element/react';
 import {
   Select,
   SelectContent,
@@ -42,54 +39,14 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select';
-import {
-  FormatAlignCenter,
-  FormatAlignJustify,
-  FormatAlignLeft,
-  FormatAlignRight,
-  FormatBold,
-  FormatIndentIncrease,
-  FormatItalic,
-  FormatLineSpacing,
-  FormatSize,
-  Palette,
-  SpaceBar,
-  Title,
-  VerticalAlignBottom,
-  VerticalAlignCenter,
-  VerticalAlignTop,
-  WidthWide,
-} from '@mui/icons-material';
-import { TextStyleSetting, ParagraphStyleSetting, DEFAULT_TEXT_STYLE_SETTING, DEFAULT_PARAGRAPH_STYLE_SETTING, FONT_WEIGHT_OPTIONS, clampFontWeight } from '@/components/editor/text-style';
-import { LetterSpacingIcon } from '@/icons';
+import { TextStyleSetting, ParagraphStyleSetting, DEFAULT_TEXT_STYLE_SETTING, DEFAULT_PARAGRAPH_STYLE_SETTING, clampFontWeight } from '@/components/editor/text-style';
+import { TextStylePanel } from '@/components/editor/text-style-panel';
+import { ColumnSettingPanel } from '@/components/editor/column-setting-panel';
+import { computeEqualColumnWidths, padColumnWidths, computeEditableWidth } from '@/components/editor/column-setting';
 import { useSelectDefault } from '@/hooks/use-select-default';
-
-const MAX_COLUMNS = 10;
-const MIN_COLUMNS = 1;
-
-const ALL_COLUMN_INDICES = Array.from({ length: MAX_COLUMNS }, (_, i) => i);
 
 type FontOption = { name: string };
 type ColorOption = { name: string; cyan: number; magenta: number; yellow: number; black: number };
-
-const TEXT_ALIGN_OPTIONS: { value: TextAlign; icon: React.ReactElement }[] = [
-  { value: 'justify', icon: <FormatAlignJustify fontSize="small" /> },
-  { value: 'left', icon: <FormatAlignLeft fontSize="small" /> },
-  { value: 'center', icon: <FormatAlignCenter fontSize="small" /> },
-  { value: 'right', icon: <FormatAlignRight fontSize="small" /> },
-];
-
-const VERTICAL_ALIGN_OPTIONS: { value: VerticalAlign; icon: React.ReactElement }[] = [
-  { value: 'top', icon: <VerticalAlignTop fontSize="small" /> },
-  { value: 'center', icon: <VerticalAlignCenter fontSize="small" /> },
-  { value: 'bottom', icon: <VerticalAlignBottom fontSize="small" /> },
-];
-
-function parseNumericInput(e: React.ChangeEvent<HTMLInputElement>): number {
-  const raw = e.target.value;
-  if (raw === '' || raw === undefined || raw === null) return NaN;
-  return Number(raw);
-}
 
 const PREVIEW_TEXT = '과실이 대중을 오직 황금시대다. 뜨고. 굳세게 대한 그들의 불어 그와 오직 봄바람이다. 가치를 그림자는 그들의 이상을 풍부하게 할지라도 바이며, 실현에 황금시대를 할지니. 인생에 노년에게서 구하기 칼이다. 용기가 곧 주며. 것이다.\n관현악이며, 방황하였으며. 날카로우나 없는 그러므로 봄바람이다. 것이다. 곧 너의 가지에 넣는 품에 튼튼하며. 타오르고 미묘한 새 불어 것이다.';
 
@@ -129,43 +86,6 @@ const CUSTOM_PRESET_VALUE = '__custom__';
 function findPresetName(width: number, height: number): string {
   const match = PAPER_SIZE_PRESETS.find(([, w, h]) => w === width && h === height);
   return match ? match[0] : CUSTOM_PRESET_VALUE;
-}
-
-function computeEqualColumnWidths(
-  editableWidth: number,
-  columnCount: number,
-  gap: number,
-): number[] {
-  const totalGapWidth = columnCount > 1 ? gap * (columnCount - 1) : 0;
-  const remaining = Math.max(0, editableWidth - totalGapWidth);
-  const width = remaining / columnCount;
-  return Array.from({ length: columnCount }, () => width);
-}
-
-function padColumnWidths(
-  widths: number[],
-  columnCount: number,
-  editableWidth: number,
-  gap: number,
-): number[] {
-  const defaults = computeEqualColumnWidths(editableWidth, columnCount, gap);
-  const result: number[] = [];
-  for (let i = 0; i < MAX_COLUMNS; i++) {
-    if (i < columnCount) {
-      result.push(i < widths.length && widths[i] !== undefined ? widths[i]! : (defaults[i] ?? defaults[0]!));
-    } else {
-      result.push(0);
-    }
-  }
-  return result;
-}
-
-function computeEditableWidth(
-  pageWidth: number,
-  paddingLeft: number,
-  paddingRight: number,
-): number {
-  return pageWidth - paddingLeft - paddingRight;
 }
 
 const pageStructFormSchema = z.object({
@@ -275,6 +195,7 @@ export function PageStructDialog({
   const [psLineGap, setPsLineGap] = React.useState<number>(DEFAULT_PARAGRAPH_STYLE_SETTING.lineGap * 100);
   const [psTextAlign, setPsTextAlign] = React.useState<TextAlign>(DEFAULT_PARAGRAPH_STYLE_SETTING.textAlign);
   const [psVerticalAlign, setPsVerticalAlign] = React.useState<VerticalAlign>(DEFAULT_PARAGRAPH_STYLE_SETTING.verticalAlign);
+  const [psHangingPunctuation, setPsHangingPunctuation] = React.useState<boolean | HangingPunctuationConfig>(DEFAULT_PARAGRAPH_STYLE_SETTING.hangingPunctuation);
 
   const setMediaUid = React.useCallback((value: React.SetStateAction<string>) => {
     setForm((prev) => ({ ...prev, mediaUid: typeof value === 'function' ? value(prev.mediaUid) : value }));
@@ -356,6 +277,7 @@ export function PageStructDialog({
           setPsLineGap(freshParagraphStyle.lineGap * 100);
           setPsTextAlign(freshParagraphStyle.textAlign);
           setPsVerticalAlign(freshParagraphStyle.verticalAlign);
+          setPsHangingPunctuation(freshParagraphStyle.hangingPunctuation);
           setColumnWidths(padColumnWidths(initialColumns, initialColumns.length, editableWidth, fresh.data.gap));
           setPreset(findPresetName(fresh.data.width, fresh.data.height));
         } catch (err) {
@@ -404,6 +326,7 @@ export function PageStructDialog({
       setPsLineGap(freshParagraphStyle.lineGap * 100);
       setPsTextAlign(freshParagraphStyle.textAlign);
       setPsVerticalAlign(freshParagraphStyle.verticalAlign);
+      setPsHangingPunctuation(freshParagraphStyle.hangingPunctuation);
     }
     setFieldErrors({});
     setError(null);
@@ -446,6 +369,7 @@ export function PageStructDialog({
         lineGap: psLineGap / 100,
         textAlign: psTextAlign,
         verticalAlign: psVerticalAlign,
+        hangingPunctuation: psHangingPunctuation,
       };
       setTextStyle(submittedTextStyle);
       setParagraphStyle(submittedParagraphStyle);
@@ -463,7 +387,7 @@ export function PageStructDialog({
         setSubmitting(false);
       }
     },
-    [form, tsFontFamily, tsFontSize, tsFontWeight, tsFontStyle, tsColor, tsLetterSpacing, tsWidthRatio, tsIndent, tsSpaceRatio, psLineGap, psTextAlign, psVerticalAlign, isEdit, pageStruct, onSaved, onOpenChange, onSubmit],
+    [form, tsFontFamily, tsFontSize, tsFontWeight, tsFontStyle, tsColor, tsLetterSpacing, tsWidthRatio, tsIndent, tsSpaceRatio, psLineGap, psTextAlign, psVerticalAlign, psHangingPunctuation, isEdit, pageStruct, onSaved, onOpenChange, onSubmit],
   );
 
   const handleDelete = React.useCallback(async () => {
@@ -517,6 +441,7 @@ export function PageStructDialog({
       lineGap: psLineGap / 100,
       textAlign: psTextAlign,
       verticalAlign: psVerticalAlign,
+      hangingPunctuation: psHangingPunctuation,
     };
     return {
       width: form.width,
@@ -543,55 +468,16 @@ export function PageStructDialog({
         },
       }],
     };
-  }, [form.width, form.height, form.paddingTop, form.paddingBottom, form.paddingLeft, form.paddingRight, columnWidths, columnCount, form.gap, tsFontFamily, tsFontSize, tsFontWeight, tsFontStyle, tsColor, tsLetterSpacing, tsWidthRatio, tsIndent, tsSpaceRatio, psLineGap, psTextAlign, psVerticalAlign]);
-
-  const handleColumnCountChange = React.useCallback(
-    (newCount: number) => {
-      const clamped = Math.max(MIN_COLUMNS, Math.min(MAX_COLUMNS, newCount));
-      const newWidths = computeEqualColumnWidths(editableWidth, clamped, form.gap);
-      const padded = padColumnWidths(newWidths, clamped, editableWidth, form.gap);
-      setColumnWidths(padded);
-      setForm((prev) => ({ ...prev, columns: newWidths }));
-    },
-    [editableWidth, form.gap],
-  );
-
-  const handleColumnWidthChange = React.useCallback(
-    (index: number, value: number) => {
-      setColumnWidths((prev) => {
-        const next = [...prev];
-        next[index] = value;
-        return next;
-      });
-      setForm((prev) => {
-        const nextColumns = [...prev.columns];
-        if (index < nextColumns.length) {
-          nextColumns[index] = value;
-        }
-        return { ...prev, columns: nextColumns };
-      });
-    },
-    [],
-  );
-
-  const handleGapChange = React.useCallback(
-    (newGap: number) => {
-      const clamped = Math.max(0, newGap);
-      const newWidths = computeEqualColumnWidths(editableWidth, columnCount, clamped);
-      const padded = padColumnWidths(newWidths, columnCount, editableWidth, clamped);
-      setColumnWidths(padded);
-      setForm((prev) => ({ ...prev, columns: newWidths, gap: clamped }));
-    },
-    [editableWidth, columnCount],
-  );
+  }, [form.width, form.height, form.paddingTop, form.paddingBottom, form.paddingLeft, form.paddingRight, columnWidths, columnCount, form.gap, tsFontFamily, tsFontSize, tsFontWeight, tsFontStyle, tsColor, tsLetterSpacing, tsWidthRatio, tsIndent, tsSpaceRatio, psLineGap, psTextAlign, psVerticalAlign, psHangingPunctuation]);
 
   const syncColumnWidthsOnPaddingOrWidthChange = React.useCallback(() => {
     const nextEditableWidth = computeEditableWidth(form.width, form.paddingLeft, form.paddingRight);
+    if (Math.abs(nextEditableWidth - editableWidth) < 0.001) return;
     const nextColumns = computeEqualColumnWidths(nextEditableWidth, columnCount, form.gap);
     const padded = padColumnWidths(nextColumns, columnCount, nextEditableWidth, form.gap);
     setColumnWidths(padded);
     setForm((prev) => ({ ...prev, columns: nextColumns }));
-  }, [form.width, form.paddingLeft, form.paddingRight, columnCount, form.gap]);
+  }, [form.width, form.paddingLeft, form.paddingRight, editableWidth, columnCount, form.gap]);
 
   React.useEffect(() => {
     syncColumnWidthsOnPaddingOrWidthChange();
@@ -826,269 +712,78 @@ export function PageStructDialog({
                   </div>
                 </TabsContent>
                 <TabsContent value="columns" className="flex flex-col gap-4">
-                  {/* 단 설정 */}
-                  <div className="grid gap-2">
-                    <div className="grid grid-cols-[2fr_3fr] gap-4">
-                      <div className="grid gap-2">
-                        <Label htmlFor="column-count">단 수</Label>
-                        <UnitInput
-                          id="column-count"
-                          value={columnCount}
-                          onChange={(e) => handleColumnCountChange(Number(e.target.value))}
-                          unit=""
-                          step={1}
-                          min={MIN_COLUMNS}
-                          max={MAX_COLUMNS}
-                          showStepButtons
-                        />
-                      </div>
-                      <div className="grid gap-2">
-                        <Label htmlFor="column-gap">단 간격</Label>
-                        <UnitInput
-                          id="column-gap"
-                          value={Math.round(form.gap * 10) / 10}
-                          onChange={(e) => handleGapChange(Number(e.target.value))}
-                          unit="mm"
-                          step={0.1}
-                          min={0}
-                          showStepButtons
-                          className="w-full"
-                        />
-                      </div>
-                    </div>
-                  </div>
-
-                  {/* 단별 너비 */}
-                  <div className="grid gap-2">
-                    <Label>단별 너비</Label>
-                    <div className="flex flex-col gap-1.5">
-                      {ALL_COLUMN_INDICES.map((i) => {
-                        const active = i < columnCount;
-                        return (
-                          <div key={i} className={cn('flex items-center gap-2', !active && 'opacity-40')}>
-                            <span className="text-xs text-muted-foreground w-8 shrink-0">
-                              {i + 1}단
-                            </span>
-                            <UnitInput
-                              value={Math.round((columnWidths[i] ?? 0) * 1000) / 1000}
-                              onChange={(e) => handleColumnWidthChange(i, Number(e.target.value))}
-                              unit="mm"
-                              step={0.001}
-                              min={0}
-                              disabled={!active}
-                              className="flex-1"
-                            />
-                          </div>
-                        );
-                      })}
-                    </div>
-                  </div>
-
-
+                  <ColumnSettingPanel
+                    columnCount={columnCount}
+                    gap={form.gap}
+                    columnWidths={columnWidths}
+                    editableWidth={editableWidth}
+                    onColumnCountChange={(newCount) => {
+                      const equal = computeEqualColumnWidths(editableWidth, newCount, form.gap);
+                      setColumnWidths(padColumnWidths(equal, newCount, editableWidth, form.gap));
+                      setForm((prev) => ({ ...prev, columns: equal }));
+                    }}
+                    onGapChange={(newGap) => {
+                      const equal = computeEqualColumnWidths(editableWidth, columnCount, newGap);
+                      setColumnWidths(padColumnWidths(equal, columnCount, editableWidth, newGap));
+                      setForm((prev) => ({ ...prev, columns: equal, gap: newGap }));
+                    }}
+                    onColumnWidthChange={(index, value) => {
+                      setColumnWidths((prev) => {
+                        const next = [...prev];
+                        next[index] = value;
+                        return next;
+                      });
+                      setForm((prev) => {
+                        const nextColumns = [...prev.columns];
+                        if (index < nextColumns.length) {
+                          nextColumns[index] = value;
+                        }
+                        return { ...prev, columns: nextColumns };
+                      });
+                    }}
+                    showSummary={false}
+                  />
                 </TabsContent>
                 <TabsContent value="style" className="flex flex-col gap-4">
-                  {/* 글자 스타일 탭 — TextStyleDialog UI 참고 */}
-                  <div className="flex flex-col gap-1">
-                    <div className="flex items-center gap-2">
-                      <Title fontSize="small" className="shrink-0 text-muted-foreground" />
-                      <Select
-                        value={tsFontFamily}
-                        onValueChange={(value) => setTsFontFamily(value ?? '')}
-                      >
-                        <SelectTrigger className={`flex-1${fieldErrors.fontFamily ? ' border-destructive' : ''}`}>
-                          <SelectValue placeholder="폰트 선택" />
-                        </SelectTrigger>
-                        <SelectContent>
-                          {fontOptions.map((opt) => (
-                            <SelectItem key={opt.name} value={opt.name}>
-                              {opt.name}
-                            </SelectItem>
-                          ))}
-                        </SelectContent>
-                      </Select>
-                    </div>
-                    {fieldErrors.fontFamily && (
-                      <p className="text-sm text-destructive pl-7">{fieldErrors.fontFamily.join(', ')}</p>
-                    )}
-                  </div>
-
-                  <div className="flex items-center gap-2">
-                    <FormatBold fontSize="small" className="shrink-0 text-muted-foreground" />
-                    <Select
-                      value={String(tsFontWeight)}
-                      onValueChange={(value) => setTsFontWeight(Number(value))}
-                    >
-                      <SelectTrigger className="flex-1">
-                        <SelectValue>
-                          {(FONT_WEIGHT_OPTIONS.find((o) => o.value === String(tsFontWeight))?.label ?? '400 (Regular)')}
-                        </SelectValue>
-                      </SelectTrigger>
-                      <SelectContent>
-                        {FONT_WEIGHT_OPTIONS.map((option) => (
-                          <SelectItem key={option.value} value={option.value}>
-                            {option.label}
-                          </SelectItem>
-                        ))}
-                      </SelectContent>
-                    </Select>
-                  </div>
-
-                  <div className="grid grid-cols-2 gap-4">
-                    <div className="flex items-center gap-2">
-                      <FormatSize fontSize="small" className="shrink-0 text-muted-foreground" />
-                      <UnitInput
-                        value={tsFontSize}
-                        onChange={(e) => { const v = parseNumericInput(e); if (!Number.isNaN(v)) setTsFontSize(Math.max(1, v)); }}
-                        unit="mm"
-                        step={0.5}
-                        min={1}
-                        max={72}
-                        showStepButtons
-                        className="flex-1"
-                      />
-                    </div>
-                    <div className="flex items-center gap-2">
-                      <FormatLineSpacing fontSize="small" className="shrink-0 text-muted-foreground" />
-                      <UnitInput
-                        value={psLineGap}
-                        onChange={(e) => { const v = parseNumericInput(e); if (!Number.isNaN(v)) setPsLineGap(Math.max(50, Math.min(300, v))); }}
-                        unit="%"
-                        step={1}
-                        min={50}
-                        max={300}
-                        showStepButtons
-                        className="flex-1"
-                      />
-                    </div>
-                  </div>
-
-                  <div className="grid grid-cols-2 gap-4">
-                    <div className="flex items-center gap-2">
-                      <LetterSpacingIcon size={20} className="shrink-0 text-muted-foreground" />
-                      <UnitInput
-                        value={tsLetterSpacing}
-                        onChange={(e) => { const v = parseNumericInput(e); if (!Number.isNaN(v)) setTsLetterSpacing(v); }}
-                        unit="%"
-                        step={1}
-                        showStepButtons
-                        className="flex-1"
-                      />
-                    </div>
-                    <div className="flex items-center gap-2">
-                      <WidthWide fontSize="small" className="shrink-0 text-muted-foreground" />
-                      <UnitInput
-                        value={tsWidthRatio}
-                        onChange={(e) => { const v = parseNumericInput(e); if (!Number.isNaN(v)) setTsWidthRatio(Math.max(10, Math.min(200, v))); }}
-                        unit="%"
-                        step={1}
-                        min={10}
-                        max={200}
-                        showStepButtons
-                        className="flex-1"
-                      />
-                    </div>
-                  </div>
-
-                  <div className="border-t" />
-
-                  <ButtonGroup>
-                    <Button
-                      className="py-4"
-                      type="button"
-                      variant={tsFontStyle === 'italic' ? 'default' : 'outline'}
-                      size="sm"
-                      onClick={() => setTsFontStyle(tsFontStyle === 'italic' ? 'normal' : 'italic')}
-                      aria-label="이탤릭"
-                    >
-                      <FormatItalic fontSize="small" />
-                    </Button>
-                    {TEXT_ALIGN_OPTIONS.map((opt) => (
-                      <Button
-                        key={opt.value}
-                        className="py-4"
-                        type="button"
-                        variant={psTextAlign === opt.value ? 'default' : 'outline'}
-                        size="sm"
-                        onClick={() => setPsTextAlign(opt.value)}
-                        aria-label={opt.value}
-                      >
-                        {opt.icon}
-                      </Button>
-                    ))}
-                    {VERTICAL_ALIGN_OPTIONS.map((opt) => (
-                      <Button
-                        key={opt.value}
-                        className="py-4"
-                        type="button"
-                        variant={psVerticalAlign === opt.value ? 'default' : 'outline'}
-                        size="sm"
-                        onClick={() => setPsVerticalAlign(opt.value)}
-                        aria-label={opt.value}
-                      >
-                        {opt.icon}
-                      </Button>
-                    ))}
-                  </ButtonGroup>
-
-                  <div className="flex flex-col gap-1">
-                    <div className="flex items-center gap-2">
-                      <Palette fontSize="small" className="shrink-0 text-muted-foreground" />
-                      <Select
-                        value={tsColor}
-                        onValueChange={(value) => setTsColor(value ?? '')}
-                      >
-                        <SelectTrigger className={`flex-1${fieldErrors.color ? ' border-destructive' : ''}`}>
-                          <SelectValue placeholder="색상 선택" />
-                        </SelectTrigger>
-                        <SelectContent>
-                          {colorOptions.map((opt) => (
-                            <SelectItem key={opt.name} value={opt.name}>
-                              <span className="flex items-center gap-2">
-                                <span
-                                  className="inline-block size-3 rounded-sm border border-border"
-                                  style={{ backgroundColor: cmykToHex(opt.cyan, opt.magenta, opt.yellow, opt.black) }}
-                                />
-                                {opt.name}
-                              </span>
-                            </SelectItem>
-                          ))}
-                        </SelectContent>
-                      </Select>
-                    </div>
-                    {fieldErrors.color && (
-                      <p className="text-sm text-destructive pl-7">{fieldErrors.color.join(', ')}</p>
-                    )}
-                  </div>
-
-                  <div className="border-t" />
-
-                  <div className="flex items-center gap-2">
-                    <FormatIndentIncrease fontSize="small" className="shrink-0 text-muted-foreground" />
-                    <UnitInput
-                      value={tsIndent}
-                      onChange={(e) => { const v = parseNumericInput(e); if (!Number.isNaN(v)) setTsIndent(Math.max(0, Math.min(100, v))); }}
-                      unit="%"
-                      step={1}
-                      min={0}
-                      max={100}
-                      showStepButtons
-                      className="flex-1"
-                    />
-                  </div>
-
-                  <div className="flex items-center gap-2">
-                    <SpaceBar fontSize="small" className="shrink-0 text-muted-foreground" />
-                    <UnitInput
-                      value={tsSpaceRatio}
-                      onChange={(e) => { const v = parseNumericInput(e); if (!Number.isNaN(v)) setTsSpaceRatio(Math.max(5, Math.min(100, v))); }}
-                      unit="%"
-                      step={1}
-                      min={5}
-                      max={100}
-                      showStepButtons
-                      className="flex-1"
-                    />
-                  </div>
+                  <TextStylePanel
+                    textStyle={{
+                      fontFamily: tsFontFamily,
+                      fontWeight: tsFontWeight,
+                      fontSize: tsFontSize,
+                      fontStyle: tsFontStyle as 'normal' | 'italic',
+                      letterSpacing: tsLetterSpacing / 100,
+                      widthRatio: tsWidthRatio / 100,
+                      indent: tsIndent / 100,
+                      spaceRatio: tsSpaceRatio / 100,
+                      color: tsColor,
+                    }}
+                    paragraphStyle={{
+                      lineGap: psLineGap / 100,
+                      textAlign: psTextAlign,
+                      verticalAlign: psVerticalAlign,
+                      hangingPunctuation: psHangingPunctuation,
+                    }}
+                    onTextStyleChange={(patch) => {
+                      if ('fontFamily' in patch) setTsFontFamily(patch.fontFamily ?? '');
+                      if (patch.fontWeight !== undefined) setTsFontWeight(patch.fontWeight);
+                      if (patch.fontSize !== undefined) setTsFontSize(patch.fontSize);
+                      if ('fontStyle' in patch) setTsFontStyle(patch.fontStyle ?? 'normal');
+                      if (patch.letterSpacing !== undefined) setTsLetterSpacing(patch.letterSpacing * 100);
+                      if (patch.widthRatio !== undefined) setTsWidthRatio(patch.widthRatio * 100);
+                      if (patch.indent !== undefined) setTsIndent(patch.indent * 100);
+                      if (patch.spaceRatio !== undefined) setTsSpaceRatio(patch.spaceRatio * 100);
+                      if ('color' in patch) setTsColor(patch.color ?? '');
+                    }}
+                    onParagraphStyleChange={(patch) => {
+                      if (patch.lineGap !== undefined) setPsLineGap(patch.lineGap * 100);
+                      if (patch.textAlign !== undefined) setPsTextAlign(patch.textAlign);
+                      if (patch.verticalAlign !== undefined) setPsVerticalAlign(patch.verticalAlign);
+                      if (patch.hangingPunctuation !== undefined) setPsHangingPunctuation(patch.hangingPunctuation);
+                    }}
+                    fontOptions={fontOptions}
+                    colorOptions={colorOptions}
+                    fieldErrors={fieldErrors}
+                  />
                 </TabsContent>
               </Tabs>
 
