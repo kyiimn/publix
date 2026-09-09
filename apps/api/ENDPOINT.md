@@ -14,8 +14,8 @@ Auto-generated reference of all HTTP endpoints, request/response shapes, and mid
 | Auth       | HttpOnly cookie-based JWT (`access_token` + `refresh_token`) |
 | IP Filter  | `allowIP` middleware on `/system` route |
 
-> **Auth model:** 이 API는 `Authorization: Bearer` 헤더를 사용하지 않습니다. 모든 인증은 HttpOnly 쿠키를 통해 수행됩니다. 자세한 내용은 [`AUTH.md`](./AUTH.md)를 참조하세요.
-> **모든 요청에 `credentials: 'include'`가 필요합니다** (브라우저 쿠키 전송).
+> **Auth model:** This API does NOT use the `Authorization: Bearer` header. All authentication is performed via HttpOnly cookies. See [`AUTH.md`](./AUTH.md) for details.
+> **Every request requires `credentials: 'include'`** (to send browser cookies).
 
 ### Response Envelope
 
@@ -178,8 +178,8 @@ No IP filter. `authenticate` middleware on `/me` and `/change-password`.
 | accessToken   | HttpOnly cookie (session-only)     | `access_token`   | `/`   | API authorization (auto-rotated by middleware) |
 | refreshToken  | HttpOnly cookie (persistent, 14d)  | `refresh_token`  | `/`   | Silent session restore via auto-rotation    |
 
-> **모든 auth 엔드포인트에 `credentials: 'include'`가 필요합니다.** Bearer 헤더는 사용하지 않습니다.
-> `/auth/refresh` 엔드포인트는 **존재하지 않습니다** — refresh는 `authenticate` 미들웨어에서 자동 수행됩니다.
+> **All auth endpoints require `credentials: 'include'`.** The Bearer header is not used.
+> The `/auth/refresh` endpoint **does not exist** — refresh happens automatically in the `authenticate` middleware.
 
 ### Activation & Session Checks
 
@@ -215,7 +215,7 @@ Activation checks are applied **before** tokens are issued. A new `sessionId` is
 }
 ```
 
-> 토큰은 응답 본문에 포함되지 않습니다. `Set-Cookie` 헤더로만 전달됩니다.
+> Tokens are never included in the response body. They are delivered only via the `Set-Cookie` header.
 
 **Set-Cookie:**
 - `access_token` — HttpOnly, Secure (production), SameSite=Lax, Path=`/` (session cookie, no Max-Age)
@@ -253,16 +253,16 @@ Get the current authenticated user. Requires `authenticate` middleware.
   "data": {
     "uid": "uuid",
     "loginId": "user@example.com",
-    "name": "홍길동",
+    "name": "Hong Gildong",
     "email": "user@example.com",
     "deptUid": "uuid",
     "createdAt": "...",
     "updatedAt": "...",
     "companyUid": "uuid",
-    "companyName": "회사명",
-    "deptName": "부서명",
+    "companyName": "Company",
+    "deptName": "Department",
     "mediaUid": "uuid | null",
-    "mediaName": "매체명 | null",
+    "mediaName": "Media name | null",
     "isAdmin": false,
     "isPlanner": true,
     "isEditor": false,
@@ -814,7 +814,7 @@ Middleware (router level): `authenticate` → `requireEditor` → `requireCompan
 | POST   | `/editor/page-layout/:uid/copy`      | `PageLayoutController.copyToEdition` | body: `copyToEditionSchema`             | `201 { ok, data: pageLayout }`         |
 | POST   | `/editor/page-layout/:uid/proof`     | `PageLayoutController.proof`       | body: `proofPageLayoutSchema`            | `201 { ok, data: null }`               |
 
-**`POST /editor/page-layout/:uid/proof`** — request a proof print (교정지 출력) of the page layout.
+**`POST /editor/page-layout/:uid/proof`** — request a proof print of the page layout.
 
 **Body (`proofPageLayoutSchema`):**
 
