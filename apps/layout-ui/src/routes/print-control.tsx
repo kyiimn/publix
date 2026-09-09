@@ -2,6 +2,7 @@ import * as React from 'react';
 import { createFileRoute, Outlet, redirect } from '@tanstack/react-router';
 import { MonitorDot, Printer, Send } from 'lucide-react';
 import { useAuth } from '@/stores/auth-store';
+import { UnitProvider } from '@/contexts/unit-context';
 import { SidebarProvider } from '@/components/ui/sidebar';
 import { TooltipProvider } from '@/components/ui/tooltip';
 import { AppShell, type NavGroup } from '@/components/layout/app-shell';
@@ -41,13 +42,15 @@ function PrintControlLayout(): React.ReactElement {
     <div className="flex h-svh overflow-hidden">
       <SidebarProvider defaultOpen={false}>
         <TooltipProvider>
-          <AppShell
-            roleLabel="공정모니터링"
-            groups={groups}
-            mediaSelector={<MediaSelector />}
-          >
-            <Outlet />
-          </AppShell>
+          <UnitProvider companyUid={user?.companyUid ?? ''}>
+            <AppShell
+              roleLabel="공정모니터링"
+              groups={groups}
+              mediaSelector={<MediaSelector />}
+            >
+              <Outlet />
+            </AppShell>
+          </UnitProvider>
         </TooltipProvider>
       </SidebarProvider>
     </div>
