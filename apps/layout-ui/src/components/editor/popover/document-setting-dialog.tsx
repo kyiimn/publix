@@ -294,7 +294,7 @@ export function DocumentSettingDialog({
         <Tabs defaultValue="column" className="gap-4">
           <TabsList>
             <TabsTrigger value="column">단 설정</TabsTrigger>
-            <TabsTrigger value="text">글자 스타일</TabsTrigger>
+            <TabsTrigger value="text">텍스트 스타일</TabsTrigger>
           </TabsList>
 
           <TabsContent value="column" className="m-0">
@@ -421,7 +421,7 @@ export function DocumentSettingDialog({
                       <LayoutDocument data={textPreviewData} />
                     </div>
                   ) : (
-                    <span className="text-sm text-muted-foreground">글자 스타일을 설정하세요</span>
+                    <span className="text-sm text-muted-foreground">텍스트 스타일을 설정하세요</span>
                   )}
                 </div>
               </div>

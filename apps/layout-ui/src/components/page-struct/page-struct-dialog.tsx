@@ -517,7 +517,7 @@ export function PageStructDialog({
                 <TabsList>
                   <TabsTrigger value="basic">기본 설정</TabsTrigger>
                   <TabsTrigger value="columns">단 설정</TabsTrigger>
-                  <TabsTrigger value="style">글자 스타일</TabsTrigger>
+                  <TabsTrigger value="style">텍스트 스타일</TabsTrigger>
                 </TabsList>
                 <TabsContent value="basic" className="flex flex-col gap-4">
                   <div className="grid gap-2">

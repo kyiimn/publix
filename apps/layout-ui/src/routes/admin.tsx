@@ -17,6 +17,7 @@ import {
   CalendarOff,
   Send,
   Printer,
+  Paintbrush,
 } from 'lucide-react';
 import { SidebarProvider } from '@/components/ui/sidebar';
 import { TooltipProvider } from '@/components/ui/tooltip';
@@ -34,6 +35,7 @@ const MEDIA_FILTER_ITEMS = new Set([
   '/admin/ad-region',
   '/admin/page',
   '/admin/page-struct',
+  '/admin/text-style-preset',
   '/admin/holiday',
   '/admin/printer',
 ]);
@@ -78,6 +80,7 @@ function AdminLayout(): React.ReactElement {
     { label: '글꼴', icon: Type, to: '/admin/font-info' as const },
     { label: '색상', icon: Palette, to: '/admin/color-info' as const },
     { label: '단위', icon: Ruler, onClick: (): void => { setUnitDialogOpen(true); } },
+    { label: '스타일', icon: Paintbrush, to: '/admin/text-style-preset' as const },
     { label: '면정보', icon: FileText, to: '/admin/page' as const },
     { label: '지면구조', icon: LayoutGrid, to: '/admin/page-struct' as const },
     { label: '광고규격', icon: Megaphone, to: '/admin/ad-info' as const },
