@@ -14,82 +14,82 @@
 
 ---
 
-## 1. 책임 범위
+## 1. Scope of Responsibility
 
-Storage 모듈은 다음만 담당한다.
+The storage module is responsible for the following only.
 
-- **파일 영속화** — `Buffer` 입력을 받아 디스크에 저장하고, 상대 경로(`relativePath`)를 반환.
-- **파일 조회 / 삭제** — `relativePath` 키로 절대 경로 해석, `Buffer` 읽기, 디스크에서 제거.
-- **확장자 화이트리스트 검증** — 파일 타입별 허용 확장자 강제.
-- **파일 서빙** — 인증된 사용자에게 `GET /storage/:type/:uid`로 바이너리 응답.
+- **File persistence** — takes a `Buffer` input, saves it to disk, and returns the relative path (`relativePath`).
+- **File read / delete** — resolves an absolute path from the `relativePath` key, reads a `Buffer`, removes from disk.
+- **Extension whitelist validation** — enforces allowed extensions per file type.
+- **File serving** — responds with binaries to authenticated users via `GET /storage/:type/:uid`.
 
-> **하지 않는 것** — 비즈니스 검증 (회사 소유권, 이름 중복, 메타데이터)은 **service 레이어**가 담당한다.
-> Storage 모듈은 "디스크 어디에 / 어떻게 적을지"만 알고, "누가 / 왜"는 모른다.
+> **What it does NOT do** — business validation (company ownership, name duplication, metadata) is the **service layer's** job.
+> The storage module only knows "where on disk / how to write"; it knows nothing about "who / why".
 
 ---
 
-## 2. 디렉터리 구조
+## 2. Directory Structure
 
 ```
 src/modules/storage/
-├── index.ts                # 공개 surface + storage 싱글톤
-├── storage-provider.ts     # IStorageProvider 인터페이스 + LocalStorageProvider 구현 + 헬퍼
-├── storage.controller.ts   # GET /storage/:type/:uid 핸들러 (인증 후 바이너리 응답)
-└── storage.route.ts        # Express 라우터 + DI 와이어링
+├── index.ts                # Public surface + storage singleton
+├── storage-provider.ts     # IStorageProvider interface + LocalStorageProvider impl + helpers
+├── storage.controller.ts   # GET /storage/:type/:uid handler (binary response after auth)
+└── storage.route.ts        # Express router + DI wiring
 
-# 연관 파일 (storage 모듈 외부)
-src/modules/auth/auth.middleware.ts        # authenticate 미들웨어 (쿠키 기반 + 자동 Refresh Rotation)
-src/modules/admin/font-info/                # 폰트 업로드 (multer → storage.save)
-src/modules/planner/page-template/          # 템플릿 JSON 저장 (storage.save)
+# Related files (outside the storage module)
+src/modules/auth/auth.middleware.ts         # authenticate middleware (cookie-based + automatic refresh rotation)
+src/modules/admin/font-info/                # Font upload (multer → storage.save)
+src/modules/planner/page-template/          # Template JSON persistence (storage.save)
 ```
 
 ---
 
-## 3. 아키텍처
+## 3. Architecture
 
 ```
 ┌──────────────────────────────────────────────────────────┐
-│  HTTP Layer                                               │
-│  storage.route.ts  →  storage.controller.ts               │
-│  (authenticate)            (Zod 파싱 + 디스패치)            │
+│  HTTP Layer                                              │
+│  storage.route.ts  →  storage.controller.ts              │
+│  (authenticate)            (Zod parsing + dispatch)      │
 ├──────────────────────────────────────────────────────────┤
-│  Service Layer (storage 모듈 외부의 도메인 서비스)          │
-│  FontInfoService / PageTemplateService                    │
-│  - 권한 체크, DB 트랜잭션, 메타데이터 갱신                   │
-│  - storage.save / read / delete 호출                       │
+│  Service Layer (domain services, outside storage module) │
+│  FontInfoService / PageTemplateService                   │
+│  - permission checks, DB transactions, metadata updates  │
+│  - calls storage.save / read / delete                    │
 ├──────────────────────────────────────────────────────────┤
-│  Storage Module (IStorageProvider)                         │
-│  LocalStorageProvider  ─  node:fs/promises                │
-│  (path strategy, extension validation)                    │
+│  Storage Module (IStorageProvider)                       │
+│  LocalStorageProvider  ─  node:fs/promises               │
+│  (path strategy, extension validation)                   │
 └──────────────────────────────────────────────────────────┘
 ```
 
-의존성 방향: `route → controller → {FontInfoService | PageTemplateService} → storage`
-**Storage 모듈 자체에는 비즈니스 로직이 없다** — 호출자가 권한 / 메타데이터를 모두 결정한 뒤 `storage.save(...)`만 호출한다.
+Dependency direction: `route → controller → {FontInfoService | PageTemplateService} → storage`
+**The storage module itself contains no business logic** — callers decide permissions / metadata first, then simply call `storage.save(...)`.
 
 ---
 
-## 4. 환경 변수
+## 4. Environment Variables
 
-| 변수 | 기본값 | 설명 |
+| Variable | Default | Description |
 | --- | --- | --- |
-| `STORAGE_BASE_DIR` | `<project_root>/storage` (apps/api 기준 4단계 상위) | 파일이 저장될 루트 디렉터리. 첫 쓰기 시 `mkdir -p`로 자동 생성됨 |
+| `STORAGE_BASE_DIR` | `<project_root>/storage` (4 levels above `apps/api`) | Root directory where files are stored. Auto-created with `mkdir -p` on first write |
 
 ```bash
-# .env.example 발췌
+# .env.example excerpt
 # File storage — local directory for uploaded files (fonts, images, etc.).
 # Defaults to ./storage relative to the project root if unset.
 STORAGE_BASE_DIR=""
 ```
 
-`index.ts`의 `DEFAULT_BASE_DIR`는 `apps/api/src/modules/storage/index.ts` 기준
-`../../../../storage` (즉 `<repo_root>/storage`) 이다.
+`DEFAULT_BASE_DIR` in `index.ts` resolves to `../../../../storage` relative to
+`apps/api/src/modules/storage/index.ts` (i.e. `<repo_root>/storage`).
 
 ---
 
-## 5. 공개 API
+## 5. Public API
 
-### 5.1 진입점 — `@/modules/storage`
+### 5.1 Entry point — `@/modules/storage`
 
 ```ts
 // src/modules/storage/index.ts
@@ -97,17 +97,17 @@ import { storage, LocalStorageProvider, getExtension } from "@/modules/storage";
 import type { IStorageProvider } from "@/modules/storage";
 ```
 
-| Export | 용도 |
+| Export | Purpose |
 | --- | --- |
-| `storage` | **`STORAGE_BASE_DIR`로 초기화된 `LocalStorageProvider` 싱글톤**. 모든 일반 호출이 이 인스턴스를 사용한다. |
-| `LocalStorageProvider` | 새 인스턴스를 직접 만들고 싶을 때 (테스트, 다른 baseDir) |
-| `IStorageProvider` | 인터페이스 타입 — 테스트에서 mock 작성 시 |
-| `getExtension(filename)` | 파일명에서 확장자 추출 (소문자, dot 제거). 폰트 / 템플릿 service가 업로드 전 정규화할 때 사용. |
+| `storage` | **`LocalStorageProvider` singleton initialized with `STORAGE_BASE_DIR`**. All regular calls use this instance. |
+| `LocalStorageProvider` | When you want to create a new instance directly (tests, a different baseDir) |
+| `IStorageProvider` | Interface type — for writing mocks in tests |
+| `getExtension(filename)` | Extracts the extension from a filename (lowercase, dot removed). Used by font / template services to normalize before upload. |
 
-> **규칙** — 일반 코드에서는 `storage` 싱글톤을 import 한다. `new LocalStorageProvider(...)`는
-> 테스트 외에는 만들지 않는다.
+> **Rule** — in regular code, import the `storage` singleton. Do not create
+> `new LocalStorageProvider(...)` outside of tests.
 
-### 5.2 `IStorageProvider` 인터페이스
+### 5.2 `IStorageProvider` interface
 
 ```ts
 export interface IStorageProvider {
@@ -116,85 +116,85 @@ export interface IStorageProvider {
     companyUid: string,
     uid: string,
     data: Buffer,
-    extension: string,   // dot 없음: "ttf", "otf", "json"
+    extension: string,   // no dot: "ttf", "otf", "json"
   ): Promise<string>;    // → relativePath
 
   getPath(relativePath: string): string;          // → absolute path
   read(relativePath: string): Promise<Buffer>;    // @throws HttpError 404 FILE_NOT_FOUND
-  delete(relativePath: string): Promise<void>;    // missing file = no-op (warn 로그)
+  delete(relativePath: string): Promise<void>;    // missing file = no-op (warn log)
 
   validateExtension(fileType: string, extension: string): void;
-  // @throws HttpError 400 INVALID_EXTENSION (또는 INVALID_FILE_TYPE)
+  // @throws HttpError 400 INVALID_EXTENSION (or INVALID_FILE_TYPE)
 }
 ```
 
-| 메서드 | 책임 | 실패 시 |
+| Method | Responsibility | On failure |
 | --- | --- | --- |
-| `save` | 디렉터리 생성 후 파일 쓰기, relativePath 반환 | `HttpError 400 INVALID_EXTENSION` / `INVALID_FILE_TYPE` |
-| `getPath` | baseDir + relativePath → 절대 경로. throw 없음 | — |
-| `read` | 절대 경로에서 `readFile` | `HttpError 404 FILE_NOT_FOUND` (모든 readFile 에러를 단일 코드로 정규화) |
-| `delete` | `unlink` 시도. ENOENT는 경고 로그만 남기고 성공 처리 | — (멱등) |
-| `validateExtension` | 화이트리스트 검증. service에서 미리 호출해 DB insert 전에 실패시킬 수 있음. | `HttpError 400` |
+| `save` | Creates directories, writes the file, returns the relativePath | `HttpError 400 INVALID_EXTENSION` / `INVALID_FILE_TYPE` |
+| `getPath` | baseDir + relativePath → absolute path. Never throws | — |
+| `read` | `readFile` at the absolute path | `HttpError 404 FILE_NOT_FOUND` (normalizes every readFile error into a single code) |
+| `delete` | Attempts `unlink`. ENOENT logs a warning and counts as success | — (idempotent) |
+| `validateExtension` | Whitelist validation. Services may call it up front to fail before the DB insert. | `HttpError 400` |
 
-### 5.3 Path 전략
+### 5.3 Path Strategy
 
-`storage-provider.ts`의 `PATH_STRATEGIES` 레지스트리가 파일 타입별 경로 규칙을 결정한다.
+The `PATH_STRATEGIES` registry in `storage-provider.ts` decides the path rule per file type.
 
-| `fileType` | `partitionByDate` | 디스크 경로 |
+| `fileType` | `partitionByDate` | Disk path |
 | --- | --- | --- |
 | `font` | `false` | `font/{companyUid}/{uid}.{ext}` |
 | `template` | `false` | `template/{companyUid}/{uid}.json` |
 | `image` | `true` | `image/{companyUid}/{yyyy}/{MM}/{dd}/{uid}.{ext}` |
 
-**규칙**
+**Rules**
 
-- `{uid}`는 도메인 엔티티의 UUID (예: `FontInfo.uid`).
-- `{companyUid}`는 요청자의 회사 UID — 서비스 레이어가 JWT에서 추출해 주입.
-- `{ext}`는 호출자가 넘긴 `extension` (소문자, dot 없음).
-- 새 파일 타입을 추가할 때는 `PATH_STRATEGIES`에 등록 + `validateExtension`에 화이트리스트 추가.
+- `{uid}` is the domain entity's UUID (e.g. `FontInfo.uid`).
+- `{companyUid}` is the requester's company UID — the service layer extracts it from the JWT and injects it.
+- `{ext}` is the `extension` passed by the caller (lowercase, no dot).
+- When adding a new file type, register it in `PATH_STRATEGIES` + add a whitelist entry to `validateExtension`.
 
-### 5.4 확장자 화이트리스트
+### 5.4 Extension Whitelist
 
-`validateExtension`이 강제하는 허용 확장자.
+Allowed extensions enforced by `validateExtension`.
 
-| `fileType` | 허용 확장자 | 비허용 시 |
+| `fileType` | Allowed extensions | When disallowed |
 | --- | --- | --- |
 | `font` | `.ttf`, `.otf` | `400 INVALID_EXTENSION` |
 | `template` | `.json` | `400 INVALID_EXTENSION` |
-| `image` | (미구현 — 추가 시 작성) | `400 INVALID_EXTENSION` |
+| `image` | (not implemented — write when adding) | `400 INVALID_EXTENSION` |
 
-> `getExtension("Foo.TTF")` → `"ttf"` (소문자 정규화). 검증은 항상 lowercase 비교.
+> `getExtension("Foo.TTF")` → `"ttf"` (lowercase normalization). Validation always compares lowercase.
 
 ---
 
-## 6. 호출 패턴 (Service 레이어)
+## 6. Call Patterns (Service Layer)
 
-### 6.1 폰트 업로드 — `FontInfoService.create`
+### 6.1 Font upload — `FontInfoService.create`
 
 ```ts
 // src/modules/admin/font-info/font-info.service.ts
 import { storage, getExtension } from "@/modules/storage";
 
 const extension = getExtension(file?.originalName ?? fileName);
-storage.validateExtension("font", extension);   // ← DB insert 전에 검증
+storage.validateExtension("font", extension);   // ← validate before the DB insert
 
-const fontInfo = await prisma.fontInfo.create({ /* 메타데이터 */ });
+const fontInfo = await prisma.fontInfo.create({ /* metadata */ });
 
 if (file) {
-  // uid는 Prisma가 생성한 UUID. 파일명은 uid.{ext}.
+  // uid is the UUID generated by Prisma. Filename is uid.{ext}.
   const relativePath = await storage.save("font", companyUid, fontInfo.uid, file.buffer, extension);
   // → "font/<companyUid>/<uid>.ttf"
 }
 ```
 
-흐름 요약:
-1. 컨트롤러가 multer로 `multipart/form-data` 파싱 (메모리 스토리지, 50 MB 제한).
-2. service가 확장자 화이트리스트 통과 확인.
-3. DB에 `FontInfo` 레코드 생성 (uid 발급).
-4. 발급된 uid로 `storage.save("font", ...)` 호출.
-5. 폰트 파일은 **생성 후 교체 불가** — `update`는 메타데이터만 변경.
+Flow summary:
+1. The controller parses `multipart/form-data` with multer (memory storage, 50 MB limit).
+2. The service checks the extension whitelist.
+3. A `FontInfo` record is created in the DB (uid issued).
+4. `storage.save("font", ...)` is called with the issued uid.
+5. Font files are **immutable after creation** — `update` changes metadata only.
 
-### 6.2 페이지 템플릿 — `PageTemplateService.create / update`
+### 6.2 Page template — `PageTemplateService.create / update`
 
 ```ts
 // src/modules/planner/page-template/page-template.service.ts
@@ -205,55 +205,55 @@ const relativePath = await storage.save("template", companyUid, entity.uid, json
 // → "template/<companyUid>/<uid>.json"
 ```
 
-특징:
-- 파일은 `JSON.stringify(dto.documentData)`로 직렬화된 UTF-8 Buffer.
-- `update`에서 `documentData`가 전달되면 같은 경로에 **덮어쓰기** (revision 관리 없음).
-- `delete`는 `storage.delete(...)` 실패 시 `warn` 로그만 남기고 DB 레코드는 삭제 진행.
+Characteristics:
+- The file is a UTF-8 Buffer serialized with `JSON.stringify(dto.documentData)`.
+- If `documentData` is passed to `update`, it **overwrites** the same path (no revision management).
+- `delete` leaves only a `warn` log if `storage.delete(...)` fails and proceeds with deleting the DB record.
 
-### 6.3 파일 서빙 — `StorageController.getFile`
+### 6.3 File serving — `StorageController.getFile`
 
 ```
 GET /storage/:type/:uid
-  → authenticate 미들웨어 (access_token 쿠키, 만료 시 refresh_token 자동 갱신)
+  → authenticate middleware (access_token cookie, auto-renewed with refresh_token on expiry)
   → controller.getFile
-     ├── type 화이트리스트 검증 (font | template)
+     ├── type whitelist validation (font | template)
      ├── uidParamSchema.parse(req.params)
-     ├── resolver(type) 호출 → { buffer, mimeType, fileName }
-     └── 200 + Content-Type / Content-Disposition / Cache-Control 헤더
+     ├── resolver(type) call → { buffer, mimeType, fileName }
+     └── 200 + Content-Type / Content-Disposition / Cache-Control headers
 ```
 
-`StorageController` 내부의 `RESOLVERS` 맵은 `type` → 파일 메타데이터 조회 함수를 등록한다.
+The `RESOLVERS` map inside `StorageController` registers `type` → file metadata lookup functions.
 
-| `type` | Resolver | MIME | 디스크 경로 |
+| `type` | Resolver | MIME | Disk path |
 | --- | --- | --- | --- |
 | `font` | `FontInfoService.getFile` | `font/ttf` / `font/otf` | `font/{companyUid}/{uid}.{ext}` |
 | `template` | (private) `_getTemplateFile` | `application/json` | `template/{companyUid}/{uid}.json` |
 
-> **보안** — `companyUid`는 JWT에서만 추출 (`requireUser(req).companyUid`). URL로 받지 않으므로
-> 다른 회사의 파일에는 절대 접근할 수 없다. resolver 안에서 추가로 `companyUid` 검증을 한다
-> (e.g. `FontInfoService.getByUid`가 `fontInfo.companyUid !== companyUid`이면 404).
+> **Security** — `companyUid` is extracted only from the JWT (`requireUser(req).companyUid`). Since it is never taken from the URL,
+> another company's files can never be accessed. Resolvers additionally verify `companyUid`
+> (e.g. `FontInfoService.getByUid` returns 404 if `fontInfo.companyUid !== companyUid`).
 
 ---
 
-## 7. HTTP 엔드포인트
+## 7. HTTP Endpoint
 
-자세한 응답 스키마 / 상태 코드는 [`ENDPOINT.md`](./ENDPOINT.md) § Storage 참조.
+For detailed response schemas / status codes, see [`ENDPOINT.md`](./ENDPOINT.md) § Storage.
 
-| Method | Path | Auth | 설명 |
+| Method | Path | Auth | Description |
 | --- | --- | --- | --- |
-| `GET` | `/storage/:type/:uid` | `authenticate` | 저장된 파일 바이너리 응답 (`Content-Type: font/ttf` 등) |
+| `GET` | `/storage/:type/:uid` | `authenticate` | Responds with the stored file binary (`Content-Type: font/ttf` etc.) |
 
-| 상태 코드 | 에러 코드 | 조건 |
+| Status code | Error code | Condition |
 | --- | --- | --- |
-| `200` | — | 파일 응답 |
-| `400` | `INVALID_STORAGE_TYPE` | 지원하지 않는 `type` 값 |
-| `400` | `INVALID_UUID` (Zod) | `uid`가 UUID 형식이 아님 |
-| `401` | `UNAUTHORIZED` | access/refresh 토큰 모두 없음 또는 무효 |
-| `404` | `NOT_FOUND` | 엔티티가 없거나 다른 회사의 소유 |
-| `404` | `FILE_NOT_FOUND` | DB 레코드는 존재하나 디스크에 파일이 없음 |
-| `500` | — | 기타 readFile 실패 등 |
+| `200` | — | File response |
+| `400` | `INVALID_STORAGE_TYPE` | Unsupported `type` value |
+| `400` | `INVALID_UUID` (Zod) | `uid` is not a UUID |
+| `401` | `UNAUTHORIZED` | Both access/refresh tokens missing or invalid |
+| `404` | `NOT_FOUND` | Entity does not exist or is owned by another company |
+| `404` | `FILE_NOT_FOUND` | DB record exists but the file is missing on disk |
+| `500` | — | Other readFile failures etc. |
 
-**응답 헤더**
+**Response headers**
 
 ```
 Content-Type:        font/ttf | font/otf | application/json
@@ -263,103 +263,103 @@ Cache-Control:       private, max-age=3600
 
 ---
 
-## 8. 인증 — `authenticate` 미들웨어
+## 8. Authentication — the `authenticate` middleware
 
-> `/storage/*` 경로는 다른 API 라우트와 동일한 `authenticate` 미들웨어를 사용합니다.
-> 프론트엔드는 `fetch(..., { credentials: 'include' })`로 storage 파일을 로드하므로,
-> access_token이 만료되면 refresh_token 쿠키로 자동 갱신(in-flight dedup + grace cache)이 수행됩니다.
+> The `/storage/*` routes use the same `authenticate` middleware as the other API routes.
+> The frontend loads storage files with `fetch(..., { credentials: 'include' })`, so when the
+> access_token expires it is automatically renewed via the refresh_token cookie (in-flight dedup + grace cache).
 
-인증 순서:
-1. `Cookie: access_token=<jwt>` — `verifyAccessToken`으로 검증. 성공 시 `req.user` 설정.
-2. access_token 무효/만료 시 `Cookie: refresh_token=<jwt>` — `authService.refresh()`로 토큰 로테이션. 새 access/refresh 토큰을 쿠키에 재설정 후 `req.user` 설정.
-3. 둘 다 실패하면 `clearCookie: access_token / refresh_token` + `401 UNAUTHORIZED`.
+Authentication order:
+1. `Cookie: access_token=<jwt>` — verified with `verifyAccessToken`. On success, `req.user` is set.
+2. If the access_token is invalid/expired, `Cookie: refresh_token=<jwt>` — token rotation via `authService.refresh()`. New access/refresh tokens are reset in the cookies, then `req.user` is set.
+3. If both fail, `clearCookie: access_token / refresh_token` + `401 UNAUTHORIZED`.
 
-자세한 흐름은 [`AUTH.md`](./AUTH.md) § 4.2 API 요청 플로우 참조.
+For the detailed flow, see [`AUTH.md`](./AUTH.md) § 4.2 API request flow.
 
 ---
 
-## 9. 구현 규칙 (Do / Don't)
+## 9. Implementation Rules (Do / Don't)
 
 ### Do
 
-- **싱글톤을 사용한다** — `import { storage } from "@/modules/storage"`.
-- **경로 키는 `relativePath`만 DB / 응답에 저장** — 절대 경로를 외부에 노출하지 않는다.
-- **확장자 검증은 service 레이어에서 `storage.validateExtension`을 명시적으로 호출** —
-  DB insert 전에 실패해야 트랜잭션 정합성이 깨지지 않는다.
-- **삭제는 멱등** — 파일이 이미 없어도 성공으로 본다 (`unlink` 실패 시 `warn` 로그).
-- **회사 경계는 항상 service에서 강제** — `requireUser(req).companyUid`로 받은 값을 path segment로만 사용하고, URL에서 받지 않는다.
-- **파일 쓰기 후 `logger.log("File saved", { ... })`로 추적** — `companyUid` / `uid` / `relativePath`만 로그. 파일 내용 / PII 금지.
-- **새 파일 타입 추가 시** `PATH_STRATEGIES` + `validateExtension` + `StorageController`의 `_resolvers` 세 곳을 **한꺼번에** 갱신.
+- **Use the singleton** — `import { storage } from "@/modules/storage"`.
+- **Store only the `relativePath` key in the DB / responses** — never expose absolute paths externally.
+- **Validate extensions in the service layer with an explicit `storage.validateExtension` call** —
+  failing before the DB insert keeps transactional integrity intact.
+- **Deletion is idempotent** — a missing file still counts as success (`warn` log when `unlink` fails).
+- **Always enforce the company boundary in the service** — use the value from `requireUser(req).companyUid` only as a path segment, never take it from the URL.
+- **Trace file writes with `logger.log("File saved", { ... })`** — log only `companyUid` / `uid` / `relativePath`. Never file contents / PII.
+- **When adding a new file type**, update all three places at once: `PATH_STRATEGIES` + `validateExtension` + `_resolvers` in `StorageController`.
 
 ### Don't
 
-- **storage 모듈에서 Prisma / DTO / HttpError 외 다른 도메인 의존을 가져오지 않는다.**
-  storage는 디스크 어댑터일 뿐.
-- **컨트롤러에서 절대 경로를 직접 만들지 않는다** — 항상 `storage.getPath` / `read` / `delete` 경유.
-- **확장자 검증을 controller에서 하지 않는다** — service가 도메인 맥락에서 판단 (`storage.validateExtension` 호출).
-- **`as any` / `unknown` 캐스팅으로 우회하지 않는다** — `Buffer` 그대로, `string` 그대로.
-- **디렉터리 생성을 service에서 직접 하지 않는다** — `storage.save`가 내부에서 `mkdir -p` 한다.
-- **`process.env` 외의 방식으로 baseDir을 주입하지 않는다** — `STORAGE_BASE_DIR` 단일 출처.
-- **로그에 파일 내용 / 사용자 토큰 / 원본 파일명(개인정보 가능성)을 남기지 않는다** —
-  `uid`와 `relativePath`만 로그.
-- **cloud storage (S3 등)로 무리하게 추상화하지 않는다** — `IStorageProvider`는 존재하지만
-  현재 구현은 `LocalStorageProvider` 하나. 추가 시 인터페이스를 채우는 새 클래스를 만들고
-  `index.ts`의 `storage` 인스턴스만 교체한다.
+- **Do not import domain dependencies into the storage module beyond Prisma / DTO / HttpError.**
+  Storage is just a disk adapter.
+- **Do not build absolute paths in the controller** — always go through `storage.getPath` / `read` / `delete`.
+- **Do not validate extensions in the controller** — the service decides in its domain context (calls `storage.validateExtension`).
+- **Do not bypass with `as any` / `unknown` casts** — keep `Buffer` as `Buffer`, `string` as `string`.
+- **Do not create directories in the service** — `storage.save` runs `mkdir -p` internally.
+- **Do not inject baseDir any way other than `process.env`** — `STORAGE_BASE_DIR` is the single source.
+- **Do not log file contents / user tokens / original filenames (possible PII)** —
+  log only `uid` and `relativePath`.
+- **Do not force an abstraction toward cloud storage (S3 etc.)** — `IStorageProvider` exists, but
+  the current implementation is a single `LocalStorageProvider`. To add one, write a new class
+  implementing the interface and swap only the `storage` instance in `index.ts`.
 
 ---
 
-## 10. 에러 처리
+## 10. Error Handling
 
-| 발생 위치 | 패턴 | 비고 |
+| Location | Pattern | Notes |
 | --- | --- | --- |
-| `validateExtension` | `HttpError(400, ..., "INVALID_EXTENSION")` | 메시지에 허용 확장자 명시 |
-| `save` (unknown fileType) | `HttpError(400, ..., "INVALID_FILE_TYPE")` | `PATH_STRATEGIES` 미등록 |
-| `read` (any error) | `HttpError(404, "File not found on storage", "FILE_NOT_FOUND")` | 모든 readFile 에러를 단일 코드로 정규화 |
-| `delete` (any error) | `warn` 로그 후 **throw 하지 않음** | 멱등 — 호출자가 delete 실패로 DB 정합성이 깨지지 않게 한다 |
-| `mkdir` / `writeFile` 실패 | uncaught → global error handler가 `500` | 시스템 레벨 문제만 도달 |
+| `validateExtension` | `HttpError(400, ..., "INVALID_EXTENSION")` | Message lists the allowed extensions |
+| `save` (unknown fileType) | `HttpError(400, ..., "INVALID_FILE_TYPE")` | Not registered in `PATH_STRATEGIES` |
+| `read` (any error) | `HttpError(404, "File not found on storage", "FILE_NOT_FOUND")` | Normalizes every readFile error into a single code |
+| `delete` (any error) | `warn` log, then **does not throw** | Idempotent — keeps the caller's DB integrity safe from delete failures |
+| `mkdir` / `writeFile` failure | uncaught → global error handler returns `500` | Only system-level problems reach here |
 
-> **멱등성 보장** — `delete`는 호출자가 여러 번 호출해도 안전하다.
-> `page-template.service.ts`의 `delete`는 `storage.delete` 실패 시 `warn`만 남기고
-> DB row를 삭제한다 — 파일 누락이 도메인 정합성을 깨면 안 되기 때문.
+> **Idempotency guarantee** — `delete` is safe to call any number of times.
+> `page-template.service.ts`'s `delete` leaves only a `warn` when `storage.delete` fails
+> and still deletes the DB row — a missing file must not break domain integrity.
 
 ---
 
-## 11. 새 파일 타입 추가 체크리스트
+## 11. Checklist for Adding a New File Type
 
-예: `image` 타입을 활성화하려면:
+Example: to activate the `image` type:
 
 1. **`storage-provider.ts`**
-   - [ ] `PATH_STRATEGIES.image` 항목이 이미 있는지 확인 (현재는 등록만 되어 있고 `validateExtension` 미구현).
-   - [ ] `validateExtension`에 `image` 화이트리스트 분기 추가 (`IMAGE_EXTENSIONS`).
-2. **DB 스키마** — 별도 `Image` 모델이 이미 존재 (`schema.prisma`). 필요한 컬럼이 있는지 확인.
-3. **service** — 이미지 도메인 service에서 `storage.save("image", companyUid, imageUid, buffer, "png")` 호출.
+   - [ ] Check whether a `PATH_STRATEGIES.image` entry already exists (currently registered, but `validateExtension` is not implemented).
+   - [ ] Add an `image` whitelist branch to `validateExtension` (`IMAGE_EXTENSIONS`).
+2. **DB schema** — a separate `Image` model already exists (`schema.prisma`). Check it has the columns you need.
+3. **Service** — call `storage.save("image", companyUid, imageUid, buffer, "png")` from the image domain service.
 4. **`storage.controller.ts`**
-   - [ ] `_resolvers`에 `image` 키 + 리졸버 추가.
-   - [ ] `_validTypes`는 `_resolvers` 키에서 자동 생성되므로 추가 작업 없음.
-5. **문서** — 이 파일 § 5.3 / § 6 표 / § 7 상태 코드에 image 추가.
-6. **테스트** — `vitest`로 `save → getPath → read → delete` 라운드트립 검증.
-7. **타입체크** — `pnpm typecheck` 통과 확인.
+   - [ ] Add an `image` key + resolver to `_resolvers`.
+   - [ ] `_validTypes` is generated from the `_resolvers` keys, so no extra work is needed.
+5. **Docs** — add image to § 5.3 / § 6 tables / § 7 status codes in this file.
+6. **Tests** — verify the `save → getPath → read → delete` roundtrip with `vitest`.
+7. **Type check** — confirm `pnpm typecheck` passes.
 
 ---
 
-## 12. 운영 / 배포 노트
+## 12. Operations / Deployment Notes
 
-- **컨테이너 배포 시** — `STORAGE_BASE_DIR`을 **볼륨 마운트 경로**로 설정. 이미지는 stateless로 둘 수 없으므로
-  `/var/lib/paper-gen/storage` 같은 영구 볼륨이 필수. 컨테이너 재시작 시 데이터 손실.
-- **백업** — `STORAGE_BASE_DIR` 전체를 스냅샷. `font/` / `template/` 두 디렉터리가 핵심.
-  DB는 별도, 스토리지는 별도 백업.
-- **권한** — Node 프로세스가 `STORAGE_BASE_DIR`에 `rwx` 가능해야 함. `mkdir -p`가 자동 생성하지만
-  상위 디렉터리는 미리 존재해야 함.
-- **디스크 용량** — `font`는 저용량 (회사당 수십 개), `image`는 `yyyy/MM/dd` 파티션으로 분산.
-  오래된 image는 별도 정리 cron 필요할 수 있음.
-- **HTTPS** — `secure: true` 쿠키 사용 시 `NODE_ENV=production`에서만 활성. 로컬 http 개발에서는 자동 해제.
+- **Container deployment** — set `STORAGE_BASE_DIR` to a **volume mount path**. Images cannot be kept stateless, so
+  a persistent volume like `/var/lib/paper-gen/storage` is mandatory. Container restarts lose data.
+- **Backup** — snapshot the entire `STORAGE_BASE_DIR`. The `font/` / `template/` directories are the core.
+  DB and storage are backed up separately.
+- **Permissions** — the Node process needs `rwx` on `STORAGE_BASE_DIR`. `mkdir -p` auto-creates the leaf,
+  but parent directories must already exist.
+- **Disk capacity** — `font` is low volume (dozens per company); `image` spreads across `yyyy/MM/dd` partitions.
+  Old images may need a separate cleanup cron.
+- **HTTPS** — `secure: true` cookies activate only under `NODE_ENV=production`. Automatically off in local http development.
 
 ---
 
-## 13. 관련 문서
+## 13. Related Documents
 
-- [`ENDPOINT.md`](./ENDPOINT.md) § Storage — HTTP 응답 스키마
-- [`AUTH.md`](./AUTH.md) § 4.2 API 요청 플로우 (authenticate 미들웨어) — `/storage/*`도 동일한 인증 흐름 사용
-- [`ARCHITECTURE.md`](./ARCHITECTURE.md) — 모듈 / 레이어 규칙, DI 패턴
-- [`RULES.md`](../../RULES.md) — TypeScript strict, logger, DTO 규칙
-- [`/AGENTS.md`](../../AGENTS.md) — 패키지 구조, 명령어
+- [`ENDPOINT.md`](./ENDPOINT.md) § Storage — HTTP response schemas
+- [`AUTH.md`](./AUTH.md) § 4.2 API request flow (authenticate middleware) — `/storage/*` uses the same auth flow
+- [`ARCHITECTURE.md`](./ARCHITECTURE.md) — module / layer rules, DI patterns
+- [`RULES.md`](../../RULES.md) — TypeScript strict, logger, DTO rules
+- [`/AGENTS.md`](../../AGENTS.md) — package structure, commands

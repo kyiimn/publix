@@ -1,56 +1,56 @@
-# AUTH.md — paper-gen API 인증 가이드
+# AUTH.md — paper-gen API Authentication Guide
 
-다른 개발자가 API의 auth 모듈을 이용하여 인증을 구현할 때 필요한 모든 정보를 제공합니다.
+This document provides everything a developer needs to implement authentication using the API's auth module.
 
-> **Source implementation takes priority.** 이 문서는 `src/modules/auth/` 소스 코드를 기준으로 작성되었습니다. 문서와 코드가 충돌하면 코드가 맞습니다.
-
----
-
-## 목차
-
-1. [아키텍처 개요](#1-아키텍처-개요)
-2. [토큰 메커니즘](#2-토큰-메커니즘)
-3. [JWT 페이로드 구조](#3-jwt-페이로드-구조)
-4. [인증 플로우](#4-인증-플로우)
-5. [활성화 검증 (Activation Checks)](#5-활성화-검증-activation-checks)
-6. [API 엔드포인트 상세](#6-api-엔드포인트-상세)
-7. [클라이언트 통합 가이드](#7-클라이언트-통합-가이드)
-8. [에러 처리](#8-에러-처리)
-9. [환경 변수](#9-환경-변수)
-10. [보안 고려사항](#10-보안-고려사항)
-11. [부록: 타입 정의](#부록-타입-정의)
+> **Source implementation takes priority.** This document was written based on the source code in `src/modules/auth/`. If the docs and the code conflict, the code wins.
 
 ---
 
-## 1. 아키텍처 개요
+## Table of Contents
 
-### 모듈 구조
+1. [Architecture Overview](#1-architecture-overview)
+2. [Token Mechanism](#2-token-mechanism)
+3. [JWT Payload Structure](#3-jwt-payload-structure)
+4. [Authentication Flow](#4-authentication-flow)
+5. [Activation Checks](#5-activation-checks)
+6. [API Endpoint Details](#6-api-endpoint-details)
+7. [Client Integration Guide](#7-client-integration-guide)
+8. [Error Handling](#8-error-handling)
+9. [Environment Variables](#9-environment-variables)
+10. [Security Considerations](#10-security-considerations)
+11. [Appendix: Type Definitions](#appendix-type-definitions)
+
+---
+
+## 1. Architecture Overview
+
+### Module Structure
 
 ```
 auth/
-├── auth.types.ts              # AuthUserEntity, TokenPair 타입 정의
-├── auth.service.ts            # 핵심 인증 로직 (login, refresh, logout, verifyAccessToken, changePassword, releaseAllLocks)
-├── auth.controller.ts         # HTTP 요청/응답 어댑터 (쿠키 설정/삭제 포함, 감사 로그 기록)
-├── auth.middleware.ts         # authenticate 미들웨어 (쿠키 기반 + 자동 Refresh Rotation, in-flight dedup + grace cache)
-├── auth.route.ts              # Express 라우터 + DI 어셈블리
-├── auth-codes.ts              # 머신 판독용 에러 코드
+├── auth.types.ts              # AuthUserEntity, TokenPair type definitions
+├── auth.service.ts            # Core auth logic (login, refresh, logout, verifyAccessToken, changePassword, releaseAllLocks)
+├── auth.controller.ts         # HTTP request/response adapter (incl. cookie set/delete, audit logging)
+├── auth.middleware.ts         # authenticate middleware (cookie-based + auto Refresh Rotation, in-flight dedup + grace cache)
+├── auth.route.ts              # Express router + DI assembly
+├── auth-codes.ts              # Machine-readable error codes
 ├── cookie-options.ts          # ACCESS_COOKIE_OPTIONS, REFRESH_COOKIE_OPTIONS
-└── express.d.ts               # Express Request.user / scopeCompany / scopeMedia / requestId 타입 확장
+└── express.d.ts               # Express Request.user / scopeCompany / scopeMedia / requestId type extensions
 ```
 
-### 의존성 방향
+### Dependency Direction
 
 ```
 Route → Controller → Service → (Prisma + jose + bcrypt)
                  ↓
-   authenticate 미들웨어 (Service 사용)
+   authenticate middleware (uses Service)
                  ↓
-   LogService (감사 로그 — login/logout/changePassword/releaseAllLocks 기록)
+   LogService (audit log — records login/logout/changePassword/releaseAllLocks)
 ```
 
-`auth.route.ts`에서 `AuthService` 인스턴스를 하나 생성하고, 이를 `AuthController`, `createAuthenticate`에 주입합니다. 생성된 `authenticate` 미들웨어는 다른 모든 모듈 라우터(`/storage` 포함)에서 import하여 사용합니다.
+`auth.route.ts` creates a single `AuthService` instance and injects it into `AuthController` and `createAuthenticate`. The resulting `authenticate` middleware is imported and used by every other module router (including `/storage`).
 
-### 데이터 모델 관계
+### Data Model Relationships
 
 ```
 ┌─────────────┐       ┌─────────────┐       ┌─────────────┐
@@ -83,36 +83,36 @@ Route → Controller → Service → (Prisma + jose + bcrypt)
                                             └─────────────┘
 ```
 
-핵심 관계:
-- `UserInfo` → `DeptInfo` → `CompanyInfo` (사용자의 소속 회사)
-- `UserRole` → `MediaInfo` → `CompanyInfo` → `CompanyRole` (사용자의 매체 소속 회사)
-- `CompanyRole.isUse`: 회사의 활성화 상태 (1:1 관계, `@@unique([companyUid])`)
-- `UserRole.isUse`: 사용자의 활성화 상태
-- `UserRole.mediaUid`: `null`이면 매체 미배정, `null`이 아니면 매체 배정
-- `UserToken.refreshToken`: 발급된 refresh token (DB 저장, `@unique`)
-- `UserToken.sessionId`: 해당 토큰 쌍의 세션 ID (access token `sid` 클레임과 비교)
+Key relationships:
+- `UserInfo` → `DeptInfo` → `CompanyInfo` (the user's company)
+- `UserRole` → `MediaInfo` → `CompanyInfo` → `CompanyRole` (the company of the user's media)
+- `CompanyRole.isUse`: the company's activation state (1:1 relation, `@@unique([companyUid])`)
+- `UserRole.isUse`: the user's activation state
+- `UserRole.mediaUid`: `null` means no media assigned, non-null means media assigned
+- `UserToken.refreshToken`: the issued refresh token (stored in DB, `@unique`)
+- `UserToken.sessionId`: the session ID of that token pair (compared against the access token `sid` claim)
 
 ---
 
-## 2. 토큰 메커니즘
+## 2. Token Mechanism
 
-### 이중 토큰 시스템 (쿠키 기반)
+### Dual Token System (Cookie-Based)
 
-**중요:** 본 API는 Bearer 헤더가 아닌 **HttpOnly 쿠키**로 두 토큰을 모두 전송합니다. `Authorization` 헤더는 사용하지 않습니다.
+**Important:** This API sends both tokens via **HttpOnly cookies**, not a Bearer header. The `Authorization` header is not used.
 
-| 항목             | Access Token                                | Refresh Token                              |
+| Item             | Access Token                                | Refresh Token                              |
 |------------------|---------------------------------------------|--------------------------------------------|
-| **형식**         | JWT (HS256)                                 | JWT (HS256)                                |
-| **용도**         | API 요청 인증                               | Access Token 자동 갱신 (Refresh Rotation)  |
-| **전송 방식**    | HttpOnly 쿠키 (`access_token`, `path=/`)     | HttpOnly 쿠키 (`refresh_token`, `path=/`)   |
-| **만료 시간**    | `JWT_ACCESS_EXPIRE` (기본 3600초 = 1시간)   | `JWT_REFRESH_EXPIRE` (기본 1209600초 = 14일) |
-| **쿠키 지속**    | 세션 쿠키 (`maxAge` 없음, 브라우저 종료 시 삭제) | 영구 쿠키 (`maxAge` = `JWT_REFRESH_EXPIRE * 1000`ms) |
-| **저장 위치**    | HttpOnly 쿠키 (JS 접근 불가)                 | HttpOnly 쿠키 (JS 접근 불가)               |
-| **회수 가능**    | 아니오 (만료까지 유효, 활성화/세션 검증은 매 요청마다 수행) | 예 (DB 삭제로 즉시 무효화) + Rotation (사용 시 새 쌍 발급, 기존 토큰 무효화) |
-| **XSS 안전**     | HttpOnly → JS 접근 불가                      | HttpOnly → JS 접근 불가                    |
-| **CSRF 안전**    | `sameSite=lax` → 교차 사이트 요청 차단       | `sameSite=lax` → 교차 사이트 요청 차단      |
+| **Format**       | JWT (HS256)                                 | JWT (HS256)                                |
+| **Purpose**      | API request authentication                  | Automatic Access Token renewal (Refresh Rotation)  |
+| **Transport**    | HttpOnly cookie (`access_token`, `path=/`)     | HttpOnly cookie (`refresh_token`, `path=/`)   |
+| **Expiry**       | `JWT_ACCESS_EXPIRE` (default 3600s = 1 hour)   | `JWT_REFRESH_EXPIRE` (default 1209600s = 14 days) |
+| **Cookie persistence** | Session cookie (no `maxAge`, deleted on browser close) | Persistent cookie (`maxAge` = `JWT_REFRESH_EXPIRE * 1000`ms) |
+| **Storage**      | HttpOnly cookie (inaccessible to JS)        | HttpOnly cookie (inaccessible to JS)       |
+| **Revocable**    | No (valid until expiry; activation/session checks run on every request) | Yes (immediately invalidated by DB deletion) + Rotation (a new pair is issued on use, old token invalidated) |
+| **XSS safe**     | HttpOnly → inaccessible to JS               | HttpOnly → inaccessible to JS              |
+| **CSRF safe**    | `sameSite=lax` → cross-site requests blocked | `sameSite=lax` → cross-site requests blocked |
 
-### 쿠키 옵션 (정확한 값)
+### Cookie Options (Exact Values)
 
 ```typescript
 // REFRESH_COOKIE_OPTIONS (cookie-options.ts)
@@ -130,57 +130,57 @@ Route → Controller → Service → (Prisma + jose + bcrypt)
   secure: process.env.NODE_ENV === "production",  // IS_PRODUCTION
   sameSite: "lax",
   path: "/",
-  // maxAge 없음 → 세션 쿠키 (브라우저 종료 시 삭제)
+  // no maxAge → session cookie (deleted on browser close)
 }
 ```
 
-> **`path: "/"`인 이유:** 프론트엔드가 Vite/nginx 같은 역방향 프록시 뒤에서 `/api` prefix를 제거하고 API로 포워딩하는 환경에서도 쿠키가 정상 전송되도록 모든 경로에서 쿠키가 전송됩니다.
+> **Why `path: "/"`:** In environments where the frontend sits behind a reverse proxy such as Vite/nginx that strips the `/api` prefix before forwarding to the API, cookies are sent on every path so they are delivered correctly.
 
-### 토큰 라이프사이클
+### Token Lifecycle
 
 ```
-                    로그인 성공
+                    Login success
                         │
                         ▼
               ┌─────────────────────────────┐
-              │  기존 토큰 전부 삭제          │
+              │  Delete all existing tokens │
               │  (single-session policy)      │
               ├──────────────────────────────┤
-              │  새 sessionId 발급            │
-              │  Access Token 발급 (sid 포함) │
-              │  Refresh Token 발급 (sid 포함)│
-              │  + DB에 Refresh 저장          │
+              │  Issue new sessionId         │
+              │  Issue Access Token (with sid) │
+              │  Issue Refresh Token (with sid)│
+              │  + Store Refresh in DB       │
               ├──────────────────────────────┤
               │  Set-Cookie: access_token    │
-              │    (HttpOnly, path=/, 세션)   │
+              │    (HttpOnly, path=/, session)   │
               │  Set-Cookie: refresh_token   │
-              │    (HttpOnly, path=/, 영구)   │
+              │    (HttpOnly, path=/, persistent)   │
               └────────┬─────────────────────┘
                        │
               ┌────────▼────────┐
-              │  API 요청 수행   │◄──────────────────────────┐
-              │  (쿠키 자동 전송) │                            │
+              │  Perform API request   │◄──────────────────────────┐
+              │  (cookies sent automatically) │                            │
               └────────┬────────┘                            │
                        │                                     │
               ┌────────▼────────┐                            │
               │  authenticate    │                            │
-              │  미들웨어        │                            │
+              │  middleware      │                            │
               └────────┬────────┘                            │
                        │                                     │
              ┌──────────┴──────────┐                         │
              │                     │                         │
-        access_token            만료/무효                    │
-        유효 검증                  │                         │
+        access_token            expired/invalid             │
+        validity check            │                         │
              │                     ▼                         │
              │       ┌──────────────────────────┐           │
-             │       │  refresh_token 쿠키 확인  │           │
+             │       │  Check refresh_token cookie  │           │
              │       │  → authService.refresh()  │           │
              │       └────────┬─────────────────┘           │
              │                  │                            │
              │       ┌────────▼─────────────────┐            │
-             │       │  기존 토큰 삭제 (Rotation)  │            │
-             │       │  새 Access + Refresh 발급   │            │
-             │       │  (활성화 재검증)            │            │
+             │       │  Delete old tokens (Rotation)  │            │
+             │       │  Issue new Access + Refresh   │            │
+             │       │  (re-verify activation)      │            │
              │       ├──────────────────────────┤            │
              │       │  Set-Cookie: access_token │            │
              │       │  Set-Cookie: refresh_token│            │
@@ -189,60 +189,60 @@ Route → Controller → Service → (Prisma + jose + bcrypt)
              └──────────┬───────┘                            │
                         │                                    │
               ┌────────▼────────┐                            │
-              │  sid 세션 검증   │                            │
+              │  sid session check   │                            │
               │  (token.sid === │                            │
               │  UserToken.     │                            │
               │  sessionId)     │                            │
               └────────┬────────┘                            │
-                       │ 불일치 → 401 SESSION_REVOKED        │
+                       │ mismatch → 401 SESSION_REVOKED        │
               ┌────────▼────────┐                            │
-              │  req.user 설정   │──────────────────────────┘
+              │  Set req.user   │──────────────────────────┘
               │  next()          │
               └─────────────────┘
 
-둘 다 실패:
+Both fail:
   ┌──────────────────────────┐
   │  clearCookie: access_token │
   │  clearCookie: refresh_token│
   │  401 UNAUTHORIZED         │
   └──────────────────────────┘
 
-로그아웃:
+Logout:
   ┌──────────────────────────────┐
-  │  POST /auth/logout            │──► Cookie에서 refreshToken 읽기 (폴백: body)
-  │  credentials: include         │──► access_token에서 userUid 추출 (best-effort)
-  │                               │──► DB에서 Refresh Token 삭제
-  │                               │──► releaseAllLocks(userUid) — 5개 테이블 잠금 해제
-  │                               │──► 감사 로그: LOGOUT + LOCK_RELEASE_ALL (해제된 잠금마다)
+  │  POST /auth/logout            │──► Read refreshToken from cookie (fallback: body)
+  │  credentials: include         │──► Extract userUid from access_token (best-effort)
+  │                               │──► Delete Refresh Token from DB
+  │                               │──► releaseAllLocks(userUid) — unlock 5 tables
+  │                               │──► Audit log: LOGOUT + LOCK_RELEASE_ALL (per released lock)
   │                               │──► clearCookie: access_token (path=/)
   │                               │──► clearCookie: refresh_token (path=/)
   │                               │──► 204 No Content
   └──────────────────────────────┘
 
-비밀번호 변경:
+Password change:
   ┌──────────────────────────────┐
-  │  POST /auth/change-password   │──► currentPassword bcrypt 검증
-  │  authenticate 필요            │──► newPassword 해시 후 저장
-  │                               │──► 해당 사용자의 모든 refresh token 삭제
-  │                               │      (다른 세션은 재로그인 강제)
-  │                               │──► 감사 로그: PASSWORD_CHANGE
+  │  POST /auth/change-password   │──► Verify currentPassword with bcrypt
+  │  authenticate required        │──► Hash and store newPassword
+  │                               │──► Delete all refresh tokens for that user
+  │                               │      (other sessions forced to re-login)
+  │                               │──► Audit log: PASSWORD_CHANGE
   │                               │──► 204 No Content
   └──────────────────────────────┘
 
-스토리지 접근 (폰트, 이미지, 레이아웃 JSON 등):
+Storage access (fonts, images, layout JSON, etc.):
   ┌─────────────────────────────┐
-  │  GET /storage/:type/:uid     │──► Cookie: access_token 자동 전송
-  │  (authenticate 미들웨어)       │──► 만료 시 refresh_token으로 자동 갱신
+  │  GET /storage/:type/:uid     │──► Cookie: access_token sent automatically
+  │  (authenticate middleware)   │──► On expiry, auto-renew via refresh_token
   │                              │     (in-flight dedup + grace cache)
-  │                              │──► 실패 시 clearCookie + 401 UNAUTHORIZED
+  │                              │──► On failure, clearCookie + 401 UNAUTHORIZED
   └─────────────────────────────┘
 ```
 
 ---
 
-## 3. JWT 페이로드 구조
+## 3. JWT Payload Structure
 
-### Access Token 페이로드
+### Access Token Payload
 
 ```json
 {
@@ -261,22 +261,22 @@ Route → Controller → Service → (Prisma + jose + bcrypt)
 }
 ```
 
-| 필드              | 타입             | 설명                                        |
+| Field             | Type             | Description                                 |
 |-------------------|------------------|---------------------------------------------|
-| `sub`             | `string`         | 사용자 UID (`UserInfo.uid`)                 |
-| `sid`             | `string`         | 세션 ID (`UserToken.sessionId`과 비교) — 단일 활성 세션 강제 |
-| `companyUid`      | `string`         | 소속 회사 UID (DeptInfo를 통해 조회)        |
-| `mediaUid`        | `string \| null`  | 배정된 매체 UID (없으면 `null`)             |
-| `isAdmin`         | `boolean`        | 관리자 권한 여부                             |
-| `isPlanner`       | `boolean`        | 기획자 권한 여부                            |
-| `isEditor`        | `boolean`        | 편집자 권한 여부                            |
-| `isAd`            | `boolean`        | 광고 편집자 권한 여부                        |
-| `isPrintControl`  | `boolean`        | 전송 권한 여부                                |
-| `isUse`           | `boolean`        | 사용자 활성화 상태 (발급 시점 기준)          |
-| `iat`             | `number`         | 발급 시간 (jose 자동 추가, UNIX 타임스탬프)  |
-| `exp`             | `number`         | 만료 시간 (jose 자동 추가, UNIX 타임스탬프)  |
+| `sub`             | `string`         | User UID (`UserInfo.uid`)                   |
+| `sid`             | `string`         | Session ID (compared against `UserToken.sessionId`) — enforces a single active session |
+| `companyUid`      | `string`         | UID of the user's company (looked up via DeptInfo) |
+| `mediaUid`        | `string \| null`  | Assigned media UID (`null` if none)         |
+| `isAdmin`         | `boolean`        | Whether the user has admin privileges       |
+| `isPlanner`       | `boolean`        | Whether the user has planner privileges     |
+| `isEditor`        | `boolean`        | Whether the user has editor privileges      |
+| `isAd`            | `boolean`        | Whether the user has ad editor privileges   |
+| `isPrintControl`  | `boolean`        | Whether the user has transfer privileges    |
+| `isUse`           | `boolean`        | User activation state (as of issuance)      |
+| `iat`             | `number`         | Issued at (added automatically by jose, UNIX timestamp) |
+| `exp`             | `number`         | Expiry time (added automatically by jose, UNIX timestamp) |
 
-### Refresh Token 페이로드
+### Refresh Token Payload
 
 ```json
 {
@@ -287,109 +287,109 @@ Route → Controller → Service → (Prisma + jose + bcrypt)
 }
 ```
 
-Refresh Token은 `sub`와 `sid`만 포함합니다. 권한 정보는 매 갱신마다 DB에서 재조회합니다.
+The Refresh Token contains only `sub` and `sid`. Permission data is re-fetched from the DB on every renewal.
 
-> **중요:** JWT에 포함된 `isUse`, `isAdmin` 등은 **발급 시점의 스냅샷**입니다.
-> `verifyAccessToken`은 매 요청마다 DB에서 최신 상태를 재조회하므로,
-> JWT 값과 실제 활성화 상태가 다를 경우 DB 상태가 우선합니다.
+> **Important:** `isUse`, `isAdmin`, etc. embedded in the JWT are a **snapshot taken at issuance time**.
+> `verifyAccessToken` re-fetches the latest state from the DB on every request, so
+> if the JWT values differ from the actual activation state, the DB state wins.
 
 ---
 
-## 4. 인증 플로우
+## 4. Authentication Flow
 
-### 4.1 로그인 플로우
+### 4.1 Login Flow
 
 ```
 Client → POST /auth/login { loginId, password }
   │
   ├── bcrypt.compare(password, user.password)
-  ├── UserRole 존재 확인 (NO_ROLE)
-  ├── _assertActive(role)  ← 활성화 검증
+  ├── Check UserRole exists (NO_ROLE)
+  ├── _assertActive(role)  ← activation check
   ├── issueTokens:
-  │     ├── deleteMany: 기존 refresh token 전부 삭제 (single-session)
-  │     ├── sid = randomUUID()  ← 새 세션 ID 발급
+  │     ├── deleteMany: delete all existing refresh tokens (single-session)
+  │     ├── sid = randomUUID()  ← issue new session ID
   │     ├── signAccess(payload + sid) → JWT (HS256, ACCESS_EXPIRE_SEC)
   │     ├── signRefresh(sub, sid)    → JWT (HS256, REFRESH_EXPIRE_SEC)
-  │     └── DB에 refreshToken + sessionId 저장
-  ├── 감사 로그: LOGIN
+  │     └── Store refreshToken + sessionId in DB
+  ├── Audit log: LOGIN
   ├── Set-Cookie: access_token  (ACCESS_COOKIE_OPTIONS)
   ├── Set-Cookie: refresh_token (REFRESH_COOKIE_OPTIONS)
   └── 200 { ok: true, data: null }
 ```
 
-> **주의:** 로그인 응답 본문에는 토큰이 없습니다. `data: null`만 반환합니다. 두 토큰 모두 HttpOnly 쿠키로만 전달됩니다.
-> 새 `sid`가 발급되므로, 이전 로그인에서 발급된(아직 만료되지 않은) access token은 즉시 `SESSION_REVOKED`로 거부됩니다.
+> **Note:** The login response body contains no tokens. It returns only `data: null`. Both tokens are delivered exclusively via HttpOnly cookies.
+> Because a new `sid` is issued, any access token issued by a previous login (still unexpired) is immediately rejected with `SESSION_REVOKED`.
 
-### 4.2 API 요청 플로우 (authenticate 미들웨어)
+### 4.2 API Request Flow (authenticate middleware)
 
 ```
 Client → GET /any-protected-route (Cookie: access_token, refresh_token)
   │
-  ├── 1. access_token 쿠키 시도
-  │     ├── 존재 → verifyAccessToken(token)
-  │     │     ├── JWT 검증 (jose, HS256)
-  │     │     ├── DB에서 사용자 재조회 (uid, dept, userRoles)
-  │     │     ├── 활성 UserToken 조회 (만료되지 않은 최신 토큰)
-  │     │     ├── UserRole 존재 확인
-  │     │     ├── _assertActive(role)  ← 매 요청마다 활성화 재검증
-  │     │     ├── sid 검증: token.sid === activeToken.sessionId
-  │     │     │     └── 불일치 → 401 SESSION_REVOKED (새 로그인이 세션 교체)
+  ├── 1. Try the access_token cookie
+  │     ├── Exists → verifyAccessToken(token)
+  │     │     ├── JWT verification (jose, HS256)
+  │     │     ├── Re-fetch user from DB (uid, dept, userRoles)
+  │     │     ├── Look up active UserToken (latest unexpired token)
+  │     │     ├── Check UserRole exists
+  │     │     ├── _assertActive(role)  ← re-verify activation on every request
+  │     │     ├── sid check: token.sid === activeToken.sessionId
+  │     │     │     └── Mismatch → 401 SESSION_REVOKED (a newer login replaced the session)
   │     │     ├── req.user = AuthUserEntity
   │     │     └── next()  ✓
-  │     └── 없거나 실패 → 2단계로
+  │     └── Missing or failed → go to step 2
   │
-  ├── 2. refresh_token 쿠키 갱신 시도 (dedup + grace cache)
-  │     ├── 존재 → authService.refresh(refreshToken)
-  │     │     ├── JWT 검증 (jose) → sub, sid 추출
-  │     │     ├── 트랜잭션 + pg_advisory_xact_lock(hashtext(userUid))
-  │     │     │     (멀티 인스턴스 동시 갱신 직렬화)
-  │     │     ├── DB에서 refreshToken 원자적 소비 (deleteMany)
-  │     │     ├── 이미 소비된 경우: 현재 활성 토큰으로 access 재발급 (폴백)
-  │     │     ├── 사용자 재조회 + _assertActive 재검증
-  │     │     └── 새 토큰 쌍 발급 (기존 sid 유지) + DB 저장
-  │     ├── Set-Cookie: access_token (새 값)
-  │     ├── Set-Cookie: refresh_token (새 값)
-  │     ├── verifyAccessToken(새 accessToken)
+  ├── 2. Try refresh via the refresh_token cookie (dedup + grace cache)
+  │     ├── Exists → authService.refresh(refreshToken)
+  │     │     ├── JWT verification (jose) → extract sub, sid
+  │     │     ├── Transaction + pg_advisory_xact_lock(hashtext(userUid))
+  │     │     │     (serializes concurrent refreshes across instances)
+  │     │     ├── Atomically consume refreshToken from DB (deleteMany)
+  │     │     ├── If already consumed: re-issue access from the current active token (fallback)
+  │     │     ├── Re-fetch user + re-verify with _assertActive
+  │     │     └── Issue new token pair (keeping the existing sid) + store in DB
+  │     ├── Set-Cookie: access_token (new value)
+  │     ├── Set-Cookie: refresh_token (new value)
+  │     ├── verifyAccessToken(new accessToken)
   │     ├── req.user = AuthUserEntity
   │     └── next()  ✓
   │
-  └── 3. 둘 다 실패
+  └── 3. Both fail
         ├── clearCookie: access_token (path=/)
         ├── clearCookie: refresh_token (path=/)
         └── 401 { ok: false, message: "Unauthorized", code: "UNAUTHORIZED" }
 ```
 
-> **자동 갱신 (Auto Refresh Rotation):** `/auth/refresh` 엔드포인트는 **존재하지 않습니다**. Refresh는 `authenticate` 미들웨어 내부에서 access token이 만료/무효일 때 자동으로 수행됩니다. 클라이언트는 refresh를 직접 호출할 필요가 없습니다. `/storage/*` 경로도 동일한 `authenticate` 미들웨어를 사용하므로 폰트/이미지/레이아웃 파일 요청 시에도 자동 갱신이 적용됩니다.
+> **Auto Refresh Rotation:** The `/auth/refresh` endpoint **does not exist**. Refresh happens automatically inside the `authenticate` middleware when the access token is expired or invalid. Clients never need to call refresh themselves. The `/storage/*` paths use the same `authenticate` middleware, so font/image/layout file requests are auto-refreshed too.
 
-### 4.3 로그아웃 플로우
+### 4.3 Logout Flow
 
 ```
 Client → POST /auth/logout (Cookie: access_token, refresh_token)
   │
-  ├── Cookie에서 refreshToken 읽기
-  │     └── 폴백: body에서 refreshSchema.parse(req.body).refreshToken
+  ├── Read refreshToken from the cookie
+  │     └── Fallback: refreshSchema.parse(req.body).refreshToken from the body
   │
-  ├── access_token 쿠키에서 userUid 추출 (best-effort)
+  ├── Extract userUid from the access_token cookie (best-effort)
   │     └── verifyAccessToken(accessToken) → user.uid
-  │     └── 실패해도 무시 (잠금 해제 안 됨, 허용되는 폴백)
+  │     └── Ignore on failure (locks not released, accepted fallback)
   │
-  ├── refreshToken이 있으면:
+  ├── If refreshToken exists:
   │     └── service.logout(refreshToken, userUid)
-  │           ├── DB에서 refreshToken 삭제 (이미 삭제된 경우 무시)
+  │           ├── Delete refreshToken from DB (ignored if already deleted)
   │           └── releaseAllLocks(userUid)
   │
-  ├── refreshToken이 없지만 userUid가 있으면:
+  ├── If no refreshToken but userUid exists:
   │     └── service.releaseAllLocks(userUid)
   │
-  ├── 감사 로그: LOGOUT (+ 해제된 잠금마다 LOCK_RELEASE_ALL)
+  ├── Audit log: LOGOUT (+ LOCK_RELEASE_ALL per released lock)
   ├── clearCookie: access_token (path=/)
   ├── clearCookie: refresh_token (path=/)
   └── 204 No Content
 ```
 
-### 4.4 잠금 해제 (releaseAllLocks)
+### 4.4 Lock Release (releaseAllLocks)
 
-로그아웃 시 사용자가 보유한 모든 콘텐츠 잠금을 5개 테이블에서 해제합니다:
+On logout, all content locks held by the user are released across 5 tables:
 
 ```typescript
 const data = { isLock: false, lockUserUid: null };
@@ -402,21 +402,21 @@ await Promise.all([
 ]);
 ```
 
-이는 사용자가 로그아웃해도 편집 잠금이 남아있지 않도록 보장합니다.
+This guarantees that no edit locks are left behind when a user logs out.
 
 ---
 
-## 5. 활성화 검증 (Activation Checks)
+## 5. Activation Checks
 
-`_assertActive` 메서드는 `login`, `refresh`, `verifyAccessToken` — 세 진입점 모두에서 호출됩니다.
+The `_assertActive` method is called from all three entry points: `login`, `refresh`, and `verifyAccessToken`.
 
 ```typescript
 _assertActive(role): void {
-  // 검사 1: 사용자 활성화
+  // Check 1: user activation
   if (!role.isUse)
     throw new HttpError(401, "User account is disabled", AUTH_CODES.USER_DISABLED);
 
-  // 검사 2: 회사 활성화 (조건부 — 매체가 배정된 사용자만)
+  // Check 2: company activation (conditional — only for users with an assigned media)
   if (role.mediaUid !== null && role.media) {
     const companyRole = role.media.company.companyRoles[0];
     if (companyRole && !companyRole.isUse)
@@ -425,64 +425,64 @@ _assertActive(role): void {
 }
 ```
 
-| 검사             | 조건                                                         | 에러 메시지                    | 에러 코드           | HTTP |
+| Check            | Condition                                                    | Error message                  | Error code          | HTTP |
 |------------------|--------------------------------------------------------------|--------------------------------|---------------------|------|
-| 사용자 비활성화   | `UserRole.isUse === false`                                   | `"User account is disabled"`   | `USER_DISABLED`     | 401  |
-| 회사 비활성화     | `UserRole.mediaUid !== null` AND `CompanyRole.isUse === false` | `"Company account is disabled"` | `COMPANY_DISABLED` | 401  |
+| User disabled    | `UserRole.isUse === false`                                   | `"User account is disabled"`   | `USER_DISABLED`     | 401  |
+| Company disabled | `UserRole.mediaUid !== null` AND `CompanyRole.isUse === false` | `"Company account is disabled"` | `COMPANY_DISABLED` | 401  |
 
-> **중요한 뉘앙스:** 회사 활성화 검사는 `role.mediaUid !== null`인 경우에만 수행됩니다. 매체가 배정되지 않은 사용자(`mediaUid = null`)는 회사 검사를 건너뜁니다.
+> **Important nuance:** The company activation check runs only when `role.mediaUid !== null`. Users without an assigned media (`mediaUid = null`) skip the company check.
 
-세 진입점에서 모두 호출되므로, 세션 도중 사용자나 회사가 비활성화되면 **즉시 차단**됩니다. 기존 토큰만으로는 충분하지 않습니다.
+Because it is called from all three entry points, a user or company being deactivated mid-session is **blocked immediately**. Existing tokens alone are not enough.
 
-### 세션 단일화 검증 (Single Active Session)
+### Single Active Session Check
 
-`verifyAccessToken`은 활성화 검증 외에 **세션 검증**도 수행합니다:
+`verifyAccessToken` also performs a **session check** in addition to the activation checks:
 
-1. Access token의 `sid` 클레임을 추출합니다.
-2. 사용자의 만료되지 않은 최신 `UserToken`을 조회합니다 (`orderBy: createdAt desc`).
-3. `token.sid !== activeToken.sessionId`이면 `401 SESSION_REVOKED`를 throw합니다.
+1. Extract the `sid` claim from the access token.
+2. Look up the user's latest unexpired `UserToken` (`orderBy: createdAt desc`).
+3. If `token.sid !== activeToken.sessionId`, throw `401 SESSION_REVOKED`.
 
-이로 인해:
+As a result:
 
-- **동일 계정의 새 로그인은 새 `sessionId`를 발급**하므로, 이전 세션의 access token은 JWT 만료 여부와 무관하게 즉시 무효화됩니다.
-- Refresh rotation은 기존 `sid`를 유지하므로, 정상 갱신 흐름에서는 세션이 끊기지 않습니다.
-- `refresh()`의 재사용 폴백(consumed token fallback)은 활성 토큰의 `sessionId`로 access token을 재발급하므로 같은 세션을 유지합니다.
+- **A new login on the same account issues a new `sessionId`**, so access tokens from the previous session are invalidated immediately, regardless of JWT expiry.
+- Refresh rotation keeps the existing `sid`, so the session is not broken during a normal renewal flow.
+- The consumed-token fallback in `refresh()` re-issues the access token with the active token's `sessionId`, so the same session is preserved.
 
-| 상황                              | 결과                                          |
+| Situation                         | Result                                        |
 |-----------------------------------|-----------------------------------------------|
-| 두 번째 브라우저에서 로그인        | 첫 번째 브라우저의 다음 요청 → `401 SESSION_REVOKED` |
-| 정상 access → refresh 자동 갱신    | 같은 `sid` 유지 — 세션 유지                    |
-| Refresh token 재사용 (동시 요청)   | dedup + 폴백으로 같은 세션 유지                |
+| Login from a second browser       | Next request from the first browser → `401 SESSION_REVOKED` |
+| Normal access → auto refresh      | Same `sid` kept — session preserved           |
+| Refresh token reuse (concurrent requests) | dedup + fallback keeps the same session |
 
 ---
 
-## 6. API 엔드포인트 상세
+## 6. API Endpoint Details
 
-### 엔드포인트 요약
+### Endpoint Summary
 
-| HTTP | Path                   | 미들웨어        | 인증 필요 |
-|------|------------------------|-----------------|-----------|
-| POST | `/auth/login`          | —               | 아니오    |
-| POST | `/auth/logout`         | —               | 아니오    |
-| GET  | `/auth/me`             | `authenticate`  | 예 (쿠키) |
-| POST | `/auth/change-password`| `authenticate`  | 예 (쿠키) |
+| HTTP | Path                   | Middleware      | Auth required |
+|------|------------------------|-----------------|---------------|
+| POST | `/auth/login`          | —               | No            |
+| POST | `/auth/logout`         | —               | No            |
+| GET  | `/auth/me`             | `authenticate`  | Yes (cookie)  |
+| POST | `/auth/change-password`| `authenticate`  | Yes (cookie)  |
 
-> `/auth/refresh`와 `/auth/storage-cookie` 엔드포인트는 **존재하지 않습니다**. Refresh는 `authenticate` 미들웨어 내부에서 자동 수행되며, storage 접근은 이미 `path=/`로 설정된 `access_token` 쿠키를 그대로 사용합니다.
+> The `/auth/refresh` and `/auth/storage-cookie` endpoints **do not exist**. Refresh runs automatically inside the `authenticate` middleware, and storage access reuses the `access_token` cookie already set with `path=/`.
 
 ### `POST /auth/login`
 
-사용자 인증. `access_token`과 `refresh_token`을 HttpOnly 쿠키로 설정합니다.
+Authenticates the user. Sets `access_token` and `refresh_token` as HttpOnly cookies.
 
-활성화 검증이 토큰 발급 **전**에 적용됩니다. 계정이 비활성화되었거나 회사가 비활성화된 경우 `401`로 거부됩니다.
+Activation checks are applied **before** tokens are issued. If the account or its company is deactivated, the request is rejected with `401`.
 
-**요청 본문**
+**Request body**
 
-| 필드       | 타입     | 필수 | 검증        |
-|------------|----------|------|-------------|
-| `loginId`  | `string` | 예   | `min(1)`    |
-| `password` | `string` | 예   | `min(1)`    |
+| Field      | Type     | Required | Validation  |
+|------------|----------|----------|-------------|
+| `loginId`  | `string` | Yes      | `min(1)`    |
+| `password` | `string` | Yes      | `min(1)`    |
 
-**응답** `200`
+**Response** `200`
 
 ```json
 {
@@ -491,37 +491,37 @@ _assertActive(role): void {
 }
 ```
 
-> 토큰은 응답 본문에 포함되지 않습니다. `Set-Cookie` 헤더로만 전달됩니다.
+> Tokens are not included in the response body. They are delivered only via `Set-Cookie` headers.
 
 **Set-Cookie:**
-- `access_token` — HttpOnly, Secure(production), SameSite=Lax, Path=`/`, 세션 쿠키 (maxAge 없음)
-- `refresh_token` — HttpOnly, Secure(production), SameSite=Lax, Path=`/`, Max-Age=14일
+- `access_token` — HttpOnly, Secure(production), SameSite=Lax, Path=`/`, session cookie (no maxAge)
+- `refresh_token` — HttpOnly, Secure(production), SameSite=Lax, Path=`/`, Max-Age=14 days
 
-**에러** `401` — 잘못된 자격 증명, 계정 비활성화, 또는 회사 비활성화.
+**Errors** `401` — invalid credentials, disabled account, or disabled company.
 
 ### `POST /auth/logout`
 
-로그아웃. Refresh Token을 DB에서 삭제하고, 모든 콘텐츠 잠금을 해제하며, 두 쿠키를 모두 삭제합니다.
+Logs out. Deletes the Refresh Token from the DB, releases all content locks, and clears both cookies.
 
-**요청 본문** (선택 — 쿠키가 없을 때만 필요)
+**Request body** (optional — only needed when the cookie is absent)
 
-| 필드           | 타입     | 필수 | 검증        |
-|----------------|----------|------|-------------|
-| `refreshToken` | `string` | 아니오 | `min(1)`  |
+| Field          | Type     | Required | Validation  |
+|----------------|----------|----------|-------------|
+| `refreshToken` | `string` | No       | `min(1)`    |
 
-> `refresh_token` 쿠키가 있으면 본문은 무시됩니다. 쿠키가 없을 때만 본문 폴백을 사용합니다.
+> If the `refresh_token` cookie exists, the body is ignored. The body fallback is used only when the cookie is absent.
 
-**응답** `204 No Content` (빈 본문)
+**Response** `204 No Content` (empty body)
 
-**Set-Cookie:** 두 쿠키 모두 `path=/`로 삭제됩니다:
+**Set-Cookie:** both cookies are cleared with `path=/`:
 - `clearCookie: access_token (path=/)`
 - `clearCookie: refresh_token (path=/)`
 
 ### `GET /auth/me`
 
-현재 인증된 사용자 정보 반환. `authenticate` 미들웨어 필요.
+Returns the currently authenticated user's information. Requires the `authenticate` middleware.
 
-**응답** `200`
+**Response** `200`
 
 ```json
 {
@@ -549,101 +549,101 @@ _assertActive(role): void {
 }
 ```
 
-> `data`는 `AuthUserEntity` 타입입니다. `password` 필드는 제외됩니다.
+> `data` is of type `AuthUserEntity`. The `password` field is excluded.
 
-**에러** `401` — 인증되지 않음 (쿠키 없음 또는 무효).
+**Errors** `401` — unauthenticated (missing or invalid cookie).
 
 ### `POST /auth/change-password`
 
-인증된 사용자의 자기 비밀번호 변경. `authenticate` 미들웨어 필요.
+Changes the authenticated user's own password. Requires the `authenticate` middleware.
 
-`currentPassword`를 저장된 bcrypt 해시와 비교한 뒤 `newPassword`로 변경하고, **해당 사용자의 모든 refresh token을 삭제**합니다 — 다른 모든 세션(현재 세션의 refresh cookie 포함)이 재로그인하도록 강제합니다. 현재 access token은 만료 시까지 유효합니다.
+Compares `currentPassword` against the stored bcrypt hash, then changes it to `newPassword` and **deletes all refresh tokens for that user** — forcing every other session (including the current session's refresh cookie) to re-login. The current access token remains valid until it expires.
 
-**요청 본문** (`changePasswordSchema`)
+**Request body** (`changePasswordSchema`)
 
-| 필드               | 타입     | 필수 | 검증                                       |
-|--------------------|----------|------|---------------------------------------------|
-| `currentPassword`  | `string` | 예   | `min(1)`                                    |
-| `newPassword`      | `string` | 예   | `min(8).max(128)`, `currentPassword`와 다름  |
+| Field              | Type     | Required | Validation                                  |
+|--------------------|----------|----------|---------------------------------------------|
+| `currentPassword`  | `string` | Yes      | `min(1)`                                    |
+| `newPassword`      | `string` | Yes      | `min(8).max(128)`, must differ from `currentPassword` |
 
-> `newPasswordConfirm`은 서버 스키마에 없습니다 — 확인 일치는 클라이언트 책임입니다 (`createUserSchema`와 동일한 규약).
+> `newPasswordConfirm` is not in the server schema — confirming the match is the client's responsibility (same convention as `createUserSchema`).
 
-**응답** `204 No Content` (빈 본문)
+**Response** `204 No Content` (empty body)
 
-**에러**
+**Errors**
 
-| HTTP | 코드                  | 원인                                        |
+| HTTP | Code                  | Cause                                       |
 |------|-----------------------|----------------------------------------------|
-| `401`| `USER_NOT_FOUND`      | 사용자가 DB에 존재하지 않음                   |
-| `401`| `INVALID_CREDENTIALS` | `currentPassword` 불일치                     |
-| `422`| `VALIDATION_ERROR`    | 검증 실패 (길이, 동일 비밀번호)               |
+| `401`| `USER_NOT_FOUND`      | User does not exist in the DB                |
+| `401`| `INVALID_CREDENTIALS` | `currentPassword` mismatch                   |
+| `422`| `VALIDATION_ERROR`    | Validation failed (length, identical password) |
 
 ---
 
-## 7. 클라이언트 통합 가이드
+## 7. Client Integration Guide
 
-### 7.1 기본 원칙
+### 7.1 Core Principles
 
-1. **모든 요청에 `credentials: 'include'` 필수** — 쿠키 전송을 위해
-2. **`Authorization` 헤더 사용 금지** — 본 API는 쿠키 기반 인증만 지원
-3. **토큰을 JS에서 직접 다루지 금지** — HttpOnly 쿠키는 JS에서 접근 불가 (의도된 설계)
-4. **Refresh 직접 호출 금지** — `authenticate` 미들웨어가 자동 갱신
+1. **`credentials: 'include'` is required on every request** — to send cookies
+2. **Never use the `Authorization` header** — this API supports cookie-based auth only
+3. **Never handle tokens directly in JS** — HttpOnly cookies are inaccessible from JS (by design)
+4. **Never call refresh directly** — the `authenticate` middleware renews automatically
 
-### 7.2 로그인
+### 7.2 Login
 
 ```typescript
 const response = await fetch("/api/auth/login", {
   method: "POST",
-  credentials: "include",  // 필수: 쿠키 전송
+  credentials: "include",  // required: send cookies
   headers: { "Content-Type": "application/json" },
   body: JSON.stringify({ loginId: "user@example.com", password: "password" }),
 });
 
 if (response.ok) {
-  // 로그인 성공 — access_token, refresh_token 쿠키가 자동 설정됨
-  // 응답 본문의 data는 null
+  // Login success — access_token and refresh_token cookies are set automatically
+  // data in the response body is null
   const me = await getCurrentUser();
 }
 ```
 
-### 7.3 인증 상태 확인
+### 7.3 Checking Auth State
 
 ```typescript
 async function getCurrentUser(): Promise<AuthUserEntity | null> {
   const res = await fetch("/api/auth/me", {
-    credentials: "include",  // 필수
+    credentials: "include",  // required
   });
-  if (!res.ok) return null;  // 401 → 미인증
+  if (!res.ok) return null;  // 401 → unauthenticated
   const { data } = await res.json();
   return data;
 }
 ```
 
-> 페이지 새로고침 후 인증 상태를 복원하려면 `GET /auth/me`를 호출합니다. Access token이 만료되어도 `authenticate` 미들웨어가 refresh_token 쿠키로 자동 갱신하므로, 유효한 세션이 있으면 200을 반환합니다.
+> To restore the auth state after a page reload, call `GET /auth/me`. Even if the access token has expired, the `authenticate` middleware auto-renews it using the refresh_token cookie, so a valid session returns 200.
 
-### 7.4 API 요청
+### 7.4 API Requests
 
 ```typescript
-// 모든 보호된 엔드포인트 — credentials: "include"만 추가
+// All protected endpoints — just add credentials: "include"
 const res = await fetch("/api/admin/dept", {
-  credentials: "include",  // 필수
+  credentials: "include",  // required
 });
 ```
 
-Refresh는 미들웨어가 자동 처리합니다. 클라이언트가 401을 받으면 세션이 완전히 만료된 것입니다 (refresh token도 무효).
+Refresh is handled automatically by the middleware. If a client receives a 401, the session has fully expired (the refresh token is invalid too).
 
-### 7.5 로그아웃
+### 7.5 Logout
 
 ```typescript
 await fetch("/api/auth/logout", {
   method: "POST",
-  credentials: "include",  // 필수: 쿠키 삭제를 위해
-  // body 불필요 (refresh_token 쿠키가 있으면 자동 사용)
+  credentials: "include",  // required: so the cookies can be cleared
+  // no body needed (the refresh_token cookie is used automatically when present)
 });
-// 두 쿠키(access_token, refresh_token)가 삭제됨
+// Both cookies (access_token, refresh_token) are cleared
 ```
 
-### 7.6 비밀번호 변경
+### 7.6 Password Change
 
 ```typescript
 await fetch("/api/auth/change-password", {
@@ -656,31 +656,31 @@ await fetch("/api/auth/change-password", {
   }),
 });
 // 204 No Content
-// 주의: 모든 refresh token이 삭제되므로, 다른 세션(기기)은 재로그인해야 합니다.
-// 현재 세션의 access token은 만료 시까지 유효하며, 만료 후 재로그인이 필요합니다.
+// Note: all refresh tokens are deleted, so other sessions (devices) must re-login.
+// The current session's access token stays valid until expiry; after that, re-login is required.
 ```
 
-### 7.7 스토리지 접근 (폰트, 이미지, 레이아웃 JSON)
+### 7.7 Storage Access (Fonts, Images, Layout JSON)
 
 ```typescript
-// 프론트엔드는 fetch로 credentials: 'include'와 함께 호출
+// The frontend calls fetch with credentials: 'include'
 const res = await fetch("/api/storage/font/uuid", {
-  credentials: "include",  // 필수: access_token / refresh_token 쿠키 전송
+  credentials: "include",  // required: send the access_token / refresh_token cookies
 });
 const buffer = await res.arrayBuffer();
-// → FontFace API 등으로 로드
+// → load via the FontFace API, etc.
 ```
 
-> `/storage/*` 경로는 다른 API 라우트와 동일하게 `authenticate` 미들웨어를 사용합니다. access token이 만료되어도 refresh_token 쿠키로 자동 갱신되므로, 별도의 토큰 갱신 처리가 필요 없습니다.
+> The `/storage/*` paths use the same `authenticate` middleware as other API routes. Even if the access token has expired, it is auto-renewed via the refresh_token cookie, so no separate token renewal handling is needed.
 
-### 7.8 401 처리 패턴
+### 7.8 401 Handling Pattern
 
 ```typescript
-// 모든 fetch 호출에 대한 공통 401 처리
+// Common 401 handling for all fetch calls
 async function apiFetch(url: string, options: RequestInit = {}) {
   const res = await fetch(url, { ...options, credentials: "include" });
   if (res.status === 401) {
-    // refresh token까지 만료 — 로그인 페이지로 리다이렉트
+    // Even the refresh token has expired — redirect to the login page
     window.location.href = "/login";
     throw new Error("Session expired");
   }
@@ -690,11 +690,11 @@ async function apiFetch(url: string, options: RequestInit = {}) {
 
 ---
 
-## 8. 에러 처리
+## 8. Error Handling
 
-### 에러 응답 형태
+### Error Response Shape
 
-모든 인증 에러는 `HttpError(status, message, code)`를 통해 발생하며, 글로벌 에러 핸들러가 다음 형태로 응답합니다:
+All auth errors are raised via `HttpError(status, message, code)`, and the global error handler responds in this shape:
 
 ```json
 {
@@ -704,30 +704,30 @@ async function apiFetch(url: string, options: RequestInit = {}) {
 }
 ```
 
-`code` 필드는 `HttpError`에 `code`가 있을 때만 포함됩니다. 모든 인증 에러는 `AUTH_CODES`를 통해 `code`를 포함합니다.
+The `code` field is included only when `HttpError` carries a `code`. All auth errors include a `code` via `AUTH_CODES`.
 
-### 에러 코드 전체 목록
+### Complete Error Code List
 
-| 코드                    | HTTP | 메시지                              | 발생 상황                                |
+| Code                    | HTTP | Message                             | When it occurs                           |
 |-------------------------|------|-------------------------------------|------------------------------------------|
-| `INVALID_CREDENTIALS`   | 401  | `"Invalid credentials"`             | loginId/password 불일치                  |
+| `INVALID_CREDENTIALS`   | 401  | `"Invalid credentials"`             | loginId/password mismatch                |
 | `USER_DISABLED`         | 401  | `"User account is disabled"`       | `UserRole.isUse === false`               |
-| `COMPANY_DISABLED`      | 401  | `"Company account is disabled"`    | 매체 배정 사용자의 `CompanyRole.isUse === false` |
-| `NO_ROLE`               | 401  | `"User has no role assigned"`      | UserRole 레코드 없음                     |
-| `USER_NOT_FOUND`        | 401  | `"User not found"`                  | refresh/verify 시 사용자 DB 조회 실패    |
-| `TOKEN_EXPIRED`         | 401  | `"Invalid or expired refresh token"`| refresh token DB 레코드 없음 또는 만료  |
-| `INVALID_TOKEN`         | 401  | `"Invalid refresh token"`           | refresh token JWT 검증 실패              |
-| `INVALID_TOKEN_PAYLOAD` | 401  | `"Invalid token payload"`           | access token에 `sub` 필드 없음          |
-| `SESSION_REVOKED`     | 401  | `"Session revoked by a newer login"` | token `sid` ≠ 활성 `UserToken.sessionId` (새 로그인이 세션 교체) |
-| `UNAUTHORIZED`          | 401  | `"Unauthorized"`                    | `authenticate` 미들웨어: access/refresh 토큰 모두 없음 또는 무효 |
-| `AUTH_REQUIRED`         | 401  | `"Authentication required"`         | `requireUser` 가드: `req.user`가 설정되지 않음 (미들웨어 누락 시) |
-| `ADMIN_REQUIRED`        | 403  | `"Admin access required"`           | `requireAdmin` 미들웨어: `isAdmin !== true` |
+| `COMPANY_DISABLED`      | 401  | `"Company account is disabled"`    | `CompanyRole.isUse === false` for a user with an assigned media |
+| `NO_ROLE`               | 401  | `"User has no role assigned"`      | No UserRole record                       |
+| `USER_NOT_FOUND`        | 401  | `"User not found"`                  | User DB lookup fails during refresh/verify |
+| `TOKEN_EXPIRED`         | 401  | `"Invalid or expired refresh token"`| Refresh token DB record missing or expired |
+| `INVALID_TOKEN`         | 401  | `"Invalid refresh token"`           | Refresh token JWT verification failed    |
+| `INVALID_TOKEN_PAYLOAD` | 401  | `"Invalid token payload"`           | Access token has no `sub` field          |
+| `SESSION_REVOKED`     | 401  | `"Session revoked by a newer login"` | token `sid` ≠ active `UserToken.sessionId` (a newer login replaced the session) |
+| `UNAUTHORIZED`          | 401  | `"Unauthorized"`                    | `authenticate` middleware: both access/refresh tokens missing or invalid |
+| `AUTH_REQUIRED`         | 401  | `"Authentication required"`         | `requireUser` guard: `req.user` not set (middleware omitted) |
+| `ADMIN_REQUIRED`        | 403  | `"Admin access required"`           | `requireAdmin` middleware: `isAdmin !== true` |
 
-> `ADMIN_REQUIRED`는 auth 모듈이 아닌 `admin.middleware.ts`에서 사용되지만, `AUTH_CODES`에 정의되어 있습니다.
+> `ADMIN_REQUIRED` is used by `admin.middleware.ts`, not the auth module, but it is defined in `AUTH_CODES`.
 
-### Zod 검증 에러 (422)
+### Zod Validation Errors (422)
 
-요청 본문 검증 실패 시 글로벌 핸들러가 422를 반환합니다:
+When request body validation fails, the global handler returns 422:
 
 ```json
 {
@@ -741,64 +741,64 @@ async function apiFetch(url: string, options: RequestInit = {}) {
 
 ---
 
-## 9. 환경 변수
+## 9. Environment Variables
 
-| 변수                  | 소스 위치                         | 기본값             | 용도                               |
+| Variable              | Source location                   | Default            | Purpose                            |
 |-----------------------|-----------------------------------|--------------------|------------------------------------|
-| `JWT_ACCESS_SECRET`   | `auth.service.ts:13`             | `"change-me"`      | Access token 서명 키 (HS256)      |
-| `JWT_REFRESH_SECRET`  | `auth.service.ts:16`             | `"change-me"`      | Refresh token 서명 키 (HS256)      |
-| `JWT_ACCESS_EXPIRE`   | `auth.service.ts:19`             | `3600` (1시간)     | Access token 만료 (초)            |
-| `JWT_REFRESH_EXPIRE`  | `auth.service.ts:20`, `cookie-options.ts:3` | `1209600` (14일)   | Refresh token 만료 (초, 쿠키 maxAge에도 사용) |
-| `PASSWORD_HASH_SALT`  | `auth.service.ts:21`             | `10`               | bcrypt salt rounds (changePassword 해시에 사용) |
-| `NODE_ENV`            | `cookie-options.ts:4`            | —                  | `"production"`이면 `secure: true` 쿠키  |
-| `ADMIN_ALLOWED_IPS`   | `app.ts:32`                      | `"127.0.0.1,::1"`  | `/system` 라우트 IP 화이트리스트   |
-| `TRUST_PROXY`         | `app.ts:37`                      | —                  | Express trust proxy 설정 (역방향 프록시 환경) |
-| `PORT`                | `app.ts:95`                      | `3000`             | 서버 포트                          |
+| `JWT_ACCESS_SECRET`   | `auth.service.ts:13`             | `"change-me"`      | Access token signing key (HS256)   |
+| `JWT_REFRESH_SECRET`  | `auth.service.ts:16`             | `"change-me"`      | Refresh token signing key (HS256)  |
+| `JWT_ACCESS_EXPIRE`   | `auth.service.ts:19`             | `3600` (1 hour)    | Access token expiry (seconds)      |
+| `JWT_REFRESH_EXPIRE`  | `auth.service.ts:20`, `cookie-options.ts:3` | `1209600` (14 days) | Refresh token expiry (seconds, also used for the cookie maxAge) |
+| `PASSWORD_HASH_SALT`  | `auth.service.ts:21`             | `10`               | bcrypt salt rounds (used for the changePassword hash) |
+| `NODE_ENV`            | `cookie-options.ts:4`            | —                  | `"production"` enables `secure: true` cookies |
+| `ADMIN_ALLOWED_IPS`   | `app.ts:32`                      | `"127.0.0.1,::1"`  | IP allowlist for the `/system` routes |
+| `TRUST_PROXY`         | `app.ts:37`                      | —                  | Express trust proxy setting (reverse proxy environments) |
+| `PORT`                | `app.ts:95`                      | `3000`             | Server port                        |
 
-> **운영 환경 필수:** `JWT_ACCESS_SECRET`과 `JWT_REFRESH_SECRET`을 강력한 랜덤 값으로 설정하세요. 기본값 `"change-me"`는 개발용입니다.
+> **Required in production:** Set `JWT_ACCESS_SECRET` and `JWT_REFRESH_SECRET` to strong random values. The `"change-me"` defaults are for development only.
 
 ---
 
-## 10. 보안 고려사항
+## 10. Security Considerations
 
-### 쿠키 기반 인증의 보안 이점
+### Security Benefits of Cookie-Based Auth
 
-1. **XSS 방어**: 두 토큰 모두 `HttpOnly` → JavaScript(`document.cookie`)에서 접근 불가. XSS 공격이 토큰을 탈취할 수 없음.
-2. **CSRF 방어**: `sameSite=lax` → 교차 사이트 POST/PUT/DELETE 요청에서 쿠키 미전송. GET 요청은 허용되지만, 모든 상태 변경 엔드포인트는 POST/PATCH/PUT/DELETE이므로 안전.
-3. **자동 갱신**: 클라이언트가 토큰을 직접 관리하지 않음 → 토큰 유실/누출 위험 감소.
+1. **XSS defense**: both tokens are `HttpOnly` → inaccessible from JavaScript (`document.cookie`). An XSS attack cannot steal the tokens.
+2. **CSRF defense**: `sameSite=lax` → cookies are not sent on cross-site POST/PUT/DELETE requests. GET requests are allowed, but all state-changing endpoints are POST/PATCH/PUT/DELETE, so this is safe.
+3. **Auto renewal**: the client never manages tokens directly → less risk of token loss or leakage.
 
 ### Single-Session Policy
 
-`issueTokens`는 새 토큰 발급 전 `deleteMany`로 해당 사용자의 모든 기존 refresh token을 삭제합니다. 동일 계정의 새 로그인은 이전 세션의 refresh token을 무효화합니다.
+`issueTokens` deletes all existing refresh tokens for the user with `deleteMany` before issuing new tokens. A new login on the same account invalidates the previous session's refresh token.
 
-### 단일 활성 세션 강제 (sessionId)
+### Single Active Session Enforcement (sessionId)
 
-추가로, 로그인 시마다 새로운 `sessionId`가 발급되며 `verifyAccessToken`이 access token의 `sid` 클레임과 활성 `UserToken.sessionId`를 매 요청마다 비교합니다. 이전 세션의 access token은 **JWT 만료 여부와 무관하게 즉시** `SESSION_REVOKED`로 거부됩니다. 한 계정의 활성 세션은 항상 하나뿐입니다.
+Additionally, a new `sessionId` is issued on every login, and `verifyAccessToken` compares the access token's `sid` claim against the active `UserToken.sessionId` on every request. Access tokens from a previous session are rejected with `SESSION_REVOKED` **immediately, regardless of JWT expiry**. An account has exactly one active session at a time.
 
-`changePassword`도 동일한 정책을 따릅니다 — 모든 refresh token을 삭제하여 다른 기기의 세션을 강제 종료합니다.
+`changePassword` follows the same policy — it deletes all refresh tokens, forcibly ending sessions on other devices.
 
 ### Refresh Token Rotation
 
-`refresh` 메서드는 사용 즉시 기존 refresh token을 DB에서 삭제하고 새 쌍을 발급합니다. 토큰 재사용(공격자가 탈취한 토큰 사용)을 감지하면 기존 토큰이 이미 삭제되어 있으므로 `TOKEN_EXPIRED` 에러로 실패합니다. 단, 멀티 인스턴스 환경에서 정상적인 동시 갱신(브라우저 탭 여러 개 등)은 `pg_advisory_xact_lock(hashtext(userUid))` 트랜잭션 직렬화 + 소비된 토큰 폴백(활성 토큰으로 access 재발급)으로 로그아웃되지 않도록 보장합니다.
+The `refresh` method deletes the used refresh token from the DB immediately and issues a new pair. If token reuse is detected (an attacker replaying a stolen token), the old token has already been deleted, so the request fails with `TOKEN_EXPIRED`. However, in multi-instance environments, legitimate concurrent refreshes (multiple browser tabs, etc.) are kept logged in via `pg_advisory_xact_lock(hashtext(userUid))` transaction serialization + the consumed-token fallback (re-issuing access from the active token).
 
-### 매 요청마다 활성화 재검증
+### Per-Request Activation Re-Verification
 
-`verifyAccessToken`은 매 요청마다 DB에서 사용자 상태를 재조회합니다. JWT에 포함된 `isUse`/`isAdmin` 등은 발급 시점 스냅샷이며, DB 상태가 항상 우선합니다. 관리자가 사용자를 비활성화하면 즉시 모든 후속 요청이 차단됩니다.
+`verifyAccessToken` re-fetches the user's state from the DB on every request. `isUse`/`isAdmin`, etc. embedded in the JWT are issuance-time snapshots, and the DB state always wins. When an admin deactivates a user, all subsequent requests are blocked immediately.
 
-### `path: "/"` 선택 이유
+### Why `path: "/"` Was Chosen
 
-쿠키 `path`를 `/auth`로 제한하지 않고 `/`로 설정한 이유:
-- 역방향 프록시(Vite/nginx)가 `/api` prefix를 제거하는 환경에서도 쿠키 정상 전송
-- `/storage/*` 경로에서도 `access_token` / `refresh_token` 쿠키를 사용해야 함 (`authenticate` 미들웨어가 `/storage`에도 적용되므로)
-- `sameSite=lax`와 `httpOnly`로 충분한 보안 보장
+Why the cookie `path` is set to `/` instead of restricting it to `/auth`:
+- Cookies are delivered correctly even when a reverse proxy (Vite/nginx) strips the `/api` prefix
+- The `access_token` / `refresh_token` cookies must also be used on the `/storage/*` paths (the `authenticate` middleware applies to `/storage` too)
+- `sameSite=lax` plus `httpOnly` provides sufficient security guarantees
 
-### 잠금 해제 보장
+### Lock Release Guarantee
 
-로그아웃 시 `releaseAllLocks`가 5개 테이블의 모든 잠금을 해제합니다. 사용자가 브라우저를 닫거나 세션이 만료되어도, 다음 로그인 시 이전 잠금이 남아있지 않습니다 (로그아웃 명시적 호출 시). 비정상 종료 시에는 잠금이 남을 수 있으며, 이는 별도 해제 엔드포인트로 처리해야 합니다.
+On logout, `releaseAllLocks` releases all locks across the 5 tables. Even if the user closes the browser or the session expires, no previous locks remain at the next login (when logout is explicitly called). On an abnormal termination, locks may remain, and those must be handled through a separate release endpoint.
 
 ---
 
-## 부록: 타입 정의
+## Appendix: Type Definitions
 
 ### `AuthUserEntity` (auth.types.ts)
 
@@ -829,7 +829,7 @@ export type TokenPair = {
 };
 ```
 
-### `AccessPayload` (auth.service.ts — 내부)
+### `AccessPayload` (auth.service.ts — internal)
 
 ```typescript
 interface AccessPayload {
@@ -867,7 +867,7 @@ export const AUTH_CODES = {
 export type AuthCode = (typeof AUTH_CODES)[keyof typeof AUTH_CODES];
 ```
 
-### Express Request 확장 (express.d.ts)
+### Express Request Extension (express.d.ts)
 
 ```typescript
 import type { AuthUserEntity } from "./auth.types";
@@ -893,7 +893,7 @@ declare global {
 }
 ```
 
-### Prisma 모델 (인증 관련)
+### Prisma Models (Auth-Related)
 
 ```prisma
 model UserInfo {
@@ -911,8 +911,8 @@ model UserInfo {
 
 model UserRole {
   uid            String  @id @default(uuid())
-  mediaUid       String?  // null = 매체 미배정
-  userUid        String  @unique  // 사실상 1:1
+  mediaUid       String?  // null = no media assigned
+  userUid        String  @unique  // effectively 1:1
   isAdmin        Boolean @default(false)
   isPlanner      Boolean @default(false)
   isEditor       Boolean @default(false)
