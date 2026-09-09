@@ -29,3 +29,8 @@ export {
   type DrawDiagonalsConfig,
   type TableDiagonal,
 } from './draw-diagonal.js';
+export {
+  drawTextDecorations,
+  type DrawTextDecorationsConfig,
+  type TextDecoration,
+} from './draw-text-decoration.js';

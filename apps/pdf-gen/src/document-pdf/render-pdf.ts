@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { createLogger } from '@paper-gen/core';
-import { drawBorder, drawBackground, drawTableBorderEdges, drawDiagonals } from '@paper-gen/imaging';
+import { drawBorder, drawBackground, drawTableBorderEdges, drawDiagonals, drawTextDecorations } from '@paper-gen/imaging';
 import { PDFDocument, PDFFont, cmyk, degrees } from 'pdf-lib';
 import {
   pushGraphicsState,
@@ -11,6 +11,7 @@ import {
   skewDegrees,
   setLineWidth,
   setStrokingCmykColor,
+  setFillingCmykColor,
   setTextRenderingMode,
   TextRenderingMode,
 } from 'pdf-lib';
@@ -25,6 +26,20 @@ const logger = createLogger('RenderPdf');
 
 const MM_TO_PT = 72 / 25.4;
 const DEFAULT_BORDER_STYLE: BoxBorderStyle = 'solid';
+
+/**
+ * paragraph 장식선(밑줄/취소선) 세그먼트 — `PrintPostData.decorations` 항목.
+ * layout-element dist 타입 export에는 `PrintPostDecoration`이 노출되지 않아
+ * `post-data.type.ts`와 동일한 구조를 로컬로 정의한다.
+ */
+type ParagraphDecoration = {
+  kind: 'underline' | 'breakline';
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  color: { c: number; m: number; y: number; k: number };
+};
 
 export type RenderPdfOptions = {
   widthMm: number;
@@ -98,8 +113,12 @@ const drawParagraphChars = (
     const isBold = strokePt > 0;
     const isItalic = c.fontStyle === 'italic';
     const hasWidthRatio = c.widthRatio !== 1;
+    // 외곽선(outline): 엔진이 mm 두께로 정규화한 값. 0보다 크면 -webkit-text-stroke와
+    // 동일하게 글자 획 바깥쪽을 stroke한다 (FillAndOutline — stroke가 fill 반쪽만 덮음).
+    const outlinePt = c.outline * MM_TO_PT;
+    const hasOutline = outlinePt > 0;
 
-    if (hasWidthRatio || isBold || isItalic) {
+    if (hasWidthRatio || isBold || isItalic || hasOutline) {
       page.pushOperators(
         pushGraphicsState(),
         translate(xPt, yPt),
@@ -110,6 +129,13 @@ const drawParagraphChars = (
         page.pushOperators(
           setLineWidth(strokePt),
           setStrokingCmykColor(c.color.c / 255, c.color.m / 255, c.color.y / 255, c.color.k / 255),
+          setTextRenderingMode(TextRenderingMode.FillAndOutline),
+        );
+      } else if (hasOutline) {
+        page.pushOperators(
+          setLineWidth(outlinePt),
+          setStrokingCmykColor(c.outlineColor.c / 255, c.outlineColor.m / 255, c.outlineColor.y / 255, c.outlineColor.k / 255),
+          setFillingCmykColor(c.color.c / 255, c.color.m / 255, c.color.y / 255, c.color.k / 255),
           setTextRenderingMode(TextRenderingMode.FillAndOutline),
         );
       }
@@ -124,6 +150,19 @@ const drawParagraphChars = (
         color,
       });
     }
+  }
+};
+
+/**
+ * paragraph 장식선(밑줄/취소선) 세그먼트를 그린다.
+ * `postData[i].decorations`는 엔진이 절대 mm 좌표 + CMYK로 제공한다.
+ */
+const drawParagraphDecorations = (
+  page: ReturnType<PDFDocument['addPage']>,
+  decorations: ParagraphDecoration[],
+): void => {
+  if (decorations.length > 0) {
+    drawTextDecorations(page, { decorations });
   }
 };
 
@@ -187,10 +226,11 @@ export const renderPdf = async (options: RenderPdfOptions): Promise<RenderPdfRes
         drawDiagonals(page, { diagonals });
       }
     } else if (type === 'paragraph') {
-      const { chars } = postItem as PrintPostData<ParagraphData>;
+      const { chars, decorations } = postItem as PrintPostData<ParagraphData>;
       if (chars !== undefined && chars.length > 0) {
         drawParagraphChars(page, fontCache, chars);
       }
+      drawParagraphDecorations(page, decorations ?? []);
     } else if (type === 'image') {
       const { data, rect } = postItem as PrintPostData<ImageData>;
       if (data.id === undefined) continue;
