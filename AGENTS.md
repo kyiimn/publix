@@ -97,8 +97,8 @@ Load only the relevant section anchor:
 | DTO / API types      | `RULES.md#dto`                           |
 | Implementing API     | `RULES.md#contract-compliance`           |
 | Error codes          | `packages/core/src/lib/error-codes.ts`  |
-| z-index 변경/검증    | `RULES.md#z-index`                       |
-| 조판 단위 변환 (Q·H·Em·U) | `RULES.md#units`                    |
+| z-index change/verification | `RULES.md#z-index`                       |
+| Typesetting unit conversion (Q·H·Em·U) | `RULES.md#units`              |
 | API structure/layers | package `ARCHITECTURE.md`                |
 | API company isolation (`companyUid`) | `apps/api/ARCHITECTURE.md` → "Company isolation" |
 | Frontend structure   | package `ARCHITECTURE.md`                |
@@ -113,5 +113,5 @@ Load only the relevant section anchor:
 | EditManager events          | `packages/layout-element/docs/EDITING_EVENTS.md` |
 | Imaging (clip path, mask, color) | `packages/imaging/src/` |
 | DB schema            | `packages/db/prisma/schema.prisma`       |
-| DB schema doc (갱신 의무) | `docs/db-schema.md` (`packages/db/AGENTS.md` → DB SCHEMA DOC SYNC) |
+| DB schema doc (sync required) | `docs/db-schema.md` (`packages/db/AGENTS.md` → DB SCHEMA DOC SYNC) |
 | Env vars             | `.env.example`                           |
