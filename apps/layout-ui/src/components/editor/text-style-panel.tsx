@@ -52,9 +52,12 @@ import {
   VerticalAlignCenter,
   VerticalAlignTop,
   WidthWide,
+  WrapText,
 } from '@mui/icons-material';
 import { LetterSpacingIcon } from '@/icons';
 import { Separator } from '../ui/separator';
+import { Switch } from '../ui/switch';
+import { TextWrap } from 'lucide-react';
 
 type PartialTextStyle = Partial<TextStyle>;
 type PartialParagraphStyle = Partial<ParagraphStyle>;
@@ -87,7 +90,6 @@ const LINE_START_OPTIONS = [
   { value: false, label: '없음' },
   { value: true, label: '켬' },
 ] as const;
-
 export interface TextStylePanelProps {
   /** 현재 글자 스타일 값. undefined 필드는 "선택안함"으로 표시 */
   textStyle: PartialTextStyle;
@@ -216,6 +218,13 @@ export function TextStylePanel({
       onParagraphStyleChange({ hangingPunctuation: mergeHangingState(newLineEnd, newLineStart) ?? false });
     },
     [ps.hangingPunctuation, onParagraphStyleChange],
+  );
+
+  const handleWordWrapChange = React.useCallback(
+    (value: boolean) => {
+      onParagraphStyleChange({ wordWrap: value });
+    },
+    [onParagraphStyleChange],
   );
 
   return (
@@ -540,6 +549,19 @@ export function TextStylePanel({
             </Button>
           ))}
         </ButtonGroup>
+      </div>
+
+      {/* 워드랩 — 영문·숫자 단위 줄바꿈 */}
+      <div className="flex items-center gap-2">
+        <WrapText fontSize="small" className="shrink-0 text-muted-foreground" />
+        <span className="text-sm text-muted-foreground w-16 shrink-0">워드랩</span>
+        <Switch
+          size="default"
+          disabled={paragraphStyleDisabled}
+          checked={ps.wordWrap === true}
+          onCheckedChange={(checked) => handleWordWrapChange(checked)}
+          aria-label="워드랩"
+        />
       </div>
 
     </div>

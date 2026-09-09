@@ -198,6 +198,7 @@ export function PageStructDialog({
   const [psTextAlign, setPsTextAlign] = React.useState<TextAlign>(DEFAULT_PARAGRAPH_STYLE_SETTING.textAlign);
   const [psVerticalAlign, setPsVerticalAlign] = React.useState<VerticalAlign>(DEFAULT_PARAGRAPH_STYLE_SETTING.verticalAlign);
   const [psHangingPunctuation, setPsHangingPunctuation] = React.useState<boolean | HangingPunctuationConfig>(DEFAULT_PARAGRAPH_STYLE_SETTING.hangingPunctuation);
+  const [psWordWrap, setPsWordWrap] = React.useState<boolean>(DEFAULT_PARAGRAPH_STYLE_SETTING.wordWrap);
 
   const setMediaUid = React.useCallback((value: React.SetStateAction<string>) => {
     setForm((prev) => ({ ...prev, mediaUid: typeof value === 'function' ? value(prev.mediaUid) : value }));
@@ -281,6 +282,7 @@ export function PageStructDialog({
           setPsTextAlign(freshParagraphStyle.textAlign);
           setPsVerticalAlign(freshParagraphStyle.verticalAlign);
           setPsHangingPunctuation(freshParagraphStyle.hangingPunctuation);
+          setPsWordWrap(freshParagraphStyle.wordWrap);
           setColumnWidths(padColumnWidths(initialColumns, initialColumns.length, editableWidth, fresh.data.gap));
           setPreset(findPresetName(fresh.data.width, fresh.data.height));
         } catch (err) {
@@ -331,6 +333,7 @@ export function PageStructDialog({
       setPsTextAlign(freshParagraphStyle.textAlign);
       setPsVerticalAlign(freshParagraphStyle.verticalAlign);
       setPsHangingPunctuation(freshParagraphStyle.hangingPunctuation);
+      setPsWordWrap(freshParagraphStyle.wordWrap);
     }
     setFieldErrors({});
     setError(null);
@@ -359,6 +362,7 @@ export function PageStructDialog({
         return;
       }
       const submittedTextStyle: TextStyleSetting = {
+        ...textStyle,
         fontFamily: tsFontFamily,
         fontSize: tsFontSize,
         fontWeight: tsFontWeight,
@@ -375,6 +379,7 @@ export function PageStructDialog({
         textAlign: psTextAlign,
         verticalAlign: psVerticalAlign,
         hangingPunctuation: psHangingPunctuation,
+        wordWrap: psWordWrap,
       };
       setTextStyle(submittedTextStyle);
       setParagraphStyle(submittedParagraphStyle);
@@ -769,6 +774,7 @@ export function PageStructDialog({
                       textAlign: psTextAlign,
                       verticalAlign: psVerticalAlign,
                       hangingPunctuation: psHangingPunctuation,
+                      wordWrap: psWordWrap,
                     }}
                     onTextStyleChange={(patch) => {
                       if ('fontFamily' in patch) setTsFontFamily(patch.fontFamily ?? '');
@@ -787,6 +793,7 @@ export function PageStructDialog({
                       if (patch.textAlign !== undefined) setPsTextAlign(patch.textAlign);
                       if (patch.verticalAlign !== undefined) setPsVerticalAlign(patch.verticalAlign);
                       if (patch.hangingPunctuation !== undefined) setPsHangingPunctuation(patch.hangingPunctuation);
+                      if (patch.wordWrap !== undefined) setPsWordWrap(patch.wordWrap);
                     }}
                     fontOptions={fontOptions}
                     colorOptions={colorOptions}

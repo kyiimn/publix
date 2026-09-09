@@ -16,7 +16,20 @@ import {
   DEFAULT_TEXT_ALIGN,
   DEFAULT_VERTICAL_ALIGN,
   DEFAULT_HANGING_PUNCTUATION,
+  DEFAULT_WORD_WRAP,
 } from 'layout-element/react';
+
+/**
+ * 밑줄/취소선/외곽선 엔진 기본값.
+ * layout-element `TextStyle`의 기본값(false/false/0, 색상 '' = 글자색 따름)과 일치한다.
+ * 엔진 dist에는 아직 export되지 않아 로컬로 정의한다.
+ */
+const DEFAULT_UNDERLINE = false;
+const DEFAULT_BREAKLINE = false;
+const DEFAULT_OUTLINE = 0;
+const DEFAULT_UNDERLINE_COLOR = '';
+const DEFAULT_BREAKLINE_COLOR = '';
+const DEFAULT_OUTLINE_COLOR = '';
 
 export type TextStyleSetting = Required<TextStyle>;
 export type ParagraphStyleSetting = Required<ParagraphStyle>;
@@ -63,6 +76,12 @@ export const DEFAULT_TEXT_STYLE_SETTING: TextStyleSetting = {
   widthRatio: DEFAULT_WIDTH_RATIO,
   spaceRatio: DEFAULT_SPACE_RATIO,
   indent: DEFAULT_INDENT,
+  underline: DEFAULT_UNDERLINE,
+  breakline: DEFAULT_BREAKLINE,
+  outline: DEFAULT_OUTLINE,
+  underlineColor: DEFAULT_UNDERLINE_COLOR,
+  breaklineColor: DEFAULT_BREAKLINE_COLOR,
+  outlineColor: DEFAULT_OUTLINE_COLOR,
 };
 
 export const DEFAULT_PARAGRAPH_STYLE_SETTING: ParagraphStyleSetting = {
@@ -71,6 +90,7 @@ export const DEFAULT_PARAGRAPH_STYLE_SETTING: ParagraphStyleSetting = {
   textAlign: DEFAULT_TEXT_ALIGN,
   verticalAlign: DEFAULT_VERTICAL_ALIGN,
   hangingPunctuation: DEFAULT_HANGING_PUNCTUATION,
+  wordWrap: DEFAULT_WORD_WRAP,
 };
 
 /**

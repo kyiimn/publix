@@ -114,6 +114,25 @@ export const hangingValueOf = (key: string): boolean | { lineEnd?: boolean | 'al
   }
 };
 
+/**
+ * 워드랩 엔진 저장값(`boolean | undefined`)을 프리셋 표시용 2상태 키로 환산한다.
+ *
+ * @param value - 엔진 저장값 (`true` | `false` | `undefined`)
+ * @returns 표시용 키 (`off` | `on`)
+ */
+export const wordWrapKeyOf = (value: boolean | undefined): string =>
+  value === true ? 'on' : 'off';
+
+/**
+ * 프리셋 표시용 2상태 키를 워드랩 엔진 저장값으로 환산한다.
+ * {@link wordWrapKeyOf}의 역변환이다. `off`는 엔진 기본값(false)과 동일하므로
+ * `false`로 저장한다.
+ *
+ * @param key - 표시용 키 (`off` | `on`)
+ * @returns 엔진 저장값 (`true` | `false`)
+ */
+export const wordWrapValueOf = (key: string): boolean => key === 'on';
+
 /** 항목 정의 테이블 — 추가 가능한 모든 스타일 항목. `defaultValue`는 레이아웃 엔진 기본값과 일치한다. */
 export const STYLE_ENTRY_DEFINITIONS: readonly StyleEntryDefinition[] = [
   // ── 텍스트 스타일 ──────────────────────────────────────────────
@@ -131,6 +150,7 @@ export const STYLE_ENTRY_DEFINITIONS: readonly StyleEntryDefinition[] = [
   { group: 'paragraph', key: 'textAlign', label: '수평정렬', control: 'select', options: { kind: 'static', items: [{ value: 'left', label: '왼쪽' }, { value: 'right', label: '오른쪽' }, { value: 'center', label: '가운데' }, { value: 'justify', label: '양쪽' }] }, defaultValue: DEFAULT_TEXT_ALIGN },
   { group: 'paragraph', key: 'verticalAlign', label: '수직정렬', control: 'select', options: { kind: 'static', items: [{ value: 'top', label: '위' }, { value: 'center', label: '가운데' }, { value: 'bottom', label: '아래' }] }, defaultValue: DEFAULT_VERTICAL_ALIGN },
   { group: 'paragraph', key: 'hangingPunctuation', label: '걸침표', control: 'select', options: { kind: 'static', items: [{ value: 'off', label: '끔' }, { value: 'standard', label: '표준 걸침' }, { value: 'force', label: '강제 걸침' }, { value: 'standard-start', label: '표준(행두)' }] }, defaultValue: hangingKeyOf(DEFAULT_HANGING_PUNCTUATION) },
+  { group: 'paragraph', key: 'wordWrap', label: '워드랩', control: 'select', options: { kind: 'static', items: [{ value: 'off', label: '끔' }, { value: 'on', label: '켬' }] }, defaultValue: 'off' },
 ] as const;
 
 /**
@@ -207,6 +227,10 @@ export const disassembleStyleToEntries = (
       entries.push({ group: def.group, key: def.key, value: hangingKeyOf(value as never) });
       continue;
     }
+    if (def.key === 'wordWrap') {
+      entries.push({ group: def.group, key: def.key, value: wordWrapKeyOf(value as boolean | undefined) });
+      continue;
+    }
     entries.push({ group: def.group, key: def.key, value });
   }
   return entries;
@@ -254,6 +278,10 @@ export const assembleStyleFromEntries = (entries: StyleEntry[]): {
     }
     if (def.key === 'hangingPunctuation') {
       paragraphStyle.hangingPunctuation = hangingValueOf(String(entry.value));
+      continue;
+    }
+    if (def.key === 'wordWrap') {
+      paragraphStyle.wordWrap = wordWrapValueOf(String(entry.value));
       continue;
     }
     if (def.key === 'fontWeight') {

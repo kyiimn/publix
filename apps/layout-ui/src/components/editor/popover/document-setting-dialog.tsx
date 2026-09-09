@@ -114,6 +114,7 @@ export function DocumentSettingDialog({
   const [textAlign, setTextAlign] = React.useState<TextAlign>(paragraphStyleProp.textAlign);
   const [verticalAlign, setVerticalAlign] = React.useState<VerticalAlign>(paragraphStyleProp.verticalAlign);
   const [hangingPunctuation, setHangingPunctuation] = React.useState<boolean | HangingPunctuationConfig>(paragraphStyleProp.hangingPunctuation);
+  const [wordWrap, setWordWrap] = React.useState<boolean>(paragraphStyleProp.wordWrap);
   useSelectDefault(fontFamily, setFontFamily, fontOptions.map((f) => ({ value: f.name })));
   useSelectDefault(color, setColor, colorOptions.map((c) => ({ value: c.name })));
 
@@ -138,6 +139,7 @@ export function DocumentSettingDialog({
     setTextAlign(paragraphStyleProp.textAlign);
     setVerticalAlign(paragraphStyleProp.verticalAlign);
     setHangingPunctuation(paragraphStyleProp.hangingPunctuation);
+    setWordWrap(paragraphStyleProp.wordWrap);
 
     void fetchApi<FontInfoListResponse>('/code/font-info?isUse=true')
       .then((data) => {
@@ -228,6 +230,7 @@ export function DocumentSettingDialog({
       textAlign,
       verticalAlign,
       hangingPunctuation,
+      wordWrap,
     };
     return {
       width: TEXT_PREVIEW_PAGE_WIDTH,
@@ -254,12 +257,13 @@ export function DocumentSettingDialog({
         },
       }],
     };
-  }, [fontFamily, fontWeight, fontSize, fontStyle, color, letterSpacing, widthRatio, indent, spaceRatio, lineGap, lineGapMode, textAlign, verticalAlign, hangingPunctuation]);
+  }, [fontFamily, fontWeight, fontSize, fontStyle, color, letterSpacing, widthRatio, indent, spaceRatio, lineGap, lineGapMode, textAlign, verticalAlign, hangingPunctuation, wordWrap]);
 
   const handleConfirm = React.useCallback(() => {
     const activeWidths = columnWidths.slice(0, columnCount);
     const columnResult: ColumnSetting = { columnCount, columnWidths: activeWidths, gap };
     const textResult: TextStyleSetting = {
+      ...textStyleProp,
       fontFamily,
       fontSize,
       fontWeight,
@@ -276,10 +280,11 @@ export function DocumentSettingDialog({
       textAlign,
       verticalAlign,
       hangingPunctuation,
+      wordWrap,
     };
     onConfirm(columnResult, textResult, paragraphResult);
     onOpenChange(false);
-  }, [columnCount, columnWidths, gap, fontFamily, fontSize, fontWeight, fontStyle, color, letterSpacing, widthRatio, indent, spaceRatio, lineGap, lineGapMode, textAlign, verticalAlign, hangingPunctuation, onConfirm, onOpenChange]);
+  }, [columnCount, columnWidths, gap, fontFamily, fontSize, fontWeight, fontStyle, color, letterSpacing, widthRatio, indent, spaceRatio, lineGap, lineGapMode, textAlign, verticalAlign, hangingPunctuation, wordWrap, onConfirm, onOpenChange]);
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -382,6 +387,7 @@ export function DocumentSettingDialog({
                   textAlign,
                   verticalAlign,
                   hangingPunctuation,
+                  wordWrap,
                 }}
                 onTextStyleChange={(patch) => {
                   if ('fontFamily' in patch) setFontFamily(patch.fontFamily ?? fontOptions[0]?.name ?? '');
@@ -400,6 +406,7 @@ export function DocumentSettingDialog({
                   if (patch.textAlign !== undefined) setTextAlign(patch.textAlign);
                   if (patch.verticalAlign !== undefined) setVerticalAlign(patch.verticalAlign);
                   if (patch.hangingPunctuation !== undefined) setHangingPunctuation(patch.hangingPunctuation);
+                  if (patch.wordWrap !== undefined) setWordWrap(patch.wordWrap);
                 }}
                 fontOptions={fontOptions}
                 colorOptions={colorOptions}

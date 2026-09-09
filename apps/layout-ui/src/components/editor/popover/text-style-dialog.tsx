@@ -185,6 +185,7 @@ export function TextStyleDialog({
     if (localParagraphStyle.hangingPunctuation !== undefined) {
       paragraphPatch.hangingPunctuation = localParagraphStyle.hangingPunctuation;
     }
+    if (localParagraphStyle.wordWrap !== undefined) paragraphPatch.wordWrap = localParagraphStyle.wordWrap;
 
     if (Object.keys(textPatch).length > 0) {
       onTextStyleChange(textPatch);
