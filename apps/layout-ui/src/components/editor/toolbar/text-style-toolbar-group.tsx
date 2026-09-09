@@ -40,9 +40,12 @@ import { FONT_WEIGHT_OPTIONS } from '../text-style';
 import { type ToolbarColorOption, type ToolbarFontOption, getColorHex } from '@/components/editor/toolbar/shared';
 import type { ToolbarStylePresetOption } from '@/components/editor/editor-toolbar';
 import { LetterSpacingIcon } from '@/icons';
-import { BoldIcon } from 'lucide-react';
+import { BoldIcon, Strikethrough, TypeOutline, Underline } from 'lucide-react';
 
 const NULL_VALUE = '__null__';
+
+/** 외곽선(outline) 토글 시 적용되는 두께 (em). 엔진 기본값 0(OFF)에서 켤 때의 값 */
+const OUTLINE_TOGGLE_THICKNESS = 0.05;
 
 const TEXT_ALIGN_OPTIONS: { value: TextAlign; label: string; icon: React.ReactElement; }[] = [
   { value: 'justify', label: '양쪽정렬', icon: <FormatAlignJustify fontSize="small" /> },
@@ -136,9 +139,9 @@ const setParagraphTypingField = (
   [field]: value,
 });
 
-function buildPartialTextStyle(field: keyof TextStyle, value: number | string | null): PartialTextStyle {
+function buildPartialTextStyle(field: keyof TextStyle, value: number | string | boolean | null): PartialTextStyle {
   const partial: PartialTextStyle = {};
-  (partial as Record<string, number | string | undefined>)[field] = value === null ? undefined : value;
+  (partial as Record<string, number | string | boolean | undefined>)[field] = value === null ? undefined : value;
   return partial;
 }
 
@@ -308,7 +311,7 @@ const TextStyleToolbarGroupImpl = ({
   }, [selectionKey, textStyleProp, paragraphStyleProp, unitContext, lineGapBaseFontSizeMm]);
 
   const handleTextStyleChange = React.useCallback(
-    (field: keyof TextStyle, value: number | string | null): void => {
+    (field: keyof TextStyle, value: number | string | boolean | null): void => {
       onTextStyleChange(buildPartialTextStyle(field, value));
     },
     [onTextStyleChange],
@@ -442,7 +445,7 @@ const TextStyleToolbarGroupImpl = ({
         </TooltipContent>
       </Tooltip>
 
-      {/* 기울임 */}
+      {/* 기울임 / 밑줄 / 취소선 / 외곽선 */}
       <ButtonGroup>
         <Tooltip>
           <TooltipTrigger
@@ -479,6 +482,91 @@ const TextStyleToolbarGroupImpl = ({
               </KbdGroup>
             </div>
           </TooltipContent>
+        </Tooltip>
+        <Tooltip>
+          <TooltipTrigger
+            render={(props) => (
+              <Button
+                {...props}
+                type="button"
+                variant={textStyleProp?.underline === undefined ? 'secondary' : textStyleProp.underline ? 'default' : 'outline'}
+                size="icon"
+                className="size-7"
+                disabled={textStyleDisabled}
+                onMouseDown={preventFocus}
+                onClick={() => {
+                  if (textStyleProp?.underline === undefined) {
+                    handleTextStyleChange('underline', false);
+                  } else if (!textStyleProp.underline) {
+                    handleTextStyleChange('underline', true);
+                  } else {
+                    handleTextStyleChange('underline', null);
+                  }
+                }}
+                aria-label={textStyleProp?.underline === undefined ? '밑줄 (선택안함)' : textStyleProp.underline ? '밑줄 켬' : '밑줄 끔'}
+              >
+                <Underline className="size-4" />
+              </Button>
+            )}
+          />
+          <TooltipContent>밑줄</TooltipContent>
+        </Tooltip>
+        <Tooltip>
+          <TooltipTrigger
+            render={(props) => (
+              <Button
+                {...props}
+                type="button"
+                variant={textStyleProp?.breakline === undefined ? 'secondary' : textStyleProp.breakline ? 'default' : 'outline'}
+                size="icon"
+                className="size-7"
+                disabled={textStyleDisabled}
+                onMouseDown={preventFocus}
+                onClick={() => {
+                  if (textStyleProp?.breakline === undefined) {
+                    handleTextStyleChange('breakline', false);
+                  } else if (!textStyleProp.breakline) {
+                    handleTextStyleChange('breakline', true);
+                  } else {
+                    handleTextStyleChange('breakline', null);
+                  }
+                }}
+                aria-label={textStyleProp?.breakline === undefined ? '취소선 (선택안함)' : textStyleProp.breakline ? '취소선 켬' : '취소선 끔'}
+              >
+                <Strikethrough className="size-4" />
+              </Button>
+            )}
+          />
+          <TooltipContent>취소선</TooltipContent>
+        </Tooltip>
+        <Tooltip>
+          <TooltipTrigger
+            render={(props) => (
+              <Button
+                {...props}
+                type="button"
+                variant={textStyleProp?.outline === undefined ? 'secondary' : textStyleProp.outline > 0 ? 'default' : 'outline'}
+                size="icon"
+                className="size-7"
+                disabled={textStyleDisabled}
+                onMouseDown={preventFocus}
+                onClick={() => {
+                  const current = textStyleProp?.outline;
+                  if (current === undefined) {
+                    handleTextStyleChange('outline', 0);
+                  } else if (current === 0) {
+                    handleTextStyleChange('outline', OUTLINE_TOGGLE_THICKNESS);
+                  } else {
+                    handleTextStyleChange('outline', null);
+                  }
+                }}
+                aria-label={textStyleProp?.outline === undefined ? '외곽선 (선택안함)' : textStyleProp.outline > 0 ? '외곽선 켬' : '외곽선 끔'}
+              >
+                <TypeOutline className="size-4" />
+              </Button>
+            )}
+          />
+          <TooltipContent>외곽선</TooltipContent>
         </Tooltip>
       </ButtonGroup>
 
