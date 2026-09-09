@@ -6,11 +6,13 @@ This document explains the entire process by which the **press** branch of the `
 
 ## 1. Overview
 
-The `pdf-gen` CLI has three branches.
+The `pdf-gen` CLI has five branches.
 
 - `press`: generates high-quality print-ready CMYK PDFs from `DocumentData`
 - `pdf`: generates screen/distribution PDFs (not covered in this document)
-- `tiff`: generates separated TIFFs from the press PDF (not covered in this document)
+- `tiff`: generates separated TIFFs from the press PDF via Ghostscript CapTrap (not covered in this document)
+- `tiff2`: generates separated TIFFs from the press PDF via the custom composite trapping engine (not covered in this document)
+- `proof`: generates proof prints from proof-print snapshots and sends them to a CUPS printer (not covered in this document)
 
 The core goals of the `press` branch are as follows.
 
@@ -135,7 +137,7 @@ export type PrintControlTarget = {
 };
 ```
 
-`version` is used as an optimistic lock. `updateStatus()` must update with `where: { uid, version }`. If `version` does not match, another worker has already processed the row, so it is ignored.
+`version` is used as an optimistic lock. `updateStatus()` must update with `where: { uid, version }`. If `version` does not match, Prisma raises a `P2025` error (record not found). In `runPress()` this error is caught by the job-level `try/catch` and the job is marked `ERROR` via `updateStatusWithError()`, so a version mismatch is not silently ignored: it fails the job.
 
 ### 2.2 Status Update
 
@@ -148,7 +150,7 @@ const nextStatus: PrintStatus =
       : 'COMPLETE';
 ```
 
-On error, `updateStatusWithError()` sets `status: 'ERROR'` without the `version` condition. However, if this function itself fails, it only logs and does not rethrow the exception.
+On error, `updateStatusWithError()` sets `status: 'ERROR'` with the same `where: { uid, version }` condition as `updateStatus()`. However, if this function itself fails, it only logs and does not rethrow the exception.
 
 ### 2.3 Reading the PrintControl File
 
@@ -177,8 +179,6 @@ for (const fontInfo of fontInfos) {
   const buffer = await storage.read(relativePath);
   fonts.push({
     family: fontInfo.name,
-    weight: 400,
-    style: 'normal',
     base64Data: buffer.toString('base64'),
   });
 }
@@ -189,13 +189,11 @@ for (const fontInfo of fontInfos) {
 ```typescript
 export type FontEntry = {
   family: string;
-  weight: number;
-  style: 'normal' | 'italic';
   base64Data: string;
 };
 ```
 
-In the current implementation, every font's `weight` is fixed to 400 and `style` to `'normal'`. This is because the `FontInfo` schema does not yet have `weight`/`style` columns. Once the schema is extended, these values should be filled in dynamically.
+One TTF file is loaded per family, with no weight/style file variants. Weight, style, and italic are style-layer concerns: they live in `TextStyle` (and per-run inline styles) in the layout data, and `printPostData` carries them per character as `fontWeight`/`fontStyle`. The PDF renderer then synthesizes bold and italic at draw time (see §4.3), so no separate font file per weight/style is needed.
 
 #### 2.4.2 Color Loading
 
@@ -225,14 +223,15 @@ for (const color of colorInfos) {
    - Sets `image.id` to the original URL string (so that `printPostData` can obtain the original identifier via `data.id`).
 
 2. **Collecting real image paths for print post-processing**
-   - Uses the same UID to look up the relative storage path of the `{uid}.{version}.{extension}` file.
-   - Stores it in the `realImages` map as `originalUrl → { uid, type, storagePath }`.
+    - Uses the same UID to look up the relative storage path of the `{uid}.{version}.{extension}` file.
+    - Stores it in the `realImages` map as `originalUrl → { uid, type, storagePath, skipPathExtraction }`. Ads always get `skipPathExtraction: true`; images follow the DB flag (see §5.0).
 
 ```typescript
 export type RealImageInfo = {
   uid: string;
   type: 'image' | 'ad';
   storagePath: string;
+  skipPathExtraction: boolean;
 };
 ```
 
@@ -252,7 +251,7 @@ The implementation generates printPostData using only the engine layer. All coor
 
 ### 3.1 Engine Initialization
 
-`extractPostData()` in `apps/pdf-gen/src/press/extract-post-data.ts` runs in pure Node.js. It imports the Node.js-compatible engine implementations from `layout-element` (`FontLoaderEngineImpl`, `ColorRegistryEngineImpl`) and injects resources.
+`extractPostData()` in `apps/pdf-gen/src/document-pdf/extract-post-data.ts` runs in pure Node.js. It imports the Node.js-compatible engine implementations from `layout-element` (`FontLoaderEngineImpl`, `ColorRegistryEngineImpl`) and injects resources.
 
 ```typescript
 import {
@@ -271,8 +270,6 @@ colorRegistry.init(colorSet);            // inject CMYKColorSet (0~255)
 const fontLoader = FontLoaderEngineImpl.create();
 const fontInputs: Font[] = fonts.map((f) => ({
   family: f.family,
-  weight: f.weight,
-  style: f.style,
   base64Data: f.base64Data,              // base64 font data
 }));
 await fontLoader.init(fontInputs);       // parse fonts with opentype.js
@@ -322,9 +319,10 @@ export type PrintPostDataChar = {
   fontFamily: string;    // family name registered in FontLoader
   fontSize: number;      // mm
   fontWeight: number;    // e.g. 400, 700
+  fontStyle: 'normal' | 'italic';  // resolved from TextStyle.fontStyle → inheritStyle.fontStyle → 'normal'
   widthRatio: number;    // character width ratio, e.g. 0.9
   letterSpacing: number; // letter spacing (em)
-  spaceRatio: number;    // space width ratio (em)
+  spaceRatio: number;     // space width ratio (em)
   color: CMYKColor;      // value looked up from ColorRegistry
 };
 
@@ -363,7 +361,7 @@ export type PrintPostData<T = BoxData | ImageData | ParagraphData | TableData | 
 };
 ```
 
-Type notes: `fontSize` is a number in mm, `fontWeight` is a number, and the `letterSpacing`, `spaceRatio`, `lineIndex`, `tableRowCount`, and `tableColCount` fields are provided as well.
+Type notes: `fontSize` is a number in mm, `fontWeight` is a number, `fontStyle` is `'normal' | 'italic'`, and the `letterSpacing`, `spaceRatio`, `lineIndex`, `tableRowCount`, and `tableColCount` fields are provided as well.
 
 ### 3.4 How Each Engine Generates printPostData
 
@@ -471,31 +469,38 @@ for (let colIdx = 0; colIdx < columnContents.length; colIdx++) {
     if (effectiveColumnHeightMm > 0 && visibleLineIndex * lineHeightMm >= effectiveColumnHeightMm) break;
 
     const { textBlockStyle } = lineData;
-    const colorName = textBlockStyle?.color ?? textStyle?.color ?? inheritStyle?.color;
-    const cmyk = colorName !== undefined
-      ? colorRegistry.get(colorName)
-      : { c: 0, m: 0, y: 0, k: 255 };   // K100 black when unspecified
 
     // Line top y = paragraph absolute y + alignment offset + line index × line height
-    const lineTopMm = absTopMm + alignOffsetMm + visibleLineIndex * lineHeightMm;
+    const lineTopMm = absTopMm + alignOffsetMm + cumulativeTopMm;
 
     for (const part of lineData.parts) {
       // charOffsets: x offset of each character within the line (mm)
       for (let j = stripStart; j < stripEnd; j++) {
-        const charOffsetMm = charOffsets?.[j - stripStart] ?? 0;
+        const inlineStyle = inlineStyles?.[j];   // per-run inline style (highest priority)
+        const charOffsetMm = charOffsets !== undefined && (j - stripStart) < charOffsets.length
+          ? (charOffsets[j - stripStart] ?? 0)
+          : 0;
         const charXMm = colLeftMm + partAbsLeftMm + charOffsetMm;
 
-        const { swidth } = engine.getCharWidths(char, textBlockStyle);
+        const { swidth } = engine.getCharWidths(char, inlineStyle);
+
+        const colorName = inlineStyle?.color
+          ?? textStyle?.color
+          ?? inheritStyle?.color;
+        const cmyk = colorName !== undefined
+          ? colorRegistry.get(colorName)
+          : { c: 0, m: 0, y: 0, k: 255 };   // K100 black when unspecified
 
         chars.push({
           char,
           rect: { x: charXMm, y: lineTopMm, width: charWidthMm, height: charHeightMm },
           fontFamily: fontLoader.getFontFamily(charFontFamilyName),
-          fontSize: fontSizeMm,
-          fontWeight: textBlockStyle?.fontWeight ?? textStyle?.fontWeight ?? inheritStyle?.fontWeight ?? 400,
-          widthRatio: engine.widthRatio,
-          letterSpacing: engine.effectiveTextStyle.letterSpacing!,
-          spaceRatio: engine.spaceRatio,
+          fontSize: charFontSize,
+          fontWeight: inlineStyle?.fontWeight ?? textStyle?.fontWeight ?? inheritStyle?.fontWeight ?? 400,
+          fontStyle: inlineStyle?.fontStyle ?? textStyle?.fontStyle ?? inheritStyle?.fontStyle ?? 'normal',
+          widthRatio: inlineStyle?.widthRatio ?? engine.widthRatio,
+          letterSpacing: inlineStyle?.letterSpacing ?? engine.effectiveTextStyle.letterSpacing!,
+          spaceRatio: inlineStyle?.spaceRatio ?? engine.spaceRatio,
           color: cmyk,
         });
       }
@@ -508,9 +513,9 @@ for (let colIdx = 0; colIdx < columnContents.length; colIdx++) {
 The key points are as follows.
 
 - Overflow lines (exceeding the column height) are excluded via `break`.
-- The color is looked up in the order `textBlockStyle.color` → `textStyle.color` → `inheritStyle.color`, falling back to K100 black when absent.
+- Every per-character style is resolved with the **per-run inline style first**: `inlineStyle?.color ?? textStyle?.color ?? inheritStyle?.color`, falling back to K100 black when all are absent. The same priority (inline run → paragraph `textStyle` → inherited `inheritStyle` → default) applies to `fontWeight`, `fontStyle`, `widthRatio`, `letterSpacing`, and `spaceRatio`.
 - Each character's x coordinate is determined by `charOffsets` (per-character offsets computed by the engine, in mm).
-- The character width ratio (`widthRatio`) is an engine-level value, and character widths are computed from font metrics by `getCharWidths()`.
+- The character width ratio (`widthRatio`) is resolved per run (`inlineStyle?.widthRatio ?? engine.widthRatio`), and character widths are computed from font metrics by `getCharWidths()`.
 - `fontFamily` is converted to the internally mapped name via `FontLoader.getFontFamily()`.
 
 #### 3.4.4 ImageEngine
@@ -621,7 +626,7 @@ The extraction step has no separate cleanup. At the time `engine.printPostData` 
 
 ## 4. PDF Rendering (pdf-lib)
 
-`renderPdf()` in `apps/pdf-gen/src/press/render-pdf.ts` receives `printPostData` and generates a CMYK PDF with `pdf-lib`.
+`renderPdf()` in `apps/pdf-gen/src/document-pdf/render-pdf.ts` receives `printPostData` and generates a CMYK PDF with `pdf-lib`.
 
 ### 4.1 Page Creation and Font Embedding
 
@@ -640,13 +645,15 @@ const MM_TO_PT = 72 / 25.4;    // 1 mm = 2.834645... pt
 
 Since all coordinates in printPostData are in mm, there is no px conversion constant (`PX_TO_PT = 72/96`).
 
-Fonts are embedded once per key (`family|weight`) while iterating over the `fonts` array.
+Fonts are embedded once per `family` while iterating over the `fonts` array. The cache key is the family name alone (`buildFontKey = (family) => family`), because there is exactly one font file per family (see §2.4.1).
 
 ```typescript
+const buildFontKey = (family: string): FontKey => family;
+
 const embedFonts = async (pdfDoc: PDFDocument, fonts: FontEntry[]): Promise<FontCache> => {
   const cache: FontCache = new Map();
   for (const entry of fonts) {
-    const key = buildFontKey(entry.family, entry.weight);
+    const key = buildFontKey(entry.family);
     if (cache.has(key)) continue;
     const buffer = Buffer.from(entry.base64Data, 'base64');
     const font = await pdfDoc.embedFont(buffer, { subset: true });
@@ -726,7 +733,7 @@ The `tr` type is not added to the `printPostData` array as an item (TableEngine 
 
 ### 4.3 Drawing Characters
 
-Items in `printPostData` with `data.type === 'paragraph'` draw characters by iterating over the `chars` array. The key is converting each character's `rect` to the PDF coordinate system and using a `scale` transform when the character width ratio (`widthRatio`) is not 1.
+Items in `printPostData` with `data.type === 'paragraph'` draw characters by iterating over the `chars` array. The key is converting each character's `rect` to the PDF coordinate system, and applying transforms when the character width ratio (`widthRatio`) is not 1 or when synthetic bold/italic is needed.
 
 ```typescript
 const drawParagraphChars = (
@@ -736,7 +743,7 @@ const drawParagraphChars = (
 ): void => {
   const { height: pdfHeightPt } = page.getSize();
   for (const c of chars) {
-    const font = resolveFont(cache, c.fontFamily, c.fontWeight);
+    const font = resolveFont(cache, c.fontFamily);
     const fontSizePt = c.fontSize * MM_TO_PT;
     const ascent = font.heightAtSize(fontSizePt, { descender: false });
     const color = cmyk(c.color.c / 255, c.color.m / 255, c.color.y / 255, c.color.k / 255);
@@ -745,28 +752,27 @@ const drawParagraphChars = (
     const yTopPt = c.rect.y * MM_TO_PT;
     const yPt = pdfHeightPt - yTopPt - ascent;
 
-    if (c.widthRatio !== 1) {
-      // ⚠️ 0.95 correction factor: never remove or change arbitrarily.
-      // There is roughly a 5% discrepancy between the glyph width computed by
-      // opentype.js and the glyph width pdf-lib actually renders in the PDF.
-      // Applying the character width ratio (widthRatio) as-is makes the drawn
-      // character width drift from the engine-computed character width, which
-      // breaks line wrapping and alignment. To compensate for this error,
-      // widthRatio is multiplied by 0.95 so the PDF rendering width matches
-      // the engine-computed value.
-      // For the detailed background and verification process, see §4.3.1.
+    // Synthetic bold: stroke thickness scales linearly with weight (400 and below stay untouched)
+    const strokePt = (c.fontWeight - 400) * (fontSizePt / SYNTHETIC_BOLD_DENOMINATOR_PER_UNIT);
+    const isBold = strokePt > 0;
+    const isItalic = c.fontStyle === 'italic';
+    const hasWidthRatio = c.widthRatio !== 1;
+
+    if (hasWidthRatio || isBold || isItalic) {
       page.pushOperators(
         pushGraphicsState(),
         translate(xPt, yPt),
-        scale(c.widthRatio * 0.95, 1),
+        ...hasWidthRatio ? [scale(c.widthRatio * 0.95, 1)] : [],
+        ...isItalic ? [skewDegrees(SYNTHETIC_ITALIC_SKEW_DEGREES, 0)] : [],
       );
-      page.drawText(c.char, {
-        x: 0,
-        y: 0,
-        size: fontSizePt,
-        font,
-        color,
-      });
+      if (isBold) {
+        page.pushOperators(
+          setLineWidth(strokePt),
+          setStrokingCmykColor(c.color.c / 255, c.color.m / 255, c.color.y / 255, c.color.k / 255),
+          setTextRenderingMode(TextRenderingMode.FillAndOutline),
+        );
+      }
+      page.drawText(c.char, { x: 0, y: 0, size: fontSizePt, font, color });
       page.pushOperators(popGraphicsState());
     } else {
       page.drawText(c.char, {
@@ -789,11 +795,17 @@ Coordinate conversion explained.
 
 `fontSizePt = c.fontSize * MM_TO_PT`. `c.fontSize` is the character size (mm) computed by the engine.
 
-Handling when `widthRatio` is not 1 is very important. Korean printing frequently uses character width ratios that adjust the horizontal width of characters. The engine computes per-character x offsets (`charOffsets`) reflecting the width ratio. In PDF, the same effect is achieved in the order `pushGraphicsState` → `translate` → `scale(widthRatio * 0.95, 1)` → `drawText(0, 0)` → `popGraphicsState`. Here `scale(widthRatio * 0.95, 1)` compresses only the x axis and keeps the y axis unchanged.
+#### 4.3.1 Synthetic Bold and Italic
 
-#### 4.3.1 The `widthRatio * 0.95` Correction Factor (never remove)
+Because only one font file per family is embedded (§2.4.1), bold and italic are synthesized at draw time from the per-character `fontWeight`/`fontStyle` values carried in `printPostData`:
 
-In `c.widthRatio * 0.95` passed to `scale()`, the `0.95` is **not just a magic number.** It compensates for a systematic discrepancy between opentype.js's glyph width computation and pdf-lib's actual PDF rendering, and it was derived through experimentation. **Do not remove it or replace it with another value without understanding why it exists.**
+- **Faux bold (stroke)**: `strokePt = (fontWeight - 400) × (fontSizePt / 12000)`. The stroke thickness grows linearly with weight: weight 500 → 1/60 of the font size, 600 → 1/40, 700 → 1/30, 800 → 1/24, 900 → 1/18. Weights of 400 and below produce no stroke. The stroke is enabled with `setLineWidth(strokePt)`, `setStrokingCmykColor(...)` (same CMYK values as the fill), and `setTextRenderingMode(TextRenderingMode.FillAndOutline)`, so the glyph is filled and outlined in one pass.
+- **Faux italic (skew)**: `skewDegrees(14, 0)` approximates the roughly 14-degree slant of browser faux italic (oblique).
+- **Branch condition**: the graphics-state path is taken when `hasWidthRatio || isBold || isItalic`. All three transforms compose inside one `pushGraphicsState()`/`popGraphicsState()` pair: `translate` → `scale(widthRatio × 0.95, 1)` (width ratio only) → `skewDegrees(14, 0)` (italic only), then the bold stroke operators, then `drawText(0, 0)`.
+
+#### 4.3.2 The `widthRatio * 0.95` Correction Factor (never remove)
+
+In `c.widthRatio * 0.95` passed to `scale()`, the `0.95` is **not just a magic number.** It compensates for a systematic discrepancy between opentype.js's glyph width computation and pdf-lib's actual PDF rendering, and it was derived through experimentation. **Do not remove it or replace it with another value without understanding why it exists.** The rationale is documented in this document only; there is no corresponding comment at the `scale()` call site in `render-pdf.ts`.
 
 **Why this correction is needed:**
 
@@ -815,7 +827,7 @@ In `c.widthRatio * 0.95` passed to `scale()`, the `0.95` is **not just a magic n
 
 - Changing the font set can change the glyph width error ratio. This value is font-dependent and must be re-verified when introducing a new font.
 - Re-verification is also needed on major version upgrades of `pdf-lib` or `opentype.js`.
-- The reason this correction value exists is documented both in the comment (inside `drawParagraphChars()` in `render-pdf.ts`) and in this document. Keeping only one side risks losing it during maintenance, so update both.
+- The rationale for this correction value is documented in this document only (§4.3.2). If it is ever added to the code as a comment, update both sides.
 
 Colors are passed to `pdf-lib`'s `cmyk()` function as `0~1` range values. `layout-element`'s `CMYKColor` is in the `0~255` range, so each component is divided by 255.
 
@@ -845,6 +857,7 @@ Items with `data.type === 'image'` are handled by calling `overlayImageOnPdf()`.
       width: data.width ?? 0,
       height: data.height ?? 0,
     },
+    skipPathExtraction: realInfo.skipPathExtraction,
   });
 }
 ```
@@ -880,7 +893,7 @@ export const overlayImageOnPdf = async (config: OverlayConfig): Promise<void> =>
       imageY: config.image.y,
       imageWidth: config.image.width,
       imageHeight: config.image.height,
-    });
+    }, { skipPathExtraction: config.skipPathExtraction ?? false });
 
     const snippetBuffer = fs.readFileSync(snippetPath);
     const snippetDoc = await PDFDocument.load(snippetBuffer);
@@ -1239,38 +1252,42 @@ Final Press PDF
    ├── read {uid}.work.{version}.png (work variant) from storage
    ├── image.url = data:image/png;base64,... (for engine rendering)
    ├── image.id = "IMAGE/{uid}" (identifier for later steps)
-   └── realImages.set("IMAGE/{uid}", { uid, type, storagePath })
+   └── realImages.set("IMAGE/{uid}", { uid, type, storagePath, skipPathExtraction })
        storagePath = image|ad/{companyUid}/{yyyy}/{MM}/{dd}/{uid}.{version}.{extension}
+       skipPathExtraction: ads always true, images follow the DB flag
 
 2. extractPostData(): extract printPostData from DocumentEngine (mm units)
    └── PrintPostData<ImageData>.data.id = "IMAGE/{uid}"
 
 3. renderPdf(): generate PDF with pdf-lib
    ├── branch on postItem.data.type === 'image'
-   ├── realImages.get(data.id) → RealImageInfo { uid, type, storagePath }
+   ├── realImages.get(data.id) → RealImageInfo { uid, type, storagePath, skipPathExtraction }
    ├── storage.getPath(storagePath) → absolute file path
-   └── overlayImageOnPdf({ imagePath: absolute path, rect, image })
+   └── overlayImageOnPdf({ imagePath: absolute path, rect, image, skipPathExtraction })
 
 4. overlayImageOnPdf(): snippet composition
    ├── rectXPt/rectWPt etc. = rect mm → pt (MM_TO_PT)
    ├── overlayYpt = pdfHeightPt - rectYPt - rectHPt
    ├── pageWidthMm = rect.width (mm as-is)
    ├── pageHeightMm = rect.height (mm as-is)
-   ├── imageToPdfSnippet(imagePath, { pageWidthMm, pageHeightMm, imageX, imageY, imageWidth, imageHeight })
+   ├── imageToPdfSnippet(imagePath, { pageWidthMm, pageHeightMm, imageX, imageY, imageWidth, imageHeight }, { skipPathExtraction })
    │   ├── getImageMeta(imagePath) → { pixelWidth, pixelHeight, dpi }
    │   ├── convertImageToPdf(imagePath, tempSrcPdf, dpi)
    │   │   ├── EPS/PDF: gs -dEPSCrop -sDEVICE=pdfwrite ... (lossless, vector preserved)
    │   │   └── TIFF/JPG: magick -density {dpi} -colorspace CMYK -compress zip ...
-   │   ├── extractClipPathAsSvg(imagePath) → SVG clipping path
+   │   ├── if skipPathExtraction: skip clip-path and mask extraction entirely
+   │   ├── else: extractClipPathAsSvg(imagePath) → SVG clipping path
    │   │   ├── 1st: magick identify -format "%[8BIM:1999,2998]" (Photoshop 8BIM)
-   │   │   ├── 2nd: inkscape --export-type=svg (vector conversion fallback)
+   │   │   ├── 2nd: inkscape --export-type=svg (vector conversion fallback, path-count threshold)
    │   │   └── 3rd: extractMaskChannelAsSvg (alpha mask channel → Potrace)
+   │   ├── extractSvgPathDataEx(svgPathFile) → viewBox-based path data (fallback: extractSvgPathData)
    │   ├── pdfDoc.embedPdf(srcPdfBytes, [0]) → embed the source PDF page
    │   ├── srcSize = embeddedLayout.size() → source PDF page size (pt)
    │   ├── snippetPage = pdfDoc.addPage([pageWidthPt, pageHeightPt])
    │   ├── if a clipping path exists:
-   │   │   ├── displayScaleX = imageWidthPt / pixelWidth
-   │   │   ├── displayScaleY = imageHeightPt / pixelHeight
+   │   │   ├── refWidth = viewBoxWidth > 0 ? viewBoxWidth : pixelWidth (same for height)
+   │   │   ├── displayScaleX = imageWidthPt / refWidth
+   │   │   ├── displayScaleY = imageHeightPt / refHeight
    │   │   ├── transX(x) = x * displayScaleX + imageXPt
    │   │   ├── transY(y) = pageHeightPt - imageYPt - (y * displayScaleY)
    │   │   ├── transformSvgPathToPdfOps(dValue, transX, transY) → PDFOperator[]
@@ -1301,15 +1318,20 @@ Final Press PDF
 
 ### 5.1 Overview
 
-`imageToPdfSnippet(inputPath, input)` does the following.
+`imageToPdfSnippet(inputPath, input, options)` does the following. The third parameter `options: SnippetOptions = {}` carries `skipPathExtraction` (default `false`); when `true`, clip-path and mask extraction are skipped entirely and the image is embedded without any clipping path.
 
 1. Queries the image's pixel size and DPI with `getImageMeta()`.
 2. Converts the vector/raster image to a single-page PDF with `convertImageToPdf()`.
-3. Extracts the clipping path or alpha mask.
+3. Unless `skipPathExtraction` is set, extracts the clipping path or alpha mask.
 4. Creates the snippet PDF with `pdf-lib`, applies the extracted clip path, and places the image.
 
 ```typescript
-export const imageToPdfSnippet = async (inputPath: string, input: SnippetInput): Promise<string> => {
+export const imageToPdfSnippet = async (
+  inputPath: string,
+  input: SnippetInput,
+  options: SnippetOptions = {},
+): Promise<string> => {
+  const { skipPathExtraction = false } = options;
   const uniqueId = randomUUID();
   const tempDir = getTempDir();
   const finalPdfPath = join(tempDir, `snippet_${uniqueId}.pdf`);
@@ -1319,11 +1341,22 @@ export const imageToPdfSnippet = async (inputPath: string, input: SnippetInput):
   const { width: pixelWidth, height: pixelHeight, dpi } = await getImageMeta(inputPath);
   await convertImageToPdf(inputPath, tempSrcPdf, dpi);
 
-  svgPathFile = await extractClipPathAsSvg(inputPath);
-  if (!svgPathFile) {
-    svgPathFile = await extractMaskChannelAsSvg(inputPath);
+  if (skipPathExtraction) {
+    // Path extraction explicitly skipped - embed image without clipping path
+  } else {
+    svgPathFile = await extractClipPathAsSvg(inputPath);
+    if (!svgPathFile) {
+      svgPathFile = await extractMaskChannelAsSvg(inputPath);
+    }
   }
-  const dValue = svgPathFile ? await extractSvgPathData(svgPathFile) : null;
+
+  // viewBox-based path data (Layer 1), legacy pixel-based fallback
+  let svgDataEx: SvgPathDataEx | null = null;
+  let dValue: string | null = null;
+  if (svgPathFile) {
+    svgDataEx = await extractSvgPathDataEx(svgPathFile);
+    dValue = svgDataEx ? svgDataEx.d : await extractSvgPathData(svgPathFile);
+  }
 
   // ... generate the PDF snippet
 };
@@ -1394,11 +1427,11 @@ magick \
 
 ### 5.4 Clipping Path/Mask Extraction
 
-`packages/imaging/src/eps/extract-clip-mask.ts` extracts clipping information with three strategies.
+`packages/imaging/src/eps/extract-clip-mask.ts` extracts clipping information with three strategies. The clip-path stage takes a `strategy` parameter: `'8bim-only'` (skip the Inkscape fallback entirely) or `'inkscape-threshold'` (default).
 
 #### 5.4.1 Photoshop 8BIM Clipping Path
 
-ImageMagick's `identify` converts the `%[8BIM:1999,2998]` metadata into SVG.
+ImageMagick's `identify` converts the `%[8BIM:1999,2998]` metadata into SVG. This stage runs first under both strategies.
 
 ```bash
 magick identify -quiet -format "%[8BIM:1999,2998]" "{source}" > "{dest.svg}"
@@ -1406,13 +1439,13 @@ magick identify -quiet -format "%[8BIM:1999,2998]" "{source}" > "{dest.svg}"
 
 #### 5.4.2 Inkscape Vector Conversion Fallback
 
-When there is no 8BIM path and the input is one of `.eps`, `.ai`, `.pdf`, `.svg`, Inkscape exports an SVG.
+When there is no 8BIM path and the input is one of `.eps`, `.ai`, `.pdf`, `.svg`, Inkscape exports an SVG. Raster formats are never passed to Inkscape. Under the `'8bim-only'` strategy this fallback is skipped entirely.
 
 ```bash
 inkscape "{source}" --export-type=svg --export-plain-svg --export-filename="{dest.svg}"
 ```
 
-If the exported SVG has no `<path>`, `<polygon>`, or `<polyline>`, it is treated as a raster wrapper and discarded. On success, the `fill`, `stroke`, and `style` attributes are removed to make it a pure mask.
+The exported SVG is validated with a path-count threshold (`CLIP_PATH_COUNT_THRESHOLD = 100`): an SVG containing more than 100 `<path>` elements is judged to be a full illustration rather than a clip path and is discarded. An SVG with no `<path>`, `<polygon>`, or `<polyline>` at all is treated as a raster wrapper and also discarded. On success, the `fill`, `stroke`, and `style` attributes are removed to make it a pure mask.
 
 #### 5.4.3 Mask Channel Fallback
 
@@ -1422,11 +1455,11 @@ If both 8BIM and Inkscape fail, it checks for extra channels.
 const splitCommand = `magick "${sourceFilePath}[0]" -separate "${path.join(tempDir, 'ch_%d.pbm')}"`;
 ```
 
-If the channel count exceeds the standard channel count (CMYK is 4, RGB is 3, Grayscale is 1), the last channel is treated as the mask. This channel is converted to SVG with Potrace after threshold + negate.
+If the channel count exceeds the standard channel count (CMYK is 4, RGB is 3, Grayscale is 1), the last channel is treated as the mask. This channel is converted to SVG with Potrace after threshold + negate. The Potrace backend is selected at runtime by the `POTRACE_BACKEND` environment variable: `wasm` (default, in-process `potrace-wasm`) or `cli` (system `potrace` binary). Both produce CLI-compatible SVG output.
 
 ```bash
 magick "{lastChannel}" -threshold 50% -negate "{processed.pbm}"
-potrace "{processed.pbm}" -s -o "{mask.svg}"
+potrace "{processed.pbm}" -s -o "{mask.svg}"    # cli backend; wasm backend traces in-process
 ```
 
 ### 5.5 SVG Path → PDF Clip Operators
@@ -1444,21 +1477,31 @@ if (pathOps.length > 0) {
 `transformSvgPathToPdfOps()` in `packages/imaging/src/pdf/svg-to-pdf-ops.ts` parses with `svg-path-parser` and then converts to absolute coordinates with `makeAbsolute()`. It then maps each command as follows.
 
 - `M` → `moveTo`
-- `L` → `lineTo`
+- `L`, `H`, `V` → `lineTo` (H and V carry only one coordinate; the other is the current position)
 - `C` → cubic bezier `AppendBezierCurve`
+- `S` → cubic bezier, first control point reflected from the previous `C`/`S` control point (SVG spec reflection rule)
 - `Q` → converted to cubic bezier (`Q` is a quadratic bezier and PDF only supports cubic, so control points are recomputed)
+- `T` → converted to cubic bezier, control point reflected from the previous `Q`/`T` control point (reflected quadratic)
 - `Z` → `closePath`
+- `A` (elliptical arc) → not converted, skipped
 
-Coordinate conversion functions.
+Coordinate conversion functions. When the SVG carries viewBox metadata (`extractSvgPathDataEx` succeeded), the reference width/height are the viewBox dimensions; otherwise they fall back to the pixel dimensions of the original image.
 
 ```typescript
-const displayScaleX = imageWidthPt / pixelWidth;
-const displayScaleY = imageHeightPt / pixelHeight;
+const refWidth = svgDataEx?.viewBoxWidth && svgDataEx.viewBoxWidth > 0
+  ? svgDataEx.viewBoxWidth
+  : pixelWidth;
+const refHeight = svgDataEx?.viewBoxHeight && svgDataEx.viewBoxHeight > 0
+  ? svgDataEx.viewBoxHeight
+  : pixelHeight;
+
+const displayScaleX = imageWidthPt / refWidth;
+const displayScaleY = imageHeightPt / refHeight;
 const transX = (x: number): number => x * displayScaleX + imageXPt;
 const transY = (y: number): number => pageHeightPt - imageYPt - (y * displayScaleY);
 ```
 
-`transY` flips the SVG's top-left basis to PDF's bottom-left basis. `displayScaleX/Y` are the scale factors converting original image pixel coordinates to display coordinates (pt) inside the snippet.
+`transY` flips the SVG's top-left basis to PDF's bottom-left basis. `displayScaleX/Y` are the scale factors converting the SVG's coordinate units (viewBox units when available, otherwise original image pixels) to display coordinates (pt) inside the snippet.
 
 ### 5.6 Finishing the Snippet PDF
 
@@ -1560,11 +1603,13 @@ The variables defined in `apps/pdf-gen/.env.example` are as follows.
 DATABASE_URL="postgresql://user:password@localhost:5432/paper-gen"
 STORAGE_BASE_DIR="/path/to/storage"
 PAPER_GEN_TEMP_DIR=""
+POTRACE_BACKEND="wasm"
 ```
 
 - `DATABASE_URL`: Prisma/PostgreSQL connection string
 - `STORAGE_BASE_DIR`: storage root path. When unset, `apps/pdf-gen/../../../../storage` is the default.
 - `PAPER_GEN_TEMP_DIR`: temporary working directory. Used by `getTempDir()` from `@paper-gen/core`.
+- `POTRACE_BACKEND`: Potrace execution backend, `wasm` (default, in-process potrace-wasm) or `cli` (system `potrace` binary). Used by the mask-channel tracing fallback (§5.4.3).
 
 `apps/pdf-gen/src/lib/storage.ts` reads `process.env.STORAGE_BASE_DIR`.
 
@@ -1579,10 +1624,10 @@ export const storage = new LocalStorageProvider(
 
 The `apps/pdf-gen/icc/` directory contains the following ICC profiles.
 
-- `WAN-IFRAnewspaper26v5.icc`
-- `WAN-IFRAnewspaper26v5_gr.icc`
+- `WAN-IFRAnewspaper26v5.icc` (CMYK output)
+- `WAN-IFRAnewspaper26v5_gr.icc` (GRAY output)
 
-The current `press` branch's PDF generation code (`render-pdf.ts`) does not directly tag ICC profiles. The `tiff` branch uses these profiles with `-sDefaultCMYKProfile` and `-sOutputICCProfile` in the Ghostscript `tiffsep` step. At the press PDF stage, `pdf-lib` writes internal CMYK color values (`cmyk()`) as-is, and images often arrive carrying ICC information after being converted to CMYK in `convertImageToPdf()`.
+The current `press` branch's PDF generation code (`render-pdf.ts`) does not directly tag ICC profiles. The `tiff` branch uses these profiles with `-sDefaultCMYKProfile` and `-sOutputICCProfile` in the Ghostscript contone rendering step: CMYK pages are rendered with the `tiffscaled32` device using `WAN-IFRAnewspaper26v5.icc`, and GRAY pages with the `tiffgray` device using `WAN-IFRAnewspaper26v5_gr.icc`. At the press PDF stage, `pdf-lib` writes internal CMYK color values (`cmyk()`) as-is, and images often arrive carrying ICC information after being converted to CMYK in `convertImageToPdf()`.
 
 If ICC Output Intents need to be added to the press PDF in the future, the ICC profile must be registered in the `/OutputIntents` dictionary via `pdf-lib`'s `PDFOutputIntent` or `PDFContext`.
 
@@ -1618,7 +1663,7 @@ Therefore a single failure does not stop the whole queue processing.
 
 ### 8.2 Status Update Failure
 
-`updateStatusWithError()` changes the status to `ERROR` without the `version` condition, but this itself can also fail.
+`updateStatusWithError()` changes the status to `ERROR` using the same `where: { uid, version }` condition as `updateStatus()`, but this itself can also fail.
 
 ```typescript
 export const updateStatusWithError = async (uid: string, version: number): Promise<void> => {
@@ -1645,7 +1690,7 @@ This function does not rethrow even if it fails internally. A status update fail
 
 ### 8.5 Character Drawing Failure
 
-`drawParagraphChars()` has no per-character exception handling. If `resolveFont()` cannot find a matching font, a `No fonts embedded in PDF document` error is thrown, which propagates up to `generatePressPdf()` and the whole job is marked ERROR. Therefore it must be guaranteed in advance that the font names referenced by the page JSON match the fonts registered in the DB.
+`drawParagraphChars()` has no per-character exception handling. If `resolveFont()` cannot find the requested family, it falls back to the first embedded font (no error). Only when the font cache is empty does it throw `No fonts embedded in PDF document`, which propagates up to `generatePressPdf()` and the whole job is marked ERROR. Therefore it must be guaranteed in advance that at least one font is registered in the DB, and that the font names referenced by the page JSON match the fonts registered in the DB (a mismatch silently renders in the wrong font rather than failing).
 
 ### 8.6 Clipping Path Extraction Failure
 
@@ -1684,7 +1729,7 @@ Conversion formulas.
 
 ### 9.3 Font Mapping Limits
 
-When generating `ParagraphEngine`'s `printPostData` (`buildParagraphPrintPostData()`), `FontLoader.getFontFamily()` is called. This function returns the registered font family for the requested name, but falls back to the first font when not found. Therefore, if a font name referenced by a paragraph differs from a font name registered in the DB, an unintended font may be selected. `resolveFont()` in `render-pdf.ts` also falls back in the order exact `family|weight` match → family prefix match → first font, so font name mismatches ultimately converge on the first embedded font. Font name consistency is guaranteed by keeping `FontInfo.name` in the DB and `textStyle.fontFamily` in the page JSON using the same value.
+When generating `ParagraphEngine`'s `printPostData` (`buildParagraphPrintPostData()`), `FontLoader.getFontFamily()` is called. This function returns the registered font family for the requested name, but falls back to the first font when not found. Therefore, if a font name referenced by a paragraph differs from a font name registered in the DB, an unintended font may be selected. `resolveFont()` in `render-pdf.ts` resolves the family the same way: exact `family` cache match → first embedded font → `No fonts embedded in PDF document` error when the cache is empty. There is no prefix matching. Font name consistency is guaranteed by keeping `FontInfo.name` in the DB and `textStyle.fontFamily` in the page JSON using the same value.
 
 ### 9.4 Image ID Dependency
 
@@ -1699,9 +1744,10 @@ This document was written with reference to the following source files.
 ### Core Sources
 
 - `apps/pdf-gen/src/press/press.ts`: main pipeline
-- `apps/pdf-gen/src/press/extract-post-data.ts`: DocumentEngine printPostData extraction (Node.js)
-- `apps/pdf-gen/src/press/render-pdf.ts`: pdf-lib PDF generation (2-pass processing)
-- `apps/pdf-gen/src/lib/inline-images.ts`: image inlining + real path collection
+- `apps/pdf-gen/src/document-pdf/extract-post-data.ts`: DocumentEngine printPostData extraction (Node.js)
+- `apps/pdf-gen/src/document-pdf/render-pdf.ts`: pdf-lib PDF generation (2-pass processing)
+- `apps/pdf-gen/src/document-pdf/inline-images.ts`: image inlining + real path collection
+- `apps/pdf-gen/src/document-pdf/types.ts`: FontEntry type
 - `apps/pdf-gen/src/lib/image-to-pdf-snippet.ts`: image → PDF snippet
 - `apps/pdf-gen/src/lib/overlay-image.ts`: snippet composition
 - `apps/pdf-gen/src/lib/output-target.ts`: output target/filename/status updates
