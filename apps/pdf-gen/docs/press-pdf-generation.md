@@ -1,41 +1,41 @@
-# Press PDF 생성 가이드
+# Press PDF Generation Guide
 
-이 문서는 `paper-gen` 프로젝트의 `apps/pdf-gen` CLI 중 **press** 브랜치가 `DocumentData`(레이아웃 JSON)에서 인쇄용 CMYK PDF를 만들어내는 전체 과정을 설명한다. 이 문서만으로 시스템을 처음부터 다시 구현할 수 있을 정도의 세부 사항을 담고 있으며, 코드, 명령어, 좌표 변환, 데이터 흐름을 모두 포함한다.
+This document explains the entire process by which the **press** branch of the `apps/pdf-gen` CLI in the `paper-gen` project produces a print-ready CMYK PDF from `DocumentData` (layout JSON). It contains enough detail to reimplement the system from scratch using this document alone, covering code, commands, coordinate conversions, and data flow.
 
 ---
 
-## 1. 개요
+## 1. Overview
 
-`pdf-gen` CLI는 세 가지 브랜치를 가지고 있다.
+The `pdf-gen` CLI has three branches.
 
-- `press` — `DocumentData`로부터 고품질 인쇄용 CMYK PDF 생성
-- `pdf` — 스크린/배포용 PDF 생성(이 문서에서 다루지 않음)
-- `tiff` — press PDF로부터 판별 TIFF 생성(이 문서에서 다루지 않음)
+- `press`: generates high-quality print-ready CMYK PDFs from `DocumentData`
+- `pdf`: generates screen/distribution PDFs (not covered in this document)
+- `tiff`: generates separated TIFFs from the press PDF (not covered in this document)
 
-`press` 브랜치의 핵심 목표는 다음과 같다.
+The core goals of the `press` branch are as follows.
 
-1. DB에서 인쇄 대상 `PrintControl` 행을 조회한다.
-2. 레이아웃 JSON, 폰트, 색상, 이미지를 로드한다.
-3. Node.js에서 `layout-element`의 `DocumentEngine`을 직접 구동해, 글자/이미지/박스 단위의 렌더링 좌표(mm)를 추출한다.
-4. 추출된 좌표를 바탕으로 `pdf-lib`와 외부 이미징 도구를 사용해 CMYK PDF를 직접 그린다.
-5. 완성된 PDF를 스토리지와 출력 대상(LOCAL/FTP)에 저장한다.
-6. 다음 단계(PDF/TIFF/COMPLETE)로 상태를 전이한다.
+1. Query the `PrintControl` rows targeted for printing from the DB.
+2. Load the layout JSON, fonts, colors, and images.
+3. Run the `layout-element` `DocumentEngine` directly in Node.js to extract rendering coordinates (mm) per character/image/box.
+4. Using the extracted coordinates, draw the CMYK PDF directly with `pdf-lib` and external imaging tools.
+5. Save the finished PDF to storage and to the output target (LOCAL/FTP).
+6. Transition the status to the next step (PDF/TIFF/COMPLETE).
 
-아래는 전체 파이프라인을 한눈에 보여주는 흐름도다.
+Below is a flow diagram showing the whole pipeline at a glance.
 
 ```
 ┌─────────────────┐
-│  fetchPrintControl('INIT')  │  DB에서 가장 오래된 INIT 상태 행 조회
+│  fetchPrintControl('INIT')  │  Query the oldest INIT-status row from the DB
 └────────┬────────┘
          │
          ▼
 ┌─────────────────┐
-│ updateStatus(PRESS_PDF_GEN) │  상태를 인쇄 PDF 생성 중으로 변경
+│ updateStatus(PRESS_PDF_GEN) │  Change status to press PDF generating
 └────────┬────────┘
          │
          ▼
 ┌─────────────────┐
-│ readPrintControlFile()      │  storage에서 layout JSON 읽기
+│ readPrintControlFile()      │  Read layout JSON from storage
 └────────┬────────┘
          │
          ▼
@@ -48,14 +48,14 @@
               ┌───────────────────────────────┐
               │ extractPostData()              │
               │ (DocumentEngine, Node.js)      │
-              │  └─ printPostData 추출 (mm)   │
+              │  └─ extract printPostData (mm) │
               └───────────────┬───────────────┘
                               │
                               ▼
               ┌───────────────────────────────┐
               │ renderPdf()                    │
               │ (pdf-lib + @paper-gen/imaging) │
-              │  └─ text / image / border 그림 │
+              │  └─ draw text / image / border │
               └───────────────┬───────────────┘
                               │
                               ▼
@@ -79,7 +79,7 @@
               └───────────────────────────────┘
 ```
 
-전체 진입점은 `apps/pdf-gen/src/press/press.ts`의 `runPress()`다. 이 함수는 무한프 안에서 `fetchPrintControl('INIT')`을 반복 호출하고, 대상이 있으면 `generatePressPdf()`를 실행한다.
+The overall entry point is `runPress()` in `apps/pdf-gen/src/press/press.ts`. This function repeatedly calls `fetchPrintControl('INIT')` in an infinite loop and runs `generatePressPdf()` when a target exists.
 
 ```typescript
 // apps/pdf-gen/src/press/press.ts
@@ -104,19 +104,19 @@ export const runPress = async (): Promise<void> => {
 
 ---
 
-## 2. 단계별 상세 설명
+## 2. Step-by-Step Details
 
-### 2.1 PrintControl 조회
+### 2.1 PrintControl Query
 
-`apps/pdf-gen/src/lib/print-control.ts`의 `fetchPrintControl(status)`는 `prisma.printControl.findFirst()`로 가장 오래된 대상을 가져온다. 정렬 기준은 `pressedAt ASC`이며, 한 번에 1건만 조회한다. 조회 시 다음 관계를 모두 `select`한다.
+`fetchPrintControl(status)` in `apps/pdf-gen/src/lib/print-control.ts` uses `prisma.printControl.findFirst()` to fetch the oldest target. The sort key is `pressedAt ASC`, and it queries only one row at a time. On query, it `select`s all of the following relations.
 
 - `publish` → `pubDate`, `media` → `companyUid`, `mediaId`
-- `edition` → `id`(`editionId`)
+- `edition` → `id` (`editionId`)
 - `plan` → `page`, `colorType`, `section` → `code`, `region` → `code`
 - `adRegion` → `code`
 - `output` → `enablePdf`, `enablePressPdf`, `enableTiff`, `pdfTarget`, `pressPdfTarget`, `tiffTarget`
 
-반환 타입 `PrintControlTarget`은 다음 필드를 포함한다.
+The return type `PrintControlTarget` includes the following fields.
 
 ```typescript
 export type PrintControlTarget = {
@@ -131,15 +131,15 @@ export type PrintControlTarget = {
   regionCode: string;
   adRegionCode: string | null;
   page: number;
-  colorType: ColorType;     // 지면 색상 타입 (plan.colorType) — TIFF 분판 CMYK/GRAY 분기에 사용
+  colorType: ColorType;     // page color type (plan.colorType), used for TIFF separation CMYK/GRAY branching
 };
 ```
 
-`version`은 낙관적 락으로 사용된다. `updateStatus()`는 반드시 `where: { uid, version }`으로 갱신한다. `version`이 맞지 않으면 다른 워커가 이미 처리한 것이므로 무시된다.
+`version` is used as an optimistic lock. `updateStatus()` must update with `where: { uid, version }`. If `version` does not match, another worker has already processed the row, so it is ignored.
 
-### 2.2 상태 업데이트
+### 2.2 Status Update
 
-`generatePressPdf()`가 시작되면 즉시 `updateStatus(target.uid, 'PRESS_PDF_GEN', target.version)`를 호출한다. 마지막에는 `enablePdf`, `enableTiff` 플래그에 따라 다음 상태를 결정한다.
+When `generatePressPdf()` starts, it immediately calls `updateStatus(target.uid, 'PRESS_PDF_GEN', target.version)`. At the end, it decides the next status based on the `enablePdf` and `enableTiff` flags.
 
 ```typescript
 const nextStatus: PrintStatus =
@@ -148,11 +148,11 @@ const nextStatus: PrintStatus =
       : 'COMPLETE';
 ```
 
-오류 발생 시 `updateStatusWithError()`는 `version` 조건 없이 `status: 'ERROR'`로 설정한다. 단, 이 함수 내부에서도 실패하면 로그만 남기고 예외는 다시 던지지 않는다.
+On error, `updateStatusWithError()` sets `status: 'ERROR'` without the `version` condition. However, if this function itself fails, it only logs and does not rethrow the exception.
 
-### 2.3 PrintControl 파일 읽기
+### 2.3 Reading the PrintControl File
 
-`readPrintControlFile(target)`는 스토리지에서 `print-control/{companyUid}/{yyyy}/{MM}/{dd}/{uid}.{version}.json` 경로의 파일을 읽고, `JSON.parse()`로 `DocumentData`로 변환한다.
+`readPrintControlFile(target)` reads the file at the `print-control/{companyUid}/{yyyy}/{MM}/{dd}/{uid}.{version}.json` path from storage and converts it to `DocumentData` with `JSON.parse()`.
 
 ```typescript
 const dir = buildStorageDir('print-control', target.companyUid, { pubDate: target.pubDate });
@@ -162,13 +162,13 @@ const buffer = await storage.read(relativePath);
 return JSON.parse(buffer.toString('utf-8')) as DocumentData;
 ```
 
-### 2.4 폰트/색상/이미지 로드
+### 2.4 Loading Fonts/Colors/Images
 
-세 가지 리소스를 순차적으로 로드한다.
+The three resources are loaded sequentially.
 
-#### 2.4.1 폰트 로드
+#### 2.4.1 Font Loading
 
-`loadFonts(companyUid)`는 `FontInfo` 테이블에서 `isUse = true`인 행을 `sort ASC`로 가져온다. 각 폰트 파일은 `buildStoragePath('font', companyUid, fontInfo.uid, fontInfo.extension)` 경로에서 읽고, `base64` 문자열로 변환한다.
+`loadFonts(companyUid)` fetches rows with `isUse = true` from the `FontInfo` table, ordered by `sort ASC`. Each font file is read from the `buildStoragePath('font', companyUid, fontInfo.uid, fontInfo.extension)` path and converted to a `base64` string.
 
 ```typescript
 const fonts: FontEntry[] = [];
@@ -184,7 +184,7 @@ for (const fontInfo of fontInfos) {
 }
 ```
 
-`FontEntry`는 다음과 같이 정의된다.
+`FontEntry` is defined as follows.
 
 ```typescript
 export type FontEntry = {
@@ -195,11 +195,11 @@ export type FontEntry = {
 };
 ```
 
-현재 구현에서는 모든 폰트의 `weight`를 400, `style`을 `'normal'`로 고정한다. 이는 `FontInfo` 스키마에 `weight`/`style` 컬럼이 아직 없기 때문이다. 추후 스키마가 확장되면 이 값을 동적으로 채워야 한다.
+In the current implementation, every font's `weight` is fixed to 400 and `style` to `'normal'`. This is because the `FontInfo` schema does not yet have `weight`/`style` columns. Once the schema is extended, these values should be filled in dynamically.
 
-#### 2.4.2 색상 로드
+#### 2.4.2 Color Loading
 
-`loadColors(companyUid)`는 `ColorInfo` 테이블에서 `isUse = true`인 행을 조회하고, `name`을 키로 하는 `Record<string, CMYKColor>`를 만든다. 값 범위는 `0 ~ 255`다.
+`loadColors(companyUid)` queries rows with `isUse = true` from the `ColorInfo` table and builds a `Record<string, CMYKColor>` keyed by `name`. The value range is `0 ~ 255`.
 
 ```typescript
 const colorSet: ColorSet = {};
@@ -213,20 +213,20 @@ for (const color of colorInfos) {
 }
 ```
 
-#### 2.4.3 이미지 인라인
+#### 2.4.3 Image Inlining
 
-`inlineImages(documentData, companyUid)`는 `DocumentData`를 순회하며 `ImageData.url`이 `IMAGE/{uid}` 또는 `AD/{uid}` 형태인 노드를 찾는다. 이 URL을 두 가지 방식으로 처리한다.
+`inlineImages(documentData, companyUid)` traverses the `DocumentData` and finds nodes whose `ImageData.url` is in the `IMAGE/{uid}` or `AD/{uid}` form. It processes these URLs in two ways.
 
-1. **엔진 렌더링용 base64 치환**
-   - `Image` 또는 `Ad` 테이블에서 해당 UID의 메타데이터(확장자, 버전, 소속 회사)를 조회한다.
-   - 회사 UID가 일치하지 않으면 무시한다.
-   - `buildStorageDir('image' | 'ad', companyUid, { createdAt })` 아래의 `{uid}.work.{version}.png` 파일을 읽어 base64로 변환한다.
-   - `image.url`을 `data:image/png;base64,...`로 교체한다.
-   - `image.id`를 원본 URL 문자열로 설정한다.(`printPostData`에서는 `data.id`로 원본 식별자를 얻기 위함)
+1. **base64 substitution for engine rendering**
+   - Queries the metadata (extension, version, owning company) for the UID from the `Image` or `Ad` table.
+   - Ignores it if the company UID does not match.
+   - Reads the `{uid}.work.{version}.png` file under `buildStorageDir('image' | 'ad', companyUid, { createdAt })` and converts it to base64.
+   - Replaces `image.url` with `data:image/png;base64,...`.
+   - Sets `image.id` to the original URL string (so that `printPostData` can obtain the original identifier via `data.id`).
 
-2. **인쇄 후처리용 실제 이미지 경로 수집**
-   - 같은 UID를 이용해 `{uid}.{version}.{extension}` 파일의 상대 스토리지 경로를 조회한다.
-   - `realImages` 맵에 `originalUrl → { uid, type, storagePath }` 형태로 저장한다.
+2. **Collecting real image paths for print post-processing**
+   - Uses the same UID to look up the relative storage path of the `{uid}.{version}.{extension}` file.
+   - Stores it in the `realImages` map as `originalUrl → { uid, type, storagePath }`.
 
 ```typescript
 export type RealImageInfo = {
@@ -236,7 +236,7 @@ export type RealImageInfo = {
 };
 ```
 
-`inlineImages()`는 `DocumentData`를 in-place로 변경하며, 변경 후의 `documentData`와 `realImages` 맵을 함께 반환한다.
+`inlineImages()` mutates the `DocumentData` in place and returns both the modified `documentData` and the `realImages` map.
 
 ```typescript
 const { documentData: inlinedDoc, realImages } = await inlineImages(documentData, target.companyUid);
@@ -244,15 +244,15 @@ const { documentData: inlinedDoc, realImages } = await inlineImages(documentData
 
 ---
 
-## 3. printPostData 추출 (DocumentEngine, Node.js)
+## 3. printPostData Extraction (DocumentEngine, Node.js)
 
-이 단계는 전체 파이프라인에서 가장 중요한 부분이다. Node.js 환경에서 `layout-element`의 `DocumentEngine`을 직접 구동해 레이아웃을 계산한 뒤, 각 요소의 렌더링 좌표(mm), 글자별 좌표, 폰트, 장평, CMYK 색상을 추출한다.
+This step is the most important part of the whole pipeline. It runs the `layout-element` `DocumentEngine` directly in a Node.js environment to compute the layout, then extracts each element's rendering coordinates (mm), per-character coordinates, fonts, character width ratios, and CMYK colors.
 
-구현은 엔진 계층만으로 printPostData를 생성한다. 모든 좌표 단위는 **mm**이며, 엔진의 그리드/메트릭 계산 결과가 정답 기준이 된다.
+The implementation generates printPostData using only the engine layer. All coordinate units are **mm**, and the engine's grid/metric calculations are the source of truth.
 
-### 3.1 엔진 초기화
+### 3.1 Engine Initialization
 
-`apps/pdf-gen/src/press/extract-post-data.ts`의 `extractPostData()`는 순수 Node.js에서 동작한다. `layout-element`의 Node.js 호환 엔진 구현체(`FontLoaderEngineImpl`, `ColorRegistryEngineImpl`)를 가져와 리소스를 주입한다.
+`extractPostData()` in `apps/pdf-gen/src/press/extract-post-data.ts` runs in pure Node.js. It imports the Node.js-compatible engine implementations from `layout-element` (`FontLoaderEngineImpl`, `ColorRegistryEngineImpl`) and injects resources.
 
 ```typescript
 import {
@@ -266,26 +266,26 @@ import {
 } from 'layout-element/engine';
 
 const colorRegistry = ColorRegistryEngineImpl.create();
-colorRegistry.init(colorSet);            // CMYKColorSet (0~255) 주입
+colorRegistry.init(colorSet);            // inject CMYKColorSet (0~255)
 
 const fontLoader = FontLoaderEngineImpl.create();
 const fontInputs: Font[] = fonts.map((f) => ({
   family: f.family,
   weight: f.weight,
   style: f.style,
-  base64Data: f.base64Data,              // base64 폰트 데이터
+  base64Data: f.base64Data,              // base64 font data
 }));
-await fontLoader.init(fontInputs);       // opentype.js로 폰트 파싱
+await fontLoader.init(fontInputs);       // parse fonts with opentype.js
 ```
 
-- `ColorRegistryEngineImpl`은 색상 이름 → CMYK 값 조회만 제공하는 경량 레지스트리다. `color.json`을 fetch하지 않고 주입된 `colorSet`만 사용한다.
-- `FontLoaderEngineImpl`은 `FontFace`/`document.fonts` 의존성을 제거하고 opentype.js 파싱만 수행한다. `init()`은 base64를 디코딩해 `opentype.parse()`로 글리프 메트릭을 준비하며, 개별 폰트 파싱 실패는 해당 폰트만 조용히 건너뛴다.
+- `ColorRegistryEngineImpl` is a lightweight registry that only provides color name → CMYK value lookups. It does not fetch `color.json` and uses only the injected `colorSet`.
+- `FontLoaderEngineImpl` removes the `FontFace`/`document.fonts` dependency and only performs opentype.js parsing. `init()` decodes base64 and prepares glyph metrics with `opentype.parse()`; a failure to parse an individual font quietly skips only that font.
 
-### 3.2 DocumentEngine 구동
+### 3.2 Running DocumentEngine
 
 ```typescript
 const engine = DocumentEngine.create(documentData, fontLoader, colorRegistry, undefined);
-// ESM 환경에서 필수 — layout() 전에 pngjs 사전 로드
+// Required in ESM environments: pre-load pngjs before layout()
 engine.childrenData = documentData.children ?? [];
 await engine.prepareImageDecoder();
 engine.layout();
@@ -296,22 +296,22 @@ logger.log('printPostData extracted', { items: postData.length });
 return { postData };
 ```
 
-- `DocumentEngine.create(data, fontLoader, colorRegistry, ppm?)`의 마지막 `ppm` 인자는 옵셔널이며 엔진 연산에 사용되지 않는다.
-- `prepareImageDecoder()`는 Node.js에서 base64 data URI(`data:image/png;base64,...`)를 RGBA 픽셀로 디코딩할 `pngjs` 모듈을 미리 로드한다. ESM/번들 환경에서는 동기 `require`가 실패하므로 `module.createRequire` → dynamic import 순으로 폴백한다. `layout()` 전에 반드시 호출해야 `ImageEngine`이 이미지 픽셀 데이터를 얻을 수 있다.
-- `engine.layout()`은 `DocumentData`의 박스 트리를 재귀적으로 계산해 `BoxEngine`/`ParagraphEngine`/`ImageEngine`/`TableEngine` 트리를 구축한다.
+- The last `ppm` argument of `DocumentEngine.create(data, fontLoader, colorRegistry, ppm?)` is optional and is not used in engine computations.
+- `prepareImageDecoder()` pre-loads the `pngjs` module that decodes base64 data URIs (`data:image/png;base64,...`) into RGBA pixels in Node.js. In ESM/bundled environments a synchronous `require` fails, so it falls back through `module.createRequire` → dynamic import. It must be called before `layout()` for `ImageEngine` to obtain image pixel data.
+- `engine.layout()` recursively computes the box tree of the `DocumentData` and builds the `BoxEngine`/`ParagraphEngine`/`ImageEngine`/`TableEngine` tree.
 
-### 3.3 printPostData 배열의 구조
+### 3.3 Structure of the printPostData Array
 
-`engine.printPostData`는 평탄한 배열이며, 요소는 z-index **오름차순**으로 정렬되어 있다. PDF는 나중에 그린 것이 위에 렌더링되므로, 이 순서를 그대로 그리면 뒤 요소가 앞 요소를 덮는다 — 이 때문에 §4.2의 2-pass 처리가 필요하다.
+`engine.printPostData` is a flat array whose elements are sorted by z-index **ascending**. Since PDF renders later-drawn items on top, drawing in this order as-is makes later elements cover earlier ones. This is why the 2-pass processing in §4.2 is needed.
 
-모든 좌표·크기 단위는 **mm**다. pt 변환은 render-pdf.ts에서 수행한다.
+All coordinate and size units are **mm**. The pt conversion happens in render-pdf.ts.
 
-`PrintPostData`의 타입은 `packages/layout-element/src/types/print/post-data.type.ts`에 정의되어 있다.
+The `PrintPostData` type is defined in `packages/layout-element/src/types/print/post-data.type.ts`.
 
 ```typescript
 export type PrintPostDataRect = {
-  x: number;        // mm (문서 기준 절대)
-  y: number;        // mm (문서 기준 절대)
+  x: number;        // mm (absolute, document-based)
+  y: number;        // mm (absolute, document-based)
   width: number;    // mm
   height: number;   // mm
 };
@@ -319,59 +319,59 @@ export type PrintPostDataRect = {
 export type PrintPostDataChar = {
   char: string;
   rect: PrintPostDataRect;
-  fontFamily: string;    // FontLoader에 등록된 family 이름
+  fontFamily: string;    // family name registered in FontLoader
   fontSize: number;      // mm
-  fontWeight: number;    // 예: 400, 700
-  widthRatio: number;    // 장평 비율, 예: 0.9
-  letterSpacing: number; // 자간 (em)
-  spaceRatio: number;    // 공백 너비 비율 (em)
-  color: CMYKColor;      // ColorRegistry에서 조회한 값
+  fontWeight: number;    // e.g. 400, 700
+  widthRatio: number;    // character width ratio, e.g. 0.9
+  letterSpacing: number; // letter spacing (em)
+  spaceRatio: number;    // space width ratio (em)
+  color: CMYKColor;      // value looked up from ColorRegistry
 };
 
 export type PrintPostBorderEdge = {
   direction: 'horizontal' | 'vertical';
-  x: number;          // mm (절대)
-  y: number;          // mm (절대)
+  x: number;          // mm (absolute)
+  y: number;          // mm (absolute)
   length: number;     // mm
-  width: number;      // mm (보더 두께)
+  width: number;      // mm (border thickness)
   color: CMYKColor;
   style: 'solid' | 'dotted' | 'dashed';
-  lineIndex: number;  // 그리드 라인 인덱스 — 외곽/내부 보더 정렬용
+  lineIndex: number;  // grid line index, for outer/inner border alignment
 };
 
 export type PrintPostDiagonal = {
   direction: 'tl-br' | 'tr-bl';
-  x1: number;  // mm (절대)
-  y1: number;  // mm (절대)
-  x2: number;  // mm (절대)
-  y2: number;  // mm (절대)
-  width: number; // mm (선 두께)
+  x1: number;  // mm (absolute)
+  y1: number;  // mm (absolute)
+  x2: number;  // mm (absolute)
+  y2: number;  // mm (absolute)
+  width: number; // mm (line thickness)
   color: CMYKColor;
 };
 
 export type PrintPostData<T = BoxData | ImageData | ParagraphData | TableData | TableRowData | TableCellData> = {
   color?: CMYKColor;
-  backgroundColor?: CMYKColor;       // box / td 배경색
-  backgroundOpacity?: number;         // box / td 배경 투명도 (0~1)
+  backgroundColor?: CMYKColor;       // box / td background color
+  backgroundOpacity?: number;         // box / td background opacity (0~1)
   data: T;
   rect: PrintPostDataRect;
-  chars?: PrintPostDataChar[];        // paragraph만 사용
-  borderEdges?: PrintPostBorderEdge[]; // table만 사용
-  tableRowCount?: number;             // table만 사용 — 보더 외곽 판정용
-  tableColCount?: number;             // table만 사용 — 보더 외곽 판정용
-  diagonals?: PrintPostDiagonal[];     // td만 사용
+  chars?: PrintPostDataChar[];        // used by paragraph only
+  borderEdges?: PrintPostBorderEdge[]; // used by table only
+  tableRowCount?: number;             // used by table only, for outer border detection
+  tableColCount?: number;             // used by table only, for outer border detection
+  diagonals?: PrintPostDiagonal[];     // used by td only
 };
 ```
 
-타입 참고: `fontSize`는 mm 단위 숫자, `fontWeight`는 숫자이며, `letterSpacing`, `spaceRatio`, `lineIndex`, `tableRowCount`, `tableColCount` 필드를 함께 제공한다.
+Type notes: `fontSize` is a number in mm, `fontWeight` is a number, and the `letterSpacing`, `spaceRatio`, `lineIndex`, `tableRowCount`, and `tableColCount` fields are provided as well.
 
-### 3.4 엔진별 printPostData 생성 방식
+### 3.4 How Each Engine Generates printPostData
 
-각 엔진 클래스가 자신의 `printPostData` getter를 구현하고 있으며, DOM 없이 엔진 데이터만으로 좌표를 생성한다.
+Each engine class implements its own `printPostData` getter and generates coordinates from engine data alone, without the DOM.
 
 #### 3.4.1 DocumentEngine
 
-`DocumentEngine.printPostData`는 자식 BoxEngine을 z-index 오름차순으로 정렬해 순회하며 각 박스의 `printPostData`를 펼친다.
+`DocumentEngine.printPostData` sorts its child BoxEngines by z-index ascending, traverses them, and flattens each box's `printPostData`.
 
 ```typescript
 get printPostData(): PrintPostData[] {
@@ -385,11 +385,11 @@ get printPostData(): PrintPostData[] {
 }
 ```
 
-`layout()` 호출 후 데이터가 변경되었으면(`_dirty`) `createDirtyError`를 던진다. 모든 엔진 getter가 동일하게 dirty 체크를 수행한다.
+If data changed after the `layout()` call (`_dirty`), it throws `createDirtyError`. Every engine getter performs the same dirty check.
 
 #### 3.4.2 BoxEngine
 
-`BoxEngine.printPostData`는 자신의 항목(테두리 색 `color`, 배경색 `backgroundColor`/`backgroundOpacity`, rect)을 먼저 push하고, 자식 엔진을 z-index 오름차순으로 정렬해 재귀적으로 펼친다. 자식 타입에 따라 `BoxEngine`/`ParagraphEngine`/`ImageEngine`/`TableEngine`으로 분기한다.
+`BoxEngine.printPostData` first pushes its own item (border color `color`, background color `backgroundColor`/`backgroundOpacity`, rect), then sorts child engines by z-index ascending and recursively flattens them. It branches to `BoxEngine`/`ParagraphEngine`/`ImageEngine`/`TableEngine` depending on the child type.
 
 ```typescript
 get printPostData(): PrintPostData[] {
@@ -437,11 +437,11 @@ get printPostData(): PrintPostData[] {
 }
 ```
 
-rect는 `absRect`(문서 기준 절대 mm 좌표)에서 온다. 좌표가 px가 아닌 mm임에 주의한다.
+The rect comes from `absRect` (absolute mm coordinates relative to the document). Note that the coordinates are mm, not px.
 
 #### 3.4.3 ParagraphEngine
 
-`ParagraphEngine.printPostData`는 `buildParagraphPrintPostData()`를 호출해 문단 전체 rect와 각 글자의 `chars` 배열을 생성한다. DOM이 없으므로 `columnContents`(엔진이 계산한 컬럼/라인/part 구조)를 직접 순회한다.
+`ParagraphEngine.printPostData` calls `buildParagraphPrintPostData()` to generate the rect for the whole paragraph and the `chars` array for each character. Since there is no DOM, it directly traverses `columnContents` (the column/line/part structure computed by the engine).
 
 ```typescript
 get printPostData(): PrintPostData[] {
@@ -459,28 +459,28 @@ get printPostData(): PrintPostData[] {
 }
 ```
 
-`buildParagraphPrintPostData()`의 핵심 로직은 다음과 같다.
+The core logic of `buildParagraphPrintPostData()` is as follows.
 
 ```typescript
 for (let colIdx = 0; colIdx < columnContents.length; colIdx++) {
   const col = columnContents[colIdx];
-  // 컬럼 좌측 오프셋 계산 (columnWidths/gaps 누적)
+  // Compute the column's left offset (accumulate columnWidths/gaps)
   for (let li = 0; li < col.length; li++) {
     const lineData = col[li];
-    // 컬럼 높이 초과 라인(오버플로우)은 break로 제외
+    // Lines exceeding the column height (overflow) are excluded via break
     if (effectiveColumnHeightMm > 0 && visibleLineIndex * lineHeightMm >= effectiveColumnHeightMm) break;
 
     const { textBlockStyle } = lineData;
     const colorName = textBlockStyle?.color ?? textStyle?.color ?? inheritStyle?.color;
     const cmyk = colorName !== undefined
       ? colorRegistry.get(colorName)
-      : { c: 0, m: 0, y: 0, k: 255 };   // 미지정 시 K100 검정
+      : { c: 0, m: 0, y: 0, k: 255 };   // K100 black when unspecified
 
-    // 라인 상단 y = 문단 절대 y + 정렬 오프셋 + 라인 인덱스 × 행간
+    // Line top y = paragraph absolute y + alignment offset + line index × line height
     const lineTopMm = absTopMm + alignOffsetMm + visibleLineIndex * lineHeightMm;
 
     for (const part of lineData.parts) {
-      // charOffsets: 라인 내 각 글자의 x 오프셋(mm)
+      // charOffsets: x offset of each character within the line (mm)
       for (let j = stripStart; j < stripEnd; j++) {
         const charOffsetMm = charOffsets?.[j - stripStart] ?? 0;
         const charXMm = colLeftMm + partAbsLeftMm + charOffsetMm;
@@ -505,17 +505,17 @@ for (let colIdx = 0; colIdx < columnContents.length; colIdx++) {
 }
 ```
 
-핵심 포인트는 다음과 같다.
+The key points are as follows.
 
-- 오버플로우 라인(컬럼 높이 초과)은 `break`로 제외한다.
-- `textBlockStyle.color` → `textStyle.color` → `inheritStyle.color` 순으로 색상을 찾고, 없으면 K100 검정을 사용한다.
-- 각 글자의 x좌표는 `charOffsets`(엔진이 계산한 글자별 오프셋, mm)로 결정된다.
-- 장평(`widthRatio`)은 엔진 레벨 값이며, 글자 폭은 `getCharWidths()`가 폰트 메트릭에서 계산한다.
-- `fontFamily`는 `FontLoader.getFontFamily()`를 통해 내부 매핑된 이름으로 변환한다.
+- Overflow lines (exceeding the column height) are excluded via `break`.
+- The color is looked up in the order `textBlockStyle.color` → `textStyle.color` → `inheritStyle.color`, falling back to K100 black when absent.
+- Each character's x coordinate is determined by `charOffsets` (per-character offsets computed by the engine, in mm).
+- The character width ratio (`widthRatio`) is an engine-level value, and character widths are computed from font metrics by `getCharWidths()`.
+- `fontFamily` is converted to the internally mapped name via `FontLoader.getFontFamily()`.
 
 #### 3.4.4 ImageEngine
 
-`ImageEngine`에는 `printPostData` getter가 없고 `buildPrintPostData(absRect)` 메서드만 있다. 부모 BoxEngine이 자신의 컨텐츠 영역(`contentAbsRect`)을 넘겨준다. 표시 rect를 `ImageData.x/y/width/height`(박스 내부 상대 좌표, mm)로 환산해 담는다.
+`ImageEngine` has no `printPostData` getter, only a `buildPrintPostData(absRect)` method. The parent BoxEngine passes in its content area (`contentAbsRect`). It converts the display rect into `ImageData.x/y/width/height` (relative coordinates inside the box, in mm) and includes them.
 
 ```typescript
 buildPrintPostData(absRect: AbsRect): PrintPostData[] {
@@ -538,11 +538,11 @@ buildPrintPostData(absRect: AbsRect): PrintPostData[] {
 }
 ```
 
-PDF 생성 단계에서는 `data.x/y/width/height`를 이용해 원본 이미지 내 잘라낼 영역(mm)을 계산한다.
+In the PDF generation step, `data.x/y/width/height` is used to compute the region (mm) to crop from the original image.
 
 #### 3.4.5 TableEngine
 
-`TableEngine.printPostData`는 ① 테이블 전체 항목 + `borderEdges`, ② 각 셀의 td 항목(배경/대각선), ③ 셀 내부 box 항목 순으로 생성한다. `borderEdges`는 `TableBorderStore.toSegments()`가 border-collapse 규칙으로 해석한 선분을 부모 rect 기준 절대 mm 좌표로 변환한 것이다.
+`TableEngine.printPostData` generates, in order: (1) the table-wide item + `borderEdges`, (2) each cell's td item (background/diagonals), and (3) the boxes inside cells. `borderEdges` is the result of converting the segments interpreted by `TableBorderStore.toSegments()` under border-collapse rules into absolute mm coordinates relative to the parent rect.
 
 ```typescript
 get printPostData(): PrintPostData[] {
@@ -551,7 +551,7 @@ get printPostData(): PrintPostData[] {
   const colorRegistry = this._getColorRegistry();
   const parentAbsRect = this._parentBox.absRect;
 
-  // 1. table 항목 + borderEdges
+  // 1. table item + borderEdges
   const borderEdges: PrintPostBorderEdge[] = [];
   if (this._gridResolution && this._borderStore) {
     const segments = this._borderStore.toSegments(
@@ -580,11 +580,11 @@ get printPostData(): PrintPostData[] {
     tableColCount: this._gridResolution?.colCount,
   });
 
-  // 2. 각 셀별 td 항목 + 내부 box printPostData
+  // 2. td item per cell + inner box printPostData
   for (const rowEngine of this._rowEngines) {
     for (const cellEngine of rowEngine.cellEngines) {
-      // td 항목: backgroundColor, backgroundOpacity, diagonals
-      // 대각선 끝점은 보더 안쪽 가장자리로 보정 (EDITING_TABLE.md 9.4 규칙)
+      // td item: backgroundColor, backgroundOpacity, diagonals
+      // Diagonal endpoints are adjusted to just inside the border (EDITING_TABLE.md 9.4 rule)
       // ...
       data.push({
         backgroundColor: cellData?.backgroundColor && colorRegistry
@@ -607,23 +607,23 @@ get printPostData(): PrintPostData[] {
 }
 ```
 
-- `borderEdges`의 각 엣지는 `direction`(horizontal/vertical), 시작 좌표(x/y, mm), 길이(length, mm), 두께(width, mm), 색상, 스타일, `lineIndex`(그리드 라인 인덱스)를 가진다.
-- 대각선 끝점은 셀 경계에서 보더 두께만큼 안쪽으로 보정된다(외곽 면은 전체 두께, 내부 면은 절반 — EDITING_TABLE.md 9.4 정렬 규칙).
-- td 항목에는 `diagonals`가 포함되며, `direction`이 `'tl-br'`이면 좌상단→우하단, `'tr-bl'`이면 우상단→좌하단이다. 복수 지정 가능(X 표시).
+- Each edge in `borderEdges` has a `direction` (horizontal/vertical), start coordinates (x/y, mm), length (mm), thickness (width, mm), color, style, and `lineIndex` (grid line index).
+- Diagonal endpoints are adjusted inward from the cell boundary by the border thickness (outer edges use the full thickness, inner edges half. EDITING_TABLE.md 9.4 alignment rule).
+- The td item includes `diagonals`; `'tl-br'` means top-left → bottom-right and `'tr-bl'` means top-right → bottom-left. Multiple diagonals are allowed (X marks).
 
-TR(TableRow)은 렌더링 항목(배경/테두리/내용)이 없으므로 `PrintPostData` 배열에 별도 항목이 추가되지 않는다.
+TR (TableRow) has no rendering items (background/border/content), so no separate entry is added to the `PrintPostData` array.
 
-### 3.5 extractPostData 종료
+### 3.5 End of extractPostData
 
-추출 단계에는 별도의 정리 작업이 없다. `engine.printPostData`에 접근하는 시점에 모든 엔진이 clean 상태여야 한다(dirty면 `createDirtyError` 발생).
+The extraction step has no separate cleanup. At the time `engine.printPostData` is accessed, all engines must be in a clean state (if dirty, `createDirtyError` is thrown).
 
 ---
 
-## 4. PDF 렌더링 (pdf-lib)
+## 4. PDF Rendering (pdf-lib)
 
-`apps/pdf-gen/src/press/render-pdf.ts`의 `renderPdf()`는 `printPostData`를 받아 `pdf-lib`로 CMYK PDF를 생성한다.
+`renderPdf()` in `apps/pdf-gen/src/press/render-pdf.ts` receives `printPostData` and generates a CMYK PDF with `pdf-lib`.
 
-### 4.1 페이지 생성과 폰트 임베딩
+### 4.1 Page Creation and Font Embedding
 
 ```typescript
 const pdfDoc = await PDFDocument.create();
@@ -632,15 +632,15 @@ pdfDoc.registerFontkit(fontkit);
 const page = pdfDoc.addPage([widthMm * MM_TO_PT, heightMm * MM_TO_PT]);
 ```
 
-단위 변환 상수는 다음과 같다.
+The unit conversion constant is as follows.
 
 ```typescript
 const MM_TO_PT = 72 / 25.4;    // 1 mm = 2.834645... pt
 ```
 
-printPostData의 모든 좌표가 mm 단위이므로 px 변환 상수(`PX_TO_PT = 72/96`)는 존재하지 않는다.
+Since all coordinates in printPostData are in mm, there is no px conversion constant (`PX_TO_PT = 72/96`).
 
-폰트는 `fonts` 배열을 순회하며 key(`family|weight`)별로 한 번만 임베딩한다.
+Fonts are embedded once per key (`family|weight`) while iterating over the `fonts` array.
 
 ```typescript
 const embedFonts = async (pdfDoc: PDFDocument, fonts: FontEntry[]): Promise<FontCache> => {
@@ -656,19 +656,19 @@ const embedFonts = async (pdfDoc: PDFDocument, fonts: FontEntry[]): Promise<Font
 };
 ```
 
-`subset: true`는 필요한 글리프만 포함시켜 파일 크기를 줄인다.
+`subset: true` includes only the glyphs that are needed, reducing file size.
 
-### 4.2 postData 처리 (2-pass)
+### 4.2 Processing postData (2-pass)
 
-`renderPdf()`는 `postData` 배열을 **두 번 순회**하여 처리한다. 이는 `postData`의 push 순서와 PDF 렌더링 순서(z-index)의 불일치를 해결하기 위함이다.
+`renderPdf()` processes the `postData` array by **iterating over it twice**. This resolves the mismatch between the push order of `postData` and the PDF rendering order (z-index).
 
-`postData`는 layout-element 엔진에서 `table → td → 셀 내부 box → paragraph/image` 순서로 push된다(테이블 항목이 셀 항목보다 먼저 온다). PDF에서는 나중에 그린 것이 위에 렌더링되므로, 단일 루프로 처리하면 **table border 위에 TD 배경이 덮이는 문제**가 발생한다. 이를 해결하기 위해:
+`postData` is pushed from the layout-element engines in the order `table → td → boxes inside cells → paragraph/image` (the table item comes before the cell items). Since PDF renders later-drawn items on top, a single loop would cause **the TD background to cover the table border**. To fix this:
 
-1. **Pass 1 (배경)**: `td`와 `box`의 `backgroundColor`를 먼저 그린다. 테두리/내용 아래에 깔려야 하므로 가장 먼저 처리한다.
-2. **Pass 2 (테두리 + 대각선 + 내용)**: `table`의 `borderEdges`, `td`의 `diagonals`, `box`의 `border`, `paragraph`의 `chars`, `image`를 그린다.
+1. **Pass 1 (backgrounds)**: Draw the `backgroundColor` of `td` and `box` first. These must sit under borders/content, so they are processed first.
+2. **Pass 2 (borders + diagonals + content)**: Draw the `table`'s `borderEdges`, the `td`'s `diagonals`, the `box`'s border, the `paragraph`'s `chars`, and `image`.
 
 ```typescript
-// Pass 1: 배경색 (td, box)
+// Pass 1: background colors (td, box)
 for (const postItem of postData) {
   const type = postItem.data.type;
 
@@ -693,7 +693,7 @@ for (const postItem of postData) {
   }
 }
 
-// Pass 2: 테두리 + 대각선 + 내용
+// Pass 2: borders + diagonals + content
 for (const postItem of postData) {
   const type = postItem.data.type;
 
@@ -713,20 +713,20 @@ for (const postItem of postData) {
       drawDiagonals(page, { diagonals });
     }
   } else if (type === 'paragraph') {
-    // → §4.3 글자 그리기
+    // → §4.3 drawing characters
   } else if (type === 'image') {
-    // → §4.4 이미지 그리기
+    // → §4.4 drawing images
   } else if (type === 'box') {
-    // → §4.5 테두리 그리기
+    // → §4.5 drawing borders
   }
 }
 ```
 
-`tr` 타입은 `printPostData` 배열에 항목으로 추가되지 않는다(TableEngine이 셀 항목을 직접 생성하므로), 처리 분기에 없다.
+The `tr` type is not added to the `printPostData` array as an item (TableEngine generates cell items directly), so there is no branch for it.
 
-### 4.3 글자 그리기
+### 4.3 Drawing Characters
 
-`printPostData` 중 `data.type === 'paragraph'`인 항목은 `chars` 배열을 순회하며 글자를 그린다. 핵심은 글자별 `rect`를 PDF 좌표계로 변환하고, 장평(`widthRatio`)이 1이 아닐 때는 `scale` 변환을 사용하는 것이다.
+Items in `printPostData` with `data.type === 'paragraph'` draw characters by iterating over the `chars` array. The key is converting each character's `rect` to the PDF coordinate system and using a `scale` transform when the character width ratio (`widthRatio`) is not 1.
 
 ```typescript
 const drawParagraphChars = (
@@ -746,13 +746,15 @@ const drawParagraphChars = (
     const yPt = pdfHeightPt - yTopPt - ascent;
 
     if (c.widthRatio !== 1) {
-      // ⚠️ 0.95 보정 계수 — 절대 임의로 제거/변경하지 말 것.
-      // opentype.js가 계산한 글리프 너비(width)와 pdf-lib이 실제 PDF에
-      // 렌더링한 글리프 너비 사이에는 약 5% 오차가 존재한다. 장평(widthRatio)을
-      // 그대로 적용하면 엔진이 계산한 글자 폭과 PDF에 그려진 글자 너비가
-      // 어긋나 줄바꿈/정렬이 틀어진다. 이 오차를 보정하기 위해 widthRatio에
-      // 0.95를 곱해 PDF 렌더링 너비를 엔진 계산값에 맞춘다.
-      // 상세한 배경과 검증 과정은 본 절 §4.3.1 참조.
+      // ⚠️ 0.95 correction factor: never remove or change arbitrarily.
+      // There is roughly a 5% discrepancy between the glyph width computed by
+      // opentype.js and the glyph width pdf-lib actually renders in the PDF.
+      // Applying the character width ratio (widthRatio) as-is makes the drawn
+      // character width drift from the engine-computed character width, which
+      // breaks line wrapping and alignment. To compensate for this error,
+      // widthRatio is multiplied by 0.95 so the PDF rendering width matches
+      // the engine-computed value.
+      // For the detailed background and verification process, see §4.3.1.
       page.pushOperators(
         pushGraphicsState(),
         translate(xPt, yPt),
@@ -779,51 +781,51 @@ const drawParagraphChars = (
 };
 ```
 
-좌표 변환 설명.
+Coordinate conversion explained.
 
-- `xPt = rect.x * MM_TO_PT` — 문서 기준 절대 mm x를 PDF pt로 변환. PDF도 좌측 기준이므로 그대로 사용한다.
-- `yTopPt = rect.y * MM_TO_PT` — 문서 기준 절대 mm y를 PDF pt로 변환.
-- `yPt = pdfHeightPt - yTopPt - ascent` — PDF는 좌하단이 원점이므로 Y축을 뒤집는다. 여기서 `ascent`는 글자의 기준선 위 높이로, `font.heightAtSize(fontSizePt, { descender: false })`로 계산한다. 이렇게 하면 글자의 밑줄(baseline)이 PDF의 y좌표가 된다.
+- `xPt = rect.x * MM_TO_PT`: converts the absolute document-based mm x to PDF pt. PDF is also left-based, so it is used as-is.
+- `yTopPt = rect.y * MM_TO_PT`: converts the absolute document-based mm y to PDF pt.
+- `yPt = pdfHeightPt - yTopPt - ascent`: PDF's origin is the bottom-left, so the Y axis is flipped. Here `ascent` is the height above the character's baseline, computed with `font.heightAtSize(fontSizePt, { descender: false })`. This makes the character's baseline the PDF y coordinate.
 
-`fontSizePt = c.fontSize * MM_TO_PT`로 계산한다. `c.fontSize`는 엔진이 계산한 글자 크기(mm)다.
+`fontSizePt = c.fontSize * MM_TO_PT`. `c.fontSize` is the character size (mm) computed by the engine.
 
-`widthRatio`가 1이 아닐 때의 처리는 매우 중요하다. 한글 인쇄에서는 글자 가로 폭을 조절하는 장평이 자주 사용된다. 엔진은 장평을 반영해 글자별 x 오프셋(`charOffsets`)을 계산한다. PDF에서는 `pushGraphicsState` → `translate` → `scale(widthRatio * 0.95, 1)` → `drawText(0, 0)` → `popGraphicsState` 순서로 동일한 효과를 낸다. 여기서 `scale(widthRatio * 0.95, 1)`은 x축만 압축하고 y축은 그대로 유지한다.
+Handling when `widthRatio` is not 1 is very important. Korean printing frequently uses character width ratios that adjust the horizontal width of characters. The engine computes per-character x offsets (`charOffsets`) reflecting the width ratio. In PDF, the same effect is achieved in the order `pushGraphicsState` → `translate` → `scale(widthRatio * 0.95, 1)` → `drawText(0, 0)` → `popGraphicsState`. Here `scale(widthRatio * 0.95, 1)` compresses only the x axis and keeps the y axis unchanged.
 
-#### 4.3.1 `widthRatio * 0.95` 보정 계수 (절대 제거 금지)
+#### 4.3.1 The `widthRatio * 0.95` Correction Factor (never remove)
 
-`scale()`에 전달되는 `c.widthRatio * 0.95`에서 `0.95`는 **단순한 매직 넘버가 아니다.** 이 값은 opentype.js의 글리프 너비 계산과 pdf-lib의 실제 PDF 렌더링 간에 존재하는 체계적 오차를 보정하기 위한 값이며, 실험을 통해 도출되었다. **이유를 모른 채 제거하거나 다른 값으로 교체하면 안 된다.**
+In `c.widthRatio * 0.95` passed to `scale()`, the `0.95` is **not just a magic number.** It compensates for a systematic discrepancy between opentype.js's glyph width computation and pdf-lib's actual PDF rendering, and it was derived through experimentation. **Do not remove it or replace it with another value without understanding why it exists.**
 
-**왜 이 보정이 필요한가:**
+**Why this correction is needed:**
 
-1. `layout-element` 엔진은 문단을 컬럼/라인/part 구조로 계산하고, 장평(`widthRatio`)을 반영한 글자별 x 오프셋(`charOffsets`)과 글자 폭(`getCharWidths()`의 `swidth`)을 산출한다. 이 계산값이 "정답"이다. 줄바꿈 위치와 문단 정렬이 모두 이 계산값을 기준으로 결정된다.
+1. The `layout-element` engine computes paragraphs as a column/line/part structure and produces per-character x offsets (`charOffsets`) reflecting the character width ratio (`widthRatio`) and character widths (`swidth` from `getCharWidths()`). These computed values are the "ground truth". Line break positions and paragraph alignment are both decided based on these values.
 
-2. PDF 렌더링 단계에서는 `pdf-lib`이 `drawText()`로 글리프를 그린다. `pdf-lib`은 폰트 파일의 글리프 메트릭을 opentype.js 파서로 읽어 글리프 너비를 계산하는데, 이 계산값이 엔진의 폰트 메트릭 계산 결과와 **약 5% 차이**가 난다. 이 차이는 opentype.js의 hinting/rounding 처리와 엔진의 메트릭 계산 파이프라인 차이에서 기인한다.
+2. In the PDF rendering step, `pdf-lib` draws glyphs with `drawText()`. `pdf-lib` reads glyph metrics from the font file using the opentype.js parser to compute glyph widths, and this computation differs from the engine's font metric computation by **about 5%**. The difference stems from opentype.js's hinting/rounding handling and differences in the engine's metric computation pipeline.
 
-3. 장평이 관여하지 않을 때(`widthRatio === 1`)는 이 5% 오차가 눈에 띄지 않는다. 하지만 `widthRatio !== 1`인 경우, PDF의 `scale()` 연산자는 글리프의 *원본* 너비에 ratio를 곱한다. 원본 너비 자체가 엔진 계산값보다 5% 크므로, ratio를 그대로 곱하면 PDF에 그려진 글자 너비가 엔진이 계산한 글자 폭보다 약 5% 커진다. 이 어긋남이 문단 전체에 누적되면 줄바꿈 위치가 틀어지고, 자간이 벌어지거나, 텍스트 박스를 넘어서는 오버플로우가 발생한다.
+3. When the width ratio is not involved (`widthRatio === 1`), this 5% error is not noticeable. But when `widthRatio !== 1`, PDF's `scale()` operator multiplies the ratio by the glyph's *original* width. Since the original width itself is already 5% larger than the engine's computed value, multiplying the ratio as-is makes the drawn character width about 5% larger than the engine-computed character width. When this drift accumulates across a paragraph, line break positions shift, letter spacing spreads, or text overflows the text box.
 
-4. `0.95`를 곱하면 `scale(widthRatio * 0.95, 1)`이 되어, PDF의 글리프 원본 너비 × widthRatio × 0.95 ≒ 엔진 계산 글자 폭 × widthRatio 가 성립한다. 즉 엔진 계산값을 기준으로 PDF 렌더링 너비를 맞추는 것이다.
+4. Multiplying by `0.95` makes `scale(widthRatio * 0.95, 1)`, so that PDF original glyph width × widthRatio × 0.95 ≈ engine-computed character width × widthRatio holds. In other words, the PDF rendering width is aligned to the engine-computed value.
 
-**검증 방법:**
+**How to verify:**
 
-- 장평이 적용된 문단을 엔진 계산과 PDF 양쪽에서 렌더링한 뒤, 동일한 텍스트 라인의 시작 x좌표와 끝 x좌표를 비교한다.
-- `0.95`를 제거하면 오버플로우가 발생하고, 너무 작게 잡으면(예: 0.90) 글자가 오버랩된다.
-- 현재 `0.95`는 실험적으로 가장 오차가 적은 값으로 확인되었다. 폰트 교체나 opentype.js/pdf-lib 버전 변경 시 이 값 재검증이 필요하다.
+- Render a paragraph with a width ratio applied in both the engine computation and the PDF, then compare the start and end x coordinates of the same text line.
+- Removing `0.95` causes overflow, and setting it too small (e.g. 0.90) makes characters overlap.
+- The current `0.95` has been confirmed experimentally as the value with the least error. Re-verify this value when changing fonts or upgrading opentype.js/pdf-lib versions.
 
-**변경 시 주의:**
+**Cautions when changing:**
 
-- 폰트 셋이 변경되면 글리프 너비 오차 비율도 달라질 수 있다. 이 값은 폰트 의존적이며, 새 폰트 도입 시 반드시 재검증해야 한다.
-- `pdf-lib` 또는 `opentype.js` 메이저 버전 업그레이드 시에도 재검증이 필요하다.
-- 주석(`render-pdf.ts`의 `drawParagraphChars()` 내)과 본 문서 양쪽에 이 보정값의 존재 이유를 명시해 두었다. 한쪽만 남기면 유지보수 중 누락될 수 있으므로 양쪽 모두 갱신해야 한다.
+- Changing the font set can change the glyph width error ratio. This value is font-dependent and must be re-verified when introducing a new font.
+- Re-verification is also needed on major version upgrades of `pdf-lib` or `opentype.js`.
+- The reason this correction value exists is documented both in the comment (inside `drawParagraphChars()` in `render-pdf.ts`) and in this document. Keeping only one side risks losing it during maintenance, so update both.
 
-색상은 `pdf-lib`의 `cmyk()` 함수에 `0~1` 범위 값을 전달한다. `layout-element`의 `CMYKColor`는 `0~255` 범위이므로 각각 255로 나눈다.
+Colors are passed to `pdf-lib`'s `cmyk()` function as `0~1` range values. `layout-element`'s `CMYKColor` is in the `0~255` range, so each component is divided by 255.
 
 ```typescript
 const color = cmyk(c.color.c / 255, c.color.m / 255, c.color.y / 255, c.color.k / 255);
 ```
 
-### 4.4 이미지 그리기
+### 4.4 Drawing Images
 
-`data.type === 'image'`인 항목은 `overlayImageOnPdf()`를 호출해 처리한다. 이 함수는 `realImages` 맵에서 원본 이미지 경로를 찾고, 이를 `imageToPdfSnippet()`으로 PDF snippet으로 변환한 뒤 메인 PDF에 `drawPage()`로 덮어쓴다.
+Items with `data.type === 'image'` are handled by calling `overlayImageOnPdf()`. This function looks up the original image path from the `realImages` map, converts it to a PDF snippet with `imageToPdfSnippet()`, and then overlays it onto the main PDF with `drawPage()`.
 
 ```typescript
 } else if (type === 'image') {
@@ -847,9 +849,9 @@ const color = cmyk(c.color.c / 255, c.color.m / 255, c.color.y / 255, c.color.k 
 }
 ```
 
-`data.id`는 `inlineImages()`에서 `originalUrl`로 설정된 값이다. 따라서 `realImages.get(data.id)`를 통해 원본 이미지 파일 경로를 찾는다.
+`data.id` is the value set to `originalUrl` in `inlineImages()`. Therefore `realImages.get(data.id)` finds the original image file path.
 
-`overlayImageOnPdf()`의 동작은 `apps/pdf-gen/src/lib/overlay-image.ts`에 있다.
+The behavior of `overlayImageOnPdf()` is in `apps/pdf-gen/src/lib/overlay-image.ts`.
 
 ```typescript
 export const overlayImageOnPdf = async (config: OverlayConfig): Promise<void> => {
@@ -900,23 +902,23 @@ export const overlayImageOnPdf = async (config: OverlayConfig): Promise<void> =>
 };
 ```
 
-좌표 변환 요약.
+Coordinate conversion summary.
 
-- `rectXPt`, `rectYPt`, `rectWPt`, `rectHPt`는 mm rect를 PDF pt로 변환한다 (`MM_TO_PT`).
-- `overlayYpt = pdfHeightPt - rectYPt - rectHPt` — PDF 좌하단 기준 y를 구한다.
-- snippet 페이지 크기는 rect의 mm 값을 그대로 사용한다. `pageWidthMm = rect.width`.
-- snippet 내부에서 이미지는 `imageX`, `imageY`, `imageWidth`, `imageHeight`(mm)만큼 잘라서 그린다.
-- 완성된 snippet PDF 페이지를 메인 PDF에 `drawPage()`로 덮어쓴다.
+- `rectXPt`, `rectYPt`, `rectWPt`, `rectHPt` convert the mm rect to PDF pt (`MM_TO_PT`).
+- `overlayYpt = pdfHeightPt - rectYPt - rectHPt`: computes the y relative to PDF's bottom-left origin.
+- The snippet page size uses the rect's mm values as-is. `pageWidthMm = rect.width`.
+- Inside the snippet, the image is cropped and drawn by `imageX`, `imageY`, `imageWidth`, `imageHeight` (mm).
+- The finished snippet PDF page is overlaid onto the main PDF with `drawPage()`.
 
-이미지 처리에 대한 자세한 내용은 5장에서 다룬다.
+Details on image handling are covered in section 5.
 
-### 4.5 테두리 그리기
+### 4.5 Drawing Borders
 
-Pass 2에서 처리되는 테두리는 세 가지 타입이 있다: box 테두리, table border edges, td 대각선.
+Borders processed in Pass 2 come in three types: box borders, table border edges, and td diagonals.
 
-#### 4.5.1 Box 테두리 (drawBorder)
+#### 4.5.1 Box Border (drawBorder)
 
-`data.type === 'box'`이고 `border*Width`가 하나라도 있으며 `color`가 정의된 경우 `drawBorder()`를 호출한다. box 배경색은 Pass 1에서 이미 처리되었다.
+When `data.type === 'box'`, at least one `border*Width` exists, and `color` is defined, `drawBorder()` is called. The box background color was already handled in Pass 1.
 
 ```typescript
 } else if (type === 'box') {
@@ -940,7 +942,7 @@ Pass 2에서 처리되는 테두리는 세 가지 타입이 있다: box 테두�
 }
 ```
 
-`drawBorder()`는 `packages/imaging/src/pdf/draw-border.ts`에 있으며, 상/하/좌/우 4개의 선분을 그린다.
+`drawBorder()` is in `packages/imaging/src/pdf/draw-border.ts` and draws four line segments: top/bottom/left/right.
 
 ```typescript
 const drawBorder = (page: PDFPage, config: DrawBorderConfig): void => {
@@ -1011,15 +1013,15 @@ const drawBorder = (page: PDFPage, config: DrawBorderConfig): void => {
 };
 ```
 
-핵심 포인트.
+Key points.
 
-- `rect`와 두께 모두 mm 단위이며 동일한 `MM_TO_PT` 상수를 사용한다.
-- `LineCapStyle.Butt`를 사용해 선분 끝을 잘라내고, 모서리에서 삐져나오지 않도록 한다.
-- `dashed`와 `dotted`는 `dashArray`를 설정한다.
+- Both the `rect` and the thicknesses are in mm and use the same `MM_TO_PT` constant.
+- `LineCapStyle.Butt` is used to trim the ends of line segments so they do not stick out at corners.
+- `dashed` and `dotted` set `dashArray`.
 
-#### 4.5.2 Table border edges (drawTableBorderEdges)
+#### 4.5.2 Table Border Edges (drawTableBorderEdges)
 
-`data.type === 'table'`이고 `borderEdges`가 정의된 경우 `drawTableBorderEdges()`를 호출한다. `borderEdges`는 `TableBorderStore.toSegments()`가 border-collapse 규칙으로 해석한 엣지 집합으로, 인접 셀의 보더 선언에서 중복을 제거한 단일 선분들이다.
+When `data.type === 'table'` and `borderEdges` is defined, `drawTableBorderEdges()` is called. `borderEdges` is a set of edges interpreted by `TableBorderStore.toSegments()` under border-collapse rules: single segments with duplicates removed from adjacent cells' border declarations.
 
 ```typescript
 if (type === 'table') {
@@ -1035,7 +1037,7 @@ if (type === 'table') {
 }
 ```
 
-`drawTableBorderEdges()`는 `packages/imaging/src/pdf/draw-table-border.ts`에 있으며, 각 엣지를 절대 mm 좌표에서 pt로 변환하여 선분으로 그린다. `lineIndex`와 `rowCount`/`colCount`로 외곽/내부 보더 정렬(EDITING_TABLE.md 9.4 규칙)을 계산한다.
+`drawTableBorderEdges()` is in `packages/imaging/src/pdf/draw-table-border.ts` and converts each edge from absolute mm coordinates to pt and draws it as a line segment. It uses `lineIndex` and `rowCount`/`colCount` to compute outer/inner border alignment (EDITING_TABLE.md 9.4 rule).
 
 ```typescript
 export const drawTableBorderEdges = (
@@ -1058,11 +1060,13 @@ export const drawTableBorderEdges = (
     const isOuterRight = edge.direction === 'vertical' && edge.lineIndex === colCount;
     const isOuterBottomOrRight = isOuterBottom || isOuterRight;
 
-    // pdf-lib drawLine 은 선의 중심축을 start/end 좌표로 사용한다 (두께가 ±width/2 로 양분).
-    // 9.4 규칙에 따라 보더 중심을 화면 좌표계에서 계산한 뒤 PDF 좌표로 변환한다.
-    //   - 내부: 보더 중심 = 셀 경계 (offset 0)
-    //   - 외곽 상단/좌측: 보더가 테이블 안쪽으로만 → 중심 = 경계 + width/2
-    //   - 외곽 하단/우측: 보더가 테이블 안쪽으로만 → 중심 = 경계 - width/2
+    // pdf-lib drawLine uses the line's center axis as the start/end coordinates
+    // (the thickness is split ±width/2 on both sides).
+    // Per the 9.4 rule, the border center is computed in screen coordinates and
+    // then converted to PDF coordinates.
+    //   - Inner: border center = cell boundary (offset 0)
+    //   - Outer top/left: border extends only inward → center = boundary + width/2
+    //   - Outer bottom/right: border extends only inward → center = boundary - width/2
     const centerShiftMm = isOuterTopOrLeft
       ? edge.width / 2
       : isOuterBottomOrRight
@@ -1098,15 +1102,15 @@ export const drawTableBorderEdges = (
 };
 ```
 
-box의 `drawBorder`와의 차이점:
+Differences from the box `drawBorder`:
 
-- `drawBorder`는 box rect 기준으로 상/하/좌/우 4개 선분을 계산하지만, `drawTableBorderEdges`는 이미 계산된 절대 좌표 엣지들을 그대로 그린다.
-- `drawTableBorderEdges`는 `lineIndex`/`rowCount`/`colCount`로 외곽/내부 판정을 수행하고, 외곽 보더가 테이블 안쪽으로만 그려지도록 `centerShiftMm`으로 선 중심을 보정한다.
-- 좌표·두께 모두 mm 단위로 `MM_TO_PT`를 사용하며, PDF 좌하단 원점 변환도 동일하다.
+- `drawBorder` computes four top/bottom/left/right segments from the box rect, while `drawTableBorderEdges` draws already-computed absolute-coordinate edges as-is.
+- `drawTableBorderEdges` performs outer/inner detection using `lineIndex`/`rowCount`/`colCount` and adjusts the line center with `centerShiftMm` so outer borders are drawn only inside the table.
+- Both coordinates and thicknesses are in mm and use `MM_TO_PT`, and the PDF bottom-left origin conversion is the same.
 
-#### 4.5.3 Cell 대각선 (drawDiagonals)
+#### 4.5.3 Cell Diagonals (drawDiagonals)
 
-`data.type === 'td'`이고 `diagonals`가 정의된 경우 `drawDiagonals()`를 호출한다. 대각선은 셀 내부에 그려지며 보더 공유 대상이 아니다.
+When `data.type === 'td'` and `diagonals` is defined, `drawDiagonals()` is called. Diagonals are drawn inside the cell and are not subject to border sharing.
 
 ```typescript
 } else if (type === 'td') {
@@ -1117,7 +1121,7 @@ box의 `drawBorder`와의 차이점:
 }
 ```
 
-`drawDiagonals()`는 `packages/imaging/src/pdf/draw-diagonal.ts`에 있으며, 각 대각선을 절대 mm 좌표에서 pt로 변환하여 그린다.
+`drawDiagonals()` is in `packages/imaging/src/pdf/draw-diagonal.ts` and converts each diagonal from absolute mm coordinates to pt and draws it.
 
 ```typescript
 export const drawDiagonals = (
@@ -1147,11 +1151,11 @@ export const drawDiagonals = (
 };
 ```
 
-`direction`이 `'tl-br'`이면 좌상단→우하단, `'tr-bl'`이면 우상단→좌하단 대각선이다. 복수 지정 가능(X 표시)하며, `PrintPostDiagonal`의 `x1/y1/x2/y2`가 이미 방향에 따라 정렬되어 있으므로 `direction` 필드는 참고용이다.
+`direction` of `'tl-br'` means a top-left → bottom-right diagonal, and `'tr-bl'` means top-right → bottom-left. Multiple diagonals are allowed (X marks), and since `PrintPostDiagonal`'s `x1/y1/x2/y2` are already aligned by direction, the `direction` field is informational.
 
-#### 4.5.4 배경색 (drawBackground)
+#### 4.5.4 Background Color (drawBackground)
 
-`drawBackground()`는 `packages/imaging/src/pdf/draw-background.ts`에 있으며, Pass 1에서 td와 box의 배경색을 그린다. `drawBorder`와 동일한 좌표 변환 로직을 사용하므로, 동일한 `rect`로 `drawBackground`를 먼저 호출하고 `drawBorder`를 이어 호출하면 테두리 안쪽에 배경이 깔린다.
+`drawBackground()` is in `packages/imaging/src/pdf/draw-background.ts` and draws the td and box background colors in Pass 1. It uses the same coordinate conversion logic as `drawBorder`, so calling `drawBackground` first and then `drawBorder` with the same `rect` lays the background inside the border.
 
 ```typescript
 const drawBackground = (page: PDFPage, config: DrawBackgroundConfig): void => {
@@ -1174,11 +1178,11 @@ const drawBackground = (page: PDFPage, config: DrawBackgroundConfig): void => {
 };
 ```
 
-`opacity`는 pdf-lib `drawRectangle`의 `opacity` 파라미터에 직접 전달되며, pdf-lib가 PDF `ExtGState`의 fill alpha(`ca`) 상수로 처리한다.
+`opacity` is passed directly to pdf-lib `drawRectangle`'s `opacity` parameter, and pdf-lib handles it as the fill alpha (`ca`) constant of PDF `ExtGState`.
 
-### 4.6 최종 저장
+### 4.6 Final Save
 
-모든 요소를 그린 뒤 임시 디렉터리에 저장한다.
+After drawing all elements, the PDF is saved to a temporary directory.
 
 ```typescript
 const outputPath = path.join(outputDir, 'step4-final-lib.pdf');
@@ -1187,84 +1191,84 @@ fs.writeFileSync(outputPath, pdfBytes);
 return { finalPdfPath: outputPath };
 ```
 
-이 파일은 이후 스토리지 저장과 output 복사에 사용된다.
+This file is later used for storage saving and the output copy.
 
 ---
 
-## 5. 이미지 처리 파이프라인
+## 5. Image Processing Pipeline
 
-### 5.0 왜 이미지를 PDF로 변환해야 하는가
+### 5.0 Why Images Must Be Converted to PDF
 
-paper-gen의 이미지 처리는 **2단계 전략**으로 동작한다. 이 구조가 필요한 이유를 이해하는 것이 전체 파이프라인의 핵심이다.
+paper-gen's image processing works on a **two-stage strategy**. Understanding why this structure is needed is the key to the whole pipeline.
 
-#### 배경: 엔진 렌더링과 인쇄 출력의 품질 불일치
+#### Background: quality mismatch between engine rendering and print output
 
-`layout-element` 엔진이 이미지를 계산할 때, 원본 EPS/TIFF 파일을 직접 사용하지 않는다. 대신 `inlineImages()`가 각 이미지의 **작업용 변환본(work variant)** PNG 파일을 base64 data URI로 로드한다. 이 PNG은 미리보기용으로 낮은 해상도로 생성되어 있으며, 엔진의 objectFit 계산과 rgbaData 주입에 사용된다.
+When the `layout-element` engine computes images, it does not use the original EPS/TIFF files directly. Instead, `inlineImages()` loads each image's **work variant** PNG file as a base64 data URI. This PNG is generated at low resolution for preview purposes and is used for the engine's objectFit computation and rgbaData injection.
 
-그러나 인쇄용 PDF에는 원본 고해상도 파일(EPS/TIFF/PDF, 수십 MB)을 그대로 사용해야 한다. PNG를 PDF에 넣으면 해상도 손실이 발생하고, 특히 EPS의 벡터 데이터를 래스터 PNG로 변환하면 인쇄 품질이 크게 떨어진다.
+However, the print PDF must use the original high-resolution file (EPS/TIFF/PDF, tens of MB) as-is. Putting the PNG into the PDF causes resolution loss, and in particular converting EPS vector data to a raster PNG greatly degrades print quality.
 
-#### 해결책: snippet PDF 합성
+#### Solution: snippet PDF composition
 
-이 문제를 해결하기 위해 **snippet PDF**라는 중간 매개체를 사용한다.
-
-```
-원본 이미지 (EPS/TIFF/PDF)
-  ↓ convertImageToPdf() — Ghostscript/ImageMagick
-소스 PDF (단일 페이지, 원본 품질 유지)
-  ↓ imageToPdfSnippet() — pdf-lib로 clip 경로 적용 + 크롭 영역 배치
-Snippet PDF (박스 크기 페이지, 클리핑 적용됨)
-  ↓ overlayImageOnPdf() — 메인 PDF에 embedPage + drawPage
-최종 Press PDF
-```
-
-**snippet PDF가 필요한 이유:**
-
-1. **클리핑 경로 보존**: EPS 파일에 포함된 Photoshop 클리핑 패스(8BIM)는 이미지의 투명 영역을 정의한다. pdf-lib의 `drawPage`는 단순히 이미지를 그릴 수만 있고, 복잡한 벡터 클리핑 패스를 직접 적용할 수 없다. snippet PDF 내에서 PostScript/PDF clip 연산자로 클리핑 경로를 먼저 적용한 뒤, 완성된 snippet을 메인 PDF에 합성한다.
-
-2. **objectFit 크롭 재현**: `ImageData`의 `x/y/width/height`(mm)는 엔진의 objectFit 계산에 의해 산출된 표시 영역이다. 원본 이미지 전체를 snippet 페이지(박스 크기)에 그릴 때 `drawPage`의 `width/height`로 크롭 비율을 강제하고, `x/y`로 위치를 조정한다. snippet 페이지 경계에서 자동으로 clip되므로 별도의 크롭 로직이 불필요하다.
-
-3. **다양한 포맷 통합**: EPS, TIFF, JPG, PNG, AI, PDF 등 다양한 원본 포맷을 모두 "단일 페이지 PDF"로 정규화한 뒤 처리하므로, 후속 합성 로직이 포맷별로 분기할 필요가 없다.
-
-4. **벡터 품질 유지**: EPS는 벡터 포맷이므로, Ghostscript `pdfwrite`로 PDF로 변환할 때 벡터 데이터를 그대로 보존한다. 이를 rasterizing 없이 PDF에 합성하므로 인쇄 시 무한 해상도를 유지한다.
-
-#### 전체 Path 처리 흐름
+To solve this problem, an intermediary called a **snippet PDF** is used.
 
 ```
-1. inlineImages() — DocumentData 순회
-   ├── IMAGE/{uid} 또는 AD/{uid} URL 발견
-   ├── storage에서 {uid}.work.{version}.png (work variant) 읽기
-   ├── image.url = data:image/png;base64,... (엔진 렌더링용)
-   ├── image.id = "IMAGE/{uid}" (후속 식별자)
+Original image (EPS/TIFF/PDF)
+  ↓ convertImageToPdf(): Ghostscript/ImageMagick
+Source PDF (single page, original quality preserved)
+  ↓ imageToPdfSnippet(): apply clip path with pdf-lib + place cropped region
+Snippet PDF (box-sized page, clipped)
+  ↓ overlayImageOnPdf(): embedPage + drawPage onto the main PDF
+Final Press PDF
+```
+
+**Why the snippet PDF is needed:**
+
+1. **Clipping path preservation**: The Photoshop clipping path (8BIM) embedded in EPS files defines the image's transparent regions. pdf-lib's `drawPage` can only draw an image and cannot directly apply complex vector clipping paths. Inside the snippet PDF, the clipping path is applied first with PostScript/PDF clip operators, and then the finished snippet is composited into the main PDF.
+
+2. **Reproducing objectFit cropping**: `ImageData`'s `x/y/width/height` (mm) is the display region produced by the engine's objectFit computation. When drawing the entire original image onto the snippet page (box-sized), the crop ratio is forced via `drawPage`'s `width/height` and the position is adjusted with `x/y`. Since clipping happens automatically at the snippet page boundary, separate crop logic is unnecessary.
+
+3. **Unifying various formats**: Various original formats such as EPS, TIFF, JPG, PNG, AI, and PDF are all normalized into a "single-page PDF" before processing, so the subsequent compositing logic does not need to branch per format.
+
+4. **Vector quality preservation**: EPS is a vector format, so converting it to PDF with Ghostscript `pdfwrite` preserves the vector data as-is. Since it is composited into the PDF without rasterizing, it maintains infinite resolution in print.
+
+#### Full path processing flow
+
+```
+1. inlineImages(): traverse DocumentData
+   ├── find IMAGE/{uid} or AD/{uid} URL
+   ├── read {uid}.work.{version}.png (work variant) from storage
+   ├── image.url = data:image/png;base64,... (for engine rendering)
+   ├── image.id = "IMAGE/{uid}" (identifier for later steps)
    └── realImages.set("IMAGE/{uid}", { uid, type, storagePath })
        storagePath = image|ad/{companyUid}/{yyyy}/{MM}/{dd}/{uid}.{version}.{extension}
 
-2. extractPostData() — DocumentEngine에서 printPostData 추출 (mm 단위)
+2. extractPostData(): extract printPostData from DocumentEngine (mm units)
    └── PrintPostData<ImageData>.data.id = "IMAGE/{uid}"
 
-3. renderPdf() — pdf-lib로 PDF 생성
-   ├── postItem.data.type === 'image' 분기
+3. renderPdf(): generate PDF with pdf-lib
+   ├── branch on postItem.data.type === 'image'
    ├── realImages.get(data.id) → RealImageInfo { uid, type, storagePath }
-   ├── storage.getPath(storagePath) → 절대 파일 경로
-   └── overlayImageOnPdf({ imagePath: 절대경로, rect, image })
+   ├── storage.getPath(storagePath) → absolute file path
+   └── overlayImageOnPdf({ imagePath: absolute path, rect, image })
 
-4. overlayImageOnPdf() — snippet 합성
-   ├── rectXPt/rectWPt 등 = rect mm → pt (MM_TO_PT)
+4. overlayImageOnPdf(): snippet composition
+   ├── rectXPt/rectWPt etc. = rect mm → pt (MM_TO_PT)
    ├── overlayYpt = pdfHeightPt - rectYPt - rectHPt
-   ├── pageWidthMm = rect.width (mm 그대로)
-   ├── pageHeightMm = rect.height (mm 그대로)
+   ├── pageWidthMm = rect.width (mm as-is)
+   ├── pageHeightMm = rect.height (mm as-is)
    ├── imageToPdfSnippet(imagePath, { pageWidthMm, pageHeightMm, imageX, imageY, imageWidth, imageHeight })
    │   ├── getImageMeta(imagePath) → { pixelWidth, pixelHeight, dpi }
    │   ├── convertImageToPdf(imagePath, tempSrcPdf, dpi)
-   │   │   ├── EPS/PDF: gs -dEPSCrop -sDEVICE=pdfwrite ... (무손실, 벡터 유지)
+   │   │   ├── EPS/PDF: gs -dEPSCrop -sDEVICE=pdfwrite ... (lossless, vector preserved)
    │   │   └── TIFF/JPG: magick -density {dpi} -colorspace CMYK -compress zip ...
-   │   ├── extractClipPathAsSvg(imagePath) → SVG 클리핑 경로
-   │   │   ├── 1차: magick identify -format "%[8BIM:1999,2998]" (Photoshop 8BIM)
-   │   │   ├── 2차: inkscape --export-type=svg (벡터 변환 폴백)
-   │   │   └── 3차: extractMaskChannelAsSvg (알파 마스크 채널 → Potrace)
-   │   ├── pdfDoc.embedPdf(srcPdfBytes, [0]) → 소스 PDF 페이지 임베드
-   │   ├── srcSize = embeddedLayout.size() → 소스 PDF 페이지 크기 (pt)
+   │   ├── extractClipPathAsSvg(imagePath) → SVG clipping path
+   │   │   ├── 1st: magick identify -format "%[8BIM:1999,2998]" (Photoshop 8BIM)
+   │   │   ├── 2nd: inkscape --export-type=svg (vector conversion fallback)
+   │   │   └── 3rd: extractMaskChannelAsSvg (alpha mask channel → Potrace)
+   │   ├── pdfDoc.embedPdf(srcPdfBytes, [0]) → embed the source PDF page
+   │   ├── srcSize = embeddedLayout.size() → source PDF page size (pt)
    │   ├── snippetPage = pdfDoc.addPage([pageWidthPt, pageHeightPt])
-   │   ├── 클리핑 경로가 있으면:
+   │   ├── if a clipping path exists:
    │   │   ├── displayScaleX = imageWidthPt / pixelWidth
    │   │   ├── displayScaleY = imageHeightPt / pixelHeight
    │   │   ├── transX(x) = x * displayScaleX + imageXPt
@@ -1277,32 +1281,32 @@ Snippet PDF (박스 크기 페이지, 클리핑 적용됨)
    │   │     width: imageWidthPt,
    │   │     height: imageHeightPt,
    │   │   })
-   │   └── return snippet PDF 경로
+   │   └── return snippet PDF path
    ├── snippetDoc = PDFDocument.load(snippetBuffer)
    ├── embeddedPage = mainPdfDoc.embedPages(snippetDoc.getPages())[0]
    └── page.drawPage(embeddedPage, { x: rectXPt, y: overlayYpt, width: rectWPt, height: rectHPt })
 ```
 
-#### 좌표계 변환 정리
+#### Coordinate system conversion summary
 
-| 단계                | 단위     | 원점     | 비고                                            |
+| Stage               | Unit     | Origin   | Notes                                           |
 | ------------------- | -------- | -------- | ----------------------------------------------- |
-| `PrintPostDataRect` | mm       | 좌상단   | DocumentEngine이 계산한 문서 기준 절대 좌표     |
-| `overlayImageOnPdf` rect → pt | pt | — | `mm * 72/25.4` (MM_TO_PT) |
-| `overlayImageOnPdf` snippet 페이지 | mm | — | rect mm 값 그대로 |
-| `ImageData.x/y/w/h` | mm       | 좌상단   | 엔진이 objectFit 계산으로 산출 (박스 내부 상대 좌표) |
-| snippet 내부 이미지 배치 | pt | 좌하단 | mm → pt 변환: `mm * 72/25.4` (MM_TO_PT) |
-| snippet → 메인 PDF 합성 | pt | 좌하단 | rect mm → pt: `mm * 72/25.4` (MM_TO_PT) |
-| 클리핑 경로 (SVG)   | px (원본 이미지 픽셀) | 좌상단 | displayScale로 pt 변환 후 snippet 내 배치 |
+| `PrintPostDataRect` | mm       | top-left | Absolute document-based coordinates computed by DocumentEngine |
+| `overlayImageOnPdf` rect → pt | pt | - | `mm * 72/25.4` (MM_TO_PT) |
+| `overlayImageOnPdf` snippet page | mm | - | rect mm values as-is |
+| `ImageData.x/y/w/h` | mm       | top-left   | Produced by the engine's objectFit computation (relative coordinates inside the box) |
+| Image placement inside snippet | pt | bottom-left | mm → pt conversion: `mm * 72/25.4` (MM_TO_PT) |
+| snippet → main PDF composition | pt | bottom-left | rect mm → pt: `mm * 72/25.4` (MM_TO_PT) |
+| Clipping path (SVG)   | px (original image pixels) | top-left | Converted to pt via displayScale, then placed inside the snippet |
 
-### 5.1 개요
+### 5.1 Overview
 
-`imageToPdfSnippet(inputPath, input)`은 다음을 수행한다.
+`imageToPdfSnippet(inputPath, input)` does the following.
 
-1. `getImageMeta()`로 이미지의 픽셀 크기와 DPI를 조회한다.
-2. `convertImageToPdf()`로 벡터/래스터 이미지를 단일 페이지 PDF로 변환한다.
-3. 클리핑 경로나 알파 마스크를 추출한다.
-4. `pdf-lib`로 snippet PDF를 만들고, 추출된 클립 경로를 적용한 뒤 이미지를 배치한다.
+1. Queries the image's pixel size and DPI with `getImageMeta()`.
+2. Converts the vector/raster image to a single-page PDF with `convertImageToPdf()`.
+3. Extracts the clipping path or alpha mask.
+4. Creates the snippet PDF with `pdf-lib`, applies the extracted clip path, and places the image.
 
 ```typescript
 export const imageToPdfSnippet = async (inputPath: string, input: SnippetInput): Promise<string> => {
@@ -1321,13 +1325,13 @@ export const imageToPdfSnippet = async (inputPath: string, input: SnippetInput):
   }
   const dValue = svgPathFile ? await extractSvgPathData(svgPathFile) : null;
 
-  // ... PDF snippet 생성
+  // ... generate the PDF snippet
 };
 ```
 
-### 5.2 이미지 메타데이터 조회
+### 5.2 Image Metadata Query
 
-`packages/imaging/src/image/image-meta.ts`의 `getImageMeta()`는 ImageMagick `identify`를 사용한다.
+`getImageMeta()` in `packages/imaging/src/image/image-meta.ts` uses ImageMagick `identify`.
 
 ```typescript
 const { stdout } = await execAsync(
@@ -1336,15 +1340,15 @@ const { stdout } = await execAsync(
 const [wStr, hStr, dpiStr] = stdout.trim().split('|');
 ```
 
-`[0]`은 첫 번째 프레임만 읽도록 한다. TIFF나 PDF처럼 여러 페이지를 가진 포맷에서도 첫 프레임 기준으로 처리한다. DPI가 cm 단위면 `× 2.54`로 변환하고, 0 이하면 72로 폴백한다.
+`[0]` makes it read only the first frame. Even for multi-page formats like TIFF or PDF, processing is based on the first frame. If DPI is in cm units it is converted with `× 2.54`, and if it is 0 or less it falls back to 72.
 
-### 5.3 이미지 → PDF 변환
+### 5.3 Image → PDF Conversion
 
-`packages/imaging/src/image/image-to-pdf.ts`의 `convertImageToPdf()`는 확장자에 따라 두 가지 방식으로 변환한다.
+`convertImageToPdf()` in `packages/imaging/src/image/image-to-pdf.ts` converts in one of two ways depending on the extension.
 
-#### 5.3.1 EPS/PDF 벡터 입력
+#### 5.3.1 EPS/PDF Vector Input
 
-Ghostscript를 사용해 EPS/PDF를 단일 페이지 PDF로 변환한다. `-dEPSCrop`을 사용해 EPS의 BoundingBox를 사용하고, `-r` 플래그는 사용하지 않는다. 해상도는 소스의 내재 해상도를 그대로 사용한다.
+Ghostscript converts EPS/PDF to a single-page PDF. `-dEPSCrop` uses the EPS's BoundingBox, and the `-r` flag is not used. The resolution uses the source's intrinsic resolution as-is.
 
 ```bash
 gs \
@@ -1363,18 +1367,18 @@ gs \
   "{input}"
 ```
 
-옵션 설명.
+Option explanations.
 
-- `-dPDFSETTINGS=/prepress` — 고품질 인쇄 설정
-- `-dDownsample*Images=false` — 다운샘플링 금지
-- `-dAutoFilter*Images=false` — 자동 필터 선택 금지
-- `-dColorImageFilter=/FlateEncode`, `-dGrayImageFilter=/FlateEncode` — 무손실 FlateEncode 강제
+- `-dPDFSETTINGS=/prepress`: high-quality print settings
+- `-dDownsample*Images=false`: no downsampling
+- `-dAutoFilter*Images=false`: no automatic filter selection
+- `-dColorImageFilter=/FlateEncode`, `-dGrayImageFilter=/FlateEncode`: force lossless FlateEncode
 
-이 명령어는 EPS/PDF 입력을 벡터 상태 그대로 또는 고해상도 래스터 상태로 PDF로 변환하며, 색상 정보를 최대한 보존한다.
+This command converts EPS/PDF input to PDF in vector form or as high-resolution raster, preserving color information as much as possible.
 
-#### 5.3.2 래스터 입력(TIFF/JPG/PNG)
+#### 5.3.2 Raster Input (TIFF/JPG/PNG)
 
-ImageMagick `magick`으로 PDF로 변환한다.
+ImageMagick `magick` converts to PDF.
 
 ```bash
 magick \
@@ -1386,48 +1390,48 @@ magick \
   "{output}"
 ```
 
-`-colorspace CMYK`로 색상공간을 강제하고, `-compress zip`으로 무손실 ZIP 압축을 적용한다.
+`-colorspace CMYK` forces the color space, and `-compress zip` applies lossless ZIP compression.
 
-### 5.4 클리핑 경로/마스크 추출
+### 5.4 Clipping Path/Mask Extraction
 
-`packages/imaging/src/eps/extract-clip-mask.ts`는 세 가지 전략으로 클리핑 정보를 추출한다.
+`packages/imaging/src/eps/extract-clip-mask.ts` extracts clipping information with three strategies.
 
-#### 5.4.1 Photoshop 8BIM 클리핑 경로
+#### 5.4.1 Photoshop 8BIM Clipping Path
 
-ImageMagick의 `identify`를 이용해 `%[8BIM:1999,2998]` 메타데이터를 SVG로 내볂는다.
+ImageMagick's `identify` converts the `%[8BIM:1999,2998]` metadata into SVG.
 
 ```bash
 magick identify -quiet -format "%[8BIM:1999,2998]" "{source}" > "{dest.svg}"
 ```
 
-#### 5.4.2 Inkscape 벡터 변환 폴백
+#### 5.4.2 Inkscape Vector Conversion Fallback
 
-8BIM 경로가 없고, 입력이 `.eps`, `.ai`, `.pdf`, `.svg` 중 하나일 때 Inkscape로 SVG를 내볂는다.
+When there is no 8BIM path and the input is one of `.eps`, `.ai`, `.pdf`, `.svg`, Inkscape exports an SVG.
 
 ```bash
 inkscape "{source}" --export-type=svg --export-plain-svg --export-filename="{dest.svg}"
 ```
 
-보낸 SVG에 `<path>`, `<polygon>`, `<polyline>`이 없으면 래스터 래퍼로 간주하고 폐기한다. 성공하면 `fill`, `stroke`, `style` 속성을 제거해 퓨어 마스크로 만든다.
+If the exported SVG has no `<path>`, `<polygon>`, or `<polyline>`, it is treated as a raster wrapper and discarded. On success, the `fill`, `stroke`, and `style` attributes are removed to make it a pure mask.
 
-#### 5.4.3 마스크 채널 폴백
+#### 5.4.3 Mask Channel Fallback
 
-8BIM과 Inkscape 모두 실패하면 추가 채널이 있는지 확인한다.
+If both 8BIM and Inkscape fail, it checks for extra channels.
 
 ```typescript
 const splitCommand = `magick "${sourceFilePath}[0]" -separate "${path.join(tempDir, 'ch_%d.pbm')}"`;
 ```
 
-채널 수가 표준 채널 수보다 많으면(CMYK는 4개, RGB는 3개, Grayscale은 1개) 마지막 채널을 마스크로 간주한다. 이 채널을 threshold + negate 후 Potrace로 SVG로 변환한다.
+If the channel count exceeds the standard channel count (CMYK is 4, RGB is 3, Grayscale is 1), the last channel is treated as the mask. This channel is converted to SVG with Potrace after threshold + negate.
 
 ```bash
 magick "{lastChannel}" -threshold 50% -negate "{processed.pbm}"
 potrace "{processed.pbm}" -s -o "{mask.svg}"
 ```
 
-### 5.5 SVG 경로 → PDF 클립 연산자
+### 5.5 SVG Path → PDF Clip Operators
 
-추출된 SVG 경로의 `d` 속성을 pdf-lib `PDFOperator[]`로 변환한다.
+The `d` attribute of the extracted SVG path is converted to pdf-lib `PDFOperator[]`.
 
 ```typescript
 const pathOps = transformSvgPathToPdfOps(dValue, transX, transY);
@@ -1437,15 +1441,15 @@ if (pathOps.length > 0) {
 }
 ```
 
-`packages/imaging/src/pdf/svg-to-pdf-ops.ts`의 `transformSvgPathToPdfOps()`는 `svg-path-parser`로 파싱 후 `makeAbsolute()`로 절대 좌표로 변환한다. 그리고 각 명령어를 다음과 같이 매핑한다.
+`transformSvgPathToPdfOps()` in `packages/imaging/src/pdf/svg-to-pdf-ops.ts` parses with `svg-path-parser` and then converts to absolute coordinates with `makeAbsolute()`. It then maps each command as follows.
 
 - `M` → `moveTo`
 - `L` → `lineTo`
 - `C` → cubic bezier `AppendBezierCurve`
-- `Q` → cubic bezier로 변환(`Q`는 2차 베지에이고 PDF는 3차만 지원하므로 제어점을 재계산)
+- `Q` → converted to cubic bezier (`Q` is a quadratic bezier and PDF only supports cubic, so control points are recomputed)
 - `Z` → `closePath`
 
-좌표 변환 함수.
+Coordinate conversion functions.
 
 ```typescript
 const displayScaleX = imageWidthPt / pixelWidth;
@@ -1454,11 +1458,11 @@ const transX = (x: number): number => x * displayScaleX + imageXPt;
 const transY = (y: number): number => pageHeightPt - imageYPt - (y * displayScaleY);
 ```
 
-`transY`는 SVG 좌상단 기준을 PDF 좌하단 기준으로 뒤집는다. `displayScaleX/Y`는 원본 이미지 픽셀 좌표를 snippet 내 표시 좌표(pt)로 변환하는 배율이다.
+`transY` flips the SVG's top-left basis to PDF's bottom-left basis. `displayScaleX/Y` are the scale factors converting original image pixel coordinates to display coordinates (pt) inside the snippet.
 
-### 5.6 Snippet PDF 완성
+### 5.6 Finishing the Snippet PDF
 
-snippet PDF의 페이지 크기는 박스 크기(mm → pt)와 같다. 클립 경로를 먼저 설정하고, 변환된 소스 PDF 페이지를 `drawPage()`로 그린다.
+The snippet PDF's page size equals the box size (mm → pt). The clip path is set first, and the converted source PDF page is drawn with `drawPage()`.
 
 ```typescript
 const page = pdfDoc.addPage([pageWidthPt, pageHeightPt]);
@@ -1480,34 +1484,34 @@ page.drawPage(embeddedLayout, {
 page.pushOperators(popGraphicsState());
 ```
 
-`imageXPt`와 `imageYPt`는 `ImageData.x`/`ImageData.y`(mm)를 pt로 변환한 값이다. `drawPage`의 `y` 인자는 PDF 좌하단 기준이므로, 상단 기준 `imageYPt`를 하단 기준으로 바꿔준다.
+`imageXPt` and `imageYPt` are `ImageData.x`/`ImageData.y` (mm) converted to pt. `drawPage`'s `y` argument is relative to PDF's bottom-left origin, so the top-based `imageYPt` is converted to a bottom-based one.
 
-### 5.7 메인 PDF에 합성
+### 5.7 Compositing into the Main PDF
 
-snippet PDF 페이지는 `overlayImageOnPdf()`에서 메인 PDF에 `embedPages()` 후 `drawPage()`로 덮어쓴다. 이 방식은 이미지를 "이미지 영역 박스" 크기에 맞춰 배치하면서, 원본 이미지의 클리핑/마스크를 그대로 유지할 수 있게 한다.
+The snippet PDF page is embedded into the main PDF with `embedPages()` and overlaid with `drawPage()` in `overlayImageOnPdf()`. This approach places the image to fit the "image area box" size while preserving the original image's clipping/mask as-is.
 
 ---
 
-## 6. 스토리지 경로 규칙
+## 6. Storage Path Rules
 
-### 6.1 press-pdf 저장
+### 6.1 press-pdf Saving
 
-완성된 press PDF는 다음 경로에 저장된다.
+The finished press PDF is saved at the following path.
 
 ```
 press-pdf/{companyUid}/{yyyy}/{MM}/{dd}/{uid}.pdf
 ```
 
-`pubDate`를 기준으로 연/월/일로 분할한다.
+It is split into year/month/day based on `pubDate`.
 
 ```typescript
 const pressPdfPath = buildStoragePath('press-pdf', target.companyUid, target.uid, 'pdf', { pubDate: target.pubDate });
 await storage.writeRaw(pressPdfPath, pdfBuffer);
 ```
 
-### 6.2 output 복사
+### 6.2 Output Copy
 
-`OutputInfo.enablePressPdf === true`이고 `pressPdfTarget.type === 'LOCAL'`이면, 같은 PDF를 output 경로에 복사한다.
+If `OutputInfo.enablePressPdf === true` and `pressPdfTarget.type === 'LOCAL'`, the same PDF is copied to the output path.
 
 ```typescript
 if (target.output?.enablePressPdf === true) {
@@ -1522,35 +1526,35 @@ if (target.output?.enablePressPdf === true) {
 }
 ```
 
-output 경로는 다음과 같다.
+The output path is as follows.
 
 ```
 output/{companyUid}/press/{filename}.pdf
 ```
 
-`filename`은 `buildFilename()`으로 템플릿에서 치환된 값이다. 치환 규칙은 다음과 같다.
+`filename` is the value substituted from the template by `buildFilename()`. The substitution rules are as follows.
 
-| 템플릿 | 값 |
+| Template | Value |
 | --- | --- |
-| `%YYYY` | pubDate 연도 4자리 |
-| `%MM` | pubDate 월 2자리 |
-| `%DD` | pubDate 일 2자리 |
-| `%M` | mediaId 2자리 |
-| `%P` | page 2자리 |
-| `%A` | adRegionCode 또는 `__` |
+| `%YYYY` | pubDate year, 4 digits |
+| `%MM` | pubDate month, 2 digits |
+| `%DD` | pubDate day, 2 digits |
+| `%M` | mediaId, 2 digits |
+| `%P` | page, 2 digits |
+| `%A` | adRegionCode or `__` |
 | `%R` | regionCode |
-| `%E` | editionId 2자리 |
+| `%E` | editionId, 2 digits |
 | `%S` | sectionCode |
 
-예를 들어 템플릿이 `%YYYY%MM%DD_%E_%S_%P`이고 target이 `pubDate=20250801`, `editionId=1`, `sectionCode=A`, `page=3`이면 파일명은 `20250801_01_A_03.pdf`가 된다.
+For example, if the template is `%YYYY%MM%DD_%E_%S_%P` and the target has `pubDate=20250801`, `editionId=1`, `sectionCode=A`, `page=3`, the filename becomes `20250801_01_A_03.pdf`.
 
 ---
 
-## 7. 설정 (환경 변수, ICC 프로필)
+## 7. Configuration (Environment Variables, ICC Profiles)
 
-### 7.1 환경 변수
+### 7.1 Environment Variables
 
-`apps/pdf-gen/.env.example`에 정의된 변수는 다음과 같다.
+The variables defined in `apps/pdf-gen/.env.example` are as follows.
 
 ```env
 DATABASE_URL="postgresql://user:password@localhost:5432/paper-gen"
@@ -1558,11 +1562,11 @@ STORAGE_BASE_DIR="/path/to/storage"
 PAPER_GEN_TEMP_DIR=""
 ```
 
-- `DATABASE_URL` — Prisma/PostgreSQL 연결 문자열
-- `STORAGE_BASE_DIR` — 스토리지 루트 경로. 미설정 시 `apps/pdf-gen/../../../../storage`가 기본값이다.
-- `PAPER_GEN_TEMP_DIR` — 임시 작업 디렉터리. `@paper-gen/core`의 `getTempDir()`이 사용한다.
+- `DATABASE_URL`: Prisma/PostgreSQL connection string
+- `STORAGE_BASE_DIR`: storage root path. When unset, `apps/pdf-gen/../../../../storage` is the default.
+- `PAPER_GEN_TEMP_DIR`: temporary working directory. Used by `getTempDir()` from `@paper-gen/core`.
 
-`apps/pdf-gen/src/lib/storage.ts`에서는 `process.env.STORAGE_BASE_DIR`를 읽는다.
+`apps/pdf-gen/src/lib/storage.ts` reads `process.env.STORAGE_BASE_DIR`.
 
 ```typescript
 const DEFAULT_BASE_DIR = new URL('../../../../storage', import.meta.url).pathname;
@@ -1571,35 +1575,35 @@ export const storage = new LocalStorageProvider(
 );
 ```
 
-### 7.2 ICC 프로필
+### 7.2 ICC Profiles
 
-`apps/pdf-gen/icc/` 디렉터리에 다음 ICC 프로필이 있다.
+The `apps/pdf-gen/icc/` directory contains the following ICC profiles.
 
 - `WAN-IFRAnewspaper26v5.icc`
 - `WAN-IFRAnewspaper26v5_gr.icc`
 
-현재 `press` 브랜치의 PDF 생성 코드(`render-pdf.ts`)는 ICC 프로필을 직접 태깅하지 않는다. `tiff` 브랜치에서 `Ghostscript tiffsep` 단계에서 `-sDefaultCMYKProfile`과 `-sOutputICCProfile`로 이 프로필을 사용한다. press PDF 단계에서는 `pdf-lib`가 내부 CMYK 색상 값(`cmyk()`)을 그대로 쓰고, 이미지는 `convertImageToPdf()`에서 CMYK로 변환되어 ICC 정보를 가지고 들어오는 경우가 많다.
+The current `press` branch's PDF generation code (`render-pdf.ts`) does not directly tag ICC profiles. The `tiff` branch uses these profiles with `-sDefaultCMYKProfile` and `-sOutputICCProfile` in the Ghostscript `tiffsep` step. At the press PDF stage, `pdf-lib` writes internal CMYK color values (`cmyk()`) as-is, and images often arrive carrying ICC information after being converted to CMYK in `convertImageToPdf()`.
 
-향후 press PDF에 ICC Output Intent를 추가해야 한다면 `pdf-lib`의 `PDFOutputIntent`나 `PDFContext`를 통해 `/OutputIntents` 딕셔너리에 ICC 프로필을 등록해야 한다.
+If ICC Output Intents need to be added to the press PDF in the future, the ICC profile must be registered in the `/OutputIntents` dictionary via `pdf-lib`'s `PDFOutputIntent` or `PDFContext`.
 
-### 7.3 외부 의존성
+### 7.3 External Dependencies
 
-`press` 브랜치는 다음 시스템 도구에 의존한다.
+The `press` branch depends on the following system tools.
 
-- **Node.js + pnpm** — CLI 실행 환경
-- **PostgreSQL** — `PrintControl`, `OutputInfo`, `Image`, `Ad`, `FontInfo`, `ColorInfo` 등 저장
-- **Ghostscript (`gs`)** — EPS/PDF → PDF 변환, 추후 TIFF 판별
-- **ImageMagick (`magick`)** — 래스터 이미지 → PDF 변환, 메타데이터 조회, 채널 분리
-- **Inkscape** — 벡터 클리핑 경로 추출 폴백
-- **Potrace** — 마스크 채널 → SVG 변환
+- **Node.js + pnpm**: CLI execution environment
+- **PostgreSQL**: stores `PrintControl`, `OutputInfo`, `Image`, `Ad`, `FontInfo`, `ColorInfo`, etc.
+- **Ghostscript (`gs`)**: EPS/PDF → PDF conversion, later TIFF separation
+- **ImageMagick (`magick`)**: raster image → PDF conversion, metadata queries, channel separation
+- **Inkscape**: vector clipping path extraction fallback
+- **Potrace**: mask channel → SVG conversion
 
 ---
 
-## 8. 오류 처리 전략
+## 8. Error Handling Strategy
 
-### 8.1 상위 루프
+### 8.1 Top-Level Loop
 
-`runPress()`는 각 작업을 `try/catch`로 감싸고, 실패 시 `updateStatusWithError()`를 호출한 뒤 루프를 계속한다.
+`runPress()` wraps each job in `try/catch`, calls `updateStatusWithError()` on failure, and continues the loop.
 
 ```typescript
 try {
@@ -1610,11 +1614,11 @@ try {
 }
 ```
 
-따라서 한 건의 실패가 전체 큐 처리를 멈추지 않는다.
+Therefore a single failure does not stop the whole queue processing.
 
-### 8.2 상태 갱신 실패
+### 8.2 Status Update Failure
 
-`updateStatusWithError()`는 `version` 조건 없이 `ERROR`로 상태를 변경하지만, 이 자체도 실패할 수 있다.
+`updateStatusWithError()` changes the status to `ERROR` without the `version` condition, but this itself can also fail.
 
 ```typescript
 export const updateStatusWithError = async (uid: string, version: number): Promise<void> => {
@@ -1629,99 +1633,99 @@ export const updateStatusWithError = async (uid: string, version: number): Promi
 };
 ```
 
-이 함수는 내부적으로 실패해도 예외를 다시 던지지 않는다. 상태 갱신 실패는 로그로 남지만 큐 처리는 계속된다.
+This function does not rethrow even if it fails internally. A status update failure is logged, but queue processing continues.
 
-### 8.3 리소스 로드 실패
+### 8.3 Resource Load Failure
 
-`loadFonts()`와 `inlineImages()`는 개별 파일 로드 실패를 `warn` 로그로 남기고 해당 항목만 건너뛴다. 예를 들어 폰트 하나가 없어도 나머지 폰트는 계속 로드되고, 이미지 하나가 없어도 다른 이미지는 처리된다. 다만 텍스트 렌더링에 필요한 폰트가 모두 누띻되면 `resolveFont()`에서 `No fonts embedded in PDF document` 오류가 발생한다.
+`loadFonts()` and `inlineImages()` log a `warn` for individual file load failures and skip only that item. For example, even if one font is missing, the remaining fonts keep loading, and even if one image is missing, other images are processed. However, if all fonts needed for text rendering are missing, `resolveFont()` raises a `No fonts embedded in PDF document` error.
 
-### 8.4 이미지 처리 실패
+### 8.4 Image Processing Failure
 
-`overlayImageOnPdf()`는 내부에서 `imageToPdfSnippet()`을 호출하고, 모든 예외를 `catch` 후 `throw`로 다시 전파한다. 상위 `renderPdf()`에서는 `await overlayImageOnPdf(...)`를 `try`로 감싸지 않기 때문에, 이미지 처리 중 오류가 발생하면 전체 PDF 생성이 중단된다. 현재 구현에서는 이미지 하나가 실패하면 해당 PDF 생성 작업 전체를 실패 처리한다.
+`overlayImageOnPdf()` calls `imageToPdfSnippet()` internally and re-propagates all exceptions via `catch` then `throw`. The parent `renderPdf()` does not wrap `await overlayImageOnPdf(...)` in a `try`, so an error during image processing aborts the entire PDF generation. In the current implementation, a single image failure fails the whole PDF generation job.
 
-### 8.5 글자 그리기 실패
+### 8.5 Character Drawing Failure
 
-`drawParagraphChars()`에는 글자 단위 예외 처리가 없다. `resolveFont()`가 매칭 폰트를 찾지 못하면 `No fonts embedded in PDF document` 오류가 던져지고, 이는 상위 `generatePressPdf()`까지 전파되어 해당 작업 전체가 ERROR 상태로 처리된다. 따라서 지면 JSON이 참조하는 폰트명이 DB에 등록된 폰트와 일치하는지가 사전에 보장되어야 한다.
+`drawParagraphChars()` has no per-character exception handling. If `resolveFont()` cannot find a matching font, a `No fonts embedded in PDF document` error is thrown, which propagates up to `generatePressPdf()` and the whole job is marked ERROR. Therefore it must be guaranteed in advance that the font names referenced by the page JSON match the fonts registered in the DB.
 
-### 8.6 클리핑 경로 추출 실패
+### 8.6 Clipping Path Extraction Failure
 
-`imageToPdfSnippet()`에서 클리핑 경로나 마스크 추출이 실패하면 `dValue`가 `null`이 되고, 이미지는 클리핑 없이 전체 영역을 그린다. 이는 오류가 아닌 폴백으로 처리된다.
+If clipping path or mask extraction fails in `imageToPdfSnippet()`, `dValue` becomes `null` and the image is drawn over its full area without clipping. This is treated as a fallback, not an error.
 
-### 8.7 임시 파일 정리
+### 8.7 Temporary File Cleanup
 
-`imageToPdfSnippet()`은 `finally` 블록에서 `tempSrcPdf`와 `svgPathFile`을 삭제한다. `overlayImageOnPdf()`도 `finally`에서 snippet PDF를 삭제한다. 그러나 `getTempDir()` 아래에 snippet 파일이 생성되는 동안 예외가 발생하면 일부 임시 파일이 남을 수 있다.
+`imageToPdfSnippet()` deletes `tempSrcPdf` and `svgPathFile` in its `finally` block. `overlayImageOnPdf()` also deletes the snippet PDF in `finally`. However, if an exception occurs while snippet files are being created under `getTempDir()`, some temporary files may remain.
 
 ---
 
-## 9. 구현 시 주의사항
+## 9. Implementation Cautions
 
-### 9.1 좌표계 정리
+### 9.1 Coordinate System Summary
 
-press PDF 파이프라인은 두 개의 좌표계를 오가며 작동한다.
+The press PDF pipeline works by moving between two coordinate systems.
 
-| 좌표계 | 단위 | 원점 | 사용처 |
+| Coordinate system | Unit | Origin | Used by |
 | --- | --- | --- | --- |
-| 레이아웃/엔진 | mm | 좌상단 | `printPostData.rect`, `printPostDataChar.rect`, `ImageData.x/y/width/height` |
-| PDF | pt | 좌하단 | `pdf-lib` drawText/drawPage/drawLine |
+| Layout/engine | mm | top-left | `printPostData.rect`, `printPostDataChar.rect`, `ImageData.x/y/width/height` |
+| PDF | pt | bottom-left | `pdf-lib` drawText/drawPage/drawLine |
 
-변환 공식.
+Conversion formulas.
 
 - `pt = mm * 72 / 25.4` (MM_TO_PT)
-- PDF Y 변환: `yPt = pageHeightPt - (yMm * MM_TO_PT) - heightPt`
+- PDF Y conversion: `yPt = pageHeightPt - (yMm * MM_TO_PT) - heightPt`
 
-### 9.2 엔진 모드와 리소스 주입
+### 9.2 Engine Mode and Resource Injection
 
-`layout-element`는 Node.js 호환 엔진 구현체(`FontLoaderEngineImpl`, `ColorRegistryEngineImpl`)를 제공하며, pdf-gen은 이를 사용한다.
+`layout-element` provides Node.js-compatible engine implementations (`FontLoaderEngineImpl`, `ColorRegistryEngineImpl`), and pdf-gen uses them.
 
-- 엔진 구현체는 `fetch()`로 리소스를 가져오지 않는다. `init()`에 데이터(폰트 base64, CMYKColorSet)를 직접 주입해야 한다.
-- 이미지는 base64 data URI로 치환되어 들어오며, Node.js에서 RGBA 디코딩을 위해 `prepareImageDecoder()`(pngjs 로드)를 `layout()` 전에 호출해야 한다.
-- 편집 기능(`editableLayout`, `editableText`)은 엔진 계층에 존재하지 않으므로 관련 처리가 없다.
-- `DocumentEngine`은 `create()` → `childrenData` 주입 → `layout()` 순서로 구동하며, 이후 `printPostData` getter로 결과를 읽는다. 데이터가 변경되었으면 getter가 `createDirtyError`를 던진다.
+- The engine implementations do not fetch resources with `fetch()`. Data (font base64, CMYKColorSet) must be injected directly into `init()`.
+- Images arrive substituted as base64 data URIs, and for RGBA decoding in Node.js, `prepareImageDecoder()` (pngjs loading) must be called before `layout()`.
+- Editing features (`editableLayout`, `editableText`) do not exist in the engine layer, so there is no related handling.
+- `DocumentEngine` runs in the order `create()` → `childrenData` injection → `layout()`, and results are then read via the `printPostData` getter. If data changed, the getter throws `createDirtyError`.
 
-### 9.3 폰트 매핑 한계
+### 9.3 Font Mapping Limits
 
-`ParagraphEngine`의 `printPostData` 생성(`buildParagraphPrintPostData()`)에서 `FontLoader.getFontFamily()`를 호출할 때, 이 함수는 요청한 이름의 등록된 폰트 family를 반환하되, 찾지 못하면 첫 번째 폰트로 폴백한다. 따라서 문단에서 참조한 폰트명이 DB에 등록된 폰트명과 다르면 의도치 않은 폰트가 선택될 수 있다. `render-pdf.ts`의 `resolveFont()` 역시 `family|weight` 정확 매칭 → family 접두사 매칭 → 첫 번째 폰트 순으로 폴백하기 때문에, 폰트명 불일치는 최종적으로 첫 번째 임베딩 폰트로 수렴한다. 폰트명 일관성은 DB의 `FontInfo.name`과 지면 JSON의 `textStyle.fontFamily`가 같은 값을 쓰도록 유지하는 것으로 보장한다.
+When generating `ParagraphEngine`'s `printPostData` (`buildParagraphPrintPostData()`), `FontLoader.getFontFamily()` is called. This function returns the registered font family for the requested name, but falls back to the first font when not found. Therefore, if a font name referenced by a paragraph differs from a font name registered in the DB, an unintended font may be selected. `resolveFont()` in `render-pdf.ts` also falls back in the order exact `family|weight` match → family prefix match → first font, so font name mismatches ultimately converge on the first embedded font. Font name consistency is guaranteed by keeping `FontInfo.name` in the DB and `textStyle.fontFamily` in the page JSON using the same value.
 
-### 9.4 이미지 ID 의존
+### 9.4 Image ID Dependency
 
-`printPostData`의 이미지 `url`은 `data:image/png;base64,...`로 치환되어 원본 `IMAGE/{uid}` 또는 `AD/{uid}` 식별자가 유지되지 않는다. 이를 위해 `inlineImages()`에서 `image.id = originalUrl`로 설정한다. PDF 생성 단계에서는 `data.id`를 키로 `realImages` 맵을 조회해 원본 파일 경로를 얻는다. 만약 `data.id`가 누락되면 이미지를 합성할 수 없다.
-
----
-
-## 10. 참고 자료
-
-이 문서는 다음 소스 파일을 참고해 작성했다.
-
-### 핵심 소스
-
-- `apps/pdf-gen/src/press/press.ts` — 메인 파이프라인
-- `apps/pdf-gen/src/press/extract-post-data.ts` — DocumentEngine printPostData 추출 (Node.js)
-- `apps/pdf-gen/src/press/render-pdf.ts` — pdf-lib PDF 생성 (2-pass 처리)
-- `apps/pdf-gen/src/lib/inline-images.ts` — 이미지 인라인 + 실제 경로 수집
-- `apps/pdf-gen/src/lib/image-to-pdf-snippet.ts` — 이미지 → PDF snippet
-- `apps/pdf-gen/src/lib/overlay-image.ts` — snippet 합성
-- `apps/pdf-gen/src/lib/output-target.ts` — 출력 대상/파일명/상태 갱신
-- `apps/pdf-gen/src/lib/print-control.ts` — PrintControl DB 조회
-- `packages/layout-element/src/types/print/post-data.type.ts` — 타입 정의 (PrintPostData, PrintPostBorderEdge, PrintPostDiagonal)
-- `packages/layout-element/src/engine/{document,box,paragraph,image,table}-engine.ts` — `printPostData` getter / `buildPrintPostData()`
-- `packages/layout-element/src/engine/border-store.ts` — 테이블 보더 엣지 해석 (`TableBorderStore.toSegments()`)
-- `packages/layout-element/src/engine/{font-loader-engine,color-registry-engine,image-decoder}.ts` — Node.js 리소스 엔진
-- `packages/imaging/src/image/image-to-pdf.ts` — Ghostscript/ImageMagick 변환
-- `packages/imaging/src/pdf/draw-border.ts` — box 테두리 그리기
-- `packages/imaging/src/pdf/draw-background.ts` — 배경색 그리기
-- `packages/imaging/src/pdf/draw-table-border.ts` — table border edges 그리기
-- `packages/imaging/src/pdf/draw-diagonal.ts` — 셀 대각선 그리기
-- `packages/imaging/src/eps/extract-clip-mask.ts` — 클리핑/마스크 추출
+The image `url` in `printPostData` is substituted with `data:image/png;base64,...`, so the original `IMAGE/{uid}` or `AD/{uid}` identifier is not preserved. To handle this, `inlineImages()` sets `image.id = originalUrl`. In the PDF generation step, `data.id` is used as the key to look up the `realImages` map and obtain the original file path. If `data.id` is missing, the image cannot be composited.
 
 ---
 
-## 11. 요약
+## 10. References
 
-`paper-gen`의 press PDF 생성은 "엔진에서 레이아웃을 계산해 좌표를 추출하고, pdf-lib로 다시 그린다"는 2단계 접근이다.
+This document was written with reference to the following source files.
 
-1. **DocumentEngine (layout-element, Node.js)**은 레이아웃 트리를 계산하고, 글자/이미지/박스/테이블의 mm 좌표, 폰트, 장평, CMYK 색상, border edges, 대각선을 `printPostData`로 반환한다.
-2. **pdf-lib + @paper-gen/imaging**은 `printPostData`를 바탕으로 2-pass로 페이지를 만든다. Pass 1에서 td/box 배경색을 그리고, Pass 2에서 table border edges, td 대각선, box 테두리, 글자, 이미지를 그린다.
-3. **Ghostscript/ImageMagick/Inkscape/Potrace**는 이미지를 PDF로 변환하고, 클리핑 경로와 마스크를 추출해 투명도와 자르기를 유지한다.
-4. **스토리지 + output 복사**로 결과물을 저장하고, `PrintControl` 상태를 다음 단계로 전이한다.
+### Core Sources
 
-이 구조의 핵심 장점은 레이아웃 엔진의 복잡한 텍스트 래핑과 장평 계산을 그대로 활용하면서도, 최종 출력물은 인쇄소에 맞는 CMYK PDF를 만들 수 있다는 점이다. 순수 Node.js에서 동작하므로 실행 환경이 가볍다. 단점은 외부 이미징 도구에 의존하며, 좌표 변환과 클리핑 경로 처리에서 정밀한 조정이 필요하다는 것이다.
+- `apps/pdf-gen/src/press/press.ts`: main pipeline
+- `apps/pdf-gen/src/press/extract-post-data.ts`: DocumentEngine printPostData extraction (Node.js)
+- `apps/pdf-gen/src/press/render-pdf.ts`: pdf-lib PDF generation (2-pass processing)
+- `apps/pdf-gen/src/lib/inline-images.ts`: image inlining + real path collection
+- `apps/pdf-gen/src/lib/image-to-pdf-snippet.ts`: image → PDF snippet
+- `apps/pdf-gen/src/lib/overlay-image.ts`: snippet composition
+- `apps/pdf-gen/src/lib/output-target.ts`: output target/filename/status updates
+- `apps/pdf-gen/src/lib/print-control.ts`: PrintControl DB queries
+- `packages/layout-element/src/types/print/post-data.type.ts`: type definitions (PrintPostData, PrintPostBorderEdge, PrintPostDiagonal)
+- `packages/layout-element/src/engine/{document,box,paragraph,image,table}-engine.ts`: `printPostData` getter / `buildPrintPostData()`
+- `packages/layout-element/src/engine/border-store.ts`: table border edge interpretation (`TableBorderStore.toSegments()`)
+- `packages/layout-element/src/engine/{font-loader-engine,color-registry-engine,image-decoder}.ts`: Node.js resource engines
+- `packages/imaging/src/image/image-to-pdf.ts`: Ghostscript/ImageMagick conversion
+- `packages/imaging/src/pdf/draw-border.ts`: box border drawing
+- `packages/imaging/src/pdf/draw-background.ts`: background color drawing
+- `packages/imaging/src/pdf/draw-table-border.ts`: table border edges drawing
+- `packages/imaging/src/pdf/draw-diagonal.ts`: cell diagonal drawing
+- `packages/imaging/src/eps/extract-clip-mask.ts`: clipping/mask extraction
+
+---
+
+## 11. Summary
+
+press PDF generation in `paper-gen` is a two-stage approach: "compute the layout in the engine to extract coordinates, then redraw with pdf-lib".
+
+1. **DocumentEngine (layout-element, Node.js)** computes the layout tree and returns mm coordinates, fonts, character width ratios, CMYK colors, border edges, and diagonals for characters/images/boxes/tables as `printPostData`.
+2. **pdf-lib + @paper-gen/imaging** builds the page in 2 passes based on `printPostData`. Pass 1 draws td/box background colors, and Pass 2 draws table border edges, td diagonals, box borders, characters, and images.
+3. **Ghostscript/ImageMagick/Inkscape/Potrace** convert images to PDF and extract clipping paths and masks to preserve transparency and cropping.
+4. **Storage + output copy** saves the results, and the `PrintControl` status transitions to the next step.
+
+The key advantage of this structure is that it can reuse the layout engine's complex text wrapping and character width ratio calculations while still producing a CMYK PDF suited to the print shop. It runs in pure Node.js, so the execution environment is lightweight. The drawbacks are the dependence on external imaging tools and the need for precise tuning in coordinate conversion and clipping path handling.
