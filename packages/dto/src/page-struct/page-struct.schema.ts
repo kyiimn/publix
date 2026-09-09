@@ -45,6 +45,7 @@ export const paragraphStyleSchema = z.object({
       lineStart: z.boolean().optional(),
     }),
   ]).optional(),
+  wordWrap: z.boolean().optional(),
 });
 
 /**
