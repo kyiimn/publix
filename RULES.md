@@ -7,8 +7,8 @@
 - [`#bigint-json`](#bigint-json) — BigInt-safe JSON · Express middleware · fetch wrapper
 - [`#dto`](#dto) — DTO & API type definitions · centralized in packages/dto
 - [`#contract-compliance`](#contract-compliance) — API contract verification during implementation
-- [`#select`](#select) — Base UI Select · SelectValue label 표시 규칙 · Do/Don't
-- [`#units`](#units) — 조판 엔진 단위 체계 (Q·H·Em·U) · 변환 공식 · Do/Don't
+- [`#select`](#select) — Base UI Select · SelectValue label display rule · Do/Don't
+- [`#units`](#units) — Typesetting engine unit system (Q·H·Em·U) · conversion formulas · Do/Don't
 
 ---
 
@@ -364,50 +364,49 @@ Before marking any endpoint implementation as complete, the implementing agent M
 
 ## Z-INDEX {#z-index}
 
-> **layout-element** 패키지의 렌더링 엔진과 UI 컴포넌트 모두에 적용되는 z-index 범위 제약.
-> 이 규칙은 `packages/layout-element/src/constants/defaults.ts`의 상수와 연동된다.
+> Z-index range constraints applied to both the **layout-element** package's rendering engine and its UI components.
+> This rule is coupled with the constants in `packages/layout-element/src/constants/defaults.ts`.
 
-### 레이아웃 z-index 범위
+### Layout z-index ranges
 
-| 범위 | 값 | 용도 | 설정 위치 |
-|------|-----|------|-----------|
-| **레이아웃 데이터** | `0` ~ `90000` | `BoxData.zIndex`, `ImageData.zIndex`, `ParagraphData.zIndex` | 데이터/저장 |
-| **예약 — 리사이즈 핸들** | `99999` | 편집 모드 리사이즈 핸들 | `Z_INDEX_RESIZE_HANDLE` |
-| **예약 — 타입 라벨** | `99998` | 편집 모드 타입 라벨 | `Z_INDEX_TYPE_LABEL` |
-| **예약 — 삽입 미리보기** | `99997` | 삽입 모드 드래그 프리뷰 | `Z_INDEX_INSERT_PREVIEW` |
-| **예약 — 텍스트 편집 textarea** | `9999` | IME 입력용 textarea | `Z_INDEX_TEXTAREA` |
-| **미사용** | `90001` ~ `99996` | 사용 금지 (향후 예약 대비) | — |
-| **미사용** | `100000+` | 사용 금지 | — |
+| Range | Values | Purpose | Defined by |
+|-------|--------|---------|------------|
+| **Layout data** | `0` ~ `90000` | `BoxData.zIndex`, `ImageData.zIndex`, `ParagraphData.zIndex` | data/storage |
+| **Reserved — resize handle** | `99999` | Edit mode resize handle | `Z_INDEX_RESIZE_HANDLE` |
+| **Reserved — type label** | `99998` | Edit mode type label | `Z_INDEX_TYPE_LABEL` |
+| **Reserved — insert preview** | `99997` | Insert mode drag preview | `Z_INDEX_INSERT_PREVIEW` |
+| **Reserved — text editing textarea** | `9999` | Textarea for IME input | `Z_INDEX_TEXTAREA` |
+| **Unused** | `90001` ~ `99996` | Forbidden (reserved for future use) | — |
+| **Unused** | `100000+` | Forbidden | — |
 
-### 상수
+### Constants
 
 ```typescript
 // packages/layout-element/src/constants/defaults.ts
-export const Z_INDEX_MAX_LAYOUT = 90000;    // 레이아웃 요소 zIndex 최댓값
-export const Z_INDEX_RESIZE_HANDLE = 99999; // 리사이즈 핸들
-export const Z_INDEX_TYPE_LABEL = 99998;    // 타입 라벨
-export const Z_INDEX_INSERT_PREVIEW = 99997; // 삽입 미리보기 오버레이
-export const Z_INDEX_TEXTAREA = 9999;        // 텍스트 편집 textarea (IME)
+export const Z_INDEX_MAX_LAYOUT = 90000;    // max zIndex for layout elements
+export const Z_INDEX_RESIZE_HANDLE = 99999; // resize handle
+export const Z_INDEX_TYPE_LABEL = 99998;    // type label
+export const Z_INDEX_INSERT_PREVIEW = 99997; // insert preview overlay
+export const Z_INDEX_TEXTAREA = 9999;        // text editing textarea (IME)
 ```
 
-### UI 컴포넌트 제약
+### UI component constraints
 
-레이아웃 편집 UI에서 zIndex를 변경할 때 반드시 `Z_INDEX_MAX_LAYOUT`(90000)을 초과하지 않아야 한다.
+When changing zIndex in the layout editing UI, it MUST NOT exceed `Z_INDEX_MAX_LAYOUT` (90000).
 
-- **순서 변경** (앞으로/뒤로/맨 앞/맨 뒤): 새 z-index 값이 `90000`을 넘으면 `90000`으로 클램핑한다.
-- **직접 입력**: 사용자가 `90000` 초과 값을 입력하면 검증 에러를 표시하고 반영하지 않는다.
-- **음수**: z-index에 음수를 허용하지 않는다. 최솟값은 `0`이다.
+- **Reordering** (bring forward/backward, to front/to back): clamp to `90000` when the new z-index would exceed it.
+- **Direct input**: show a validation error and reject values above `90000`.
+- **Negative values**: not allowed. Minimum is `0`.
 
-### 순서 변경 시 비교 대상 제외 규칙 (필수)
+### Exclusion rule when reordering (MANDATORY)
 
-`handleZIndexOrderChange`(`apps/layout-ui/src/components/editor/layout-editor.tsx`)에서
-형제 박스의 z-index 분포를 기준으로 새 z-index를 계산할 때, **다음 요소는 비교 대상에서 반드시 제외**해야 한다:
+When `handleZIndexOrderChange` (`apps/layout-ui/src/components/editor/layout-editor.tsx`) computes a new z-index from the sibling boxes' z-index distribution, **the following MUST be excluded from the comparison set**:
 
-1. **`lock === true`인 요소** — 편집 잠금된 박스는 z-index 순서 계산에 참여하지 않는다.
-2. **`zIndex >= Z_INDEX_MAX_LAYOUT`(90000)인 요소** — 예약 영역(role 고정 z-index `91000`/`91001`, UI 핸들 `99997`~`99999` 등)에 속한 박스는 비교 대상에서 제외한다.
+1. **Elements with `lock === true`** — locked boxes must not participate in z-index ordering.
+2. **Elements with `zIndex >= Z_INDEX_MAX_LAYOUT` (90000)** — boxes in the reserved range (role-fixed z-index `91000`/`91001`, UI handles `99997`~`99999`, etc.) must be excluded.
 
 ```typescript
-// 올바른 예 — lock과 예약 영역을 모두 제외
+// Correct — exclude locked and reserved-range siblings
 const siblingZIndices = children
   .filter((c) => !c.lock && (c.zIndex ?? 0) < Z_INDEX_MAX_LAYOUT)
   .map((c) => c.zIndex ?? 0)
@@ -415,33 +414,32 @@ const siblingZIndices = children
   .sort((a, b) => a - b);
 ```
 
-이 제약을 제거하면 잠긴 박스나 광고/면머리 박스의 z-index가 일반 박스 순서 변경의 기준이 되어, 의도치 않게 z-index가 90000을 초과하거나 잠긴 요소의 순서가 바뀌는 버그가 발생한다.
+Removing this constraint lets locked boxes or ad/page-header boxes become the baseline for normal reordering, causing bugs where z-index exceeds 90000 or locked elements get reordered.
 
 ### Do / Don't
 
-- **Do** 레이아웃 요소의 z-index를 `0` ~ `90000` 범위 내에서 설정할 것
-- **Do** `Z_INDEX_MAX_LAYOUT` 상수를 직접 참조하여 검증할 것 (매직 넘버 `90000` 사용 금지)
-- **Do** UI 입력에서 z-index 값을 클램핑하여 범위 밖 값이 데이터에 저장되지 않도록 할 것
-- **Do** z-index 순서 변경 시 `lock === true` 및 `zIndex >= Z_INDEX_MAX_LAYOUT`인 형제 요소를 비교 대상에서 제외할 것
-- **Don't** `90001` 이상의 z-index 값을 레이아웃 데이터에 저장하지 말 것 (예약 범위)
-- **Don't** z-index에 음수 값을 할당하지 말 것
-- **Don't** CSS `z-index` 속성에서 예약 범위 값을 수동 하드코딩하지 말 것 (상수를 사용할 것)
-- **Don't** z-index 순서 변경 루틴에서 lock/예약 영역 제외 필터를 제거하지 말 것 — 의도치 않은 z-index 초과 및 잠긴 요소 순서 변경 버그의 원인이 됨
-
+- **Do** keep layout element z-index within `0` ~ `90000`
+- **Do** reference the `Z_INDEX_MAX_LAYOUT` constant for validation (no magic number `90000`)
+- **Do** clamp UI input so out-of-range values never reach stored data
+- **Do** exclude siblings with `lock === true` and `zIndex >= Z_INDEX_MAX_LAYOUT` when reordering
+- **Don't** store z-index values >= `90001` in layout data (reserved range)
+- **Don't** assign negative z-index values
+- **Don't** hardcode reserved range values in CSS `z-index` (use the constants)
+- **Don't** remove the lock/reserved-range exclusion filter in reorder routines — it causes unintended z-index overflow and locked-element reorder bugs
 ---
 
 ## SELECT {#select}
 
-> Base UI (`@base-ui/react`) 기반 shadcn/ui Select 컴포넌트 규칙.
-> layout-ui와 system-ui 모두에 적용.
+> Rules for the Base UI (`@base-ui/react`)-based shadcn/ui Select component.
+> Applies to both layout-ui and system-ui.
 
-### 핵심 규칙
+### Core rule
 
-`SelectValue`는 **항상 label을 표시**해야 합니다. raw value(UUID, 숫자, 코드)를 그대로 표시해서는 안 됩니다.
+`SelectValue` MUST **always display a label**. Never display the raw value (UUID, number, code) as-is.
 
-Base UI의 `Select.Value`는 기본적으로 raw value를 표시합니다. label을 표시하려면 다음 두 가지 방법 중 하나를 사용해야 합니다:
+Base UI's `Select.Value` displays the raw value by default. To display a label, use one of the following two approaches:
 
-### 방법 A — `items` prop (정적 옵션에 권장)
+### Approach A — `items` prop (recommended for static options)
 
 ```tsx
 const zoomItems = [
@@ -464,9 +462,9 @@ const zoomItems = [
 </Select>
 ```
 
-`items` prop을 전달하면 `SelectValue`가 자동으로 선택된 value에 해당하는 label을 표시합니다.
+Passing the `items` prop makes `SelectValue` automatically display the label matching the selected value.
 
-### 방법 B — children 함수 (동적 옵션에 권장)
+### Approach B — children function (recommended for dynamic options)
 
 ```tsx
 <Select value={mediaUid} onValueChange={setMediaUid}>
@@ -487,36 +485,35 @@ const zoomItems = [
 </Select>
 ```
 
-children에 현재 value에 대응되는 label을 찾아 표시합니다.
+The children function finds and displays the label corresponding to the current value. (Korean strings inside code samples are user-facing UI text — keep them as-is.)
 
 ### Do / Don't
 
-- **Do** `SelectValue`에 항상 label이 표시되도록 `items` prop 또는 children 함수 사용
-- **Do** 정적 옵션(페이지 크기, 확대/축소 비율 등)에는 `items` prop 사용
-- **Do** 동적 옵션(매체, 부서, 지면구조 등)에는 children 함수로 label 매핑
-- **Do** placeholder는 value가 없을 때 표시되는 텍스트로 사용
-- **Don't** `<SelectValue />` 또는 `<SelectValue placeholder="..." />` 만 사용해서 raw value가 표시되도록 방치
-- **Don't** Select 컴포넌트 자체(`components/ui/select.tsx`)를 수정 — wrapper 패턴 사용
-
+- **Do** always display a label in `SelectValue` via the `items` prop or a children function
+- **Do** use the `items` prop for static options (page sizes, zoom ratios, etc.)
+- **Do** use a children function for label mapping on dynamic options (media, department, page structure, etc.)
+- **Do** use a placeholder as the text shown when no value is selected
+- **Don't** leave `<SelectValue />` or `<SelectValue placeholder="..." />` alone, letting the raw value show through
+- **Don't** modify the Select component itself (`components/ui/select.tsx`) — use the wrapper pattern
 ---
 
 ## TYPESSETTING UNITS {#units}
 
-> 조판 엔진에서 사용하는 단위 체계. 모든 수치 계산은 이 절의 변환 공식을 따른다.
-> `packages/layout-element`의 렌더링 엔진과 `apps/layout-ui`·`apps/pdf-gen`의 UI/PDF 출력이 이 체계에 의존한다.
+> The unit system used by the typesetting engine. All numeric calculations must follow the conversion formulas in this section.
+> The rendering engine in `packages/layout-element` and the UI/PDF output in `apps/layout-ui` and `apps/pdf-gen` depend on this system.
 
-### 단위 정의
+### Unit definitions
 
-| 단위 | 한글 | 타입 | 기준 | 용도 |
-|------|------|------|------|------|
-| **Q** | 급 | 절대 | 1 Q = 0.25 mm | 글자 크기. 1 pt ≈ 1.411 Q |
-| **H** | 배 | 절대 | 1 H = 0.25 mm | 줄간격 / 행간 이동 |
-| **Em** | 각 | 상대 | 1 Em = Font Size (mm) | 들여쓰기 / 전각 글자 폭 |
-| **U** | — | 상대 | 1 U = 1/32 Em | 미세 자간 조절. 시스템 기본값: 32 U |
+| Unit | Korean | Type | Basis | Usage |
+|------|--------|------|-------|-------|
+| **Q** | 급 (kyup) | absolute | 1 Q = 0.25 mm | Font size. 1 pt ≈ 1.411 Q |
+| **H** | 배 (hae) | absolute | 1 H = 0.25 mm | Line spacing / row advance |
+| **Em** | 각 (gak) | relative | 1 Em = Font Size (mm) | Indentation / full-width character width |
+| **U** | — | relative | 1 U = 1/32 Em | Fine letter-spacing. System default: 32 U |
 
-### 변환 공식
+### Conversion formulas
 
-절대 단위(Q·H)는 mm와 고정 비율로 변환된다. 상대 단위(Em·U)는 현재 폰트 크기(mm)에 의존한다.
+Absolute units (Q·H) convert to mm at a fixed ratio. Relative units (Em·U) depend on the current font size (mm).
 
 ```
 Q → mm:   value × 0.25
@@ -527,7 +524,7 @@ pt → Q:   value × 1.411
 Q → pt:   value / 1.411
 ```
 
-폰트 크기가 주어졌을 때 상호 변환:
+Mutual conversion with a given font size:
 
 ```
 Em → U:   value × 32
@@ -536,10 +533,10 @@ Em → Q:   (value × fontSize) / 0.25
 Q → Em:   (value × 0.25) / fontSize
 ```
 
-### 예시 (fontSize = 4 mm 기준)
+### Examples (fontSize = 4 mm)
 
-| 입력 | 변환 | 결과 |
-|------|------|------|
+| Input | Conversion | Result |
+|-------|------------|--------|
 | 16 Q | → mm | 16 × 0.25 = **4 mm** |
 | 1.5 H | → mm | 1.5 × 0.25 = **0.375 mm** |
 | 2 Em | → mm | 2 × 4 = **8 mm** |
@@ -548,11 +545,11 @@ Q → Em:   (value × 0.25) / fontSize
 
 ### Do / Don't
 
-- **Do** Q·H→mm 변환에 `0.25` 곱셈 사용 — `0.25`는 매직 넘버가 아니라 단위 정의값이므로 직접 사용
-- **Do** Em→mm 변환 시 항상 현재 `fontSize`(mm)를 곱할 것 — Em은 폰트 크기에 종속적
-- **Do** U→mm 변환 시 `fontSize / 32`로 계산할 것 — `1/32`는 U 단위의 정의값
-- **Do** 새 단위 상수를 정의할 때 `packages/layout-element/src/constants/defaults.ts`에 추가할 것
-- **Do** UI 입력에서 단위 변환 시 `UnitInput` 컴포넌트의 `unit` prop으로 단위 접미사(Q, H, Em, U, mm) 표시
-- **Don't** Q·H 변환에 `0.25` 이외의 값을 사용하지 말 것 — 1 Q = 1 H = 0.25 mm이며 다른 비율은 버그
-- **Don't** Em을 mm로 변환할 때 폰트 크기를 생략하거나 하드코딩하지 말 것 — 반드시 런타임 `fontSize` 사용
-- **Don't** pt를 Q로 변환할 때 `1.411` 이외의 근사치를 사용하지 말 것
+- **Do** multiply by `0.25` for Q·H→mm conversion — `0.25` is not a magic number but the unit definition value, so using it directly is correct
+- **Do** always multiply by the current `fontSize` (mm) for Em→mm conversion — Em is font-size dependent
+- **Do** compute U→mm as `fontSize / 32` — `1/32` is the definition value of the U unit
+- **Do** add new unit constants to `packages/layout-element/src/constants/defaults.ts`
+- **Do** show the unit suffix (Q, H, Em, U, mm) via the `unit` prop of the `UnitInput` component for UI unit conversion
+- **Don't** use anything other than `0.25` for Q·H conversion — 1 Q = 1 H = 0.25 mm; any other ratio is a bug
+- **Don't** omit or hardcode the font size when converting Em to mm — always use the runtime `fontSize`
+- **Don't** use approximations other than `1.411` when converting pt to Q
