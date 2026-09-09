@@ -52,6 +52,33 @@ import { isPrismaError } from "@paper-gen/db";
 
 **Require approval:** `prisma db push`, `prisma migrate dev` (modifies the database), package install/remove, file/directory deletion.
 
+## DB SCHEMA DOC SYNC (필수)
+
+`docs/db-schema.md`는 schema.prisma의 설계서다. **스키마를 변경하면 반드시 문서도 함께 갱신한다.** 미갱신 상태로 작업을 종료하지 않는다.
+
+### 트리거 — 아래 변경이 생기면 문서 갱신
+
+| 스키마 변경 | 문서에서 갱신할 항목 |
+| ----------- | -------------------- |
+| 모델 추가/삭제 | 해당 `### \`테이블\`` 섹션 추가/제거 + 개요 표(모델 수/테이블 목록/합계) |
+| 컬럼 추가/삭제/타입 변경 | 해당 테이블의 컬럼 표 (DB 컬럼명 = `@map` 적용 결과) |
+| `@map`/`@@map` 추가·변경 | 컬럼명/테이블명 표기 (⚠️ `@map` 미적용 필드는 DB 컬럼이 camelCase 그대로다) |
+| `@unique`/`@@unique`/`@@index` 추가·변경 | "Unique:"/"인덱스:" 선언문 |
+| enum 추가/값 변경 | Enum 정의 표 + 사용 컬럼 |
+| FK/onDelete 정책 변경 | 컬럼 표의 FK 표기 + 공통 설계 규칙 |
+| 사용처가 되는 서비스 파일 추가/변경 | 해당 테이블의 "사용처" 표 |
+
+### 갱신 절차
+
+1. schema.prisma 수정 → `pnpm db:generate`로 클라이언트 재생성
+2. `docs/db-schema.md`에서 대상 테이블 섹션을 스키마와 동기화 (컬럼 표·제약·사용처)
+3. 검증: `tsc --noEmit` 통과 후, 문서의 해당 섹션과 스키마 diff를 눈으로 대조
+   - 기계 검증 테스트는 만들지 않는다 — 문서 정합성은 작업 수행자의 책임
+
+### 워크플로우 섹션
+
+GENERATE_DAILY / 레이아웃 편집 사이클 / 출력 / 교정 출력 / 일간 계획 동기화 흐름에 영향을 주는 스키마·상태 전이 변경은 문서 하단 "주요 워크플로우와 테이블 관계" 섹션도 함께 갱신한다.
+
 ## ENVIRONMENT
 
 - `DATABASE_URL` — PostgreSQL connection string (required for runtime + migrations)
@@ -75,5 +102,5 @@ Inherits from root `AGENTS.md`. Conventional Commits. Pass `tsc --noEmit` before
 | ----------------- | --------------------------------- |
 | Writing code      | `RULES.md#code-standards`         |
 | Using the logger  | `RULES.md#logger`                 |
-| Schema changes    | `prisma/schema.prisma`            |
+| Schema changes    | `prisma/schema.prisma` + `docs/db-schema.md` (DB SCHEMA DOC SYNC) |
 | Env vars          | `.env.example`                   |

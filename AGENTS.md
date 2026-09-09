@@ -113,4 +113,5 @@ Load only the relevant section anchor:
 | EditManager events          | `packages/layout-element/docs/EDITING_EVENTS.md` |
 | Imaging (clip path, mask, color) | `packages/imaging/src/` |
 | DB schema            | `packages/db/prisma/schema.prisma`       |
+| DB schema doc (갱신 의무) | `docs/db-schema.md` (`packages/db/AGENTS.md` → DB SCHEMA DOC SYNC) |
 | Env vars             | `.env.example`                           |
