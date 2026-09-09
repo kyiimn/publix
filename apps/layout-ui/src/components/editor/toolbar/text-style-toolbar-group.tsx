@@ -38,6 +38,7 @@ import {
 } from '@mui/icons-material';
 import { FONT_WEIGHT_OPTIONS } from '../text-style';
 import { type ToolbarColorOption, type ToolbarFontOption, getColorHex } from '@/components/editor/toolbar/shared';
+import type { ToolbarStylePresetOption } from '@/components/editor/editor-toolbar';
 import { LetterSpacingIcon } from '@/icons';
 import { BoldIcon } from 'lucide-react';
 
@@ -206,6 +207,36 @@ function AdjustableTooltipContent({
   );
 }
 
+/**
+ * 프리셋에 정의된 모든 필드가 현재 스타일과 일치하는지 검사한다.
+ * 프리셋에 없는 필드는 비교에서 제외한다 — 프리셋은 부분 스타일이므로
+ * "프리셋 ⊆ 현재 값"이면 매칭으로 본다. 정의된 필드가 없는 구분
+ * (예: 프리셋의 `paragraphStyle: {}`)은 비교 대상이 아니므로 true다.
+ *
+ * 수치는 오차 허용(1e-6) 비교를 한다 — UI 입력을 거치며 부동소수점
+ * 오차가 생길 수 있기 때문이다 (예: 16.93Q 변환 후 재변환 값).
+ *
+ * @param presetStyle - 프리셋 부분 스타일 (엔진 저장값)
+ * @param currentStyle - 현재 스타일 (엔진 저장값, undefined 허용)
+ * @returns 프리셋의 모든 정의 필드가 일치하면 true. 프리셋에 정의 필드가 없으면 true
+ */
+const matchesPresetStyle = <T extends object>(
+  presetStyle: T | undefined,
+  currentStyle: T | undefined,
+): boolean => {
+  if (presetStyle === undefined) return true;
+  const keys = (Object.keys(presetStyle) as (keyof T)[]).filter((k) => presetStyle[k] !== undefined);
+  if (keys.length === 0) return true;
+  return keys.every((k) => {
+    const expected = presetStyle[k];
+    const actual = currentStyle?.[k];
+    if (typeof expected === 'number' && typeof actual === 'number') {
+      return Math.abs(expected - actual) < 1e-6;
+    }
+    return actual === expected;
+  });
+};
+
 type TextStyleToolbarGroupProps = {
   textStyle: PartialTextStyle | undefined;
   onTextStyleChange: (style: PartialTextStyle) => void;
@@ -218,6 +249,8 @@ type TextStyleToolbarGroupProps = {
   fontOptions: ToolbarFontOption[];
   /** 공유 색상 옵션 (EditorToolbar에서 로드). */
   colorOptions: ToolbarColorOption[];
+  /** 스타일 프리셋 옵션 (EditorToolbar에서 로드). 선택 시 전체 스타일이 일괄 적용된다. */
+  stylePresetOptions: ToolbarStylePresetOption[];
 };
 
 const TextStyleToolbarGroupImpl = ({
@@ -229,6 +262,7 @@ const TextStyleToolbarGroupImpl = ({
   selectionKey,
   fontOptions,
   colorOptions,
+  stylePresetOptions,
 }: TextStyleToolbarGroupProps): React.ReactElement => {
   const unitContext = useUnits();
   const textStyleDisabled = textStyleProp === undefined;
@@ -242,6 +276,12 @@ const TextStyleToolbarGroupImpl = ({
   const shortcutSteps = getShortcutMetricSteps(unitContext.units);
   const fontSizeUiStep = unitContext.fontSizeToUi(shortcutSteps.fontSize);
   const letterSpacingUiStep = unitContext.letterSpacingToUi(shortcutSteps.letterSpacing);
+
+  /** 현재 스타일과 매칭되는 프리셋 — 프리셋에 정의된 모든 필드가 일치하면 선택된 것으로 표시 */
+  const matchedPreset = React.useMemo(
+    () => stylePresetOptions.find((p) => matchesPresetStyle(p.textStyle, textStyleProp) && matchesPresetStyle(p.paragraphStyle, paragraphStyleProp)),
+    [stylePresetOptions, textStyleProp, paragraphStyleProp],
+  );
 
   const [textTypingState, setTextTypingState] = React.useState<TextTypingState>(() =>
     extractTextTypingState(textStyleProp, unitContext),
@@ -283,7 +323,32 @@ const TextStyleToolbarGroupImpl = ({
 
   return (
     <div className="flex flex-nowrap items-center gap-2" role="group" aria-label="텍스트 스타일">
-      <label className="text-sm pl-1">스타일</label>
+      <label className="text-sm pl-1">텍스트</label>
+      {/* 스타일 프리셋 — 선택 시 프리셋의 전체 텍스트/문단 스타일 일괄 적용.
+          현재 값이 프리셋과 매칭되면 해당 프리셋이 선택된 것으로 표시된다.
+          정의된 프리셋이 없으면 렌더링하지 않는다. */}
+      {stylePresetOptions.length > 0 && (
+        <Select
+          disabled={textStyleDisabled}
+          value={matchedPreset?.uid ?? ''}
+          onValueChange={(value) => {
+            const preset = stylePresetOptions.find((p) => p.uid === value);
+            if (preset === undefined) return;
+            onTextStyleChange(preset.textStyle);
+            onParagraphStyleChange(preset.paragraphStyle);
+          }}
+        >
+          <SelectTrigger className="w-32 max-h-7 text-xs" onMouseDown={preventFocus}>
+            <SelectValue>{matchedPreset?.name ?? '스타일'}</SelectValue>
+          </SelectTrigger>
+          <SelectContent>
+            {stylePresetOptions.map((preset) => (
+              <SelectItem key={preset.uid} value={preset.uid}>{preset.name}</SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+      )}
+
       {/* 글꼴 */}
       <Select
         disabled={textStyleDisabled}

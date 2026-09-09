@@ -17,7 +17,15 @@ import { type LayoutEditorRole } from '@/components/editor/box-role';
 import { type TableBorderSide, type TableBorderFaceValue, type TableDiagonalSide } from '@/components/editor/table-border-utils';
 import { type ToolbarColorOption, type ToolbarFontOption, type ZIndexOrder } from '@/components/editor/toolbar/shared';
 import { fetchApi } from '@/lib/api';
-import type { ColorInfoListResponse, FontInfoListResponse } from '@paper-gen/dto';
+import type { ColorInfoListResponse, FontInfoListResponse, TextStylePresetListResponse } from '@paper-gen/dto';
+
+/** 툴바 스타일 프리셋 옵션 — code 엔드포인트에서 로드한 텍스트 스타일 프리셋 */
+export type ToolbarStylePresetOption = {
+  uid: string;
+  name: string;
+  textStyle: Partial<TextStyle>;
+  paragraphStyle: Partial<ParagraphStyle>;
+};
 
 /** 하위 호환 재export — 기존 import 경로 유지용. 신규 코드는 toolbar/shared에서 직접 import한다. */
 export type { ToolbarColorOption, ToolbarFontOption } from '@/components/editor/toolbar/shared';
@@ -214,6 +222,7 @@ const EditorToolbarImpl = React.forwardRef<HTMLDivElement, EditorToolbarProps>(
     // 색상/글꼴 옵션은 그룹 마운트마다 재fetch되지 않도록 상위에서 1회만 로드한다.
     const [colorOptions, setColorOptions] = React.useState<ToolbarColorOption[]>([]);
     const [fontOptions, setFontOptions] = React.useState<ToolbarFontOption[]>([]);
+    const [stylePresetOptions, setStylePresetOptions] = React.useState<ToolbarStylePresetOption[]>([]);
 
     React.useEffect(() => {
       void fetchApi<ColorInfoListResponse>('/code/color-info?isUse=true')
@@ -234,6 +243,20 @@ const EditorToolbarImpl = React.forwardRef<HTMLDivElement, EditorToolbarProps>(
       void fetchApi<FontInfoListResponse>('/code/font-info?isUse=true')
         .then((data) => {
           if (data) setFontOptions(data.items.map((f) => ({ name: f.name })));
+        })
+        .catch(() => { });
+      void fetchApi<TextStylePresetListResponse>('/code/text-style-preset?isUse=true')
+        .then((data) => {
+          if (data) {
+            setStylePresetOptions(
+              data.items.map((p) => ({
+                uid: p.uid,
+                name: p.name,
+                textStyle: p.data.textStyle,
+                paragraphStyle: p.data.paragraphStyle,
+              })),
+            );
+          }
         })
         .catch(() => { });
     }, []);
@@ -289,6 +312,7 @@ const EditorToolbarImpl = React.forwardRef<HTMLDivElement, EditorToolbarProps>(
               selectionKey={selectionKey}
               fontOptions={fontOptions}
               colorOptions={colorOptions}
+              stylePresetOptions={stylePresetOptions}
             />
           </>
         )}
