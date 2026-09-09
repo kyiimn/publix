@@ -18,12 +18,24 @@ export const textStyleSchema = z.object({
 });
 
 /**
+ * 행간 계산 모드. layout-element의 `LineGapMode`와 일치.
+ * - `ratio` — lineGap을 fontSize 배율로 해석 (기본값)
+ * - `fixed` — lineGap을 고정 mm 행 높이로 해석
+ * - `fixed-min` — lineGap을 최소 보장 mm 행 높이로 해석
+ */
+export const lineGapModeSchema = z.enum(["ratio", "fixed", "fixed-min"]);
+
+/** {@link lineGapModeSchema}에서 추론된 타입. */
+export type LineGapMode = z.infer<typeof lineGapModeSchema>;
+
+/**
  * 문단 스타일 Zod 스키마.
  * layout-element의 ParagraphStyle 타입과 동일한 구조를 가지며,
  * 모든 필드가 선택적이다.
  */
 export const paragraphStyleSchema = z.object({
   lineGap: z.number().positive().optional(),
+  lineGapMode: lineGapModeSchema.optional(),
   verticalAlign: z.enum(["top", "center", "bottom"]).optional(),
   textAlign: z.enum(["left", "right", "center", "justify"]).optional(),
   hangingPunctuation: z.union([

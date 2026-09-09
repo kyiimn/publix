@@ -30,6 +30,10 @@ export * from "./font-info/font-info.response.js";
 export * from "./color-info/color-info.schema.js";
 export * from "./color-info/color-info.response.js";
 
+// ── TextStylePresetInfo (텍스트 스타일 프리셋) ──────────────────────
+export * from "./text-style-preset/text-style-preset.schema.js";
+export * from "./text-style-preset/text-style-preset.response.js";
+
 // ── UnitInfo (조판 단위 설정) ───────────────────────────────────────
 export * from "./unit-info/unit-info.enum.js";
 export * from "./unit-info/unit-info.schema.js";

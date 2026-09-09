@@ -11,6 +11,7 @@ import { PageService } from "@/modules/admin/page/page.service";
 import { EditionService } from "@/modules/admin/edition/edition.service";
 import { SectionService } from "@/modules/admin/section/section.service";
 import { PageStructService } from "@/modules/admin/page-struct/page-struct.service";
+import { TextStylePresetService } from "@/modules/admin/text-style-preset/text-style-preset.service";
 import { HolidayService } from "@/modules/admin/holiday/holiday.service";
 import { FontInfoService } from "@/modules/admin/font-info/font-info.service";
 import { ColorInfoService } from "@/modules/admin/color-info/color-info.service";
@@ -30,6 +31,7 @@ import {
   CodeEditionController,
   CodeSectionController,
   CodePageStructController,
+  CodeTextStylePresetController,
   CodeHolidayController,
   CodeFontInfoController,
   CodeColorInfoController,
@@ -51,6 +53,7 @@ const pageService = new PageService();
 const editionService = new EditionService();
 const sectionService = new SectionService();
 const pageStructService = new PageStructService();
+const textStylePresetService = new TextStylePresetService();
 const holidayService = new HolidayService();
 const fontInfoService = new FontInfoService();
 const colorInfoService = new ColorInfoService();
@@ -71,6 +74,7 @@ const pageController = new CodePageController(pageService);
 const editionController = new CodeEditionController(editionService);
 const sectionController = new CodeSectionController(sectionService);
 const pageStructController = new CodePageStructController(pageStructService);
+const textStylePresetController = new CodeTextStylePresetController(textStylePresetService);
 const holidayController = new CodeHolidayController(holidayService);
 const fontInfoController = new CodeFontInfoController(fontInfoService);
 const colorInfoController = new CodeColorInfoController(colorInfoService);
@@ -121,6 +125,10 @@ const pageStructRouter = Router({ mergeParams: true });
 pageStructRouter.get("/", pageStructController.getAll);
 pageStructRouter.get("/:uid", pageStructController.getByUid);
 
+const textStylePresetRouter = Router({ mergeParams: true });
+textStylePresetRouter.get("/", textStylePresetController.getAll);
+textStylePresetRouter.get("/:uid", textStylePresetController.getByUid);
+
 const holidayRouter = Router({ mergeParams: true });
 holidayRouter.get("/", holidayController.getAll);
 holidayRouter.get("/:uid", holidayController.getByUid);
@@ -166,6 +174,7 @@ router.use("/page", pageRouter);
 router.use("/edition", editionRouter);
 router.use("/section", sectionRouter);
 router.use("/page-struct", pageStructRouter);
+router.use("/text-style-preset", textStylePresetRouter);
 router.use("/holiday", holidayRouter);
 router.use("/font-info", fontInfoRouter);
 router.use("/color-info", colorInfoRouter);

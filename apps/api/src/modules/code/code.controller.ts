@@ -10,6 +10,7 @@ import { PageService } from "@/modules/admin/page/page.service";
 import { EditionService } from "@/modules/admin/edition/edition.service";
 import { SectionService } from "@/modules/admin/section/section.service";
 import { PageStructService } from "@/modules/admin/page-struct/page-struct.service";
+import { TextStylePresetService } from "@/modules/admin/text-style-preset/text-style-preset.service";
 import { HolidayService } from "@/modules/admin/holiday/holiday.service";
 import { FontInfoService } from "@/modules/admin/font-info/font-info.service";
 import { ColorInfoService } from "@/modules/admin/color-info/color-info.service";
@@ -30,6 +31,7 @@ import {
   editionListQuerySchema,
   sectionListQuerySchema,
   pageStructListQuerySchema,
+  textStylePresetListQuerySchema,
   holidayListQuerySchema,
   fontInfoListQuerySchema,
   colorInfoListQuerySchema,
@@ -333,6 +335,36 @@ export class CodePageStructController {
       const { uid } = uidParamSchema.parse(req.params);
       const pageStruct = await this._service.getByUid(companyUid, uid);
       res.status(200).json({ ok: true, data: pageStruct });
+    } catch (error) {
+      next(error);
+    }
+  };
+}
+
+/* ------------------------------------------------------------------ */
+/*  TextStylePreset                                                   */
+/* ------------------------------------------------------------------ */
+export class CodeTextStylePresetController {
+  constructor(private readonly _service: TextStylePresetService) {}
+
+  getAll = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+    try {
+      const { companyUid } = requireUser(req);
+      const query = textStylePresetListQuerySchema.parse(req.query);
+      const { page, limit, ...filter } = query;
+      const { items, total } = await this._service.getAll(companyUid, { ...filter, isUse: true });
+      res.status(200).json({ ok: true, data: { items, total } });
+    } catch (error) {
+      next(error);
+    }
+  };
+
+  getByUid = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+    try {
+      const { companyUid } = requireUser(req);
+      const { uid } = uidParamSchema.parse(req.params);
+      const textStylePreset = await this._service.getByUid(companyUid, uid);
+      res.status(200).json({ ok: true, data: textStylePreset });
     } catch (error) {
       next(error);
     }

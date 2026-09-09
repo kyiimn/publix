@@ -136,28 +136,29 @@ model MediaInfo {
   publishDays   String  @default("0,1,2,3,4,5,6") @map("publish_days")
   isUse         Boolean @default(true)
 
-  company            CompanyInfo         @relation(fields: [companyUid], references: [uid], onDelete: Cascade)
-  adRegionInfos      AdRegionInfo[]
-  regionInfos        RegionInfo[]
-  pageInfos          PageInfo[]
-  editionInfos       EditionInfo[]
-  sectionInfos       SectionInfo[]
-  pageStructInfos    PageStructInfo[]
-  printerInfos       PrinterInfo[]
-  holidays           Holiday[]
-  ads                Ad[]
-  articles           Article[]
-  images             Image[]
-  adInfos            AdInfo[]
-  pagePatterns       PagePattern[]
-  pageTemplates      PageTemplate[]
-  weekPlans          WeekPlan[]
-  userRoles          UserRole[]
-  publishes          Publish[]
-  pageHeaders        PageHeader[]
-  mediaAIInfos       MediaAIInfo[]
-  logs               Log[]               @relation("log_media")
-  proofPrintControls ProofPrintControl[]
+  company              CompanyInfo           @relation(fields: [companyUid], references: [uid], onDelete: Cascade)
+  adRegionInfos        AdRegionInfo[]
+  regionInfos          RegionInfo[]
+  pageInfos            PageInfo[]
+  editionInfos         EditionInfo[]
+  sectionInfos         SectionInfo[]
+  pageStructInfos      PageStructInfo[]
+  printerInfos         PrinterInfo[]
+  holidays             Holiday[]
+  ads                  Ad[]
+  articles             Article[]
+  images               Image[]
+  adInfos              AdInfo[]
+  pagePatterns         PagePattern[]
+  pageTemplates        PageTemplate[]
+  weekPlans            WeekPlan[]
+  userRoles            UserRole[]
+  publishes            Publish[]
+  pageHeaders          PageHeader[]
+  mediaAIInfos         MediaAIInfo[]
+  logs                 Log[]                 @relation("log_media")
+  proofPrintControls   ProofPrintControl[]
+  textStylePresetInfos TextStylePresetInfo[]
 
   @@unique([mediaId, companyUid])
   @@map("media_info")
@@ -784,6 +785,23 @@ model OutputInfo {
   printControls PrintControl[]
 
   @@map("output_info")
+}
+
+model TextStylePresetInfo {
+  uid       String   @id @default(uuid())
+  mediaUid  String   @map("media_uid")
+  name      String   @map("name") @db.VarChar(128)
+  data      Json
+  isUse     Boolean  @default(false) @map("is_use")
+  sort      Int      @default(0)
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  media MediaInfo @relation(fields: [mediaUid], references: [uid], onDelete: Cascade)
+
+  @@unique([mediaUid, name])
+  @@unique([mediaUid, sort])
+  @@map("text_style_preset_info")
 }
 
 /// 시스템 감사 로그 — 성공한 주요 이벤트만 기록 (실패는 로깅하지 않음)

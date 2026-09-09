@@ -542,6 +542,20 @@ Standard CRUD: `pageStructListQuerySchema`, `createPageStructSchema`, `updatePag
 | PATCH  | `/admin/page-struct/:uid` | `200 { ok, data: pageStruct }`                      |
 | DELETE | `/admin/page-struct/:uid` | `204`                                              |
 
+### TextStylePreset — `/admin/text-style-preset`
+
+Standard CRUD: `textStylePresetListQuerySchema`, `createTextStylePresetSchema`, `updateTextStylePresetSchema`.
+
+Unique keys: `(mediaUid, name)`, `(mediaUid, sort)`. `sort` is required on create (no default).
+
+| Method | Path                            | Response                                              |
+|--------|---------------------------------|-------------------------------------------------------|
+| GET    | `/admin/text-style-preset`      | `200 { ok, data: { items, total, page?, limit? } }`   |
+| GET    | `/admin/text-style-preset/:uid` | `200 { ok, data: textStylePreset }`                   |
+| POST   | `/admin/text-style-preset`      | `201 { ok, data: textStylePreset }`                   |
+| PATCH  | `/admin/text-style-preset/:uid` | `200 { ok, data: textStylePreset }`                   |
+| DELETE | `/admin/text-style-preset/:uid` | `204`                                                 |
+
 ### Holiday — `/admin/holiday`
 
 Includes batch operations and public holiday utilities.
@@ -977,6 +991,8 @@ Middleware (router level): `authenticate` → `requireCompanyScope`
 | GET    | `/code/section/:uid`       | `200 { ok, data: section }`                            |
 | GET    | `/code/page-struct`        | `200 { ok, data: { items, total } }`                   |
 | GET    | `/code/page-struct/:uid`   | `200 { ok, data: pageStruct }`                        |
+| GET    | `/code/text-style-preset`      | `200 { ok, data: { items, total } }`              |
+| GET    | `/code/text-style-preset/:uid` | `200 { ok, data: textStylePreset }`               |
 | GET    | `/code/holiday`            | `200 { ok, data: { items, total } }`                   |
 | GET    | `/code/holiday/:uid`       | `200 { ok, data: holiday }`                           |
 | GET    | `/code/font-info`          | `200 { ok, data: { items, total } }`                   |
