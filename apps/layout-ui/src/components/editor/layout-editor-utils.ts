@@ -367,7 +367,22 @@ export const extractParagraphStyleSetting = (data: DocumentData | null): Paragra
   ...(data?.paragraphStyle ?? {}),
 });
 
+/**
+ * 단락의 유효 텍스트 스타일을 계산한다 — 인라인 런 스타일 포함.
+ *
+ * `inheritStyle + paragraph.textStyle`만 병합하면 인라인 오버라이드가 무시되어
+ * TextStyleDialog/패널에 문단 기본값이 표시된다. 엔진의
+ * `getCommonStyleInRange(0, totalChars)`는 문단 전체 범위의 런 단위 공통값
+ * (인라인 오버라이드 반영, 상이 필드는 생략)을 반환하므로 이를 우선 사용한다.
+ *
+ * @param paragraph - 단락 요소. 엔진(model)이 없으면 기존 병합 경로로 폴백한다.
+ * @returns 인라인 오버라이드가 반영된 유효 텍스트 스타일
+ */
 export const mergeTextStyle = (paragraph: LayoutParagraphElement): TextStyle => {
+  const model = paragraph.model;
+  if (model) {
+    return model.getCommonStyleInRange(0, model.plainText.length);
+  }
   const sourceTextStyle = paragraph.textStyle ?? {};
   const filtered: TextStyle = Object.fromEntries(
     Object.entries(sourceTextStyle).filter(([, value]) => value !== undefined),
