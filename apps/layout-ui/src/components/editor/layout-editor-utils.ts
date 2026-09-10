@@ -399,6 +399,12 @@ export const recomputeSelectionTextStyle = (paragraphs: LayoutParagraphElement[]
     if (selectionTextStyle.fontWeight !== layoutTextStyle.fontWeight) delete selectionTextStyle.fontWeight;
     if (selectionTextStyle.fontSize !== layoutTextStyle.fontSize) delete selectionTextStyle.fontSize;
     if (selectionTextStyle.fontStyle !== layoutTextStyle.fontStyle) delete selectionTextStyle.fontStyle;
+    if (selectionTextStyle.underline !== layoutTextStyle.underline) delete selectionTextStyle.underline;
+    if (selectionTextStyle.underlineColor !== layoutTextStyle.underlineColor) delete selectionTextStyle.underlineColor;
+    if (selectionTextStyle.breakline !== layoutTextStyle.breakline) delete selectionTextStyle.breakline;
+    if (selectionTextStyle.breaklineColor !== layoutTextStyle.breaklineColor) delete selectionTextStyle.breaklineColor;
+    if (selectionTextStyle.outline !== layoutTextStyle.outline) delete selectionTextStyle.outline;
+    if (selectionTextStyle.outlineColor !== layoutTextStyle.outlineColor) delete selectionTextStyle.outlineColor;
     if (selectionTextStyle.letterSpacing !== layoutTextStyle.letterSpacing) delete selectionTextStyle.letterSpacing;
     if (selectionTextStyle.widthRatio !== layoutTextStyle.widthRatio) delete selectionTextStyle.widthRatio;
     if (selectionTextStyle.spaceRatio !== layoutTextStyle.spaceRatio) delete selectionTextStyle.spaceRatio;

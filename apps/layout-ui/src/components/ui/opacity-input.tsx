@@ -48,6 +48,7 @@ function OpacityInput({
         render={(props) => (
           <input
             {...props}
+            className={cn("text-center", props.className)}
             type="text"
             inputMode="numeric"
             value={value}

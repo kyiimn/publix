@@ -9,7 +9,6 @@ import type { PartialImageStyle } from '@/components/editor/popover/image-style-
 import type { PartialTdStyle } from '@/components/editor/popover/td-style-dialog';
 import type { LayoutTableCellElement } from 'layout-element';
 import {
-  pickDefined,
   recomputeSelectionTextStyle,
   recomputeSelectionParagraphStyle,
   recomputeSelectionColumnSetting,
@@ -131,13 +130,16 @@ export const useEditorPopoverHandlers = ({
    * @returns 반환값 없음 — 주입 결과는 selectionTextStyle 갱신으로 반영됨
    * @throws 발생시키지 않음 — EditManager 미연결 또는 빈 patch는 조기 반환
    */
-  const handlePopoverTextStyleChange = React.useCallback(
-    (partial: Partial<TextStyle>): void => {
-      const manager = editManagerRef.current;
-      if (!manager) return;
-      const textPatch = pickDefined(partial);
-      if (Object.keys(textPatch).length < 1) return;
-      manager.applyTextStyle(textPatch);
+   const handlePopoverTextStyleChange = React.useCallback(
+     (partial: Partial<TextStyle>): void => {
+       const manager = editManagerRef.current;
+       if (!manager) return;
+       // pickDefined를 사용하지 않는다 — undefined 값은 '오버라이드 제거'를 의미하므로
+       // _applyParagraphLevelStyle이 hasOwnProperty로 명시적 전달을 감지한다.
+       // pickDefined가 undefined 값을 제거하면 italic/underline/breakline/outline의
+       // 토글 해제가 동작하지 않는다.
+       if (Object.keys(partial as Record<string, unknown>).length < 1) return;
+       manager.applyTextStyle(partial);
       syncDocumentDataFromElement();
       pushSnapshot();
       const focusedStyle = manager.currentStyle;
@@ -161,13 +163,13 @@ export const useEditorPopoverHandlers = ({
    * @returns 반환값 없음 — 주입 결과는 selectionParagraphStyle 갱신으로 반영됨
    * @throws 발생시키지 않음 — EditManager 미연결 또는 빈 patch는 조기 반환
    */
-  const handlePopoverParagraphStyleChange = React.useCallback(
-    (partial: Partial<ParagraphStyle>): void => {
-      const manager = editManagerRef.current;
-      if (!manager) return;
-      const paragraphPatch = pickDefined(partial);
-      if (Object.keys(paragraphPatch).length < 1) return;
-      manager.applyTextStyle({}, paragraphPatch);
+   const handlePopoverParagraphStyleChange = React.useCallback(
+     (partial: Partial<ParagraphStyle>): void => {
+       const manager = editManagerRef.current;
+       if (!manager) return;
+       // pickDefined 사용 금지 — 이유는 handlePopoverTextStyleChange와 동일
+       if (Object.keys(partial as Record<string, unknown>).length < 1) return;
+       manager.applyTextStyle({}, partial);
       syncDocumentDataFromElement();
       pushSnapshot();
       const focusedStyle = manager.currentStyle;
