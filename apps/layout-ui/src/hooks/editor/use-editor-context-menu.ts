@@ -8,12 +8,26 @@ import type { TextStyle, ParagraphStyle } from 'layout-element/react';
 import type { EditManager, EditManagerEvent } from 'layout-element/react';
 import type { TableKeyboardController } from 'layout-element';
 import type { ContextMenuItemDescriptor } from '@/components/editor/context-menu';
+import type { ColumnSetting } from '@/components/editor/column-setting';
 import {
   NONE_ROLE_OPTION,
   type LayoutEditorRole,
 } from '@/components/editor/box-role';
 import { buildRoleMenuItems, getBaseRoleOptions } from '@/hooks/editor/build-role-menu-items';
-import { resolveParagraphFromLayout } from '@/components/editor/column-setting';
+import { resolveParagraphFromLayout, resolveParagraphsFromLayouts } from '@/components/editor/column-setting';
+import {
+  recomputeSelectionTextStyle,
+  recomputeSelectionParagraphStyle,
+  recomputeSelectionColumnSetting,
+  computeSelectionBoxStyle,
+  computeSelectionImageStyle,
+  computeSelectionTdStyle,
+  resolveTdsFromLayouts,
+  buildSelectionKey,
+} from '@/components/editor/layout-editor-utils';
+import type { PartialBoxStyle } from '@/components/editor/popover/box-style-dialog';
+import type { PartialImageStyle } from '@/components/editor/popover/image-style-dialog';
+import type { PartialTdStyle } from '@/components/editor/popover/td-style-dialog';
 import { fetchApi } from '@/lib/api';
 import type { PagePatternResponse } from '@paper-gen/dto';
 import { stripIdsDeep, normalizePatternBoxData } from '@/lib/pattern-data';
@@ -21,6 +35,51 @@ import { BOX_POSITION_OPTIONS } from '@/components/editor/box-position';
 import type { ZIndexOrder } from '@/components/editor/toolbar/shared';
 
 type EditorContextMenuTarget = LayoutBoxElement | null;
+
+/**
+ * 우클릭 시점에 캡처한 다이얼로그 초기값 스냅샷.
+ *
+ * 다이얼로그(Text/Column/Box/Image/Td)에 전달하는 prop은 툴바의 상시 동기화
+ * 값(`selectionTextStyle` 등)과 무관하게, 우클릭 이벤트 발생 시점의 선택
+ * 대상에서 추출한 값이다. 메뉴를 연 뒤 캔버스가 변해도 다이얼로그 초기값은
+ * 우클릭 시점 기준으로 유지된다.
+ */
+type ContextMenuDialogSnapshot = {
+  textStyle: Partial<TextStyle> | undefined;
+  paragraphStyle: Partial<ParagraphStyle> | undefined;
+  columnSetting: ColumnSetting | undefined;
+  editableWidth: number | undefined;
+  boxStyle: PartialBoxStyle | undefined;
+  imageStyle: PartialImageStyle | undefined;
+  tdStyle: PartialTdStyle | undefined;
+  selectedTds: readonly LayoutTableCellElement[];
+  /** 우클릭 시점 선택 대상 key. 다이얼로그 로컬 상태 동기화 트리거로 사용. */
+  selectionKey: string;
+  /** 우클릭 시점 단락 contentType 박스 개수. 1이면 "선택안함" 옵션을 숨긴다. */
+  paragraphBoxCount: number;
+  /** 우클릭 시점 선택된 박스 개수 (BoxStyleDialog "선택안함" 옵션 판정). */
+  boxCount: number;
+  /** 우클릭 시점 이미지 contentType 박스 개수 (ImageStyleDialog 옵션 판정). */
+  imageBoxCount: number;
+  /** 우클릭 시점 대상 박스의 content 타입 (BoxStyleDialog 표시 전환). */
+  boxContentType: 'image' | 'paragraph' | 'table' | null;
+};
+
+const EMPTY_SNAPSHOT: ContextMenuDialogSnapshot = {
+  textStyle: undefined,
+  paragraphStyle: undefined,
+  columnSetting: undefined,
+  editableWidth: undefined,
+  boxStyle: undefined,
+  imageStyle: undefined,
+  tdStyle: undefined,
+  selectedTds: [],
+  selectionKey: '',
+  paragraphBoxCount: 0,
+  boxCount: 0,
+  imageBoxCount: 0,
+  boxContentType: null,
+};
 
 export type PatternDialogState = {
   open: boolean;
@@ -95,6 +154,8 @@ export type UseEditorContextMenuResult = {
   tdStyleDialogOpen: boolean;
   /** 셀 스타일 다이얼로그 열림 상태 변경. */
   onTdStyleDialogOpenChange: (open: boolean) => void;
+  /** 우클릭 시점에 캡처한 다이얼로그 초기값 스냅샷. */
+  dialogSnapshot: ContextMenuDialogSnapshot;
 };
 
 /**
@@ -136,6 +197,44 @@ export const useEditorContextMenu = ({
   const [contentType, setContentType] = React.useState<'box' | 'paragraph' | 'image' | 'table'>('box');
   const [singleSelection, setSingleSelection] = React.useState(false);
   const [tableDeleteConfirm, setTableDeleteConfirm] = React.useState<{ type: 'row' | 'col'; td: HTMLElement } | null>(null);
+  const [dialogSnapshot, setDialogSnapshot] = React.useState<ContextMenuDialogSnapshot>(EMPTY_SNAPSHOT);
+
+  /**
+   * 우클릭 시점 선택 대상에서 다이얼로그 초기값을 추출한다.
+   *
+   * contextMenu 이벤트가 선택을 갱신한 뒤 디스패치되므로
+   * `detail.selectedLayouts`가 그 시점의 선택 상태이다. 텍스트/단 설정은
+   * 문단 전체 공통 스타일 경로(`getCommonStyleInRange(0, 전체)`)로 계산하므로
+   * 텍스트 편집 포커스 여부와 무관하게 동일한 값이 나온다.
+   *
+   * @param layouts - contextMenu detail의 선택 레이아웃 배열
+   * @returns 다이얼로그 5종(Text/Column/Box/Image/Td) 초기값 스냅샷
+   */
+  const captureDialogSnapshot = (layouts: readonly LayoutElement[]): ContextMenuDialogSnapshot => {
+    const paragraphLayouts = resolveParagraphsFromLayouts(layouts);
+    const tds = resolveTdsFromLayouts(layouts);
+    const columnExtract = paragraphLayouts.length > 0
+      ? recomputeSelectionColumnSetting(paragraphLayouts)
+      : undefined;
+    const boxLayouts = layouts.filter(
+      (l): l is LayoutBoxElement => l instanceof LayoutBoxElement,
+    );
+    return {
+      textStyle: paragraphLayouts.length > 0 ? recomputeSelectionTextStyle(paragraphLayouts) : undefined,
+      paragraphStyle: paragraphLayouts.length > 0 ? recomputeSelectionParagraphStyle(paragraphLayouts) : undefined,
+      columnSetting: columnExtract?.setting,
+      editableWidth: columnExtract?.editableWidth,
+      boxStyle: computeSelectionBoxStyle(boxLayouts),
+      imageStyle: computeSelectionImageStyle(layouts),
+      tdStyle: computeSelectionTdStyle(tds),
+      selectedTds: tds,
+      selectionKey: buildSelectionKey(layouts),
+      paragraphBoxCount: layouts.filter((l) => l instanceof LayoutBoxElement && l.contentType === 'paragraph').length,
+      boxCount: boxLayouts.length,
+      imageBoxCount: layouts.filter((l) => l instanceof LayoutBoxElement && l.contentType === 'image').length,
+      boxContentType: boxLayouts.length === 1 ? boxLayouts[0]!.contentType : null,
+    };
+  };
 
   // ── EditManager contextMenu 이벤트 구독 ──────────────────────────
   // lock된 박스는 무시하고, 빈 공간/document 우클릭도 무시한다.
@@ -162,6 +261,7 @@ export const useEditorContextMenu = ({
         setAnchorRect(new DOMRect(detail.mouseX, detail.mouseY, 0, 0));
         setContentType(ct === null ? 'box' : ct);
         setSingleSelection(detail.selectedLayouts.length === 1);
+        setDialogSnapshot(captureDialogSnapshot(detail.selectedLayouts));
         setOpen(true);
         return;
       }
@@ -181,6 +281,7 @@ export const useEditorContextMenu = ({
       setAnchorRect(new DOMRect(detail.mouseX, detail.mouseY, 0, 0));
       setContentType(ct === null ? 'box' : ct);
       setSingleSelection(detail.selectedLayouts.length === 1);
+      setDialogSnapshot(captureDialogSnapshot(detail.selectedLayouts));
       setOpen(true);
     };
     manager.addEventListener('contextMenu', handleContextMenu);
@@ -678,5 +779,6 @@ export const useEditorContextMenu = ({
     onImageStyleDialogOpenChange: setImageStyleDialogOpen,
     tdStyleDialogOpen,
     onTdStyleDialogOpenChange: setTdStyleDialogOpen,
+    dialogSnapshot,
   };
 };
