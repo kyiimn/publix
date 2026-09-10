@@ -55,6 +55,8 @@ import {
   WrapText,
 } from '@mui/icons-material';
 import { LetterSpacingIcon } from '@/icons';
+import { Strikethrough, TypeOutline, Underline, CaseSensitive } from 'lucide-react';
+import { StyleToggleButton } from '@/components/ui/style-toggle-button';
 import { Separator } from '../ui/separator';
 import { Switch } from '../ui/switch';
 import { TextWrap } from 'lucide-react';
@@ -90,6 +92,18 @@ const LINE_START_OPTIONS = [
   { value: false, label: '없음' },
   { value: true, label: '켬' },
 ] as const;
+
+/** 장식선(underline/breakline/outline) 토글 버튼 정의 */
+const DECORATION_TOGGLE_OPTIONS: {
+  field: 'underline' | 'breakline' | 'outline';
+  colorField: 'underlineColor' | 'breaklineColor' | 'outlineColor';
+  label: string;
+  icon: React.ReactElement;
+}[] = [
+    { field: 'underline', colorField: 'underlineColor', label: '밑줄', icon: <Underline fontSize="small" /> },
+    { field: 'breakline', colorField: 'breaklineColor', label: '취소선', icon: <Strikethrough fontSize="small" /> },
+    { field: 'outline', colorField: 'outlineColor', label: '외곽선', icon: <TypeOutline fontSize="small" /> },
+  ];
 export interface TextStylePanelProps {
   /** 현재 글자 스타일 값. undefined 필드는 "선택안함"으로 표시 */
   textStyle: PartialTextStyle;
@@ -142,8 +156,18 @@ export function TextStylePanel({
   const fontSizeUiStep = fontSizeToUi(shortcutSteps.fontSize);
   const letterSpacingUiStep = letterSpacingToUi(shortcutSteps.letterSpacing);
 
-  const textStyleDisabled = disabled;
-  const paragraphStyleDisabled = paragraphDisabled ?? disabled;
+  const [textStyleDisabled = false, paragraphStyleDisabled = disabled] = [disabled, paragraphDisabled] as const;
+
+  /** StyleToggleButton 색상 항목 — swatch는 CMYK→hex 변환 */
+  const styleToggleColors = React.useMemo(
+    () =>
+      colorOptions.map((c) => ({
+        value: c.name,
+        label: c.name,
+        swatch: cmykToHex(c.cyan, c.magenta, c.yellow, c.black),
+      })),
+    [colorOptions],
+  );
 
   /**
    * 행간 크로스 도메인 표시의 기준 글자크기 (mm).
@@ -177,6 +201,24 @@ export function TextStylePanel({
       onTextStyleChange({ fontStyle: undefined });
     }
   }, [ts.fontStyle, onTextStyleChange]);
+
+  /**
+   * 장식선(underline/breakline/outline) 토글. 3상태 사이클:
+   * undefined(선택안함) → false(끔) → true(켬) → undefined.
+   */
+  const handleDecorationToggle = React.useCallback(
+    (opt: (typeof DECORATION_TOGGLE_OPTIONS)[number]) => {
+      const current = ts[opt.field];
+      if (current === undefined) {
+        onTextStyleChange({ [opt.field]: false } as PartialTextStyle);
+      } else if (!current) {
+        onTextStyleChange({ [opt.field]: true } as PartialTextStyle);
+      } else {
+        onTextStyleChange({ [opt.field]: undefined } as PartialTextStyle);
+      }
+    },
+    [ts.underline, ts.breakline, ts.outline, onTextStyleChange],
+  );
 
   const handleTextAlignChange = React.useCallback(
     (value: TextAlign) => {
@@ -376,48 +418,73 @@ export function TextStylePanel({
 
       <Separator />
 
-      {/* 이탤릭 / 정렬 */}
-      <ButtonGroup className="border rounded-lg grid grid-cols-8">
-        <Button
-          className="py-4 border-0"
-          type="button"
-          disabled={textStyleDisabled}
-          variant={ts.fontStyle === undefined ? 'secondary' : ts.fontStyle === 'italic' ? 'default' : 'outline'}
-          size="sm"
-          onClick={handleFontStyleToggle}
-          aria-label={ts.fontStyle === undefined ? '이탤릭 (선택안함)' : ts.fontStyle === 'normal' ? '보통' : '이탤릭'}
-        >
-          <FormatItalic fontSize="small" />
-        </Button>
-        {TEXT_ALIGN_OPTIONS.map((opt) => (
+      {/* 스타일 — 이텔릭 / 밑줄 / 취소선 / 외곽선 */}
+      <div className="flex items-center gap-2">
+        <CaseSensitive fontSize="small" className="shrink-0 text-muted-foreground" />
+        <ButtonGroup className="border rounded-lg">
           <Button
-            key={opt.value}
             className="py-4 border-0"
             type="button"
-            disabled={paragraphStyleDisabled}
-            variant={ps.textAlign === undefined ? 'secondary' : ps.textAlign === opt.value ? 'default' : 'outline'}
+            disabled={textStyleDisabled}
+            variant={ts.fontStyle === undefined ? 'secondary' : ts.fontStyle === 'italic' ? 'default' : 'outline'}
             size="sm"
-            onClick={() => handleTextAlignChange(opt.value)}
-            aria-label={opt.value}
+            onClick={handleFontStyleToggle}
+            aria-label={ts.fontStyle === undefined ? '이텔릭 (선택안함)' : ts.fontStyle === 'normal' ? '보통' : '이텔릭'}
           >
-            {opt.icon}
+            <FormatItalic fontSize="small" />
           </Button>
-        ))}
-        {VERTICAL_ALIGN_OPTIONS.map((opt) => (
-          <Button
-            key={opt.value}
-            className="py-4 border-0"
-            type="button"
-            disabled={paragraphStyleDisabled}
-            variant={ps.verticalAlign === undefined ? 'secondary' : ps.verticalAlign === opt.value ? 'default' : 'outline'}
-            size="sm"
-            onClick={() => handleVerticalAlignChange(opt.value)}
-            aria-label={opt.value}
-          >
-            {opt.icon}
-          </Button>
-        ))}
-      </ButtonGroup>
+          {DECORATION_TOGGLE_OPTIONS.map((opt) => (
+            <StyleToggleButton
+              key={opt.field}
+              icon={opt.icon}
+              label={opt.label}
+              active={typeof ts[opt.field] === 'boolean' ? (ts[opt.field] as boolean) : undefined}
+              disabled={textStyleDisabled}
+              size="sm"
+              className="py-4 border-0"
+              colorValue={ts[opt.colorField]}
+              colorOptions={styleToggleColors}
+              onToggle={() => handleDecorationToggle(opt)}
+              onColorChange={(v: string | undefined) => onTextStyleChange({ [opt.colorField]: v } as PartialTextStyle)}
+            />
+          ))}
+        </ButtonGroup>
+      </div>
+
+      {/* 정렬 — 가로 / 세로 */}
+      <div className="flex items-center gap-2">
+        <FormatAlignJustify fontSize="small" className="shrink-0 text-muted-foreground" />
+        <ButtonGroup className="border rounded-lg">
+          {TEXT_ALIGN_OPTIONS.map((opt) => (
+            <Button
+              key={opt.value}
+              className="py-4 border-0"
+              type="button"
+              disabled={paragraphStyleDisabled}
+              variant={ps.textAlign === undefined ? 'secondary' : ps.textAlign === opt.value ? 'default' : 'outline'}
+              size="sm"
+              onClick={() => handleTextAlignChange(opt.value)}
+              aria-label={opt.value}
+            >
+              {opt.icon}
+            </Button>
+          ))}
+          {VERTICAL_ALIGN_OPTIONS.map((opt) => (
+            <Button
+              key={opt.value}
+              className="py-4 border-0"
+              type="button"
+              disabled={paragraphStyleDisabled}
+              variant={ps.verticalAlign === undefined ? 'secondary' : ps.verticalAlign === opt.value ? 'default' : 'outline'}
+              size="sm"
+              onClick={() => handleVerticalAlignChange(opt.value)}
+              aria-label={opt.value}
+            >
+              {opt.icon}
+            </Button>
+          ))}
+        </ButtonGroup>
+      </div>
 
       <Separator />
 

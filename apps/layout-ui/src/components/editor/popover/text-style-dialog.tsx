@@ -176,6 +176,13 @@ export function TextStyleDialog({
     if (localTextStyle.fontWeight !== undefined) textPatch.fontWeight = localTextStyle.fontWeight;
     if (localTextStyle.fontStyle !== undefined) textPatch.fontStyle = localTextStyle.fontStyle;
     if (localTextStyle.color !== undefined) textPatch.color = localTextStyle.color || undefined;
+    // 장식선(decoration) + 선 색상 — null(상속)/''(상속)/string 모두 명시 값으로 전달
+    if (localTextStyle.underline !== undefined) textPatch.underline = localTextStyle.underline;
+    if (localTextStyle.underlineColor !== undefined) textPatch.underlineColor = localTextStyle.underlineColor;
+    if (localTextStyle.breakline !== undefined) textPatch.breakline = localTextStyle.breakline;
+    if (localTextStyle.breaklineColor !== undefined) textPatch.breaklineColor = localTextStyle.breaklineColor;
+    if (localTextStyle.outline !== undefined) textPatch.outline = localTextStyle.outline;
+    if (localTextStyle.outlineColor !== undefined) textPatch.outlineColor = localTextStyle.outlineColor;
 
     // lineGap/lineGapMode — 패널이 UnitContext로 변환해 엔진값 쌍으로 저장한 것을 그대로 적용
     if (localParagraphStyle.lineGap !== undefined) paragraphPatch.lineGap = localParagraphStyle.lineGap;

@@ -31,7 +31,18 @@ const DEFAULT_UNDERLINE_COLOR = '';
 const DEFAULT_BREAKLINE_COLOR = '';
 const DEFAULT_OUTLINE_COLOR = '';
 
-export type TextStyleSetting = Required<TextStyle>;
+/**
+ * 문단 스타일 설정 (기본값 포함 완전체).
+ *
+ * `underlineColor` 등 색상 필드는 `string | null`이므로 Required로도
+ * `undefined`가 배제된다. `underline`/`breakline`/`outline`은
+ * Required로도 `undefined`가 배제되지만, 믹스(다중 선택) 상황에서는
+ * `Partial<TextStyle>`에서 undefined가 전달될 수 있다 — 그 경우
+ * `TextStyleSetting`이 아니라 Partial 경로로 다뤄야 한다.
+ */
+export type TextStyleSetting = {
+  [K in keyof TextStyle]-?: NonNullable<TextStyle[K]>;
+};
 export type ParagraphStyleSetting = Required<ParagraphStyle>;
 
 /**

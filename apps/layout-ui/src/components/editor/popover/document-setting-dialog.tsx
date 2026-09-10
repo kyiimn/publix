@@ -108,6 +108,12 @@ export function DocumentSettingDialog({
   const [widthRatio, setWidthRatio] = React.useState<number>(textStyleProp.widthRatio * 100);
   const [indent, setIndent] = React.useState<number>(textStyleProp.indent * 100);
   const [spaceRatio, setSpaceRatio] = React.useState<number>(textStyleProp.spaceRatio * 100);
+  const [underline, setUnderline] = React.useState<boolean | undefined>(textStyleProp.underline);
+  const [underlineColor, setUnderlineColor] = React.useState<string>(textStyleProp.underlineColor);
+  const [breakline, setBreakline] = React.useState<boolean | undefined>(textStyleProp.breakline);
+  const [breaklineColor, setBreaklineColor] = React.useState<string>(textStyleProp.breaklineColor);
+  const [outline, setOutline] = React.useState<number | undefined>(textStyleProp.outline);
+  const [outlineColor, setOutlineColor] = React.useState<string>(textStyleProp.outlineColor);
   // lineGap/lineGapMode — 엔진 저장값 쌍으로 보존 (단위 변환은 TextStylePanel이 담당)
   const [lineGap, setLineGap] = React.useState<number>(paragraphStyleProp.lineGap);
   const [lineGapMode, setLineGapMode] = React.useState<LineGapMode>(paragraphStyleProp.lineGapMode);
@@ -134,6 +140,12 @@ export function DocumentSettingDialog({
     setWidthRatio(textStyleProp.widthRatio * 100);
     setIndent(textStyleProp.indent * 100);
     setSpaceRatio(textStyleProp.spaceRatio * 100);
+    setUnderline(textStyleProp.underline);
+    setUnderlineColor(textStyleProp.underlineColor);
+    setBreakline(textStyleProp.breakline);
+    setBreaklineColor(textStyleProp.breaklineColor);
+    setOutline(textStyleProp.outline);
+    setOutlineColor(textStyleProp.outlineColor);
     setLineGap(paragraphStyleProp.lineGap);
     setLineGapMode(paragraphStyleProp.lineGapMode);
     setTextAlign(paragraphStyleProp.textAlign);
@@ -380,6 +392,12 @@ export function DocumentSettingDialog({
                   indent: indent / 100,
                   spaceRatio: spaceRatio / 100,
                   color,
+                  underline,
+                  underlineColor,
+                  breakline,
+                  breaklineColor,
+                  outline,
+                  outlineColor,
                 }}
                 paragraphStyle={{
                   lineGap,
@@ -399,6 +417,12 @@ export function DocumentSettingDialog({
                   if (patch.indent !== undefined) setIndent(patch.indent * 100);
                   if (patch.spaceRatio !== undefined) setSpaceRatio(patch.spaceRatio * 100);
                   if ('color' in patch) setColor(patch.color ?? colorOptions[0]?.name ?? '');
+                  if ('underline' in patch) setUnderline(patch.underline);
+                  if ('underlineColor' in patch) setUnderlineColor(patch.underlineColor ?? '');
+                  if ('breakline' in patch) setBreakline(patch.breakline);
+                  if ('breaklineColor' in patch) setBreaklineColor(patch.breaklineColor ?? '');
+                  if ('outline' in patch) setOutline(patch.outline);
+                  if ('outlineColor' in patch) setOutlineColor(patch.outlineColor ?? '');
                 }}
                 onParagraphStyleChange={(patch) => {
                   if (patch.lineGap !== undefined) setLineGap(patch.lineGap);

@@ -191,6 +191,12 @@ export function PageStructDialog({
   const [tsWidthRatio, setTsWidthRatio] = React.useState<number>(DEFAULT_TEXT_STYLE_SETTING.widthRatio * 100);
   const [tsIndent, setTsIndent] = React.useState<number>(DEFAULT_TEXT_STYLE_SETTING.indent * 100);
   const [tsSpaceRatio, setTsSpaceRatio] = React.useState<number>(DEFAULT_TEXT_STYLE_SETTING.spaceRatio * 100);
+  const [tsUnderline, setTsUnderline] = React.useState<boolean | undefined>(DEFAULT_TEXT_STYLE_SETTING.underline);
+  const [tsUnderlineColor, setTsUnderlineColor] = React.useState<string>(DEFAULT_TEXT_STYLE_SETTING.underlineColor);
+  const [tsBreakline, setTsBreakline] = React.useState<boolean | undefined>(DEFAULT_TEXT_STYLE_SETTING.breakline);
+  const [tsBreaklineColor, setTsBreaklineColor] = React.useState<string>(DEFAULT_TEXT_STYLE_SETTING.breaklineColor);
+  const [tsOutline, setTsOutline] = React.useState<number | undefined>(DEFAULT_TEXT_STYLE_SETTING.outline);
+  const [tsOutlineColor, setTsOutlineColor] = React.useState<string>(DEFAULT_TEXT_STYLE_SETTING.outlineColor);
 
   // lineGap/lineGapMode — 엔진 저장값 쌍으로 보존 (단위 변환은 TextStylePanel이 담당)
   const [psLineGap, setPsLineGap] = React.useState<number>(DEFAULT_PARAGRAPH_STYLE_SETTING.lineGap);
@@ -277,6 +283,12 @@ export function PageStructDialog({
           setTsWidthRatio(freshTextStyle.widthRatio * 100);
           setTsIndent(freshTextStyle.indent * 100);
           setTsSpaceRatio(freshTextStyle.spaceRatio * 100);
+          setTsUnderline(freshTextStyle.underline);
+          setTsUnderlineColor(freshTextStyle.underlineColor);
+          setTsBreakline(freshTextStyle.breakline);
+          setTsBreaklineColor(freshTextStyle.breaklineColor);
+          setTsOutline(freshTextStyle.outline);
+          setTsOutlineColor(freshTextStyle.outlineColor);
           setPsLineGap(freshParagraphStyle.lineGap);
           setPsLineGapMode(freshParagraphStyle.lineGapMode);
           setPsTextAlign(freshParagraphStyle.textAlign);
@@ -328,6 +340,12 @@ export function PageStructDialog({
       setTsWidthRatio(freshTextStyle.widthRatio * 100);
       setTsIndent(freshTextStyle.indent * 100);
       setTsSpaceRatio(freshTextStyle.spaceRatio * 100);
+      setTsUnderline(freshTextStyle.underline);
+      setTsUnderlineColor(freshTextStyle.underlineColor);
+      setTsBreakline(freshTextStyle.breakline);
+      setTsBreaklineColor(freshTextStyle.breaklineColor);
+      setTsOutline(freshTextStyle.outline);
+      setTsOutlineColor(freshTextStyle.outlineColor);
       setPsLineGap(freshParagraphStyle.lineGap);
       setPsLineGapMode(freshParagraphStyle.lineGapMode);
       setPsTextAlign(freshParagraphStyle.textAlign);
@@ -372,6 +390,13 @@ export function PageStructDialog({
         indent: tsIndent / 100,
         spaceRatio: tsSpaceRatio / 100,
         color: tsColor,
+        // 패널 토글의 undefined(혼합/선택안함)는 기본값으로 폴백 — TextStyleSetting은 완전체 계약
+        underline: tsUnderline ?? DEFAULT_TEXT_STYLE_SETTING.underline,
+        underlineColor: tsUnderlineColor,
+        breakline: tsBreakline ?? DEFAULT_TEXT_STYLE_SETTING.breakline,
+        breaklineColor: tsBreaklineColor,
+        outline: tsOutline ?? DEFAULT_TEXT_STYLE_SETTING.outline,
+        outlineColor: tsOutlineColor,
       };
       const submittedParagraphStyle: ParagraphStyleSetting = {
         lineGap: psLineGap,
@@ -767,6 +792,12 @@ export function PageStructDialog({
                       indent: tsIndent / 100,
                       spaceRatio: tsSpaceRatio / 100,
                       color: tsColor,
+                      underline: tsUnderline,
+                      underlineColor: tsUnderlineColor,
+                      breakline: tsBreakline,
+                      breaklineColor: tsBreaklineColor,
+                      outline: tsOutline,
+                      outlineColor: tsOutlineColor,
                     }}
                     paragraphStyle={{
                       lineGap: psLineGap,
@@ -786,6 +817,12 @@ export function PageStructDialog({
                       if (patch.indent !== undefined) setTsIndent(patch.indent * 100);
                       if (patch.spaceRatio !== undefined) setTsSpaceRatio(patch.spaceRatio * 100);
                       if ('color' in patch) setTsColor(patch.color ?? '');
+                      if ('underline' in patch) setTsUnderline(patch.underline);
+                      if ('underlineColor' in patch) setTsUnderlineColor(patch.underlineColor ?? '');
+                      if ('breakline' in patch) setTsBreakline(patch.breakline);
+                      if ('breaklineColor' in patch) setTsBreaklineColor(patch.breaklineColor ?? '');
+                      if ('outline' in patch) setTsOutline(patch.outline);
+                      if ('outlineColor' in patch) setTsOutlineColor(patch.outlineColor ?? '');
                     }}
                     onParagraphStyleChange={(patch) => {
                       if (patch.lineGap !== undefined) setPsLineGap(patch.lineGap);
