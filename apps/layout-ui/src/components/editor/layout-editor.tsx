@@ -585,6 +585,7 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
   // ── Popover/툴바 change 핸들러 ─────────────────────────────────
   const {
     handlePopoverTextStyleChange,
+    handleToolbarTextStyleChange,
     handlePopoverParagraphStyleChange,
     handlePopoverColumnSettingChange,
     handlePopoverBoxStyleChange,
@@ -607,6 +608,30 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
     selectedTds,
     setSelectionTdStyle,
   });
+
+  /**
+   * 툴바 Select 드롭다운이 닫힐 때 텍스트 편집 포커스를 복원한다.
+   *
+   * 브라우저 blur(Select가 포커스를 가져가는 등)는 `_onBlur`만 발화하고
+   * `_releaseFocus`는 호출하지 않아 `_focusedController`가 유지된다 —
+   * 따라서 닫힘 시점에 `focusedParagraph`가 여전히 마지막 텍스트 편집
+   * 대상이고, 커서도 컨트롤러에 보존되어 있다. 이를 그대로
+   * `focusParagraph`에 넘겨 textarea 포커스와 커서를 복원한다.
+   * `focusedParagraph`가 null이면(텍스트 편집을 한 적이 없음) 복원하지 않는다.
+   *
+   * Select 닫힘 후 FloatingFocusManager의 returnFocus가 트리거(버튼)로
+   * 포커스를 되돌려 우리 복원을 덮어쓴다 — 그래서 다음 프레임으로 지연한다.
+   */
+  const handleSelectCloseRestoreFocus = React.useCallback((): void => {
+    const manager = editManagerRef.current;
+    if (!manager) return;
+    const paragraph = manager.focusedParagraph;
+    if (paragraph === null) return;
+    const cursorOffset = manager.cursorOffset ?? 0;
+    window.setTimeout(() => {
+      manager.focusParagraph(paragraph, { cursorOffset });
+    });
+  }, [editManagerRef]);
 
   const {
     cellBlockActive,
@@ -1263,7 +1288,7 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
             onColumnSettingChange={handlePopoverColumnSettingChange}
             editableWidth={selectionEditableWidth}
             textStyle={selectionTextStyle}
-            onTextStyleChange={handlePopoverTextStyleChange}
+            onTextStyleChange={handleToolbarTextStyleChange}
             paragraphStyle={selectionParagraphStyle}
             onParagraphStyleChange={handlePopoverParagraphStyleChange}
             paragraphBoxCount={paragraphBoxCount}
@@ -1293,6 +1318,7 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
             selectedCellCount={selectedCellCount}
             onApplyTableBorder={handleApplyTableBorder}
             onApplyTableDiagonal={handleApplyTableDiagonal}
+            onSelectClose={handleSelectCloseRestoreFocus}
           />
         )}
 

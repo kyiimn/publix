@@ -133,6 +133,8 @@ type EditorToolbarProps = {
   onApplyTableBorder: (side: TableBorderSide, face: TableBorderFaceValue) => void;
   /** 표 대각선 토글 콜백. */
   onApplyTableDiagonal: (side: TableDiagonalSide, width: number, color: string | undefined) => void;
+  /** 텍스트 Select 드롭다운 닫힘 시 편집 포커스 복원 콜백. 미지정 시 복원하지 않는다. */
+  onSelectClose?: () => void;
 };
 
 /**
@@ -157,7 +159,7 @@ type EditorToolbarProps = {
  *   onColumnSettingChange={handlePopoverColumnSettingChange}
  *   editableWidth={selectionEditableWidth}
  *   textStyle={selectionTextStyle}
- *   onTextStyleChange={handlePopoverTextStyleChange}
+ *   onTextStyleChange={handleToolbarTextStyleChange}
  *   paragraphStyle={selectionParagraphStyle}
  *   onParagraphStyleChange={handlePopoverParagraphStyleChange}
  *   paragraphBoxCount={selectedLayouts.filter(l => l.contentType === 'paragraph').length}
@@ -216,6 +218,7 @@ const EditorToolbarImpl = React.forwardRef<HTMLDivElement, EditorToolbarProps>(
       selectedCellCount,
       onApplyTableBorder,
       onApplyTableDiagonal,
+      onSelectClose,
     } = props;
 
     // ── 툴바 공유 상태 — 조건부 그룹이 언마운트되어도 유지되어야 하는 값들 ──
@@ -313,6 +316,7 @@ const EditorToolbarImpl = React.forwardRef<HTMLDivElement, EditorToolbarProps>(
               fontOptions={fontOptions}
               colorOptions={colorOptions}
               stylePresetOptions={stylePresetOptions}
+              onSelectClose={onSelectClose}
             />
           </>
         )}

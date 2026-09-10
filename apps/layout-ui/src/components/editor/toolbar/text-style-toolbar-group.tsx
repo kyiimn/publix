@@ -255,6 +255,8 @@ type TextStyleToolbarGroupProps = {
   colorOptions: ToolbarColorOption[];
   /** 스타일 프리셋 옵션 (EditorToolbar에서 로드). 선택 시 전체 스타일이 일괄 적용된다. */
   stylePresetOptions: ToolbarStylePresetOption[];
+  /** Select 드롭다운 닫힘 시 편집 포커스 복원 콜백. 미지정 시 복원하지 않는다. */
+  onSelectClose?: () => void;
 };
 
 const TextStyleToolbarGroupImpl = ({
@@ -267,6 +269,7 @@ const TextStyleToolbarGroupImpl = ({
   fontOptions,
   colorOptions,
   stylePresetOptions,
+  onSelectClose,
 }: TextStyleToolbarGroupProps): React.ReactElement => {
   const unitContext = useUnits();
   const textStyleDisabled = textStyleProp === undefined;
@@ -335,6 +338,14 @@ const TextStyleToolbarGroupImpl = ({
     [onParagraphStyleChange],
   );
 
+  /** Select 닫힘 시 편집 포커스를 원래 paragraph로 복원한다 (호스트 콜백 위임). */
+  const handleSelectOpenChange = React.useCallback(
+    (open: boolean): void => {
+      if (!open) onSelectClose?.();
+    },
+    [onSelectClose],
+  );
+
   return (
     <div className="flex flex-nowrap items-center gap-2" role="group" aria-label="텍스트 스타일">
       <label className="text-sm pl-1">텍스트</label>
@@ -345,6 +356,7 @@ const TextStyleToolbarGroupImpl = ({
         <Select
           disabled={textStyleDisabled}
           value={matchedPreset?.uid ?? ''}
+          onOpenChange={handleSelectOpenChange}
           onValueChange={(value) => {
             const preset = stylePresetOptions.find((p) => p.uid === value);
             if (preset === undefined) return;
@@ -367,6 +379,7 @@ const TextStyleToolbarGroupImpl = ({
       <Select
         disabled={textStyleDisabled}
         value={textStyleProp?.fontFamily ?? NULL_VALUE}
+        onOpenChange={handleSelectOpenChange}
         onValueChange={(value) => handleTextStyleChange('fontFamily', value === NULL_VALUE ? null : (value ?? null))}
       >
         <SelectTrigger className="w-32 max-h-7 text-xs" onMouseDown={preventFocus}>
@@ -426,6 +439,7 @@ const TextStyleToolbarGroupImpl = ({
               <Select
                 disabled={textStyleDisabled}
                 value={textStyleProp?.fontWeight !== undefined ? String(textStyleProp.fontWeight) : NULL_VALUE}
+                onOpenChange={handleSelectOpenChange}
                 onValueChange={(value) => handleTextStyleChange('fontWeight', value === NULL_VALUE ? null : Number(value))}
               >
                 <SelectTrigger className="w-20 max-h-7 text-xs" onMouseDown={preventFocus}>

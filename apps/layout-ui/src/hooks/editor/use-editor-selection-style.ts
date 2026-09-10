@@ -198,8 +198,14 @@ export const useEditorSelectionStyle = ({
      * 텍스트 편집 포커스 중에는 런(인라인) 스타일이 커서/selection 위치를
      * 따라가므로, 서브모듈이 계산한 유효 스타일 페이로드를 그대로 채택한다.
      * 커서 이동마다 발화하므로 동일 값 재렌더를 shallow 비교로 스킵한다.
+     *
+     * pending 스타일이 설정되어 있으면 커서 위치 유효 스타일 대신 pending을
+     * 유지한다 — pending이 활성인 동안 툴바 표시는 사용자가 설정한 값이며,
+     * 타이핑 직후의 styleChange(커서 위치 기반)가 pending 표시를 덮어쓰면
+     * "수정 후 타이핑하면 최초 값으로 돌아가는" 증상이 된다.
      */
     const handleStyleChange = (event: EditManagerEvent): void => {
+      if (manager.pendingNextStyle !== undefined) return;
       const style = event.style;
       if (!style) return;
       setSelectionTextStyle((prev) =>
