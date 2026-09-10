@@ -1522,60 +1522,60 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
 
         {!isViewer && (
           <TextStyleDialog
-            textStyle={selectionTextStyle}
+            textStyle={editorContextMenu.dialogSnapshot.textStyle}
             onTextStyleChange={handlePopoverTextStyleChange}
-            paragraphStyle={selectionParagraphStyle}
+            paragraphStyle={editorContextMenu.dialogSnapshot.paragraphStyle}
             onParagraphStyleChange={handlePopoverParagraphStyleChange}
-            paragraphBoxCount={paragraphBoxCount}
+            paragraphBoxCount={editorContextMenu.dialogSnapshot.paragraphBoxCount}
             open={editorContextMenu.textStyleDialogOpen}
             onOpenChange={editorContextMenu.onTextStyleDialogOpenChange}
-            selectionKey={selectionKey}
+            selectionKey={editorContextMenu.dialogSnapshot.selectionKey}
           />
         )}
 
         {!isViewer && (
           <ColumnSettingDialog
-            columnSetting={selectionColumnSetting}
+            columnSetting={editorContextMenu.dialogSnapshot.columnSetting}
             onColumnSettingChange={handlePopoverColumnSettingChange}
-            editableWidth={selectionEditableWidth}
+            editableWidth={editorContextMenu.dialogSnapshot.editableWidth}
             open={editorContextMenu.columnSettingDialogOpen}
             onOpenChange={editorContextMenu.onColumnSettingDialogOpenChange}
-            selectionKey={selectionKey}
+            selectionKey={editorContextMenu.dialogSnapshot.selectionKey}
           />
         )}
 
         {!isViewer && (
           <BoxStyleDialog
-            boxStyle={selectionBoxStyle}
+            boxStyle={editorContextMenu.dialogSnapshot.boxStyle}
             onBoxStyleChange={handlePopoverBoxStyleChange}
-            contentType={boxContentType}
+            contentType={editorContextMenu.dialogSnapshot.boxContentType}
             editorRole={role}
-            boxCount={selectedLayouts.length}
+            boxCount={editorContextMenu.dialogSnapshot.boxCount}
             open={editorContextMenu.boxStyleDialogOpen}
             onOpenChange={editorContextMenu.onBoxStyleDialogOpenChange}
-            selectionKey={selectionKey}
+            selectionKey={editorContextMenu.dialogSnapshot.selectionKey}
           />
         )}
 
         {!isViewer && (
           <ImageStyleDialog
-            imageStyle={selectionImageStyle}
+            imageStyle={editorContextMenu.dialogSnapshot.imageStyle}
             onImageStyleChange={handlePopoverImageStyleChange}
-            imageBoxCount={imageBoxCount}
+            imageBoxCount={editorContextMenu.dialogSnapshot.imageBoxCount}
             open={editorContextMenu.imageStyleDialogOpen}
             onOpenChange={editorContextMenu.onImageStyleDialogOpenChange}
-            selectionKey={selectionKey}
+            selectionKey={editorContextMenu.dialogSnapshot.selectionKey}
           />
         )}
 
         {!isViewer && (
           <TdStyleDialog
-            tdStyle={selectionTdStyle}
+            tdStyle={editorContextMenu.dialogSnapshot.tdStyle}
             onTdStyleChange={handlePopoverTdStyleChange}
-            tdCount={selectedTds.length}
+            tdCount={editorContextMenu.dialogSnapshot.selectedTds.length}
             open={editorContextMenu.tdStyleDialogOpen}
             onOpenChange={editorContextMenu.onTdStyleDialogOpenChange}
-            selectionKey={selectionKey}
+            selectionKey={editorContextMenu.dialogSnapshot.selectionKey}
           />
         )}
       </div>
