@@ -76,6 +76,8 @@ function IconCombo<T extends string>({
           className,
         )}
         disabled={disabled}
+        // mousedown 기본 동작(포커스 이동) 차단 — 편집 textarea의 포커스를 유지한다.
+        onMouseDown={(e) => e.preventDefault()}
       >
         {value === null
           ? (renderNullTrigger?.() ?? null)
