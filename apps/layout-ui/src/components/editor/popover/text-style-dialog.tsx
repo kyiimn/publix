@@ -24,6 +24,15 @@ type TextTypingState = {
   indent: number | null;
 };
 
+/**
+ * prop에서 시드된 초기 필드값 맵. 확인(Confirm) 시 "사용자가 실제로 변경한
+ * 필드만 patch에 담기 위한 비교 기준"으로 사용된다.
+ *
+ * 패널의 `undefined` emit은 "선택안함"(오버라이드 제거) 의미이므로 시드 시점에
+ * 필드가 아예 없었던 경우와 구분해야 한다 — hasOwn 판정으로 구분한다.
+ */
+type SeededFieldMap = Record<string, unknown>;
+
 const extractTextTypingState = (prop: PartialTextStyle | undefined): TextTypingState => ({
   fontSize: prop?.fontSize ?? null,
   letterSpacing: prop?.letterSpacing != null ? prop.letterSpacing * 100 : null,
@@ -31,6 +40,13 @@ const extractTextTypingState = (prop: PartialTextStyle | undefined): TextTypingS
   spaceRatio: prop?.spaceRatio != null ? prop.spaceRatio * 100 : null,
   indent: prop?.indent != null ? prop.indent * 100 : null,
 });
+
+/**
+ * prop 스타일을 필드값 맵으로 평탄화한다. prop에 필드가 없으면 맵에 키 자체가
+ * 없으므로 `Object.hasOwn`으로 "시드 안 됨"을 판정할 수 있다.
+ */
+const extractSeededFields = (prop: PartialTextStyle | ParagraphStyle | undefined): SeededFieldMap =>
+  prop === undefined ? {} : { ...prop };
 
 export type TextStyleDialogProps = {
   /** 선택된 단락 박스들의 병합된 텍스트 스타일. undefined면 텍스트 스타일 필드 비활성화. */
@@ -102,6 +118,9 @@ export function TextStyleDialog({
   const prevKeyRef = React.useRef(selectionKey);
   const prevTextStyleRef = React.useRef(textStyleProp);
   const prevParagraphStyleRef = React.useRef(paragraphStyleProp);
+  // 시드 시점의 prop 필드값. 확인 시 "변경된 필드만" 판정하는 비교 기준.
+  const seededTextFieldsRef = React.useRef<SeededFieldMap>({});
+  const seededParagraphFieldsRef = React.useRef<SeededFieldMap>({});
 
   // Dialog가 열리거나 선택 대상이 바뀌거나 prop 스타일이 바뀔 때 prop → local state 동기화
   React.useEffect(() => {
@@ -114,6 +133,8 @@ export function TextStyleDialog({
     prevKeyRef.current = selectionKey;
     prevTextStyleRef.current = textStyleProp;
     prevParagraphStyleRef.current = paragraphStyleProp;
+    seededTextFieldsRef.current = extractSeededFields(textStyleProp);
+    seededParagraphFieldsRef.current = extractSeededFields(paragraphStyleProp);
     setTextTypingState(extractTextTypingState(textStyleProp));
     setLocalTextStyle({ ...textStyleProp ?? {} });
     setLocalParagraphStyle({ ...paragraphStyleProp ?? {} });
@@ -148,51 +169,70 @@ export function TextStyleDialog({
     ...(textTypingState.indent !== null && { indent: textTypingState.indent / 100 }),
   };
 
-  // ── 확인: 로컬 편집 상태를 부모에 일괄 반영 ──
+  // ── 확인: 사용자가 실제로 변경한 필드만 patch로 전송 ──
+  // 시드된 전체 스타일을 patch로 보내면 엔진이 patch 필드를 모든 인라인 런에
+  // 스탬프하여, 사용자가 건드리지 않은 인라인 오버라이드가 파괴된다.
   const handleConfirm = React.useCallback((): void => {
-    // undefined 필드를 제거한 부분 스타일을 생성하여 적용
+    const seeded = seededTextFieldsRef.current;
+    const seededParagraph = seededParagraphFieldsRef.current;
     const textPatch: PartialTextStyle = {};
     const paragraphPatch: PartialParagraphStyle = {};
 
-    // UnitInput 필드: null이면 건너뛰고, 값이 있으면 변환하여 적용
+    const collectTextDelta = (field: string, next: string | number | boolean | undefined): void => {
+      if (seeded[field] === next) return;
+      (textPatch as Record<string, string | number | boolean | undefined>)[field] = next;
+    };
+
+    const collectParagraphDelta = (field: string, next: unknown): void => {
+      if (seededParagraph[field] === next) return;
+      (paragraphPatch as Record<string, unknown>)[field] = next;
+    };
+    // UnitInput 필드: null은 "편집 안 함" — 시드값이 있었는데 비워두면 오버라이드 제거(undefined)
     if (textTypingState.fontSize !== null) {
-      textPatch.fontSize = Math.max(1, textTypingState.fontSize);
+      collectTextDelta('fontSize', Math.max(1, textTypingState.fontSize));
+    } else if (Object.hasOwn(seeded, 'fontSize')) {
+      textPatch.fontSize = undefined;
     }
     if (textTypingState.letterSpacing !== null) {
-      textPatch.letterSpacing = textTypingState.letterSpacing / 100;
+      collectTextDelta('letterSpacing', textTypingState.letterSpacing / 100);
+    } else if (Object.hasOwn(seeded, 'letterSpacing')) {
+      textPatch.letterSpacing = undefined;
     }
     if (textTypingState.widthRatio !== null) {
-      textPatch.widthRatio = Math.max(10, Math.min(200, textTypingState.widthRatio)) / 100;
+      collectTextDelta('widthRatio', Math.max(10, Math.min(200, textTypingState.widthRatio)) / 100);
+    } else if (Object.hasOwn(seeded, 'widthRatio')) {
+      textPatch.widthRatio = undefined;
     }
     if (textTypingState.spaceRatio !== null) {
-      textPatch.spaceRatio = Math.max(5, Math.min(100, textTypingState.spaceRatio)) / 100;
+      collectTextDelta('spaceRatio', Math.max(5, Math.min(100, textTypingState.spaceRatio)) / 100);
+    } else if (Object.hasOwn(seeded, 'spaceRatio')) {
+      textPatch.spaceRatio = undefined;
     }
     if (textTypingState.indent !== null) {
-      textPatch.indent = Math.max(0, Math.min(100, textTypingState.indent)) / 100;
+      collectTextDelta('indent', Math.max(0, Math.min(100, textTypingState.indent)) / 100);
+    } else if (Object.hasOwn(seeded, 'indent')) {
+      textPatch.indent = undefined;
     }
 
-    // Select/toggle 필드: undefined가 아니면 적용 (undefined는 "일치하지 않음"이므로 건너뛰기)
-    if (localTextStyle.fontFamily !== undefined) textPatch.fontFamily = localTextStyle.fontFamily || undefined;
-    if (localTextStyle.fontWeight !== undefined) textPatch.fontWeight = localTextStyle.fontWeight;
-    if (localTextStyle.fontStyle !== undefined) textPatch.fontStyle = localTextStyle.fontStyle;
-    if (localTextStyle.color !== undefined) textPatch.color = localTextStyle.color || undefined;
-    // 장식선(decoration) + 선 색상 — null(상속)/''(상속)/string 모두 명시 값으로 전달
-    if (localTextStyle.underline !== undefined) textPatch.underline = localTextStyle.underline;
-    if (localTextStyle.underlineColor !== undefined) textPatch.underlineColor = localTextStyle.underlineColor;
-    if (localTextStyle.breakline !== undefined) textPatch.breakline = localTextStyle.breakline;
-    if (localTextStyle.breaklineColor !== undefined) textPatch.breaklineColor = localTextStyle.breaklineColor;
-    if (localTextStyle.outline !== undefined) textPatch.outline = localTextStyle.outline;
-    if (localTextStyle.outlineColor !== undefined) textPatch.outlineColor = localTextStyle.outlineColor;
+    // Select/toggle 필드: 패널이 emit한 값 그대로 — undefined는 "선택안함"(오버라이드 제거)
+    collectTextDelta('fontFamily', localTextStyle.fontFamily);
+    collectTextDelta('fontWeight', localTextStyle.fontWeight);
+    collectTextDelta('fontStyle', localTextStyle.fontStyle);
+    collectTextDelta('color', localTextStyle.color);
+    collectTextDelta('underline', localTextStyle.underline);
+    collectTextDelta('underlineColor', localTextStyle.underlineColor);
+    collectTextDelta('breakline', localTextStyle.breakline);
+    collectTextDelta('breaklineColor', localTextStyle.breaklineColor);
+    collectTextDelta('outline', localTextStyle.outline);
+    collectTextDelta('outlineColor', localTextStyle.outlineColor);
 
     // lineGap/lineGapMode — 패널이 UnitContext로 변환해 엔진값 쌍으로 저장한 것을 그대로 적용
-    if (localParagraphStyle.lineGap !== undefined) paragraphPatch.lineGap = localParagraphStyle.lineGap;
-    if (localParagraphStyle.lineGapMode !== undefined) paragraphPatch.lineGapMode = localParagraphStyle.lineGapMode;
-    if (localParagraphStyle.textAlign !== undefined) paragraphPatch.textAlign = localParagraphStyle.textAlign;
-    if (localParagraphStyle.verticalAlign !== undefined) paragraphPatch.verticalAlign = localParagraphStyle.verticalAlign;
-    if (localParagraphStyle.hangingPunctuation !== undefined) {
-      paragraphPatch.hangingPunctuation = localParagraphStyle.hangingPunctuation;
-    }
-    if (localParagraphStyle.wordWrap !== undefined) paragraphPatch.wordWrap = localParagraphStyle.wordWrap;
+    collectParagraphDelta('lineGap', localParagraphStyle.lineGap);
+    collectParagraphDelta('lineGapMode', localParagraphStyle.lineGapMode);
+    collectParagraphDelta('textAlign', localParagraphStyle.textAlign);
+    collectParagraphDelta('verticalAlign', localParagraphStyle.verticalAlign);
+    collectParagraphDelta('hangingPunctuation', localParagraphStyle.hangingPunctuation);
+    collectParagraphDelta('wordWrap', localParagraphStyle.wordWrap);
 
     if (Object.keys(textPatch).length > 0) {
       onTextStyleChange(textPatch);
