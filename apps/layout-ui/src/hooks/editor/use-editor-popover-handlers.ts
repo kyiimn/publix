@@ -1,6 +1,7 @@
 import * as React from 'react';
 import type { EditManager, LayoutElement } from 'layout-element/react';
 import type { TextStyle, ParagraphStyle, TextInlineStyle } from 'layout-element/react';
+import { TEXT_INLINE_STYLE_FIELDS } from 'layout-element/react';
 import type { ColumnSetting } from '@/components/editor/column-setting';
 import { resolveParagraphsFromLayouts } from '@/components/editor/column-setting';
 import type { ZIndexOrder } from '@/components/editor/toolbar/shared';
@@ -24,19 +25,6 @@ import {
 } from '@/components/editor/layout-editor-utils';
 
 /**
- * TextStyle → TextInlineStyle로 전달 가능한 인라인 필드 집합 (pending 스타일 저장용).
- *
- * `keyof TextInlineStyle` satisfies로 선언하여 엔진 타입에 필드가 추가/제거되면
- * 이 목록이 컴파일타임에 누락/불일치를 검출한다.
- */
-const PENDING_INLINE_FIELDS = [
-  'fontFamily', 'fontSize', 'fontWeight', 'fontStyle', 'color',
-  'letterSpacing', 'widthRatio', 'spaceRatio',
-  'underline', 'breakline', 'outline',
-  'underlineColor', 'breaklineColor', 'outlineColor',
-] as const satisfies readonly (keyof TextInlineStyle)[];
-
-/**
  * patch를 인라인 필드만 추려 pending 스타일로 병합한다.
  *
  * pending은 "이후 입력에 적용될 **전체** 인라인 스타일"이다 — 최초 설정 시
@@ -57,7 +45,7 @@ const applyPendingPatch = (
   patch: Partial<TextStyle>,
 ): Partial<TextInlineStyle> => {
   const merged: Record<string, unknown> = { ...base };
-  for (const field of PENDING_INLINE_FIELDS) {
+  for (const field of TEXT_INLINE_STYLE_FIELDS) {
     if (!Object.prototype.hasOwnProperty.call(patch, field)) continue;
     const value = patch[field as keyof TextStyle];
     if (value === undefined) {
