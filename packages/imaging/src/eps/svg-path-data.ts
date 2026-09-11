@@ -178,6 +178,12 @@ const parseSvgTransform = (attrValue: string): AffineTransform | null => {
     result = composeTransforms(step, result);
   }
 
+  // 지원 함수를 모두 제거한 뒤에도 함수 호출 토큰이 남으면 미지원 함수가
+  // 섞인 속성이다 — 문서화된 계약대로 null을 반환해 path를 클립에서 제외한다.
+  // (함수만 제거하면 `scale(2) perspective(400)` 같은 혼합 속성이 잘못 수용된다)
+  const remaining = attrValue.replace(functionPattern, '').trim();
+  if (/\w+\s*\(/.test(remaining)) return null;
+
   return matched ? result : null;
 };
 
@@ -221,10 +227,14 @@ const serializeCommands = (
 
   let curX = 0;
   let curY = 0;
+  let subpathStartX = 0;
+  let subpathStartY = 0;
   let prevCubicCtrlX = 0;
   let prevCubicCtrlY = 0;
   let prevQuadCtrlX = 0;
   let prevQuadCtrlY = 0;
+  let lastWasCubic = false;
+  let lastWasQuad = false;
 
   for (const cmd of commands) {
     switch (cmd.code) {
@@ -233,10 +243,14 @@ const serializeCommands = (
         tokens.push(`M ${fmt(x)} ${fmt(y)}`);
         curX = cmd.x;
         curY = cmd.y;
+        subpathStartX = curX;
+        subpathStartY = curY;
         prevCubicCtrlX = curX;
         prevCubicCtrlY = curY;
         prevQuadCtrlX = curX;
         prevQuadCtrlY = curY;
+        lastWasCubic = false;
+        lastWasQuad = false;
         break;
       }
       case 'L': {
@@ -248,6 +262,8 @@ const serializeCommands = (
         prevCubicCtrlY = curY;
         prevQuadCtrlX = curX;
         prevQuadCtrlY = curY;
+        lastWasCubic = false;
+        lastWasQuad = false;
         break;
       }
       case 'H': {
@@ -259,6 +275,8 @@ const serializeCommands = (
         prevCubicCtrlY = curY;
         prevQuadCtrlX = curX;
         prevQuadCtrlY = curY;
+        lastWasCubic = false;
+        lastWasQuad = false;
         break;
       }
       case 'V': {
@@ -270,6 +288,8 @@ const serializeCommands = (
         prevCubicCtrlY = curY;
         prevQuadCtrlX = curX;
         prevQuadCtrlY = curY;
+        lastWasCubic = false;
+        lastWasQuad = false;
         break;
       }
       case 'C': {
@@ -281,10 +301,16 @@ const serializeCommands = (
         curY = cmd.y;
         prevCubicCtrlX = cmd.x2;
         prevCubicCtrlY = cmd.y2;
+        lastWasCubic = true;
+        lastWasQuad = false;
         break;
       }
       case 'S': {
-        // SVG spec: 첫 제어점은 직전 C/S 의 두 번째 제어점을 현재 점에 대해 반사
+        // SVG spec: 직전 커맨드가 C/S가 아니면 현재 점이 첫 제어점이 된다
+        if (!lastWasCubic) {
+          prevCubicCtrlX = curX;
+          prevCubicCtrlY = curY;
+        }
         const x1 = 2 * curX - prevCubicCtrlX;
         const y1 = 2 * curY - prevCubicCtrlY;
         const [tx1, ty1] = applyTransform(matrix, x1, y1);
@@ -295,6 +321,8 @@ const serializeCommands = (
         curY = cmd.y;
         prevCubicCtrlX = cmd.x2;
         prevCubicCtrlY = cmd.y2;
+        lastWasCubic = true;
+        lastWasQuad = false;
         break;
       }
       case 'Q': {
@@ -305,10 +333,16 @@ const serializeCommands = (
         curY = cmd.y;
         prevQuadCtrlX = cmd.x1;
         prevQuadCtrlY = cmd.y1;
+        lastWasQuad = true;
+        lastWasCubic = false;
         break;
       }
       case 'T': {
-        // SVG spec: 제어점은 직전 Q/T 의 제어점을 현재 점에 대해 반사
+        // SVG spec: 직전 커맨드가 Q/T가 아니면 현재 점이 제어점이 된다
+        if (!lastWasQuad) {
+          prevQuadCtrlX = curX;
+          prevQuadCtrlY = curY;
+        }
         const qx = 2 * curX - prevQuadCtrlX;
         const qy = 2 * curY - prevQuadCtrlY;
         const [tx, ty] = applyTransform(matrix, qx, qy);
@@ -318,10 +352,22 @@ const serializeCommands = (
         curY = cmd.y;
         prevQuadCtrlX = qx;
         prevQuadCtrlY = qy;
+        lastWasQuad = true;
+        lastWasCubic = false;
         break;
       }
       case 'Z': {
         tokens.push('Z');
+        // SVG spec: closepath는 현재 점을 서브패스 시작점으로 되돌린다 —
+        // 다음 커맨드의 반사 대상도 이 복귀 점이므로 추적 상태를 여기에 둔다.
+        curX = subpathStartX;
+        curY = subpathStartY;
+        prevCubicCtrlX = curX;
+        prevCubicCtrlY = curY;
+        prevQuadCtrlX = curX;
+        prevQuadCtrlY = curY;
+        lastWasCubic = false;
+        lastWasQuad = false;
         break;
       }
       default:

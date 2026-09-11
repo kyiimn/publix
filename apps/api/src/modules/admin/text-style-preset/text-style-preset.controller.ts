@@ -1,6 +1,6 @@
 import { Request, Response, NextFunction } from "express";
 import { TextStylePresetService } from "./text-style-preset.service";
-import { createTextStylePresetSchema, updateTextStylePresetSchema, uidParamSchema, textStylePresetListQuerySchema } from "@paper-gen/dto";
+import { createTextStylePresetSchema, updateTextStylePresetSchema, reorderTextStylePresetSchema, uidParamSchema, textStylePresetListQuerySchema } from "@paper-gen/dto";
 import { requireUser } from "@/lib/request-guards";
 import { logService } from "@/modules/log/log.service";
 import { extractActor } from "@/modules/log/log-context";
@@ -67,7 +67,7 @@ export class TextStylePresetController {
         module: LogModule.ADMIN,
         entityType: "TextStylePresetInfo",
         entityUid: uid,
-        after: { sort: dto.sort, isUse: dto.isUse },
+        after: { data: dto.data, sort: dto.sort, isUse: dto.isUse },
       });
 
       res.status(200).json({ ok: true, data: entity });
@@ -92,6 +92,28 @@ export class TextStylePresetController {
       });
 
       res.status(204).send();
+    } catch (error) {
+      next(error);
+    }
+  };
+
+  reorder = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+    try {
+      const user = requireUser(req);
+      const dto = reorderTextStylePresetSchema.parse(req.body);
+      const entities = await this._service.reorder(user.companyUid, dto);
+
+      const actor = extractActor(user, req);
+      actor.requestId = req.requestId;
+      await logService.log(actor, {
+        action: LogAction.UPDATE,
+        module: LogModule.ADMIN,
+        entityType: "TextStylePresetInfo",
+        entityUid: dto.mediaUid,
+        after: { uids: dto.uids },
+      });
+
+      res.status(200).json({ ok: true, data: entities });
     } catch (error) {
       next(error);
     }

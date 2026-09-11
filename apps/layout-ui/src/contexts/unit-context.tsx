@@ -34,6 +34,7 @@ import { fetchApi, ApiError } from '@/lib/api';
 import { createLogger } from '@paper-gen/core';
 import type { CompanyUnitConfig, LineGapStyleValue } from '@/lib/units';
 import type { UnitInfoResponse } from '@paper-gen/dto';
+import { DEFAULT_FONT_SIZE_UNIT, DEFAULT_LINE_GAP_UNIT, DEFAULT_LETTER_SPACING_UNIT } from '@paper-gen/dto';
 import {
   getUnitLabel,
   convertFontSizeToUi,
@@ -130,9 +131,9 @@ const UnitContext = React.createContext<UnitContextValue | null>(null);
  * 설정이 없는 업체(404)나 로딩 실패 시 이 값으로 동작한다.
  */
 const DEFAULT_COMPANY_UNIT_CONFIG: CompanyUnitConfig = {
-  fontSize: 'mm',
-  lineGap: 'percent',
-  letterSpacing: 'percent',
+  fontSize: DEFAULT_FONT_SIZE_UNIT,
+  lineGap: DEFAULT_LINE_GAP_UNIT,
+  letterSpacing: DEFAULT_LETTER_SPACING_UNIT,
 };
 
 type UnitProviderProps = {

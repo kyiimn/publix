@@ -22,7 +22,8 @@ import {
 /**
  * 밑줄/취소선/외곽선 엔진 기본값.
  * layout-element `TextStyle`의 기본값(false/false/0, 색상 '' = 글자색 따름)과 일치한다.
- * 엔진 dist에는 아직 export되지 않아 로컬로 정의한다.
+ * 엔진 `constants/defaults.ts`가 단일 소스이며, dist(`layout-element/react`)로
+ * export되어 있다 — 아래 상수는 엔진 기본값과 동기화를 유지한다.
  */
 const DEFAULT_UNDERLINE = false;
 const DEFAULT_BREAKLINE = false;

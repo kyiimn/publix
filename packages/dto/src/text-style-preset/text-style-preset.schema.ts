@@ -80,3 +80,25 @@ export type TextStylePresetListQuery = z.infer<typeof textStylePresetListQuerySc
 
 export type CreateTextStylePresetRequest = z.infer<typeof createTextStylePresetSchema>;
 export type UpdateTextStylePresetRequest = z.infer<typeof updateTextStylePresetSchema>;
+/**
+ * Schema for reordering text style presets within a media.
+ * `uids` is the full ordered list of preset uids for the media —
+ * the array index becomes the new `sort` value.
+ *
+ * PostgreSQL does not support deferred unique constraints (Prisma
+ * `setDeferredMode` is MySQL-only), so the service applies the updates in a
+ * transaction by first shifting all rows into a negative offset range and
+ * then writing the final values — this avoids P2002 on every intermediate
+ * state, including direct swaps.
+ *
+ * @example
+ * // 프리셋 순서 일괄 재정렬 (배열 인덱스가 새 sort)
+ * { mediaUid: "a1b2c3d4-...", uids: ["uid-2", "uid-1", "uid-3"] }
+ */
+export const reorderTextStylePresetSchema = z.object({
+  mediaUid: z.string().uuid(),
+  /** 전체 순서 목록 — 배열 인덱스 = 새 sort 값 */
+  uids: z.array(z.string().uuid()).min(1),
+});
+
+export type ReorderTextStylePresetRequest = z.infer<typeof reorderTextStylePresetSchema>;

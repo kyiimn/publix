@@ -103,6 +103,9 @@ const DECORATION_TOGGLE_OPTIONS: {
     { field: 'breakline', colorField: 'breaklineColor', label: '취소선', icon: <Strikethrough fontSize="small" /> },
     { field: 'outline', colorField: 'outlineColor', label: '외곽선', icon: <TypeOutline fontSize="small" /> },
   ];
+
+/** 외곽선(outline) 토글 시 주입하는 두께 (em) — 툴바(text-style-toolbar-group)와 동일 값 */
+const OUTLINE_TOGGLE_THICKNESS = 0.02;
 export interface TextStylePanelProps {
   /** 현재 글자 스타일 값. undefined 필드는 "선택안함"으로 표시 */
   textStyle: PartialTextStyle;
@@ -204,10 +207,24 @@ export function TextStylePanel({
   /**
    * 장식선(underline/breakline/outline) 토글. 3상태 사이클:
    * undefined(선택안함) → false(끔) → true(켬) → undefined.
+   *
+   * outline은 숫자 필드(em)라 값 도메인이 다르다 — 툴바와 동일한 사이클:
+   * undefined(선택안함) → 0(끔, 명시 OFF) → OUTLINE_TOGGLE_THICKNESS(켬) → undefined.
+   * active 판정도 `outline > 0` (0은 명시 OFF로 비활성 표시).
    */
   const handleDecorationToggle = React.useCallback(
     (opt: (typeof DECORATION_TOGGLE_OPTIONS)[number]) => {
       const current = ts[opt.field];
+      if (opt.field === 'outline') {
+        if (current === undefined) {
+          onTextStyleChange({ outline: 0 });
+        } else if (current === 0) {
+          onTextStyleChange({ outline: OUTLINE_TOGGLE_THICKNESS });
+        } else {
+          onTextStyleChange({ outline: undefined });
+        }
+        return;
+      }
       if (current === undefined) {
         onTextStyleChange({ [opt.field]: false } as PartialTextStyle);
       } else if (!current) {
@@ -437,7 +454,11 @@ export function TextStylePanel({
               key={opt.field}
               icon={opt.icon}
               label={opt.label}
-              active={typeof ts[opt.field] === 'boolean' ? (ts[opt.field] as boolean) : undefined}
+              active={
+                opt.field === 'outline'
+                  ? ts.outline !== undefined ? ts.outline > 0 : undefined
+                  : typeof ts[opt.field] === 'boolean' ? (ts[opt.field] as boolean) : undefined
+              }
               disabled={textStyleDisabled}
               size="sm"
               className="py-4 border-0"

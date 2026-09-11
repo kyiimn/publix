@@ -1,20 +1,11 @@
 import { prisma } from "@paper-gen/db";
-import { createLogger } from "@paper-gen/core";
+import { createLogger, ErrorCode } from "@paper-gen/core";
 import { HttpError } from "@/lib/http-error";
 import { throwPrismaAsHttpError } from "@/lib/db-error";
 import type { UpdateUnitInfoRequest, UnitInfoResponse } from "@paper-gen/dto";
-import { FontSizeUnit, LineGapUnit, LetterSpacingUnit } from "@paper-gen/dto";
+import { DEFAULT_FONT_SIZE_UNIT, DEFAULT_LINE_GAP_UNIT, DEFAULT_LETTER_SPACING_UNIT } from "@paper-gen/dto";
 
 const logger = createLogger("UnitInfoService");
-
-/** DB에 설정 행이 없을 때 upsert 생성 시 채워지는 기본값 — UnitInfo 컬럼 default와 동일해야 한다. */
-export const UNIT_INFO_DEFAULT: UnitInfoResponse = {
-  uid: "",
-  companyUid: "",
-  fontSize: FontSizeUnit.MM,
-  lineGap: LineGapUnit.PERCENT,
-  letterSpacing: LetterSpacingUnit.PERCENT,
-};
 
 /** `prisma.unitInfo` 행 → 응답 DTO 매핑 (get/save 공용). */
 const formatRow = (row: {
@@ -49,7 +40,7 @@ export class UnitInfoService {
   get = async (companyUid: string): Promise<UnitInfoResponse> => {
     const unitInfo = await prisma.unitInfo.findUnique({ where: { companyUid } });
     if (!unitInfo) {
-      throw new HttpError(404, "UnitInfo not found", "NOT_FOUND");
+      throw new HttpError(404, "UnitInfo not found", ErrorCode.NOT_FOUND);
     }
     return formatRow(unitInfo);
   };
@@ -77,9 +68,9 @@ export class UnitInfoService {
         where: { companyUid },
         create: {
           companyUid,
-          fontSize: dto.fontSize ?? UNIT_INFO_DEFAULT.fontSize,
-          lineGap: dto.lineGap ?? UNIT_INFO_DEFAULT.lineGap,
-          letterSpacing: dto.letterSpacing ?? UNIT_INFO_DEFAULT.letterSpacing,
+          fontSize: dto.fontSize ?? DEFAULT_FONT_SIZE_UNIT,
+          lineGap: dto.lineGap ?? DEFAULT_LINE_GAP_UNIT,
+          letterSpacing: dto.letterSpacing ?? DEFAULT_LETTER_SPACING_UNIT,
         },
         update: {
           ...(dto.fontSize !== undefined && { fontSize: dto.fontSize }),

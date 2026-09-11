@@ -11,6 +11,7 @@ router.get("/", controller.getAll);
 router.get("/:uid", controller.getByUid);
 router.post("/", controller.create);
 router.patch("/:uid", controller.update);
+router.post("/reorder", controller.reorder);
 router.delete("/:uid", controller.delete);
 
 export default router;

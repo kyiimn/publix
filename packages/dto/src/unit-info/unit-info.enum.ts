@@ -46,3 +46,12 @@ export const LetterSpacingUnit = {
 } as const;
 
 export type LetterSpacingUnit = (typeof LetterSpacingUnit)[keyof typeof LetterSpacingUnit];
+
+/** 글자크기 단위 기본값 — `UnitInfo.fontSize` DB 컬럼 default와 동일 */
+export const DEFAULT_FONT_SIZE_UNIT = FontSizeUnit.MM;
+
+/** 행간 단위 기본값 — `UnitInfo.lineGap` DB 컬럼 default와 동일 */
+export const DEFAULT_LINE_GAP_UNIT = LineGapUnit.PERCENT;
+
+/** 자간 단위 기본값 — `UnitInfo.letterSpacing` DB 컬럼 default와 동일 */
+export const DEFAULT_LETTER_SPACING_UNIT = LetterSpacingUnit.PERCENT;

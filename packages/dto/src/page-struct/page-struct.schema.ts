@@ -5,6 +5,12 @@ import { z } from "zod";
  * layout-element의 TextStyle 타입과 동일한 구조를 가지며,
  * 모든 필드가 선택적이다.
  */
+/**
+ * 글자 스타일 Zod 스키마.
+ * layout-element의 TextStyle 타입과 동일한 구조를 가지며,
+ * 모든 필드가 선택적이다. 밑줄/취소선/외곽선 장식 필드를 포함한다 —
+ * 색상 미지정('' 또는 생략) 시 글자 색상을 따른다.
+ */
 export const textStyleSchema = z.object({
   color: z.string().min(1, "색상을 선택하세요").optional(),
   fontFamily: z.string().min(1, "글꼴을 선택하세요").optional(),
@@ -15,6 +21,12 @@ export const textStyleSchema = z.object({
   widthRatio: z.number().positive().optional(),
   spaceRatio: z.number().positive().optional(),
   indent: z.number().min(0).optional(),
+  underline: z.boolean().optional(),
+  underlineColor: z.string().optional(),
+  breakline: z.boolean().optional(),
+  breaklineColor: z.string().optional(),
+  outline: z.number().min(0).optional(),
+  outlineColor: z.string().optional(),
 });
 
 /**

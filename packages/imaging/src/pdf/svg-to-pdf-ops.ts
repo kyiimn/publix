@@ -51,11 +51,18 @@ export function transformSvgPathToPdfOps(
 
   let curX = 0;
   let curY = 0;
-  // 직전 곡선의 두 번째 제어점 — S/T 의 반사 제어점 계산에 필요 (SVG spec)
+  // 현재 서브패스의 시작점 — closepath 후 현재 점이 여기로 복귀한다 (SVG spec)
+  let subpathStartX = 0;
+  let subpathStartY = 0;
+  // 직전 곡선의 두 번째/단일 제어점 — S/T 의 반사 제어점 계산에 필요 (SVG spec)
   let prevCubicCtrlX = 0;
   let prevCubicCtrlY = 0;
   let prevQuadCtrlX = 0;
   let prevQuadCtrlY = 0;
+  // 직전 커맨드가 해당 곡선 패밀리였는지 — S/T의 반사 대상 판정용 (SVG spec:
+  // S는 직전이 C/S일 때만 반사, T는 직전이 Q/T일 때만 반사. 그 외는 현재 점 사용)
+  let lastWasCubic = false;
+  let lastWasQuad = false;
 
   for (const cmd of commands) {
     switch (cmd.code) {
@@ -63,10 +70,14 @@ export function transformSvgPathToPdfOps(
         operators.push(moveTo(transX(cmd.x), transY(cmd.y)));
         curX = cmd.x;
         curY = cmd.y;
+        subpathStartX = curX;
+        subpathStartY = curY;
         prevCubicCtrlX = curX;
         prevCubicCtrlY = curY;
         prevQuadCtrlX = curX;
         prevQuadCtrlY = curY;
+        lastWasCubic = false;
+        lastWasQuad = false;
         break;
 
       case 'L':
@@ -77,6 +88,8 @@ export function transformSvgPathToPdfOps(
         prevCubicCtrlY = curY;
         prevQuadCtrlX = curX;
         prevQuadCtrlY = curY;
+        lastWasCubic = false;
+        lastWasQuad = false;
         break;
 
       case 'H':
@@ -86,6 +99,8 @@ export function transformSvgPathToPdfOps(
         prevCubicCtrlY = curY;
         prevQuadCtrlX = curX;
         prevQuadCtrlY = curY;
+        lastWasCubic = false;
+        lastWasQuad = false;
         break;
 
       case 'V':
@@ -95,6 +110,8 @@ export function transformSvgPathToPdfOps(
         prevCubicCtrlY = curY;
         prevQuadCtrlX = curX;
         prevQuadCtrlY = curY;
+        lastWasCubic = false;
+        lastWasQuad = false;
         break;
 
       case 'C': {
@@ -109,11 +126,18 @@ export function transformSvgPathToPdfOps(
         curY = cmd.y;
         prevCubicCtrlX = cmd.x2;
         prevCubicCtrlY = cmd.y2;
+        lastWasCubic = true;
+        lastWasQuad = false;
         break;
       }
 
       case 'S': {
-        // SVG spec: 첫 제어점은 직전 C/S 의 제어점을 현재 점에 대해 반사
+        // SVG spec: 직전 커맨드가 C/S가 아니면 현재 점이 첫 제어점이 된다
+        // (반사 = 현재 점에 대해 자기 자신을 반사 → 현재 점 그대로)
+        if (!lastWasCubic) {
+          prevCubicCtrlX = curX;
+          prevCubicCtrlY = curY;
+        }
         const cp1x = 2 * curX - prevCubicCtrlX;
         const cp1y = 2 * curY - prevCubicCtrlY;
 
@@ -128,6 +152,8 @@ export function transformSvgPathToPdfOps(
         curY = cmd.y;
         prevCubicCtrlX = cmd.x2;
         prevCubicCtrlY = cmd.y2;
+        lastWasCubic = true;
+        lastWasQuad = false;
         break;
       }
 
@@ -148,11 +174,17 @@ export function transformSvgPathToPdfOps(
         curY = cmd.y;
         prevQuadCtrlX = cmd.x1;
         prevQuadCtrlY = cmd.y1;
+        lastWasQuad = true;
+        lastWasCubic = false;
         break;
       }
 
       case 'T': {
-        // SVG spec: 제어점은 직전 Q/T 의 제어점을 현재 점에 대해 반사
+        // SVG spec: 직전 커맨드가 Q/T가 아니면 현재 점이 제어점이 된다
+        if (!lastWasQuad) {
+          prevQuadCtrlX = curX;
+          prevQuadCtrlY = curY;
+        }
         const qx = 2 * curX - prevQuadCtrlX;
         const qy = 2 * curY - prevQuadCtrlY;
         const cp1x = curX + (2 / 3) * (qx - curX);
@@ -171,11 +203,23 @@ export function transformSvgPathToPdfOps(
         curY = cmd.y;
         prevQuadCtrlX = qx;
         prevQuadCtrlY = qy;
+        lastWasQuad = true;
+        lastWasCubic = false;
         break;
       }
 
       case 'Z':
         operators.push(closePath());
+        // SVG spec: closepath는 현재 점을 서브패스 시작점으로 되돌린다 —
+        // 다음 커맨드의 반사 대상도 이 복귀 점이므로 추적 상태를 여기에 둔다.
+        curX = subpathStartX;
+        curY = subpathStartY;
+        prevCubicCtrlX = curX;
+        prevCubicCtrlY = curY;
+        prevQuadCtrlX = curX;
+        prevQuadCtrlY = curY;
+        lastWasCubic = false;
+        lastWasQuad = false;
         break;
     }
   }

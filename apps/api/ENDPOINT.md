@@ -544,15 +544,22 @@ Standard CRUD: `pageStructListQuerySchema`, `createPageStructSchema`, `updatePag
 
 ### TextStylePreset — `/admin/text-style-preset`
 
-Standard CRUD: `textStylePresetListQuerySchema`, `createTextStylePresetSchema`, `updateTextStylePresetSchema`.
+Standard CRUD: `textStylePresetListQuerySchema`, `createTextStylePresetSchema`, `updateTextStylePresetSchema`, `reorderTextStylePresetSchema`.
 
 Unique keys: `(mediaUid, name)`, `(mediaUid, sort)`. `sort` is required on create (no default).
+
+Because PostgreSQL does not support deferred unique constraints, single-row
+PATCHes cannot swap `sort` between two presets (P2002 → 422). Use `POST
+/reorder` for reordering: it shifts all rows into a negative temporary range
+inside a transaction before writing the final values, so any permutation —
+including direct swaps — succeeds atomically.
 
 | Method | Path                            | Response                                              |
 |--------|---------------------------------|-------------------------------------------------------|
 | GET    | `/admin/text-style-preset`      | `200 { ok, data: { items, total, page?, limit? } }`   |
 | GET    | `/admin/text-style-preset/:uid` | `200 { ok, data: textStylePreset }`                   |
 | POST   | `/admin/text-style-preset`      | `201 { ok, data: textStylePreset }`                   |
+| POST   | `/admin/text-style-preset/reorder` | `200 { ok, data: textStylePreset[] }` — body `{ mediaUid, uids: string[] }`; array index becomes the new `sort` |
 | PATCH  | `/admin/text-style-preset/:uid` | `200 { ok, data: textStylePreset }`                   |
 | DELETE | `/admin/text-style-preset/:uid` | `204`                                                 |
 
@@ -663,6 +670,44 @@ Company-scoped printer (device) management. Each printer belongs to a media and 
   mediaName: string               // flattened from media
 }
 ```
+
+### UnitInfo — `/admin/unit-info`
+
+Company-level typesetting unit setting — one row per company (1:1). No uid
+routes: GET (read, 404 contract) + PUT (idempotent upsert by JWT `companyUid`).
+
+| Method | Path                | Validation                       | Response                                    |
+|--------|---------------------|----------------------------------|---------------------------------------------|
+| GET    | `/admin/unit-info`  | —                                | `200 { ok, data: unitInfo }` / `404 { ok: false, message, code: NOT_FOUND }` when not configured |
+| PUT    | `/admin/unit-info`  | body: `updateUnitInfoSchema`     | `200 { ok, data: unitInfo }` (create or update — always 200) |
+
+`GET` 404 means "not configured yet" — the client falls back to the DB column
+defaults (`fontSize: mm`, `lineGap: percent`, `letterSpacing: percent`). `PUT`
+is upsert: missing fields fall back to the same defaults on create. A
+before/after audit snapshot is written on every save (CREATE on first save,
+UPDATE afterwards).
+
+**`PUT /admin/unit-info` body (`updateUnitInfoSchema`):**
+
+| Field          | Type                              | Required | Validation                          |
+|----------------|-----------------------------------|----------|-------------------------------------|
+| `fontSize`     | `"Q" \| "pt" \| "mm"`             | no       | omitted fields are left unchanged   |
+| `lineGap`      | `"H" \| "pt" \| "mm" \| "percent"` | no       | —                                   |
+| `letterSpacing`| `"U" \| "percent"`                | no       | —                                   |
+
+**`unitInfo` response (`UnitInfoResponse`):**
+
+```ts
+{
+  uid: string
+  companyUid: string
+  fontSize: "Q" | "pt" | "mm"
+  lineGap: "H" | "pt" | "mm" | "percent"
+  letterSpacing: "U" | "percent"
+}
+```
+
+The same resource is exposed read-only at `GET /code/unit-info` (all users).
 
 ---
 
@@ -1006,6 +1051,7 @@ Middleware (router level): `authenticate` → `requireCompanyScope`
 | GET    | `/code/printer-driver`     | `200 { ok, data: { items, total } }`                   |
 | GET    | `/code/printer-driver/:driver` | `200 { ok, data: printerDriver }`                 |
 | GET    | `/code/printer-info`       | `200 { ok, data: { items, total } }`                   |
+| GET    | `/code/unit-info`          | `200 { ok, data: unitInfo }` / `404` when not configured |
 
 > `page-header` and `page-template` only have list endpoints (no `/:uid` GET).
 > `printer-driver` and `printer-info` are system-wide / media-scoped resources exposed read-only here (same `isUse=true` server-side filter applies). `printer-driver/:driver` takes the driver PK string (not a UUID).

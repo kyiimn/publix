@@ -5,7 +5,7 @@ import { throwPrismaAsHttpError } from "@/lib/db-error";
 import { assertMediaOwnership } from "@/lib/scope-assertions";
 import { MEDIA_SCOPE_INCLUDE, formatMediaScoped } from "@/lib/media-scope";
 import { DEFAULT_LIMIT } from "@paper-gen/dto";
-import type { CreateTextStylePresetRequest, UpdateTextStylePresetRequest, TextStylePresetListQuery } from "@paper-gen/dto";
+import type { CreateTextStylePresetRequest, UpdateTextStylePresetRequest, TextStylePresetListQuery, ReorderTextStylePresetRequest } from "@paper-gen/dto";
 
 const logger = createLogger("TextStylePresetService");
 
@@ -92,5 +92,61 @@ export class TextStylePresetService {
     await this.getByUid(companyUid, uid);
     await prisma.textStylePresetInfo.delete({ where: { uid } });
     logger.log("TextStylePreset deleted", { uid });
+  };
+
+  /**
+   * 한 매체 내 프리셋 순서를 일괄 재정렬한다.
+   * `uids`의 배열 인덱스가 새 `sort` 값이 된다.
+   *
+   * PostgreSQL은 deferred unique constraint를 지원하지 않으므로(Prisma
+   * `setDeferredMode`는 MySQL 전용), 트랜잭션 안에서 전 행을 음수 임시
+   * 오프셋으로 먼저 밀어낸 뒤 최종 값을 쓴다 — 직접 스왑을 포함한 모든
+   * 중간 상태에서 P2002가 발생하지 않는다.
+   *
+   * 모든 uid가 해당 매체에 속해야 하며(소유 검증), 누락·미소속 uid는 404.
+   *
+   * @param companyUid - 업체 UID (JWT companyUid)
+   * @param dto - 매체 UID + 전체 순서 목록
+   * @returns 재정렬된 프리셋 목록 (media 스코프 정보 포함)
+   * @throws HttpError 404 - 목록에 없는 uid 또는 타 매체 프리셋 포함
+   * @throws HttpError 422 - DB 제약 위반 (prisma error 매핑)
+   */
+  reorder = async (companyUid: string, dto: ReorderTextStylePresetRequest) => {
+    await assertMediaOwnership(companyUid, dto.mediaUid);
+
+    const rows = await prisma.textStylePresetInfo.findMany({
+      where: { mediaUid: dto.mediaUid, uid: { in: dto.uids } },
+      select: { uid: true },
+    });
+    const foundUids = new Set(rows.map((r) => r.uid));
+    const missing = dto.uids.filter((uid) => !foundUids.has(uid));
+    if (missing.length > 0) {
+      throw new HttpError(404, `TextStylePreset not found: ${missing.join(", ")}`, ErrorCode.NOT_FOUND);
+    }
+
+    try {
+      const entities = await prisma.$transaction(async (tx) => {
+        // 1차 패스: 전체를 음수 임시 sort로 이동 — 목표 범위(0..n-1)와 겹치지 않는다
+        await tx.textStylePresetInfo.updateMany({
+          where: { mediaUid: dto.mediaUid, uid: { in: dto.uids } },
+          data: { sort: { decrement: 1_000_000 } },
+        });
+        // 2차 패스: 배열 인덱스 = 최종 sort
+        const updated = await Promise.all(
+          dto.uids.map((uid, index) =>
+            tx.textStylePresetInfo.update({
+              where: { uid },
+              data: { sort: index },
+              include: MEDIA_SCOPE_INCLUDE,
+            }),
+          ),
+        );
+        return updated;
+      });
+      logger.log("TextStylePreset reordered", { mediaUid: dto.mediaUid, count: dto.uids.length });
+      return entities.map(formatMediaScoped);
+    } catch (error) {
+      throwPrismaAsHttpError(error, { sort: "sort" });
+    }
   };
 }

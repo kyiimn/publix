@@ -15,6 +15,9 @@ import {
   FontSizeUnit as FontSizeUnitEnum,
   LineGapUnit as LineGapUnitEnum,
   LetterSpacingUnit as LetterSpacingUnitEnum,
+  DEFAULT_FONT_SIZE_UNIT,
+  DEFAULT_LINE_GAP_UNIT,
+  DEFAULT_LETTER_SPACING_UNIT,
   type FontSizeUnit,
   type LineGapUnit,
   type LetterSpacingUnit,
@@ -74,9 +77,9 @@ export type UnitInfoFormData = {
  * GET이 404(최초 상태)일 때 이 값으로 폼을 구성하고, 저장 시 upsert로 신규 행이 생성된다.
  */
 const DEFAULT_FORM: UnitInfoFormData = {
-  fontSize: FontSizeUnitEnum.MM,
-  lineGap: LineGapUnitEnum.PERCENT,
-  letterSpacing: LetterSpacingUnitEnum.PERCENT,
+  fontSize: DEFAULT_FONT_SIZE_UNIT,
+  lineGap: DEFAULT_LINE_GAP_UNIT,
+  letterSpacing: DEFAULT_LETTER_SPACING_UNIT,
 };
 
 const isFixedLineGapUnit = (unit: LineGapUnit): boolean => unit !== LineGapUnitEnum.PERCENT;
