@@ -506,6 +506,7 @@ const TextStyleToolbarGroupImpl = ({
           </TooltipContent>
         </Tooltip>
         <StyleToggleButton
+          className="size-7"
           icon={<Underline className="size-4" />}
           label="밑줄"
           tooltip
@@ -525,6 +526,7 @@ const TextStyleToolbarGroupImpl = ({
           onColorChange={(v) => handleTextStyleChange('underlineColor', v)}
         />
         <StyleToggleButton
+          className="size-7"
           icon={<Strikethrough className="size-4" />}
           label="취소선"
           tooltip
@@ -544,6 +546,7 @@ const TextStyleToolbarGroupImpl = ({
           onColorChange={(v) => handleTextStyleChange('breaklineColor', v)}
         />
         <StyleToggleButton
+          className="size-7"
           icon={<TypeOutline className="size-4" />}
           label="외곽선"
           tooltip
