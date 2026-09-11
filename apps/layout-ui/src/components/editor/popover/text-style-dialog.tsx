@@ -255,6 +255,11 @@ export function TextStyleDialog({
         <TextStylePanel
           textStyle={{ ...localTextStyle, ...textTypingValue }}
           paragraphStyle={{ ...localParagraphStyle }}
+          decorationSeed={{
+            underline: textStyleProp?.underline,
+            breakline: textStyleProp?.breakline,
+            outline: textStyleProp?.outline,
+          }}
           onTextStyleChange={(patch) => {
             setLocalTextStyle((prev) => ({ ...prev, ...patch }));
             setTextTypingState((prev) => ({

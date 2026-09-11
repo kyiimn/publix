@@ -125,6 +125,12 @@ export interface TextStylePanelProps {
   paragraphDisabled?: boolean;
   /** 필드 유효성 오류 (page-struct-dialog에서 사용) */
   fieldErrors?: Record<string, string[]>;
+  /**
+   * 장식선(underline/breakline/outline) 최초 주입값.
+   * 정의된 필드는 토글 사이클에서 undefined(선택안함) 단계를 건너뛰고
+   * 2상태(끔↔켬)로 동작한다. 미지정/undefined 필드는 종래 3상태 사이클을 유지한다.
+   */
+  decorationSeed?: Pick<PartialTextStyle, 'underline' | 'breakline' | 'outline'>;
 }
 
 /**
@@ -141,6 +147,7 @@ export function TextStylePanel({
   disabled = false,
   paragraphDisabled,
   fieldErrors,
+  decorationSeed,
 }: TextStylePanelProps): React.ReactElement {
   const {
     labels,
@@ -205,16 +212,30 @@ export function TextStylePanel({
   }, [ts.fontStyle, onTextStyleChange]);
 
   /**
-   * 장식선(underline/breakline/outline) 토글. 3상태 사이클:
+   * 장식선(underline/breakline/outline) 토글.
+   *
+   * 최초 주입값(decorationSeed)이 정의된 필드는 2상태 사이클 — 끔 ↔ 켬 — 으로 동작한다
+   * (주입값이 존재하므로 undefined(선택안함) 단계로 순회할 이유가 없다).
+   * 주입값이 없거나 undefined인 필드는 3상태 사이클:
    * undefined(선택안함) → false(끔) → true(켬) → undefined.
    *
    * outline은 숫자 필드(em)라 값 도메인이 다르다 — 툴바와 동일한 사이클:
    * undefined(선택안함) → 0(끔, 명시 OFF) → OUTLINE_TOGGLE_THICKNESS(켬) → undefined.
+   * 시드가 정의된 outline은 0 ↔ OUTLINE_TOGGLE_THICKNESS 2상태로 동작한다.
    * active 판정도 `outline > 0` (0은 명시 OFF로 비활성 표시).
    */
   const handleDecorationToggle = React.useCallback(
     (opt: (typeof DECORATION_TOGGLE_OPTIONS)[number]) => {
       const current = ts[opt.field];
+      const seed = decorationSeed?.[opt.field];
+      if (seed !== undefined) {
+        if (opt.field === 'outline') {
+          onTextStyleChange({ outline: current === 0 ? OUTLINE_TOGGLE_THICKNESS : 0 });
+          return;
+        }
+        onTextStyleChange({ [opt.field]: !current } as PartialTextStyle);
+        return;
+      }
       if (opt.field === 'outline') {
         if (current === undefined) {
           onTextStyleChange({ outline: 0 });
@@ -233,7 +254,7 @@ export function TextStylePanel({
         onTextStyleChange({ [opt.field]: undefined } as PartialTextStyle);
       }
     },
-    [ts.underline, ts.breakline, ts.outline, onTextStyleChange],
+    [ts.underline, ts.breakline, ts.outline, decorationSeed, onTextStyleChange],
   );
 
   const handleTextAlignChange = React.useCallback(

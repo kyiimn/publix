@@ -797,6 +797,11 @@ export function PageStructDialog({
                       outline: tsOutline,
                       outlineColor: tsOutlineColor,
                     }}
+                    decorationSeed={{
+                      underline: DEFAULT_TEXT_STYLE_SETTING.underline,
+                      breakline: DEFAULT_TEXT_STYLE_SETTING.breakline,
+                      outline: DEFAULT_TEXT_STYLE_SETTING.outline,
+                    }}
                     paragraphStyle={{
                       lineGap: psLineGap,
                       lineGapMode: psLineGapMode,

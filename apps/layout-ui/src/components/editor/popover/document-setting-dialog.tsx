@@ -388,6 +388,11 @@ export function DocumentSettingDialog({
                   outline,
                   outlineColor,
                 }}
+                decorationSeed={{
+                  underline: textStyleProp.underline,
+                  breakline: textStyleProp.breakline,
+                  outline: textStyleProp.outline,
+                }}
                 paragraphStyle={{
                   lineGap,
                   lineGapMode,
