@@ -4,6 +4,7 @@ import { Check } from "lucide-react"
 import { cn } from "@/lib/utils"
 import { Button } from "@/components/ui/button"
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
+import { Kbd, KbdGroup } from "@/components/ui/kbd"
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -34,6 +35,7 @@ export type StyleToggleColorOption = {
  * @param disabled - 비활성화 여부
  * @param size - 버튼 크기 (Button size variant와 동일 값). 기본 'sm'
  * @param tooltip - 툴팁 표시 여부. 기본 true. false면 툴팁 래퍼 없이 버튼만 렌더링
+ * @param shortcutKeys - 툴팁에 표시할 단축키 keycap 라벨 목록. 미지정 시 라벨만 표시
  * @param colorValue - 현재 선 색상. `''`=상속(기본 아이콘 색), `undefined`=미지정, string=지정 색상
  * @param colorOptions - 선택 가능한 색상 목록 (`''` 상속 항목은 컴포넌트가 자동 추가)
  * @param onToggle - 좌클릭 토글 콜백
@@ -63,6 +65,7 @@ export const StyleToggleButton = ({
   disabled,
   size = 'sm',
   tooltip,
+  shortcutKeys,
   colorValue,
   colorOptions,
   onToggle,
@@ -75,6 +78,7 @@ export const StyleToggleButton = ({
   disabled: boolean;
   size?: 'default' | 'sm' | 'xs' | 'icon' | 'icon-sm' | 'icon-xs';
   tooltip?: boolean;
+  shortcutKeys?: readonly string[];
   colorValue: string | undefined;
   colorOptions: readonly StyleToggleColorOption[];
   onToggle: () => void;
@@ -135,7 +139,20 @@ export const StyleToggleButton = ({
               />
             )}
           />
-          <TooltipContent>{label}</TooltipContent>
+          <TooltipContent>
+            {shortcutKeys && shortcutKeys.length > 0 ? (
+              <div className="flex items-center gap-1.5">
+                <span>{label}</span>
+                <KbdGroup>
+                  {shortcutKeys.map((key) => (
+                    <Kbd key={key}>{key}</Kbd>
+                  ))}
+                </KbdGroup>
+              </div>
+            ) : (
+              label
+            )}
+          </TooltipContent>
         </Tooltip>
       ) : (
         <DropdownMenuTrigger

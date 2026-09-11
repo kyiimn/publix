@@ -510,6 +510,7 @@ const TextStyleToolbarGroupImpl = ({
           icon={<Underline className="size-4" />}
           label="밑줄"
           tooltip
+          shortcutKeys={['Ctrl', 'U']}
           active={textStyleProp?.underline}
           disabled={textStyleDisabled}
           colorValue={textStyleProp?.underlineColor}
@@ -530,6 +531,7 @@ const TextStyleToolbarGroupImpl = ({
           icon={<Strikethrough className="size-4" />}
           label="취소선"
           tooltip
+          shortcutKeys={['Ctrl', 'Shift', 'X']}
           active={textStyleProp?.breakline}
           disabled={textStyleDisabled}
           colorValue={textStyleProp?.breaklineColor}
@@ -550,6 +552,7 @@ const TextStyleToolbarGroupImpl = ({
           icon={<TypeOutline className="size-4" />}
           label="외곽선"
           tooltip
+          shortcutKeys={['Ctrl', 'Shift', 'O']}
           active={textStyleProp?.outline !== undefined ? textStyleProp.outline > 0 : undefined}
           disabled={textStyleDisabled}
           colorValue={textStyleProp?.outlineColor}
