@@ -401,29 +401,42 @@ export const mergeParagraphStyle = (paragraph: LayoutParagraphElement): Paragrap
 /**
  * 여러 단락에서 공통으로 겹치는 텍스트 스타일을 계산한다.
  * 값이 서로 다르면 해당 필드를 제거하여 "혼합" 상태를 표현한다.
+ *
+ * 비교 필드는 `TEXT_INLINE_STYLE_FIELDS`(엔진 인라인 14종)에 문단 전용
+ * `indent`를 더한 15종이다 — `mergeTextStyle` 결과는 문단 유효 스타일
+ * 전체이므로 indent 충돌도 감지해야 한다.
+ *
  * @param paragraphs - 선택된 단락 요소 배열 (빈 배열이면 빈 TextStyle 반환)
  * @returns 첫 번째 단락을 기준으로 충돌 필드를 제거한 TextStyle
  */
+const SELECTION_TEXT_STYLE_FIELDS = [
+  'color',
+  'fontFamily',
+  'fontWeight',
+  'fontSize',
+  'fontStyle',
+  'underline',
+  'underlineColor',
+  'breakline',
+  'breaklineColor',
+  'outline',
+  'outlineColor',
+  'letterSpacing',
+  'widthRatio',
+  'spaceRatio',
+  'indent',
+] as const;
+
 export const recomputeSelectionTextStyle = (paragraphs: LayoutParagraphElement[]): TextStyle => {
   if (paragraphs.length === 0) return {};
   const selectionTextStyle = mergeTextStyle(paragraphs[0]!);
   for (let i = 1; i < paragraphs.length; i++) {
     const layoutTextStyle = mergeTextStyle(paragraphs[i]!);
-    if (selectionTextStyle.color !== layoutTextStyle.color) delete selectionTextStyle.color;
-    if (selectionTextStyle.fontFamily !== layoutTextStyle.fontFamily) delete selectionTextStyle.fontFamily;
-    if (selectionTextStyle.fontWeight !== layoutTextStyle.fontWeight) delete selectionTextStyle.fontWeight;
-    if (selectionTextStyle.fontSize !== layoutTextStyle.fontSize) delete selectionTextStyle.fontSize;
-    if (selectionTextStyle.fontStyle !== layoutTextStyle.fontStyle) delete selectionTextStyle.fontStyle;
-    if (selectionTextStyle.underline !== layoutTextStyle.underline) delete selectionTextStyle.underline;
-    if (selectionTextStyle.underlineColor !== layoutTextStyle.underlineColor) delete selectionTextStyle.underlineColor;
-    if (selectionTextStyle.breakline !== layoutTextStyle.breakline) delete selectionTextStyle.breakline;
-    if (selectionTextStyle.breaklineColor !== layoutTextStyle.breaklineColor) delete selectionTextStyle.breaklineColor;
-    if (selectionTextStyle.outline !== layoutTextStyle.outline) delete selectionTextStyle.outline;
-    if (selectionTextStyle.outlineColor !== layoutTextStyle.outlineColor) delete selectionTextStyle.outlineColor;
-    if (selectionTextStyle.letterSpacing !== layoutTextStyle.letterSpacing) delete selectionTextStyle.letterSpacing;
-    if (selectionTextStyle.widthRatio !== layoutTextStyle.widthRatio) delete selectionTextStyle.widthRatio;
-    if (selectionTextStyle.spaceRatio !== layoutTextStyle.spaceRatio) delete selectionTextStyle.spaceRatio;
-    if (selectionTextStyle.indent !== layoutTextStyle.indent) delete selectionTextStyle.indent;
+    for (const field of SELECTION_TEXT_STYLE_FIELDS) {
+      if (selectionTextStyle[field] !== layoutTextStyle[field]) {
+        delete selectionTextStyle[field];
+      }
+    }
   }
   return selectionTextStyle;
 };

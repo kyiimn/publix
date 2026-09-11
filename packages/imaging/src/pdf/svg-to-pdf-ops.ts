@@ -1,4 +1,3 @@
-import { parseSVG, makeAbsolute } from 'svg-path-parser';
 import {
   moveTo,
   lineTo,
@@ -7,6 +6,7 @@ import {
   PDFOperatorNames,
   PDFNumber,
 } from 'pdf-lib';
+import { parseSvgPathCommands } from '../lib/svg-parse.js';
 
 /**
  * SVG path `d` 속성을 pdf-lib `PDFOperator[]`로 변환한다.
@@ -42,149 +42,143 @@ export function transformSvgPathToPdfOps(
   transX: (x: number) => number,
   transY: (y: number) => number,
 ): PDFOperator[] {
-  const cleanD = d.replace(/[\n\r]+/g, ' ').trim();
-
-  if (!cleanD || !/^[Mm]/.test(cleanD)) {
+  const commands = parseSvgPathCommands(d);
+  if (commands === null) {
     return [];
   }
 
-  try {
-    const commands = makeAbsolute(parseSVG(cleanD));
-    const operators: PDFOperator[] = [];
+  const operators: PDFOperator[] = [];
 
-    let curX = 0;
-    let curY = 0;
-    // 직전 곡선의 두 번째 제어점 — S/T 의 반사 제어점 계산에 필요 (SVG spec)
-    let prevCubicCtrlX = 0;
-    let prevCubicCtrlY = 0;
-    let prevQuadCtrlX = 0;
-    let prevQuadCtrlY = 0;
+  let curX = 0;
+  let curY = 0;
+  // 직전 곡선의 두 번째 제어점 — S/T 의 반사 제어점 계산에 필요 (SVG spec)
+  let prevCubicCtrlX = 0;
+  let prevCubicCtrlY = 0;
+  let prevQuadCtrlX = 0;
+  let prevQuadCtrlY = 0;
 
-    for (const cmd of commands) {
-      switch (cmd.code) {
-        case 'M':
-          operators.push(moveTo(transX(cmd.x), transY(cmd.y)));
-          curX = cmd.x;
-          curY = cmd.y;
-          prevCubicCtrlX = curX;
-          prevCubicCtrlY = curY;
-          prevQuadCtrlX = curX;
-          prevQuadCtrlY = curY;
-          break;
+  for (const cmd of commands) {
+    switch (cmd.code) {
+      case 'M':
+        operators.push(moveTo(transX(cmd.x), transY(cmd.y)));
+        curX = cmd.x;
+        curY = cmd.y;
+        prevCubicCtrlX = curX;
+        prevCubicCtrlY = curY;
+        prevQuadCtrlX = curX;
+        prevQuadCtrlY = curY;
+        break;
 
-        case 'L':
-          operators.push(lineTo(transX(cmd.x), transY(cmd.y)));
-          curX = cmd.x;
-          curY = cmd.y;
-          prevCubicCtrlX = curX;
-          prevCubicCtrlY = curY;
-          prevQuadCtrlX = curX;
-          prevQuadCtrlY = curY;
-          break;
+      case 'L':
+        operators.push(lineTo(transX(cmd.x), transY(cmd.y)));
+        curX = cmd.x;
+        curY = cmd.y;
+        prevCubicCtrlX = curX;
+        prevCubicCtrlY = curY;
+        prevQuadCtrlX = curX;
+        prevQuadCtrlY = curY;
+        break;
 
-        case 'H':
-          operators.push(lineTo(transX(cmd.x), transY(cmd.y)));
-          curX = cmd.x;
-          prevCubicCtrlX = curX;
-          prevCubicCtrlY = curY;
-          prevQuadCtrlX = curX;
-          prevQuadCtrlY = curY;
-          break;
+      case 'H':
+        operators.push(lineTo(transX(cmd.x), transY(cmd.y)));
+        curX = cmd.x;
+        prevCubicCtrlX = curX;
+        prevCubicCtrlY = curY;
+        prevQuadCtrlX = curX;
+        prevQuadCtrlY = curY;
+        break;
 
-        case 'V':
-          operators.push(lineTo(transX(cmd.x), transY(cmd.y)));
-          curY = cmd.y;
-          prevCubicCtrlX = curX;
-          prevCubicCtrlY = curY;
-          prevQuadCtrlX = curX;
-          prevQuadCtrlY = curY;
-          break;
+      case 'V':
+        operators.push(lineTo(transX(cmd.x), transY(cmd.y)));
+        curY = cmd.y;
+        prevCubicCtrlX = curX;
+        prevCubicCtrlY = curY;
+        prevQuadCtrlX = curX;
+        prevQuadCtrlY = curY;
+        break;
 
-        case 'C': {
-          operators.push(
-            PDFOperator.of(PDFOperatorNames.AppendBezierCurve, [
-              PDFNumber.of(transX(cmd.x1)), PDFNumber.of(transY(cmd.y1)),
-              PDFNumber.of(transX(cmd.x2)), PDFNumber.of(transY(cmd.y2)),
-              PDFNumber.of(transX(cmd.x)), PDFNumber.of(transY(cmd.y)),
-            ]),
-          );
-          curX = cmd.x;
-          curY = cmd.y;
-          prevCubicCtrlX = cmd.x2;
-          prevCubicCtrlY = cmd.y2;
-          break;
-        }
-
-        case 'S': {
-          // SVG spec: 첫 제어점은 직전 C/S 의 제어점을 현재 점에 대해 반사
-          const cp1x = 2 * curX - prevCubicCtrlX;
-          const cp1y = 2 * curY - prevCubicCtrlY;
-
-          operators.push(
-            PDFOperator.of(PDFOperatorNames.AppendBezierCurve, [
-              PDFNumber.of(transX(cp1x)), PDFNumber.of(transY(cp1y)),
-              PDFNumber.of(transX(cmd.x2)), PDFNumber.of(transY(cmd.y2)),
-              PDFNumber.of(transX(cmd.x)), PDFNumber.of(transY(cmd.y)),
-            ]),
-          );
-          curX = cmd.x;
-          curY = cmd.y;
-          prevCubicCtrlX = cmd.x2;
-          prevCubicCtrlY = cmd.y2;
-          break;
-        }
-
-        case 'Q': {
-          const cp1x = curX + (2 / 3) * (cmd.x1 - curX);
-          const cp1y = curY + (2 / 3) * (cmd.y1 - curY);
-          const cp2x = cmd.x + (2 / 3) * (cmd.x1 - cmd.x);
-          const cp2y = cmd.y + (2 / 3) * (cmd.y1 - cmd.y);
-
-          operators.push(
-            PDFOperator.of(PDFOperatorNames.AppendBezierCurve, [
-              PDFNumber.of(transX(cp1x)), PDFNumber.of(transY(cp1y)),
-              PDFNumber.of(transX(cp2x)), PDFNumber.of(transY(cp2y)),
-              PDFNumber.of(transX(cmd.x)), PDFNumber.of(transY(cmd.y)),
-            ]),
-          );
-          curX = cmd.x;
-          curY = cmd.y;
-          prevQuadCtrlX = cmd.x1;
-          prevQuadCtrlY = cmd.y1;
-          break;
-        }
-
-        case 'T': {
-          // SVG spec: 제어점은 직전 Q/T 의 제어점을 현재 점에 대해 반사
-          const qx = 2 * curX - prevQuadCtrlX;
-          const qy = 2 * curY - prevQuadCtrlY;
-          const cp1x = curX + (2 / 3) * (qx - curX);
-          const cp1y = curY + (2 / 3) * (qy - curY);
-          const cp2x = cmd.x + (2 / 3) * (qx - cmd.x);
-          const cp2y = cmd.y + (2 / 3) * (qy - cmd.y);
-
-          operators.push(
-            PDFOperator.of(PDFOperatorNames.AppendBezierCurve, [
-              PDFNumber.of(transX(cp1x)), PDFNumber.of(transY(cp1y)),
-              PDFNumber.of(transX(cp2x)), PDFNumber.of(transY(cp2y)),
-              PDFNumber.of(transX(cmd.x)), PDFNumber.of(transY(cmd.y)),
-            ]),
-          );
-          curX = cmd.x;
-          curY = cmd.y;
-          prevQuadCtrlX = qx;
-          prevQuadCtrlY = qy;
-          break;
-        }
-
-        case 'Z':
-          operators.push(closePath());
-          break;
+      case 'C': {
+        operators.push(
+          PDFOperator.of(PDFOperatorNames.AppendBezierCurve, [
+            PDFNumber.of(transX(cmd.x1)), PDFNumber.of(transY(cmd.y1)),
+            PDFNumber.of(transX(cmd.x2)), PDFNumber.of(transY(cmd.y2)),
+            PDFNumber.of(transX(cmd.x)), PDFNumber.of(transY(cmd.y)),
+          ]),
+        );
+        curX = cmd.x;
+        curY = cmd.y;
+        prevCubicCtrlX = cmd.x2;
+        prevCubicCtrlY = cmd.y2;
+        break;
       }
+
+      case 'S': {
+        // SVG spec: 첫 제어점은 직전 C/S 의 제어점을 현재 점에 대해 반사
+        const cp1x = 2 * curX - prevCubicCtrlX;
+        const cp1y = 2 * curY - prevCubicCtrlY;
+
+        operators.push(
+          PDFOperator.of(PDFOperatorNames.AppendBezierCurve, [
+            PDFNumber.of(transX(cp1x)), PDFNumber.of(transY(cp1y)),
+            PDFNumber.of(transX(cmd.x2)), PDFNumber.of(transY(cmd.y2)),
+            PDFNumber.of(transX(cmd.x)), PDFNumber.of(transY(cmd.y)),
+          ]),
+        );
+        curX = cmd.x;
+        curY = cmd.y;
+        prevCubicCtrlX = cmd.x2;
+        prevCubicCtrlY = cmd.y2;
+        break;
+      }
+
+      case 'Q': {
+        const cp1x = curX + (2 / 3) * (cmd.x1 - curX);
+        const cp1y = curY + (2 / 3) * (cmd.y1 - curY);
+        const cp2x = cmd.x + (2 / 3) * (cmd.x1 - cmd.x);
+        const cp2y = cmd.y + (2 / 3) * (cmd.y1 - cmd.y);
+
+        operators.push(
+          PDFOperator.of(PDFOperatorNames.AppendBezierCurve, [
+            PDFNumber.of(transX(cp1x)), PDFNumber.of(transY(cp1y)),
+            PDFNumber.of(transX(cp2x)), PDFNumber.of(transY(cp2y)),
+            PDFNumber.of(transX(cmd.x)), PDFNumber.of(transY(cmd.y)),
+          ]),
+        );
+        curX = cmd.x;
+        curY = cmd.y;
+        prevQuadCtrlX = cmd.x1;
+        prevQuadCtrlY = cmd.y1;
+        break;
+      }
+
+      case 'T': {
+        // SVG spec: 제어점은 직전 Q/T 의 제어점을 현재 점에 대해 반사
+        const qx = 2 * curX - prevQuadCtrlX;
+        const qy = 2 * curY - prevQuadCtrlY;
+        const cp1x = curX + (2 / 3) * (qx - curX);
+        const cp1y = curY + (2 / 3) * (qy - curY);
+        const cp2x = cmd.x + (2 / 3) * (qx - cmd.x);
+        const cp2y = cmd.y + (2 / 3) * (qy - cmd.y);
+
+        operators.push(
+          PDFOperator.of(PDFOperatorNames.AppendBezierCurve, [
+            PDFNumber.of(transX(cp1x)), PDFNumber.of(transY(cp1y)),
+            PDFNumber.of(transX(cp2x)), PDFNumber.of(transY(cp2y)),
+            PDFNumber.of(transX(cmd.x)), PDFNumber.of(transY(cmd.y)),
+          ]),
+        );
+        curX = cmd.x;
+        curY = cmd.y;
+        prevQuadCtrlX = qx;
+        prevQuadCtrlY = qy;
+        break;
+      }
+
+      case 'Z':
+        operators.push(closePath());
+        break;
     }
+  }
 
     return operators;
-  } catch {
-    return [];
-  }
 }

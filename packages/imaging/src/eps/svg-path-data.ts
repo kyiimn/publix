@@ -1,5 +1,6 @@
 import { promises as fs } from 'node:fs';
-import { makeAbsolute, parseSVG, type CommandMadeAbsolute } from 'svg-path-parser';
+import type { CommandMadeAbsolute } from 'svg-path-parser';
+import { parseSvgPathCommands } from '../lib/svg-parse.js';
 
 /**
  * SVG path 추출 결과 + 좌표계 메타데이터.
@@ -201,7 +202,10 @@ const applyTransform = (
  * 절대 좌표 명령 시퀀스를 M/L/C/Q/Z 정규형 `d` 문자열로 직렬화한다.
  *
  * H/V 는 L 로 직렬화하고(`makeAbsolute` 가 x/y 를 채워준다),
- * S/T 는 이전 곡선의 제어점 반사 없이 end-point 기반으로 확장한다.
+ * S/T 는 `pdf/svg-to-pdf-ops.ts`와 동일한 SVG 명세 반사 규칙으로 확장한다 —
+ * S 의 첫 제어점은 직전 C/S 의 두 번째 제어점(그 외 커맨드는 현재 점)을
+ * 현재 점에 대해 반사하고, T 의 제어점은 직전 Q/T 의 제어점을 반사한다.
+ * 반사는 원본 좌표에서 수행한 뒤 transform 을 적용한다(affine 이므로 순서 무관).
  * Elliptical arc(A) 는 직선 근사 없이 건너뛴다.
  * 좌표에는 항상 {@link matrix} 를 적용한 뒤 6자리 소수로 반올림한다.
  *
@@ -215,26 +219,57 @@ const serializeCommands = (
 ): string => {
   const tokens: string[] = [];
 
+  let curX = 0;
+  let curY = 0;
+  let prevCubicCtrlX = 0;
+  let prevCubicCtrlY = 0;
+  let prevQuadCtrlX = 0;
+  let prevQuadCtrlY = 0;
+
   for (const cmd of commands) {
     switch (cmd.code) {
       case 'M': {
         const [x, y] = applyTransform(matrix, cmd.x, cmd.y);
         tokens.push(`M ${fmt(x)} ${fmt(y)}`);
+        curX = cmd.x;
+        curY = cmd.y;
+        prevCubicCtrlX = curX;
+        prevCubicCtrlY = curY;
+        prevQuadCtrlX = curX;
+        prevQuadCtrlY = curY;
         break;
       }
       case 'L': {
         const [x, y] = applyTransform(matrix, cmd.x, cmd.y);
         tokens.push(`L ${fmt(x)} ${fmt(y)}`);
+        curX = cmd.x;
+        curY = cmd.y;
+        prevCubicCtrlX = curX;
+        prevCubicCtrlY = curY;
+        prevQuadCtrlX = curX;
+        prevQuadCtrlY = curY;
         break;
       }
       case 'H': {
         const [x, y] = applyTransform(matrix, cmd.x, cmd.y);
         tokens.push(`L ${fmt(x)} ${fmt(y)}`);
+        curX = cmd.x;
+        curY = cmd.y;
+        prevCubicCtrlX = curX;
+        prevCubicCtrlY = curY;
+        prevQuadCtrlX = curX;
+        prevQuadCtrlY = curY;
         break;
       }
       case 'V': {
         const [x, y] = applyTransform(matrix, cmd.x, cmd.y);
         tokens.push(`L ${fmt(x)} ${fmt(y)}`);
+        curX = cmd.x;
+        curY = cmd.y;
+        prevCubicCtrlX = curX;
+        prevCubicCtrlY = curY;
+        prevQuadCtrlX = curX;
+        prevQuadCtrlY = curY;
         break;
       }
       case 'C': {
@@ -242,24 +277,47 @@ const serializeCommands = (
         const [x2, y2] = applyTransform(matrix, cmd.x2, cmd.y2);
         const [x, y] = applyTransform(matrix, cmd.x, cmd.y);
         tokens.push(`C ${fmt(x1)} ${fmt(y1)} ${fmt(x2)} ${fmt(y2)} ${fmt(x)} ${fmt(y)}`);
+        curX = cmd.x;
+        curY = cmd.y;
+        prevCubicCtrlX = cmd.x2;
+        prevCubicCtrlY = cmd.y2;
         break;
       }
       case 'S': {
-        // 클립 경로에서 end-point 가 지배적 — x1/y1 = end 근사로 확장
+        // SVG spec: 첫 제어점은 직전 C/S 의 두 번째 제어점을 현재 점에 대해 반사
+        const x1 = 2 * curX - prevCubicCtrlX;
+        const y1 = 2 * curY - prevCubicCtrlY;
+        const [tx1, ty1] = applyTransform(matrix, x1, y1);
         const [x2, y2] = applyTransform(matrix, cmd.x2, cmd.y2);
         const [x, y] = applyTransform(matrix, cmd.x, cmd.y);
-        tokens.push(`C ${fmt(x)} ${fmt(y)} ${fmt(x2)} ${fmt(y2)} ${fmt(x)} ${fmt(y)}`);
+        tokens.push(`C ${fmt(tx1)} ${fmt(ty1)} ${fmt(x2)} ${fmt(y2)} ${fmt(x)} ${fmt(y)}`);
+        curX = cmd.x;
+        curY = cmd.y;
+        prevCubicCtrlX = cmd.x2;
+        prevCubicCtrlY = cmd.y2;
         break;
       }
       case 'Q': {
         const [x1, y1] = applyTransform(matrix, cmd.x1, cmd.y1);
         const [x, y] = applyTransform(matrix, cmd.x, cmd.y);
         tokens.push(`Q ${fmt(x1)} ${fmt(y1)} ${fmt(x)} ${fmt(y)}`);
+        curX = cmd.x;
+        curY = cmd.y;
+        prevQuadCtrlX = cmd.x1;
+        prevQuadCtrlY = cmd.y1;
         break;
       }
       case 'T': {
+        // SVG spec: 제어점은 직전 Q/T 의 제어점을 현재 점에 대해 반사
+        const qx = 2 * curX - prevQuadCtrlX;
+        const qy = 2 * curY - prevQuadCtrlY;
+        const [tx, ty] = applyTransform(matrix, qx, qy);
         const [x, y] = applyTransform(matrix, cmd.x, cmd.y);
-        tokens.push(`Q ${fmt(x)} ${fmt(y)} ${fmt(x)} ${fmt(y)}`);
+        tokens.push(`Q ${fmt(tx)} ${fmt(ty)} ${fmt(x)} ${fmt(y)}`);
+        curX = cmd.x;
+        curY = cmd.y;
+        prevQuadCtrlX = qx;
+        prevQuadCtrlY = qy;
         break;
       }
       case 'Z': {
@@ -322,15 +380,9 @@ const serializeSinglePath = (
   dValue: string,
   matrix: AffineTransform,
 ): string => {
-  const cleanD = dValue.replace(/[\n\r]+/g, ' ').trim();
-  if (!cleanD || !/^[Mm]/.test(cleanD)) return '';
-
-  try {
-    const commands = makeAbsolute(parseSVG(cleanD));
-    return serializeCommands(commands, matrix);
-  } catch {
-    return '';
-  }
+  const commands = parseSvgPathCommands(dValue);
+  if (commands === null) return '';
+  return serializeCommands(commands, matrix);
 };
 
 /**

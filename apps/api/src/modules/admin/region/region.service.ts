@@ -3,17 +3,11 @@ import { createLogger } from "@paper-gen/core";
 import { HttpError } from "@/lib/http-error";
 import { throwPrismaAsHttpError } from "@/lib/db-error";
 import { assertMediaOwnership } from "@/lib/scope-assertions";
+import { MEDIA_SCOPE_INCLUDE, formatMediaScoped } from "@/lib/media-scope";
 import { DEFAULT_LIMIT } from "@paper-gen/dto";
 import type { CreateRegionRequest, UpdateRegionRequest, RegionListQuery } from "@paper-gen/dto";
 
 const logger = createLogger("RegionService");
-
-const REGION_INCLUDE = { media: { select: { companyUid: true, name: true, company: { select: { name: true } } } } } as const;
-
-const formatRegion = (region: { media: { companyUid: string; name: string; company: { name: string } }; [k: string]: unknown }) => {
-  const { media, ...rest } = region;
-  return { ...rest, companyUid: media.companyUid, companyName: media.company.name, mediaName: media.name };
-};
 
 export class RegionService {
   getAll = async (companyUid: string, query: RegionListQuery) => {
@@ -38,25 +32,25 @@ export class RegionService {
           orderBy: [{ media: { name: sortOrder } }, { [sortBy]: sortOrder }],
           skip: (page! - 1) * effectiveLimit,
           take: effectiveLimit,
-          include: REGION_INCLUDE,
+          include: MEDIA_SCOPE_INCLUDE,
         })
       : await prisma.regionInfo.findMany({
           where,
           orderBy: [{ media: { name: sortOrder } }, { [sortBy]: sortOrder }],
-          include: REGION_INCLUDE,
+          include: MEDIA_SCOPE_INCLUDE,
         });
 
     const total = await prisma.regionInfo.count({ where });
 
-    return { items: items.map(formatRegion), total, page, limit: effectiveLimit };
+    return { items: items.map(formatMediaScoped), total, page, limit: effectiveLimit };
   };
 
   getByUid = async (companyUid: string, uid: string) => {
-    const entity = await prisma.regionInfo.findUnique({ where: { uid }, include: REGION_INCLUDE });
+    const entity = await prisma.regionInfo.findUnique({ where: { uid }, include: MEDIA_SCOPE_INCLUDE });
     if (!entity || entity.media.companyUid !== companyUid) {
       throw new HttpError(404, "Region not found", "NOT_FOUND");
     }
-    return formatRegion(entity);
+    return formatMediaScoped(entity);
   };
 
   create = async (companyUid: string, dto: CreateRegionRequest) => {
@@ -64,10 +58,10 @@ export class RegionService {
     try {
       const entity = await prisma.regionInfo.create({
         data: { ...dto, mediaUid: dto.mediaUid },
-        include: REGION_INCLUDE,
+        include: MEDIA_SCOPE_INCLUDE,
       });
       logger.log("Region created", { uid: entity.uid });
-      return formatRegion(entity);
+      return formatMediaScoped(entity);
     } catch (error) {
       throwPrismaAsHttpError(error, { code: "code" });
     }
@@ -84,10 +78,10 @@ export class RegionService {
       const entity = await prisma.regionInfo.update({
         where: { uid },
         data,
-        include: REGION_INCLUDE,
+        include: MEDIA_SCOPE_INCLUDE,
       });
       logger.log("Region updated", { uid });
-      return formatRegion(entity);
+      return formatMediaScoped(entity);
     } catch (error) {
       throwPrismaAsHttpError(error);
     }

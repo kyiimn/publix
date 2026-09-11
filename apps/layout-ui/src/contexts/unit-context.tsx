@@ -165,11 +165,13 @@ export function UnitProvider({ companyUid, children }: UnitProviderProps): React
    * 업체 단위 설정을 다시 불러온다.
    * 404(최초 상태) 및 기타 오류는 모두 기본값(mm/%/%)으로 폴백한다.
    *
+   * @param onStale - 로딩 완료 시점에 마운트가 해제되었으면 true (마운트 effect 전용)
    * @returns 로딩 완료 시 resolve
    */
-  const reloadUnits = React.useCallback(async (): Promise<void> => {
+  const reloadUnits = React.useCallback(async (onStale?: () => boolean): Promise<void> => {
     try {
       const result = await fetchApi<UnitInfoResponse>('/code/unit-info');
+      if (onStale?.()) return;
       if (!result) return;
       setUnits({
         fontSize: result.fontSize,
@@ -178,6 +180,7 @@ export function UnitProvider({ companyUid, children }: UnitProviderProps): React
       });
     } catch (err) {
       // 404(최초 상태) 및 기타 오류 모두 기본값으로 폴백 — 편집 화면은 계속 동작한다.
+      if (onStale?.()) return;
       setUnits(DEFAULT_COMPANY_UNIT_CONFIG);
       if (!(err instanceof ApiError && err.status === 404)) {
         logger.warn('Failed to load unit info — falling back to defaults', { companyUid, error: err });
@@ -188,27 +191,9 @@ export function UnitProvider({ companyUid, children }: UnitProviderProps): React
   React.useEffect(() => {
     if (!companyUid) return;
     let cancelled = false;
-    void (async (): Promise<void> => {
-      try {
-        const result = await fetchApi<UnitInfoResponse>('/code/unit-info');
-        if (!cancelled && result) {
-          setUnits({
-            fontSize: result.fontSize,
-            lineGap: result.lineGap,
-            letterSpacing: result.letterSpacing,
-          });
-        }
-      } catch (err) {
-        // 404(최초 상태) 및 기타 오류 모두 기본값으로 폴백 — 편집 화면은 계속 동작한다.
-        if (cancelled) return;
-        setUnits(DEFAULT_COMPANY_UNIT_CONFIG);
-        if (!(err instanceof ApiError && err.status === 404)) {
-          logger.warn('Failed to load unit info — falling back to defaults', { companyUid, error: err });
-        }
-      }
-    })();
+    void reloadUnits(() => cancelled);
     return () => { cancelled = true; };
-  }, [companyUid]);
+  }, [companyUid, reloadUnits]);
 
   const value = React.useMemo<UnitContextValue>(
     () => ({

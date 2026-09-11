@@ -3,17 +3,11 @@ import { createLogger } from "@paper-gen/core";
 import { HttpError } from "@/lib/http-error";
 import { throwPrismaAsHttpError } from "@/lib/db-error";
 import { assertMediaOwnership } from "@/lib/scope-assertions";
+import { MEDIA_SCOPE_INCLUDE, formatMediaScoped } from "@/lib/media-scope";
 import { DEFAULT_LIMIT } from "@paper-gen/dto";
 import type { CreateSectionRequest, UpdateSectionRequest, SectionListQuery } from "@paper-gen/dto";
 
 const logger = createLogger("SectionService");
-
-const SECTION_INCLUDE = { media: { select: { companyUid: true, name: true, company: { select: { name: true } } } } } as const;
-
-const formatSection = (section: { media: { companyUid: string; name: string; company: { name: string } }; [k: string]: unknown }) => {
-  const { media, ...rest } = section;
-  return { ...rest, companyUid: media.companyUid, companyName: media.company.name, mediaName: media.name };
-};
 
 export class SectionService {
   getAll = async (companyUid: string, query: SectionListQuery) => {
@@ -38,25 +32,25 @@ export class SectionService {
           orderBy: [{ media: { name: sortOrder } }, { [sortBy]: sortOrder }],
           skip: (page! - 1) * effectiveLimit,
           take: effectiveLimit,
-          include: SECTION_INCLUDE,
+          include: MEDIA_SCOPE_INCLUDE,
         })
       : await prisma.sectionInfo.findMany({
           where,
           orderBy: [{ media: { name: sortOrder } }, { [sortBy]: sortOrder }],
-          include: SECTION_INCLUDE,
+          include: MEDIA_SCOPE_INCLUDE,
         });
 
     const total = await prisma.sectionInfo.count({ where });
 
-    return { items: items.map(formatSection), total, page, limit: effectiveLimit };
+    return { items: items.map(formatMediaScoped), total, page, limit: effectiveLimit };
   };
 
   getByUid = async (companyUid: string, uid: string) => {
-    const entity = await prisma.sectionInfo.findUnique({ where: { uid }, include: SECTION_INCLUDE });
+    const entity = await prisma.sectionInfo.findUnique({ where: { uid }, include: MEDIA_SCOPE_INCLUDE });
     if (!entity || entity.media.companyUid !== companyUid) {
       throw new HttpError(404, "Section not found", "NOT_FOUND");
     }
-    return formatSection(entity);
+    return formatMediaScoped(entity);
   };
 
   create = async (companyUid: string, dto: CreateSectionRequest) => {
@@ -64,10 +58,10 @@ export class SectionService {
     try {
       const entity = await prisma.sectionInfo.create({
         data: { ...dto, mediaUid: dto.mediaUid },
-        include: SECTION_INCLUDE,
+        include: MEDIA_SCOPE_INCLUDE,
       });
       logger.log("Section created", { uid: entity.uid });
-      return formatSection(entity);
+      return formatMediaScoped(entity);
     } catch (error) {
       throwPrismaAsHttpError(error, { code: "code" });
     }
@@ -84,10 +78,10 @@ export class SectionService {
       const entity = await prisma.sectionInfo.update({
         where: { uid },
         data,
-        include: SECTION_INCLUDE,
+        include: MEDIA_SCOPE_INCLUDE,
       });
       logger.log("Section updated", { uid });
-      return formatSection(entity);
+      return formatMediaScoped(entity);
     } catch (error) {
       throwPrismaAsHttpError(error);
     }

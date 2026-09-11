@@ -27,20 +27,6 @@ const logger = createLogger('RenderPdf');
 const MM_TO_PT = 72 / 25.4;
 const DEFAULT_BORDER_STYLE: BoxBorderStyle = 'solid';
 
-/**
- * paragraph 장식선(밑줄/취소선) 세그먼트 — `PrintPostData.decorations` 항목.
- * layout-element dist 타입 export에는 `PrintPostDecoration`이 노출되지 않아
- * `post-data.type.ts`와 동일한 구조를 로컬로 정의한다.
- */
-type ParagraphDecoration = {
-  kind: 'underline' | 'breakline';
-  x: number;
-  y: number;
-  width: number;
-  height: number;
-  color: { c: number; m: number; y: number; k: number };
-};
-
 export type RenderPdfOptions = {
   widthMm: number;
   heightMm: number;

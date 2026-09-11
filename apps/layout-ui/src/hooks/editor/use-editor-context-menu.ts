@@ -23,6 +23,8 @@ import {
   computeSelectionTdStyle,
   resolveTdsFromLayouts,
   buildSelectionKey,
+  mergeTextStyle,
+  mergeParagraphStyle,
 } from '@/components/editor/layout-editor-utils';
 import type { PartialBoxStyle } from '@/components/editor/popover/box-style-dialog';
 import type { PartialImageStyle } from '@/components/editor/popover/image-style-dialog';
@@ -546,18 +548,8 @@ export const useEditorContextMenu = ({
     const paragraph = resolveParagraphFromLayout(target);
     if (!paragraph) return;
     patternTargetRef.current = target;
-    const mergedTextStyle: Partial<TextStyle> = {
-      ...(paragraph.inheritStyle ?? {}),
-      ...Object.fromEntries(
-        Object.entries(paragraph.textStyle).filter(([, v]) => v !== undefined),
-      ),
-    };
-    const mergedParagraphStyle: Partial<ParagraphStyle> = {
-      ...(paragraph.inheritStyle ?? {}),
-      ...Object.fromEntries(
-        Object.entries(paragraph.paragraphStyle).filter(([, v]) => v !== undefined),
-      ),
-    };
+    const mergedTextStyle = mergeTextStyle(paragraph);
+    const mergedParagraphStyle = mergeParagraphStyle(paragraph);
     setPatternDialog({
       open: true,
       type: 'style',

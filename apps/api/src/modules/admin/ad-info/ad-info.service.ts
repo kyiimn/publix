@@ -3,17 +3,11 @@ import { createLogger } from "@paper-gen/core";
 import { HttpError } from "@/lib/http-error";
 import { throwPrismaAsHttpError } from "@/lib/db-error";
 import { assertMediaOwnership } from "@/lib/scope-assertions";
+import { MEDIA_SCOPE_INCLUDE, formatMediaScoped } from "@/lib/media-scope";
 import { DEFAULT_LIMIT } from "@paper-gen/dto";
 import type { CreateAdInfoRequest, UpdateAdInfoRequest, AdInfoListQuery } from "@paper-gen/dto";
 
 const logger = createLogger("AdInfoService");
-
-const AD_INFO_INCLUDE = { media: { select: { companyUid: true, name: true, company: { select: { name: true } } } } } as const;
-
-const formatAdInfo = (adInfo: { media: { companyUid: string; name: string; company: { name: string } }; [k: string]: unknown }) => {
-  const { media, ...rest } = adInfo;
-  return { ...rest, companyUid: media.companyUid, companyName: media.company.name, mediaName: media.name };
-};
 
 export class AdInfoService {
   getAll = async (companyUid: string, query: AdInfoListQuery) => {
@@ -33,25 +27,25 @@ export class AdInfoService {
           orderBy: [{ media: { name: sortOrder } }, { [sortBy]: sortOrder }],
           skip: (page! - 1) * effectiveLimit,
           take: effectiveLimit,
-          include: AD_INFO_INCLUDE,
+          include: MEDIA_SCOPE_INCLUDE,
         })
       : await prisma.adInfo.findMany({
           where,
           orderBy: [{ media: { name: sortOrder } }, { [sortBy]: sortOrder }],
-          include: AD_INFO_INCLUDE,
+          include: MEDIA_SCOPE_INCLUDE,
         });
 
     const total = await prisma.adInfo.count({ where });
 
-    return { items: items.map(formatAdInfo), total, page, limit: effectiveLimit };
+    return { items: items.map(formatMediaScoped), total, page, limit: effectiveLimit };
   };
 
   getByUid = async (companyUid: string, uid: string) => {
-    const adInfo = await prisma.adInfo.findUnique({ where: { uid }, include: AD_INFO_INCLUDE });
+    const adInfo = await prisma.adInfo.findUnique({ where: { uid }, include: MEDIA_SCOPE_INCLUDE });
     if (!adInfo || adInfo.media.companyUid !== companyUid) {
       throw new HttpError(404, "AdInfo not found", "NOT_FOUND");
     }
-    return formatAdInfo(adInfo);
+    return formatMediaScoped(adInfo);
   };
 
   create = async (companyUid: string, dto: CreateAdInfoRequest) => {
@@ -67,10 +61,10 @@ export class AdInfoService {
           sort: dto.sort,
           mediaUid: dto.mediaUid,
         },
-        include: AD_INFO_INCLUDE,
+        include: MEDIA_SCOPE_INCLUDE,
       });
       logger.log("AdInfo created", { uid: adInfo.uid });
-      return formatAdInfo(adInfo);
+      return formatMediaScoped(adInfo);
     } catch (error) {
       throwPrismaAsHttpError(error);
     }
@@ -90,10 +84,10 @@ export class AdInfoService {
       const adInfo = await prisma.adInfo.update({
         where: { uid },
         data,
-        include: AD_INFO_INCLUDE,
+        include: MEDIA_SCOPE_INCLUDE,
       });
       logger.log("AdInfo updated", { uid });
-      return formatAdInfo(adInfo);
+      return formatMediaScoped(adInfo);
     } catch (error) {
       throwPrismaAsHttpError(error);
     }
