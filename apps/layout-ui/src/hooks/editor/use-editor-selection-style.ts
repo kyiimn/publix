@@ -203,8 +203,18 @@ export const useEditorSelectionStyle = ({
      * 유지한다 — pending이 활성인 동안 툴바 표시는 사용자가 설정한 값이며,
      * 타이핑 직후의 styleChange(커서 위치 기반)가 pending 표시를 덮어쓰면
      * "수정 후 타이핑하면 최초 값으로 돌아가는" 증상이 된다.
+     *
+     * 예외: `event.pendingStyle`이 정의된 styleChange(커서 상태 pending 토글
+     * 단축키 경로)는 pending 표시를 **새 pending 값으로 갱신**한다 — pending
+     * 토글 자체가 툴바 표시 변경의 목적이므로 유지 로직을 우회한다.
      */
     const handleStyleChange = (event: EditManagerEvent): void => {
+      if (event.pendingStyle !== undefined) {
+        setSelectionTextStyle((prev) =>
+          shallowEqualStyle(prev, event.pendingStyle as Partial<TextStyle>) ? prev : event.pendingStyle as Partial<TextStyle>,
+        );
+        return;
+      }
       if (manager.pendingNextStyle !== undefined) return;
       const style = event.style;
       if (!style) return;
