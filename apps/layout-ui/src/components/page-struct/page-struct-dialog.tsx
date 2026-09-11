@@ -167,8 +167,6 @@ export function PageStructDialog({
       paragraphStyle: {},
     };
   });
-  const [textStyle, setTextStyle] = React.useState<TextStyleSetting>({ ...DEFAULT_TEXT_STYLE_SETTING });
-  const [paragraphStyle, setParagraphStyle] = React.useState<ParagraphStyleSetting>({ ...DEFAULT_PARAGRAPH_STYLE_SETTING });
   const [columnWidths, setColumnWidths] = React.useState<number[]>(() =>
     padColumnWidths(form.columns, form.columns.length, computeEditableWidth(form.width, form.paddingLeft, form.paddingRight), form.gap),
   );
@@ -272,8 +270,6 @@ export function PageStructDialog({
           });
           const freshTextStyle: TextStyleSetting = { ...DEFAULT_TEXT_STYLE_SETTING, ...(fresh.data.textStyle ?? {}) };
           const freshParagraphStyle: ParagraphStyleSetting = { ...DEFAULT_PARAGRAPH_STYLE_SETTING, ...(fresh.data.paragraphStyle ?? {}) };
-          setTextStyle(freshTextStyle);
-          setParagraphStyle(freshParagraphStyle);
           setTsFontFamily(freshTextStyle.fontFamily);
           setTsFontWeight(clampFontWeight(freshTextStyle.fontWeight) ?? DEFAULT_TEXT_STYLE_SETTING.fontWeight);
           setTsFontSize(freshTextStyle.fontSize);
@@ -329,8 +325,6 @@ export function PageStructDialog({
       setPreset('Broadsheet');
       const freshTextStyle = { ...DEFAULT_TEXT_STYLE_SETTING };
       const freshParagraphStyle = { ...DEFAULT_PARAGRAPH_STYLE_SETTING };
-      setTextStyle(freshTextStyle);
-      setParagraphStyle(freshParagraphStyle);
       setTsFontFamily(freshTextStyle.fontFamily);
       setTsFontWeight(clampFontWeight(freshTextStyle.fontWeight) ?? DEFAULT_TEXT_STYLE_SETTING.fontWeight);
       setTsFontSize(freshTextStyle.fontSize);
@@ -380,7 +374,6 @@ export function PageStructDialog({
         return;
       }
       const submittedTextStyle: TextStyleSetting = {
-        ...textStyle,
         fontFamily: tsFontFamily,
         fontSize: tsFontSize,
         fontWeight: tsFontWeight,
@@ -406,8 +399,6 @@ export function PageStructDialog({
         hangingPunctuation: psHangingPunctuation,
         wordWrap: psWordWrap,
       };
-      setTextStyle(submittedTextStyle);
-      setParagraphStyle(submittedParagraphStyle);
       setFieldErrors({});
       setError(null);
       setSubmitting(true);
@@ -471,6 +462,12 @@ export function PageStructDialog({
       indent: tsIndent / 100,
       spaceRatio: tsSpaceRatio / 100,
       ...(tsColor !== '' && { color: tsColor }),
+      ...(tsUnderline !== undefined && { underline: tsUnderline }),
+      ...(tsUnderlineColor !== '' && { underlineColor: tsUnderlineColor }),
+      ...(tsBreakline !== undefined && { breakline: tsBreakline }),
+      ...(tsBreaklineColor !== '' && { breaklineColor: tsBreaklineColor }),
+      ...(tsOutline !== undefined && { outline: tsOutline }),
+      ...(tsOutlineColor !== '' && { outlineColor: tsOutlineColor }),
     };
     const previewParagraphStyle: ParagraphStyle = {
       lineGap: psLineGap,
@@ -478,6 +475,7 @@ export function PageStructDialog({
       textAlign: psTextAlign,
       verticalAlign: psVerticalAlign,
       hangingPunctuation: psHangingPunctuation,
+      wordWrap: psWordWrap,
     };
     return {
       width: form.width,
@@ -504,7 +502,7 @@ export function PageStructDialog({
         },
       }],
     };
-  }, [form.width, form.height, form.paddingTop, form.paddingBottom, form.paddingLeft, form.paddingRight, columnWidths, columnCount, form.gap, tsFontFamily, tsFontSize, tsFontWeight, tsFontStyle, tsColor, tsLetterSpacing, tsWidthRatio, tsIndent, tsSpaceRatio, psLineGap, psLineGapMode, psTextAlign, psVerticalAlign, psHangingPunctuation]);
+  }, [form.width, form.height, form.paddingTop, form.paddingBottom, form.paddingLeft, form.paddingRight, columnWidths, columnCount, form.gap, tsFontFamily, tsFontSize, tsFontWeight, tsFontStyle, tsColor, tsLetterSpacing, tsWidthRatio, tsIndent, tsSpaceRatio, tsUnderline, tsUnderlineColor, tsBreakline, tsBreaklineColor, tsOutline, tsOutlineColor, psLineGap, psLineGapMode, psTextAlign, psVerticalAlign, psHangingPunctuation, psWordWrap]);
 
   const syncColumnWidthsOnPaddingOrWidthChange = React.useCallback(() => {
     const nextEditableWidth = computeEditableWidth(form.width, form.paddingLeft, form.paddingRight);

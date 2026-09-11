@@ -1,8 +1,6 @@
-import { cmyk } from 'pdf-lib';
 import type { PDFPage } from 'pdf-lib';
 import type { CMYKColor } from './draw-border.js';
-
-const MM_TO_PT = 72 / 25.4;
+import { MM_TO_PT, toPdfCmyk } from './pdf-units.js';
 
 /**
  * 텍스트 장식선(밑줄/취소선) 세그먼트 (절대 mm 좌표).
@@ -73,12 +71,7 @@ export const drawTextDecorations = (
   for (const deco of config.decorations) {
     if (deco.height <= 0 || deco.width <= 0) continue;
 
-    const color = cmyk(
-      deco.color.c / 255,
-      deco.color.m / 255,
-      deco.color.y / 255,
-      deco.color.k / 255,
-    );
+    const color = toPdfCmyk(deco.color);
 
     page.drawRectangle({
       x: deco.x * MM_TO_PT,

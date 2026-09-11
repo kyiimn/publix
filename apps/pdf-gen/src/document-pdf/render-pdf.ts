@@ -67,8 +67,10 @@ const buildFontKey = (family: string): FontKey => family;
 const SYNTHETIC_BOLD_DENOMINATOR_PER_UNIT = 12000;
 
 /**
- * 합성 italic의 xSkew 각도 (도).
+ * 합성 italic의 기울기 각도 (도).
  * 브라우저 faux italic(oblique)의 약 14도 기울기를 근사한다.
+ * pdf-lib `skewDegrees(xSkew, ySkew)`에서 가로 전단(이탤릭 기울임)은
+ * 두 번째 인자(`ySkew`, `cm` 행렬의 `c` 성분)이므로 이 값을 그 자리에 넣는다.
  */
 const SYNTHETIC_ITALIC_SKEW_DEGREES = 14;
 
@@ -113,8 +115,6 @@ const drawParagraphChars = (
     const isBold = strokePt > 0;
     const isItalic = c.fontStyle === 'italic';
     const hasWidthRatio = c.widthRatio !== 1;
-    // 외곽선(outline): 엔진이 mm 두께로 정규화한 값. 0보다 크면 -webkit-text-stroke와
-    // 동일하게 글자 획 바깥쪽을 stroke한다 (FillAndOutline — stroke가 fill 반쪽만 덮음).
     const outlinePt = c.outline * MM_TO_PT;
     const hasOutline = outlinePt > 0;
 
@@ -123,23 +123,37 @@ const drawParagraphChars = (
         pushGraphicsState(),
         translate(xPt, yPt),
         ...hasWidthRatio ? [scale(c.widthRatio * 0.95, 1)] : [],
-        ...isItalic ? [skewDegrees(SYNTHETIC_ITALIC_SKEW_DEGREES, 0)] : [],
+        // 이탤릭 기울임 = 가로 전단 → pdf-lib skewDegrees의 두 번째 인자(ySkew) 사용.
+        // (첫 번째 인자 xSkew는 cm 행렬의 b 성분 = 세로 전단이므로 쓰지 않는다.)
+        ...isItalic ? [skewDegrees(0, SYNTHETIC_ITALIC_SKEW_DEGREES)] : [],
       );
-      if (isBold) {
+      if (hasOutline) {
+        // 외곽선 2패스 — 브라우저 -webkit-text-stroke와 동일한 레이어링.
+        // PDF Tr 2(FillAndStroke)는 stroke를 fill 위에 페인트하여 두꺼운 외곽선이
+        // 글자 내부를 통째로 덮는다. stroke(Tr 1)를 먼저 그리고 fill(Tr 0)을
+        // 나중에 올리면 stroke의 안쪽 절반이 fill로 가려져 바깥쪽 외곽선만 남는다.
+        // stroke는 글리프 외곽선 중심 기준이므로 가시 두께는 outlinePt의 절반이다
+        // (브라우저 -webkit-text-stroke와 동일한 기하).
+        page.pushOperators(
+          setLineWidth(outlinePt),
+          setStrokingCmykColor(c.outlineColor.c / 255, c.outlineColor.m / 255, c.outlineColor.y / 255, c.outlineColor.k / 255),
+          setTextRenderingMode(TextRenderingMode.Outline),
+        );
+        page.drawText(c.char, { x: 0, y: 0, size: fontSizePt, font, color });
+        page.pushOperators(setTextRenderingMode(TextRenderingMode.Fill));
+        page.drawText(c.char, { x: 0, y: 0, size: fontSizePt, font, color });
+      } else if (isBold) {
+        // 합성 bold — stroke와 fill이 같은 색이므로 Tr 2 단일 패스로 충분하다.
+        // (외곽선과 병용 시에는 외곽선이 우선한다.)
         page.pushOperators(
           setLineWidth(strokePt),
           setStrokingCmykColor(c.color.c / 255, c.color.m / 255, c.color.y / 255, c.color.k / 255),
           setTextRenderingMode(TextRenderingMode.FillAndOutline),
         );
-      } else if (hasOutline) {
-        page.pushOperators(
-          setLineWidth(outlinePt),
-          setStrokingCmykColor(c.outlineColor.c / 255, c.outlineColor.m / 255, c.outlineColor.y / 255, c.outlineColor.k / 255),
-          setFillingCmykColor(c.color.c / 255, c.color.m / 255, c.color.y / 255, c.color.k / 255),
-          setTextRenderingMode(TextRenderingMode.FillAndOutline),
-        );
+        page.drawText(c.char, { x: 0, y: 0, size: fontSizePt, font, color });
+      } else {
+        page.drawText(c.char, { x: 0, y: 0, size: fontSizePt, font, color });
       }
-      page.drawText(c.char, { x: 0, y: 0, size: fontSizePt, font, color });
       page.pushOperators(popGraphicsState());
     } else {
       page.drawText(c.char, {
@@ -150,19 +164,6 @@ const drawParagraphChars = (
         color,
       });
     }
-  }
-};
-
-/**
- * paragraph 장식선(밑줄/취소선) 세그먼트를 그린다.
- * `postData[i].decorations`는 엔진이 절대 mm 좌표 + CMYK로 제공한다.
- */
-const drawParagraphDecorations = (
-  page: ReturnType<PDFDocument['addPage']>,
-  decorations: ParagraphDecoration[],
-): void => {
-  if (decorations.length > 0) {
-    drawTextDecorations(page, { decorations });
   }
 };
 
@@ -206,7 +207,38 @@ export const renderPdf = async (options: RenderPdfOptions): Promise<RenderPdfRes
     }
   }
 
-  // 테두리(table border edges, box border) + 대각선(td) + 내용(paragraph, image)을 그린다.
+  // 이미지 오버레이를 먼저 그린다 — 브라우저는 박스 테두리 오버레이(z-index 99999)가
+  // 이미지 위에 렌더링되므로, PDF(후행 우선)에서도 테두리 그리기보다 이미지를 먼저 얹는다.
+  for (const postItem of postData) {
+    if (postItem.data.type !== 'image') continue;
+    const { data, rect } = postItem as PrintPostData<ImageData>;
+    if (data.id === undefined) continue;
+    const realInfo = realImages.get(data.id);
+    if (realInfo === undefined) continue;
+    const absolutePath = storage.getPath(realInfo.storagePath);
+
+    logger.debug('Overlay image (lib)', {
+      id: data.id,
+      imagePath: absolutePath,
+      rect: { x: rect.x, y: rect.y, width: rect.width, height: rect.height },
+      imageRect: { x: data.x ?? 0, y: data.y ?? 0, width: data.width ?? 0, height: data.height ?? 0 },
+    });
+
+    await overlayImageOnPdf({
+      mainPdfDoc: pdfDoc,
+      imagePath: absolutePath,
+      rect,
+      image: {
+        x: data.x ?? 0,
+        y: data.y ?? 0,
+        width: data.width ?? 0,
+        height: data.height ?? 0,
+      },
+      skipPathExtraction: realInfo.skipPathExtraction,
+    });
+  }
+
+  // 테두리(table border edges, box border) + 대각선(td) + 내용(paragraph)을 그린다.
   for (const postItem of postData) {
     const type = postItem.data.type;
 
@@ -230,33 +262,7 @@ export const renderPdf = async (options: RenderPdfOptions): Promise<RenderPdfRes
       if (chars !== undefined && chars.length > 0) {
         drawParagraphChars(page, fontCache, chars);
       }
-      drawParagraphDecorations(page, decorations ?? []);
-    } else if (type === 'image') {
-      const { data, rect } = postItem as PrintPostData<ImageData>;
-      if (data.id === undefined) continue;
-      const realInfo = realImages.get(data.id);
-      if (realInfo === undefined) continue;
-      const absolutePath = storage.getPath(realInfo.storagePath);
-
-      logger.debug('Overlay image (lib)', {
-        id: data.id,
-        imagePath: absolutePath,
-        rect: { x: rect.x, y: rect.y, width: rect.width, height: rect.height },
-        imageRect: { x: data.x ?? 0, y: data.y ?? 0, width: data.width ?? 0, height: data.height ?? 0 },
-      });
-
-      await overlayImageOnPdf({
-        mainPdfDoc: pdfDoc,
-        imagePath: absolutePath,
-        rect,
-        image: {
-          x: data.x ?? 0,
-          y: data.y ?? 0,
-          width: data.width ?? 0,
-          height: data.height ?? 0,
-        },
-        skipPathExtraction: realInfo.skipPathExtraction,
-      });
+      drawTextDecorations(page, { decorations: decorations ?? [] });
     } else if (type === 'box') {
       const { data, rect, color } = postItem as PrintPostData<BoxData>;
 

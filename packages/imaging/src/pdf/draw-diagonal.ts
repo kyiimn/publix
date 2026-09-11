@@ -1,8 +1,7 @@
-import { cmyk, LineCapStyle } from 'pdf-lib';
+import { LineCapStyle } from 'pdf-lib';
 import type { PDFPage } from 'pdf-lib';
 import type { CMYKColor } from './draw-border.js';
-
-const MM_TO_PT = 72 / 25.4;
+import { MM_TO_PT, toPdfCmyk } from './pdf-units.js';
 
 /**
  * 셀 대각선 (절대 mm 좌표).
@@ -76,12 +75,7 @@ export const drawDiagonals = (
   for (const diag of config.diagonals) {
     if (diag.width <= 0) continue;
 
-    const color = cmyk(
-      diag.color.c / 255,
-      diag.color.m / 255,
-      diag.color.y / 255,
-      diag.color.k / 255,
-    );
+    const color = toPdfCmyk(diag.color);
 
     const thicknessPt = diag.width * MM_TO_PT;
 

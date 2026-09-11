@@ -1,8 +1,7 @@
-import { cmyk, LineCapStyle } from 'pdf-lib';
+import { LineCapStyle } from 'pdf-lib';
 import type { PDFPage } from 'pdf-lib';
 import type { CMYKColor } from './draw-border.js';
-
-const MM_TO_PT = 72 / 25.4;
+import { MM_TO_PT, toPdfCmyk } from './pdf-units.js';
 
 /**
  * 테이블 보더 엣지 (절대 mm 좌표).
@@ -104,12 +103,7 @@ export const drawTableBorderEdges = (
   for (const edge of edges) {
     if (edge.width <= 0) continue;
 
-    const color = cmyk(
-      edge.color.c / 255,
-      edge.color.m / 255,
-      edge.color.y / 255,
-      edge.color.k / 255,
-    );
+    const color = toPdfCmyk(edge.color);
 
     const isOuterTopOrLeft = edge.lineIndex === 0;
     const isOuterBottom = edge.direction === 'horizontal' && edge.lineIndex === rowCount;

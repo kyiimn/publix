@@ -16,6 +16,21 @@ export const UNIT_INFO_DEFAULT: UnitInfoResponse = {
   letterSpacing: LetterSpacingUnit.PERCENT,
 };
 
+/** `prisma.unitInfo` 행 → 응답 DTO 매핑 (get/save 공용). */
+const formatRow = (row: {
+  uid: string;
+  companyUid: string;
+  fontSize: string;
+  lineGap: string;
+  letterSpacing: string;
+}): UnitInfoResponse => ({
+  uid: row.uid,
+  companyUid: row.companyUid,
+  fontSize: row.fontSize as UnitInfoResponse["fontSize"],
+  lineGap: row.lineGap as UnitInfoResponse["lineGap"],
+  letterSpacing: row.letterSpacing as UnitInfoResponse["letterSpacing"],
+});
+
 /**
  * UnitInfo 저장 로직.
  * 업체당 단일 행(1:1 설정)이므로 uid 기반 CRUD가 아니라 companyUid 스코프의
@@ -36,13 +51,7 @@ export class UnitInfoService {
     if (!unitInfo) {
       throw new HttpError(404, "UnitInfo not found", "NOT_FOUND");
     }
-    return {
-      uid: unitInfo.uid,
-      companyUid: unitInfo.companyUid,
-      fontSize: unitInfo.fontSize as UnitInfoResponse["fontSize"],
-      lineGap: unitInfo.lineGap as UnitInfoResponse["lineGap"],
-      letterSpacing: unitInfo.letterSpacing as UnitInfoResponse["letterSpacing"],
-    };
+    return formatRow(unitInfo);
   };
 
   /**
@@ -82,14 +91,6 @@ export class UnitInfoService {
         companyUid,
         fontSize: saved.fontSize,
         created: existing === null,
-      });
-
-      const formatRow = (row: typeof saved): UnitInfoResponse => ({
-        uid: row.uid,
-        companyUid: row.companyUid,
-        fontSize: row.fontSize as UnitInfoResponse["fontSize"],
-        lineGap: row.lineGap as UnitInfoResponse["lineGap"],
-        letterSpacing: row.letterSpacing as UnitInfoResponse["letterSpacing"],
       });
 
       return {

@@ -1,8 +1,6 @@
-import { cmyk } from 'pdf-lib';
 import type { PDFPage } from 'pdf-lib';
 import type { CMYKColor } from './draw-border.js';
-
-const MM_TO_PT = 72 / 25.4;
+import { MM_TO_PT, toPdfCmyk } from './pdf-units.js';
 
 /**
  * 배경 그리기 설정.
@@ -58,12 +56,7 @@ export const drawBackground = (
   const x = config.rect.x * MM_TO_PT;
   const y = pdfHeightPt - (config.rect.y * MM_TO_PT) - h;
 
-  const color = cmyk(
-    config.color.c / 255,
-    config.color.m / 255,
-    config.color.y / 255,
-    config.color.k / 255,
-  );
+  const color = toPdfCmyk(config.color);
 
   page.drawRectangle({
     x,

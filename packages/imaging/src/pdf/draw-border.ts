@@ -1,7 +1,6 @@
-import { cmyk, LineCapStyle } from 'pdf-lib';
+import { LineCapStyle } from 'pdf-lib';
 import type { PDFPage } from 'pdf-lib';
-
-const MM_TO_PT = 72 / 25.4;
+import { MM_TO_PT, toPdfCmyk } from './pdf-units.js';
 
 /**
  * 테두리 두께(mm). 상/하/좌/우 각각 지정 가능.
@@ -80,12 +79,7 @@ export const drawBorder = (
   const tLeft = config.width.left * MM_TO_PT;
   const tRight = config.width.right * MM_TO_PT;
 
-  const borderColor = cmyk(
-    config.color.c / 255,
-    config.color.m / 255,
-    config.color.y / 255,
-    config.color.k / 255,
-  );
+  const borderColor = toPdfCmyk(config.color);
 
   const getDash = (thick: number): number[] => {
     if (config.style === 'dashed') return [thick * 3, thick * 1.5];

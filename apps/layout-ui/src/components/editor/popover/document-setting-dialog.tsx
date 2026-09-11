@@ -22,7 +22,7 @@ import {
   padColumnWidths,
 } from '@/components/editor/column-setting';
 import type { TextStyleSetting, ParagraphStyleSetting } from '@/components/editor/text-style';
-import { clampFontWeight } from '@/components/editor/text-style';
+import { clampFontWeight, DEFAULT_TEXT_STYLE_SETTING } from '@/components/editor/text-style';
 import { TextStylePanel } from '@/components/editor/text-style-panel';
 import { ColumnSettingPanel } from '@/components/editor/column-setting-panel';
 import { useSelectDefault } from '@/hooks/use-select-default';
@@ -211,6 +211,12 @@ export function DocumentSettingDialog({
       indent: indent / 100,
       spaceRatio: spaceRatio / 100,
       ...(color !== '' && { color }),
+      ...(underline !== undefined && { underline }),
+      ...(underlineColor !== '' && { underlineColor }),
+      ...(breakline !== undefined && { breakline }),
+      ...(breaklineColor !== '' && { breaklineColor }),
+      ...(outline !== undefined && { outline }),
+      ...(outlineColor !== '' && { outlineColor }),
     };
     const paragraphStyleValue: ParagraphStyle = {
       lineGap,
@@ -245,7 +251,7 @@ export function DocumentSettingDialog({
         },
       }],
     };
-  }, [fontFamily, fontWeight, fontSize, fontStyle, color, letterSpacing, widthRatio, indent, spaceRatio, lineGap, lineGapMode, textAlign, verticalAlign, hangingPunctuation, wordWrap]);
+  }, [fontFamily, fontWeight, fontSize, fontStyle, color, letterSpacing, widthRatio, indent, spaceRatio, underline, underlineColor, breakline, breaklineColor, outline, outlineColor, lineGap, lineGapMode, textAlign, verticalAlign, hangingPunctuation, wordWrap]);
 
   const handleConfirm = React.useCallback(() => {
     const activeWidths = columnWidths.slice(0, columnCount);
@@ -261,6 +267,13 @@ export function DocumentSettingDialog({
       indent: indent / 100,
       spaceRatio: spaceRatio / 100,
       color,
+      // 패널 토글의 undefined(혼합/선택안함)는 기본값으로 폴백 — TextStyleSetting은 완전체 계약
+      underline: underline ?? DEFAULT_TEXT_STYLE_SETTING.underline,
+      underlineColor,
+      breakline: breakline ?? DEFAULT_TEXT_STYLE_SETTING.breakline,
+      breaklineColor,
+      outline: outline ?? DEFAULT_TEXT_STYLE_SETTING.outline,
+      outlineColor,
     };
     const paragraphResult: ParagraphStyleSetting = {
       lineGap,
@@ -272,7 +285,7 @@ export function DocumentSettingDialog({
     };
     onConfirm(columnResult, textResult, paragraphResult);
     onOpenChange(false);
-  }, [columnCount, columnWidths, gap, fontFamily, fontSize, fontWeight, fontStyle, color, letterSpacing, widthRatio, indent, spaceRatio, lineGap, lineGapMode, textAlign, verticalAlign, hangingPunctuation, wordWrap, onConfirm, onOpenChange]);
+  }, [columnCount, columnWidths, gap, textStyleProp, fontFamily, fontSize, fontWeight, fontStyle, color, letterSpacing, widthRatio, indent, spaceRatio, underline, underlineColor, breakline, breaklineColor, outline, outlineColor, lineGap, lineGapMode, textAlign, verticalAlign, hangingPunctuation, wordWrap, onConfirm, onOpenChange]);
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
