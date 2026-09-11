@@ -421,6 +421,30 @@ type DrawDiagonalsConfig = {
 };
 ```
 
+### `drawTextDecorations(page: PDFPage, config: DrawTextDecorationsConfig): void`
+
+Draws text decoration line segments (underline/strikethrough) on a PDF page.
+
+Each decoration is an opaque filled rectangle in absolute mm coordinates (same structure as `layout-element`'s `PrintPostDecoration`, produced by `ParagraphEngine._computeDecorations()`). `y` is the absolute top (mm, document space), so the segment's bottom edge maps to `pdfHeightPt - (y + height) × MM_TO_PT` — the same conversion convention as `drawBorder`/`drawBackground`. Segments with `height <= 0` or `width <= 0` are skipped.
+
+**@param** `page` - The PDF page to draw the decorations on (`pdf-lib` `PDFPage`)
+**@param** `config` - Decoration drawing configuration
+
+```ts
+type TextDecoration = {
+  kind: 'underline' | 'breakline';
+  x: number;     // segment start X (mm, absolute)
+  y: number;     // segment top Y (mm, absolute)
+  width: number; // segment length (mm)
+  height: number; // line thickness (mm)
+  color: CMYKColor;
+};
+
+type DrawTextDecorationsConfig = {
+  decorations: TextDecoration[];
+};
+```
+
 ---
 
 ## Dependencies

@@ -1,6 +1,4 @@
 import * as React from 'react';
-import { Button } from '@/components/ui/button';
-import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { Separator } from '@/components/ui/separator';
 import { BoxToolbarGroup } from '@/components/editor/toolbar/box-toolbar-group';
 import { TableToolbarGroup } from '@/components/editor/toolbar/table-toolbar-group';
@@ -11,9 +9,7 @@ import type { BoxPosition, BoxBorderStyle } from 'layout-element/react';
 import { type PartialBoxStyle } from '@/components/editor/popover/box-style-dialog';
 import { type PartialImageStyle } from '@/components/editor/popover/image-style-dialog';
 import { type PartialTdStyle } from '@/components/editor/popover/td-style-dialog';
-import type { ColumnSetting } from '@/components/editor/column-setting';
 import type { TextStyle, ParagraphStyle } from 'layout-element/react';
-import { type LayoutEditorRole } from '@/components/editor/box-role';
 import { type TableBorderSide, type TableBorderFaceValue, type TableDiagonalSide } from '@/components/editor/table-border-utils';
 import { type ToolbarColorOption, type ToolbarFontOption, type ZIndexOrder } from '@/components/editor/toolbar/shared';
 import { fetchApi } from '@/lib/api';
@@ -26,10 +22,6 @@ export type ToolbarStylePresetOption = {
   textStyle: Partial<TextStyle>;
   paragraphStyle: Partial<ParagraphStyle>;
 };
-
-/** 하위 호환 재export — 기존 import 경로 유지용. 신규 코드는 toolbar/shared에서 직접 import한다. */
-export type { ToolbarColorOption, ToolbarFontOption } from '@/components/editor/toolbar/shared';
-export type { ZIndexOrder } from '@/components/editor/toolbar/shared';
 
 type EditorToolbarProps = {
   canUndo: boolean;
@@ -49,16 +41,6 @@ type EditorToolbarProps = {
   boxStyle: PartialBoxStyle | undefined;
   /** 박스 스타일 변경 콜백. */
   onBoxStyleChange: (partial: PartialBoxStyle) => void;
-  /** 선택된 박스의 content 타입. role 필터링에 사용. */
-  boxContentType: 'image' | 'paragraph' | 'table' | null | undefined;
-  /** LayoutEditor의 역할. role/priority 조건부 표시에 사용. */
-  editorRole: LayoutEditorRole | undefined;
-  /** 단 설정 팝오버에 전달할 단 설정. */
-  columnSetting: ColumnSetting | undefined;
-  /** 단 설정 변경 콜백. */
-  onColumnSettingChange: (setting: ColumnSetting) => void;
-  /** 단 설정 팝오버에 전달할 편집 가능 너비. */
-  editableWidth: number | undefined;
   /** 텍스트 스타일 팝오버에 전달할 부분 스타일. */
   textStyle: Partial<TextStyle> | undefined;
   /** 텍스트 스타일 변경 콜백. */
@@ -79,8 +61,6 @@ type EditorToolbarProps = {
   tdStyle: PartialTdStyle | undefined;
   /** TD 스타일 변경 콜백. */
   onTdStyleChange: (partial: PartialTdStyle) => void;
-  /** 선택된 TD 수 — 0이면 TD 팝오버 비활성화. */
-  tdCount: number;
   /**
    * 선택 대상의 고유 키. 팝오버 내부의 숫자 입력 필드가
    * 부모 재렌더링에 의해 덮어써지지 않도록 동기화 기준으로 사용된다.
@@ -155,9 +135,6 @@ type EditorToolbarProps = {
  *   onDeleteClick={() => setDeleteConfirmOpen(true)}
  *   boxStyle={selectionBoxStyle}
  *   onBoxStyleChange={handlePopoverBoxStyleChange}
- *   columnSetting={selectionColumnSetting}
- *   onColumnSettingChange={handlePopoverColumnSettingChange}
- *   editableWidth={selectionEditableWidth}
  *   textStyle={selectionTextStyle}
  *   onTextStyleChange={handleToolbarTextStyleChange}
  *   paragraphStyle={selectionParagraphStyle}
@@ -182,11 +159,6 @@ const EditorToolbarImpl = React.forwardRef<HTMLDivElement, EditorToolbarProps>(
       onZIndexOrderChange,
       boxStyle,
       onBoxStyleChange,
-      boxContentType,
-      editorRole,
-      columnSetting,
-      onColumnSettingChange,
-      editableWidth,
       textStyle,
       onTextStyleChange,
       paragraphStyle,
@@ -197,7 +169,6 @@ const EditorToolbarImpl = React.forwardRef<HTMLDivElement, EditorToolbarProps>(
       imageBoxCount,
       tdStyle,
       onTdStyleChange,
-      tdCount,
       selectionKey,
       cellBlockActive,
       tableContextActive,

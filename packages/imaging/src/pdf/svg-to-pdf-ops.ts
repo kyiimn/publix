@@ -1,5 +1,4 @@
 import { parseSVG, makeAbsolute } from 'svg-path-parser';
-import type { Command } from 'svg-path-parser';
 import {
   moveTo,
   lineTo,

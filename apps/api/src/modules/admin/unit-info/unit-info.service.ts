@@ -2,7 +2,7 @@ import { prisma } from "@paper-gen/db";
 import { createLogger } from "@paper-gen/core";
 import { HttpError } from "@/lib/http-error";
 import { throwPrismaAsHttpError } from "@/lib/db-error";
-import type { CreateUnitInfoRequest, UpdateUnitInfoRequest, UnitInfoResponse } from "@paper-gen/dto";
+import type { UpdateUnitInfoRequest, UnitInfoResponse } from "@paper-gen/dto";
 import { FontSizeUnit, LineGapUnit, LetterSpacingUnit } from "@paper-gen/dto";
 
 const logger = createLogger("UnitInfoService");
@@ -59,7 +59,7 @@ export class UnitInfoService {
    */
   save = async (
     companyUid: string,
-    dto: CreateUnitInfoRequest | UpdateUnitInfoRequest,
+    dto: UpdateUnitInfoRequest,
   ): Promise<{ created: boolean; before: UnitInfoResponse | null; unitInfo: UnitInfoResponse }> => {
     try {
       const existing = await prisma.unitInfo.findUnique({ where: { companyUid } });

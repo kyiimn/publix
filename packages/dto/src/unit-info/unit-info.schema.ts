@@ -5,22 +5,14 @@ import { FontSizeUnit, LineGapUnit, LetterSpacingUnit } from "./unit-info.enum.j
  * 업체별 조판 단위 설정 필드 묶음.
  * 3종 단위(글자크기/행간/자간)의 표시 단위를 한 줄에 정의한다.
  * 각 값은 `unit-info.enum.ts`의 단위 식별자로 좁혀진다 — 자유 문자열은 계약 위반이다.
+ *
+ * API는 PUT upsert만 제공하므로 이 스키마의 `.default()`는 직접 파싱에 쓰이지 않고
+ * DB 컬럼 기본값 동기화를 계약 테스트로 고정하는 기준값이다.
  */
 export const unitSettingSchema = z.object({
   fontSize: z.enum([FontSizeUnit.Q, FontSizeUnit.PT, FontSizeUnit.MM]).default(FontSizeUnit.MM),
   lineGap: z.enum([LineGapUnit.H, LineGapUnit.PT, LineGapUnit.MM, LineGapUnit.PERCENT]).default(LineGapUnit.PERCENT),
   letterSpacing: z.enum([LetterSpacingUnit.U, LetterSpacingUnit.PERCENT]).default(LetterSpacingUnit.PERCENT),
-});
-
-// ── Create ────────────────────────────────────────────────────────────
-
-/**
- * Schema for creating a company's unit setting.
- * 한 업체에 설정은 1행이므로 `companyUid`로 식별되며, 재요청 시 upsert 계약을 따른다.
- * `companyUid`가 없으면 인증 컨텍스트의 회사로 스코프된다.
- */
-export const createUnitInfoSchema = unitSettingSchema.extend({
-  companyUid: z.string().uuid().optional(),
 });
 
 // ── Update ────────────────────────────────────────────────────────────
@@ -39,28 +31,6 @@ export const updateUnitInfoSchema = z.object({
   letterSpacing: z.enum([LetterSpacingUnit.U, LetterSpacingUnit.PERCENT]).optional(),
 });
 
-// ── Params ────────────────────────────────────────────────────────────
-
-/**
- * Schema for route params containing a company UID
- * (e.g. `GET /unit-info/:companyUid`).
- */
-export const unitInfoCompanyUidParamSchema = z.object({
-  companyUid: z.string().uuid(),
-});
-
-/**
- * Schema for queries scoped by `companyUid`
- * (e.g. `GET /unit-info?companyUid=`).
- */
-export const unitInfoListQuerySchema = z.object({
-  companyUid: z.string().uuid(),
-});
-
 // ── Inferred types ────────────────────────────────────────────────────
 
-export type UnitSetting = z.infer<typeof unitSettingSchema>;
-export type CreateUnitInfoRequest = z.infer<typeof createUnitInfoSchema>;
 export type UpdateUnitInfoRequest = z.infer<typeof updateUnitInfoSchema>;
-export type UnitInfoCompanyUidParam = z.infer<typeof unitInfoCompanyUidParamSchema>;
-export type UnitInfoListQuery = z.infer<typeof unitInfoListQuerySchema>;

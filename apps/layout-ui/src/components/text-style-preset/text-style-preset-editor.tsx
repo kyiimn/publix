@@ -1,5 +1,4 @@
 import * as React from 'react';
-import { z } from 'zod';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -21,18 +20,6 @@ import {
 } from './text-style-preset-entries';
 import type { FontOption, ColorOption } from '@/components/editor/text-style-panel';
 import type { MediaResponse } from '@paper-gen/dto';
-
-const textStylePresetFormSchema = z.object({
-  name: z.string().min(1, '이름을 입력하세요').max(128, '이름은 128자 이하여야 합니다'),
-  sort: z.number().int().min(0, '0 이상의 정수를 입력하세요'),
-  entries: z.array(z.object({
-    group: z.enum(['text', 'paragraph']),
-    key: z.string().min(1),
-    value: z.unknown(),
-  })).min(1, '최소 1개의 스타일 항목이 필요합니다'),
-});
-
-export type TextStylePresetFormData = z.infer<typeof textStylePresetFormSchema>;
 
 /** 폼 상태. 편집 중인 uid는 내부 관리용으로 별도 전달된다. */
 export type TextStylePresetEditorForm = {

@@ -1,7 +1,6 @@
 import * as React from 'react';
 import type { BoxPosition, BoxRole, BoxData, DocumentData, LayoutElement } from 'layout-element/react';
 import { LayoutBoxElement } from 'layout-element/react';
-import { LayoutParagraphElement } from 'layout-element/react';
 import { LayoutTableCellElement } from 'layout-element';
 import { LayoutTableElement } from 'layout-element';
 import type { TextStyle, ParagraphStyle } from 'layout-element/react';
@@ -30,7 +29,7 @@ import type { PartialImageStyle } from '@/components/editor/popover/image-style-
 import type { PartialTdStyle } from '@/components/editor/popover/td-style-dialog';
 import { fetchApi } from '@/lib/api';
 import type { PagePatternResponse } from '@paper-gen/dto';
-import { stripIdsDeep, normalizePatternBoxData } from '@/lib/pattern-data';
+import { normalizePatternBoxData } from '@/lib/pattern-data';
 import { BOX_POSITION_OPTIONS } from '@/components/editor/box-position';
 import type { ZIndexOrder } from '@/components/editor/toolbar/shared';
 

@@ -9,11 +9,12 @@ import path from 'node:path';
 /**
  * Production-safe javascript-obfuscator options for React 19 + Vite 8 + TanStack Router.
  *
- * Medium obfuscation with web-breaking options forced off:
+ * Medium obfuscation. Web-breaking options are forced off; protection options
+ * (`debugProtection`, `deadCodeInjection`) are intentionally ON:
  * - `renameGlobals` / `renameProperties` off — would break React props, TanStack route payloads, API JSON.
  * - `selfDefending` off — Vite/Rollup minifies AFTER this plugin (`enforce: "post"`), and selfDefending breaks on any post-transform.
- * - `debugProtection` off — freezes DevTools; bad UX for legitimate users.
- * - `deadCodeInjection` off — up to +200% bundle size.
+ * - `debugProtection` ON — intentional. Discourages production DevTools inspection; one-time check only (`debugProtectionInterval: 0`, no recurring debugger loop). Accepted cost: production-side debugging is blocked.
+ * - `deadCodeInjection` ON — intentional. Accepted cost: bundle-size overhead in exchange for stronger reverse-engineering resistance; `controlFlowFlattening` stays off to keep the runtime penalty bounded.
  * - `controlFlowFlattening` off — 30~80% performance hit + breaks function references (this._property, callbacks).
  * - `stringArrayCallsTransform` off — lengthens lookup chain, risk of undefined propagation.
  * - `stringArrayWrappersType: 'variable'` — faster than 'function', same obfuscation level for our use case.

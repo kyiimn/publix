@@ -14,10 +14,8 @@ import {
   LetterSpacingUnit,
 } from "./unit-info.enum.js";
 import {
-  createUnitInfoSchema,
   updateUnitInfoSchema,
   unitSettingSchema,
-  type CreateUnitInfoRequest,
   type UpdateUnitInfoRequest,
 } from "./unit-info.schema.js";
 import type { UnitInfoResponse } from "./unit-info.response.js";
@@ -45,20 +43,11 @@ describe("unitSettingSchema 기본값 (DB 컬럼 기본값과 동일)", () => {
       letterSpacing: LetterSpacingUnit.PERCENT,
     });
   });
-});
-
-describe("createUnitInfoSchema", () => {
-  it("companyUid 없이 생성 요청 가능 (인증 컨텍스트 스코프)", () => {
-    const parsed: CreateUnitInfoRequest = createUnitInfoSchema.parse({ fontSize: FontSizeUnit.Q });
-    expect(parsed.fontSize).toBe(FontSizeUnit.Q);
-    expect(parsed.companyUid).toBeUndefined();
-    expect(parsed.lineGap).toBe(LineGapUnit.PERCENT);
-  });
 
   it("유효하지 않은 단위 문자열은 거부한다", () => {
-    expect(() => createUnitInfoSchema.parse({ fontSize: "mm2" })).toThrow();
-    expect(() => createUnitInfoSchema.parse({ lineGap: "mmx" })).toThrow();
-    expect(() => createUnitInfoSchema.parse({ letterSpacing: "u" })).toThrow();
+    expect(() => unitSettingSchema.parse({ fontSize: "mm2" })).toThrow();
+    expect(() => unitSettingSchema.parse({ lineGap: "mmx" })).toThrow();
+    expect(() => unitSettingSchema.parse({ letterSpacing: "u" })).toThrow();
   });
 });
 
@@ -102,9 +91,8 @@ describe("프론트엔드 lib/units 도메인과의 정합성", () => {
 });
 
 describe("UpdateUnitInfoRequest", () => {
-  it("updateUnitInfoSchema 파싱 결과가 CreateUnitInfoRequest와 호환된다", () => {
-    const updated = updateUnitInfoSchema.parse({ fontSize: FontSizeUnit.PT });
+  it("updateUnitInfoSchema 파싱 결과가 부분 patch 계약을 따른다", () => {
+    const updated: UpdateUnitInfoRequest = updateUnitInfoSchema.parse({ fontSize: FontSizeUnit.PT });
     expect(updated.fontSize).toBe(FontSizeUnit.PT);
-    void updateUnitInfoSchema;
   });
 });

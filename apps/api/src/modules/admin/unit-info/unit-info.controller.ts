@@ -5,7 +5,6 @@ import { requireUser } from "@/lib/request-guards";
 import { logService } from "@/modules/log/log.service";
 import { extractActor } from "@/modules/log/log-context";
 import { LogAction, LogModule } from "@paper-gen/db";
-import type { UpdateUnitInfoRequest } from "@paper-gen/dto";
 
 /**
  * Admin-scoped UnitInfo controller.
@@ -46,7 +45,7 @@ export class UnitInfoController {
     try {
       const user = requireUser(req);
       const dto = updateUnitInfoSchema.parse(req.body);
-      const { created, before, unitInfo } = await this._service.save(user.companyUid, dto as UpdateUnitInfoRequest);
+      const { created, before, unitInfo } = await this._service.save(user.companyUid, dto);
 
       const actor = extractActor(user, req);
       actor.requestId = req.requestId;

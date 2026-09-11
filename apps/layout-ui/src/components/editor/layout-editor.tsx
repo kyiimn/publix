@@ -16,7 +16,7 @@ import type { DocumentData } from 'layout-element/react';
 import type { ParagraphStyle, TextStyle } from 'layout-element/react';
 import type { BoxPosition } from 'layout-element/react';
 import type { EditManagerEvent } from 'layout-element/react';
-import { ColorRegistry, FontLoader, LayoutBoxElement, LayoutParagraphElement } from 'layout-element';
+import { ColorRegistry, FontLoader, LayoutBoxElement } from 'layout-element';
 import { readDocumentDataFlushed } from '@/lib/read-document-data';
 import { createLogger } from '@paper-gen/core';
 import { DocumentSettingDialog } from '@/components/editor/popover/document-setting-dialog';
@@ -27,7 +27,6 @@ import { ZoomBar, type ZoomMode } from '@/components/editor/zoom-bar';
 import { PlaceGunPanel } from '@/components/editor/pane/place-gun-panel';
 import { EditorToolbar } from '@/components/editor/editor-toolbar';
 import { EditorBottomBar } from '@/components/editor/editor-bottom-bar';
-import type { BoxDimensions } from '@/components/editor/layout-editor-utils';
 import { EditManagerProvider } from '@/contexts/edit-manager-context';
 import { useUnits } from '@/contexts/unit-context';
 import { useShortcutMetricSteps } from '@/hooks/editor/use-shortcut-metric-steps';
@@ -290,12 +289,10 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
   const [flipLayoutConfirmOpen, setFlipLayoutConfirmOpen] = React.useState(false);
   const flipTargetIdRef = React.useRef<string | undefined>(undefined);
 
-  const [aiEnabled, setAiEnabled] = React.useState(false);
   const [aiFitMode, setAiFitMode] = React.useState<'auto' | 'manual' | undefined>(undefined);
 
   React.useEffect(() => {
     if (!mediaUid) {
-      setAiEnabled(false);
       setAiFitMode(undefined);
       return;
     }
@@ -304,12 +301,10 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
       try {
         const { enabled } = await getAiStatus(mediaUid);
         if (cancelled) return;
-        setAiEnabled(enabled);
         setAiFitMode(enabled ? 'manual' : undefined);
       } catch (err) {
         if (cancelled) return;
         logger.warn('AI status check failed', { mediaUid, error: err });
-        setAiEnabled(false);
         setAiFitMode(undefined);
       }
     })();
@@ -508,8 +503,6 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
     selectedLayoutsRef,
     selectionTextStyle,
     selectionParagraphStyle,
-    selectionColumnSetting,
-    selectionEditableWidth,
     selectionBoxStyle,
     selectionImageStyle,
     selectionTdStyle,
@@ -518,8 +511,6 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
     setSelectionParagraphStyle,
     setSelectionColumnSetting,
     setSelectionEditableWidth,
-    setSelectionBoxStyle,
-    setSelectionImageStyle,
     setSelectionTdStyle,
     recomputeSelectionBoxStyle,
     recomputeSelectionImageStyle,
@@ -603,8 +594,6 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
     setSelectionParagraphStyle,
     setSelectionColumnSetting,
     setSelectionEditableWidth,
-    setSelectionBoxStyle,
-    setSelectionImageStyle,
     selectedTds,
     setSelectionTdStyle,
   });
@@ -1236,11 +1225,6 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
   const handleDocumentSettingOpen = React.useCallback((): void => {
     setDocumentSettingOpen(true);
   }, []);
-  const boxContentType = React.useMemo<'image' | 'paragraph' | 'table' | null>(() => {
-    if (selectedLayouts.length !== 1) return null;
-    if (!(selectedLayouts[0] instanceof LayoutBoxElement)) return null;
-    return selectedLayouts[0].contentType;
-  }, [selectedLayouts]);
   const paragraphBoxCount = React.useMemo(
     (): number => selectedLayouts.filter((l) => l.contentType === 'paragraph').length,
     [selectedLayouts],
@@ -1282,11 +1266,6 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
             onZIndexOrderChange={handleZIndexOrderChange}
             boxStyle={selectionBoxStyle}
             onBoxStyleChange={handlePopoverBoxStyleChange}
-            boxContentType={boxContentType}
-            editorRole={role}
-            columnSetting={selectionColumnSetting}
-            onColumnSettingChange={handlePopoverColumnSettingChange}
-            editableWidth={selectionEditableWidth}
             textStyle={selectionTextStyle}
             onTextStyleChange={handleToolbarTextStyleChange}
             paragraphStyle={selectionParagraphStyle}
@@ -1297,7 +1276,6 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
             imageBoxCount={imageBoxCount}
             tdStyle={selectionTdStyle}
             onTdStyleChange={handlePopoverTdStyleChange}
-            tdCount={selectedTds.length}
             selectionKey={selectionKey}
             cellBlockActive={cellBlockActive}
             tableContextActive={tableContextActive}

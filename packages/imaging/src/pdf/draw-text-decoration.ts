@@ -1,4 +1,4 @@
-import { cmyk, LineCapStyle } from 'pdf-lib';
+import { cmyk } from 'pdf-lib';
 import type { PDFPage } from 'pdf-lib';
 import type { CMYKColor } from './draw-border.js';
 

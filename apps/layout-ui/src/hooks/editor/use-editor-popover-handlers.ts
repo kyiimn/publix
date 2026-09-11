@@ -13,8 +13,6 @@ import {
   recomputeSelectionTextStyle,
   recomputeSelectionParagraphStyle,
   recomputeSelectionColumnSetting,
-  computeSelectionBoxStyle,
-  computeSelectionImageStyle,
   applyPopoverColumnSetting,
   applyPopoverBoxStyle,
   applyPopoverImageStyle,
@@ -78,10 +76,6 @@ type UseEditorPopoverHandlersOptions = {
   setSelectionColumnSetting: (value: ColumnSetting | undefined) => void;
   /** selectionEditableWidth 갱신 setter. */
   setSelectionEditableWidth: (value: number | undefined) => void;
-  /** selectionBoxStyle 갱신 setter. */
-  setSelectionBoxStyle: (value: PartialBoxStyle | undefined) => void;
-  /** selectionImageStyle 갱신 setter. */
-  setSelectionImageStyle: (value: PartialImageStyle | undefined) => void;
   /** 선택된 TD 배열. */
   selectedTds: readonly LayoutTableCellElement[];
   /** selectionTdStyle 갱신 setter. */
@@ -130,8 +124,6 @@ export type UseEditorPopoverHandlersResult = {
  *   setSelectionParagraphStyle,
  *   setSelectionColumnSetting,
  *   setSelectionEditableWidth,
- *   setSelectionBoxStyle,
- *   setSelectionImageStyle,
  *   selectedTds,
  *   setSelectionTdStyle,
  * });
@@ -149,8 +141,6 @@ export const useEditorPopoverHandlers = ({
   setSelectionParagraphStyle,
   setSelectionColumnSetting,
   setSelectionEditableWidth,
-  setSelectionBoxStyle,
-  setSelectionImageStyle,
   selectedTds,
   setSelectionTdStyle,
 }: UseEditorPopoverHandlersOptions): UseEditorPopoverHandlersResult => {

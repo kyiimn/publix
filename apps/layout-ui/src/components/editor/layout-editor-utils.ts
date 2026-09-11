@@ -727,31 +727,6 @@ export const applyZIndexOrderChange = (
 };
 
 /**
- * Partial 객체에서 `undefined` 값을 제거한 복사본을 반환한다.
- *
- * `EditManager.applyTextStyle`은 명시적으로 전달된 `undefined` 필드를
- * "오버라이드 제거(기본 회귀)"로 해석한다. Popover가 완성 객체에
- * undefined 잔여 필드를 담아 보내는 경우 이를 사전 정리하지 않으면
- * 원치 않는 오버라이드 제거가 발생하므로, 주입 전에 반드시 거친다.
- *
- * @param partial - 정리할 partial 스타일 객체
- * @returns `undefined` 값이 제거된 새 객체 (원본은 변경하지 않음)
- *
- * @example
- * pickDefined({ fontSize: 4, color: undefined }) // → { fontSize: 4 }
- * pickDefined({}) // → {}
- */
-export const pickDefined = <T extends object>(partial: T): Partial<T> => {
-  const result: Partial<T> = {};
-  for (const key of Object.keys(partial) as (keyof T)[]) {
-    if (partial[key] !== undefined) {
-      result[key] = partial[key];
-    }
-  }
-  return result;
-};
-
-/**
  * Apply a column setting to the selected paragraph layouts.
  *
  * @param paragraphLayouts - Target paragraph elements

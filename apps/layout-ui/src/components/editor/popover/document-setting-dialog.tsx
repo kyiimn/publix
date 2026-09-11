@@ -9,33 +9,11 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog';
 import { Button } from '@/components/ui/button';
-import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
-import { UnitInput } from '@/components/ui/unit-input';
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from '@/components/ui/select';
-import { ButtonGroup } from '@/components/ui/button-group';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
-import { cn } from '@/lib/utils';
 import { fetchApi } from '@/lib/api';
 import type { FontInfoListResponse, ColorInfoListResponse } from '@paper-gen/dto';
-import {
-  DEFAULT_FONT_SIZE,
-  DEFAULT_FONT_STYLE,
-  DEFAULT_FONT_WEIGHT,
-  DEFAULT_SPACE_RATIO,
-  DEFAULT_LETTER_SPACING,
-  DEFAULT_WIDTH_RATIO,
-  DEFAULT_LINE_GAP,
-  DEFAULT_TEXT_ALIGN,
-  DEFAULT_VERTICAL_ALIGN,
-  LayoutDocument,
-} from 'layout-element/react';
+import { LayoutDocument } from 'layout-element/react';
 import type { DocumentData, TextStyle, ParagraphStyle, TextAlign, VerticalAlign, HangingPunctuationConfig, LineGapMode } from 'layout-element/react';
 import type { ColumnSetting } from '@/components/editor/column-setting';
 import {
@@ -46,7 +24,6 @@ import {
 import type { TextStyleSetting, ParagraphStyleSetting } from '@/components/editor/text-style';
 import { clampFontWeight } from '@/components/editor/text-style';
 import { TextStylePanel } from '@/components/editor/text-style-panel';
-import type { FontOption, ColorOption } from '@/components/editor/text-style-panel';
 import { ColumnSettingPanel } from '@/components/editor/column-setting-panel';
 import { useSelectDefault } from '@/hooks/use-select-default';
 
@@ -194,7 +171,6 @@ export function DocumentSettingDialog({
   }, [columnWidths, columnCount, gap]);
 
   const isOverflow = totalUsedWidth > editableWidth;
-  const remainingWidth = editableWidth - totalUsedWidth;
 
   const columnPreviewData = React.useMemo((): DocumentData | null => {
     if (columnCount < 1) return null;

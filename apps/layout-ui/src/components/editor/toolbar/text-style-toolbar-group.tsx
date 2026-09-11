@@ -1,5 +1,4 @@
 import * as React from 'react';
-import { cn } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
 import { ButtonGroup } from '@/components/ui/button-group';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
@@ -28,9 +27,7 @@ import {
   FormatItalic,
   FormatLineSpacing,
   FormatSize,
-  Palette,
   SpaceBar,
-  Title,
   VerticalAlignBottom,
   VerticalAlignCenter,
   VerticalAlignTop,

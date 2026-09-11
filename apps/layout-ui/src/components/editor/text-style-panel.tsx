@@ -13,7 +13,7 @@
  *   (예: 스타일 ratio + 업체 H 단위 → `{ lineGap, lineGapMode: 'fixed' }`).
  */
 import * as React from 'react';
-import type { TextStyle, ParagraphStyle, TextAlign, VerticalAlign, HangingPunctuationConfig } from 'layout-element/react';
+import type { TextStyle, ParagraphStyle, TextAlign, VerticalAlign } from 'layout-element/react';
 import { DEFAULT_FONT_SIZE } from 'layout-element/react';
 import { Button } from '@/components/ui/button';
 import { ButtonGroup } from '@/components/ui/button-group';
@@ -59,7 +59,6 @@ import { Strikethrough, TypeOutline, Underline, CaseSensitive } from 'lucide-rea
 import { StyleToggleButton } from '@/components/ui/style-toggle-button';
 import { Separator } from '../ui/separator';
 import { Switch } from '../ui/switch';
-import { TextWrap } from 'lucide-react';
 
 type PartialTextStyle = Partial<TextStyle>;
 type PartialParagraphStyle = Partial<ParagraphStyle>;
