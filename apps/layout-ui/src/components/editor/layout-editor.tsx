@@ -344,6 +344,10 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
    *
    * 직접 호출(clipboard, popover, undo/redo) 시에는 대기 중인 rAF와
    * textChange debounce 타이머를 취소하고 즉시 동기 실행하여 항상 최신 상태를 보장한다.
+   *
+   * dirty 신호: 이 함수는 스타일 변경(popover/툴바), 클립보드, 표 액션,
+   * 컨텍스트 메뉴 등 명시적 편집 핸들러의 공통 관문이므로 여기서
+   * `onDirtyChange`를 발화한다. 이벤트 기원(rAF/flush) 경로는 각자 발화한다.
    */
   const syncDocumentDataFromElement = React.useCallback((): void => {
     const element = layoutDocRef.current;
@@ -364,7 +368,8 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
     const currentData = readElementDataSafe(element);
     lastSyncedElementDataRef.current = currentData;
     setDocumentData(currentData);
-  }, [readElementDataSafe]);
+    onDirtyChange?.();
+  }, [readElementDataSafe, onDirtyChange]);
 
   const {
     canUndo,
@@ -1008,6 +1013,10 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
     /**
      * textChange: 2초 debounce 후 pushSnapshot.
      * debounce 대기 중 비텍스트 mutation이 들어오면 즉시 flush 후 처리.
+     *
+     * dirty 신호: debounce 대기 즉시 발화한다. flush는 2초 후에 일어나므로,
+     * dirty 신호도 debounce에 맞추면 타이핑 직후 탭 이동 시 beforeunload 가드
+     * (`enableBeforeUnload: () => isDirty`)가 작동하지 않아 변경사항이 유실된다.
      */
     const handleTextChange = (): void => {
       if (isRestoringRef.current) return;
@@ -1023,6 +1032,7 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
       }
       textDebouncingRef.current = true;
       textDebounceTimerRef.current = setTimeout(flushTextDebounce, TEXT_DEBOUNCE_MS);
+      onDirtyChange?.();
     };
 
     /**
