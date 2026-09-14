@@ -2,7 +2,7 @@ import { createLogger, getTempDir } from '@paper-gen/core';
 import { prisma } from '@paper-gen/db';
 import type { ProofPrintPageType, ProofPrintStatus } from '@paper-gen/db';
 import { buildStoragePath } from '@paper-gen/storage';
-import type { DocumentData } from 'layout-element/engine';
+import type { PageData } from 'layout-element/engine';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { writeFile, unlink } from 'node:fs/promises';
@@ -34,13 +34,13 @@ type ProofPrintTarget = {
 };
 
 /**
- * Read the proof-print snapshot JSON from storage and parse it into DocumentData.
+ * Read the proof-print snapshot JSON from storage and parse it into PageData.
  *
  * Path: `proof-print/{companyUid}/{yyyy}/{MM}/{dd}/{uid}.json`
  * (date partition derived from ProofPrintControl.createdAt)
  *
  * @param target - The {@link ProofPrintTarget} from {@link fetchProofPrintControl}.
- * @returns The parsed DocumentData.
+ * @returns The parsed PageData.
  * @throws Error when the snapshot file does not exist or contains invalid JSON.
  */
 const readProofSnapshot = async (target: ProofPrintTarget): Promise<unknown> => {
@@ -74,11 +74,11 @@ const setProofStatusWithError = async (uid: string): Promise<void> => {
 
 const generateProofPdf = async (target: ProofPrintTarget): Promise<Buffer> => {
   const snapshot = await readProofSnapshot(target);
-  const documentData = snapshot as DocumentData;
+  const pageData = snapshot as PageData;
 
   const { pdfBuffer } = await generateDocumentPdf({
     companyUid: target.companyUid,
-    documentData,
+    pageData,
   });
 
   return pdfBuffer;

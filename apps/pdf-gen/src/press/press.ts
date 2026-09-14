@@ -12,11 +12,11 @@ const logger = createLogger('Press');
 const generatePressPdf = async (target: PrintControlTarget): Promise<void> => {
   await updateStatus(target.uid, 'PRESS_PDF_GEN', target.version);
 
-  const documentData = await readPrintControlFile(target);
+  const pageData = await readPrintControlFile(target);
 
   const { pdfBuffer } = await generateDocumentPdf({
     companyUid: target.companyUid,
-    documentData,
+    pageData,
   });
 
   const pressPdfPath = buildStoragePath('press-pdf', target.companyUid, target.uid, 'pdf', { pubDate: target.pubDate });

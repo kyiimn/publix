@@ -74,7 +74,7 @@ model PrintControl {
 
 ### `GET /print-control/sender/preview`
 
-미리보기용 DocumentData(JSON)를 서버에서 실시간 생성하여 반환한다.
+미리보기용 PageData(JSON)를 서버에서 실시간 생성하여 반환한다.
 
 **Query**: `publishUid`, `planUid`, `editionUid`, `adRegionUid`(nullable)
 
@@ -82,7 +82,7 @@ model PrintControl {
 
 1. `resolvePrintTarget()` 호출 — 실시간으로 PageLayout/PageLayoutAd를 재조회하여 강판 상태 검증
 2. `InitialLayoutBuilder.buildPreview()` 호출 — 페이지 지면 JSON + 광고 지면 JSON을 결합
-3. 결합된 DocumentData 반환
+3. 결합된 PageData 반환
 
 #### 강판 상태에 따른 미리보기 구성
 
@@ -175,7 +175,7 @@ buildPreview(
    - storage에서 `ad-layout/{companyUid}/{yyyy}/{MM}/{dd}/{uid}.json` 읽기
    - `extractAdBoxes()`로 `role="ad"` 박스만 추출
    - 페이지 지면 children 끝에 추가
-4. 결합된 DocumentData 반환
+4. 결합된 PageData 반환
 
 ### Storage 경로
 

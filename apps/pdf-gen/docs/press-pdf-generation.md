@@ -1,6 +1,6 @@
 # Press PDF Generation Guide
 
-This document explains the entire process by which the **press** branch of the `apps/pdf-gen` CLI in the `paper-gen` project produces a print-ready CMYK PDF from `DocumentData` (layout JSON). It contains enough detail to reimplement the system from scratch using this document alone, covering code, commands, coordinate conversions, and data flow.
+This document explains the entire process by which the **press** branch of the `apps/pdf-gen` CLI in the `paper-gen` project produces a print-ready CMYK PDF from `PageData` (layout JSON). It contains enough detail to reimplement the system from scratch using this document alone, covering code, commands, coordinate conversions, and data flow.
 
 ---
 
@@ -8,7 +8,7 @@ This document explains the entire process by which the **press** branch of the `
 
 The `pdf-gen` CLI has five branches.
 
-- `press`: generates high-quality print-ready CMYK PDFs from `DocumentData`
+- `press`: generates high-quality print-ready CMYK PDFs from `PageData`
 - `pdf`: generates screen/distribution PDFs (not covered in this document)
 - `tiff`: generates separated TIFFs from the press PDF via Ghostscript CapTrap (not covered in this document)
 - `tiff2`: generates separated TIFFs from the press PDF via the custom composite trapping engine (not covered in this document)
@@ -18,7 +18,7 @@ The core goals of the `press` branch are as follows.
 
 1. Query the `PrintControl` rows targeted for printing from the DB.
 2. Load the layout JSON, fonts, colors, and images.
-3. Run the `layout-element` `DocumentEngine` directly in Node.js to extract rendering coordinates (mm) per character/image/box.
+3. Run the `layout-element` `PageEngine` directly in Node.js to extract rendering coordinates (mm) per character/image/box.
 4. Using the extracted coordinates, draw the CMYK PDF directly with `pdf-lib` and external imaging tools.
 5. Save the finished PDF to storage and to the output target (LOCAL/FTP).
 6. Transition the status to the next step (PDF/TIFF/COMPLETE).
@@ -49,7 +49,7 @@ Below is a flow diagram showing the whole pipeline at a glance.
                               ▼
               ┌───────────────────────────────┐
               │ extractPostData()              │
-              │ (DocumentEngine, Node.js)      │
+              │ (PageEngine, Node.js)      │
               │  └─ extract printPostData (mm) │
               └───────────────┬───────────────┘
                               │
@@ -154,14 +154,14 @@ On error, `updateStatusWithError()` sets `status: 'ERROR'` with the same `where:
 
 ### 2.3 Reading the PrintControl File
 
-`readPrintControlFile(target)` reads the file at the `print-control/{companyUid}/{yyyy}/{MM}/{dd}/{uid}.{version}.json` path from storage and converts it to `DocumentData` with `JSON.parse()`.
+`readPrintControlFile(target)` reads the file at the `print-control/{companyUid}/{yyyy}/{MM}/{dd}/{uid}.{version}.json` path from storage and converts it to `PageData` with `JSON.parse()`.
 
 ```typescript
 const dir = buildStorageDir('print-control', target.companyUid, { pubDate: target.pubDate });
 const fileName = `${target.uid}.${target.version}.json`;
 const relativePath = join(dir, fileName);
 const buffer = await storage.read(relativePath);
-return JSON.parse(buffer.toString('utf-8')) as DocumentData;
+return JSON.parse(buffer.toString('utf-8')) as PageData;
 ```
 
 ### 2.4 Loading Fonts/Colors/Images
@@ -213,7 +213,7 @@ for (const color of colorInfos) {
 
 #### 2.4.3 Image Inlining
 
-`inlineImages(documentData, companyUid)` traverses the `DocumentData` and finds nodes whose `ImageData.url` is in the `IMAGE/{uid}` or `AD/{uid}` form. It processes these URLs in two ways.
+`inlineImages(pageData, companyUid)` traverses the `PageData` and finds nodes whose `ImageData.url` is in the `IMAGE/{uid}` or `AD/{uid}` form. It processes these URLs in two ways.
 
 1. **base64 substitution for engine rendering**
    - Queries the metadata (extension, version, owning company) for the UID from the `Image` or `Ad` table.
@@ -235,17 +235,17 @@ export type RealImageInfo = {
 };
 ```
 
-`inlineImages()` mutates the `DocumentData` in place and returns both the modified `documentData` and the `realImages` map.
+`inlineImages()` mutates the `PageData` in place and returns both the modified `pageData` and the `realImages` map.
 
 ```typescript
-const { documentData: inlinedDoc, realImages } = await inlineImages(documentData, target.companyUid);
+const { pageData: inlinedDoc, realImages } = await inlineImages(pageData, target.companyUid);
 ```
 
 ---
 
-## 3. printPostData Extraction (DocumentEngine, Node.js)
+## 3. printPostData Extraction (PageEngine, Node.js)
 
-This step is the most important part of the whole pipeline. It runs the `layout-element` `DocumentEngine` directly in a Node.js environment to compute the layout, then extracts each element's rendering coordinates (mm), per-character coordinates, fonts, character width ratios, and CMYK colors.
+This step is the most important part of the whole pipeline. It runs the `layout-element` `PageEngine` directly in a Node.js environment to compute the layout, then extracts each element's rendering coordinates (mm), per-character coordinates, fonts, character width ratios, and CMYK colors.
 
 The implementation generates printPostData using only the engine layer. All coordinate units are **mm**, and the engine's grid/metric calculations are the source of truth.
 
@@ -255,10 +255,10 @@ The implementation generates printPostData using only the engine layer. All coor
 
 ```typescript
 import {
-  DocumentEngine,
+  PageEngine,
   FontLoaderEngineImpl,
   ColorRegistryEngineImpl,
-  type DocumentData,
+  type PageData,
   type PrintPostData,
   type CMYKColorSet,
   type Font,
@@ -278,12 +278,12 @@ await fontLoader.init(fontInputs);       // parse fonts with opentype.js
 - `ColorRegistryEngineImpl` is a lightweight registry that only provides color name → CMYK value lookups. It does not fetch `color.json` and uses only the injected `colorSet`.
 - `FontLoaderEngineImpl` removes the `FontFace`/`document.fonts` dependency and only performs opentype.js parsing. `init()` decodes base64 and prepares glyph metrics with `opentype.parse()`; a failure to parse an individual font quietly skips only that font.
 
-### 3.2 Running DocumentEngine
+### 3.2 Running PageEngine
 
 ```typescript
-const engine = DocumentEngine.create(documentData, fontLoader, colorRegistry, undefined);
+const engine = PageEngine.create(pageData, fontLoader, colorRegistry, undefined);
 // Required in ESM environments: pre-load pngjs before layout()
-engine.childrenData = documentData.children ?? [];
+engine.childrenData = pageData.children ?? [];
 await engine.prepareImageDecoder();
 engine.layout();
 
@@ -293,9 +293,9 @@ logger.log('printPostData extracted', { items: postData.length });
 return { postData };
 ```
 
-- The last `ppm` argument of `DocumentEngine.create(data, fontLoader, colorRegistry, ppm?)` is optional and is not used in engine computations.
+- The last `ppm` argument of `PageEngine.create(data, fontLoader, colorRegistry, ppm?)` is optional and is not used in engine computations.
 - `prepareImageDecoder()` pre-loads the `pngjs` module that decodes base64 data URIs (`data:image/png;base64,...`) into RGBA pixels in Node.js. In ESM/bundled environments a synchronous `require` fails, so it falls back through `module.createRequire` → dynamic import. It must be called before `layout()` for `ImageEngine` to obtain image pixel data.
-- `engine.layout()` recursively computes the box tree of the `DocumentData` and builds the `BoxEngine`/`ParagraphEngine`/`ImageEngine`/`TableEngine` tree.
+- `engine.layout()` recursively computes the box tree of the `PageData` and builds the `BoxEngine`/`ParagraphEngine`/`ImageEngine`/`TableEngine` tree.
 
 ### 3.3 Structure of the printPostData Array
 
@@ -367,13 +367,13 @@ Type notes: `fontSize` is a number in mm, `fontWeight` is a number, `fontStyle` 
 
 Each engine class implements its own `printPostData` getter and generates coordinates from engine data alone, without the DOM.
 
-#### 3.4.1 DocumentEngine
+#### 3.4.1 PageEngine
 
-`DocumentEngine.printPostData` sorts its child BoxEngines by z-index ascending, traverses them, and flattens each box's `printPostData`.
+`PageEngine.printPostData` sorts its child BoxEngines by z-index ascending, traverses them, and flattens each box's `printPostData`.
 
 ```typescript
 get printPostData(): PrintPostData[] {
-  if (this._dirty) throw createDirtyError('DocumentEngine');
+  if (this._dirty) throw createDirtyError('PageEngine');
   const data: PrintPostData[] = [];
   const sorted = [...this._childBoxEngines].sort((a, b) => a.zIndex - b.zIndex);
   for (const boxEngine of sorted) {
@@ -1247,7 +1247,7 @@ Final Press PDF
 #### Full path processing flow
 
 ```
-1. inlineImages(): traverse DocumentData
+1. inlineImages(): traverse PageData
    ├── find IMAGE/{uid} or AD/{uid} URL
    ├── read {uid}.work.{version}.png (work variant) from storage
    ├── image.url = data:image/png;base64,... (for engine rendering)
@@ -1256,7 +1256,7 @@ Final Press PDF
        storagePath = image|ad/{companyUid}/{yyyy}/{MM}/{dd}/{uid}.{version}.{extension}
        skipPathExtraction: ads always true, images follow the DB flag
 
-2. extractPostData(): extract printPostData from DocumentEngine (mm units)
+2. extractPostData(): extract printPostData from PageEngine (mm units)
    └── PrintPostData<ImageData>.data.id = "IMAGE/{uid}"
 
 3. renderPdf(): generate PDF with pdf-lib
@@ -1308,7 +1308,7 @@ Final Press PDF
 
 | Stage               | Unit     | Origin   | Notes                                           |
 | ------------------- | -------- | -------- | ----------------------------------------------- |
-| `PrintPostDataRect` | mm       | top-left | Absolute document-based coordinates computed by DocumentEngine |
+| `PrintPostDataRect` | mm       | top-left | Absolute document-based coordinates computed by PageEngine |
 | `overlayImageOnPdf` rect → pt | pt | - | `mm * 72/25.4` (MM_TO_PT) |
 | `overlayImageOnPdf` snippet page | mm | - | rect mm values as-is |
 | `ImageData.x/y/w/h` | mm       | top-left   | Produced by the engine's objectFit computation (relative coordinates inside the box) |
@@ -1725,7 +1725,7 @@ Conversion formulas.
 - The engine implementations do not fetch resources with `fetch()`. Data (font base64, CMYKColorSet) must be injected directly into `init()`.
 - Images arrive substituted as base64 data URIs, and for RGBA decoding in Node.js, `prepareImageDecoder()` (pngjs loading) must be called before `layout()`.
 - Editing features (`editableLayout`, `editableText`) do not exist in the engine layer, so there is no related handling.
-- `DocumentEngine` runs in the order `create()` → `childrenData` injection → `layout()`, and results are then read via the `printPostData` getter. If data changed, the getter throws `createDirtyError`.
+- `PageEngine` runs in the order `create()` → `childrenData` injection → `layout()`, and results are then read via the `printPostData` getter. If data changed, the getter throws `createDirtyError`.
 
 ### 9.3 Font Mapping Limits
 
@@ -1744,7 +1744,7 @@ This document was written with reference to the following source files.
 ### Core Sources
 
 - `apps/pdf-gen/src/press/press.ts`: main pipeline
-- `apps/pdf-gen/src/document-pdf/extract-post-data.ts`: DocumentEngine printPostData extraction (Node.js)
+- `apps/pdf-gen/src/document-pdf/extract-post-data.ts`: PageEngine printPostData extraction (Node.js)
 - `apps/pdf-gen/src/document-pdf/render-pdf.ts`: pdf-lib PDF generation (2-pass processing)
 - `apps/pdf-gen/src/document-pdf/inline-images.ts`: image inlining + real path collection
 - `apps/pdf-gen/src/document-pdf/types.ts`: FontEntry type
@@ -1769,7 +1769,7 @@ This document was written with reference to the following source files.
 
 press PDF generation in `paper-gen` is a two-stage approach: "compute the layout in the engine to extract coordinates, then redraw with pdf-lib".
 
-1. **DocumentEngine (layout-element, Node.js)** computes the layout tree and returns mm coordinates, fonts, character width ratios, CMYK colors, border edges, and diagonals for characters/images/boxes/tables as `printPostData`.
+1. **PageEngine (layout-element, Node.js)** computes the layout tree and returns mm coordinates, fonts, character width ratios, CMYK colors, border edges, and diagonals for characters/images/boxes/tables as `printPostData`.
 2. **pdf-lib + @paper-gen/imaging** builds the page in 2 passes based on `printPostData`. Pass 1 draws td/box background colors, and Pass 2 draws table border edges, td diagonals, box borders, characters, and images.
 3. **Ghostscript/ImageMagick/Inkscape/Potrace** convert images to PDF and extract clipping paths and masks to preserve transparency and cropping.
 4. **Storage + output copy** saves the results, and the `PrintControl` status transitions to the next step.

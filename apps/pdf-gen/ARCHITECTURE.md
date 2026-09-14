@@ -37,7 +37,7 @@ Five independent branches run in polling loops:
 | Logger | `@paper-gen/core` (shared) |
 | PDF library | pdf-lib + @pdf-lib/fontkit |
 | Imaging | `@paper-gen/imaging` (clip path, mask, color conversion) |
-| Layout engine | `layout-element` (DocumentEngine, run directly in Node.js) - `extractPostData()` extracts printPostData |
+| Layout engine | `layout-element` (PageEngine, run directly in Node.js) - `extractPostData()` extracts printPostData |
 | External tools | Ghostscript (`gs`), ImageMagick (`magick`), Inkscape, Potrace |
 | Database | `@paper-gen/db` (Prisma) |
 
@@ -51,11 +51,11 @@ pdf-gen/
 │   ├── document-pdf/           # Shared module - page JSON → PDF generation pipeline
 │   │   ├── index.ts            # barrel export
 │   │   ├── generate-document-pdf.ts # generateDocumentPdf() - single pipeline entry point
-│   │   ├── extract-post-data.ts # Extracts printPostData via DocumentEngine (layout-element) in Node.js
+│   │   ├── extract-post-data.ts # Extracts printPostData via PageEngine (layout-element) in Node.js
 │   │   ├── render-pdf.ts       # Builds PDF with pdf-lib (text/image/border)
 │   │   ├── load-fonts.ts       # Loads fonts from DB + base64 conversion
 │   │   ├── load-colors.ts      # Loads CMYK colors from DB
-│   │   ├── inline-images.ts    # Walks DocumentData → inline image URLs + collect real paths
+│   │   ├── inline-images.ts    # Walks PageData → inline image URLs + collect real paths
 │   │   └── types.ts            # Common types (FontEntry, etc.)
 │   ├── press/                  # Press PDF branch (consumes document-pdf)
 │   │   ├── index.ts            # barrel export
@@ -125,15 +125,15 @@ PrintControl (status=INIT)
   → updateStatus(PDF|TIFF|COMPLETE)
 ```
 
-`generateDocumentPdf()` (`src/document-pdf/`) is the single entry point of the page JSON (DocumentData) → PDF generation pipeline, shared by all document→PDF consumers including the press branch and proof printing.
+`generateDocumentPdf()` (`src/document-pdf/`) is the single entry point of the page JSON (PageData) → PDF generation pipeline, shared by all document→PDF consumers including the press branch and proof printing.
 
 ```
-generateDocumentPdf({ companyUid, documentData })
+generateDocumentPdf({ companyUid, pageData })
   → loadFonts() + loadColors()   # load resources from DB (injectable for preloading)
   → inlineImages()               # image URLs → base64 + collect real paths
-  → extractPostData()            # DocumentEngine (Node.js) → printPostData (mm)
+  → extractPostData()            # PageEngine (Node.js) → printPostData (mm)
   → renderPdf()                  # build CMYK PDF with pdf-lib
-  → { pdfBuffer, realImages, documentData }    # the caller decides the storage location
+  → { pdfBuffer, realImages, pageData }    # the caller decides the storage location
 ```
 
 ### PDF branch
@@ -188,7 +188,7 @@ ProofPrintControl (status=INIT)
 - Prefer built-in Node.js APIs over external packages where feasible
 - Shared logger is provided by `@paper-gen/core` - do not introduce a separate logger package
 - `@paper-gen/imaging` provides clip path extraction, mask rendering, color conversion, and image-to-PDF conversion - do not re-implement these
-- `layout-element` is the Web Component layout engine - import only its Node.js engine layer (`DocumentEngine` + `FontLoaderEngineImpl`/`ColorRegistryEngineImpl`) in `extractPostData()`. The custom elements / IIFE bundle are browser-only artifacts and must not be imported in Node.js code.
+- `layout-element` is the Web Component layout engine - import only its Node.js engine layer (`PageEngine` + `FontLoaderEngineImpl`/`ColorRegistryEngineImpl`) in `extractPostData()`. The custom elements / IIFE bundle are browser-only artifacts and must not be imported in Node.js code.
 
 ## LINT POLICY
 

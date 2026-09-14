@@ -11,7 +11,7 @@ const logger = createLogger('LoadFonts');
  *
  * Queries `FontInfo` rows where `isUse = true` for the given company,
  * reads each font file from storage, and returns base64-encoded entries
- * for DocumentEngine font loading.
+ * for PageEngine font loading.
  *
  * @param companyUid - Company UID to load fonts for.
  * @returns Array of {@link FontEntry} with base64-encoded font data.

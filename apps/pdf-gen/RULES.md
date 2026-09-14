@@ -199,11 +199,11 @@ does not contain BigInt fields — switch to `bigintJson.parse()` if BigInt fiel
 
 ```typescript
 // Current (no BigInt fields)
-const documentData = JSON.parse(content) as DocumentData;
+const pageData = JSON.parse(content) as PageData;
 
 // If BigInt fields are added in the future
 import { bigintJson } from '@paper-gen/core';
-const documentData = bigintJson.parse(content) as DocumentData;
+const pageData = bigintJson.parse(content) as PageData;
 ```
 
 ### Do / Don't

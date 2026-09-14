@@ -2,7 +2,7 @@ import { createLogger } from '@paper-gen/core';
 import { prisma } from '@paper-gen/db';
 import { buildStorageDir } from '@paper-gen/storage';
 import { join } from 'node:path';
-import type { BoxData, DocumentData, ImageData } from 'layout-element/engine';
+import type { BoxData, PageData, ImageData } from 'layout-element/engine';
 import { storage } from '../lib/storage.js';
 
 const logger = createLogger('InlineImages');
@@ -187,37 +187,37 @@ const resolveRealImagePath = async (
 };
 
 /**
- * Recursively traverse `DocumentData` children, find all `ImageData` nodes,
+ * Recursively traverse `PageData` children, find all `ImageData` nodes,
  * read the work-variant PNG from storage, and set `base64Data` for inline browser rendering.
  *
  * Also collects real image paths for post-process overlay.
  *
- * Mutates the `DocumentData` in place.
+ * Mutates the `PageData` in place.
  *
- * @param documentData - The document data to process (mutated in place).
+ * @param pageData - The document data to process (mutated in place).
  * @param companyUid   - Company UID for resolving storage paths.
- * @returns The same `DocumentData` with `base64Data` populated, and a map of real image infos keyed by URL.
+ * @returns The same `PageData` with `base64Data` populated, and a map of real image infos keyed by URL.
  *
  * @example
  * ```ts
- * const { documentData: doc, realImages } = await inlineImages(documentData, companyUid);
+ * const { pageData: doc, realImages } = await inlineImages(pageData, companyUid);
  * ```
  */
 export const inlineImages = async (
-  documentData: DocumentData,
+  pageData: PageData,
   companyUid: string,
-): Promise<{ documentData: DocumentData; realImages: Map<string, RealImageInfo> }> => {
+): Promise<{ pageData: PageData; realImages: Map<string, RealImageInfo> }> => {
   const realImages = new Map<string, RealImageInfo>();
 
-  if (documentData.children === undefined) {
-    return { documentData, realImages };
+  if (pageData.children === undefined) {
+    return { pageData, realImages };
   }
 
-  for (const child of documentData.children) {
+  for (const child of pageData.children) {
     await processBoxData(child, companyUid, realImages);
   }
 
-  return { documentData, realImages };
+  return { pageData, realImages };
 };
 
 const processBoxData = async (

@@ -1,9 +1,9 @@
 import { createLogger } from '@paper-gen/core';
 import {
-  DocumentEngine,
+  PageEngine,
   FontLoaderEngineImpl,
   ColorRegistryEngineImpl,
-  type DocumentData,
+  type PageData,
   type PrintPostData,
   type CMYKColorSet,
   type Font,
@@ -15,7 +15,7 @@ const logger = createLogger('ExtractPostData');
 export type { FontEntry };
 
 export type ExtractPostDataOptions = {
-  documentData: DocumentData;
+  pageData: PageData;
   fonts: FontEntry[];
   colorSet: CMYKColorSet;
 };
@@ -25,7 +25,7 @@ export type ExtractPostDataResult = {
 };
 
 /**
- * DocumentEngine을 사용하여 layout-element 엔진에서 printPostData를 추출한다.
+ * PageEngine을 사용하여 layout-element 엔진에서 printPostData를 추출한다.
  * Playwright 없이 Node.js 환경에서 직접 엔진을 구동한다.
  *
  * 엔진의 printPostData는 모든 단위가 mm이며, 변환 없이 그대로 반환한다.
@@ -38,9 +38,9 @@ export type ExtractPostDataResult = {
  * @returns `postData` (요소별 렌더링 정보, mm 단위)
  */
 export const extractPostData = async (options: ExtractPostDataOptions): Promise<ExtractPostDataResult> => {
-  const { documentData, fonts, colorSet } = options;
+  const { pageData, fonts, colorSet } = options;
 
-  logger.log('Extracting printPostData via DocumentEngine...');
+  logger.log('Extracting printPostData via PageEngine...');
 
   const colorRegistry = ColorRegistryEngineImpl.create();
   colorRegistry.init(colorSet);
@@ -52,9 +52,9 @@ export const extractPostData = async (options: ExtractPostDataOptions): Promise<
   }));
   await fontLoader.init(fontInputs);
 
-  const engine = DocumentEngine.create(documentData, fontLoader, colorRegistry, undefined);
+  const engine = PageEngine.create(pageData, fontLoader, colorRegistry, undefined);
   // ESM / tsx ESM 환경에서 필수 — layout() 전에 pngjs 사전 로드
-  engine.childrenData = documentData.children ?? [];
+  engine.childrenData = pageData.children ?? [];
   await engine.prepareImageDecoder();
   engine.layout();
 
