@@ -53,5 +53,5 @@ export type PageLayoutOpenResponse = {
   status: PageStatusValue;
   pressedCount: number;
   pressedAt: string | null;
-  documentData: Record<string, unknown>;
+  pageData: Record<string, unknown>;
 };

@@ -24,7 +24,7 @@ export type BoxPositionType = z.infer<typeof boxPositionTypeSchema>;
 /**
  * ELEMENT 패턴 생성 요청 스키마.
  *
- * `position`은 ELEMENT 패턴에서 필수이며, `documentData`에 저장되는
+ * `position`은 ELEMENT 패턴에서 필수이며, `pageData`에 저장되는
  * 최상위 박스의 `position` 값과 일치해야 한다.
  *
  * @example
@@ -34,7 +34,7 @@ export type BoxPositionType = z.infer<typeof boxPositionTypeSchema>;
  *   type: "ELEMENT",
  *   title: "기사 박스 패턴",
  *   position: "absolute",
- *   documentData: { type: "box", left: 0, top: 0, width: 391, height: 200, position: "absolute" }
+ *   pageData: { type: "box", left: 0, top: 0, width: 391, height: 200, position: "absolute" }
  * }
  */
 const createElementPatternSchema = z.object({
@@ -43,7 +43,7 @@ const createElementPatternSchema = z.object({
   title: z.string().min(1).max(128),
   description: z.string().max(4096).optional(),
   position: boxPositionTypeSchema,
-  documentData: z.record(z.string(), z.unknown()),
+  pageData: z.record(z.string(), z.unknown()),
 });
 
 /**
@@ -55,7 +55,7 @@ const createElementPatternSchema = z.object({
  *   mediaUid: "a1b2c3d4-...",
  *   type: "TEXTSTYLE",
  *   title: "본문 명조 4급",
- *   documentData: { fontFamily: "명조", fontSize: 4, fontWeight: 400 }
+ *   pageData: { fontFamily: "명조", fontSize: 4, fontWeight: 400 }
  * }
  */
 const createTextStylePatternSchema = z.object({
@@ -64,14 +64,14 @@ const createTextStylePatternSchema = z.object({
   title: z.string().min(1).max(128),
   description: z.string().max(4096).optional(),
   position: boxPositionTypeSchema.optional(),
-  documentData: z.record(z.string(), z.unknown()),
+  pageData: z.record(z.string(), z.unknown()),
 });
 
 /**
  * 페이지 패턴 생성 요청 스키마.
  *
  * `mediaUid`는 부모 매체, `type`은 패턴 종류, `title`은 패턴 이름,
- * `documentData`는 storage에 `pattern` 타입으로 저장할 JSON 본문이다.
+ * `pageData`는 storage에 `pattern` 타입으로 저장할 JSON 본문이다.
  *
  * ELEMENT 타입에서는 `position`이 필수이며, TEXTSTYLE 타입에서는 선택이다.
  *
@@ -82,7 +82,7 @@ const createTextStylePatternSchema = z.object({
  *   type: "ELEMENT",
  *   title: "기사 박스 패턴",
  *   position: "absolute",
- *   documentData: { type: "box", left: 0, top: 0, width: 391, height: 200, position: "absolute" }
+ *   pageData: { type: "box", left: 0, top: 0, width: 391, height: 200, position: "absolute" }
  * }
  *
  * @example
@@ -91,7 +91,7 @@ const createTextStylePatternSchema = z.object({
  *   mediaUid: "a1b2c3d4-...",
  *   type: "TEXTSTYLE",
  *   title: "본문 명조 4급",
- *   documentData: { fontFamily: "명조", fontSize: 4, fontWeight: 400 }
+ *   pageData: { fontFamily: "명조", fontSize: 4, fontWeight: 400 }
  * }
  */
 export const createPagePatternSchema = z.discriminatedUnion("type", [
@@ -102,7 +102,7 @@ export const createPagePatternSchema = z.discriminatedUnion("type", [
 /**
  * 페이지 패턴 수정 요청 스키마.
  * 모든 필드는 선택적이며, `description`은 `null`로 초기화 가능.
- * `documentData`가 제공되면 storage의 pattern JSON을 교체한다.
+ * `pageData`가 제공되면 storage의 pattern JSON을 교체한다.
  *
  * ELEMENT 타입 패턴에서는 서버에 이미 `position`이 저장되어 있으므로, 수정 시
  * 생략하거나 새 값을 제공할 수 있다. `null`은 position 필드 초기화를 의미한다.
@@ -111,7 +111,7 @@ export const updatePagePatternSchema = z.object({
   title: z.string().min(1).max(128).optional(),
   description: z.string().max(4096).optional().nullable(),
   position: boxPositionTypeSchema.optional().nullable(),
-  documentData: z.record(z.string(), z.unknown()).optional(),
+  pageData: z.record(z.string(), z.unknown()).optional(),
 });
 
 /**

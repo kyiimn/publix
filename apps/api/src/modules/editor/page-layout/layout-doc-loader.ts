@@ -24,11 +24,11 @@ type PageStructData = {
 };
 
 /**
- * PageStructInfo.data로 DocumentData 스켈레톤을 구성한다.
+ * PageStructInfo.data로 PageData 스켈레톤을 구성한다.
  * children은 빈 배열이며, width/height/padding/columns/gap/textStyle/paragraphStyle이 주입된다.
  *
  * @param pageStructUid - PageStructInfo uid
- * @returns 스켈레톤 DocumentData
+ * @returns 스켈레톤 PageData
  * @throws HttpError 404 if PageStructInfo not found
  */
 const buildSkeleton = async (pageStructUid: string): Promise<Record<string, unknown>> => {
@@ -61,7 +61,7 @@ const buildSkeleton = async (pageStructUid: string): Promise<Record<string, unkn
  * @param companyUid - 회사 범위
  * @param type - storage 파일 타입 ("header" | "template")
  * @param uid - 파일 식별자 (PageHeader uid 또는 PageTemplate uid)
- * @returns 파싱된 DocumentData
+ * @returns 파싱된 PageData
  * @throws HttpError 500 if storage 파일 읽기 실패
  */
 const readStorageDoc = async (
@@ -87,7 +87,7 @@ const readStorageDoc = async (
  * 처리 순서:
  * 1. PageHeader.pageStructUid → PageStructInfo.data로 스켈레톤 구성
  * 2. storage에서 면머리 파일 읽기 → role="header" 박스만 추출
- * 3. 스켈레톤에 박스 주입 → DocumentData 반환
+ * 3. 스켈레톤에 박스 주입 → PageData 반환
  *
  * @param companyUid - 회사 범위
  * @param pageHeaderUid - PageHeader uid
@@ -95,7 +95,7 @@ const readStorageDoc = async (
  * @throws HttpError 404 if PageStructInfo not found
  * @throws HttpError 500 if storage 파일 읽기 실패
  */
-export const loadHeaderDocument = async (
+export const loadHeaderPage = async (
   companyUid: string,
   pageHeaderUid: string,
 ): Promise<Record<string, unknown>> => {
@@ -107,13 +107,13 @@ export const loadHeaderDocument = async (
     throw new HttpError(404, "PageHeader not found or has no pageStructUid", "NOT_FOUND");
   }
 
-  const doc = await buildSkeleton(header.pageStructUid);
+  const page = await buildSkeleton(header.pageStructUid);
   const stored = await readStorageDoc(companyUid, "header", pageHeaderUid);
   const headerBoxes = extractHeaderBoxes((stored.children as unknown[] | undefined) ?? []);
 
-  doc["children"] = headerBoxes;
+  page["children"] = headerBoxes;
   logger.debug("Header document loaded", { pageHeaderUid, childCount: headerBoxes.length });
-  return doc;
+  return page;
 };
 
 /**
@@ -121,9 +121,9 @@ export const loadHeaderDocument = async (
  *
  * 처리 순서:
  * 1. PageTemplate.pageHeaderUid → PageHeader.pageStructUid로 스켈레톤 구성
- *    (loadHeaderDocument를 내부적으로 호출하여 role="header" 박스를 주입)
+ *    (loadHeaderPage를 내부적으로 호출하여 role="header" 박스를 주입)
  * 2. storage에서 템플릿 파일 읽기 → role="header" 제외 박스 추출
- * 3. 스켈레톤에 비헤더 박스 주입 → DocumentData 반환
+ * 3. 스켈레톤에 비헤더 박스 주입 → PageData 반환
  *
  * @param companyUid - 회사 범위
  * @param pageTemplateUid - PageTemplate uid
@@ -131,7 +131,7 @@ export const loadHeaderDocument = async (
  * @throws HttpError 404 if PageTemplate/PageHeader/PageStructInfo not found
  * @throws HttpError 500 if storage 파일 읽기 실패
  */
-export const loadTemplateDocument = async (
+export const loadTemplatePage = async (
   companyUid: string,
   pageTemplateUid: string,
 ): Promise<Record<string, unknown>> => {
@@ -144,13 +144,13 @@ export const loadTemplateDocument = async (
   }
 
   // 면머리 유틸리티로 스켈레톤 + 헤더 박스 로드
-  const doc = await loadHeaderDocument(companyUid, template.pageHeaderUid);
+  const page = await loadHeaderPage(companyUid, template.pageHeaderUid);
 
   // 템플릿 파일에서 role="header" 제외 박스 추출 → 주입
   const stored = await readStorageDoc(companyUid, "template", pageTemplateUid);
   const nonHeaderBoxes = removeHeaderBoxes((stored.children as unknown[] | undefined) ?? []);
 
-  doc["children"] = [...(doc["children"] as unknown[]), ...nonHeaderBoxes];
-  logger.debug("Template document loaded", { pageTemplateUid, childCount: (doc["children"] as unknown[]).length });
-  return doc;
+  page["children"] = [...(page["children"] as unknown[]), ...nonHeaderBoxes];
+  logger.debug("Template document loaded", { pageTemplateUid, childCount: (page["children"] as unknown[]).length });
+  return page;
 };

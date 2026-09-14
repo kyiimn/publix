@@ -88,7 +88,7 @@ export class PageTemplateService {
         include: PAGE_TEMPLATE_INCLUDE,
       });
 
-      const jsonBuffer = Buffer.from(JSON.stringify(dto.documentData), "utf-8");
+      const jsonBuffer = Buffer.from(JSON.stringify(dto.pageData), "utf-8");
       const relativePath = await storage.save("template", companyUid, entity.uid, jsonBuffer, "json");
       logger.log("PageTemplate file saved", { uid: entity.uid, relativePath });
 
@@ -114,8 +114,8 @@ export class PageTemplateService {
         include: PAGE_TEMPLATE_INCLUDE,
       });
 
-      if (dto.documentData !== undefined) {
-        const jsonBuffer = Buffer.from(JSON.stringify(dto.documentData), "utf-8");
+      if (dto.pageData !== undefined) {
+        const jsonBuffer = Buffer.from(JSON.stringify(dto.pageData), "utf-8");
         const relativePath = await storage.save("template", companyUid, uid, jsonBuffer, "json");
         logger.log("PageTemplate file updated", { uid, relativePath });
       }

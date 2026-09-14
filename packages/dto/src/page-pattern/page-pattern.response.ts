@@ -5,7 +5,7 @@ import type { PagePatternType, BoxPositionType } from "./page-pattern.schema.js"
  * @module page-pattern/page-pattern.response
  */
 
-/** 단일 페이지 패턴 응답. `documentData`는 storage에서 읽은 JSON 본문. */
+/** 단일 페이지 패턴 응답. `pageData`는 storage에서 읽은 JSON 본문. */
 export type PagePatternResponse = {
   uid: string;
   mediaUid: string;
@@ -22,7 +22,7 @@ export type PagePatternResponse = {
   updatedUserUid: string | null;
   updatedUserName: string | null;
   updatedAt: string;
-  documentData?: Record<string, unknown>;
+  pageData?: Record<string, unknown>;
 };
 
 /** 목록 조회 응답 래퍼. */

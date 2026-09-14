@@ -440,10 +440,10 @@ export class SenderService {
     }
 
     const builder = new InitialLayoutBuilder(companyUid);
-    const documentData = await builder.buildPreview(target.pageLayoutUid, target.pageLayoutAdUid);
+    const pageData = await builder.buildPreview(target.pageLayoutUid, target.pageLayoutAdUid);
     const dir = buildStorageDir("print-control", companyUid, { pubDate: plan.publish.pubDate });
     const fileName = `${printControlUid}.${printControlVersion}.json`;
-    await storage.writeRaw(join(dir, fileName), Buffer.from(JSON.stringify(documentData), "utf-8"));
+    await storage.writeRaw(join(dir, fileName), Buffer.from(JSON.stringify(pageData), "utf-8"));
     logger.log("PrintControl layout saved", { uid: printControlUid, version: printControlVersion, path: fileName });
 
     return { ok: true };

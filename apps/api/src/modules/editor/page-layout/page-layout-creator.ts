@@ -115,7 +115,7 @@ const createPageLayoutWithFile = async (
   }
 
   const builder = new InitialLayoutBuilder(companyUid);
-  const documentData = await builder.build(planUid, edition.uid);
+  const pageData = await builder.build(planUid, edition.uid);
 
   const layout = await prisma.pageLayout.create({
     data: {
@@ -132,7 +132,7 @@ const createPageLayoutWithFile = async (
 
   const layoutDir = buildStorageDir("layout", companyUid, { pubDate });
   const layoutPath = join(layoutDir, `${layout.uid}.${layout.version}.json`);
-  const layoutBuffer = Buffer.from(JSON.stringify(documentData), "utf-8");
+  const layoutBuffer = Buffer.from(JSON.stringify(pageData), "utf-8");
   await storage.writeRaw(layoutPath, layoutBuffer);
 
   logger.log("PageLayout created with initial layout file", {
@@ -188,8 +188,8 @@ const createAdLayoutWithFile = async (
   }
 
   const builder = new InitialLayoutBuilder(companyUid);
-  const documentData = await builder.build(planUid, edition.uid, "ad");
-  const layoutBuffer = Buffer.from(JSON.stringify(documentData), "utf-8");
+  const pageData = await builder.build(planUid, edition.uid, "ad");
+  const layoutBuffer = Buffer.from(JSON.stringify(pageData), "utf-8");
 
   const entity = await prisma.pageLayoutAd.create({
     data: {

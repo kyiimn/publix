@@ -54,21 +54,21 @@ export const createNewPageLayoutSchema = z.object({
 export type CreateNewPageLayoutRequest = z.infer<typeof createNewPageLayoutSchema>;
 
 export const savePageLayoutSchema = z.object({
-  documentData: z.record(z.string(), z.unknown()),
+  pageData: z.record(z.string(), z.unknown()),
 });
 
 export type SavePageLayoutRequest = z.infer<typeof savePageLayoutSchema>;
 
 export const copyToEditionSchema = z.object({
   editionUid: z.string().uuid(),
-  documentData: z.record(z.string(), z.unknown()),
+  pageData: z.record(z.string(), z.unknown()),
 });
 
 export type CopyToEditionRequest = z.infer<typeof copyToEditionSchema>;
 
 export const proofPageLayoutSchema = z.object({
   printerUid: z.string().uuid(),
-  documentData: z.record(z.string(), z.unknown()),
+  pageData: z.record(z.string(), z.unknown()),
 });
 
 export type ProofPageLayoutRequest = z.infer<typeof proofPageLayoutSchema>;

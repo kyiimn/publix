@@ -12,7 +12,7 @@ import {
   applyTextReplacements,
   buildAdBox,
 } from "@/modules/editor/page-layout/layout-sync-helpers";
-import { loadHeaderDocument } from "@/modules/editor/page-layout/layout-doc-loader";
+import { loadHeaderPage } from "@/modules/editor/page-layout/layout-doc-loader";
 import { InitialLayoutBuilder } from "@/modules/editor/page-layout/initial-layout-builder";
 import { createInitialPageLayout, createInitialPageLayoutsForPublish } from "@/modules/editor/page-layout/page-layout-creator";
 import { assertAdInfoOwnership, assertPageHeaderOwnership, assertPageTemplateOwnership, assertPageStructOwnership } from "@/lib/scope-assertions";
@@ -277,8 +277,8 @@ export class PagePlanService {
       const sourceHeaderUid = await this._resolveHeaderSourceUid(companyUid, changes.nextHeader, changes.nextTemplate);
       if (sourceHeaderUid) {
         await assertPageHeaderOwnership(companyUid, sourceHeaderUid);
-        const headerDoc = await loadHeaderDocument(companyUid, sourceHeaderUid);
-        newHeaderBoxes = extractHeaderBoxes((headerDoc.children as unknown[] | undefined) ?? []);
+        const headerPage = await loadHeaderPage(companyUid, sourceHeaderUid);
+        newHeaderBoxes = extractHeaderBoxes((headerPage.children as unknown[] | undefined) ?? []);
       } else {
         newHeaderBoxes = [];
       }
@@ -408,8 +408,8 @@ export class PagePlanService {
 
     const builder = new InitialLayoutBuilder(companyUid);
     for (const [editionUid, adRegionUids] of editionToRegions) {
-      const documentData = await builder.build(planUid, editionUid, "ad");
-      const layoutBuffer = Buffer.from(JSON.stringify(documentData), "utf-8");
+      const pageData = await builder.build(planUid, editionUid, "ad");
+      const layoutBuffer = Buffer.from(JSON.stringify(pageData), "utf-8");
 
       for (const adRegionUid of adRegionUids) {
         const entity = await prisma.pageLayoutAd.create({

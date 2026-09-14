@@ -5,26 +5,26 @@ import { z } from "zod";
  * `mediaUid` identifies the parent media.
  * `pageStructUid` identifies the page structure.
  * `title` is the template title.
- * `documentData` is the serialized layout-element DocumentData (JSON).
+ * `pageData` is the serialized layout-element PageData (JSON).
  */
 export const createPageTemplateSchema = z.object({
   mediaUid: z.string().uuid(),
   pageHeaderUid: z.string().uuid(),
   title: z.string().min(1).max(128),
   description: z.string().max(4096).optional(),
-  documentData: z.record(z.string(), z.unknown()),
+  pageData: z.record(z.string(), z.unknown()),
 });
 
 /**
  * Schema for updating a page template.
  * All fields are optional; `description` can be set to `null` to clear it.
- * `documentData` replaces the stored layout JSON when provided.
+ * `pageData` replaces the stored layout JSON when provided.
  */
 export const updatePageTemplateSchema = z.object({
   pageHeaderUid: z.string().uuid().optional(),
   title: z.string().min(1).max(128).optional(),
   description: z.string().max(4096).optional().nullable(),
-  documentData: z.record(z.string(), z.unknown()).optional(),
+  pageData: z.record(z.string(), z.unknown()).optional(),
 });
 
 import { paginationSchema, sortOrderSchema, searchSchema } from "../shared/pagination.schema.js";

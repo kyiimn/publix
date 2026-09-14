@@ -8,7 +8,7 @@ import type { StorageType } from "@paper-gen/storage";
 import { storage } from "@/lib/storage";
 import { FontInfoService } from "@/modules/admin/font-info/font-info.service";
 import { prisma } from "@paper-gen/db";
-import { loadHeaderDocument, loadTemplateDocument } from "@/modules/editor/page-layout/layout-doc-loader";
+import { loadHeaderPage, loadTemplatePage } from "@/modules/editor/page-layout/layout-doc-loader";
 
 type FileResolver = (
   companyUid: string,
@@ -41,10 +41,10 @@ export class StorageController {
     companyUid: string,
     uid: string,
   ): Promise<{ buffer: Buffer; mimeType: string; fileName: string }> => {
-    const doc = type === "header"
-      ? await loadHeaderDocument(companyUid, uid)
-      : await loadTemplateDocument(companyUid, uid);
-    const buffer = Buffer.from(JSON.stringify(doc), "utf-8");
+    const page = type === "header"
+      ? await loadHeaderPage(companyUid, uid)
+      : await loadTemplatePage(companyUid, uid);
+    const buffer = Buffer.from(JSON.stringify(page), "utf-8");
     return { buffer, mimeType: "application/json", fileName: `${uid}.json` };
   };
 

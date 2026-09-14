@@ -83,7 +83,7 @@ export const syncAdLayoutBatchSchema = z.object({
 export type SyncAdLayoutBatchRequest = z.infer<typeof syncAdLayoutBatchSchema>;
 
 export const saveAdLayoutSchema = z.object({
-  documentData: z.record(z.string(), z.unknown()),
+  pageData: z.record(z.string(), z.unknown()),
   /**
    * 현재 지면에 배치된 광고의 UID(Ad.uid).
    * 광고박스(role='ad')에서 추출한 contentUid로, 상징적 메타정보로만 사용된다.
@@ -96,7 +96,7 @@ export type SaveAdLayoutRequest = z.infer<typeof saveAdLayoutSchema>;
 
 export const copyAdLayoutToEditionSchema = z.object({
   editionUid: z.string().uuid(),
-  documentData: z.record(z.string(), z.unknown()),
+  pageData: z.record(z.string(), z.unknown()),
 });
 
 export type CopyAdLayoutToEditionRequest = z.infer<typeof copyAdLayoutToEditionSchema>;

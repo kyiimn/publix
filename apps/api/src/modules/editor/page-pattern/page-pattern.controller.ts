@@ -37,7 +37,7 @@ export class PagePatternController {
   };
 
   /**
-   * GET /editor/page-pattern/:uid — Get a single page pattern with documentData.
+   * GET /editor/page-pattern/:uid — Get a single page pattern with pageData.
    * @param req - Express request with authenticated user and uid param
    * @param res - Express response
    * @param next - Express next middleware

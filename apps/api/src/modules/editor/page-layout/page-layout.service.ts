@@ -253,7 +253,7 @@ export class PageLayoutService {
     }
 
     const builder = new InitialLayoutBuilder(companyUid);
-    const documentData = await builder.build(planUid, editionUid);
+    const pageData = await builder.build(planUid, editionUid);
 
     try {
       const entity = await prisma.pageLayout.create({
@@ -271,7 +271,7 @@ export class PageLayoutService {
 
       const layoutDir = buildStorageDir("layout", companyUid, { pubDate: plan.publish.pubDate });
       const layoutPath = join(layoutDir, `${entity.uid}.${entity.version}.json`);
-      const layoutBuffer = Buffer.from(JSON.stringify(documentData), "utf-8");
+      const layoutBuffer = Buffer.from(JSON.stringify(pageData), "utf-8");
       await storage.writeRaw(layoutPath, layoutBuffer);
       logger.log("PageLayout created with initial layout file", { uid: entity.uid, planUid, editionUid, path: layoutPath });
 
@@ -340,7 +340,7 @@ export class PageLayoutService {
    * Copy the current layout to a different edition.
    *
    * Creates a new PageLayout row for the target edition using the same
-   * PagePlan, saves the provided documentData as the initial layout file,
+   * PagePlan, saves the provided pageData as the initial layout file,
    * and returns the new layout's uid and data. The caller is responsible
    * for closing the source layout.
    *
@@ -348,7 +348,7 @@ export class PageLayoutService {
    * @param sourceUid - Source PageLayout uid (the layout being copied from)
    * @param targetEditionUid - Target EditionInfo uid
    * @param userUid - Acting user uid
-   * @param documentData - Document data to copy into the new layout
+   * @param pageData - Document data to copy into the new layout
    * @returns The new layout's uid, version, status, and document data
    * @throws HttpError 404 if the source layout is not found or out of scope
    * @throws HttpError 409 if a layout already exists for the target edition
@@ -358,7 +358,7 @@ export class PageLayoutService {
     sourceUid: string,
     targetEditionUid: string,
     userUid: string,
-    documentData: Record<string, unknown>,
+    pageData: Record<string, unknown>,
   ): Promise<PageLayoutOpenResponse> => {
     const source = await prisma.pageLayout.findUnique({
       where: { uid: sourceUid },
@@ -397,7 +397,7 @@ export class PageLayoutService {
       },
     });
 
-    const layoutBuffer = Buffer.from(JSON.stringify(documentData), "utf-8");
+    const layoutBuffer = Buffer.from(JSON.stringify(pageData), "utf-8");
     const layoutDir = buildStorageDir("layout", companyUid, { pubDate: source.plan.publish.pubDate });
     const layoutPath = join(layoutDir, `${created.uid}.${created.version}.json`);
     await storage.writeRaw(layoutPath, layoutBuffer);
@@ -409,7 +409,7 @@ export class PageLayoutService {
       status: created.status,
       pressedCount: created.pressedCount,
       pressedAt: created.pressedAt ? created.pressedAt.toISOString() : null,
-      documentData,
+      pageData,
     };
   };
 
@@ -429,7 +429,7 @@ export class PageLayoutService {
    * @throws HttpError 500 if storage에서 지면 파일을 읽을 수 없음
    * @example
    * const result = await service.open("c1", "pl-1", "u1");
-   * // result → { uid: "pl-1", version: 1, status: "EDIT", documentData: {…} }
+   * // result → { uid: "pl-1", version: 1, status: "EDIT", pageData: {…} }
    */
   open = async (companyUid: string, uid: string, userUid: string): Promise<PageLayoutOpenResponse> => {
     const entity = await prisma.pageLayout.findUnique({
@@ -465,10 +465,10 @@ export class PageLayoutService {
     const layoutDir = buildStorageDir("layout", companyUid, { pubDate: entity.plan.publish.pubDate });
     const layoutPath = join(layoutDir, `${entity.uid}.${entity.version}.json`);
 
-    let documentData: Record<string, unknown>;
+    let pageData: Record<string, unknown>;
     try {
       const buffer = await storage.read(layoutPath);
-      documentData = JSON.parse(buffer.toString("utf-8")) as Record<string, unknown>;
+      pageData = JSON.parse(buffer.toString("utf-8")) as Record<string, unknown>;
     } catch {
       logger.error("Layout file not found on storage", { uid, version: entity.version, path: layoutPath });
       throw new HttpError(500, "지면 파일을 읽을 수 없습니다.", "LAYOUT_FILE_MISSING");
@@ -487,7 +487,7 @@ export class PageLayoutService {
       status: entity.status as PageStatusValue,
       pressedCount: entity.pressedCount,
       pressedAt: entity.pressedAt ? entity.pressedAt.toISOString() : null,
-      documentData,
+      pageData,
     };
   };
 
@@ -558,7 +558,7 @@ export class PageLayoutService {
    * @param companyUid - Company scope from JWT
    * @param uid - PageLayout uid
    * @param userUid - Acting user uid (for `updatedUserUid`)
-   * @param documentData - The document data to save
+   * @param pageData - The document data to save
    * @returns The updated layout uid, version, status, and saved document data
    * @throws HttpError 404 if not found or outside company scope
    */
@@ -566,9 +566,9 @@ export class PageLayoutService {
     companyUid: string,
     uid: string,
     userUid: string,
-    documentData: Record<string, unknown>,
+    pageData: Record<string, unknown>,
   ): Promise<PageLayoutOpenResponse> => {
-    return this._saveToStorage(companyUid, uid, userUid, documentData, undefined);
+    return this._saveToStorage(companyUid, uid, userUid, pageData, undefined);
   };
 
   /**
@@ -579,7 +579,7 @@ export class PageLayoutService {
    * @param companyUid - Company scope from JWT
    * @param uid - PageLayout uid
    * @param userUid - Acting user uid (for `updatedUserUid`)
-   * @param documentData - The document data to save
+   * @param pageData - The document data to save
    * @returns The updated layout uid, version, status, and saved document data
    * @throws HttpError 404 if not found or outside company scope
    */
@@ -587,9 +587,9 @@ export class PageLayoutService {
     companyUid: string,
     uid: string,
     userUid: string,
-    documentData: Record<string, unknown>,
+    pageData: Record<string, unknown>,
   ): Promise<PageLayoutOpenResponse> => {
-    return this._saveToStorage(companyUid, uid, userUid, documentData, "PRESS");
+    return this._saveToStorage(companyUid, uid, userUid, pageData, "PRESS");
   };
 
   /**
@@ -634,10 +634,10 @@ export class PageLayoutService {
     const layoutDir = buildStorageDir("layout", companyUid, { pubDate: entity.plan.publish.pubDate });
     const layoutPath = join(layoutDir, `${entity.uid}.${updated.version}.json`);
 
-    let documentData: Record<string, unknown>;
+    let pageData: Record<string, unknown>;
     try {
       const buffer = await storage.read(layoutPath);
-      documentData = JSON.parse(buffer.toString("utf-8")) as Record<string, unknown>;
+      pageData = JSON.parse(buffer.toString("utf-8")) as Record<string, unknown>;
     } catch {
       logger.error("Layout file not found on storage", { uid, version: updated.version, path: layoutPath });
       throw new HttpError(500, "지면 파일을 읽을 수 없습니다.", "LAYOUT_FILE_MISSING");
@@ -649,7 +649,7 @@ export class PageLayoutService {
       status: updated.status,
       pressedCount: updated.pressedCount,
       pressedAt: updated.pressedAt ? updated.pressedAt.toISOString() : null,
-      documentData,
+      pageData,
     };
   };
 
@@ -663,7 +663,7 @@ export class PageLayoutService {
    * @param companyUid - Company scope from JWT
    * @param uid - PageLayout uid (교정 대상 지면)
    * @param userUid - Acting user uid (printedUserUid)
-   * @param dto - proof 요청 (printerUid, documentData)
+   * @param dto - proof 요청 (printerUid, pageData)
    * @returns 생성된 ProofPrintControl uid와 저장된 스냅샷 파일의 상대 경로
    * @throws HttpError 404 if layout or printer not found or outside company scope
    * @throws HttpError 409 if printer is not in use
@@ -672,7 +672,7 @@ export class PageLayoutService {
     companyUid: string,
     uid: string,
     userUid: string,
-    dto: { printerUid: string; documentData: Record<string, unknown> },
+    dto: { printerUid: string; pageData: Record<string, unknown> },
   ): Promise<{ controlUid: string; snapshotPath: string }> => {
     const entity = await prisma.pageLayout.findUnique({
       where: { uid },
@@ -715,7 +715,7 @@ export class PageLayoutService {
     const snapshotPath = buildStoragePath("proof-print", companyUid, control.uid, "json", {
       createdAt: control.createdAt,
     });
-    await storage.writeRaw(snapshotPath, Buffer.from(JSON.stringify(dto.documentData), "utf-8"));
+    await storage.writeRaw(snapshotPath, Buffer.from(JSON.stringify(dto.pageData), "utf-8"));
     logger.log("ProofPrintControl created", { layoutUid: uid, printerUid: dto.printerUid, controlUid: control.uid, snapshotPath });
     return { controlUid: control.uid, snapshotPath };
   };
@@ -726,7 +726,7 @@ export class PageLayoutService {
    * @param companyUid - Company scope from JWT
    * @param uid - PageLayout uid
    * @param userUid - Acting user uid
-   * @param documentData - Document data to save
+   * @param pageData - Document data to save
    * @param newStatus - Optional status override ("PRESS"); if omitted, status is unchanged
    * @returns The updated layout info with saved document data
    * @throws HttpError 404 if not found or outside company scope
@@ -736,7 +736,7 @@ export class PageLayoutService {
     companyUid: string,
     uid: string,
     userUid: string,
-    documentData: Record<string, unknown>,
+    pageData: Record<string, unknown>,
     newStatus: "PRESS" | undefined,
   ): Promise<PageLayoutOpenResponse> => {
     const entity = await prisma.pageLayout.findUnique({
@@ -763,7 +763,7 @@ export class PageLayoutService {
       throw new HttpError(409, "PageLayout is not locked by you", "PAGE_LAYOUT_NOT_LOCKED");
     }
 
-    const layoutBuffer = Buffer.from(JSON.stringify(documentData), "utf-8");
+    const layoutBuffer = Buffer.from(JSON.stringify(pageData), "utf-8");
 
     const updated = await prisma.pageLayout.update({
       where: { uid },
@@ -786,7 +786,7 @@ export class PageLayoutService {
       status: updated.status,
       pressedCount: updated.pressedCount,
       pressedAt: updated.pressedAt ? updated.pressedAt.toISOString() : null,
-      documentData,
+      pageData,
     };
   };
 }

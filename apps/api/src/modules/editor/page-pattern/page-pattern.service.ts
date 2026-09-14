@@ -65,7 +65,7 @@ const formatPagePattern = (entity: PagePatternWithRelations): PagePatternRespons
  * @param companyUid - 회사 범위
  * @param uid        - PagePattern uid
  * @param createdAt  - 경로 분할 기준 생성일
- * @returns documentData 객체, 파일이 없으면 빈 객체
+ * @returns pageData 객체, 파일이 없으면 빈 객체
  * @throws 이 함수는 예외를 발생시키지 않습니다.
  */
 const readPatternDocument = async (
@@ -123,11 +123,11 @@ export class PagePatternService {
   };
 
   /**
-   * 단일 페이지 패턴을 조회하고 storage에서 documentData를 읽어 반환한다.
+   * 단일 페이지 패턴을 조회하고 storage에서 pageData를 읽어 반환한다.
    *
    * @param companyUid - 회사 범위
    * @param uid        - PagePattern uid
-   * @returns documentData가 포함된 패턴 응답
+   * @returns pageData가 포함된 패턴 응답
    * @throws HttpError 404 if PagePattern not found or outside company scope
    */
   getByUid = async (companyUid: string, uid: string): Promise<PagePatternResponse> => {
@@ -138,12 +138,12 @@ export class PagePatternService {
     if (!entity || entity.media.companyUid !== companyUid) {
       throw new HttpError(404, "PagePattern not found", "NOT_FOUND");
     }
-    const documentData = await readPatternDocument(companyUid, uid, entity.createdAt);
-    return { ...formatPagePattern(entity), documentData };
+    const pageData = await readPatternDocument(companyUid, uid, entity.createdAt);
+    return { ...formatPagePattern(entity), pageData };
   };
 
   /**
-   * 페이지 패턴을 생성하고 documentData를 storage에 저장한다.
+   * 페이지 패턴을 생성하고 pageData를 storage에 저장한다.
    *
    * @param companyUid - 회사 범위
    * @param userUid     - 생성자 uid
@@ -171,7 +171,7 @@ export class PagePatternService {
         include: PAGE_PATTERN_INCLUDE,
       });
 
-      const jsonBuffer = Buffer.from(JSON.stringify(dto.documentData), "utf-8");
+      const jsonBuffer = Buffer.from(JSON.stringify(dto.pageData), "utf-8");
       const relativePath = await storage.save("pattern", companyUid, entity.uid, jsonBuffer, "json", {
         createdAt: entity.createdAt,
       });
@@ -184,7 +184,7 @@ export class PagePatternService {
   };
 
   /**
-   * 페이지 패턴을 수정하고 documentData가 제공되면 storage 파일을 교체한다.
+   * 페이지 패턴을 수정하고 pageData가 제공되면 storage 파일을 교체한다.
    *
    * @param companyUid - 회사 범위
    * @param userUid     - 수정자 uid
@@ -221,8 +221,8 @@ export class PagePatternService {
         include: PAGE_PATTERN_INCLUDE,
       });
 
-      if (dto.documentData !== undefined) {
-        const jsonBuffer = Buffer.from(JSON.stringify(dto.documentData), "utf-8");
+      if (dto.pageData !== undefined) {
+        const jsonBuffer = Buffer.from(JSON.stringify(dto.pageData), "utf-8");
         const relativePath = await storage.save("pattern", companyUid, uid, jsonBuffer, "json", {
           createdAt: entity.createdAt,
         });

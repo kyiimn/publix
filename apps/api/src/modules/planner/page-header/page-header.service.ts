@@ -93,7 +93,7 @@ export class PageHeaderService {
         include: PAGE_HEADER_INCLUDE,
       });
 
-      const jsonBuffer = Buffer.from(JSON.stringify(dto.documentData), "utf-8");
+      const jsonBuffer = Buffer.from(JSON.stringify(dto.pageData), "utf-8");
       const relativePath = await storage.save("header", companyUid, entity.uid, jsonBuffer, "json");
       logger.log("PageHeader file saved", { uid: entity.uid, relativePath });
 
@@ -120,8 +120,8 @@ export class PageHeaderService {
         include: PAGE_HEADER_INCLUDE,
       });
 
-      if (dto.documentData !== undefined) {
-        const jsonBuffer = Buffer.from(JSON.stringify(dto.documentData), "utf-8");
+      if (dto.pageData !== undefined) {
+        const jsonBuffer = Buffer.from(JSON.stringify(dto.pageData), "utf-8");
         const relativePath = await storage.save("header", companyUid, uid, jsonBuffer, "json");
         logger.log("PageHeader file updated", { uid, relativePath });
       }

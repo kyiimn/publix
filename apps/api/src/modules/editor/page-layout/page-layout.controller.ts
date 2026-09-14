@@ -103,7 +103,7 @@ export class PageLayoutController {
       const user = requireUser(req);
       const { uid } = uidParamSchema.parse(req.params);
       const dto = savePageLayoutSchema.parse(req.body);
-      const result = await this._service.save(user.companyUid, uid, user.uid, dto.documentData);
+      const result = await this._service.save(user.companyUid, uid, user.uid, dto.pageData);
 
       const actor = extractActor(user, req);
       actor.requestId = req.requestId;
@@ -128,7 +128,7 @@ export class PageLayoutController {
       const user = requireUser(req);
       const { uid } = uidParamSchema.parse(req.params);
       const dto = savePageLayoutSchema.parse(req.body);
-      const result = await this._service.press(user.companyUid, uid, user.uid, dto.documentData);
+      const result = await this._service.press(user.companyUid, uid, user.uid, dto.pageData);
 
       const actor = extractActor(user, req);
       actor.requestId = req.requestId;
@@ -223,7 +223,7 @@ export class PageLayoutController {
       const user = requireUser(req);
       const { uid } = uidParamSchema.parse(req.params);
       const dto = copyToEditionSchema.parse(req.body);
-      const result = await this._service.copyToEdition(user.companyUid, uid, dto.editionUid, user.uid, dto.documentData);
+      const result = await this._service.copyToEdition(user.companyUid, uid, dto.editionUid, user.uid, dto.pageData);
 
       const actor = extractActor(user, req);
       actor.requestId = req.requestId;

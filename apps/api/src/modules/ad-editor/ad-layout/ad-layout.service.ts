@@ -293,8 +293,8 @@ export class AdLayoutService {
       });
 
       const builder = new InitialLayoutBuilder(companyUid);
-      const documentData = await builder.build(planUid, editionUid, "ad");
-      const layoutBuffer = Buffer.from(JSON.stringify(documentData), "utf-8");
+      const pageData = await builder.build(planUid, editionUid, "ad");
+      const layoutBuffer = Buffer.from(JSON.stringify(pageData), "utf-8");
       const layoutDir = buildStorageDir("ad-layout", companyUid, { pubDate: plan.publish.pubDate });
       const layoutPath = join(layoutDir, `${entity.uid}.json`);
       await storage.writeRaw(layoutPath, layoutBuffer);
@@ -350,8 +350,8 @@ export class AdLayoutService {
     }
 
     const builder = new InitialLayoutBuilder(companyUid);
-    const documentData = await builder.build(planUid, editionUid, "ad");
-    const layoutBuffer = Buffer.from(JSON.stringify(documentData), "utf-8");
+    const pageData = await builder.build(planUid, editionUid, "ad");
+    const layoutBuffer = Buffer.from(JSON.stringify(pageData), "utf-8");
 
     const results: AdLayoutResponse[] = [];
     for (const adRegionUid of newUids) {
@@ -439,8 +439,8 @@ export class AdLayoutService {
     }
 
     const builder = new InitialLayoutBuilder(companyUid);
-    const documentData = toCreate.length > 0 ? await builder.build(planUid, editionUid, "ad") : null;
-    const layoutBuffer = documentData ? Buffer.from(JSON.stringify(documentData), "utf-8") : null;
+    const pageData = toCreate.length > 0 ? await builder.build(planUid, editionUid, "ad") : null;
+    const layoutBuffer = pageData ? Buffer.from(JSON.stringify(pageData), "utf-8") : null;
 
     const created: AdLayoutResponse[] = [];
     for (const adRegionUid of toCreate) {
@@ -518,10 +518,10 @@ export class AdLayoutService {
     const layoutDir = buildStorageDir("ad-layout", companyUid, { pubDate: entity.plan.publish.pubDate });
     const layoutPath = join(layoutDir, `${entity.uid}.json`);
 
-    let documentData: Record<string, unknown>;
+    let pageData: Record<string, unknown>;
     try {
       const buffer = await storage.read(layoutPath);
-      documentData = JSON.parse(buffer.toString("utf-8")) as Record<string, unknown>;
+      pageData = JSON.parse(buffer.toString("utf-8")) as Record<string, unknown>;
     } catch {
       logger.error("Ad layout file not found on storage", { uid, path: layoutPath });
       throw new HttpError(500, "광고 지면 파일을 읽을 수 없습니다.", "LAYOUT_FILE_MISSING");
@@ -538,7 +538,7 @@ export class AdLayoutService {
         status: updated.status,
         pressedCount: updated.pressedCount,
         pressedAt: updated.pressedAt ? updated.pressedAt.toISOString() : null,
-        documentData,
+        pageData,
       };
     }
 
@@ -554,7 +554,7 @@ export class AdLayoutService {
       status: entity.status as PageStatusValue,
       pressedCount: entity.pressedCount,
       pressedAt: entity.pressedAt ? entity.pressedAt.toISOString() : null,
-      documentData,
+      pageData,
     };
   };
 
@@ -615,10 +615,10 @@ export class AdLayoutService {
     companyUid: string,
     uid: string,
     userUid: string,
-    documentData: Record<string, unknown>,
+    pageData: Record<string, unknown>,
     adUid?: string,
   ): Promise<AdLayoutOpenResponse> => {
-    return this._saveToStorage(companyUid, uid, userUid, documentData, undefined, adUid);
+    return this._saveToStorage(companyUid, uid, userUid, pageData, undefined, adUid);
   };
 
   /**
@@ -629,10 +629,10 @@ export class AdLayoutService {
     companyUid: string,
     uid: string,
     userUid: string,
-    documentData: Record<string, unknown>,
+    pageData: Record<string, unknown>,
     adUid?: string,
   ): Promise<AdLayoutOpenResponse> => {
-    return this._saveToStorage(companyUid, uid, userUid, documentData, "PRESS", adUid);
+    return this._saveToStorage(companyUid, uid, userUid, pageData, "PRESS", adUid);
   };
 
   /**
@@ -668,10 +668,10 @@ export class AdLayoutService {
     const layoutDir = buildStorageDir("ad-layout", companyUid, { pubDate: entity.plan.publish.pubDate });
     const layoutPath = join(layoutDir, `${entity.uid}.json`);
 
-    let documentData: Record<string, unknown>;
+    let pageData: Record<string, unknown>;
     try {
       const buffer = await storage.read(layoutPath);
-      documentData = JSON.parse(buffer.toString("utf-8")) as Record<string, unknown>;
+      pageData = JSON.parse(buffer.toString("utf-8")) as Record<string, unknown>;
     } catch {
       logger.error("Ad layout file not found on storage", { uid, path: layoutPath });
       throw new HttpError(500, "광고 지면 파일을 읽을 수 없습니다.", "LAYOUT_FILE_MISSING");
@@ -682,7 +682,7 @@ export class AdLayoutService {
       status: updated.status,
       pressedCount: updated.pressedCount,
       pressedAt: updated.pressedAt ? updated.pressedAt.toISOString() : null,
-      documentData,
+      pageData,
     };
   };
 
@@ -692,7 +692,7 @@ export class AdLayoutService {
    * @param sourceUid - source PageLayoutAd uid
    * @param targetEditionUid - target EditionInfo uid
    * @param userUid - user performing the copy
-   * @param documentData - layout data to copy
+   * @param pageData - layout data to copy
    * @returns The new layout uid, status, and document data
    * @throws HttpError 404 if source not found or outside company scope
    * @throws HttpError 409 if target combination already exists
@@ -702,7 +702,7 @@ export class AdLayoutService {
     sourceUid: string,
     targetEditionUid: string,
     userUid: string,
-    documentData: Record<string, unknown>,
+    pageData: Record<string, unknown>,
   ): Promise<AdLayoutOpenResponse> => {
     const source = await prisma.pageLayoutAd.findUnique({
       where: { uid: sourceUid },
@@ -743,7 +743,7 @@ export class AdLayoutService {
       },
     });
 
-    const layoutBuffer = Buffer.from(JSON.stringify(documentData), "utf-8");
+    const layoutBuffer = Buffer.from(JSON.stringify(pageData), "utf-8");
     const layoutDir = buildStorageDir("ad-layout", companyUid, { pubDate: source.plan.publish.pubDate });
     const layoutPath = join(layoutDir, `${created.uid}.json`);
     await storage.writeRaw(layoutPath, layoutBuffer);
@@ -754,7 +754,7 @@ export class AdLayoutService {
       status: created.status,
       pressedCount: created.pressedCount,
       pressedAt: created.pressedAt ? created.pressedAt.toISOString() : null,
-      documentData,
+      pageData,
     };
   };
 
@@ -768,7 +768,7 @@ export class AdLayoutService {
    * @param companyUid - Company scope from JWT
    * @param uid - PageLayoutAd uid (교정 대상 광고 지면)
    * @param userUid - Acting user uid (printedUserUid)
-   * @param dto - proof 요청 (printerUid, documentData)
+   * @param dto - proof 요청 (printerUid, pageData)
    * @returns 생성된 ProofPrintControl uid와 저장된 스냅샷 파일의 상대 경로
    * @throws HttpError 404 if layout or printer not found or outside company scope
    * @throws HttpError 409 if printer is not in use
@@ -777,7 +777,7 @@ export class AdLayoutService {
     companyUid: string,
     uid: string,
     userUid: string,
-    dto: { printerUid: string; documentData: Record<string, unknown> },
+    dto: { printerUid: string; pageData: Record<string, unknown> },
   ): Promise<{ controlUid: string; snapshotPath: string }> => {
     const entity = await prisma.pageLayoutAd.findUnique({
       where: { uid },
@@ -821,7 +821,7 @@ export class AdLayoutService {
       "proof-print",
       companyUid,
       control.uid,
-      Buffer.from(JSON.stringify(dto.documentData), "utf-8"),
+      Buffer.from(JSON.stringify(dto.pageData), "utf-8"),
       "json",
       { createdAt: control.createdAt },
     );
@@ -836,7 +836,7 @@ export class AdLayoutService {
     companyUid: string,
     uid: string,
     userUid: string,
-    documentData: Record<string, unknown>,
+    pageData: Record<string, unknown>,
     newStatus: "PRESS" | undefined,
     adUid?: string,
   ): Promise<AdLayoutOpenResponse> => {
@@ -863,7 +863,7 @@ export class AdLayoutService {
       throw new HttpError(409, "AdLayout is not locked by you", "AD_LAYOUT_NOT_LOCKED");
     }
 
-    const layoutBuffer = Buffer.from(JSON.stringify(documentData), "utf-8");
+    const layoutBuffer = Buffer.from(JSON.stringify(pageData), "utf-8");
 
     const updated = await prisma.pageLayoutAd.update({
       where: { uid },
@@ -885,7 +885,7 @@ export class AdLayoutService {
       status: updated.status,
       pressedCount: updated.pressedCount,
       pressedAt: updated.pressedAt ? updated.pressedAt.toISOString() : null,
-      documentData,
+      pageData,
     };
   };
 }

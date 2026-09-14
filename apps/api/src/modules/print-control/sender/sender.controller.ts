@@ -45,8 +45,8 @@ export class SenderController {
     try {
       const { companyUid } = requireUser(req);
       const query = printControlPreviewQuerySchema.parse(req.query);
-      const documentData = await this._service.getPreview(companyUid, query);
-      res.status(200).json({ ok: true, data: documentData });
+      const pageData = await this._service.getPreview(companyUid, query);
+      res.status(200).json({ ok: true, data: pageData });
     } catch (error) {
       next(error);
     }

@@ -34,7 +34,7 @@ const hasRole = (child: unknown, role: string): boolean => {
  * @returns role="header"인 박스들만 모인 새 배열
  *
  * @example
- * const headers = extractHeaderBoxes(doc.children);
+ * const headers = extractHeaderBoxes(page.children);
  * // headers에는 role="header" 박스만 포함된다.
  */
 export const extractHeaderBoxes = (children: unknown[]): unknown[] => {
@@ -49,7 +49,7 @@ export const extractHeaderBoxes = (children: unknown[]): unknown[] => {
  * @returns role="header"가 제거된 새 children 배열
  *
  * @example
- * const remaining = removeHeaderBoxes(doc.children);
+ * const remaining = removeHeaderBoxes(page.children);
  */
 export const removeHeaderBoxes = (children: unknown[]): unknown[] => {
   return children.filter((child) => !hasRole(child, "header"));
@@ -63,7 +63,7 @@ export const removeHeaderBoxes = (children: unknown[]): unknown[] => {
  * @returns role="ad"인 박스들만 모인 새 배열
  *
  * @example
- * const adBoxes = extractAdBoxes(doc.children);
+ * const adBoxes = extractAdBoxes(page.children);
  */
 export const extractAdBoxes = (children: unknown[]): unknown[] => {
   return children.filter((child) => hasRole(child, "ad"));
@@ -77,7 +77,7 @@ export const extractAdBoxes = (children: unknown[]): unknown[] => {
  * @returns role="ad"가 제거된 새 children 배열
  *
  * @example
- * const remaining = removeAdBoxes(doc.children);
+ * const remaining = removeAdBoxes(page.children);
  */
 export const removeAdBoxes = (children: unknown[]): unknown[] => {
   return children.filter((child) => !hasRole(child, "ad"));
@@ -143,7 +143,7 @@ export const applyTextReplacements = (
  * @returns 모든 박스에 lock=true가 설정된 새 children 배열
  *
  * @example
- * const locked = lockAllChildren(doc.children);
+ * const locked = lockAllChildren(page.children);
  */
 export const lockAllChildren = (children: unknown[]): unknown[] => {
   const lockDeep = (child: unknown): unknown => {

@@ -11,7 +11,7 @@ import {
   removeAdBoxes,
   lockAllChildren,
 } from "./layout-sync-helpers";
-import { loadHeaderDocument, loadTemplateDocument } from "./layout-doc-loader";
+import { loadHeaderPage, loadTemplatePage } from "./layout-doc-loader";
 
 const logger = createLogger("InitialLayoutBuilder");
 
@@ -22,7 +22,7 @@ export type LayoutBuilderMode = "page" | "ad";
  * PagePlan + EditionInfo로부터 초기 지면 데이터를 조립하는 빌더.
  *
  * 처리 순서:
- * 1. 면머리(PageHeader) 또는 템플릿(PageTemplate) 유틸리티로 DocumentData 로드
+ * 1. 면머리(PageHeader) 또는 템플릿(PageTemplate) 유틸리티로 PageData 로드
  *    - 유틸리티 내부에서 PageStructInfo.data로 스켈레톤을 구성하고
  *      storage 파일에서 role="header" (및 비헤더) 박스를 추출하여 주입
  * 2. 텍스트 플레이스홀더($PAGE$, $SEC$, ...) 치환
@@ -69,12 +69,12 @@ export class InitialLayoutBuilder {
       throw new HttpError(404, "EditionInfo not found", "NOT_FOUND");
     }
 
-    // 1. 면머리 또는 템플릿 유틸리티로 DocumentData 로드 (스켈레톤 + 박스 주입)
-    let documentData: Record<string, unknown>;
+    // 1. 면머리 또는 템플릿 유틸리티로 PageData 로드 (스켈레톤 + 박스 주입)
+    let pageData: Record<string, unknown>;
     if (plan.pageHeaderUid) {
-      documentData = await loadHeaderDocument(this._companyUid, plan.pageHeaderUid);
+      pageData = await loadHeaderPage(this._companyUid, plan.pageHeaderUid);
     } else if (plan.pageTemplateUid) {
-      documentData = await loadTemplateDocument(this._companyUid, plan.pageTemplateUid);
+      pageData = await loadTemplatePage(this._companyUid, plan.pageTemplateUid);
     } else {
       throw new HttpError(
         422,
@@ -96,9 +96,9 @@ export class InitialLayoutBuilder {
       "$PMM$": String(parseInt(pubDate.slice(4, 6))),
       "$PDD$": String(parseInt(pubDate.slice(6, 8))),
     };
-    const children = (documentData["children"] as unknown[]) ?? [];
+    const children = (pageData["children"] as unknown[]) ?? [];
     if (mode === "page") {
-      // filter()가 새 배열을 반환하므로 in-place 치환 결과를 원본 children에 매핑해야 documentData에 반영됨
+      // filter()가 새 배열을 반환하므로 in-place 치환 결과를 원본 children에 매핑해야 pageData에 반영됨
       const replacedHeaders = applyTextReplacements(
         children.filter((c) => (c as { role?: string }).role === "header"),
         replacements,
@@ -110,7 +110,7 @@ export class InitialLayoutBuilder {
         }
       }
     } else {
-      // children === documentData["children"], in-place 반영
+      // children === pageData["children"], in-place 반영
       applyTextReplacements(children, replacements);
     }
 
@@ -134,13 +134,13 @@ export class InitialLayoutBuilder {
             paddingBottom?: number;
           };
           const adBox = buildAdBox(Number(adInfo.width), Number(adInfo.height), plan.sectionPage, structData);
-          documentData["children"] = [...(documentData["children"] as unknown[]), adBox];
+          pageData["children"] = [...(pageData["children"] as unknown[]), adBox];
         }
       }
     }
 
-    logger.log("Initial layout built", { planUid, editionUid, childCount: (documentData["children"] as unknown[]).length });
-    return documentData;
+    logger.log("Initial layout built", { planUid, editionUid, childCount: (pageData["children"] as unknown[]).length });
+    return pageData;
   };
 
   /**
@@ -154,7 +154,7 @@ export class InitialLayoutBuilder {
    *
    * @param pageLayoutUid - PageLayout uid
    * @param pageLayoutAdUid - PageLayoutAd uid (nullable — 광고가 없는 면)
-   * @returns 결합된 미리보기 DocumentData
+   * @returns 결합된 미리보기 PageData
    * @throws HttpError 404 if PageLayout not found or out of company scope
    * @throws HttpError 500 if storage file read fails
    */

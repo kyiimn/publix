@@ -12,7 +12,7 @@ export const createPageHeaderSchema = z.object({
   name: z.string().min(1).max(128),
   description: z.string().optional(),
   height: z.number().int().positive(),
-  documentData: z.record(z.string(), z.unknown()),
+  pageData: z.record(z.string(), z.unknown()),
 });
 
 /**
@@ -30,7 +30,7 @@ export const updatePageHeaderSchema = z.object({
   name: z.string().min(1).max(128).optional(),
   description: z.string().optional().nullable(),
   height: z.number().int().positive().optional(),
-  documentData: z.record(z.string(), z.unknown()).optional(),
+  pageData: z.record(z.string(), z.unknown()).optional(),
 });
 
 import { paginationSchema, sortOrderSchema, searchSchema } from "../shared/pagination.schema.js";
