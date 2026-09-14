@@ -207,7 +207,7 @@ export function closeLock(): void {
  * @param prevUid - UID of the layout to release
  * @param nextUid - UID of the layout to acquire
  * @param pathname - The route pathname at which the new lock is acquired
- * @returns The open API response (layout uid, status, documentData)
+ * @returns The open API response (layout uid, status, pageData)
  *
  * @example
  * // copy-to-edition transitions from layout A to layout B:

@@ -10,7 +10,7 @@ import {
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Button } from '@/components/ui/button';
-import type { BoxData, BoxPosition, DocumentData } from 'layout-element/react';
+import type { BoxData, BoxPosition, PageData } from 'layout-element/react';
 import { PatternPreview } from '@/components/editor/pattern-preview';
 import { BOX_POSITION_LABELS as POSITION_LABELS } from '@/components/editor/box-position';
 import { Textarea } from '../ui/textarea';
@@ -24,7 +24,7 @@ export type ElementPatternDialogProps = {
   onCancel: () => void;
   boxData: BoxData | null;
   position: BoxPosition | null;
-  documentData: DocumentData | null;
+  pageData: PageData | null;
   initialTitle?: string;
   initialDescription?: string;
   /** 'create' (기본값) 또는 'edit' */
@@ -40,7 +40,7 @@ export function ElementPatternDialog({
   onCancel,
   boxData,
   position,
-  documentData,
+  pageData,
   initialTitle = '',
   initialDescription = '',
   mode = 'create',
@@ -133,10 +133,10 @@ export function ElementPatternDialog({
             )}
           </div>
           <div className="flex flex-1 min-w-0 items-center justify-center overflow-hidden rounded-md border bg-muted/20">
-            {boxData && documentData ? (
+            {boxData && pageData ? (
               <PatternPreview
                 boxData={boxData}
-                documentData={documentData}
+                pageData={pageData}
                 className="w-125 h-130"
                 initialZoomMode="custom"
               />

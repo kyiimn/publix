@@ -6,7 +6,7 @@ import { ImagePane, type ImagePaneFilters } from '@/components/editor/pane/image
 import { AdPane, type AdPaneFilters } from '@/components/editor/pane/ad-pane';
 import { PagePatternPane } from '@/components/editor/pane/page-pattern-pane';
 import { type LayoutEditorRole } from '@/components/editor/box-role';
-import type { DocumentData } from 'layout-element/react';
+import type { PageData } from 'layout-element/react';
 import {
   SidebarResizer,
   SIDEBAR_TRANSITION_MS,
@@ -46,7 +46,7 @@ type EditorSidebarProps = {
   /** LayoutEditor 역할. 'ad'면 광고 탭만 표시한다. */
   role?: LayoutEditorRole;
   /** 현재 지면 데이터. 패턴 탭의 ELEMENT 미리보기에 사용된다. */
-  documentData?: DocumentData;
+  pageData?: PageData;
   /** 현재 지면 정보. 각 패널의 검색조건 기본값으로 사용. */
   pageInfo?: PageInfo;
   /** Whether the sidebar is currently open. Controlled by the parent. */
@@ -123,7 +123,7 @@ const buildDefaultFilters = <T extends Record<string, unknown>>(
 
 const EditorSidebar = React.forwardRef<EditorSidebarHandle, EditorSidebarProps>(function EditorSidebar({
   role,
-  documentData,
+  pageData,
   pageInfo,
   open,
   onToggle,
@@ -319,7 +319,7 @@ const EditorSidebar = React.forwardRef<EditorSidebarHandle, EditorSidebarProps>(
                   />
                 </TabsContent>
                 <TabsContent value="pattern" className="m-0 h-full data-active:block">
-                  <PagePatternPane mediaUid={effectiveMediaUid ?? ''} documentData={documentData} />
+                  <PagePatternPane mediaUid={effectiveMediaUid ?? ''} pageData={pageData} />
                 </TabsContent>
                 <TabsContent value="ad" className="m-0 h-full data-active:block">
                   <AdPane

@@ -1,21 +1,21 @@
 import * as React from 'react';
-import type { DocumentData } from 'layout-element/react';
+import type { PageData } from 'layout-element/react';
 import type { EditManager } from 'layout-element/react';
 import { SelectionRange } from 'layout-element';
-import type { LayoutDocumentElement } from 'layout-element';
-import { readDocumentDataFlushed } from '@/lib/read-document-data';
+import type { LayoutPageElement } from 'layout-element';
+import { readPageDataFlushed } from '@/lib/read-page-data';
 import type { ToolbarMode } from '@/components/editor/editor-mode-toolbar';
 
 /**
  * 편집기 스냅샷 — undo/redo 한 단위를 구성하는 직렬화 가능한 상태.
  *
- * `documentData` 외에 선택/포커스/커서/스크롤 상태를 함께 저장하여
+ * `pageData` 외에 선택/포커스/커서/스크롤 상태를 함께 저장하여
  * undo 복원 시 사용자가 편집 위치로 자연스럽게 돌아가도록 한다.
  * zoom은 의도적으로 제외 — 하이브리드 방식으로 현재 zoom을 유지한다.
  */
 export interface EditorSnapshot {
   /** 문서 트리 전체. ID를 포함하므로 복원 후 요소 재탐색 가능. */
-  readonly documentData: DocumentData;
+  readonly pageData: PageData;
   /** 선택된 레이아웃 요소 ID 목록. */
   readonly selectedLayoutIds: readonly string[];
   /** 툴바 모드. */
@@ -48,7 +48,7 @@ function deserializeSelection(offsets: { readonly anchor: number; readonly focus
 /**
  * EditManager에서 현재 편집 상태를 읽어 스냅샷을 생성한다.
  *
- * @param documentData - LayoutDocumentElement.data getter 결과
+ * @param pageData - LayoutPageElement.data getter 결과
  * @param manager - EditManager 인스턴스
  * @param toolbarMode - 현재 툴바 모드
  * @param scrollContainer - 스크롤 위치를 읽을 컨테이너 요소
@@ -58,7 +58,7 @@ function deserializeSelection(offsets: { readonly anchor: number; readonly focus
  * const snapshot = captureSnapshot(element.data, manager, 'text-edit', scrollEl);
  */
 function captureSnapshot(
-  documentData: DocumentData,
+  pageData: PageData,
   manager: EditManager,
   toolbarMode: ToolbarMode,
   scrollContainer: HTMLElement | null,
@@ -66,7 +66,7 @@ function captureSnapshot(
   const focusedParagraph = manager.focusedParagraph;
   const selection = manager.selection;
   return {
-    documentData,
+    pageData,
     selectedLayoutIds: manager.selectedLayoutIds,
     toolbarMode,
     focusedParagraphId: focusedParagraph?.id ?? null,
@@ -80,14 +80,14 @@ function captureSnapshot(
 }
 
 /**
- * 스냅샷을 EditManager + LayoutDocumentElement에 복원한다.
+ * 스냅샷을 EditManager + LayoutPageElement에 복원한다.
  *
  * zoom은 유지(hybrid)하고 스크롤은 편집 위치가 보이도록 보정한다.
  * 복원 중 발생하는 EditManager 이벤트가 다시 히스토리에 push되지 않도록
  * caller에서 isRestoringRef 플래그로 가드해야 한다.
  *
  * @param snapshot - 복원할 스냅샷
- * @param element - LayoutDocumentElement (data setter 트리거)
+ * @param element - LayoutPageElement (data setter 트리거)
  * @param manager - EditManager 인스턴스
  * @param setToolbarMode - 툴바 모드 setState
  * @param scrollContainer - 스크롤 보정 대상 컨테이너
@@ -100,7 +100,7 @@ function captureSnapshot(
  */
 function restoreSnapshot(
   snapshot: EditorSnapshot,
-  element: LayoutDocumentElement,
+  element: LayoutPageElement,
   manager: EditManager,
   setToolbarMode: (mode: ToolbarMode) => void,
   scrollContainer: HTMLElement | null,
@@ -110,8 +110,8 @@ function restoreSnapshot(
   // 스킵되어 undo 내용이 반영되지 않는다 (docs/EDITING_TEXT.md § 6A.5.1).
   manager.blurParagraph();
 
-  // 1. documentData 복원 — data setter가 전체 트리 재구축 (런 배열 포함)
-  element.data = snapshot.documentData;
+  // 1. pageData 복원 — data setter가 전체 트리 재구축 (런 배열 포함)
+  element.data = snapshot.pageData;
 
   // 2. 툴바 모드 복원
   setToolbarMode(snapshot.toolbarMode);
@@ -141,7 +141,7 @@ function restoreSnapshot(
 }
 
 /**
- * 두 DocumentData가 동등한지 판별한다.
+ * 두 PageData가 동등한지 판별한다.
  *
  * ESC 취소된 드래그/리사이즈 등 실제 데이터 변경이 없는 경우
  * 불필요한 undo 항목 push를 막기 위해 사용한다.
@@ -153,19 +153,19 @@ function restoreSnapshot(
  * `JSON.stringify`로 확정한다. shallow가 다르면 즉시 다르다고 판단하여
  * 직렬화 비용을 회피한다.
  *
- * `dataVersion` 기반 O(1) 가드는 `LayoutDocumentElement.data` setter를
+ * `dataVersion` 기반 O(1) 가드는 `LayoutPageElement.data` setter를
  * 거치지 않는 변경(paragraph 스타일 직접 수정, box 프로퍼티 직접 setter 등)을
  * 감지하지 못하여 모든 `pushSnapshot`이 skip되는 치명적 결함이 있으므로
  * 제거하고 본 함수로 되돌린다.
  *
- * @param a - 첫 번째 DocumentData
- * @param b - 두 번째 DocumentData
+ * @param a - 첫 번째 PageData
+ * @param b - 두 번째 PageData
  * @returns 두 문서가 동등하면 true
  *
  * @example
- * if (documentDataEqual(lastPushed, current)) return; // 가드 통과
+ * if (pageDataEqual(lastPushed, current)) return; // 가드 통과
  */
-function documentDataEqual(a: DocumentData, b: DocumentData): boolean {
+function pageDataEqual(a: PageData, b: PageData): boolean {
   // 1단계 — 스칼라 필드 비교 (빠른 거르기)
   if (
     a.width !== b.width ||
@@ -199,8 +199,8 @@ function documentDataEqual(a: DocumentData, b: DocumentData): boolean {
 }
 
 type UseEditorHistoryOptions = {
-  /** LayoutDocumentElement ref — data getter/setter 접근용. */
-  elementRef: React.RefObject<LayoutDocumentElement | null>;
+  /** LayoutPageElement ref — data getter/setter 접근용. */
+  elementRef: React.RefObject<LayoutPageElement | null>;
   /** EditManager ref — selection/focus/cursor 읽기 및 복원용. */
   managerRef: React.RefObject<EditManager | null>;
   /** 프리뷰 스크롤 컨테이너 ref (overflow-auto div). */
@@ -222,12 +222,12 @@ type UseEditorHistoryResult = {
    * 현재 문서 상태를 undo 스택에 push한다.
    *
    * `preloadedData`를 전달하면 `element.data` getter를 다시 호출하지 않고
-   * 전달된 객체를 사용한다. `syncDocumentDataFromElement`가 이미 읽은
+   * 전달된 객체를 사용한다. `syncPageDataFromElement`가 이미 읽은
    * `element.data`를 재사용하여 중복 직렬화 비용을 회피하기 위함이다.
    *
    * @param preloadedData - caller가 이미 읽은 element.data. 생략 시 내부에서 getter 호출.
    */
-  pushSnapshot: (preloadedData?: DocumentData) => void;
+  pushSnapshot: (preloadedData?: PageData) => void;
   /** undo 실행. 복원 중 이벤트가 push되지 않도록 가드한다. */
   undo: () => void;
   /** redo 실행. 복원 중 이벤트가 push되지 않도록 가드한다. */
@@ -241,7 +241,7 @@ type UseEditorHistoryResult = {
 /**
  * LayoutEditor undo/redo 히스토리 관리 훅.
  *
- * 스냅샷 단위: documentData + selectedLayoutIds + toolbarMode +
+ * 스냅샷 단위: pageData + selectedLayoutIds + toolbarMode +
  * focusedParagraphId + cursorOffset + selectionOffsets + scrollPosition.
  * zoom은 의도적으로 제외 (하이브리드 방식).
  *
@@ -254,7 +254,7 @@ type UseEditorHistoryResult = {
  * @example
  * ```tsx
  * const { canUndo, canRedo, undo, redo, pushSnapshot, isRestoringRef } = useEditorHistory({
- *   elementRef: layoutDocRef,
+ *   elementRef: layoutPageRef,
  *   managerRef: editManagerRef,
  *   scrollContainerRef: previewScrollRef,
  *   setToolbarMode,
@@ -278,7 +278,7 @@ export function useEditorHistory({
   const undoStackRef = React.useRef<EditorSnapshot[]>([]);
   const redoStackRef = React.useRef<EditorSnapshot[]>([]);
   const isRestoringRef = React.useRef(false);
-  const lastPushedDataRef = React.useRef<DocumentData | null>(null);
+  const lastPushedDataRef = React.useRef<PageData | null>(null);
   const [canUndo, setCanUndo] = React.useState(false);
   const [canRedo, setCanRedo] = React.useState(false);
 
@@ -287,20 +287,20 @@ export function useEditorHistory({
     setCanRedo(redoStackRef.current.length > 0);
   }, []);
 
-  const pushSnapshot = React.useCallback((preloadedData?: DocumentData): void => {
+  const pushSnapshot = React.useCallback((preloadedData?: PageData): void => {
     if (isRestoringRef.current) return;
     const element = elementRef.current;
     const manager = managerRef.current;
     if (!element || !manager) return;
 
-    let currentData: DocumentData;
+    let currentData: PageData;
     if (preloadedData) {
       currentData = preloadedData;
     } else {
-      currentData = readDocumentDataFlushed(element);
+      currentData = readPageDataFlushed(element);
     }
-    // 2-stage 가드: 직전 push와 동일한 documentData면 push 생략
-    if (lastPushedDataRef.current && documentDataEqual(lastPushedDataRef.current, currentData)) {
+    // 2-stage 가드: 직전 push와 동일한 pageData면 push 생략
+    if (lastPushedDataRef.current && pageDataEqual(lastPushedDataRef.current, currentData)) {
       return;
     }
 
@@ -338,7 +338,7 @@ export function useEditorHistory({
     isRestoringRef.current = true;
     restoreSnapshot(snapshot, element, manager, setToolbarMode, scrollContainerRef.current);
 
-    lastPushedDataRef.current = snapshot.documentData;
+    lastPushedDataRef.current = snapshot.pageData;
 
     requestAnimationFrame(() => {
       requestAnimationFrame(() => {
@@ -358,7 +358,7 @@ export function useEditorHistory({
 
     isRestoringRef.current = true;
     restoreSnapshot(snapshot, element, manager, setToolbarMode, scrollContainerRef.current);
-    lastPushedDataRef.current = snapshot.documentData;
+    lastPushedDataRef.current = snapshot.pageData;
 
     undoStackRef.current.push(snapshot);
 
@@ -377,7 +377,7 @@ export function useEditorHistory({
     const element = elementRef.current;
     const manager = managerRef.current;
     if (element && manager) {
-      const currentData = readDocumentDataFlushed(element);
+      const currentData = readPageDataFlushed(element);
       const snapshot = captureSnapshot(
         currentData,
         manager,

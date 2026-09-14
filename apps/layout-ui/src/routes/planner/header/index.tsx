@@ -13,7 +13,7 @@ import { fetchApi, fetchBlob, ApiError, buildQueryString } from '@/lib/api';
 import { DataTable } from '@/components/data-table/data-table';
 import { useCrudRowMenu } from '@/hooks/use-crud-row-menu';
 import { LayoutEditor } from '@/components/editor/layout-editor';
-import type { DocumentData } from 'layout-element/react';
+import type { PageData } from 'layout-element/react';
 import { Input } from '@/components/ui/input';
 import { useDebouncedSearch } from '@/hooks/use-debounced-search';
 import { Button } from '@/components/ui/button';
@@ -66,7 +66,7 @@ function HeaderPage(): React.ReactElement {
   const [sorting, setSorting] = React.useState<SortingState>([{ id: 'name', desc: false }]);
 
   const [previewHeader, setPreviewHeader] = React.useState<PageHeaderResponse | null>(null);
-  const [previewDocumentData, setPreviewDocumentData] = React.useState<DocumentData | null>(null);
+  const [previewPageData, setPreviewPageData] = React.useState<PageData | null>(null);
   const [previewLoading, setPreviewLoading] = React.useState(false);
   const [previewError, setPreviewError] = React.useState<string | null>(null);
 
@@ -176,7 +176,7 @@ function HeaderPage(): React.ReactElement {
 
   const previewRequestIdRef = React.useRef(0);
   const handleRowClick = React.useCallback((header: PageHeaderResponse): void => {
-    if (previewHeader?.uid === header.uid && previewDocumentData !== null) return;
+    if (previewHeader?.uid === header.uid && previewPageData !== null) return;
     const requestId = ++previewRequestIdRef.current;
     setPreviewHeader(header);
     setPreviewError(null);
@@ -186,9 +186,9 @@ function HeaderPage(): React.ReactElement {
         const buf = await fetchBlob(`/storage/header/${header.uid}`);
         if (requestId !== previewRequestIdRef.current) return;
         const text = new TextDecoder().decode(buf);
-        const parsed = JSON.parse(text) as DocumentData;
+        const parsed = JSON.parse(text) as PageData;
         if (requestId !== previewRequestIdRef.current) return;
-        setPreviewDocumentData(parsed);
+        setPreviewPageData(parsed);
       } catch (err) {
         if (requestId !== previewRequestIdRef.current) return;
         const message =
@@ -200,7 +200,7 @@ function HeaderPage(): React.ReactElement {
         if (requestId === previewRequestIdRef.current) setPreviewLoading(false);
       }
     })();
-  }, [previewHeader?.uid, previewDocumentData]);
+  }, [previewHeader?.uid, previewPageData]);
 
   const { contextMenuWrapper, deleteConfirmDialog } = useCrudRowMenu<PageHeaderResponse>({
     subject: '면머리',
@@ -303,7 +303,7 @@ function HeaderPage(): React.ReactElement {
             {previewError}
           </div>
         )}
-        {previewDocumentData === null && !previewLoading ? (
+        {previewPageData === null && !previewLoading ? (
           <div className="flex flex-1 items-center justify-center min-w-0 rounded-lg border border-dashed bg-muted/50">
             <div className="flex flex-col items-center gap-2 text-muted-foreground">
               <span className="text-lg font-medium">면머리를 선택하거나 추가하세요</span>
@@ -312,9 +312,9 @@ function HeaderPage(): React.ReactElement {
           </div>
         ) : (
           <div className="relative flex-1 min-w-0 rounded-lg border bg-muted/30 overflow-hidden">
-            {previewDocumentData !== null && (
+            {previewPageData !== null && (
               <LayoutEditor
-                initialDocumentData={previewDocumentData}
+                initialPageData={previewPageData}
                 role="viewer"
                 className="h-full"
               />

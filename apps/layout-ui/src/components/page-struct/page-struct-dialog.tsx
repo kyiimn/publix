@@ -28,7 +28,7 @@ import { UnitInput } from '@/components/ui/unit-input';
 import { cn } from '@/lib/utils';
 import { fetchApi } from '@/lib/api';
 import { LayoutEditor } from '@/components/editor/layout-editor';
-import type { DocumentData } from 'layout-element/react';
+import type { PageData } from 'layout-element/react';
 import type { TextStyle } from 'layout-element/react';
 import type { ParagraphStyle, LineGapMode } from 'layout-element/react';
 import type { TextAlign, VerticalAlign, HangingPunctuationConfig } from 'layout-element/react';
@@ -449,7 +449,7 @@ export function PageStructDialog({
   const isOverflow = totalUsedWidth > editableWidth;
   const remainingWidth = editableWidth - totalUsedWidth;
 
-  const previewDocumentData = React.useMemo((): DocumentData | null => {
+  const previewPageData = React.useMemo((): PageData | null => {
     if (columnCount < 1) return null;
     const activeWidths = columnWidths.slice(0, columnCount);
     const previewTextStyle: TextStyle = {
@@ -845,9 +845,9 @@ export function PageStructDialog({
               {/* 오른쪽 열: 미리보기 + 요약 */}
               <div className="flex flex-col gap-2">
                 <Label className="text-sm font-medium">미리보기</Label>
-                {previewDocumentData ? (
+                {previewPageData ? (
                   <LayoutEditor
-                    initialDocumentData={previewDocumentData}
+                    initialPageData={previewPageData}
                     role="viewer"
                     className="w-125 h-130"
                   />

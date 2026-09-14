@@ -8,7 +8,7 @@
  */
 
 import * as React from 'react';
-import type { BoxData, DocumentData, TextStyle, ParagraphStyle } from 'layout-element/react';
+import type { BoxData, PageData, TextStyle, ParagraphStyle } from 'layout-element/react';
 import { LayoutEditor } from '@/components/editor/layout-editor';
 
 const PREVIEW_TEXT = '과실이 대중을 오직 황금시대다. 뜨고. 굳세게 대한 그들의 불어 그와 오직 봄바람이다. 가치를 그림자는 그들의 이상을 풍부하게 할지라도 바이며, 실현에 황금시대를 할지니. 인생에 노년에게서 구하기 칼이다. 용기가 곧 주며. 것이다.\n관현악이며, 방황하였으며. 날카로우나 없는 그러므로 봄바람이다. 것이다. 곧 너의 가지에 넣는 품에 튼튼하며. 타오르고 미묘한 새 불어 것이다.';
@@ -17,7 +17,7 @@ const PREVIEW_DOCUMENT_WIDTH = 60;
 const PREVIEW_DOCUMENT_HEIGHT = 120;
 const PREVIEW_PADDING = 2;
 
-const STYLE_PREVIEW_DOCUMENT: DocumentData = {
+const STYLE_PREVIEW_DOCUMENT: PageData = {
   width: PREVIEW_DOCUMENT_WIDTH,
   height: PREVIEW_DOCUMENT_HEIGHT,
   paddingTop: PREVIEW_PADDING,
@@ -51,11 +51,11 @@ const ELEMENT_PREVIEW_PADDING = 2;
  * 여백은 상하좌우 2mm.
  *
  * @param boxData - static position의 BoxData (width=컬럼 span, height=줄 수)
- * @param source  - 지면의 DocumentData (columns, gap, textStyle, paragraphStyle 추출)
- * @returns box 크기에 맞춘 미리보기 DocumentData
+ * @param source  - 지면의 PageData (columns, gap, textStyle, paragraphStyle 추출)
+ * @returns box 크기에 맞춘 미리보기 PageData
  * @throws boxData.position이 static이 아닌 경우 동작하지 않음
  */
-const buildStaticPreviewDocument = (boxData: BoxData, source: DocumentData): DocumentData => {
+const buildStaticPreviewDocument = (boxData: BoxData, source: PageData): PageData => {
   const fontSize = source.textStyle?.fontSize ?? 4;
   const lineGap = source.paragraphStyle?.lineGap ?? 1;
   const lineHeight = fontSize * lineGap;
@@ -107,12 +107,12 @@ const buildStaticPreviewDocument = (boxData: BoxData, source: DocumentData): Doc
  *
  * @param boxData       - 미리보기할 BoxData
  * @param sourceDocument - static 요소의 경우 단/스타일 정보 출처 (absolute에서는 미사용)
- * @returns 미리보기 DocumentData
+ * @returns 미리보기 PageData
  */
 const buildElementPreviewDocument = (
   boxData: BoxData,
-  sourceDocument?: DocumentData | null,
-): DocumentData => {
+  sourceDocument?: PageData | null,
+): PageData => {
   if (boxData.position === 'absolute') {
     const width = boxData.width + ELEMENT_PREVIEW_PADDING * 2;
     const height = boxData.height + ELEMENT_PREVIEW_PADDING * 2;
@@ -146,7 +146,7 @@ const buildElementPreviewDocument = (
   };
 };
 
-const EMPTY_PREVIEW_DOCUMENT: DocumentData = {
+const EMPTY_PREVIEW_DOCUMENT: PageData = {
   width: PREVIEW_DOCUMENT_WIDTH,
   height: PREVIEW_DOCUMENT_HEIGHT,
   paddingTop: PREVIEW_PADDING,
@@ -163,8 +163,8 @@ const EMPTY_PREVIEW_DOCUMENT: DocumentData = {
 type PatternPreviewProps = {
   /** ELEMENT 패턴: 저장된 BoxData */
   boxData?: BoxData | null;
-  /** ELEMENT 패턴: 부모 documentData (padding/크기 참조용). 생략 시 BoxData 크기에서 추정. */
-  documentData?: DocumentData | null;
+  /** ELEMENT 패턴: 부모 pageData (padding/크기 참조용). 생략 시 BoxData 크기에서 추정. */
+  pageData?: PageData | null;
   /** TEXTSTYLE 패턴: 텍스트 스타일 */
   textStyle?: Partial<TextStyle> | null;
   /** TEXTSTYLE 패턴: 문단 스타일 */
@@ -177,7 +177,7 @@ type PatternPreviewProps = {
 /**
  * 패턴 미리보기를 렌더링한다.
  *
- * - `boxData`가 주어지면 ELEMENT 패턴 미리보기를 표시. `documentData`가 있으면
+ * - `boxData`가 주어지면 ELEMENT 패턴 미리보기를 표시. `pageData`가 있으면
  *   해당 document의 padding에 맞추고, 없으면 BoxData 크기에서 추정한다.
  * - `textStyle`/`paragraphStyle`가 주어지면 TEXTSTYLE 패턴 미리보기를 표시.
  * - 어떤 데이터도 없으면 빈 document를 표시한다.
@@ -189,34 +189,34 @@ type PatternPreviewProps = {
  */
 export function PatternPreview({
   boxData,
-  documentData,
+  pageData,
   textStyle,
   paragraphStyle,
   initialZoomMode = 'width',
   className,
 }: PatternPreviewProps): React.ReactElement {
-  // documentData에서 미리보기에 실제로 필요한 필드만 추출하여 안정적인 키를 만든다.
-  // 지면 편집 중 박스 이동/텍스트 수정 등으로 documentData 객체 참조가 바뀌어도,
+  // pageData에서 미리보기에 실제로 필요한 필드만 추출하여 안정적인 키를 만든다.
+  // 지면 편집 중 박스 이동/텍스트 수정 등으로 pageData 객체 참조가 바뀌어도,
   // 문서 구조 메타데이터(columns, gap, fontSize, lineGap, padding)가 같으면
   // 미리보기가 재렌더링되지 않도록 한다.
   const documentMetaKey = React.useMemo<string>(() => {
-    if (!documentData) return '';
+    if (!pageData) return '';
     return JSON.stringify({
-      width: documentData.width,
-      columns: documentData.columns,
-      gap: documentData.gap,
-      paddingLeft: documentData.paddingLeft,
-      paddingRight: documentData.paddingRight,
-      fontSize: documentData.textStyle?.fontSize,
-      lineGap: documentData.paragraphStyle?.lineGap,
-      textStyle: documentData.textStyle,
-      paragraphStyle: documentData.paragraphStyle,
+      width: pageData.width,
+      columns: pageData.columns,
+      gap: pageData.gap,
+      paddingLeft: pageData.paddingLeft,
+      paddingRight: pageData.paddingRight,
+      fontSize: pageData.textStyle?.fontSize,
+      lineGap: pageData.paragraphStyle?.lineGap,
+      textStyle: pageData.textStyle,
+      paragraphStyle: pageData.paragraphStyle,
     });
-  }, [documentData]);
+  }, [pageData]);
 
-  const previewData = React.useMemo<DocumentData>(() => {
+  const previewData = React.useMemo<PageData>(() => {
     if (boxData) {
-      const baseDocument = buildElementPreviewDocument(boxData, documentData);
+      const baseDocument = buildElementPreviewDocument(boxData, pageData);
       const adjustedBoxData: BoxData = boxData.position === 'absolute'
         ? { ...boxData, left: baseDocument.paddingLeft ?? 0, top: baseDocument.paddingTop ?? 0 }
         : boxData;
@@ -243,13 +243,13 @@ export function PatternPreview({
       };
     }
     return EMPTY_PREVIEW_DOCUMENT;
-    // documentData 대신 documentMetaKey를 의존성으로 사용하여
+    // pageData 대신 documentMetaKey를 의존성으로 사용하여
     // 불필요한 재렌더링을 방지한다.
   }, [boxData, documentMetaKey, textStyle, paragraphStyle]);
 
   return (
     <LayoutEditor
-      initialDocumentData={previewData}
+      initialPageData={previewData}
       role="viewer"
       className={className}
       initialZoomMode={initialZoomMode}

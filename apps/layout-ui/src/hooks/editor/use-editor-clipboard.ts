@@ -5,8 +5,8 @@ import type { EditManager } from 'layout-element/react';
 type UseEditorClipboardOptions = {
   /** EditManager ref — selection/clipboard/place gun 제어용. */
   editManagerRef: React.RefObject<EditManager | null>;
-  /** LayoutDocumentElement.data 동기화 콜백. */
-  syncDocumentDataFromElement: () => void;
+  /** LayoutPageElement.data 동기화 콜백. */
+  syncPageDataFromElement: () => void;
   /** undo/redo 히스토리에 스냅샷을 push하는 콜백. */
   pushSnapshot: () => void;
 };
@@ -41,7 +41,7 @@ export type UseEditorClipboardResult = {
  * ```tsx
  * const clipboard = useEditorClipboard({
  *   editManagerRef,
- *   syncDocumentDataFromElement,
+ *   syncPageDataFromElement,
  *   pushSnapshot,
  * });
  * // Ctrl+C → clipboard.handleCopy()
@@ -49,7 +49,7 @@ export type UseEditorClipboardResult = {
  */
 export const useEditorClipboard = ({
   editManagerRef,
-  syncDocumentDataFromElement,
+  syncPageDataFromElement,
   pushSnapshot,
 }: UseEditorClipboardOptions): UseEditorClipboardResult => {
   const clipboardRef = React.useRef<BoxData[]>([]);
@@ -87,9 +87,9 @@ export const useEditorClipboard = ({
       target.remove();
     }
     editManagerRef.current.clearLayoutSelection(false);
-    syncDocumentDataFromElement();
+    syncPageDataFromElement();
     pushSnapshot();
-  }, [editManagerRef, syncDocumentDataFromElement, pushSnapshot]);
+  }, [editManagerRef, syncPageDataFromElement, pushSnapshot]);
 
   /**
    * 클립보드의 박스 데이터를 Place Gun에 장전한다.
@@ -133,12 +133,12 @@ export const useEditorClipboard = ({
   /**
    * 선택된 모든 레이아웃 요소를 삭제한다. 중첩 선택을 고려해
    * `getTopLevelDragTargets()`로 최상위 요소만 추출해 `.remove()`로 제거하고
-   * `syncDocumentDataFromElement()`로 state를 동기화한다.
+   * `syncPageDataFromElement()`로 state를 동기화한다.
    *
    * @example
    * handleDeleteSelectedLayouts(); // 3개 박스 선택 → confirm → 3개 박스 DOM에서 제거
    * @returns {void}
-   * @throws {never} layoutDocRef가 연결되지 않은 경우 에러를 던지지 않고 조기 반환
+   * @throws {never} layoutPageRef가 연결되지 않은 경우 에러를 던지지 않고 조기 반환
    */
   const handleDeleteSelectedLayouts = React.useCallback((): void => {
     if (!editManagerRef.current) return;
@@ -150,10 +150,10 @@ export const useEditorClipboard = ({
     for (const target of targets) {
       target.remove();
     }
-    syncDocumentDataFromElement();
+    syncPageDataFromElement();
     pushSnapshot();
     setDeleteConfirmOpen(false);
-  }, [editManagerRef, syncDocumentDataFromElement, pushSnapshot]);
+  }, [editManagerRef, syncPageDataFromElement, pushSnapshot]);
 
   return {
     handleCopy,

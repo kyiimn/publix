@@ -46,7 +46,7 @@ import { setLock, clearLock, transitionLock, peekLock } from '@/lib/layout-lock'
 import { formatPubDate } from '@/lib/utils';
 import { toast } from '@/components/ui/toast';
 import { createLogger } from '@paper-gen/core';
-import type { DocumentData, BoxData } from 'layout-element/react';
+import type { PageData, BoxData } from 'layout-element/react';
 import { extractEditorMetadata, injectEditorMetadata, type EditorMetadata } from '@/lib/editor-metadata';
 import { useAuth } from '@/stores/auth-store';
 import type { ZoomMode } from '@/components/editor/zoom-bar';
@@ -83,10 +83,10 @@ const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{
  * @returns 배치된 광고의 UID 또는 undefined
  *
  * @example
- * // doc.children 안에 role='ad' 박스가 있고 그 하위에 contentUid가 있으면:
- * const adUid = extractAdUid(documentData); // 'aaaa-bbbb-...'
+ * // page.children 안에 role='ad' 박스가 있고 그 하위에 contentUid가 있으면:
+ * const adUid = extractAdUid(pageData); // 'aaaa-bbbb-...'
  */
-const extractAdUid = (doc: DocumentData): string | undefined => {
+const extractAdUid = (page: PageData): string | undefined => {
   const findContentUidInBox = (box: BoxData): string | undefined => {
     if (box.contentUid && UUID_PATTERN.test(box.contentUid)) return box.contentUid;
     if (Array.isArray(box.children)) {
@@ -113,7 +113,7 @@ const extractAdUid = (doc: DocumentData): string | undefined => {
     return undefined;
   };
 
-  return findAdBoxContentUid(doc.children);
+  return findAdBoxContentUid(page.children);
 };
 
 export const Route = createFileRoute('/ad-editor')({
@@ -134,7 +134,7 @@ function AdEditorPage(): React.ReactElement {
 
   // ── 편집 상태 (기존 $uid.tsx + index.tsx 흡수) ─────────────────────────
   const [editingUid, setEditingUid] = React.useState<string | null>(null);
-  const [injectedDocumentData, setInjectedDocumentData] = React.useState<DocumentData | null>(null);
+  const [injectedPageData, setInjectedPageData] = React.useState<PageData | null>(null);
   const [editorMetadata, setEditorMetadata] = React.useState<EditorMetadata | undefined>(undefined);
   const [isDirty, setIsDirty] = React.useState(false);
   const [adLayout, setAdLayout] = React.useState<AdLayoutResponse | null>(null);
@@ -204,9 +204,9 @@ function AdEditorPage(): React.ReactElement {
         throw new Error('광고 지면 열기에 실패했습니다.');
       }
       setEditingUid(uid);
-      const docData = openResult.documentData as DocumentData;
-      const metadata = extractEditorMetadata(openResult.documentData);
-      setInjectedDocumentData(docData);
+      const pageData = openResult.pageData as PageData;
+      const metadata = extractEditorMetadata(openResult.pageData);
+      setInjectedPageData(pageData);
       setEditorMetadata(metadata);
       setIsDirty(false);
       setAdLayout(layoutResult);
@@ -247,7 +247,7 @@ function AdEditorPage(): React.ReactElement {
     await closeLayout(uid);
     clearLock('ad-editor', uid);
     setEditingUid(null);
-    setInjectedDocumentData(null);
+    setInjectedPageData(null);
     setEditorMetadata(undefined);
     setIsDirty(false);
     setAdLayout(null);
@@ -294,22 +294,22 @@ function AdEditorPage(): React.ReactElement {
   }, []);
 
   const applyOpenResult = React.useCallback((result: AdLayoutOpenResponse): void => {
-    const data = result.documentData as DocumentData;
-    setInjectedDocumentData(data);
+    const data = result.pageData as PageData;
+    setInjectedPageData(data);
     setIsDirty(false);
     setPageStatus(result.status);
   }, []);
 
   const handleSave = React.useCallback(async (): Promise<void> => {
     if (!editingUid) return;
-    const data = editorRef.current?.getDocumentData();
+    const data = editorRef.current?.getPageData();
     if (!data) return;
     const adUid = extractAdUid(data);
     const metadata = editorRef.current?.getEditorMetadata();
     try {
       const result = await fetchApi<AdLayoutOpenResponse>(`/ad-editor/ad-layout/${editingUid}/save`, {
         method: 'PUT',
-        body: JSON.stringify({ documentData: metadata ? injectEditorMetadata(data, metadata) : data, ...(adUid ? { adUid } : {}) }),
+        body: JSON.stringify({ pageData: metadata ? injectEditorMetadata(data, metadata) : data, ...(adUid ? { adUid } : {}) }),
       });
       if (result) {
         applyOpenResult(result);
@@ -322,14 +322,14 @@ function AdEditorPage(): React.ReactElement {
 
   const handlePress = React.useCallback(async (): Promise<void> => {
     if (!editingUid) return;
-    const data = editorRef.current?.getDocumentData();
+    const data = editorRef.current?.getPageData();
     if (!data) return;
     const adUid = extractAdUid(data);
     const metadata = editorRef.current?.getEditorMetadata();
     try {
       const result = await fetchApi<AdLayoutOpenResponse>(`/ad-editor/ad-layout/${editingUid}/press`, {
         method: 'PUT',
-        body: JSON.stringify({ documentData: metadata ? injectEditorMetadata(data, metadata) : data, ...(adUid ? { adUid } : {}) }),
+        body: JSON.stringify({ pageData: metadata ? injectEditorMetadata(data, metadata) : data, ...(adUid ? { adUid } : {}) }),
       });
       if (result) {
         applyOpenResult(result);
@@ -357,22 +357,22 @@ function AdEditorPage(): React.ReactElement {
 
   const handleCopyToEdition = React.useCallback(async (targetEditionUid: string): Promise<void> => {
     if (!editingUid) return;
-    const data = editorRef.current?.getDocumentData();
+    const data = editorRef.current?.getPageData();
     if (!data) return;
     const metadata = editorRef.current?.getEditorMetadata();
     const prevUid = editingUid;
     try {
       const result = await fetchApi<AdLayoutOpenResponse>(`/ad-editor/ad-layout/${editingUid}/copy`, {
         method: 'POST',
-        body: JSON.stringify({ editionUid: targetEditionUid, documentData: metadata ? injectEditorMetadata(data, metadata) : data }),
+        body: JSON.stringify({ editionUid: targetEditionUid, pageData: metadata ? injectEditorMetadata(data, metadata) : data }),
       });
       if (result?.uid) {
         const openResult = await transitionLock<AdLayoutOpenResponse>('ad-editor', prevUid, result.uid, '/ad-editor');
         const newLayout = await fetchApi<AdLayoutResponse>(`/ad-editor/ad-layout/${result.uid}`);
         setEditingUid(result.uid);
         if (openResult) {
-          const openMetadata = extractEditorMetadata(openResult.documentData);
-          setInjectedDocumentData(openResult.documentData as DocumentData);
+          const openMetadata = extractEditorMetadata(openResult.pageData);
+          setInjectedPageData(openResult.pageData as PageData);
           setEditorMetadata(openMetadata);
           setIsDirty(false);
           setPageStatus(openResult.status);
@@ -455,13 +455,13 @@ function AdEditorPage(): React.ReactElement {
   const handleProofConfirm = React.useCallback(
     async (printerUid: string): Promise<void> => {
       if (!editingUid) return;
-      const data = editorRef.current?.getDocumentData();
+      const data = editorRef.current?.getPageData();
       if (!data) return;
       const metadata = editorRef.current?.getEditorMetadata();
       try {
         await fetchApi(`/ad-editor/ad-layout/${editingUid}/proof`, {
           method: 'POST',
-          body: JSON.stringify({ printerUid, documentData: metadata ? injectEditorMetadata(data, metadata) : data }),
+          body: JSON.stringify({ printerUid, pageData: metadata ? injectEditorMetadata(data, metadata) : data }),
         });
         toast.add({ type: 'success', description: '교정출력을 요청했습니다.' });
       } catch (err) {
@@ -721,7 +721,7 @@ function AdEditorPage(): React.ReactElement {
               groups={groups}
               mediaSelector={<MediaSelector />}
             >
-              {editingUid && adLayout && injectedDocumentData && pageInfo ? (
+              {editingUid && adLayout && injectedPageData && pageInfo ? (
                 <div className="flex h-full flex-col">
                   <div className="flex items-center gap-4 px-4 pb-2 text-sm">
                     {infoItems.map((item) => (
@@ -734,7 +734,7 @@ function AdEditorPage(): React.ReactElement {
                   <div className="min-h-0 flex-1">
                     <LayoutEditor
                       ref={editorRef}
-                      initialDocumentData={injectedDocumentData}
+                      initialPageData={injectedPageData}
                       onDirtyChange={handleDirtyChange}
                       role={isPressed ? 'viewer' : 'ad'}
                       pageInfo={pageInfo}

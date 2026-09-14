@@ -13,8 +13,8 @@ import { Label } from '@/components/ui/label';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { fetchApi } from '@/lib/api';
 import type { FontInfoListResponse, ColorInfoListResponse } from '@paper-gen/dto';
-import { LayoutDocument } from 'layout-element/react';
-import type { DocumentData, TextStyle, ParagraphStyle, TextAlign, VerticalAlign, HangingPunctuationConfig, LineGapMode } from 'layout-element/react';
+import { LayoutPage } from 'layout-element/react';
+import type { PageData, TextStyle, ParagraphStyle, TextAlign, VerticalAlign, HangingPunctuationConfig, LineGapMode } from 'layout-element/react';
 import type { ColumnSetting } from '@/components/editor/column-setting';
 import {
   computeEqualColumnWidths,
@@ -172,7 +172,7 @@ export function DocumentSettingDialog({
 
   const isOverflow = totalUsedWidth > editableWidth;
 
-  const columnPreviewData = React.useMemo((): DocumentData | null => {
+  const columnPreviewData = React.useMemo((): PageData | null => {
     if (columnCount < 1) return null;
     const activeWidths = columnWidths.slice(0, columnCount);
     return {
@@ -200,7 +200,7 @@ export function DocumentSettingDialog({
     return Math.max(0.05, Math.min(scaleX, scaleY));
   }, [pageWidth, pageHeight]);
 
-  const textPreviewData = React.useMemo((): DocumentData | null => {
+  const textPreviewData = React.useMemo((): PageData | null => {
     const textStyleValue: TextStyle = {
       ...(fontFamily !== '' && { fontFamily }),
       fontSize,
@@ -356,7 +356,7 @@ export function DocumentSettingDialog({
                             transformOrigin: 'top left',
                           }}
                         >
-                          <LayoutDocument data={columnPreviewData} />
+                          <LayoutPage data={columnPreviewData} />
                         </div>
                       </div>
                     </div>
@@ -443,7 +443,7 @@ export function DocumentSettingDialog({
                         overflow: 'hidden',
                       }}
                     >
-                      <LayoutDocument data={textPreviewData} />
+                      <LayoutPage data={textPreviewData} />
                     </div>
                   ) : (
                     <span className="text-sm text-muted-foreground">텍스트 스타일을 설정하세요</span>

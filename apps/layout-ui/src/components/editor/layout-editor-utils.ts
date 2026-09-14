@@ -1,6 +1,6 @@
 import { genUUID } from 'layout-element/react';
 import { LayoutParagraphElement } from 'layout-element';
-import type { DocumentData } from 'layout-element/react';
+import type { PageData } from 'layout-element/react';
 import type {
   BoxData,
   BoxRole,
@@ -15,7 +15,7 @@ import type {
   TableData,
 } from 'layout-element/react';
 import type { TextStyle, ParagraphStyle, ImageObjectFit, OverlapMode, LayoutElement } from 'layout-element/react';
-import { LayoutBoxElement, LayoutDocumentElement, LayoutImageElement, LayoutTableCellElement, Z_INDEX_MAX_LAYOUT } from 'layout-element';
+import { LayoutBoxElement, LayoutPageElement, LayoutImageElement, LayoutTableCellElement, Z_INDEX_MAX_LAYOUT } from 'layout-element';
 import {
   DEFAULT_COLUMN_SETTING,
   type ColumnSetting,
@@ -235,11 +235,11 @@ export const isSingleContent = (
   child !== undefined && child !== null && !Array.isArray(child);
 
 /**
- * DocumentData 트리 전체를 깊이 순회하며 `id`가 없는 모든 요소에
+ * PageData 트리 전체를 깊이 순회하며 `id`가 없는 모든 요소에
  * `genUUID()`로 자동 ID를 발번한다.
  *
  * 순회 대상:
- * - 루트 `DocumentData`
+ * - 루트 `PageData`
  * - 모든 `BoxData` (재귀적으로 `children: BoxData[]`를 따라 하향)
  * - 각 박스의 단일 콘텐츠 자식(`ParagraphData` | `TextData` | `ImageData`)
  *
@@ -251,7 +251,7 @@ export const isSingleContent = (
  *
  * @example
  * // API 응답처럼 일부 요소에만 id가 있는 경우
- * const raw: DocumentData = {
+ * const raw: PageData = {
  *   width: 257, height: 370, columns: 6, gap: 3,
  *   paragraphStyle: {...}, textStyle: {...},
  *   children: [
@@ -262,7 +262,7 @@ export const isSingleContent = (
  * const filled = ensureIdsDeep(raw);
  * // filled.id, filled.children[0].id, filled.children[0].children.id 모두 존재
  */
-export const ensureIdsDeep = (data: DocumentData): DocumentData => {
+export const ensureIdsDeep = (data: PageData): PageData => {
   const docId = data.id ?? genUUID();
 
   const ensureBox = (box: BoxData): BoxData => {
@@ -300,11 +300,11 @@ export const ensureIdsDeep = (data: DocumentData): DocumentData => {
  *
  * @example
  * // header 모드: header 박스만 편집 가능
- * applyRoleToDocumentData(doc, 'header');
+ * applyRoleToPageData(doc, 'header');
  * // ad 모드: ad 박스만 편집 가능
- * applyRoleToDocumentData(doc, 'ad');
+ * applyRoleToPageData(doc, 'ad');
  */
-export const applyRoleToDocumentData = (data: DocumentData, role: LayoutEditorRole): DocumentData => {
+export const applyRoleToPageData = (data: PageData, role: LayoutEditorRole): PageData => {
   const children = Array.isArray(data.children) ? data.children : [];
   const docId = data.id ?? genUUID();
   if (role === 'viewer') {
@@ -339,7 +339,7 @@ export const applyRoleToDocumentData = (data: DocumentData, role: LayoutEditorRo
   };
 };
 
-export const resolveEditableRootId = (data: DocumentData, role: LayoutEditorRole): string | null => {
+export const resolveEditableRootId = (data: PageData, role: LayoutEditorRole): string | null => {
   if (role === 'header' || role === 'ad') {
     const children = Array.isArray(data.children) ? data.children : [];
     const boxRole: BoxRole = role === 'header' ? 'header' : 'ad';
@@ -348,7 +348,7 @@ export const resolveEditableRootId = (data: DocumentData, role: LayoutEditorRole
   return data.id ?? null;
 };
 
-export const extractColumnSetting = (data: DocumentData | null): ColumnSetting => {
+export const extractColumnSetting = (data: PageData | null): ColumnSetting => {
   if (!data) return { columnCount: 1, columnWidths: [], gap: DEFAULT_COLUMN_SETTING.gap };
   const { columns, gap } = data;
   const columnCount = Array.isArray(columns) ? columns.length : columns;
@@ -357,12 +357,12 @@ export const extractColumnSetting = (data: DocumentData | null): ColumnSetting =
   return { columnCount, columnWidths, gap: gapValue };
 };
 
-export const extractTextStyleSetting = (data: DocumentData | null): TextStyleSetting => ({
+export const extractTextStyleSetting = (data: PageData | null): TextStyleSetting => ({
   ...DEFAULT_TEXT_STYLE_SETTING,
   ...(data?.textStyle ?? {}),
 });
 
-export const extractParagraphStyleSetting = (data: DocumentData | null): ParagraphStyleSetting => ({
+export const extractParagraphStyleSetting = (data: PageData | null): ParagraphStyleSetting => ({
   ...DEFAULT_PARAGRAPH_STYLE_SETTING,
   ...(data?.paragraphStyle ?? {}),
 });
@@ -683,7 +683,7 @@ export const applyZIndexOrderChange = (
     const parent = box.parentElement;
     if (!parent) continue;
 
-    const siblings = (parent instanceof LayoutDocumentElement
+    const siblings = (parent instanceof LayoutPageElement
       ? parent.items
       : parent.items.filter((c): c is LayoutBoxElement => c instanceof LayoutBoxElement)
     ).filter((c) => c !== box && !c.lock && (c.zIndex ?? 0) < Z_INDEX_MAX_LAYOUT);

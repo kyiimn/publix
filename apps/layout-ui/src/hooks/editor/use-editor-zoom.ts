@@ -70,8 +70,8 @@ export type UseEditorZoomResult = {
  * const zoom = useEditorZoom({
  *   initialZoomMode: 'width',
  *   initialCustomZoom: 100,
- *   width: doc.width,
- *   height: doc.height,
+ *   width: page.width,
+ *   height: page.height,
  *   previewScrollRef,
  *   rootRef,
  *   resourcesReady,

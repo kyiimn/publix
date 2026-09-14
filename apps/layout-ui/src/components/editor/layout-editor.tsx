@@ -10,14 +10,14 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from '@/components/ui/alert-dialog';
-import { LayoutDocument, LayoutProvider, EditManager } from 'layout-element/react';
-import type { LayoutDocumentElement } from 'layout-element/react';
-import type { DocumentData } from 'layout-element/react';
+import { LayoutPage, LayoutProvider, EditManager } from 'layout-element/react';
+import type { LayoutPageElement } from 'layout-element/react';
+import type { PageData } from 'layout-element/react';
 import type { ParagraphStyle, TextStyle } from 'layout-element/react';
 import type { BoxPosition } from 'layout-element/react';
 import type { EditManagerEvent } from 'layout-element/react';
 import { ColorRegistry, FontLoader, LayoutBoxElement } from 'layout-element';
-import { readDocumentDataFlushed } from '@/lib/read-document-data';
+import { readPageDataFlushed } from '@/lib/read-page-data';
 import { createLogger } from '@paper-gen/core';
 import { DocumentSettingDialog } from '@/components/editor/popover/document-setting-dialog';
 import type { ColumnSetting } from '@/components/editor/column-setting';
@@ -43,7 +43,7 @@ import {
   resolveEditState,
   resolveToolbarModeFromModeState,
   ensureIdsDeep,
-  applyRoleToDocumentData,
+  applyRoleToPageData,
   resolveEditableRootId,
   extractColumnSetting,
   extractTextStyleSetting,
@@ -92,39 +92,39 @@ export type PageInfo = {
 /**
  * {@link LayoutEditor}의 ref를 통해 외부에서 호출할 수 있는 메서드.
  *
- * 저장·교정출력·강판·개판 등 데이터가 필요한 시점에 {@link getDocumentData}를
- * 호출하면, {@link LayoutEditor} 내부의 {@link LayoutDocumentElement}에서
- * 최신 `documentData`를 즉시 추출하여 반환한다. 대기 중인 rAF 동기화가
+ * 저장·교정출력·강판·개판 등 데이터가 필요한 시점에 {@link getPageData}를
+ * 호출하면, {@link LayoutEditor} 내부의 {@link LayoutPageElement}에서
+ * 최신 `pageData`를 즉시 추출하여 반환한다. 대기 중인 rAF 동기화가
  * 있으면 취소 후 동기적으로 읽으므로 항상 최종 편집본을 보장한다.
  */
 export type LayoutEditorHandle = {
   /**
-   * 현재 {@link LayoutEditor}의 최신 `documentData`를 추출하여 반환한다.
+   * 현재 {@link LayoutEditor}의 최신 `pageData`를 추출하여 반환한다.
    *
-   * 내부적으로 `layoutDocRef.current.data`에서 직접 읽으며, lock 프로퍼티를
-   * 제거한 복사본을 반환한다. `LayoutDocumentElement`가 아직 마운트되지
+   * 내부적으로 `layoutPageRef.current.data`에서 직접 읽으며, lock 프로퍼티를
+   * 제거한 복사본을 반환한다. `LayoutPageElement`가 아직 마운트되지
    * 않았거나 리소스 초기화가 완료되지 않은 경우 `null`을 반환한다.
    *
-   * @returns 최신 documentData (lock 제거), 또는 준비되지 않았으면 null
+   * @returns 최신 pageData (lock 제거), 또는 준비되지 않았으면 null
    *
    * @example
    * // 저장 버튼 클릭 시:
-   * const data = editorRef.current?.getDocumentData();
+   * const data = editorRef.current?.getPageData();
    * if (data) {
    *   await fetchApi('/editor/page-layout/uid/save', {
    *     method: 'PUT',
-   *     body: JSON.stringify({ documentData: data }),
+   *     body: JSON.stringify({ pageData: data }),
    *   });
    * }
    */
-  getDocumentData: () => DocumentData | null;
+  getPageData: () => PageData | null;
 
   /**
    * 현재 편집기 UI 상태를 {@link EditorMetadata}로 추출하여 반환한다.
    *
    * 편집 모드, 선택된 요소 ID, 확대/축소 상태, 스크롤 위치,
    * 사이드바 열림 상태 및 활성 탭, 사이드바 패널 검색 조건 등을
-   * 포함한다. 저장 시 `documentData._editorMetadata`에 포함하여
+   * 포함한다. 저장 시 `pageData._editorMetadata`에 포함하여
    * 다음 열기 시 UI를 복원하는 데 사용한다.
    *
    * 지면편집·광고지면편집에서만 사용한다.
@@ -134,13 +134,13 @@ export type LayoutEditorHandle = {
    *
    * @example
    * // 저장 시 메타데이터 포함:
-   * const data = editorRef.current?.getDocumentData();
+   * const data = editorRef.current?.getPageData();
    * const metadata = editorRef.current?.getEditorMetadata();
    * if (data && metadata) {
    *   data._editorMetadata = metadata;
    *   await fetchApi(`/editor/page-layout/${uid}/save`, {
    *     method: 'PUT',
-   *     body: JSON.stringify({ documentData: data }),
+   *     body: JSON.stringify({ pageData: data }),
    *   });
    * }
    */
@@ -148,11 +148,11 @@ export type LayoutEditorHandle = {
 };
 
 type LayoutEditorProps = {
-  initialDocumentData: DocumentData;
+  initialPageData: PageData;
   /**
    * 편집으로 인해 문서가 변경되었을 때 호출된다.
    * 데이터 본체는 전달하지 않고 dirty 신호만 보낸다.
-   * 외부에서 데이터가 필요한 시점에 `ref.current.getDocumentData()`를 호출한다.
+   * 외부에서 데이터가 필요한 시점에 `ref.current.getPageData()`를 호출한다.
    */
   onDirtyChange?: () => void;
   role?: LayoutEditorRole;
@@ -181,7 +181,7 @@ type LayoutEditorProps = {
 };
 
 export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorProps>(function LayoutEditor({
-  initialDocumentData,
+  initialPageData,
   onDirtyChange,
   role = 'layout',
   className,
@@ -193,33 +193,33 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
   const mediaUid = pageInfo?.mediaUid;
   const isViewer = role === 'viewer';
   const [resourcesReady, setResourcesReady] = React.useState(false);
-  const [documentData, setDocumentData] = React.useState<DocumentData>(() =>
-    applyRoleToDocumentData(ensureIdsDeep(initialDocumentData), role),
+  const [pageData, setDocumentData] = React.useState<PageData>(() =>
+    applyRoleToPageData(ensureIdsDeep(initialPageData), role),
   );
-  const layoutDocRef = React.useRef<LayoutDocumentElement>(null);
+  const layoutPageRef = React.useRef<LayoutPageElement>(null);
   const editManagerRef = React.useRef<EditManager | null>(null);
   const [editManagerForProvider, setEditManagerForProvider] = React.useState<EditManager | null>(null);
   const { units } = useUnits();
   useShortcutMetricSteps(editManagerForProvider, units);
   /**
    * rAF flush에서 읽은 `element.data`의 reference를 저장한다.
-   * `initialDocumentData` effect가 편집 기원의 데이터 변경에 의해 재실행될 때,
+   * `initialPageData` effect가 편집 기원의 데이터 변경에 의해 재실행될 때,
    * `element.data = applied` 재주입을 suppress하기 위한 가드로 사용한다.
    * element가 이미 해당 데이터를 반영하고 있으면 재주입이 전체 트리 reconcile을
    * 유발하므로 성능 병목이 된다.
    */
-  const lastSyncedElementDataRef = React.useRef<DocumentData | null>(null);
+  const lastSyncedElementDataRef = React.useRef<PageData | null>(null);
 
   /**
-   * LayoutDocumentElement에서 일관 스냅샷으로 data를 읽는다 (flush-then-read).
+   * LayoutPageElement에서 일관 스냅샷으로 data를 읽는다 (flush-then-read).
    * 엔진 dirty 시 `DirtyPendingError`를 throw하는 계약(자가 치유 없음)을 따르며,
    * 읽기 전 `ensureCommitted` + 편집 중 단락 `flushRender`를 수행한다.
    *
-   * @param element - LayoutDocumentElement
+   * @param element - LayoutPageElement
    * @returns element.data (flush 후 보장된 최신값)
    */
-  const readElementDataSafe = React.useCallback((element: LayoutDocumentElement): DocumentData => {
-    return readDocumentDataFlushed(element);
+  const readElementDataSafe = React.useCallback((element: LayoutPageElement): PageData => {
+    return readPageDataFlushed(element);
   }, []);
   /**
    * rAF 배치: 한 프레임 내에 여러 mutation 이벤트가 발생하면
@@ -234,31 +234,31 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
    * textChange 이벤트의 debounce 타이머 ID.
    * 타이핑 중에는 2초 동안 element.data 추출/emit/pushSnapshot을 지연하고,
    * 타이핑이 멈추면 한 번만 실행하여 부하를 줄인다.
-   * 비텍스트 mutation이나 undo/redo/getDocumentData 호출 시 즉시 flush된다.
+   * 비텍스트 mutation이나 undo/redo/getPageData 호출 시 즉시 flush된다.
    */
   const textDebounceTimerRef = React.useRef<ReturnType<typeof setTimeout> | null>(null);
   const TEXT_DEBOUNCE_MS = 2000;
   /** textChange debounce가 대기 중인지 여부. flush 분기용. */
   const textDebouncingRef = React.useRef(false);
-  const width = documentData.width;
-  const height = documentData.height;
-  const paddingTop = documentData.paddingTop ?? 0;
-  const paddingBottom = documentData.paddingBottom ?? 0;
-  const paddingLeft = documentData.paddingLeft ?? 0;
-  const paddingRight = documentData.paddingRight ?? 0;
+  const width = pageData.width;
+  const height = pageData.height;
+  const paddingTop = pageData.paddingTop ?? 0;
+  const paddingBottom = pageData.paddingBottom ?? 0;
+  const paddingLeft = pageData.paddingLeft ?? 0;
+  const paddingRight = pageData.paddingRight ?? 0;
   const previewRef = React.useRef<HTMLDivElement>(null);
   const previewScrollRef = React.useRef<HTMLDivElement>(null);
   const toolbarRef = React.useRef<HTMLDivElement>(null);
   const [documentSettingOpen, setDocumentSettingOpen] = React.useState(false);
 
   const [columnSetting, setColumnSetting] = React.useState<ColumnSetting>(() =>
-    extractColumnSetting(documentData),
+    extractColumnSetting(pageData),
   );
   const [textStyle, setTextStyle] = React.useState<TextStyleSetting>(() =>
-    extractTextStyleSetting(documentData),
+    extractTextStyleSetting(pageData),
   );
   const [paragraphStyle, setParagraphStyle] =
-    React.useState<ParagraphStyleSetting>(() => extractParagraphStyleSetting(documentData));
+    React.useState<ParagraphStyleSetting>(() => extractParagraphStyleSetting(pageData));
 
   const [sidebarOpen, setSidebarOpen] = React.useState(
     initialEditorMetadata?.sidebarOpen ?? (role !== 'header' && role !== 'template'),
@@ -314,28 +314,28 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
   }, [mediaUid]);
 
   /**
-   * `initialDocumentData` prop이 변경되면 LayoutDocumentElement의 data를
+   * `initialPageData` prop이 변경되면 LayoutPageElement의 data를
    * 업데이트하여 외부 상태 변경이 즉시 반영되도록 한다.
    *
-   * 편집 기원 가드: 부모가 새 `initialDocumentData` prop reference를 전달하면 이 effect가 재실행된다.
+   * 편집 기원 가드: 부모가 새 `initialPageData` prop reference를 전달하면 이 effect가 재실행된다.
    * 이때 element가 이미 해당 데이터를 반영하고 있으면 `element.data = applied`가
    * 불필요하게 전체 트리 reconcile을 유발하므로, `lastSyncedElementDataRef`와
    * reference 비교하여 동일하면 skip한다.
    */
   React.useEffect(() => {
     if (!resourcesReady) return;
-    const element = layoutDocRef.current;
+    const element = layoutPageRef.current;
     if (!element) return;
-    const applied = applyRoleToDocumentData(ensureIdsDeep(initialDocumentData), role);
+    const applied = applyRoleToPageData(ensureIdsDeep(initialPageData), role);
     if (lastSyncedElementDataRef.current === applied) return;
     element.data = applied;
     lastSyncedElementDataRef.current = applied;
     setDocumentData(applied);
-  }, [initialDocumentData, resourcesReady, role]);
+  }, [initialPageData, resourcesReady, role]);
 
   /**
-   * EditManager 이벤트로부터 LayoutDocumentElement의 현재 data를 읽어와
-   * React state(documentData)를 동기화한다.
+   * EditManager 이벤트로부터 LayoutPageElement의 현재 data를 읽어와
+   * React state(pageData)를 동기화한다.
    *
    * rAF 배치: 한 프레임 내에 여러 mutation 이벤트가 발생하더라도
    * `element.data` getter → `setDocumentData` → `pushSnapshot`
@@ -349,8 +349,8 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
    * 컨텍스트 메뉴 등 명시적 편집 핸들러의 공통 관문이므로 여기서
    * `onDirtyChange`를 발화한다. 이벤트 기원(rAF/flush) 경로는 각자 발화한다.
    */
-  const syncDocumentDataFromElement = React.useCallback((): void => {
-    const element = layoutDocRef.current;
+  const syncPageDataFromElement = React.useCallback((): void => {
+    const element = layoutPageRef.current;
     if (!element) return;
     // 직접 호출 시: 대기 중인 rAF를 취소하고 즉시 동기 실행
     if (pendingSyncRafRef.current !== null) {
@@ -380,7 +380,7 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
     resetHistory,
     isRestoringRef,
   } = useEditorHistory({
-    elementRef: layoutDocRef,
+    elementRef: layoutPageRef,
     managerRef: editManagerRef,
     scrollContainerRef: previewScrollRef,
     setToolbarMode,
@@ -405,14 +405,14 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
    *   closeAllContextMenus();
    *   flushPendingMutations(); // debounce 대기 중인 타이핑을 스택에 확정
    *   undo();
-   *   syncDocumentDataFromElement();
-   * }, [closeAllContextMenus, flushPendingMutations, undo, syncDocumentDataFromElement]);
+   *   syncPageDataFromElement();
+   * }, [closeAllContextMenus, flushPendingMutations, undo, syncPageDataFromElement]);
    * ```
    *
-   * @returns void — 동기 flush 결과는 React state(documentData)와 undo 스택에 반영된다
+   * @returns void — 동기 flush 결과는 React state(pageData)와 undo 스택에 반영된다
    */
   const flushPendingMutations = React.useCallback((): void => {
-    const element = layoutDocRef.current;
+    const element = layoutPageRef.current;
     if (!element) return;
     // 대기 중인 rAF 배치 취소 — 이 함수가 동기 flush를 대신한다.
     if (pendingSyncRafRef.current !== null) {
@@ -498,7 +498,7 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
     setDeleteConfirmOpen,
   } = useEditorClipboard({
     editManagerRef,
-    syncDocumentDataFromElement,
+    syncPageDataFromElement,
     pushSnapshot,
   });
 
@@ -524,13 +524,13 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
 
   /**
    * 외부 ref에게 노출되는 imperative handle.
-   * 저장·교정출력·강판·개판 등 필요한 시점에 호출하면 최신 documentData를
+   * 저장·교정출력·강판·개판 등 필요한 시점에 호출하면 최신 pageData를
    * 동기적으로 추출하여 반환한다. 대기 중인 rAF 동기화나 textChange debounce가
    * 있으면 취소 후 즉시 element.data를 읽어 항상 최종 편집본을 보장한다.
    */
   React.useImperativeHandle(ref, (): LayoutEditorHandle => ({
-    getDocumentData: (): DocumentData | null => {
-      const element = layoutDocRef.current;
+    getPageData: (): PageData | null => {
+      const element = layoutPageRef.current;
       if (!element) return null;
       if (pendingSyncRafRef.current !== null) {
         cancelAnimationFrame(pendingSyncRafRef.current);
@@ -591,7 +591,7 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
   } = useEditorPopoverHandlers({
     selectedLayouts,
     editManagerRef,
-    syncDocumentDataFromElement,
+    syncPageDataFromElement,
     pushSnapshot,
     recomputeSelectionBoxStyle,
     recomputeSelectionImageStyle,
@@ -647,7 +647,7 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
     applyTableDiagonalAction,
   } = useEditorTableActions({
     editManagerRef,
-    syncDocumentDataFromElement,
+    syncPageDataFromElement,
     pushSnapshot,
   });
 
@@ -679,11 +679,11 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
           case 'h': box.height = value; break;
         }
       }
-      syncDocumentDataFromElement();
+      syncPageDataFromElement();
       pushSnapshot();
       recomputeSelectionBoxStyle(selectedLayouts);
     },
-    [selectedLayouts, syncDocumentDataFromElement, pushSnapshot, recomputeSelectionBoxStyle],
+    [selectedLayouts, syncPageDataFromElement, pushSnapshot, recomputeSelectionBoxStyle],
   );
 
   const handlePaddingChange = React.useCallback(
@@ -698,11 +698,11 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
           case 'pl': box.paddingLeft = value; break;
         }
       }
-      syncDocumentDataFromElement();
+      syncPageDataFromElement();
       pushSnapshot();
       recomputeSelectionBoxStyle(selectedLayouts);
     },
-    [selectedLayouts, syncDocumentDataFromElement, pushSnapshot, recomputeSelectionBoxStyle],
+    [selectedLayouts, syncPageDataFromElement, pushSnapshot, recomputeSelectionBoxStyle],
   );
 
   React.useEffect(() => {
@@ -724,7 +724,7 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
   React.useEffect(() => {
     if (!resourcesReady) return;
     resetHistory();
-  }, [initialDocumentData, resourcesReady, resetHistory]);
+  }, [initialPageData, resourcesReady, resetHistory]);
 
   React.useEffect(() => {
     const { insertMode, layoutEditMode, textEditMode, imageEditMode } = resolveEditState(toolbarMode, ctrlPressed, tableRows, tableCols, tableFillCells);
@@ -783,12 +783,12 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
 
   React.useEffect(() => {
     if (!editManagerRef.current) return;
-    const rootId = resolveEditableRootId(documentData, role);
+    const rootId = resolveEditableRootId(pageData, role);
     editManagerRef.current.setEditableRootId(rootId);
-  }, [documentData, role]);
+  }, [pageData, role]);
 
   const insertContextMenu = useInsertContextMenu({
-    syncDocumentDataFromElement,
+    syncPageDataFromElement,
     recomputeSelectionBoxStyle,
     role,
   });
@@ -797,7 +797,7 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
     editManager: editManagerRef,
     rootRef,
     selectedLayoutsRef,
-    syncDocumentDataFromElement,
+    syncPageDataFromElement,
     pushSnapshot,
     recomputeSelectionBoxStyle,
     role,
@@ -812,7 +812,7 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
     onEqualizeColWidth: equalizeColWidth,
     onEqualizeRowHeight: equalizeRowHeight,
     mediaUid,
-    documentData,
+    pageData,
   });
 
   const closeAllContextMenus = React.useCallback((): void => {
@@ -825,20 +825,20 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
     flushPendingMutations();
     undo();
     // restoreSnapshot이 element.data를 동기적으로 갱신하므로,
-    // undo 직후 React documentData state를 동기화한다.
-    // 이렇게 하지 않으면 저장 시 undo 이전의 stale한 documentData가 저장된다.
-    syncDocumentDataFromElement();
-  }, [closeAllContextMenus, flushPendingMutations, undo, syncDocumentDataFromElement]);
+    // undo 직후 React pageData state를 동기화한다.
+    // 이렇게 하지 않으면 저장 시 undo 이전의 stale한 pageData가 저장된다.
+    syncPageDataFromElement();
+  }, [closeAllContextMenus, flushPendingMutations, undo, syncPageDataFromElement]);
 
   const handleRedo = React.useCallback((): void => {
     closeAllContextMenus();
     flushPendingMutations();
     redo();
     // restoreSnapshot이 element.data를 동기적으로 갱신하므로,
-    // redo 직후 React documentData state를 동기화한다.
-    // 이렇게 하지 않으면 저장 시 redo 이전의 stale한 documentData가 저장된다.
-    syncDocumentDataFromElement();
-  }, [closeAllContextMenus, flushPendingMutations, redo, syncDocumentDataFromElement]);
+    // redo 직후 React pageData state를 동기화한다.
+    // 이렇게 하지 않으면 저장 시 redo 이전의 stale한 pageData가 저장된다.
+    syncPageDataFromElement();
+  }, [closeAllContextMenus, flushPendingMutations, redo, syncPageDataFromElement]);
 
   React.useEffect(() => {
     const isUndoShortcut = (e: KeyboardEvent): boolean =>
@@ -976,7 +976,7 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
     /**
      * element.data 추출 → setDocumentData → pushSnapshot 파이프라인.
      * onDocumentDataChange는 제거되었다 — 외부에서 데이터가 필요하면
-     * ref.current.getDocumentData()를 호출한다.
+     * ref.current.getPageData()를 호출한다.
      *
      * element.data getter는 engine.extractData에 위임하므로, 엔진이 dirty
      * 상태(paragraph.data setter 후 scheduleRender가 아직 실행되지 않은 경우 등)면
@@ -984,7 +984,7 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
      * 호출하여 전체 엔진 트리를 동기적으로 clean 상태로 만든다.
      */
     const scheduleDataSync = (): void => {
-      const element = layoutDocRef.current;
+      const element = layoutPageRef.current;
       if (!element) return;
       const currentData = readElementDataSafe(element);
       lastSyncedElementDataRef.current = currentData;
@@ -1156,7 +1156,7 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
       setTextStyle(text);
       setParagraphStyle(paragraph);
 
-      const element = layoutDocRef.current;
+      const element = layoutPageRef.current;
       if (!element) return;
       element.columns = column.columnWidths.length > 0 ? column.columnWidths : column.columnCount;
       element.gap = column.gap;
@@ -1179,7 +1179,7 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
   }, []);
 
   const handleFlipLayoutConfirm = React.useCallback((): void => {
-    const element = layoutDocRef.current;
+    const element = layoutPageRef.current;
     if (!element) {
       setFlipLayoutConfirmOpen(false);
       return;
@@ -1188,9 +1188,9 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
     element.flipLayout({ axis: 'horizontal', ...(targetId !== undefined && { targetId }) });
     flipTargetIdRef.current = undefined;
     setFlipLayoutConfirmOpen(false);
-    syncDocumentDataFromElement();
+    syncPageDataFromElement();
     pushSnapshot();
-  }, [syncDocumentDataFromElement, pushSnapshot]);
+  }, [syncPageDataFromElement, pushSnapshot]);
 
   const tableContextActive = React.useMemo((): boolean => {
     if (selectedLayouts.length === 0) return false;
@@ -1202,7 +1202,7 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
   }, []);
 
   /**
-   * LayoutDocumentElement ref callback.
+   * LayoutPageElement ref callback.
    *
    * 안정적인 `useCallback`으로 고정하여 React가 매 렌더마다 ref를 재호출하지
    * 않도록 한다. 과거에는 인라인 arrow function을 사용하여 매 렌더마다
@@ -1214,8 +1214,8 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
    * setState를 건너뛰어 불필요한 리렌더를 방지한다.
    */
   const lastEditManagerRef = React.useRef<EditManager | null>(null);
-  const handleLayoutDocumentRef = React.useCallback((el: LayoutDocumentElement | null): void => {
-    layoutDocRef.current = el;
+  const handleLayoutDocumentRef = React.useCallback((el: LayoutPageElement | null): void => {
+    layoutPageRef.current = el;
     const manager = el?.editManager ?? null;
     editManagerRef.current = manager;
     if (lastEditManagerRef.current !== manager) {
@@ -1347,7 +1347,7 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
                   }}
                 >
                   <LayoutProvider>
-                    <LayoutDocument ref={handleLayoutDocumentRef} />
+                    <LayoutPage ref={handleLayoutDocumentRef} />
                   </LayoutProvider>
                 </div>
               </div>
@@ -1367,7 +1367,7 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
           </div>
 
           {!isViewer && (
-             <EditorSidebar ref={sidebarRef} open={sidebarOpen} onToggle={handleSidebarToggle} rootRef={rootRef} role={role} documentData={documentData} pageInfo={pageInfo} initialSidebarState={initialEditorMetadata ? {
+             <EditorSidebar ref={sidebarRef} open={sidebarOpen} onToggle={handleSidebarToggle} rootRef={rootRef} role={role} pageData={pageData} pageInfo={pageInfo} initialSidebarState={initialEditorMetadata ? {
                activeTab: initialEditorMetadata.sidebarTab,
                articleFilters: initialEditorMetadata.articleFilters,
                imageFilters: initialEditorMetadata.imageFilters,
@@ -1494,7 +1494,7 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
             onCancel={editorContextMenu.closePatternDialog}
             boxData={editorContextMenu.patternDialog.boxData}
             position={editorContextMenu.patternDialog.position}
-            documentData={editorContextMenu.patternDialog.documentData}
+            pageData={editorContextMenu.patternDialog.pageData}
           />
         )}
         {editorContextMenu.patternDialog.type === 'style' && (

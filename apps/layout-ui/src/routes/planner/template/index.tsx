@@ -13,7 +13,7 @@ import { fetchApi, ApiError, buildQueryString, fetchBlob } from '@/lib/api';
 import { DataTable } from '@/components/data-table/data-table';
 import { useCrudRowMenu } from '@/hooks/use-crud-row-menu';
 import { LayoutEditor } from '@/components/editor/layout-editor';
-import type { DocumentData } from 'layout-element/react';
+import type { PageData } from 'layout-element/react';
 import { Input } from '@/components/ui/input';
 import { useDebouncedSearch } from '@/hooks/use-debounced-search';
 import { Button } from '@/components/ui/button';
@@ -66,7 +66,7 @@ function TemplatePage(): React.ReactElement {
   const [sorting, setSorting] = React.useState<SortingState>([{ id: 'title', desc: false }]);
 
   const [previewTemplate, setPreviewTemplate] = React.useState<PageTemplateResponse | null>(null);
-  const [previewDocumentData, setPreviewDocumentData] = React.useState<DocumentData | null>(null);
+  const [previewPageData, setPreviewPageData] = React.useState<PageData | null>(null);
   const [previewLoading, setPreviewLoading] = React.useState(false);
   const [previewError, setPreviewError] = React.useState<string | null>(null);
 
@@ -176,7 +176,7 @@ function TemplatePage(): React.ReactElement {
 
   const previewRequestIdRef = React.useRef(0);
   const handleRowClick = React.useCallback((pt: PageTemplateResponse): void => {
-    if (previewTemplate?.uid === pt.uid && previewDocumentData !== null) return;
+    if (previewTemplate?.uid === pt.uid && previewPageData !== null) return;
     const requestId = ++previewRequestIdRef.current;
     setPreviewTemplate(pt);
     setPreviewError(null);
@@ -186,9 +186,9 @@ function TemplatePage(): React.ReactElement {
         const buf = await fetchBlob(`/storage/template/${pt.uid}`);
         if (requestId !== previewRequestIdRef.current) return;
         const text = new TextDecoder().decode(buf);
-        const parsed = JSON.parse(text) as DocumentData;
+        const parsed = JSON.parse(text) as PageData;
         if (requestId !== previewRequestIdRef.current) return;
-        setPreviewDocumentData(parsed);
+        setPreviewPageData(parsed);
       } catch (err) {
         if (requestId !== previewRequestIdRef.current) return;
         const message =
@@ -200,7 +200,7 @@ function TemplatePage(): React.ReactElement {
         if (requestId === previewRequestIdRef.current) setPreviewLoading(false);
       }
     })();
-  }, [previewTemplate?.uid, previewDocumentData]);
+  }, [previewTemplate?.uid, previewPageData]);
 
   const { contextMenuWrapper, deleteConfirmDialog } = useCrudRowMenu<PageTemplateResponse>({
     subject: '템플릿',
@@ -308,7 +308,7 @@ function TemplatePage(): React.ReactElement {
             {previewError}
           </div>
         )}
-        {previewDocumentData === null && !previewLoading ? (
+        {previewPageData === null && !previewLoading ? (
           <div className="flex flex-1 items-center justify-center min-w-0 rounded-lg border border-dashed bg-muted/50">
             <div className="flex flex-col items-center gap-2 text-muted-foreground">
               <span className="text-lg font-medium">템플릿을 선택하거나 추가하세요</span>
@@ -317,9 +317,9 @@ function TemplatePage(): React.ReactElement {
           </div>
         ) : (
           <div className="relative flex-1 min-w-0 rounded-lg border bg-muted/30 overflow-hidden">
-            {previewDocumentData !== null && (
+            {previewPageData !== null && (
               <LayoutEditor
-                initialDocumentData={previewDocumentData}
+                initialPageData={previewPageData}
                 role="viewer"
                 className="h-full"
               />

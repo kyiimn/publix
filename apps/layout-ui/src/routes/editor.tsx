@@ -46,7 +46,7 @@ import { setLock, clearLock, transitionLock, peekLock } from '@/lib/layout-lock'
 import { formatPubDate } from '@/lib/utils';
 import { toast } from '@/components/ui/toast';
 import { createLogger } from '@paper-gen/core';
-import type { DocumentData } from 'layout-element/react';
+import type { PageData } from 'layout-element/react';
 import { extractEditorMetadata, injectEditorMetadata, type EditorMetadata } from '@/lib/editor-metadata';
 import { useAuth } from '@/stores/auth-store';
 import type { ZoomMode } from '@/components/editor/zoom-bar';
@@ -94,7 +94,7 @@ function EditorPage(): React.ReactElement {
 
   // ── 편집 상태 (기존 $uid.tsx + index.tsx 흡수) ─────────────────────────
   const [editingUid, setEditingUid] = React.useState<string | null>(null);
-  const [injectedDocumentData, setInjectedDocumentData] = React.useState<DocumentData | null>(null);
+  const [injectedPageData, setInjectedPageData] = React.useState<PageData | null>(null);
   const [editorMetadata, setEditorMetadata] = React.useState<EditorMetadata | undefined>(undefined);
   const [isDirty, setIsDirty] = React.useState(false);
   const [pageLayout, setPageLayout] = React.useState<PageLayoutResponse | null>(null);
@@ -161,9 +161,9 @@ function EditorPage(): React.ReactElement {
         throw new Error('지면 열기에 실패했습니다.');
       }
       setEditingUid(uid);
-      const docData = openResult.documentData as DocumentData;
-      const metadata = extractEditorMetadata(openResult.documentData);
-      setInjectedDocumentData(docData);
+      const pageData = openResult.pageData as PageData;
+      const metadata = extractEditorMetadata(openResult.pageData);
+      setInjectedPageData(pageData);
       setEditorMetadata(metadata);
       setIsDirty(false);
       setPageLayout(layoutResult);
@@ -204,7 +204,7 @@ function EditorPage(): React.ReactElement {
     await closeLayout(uid);
     clearLock('editor', uid);
     setEditingUid(null);
-    setInjectedDocumentData(null);
+    setInjectedPageData(null);
     setEditorMetadata(undefined);
     setIsDirty(false);
     setPageLayout(null);
@@ -251,21 +251,21 @@ function EditorPage(): React.ReactElement {
   }, []);
 
   const applyOpenResult = React.useCallback((result: PageLayoutOpenResponse): void => {
-    const data = result.documentData as DocumentData;
-    setInjectedDocumentData(data);
+    const data = result.pageData as PageData;
+    setInjectedPageData(data);
     setIsDirty(false);
     setPageStatus(result.status);
   }, []);
 
   const handleSave = React.useCallback(async (): Promise<void> => {
     if (!editingUid) return;
-    const data = editorRef.current?.getDocumentData();
+    const data = editorRef.current?.getPageData();
     if (!data) return;
     const metadata = editorRef.current?.getEditorMetadata();
     try {
       const result = await fetchApi<PageLayoutOpenResponse>(`/editor/page-layout/${editingUid}/save`, {
         method: 'PUT',
-        body: JSON.stringify({ documentData: metadata ? injectEditorMetadata(data, metadata) : data }),
+        body: JSON.stringify({ pageData: metadata ? injectEditorMetadata(data, metadata) : data }),
       });
       if (result) {
         applyOpenResult(result);
@@ -278,13 +278,13 @@ function EditorPage(): React.ReactElement {
 
   const handlePress = React.useCallback(async (): Promise<void> => {
     if (!editingUid) return;
-    const data = editorRef.current?.getDocumentData();
+    const data = editorRef.current?.getPageData();
     if (!data) return;
     const metadata = editorRef.current?.getEditorMetadata();
     try {
       const result = await fetchApi<PageLayoutOpenResponse>(`/editor/page-layout/${editingUid}/press`, {
         method: 'PUT',
-        body: JSON.stringify({ documentData: metadata ? injectEditorMetadata(data, metadata) : data }),
+        body: JSON.stringify({ pageData: metadata ? injectEditorMetadata(data, metadata) : data }),
       });
       if (result) {
         applyOpenResult(result);
@@ -312,22 +312,22 @@ function EditorPage(): React.ReactElement {
 
   const handleCopyToEdition = React.useCallback(async (targetEditionUid: string): Promise<void> => {
     if (!editingUid) return;
-    const data = editorRef.current?.getDocumentData();
+    const data = editorRef.current?.getPageData();
     if (!data) return;
     const metadata = editorRef.current?.getEditorMetadata();
     const prevUid = editingUid;
     try {
       const result = await fetchApi<PageLayoutOpenResponse>(`/editor/page-layout/${editingUid}/copy`, {
         method: 'POST',
-        body: JSON.stringify({ editionUid: targetEditionUid, documentData: metadata ? injectEditorMetadata(data, metadata) : data }),
+        body: JSON.stringify({ editionUid: targetEditionUid, pageData: metadata ? injectEditorMetadata(data, metadata) : data }),
       });
       if (result?.uid) {
         const openResult = await transitionLock<PageLayoutOpenResponse>('editor', prevUid, result.uid, '/editor');
         const newLayout = await fetchApi<PageLayoutResponse>(`/editor/page-layout/${result.uid}`);
         setEditingUid(result.uid);
         if (openResult) {
-          const openMetadata = extractEditorMetadata(openResult.documentData);
-          setInjectedDocumentData(openResult.documentData as DocumentData);
+          const openMetadata = extractEditorMetadata(openResult.pageData);
+          setInjectedPageData(openResult.pageData as PageData);
           setEditorMetadata(openMetadata);
           setIsDirty(false);
           setPageStatus(openResult.status);
@@ -405,13 +405,13 @@ function EditorPage(): React.ReactElement {
   const handleProofConfirm = React.useCallback(
     async (printerUid: string): Promise<void> => {
       if (!editingUid) return;
-      const data = editorRef.current?.getDocumentData();
+      const data = editorRef.current?.getPageData();
       if (!data) return;
       const metadata = editorRef.current?.getEditorMetadata();
       try {
         await fetchApi(`/editor/page-layout/${editingUid}/proof`, {
           method: 'POST',
-          body: JSON.stringify({ printerUid, documentData: metadata ? injectEditorMetadata(data, metadata) : data }),
+          body: JSON.stringify({ printerUid, pageData: metadata ? injectEditorMetadata(data, metadata) : data }),
         });
         toast.add({ type: 'success', description: '교정출력을 요청했습니다.' });
       } catch (err) {
@@ -680,7 +680,7 @@ function EditorPage(): React.ReactElement {
               groups={groups}
               mediaSelector={<MediaSelector />}
             >
-              {editingUid && pageLayout && injectedDocumentData && pageInfo ? (
+              {editingUid && pageLayout && injectedPageData && pageInfo ? (
                 <div className="flex h-full flex-col">
                   <div className="flex items-center gap-4 px-4 pb-2 text-sm">
                     {infoItems.map((item) => (
@@ -693,7 +693,7 @@ function EditorPage(): React.ReactElement {
                   <div className="min-h-0 flex-1">
                     <LayoutEditor
                       ref={editorRef}
-                      initialDocumentData={injectedDocumentData}
+                      initialPageData={injectedPageData}
                       onDirtyChange={handleDirtyChange}
                       role={isPressed ? 'viewer' : 'layout'}
                       pageInfo={pageInfo}

@@ -32,7 +32,7 @@ import {
 } from '@/components/ui/alert-dialog';
 import { LayoutEditor, type LayoutEditorHandle } from '@/components/editor/layout-editor';
 import { genUUID } from 'layout-element/react';
-import type { DocumentData, BoxData } from 'layout-element/react';
+import type { PageData, BoxData } from 'layout-element/react';
 import { useSelectDefault } from '@/hooks/use-select-default';
 import { useUnsavedChangesGuard } from '@/hooks/use-unsaved-changes-guard';
 import { useSaveRouteSearch } from '@/contexts/route-search-memory-context';
@@ -112,10 +112,10 @@ function TemplateFormPage(): React.ReactElement {
   const editorRef = React.useRef<LayoutEditorHandle>(null);
 
   // ── LayoutEditor 데이터 ────────────────────────────────────────────────
-  // - injectedDocumentData: 서버에서 불러온(또는 새로 생성한) 초기 데이터. 저장 baseline.
+  // - injectedPageData: 서버에서 불러온(또는 새로 생성한) 초기 데이터. 저장 baseline.
   // - isDirty: LayoutEditor의 onDirtyChange로 갱신되는 dirty flag.
-  const [injectedDocumentData, setInjectedDocumentData] =
-    React.useState<DocumentData | null>(null);
+  const [injectedPageData, setInjectedPageData] =
+    React.useState<PageData | null>(null);
   const [isDirty, setIsDirty] = React.useState(false);
 
   // ── 페이지 구조 목록 로드 ────────────────────────────────────────────
@@ -145,7 +145,7 @@ function TemplateFormPage(): React.ReactElement {
       setFormPageHeaderUid('');
       setFormTitle(INITIAL_TITLE);
       setFormDescription(INITIAL_DESCRIPTION);
-      setInjectedDocumentData(null);
+      setInjectedPageData(null);
       setIsDirty(false);
       setFormError(null);
       setFieldErrors({});
@@ -171,8 +171,8 @@ function TemplateFormPage(): React.ReactElement {
 
         const storedData = await fetchBlob(`/storage/template/${selectedUid}`);
         if (cancelled) return;
-        const parsed = JSON.parse(new TextDecoder().decode(storedData)) as DocumentData;
-        setInjectedDocumentData(parsed);
+        const parsed = JSON.parse(new TextDecoder().decode(storedData)) as PageData;
+        setInjectedPageData(parsed);
         setIsDirty(false);
       } catch (err) {
         if (!cancelled) {
@@ -227,15 +227,15 @@ function TemplateFormPage(): React.ReactElement {
     return '';
   }, [pageHeaders, formPageHeaderUid]);
 
-  // ── 면머리/지면구조 변경 → initialDocumentData 갱신 ─────────────────
+  // ── 면머리/지면구조 변경 → initialPageData 갱신 ─────────────────
   const prevPageStructUidRef = React.useRef<string | undefined>(undefined);
    React.useEffect(() => {
      if (!selectedPageStruct) {
-       setInjectedDocumentData(null);
+       setInjectedPageData(null);
        setIsDirty(false);
        return;
      }
-     if (prevPageStructUidRef.current === pageStructUidForBuilder && injectedDocumentData) {
+     if (prevPageStructUidRef.current === pageStructUidForBuilder && injectedPageData) {
        return;
      }
      prevPageStructUidRef.current = pageStructUidForBuilder;
@@ -253,17 +253,17 @@ function TemplateFormPage(): React.ReactElement {
        textStyle: selectedPageStruct.data.textStyle,
      };
 
-     const current = editorRef.current?.getDocumentData();
+     const current = editorRef.current?.getPageData();
      if (current) {
-       const merged: DocumentData = { ...current, ...newSkeleton };
-       setInjectedDocumentData(merged);
+       const merged: PageData = { ...current, ...newSkeleton };
+       setInjectedPageData(merged);
        setIsDirty(false);
      } else {
-       const data: DocumentData = { ...newSkeleton, children: [] };
-       setInjectedDocumentData(data);
+       const data: PageData = { ...newSkeleton, children: [] };
+       setInjectedPageData(data);
        setIsDirty(false);
      }
-   }, [selectedPageStruct, pageStructUidForBuilder, injectedDocumentData]);
+   }, [selectedPageStruct, pageStructUidForBuilder, injectedPageData]);
 
    // ── 면머리 선택 → 헤더 박스 반영 ─────────────────────────────────────
    React.useEffect(() => {
@@ -273,13 +273,13 @@ function TemplateFormPage(): React.ReactElement {
        try {
          const storedData = await fetchBlob(`/storage/header/${formPageHeaderUid}`);
          if (cancelled) return;
-         const parsed = JSON.parse(new TextDecoder().decode(storedData)) as DocumentData;
+         const parsed = JSON.parse(new TextDecoder().decode(storedData)) as PageData;
          const headerBoxes = (parsed.children ?? []).filter(
            (child): child is BoxData => child.type === 'box' && child.role === 'header',
          );
          if (headerBoxes.length === 0) return;
 
-         const current = editorRef.current?.getDocumentData();
+         const current = editorRef.current?.getPageData();
          if (!current) return;
 
          const remainingChildren = (current.children ?? []).filter(
@@ -289,7 +289,7 @@ function TemplateFormPage(): React.ReactElement {
            ...box,
            id: genUUID(),
          }));
-         const merged: DocumentData = {
+         const merged: PageData = {
            ...current,
            ...(selectedPageStruct ? {
              width: selectedPageStruct.data.width,
@@ -305,7 +305,7 @@ function TemplateFormPage(): React.ReactElement {
            } : {}),
            children: [...remainingChildren, ...newHeaderBoxes],
          };
-         setInjectedDocumentData(merged);
+         setInjectedPageData(merged);
          setIsDirty(false);
        } catch {
          if (!cancelled) {
@@ -360,7 +360,7 @@ function TemplateFormPage(): React.ReactElement {
 
       setSubmitting(true);
       try {
-        const docData = editorRef.current?.getDocumentData() ?? {};
+        const pageData = editorRef.current?.getPageData() ?? {};
         const body = selectedUid
           ? JSON.stringify({
               pageHeaderUid: result.data.pageHeaderUid,
@@ -368,11 +368,11 @@ function TemplateFormPage(): React.ReactElement {
               ...(result.data.description !== undefined && result.data.description !== ''
                 ? { description: result.data.description }
                 : { description: null }),
-              documentData: docData,
+              pageData: pageData,
             })
           : JSON.stringify({
             ...result.data,
-            documentData: docData,
+            pageData: pageData,
           });
 
         if (selectedUid) {
@@ -562,10 +562,10 @@ function TemplateFormPage(): React.ReactElement {
           </form>
 
           {/* Right panel — editor fills remaining space */}
-          {injectedDocumentData ? (
+          {injectedPageData ? (
             <LayoutEditor
               ref={editorRef}
-              initialDocumentData={injectedDocumentData}
+              initialPageData={injectedPageData}
               onDirtyChange={handleDirtyChange}
               role="template"
               pageInfo={{ mediaUid: formMediaUid || undefined }}

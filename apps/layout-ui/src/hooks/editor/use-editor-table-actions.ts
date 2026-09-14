@@ -16,8 +16,8 @@ import {
 type UseEditorTableActionsOptions = {
   /** EditManager ref — cellSelectionChange 이벤트 구독용. */
   editManagerRef: React.RefObject<EditManager | null>;
-  /** LayoutDocumentElement.data 동기화 콜백. */
-  syncDocumentDataFromElement: () => void;
+  /** LayoutPageElement.data 동기화 콜백. */
+  syncPageDataFromElement: () => void;
   /** undo 스택에 현재 상태 push. */
   pushSnapshot: () => void;
 };
@@ -51,7 +51,7 @@ export type UseEditorTableActionsResult = {
  *
  * `cellSelectionChange` EditManager 이벤트를 구독하여 셀 블록 활성 여부,
  * 병합/분할/균등분할 가능 여부를 갱신한다. 모든 액션은 실행 후
- * `syncDocumentDataFromElement()` + `pushSnapshot()`으로 undo/redo 스택에 반영된다.
+ * `syncPageDataFromElement()` + `pushSnapshot()`으로 undo/redo 스택에 반영된다.
  *
  * @param options - {@link UseEditorTableActionsOptions}
  * @returns 표 액션 상태 및 콜백 모음
@@ -60,7 +60,7 @@ export type UseEditorTableActionsResult = {
  * ```tsx
  * const tableActions = useEditorTableActions({
  *   editManagerRef,
- *   syncDocumentDataFromElement,
+ *   syncPageDataFromElement,
  *   pushSnapshot,
  * });
  * <EditorToolbar
@@ -72,7 +72,7 @@ export type UseEditorTableActionsResult = {
  */
 export const useEditorTableActions = ({
   editManagerRef,
-  syncDocumentDataFromElement,
+  syncPageDataFromElement,
   pushSnapshot,
 }: UseEditorTableActionsOptions): UseEditorTableActionsResult => {
   const [cellBlockActive, setCellBlockActive] = React.useState(false);
@@ -129,10 +129,10 @@ export const useEditorTableActions = ({
       const se = structureEditorRef.current;
       if (!se) return;
       fn(se);
-      syncDocumentDataFromElement();
+      syncPageDataFromElement();
       pushSnapshot();
     },
-    [syncDocumentDataFromElement, pushSnapshot],
+    [syncPageDataFromElement, pushSnapshot],
   );
 
   const runWithSelection = React.useCallback(
@@ -141,10 +141,10 @@ export const useEditorTableActions = ({
       const sel = cellSelectionRef.current;
       if (!se || !sel) return;
       fn(se, sel);
-      syncDocumentDataFromElement();
+      syncPageDataFromElement();
       pushSnapshot();
     },
-    [syncDocumentDataFromElement, pushSnapshot],
+    [syncPageDataFromElement, pushSnapshot],
   );
 
   const insertRowAbove = React.useCallback(
@@ -209,18 +209,18 @@ export const useEditorTableActions = ({
       if (tableEl && (sel.mode !== 'single' || selectedCellCount > 1)) {
         const bounds = resolveSelectionBounds(sel);
         if (applyFaces(tableEl, side, bounds, face)) {
-          syncDocumentDataFromElement();
+          syncPageDataFromElement();
           pushSnapshot();
         }
         return;
       }
       if (single) {
         applySingleCellBorder(single, side, face);
-        syncDocumentDataFromElement();
+        syncPageDataFromElement();
         pushSnapshot();
       }
     },
-    [selectedCellCount, syncDocumentDataFromElement, pushSnapshot],
+    [selectedCellCount, syncPageDataFromElement, pushSnapshot],
   );
 
   /**
@@ -244,18 +244,18 @@ export const useEditorTableActions = ({
       if (tableEl && (sel.mode !== 'single' || selectedCellCount > 1)) {
         const bounds = resolveSelectionBounds(sel);
         if (applyTableDiagonal(tableEl, bounds, side, width, color)) {
-          syncDocumentDataFromElement();
+          syncPageDataFromElement();
           pushSnapshot();
         }
         return;
       }
       if (single) {
         applySingleCellDiagonal(single, side, width, color);
-        syncDocumentDataFromElement();
+        syncPageDataFromElement();
         pushSnapshot();
       }
     },
-    [selectedCellCount, syncDocumentDataFromElement, pushSnapshot],
+    [selectedCellCount, syncPageDataFromElement, pushSnapshot],
   );
 
   return {

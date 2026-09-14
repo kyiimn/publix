@@ -1,7 +1,7 @@
 /**
  * 편집기 UI 상태를 영속화하기 위한 메타데이터.
  *
- * 지면편집·광고지면편집에서 저장 시 `documentData._editorMetadata`에
+ * 지면편집·광고지면편집에서 저장 시 `pageData._editorMetadata`에
  * 직렬화하여 포함하고, 로드 시 이 값을 읽어 편집 UI를 복원한다.
  * 렌더링 엔진은 `_` 접두사 키를 무시하므로 문서 내용에 영향을 주지 않는다.
  *
@@ -10,19 +10,19 @@
  * @example
  * ```ts
  * // 저장 시
- * const data = editorRef.current?.getDocumentData();
+ * const data = editorRef.current?.getPageData();
  * const metadata = editorRef.current?.getEditorMetadata();
  * if (data && metadata) {
  *   data._editorMetadata = metadata;
  *   await fetchApi(`/editor/page-layout/${uid}/save`, {
  *     method: 'PUT',
- *     body: JSON.stringify({ documentData: data }),
+ *     body: JSON.stringify({ pageData: data }),
  *   });
  * }
  *
  * // 로드 시
  * const result = await fetchApi(`/editor/page-layout/${uid}/open`);
- * const metadata = extractEditorMetadata(result.documentData);
+ * const metadata = extractEditorMetadata(result.pageData);
  * // metadata를 LayoutEditor의 initialEditorMetadata prop으로 전달
  * ```
  */
@@ -36,7 +36,7 @@ import type { AdPaneFilters } from '@/components/editor/pane/ad-pane';
 /** Sidebar active tab type. */
 export type SidebarTab = 'article' | 'image' | 'pattern' | 'ad';
 
-/** documentData에서 EditorMetadata를 저장하는 키. */
+/** pageData에서 EditorMetadata를 저장하는 키. */
 export const EDITOR_METADATA_KEY = '_editorMetadata' as const;
 
 /**
@@ -119,84 +119,84 @@ export type EditorMetadata = {
 };
 
 /**
- * documentData에서 `_editorMetadata` 키를 추출한다.
+ * pageData에서 `_editorMetadata` 키를 추출한다.
  *
  * `_editorMetadata` 키가 없거나 값이 객체가 아니면 `undefined`를 반환한다.
- * 렌더링 엔진은 이 키를 무시하므로 추출 후 documentData에서 제거할 필요는 없지만,
+ * 렌더링 엔진은 이 키를 무시하므로 추출 후 pageData에서 제거할 필요는 없지만,
  * 렌더링 엔진에 전달하기 전에 제거하려면 {@link stripEditorMetadata}를 사용한다.
  *
- * @param documentData - 지면 JSON 데이터
+ * @param pageData - 지면 JSON 데이터
  * @returns EditorMetadata 또는 undefined
  *
  * @example
  * ```ts
  * const result = await fetchApi(`/editor/page-layout/${uid}/open`);
- * const metadata = extractEditorMetadata(result.documentData);
+ * const metadata = extractEditorMetadata(result.pageData);
  * if (metadata) {
  *   // metadata를 LayoutEditor의 initialEditorMetadata prop으로 전달
  * }
  * ```
  */
 export const extractEditorMetadata = (
-  documentData: Record<string, unknown> | null | undefined,
+  pageData: Record<string, unknown> | null | undefined,
 ): EditorMetadata | undefined => {
-  if (!documentData || typeof documentData !== 'object') return undefined;
-  const metadata = documentData[EDITOR_METADATA_KEY];
+  if (!pageData || typeof pageData !== 'object') return undefined;
+  const metadata = pageData[EDITOR_METADATA_KEY];
   if (!metadata || typeof metadata !== 'object' || Array.isArray(metadata)) return undefined;
   return metadata as EditorMetadata;
 };
 
 /**
- * documentData에서 `_editorMetadata` 키를 제거한 새 객체를 반환한다.
+ * pageData에서 `_editorMetadata` 키를 제거한 새 객체를 반환한다.
  *
  * 렌더링 엔진은 `_` 접두사 키를 무시하므로 제거하지 않아도 되지만,
  * 데이터 정리를 위해 사용할 수 있다.
  *
- * @param documentData - 지면 JSON 데이터
+ * @param pageData - 지면 JSON 데이터
  * @returns `_editorMetadata`가 제거된 새 객체 (원본 불변)
  *
  * @example
  * ```ts
- * const clean = stripEditorMetadata(documentData);
+ * const clean = stripEditorMetadata(pageData);
  * // clean에는 _editorMetadata 키가 없다
  * ```
  */
 export const stripEditorMetadata = <T extends Record<string, unknown>>(
-  documentData: T,
+  pageData: T,
 ): Omit<T, typeof EDITOR_METADATA_KEY> => {
-  const { [EDITOR_METADATA_KEY]: _, ...rest } = documentData;
+  const { [EDITOR_METADATA_KEY]: _, ...rest } = pageData;
   return rest as Omit<T, typeof EDITOR_METADATA_KEY>;
 };
 
 /**
- * documentData에 `_editorMetadata` 키를 삽입한 새 객체를 반환한다.
+ * pageData에 `_editorMetadata` 키를 삽입한 새 객체를 반환한다.
  *
  * 기존 `_editorMetadata` 키가 있으면 덮어쓴다.
- * 원본 documentData는 변경하지 않는다.
+ * 원본 pageData는 변경하지 않는다.
  *
- * @param documentData - 지면 JSON 데이터
+ * @param pageData - 지면 JSON 데이터
  * @param metadata - 삽입할 EditorMetadata
  * @returns `_editorMetadata`가 포함된 새 객체
  *
  * @example
  * ```ts
- * const data = editorRef.current?.getDocumentData();
+ * const data = editorRef.current?.getPageData();
  * const metadata = editorRef.current?.getEditorMetadata();
  * if (data && metadata) {
  *   const withMeta = injectEditorMetadata(data, metadata);
  *   await fetchApi(`/editor/page-layout/${uid}/save`, {
  *     method: 'PUT',
- *     body: JSON.stringify({ documentData: withMeta }),
+ *     body: JSON.stringify({ pageData: withMeta }),
  *   });
  * }
  * ```
  */
 export const injectEditorMetadata = <T extends Record<string, unknown>>(
-  documentData: T,
+  pageData: T,
   metadata: EditorMetadata,
 ): T & { _editorMetadata: EditorMetadata } => {
   return {
-    ...documentData,
+    ...pageData,
     [EDITOR_METADATA_KEY]: metadata,
   };
 };

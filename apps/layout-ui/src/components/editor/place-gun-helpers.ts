@@ -103,7 +103,7 @@ export const addAdToPlaceGun = (manager: EditManager, ad: AdResponse): void => {
  * 요소 패턴을 PlaceGun에 추가한다.
  *
  * @param manager - 항목을 장전할 EditManager 인스턴스
- * @param pattern - 패턴 응답 (documentData에 BoxData 포함)
+ * @param pattern - 패턴 응답 (pageData에 BoxData 포함)
  * @returns {void}
  * @example
  * ```tsx
@@ -119,7 +119,7 @@ export const addElementPatternToPlaceGun = (manager: EditManager, pattern: PageP
     sourceId: pattern.uid,
     content: {
       uid: pattern.uid,
-      boxData: pattern.documentData as unknown as LayoutBoxData,
+      boxData: pattern.pageData as unknown as LayoutBoxData,
       position: pattern.position ?? 'static',
     },
   });
@@ -129,7 +129,7 @@ export const addElementPatternToPlaceGun = (manager: EditManager, pattern: PageP
  * 스타일 패턴을 PlaceGun에 추가한다.
  *
  * @param manager - 항목을 장전할 EditManager 인스턴스
- * @param pattern - 패턴 응답 (documentData에 textStyle/paragraphStyle 포함)
+ * @param pattern - 패턴 응답 (pageData에 textStyle/paragraphStyle 포함)
  * @returns {void}
  * @example
  * ```tsx
@@ -138,7 +138,7 @@ export const addElementPatternToPlaceGun = (manager: EditManager, pattern: PageP
  * ```
  */
 export const addStylePatternToPlaceGun = (manager: EditManager, pattern: PagePatternResponse): void => {
-  const data = pattern.documentData as { textStyle?: Record<string, unknown>; paragraphStyle?: Record<string, unknown> } | undefined;
+  const data = pattern.pageData as { textStyle?: Record<string, unknown>; paragraphStyle?: Record<string, unknown> } | undefined;
   appendToPlaceGun(manager, {
     contentType: 'style',
     subType: 'style',

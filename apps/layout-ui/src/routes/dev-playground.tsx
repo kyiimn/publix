@@ -4,7 +4,7 @@ import { SidebarProvider } from '@/components/ui/sidebar';
 import { TooltipProvider } from '@/components/ui/tooltip';
 import { LayoutEditor } from '@/components/editor/layout-editor';
 import { UnitProvider } from '@/contexts/unit-context';
-import type { DocumentData } from 'layout-element/react';
+import type { PageData } from 'layout-element/react';
 
 /**
  * 개발 전용 플레이그라운드 라우트.
@@ -23,7 +23,7 @@ export const Route = createFileRoute('/dev-playground')({
 });
 
 /** 테두리 테스트용 샘플 문서 데이터 */
-const SAMPLE_DOCUMENT: DocumentData = {
+const SAMPLE_PAGE: PageData = {
   id: 'dev-playground',
   width: 210,
   height: 297,
@@ -139,7 +139,7 @@ function DevPlaygroundPage(): React.ReactElement {
             </div>
             <div className="min-h-0 flex-1">
               <LayoutEditor
-                initialDocumentData={SAMPLE_DOCUMENT}
+                initialPageData={SAMPLE_PAGE}
                 onDirtyChange={(): void => setIsDirty(true)}
                 role="layout"
               />

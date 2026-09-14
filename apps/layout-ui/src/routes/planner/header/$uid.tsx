@@ -32,7 +32,7 @@ import {
 } from '@/components/ui/alert-dialog';
 import { LayoutEditor, type LayoutEditorHandle } from '@/components/editor/layout-editor';
 import { genUUID } from 'layout-element/react';
-import type { DocumentData } from 'layout-element/react';
+import type { PageData } from 'layout-element/react';
 import { useSelectDefault } from '@/hooks/use-select-default';
 import { useUnsavedChangesGuard } from '@/hooks/use-unsaved-changes-guard';
 import { useSaveRouteSearch } from '@/contexts/route-search-memory-context';
@@ -114,10 +114,10 @@ function HeaderFormPage(): React.ReactElement {
   const editorRef = React.useRef<LayoutEditorHandle>(null);
 
   // ── LayoutEditor 데이터 ────────────────────────────────────────────────
-  // - injectedDocumentData: 서버에서 불러온(또는 새로 생성한) 초기 데이터. 저장 baseline.
+  // - injectedPageData: 서버에서 불러온(또는 새로 생성한) 초기 데이터. 저장 baseline.
   // - isDirty: LayoutEditor의 onDirtyChange로 갱신되는 dirty flag.
-  const [injectedDocumentData, setInjectedDocumentData] =
-    React.useState<DocumentData | null>(null);
+  const [injectedPageData, setInjectedPageData] =
+    React.useState<PageData | null>(null);
   const [isDirty, setIsDirty] = React.useState(false);
 
   // ── 페이지 구조 목록 로드 ────────────────────────────────────────────
@@ -150,7 +150,7 @@ function HeaderFormPage(): React.ReactElement {
       setFormName(INITIAL_NAME);
       setFormDescription(INITIAL_DESCRIPTION);
       setFormHeight(INITIAL_HEIGHT);
-      setInjectedDocumentData(null);
+      setInjectedPageData(null);
       setIsDirty(false);
       setFormError(null);
       setFieldErrors({});
@@ -177,8 +177,8 @@ function HeaderFormPage(): React.ReactElement {
 
         const storedData = await fetchBlob(`/storage/header/${selectedUid}`);
         if (cancelled) return;
-        const parsed = JSON.parse(new TextDecoder().decode(storedData)) as DocumentData;
-        setInjectedDocumentData(parsed);
+        const parsed = JSON.parse(new TextDecoder().decode(storedData)) as PageData;
+        setInjectedPageData(parsed);
         setIsDirty(false);
       } catch (err) {
         if (!cancelled) {
@@ -213,9 +213,9 @@ function HeaderFormPage(): React.ReactElement {
     return pageStructs.find((ps) => ps.uid === formPageStructUid) ?? null;
   }, [pageStructs, formPageStructUid]);
 
-  // ── 지면구조/높이 변경 → initialDocumentData 갱신 ────────────────────
+  // ── 지면구조/높이 변경 → initialPageData 갱신 ────────────────────
   /**
-   * 지면구조 또는 높이가 변경되면 initialDocumentData를 갱신한다.
+   * 지면구조 또는 높이가 변경되면 initialPageData를 갱신한다.
    * - 새 면머리 추가 모드: 지면구조가 변경되면 기존 편집 내용을 버리고 완전히 새로 생성한다.
    * - 높이만 변경되면 기존 편집 내용을 보존하고 header box 높이만 갱신한다.
    * - 편집 모드: 높이 변경 시 기존 편집 내용을 보존하고 header box 높이만 갱신한다.
@@ -224,7 +224,7 @@ function HeaderFormPage(): React.ReactElement {
    const prevPageStructUidRef = React.useRef(formPageStructUid);
    React.useEffect(() => {
      if (!selectedPageStruct) {
-       setInjectedDocumentData(null);
+       setInjectedPageData(null);
        setIsDirty(false);
        return;
      }
@@ -233,11 +233,11 @@ function HeaderFormPage(): React.ReactElement {
 
      if (isNew && prevPageStructUidRef.current !== formPageStructUid) {
        prevPageStructUidRef.current = formPageStructUid;
-       setInjectedDocumentData(null);
+       setInjectedPageData(null);
        setIsDirty(false);
      }
 
-     const current = editorRef.current?.getDocumentData();
+     const current = editorRef.current?.getPageData();
      if (current) {
        const editableWidth = selectedPageStruct.data.width - selectedPageStruct.data.paddingLeft - selectedPageStruct.data.paddingRight;
        const children = Array.isArray(current.children)
@@ -247,7 +247,7 @@ function HeaderFormPage(): React.ReactElement {
              : child,
          )
          : current.children;
-       const merged: DocumentData = {
+       const merged: PageData = {
          ...current,
          width: selectedPageStruct.data.width,
          height: selectedPageStruct.data.height,
@@ -261,11 +261,11 @@ function HeaderFormPage(): React.ReactElement {
          textStyle: selectedPageStruct.data.textStyle,
          children,
        };
-       setInjectedDocumentData(merged);
+       setInjectedPageData(merged);
        setIsDirty(false);
      } else {
        const editableWidth = selectedPageStruct.data.width - selectedPageStruct.data.paddingLeft - selectedPageStruct.data.paddingRight;
-       const data: DocumentData = {
+       const data: PageData = {
          width: selectedPageStruct.data.width,
          height: selectedPageStruct.data.height,
          paddingTop: selectedPageStruct.data.paddingTop,
@@ -287,7 +287,7 @@ function HeaderFormPage(): React.ReactElement {
            height: formHeight,
          }],
        };
-       setInjectedDocumentData(data);
+       setInjectedPageData(data);
        setIsDirty(false);
      }
    }, [selectedPageStruct, formHeight, formPageStructUid, selectedUid]);
@@ -337,7 +337,7 @@ function HeaderFormPage(): React.ReactElement {
 
       setSubmitting(true);
       try {
-        const docData = editorRef.current?.getDocumentData() ?? {};
+        const pageData = editorRef.current?.getPageData() ?? {};
         const body = selectedUid
           ? JSON.stringify({
             pageStructUid: result.data.pageStructUid,
@@ -346,11 +346,11 @@ function HeaderFormPage(): React.ReactElement {
             ...(result.data.description !== undefined && result.data.description !== ''
               ? { description: result.data.description }
               : { description: null }),
-            documentData: docData,
+            pageData: pageData,
           })
           : JSON.stringify({
             ...result.data,
-            documentData: docData,
+            pageData: pageData,
           });
 
         if (selectedUid) {
@@ -572,10 +572,10 @@ function HeaderFormPage(): React.ReactElement {
             </div>
           </form>
 
-          {injectedDocumentData ? (
+          {injectedPageData ? (
             <LayoutEditor
               ref={editorRef}
-              initialDocumentData={injectedDocumentData}
+              initialPageData={injectedPageData}
               onDirtyChange={handleDirtyChange}
               role="header"
               pageInfo={{ mediaUid: formMediaUid || undefined }}

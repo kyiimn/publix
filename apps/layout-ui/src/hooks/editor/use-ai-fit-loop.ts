@@ -51,7 +51,7 @@ export interface UseAiFitLoopParams {
  * @example
  * ```tsx
  * function Editor({ mediaUid }: { mediaUid?: string }): React.ReactElement {
- *   const editManager = layoutDocRef.current?.editManager ?? null;
+ *   const editManager = layoutPageRef.current?.editManager ?? null;
  *   const [aiFitMode, setAiFitMode] = React.useState<AiFitMode>('manual');
  *   useAiFitLoop({ editManager, aiFitMode, mediaUid });
  *   // ...

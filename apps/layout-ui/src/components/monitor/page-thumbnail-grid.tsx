@@ -1,9 +1,9 @@
 import * as React from 'react';
 import type { PrintControlRow } from '@paper-gen/dto';
 import { PAGE_STATUS_LABELS, PAGE_STATUS_STYLES, PRINT_STATUS_LABELS, PRINT_STATUS_STYLES } from '@paper-gen/dto';
-import { LayoutDocument, LayoutProvider, useLayoutContext } from 'layout-element/react';
-import type { LayoutDocumentElement } from 'layout-element';
-import type { DocumentData } from 'layout-element/react';
+import { LayoutPage, LayoutProvider, useLayoutContext } from 'layout-element/react';
+import type { LayoutPageElement } from 'layout-element';
+import type { PageData } from 'layout-element/react';
 import { cn } from '@/lib/utils';
 import { fetchApi, buildQueryString, getErrorMessage } from '@/lib/api';
 
@@ -30,10 +30,10 @@ type PageThumbnailProps = {
 
 function PageThumbnail({ row, isSelected, onSelect }: PageThumbnailProps): React.ReactElement {
   const { ready } = useLayoutContext();
-  const [docData, setDocData] = React.useState<DocumentData | null>(null);
+  const [pageData, setDocData] = React.useState<PageData | null>(null);
   const [loading, setLoading] = React.useState(false);
   const [error, setError] = React.useState<string | null>(null);
-  const layoutDocRef = React.useRef<LayoutDocumentElement | null>(null);
+  const layoutPageRef = React.useRef<LayoutPageElement | null>(null);
 
   const reloadKey = `${row.uid}:${row.pageLayoutAdUid ?? ''}:${row.pageUpdatedAt ?? ''}:${row.adUpdatedAt ?? ''}`;
 
@@ -50,7 +50,7 @@ function PageThumbnail({ row, isSelected, onSelect }: PageThumbnailProps): React
           editionUid: row.editionUid,
           ...(row.adRegionUid && { adRegionUid: row.adRegionUid }),
         });
-        const result = await fetchApi<DocumentData>(`/print-control/monitor/preview${qs}`);
+        const result = await fetchApi<PageData>(`/print-control/monitor/preview${qs}`);
         if (cancelled) return;
         if (result) setDocData(result);
       } catch (err) {
@@ -64,9 +64,9 @@ function PageThumbnail({ row, isSelected, onSelect }: PageThumbnailProps): React
   }, [reloadKey, ready, row.publishUid, row.pagePlanUid, row.editionUid, row.adRegionUid]);
 
   const { thumbW, thumbH, scale } = React.useMemo(() => {
-    if (!docData) return { thumbW: THUMBNAIL_MAX_WIDTH, thumbH: THUMBNAIL_MAX_HEIGHT, scale: 0 };
-    const docPxW = docData.width * 3.78;
-    const docPxH = docData.height * 3.78;
+    if (!pageData) return { thumbW: THUMBNAIL_MAX_WIDTH, thumbH: THUMBNAIL_MAX_HEIGHT, scale: 0 };
+    const docPxW = pageData.width * 3.78;
+    const docPxH = pageData.height * 3.78;
     const ratio = docPxW / docPxH;
     let w = THUMBNAIL_MAX_WIDTH;
     let h = w / ratio;
@@ -75,14 +75,14 @@ function PageThumbnail({ row, isSelected, onSelect }: PageThumbnailProps): React
       w = h * ratio;
     }
     return { thumbW: w, thumbH: h, scale: w / docPxW };
-  }, [docData]);
+  }, [pageData]);
 
   React.useEffect(() => {
-    const el = layoutDocRef.current;
+    const el = layoutPageRef.current;
     if (!el || scale <= 0) return;
     el.editManager.setScale(scale);
     return () => { el.editManager.resetScale(); };
-  }, [scale, docData]);
+  }, [scale, pageData]);
 
   const pageStatus = row.pageStatus;
   const printStatus = row.printable ? row.printStatus : null;
@@ -118,18 +118,18 @@ function PageThumbnail({ row, isSelected, onSelect }: PageThumbnailProps): React
             <span className="text-[10px] text-destructive text-center">{error}</span>
           </div>
         )}
-        {docData && !loading && (
+        {pageData && !loading && (
           <div
             style={{
-              width: `${docData.width}mm`,
-              height: `${docData.height}mm`,
+              width: `${pageData.width}mm`,
+              height: `${pageData.height}mm`,
               transform: `scale(${scale})`,
               transformOrigin: 'top left',
             }}
           >
-            <LayoutDocument
-              data={docData}
-              ref={(el: LayoutDocumentElement | null): void => { layoutDocRef.current = el; }}
+            <LayoutPage
+              data={pageData}
+              ref={(el: LayoutPageElement | null): void => { layoutPageRef.current = el; }}
             />
           </div>
         )}

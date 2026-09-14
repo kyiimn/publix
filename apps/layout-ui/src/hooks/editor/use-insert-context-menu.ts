@@ -8,7 +8,7 @@ import { getBaseRoleOptions } from '@/hooks/editor/build-role-menu-items';
 type InsertContextMenuTarget = LayoutBoxElement | null;
 
 export type UseInsertContextMenuOptions = {
-  syncDocumentDataFromElement: () => void;
+  syncPageDataFromElement: () => void;
   recomputeSelectionBoxStyle: (layouts: readonly LayoutBoxElement[]) => void;
   role: LayoutEditorRole;
 };
@@ -33,12 +33,12 @@ export type UseInsertContextMenuResult = {
  * @returns insert 메뉴 상태 및 `openForInsertedElement` 트리거
  *
  * @example
- * const insertMenu = useInsertContextMenu({ syncDocumentDataFromElement, ... });
+ * const insertMenu = useInsertContextMenu({ syncPageDataFromElement, ... });
  * insertMenu.openForInsertedElement(element);
  * <EditorContextMenu open={insertMenu.open} anchorRect={insertMenu.anchorRect} items={insertMenu.items} onClose={insertMenu.onClose} />
  */
 export const useInsertContextMenu = ({
-  syncDocumentDataFromElement,
+  syncPageDataFromElement,
   recomputeSelectionBoxStyle,
   role,
 }: UseInsertContextMenuOptions): UseInsertContextMenuResult => {
@@ -62,9 +62,9 @@ export const useInsertContextMenu = ({
     setAnchorRect(null);
     if (!target) return;
     target.role = boxRole;
-    syncDocumentDataFromElement();
+    syncPageDataFromElement();
     recomputeSelectionBoxStyle([target]);
-  }, [syncDocumentDataFromElement, recomputeSelectionBoxStyle]);
+  }, [syncPageDataFromElement, recomputeSelectionBoxStyle]);
 
   // ── 삽입 후 메뉴 오픈 ────────────────────────────────────────────
   const openForInsertedElement = React.useCallback((element: LayoutBoxElement): void => {

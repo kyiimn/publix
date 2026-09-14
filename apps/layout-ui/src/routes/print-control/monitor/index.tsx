@@ -8,7 +8,7 @@ import { fetchApi, buildQueryString, getErrorMessage } from '@/lib/api';
 import { useAutoRefresh } from '@/hooks/use-auto-refresh';
 import { DataTable } from '@/components/data-table/data-table';
 import { LayoutEditor } from '@/components/editor/layout-editor';
-import type { DocumentData } from 'layout-element/react';
+import type { PageData } from 'layout-element/react';
 import type { EditionListResponse } from '@paper-gen/dto';
 import { Button } from '@/components/ui/button';
 import { DatePicker } from '@/components/ui/date-picker';
@@ -66,7 +66,7 @@ function PrintControlMonitorPage(): React.ReactElement {
   const [loading, setLoading] = React.useState(false);
 
   const [selectedRow, setSelectedRow] = React.useState<PrintControlRow | null>(null);
-  const [previewDocumentData, setPreviewDocumentData] = React.useState<DocumentData | null>(null);
+  const [previewPageData, setPreviewPageData] = React.useState<PageData | null>(null);
   const [previewLoading, setPreviewLoading] = React.useState(false);
   const [previewError, setPreviewError] = React.useState<string | null>(null);
   const [viewMode, setViewMode] = React.useState<'list' | 'thumbnail'>('list');
@@ -137,10 +137,10 @@ function PrintControlMonitorPage(): React.ReactElement {
           editionUid: row.editionUid,
           ...(row.adRegionUid && { adRegionUid: row.adRegionUid }),
         });
-        const result = await fetchApi<DocumentData>(`/print-control/monitor/preview${qs}`);
+        const result = await fetchApi<PageData>(`/print-control/monitor/preview${qs}`);
         if (requestId !== previewRequestIdRef.current) return;
         if (!result) return;
-        setPreviewDocumentData(result);
+        setPreviewPageData(result);
       } catch (err) {
         if (requestId !== previewRequestIdRef.current) return;
         const message = getErrorMessage(err, '미리보기를 불러올 수 없습니다.');
@@ -264,7 +264,7 @@ function PrintControlMonitorPage(): React.ReactElement {
               {previewError}
             </div>
           )}
-          {previewDocumentData === null && !previewLoading ? (
+          {previewPageData === null && !previewLoading ? (
             <div className="flex flex-1 items-center justify-center min-w-0 rounded-lg border border-dashed bg-muted/50">
               <div className="flex flex-col items-center gap-2 text-muted-foreground">
                 <span className="text-lg font-medium">지면을 선택하세요</span>
@@ -273,9 +273,9 @@ function PrintControlMonitorPage(): React.ReactElement {
             </div>
           ) : (
             <div className="relative flex-1 min-w-0 rounded-lg border bg-muted/30 overflow-hidden">
-              {previewDocumentData !== null && (
+              {previewPageData !== null && (
                 <LayoutEditor
-                  initialDocumentData={previewDocumentData}
+                  initialPageData={previewPageData}
                   role="viewer"
                   className="h-full"
                 />

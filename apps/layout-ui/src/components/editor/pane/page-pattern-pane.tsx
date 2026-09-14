@@ -24,7 +24,7 @@ import { BOX_POSITION_LABELS as POSITION_LABELS } from '@/components/editor/box-
 import { PatternPreview } from '@/components/editor/pattern-preview';
 import { ElementPatternDialog } from '@/components/editor/element-pattern-dialog';
 import { StylePatternDialog } from '@/components/editor/style-pattern-dialog';
-import type { BoxData, DocumentData, TextStyle, ParagraphStyle } from 'layout-element/react';
+import type { BoxData, PageData, TextStyle, ParagraphStyle } from 'layout-element/react';
 import {
   ContextMenu,
   ContextMenuContent,
@@ -85,17 +85,17 @@ const DEFAULT_LIST_RATIO = 0.5;
 type PagePatternPaneProps = {
   mediaUid: string;
   /** 현재 지면 데이터. ELEMENT 패턴 미리보기에 사용된다. */
-  documentData?: DocumentData;
+  pageData?: PageData;
 };
 
-export function PagePatternPane({ mediaUid, documentData }: PagePatternPaneProps): React.ReactElement {
+export function PagePatternPane({ mediaUid, pageData }: PagePatternPaneProps): React.ReactElement {
   const editManager = useEditManagerContext();
   const [typeFilter, setTypeFilter] = React.useState<PagePatternType>('ELEMENT');
   const [sorting, setSorting] = React.useState<SortingState>([{ id: 'createdAt', desc: true }]);
   const [data, setData] = React.useState<PagePatternListResponse>({ items: [], total: 0 });
   const [listError, setListError] = React.useState<string | null>(null);
   const [selectedPattern, setSelectedPattern] = React.useState<PagePatternResponse | null>(null);
-  const [previewDocumentData, setPreviewDocumentData] = React.useState<Record<string, unknown> | null>(null);
+  const [previewPageData, setPreviewPageData] = React.useState<Record<string, unknown> | null>(null);
   const [previewLoading, setPreviewLoading] = React.useState(false);
   const [listRatio, setListRatio] = React.useState<number>(DEFAULT_LIST_RATIO);
   const [deleteAlertOpen, setDeleteAlertOpen] = React.useState(false);
@@ -139,13 +139,13 @@ export function PagePatternPane({ mediaUid, documentData }: PagePatternPaneProps
 
   const handleRowClick = React.useCallback((pattern: PagePatternResponse): void => {
     setSelectedPattern(pattern);
-    setPreviewDocumentData(null);
+    setPreviewPageData(null);
     setPreviewLoading(true);
     void (async (): Promise<void> => {
       try {
         const detail = await fetchApi<PagePatternResponse>(`/editor/page-pattern/${pattern.uid}`);
         if (detail) {
-          setPreviewDocumentData(detail.documentData ?? null);
+          setPreviewPageData(detail.pageData ?? null);
         }
       } catch (err) {
         logger.warn('Failed to load pattern detail', { uid: pattern.uid, err });
@@ -189,13 +189,13 @@ export function PagePatternPane({ mediaUid, documentData }: PagePatternPaneProps
 
   const handleContextMenuEdit = React.useCallback((pattern: PagePatternResponse): void => {
     setSelectedPattern(pattern);
-    setPreviewDocumentData(null);
+    setPreviewPageData(null);
     setEditDialogOpen(true);
     void (async (): Promise<void> => {
       try {
         const detail = await fetchApi<PagePatternResponse>(`/editor/page-pattern/${pattern.uid}`);
         if (detail) {
-          setPreviewDocumentData(detail.documentData ?? null);
+          setPreviewPageData(detail.pageData ?? null);
         }
       } catch (err) {
         logger.warn('Failed to load pattern detail for edit', { uid: pattern.uid, err });
@@ -226,7 +226,7 @@ export function PagePatternPane({ mediaUid, documentData }: PagePatternPaneProps
       await fetchApi(`/editor/page-pattern/${selectedPattern.uid}`, { method: 'DELETE' });
       setDeleteAlertOpen(false);
       setSelectedPattern(null);
-      setPreviewDocumentData(null);
+      setPreviewPageData(null);
       void refreshData();
     } catch (err) {
       logger.error('Failed to delete pattern', { uid: selectedPattern.uid, err });
@@ -359,17 +359,17 @@ export function PagePatternPane({ mediaUid, documentData }: PagePatternPaneProps
                     불러오는 중...
                   </div>
                 )}
-                {selectedPattern.type === 'ELEMENT' && previewDocumentData ? (
+                {selectedPattern.type === 'ELEMENT' && previewPageData ? (
                   <PatternPreview
-                    boxData={previewDocumentData as unknown as BoxData}
-                    documentData={(previewDocumentData as unknown as BoxData).position === 'static' ? documentData : undefined}
+                    boxData={previewPageData as unknown as BoxData}
+                    pageData={(previewPageData as unknown as BoxData).position === 'static' ? pageData : undefined}
                     className="w-full h-full"
                     initialZoomMode="custom"
                   />
-                ) : selectedPattern.type === 'TEXTSTYLE' && previewDocumentData ? (
+                ) : selectedPattern.type === 'TEXTSTYLE' && previewPageData ? (
                   <PatternPreview
-                    textStyle={(previewDocumentData as { textStyle?: Partial<TextStyle> }).textStyle}
-                    paragraphStyle={(previewDocumentData as { paragraphStyle?: Partial<ParagraphStyle> }).paragraphStyle}
+                    textStyle={(previewPageData as { textStyle?: Partial<TextStyle> }).textStyle}
+                    paragraphStyle={(previewPageData as { paragraphStyle?: Partial<ParagraphStyle> }).paragraphStyle}
                     className="w-full h-full"
                     initialZoomMode="width"
                   />
@@ -407,9 +407,9 @@ export function PagePatternPane({ mediaUid, documentData }: PagePatternPaneProps
           onOpenChange={setEditDialogOpen}
           onSubmit={handleSubmitEdit}
           onCancel={handleCloseEditDialog}
-          boxData={previewDocumentData as unknown as BoxData ?? null}
+          boxData={previewPageData as unknown as BoxData ?? null}
           position={selectedPattern.position ?? null}
-          documentData={documentData ?? null}
+          pageData={pageData ?? null}
           initialTitle={selectedPattern.title}
           initialDescription={selectedPattern.description ?? ''}
           mode="edit"
@@ -422,8 +422,8 @@ export function PagePatternPane({ mediaUid, documentData }: PagePatternPaneProps
           onOpenChange={setEditDialogOpen}
           onSubmit={handleSubmitEdit}
           onCancel={handleCloseEditDialog}
-          textStyle={(previewDocumentData as { textStyle?: Partial<TextStyle> })?.textStyle ?? {}}
-          paragraphStyle={(previewDocumentData as { paragraphStyle?: Partial<ParagraphStyle> })?.paragraphStyle ?? {}}
+          textStyle={(previewPageData as { textStyle?: Partial<TextStyle> })?.textStyle ?? {}}
+          paragraphStyle={(previewPageData as { paragraphStyle?: Partial<ParagraphStyle> })?.paragraphStyle ?? {}}
           initialTitle={selectedPattern.title}
           initialDescription={selectedPattern.description ?? ''}
           mode="edit"

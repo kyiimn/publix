@@ -1,5 +1,5 @@
 import * as React from 'react';
-import type { BoxPosition, BoxRole, BoxData, DocumentData, LayoutElement } from 'layout-element/react';
+import type { BoxPosition, BoxRole, BoxData, PageData, LayoutElement } from 'layout-element/react';
 import { LayoutBoxElement } from 'layout-element/react';
 import { LayoutTableCellElement } from 'layout-element';
 import { LayoutTableElement } from 'layout-element';
@@ -89,14 +89,14 @@ export type PatternDialogState = {
   paragraphStyle: Partial<ParagraphStyle>;
   boxData: BoxData | null;
   position: BoxPosition | null;
-  documentData: DocumentData | null;
+  pageData: PageData | null;
 };
 
 export type UseEditorContextMenuOptions = {
   editManager: React.RefObject<EditManager | null>;
   rootRef: React.RefObject<HTMLElement | null>;
   selectedLayoutsRef: React.RefObject<readonly LayoutElement[]>;
-  syncDocumentDataFromElement: () => void;
+  syncPageDataFromElement: () => void;
   /** undo 스택에 현재 상태 push. 위치모드/영역맞춤/표편집 변경 후 호출된다. */
   pushSnapshot: () => void;
   recomputeSelectionBoxStyle: (layouts: readonly LayoutElement[]) => void;
@@ -106,7 +106,7 @@ export type UseEditorContextMenuOptions = {
   /** 컨텍스트 메뉴에서 z-index 순서 변경 시 호출. */
   onZIndexOrderChange: (order: ZIndexOrder) => void;
   mediaUid: string | undefined;
-  documentData: DocumentData;
+  pageData: PageData;
   /** 셀 병합 가능 여부. range/all 모드에서 2개 이상 셀 선택 시 true. */
   canMerge: boolean;
   /** 셀 분할 가능 여부. 포커스 셀이 병합된 셀(colspan/rowspan > 1)일 때 true. */
@@ -174,7 +174,7 @@ export const useEditorContextMenu = ({
   editManager,
   rootRef,
   selectedLayoutsRef,
-  syncDocumentDataFromElement,
+  syncPageDataFromElement,
   pushSnapshot,
   recomputeSelectionBoxStyle,
   role,
@@ -182,7 +182,7 @@ export const useEditorContextMenu = ({
   onDeleteRequest,
   onZIndexOrderChange,
   mediaUid,
-  documentData,
+  pageData,
   canMerge,
   canUnmerge,
   canEqualize,
@@ -319,9 +319,9 @@ export const useEditorContextMenu = ({
     for (const t of targets) {
       if (t instanceof LayoutBoxElement) t.role = boxRole;
     }
-    syncDocumentDataFromElement();
+    syncPageDataFromElement();
     recomputeSelectionBoxStyle(targets);
-  }, [selectedLayoutsRef, syncDocumentDataFromElement, recomputeSelectionBoxStyle]);
+  }, [selectedLayoutsRef, syncPageDataFromElement, recomputeSelectionBoxStyle]);
 
   const applyPosition = React.useCallback((position: BoxPosition): void => {
     const target = targetRef.current;
@@ -331,11 +331,11 @@ export const useEditorContextMenu = ({
       if (!(t instanceof LayoutBoxElement)) continue;
       if (t.position !== position) t.convertPosition(position);
     }
-    syncDocumentDataFromElement();
+    syncPageDataFromElement();
     pushSnapshot();
     recomputeSelectionBoxStyle(targets);
     close();
-  }, [selectedLayoutsRef, syncDocumentDataFromElement, pushSnapshot, recomputeSelectionBoxStyle, close]);
+  }, [selectedLayoutsRef, syncPageDataFromElement, pushSnapshot, recomputeSelectionBoxStyle, close]);
 
   /**
    * 선택된 박스들을 부모 영역 기준으로 확장하거나 밀어 붙인다.
@@ -395,11 +395,11 @@ export const useEditorContextMenu = ({
           break;
       }
     }
-    syncDocumentDataFromElement();
+    syncPageDataFromElement();
     pushSnapshot();
     recomputeSelectionBoxStyle(targets);
     close();
-  }, [selectedLayoutsRef, syncDocumentDataFromElement, pushSnapshot, recomputeSelectionBoxStyle, close]);
+  }, [selectedLayoutsRef, syncPageDataFromElement, pushSnapshot, recomputeSelectionBoxStyle, close]);
 
   const handleDelete = React.useCallback((): void => {
     close();
@@ -451,9 +451,9 @@ export const useEditorContextMenu = ({
     const kc = findTableKeyboardController(td);
     if (!kc) return;
     kc[action]();
-    syncDocumentDataFromElement();
+    syncPageDataFromElement();
     pushSnapshot();
-  }, [close, findTableKeyboardController, syncDocumentDataFromElement, pushSnapshot]);
+  }, [close, findTableKeyboardController, syncPageDataFromElement, pushSnapshot]);
 
   const handleTableDeleteRequest = React.useCallback((type: 'row' | 'col'): void => {
     const target = targetRef.current;
@@ -472,9 +472,9 @@ export const useEditorContextMenu = ({
     if (!kc) return;
     if (pending.type === 'row') kc.deleteRow();
     else kc.deleteCol();
-    syncDocumentDataFromElement();
+    syncPageDataFromElement();
     pushSnapshot();
-  }, [tableDeleteConfirm, findTableKeyboardController, syncDocumentDataFromElement, pushSnapshot]);
+  }, [tableDeleteConfirm, findTableKeyboardController, syncPageDataFromElement, pushSnapshot]);
 
   const [patternDialog, setPatternDialog] = React.useState<PatternDialogState>({
     open: false,
@@ -483,7 +483,7 @@ export const useEditorContextMenu = ({
     paragraphStyle: {},
     boxData: null,
     position: null,
-    documentData: null,
+    pageData: null,
   });
   const patternTargetRef = React.useRef<EditorContextMenuTarget>(null);
 
@@ -537,9 +537,9 @@ export const useEditorContextMenu = ({
       paragraphStyle: {},
       boxData: normalizedBoxData,
       position: target.position,
-      documentData,
+      pageData,
     });
-  }, [close, documentData]);
+  }, [close, pageData]);
 
   const handleSaveStylePattern = React.useCallback((): void => {
     const target = targetRef.current;
@@ -557,7 +557,7 @@ export const useEditorContextMenu = ({
       paragraphStyle: mergedParagraphStyle,
       boxData: null,
       position: null,
-      documentData: null,
+      pageData: null,
     });
   }, [close]);
 
@@ -565,7 +565,7 @@ export const useEditorContextMenu = ({
     const target = patternTargetRef.current;
     if (!target || !mediaUid) return;
     const position = target.position;
-    const documentData = normalizePatternBoxData(target.data);
+    const pageData = normalizePatternBoxData(target.data);
     await fetchApi<PagePatternResponse>('/editor/page-pattern', {
       method: 'POST',
       body: JSON.stringify({
@@ -574,7 +574,7 @@ export const useEditorContextMenu = ({
         title,
         ...(description ? { description } : {}),
         position,
-        documentData,
+        pageData,
       }),
     });
     closePatternDialog();
@@ -583,7 +583,7 @@ export const useEditorContextMenu = ({
   const submitStylePattern = React.useCallback(async (title: string, description: string): Promise<void> => {
     if (!mediaUid) return;
     const { textStyle, paragraphStyle } = patternDialog;
-    const documentData = { textStyle, paragraphStyle };
+    const pageData = { textStyle, paragraphStyle };
     await fetchApi<PagePatternResponse>('/editor/page-pattern', {
       method: 'POST',
       body: JSON.stringify({
@@ -591,7 +591,7 @@ export const useEditorContextMenu = ({
         type: 'TEXTSTYLE',
         title,
         ...(description ? { description } : {}),
-        documentData,
+        pageData,
       }),
     });
     closePatternDialog();
