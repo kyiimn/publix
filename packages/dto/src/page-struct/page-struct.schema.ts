@@ -20,7 +20,6 @@ export const textStyleSchema = z.object({
   letterSpacing: z.number().optional(),
   widthRatio: z.number().positive().optional(),
   spaceRatio: z.number().positive().optional(),
-  indent: z.number().min(0).optional(),
   underline: z.boolean().optional(),
   underlineColor: z.string().optional(),
   breakline: z.boolean().optional(),
@@ -48,6 +47,7 @@ export type LineGapMode = z.infer<typeof lineGapModeSchema>;
 export const paragraphStyleSchema = z.object({
   lineGap: z.number().positive().optional(),
   lineGapMode: lineGapModeSchema.optional(),
+  indent: z.number().min(0).optional(),
   verticalAlign: z.enum(["top", "center", "bottom"]).optional(),
   textAlign: z.enum(["left", "right", "center", "justify"]).optional(),
   hangingPunctuation: z.union([
