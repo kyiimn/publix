@@ -33,12 +33,12 @@ type TextTypingState = {
  */
 type SeededFieldMap = Record<string, unknown>;
 
-const extractTextTypingState = (prop: PartialTextStyle | undefined): TextTypingState => ({
+const extractTextTypingState = (prop: PartialTextStyle | undefined, paragraphProp: PartialParagraphStyle | undefined): TextTypingState => ({
   fontSize: prop?.fontSize ?? null,
   letterSpacing: prop?.letterSpacing != null ? prop.letterSpacing * 100 : null,
   widthRatio: prop?.widthRatio != null ? prop.widthRatio * 100 : null,
   spaceRatio: prop?.spaceRatio != null ? prop.spaceRatio * 100 : null,
-  indent: prop?.indent != null ? prop.indent * 100 : null,
+  indent: paragraphProp?.indent != null ? paragraphProp.indent * 100 : null,
 });
 
 /**
@@ -84,7 +84,8 @@ export type TextStyleDialogProps = {
  * UnitContext로 내부 처리한다. 이 다이얼로그는 엔진 저장값만 다룬다 —
  * lineGap은 `localParagraphStyle`의 `{ lineGap, lineGapMode }` 쌍으로 보존되며
  * (크로스 도메인 설정 시 mode가 함께 변경된다), 확인 시 그대로 patch에 담는다.
- * widthRatio/spaceRatio/indent/letterSpacing의 ×100 percent 표시는 종래 유지다.
+ * widthRatio/spaceRatio/letterSpacing의 ×100 percent 표시는 종래 유지다. indent는
+ * ParagraphStyle 소속으로 문단 prop에서 시드된다.
  *
  * @param props - {@link TextStyleDialogProps}
  * @returns Dialog React 요소
@@ -107,7 +108,7 @@ export function TextStyleDialog({
 
   // ── 로컬 편집 상태 (확인 전까지 반영되지 않음) ──
   const [textTypingState, setTextTypingState] = React.useState<TextTypingState>(() =>
-    extractTextTypingState(textStyleProp),
+    extractTextTypingState(textStyleProp, paragraphStyleProp),
   );
   // Select 컨트롤 상태 (fontFamily, fontWeight, fontStyle, color, textAlign, verticalAlign)
   // + lineGap/lineGapMode — 엔진 저장값 쌍으로 보존 (단위 변환은 패널이 담당)
@@ -135,7 +136,7 @@ export function TextStyleDialog({
     prevParagraphStyleRef.current = paragraphStyleProp;
     seededTextFieldsRef.current = extractSeededFields(textStyleProp);
     seededParagraphFieldsRef.current = extractSeededFields(paragraphStyleProp);
-    setTextTypingState(extractTextTypingState(textStyleProp));
+    setTextTypingState(extractTextTypingState(textStyleProp, paragraphStyleProp));
     setLocalTextStyle({ ...textStyleProp ?? {} });
     setLocalParagraphStyle({ ...paragraphStyleProp ?? {} });
   }, [open, selectionKey, textStyleProp, paragraphStyleProp]);
@@ -166,6 +167,8 @@ export function TextStyleDialog({
     ...(textTypingState.letterSpacing !== null && { letterSpacing: textTypingState.letterSpacing / 100 }),
     ...(textTypingState.widthRatio !== null && { widthRatio: textTypingState.widthRatio / 100 }),
     ...(textTypingState.spaceRatio !== null && { spaceRatio: textTypingState.spaceRatio / 100 }),
+  };
+  const indentTypingValue: PartialParagraphStyle = {
     ...(textTypingState.indent !== null && { indent: textTypingState.indent / 100 }),
   };
 
@@ -209,9 +212,9 @@ export function TextStyleDialog({
       textPatch.spaceRatio = undefined;
     }
     if (textTypingState.indent !== null) {
-      collectTextDelta('indent', Math.max(0, Math.min(100, textTypingState.indent)) / 100);
-    } else if (Object.hasOwn(seeded, 'indent')) {
-      textPatch.indent = undefined;
+      collectParagraphDelta('indent', Math.max(0, Math.min(100, textTypingState.indent)) / 100);
+    } else if (Object.hasOwn(seededParagraph, 'indent')) {
+      paragraphPatch.indent = undefined;
     }
 
     // Select/toggle 필드: 패널이 emit한 값 그대로 — undefined는 "선택안함"(오버라이드 제거)
@@ -242,7 +245,7 @@ export function TextStyleDialog({
     }
 
     onOpenChange(false);
-  }, [textTypingState, localTextStyle, localParagraphStyle, onTextStyleChange, onParagraphStyleChange, onOpenChange]);
+  }, [textTypingState, localTextStyle, localParagraphStyle, indentTypingValue, onTextStyleChange, onParagraphStyleChange, onOpenChange]);
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange} modal>
@@ -254,7 +257,7 @@ export function TextStyleDialog({
         </DialogHeader>
         <TextStylePanel
           textStyle={{ ...localTextStyle, ...textTypingValue }}
-          paragraphStyle={{ ...localParagraphStyle }}
+          paragraphStyle={{ ...localParagraphStyle, ...indentTypingValue }}
           decorationSeed={{
             underline: textStyleProp?.underline,
             breakline: textStyleProp?.breakline,
@@ -264,12 +267,11 @@ export function TextStyleDialog({
             setLocalTextStyle((prev) => ({ ...prev, ...patch }));
             setTextTypingState((prev) => ({
               ...prev,
-              // fontSize=엔진값 그대로, letterSpacing/widthRatio/spaceRatio/indent=percent 저장
+              // fontSize=엔진값 그대로, letterSpacing/widthRatio/spaceRatio=percent 저장
               ...(patch.fontSize !== undefined && { fontSize: patch.fontSize }),
               ...(patch.letterSpacing !== undefined && { letterSpacing: patch.letterSpacing * 100 }),
               ...(patch.widthRatio !== undefined && { widthRatio: patch.widthRatio * 100 }),
               ...(patch.spaceRatio !== undefined && { spaceRatio: patch.spaceRatio * 100 }),
-              ...(patch.indent !== undefined && { indent: patch.indent * 100 }),
             }));
           }}
           onParagraphStyleChange={(patch) => {

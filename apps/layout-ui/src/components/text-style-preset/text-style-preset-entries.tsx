@@ -143,10 +143,10 @@ export const STYLE_ENTRY_DEFINITIONS: readonly StyleEntryDefinition[] = [
   { group: 'text', key: 'letterSpacing', label: '자간', control: 'number', numberInput: { unitKind: 'letterSpacing', step: 1 }, defaultValue: DEFAULT_LETTER_SPACING },
   { group: 'text', key: 'widthRatio', label: '장평', control: 'number', numberInput: { min: 10, max: 200, step: 1 }, defaultValue: DEFAULT_WIDTH_RATIO },
   { group: 'text', key: 'spaceRatio', label: '공백비율', control: 'number', numberInput: { min: 5, max: 100, step: 1 }, defaultValue: DEFAULT_SPACE_RATIO },
-  { group: 'text', key: 'indent', label: '들여쓰기', control: 'number', numberInput: { min: 0, max: 100, step: 1 }, defaultValue: DEFAULT_INDENT },
   { group: 'text', key: 'color', label: '색상', control: 'select', options: { kind: 'color' } },
   // ── 문단 스타일 ────────────────────────────────────────────────
   { group: 'paragraph', key: 'lineGap', label: '행간', control: 'number', numberInput: { unitKind: 'lineGap', step: 1 }, defaultValue: { lineGap: DEFAULT_LINE_GAP, lineGapMode: DEFAULT_LINE_GAP_MODE } },
+  { group: 'paragraph', key: 'indent', label: '들여쓰기', control: 'number', numberInput: { min: 0, max: 100, step: 1 }, defaultValue: DEFAULT_INDENT },
   { group: 'paragraph', key: 'textAlign', label: '수평정렬', control: 'select', options: { kind: 'static', items: [{ value: 'left', label: '왼쪽' }, { value: 'right', label: '오른쪽' }, { value: 'center', label: '가운데' }, { value: 'justify', label: '양쪽' }] }, defaultValue: DEFAULT_TEXT_ALIGN },
   { group: 'paragraph', key: 'verticalAlign', label: '수직정렬', control: 'select', options: { kind: 'static', items: [{ value: 'top', label: '위' }, { value: 'center', label: '가운데' }, { value: 'bottom', label: '아래' }] }, defaultValue: DEFAULT_VERTICAL_ALIGN },
   { group: 'paragraph', key: 'hangingPunctuation', label: '걸침표', control: 'select', options: { kind: 'static', items: [{ value: 'off', label: '끔' }, { value: 'standard', label: '표준 걸침' }, { value: 'force', label: '강제 걸침' }, { value: 'standard-start', label: '표준(행두)' }] }, defaultValue: hangingKeyOf(DEFAULT_HANGING_PUNCTUATION) },

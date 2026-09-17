@@ -87,7 +87,6 @@ export const DEFAULT_TEXT_STYLE_SETTING: TextStyleSetting = {
   letterSpacing: DEFAULT_LETTER_SPACING,
   widthRatio: DEFAULT_WIDTH_RATIO,
   spaceRatio: DEFAULT_SPACE_RATIO,
-  indent: DEFAULT_INDENT,
   underline: DEFAULT_UNDERLINE,
   breakline: DEFAULT_BREAKLINE,
   outline: DEFAULT_OUTLINE,
@@ -98,6 +97,7 @@ export const DEFAULT_TEXT_STYLE_SETTING: TextStyleSetting = {
 
 export const DEFAULT_PARAGRAPH_STYLE_SETTING: ParagraphStyleSetting = {
   lineGap: DEFAULT_LINE_GAP,
+  indent: DEFAULT_INDENT,
   lineGapMode: DEFAULT_LINE_GAP_MODE,
   textAlign: DEFAULT_TEXT_ALIGN,
   verticalAlign: DEFAULT_VERTICAL_ALIGN,

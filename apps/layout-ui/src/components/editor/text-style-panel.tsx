@@ -568,11 +568,11 @@ export function TextStylePanel({
         <div className="flex items-center gap-2">
           <FormatIndentIncrease fontSize="small" className="shrink-0 text-muted-foreground" />
           <UnitInput
-            disabled={textStyleDisabled}
-            value={ts.indent != null ? ts.indent * 100 : null}
+            disabled={paragraphStyleDisabled}
+            value={ps.indent != null ? ps.indent * 100 : null}
             onChange={(e) => {
               const v = Number(e.target.value);
-              onTextStyleChange({ indent: Number.isNaN(v) ? undefined : Math.max(0, Math.min(100, v)) / 100 });
+              onParagraphStyleChange({ indent: Number.isNaN(v) ? undefined : Math.max(0, Math.min(100, v)) / 100 });
             }}
             unit="%"
             step={1}

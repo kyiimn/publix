@@ -83,7 +83,7 @@ export function DocumentSettingDialog({
   const [color, setColor] = React.useState(textStyleProp.color);
   const [letterSpacing, setLetterSpacing] = React.useState<number>(textStyleProp.letterSpacing * 100);
   const [widthRatio, setWidthRatio] = React.useState<number>(textStyleProp.widthRatio * 100);
-  const [indent, setIndent] = React.useState<number>(textStyleProp.indent * 100);
+  const [indent, setIndent] = React.useState<number>(paragraphStyleProp.indent * 100);
   const [spaceRatio, setSpaceRatio] = React.useState<number>(textStyleProp.spaceRatio * 100);
   const [underline, setUnderline] = React.useState<boolean | undefined>(textStyleProp.underline);
   const [underlineColor, setUnderlineColor] = React.useState<string>(textStyleProp.underlineColor);
@@ -115,7 +115,7 @@ export function DocumentSettingDialog({
     setColor(textStyleProp.color);
     setLetterSpacing(textStyleProp.letterSpacing * 100);
     setWidthRatio(textStyleProp.widthRatio * 100);
-    setIndent(textStyleProp.indent * 100);
+    setIndent(paragraphStyleProp.indent * 100);
     setSpaceRatio(textStyleProp.spaceRatio * 100);
     setUnderline(textStyleProp.underline);
     setUnderlineColor(textStyleProp.underlineColor);
@@ -208,7 +208,6 @@ export function DocumentSettingDialog({
       fontStyle: fontStyle as 'normal' | 'italic',
       letterSpacing: letterSpacing / 100,
       widthRatio: widthRatio / 100,
-      indent: indent / 100,
       spaceRatio: spaceRatio / 100,
       ...(color !== '' && { color }),
       ...(underline !== undefined && { underline }),
@@ -221,6 +220,7 @@ export function DocumentSettingDialog({
     const paragraphStyleValue: ParagraphStyle = {
       lineGap,
       lineGapMode,
+      indent: indent / 100,
       textAlign,
       verticalAlign,
       hangingPunctuation,
@@ -264,7 +264,6 @@ export function DocumentSettingDialog({
       fontStyle: fontStyle as 'normal' | 'italic',
       letterSpacing: letterSpacing / 100,
       widthRatio: widthRatio / 100,
-      indent: indent / 100,
       spaceRatio: spaceRatio / 100,
       color,
       // 패널 토글의 undefined(혼합/선택안함)는 기본값으로 폴백 — TextStyleSetting은 완전체 계약
@@ -278,6 +277,7 @@ export function DocumentSettingDialog({
     const paragraphResult: ParagraphStyleSetting = {
       lineGap,
       lineGapMode,
+      indent: indent / 100,
       textAlign,
       verticalAlign,
       hangingPunctuation,
@@ -378,7 +378,6 @@ export function DocumentSettingDialog({
                   fontStyle: fontStyle as 'normal' | 'italic',
                   letterSpacing: letterSpacing / 100,
                   widthRatio: widthRatio / 100,
-                  indent: indent / 100,
                   spaceRatio: spaceRatio / 100,
                   color,
                   underline,
@@ -396,6 +395,7 @@ export function DocumentSettingDialog({
                 paragraphStyle={{
                   lineGap,
                   lineGapMode,
+                  indent: indent / 100,
                   textAlign,
                   verticalAlign,
                   hangingPunctuation,
@@ -408,7 +408,7 @@ export function DocumentSettingDialog({
                   if ('fontStyle' in patch) setFontStyle(patch.fontStyle ?? 'normal');
                   if (patch.letterSpacing !== undefined) setLetterSpacing(patch.letterSpacing * 100);
                   if (patch.widthRatio !== undefined) setWidthRatio(patch.widthRatio * 100);
-                  if (patch.indent !== undefined) setIndent(patch.indent * 100);
+
                   if (patch.spaceRatio !== undefined) setSpaceRatio(patch.spaceRatio * 100);
                   if ('color' in patch) setColor(patch.color ?? colorOptions[0]?.name ?? '');
                   if ('underline' in patch) setUnderline(patch.underline);
@@ -421,6 +421,7 @@ export function DocumentSettingDialog({
                 onParagraphStyleChange={(patch) => {
                   if (patch.lineGap !== undefined) setLineGap(patch.lineGap);
                   if (patch.lineGapMode !== undefined) setLineGapMode(patch.lineGapMode);
+                  if (patch.indent !== undefined) setIndent(patch.indent * 100);
                   if (patch.textAlign !== undefined) setTextAlign(patch.textAlign);
                   if (patch.verticalAlign !== undefined) setVerticalAlign(patch.verticalAlign);
                   if (patch.hangingPunctuation !== undefined) setHangingPunctuation(patch.hangingPunctuation);

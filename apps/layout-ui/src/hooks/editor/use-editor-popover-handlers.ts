@@ -31,8 +31,8 @@ import {
  * 글꼴/크기를 유지하면서 새로 설정한 필드만 달라진다(워드프로세서 관례).
  *
  * undefined 값은 pending에서 해당 키를 제거한다 (툴바 토글 해제 반영).
- * 문단 전용 필드(indent)는 pending에 담지 않는다 — pending은
- * "이후 입력에 적용할 인라인 값"이므로 문단 필드는 즉시 적용 경로를 따른다.
+ * 문단 전용 필드(indent 포함 — ParagraphStyle 소속)는 pending에 담지 않는다 —
+ * pending은 "이후 입력에 적용할 인라인 값"이므로 문단 필드는 즉시 적용 경로를 따른다.
  *
  * @param base - 현재 pending 스타일 또는 최초 시드용 기저 스타일
  * @param patch - 적용할 TextStyle 부분 객체

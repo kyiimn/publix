@@ -110,10 +110,10 @@ const pageStructFormSchema = z.object({
     letterSpacing: z.number().optional(),
     widthRatio: z.number().positive().optional(),
     spaceRatio: z.number().positive().optional(),
-    indent: z.number().min(0).optional(),
   }).optional().default({}),
   paragraphStyle: z.object({
     lineGap: z.number().positive().optional(),
+    indent: z.number().min(0).optional(),
     verticalAlign: z.enum(['top', 'center', 'bottom']).optional(),
     textAlign: z.enum(['left', 'right', 'center', 'justify']).optional(),
   }).optional().default({}),
@@ -187,7 +187,7 @@ export function PageStructDialog({
   const [tsColor, setTsColor] = React.useState(DEFAULT_TEXT_STYLE_SETTING.color);
   const [tsLetterSpacing, setTsLetterSpacing] = React.useState<number>(DEFAULT_TEXT_STYLE_SETTING.letterSpacing * 100);
   const [tsWidthRatio, setTsWidthRatio] = React.useState<number>(DEFAULT_TEXT_STYLE_SETTING.widthRatio * 100);
-  const [tsIndent, setTsIndent] = React.useState<number>(DEFAULT_TEXT_STYLE_SETTING.indent * 100);
+  const [tsIndent, setTsIndent] = React.useState<number>(DEFAULT_PARAGRAPH_STYLE_SETTING.indent * 100);
   const [tsSpaceRatio, setTsSpaceRatio] = React.useState<number>(DEFAULT_TEXT_STYLE_SETTING.spaceRatio * 100);
   const [tsUnderline, setTsUnderline] = React.useState<boolean | undefined>(DEFAULT_TEXT_STYLE_SETTING.underline);
   const [tsUnderlineColor, setTsUnderlineColor] = React.useState<string>(DEFAULT_TEXT_STYLE_SETTING.underlineColor);
@@ -277,7 +277,7 @@ export function PageStructDialog({
           setTsColor(freshTextStyle.color);
           setTsLetterSpacing(freshTextStyle.letterSpacing * 100);
           setTsWidthRatio(freshTextStyle.widthRatio * 100);
-          setTsIndent(freshTextStyle.indent * 100);
+          setTsIndent(freshParagraphStyle.indent * 100);
           setTsSpaceRatio(freshTextStyle.spaceRatio * 100);
           setTsUnderline(freshTextStyle.underline);
           setTsUnderlineColor(freshTextStyle.underlineColor);
@@ -332,7 +332,7 @@ export function PageStructDialog({
       setTsColor(freshTextStyle.color);
       setTsLetterSpacing(freshTextStyle.letterSpacing * 100);
       setTsWidthRatio(freshTextStyle.widthRatio * 100);
-      setTsIndent(freshTextStyle.indent * 100);
+      setTsIndent(freshParagraphStyle.indent * 100);
       setTsSpaceRatio(freshTextStyle.spaceRatio * 100);
       setTsUnderline(freshTextStyle.underline);
       setTsUnderlineColor(freshTextStyle.underlineColor);
@@ -380,7 +380,6 @@ export function PageStructDialog({
         fontStyle: tsFontStyle as 'normal' | 'italic',
         letterSpacing: tsLetterSpacing / 100,
         widthRatio: tsWidthRatio / 100,
-        indent: tsIndent / 100,
         spaceRatio: tsSpaceRatio / 100,
         color: tsColor,
         // 패널 토글의 undefined(혼합/선택안함)는 기본값으로 폴백 — TextStyleSetting은 완전체 계약
@@ -394,6 +393,7 @@ export function PageStructDialog({
       const submittedParagraphStyle: ParagraphStyleSetting = {
         lineGap: psLineGap,
         lineGapMode: psLineGapMode,
+        indent: tsIndent / 100,
         textAlign: psTextAlign,
         verticalAlign: psVerticalAlign,
         hangingPunctuation: psHangingPunctuation,
@@ -459,7 +459,6 @@ export function PageStructDialog({
       fontStyle: tsFontStyle as 'normal' | 'italic',
       letterSpacing: tsLetterSpacing / 100,
       widthRatio: tsWidthRatio / 100,
-      indent: tsIndent / 100,
       spaceRatio: tsSpaceRatio / 100,
       ...(tsColor !== '' && { color: tsColor }),
       ...(tsUnderline !== undefined && { underline: tsUnderline }),
@@ -787,7 +786,6 @@ export function PageStructDialog({
                       fontStyle: tsFontStyle as 'normal' | 'italic',
                       letterSpacing: tsLetterSpacing / 100,
                       widthRatio: tsWidthRatio / 100,
-                      indent: tsIndent / 100,
                       spaceRatio: tsSpaceRatio / 100,
                       color: tsColor,
                       underline: tsUnderline,
@@ -805,6 +803,7 @@ export function PageStructDialog({
                     paragraphStyle={{
                       lineGap: psLineGap,
                       lineGapMode: psLineGapMode,
+                      indent: tsIndent / 100,
                       textAlign: psTextAlign,
                       verticalAlign: psVerticalAlign,
                       hangingPunctuation: psHangingPunctuation,
@@ -817,7 +816,6 @@ export function PageStructDialog({
                       if ('fontStyle' in patch) setTsFontStyle(patch.fontStyle ?? 'normal');
                       if (patch.letterSpacing !== undefined) setTsLetterSpacing(patch.letterSpacing * 100);
                       if (patch.widthRatio !== undefined) setTsWidthRatio(patch.widthRatio * 100);
-                      if (patch.indent !== undefined) setTsIndent(patch.indent * 100);
                       if (patch.spaceRatio !== undefined) setTsSpaceRatio(patch.spaceRatio * 100);
                       if ('color' in patch) setTsColor(patch.color ?? '');
                       if ('underline' in patch) setTsUnderline(patch.underline);
@@ -830,6 +828,7 @@ export function PageStructDialog({
                     onParagraphStyleChange={(patch) => {
                       if (patch.lineGap !== undefined) setPsLineGap(patch.lineGap);
                       if (patch.lineGapMode !== undefined) setPsLineGapMode(patch.lineGapMode);
+                      if (patch.indent !== undefined) setTsIndent(patch.indent * 100);
                       if (patch.textAlign !== undefined) setPsTextAlign(patch.textAlign);
                       if (patch.verticalAlign !== undefined) setPsVerticalAlign(patch.verticalAlign);
                       if (patch.hangingPunctuation !== undefined) setPsHangingPunctuation(patch.hangingPunctuation);

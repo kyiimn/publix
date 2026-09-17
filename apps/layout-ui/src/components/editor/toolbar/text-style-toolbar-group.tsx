@@ -71,19 +71,20 @@ type TextTypingState = {
   letterSpacing: number | null;
   widthRatio: number | null;
   spaceRatio: number | null;
-  indent: number | null;
 };
 
 type ParagraphTypingState = {
   lineGap: number | null;
+  indent: number | null;
 };
 
 /**
  * 스타일 prop(엔진 저장값)을 타이핑 상태(업체 표시 단위값)로 추출한다.
  *
- * fontSize/letterSpacing/lineGap은 UnitContext 변환을 적용하고,
- * widthRatio/spaceRatio/indent는 종래처럼 ×100 percent로 유지한다
- * (이 필드들은 UnitContext 관리 단위가 아니다).
+ * fontSize/letterSpacing은 UnitContext 변환을 적용하고,
+ * widthRatio/spaceRatio는 종래처럼 ×100 percent로 유지한다
+ * (이 필드들은 UnitContext 관리 단위가 아니다). indent는 문단 스타일
+ * 소속이므로 extractParagraphTypingState가 소유한다.
  *
  * @param prop - 스타일 부분 객체 (엔진 저장값)
  * @param units - UnitContext 값 (변환 함수 바인딩)
@@ -97,7 +98,6 @@ const extractTextTypingState = (
   letterSpacing: prop?.letterSpacing != null ? units.letterSpacingToUi(prop.letterSpacing) : null,
   widthRatio: prop?.widthRatio != null ? prop.widthRatio * 100 : null,
   spaceRatio: prop?.spaceRatio != null ? prop.spaceRatio * 100 : null,
-  indent: prop?.indent != null ? prop.indent * 100 : null,
 });
 
 /**
@@ -117,6 +117,7 @@ const extractParagraphTypingState = (
   lineGap: prop?.lineGap != null
     ? units.lineGapToUi(prop.lineGap, prop.lineGapMode ?? 'ratio', fontSizeMm)
     : null,
+  indent: prop?.indent != null ? prop.indent * 100 : null,
 });
 
 const setTextTypingField = (
@@ -774,11 +775,11 @@ const TextStyleToolbarGroupImpl = ({
             <div {...props} className="flex items-center gap-0.5">
               <FormatIndentIncrease fontSize="small" className="shrink-0 text-muted-foreground" />
               <UnitInput
-                disabled={textStyleDisabled}
-                value={textTypingState.indent}
+                disabled={paragraphStyleDisabled}
+                value={paragraphTypingState.indent}
                 onChange={nullableUnitChange((v) => {
-                  setTextTypingState((prev) => setTextTypingField(prev, 'indent', v !== null ? Math.max(0, Math.min(100, v)) : null));
-                  handleTextStyleChange('indent', v !== null ? Math.max(0, Math.min(100, v)) / 100 : null);
+                  setParagraphTypingState((prev) => setParagraphTypingField(prev, 'indent', v !== null ? Math.max(0, Math.min(100, v)) : null));
+                  handleParagraphStyleChange('indent', v !== null ? Math.max(0, Math.min(100, v)) / 100 : null);
                 })}
                 unit="%"
                 step={1}
