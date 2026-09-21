@@ -1,4 +1,5 @@
 import { LineCapStyle } from 'pdf-lib';
+import { pushGraphicsState, popGraphicsState, translate, rotateDegrees, scale } from 'pdf-lib';
 import type { PDFPage } from 'pdf-lib';
 import type { CMYKColor } from './draw-border.js';
 import { MM_TO_PT, toPdfCmyk } from './pdf-units.js';
@@ -51,6 +52,12 @@ export type DrawTableBorderEdgesConfig = {
   rowCount: number;
   /** 테이블 열 수. 외곽 우측 보더 판정용. */
   colCount: number;
+  /**
+   * 유효 누적 회전 각도 (도, `[-180, 180)`). `undefined` = 회전 없음.
+   * 회전 존재 시 엣지 `x`/`y`는 변환 적용 원점(T·로컬 (0,0))이고
+   * `length`는 로컬 길이다 (docs/BOX_ROTATION.md §3.1).
+   */
+  rotation?: number;
 };
 
 /**
@@ -100,6 +107,13 @@ export const drawTableBorderEdges = (
   const { height: pdfHeightPt } = page.getSize();
   const { edges, rowCount, colCount } = config;
 
+  // 회전 존재 (docs/BOX_ROTATION.md §3.1): 엣지 원점도 T·로컬 — 보더는 글자/
+  // 배경과 같은 회전 프레임에서 그려져야 한다. translate(엣지 원점) → rotate(−θ)
+  // → 로컬 선분. θ는 화면(y-down) 반시계 + 부호이므로 PDF(y-up)에서는 −θ.
+  // 회전 없으면 기존 경로 (byte-identical).
+  const rotationDeg = config.rotation;
+  const rotated = rotationDeg !== undefined && Math.abs(rotationDeg) >= 1e-9;
+
   for (const edge of edges) {
     if (edge.width <= 0) continue;
 
@@ -122,13 +136,46 @@ export const drawTableBorderEdges = (
         : 0;
 
     const thicknessPt = edge.width * MM_TO_PT;
-    const lengthPt = edge.length * MM_TO_PT;
 
     const getDash = (): number[] => {
       if (edge.style === 'dashed') return [thicknessPt * 3, thicknessPt * 1.5];
       if (edge.style === 'dotted') return [thicknessPt, thicknessPt];
       return [];
     };
+
+    if (rotated) {
+      // 엣지 원점은 T·로컬(로컬 (0,0)의 P 좌표). 9.4 오프셋은 화면 y-down
+      // 로컬 mm 형태(아래로 +)이므로 rotate(−θ) 뒤 scale(1, −1)로 로컬
+      // 프레임을 뒤집어 화면 로컬 오프셋을 그대로 소비한다:
+      //   화면 로컬 (px, py) → PDF 로컬 (px, −py) (§3.1 y 반전).
+      const lengthPt = edge.length * MM_TO_PT;
+      const centerShiftPt = centerShiftMm * MM_TO_PT;
+      const dash = getDash();
+      page.pushOperators(
+        pushGraphicsState(),
+        translate(edge.x * MM_TO_PT, pdfHeightPt - edge.y * MM_TO_PT),
+        rotateDegrees(-rotationDeg),
+        scale(1, -1),
+      );
+      const start = edge.direction === 'horizontal'
+        ? { x: 0, y: centerShiftPt }
+        : { x: centerShiftPt, y: 0 };
+      const end = edge.direction === 'horizontal'
+        ? { x: lengthPt, y: centerShiftPt }
+        : { x: centerShiftPt, y: lengthPt };
+      page.drawLine({
+        start,
+        end,
+        thickness: thicknessPt,
+        color,
+        lineCap: LineCapStyle.Butt,
+        ...(dash.length > 0 && { dashArray: dash }),
+      });
+      page.pushOperators(popGraphicsState());
+      continue;
+    }
+
+    const lengthPt = edge.length * MM_TO_PT;
 
     const start = edge.direction === 'horizontal'
       ? { x: edge.x * MM_TO_PT, y: pdfHeightPt - (edge.y + centerShiftMm) * MM_TO_PT }

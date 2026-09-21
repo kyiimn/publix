@@ -1,4 +1,5 @@
 import type { PDFPage } from 'pdf-lib';
+import { pushGraphicsState, popGraphicsState, translate, rotateDegrees, scale } from 'pdf-lib';
 import type { CMYKColor } from './draw-border.js';
 import { MM_TO_PT, toPdfCmyk } from './pdf-units.js';
 
@@ -12,16 +13,19 @@ export type TextDecoration = {
   /** 선 종류 */
   kind: 'underline' | 'breakline';
 
-  /** 지면 기준 절대 X (mm) */
+  /**
+   * 지면 기준 절대 X (mm).
+   * `rotation`이 지정되면 변환 적용 원점(T·로컬 (0,0))이다 (docs/BOX_ROTATION.md §3.1).
+   */
   x: number;
 
-  /** 지면 기준 절대 Y (mm) */
+  /** 지면 기준 절대 Y (mm). `rotation` 지정 시 위와 동일 프레임. */
   y: number;
 
-  /** 선 폭 (mm) */
+  /** 선 폭 (mm) — 로컬 크기 */
   width: number;
 
-  /** 선 두께 (mm) */
+  /** 선 두께 (mm) — 로컬 크기 */
   height: number;
 
   /** 선 색상 (CMYK) */
@@ -33,6 +37,8 @@ export type TextDecoration = {
  */
 export type DrawTextDecorationsConfig = {
   decorations: TextDecoration[];
+  /** 유효 누적 회전 각도 (도, `[-180, 180)`). `undefined` = 회전 없음. */
+  rotation?: number;
 };
 
 /**
@@ -68,16 +74,45 @@ export const drawTextDecorations = (
 ): void => {
   const { height: pdfHeightPt } = page.getSize();
 
+  // 회전 존재 (docs/BOX_ROTATION.md §3.1): deco 원점도 T·로컬 — 밑줄은 글자와
+  // 같은 프레임에서 그려져야 하므로 translate(원점) → rotate(−θ) → 로컬 사각형.
+  // θ는 화면(y-down) 반시계 + 부호이므로 PDF(y-up)에서는 −θ가 된다.
+  // 회전 없으면 기존 경로 (byte-identical).
+  const rotationDeg = config.rotation;
+  const rotated = rotationDeg !== undefined && Math.abs(rotationDeg) >= 1e-9;
+
   for (const deco of config.decorations) {
     if (deco.height <= 0 || deco.width <= 0) continue;
 
     const color = toPdfCmyk(deco.color);
 
+    const wPt = deco.width * MM_TO_PT;
+    const hPt = deco.height * MM_TO_PT;
+    const xPt = deco.x * MM_TO_PT;
+    const yTopPt = deco.y * MM_TO_PT;
+    // PDF 좌하단 원점 — 선의 하단 = pdfHeightPt − (y + height)
+    const yPt = pdfHeightPt - (deco.y + deco.height) * MM_TO_PT;
+
+    if (rotated) {
+      // deco 원점은 T·로컬(로컬 (0,0)의 P 좌표) — 로컬 rect는 화면 y-down 형태
+      // (원점 (0,0) = 로컬 좌상단)이므로 rotate(−θ) 뒤 scale(1, −1)로 프레임을
+      // 뒤집고 로컬 (0, −h)~(w, 0)에 배치한다. 앵커 = deco.y의 P 좌표(H − y).
+      page.pushOperators(
+        pushGraphicsState(),
+        translate(xPt, pdfHeightPt - yTopPt),
+        rotateDegrees(-rotationDeg),
+        scale(1, -1),
+      );
+      page.drawRectangle({ x: 0, y: -hPt, width: wPt, height: hPt, color });
+      page.pushOperators(popGraphicsState());
+      continue;
+    }
+
     page.drawRectangle({
-      x: deco.x * MM_TO_PT,
-      y: pdfHeightPt - (deco.y + deco.height) * MM_TO_PT,
-      width: deco.width * MM_TO_PT,
-      height: deco.height * MM_TO_PT,
+      x: xPt,
+      y: yPt,
+      width: wPt,
+      height: hPt,
       color,
     });
   }

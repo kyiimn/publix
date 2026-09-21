@@ -1,4 +1,5 @@
 import type { PDFPage } from 'pdf-lib';
+import { pushGraphicsState, popGraphicsState, translate, rotateDegrees, scale } from 'pdf-lib';
 import type { CMYKColor } from './draw-border.js';
 import { MM_TO_PT, toPdfCmyk } from './pdf-units.js';
 
@@ -8,8 +9,17 @@ import { MM_TO_PT, toPdfCmyk } from './pdf-units.js';
 export type DrawBackgroundConfig = {
   /** 배경색 (CMYK). */
   color: CMYKColor;
-  /** 박스 위치·크기 (mm 단위, `PrintPostDataRect`와 동일). */
+  /**
+   * 박스 위치·크기 (mm 단위, `PrintPostDataRect`와 동일).
+   * `rotation`이 지정되면 `x`/`y`는 변환 적용 원점(T·로컬 (0,0))이고
+   * `width`/`height`는 로컬 크기다 (docs/BOX_ROTATION.md §3.1).
+   */
   rect: { x: number; y: number; width: number; height: number };
+  /**
+   * 유효 누적 회전 각도 (도, `[-180, 180)`). `undefined` = 회전 없음.
+   * 회전 존재 시 rect는 `p_page = (x, y) + R(θ) · p_local` 쿼드로 그려진다.
+   */
+  rotation?: number;
   /**
    * 배경색 투명도 (0~1).
    * `1` 또는 `undefined`면 불투명, `0`이면 완전 투명, `0.5`면 반투명.
@@ -57,6 +67,35 @@ export const drawBackground = (
   const y = pdfHeightPt - (config.rect.y * MM_TO_PT) - h;
 
   const color = toPdfCmyk(config.color);
+
+  const rotationDeg = config.rotation;
+  const rotated = rotationDeg !== undefined && Math.abs(rotationDeg) >= 1e-9;
+  if (rotated) {
+    // 계약 (docs/BOX_ROTATION.md §3.1): rect.x/y = T·로컬 (0,0) — 쿼드
+    // `P, P+R(θ)(w,0), P+R(θ)(w,h), P+R(θ)(0,h)`. θ는 화면(y-down) 반시계 +
+    // 부호이므로 PDF(y-up)에서는 −θ가 된다.
+    // 로컬 rect는 화면 y-down 형태 (원점 (0,0) = 로컬 좌상단, y는 아래로 +)로
+    // 기술되므로, 회전 뒤 scale(1, −1)로 로컬 프레임을 y 뒤집는다:
+    //   화면 로컬 (px, py) → PDF 로컬 (px, −py) (§3.1 재구성 공식의 y 반전)
+    // rect.x/y는 축정렬 사각형의 하단이 아니라 로컬 (0,0)의 P 좌표이므로
+    // translate(x, H − y) — h를 빼지 않는다 (축정렬 경로와 이 점이 다르다).
+    page.pushOperators(
+      pushGraphicsState(),
+      translate(x, pdfHeightPt - config.rect.y * MM_TO_PT),
+      rotateDegrees(-rotationDeg),
+      scale(1, -1),
+    );
+    page.drawRectangle({
+      x: 0,
+      y: 0,
+      width: w,
+      height: h,
+      color,
+      ...(config.opacity !== undefined && { opacity: config.opacity }),
+    });
+    page.pushOperators(popGraphicsState());
+    return;
+  }
 
   page.drawRectangle({
     x,
