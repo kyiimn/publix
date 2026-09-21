@@ -7,6 +7,7 @@ import {
   pushGraphicsState,
   popGraphicsState,
   translate,
+  rotateDegrees,
   scale,
   skewDegrees,
   setLineWidth,
@@ -84,8 +85,14 @@ const drawParagraphChars = (
   page: ReturnType<PDFDocument['addPage']>,
   cache: FontCache,
   chars: PrintPostDataChar[],
+  rotationDeg?: number,
 ): void => {
   const { height: pdfHeightPt } = page.getSize();
+  // 계약 (docs/BOX_ROTATION.md §3.1): 회전 존재 시 char rect 원점도 T·로컬이고
+  // 글자 각도는 엔트리 rotation 상속 — θ는 화면(y-down) 반시계 + 이므로
+  // PDF(y-up)에서는 −θ. pushGraphicsState → translate(원점) → rotate 로
+  // 글자 프레임을 회전시키고 기존 오프셋 수학을 로컬 (0,0) 기준으로 그대로 쓴다.
+  const rotated = rotationDeg !== undefined && Math.abs(rotationDeg) >= 1e-9;
   for (const c of chars) {
     const font = resolveFont(cache, c.fontFamily);
     const fontSizePt = c.fontSize * MM_TO_PT;
@@ -103,6 +110,50 @@ const drawParagraphChars = (
     const hasWidthRatio = c.widthRatio !== 1;
     const outlinePt = c.outline * MM_TO_PT;
     const hasOutline = outlinePt > 0;
+
+    if (rotated) {
+      // 회전 + 인라인 스타일 조합 — cm 행렬 체인은 순서 의존적이므로
+      // translate(원점) → rotate(−θ) 후 장평/이탤릭을 로컬 프레임에서 적용한다
+      // (장평·전단은 글자 로컬 x축 기준 — 회전 뒤에 와야 글자와 함께 회전).
+      // 글리프는 도형과 달리 y-반전 프레임을 쓰지 않는다: drawText의 y는
+      // 베이스라인(PDF y-up, 위로 +) 규약이라 rotate(−θ) 로컬 프레임(+y = 화면
+      // 위)이 그대로 PDF 규약과 일치한다. scale(1, −1)을 깔면 글자가 상하
+      // 미러링된다. char rect.y = 로컬 글자 좌상단이므로 베이스라인은
+      // 화면 로컬 y+ascent = PDF 로컬 y−ascent → drawText(0, −ascent).
+      // 앵커는 rect.y의 P 좌표(H − y).
+      page.pushOperators(
+        pushGraphicsState(),
+        translate(xPt, pdfHeightPt - yTopPt),
+        rotateDegrees(-rotationDeg),
+        ...hasWidthRatio ? [scale(c.widthRatio * 0.95, 1)] : [],
+        ...isItalic ? [skewDegrees(0, SYNTHETIC_ITALIC_SKEW_DEGREES)] : [],
+      );
+      if (hasOutline) {
+        // 외곽선 2패스 — 브라우저 -webkit-text-stroke와 동일한 레이어링.
+        // stroke(Tr 1) 먼저, fill(Tr 0) 나중 — stroke의 안쪽 절반이 fill로 가려져
+        // 바깥쪽 외곽선만 남는다 (무회전 경로와 동일 레이어링).
+        page.pushOperators(
+          setLineWidth(outlinePt),
+          setStrokingCmykColor(c.outlineColor.c / 255, c.outlineColor.m / 255, c.outlineColor.y / 255, c.outlineColor.k / 255),
+          setTextRenderingMode(TextRenderingMode.Outline),
+        );
+        page.drawText(c.char, { x: 0, y: -ascent, size: fontSizePt, font, color });
+        page.pushOperators(setTextRenderingMode(TextRenderingMode.Fill));
+        page.drawText(c.char, { x: 0, y: -ascent, size: fontSizePt, font, color });
+      } else if (isBold) {
+        // 합성 bold — Tr 2 단일 패스 (무회전 경로와 동일).
+        page.pushOperators(
+          setLineWidth(strokePt),
+          setStrokingCmykColor(c.color.c / 255, c.color.m / 255, c.color.y / 255, c.color.k / 255),
+          setTextRenderingMode(TextRenderingMode.FillAndOutline),
+        );
+        page.drawText(c.char, { x: 0, y: -ascent, size: fontSizePt, font, color });
+      } else {
+        page.drawText(c.char, { x: 0, y: -ascent, size: fontSizePt, font, color });
+      }
+      page.pushOperators(popGraphicsState());
+      continue;
+    }
 
     if (hasWidthRatio || isBold || isItalic || hasOutline) {
       page.pushOperators(
@@ -173,21 +224,23 @@ export const renderPdf = async (options: RenderPdfOptions): Promise<RenderPdfRes
     const type = postItem.data.type;
 
     if (type === 'td') {
-      const { backgroundColor, backgroundOpacity, rect } = postItem as PrintPostData<TableCellData>;
+      const { backgroundColor, backgroundOpacity, rect, rotation } = postItem as PrintPostData<TableCellData>;
       if (backgroundColor !== undefined) {
         drawBackground(page, {
           color: backgroundColor,
           rect,
           ...(backgroundOpacity !== undefined && { opacity: backgroundOpacity }),
+          ...(rotation !== undefined && { rotation }),
         });
       }
     } else if (type === 'box') {
-      const { data, rect, backgroundColor, backgroundOpacity } = postItem as PrintPostData<BoxData>;
+      const { rect, backgroundColor, backgroundOpacity, rotation } = postItem as PrintPostData<BoxData>;
       if (backgroundColor !== undefined) {
         drawBackground(page, {
           color: backgroundColor,
           rect,
           ...(backgroundOpacity !== undefined && { opacity: backgroundOpacity }),
+          ...(rotation !== undefined && { rotation }),
         });
       }
     }
@@ -197,7 +250,7 @@ export const renderPdf = async (options: RenderPdfOptions): Promise<RenderPdfRes
   // 이미지 위에 렌더링되므로, PDF(후행 우선)에서도 테두리 그리기보다 이미지를 먼저 얹는다.
   for (const postItem of postData) {
     if (postItem.data.type !== 'image') continue;
-    const { data, rect } = postItem as PrintPostData<ImageData>;
+    const { data, rect, rotation } = postItem as PrintPostData<ImageData>;
     if (data.id === undefined) continue;
     const realInfo = realImages.get(data.id);
     if (realInfo === undefined) continue;
@@ -220,6 +273,7 @@ export const renderPdf = async (options: RenderPdfOptions): Promise<RenderPdfRes
         width: data.width ?? 0,
         height: data.height ?? 0,
       },
+      ...(rotation !== undefined && { rotation }),
       skipPathExtraction: realInfo.skipPathExtraction,
     });
   }
@@ -230,12 +284,14 @@ export const renderPdf = async (options: RenderPdfOptions): Promise<RenderPdfRes
 
     if (type === 'table') {
       const tablePost = postItem as PrintPostData<TableData>;
-      const { borderEdges, tableRowCount, tableColCount } = tablePost;
+      const { borderEdges, tableRowCount, tableColCount, rotation } = tablePost;
       if (borderEdges !== undefined && borderEdges.length > 0) {
+        // 회전 테이블이면 엣지 원점도 T·로컬 — 보더를 회전 프레임에서 그린다 (§3.1).
         drawTableBorderEdges(page, {
           edges: borderEdges,
           rowCount: tableRowCount ?? 0,
           colCount: tableColCount ?? 0,
+          ...(rotation !== undefined && { rotation }),
         });
       }
     } else if (type === 'td') {
@@ -244,13 +300,14 @@ export const renderPdf = async (options: RenderPdfOptions): Promise<RenderPdfRes
         drawDiagonals(page, { diagonals });
       }
     } else if (type === 'paragraph') {
-      const { chars, decorations } = postItem as PrintPostData<ParagraphData>;
+      const { chars, decorations, rotation } = postItem as PrintPostData<ParagraphData>;
       if (chars !== undefined && chars.length > 0) {
-        drawParagraphChars(page, fontCache, chars);
+        drawParagraphChars(page, fontCache, chars, rotation);
       }
-      drawTextDecorations(page, { decorations: decorations ?? [] });
+      // decorations 좌표도 회전 문단이면 T·로컬 원점 — 글자와 같은 프레임에서 그린다.
+      drawTextDecorations(page, { decorations: decorations ?? [], ...(rotation !== undefined && { rotation }) });
     } else if (type === 'box') {
-      const { data, rect, color } = postItem as PrintPostData<BoxData>;
+      const { data, rect, color, rotation } = postItem as PrintPostData<BoxData>;
 
       // 테두리 — borderColor(color)가 있고 두께가 0보다 큰 선분만 그린다.
       const hasBorder = color !== undefined
@@ -259,6 +316,7 @@ export const renderPdf = async (options: RenderPdfOptions): Promise<RenderPdfRes
         drawBorder(page, {
           color,
           rect,
+          ...(rotation !== undefined && { rotation }),
           style: data.borderStyle ?? DEFAULT_BORDER_STYLE,
           width: {
             top: data.borderTopWidth ?? 0,
