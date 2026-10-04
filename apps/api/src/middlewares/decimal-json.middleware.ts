@@ -1,5 +1,5 @@
 import type { Request, Response, NextFunction } from "express";
-import { Prisma } from "@paper-gen/db";
+import { Prisma } from "@publix/db";
 
 /**
  * Prisma `Decimal` 필드를 JSON 응답에서 native `number`로 자동 직렬화하는 Express 미들웨어.

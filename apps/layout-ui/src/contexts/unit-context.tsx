@@ -31,10 +31,10 @@
 import * as React from 'react';
 import type { LineGapMode } from 'layout-element/react';
 import { fetchApi, ApiError } from '@/lib/api';
-import { createLogger } from '@paper-gen/core';
+import { createLogger } from '@publix/core';
 import type { CompanyUnitConfig, LineGapStyleValue } from '@/lib/units';
-import type { UnitInfoResponse } from '@paper-gen/dto';
-import { DEFAULT_FONT_SIZE_UNIT, DEFAULT_LINE_GAP_UNIT, DEFAULT_LETTER_SPACING_UNIT } from '@paper-gen/dto';
+import type { UnitInfoResponse } from '@publix/dto';
+import { DEFAULT_FONT_SIZE_UNIT, DEFAULT_LINE_GAP_UNIT, DEFAULT_LETTER_SPACING_UNIT } from '@publix/dto';
 import {
   getUnitLabel,
   convertFontSizeToUi,

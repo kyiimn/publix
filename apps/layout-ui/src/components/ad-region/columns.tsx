@@ -1,5 +1,5 @@
 import { type ColumnDef } from '@tanstack/react-table';
-import type { AdRegionResponse } from '@paper-gen/dto';
+import type { AdRegionResponse } from '@publix/dto';
 import { DataTableColumnHeader } from '@/components/data-table/data-table-column-header';
 
 export const columns: ColumnDef<AdRegionResponse>[] = [

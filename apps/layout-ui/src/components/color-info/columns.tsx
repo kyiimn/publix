@@ -1,5 +1,5 @@
 import { type ColumnDef } from '@tanstack/react-table';
-import type { ColorInfoResponse } from '@paper-gen/dto';
+import type { ColorInfoResponse } from '@publix/dto';
 import { DataTableColumnHeader } from '@/components/data-table/data-table-column-header';
 import { cmykToHex } from '@/lib/cmyk-to-rgb';
 

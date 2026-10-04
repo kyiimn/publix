@@ -1,10 +1,10 @@
 import { Request, Response, NextFunction } from "express";
 import { PageHeaderService } from "./page-header.service";
-import { createPageHeaderSchema, updatePageHeaderSchema, copyPageHeaderSchema, uidParamSchema, pageHeaderListQuerySchema } from "@paper-gen/dto";
+import { createPageHeaderSchema, updatePageHeaderSchema, copyPageHeaderSchema, uidParamSchema, pageHeaderListQuerySchema } from "@publix/dto";
 import { requireUser } from "@/lib/request-guards";
 import { logService } from "@/modules/log/log.service";
 import { extractActor } from "@/modules/log/log-context";
-import { LogAction, LogModule } from "@paper-gen/db";
+import { LogAction, LogModule } from "@publix/db";
 
 export class PageHeaderController {
   constructor(private readonly _service: PageHeaderService) {}

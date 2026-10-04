@@ -280,7 +280,7 @@ app.use(requestIdMiddleware);
 ```typescript
 import { logService } from "@/modules/log/log.service";
 import { extractActor } from "@/modules/log/log-context";
-import { LogAction, LogModule } from "@paper-gen/db";
+import { LogAction, LogModule } from "@publix/db";
 
 // 1. requireUser로 user 추출
 const user = requireUser(req);
@@ -314,7 +314,7 @@ res.status(201).json({ ok: true, data: article });
 ```typescript
 import { logService } from "@/modules/log/log.service";
 import { extractSystemActor } from "@/modules/log/log-context";
-import { LogAction, LogModule } from "@paper-gen/db";
+import { LogAction, LogModule } from "@publix/db";
 
 const { uid: companyUid } = requireScopeCompany(req);
 const dept = await this._service.create(companyUid, dto);
@@ -339,7 +339,7 @@ await logService.log(actor, {
 ```typescript
 import { logService } from "@/modules/log/log.service";
 import { extractActor, type LogEntryInput } from "@/modules/log/log-context";
-import { LogAction, LogModule } from "@paper-gen/db";
+import { LogAction, LogModule } from "@publix/db";
 
 const releasedLocks = await this._service.logout(refreshToken, userUid);
 // releasedLocks: [{ entityType: "PageLayout", entityUid: "xxx" }, ...]
@@ -564,7 +564,7 @@ if (releasedLocks.length > 0) {
 ### Prisma 쿼리
 
 ```typescript
-import { prisma } from "@paper-gen/db";
+import { prisma } from "@publix/db";
 
 // 특정 PageLayout의 전체 히스토리 (시순)
 const history = await prisma.log.findMany({

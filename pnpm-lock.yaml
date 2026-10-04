@@ -32,19 +32,19 @@ importers:
       '@google/genai':
         specifier: ^2.13.0
         version: 2.13.0(@modelcontextprotocol/sdk@1.29.0(zod@4.4.3))
-      '@paper-gen/core':
+      '@publix/core':
         specifier: workspace:*
         version: link:../../packages/core
-      '@paper-gen/db':
+      '@publix/db':
         specifier: workspace:*
         version: link:../../packages/db
-      '@paper-gen/dto':
+      '@publix/dto':
         specifier: workspace:*
         version: link:../../packages/dto
-      '@paper-gen/imaging':
+      '@publix/imaging':
         specifier: workspace:*
         version: link:../../packages/imaging
-      '@paper-gen/storage':
+      '@publix/storage':
         specifier: workspace:*
         version: link:../../packages/storage
       '@prisma/adapter-pg':
@@ -132,10 +132,10 @@ importers:
       '@mui/icons-material':
         specifier: ^9.2.0
         version: 9.2.0(@mui/material@9.2.0(@emotion/react@11.14.0(@types/react@19.2.17)(react@19.2.7))(@emotion/styled@11.14.1(@emotion/react@11.14.0(@types/react@19.2.17)(react@19.2.7))(@types/react@19.2.17)(react@19.2.7))(@types/react@19.2.17)(react-dom@19.2.7(react@19.2.7))(react@19.2.7))(@types/react@19.2.17)(react@19.2.7)
-      '@paper-gen/core':
+      '@publix/core':
         specifier: workspace:*
         version: link:../../packages/core
-      '@paper-gen/dto':
+      '@publix/dto':
         specifier: workspace:*
         version: link:../../packages/dto
       '@tailwindcss/vite':
@@ -241,16 +241,16 @@ importers:
 
   apps/pdf-gen:
     dependencies:
-      '@paper-gen/core':
+      '@publix/core':
         specifier: workspace:*
         version: link:../../packages/core
-      '@paper-gen/db':
+      '@publix/db':
         specifier: workspace:*
         version: link:../../packages/db
-      '@paper-gen/imaging':
+      '@publix/imaging':
         specifier: workspace:*
         version: link:../../packages/imaging
-      '@paper-gen/storage':
+      '@publix/storage':
         specifier: workspace:*
         version: link:../../packages/storage
       '@pdf-lib/fontkit':
@@ -296,10 +296,10 @@ importers:
       '@base-ui/react':
         specifier: ^1.6.0
         version: 1.6.0(@date-fns/tz@1.5.0)(@types/react@19.2.17)(date-fns@4.4.0)(react-dom@19.2.7(react@19.2.7))(react@19.2.7)
-      '@paper-gen/core':
+      '@publix/core':
         specifier: workspace:*
         version: link:../../packages/core
-      '@paper-gen/dto':
+      '@publix/dto':
         specifier: workspace:*
         version: link:../../packages/dto
       '@tailwindcss/vite':
@@ -393,7 +393,7 @@ importers:
 
   packages/db:
     dependencies:
-      '@paper-gen/core':
+      '@publix/core':
         specifier: workspace:*
         version: link:../core
       '@prisma/adapter-pg':
@@ -434,7 +434,7 @@ importers:
 
   packages/imaging:
     dependencies:
-      '@paper-gen/core':
+      '@publix/core':
         specifier: workspace:*
         version: link:../core
       pdf-lib:
@@ -505,7 +505,7 @@ importers:
 
   packages/storage:
     dependencies:
-      '@paper-gen/core':
+      '@publix/core':
         specifier: workspace:*
         version: link:../core
     devDependencies:

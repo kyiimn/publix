@@ -1,9 +1,9 @@
 import { join } from "node:path";
-import { prisma } from "@paper-gen/db";
-import { createLogger } from "@paper-gen/core";
+import { prisma } from "@publix/db";
+import { createLogger } from "@publix/core";
 import { HttpError } from "@/lib/http-error";
 import { throwPrismaAsHttpError } from "@/lib/db-error";
-import { buildStorageDir } from "@paper-gen/storage";
+import { buildStorageDir } from "@publix/storage";
 import { storage } from "@/lib/storage";
 import {
   extractHeaderBoxes,
@@ -26,7 +26,7 @@ import type {
   NextPubDateResponse,
   GenerateDailyRequest,
   GenerateDailyResponse,
-} from "@paper-gen/dto";
+} from "@publix/dto";
 
 const logger = createLogger("PagePlanService");
 

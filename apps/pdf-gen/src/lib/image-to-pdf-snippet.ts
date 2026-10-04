@@ -1,6 +1,6 @@
 import { promises as fs } from 'node:fs';
 import { PDFDocument, pushGraphicsState, popGraphicsState, clip, endPath } from 'pdf-lib';
-import { createLogger, getTempDir } from '@paper-gen/core';
+import { createLogger, getTempDir } from '@publix/core';
 import { join } from 'node:path';
 import {
   extractClipPathAsSvg,
@@ -11,7 +11,7 @@ import {
   convertImageToPdf,
   transformSvgPathToPdfOps,
   type SvgPathDataEx,
-} from '@paper-gen/imaging';
+} from '@publix/imaging';
 import { isFileValid, quietUnlink } from './utils.js';
 import { randomUUID } from 'node:crypto';
 

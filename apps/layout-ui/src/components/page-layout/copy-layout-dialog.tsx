@@ -1,5 +1,5 @@
 import * as React from 'react';
-import type { EditionResponse } from '@paper-gen/dto';
+import type { EditionResponse } from '@publix/dto';
 
 import {
   Dialog,

@@ -1,4 +1,4 @@
-import { prisma } from "@paper-gen/db";
+import { prisma } from "@publix/db";
 import { HttpError } from "@/lib/http-error";
 import { assertEditionOwnership } from "@/lib/scope-assertions";
 

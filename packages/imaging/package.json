@@ -1,5 +1,5 @@
 {
-  "name": "@paper-gen/imaging",
+  "name": "@publix/imaging",
   "version": "0.0.1",
   "private": true,
   "type": "module",
@@ -9,7 +9,7 @@
     "test": "vitest run"
   },
   "dependencies": {
-    "@paper-gen/core": "workspace:*",
+    "@publix/core": "workspace:*",
     "pdf-lib": "^1.17.1",
     "potrace-wasm": "workspace:*",
     "svg-path-parser": "^1.1.0"

@@ -1,10 +1,10 @@
 import { Request, Response, NextFunction } from "express";
 import { DeptService } from "./dept.service";
-import { createDeptSchema, updateDeptSchema, uidParamSchema, deptListQuerySchema } from "@paper-gen/dto";
+import { createDeptSchema, updateDeptSchema, uidParamSchema, deptListQuerySchema } from "@publix/dto";
 import { requireUser } from "@/lib/request-guards";
 import { logService } from "@/modules/log/log.service";
 import { extractActor } from "@/modules/log/log-context";
-import { LogAction, LogModule } from "@paper-gen/db";
+import { LogAction, LogModule } from "@publix/db";
 
 export class DeptController {
   constructor(private readonly _service: DeptService) {}

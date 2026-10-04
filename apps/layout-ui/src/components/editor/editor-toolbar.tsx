@@ -13,7 +13,7 @@ import type { TextStyle, ParagraphStyle } from 'layout-element/react';
 import { type TableBorderSide, type TableBorderFaceValue, type TableDiagonalSide } from '@/components/editor/table-border-utils';
 import { type ToolbarColorOption, type ToolbarFontOption, type ZIndexOrder } from '@/components/editor/toolbar/shared';
 import { fetchApi } from '@/lib/api';
-import type { ColorInfoListResponse, FontInfoListResponse, TextStylePresetListResponse } from '@paper-gen/dto';
+import type { ColorInfoListResponse, FontInfoListResponse, TextStylePresetListResponse } from '@publix/dto';
 
 /** 툴바 스타일 프리셋 옵션 — code 엔드포인트에서 로드한 텍스트 스타일 프리셋 */
 export type ToolbarStylePresetOption = {

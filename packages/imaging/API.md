@@ -1,4 +1,4 @@
-# @paper-gen/imaging - API
+# @publix/imaging - API
 
 Image processing library for print workflows. Provides clip path extraction, mask rendering, color conversion, PDF manipulation, image metadata lookup, and format conversion.
 
@@ -42,10 +42,10 @@ src/
     └── composite-trap.ts
 ```
 
-All functions can be imported directly from the `@paper-gen/imaging` package.
+All functions can be imported directly from the `@publix/imaging` package.
 
 ```ts
-import { extractClipPathAsSvg, drawBorder, getImageMeta } from '@paper-gen/imaging';
+import { extractClipPathAsSvg, drawBorder, getImageMeta } from '@publix/imaging';
 ```
 
 ---
@@ -453,7 +453,7 @@ type DrawTextDecorationsConfig = {
 
 | Package           | Purpose                                 |
 | ----------------- | --------------------------------------- |
-| `@paper-gen/core` | Logger (`createLogger`), temp dir (`getTempDir`) |
+| `@publix/core` | Logger (`createLogger`), temp dir (`getTempDir`) |
 | `pdf-lib`         | PDF operator generation, border/background/diagonal drawing |
 | `potrace-wasm`    | PBM → SVG tracing (default Potrace backend) |
 | `svg-path-parser` | SVG path `d` attribute parsing          |

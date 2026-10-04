@@ -1,10 +1,10 @@
 import { Request, Response, NextFunction } from "express";
 import { EditionService } from "./edition.service";
-import { createEditionSchema, updateEditionSchema, uidParamSchema, editionListQuerySchema } from "@paper-gen/dto";
+import { createEditionSchema, updateEditionSchema, uidParamSchema, editionListQuerySchema } from "@publix/dto";
 import { requireUser } from "@/lib/request-guards";
 import { logService } from "@/modules/log/log.service";
 import { extractActor } from "@/modules/log/log-context";
-import { LogAction, LogModule } from "@paper-gen/db";
+import { LogAction, LogModule } from "@publix/db";
 
 export class EditionController {
   constructor(private readonly _service: EditionService) {}

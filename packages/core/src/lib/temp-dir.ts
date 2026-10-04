@@ -1,5 +1,5 @@
 /**
- * 환경 변수 `PAPER_GEN_TEMP_DIR`로 지정된 임시 디렉터리 경로를 반환한다.
+ * 환경 변수 `PUBLIX_TEMP_DIR`로 지정된 임시 디렉터리 경로를 반환한다.
  * 지정되지 않은 경우 시스템 임시 디렉터리(`os.tmpdir()`)를 사용한다.
  *
  * Node.js built-in 모듈(`node:os`, `node:path`)은 최상위 정적 import 시
@@ -13,15 +13,15 @@
  *
  * @example
  * ```ts
- * // PAPER_GEN_TEMP_DIR=/tmp/paper-gen 인 경우
- * const tmp = await getTempDir(); // → '/tmp/paper-gen'
+ * // PUBLIX_TEMP_DIR=/tmp/publix 인 경우
+ * const tmp = await getTempDir(); // → '/tmp/publix'
  *
  * // 미지정인 경우
  * const tmp = await getTempDir(); // → '/tmp' (Linux) 또는 '/var/folders/...' (macOS)
  * ```
  */
 export const getTempDir = async (): Promise<string> => {
-  const env = process.env['PAPER_GEN_TEMP_DIR'];
+  const env = process.env['PUBLIX_TEMP_DIR'];
   if (env !== undefined && env.length > 0) {
     const { resolve } = await import('node:path');
     return resolve(env);

@@ -1,17 +1,17 @@
 import { Socket, createConnection } from "node:net";
-import { prisma } from "@paper-gen/db";
-import { createLogger } from "@paper-gen/core";
+import { prisma } from "@publix/db";
+import { createLogger } from "@publix/core";
 import { HttpError } from "@/lib/http-error";
 import { throwPrismaAsHttpError } from "@/lib/db-error";
 import { assertMediaOwnership } from "@/lib/scope-assertions";
-import { DEFAULT_LIMIT, PRINTER_CONNECTION_TIMEOUT_MS } from "@paper-gen/dto";
+import { DEFAULT_LIMIT, PRINTER_CONNECTION_TIMEOUT_MS } from "@publix/dto";
 import type {
   CreatePrinterInfoRequest,
   UpdatePrinterInfoRequest,
   PrinterInfoListQuery,
   CheckPrinterConnectionRequest,
   CheckPrinterConnectionResponse,
-} from "@paper-gen/dto";
+} from "@publix/dto";
 
 const logger = createLogger("PrinterInfoService");
 

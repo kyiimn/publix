@@ -5,7 +5,7 @@ import type {
   RegionResponse,
   DeptResponse,
   ArticleResponse,
-} from '@paper-gen/dto';
+} from '@publix/dto';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { DatePicker } from '@/components/ui/date-picker';

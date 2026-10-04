@@ -1,5 +1,5 @@
 {
-  "name": "@paper-gen/db",
+  "name": "@publix/db",
   "version": "0.0.1",
   "private": true,
   "type": "module",
@@ -12,7 +12,7 @@
     "db:migrate": "prisma migrate dev --schema prisma/schema.prisma"
   },
   "dependencies": {
-    "@paper-gen/core": "workspace:*",
+    "@publix/core": "workspace:*",
     "@prisma/adapter-pg": "^7.4.2",
     "@prisma/client": "^7.4.1",
     "dotenv": "^17.2.3",

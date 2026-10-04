@@ -1,5 +1,5 @@
 /**
- * Shared logger utility for the @paper-gen/core package.
+ * Shared logger utility for the @publix/core package.
  *
  * Provides structured logging with named contexts and level-based filtering.
  * Debug messages are suppressed in production.
@@ -7,12 +7,12 @@
  * @example
  * ```typescript
  * // Named logger — recommended for any class or module
- * import { createLogger } from '@paper-gen/core';
+ * import { createLogger } from '@publix/core';
  * const logger = createLogger('UserService');
  * logger.log('User created', { id: user.id });
  *
  * // Default logger — for one-off scripts or simple entry points
- * import { logger } from '@paper-gen/core';
+ * import { logger } from '@publix/core';
  * logger.error('Payment failed', error);
  * ```
  */

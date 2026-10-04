@@ -31,7 +31,7 @@ src/
 └── test/           # Integration test setup
 ```
 
-DB access: `import { prisma } from "@paper-gen/db"` — Prisma client and schema live in `packages/db`.
+DB access: `import { prisma } from "@publix/db"` — Prisma client and schema live in `packages/db`.
 
 Dependency direction: `route → controller → service → (Prisma + types)`
 
@@ -127,19 +127,19 @@ All API error codes and their Korean user-facing messages are centrally managed 
    - Add the Korean message to `ERROR_MESSAGES_KR` in the same file. TypeScript enforces exhaustiveness — omitting the message is a compile error.
 2. **Throw with the code** in the API service/middleware:
    ```typescript
-   import { ErrorCode } from "@paper-gen/core";
+   import { ErrorCode } from "@publix/core";
    import { HttpError } from "@/lib/http-error";
 
    throw new HttpError(404, "Article not found", ErrorCode.NOT_FOUND);
    ```
-3. **No UI change needed** — `layout-ui` and `system-ui` call `resolveErrorMessage(code, message, status)` from `@paper-gen/core`, which automatically maps the new code to its Korean message.
+3. **No UI change needed** — `layout-ui` and `system-ui` call `resolveErrorMessage(code, message, status)` from `@publix/core`, which automatically maps the new code to its Korean message.
 
 ### Direct `res.status().json()` responses
 
 When sending error responses directly (bypassing `HttpError`, e.g. in middleware), include the `code` field:
 
 ```typescript
-import { ErrorCode } from "@paper-gen/core";
+import { ErrorCode } from "@publix/core";
 
 res.status(403).json({ ok: false, message: "Company context required", code: ErrorCode.COMPANY_REQUIRED });
 ```
@@ -149,5 +149,5 @@ res.status(403).json({ ok: false, message: "Company context required", code: Err
 - **Do** register every new error code in `packages/core/src/lib/error-codes.ts` before using it in the API.
 - **Do** use `ErrorCode.XXX` constants — never raw string literals like `"NOT_FOUND"`.
 - **Do** add a Korean message to `ERROR_MESSAGES_KR` at the same time (the compiler will remind you).
-- **Don't** define error code → message mappings in `apps/layout-ui` or `apps/system-ui` — they are centralized in `@paper-gen/core`.
+- **Don't** define error code → message mappings in `apps/layout-ui` or `apps/system-ui` — they are centralized in `@publix/core`.
 - **Don't** throw plain `Error` for expected error conditions — use `HttpError` with a code so the response includes a machine-readable `code` field.

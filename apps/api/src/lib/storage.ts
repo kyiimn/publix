@@ -1,4 +1,4 @@
-import { LocalStorageProvider } from "@paper-gen/storage";
+import { LocalStorageProvider } from "@publix/storage";
 
 const DEFAULT_BASE_DIR = new URL("../../../storage", import.meta.url).pathname;
 

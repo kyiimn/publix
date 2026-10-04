@@ -39,7 +39,7 @@ import {
   pageTemplateListQuerySchema,
   printerDriverListQuerySchema,
   printerInfoListQuerySchema,
-} from "@paper-gen/dto";
+} from "@publix/dto";
 
 /* ------------------------------------------------------------------ */
 /*  Dept                                                              */

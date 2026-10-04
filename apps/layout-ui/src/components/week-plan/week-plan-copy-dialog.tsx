@@ -1,6 +1,6 @@
 import * as React from 'react';
 import { Copy, AlertTriangle } from 'lucide-react';
-import type { WeekPlanCopyResponse } from '@paper-gen/dto';
+import type { WeekPlanCopyResponse } from '@publix/dto';
 import {
   Dialog,
   DialogClose,

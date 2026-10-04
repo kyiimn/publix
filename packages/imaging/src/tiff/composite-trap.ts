@@ -37,7 +37,7 @@
 import { exec } from 'node:child_process';
 import { promises as fs } from 'node:fs';
 import * as path from 'node:path';
-import { createLogger, getTempDir } from '@paper-gen/core';
+import { createLogger, getTempDir } from '@publix/core';
 import { promisify } from 'node:util';
 import { isFileValid, quietUnlink } from '../lib/file-utils.js';
 

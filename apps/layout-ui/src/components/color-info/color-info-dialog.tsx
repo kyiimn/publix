@@ -1,6 +1,6 @@
 import * as React from 'react';
 import { z } from 'zod';
-import type { ColorInfoResponse } from '@paper-gen/dto';
+import type { ColorInfoResponse } from '@publix/dto';
 import {
   AlertDialog,
   AlertDialogAction,

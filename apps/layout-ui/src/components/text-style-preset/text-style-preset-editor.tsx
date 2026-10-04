@@ -19,7 +19,7 @@ import {
   useEntryDisplayValue,
 } from './text-style-preset-entries';
 import type { FontOption, ColorOption } from '@/components/editor/text-style-panel';
-import type { MediaResponse } from '@paper-gen/dto';
+import type { MediaResponse } from '@publix/dto';
 
 /** 폼 상태. 편집 중인 uid는 내부 관리용으로 별도 전달된다. */
 export type TextStylePresetEditorForm = {

@@ -4,7 +4,7 @@ import type { OnChangeFn, SortingState } from '@tanstack/react-table';
 import { z } from 'zod';
 import { columns } from '@/components/printer-info/columns';
 import { PrinterInfoDialog, type PrinterInfoFormData } from '@/components/printer-info/printer-info-dialog';
-import type { PrinterInfoResponse, PrinterInfoListResponse, MediaListResponse, PrinterDriverListResponse, CheckPrinterConnectionResponse } from '@paper-gen/dto';
+import type { PrinterInfoResponse, PrinterInfoListResponse, MediaListResponse, PrinterDriverListResponse, CheckPrinterConnectionResponse } from '@publix/dto';
 import { fetchApi, ApiError, buildQueryString } from '@/lib/api';
 import { DataTable } from '@/components/data-table/data-table';
 import { useCrudRowMenu } from '@/hooks/use-crud-row-menu';

@@ -1,6 +1,6 @@
 # Press PDF Generation Guide
 
-This document explains the entire process by which the **press** branch of the `apps/pdf-gen` CLI in the `paper-gen` project produces a print-ready CMYK PDF from `PageData` (layout JSON). It contains enough detail to reimplement the system from scratch using this document alone, covering code, commands, coordinate conversions, and data flow.
+This document explains the entire process by which the **press** branch of the `apps/pdf-gen` CLI in the `publix` project produces a print-ready CMYK PDF from `PageData` (layout JSON). It contains enough detail to reimplement the system from scratch using this document alone, covering code, commands, coordinate conversions, and data flow.
 
 ---
 
@@ -56,7 +56,7 @@ Below is a flow diagram showing the whole pipeline at a glance.
                               ▼
               ┌───────────────────────────────┐
               │ renderPdf()                    │
-              │ (pdf-lib + @paper-gen/imaging) │
+              │ (pdf-lib + @publix/imaging) │
               │  └─ draw text / image / border │
               └───────────────┬───────────────┘
                               │
@@ -1212,7 +1212,7 @@ This file is later used for storage saving and the output copy.
 
 ### 5.0 Why Images Must Be Converted to PDF
 
-paper-gen's image processing works on a **two-stage strategy**. Understanding why this structure is needed is the key to the whole pipeline.
+publix's image processing works on a **two-stage strategy**. Understanding why this structure is needed is the key to the whole pipeline.
 
 #### Background: quality mismatch between engine rendering and print output
 
@@ -1600,15 +1600,15 @@ For example, if the template is `%YYYY%MM%DD_%E_%S_%P` and the target has `pubDa
 The variables defined in `apps/pdf-gen/.env.example` are as follows.
 
 ```env
-DATABASE_URL="postgresql://user:password@localhost:5432/paper-gen"
+DATABASE_URL="postgresql://user:password@localhost:5432/publix"
 STORAGE_BASE_DIR="/path/to/storage"
-PAPER_GEN_TEMP_DIR=""
+PUBLIX_TEMP_DIR=""
 POTRACE_BACKEND="wasm"
 ```
 
 - `DATABASE_URL`: Prisma/PostgreSQL connection string
 - `STORAGE_BASE_DIR`: storage root path. When unset, `apps/pdf-gen/../../../../storage` is the default.
-- `PAPER_GEN_TEMP_DIR`: temporary working directory. Used by `getTempDir()` from `@paper-gen/core`.
+- `PUBLIX_TEMP_DIR`: temporary working directory. Used by `getTempDir()` from `@publix/core`.
 - `POTRACE_BACKEND`: Potrace execution backend, `wasm` (default, in-process potrace-wasm) or `cli` (system `potrace` binary). Used by the mask-channel tracing fallback (§5.4.3).
 
 `apps/pdf-gen/src/lib/storage.ts` reads `process.env.STORAGE_BASE_DIR`.
@@ -1767,10 +1767,10 @@ This document was written with reference to the following source files.
 
 ## 11. Summary
 
-press PDF generation in `paper-gen` is a two-stage approach: "compute the layout in the engine to extract coordinates, then redraw with pdf-lib".
+press PDF generation in `publix` is a two-stage approach: "compute the layout in the engine to extract coordinates, then redraw with pdf-lib".
 
 1. **PageEngine (layout-element, Node.js)** computes the layout tree and returns mm coordinates, fonts, character width ratios, CMYK colors, border edges, and diagonals for characters/images/boxes/tables as `printPostData`.
-2. **pdf-lib + @paper-gen/imaging** builds the page in 2 passes based on `printPostData`. Pass 1 draws td/box background colors, and Pass 2 draws table border edges, td diagonals, box borders, characters, and images.
+2. **pdf-lib + @publix/imaging** builds the page in 2 passes based on `printPostData`. Pass 1 draws td/box background colors, and Pass 2 draws table border edges, td diagonals, box borders, characters, and images.
 3. **Ghostscript/ImageMagick/Inkscape/Potrace** convert images to PDF and extract clipping paths and masks to preserve transparency and cropping.
 4. **Storage + output copy** saves the results, and the `PrintControl` status transitions to the next step.
 

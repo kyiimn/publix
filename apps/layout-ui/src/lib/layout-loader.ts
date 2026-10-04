@@ -18,7 +18,7 @@ import type {
   ColorInfoListResponse,
   FontMetaResponse,
   ColorMetaResponse,
-} from '@paper-gen/dto';
+} from '@publix/dto';
 import { fetchApi, fetchBlob, arrayBufferToBase64 } from '@/lib/api';
 
 const getApiOrigin = (): string => import.meta.env.VITE_API_ORIGIN ?? '';

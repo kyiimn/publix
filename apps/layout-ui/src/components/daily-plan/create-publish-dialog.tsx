@@ -1,6 +1,6 @@
 import * as React from 'react';
 import { z } from 'zod';
-import type { MediaResponse, NextPubDateResponse, GenerateDailyResponse, WeekPlanListResponse } from '@paper-gen/dto';
+import type { MediaResponse, NextPubDateResponse, GenerateDailyResponse, WeekPlanListResponse } from '@publix/dto';
 import {
   Dialog,
   DialogClose,

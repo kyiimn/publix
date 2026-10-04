@@ -1,4 +1,4 @@
-# AUTH.md — paper-gen API Authentication Guide
+# AUTH.md — publix API Authentication Guide
 
 This document provides everything a developer needs to implement authentication using the API's auth module.
 
@@ -803,7 +803,7 @@ On logout, `releaseAllLocks` releases all locks across the 5 tables. Even if the
 ### `AuthUserEntity` (auth.types.ts)
 
 ```typescript
-import { UserInfo } from "@paper-gen/db";
+import { UserInfo } from "@publix/db";
 
 export type AuthUserEntity = Omit<UserInfo, "password"> & {
   companyUid: string;
@@ -872,7 +872,7 @@ export type AuthCode = (typeof AUTH_CODES)[keyof typeof AUTH_CODES];
 ```typescript
 import type { AuthUserEntity } from "./auth.types";
 
-type MediaInfoWithCompany = import("@paper-gen/db").MediaInfo & {
+type MediaInfoWithCompany = import("@publix/db").MediaInfo & {
   company: { name: string };
 };
 
@@ -881,7 +881,7 @@ declare global {
     interface Request {
       user?: AuthUserEntity;
       /** Company scope entity, set by validateSystemCompanyScope middleware (system routes). */
-      scopeCompany?: import("@paper-gen/db").CompanyInfo;
+      scopeCompany?: import("@publix/db").CompanyInfo;
       /** Media scope entity with company relation, set by validateSystemMediaScope middleware. */
       scopeMedia?: MediaInfoWithCompany;
       /** Request ID for audit log correlation, set by requestIdMiddleware. */

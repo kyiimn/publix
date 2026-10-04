@@ -3,7 +3,7 @@ import { createFileRoute, redirect, useNavigate } from '@tanstack/react-router';
 import type { OnChangeFn, SortingState } from '@tanstack/react-table';
 import { z } from 'zod';
 import { Plus } from 'lucide-react';
-import { createLogger } from '@paper-gen/core';
+import { createLogger } from '@publix/core';
 import type {
   ArticleListResponse,
   ArticleResponse,
@@ -15,7 +15,7 @@ import type {
   SectionResponse,
   RegionResponse,
   DeptResponse,
-} from '@paper-gen/dto';
+} from '@publix/dto';
 import { articleColumns, isSortableColumn } from '@/components/article/columns';
 import { ArticleEditor, type ArticleFormData } from '@/components/article/article-editor';
 import { DataTable } from '@/components/data-table/data-table';

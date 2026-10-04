@@ -45,7 +45,7 @@ import { fetchApi, ApiError, buildQueryString, getErrorMessage } from '@/lib/api
 import { setLock, clearLock, transitionLock, peekLock } from '@/lib/layout-lock';
 import { formatPubDate } from '@/lib/utils';
 import { toast } from '@/components/ui/toast';
-import { createLogger } from '@paper-gen/core';
+import { createLogger } from '@publix/core';
 import type { PageData, BoxData } from 'layout-element/react';
 import { extractEditorMetadata, injectEditorMetadata, type EditorMetadata } from '@/lib/editor-metadata';
 import { useAuth } from '@/stores/auth-store';
@@ -59,7 +59,7 @@ import type {
   AdLayoutResponse,
   AdLayoutOpenResponse,
   PrinterInfoListResponse,
-} from '@paper-gen/dto';
+} from '@publix/dto';
 
 const logger = createLogger('AdEditor');
 

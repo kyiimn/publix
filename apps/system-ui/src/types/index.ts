@@ -1,1 +1,1 @@
-export type {} from '@paper-gen/dto';
+export type {} from '@publix/dto';

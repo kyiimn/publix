@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { createLogger } from '@paper-gen/core';
-import { drawBorder, drawBackground, drawTableBorderEdges, drawDiagonals, drawTextDecorations } from '@paper-gen/imaging';
+import { createLogger } from '@publix/core';
+import { drawBorder, drawBackground, drawTableBorderEdges, drawDiagonals, drawTextDecorations } from '@publix/imaging';
 import { PDFDocument, PDFFont, cmyk, degrees } from 'pdf-lib';
 import {
   pushGraphicsState,

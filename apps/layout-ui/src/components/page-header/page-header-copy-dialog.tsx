@@ -1,6 +1,6 @@
 import * as React from 'react';
 import { Copy } from 'lucide-react';
-import type { PageHeaderResponse } from '@paper-gen/dto';
+import type { PageHeaderResponse } from '@publix/dto';
 import {
   Dialog,
   DialogClose,

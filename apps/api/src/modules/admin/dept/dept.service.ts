@@ -1,9 +1,9 @@
-import { prisma } from "@paper-gen/db";
-import { createLogger } from "@paper-gen/core";
+import { prisma } from "@publix/db";
+import { createLogger } from "@publix/core";
 import { HttpError } from "@/lib/http-error";
 import { throwPrismaAsHttpError } from "@/lib/db-error";
-import { DEFAULT_LIMIT } from "@paper-gen/dto";
-import type { CreateDeptRequest, UpdateDeptRequest, DeptListQuery } from "@paper-gen/dto";
+import { DEFAULT_LIMIT } from "@publix/dto";
+import type { CreateDeptRequest, UpdateDeptRequest, DeptListQuery } from "@publix/dto";
 
 const logger = createLogger("DeptService");
 

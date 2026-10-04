@@ -6,7 +6,7 @@ import type {
   PageTemplateResponse,
   PageStructListResponse,
   PageHeaderListResponse,
-} from '@paper-gen/dto';
+} from '@publix/dto';
 import { useWorkspace } from '@/contexts/workspace-context';
 import { fetchApi, fetchBlob, ApiError, buildQueryString } from '@/lib/api';
 import { Button } from '@/components/ui/button';

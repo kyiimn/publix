@@ -5,7 +5,7 @@ import { z } from 'zod';
 import { columns } from '@/components/company/columns';
 import { CompanyDialog } from '@/components/company/company-dialog';
 import type { CompanyFormData } from '@/components/company/company-dialog';
-import type { CompanyResponse, CompanyListResponse } from '@paper-gen/dto';
+import type { CompanyResponse, CompanyListResponse } from '@publix/dto';
 import { fetchApi, ApiError, buildQueryString } from '@/lib/api';
 import { DataTable } from '@/components/data-table/data-table';
 import { Input } from '@/components/ui/input';

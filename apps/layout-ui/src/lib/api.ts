@@ -6,7 +6,7 @@
  * are HttpOnly cookies managed by the backend. No client-side token storage.
  */
 
-import { resolveErrorMessage } from '@paper-gen/core';
+import { resolveErrorMessage } from '@publix/core';
 
 /**
  * Build a URL query string from an object, skipping undefined/null values.
@@ -65,7 +65,7 @@ export class ApiError extends Error {
  * Maps an ApiError to a user-facing Korean message.
  *
  * Delegates code/message/status resolution to the centralized
- * `resolveErrorMessage` in `@paper-gen/core`, then applies two UI-specific
+ * `resolveErrorMessage` in `@publix/core`, then applies two UI-specific
  * overrides that the shared helper does not cover:
  * - 422 field-error extraction (first field-level message)
  * - `TypeError: Failed to fetch` → network connection message

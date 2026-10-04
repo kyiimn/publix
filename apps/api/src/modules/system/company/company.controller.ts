@@ -1,10 +1,10 @@
 import { Request, Response, NextFunction } from "express";
 import { CompanyService } from "./company.service";
-import { createCompanySchema, updateCompanySchema, companyUidParamSchema, companyListQuerySchema } from "@paper-gen/dto";
+import { createCompanySchema, updateCompanySchema, companyUidParamSchema, companyListQuerySchema } from "@publix/dto";
 import type { CompanyEntity } from "./company.types";
 import { logService } from "@/modules/log/log.service";
 import { extractSystemActor } from "@/modules/log/log-context";
-import { LogAction, LogModule } from "@paper-gen/db";
+import { LogAction, LogModule } from "@publix/db";
 
 /**
  * Format a CompanyEntity (with nested role) into a flat API response.

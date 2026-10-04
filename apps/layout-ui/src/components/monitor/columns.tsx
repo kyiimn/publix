@@ -1,6 +1,6 @@
 import type { ColumnDef } from '@tanstack/react-table';
 import { DataTableColumnHeader } from '@/components/data-table/data-table-column-header';
-import { PrintControlRow, PRINT_STATUS_LABELS, PRINT_STATUS_STYLES, PAGE_STATUS_LABELS, PAGE_STATUS_STYLES } from '@paper-gen/dto';
+import { PrintControlRow, PRINT_STATUS_LABELS, PRINT_STATUS_STYLES, PAGE_STATUS_LABELS, PAGE_STATUS_STYLES } from '@publix/dto';
 import { cn } from '@/lib/utils';
 
 const COLOR_TYPE_LABELS: Record<string, string> = {

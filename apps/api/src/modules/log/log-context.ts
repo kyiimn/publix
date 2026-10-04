@@ -1,4 +1,4 @@
-import type { LogAction, LogModule } from "@paper-gen/db";
+import type { LogAction, LogModule } from "@publix/db";
 import type { AuthUserEntity } from "@/modules/auth/auth.types";
 
 /**

@@ -345,7 +345,7 @@ Example: to activate the `image` type:
 ## 12. Operations / Deployment Notes
 
 - **Container deployment** — set `STORAGE_BASE_DIR` to a **volume mount path**. Images cannot be kept stateless, so
-  a persistent volume like `/var/lib/paper-gen/storage` is mandatory. Container restarts lose data.
+  a persistent volume like `/var/lib/publix/storage` is mandatory. Container restarts lose data.
 - **Backup** — snapshot the entire `STORAGE_BASE_DIR`. The `font/` / `template/` directories are the core.
   DB and storage are backed up separately.
 - **Permissions** — the Node process needs `rwx` on `STORAGE_BASE_DIR`. `mkdir -p` auto-creates the leaf,

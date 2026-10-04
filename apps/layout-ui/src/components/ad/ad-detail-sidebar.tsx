@@ -1,6 +1,6 @@
 import * as React from 'react';
 import { FileIcon } from 'lucide-react';
-import type { AdResponse } from '@paper-gen/dto';
+import type { AdResponse } from '@publix/dto';
 import { fetchBlob, arrayBufferToBase64 } from '@/lib/api';
 import { formatDateTime, pxToMm } from '@/lib/utils';
 import { Separator } from '@/components/ui/separator';

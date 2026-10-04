@@ -1,6 +1,6 @@
 import type { EditManager } from 'layout-element/react';
 import type { PlaceGunItem, BoxData as LayoutBoxData } from 'layout-element/react';
-import type { ArticleResponse, ImageResponse, AdResponse, PagePatternResponse } from '@paper-gen/dto';
+import type { ArticleResponse, ImageResponse, AdResponse, PagePatternResponse } from '@publix/dto';
 
 /**
  * PlaceGun에 항목을 추가한다.

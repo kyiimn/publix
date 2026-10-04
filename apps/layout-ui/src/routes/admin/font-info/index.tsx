@@ -4,7 +4,7 @@ import type { OnChangeFn, SortingState } from '@tanstack/react-table';
 import { z } from 'zod';
 import { columns } from '@/components/font-info/columns';
 import { FontInfoDialog, type FontInfoFormData } from '@/components/font-info/font-info-dialog';
-import type { FontInfoResponse, FontInfoListResponse } from '@paper-gen/dto';
+import type { FontInfoResponse, FontInfoListResponse } from '@publix/dto';
 import { fetchApi, ApiError, buildQueryString } from '@/lib/api';
 import { DataTable } from '@/components/data-table/data-table';
 import { useCrudRowMenu } from '@/hooks/use-crud-row-menu';

@@ -7,7 +7,7 @@ import type {
   PageTemplateResponse,
   PageTemplateListResponse,
   PageStructListResponse,
-} from '@paper-gen/dto';
+} from '@publix/dto';
 import { useWorkspace } from '@/contexts/workspace-context';
 import { fetchApi, ApiError, buildQueryString, fetchBlob } from '@/lib/api';
 import { DataTable } from '@/components/data-table/data-table';

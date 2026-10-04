@@ -1,5 +1,5 @@
 import * as React from 'react';
-import type { PrinterInfoResponse } from '@paper-gen/dto';
+import type { PrinterInfoResponse } from '@publix/dto';
 import {
   Dialog,
   DialogContent,

@@ -1,7 +1,7 @@
-import { createLogger } from '@paper-gen/core';
-import { prisma } from '@paper-gen/db';
-import type { PrintStatus, ColorType } from '@paper-gen/db';
-import { buildStorageDir } from '@paper-gen/storage';
+import { createLogger } from '@publix/core';
+import { prisma } from '@publix/db';
+import type { PrintStatus, ColorType } from '@publix/db';
+import { buildStorageDir } from '@publix/storage';
 import { join } from 'node:path';
 import type { PageData } from 'layout-element/engine';
 import { storage } from './storage.js';

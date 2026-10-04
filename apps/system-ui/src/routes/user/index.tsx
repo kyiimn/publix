@@ -5,7 +5,7 @@ import { z } from 'zod';
 import { createColumns } from '@/components/user/columns';
 import { UserDialog } from '@/components/user/user-dialog';
 import type { UserFormData, UserEditFormData } from '@/components/user/user-dialog';
-import type { UserResponse, UserListResponse, CompanyResponse, CompanyListResponse, DeptResponse, DeptListResponse, CheckLoginIdResponse, MediaListResponse } from '@paper-gen/dto';
+import type { UserResponse, UserListResponse, CompanyResponse, CompanyListResponse, DeptResponse, DeptListResponse, CheckLoginIdResponse, MediaListResponse } from '@publix/dto';
 import { fetchApi, ApiError, buildQueryString } from '@/lib/api';
 import { DataTable } from '@/components/data-table/data-table';
 import { Input } from '@/components/ui/input';

@@ -2,7 +2,7 @@ import express, { Application, Request, Response, NextFunction } from "express";
 import cors from "cors";
 import cookieParser from "cookie-parser";
 import { ZodError } from "zod";
-import { createLogger, ErrorCode } from "@paper-gen/core";
+import { createLogger, ErrorCode } from "@publix/core";
 import { allowIP } from "@/middlewares/ip-filter.middleware";
 import { decimalJsonMiddleware } from "@/middlewares/decimal-json.middleware";
 import { requestIdMiddleware } from "@/modules/log/request-id.middleware";

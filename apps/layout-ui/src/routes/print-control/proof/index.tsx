@@ -28,7 +28,7 @@ import {
   ContextMenuItem,
   ContextMenuTrigger,
 } from '@/components/ui/context-menu';
-import type { ProofPrintControlRow, ProofPrintControlRowListResponse } from '@paper-gen/dto';
+import type { ProofPrintControlRow, ProofPrintControlRowListResponse } from '@publix/dto';
 import { proofColumns } from '@/components/monitor/proof-columns';
 
 const today = (): string => {

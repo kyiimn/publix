@@ -21,7 +21,7 @@ import {
 } from '@/components/ui/select';
 import { fetchApi } from '@/lib/api';
 import { cmykToHex } from '@/lib/cmyk-to-rgb';
-import type { ColorInfoListResponse } from '@paper-gen/dto';
+import type { ColorInfoListResponse } from '@publix/dto';
 import type { BoxBorderStyle } from 'layout-element/react';
 import { TableProperties, SquareDashedTopSolid, Palette, Droplet, Split, Ruler, MoveDiagonal, MoveDiagonal2 } from 'lucide-react';
 import {

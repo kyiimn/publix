@@ -1,5 +1,5 @@
 /**
- * Shared internal utilities for the @paper-gen/imaging package.
+ * Shared internal utilities for the @publix/imaging package.
  *
  * Not exported publicly — internal helpers only.
  */

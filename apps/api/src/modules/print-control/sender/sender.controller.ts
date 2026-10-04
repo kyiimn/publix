@@ -1,10 +1,10 @@
 import { Request, Response, NextFunction } from "express";
 import { requireUser } from "@/lib/request-guards";
-import { printControlListQuerySchema, assignOutputSchema, printControlPreviewQuerySchema, unpressPageSchema, unpressAdSchema } from "@paper-gen/dto";
+import { printControlListQuerySchema, assignOutputSchema, printControlPreviewQuerySchema, unpressPageSchema, unpressAdSchema } from "@publix/dto";
 import { SenderService } from "./sender.service";
 import { logService } from "@/modules/log/log.service";
 import { extractActor } from "@/modules/log/log-context";
-import { LogAction, LogModule } from "@paper-gen/db";
+import { LogAction, LogModule } from "@publix/db";
 
 export class SenderController {
   constructor(private readonly _service: SenderService) {}

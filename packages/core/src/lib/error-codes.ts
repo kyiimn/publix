@@ -20,7 +20,7 @@
  *
  * @example
  * ```typescript
- * import { resolveErrorMessage, type ErrorCode } from '@paper-gen/core';
+ * import { resolveErrorMessage, type ErrorCode } from '@publix/core';
  *
  * // In a UI catch block:
  * catch (err) {
@@ -35,7 +35,7 @@
 // ── Error code constants ────────────────────────────────────────────
 
 /**
- * Machine-readable error codes used across the paper-gen API.
+ * Machine-readable error codes used across the publix API.
  *
  * Each code travels over the wire in the `code` field of
  * `{ ok: false, message, code }` error envelopes. Clients map these to
@@ -150,7 +150,7 @@ export type ErrorCode = (typeof ErrorCode)[keyof typeof ErrorCode];
  *
  * @example
  * ```typescript
- * import { ERROR_MESSAGES_KR, ErrorCode } from '@paper-gen/core';
+ * import { ERROR_MESSAGES_KR, ErrorCode } from '@publix/core';
  *
  * const msg: string = ERROR_MESSAGES_KR[ErrorCode.INVALID_CREDENTIALS];
  * // → '아이디 또는 비밀번호가 올바르지 않습니다.'
@@ -246,7 +246,7 @@ export const ERROR_MESSAGES_KR: Readonly<Record<ErrorCode, string>> = {
  *
  * @example
  * ```typescript
- * import { LEGACY_MESSAGE_MAP_KR } from '@paper-gen/core';
+ * import { LEGACY_MESSAGE_MAP_KR } from '@publix/core';
  *
  * const kr = LEGACY_MESSAGE_MAP_KR['Invalid credentials'];
  * // → '아이디 또는 비밀번호가 올바르지 않습니다.'
@@ -278,7 +278,7 @@ export const LEGACY_MESSAGE_MAP_KR: Readonly<Record<string, string>> = {
  *
  * @example
  * ```typescript
- * import { HTTP_STATUS_MESSAGES_KR } from '@paper-gen/core';
+ * import { HTTP_STATUS_MESSAGES_KR } from '@publix/core';
  *
  * const msg = HTTP_STATUS_MESSAGES_KR[500];
  * // → '서버에 오류가 발생했습니다. 잠시 후 다시 시도해주세요.'
@@ -317,7 +317,7 @@ export const HTTP_STATUS_MESSAGES_KR: Readonly<Record<number, string>> = {
  *
  * @example
  * ```typescript
- * import { resolveErrorMessage } from '@paper-gen/core';
+ * import { resolveErrorMessage } from '@publix/core';
  *
  * // Code-based resolution (modern server)
  * resolveErrorMessage('INVALID_CREDENTIALS', 'Invalid credentials', 401);

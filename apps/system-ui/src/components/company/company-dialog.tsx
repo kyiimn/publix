@@ -1,6 +1,6 @@
 import * as React from 'react';
 import { z } from 'zod';
-import type { CompanyResponse } from '@paper-gen/dto';
+import type { CompanyResponse } from '@publix/dto';
 import {
   AlertDialog,
   AlertDialogAction,

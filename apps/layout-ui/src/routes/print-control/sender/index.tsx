@@ -9,7 +9,7 @@ import { useAutoRefresh } from '@/hooks/use-auto-refresh';
 import { DataTable } from '@/components/data-table/data-table';
 import { LayoutEditor } from '@/components/editor/layout-editor';
 import type { PageData } from 'layout-element/react';
-import type { EditionListResponse } from '@paper-gen/dto';
+import type { EditionListResponse } from '@publix/dto';
 import { Button } from '@/components/ui/button';
 import { DatePicker } from '@/components/ui/date-picker';
 import {
@@ -21,7 +21,7 @@ import {
 } from '@/components/ui/select';
 import { PanelResizer } from '@/components/sender/panel-resizer';
 import { OutputSelectDialog } from '@/components/sender/output-select-dialog';
-import type { PrintControlRow, PrintControlListResponse } from '@paper-gen/dto';
+import type { PrintControlRow, PrintControlListResponse } from '@publix/dto';
 import { columns } from '@/components/sender/columns';
 import {
   ContextMenu,

@@ -1,10 +1,10 @@
-import { prisma } from "@paper-gen/db";
-import { createLogger } from "@paper-gen/core";
+import { prisma } from "@publix/db";
+import { createLogger } from "@publix/core";
 import { HttpError } from "@/lib/http-error";
 import { throwPrismaAsHttpError } from "@/lib/db-error";
 import { assertMediaOwnership } from "@/lib/scope-assertions";
-import { DEFAULT_LIMIT } from "@paper-gen/dto";
-import type { CreateHolidayRequest, UpdateHolidayRequest, HolidayListQuery, BatchCreateByPublicHolidayRequest, DeleteAllHolidayQuery, PublicHolidayItemResponse } from "@paper-gen/dto";
+import { DEFAULT_LIMIT } from "@publix/dto";
+import type { CreateHolidayRequest, UpdateHolidayRequest, HolidayListQuery, BatchCreateByPublicHolidayRequest, DeleteAllHolidayQuery, PublicHolidayItemResponse } from "@publix/dto";
 import { KOREAN_PUBLIC_HOLIDAYS, resolvePublicHolidays } from "./korean-public-holidays.js";
 import { lunarToSolar } from "./lunar-calendar.js";
 

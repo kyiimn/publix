@@ -1,5 +1,5 @@
 import * as React from 'react';
-import type { MediaResponse, MediaListResponse } from '@paper-gen/dto';
+import type { MediaResponse, MediaListResponse } from '@publix/dto';
 import { fetchApi } from '@/lib/api';
 import { useAuth } from '@/stores/auth-store';
 

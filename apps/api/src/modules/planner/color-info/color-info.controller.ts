@@ -1,6 +1,6 @@
 import { Request, Response, NextFunction } from "express";
 import { ColorInfoService } from "../../admin/color-info/color-info.service";
-import { createColorInfoSchema, updateColorInfoSchema, uidParamSchema, colorInfoListQuerySchema } from "@paper-gen/dto";
+import { createColorInfoSchema, updateColorInfoSchema, uidParamSchema, colorInfoListQuerySchema } from "@publix/dto";
 import { requireUser } from "@/lib/request-guards";
 
 export class ColorInfoController {

@@ -1,5 +1,5 @@
 import { type ColumnDef } from '@tanstack/react-table';
-import type { PrinterInfoResponse } from '@paper-gen/dto';
+import type { PrinterInfoResponse } from '@publix/dto';
 import { DataTableColumnHeader } from '@/components/data-table/data-table-column-header';
 
 export const columns: ColumnDef<PrinterInfoResponse>[] = [

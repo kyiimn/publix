@@ -10,7 +10,7 @@
 
 import { exec } from 'node:child_process';
 import { promisify } from 'node:util';
-import { createLogger } from '@paper-gen/core';
+import { createLogger } from '@publix/core';
 import { extractClipPathAsSvg, extractMaskChannelAsSvg } from '../eps/extract-clip-mask.js';
 import { isFileValid, quietUnlink } from '../lib/file-utils.js';
 
@@ -95,7 +95,7 @@ export type RenderMaskedPngOptions = {
  *
  * @example
  * ```typescript
- * import { renderMaskedPng } from '@paper-gen/imaging';
+ * import { renderMaskedPng } from '@publix/imaging';
  *
  * // With clip-path extraction (default)
  * const result = await renderMaskedPng(

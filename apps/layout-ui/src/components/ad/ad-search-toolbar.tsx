@@ -12,7 +12,7 @@ import {
   SelectValue,
 } from '@/components/ui/select';
 import { cn } from '@/lib/utils';
-import type { EditionResponse, SectionResponse, AdRegionResponse } from '@paper-gen/dto';
+import type { EditionResponse, SectionResponse, AdRegionResponse } from '@publix/dto';
 
 type AdSearchToolbarProps = {
   pubDate: string;

@@ -1,5 +1,5 @@
-import { prisma } from "@paper-gen/db";
-import { createLogger } from "@paper-gen/core";
+import { prisma } from "@publix/db";
+import { createLogger } from "@publix/core";
 import { HttpError } from "@/lib/http-error";
 import { throwPrismaAsHttpError } from "@/lib/db-error";
 import { assertMediaOwnership } from "@/lib/scope-assertions";
@@ -10,7 +10,7 @@ import type {
   WeekPlanResponse,
   CopyWeekPlanRequest,
   WeekPlanCopyResponse,
-} from "@paper-gen/dto";
+} from "@publix/dto";
 
 const logger = createLogger("WeekPlanService");
 

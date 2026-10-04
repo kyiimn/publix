@@ -8,7 +8,7 @@ import {
 } from '@/components/ui/dialog';
 import { Button } from '@/components/ui/button';
 import { fetchApi } from '@/lib/api';
-import type { FontInfoListResponse, ColorInfoListResponse } from '@paper-gen/dto';
+import type { FontInfoListResponse, ColorInfoListResponse } from '@publix/dto';
 import type { TextStyle, ParagraphStyle } from 'layout-element/react';
 import { TextStylePanel } from '@/components/editor/text-style-panel';
 import type { FontOption, ColorOption } from '@/components/editor/text-style-panel';

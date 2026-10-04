@@ -10,7 +10,7 @@ import type {
   AdInfoResponse,
   EditionResponse,
   PageListResponse,
-} from '@paper-gen/dto';
+} from '@publix/dto';
 import {
   Dialog,
   DialogClose,

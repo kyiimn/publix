@@ -1,7 +1,7 @@
 import * as React from 'react';
 import { FileIcon, UploadIcon } from 'lucide-react';
-import type { EditionResponse, SectionResponse, RegionResponse, ImageResponse } from '@paper-gen/dto';
-import { ACCEPTED_IMAGE_EXTENSIONS } from '@paper-gen/core';
+import type { EditionResponse, SectionResponse, RegionResponse, ImageResponse } from '@publix/dto';
+import { ACCEPTED_IMAGE_EXTENSIONS } from '@publix/core';
 import { Input } from '@/components/ui/input';
 import { Button } from '@/components/ui/button';
 import { DatePicker } from '@/components/ui/date-picker';

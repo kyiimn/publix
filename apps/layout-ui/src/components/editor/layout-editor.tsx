@@ -18,7 +18,7 @@ import type { BoxPosition } from 'layout-element/react';
 import type { EditManagerEvent } from 'layout-element/react';
 import { ColorRegistry, FontLoader, LayoutBoxElement } from 'layout-element';
 import { readPageDataFlushed } from '@/lib/read-page-data';
-import { createLogger } from '@paper-gen/core';
+import { createLogger } from '@publix/core';
 import { DocumentSettingDialog } from '@/components/editor/popover/document-setting-dialog';
 import type { ColumnSetting } from '@/components/editor/column-setting';
 import type { TextStyleSetting, ParagraphStyleSetting } from '@/components/editor/text-style';

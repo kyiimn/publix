@@ -1,4 +1,4 @@
-import type { ImageResponse, AdResponse } from '@paper-gen/dto';
+import type { ImageResponse, AdResponse } from '@publix/dto';
 
 export type MediaType = 'image' | 'ad';
 

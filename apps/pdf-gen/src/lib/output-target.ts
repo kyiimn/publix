@@ -1,6 +1,6 @@
-import { prisma } from '@paper-gen/db';
-import type { PrintStatus } from '@paper-gen/db';
-import { createLogger } from '@paper-gen/core';
+import { prisma } from '@publix/db';
+import type { PrintStatus } from '@publix/db';
+import { createLogger } from '@publix/core';
 import type { PrintControlTarget } from './print-control.js';
 
 const logger = createLogger('OutputTarget');

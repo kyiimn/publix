@@ -1,4 +1,4 @@
-# paper-gen — RULES.md
+# publix — RULES.md
 
 > Load on demand. Use section anchors — do not read the entire file at once.
 
@@ -112,18 +112,18 @@ const origin = import.meta.env.VITE_API_ORIGIN || '';
 
 ## LOGGER {#logger}
 
-All packages in this monorepo share the logger from `@paper-gen/core`.
+All packages in this monorepo share the logger from `@publix/core`.
 No source scan is needed — import paths and level rules are fixed.
 
 ### Import
 
 ```typescript
 // Named logger — recommended for any class or module
-import { createLogger } from '@paper-gen/core';
+import { createLogger } from '@publix/core';
 const logger = createLogger('FeatureName');
 
 // Default logger — for one-off scripts or simple entry points
-import { logger } from '@paper-gen/core';
+import { logger } from '@publix/core';
 ```
 
 ### Levels
@@ -162,10 +162,10 @@ logger.error('Payment failed', error);
 
 | Scenario | Where to define | Where to import from |
 |----------|-----------------|----------------------|
-| API request body (schema + type) | `packages/dto/src` | `@paper-gen/dto` |
-| API response shape (schema + type) | `packages/dto/src` | `@paper-gen/dto` |
-| Shared enum (status, role, …) | `packages/dto/src` | `@paper-gen/dto` |
-| Validation function | `packages/dto/src` | `@paper-gen/dto` |
+| API request body (schema + type) | `packages/dto/src` | `@publix/dto` |
+| API response shape (schema + type) | `packages/dto/src` | `@publix/dto` |
+| Shared enum (status, role, …) | `packages/dto/src` | `@publix/dto` |
+| Validation function | `packages/dto/src` | `@publix/dto` |
 | Internal domain type (not exposed via API) | inside the package | same package only |
 
 ### Directory layout
@@ -225,7 +225,7 @@ export type UserListResponse = {
 **API server — router / middleware**
 
 ```typescript
-import { CreateUserSchema } from '@paper-gen/dto';
+import { CreateUserSchema } from '@publix/dto';
 
 router.post('/users', (req, res, next) => {
   const result = CreateUserSchema.safeParse(req.body);
@@ -240,7 +240,7 @@ router.post('/users', (req, res, next) => {
 **Client — Frontend / CLI (pre-flight validation)**
 
 ```typescript
-import { CreateUserSchema, type CreateUserRequest } from '@paper-gen/dto';
+import { CreateUserSchema, type CreateUserRequest } from '@publix/dto';
 
 const validateBeforeSend = (payload: unknown): CreateUserRequest => {
   return CreateUserSchema.parse(payload); // throws ZodError on failure
@@ -281,7 +281,7 @@ All BigInt ↔ JSON serialization must go through `bigintJson` — never use nat
 ### Import
 
 ```typescript
-import { bigintJson } from '@paper-gen/core';
+import { bigintJson } from '@publix/core';
 ```
 
 ### Stringify / Parse
@@ -309,7 +309,7 @@ app.use(bigintJsonMiddleware());
 
 ```typescript
 import { bigintFetch } from '@/lib/bigint-fetch';
-import { bigintJson } from '@paper-gen/core';
+import { bigintJson } from '@publix/core';
 
 // GET — response body deserialized with bigintJson.parse
 const user = await bigintFetch<User>('/api/users/1');

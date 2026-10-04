@@ -1,6 +1,6 @@
 import { NextFunction, Request, Response } from "express";
 import ipRangeCheck from "ip-range-check";
-import { ErrorCode } from "@paper-gen/core";
+import { ErrorCode } from "@publix/core";
 
 /**
  * IP whitelist middleware.

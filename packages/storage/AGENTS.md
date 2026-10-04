@@ -52,14 +52,14 @@ import {
   FILE_TYPES,
   STORAGE_TYPES,
   getDateSource,
-} from "@paper-gen/storage";
+} from "@publix/storage";
 import type {
   IStorageProvider,
   StorageType,
   StorageDates,
   DateSource,
   FileTypeDef,
-} from "@paper-gen/storage";
+} from "@publix/storage";
 ```
 
 ## USAGE

@@ -1,5 +1,5 @@
 /**
- * Filesystem utilities for the @paper-gen/imaging package.
+ * Filesystem utilities for the @publix/imaging package.
  *
  * Internal helpers — not exported from the public surface.
  * All operations are asynchronous to avoid blocking the Node.js event loop.

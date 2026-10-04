@@ -5,7 +5,7 @@ import { z } from 'zod';
 import { columns } from '@/components/page-struct/columns';
 import { PageStructDialog, type PageStructFormData } from '@/components/page-struct/page-struct-dialog';
 import type { TextStyleSetting, ParagraphStyleSetting } from '@/components/editor/text-style';
-import type { PageStructResponse, PageStructListResponse, MediaResponse, MediaListResponse } from '@paper-gen/dto';
+import type { PageStructResponse, PageStructListResponse, MediaResponse, MediaListResponse } from '@publix/dto';
 import { fetchApi, ApiError, buildQueryString } from '@/lib/api';
 import { DataTable } from '@/components/data-table/data-table';
 import { useCrudRowMenu } from '@/hooks/use-crud-row-menu';

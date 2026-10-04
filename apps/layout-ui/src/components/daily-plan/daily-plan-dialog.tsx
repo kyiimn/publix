@@ -10,7 +10,7 @@ import type {
   UserResponse,
   AdInfoResponse,
   PageListResponse,
-} from '@paper-gen/dto';
+} from '@publix/dto';
 import {
   AlertDialog,
   AlertDialogAction,

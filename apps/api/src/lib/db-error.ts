@@ -1,5 +1,5 @@
-import { isPrismaError, Prisma } from "@paper-gen/db";
-import { createLogger } from "@paper-gen/core";
+import { isPrismaError, Prisma } from "@publix/db";
+import { createLogger } from "@publix/core";
 import { HttpError } from "./http-error";
 
 const logger = createLogger("db-error");

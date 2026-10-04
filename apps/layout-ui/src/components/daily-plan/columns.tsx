@@ -1,5 +1,5 @@
 import { type ColumnDef } from '@tanstack/react-table';
-import type { PagePlanResponse } from '@paper-gen/dto';
+import type { PagePlanResponse } from '@publix/dto';
 import { DataTableColumnHeader } from '@/components/data-table/data-table-column-header';
 
 const COLOR_TYPE_LABELS: Record<string, string> = {

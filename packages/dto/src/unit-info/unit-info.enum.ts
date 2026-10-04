@@ -6,7 +6,7 @@
 /**
  * 글자크기 표시 단위.
  * `packages/db/prisma/schema.prisma`의 `UnitInfo.fontSize`(VarChar 10)에 저장되는 값과
- * 동기화되어야 한다. `@paper-gen` 조판 엔진 저장 단위는 mm이며, 이 값은 UI 표시 단위다
+ * 동기화되어야 한다. `@publix` 조판 엔진 저장 단위는 mm이며, 이 값은 UI 표시 단위다
  * (변환 공식: `RULES.md#units`).
  *
  * @example

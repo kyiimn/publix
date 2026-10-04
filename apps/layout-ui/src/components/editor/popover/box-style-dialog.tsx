@@ -19,7 +19,7 @@ import {
 } from '@/components/ui/select';
 import { fetchApi } from '@/lib/api';
 import { cmykToHex } from '@/lib/cmyk-to-rgb';
-import type { ColorInfoListResponse } from '@paper-gen/dto';
+import type { ColorInfoListResponse } from '@publix/dto';
 import type { BoxRole, BoxBorderStyle, BoxPosition } from 'layout-element/react';
 import { BOX_POSITION_OPTIONS } from '@/components/editor/box-position';
 import { Z_INDEX_MAX_LAYOUT } from 'layout-element';

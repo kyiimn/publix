@@ -14,7 +14,7 @@ import {
   assembleStyleFromEntries,
 } from '@/components/text-style-preset/text-style-preset-entries';
 import type { FontOption, ColorOption } from '@/components/editor/text-style-panel';
-import type { TextStylePresetResponse, TextStylePresetListResponse, MediaListResponse } from '@paper-gen/dto';
+import type { TextStylePresetResponse, TextStylePresetListResponse, MediaListResponse } from '@publix/dto';
 import { fetchApi, ApiError, buildQueryString } from '@/lib/api';
 import { DataTable } from '@/components/data-table/data-table';
 import {
@@ -41,7 +41,7 @@ import {
 } from '@/components/ui/select';
 import { useSaveRouteSearch } from '@/contexts/route-search-memory-context';
 import { SplitPaneBar } from '@/components/ui/split-pane-bar';
-import { createLogger } from '@paper-gen/core';
+import { createLogger } from '@publix/core';
 
 const logger = createLogger('TextStylePreset');
 

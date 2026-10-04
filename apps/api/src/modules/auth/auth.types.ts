@@ -1,4 +1,4 @@
-import { UserInfo, UserToken } from "@paper-gen/db";
+import { UserInfo, UserToken } from "@publix/db";
 
 /** User entity without password — safe to return in API responses.
  * Includes company and department info resolved through the user's department,

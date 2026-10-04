@@ -9,7 +9,7 @@ import { useAutoRefresh } from '@/hooks/use-auto-refresh';
 import { DataTable } from '@/components/data-table/data-table';
 import { LayoutEditor } from '@/components/editor/layout-editor';
 import type { PageData } from 'layout-element/react';
-import type { EditionListResponse } from '@paper-gen/dto';
+import type { EditionListResponse } from '@publix/dto';
 import { Button } from '@/components/ui/button';
 import { DatePicker } from '@/components/ui/date-picker';
 import {
@@ -22,7 +22,7 @@ import {
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { PanelResizer } from '@/components/monitor/panel-resizer';
 import { PageThumbnailGrid, rowKey } from '@/components/monitor/page-thumbnail-grid';
-import type { PrintControlRow, PrintControlListResponse } from '@paper-gen/dto';
+import type { PrintControlRow, PrintControlListResponse } from '@publix/dto';
 import { columns } from '@/components/monitor/columns';
 
 const COLOR_TYPE_LABELS: Record<string, string> = {

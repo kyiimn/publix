@@ -1,14 +1,14 @@
-import { prisma } from "@paper-gen/db";
-import { createLogger } from "@paper-gen/core";
+import { prisma } from "@publix/db";
+import { createLogger } from "@publix/core";
 import { HttpError } from "@/lib/http-error";
 import { throwPrismaAsHttpError } from "@/lib/db-error";
 import { InitialLayoutBuilder } from "@/modules/editor/page-layout/initial-layout-builder";
 import { resolvePrintTarget } from "../print-control-helpers";
-import { buildStorageDir } from "@paper-gen/storage";
+import { buildStorageDir } from "@publix/storage";
 import { storage } from "@/lib/storage";
 import { join } from "node:path";
-import type { PrintControlListQuery, PrintControlRow, PrintControlListResponse, AssignOutputRequest, PrintControlPreviewQuery, UnpressPageRequest, UnpressAdRequest, PrintStatusValue } from "@paper-gen/dto";
-import type { PageStatusValue } from "@paper-gen/dto";
+import type { PrintControlListQuery, PrintControlRow, PrintControlListResponse, AssignOutputRequest, PrintControlPreviewQuery, UnpressPageRequest, UnpressAdRequest, PrintStatusValue } from "@publix/dto";
+import type { PageStatusValue } from "@publix/dto";
 
 const logger = createLogger("SenderService");
 

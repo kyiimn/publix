@@ -1,10 +1,10 @@
 import { Request, Response, NextFunction } from "express";
 import { AdInfoService } from "./ad-info.service";
-import { createAdInfoSchema, updateAdInfoSchema, uidParamSchema, adInfoListQuerySchema } from "@paper-gen/dto";
+import { createAdInfoSchema, updateAdInfoSchema, uidParamSchema, adInfoListQuerySchema } from "@publix/dto";
 import { requireUser } from "@/lib/request-guards";
 import { logService } from "@/modules/log/log.service";
 import { extractActor } from "@/modules/log/log-context";
-import { LogAction, LogModule } from "@paper-gen/db";
+import { LogAction, LogModule } from "@publix/db";
 
 export class AdInfoController {
   constructor(private readonly _service: AdInfoService) {}

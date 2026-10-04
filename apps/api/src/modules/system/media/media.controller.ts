@@ -1,11 +1,11 @@
 import { Request, Response, NextFunction } from "express";
 import { MediaService } from "@/modules/admin/media/media.service";
-import { createMediaSchema, updateMediaSchema, mediaListQuerySchema } from "@paper-gen/dto";
-import type { MediaResponse } from "@paper-gen/dto";
+import { createMediaSchema, updateMediaSchema, mediaListQuerySchema } from "@publix/dto";
+import type { MediaResponse } from "@publix/dto";
 import { requireScopeCompany, requireScopeMedia } from "@/lib/request-guards";
 import { logService } from "@/modules/log/log.service";
 import { extractSystemActor } from "@/modules/log/log-context";
-import { LogAction, LogModule } from "@paper-gen/db";
+import { LogAction, LogModule } from "@publix/db";
 
 const formatScopeMedia = (media: { company: { name: string }; [k: string]: unknown }) => {
   const { company, ...rest } = media;

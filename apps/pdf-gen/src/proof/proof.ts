@@ -1,7 +1,7 @@
-import { createLogger, getTempDir } from '@paper-gen/core';
-import { prisma } from '@paper-gen/db';
-import type { ProofPrintPageType, ProofPrintStatus } from '@paper-gen/db';
-import { buildStoragePath } from '@paper-gen/storage';
+import { createLogger, getTempDir } from '@publix/core';
+import { prisma } from '@publix/db';
+import type { ProofPrintPageType, ProofPrintStatus } from '@publix/db';
+import { buildStoragePath } from '@publix/storage';
 import type { PageData } from 'layout-element/engine';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';

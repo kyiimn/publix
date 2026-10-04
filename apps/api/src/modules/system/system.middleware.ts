@@ -1,6 +1,6 @@
 import { Request, Response, NextFunction } from "express";
-import { prisma } from "@paper-gen/db";
-import { companyScopeParamSchema, mediaScopeParamSchema } from "@paper-gen/dto";
+import { prisma } from "@publix/db";
+import { companyScopeParamSchema, mediaScopeParamSchema } from "@publix/dto";
 import { HttpError } from "@/lib/http-error";
 
 /**

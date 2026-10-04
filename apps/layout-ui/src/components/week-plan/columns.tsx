@@ -1,5 +1,5 @@
 import { type ColumnDef } from '@tanstack/react-table';
-import type { WeekPlanResponse } from '@paper-gen/dto';
+import type { WeekPlanResponse } from '@publix/dto';
 import { DataTableColumnHeader } from '@/components/data-table/data-table-column-header';
 
 const DAY_LABELS: readonly string[] = ['일', '월', '화', '수', '목', '금', '토'];

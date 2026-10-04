@@ -1,5 +1,5 @@
 {
-  "name": "@paper-gen/pdf-gen",
+  "name": "@publix/pdf-gen",
   "version": "0.1.0",
   "private": true,
   "type": "module",
@@ -15,10 +15,10 @@
     "test:coverage": "vitest run --coverage"
   },
   "dependencies": {
-    "@paper-gen/core": "workspace:*",
-    "@paper-gen/db": "workspace:*",
-    "@paper-gen/imaging": "workspace:*",
-    "@paper-gen/storage": "workspace:*",
+    "@publix/core": "workspace:*",
+    "@publix/db": "workspace:*",
+    "@publix/imaging": "workspace:*",
+    "@publix/storage": "workspace:*",
     "@pdf-lib/fontkit": "^1.1.1",
     "layout-element": "workspace:*",
     "pdf-lib": "^1.17.1",

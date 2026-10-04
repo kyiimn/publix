@@ -1,10 +1,10 @@
 import { Request, Response, NextFunction } from "express";
 import { MediaAiService } from "@/modules/admin/media/media-ai.service";
-import { upsertMediaAiSchema } from "@paper-gen/dto";
+import { upsertMediaAiSchema } from "@publix/dto";
 import { requireScopeCompany, requireScopeMedia } from "@/lib/request-guards";
 import { logService } from "@/modules/log/log.service";
 import { extractSystemActor } from "@/modules/log/log-context";
-import { LogAction, LogModule } from "@paper-gen/db";
+import { LogAction, LogModule } from "@publix/db";
 
 /**
  * System-scoped MediaAI controller.

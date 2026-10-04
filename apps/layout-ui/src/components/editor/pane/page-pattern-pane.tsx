@@ -1,11 +1,11 @@
 import * as React from 'react';
 import type { ColumnDef, OnChangeFn, SortingState } from '@tanstack/react-table';
-import { createLogger } from '@paper-gen/core';
+import { createLogger } from '@publix/core';
 import type {
   PagePatternListResponse,
   PagePatternResponse,
   PagePatternType,
-} from '@paper-gen/dto';
+} from '@publix/dto';
 import { DataTable } from '@/components/data-table/data-table';
 import { DataTableColumnHeader } from '@/components/data-table/data-table-column-header';
 import {

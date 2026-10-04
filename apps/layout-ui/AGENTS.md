@@ -129,7 +129,7 @@ src/
 - Route search schema via `validateSearch` with Zod — `search`, `page`, `limit`, plus domain-specific filters.
 - `useDebouncedSearch` for search input; `usePlannerMedia()` (or equivalent) for media-scoped filtering.
 - `useSaveRouteSearch()` at the top of the page component — auto-saves current search params to `RouteSearchMemoryProvider` so navigating away and back restores them.
-- `createLogger('{Domain}')` from `@paper-gen/core` — no `console.log`.
+- `createLogger('{Domain}')` from `@publix/core` — no `console.log`.
 
 ### When to split
 

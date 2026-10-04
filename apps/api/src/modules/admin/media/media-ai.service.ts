@@ -1,8 +1,8 @@
-import { prisma } from "@paper-gen/db";
-import { createLogger, ErrorCode } from "@paper-gen/core";
+import { prisma } from "@publix/db";
+import { createLogger, ErrorCode } from "@publix/core";
 import { HttpError } from "@/lib/http-error";
 import { throwPrismaAsHttpError } from "@/lib/db-error";
-import type { UpsertMediaAiRequest, MediaAiResponse } from "@paper-gen/dto";
+import type { UpsertMediaAiRequest, MediaAiResponse } from "@publix/dto";
 
 const logger = createLogger("MediaAiService");
 

@@ -1,4 +1,4 @@
-# ENDPOINT.md — paper-gen API
+# ENDPOINT.md — publix API
 
 Auto-generated reference of all HTTP endpoints, request/response shapes, and middleware chains.
 **Source implementation takes priority.** If this doc conflicts with code, the code is correct.

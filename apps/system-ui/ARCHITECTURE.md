@@ -28,7 +28,7 @@ system-ui/
 │   │   └── api.ts             # API client (fetchApi + ApiError)
 │   ├── stores/
 │   └── types/
-│       └── index.ts            # Re-exports from @paper-gen/dto
+│       └── index.ts            # Re-exports from @publix/dto
 ├── public/
 ├── AGENTS.md · RULES.md · ARCHITECTURE.md
 ├── package.json · tsconfig.json · vite.config.ts · eslint.config.js
@@ -45,7 +45,7 @@ system-ui/
 | Route tree (generated) | `src/routeTree.gen.ts` |
 | API client | `src/lib/api.ts` |
 | State | `src/stores/` |
-| Shared types | `src/types/index.ts` (re-exports from `@paper-gen/dto`) |
+| Shared types | `src/types/index.ts` (re-exports from `@publix/dto`) |
 | Tailwind utilities | `src/lib/utils.ts` (cn utility for class merging) |
 
 ---
@@ -121,8 +121,8 @@ const handleSubmit = (e: React.FormEvent): void => { /* ... */ };
 
 | Concern | Package | Import |
 |---------|---------|--------|
-| Logger | `@paper-gen/core` | `import { createLogger, logger } from '@paper-gen/core'` |
-| DTO / Schemas | `@paper-gen/dto` | `import { UserSchema, type IUserResponse } from '@paper-gen/dto'` |
+| Logger | `@publix/core` | `import { createLogger, logger } from '@publix/core'` |
+| DTO / Schemas | `@publix/dto` | `import { UserSchema, type IUserResponse } from '@publix/dto'` |
 
 ---
 

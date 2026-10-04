@@ -1,5 +1,5 @@
-import { prisma } from "@paper-gen/db";
-import { ErrorCode } from "@paper-gen/core";
+import { prisma } from "@publix/db";
+import { ErrorCode } from "@publix/core";
 import { HttpError } from "./http-error";
 
 /**

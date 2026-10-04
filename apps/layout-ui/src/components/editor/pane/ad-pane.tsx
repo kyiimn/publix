@@ -1,7 +1,7 @@
 import * as React from 'react';
 import type { ColumnDef, OnChangeFn, SortingState } from '@tanstack/react-table';
 import { FileIcon, Plus } from 'lucide-react';
-import { createLogger } from '@paper-gen/core';
+import { createLogger } from '@publix/core';
 import type {
   AdListResponse,
   AdRegionListResponse,
@@ -11,7 +11,7 @@ import type {
   EditionResponse,
   SectionListResponse,
   SectionResponse,
-} from '@paper-gen/dto';
+} from '@publix/dto';
 import { DataTable } from '@/components/data-table/data-table';
 import { DataTableColumnHeader } from '@/components/data-table/data-table-column-header';
 import { AdUploadDialog } from '@/components/ad/ad-upload-dialog';

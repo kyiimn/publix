@@ -1,6 +1,6 @@
 import { Request, Response, NextFunction } from "express";
 import { HolidayService } from "../../admin/holiday/holiday.service";
-import { createHolidaySchema, updateHolidaySchema, uidParamSchema, holidayListQuerySchema, batchCreateByPublicHolidaySchema, deleteAllHolidayQuerySchema, publicHolidayListQuerySchema } from "@paper-gen/dto";
+import { createHolidaySchema, updateHolidaySchema, uidParamSchema, holidayListQuerySchema, batchCreateByPublicHolidaySchema, deleteAllHolidayQuerySchema, publicHolidayListQuerySchema } from "@publix/dto";
 import { requireUser } from "@/lib/request-guards";
 
 export class HolidayController {

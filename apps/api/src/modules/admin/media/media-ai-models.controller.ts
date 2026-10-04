@@ -1,6 +1,6 @@
 import { Request, Response, NextFunction } from "express";
 import { MediaAiModelsService } from "./media-ai-models.service";
-import { aiModelsQuerySchema } from "@paper-gen/dto";
+import { aiModelsQuerySchema } from "@publix/dto";
 import { requireUser } from "@/lib/request-guards";
 
 /**

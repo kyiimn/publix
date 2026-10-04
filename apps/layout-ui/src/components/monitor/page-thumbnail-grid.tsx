@@ -1,6 +1,6 @@
 import * as React from 'react';
-import type { PrintControlRow } from '@paper-gen/dto';
-import { PAGE_STATUS_LABELS, PAGE_STATUS_STYLES, PRINT_STATUS_LABELS, PRINT_STATUS_STYLES } from '@paper-gen/dto';
+import type { PrintControlRow } from '@publix/dto';
+import { PAGE_STATUS_LABELS, PAGE_STATUS_STYLES, PRINT_STATUS_LABELS, PRINT_STATUS_STYLES } from '@publix/dto';
 import { LayoutPage, LayoutProvider, useLayoutContext } from 'layout-element/react';
 import type { LayoutPageElement } from 'layout-element';
 import type { PageData } from 'layout-element/react';

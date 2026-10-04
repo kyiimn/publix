@@ -1,7 +1,7 @@
-import { createLogger } from '@paper-gen/core';
-import { buildStoragePath, buildStorageDir } from '@paper-gen/storage';
+import { createLogger } from '@publix/core';
+import { buildStoragePath, buildStorageDir } from '@publix/storage';
 import { join } from 'node:path';
-import type { PrintStatus } from '@paper-gen/db';
+import type { PrintStatus } from '@publix/db';
 import { fetchPrintControl, readPrintControlFile, type PrintControlTarget } from '../lib/print-control.js';
 import { generateDocumentPdf } from '../document-pdf/index.js';
 import { storage } from '../lib/storage.js';

@@ -8,7 +8,7 @@
  */
 
 import { exec } from 'node:child_process';
-import { createLogger } from '@paper-gen/core';
+import { createLogger } from '@publix/core';
 import { promisify } from 'node:util';
 
 const execAsync = promisify(exec);

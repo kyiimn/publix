@@ -122,17 +122,17 @@ src/routes/
 
 ## LOGGER {#logger}
 
-All packages in this monorepo share the logger from `@paper-gen/core`.
+All packages in this monorepo share the logger from `@publix/core`.
 
 ### Import
 
 ```typescript
 // Named logger — recommended for hooks, API clients, and route loaders
-import { createLogger } from '@paper-gen/core';
+import { createLogger } from '@publix/core';
 const logger = createLogger('SystemUI');
 
 // Default logger — for simple one-off files
-import { logger } from '@paper-gen/core';
+import { logger } from '@publix/core';
 ```
 
 ### Levels
@@ -158,12 +158,12 @@ import { logger } from '@paper-gen/core';
 
 > Apply when any API endpoint returns Prisma `BigInt` fields.
 
-All BigInt ↔ JSON serialization must go through `bigintJson` from `@paper-gen/core`.
+All BigInt ↔ JSON serialization must go through `bigintJson` from `@publix/core`.
 
 ### Import
 
 ```typescript
-import { bigintJson } from '@paper-gen/core';
+import { bigintJson } from '@publix/core';
 import { bigintFetch } from '@/lib/bigint-fetch';
 ```
 

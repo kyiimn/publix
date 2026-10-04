@@ -1,6 +1,6 @@
-import { createLogger } from '@paper-gen/core';
-import { prisma } from '@paper-gen/db';
-import { buildStoragePath } from '@paper-gen/storage';
+import { createLogger } from '@publix/core';
+import { prisma } from '@publix/db';
+import { buildStoragePath } from '@publix/storage';
 import { storage } from '../lib/storage.js';
 import type { FontEntry } from './types.js';
 

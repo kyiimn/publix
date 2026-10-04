@@ -1,6 +1,6 @@
 import { mkdir, readFile, unlink, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
-import { createLogger } from '@paper-gen/core';
+import { createLogger } from '@publix/core';
 import { FILE_TYPES, type StorageType } from '../file-types.js';
 import { buildStoragePath, type StorageDates } from '../path-builder.js';
 import type { IStorageProvider } from '../types.js';
@@ -14,7 +14,7 @@ const logger = createLogger('LocalStorageProvider');
  *
  * @example
  * ```ts
- * const storage = new LocalStorageProvider('/var/data/paper-gen');
+ * const storage = new LocalStorageProvider('/var/data/publix');
  * const rel = await storage.save('font', 'c1', 'f1', buffer, 'ttf');
  * // rel → "font/c1/f1.ttf"
  * ```

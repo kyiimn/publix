@@ -12,7 +12,7 @@ import {
   SelectValue,
 } from '@/components/ui/select';
 import { cn } from '@/lib/utils';
-import type { EditionResponse, SectionResponse } from '@paper-gen/dto';
+import type { EditionResponse, SectionResponse } from '@publix/dto';
 import { IMAGE_TYPE_OPTIONS } from '@/components/media';
 
 type ImageSearchToolbarProps = {

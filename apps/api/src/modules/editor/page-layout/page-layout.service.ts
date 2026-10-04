@@ -1,15 +1,15 @@
 import { join } from "node:path";
-import { prisma } from "@paper-gen/db";
-import { createLogger } from "@paper-gen/core";
+import { prisma } from "@publix/db";
+import { createLogger } from "@publix/core";
 import { HttpError } from "@/lib/http-error";
 import { throwPrismaAsHttpError } from "@/lib/db-error";
-import { buildStorageDir, buildStoragePath } from "@paper-gen/storage";
+import { buildStorageDir, buildStoragePath } from "@publix/storage";
 import { storage } from "@/lib/storage";
 import { assertEditionOwnership } from "@/lib/scope-assertions";
 import { InitialLayoutBuilder } from "./initial-layout-builder";
 import { createInitialPageLayout } from "./page-layout-creator";
-import { ProofPrintPageType, ProofPrintStatus } from "@paper-gen/dto";
-import type { PageLayoutListQuery, PageLayoutResponse, PageLayoutOpenResponse, PageStatusValue, CreateNewPageLayoutRequest } from "@paper-gen/dto";
+import { ProofPrintPageType, ProofPrintStatus } from "@publix/dto";
+import type { PageLayoutListQuery, PageLayoutResponse, PageLayoutOpenResponse, PageStatusValue, CreateNewPageLayoutRequest } from "@publix/dto";
 
 const logger = createLogger("PageLayoutService");
 

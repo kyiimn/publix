@@ -1,5 +1,5 @@
 import { fetchApi, buildQueryString } from '@/lib/api';
-import type { AiStatusResponse, FitTextRequest, FitTextResponse } from '@paper-gen/dto';
+import type { AiStatusResponse, FitTextRequest, FitTextResponse } from '@publix/dto';
 
 /**
  * 매체에 AI 설정이 활성화되어 있는지 확인한다.

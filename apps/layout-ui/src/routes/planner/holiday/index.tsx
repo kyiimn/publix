@@ -5,7 +5,7 @@ import { z } from 'zod';
 import { columns } from '@/components/holiday/columns';
 import { HolidayDialog, type HolidayFormData } from '@/components/holiday/holiday-dialog';
 import { HolidayPublicDialog } from '@/components/holiday/holiday-public-dialog';
-import type { HolidayResponse, HolidayListResponse, MediaListResponse, HolidayBatchCreateResponse, PublicHolidayItemResponse } from '@paper-gen/dto';
+import type { HolidayResponse, HolidayListResponse, MediaListResponse, HolidayBatchCreateResponse, PublicHolidayItemResponse } from '@publix/dto';
 import { useWorkspace } from '@/contexts/workspace-context';
 import { fetchApi, ApiError, buildQueryString } from '@/lib/api';
 import { DataTable } from '@/components/data-table/data-table';

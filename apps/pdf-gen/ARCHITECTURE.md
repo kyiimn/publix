@@ -20,7 +20,7 @@ Five independent branches run in polling loops:
 | `press` | `runPress()` | `INIT` | Press CMYK PDF → `press-pdf/` storage |
 | `pdf` | `runPdf()` | `PDF` | Screen/deployment PDF (Ghostscript conversion) → `output/` |
 | `tiff` | `runTiff()` | `TIFF` | 1-bit halftoned TIFF separations → `output/` (C/M/Y/K plates for CMYK colorType, single B plate for GRAY colorType) |
-| `tiff2` | `runTiff2()` | `TIFF` | 1-bit halftoned TIFF separations → `output/` (same input status as `tiff`; replaces Ghostscript CapTrap with the custom composite trapping engine `trapCompositeCmyk` from `@paper-gen/imaging`) |
+| `tiff2` | `runTiff2()` | `TIFF` | 1-bit halftoned TIFF separations → `output/` (same input status as `tiff`; replaces Ghostscript CapTrap with the custom composite trapping engine `trapCompositeCmyk` from `@publix/imaging`) |
 | `proof` | `runProof()` | `INIT` (ProofPrintControl) | Proof PDF → CUPS printer transfer |
 
 ## STACK
@@ -34,12 +34,12 @@ Five independent branches run in polling loops:
 | Test framework | Vitest 3 |
 | Linter | ESLint excluded (TypeScript 7 unsupported) - type checking via `tsc --noEmit` |
 | Module system | ESM (`"type": "module"`) |
-| Logger | `@paper-gen/core` (shared) |
+| Logger | `@publix/core` (shared) |
 | PDF library | pdf-lib + @pdf-lib/fontkit |
-| Imaging | `@paper-gen/imaging` (clip path, mask, color conversion) |
+| Imaging | `@publix/imaging` (clip path, mask, color conversion) |
 | Layout engine | `layout-element` (PageEngine, run directly in Node.js) - `extractPostData()` extracts printPostData |
 | External tools | Ghostscript (`gs`), ImageMagick (`magick`), Inkscape, Potrace |
-| Database | `@paper-gen/db` (Prisma) |
+| Database | `@publix/db` (Prisma) |
 
 ## PROJECT STRUCTURE
 
@@ -186,8 +186,8 @@ ProofPrintControl (status=INIT)
 - New **runtime** dependencies require user approval before install (`pnpm add`)
 - `@types/*` dev dependencies may be added autonomously
 - Prefer built-in Node.js APIs over external packages where feasible
-- Shared logger is provided by `@paper-gen/core` - do not introduce a separate logger package
-- `@paper-gen/imaging` provides clip path extraction, mask rendering, color conversion, and image-to-PDF conversion - do not re-implement these
+- Shared logger is provided by `@publix/core` - do not introduce a separate logger package
+- `@publix/imaging` provides clip path extraction, mask rendering, color conversion, and image-to-PDF conversion - do not re-implement these
 - `layout-element` is the Web Component layout engine - import only its Node.js engine layer (`PageEngine` + `FontLoaderEngineImpl`/`ColorRegistryEngineImpl`) in `extractPostData()`. The custom elements / IIFE bundle are browser-only artifacts and must not be imported in Node.js code.
 
 ## LINT POLICY
@@ -200,10 +200,10 @@ Revisit ESLint integration once `typescript-eslint` ships TS7 support.
 
 | Tool | Used by | Purpose |
 |------|---------|---------|
-| Ghostscript (`gs`) | `pdf.ts`, `tiff.ts`, `tiff2.ts`, `@paper-gen/imaging` | PDF conversion, contone rendering + separation, halftone |
-| ImageMagick (`magick`) | `tiff.ts`, `tiff2.ts`, `@paper-gen/imaging` | Image metadata lookup, CMYK conversion, channel separation, composite trapping (tiff2) |
-| Inkscape | `@paper-gen/imaging` | Vector clipping path extraction fallback |
-| Potrace | `@paper-gen/imaging` | Mask channel → SVG conversion |
+| Ghostscript (`gs`) | `pdf.ts`, `tiff.ts`, `tiff2.ts`, `@publix/imaging` | PDF conversion, contone rendering + separation, halftone |
+| ImageMagick (`magick`) | `tiff.ts`, `tiff2.ts`, `@publix/imaging` | Image metadata lookup, CMYK conversion, channel separation, composite trapping (tiff2) |
+| Inkscape | `@publix/imaging` | Vector clipping path extraction fallback |
+| Potrace | `@publix/imaging` | Mask channel → SVG conversion |
 | CUPS (`lpadmin`, `lp`, `lpstat`) | `src/proof/print-proof.ts` | Proof print - one-off queue registration/printing/spool wait/cleanup |
 
 ### CUPS deployment prerequisites {#cups-prerequisites}
@@ -224,5 +224,5 @@ The host running the proof branch must satisfy the following. Otherwise all proo
 |----------|-------------|---------|
 | `DATABASE_URL` | Prisma/PostgreSQL connection string | - |
 | `STORAGE_BASE_DIR` | Storage root path | `../../../../storage` (relative path) |
-| `PAPER_GEN_TEMP_DIR` | Temporary working directory | System temp directory |
+| `PUBLIX_TEMP_DIR` | Temporary working directory | System temp directory |
 | `POTRACE_BACKEND` | Potrace execution backend (`wasm` or `cli`) | `wasm` |

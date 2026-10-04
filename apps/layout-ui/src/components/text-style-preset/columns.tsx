@@ -1,5 +1,5 @@
 import { type ColumnDef } from '@tanstack/react-table';
-import type { TextStylePresetResponse } from '@paper-gen/dto';
+import type { TextStylePresetResponse } from '@publix/dto';
 import { DataTableColumnHeader } from '@/components/data-table/data-table-column-header';
 
 export const columns: ColumnDef<TextStylePresetResponse>[] = [

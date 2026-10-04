@@ -1,9 +1,9 @@
 import { Request, Response, NextFunction } from "express";
 import { requireUser } from "@/lib/request-guards";
-import { printControlListQuerySchema, printControlPreviewQuerySchema, proofPrintMonitorQuerySchema, uidParamSchema } from "@paper-gen/dto";
+import { printControlListQuerySchema, printControlPreviewQuerySchema, proofPrintMonitorQuerySchema, uidParamSchema } from "@publix/dto";
 import { logService } from "@/modules/log/log.service";
 import { extractActor } from "@/modules/log/log-context";
-import { LogAction, LogModule } from "@paper-gen/db";
+import { LogAction, LogModule } from "@publix/db";
 import { MonitorService } from "./monitor.service";
 
 export class MonitorController {

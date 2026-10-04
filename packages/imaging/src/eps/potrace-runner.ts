@@ -14,7 +14,7 @@
 
 import { exec } from 'node:child_process';
 import { promises as fs } from 'node:fs';
-import { createLogger } from '@paper-gen/core';
+import { createLogger } from '@publix/core';
 import { promisify } from 'node:util';
 import { tracePbm as tracePbmWasm } from 'potrace-wasm';
 

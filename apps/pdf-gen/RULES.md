@@ -127,7 +127,7 @@ const ftpHost = import.meta.env.PDF_GEN_FTP_HOST || '';
 
 ## LOGGER {#logger}
 
-> **Logger dispatch — monorepo mode.** Root `RULES.md` references the shared logger package `@paper-gen/core`.
+> **Logger dispatch — monorepo mode.** Root `RULES.md` references the shared logger package `@publix/core`.
 > **Skip `ts-logger` skill.** Do not generate `src/lib/logger.ts`. Use the shared package.
 
 No source scan is needed — import paths and level rules are fixed.
@@ -136,11 +136,11 @@ No source scan is needed — import paths and level rules are fixed.
 
 ```typescript
 // Named logger — recommended for any module or command file
-import { createLogger } from '@paper-gen/core';
+import { createLogger } from '@publix/core';
 const logger = createLogger('PdfRenderer');
 
 // Default logger — for simple entry points
-import { logger } from '@paper-gen/core';
+import { logger } from '@publix/core';
 ```
 
 ### Levels
@@ -187,7 +187,7 @@ All BigInt ↔ JSON serialization must go through `bigintJson` — never use nat
 
 ```typescript
 // monorepo
-import { bigintJson } from '@paper-gen/core';
+import { bigintJson } from '@publix/core';
 ```
 
 ### Usage in pdf-gen
@@ -202,7 +202,7 @@ does not contain BigInt fields — switch to `bigintJson.parse()` if BigInt fiel
 const pageData = JSON.parse(content) as PageData;
 
 // If BigInt fields are added in the future
-import { bigintJson } from '@paper-gen/core';
+import { bigintJson } from '@publix/core';
 const pageData = bigintJson.parse(content) as PageData;
 ```
 

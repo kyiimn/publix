@@ -1,12 +1,12 @@
 import * as bcrypt from "bcrypt";
 import { randomUUID } from "node:crypto";
 import { SignJWT, jwtVerify } from "jose";
-import { prisma, Prisma } from "@paper-gen/db";
-import { createLogger } from "@paper-gen/core";
+import { prisma, Prisma } from "@publix/db";
+import { createLogger } from "@publix/core";
 import { HttpError } from "@/lib/http-error";
 import { AUTH_CODES } from "./auth-codes";
 import type { AuthUserEntity, TokenPair } from "./auth.types";
-import type { LoginRequest, ChangePasswordRequest } from "@paper-gen/dto";
+import type { LoginRequest, ChangePasswordRequest } from "@publix/dto";
 
 const logger = createLogger("AuthService");
 

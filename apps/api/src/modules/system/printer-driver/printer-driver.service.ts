@@ -1,10 +1,10 @@
 import { exec } from "node:child_process";
 import { promisify } from "node:util";
-import { prisma } from "@paper-gen/db";
-import { createLogger, ErrorCode } from "@paper-gen/core";
+import { prisma } from "@publix/db";
+import { createLogger, ErrorCode } from "@publix/core";
 import { HttpError } from "@/lib/http-error";
-import { DEFAULT_LIMIT, updatePrinterDriverSchema } from "@paper-gen/dto";
-import type { PrinterDriverListQuery, SyncPrinterDriverResponse } from "@paper-gen/dto";
+import { DEFAULT_LIMIT, updatePrinterDriverSchema } from "@publix/dto";
+import type { PrinterDriverListQuery, SyncPrinterDriverResponse } from "@publix/dto";
 
 const execAsync = promisify(exec);
 const logger = createLogger("PrinterDriverService");

@@ -1,17 +1,17 @@
-import { prisma } from "@paper-gen/db";
-import { createLogger } from "@paper-gen/core";
+import { prisma } from "@publix/db";
+import { createLogger } from "@publix/core";
 import { HttpError } from "@/lib/http-error";
 import { throwPrismaAsHttpError } from "@/lib/db-error";
 import { assertMediaOwnership } from "@/lib/scope-assertions";
-import { buildStoragePath } from "@paper-gen/storage";
+import { buildStoragePath } from "@publix/storage";
 import { storage } from "@/lib/storage";
-import { DEFAULT_LIMIT } from "@paper-gen/dto";
+import { DEFAULT_LIMIT } from "@publix/dto";
 import type {
   CreatePagePatternRequest,
   UpdatePagePatternRequest,
   PagePatternListQuery,
   PagePatternResponse,
-} from "@paper-gen/dto";
+} from "@publix/dto";
 
 const logger = createLogger("PagePatternService");
 

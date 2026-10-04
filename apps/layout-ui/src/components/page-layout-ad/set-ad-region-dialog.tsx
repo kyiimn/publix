@@ -1,5 +1,5 @@
 import * as React from 'react';
-import type { AdLayoutResponse, AdRegionResponse } from '@paper-gen/dto';
+import type { AdLayoutResponse, AdRegionResponse } from '@publix/dto';
 import {
   Dialog,
   DialogContent,

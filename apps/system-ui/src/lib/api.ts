@@ -4,7 +4,7 @@
  * Handles envelope unwrapping, 204 No Content, and 422 field errors.
  */
 
-import { resolveErrorMessage } from '@paper-gen/core';
+import { resolveErrorMessage } from '@publix/core';
 
 /**
  * Build a URL query string from an object, skipping undefined/null values.
@@ -63,7 +63,7 @@ export class ApiError extends Error {
  * Maps an ApiError to a user-facing Korean message.
  *
  * Delegates code/message/status resolution to the centralized
- * `resolveErrorMessage` in `@paper-gen/core`, then applies a UI-specific
+ * `resolveErrorMessage` in `@publix/core`, then applies a UI-specific
  * override for 422 field-error extraction (first field-level message).
  *
  * @param err - The caught error (may or may not be an ApiError)

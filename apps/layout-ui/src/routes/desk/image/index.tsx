@@ -1,7 +1,7 @@
 import * as React from 'react';
 import { createFileRoute, redirect, useNavigate } from '@tanstack/react-router';
 import { z } from 'zod';
-import { createLogger } from '@paper-gen/core';
+import { createLogger } from '@publix/core';
 import type {
   ImageListResponse,
   ImageResponse,
@@ -11,7 +11,7 @@ import type {
   EditionResponse,
   SectionResponse,
   RegionResponse,
-} from '@paper-gen/dto';
+} from '@publix/dto';
 import { useWorkspace } from '@/contexts/workspace-context';
 import { fetchApi, ApiError, buildQueryString, getErrorMessage } from '@/lib/api';
 import { useDebouncedSearch } from '@/hooks/use-debounced-search';

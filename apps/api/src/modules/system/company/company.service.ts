@@ -1,7 +1,7 @@
-import { prisma } from "@paper-gen/db";
-import { createLogger, ErrorCode } from "@paper-gen/core";
-import { DEFAULT_LIMIT } from "@paper-gen/dto";
-import type { CreateCompanyRequest, UpdateCompanyRequest, CompanyListQuery } from "@paper-gen/dto";
+import { prisma } from "@publix/db";
+import { createLogger, ErrorCode } from "@publix/core";
+import { DEFAULT_LIMIT } from "@publix/dto";
+import type { CreateCompanyRequest, UpdateCompanyRequest, CompanyListQuery } from "@publix/dto";
 import { HttpError } from "@/lib/http-error";
 import type { CompanyEntity } from "./company.types";
 

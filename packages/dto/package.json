@@ -1,5 +1,5 @@
 {
-  "name": "@paper-gen/dto",
+  "name": "@publix/dto",
   "version": "0.0.1",
   "private": true,
   "type": "module",

@@ -3,7 +3,7 @@ import { renderHook, act } from '@testing-library/react';
 import { render } from '@testing-library/react';
 import { type ReactNode } from 'react';
 import { AuthProvider, useAuth, getRedirectPath, setRouterForAuth } from './auth-store';
-import type { MeResponse } from '@paper-gen/dto';
+import type { MeResponse } from '@publix/dto';
 
 vi.mock('@/lib/auth-api', () => ({
   authLogin: vi.fn(),

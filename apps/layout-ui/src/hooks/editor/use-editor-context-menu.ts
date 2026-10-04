@@ -30,7 +30,7 @@ import type { PartialBoxStyle } from '@/components/editor/popover/box-style-dial
 import type { PartialImageStyle } from '@/components/editor/popover/image-style-dialog';
 import type { PartialTdStyle } from '@/components/editor/popover/td-style-dialog';
 import { fetchApi } from '@/lib/api';
-import type { PagePatternResponse } from '@paper-gen/dto';
+import type { PagePatternResponse } from '@publix/dto';
 import { normalizePatternBoxData } from '@/lib/pattern-data';
 import { BOX_POSITION_OPTIONS } from '@/components/editor/box-position';
 import type { ZIndexOrder } from '@/components/editor/toolbar/shared';

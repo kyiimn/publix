@@ -1,7 +1,7 @@
-import { prisma } from "@paper-gen/db";
-import { createLogger } from "@paper-gen/core";
+import { prisma } from "@publix/db";
+import { createLogger } from "@publix/core";
 import { HttpError } from "@/lib/http-error";
-import { buildStorageDir } from "@paper-gen/storage";
+import { buildStorageDir } from "@publix/storage";
 import { join } from "node:path";
 import { storage } from "@/lib/storage";
 import {

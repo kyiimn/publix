@@ -19,7 +19,7 @@
  */
 
 import { fetchApi } from '@/lib/api';
-import { createLogger } from '@paper-gen/core';
+import { createLogger } from '@publix/core';
 
 const logger = createLogger('LayoutLock');
 

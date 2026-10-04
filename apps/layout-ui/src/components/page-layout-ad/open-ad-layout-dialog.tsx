@@ -1,6 +1,6 @@
 import * as React from 'react';
 import { type ColumnDef } from '@tanstack/react-table';
-import { AdLayoutResponse, PAGE_STATUS_LABELS, PAGE_STATUS_STYLES } from '@paper-gen/dto';
+import { AdLayoutResponse, PAGE_STATUS_LABELS, PAGE_STATUS_STYLES } from '@publix/dto';
 import { Lock, LockOpen, Edit3 } from 'lucide-react';
 import {
   Dialog,

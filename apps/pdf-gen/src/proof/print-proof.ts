@@ -1,7 +1,7 @@
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { randomUUID } from 'node:crypto';
-import { createLogger } from '@paper-gen/core';
+import { createLogger } from '@publix/core';
 import { sleep } from '../lib/sleep.js';
 
 const execFileAsync = promisify(execFile);

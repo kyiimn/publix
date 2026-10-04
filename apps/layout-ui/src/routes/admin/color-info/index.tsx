@@ -4,7 +4,7 @@ import type { OnChangeFn, SortingState } from '@tanstack/react-table';
 import { z } from 'zod';
 import { columns } from '@/components/color-info/columns';
 import { ColorInfoDialog, type ColorInfoFormData } from '@/components/color-info/color-info-dialog';
-import type { ColorInfoResponse, ColorInfoListResponse } from '@paper-gen/dto';
+import type { ColorInfoResponse, ColorInfoListResponse } from '@publix/dto';
 import { fetchApi, ApiError, buildQueryString } from '@/lib/api';
 import { DataTable } from '@/components/data-table/data-table';
 import { useCrudRowMenu } from '@/hooks/use-crud-row-menu';

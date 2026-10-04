@@ -1,6 +1,6 @@
 import * as React from 'react';
-import type { PrintControlRow } from '@paper-gen/dto';
-import type { OutputInfoResponse } from '@paper-gen/dto';
+import type { PrintControlRow } from '@publix/dto';
+import type { OutputInfoResponse } from '@publix/dto';
 import {
   Dialog,
   DialogContent,

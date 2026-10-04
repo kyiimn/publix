@@ -1,12 +1,12 @@
 /**
- * Shared file-related constants for the @paper-gen/core package.
+ * Shared file-related constants for the @publix/core package.
  *
  * Centralises the allowed image file extensions so that every upload surface
  * (frontend file inputs, API validation, storage provider) stays in sync.
  *
  * @example
  * ```typescript
- * import { ALLOWED_IMAGE_EXTENSIONS, ACCEPTED_IMAGE_EXTENSIONS } from '@paper-gen/core';
+ * import { ALLOWED_IMAGE_EXTENSIONS, ACCEPTED_IMAGE_EXTENSIONS } from '@publix/core';
  *
  * // <input type="file" accept={ACCEPTED_IMAGE_EXTENSIONS} />
  * if (!ALLOWED_IMAGE_EXTENSIONS.includes(ext)) {

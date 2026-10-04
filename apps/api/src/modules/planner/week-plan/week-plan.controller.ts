@@ -6,11 +6,11 @@ import {
   uidParamSchema,
   weekPlanListQuerySchema,
   copyWeekPlanSchema,
-} from "@paper-gen/dto";
+} from "@publix/dto";
 import { requireUser } from "@/lib/request-guards";
 import { logService } from "@/modules/log/log.service";
 import { extractActor } from "@/modules/log/log-context";
-import { LogAction, LogModule } from "@paper-gen/db";
+import { LogAction, LogModule } from "@publix/db";
 
 export class WeekPlanController {
   constructor(private readonly _service: WeekPlanService) {}

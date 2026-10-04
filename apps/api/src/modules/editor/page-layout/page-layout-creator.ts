@@ -1,7 +1,7 @@
 import { join } from "node:path";
-import { prisma } from "@paper-gen/db";
-import { createLogger } from "@paper-gen/core";
-import { buildStorageDir } from "@paper-gen/storage";
+import { prisma } from "@publix/db";
+import { createLogger } from "@publix/core";
+import { buildStorageDir } from "@publix/storage";
 import { storage } from "@/lib/storage";
 import { InitialLayoutBuilder } from "./initial-layout-builder";
 

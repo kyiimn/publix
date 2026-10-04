@@ -1,4 +1,4 @@
-import { createLogger } from '@paper-gen/core';
+import { createLogger } from '@publix/core';
 
 const logger = createLogger('PreventRefresh');
 

@@ -1,8 +1,8 @@
 import * as React from 'react';
 import type { EditManager, EditManagerEvent, RenderCompleteEventDetail } from 'layout-element/react';
 import { LayoutBoxElement, LayoutParagraphElement } from 'layout-element';
-import type { RenderStats } from '@paper-gen/dto';
-import { createLogger } from '@paper-gen/core';
+import type { RenderStats } from '@publix/dto';
+import { createLogger } from '@publix/core';
 import { fitText } from '@/lib/editor-ai';
 import { toast } from '@/components/ui/toast';
 

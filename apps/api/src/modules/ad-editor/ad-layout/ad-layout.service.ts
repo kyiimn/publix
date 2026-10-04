@@ -1,10 +1,10 @@
 import { join } from "node:path";
-import { prisma } from "@paper-gen/db";
-import { createLogger } from "@paper-gen/core";
+import { prisma } from "@publix/db";
+import { createLogger } from "@publix/core";
 import { HttpError } from "@/lib/http-error";
 import { throwPrismaAsHttpError } from "@/lib/db-error";
-import { buildStorageDir } from "@paper-gen/storage";
-import { ProofPrintPageType, ProofPrintStatus } from "@paper-gen/dto";
+import { buildStorageDir } from "@publix/storage";
+import { ProofPrintPageType, ProofPrintStatus } from "@publix/dto";
 import { storage } from "@/lib/storage";
 import { assertEditionOwnership, assertAdRegionOwnership } from "@/lib/scope-assertions";
 import { InitialLayoutBuilder } from "@/modules/editor/page-layout/initial-layout-builder";
@@ -15,7 +15,7 @@ import type {
   PageStatusValue,
   CreateAdLayoutBatchRequest,
   SyncAdLayoutBatchRequest,
-} from "@paper-gen/dto";
+} from "@publix/dto";
 
 const logger = createLogger("AdLayoutService");
 

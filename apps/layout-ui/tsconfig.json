@@ -1,5 +1,5 @@
 {
-  "extends": "@paper-gen/core/tsconfig/react-lib.json",
+  "extends": "@publix/core/tsconfig/react-lib.json",
   "compilerOptions": {
     "target": "ES2022",
     "module": "ESNext",

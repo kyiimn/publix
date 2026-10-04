@@ -1,6 +1,6 @@
-import { prisma } from "@paper-gen/db";
-import type { LogAction, LogModule, Prisma } from "@paper-gen/db";
-import { createLogger } from "@paper-gen/core";
+import { prisma } from "@publix/db";
+import type { LogAction, LogModule, Prisma } from "@publix/db";
+import { createLogger } from "@publix/core";
 import type { ActorContext, LogEntryInput } from "./log-context";
 
 const logger = createLogger("LogService");

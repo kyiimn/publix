@@ -1,4 +1,4 @@
-import { ALLOWED_IMAGE_EXTENSIONS } from '@paper-gen/core';
+import { ALLOWED_IMAGE_EXTENSIONS } from '@publix/core';
 import type { DateSource, FileTypeDef } from './types.js';
 
 /**

@@ -1,10 +1,10 @@
-import { createLogger, getTempDir } from '@paper-gen/core';
-import { buildStoragePath, buildStorageDir } from '@paper-gen/storage';
+import { createLogger, getTempDir } from '@publix/core';
+import { buildStoragePath, buildStorageDir } from '@publix/storage';
 import { readFile, unlink } from 'node:fs/promises';
 import { join } from 'node:path';
 import { exec } from 'node:child_process';
 import { promisify } from 'node:util';
-import { tiffToGrayRaw, getTiffDimensions } from '@paper-gen/imaging';
+import { tiffToGrayRaw, getTiffDimensions } from '@publix/imaging';
 import { fetchPrintControl, type PrintControlTarget } from '../lib/print-control.js';
 import { storage } from '../lib/storage.js';
 import { parseOutputTarget, buildFilename, updateStatus, updateStatusWithError, sleep } from '../lib/output-target.js';

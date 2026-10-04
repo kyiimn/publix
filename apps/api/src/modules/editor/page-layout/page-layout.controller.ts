@@ -1,10 +1,10 @@
 import { Request, Response, NextFunction } from "express";
 import { PageLayoutService } from "./page-layout.service";
-import { pageLayoutListQuerySchema, uidParamSchema, createPageLayoutSchema, savePageLayoutSchema, copyToEditionSchema, createNewPageLayoutSchema, proofPageLayoutSchema } from "@paper-gen/dto";
+import { pageLayoutListQuerySchema, uidParamSchema, createPageLayoutSchema, savePageLayoutSchema, copyToEditionSchema, createNewPageLayoutSchema, proofPageLayoutSchema } from "@publix/dto";
 import { requireUser } from "@/lib/request-guards";
 import { logService } from "@/modules/log/log.service";
 import { extractActor } from "@/modules/log/log-context";
-import { LogAction, LogModule } from "@paper-gen/db";
+import { LogAction, LogModule } from "@publix/db";
 
 export class PageLayoutController {
   constructor(private readonly _service: PageLayoutService) {}

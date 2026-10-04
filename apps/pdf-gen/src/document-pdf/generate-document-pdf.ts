@@ -1,4 +1,4 @@
-import { createLogger, getTempDir } from '@paper-gen/core';
+import { createLogger, getTempDir } from '@publix/core';
 import { readFile } from 'node:fs/promises';
 import type { PageData } from 'layout-element/engine';
 import { loadFonts } from './load-fonts.js';

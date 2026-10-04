@@ -1,5 +1,5 @@
 {
-  "extends": "@paper-gen/core/tsconfig/app.json",
+  "extends": "@publix/core/tsconfig/app.json",
   "compilerOptions": {
     "rootDir": "./src",
     "outDir": "./dist",

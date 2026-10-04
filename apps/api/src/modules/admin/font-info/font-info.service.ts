@@ -1,10 +1,10 @@
-import { prisma } from "@paper-gen/db";
-import { createLogger } from "@paper-gen/core";
+import { prisma } from "@publix/db";
+import { createLogger } from "@publix/core";
 import { HttpError } from "@/lib/http-error";
 import { throwPrismaAsHttpError } from "@/lib/db-error";
-import { DEFAULT_LIMIT } from "@paper-gen/dto";
-import type { CreateFontInfoRequest, UpdateFontInfoRequest, FontInfoListQuery } from "@paper-gen/dto";
-import { getExtension, buildStoragePath } from "@paper-gen/storage";
+import { DEFAULT_LIMIT } from "@publix/dto";
+import type { CreateFontInfoRequest, UpdateFontInfoRequest, FontInfoListQuery } from "@publix/dto";
+import { getExtension, buildStoragePath } from "@publix/storage";
 import { storage } from "@/lib/storage";
 
 const logger = createLogger("FontInfoService");

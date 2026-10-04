@@ -1,10 +1,10 @@
 import { Request, Response, NextFunction } from "express";
 import { ArticleService } from "./article.service";
-import { createArticleSchema, updateArticleSchema, uidParamSchema, articleListQuerySchema } from "@paper-gen/dto";
+import { createArticleSchema, updateArticleSchema, uidParamSchema, articleListQuerySchema } from "@publix/dto";
 import { requireUser } from "@/lib/request-guards";
 import { logService } from "@/modules/log/log.service";
 import { extractActor } from "@/modules/log/log-context";
-import { LogAction, LogModule } from "@paper-gen/db";
+import { LogAction, LogModule } from "@publix/db";
 
 export class ArticleController {
   constructor(private readonly _service: ArticleService) {}

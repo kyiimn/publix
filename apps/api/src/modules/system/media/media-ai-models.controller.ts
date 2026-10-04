@@ -1,6 +1,6 @@
 import { Request, Response, NextFunction } from "express";
 import { MediaAiModelsService } from "@/modules/admin/media/media-ai-models.service";
-import { aiModelsQuerySchema } from "@paper-gen/dto";
+import { aiModelsQuerySchema } from "@publix/dto";
 import { requireScopeCompany, requireScopeMedia } from "@/lib/request-guards";
 
 /**

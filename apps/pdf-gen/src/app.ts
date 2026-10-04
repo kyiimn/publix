@@ -1,4 +1,4 @@
-import { createLogger } from '@paper-gen/core';
+import { createLogger } from '@publix/core';
 import { runPress } from './press/index.js';
 import { runPdf } from './pdf/index.js';
 import { runTiff, runTiff2 } from './tiff/index.js';

@@ -1,4 +1,4 @@
-# paper-gen — AGENTS.md
+# publix — AGENTS.md
 
 **Stack:** TypeScript (strict) · pnpm workspaces
 **Package Manager:** pnpm
@@ -9,7 +9,7 @@
 ## PROJECT STRUCTURE
 
 ```
-paper-gen/
+publix/
 ├── apps/
 │   ├── api/                # API server (Express + DDD + Prisma)
 │   ├── layout-ui/         # Layout UI frontend (React + shadcn/ui + Tailwind 4)
@@ -41,7 +41,7 @@ Import via package name. Never use relative paths across package boundaries.
 
 ```jsonc
 // Each package's tsconfig.json
-{ "extends": "@paper-gen/core/tsconfig/app.json" }
+{ "extends": "@publix/core/tsconfig/app.json" }
 ```
 
 ---

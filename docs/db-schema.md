@@ -597,7 +597,7 @@ Index: `(is_lock, lock_user_uid)` — `idx_article_lock`
 
 Index: `(is_lock, lock_user_uid)` — `idx_image_lock`
 
-**사용처**: `apps/api/src/modules/desk/image/image.service.ts` — CRUD + lock/unlock. create 시 `@paper-gen/imaging`으로 work PNG + 썸네일 렌더링, `skip_path_extraction`로 클리핑 패스 추출 제어. 저장 경로 `image/{companyUid}/{yyyy}/{MM}/{dd}/{uid}.{version}.{ext}`.
+**사용처**: `apps/api/src/modules/desk/image/image.service.ts` — CRUD + lock/unlock. create 시 `@publix/imaging`으로 work PNG + 썸네일 렌더링, `skip_path_extraction`로 클리핑 패스 추출 제어. 저장 경로 `image/{companyUid}/{yyyy}/{MM}/{dd}/{uid}.{version}.{ext}`.
 
 ---
 

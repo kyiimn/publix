@@ -7,10 +7,10 @@
  * - 로딩: `GET /admin/unit-info` — 최초 상태(설정 없음)는 404이며, 이 경우
  *   DB 컬럼 기본값과 동일한 mm/%/%로 폼을 채운다 (정상 흐름).
  * - 저장: `PUT /admin/unit-info` — upsert 계약. 기존 항목이 없으면 신규 생성된다.
- * - 단위 옵션은 `@paper-gen/dto` 단위 enum 단일 소스에서 파생한다.
+ * - 단위 옵션은 `@publix/dto` 단위 enum 단일 소스에서 파생한다.
  */
 import * as React from 'react';
-import type { UnitInfoResponse } from '@paper-gen/dto';
+import type { UnitInfoResponse } from '@publix/dto';
 import {
   FontSizeUnit as FontSizeUnitEnum,
   LineGapUnit as LineGapUnitEnum,
@@ -21,7 +21,7 @@ import {
   type FontSizeUnit,
   type LineGapUnit,
   type LetterSpacingUnit,
-} from '@paper-gen/dto';
+} from '@publix/dto';
 import { fetchApi, ApiError, getErrorMessage } from '@/lib/api';
 import {
   Dialog,
@@ -42,7 +42,7 @@ import {
   SelectValue,
 } from '@/components/ui/select';
 import { TriangleAlert } from 'lucide-react';
-import { createLogger } from '@paper-gen/core';
+import { createLogger } from '@publix/core';
 import { useUnits } from '@/contexts/unit-context';
 
 const logger = createLogger('UnitInfoDialog');

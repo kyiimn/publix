@@ -1,5 +1,5 @@
 {
-  "name": "@paper-gen/system-ui",
+  "name": "@publix/system-ui",
   "version": "0.0.1",
   "private": true,
   "type": "module",
@@ -12,8 +12,8 @@
   },
   "dependencies": {
     "@base-ui/react": "^1.6.0",
-    "@paper-gen/core": "workspace:*",
-    "@paper-gen/dto": "workspace:*",
+    "@publix/core": "workspace:*",
+    "@publix/dto": "workspace:*",
     "@tailwindcss/vite": "^4.3.2",
     "@tanstack/react-router": "^1",
     "@tanstack/react-table": "^8.21.3",

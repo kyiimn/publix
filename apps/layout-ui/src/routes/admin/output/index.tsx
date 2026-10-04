@@ -4,7 +4,7 @@ import type { OnChangeFn, SortingState } from '@tanstack/react-table';
 import { z } from 'zod';
 import { columns } from '@/components/output-info/columns';
 import { OutputInfoDialog, type OutputInfoFormData } from '@/components/output-info/output-info-dialog';
-import type { OutputInfoResponse, OutputInfoListResponse } from '@paper-gen/dto';
+import type { OutputInfoResponse, OutputInfoListResponse } from '@publix/dto';
 import { fetchApi, ApiError, buildQueryString } from '@/lib/api';
 import { DataTable } from '@/components/data-table/data-table';
 import { useCrudRowMenu } from '@/hooks/use-crud-row-menu';

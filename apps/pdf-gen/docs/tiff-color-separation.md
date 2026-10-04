@@ -1,6 +1,6 @@
-# paper-gen TIFF Color Separation Technical Guide
+# publix TIFF Color Separation Technical Guide
 
-> This document describes the complete pipeline in the `apps/pdf-gen` package of the `paper-gen` project that converts a press PDF into 1-bit halftoned TIFF plates (C, M, Y, K for CMYK pages, or a single B plate for GRAY pages).
+> This document describes the complete pipeline in the `apps/pdf-gen` package of the `publix` project that converts a press PDF into 1-bit halftoned TIFF plates (C, M, Y, K for CMYK pages, or a single B plate for GRAY pages).
 >
 > It is written in enough detail that a developer who reads it can rebuild the system from scratch.
 
@@ -38,7 +38,7 @@ The overall flow (CMYK mode) is as follows.
                 (temp_composite.tif is deleted after separation)
                 |
                 v
-[Step 2: RAW extraction] -- @paper-gen/imaging tiffToGrayRaw(), 8-bit grayscale raw
+[Step 2: RAW extraction] -- @publix/imaging tiffToGrayRaw(), 8-bit grayscale raw
                 |
                 +--> temp_plate_Cyan.gray
                 +--> temp_plate_Magenta.gray
@@ -68,9 +68,9 @@ The purpose of each stage in one line:
 |-------|------|---------|
 | Step 1 | Ghostscript `tiffscaled32` (CMYK) / `tiffgray` (GRAY) | Renders the press PDF into a contone composite TIFF with ICC-based color conversion, black overprint, and in-RIP trapping (CMYK only). |
 | Step 1.5 | ImageMagick `magick -channel {C\|M\|Y\|K} -separate` | Splits the CMYK composite into four 8-bit grayscale plate TIFFs (CMYK mode only). |
-| Step 2 | `@paper-gen/imaging` `tiffToGrayRaw()` (ImageMagick `magick`) | Extracts headerless 8-bit grayscale raw pixel data from each plate TIFF. |
-| Step 3 | `@paper-gen/imaging` `getTiffDimensions()` + Ghostscript `tiffg4` + PostScript | Halftones each channel to 1-bit with per-plate optimized frequencies, rational-tangent angles, and an elliptical dot SpotFunction. |
-| Output | `@paper-gen/storage` | When LOCAL is configured, saves as `output/{companyUid}/tiff/{filename}_{C/M/Y/K}.tif` (CMYK) or `{filename}_B.tif` (GRAY). |
+| Step 2 | `@publix/imaging` `tiffToGrayRaw()` (ImageMagick `magick`) | Extracts headerless 8-bit grayscale raw pixel data from each plate TIFF. |
+| Step 3 | `@publix/imaging` `getTiffDimensions()` + Ghostscript `tiffg4` + PostScript | Halftones each channel to 1-bit with per-plate optimized frequencies, rational-tangent angles, and an elliptical dot SpotFunction. |
+| Output | `@publix/storage` | When LOCAL is configured, saves as `output/{companyUid}/tiff/{filename}_{C/M/Y/K}.tif` (CMYK) or `{filename}_B.tif` (GRAY). |
 
 ---
 
@@ -375,10 +375,10 @@ Each output is an 8-bit grayscale TIFF. After separation, the composite `temp_co
 ### 6.1 ImageMagick Conversion
 
 Each plate TIFF is converted into headerless 8-bit grayscale raw data.
-The `tiffToGrayRaw()` function of the `@paper-gen/imaging` package is used.
+The `tiffToGrayRaw()` function of the `@publix/imaging` package is used.
 
 ```typescript
-import { tiffToGrayRaw } from '@paper-gen/imaging';
+import { tiffToGrayRaw } from '@publix/imaging';
 
 await tiffToGrayRaw(src, dst);
 // internally runs `magick "${src}" -depth 8 gray:"${dst}"`
@@ -390,7 +390,7 @@ The `gray:` prefix outputs pure pixel data without a TIFF header.
 ### 6.2 Processing Logic
 
 ```typescript
-import { tiffToGrayRaw } from '@paper-gen/imaging';
+import { tiffToGrayRaw } from '@publix/imaging';
 
 for (const plate of mode.plates) {
   const src = mode.getPlateSrc(workDir, plate);
@@ -431,10 +431,10 @@ This prevents the pipeline from stopping at the screening stage due to a missing
 The pixel size of the final output is measured from a plate TIFF.
 In CMYK mode the measurement is taken from `temp_plate_Cyan.tif`, the first plate produced by Step 1.5 (the composite was deleted in Step 1.5). In GRAY mode it is taken from `temp_plate.tif`, the plate source kept by Step 2.
 
-The `getTiffDimensions()` function of the `@paper-gen/imaging` package is used.
+The `getTiffDimensions()` function of the `@publix/imaging` package is used.
 
 ```typescript
-import { getTiffDimensions } from '@paper-gen/imaging';
+import { getTiffDimensions } from '@publix/imaging';
 
 const dimPath = mode === CMYK_MODE
   ? join(workDir, `temp_plate_${CMYK_PLATES[0].name}.tif`)   // temp_plate_Cyan.tif
@@ -864,7 +864,7 @@ The storage path is as follows.
 output/{companyUid}/tiff/{filename}_{C}.tif
 ```
 
-The actual save is performed through the `writeRaw` method of `@paper-gen/storage`.
+The actual save is performed through the `writeRaw` method of `@publix/storage`.
 
 ### 10.4 Temporary File Cleanup
 
@@ -949,7 +949,7 @@ Step 2 extracts to raw, removing both header and compression, so the input to St
 Early experiments used a `magick ... ps:- | gs ...` pipe approach.
 That method converts high-resolution images of 1GB or more into a PostScript text stream, which is CPU-heavy and slow.
 
-The current implementation extracts only the raw from the TIFF via `tiffToGrayRaw()` of the `@paper-gen/imaging` package and lets Ghostscript read the raw file directly.
+The current implementation extracts only the raw from the TIFF via `tiffToGrayRaw()` of the `@publix/imaging` package and lets Ghostscript read the raw file directly.
 `tiffToGrayRaw()` internally uses the ImageMagick `magick` CLI, but it only strips the TIFF header, so it is much faster and more stable than the pipe approach.
 Image dimension measurement is also handled consistently through the `getTiffDimensions()` function.
 
@@ -1093,7 +1093,7 @@ rm "${WORK_DIR}/temp_composite.tif"
 
 ### 14.3 Step 2: RAW Extraction
 
-> The code uses the `tiffToGrayRaw()` function of `@paper-gen/imaging`.
+> The code uses the `tiffToGrayRaw()` function of `@publix/imaging`.
 > The following is the equivalent CLI command.
 
 ```bash
@@ -1111,7 +1111,7 @@ done
 
 ### 14.4 Step 3: Halftoning (Cyan example, rational-tangent mode)
 
-> The code measures the pixel size with the `getTiffDimensions()` function of `@paper-gen/imaging`.
+> The code measures the pixel size with the `getTiffDimensions()` function of `@publix/imaging`.
 > The following is the equivalent CLI command.
 
 ```bash
@@ -1225,7 +1225,7 @@ vips resize NNN.tif NNNN.tif 0.5
 
 ## 18. The `tiff2` Operation (Custom Composite Trapping Engine)
 
-The CLI exposes a second TIFF operation, `tiff2` (`runTiff2()` in `src/tiff/tiff2.ts`). It consumes the same `TIFF`-status rows and produces the same output files as `tiff`; the difference is that Ghostscript CapTrap is replaced by a custom composite trapping engine, `trapCompositeCmyk()` from `@paper-gen/imaging` (`packages/imaging/src/tiff/composite-trap.ts`).
+The CLI exposes a second TIFF operation, `tiff2` (`runTiff2()` in `src/tiff/tiff2.ts`). It consumes the same `TIFF`-status rows and produces the same output files as `tiff`; the difference is that Ghostscript CapTrap is replaced by a custom composite trapping engine, `trapCompositeCmyk()` from `@publix/imaging` (`packages/imaging/src/tiff/composite-trap.ts`).
 
 Pipeline differences from `tiff`:
 
@@ -1384,7 +1384,7 @@ Enabling CapTrap requires Ghostscript built with the `ENABLE_TRAPPING` macro, wh
 - `apps/pdf-gen/icc/WAN-IFRAnewspaper26v5.icc`: ICC profile for newspaper printing (CMYK output)
 - `apps/pdf-gen/icc/WAN-IFRAnewspaper26v5_gr.icc`: ICC profile for newspaper printing (GRAY output)
 - `apps/pdf-gen/ARCHITECTURE.md`: overall structure of the pdf-gen package
-- `paper-gen/RULES.md`: root coding standards
+- `publix/RULES.md`: root coding standards
 - `packages/imaging/src/tiff/tiff-to-gray-raw.ts`: `tiffToGrayRaw()` - Step 2 RAW extraction
 - `packages/imaging/src/tiff/get-tiff-dimensions.ts`: `getTiffDimensions()` - Step 3 dimension measurement
 - `packages/imaging/src/tiff/composite-trap.ts`: `trapCompositeCmyk()` - the custom composite trapping engine used by `tiff2`

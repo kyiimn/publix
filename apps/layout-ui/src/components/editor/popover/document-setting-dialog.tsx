@@ -12,7 +12,7 @@ import { Button } from '@/components/ui/button';
 import { Label } from '@/components/ui/label';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { fetchApi } from '@/lib/api';
-import type { FontInfoListResponse, ColorInfoListResponse } from '@paper-gen/dto';
+import type { FontInfoListResponse, ColorInfoListResponse } from '@publix/dto';
 import { LayoutPage } from 'layout-element/react';
 import type { PageData, TextStyle, ParagraphStyle, TextAlign, VerticalAlign, HangingPunctuationConfig, LineGapMode } from 'layout-element/react';
 import type { ColumnSetting } from '@/components/editor/column-setting';

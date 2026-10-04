@@ -25,7 +25,7 @@ import {
   type AIType,
   type AiModelsResponse,
   upsertMediaAiSchema,
-} from '@paper-gen/dto';
+} from '@publix/dto';
 
 const AI_TYPE_ITEMS: ReadonlyArray<{ value: AIType; label: string }> = [
   { value: 'NONE', label: '사용 안 함' },

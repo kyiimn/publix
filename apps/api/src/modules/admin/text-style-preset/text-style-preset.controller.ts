@@ -1,10 +1,10 @@
 import { Request, Response, NextFunction } from "express";
 import { TextStylePresetService } from "./text-style-preset.service";
-import { createTextStylePresetSchema, updateTextStylePresetSchema, reorderTextStylePresetSchema, uidParamSchema, textStylePresetListQuerySchema } from "@paper-gen/dto";
+import { createTextStylePresetSchema, updateTextStylePresetSchema, reorderTextStylePresetSchema, uidParamSchema, textStylePresetListQuerySchema } from "@publix/dto";
 import { requireUser } from "@/lib/request-guards";
 import { logService } from "@/modules/log/log.service";
 import { extractActor } from "@/modules/log/log-context";
-import { LogAction, LogModule } from "@paper-gen/db";
+import { LogAction, LogModule } from "@publix/db";
 
 export class TextStylePresetController {
   constructor(private readonly _service: TextStylePresetService) {}

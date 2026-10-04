@@ -1,5 +1,5 @@
 {
-  "name": "@paper-gen/storage",
+  "name": "@publix/storage",
   "version": "0.0.1",
   "private": true,
   "type": "module",
@@ -9,7 +9,7 @@
     "test": "vitest run"
   },
   "dependencies": {
-    "@paper-gen/core": "workspace:*"
+    "@publix/core": "workspace:*"
   },
   "devDependencies": {
     "@types/node": "^22",

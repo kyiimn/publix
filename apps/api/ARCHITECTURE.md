@@ -35,7 +35,7 @@ Dependency direction: `Route → Controller → Service → (Prisma + Types)`
 src/
 ├── app.ts                 # Express app entry point — router mounting, global error handler
 ├── lib/
-│   ├── index.ts            # Re-exports (HttpError, guards, scope-assertions; prisma re-exported from @paper-gen/db)
+│   ├── index.ts            # Re-exports (HttpError, guards, scope-assertions; prisma re-exported from @publix/db)
 │   ├── db-error.ts         # Prisma error → HttpError conversion (P2002→422, P2025→404)
 │   ├── http-error.ts       # HttpError class (status + message + optional code)
 │   ├── request-guards.ts   # requireUser / requireScopeCompany / requireScopeMedia
@@ -58,7 +58,7 @@ src/
     └── lunar-javascript.d.ts     # Ambient type declarations for untyped deps
 ```
 
-> **Prisma client and schema live in `packages/db`** — import via `import { prisma } from "@paper-gen/db"`. There is no `src/generated/` directory in this app; generated client types come from the `@paper-gen/db` workspace package. Zod DTOs and request/response types live in `@paper-gen/dto`.
+> **Prisma client and schema live in `packages/db`** — import via `import { prisma } from "@publix/db"`. There is no `src/generated/` directory in this app; generated client types come from the `@publix/db` workspace package. Zod DTOs and request/response types live in `@publix/dto`.
 > Global middleware chain in `app.ts`: `cors` → `express.json` → `express.urlencoded` → `cookieParser` → `decimalJsonMiddleware` → `requestIdMiddleware` (sets `req.requestId` + `X-Request-Id` header) → routers.
 
 ---
@@ -145,7 +145,7 @@ Use `requireScopeCompany(req)` / `requireScopeMedia(req)` from `@/lib/request-gu
 
 | Export                  | File              | Purpose                                                       |
 |-------------------------|-------------------|---------------------------------------------------------------|
-| `prisma`, `isPrismaError` | `index.ts` → re-export from `@paper-gen/db` | Prisma client singleton (defined in `packages/db`)           |
+| `prisma`, `isPrismaError` | `index.ts` → re-export from `@publix/db` | Prisma client singleton (defined in `packages/db`)           |
 | `HttpError`             | `http-error.ts`   | Error class with `status`, `message`, optional `code`         |
 | `handleControllerError` | `db-error.ts`     | Returns `{ status, response }` for manual error formatting   |
 | `throwPrismaAsHttpError`| `db-error.ts`     | P2002→422 (supports field-label mapping), P2025→404, else 400  |
@@ -225,7 +225,7 @@ const controller = new AuthController(service);
 For services that need Prisma, import the singleton directly:
 
 ```typescript
-import { prisma } from "@/lib";        // or: import { prisma } from "@paper-gen/db";
+import { prisma } from "@/lib";        // or: import { prisma } from "@publix/db";
 ```
 
 Cross-module service reuse is allowed for read-only code endpoints — `code/code.route.ts` instantiates services from `admin/*`, `planner/*`, and `system/*` (e.g. `PrinterDriverService`, `PrinterInfoService`) and wraps them in read-only `Code*Controller` adapters with a server-side `isUse: true` filter.
@@ -237,14 +237,14 @@ Cross-module service reuse is allowed for read-only code endpoints — `code/cod
 **`{module}.types.ts`**
 
 - Module-private Zod schemas (`create{Module}Schema`, `update{Module}Schema`) and entity types only
-- Entity types (`type {Module}Entity = Omit<PrismaType, "password">`) — Prisma types from `@paper-gen/db`
+- Entity types (`type {Module}Entity = Omit<PrismaType, "password">`) — Prisma types from `@publix/db`
 - Infer input types with `z.infer<typeof schema>`
 - No business logic
-- **Shared DTO schemas live in `@paper-gen/dto`** — that is the single source of truth for cross-module schemas (`createXxxSchema`, `xxxListQuerySchema`, `uidParamSchema`, `companyScopeParamSchema`, ...). Add new schemas there; import from it when a schema is reused across modules.
+- **Shared DTO schemas live in `@publix/dto`** — that is the single source of truth for cross-module schemas (`createXxxSchema`, `xxxListQuerySchema`, `uidParamSchema`, `companyScopeParamSchema`, ...). Add new schemas there; import from it when a schema is reused across modules.
 
 **`{module}.service.ts`**
 
-- Uses the `prisma` singleton re-exported from `@paper-gen/db` (via `@/lib`) directly — no repository layer
+- Uses the `prisma` singleton re-exported from `@publix/db` (via `@/lib`) directly — no repository layer
 - Business rules (duplicate checks, existence checks, transactions) live here
 - No HTTP code (`req`, `res`, `next`) — ever
 - Export a class with arrow-function methods or plain async functions
@@ -257,7 +257,7 @@ Cross-module service reuse is allowed for read-only code endpoints — `code/cod
 **`{module}.controller.ts`**
 
 - All handlers must be **arrow functions** (`getAll = async (...) => {}`)
-- Parse input with Zod: `schema.parse(req.body)`, `schema.parse(req.params)` — schemas come from `@paper-gen/dto`
+- Parse input with Zod: `schema.parse(req.body)`, `schema.parse(req.params)` — schemas come from `@publix/dto`
 - No business logic — delegate entirely to service
 - Always forward errors with `next(error)` (or use `handleControllerError` for manual formatting)
 - **Private member fields must use `_` prefix** (`private readonly _service`)
@@ -303,16 +303,16 @@ Error codes are centrally managed in `packages/core/src/lib/error-codes.ts` (`Er
 
 ### `{module}.types.ts`
 
-> Shared DTO schemas live in `packages/dto` (`@paper-gen/dto`) — module-level `types.ts` files are only for module-private types. Prisma entity types come from `@paper-gen/db`.
+> Shared DTO schemas live in `packages/dto` (`@publix/dto`) — module-level `types.ts` files are only for module-private types. Prisma entity types come from `@publix/db`.
 
 ```typescript
 import { z } from "zod";
-import type { UserInfo } from "@paper-gen/db";
+import type { UserInfo } from "@publix/db";
 
 // ── Entities ────────────────────────────────────────────────────────
 export type AuthUserEntity = Omit<UserInfo, "password">;
 
-// ── Module-private validation (shared schemas → @paper-gen/dto) ────
+// ── Module-private validation (shared schemas → @publix/dto) ────
 export const loginSchema = z.object({
   loginId: z.string().min(1),
   password: z.string().min(1),
@@ -356,11 +356,11 @@ export class ModuleService {
 ```typescript
 import { Request, Response, NextFunction } from "express";
 import { ModuleService } from "./module.service";
-import { createModuleSchema, moduleIdParamSchema } from "@paper-gen/dto";
+import { createModuleSchema, moduleIdParamSchema } from "@publix/dto";
 import { requireUser } from "@/lib/request-guards";
 import { logService } from "@/modules/log/log.service";
 import { extractActor } from "@/modules/log/log-context";
-import { LogAction, LogModule } from "@paper-gen/db";
+import { LogAction, LogModule } from "@publix/db";
 
 export class ModuleController {
   constructor(private readonly _service: ModuleService) {}
@@ -440,14 +440,14 @@ export { requireCompanyScope } from "@/modules/admin/admin.middleware";
 
 ## New module checklist
 
-- [ ] `{module}.types.ts` — Module-private Zod schemas / types only; shared schemas go in `@paper-gen/dto`
+- [ ] `{module}.types.ts` — Module-private Zod schemas / types only; shared schemas go in `@publix/dto`
 - [ ] `{module}.service.ts` — Business logic, uses `prisma` from `@/lib` directly
 - [ ] `{module}.controller.ts` — Arrow function handlers, Zod validation, delegate to service
 - [ ] `{module}.route.ts` — DI assembly, middleware wiring, mount in `app.ts`
 - [ ] `{module}.middleware.ts` — Module-specific middleware (if needed)
 - [ ] Controller contains no business logic
 - [ ] Service contains no HTTP code
-- [ ] Shared Zod schemas defined in / reused from `@paper-gen/dto` (single source of truth for DTOs)
+- [ ] Shared Zod schemas defined in / reused from `@publix/dto` (single source of truth for DTOs)
 - [ ] `ENDPOINT.md` updated with new endpoints
 - [ ] **Company isolation**: every service method accepts `companyUid` and every Prisma `where` includes it (directly or via relation)
 - [ ] **`create` method**: calls `assert*Ownership` from `@/lib/scope-assertions` for every foreign-key uid in the DTO (`mediaUid`, `editionUid`, `deptUid`, `adRegionUid`, etc.)
@@ -455,4 +455,4 @@ export { requireCompanyScope } from "@/modules/admin/admin.middleware";
 - [ ] **`getAll` method**: `where` clause includes `media: { companyUid }` (or `companyUid` directly) — never relies on client-supplied `mediaUid` alone
 - [ ] **Controller**: extracts `companyUid` from `requireUser(req)` and passes it as first argument to every service call
 - [ ] **Audit log**: mutating handlers call `logService.log(actor, entry)` after success; read-only handlers don't log
-- [ ] **Error codes**: use `ErrorCode.XXX` from `@paper-gen/core` in `HttpError` — no raw string literals
+- [ ] **Error codes**: use `ErrorCode.XXX` from `@publix/core` in `HttpError` — no raw string literals

@@ -4,7 +4,7 @@ import type { OnChangeFn, SortingState } from '@tanstack/react-table';
 import { z } from 'zod';
 import { columns } from '@/components/dept/columns';
 import { DeptDialog, type DeptFormData } from '@/components/dept/dept-dialog';
-import type { DeptResponse, DeptListResponse } from '@paper-gen/dto';
+import type { DeptResponse, DeptListResponse } from '@publix/dto';
 import { fetchApi, ApiError, buildQueryString } from '@/lib/api';
 import { DataTable } from '@/components/data-table/data-table';
 import { useCrudRowMenu } from '@/hooks/use-crud-row-menu';

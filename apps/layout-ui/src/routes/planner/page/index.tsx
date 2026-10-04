@@ -4,7 +4,7 @@ import type { OnChangeFn, SortingState } from '@tanstack/react-table';
 import { z } from 'zod';
 import { columns } from '@/components/page/columns';
 import { PageDialog, type PageFormData } from '@/components/page/page-dialog';
-import type { PageResponse, PageListResponse, MediaListResponse } from '@paper-gen/dto';
+import type { PageResponse, PageListResponse, MediaListResponse } from '@publix/dto';
 import { useWorkspace } from '@/contexts/workspace-context';
 import { fetchApi, ApiError, buildQueryString } from '@/lib/api';
 import { DataTable } from '@/components/data-table/data-table';

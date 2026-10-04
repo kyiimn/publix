@@ -1,12 +1,12 @@
 /**
- * @paper-gen/imaging — Image processing utilities for print workflows.
+ * @publix/imaging — Image processing utilities for print workflows.
  *
  * Provides color conversion (CMYK ↔ RGB), EPS path extraction,
  * PDF color manipulation, and image composition for prepress pipelines.
  *
  * @example
  * ```typescript
- * import { renderMaskedPng } from '@paper-gen/imaging';
+ * import { renderMaskedPng } from '@publix/imaging';
  *
  * const result = await renderMaskedPng('/data/product-photo.eps', '/out/photo.png');
  * ```

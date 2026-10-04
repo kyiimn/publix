@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Request, Response } from "express";
-import { Prisma } from "@paper-gen/db";
+import { Prisma } from "@publix/db";
 import { decimalJsonMiddleware } from "./decimal-json.middleware";
 
 type JsonCall = { body: unknown };

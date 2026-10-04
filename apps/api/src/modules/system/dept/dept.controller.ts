@@ -1,10 +1,10 @@
 import { Request, Response, NextFunction } from "express";
 import { DeptService } from "@/modules/admin/dept/dept.service";
-import { createDeptSchema, updateDeptSchema, uidParamSchema, deptListQuerySchema } from "@paper-gen/dto";
+import { createDeptSchema, updateDeptSchema, uidParamSchema, deptListQuerySchema } from "@publix/dto";
 import { requireScopeCompany } from "@/lib/request-guards";
 import { logService } from "@/modules/log/log.service";
 import { extractSystemActor } from "@/modules/log/log-context";
-import { LogAction, LogModule } from "@paper-gen/db";
+import { LogAction, LogModule } from "@publix/db";
 
 /**
  * System-scoped Dept controller.

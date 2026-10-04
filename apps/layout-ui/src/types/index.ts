@@ -2,7 +2,7 @@
  * Auth-related types for layout-ui.
  * Pure TypeScript — no React or runtime dependencies.
  */
-import type { MeResponse } from '@paper-gen/dto';
+import type { MeResponse } from '@publix/dto';
 
 /** Current authentication state consumed by the UI layer. */
 export type AuthState = {
