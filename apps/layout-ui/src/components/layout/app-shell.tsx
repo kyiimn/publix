@@ -64,8 +64,8 @@ export const AppShell = ({
     <>
       <Sidebar collapsible="icon">
         <SidebarHeader className="flex-row items-start justify-between gap-2 group-data-[collapsible=icon]:justify-center">
-          <div className="flex min-w-0 items-center gap-2 overflow-hidden rounded-md p-2 group-data-[collapsible=icon]:hidden">
-            <div className="flex aspect-square size-8 shrink-0 items-center justify-center rounded-lg bg-primary text-primary-foreground">
+          <div className="flex min-w-0 items-center gap-2 overflow-hidden p-2 group-data-[collapsible=icon]:hidden">
+            <div className="flex aspect-square size-8 shrink-0 items-center justify-center bg-primary text-primary-foreground">
               <Logo className="size-8" />
             </div>
             <div className="grid flex-1 text-left text-sm leading-tight">

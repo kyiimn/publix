@@ -221,85 +221,85 @@ function HeaderFormPage(): React.ReactElement {
    * - 편집 모드: 높이 변경 시 기존 편집 내용을 보존하고 header box 높이만 갱신한다.
    *   지면구조/매체 변경은 편집 모드에서 비활성화되어 있으므로 발생하지 않는다.
    */
-   const prevPageStructUidRef = React.useRef(formPageStructUid);
-   React.useEffect(() => {
-     if (!selectedPageStruct) {
-       setInjectedPageData(null);
-       setIsDirty(false);
-       return;
-     }
+  const prevPageStructUidRef = React.useRef(formPageStructUid);
+  React.useEffect(() => {
+    if (!selectedPageStruct) {
+      setInjectedPageData(null);
+      setIsDirty(false);
+      return;
+    }
 
-     const isNew = selectedUid === null;
+    const isNew = selectedUid === null;
 
-     if (isNew && prevPageStructUidRef.current !== formPageStructUid) {
-       prevPageStructUidRef.current = formPageStructUid;
-       setInjectedPageData(null);
-       setIsDirty(false);
-     }
+    if (isNew && prevPageStructUidRef.current !== formPageStructUid) {
+      prevPageStructUidRef.current = formPageStructUid;
+      setInjectedPageData(null);
+      setIsDirty(false);
+    }
 
-     const current = editorRef.current?.getPageData();
-     if (current) {
-       const editableWidth = selectedPageStruct.data.width - selectedPageStruct.data.paddingLeft - selectedPageStruct.data.paddingRight;
-       const children = Array.isArray(current.children)
-         ? current.children.map((child) =>
-           child.type === 'box' && child.role === 'header'
-             ? { ...child, left: selectedPageStruct.data.paddingLeft, width: editableWidth, height: formHeight }
-             : child,
-         )
-         : current.children;
-       const merged: PageData = {
-         ...current,
-         width: selectedPageStruct.data.width,
-         height: selectedPageStruct.data.height,
-         paddingTop: selectedPageStruct.data.paddingTop,
-         paddingBottom: selectedPageStruct.data.paddingBottom,
-         paddingLeft: selectedPageStruct.data.paddingLeft,
-         paddingRight: selectedPageStruct.data.paddingRight,
-         columns: selectedPageStruct.data.columns,
-         gap: selectedPageStruct.data.gap,
-         paragraphStyle: selectedPageStruct.data.paragraphStyle,
-         textStyle: selectedPageStruct.data.textStyle,
-         children,
-       };
-       setInjectedPageData(merged);
-       setIsDirty(false);
-     } else {
-       const editableWidth = selectedPageStruct.data.width - selectedPageStruct.data.paddingLeft - selectedPageStruct.data.paddingRight;
-       const data: PageData = {
-         width: selectedPageStruct.data.width,
-         height: selectedPageStruct.data.height,
-         paddingTop: selectedPageStruct.data.paddingTop,
-         paddingBottom: selectedPageStruct.data.paddingBottom,
-         paddingLeft: selectedPageStruct.data.paddingLeft,
-         paddingRight: selectedPageStruct.data.paddingRight,
-         columns: selectedPageStruct.data.columns,
-         gap: selectedPageStruct.data.gap,
-         paragraphStyle: selectedPageStruct.data.paragraphStyle,
-         textStyle: selectedPageStruct.data.textStyle,
-         children: [{
-           type: 'box',
-           id: genUUID(),
-           role: 'header',
-           position: 'absolute',
-           left: selectedPageStruct.data.paddingLeft,
-           top: selectedPageStruct.data.paddingTop,
-           width: editableWidth,
-           height: formHeight,
-         }],
-       };
-       setInjectedPageData(data);
-       setIsDirty(false);
-     }
-   }, [selectedPageStruct, formHeight, formPageStructUid, selectedUid]);
+    const current = editorRef.current?.getPageData();
+    if (current) {
+      const editableWidth = selectedPageStruct.data.width - selectedPageStruct.data.paddingLeft - selectedPageStruct.data.paddingRight;
+      const children = Array.isArray(current.children)
+        ? current.children.map((child) =>
+          child.type === 'box' && child.role === 'header'
+            ? { ...child, left: selectedPageStruct.data.paddingLeft, width: editableWidth, height: formHeight }
+            : child,
+        )
+        : current.children;
+      const merged: PageData = {
+        ...current,
+        width: selectedPageStruct.data.width,
+        height: selectedPageStruct.data.height,
+        paddingTop: selectedPageStruct.data.paddingTop,
+        paddingBottom: selectedPageStruct.data.paddingBottom,
+        paddingLeft: selectedPageStruct.data.paddingLeft,
+        paddingRight: selectedPageStruct.data.paddingRight,
+        columns: selectedPageStruct.data.columns,
+        gap: selectedPageStruct.data.gap,
+        paragraphStyle: selectedPageStruct.data.paragraphStyle,
+        textStyle: selectedPageStruct.data.textStyle,
+        children,
+      };
+      setInjectedPageData(merged);
+      setIsDirty(false);
+    } else {
+      const editableWidth = selectedPageStruct.data.width - selectedPageStruct.data.paddingLeft - selectedPageStruct.data.paddingRight;
+      const data: PageData = {
+        width: selectedPageStruct.data.width,
+        height: selectedPageStruct.data.height,
+        paddingTop: selectedPageStruct.data.paddingTop,
+        paddingBottom: selectedPageStruct.data.paddingBottom,
+        paddingLeft: selectedPageStruct.data.paddingLeft,
+        paddingRight: selectedPageStruct.data.paddingRight,
+        columns: selectedPageStruct.data.columns,
+        gap: selectedPageStruct.data.gap,
+        paragraphStyle: selectedPageStruct.data.paragraphStyle,
+        textStyle: selectedPageStruct.data.textStyle,
+        children: [{
+          type: 'box',
+          id: genUUID(),
+          role: 'header',
+          position: 'absolute',
+          left: selectedPageStruct.data.paddingLeft,
+          top: selectedPageStruct.data.paddingTop,
+          width: editableWidth,
+          height: formHeight,
+        }],
+      };
+      setInjectedPageData(data);
+      setIsDirty(false);
+    }
+  }, [selectedPageStruct, formHeight, formPageStructUid, selectedUid]);
 
-   const handleDirtyChange = React.useCallback((): void => {
-     setIsDirty(true);
-   }, []);
+  const handleDirtyChange = React.useCallback((): void => {
+    setIsDirty(true);
+  }, []);
 
-   // ── confirm on leave ─────────────────────────────────────────────────
+  // ── confirm on leave ─────────────────────────────────────────────────
   const isClosingRef = React.useRef(false);
   const ConfirmDialog = useUnsavedChangesGuard({
-     isDirty: isDirty,
+    isDirty: isDirty,
     isClosingRef,
     title: '저장하지 않은 변경사항이 있습니다',
     description: '저장하지 않고 이동하면 변경사항이 손실됩니다.',
@@ -418,7 +418,7 @@ function HeaderFormPage(): React.ReactElement {
       </div>
 
       {formError && (
-        <div className="rounded-md border border-destructive/50 bg-destructive/10 px-4 py-3 text-sm text-destructive">
+        <div className="border border-destructive/50 bg-destructive/10 px-4 py-3 text-sm text-destructive">
           {formError}
         </div>
       )}
@@ -546,7 +546,7 @@ function HeaderFormPage(): React.ReactElement {
               )}
             </div>
 
-            <div className="mt-auto rounded-lg border bg-muted/30 p-4">
+            <div className="mt-auto border bg-muted/30 p-4">
               <p className="mb-3 text-sm font-semibold text-foreground">치환 키</p>
               <div className="grid grid-cols-1 gap-x-4 gap-y-2">
                 {[
@@ -582,7 +582,7 @@ function HeaderFormPage(): React.ReactElement {
               className="flex-1"
             />
           ) : (
-            <div className="flex flex-1 items-center justify-center min-w-0 rounded-lg border border-dashed bg-muted/50">
+            <div className="flex flex-1 items-center justify-center min-w-0 border border-dashed bg-muted/50">
               <span className="text-muted-foreground">지면구조를 선택하면 편집 영역이 표시됩니다</span>
             </div>
           )}

@@ -458,7 +458,7 @@ export function TextStylePanel({
       {/* 스타일 — 이텔릭 / 밑줄 / 취소선 / 외곽선 */}
       <div className="flex items-center gap-2">
         <CaseSensitive fontSize="small" className="shrink-0 text-muted-foreground" />
-        <ButtonGroup className="border rounded-lg">
+        <ButtonGroup className="border">
           <Button
             className="py-4 border-0"
             type="button"
@@ -495,7 +495,7 @@ export function TextStylePanel({
       {/* 정렬 — 가로 / 세로 */}
       <div className="flex items-center gap-2">
         <FormatAlignJustify fontSize="small" className="shrink-0 text-muted-foreground" />
-        <ButtonGroup className="border rounded-lg">
+        <ButtonGroup className="border">
           {TEXT_ALIGN_OPTIONS.map((opt) => (
             <Button
               key={opt.value}
@@ -547,7 +547,7 @@ export function TextStylePanel({
               <SelectItem key={opt.name} value={opt.name}>
                 <span className="flex items-center gap-2">
                   <span
-                    className="inline-block size-3 rounded-sm border border-border"
+                    className="inline-block size-3 border border-border"
                     style={{ backgroundColor: cmykToHex(opt.cyan, opt.magenta, opt.yellow, opt.black) }}
                   />
                   {opt.name}
@@ -607,7 +607,7 @@ export function TextStylePanel({
       <div className="flex items-center gap-2">
         <FormatQuote fontSize="small" className="shrink-0 text-muted-foreground" />
         <span className="text-sm text-muted-foreground w-16 shrink-0">행말걸침</span>
-        <ButtonGroup className="border rounded-lg grid grid-cols-3">
+        <ButtonGroup className="border grid grid-cols-3">
           {LINE_END_OPTIONS.map((opt) => (
             <Button
               key={String(opt.value)}
@@ -635,7 +635,7 @@ export function TextStylePanel({
       <div className="flex items-center gap-2">
         <FormatQuote fontSize="small" className="shrink-0 text-muted-foreground" />
         <span className="text-sm text-muted-foreground w-16 shrink-0">행두걸침</span>
-        <ButtonGroup className="border rounded-lg grid grid-cols-2">
+        <ButtonGroup className="border grid grid-cols-2">
           {LINE_START_OPTIONS.map((opt) => (
             <Button
               key={String(opt.value)}

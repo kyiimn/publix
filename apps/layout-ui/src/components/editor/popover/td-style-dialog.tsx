@@ -288,19 +288,19 @@ export function TdStyleDialog({
             className="overflow-hidden"
             renderTrigger={() => (
               <span
-                className="inline-block size-5 rounded-sm border border-border"
+                className="inline-block size-5 border border-border"
                 style={{ backgroundColor: getColorHex(colorOptions, (localTdStyle[colorField] as string | undefined) ?? null) }}
               />
             )}
             renderNullTrigger={() => (
-              <span className="inline-block size-5 rounded-sm border border-border border-dashed" />
+              <span className="inline-block size-5 border border-border border-dashed" />
             )}
             renderOption={(opt) => {
               const co = colorOptions.find((c) => c.name === opt.value);
               return (
                 <span className="flex items-center gap-1.5">
                   <span
-                    className="inline-block size-5 rounded-sm border border-border"
+                    className="inline-block size-5 border border-border"
                     style={{ backgroundColor: co ? cmykToHex(co.cyan, co.magenta, co.yellow, co.black) : 'transparent' }}
                   />
                   <span className="text-xs">{opt.label}</span>
@@ -347,7 +347,7 @@ export function TdStyleDialog({
                   showStepButtons2
                   className="w-28 absolute top-1 left-1 bg-popover"
                 />
-                <div className="size-16 rounded-md border border-input bg-muted/40 flex items-center justify-center text-xs text-muted-foreground">
+                <div className="size-16 border border-input bg-muted/40 flex items-center justify-center text-xs text-muted-foreground">
                   여백
                 </div>
                 <UnitInput
@@ -382,7 +382,7 @@ export function TdStyleDialog({
               {renderBorderSide('Top')}
               <div className="flex items-center justify-center gap-1.5 relative w-full h-24">
                 {renderBorderSide('Left', 'absolute top-1 left-1 [&_div]:bg-popover [&_button]:bg-popover')}
-                <div className="size-16 rounded-md border-2 border-dashed border-input bg-muted/40 flex items-center justify-center text-xs text-muted-foreground">
+                <div className="size-16 border-2 border-dashed border-input bg-muted/40 flex items-center justify-center text-xs text-muted-foreground">
                   테두리
                 </div>
                 {renderBorderSide('Right', 'absolute bottom-1 right-1 [&_div]:bg-popover [&_button]:bg-popover')}
@@ -415,7 +415,7 @@ export function TdStyleDialog({
                   <SelectItem key={opt.name} value={opt.name}>
                     <span className="flex items-center gap-2">
                       <span
-                        className="inline-block size-3 rounded-sm border border-border"
+                        className="inline-block size-3 border border-border"
                         style={{ backgroundColor: cmykToHex(opt.cyan, opt.magenta, opt.yellow, opt.black) }}
                       />
                       {opt.name}
@@ -513,7 +513,7 @@ export function TdStyleDialog({
                     <SelectItem key={opt.name} value={opt.name}>
                       <span className="flex items-center gap-2">
                         <span
-                          className="inline-block size-3 rounded-sm border border-border"
+                          className="inline-block size-3 border border-border"
                           style={{ backgroundColor: cmykToHex(opt.cyan, opt.magenta, opt.yellow, opt.black) }}
                         />
                         {opt.name}

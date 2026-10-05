@@ -58,13 +58,13 @@ export const MediaThumbnailCard = ({
   const card = (
     <div
       className={cn(
-        'flex max-w-40 cursor-pointer flex-col gap-1 rounded-lg border p-2 hover:bg-accent',
+        'flex max-w-40 cursor-pointer flex-col gap-1 border p-2 hover:bg-accent',
         selected && 'border-primary ring-2 ring-primary/30',
       )}
       onClick={onClick}
       onDoubleClick={onDoubleClick}
     >
-      <div className="flex h-36 w-36 items-center justify-center overflow-hidden rounded-md bg-muted">
+      <div className="flex h-36 w-36 items-center justify-center overflow-hidden bg-muted">
         {loading ? (
           <div className="text-xs text-muted-foreground">로딩...</div>
         ) : thumbnail ? (

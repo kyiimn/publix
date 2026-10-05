@@ -641,19 +641,19 @@ const TextStyleToolbarGroupImpl = ({
               className="overflow-hidden"
               renderTrigger={() => (
                 <span
-                  className="inline-block size-5 rounded-sm border border-border"
+                  className="inline-block size-5 border border-border"
                   style={{ backgroundColor: getColorHex(colorOptions, textStyleProp?.color ?? null) }}
                 />
               )}
               renderNullTrigger={() => (
-                <span className="inline-block size-5 rounded-sm border border-border border-dashed" />
+                <span className="inline-block size-5 border border-border border-dashed" />
               )}
               renderOption={(opt) => {
                 const co = colorOptions.find((c) => c.name === opt.value);
                 return (
                   <span className="flex items-center gap-1.5">
                     <span
-                      className="inline-block size-5 rounded-sm border border-border"
+                      className="inline-block size-5 border border-border"
                       style={{ backgroundColor: co ? cmykToHex(co.cyan, co.magenta, co.yellow, co.black) : 'transparent' }}
                     />
                     <span className="text-xs">{opt.label}</span>

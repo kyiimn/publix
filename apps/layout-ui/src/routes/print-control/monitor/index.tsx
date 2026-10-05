@@ -180,7 +180,7 @@ function PrintControlMonitorPage(): React.ReactElement {
       <div ref={containerRef} className="flex flex-row flex-1 min-h-0 overflow-hidden">
         <div className="flex flex-col gap-2 min-w-0 overflow-hidden pr-2" style={{ width: leftWidth }}>
           {listError && (
-            <div className="rounded-md border border-destructive/50 bg-destructive/10 px-4 py-3 text-sm text-destructive">
+            <div className="border border-destructive/50 bg-destructive/10 px-4 py-3 text-sm text-destructive">
               {listError}
             </div>
           )}
@@ -260,19 +260,19 @@ function PrintControlMonitorPage(): React.ReactElement {
             </div>
           )}
           {previewError && (
-            <div className="rounded-md border border-destructive/50 bg-destructive/10 px-4 py-3 text-sm text-destructive shrink-0">
+            <div className="border border-destructive/50 bg-destructive/10 px-4 py-3 text-sm text-destructive shrink-0">
               {previewError}
             </div>
           )}
           {previewPageData === null && !previewLoading ? (
-            <div className="flex flex-1 items-center justify-center min-w-0 rounded-lg border border-dashed bg-muted/50">
+            <div className="flex flex-1 items-center justify-center min-w-0 border border-dashed bg-muted/50">
               <div className="flex flex-col items-center gap-2 text-muted-foreground">
                 <span className="text-lg font-medium">지면을 선택하세요</span>
                 <span className="text-sm">목록에서 항목을 클릭해 미리보세요</span>
               </div>
             </div>
           ) : (
-            <div className="relative flex-1 min-w-0 rounded-lg border bg-muted/30 overflow-hidden">
+            <div className="relative flex-1 min-w-0 border bg-muted/30 overflow-hidden">
               {previewPageData !== null && (
                 <LayoutEditor
                   initialPageData={previewPageData}

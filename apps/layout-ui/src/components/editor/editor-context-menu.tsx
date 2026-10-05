@@ -147,7 +147,7 @@ function EditorSubmenu({ label, items, disabled, onClose }: EditorSubmenuProps):
       aria-expanded={open}
       aria-disabled={disabled}
       className={cn(
-        'flex cursor-default items-center gap-1.5 rounded-md px-1.5 py-1',
+        'flex cursor-default items-center gap-1.5 px-1.5 py-1',
         'text-sm outline-none select-none',
         'hover:bg-accent hover:text-accent-foreground',
         'focus-visible:bg-accent focus-visible:text-accent-foreground',
@@ -172,7 +172,7 @@ function EditorSubmenu({ label, items, disabled, onClose }: EditorSubmenuProps):
           role="menu"
           className={cn(
             'fixed z-100000 min-w-36 origin-top-left overflow-x-hidden overflow-y-auto',
-            'rounded-lg bg-popover p-1 text-popover-foreground shadow-md',
+            'bg-popover p-1 text-popover-foreground shadow-md',
             'ring-1 ring-foreground/10 outline-none',
             'animate-in fade-in-0 zoom-in-95 duration-100',
           )}
@@ -203,7 +203,7 @@ function EditorSubmenu({ label, items, disabled, onClose }: EditorSubmenuProps):
                   tabIndex={subItem.disabled ? -1 : 0}
                   aria-disabled={subItem.disabled}
                   className={cn(
-                    'relative flex cursor-default items-center gap-1.5 rounded-md px-1.5 py-1 pr-8',
+                    'relative flex cursor-default items-center gap-1.5 px-1.5 py-1 pr-8',
                     'text-sm outline-none select-none',
                     'hover:bg-accent hover:text-accent-foreground',
                     'focus-visible:bg-accent focus-visible:text-accent-foreground',
@@ -248,7 +248,7 @@ function EditorSubmenu({ label, items, disabled, onClose }: EditorSubmenuProps):
                 tabIndex={subItem.disabled ? -1 : 0}
                 aria-disabled={subItem.disabled}
                 className={cn(
-                  'flex cursor-default items-center gap-1.5 rounded-md px-1.5 py-1',
+                  'flex cursor-default items-center gap-1.5 px-1.5 py-1',
                   'text-sm outline-none select-none',
                   'hover:bg-accent hover:text-accent-foreground',
                   'focus-visible:bg-accent focus-visible:text-accent-foreground',
@@ -344,7 +344,7 @@ export function EditorContextMenu({
       aria-orientation="vertical"
       className={cn(
         'fixed z-50 min-w-36 origin-top-left overflow-x-hidden overflow-y-auto',
-        'rounded-lg bg-popover p-1 text-popover-foreground shadow-md',
+        'bg-popover p-1 text-popover-foreground shadow-md',
         'ring-1 ring-foreground/10 outline-none',
         'animate-in fade-in-0 zoom-in-95 duration-100',
       )}
@@ -373,7 +373,7 @@ export function EditorContextMenu({
               tabIndex={item.disabled ? -1 : 0}
               aria-disabled={item.disabled}
               className={cn(
-                'relative flex cursor-default items-center gap-1.5 rounded-md px-1.5 py-1 pr-8',
+                'relative flex cursor-default items-center gap-1.5 px-1.5 py-1 pr-8',
                 'text-sm outline-none select-none',
                 'hover:bg-accent hover:text-accent-foreground',
                 'focus-visible:bg-accent focus-visible:text-accent-foreground',
@@ -410,7 +410,7 @@ export function EditorContextMenu({
             tabIndex={item.disabled ? -1 : 0}
             aria-disabled={item.disabled}
             className={cn(
-              'flex cursor-default items-center gap-1.5 rounded-md px-1.5 py-1',
+              'flex cursor-default items-center gap-1.5 px-1.5 py-1',
               'text-sm outline-none select-none',
               'hover:bg-accent hover:text-accent-foreground',
               'focus-visible:bg-accent focus-visible:text-accent-foreground',

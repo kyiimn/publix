@@ -516,7 +516,7 @@ export function AdPane({
         </Button>
       </div>
       {listError && (
-        <div className="rounded-md border border-destructive/50 bg-destructive/10 px-3 py-2 text-xs text-destructive">
+        <div className="border border-destructive/50 bg-destructive/10 px-3 py-2 text-xs text-destructive">
           {listError}
         </div>
       )}
@@ -551,7 +551,7 @@ export function AdPane({
           onResizeEnd={handleResizeEnd}
           active={resizing}
         />
-        <div style={{ height: `${(1 - listRatio) * 100}%` }} className="min-h-0 overflow-auto rounded-md border bg-muted/30 p-3 text-sm">
+        <div style={{ height: `${(1 - listRatio) * 100}%` }} className="min-h-0 overflow-auto border bg-muted/30 p-3 text-sm">
           {selectedAd ? (
             <AdPreview ad={selectedAd} />
           ) : (

@@ -178,7 +178,7 @@ export function ColorInfoDialog({
             </DialogDescription>
           </DialogHeader>
           {error && (
-            <div className="rounded-md border border-destructive/50 bg-destructive/10 px-4 py-3 text-sm text-destructive">
+            <div className="border border-destructive/50 bg-destructive/10 px-4 py-3 text-sm text-destructive">
               {error}
             </div>
           )}
@@ -257,7 +257,7 @@ export function ColorInfoDialog({
                 />
                 {/* 색상 미리보기 */}
                 <div
-                  className="h-6 w-full rounded-md border"
+                  className="h-6 w-full border"
                   style={{ backgroundColor: hexPreview }}
                 />
                 <div className="grid grid-cols-2 gap-2">

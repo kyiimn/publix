@@ -1255,7 +1255,7 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
         data-layout-editor-root
         data-role={role}
         data-toolbar-mode={toolbarMode}
-        className={cn('w-full h-full flex flex-col overflow-hidden rounded-lg border', className)}
+        className={cn('w-full h-full flex flex-col overflow-hidden border', className)}
       >
         {!resourcesReady && (
           <div className="absolute inset-0 z-100001 flex items-center justify-center bg-background">
@@ -1367,12 +1367,12 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
           </div>
 
           {!isViewer && (
-             <EditorSidebar ref={sidebarRef} open={sidebarOpen} onToggle={handleSidebarToggle} rootRef={rootRef} role={role} pageData={pageData} pageInfo={pageInfo} initialSidebarState={initialEditorMetadata ? {
-               activeTab: initialEditorMetadata.sidebarTab,
-               articleFilters: initialEditorMetadata.articleFilters,
-               imageFilters: initialEditorMetadata.imageFilters,
-               adFilters: initialEditorMetadata.adFilters,
-             } : undefined} />
+            <EditorSidebar ref={sidebarRef} open={sidebarOpen} onToggle={handleSidebarToggle} rootRef={rootRef} role={role} pageData={pageData} pageInfo={pageInfo} initialSidebarState={initialEditorMetadata ? {
+              activeTab: initialEditorMetadata.sidebarTab,
+              articleFilters: initialEditorMetadata.articleFilters,
+              imageFilters: initialEditorMetadata.imageFilters,
+              adFilters: initialEditorMetadata.adFilters,
+            } : undefined} />
           )}
         </div>
 

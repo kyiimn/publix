@@ -164,7 +164,7 @@ export function SidebarUserNav(): React.ReactElement {
                 />
               }
             >
-              <div className="flex aspect-square size-8 items-center justify-center rounded-lg bg-sidebar-primary text-sidebar-primary-foreground text-xs font-semibold">
+              <div className="flex aspect-square size-8 items-center justify-center bg-sidebar-primary text-sidebar-primary-foreground text-xs font-semibold">
                 {initials}
               </div>
               <div className="grid flex-1 text-left text-sm leading-tight">

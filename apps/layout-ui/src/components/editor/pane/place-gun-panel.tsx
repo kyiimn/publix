@@ -93,14 +93,14 @@ export function PlaceGunPanel({ className }: PlaceGunPanelProps): React.ReactEle
   return (
     <div
       className={cn(
-        'absolute right-6 bottom-20 z-100000 w-64 rounded-lg border bg-card shadow-lg',
+        'absolute right-6 bottom-20 z-100000 w-64 border bg-card shadow-lg',
         className,
       )}
     >
       <div className="flex items-center justify-between border-b px-3 py-2">
         <div className="flex items-center gap-1.5">
           <span className="text-xs font-semibold text-foreground">{PANEL_TITLE}</span>
-          <span className="rounded bg-muted px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground tabular-nums">
+          <span className="bg-muted px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground tabular-nums">
             {items.length}
           </span>
         </div>

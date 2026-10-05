@@ -343,7 +343,7 @@ function ImagePage(): React.ReactElement {
     <div className="flex h-full min-h-0 gap-4 p-4">
       <div className="flex flex-1 flex-col overflow-hidden">
         {listError && (
-          <div className="mb-2 rounded-md border border-destructive/50 bg-destructive/10 px-4 py-3 text-sm text-destructive">
+          <div className="mb-2 border border-destructive/50 bg-destructive/10 px-4 py-3 text-sm text-destructive">
             {listError}
           </div>
         )}

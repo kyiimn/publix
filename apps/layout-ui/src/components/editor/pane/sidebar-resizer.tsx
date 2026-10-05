@@ -94,7 +94,7 @@ export const SidebarResizer = ({
         type="button"
         onClick={onToggle}
         className={cn(
-          'absolute top-1/2 -translate-y-1/2 w-4 h-24 border-3 rounded-sm cursor-pointer',
+          'absolute top-1/2 -translate-y-1/2 w-4 h-24 border-3 cursor-pointer',
           'transition-all bg-accent hover:border-primary/60 peer-hover:opacity-0',
         )}
         aria-label={open ? '사이드바 접기' : '사이드바 펼치기'}

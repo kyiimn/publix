@@ -121,7 +121,7 @@ export function WeekPlanCopyDialog({
             <DialogDescription>선택한 요일의 주간계획을 다른 요일로 복사합니다.</DialogDescription>
           </DialogHeader>
           {error && (
-            <div className="rounded-md border border-destructive/50 bg-destructive/10 px-4 py-3 text-sm text-destructive">
+            <div className="border border-destructive/50 bg-destructive/10 px-4 py-3 text-sm text-destructive">
               {error}
             </div>
           )}
@@ -163,7 +163,7 @@ export function WeekPlanCopyDialog({
                 <p className="text-sm text-destructive">원본과 대상 요일이 같습니다. 다른 요일을 선택하세요.</p>
               )}
             </div>
-            <div className="rounded-md border border-amber-500/50 bg-amber-500/10 px-4 py-3 text-sm text-amber-700 dark:text-amber-400">
+            <div className="border border-amber-500/50 bg-amber-500/10 px-4 py-3 text-sm text-amber-700 dark:text-amber-400">
               <div className="flex items-start gap-2">
                 <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
                 <span>

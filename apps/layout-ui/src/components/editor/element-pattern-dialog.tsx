@@ -124,7 +124,7 @@ export function ElementPatternDialog({
             </div>
             <div className="flex flex-col gap-1.5">
               <Label>위치모드</Label>
-              <div className="rounded-md border bg-muted/30 px-3 py-2 text-sm">
+              <div className="border bg-muted/30 px-3 py-2 text-sm">
                 {position ? (POSITION_LABELS[position] ?? position) : '-'}
               </div>
             </div>
@@ -132,7 +132,7 @@ export function ElementPatternDialog({
               <div className="text-sm text-destructive">{error}</div>
             )}
           </div>
-          <div className="flex flex-1 min-w-0 items-center justify-center overflow-hidden rounded-md border bg-muted/20">
+          <div className="flex flex-1 min-w-0 items-center justify-center overflow-hidden border bg-muted/20">
             {boxData && pageData ? (
               <PatternPreview
                 boxData={boxData}

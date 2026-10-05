@@ -79,7 +79,7 @@ export function ProofPrinterSelectDialog({
         </DialogHeader>
 
         {error && (
-          <div className="rounded-md border border-destructive/50 bg-destructive/10 px-4 py-3 text-sm text-destructive">
+          <div className="border border-destructive/50 bg-destructive/10 px-4 py-3 text-sm text-destructive">
             {error}
           </div>
         )}
@@ -95,7 +95,7 @@ export function ProofPrinterSelectDialog({
         ) : (
           <RadioGroup value={selectedUid} onValueChange={setSelectedUid} className="max-h-[40vh] overflow-y-auto">
             {printers.map((printer) => (
-              <div key={printer.uid} className="flex items-center gap-3 rounded-md border p-3 hover:bg-accent/50">
+              <div key={printer.uid} className="flex items-center gap-3 border p-3 hover:bg-accent/50">
                 <RadioGroupItem value={printer.uid} id={`proof-printer-${printer.uid}`} />
                 <Label htmlFor={`proof-printer-${printer.uid}`} className="flex-1 cursor-pointer">
                   <span className="font-medium">{printer.name}</span>

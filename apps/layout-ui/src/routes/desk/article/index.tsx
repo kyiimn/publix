@@ -460,37 +460,62 @@ function ArticlePage(): React.ReactElement {
           </Button>
         </div>
         {listError && (
-          <div className="mb-2 rounded-md border border-destructive/50 bg-destructive/10 px-4 py-3 text-sm text-destructive">
+          <div className="mb-2 border border-destructive/50 bg-destructive/10 px-4 py-3 text-sm text-destructive">
             {listError}
           </div>
         )}
         {contextMenuWrapper((onRowContextMenu) => (
-        <DataTable
-          columns={articleColumns}
-          data={data.items}
-          serverSide
-          total={data.total}
-          pageCount={pageCount}
-          sorting={sorting}
-          onSortingChange={setSorting}
-          pageIndex={page - 1}
-          onPageIndexChange={handlePageIndexChange}
-          pageSize={limit}
-          onPageSizeChange={handlePageSizeChange}
-          onRowDoubleClick={(article) => { void startEdit(article); }}
-          onRowContextMenu={onRowContextMenu}
-          toolbar={() => (
-            <div className="flex flex-wrap items-center gap-2">
-              <div className={cn('w-40', isFixedMode && 'pointer-events-none opacity-50')}>
-                <DatePicker
-                  value={pubDate}
+          <DataTable
+            columns={articleColumns}
+            data={data.items}
+            serverSide
+            total={data.total}
+            pageCount={pageCount}
+            sorting={sorting}
+            onSortingChange={setSorting}
+            pageIndex={page - 1}
+            onPageIndexChange={handlePageIndexChange}
+            pageSize={limit}
+            onPageSizeChange={handlePageSizeChange}
+            onRowDoubleClick={(article) => { void startEdit(article); }}
+            onRowContextMenu={onRowContextMenu}
+            toolbar={() => (
+              <div className="flex flex-wrap items-center gap-2">
+                <div className={cn('w-40', isFixedMode && 'pointer-events-none opacity-50')}>
+                  <DatePicker
+                    value={pubDate}
+                    disabled={isFixedMode}
+                    onChange={(v) => {
+                      void navigate({
+                        to: '/desk/article',
+                        search: {
+                          pubDate: v,
+                          pageNumber,
+                          editionUid,
+                          sectionUid,
+                          isFixed,
+                          search,
+                          page: 1,
+                          limit,
+                        },
+                      });
+                    }}
+                    placeholder="게재일"
+                  />
+                </div>
+                <Input
+                  type="number"
+                  min={1}
+                  placeholder="면"
                   disabled={isFixedMode}
-                  onChange={(v) => {
+                  value={pageNumber ?? ''}
+                  onChange={(e) => {
+                    const v = e.target.value;
                     void navigate({
                       to: '/desk/article',
                       search: {
-                        pubDate: v,
-                        pageNumber,
+                        pubDate,
+                        pageNumber: v ? Number(v) : undefined,
                         editionUid,
                         sectionUid,
                         isFixed,
@@ -500,131 +525,106 @@ function ArticlePage(): React.ReactElement {
                       },
                     });
                   }}
-                  placeholder="게재일"
+                  className="w-20"
                 />
+                <Select
+                  value={editionUid ?? ''}
+                  onValueChange={(v) => {
+                    void navigate({
+                      to: '/desk/article',
+                      search: {
+                        pubDate,
+                        pageNumber,
+                        editionUid: v || undefined,
+                        sectionUid,
+                        isFixed,
+                        search,
+                        page: 1,
+                        limit,
+                      },
+                    });
+                  }}
+                  disabled={isFixedMode}
+                >
+                  <SelectTrigger className="w-24" disabled={isFixedMode}>
+                    <SelectValue placeholder="판">
+                      {editionUid ? (editions.find((e) => e.uid === editionUid)?.name ?? '판') : '판'}
+                    </SelectValue>
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="">전체</SelectItem>
+                    {editions.map((edition) => (
+                      <SelectItem key={edition.uid} value={edition.uid}>
+                        {edition.name}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+                <Select
+                  value={sectionUid ?? ''}
+                  onValueChange={(v) => {
+                    void navigate({
+                      to: '/desk/article',
+                      search: {
+                        pubDate,
+                        pageNumber,
+                        editionUid,
+                        sectionUid: v || undefined,
+                        isFixed,
+                        search,
+                        page: 1,
+                        limit,
+                      },
+                    });
+                  }}
+                  disabled={isFixedMode}
+                >
+                  <SelectTrigger className="w-24" disabled={isFixedMode}>
+                    <SelectValue placeholder="섹션">
+                      {sectionUid ? (sections.find((s) => s.uid === sectionUid)?.name ?? '섹션') : '섹션'}
+                    </SelectValue>
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="">전체</SelectItem>
+                    {sections.map((section) => (
+                      <SelectItem key={section.uid} value={section.uid}>
+                        {section.name}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+                <Input
+                  placeholder="제목으로 검색..."
+                  value={inputValue}
+                  onChange={(event) => setInputValue(event.target.value)}
+                  className="max-w-50"
+                />
+                <Tabs
+                  value={isFixed}
+                  onValueChange={(v) => {
+                    void navigate({
+                      to: '/desk/article',
+                      search: {
+                        pubDate,
+                        pageNumber,
+                        editionUid,
+                        sectionUid,
+                        isFixed: v as 'unfixed' | 'fixed',
+                        search,
+                        page: 1,
+                        limit,
+                      },
+                    });
+                  }}
+                >
+                  <TabsList>
+                    <TabsTrigger value="unfixed">비고정</TabsTrigger>
+                    <TabsTrigger value="fixed">고정</TabsTrigger>
+                  </TabsList>
+                </Tabs>
               </div>
-              <Input
-                type="number"
-                min={1}
-                placeholder="면"
-                disabled={isFixedMode}
-                value={pageNumber ?? ''}
-                onChange={(e) => {
-                  const v = e.target.value;
-                  void navigate({
-                    to: '/desk/article',
-                    search: {
-                      pubDate,
-                      pageNumber: v ? Number(v) : undefined,
-                      editionUid,
-                      sectionUid,
-                      isFixed,
-                      search,
-                      page: 1,
-                      limit,
-                    },
-                  });
-                }}
-                className="w-20"
-              />
-              <Select
-                value={editionUid ?? ''}
-                onValueChange={(v) => {
-                  void navigate({
-                    to: '/desk/article',
-                    search: {
-                      pubDate,
-                      pageNumber,
-                      editionUid: v || undefined,
-                      sectionUid,
-                      isFixed,
-                      search,
-                      page: 1,
-                      limit,
-                    },
-                  });
-                }}
-                disabled={isFixedMode}
-              >
-                <SelectTrigger className="w-24" disabled={isFixedMode}>
-                  <SelectValue placeholder="판">
-                    {editionUid ? (editions.find((e) => e.uid === editionUid)?.name ?? '판') : '판'}
-                  </SelectValue>
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="">전체</SelectItem>
-                  {editions.map((edition) => (
-                    <SelectItem key={edition.uid} value={edition.uid}>
-                      {edition.name}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-              <Select
-                value={sectionUid ?? ''}
-                onValueChange={(v) => {
-                  void navigate({
-                    to: '/desk/article',
-                    search: {
-                      pubDate,
-                      pageNumber,
-                      editionUid,
-                      sectionUid: v || undefined,
-                      isFixed,
-                      search,
-                      page: 1,
-                      limit,
-                    },
-                  });
-                }}
-                disabled={isFixedMode}
-              >
-                <SelectTrigger className="w-24" disabled={isFixedMode}>
-                  <SelectValue placeholder="섹션">
-                    {sectionUid ? (sections.find((s) => s.uid === sectionUid)?.name ?? '섹션') : '섹션'}
-                  </SelectValue>
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="">전체</SelectItem>
-                  {sections.map((section) => (
-                    <SelectItem key={section.uid} value={section.uid}>
-                      {section.name}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-              <Input
-                placeholder="제목으로 검색..."
-                value={inputValue}
-                onChange={(event) => setInputValue(event.target.value)}
-                className="max-w-50"
-              />
-              <Tabs
-                value={isFixed}
-                onValueChange={(v) => {
-                  void navigate({
-                    to: '/desk/article',
-                    search: {
-                      pubDate,
-                      pageNumber,
-                      editionUid,
-                      sectionUid,
-                      isFixed: v as 'unfixed' | 'fixed',
-                      search,
-                      page: 1,
-                      limit,
-                    },
-                  });
-                }}
-              >
-                <TabsList>
-                  <TabsTrigger value="unfixed">비고정</TabsTrigger>
-                  <TabsTrigger value="fixed">고정</TabsTrigger>
-                </TabsList>
-              </Tabs>
-            </div>
-          )}
-        />
+            )}
+          />
         ))}
       </div>
 

@@ -125,7 +125,7 @@ export function StylePatternDialog({
                 disabled={submitting}
               />
             </div>
-            <div className="rounded-md border bg-muted/30 p-3">
+            <div className="border bg-muted/30 p-3">
               <div className="mb-2 text-xs font-medium text-muted-foreground">스타일 브리핑</div>
               <TextStyleBriefing textStyle={combinedStyle} />
             </div>
@@ -133,7 +133,7 @@ export function StylePatternDialog({
               <div className="text-sm text-destructive">{error}</div>
             )}
           </div>
-          <div className="flex flex-1 min-w-0 items-center justify-center overflow-hidden rounded-md bg-muted/20">
+          <div className="flex flex-1 min-w-0 items-center justify-center overflow-hidden bg-muted/20">
             <PatternPreview
               textStyle={textStyle}
               paragraphStyle={paragraphStyle}

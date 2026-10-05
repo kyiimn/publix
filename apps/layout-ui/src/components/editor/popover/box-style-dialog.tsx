@@ -300,7 +300,7 @@ export function BoxStyleDialog({
                   showStepButtons2
                   className="w-28 absolute top-1 left-1 bg-popover"
                 />
-                <div className="size-16 rounded-md border border-input bg-muted/40 flex items-center justify-center text-sm text-muted-foreground">
+                <div className="size-16 border border-input bg-muted/40 flex items-center justify-center text-sm text-muted-foreground">
                   여백
                 </div>
                 <UnitInput
@@ -353,7 +353,7 @@ export function BoxStyleDialog({
                   showStepButtons2
                   className="w-28 absolute top-1 left-1 bg-popover"
                 />
-                <div className="size-16 rounded-md border-2 border-dashed border-input bg-muted/40 flex items-center justify-center text-sm text-muted-foreground">
+                <div className="size-16 border-2 border-dashed border-input bg-muted/40 flex items-center justify-center text-sm text-muted-foreground">
                   테두리
                 </div>
                 <UnitInput
@@ -430,7 +430,7 @@ export function BoxStyleDialog({
                   <SelectItem key={opt.name} value={opt.name}>
                     <span className="flex items-center gap-2">
                       <span
-                        className="inline-block size-3 rounded-sm border border-border"
+                        className="inline-block size-3 border border-border"
                         style={{ backgroundColor: cmykToHex(opt.cyan, opt.magenta, opt.yellow, opt.black) }}
                       />
                       {opt.name}
@@ -465,7 +465,7 @@ export function BoxStyleDialog({
                   <SelectItem key={opt.name} value={opt.name}>
                     <span className="flex items-center gap-2">
                       <span
-                        className="inline-block size-3 rounded-sm border border-border"
+                        className="inline-block size-3 border border-border"
                         style={{ backgroundColor: cmykToHex(opt.cyan, opt.magenta, opt.yellow, opt.black) }}
                       />
                       {opt.name}

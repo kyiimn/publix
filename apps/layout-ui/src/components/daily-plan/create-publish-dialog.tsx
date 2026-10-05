@@ -261,7 +261,7 @@ export function CreatePublishDialog({
           </DialogDescription>
         </DialogHeader>
         {error && (
-          <div className="rounded-md border border-destructive/50 bg-destructive/10 px-4 py-3 text-sm text-destructive">
+          <div className="border border-destructive/50 bg-destructive/10 px-4 py-3 text-sm text-destructive">
             {error}
           </div>
         )}
@@ -330,7 +330,7 @@ export function CreatePublishDialog({
           {/* 주간계획 미리보기 목록 */}
           <div className="grid gap-2">
             <Label>{selectedDayLabel} 주간계획</Label>
-            <div className="max-h-48 overflow-y-auto rounded-md border text-sm">
+            <div className="max-h-48 overflow-y-auto border text-sm">
               {previewLoading ? (
                 <div className="flex items-center justify-center py-6 text-muted-foreground">
                   불러오는 중...

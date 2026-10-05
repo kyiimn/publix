@@ -35,7 +35,7 @@ export const AdDetailSidebar = ({ ad }: AdDetailSidebarProps): React.ReactElemen
 
   return (
     <div className="flex w-72 shrink-0 flex-col gap-2 overflow-auto border-l pl-4">
-      <div className="flex aspect-square w-full items-center justify-center overflow-hidden rounded-lg bg-muted">
+      <div className="flex aspect-square w-full items-center justify-center overflow-hidden bg-muted">
         {loading ? (
           <div className="text-xs text-muted-foreground">로딩...</div>
         ) : thumbnail ? (

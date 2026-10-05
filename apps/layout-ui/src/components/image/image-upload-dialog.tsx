@@ -171,7 +171,7 @@ export const ImageUploadDialog = ({
 
         <form onSubmit={onFormSubmit} className="flex min-h-0 flex-1 flex-col overflow-hidden">
           {formError && (
-            <div className="mb-2 shrink-0 rounded-md border border-destructive/50 bg-destructive/10 px-4 py-3 text-sm text-destructive">
+            <div className="mb-2 shrink-0 border border-destructive/50 bg-destructive/10 px-4 py-3 text-sm text-destructive">
               {formError}
             </div>
           )}
@@ -180,7 +180,7 @@ export const ImageUploadDialog = ({
             <div className="mb-3 shrink-0">
               <div
                 className={cn(
-                  'flex flex-col items-center justify-center gap-2 rounded-lg border-2 border-dashed p-6',
+                  'flex flex-col items-center justify-center gap-2 border-2 border-dashed p-6',
                   dragOver && 'border-primary bg-primary/5',
                 )}
                 onDragOver={(e) => { e.preventDefault(); setDragOver(true); }}

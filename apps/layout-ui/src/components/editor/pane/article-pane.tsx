@@ -550,7 +550,7 @@ export function ArticlePane({
         </Button>
       </div>
       {listError && (
-        <div className="rounded-md border border-destructive/50 bg-destructive/10 px-3 py-2 text-xs text-destructive">
+        <div className="border border-destructive/50 bg-destructive/10 px-3 py-2 text-xs text-destructive">
           {listError}
         </div>
       )}
@@ -585,7 +585,7 @@ export function ArticlePane({
           onResizeEnd={handleResizeEnd}
           active={resizing}
         />
-        <div style={{ height: `${(1 - listRatio) * 100}%` }} className="min-h-0 overflow-auto rounded-md border bg-muted/30 p-3 text-sm">
+        <div style={{ height: `${(1 - listRatio) * 100}%` }} className="min-h-0 overflow-auto border bg-muted/30 p-3 text-sm">
           {selectedArticle ? (
             <div className="flex h-full flex-col gap-2">
               <div className="text-base font-semibold">{selectedArticle.title}</div>

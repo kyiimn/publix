@@ -129,12 +129,12 @@ export function TextStylePresetEditor({
         {mode === 'create' ? '스타일 추가' : mode === 'edit' ? '스타일 수정' : '스타일 미리보기'}
       </h2>
       {formError && (
-        <div className="rounded-md border border-destructive/50 bg-destructive/10 px-4 py-3 text-sm text-destructive">
+        <div className="border border-destructive/50 bg-destructive/10 px-4 py-3 text-sm text-destructive">
           {formError}
         </div>
       )}
       {form.entries.length === 0 && mode === 'view' ? (
-        <div className="flex flex-1 items-center justify-center rounded-md border border-dashed text-sm text-muted-foreground">
+        <div className="flex flex-1 items-center justify-center border border-dashed text-sm text-muted-foreground">
           좌측 목록에서 항목을 선택하세요
         </div>
       ) : (
@@ -212,7 +212,7 @@ export function TextStylePresetEditor({
 
           <div className="flex flex-col gap-2 flex-1 min-h-0">
             <Label>스타일 데이터</Label>
-            <div className="flex flex-col gap-1 flex-1 min-h-24 overflow-y-auto rounded-md border p-2">
+            <div className="flex flex-col gap-1 flex-1 min-h-24 overflow-y-auto border p-2">
               {form.entries.map((entry, index) => (
                 <div
                   key={`${entry.group}-${entry.key}`}

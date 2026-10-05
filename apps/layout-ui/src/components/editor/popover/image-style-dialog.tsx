@@ -368,7 +368,7 @@ export function ImageStyleDialog({
                   showStepButtons2
                   className="w-28 absolute top-1 left-1 bg-popover"
                 />
-                <div className="size-16 rounded-md border border-input bg-muted/40 flex items-center justify-center text-xs text-muted-foreground">
+                <div className="size-16 border border-input bg-muted/40 flex items-center justify-center text-xs text-muted-foreground">
                   여백
                 </div>
                 <UnitInput

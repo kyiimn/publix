@@ -124,7 +124,7 @@ function SetAdRegionDialog({
 
         <div className="space-y-4">
           {/* 지면 정보 */}
-          <div className="rounded-md border bg-muted/30 p-3 space-y-3">
+          <div className="border bg-muted/30 p-3 space-y-3">
             <div className="grid grid-cols-2 gap-x-4 gap-y-2">
               <div className="space-y-1">
                 <Label className="text-xs text-muted-foreground">판</Label>
@@ -162,11 +162,11 @@ function SetAdRegionDialog({
             {adRegions.length === 0 ? (
               <p className="text-sm text-muted-foreground">사용 가능한 광고지역이 없습니다.</p>
             ) : (
-              <div className="space-y-2 max-h-60 overflow-y-auto rounded-md border p-2">
+              <div className="space-y-2 max-h-60 overflow-y-auto border p-2">
                 {adRegions.map((ar) => (
                   <label
                     key={ar.uid}
-                    className="flex items-center gap-2 rounded-md px-2 py-1.5 hover:bg-muted/50 cursor-pointer"
+                    className="flex items-center gap-2 px-2 py-1.5 hover:bg-muted/50 cursor-pointer"
                   >
                     <Checkbox
                       checked={selectedRegionUids.has(ar.uid)}

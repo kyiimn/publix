@@ -137,7 +137,7 @@ export function ArticleEditor({
 
         <form onSubmit={onSubmit} className="flex min-h-0 flex-1 flex-col overflow-hidden">
           {formError && (
-            <div className="mb-2 shrink-0 rounded-md border border-destructive/50 bg-destructive/10 px-4 py-3 text-sm text-destructive">
+            <div className="mb-2 shrink-0 border border-destructive/50 bg-destructive/10 px-4 py-3 text-sm text-destructive">
               {formError}
             </div>
           )}

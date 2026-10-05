@@ -302,7 +302,7 @@ export function PagePatternPane({ mediaUid, pageData }: PagePatternPaneProps): R
         </Tabs>
       </div>
       {listError && (
-        <div className="rounded-md border border-destructive/50 bg-destructive/10 px-3 py-2 text-xs text-destructive">
+        <div className="border border-destructive/50 bg-destructive/10 px-3 py-2 text-xs text-destructive">
           {listError}
         </div>
       )}
@@ -337,7 +337,7 @@ export function PagePatternPane({ mediaUid, pageData }: PagePatternPaneProps): R
           onResizeEnd={handleResizeEnd}
           active={resizing}
         />
-        <div style={{ height: `${(1 - listRatio) * 100}%` }} className="min-h-0 overflow-auto rounded-md border bg-muted/30 p-3 text-sm">
+        <div style={{ height: `${(1 - listRatio) * 100}%` }} className="min-h-0 overflow-auto border bg-muted/30 p-3 text-sm">
           {selectedPattern ? (
             <div className="flex h-full flex-col gap-2">
               <div className="text-base font-semibold">{selectedPattern.title}</div>
@@ -353,7 +353,7 @@ export function PagePatternPane({ mediaUid, pageData }: PagePatternPaneProps): R
               {selectedPattern.description && (
                 <div className="text-xs text-muted-foreground">{selectedPattern.description}</div>
               )}
-              <div className="relative flex flex-1 min-h-0 items-center justify-center overflow-hidden rounded-md bg-muted/20">
+              <div className="relative flex flex-1 min-h-0 items-center justify-center overflow-hidden bg-muted/20">
                 {previewLoading && (
                   <div className="absolute right-2 top-2 z-10 rounded bg-background/80 px-2 py-1 text-xs text-muted-foreground">
                     불러오는 중...

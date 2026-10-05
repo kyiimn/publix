@@ -339,13 +339,13 @@ const BoxToolbarGroupImpl = ({
               className="overflow-hidden"
               renderTrigger={() => (
                 <span
-                  className="inline-block size-5 rounded-sm border border-border"
+                  className="inline-block size-5 border border-border"
                   style={{ backgroundColor: getColorHex(colorOptions, brushColor) }}
                 />
               )}
               renderNullTrigger={() => (
                 <span
-                  className="inline-block size-5 rounded-sm border border-border border-dashed"
+                  className="inline-block size-5 border border-border border-dashed"
                 />
               )}
               renderOption={(opt) => {
@@ -353,7 +353,7 @@ const BoxToolbarGroupImpl = ({
                 return (
                   <span className="flex items-center gap-1.5">
                     <span
-                      className="inline-block size-5 rounded-sm border border-border"
+                      className="inline-block size-5 border border-border"
                       style={{ backgroundColor: co ? cmykToHex(co.cyan, co.magenta, co.yellow, co.black) : 'transparent' }}
                     />
                     <span className="text-xs">{opt.label}</span>
@@ -407,13 +407,13 @@ const BoxToolbarGroupImpl = ({
               className="overflow-hidden"
               renderTrigger={() => (
                 <span
-                  className="inline-block size-5 rounded-sm border border-border"
+                  className="inline-block size-5 border border-border"
                   style={{ backgroundColor: getColorHex(colorOptions, bgColor) }}
                 />
               )}
               renderNullTrigger={() => (
                 <span
-                  className="inline-block size-5 rounded-sm border border-border border-dashed"
+                  className="inline-block size-5 border border-border border-dashed"
                 />
               )}
               renderOption={(opt) => {
@@ -421,7 +421,7 @@ const BoxToolbarGroupImpl = ({
                 return (
                   <span className="flex items-center gap-1.5">
                     <span
-                      className="inline-block size-5 rounded-sm border border-border"
+                      className="inline-block size-5 border border-border"
                       style={{ backgroundColor: co ? cmykToHex(co.cyan, co.magenta, co.yellow, co.black) : 'transparent' }}
                     />
                     <span className="text-xs">{opt.label}</span>

@@ -386,7 +386,7 @@ export function PagePlanDialog({
             </DialogDescription>
           </DialogHeader>
           {error && (
-            <div className="rounded-md border border-destructive/50 bg-destructive/10 px-4 py-3 text-sm text-destructive">
+            <div className="border border-destructive/50 bg-destructive/10 px-4 py-3 text-sm text-destructive">
               {error}
             </div>
           )}
@@ -525,7 +525,7 @@ export function PagePlanDialog({
                       if (open) setPageNameSearch(form.pageName);
                     }}>
                       <PopoverTrigger
-                        className="absolute right-0 top-0 flex h-full w-8 items-center justify-center rounded-r-md text-muted-foreground hover:text-foreground"
+                        className="absolute right-0 top-0 flex h-full w-8 items-center justify-center text-muted-foreground hover:text-foreground"
                         onClick={(e) => {
                           e.preventDefault();
                           setPageNameOpen((prev) => !prev);

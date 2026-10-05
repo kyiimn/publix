@@ -92,7 +92,7 @@ function PageThumbnail({ row, isSelected, onSelect }: PageThumbnailProps): React
       type="button"
       onClick={() => onSelect(row)}
       className={cn(
-        'flex flex-col gap-1.5 rounded-md border px-3 py-2 text-left transition-colors hover:bg-accent',
+        'flex flex-col gap-1.5 border px-3 py-2 text-left transition-colors hover:bg-accent',
         isSelected ? 'border-primary ring-1 ring-primary' : 'border-border',
       )}
     >
@@ -105,7 +105,7 @@ function PageThumbnail({ row, isSelected, onSelect }: PageThumbnailProps): React
         </span>
       </div>
       <div
-        className="relative overflow-hidden rounded-sm border bg-muted/30"
+        className="relative overflow-hidden border bg-muted/30"
         style={{ width: thumbW, height: thumbH }}
       >
         {loading && (

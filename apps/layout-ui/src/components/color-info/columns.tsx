@@ -21,7 +21,7 @@ export const columns: ColumnDef<ColorInfoResponse>[] = [
       return (
         <div className="flex items-center gap-2">
           <div
-            className="h-5 w-5 shrink-0 rounded-sm border"
+            className="h-5 w-5 shrink-0 border"
             style={{ backgroundColor: hex }}
           />
           <span className="font-mono text-xs text-muted-foreground">

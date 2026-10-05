@@ -305,7 +305,7 @@ export function PrinterInfoDialog({
             </DialogDescription>
           </DialogHeader>
           {error && (
-            <div className="rounded-md border border-destructive/50 bg-destructive/10 px-4 py-3 text-sm text-destructive">
+            <div className="border border-destructive/50 bg-destructive/10 px-4 py-3 text-sm text-destructive">
               {error}
             </div>
           )}
@@ -501,7 +501,7 @@ export function PrinterInfoDialog({
             </form>
           )}
           {checkResult && (
-            <div className={`flex items-center gap-2 rounded-md border px-3 py-2 text-sm ${checkResult.reachable ? 'border-emerald-500/50 bg-emerald-500/10 text-emerald-600 dark:text-emerald-400' : 'border-destructive/50 bg-destructive/10 text-destructive'}`}>
+            <div className={`flex items-center gap-2 border px-3 py-2 text-sm ${checkResult.reachable ? 'border-emerald-500/50 bg-emerald-500/10 text-emerald-600 dark:text-emerald-400' : 'border-destructive/50 bg-destructive/10 text-destructive'}`}>
               {checkResult.reachable
                 ? `연결 성공${checkResult.latencyMs !== undefined ? ` (${checkResult.latencyMs}ms)` : ''}`
                 : (checkResult.message ?? '연결에 실패했습니다')}

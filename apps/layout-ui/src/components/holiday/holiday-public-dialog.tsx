@@ -218,12 +218,12 @@ export function HolidayPublicDialog({
           <DialogDescription>선택한 년도의 공휴일을 일괄 생성합니다.</DialogDescription>
         </DialogHeader>
         {error && (
-          <div className="rounded-md border border-destructive/50 bg-destructive/10 px-4 py-3 text-sm text-destructive">
+          <div className="border border-destructive/50 bg-destructive/10 px-4 py-3 text-sm text-destructive">
             {error}
           </div>
         )}
         {successMessage && (
-          <div className="rounded-md border border-emerald-500/50 bg-emerald-500/10 px-4 py-3 text-sm text-emerald-600">
+          <div className="border border-emerald-500/50 bg-emerald-500/10 px-4 py-3 text-sm text-emerald-600">
             {successMessage}
           </div>
         )}

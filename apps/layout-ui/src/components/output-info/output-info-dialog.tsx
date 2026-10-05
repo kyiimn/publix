@@ -98,7 +98,7 @@ function TargetSection({ label, enabled, target, onTargetChange }: TargetSection
   );
 
   return (
-    <div className={`space-y-3 rounded-md border p-3 ${enabled ? 'opacity-100' : 'opacity-50 pointer-events-none'}`}>
+    <div className={`space-y-3 border p-3 ${enabled ? 'opacity-100' : 'opacity-50 pointer-events-none'}`}>
       <div className="flex items-center gap-2 font-medium text-sm">{label} 설정</div>
       <div className="grid gap-2">
         <Label htmlFor={`${label}-type`}>전송 유형</Label>
@@ -319,7 +319,7 @@ export function OutputInfoDialog({
             </DialogDescription>
           </DialogHeader>
           {error && (
-            <div className="rounded-md border border-destructive/50 bg-destructive/10 px-4 py-3 text-sm text-destructive">
+            <div className="border border-destructive/50 bg-destructive/10 px-4 py-3 text-sm text-destructive">
               {error}
             </div>
           )}
@@ -412,7 +412,7 @@ export function OutputInfoDialog({
               )}
 
               {(form.enablePdf || form.enablePressPdf || form.enableTiff) && (
-                <div className="rounded-md border border-dashed p-3 space-y-1">
+                <div className="border border-dashed p-3 space-y-1">
                   <div className="text-xs font-medium text-muted-foreground">파일명 치환 키</div>
                   <div className="text-xs text-muted-foreground leading-relaxed">
                     {FILENAME_KEYS.map((k) => (

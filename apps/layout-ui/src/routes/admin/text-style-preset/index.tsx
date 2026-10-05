@@ -355,7 +355,7 @@ function TextStylePresetPage(): React.ReactElement {
     <div className="flex flex-col gap-4 flex-1 min-h-0 overflow-hidden">
       <h1 className="text-2xl font-bold">스타일 관리</h1>
       {error && (
-        <div className="rounded-md border border-destructive/50 bg-destructive/10 px-4 py-3 text-sm text-destructive">
+        <div className="border border-destructive/50 bg-destructive/10 px-4 py-3 text-sm text-destructive">
           {error}
         </div>
       )}
@@ -429,7 +429,7 @@ function TextStylePresetPage(): React.ReactElement {
           }}
         />
         <div className="flex min-w-0 flex-1 flex-col overflow-hidden">
-          <div className="flex flex-col gap-4 flex-1 min-h-0 overflow-hidden rounded-lg border bg-background p-4 shadow-sm">
+          <div className="flex flex-col gap-4 flex-1 min-h-0 overflow-hidden border bg-background p-4 shadow-sm">
             <TextStylePresetEditor
               mode={mode}
               form={form}

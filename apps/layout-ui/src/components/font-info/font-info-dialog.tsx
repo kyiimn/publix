@@ -391,7 +391,7 @@ export function FontInfoDialog({
             </DialogDescription>
           </DialogHeader>
           {error && (
-            <div className="rounded-md border border-destructive/50 bg-destructive/10 px-4 py-3 text-sm text-destructive">
+            <div className="border border-destructive/50 bg-destructive/10 px-4 py-3 text-sm text-destructive">
               {error}
             </div>
           )}
@@ -451,7 +451,7 @@ export function FontInfoDialog({
                   ) : (
                     <div className="grid gap-2">
                       <Label>글꼴 파일</Label>
-                      <div className="flex items-center gap-2 rounded-md border bg-muted/50 px-3 py-2 text-sm">
+                      <div className="flex items-center gap-2 border bg-muted/50 px-3 py-2 text-sm">
                         <span className="flex-1 truncate">{form.fileName}</span>
                         <span className="rounded bg-muted px-1.5 py-0.5 text-xs font-mono text-muted-foreground">.{serverExtension}</span>
                         <span className="text-muted-foreground">{formatFileSize(serverFileSize)}</span>
@@ -518,7 +518,7 @@ export function FontInfoDialog({
             </div>
 
             {hasPreview && (
-              <div className="rounded-lg border bg-muted/30 p-4">
+              <div className="border bg-muted/30 p-4">
                 <h3 className="mb-3 text-sm font-medium text-muted-foreground">미리보기</h3>
                 {fontLoading ? (
                   <div className="flex items-center justify-center py-12 text-muted-foreground text-sm">
