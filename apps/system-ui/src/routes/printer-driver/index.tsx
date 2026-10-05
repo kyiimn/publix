@@ -6,9 +6,9 @@ import { RefreshCw } from 'lucide-react';
 import { columns } from '@/components/printer-driver/columns';
 import type { PrinterDriverListResponse, PrinterDriverResponse, SyncPrinterDriverResponse } from '@publix/dto';
 import { fetchApi, ApiError, buildQueryString, getErrorMessage } from '@/lib/api';
-import { DataTable } from '@/components/data-table/data-table';
-import { Button } from '@/components/ui/button';
-import { Input } from '@/components/ui/input';
+import { DataTable } from '@publix/ui';
+import { Button } from '@publix/ui';
+import { Input } from '@publix/ui';
 import {
   AlertDialog,
   AlertDialogAction,
@@ -18,21 +18,21 @@ import {
   AlertDialogFooter,
   AlertDialogHeader,
   AlertDialogTitle,
-} from '@/components/ui/alert-dialog';
+} from '@publix/ui';
 import {
   Select,
   SelectContent,
   SelectItem,
   SelectTrigger,
   SelectValue,
-} from '@/components/ui/select';
+} from '@publix/ui';
 import {
   ContextMenu,
   ContextMenuContent,
   ContextMenuItem,
   ContextMenuTrigger,
-} from '@/components/ui/context-menu';
-import { useDebouncedSearch } from '@/hooks/use-debounced-search';
+} from '@publix/ui';
+import { useDebouncedSearch } from '@publix/ui';
 import { useSaveRouteSearch } from '@/contexts/route-search-memory-context';
 
 const printerDriverSearchSchema = z.object({

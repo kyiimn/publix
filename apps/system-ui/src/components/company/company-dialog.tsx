@@ -10,7 +10,7 @@ import {
   AlertDialogFooter,
   AlertDialogHeader,
   AlertDialogTitle,
-} from '@/components/ui/alert-dialog';
+} from '@publix/ui';
 import {
   Dialog,
   DialogClose,
@@ -19,10 +19,10 @@ import {
   DialogFooter,
   DialogHeader,
   DialogTitle,
-} from '@/components/ui/dialog';
-import { Button } from '@/components/ui/button';
-import { Input } from '@/components/ui/input';
-import { Label } from '@/components/ui/label';
+} from '@publix/ui';
+import { Button } from '@publix/ui';
+import { Input } from '@publix/ui';
+import { Label } from '@publix/ui';
 
 const companyFormSchema = z.object({
   name: z.string().min(1, '업체명을 입력하세요').max(128, '업체명은 128자 이하여야 합니다'),

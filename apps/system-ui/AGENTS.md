@@ -1,8 +1,8 @@
 # system-ui — AGENTS.md
 
-**Stack:** TypeScript (strict) · React 19+ · Vite 8 · shadcn/ui · Tailwind 4 · TanStack Router (file-based) · Zod 4
+**Stack:** TypeScript (strict) · React 19+ · Vite 8 · @publix/ui (shadcn/ui) · Tailwind 4 · TanStack Router (file-based) · Zod 4
 **Package Manager:** pnpm
-**UI:** [shadcn/ui](https://ui.shadcn.com/) — copy-paste components with Radix UI + Tailwind CSS
+**UI:** [@publix/ui](../../packages/ui) — shared shadcn/ui component package (Base UI backend)
 **Docs:** root [`RULES.md`](../../RULES.md) · [`ARCHITECTURE.md`](./ARCHITECTURE.md)
 
 ---
@@ -15,11 +15,12 @@
 | Test             | `pnpm vitest run`                            |
 | Dev              | `pnpm dev`                                   |
 | Build            | `pnpm build` — **explicit request only**      |
-| Add shadcn comp  | `npx shadcn@latest add <Component>`          |
+| Add shadcn comp  | Run CLI in `packages/ui`: `npx shadcn@latest add <component>` |
 
 ## PERMISSIONS
 
-Auto: read files · tsc · vitest (single file) · `npx shadcn@latest add`
+Auto: read files · tsc · vitest (single file)
+> shadcn CLI commands run in `packages/ui`, not here
 Approval required: `pnpm add/remove` · git push · delete files · build · `.env`
 
 ## GIT
@@ -42,6 +43,7 @@ Load root `RULES.md` before any task. Load only the needed anchor.
 | Task                        | Anchor                              |
 | -------------------------- | ------------------------------------ |
 | Write code                 | `../../RULES.md#code-standards`      |
+| Adding/using UI components | `../../RULES.md#ui` (`packages/ui/RULES.md`) |
 | Frontend structure / shadcn| `ARCHITECTURE.md`                   |
 | Using the logger            | `../../RULES.md#logger`             |
 | DTO / API types             | `../../RULES.md#dto`                |
@@ -51,12 +53,13 @@ Load root `RULES.md` before any task. Load only the needed anchor.
 
 ## SHADCN/UI NOTES
 
-- **shadcn/ui** — copy-paste components built on Radix UI primitives + Tailwind CSS
-- Components live in `src/components/ui/` — added via `npx shadcn@latest add <Component>`
-- Use `cn()` from `src/lib/utils.ts` for conditional class merging (clsx + tailwind-merge)
-- Tailwind 4 with CSS variables for theming (see `src/index.css` for CSS variable definitions)
+- **@publix/ui** — shared shadcn/ui package (Base UI backend) in `packages/ui`; import all UI components, data-table, hooks, and `cn()` from `@publix/ui`
+- Never modify @publix/ui components directly in app code — wrap instead
+- `cn()` is re-exported from `src/lib/utils.ts` for backward compatibility
+- **This app has no `components.json`** — the shadcn CLI runs only in `packages/ui`. To add components or change the theme, run the CLI there (`npx shadcn@latest add ...` / `npx shadcn@latest apply --preset <code> --only theme`)
+- Tailwind 4 theming comes from `packages/ui/src/theme.css` — imported by `src/index.css` along with `@source "../../../packages/ui/src"` (both required)
+- Do not declare `:root`/`.dark` design tokens in this app's CSS — `theme.css` is the single source
 - Dark mode via `.dark` class on `<html>` element (CSS custom properties switch automatically)
-- Base UI (`@base-ui/react`) is used for unstyled primitives where shadcn doesn't cover needs
 
 ## STATE MANAGEMENT
 

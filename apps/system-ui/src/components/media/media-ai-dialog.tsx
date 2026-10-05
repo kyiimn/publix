@@ -8,17 +8,17 @@ import {
   DialogDescription,
   DialogFooter,
   DialogClose,
-} from '@/components/ui/dialog';
-import { Button } from '@/components/ui/button';
-import { Input } from '@/components/ui/input';
-import { Label } from '@/components/ui/label';
+} from '@publix/ui';
+import { Button } from '@publix/ui';
+import { Input } from '@publix/ui';
+import { Label } from '@publix/ui';
 import {
   Select,
   SelectContent,
   SelectItem,
   SelectTrigger,
   SelectValue,
-} from '@/components/ui/select';
+} from '@publix/ui';
 import {
   type MediaResponse,
   type MediaAiResponse,

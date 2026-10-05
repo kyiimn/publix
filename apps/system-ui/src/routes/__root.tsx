@@ -1,6 +1,6 @@
 import { createRootRoute, Link, Outlet } from '@tanstack/react-router';
-import { SidebarProvider } from '@/components/ui/sidebar';
-import { TooltipProvider } from '@/components/ui/tooltip';
+import { SidebarProvider } from '@publix/ui';
+import { TooltipProvider } from '@publix/ui';
 import { AppShell } from '../components/layout/app-shell';
 import { RouteSearchMemoryProvider } from '@/contexts/route-search-memory-context';
 

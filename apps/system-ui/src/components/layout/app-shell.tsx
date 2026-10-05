@@ -25,8 +25,8 @@ import {
   SidebarInset,
   SidebarTrigger,
   useSidebar,
-} from '@/components/ui/sidebar';
-import { Separator } from '@/components/ui/separator';
+} from '@publix/ui';
+import { Separator } from '@publix/ui';
 import { useRouteSearchMemory } from '@/contexts/route-search-memory-context';
 
 type SystemNavItem = {
@@ -72,7 +72,7 @@ export function AppShell({ children }: AppShellProps): React.ReactElement {
               <Logo className="size-8" />
             </div>
             <div className="grid flex-1 text-left text-sm leading-tight">
-              <span className="truncate font-semibold">PaperGen</span>
+              <span className="truncate font-semibold">PUBLIX</span>
               <span className="truncate text-xs">System</span>
             </div>
           </div>

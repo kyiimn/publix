@@ -2,7 +2,7 @@
 
 **Stack:** TypeScript (strict) · React 19+ · Vite 8 · shadcn/ui · Tailwind 4 · TanStack Router (file-based) · Zod 4
 **Package Manager:** pnpm (workspace)
-**UI Framework:** [shadcn/ui](https://ui.shadcn.com/) — copy-paste components with Radix UI + Tailwind CSS
+**UI Framework:** [@publix/ui](../../packages/ui) — shared shadcn/ui package (Base UI backend); this app has no local `components/ui/` and no `components.json` — the shadcn CLI runs in `packages/ui`
 
 ---
 
@@ -12,7 +12,7 @@
 system-ui/
 ├── src/
 │   ├── components/
-│   │   ├── ui/                 # shadcn/ui components (button, dialog, sidebar, etc.)
+│   │   └── (removed)           # UI components live in @publix/ui
 │   │   ├── data-table/        # Data table with pagination, column header, view options
 │   │   └── layout/            # App shell, sidebar, header, etc.
 │   ├── routes/
@@ -59,38 +59,32 @@ User action
       → API client (src/lib/api.ts)
         → Backend (VITE_API_ORIGIN || same-origin)
     → Component renders with loader data
-      → shadcn/ui components (Radix UI + Tailwind CSS)
+      → @publix/ui components (Base UI + Tailwind CSS)
         → State update (stores / forms)
 ```
 
 ---
 
-## shadcn/ui Component Usage Patterns
+## @publix/ui Component Usage Patterns
 
 ### Adding Components
 
-```bash
-# Add a component from shadcn registry
-npx shadcn@latest add button
-npx shadcn@latest add dialog
-
-# View available components
-npx shadcn@latest add
-```
+Components live in `packages/ui` (the shared `@publix/ui` package).
+Add new components there, then re-export from `packages/ui/src/index.ts`.
 
 ### Importing Components
 
 ```tsx
-// Import from local ui directory (shadcn copy-paste pattern)
-import { Button } from '@/components/ui/button';
-import { Dialog, DialogContent, DialogTrigger } from '@/components/ui/dialog';
+// Import from the shared @publix/ui package
+import { Button } from '@publix/ui';
+import { Dialog, DialogContent, DialogTrigger } from '@publix/ui';
 ```
 
 ### Styling with Tailwind CSS
 
 ```tsx
 // Use cn() utility for conditional class merging
-import { cn } from '@/lib/utils';
+import { cn } from '@publix/ui';  // re-exported via @/lib/utils
 
 <div className={cn('flex items-center gap-2', isActive && 'bg-primary text-primary-foreground')}>
   <Button variant="default">Save</Button>
@@ -100,9 +94,7 @@ import { cn } from '@/lib/utils';
 ### Form Pattern
 
 ```tsx
-import { Button } from '@/components/ui/button';
-import { Input } from '@/components/ui/input';
-import { Label } from '@/components/ui/label';
+import { Button, Input, Label } from '@publix/ui';
 
 const handleSubmit = (e: React.FormEvent): void => { /* ... */ };
 
