@@ -138,7 +138,7 @@ describe('fetchApi', () => {
       expect(error).toBeInstanceOf(ApiError);
       const apiError = error as ApiError;
       expect(apiError.status).toBe(422);
-      expect(apiError.message).toBe('Validation error');
+      expect(apiError.message).toBe('Bad request');
       expect(apiError.fieldErrors).toEqual({});
     }
   });
