@@ -192,7 +192,7 @@ function PrinterDriverPage(): React.ReactElement {
     <div className="space-y-4 flex-1 flex flex-col overflow-hidden">
       <h1 className="text-2xl font-bold">프린터드라이버 관리</h1>
       {error && (
-        <div className="rounded-md border border-destructive/50 bg-destructive/10 px-4 py-3 text-sm text-destructive">
+        <div className="border border-destructive/50 bg-destructive/10 px-4 py-3 text-sm text-destructive">
           {error}
         </div>
       )}
@@ -212,42 +212,42 @@ function PrinterDriverPage(): React.ReactElement {
             onPageSizeChange={handlePageSizeChange}
             onRowContextMenu={handleRowContextMenu}
             toolbar={() => (
-          <div className="flex items-center gap-2">
-            <Select
-              value={manufacturer}
-              onValueChange={handleManufacturerChange}
-            >
-              <SelectTrigger className="w-40">
-                <SelectValue placeholder="제조사 전체">
-                  {manufacturer
-                    ? (manufacturers.find((m) => m === manufacturer) ?? manufacturer)
-                    : '제조사 전체'}
-                </SelectValue>
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="">제조사 전체</SelectItem>
-                {manufacturers.map((m) => (
-                  <SelectItem key={m} value={m}>
-                    {m}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-            <Input
-              placeholder="드라이버명으로 검색..."
-              value={inputValue}
-              onChange={(event) => {
-                setInputValue(event.target.value);
-              }}
-              className="max-w-40"
-            />
-            <Button variant="outline" className="ml-auto" onClick={() => { setSyncConfirmOpen(true); }} disabled={syncing}>
-              <RefreshCw className={syncing ? 'animate-spin' : undefined} />
-              {syncing ? '동기화 중...' : '동기화'}
-            </Button>
-          </div>
-        )}
-      />
+              <div className="flex items-center gap-2">
+                <Select
+                  value={manufacturer}
+                  onValueChange={handleManufacturerChange}
+                >
+                  <SelectTrigger className="w-40">
+                    <SelectValue placeholder="제조사 전체">
+                      {manufacturer
+                        ? (manufacturers.find((m) => m === manufacturer) ?? manufacturer)
+                        : '제조사 전체'}
+                    </SelectValue>
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="">제조사 전체</SelectItem>
+                    {manufacturers.map((m) => (
+                      <SelectItem key={m} value={m}>
+                        {m}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+                <Input
+                  placeholder="드라이버명으로 검색..."
+                  value={inputValue}
+                  onChange={(event) => {
+                    setInputValue(event.target.value);
+                  }}
+                  className="max-w-40"
+                />
+                <Button variant="outline" className="ml-auto" onClick={() => { setSyncConfirmOpen(true); }} disabled={syncing}>
+                  <RefreshCw className={syncing ? 'animate-spin' : undefined} />
+                  {syncing ? '동기화 중...' : '동기화'}
+                </Button>
+              </div>
+            )}
+          />
         </ContextMenuTrigger>
         <ContextMenuContent>
           {contextMenuRow && (
