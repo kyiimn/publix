@@ -182,7 +182,7 @@ function UnitInput({
       className={cn(
         showStepButtons ? '' : 'h-8',
         showStepButtons2 ? '' : 'h-8',
-        'rounded-lg shadow-none hover:bg-muted overflow-hidden transition-colors',
+        'shadow-none hover:bg-muted overflow-hidden transition-colors',
         'data-[disabled=true]:bg-input/25 data-[disabled=true]:pointer-events-none',
         variant === 'compact' && [
           'h-7 text-xs',
@@ -245,8 +245,8 @@ function UnitInput({
             type="button"
             variant="outline"
             className={cn(
-              'py-0 rounded-b-none w-full border-b-0 focus-visible:ring-0',
-              variant === 'compact' ? 'text-[9px] h-3.5 rounded-none' : 'text-[9px] h-3',
+              'py-0 w-full border-b-0 focus-visible:ring-0',
+              variant === 'compact' ? 'text-[9px] h-3.5' : 'text-[9px] h-3',
             )}
             onClick={handleIncrement}
             disabled={disabled || isNull || (max !== undefined && value >= max)}
@@ -258,8 +258,8 @@ function UnitInput({
             type="button"
             variant="outline"
             className={cn(
-              'py-0 rounded-t-none w-full focus-visible:ring-0',
-              variant === 'compact' ? 'text-[9px] h-3.5 rounded-none' : 'text-[9px] h-3',
+              'py-0 w-full focus-visible:ring-0',
+              variant === 'compact' ? 'text-[9px] h-3.5' : 'text-[9px] h-3',
             )}
             onClick={handleDecrement}
             disabled={disabled || isNull || (min !== undefined && value <= min)}

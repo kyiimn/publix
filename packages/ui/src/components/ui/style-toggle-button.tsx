@@ -169,7 +169,7 @@ export const StyleToggleButton = ({
           onClick={() => onColorChange('')}
           className={cn(colorValue === '' && 'font-semibold')}
         >
-          <span className="inline-block size-4 rounded-sm border border-border mr-2" />
+          <span className="inline-block size-4 border border-border mr-2" />
           <span className="text-xs">상속</span>
           {colorValue === '' && <><span className="flex-1" /><Check className="size-4" /></>}
         </DropdownMenuItem>
@@ -180,7 +180,7 @@ export const StyleToggleButton = ({
             className={cn(colorValue === opt.value && 'font-semibold')}
           >
             <span
-              className="inline-block size-4 rounded-sm border border-border mr-2"
+              className="inline-block size-4 border border-border mr-2"
               style={{ backgroundColor: opt.swatch }}
             />
             <span className="text-xs">{opt.label}</span>

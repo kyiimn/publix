@@ -39,7 +39,7 @@ function OpacityInput({
         data-slot="opacity-input-trigger"
         nativeButton={false}
         className={cn(
-          "inline-flex h-7 w-14 items-center rounded-md border border-input bg-background px-1.5 text-xs tabular-nums",
+          "inline-flex h-7 w-14 items-center border border-input bg-background px-1.5 text-xs tabular-nums",
           "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
           "disabled:pointer-events-none disabled:opacity-50",
           className,
@@ -68,7 +68,7 @@ function OpacityInput({
         <PopoverPrimitive.Positioner sideOffset={4} align="center" side="bottom">
           <PopoverPrimitive.Popup
             data-slot="opacity-input-popup"
-            className="z-50 flex w-40 flex-col gap-2 rounded-md border bg-popover p-2 shadow-md"
+            className="z-50 flex w-40 flex-col gap-2 border bg-popover p-2 shadow-md"
             onKeyDown={(e) => { if (e.key === "Escape") setOpen(false); }}
           >
             <Slider
