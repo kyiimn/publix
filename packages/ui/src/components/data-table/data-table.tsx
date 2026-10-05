@@ -310,7 +310,7 @@ export function DataTable<TData, TValue>({
     <div className={cn("flex flex-col space-y-4 overflow-hidden", !hideTable && "flex-1", className)}>
       {toolbar?.(table)}
       {!hideTable && (
-        <div className="rounded-md border flex flex-col overflow-hidden flex-1">
+        <div className="border flex flex-col overflow-hidden flex-1">
           <div
             className='overflow-y-auto overflow-x-auto flex-1'
             onContextMenu={onRowContextMenu ? (e) => { e.preventDefault(); } : undefined}
