@@ -8,24 +8,24 @@ import {
   DialogDescription,
   DialogHeader,
   DialogTitle,
-} from '@/components/ui/dialog';
-import { Button } from '@/components/ui/button';
+} from '@publix/ui';
+import { Button } from '@publix/ui';
 import {
   Select,
   SelectContent,
   SelectItem,
   SelectTrigger,
   SelectValue,
-} from '@/components/ui/select';
-import { DataTable } from '@/components/data-table/data-table';
-import { DatePicker } from '@/components/ui/date-picker';
+} from '@publix/ui';
+import { DataTable } from '@publix/ui';
+import { DatePicker } from '@publix/ui';
 import {
   ContextMenu,
   ContextMenuContent,
   ContextMenuItem,
   ContextMenuSeparator,
   ContextMenuTrigger,
-} from '@/components/ui/context-menu';
+} from '@publix/ui';
 import { cn } from '@/lib/utils';
 import { useSelectDefault } from '@/hooks/use-select-default';
 import { useAuth } from '@/stores/auth-store';

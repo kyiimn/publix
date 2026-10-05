@@ -3,7 +3,7 @@ import { FileIcon } from 'lucide-react';
 import type { ImageResponse } from '@publix/dto';
 import { fetchBlob, arrayBufferToBase64 } from '@/lib/api';
 import { formatDateTime, pxToMm } from '@/lib/utils';
-import { Separator } from '@/components/ui/separator';
+import { Separator } from '@publix/ui';
 import { getMimeType } from '@/components/media';
 
 type ImageDetailSidebarProps = {

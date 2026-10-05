@@ -5,22 +5,22 @@ import {
   DialogHeader,
   DialogTitle,
   DialogFooter,
-} from '@/components/ui/dialog';
-import { Button } from '@/components/ui/button';
-import { Label } from '@/components/ui/label';
-import { UnitInput } from '@/components/ui/unit-input';
-import { Slider } from '@/components/ui/slider';
-import { Checkbox } from '@/components/ui/checkbox';
-import { IconCombo } from '@/components/ui/icon-combo';
+} from '@publix/ui';
+import { Button } from '@publix/ui';
+import { Label } from '@publix/ui';
+import { UnitInput } from '@publix/ui';
+import { Slider } from '@publix/ui';
+import { Checkbox } from '@publix/ui';
+import { IconCombo } from '@publix/ui';
 import {
   Select,
   SelectContent,
   SelectItem,
   SelectTrigger,
   SelectValue,
-} from '@/components/ui/select';
+} from '@publix/ui';
 import { fetchApi } from '@/lib/api';
-import { cmykToHex } from '@/lib/cmyk-to-rgb';
+import { cmykToHex } from '@publix/ui';
 import type { ColorInfoListResponse } from '@publix/dto';
 import type { BoxBorderStyle } from 'layout-element/react';
 import { TableProperties, SquareDashedTopSolid, Palette, Droplet, Split, Ruler, MoveDiagonal, MoveDiagonal2 } from 'lucide-react';

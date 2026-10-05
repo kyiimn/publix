@@ -1,9 +1,9 @@
 import * as React from 'react';
-import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
-import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
-import { UnitInput } from '@/components/ui/unit-input';
-import { Separator } from '@/components/ui/separator';
-import { Button } from '@/components/ui/button';
+import { Tooltip, TooltipContent, TooltipTrigger } from '@publix/ui';
+import { Tabs, TabsList, TabsTrigger } from '@publix/ui';
+import { UnitInput } from '@publix/ui';
+import { Separator } from '@publix/ui';
+import { Button } from '@publix/ui';
 import { cn } from '@/lib/utils';
 import { BorderTopIcon, BorderRightIcon, BorderBottomIcon, BorderLeftIcon } from '@/icons';
 import type { BoxDimensions } from '@/components/editor/layout-editor-utils';

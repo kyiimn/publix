@@ -1,16 +1,16 @@
 import * as React from 'react';
 
-import { Button } from '@/components/ui/button';
+import { Button } from '@publix/ui';
 import {
   Card,
   CardContent,
   CardDescription,
   CardHeader,
   CardTitle,
-} from '@/components/ui/card';
+} from '@publix/ui';
 import { Logo } from 'layout-element/react';
-import { Input } from '@/components/ui/input';
-import { Label } from '@/components/ui/label';
+import { Input } from '@publix/ui';
+import { Label } from '@publix/ui';
 import { getErrorMessage } from '@/lib/api';
 import { useAuth } from '@/stores/auth-store';
 
@@ -44,7 +44,7 @@ export const LoginPage = (): React.ReactElement => {
                 <Logo className="size-16" />
               </div>
               <h1 className="mb-1 text-3xl font-bold tracking-tight">
-                PaperGen
+                PUBLIX
               </h1>
             </CardTitle>
             <CardDescription>

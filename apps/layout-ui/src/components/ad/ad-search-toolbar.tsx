@@ -1,16 +1,16 @@
 import * as React from 'react';
 import { Plus } from 'lucide-react';
-import { Input } from '@/components/ui/input';
-import { Button } from '@/components/ui/button';
-import { DatePicker } from '@/components/ui/date-picker';
-import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
+import { Input } from '@publix/ui';
+import { Button } from '@publix/ui';
+import { DatePicker } from '@publix/ui';
+import { Tabs, TabsList, TabsTrigger } from '@publix/ui';
 import {
   Select,
   SelectContent,
   SelectItem,
   SelectTrigger,
   SelectValue,
-} from '@/components/ui/select';
+} from '@publix/ui';
 import { cn } from '@/lib/utils';
 import type { EditionResponse, SectionResponse, AdRegionResponse } from '@publix/dto';
 

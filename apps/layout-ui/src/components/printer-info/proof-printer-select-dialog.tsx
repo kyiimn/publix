@@ -7,10 +7,10 @@ import {
   DialogFooter,
   DialogHeader,
   DialogTitle,
-} from '@/components/ui/dialog';
-import { Button } from '@/components/ui/button';
-import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group';
-import { Label } from '@/components/ui/label';
+} from '@publix/ui';
+import { Button } from '@publix/ui';
+import { RadioGroup, RadioGroupItem } from '@publix/ui';
+import { Label } from '@publix/ui';
 import { fetchApi, getErrorMessage, buildQueryString } from '@/lib/api';
 
 interface ProofPrinterSelectDialogProps {

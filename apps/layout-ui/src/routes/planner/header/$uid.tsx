@@ -8,18 +8,18 @@ import type {
 } from '@publix/dto';
 import { useWorkspace } from '@/contexts/workspace-context';
 import { fetchApi, fetchBlob, ApiError, buildQueryString } from '@/lib/api';
-import { Button } from '@/components/ui/button';
+import { Button } from '@publix/ui';
 import {
   Select,
   SelectContent,
   SelectItem,
   SelectTrigger,
   SelectValue,
-} from '@/components/ui/select';
-import { Label } from '@/components/ui/label';
-import { Input } from '@/components/ui/input';
-import { UnitInput } from '@/components/ui/unit-input';
-import { Textarea } from '@/components/ui/textarea';
+} from '@publix/ui';
+import { Label } from '@publix/ui';
+import { Input } from '@publix/ui';
+import { UnitInput } from '@publix/ui';
+import { Textarea } from '@publix/ui';
 import {
   AlertDialog,
   AlertDialogAction,
@@ -29,7 +29,7 @@ import {
   AlertDialogFooter,
   AlertDialogHeader,
   AlertDialogTitle,
-} from '@/components/ui/alert-dialog';
+} from '@publix/ui';
 import { LayoutEditor, type LayoutEditorHandle } from '@/components/editor/layout-editor';
 import { genUUID } from 'layout-element/react';
 import type { PageData } from 'layout-element/react';

@@ -19,8 +19,8 @@ import {
   Printer,
   Paintbrush,
 } from 'lucide-react';
-import { SidebarProvider } from '@/components/ui/sidebar';
-import { TooltipProvider } from '@/components/ui/tooltip';
+import { SidebarProvider } from '@publix/ui';
+import { TooltipProvider } from '@publix/ui';
 import { AppShell, type NavGroup } from '@/components/layout/app-shell';
 import { useRouteSearchMemory } from '@/contexts/route-search-memory-context';
 import { UnitProvider } from '@/contexts/unit-context';

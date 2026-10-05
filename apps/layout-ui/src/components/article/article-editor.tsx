@@ -6,26 +6,26 @@ import type {
   DeptResponse,
   ArticleResponse,
 } from '@publix/dto';
-import { Button } from '@/components/ui/button';
-import { Input } from '@/components/ui/input';
-import { DatePicker } from '@/components/ui/date-picker';
-import { Label } from '@/components/ui/label';
-import { Textarea } from '@/components/ui/textarea';
-import { Switch } from '@/components/ui/switch';
+import { Button } from '@publix/ui';
+import { Input } from '@publix/ui';
+import { DatePicker } from '@publix/ui';
+import { Label } from '@publix/ui';
+import { Textarea } from '@publix/ui';
+import { Switch } from '@publix/ui';
 import {
   Dialog,
   DialogContent,
   DialogDescription,
   DialogHeader,
   DialogTitle,
-} from '@/components/ui/dialog';
+} from '@publix/ui';
 import {
   Select,
   SelectContent,
   SelectItem,
   SelectTrigger,
   SelectValue,
-} from '@/components/ui/select';
+} from '@publix/ui';
 import { useSelectDefault } from '@/hooks/use-select-default';
 
 export type ArticleFormData = {

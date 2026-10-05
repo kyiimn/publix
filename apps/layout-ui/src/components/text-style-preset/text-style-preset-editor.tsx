@@ -1,14 +1,14 @@
 import * as React from 'react';
-import { Button } from '@/components/ui/button';
-import { Input } from '@/components/ui/input';
-import { Label } from '@/components/ui/label';
+import { Button } from '@publix/ui';
+import { Input } from '@publix/ui';
+import { Label } from '@publix/ui';
 import {
   Select,
   SelectContent,
   SelectItem,
   SelectTrigger,
   SelectValue,
-} from '@/components/ui/select';
+} from '@publix/ui';
 import { Trash2, Plus, Pencil } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { TextStylePresetItemDialog, type StyleEntry } from './text-style-preset-item-dialog';

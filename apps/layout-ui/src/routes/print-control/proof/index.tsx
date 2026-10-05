@@ -6,11 +6,11 @@ import { useWorkspace } from '@/contexts/workspace-context';
 import { useSaveRouteSearch } from '@/contexts/route-search-memory-context';
 import { fetchApi, buildQueryString, getErrorMessage } from '@/lib/api';
 import { useAutoRefresh } from '@/hooks/use-auto-refresh';
-import { DataTable } from '@/components/data-table/data-table';
+import { DataTable } from '@publix/ui';
 import { LayoutEditor } from '@/components/editor/layout-editor';
 import type { PageData } from 'layout-element/react';
-import { Button } from '@/components/ui/button';
-import { DatePicker } from '@/components/ui/date-picker';
+import { Button } from '@publix/ui';
+import { DatePicker } from '@publix/ui';
 import { PanelResizer } from '@/components/monitor/panel-resizer';
 import {
   AlertDialog,
@@ -21,13 +21,13 @@ import {
   AlertDialogFooter,
   AlertDialogHeader,
   AlertDialogTitle,
-} from '@/components/ui/alert-dialog';
+} from '@publix/ui';
 import {
   ContextMenu,
   ContextMenuContent,
   ContextMenuItem,
   ContextMenuTrigger,
-} from '@/components/ui/context-menu';
+} from '@publix/ui';
 import type { ProofPrintControlRow, ProofPrintControlRowListResponse } from '@publix/dto';
 import { proofColumns } from '@/components/monitor/proof-columns';
 

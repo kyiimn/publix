@@ -9,7 +9,7 @@ import {
   DialogHeader,
   DialogTitle,
   DialogClose,
-} from '@/components/ui/dialog';
+} from '@publix/ui';
 import {
   AlertDialog,
   AlertDialogAction,
@@ -19,18 +19,18 @@ import {
   AlertDialogFooter,
   AlertDialogHeader,
   AlertDialogTitle,
-} from '@/components/ui/alert-dialog';
-import { Button } from '@/components/ui/button';
-import { Input } from '@/components/ui/input';
-import { Label } from '@/components/ui/label';
-import { Checkbox } from '@/components/ui/checkbox';
+} from '@publix/ui';
+import { Button } from '@publix/ui';
+import { Input } from '@publix/ui';
+import { Label } from '@publix/ui';
+import { Checkbox } from '@publix/ui';
 import {
   Select,
   SelectContent,
   SelectItem,
   SelectTrigger,
   SelectValue,
-} from '@/components/ui/select';
+} from '@publix/ui';
 
 const EMPTY_TARGET: OutputTarget = {
   type: 'LOCAL' as OutputTargetType,

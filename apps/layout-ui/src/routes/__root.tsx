@@ -4,7 +4,7 @@ import type { AuthContextType } from '@/types';
 import { useAuth } from '@/stores/auth-store';
 import { WorkspaceProvider } from '@/contexts/workspace-context';
 import { RouteSearchMemoryProvider } from '@/contexts/route-search-memory-context';
-import { Toaster } from '@/components/ui/toast';
+import { Toaster } from '@publix/ui';
 import { closeLock, closeLockIfDifferent } from '@/lib/layout-lock';
 
 export type AuthRouterContext = {

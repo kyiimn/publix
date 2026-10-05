@@ -1,6 +1,6 @@
 import { type ColumnDef } from '@tanstack/react-table';
 import type { OutputInfoResponse, OutputTarget } from '@publix/dto';
-import { DataTableColumnHeader } from '@/components/data-table/data-table-column-header';
+import { DataTableColumnHeader } from '@publix/ui';
 
 const renderTargetBadge = (target: OutputTarget | null, enabled: boolean): string => {
   if (!enabled || !target) return '—';

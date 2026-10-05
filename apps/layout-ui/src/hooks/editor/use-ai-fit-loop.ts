@@ -4,7 +4,7 @@ import { LayoutBoxElement, LayoutParagraphElement } from 'layout-element';
 import type { RenderStats } from '@publix/dto';
 import { createLogger } from '@publix/core';
 import { fitText } from '@/lib/editor-ai';
-import { toast } from '@/components/ui/toast';
+import { toast } from '@publix/ui';
 
 const AI_FIT_MAX_RETRY = 3;
 const RENDER_COMPLETE_TIMEOUT_MS = 5000;

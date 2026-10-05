@@ -14,7 +14,7 @@ import type {
 } from '@publix/dto';
 import { useWorkspace } from '@/contexts/workspace-context';
 import { fetchApi, ApiError, buildQueryString, getErrorMessage } from '@/lib/api';
-import { useDebouncedSearch } from '@/hooks/use-debounced-search';
+import { useDebouncedSearch } from '@publix/ui';
 import { MediaThumbnailCard, MediaPagination, adToMediaItem } from '@/components/media';
 import { AdSearchToolbar } from '@/components/ad/ad-search-toolbar';
 import { AdDetailSidebar } from '@/components/ad/ad-detail-sidebar';
@@ -29,7 +29,7 @@ import {
   AlertDialogFooter,
   AlertDialogHeader,
   AlertDialogTitle,
-} from '@/components/ui/alert-dialog';
+} from '@publix/ui';
 
 const logger = createLogger('DeskAd');
 

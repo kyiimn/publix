@@ -18,17 +18,17 @@ import type {
 } from '@publix/dto';
 import { articleColumns, isSortableColumn } from '@/components/article/columns';
 import { ArticleEditor, type ArticleFormData } from '@/components/article/article-editor';
-import { DataTable } from '@/components/data-table/data-table';
-import { DatePicker } from '@/components/ui/date-picker';
-import { Input } from '@/components/ui/input';
-import { Button } from '@/components/ui/button';
+import { DataTable } from '@publix/ui';
+import { DatePicker } from '@publix/ui';
+import { Input } from '@publix/ui';
+import { Button } from '@publix/ui';
 import {
   Select,
   SelectContent,
   SelectItem,
   SelectTrigger,
   SelectValue,
-} from '@/components/ui/select';
+} from '@publix/ui';
 import {
   AlertDialog,
   AlertDialogAction,
@@ -38,13 +38,13 @@ import {
   AlertDialogFooter,
   AlertDialogHeader,
   AlertDialogTitle,
-} from '@/components/ui/alert-dialog';
+} from '@publix/ui';
 import { useWorkspace } from '@/contexts/workspace-context';
 import { fetchApi, ApiError, buildQueryString, getErrorMessage } from '@/lib/api';
-import { useDebouncedSearch } from '@/hooks/use-debounced-search';
+import { useDebouncedSearch } from '@publix/ui';
 import { useCrudRowMenu } from '@/hooks/use-crud-row-menu';
 import { cn } from '@/lib/utils';
-import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
+import { Tabs, TabsList, TabsTrigger } from '@publix/ui';
 import { useSaveRouteSearch } from '@/contexts/route-search-memory-context';
 
 const logger = createLogger('DeskArticle');

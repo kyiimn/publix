@@ -2,7 +2,7 @@ import * as React from 'react';
 import { CheckIcon, ChevronRightIcon } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import type { ContextMenuItemDescriptor } from '@/components/editor/context-menu';
-import { Kbd, KbdGroup } from '@/components/ui/kbd';
+import { Kbd, KbdGroup } from '@publix/ui';
 
 /**
  * 범용 프로그래밍 방식 컨텍스트 메뉴.

@@ -6,23 +6,23 @@ import { columns } from '@/components/printer-info/columns';
 import { PrinterInfoDialog, type PrinterInfoFormData } from '@/components/printer-info/printer-info-dialog';
 import type { PrinterInfoResponse, PrinterInfoListResponse, MediaListResponse, PrinterDriverListResponse, CheckPrinterConnectionResponse } from '@publix/dto';
 import { fetchApi, ApiError, buildQueryString } from '@/lib/api';
-import { DataTable } from '@/components/data-table/data-table';
+import { DataTable } from '@publix/ui';
 import { useCrudRowMenu } from '@/hooks/use-crud-row-menu';
-import { Input } from '@/components/ui/input';
-import { useDebouncedSearch } from '@/hooks/use-debounced-search';
-import { Button } from '@/components/ui/button';
+import { Input } from '@publix/ui';
+import { useDebouncedSearch } from '@publix/ui';
+import { Button } from '@publix/ui';
 import { Plus } from 'lucide-react';
-import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
+import { Tabs, TabsList, TabsTrigger } from '@publix/ui';
 import {
   Select,
   SelectContent,
   SelectItem,
   SelectTrigger,
   SelectValue,
-} from '@/components/ui/select';
+} from '@publix/ui';
 import { useSaveRouteSearch } from '@/contexts/route-search-memory-context';
-import { toast } from '@/components/ui/toast';
-import { ContextMenuItem } from '@/components/ui/context-menu';
+import { toast } from '@publix/ui';
+import { ContextMenuItem } from '@publix/ui';
 import { PlugZap } from 'lucide-react';
 
 type IsUseFilter = 'all' | 'active' | 'inactive';

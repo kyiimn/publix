@@ -1,5 +1,5 @@
 import * as React from 'react';
-import { Separator } from '@/components/ui/separator';
+import { Separator } from '@publix/ui';
 import { BoxToolbarGroup } from '@/components/editor/toolbar/box-toolbar-group';
 import { TableToolbarGroup } from '@/components/editor/toolbar/table-toolbar-group';
 import { EditToolbarGroup } from '@/components/editor/toolbar/edit-toolbar-group';

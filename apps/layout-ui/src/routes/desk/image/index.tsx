@@ -14,7 +14,7 @@ import type {
 } from '@publix/dto';
 import { useWorkspace } from '@/contexts/workspace-context';
 import { fetchApi, ApiError, buildQueryString, getErrorMessage } from '@/lib/api';
-import { useDebouncedSearch } from '@/hooks/use-debounced-search';
+import { useDebouncedSearch } from '@publix/ui';
 import { MediaThumbnailCard, MediaPagination, imageToMediaItem } from '@/components/media';
 import { ImageSearchToolbar } from '@/components/image/image-search-toolbar';
 import { ImageDetailSidebar } from '@/components/image/image-detail-sidebar';
@@ -29,7 +29,7 @@ import {
   AlertDialogFooter,
   AlertDialogHeader,
   AlertDialogTitle,
-} from '@/components/ui/alert-dialog';
+} from '@publix/ui';
 
 const logger = createLogger('DeskImage');
 

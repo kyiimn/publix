@@ -1,6 +1,6 @@
 import { type ColumnDef } from '@tanstack/react-table';
 import type { SectionResponse } from '@publix/dto';
-import { DataTableColumnHeader } from '@/components/data-table/data-table-column-header';
+import { DataTableColumnHeader } from '@publix/ui';
 
 export const columns: ColumnDef<SectionResponse>[] = [
   {

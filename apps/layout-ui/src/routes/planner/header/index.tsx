@@ -10,22 +10,22 @@ import type {
 } from '@publix/dto';
 import { useWorkspace } from '@/contexts/workspace-context';
 import { fetchApi, fetchBlob, ApiError, buildQueryString } from '@/lib/api';
-import { DataTable } from '@/components/data-table/data-table';
+import { DataTable } from '@publix/ui';
 import { useCrudRowMenu } from '@/hooks/use-crud-row-menu';
 import { LayoutEditor } from '@/components/editor/layout-editor';
 import type { PageData } from 'layout-element/react';
-import { Input } from '@/components/ui/input';
-import { useDebouncedSearch } from '@/hooks/use-debounced-search';
-import { Button } from '@/components/ui/button';
+import { Input } from '@publix/ui';
+import { useDebouncedSearch } from '@publix/ui';
+import { Button } from '@publix/ui';
 import { Plus, Copy } from 'lucide-react';
-import { ContextMenuItem } from '@/components/ui/context-menu';
+import { ContextMenuItem } from '@publix/ui';
 import {
   Select,
   SelectContent,
   SelectItem,
   SelectTrigger,
   SelectValue,
-} from '@/components/ui/select';
+} from '@publix/ui';
 import { useSaveRouteSearch } from '@/contexts/route-search-memory-context';
 import { PageHeaderCopyDialog } from '@/components/page-header/page-header-copy-dialog';
 

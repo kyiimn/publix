@@ -1,5 +1,5 @@
 import * as React from 'react';
-import { useSidebar } from '@/components/ui/sidebar';
+import { useSidebar } from '@publix/ui';
 
 /**
  * 지면 편집 시작/종료 시 사이드바를 자동으로 접거나 펼친다.

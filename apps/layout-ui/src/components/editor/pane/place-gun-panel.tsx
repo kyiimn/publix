@@ -1,6 +1,6 @@
 import * as React from 'react';
 import { cn } from '@/lib/utils';
-import { Button } from '@/components/ui/button';
+import { Button } from '@publix/ui';
 import type { PlaceGunItem, EditManagerEvent } from 'layout-element/react';
 import { useEditManagerContext } from '@/contexts/edit-manager-context';
 import { PauseIcon, PlayIcon, Trash2Icon, XIcon, GripVerticalIcon, TypeIcon, ImageIcon, BoxesIcon, PaletteIcon } from 'lucide-react';

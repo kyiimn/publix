@@ -6,11 +6,11 @@ import { columns } from '@/components/output-info/columns';
 import { OutputInfoDialog, type OutputInfoFormData } from '@/components/output-info/output-info-dialog';
 import type { OutputInfoResponse, OutputInfoListResponse } from '@publix/dto';
 import { fetchApi, ApiError, buildQueryString } from '@/lib/api';
-import { DataTable } from '@/components/data-table/data-table';
+import { DataTable } from '@publix/ui';
 import { useCrudRowMenu } from '@/hooks/use-crud-row-menu';
-import { Input } from '@/components/ui/input';
-import { useDebouncedSearch } from '@/hooks/use-debounced-search';
-import { Button } from '@/components/ui/button';
+import { Input } from '@publix/ui';
+import { useDebouncedSearch } from '@publix/ui';
+import { Button } from '@publix/ui';
 import { Plus } from 'lucide-react';
 import { useSaveRouteSearch } from '@/contexts/route-search-memory-context';
 

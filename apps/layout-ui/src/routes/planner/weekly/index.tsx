@@ -19,11 +19,11 @@ import type {
 } from '@publix/dto';
 import { useWorkspace } from '@/contexts/workspace-context';
 import { fetchApi, ApiError, buildQueryString } from '@/lib/api';
-import { DataTable } from '@/components/data-table/data-table';
+import { DataTable } from '@publix/ui';
 import { useCrudRowMenu } from '@/hooks/use-crud-row-menu';
-import { Button } from '@/components/ui/button';
+import { Button } from '@publix/ui';
 import { Plus, Copy } from 'lucide-react';
-import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
+import { Tabs, TabsList, TabsTrigger } from '@publix/ui';
 import { useSaveRouteSearch } from '@/contexts/route-search-memory-context';
 
 const DAY_TABS: { value: DayValue; label: string }[] = [

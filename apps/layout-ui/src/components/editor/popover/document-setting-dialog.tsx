@@ -7,10 +7,10 @@ import {
   DialogFooter,
   DialogHeader,
   DialogTitle,
-} from '@/components/ui/dialog';
-import { Button } from '@/components/ui/button';
-import { Label } from '@/components/ui/label';
-import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
+} from '@publix/ui';
+import { Button } from '@publix/ui';
+import { Label } from '@publix/ui';
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@publix/ui';
 import { fetchApi } from '@/lib/api';
 import type { FontInfoListResponse, ColorInfoListResponse } from '@publix/dto';
 import { LayoutPage } from 'layout-element/react';

@@ -16,7 +16,7 @@ import {
 import type { FontOption, ColorOption } from '@/components/editor/text-style-panel';
 import type { TextStylePresetResponse, TextStylePresetListResponse, MediaListResponse } from '@publix/dto';
 import { fetchApi, ApiError, buildQueryString } from '@/lib/api';
-import { DataTable } from '@/components/data-table/data-table';
+import { DataTable } from '@publix/ui';
 import {
   AlertDialog,
   AlertDialogAction,
@@ -26,21 +26,21 @@ import {
   AlertDialogFooter,
   AlertDialogHeader,
   AlertDialogTitle,
-} from '@/components/ui/alert-dialog';
-import { Input } from '@/components/ui/input';
-import { useDebouncedSearch } from '@/hooks/use-debounced-search';
-import { Button } from '@/components/ui/button';
+} from '@publix/ui';
+import { Input } from '@publix/ui';
+import { useDebouncedSearch } from '@publix/ui';
+import { Button } from '@publix/ui';
 import { Plus } from 'lucide-react';
-import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
+import { Tabs, TabsList, TabsTrigger } from '@publix/ui';
 import {
   Select,
   SelectContent,
   SelectItem,
   SelectTrigger,
   SelectValue,
-} from '@/components/ui/select';
+} from '@publix/ui';
 import { useSaveRouteSearch } from '@/contexts/route-search-memory-context';
-import { SplitPaneBar } from '@/components/ui/split-pane-bar';
+import { SplitPaneBar } from '@publix/ui';
 import { createLogger } from '@publix/core';
 
 const logger = createLogger('TextStylePreset');

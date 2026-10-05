@@ -15,16 +15,16 @@
 import * as React from 'react';
 import type { TextStyle, ParagraphStyle, TextAlign, VerticalAlign } from 'layout-element/react';
 import { DEFAULT_FONT_SIZE } from 'layout-element/react';
-import { Button } from '@/components/ui/button';
-import { ButtonGroup } from '@/components/ui/button-group';
+import { Button } from '@publix/ui';
+import { ButtonGroup } from '@publix/ui';
 import {
   Select,
   SelectContent,
   SelectItem,
   SelectTrigger,
   SelectValue,
-} from '@/components/ui/select';
-import { UnitInput } from '@/components/ui/unit-input';
+} from '@publix/ui';
+import { UnitInput } from '@publix/ui';
 import { useUnits } from '@/contexts/unit-context';
 import { getShortcutMetricSteps } from '@/lib/units';
 import {
@@ -33,7 +33,7 @@ import {
   extractHangingState,
   mergeHangingState,
 } from '@/components/editor/text-style';
-import { cmykToHex } from '@/lib/cmyk-to-rgb';
+import { cmykToHex } from '@publix/ui';
 import {
   FormatAlignCenter,
   FormatAlignJustify,
@@ -56,9 +56,9 @@ import {
 } from '@mui/icons-material';
 import { LetterSpacingIcon } from '@/icons';
 import { Strikethrough, TypeOutline, Underline, CaseSensitive } from 'lucide-react';
-import { StyleToggleButton } from '@/components/ui/style-toggle-button';
-import { Separator } from '../ui/separator';
-import { Switch } from '../ui/switch';
+import { StyleToggleButton } from '@publix/ui';
+import { Separator } from '@publix/ui';
+import { Switch } from '@publix/ui';
 
 type PartialTextStyle = Partial<TextStyle>;
 type PartialParagraphStyle = Partial<ParagraphStyle>;

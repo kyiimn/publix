@@ -46,6 +46,6 @@ describe('Index route', () => {
     );
     // LoginPage renders after AuthProvider initializes (isLoading becomes false)
     const heading = await screen.findByRole('heading', { level: 1 });
-    expect(heading.textContent).toContain('PaperGen');
+    expect(heading.textContent).toContain('PUBLIX');
   });
 });

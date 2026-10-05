@@ -1,4 +1,4 @@
-import { cmykToHex } from '@/lib/cmyk-to-rgb';
+import { cmykToHex } from '@publix/ui';
 
 /**
  * 툴바 공유 색상 옵션 (code/color-info).

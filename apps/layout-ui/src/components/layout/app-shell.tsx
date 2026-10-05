@@ -16,8 +16,8 @@ import {
   SidebarInset,
   SidebarTrigger,
   useSidebar,
-} from '@/components/ui/sidebar';
-import { Separator } from '@/components/ui/separator';
+} from '@publix/ui';
+import { Separator } from '@publix/ui';
 import { SidebarUserNav } from '@/components/layout/sidebar-user-nav';
 import { useRouteSearchMemory } from '@/contexts/route-search-memory-context';
 
@@ -69,7 +69,7 @@ export const AppShell = ({
               <Logo className="size-8" />
             </div>
             <div className="grid flex-1 text-left text-sm leading-tight">
-              <span className="truncate font-semibold">PaperGen</span>
+              <span className="truncate font-semibold">PUBLIX</span>
               <span className="truncate text-xs">{roleLabel}</span>
             </div>
           </div>

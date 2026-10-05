@@ -1,19 +1,19 @@
 import * as React from 'react';
-import { Button } from '@/components/ui/button';
-import { ButtonGroup } from '@/components/ui/button-group';
-import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
-import { Separator } from '@/components/ui/separator';
+import { Button } from '@publix/ui';
+import { ButtonGroup } from '@publix/ui';
+import { Tooltip, TooltipContent, TooltipTrigger } from '@publix/ui';
+import { Separator } from '@publix/ui';
 import {
   Select,
   SelectContent,
   SelectItem,
   SelectTrigger,
   SelectValue,
-} from '@/components/ui/select';
-import { UnitInput } from '@/components/ui/unit-input';
-import { IconCombo } from '@/components/ui/icon-combo';
-import { Kbd, KbdGroup } from '@/components/ui/kbd';
-import { cmykToHex } from '@/lib/cmyk-to-rgb';
+} from '@publix/ui';
+import { UnitInput } from '@publix/ui';
+import { IconCombo } from '@publix/ui';
+import { Kbd, KbdGroup } from '@publix/ui';
+import { cmykToHex } from '@publix/ui';
 import { useUnits } from '@/contexts/unit-context';
 import { getShortcutMetricSteps } from '@/lib/units';
 import { DEFAULT_FONT_SIZE } from 'layout-element/react';
@@ -38,7 +38,7 @@ import { type ToolbarColorOption, type ToolbarFontOption, getColorHex } from '@/
 import type { ToolbarStylePresetOption } from '@/components/editor/editor-toolbar';
 import { LetterSpacingIcon } from '@/icons';
 import { BoldIcon, Strikethrough, TypeOutline, Underline } from 'lucide-react';
-import { StyleToggleButton, type StyleToggleColorOption } from '@/components/ui/style-toggle-button';
+import { StyleToggleButton, type StyleToggleColorOption } from '@publix/ui';
 
 const NULL_VALUE = '__null__';
 

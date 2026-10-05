@@ -7,11 +7,11 @@ import { HolidayDialog, type HolidayFormData } from '@/components/holiday/holida
 import { HolidayPublicDialog } from '@/components/holiday/holiday-public-dialog';
 import type { HolidayResponse, HolidayListResponse, MediaResponse, MediaListResponse, HolidayBatchCreateResponse, PublicHolidayItemResponse } from '@publix/dto';
 import { fetchApi, ApiError, buildQueryString } from '@/lib/api';
-import { DataTable } from '@/components/data-table/data-table';
+import { DataTable } from '@publix/ui';
 import { useCrudRowMenu } from '@/hooks/use-crud-row-menu';
-import { Input } from '@/components/ui/input';
-import { useDebouncedSearch } from '@/hooks/use-debounced-search';
-import { Button } from '@/components/ui/button';
+import { Input } from '@publix/ui';
+import { useDebouncedSearch } from '@publix/ui';
+import { Button } from '@publix/ui';
 import { Plus, Trash2, Landmark } from 'lucide-react';
 import {
   Select,
@@ -19,7 +19,7 @@ import {
   SelectItem,
   SelectTrigger,
   SelectValue,
-} from '@/components/ui/select';
+} from '@publix/ui';
 import {
   AlertDialog,
   AlertDialogAction,
@@ -29,7 +29,7 @@ import {
   AlertDialogFooter,
   AlertDialogHeader,
   AlertDialogTitle,
-} from '@/components/ui/alert-dialog';
+} from '@publix/ui';
 
 const holidaySearchSchema = z.object({
   mediaUid: z.string().default('').catch(''),

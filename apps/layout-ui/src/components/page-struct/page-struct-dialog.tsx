@@ -10,7 +10,7 @@ import {
   AlertDialogFooter,
   AlertDialogHeader,
   AlertDialogTitle,
-} from '@/components/ui/alert-dialog';
+} from '@publix/ui';
 import {
   Dialog,
   DialogClose,
@@ -19,12 +19,12 @@ import {
   DialogFooter,
   DialogHeader,
   DialogTitle,
-} from '@/components/ui/dialog';
-import { Button } from '@/components/ui/button';
-import { Input } from '@/components/ui/input';
-import { Label } from '@/components/ui/label';
-import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui/tabs';
-import { UnitInput } from '@/components/ui/unit-input';
+} from '@publix/ui';
+import { Button } from '@publix/ui';
+import { Input } from '@publix/ui';
+import { Label } from '@publix/ui';
+import { Tabs, TabsList, TabsTrigger, TabsContent } from '@publix/ui';
+import { UnitInput } from '@publix/ui';
 import { cn } from '@/lib/utils';
 import { fetchApi } from '@/lib/api';
 import { LayoutEditor } from '@/components/editor/layout-editor';
@@ -38,7 +38,7 @@ import {
   SelectItem,
   SelectTrigger,
   SelectValue,
-} from '@/components/ui/select';
+} from '@publix/ui';
 import { TextStyleSetting, ParagraphStyleSetting, DEFAULT_TEXT_STYLE_SETTING, DEFAULT_PARAGRAPH_STYLE_SETTING, clampFontWeight } from '@/components/editor/text-style';
 import { TextStylePanel } from '@/components/editor/text-style-panel';
 import { ColumnSettingPanel } from '@/components/editor/column-setting-panel';

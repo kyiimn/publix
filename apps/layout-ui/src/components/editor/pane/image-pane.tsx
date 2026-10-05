@@ -12,8 +12,8 @@ import type {
   SectionListResponse,
   SectionResponse,
 } from '@publix/dto';
-import { DataTable } from '@/components/data-table/data-table';
-import { DataTableColumnHeader } from '@/components/data-table/data-table-column-header';
+import { DataTable } from '@publix/ui';
+import { DataTableColumnHeader } from '@publix/ui';
 import { ImageUploadDialog } from '@/components/image/image-upload-dialog';
 import type { ImageFormData } from '@/components/image/types';
 import {
@@ -25,23 +25,23 @@ import {
   AlertDialogFooter,
   AlertDialogHeader,
   AlertDialogTitle,
-} from '@/components/ui/alert-dialog';
-import { DatePicker } from '@/components/ui/date-picker';
-import { Input } from '@/components/ui/input';
-import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
+} from '@publix/ui';
+import { DatePicker } from '@publix/ui';
+import { Input } from '@publix/ui';
+import { Tabs, TabsList, TabsTrigger } from '@publix/ui';
 import {
   Select,
   SelectContent,
   SelectItem,
   SelectTrigger,
   SelectValue,
-} from '@/components/ui/select';
+} from '@publix/ui';
 
 import { fetchApi, fetchBlob, arrayBufferToBase64, ApiError, buildQueryString, getErrorMessage } from '@/lib/api';
 import { getMimeType } from '@/components/media';
 import { pxToMm } from '@/lib/utils';
 import { cn } from '@/lib/utils';
-import { Button } from '@/components/ui/button';
+import { Button } from '@publix/ui';
 import {
   ContextMenu,
   ContextMenuContent,

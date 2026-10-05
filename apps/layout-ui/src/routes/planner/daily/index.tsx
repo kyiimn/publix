@@ -18,10 +18,10 @@ import type {
 } from '@publix/dto';
 import { useWorkspace } from '@/contexts/workspace-context';
 import { fetchApi, ApiError, buildQueryString } from '@/lib/api';
-import { DataTable } from '@/components/data-table/data-table';
+import { DataTable } from '@publix/ui';
 import { useCrudRowMenu } from '@/hooks/use-crud-row-menu';
-import { Button } from '@/components/ui/button';
-import { DatePicker } from '@/components/ui/date-picker';
+import { Button } from '@publix/ui';
+import { DatePicker } from '@publix/ui';
 import { Plus } from 'lucide-react';
 import { useSaveRouteSearch } from '@/contexts/route-search-memory-context';
 

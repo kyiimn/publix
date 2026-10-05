@@ -6,19 +6,19 @@ import { useWorkspace } from '@/contexts/workspace-context';
 import { useSaveRouteSearch } from '@/contexts/route-search-memory-context';
 import { fetchApi, buildQueryString, ApiError, getErrorMessage } from '@/lib/api';
 import { useAutoRefresh } from '@/hooks/use-auto-refresh';
-import { DataTable } from '@/components/data-table/data-table';
+import { DataTable } from '@publix/ui';
 import { LayoutEditor } from '@/components/editor/layout-editor';
 import type { PageData } from 'layout-element/react';
 import type { EditionListResponse } from '@publix/dto';
-import { Button } from '@/components/ui/button';
-import { DatePicker } from '@/components/ui/date-picker';
+import { Button } from '@publix/ui';
+import { DatePicker } from '@publix/ui';
 import {
   Select,
   SelectContent,
   SelectItem,
   SelectTrigger,
   SelectValue,
-} from '@/components/ui/select';
+} from '@publix/ui';
 import { PanelResizer } from '@/components/sender/panel-resizer';
 import { OutputSelectDialog } from '@/components/sender/output-select-dialog';
 import type { PrintControlRow, PrintControlListResponse } from '@publix/dto';
@@ -29,7 +29,7 @@ import {
   ContextMenuItem,
   ContextMenuSeparator,
   ContextMenuTrigger,
-} from '@/components/ui/context-menu';
+} from '@publix/ui';
 
 const COLOR_TYPE_LABELS: Record<string, string> = {
   CMYK: '컬러',

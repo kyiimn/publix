@@ -5,16 +5,16 @@ import {
   DialogHeader,
   DialogTitle,
   DialogFooter,
-} from '@/components/ui/dialog';
-import { Button } from '@/components/ui/button';
+} from '@publix/ui';
+import { Button } from '@publix/ui';
 import {
   Select,
   SelectContent,
   SelectItem,
   SelectTrigger,
   SelectValue,
-} from '@/components/ui/select';
-import { UnitInput } from '@/components/ui/unit-input';
+} from '@publix/ui';
+import { UnitInput } from '@publix/ui';
 import { ImageIcon, Scaling } from 'lucide-react';
 import type { ImageObjectFit, OverlapMode } from 'layout-element/react';
 

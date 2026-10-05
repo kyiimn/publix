@@ -1,5 +1,5 @@
 import type { ColumnDef } from '@tanstack/react-table';
-import { DataTableColumnHeader } from '@/components/data-table/data-table-column-header';
+import { DataTableColumnHeader } from '@publix/ui';
 import { PrintControlRow, PRINT_STATUS_LABELS, PRINT_STATUS_STYLES } from '@publix/dto';
 import { cn } from '@/lib/utils';
 

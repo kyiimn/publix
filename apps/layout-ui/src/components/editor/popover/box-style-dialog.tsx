@@ -5,20 +5,20 @@ import {
   DialogHeader,
   DialogTitle,
   DialogFooter,
-} from '@/components/ui/dialog';
-import { Button } from '@/components/ui/button';
-import { Label } from '@/components/ui/label';
-import { UnitInput } from '@/components/ui/unit-input';
-import { Slider } from '@/components/ui/slider';
+} from '@publix/ui';
+import { Button } from '@publix/ui';
+import { Label } from '@publix/ui';
+import { UnitInput } from '@publix/ui';
+import { Slider } from '@publix/ui';
 import {
   Select,
   SelectContent,
   SelectItem,
   SelectTrigger,
   SelectValue,
-} from '@/components/ui/select';
+} from '@publix/ui';
 import { fetchApi } from '@/lib/api';
-import { cmykToHex } from '@/lib/cmyk-to-rgb';
+import { cmykToHex } from '@publix/ui';
 import type { ColorInfoListResponse } from '@publix/dto';
 import type { BoxRole, BoxBorderStyle, BoxPosition } from 'layout-element/react';
 import { BOX_POSITION_OPTIONS } from '@/components/editor/box-position';

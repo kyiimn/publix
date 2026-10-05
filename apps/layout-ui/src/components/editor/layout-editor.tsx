@@ -9,7 +9,7 @@ import {
   AlertDialogFooter,
   AlertDialogHeader,
   AlertDialogTitle,
-} from '@/components/ui/alert-dialog';
+} from '@publix/ui';
 import { LayoutPage, LayoutProvider, EditManager } from 'layout-element/react';
 import type { LayoutPageElement } from 'layout-element/react';
 import type { PageData } from 'layout-element/react';

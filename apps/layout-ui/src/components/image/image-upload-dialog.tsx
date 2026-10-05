@@ -2,30 +2,30 @@ import * as React from 'react';
 import { FileIcon, UploadIcon } from 'lucide-react';
 import type { EditionResponse, SectionResponse, RegionResponse, ImageResponse } from '@publix/dto';
 import { ACCEPTED_IMAGE_EXTENSIONS } from '@publix/core';
-import { Input } from '@/components/ui/input';
-import { Button } from '@/components/ui/button';
-import { DatePicker } from '@/components/ui/date-picker';
+import { Input } from '@publix/ui';
+import { Button } from '@publix/ui';
+import { DatePicker } from '@publix/ui';
 import {
   Dialog,
   DialogContent,
   DialogDescription,
   DialogHeader,
   DialogTitle,
-} from '@/components/ui/dialog';
+} from '@publix/ui';
 import {
   Select,
   SelectContent,
   SelectItem,
   SelectTrigger,
   SelectValue,
-} from '@/components/ui/select';
+} from '@publix/ui';
 import { useSelectDefault } from '@/hooks/use-select-default';
-import { Label } from '@/components/ui/label';
-import { Textarea } from '@/components/ui/textarea';
-import { Switch } from '@/components/ui/switch';
+import { Label } from '@publix/ui';
+import { Textarea } from '@publix/ui';
+import { Switch } from '@publix/ui';
 import { cn } from '@/lib/utils';
 import { IMAGE_TYPE_OPTIONS } from '@/components/media';
-import { Separator } from '@/components/ui/separator';
+import { Separator } from '@publix/ui';
 import type { ImageFormData } from './types';
 
 type ImageUploadDialogProps = {

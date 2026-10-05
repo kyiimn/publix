@@ -5,10 +5,10 @@ import {
   DialogHeader,
   DialogTitle,
   DialogFooter,
-} from '@/components/ui/dialog';
-import { Button } from '@/components/ui/button';
-import { Label } from '@/components/ui/label';
-import { UnitInput } from '@/components/ui/unit-input';
+} from '@publix/ui';
+import { Button } from '@publix/ui';
+import { Label } from '@publix/ui';
+import { UnitInput } from '@publix/ui';
 import { cn } from '@/lib/utils';
 import { Columns3, RulerDimensionLine } from 'lucide-react';
 import type { ColumnSetting } from '@/components/editor/column-setting';

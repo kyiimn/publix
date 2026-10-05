@@ -5,8 +5,8 @@ import {
   DialogHeader,
   DialogTitle,
   DialogFooter,
-} from '@/components/ui/dialog';
-import { Button } from '@/components/ui/button';
+} from '@publix/ui';
+import { Button } from '@publix/ui';
 import { fetchApi } from '@/lib/api';
 import type { FontInfoListResponse, ColorInfoListResponse } from '@publix/dto';
 import type { TextStyle, ParagraphStyle } from 'layout-element/react';

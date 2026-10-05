@@ -6,8 +6,8 @@ import type {
   PagePatternResponse,
   PagePatternType,
 } from '@publix/dto';
-import { DataTable } from '@/components/data-table/data-table';
-import { DataTableColumnHeader } from '@/components/data-table/data-table-column-header';
+import { DataTable } from '@publix/ui';
+import { DataTableColumnHeader } from '@publix/ui';
 import {
   AlertDialog,
   AlertDialogAction,
@@ -17,8 +17,8 @@ import {
   AlertDialogFooter,
   AlertDialogHeader,
   AlertDialogTitle,
-} from '@/components/ui/alert-dialog';
-import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
+} from '@publix/ui';
+import { Tabs, TabsList, TabsTrigger } from '@publix/ui';
 import { fetchApi, buildQueryString, ApiError, getErrorMessage } from '@/lib/api';
 import { BOX_POSITION_LABELS as POSITION_LABELS } from '@/components/editor/box-position';
 import { PatternPreview } from '@/components/editor/pattern-preview';

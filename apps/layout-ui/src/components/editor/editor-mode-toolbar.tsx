@@ -1,9 +1,9 @@
 import * as React from 'react';
 import { cn } from '@/lib/utils';
-import { Button } from '@/components/ui/button';
-import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
-import { Separator } from '@/components/ui/separator';
-import { Kbd, KbdGroup } from '@/components/ui/kbd';
+import { Button } from '@publix/ui';
+import { Tooltip, TooltipContent, TooltipTrigger } from '@publix/ui';
+import { Separator } from '@publix/ui';
+import { Kbd, KbdGroup } from '@publix/ui';
 import { ShortcutHelpDialog } from '@/components/editor/shortcut-help-dialog';
 import {
   MousePointer2,

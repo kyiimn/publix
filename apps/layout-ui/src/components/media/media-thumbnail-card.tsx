@@ -8,7 +8,7 @@ import {
   ContextMenuItem,
   ContextMenuSeparator,
   ContextMenuTrigger,
-} from '@/components/ui/context-menu';
+} from '@publix/ui';
 import type { MediaItem, MediaType } from './types';
 import { getMimeType } from './utils';
 

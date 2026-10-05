@@ -10,7 +10,7 @@ import {
   AlertDialogFooter,
   AlertDialogHeader,
   AlertDialogTitle,
-} from '@/components/ui/alert-dialog';
+} from '@publix/ui';
 import {
   Dialog,
   DialogClose,
@@ -19,13 +19,13 @@ import {
   DialogFooter,
   DialogHeader,
   DialogTitle,
-} from '@/components/ui/dialog';
-import { Button } from '@/components/ui/button';
-import { Input } from '@/components/ui/input';
-import { Label } from '@/components/ui/label';
-import { Textarea } from '@/components/ui/textarea';
-import { CmykColorPicker } from '@/components/ui/cmyk-color-picker';
-import { cmykToHex } from '@/lib/cmyk-to-rgb';
+} from '@publix/ui';
+import { Button } from '@publix/ui';
+import { Input } from '@publix/ui';
+import { Label } from '@publix/ui';
+import { Textarea } from '@publix/ui';
+import { CmykColorPicker } from '@publix/ui';
+import { cmykToHex } from '@publix/ui';
 
 const colorInfoFormSchema = z.object({
   name: z.string().min(1, '색상명을 입력하세요').max(128, '색상명은 128자 이하여야 합니다'),

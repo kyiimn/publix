@@ -10,8 +10,8 @@ import {
   ContextMenuSubContent,
   ContextMenuSubTrigger,
   ContextMenuTrigger,
-} from '@/components/ui/context-menu';
-import { Kbd, KbdGroup } from '@/components/ui/kbd';
+} from '@publix/ui';
+import { Kbd, KbdGroup } from '@publix/ui';
 
 /**
  * 단축키 토큰 배열.
@@ -153,4 +153,4 @@ export {
   ContextMenuSeparator,
   ContextMenuTrigger,
 };
-export { ContextMenuCheckboxItem, ContextMenuLabel, ContextMenuSub, ContextMenuSubContent, ContextMenuSubTrigger } from '@/components/ui/context-menu';
+export { ContextMenuCheckboxItem, ContextMenuLabel, ContextMenuSub, ContextMenuSubContent, ContextMenuSubTrigger } from '@publix/ui';

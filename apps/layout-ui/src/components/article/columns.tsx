@@ -1,6 +1,6 @@
 import { type ColumnDef } from '@tanstack/react-table';
 import type { ArticleResponse } from '@publix/dto';
-import { DataTableColumnHeader } from '@/components/data-table/data-table-column-header';
+import { DataTableColumnHeader } from '@publix/ui';
 
 const formatDateTime = (iso: string): string => {
   const d = new Date(iso);
