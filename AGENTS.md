@@ -28,8 +28,10 @@ publix/
 │   │   └── src/             # Clip path extraction, mask rendering, color conversion
 │   ├── layout-element/     # Custom layout engine (Web Components + React wrapper)
 │   │   └── docs/            # API & component docs (API.md, REACT_COMPONENT.md)
-│   └── storage/             # Shared storage provider + path builders (single source of truth)
-│       └── src/             # LocalStorageProvider, buildStoragePath, parsePubDateToDate
+│   ├── storage/             # Shared storage provider + path builders (single source of truth)
+│   │   └── src/             # LocalStorageProvider, buildStoragePath, parsePubDateToDate
+│   └── ui/                  # Shared UI framework: shadcn/ui (Base UI) + TanStack Table (single source of truth)
+│       └── src/             # components/ui, components/data-table, hooks, lib (cn, cmyk-to-rgb)
 ├── AGENTS.md
 ├── RULES.md
 ├── pnpm-workspace.yaml
@@ -69,6 +71,8 @@ Type-check and test: run autonomously after implementation. Build/deploy: requir
 
 **Require approval for `packages/layout-element/`:** Any modification to the `layout-element` package — code changes, type changes, API changes, documentation updates — requires explicit user approval. This package is a shared layout engine used across multiple apps and its stability is critical. Only modify it when the user explicitly requests it or approves a proposed change.
 
+**UI components belong in `packages/ui` (`@publix/ui`):** All UI components — shadcn/ui primitives, data-table, shared hooks, `cn()` — are added to `packages/ui`, never to an app's local `components/ui/`. Apps import from `@publix/ui`. See `packages/ui/AGENTS.md` and `packages/ui/RULES.md` for the package rules.
+
 ---
 
 ## GIT CONVENTIONS
@@ -93,6 +97,7 @@ Load only the relevant section anchor:
 | When                 | Section                                  |
 | -------------------- | ---------------------------------------- |
 | Writing/editing code | `RULES.md#code-standards`                |
+| Adding/using UI components | `RULES.md#ui` (`packages/ui/RULES.md`)  |
 | Using the logger     | `RULES.md#logger`                        |
 | DTO / API types      | `RULES.md#dto`                           |
 | Implementing API     | `RULES.md#contract-compliance`           |
@@ -112,6 +117,7 @@ Load only the relevant section anchor:
 | Insert mode                 | `packages/layout-element/docs/EDITING_INSERT.md` |
 | EditManager events          | `packages/layout-element/docs/EDITING_EVENTS.md` |
 | Imaging (clip path, mask, color) | `packages/imaging/src/` |
+| UI components (shadcn/ui, data-table) | `packages/ui/src/` — import from `@publix/ui` |
 | DB schema            | `packages/db/prisma/schema.prisma`       |
 | DB schema doc (sync required) | `docs/db-schema.md` (`packages/db/AGENTS.md` → DB SCHEMA DOC SYNC) |
 | Env vars             | `.env.example`                           |

@@ -9,6 +9,7 @@
 - [`#contract-compliance`](#contract-compliance) — API contract verification during implementation
 - [`#select`](#select) — Base UI Select · SelectValue label display rule · Do/Don't
 - [`#units`](#units) — Typesetting engine unit system (Q·H·Em·U) · conversion formulas · Do/Don't
+- [`#ui`](#ui) — UI component ownership · all components live in packages/ui · Do/Don't
 
 ---
 
@@ -494,7 +495,7 @@ The children function finds and displays the label corresponding to the current 
 - **Do** use a children function for label mapping on dynamic options (media, department, page structure, etc.)
 - **Do** use a placeholder as the text shown when no value is selected
 - **Don't** leave `<SelectValue />` or `<SelectValue placeholder="..." />` alone, letting the raw value show through
-- **Don't** modify the Select component itself (`components/ui/select.tsx`) — use the wrapper pattern
+- **Don't** modify the Select component itself (`packages/ui/src/components/ui/select.tsx`) — use the wrapper pattern
 ---
 
 ## TYPESSETTING UNITS {#units}
@@ -553,3 +554,53 @@ Q → Em:   (value × 0.25) / fontSize
 - **Don't** use anything other than `0.25` for Q·H conversion — 1 Q = 1 H = 0.25 mm; any other ratio is a bug
 - **Don't** omit or hardcode the font size when converting Em to mm — always use the runtime `fontSize`
 - **Don't** use approximations other than `1.411` when converting pt to Q
+
+---
+
+## UI COMPONENTS {#ui}
+
+> **Single source of truth.** All UI components live in `packages/ui` (`@publix/ui`).
+> No app may define its own `components/ui/` directory or copy components locally.
+> Package-specific authoring rules → `packages/ui/RULES.md`.
+
+### Ownership rule
+
+| Scenario                                        | Where to define                          | Where to import from |
+| ----------------------------------------------- | ---------------------------------------- | -------------------- |
+| shadcn/ui primitive (button, dialog, select, …) | `packages/ui/src/components/ui/`         | `@publix/ui`         |
+| Data-table / TanStack Table components          | `packages/ui/src/components/data-table/` | `@publix/ui`         |
+| Shared hook (`use-mobile`, …)                   | `packages/ui/src/hooks/`                 | `@publix/ui`         |
+| `cn()` / UI utility (`cmyk-to-rgb`)             | `packages/ui/src/lib/`                   | `@publix/ui`         |
+| App-specific composite (e.g. `user-dialog.tsx`) | inside the app                           | same app only        |
+
+### Consuming apps must declare
+
+```jsonc
+// app package.json
+"dependencies": { "@publix/ui": "workspace:*" }
+```
+
+```css
+/* app src/index.css — both REQUIRED */
+@import "../../../packages/ui/src/theme.css"; /* tokens + tailwindcss + shadcn/tailwind.css + tw-animate-css — single CSS entry */
+@source "../../../packages/ui/src";            /* Tailwind scans package classes */
+```
+
+`shadcn`, `tw-animate-css`, `tailwindcss` are dependencies of `packages/ui` (imported by its `theme.css`) — apps do not declare them and do not import them directly.
+
+**shadcn CLI runs only in `packages/ui`** — `components.json` lives there, never in an app. Apps do not create `components.json` and do not run shadcn CLI commands.
+
+### Do / Don't
+
+- **Do** add every new UI component to `packages/ui` and re-export it from `src/index.ts`
+- **Do** import from the barrel only: `import { Button } from '@publix/ui'` — never deep-import `@publix/ui/src/...`
+- **Do** run `npx shadcn@latest add <component>` from `packages/ui` when adding registry components
+- **Do** apply theme presets with `npx shadcn@latest apply --preset <code> --only theme` from `packages/ui`
+- **Do** verify all consuming apps (`pnpm tsc --noEmit` in each app) after changing a package component
+- **Do** check the app's `@source` directive first when a package component renders unstyled
+- **Don't** create or resurrect an app-local `components/ui/` directory
+- **Don't** create a `components.json` in an app or run shadcn CLI from an app
+- **Don't** hand-edit `:root`/`.dark` token blocks in app CSS — `packages/ui/src/theme.css` is the single token source
+- **Don't** run `shadcn apply` without `--only theme` — it re-installs all components from the registry and wipes package customizations (`hiddenArrow`, `openOnHover`, …)
+- **Don't** modify package components from app code — wrap or extend via props instead
+- **Don't** change overlay z-index (`z-100000`) to `z-50` — overlays must render above the editor's resize handles (`Z_INDEX_RESIZE_HANDLE = 99999`)
