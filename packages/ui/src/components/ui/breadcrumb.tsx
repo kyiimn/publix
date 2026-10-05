@@ -1,28 +1,9 @@
-"use client"
-
 import * as React from "react"
 import { mergeProps } from "@base-ui/react/merge-props"
 import { useRender } from "@base-ui/react/use-render"
+import { cn } from "../../lib/utils"
 import { ChevronRightIcon, MoreHorizontalIcon } from "lucide-react"
 
-import { cn } from "../../lib/utils"
-
-/**
- * Semantic breadcrumb navigation container.
- *
- * Renders a `<nav>` with `aria-label="breadcrumb"` for assistive technology.
- *
- * @example
- * ```tsx
- * <Breadcrumb>
- *   <BreadcrumbList>
- *     <BreadcrumbItem><BreadcrumbLink href="/">Home</BreadcrumbLink></BreadcrumbItem>
- *     <BreadcrumbSeparator />
- *     <BreadcrumbItem><BreadcrumbPage>Current</BreadcrumbPage></BreadcrumbItem>
- *   </BreadcrumbList>
- * </Breadcrumb>
- * ```
- */
 function Breadcrumb({ className, ...props }: React.ComponentProps<"nav">) {
   return (
     <nav
@@ -34,17 +15,12 @@ function Breadcrumb({ className, ...props }: React.ComponentProps<"nav">) {
   )
 }
 
-/**
- * Ordered list of breadcrumb items.
- *
- * @param className - Additional CSS classes merged onto the `<ol>`.
- */
 function BreadcrumbList({ className, ...props }: React.ComponentProps<"ol">) {
   return (
     <ol
       data-slot="breadcrumb-list"
       className={cn(
-        "flex flex-wrap items-center gap-1.5 text-sm wrap-break-word text-muted-foreground",
+        "flex flex-wrap items-center gap-1.5 text-xs wrap-break-word text-muted-foreground",
         className
       )}
       {...props}
@@ -52,11 +28,6 @@ function BreadcrumbList({ className, ...props }: React.ComponentProps<"ol">) {
   )
 }
 
-/**
- * Single breadcrumb item wrapping a link or the current page.
- *
- * @param className - Additional CSS classes merged onto the `<li>`.
- */
 function BreadcrumbItem({ className, ...props }: React.ComponentProps<"li">) {
   return (
     <li
@@ -67,15 +38,6 @@ function BreadcrumbItem({ className, ...props }: React.ComponentProps<"li">) {
   )
 }
 
-/**
- * Clickable breadcrumb link.
- *
- * Uses Base UI's `useRender` so you can supply a custom `render` prop
- * (e.g. a router `<Link>`) while keeping the default `<a>` semantics.
- *
- * @param render - Optional render override (Base UI `useRender`).
- * @param className - Additional CSS classes. Hover transitions to foreground color.
- */
 function BreadcrumbLink({
   className,
   render,
@@ -96,13 +58,6 @@ function BreadcrumbLink({
   })
 }
 
-/**
- * Non-interactive breadcrumb leaf — the current page.
- *
- * Renders `<span role="link" aria-disabled="true" aria-current="page">`.
- *
- * @param className - Additional CSS classes. Uses foreground color with normal weight.
- */
 function BreadcrumbPage({ className, ...props }: React.ComponentProps<"span">) {
   return (
     <span
@@ -116,15 +71,6 @@ function BreadcrumbPage({ className, ...props }: React.ComponentProps<"span">) {
   )
 }
 
-/**
- * Visual separator between breadcrumb items.
- *
- * Defaults to a chevron-right icon (`lucide-react/ChevronRightIcon`).
- * The icon is automatically flipped in RTL layouts via the `cn-rtl-flip` class.
- *
- * @param children - Custom separator content; defaults to `<ChevronRightIcon />`.
- * @param className - Additional CSS classes. Child `<svg>` receives `size-3.5`.
- */
 function BreadcrumbSeparator({
   children,
   className,
@@ -138,16 +84,13 @@ function BreadcrumbSeparator({
       className={cn("[&>svg]:size-3.5", className)}
       {...props}
     >
-      {children ?? <ChevronRightIcon className="cn-rtl-flip" />}
+      {children ?? (
+        <ChevronRightIcon />
+      )}
     </li>
   )
 }
 
-/**
- * Ellipsis indicator for collapsed breadcrumb items.
- *
- * @param className - Additional CSS classes. Child `<svg>` receives `size-4`.
- */
 function BreadcrumbEllipsis({
   className,
   ...props
@@ -163,7 +106,8 @@ function BreadcrumbEllipsis({
       )}
       {...props}
     >
-      <MoreHorizontalIcon />
+      <MoreHorizontalIcon
+      />
       <span className="sr-only">More</span>
     </span>
   )
