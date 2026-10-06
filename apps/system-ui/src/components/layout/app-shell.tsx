@@ -1,33 +1,12 @@
-import { type ReactNode } from 'react';
-import { Link, useRouterState } from '@tanstack/react-router';
+import * as React from 'react';
+import { useRouterState } from '@tanstack/react-router';
+import { Building2, Users, Landmark, Newspaper, FileText, Printer } from 'lucide-react';
 import {
-  Building2,
-  Users,
-  Landmark,
-  Newspaper,
-  FileText,
-  Printer,
-  PanelLeftCloseIcon,
-  PanelLeftIcon,
-} from 'lucide-react';
-import { Logo } from 'layout-element/react';
-import {
-  Sidebar,
-  SidebarContent,
-  SidebarGroup,
-  SidebarGroupContent,
-  SidebarGroupLabel,
-  SidebarHeader,
-  SidebarMenu,
-  SidebarMenuButton,
-  SidebarMenuItem,
-  SidebarRail,
-  SidebarInset,
-  SidebarTrigger,
-  useSidebar,
+  AppShell as SharedAppShell,
+  useRouteSearchMemory,
+  type AppShellLinkProps,
+  type NavGroup,
 } from '@publix/ui';
-import { Separator } from '@publix/ui';
-import { useRouteSearchMemory } from '@/contexts/route-search-memory-context';
 
 type SystemNavItem = {
   label: string;
@@ -52,127 +31,41 @@ const SYSTEM_ITEMS: readonly SystemNavItem[] = [
 ];
 
 interface AppShellProps {
-  children: ReactNode;
+  children: React.ReactNode;
 }
 
+/**
+ * system-ui application shell — the shared `@publix/ui` AppShell configured with
+ * the system admin nav groups and `companyUid` injection into company-scoped links.
+ *
+ * @param props - `children` rendered in the content inset.
+ * @returns The shared shell element with system-ui navigation.
+ * @throws {Error} When rendered without a `RouteSearchMemoryProvider` ancestor.
+ */
 export function AppShell({ children }: AppShellProps): React.ReactElement {
-  const { state } = useSidebar();
-  const locationPath = useRouterState({ select: (s) => s.location.pathname });
   const companyUid = useRouterState({
     select: (s) => (s.location.search as Record<string, unknown>).companyUid as string | undefined,
   }) ?? '';
   const { getSearch } = useRouteSearchMemory();
 
+  const linkProps = (to: string): AppShellLinkProps => {
+    const saved = getSearch(to);
+    const item = [...COMPANY_ITEMS, ...ACCOUNT_ITEMS, ...SYSTEM_ITEMS].find((it) => it.to === to);
+    if (item?.requiresCompanyUid && companyUid) {
+      return { to, search: { ...(saved ?? {}), companyUid } };
+    }
+    return saved ? { to, search: saved } : { to };
+  };
+
+  const groups: readonly NavGroup[] = [
+    { items: COMPANY_ITEMS },
+    { label: '계정', items: ACCOUNT_ITEMS },
+    { label: '시스템', items: SYSTEM_ITEMS },
+  ];
+
   return (
-    <>
-      <Sidebar collapsible="icon">
-        <SidebarHeader className="flex-row items-start justify-between gap-2 group-data-[collapsible=icon]:justify-center">
-          <div className="flex min-w-0 items-center gap-2 overflow-hidden p-2 group-data-[collapsible=icon]:hidden">
-            <div className="flex aspect-square w-11 h-8 shrink-0 items-center justify-center bg-primary text-primary-foreground p-2">
-              <Logo />
-            </div>
-            <div className="grid flex-1 text-left text-sm leading-tight">
-              <span className="truncate font-semibold">PUBLIX</span>
-              <span className="truncate text-xs">System</span>
-            </div>
-          </div>
-          <SidebarTrigger className="group-data-[collapsible=icon]:mx-auto">
-            {state === 'collapsed' ? <PanelLeftIcon /> : <PanelLeftCloseIcon />}
-            <span className="sr-only">Toggle Sidebar</span>
-          </SidebarTrigger>
-        </SidebarHeader>
-        <Separator />
-        <SidebarContent>
-          <SidebarGroup>
-            <SidebarGroupContent>
-              <SidebarMenu className="space-y-2">
-                {COMPANY_ITEMS.map((item) => {
-                  const saved = getSearch(item.to);
-                  const linkProps = item.requiresCompanyUid && companyUid
-                    ? { to: item.to, search: { ...(saved ?? {}), companyUid } }
-                    : saved
-                      ? { to: item.to, search: saved }
-                      : { to: item.to };
-                  return (
-                    <SidebarMenuItem key={item.label}>
-                      <SidebarMenuButton
-                        isActive={locationPath === item.to}
-                        render={<Link {...linkProps} />}
-                        tooltip={item.label}
-                      >
-                        <item.icon className="size-4" />
-                        <span>{item.label}</span>
-                      </SidebarMenuButton>
-                    </SidebarMenuItem>
-                  );
-                })}
-              </SidebarMenu>
-            </SidebarGroupContent>
-          </SidebarGroup>
-          <Separator />
-          <SidebarGroup>
-            <SidebarGroupLabel>계정</SidebarGroupLabel>
-            <SidebarGroupContent>
-              <SidebarMenu className="space-y-2">
-                {ACCOUNT_ITEMS.map((item) => {
-                  const saved = getSearch(item.to);
-                  const linkProps = item.requiresCompanyUid && companyUid
-                    ? { to: item.to, search: { ...(saved ?? {}), companyUid } }
-                    : saved
-                      ? { to: item.to, search: saved }
-                      : { to: item.to };
-                  return (
-                    <SidebarMenuItem key={item.label}>
-                      <SidebarMenuButton
-                        isActive={locationPath === item.to}
-                        render={<Link {...linkProps} />}
-                        tooltip={item.label}
-                      >
-                        <item.icon className="size-4" />
-                        <span>{item.label}</span>
-                      </SidebarMenuButton>
-                    </SidebarMenuItem>
-                  );
-                })}
-              </SidebarMenu>
-            </SidebarGroupContent>
-          </SidebarGroup>
-          <Separator />
-          <SidebarGroup>
-            <SidebarGroupLabel>시스템</SidebarGroupLabel>
-            <SidebarGroupContent>
-              <SidebarMenu className="space-y-2">
-                {SYSTEM_ITEMS.map((item) => {
-                  const saved = getSearch(item.to);
-                  const linkProps = item.requiresCompanyUid && companyUid
-                    ? { to: item.to, search: { ...(saved ?? {}), companyUid } }
-                    : saved
-                      ? { to: item.to, search: saved }
-                      : { to: item.to };
-                  return (
-                    <SidebarMenuItem key={item.label}>
-                      <SidebarMenuButton
-                        isActive={locationPath === item.to}
-                        render={<Link {...linkProps} />}
-                        tooltip={item.label}
-                      >
-                        <item.icon className="size-4" />
-                        <span>{item.label}</span>
-                      </SidebarMenuButton>
-                    </SidebarMenuItem>
-                  );
-                })}
-              </SidebarMenu>
-            </SidebarGroupContent>
-          </SidebarGroup>
-        </SidebarContent>
-        <SidebarRail />
-      </Sidebar>
-      <SidebarInset className="overflow-hidden">
-        <div className="flex h-full flex-col overflow-hidden p-4">
-          {children}
-        </div>
-      </SidebarInset>
-    </>
+    <SharedAppShell roleLabel="System" groups={groups} linkProps={linkProps}>
+      {children}
+    </SharedAppShell>
   );
 }

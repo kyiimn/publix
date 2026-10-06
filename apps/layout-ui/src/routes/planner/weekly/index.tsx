@@ -24,7 +24,7 @@ import { useCrudRowMenu } from '@/hooks/use-crud-row-menu';
 import { Button } from '@publix/ui';
 import { Plus, Copy } from 'lucide-react';
 import { Tabs, TabsList, TabsTrigger } from '@publix/ui';
-import { useSaveRouteSearch } from '@/contexts/route-search-memory-context';
+import { useSaveRouteSearch } from '@publix/ui';
 
 const DAY_TABS: { value: DayValue; label: string }[] = [
   { value: '0', label: '일' },

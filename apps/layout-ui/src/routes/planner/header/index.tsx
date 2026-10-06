@@ -26,7 +26,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@publix/ui';
-import { useSaveRouteSearch } from '@/contexts/route-search-memory-context';
+import { useSaveRouteSearch } from '@publix/ui';
 import { PageHeaderCopyDialog } from '@/components/page-header/page-header-copy-dialog';
 
 const headerSearchSchema = z.object({

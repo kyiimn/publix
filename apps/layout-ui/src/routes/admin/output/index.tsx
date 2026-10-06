@@ -12,7 +12,7 @@ import { Input } from '@publix/ui';
 import { useDebouncedSearch } from '@publix/ui';
 import { Button } from '@publix/ui';
 import { Plus } from 'lucide-react';
-import { useSaveRouteSearch } from '@/contexts/route-search-memory-context';
+import { useSaveRouteSearch } from '@publix/ui';
 
 const outputSearchSchema = z.object({
   search: z.string().default('').catch(''),

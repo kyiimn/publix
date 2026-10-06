@@ -33,7 +33,7 @@ import {
   ContextMenuTrigger,
 } from '@publix/ui';
 import { useDebouncedSearch } from '@publix/ui';
-import { useSaveRouteSearch } from '@/contexts/route-search-memory-context';
+import { useSaveRouteSearch } from '@publix/ui';
 
 const printerDriverSearchSchema = z.object({
   manufacturer: z.string().default('').catch(''),

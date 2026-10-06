@@ -3,7 +3,7 @@ import { createRootRouteWithContext, Outlet, useRouterState } from '@tanstack/re
 import type { AuthContextType } from '@/types';
 import { useAuth } from '@/stores/auth-store';
 import { WorkspaceProvider } from '@/contexts/workspace-context';
-import { RouteSearchMemoryProvider } from '@/contexts/route-search-memory-context';
+import { RouteSearchMemoryProvider } from '@publix/ui';
 import { Toaster } from '@publix/ui';
 import { closeLock, closeLockIfDifferent } from '@/lib/layout-lock';
 

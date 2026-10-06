@@ -39,7 +39,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@publix/ui';
-import { useSaveRouteSearch } from '@/contexts/route-search-memory-context';
+import { useSaveRouteSearch } from '@publix/ui';
 import { SplitPaneBar } from '@publix/ui';
 import { createLogger } from '@publix/core';
 

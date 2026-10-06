@@ -26,7 +26,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@publix/ui';
-import { useSaveRouteSearch } from '@/contexts/route-search-memory-context';
+import { useSaveRouteSearch } from '@publix/ui';
 import { PageTemplateCopyDialog } from '@/components/page-template/page-template-copy-dialog';
 
 const templateSearchSchema = z.object({

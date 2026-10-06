@@ -23,7 +23,7 @@ import { useCrudRowMenu } from '@/hooks/use-crud-row-menu';
 import { Button } from '@publix/ui';
 import { DatePicker } from '@publix/ui';
 import { Plus } from 'lucide-react';
-import { useSaveRouteSearch } from '@/contexts/route-search-memory-context';
+import { useSaveRouteSearch } from '@publix/ui';
 
 /**
  * Get today's date in YYYYMMDD format.

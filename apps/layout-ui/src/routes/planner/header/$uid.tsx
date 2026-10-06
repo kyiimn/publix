@@ -35,7 +35,7 @@ import { genUUID } from 'layout-element/react';
 import type { PageData } from 'layout-element/react';
 import { useSelectDefault } from '@/hooks/use-select-default';
 import { useUnsavedChangesGuard } from '@/hooks/use-unsaved-changes-guard';
-import { useSaveRouteSearch } from '@/contexts/route-search-memory-context';
+import { useSaveRouteSearch } from '@publix/ui';
 
 const pageHeaderFormSchema = z.object({
   mediaUid: z.string().uuid('매체를 선택하세요'),

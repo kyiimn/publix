@@ -64,5 +64,11 @@ export * from './hooks/use-mobile';
 export * from './lib/cmyk-to-rgb';
 export * from './lib/utils';
 
-// ── Logo ──────────────────────────────────────────────────────────────
+// ── Contexts ───────────────────────────────────────────────────────────────
+export * from './contexts/route-search-memory-context';
+
+// ── Layout ─────────────────────────────────────────────────────────────────
+export * from './components/layout/app-shell';
+
+// ── Logo ───────────────────────────────────────────────────────────────────
 export * from './components/Logo';

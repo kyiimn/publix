@@ -45,7 +45,7 @@ import { useDebouncedSearch } from '@publix/ui';
 import { useCrudRowMenu } from '@/hooks/use-crud-row-menu';
 import { cn } from '@/lib/utils';
 import { Tabs, TabsList, TabsTrigger } from '@publix/ui';
-import { useSaveRouteSearch } from '@/contexts/route-search-memory-context';
+import { useSaveRouteSearch } from '@publix/ui';
 
 const logger = createLogger('DeskArticle');
 

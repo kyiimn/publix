@@ -21,7 +21,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@publix/ui';
-import { useSaveRouteSearch } from '@/contexts/route-search-memory-context';
+import { useSaveRouteSearch } from '@publix/ui';
 
 type IsUseFilter = 'all' | 'active' | 'inactive';
 

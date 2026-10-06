@@ -1,121 +1,24 @@
-import { type ReactNode, Fragment } from 'react';
-import { Link, useRouterState } from '@tanstack/react-router';
-import { PanelLeftCloseIcon, PanelLeftIcon } from 'lucide-react';
-import { Logo } from '@publix/ui';
-import {
-  Sidebar,
-  SidebarContent,
-  SidebarGroup,
-  SidebarGroupContent,
-  SidebarGroupLabel,
-  SidebarHeader,
-  SidebarMenu,
-  SidebarMenuButton,
-  SidebarMenuItem,
-  SidebarRail,
-  SidebarInset,
-  SidebarTrigger,
-  useSidebar,
-} from '@publix/ui';
-import { Separator } from '@publix/ui';
+import * as React from 'react';
+import { AppShell as SharedAppShell, type AppShellProps as SharedAppShellProps, type NavGroup, type NavItem } from '@publix/ui';
 import { SidebarUserNav } from '@/components/layout/sidebar-user-nav';
-import { useRouteSearchMemory } from '@/contexts/route-search-memory-context';
 
-export type NavItem = {
-  label: string;
-  icon: React.ComponentType<{ className?: string }>;
-  to?: string;
-  onClick?: () => void;
-};
+export type { NavGroup, NavItem };
 
-export type NavGroup = {
-  label?: string;
-  items: readonly NavItem[];
-};
+export type AppShellProps = Omit<SharedAppShellProps, 'footer'>;
 
-export type AppShellProps = {
-  children: ReactNode;
-  roleLabel: string;
-  groups: readonly NavGroup[];
-  /** Render a separator between nav groups. Defaults to true. */
-  separateGroups?: boolean;
-  mediaSelector?: ReactNode;
-  linkProps?: (to: string) => { to: string; search?: Record<string, unknown> };
-};
-
-export const AppShell = ({
-  children,
-  roleLabel,
-  groups,
-  separateGroups = true,
-  mediaSelector,
-  linkProps: linkPropsProp,
-}: AppShellProps): React.ReactElement => {
-  const { state } = useSidebar();
-  const locationPath = useRouterState({ select: (s) => s.location.pathname });
-  const { getSearch } = useRouteSearchMemory();
-
-  const linkProps = linkPropsProp ?? ((to: string) => {
-    const saved = getSearch(to);
-    return saved ? { to, search: saved } : { to };
-  });
-
+/**
+ * layout-ui application shell — the shared `@publix/ui` AppShell wired with the
+ * app's user navigation footer and icon-collapsed sidebar overflow behavior.
+ *
+ * @param props - Shared AppShell props minus `footer` (owned by this wrapper).
+ * @returns The shared shell element with layout-ui defaults applied.
+ */
+export function AppShell(props: AppShellProps): React.ReactElement {
   return (
-    <>
-      <Sidebar collapsible="icon">
-        <SidebarHeader className="flex-row items-start justify-between gap-2 group-data-[collapsible=icon]:justify-center">
-          <div className="flex min-w-0 items-center gap-2 overflow-hidden p-2 group-data-[collapsible=icon]:hidden">
-            <div className="flex aspect-square w-11 h-8 shrink-0 items-center justify-center bg-primary text-primary-foreground p-2">
-              <Logo />
-            </div>
-            <div className="grid flex-1 text-left text-sm leading-tight">
-              <span className="truncate font-semibold">PUBLIX</span>
-              <span className="truncate text-xs">{roleLabel}</span>
-            </div>
-          </div>
-          <SidebarTrigger className="group-data-[collapsible=icon]:mx-auto">
-            {state === 'collapsed' ? <PanelLeftIcon /> : <PanelLeftCloseIcon />}
-            <span className="sr-only">Toggle Sidebar</span>
-          </SidebarTrigger>
-        </SidebarHeader>
-        <Separator />
-        <SidebarContent className="group-data-[collapsible=icon]:overflow-visible">
-          {mediaSelector}
-          <Separator />
-          {groups.map((group, gi) => (
-            <Fragment key={group.label ?? `group-${gi}`}>
-              {gi > 0 && separateGroups && <Separator />}
-              <SidebarGroup>
-                {group.label && <SidebarGroupLabel>{group.label}</SidebarGroupLabel>}
-                <SidebarGroupContent>
-                  <SidebarMenu className="space-y-2">
-                    {group.items.map((item) => (
-                      <SidebarMenuItem key={item.label}>
-                        <SidebarMenuButton
-                          {...(item.to
-                            ? { render: <Link {...linkProps(item.to)} />, isActive: locationPath === item.to }
-                            : { onClick: item.onClick })}
-                          tooltip={item.label}
-                        >
-                          <item.icon className="size-4" />
-                          <span>{item.label}</span>
-                        </SidebarMenuButton>
-                      </SidebarMenuItem>
-                    ))}
-                  </SidebarMenu>
-                </SidebarGroupContent>
-              </SidebarGroup>
-            </Fragment>
-          ))}
-        </SidebarContent>
-        <SidebarUserNav />
-        <SidebarRail />
-      </Sidebar>
-      <SidebarInset className="overflow-hidden">
-        <div className="flex h-full flex-col overflow-hidden p-4">
-          {children}
-        </div>
-      </SidebarInset>
-    </>
+    <SharedAppShell
+      {...props}
+      footer={<SidebarUserNav />}
+      sidebarContentClassName="group-data-[collapsible=icon]:overflow-visible"
+    />
   );
-};
+}

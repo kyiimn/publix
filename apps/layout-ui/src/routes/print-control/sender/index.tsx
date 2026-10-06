@@ -3,7 +3,7 @@ import { createFileRoute, useNavigate, redirect } from '@tanstack/react-router';
 import { z } from 'zod';
 import { RefreshCw } from 'lucide-react';
 import { useWorkspace } from '@/contexts/workspace-context';
-import { useSaveRouteSearch } from '@/contexts/route-search-memory-context';
+import { useSaveRouteSearch } from '@publix/ui';
 import { fetchApi, buildQueryString, ApiError, getErrorMessage } from '@/lib/api';
 import { useAutoRefresh } from '@/hooks/use-auto-refresh';
 import { DataTable } from '@publix/ui';
