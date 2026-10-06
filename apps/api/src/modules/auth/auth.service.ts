@@ -193,7 +193,7 @@ export class AuthService {
    * @returns Array of released locks with entity type and uid
    */
   async logout(token: string, userUid?: string): Promise<{ entityType: string; entityUid: string }[]> {
-    await prisma.userToken.delete({ where: { refreshToken: token } }).catch(() => {});
+    await prisma.userToken.delete({ where: { refreshToken: token } }).catch(() => { });
     if (userUid) {
       return this.releaseAllLocks(userUid);
     }
