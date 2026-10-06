@@ -8,7 +8,7 @@ import {
   CardHeader,
   CardTitle,
 } from '@publix/ui';
-import { Logo } from 'layout-element/react';
+import { Logo } from '@publix/ui';
 import { Input } from '@publix/ui';
 import { Label } from '@publix/ui';
 import { getErrorMessage } from '@/lib/api';
@@ -37,17 +37,17 @@ export const LoginPage = (): React.ReactElement => {
   return (
     <div className="flex min-h-svh w-full items-center justify-center p-6 md:p-10">
       <div className="w-full max-w-sm">
-        <Card>
-          <CardHeader>
-            <CardTitle className="flex flex-row items-end mb-4">
+        <Card className="shadow-2xl">
+          <CardHeader className="mb-6">
+            <CardTitle className="flex flex-row items-end mb-1 justify-center gap-2">
               <div className="flex items-center -ml-2">
-                <Logo className="size-16" />
+                <Logo className="size-12" />
               </div>
               <h1 className="mb-1 text-3xl font-bold tracking-tight">
                 PUBLIX
               </h1>
             </CardTitle>
-            <CardDescription>
+            <CardDescription className="justify-center text-center">
               서비스를 이용하기 위해 로그인이 필요합니다.
             </CardDescription>
           </CardHeader>
