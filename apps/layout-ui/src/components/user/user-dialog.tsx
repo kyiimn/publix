@@ -355,7 +355,7 @@ export function UserDialog({
                         </Button>
                       </div>
                       {loginIdCheck.status === 'available' && (
-                        <p className="text-sm text-green-600">사용 가능한 로그인 ID입니다.</p>
+                        <p className="text-sm text-green-600 dark:text-green-400">사용 가능한 로그인 ID입니다.</p>
                       )}
                       {loginIdCheck.status === 'duplicate' && (
                         <p className="text-sm text-destructive">이미 사용 중인 로그인 ID입니다.</p>

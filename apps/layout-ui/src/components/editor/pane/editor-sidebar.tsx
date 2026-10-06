@@ -169,28 +169,34 @@ const EditorSidebar = React.forwardRef<EditorSidebarHandle, EditorSidebarProps>(
   }, [rootRef]);
 
   const initialArticleFilters = React.useMemo(
-    () => ({ ...buildDefaultFilters(DEFAULT_ARTICLE_FILTERS, pageInfo, {
-      pubDate: 'pubDate',
-      pageNumber: 'page',
-      editionUid: 'editionUid',
-    }), ...initialSidebarState?.articleFilters }),
+    () => ({
+      ...buildDefaultFilters(DEFAULT_ARTICLE_FILTERS, pageInfo, {
+        pubDate: 'pubDate',
+        pageNumber: 'page',
+        editionUid: 'editionUid',
+      }), ...initialSidebarState?.articleFilters
+    }),
     [pageInfo, initialSidebarState?.articleFilters],
   );
   const initialImageFilters = React.useMemo(
-    () => ({ ...buildDefaultFilters(DEFAULT_IMAGE_FILTERS, pageInfo, {
-      pubDate: 'pubDate',
-      pageNumber: 'page',
-      editionUid: 'editionUid',
-    }), ...initialSidebarState?.imageFilters }),
+    () => ({
+      ...buildDefaultFilters(DEFAULT_IMAGE_FILTERS, pageInfo, {
+        pubDate: 'pubDate',
+        pageNumber: 'page',
+        editionUid: 'editionUid',
+      }), ...initialSidebarState?.imageFilters
+    }),
     [pageInfo, initialSidebarState?.imageFilters],
   );
   const initialAdFilters = React.useMemo(
-    () => ({ ...buildDefaultFilters(DEFAULT_AD_FILTERS, pageInfo, {
-      pubDate: 'pubDate',
-      pageNumber: 'page',
-      editionUid: 'editionUid',
-      adRegionUid: 'adRegionUid',
-    }), ...initialSidebarState?.adFilters }),
+    () => ({
+      ...buildDefaultFilters(DEFAULT_AD_FILTERS, pageInfo, {
+        pubDate: 'pubDate',
+        pageNumber: 'page',
+        editionUid: 'editionUid',
+        adRegionUid: 'adRegionUid',
+      }), ...initialSidebarState?.adFilters
+    }),
     [pageInfo, initialSidebarState?.adFilters],
   );
   const effectiveMediaUid = pageInfo?.mediaUid;
@@ -249,12 +255,12 @@ const EditorSidebar = React.forwardRef<EditorSidebarHandle, EditorSidebarProps>(
         }}
         className="flex h-full shrink-0 flex-col overflow-hidden bg-background"
       >
-        <Tabs value={activeTab} onValueChange={setActiveTab} className="flex h-full flex-col gap-0">
-          <TabsList className="h-auto w-full rounded-none p-0 justify-start bg-gray-100 border-b border-b-gray-200">
+        <Tabs value={activeTab} onValueChange={setActiveTab} className="flex h-full flex-col gap-0 bg-muted/60">
+          <TabsList className="h-auto w-full rounded-none p-0 justify-start bg-transparent border-b border-b-border">
             {isAdOnly ? (
               <TabsTrigger
                 value="ad"
-                className="flex-1 rounded-none bg-transparent data-active:border-b-2 data-active:border-b-primary data-active:bg-white data-active:shadow-none max-w-20!"
+                className="data-active:border-y-0 data-active:border-b-primary max-w-20!"
               >
                 광고
               </TabsTrigger>
@@ -262,32 +268,32 @@ const EditorSidebar = React.forwardRef<EditorSidebarHandle, EditorSidebarProps>(
               <>
                 <TabsTrigger
                   value="article"
-                  className="flex-1 rounded-none bg-transparent data-active:border-b-2 data-active:border-b-primary data-active:bg-white data-active:shadow-none max-w-20!"
+                  className="data-active:border-y-0 data-active:border-b-primary max-w-20!"
                 >
                   기사
                 </TabsTrigger>
                 <TabsTrigger
                   value="image"
-                  className="flex-1 rounded-none bg-transparent data-active:border-b-2 data-active:border-b-primary data-active:bg-white data-active:shadow-none max-w-20!"
+                  className="data-active:border-y-0 data-active:border-b-primary max-w-20!"
                 >
                   화상
                 </TabsTrigger>
                 <TabsTrigger
                   value="pattern"
-                  className="flex-1 rounded-none bg-transparent data-active:border-b-2 data-active:border-b-primary data-active:bg-white data-active:shadow-none max-w-20!"
+                  className="data-active:border-y-0 data-active:border-b-primary max-w-20!"
                 >
                   패턴
                 </TabsTrigger>
                 <TabsTrigger
                   value="ad"
-                  className="flex-1 rounded-none bg-transparent data-active:border-b-2 data-active:border-b-primary data-active:bg-white data-active:shadow-none max-w-20!"
+                  className="data-active:border-y-0 data-active:border-b-primary max-w-20!"
                 >
                   광고
                 </TabsTrigger>
               </>
             )}
           </TabsList>
-          <div className="flex-1 min-h-0 overflow-hidden">
+          <div className="flex-1 min-h-0 overflow-hidden border-l">
             {isAdOnly ? (
               <TabsContent value="ad" className="m-0 h-full data-active:block">
                 <AdPane

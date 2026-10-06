@@ -279,7 +279,7 @@ function PrintControlSenderPage(): React.ReactElement {
                 onRowClick={handleRowClick}
                 onRowDoubleClick={handleRowDoubleClick}
                 onRowContextMenu={handleRowContextMenu}
-                rowClassName={(row) => row.highlight ? 'bg-purple-200 hover:bg-purple-300' : undefined}
+                rowClassName={(row) => row.highlight ? 'bg-purple-200 hover:bg-purple-300 dark:bg-purple-900/50 dark:hover:bg-purple-800/50' : undefined}
                 toolbar={() => (
                   <div className="flex items-center gap-2">
                     <DatePicker className="w-40" value={pubDate} onChange={handlePubDateChange} placeholder="게재일" />

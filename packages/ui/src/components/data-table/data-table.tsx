@@ -316,7 +316,7 @@ export function DataTable<TData, TValue>({
             onContextMenu={onRowContextMenu ? (e) => { e.preventDefault(); } : undefined}
           >
             <table className="w-full caption-bottom text-sm">
-              <thead className="sticky top-0 z-10 bg-gray-100 [&_tr]:border-b">
+              <thead className="sticky top-0 z-10 bg-muted [&_tr]:border-b">
                 {table.getHeaderGroups().map((headerGroup) => (
                   <TableRow key={headerGroup.id}>
                     {headerGroup.headers.map((header, index) => (

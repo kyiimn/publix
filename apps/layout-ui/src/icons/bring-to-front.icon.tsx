@@ -19,7 +19,8 @@ const BringToFront = forwardRef<SVGSVGElement, IconProps>(
                 {...props}
             >
                 <rect x="7" y="7" width="10" height="10" rx="4"
-                    fill="#bbbbbb"
+                    fill="currentColor"
+                    fillOpacity={0.35}
                 />
                 <path d="M4 10a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2" />
                 <path d="M14 20a2 2 0 0 0 2 2h4a2 2 0 0 0 2-2v-4a2 2 0 0 0-2-2" />

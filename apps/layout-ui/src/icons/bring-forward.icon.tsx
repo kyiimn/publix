@@ -18,7 +18,7 @@ const BringForward = forwardRef<SVGSVGElement, IconProps>(
                 className={`lucide lucide-bring-to-front ${className || ''}`}
                 {...props}
             >
-                <rect x="3" y="3" width="12" height="12" rx="4" fill="#bbbbbb" />
+                <rect x="3" y="3" width="12" height="12" rx="4" fill="currentColor" fillOpacity={0.35} />
                 <path d="M12 18a2 2 0 0 0 2 2h4a2 2 0 0 0 2-2v-4a2 2 0 0 0-2-2" />
             </svg>
         );

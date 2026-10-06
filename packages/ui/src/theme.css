@@ -113,3 +113,15 @@
   --sidebar-border: oklch(1 0 0 / 10%);
   --sidebar-ring: oklch(0.553 0.013 58.071);
 }
+
+/* Non-token base CSS — kept outside the CLI-managed :root/.dark/@theme blocks
+   so it survives `shadcn apply --only theme`. color-scheme themes native
+   scrollbars and form controls. */
+@layer base {
+  html {
+    color-scheme: light;
+  }
+  html.dark {
+    color-scheme: dark;
+  }
+}

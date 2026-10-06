@@ -223,7 +223,7 @@ export function HolidayPublicDialog({
           </div>
         )}
         {successMessage && (
-          <div className="border border-emerald-500/50 bg-emerald-500/10 px-4 py-3 text-sm text-emerald-600">
+          <div className="border border-emerald-500/50 bg-emerald-500/10 px-4 py-3 text-sm text-emerald-600 dark:text-emerald-400">
             {successMessage}
           </div>
         )}
