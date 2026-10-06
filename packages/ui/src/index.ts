@@ -63,3 +63,6 @@ export * from './hooks/use-mobile';
 // ── Utilities ──────────────────────────────────────────────────────────────
 export * from './lib/cmyk-to-rgb';
 export * from './lib/utils';
+
+// ── Logo ──────────────────────────────────────────────────────────────
+export * from './components/Logo';
