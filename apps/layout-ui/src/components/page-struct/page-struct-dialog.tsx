@@ -10,8 +10,6 @@ import {
   AlertDialogFooter,
   AlertDialogHeader,
   AlertDialogTitle,
-} from '@publix/ui';
-import {
   Dialog,
   DialogClose,
   DialogContent,
@@ -19,26 +17,31 @@ import {
   DialogFooter,
   DialogHeader,
   DialogTitle,
-} from '@publix/ui';
-import { Button } from '@publix/ui';
-import { Input } from '@publix/ui';
-import { Label } from '@publix/ui';
-import { Tabs, TabsList, TabsTrigger, TabsContent } from '@publix/ui';
-import { UnitInput } from '@publix/ui';
-import { cn } from '@/lib/utils';
-import { fetchApi } from '@/lib/api';
-import { LayoutEditor } from '@/components/editor/layout-editor';
-import type { PageData } from 'layout-element/react';
-import type { TextStyle } from 'layout-element/react';
-import type { ParagraphStyle, LineGapMode } from 'layout-element/react';
-import type { TextAlign, VerticalAlign, HangingPunctuationConfig } from 'layout-element/react';
-import {
+  Button,
+  Input,
+  Label,
+  Tabs,
+  TabsList,
+  TabsTrigger,
+  TabsContent,
+  UnitInput,
   Select,
   SelectContent,
   SelectItem,
   SelectTrigger,
   SelectValue,
 } from '@publix/ui';
+import { fetchApi } from '@/lib/api';
+import { LayoutEditor } from '@/components/editor/layout-editor';
+import type {
+  PageData,
+  TextStyle,
+  ParagraphStyle,
+  LineGapMode,
+  TextAlign,
+  VerticalAlign,
+  HangingPunctuationConfig,
+} from 'layout-element/react';
 import { TextStyleSetting, ParagraphStyleSetting, DEFAULT_TEXT_STYLE_SETTING, DEFAULT_PARAGRAPH_STYLE_SETTING, clampFontWeight } from '@/components/editor/text-style';
 import { TextStylePanel } from '@/components/editor/text-style-panel';
 import { ColumnSettingPanel } from '@/components/editor/column-setting-panel';

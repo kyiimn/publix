@@ -2,8 +2,7 @@ import { prisma } from "@publix/db";
 import { createLogger } from "@publix/core";
 import { HttpError } from "@/lib/http-error";
 import { throwPrismaAsHttpError } from "@/lib/db-error";
-import { DEFAULT_LIMIT } from "@publix/dto";
-import type { CreateColorInfoRequest, UpdateColorInfoRequest, ColorInfoListQuery } from "@publix/dto";
+import { DEFAULT_LIMIT, type CreateColorInfoRequest, type UpdateColorInfoRequest, type ColorInfoListQuery } from "@publix/dto";
 
 const logger = createLogger("ColorInfoService");
 

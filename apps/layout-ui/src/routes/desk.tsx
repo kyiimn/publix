@@ -1,8 +1,7 @@
 import * as React from 'react';
 import { createFileRoute, Outlet, redirect } from '@tanstack/react-router';
 import { FileText, ImageIcon, Megaphone } from 'lucide-react';
-import { SidebarProvider } from '@publix/ui';
-import { TooltipProvider } from '@publix/ui';
+import { SidebarProvider, TooltipProvider } from '@publix/ui';
 import { AppShell, type NavGroup } from '@/components/layout/app-shell';
 import { MediaSelector } from '@/components/layout/media-selector';
 

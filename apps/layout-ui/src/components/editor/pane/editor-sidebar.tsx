@@ -1,5 +1,4 @@
 import * as React from 'react';
-import { cn } from '@/lib/utils';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@publix/ui';
 import { ArticlePane, type ArticlePaneFilters } from '@/components/editor/pane/article-pane';
 import { ImagePane, type ImagePaneFilters } from '@/components/editor/pane/image-pane';

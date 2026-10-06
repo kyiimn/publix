@@ -5,11 +5,14 @@ import {
   DialogDescription,
   DialogHeader,
   DialogTitle,
+  Input,
+  Kbd,
+  KbdGroup,
+  Button,
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
 } from '@publix/ui';
-import { Input } from '@publix/ui';
-import { Kbd, KbdGroup } from '@publix/ui';
-import { Button } from '@publix/ui';
-import { Tooltip, TooltipContent, TooltipTrigger } from '@publix/ui';
 import { HelpCircle, Search } from 'lucide-react';
 import {
   SHORTCUT_CATEGORIES,

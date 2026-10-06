@@ -1,10 +1,12 @@
 import * as React from 'react';
 import { Plus } from 'lucide-react';
-import { Input } from '@publix/ui';
-import { Button } from '@publix/ui';
-import { DatePicker } from '@publix/ui';
-import { Tabs, TabsList, TabsTrigger } from '@publix/ui';
 import {
+  Input,
+  Button,
+  DatePicker,
+  Tabs,
+  TabsList,
+  TabsTrigger,
   Select,
   SelectContent,
   SelectItem,

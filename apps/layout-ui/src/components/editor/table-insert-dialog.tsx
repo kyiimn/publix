@@ -6,11 +6,11 @@ import {
   DialogFooter,
   DialogHeader,
   DialogTitle,
+  Button,
+  Checkbox,
+  Input,
+  Label,
 } from '@publix/ui';
-import { Button } from '@publix/ui';
-import { Checkbox } from '@publix/ui';
-import { Input } from '@publix/ui';
-import { Label } from '@publix/ui';
 
 /** 테이블 삽입 다이얼로그가 허용하는 행/열의 최솟값. */
 const MIN_TABLE_DIMENSION = 1;

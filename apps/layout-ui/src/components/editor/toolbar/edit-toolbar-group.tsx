@@ -1,7 +1,12 @@
 import * as React from 'react';
-import { Button } from '@publix/ui';
-import { Tooltip, TooltipContent, TooltipTrigger } from '@publix/ui';
-import { Kbd, KbdGroup } from '@publix/ui';
+import {
+  Button,
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
+  Kbd,
+  KbdGroup,
+} from '@publix/ui';
 import { Undo2, Redo2 } from 'lucide-react';
 
 type EditToolbarGroupProps = {

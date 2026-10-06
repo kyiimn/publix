@@ -2,8 +2,7 @@ import { Prisma, prisma } from "@publix/db";
 import { createLogger } from "@publix/core";
 import { HttpError } from "@/lib/http-error";
 import { throwPrismaAsHttpError } from "@/lib/db-error";
-import { DEFAULT_LIMIT } from "@publix/dto";
-import type { CreateOutputInfoRequest, UpdateOutputInfoRequest, OutputInfoListQuery } from "@publix/dto";
+import { DEFAULT_LIMIT, type CreateOutputInfoRequest, type UpdateOutputInfoRequest, type OutputInfoListQuery } from "@publix/dto";
 
 const logger = createLogger("OutputInfoService");
 

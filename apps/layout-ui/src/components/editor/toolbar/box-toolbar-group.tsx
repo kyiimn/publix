@@ -1,18 +1,28 @@
 import * as React from 'react';
 import { cn } from '@/lib/utils';
-import { Button } from '@publix/ui';
-import { Tooltip, TooltipContent, TooltipTrigger } from '@publix/ui';
-import { Tabs, TabsList, TabsTrigger } from '@publix/ui';
-import { Separator } from '@publix/ui';
-import { Kbd, KbdGroup } from '@publix/ui';
-import { IconCombo } from '@publix/ui';
-import { OpacityInput } from '@publix/ui';
-import { UnitInput } from '@publix/ui';
-import { Trash2, FlipHorizontal, Droplets } from 'lucide-react';
-import { cmykToHex } from '@publix/ui';
-import type { BoxPosition, BoxBorderStyle } from 'layout-element/react';
-import { BringForward, BringToFront, SendBackward, SendToBack } from '@/icons';
 import {
+  Button,
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
+  Tabs,
+  TabsList,
+  TabsTrigger,
+  Separator,
+  Kbd,
+  KbdGroup,
+  IconCombo,
+  OpacityInput,
+  UnitInput,
+  cmykToHex,
+} from '@publix/ui';
+import { Trash2, FlipHorizontal, Droplets } from 'lucide-react';
+import type { BoxPosition, BoxBorderStyle } from 'layout-element/react';
+import {
+  BringForward,
+  BringToFront,
+  SendBackward,
+  SendToBack,
   BorderTopIcon,
   BorderRightIcon,
   BorderBottomIcon,

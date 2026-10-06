@@ -1,5 +1,4 @@
-import { forwardRef } from 'react';
-import type { SVGProps } from 'react';
+import { forwardRef, type SVGProps } from 'react';
 
 export interface ColumnMinusRightIconProps extends SVGProps<SVGSVGElement> {
     size?: string | number;

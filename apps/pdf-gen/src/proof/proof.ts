@@ -1,6 +1,5 @@
 import { createLogger, getTempDir } from '@publix/core';
-import { prisma } from '@publix/db';
-import type { ProofPrintPageType, ProofPrintStatus } from '@publix/db';
+import { prisma, type ProofPrintPageType, type ProofPrintStatus } from '@publix/db';
 import { buildStoragePath } from '@publix/storage';
 import type { PageData } from 'layout-element/engine';
 import { execFile } from 'node:child_process';

@@ -6,13 +6,9 @@ import { columns } from '@/components/output-info/columns';
 import { OutputInfoDialog, type OutputInfoFormData } from '@/components/output-info/output-info-dialog';
 import type { OutputInfoResponse, OutputInfoListResponse } from '@publix/dto';
 import { fetchApi, ApiError, buildQueryString } from '@/lib/api';
-import { DataTable } from '@publix/ui';
+import { DataTable, Input, useDebouncedSearch, Button, useSaveRouteSearch } from '@publix/ui';
 import { useCrudRowMenu } from '@/hooks/use-crud-row-menu';
-import { Input } from '@publix/ui';
-import { useDebouncedSearch } from '@publix/ui';
-import { Button } from '@publix/ui';
 import { Plus } from 'lucide-react';
-import { useSaveRouteSearch } from '@publix/ui';
 
 const outputSearchSchema = z.object({
   search: z.string().default('').catch(''),

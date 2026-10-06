@@ -1,4 +1,3 @@
-import type { TextStyle, ParagraphStyle, LineGapMode } from 'layout-element/react';
 import {
   DEFAULT_FONT_SIZE,
   DEFAULT_FONT_STYLE,
@@ -12,6 +11,9 @@ import {
   DEFAULT_TEXT_ALIGN,
   DEFAULT_VERTICAL_ALIGN,
   DEFAULT_HANGING_PUNCTUATION,
+  type TextStyle,
+  type ParagraphStyle,
+  type LineGapMode,
 } from 'layout-element/react';
 import { useUnits } from '@/contexts/unit-context';
 import { FONT_WEIGHT_OPTIONS, clampFontWeight } from '@/components/editor/text-style';

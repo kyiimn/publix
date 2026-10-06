@@ -3,17 +3,20 @@ import * as React from 'react';
 import type { OnChangeFn, SortingState } from '@tanstack/react-table';
 import { z } from 'zod';
 import { columns } from '@/components/company/columns';
-import { CompanyDialog } from '@/components/company/company-dialog';
-import type { CompanyFormData } from '@/components/company/company-dialog';
+import { CompanyDialog, type CompanyFormData } from '@/components/company/company-dialog';
 import type { CompanyResponse, CompanyListResponse } from '@publix/dto';
 import { fetchApi, ApiError, buildQueryString } from '@/lib/api';
-import { DataTable } from '@publix/ui';
-import { Input } from '@publix/ui';
-import { useDebouncedSearch } from '@publix/ui';
-import { Button } from '@publix/ui';
+import {
+  DataTable,
+  Input,
+  useDebouncedSearch,
+  Button,
+  Tabs,
+  TabsList,
+  TabsTrigger,
+  useSaveRouteSearch,
+} from '@publix/ui';
 import { Plus } from 'lucide-react';
-import { Tabs, TabsList, TabsTrigger } from '@publix/ui';
-import { useSaveRouteSearch } from '@publix/ui';
 
 type IsUseFilter = 'all' | 'active' | 'inactive';
 

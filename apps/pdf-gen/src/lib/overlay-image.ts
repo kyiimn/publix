@@ -1,7 +1,6 @@
 import * as fs from 'node:fs';
 import type { PrintPostDataRect } from 'layout-element/engine';
-import { PDFDocument } from 'pdf-lib';
-import { pushGraphicsState, popGraphicsState, translate, rotateDegrees } from 'pdf-lib';
+import { PDFDocument, pushGraphicsState, popGraphicsState, translate, rotateDegrees } from 'pdf-lib';
 import { createLogger } from '@publix/core';
 import { imageToPdfSnippet } from './image-to-pdf-snippet.js';
 

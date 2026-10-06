@@ -1,4 +1,4 @@
-import { isPrismaError, Prisma } from "@publix/db";
+import { isPrismaError } from "@publix/db";
 import { createLogger } from "@publix/core";
 import { HttpError } from "./http-error";
 

@@ -1,7 +1,5 @@
-import type { LayoutTableElement } from 'layout-element';
-import type { BoxBorderStyle } from 'layout-element/react';
-import type { TableCellSelection } from 'layout-element/react';
-import type { LayoutTableCellElement } from 'layout-element';
+import type { LayoutTableElement, LayoutTableCellElement } from 'layout-element';
+import type { BoxBorderStyle, TableCellSelection } from 'layout-element/react';
 
 /**
  * 표 테두리 주입 방향.

@@ -1,7 +1,6 @@
 import { prisma } from "@publix/db";
 import { createLogger, ErrorCode } from "@publix/core";
-import { DEFAULT_LIMIT } from "@publix/dto";
-import type { CreateCompanyRequest, UpdateCompanyRequest, CompanyListQuery } from "@publix/dto";
+import { DEFAULT_LIMIT, type CreateCompanyRequest, type UpdateCompanyRequest, type CompanyListQuery } from "@publix/dto";
 import { HttpError } from "@/lib/http-error";
 import type { CompanyEntity } from "./company.types";
 

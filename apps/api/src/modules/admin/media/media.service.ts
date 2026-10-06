@@ -2,8 +2,7 @@ import { prisma } from "@publix/db";
 import { createLogger } from "@publix/core";
 import { HttpError } from "@/lib/http-error";
 import { throwPrismaAsHttpError } from "@/lib/db-error";
-import { DEFAULT_LIMIT } from "@publix/dto";
-import type { CreateMediaRequest, UpdateMediaRequest, MediaListQuery } from "@publix/dto";
+import { DEFAULT_LIMIT, type CreateMediaRequest, type UpdateMediaRequest, type MediaListQuery } from "@publix/dto";
 
 const logger = createLogger("MediaService");
 

@@ -2,8 +2,7 @@ import { prisma } from "@publix/db";
 import { createLogger, ErrorCode } from "@publix/core";
 import { HttpError } from "@/lib/http-error";
 import { throwPrismaAsHttpError } from "@/lib/db-error";
-import type { UpdateUnitInfoRequest, UnitInfoResponse } from "@publix/dto";
-import { DEFAULT_FONT_SIZE_UNIT, DEFAULT_LINE_GAP_UNIT, DEFAULT_LETTER_SPACING_UNIT } from "@publix/dto";
+import { DEFAULT_FONT_SIZE_UNIT, DEFAULT_LINE_GAP_UNIT, DEFAULT_LETTER_SPACING_UNIT, type UpdateUnitInfoRequest, type UnitInfoResponse } from "@publix/dto";
 
 const logger = createLogger("UnitInfoService");
 

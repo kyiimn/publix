@@ -1,4 +1,4 @@
-import React, { forwardRef, SVGProps } from 'react';
+import { SVGProps } from 'react';
 
 export interface IconProps extends SVGProps<SVGSVGElement> {
     size?: number | string;

@@ -1,5 +1,4 @@
-import type { EditManager } from 'layout-element/react';
-import type { PlaceGunItem, BoxData as LayoutBoxData } from 'layout-element/react';
+import type { EditManager, PlaceGunItem, BoxData as LayoutBoxData } from 'layout-element/react';
 import type { ArticleResponse, ImageResponse, AdResponse, PagePatternResponse } from '@publix/dto';
 
 /**

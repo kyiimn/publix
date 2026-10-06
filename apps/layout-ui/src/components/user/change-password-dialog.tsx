@@ -8,10 +8,10 @@ import {
   DialogFooter,
   DialogHeader,
   DialogTitle,
+  Button,
+  Input,
+  Label,
 } from '@publix/ui';
-import { Button } from '@publix/ui';
-import { Input } from '@publix/ui';
-import { Label } from '@publix/ui';
 import { authChangePassword } from '@/lib/auth-api';
 import { getErrorMessage } from '@/lib/api';
 

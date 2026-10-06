@@ -1,4 +1,4 @@
-import React, { forwardRef } from 'react';
+import { forwardRef } from 'react';
 import { IconProps } from './icon-props.type';
 
 /** 테두리 지움 아이콘. 네 변이 끊어진 점선 사각형으로 표시. */

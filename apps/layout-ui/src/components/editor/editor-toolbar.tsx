@@ -5,11 +5,10 @@ import { TableToolbarGroup } from '@/components/editor/toolbar/table-toolbar-gro
 import { EditToolbarGroup } from '@/components/editor/toolbar/edit-toolbar-group';
 import { TextStyleToolbarGroup } from '@/components/editor/toolbar/text-style-toolbar-group';
 import { ImageStyleToolbarGroup } from '@/components/editor/toolbar/image-style-toolbar-group';
-import type { BoxPosition, BoxBorderStyle } from 'layout-element/react';
+import type { BoxPosition, BoxBorderStyle, TextStyle, ParagraphStyle } from 'layout-element/react';
 import { type PartialBoxStyle } from '@/components/editor/popover/box-style-dialog';
 import { type PartialImageStyle } from '@/components/editor/popover/image-style-dialog';
 import { type PartialTdStyle } from '@/components/editor/popover/td-style-dialog';
-import type { TextStyle, ParagraphStyle } from 'layout-element/react';
 import { type TableBorderSide, type TableBorderFaceValue, type TableDiagonalSide } from '@/components/editor/table-border-utils';
 import { type ToolbarColorOption, type ToolbarFontOption, type ZIndexOrder } from '@/components/editor/toolbar/shared';
 import { fetchApi } from '@/lib/api';

@@ -6,9 +6,9 @@ import type {
   PagePatternResponse,
   PagePatternType,
 } from '@publix/dto';
-import { DataTable } from '@publix/ui';
-import { DataTableColumnHeader } from '@publix/ui';
 import {
+  DataTable,
+  DataTableColumnHeader,
   AlertDialog,
   AlertDialogAction,
   AlertDialogCancel,
@@ -17,8 +17,10 @@ import {
   AlertDialogFooter,
   AlertDialogHeader,
   AlertDialogTitle,
+  Tabs,
+  TabsList,
+  TabsTrigger,
 } from '@publix/ui';
-import { Tabs, TabsList, TabsTrigger } from '@publix/ui';
 import { fetchApi, buildQueryString, ApiError, getErrorMessage } from '@/lib/api';
 import { BOX_POSITION_LABELS as POSITION_LABELS } from '@/components/editor/box-position';
 import { PatternPreview } from '@/components/editor/pattern-preview';

@@ -1,6 +1,5 @@
 import { createLogger } from '@publix/core';
-import { prisma } from '@publix/db';
-import type { PrintStatus, ColorType } from '@publix/db';
+import { prisma, type PrintStatus, type ColorType } from '@publix/db';
 import { buildStorageDir } from '@publix/storage';
 import { join } from 'node:path';
 import type { PageData } from 'layout-element/engine';

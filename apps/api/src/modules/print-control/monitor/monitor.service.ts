@@ -1,12 +1,21 @@
 import { prisma } from "@publix/db";
 import { createLogger } from "@publix/core";
-import { ProofPrintStatus } from "@publix/dto";
+import {
+  ProofPrintStatus,
+  type PrintControlListQuery,
+  type PrintControlRow,
+  type PrintControlListResponse,
+  type PrintControlPreviewQuery,
+  type PrintStatusValue,
+  type ProofPrintControlRow,
+  type ProofPrintControlRowListResponse,
+  type ProofPrintMonitorQuery,
+  type PageStatusValue,
+} from "@publix/dto";
 import { HttpError } from "@/lib/http-error";
 import { throwPrismaAsHttpError } from "@/lib/db-error";
 import { InitialLayoutBuilder } from "@/modules/editor/page-layout/initial-layout-builder";
 import { assertEditionOwnership } from "@/lib/scope-assertions";
-import type { PrintControlListQuery, PrintControlRow, PrintControlListResponse, PrintControlPreviewQuery, PrintStatusValue, ProofPrintControlRow, ProofPrintControlRowListResponse, ProofPrintMonitorQuery } from "@publix/dto";
-import type { PageStatusValue } from "@publix/dto";
 
 const logger = createLogger("MonitorService");
 

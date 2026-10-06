@@ -7,22 +7,27 @@ import {
   DialogFooter,
   DialogHeader,
   DialogTitle,
+  Button,
+  Label,
+  Tabs,
+  TabsContent,
+  TabsList,
+  TabsTrigger,
 } from '@publix/ui';
-import { Button } from '@publix/ui';
-import { Label } from '@publix/ui';
-import { Tabs, TabsContent, TabsList, TabsTrigger } from '@publix/ui';
 import { fetchApi } from '@/lib/api';
 import type { FontInfoListResponse, ColorInfoListResponse } from '@publix/dto';
-import { LayoutPage } from 'layout-element/react';
-import type { PageData, TextStyle, ParagraphStyle, TextAlign, VerticalAlign, HangingPunctuationConfig, LineGapMode } from 'layout-element/react';
-import type { ColumnSetting } from '@/components/editor/column-setting';
 import {
-  computeEqualColumnWidths,
-  computeEditableWidth,
-  padColumnWidths,
-} from '@/components/editor/column-setting';
-import type { TextStyleSetting, ParagraphStyleSetting } from '@/components/editor/text-style';
-import { clampFontWeight, DEFAULT_TEXT_STYLE_SETTING } from '@/components/editor/text-style';
+  LayoutPage,
+  type PageData,
+  type TextStyle,
+  type ParagraphStyle,
+  type TextAlign,
+  type VerticalAlign,
+  type HangingPunctuationConfig,
+  type LineGapMode,
+} from 'layout-element/react';
+import { computeEqualColumnWidths, computeEditableWidth, padColumnWidths, type ColumnSetting } from '@/components/editor/column-setting';
+import { clampFontWeight, DEFAULT_TEXT_STYLE_SETTING, type TextStyleSetting, type ParagraphStyleSetting } from '@/components/editor/text-style';
 import { TextStylePanel } from '@/components/editor/text-style-panel';
 import { ColumnSettingPanel } from '@/components/editor/column-setting-panel';
 import { useSelectDefault } from '@/hooks/use-select-default';

@@ -1,8 +1,6 @@
 import { createRootRoute, Link, Outlet } from '@tanstack/react-router';
-import { SidebarProvider } from '@publix/ui';
-import { TooltipProvider } from '@publix/ui';
+import { SidebarProvider, TooltipProvider, RouteSearchMemoryProvider } from '@publix/ui';
 import { AppShell } from '../components/layout/app-shell';
-import { RouteSearchMemoryProvider } from '@publix/ui';
 
 function NotFoundComponent(): React.ReactElement {
   return (

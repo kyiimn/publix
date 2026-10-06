@@ -1,8 +1,6 @@
 import * as React from 'react';
-import type { PageData } from 'layout-element/react';
-import type { EditManager } from 'layout-element/react';
-import { SelectionRange } from 'layout-element';
-import type { LayoutPageElement } from 'layout-element';
+import type { PageData, EditManager } from 'layout-element/react';
+import { SelectionRange, type LayoutPageElement } from 'layout-element';
 import { readPageDataFlushed } from '@/lib/read-page-data';
 import type { ToolbarMode } from '@/components/editor/editor-mode-toolbar';
 

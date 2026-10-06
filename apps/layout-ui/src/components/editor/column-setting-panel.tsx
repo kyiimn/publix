@@ -10,9 +10,7 @@
  * - 단별 너비 입력은 즉시 반영이며, 초과/여백 상태를 요약으로 표시할 수 있다.
  */
 import * as React from 'react';
-import { Label } from '@publix/ui';
-import { UnitInput } from '@publix/ui';
-import { Separator } from '@publix/ui';
+import { Label, UnitInput, Separator } from '@publix/ui';
 import { cn } from '@/lib/utils';
 import {
   MAX_COLUMNS,

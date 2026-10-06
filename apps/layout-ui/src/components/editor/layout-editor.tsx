@@ -10,12 +10,17 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from '@publix/ui';
-import { LayoutPage, LayoutProvider, EditManager } from 'layout-element/react';
-import type { LayoutPageElement } from 'layout-element/react';
-import type { PageData } from 'layout-element/react';
-import type { ParagraphStyle, TextStyle } from 'layout-element/react';
-import type { BoxPosition } from 'layout-element/react';
-import type { EditManagerEvent } from 'layout-element/react';
+import {
+  LayoutPage,
+  LayoutProvider,
+  EditManager,
+  type LayoutPageElement,
+  type PageData,
+  type ParagraphStyle,
+  type TextStyle,
+  type BoxPosition,
+  type EditManagerEvent,
+} from 'layout-element/react';
 import { ColorRegistry, FontLoader, LayoutBoxElement } from 'layout-element';
 import { readPageDataFlushed } from '@/lib/read-page-data';
 import { createLogger } from '@publix/core';

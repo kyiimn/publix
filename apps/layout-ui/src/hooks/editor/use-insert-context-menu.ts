@@ -1,6 +1,5 @@
 import * as React from 'react';
-import type { BoxRole } from 'layout-element/react';
-import { LayoutBoxElement } from 'layout-element/react';
+import { LayoutBoxElement, type BoxRole } from 'layout-element/react';
 import type { ContextMenuItemDescriptor } from '@/components/editor/context-menu';
 import { ROLE_MENU_LABEL_BY_CONTENT_TYPE, type LayoutEditorRole } from '@/components/editor/box-role';
 import { getBaseRoleOptions } from '@/hooks/editor/build-role-menu-items';

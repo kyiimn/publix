@@ -9,9 +9,9 @@ import {
   LockOpen,
   LayoutGrid,
 } from 'lucide-react';
-import { SidebarProvider } from '@publix/ui';
-import { TooltipProvider } from '@publix/ui';
 import {
+  SidebarProvider,
+  TooltipProvider,
   AlertDialog,
   AlertDialogAction,
   AlertDialogCancel,
@@ -20,17 +20,16 @@ import {
   AlertDialogFooter,
   AlertDialogHeader,
   AlertDialogTitle,
-} from '@publix/ui';
-import { AppShell, type NavGroup } from '@/components/layout/app-shell';
-import { MediaSelector } from '@/components/layout/media-selector';
-import { Button } from '@publix/ui';
-import {
+  Button,
   Card,
   CardContent,
   CardDescription,
   CardHeader,
   CardTitle,
+  toast,
 } from '@publix/ui';
+import { AppShell, type NavGroup } from '@/components/layout/app-shell';
+import { MediaSelector } from '@/components/layout/media-selector';
 import { OpenAdLayoutDialog, type EditionOption } from '@/components/page-layout-ad/open-ad-layout-dialog';
 import { SetAdRegionDialog } from '@/components/page-layout-ad/set-ad-region-dialog';
 import { CopyLayoutDialog } from '@/components/page-layout/copy-layout-dialog';
@@ -44,7 +43,6 @@ import { SidebarAutoToggle } from '@/hooks/use-sidebar-auto-toggle';
 import { fetchApi, ApiError, buildQueryString, getErrorMessage } from '@/lib/api';
 import { setLock, clearLock, transitionLock, peekLock } from '@/lib/layout-lock';
 import { formatPubDate } from '@/lib/utils';
-import { toast } from '@publix/ui';
 import { createLogger } from '@publix/core';
 import type { PageData, BoxData } from 'layout-element/react';
 import { extractEditorMetadata, injectEditorMetadata, type EditorMetadata } from '@/lib/editor-metadata';

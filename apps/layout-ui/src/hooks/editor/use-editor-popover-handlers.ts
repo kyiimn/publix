@@ -1,9 +1,13 @@
 import * as React from 'react';
-import type { EditManager, LayoutElement } from 'layout-element/react';
-import type { TextStyle, ParagraphStyle, TextInlineStyle } from 'layout-element/react';
-import { TEXT_INLINE_STYLE_FIELDS } from 'layout-element/react';
-import type { ColumnSetting } from '@/components/editor/column-setting';
-import { resolveParagraphsFromLayouts } from '@/components/editor/column-setting';
+import {
+  TEXT_INLINE_STYLE_FIELDS,
+  type EditManager,
+  type LayoutElement,
+  type TextStyle,
+  type ParagraphStyle,
+  type TextInlineStyle,
+} from 'layout-element/react';
+import { resolveParagraphsFromLayouts, type ColumnSetting } from '@/components/editor/column-setting';
 import type { ZIndexOrder } from '@/components/editor/toolbar/shared';
 import type { PartialBoxStyle } from '@/components/editor/popover/box-style-dialog';
 import type { PartialImageStyle } from '@/components/editor/popover/image-style-dialog';

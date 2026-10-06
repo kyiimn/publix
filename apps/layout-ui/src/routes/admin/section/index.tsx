@@ -6,20 +6,22 @@ import { columns } from '@/components/section/columns';
 import { SectionDialog, type SectionFormData } from '@/components/section/section-dialog';
 import type { SectionResponse, SectionListResponse, MediaResponse, MediaListResponse } from '@publix/dto';
 import { fetchApi, ApiError, buildQueryString } from '@/lib/api';
-import { DataTable } from '@publix/ui';
-import { useCrudRowMenu } from '@/hooks/use-crud-row-menu';
-import { Input } from '@publix/ui';
-import { useDebouncedSearch } from '@publix/ui';
-import { Button } from '@publix/ui';
-import { Plus } from 'lucide-react';
-import { Tabs, TabsList, TabsTrigger } from '@publix/ui';
 import {
+  DataTable,
+  Input,
+  useDebouncedSearch,
+  Button,
+  Tabs,
+  TabsList,
+  TabsTrigger,
   Select,
   SelectContent,
   SelectItem,
   SelectTrigger,
   SelectValue,
 } from '@publix/ui';
+import { useCrudRowMenu } from '@/hooks/use-crud-row-menu';
+import { Plus } from 'lucide-react';
 
 type IsUseFilter = 'all' | 'active' | 'inactive';
 

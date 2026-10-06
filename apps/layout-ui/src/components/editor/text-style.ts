@@ -2,7 +2,6 @@
  * 글자/문단 스타일 관련 타입과 기본값.
  * TextStyleDialog 컴포넌트와 LayoutEditor 모두 사용하는 공유 타입/상수를 제공한다.
  */
-import type { TextStyle, ParagraphStyle, HangingPunctuationConfig } from 'layout-element/react';
 import {
   DEFAULT_FONT_SIZE,
   DEFAULT_FONT_STYLE,
@@ -17,6 +16,9 @@ import {
   DEFAULT_VERTICAL_ALIGN,
   DEFAULT_HANGING_PUNCTUATION,
   DEFAULT_WORD_WRAP,
+  type TextStyle,
+  type ParagraphStyle,
+  type HangingPunctuationConfig,
 } from 'layout-element/react';
 
 /**

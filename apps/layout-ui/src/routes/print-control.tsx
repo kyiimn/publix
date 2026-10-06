@@ -3,8 +3,7 @@ import { createFileRoute, Outlet, redirect } from '@tanstack/react-router';
 import { MonitorDot, Printer, Send } from 'lucide-react';
 import { useAuth } from '@/stores/auth-store';
 import { UnitProvider } from '@/contexts/unit-context';
-import { SidebarProvider } from '@publix/ui';
-import { TooltipProvider } from '@publix/ui';
+import { SidebarProvider, TooltipProvider } from '@publix/ui';
 import { AppShell, type NavGroup } from '@/components/layout/app-shell';
 import { MediaSelector } from '@/components/layout/media-selector';
 

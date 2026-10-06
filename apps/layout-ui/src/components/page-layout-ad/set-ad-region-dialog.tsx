@@ -6,11 +6,11 @@ import {
   DialogDescription,
   DialogHeader,
   DialogTitle,
+  Button,
+  Checkbox,
+  Input,
+  Label,
 } from '@publix/ui';
-import { Button } from '@publix/ui';
-import { Checkbox } from '@publix/ui';
-import { Input } from '@publix/ui';
-import { Label } from '@publix/ui';
 
 type AdInfoOption = {
   uid: string;

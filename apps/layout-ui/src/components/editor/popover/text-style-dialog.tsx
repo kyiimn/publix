@@ -5,13 +5,12 @@ import {
   DialogHeader,
   DialogTitle,
   DialogFooter,
+  Button,
 } from '@publix/ui';
-import { Button } from '@publix/ui';
 import { fetchApi } from '@/lib/api';
 import type { FontInfoListResponse, ColorInfoListResponse } from '@publix/dto';
 import type { TextStyle, ParagraphStyle } from 'layout-element/react';
-import { TextStylePanel } from '@/components/editor/text-style-panel';
-import type { FontOption, ColorOption } from '@/components/editor/text-style-panel';
+import { TextStylePanel, type FontOption, type ColorOption } from '@/components/editor/text-style-panel';
 
 type PartialTextStyle = Partial<TextStyle>;
 type PartialParagraphStyle = Partial<ParagraphStyle>;

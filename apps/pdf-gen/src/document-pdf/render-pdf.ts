@@ -2,8 +2,10 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { createLogger } from '@publix/core';
 import { drawBorder, drawBackground, drawTableBorderEdges, drawDiagonals, drawTextDecorations } from '@publix/imaging';
-import { PDFDocument, PDFFont, cmyk, degrees } from 'pdf-lib';
 import {
+  PDFDocument,
+  PDFFont,
+  cmyk,
   pushGraphicsState,
   popGraphicsState,
   translate,
@@ -12,7 +14,6 @@ import {
   skewDegrees,
   setLineWidth,
   setStrokingCmykColor,
-  setFillingCmykColor,
   setTextRenderingMode,
   TextRenderingMode,
 } from 'pdf-lib';

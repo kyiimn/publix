@@ -1,6 +1,5 @@
 import * as React from 'react';
-import { genUUID, type BoxData, type PlaceGunItem } from 'layout-element/react';
-import type { EditManager } from 'layout-element/react';
+import { genUUID, type BoxData, type PlaceGunItem, type EditManager } from 'layout-element/react';
 
 type UseEditorClipboardOptions = {
   /** EditManager ref — selection/clipboard/place gun 제어용. */

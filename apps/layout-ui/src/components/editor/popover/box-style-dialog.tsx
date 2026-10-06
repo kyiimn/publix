@@ -5,20 +5,17 @@ import {
   DialogHeader,
   DialogTitle,
   DialogFooter,
-} from '@publix/ui';
-import { Button } from '@publix/ui';
-import { Label } from '@publix/ui';
-import { UnitInput } from '@publix/ui';
-import { Slider } from '@publix/ui';
-import {
+  Button,
+  UnitInput,
+  Slider,
   Select,
   SelectContent,
   SelectItem,
   SelectTrigger,
   SelectValue,
+  cmykToHex,
 } from '@publix/ui';
 import { fetchApi } from '@/lib/api';
-import { cmykToHex } from '@publix/ui';
 import type { ColorInfoListResponse } from '@publix/dto';
 import type { BoxRole, BoxBorderStyle, BoxPosition } from 'layout-element/react';
 import { BOX_POSITION_OPTIONS } from '@/components/editor/box-position';
@@ -29,7 +26,6 @@ import {
   AlignVerticalJustifyCenter,
   Palette,
   LineStyle,
-  SquareDashedTopSolid,
   Tag,
   ShieldAlert,
   Droplet,

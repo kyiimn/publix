@@ -1,4 +1,4 @@
-import React, { forwardRef } from 'react';
+import { forwardRef } from 'react';
 import { IconProps } from './icon-props.type';
 
 /** 파선 테두리 스타일 아이콘. 테두리 스타일 선택기에 사용. */

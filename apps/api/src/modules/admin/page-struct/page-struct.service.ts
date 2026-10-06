@@ -4,8 +4,7 @@ import { HttpError } from "@/lib/http-error";
 import { throwPrismaAsHttpError } from "@/lib/db-error";
 import { assertMediaOwnership } from "@/lib/scope-assertions";
 import { MEDIA_SCOPE_INCLUDE, formatMediaScoped } from "@/lib/media-scope";
-import { DEFAULT_LIMIT } from "@publix/dto";
-import type { CreatePageStructRequest, UpdatePageStructRequest, PageStructListQuery } from "@publix/dto";
+import { DEFAULT_LIMIT, type CreatePageStructRequest, type UpdatePageStructRequest, type PageStructListQuery } from "@publix/dto";
 
 const logger = createLogger("PageStructService");
 

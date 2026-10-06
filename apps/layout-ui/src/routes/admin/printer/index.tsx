@@ -6,24 +6,25 @@ import { columns } from '@/components/printer-info/columns';
 import { PrinterInfoDialog, type PrinterInfoFormData } from '@/components/printer-info/printer-info-dialog';
 import type { PrinterInfoResponse, PrinterInfoListResponse, MediaListResponse, PrinterDriverListResponse, CheckPrinterConnectionResponse } from '@publix/dto';
 import { fetchApi, ApiError, buildQueryString } from '@/lib/api';
-import { DataTable } from '@publix/ui';
-import { useCrudRowMenu } from '@/hooks/use-crud-row-menu';
-import { Input } from '@publix/ui';
-import { useDebouncedSearch } from '@publix/ui';
-import { Button } from '@publix/ui';
-import { Plus } from 'lucide-react';
-import { Tabs, TabsList, TabsTrigger } from '@publix/ui';
 import {
+  DataTable,
+  Input,
+  useDebouncedSearch,
+  Button,
+  Tabs,
+  TabsList,
+  TabsTrigger,
   Select,
   SelectContent,
   SelectItem,
   SelectTrigger,
   SelectValue,
+  useSaveRouteSearch,
+  toast,
+  ContextMenuItem,
 } from '@publix/ui';
-import { useSaveRouteSearch } from '@publix/ui';
-import { toast } from '@publix/ui';
-import { ContextMenuItem } from '@publix/ui';
-import { PlugZap } from 'lucide-react';
+import { useCrudRowMenu } from '@/hooks/use-crud-row-menu';
+import { Plus, PlugZap } from 'lucide-react';
 
 type IsUseFilter = 'all' | 'active' | 'inactive';
 

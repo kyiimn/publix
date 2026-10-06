@@ -10,8 +10,6 @@ import {
   AlertDialogFooter,
   AlertDialogHeader,
   AlertDialogTitle,
-} from '@publix/ui';
-import {
   Dialog,
   DialogClose,
   DialogContent,
@@ -19,10 +17,10 @@ import {
   DialogFooter,
   DialogHeader,
   DialogTitle,
+  Button,
+  Input,
+  Label,
 } from '@publix/ui';
-import { Button } from '@publix/ui';
-import { Input } from '@publix/ui';
-import { Label } from '@publix/ui';
 
 const deptFormSchema = z.object({
   deptId: z.number().int().positive('1 이상의 정수를 입력하세요'),

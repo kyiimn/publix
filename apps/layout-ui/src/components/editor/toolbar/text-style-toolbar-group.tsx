@@ -1,23 +1,27 @@
 import * as React from 'react';
-import { Button } from '@publix/ui';
-import { ButtonGroup } from '@publix/ui';
-import { Tooltip, TooltipContent, TooltipTrigger } from '@publix/ui';
-import { Separator } from '@publix/ui';
 import {
+  Button,
+  ButtonGroup,
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
+  Separator,
   Select,
   SelectContent,
   SelectItem,
   SelectTrigger,
   SelectValue,
+  UnitInput,
+  IconCombo,
+  Kbd,
+  KbdGroup,
+  cmykToHex,
+  StyleToggleButton,
+  type StyleToggleColorOption,
 } from '@publix/ui';
-import { UnitInput } from '@publix/ui';
-import { IconCombo } from '@publix/ui';
-import { Kbd, KbdGroup } from '@publix/ui';
-import { cmykToHex } from '@publix/ui';
 import { useUnits } from '@/contexts/unit-context';
 import { getShortcutMetricSteps } from '@/lib/units';
-import { DEFAULT_FONT_SIZE } from 'layout-element/react';
-import type { TextStyle, ParagraphStyle, TextAlign, VerticalAlign } from 'layout-element/react';
+import { DEFAULT_FONT_SIZE, type TextStyle, type ParagraphStyle, type TextAlign, type VerticalAlign } from 'layout-element/react';
 import {
   FormatAlignCenter,
   FormatAlignJustify,
@@ -38,7 +42,6 @@ import { type ToolbarColorOption, type ToolbarFontOption, getColorHex } from '@/
 import type { ToolbarStylePresetOption } from '@/components/editor/editor-toolbar';
 import { LetterSpacingIcon } from '@/icons';
 import { BoldIcon, Strikethrough, TypeOutline, Underline } from 'lucide-react';
-import { StyleToggleButton, type StyleToggleColorOption } from '@publix/ui';
 
 const NULL_VALUE = '__null__';
 

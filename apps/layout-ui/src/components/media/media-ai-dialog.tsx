@@ -8,11 +8,9 @@ import {
   DialogDescription,
   DialogFooter,
   DialogClose,
-} from '@publix/ui';
-import { Button } from '@publix/ui';
-import { Input } from '@publix/ui';
-import { Label } from '@publix/ui';
-import {
+  Button,
+  Input,
+  Label,
   Select,
   SelectContent,
   SelectItem,

@@ -5,14 +5,10 @@ import {
   DialogHeader,
   DialogTitle,
   DialogFooter,
+  Button,
 } from '@publix/ui';
-import { Button } from '@publix/ui';
-import { Label } from '@publix/ui';
-import { UnitInput } from '@publix/ui';
-import { cn } from '@/lib/utils';
 import { Columns3, RulerDimensionLine } from 'lucide-react';
-import type { ColumnSetting } from '@/components/editor/column-setting';
-import { computeEqualColumnWidths, padColumnWidths } from '@/components/editor/column-setting';
+import { computeEqualColumnWidths, padColumnWidths, type ColumnSetting } from '@/components/editor/column-setting';
 import { ColumnSettingPanel } from '@/components/editor/column-setting-panel';
 
 type ColumnTypingState = {

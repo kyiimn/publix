@@ -11,17 +11,15 @@ import {
   DialogFooter,
   DialogHeader,
   DialogTitle,
-} from '@publix/ui';
-import { Button } from '@publix/ui';
-import { Label } from '@publix/ui';
-import {
+  Button,
+  Label,
   Select,
   SelectContent,
   SelectItem,
   SelectTrigger,
   SelectValue,
+  DataTable,
 } from '@publix/ui';
-import { DataTable } from '@publix/ui';
 import { useSelectDefault } from '@/hooks/use-select-default';
 
 const publicFormSchema = z.object({

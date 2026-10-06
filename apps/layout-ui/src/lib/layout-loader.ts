@@ -11,8 +11,14 @@
  * @module layout-loader
  */
 
-import { FontLoader, ColorRegistry, LayoutImageElement } from 'layout-element';
-import type { Font, CMYKColorSet, URLLoader } from 'layout-element';
+import {
+  FontLoader,
+  ColorRegistry,
+  LayoutImageElement,
+  type Font,
+  type CMYKColorSet,
+  type URLLoader,
+} from 'layout-element';
 import type {
   FontInfoListResponse,
   ColorInfoListResponse,

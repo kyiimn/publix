@@ -13,18 +13,21 @@
  *   (예: 스타일 ratio + 업체 H 단위 → `{ lineGap, lineGapMode: 'fixed' }`).
  */
 import * as React from 'react';
-import type { TextStyle, ParagraphStyle, TextAlign, VerticalAlign } from 'layout-element/react';
-import { DEFAULT_FONT_SIZE } from 'layout-element/react';
-import { Button } from '@publix/ui';
-import { ButtonGroup } from '@publix/ui';
+import { DEFAULT_FONT_SIZE, type TextStyle, type ParagraphStyle, type TextAlign, type VerticalAlign } from 'layout-element/react';
 import {
+  Button,
+  ButtonGroup,
   Select,
   SelectContent,
   SelectItem,
   SelectTrigger,
   SelectValue,
+  UnitInput,
+  cmykToHex,
+  StyleToggleButton,
+  Separator,
+  Switch,
 } from '@publix/ui';
-import { UnitInput } from '@publix/ui';
 import { useUnits } from '@/contexts/unit-context';
 import { getShortcutMetricSteps } from '@/lib/units';
 import {
@@ -33,7 +36,6 @@ import {
   extractHangingState,
   mergeHangingState,
 } from '@/components/editor/text-style';
-import { cmykToHex } from '@publix/ui';
 import {
   FormatAlignCenter,
   FormatAlignJustify,
@@ -56,9 +58,6 @@ import {
 } from '@mui/icons-material';
 import { LetterSpacingIcon } from '@/icons';
 import { Strikethrough, TypeOutline, Underline, CaseSensitive } from 'lucide-react';
-import { StyleToggleButton } from '@publix/ui';
-import { Separator } from '@publix/ui';
-import { Switch } from '@publix/ui';
 
 type PartialTextStyle = Partial<TextStyle>;
 type PartialParagraphStyle = Partial<ParagraphStyle>;

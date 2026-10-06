@@ -1,4 +1,4 @@
-import React, { forwardRef } from 'react';
+import { forwardRef } from 'react';
 import { IconProps } from './icon-props.type';
 
 /** 전체 테두리 아이콘. 네 변 모두 강조하여 표시. */

@@ -8,19 +8,17 @@ import type {
 } from '@publix/dto';
 import { useWorkspace } from '@/contexts/workspace-context';
 import { fetchApi, fetchBlob, ApiError, buildQueryString } from '@/lib/api';
-import { Button } from '@publix/ui';
 import {
+  Button,
   Select,
   SelectContent,
   SelectItem,
   SelectTrigger,
   SelectValue,
-} from '@publix/ui';
-import { Label } from '@publix/ui';
-import { Input } from '@publix/ui';
-import { UnitInput } from '@publix/ui';
-import { Textarea } from '@publix/ui';
-import {
+  Label,
+  Input,
+  UnitInput,
+  Textarea,
   AlertDialog,
   AlertDialogAction,
   AlertDialogCancel,
@@ -29,13 +27,12 @@ import {
   AlertDialogFooter,
   AlertDialogHeader,
   AlertDialogTitle,
+  useSaveRouteSearch,
 } from '@publix/ui';
 import { LayoutEditor, type LayoutEditorHandle } from '@/components/editor/layout-editor';
-import { genUUID } from 'layout-element/react';
-import type { PageData } from 'layout-element/react';
+import { genUUID, type PageData } from 'layout-element/react';
 import { useSelectDefault } from '@/hooks/use-select-default';
 import { useUnsavedChangesGuard } from '@/hooks/use-unsaved-changes-guard';
-import { useSaveRouteSearch } from '@publix/ui';
 
 const pageHeaderFormSchema = z.object({
   mediaUid: z.string().uuid('매체를 선택하세요'),

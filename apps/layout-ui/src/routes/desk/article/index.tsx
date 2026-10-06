@@ -18,18 +18,16 @@ import type {
 } from '@publix/dto';
 import { articleColumns, isSortableColumn } from '@/components/article/columns';
 import { ArticleEditor, type ArticleFormData } from '@/components/article/article-editor';
-import { DataTable } from '@publix/ui';
-import { DatePicker } from '@publix/ui';
-import { Input } from '@publix/ui';
-import { Button } from '@publix/ui';
 import {
+  DataTable,
+  DatePicker,
+  Input,
+  Button,
   Select,
   SelectContent,
   SelectItem,
   SelectTrigger,
   SelectValue,
-} from '@publix/ui';
-import {
   AlertDialog,
   AlertDialogAction,
   AlertDialogCancel,
@@ -38,14 +36,16 @@ import {
   AlertDialogFooter,
   AlertDialogHeader,
   AlertDialogTitle,
+  useDebouncedSearch,
+  Tabs,
+  TabsList,
+  TabsTrigger,
+  useSaveRouteSearch,
 } from '@publix/ui';
 import { useWorkspace } from '@/contexts/workspace-context';
 import { fetchApi, ApiError, buildQueryString, getErrorMessage } from '@/lib/api';
-import { useDebouncedSearch } from '@publix/ui';
 import { useCrudRowMenu } from '@/hooks/use-crud-row-menu';
 import { cn } from '@/lib/utils';
-import { Tabs, TabsList, TabsTrigger } from '@publix/ui';
-import { useSaveRouteSearch } from '@publix/ui';
 
 const logger = createLogger('DeskArticle');
 

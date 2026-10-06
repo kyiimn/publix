@@ -1,5 +1,4 @@
-import { prisma } from "@publix/db";
-import type { LogAction, LogModule, Prisma } from "@publix/db";
+import { prisma, type Prisma } from "@publix/db";
 import { createLogger } from "@publix/core";
 import type { ActorContext, LogEntryInput } from "./log-context";
 

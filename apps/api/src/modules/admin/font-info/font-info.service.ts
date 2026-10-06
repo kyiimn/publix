@@ -2,8 +2,7 @@ import { prisma } from "@publix/db";
 import { createLogger } from "@publix/core";
 import { HttpError } from "@/lib/http-error";
 import { throwPrismaAsHttpError } from "@/lib/db-error";
-import { DEFAULT_LIMIT } from "@publix/dto";
-import type { CreateFontInfoRequest, UpdateFontInfoRequest, FontInfoListQuery } from "@publix/dto";
+import { DEFAULT_LIMIT, type CreateFontInfoRequest, type UpdateFontInfoRequest, type FontInfoListQuery } from "@publix/dto";
 import { getExtension, buildStoragePath } from "@publix/storage";
 import { storage } from "@/lib/storage";
 

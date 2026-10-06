@@ -5,18 +5,21 @@ import { z } from 'zod';
 import { columns } from '@/components/media/columns';
 import { MediaDialog, type MediaFormData } from '@/components/media/media-dialog';
 import { MediaAiDialog } from '@/components/media/media-ai-dialog';
-import { upsertMediaAiSchema } from '@publix/dto';
-import type { AiModelsResponse, MediaAiResponse, MediaResponse, MediaListResponse } from '@publix/dto';
+import { upsertMediaAiSchema, type AiModelsResponse, type MediaAiResponse, type MediaResponse, type MediaListResponse } from '@publix/dto';
 import { fetchApi, ApiError, buildQueryString, getErrorMessage } from '@/lib/api';
-import { DataTable } from '@publix/ui';
+import {
+  DataTable,
+  Input,
+  useDebouncedSearch,
+  Button,
+  Tabs,
+  TabsList,
+  TabsTrigger,
+  ContextMenuItem,
+  useSaveRouteSearch,
+} from '@publix/ui';
 import { useCrudRowMenu } from '@/hooks/use-crud-row-menu';
-import { Input } from '@publix/ui';
-import { useDebouncedSearch } from '@publix/ui';
-import { Button } from '@publix/ui';
 import { Plus } from 'lucide-react';
-import { Tabs, TabsList, TabsTrigger } from '@publix/ui';
-import { ContextMenuItem } from '@publix/ui';
-import { useSaveRouteSearch } from '@publix/ui';
 import { useWorkspace } from '@/contexts/workspace-context';
 
 type IsUseFilter = 'all' | 'active' | 'inactive';

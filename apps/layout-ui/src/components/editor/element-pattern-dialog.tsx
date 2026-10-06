@@ -6,14 +6,14 @@ import {
   DialogTitle,
   DialogDescription,
   DialogFooter,
+  Input,
+  Label,
+  Button,
+  Textarea,
 } from '@publix/ui';
-import { Input } from '@publix/ui';
-import { Label } from '@publix/ui';
-import { Button } from '@publix/ui';
 import type { BoxData, BoxPosition, PageData } from 'layout-element/react';
 import { PatternPreview } from '@/components/editor/pattern-preview';
 import { BOX_POSITION_LABELS as POSITION_LABELS } from '@/components/editor/box-position';
-import { Textarea } from '@publix/ui';
 
 const EMPTY_FORM = { title: '', description: '' };
 

@@ -3,8 +3,7 @@ import { createLogger } from "@publix/core";
 import { HttpError } from "@/lib/http-error";
 import { throwPrismaAsHttpError } from "@/lib/db-error";
 import { assertMediaOwnership, assertDeptOwnership } from "@/lib/scope-assertions";
-import { DEFAULT_LIMIT } from "@publix/dto";
-import type { CreateArticleRequest, UpdateArticleRequest, ArticleListQuery } from "@publix/dto";
+import { DEFAULT_LIMIT, type CreateArticleRequest, type UpdateArticleRequest, type ArticleListQuery } from "@publix/dto";
 
 const logger = createLogger("ArticleService");
 

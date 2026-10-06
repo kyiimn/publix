@@ -5,25 +5,23 @@ import {
   DialogHeader,
   DialogTitle,
   DialogFooter,
-} from '@publix/ui';
-import { Button } from '@publix/ui';
-import { Label } from '@publix/ui';
-import { UnitInput } from '@publix/ui';
-import { Slider } from '@publix/ui';
-import { Checkbox } from '@publix/ui';
-import { IconCombo } from '@publix/ui';
-import {
+  Button,
+  Label,
+  UnitInput,
+  Slider,
+  Checkbox,
+  IconCombo,
   Select,
   SelectContent,
   SelectItem,
   SelectTrigger,
   SelectValue,
+  cmykToHex,
 } from '@publix/ui';
 import { fetchApi } from '@/lib/api';
-import { cmykToHex } from '@publix/ui';
 import type { ColorInfoListResponse } from '@publix/dto';
 import type { BoxBorderStyle } from 'layout-element/react';
-import { TableProperties, SquareDashedTopSolid, Palette, Droplet, Split, Ruler, MoveDiagonal, MoveDiagonal2 } from 'lucide-react';
+import { Palette, Droplet, Split, Ruler, MoveDiagonal, MoveDiagonal2 } from 'lucide-react';
 import {
   BorderStyleSolidIcon,
   BorderStyleDottedIcon,

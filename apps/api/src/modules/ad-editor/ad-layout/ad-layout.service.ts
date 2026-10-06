@@ -4,18 +4,19 @@ import { createLogger } from "@publix/core";
 import { HttpError } from "@/lib/http-error";
 import { throwPrismaAsHttpError } from "@/lib/db-error";
 import { buildStorageDir } from "@publix/storage";
-import { ProofPrintPageType, ProofPrintStatus } from "@publix/dto";
+import {
+  ProofPrintPageType,
+  ProofPrintStatus,
+  type AdLayoutListQuery,
+  type AdLayoutResponse,
+  type AdLayoutOpenResponse,
+  type PageStatusValue,
+  type CreateAdLayoutBatchRequest,
+  type SyncAdLayoutBatchRequest,
+} from "@publix/dto";
 import { storage } from "@/lib/storage";
 import { assertEditionOwnership, assertAdRegionOwnership } from "@/lib/scope-assertions";
 import { InitialLayoutBuilder } from "@/modules/editor/page-layout/initial-layout-builder";
-import type {
-  AdLayoutListQuery,
-  AdLayoutResponse,
-  AdLayoutOpenResponse,
-  PageStatusValue,
-  CreateAdLayoutBatchRequest,
-  SyncAdLayoutBatchRequest,
-} from "@publix/dto";
 
 const logger = createLogger("AdLayoutService");
 

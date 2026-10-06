@@ -1,6 +1,5 @@
 import * as React from 'react';
-import type { PrintControlRow } from '@publix/dto';
-import type { OutputInfoResponse } from '@publix/dto';
+import type { PrintControlRow, OutputInfoResponse } from '@publix/dto';
 import {
   Dialog,
   DialogContent,
@@ -8,10 +7,11 @@ import {
   DialogFooter,
   DialogHeader,
   DialogTitle,
+  Button,
+  RadioGroup,
+  RadioGroupItem,
+  Label,
 } from '@publix/ui';
-import { Button } from '@publix/ui';
-import { RadioGroup, RadioGroupItem } from '@publix/ui';
-import { Label } from '@publix/ui';
 import { fetchApi, getErrorMessage } from '@/lib/api';
 
 interface OutputSelectDialogProps {

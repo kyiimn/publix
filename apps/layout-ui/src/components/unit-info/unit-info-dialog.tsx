@@ -10,7 +10,6 @@
  * - 단위 옵션은 `@publix/dto` 단위 enum 단일 소스에서 파생한다.
  */
 import * as React from 'react';
-import type { UnitInfoResponse } from '@publix/dto';
 import {
   FontSizeUnit as FontSizeUnitEnum,
   LineGapUnit as LineGapUnitEnum,
@@ -18,6 +17,7 @@ import {
   DEFAULT_FONT_SIZE_UNIT,
   DEFAULT_LINE_GAP_UNIT,
   DEFAULT_LETTER_SPACING_UNIT,
+  type UnitInfoResponse,
   type FontSizeUnit,
   type LineGapUnit,
   type LetterSpacingUnit,
@@ -31,10 +31,8 @@ import {
   DialogFooter,
   DialogHeader,
   DialogTitle,
-} from '@publix/ui';
-import { Button } from '@publix/ui';
-import { Label } from '@publix/ui';
-import {
+  Button,
+  Label,
   Select,
   SelectContent,
   SelectItem,

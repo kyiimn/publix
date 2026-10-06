@@ -5,13 +5,7 @@ import { throwPrismaAsHttpError } from "@/lib/db-error";
 import { assertMediaOwnership } from "@/lib/scope-assertions";
 import { buildStoragePath } from "@publix/storage";
 import { storage } from "@/lib/storage";
-import { DEFAULT_LIMIT } from "@publix/dto";
-import type {
-  CreatePagePatternRequest,
-  UpdatePagePatternRequest,
-  PagePatternListQuery,
-  PagePatternResponse,
-} from "@publix/dto";
+import { DEFAULT_LIMIT, type CreatePagePatternRequest, type UpdatePagePatternRequest, type PagePatternListQuery, type PagePatternResponse } from "@publix/dto";
 
 const logger = createLogger("PagePatternService");
 

@@ -4,13 +4,14 @@ import { createLogger } from "@publix/core";
 import { HttpError } from "@/lib/http-error";
 import { throwPrismaAsHttpError } from "@/lib/db-error";
 import { assertMediaOwnership } from "@/lib/scope-assertions";
-import { DEFAULT_LIMIT, PRINTER_CONNECTION_TIMEOUT_MS } from "@publix/dto";
-import type {
-  CreatePrinterInfoRequest,
-  UpdatePrinterInfoRequest,
-  PrinterInfoListQuery,
-  CheckPrinterConnectionRequest,
-  CheckPrinterConnectionResponse,
+import {
+  DEFAULT_LIMIT,
+  PRINTER_CONNECTION_TIMEOUT_MS,
+  type CreatePrinterInfoRequest,
+  type UpdatePrinterInfoRequest,
+  type PrinterInfoListQuery,
+  type CheckPrinterConnectionRequest,
+  type CheckPrinterConnectionResponse,
 } from "@publix/dto";
 
 const logger = createLogger("PrinterInfoService");

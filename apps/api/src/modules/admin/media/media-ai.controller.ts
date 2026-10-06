@@ -1,7 +1,7 @@
 import { Request, Response, NextFunction } from "express";
 import { MediaAiService } from "./media-ai.service";
 import { upsertMediaAiSchema } from "@publix/dto";
-import { requireUser, requireScopeCompany, requireScopeMedia } from "@/lib/request-guards";
+import { requireUser } from "@/lib/request-guards";
 import { logService } from "@/modules/log/log.service";
 import { extractActor } from "@/modules/log/log-context";
 import { LogAction, LogModule } from "@publix/db";

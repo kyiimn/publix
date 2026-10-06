@@ -3,8 +3,7 @@ import { prisma } from "@publix/db";
 import { createLogger } from "@publix/core";
 import { HttpError } from "@/lib/http-error";
 import { throwPrismaAsHttpError } from "@/lib/db-error";
-import { DEFAULT_LIMIT } from "@publix/dto";
-import type { CreateUserRequest, UpdateUserRequest, UserListQuery } from "@publix/dto";
+import { DEFAULT_LIMIT, type CreateUserRequest, type UpdateUserRequest, type UserListQuery } from "@publix/dto";
 import type { UserEntity } from "./user.types";
 
 const logger = createLogger("UserService");

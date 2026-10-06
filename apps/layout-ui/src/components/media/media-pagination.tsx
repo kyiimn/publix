@@ -5,8 +5,8 @@ import {
   ChevronsLeft,
   ChevronsRight,
 } from 'lucide-react';
-import { Button } from '@publix/ui';
 import {
+  Button,
   Select,
   SelectContent,
   SelectItem,

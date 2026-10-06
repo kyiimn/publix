@@ -10,8 +10,9 @@ import {
   ContextMenuSubContent,
   ContextMenuSubTrigger,
   ContextMenuTrigger,
+  Kbd,
+  KbdGroup,
 } from '@publix/ui';
-import { Kbd, KbdGroup } from '@publix/ui';
 
 /**
  * 단축키 토큰 배열.

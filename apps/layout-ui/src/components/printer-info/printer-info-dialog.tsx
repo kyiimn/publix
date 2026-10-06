@@ -1,7 +1,6 @@
 import * as React from 'react';
 import { z } from 'zod';
-import type { PrinterInfoResponse, PrinterDriverResponse, CheckPrinterConnectionResponse } from '@publix/dto';
-import { NetworkPrinterType } from '@publix/dto';
+import { NetworkPrinterType, type PrinterInfoResponse, type PrinterDriverResponse, type CheckPrinterConnectionResponse } from '@publix/dto';
 import {
   Dialog,
   DialogContent,
@@ -10,8 +9,6 @@ import {
   DialogHeader,
   DialogTitle,
   DialogClose,
-} from '@publix/ui';
-import {
   AlertDialog,
   AlertDialogAction,
   AlertDialogCancel,
@@ -20,12 +17,10 @@ import {
   AlertDialogFooter,
   AlertDialogHeader,
   AlertDialogTitle,
-} from '@publix/ui';
-import { Button } from '@publix/ui';
-import { Input } from '@publix/ui';
-import { Label } from '@publix/ui';
-import { Checkbox } from '@publix/ui';
-import {
+  Button,
+  Input,
+  Label,
+  Checkbox,
   Select,
   SelectContent,
   SelectItem,

@@ -3,10 +3,9 @@ import { createLogger } from "@publix/core";
 import { HttpError } from "@/lib/http-error";
 import { throwPrismaAsHttpError } from "@/lib/db-error";
 import { assertMediaOwnership } from "@/lib/scope-assertions";
-import { DEFAULT_LIMIT } from "@publix/dto";
+import { DEFAULT_LIMIT, type CreatePageHeaderRequest, type UpdatePageHeaderRequest, type PageHeaderListQuery, type CopyPageHeaderRequest } from "@publix/dto";
 import { buildStoragePath } from "@publix/storage";
 import { storage } from "@/lib/storage";
-import type { CreatePageHeaderRequest, UpdatePageHeaderRequest, PageHeaderListQuery, CopyPageHeaderRequest } from "@publix/dto";
 
 const logger = createLogger("PageHeaderService");
 

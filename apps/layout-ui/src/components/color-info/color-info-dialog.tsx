@@ -10,8 +10,6 @@ import {
   AlertDialogFooter,
   AlertDialogHeader,
   AlertDialogTitle,
-} from '@publix/ui';
-import {
   Dialog,
   DialogClose,
   DialogContent,
@@ -19,13 +17,13 @@ import {
   DialogFooter,
   DialogHeader,
   DialogTitle,
+  Button,
+  Input,
+  Label,
+  Textarea,
+  CmykColorPicker,
+  cmykToHex,
 } from '@publix/ui';
-import { Button } from '@publix/ui';
-import { Input } from '@publix/ui';
-import { Label } from '@publix/ui';
-import { Textarea } from '@publix/ui';
-import { CmykColorPicker } from '@publix/ui';
-import { cmykToHex } from '@publix/ui';
 
 const colorInfoFormSchema = z.object({
   name: z.string().min(1, '색상명을 입력하세요').max(128, '색상명은 128자 이하여야 합니다'),

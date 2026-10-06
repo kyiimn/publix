@@ -11,8 +11,6 @@ import {
   AlertDialogFooter,
   AlertDialogHeader,
   AlertDialogTitle,
-} from '@publix/ui';
-import {
   Dialog,
   DialogClose,
   DialogContent,
@@ -20,11 +18,11 @@ import {
   DialogFooter,
   DialogHeader,
   DialogTitle,
+  Button,
+  Input,
+  Label,
+  Textarea,
 } from '@publix/ui';
-import { Button } from '@publix/ui';
-import { Input } from '@publix/ui';
-import { Label } from '@publix/ui';
-import { Textarea } from '@publix/ui';
 
 /** opentype.js v2 nests name entries under platform keys (windows/macintosh/unicode). */
 type PlatformNames = Record<string, opentype.LocalizedName>;

@@ -1,6 +1,5 @@
 import * as React from 'react';
-import type { EditManager, EditManagerEvent } from 'layout-element/react';
-import type { TableStructureEditor, TableCellSelection } from 'layout-element/react';
+import type { EditManager, EditManagerEvent, TableStructureEditor, TableCellSelection } from 'layout-element/react';
 import type { LayoutTableElement, LayoutTableCellElement } from 'layout-element';
 import {
   resolveSelectionBounds,

@@ -7,17 +7,15 @@ import {
   DialogFooter,
   DialogHeader,
   DialogTitle,
-} from '@publix/ui';
-import { Button } from '@publix/ui';
-import { Label } from '@publix/ui';
-import {
+  Button,
+  Label,
   Select,
   SelectContent,
   SelectItem,
   SelectTrigger,
   SelectValue,
+  UnitInput,
 } from '@publix/ui';
-import { UnitInput } from '@publix/ui';
 import { useUnits } from '@/contexts/unit-context';
 import { DEFAULT_FONT_SIZE } from 'layout-element/react';
 import {

@@ -1,31 +1,37 @@
-import { genUUID } from 'layout-element/react';
-import { LayoutParagraphElement } from 'layout-element';
-import type { PageData } from 'layout-element/react';
-import type {
-  BoxData,
-  BoxRole,
-  BoxBorderStyle,
-  BoxPosition,
-  ParagraphData,
-  TextData,
-  ImageData,
-  InsertMode,
-  EditModeState,
-  LayoutEditModeInput,
-  TableData,
+import {
+  genUUID,
+  type PageData,
+  type BoxData,
+  type BoxRole,
+  type BoxBorderStyle,
+  type BoxPosition,
+  type ParagraphData,
+  type TextData,
+  type ImageData,
+  type InsertMode,
+  type EditModeState,
+  type LayoutEditModeInput,
+  type TableData,
+  type TextStyle,
+  type ParagraphStyle,
+  type ImageObjectFit,
+  type OverlapMode,
+  type LayoutElement,
 } from 'layout-element/react';
-import type { TextStyle, ParagraphStyle, ImageObjectFit, OverlapMode, LayoutElement } from 'layout-element/react';
-import { LayoutBoxElement, LayoutPageElement, LayoutImageElement, LayoutTableCellElement, Z_INDEX_MAX_LAYOUT } from 'layout-element';
+import {
+  LayoutParagraphElement,
+  LayoutBoxElement,
+  LayoutPageElement,
+  LayoutImageElement,
+  LayoutTableCellElement,
+  Z_INDEX_MAX_LAYOUT,
+} from 'layout-element';
 import {
   DEFAULT_COLUMN_SETTING,
   type ColumnSetting,
   resolveParagraphsFromLayouts,
 } from '@/components/editor/column-setting';
-import type { TextStyleSetting, ParagraphStyleSetting } from '@/components/editor/text-style';
-import {
-  DEFAULT_TEXT_STYLE_SETTING,
-  DEFAULT_PARAGRAPH_STYLE_SETTING,
-} from '@/components/editor/text-style';
+import { DEFAULT_TEXT_STYLE_SETTING, DEFAULT_PARAGRAPH_STYLE_SETTING, type TextStyleSetting, type ParagraphStyleSetting } from '@/components/editor/text-style';
 import type { ToolbarMode } from '@/components/editor/editor-mode-toolbar';
 import type { PartialBoxStyle } from '@/components/editor/popover/box-style-dialog';
 import {

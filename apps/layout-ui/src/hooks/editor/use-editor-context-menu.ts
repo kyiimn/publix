@@ -1,19 +1,24 @@
 import * as React from 'react';
-import type { BoxPosition, BoxRole, BoxData, PageData, LayoutElement } from 'layout-element/react';
-import { LayoutBoxElement } from 'layout-element/react';
-import { LayoutTableCellElement } from 'layout-element';
-import { LayoutTableElement } from 'layout-element';
-import type { TextStyle, ParagraphStyle } from 'layout-element/react';
-import type { EditManager, EditManagerEvent } from 'layout-element/react';
-import type { TableKeyboardController } from 'layout-element';
+import {
+  LayoutBoxElement,
+  type BoxPosition,
+  type BoxRole,
+  type BoxData,
+  type PageData,
+  type LayoutElement,
+  type TextStyle,
+  type ParagraphStyle,
+  type EditManager,
+  type EditManagerEvent,
+} from 'layout-element/react';
+import { LayoutTableCellElement, LayoutTableElement, type TableKeyboardController } from 'layout-element';
 import type { ContextMenuItemDescriptor } from '@/components/editor/context-menu';
-import type { ColumnSetting } from '@/components/editor/column-setting';
+import { resolveParagraphFromLayout, resolveParagraphsFromLayouts, type ColumnSetting } from '@/components/editor/column-setting';
 import {
   NONE_ROLE_OPTION,
   type LayoutEditorRole,
 } from '@/components/editor/box-role';
 import { buildRoleMenuItems, getBaseRoleOptions } from '@/hooks/editor/build-role-menu-items';
-import { resolveParagraphFromLayout, resolveParagraphsFromLayouts } from '@/components/editor/column-setting';
 import {
   recomputeSelectionTextStyle,
   recomputeSelectionParagraphStyle,

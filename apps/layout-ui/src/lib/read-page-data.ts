@@ -1,5 +1,4 @@
-import { LayoutPageElement, LayoutParagraphElement } from 'layout-element';
-import type { PageData } from 'layout-element';
+import { LayoutPageElement, LayoutParagraphElement, type PageData } from 'layout-element';
 
 /**
  * LayoutPageElement에서 일관 스냅샷으로 PageData를 읽는다 (flush-then-read).

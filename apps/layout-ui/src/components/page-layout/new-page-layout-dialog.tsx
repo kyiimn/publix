@@ -19,11 +19,9 @@ import {
   DialogFooter,
   DialogHeader,
   DialogTitle,
-} from '@publix/ui';
-import { Button } from '@publix/ui';
-import { Input } from '@publix/ui';
-import { Label } from '@publix/ui';
-import {
+  Button,
+  Input,
+  Label,
   Select,
   SelectContent,
   SelectGroup,
@@ -31,16 +29,12 @@ import {
   SelectLabel,
   SelectTrigger,
   SelectValue,
-} from '@publix/ui';
-import {
   Command,
   CommandEmpty,
   CommandGroup,
   CommandInput,
   CommandItem,
   CommandList,
-} from '@publix/ui';
-import {
   Popover,
   PopoverContent,
   PopoverTrigger,

@@ -2,13 +2,11 @@ import { createLogger, getTempDir } from '@publix/core';
 import { readFile } from 'node:fs/promises';
 import type { PageData } from 'layout-element/engine';
 import { loadFonts } from './load-fonts.js';
-import { loadColors } from './load-colors.js';
-import { inlineImages } from './inline-images.js';
+import { loadColors, type ColorSet } from './load-colors.js';
+import { inlineImages, type RealImageInfo } from './inline-images.js';
 import { extractPostData } from './extract-post-data.js';
 import { renderPdf } from './render-pdf.js';
 import type { FontEntry } from './types.js';
-import type { ColorSet } from './load-colors.js';
-import type { RealImageInfo } from './inline-images.js';
 
 const logger = createLogger('DocumentPdf');
 

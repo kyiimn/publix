@@ -6,14 +6,18 @@ import { columns } from '@/components/dept/columns';
 import { DeptDialog, type DeptFormData } from '@/components/dept/dept-dialog';
 import type { DeptResponse, DeptListResponse } from '@publix/dto';
 import { fetchApi, ApiError, buildQueryString } from '@/lib/api';
-import { DataTable } from '@publix/ui';
+import {
+  DataTable,
+  Input,
+  useDebouncedSearch,
+  Button,
+  Tabs,
+  TabsList,
+  TabsTrigger,
+  useSaveRouteSearch,
+} from '@publix/ui';
 import { useCrudRowMenu } from '@/hooks/use-crud-row-menu';
-import { Input } from '@publix/ui';
-import { useDebouncedSearch } from '@publix/ui';
-import { Button } from '@publix/ui';
 import { Plus } from 'lucide-react';
-import { Tabs, TabsList, TabsTrigger } from '@publix/ui';
-import { useSaveRouteSearch } from '@publix/ui';
 
 type IsUseFilter = 'all' | 'active' | 'inactive';
 

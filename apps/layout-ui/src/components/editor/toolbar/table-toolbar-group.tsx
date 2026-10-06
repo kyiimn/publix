@@ -1,16 +1,25 @@
 import * as React from 'react';
 import { cn } from '@/lib/utils';
-import { Button } from '@publix/ui';
-import { Tooltip, TooltipContent, TooltipTrigger } from '@publix/ui';
-import { Separator } from '@publix/ui';
-import { IconCombo } from '@publix/ui';
-import { UnitInput } from '@publix/ui';
-import { OpacityInput } from '@publix/ui';
-import { TableCellsMerge, TableCellsSplit, AlignHorizontalDistributeCenter, AlignVerticalDistributeCenter, Droplets } from 'lucide-react';
-import { cmykToHex } from '@publix/ui';
-import type { BoxBorderStyle } from 'layout-element/react';
-import { ColumnMinusRightIcon, ColumnPlusLeftIcon, ColumnPlusRightIcon, RowMinusBottomIcon, RowPlusBottomIcon, RowPlusTopIcon } from '@/icons';
 import {
+  Button,
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
+  Separator,
+  IconCombo,
+  UnitInput,
+  OpacityInput,
+  cmykToHex,
+} from '@publix/ui';
+import { TableCellsMerge, TableCellsSplit, AlignHorizontalDistributeCenter, AlignVerticalDistributeCenter, Droplets } from 'lucide-react';
+import type { BoxBorderStyle } from 'layout-element/react';
+import {
+  ColumnMinusRightIcon,
+  ColumnPlusLeftIcon,
+  ColumnPlusRightIcon,
+  RowMinusBottomIcon,
+  RowPlusBottomIcon,
+  RowPlusTopIcon,
   TableBorderAllIcon,
   TableBorderInnerIcon,
   TableBorderHorizontalIcon,

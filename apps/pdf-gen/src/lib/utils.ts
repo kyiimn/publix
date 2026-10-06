@@ -1,5 +1,4 @@
 import fs from 'node:fs';
-import { constants as fsConstants } from 'node:fs';
 
 /** Check if a file exists and is non-empty (ImageMagick can produce 0-byte files on failure). */
 export const isFileValid = (filePath: string): boolean => {

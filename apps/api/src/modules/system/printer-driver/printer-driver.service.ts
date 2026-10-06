@@ -3,8 +3,7 @@ import { promisify } from "node:util";
 import { prisma } from "@publix/db";
 import { createLogger, ErrorCode } from "@publix/core";
 import { HttpError } from "@/lib/http-error";
-import { DEFAULT_LIMIT, updatePrinterDriverSchema } from "@publix/dto";
-import type { PrinterDriverListQuery, SyncPrinterDriverResponse } from "@publix/dto";
+import { DEFAULT_LIMIT, type PrinterDriverListQuery, type SyncPrinterDriverResponse } from "@publix/dto";
 
 const execAsync = promisify(exec);
 const logger = createLogger("PrinterDriverService");

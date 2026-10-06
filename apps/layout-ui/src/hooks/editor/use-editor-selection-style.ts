@@ -1,8 +1,6 @@
 import * as React from 'react';
-import type { EditManager, EditManagerEvent, LayoutElement } from 'layout-element/react';
-import type { TextStyle, ParagraphStyle } from 'layout-element/react';
-import type { ColumnSetting } from '@/components/editor/column-setting';
-import { resolveParagraphsFromLayouts } from '@/components/editor/column-setting';
+import type { EditManager, EditManagerEvent, LayoutElement, TextStyle, ParagraphStyle } from 'layout-element/react';
+import { resolveParagraphsFromLayouts, type ColumnSetting } from '@/components/editor/column-setting';
 import type { PartialBoxStyle } from '@/components/editor/popover/box-style-dialog';
 import type { PartialImageStyle } from '@/components/editor/popover/image-style-dialog';
 import type { PartialTdStyle } from '@/components/editor/popover/td-style-dialog';

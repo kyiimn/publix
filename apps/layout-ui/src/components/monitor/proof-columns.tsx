@@ -1,7 +1,6 @@
 import type { ColumnDef } from '@tanstack/react-table';
 import { DataTableColumnHeader } from '@publix/ui';
-import type { ProofPrintControlRow } from '@publix/dto';
-import { PROOF_PRINT_STATUS_LABELS, PROOF_PRINT_STATUS_STYLES } from '@publix/dto';
+import { PROOF_PRINT_STATUS_LABELS, PROOF_PRINT_STATUS_STYLES, type ProofPrintControlRow } from '@publix/dto';
 import { cn } from '@/lib/utils';
 
 const PAGE_TYPE_LABELS: Record<string, string> = {

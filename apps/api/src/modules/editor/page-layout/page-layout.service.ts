@@ -8,8 +8,15 @@ import { storage } from "@/lib/storage";
 import { assertEditionOwnership } from "@/lib/scope-assertions";
 import { InitialLayoutBuilder } from "./initial-layout-builder";
 import { createInitialPageLayout } from "./page-layout-creator";
-import { ProofPrintPageType, ProofPrintStatus } from "@publix/dto";
-import type { PageLayoutListQuery, PageLayoutResponse, PageLayoutOpenResponse, PageStatusValue, CreateNewPageLayoutRequest } from "@publix/dto";
+import {
+  ProofPrintPageType,
+  ProofPrintStatus,
+  type PageLayoutListQuery,
+  type PageLayoutResponse,
+  type PageLayoutOpenResponse,
+  type PageStatusValue,
+  type CreateNewPageLayoutRequest,
+} from "@publix/dto";
 
 const logger = createLogger("PageLayoutService");
 

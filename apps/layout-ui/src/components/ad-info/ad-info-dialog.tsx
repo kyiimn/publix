@@ -10,8 +10,6 @@ import {
   AlertDialogFooter,
   AlertDialogHeader,
   AlertDialogTitle,
-} from '@publix/ui';
-import {
   Dialog,
   DialogClose,
   DialogContent,
@@ -19,13 +17,11 @@ import {
   DialogFooter,
   DialogHeader,
   DialogTitle,
-} from '@publix/ui';
-import { Button } from '@publix/ui';
-import { Input } from '@publix/ui';
-import { Label } from '@publix/ui';
-import { Textarea } from '@publix/ui';
-import { UnitInput } from '@publix/ui';
-import {
+  Button,
+  Input,
+  Label,
+  Textarea,
+  UnitInput,
   Select,
   SelectContent,
   SelectItem,

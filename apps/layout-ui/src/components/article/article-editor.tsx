@@ -6,20 +6,18 @@ import type {
   DeptResponse,
   ArticleResponse,
 } from '@publix/dto';
-import { Button } from '@publix/ui';
-import { Input } from '@publix/ui';
-import { DatePicker } from '@publix/ui';
-import { Label } from '@publix/ui';
-import { Textarea } from '@publix/ui';
-import { Switch } from '@publix/ui';
 import {
+  Button,
+  Input,
+  DatePicker,
+  Label,
+  Textarea,
+  Switch,
   Dialog,
   DialogContent,
   DialogDescription,
   DialogHeader,
   DialogTitle,
-} from '@publix/ui';
-import {
   Select,
   SelectContent,
   SelectItem,

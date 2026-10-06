@@ -1,18 +1,20 @@
 import * as React from 'react';
-import { Tooltip, TooltipContent, TooltipTrigger } from '@publix/ui';
 import {
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
   Select,
   SelectContent,
   SelectItem,
   SelectTrigger,
   SelectValue,
+  UnitInput,
+  ButtonGroup,
+  Button,
+  Separator,
 } from '@publix/ui';
-import { UnitInput } from '@publix/ui';
-import { ButtonGroup } from '@publix/ui';
-import { Button } from '@publix/ui';
 import type { ImageObjectFit, OverlapMode } from 'layout-element/react';
 import type { PartialImageStyle, OverlapPadding } from '@/components/editor/popover/image-style-dialog';
-import { Separator } from '@publix/ui';
 import { WrapPathIcon, WrapBoxIcon, WrapNoneIcon } from '@/icons';
 import { ChevronsDownUpIcon } from 'lucide-react';
 

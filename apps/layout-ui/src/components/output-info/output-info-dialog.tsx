@@ -9,8 +9,6 @@ import {
   DialogHeader,
   DialogTitle,
   DialogClose,
-} from '@publix/ui';
-import {
   AlertDialog,
   AlertDialogAction,
   AlertDialogCancel,
@@ -19,12 +17,10 @@ import {
   AlertDialogFooter,
   AlertDialogHeader,
   AlertDialogTitle,
-} from '@publix/ui';
-import { Button } from '@publix/ui';
-import { Input } from '@publix/ui';
-import { Label } from '@publix/ui';
-import { Checkbox } from '@publix/ui';
-import {
+  Button,
+  Input,
+  Label,
+  Checkbox,
   Select,
   SelectContent,
   SelectItem,
