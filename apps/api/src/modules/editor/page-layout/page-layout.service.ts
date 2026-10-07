@@ -235,7 +235,7 @@ export class PageLayoutService {
    * @returns 생성된 PageLayout (denormalised plan/edition 필드 포함)
    * @throws HttpError 404 if PagePlan이 없거나 회사 범위 밖
    * @throws HttpError 409 if 해당 plan+edition의 PageLayout이 이미 존재
-   * @throws HttpError 422 if PagePlan에 pageHeaderUid도 pageTemplateUid도 없음 (InitialLayoutBuilder)
+   * @throws HttpError 404 if PagePlan/EditionInfo/PageStructInfo 없음 (InitialLayoutBuilder)
    * @throws HttpError 500 if 헤더/템플릿 storage 파일 읽기 실패 (InitialLayoutBuilder)
    * @example
    * const layout = await service.create(companyUid, planUid, editionUid, userUid);

@@ -31,7 +31,7 @@ type PageStructData = {
  * @returns 스켈레톤 PageData
  * @throws HttpError 404 if PageStructInfo not found
  */
-const buildSkeleton = async (pageStructUid: string): Promise<Record<string, unknown>> => {
+export const buildSkeleton = async (pageStructUid: string): Promise<Record<string, unknown>> => {
   const pageStruct = await prisma.pageStructInfo.findUnique({
     where: { uid: pageStructUid },
     select: { data: true },

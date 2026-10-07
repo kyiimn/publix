@@ -80,13 +80,11 @@ export const ErrorCode = {
   DUPLICATE_AD_LAYOUT: 'DUPLICATE_AD_LAYOUT',
   AD_LAYOUT_LOCKED: 'AD_LAYOUT_LOCKED',
   AD_LAYOUT_NOT_LOCKED: 'AD_LAYOUT_NOT_LOCKED',
-  INITIAL_SOURCE_MISSING: 'INITIAL_SOURCE_MISSING',
 
   // PLAN
   PUBLISH_NOT_FOUND: 'PUBLISH_NOT_FOUND',
   DAILY_PLAN_HAS_PRESSED_LAYOUT: 'DAILY_PLAN_HAS_PRESSED_LAYOUT',
   DAILY_PLAN_HAS_LOCKED_LAYOUT: 'DAILY_PLAN_HAS_LOCKED_LAYOUT',
-  HEADER_OR_TEMPLATE_REQUIRED: 'HEADER_OR_TEMPLATE_REQUIRED',
   NO_PUBLISH_DATE: 'NO_PUBLISH_DATE',
 
   // LOCK
@@ -183,13 +181,11 @@ export const ERROR_MESSAGES_KR: Readonly<Record<ErrorCode, string>> = {
   [ErrorCode.DUPLICATE_AD_LAYOUT]: '이미 해당 판·광고지역의 광고 지면이 존재합니다.',
   [ErrorCode.AD_LAYOUT_LOCKED]: '다른 사용자가 편집 중인 광고 지면입니다. 잠시 후 다시 시도하세요.',
   [ErrorCode.AD_LAYOUT_NOT_LOCKED]: '잠금 중이 아닌 광고 지면입니다.',
-  [ErrorCode.INITIAL_SOURCE_MISSING]: 'PagePlan에 PageHeader 또는 PageTemplate이 지정되어 있지 않습니다.',
 
   // PLAN
   [ErrorCode.PUBLISH_NOT_FOUND]: '해당 매체·게재일의 출판 정보가 없습니다. 일일 계획을 먼저 생성해주세요.',
   [ErrorCode.DAILY_PLAN_HAS_PRESSED_LAYOUT]: '강판된 지면이 있어 일일계획을 변경할 수 없습니다.',
   [ErrorCode.DAILY_PLAN_HAS_LOCKED_LAYOUT]: '편집 중인 지면이 있어 일일계획을 변경할 수 없습니다.',
-  [ErrorCode.HEADER_OR_TEMPLATE_REQUIRED]: 'pageHeaderUid 또는 pageTemplateUid 중 하나는 반드시 선택되어야 합니다.',
   [ErrorCode.NO_PUBLISH_DATE]: '예정된 게재일이 없습니다. 매체의 게재요일 또는 휴일 설정을 확인하세요.',
 
   // LOCK

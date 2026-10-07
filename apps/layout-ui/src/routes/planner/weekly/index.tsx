@@ -100,7 +100,8 @@ function WeeklyPage(): React.ReactElement {
    * accepts `undefined` (missing key) but rejects `null`.
    *
    * For **update** (PATCH), `null` is explicitly sent to clear a field because
-   * `updateWeekPlanSchema` uses `z.string().uuid().nullable()`.
+   * `updateWeekPlanSchema` uses `z.string().uuid().nullable()`. When neither a
+   * header nor a template is selected, both are cleared with `null`.
    *
    * @param formData - Validated form data from `weekPlanFormSchema`
    * @param existing - The current server-side record (only present for edit)
@@ -114,6 +115,11 @@ function WeeklyPage(): React.ReactElement {
    * // Update: switching from header to template → null clears header
    * buildBody({ ...formData, pageTemplateUid: '...' }, existingRecord)
    * // { pageTemplateUid: '...', pageHeaderUid: null }
+   *
+   * @example
+   * // Update: clearing both → both null
+   * buildBody({ ...formData }, existingRecord)
+   * // { pageHeaderUid: null, pageTemplateUid: null }
    */
   const buildBody = React.useCallback((formData: WeekPlanFormData, existing?: WeekPlanResponse) => {
     const body: Record<string, unknown> = {
@@ -147,6 +153,9 @@ function WeeklyPage(): React.ReactElement {
       if (existing) {
         body.pageHeaderUid = null;
       }
+    } else if (existing) {
+      body.pageHeaderUid = null;
+      body.pageTemplateUid = null;
     }
     return body;
   }, []);

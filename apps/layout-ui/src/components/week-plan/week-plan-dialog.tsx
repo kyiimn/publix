@@ -109,7 +109,7 @@ const buildCompositeValue = (pageHeaderUid: string | undefined, pageTemplateUid:
 /**
  * Form data for the WeekPlan dialog.
  * `pageHeaderUid` and `pageTemplateUid` are stored as `undefined` when unset.
- * Either `pageHeaderUid` or `pageTemplateUid` is required — enforced by `.refine()`.
+ * Both are optional — a 지면 may have a 면머리, a 템플릿, or neither.
  */
 const weekPlanFormSchema = z
   .object({
@@ -126,14 +126,7 @@ const weekPlanFormSchema = z
     workerUserUid: z.string().uuid().optional(),
     pageHeaderUid: z.string().uuid().optional(),
     pageTemplateUid: z.string().uuid().optional(),
-  })
-  .refine(
-    (data) => (data.pageHeaderUid !== undefined) !== (data.pageTemplateUid !== undefined),
-    {
-      message: '템플릿을 선택하세요.',
-      path: ['pageTemplateUid'],
-    },
-  );
+  });
 
 export type WeekPlanFormData = z.infer<typeof weekPlanFormSchema>;
 
@@ -222,7 +215,10 @@ export function WeekPlanDialog({
   );
 
   const handleCompositeChange = React.useCallback((val: CompositeValue | null) => {
-    if (!val) return;
+    if (!val) {
+      setForm((prev) => ({ ...prev, pageHeaderUid: undefined, pageTemplateUid: undefined }));
+      return;
+    }
     const { pageHeaderUid, pageTemplateUid } = parseCompositeValue(val);
     setForm((prev) => ({ ...prev, pageHeaderUid, pageTemplateUid }));
   }, []);
@@ -593,21 +589,22 @@ export function WeekPlanDialog({
                 )}
               </div>
               <div className="grid gap-2">
-                <Label htmlFor="pageComposite">템플릿 <span className="text-destructive">*</span></Label>
+                <Label htmlFor="pageComposite">템플릿</Label>
                 <Select
                   value={compositeValue}
                   onValueChange={handleCompositeChange}
                 >
                   <SelectTrigger id="pageComposite" className="w-full">
-                    <SelectValue placeholder="템플릿을 선택하세요">
+                    <SelectValue placeholder="선택 안 함">
                       {compositeValue
                         ? (compositeValue.startsWith(HEADER_PREFIX)
                           ? `[면머리] ${pageHeaders.find((h) => h.uid === form.pageHeaderUid)?.name ?? ''}`
                           : `[템플릿] ${pageTemplates.find((t) => t.uid === form.pageTemplateUid)?.title ?? ''}`)
-                        : '템플릿을 선택하세요'}
+                        : '선택 안 함'}
                     </SelectValue>
                   </SelectTrigger>
                   <SelectContent>
+                    <SelectItem value="">선택 안 함</SelectItem>
                     {pageHeaders.length > 0 && (
                       <SelectGroup>
                         <SelectLabel>면머리</SelectLabel>
@@ -630,9 +627,6 @@ export function WeekPlanDialog({
                     )}
                   </SelectContent>
                 </Select>
-                {(fieldErrors.pageHeaderUid || fieldErrors.pageTemplateUid) && (
-                  <p className="text-sm text-destructive">{[...(fieldErrors.pageHeaderUid ?? []), ...(fieldErrors.pageTemplateUid ?? [])].join(', ')}</p>
-                )}
               </div>
               <div className="grid gap-2">
                 <Label htmlFor="adInfoUid">광고규격</Label>

@@ -724,7 +724,7 @@ Unique: `(plan_uid, edition_uid, ad_region_uid)` · Index: `(is_lock, lock_user_
 | color_type | enum(ColorType) | |
 | ad_info_uid | varchar **nullable** FK → ad_info (SetNull) | |
 | worker_user_uid | varchar **nullable** FK → user_info (SetNull) | |
-| page_header_uid / page_template_uid | varchar **nullable** FK | **정확히 하나만 설정** (둘 다/둘 다 아님 금지) |
+| page_header_uid / page_template_uid | varchar **nullable** FK | 선택 사항 (둘 다 없어도 무방) |
 
 Unique: `(media_uid, day, section_uid, region_uid, page)`
 
@@ -740,7 +740,7 @@ Unique: `(media_uid, day, section_uid, region_uid, page)`
 | publish_uid | varchar FK → publish | |
 | section_uid / region_uid / page_struct_uid | varchar FK | |
 | page_name / page / section_page / color_type | | week_plan과 동일 |
-| ad_info_uid / worker_user_uid / page_header_uid / page_template_uid | nullable FK | header/template 정확히 하나 규칙 동일 |
+| ad_info_uid / worker_user_uid / page_header_uid / page_template_uid | nullable FK | header/template 선택 사항 (둘 다 없으면 빈 스켈레톤 지면) |
 
 Unique: `(publish_uid, section_uid, region_uid, page)`
 

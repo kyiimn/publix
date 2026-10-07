@@ -91,7 +91,7 @@ const resolveActiveAdRegions = async (mediaUid: string): Promise<string[]> => {
  * @param edition - 선택된 판 정보
  * @param userUid - 작업 사용자 uid (createdUserUid 주입용)
  * @returns 생성된 PageLayout { uid, version }, 건너뛴 경우 null
- * @throws HttpError 422 if PagePlan에 pageHeaderUid도 pageTemplateUid도 없음 (InitialLayoutBuilder)
+ * @throws HttpError 404 if PagePlan/EditionInfo/PageStructInfo 없음 (InitialLayoutBuilder)
  * @throws HttpError 500 if 헤더/템플릿 storage 파일 읽기 실패 (InitialLayoutBuilder)
  *
  * @example
@@ -163,7 +163,7 @@ const createPageLayoutWithFile = async (
  * @param userUid - 작업 사용자 uid (createdUserUid 주입용)
  * @returns 생성된 PageLayoutAd uid, 건너뛴 경우 null
  * @throws HttpError 404 if PagePlan/EditionInfo not found (InitialLayoutBuilder)
- * @throws HttpError 422 if PagePlan에 pageHeaderUid도 pageTemplateUid도 없음 (InitialLayoutBuilder)
+ * @throws HttpError 404 if PagePlan/EditionInfo not found (InitialLayoutBuilder)
  * @throws HttpError 500 if 헤더/템플릿 storage 파일 읽기 실패 (InitialLayoutBuilder)
  *
  * @example

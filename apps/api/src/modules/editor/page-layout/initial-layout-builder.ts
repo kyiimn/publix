@@ -11,7 +11,7 @@ import {
   removeAdFramees,
   lockAllChildren,
 } from "./layout-sync-helpers";
-import { loadHeaderPage, loadTemplatePage } from "./layout-doc-loader";
+import { loadHeaderPage, loadTemplatePage, buildSkeleton } from "./layout-doc-loader";
 
 const logger = createLogger("InitialLayoutBuilder");
 
@@ -34,7 +34,7 @@ export type LayoutBuilderMode = "page" | "ad";
  * @param editionUid - EditionInfo uid
  * @param mode - `'page'` (헤더만 치환) 또는 `'ad'` (전체 children 치환)
  * @returns 조립된 초기 지면 데이터
- * @throws HttpError 422 if PagePlan에 pageHeaderUid도 pageTemplateUid도 없음
+ * @throws HttpError 404 if PagePlan/EditionInfo/PageStructInfo 없음
  * @throws HttpError 500 if storage 파일 읽기 실패
  */
 export class InitialLayoutBuilder {
@@ -76,11 +76,8 @@ export class InitialLayoutBuilder {
     } else if (plan.pageTemplateUid) {
       pageData = await loadTemplatePage(this._companyUid, plan.pageTemplateUid);
     } else {
-      throw new HttpError(
-        422,
-        "PagePlan에 PageHeader 또는 PageTemplate이 지정되어 있지 않습니다.",
-        "INITIAL_SOURCE_MISSING",
-      );
+      // 면머리/템플릿이 모두 없으면 빈 스켈레톤(지면 구조 치수만)으로 시작한다.
+      pageData = await buildSkeleton(plan.pageStructUid);
     }
 
     // 2. 텍스트 플레이스홀더 치환

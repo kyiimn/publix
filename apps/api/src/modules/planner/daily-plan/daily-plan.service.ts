@@ -203,9 +203,6 @@ export class PagePlanService {
     const nextHeader = data.pageHeaderUid !== undefined ? (data.pageHeaderUid as string | null) : existing.pageHeaderUid;
     const nextTemplate =
       data.pageTemplateUid !== undefined ? (data.pageTemplateUid as string | null) : existing.pageTemplateUid;
-    if ((nextHeader !== null) === (nextTemplate !== null)) {
-      throw new HttpError(422, "pageHeaderUid 또는 pageTemplateUid 중 하나는 반드시 선택되어야 합니다.", "HEADER_OR_TEMPLATE_REQUIRED");
-    }
 
     // 변경 여부 감지: pageHeaderUid/pageTemplateUid 중 실제로 바뀌었는지, adInfoUid가 바뀌었는지.
     const headerChanged =
@@ -443,7 +440,6 @@ export class PagePlanService {
    * @param nextHeader - 변경된 pageHeaderUid (string | null)
    * @param nextTemplate - 변경된 pageTemplateUid (string | null)
    * @returns 헤더 소스 PageHeader uid 또는 null
-   * @throws HttpError 422 if pageHeaderUid도 pageTemplateUid도 없는 경우 (이론상 도달 불가 — 상위에서 검증됨)
    */
   private _resolveHeaderSourceUid = async (
     companyUid: string,

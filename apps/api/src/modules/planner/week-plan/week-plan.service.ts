@@ -141,14 +141,6 @@ export class WeekPlanService {
     if (dto.pageHeaderUid !== undefined) data.pageHeaderUid = dto.pageHeaderUid;
     if (dto.pageTemplateUid !== undefined) data.pageTemplateUid = dto.pageTemplateUid;
 
-    // Enforce the "exactly one of header/template" rule against the resulting state.
-    const nextHeader = data.pageHeaderUid !== undefined ? (data.pageHeaderUid as string | null) : existing.pageHeaderUid;
-    const nextTemplate =
-      data.pageTemplateUid !== undefined ? (data.pageTemplateUid as string | null) : existing.pageTemplateUid;
-    if ((nextHeader !== null) === (nextTemplate !== null)) {
-      throw new HttpError(422, "pageHeaderUid 또는 pageTemplateUid 중 하나는 반드시 선택되어야 합니다.", "HEADER_OR_TEMPLATE_REQUIRED");
-    }
-
     try {
       const entity = await prisma.weekPlan.update({ where: { uid }, data, include: WEEK_PLAN_INCLUDE });
       logger.log("WeekPlan updated", { uid });
