@@ -13,7 +13,7 @@ import {
   Label,
 } from '@publix/ui';
 import { authChangePassword } from '@/lib/auth-api';
-import { getErrorMessage } from '@/lib/api';
+import { getErrorMessage } from '@publix/core';
 
 const changePasswordFormSchema = z
   .object({

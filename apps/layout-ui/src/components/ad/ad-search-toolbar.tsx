@@ -12,8 +12,8 @@ import {
   SelectItem,
   SelectTrigger,
   SelectValue,
+  cn,
 } from '@publix/ui';
-import { cn } from '@/lib/utils';
 import type { EditionResponse, SectionResponse, AdRegionResponse } from '@publix/dto';
 
 type AdSearchToolbarProps = {
@@ -35,14 +35,7 @@ type AdSearchToolbarProps = {
   onCreate: () => void;
 };
 
-const getSelectLabel = <T extends { uid: string; name: string }>(
-  items: T[],
-  value: string,
-  placeholder: string,
-): string => {
-  if (!value) return placeholder;
-  return items.find((item) => item.uid === value)?.name ?? placeholder;
-};
+
 
 export const AdSearchToolbar = ({
   pubDate,

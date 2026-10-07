@@ -25,7 +25,7 @@ import type {
   FontMetaResponse,
   ColorMetaResponse,
 } from '@publix/dto';
-import { fetchApi, fetchBlob, arrayBufferToBase64 } from '@/lib/api';
+import { fetchApi, fetchBlob, arrayBufferToBase64 } from '@publix/core';
 
 const getApiOrigin = (): string => import.meta.env.VITE_API_ORIGIN ?? '';
 

@@ -27,27 +27,24 @@ import {
   CardHeader,
   CardTitle,
   toast,
+  type NavGroup,
 } from '@publix/ui';
-import { AppShell, type NavGroup } from '@/components/layout/app-shell';
-import { MediaSelector } from '@/components/layout/media-selector';
-import { OpenAdLayoutDialog, type EditionOption } from '@/components/page-layout-ad/open-ad-layout-dialog';
-import { SetAdRegionDialog } from '@/components/page-layout-ad/set-ad-region-dialog';
-import { CopyLayoutDialog } from '@/components/page-layout/copy-layout-dialog';
-import { LayoutEditor, type PageInfo, type LayoutEditorHandle } from '@/components/editor/layout-editor';
-import { ProofPrinterSelectDialog } from '@/components/printer-info/proof-printer-select-dialog';
+import { AppShell, MediaSelector } from '@/components/layout';
+import { OpenAdLayoutDialog, SetAdRegionDialog, type EditionOption } from '@/components/page-layout-ad';
+import { CopyLayoutDialog } from '@/components/page-layout';
+import { LayoutEditor, type PageInfo, type LayoutEditorHandle, type ZoomMode } from '@/components/editor';
+import { ProofPrinterSelectDialog } from '@/components/printer-info';
 import { useWorkspace } from '@/contexts/workspace-context';
 import { AdEditorDialogProvider } from '@/contexts/ad-editor-dialog-context';
 import { UnitProvider } from '@/contexts/unit-context';
 import { useUnsavedChangesGuard } from '@/hooks/use-unsaved-changes-guard';
 import { SidebarAutoToggle } from '@/hooks/use-sidebar-auto-toggle';
-import { fetchApi, ApiError, buildQueryString, getErrorMessage } from '@/lib/api';
+import { fetchApi, ApiError, buildQueryString, getErrorMessage, createLogger } from '@publix/core';
 import { setLock, clearLock, transitionLock, peekLock } from '@/lib/layout-lock';
 import { formatPubDate } from '@/lib/utils';
-import { createLogger } from '@publix/core';
 import type { PageData, BoxData } from 'layout-element/react';
 import { extractEditorMetadata, injectEditorMetadata, type EditorMetadata } from '@/lib/editor-metadata';
 import { useAuth } from '@/stores/auth-store';
-import type { ZoomMode } from '@/components/editor/zoom-bar';
 import type {
   EditionListResponse,
   EditionResponse,
@@ -126,7 +123,7 @@ export const Route = createFileRoute('/ad-editor')({
 });
 
 function AdEditorPage(): React.ReactElement {
-  const { mediaUid, medias } = useWorkspace();
+  const { mediaUid } = useWorkspace();
   const { user } = useAuth();
   const [pubDate, setPubDate] = React.useState<string>(today());
 
@@ -151,7 +148,7 @@ function AdEditorPage(): React.ReactElement {
   const [openDialogError, setOpenDialogError] = React.useState<string | null>(null);
   const [pageLayouts, setPageLayouts] = React.useState<AdLayoutListResponse['items']>([]);
   const [editions, setEditions] = React.useState<EditionOption[]>([]);
-  const [submitting, setSubmitting] = React.useState(false);
+  const [submitting] = React.useState(false);
   const [currentEditionUid, setCurrentEditionUid] = React.useState('');
   const [copyDialogOpen, setCopyDialogOpen] = React.useState(false);
   const [allEditions, setAllEditions] = React.useState<EditionResponse[]>([]);

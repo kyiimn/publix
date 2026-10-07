@@ -1,15 +1,12 @@
 import * as React from 'react';
 import {
-  ContextMenu,
   ContextMenuCheckboxItem,
-  ContextMenuContent,
   ContextMenuItem,
   ContextMenuLabel,
   ContextMenuSeparator,
   ContextMenuSub,
   ContextMenuSubContent,
   ContextMenuSubTrigger,
-  ContextMenuTrigger,
   Kbd,
   KbdGroup,
 } from '@publix/ui';
@@ -146,12 +143,3 @@ export function renderContextMenuItems(
     );
   });
 }
-
-export {
-  ContextMenu,
-  ContextMenuContent,
-  ContextMenuItem,
-  ContextMenuSeparator,
-  ContextMenuTrigger,
-};
-export { ContextMenuCheckboxItem, ContextMenuLabel, ContextMenuSub, ContextMenuSubContent, ContextMenuSubTrigger } from '@publix/ui';

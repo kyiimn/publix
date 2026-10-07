@@ -2,10 +2,9 @@ import { createFileRoute, useNavigate } from '@tanstack/react-router';
 import * as React from 'react';
 import type { OnChangeFn, SortingState } from '@tanstack/react-table';
 import { z } from 'zod';
-import { columns } from '@/components/ad-info/columns';
-import { AdInfoDialog, type AdInfoFormData } from '@/components/ad-info/ad-info-dialog';
+import { columns, AdInfoDialog, type AdInfoFormData } from '@/components/ad-info';
 import type { AdInfoResponse, AdInfoListResponse, MediaResponse, MediaListResponse } from '@publix/dto';
-import { fetchApi, ApiError, buildQueryString } from '@/lib/api';
+import { fetchApi, ApiError, buildQueryString } from '@publix/core';
 import {
   DataTable,
   Input,

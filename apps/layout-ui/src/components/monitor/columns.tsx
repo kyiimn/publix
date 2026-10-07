@@ -1,7 +1,6 @@
 import type { ColumnDef } from '@tanstack/react-table';
-import { DataTableColumnHeader } from '@publix/ui';
+import { DataTableColumnHeader, cn } from '@publix/ui';
 import { PrintControlRow, PRINT_STATUS_LABELS, PRINT_STATUS_STYLES, PAGE_STATUS_LABELS, PAGE_STATUS_STYLES } from '@publix/dto';
-import { cn } from '@/lib/utils';
 
 const COLOR_TYPE_LABELS: Record<string, string> = {
   CMYK: '컬러',

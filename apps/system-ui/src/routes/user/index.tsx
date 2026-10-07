@@ -2,10 +2,9 @@ import { createFileRoute, useNavigate } from '@tanstack/react-router';
 import * as React from 'react';
 import type { OnChangeFn, SortingState } from '@tanstack/react-table';
 import { z } from 'zod';
-import { createColumns } from '@/components/user/columns';
-import { UserDialog, type UserFormData, type UserEditFormData } from '@/components/user/user-dialog';
+import { createColumns, UserDialog, type UserFormData, type UserEditFormData } from '@/components/user';
 import type { UserResponse, UserListResponse, CompanyResponse, CompanyListResponse, DeptResponse, DeptListResponse, CheckLoginIdResponse, MediaListResponse } from '@publix/dto';
-import { fetchApi, ApiError, buildQueryString } from '@/lib/api';
+import { fetchApi, ApiError, buildQueryString } from '@publix/core';
 import {
   DataTable,
   Input,

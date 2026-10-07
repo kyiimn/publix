@@ -13,8 +13,6 @@ import {
 import { type PageInfo } from '@/components/editor/layout-editor';
 import type { SidebarTab } from '@/lib/editor-metadata';
 
-export type { PageInfo };
-
 /**
  * {@link EditorSidebar}의 ref를 통해 외부에서 읽을 수 있는 메서드.
  * 사이드바의 현재 필터 상태를 수집하는 데 사용한다.

@@ -2,7 +2,7 @@ import * as React from 'react';
 import type { PageData, EditManager } from 'layout-element/react';
 import { SelectionRange, type LayoutPageElement } from 'layout-element';
 import { readPageDataFlushed } from '@/lib/read-page-data';
-import type { ToolbarMode } from '@/components/editor/editor-mode-toolbar';
+import type { ToolbarMode } from '@/components/editor';
 
 /**
  * 편집기 스냅샷 — undo/redo 한 단위를 구성하는 직렬화 가능한 상태.

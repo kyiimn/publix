@@ -19,10 +19,10 @@ import {
   Printer,
   Paintbrush,
 } from 'lucide-react';
-import { SidebarProvider, TooltipProvider, useRouteSearchMemory } from '@publix/ui';
-import { AppShell, type NavGroup } from '@/components/layout/app-shell';
+import { SidebarProvider, TooltipProvider, useRouteSearchMemory, type NavGroup } from '@publix/ui';
+import { AppShell } from '@/components/layout';
 import { UnitProvider } from '@/contexts/unit-context';
-import { UnitInfoDialog } from '@/components/unit-info/unit-info-dialog';
+import { UnitInfoDialog } from '@/components/unit-info';
 import { useAuth } from '@/stores/auth-store';
 
 const MEDIA_FILTER_ITEMS = new Set([

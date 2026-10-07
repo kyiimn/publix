@@ -55,7 +55,6 @@ Load root `RULES.md` before any task. Load only the needed anchor.
 
 - **@publix/ui** — shared shadcn/ui package (Base UI backend) in `packages/ui`; import all UI components, data-table, hooks, and `cn()` from `@publix/ui`
 - Never modify @publix/ui components directly in app code — wrap instead
-- `cn()` is re-exported from `src/lib/utils.ts` for backward compatibility
 - **This app has no `components.json`** — the shadcn CLI runs only in `packages/ui`. To add components or change the theme, run the CLI there (`npx shadcn@latest add ...` / `npx shadcn@latest apply --preset <code> --only theme`)
 - Tailwind 4 theming comes from `packages/ui/src/theme.css` — imported by `src/index.css` along with `@source "../../../packages/ui/src"` (both required)
 - Do not declare `:root`/`.dark` design tokens in this app's CSS — `theme.css` is the single source

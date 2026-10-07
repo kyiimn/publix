@@ -1,6 +1,6 @@
 import * as React from 'react';
 import type { MediaResponse, MediaListResponse } from '@publix/dto';
-import { fetchApi } from '@/lib/api';
+import { fetchApi } from '@publix/core';
 import { useAuth } from '@/stores/auth-store';
 
 type WorkspaceContextType = {

@@ -1,6 +1,6 @@
 import * as React from 'react';
-import { cn } from '@/lib/utils';
 import {
+  cn,
   Button,
   Tooltip,
   TooltipContent,
@@ -42,7 +42,7 @@ import {
   type TableDiagonalSide,
   isBorderSideEnabled,
 } from '@/components/editor/table-border-utils';
-import type { PartialTdStyle } from '@/components/editor/popover/td-style-dialog';
+import type { PartialTdStyle } from '@/components/editor/popover';
 import { type ToolbarColorOption, getColorHex } from '@/components/editor/toolbar/shared';
 
 const TABLE_BORDER_STYLE_OPTIONS: ReadonlyArray<{ value: BoxBorderStyle; label: string }> = [

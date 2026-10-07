@@ -1,7 +1,7 @@
 import * as React from 'react';
 import { createFileRoute, redirect, useNavigate } from '@tanstack/react-router';
 import { z } from 'zod';
-import { createLogger } from '@publix/core';
+import { createLogger, fetchApi, ApiError, buildQueryString, getErrorMessage } from '@publix/core';
 import type {
   ImageListResponse,
   ImageResponse,
@@ -13,7 +13,6 @@ import type {
   RegionResponse,
 } from '@publix/dto';
 import { useWorkspace } from '@/contexts/workspace-context';
-import { fetchApi, ApiError, buildQueryString, getErrorMessage } from '@/lib/api';
 import {
   useDebouncedSearch,
   AlertDialog,
@@ -26,10 +25,7 @@ import {
   AlertDialogTitle,
 } from '@publix/ui';
 import { MediaThumbnailCard, MediaPagination, imageToMediaItem } from '@/components/media';
-import { ImageSearchToolbar } from '@/components/image/image-search-toolbar';
-import { ImageDetailSidebar } from '@/components/image/image-detail-sidebar';
-import { ImageUploadDialog } from '@/components/image/image-upload-dialog';
-import type { ImageFormData } from '@/components/image/types';
+import { ImageSearchToolbar, ImageDetailSidebar, ImageUploadDialog, type ImageFormData } from '@/components/image';
 
 const logger = createLogger('DeskImage');
 

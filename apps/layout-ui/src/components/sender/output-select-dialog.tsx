@@ -12,7 +12,7 @@ import {
   RadioGroupItem,
   Label,
 } from '@publix/ui';
-import { fetchApi, getErrorMessage } from '@/lib/api';
+import { fetchApi, getErrorMessage } from '@publix/core';
 
 interface OutputSelectDialogProps {
   open: boolean;

@@ -2,20 +2,18 @@ import { createFileRoute, useNavigate } from '@tanstack/react-router';
 import * as React from 'react';
 import type { OnChangeFn, SortingState } from '@tanstack/react-table';
 import { z } from 'zod';
-import { columns } from '@/components/text-style-preset/columns';
 import {
+  columns,
   TextStylePresetEditor,
-  type TextStylePresetEditorForm,
-  type TextStylePresetEditorMode,
-} from '@/components/text-style-preset/text-style-preset-editor';
-import {
-  type StyleEntry,
   disassembleStyleToEntries,
   assembleStyleFromEntries,
-} from '@/components/text-style-preset/text-style-preset-entries';
-import type { FontOption, ColorOption } from '@/components/editor/text-style-panel';
+  type TextStylePresetEditorForm,
+  type TextStylePresetEditorMode,
+  type StyleEntry,
+} from '@/components/text-style-preset';
+import type { FontOption, ColorOption } from '@/components/editor';
 import type { TextStylePresetResponse, TextStylePresetListResponse, MediaListResponse } from '@publix/dto';
-import { fetchApi, ApiError, buildQueryString } from '@/lib/api';
+import { fetchApi, ApiError, buildQueryString, createLogger } from '@publix/core';
 import {
   DataTable,
   AlertDialog,
@@ -41,7 +39,6 @@ import {
   SplitPaneBar,
 } from '@publix/ui';
 import { Plus } from 'lucide-react';
-import { createLogger } from '@publix/core';
 
 const logger = createLogger('TextStylePreset');
 

@@ -38,9 +38,9 @@ import {
   Popover,
   PopoverContent,
   PopoverTrigger,
+  cn,
 } from '@publix/ui';
 import { Check, ChevronsUpDown } from 'lucide-react';
-import { cn } from '@/lib/utils';
 import { useSelectDefault } from '@/hooks/use-select-default';
 
 const colorTypeItems = [
@@ -101,10 +101,7 @@ const buildCompositeValue = (pageHeaderUid: string | undefined, pageTemplateUid:
  * @example
  * formatPubDate("20260727") // "2026-07-27"
  */
-const formatPubDate = (pubDate: string): string => {
-  if (pubDate.length !== 8 || !/^\d{8}$/.test(pubDate)) return pubDate;
-  return `${pubDate.slice(0, 4)}-${pubDate.slice(4, 6)}-${pubDate.slice(6, 8)}`;
-};
+
 
 /**
  * Form data for the "새 지면 만들기" dialog.
@@ -160,11 +157,6 @@ interface NewPageLayoutDialogProps {
   onLoadAdInfos: () => Promise<AdInfoResponse[]>;
   onLoadPageNames: () => Promise<string[]>;
 }
-
-/** Build an optional Uid field spread — returns `{}` when value is null. */
-const buildOptionalUid = (key: 'adInfoUid' | 'pageHeaderUid' | 'pageTemplateUid', value: string | null): Record<string, string | undefined> => {
-  return value ? { [key]: value } : {};
-};
 
 export function NewPageLayoutDialog({
   open,

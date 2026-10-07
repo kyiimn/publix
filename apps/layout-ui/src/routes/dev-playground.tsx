@@ -1,7 +1,7 @@
 import * as React from 'react';
 import { createFileRoute, redirect } from '@tanstack/react-router';
 import { SidebarProvider, TooltipProvider } from '@publix/ui';
-import { LayoutEditor } from '@/components/editor/layout-editor';
+import { LayoutEditor } from '@/components/editor';
 import { UnitProvider } from '@/contexts/unit-context';
 import type { PageData } from 'layout-element/react';
 

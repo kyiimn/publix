@@ -16,15 +16,14 @@ import {
   Tabs,
   TabsList,
   TabsTrigger,
+  PanelResizer,
 } from '@publix/ui';
-import { fetchApi, buildQueryString, getErrorMessage } from '@/lib/api';
+import { fetchApi, buildQueryString, getErrorMessage } from '@publix/core';
 import { useAutoRefresh } from '@/hooks/use-auto-refresh';
-import { LayoutEditor } from '@/components/editor/layout-editor';
+import { LayoutEditor } from '@/components/editor';
 import type { PageData } from 'layout-element/react';
 import type { EditionListResponse, PrintControlRow, PrintControlListResponse } from '@publix/dto';
-import { PanelResizer } from '@/components/monitor/panel-resizer';
-import { PageThumbnailGrid, rowKey } from '@/components/monitor/page-thumbnail-grid';
-import { columns } from '@/components/monitor/columns';
+import { PageThumbnailGrid, rowKey, columns } from '@/components/monitor';
 
 const COLOR_TYPE_LABELS: Record<string, string> = {
   CMYK: '컬러',

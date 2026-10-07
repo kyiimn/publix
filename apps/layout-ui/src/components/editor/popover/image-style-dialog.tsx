@@ -96,15 +96,7 @@ function nullableUnitChange(handler: (value: number | null) => void): React.Chan
   };
 }
 
-function buildPartialImageStyle(
-  field: keyof ImageStyle,
-  value: number | string | OverlapPadding | OverlapMode | null,
-): PartialImageStyle {
-  const partial: PartialImageStyle = {};
-  (partial as Record<string, number | string | OverlapPadding | OverlapMode | undefined>)[field] =
-    value === null ? undefined : value;
-  return partial;
-}
+
 
 type ImageTypingState = {
   x: number | null;
@@ -117,15 +109,7 @@ type ImageTypingState = {
   overlapPaddingLeft: number | null;
 };
 
-const isTypingField = (field: keyof ImageTypingState): boolean =>
-  field === 'x'
-  || field === 'y'
-  || field === 'width'
-  || field === 'height'
-  || field === 'overlapPaddingTop'
-  || field === 'overlapPaddingRight'
-  || field === 'overlapPaddingBottom'
-  || field === 'overlapPaddingLeft';
+
 
 const extractImageTypingState = (prop: PartialImageStyle | undefined): ImageTypingState => ({
   x: prop?.x ?? null,

@@ -46,9 +46,9 @@ import {
   Popover,
   PopoverContent,
   PopoverTrigger,
+  cn,
 } from '@publix/ui';
 import { Check, ChevronsUpDown } from 'lucide-react';
-import { cn } from '@/lib/utils';
 import { useSelectDefault } from '@/hooks/use-select-default';
 
 const colorTypeItems = [
@@ -109,10 +109,7 @@ const buildCompositeValue = (pageHeaderUid: string | undefined, pageTemplateUid:
  * @example
  * formatPubDate("20260727") // "2026-07-27"
  */
-const formatPubDate = (pubDate: string): string => {
-  if (pubDate.length !== 8 || !/^\d{8}$/.test(pubDate)) return pubDate;
-  return `${pubDate.slice(0, 4)}-${pubDate.slice(4, 6)}-${pubDate.slice(6, 8)}`;
-};
+
 
 /**
  * Form data for the PagePlan dialog.

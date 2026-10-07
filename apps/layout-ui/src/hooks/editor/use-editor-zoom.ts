@@ -1,5 +1,5 @@
 import * as React from 'react';
-import { ZOOM_SLIDER_MIN, ZOOM_SLIDER_MAX, ZOOM_WHEEL_STEP, type ZoomMode } from '@/components/editor/zoom-bar';
+import { ZOOM_SLIDER_MIN, ZOOM_SLIDER_MAX, ZOOM_WHEEL_STEP, type ZoomMode } from '@/components/editor';
 
 const INITIAL_CONTAINER_SIZE = { width: 0, height: 0 };
 const PADDING = 32;

@@ -14,7 +14,7 @@ import {
   Separator,
 } from '@publix/ui';
 import type { ImageObjectFit, OverlapMode } from 'layout-element/react';
-import type { PartialImageStyle, OverlapPadding } from '@/components/editor/popover/image-style-dialog';
+import type { PartialImageStyle, OverlapPadding } from '@/components/editor/popover';
 import { WrapPathIcon, WrapBoxIcon, WrapNoneIcon } from '@/icons';
 import { ChevronsDownUpIcon } from 'lucide-react';
 

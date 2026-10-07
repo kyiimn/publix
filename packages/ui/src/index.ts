@@ -69,6 +69,7 @@ export * from './contexts/route-search-memory-context';
 
 // ── Layout ─────────────────────────────────────────────────────────────────
 export * from './components/layout/app-shell';
+export * from './components/layout/panel-resizer';
 
 // ── Logo ───────────────────────────────────────────────────────────────────
 export * from './components/Logo';

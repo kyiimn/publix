@@ -10,7 +10,7 @@ import {
   type TableBorderSide,
   type TableBorderFaceValue,
   type TableDiagonalSide,
-} from '@/components/editor/table-border-utils';
+} from '@/components/editor';
 
 type UseEditorTableActionsOptions = {
   /** EditManager ref — cellSelectionChange 이벤트 구독용. */

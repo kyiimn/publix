@@ -11,7 +11,7 @@ import {
   Input,
   Label,
 } from '@publix/ui';
-import { getErrorMessage } from '@/lib/api';
+import { getErrorMessage } from '@publix/core';
 import { useAuth } from '@/stores/auth-store';
 
 export const LoginPage = (): React.ReactElement => {

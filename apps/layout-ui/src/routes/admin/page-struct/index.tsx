@@ -2,11 +2,10 @@ import { createFileRoute, useNavigate } from '@tanstack/react-router';
 import * as React from 'react';
 import type { OnChangeFn, SortingState } from '@tanstack/react-table';
 import { z } from 'zod';
-import { columns } from '@/components/page-struct/columns';
-import { PageStructDialog, type PageStructFormData } from '@/components/page-struct/page-struct-dialog';
-import type { TextStyleSetting, ParagraphStyleSetting } from '@/components/editor/text-style';
+import { columns, PageStructDialog, type PageStructFormData } from '@/components/page-struct';
+import type { TextStyleSetting, ParagraphStyleSetting } from '@/components/editor';
 import type { PageStructResponse, PageStructListResponse, MediaResponse, MediaListResponse } from '@publix/dto';
-import { fetchApi, ApiError, buildQueryString } from '@/lib/api';
+import { fetchApi, ApiError, buildQueryString } from '@publix/core';
 import {
   DataTable,
   Input,

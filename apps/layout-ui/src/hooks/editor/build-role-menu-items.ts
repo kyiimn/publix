@@ -1,12 +1,12 @@
 import type { BoxRole } from 'layout-element/react';
-import type { ContextMenuItemDescriptor } from '@/components/editor/context-menu';
 import {
   EMPTY_BOX_ROLE_OPTIONS,
   IMAGE_ROLE_OPTIONS,
   PARAGRAPH_ROLE_OPTIONS,
   ROLE_MENU_LABEL_BY_CONTENT_TYPE,
+  type ContextMenuItemDescriptor,
   type RoleOption,
-} from '@/components/editor/box-role';
+} from '@/components/editor';
 
 /**
  * 콘텐츠 타입별 역할 옵션을 반환한다.

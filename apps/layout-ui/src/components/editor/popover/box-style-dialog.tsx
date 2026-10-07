@@ -15,7 +15,7 @@ import {
   SelectValue,
   cmykToHex,
 } from '@publix/ui';
-import { fetchApi } from '@/lib/api';
+import { fetchApi } from '@publix/core';
 import type { ColorInfoListResponse } from '@publix/dto';
 import type { BoxRole, BoxBorderStyle, BoxPosition } from 'layout-element/react';
 import { BOX_POSITION_OPTIONS } from '@/components/editor/box-position';
@@ -87,23 +87,6 @@ function nullableUnitChange(handler: (value: number | null) => void): React.Chan
   };
 }
 
-/**
- * 단일 필드 변경만 담은 `PartialBoxStyle`을 생성한다.
- * 값이 `null`이면 해당 필드를 `undefined`로 표기하여 부모가 "값 제거/무시"로 해석하게 한다.
- *
- * @param field - 변경할 박스 스타일 필드명
- * @param value - 새 값. `null`이면 필드가 제거됨을 의미
- * @returns 단일 필드만 포함하는 부분 스타일 객체
- * @example
- * buildPartialBoxStyle('borderStyle', 'dashed') // { borderStyle: 'dashed' }
- * buildPartialBoxStyle('borderColor', null)     // { borderColor: undefined }
- */
-function buildPartialBoxStyle(field: keyof BoxStyle, value: number | string | null): PartialBoxStyle {
-  const partial: PartialBoxStyle = {};
-  (partial as Record<string, number | string | undefined>)[field] = value === null ? undefined : value;
-  return partial;
-}
-
 type BoxTypingState = {
   paddingTop: number | null;
   paddingRight: number | null;
@@ -117,17 +100,7 @@ type BoxTypingState = {
   priority: number | null;
 };
 
-const isBoxTypingField = (field: keyof BoxStyle): field is keyof BoxTypingState =>
-  field === 'paddingTop'
-  || field === 'paddingRight'
-  || field === 'paddingBottom'
-  || field === 'paddingLeft'
-  || field === 'borderTopWidth'
-  || field === 'borderRightWidth'
-  || field === 'borderBottomWidth'
-  || field === 'borderLeftWidth'
-  || field === 'zIndex'
-  || field === 'priority';
+
 
 const setBoxTypingField = (
   prev: BoxTypingState,

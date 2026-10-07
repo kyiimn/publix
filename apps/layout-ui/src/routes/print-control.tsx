@@ -3,9 +3,8 @@ import { createFileRoute, Outlet, redirect } from '@tanstack/react-router';
 import { MonitorDot, Printer, Send } from 'lucide-react';
 import { useAuth } from '@/stores/auth-store';
 import { UnitProvider } from '@/contexts/unit-context';
-import { SidebarProvider, TooltipProvider } from '@publix/ui';
-import { AppShell, type NavGroup } from '@/components/layout/app-shell';
-import { MediaSelector } from '@/components/layout/media-selector';
+import { SidebarProvider, TooltipProvider, type NavGroup } from '@publix/ui';
+import { AppShell, MediaSelector } from '@/components/layout';
 
 const MONITOR_ITEMS = [
   { label: '지면 모니터링', icon: MonitorDot, to: '/print-control/monitor' as const },

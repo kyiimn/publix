@@ -20,9 +20,9 @@ import {
   Textarea,
   Switch,
   Separator,
+  cn,
 } from '@publix/ui';
 import { useSelectDefault } from '@/hooks/use-select-default';
-import { cn } from '@/lib/utils';
 import { IMAGE_TYPE_OPTIONS } from '@/components/media';
 import type { ImageFormData } from './types';
 

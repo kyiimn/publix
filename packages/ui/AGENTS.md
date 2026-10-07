@@ -78,9 +78,6 @@ The shadcn CLI needs, in `packages/ui`: a `components.json`, a `vite.config.*` f
 ```typescript
 // All components, data-table, hooks, and utilities from one barrel
 import { Button, Select, Dialog, DataTable, cn, useIsMobile, cmykToHex } from '@publix/ui';
-
-// App-local backward-compat shim (apps re-export cn via their @/lib/utils)
-import { cn } from '@/lib/utils'; // still works — defined as `export { cn } from '@publix/ui'`
 ```
 
 ## COMMANDS

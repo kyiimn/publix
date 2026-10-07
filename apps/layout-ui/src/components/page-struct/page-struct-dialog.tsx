@@ -31,8 +31,20 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@publix/ui';
-import { fetchApi } from '@/lib/api';
-import { LayoutEditor } from '@/components/editor/layout-editor';
+import { fetchApi } from '@publix/core';
+import {
+  LayoutEditor,
+  TextStyleSetting,
+  ParagraphStyleSetting,
+  DEFAULT_TEXT_STYLE_SETTING,
+  DEFAULT_PARAGRAPH_STYLE_SETTING,
+  clampFontWeight,
+  TextStylePanel,
+  ColumnSettingPanel,
+  computeEqualColumnWidths,
+  padColumnWidths,
+  computeEditableWidth,
+} from '@/components/editor';
 import type {
   PageData,
   TextStyle,
@@ -42,10 +54,6 @@ import type {
   VerticalAlign,
   HangingPunctuationConfig,
 } from 'layout-element/react';
-import { TextStyleSetting, ParagraphStyleSetting, DEFAULT_TEXT_STYLE_SETTING, DEFAULT_PARAGRAPH_STYLE_SETTING, clampFontWeight } from '@/components/editor/text-style';
-import { TextStylePanel } from '@/components/editor/text-style-panel';
-import { ColumnSettingPanel } from '@/components/editor/column-setting-panel';
-import { computeEqualColumnWidths, padColumnWidths, computeEditableWidth } from '@/components/editor/column-setting';
 import { useSelectDefault } from '@/hooks/use-select-default';
 
 type FontOption = { name: string };

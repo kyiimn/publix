@@ -1,6 +1,5 @@
 import * as React from 'react';
-import { cn } from '@/lib/utils';
-import { Button, ButtonGroup, Slider } from '@publix/ui';
+import { cn, Button, ButtonGroup, Slider } from '@publix/ui';
 import { Settings2, MoveHorizontalIcon, ExpandIcon } from 'lucide-react';
 
 /**

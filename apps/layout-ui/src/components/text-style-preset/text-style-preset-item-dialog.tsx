@@ -27,9 +27,7 @@ import {
   getEntrySelectOptions,
   useEntryDisplayValue,
 } from './text-style-preset-entries';
-import type { FontOption, ColorOption } from '@/components/editor/text-style-panel';
-
-export type { StyleEntry };
+import type { FontOption, ColorOption } from '@/components/editor';
 
 interface TextStylePresetItemDialogProps {
   open: boolean;

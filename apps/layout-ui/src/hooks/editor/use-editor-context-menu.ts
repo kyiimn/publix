@@ -12,14 +12,10 @@ import {
   type EditManagerEvent,
 } from 'layout-element/react';
 import { LayoutTableCellElement, LayoutTableElement, type TableKeyboardController } from 'layout-element';
-import type { ContextMenuItemDescriptor } from '@/components/editor/context-menu';
-import { resolveParagraphFromLayout, resolveParagraphsFromLayouts, type ColumnSetting } from '@/components/editor/column-setting';
 import {
+  resolveParagraphFromLayout,
+  resolveParagraphsFromLayouts,
   NONE_ROLE_OPTION,
-  type LayoutEditorRole,
-} from '@/components/editor/box-role';
-import { buildRoleMenuItems, getBaseRoleOptions } from '@/hooks/editor/build-role-menu-items';
-import {
   recomputeSelectionTextStyle,
   recomputeSelectionParagraphStyle,
   recomputeSelectionColumnSetting,
@@ -30,15 +26,17 @@ import {
   buildSelectionKey,
   mergeTextStyle,
   mergeParagraphStyle,
-} from '@/components/editor/layout-editor-utils';
-import type { PartialBoxStyle } from '@/components/editor/popover/box-style-dialog';
-import type { PartialImageStyle } from '@/components/editor/popover/image-style-dialog';
-import type { PartialTdStyle } from '@/components/editor/popover/td-style-dialog';
-import { fetchApi } from '@/lib/api';
+  BOX_POSITION_OPTIONS,
+  type ContextMenuItemDescriptor,
+  type ColumnSetting,
+  type LayoutEditorRole,
+} from '@/components/editor';
+import { buildRoleMenuItems, getBaseRoleOptions } from '@/hooks/editor/build-role-menu-items';
+import type { PartialBoxStyle, PartialImageStyle, PartialTdStyle } from '@/components/editor/popover';
+import { fetchApi } from '@publix/core';
 import type { PagePatternResponse } from '@publix/dto';
 import { normalizePatternBoxData } from '@/lib/pattern-data';
-import { BOX_POSITION_OPTIONS } from '@/components/editor/box-position';
-import type { ZIndexOrder } from '@/components/editor/toolbar/shared';
+import type { ZIndexOrder } from '@/components/editor/toolbar';
 
 type EditorContextMenuTarget = LayoutBoxElement | null;
 

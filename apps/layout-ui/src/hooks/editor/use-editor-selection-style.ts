@@ -1,11 +1,7 @@
 import * as React from 'react';
 import type { EditManager, EditManagerEvent, LayoutElement, TextStyle, ParagraphStyle } from 'layout-element/react';
-import { resolveParagraphsFromLayouts, type ColumnSetting } from '@/components/editor/column-setting';
-import type { PartialBoxStyle } from '@/components/editor/popover/box-style-dialog';
-import type { PartialImageStyle } from '@/components/editor/popover/image-style-dialog';
-import type { PartialTdStyle } from '@/components/editor/popover/td-style-dialog';
-import type { LayoutTableCellElement } from 'layout-element';
 import {
+  resolveParagraphsFromLayouts,
   recomputeSelectionTextStyle,
   recomputeSelectionParagraphStyle,
   recomputeSelectionColumnSetting,
@@ -13,7 +9,10 @@ import {
   computeSelectionImageStyle,
   computeSelectionTdStyle,
   resolveTdsFromLayouts,
-} from '@/components/editor/layout-editor-utils';
+  type ColumnSetting,
+} from '@/components/editor';
+import type { PartialBoxStyle, PartialImageStyle, PartialTdStyle } from '@/components/editor/popover';
+import type { LayoutTableCellElement } from 'layout-element';
 
 /**
  * 두 부분 스타일 객체를 필드 단위로 비교한다.

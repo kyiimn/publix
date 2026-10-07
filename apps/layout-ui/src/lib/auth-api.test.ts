@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { authLogin, authLogout, authMe } from './auth-api';
-import { ApiError } from './api';
+import { ApiError } from '@publix/core';
 import type { MeResponse } from '@publix/dto';
 
 describe('auth-api', () => {

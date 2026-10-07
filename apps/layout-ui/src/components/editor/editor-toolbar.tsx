@@ -1,17 +1,19 @@
 import * as React from 'react';
 import { Separator } from '@publix/ui';
-import { BoxToolbarGroup } from '@/components/editor/toolbar/box-toolbar-group';
-import { TableToolbarGroup } from '@/components/editor/toolbar/table-toolbar-group';
-import { EditToolbarGroup } from '@/components/editor/toolbar/edit-toolbar-group';
-import { TextStyleToolbarGroup } from '@/components/editor/toolbar/text-style-toolbar-group';
-import { ImageStyleToolbarGroup } from '@/components/editor/toolbar/image-style-toolbar-group';
+import {
+  BoxToolbarGroup,
+  TableToolbarGroup,
+  EditToolbarGroup,
+  TextStyleToolbarGroup,
+  ImageStyleToolbarGroup,
+  type ToolbarColorOption,
+  type ToolbarFontOption,
+  type ZIndexOrder,
+} from '@/components/editor/toolbar';
 import type { BoxPosition, BoxBorderStyle, TextStyle, ParagraphStyle } from 'layout-element/react';
-import { type PartialBoxStyle } from '@/components/editor/popover/box-style-dialog';
-import { type PartialImageStyle } from '@/components/editor/popover/image-style-dialog';
-import { type PartialTdStyle } from '@/components/editor/popover/td-style-dialog';
+import type { PartialBoxStyle, PartialImageStyle, PartialTdStyle } from '@/components/editor/popover';
 import { type TableBorderSide, type TableBorderFaceValue, type TableDiagonalSide } from '@/components/editor/table-border-utils';
-import { type ToolbarColorOption, type ToolbarFontOption, type ZIndexOrder } from '@/components/editor/toolbar/shared';
-import { fetchApi } from '@/lib/api';
+import { fetchApi } from '@publix/core';
 import type { ColorInfoListResponse, FontInfoListResponse, TextStylePresetListResponse } from '@publix/dto';
 
 /** 툴바 스타일 프리셋 옵션 — code 엔드포인트에서 로드한 텍스트 스타일 프리셋 */

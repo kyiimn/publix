@@ -1,15 +1,10 @@
 /**
- * App-local utility re-exports for layout-ui.
+ * layout-ui specific formatting helpers.
  *
- * `cn` now lives in `@publix/ui` — it is re-exported here so existing
- * `@/lib/utils` imports keep working. The date/size formatting helpers
- * below are layout-ui specific and stay local.
+ * Cross-app `cn` lives in `@publix/ui` and must be imported from there directly.
  *
  * @module lib/utils
  */
-import { cn } from '@publix/ui';
-
-export { cn };
 
 /**
  * Format an ISO date string into "YYYY-MM-DD HH:mm" for display.

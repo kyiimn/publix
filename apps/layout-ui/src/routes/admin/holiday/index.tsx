@@ -2,11 +2,9 @@ import { createFileRoute, useNavigate } from '@tanstack/react-router';
 import * as React from 'react';
 import type { OnChangeFn } from '@tanstack/react-table';
 import { z } from 'zod';
-import { columns } from '@/components/holiday/columns';
-import { HolidayDialog, type HolidayFormData } from '@/components/holiday/holiday-dialog';
-import { HolidayPublicDialog } from '@/components/holiday/holiday-public-dialog';
+import { columns, HolidayDialog, HolidayPublicDialog, type HolidayFormData } from '@/components/holiday';
 import type { HolidayResponse, HolidayListResponse, MediaResponse, MediaListResponse, HolidayBatchCreateResponse, PublicHolidayItemResponse } from '@publix/dto';
-import { fetchApi, ApiError, buildQueryString } from '@/lib/api';
+import { fetchApi, ApiError, buildQueryString } from '@publix/core';
 import {
   DataTable,
   Input,

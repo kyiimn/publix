@@ -2,14 +2,14 @@ import { createFileRoute, useNavigate, redirect } from '@tanstack/react-router';
 import * as React from 'react';
 import type { OnChangeFn, SortingState } from '@tanstack/react-table';
 import { z } from 'zod';
-import { columns } from '@/components/page-template/columns';
+import { columns, PageTemplateCopyDialog } from '@/components/page-template';
 import type {
   PageTemplateResponse,
   PageTemplateListResponse,
   PageStructListResponse,
 } from '@publix/dto';
 import { useWorkspace } from '@/contexts/workspace-context';
-import { fetchApi, ApiError, buildQueryString, fetchBlob } from '@/lib/api';
+import { fetchApi, ApiError, buildQueryString, fetchBlob } from '@publix/core';
 import {
   DataTable,
   Input,
@@ -24,10 +24,9 @@ import {
   useSaveRouteSearch,
 } from '@publix/ui';
 import { useCrudRowMenu } from '@/hooks/use-crud-row-menu';
-import { LayoutEditor } from '@/components/editor/layout-editor';
+import { LayoutEditor } from '@/components/editor';
 import type { PageData } from 'layout-element/react';
 import { Plus, Copy } from 'lucide-react';
-import { PageTemplateCopyDialog } from '@/components/page-template/page-template-copy-dialog';
 
 const templateSearchSchema = z.object({
   search: z.string().default('').catch(''),

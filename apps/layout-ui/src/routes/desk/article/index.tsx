@@ -3,7 +3,7 @@ import { createFileRoute, redirect, useNavigate } from '@tanstack/react-router';
 import type { OnChangeFn, SortingState } from '@tanstack/react-table';
 import { z } from 'zod';
 import { Plus } from 'lucide-react';
-import { createLogger } from '@publix/core';
+import { createLogger, fetchApi, ApiError, buildQueryString, getErrorMessage } from '@publix/core';
 import type {
   ArticleListResponse,
   ArticleResponse,
@@ -16,8 +16,7 @@ import type {
   RegionResponse,
   DeptResponse,
 } from '@publix/dto';
-import { articleColumns, isSortableColumn } from '@/components/article/columns';
-import { ArticleEditor, type ArticleFormData } from '@/components/article/article-editor';
+import { articleColumns, isSortableColumn, ArticleEditor, type ArticleFormData } from '@/components/article';
 import {
   DataTable,
   DatePicker,
@@ -41,11 +40,10 @@ import {
   TabsList,
   TabsTrigger,
   useSaveRouteSearch,
+  cn,
 } from '@publix/ui';
 import { useWorkspace } from '@/contexts/workspace-context';
-import { fetchApi, ApiError, buildQueryString, getErrorMessage } from '@/lib/api';
 import { useCrudRowMenu } from '@/hooks/use-crud-row-menu';
-import { cn } from '@/lib/utils';
 
 const logger = createLogger('DeskArticle');
 

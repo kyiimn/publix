@@ -18,7 +18,7 @@ layout-ui/
 │   ├── hooks/
 │   ├── stores/
 │   ├── lib/
-│   │   └── utils.ts           # cn() re-export from @publix/ui
+│   │   └── utils.ts           # layout-ui formatting helpers (date/mm)
 │   └── types/
 ├── public/
 ├── AGENTS.md
@@ -36,7 +36,7 @@ layout-ui/
 | Route tree (generated) | `src/routeTree.gen.ts` |
 | Root layout route | `src/routes/__root.tsx` |
 | Home page | `src/routes/index.tsx` |
-| API client | `src/lib/api.ts` |
+| API primitives | `@publix/core` (`fetchApi`, `ApiError`, `buildQueryString`, `getErrorMessage`) |
 | State | `src/stores/` |
 | Shared types | `src/types/index.ts` |
 | UI framework | `@publix/ui` (`packages/ui`) — components, data-table, hooks, `cn()` |

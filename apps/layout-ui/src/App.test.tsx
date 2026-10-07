@@ -11,9 +11,9 @@ vi.mock('@/lib/auth-api', () => ({
   authMe: vi.fn(),
 }));
 
-vi.mock('@/lib/api', () => ({
+vi.mock('@publix/core', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@publix/core')>()),
   buildQueryString: vi.fn(),
-  ApiError: vi.fn(),
   fetchApi: vi.fn(),
   fetchBlob: vi.fn(),
   getErrorMessage: vi.fn(),

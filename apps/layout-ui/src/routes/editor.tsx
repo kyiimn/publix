@@ -27,27 +27,23 @@ import {
   CardHeader,
   CardTitle,
   toast,
+  type NavGroup,
 } from '@publix/ui';
-import { AppShell, type NavGroup } from '@/components/layout/app-shell';
-import { MediaSelector } from '@/components/layout/media-selector';
-import { NewPageLayoutDialog, type NewPageLayoutFormData } from '@/components/page-layout/new-page-layout-dialog';
-import { OpenPageLayoutDialog, type EditionOption } from '@/components/page-layout/open-page-layout-dialog';
-import { CopyLayoutDialog } from '@/components/page-layout/copy-layout-dialog';
-import { LayoutEditor, type PageInfo, type LayoutEditorHandle } from '@/components/editor/layout-editor';
-import { ProofPrinterSelectDialog } from '@/components/printer-info/proof-printer-select-dialog';
+import { AppShell, MediaSelector } from '@/components/layout';
+import { NewPageLayoutDialog, OpenPageLayoutDialog, CopyLayoutDialog, type NewPageLayoutFormData, type EditionOption } from '@/components/page-layout';
+import { LayoutEditor, type PageInfo, type LayoutEditorHandle, type ZoomMode } from '@/components/editor';
+import { ProofPrinterSelectDialog } from '@/components/printer-info';
 import { useWorkspace } from '@/contexts/workspace-context';
 import { EditorDialogProvider } from '@/contexts/editor-dialog-context';
 import { UnitProvider } from '@/contexts/unit-context';
 import { useUnsavedChangesGuard } from '@/hooks/use-unsaved-changes-guard';
 import { SidebarAutoToggle } from '@/hooks/use-sidebar-auto-toggle';
-import { fetchApi, ApiError, buildQueryString, getErrorMessage } from '@/lib/api';
+import { fetchApi, ApiError, buildQueryString, getErrorMessage, createLogger } from '@publix/core';
 import { setLock, clearLock, transitionLock, peekLock } from '@/lib/layout-lock';
 import { formatPubDate } from '@/lib/utils';
-import { createLogger } from '@publix/core';
 import type { PageData } from 'layout-element/react';
 import { extractEditorMetadata, injectEditorMetadata, type EditorMetadata } from '@/lib/editor-metadata';
 import { useAuth } from '@/stores/auth-store';
-import type { ZoomMode } from '@/components/editor/zoom-bar';
 import type {
   SectionListResponse,
   RegionListResponse,
@@ -66,7 +62,7 @@ import type {
 } from '@publix/dto';
 
 const logger = createLogger('Editor');
-const noop = (): void => { };
+
 
 const today = (): string => {
   const d = new Date();
@@ -86,7 +82,7 @@ export const Route = createFileRoute('/editor')({
 });
 
 function EditorPage(): React.ReactElement {
-  const { mediaUid, medias } = useWorkspace();
+  const { mediaUid } = useWorkspace();
   const { user } = useAuth();
   const [pubDate, setPubDate] = React.useState<string>(today());
 

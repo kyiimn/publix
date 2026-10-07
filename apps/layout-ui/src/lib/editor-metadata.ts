@@ -27,11 +27,8 @@
  * ```
  */
 
-import type { ZoomMode } from '@/components/editor/zoom-bar';
-import type { ToolbarMode } from '@/components/editor/editor-mode-toolbar';
-import type { ArticlePaneFilters } from '@/components/editor/pane/article-pane';
-import type { ImagePaneFilters } from '@/components/editor/pane/image-pane';
-import type { AdPaneFilters } from '@/components/editor/pane/ad-pane';
+import type { ZoomMode, ToolbarMode } from '@/components/editor';
+import type { ArticlePaneFilters, ImagePaneFilters, AdPaneFilters } from '@/components/editor/pane';
 
 /** Sidebar active tab type. */
 export type SidebarTab = 'article' | 'image' | 'pattern' | 'ad';

@@ -18,17 +18,11 @@ system-ui/
 │   ├── routes/
 │   │   ├── __root.tsx          # Root layout with Theme provider
 │   │   ├── index.tsx           # /system → redirect to dashboard
-│   │   ├── dashboard.tsx       # /system/dashboard
-│   │   ├── users/
-│   │   │   ├── index.tsx       # /system/users
-│   │   │   └── $userId.tsx    # /system/users/:userId
-│   │   └── settings.tsx       # /system/settings
-│   ├── hooks/
-│   ├── lib/
-│   │   └── api.ts             # API client (fetchApi + ApiError)
-│   ├── stores/
-│   └── types/
-│       └── index.ts            # Re-exports from @publix/dto
+│   │   ├── company/
+│   │   ├── dept/
+│   │   ├── media/
+│   │   ├── printer-driver/
+│   │   └── user/
 ├── public/
 ├── AGENTS.md · RULES.md · ARCHITECTURE.md
 ├── package.json · tsconfig.json · vite.config.ts · eslint.config.js
@@ -40,13 +34,10 @@ system-ui/
 
 | Role | Path |
 |------|------|
-| App entry | `src/main.tsx` |
+| App entry | `src/main.tsx` (calls `configureApi`) |
 | Root layout | `src/routes/__root.tsx` (Theme + RouterProvider) |
 | Route tree (generated) | `src/routeTree.gen.ts` |
-| API client | `src/lib/api.ts` |
-| State | `src/stores/` |
-| Shared types | `src/types/index.ts` (re-exports from `@publix/dto`) |
-| Tailwind utilities | `src/lib/utils.ts` (cn utility for class merging) |
+| API primitives | `@publix/core` (`fetchApi`, `ApiError`, `buildQueryString`, `getErrorMessage`) |
 
 ---
 
@@ -56,7 +47,7 @@ system-ui/
 User action
   → TanStack Router (file-based routes)
     → Route loader (data fetching)
-      → API client (src/lib/api.ts)
+      → API primitives (@publix/core fetchApi)
         → Backend (VITE_API_ORIGIN || same-origin)
     → Component renders with loader data
       → @publix/ui components (Base UI + Tailwind CSS)
@@ -84,7 +75,7 @@ import { Dialog, DialogContent, DialogTrigger } from '@publix/ui';
 
 ```tsx
 // Use cn() utility for conditional class merging
-import { cn } from '@publix/ui';  // re-exported via @/lib/utils
+import { cn } from '@publix/ui';
 
 <div className={cn('flex items-center gap-2', isActive && 'bg-primary text-primary-foreground')}>
   <Button variant="default">Save</Button>

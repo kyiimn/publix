@@ -18,15 +18,14 @@ import {
   ContextMenuItem,
   ContextMenuSeparator,
   ContextMenuTrigger,
+  PanelResizer,
 } from '@publix/ui';
-import { fetchApi, buildQueryString, ApiError, getErrorMessage } from '@/lib/api';
+import { fetchApi, buildQueryString, ApiError, getErrorMessage } from '@publix/core';
 import { useAutoRefresh } from '@/hooks/use-auto-refresh';
-import { LayoutEditor } from '@/components/editor/layout-editor';
+import { LayoutEditor } from '@/components/editor';
 import type { PageData } from 'layout-element/react';
 import type { EditionListResponse, PrintControlRow, PrintControlListResponse } from '@publix/dto';
-import { PanelResizer } from '@/components/sender/panel-resizer';
-import { OutputSelectDialog } from '@/components/sender/output-select-dialog';
-import { columns } from '@/components/sender/columns';
+import { OutputSelectDialog, columns } from '@/components/sender';
 
 const COLOR_TYPE_LABELS: Record<string, string> = {
   CMYK: '컬러',

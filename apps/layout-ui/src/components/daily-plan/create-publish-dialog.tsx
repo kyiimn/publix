@@ -19,7 +19,7 @@ import {
   Label,
   DatePicker,
 } from '@publix/ui';
-import { fetchApi, buildQueryString } from '@/lib/api';
+import { fetchApi, buildQueryString } from '@publix/core';
 
 const DAY_OPTIONS = [
   { value: '0', label: '일요일' },

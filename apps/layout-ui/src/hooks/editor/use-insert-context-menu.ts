@@ -1,7 +1,6 @@
 import * as React from 'react';
 import { LayoutBoxElement, type BoxRole } from 'layout-element/react';
-import type { ContextMenuItemDescriptor } from '@/components/editor/context-menu';
-import { ROLE_MENU_LABEL_BY_CONTENT_TYPE, type LayoutEditorRole } from '@/components/editor/box-role';
+import { ROLE_MENU_LABEL_BY_CONTENT_TYPE, type ContextMenuItemDescriptor, type LayoutEditorRole } from '@/components/editor';
 import { getBaseRoleOptions } from '@/hooks/editor/build-role-menu-items';
 
 type InsertContextMenuTarget = LayoutBoxElement | null;

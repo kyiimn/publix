@@ -1,6 +1,6 @@
 import * as React from 'react';
 import type { ColumnDef, OnChangeFn, SortingState } from '@tanstack/react-table';
-import { createLogger } from '@publix/core';
+import { createLogger, fetchApi, buildQueryString, ApiError, getErrorMessage } from '@publix/core';
 import type {
   PagePatternListResponse,
   PagePatternResponse,
@@ -20,23 +20,19 @@ import {
   Tabs,
   TabsList,
   TabsTrigger,
+  ContextMenu,
+  ContextMenuContent,
+  ContextMenuTrigger,
+  cn,
 } from '@publix/ui';
-import { fetchApi, buildQueryString, ApiError, getErrorMessage } from '@/lib/api';
 import { BOX_POSITION_LABELS as POSITION_LABELS } from '@/components/editor/box-position';
 import { PatternPreview } from '@/components/editor/pattern-preview';
 import { ElementPatternDialog } from '@/components/editor/element-pattern-dialog';
 import { StylePatternDialog } from '@/components/editor/style-pattern-dialog';
 import type { BoxData, PageData, TextStyle, ParagraphStyle } from 'layout-element/react';
-import {
-  ContextMenu,
-  ContextMenuContent,
-  ContextMenuTrigger,
-  renderContextMenuItems,
-  type ContextMenuItemDescriptor,
-} from '@/components/editor/context-menu';
+import { renderContextMenuItems, type ContextMenuItemDescriptor } from '@/components/editor/context-menu';
 import { useEditManagerContext } from '@/contexts/edit-manager-context';
 import { addElementPatternToPlaceGun, addStylePatternToPlaceGun } from '@/components/editor/place-gun-helpers';
-import { cn } from '@/lib/utils';
 
 const logger = createLogger('PagePatternPane');
 

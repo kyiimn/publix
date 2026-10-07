@@ -1,7 +1,7 @@
 import * as React from 'react';
 import { FileIcon } from 'lucide-react';
 import type { ImageResponse } from '@publix/dto';
-import { fetchBlob, arrayBufferToBase64 } from '@/lib/api';
+import { fetchBlob, arrayBufferToBase64 } from '@publix/core';
 import { formatDateTime, pxToMm } from '@/lib/utils';
 import { Separator } from '@publix/ui';
 import { getMimeType } from '@/components/media';

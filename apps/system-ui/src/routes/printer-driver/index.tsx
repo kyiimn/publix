@@ -3,9 +3,9 @@ import * as React from 'react';
 import type { OnChangeFn, SortingState } from '@tanstack/react-table';
 import { z } from 'zod';
 import { RefreshCw } from 'lucide-react';
-import { columns } from '@/components/printer-driver/columns';
+import { columns } from '@/components/printer-driver';
 import type { PrinterDriverListResponse, PrinterDriverResponse, SyncPrinterDriverResponse } from '@publix/dto';
-import { fetchApi, ApiError, buildQueryString, getErrorMessage } from '@/lib/api';
+import { fetchApi, ApiError, buildQueryString, getErrorMessage } from '@publix/core';
 import {
   DataTable,
   Button,

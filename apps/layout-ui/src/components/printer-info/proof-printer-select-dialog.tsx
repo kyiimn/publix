@@ -12,7 +12,7 @@ import {
   RadioGroupItem,
   Label,
 } from '@publix/ui';
-import { fetchApi, getErrorMessage, buildQueryString } from '@/lib/api';
+import { fetchApi, getErrorMessage, buildQueryString } from '@publix/core';
 
 interface ProofPrinterSelectDialogProps {
   open: boolean;
@@ -23,11 +23,7 @@ interface ProofPrinterSelectDialogProps {
   onConfirm: (printer: PrinterInfoResponse) => void;
 }
 
-const TYPE_LABELS: Record<string, string> = {
-  JET_DIRECT: 'JetDirect',
-  IPP: 'IPP',
-  LPD: 'LPD',
-};
+
 
 /**
  * 교정출력에 사용할 교정프린터를 선택하는 다이얼로그.

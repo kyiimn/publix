@@ -22,7 +22,7 @@ import {
   type LineGapUnit,
   type LetterSpacingUnit,
 } from '@publix/dto';
-import { fetchApi, ApiError, getErrorMessage } from '@/lib/api';
+import { fetchApi, ApiError, getErrorMessage, createLogger } from '@publix/core';
 import {
   Dialog,
   DialogClose,
@@ -40,7 +40,6 @@ import {
   SelectValue,
 } from '@publix/ui';
 import { TriangleAlert } from 'lucide-react';
-import { createLogger } from '@publix/core';
 import { useUnits } from '@/contexts/unit-context';
 
 const logger = createLogger('UnitInfoDialog');

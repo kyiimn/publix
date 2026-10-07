@@ -2,9 +2,7 @@ import { createFileRoute, useNavigate } from '@tanstack/react-router';
 import * as React from 'react';
 import type { OnChangeFn, SortingState } from '@tanstack/react-table';
 import { z } from 'zod';
-import { columns } from '@/components/media/columns';
-import { MediaDialog, type MediaFormData } from '@/components/media/media-dialog';
-import { MediaAiDialog } from '@/components/media/media-ai-dialog';
+import { columns, MediaDialog, MediaAiDialog, type MediaFormData } from '@/components/media';
 import {
   upsertMediaAiSchema,
   type AiModelsResponse,
@@ -14,7 +12,7 @@ import {
   type CompanyResponse,
   type CompanyListResponse,
 } from '@publix/dto';
-import { fetchApi, ApiError, buildQueryString, getErrorMessage } from '@/lib/api';
+import { fetchApi, ApiError, buildQueryString, getErrorMessage } from '@publix/core';
 import {
   DataTable,
   Input,

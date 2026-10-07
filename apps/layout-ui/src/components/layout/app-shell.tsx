@@ -1,8 +1,6 @@
 import * as React from 'react';
-import { AppShell as SharedAppShell, type AppShellProps as SharedAppShellProps, type NavGroup, type NavItem } from '@publix/ui';
+import { AppShell as SharedAppShell, type AppShellProps as SharedAppShellProps } from '@publix/ui';
 import { SidebarUserNav } from '@/components/layout/sidebar-user-nav';
-
-export type { NavGroup, NavItem };
 
 export type AppShellProps = Omit<SharedAppShellProps, 'footer'>;
 

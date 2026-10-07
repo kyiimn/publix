@@ -18,8 +18,7 @@
  * double-mounting in development cannot release the lock spuriously.
  */
 
-import { fetchApi } from '@/lib/api';
-import { createLogger } from '@publix/core';
+import { fetchApi, createLogger } from '@publix/core';
 
 const logger = createLogger('LayoutLock');
 

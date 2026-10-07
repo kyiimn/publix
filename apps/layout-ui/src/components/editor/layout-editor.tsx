@@ -1,6 +1,6 @@
 import * as React from 'react';
-import { cn } from '@/lib/utils';
 import {
+  cn,
   AlertDialog,
   AlertDialogAction,
   AlertDialogCancel,
@@ -24,12 +24,18 @@ import {
 import { ColorRegistry, FontLoader, LayoutBoxElement } from 'layout-element';
 import { readPageDataFlushed } from '@/lib/read-page-data';
 import { createLogger } from '@publix/core';
-import { DocumentSettingDialog } from '@/components/editor/popover/document-setting-dialog';
+import {
+  DocumentSettingDialog,
+  TextStyleDialog,
+  ColumnSettingDialog,
+  BoxStyleDialog,
+  ImageStyleDialog,
+  TdStyleDialog,
+} from '@/components/editor/popover';
 import type { ColumnSetting } from '@/components/editor/column-setting';
 import type { TextStyleSetting, ParagraphStyleSetting } from '@/components/editor/text-style';
-import { EditorSidebar, type EditorSidebarHandle } from '@/components/editor/pane/editor-sidebar';
+import { EditorSidebar, PlaceGunPanel, type EditorSidebarHandle } from '@/components/editor/pane';
 import { ZoomBar, type ZoomMode } from '@/components/editor/zoom-bar';
-import { PlaceGunPanel } from '@/components/editor/pane/place-gun-panel';
 import { EditorToolbar } from '@/components/editor/editor-toolbar';
 import { EditorBottomBar } from '@/components/editor/editor-bottom-bar';
 import { EditManagerProvider } from '@/contexts/edit-manager-context';
@@ -61,11 +67,6 @@ import { type LayoutEditorRole } from '@/components/editor/box-role';
 import { EditorContextMenu } from '@/components/editor/editor-context-menu';
 import { ElementPatternDialog } from '@/components/editor/element-pattern-dialog';
 import { StylePatternDialog } from '@/components/editor/style-pattern-dialog';
-import { TextStyleDialog } from '@/components/editor/popover/text-style-dialog';
-import { ColumnSettingDialog } from '@/components/editor/popover/column-setting-dialog';
-import { BoxStyleDialog } from '@/components/editor/popover/box-style-dialog';
-import { ImageStyleDialog } from '@/components/editor/popover/image-style-dialog';
-import { TdStyleDialog } from '@/components/editor/popover/td-style-dialog';
 import { TableInsertDialog } from '@/components/editor/table-insert-dialog';
 import type { TableBorderSide, TableBorderFaceValue, TableDiagonalSide } from '@/components/editor/table-border-utils';
 import { Loader2 } from 'lucide-react';

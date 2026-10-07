@@ -1,4 +1,4 @@
-import { fetchApi, buildQueryString } from '@/lib/api';
+import { fetchApi, buildQueryString } from '@publix/core';
 import type { AiStatusResponse, FitTextRequest, FitTextResponse } from '@publix/dto';
 
 /**

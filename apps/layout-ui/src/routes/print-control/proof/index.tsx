@@ -20,14 +20,14 @@ import {
   ContextMenuContent,
   ContextMenuItem,
   ContextMenuTrigger,
+  PanelResizer,
 } from '@publix/ui';
-import { fetchApi, buildQueryString, getErrorMessage } from '@/lib/api';
+import { fetchApi, buildQueryString, getErrorMessage } from '@publix/core';
 import { useAutoRefresh } from '@/hooks/use-auto-refresh';
-import { LayoutEditor } from '@/components/editor/layout-editor';
+import { LayoutEditor } from '@/components/editor';
 import type { PageData } from 'layout-element/react';
-import { PanelResizer } from '@/components/monitor/panel-resizer';
 import type { ProofPrintControlRow, ProofPrintControlRowListResponse } from '@publix/dto';
-import { proofColumns } from '@/components/monitor/proof-columns';
+import { proofColumns } from '@/components/monitor';
 
 const today = (): string => {
   const d = new Date();

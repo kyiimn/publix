@@ -20,12 +20,6 @@ function formatDate(date: Date | undefined): string {
   });
 }
 
-function toDatetimeLocal(date: Date | undefined): string {
-  if (!date) return '';
-  const pad = (n: number) => String(n).padStart(2, '0');
-  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}`;
-}
-
 interface DateTimePickerProps {
   value: string | null | undefined;
   onChange: (value: string | null) => void;
@@ -81,11 +75,6 @@ export function DateTimePicker({
     },
     [parsedDate, onChange],
   );
-
-  const displayValue = React.useMemo(() => {
-    if (!parsedDate) return '';
-    return toDatetimeLocal(parsedDate);
-  }, [parsedDate]);
 
   return (
     <div className="flex gap-2">

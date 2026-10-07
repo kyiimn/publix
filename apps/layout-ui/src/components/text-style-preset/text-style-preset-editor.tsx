@@ -8,17 +8,16 @@ import {
   SelectItem,
   SelectTrigger,
   SelectValue,
+  cn,
 } from '@publix/ui';
 import { Trash2, Plus, Pencil } from 'lucide-react';
-import { cn } from '@/lib/utils';
-import { TextStylePresetItemDialog, type StyleEntry } from './text-style-preset-item-dialog';
-
-export type { StyleEntry };
+import { TextStylePresetItemDialog } from './text-style-preset-item-dialog';
 import {
   STYLE_ENTRY_DEFINITIONS,
+  type StyleEntry,
   useEntryDisplayValue,
 } from './text-style-preset-entries';
-import type { FontOption, ColorOption } from '@/components/editor/text-style-panel';
+import type { FontOption, ColorOption } from '@/components/editor';
 import type { MediaResponse } from '@publix/dto';
 
 /** 폼 상태. 편집 중인 uid는 내부 관리용으로 별도 전달된다. */

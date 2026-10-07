@@ -36,11 +36,7 @@ type SetAdRegionDialogProps = {
   onSubmit: (adRegionUids: string[]) => Promise<void>;
 };
 
-const COLOR_TYPE_LABELS: Record<string, string> = {
-  CMYK: '컬러',
-  GRAY: '흑백',
-  RGB: 'RGB',
-};
+
 
 /**
  * 광고지역 설정 다이얼로그.

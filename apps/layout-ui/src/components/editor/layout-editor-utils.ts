@@ -29,17 +29,10 @@ import {
 import {
   DEFAULT_COLUMN_SETTING,
   type ColumnSetting,
-  resolveParagraphsFromLayouts,
 } from '@/components/editor/column-setting';
 import { DEFAULT_TEXT_STYLE_SETTING, DEFAULT_PARAGRAPH_STYLE_SETTING, type TextStyleSetting, type ParagraphStyleSetting } from '@/components/editor/text-style';
 import type { ToolbarMode } from '@/components/editor/editor-mode-toolbar';
-import type { PartialBoxStyle } from '@/components/editor/popover/box-style-dialog';
-import {
-  type PartialImageStyle,
-  type OverlapPadding,
-  normalizeOverlapPadding,
-} from '@/components/editor/popover/image-style-dialog';
-import type { PartialTdStyle } from '@/components/editor/popover/td-style-dialog';
+import { normalizeOverlapPadding, type PartialBoxStyle, type PartialImageStyle, type OverlapPadding, type PartialTdStyle } from '@/components/editor/popover';
 import { type LayoutEditorRole, PROTECTED_ROLES } from '@/components/editor/box-role';
 
 /**
@@ -870,8 +863,6 @@ export type BoxDimensions = {
   pl: number | undefined;
   mixedPosition: boolean;
 } | undefined;
-
-export { resolveParagraphsFromLayouts };
 
 /**
  * 선택된 박스 배열에서 각 박스의 parentElement 체인을 따라 가장 가까운

@@ -9,12 +9,10 @@ import {
   UnitInput,
   Separator,
   Button,
+  cn,
 } from '@publix/ui';
-import { cn } from '@/lib/utils';
 import { BorderTopIcon, BorderRightIcon, BorderBottomIcon, BorderLeftIcon } from '@/icons';
 import type { BoxDimensions } from '@/components/editor/layout-editor-utils';
-
-export type { BoxDimensions };
 
 type PaddingField = 'pt' | 'pr' | 'pb' | 'pl';
 

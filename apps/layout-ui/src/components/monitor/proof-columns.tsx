@@ -1,7 +1,6 @@
 import type { ColumnDef } from '@tanstack/react-table';
-import { DataTableColumnHeader } from '@publix/ui';
+import { DataTableColumnHeader, cn } from '@publix/ui';
 import { PROOF_PRINT_STATUS_LABELS, PROOF_PRINT_STATUS_STYLES, type ProofPrintControlRow } from '@publix/dto';
-import { cn } from '@/lib/utils';
 
 const PAGE_TYPE_LABELS: Record<string, string> = {
   PAGE_LAYOUT: '지면',

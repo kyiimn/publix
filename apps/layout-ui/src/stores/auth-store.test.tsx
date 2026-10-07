@@ -83,11 +83,6 @@ describe('useAuth', () => {
   it('throws when used outside AuthProvider', () => {
     const spy = vi.spyOn(console, 'error').mockImplementation(() => { });
 
-    const ThrowingComponent = (): ReactNode => {
-      useAuth();
-      return null;
-    };
-
     expect(() => renderHook(() => useAuth())).toThrow(
       'useAuth must be used within AuthProvider',
     );

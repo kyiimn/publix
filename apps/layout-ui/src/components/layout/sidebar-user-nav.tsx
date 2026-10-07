@@ -2,7 +2,7 @@ import * as React from 'react';
 import { useNavigate } from '@tanstack/react-router';
 import { LogOut, ArrowRightLeft, Check, KeyRound } from 'lucide-react';
 import { useAuth } from '@/stores/auth-store';
-import { ChangePasswordDialog } from '@/components/user/change-password-dialog';
+import { ChangePasswordDialog } from '@/components/user';
 import {
   SidebarFooter,
   SidebarMenu,

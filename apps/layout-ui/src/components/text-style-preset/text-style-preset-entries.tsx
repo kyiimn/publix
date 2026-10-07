@@ -16,8 +16,7 @@ import {
   type LineGapMode,
 } from 'layout-element/react';
 import { useUnits } from '@/contexts/unit-context';
-import { FONT_WEIGHT_OPTIONS, clampFontWeight } from '@/components/editor/text-style';
-import type { FontOption, ColorOption } from '@/components/editor/text-style-panel';
+import { FONT_WEIGHT_OPTIONS, clampFontWeight, type FontOption, type ColorOption } from '@/components/editor';
 
 /**
  * 스타일 프리셋 "항목" 도메인.

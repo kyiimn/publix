@@ -7,7 +7,7 @@ import {
   DialogFooter,
   Button,
 } from '@publix/ui';
-import { fetchApi } from '@/lib/api';
+import { fetchApi } from '@publix/core';
 import type { FontInfoListResponse, ColorInfoListResponse } from '@publix/dto';
 import type { TextStyle, ParagraphStyle } from 'layout-element/react';
 import { TextStylePanel, type FontOption, type ColorOption } from '@/components/editor/text-style-panel';

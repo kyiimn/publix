@@ -2,8 +2,8 @@ import * as React from 'react';
 import { PAGE_STATUS_LABELS, PAGE_STATUS_STYLES, PRINT_STATUS_LABELS, PRINT_STATUS_STYLES, type PrintControlRow } from '@publix/dto';
 import { LayoutPage, LayoutProvider, useLayoutContext, type PageData } from 'layout-element/react';
 import type { LayoutPageElement } from 'layout-element';
-import { cn } from '@/lib/utils';
-import { fetchApi, buildQueryString, getErrorMessage } from '@/lib/api';
+import { cn } from '@publix/ui';
+import { fetchApi, buildQueryString, getErrorMessage } from '@publix/core';
 
 const COLOR_TYPE_LABELS: Record<string, string> = {
   CMYK: '컬러',

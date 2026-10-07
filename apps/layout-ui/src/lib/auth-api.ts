@@ -7,7 +7,7 @@
  * All auth requests include `credentials: 'include'` for cookie handling.
  */
 
-import { ApiError } from './api';
+import { ApiError } from '@publix/core';
 import { loginSchema, changePasswordSchema, type MeResponse } from '@publix/dto';
 
 const getApiOrigin = (): string => import.meta.env.VITE_API_ORIGIN || '';

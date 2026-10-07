@@ -1,6 +1,6 @@
 import * as React from 'react';
 import { ChevronRightIcon, ChevronLeftIcon } from 'lucide-react';
-import { cn } from '@/lib/utils';
+import { cn } from '@publix/ui';
 
 /**
  * Width (px) of the resizer column — wide enough to house the toggle button.

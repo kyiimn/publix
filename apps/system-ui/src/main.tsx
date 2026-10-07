@@ -1,8 +1,11 @@
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { createRouter, RouterProvider } from '@tanstack/react-router';
+import { configureApi } from '@publix/core';
 import { routeTree } from './routeTree.gen';
 import './index.css';
+
+configureApi({ getOrigin: () => import.meta.env.VITE_API_ORIGIN || '' });
 
 const basepath = (import.meta.env.VITE_BASE_PATH as string | undefined) || '/';
 

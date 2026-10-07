@@ -30,8 +30,7 @@
  */
 import * as React from 'react';
 import type { LineGapMode } from 'layout-element/react';
-import { fetchApi, ApiError } from '@/lib/api';
-import { createLogger } from '@publix/core';
+import { fetchApi, ApiError, createLogger } from '@publix/core';
 import {
   getUnitLabel,
   convertFontSizeToUi,

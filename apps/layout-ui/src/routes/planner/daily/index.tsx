@@ -1,9 +1,7 @@
 import { createFileRoute, useNavigate } from '@tanstack/react-router';
 import * as React from 'react';
 import { z } from 'zod';
-import { columns } from '@/components/daily-plan/columns';
-import { PagePlanDialog, type PagePlanFormData } from '@/components/daily-plan/daily-plan-dialog';
-import { CreatePublishDialog } from '@/components/daily-plan/create-publish-dialog';
+import { columns, PagePlanDialog, CreatePublishDialog, type PagePlanFormData } from '@/components/daily-plan';
 import type {
   PagePlanResponse,
   PagePlanListResponse,
@@ -17,7 +15,7 @@ import type {
   PageListResponse,
 } from '@publix/dto';
 import { useWorkspace } from '@/contexts/workspace-context';
-import { fetchApi, ApiError, buildQueryString } from '@/lib/api';
+import { fetchApi, ApiError, buildQueryString } from '@publix/core';
 import { DataTable, Button, DatePicker, useSaveRouteSearch } from '@publix/ui';
 import { useCrudRowMenu } from '@/hooks/use-crud-row-menu';
 import { Plus } from 'lucide-react';

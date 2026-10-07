@@ -1,7 +1,7 @@
 import * as React from 'react';
 import type { ColumnDef, OnChangeFn, SortingState } from '@tanstack/react-table';
 import { Plus } from 'lucide-react';
-import { createLogger } from '@publix/core';
+import { createLogger, fetchApi, ApiError, buildQueryString, getErrorMessage } from '@publix/core';
 import type {
   ArticleListResponse,
   ArticleResponse,
@@ -36,18 +36,14 @@ import {
   SelectTrigger,
   SelectValue,
   Button,
-} from '@publix/ui';
-import { ArticleEditor, type ArticleFormData } from '@/components/article/article-editor';
-
-import { fetchApi, ApiError, buildQueryString, getErrorMessage } from '@/lib/api';
-import { cn } from '@/lib/utils';
-import {
+  cn,
   ContextMenu,
   ContextMenuContent,
   ContextMenuTrigger,
-  renderContextMenuItems,
-  type ContextMenuItemDescriptor,
-} from '@/components/editor/context-menu';
+} from '@publix/ui';
+import { ArticleEditor, type ArticleFormData } from '@/components/article';
+
+import { renderContextMenuItems, type ContextMenuItemDescriptor } from '@/components/editor/context-menu';
 import { addArticleToPlaceGun } from '@/components/editor/place-gun-helpers';
 import { useEditManagerContext } from '@/contexts/edit-manager-context';
 

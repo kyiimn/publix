@@ -1,9 +1,7 @@
 import { createFileRoute, useNavigate } from '@tanstack/react-router';
 import * as React from 'react';
 import { z } from 'zod';
-import { columns } from '@/components/week-plan/columns';
-import { WeekPlanDialog, type WeekPlanFormData } from '@/components/week-plan/week-plan-dialog';
-import { WeekPlanCopyDialog } from '@/components/week-plan/week-plan-copy-dialog';
+import { columns, WeekPlanDialog, WeekPlanCopyDialog, type WeekPlanFormData } from '@/components/week-plan';
 import type {
   WeekPlanResponse,
   WeekPlanListResponse,
@@ -18,7 +16,7 @@ import type {
   PageListResponse,
 } from '@publix/dto';
 import { useWorkspace } from '@/contexts/workspace-context';
-import { fetchApi, ApiError, buildQueryString } from '@/lib/api';
+import { fetchApi, ApiError, buildQueryString } from '@publix/core';
 import {
   DataTable,
   Button,

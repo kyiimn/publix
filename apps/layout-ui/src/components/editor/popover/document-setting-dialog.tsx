@@ -14,7 +14,7 @@ import {
   TabsList,
   TabsTrigger,
 } from '@publix/ui';
-import { fetchApi } from '@/lib/api';
+import { fetchApi } from '@publix/core';
 import type { FontInfoListResponse, ColorInfoListResponse } from '@publix/dto';
 import {
   LayoutPage,

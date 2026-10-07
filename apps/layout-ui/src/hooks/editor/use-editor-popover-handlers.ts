@@ -7,13 +7,8 @@ import {
   type ParagraphStyle,
   type TextInlineStyle,
 } from 'layout-element/react';
-import { resolveParagraphsFromLayouts, type ColumnSetting } from '@/components/editor/column-setting';
-import type { ZIndexOrder } from '@/components/editor/toolbar/shared';
-import type { PartialBoxStyle } from '@/components/editor/popover/box-style-dialog';
-import type { PartialImageStyle } from '@/components/editor/popover/image-style-dialog';
-import type { PartialTdStyle } from '@/components/editor/popover/td-style-dialog';
-import type { LayoutTableCellElement } from 'layout-element';
 import {
+  resolveParagraphsFromLayouts,
   recomputeSelectionTextStyle,
   recomputeSelectionParagraphStyle,
   recomputeSelectionColumnSetting,
@@ -24,7 +19,11 @@ import {
   computeSelectionTdStyle,
   resolveTdsFromLayouts,
   applyZIndexOrderChange,
-} from '@/components/editor/layout-editor-utils';
+  type ColumnSetting,
+} from '@/components/editor';
+import type { ZIndexOrder } from '@/components/editor/toolbar';
+import type { PartialBoxStyle, PartialImageStyle, PartialTdStyle } from '@/components/editor/popover';
+import type { LayoutTableCellElement } from 'layout-element';
 
 /**
  * patch를 인라인 필드만 추려 pending 스타일로 병합한다.

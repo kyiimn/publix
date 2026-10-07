@@ -1,8 +1,8 @@
 import * as React from 'react';
-import { cn } from '@/lib/utils';
+import { cn } from '../../lib/utils';
 
 const HANDLE_WIDTH = 4;
-const MIN_PANEL_FRACTION = 0.15;
+
 
 type PanelResizerProps = {
   /** Current left-panel width in pixels. */
@@ -24,7 +24,6 @@ type PanelResizerProps = {
  *
  * @param props - {@link PanelResizerProps}
  * @returns The rendered resize handle element.
- *
  * @example
  * ```tsx
  * const [leftWidth, setLeftWidth] = React.useState(480);
@@ -76,5 +75,3 @@ export function PanelResizer({
     />
   );
 }
-
-export { MIN_PANEL_FRACTION, HANDLE_WIDTH };

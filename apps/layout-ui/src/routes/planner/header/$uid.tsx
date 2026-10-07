@@ -7,7 +7,7 @@ import type {
   PageStructListResponse,
 } from '@publix/dto';
 import { useWorkspace } from '@/contexts/workspace-context';
-import { fetchApi, fetchBlob, ApiError, buildQueryString } from '@/lib/api';
+import { fetchApi, fetchBlob, ApiError, buildQueryString } from '@publix/core';
 import {
   Button,
   Select,
@@ -29,7 +29,7 @@ import {
   AlertDialogTitle,
   useSaveRouteSearch,
 } from '@publix/ui';
-import { LayoutEditor, type LayoutEditorHandle } from '@/components/editor/layout-editor';
+import { LayoutEditor, type LayoutEditorHandle } from '@/components/editor';
 import { genUUID, type PageData } from 'layout-element/react';
 import { useSelectDefault } from '@/hooks/use-select-default';
 import { useUnsavedChangesGuard } from '@/hooks/use-unsaved-changes-guard';

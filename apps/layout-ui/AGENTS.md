@@ -85,7 +85,7 @@ Load root `RULES.md` before any task. Load only the needed anchor.
 - Never modify @publix/ui components directly in app code — wrap instead
 - Design tokens (`:root`/`.dark`) come from `packages/ui/src/theme.css` (imported by `src/index.css`) — do not re-declare them locally
 - Icons: Lucide React — no separate icon library
-- Use `cn()` from `@publix/ui` (re-exported via `@/lib/utils`) for conditional classes
+- Use `cn()` from `@publix/ui` for conditional classes
 
 ## PAGE COMPONENT STRUCTURE
 

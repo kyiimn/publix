@@ -2,10 +2,9 @@ import { createFileRoute, useNavigate } from '@tanstack/react-router';
 import * as React from 'react';
 import type { OnChangeFn, SortingState } from '@tanstack/react-table';
 import { z } from 'zod';
-import { columns } from '@/components/color-info/columns';
-import { ColorInfoDialog, type ColorInfoFormData } from '@/components/color-info/color-info-dialog';
+import { columns, ColorInfoDialog, type ColorInfoFormData } from '@/components/color-info';
 import type { ColorInfoResponse, ColorInfoListResponse } from '@publix/dto';
-import { fetchApi, ApiError, buildQueryString } from '@/lib/api';
+import { fetchApi, ApiError, buildQueryString } from '@publix/core';
 import {
   DataTable,
   Input,

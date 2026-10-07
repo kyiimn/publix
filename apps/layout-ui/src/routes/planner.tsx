@@ -1,9 +1,8 @@
 import * as React from 'react';
 import { createFileRoute, Outlet, redirect } from '@tanstack/react-router';
 import { CalendarDays, CalendarOff, CalendarRange, FileText, Heading, LayoutTemplate, Palette } from 'lucide-react';
-import { SidebarProvider, TooltipProvider } from '@publix/ui';
-import { AppShell, type NavGroup } from '@/components/layout/app-shell';
-import { MediaSelector } from '@/components/layout/media-selector';
+import { SidebarProvider, TooltipProvider, type NavGroup } from '@publix/ui';
+import { AppShell, MediaSelector } from '@/components/layout';
 import { UnitProvider } from '@/contexts/unit-context';
 import { useAuth } from '@/stores/auth-store';
 

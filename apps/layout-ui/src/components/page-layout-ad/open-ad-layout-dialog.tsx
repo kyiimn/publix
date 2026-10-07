@@ -21,8 +21,8 @@ import {
   ContextMenuItem,
   ContextMenuSeparator,
   ContextMenuTrigger,
+  cn,
 } from '@publix/ui';
-import { cn } from '@/lib/utils';
 import { useSelectDefault } from '@/hooks/use-select-default';
 import { useAuth } from '@/stores/auth-store';
 

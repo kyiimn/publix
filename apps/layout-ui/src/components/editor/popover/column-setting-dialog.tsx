@@ -99,9 +99,6 @@ export function ColumnSettingDialog({
     return sum + totalGaps;
   }, [columnWidths, columnCount, gap]);
 
-  const isOverflow = editableWidth > 0 && totalUsedWidth > editableWidth;
-  const remainingWidth = editableWidth - totalUsedWidth;
-  /** 총 사용 너비가 편집 가능 너비와 정확히 일치하는지 여부 (부동소수점 오차 허용) */
   const isWidthMatch = editableWidth > 0 && Math.abs(totalUsedWidth - editableWidth) < 0.05;
 
   const handleConfirm = React.useCallback((): void => {

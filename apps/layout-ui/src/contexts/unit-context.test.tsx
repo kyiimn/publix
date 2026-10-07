@@ -10,11 +10,11 @@ import { describe, it, expect, vi } from 'vitest';
 import { renderHook, waitFor, act, type RenderHookResult } from '@testing-library/react';
 import { type ReactNode } from 'react';
 import { UnitProvider, useUnits, type UnitContextValue } from './unit-context';
-import { fetchApi, ApiError } from '@/lib/api';
+import { fetchApi, ApiError } from '@publix/core';
 import type { UnitInfoResponse } from '@publix/dto';
 
-vi.mock('@/lib/api', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('@/lib/api')>();
+vi.mock('@publix/core', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@publix/core')>();
   return {
     ...actual,
     fetchApi: vi.fn(),

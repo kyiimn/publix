@@ -1,8 +1,8 @@
 import * as React from 'react';
 import { FileIcon, PencilIcon, TrashIcon } from 'lucide-react';
-import { fetchBlob, arrayBufferToBase64 } from '@/lib/api';
-import { cn } from '@/lib/utils';
+import { fetchBlob, arrayBufferToBase64 } from '@publix/core';
 import {
+  cn,
   ContextMenu,
   ContextMenuContent,
   ContextMenuItem,

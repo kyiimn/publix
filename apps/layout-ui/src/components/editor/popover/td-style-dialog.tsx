@@ -17,18 +17,14 @@ import {
   SelectTrigger,
   SelectValue,
   cmykToHex,
+  cn,
 } from '@publix/ui';
-import { fetchApi } from '@/lib/api';
+import { fetchApi } from '@publix/core';
 import type { ColorInfoListResponse } from '@publix/dto';
 import type { BoxBorderStyle } from 'layout-element/react';
 import { Palette, Droplet, Split, Ruler, MoveDiagonal, MoveDiagonal2 } from 'lucide-react';
-import {
-  BorderStyleSolidIcon,
-  BorderStyleDottedIcon,
-  BorderStyleDashedIcon,
-} from '@/icons';
-import { cn } from '@/lib/utils';
-import { getColorHex } from '@/components/editor/toolbar/shared';
+import { BorderStyleSolidIcon, BorderStyleDottedIcon, BorderStyleDashedIcon } from '@/icons';
+import { getColorHex } from '@/components/editor/toolbar';
 
 /**
  * 테이블 셀의 편집 가능한 스타일 집합.
@@ -92,14 +88,7 @@ type TdTypingState = {
   diagonalWidth: number | null;
 };
 
-const TD_TYPING_FIELDS: ReadonlyArray<keyof TdTypingState> = [
-  'borderTopWidth', 'borderRightWidth', 'borderBottomWidth', 'borderLeftWidth',
-  'paddingTop', 'paddingRight', 'paddingBottom', 'paddingLeft',
-  'diagonalWidth',
-];
 
-const isTdTypingField = (field: keyof TdStyle): field is keyof TdTypingState =>
-  (TD_TYPING_FIELDS as ReadonlyArray<string>).includes(field);
 
 const extractTdTypingState = (prop: PartialTdStyle | undefined): TdTypingState => ({
   borderTopWidth: prop?.borderTopWidth ?? null,
@@ -156,7 +145,6 @@ export function TdStyleDialog({
   selectionKey,
 }: TdStyleDialogProps): React.ReactElement {
   const disabled = tdStyleProp === undefined;
-  const showNullOption = tdCount !== 1;
 
   const [colorOptions, setColorOptions] = React.useState<ColorOption[]>([]);
   const [typingState, setTypingState] = React.useState<TdTypingState>(() =>
@@ -231,7 +219,6 @@ export function TdStyleDialog({
     side: 'Top' | 'Right' | 'Bottom' | 'Left',
     className?: string,
   ): React.ReactElement => {
-    const widthField = `border${side}Width` as keyof TdStyle;
     const styleField = `border${side}Style` as keyof TdStyle;
     const colorField = `border${side}Color` as keyof TdStyle;
     const widthTypingField = `border${side}Width` as keyof TdTypingState;

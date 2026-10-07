@@ -1,7 +1,15 @@
 import * as React from 'react';
 import type { ColumnDef, OnChangeFn, SortingState } from '@tanstack/react-table';
 import { FileIcon, Plus } from 'lucide-react';
-import { createLogger } from '@publix/core';
+import {
+  createLogger,
+  fetchApi,
+  fetchBlob,
+  arrayBufferToBase64,
+  ApiError,
+  buildQueryString,
+  getErrorMessage,
+} from '@publix/core';
 import type {
   EditionListResponse,
   EditionResponse,
@@ -34,20 +42,16 @@ import {
   SelectTrigger,
   SelectValue,
   Button,
-} from '@publix/ui';
-import { ImageUploadDialog } from '@/components/image/image-upload-dialog';
-import type { ImageFormData } from '@/components/image/types';
-
-import { fetchApi, fetchBlob, arrayBufferToBase64, ApiError, buildQueryString, getErrorMessage } from '@/lib/api';
-import { getMimeType } from '@/components/media';
-import { pxToMm, cn } from '@/lib/utils';
-import {
+  cn,
   ContextMenu,
   ContextMenuContent,
   ContextMenuTrigger,
-  renderContextMenuItems,
-  type ContextMenuItemDescriptor,
-} from '@/components/editor/context-menu';
+} from '@publix/ui';
+import { ImageUploadDialog, type ImageFormData } from '@/components/image';
+
+import { getMimeType } from '@/components/media';
+import { pxToMm } from '@/lib/utils';
+import { renderContextMenuItems, type ContextMenuItemDescriptor } from '@/components/editor/context-menu';
 import { addImageToPlaceGun } from '@/components/editor/place-gun-helpers';
 import { useEditManagerContext } from '@/contexts/edit-manager-context';
 

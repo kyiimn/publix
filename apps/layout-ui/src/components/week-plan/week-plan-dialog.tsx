@@ -46,9 +46,9 @@ import {
   Popover,
   PopoverContent,
   PopoverTrigger,
+  cn,
 } from '@publix/ui';
 import { Check, ChevronsUpDown } from 'lucide-react';
-import { cn } from '@/lib/utils';
 import { useSelectDefault } from '@/hooks/use-select-default';
 
 const colorTypeItems = [
