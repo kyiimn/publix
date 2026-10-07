@@ -12,37 +12,37 @@ import {
   cn,
 } from '@publix/ui';
 import { BorderTopIcon, BorderRightIcon, BorderBottomIcon, BorderLeftIcon } from '@/icons';
-import type { BoxDimensions } from '@/components/editor/layout-editor-utils';
+import type { FrameDimensions } from '@/components/editor/layout-editor-utils';
 
 type PaddingField = 'pt' | 'pr' | 'pb' | 'pl';
 
 type EditorBottomBarProps = {
   aiFitMode?: 'auto' | 'manual';
   onAiFitModeChange?: (mode: 'auto' | 'manual') => void;
-  boxDimensions?: BoxDimensions;
-  onBoxDimensionChange?: (field: 'x' | 'y' | 'w' | 'h', value: number) => void;
+  frameDimensions?: FrameDimensions;
+  onFrameDimensionChange?: (field: 'x' | 'y' | 'w' | 'h', value: number) => void;
   onPaddingChange?: (field: PaddingField, value: number) => void;
 };
 
 const EditorBottomBarImpl = ({
   aiFitMode,
   onAiFitModeChange,
-  boxDimensions,
-  onBoxDimensionChange,
+  frameDimensions,
+  onFrameDimensionChange,
   onPaddingChange,
 }: EditorBottomBarProps): React.ReactElement => {
-  const isStatic = boxDimensions && !boxDimensions.mixedPosition && boxDimensions.position === 'static';
+  const isStatic = frameDimensions && !frameDimensions.mixedPosition && frameDimensions.position === 'static';
   const xUnit = isStatic ? '단' : 'mm';
   const yUnit = isStatic ? '라인' : 'mm';
   const wUnit = xUnit;
   const hUnit = yUnit;
 
-  const disabled = !boxDimensions || boxDimensions.mixedPosition;
+  const disabled = !frameDimensions || frameDimensions.mixedPosition;
 
   const handleChange = (field: 'x' | 'y' | 'w' | 'h') => (e: React.ChangeEvent<HTMLInputElement>): void => {
     const v = Number(e.target.value);
     if (isNaN(v)) return;
-    onBoxDimensionChange?.(field, v);
+    onFrameDimensionChange?.(field, v);
   };
 
   const handlePaddingChange = (field: PaddingField) => (e: React.ChangeEvent<HTMLInputElement>): void => {
@@ -53,8 +53,8 @@ const EditorBottomBarImpl = ({
 
   const paddingDisabled = disabled;
   const paddingValue = (field: PaddingField): number | null => {
-    if (!boxDimensions || boxDimensions.mixedPosition) return null;
-    return boxDimensions[field] ?? null;
+    if (!frameDimensions || frameDimensions.mixedPosition) return null;
+    return frameDimensions[field] ?? null;
   };
 
   const PADDING_FIELDS: ReadonlyArray<{ field: PaddingField; icon: React.FC<React.SVGProps<SVGSVGElement>>; label: string; side: string }> = [
@@ -96,7 +96,7 @@ const EditorBottomBarImpl = ({
           <span {...props} className="flex items-center gap-1.5">
             <span className="text-xs text-muted-foreground cursor-default">X</span>
             <UnitInput
-              value={boxDimensions && !boxDimensions.mixedPosition ? (boxDimensions.x ?? null) : null}
+              value={frameDimensions && !frameDimensions.mixedPosition ? (frameDimensions.x ?? null) : null}
               onChange={handleChange('x')}
               unit={xUnit}
               step={isStatic ? 1 : 0.1}
@@ -115,7 +115,7 @@ const EditorBottomBarImpl = ({
           <span {...props} className="flex items-center gap-1.5">
             <span className="text-xs text-muted-foreground cursor-default">Y</span>
             <UnitInput
-              value={boxDimensions && !boxDimensions.mixedPosition ? (boxDimensions.y ?? null) : null}
+              value={frameDimensions && !frameDimensions.mixedPosition ? (frameDimensions.y ?? null) : null}
               onChange={handleChange('y')}
               unit={yUnit}
               step={isStatic ? 1 : 0.1}
@@ -137,7 +137,7 @@ const EditorBottomBarImpl = ({
           <span {...props} className="flex items-center gap-1.5">
             <span className="text-xs text-muted-foreground cursor-default">W</span>
             <UnitInput
-              value={boxDimensions && !boxDimensions.mixedPosition ? (boxDimensions.w ?? null) : null}
+              value={frameDimensions && !frameDimensions.mixedPosition ? (frameDimensions.w ?? null) : null}
               onChange={handleChange('w')}
               unit={wUnit}
               step={isStatic ? 1 : 0.1}
@@ -156,7 +156,7 @@ const EditorBottomBarImpl = ({
           <span {...props} className="flex items-center gap-1.5">
             <span className="text-xs text-muted-foreground cursor-default">H</span>
             <UnitInput
-              value={boxDimensions && !boxDimensions.mixedPosition ? (boxDimensions.h ?? null) : null}
+              value={frameDimensions && !frameDimensions.mixedPosition ? (frameDimensions.h ?? null) : null}
               onChange={handleChange('h')}
               unit={hUnit}
               step={isStatic ? 1 : 0.1}

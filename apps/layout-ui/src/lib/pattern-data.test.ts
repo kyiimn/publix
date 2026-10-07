@@ -1,9 +1,9 @@
 import { describe, it, expect } from 'vitest';
-import type { BoxData, ParagraphData, ImageData } from 'layout-element/react';
-import { stripIdsDeep, normalizePatternBoxData } from './pattern-data';
+import type { FrameData, TextFrameData, ImageData } from 'layout-element/react';
+import { stripIdsDeep, normalizePatternFrameData } from './pattern-data';
 
-const makeParagraph = (id?: string): ParagraphData => ({
-  type: 'paragraph',
+const makeTextFrame = (id?: string): TextFrameData => ({
+  type: 'text-frame',
   ...(id !== undefined && { id }),
   content: 'hello',
 });
@@ -15,77 +15,77 @@ const makeImage = (id?: string): ImageData => ({
   url: 'IMAGE/test',
 });
 
-const makeBox = (
-  overrides: Partial<Omit<BoxData, 'children'>> & {
-    children?: BoxData['children'] | ParagraphData[];
+const makeFrame = (
+  overrides: Partial<Omit<FrameData, 'children'>> & {
+    children?: FrameData['children'] | TextFrameData[];
   } = {},
-): BoxData => {
+): FrameData => {
   const { children, ...rest } = overrides;
   return {
-    type: 'box',
+    type: 'frame',
     left: 10,
     top: 20,
     width: 100,
     height: 50,
     ...rest,
-    ...(children !== undefined && { children: children as BoxData['children'] }),
+    ...(children !== undefined && { children: children as FrameData['children'] }),
   };
 };
 
-const asBoxArray = (children: BoxData['children'] | undefined): BoxData[] =>
-  children as unknown as BoxData[];
+const asFrameArray = (children: FrameData['children'] | undefined): FrameData[] =>
+  children as unknown as FrameData[];
 
-const asParagraph = (children: BoxData['children'] | undefined): ParagraphData =>
-  children as unknown as ParagraphData;
+const asTextFrame = (children: FrameData['children'] | undefined): TextFrameData =>
+  children as unknown as TextFrameData;
 
-const asImage = (children: BoxData['children'] | undefined): ImageData =>
+const asImage = (children: FrameData['children'] | undefined): ImageData =>
   children as unknown as ImageData;
 
 describe('stripIdsDeep', () => {
-  it('removes id from the top-level box', () => {
-    const box = makeBox({ id: 'root-1' });
-    const stripped = stripIdsDeep(box);
+  it('removes id from the top-level frame', () => {
+    const frame = makeFrame({ id: 'root-1' });
+    const stripped = stripIdsDeep(frame);
     expect(stripped.id).toBeUndefined();
-    expect(stripped.type).toBe('box');
+    expect(stripped.type).toBe('frame');
   });
 
-  it('removes id from child boxes in children array recursively', () => {
-    const innerBox: BoxData = {
-      type: 'box',
+  it('removes id from child frames in children array recursively', () => {
+    const innerFrame: FrameData = {
+      type: 'frame',
       id: 'inner',
       left: 0,
       top: 0,
       width: 30,
       height: 20,
-      children: makeParagraph('inner-p'),
+      children: makeTextFrame('inner-p'),
     };
-    const box = makeBox({ id: 'root', children: [innerBox] });
-    const stripped = stripIdsDeep(box);
+    const frame = makeFrame({ id: 'root', children: [innerFrame] });
+    const stripped = stripIdsDeep(frame);
     expect(stripped.id).toBeUndefined();
-    const children = asBoxArray(stripped.children);
+    const children = asFrameArray(stripped.children);
     expect(children[0]?.id).toBeUndefined();
-    expect(asParagraph(children[0]?.children).id).toBeUndefined();
+    expect(asTextFrame(children[0]?.children).id).toBeUndefined();
   });
 
-  it('removes id from a single paragraph child', () => {
-    const box = makeBox({ id: 'root', children: makeParagraph('only-p') });
-    const stripped = stripIdsDeep(box);
+  it('removes id from a single textFrame child', () => {
+    const frame = makeFrame({ id: 'root', children: makeTextFrame('only-p') });
+    const stripped = stripIdsDeep(frame);
     expect(stripped.id).toBeUndefined();
-    const child = asParagraph(stripped.children);
+    const child = asTextFrame(stripped.children);
     expect(child.id).toBeUndefined();
   });
 
   it('removes id from a single image child', () => {
-    const box = makeBox({ id: 'root', children: makeImage('img-1') });
-    const stripped = stripIdsDeep(box);
+    const frame = makeFrame({ id: 'root', children: makeImage('img-1') });
+    const stripped = stripIdsDeep(frame);
     const child = asImage(stripped.children);
     expect(child.id).toBeUndefined();
     expect(child.url).toBe('IMAGE/test');
   });
 
   it('preserves non-id fields', () => {
-    const box: BoxData = {
-      type: 'box',
+    const frame: FrameData = {
+      type: 'frame',
       id: 'r',
       left: 5,
       top: 6,
@@ -93,9 +93,9 @@ describe('stripIdsDeep', () => {
       height: 50,
       backgroundColor: '#fff',
       role: 'body',
-      children: makeParagraph('p'),
+      children: makeTextFrame('p'),
     };
-    const stripped = stripIdsDeep(box);
+    const stripped = stripIdsDeep(frame);
     expect(stripped.left).toBe(5);
     expect(stripped.top).toBe(6);
     expect(stripped.width).toBe(100);
@@ -105,25 +105,25 @@ describe('stripIdsDeep', () => {
   });
 
   it('handles children: undefined', () => {
-    const box = makeBox({ id: 'root' });
-    const stripped = stripIdsDeep(box);
+    const frame = makeFrame({ id: 'root' });
+    const stripped = stripIdsDeep(frame);
     expect(stripped.children).toBeUndefined();
   });
 
   it('does not mutate the original', () => {
-    const box = makeBox({ id: 'root', children: makeParagraph('p') });
-    const stripped = stripIdsDeep(box);
-    expect(box.id).toBe('root');
-    expect(asParagraph(box.children).id).toBe('p');
+    const frame = makeFrame({ id: 'root', children: makeTextFrame('p') });
+    const stripped = stripIdsDeep(frame);
+    expect(frame.id).toBe('root');
+    expect(asTextFrame(frame.children).id).toBe('p');
     expect(stripped.id).toBeUndefined();
-    expect(asParagraph(stripped.children).id).toBeUndefined();
+    expect(asTextFrame(stripped.children).id).toBeUndefined();
   });
 });
 
-describe('normalizePatternBoxData', () => {
+describe('normalizePatternFrameData', () => {
   it('sets top-level left and top to 0', () => {
-    const box = makeBox({ id: 'r', left: 120, top: 80, width: 50, height: 30 });
-    const result = normalizePatternBoxData(box);
+    const frame = makeFrame({ id: 'r', left: 120, top: 80, width: 50, height: 30 });
+    const result = normalizePatternFrameData(frame);
     expect(result.left).toBe(0);
     expect(result.top).toBe(0);
     expect(result.width).toBe(50);
@@ -131,31 +131,31 @@ describe('normalizePatternBoxData', () => {
   });
 
   it('removes id recursively and normalizes top-level position', () => {
-    const innerBox: BoxData = {
-      type: 'box',
+    const innerFrame: FrameData = {
+      type: 'frame',
       id: 'inner',
       left: 5,
       top: 7,
       width: 30,
       height: 20,
-      children: makeParagraph('inner-p'),
+      children: makeTextFrame('inner-p'),
     };
-    const box = makeBox({
+    const frame = makeFrame({
       id: 'root',
       left: 120,
       top: 80,
-      children: [innerBox],
+      children: [innerFrame],
     });
-    const result = normalizePatternBoxData(box);
+    const result = normalizePatternFrameData(frame);
     expect(result.id).toBeUndefined();
     expect(result.left).toBe(0);
     expect(result.top).toBe(0);
-    const children = asBoxArray(result.children);
-    const childBox = children[0]!;
-    expect(childBox.id).toBeUndefined();
-    // 하위 박스의 left/top은 건드리지 않는다
-    expect(childBox.left).toBe(5);
-    expect(childBox.top).toBe(7);
-    expect(asParagraph(childBox.children).id).toBeUndefined();
+    const children = asFrameArray(result.children);
+    const childFrame = children[0]!;
+    expect(childFrame.id).toBeUndefined();
+    // 하위 프레임의 left/top은 건드리지 않는다
+    expect(childFrame.left).toBe(5);
+    expect(childFrame.top).toBe(7);
+    expect(asTextFrame(childFrame.children).id).toBeUndefined();
   });
 });

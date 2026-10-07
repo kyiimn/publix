@@ -1,4 +1,4 @@
-import type { EditManager, PlaceGunItem, BoxData as LayoutBoxData } from 'layout-element/react';
+import type { EditManager, PlaceGunItem, FrameData as LayoutFrameData } from 'layout-element/react';
 import type { ArticleResponse, ImageResponse, AdResponse, PagePatternResponse } from '@publix/dto';
 
 /**
@@ -102,7 +102,7 @@ export const addAdToPlaceGun = (manager: EditManager, ad: AdResponse): void => {
  * 요소 패턴을 PlaceGun에 추가한다.
  *
  * @param manager - 항목을 장전할 EditManager 인스턴스
- * @param pattern - 패턴 응답 (pageData에 BoxData 포함)
+ * @param pattern - 패턴 응답 (pageData에 FrameData 포함)
  * @returns {void}
  * @example
  * ```tsx
@@ -118,7 +118,7 @@ export const addElementPatternToPlaceGun = (manager: EditManager, pattern: PageP
     sourceId: pattern.uid,
     content: {
       uid: pattern.uid,
-      boxData: pattern.pageData as unknown as LayoutBoxData,
+      frameData: pattern.pageData as unknown as LayoutFrameData,
       position: pattern.position ?? 'static',
     },
   });

@@ -18,7 +18,7 @@ import {
   TextRenderingMode,
 } from 'pdf-lib';
 import fontkit from '@pdf-lib/fontkit';
-import type { PrintPostData, PrintPostDataChar, BoxData, ImageData, ParagraphData, TableCellData, TableData, BoxBorderStyle } from 'layout-element/engine';
+import type { PrintPostData, PrintPostDataChar, FrameData, ImageData, TextFrameData, TableCellData, TableData, FrameBorderStyle } from 'layout-element/engine';
 import { overlayImageOnPdf } from '../lib/overlay-image.js';
 import type { FontEntry } from './types.js';
 import type { RealImageInfo } from './inline-images.js';
@@ -27,7 +27,7 @@ import { storage } from '../lib/storage.js';
 const logger = createLogger('RenderPdf');
 
 const MM_TO_PT = 72 / 25.4;
-const DEFAULT_BORDER_STYLE: BoxBorderStyle = 'solid';
+const DEFAULT_BORDER_STYLE: FrameBorderStyle = 'solid';
 
 export type RenderPdfOptions = {
   widthMm: number;
@@ -82,14 +82,14 @@ const resolveFont = (cache: FontCache, fontFamily: string): PDFFont => {
   throw new Error('No fonts embedded in PDF document');
 };
 
-const drawParagraphChars = (
+const drawTextFrameChars = (
   page: ReturnType<PDFDocument['addPage']>,
   cache: FontCache,
   chars: PrintPostDataChar[],
   rotationDeg?: number,
 ): void => {
   const { height: pdfHeightPt } = page.getSize();
-  // 계약 (docs/BOX_ROTATION.md §3.1): 회전 존재 시 char rect 원점도 T·로컬이고
+  // 계약 (docs/FRAME_ROTATION.md §3.1): 회전 존재 시 char rect 원점도 T·로컬이고
   // 글자 각도는 엔트리 rotation 상속 — θ는 화면(y-down) 반시계 + 이므로
   // PDF(y-up)에서는 −θ. pushGraphicsState → translate(원점) → rotate 로
   // 글자 프레임을 회전시키고 기존 오프셋 수학을 로컬 (0,0) 기준으로 그대로 쓴다.
@@ -218,8 +218,8 @@ export const renderPdf = async (options: RenderPdfOptions): Promise<RenderPdfRes
   logger.log('Embedding fonts', { count: fonts.length });
   const fontCache = await embedFonts(pdfDoc, fonts);
 
-  // 배경(td, box)은 테두리/내용 아래에 깔려야 하므로 먼저 그린다.
-  // postData는 table → TR → TD → box → paragraph/image 순서로 push되므로,
+  // 배경(td, frame)은 테두리/내용 아래에 깔려야 하므로 먼저 그린다.
+  // postData는 table → TR → TD → frame → textFrame/image 순서로 push되므로,
   // 단일 루프로 처리하면 table border 위에 td 배경이 덮이는 문제가 발생한다.
   for (const postItem of postData) {
     const type = postItem.data.type;
@@ -234,8 +234,8 @@ export const renderPdf = async (options: RenderPdfOptions): Promise<RenderPdfRes
           ...(rotation !== undefined && { rotation }),
         });
       }
-    } else if (type === 'box') {
-      const { rect, backgroundColor, backgroundOpacity, rotation } = postItem as PrintPostData<BoxData>;
+    } else if (type === 'frame') {
+      const { rect, backgroundColor, backgroundOpacity, rotation } = postItem as PrintPostData<FrameData>;
       if (backgroundColor !== undefined) {
         drawBackground(page, {
           color: backgroundColor,
@@ -247,7 +247,7 @@ export const renderPdf = async (options: RenderPdfOptions): Promise<RenderPdfRes
     }
   }
 
-  // 이미지 오버레이를 먼저 그린다 — 브라우저는 박스 테두리 오버레이(z-index 99999)가
+  // 이미지 오버레이를 먼저 그린다 — 브라우저는 프레임 테두리 오버레이(z-index 99999)가
   // 이미지 위에 렌더링되므로, PDF(후행 우선)에서도 테두리 그리기보다 이미지를 먼저 얹는다.
   for (const postItem of postData) {
     if (postItem.data.type !== 'image') continue;
@@ -279,7 +279,7 @@ export const renderPdf = async (options: RenderPdfOptions): Promise<RenderPdfRes
     });
   }
 
-  // 테두리(table border edges, box border) + 대각선(td) + 내용(paragraph)을 그린다.
+  // 테두리(table border edges, frame border) + 대각선(td) + 내용(textFrame)을 그린다.
   for (const postItem of postData) {
     const type = postItem.data.type;
 
@@ -300,15 +300,15 @@ export const renderPdf = async (options: RenderPdfOptions): Promise<RenderPdfRes
       if (diagonals !== undefined && diagonals.length > 0) {
         drawDiagonals(page, { diagonals });
       }
-    } else if (type === 'paragraph') {
-      const { chars, decorations, rotation } = postItem as PrintPostData<ParagraphData>;
+    } else if (type === 'text-frame') {
+      const { chars, decorations, rotation } = postItem as PrintPostData<TextFrameData>;
       if (chars !== undefined && chars.length > 0) {
-        drawParagraphChars(page, fontCache, chars, rotation);
+        drawTextFrameChars(page, fontCache, chars, rotation);
       }
       // decorations 좌표도 회전 문단이면 T·로컬 원점 — 글자와 같은 프레임에서 그린다.
       drawTextDecorations(page, { decorations: decorations ?? [], ...(rotation !== undefined && { rotation }) });
-    } else if (type === 'box') {
-      const { data, rect, color, rotation } = postItem as PrintPostData<BoxData>;
+    } else if (type === 'frame') {
+      const { data, rect, color, rotation } = postItem as PrintPostData<FrameData>;
 
       // 테두리 — borderColor(color)가 있고 두께가 0보다 큰 선분만 그린다.
       const hasBorder = color !== undefined

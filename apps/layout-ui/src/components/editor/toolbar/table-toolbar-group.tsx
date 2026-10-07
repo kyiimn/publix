@@ -12,7 +12,7 @@ import {
   cmykToHex,
 } from '@publix/ui';
 import { TableCellsMerge, TableCellsSplit, AlignHorizontalDistributeCenter, AlignVerticalDistributeCenter, Droplets } from 'lucide-react';
-import type { BoxBorderStyle } from 'layout-element/react';
+import type { FrameBorderStyle } from 'layout-element/react';
 import {
   ColumnMinusRightIcon,
   ColumnPlusLeftIcon,
@@ -45,13 +45,13 @@ import {
 import type { PartialTdStyle } from '@/components/editor/popover';
 import { type ToolbarColorOption, getColorHex } from '@/components/editor/toolbar/shared';
 
-const TABLE_BORDER_STYLE_OPTIONS: ReadonlyArray<{ value: BoxBorderStyle; label: string }> = [
+const TABLE_BORDER_STYLE_OPTIONS: ReadonlyArray<{ value: FrameBorderStyle; label: string }> = [
   { value: 'solid', label: '실선' },
   { value: 'dotted', label: '점선' },
   { value: 'dashed', label: '파선' },
 ];
 
-const STYLE_ICON_MAP: Record<BoxBorderStyle, React.FC<React.SVGProps<SVGSVGElement>>> = {
+const STYLE_ICON_MAP: Record<FrameBorderStyle, React.FC<React.SVGProps<SVGSVGElement>>> = {
   solid: BorderStyleSolidIcon,
   dotted: BorderStyleDottedIcon,
   dashed: BorderStyleDashedIcon,
@@ -107,8 +107,8 @@ type TableToolbarGroupProps = {
   /** 공유 색상 옵션 (EditorToolbar에서 로드). */
   colorOptions: ToolbarColorOption[];
   /** 테두리 브러시 스타일 — 상위(EditorToolbar)에서 유지되는 로컬 상태. */
-  brushStyle: BoxBorderStyle;
-  onBrushStyleChange: (style: BoxBorderStyle) => void;
+  brushStyle: FrameBorderStyle;
+  onBrushStyleChange: (style: FrameBorderStyle) => void;
   /** 테두리 브러시 굵기 (mm). */
   brushWidth: number;
   onBrushWidthChange: (width: number) => void;
@@ -209,7 +209,7 @@ const TableToolbarGroupImpl = ({
         <Tooltip>
           <TooltipTrigger
             render={(props) => (
-              <IconCombo<BoxBorderStyle>
+              <IconCombo<FrameBorderStyle>
                 {...props}
                 value={brushStyle}
                 onValueChange={(v) => {

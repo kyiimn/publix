@@ -49,7 +49,7 @@ export type EditorMetadata = {
    * - `'layout-edit'`: 레이아웃 편집 모드
    * - `'text-edit'`: 텍스트 편집 모드
    * - `'image-edit'`: 이미지 편집 모드
-   * - `'draw-box'` | `'draw-title'` | `'draw-body'` | `'draw-image'` | `'draw-table'`: 삽입 모드
+   * - `'draw-frame'` | `'draw-title'` | `'draw-body'` | `'draw-image'` | `'draw-table'`: 삽입 모드
    */
   toolbarMode?: ToolbarMode;
 

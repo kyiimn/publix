@@ -1,17 +1,17 @@
 import * as React from 'react';
 import type { EditManager, EditManagerEvent, LayoutElement, TextStyle, ParagraphStyle } from 'layout-element/react';
 import {
-  resolveParagraphsFromLayouts,
+  resolveTextFramesFromLayouts,
   recomputeSelectionTextStyle,
   recomputeSelectionParagraphStyle,
   recomputeSelectionColumnSetting,
-  computeSelectionBoxStyle,
+  computeSelectionFrameStyle,
   computeSelectionImageStyle,
   computeSelectionTdStyle,
   resolveTdsFromLayouts,
   type ColumnSetting,
 } from '@/components/editor';
-import type { PartialBoxStyle, PartialImageStyle, PartialTdStyle } from '@/components/editor/popover';
+import type { PartialFrameStyle, PartialImageStyle, PartialTdStyle } from '@/components/editor/popover';
 import type { LayoutTableCellElement } from 'layout-element';
 
 /**
@@ -46,28 +46,28 @@ export type UseEditorSelectionStyleResult = {
   selectionParagraphStyle: Partial<ParagraphStyle> | undefined;
   selectionColumnSetting: ColumnSetting | undefined;
   selectionEditableWidth: number | undefined;
-  selectionBoxStyle: PartialBoxStyle | undefined;
+  selectionFrameStyle: PartialFrameStyle | undefined;
   selectionImageStyle: PartialImageStyle | undefined;
   selectionTdStyle: PartialTdStyle | undefined;
   selectedTds: readonly LayoutTableCellElement[];
-  setSelectionBoxStyle: React.Dispatch<React.SetStateAction<PartialBoxStyle | undefined>>;
+  setSelectionFrameStyle: React.Dispatch<React.SetStateAction<PartialFrameStyle | undefined>>;
   setSelectionImageStyle: React.Dispatch<React.SetStateAction<PartialImageStyle | undefined>>;
   setSelectionTdStyle: React.Dispatch<React.SetStateAction<PartialTdStyle | undefined>>;
   setSelectionTextStyle: React.Dispatch<React.SetStateAction<Partial<TextStyle> | undefined>>;
   setSelectionParagraphStyle: React.Dispatch<React.SetStateAction<Partial<ParagraphStyle> | undefined>>;
   setSelectionColumnSetting: React.Dispatch<React.SetStateAction<ColumnSetting | undefined>>;
   setSelectionEditableWidth: React.Dispatch<React.SetStateAction<number | undefined>>;
-  recomputeSelectionBoxStyle: (layouts: readonly LayoutElement[]) => void;
+  recomputeSelectionFrameStyle: (layouts: readonly LayoutElement[]) => void;
   recomputeSelectionImageStyle: (layouts: readonly LayoutElement[]) => void;
   recomputeSelectionTdStyle: (layouts: readonly LayoutElement[]) => void;
 };
 
 /**
  * EditManager의 `layoutSelectionChange` 이벤트를 구독하여 선택된 요소에서
- * 파생되는 스타일 상태(text/paragraph/column/box/image)를 관리하는 훅.
+ * 파생되는 스타일 상태(text/textFrame/column/frame/image)를 관리하는 훅.
  *
- * - 단락 선택 → text/paragraph/column 스타일 갱신
- * - 박스 선택 → box/image 스타일 갱신
+ * - 단락 선택 → text/textFrame/column 스타일 갱신
+ * - 프레임 선택 → frame/image 스타일 갱신
  * - 선택 해제 → 모든 스타일 undefined
  *
  * @param options - {@link UseEditorSelectionStyleOptions}
@@ -76,7 +76,7 @@ export type UseEditorSelectionStyleResult = {
  * @example
  * ```tsx
  * const sel = useEditorSelectionStyle({ editManagerRef });
- * // EditorToolbar에 sel.selectionBoxStyle, sel.selectionTextStyle 등 전달
+ * // EditorToolbar에 sel.selectionFrameStyle, sel.selectionTextStyle 등 전달
  * ```
  */
 export const useEditorSelectionStyle = ({
@@ -92,35 +92,35 @@ export const useEditorSelectionStyle = ({
   const [selectionTextStyle, setSelectionTextStyle] = React.useState<Partial<TextStyle> | undefined>(undefined);
   const [selectionParagraphStyle, setSelectionParagraphStyle] = React.useState<Partial<ParagraphStyle> | undefined>(undefined);
   /**
-   * Selection-derived column setting for the selected paragraphs.
-   * `undefined` when no paragraph is selected (popover disabled).
-   * When multiple paragraphs with differing column/gap are selected,
-   * conflicting fields resolve to a single representative (first paragraph)
+   * Selection-derived column setting for the selected textFrames.
+   * `undefined` when no textFrame is selected (popover disabled).
+   * When multiple textFrames with differing column/gap are selected,
+   * conflicting fields resolve to a single representative (first textFrame)
    * — the popover still edits all of them together.
    */
   const [selectionColumnSetting, setSelectionColumnSetting] = React.useState<ColumnSetting | undefined>(undefined);
   /**
-   * Editable inner width (mm) of the box that contains the first selected
-   * paragraph. Drives the column-setting popover's width math.
+   * Editable inner width (mm) of the frame that contains the first selected
+   * textFrame. Drives the column-setting popover's width math.
    */
   const [selectionEditableWidth, setSelectionEditableWidth] = React.useState<number | undefined>(undefined);
 
   /**
-   * Selection-derived box style for the selected boxes.
-   * `undefined` when no box is selected (popover disabled).
-   * When multiple boxes with differing values are selected,
+   * Selection-derived frame style for the selected frames.
+   * `undefined` when no frame is selected (popover disabled).
+   * When multiple frames with differing values are selected,
    * conflicting fields resolve to `undefined` (mixed display).
    */
-  const [selectionBoxStyle, setSelectionBoxStyle] = React.useState<PartialBoxStyle | undefined>(undefined);
+  const [selectionFrameStyle, setSelectionFrameStyle] = React.useState<PartialFrameStyle | undefined>(undefined);
 
   const [selectionImageStyle, setSelectionImageStyle] = React.useState<PartialImageStyle | undefined>(undefined);
 
   const [selectionTdStyle, setSelectionTdStyle] = React.useState<PartialTdStyle | undefined>(undefined);
   const [selectedTds, setSelectedTds] = React.useState<readonly LayoutTableCellElement[]>([]);
 
-  const recomputeSelectionBoxStyle = React.useCallback(
+  const recomputeSelectionFrameStyle = React.useCallback(
     (layouts: readonly LayoutElement[]): void => {
-      setSelectionBoxStyle(computeSelectionBoxStyle(layouts));
+      setSelectionFrameStyle(computeSelectionFrameStyle(layouts));
     },
     [],
   );
@@ -152,17 +152,17 @@ export const useEditorSelectionStyle = ({
       const layouts = event.selectedLayouts ?? [];
       setSelectedLayouts(layouts);
 
-      const paragraphLayouts = resolveParagraphsFromLayouts(layouts);
-      if (paragraphLayouts.length < 1) {
+      const textFrameLayouts = resolveTextFramesFromLayouts(layouts);
+      if (textFrameLayouts.length < 1) {
         setSelectionTextStyle(undefined);
         setSelectionParagraphStyle(undefined);
         setSelectionColumnSetting(undefined);
         setSelectionEditableWidth(undefined);
       } else {
-        const nextTextStyle = recomputeSelectionTextStyle(paragraphLayouts);
-        const nextParagraphStyle = recomputeSelectionParagraphStyle(paragraphLayouts);
+        const nextTextStyle = recomputeSelectionTextStyle(textFrameLayouts);
+        const nextParagraphStyle = recomputeSelectionParagraphStyle(textFrameLayouts);
         const { setting: nextColumnSetting, editableWidth: nextEditableWidth } =
-          recomputeSelectionColumnSetting(paragraphLayouts);
+          recomputeSelectionColumnSetting(textFrameLayouts);
 
         setSelectionTextStyle(nextTextStyle);
         setSelectionParagraphStyle(nextParagraphStyle);
@@ -171,12 +171,12 @@ export const useEditorSelectionStyle = ({
       }
 
       if (layouts.length < 1) {
-        setSelectionBoxStyle(undefined);
+        setSelectionFrameStyle(undefined);
         setSelectionImageStyle(undefined);
         setSelectedTds([]);
         setSelectionTdStyle(undefined);
       } else {
-        recomputeSelectionBoxStyle(layouts);
+        recomputeSelectionFrameStyle(layouts);
         recomputeSelectionImageStyle(layouts);
         recomputeSelectionTdStyle(layouts);
       }
@@ -185,7 +185,7 @@ export const useEditorSelectionStyle = ({
     return () => {
       manager.removeEventListener('layoutSelectionChange', handleLayoutSelectionChange);
     };
-  }, [editManagerRef, recomputeSelectionBoxStyle, recomputeSelectionImageStyle, recomputeSelectionTdStyle]);
+  }, [editManagerRef, recomputeSelectionFrameStyle, recomputeSelectionImageStyle, recomputeSelectionTdStyle]);
 
   React.useEffect(() => {
     if (!editManagerRef.current) return;
@@ -225,17 +225,17 @@ export const useEditorSelectionStyle = ({
 
     /**
      * 포커스가 사라지면 런 기반 표시는 무효가 된다 — 선택 상태를
-     * layoutSelectionChange 경로와 동일한 paragraph 기준 계산으로 되돌린다.
+     * layoutSelectionChange 경로와 동일한 textFrame 기준 계산으로 되돌린다.
      */
     const handleFocusChange = (): void => {
-      if (manager.focusedParagraph) return;
-      const paragraphLayouts = resolveParagraphsFromLayouts(selectedLayoutsRef.current);
-      if (paragraphLayouts.length < 1) {
+      if (manager.focusedTextFrame) return;
+      const textFrameLayouts = resolveTextFramesFromLayouts(selectedLayoutsRef.current);
+      if (textFrameLayouts.length < 1) {
         setSelectionTextStyle(undefined);
         setSelectionParagraphStyle(undefined);
       } else {
-        setSelectionTextStyle(recomputeSelectionTextStyle(paragraphLayouts));
-        setSelectionParagraphStyle(recomputeSelectionParagraphStyle(paragraphLayouts));
+        setSelectionTextStyle(recomputeSelectionTextStyle(textFrameLayouts));
+        setSelectionParagraphStyle(recomputeSelectionParagraphStyle(textFrameLayouts));
       }
     };
 
@@ -283,18 +283,18 @@ export const useEditorSelectionStyle = ({
     selectionParagraphStyle,
     selectionColumnSetting,
     selectionEditableWidth,
-    selectionBoxStyle,
+    selectionFrameStyle,
     selectionImageStyle,
     selectionTdStyle,
     selectedTds,
-    setSelectionBoxStyle,
+    setSelectionFrameStyle,
     setSelectionImageStyle,
     setSelectionTdStyle,
     setSelectionTextStyle,
     setSelectionParagraphStyle,
     setSelectionColumnSetting,
     setSelectionEditableWidth,
-    recomputeSelectionBoxStyle,
+    recomputeSelectionFrameStyle,
     recomputeSelectionImageStyle,
     recomputeSelectionTdStyle,
   };

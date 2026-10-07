@@ -42,7 +42,7 @@ type SnippetOptions = {
  * Convert an image (EPS/PDF/TIFF/JPG) to a PDF snippet that replicates the
  * canvas clip-as-crop model.
  *
- * Snippet page size = box size (mm). Source image is drawn at (imageX, imageY)
+ * Snippet page size = frame size (mm). Source image is drawn at (imageX, imageY)
  * with (imageWidth, imageHeight) — both in mm — and clipped to the page
  * boundary, mirroring `LayoutImageElement._drawImage`.
  *

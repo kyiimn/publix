@@ -55,7 +55,7 @@ export type DrawTableBorderEdgesConfig = {
   /**
    * 유효 누적 회전 각도 (도, `[-180, 180)`). `undefined` = 회전 없음.
    * 회전 존재 시 엣지 `x`/`y`는 변환 적용 원점(T·로컬 (0,0))이고
-   * `length`는 로컬 길이다 (docs/BOX_ROTATION.md §3.1).
+   * `length`는 로컬 길이다 (docs/FRAME_ROTATION.md §3.1).
    */
   rotation?: number;
 };
@@ -107,7 +107,7 @@ export const drawTableBorderEdges = (
   const { height: pdfHeightPt } = page.getSize();
   const { edges, rowCount, colCount } = config;
 
-  // 회전 존재 (docs/BOX_ROTATION.md §3.1): 엣지 원점도 T·로컬 — 보더는 글자/
+  // 회전 존재 (docs/FRAME_ROTATION.md §3.1): 엣지 원점도 T·로컬 — 보더는 글자/
   // 배경과 같은 회전 프레임에서 그려져야 한다. translate(엣지 원점) → rotate(−θ)
   // → 로컬 선분. θ는 화면(y-down) 반시계 + 부호이므로 PDF(y-up)에서는 −θ.
   // 회전 없으면 기존 경로 (byte-identical).

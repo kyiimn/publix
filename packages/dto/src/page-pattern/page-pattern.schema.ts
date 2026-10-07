@@ -12,29 +12,29 @@ export const pagePatternTypeSchema = z.enum(["ELEMENT", "TEXTSTYLE"]);
 export type PagePatternType = z.infer<typeof pagePatternTypeSchema>;
 
 /**
- * 박스 위치 타입. Prisma `BoxPositionType` enum과 일치.
+ * 프레임 위치 타입. Prisma `FramePositionType` enum과 일치.
  * - `static`   — 일반 흐름 배치
  * - `absolute` — 절대 위치
  */
-export const boxPositionTypeSchema = z.enum(["static", "absolute"]);
+export const framePositionTypeSchema = z.enum(["static", "absolute"]);
 
-/** {@link boxPositionTypeSchema}에서 추론된 타입. */
-export type BoxPositionType = z.infer<typeof boxPositionTypeSchema>;
+/** {@link framePositionTypeSchema}에서 추론된 타입. */
+export type FramePositionType = z.infer<typeof framePositionTypeSchema>;
 
 /**
  * ELEMENT 패턴 생성 요청 스키마.
  *
  * `position`은 ELEMENT 패턴에서 필수이며, `pageData`에 저장되는
- * 최상위 박스의 `position` 값과 일치해야 한다.
+ * 최상위 프레임의 `position` 값과 일치해야 한다.
  *
  * @example
  * // ELEMENT 패턴 생성 (position 필수)
  * {
  *   mediaUid: "a1b2c3d4-...",
  *   type: "ELEMENT",
- *   title: "기사 박스 패턴",
+ *   title: "기사 프레임 패턴",
  *   position: "absolute",
- *   pageData: { type: "box", left: 0, top: 0, width: 391, height: 200, position: "absolute" }
+ *   pageData: { type: "frame", left: 0, top: 0, width: 391, height: 200, position: "absolute" }
  * }
  */
 const createElementPatternSchema = z.object({
@@ -42,7 +42,7 @@ const createElementPatternSchema = z.object({
   type: z.literal("ELEMENT"),
   title: z.string().min(1).max(128),
   description: z.string().max(4096).optional(),
-  position: boxPositionTypeSchema,
+  position: framePositionTypeSchema,
   pageData: z.record(z.string(), z.unknown()),
 });
 
@@ -63,7 +63,7 @@ const createTextStylePatternSchema = z.object({
   type: z.literal("TEXTSTYLE"),
   title: z.string().min(1).max(128),
   description: z.string().max(4096).optional(),
-  position: boxPositionTypeSchema.optional(),
+  position: framePositionTypeSchema.optional(),
   pageData: z.record(z.string(), z.unknown()),
 });
 
@@ -80,9 +80,9 @@ const createTextStylePatternSchema = z.object({
  * {
  *   mediaUid: "a1b2c3d4-...",
  *   type: "ELEMENT",
- *   title: "기사 박스 패턴",
+ *   title: "기사 프레임 패턴",
  *   position: "absolute",
- *   pageData: { type: "box", left: 0, top: 0, width: 391, height: 200, position: "absolute" }
+ *   pageData: { type: "frame", left: 0, top: 0, width: 391, height: 200, position: "absolute" }
  * }
  *
  * @example
@@ -110,7 +110,7 @@ export const createPagePatternSchema = z.discriminatedUnion("type", [
 export const updatePagePatternSchema = z.object({
   title: z.string().min(1).max(128).optional(),
   description: z.string().max(4096).optional().nullable(),
-  position: boxPositionTypeSchema.optional().nullable(),
+  position: framePositionTypeSchema.optional().nullable(),
   pageData: z.record(z.string(), z.unknown()).optional(),
 });
 

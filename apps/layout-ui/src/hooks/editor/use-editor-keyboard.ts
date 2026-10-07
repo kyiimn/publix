@@ -103,7 +103,7 @@ export const useEditorKeyboard = ({
       // 한 번의 Ctrl+Z에 undo가 두 단계씩 실행되므로 제거했다.
       if ((e.ctrlKey || e.metaKey) && !e.shiftKey) {
         const manager = editManagerRef.current;
-        if (manager && !manager.focusedParagraph) {
+        if (manager && !manager.focusedTextFrame) {
           const active = document.activeElement;
           const inInput =
             active instanceof HTMLInputElement ||
@@ -127,7 +127,7 @@ export const useEditorKeyboard = ({
       }
       if ((e.ctrlKey || e.metaKey) && (e.key === '[' || e.key === ']')) {
         const manager = editManagerRef.current;
-        if (manager && !manager.focusedParagraph && selectedLayoutsRef.current.length > 0) {
+        if (manager && !manager.focusedTextFrame && selectedLayoutsRef.current.length > 0) {
           const active = document.activeElement;
           const inInput =
             active instanceof HTMLInputElement ||
@@ -168,7 +168,7 @@ export const useEditorKeyboard = ({
       if (e.key === 'Escape') {
         const manager = editManagerRef.current;
         if (manager) {
-          if (manager.focusedParagraph && manager.selection) {
+          if (manager.focusedTextFrame && manager.selection) {
             return;
           }
           if (manager.textEditMode) {
@@ -196,7 +196,7 @@ export const useEditorKeyboard = ({
       // 도구 단축키: V/M/T/B/Shift+B/P/I — 텍스트 편집/입력 필드에서는 무시
       if (!e.ctrlKey && !e.metaKey && !e.altKey) {
         const manager = editManagerRef.current;
-        const inTextEdit = manager?.focusedParagraph != null;
+        const inTextEdit = manager?.focusedTextFrame != null;
         const active = document.activeElement;
         const inInput =
           active instanceof HTMLInputElement ||
@@ -210,7 +210,7 @@ export const useEditorKeyboard = ({
             M: 'layout-edit',
             T: 'text-edit',
             I: 'image-edit',
-            B: 'draw-box',
+            B: 'draw-frame',
             'SHIFT+B': 'draw-title',
             P: 'draw-body',
             'SHIFT+I': 'draw-image',
@@ -238,7 +238,7 @@ export const useEditorKeyboard = ({
       if ((e.key === 'Delete' || e.key === 'Backspace') && !deleteConfirmOpen) {
         const manager = editManagerRef.current;
         if (!manager) return;
-        if (manager.focusedParagraph) return;
+        if (manager.focusedTextFrame) return;
         const active = document.activeElement;
         if (active instanceof HTMLInputElement || active instanceof HTMLTextAreaElement || active instanceof HTMLSelectElement || (active instanceof HTMLElement && active.isContentEditable)) return;
         if (selectedLayoutsRef.current.length === 0) return;

@@ -33,9 +33,9 @@ import {
  * - `'layout-edit'` — 레이아웃 편집 모드 (layoutEditMode=true)
  * - `'text-edit'` — 텍스트 편집 모드 (textEditMode=true)
  * - `'image-edit'` — 이미지 편집 모드 (imageEditMode=true)
- * - `'draw-box'` — 박스 영역 그리기 (insertMode={type:'box', position:'static'})
+ * - `'draw-frame'` — 프레임 영역 그리기 (insertMode={type:'frame', position:'static'})
  * - `'draw-title'` — 제목 영역 그리기 (insertMode={type:'text', position:'static'})
- * - `'draw-body'` — 본문 영역 그리기 (insertMode={type:'paragraph', position:'static'})
+ * - `'draw-body'` — 본문 영역 그리기 (insertMode={type:'text-frame', position:'static'})
  * - `'draw-image'` — 이미지 영역 그리기 (insertMode={type:'image', position:'static'})
  * - `'draw-table'` — 표 영역 그리기 (insertMode={type:'table', position:'static', tableRows, tableCols})
  */
@@ -44,7 +44,7 @@ export type ToolbarMode =
   | 'layout-edit'
   | 'text-edit'
   | 'image-edit'
-  | 'draw-box'
+  | 'draw-frame'
   | 'draw-title'
   | 'draw-body'
   | 'draw-image'
@@ -63,14 +63,14 @@ const TOOLBAR_ITEMS: ReadonlyArray<{
   { mode: 'layout-edit', label: '레이아웃 편집 모드', shortcutKey: 'M', Icon: PencilRuler },
   { mode: 'text-edit', label: '텍스트 편집 모드', shortcutKey: 'T', Icon: PencilLine },
   { mode: 'image-edit', label: '이미지 편집 모드', shortcutKey: 'I', Icon: ImageIcon },
-  { mode: 'draw-box', label: '박스 영역 그리기', shortcutKey: 'B', Icon: VectorSquare, separatorAfter: true },
+  { mode: 'draw-frame', label: '프레임 영역 그리기', shortcutKey: 'B', Icon: VectorSquare, separatorAfter: true },
   { mode: 'draw-title', label: '제목 영역 그리기', shortcutKey: 'Shift+B', Icon: WholeWord },
   { mode: 'draw-body', label: '본문 영역 그리기', shortcutKey: 'P', Icon: SquarePilcrow },
   { mode: 'draw-image', label: '이미지 영역 그리기', shortcutKey: 'Shift+I', Icon: ImagePlus },
   { mode: 'draw-table', label: '표 영역 그리기', shortcutKey: 'Shift+T', Icon: Table },
 ] as const;
 
-import { type LayoutEditorRole } from '@/components/editor/box-role';
+import { type LayoutEditorRole } from '@/components/editor/frame-role';
 
 type EditorModeToolbarProps = {
   /** 현재 활성 툴바 모드. */
@@ -125,7 +125,7 @@ function ShortcutKeys({ keys }: { keys: string[] }): React.ReactElement {
 /**
  * 레이아웃 편집기 좌측 모드 선택 툴바.
  *
- * 선택, 레이아웃 편집, 텍스트 편집, 박스/제목/본문/이미지 영역 그리기
+ * 선택, 레이아웃 편집, 텍스트 편집, 프레임/제목/본문/이미지 영역 그리기
  * 모드 전환 버튼을 수직으로 배치한다.
  *
  * @param props - {@link EditorModeToolbarProps}

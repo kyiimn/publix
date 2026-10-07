@@ -25,11 +25,11 @@ import {
   ContextMenuTrigger,
   cn,
 } from '@publix/ui';
-import { BOX_POSITION_LABELS as POSITION_LABELS } from '@/components/editor/box-position';
+import { BOX_POSITION_LABELS as POSITION_LABELS } from '@/components/editor/frame-position';
 import { PatternPreview } from '@/components/editor/pattern-preview';
 import { ElementPatternDialog } from '@/components/editor/element-pattern-dialog';
 import { StylePatternDialog } from '@/components/editor/style-pattern-dialog';
-import type { BoxData, PageData, TextStyle, ParagraphStyle } from 'layout-element/react';
+import type { FrameData, PageData, TextStyle, ParagraphStyle } from 'layout-element/react';
 import { renderContextMenuItems, type ContextMenuItemDescriptor } from '@/components/editor/context-menu';
 import { useEditManagerContext } from '@/contexts/edit-manager-context';
 import { addElementPatternToPlaceGun, addStylePatternToPlaceGun } from '@/components/editor/place-gun-helpers';
@@ -359,8 +359,8 @@ export function PagePatternPane({ mediaUid, pageData }: PagePatternPaneProps): R
                 )}
                 {selectedPattern.type === 'ELEMENT' && previewPageData ? (
                   <PatternPreview
-                    boxData={previewPageData as unknown as BoxData}
-                    pageData={(previewPageData as unknown as BoxData).position === 'static' ? pageData : undefined}
+                    frameData={previewPageData as unknown as FrameData}
+                    pageData={(previewPageData as unknown as FrameData).position === 'static' ? pageData : undefined}
                     className="w-full h-full"
                     initialZoomMode="custom"
                   />
@@ -405,7 +405,7 @@ export function PagePatternPane({ mediaUid, pageData }: PagePatternPaneProps): R
           onOpenChange={setEditDialogOpen}
           onSubmit={handleSubmitEdit}
           onCancel={handleCloseEditDialog}
-          boxData={previewPageData as unknown as BoxData ?? null}
+          frameData={previewPageData as unknown as FrameData ?? null}
           position={selectedPattern.position ?? null}
           pageData={pageData ?? null}
           initialTitle={selectedPattern.title}

@@ -7,7 +7,7 @@ import { MM_TO_PT, toPdfCmyk } from './pdf-units.js';
  * 텍스트 장식선(밑줄/취소선) 세그먼트 (절대 mm 좌표).
  *
  * `layout-element`의 `PrintPostDecoration`과 동일한 구조.
- * `ParagraphEngine._computeDecorations()` 결과를 문서 절대 좌표로 변환한 값이다.
+ * `TextFrameEngine._computeDecorations()` 결과를 문서 절대 좌표로 변환한 값이다.
  */
 export type TextDecoration = {
   /** 선 종류 */
@@ -15,7 +15,7 @@ export type TextDecoration = {
 
   /**
    * 지면 기준 절대 X (mm).
-   * `rotation`이 지정되면 변환 적용 원점(T·로컬 (0,0))이다 (docs/BOX_ROTATION.md §3.1).
+   * `rotation`이 지정되면 변환 적용 원점(T·로컬 (0,0))이다 (docs/FRAME_ROTATION.md §3.1).
    */
   x: number;
 
@@ -44,7 +44,7 @@ export type DrawTextDecorationsConfig = {
 /**
  * PDF 페이지에 텍스트 장식선(밑줄/취소선) 세그먼트들을 그린다.
  *
- * `decorations`는 `ParagraphEngine._computeDecorations()`가 산출한 run 단위
+ * `decorations`는 `TextFrameEngine._computeDecorations()`가 산출한 run 단위
  * 세그먼트(절대 mm 좌표)이며, 화면에서 그려지는 실제 선 div와 동일한 엔진 좌표다.
  * `y`는 지면 기준 절대 top(mm)이므로, PDF 좌하단 원점 기준으로 선의 **하단**
  * 은 `pdfHeightPt - (y + height) × MM_TO_PT`가 된다.
@@ -74,7 +74,7 @@ export const drawTextDecorations = (
 ): void => {
   const { height: pdfHeightPt } = page.getSize();
 
-  // 회전 존재 (docs/BOX_ROTATION.md §3.1): deco 원점도 T·로컬 — 밑줄은 글자와
+  // 회전 존재 (docs/FRAME_ROTATION.md §3.1): deco 원점도 T·로컬 — 밑줄은 글자와
   // 같은 프레임에서 그려져야 하므로 translate(원점) → rotate(−θ) → 로컬 사각형.
   // θ는 화면(y-down) 반시계 + 부호이므로 PDF(y-up)에서는 −θ가 된다.
   // 회전 없으면 기존 경로 (byte-identical).

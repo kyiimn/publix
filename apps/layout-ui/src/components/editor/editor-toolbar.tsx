@@ -1,7 +1,7 @@
 import * as React from 'react';
 import { Separator } from '@publix/ui';
 import {
-  BoxToolbarGroup,
+  FrameToolbarGroup,
   TableToolbarGroup,
   EditToolbarGroup,
   TextStyleToolbarGroup,
@@ -10,8 +10,8 @@ import {
   type ToolbarFontOption,
   type ZIndexOrder,
 } from '@/components/editor/toolbar';
-import type { BoxPosition, BoxBorderStyle, TextStyle, ParagraphStyle } from 'layout-element/react';
-import type { PartialBoxStyle, PartialImageStyle, PartialTdStyle } from '@/components/editor/popover';
+import type { FramePosition, FrameBorderStyle, TextStyle, ParagraphStyle } from 'layout-element/react';
+import type { PartialFrameStyle, PartialImageStyle, PartialTdStyle } from '@/components/editor/popover';
 import { type TableBorderSide, type TableBorderFaceValue, type TableDiagonalSide } from '@/components/editor/table-border-utils';
 import { fetchApi } from '@publix/core';
 import type { ColorInfoListResponse, FontInfoListResponse, TextStylePresetListResponse } from '@publix/dto';
@@ -29,19 +29,19 @@ type EditorToolbarProps = {
   canRedo: boolean;
   onUndo: () => void;
   onRedo: () => void;
-  positionValue: BoxPosition | null;
+  positionValue: FramePosition | null;
   /** position 탭 변경 콜백. */
-  onPositionChange: (position: BoxPosition) => void;
+  onPositionChange: (position: FramePosition) => void;
   /** 선택된 레이아웃 수. 0이면 삭제 버튼 비활성화. */
   selectedLayoutCount: number;
   /** 삭제 확인 다이얼로그 열기 콜백. */
   onDeleteClick: () => void;
-  /** z-index 순서 변경 콜백. 선택된 박스가 없으면 호출되지 않는다. */
+  /** z-index 순서 변경 콜백. 선택된 프레임가 없으면 호출되지 않는다. */
   onZIndexOrderChange: (order: ZIndexOrder) => void;
-  /** 박스 스타일 팝오버에 전달할 부분 스타일. */
-  boxStyle: PartialBoxStyle | undefined;
-  /** 박스 스타일 변경 콜백. */
-  onBoxStyleChange: (partial: PartialBoxStyle) => void;
+  /** 프레임 스타일 팝오버에 전달할 부분 스타일. */
+  frameStyle: PartialFrameStyle | undefined;
+  /** 프레임 스타일 변경 콜백. */
+  onFrameStyleChange: (partial: PartialFrameStyle) => void;
   /** 텍스트 스타일 팝오버에 전달할 부분 스타일. */
   textStyle: Partial<TextStyle> | undefined;
   /** 텍스트 스타일 변경 콜백. */
@@ -50,14 +50,14 @@ type EditorToolbarProps = {
   paragraphStyle: Partial<ParagraphStyle> | undefined;
   /** 단락 스타일 변경 콜백. */
   onParagraphStyleChange: (partial: Partial<ParagraphStyle>) => void;
-  /** 단락 박스 수 — 0이면 텍스트/단락 팝오버 비활성화. */
-  paragraphBoxCount: number;
+  /** 단락 프레임 수 — 0이면 텍스트/단락 팝오버 비활성화. */
+  textFrameFrameCount: number;
   /** 이미지 스타일 팝오버에 전달할 부분 스타일. */
   imageStyle: PartialImageStyle | undefined;
   /** 이미지 스타일 변경 콜백. */
   onImageStyleChange: (partial: PartialImageStyle) => void;
-  /** 이미지 박스 수 — 0이면 이미지 팝오버 비활성화. */
-  imageBoxCount: number;
+  /** 이미지 프레임 수 — 0이면 이미지 팝오버 비활성화. */
+  imageFrameCount: number;
   /** 선택된 TD에서 추출한 셀 스타일. undefined면 TD 팝오버 비활성화. */
   tdStyle: PartialTdStyle | undefined;
   /** TD 스타일 변경 콜백. */
@@ -121,7 +121,7 @@ type EditorToolbarProps = {
 /**
  * 레이아웃 편집기 상단 툴바.
  *
- * 박스 position 전환, 삭제, 스타일 팝오버 3종(박스/단/텍스트),
+ * 프레임 position 전환, 삭제, 스타일 팝오버 3종(프레임/단/텍스트),
  * 문서 설정, 사이드바 토글을 포함한다.
  *
  * @param props - {@link EditorToolbarProps}
@@ -130,17 +130,17 @@ type EditorToolbarProps = {
  * @example
  * ```tsx
  * <EditorToolbar
- *   positionValue={selectionBoxStyle?.position ?? null}
- *   onPositionChange={(p) => handlePopoverBoxStyleChange({ position: p })}
+ *   positionValue={selectionFrameStyle?.position ?? null}
+ *   onPositionChange={(p) => handlePopoverFrameStyleChange({ position: p })}
  *   selectedLayoutCount={selectedLayouts.length}
  *   onDeleteClick={() => setDeleteConfirmOpen(true)}
- *   boxStyle={selectionBoxStyle}
- *   onBoxStyleChange={handlePopoverBoxStyleChange}
+ *   frameStyle={selectionFrameStyle}
+ *   onFrameStyleChange={handlePopoverFrameStyleChange}
  *   textStyle={selectionTextStyle}
  *   onTextStyleChange={handleToolbarTextStyleChange}
  *   paragraphStyle={selectionParagraphStyle}
  *   onParagraphStyleChange={handlePopoverParagraphStyleChange}
- *   paragraphBoxCount={selectedLayouts.filter(l => l.contentType === 'paragraph').length}
+ *   textFrameFrameCount={selectedLayouts.filter(l => l.contentType === 'text-frame').length}
  *   sidebarOpen={sidebarOpen}
  *   onSidebarToggle={handleSidebarToggle}
  * />
@@ -158,16 +158,16 @@ const EditorToolbarImpl = React.forwardRef<HTMLDivElement, EditorToolbarProps>(
       selectedLayoutCount,
       onDeleteClick,
       onZIndexOrderChange,
-      boxStyle,
-      onBoxStyleChange,
+      frameStyle,
+      onFrameStyleChange,
       textStyle,
       onTextStyleChange,
       paragraphStyle,
       onParagraphStyleChange,
-      paragraphBoxCount,
+      textFrameFrameCount,
       imageStyle,
       onImageStyleChange,
-      imageBoxCount,
+      imageFrameCount,
       tdStyle,
       onTdStyleChange,
       selectionKey,
@@ -236,13 +236,13 @@ const EditorToolbarImpl = React.forwardRef<HTMLDivElement, EditorToolbarProps>(
         .catch(() => { });
     }, []);
 
-    // 박스 테두리 브러시 굵기 — 박스 선택과 동기화하지 않는 로컬 값.
-    // boxStyle이 null이 되어 그룹이 언마운트되어도 여기서 유지된다.
-    const [boxBrushWidth, setBoxBrushWidth] = React.useState<number>(0.5);
+    // 프레임 테두리 브러시 굵기 — 프레임 선택과 동기화하지 않는 로컬 값.
+    // frameStyle이 null이 되어 그룹이 언마운트되어도 여기서 유지된다.
+    const [frameBrushWidth, setFrameBrushWidth] = React.useState<number>(0.5);
 
     // 표 테두리 브러시 — 셀 선택과 동기화하지 않는 로컬 값.
     // tableContextActive가 꺼져 그룹이 언마운트되어도 여기서 유지된다.
-    const [tableBrushStyle, setTableBrushStyle] = React.useState<BoxBorderStyle>('solid');
+    const [tableBrushStyle, setTableBrushStyle] = React.useState<FrameBorderStyle>('solid');
     const [tableBrushWidth, setTableBrushWidth] = React.useState<number>(0.3);
     const [tableBrushColor, setTableBrushColor] = React.useState<string | null>(null);
     const [tableDiagonalWidth, setTableDiagonalWidth] = React.useState<number>(0.2);
@@ -257,25 +257,25 @@ const EditorToolbarImpl = React.forwardRef<HTMLDivElement, EditorToolbarProps>(
     <div ref={ref} className="flex items-center gap-2 border-b bg-card px-3 py-1.5">
       <div className="flex gap-2 flex-wrap">
         <EditToolbarGroup canUndo={canUndo} canRedo={canRedo} onUndo={onUndo} onRedo={onRedo} />
-        {boxStyle != null && (
+        {frameStyle != null && (
           <>
             <Separator orientation="vertical" />
-            <BoxToolbarGroup
+            <FrameToolbarGroup
               positionValue={positionValue}
               onPositionChange={onPositionChange}
               selectedLayoutCount={selectedLayoutCount}
               onDeleteClick={onDeleteClick}
               onZIndexOrderChange={onZIndexOrderChange}
               onFlipLayoutClick={onFlipLayoutClick}
-              onBoxStyleChange={onBoxStyleChange}
-              boxStyle={boxStyle}
+              onFrameStyleChange={onFrameStyleChange}
+              frameStyle={frameStyle}
               colorOptions={colorOptions}
-              brushWidth={boxBrushWidth}
-              onBrushWidthChange={setBoxBrushWidth}
+              brushWidth={frameBrushWidth}
+              onBrushWidthChange={setFrameBrushWidth}
             />
           </>
         )}
-        {paragraphBoxCount > 0 && (
+        {textFrameFrameCount > 0 && (
           <>
             <Separator orientation="vertical" />
             <TextStyleToolbarGroup
@@ -283,7 +283,7 @@ const EditorToolbarImpl = React.forwardRef<HTMLDivElement, EditorToolbarProps>(
               onTextStyleChange={onTextStyleChange}
               paragraphStyle={paragraphStyle}
               onParagraphStyleChange={onParagraphStyleChange}
-              paragraphBoxCount={paragraphBoxCount}
+              textFrameFrameCount={textFrameFrameCount}
               selectionKey={selectionKey}
               fontOptions={fontOptions}
               colorOptions={colorOptions}
@@ -292,13 +292,13 @@ const EditorToolbarImpl = React.forwardRef<HTMLDivElement, EditorToolbarProps>(
             />
           </>
         )}
-        {imageBoxCount > 0 && (
+        {imageFrameCount > 0 && (
           <>
             <Separator orientation="vertical" />
             <ImageStyleToolbarGroup
               imageStyle={imageStyle}
               onImageStyleChange={onImageStyleChange}
-              imageBoxCount={imageBoxCount}
+              imageFrameCount={imageFrameCount}
               selectionKey={selectionKey}
             />
           </>

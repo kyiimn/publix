@@ -86,7 +86,7 @@ export const saveAdLayoutSchema = z.object({
   pageData: z.record(z.string(), z.unknown()),
   /**
    * 현재 지면에 배치된 광고의 UID(Ad.uid).
-   * 광고박스(role='ad')에서 추출한 contentUid로, 상징적 메타정보로만 사용된다.
+   * 광고프레임(role='ad')에서 추출한 contentUid로, 상징적 메타정보로만 사용된다.
    * 생략 시 adUid는 갱신되지 않는다.
    */
   adUid: z.string().uuid().optional(),

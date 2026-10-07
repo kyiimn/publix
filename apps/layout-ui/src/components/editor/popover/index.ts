@@ -1,4 +1,4 @@
-export * from './box-style-dialog';
+export * from './frame-style-dialog';
 export * from './column-setting-dialog';
 export * from './document-setting-dialog';
 export * from './image-style-dialog';

@@ -1,5 +1,5 @@
 import type { LayoutTableElement, LayoutTableCellElement } from 'layout-element';
-import type { BoxBorderStyle, TableCellSelection } from 'layout-element/react';
+import type { FrameBorderStyle, TableCellSelection } from 'layout-element/react';
 
 /**
  * 표 테두리 주입 방향.
@@ -33,7 +33,7 @@ export type TableBorderFaceValue = {
   width: number;
   /** 색상 이름. `undefined`면 혼합 상태(기존 색상 유지). */
   color: string | undefined;
-  style: BoxBorderStyle;
+  style: FrameBorderStyle;
 };
 
 /**

@@ -3,7 +3,7 @@ import { createLogger } from "@publix/core";
 import { HttpError } from "@/lib/http-error";
 import { buildStoragePath } from "@publix/storage";
 import { storage } from "@/lib/storage";
-import { extractHeaderBoxes, removeHeaderBoxes } from "./layout-sync-helpers";
+import { extractHeaderFramees, removeHeaderFramees } from "./layout-sync-helpers";
 
 const logger = createLogger("LayoutDocLoader");
 
@@ -86,8 +86,8 @@ const readStorageDoc = async (
  *
  * 처리 순서:
  * 1. PageHeader.pageStructUid → PageStructInfo.data로 스켈레톤 구성
- * 2. storage에서 면머리 파일 읽기 → role="header" 박스만 추출
- * 3. 스켈레톤에 박스 주입 → PageData 반환
+ * 2. storage에서 면머리 파일 읽기 → role="header" 프레임만 추출
+ * 3. 스켈레톤에 프레임 주입 → PageData 반환
  *
  * @param companyUid - 회사 범위
  * @param pageHeaderUid - PageHeader uid
@@ -109,10 +109,10 @@ export const loadHeaderPage = async (
 
   const page = await buildSkeleton(header.pageStructUid);
   const stored = await readStorageDoc(companyUid, "header", pageHeaderUid);
-  const headerBoxes = extractHeaderBoxes((stored.children as unknown[] | undefined) ?? []);
+  const headerFramees = extractHeaderFramees((stored.children as unknown[] | undefined) ?? []);
 
-  page["children"] = headerBoxes;
-  logger.debug("Header document loaded", { pageHeaderUid, childCount: headerBoxes.length });
+  page["children"] = headerFramees;
+  logger.debug("Header document loaded", { pageHeaderUid, childCount: headerFramees.length });
   return page;
 };
 
@@ -121,9 +121,9 @@ export const loadHeaderPage = async (
  *
  * 처리 순서:
  * 1. PageTemplate.pageHeaderUid → PageHeader.pageStructUid로 스켈레톤 구성
- *    (loadHeaderPage를 내부적으로 호출하여 role="header" 박스를 주입)
- * 2. storage에서 템플릿 파일 읽기 → role="header" 제외 박스 추출
- * 3. 스켈레톤에 비헤더 박스 주입 → PageData 반환
+ *    (loadHeaderPage를 내부적으로 호출하여 role="header" 프레임를 주입)
+ * 2. storage에서 템플릿 파일 읽기 → role="header" 제외 프레임 추출
+ * 3. 스켈레톤에 비헤더 프레임 주입 → PageData 반환
  *
  * @param companyUid - 회사 범위
  * @param pageTemplateUid - PageTemplate uid
@@ -143,14 +143,14 @@ export const loadTemplatePage = async (
     throw new HttpError(404, "PageTemplate not found or has no pageHeaderUid", "NOT_FOUND");
   }
 
-  // 면머리 유틸리티로 스켈레톤 + 헤더 박스 로드
+  // 면머리 유틸리티로 스켈레톤 + 헤더 프레임 로드
   const page = await loadHeaderPage(companyUid, template.pageHeaderUid);
 
-  // 템플릿 파일에서 role="header" 제외 박스 추출 → 주입
+  // 템플릿 파일에서 role="header" 제외 프레임 추출 → 주입
   const stored = await readStorageDoc(companyUid, "template", pageTemplateUid);
-  const nonHeaderBoxes = removeHeaderBoxes((stored.children as unknown[] | undefined) ?? []);
+  const nonHeaderFramees = removeHeaderFramees((stored.children as unknown[] | undefined) ?? []);
 
-  page["children"] = [...(page["children"] as unknown[]), ...nonHeaderBoxes];
+  page["children"] = [...(page["children"] as unknown[]), ...nonHeaderFramees];
   logger.debug("Template document loaded", { pageTemplateUid, childCount: (page["children"] as unknown[]).length });
   return page;
 };

@@ -214,8 +214,8 @@ function HeaderFormPage(): React.ReactElement {
   /**
    * 지면구조 또는 높이가 변경되면 initialPageData를 갱신한다.
    * - 새 면머리 추가 모드: 지면구조가 변경되면 기존 편집 내용을 버리고 완전히 새로 생성한다.
-   * - 높이만 변경되면 기존 편집 내용을 보존하고 header box 높이만 갱신한다.
-   * - 편집 모드: 높이 변경 시 기존 편집 내용을 보존하고 header box 높이만 갱신한다.
+   * - 높이만 변경되면 기존 편집 내용을 보존하고 header frame 높이만 갱신한다.
+   * - 편집 모드: 높이 변경 시 기존 편집 내용을 보존하고 header frame 높이만 갱신한다.
    *   지면구조/매체 변경은 편집 모드에서 비활성화되어 있으므로 발생하지 않는다.
    */
   const prevPageStructUidRef = React.useRef(formPageStructUid);
@@ -239,7 +239,7 @@ function HeaderFormPage(): React.ReactElement {
       const editableWidth = selectedPageStruct.data.width - selectedPageStruct.data.paddingLeft - selectedPageStruct.data.paddingRight;
       const children = Array.isArray(current.children)
         ? current.children.map((child) =>
-          child.type === 'box' && child.role === 'header'
+          child.type === 'frame' && child.role === 'header'
             ? { ...child, left: selectedPageStruct.data.paddingLeft, width: editableWidth, height: formHeight }
             : child,
         )
@@ -274,7 +274,7 @@ function HeaderFormPage(): React.ReactElement {
         paragraphStyle: selectedPageStruct.data.paragraphStyle,
         textStyle: selectedPageStruct.data.textStyle,
         children: [{
-          type: 'box',
+          type: 'frame',
           id: genUUID(),
           role: 'header',
           position: 'absolute',

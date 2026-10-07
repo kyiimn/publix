@@ -21,7 +21,7 @@ import {
 } from '@publix/ui';
 import { fetchApi } from '@publix/core';
 import type { ColorInfoListResponse } from '@publix/dto';
-import type { BoxBorderStyle } from 'layout-element/react';
+import type { FrameBorderStyle } from 'layout-element/react';
 import { Palette, Droplet, Split, Ruler, MoveDiagonal, MoveDiagonal2 } from 'lucide-react';
 import { BorderStyleSolidIcon, BorderStyleDottedIcon, BorderStyleDashedIcon } from '@/icons';
 import { getColorHex } from '@/components/editor/toolbar';
@@ -33,16 +33,16 @@ import { getColorHex } from '@/components/editor/toolbar';
 export type TdStyle = {
   borderTopWidth: number;
   borderTopColor: string;
-  borderTopStyle: BoxBorderStyle;
+  borderTopStyle: FrameBorderStyle;
   borderRightWidth: number;
   borderRightColor: string;
-  borderRightStyle: BoxBorderStyle;
+  borderRightStyle: FrameBorderStyle;
   borderBottomWidth: number;
   borderBottomColor: string;
-  borderBottomStyle: BoxBorderStyle;
+  borderBottomStyle: FrameBorderStyle;
   borderLeftWidth: number;
   borderLeftColor: string;
-  borderLeftStyle: BoxBorderStyle;
+  borderLeftStyle: FrameBorderStyle;
   paddingTop: number;
   paddingRight: number;
   paddingBottom: number;
@@ -64,13 +64,13 @@ const NULL_VALUE = '__null__';
 
 type TdDiagonal = 'tl-br' | 'tr-bl';
 
-const BORDER_STYLE_OPTIONS: ReadonlyArray<{ value: BoxBorderStyle; label: string }> = [
+const BORDER_STYLE_OPTIONS: ReadonlyArray<{ value: FrameBorderStyle; label: string }> = [
   { value: 'solid', label: '실선' },
   { value: 'dotted', label: '점선' },
   { value: 'dashed', label: '파선' },
 ];
 
-const STYLE_ICON_MAP: Record<BoxBorderStyle, React.FC<React.SVGProps<SVGSVGElement>>> = {
+const STYLE_ICON_MAP: Record<FrameBorderStyle, React.FC<React.SVGProps<SVGSVGElement>>> = {
   solid: BorderStyleSolidIcon,
   dotted: BorderStyleDottedIcon,
   dashed: BorderStyleDashedIcon,
@@ -239,8 +239,8 @@ export function TdStyleDialog({
           className="w-28"
         />
         <div className="flex flex-row items-center gap-1">
-          <IconCombo<BoxBorderStyle>
-            value={(localTdStyle[styleField] as BoxBorderStyle | undefined) ?? 'solid'}
+          <IconCombo<FrameBorderStyle>
+            value={(localTdStyle[styleField] as FrameBorderStyle | undefined) ?? 'solid'}
             onValueChange={(v) => {
               if (v !== null) setLocalTdStyle((prev) => ({ ...prev, [styleField]: v }));
             }}

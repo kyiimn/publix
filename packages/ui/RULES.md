@@ -28,7 +28,7 @@
 ### z-index 정책
 
 - 오버레이 계열 컴포넌트(dialog, popover, dropdown, tooltip, select content)는 `z-100000`을 사용한다 — layout-ui 에디터의 리사이즈 핸들(`Z_INDEX_RESIZE_HANDLE = 99999`)보다 위에 렌더링되어야 하기 때문이다.
-- **레이아웃 데이터의 z-index 규칙(`RULES.md#z-index`)과 충돌하지 않는다**: `100000`은 오버레이 UI 전용이며, `BoxData.zIndex` 등 저장 데이터에는 적용하지 않는다(레이아웃 데이터는 0~90000).
+- **레이아웃 데이터의 z-index 규칙(`RULES.md#z-index`)과 충돌하지 않는다**: `100000`은 오버레이 UI 전용이며, `FrameData.zIndex` 등 저장 데이터에는 적용하지 않는다(레이아웃 데이터는 0~90000).
 - 오버레이 z-index를 낮추는 수정(예: `z-100000` → `z-50`)은 금지 — 에디터 화면에서 오버레이가 핸들 아래로 파묻히는 버그가 재발한다.
 
 ### 변경 시 검증

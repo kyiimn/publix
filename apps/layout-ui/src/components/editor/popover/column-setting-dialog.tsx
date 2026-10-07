@@ -31,7 +31,7 @@ const extractColumnTypingState = (
 };
 
 export type ColumnSettingDialogProps = {
-  /** 선택된 단락 박스의 단 설정. undefined면 비활성화. */
+  /** 선택된 단락 프레임의 단 설정. undefined면 비활성화. */
   columnSetting: ColumnSetting | undefined;
   /** 확인 시 단 설정 변경을 일괄 적용할 콜백. */
   onColumnSettingChange: (setting: ColumnSetting) => void;
@@ -52,7 +52,7 @@ export type ColumnSettingDialogProps = {
  * 단(컬럼) 설정 편집 Dialog.
  *
  * 기존 ColumnSettingPopover와 달리 즉시 반영하지 않고 확인 버튼을 통해 일괄 반영한다.
- * 단일 paragraph-box 선택 시에만 context-menu에서 열린다.
+ * 단일 textFrame-frame 선택 시에만 context-menu에서 열린다.
  *
  * @param props - {@link ColumnSettingDialogProps}
  * @returns Dialog React 요소

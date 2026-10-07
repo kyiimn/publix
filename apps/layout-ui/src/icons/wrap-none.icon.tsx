@@ -6,9 +6,9 @@ import { IconProps } from './icon-props.type';
  *
  * 이미지가 텍스트 위를 덮어도 텍스트가 회피하지 않는 모양.
  * 오피스 앱의 "텍스트 앞(In front of text)" 컨벤션: 텍스트 라인은
- * 끊기지 않고 전체 폭으로 이어지며, 채워진 이미지 박스가
+ * 끊기지 않고 전체 폭으로 이어지며, 채워진 이미지 프레임가
  * 그 위를 덮어 가운데 부분을 가린다.
- * 채워진 박스가 외곽선 박스(box)와의 구분점이다.
+ * 채워진 프레임가 외곽선 프레임(frame)와의 구분점이다.
  */
 const WrapNoneIcon = forwardRef<SVGSVGElement, IconProps>(
   ({ color = 'currentColor', size = 24, strokeWidth = 1.75, className, ...props }, ref) => (
@@ -26,9 +26,9 @@ const WrapNoneIcon = forwardRef<SVGSVGElement, IconProps>(
       className={className}
       {...props}
     >
-      {/* 이미지 박스 — 채워져서 텍스트를 덮음 */}
+      {/* 이미지 프레임 — 채워져서 텍스트를 덮음 */}
       <rect x="6.4" y="5.8" width="11.2" height="12.4" rx="1" fill="currentColor" stroke="currentColor" />
-      {/* 텍스트 라인 — 위/아래는 전체 폭, 가운데는 박스에 가려짐 */}
+      {/* 텍스트 라인 — 위/아래는 전체 폭, 가운데는 프레임에 가려짐 */}
       <line x1="2.5" y1="4" x2="21.5" y2="4" />
       <line x1="2.5" y1="8" x2="6.4" y2="8" />
       <line x1="17.6" y1="8" x2="21.5" y2="8" />

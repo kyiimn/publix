@@ -1,5 +1,5 @@
-export * from './box-position';
-export * from './box-role';
+export * from './frame-position';
+export * from './frame-role';
 export * from './column-setting';
 export * from './column-setting-panel';
 export * from './context-menu';

@@ -8,12 +8,12 @@ import {
   type TextInlineStyle,
 } from 'layout-element/react';
 import {
-  resolveParagraphsFromLayouts,
+  resolveTextFramesFromLayouts,
   recomputeSelectionTextStyle,
   recomputeSelectionParagraphStyle,
   recomputeSelectionColumnSetting,
   applyPopoverColumnSetting,
-  applyPopoverBoxStyle,
+  applyPopoverFrameStyle,
   applyPopoverImageStyle,
   applyPopoverTdStyle,
   computeSelectionTdStyle,
@@ -22,7 +22,7 @@ import {
   type ColumnSetting,
 } from '@/components/editor';
 import type { ZIndexOrder } from '@/components/editor/toolbar';
-import type { PartialBoxStyle, PartialImageStyle, PartialTdStyle } from '@/components/editor/popover';
+import type { PartialFrameStyle, PartialImageStyle, PartialTdStyle } from '@/components/editor/popover';
 import type { LayoutTableCellElement } from 'layout-element';
 
 /**
@@ -67,8 +67,8 @@ type UseEditorPopoverHandlersOptions = {
   syncPageDataFromElement: () => void;
   /** undo/redo 히스토리에 스냅샷을 push하는 콜백. */
   pushSnapshot: () => void;
-  /** selectionBoxStyle 갱신 콜백 (z-index/role/priority 변경 후 동기화). */
-  recomputeSelectionBoxStyle: (layouts: readonly LayoutElement[]) => void;
+  /** selectionFrameStyle 갱신 콜백 (z-index/role/priority 변경 후 동기화). */
+  recomputeSelectionFrameStyle: (layouts: readonly LayoutElement[]) => void;
   /** selectionImageStyle 갱신 콜백. */
   recomputeSelectionImageStyle: (layouts: readonly LayoutElement[]) => void;
   /** selectionTextStyle 갱신 setter. */
@@ -94,8 +94,8 @@ export type UseEditorPopoverHandlersResult = {
   handlePopoverParagraphStyleChange: (partial: Partial<ParagraphStyle>) => void;
   /** Popover에서 단 설정 변경 시 호출. */
   handlePopoverColumnSettingChange: (setting: ColumnSetting) => void;
-  /** Popover에서 박스 스타일 변경 시 호출. */
-  handlePopoverBoxStyleChange: (partial: PartialBoxStyle) => void;
+  /** Popover에서 프레임 스타일 변경 시 호출. */
+  handlePopoverFrameStyleChange: (partial: PartialFrameStyle) => void;
   /** 상단 툴바에서 z-index 순서 변경 시 호출. */
   handleZIndexOrderChange: (order: ZIndexOrder) => void;
   /** Popover에서 이미지 스타일 변경 시 호출. */
@@ -108,8 +108,8 @@ export type UseEditorPopoverHandlersResult = {
  * Popover/툴바에서 발생한 스타일 변경을 선택된 요소에 적용하고
  * selection 파생 상태를 갱신하는 핸들러들을 묶은 훅.
  *
- * - 텍스트/단락/단/박스/이미지 스타일 변경 적용
- * - z-index 순서 변경 (형제 박스 기준)
+ * - 텍스트/단락/단/프레임/이미지 스타일 변경 적용
+ * - z-index 순서 변경 (형제 프레임 기준)
  * - 적용 후 selection 파생 상태를 재계산하여 Popover UI에 반영
  *
  * @param options - {@link UseEditorPopoverHandlersOptions}
@@ -121,7 +121,7 @@ export type UseEditorPopoverHandlersResult = {
  *   selectedLayouts,
  *   syncPageDataFromElement,
  *   pushSnapshot,
- *   recomputeSelectionBoxStyle,
+ *   recomputeSelectionFrameStyle,
  *   recomputeSelectionImageStyle,
  *   setSelectionTextStyle,
  *   setSelectionParagraphStyle,
@@ -138,7 +138,7 @@ export const useEditorPopoverHandlers = ({
   editManagerRef,
   syncPageDataFromElement,
   pushSnapshot,
-  recomputeSelectionBoxStyle,
+  recomputeSelectionFrameStyle,
   recomputeSelectionImageStyle,
   setSelectionTextStyle,
   setSelectionParagraphStyle,
@@ -164,7 +164,7 @@ export const useEditorPopoverHandlers = ({
        const manager = editManagerRef.current;
        if (!manager) return;
        // pickDefined를 사용하지 않는다 — undefined 값은 '오버라이드 제거'를 의미하므로
-       // _applyParagraphLevelStyle이 hasOwnProperty로 명시적 전달을 감지한다.
+       // _applyTextFrameLevelStyle이 hasOwnProperty로 명시적 전달을 감지한다.
        // pickDefined가 undefined 값을 제거하면 italic/underline/breakline/outline의
        // 토글 해제가 동작하지 않는다.
        if (Object.keys(partial as Record<string, unknown>).length < 1) return;
@@ -175,7 +175,7 @@ export const useEditorPopoverHandlers = ({
       setSelectionTextStyle(
         focusedStyle !== null
           ? focusedStyle.textStyle
-          : recomputeSelectionTextStyle(resolveParagraphsFromLayouts(selectedLayouts)),
+          : recomputeSelectionTextStyle(resolveTextFramesFromLayouts(selectedLayouts)),
       );
     },
     [editManagerRef, selectedLayouts, syncPageDataFromElement, pushSnapshot, setSelectionTextStyle],
@@ -201,7 +201,7 @@ export const useEditorPopoverHandlers = ({
       if (Object.keys(partial as Record<string, unknown>).length < 1) return;
 
       // pending 모드: 포커스 + selection 없음(커서 상태) → 이후 입력에 적용
-      const pendingEligible = manager.focusedParagraph !== null
+      const pendingEligible = manager.focusedTextFrame !== null
         && manager.selection === null;
       if (pendingEligible) {
         // 최초 설정(undefined 상태)이면 현재 커서 위치의 삽입점 유효 스타일로
@@ -245,7 +245,7 @@ export const useEditorPopoverHandlers = ({
       setSelectionParagraphStyle(
         focusedStyle !== null
           ? focusedStyle.paragraphStyle
-          : recomputeSelectionParagraphStyle(resolveParagraphsFromLayouts(selectedLayouts)),
+          : recomputeSelectionParagraphStyle(resolveTextFramesFromLayouts(selectedLayouts)),
       );
     },
     [editManagerRef, selectedLayouts, syncPageDataFromElement, pushSnapshot, setSelectionParagraphStyle],
@@ -253,27 +253,27 @@ export const useEditorPopoverHandlers = ({
 
   const handlePopoverColumnSettingChange = React.useCallback(
     (setting: ColumnSetting): void => {
-      const paragraphLayouts = resolveParagraphsFromLayouts(selectedLayouts);
-      if (paragraphLayouts.length < 1) return;
-      applyPopoverColumnSetting(paragraphLayouts, setting);
+      const textFrameLayouts = resolveTextFramesFromLayouts(selectedLayouts);
+      if (textFrameLayouts.length < 1) return;
+      applyPopoverColumnSetting(textFrameLayouts, setting);
       syncPageDataFromElement();
       pushSnapshot();
-      const next = recomputeSelectionColumnSetting(paragraphLayouts);
+      const next = recomputeSelectionColumnSetting(textFrameLayouts);
       setSelectionColumnSetting(next.setting);
       setSelectionEditableWidth(next.editableWidth);
     },
     [selectedLayouts, syncPageDataFromElement, pushSnapshot, setSelectionColumnSetting, setSelectionEditableWidth],
   );
 
-  const handlePopoverBoxStyleChange = React.useCallback(
-    (partial: PartialBoxStyle): void => {
+  const handlePopoverFrameStyleChange = React.useCallback(
+    (partial: PartialFrameStyle): void => {
       if (selectedLayouts.length < 1) return;
-      applyPopoverBoxStyle(selectedLayouts, partial);
+      applyPopoverFrameStyle(selectedLayouts, partial);
       syncPageDataFromElement();
       pushSnapshot();
-      recomputeSelectionBoxStyle(selectedLayouts);
+      recomputeSelectionFrameStyle(selectedLayouts);
     },
-    [selectedLayouts, syncPageDataFromElement, pushSnapshot, recomputeSelectionBoxStyle],
+    [selectedLayouts, syncPageDataFromElement, pushSnapshot, recomputeSelectionFrameStyle],
   );
 
   const handleZIndexOrderChange = React.useCallback(
@@ -282,9 +282,9 @@ export const useEditorPopoverHandlers = ({
       applyZIndexOrderChange(selectedLayouts, order);
       syncPageDataFromElement();
       pushSnapshot();
-      recomputeSelectionBoxStyle(selectedLayouts);
+      recomputeSelectionFrameStyle(selectedLayouts);
     },
-    [selectedLayouts, syncPageDataFromElement, pushSnapshot, recomputeSelectionBoxStyle],
+    [selectedLayouts, syncPageDataFromElement, pushSnapshot, recomputeSelectionFrameStyle],
   );
 
   const handlePopoverImageStyleChange = React.useCallback(
@@ -314,7 +314,7 @@ export const useEditorPopoverHandlers = ({
     handleToolbarTextStyleChange,
     handlePopoverParagraphStyleChange,
     handlePopoverColumnSettingChange,
-    handlePopoverBoxStyleChange,
+    handlePopoverFrameStyleChange,
     handleZIndexOrderChange,
     handlePopoverImageStyleChange,
     handlePopoverTdStyleChange,

@@ -4,7 +4,7 @@ import { ArticlePane, type ArticlePaneFilters } from '@/components/editor/pane/a
 import { ImagePane, type ImagePaneFilters } from '@/components/editor/pane/image-pane';
 import { AdPane, type AdPaneFilters } from '@/components/editor/pane/ad-pane';
 import { PagePatternPane } from '@/components/editor/pane/page-pattern-pane';
-import { type LayoutEditorRole } from '@/components/editor/box-role';
+import { type LayoutEditorRole } from '@/components/editor/frame-role';
 import type { PageData } from 'layout-element/react';
 import {
   SidebarResizer,

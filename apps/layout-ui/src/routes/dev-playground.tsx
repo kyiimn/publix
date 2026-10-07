@@ -36,8 +36,8 @@ const SAMPLE_PAGE: PageData = {
   textStyle: { fontSize: 4 },
   children: [
     {
-      id: 'box-1',
-      type: 'box',
+      id: 'frame-1',
+      type: 'frame',
       left: 0,
       top: 0,
       width: 3,
@@ -56,9 +56,9 @@ const SAMPLE_PAGE: PageData = {
       zIndex: 0,
       priority: 0,
       children: {
-        type: 'paragraph',
+        type: 'text-frame',
         id: 'para-1',
-        content: '테두리 테스트 박스',
+        content: '테두리 테스트 프레임',
         column: 1,
         gap: 0,
         paragraphStyle: { lineGap: 1.5 },
@@ -66,8 +66,8 @@ const SAMPLE_PAGE: PageData = {
       },
     },
     {
-      id: 'box-2',
-      type: 'box',
+      id: 'frame-2',
+      type: 'frame',
       left: 0,
       top: 9,
       width: 3,
@@ -80,9 +80,9 @@ const SAMPLE_PAGE: PageData = {
       zIndex: 0,
       priority: 0,
       children: {
-        type: 'paragraph',
+        type: 'text-frame',
         id: 'para-2',
-        content: '테두리 없는 박스',
+        content: '테두리 없는 프레임',
         column: 1,
         gap: 0,
         paragraphStyle: { lineGap: 1.5 },
@@ -90,8 +90,8 @@ const SAMPLE_PAGE: PageData = {
       },
     },
     {
-      id: 'box-3',
-      type: 'box',
+      id: 'frame-3',
+      type: 'frame',
       left: 0,
       top: 18,
       width: 3,
@@ -110,7 +110,7 @@ const SAMPLE_PAGE: PageData = {
       zIndex: 0,
       priority: 0,
       children: {
-        type: 'paragraph',
+        type: 'text-frame',
         id: 'para-3',
         content: '점선 테두리 (상/하만)',
         column: 1,

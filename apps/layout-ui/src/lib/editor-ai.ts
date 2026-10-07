@@ -31,10 +31,10 @@ export const getAiStatus = async (mediaUid: string): Promise<AiStatusResponse> =
  * @example
  * const res = await fitText({
  *   mediaUid,
- *   originalText: paragraph.model!.textContent as string,
+ *   originalText: textFrame.model!.textContent as string,
  *   stats: { placed: { chars: 320, lines: 24 }, overflow: { hasOverflow: true, chars: 80, lines: 6 }, columnCount: 2 },
  * });
- * paragraph.content = res.content;
+ * textFrame.content = res.content;
  */
 export const fitText = async (dto: FitTextRequest): Promise<FitTextResponse> => {
   const data = await fetchApi<FitTextResponse>('/editor/ai/fit-text', {

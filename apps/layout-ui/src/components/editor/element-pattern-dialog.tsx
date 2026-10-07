@@ -11,9 +11,9 @@ import {
   Button,
   Textarea,
 } from '@publix/ui';
-import type { BoxData, BoxPosition, PageData } from 'layout-element/react';
+import type { FrameData, FramePosition, PageData } from 'layout-element/react';
 import { PatternPreview } from '@/components/editor/pattern-preview';
-import { BOX_POSITION_LABELS as POSITION_LABELS } from '@/components/editor/box-position';
+import { BOX_POSITION_LABELS as POSITION_LABELS } from '@/components/editor/frame-position';
 
 const EMPTY_FORM = { title: '', description: '' };
 
@@ -22,8 +22,8 @@ export type ElementPatternDialogProps = {
   onOpenChange: (open: boolean) => void;
   onSubmit: (title: string, description: string) => Promise<void>;
   onCancel: () => void;
-  boxData: BoxData | null;
-  position: BoxPosition | null;
+  frameData: FrameData | null;
+  position: FramePosition | null;
   pageData: PageData | null;
   initialTitle?: string;
   initialDescription?: string;
@@ -38,7 +38,7 @@ export function ElementPatternDialog({
   onOpenChange,
   onSubmit,
   onCancel,
-  boxData,
+  frameData,
   position,
   pageData,
   initialTitle = '',
@@ -133,9 +133,9 @@ export function ElementPatternDialog({
             )}
           </div>
           <div className="flex flex-1 min-w-0 items-center justify-center overflow-hidden border bg-muted/20">
-            {boxData && pageData ? (
+            {frameData && pageData ? (
               <PatternPreview
-                boxData={boxData}
+                frameData={frameData}
                 pageData={pageData}
                 className="w-125 h-130"
                 initialZoomMode="custom"

@@ -247,8 +247,8 @@ type TextStyleToolbarGroupProps = {
   onTextStyleChange: (style: PartialTextStyle) => void;
   paragraphStyle: PartialParagraphStyle | undefined;
   onParagraphStyleChange: (style: PartialParagraphStyle) => void;
-  /** 선택된 paragraph 박스 수. 1이면 "선택안함" 옵션 숨김. */
-  paragraphBoxCount: number;
+  /** 선택된 textFrame 프레임 수. 1이면 "선택안함" 옵션 숨김. */
+  textFrameFrameCount: number;
   selectionKey: string;
   /** 공유 글꼴 옵션 (EditorToolbar에서 로드). */
   fontOptions: ToolbarFontOption[];
@@ -265,7 +265,7 @@ const TextStyleToolbarGroupImpl = ({
   onTextStyleChange,
   paragraphStyle: paragraphStyleProp,
   onParagraphStyleChange,
-  paragraphBoxCount,
+  textFrameFrameCount,
   selectionKey,
   fontOptions,
   colorOptions,
@@ -275,7 +275,7 @@ const TextStyleToolbarGroupImpl = ({
   const unitContext = useUnits();
   const textStyleDisabled = textStyleProp === undefined;
   const paragraphStyleDisabled = paragraphStyleProp === undefined;
-  const showNullOption = paragraphBoxCount !== 1;
+  const showNullOption = textFrameFrameCount !== 1;
 
   /** StyleToggleButton 색상 항목 — swatch는 CMYK→hex 변환 */
   const styleToggleColors: readonly StyleToggleColorOption[] = React.useMemo(
@@ -339,7 +339,7 @@ const TextStyleToolbarGroupImpl = ({
     [onParagraphStyleChange],
   );
 
-  /** Select 닫힘 시 편집 포커스를 원래 paragraph로 복원한다 (호스트 콜백 위임). */
+  /** Select 닫힘 시 편집 포커스를 원래 textFrame로 복원한다 (호스트 콜백 위임). */
   const handleSelectOpenChange = React.useCallback(
     (open: boolean): void => {
       if (!open) onSelectClose?.();

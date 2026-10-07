@@ -307,9 +307,9 @@ It parses with `svg-path-parser`, converts to absolute coordinates with `makeAbs
 
 ### `drawBorder(page: PDFPage, config: DrawBorderConfig): void`
 
-Draws a box border on a PDF page.
+Draws a frame border on a PDF page.
 
-`rect` is the box position/size in **mm** (same shape as `PrintPostDataRect`), and `width` is the border thickness in mm. Each unit is converted to pt internally (`MM_TO_PT = 72 / 25.4`).
+`rect` is the frame position/size in **mm** (same shape as `PrintPostDataRect`), and `width` is the border thickness in mm. Each unit is converted to pt internally (`MM_TO_PT = 72 / 25.4`).
 
 The border is drawn as four line segments (top/bottom/left/right) using `LineCapStyle.Butt`. If `style` is `'dashed'` or `'dotted'`, a `dashArray` is set.
 
@@ -425,7 +425,7 @@ type DrawDiagonalsConfig = {
 
 Draws text decoration line segments (underline/strikethrough) on a PDF page.
 
-Each decoration is an opaque filled rectangle in absolute mm coordinates (same structure as `layout-element`'s `PrintPostDecoration`, produced by `ParagraphEngine._computeDecorations()`). `y` is the absolute top (mm, document space), so the segment's bottom edge maps to `pdfHeightPt - (y + height) × MM_TO_PT` — the same conversion convention as `drawBorder`/`drawBackground`. Segments with `height <= 0` or `width <= 0` are skipped.
+Each decoration is an opaque filled rectangle in absolute mm coordinates (same structure as `layout-element`'s `PrintPostDecoration`, produced by `TextFrameEngine._computeDecorations()`). `y` is the absolute top (mm, document space), so the segment's bottom edge maps to `pdfHeightPt - (y + height) × MM_TO_PT` — the same conversion convention as `drawBorder`/`drawBackground`. Segments with `height <= 0` or `width <= 0` are skipped.
 
 **@param** `page` - The PDF page to draw the decorations on (`pdf-lib` `PDFPage`)
 **@param** `config` - Decoration drawing configuration

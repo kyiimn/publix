@@ -18,17 +18,17 @@ import {
   type PageData,
   type ParagraphStyle,
   type TextStyle,
-  type BoxPosition,
+  type FramePosition,
   type EditManagerEvent,
 } from 'layout-element/react';
-import { ColorRegistry, FontLoader, LayoutBoxElement } from 'layout-element';
+import { ColorRegistry, FontLoader, LayoutFrameElement } from 'layout-element';
 import { readPageDataFlushed } from '@/lib/read-page-data';
 import { createLogger } from '@publix/core';
 import {
   DocumentSettingDialog,
   TextStyleDialog,
   ColumnSettingDialog,
-  BoxStyleDialog,
+  FrameStyleDialog,
   ImageStyleDialog,
   TdStyleDialog,
 } from '@/components/editor/popover';
@@ -61,9 +61,9 @@ import {
   extractParagraphStyleSetting,
   stripLocksDeep,
   buildSelectionKey,
-  computeBoxDimensions,
+  computeFrameDimensions,
 } from '@/components/editor/layout-editor-utils';
-import { type LayoutEditorRole } from '@/components/editor/box-role';
+import { type LayoutEditorRole } from '@/components/editor/frame-role';
 import { EditorContextMenu } from '@/components/editor/editor-context-menu';
 import { ElementPatternDialog } from '@/components/editor/element-pattern-dialog';
 import { StylePatternDialog } from '@/components/editor/style-pattern-dialog';
@@ -514,7 +514,7 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
     selectedLayoutsRef,
     selectionTextStyle,
     selectionParagraphStyle,
-    selectionBoxStyle,
+    selectionFrameStyle,
     selectionImageStyle,
     selectionTdStyle,
     selectedTds,
@@ -523,7 +523,7 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
     setSelectionColumnSetting,
     setSelectionEditableWidth,
     setSelectionTdStyle,
-    recomputeSelectionBoxStyle,
+    recomputeSelectionFrameStyle,
     recomputeSelectionImageStyle,
     recomputeSelectionTdStyle,
   } = useEditorSelectionStyle({ editManagerRef });
@@ -590,7 +590,7 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
     handleToolbarTextStyleChange,
     handlePopoverParagraphStyleChange,
     handlePopoverColumnSettingChange,
-    handlePopoverBoxStyleChange,
+    handlePopoverFrameStyleChange,
     handleZIndexOrderChange,
     handlePopoverImageStyleChange,
     handlePopoverTdStyleChange,
@@ -599,7 +599,7 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
     editManagerRef,
     syncPageDataFromElement,
     pushSnapshot,
-    recomputeSelectionBoxStyle,
+    recomputeSelectionFrameStyle,
     recomputeSelectionImageStyle,
     setSelectionTextStyle,
     setSelectionParagraphStyle,
@@ -614,10 +614,10 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
    *
    * 브라우저 blur(Select가 포커스를 가져가는 등)는 `_onBlur`만 발화하고
    * `_releaseFocus`는 호출하지 않아 `_focusedController`가 유지된다 —
-   * 따라서 닫힘 시점에 `focusedParagraph`가 여전히 마지막 텍스트 편집
+   * 따라서 닫힘 시점에 `focusedTextFrame`가 여전히 마지막 텍스트 편집
    * 대상이고, 커서도 컨트롤러에 보존되어 있다. 이를 그대로
-   * `focusParagraph`에 넘겨 textarea 포커스와 커서를 복원한다.
-   * `focusedParagraph`가 null이면(텍스트 편집을 한 적이 없음) 복원하지 않는다.
+   * `focusTextFrame`에 넘겨 textarea 포커스와 커서를 복원한다.
+   * `focusedTextFrame`가 null이면(텍스트 편집을 한 적이 없음) 복원하지 않는다.
    *
    * Select 닫힘 후 FloatingFocusManager의 returnFocus가 트리거(버튼)로
    * 포커스를 되돌려 우리 복원을 덮어쓴다 — 그래서 다음 프레임으로 지연한다.
@@ -625,11 +625,11 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
   const handleSelectCloseRestoreFocus = React.useCallback((): void => {
     const manager = editManagerRef.current;
     if (!manager) return;
-    const paragraph = manager.focusedParagraph;
-    if (paragraph === null) return;
+    const textFrame = manager.focusedTextFrame;
+    if (textFrame === null) return;
     const cursorOffset = manager.cursorOffset ?? 0;
     window.setTimeout(() => {
-      manager.focusParagraph(paragraph, { cursorOffset });
+      manager.focusTextFrame(textFrame, { cursorOffset });
     });
   }, [editManagerRef]);
 
@@ -673,42 +673,42 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
     [applyTableDiagonalAction, recomputeSelectionTdStyle, selectedLayouts],
   );
 
-  const handleBoxDimensionChange = React.useCallback(
+  const handleFrameDimensionChange = React.useCallback(
     (field: 'x' | 'y' | 'w' | 'h', value: number): void => {
-      const boxes = selectedLayouts.filter((l): l is LayoutBoxElement => l instanceof LayoutBoxElement);
-      if (boxes.length < 1) return;
-      for (const box of boxes) {
+      const frames = selectedLayouts.filter((l): l is LayoutFrameElement => l instanceof LayoutFrameElement);
+      if (frames.length < 1) return;
+      for (const frame of frames) {
         switch (field) {
-          case 'x': box.left = value; break;
-          case 'y': box.top = value; break;
-          case 'w': box.width = value; break;
-          case 'h': box.height = value; break;
+          case 'x': frame.left = value; break;
+          case 'y': frame.top = value; break;
+          case 'w': frame.width = value; break;
+          case 'h': frame.height = value; break;
         }
       }
       syncPageDataFromElement();
       pushSnapshot();
-      recomputeSelectionBoxStyle(selectedLayouts);
+      recomputeSelectionFrameStyle(selectedLayouts);
     },
-    [selectedLayouts, syncPageDataFromElement, pushSnapshot, recomputeSelectionBoxStyle],
+    [selectedLayouts, syncPageDataFromElement, pushSnapshot, recomputeSelectionFrameStyle],
   );
 
   const handlePaddingChange = React.useCallback(
     (field: 'pt' | 'pr' | 'pb' | 'pl', value: number): void => {
-      const boxes = selectedLayouts.filter((l): l is LayoutBoxElement => l instanceof LayoutBoxElement);
-      if (boxes.length < 1) return;
-      for (const box of boxes) {
+      const frames = selectedLayouts.filter((l): l is LayoutFrameElement => l instanceof LayoutFrameElement);
+      if (frames.length < 1) return;
+      for (const frame of frames) {
         switch (field) {
-          case 'pt': box.paddingTop = value; break;
-          case 'pr': box.paddingRight = value; break;
-          case 'pb': box.paddingBottom = value; break;
-          case 'pl': box.paddingLeft = value; break;
+          case 'pt': frame.paddingTop = value; break;
+          case 'pr': frame.paddingRight = value; break;
+          case 'pb': frame.paddingBottom = value; break;
+          case 'pl': frame.paddingLeft = value; break;
         }
       }
       syncPageDataFromElement();
       pushSnapshot();
-      recomputeSelectionBoxStyle(selectedLayouts);
+      recomputeSelectionFrameStyle(selectedLayouts);
     },
-    [selectedLayouts, syncPageDataFromElement, pushSnapshot, recomputeSelectionBoxStyle],
+    [selectedLayouts, syncPageDataFromElement, pushSnapshot, recomputeSelectionFrameStyle],
   );
 
   React.useEffect(() => {
@@ -773,10 +773,10 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
   }, []);
 
   /**
-   * 텍스트 편집 모드 활성 시 role/id 필터가 비어있으면 모든 paragraph가
+   * 텍스트 편집 모드 활성 시 role/id 필터가 비어있으면 모든 textFrame가
    * 비활성화된다 ("모두 허용하지 않음 규칙"). LayoutEditor는 role/id 기반
    * 제한 없이 텍스트 편집을 허용하므로, mount시 `null`로 초기화하여
-   * 모든 role의 paragraph를 편집 가능 상태로 둔다.
+   * 모든 role의 textFrame를 편집 가능 상태로 둔다.
    */
   React.useEffect(() => {
     if (!editManagerRef.current) return;
@@ -795,7 +795,7 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
 
   const insertContextMenu = useInsertContextMenu({
     syncPageDataFromElement,
-    recomputeSelectionBoxStyle,
+    recomputeSelectionFrameStyle,
     role,
   });
 
@@ -805,7 +805,7 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
     selectedLayoutsRef,
     syncPageDataFromElement,
     pushSnapshot,
-    recomputeSelectionBoxStyle,
+    recomputeSelectionFrameStyle,
     role,
     isReady: resourcesReady,
     onDeleteRequest: () => setDeleteConfirmOpen(true),
@@ -863,9 +863,9 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
     const handleKeyDown = (e: KeyboardEvent): void => {
       if (!isUndoShortcut(e) && !isRedoShortcut(e)) return;
       const manager = editManagerRef.current;
-      // 레이아웃 단락 편집 중(focusedParagraph)에도 문서 단위 undo를 실행한다(기존 동작).
+      // 레이아웃 단락 편집 중(focusedTextFrame)에도 문서 단위 undo를 실행한다(기존 동작).
       // 그 외 입력 필드(다이얼로그 등)에서는 브라우저 native undo가 우선한다.
-      if (!manager?.focusedParagraph && isEditableTarget(e.target)) return;
+      if (!manager?.focusedTextFrame && isEditableTarget(e.target)) return;
       e.preventDefault();
       if (isUndoShortcut(e)) handleUndo();
       else handleRedo();
@@ -941,11 +941,11 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
     const manager = editManagerRef.current;
     const handleInsert = (event: EditManagerEvent): void => {
       if (event.canceled) return;
-      const element = event.element as LayoutBoxElement | undefined;
+      const element = event.element as LayoutFrameElement | undefined;
       if (!element) return;
 
       if (!persistentDrawModeRef.current) {
-        if (element.contentType === 'paragraph') {
+        if (element.contentType === 'text-frame') {
           setToolbarMode('text-edit');
         } else {
           setToolbarMode('layout-edit');
@@ -970,7 +970,7 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
 
   /**
    * PlaceGun → 오버플로우 → AI 길이 맞춤 루프를 위임.
-   * 자동/수동 모드, 재시도 toast, `aiProcessing`/`box.lock` 시각적 피드백은
+   * 자동/수동 모드, 재시도 toast, `aiProcessing`/`frame.lock` 시각적 피드백은
    * 모두 `useAiFitLoop` 내부에서 관리된다.
    */
   useAiFitLoop({ editManager: editManagerRef, aiFitMode, mediaUid });
@@ -985,7 +985,7 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
      * ref.current.getPageData()를 호출한다.
      *
      * element.data getter는 engine.extractData에 위임하므로, 엔진이 dirty
-     * 상태(paragraph.data setter 후 scheduleRender가 아직 실행되지 않은 경우 등)면
+     * 상태(textFrame.data setter 후 scheduleRender가 아직 실행되지 않은 경우 등)면
      * createDirtyError가 throw된다. 이를 방지하기 위해 먼저 element.layout()을
      * 호출하여 전체 엔진 트리를 동기적으로 clean 상태로 만든다.
      */
@@ -1065,7 +1065,7 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
       pendingSyncRafRef.current = requestAnimationFrame(flushDataSync);
     };
 
-    const handleBoxPropertyChange = (event: EditManagerEvent): void => {
+    const handleFramePropertyChange = (event: EditManagerEvent): void => {
       if (isRestoringRef.current) return;
       if (event.canceled) return;
       // textChange debounce가 대기 중이면 즉시 flush
@@ -1085,11 +1085,11 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
         pendingSyncRafRef.current = requestAnimationFrame(flushDataSync);
       }
 
-      const prop = event.boxPropertyDetail?.property;
+      const prop = event.framePropertyDetail?.property;
       if (prop === 'zIndex' || prop === 'role' || prop === 'priority') {
         const current = selectedLayoutsRef.current;
         if (current.length > 0) {
-          recomputeSelectionBoxStyle(current);
+          recomputeSelectionFrameStyle(current);
         }
       }
     };
@@ -1098,14 +1098,14 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
     manager.addEventListener('layoutResize', handleMutation);
     manager.addEventListener('layoutAdd', handleMutation);
     manager.addEventListener('layoutRemove', handleMutation);
-    manager.addEventListener('boxPropertyChange', handleBoxPropertyChange);
+    manager.addEventListener('framePropertyChange', handleFramePropertyChange);
     return () => {
       manager.removeEventListener('textChange', handleTextChange);
       manager.removeEventListener('layoutMove', handleMutation);
       manager.removeEventListener('layoutResize', handleMutation);
       manager.removeEventListener('layoutAdd', handleMutation);
       manager.removeEventListener('layoutRemove', handleMutation);
-      manager.removeEventListener('boxPropertyChange', handleBoxPropertyChange);
+      manager.removeEventListener('framePropertyChange', handleFramePropertyChange);
       if (pendingSyncRafRef.current !== null) {
         cancelAnimationFrame(pendingSyncRafRef.current);
         pendingSyncRafRef.current = null;
@@ -1115,7 +1115,7 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
         textDebounceTimerRef.current = null;
       }
     };
-  }, [onDirtyChange, pushSnapshot, recomputeSelectionBoxStyle, isRestoringRef, selectedLayoutsRef]);
+  }, [onDirtyChange, pushSnapshot, recomputeSelectionFrameStyle, isRestoringRef, selectedLayoutsRef]);
 
   React.useEffect(() => {
     const colorRegistry = ColorRegistry.getInstance();
@@ -1157,16 +1157,16 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
   }, []);
 
   const handleDocumentSettingConfirm = React.useCallback(
-    (column: ColumnSetting, text: TextStyleSetting, paragraph: ParagraphStyleSetting): void => {
+    (column: ColumnSetting, text: TextStyleSetting, textFrame: ParagraphStyleSetting): void => {
       setColumnSetting(column);
       setTextStyle(text);
-      setParagraphStyle(paragraph);
+      setParagraphStyle(textFrame);
 
       const element = layoutPageRef.current;
       if (!element) return;
       element.columns = column.columnWidths.length > 0 ? column.columnWidths : column.columnCount;
       element.gap = column.gap;
-      element.paragraphStyle = { ...paragraph } as ParagraphStyle;
+      element.paragraphStyle = { ...textFrame } as ParagraphStyle;
       element.textStyle = { ...text } as TextStyle;
 
       const currentData = readElementDataSafe(element);
@@ -1230,10 +1230,10 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
     }
   }, []);
   const handlePositionChange = React.useCallback(
-    (position: BoxPosition): void => {
-      handlePopoverBoxStyleChange({ position });
+    (position: FramePosition): void => {
+      handlePopoverFrameStyleChange({ position });
     },
-    [handlePopoverBoxStyleChange],
+    [handlePopoverFrameStyleChange],
   );
   const handleDeleteClick = React.useCallback((): void => {
     setDeleteConfirmOpen(true);
@@ -1241,11 +1241,11 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
   const handleDocumentSettingOpen = React.useCallback((): void => {
     setDocumentSettingOpen(true);
   }, []);
-  const paragraphBoxCount = React.useMemo(
-    (): number => selectedLayouts.filter((l) => l.contentType === 'paragraph').length,
+  const textFrameFrameCount = React.useMemo(
+    (): number => selectedLayouts.filter((l) => l.contentType === 'text-frame').length,
     [selectedLayouts],
   );
-  const imageBoxCount = React.useMemo(
+  const imageFrameCount = React.useMemo(
     (): number => selectedLayouts.filter((l) => l.contentType === 'image').length,
     [selectedLayouts],
   );
@@ -1275,21 +1275,21 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
             canRedo={canRedo}
             onUndo={handleUndo}
             onRedo={handleRedo}
-            positionValue={selectionBoxStyle?.position ?? null}
+            positionValue={selectionFrameStyle?.position ?? null}
             onPositionChange={handlePositionChange}
             selectedLayoutCount={selectedLayouts.length}
             onDeleteClick={handleDeleteClick}
             onZIndexOrderChange={handleZIndexOrderChange}
-            boxStyle={selectionBoxStyle}
-            onBoxStyleChange={handlePopoverBoxStyleChange}
+            frameStyle={selectionFrameStyle}
+            onFrameStyleChange={handlePopoverFrameStyleChange}
             textStyle={selectionTextStyle}
             onTextStyleChange={handleToolbarTextStyleChange}
             paragraphStyle={selectionParagraphStyle}
             onParagraphStyleChange={handlePopoverParagraphStyleChange}
-            paragraphBoxCount={paragraphBoxCount}
+            textFrameFrameCount={textFrameFrameCount}
             imageStyle={selectionImageStyle}
             onImageStyleChange={handlePopoverImageStyleChange}
-            imageBoxCount={imageBoxCount}
+            imageFrameCount={imageFrameCount}
             tdStyle={selectionTdStyle}
             onTdStyleChange={handlePopoverTdStyleChange}
             selectionKey={selectionKey}
@@ -1383,7 +1383,7 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
         </div>
 
         {!isViewer && (
-          <EditorBottomBar aiFitMode={aiFitMode} onAiFitModeChange={setAiFitMode} boxDimensions={computeBoxDimensions(selectedLayouts)} onBoxDimensionChange={handleBoxDimensionChange} onPaddingChange={handlePaddingChange} />
+          <EditorBottomBar aiFitMode={aiFitMode} onAiFitModeChange={setAiFitMode} frameDimensions={computeFrameDimensions(selectedLayouts)} onFrameDimensionChange={handleFrameDimensionChange} onPaddingChange={handlePaddingChange} />
         )}
 
         {!isViewer && (
@@ -1498,7 +1498,7 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
             onOpenChange={(open) => { if (!open) editorContextMenu.closePatternDialog(); }}
             onSubmit={editorContextMenu.submitElementPattern}
             onCancel={editorContextMenu.closePatternDialog}
-            boxData={editorContextMenu.patternDialog.boxData}
+            frameData={editorContextMenu.patternDialog.frameData}
             position={editorContextMenu.patternDialog.position}
             pageData={editorContextMenu.patternDialog.pageData}
           />
@@ -1520,7 +1520,7 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
             onTextStyleChange={handlePopoverTextStyleChange}
             paragraphStyle={editorContextMenu.dialogSnapshot.paragraphStyle}
             onParagraphStyleChange={handlePopoverParagraphStyleChange}
-            paragraphBoxCount={editorContextMenu.dialogSnapshot.paragraphBoxCount}
+            textFrameFrameCount={editorContextMenu.dialogSnapshot.textFrameFrameCount}
             open={editorContextMenu.textStyleDialogOpen}
             onOpenChange={editorContextMenu.onTextStyleDialogOpenChange}
             selectionKey={editorContextMenu.dialogSnapshot.selectionKey}
@@ -1539,14 +1539,14 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
         )}
 
         {!isViewer && (
-          <BoxStyleDialog
-            boxStyle={editorContextMenu.dialogSnapshot.boxStyle}
-            onBoxStyleChange={handlePopoverBoxStyleChange}
-            contentType={editorContextMenu.dialogSnapshot.boxContentType}
+          <FrameStyleDialog
+            frameStyle={editorContextMenu.dialogSnapshot.frameStyle}
+            onFrameStyleChange={handlePopoverFrameStyleChange}
+            contentType={editorContextMenu.dialogSnapshot.frameContentType}
             editorRole={role}
-            boxCount={editorContextMenu.dialogSnapshot.boxCount}
-            open={editorContextMenu.boxStyleDialogOpen}
-            onOpenChange={editorContextMenu.onBoxStyleDialogOpenChange}
+            frameCount={editorContextMenu.dialogSnapshot.frameCount}
+            open={editorContextMenu.frameStyleDialogOpen}
+            onOpenChange={editorContextMenu.onFrameStyleDialogOpenChange}
             selectionKey={editorContextMenu.dialogSnapshot.selectionKey}
           />
         )}
@@ -1555,7 +1555,7 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
           <ImageStyleDialog
             imageStyle={editorContextMenu.dialogSnapshot.imageStyle}
             onImageStyleChange={handlePopoverImageStyleChange}
-            imageBoxCount={editorContextMenu.dialogSnapshot.imageBoxCount}
+            imageFrameCount={editorContextMenu.dialogSnapshot.imageFrameCount}
             open={editorContextMenu.imageStyleDialogOpen}
             onOpenChange={editorContextMenu.onImageStyleDialogOpenChange}
             selectionKey={editorContextMenu.dialogSnapshot.selectionKey}

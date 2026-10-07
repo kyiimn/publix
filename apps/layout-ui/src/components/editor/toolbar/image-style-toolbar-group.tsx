@@ -13,9 +13,9 @@ import {
   Button,
   Separator,
 } from '@publix/ui';
-import type { ImageObjectFit, OverlapMode } from 'layout-element/react';
-import type { PartialImageStyle, OverlapPadding } from '@/components/editor/popover';
-import { WrapPathIcon, WrapBoxIcon, WrapNoneIcon } from '@/icons';
+import type { ImageObjectFit, TextWrapMode } from 'layout-element/react';
+import type { PartialImageStyle, TextWrapOffset } from '@/components/editor/popover';
+import { WrapContourIcon, WrapBoundingBoxIcon, WrapNoneIcon } from '@/icons';
 import { ChevronsDownUpIcon } from 'lucide-react';
 
 /**
@@ -31,14 +31,14 @@ const OBJECT_FIT_OPTIONS: ReadonlyArray<{ value: ImageObjectFit; label: string }
 
 /**
  * 오버랩 모드 아이콘 + 라벨 매핑.
- * - `path`: 이미지 불투명 픽셀 윤곽 (WrapPathIcon)
- * - `box`: 박스 전체 사각형 (WrapBoxIcon)
+ * - `path`: 이미지 불투명 픽셀 윤곽 (WrapContourIcon)
+ * - `frame`: 프레임 전체 사각형 (WrapBoundingBoxIcon)
  * - `none`: 오버랩 없음 (WrapNoneIcon)
  * @readonly
  */
-const OVERLAP_MODE_ICONS: ReadonlyArray<{ value: OverlapMode; label: string; Icon: React.FC<React.SVGProps<SVGSVGElement>> }> = [
-  { value: 'path', label: '윤곽', Icon: WrapPathIcon },
-  { value: 'box', label: '박스', Icon: WrapBoxIcon },
+const OVERLAP_MODE_ICONS: ReadonlyArray<{ value: TextWrapMode; label: string; Icon: React.FC<React.SVGProps<SVGSVGElement>> }> = [
+  { value: 'contour', label: '윤곽', Icon: WrapContourIcon },
+  { value: 'bounding-box', label: '테두리 상자', Icon: WrapBoundingBoxIcon },
   { value: 'none', label: '없음', Icon: WrapNoneIcon },
 ];
 
@@ -53,15 +53,15 @@ const NULL_VALUE = '__null__';
  *
  * @example
  * buildPartialImageStyle('objectFit', 'none') // { objectFit: 'none' }
- * buildPartialImageStyle('overlapMode', 'box') // { overlapMode: 'box' }
+ * buildPartialImageStyle('textWrapMode', 'frame') // { textWrapMode: 'frame' }
  * buildPartialImageStyle('x', null)             // { x: undefined }
  */
 function buildPartialImageStyle(
   field: keyof ImageStyle,
-  value: number | string | OverlapPadding | OverlapMode | null,
+  value: number | string | TextWrapOffset | TextWrapMode | null,
 ): PartialImageStyle {
   const partial: PartialImageStyle = {};
-  (partial as Record<string, number | string | OverlapPadding | OverlapMode | undefined>)[field] =
+  (partial as Record<string, number | string | TextWrapOffset | TextWrapMode | undefined>)[field] =
     value === null ? undefined : value;
   return partial;
 }
@@ -72,8 +72,8 @@ type ImageStyle = {
   y?: number;
   width?: number;
   height?: number;
-  overlapMode: OverlapMode;
-  overlapPadding: OverlapPadding;
+  textWrapMode: TextWrapMode;
+  textWrapOffset: TextWrapOffset;
 };
 
 /** 이미지 스타일 숫자 입력 필드의 로컬 타이핑 상태. */
@@ -82,24 +82,24 @@ type ImageTypingState = {
   y: number | null;
   width: number | null;
   height: number | null;
-  overlapPadding: number | null;
+  textWrapOffset: number | null;
 };
 
 /**
  * ImageStyle prop에서 로컬 타이핑 상태를 추출한다.
  *
- * overlapPadding은 4방향이 모두 같으면 그 값을, 아니면 undefined를 반환한다.
+ * textWrapOffset은 4방향이 모두 같으면 그 값을, 아니면 undefined를 반환한다.
  *
  * @param prop - 부모로부터 받은 PartialImageStyle
  * @returns 타이핑 상태 초기값
  */
 const extractImageTypingState = (prop: PartialImageStyle | undefined): ImageTypingState => {
-  const padding = prop?.overlapPadding;
-  let overlapPaddingValue: number | null = null;
+  const padding = prop?.textWrapOffset;
+  let textWrapOffsetValue: number | null = null;
   if (padding) {
     const { top, right, bottom, left } = padding;
     if (top === right && right === bottom && bottom === left) {
-      overlapPaddingValue = top;
+      textWrapOffsetValue = top;
     }
     // 4방향이 다르면 undefined(null) — 단일 입력으로 표시 불가
   }
@@ -108,7 +108,7 @@ const extractImageTypingState = (prop: PartialImageStyle | undefined): ImageTypi
     y: prop?.y ?? null,
     width: prop?.width ?? null,
     height: prop?.height ?? null,
-    overlapPadding: overlapPaddingValue,
+    textWrapOffset: textWrapOffsetValue,
   };
 };
 
@@ -117,7 +117,7 @@ const isTypingField = (field: keyof ImageTypingState): boolean =>
   || field === 'y'
   || field === 'width'
   || field === 'height'
-  || field === 'overlapPadding';
+  || field === 'textWrapOffset';
 
 /**
  * 숫자 입력값의 null/빈문자열을 핸들러가 기대하는 number|null로 변환한다.
@@ -150,12 +150,12 @@ function preventFocus(e: React.MouseEvent): void {
 }
 
 type ImageStyleToolbarGroupProps = {
-  /** 선택된 이미지 박스(들)에서 추출한 이미지 스타일. `undefined`면 비활성화. */
+  /** 선택된 이미지 프레임(들)에서 추출한 이미지 스타일. `undefined`면 비활성화. */
   imageStyle: PartialImageStyle | undefined;
   /** 실시간 변경 콜백. 모든 컨트롤 편집마다 즉시 발생한다. */
   onImageStyleChange: (style: PartialImageStyle) => void;
-  /** 선택된 이미지 박스 수. 1이면 "선택안함" 옵션 숨김. */
-  imageBoxCount: number;
+  /** 선택된 이미지 프레임 수. 1이면 "선택안함" 옵션 숨김. */
+  imageFrameCount: number;
   /** 선택 대상의 고유 키. 선택 대상이 바뀌면 로컬 상태를 prop과 동기화. */
   selectionKey: string;
 };
@@ -166,7 +166,7 @@ type ImageStyleToolbarGroupProps = {
  * 맞춤(objectFit), X, Y, 너비, 높이, 오버랩 패딩(균등 시 단일 값),
  * 오버랩 모드를 편집한다.
  *
- * overlapPadding은 4방향이 모두 같으면 단일 값으로 표시하고,
+ * textWrapOffset은 4방향이 모두 같으면 단일 값으로 표시하고,
  * 여기에 값을 설정하면 4방향 모두에 동일한 값이 적용된다.
  * 4방향이 다르면 undefined로 표시된다.
  *
@@ -178,7 +178,7 @@ type ImageStyleToolbarGroupProps = {
  * <ImageStyleToolbarGroup
  *   imageStyle={selectionImageStyle}
  *   onImageStyleChange={handlePopoverImageStyleChange}
- *   imageBoxCount={imageBoxCount}
+ *   imageFrameCount={imageFrameCount}
  *   selectionKey={selectionKey}
  * />
  * ```
@@ -186,11 +186,11 @@ type ImageStyleToolbarGroupProps = {
 const ImageStyleToolbarGroupImpl = ({
   imageStyle: imageStyleProp,
   onImageStyleChange,
-  imageBoxCount,
+  imageFrameCount,
   selectionKey,
 }: ImageStyleToolbarGroupProps): React.ReactElement => {
   const disabled = imageStyleProp === undefined;
-  const showNullOption = imageBoxCount !== 1;
+  const showNullOption = imageFrameCount !== 1;
   /** objectFit이 'none'일 때만 x/y/width/height 편집 가능. cover/contain/fill은 엔진이 자동 계산하므로 비활성화. */
   const positionEditable = imageStyleProp?.objectFit === 'none';
 
@@ -218,7 +218,7 @@ const ImageStyleToolbarGroupImpl = ({
    * @returns {void}
    */
   const handleChange = React.useCallback(
-    (field: keyof ImageStyle, value: number | string | OverlapPadding | OverlapMode | null): void => {
+    (field: keyof ImageStyle, value: number | string | TextWrapOffset | TextWrapMode | null): void => {
       if (isTypingField(field as keyof ImageTypingState)) {
         setTypingState((prev) => ({
           ...prev,
@@ -231,23 +231,23 @@ const ImageStyleToolbarGroupImpl = ({
   );
 
   /**
-   * overlapPadding 값을 변경한다.
+   * textWrapOffset 값을 변경한다.
    * 4방향 모두에 동일한 값을 설정한다.
    *
    * @param value - 새 패딩 값 (null이면 undefined로 전달)
    * @returns {void}
    */
-  const handleOverlapPaddingChange = React.useCallback(
+  const handleTextWrapOffsetChange = React.useCallback(
     (value: number | null): void => {
       setTypingState((prev) => ({
         ...prev,
-        overlapPadding: value,
+        textWrapOffset: value,
       }));
       if (value === null) {
-        onImageStyleChange({ overlapPadding: undefined });
+        onImageStyleChange({ textWrapOffset: undefined });
       } else {
-        const padding: OverlapPadding = { top: value, right: value, bottom: value, left: value };
-        onImageStyleChange({ overlapPadding: padding });
+        const padding: TextWrapOffset = { top: value, right: value, bottom: value, left: value };
+        onImageStyleChange({ textWrapOffset: padding });
       }
     },
     [onImageStyleChange],
@@ -378,12 +378,12 @@ const ImageStyleToolbarGroupImpl = ({
                 <Button
                   {...props}
                   type="button"
-                  variant={imageStyleProp?.overlapMode === undefined ? 'secondary' : imageStyleProp.overlapMode === opt.value ? 'default' : 'outline'}
+                  variant={imageStyleProp?.textWrapMode === undefined ? 'secondary' : imageStyleProp.textWrapMode === opt.value ? 'default' : 'outline'}
                   size="icon"
                   className="size-7"
                   disabled={disabled}
                   onMouseDown={preventFocus}
-                  onClick={() => handleChange('overlapMode', imageStyleProp?.overlapMode === opt.value ? null : opt.value)}
+                  onClick={() => handleChange('textWrapMode', imageStyleProp?.textWrapMode === opt.value ? null : opt.value)}
                   aria-label={opt.label}
                 >
                   <opt.Icon className="size-5" />
@@ -402,8 +402,8 @@ const ImageStyleToolbarGroupImpl = ({
               <ChevronsDownUpIcon className="size-3.5" />
               <UnitInput
                 disabled={disabled}
-                value={typingState.overlapPadding}
-                onChange={nullableUnitChange((v) => handleOverlapPaddingChange(v !== null ? Math.max(0, v) : null))}
+                value={typingState.textWrapOffset}
+                onChange={nullableUnitChange((v) => handleTextWrapOffsetChange(v !== null ? Math.max(0, v) : null))}
                 unit="mm"
                 step={0.1}
                 min={0}

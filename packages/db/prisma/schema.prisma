@@ -574,7 +574,7 @@ model PagePattern {
   mediaUid       String           @map("media_uid")
   title          String           @db.VarChar(128)
   description    String?          @db.VarChar(4096)
-  position       BoxPositionType?
+  position       FramePositionType?
   type           PagePatternType
   createdUserUid String?          @map("created_user_uid")
   createdAt      DateTime         @default(now()) @map("created_at")
@@ -912,7 +912,7 @@ enum AIType {
   CUSTOM
 }
 
-enum BoxPositionType {
+enum FramePositionType {
   static
   absolute
 }

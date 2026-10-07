@@ -18,7 +18,7 @@ The core goals of the `press` branch are as follows.
 
 1. Query the `PrintControl` rows targeted for printing from the DB.
 2. Load the layout JSON, fonts, colors, and images.
-3. Run the `layout-element` `PageEngine` directly in Node.js to extract rendering coordinates (mm) per character/image/box.
+3. Run the `layout-element` `PageEngine` directly in Node.js to extract rendering coordinates (mm) per character/image/frame.
 4. Using the extracted coordinates, draw the CMYK PDF directly with `pdf-lib` and external imaging tools.
 5. Save the finished PDF to storage and to the output target (LOCAL/FTP).
 6. Transition the status to the next step (PDF/TIFF/COMPLETE).
@@ -295,7 +295,7 @@ return { postData };
 
 - The last `ppm` argument of `PageEngine.create(data, fontLoader, colorRegistry, ppm?)` is optional and is not used in engine computations.
 - `prepareImageDecoder()` pre-loads the `pngjs` module that decodes base64 data URIs (`data:image/png;base64,...`) into RGBA pixels in Node.js. In ESM/bundled environments a synchronous `require` fails, so it falls back through `module.createRequire` → dynamic import. It must be called before `layout()` for `ImageEngine` to obtain image pixel data.
-- `engine.layout()` recursively computes the box tree of the `PageData` and builds the `BoxEngine`/`ParagraphEngine`/`ImageEngine`/`TableEngine` tree.
+- `engine.layout()` recursively computes the frame tree of the `PageData` and builds the `FrameEngine`/`TextFrameEngine`/`ImageEngine`/`TableEngine` tree.
 
 ### 3.3 Structure of the printPostData Array
 
@@ -347,13 +347,13 @@ export type PrintPostDiagonal = {
   color: CMYKColor;
 };
 
-export type PrintPostData<T = BoxData | ImageData | ParagraphData | TableData | TableRowData | TableCellData> = {
+export type PrintPostData<T = FrameData | ImageData | TextFrameData | TableData | TableRowData | TableCellData> = {
   color?: CMYKColor;
-  backgroundColor?: CMYKColor;       // box / td background color
-  backgroundOpacity?: number;         // box / td background opacity (0~1)
+  backgroundColor?: CMYKColor;       // frame / td background color
+  backgroundOpacity?: number;         // frame / td background opacity (0~1)
   data: T;
   rect: PrintPostDataRect;
-  chars?: PrintPostDataChar[];        // used by paragraph only
+  chars?: PrintPostDataChar[];        // used by textFrame only
   borderEdges?: PrintPostBorderEdge[]; // used by table only
   tableRowCount?: number;             // used by table only, for outer border detection
   tableColCount?: number;             // used by table only, for outer border detection
@@ -369,15 +369,15 @@ Each engine class implements its own `printPostData` getter and generates coordi
 
 #### 3.4.1 PageEngine
 
-`PageEngine.printPostData` sorts its child BoxEngines by z-index ascending, traverses them, and flattens each box's `printPostData`.
+`PageEngine.printPostData` sorts its child FrameEngines by z-index ascending, traverses them, and flattens each frame's `printPostData`.
 
 ```typescript
 get printPostData(): PrintPostData[] {
   if (this._dirty) throw createDirtyError('PageEngine');
   const data: PrintPostData[] = [];
-  const sorted = [...this._childBoxEngines].sort((a, b) => a.zIndex - b.zIndex);
-  for (const boxEngine of sorted) {
-    data.push(...boxEngine.printPostData);
+  const sorted = [...this._childFrameEngines].sort((a, b) => a.zIndex - b.zIndex);
+  for (const frameEngine of sorted) {
+    data.push(...frameEngine.printPostData);
   }
   return data;
 }
@@ -385,13 +385,13 @@ get printPostData(): PrintPostData[] {
 
 If data changed after the `layout()` call (`_dirty`), it throws `createDirtyError`. Every engine getter performs the same dirty check.
 
-#### 3.4.2 BoxEngine
+#### 3.4.2 FrameEngine
 
-`BoxEngine.printPostData` first pushes its own item (border color `color`, background color `backgroundColor`/`backgroundOpacity`, rect), then sorts child engines by z-index ascending and recursively flattens them. It branches to `BoxEngine`/`ParagraphEngine`/`ImageEngine`/`TableEngine` depending on the child type.
+`FrameEngine.printPostData` first pushes its own item (border color `color`, background color `backgroundColor`/`backgroundOpacity`, rect), then sorts child engines by z-index ascending and recursively flattens them. It branches to `FrameEngine`/`TextFrameEngine`/`ImageEngine`/`TableEngine` depending on the child type.
 
 ```typescript
 get printPostData(): PrintPostData[] {
-  if (this._dirty) throw createDirtyError('BoxEngine');
+  if (this._dirty) throw createDirtyError('FrameEngine');
   const data: PrintPostData[] = [];
 
   const doc = this._findDocumentEngine();
@@ -416,13 +416,13 @@ get printPostData(): PrintPostData[] {
   });
 
   const sorted = [...this._childEngines].sort((a, b) => {
-    const az = a instanceof BoxEngine ? a.zIndex : 0;
-    const bz = b instanceof BoxEngine ? b.zIndex : 0;
+    const az = a instanceof FrameEngine ? a.zIndex : 0;
+    const bz = b instanceof FrameEngine ? b.zIndex : 0;
     return az - bz;
   });
   for (const child of sorted) {
-    if (child instanceof BoxEngine) data.push(...child.printPostData);
-    else if (child instanceof ParagraphEngine) data.push(...child.printPostData);
+    if (child instanceof FrameEngine) data.push(...child.printPostData);
+    else if (child instanceof TextFrameEngine) data.push(...child.printPostData);
     else if (child instanceof ImageEngine) {
       data.push(...child.buildPrintPostData(this.contentAbsRect));
     }
@@ -437,17 +437,17 @@ get printPostData(): PrintPostData[] {
 
 The rect comes from `absRect` (absolute mm coordinates relative to the document). Note that the coordinates are mm, not px.
 
-#### 3.4.3 ParagraphEngine
+#### 3.4.3 TextFrameEngine
 
-`ParagraphEngine.printPostData` calls `buildParagraphPrintPostData()` to generate the rect for the whole paragraph and the `chars` array for each character. Since there is no DOM, it directly traverses `columnContents` (the column/line/part structure computed by the engine).
+`TextFrameEngine.printPostData` calls `buildTextFramePrintPostData()` to generate the rect for the whole textFrame and the `chars` array for each character. Since there is no DOM, it directly traverses `columnContents` (the column/line/part structure computed by the engine).
 
 ```typescript
 get printPostData(): PrintPostData[] {
-  if (this._dirty) throw createDirtyError('ParagraphEngine');
+  if (this._dirty) throw createDirtyError('TextFrameEngine');
   const cr = this._resources.colorRegistry;
   const fl = this._resources.fontLoader;
   const parentAbsRect = this._data.parentAbsRect;
-  return buildParagraphPrintPostData(
+  return buildTextFramePrintPostData(
     this, cr, fl,
     this.extractData,
     parentAbsRect.absLeft, parentAbsRect.absTop,
@@ -457,7 +457,7 @@ get printPostData(): PrintPostData[] {
 }
 ```
 
-The core logic of `buildParagraphPrintPostData()` is as follows.
+The core logic of `buildTextFramePrintPostData()` is as follows.
 
 ```typescript
 for (let colIdx = 0; colIdx < columnContents.length; colIdx++) {
@@ -470,7 +470,7 @@ for (let colIdx = 0; colIdx < columnContents.length; colIdx++) {
 
     const { textBlockStyle } = lineData;
 
-    // Line top y = paragraph absolute y + alignment offset + line index × line height
+    // Line top y = textFrame absolute y + alignment offset + line index × line height
     const lineTopMm = absTopMm + alignOffsetMm + cumulativeTopMm;
 
     for (const part of lineData.parts) {
@@ -513,14 +513,14 @@ for (let colIdx = 0; colIdx < columnContents.length; colIdx++) {
 The key points are as follows.
 
 - Overflow lines (exceeding the column height) are excluded via `break`.
-- Every per-character style is resolved with the **per-run inline style first**: `inlineStyle?.color ?? textStyle?.color ?? inheritStyle?.color`, falling back to K100 black when all are absent. The same priority (inline run → paragraph `textStyle` → inherited `inheritStyle` → default) applies to `fontWeight`, `fontStyle`, `widthRatio`, `letterSpacing`, and `spaceRatio`.
+- Every per-character style is resolved with the **per-run inline style first**: `inlineStyle?.color ?? textStyle?.color ?? inheritStyle?.color`, falling back to K100 black when all are absent. The same priority (inline run → textFrame `textStyle` → inherited `inheritStyle` → default) applies to `fontWeight`, `fontStyle`, `widthRatio`, `letterSpacing`, and `spaceRatio`.
 - Each character's x coordinate is determined by `charOffsets` (per-character offsets computed by the engine, in mm).
 - The character width ratio (`widthRatio`) is resolved per run (`inlineStyle?.widthRatio ?? engine.widthRatio`), and character widths are computed from font metrics by `getCharWidths()`.
 - `fontFamily` is converted to the internally mapped name via `FontLoader.getFontFamily()`.
 
 #### 3.4.4 ImageEngine
 
-`ImageEngine` has no `printPostData` getter, only a `buildPrintPostData(absRect)` method. The parent BoxEngine passes in its content area (`contentAbsRect`). It converts the display rect into `ImageData.x/y/width/height` (relative coordinates inside the box, in mm) and includes them.
+`ImageEngine` has no `printPostData` getter, only a `buildPrintPostData(absRect)` method. The parent FrameEngine passes in its content area (`contentAbsRect`). It converts the display rect into `ImageData.x/y/width/height` (relative coordinates inside the frame, in mm) and includes them.
 
 ```typescript
 buildPrintPostData(absRect: AbsRect): PrintPostData[] {
@@ -547,14 +547,14 @@ In the PDF generation step, `data.x/y/width/height` is used to compute the regio
 
 #### 3.4.5 TableEngine
 
-`TableEngine.printPostData` generates, in order: (1) the table-wide item + `borderEdges`, (2) each cell's td item (background/diagonals), and (3) the boxes inside cells. `borderEdges` is the result of converting the segments interpreted by `TableBorderStore.toSegments()` under border-collapse rules into absolute mm coordinates relative to the parent rect.
+`TableEngine.printPostData` generates, in order: (1) the table-wide item + `borderEdges`, (2) each cell's td item (background/diagonals), and (3) the framees inside cells. `borderEdges` is the result of converting the segments interpreted by `TableBorderStore.toSegments()` under border-collapse rules into absolute mm coordinates relative to the parent rect.
 
 ```typescript
 get printPostData(): PrintPostData[] {
   if (this._dirty) throw createDirtyError('TableEngine');
   const data: PrintPostData[] = [];
   const colorRegistry = this._getColorRegistry();
-  const parentAbsRect = this._parentBox.absRect;
+  const parentAbsRect = this._parentFrame.absRect;
 
   // 1. table item + borderEdges
   const borderEdges: PrintPostBorderEdge[] = [];
@@ -585,7 +585,7 @@ get printPostData(): PrintPostData[] {
     tableColCount: this._gridResolution?.colCount,
   });
 
-  // 2. td item per cell + inner box printPostData
+  // 2. td item per cell + inner frame printPostData
   for (const rowEngine of this._rowEngines) {
     for (const cellEngine of rowEngine.cellEngines) {
       // td item: backgroundColor, backgroundOpacity, diagonals
@@ -601,9 +601,9 @@ get printPostData(): PrintPostData[] {
         diagonals: diagonals.length > 0 ? diagonals : undefined,
       });
 
-      const boxEngine = cellEngine.boxEngine;
-      if (boxEngine) {
-        data.push(...boxEngine.printPostData);
+      const frameEngine = cellEngine.frameEngine;
+      if (frameEngine) {
+        data.push(...frameEngine.printPostData);
       }
     }
   }
@@ -669,13 +669,13 @@ const embedFonts = async (pdfDoc: PDFDocument, fonts: FontEntry[]): Promise<Font
 
 `renderPdf()` processes the `postData` array by **iterating over it twice**. This resolves the mismatch between the push order of `postData` and the PDF rendering order (z-index).
 
-`postData` is pushed from the layout-element engines in the order `table → td → boxes inside cells → paragraph/image` (the table item comes before the cell items). Since PDF renders later-drawn items on top, a single loop would cause **the TD background to cover the table border**. To fix this:
+`postData` is pushed from the layout-element engines in the order `table → td → framees inside cells → textFrame/image` (the table item comes before the cell items). Since PDF renders later-drawn items on top, a single loop would cause **the TD background to cover the table border**. To fix this:
 
-1. **Pass 1 (backgrounds)**: Draw the `backgroundColor` of `td` and `box` first. These must sit under borders/content, so they are processed first.
-2. **Pass 2 (borders + diagonals + content)**: Draw the `table`'s `borderEdges`, the `td`'s `diagonals`, the `box`'s border, the `paragraph`'s `chars`, and `image`.
+1. **Pass 1 (backgrounds)**: Draw the `backgroundColor` of `td` and `frame` first. These must sit under borders/content, so they are processed first.
+2. **Pass 2 (borders + diagonals + content)**: Draw the `table`'s `borderEdges`, the `td`'s `diagonals`, the `frame`'s border, the `textFrame`'s `chars`, and `image`.
 
 ```typescript
-// Pass 1: background colors (td, box)
+// Pass 1: background colors (td, frame)
 for (const postItem of postData) {
   const type = postItem.data.type;
 
@@ -688,8 +688,8 @@ for (const postItem of postData) {
         ...(backgroundOpacity !== undefined && { opacity: backgroundOpacity }),
       });
     }
-  } else if (type === 'box') {
-    const { data, rect, backgroundColor, backgroundOpacity } = postItem as PrintPostData<BoxData>;
+  } else if (type === 'frame') {
+    const { data, rect, backgroundColor, backgroundOpacity } = postItem as PrintPostData<FrameData>;
     if (backgroundColor !== undefined) {
       drawBackground(page, {
         color: backgroundColor,
@@ -719,11 +719,11 @@ for (const postItem of postData) {
     if (diagonals !== undefined && diagonals.length > 0) {
       drawDiagonals(page, { diagonals });
     }
-  } else if (type === 'paragraph') {
+  } else if (type === 'text-frame') {
     // → §4.3 drawing characters
   } else if (type === 'image') {
     // → §4.4 drawing images
-  } else if (type === 'box') {
+  } else if (type === 'frame') {
     // → §4.5 drawing borders
   }
 }
@@ -733,10 +733,10 @@ The `tr` type is not added to the `printPostData` array as an item (TableEngine 
 
 ### 4.3 Drawing Characters
 
-Items in `printPostData` with `data.type === 'paragraph'` draw characters by iterating over the `chars` array. The key is converting each character's `rect` to the PDF coordinate system, and applying transforms when the character width ratio (`widthRatio`) is not 1 or when synthetic bold/italic is needed.
+Items in `printPostData` with `data.type === 'text-frame'` draw characters by iterating over the `chars` array. The key is converting each character's `rect` to the PDF coordinate system, and applying transforms when the character width ratio (`widthRatio`) is not 1 or when synthetic bold/italic is needed.
 
 ```typescript
-const drawParagraphChars = (
+const drawTextFrameChars = (
   page: ReturnType<PDFDocument['addPage']>,
   cache: FontCache,
   chars: PrintPostDataChar[],
@@ -809,17 +809,17 @@ In `c.widthRatio * 0.95` passed to `scale()`, the `0.95` is **not just a magic n
 
 **Why this correction is needed:**
 
-1. The `layout-element` engine computes paragraphs as a column/line/part structure and produces per-character x offsets (`charOffsets`) reflecting the character width ratio (`widthRatio`) and character widths (`swidth` from `getCharWidths()`). These computed values are the "ground truth". Line break positions and paragraph alignment are both decided based on these values.
+1. The `layout-element` engine computes textFrames as a column/line/part structure and produces per-character x offsets (`charOffsets`) reflecting the character width ratio (`widthRatio`) and character widths (`swidth` from `getCharWidths()`). These computed values are the "ground truth". Line break positions and textFrame alignment are both decided based on these values.
 
 2. In the PDF rendering step, `pdf-lib` draws glyphs with `drawText()`. `pdf-lib` reads glyph metrics from the font file using the opentype.js parser to compute glyph widths, and this computation differs from the engine's font metric computation by **about 5%**. The difference stems from opentype.js's hinting/rounding handling and differences in the engine's metric computation pipeline.
 
-3. When the width ratio is not involved (`widthRatio === 1`), this 5% error is not noticeable. But when `widthRatio !== 1`, PDF's `scale()` operator multiplies the ratio by the glyph's *original* width. Since the original width itself is already 5% larger than the engine's computed value, multiplying the ratio as-is makes the drawn character width about 5% larger than the engine-computed character width. When this drift accumulates across a paragraph, line break positions shift, letter spacing spreads, or text overflows the text box.
+3. When the width ratio is not involved (`widthRatio === 1`), this 5% error is not noticeable. But when `widthRatio !== 1`, PDF's `scale()` operator multiplies the ratio by the glyph's *original* width. Since the original width itself is already 5% larger than the engine's computed value, multiplying the ratio as-is makes the drawn character width about 5% larger than the engine-computed character width. When this drift accumulates across a textFrame, line break positions shift, letter spacing spreads, or text overflows the text frame.
 
 4. Multiplying by `0.95` makes `scale(widthRatio * 0.95, 1)`, so that PDF original glyph width × widthRatio × 0.95 ≈ engine-computed character width × widthRatio holds. In other words, the PDF rendering width is aligned to the engine-computed value.
 
 **How to verify:**
 
-- Render a paragraph with a width ratio applied in both the engine computation and the PDF, then compare the start and end x coordinates of the same text line.
+- Render a textFrame with a width ratio applied in both the engine computation and the PDF, then compare the start and end x coordinates of the same text line.
 - Removing `0.95` causes overflow, and setting it too small (e.g. 0.90) makes characters overlap.
 - The current `0.95` has been confirmed experimentally as the value with the least error. Re-verify this value when changing fonts or upgrading opentype.js/pdf-lib versions.
 
@@ -927,15 +927,15 @@ Details on image handling are covered in section 5.
 
 ### 4.5 Drawing Borders
 
-Borders processed in Pass 2 come in three types: box borders, table border edges, and td diagonals.
+Borders processed in Pass 2 come in three types: frame borders, table border edges, and td diagonals.
 
-#### 4.5.1 Box Border (drawBorder)
+#### 4.5.1 Frame Border (drawBorder)
 
-When `data.type === 'box'`, at least one `border*Width` exists, and `color` is defined, `drawBorder()` is called. The box background color was already handled in Pass 1.
+When `data.type === 'frame'`, at least one `border*Width` exists, and `color` is defined, `drawBorder()` is called. The frame background color was already handled in Pass 1.
 
 ```typescript
-} else if (type === 'box') {
-  const { data, rect, color } = postItem as PrintPostData<BoxData>;
+} else if (type === 'frame') {
+  const { data, rect, color } = postItem as PrintPostData<FrameData>;
 
   const hasBorder = color !== undefined
     && (data.borderTopWidth || data.borderBottomWidth || data.borderLeftWidth || data.borderRightWidth);
@@ -1115,9 +1115,9 @@ export const drawTableBorderEdges = (
 };
 ```
 
-Differences from the box `drawBorder`:
+Differences from the frame `drawBorder`:
 
-- `drawBorder` computes four top/bottom/left/right segments from the box rect, while `drawTableBorderEdges` draws already-computed absolute-coordinate edges as-is.
+- `drawBorder` computes four top/bottom/left/right segments from the frame rect, while `drawTableBorderEdges` draws already-computed absolute-coordinate edges as-is.
 - `drawTableBorderEdges` performs outer/inner detection using `lineIndex`/`rowCount`/`colCount` and adjusts the line center with `centerShiftMm` so outer borders are drawn only inside the table.
 - Both coordinates and thicknesses are in mm and use `MM_TO_PT`, and the PDF bottom-left origin conversion is the same.
 
@@ -1168,7 +1168,7 @@ export const drawDiagonals = (
 
 #### 4.5.4 Background Color (drawBackground)
 
-`drawBackground()` is in `packages/imaging/src/pdf/draw-background.ts` and draws the td and box background colors in Pass 1. It uses the same coordinate conversion logic as `drawBorder`, so calling `drawBackground` first and then `drawBorder` with the same `rect` lays the background inside the border.
+`drawBackground()` is in `packages/imaging/src/pdf/draw-background.ts` and draws the td and frame background colors in Pass 1. It uses the same coordinate conversion logic as `drawBorder`, so calling `drawBackground` first and then `drawBorder` with the same `rect` lays the background inside the border.
 
 ```typescript
 const drawBackground = (page: PDFPage, config: DrawBackgroundConfig): void => {
@@ -1229,7 +1229,7 @@ Original image (EPS/TIFF/PDF)
   ↓ convertImageToPdf(): Ghostscript/ImageMagick
 Source PDF (single page, original quality preserved)
   ↓ imageToPdfSnippet(): apply clip path with pdf-lib + place cropped region
-Snippet PDF (box-sized page, clipped)
+Snippet PDF (frame-sized page, clipped)
   ↓ overlayImageOnPdf(): embedPage + drawPage onto the main PDF
 Final Press PDF
 ```
@@ -1238,7 +1238,7 @@ Final Press PDF
 
 1. **Clipping path preservation**: The Photoshop clipping path (8BIM) embedded in EPS files defines the image's transparent regions. pdf-lib's `drawPage` can only draw an image and cannot directly apply complex vector clipping paths. Inside the snippet PDF, the clipping path is applied first with PostScript/PDF clip operators, and then the finished snippet is composited into the main PDF.
 
-2. **Reproducing objectFit cropping**: `ImageData`'s `x/y/width/height` (mm) is the display region produced by the engine's objectFit computation. When drawing the entire original image onto the snippet page (box-sized), the crop ratio is forced via `drawPage`'s `width/height` and the position is adjusted with `x/y`. Since clipping happens automatically at the snippet page boundary, separate crop logic is unnecessary.
+2. **Reproducing objectFit cropping**: `ImageData`'s `x/y/width/height` (mm) is the display region produced by the engine's objectFit computation. When drawing the entire original image onto the snippet page (frame-sized), the crop ratio is forced via `drawPage`'s `width/height` and the position is adjusted with `x/y`. Since clipping happens automatically at the snippet page boundary, separate crop logic is unnecessary.
 
 3. **Unifying various formats**: Various original formats such as EPS, TIFF, JPG, PNG, AI, and PDF are all normalized into a "single-page PDF" before processing, so the subsequent compositing logic does not need to branch per format.
 
@@ -1311,7 +1311,7 @@ Final Press PDF
 | `PrintPostDataRect` | mm       | top-left | Absolute document-based coordinates computed by PageEngine |
 | `overlayImageOnPdf` rect → pt | pt | - | `mm * 72/25.4` (MM_TO_PT) |
 | `overlayImageOnPdf` snippet page | mm | - | rect mm values as-is |
-| `ImageData.x/y/w/h` | mm       | top-left   | Produced by the engine's objectFit computation (relative coordinates inside the box) |
+| `ImageData.x/y/w/h` | mm       | top-left   | Produced by the engine's objectFit computation (relative coordinates inside the frame) |
 | Image placement inside snippet | pt | bottom-left | mm → pt conversion: `mm * 72/25.4` (MM_TO_PT) |
 | snippet → main PDF composition | pt | bottom-left | rect mm → pt: `mm * 72/25.4` (MM_TO_PT) |
 | Clipping path (SVG)   | px (original image pixels) | top-left | Converted to pt via displayScale, then placed inside the snippet |
@@ -1505,7 +1505,7 @@ const transY = (y: number): number => pageHeightPt - imageYPt - (y * displayScal
 
 ### 5.6 Finishing the Snippet PDF
 
-The snippet PDF's page size equals the box size (mm → pt). The clip path is set first, and the converted source PDF page is drawn with `drawPage()`.
+The snippet PDF's page size equals the frame size (mm → pt). The clip path is set first, and the converted source PDF page is drawn with `drawPage()`.
 
 ```typescript
 const page = pdfDoc.addPage([pageWidthPt, pageHeightPt]);
@@ -1531,7 +1531,7 @@ page.pushOperators(popGraphicsState());
 
 ### 5.7 Compositing into the Main PDF
 
-The snippet PDF page is embedded into the main PDF with `embedPages()` and overlaid with `drawPage()` in `overlayImageOnPdf()`. This approach places the image to fit the "image area box" size while preserving the original image's clipping/mask as-is.
+The snippet PDF page is embedded into the main PDF with `embedPages()` and overlaid with `drawPage()` in `overlayImageOnPdf()`. This approach places the image to fit the "image area frame" size while preserving the original image's clipping/mask as-is.
 
 ---
 
@@ -1690,7 +1690,7 @@ This function does not rethrow even if it fails internally. A status update fail
 
 ### 8.5 Character Drawing Failure
 
-`drawParagraphChars()` has no per-character exception handling. If `resolveFont()` cannot find the requested family, it falls back to the first embedded font (no error). Only when the font cache is empty does it throw `No fonts embedded in PDF document`, which propagates up to `generatePressPdf()` and the whole job is marked ERROR. Therefore it must be guaranteed in advance that at least one font is registered in the DB, and that the font names referenced by the page JSON match the fonts registered in the DB (a mismatch silently renders in the wrong font rather than failing).
+`drawTextFrameChars()` has no per-character exception handling. If `resolveFont()` cannot find the requested family, it falls back to the first embedded font (no error). Only when the font cache is empty does it throw `No fonts embedded in PDF document`, which propagates up to `generatePressPdf()` and the whole job is marked ERROR. Therefore it must be guaranteed in advance that at least one font is registered in the DB, and that the font names referenced by the page JSON match the fonts registered in the DB (a mismatch silently renders in the wrong font rather than failing).
 
 ### 8.6 Clipping Path Extraction Failure
 
@@ -1729,7 +1729,7 @@ Conversion formulas.
 
 ### 9.3 Font Mapping Limits
 
-When generating `ParagraphEngine`'s `printPostData` (`buildParagraphPrintPostData()`), `FontLoader.getFontFamily()` is called. This function returns the registered font family for the requested name, but falls back to the first font when not found. Therefore, if a font name referenced by a paragraph differs from a font name registered in the DB, an unintended font may be selected. `resolveFont()` in `render-pdf.ts` resolves the family the same way: exact `family` cache match → first embedded font → `No fonts embedded in PDF document` error when the cache is empty. There is no prefix matching. Font name consistency is guaranteed by keeping `FontInfo.name` in the DB and `textStyle.fontFamily` in the page JSON using the same value.
+When generating `TextFrameEngine`'s `printPostData` (`buildTextFramePrintPostData()`), `FontLoader.getFontFamily()` is called. This function returns the registered font family for the requested name, but falls back to the first font when not found. Therefore, if a font name referenced by a textFrame differs from a font name registered in the DB, an unintended font may be selected. `resolveFont()` in `render-pdf.ts` resolves the family the same way: exact `family` cache match → first embedded font → `No fonts embedded in PDF document` error when the cache is empty. There is no prefix matching. Font name consistency is guaranteed by keeping `FontInfo.name` in the DB and `textStyle.fontFamily` in the page JSON using the same value.
 
 ### 9.4 Image ID Dependency
 
@@ -1753,11 +1753,11 @@ This document was written with reference to the following source files.
 - `apps/pdf-gen/src/lib/output-target.ts`: output target/filename/status updates
 - `apps/pdf-gen/src/lib/print-control.ts`: PrintControl DB queries
 - `packages/layout-element/src/types/print/post-data.type.ts`: type definitions (PrintPostData, PrintPostBorderEdge, PrintPostDiagonal)
-- `packages/layout-element/src/engine/{document,box,paragraph,image,table}-engine.ts`: `printPostData` getter / `buildPrintPostData()`
+- `packages/layout-element/src/engine/{document,frame,textFrame,image,table}-engine.ts`: `printPostData` getter / `buildPrintPostData()`
 - `packages/layout-element/src/engine/border-store.ts`: table border edge interpretation (`TableBorderStore.toSegments()`)
 - `packages/layout-element/src/engine/{font-loader-engine,color-registry-engine,image-decoder}.ts`: Node.js resource engines
 - `packages/imaging/src/image/image-to-pdf.ts`: Ghostscript/ImageMagick conversion
-- `packages/imaging/src/pdf/draw-border.ts`: box border drawing
+- `packages/imaging/src/pdf/draw-border.ts`: frame border drawing
 - `packages/imaging/src/pdf/draw-background.ts`: background color drawing
 - `packages/imaging/src/pdf/draw-table-border.ts`: table border edges drawing
 - `packages/imaging/src/pdf/draw-diagonal.ts`: cell diagonal drawing
@@ -1769,8 +1769,8 @@ This document was written with reference to the following source files.
 
 press PDF generation in `publix` is a two-stage approach: "compute the layout in the engine to extract coordinates, then redraw with pdf-lib".
 
-1. **PageEngine (layout-element, Node.js)** computes the layout tree and returns mm coordinates, fonts, character width ratios, CMYK colors, border edges, and diagonals for characters/images/boxes/tables as `printPostData`.
-2. **pdf-lib + @publix/imaging** builds the page in 2 passes based on `printPostData`. Pass 1 draws td/box background colors, and Pass 2 draws table border edges, td diagonals, box borders, characters, and images.
+1. **PageEngine (layout-element, Node.js)** computes the layout tree and returns mm coordinates, fonts, character width ratios, CMYK colors, border edges, and diagonals for characters/images/framees/tables as `printPostData`.
+2. **pdf-lib + @publix/imaging** builds the page in 2 passes based on `printPostData`. Pass 1 draws td/frame background colors, and Pass 2 draws table border edges, td diagonals, frame borders, characters, and images.
 3. **Ghostscript/ImageMagick/Inkscape/Potrace** convert images to PDF and extract clipping paths and masks to preserve transparency and cropping.
 4. **Storage + output copy** saves the results, and the `PrintControl` status transitions to the next step.
 

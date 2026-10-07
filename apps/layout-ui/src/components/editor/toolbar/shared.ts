@@ -2,7 +2,7 @@ import { cmykToHex } from '@publix/ui';
 
 /**
  * 툴바 공유 색상 옵션 (code/color-info).
- * box/table/text 그룹이 공유하며 EditorToolbar에서 1회만 fetch한다.
+ * frame/table/text 그룹이 공유하며 EditorToolbar에서 1회만 fetch한다.
  * 조건부 그룹의 언마운트와 무관하게 유지되어야 하므로 상위(EditorToolbar)가 소유한다.
  */
 export type ToolbarColorOption = {

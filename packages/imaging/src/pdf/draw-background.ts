@@ -10,9 +10,9 @@ export type DrawBackgroundConfig = {
   /** 배경색 (CMYK). */
   color: CMYKColor;
   /**
-   * 박스 위치·크기 (mm 단위, `PrintPostDataRect`와 동일).
+   * 프레임 위치·크기 (mm 단위, `PrintPostDataRect`와 동일).
    * `rotation`이 지정되면 `x`/`y`는 변환 적용 원점(T·로컬 (0,0))이고
-   * `width`/`height`는 로컬 크기다 (docs/BOX_ROTATION.md §3.1).
+   * `width`/`height`는 로컬 크기다 (docs/FRAME_ROTATION.md §3.1).
    */
   rect: { x: number; y: number; width: number; height: number };
   /**
@@ -31,7 +31,7 @@ export type DrawBackgroundConfig = {
 /**
  * PDF 페이지에 반투명 배경색 사각형을 그린다.
  *
- * `rect`는 mm 단위의 박스 위치/크기(`PrintPostDataRect`와 동일)이며,
+ * `rect`는 mm 단위의 프레임 위치/크기(`PrintPostDataRect`와 동일)이며,
  * 내부에서 pt 단위로 변환한다. PDF 좌표계는 좌하단 원점이므로 Y축을 뒤집는다.
  * `color`는 CMYK(0~255) → pdf-lib `cmyk()`로 변환하여 전달한다.
  * `opacity`는 pdf-lib `drawRectangle`의 `opacity` 파라미터에 직접 전달되며,
@@ -71,7 +71,7 @@ export const drawBackground = (
   const rotationDeg = config.rotation;
   const rotated = rotationDeg !== undefined && Math.abs(rotationDeg) >= 1e-9;
   if (rotated) {
-    // 계약 (docs/BOX_ROTATION.md §3.1): rect.x/y = T·로컬 (0,0) — 쿼드
+    // 계약 (docs/FRAME_ROTATION.md §3.1): rect.x/y = T·로컬 (0,0) — 쿼드
     // `P, P+R(θ)(w,0), P+R(θ)(w,h), P+R(θ)(0,h)`. θ는 화면(y-down) 반시계 +
     // 부호이므로 PDF(y-up)에서는 −θ가 된다.
     // 로컬 rect는 화면 y-down 형태 (원점 (0,0) = 로컬 좌상단, y는 아래로 +)로

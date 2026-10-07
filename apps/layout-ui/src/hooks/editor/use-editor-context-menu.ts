@@ -1,9 +1,9 @@
 import * as React from 'react';
 import {
-  LayoutBoxElement,
-  type BoxPosition,
-  type BoxRole,
-  type BoxData,
+  LayoutFrameElement,
+  type FramePosition,
+  type FrameRole,
+  type FrameData,
   type PageData,
   type LayoutElement,
   type TextStyle,
@@ -13,13 +13,13 @@ import {
 } from 'layout-element/react';
 import { LayoutTableCellElement, LayoutTableElement, type TableKeyboardController } from 'layout-element';
 import {
-  resolveParagraphFromLayout,
-  resolveParagraphsFromLayouts,
+  resolveTextFrameFromLayout,
+  resolveTextFramesFromLayouts,
   NONE_ROLE_OPTION,
   recomputeSelectionTextStyle,
   recomputeSelectionParagraphStyle,
   recomputeSelectionColumnSetting,
-  computeSelectionBoxStyle,
+  computeSelectionFrameStyle,
   computeSelectionImageStyle,
   computeSelectionTdStyle,
   resolveTdsFromLayouts,
@@ -32,18 +32,18 @@ import {
   type LayoutEditorRole,
 } from '@/components/editor';
 import { buildRoleMenuItems, getBaseRoleOptions } from '@/hooks/editor/build-role-menu-items';
-import type { PartialBoxStyle, PartialImageStyle, PartialTdStyle } from '@/components/editor/popover';
+import type { PartialFrameStyle, PartialImageStyle, PartialTdStyle } from '@/components/editor/popover';
 import { fetchApi } from '@publix/core';
 import type { PagePatternResponse } from '@publix/dto';
-import { normalizePatternBoxData } from '@/lib/pattern-data';
+import { normalizePatternFrameData } from '@/lib/pattern-data';
 import type { ZIndexOrder } from '@/components/editor/toolbar';
 
-type EditorContextMenuTarget = LayoutBoxElement | null;
+type EditorContextMenuTarget = LayoutFrameElement | null;
 
 /**
  * 우클릭 시점에 캡처한 다이얼로그 초기값 스냅샷.
  *
- * 다이얼로그(Text/Column/Box/Image/Td)에 전달하는 prop은 툴바의 상시 동기화
+ * 다이얼로그(Text/Column/Frame/Image/Td)에 전달하는 prop은 툴바의 상시 동기화
  * 값(`selectionTextStyle` 등)과 무관하게, 우클릭 이벤트 발생 시점의 선택
  * 대상에서 추출한 값이다. 메뉴를 연 뒤 캔버스가 변해도 다이얼로그 초기값은
  * 우클릭 시점 기준으로 유지된다.
@@ -53,20 +53,20 @@ type ContextMenuDialogSnapshot = {
   paragraphStyle: Partial<ParagraphStyle> | undefined;
   columnSetting: ColumnSetting | undefined;
   editableWidth: number | undefined;
-  boxStyle: PartialBoxStyle | undefined;
+  frameStyle: PartialFrameStyle | undefined;
   imageStyle: PartialImageStyle | undefined;
   tdStyle: PartialTdStyle | undefined;
   selectedTds: readonly LayoutTableCellElement[];
   /** 우클릭 시점 선택 대상 key. 다이얼로그 로컬 상태 동기화 트리거로 사용. */
   selectionKey: string;
-  /** 우클릭 시점 단락 contentType 박스 개수. 1이면 "선택안함" 옵션을 숨긴다. */
-  paragraphBoxCount: number;
-  /** 우클릭 시점 선택된 박스 개수 (BoxStyleDialog "선택안함" 옵션 판정). */
-  boxCount: number;
-  /** 우클릭 시점 이미지 contentType 박스 개수 (ImageStyleDialog 옵션 판정). */
-  imageBoxCount: number;
-  /** 우클릭 시점 대상 박스의 content 타입 (BoxStyleDialog 표시 전환). */
-  boxContentType: 'image' | 'paragraph' | 'table' | null;
+  /** 우클릭 시점 단락 contentType 프레임 개수. 1이면 "선택안함" 옵션을 숨긴다. */
+  textFrameFrameCount: number;
+  /** 우클릭 시점 선택된 프레임 개수 (FrameStyleDialog "선택안함" 옵션 판정). */
+  frameCount: number;
+  /** 우클릭 시점 이미지 contentType 프레임 개수 (ImageStyleDialog 옵션 판정). */
+  imageFrameCount: number;
+  /** 우클릭 시점 대상 프레임의 content 타입 (FrameStyleDialog 표시 전환). */
+  frameContentType: 'image' | 'text-frame' | 'table' | null;
 };
 
 const EMPTY_SNAPSHOT: ContextMenuDialogSnapshot = {
@@ -74,15 +74,15 @@ const EMPTY_SNAPSHOT: ContextMenuDialogSnapshot = {
   paragraphStyle: undefined,
   columnSetting: undefined,
   editableWidth: undefined,
-  boxStyle: undefined,
+  frameStyle: undefined,
   imageStyle: undefined,
   tdStyle: undefined,
   selectedTds: [],
   selectionKey: '',
-  paragraphBoxCount: 0,
-  boxCount: 0,
-  imageBoxCount: 0,
-  boxContentType: null,
+  textFrameFrameCount: 0,
+  frameCount: 0,
+  imageFrameCount: 0,
+  frameContentType: null,
 };
 
 export type PatternDialogState = {
@@ -90,8 +90,8 @@ export type PatternDialogState = {
   type: 'element' | 'style';
   textStyle: Partial<TextStyle>;
   paragraphStyle: Partial<ParagraphStyle>;
-  boxData: BoxData | null;
-  position: BoxPosition | null;
+  frameData: FrameData | null;
+  position: FramePosition | null;
   pageData: PageData | null;
 };
 
@@ -102,7 +102,7 @@ export type UseEditorContextMenuOptions = {
   syncPageDataFromElement: () => void;
   /** undo 스택에 현재 상태 push. 위치모드/영역맞춤/표편집 변경 후 호출된다. */
   pushSnapshot: () => void;
-  recomputeSelectionBoxStyle: (layouts: readonly LayoutElement[]) => void;
+  recomputeSelectionFrameStyle: (layouts: readonly LayoutElement[]) => void;
   role: LayoutEditorRole;
   isReady: boolean;
   onDeleteRequest: () => void;
@@ -146,10 +146,10 @@ export type UseEditorContextMenuResult = {
   columnSettingDialogOpen: boolean;
   /** 단 설정 다이얼로그 열림 상태 변경. */
   onColumnSettingDialogOpenChange: (open: boolean) => void;
-  /** 박스 스타일 다이얼로그 열림 상태. */
-  boxStyleDialogOpen: boolean;
-  /** 박스 스타일 다이얼로그 열림 상태 변경. */
-  onBoxStyleDialogOpenChange: (open: boolean) => void;
+  /** 프레임 스타일 다이얼로그 열림 상태. */
+  frameStyleDialogOpen: boolean;
+  /** 프레임 스타일 다이얼로그 열림 상태 변경. */
+  onFrameStyleDialogOpenChange: (open: boolean) => void;
   /** 이미지 스타일 다이얼로그 열림 상태. */
   imageStyleDialogOpen: boolean;
   /** 이미지 스타일 다이얼로그 열림 상태 변경. */
@@ -167,8 +167,8 @@ export type UseEditorContextMenuResult = {
  *
  * - EditManager `contextMenu` 이벤트를 구독하여 우클릭 시 메뉴를 연다.
  * - 브라우저 기본 contextmenu를 차단한다.
- * - lock된 박스, 빈 공간, document 우클릭은 무시한다.
- * - 역할/position 변경 시 멀티 선택이면 모든 선택된 박스에 적용한다.
+ * - lock된 프레임, 빈 공간, document 우클릭은 무시한다.
+ * - 역할/position 변경 시 멀티 선택이면 모든 선택된 프레임에 적용한다.
  * - '선택 안함' 역할 옵션, 위치 모드, 순서이동, 표 편집(셀 병합/분할/균등분할), 삭제, 단일 선택 시 위치/크기 정보를 표시한다.
  * - 표 편집 항목 중 병합/분할/균등분할은 발동 조건(canMerge/canUnmerge/canEqualize)을 만족할 때만 표시된다.
  * - 삽입 후 메뉴는 `useInsertContextMenu` 훅이 담당한다.
@@ -179,7 +179,7 @@ export const useEditorContextMenu = ({
   selectedLayoutsRef,
   syncPageDataFromElement,
   pushSnapshot,
-  recomputeSelectionBoxStyle,
+  recomputeSelectionFrameStyle,
   role,
   isReady,
   onDeleteRequest,
@@ -198,7 +198,7 @@ export const useEditorContextMenu = ({
   const [open, setOpen] = React.useState(false);
   const [anchorRect, setAnchorRect] = React.useState<DOMRect | null>(null);
   const targetRef = React.useRef<EditorContextMenuTarget>(null);
-  const [contentType, setContentType] = React.useState<'box' | 'paragraph' | 'image' | 'table'>('box');
+  const [contentType, setContentType] = React.useState<'frame' | 'text-frame' | 'image' | 'table'>('frame');
   const [singleSelection, setSingleSelection] = React.useState(false);
   const [tableDeleteConfirm, setTableDeleteConfirm] = React.useState<{ type: 'row' | 'col'; td: HTMLElement } | null>(null);
   const [dialogSnapshot, setDialogSnapshot] = React.useState<ContextMenuDialogSnapshot>(EMPTY_SNAPSHOT);
@@ -212,36 +212,36 @@ export const useEditorContextMenu = ({
    * 텍스트 편집 포커스 여부와 무관하게 동일한 값이 나온다.
    *
    * @param layouts - contextMenu detail의 선택 레이아웃 배열
-   * @returns 다이얼로그 5종(Text/Column/Box/Image/Td) 초기값 스냅샷
+   * @returns 다이얼로그 5종(Text/Column/Frame/Image/Td) 초기값 스냅샷
    */
   const captureDialogSnapshot = (layouts: readonly LayoutElement[]): ContextMenuDialogSnapshot => {
-    const paragraphLayouts = resolveParagraphsFromLayouts(layouts);
+    const textFrameLayouts = resolveTextFramesFromLayouts(layouts);
     const tds = resolveTdsFromLayouts(layouts);
-    const columnExtract = paragraphLayouts.length > 0
-      ? recomputeSelectionColumnSetting(paragraphLayouts)
+    const columnExtract = textFrameLayouts.length > 0
+      ? recomputeSelectionColumnSetting(textFrameLayouts)
       : undefined;
-    const boxLayouts = layouts.filter(
-      (l): l is LayoutBoxElement => l instanceof LayoutBoxElement,
+    const frameLayouts = layouts.filter(
+      (l): l is LayoutFrameElement => l instanceof LayoutFrameElement,
     );
     return {
-      textStyle: paragraphLayouts.length > 0 ? recomputeSelectionTextStyle(paragraphLayouts) : undefined,
-      paragraphStyle: paragraphLayouts.length > 0 ? recomputeSelectionParagraphStyle(paragraphLayouts) : undefined,
+      textStyle: textFrameLayouts.length > 0 ? recomputeSelectionTextStyle(textFrameLayouts) : undefined,
+      paragraphStyle: textFrameLayouts.length > 0 ? recomputeSelectionParagraphStyle(textFrameLayouts) : undefined,
       columnSetting: columnExtract?.setting,
       editableWidth: columnExtract?.editableWidth,
-      boxStyle: computeSelectionBoxStyle(boxLayouts),
+      frameStyle: computeSelectionFrameStyle(frameLayouts),
       imageStyle: computeSelectionImageStyle(layouts),
       tdStyle: computeSelectionTdStyle(tds),
       selectedTds: tds,
       selectionKey: buildSelectionKey(layouts),
-      paragraphBoxCount: layouts.filter((l) => l instanceof LayoutBoxElement && l.contentType === 'paragraph').length,
-      boxCount: boxLayouts.length,
-      imageBoxCount: layouts.filter((l) => l instanceof LayoutBoxElement && l.contentType === 'image').length,
-      boxContentType: boxLayouts.length === 1 ? boxLayouts[0]!.contentType : null,
+      textFrameFrameCount: layouts.filter((l) => l instanceof LayoutFrameElement && l.contentType === 'text-frame').length,
+      frameCount: frameLayouts.length,
+      imageFrameCount: layouts.filter((l) => l instanceof LayoutFrameElement && l.contentType === 'image').length,
+      frameContentType: frameLayouts.length === 1 ? frameLayouts[0]!.contentType : null,
     };
   };
 
   // ── EditManager contextMenu 이벤트 구독 ──────────────────────────
-  // lock된 박스는 무시하고, 빈 공간/document 우클릭도 무시한다.
+  // lock된 프레임는 무시하고, 빈 공간/document 우클릭도 무시한다.
   React.useEffect(() => {
     if (!enabled) return;
     const manager = editManager.current;
@@ -252,27 +252,27 @@ export const useEditorContextMenu = ({
       const target = detail.element;
       if (!target) return;
       if (target instanceof LayoutTableCellElement) {
-        const innerBox = target.items[0];
-        if (!innerBox) return;
-        if (innerBox.lock) return;
+        const innerFrame = target.items[0];
+        if (!innerFrame) return;
+        if (innerFrame.lock) return;
         const tableEl = target.closest('x-layout-table') as LayoutTableElement | null;
         const kc = tableEl?.keyboardController;
         if (kc && !kc.getSelectedCells().some((c) => c === target)) {
           kc.selectCell(target);
         }
-        targetRef.current = innerBox;
-        const ct = innerBox.contentType;
+        targetRef.current = innerFrame;
+        const ct = innerFrame.contentType;
         setAnchorRect(new DOMRect(detail.mouseX, detail.mouseY, 0, 0));
-        setContentType(ct === null ? 'box' : ct);
+        setContentType(ct === null ? 'frame' : ct);
         setSingleSelection(detail.selectedLayouts.length === 1);
         setDialogSnapshot(captureDialogSnapshot(detail.selectedLayouts));
         setOpen(true);
         return;
       }
-      if (!(target instanceof LayoutBoxElement)) return;
+      if (!(target instanceof LayoutFrameElement)) return;
       if (target.lock) return;
       const ct = target.contentType;
-      if (ct !== 'image' && ct !== 'paragraph' && ct !== 'table' && ct !== null) return;
+      if (ct !== 'image' && ct !== 'text-frame' && ct !== 'table' && ct !== null) return;
       const td = target.closest('x-layout-td');
       if (td && td instanceof LayoutTableCellElement) {
         const tableEl = td.closest('x-layout-table') as LayoutTableElement | null;
@@ -283,7 +283,7 @@ export const useEditorContextMenu = ({
       }
       targetRef.current = target;
       setAnchorRect(new DOMRect(detail.mouseX, detail.mouseY, 0, 0));
-      setContentType(ct === null ? 'box' : ct);
+      setContentType(ct === null ? 'frame' : ct);
       setSingleSelection(detail.selectedLayouts.length === 1);
       setDialogSnapshot(captureDialogSnapshot(detail.selectedLayouts));
       setOpen(true);
@@ -312,7 +312,7 @@ export const useEditorContextMenu = ({
     setSingleSelection(false);
   }, []);
 
-  const applyRole = React.useCallback((boxRole: BoxRole): void => {
+  const applyRole = React.useCallback((frameRole: FrameRole): void => {
     const target = targetRef.current;
     targetRef.current = null;
     setOpen(false);
@@ -320,28 +320,28 @@ export const useEditorContextMenu = ({
     if (!target) return;
     const targets = selectedLayoutsRef.current.length > 0 ? selectedLayoutsRef.current : [target];
     for (const t of targets) {
-      if (t instanceof LayoutBoxElement) t.role = boxRole;
+      if (t instanceof LayoutFrameElement) t.role = frameRole;
     }
     syncPageDataFromElement();
-    recomputeSelectionBoxStyle(targets);
-  }, [selectedLayoutsRef, syncPageDataFromElement, recomputeSelectionBoxStyle]);
+    recomputeSelectionFrameStyle(targets);
+  }, [selectedLayoutsRef, syncPageDataFromElement, recomputeSelectionFrameStyle]);
 
-  const applyPosition = React.useCallback((position: BoxPosition): void => {
+  const applyPosition = React.useCallback((position: FramePosition): void => {
     const target = targetRef.current;
     if (!target) { close(); return; }
     const targets = selectedLayoutsRef.current.length > 0 ? selectedLayoutsRef.current : [target];
     for (const t of targets) {
-      if (!(t instanceof LayoutBoxElement)) continue;
+      if (!(t instanceof LayoutFrameElement)) continue;
       if (t.position !== position) t.convertPosition(position);
     }
     syncPageDataFromElement();
     pushSnapshot();
-    recomputeSelectionBoxStyle(targets);
+    recomputeSelectionFrameStyle(targets);
     close();
-  }, [selectedLayoutsRef, syncPageDataFromElement, pushSnapshot, recomputeSelectionBoxStyle, close]);
+  }, [selectedLayoutsRef, syncPageDataFromElement, pushSnapshot, recomputeSelectionFrameStyle, close]);
 
   /**
-   * 선택된 박스들을 부모 영역 기준으로 확장하거나 밀어 붙인다.
+   * 선택된 프레임들을 부모 영역 기준으로 확장하거나 밀어 붙인다.
    *
    * - `expandHorizontal`: left=0, 너비=최대 (좌우 확장)
    * - `expandVertical`: top=0, 높이=최대 (상하 확장)
@@ -354,7 +354,7 @@ export const useEditorContextMenu = ({
    *
    * @param mode - 확장/밀기 모드
    * @example
-   * // 선택된 모든 박스를 좌우로 최대 확장
+   * // 선택된 모든 프레임를 좌우로 최대 확장
    * applyExpandPush('expandHorizontal');
    */
   const applyExpandPush = React.useCallback((mode: 'expandHorizontal' | 'expandVertical' | 'expandArea' | 'pushLeft' | 'pushRight' | 'pushTop' | 'pushBottom'): void => {
@@ -362,7 +362,7 @@ export const useEditorContextMenu = ({
     if (!target) { close(); return; }
     const targets = selectedLayoutsRef.current.length > 0 ? selectedLayoutsRef.current : [target];
     for (const t of targets) {
-      if (!(t instanceof LayoutBoxElement)) continue;
+      if (!(t instanceof LayoutFrameElement)) continue;
       const parentModel = t.parentModel;
       if (!parentModel) continue;
       const isAbsolute = t.position === 'absolute';
@@ -400,9 +400,9 @@ export const useEditorContextMenu = ({
     }
     syncPageDataFromElement();
     pushSnapshot();
-    recomputeSelectionBoxStyle(targets);
+    recomputeSelectionFrameStyle(targets);
     close();
-  }, [selectedLayoutsRef, syncPageDataFromElement, pushSnapshot, recomputeSelectionBoxStyle, close]);
+  }, [selectedLayoutsRef, syncPageDataFromElement, pushSnapshot, recomputeSelectionFrameStyle, close]);
 
   const handleDelete = React.useCallback((): void => {
     close();
@@ -484,7 +484,7 @@ export const useEditorContextMenu = ({
     type: 'element',
     textStyle: {},
     paragraphStyle: {},
-    boxData: null,
+    frameData: null,
     position: null,
     pageData: null,
   });
@@ -492,7 +492,7 @@ export const useEditorContextMenu = ({
 
   const [textStyleDialogOpen, setTextStyleDialogOpen] = React.useState(false);
   const [columnSettingDialogOpen, setColumnSettingDialogOpen] = React.useState(false);
-  const [boxStyleDialogOpen, setBoxStyleDialogOpen] = React.useState(false);
+  const [frameStyleDialogOpen, setFrameStyleDialogOpen] = React.useState(false);
   const [imageStyleDialogOpen, setImageStyleDialogOpen] = React.useState(false);
   const [tdStyleDialogOpen, setTdStyleDialogOpen] = React.useState(false);
 
@@ -506,9 +506,9 @@ export const useEditorContextMenu = ({
     setColumnSettingDialogOpen(true);
   }, [close]);
 
-  const handleOpenBoxStyleDialog = React.useCallback((): void => {
+  const handleOpenFrameStyleDialog = React.useCallback((): void => {
     close();
-    setBoxStyleDialogOpen(true);
+    setFrameStyleDialogOpen(true);
   }, [close]);
 
   const handleOpenImageStyleDialog = React.useCallback((): void => {
@@ -531,14 +531,14 @@ export const useEditorContextMenu = ({
     close();
     if (!target) return;
     patternTargetRef.current = target;
-    const boxData = target.data;
-    const normalizedBoxData = normalizePatternBoxData(boxData);
+    const frameData = target.data;
+    const normalizedFrameData = normalizePatternFrameData(frameData);
     setPatternDialog({
       open: true,
       type: 'element',
       textStyle: {},
       paragraphStyle: {},
-      boxData: normalizedBoxData,
+      frameData: normalizedFrameData,
       position: target.position,
       pageData,
     });
@@ -548,17 +548,17 @@ export const useEditorContextMenu = ({
     const target = targetRef.current;
     close();
     if (!target) return;
-    const paragraph = resolveParagraphFromLayout(target);
-    if (!paragraph) return;
+    const textFrame = resolveTextFrameFromLayout(target);
+    if (!textFrame) return;
     patternTargetRef.current = target;
-    const mergedTextStyle = mergeTextStyle(paragraph);
-    const mergedParagraphStyle = mergeParagraphStyle(paragraph);
+    const mergedTextStyle = mergeTextStyle(textFrame);
+    const mergedParagraphStyle = mergeParagraphStyle(textFrame);
     setPatternDialog({
       open: true,
       type: 'style',
       textStyle: mergedTextStyle,
       paragraphStyle: mergedParagraphStyle,
-      boxData: null,
+      frameData: null,
       position: null,
       pageData: null,
     });
@@ -568,7 +568,7 @@ export const useEditorContextMenu = ({
     const target = patternTargetRef.current;
     if (!target || !mediaUid) return;
     const position = target.position;
-    const pageData = normalizePatternBoxData(target.data);
+    const pageData = normalizePatternFrameData(target.data);
     await fetchApi<PagePatternResponse>('/editor/page-pattern', {
       method: 'POST',
       body: JSON.stringify({
@@ -602,7 +602,7 @@ export const useEditorContextMenu = ({
 
   // ── 메뉴 항목 memo ───────────────────────────────────────────────
   // 우클릭 메뉴: 역할(선택 안함 포함) + 위치 모드 + 삭제 + 단일 선택 시 정보 표시.
-  // 멀티 선택이면 모든 박스의 역할/position이 같을 때만 체크 표시한다.
+  // 멀티 선택이면 모든 프레임의 역할/position이 같을 때만 체크 표시한다.
   const items = React.useMemo<ContextMenuItemDescriptor[]>(() => {
     if (!open) return [];
     const baseOptions = getBaseRoleOptions(contentType);
@@ -610,7 +610,7 @@ export const useEditorContextMenu = ({
     const options = [NONE_ROLE_OPTION, ...baseOptions];
     const target = targetRef.current;
     const selected = selectedLayoutsRef.current.filter(
-      (l): l is LayoutBoxElement => l instanceof LayoutBoxElement,
+      (l): l is LayoutFrameElement => l instanceof LayoutFrameElement,
     );
     const currentRole = target
       ? (selected.length > 0
@@ -718,13 +718,13 @@ export const useEditorContextMenu = ({
         { type: 'separator' },
         { type: 'item', label: '요소 → 패턴 저장', onSelect: handleSaveElementPattern },
       );
-      if (contentType === 'paragraph') {
+      if (contentType === 'text-frame') {
         menuItems.push(
           { type: 'item', label: '스타일 → 패턴 저장', onSelect: handleSaveStylePattern },
         );
       }
       menuItems.push({ type: 'separator' });
-      if (contentType === 'paragraph') {
+      if (contentType === 'text-frame') {
         if (singleSelection) {
           menuItems.push({ type: 'item', label: '단 설정', onSelect: handleOpenColumnSettingDialog });
         }
@@ -735,7 +735,7 @@ export const useEditorContextMenu = ({
         menuItems.push({ type: 'item', label: '이미지 속성', onSelect: handleOpenImageStyleDialog });
         menuItems.push({ type: 'separator' });
       }
-      menuItems.push({ type: 'item', label: '박스 속성', onSelect: handleOpenBoxStyleDialog });
+      menuItems.push({ type: 'item', label: '프레임 속성', onSelect: handleOpenFrameStyleDialog });
       menuItems.push({ type: 'separator' });
       menuItems.push({ type: 'item', label: '삭제', destructive: true, shortcut: ['Del'], onSelect: handleDelete });
 
@@ -749,7 +749,7 @@ export const useEditorContextMenu = ({
     }
 
     return menuItems;
-  }, [applyRole, applyPosition, applyExpandPush, handleDelete, handleZIndexOrder, handleMerge, handleUnmerge, handleEqualizeColWidth, handleEqualizeRowHeight, handleTableInsert, handleTableDeleteRequest, handleSaveElementPattern, handleSaveStylePattern, handleOpenTextStyleDialog, handleOpenColumnSettingDialog, handleOpenBoxStyleDialog, handleOpenImageStyleDialog, handleOpenTdStyleDialog, canMerge, canUnmerge, canEqualize, contentType, singleSelection, open, selectedLayoutsRef]);
+  }, [applyRole, applyPosition, applyExpandPush, handleDelete, handleZIndexOrder, handleMerge, handleUnmerge, handleEqualizeColWidth, handleEqualizeRowHeight, handleTableInsert, handleTableDeleteRequest, handleSaveElementPattern, handleSaveStylePattern, handleOpenTextStyleDialog, handleOpenColumnSettingDialog, handleOpenFrameStyleDialog, handleOpenImageStyleDialog, handleOpenTdStyleDialog, canMerge, canUnmerge, canEqualize, contentType, singleSelection, open, selectedLayoutsRef]);
 
   return {
     open,
@@ -767,8 +767,8 @@ export const useEditorContextMenu = ({
     onTextStyleDialogOpenChange: setTextStyleDialogOpen,
     columnSettingDialogOpen,
     onColumnSettingDialogOpenChange: setColumnSettingDialogOpen,
-    boxStyleDialogOpen,
-    onBoxStyleDialogOpenChange: setBoxStyleDialogOpen,
+    frameStyleDialogOpen,
+    onFrameStyleDialogOpenChange: setFrameStyleDialogOpen,
     imageStyleDialogOpen,
     onImageStyleDialogOpenChange: setImageStyleDialogOpen,
     tdStyleDialogOpen,

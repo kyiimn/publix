@@ -88,8 +88,8 @@ model PrintControl {
 
 | 지면 강판 | 광고 강판 | 미리보기 내용 |
 |-----------|-----------|---------------|
-| O | O | 페이지 지면 + 광고 박스 결합 |
-| O | X | 페이지 지면만 (광고 박스 제거) |
+| O | O | 페이지 지면 + 광고 프레임 결합 |
+| O | X | 페이지 지면만 (광고 프레임 제거) |
 | X | O | 광고 지면 JSON 그대로 |
 | X | X | `NOT_PRINTABLE` 에러 ("강판된 항목이 없습니다.") |
 
@@ -170,10 +170,10 @@ buildPreview(
 1. **`includePage = false`이고 `includeAd = true`** → 광고 지면 JSON을 그대로 반환 (`_loadAdLayoutAsDocument`)
 2. **`includePage = true`** → 페이지 지면 JSON 로드:
    - storage에서 `layout/{companyUid}/{yyyy}/{MM}/{dd}/{uid}.{version}.json` 읽기
-   - 기존 `role="ad"` 박스를 `removeAdBoxes()`로 제거
+   - 기존 `role="ad"` 프레임를 `removeAdFramees()`로 제거
 3. **`includeAd = true`이고 `pageLayoutAdUid !== null`** → 광고 지면 JSON 로드:
    - storage에서 `ad-layout/{companyUid}/{yyyy}/{MM}/{dd}/{uid}.json` 읽기
-   - `extractAdBoxes()`로 `role="ad"` 박스만 추출
+   - `extractAdFramees()`로 `role="ad"` 프레임만 추출
    - 페이지 지면 children 끝에 추가
 4. 결합된 PageData 반환
 
@@ -191,12 +191,12 @@ print-control: print-control/{companyUid}/{yyyy}/{MM}/{dd}/{printControlUid}.{ve
 
 | 함수 | 설명 |
 |------|------|
-| `extractHeaderBoxes(children)` | `role="header"` 박스만 추출 |
-| `removeHeaderBoxes(children)` | `role="header"` 박스를 제거한 나머지 반환 |
-| `extractAdBoxes(children)` | `role="ad"` 박스만 추출 |
-| `removeAdBoxes(children)` | `role="ad"` 박스를 제거한 나머지 반환 |
-| `buildAdBox(...)` | 광고 박스 생성 (absolute position, role=ad) |
-| `applyTextReplacements(...)` | 헤더 박스 내 플레이스홀더($PG$, $SEC$ 등) 치환 |
+| `extractHeaderFramees(children)` | `role="header"` 프레임만 추출 |
+| `removeHeaderFramees(children)` | `role="header"` 프레임를 제거한 나머지 반환 |
+| `extractAdFramees(children)` | `role="ad"` 프레임만 추출 |
+| `removeAdFramees(children)` | `role="ad"` 프레임를 제거한 나머지 반환 |
+| `buildAdFrame(...)` | 광고 프레임 생성 (absolute position, role=ad) |
+| `applyTextReplacements(...)` | 헤더 프레임 내 플레이스홀더($PG$, $SEC$ 등) 치환 |
 
 ---
 

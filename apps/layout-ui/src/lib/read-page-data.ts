@@ -1,4 +1,4 @@
-import { LayoutPageElement, LayoutParagraphElement, type PageData } from 'layout-element';
+import { LayoutPageElement, LayoutTextFrameElement, type PageData } from 'layout-element';
 
 /**
  * LayoutPageElement에서 일관 스냅샷으로 PageData를 읽는다 (flush-then-read).
@@ -11,7 +11,7 @@ import { LayoutPageElement, LayoutParagraphElement, type PageData } from 'layout
  *
  * flush 순서:
  * 1. `engine.ensureCommitted()` — 트리 전체의 개별 setter pending 변경을 타입별 커밋
- *    (Box/Image → layout(), Table → layout() + buildCellBoxEngines()).
+ *    (Frame/Image → layout(), Table → layout() + buildCellFrameEngines()).
  *    단편 dirty는 rAF 디바운스 커밋(커밋 → 이벤트 발행 순서 계약)이 소유하는 단락은
  *    건너뛴다는 계약으로 셀 하강 커밋에서도 마찬가지다.
  * 2. 편집 중인 단락(ensureCommitted가 건너뛴 대상)은 `flushRender()`로 동기 커밋 후 읽는다.
@@ -30,9 +30,9 @@ export const readPageDataFlushed = (element: LayoutPageElement): PageData => {
   if (engine) {
     engine.ensureCommitted();
   }
-  const paragraphs = element.querySelectorAll('x-layout-paragraph');
-  for (const p of paragraphs) {
-    if (p instanceof LayoutParagraphElement) p.flushRender();
+  const textFrames = element.querySelectorAll('x-layout-text-frame');
+  for (const p of textFrames) {
+    if (p instanceof LayoutTextFrameElement) p.flushRender();
   }
   return element.data;
 };

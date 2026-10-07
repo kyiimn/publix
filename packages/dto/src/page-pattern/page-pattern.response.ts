@@ -1,4 +1,4 @@
-import type { PagePatternType, BoxPositionType } from "./page-pattern.schema.js";
+import type { PagePatternType, FramePositionType } from "./page-pattern.schema.js";
 
 /**
  * Response types for the page-pattern domain.
@@ -14,7 +14,7 @@ export type PagePatternResponse = {
   mediaName: string;
   title: string;
   description: string | null;
-  position: BoxPositionType | null;
+  position: FramePositionType | null;
   type: PagePatternType;
   createdUserUid: string | null;
   createdUserName: string | null;

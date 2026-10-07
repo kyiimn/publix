@@ -42,7 +42,7 @@ import { SidebarAutoToggle } from '@/hooks/use-sidebar-auto-toggle';
 import { fetchApi, ApiError, buildQueryString, getErrorMessage, createLogger } from '@publix/core';
 import { setLock, clearLock, transitionLock, peekLock } from '@/lib/layout-lock';
 import { formatPubDate } from '@/lib/utils';
-import type { PageData, BoxData } from 'layout-element/react';
+import type { PageData, FrameData } from 'layout-element/react';
 import { extractEditorMetadata, injectEditorMetadata, type EditorMetadata } from '@/lib/editor-metadata';
 import { useAuth } from '@/stores/auth-store';
 import type {
@@ -67,9 +67,9 @@ const today = (): string => {
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 /**
- * 문서 트리에서 광고박스(role='ad') 하위에 배치된 광고의 UID(contentUid)를 추출한다.
+ * 문서 트리에서 광고프레임(role='ad') 하위에 배치된 광고의 UID(contentUid)를 추출한다.
  *
- * role='ad' 박스 자신과 그 모든 자손 박스를 DFS 순회하며, 가장 먼저 발견된
+ * role='ad' 프레임 자신과 그 모든 자손 프레임를 DFS 순회하며, 가장 먼저 발견된
  * contentUid(광고 placegun이 기록한 Ad.uid)를 반환한다.
  * 여러 개라면 트리 순회상 첫 번째를 사용한다.
  * contentUid가 UUID 형식이 아니면 undefined를 반환한다.
@@ -78,37 +78,37 @@ const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{
  * @returns 배치된 광고의 UID 또는 undefined
  *
  * @example
- * // page.children 안에 role='ad' 박스가 있고 그 하위에 contentUid가 있으면:
+ * // page.children 안에 role='ad' 프레임가 있고 그 하위에 contentUid가 있으면:
  * const adUid = extractAdUid(pageData); // 'aaaa-bbbb-...'
  */
 const extractAdUid = (page: PageData): string | undefined => {
-  const findContentUidInBox = (box: BoxData): string | undefined => {
-    if (box.contentUid && UUID_PATTERN.test(box.contentUid)) return box.contentUid;
-    if (Array.isArray(box.children)) {
-      for (const child of box.children as BoxData[]) {
-        const found = findContentUidInBox(child);
+  const findContentUidInFrame = (frame: FrameData): string | undefined => {
+    if (frame.contentUid && UUID_PATTERN.test(frame.contentUid)) return frame.contentUid;
+    if (Array.isArray(frame.children)) {
+      for (const child of frame.children as FrameData[]) {
+        const found = findContentUidInFrame(child);
         if (found) return found;
       }
     }
     return undefined;
   };
 
-  const findAdBoxContentUid = (boxes: BoxData[] | undefined): string | undefined => {
-    if (!boxes) return undefined;
-    for (const box of boxes) {
-      if (box.role === 'ad') {
-        const uid = findContentUidInBox(box);
+  const findAdFrameContentUid = (frames: FrameData[] | undefined): string | undefined => {
+    if (!frames) return undefined;
+    for (const frame of frames) {
+      if (frame.role === 'ad') {
+        const uid = findContentUidInFrame(frame);
         if (uid) return uid;
       }
-      if (Array.isArray(box.children)) {
-        const nested = findAdBoxContentUid(box.children as BoxData[]);
+      if (Array.isArray(frame.children)) {
+        const nested = findAdFrameContentUid(frame.children as FrameData[]);
         if (nested) return nested;
       }
     }
     return undefined;
   };
 
-  return findAdBoxContentUid(page.children);
+  return findAdFrameContentUid(page.children);
 };
 
 export const Route = createFileRoute('/ad-editor')({

@@ -34,7 +34,7 @@ export type TableInsertDialogProps = {
    *
    * @param rows - 확정된 행 수 (1 ~ 50)
    * @param cols - 확정된 열 수 (1 ~ 50)
-   * @param fillCells - 각 셀을 paragraph box로 채울지 여부
+   * @param fillCells - 각 셀을 textFrame frame로 채울지 여부
    */
   onConfirm: (rows: number, cols: number, fillCells: boolean) => void;
 };

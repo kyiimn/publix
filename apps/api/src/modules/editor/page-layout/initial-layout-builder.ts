@@ -6,9 +6,9 @@ import { join } from "node:path";
 import { storage } from "@/lib/storage";
 import {
   applyTextReplacements,
-  buildAdBox,
-  extractAdBoxes,
-  removeAdBoxes,
+  buildAdFrame,
+  extractAdFramees,
+  removeAdFramees,
   lockAllChildren,
 } from "./layout-sync-helpers";
 import { loadHeaderPage, loadTemplatePage } from "./layout-doc-loader";
@@ -24,11 +24,11 @@ export type LayoutBuilderMode = "page" | "ad";
  * 처리 순서:
  * 1. 면머리(PageHeader) 또는 템플릿(PageTemplate) 유틸리티로 PageData 로드
  *    - 유틸리티 내부에서 PageStructInfo.data로 스켈레톤을 구성하고
- *      storage 파일에서 role="header" (및 비헤더) 박스를 추출하여 주입
+ *      storage 파일에서 role="header" (및 비헤더) 프레임를 추출하여 주입
  * 2. 텍스트 플레이스홀더($PAGE$, $SEC$, ...) 치환
- *    - `'page'` 모드: 헤더 박스에만 치환 적용 (기본)
- *    - `'ad'` 모드: 헤더 + 템플릿 박스 전체에 치환 적용
- * 3. AdInfo로 광고 박스 생성 및 배치
+ *    - `'page'` 모드: 헤더 프레임에만 치환 적용 (기본)
+ *    - `'ad'` 모드: 헤더 + 템플릿 프레임 전체에 치환 적용
+ * 3. AdInfo로 광고 프레임 생성 및 배치
  *
  * @param planUid - PagePlan uid
  * @param editionUid - EditionInfo uid
@@ -69,7 +69,7 @@ export class InitialLayoutBuilder {
       throw new HttpError(404, "EditionInfo not found", "NOT_FOUND");
     }
 
-    // 1. 면머리 또는 템플릿 유틸리티로 PageData 로드 (스켈레톤 + 박스 주입)
+    // 1. 면머리 또는 템플릿 유틸리티로 PageData 로드 (스켈레톤 + 프레임 주입)
     let pageData: Record<string, unknown>;
     if (plan.pageHeaderUid) {
       pageData = await loadHeaderPage(this._companyUid, plan.pageHeaderUid);
@@ -114,7 +114,7 @@ export class InitialLayoutBuilder {
       applyTextReplacements(children, replacements);
     }
 
-    // 3. 광고 박스 생성
+    // 3. 광고 프레임 생성
     if (plan.adInfoUid) {
       const adInfo = await prisma.adInfo.findUnique({
         where: { uid: plan.adInfoUid },
@@ -133,8 +133,8 @@ export class InitialLayoutBuilder {
             paddingRight?: number;
             paddingBottom?: number;
           };
-          const adBox = buildAdBox(Number(adInfo.width), Number(adInfo.height), plan.sectionPage, structData);
-          pageData["children"] = [...(pageData["children"] as unknown[]), adBox];
+          const adFrame = buildAdFrame(Number(adInfo.width), Number(adInfo.height), plan.sectionPage, structData);
+          pageData["children"] = [...(pageData["children"] as unknown[]), adFrame];
         }
       }
     }
@@ -148,9 +148,9 @@ export class InitialLayoutBuilder {
    *
    * 1. PageLayout uid로 저장된 페이지 지면 JSON 파일 로드
    * 2. PageLayoutAd uid로 저장된 광고 지면 JSON 파일 로드 (있을 경우)
-   * 3. 광고 지면에서 role="ad" 박스 추출
-   * 4. 페이지 지면에서 기존 role="ad" 박스 제거
-   * 5. 추출한 광고 박스를 페이지 지면 children 끝에 추가
+   * 3. 광고 지면에서 role="ad" 프레임 추출
+   * 4. 페이지 지면에서 기존 role="ad" 프레임 제거
+   * 5. 추출한 광고 프레임를 페이지 지면 children 끝에 추가
    *
    * @param pageLayoutUid - PageLayout uid
    * @param pageLayoutAdUid - PageLayoutAd uid (nullable — 광고가 없는 면)
@@ -203,7 +203,7 @@ export class InitialLayoutBuilder {
     const pageDoc = JSON.parse(pageBuffer.toString("utf-8")) as Record<string, unknown>;
 
     const pageChildren = (pageDoc.children as unknown[] | undefined) ?? [];
-    const cleanedChildren = removeAdBoxes(pageChildren);
+    const cleanedChildren = removeAdFramees(pageChildren);
 
     if (!includeAd || pageLayoutAdUid === null) {
       logger.log("Preview built (no ad)", { pageLayoutUid, childCount: cleanedChildren.length });
@@ -239,9 +239,9 @@ export class InitialLayoutBuilder {
 
     const adDoc = JSON.parse(adBuffer.toString("utf-8")) as { children?: unknown[] };
     const adChildren = adDoc.children ?? [];
-    const adBoxes = extractAdBoxes(adChildren);
+    const adFramees = extractAdFramees(adChildren);
 
-    const mergedChildren = [...cleanedChildren, ...adBoxes];
+    const mergedChildren = [...cleanedChildren, ...adFramees];
 
     logger.log("Preview built", { pageLayoutUid, pageLayoutAdUid, childCount: mergedChildren.length });
     return { ...pageDoc, children: lockAllChildren(mergedChildren) };

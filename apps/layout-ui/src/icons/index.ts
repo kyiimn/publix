@@ -25,6 +25,6 @@ export * from './table-border-outer.icon';
 export * from './table-border-vertical.icon';
 export * from './table-diagonal-tl-br.icon';
 export * from './table-diagonal-tr-bl.icon';
-export * from './wrap-box.icon';
+export * from './wrap-bounding-box.icon';
 export * from './wrap-none.icon';
-export * from './wrap-path.icon';
+export * from './wrap-contour.icon';

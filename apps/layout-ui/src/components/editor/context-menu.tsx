@@ -39,7 +39,7 @@ export type ShortcutTokens = readonly string[];
  *
  * @example
  * const items: ContextMenuItemDescriptor[] = [
- *   { type: 'label', label: '박스 역할' },
+ *   { type: 'label', label: '프레임 역할' },
  *   { type: 'radio', label: '기사 그룹', checked: true, onSelect: () => setRole('group-article') },
  *   { type: 'radio', label: '이미지 그룹', checked: false, onSelect: () => setRole('group-image') },
  *   { type: 'separator' },

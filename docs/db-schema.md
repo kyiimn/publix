@@ -662,7 +662,7 @@ Unique: `(plan_uid, edition_uid, ad_region_uid)` · Index: `(is_lock, lock_user_
 | media_uid | varchar FK → media_info | |
 | title | varchar(128) | |
 | description | varchar(4096) nullable | |
-| position | enum(BoxPositionType) nullable | static / absolute |
+| position | enum(FramePositionType) nullable | static / absolute |
 | type | enum(PagePatternType) | ELEMENT / TEXTSTYLE |
 | created_user_uid / updated_user_uid | varchar nullable | FK → user_info (SetNull) | 감사 추적 |
 | created_at / updated_at | timestamp | | |
@@ -685,11 +685,11 @@ Unique: `(plan_uid, edition_uid, ad_region_uid)` · Index: `(is_lock, lock_user_
 | created_user_uid / updated_user_uid | varchar nullable | FK → user_info (SetNull) | 감사 추적 |
 | created_at / updated_at | timestamp | | |
 
-**사용처**: `apps/api/src/modules/planner/page-header/page-header.service.ts` (CRUD + copy), `layout-doc-loader.ts` `loadHeaderDocument`(PageStructInfo 스켈레톤 + role="header" 박스 병합), `week_plan`/`daily_plan`/`page_template`의 FK.
+**사용처**: `apps/api/src/modules/planner/page-header/page-header.service.ts` (CRUD + copy), `layout-doc-loader.ts` `loadHeaderDocument`(PageStructInfo 스켈레톤 + role="header" 프레임 병합), `week_plan`/`daily_plan`/`page_template`의 FK.
 
 ### `page_template` (PageTemplate)
 
-지면 템플릿 (면 머리 + 일반 박스 오버레이).
+지면 템플릿 (면 머리 + 일반 프레임 오버레이).
 
 | 컬럼 | 타입 | 설명 |
 |------|------|------|
@@ -702,7 +702,7 @@ Unique: `(plan_uid, edition_uid, ad_region_uid)` · Index: `(is_lock, lock_user_
 | created_user_uid / updated_user_uid | varchar nullable | FK → user_info (SetNull) | 감사 추적 |
 | created_at / updated_at | timestamp | | |
 
-**사용처**: `apps/api/src/modules/planner/page-template/page-template.service.ts` (CRUD + copy), `layout-doc-loader.ts` `loadTemplateDocument`(헤더 스켈레톤 + 헤더 박스 + 템플릿 비헤더 박스 합성), `week_plan`/`daily_plan`의 FK. 저장 파일 `template/{companyUid}/{uid}.json`.
+**사용처**: `apps/api/src/modules/planner/page-template/page-template.service.ts` (CRUD + copy), `layout-doc-loader.ts` `loadTemplateDocument`(헤더 스켈레톤 + 헤더 프레임 + 템플릿 비헤더 프레임 합성), `week_plan`/`daily_plan`의 FK. 저장 파일 `template/{companyUid}/{uid}.json`.
 
 ---
 
@@ -845,7 +845,7 @@ Index: `(media_uid, created_at)` — `idx_proof_print_control_media_created`
 | `PageStatus` | INIT, EDIT, PRESS | page_layout.status, page_layout_ad.status |
 | `PrintStatus` | INIT, PRESS_PDF_GEN, PDF, PDF_GEN, TIFF, TIFF_GEN, COMPLETE, ERROR | print_control.status |
 | `AIType` | NONE, OPENAI, CLAUDE, GEMINI, CUSTOM | media_ai_info.type |
-| `BoxPositionType` | static, absolute | page_pattern.position |
+| `FramePositionType` | static, absolute | page_pattern.position |
 | `PagePatternType` | ELEMENT, TEXTSTYLE | page_pattern.type |
 | `LogAction` | LOGIN, LOGOUT, PASSWORD_CHANGE, LOCK, UNLOCK, LOCK_RELEASE_ALL, CONTENT_OPEN/CLOSE/SAVE/PRESS/UNPRESS/COPY, CREATE, UPDATE, DELETE, BATCH_CREATE, BATCH_SYNC, BATCH_DELETE, GENERATE_DAILY, COPY_TO_DAY, ASSIGN_OUTPUT, PROOF_PRINT, AI_FIT_TEXT, UPSERT | log.action |
 | `LogModule` | AUTH, DESK, EDITOR, AD_EDITOR, PLANNER, PRINT_CONTROL, ADMIN, SYSTEM | log.module |

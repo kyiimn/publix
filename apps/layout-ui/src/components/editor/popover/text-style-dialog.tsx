@@ -48,19 +48,19 @@ const extractSeededFields = (prop: PartialTextStyle | ParagraphStyle | undefined
   prop === undefined ? {} : { ...prop };
 
 export type TextStyleDialogProps = {
-  /** 선택된 단락 박스들의 병합된 텍스트 스타일. undefined면 텍스트 스타일 필드 비활성화. */
+  /** 선택된 단락 프레임들의 병합된 텍스트 스타일. undefined면 텍스트 스타일 필드 비활성화. */
   textStyle: PartialTextStyle | undefined;
   /** 확인 시 텍스트 스타일 변경을 일괄 적용할 콜백. */
   onTextStyleChange: (style: PartialTextStyle) => void;
-  /** 선택된 단락 박스들의 병합된 단락 스타일. undefined면 단락 스타일 필드 비활성화. */
+  /** 선택된 단락 프레임들의 병합된 단락 스타일. undefined면 단락 스타일 필드 비활성화. */
   paragraphStyle: PartialParagraphStyle | undefined;
   /** 확인 시 단락 스타일 변경을 일괄 적용할 콜백. */
   onParagraphStyleChange: (style: PartialParagraphStyle) => void;
   /**
-   * 현재 선택된 박스 중 paragraph를 포함한 박스 개수.
+   * 현재 선택된 프레임 중 textFrame를 포함한 프레임 개수.
    * 1개일 때 "선택안함" 옵션을 숨긴다.
    */
-  paragraphBoxCount: number;
+  textFrameFrameCount: number;
   /** Dialog 열림 상태. */
   open: boolean;
   /** Dialog 열림/닫힘 상태 변경 콜백. */
@@ -94,7 +94,7 @@ export function TextStyleDialog({
   onTextStyleChange,
   paragraphStyle: paragraphStyleProp,
   onParagraphStyleChange,
-  paragraphBoxCount,
+  textFrameFrameCount,
   open,
   onOpenChange,
   selectionKey,
@@ -120,7 +120,7 @@ export function TextStyleDialog({
   const prevParagraphStyleRef = React.useRef(paragraphStyleProp);
   // 시드 시점의 prop 필드값. 확인 시 "변경된 필드만" 판정하는 비교 기준.
   const seededTextFieldsRef = React.useRef<SeededFieldMap>({});
-  const seededParagraphFieldsRef = React.useRef<SeededFieldMap>({});
+  const seededTextFrameFieldsRef = React.useRef<SeededFieldMap>({});
 
   // Dialog가 열리거나 선택 대상이 바뀌거나 prop 스타일이 바뀔 때 prop → local state 동기화
   React.useEffect(() => {
@@ -134,7 +134,7 @@ export function TextStyleDialog({
     prevTextStyleRef.current = textStyleProp;
     prevParagraphStyleRef.current = paragraphStyleProp;
     seededTextFieldsRef.current = extractSeededFields(textStyleProp);
-    seededParagraphFieldsRef.current = extractSeededFields(paragraphStyleProp);
+    seededTextFrameFieldsRef.current = extractSeededFields(paragraphStyleProp);
     setTextTypingState(extractTextTypingState(textStyleProp, paragraphStyleProp));
     setLocalTextStyle({ ...textStyleProp ?? {} });
     setLocalParagraphStyle({ ...paragraphStyleProp ?? {} });
@@ -176,7 +176,7 @@ export function TextStyleDialog({
   // 스탬프하여, 사용자가 건드리지 않은 인라인 오버라이드가 파괴된다.
   const handleConfirm = React.useCallback((): void => {
     const seeded = seededTextFieldsRef.current;
-    const seededParagraph = seededParagraphFieldsRef.current;
+    const seededTextFrame = seededTextFrameFieldsRef.current;
     const textPatch: PartialTextStyle = {};
     const paragraphPatch: PartialParagraphStyle = {};
 
@@ -185,8 +185,8 @@ export function TextStyleDialog({
       (textPatch as Record<string, string | number | boolean | undefined>)[field] = next;
     };
 
-    const collectParagraphDelta = (field: string, next: unknown): void => {
-      if (seededParagraph[field] === next) return;
+    const collectTextFrameDelta = (field: string, next: unknown): void => {
+      if (seededTextFrame[field] === next) return;
       (paragraphPatch as Record<string, unknown>)[field] = next;
     };
     // UnitInput 필드: null은 "편집 안 함" — 시드값이 있었는데 비워두면 오버라이드 제거(undefined)
@@ -211,8 +211,8 @@ export function TextStyleDialog({
       textPatch.spaceRatio = undefined;
     }
     if (textTypingState.indent !== null) {
-      collectParagraphDelta('indent', Math.max(0, Math.min(100, textTypingState.indent)) / 100);
-    } else if (Object.hasOwn(seededParagraph, 'indent')) {
+      collectTextFrameDelta('indent', Math.max(0, Math.min(100, textTypingState.indent)) / 100);
+    } else if (Object.hasOwn(seededTextFrame, 'indent')) {
       paragraphPatch.indent = undefined;
     }
 
@@ -229,12 +229,12 @@ export function TextStyleDialog({
     collectTextDelta('outlineColor', localTextStyle.outlineColor);
 
     // lineGap/lineGapMode — 패널이 UnitContext로 변환해 엔진값 쌍으로 저장한 것을 그대로 적용
-    collectParagraphDelta('lineGap', localParagraphStyle.lineGap);
-    collectParagraphDelta('lineGapMode', localParagraphStyle.lineGapMode);
-    collectParagraphDelta('textAlign', localParagraphStyle.textAlign);
-    collectParagraphDelta('verticalAlign', localParagraphStyle.verticalAlign);
-    collectParagraphDelta('hangingPunctuation', localParagraphStyle.hangingPunctuation);
-    collectParagraphDelta('wordWrap', localParagraphStyle.wordWrap);
+    collectTextFrameDelta('lineGap', localParagraphStyle.lineGap);
+    collectTextFrameDelta('lineGapMode', localParagraphStyle.lineGapMode);
+    collectTextFrameDelta('textAlign', localParagraphStyle.textAlign);
+    collectTextFrameDelta('verticalAlign', localParagraphStyle.verticalAlign);
+    collectTextFrameDelta('hangingPunctuation', localParagraphStyle.hangingPunctuation);
+    collectTextFrameDelta('wordWrap', localParagraphStyle.wordWrap);
 
     if (Object.keys(textPatch).length > 0) {
       onTextStyleChange(textPatch);
@@ -279,7 +279,7 @@ export function TextStyleDialog({
           fontOptions={fontOptions}
           colorOptions={colorOptions}
           disabled={textStyleDisabled}
-          paragraphDisabled={paragraphStyleDisabled}
+          textFrameDisabled={paragraphStyleDisabled}
         />
 
         <DialogFooter>

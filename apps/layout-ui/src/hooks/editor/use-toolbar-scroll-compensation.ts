@@ -10,7 +10,7 @@ type UseToolbarScrollCompensationOptions = {
 /**
  * 툴바 높이 변화에 따른 편집 영역 스크롤 보정.
  *
- * 상단 툴바의 조건부 그룹(box/table/text/image)이 나타나거나 wrap되어
+ * 상단 툴바의 조건부 그룹(frame/table/text/image)이 나타나거나 wrap되어
  * 툴바가 N줄로 늘어나면, 아래 편집 영역의 viewport 상단이 그만큼 아래로
  * 밀린다. 이 훅은 ResizeObserver로 툴바 높이 변화(Δ)를 감지하여
  * `scrollRef`의 scrollTop을 Δ만큼 증가시켜, 사용자가 보던 문서 지점이

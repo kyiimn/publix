@@ -1,6 +1,6 @@
 import * as React from 'react';
 import type { EditManager, EditManagerEvent, RenderCompleteEventDetail } from 'layout-element/react';
-import { LayoutBoxElement, LayoutParagraphElement } from 'layout-element';
+import { LayoutFrameElement, LayoutTextFrameElement } from 'layout-element';
 import type { RenderStats } from '@publix/dto';
 import { createLogger } from '@publix/core';
 import { fitText } from '@/lib/editor-ai';
@@ -30,22 +30,22 @@ export interface UseAiFitLoopParams {
  *
  * ## 동작 흐름
  *
- * 1. `placeGunBefore` 이벤트를 구독하여 텍스트 주입 대상 paragraph를 식별한다.
+ * 1. `placeGunBefore` 이벤트를 구독하여 텍스트 주입 대상 textFrame를 식별한다.
  * 2. 주입 후 `render-complete` 이벤트로 오버플로우 통계를 수집한다.
  * 3. `aiFitMode === 'auto'`이고 오버플로우가 감지되면 `runAiFitLoop`를 시작한다.
- *    - 부모 박스를 `lock = true`로 잠그고 `paragraph.aiProcessing = true`를
+ *    - 부모 프레임를 `lock = true`로 잠그고 `textFrame.aiProcessing = true`를
  *      설정하여 사용자에게 AI 처리 중임을 시각적으로 알린다.
  * 4. 루프는 최대 `AI_FIT_MAX_RETRY`(3)회 반복한다.
  *    - 각 회차에서 `fitText` API 호출 → AI 응답 텍스트로 재주입 →
  *      `render-complete` 대기 → 여전히 오버플로우면 재시도한다.
  * 5. 3회 재시도 후에도 오버플로우가 남아 있으면, 재시도 버튼이 있는
  *    toast를 노출한다. 사용자가 "재시도"를 선택하면 추가로 3회 재시도한다.
- * 6. 루프 종료 시 `paragraph.aiProcessing = false` + `box.lock = false`로 원복한다.
+ * 6. 루프 종료 시 `textFrame.aiProcessing = false` + `frame.lock = false`로 원복한다.
  *
  * ## 반환값
  *
  * `retry()` — toast의 "재시도" 버튼이 아닌 프로그래밍 경로에서 추가 재시도를
- * 트리거할 때 사용. 현재 대기 중인 오버플로우 paragraph에 대해 3회 추가
+ * 트리거할 때 사용. 현재 대기 중인 오버플로우 textFrame에 대해 3회 추가
  * 재시도를 실행한다. 대기 중인 오버플로우가 없으면 아무 일도 일어나지 않는다.
  *
  * @example
@@ -78,10 +78,10 @@ export function useAiFitLoop(params: UseAiFitLoopParams): { retry: () => void } 
   // 루프 실행 상태 및 원복에 필요한 참조.
   const aiFitRunningRef = React.useRef(false);
   const aiFitOriginalTextRef = React.useRef<string | null>(null);
-  const aiFitLockedBoxRef = React.useRef<LayoutBoxElement | null>(null);
-  const paragraphLastRenderDetailRef = React.useRef<RenderCompleteEventDetail | null>(null);
-  // 재시도 toast의 "재시도" 버튼이 호출할 수 있도록 마지막 오버플로우 paragraph 보관.
-  const retryParagraphRef = React.useRef<LayoutParagraphElement | null>(null);
+  const aiFitLockedFrameRef = React.useRef<LayoutFrameElement | null>(null);
+  const textFrameLastRenderDetailRef = React.useRef<RenderCompleteEventDetail | null>(null);
+  // 재시도 toast의 "재시도" 버튼이 호출할 수 있도록 마지막 오버플로우 textFrame 보관.
+  const retryTextFrameRef = React.useRef<LayoutTextFrameElement | null>(null);
   const retryToastIdRef = React.useRef<string | null>(null);
 
   /**
@@ -89,14 +89,14 @@ export function useAiFitLoop(params: UseAiFitLoopParams): { retry: () => void } 
    * 초과 시 재시도 toast를 노출하고 종료한다. `attempt === 0`일 때만
    * lock/aiProcessing을 설정·해제한다(재귀 호출에서는 상태를 유지).
    *
-   * @param paragraph - 오버플로우가 발생한 단락 요소
+   * @param textFrame - 오버플로우가 발생한 단락 요소
    * @param prevDetail - 직전 `render-complete` 통계
    * @param attempt - 현재 재시도 회차(0 기준)
    * @returns 완료 시 resolve, 오류/타임아웃 시 조기 종료
    */
   const runAiFitLoop = React.useCallback(
     async (
-      paragraph: LayoutParagraphElement,
+      textFrame: LayoutTextFrameElement,
       prevDetail: RenderCompleteEventDetail,
       attempt: number,
     ): Promise<void> => {
@@ -110,8 +110,8 @@ export function useAiFitLoop(params: UseAiFitLoopParams): { retry: () => void } 
           overflowChars: prevDetail.overflow.chars,
         });
         // 3회 재시도 후에도 오버플로우가 남아 있으면 재시도 버튼이 있는 toast 노출.
-        // 동일 paragraph에 대해 추가 재시도를 트리거할 수 있도록 보관.
-        retryParagraphRef.current = paragraph;
+        // 동일 textFrame에 대해 추가 재시도를 트리거할 수 있도록 보관.
+        retryTextFrameRef.current = textFrame;
         const toastId = toast.add({
           type: 'warning',
           title: 'AI 틀넘침 조정 실패',
@@ -120,8 +120,8 @@ export function useAiFitLoop(params: UseAiFitLoopParams): { retry: () => void } 
           actionProps: {
             children: '재시도',
             onClick: () => {
-              const p = retryParagraphRef.current;
-              const detail = paragraphLastRenderDetailRef.current;
+              const p = retryTextFrameRef.current;
+              const detail = textFrameLastRenderDetailRef.current;
               if (!p || !detail) return;
               toast.close(toastId);
               retryToastIdRef.current = null;
@@ -133,7 +133,7 @@ export function useAiFitLoop(params: UseAiFitLoopParams): { retry: () => void } 
         return;
       }
 
-      const model = paragraph.model;
+      const model = textFrame.model;
       if (attempt === 0) {
         const initialText = model?.textContent;
         if (typeof initialText !== 'string' || initialText.length === 0) return;
@@ -154,12 +154,12 @@ export function useAiFitLoop(params: UseAiFitLoopParams): { retry: () => void } 
 
       aiFitRunningRef.current = true;
       if (attempt === 0) {
-        const parentBox = paragraph.parentElement;
-        if (parentBox instanceof LayoutBoxElement) {
-          aiFitLockedBoxRef.current = parentBox;
-          parentBox.lock = true;
+        const parentFrame = textFrame.parentElement;
+        if (parentFrame instanceof LayoutFrameElement) {
+          aiFitLockedFrameRef.current = parentFrame;
+          parentFrame.lock = true;
         }
-        paragraph.aiProcessing = true;
+        textFrame.aiProcessing = true;
       }
       try {
         const res = await fitText({ mediaUid: media, originalText, stats });
@@ -175,9 +175,9 @@ export function useAiFitLoop(params: UseAiFitLoopParams): { retry: () => void } 
           const finish = (detail: RenderCompleteEventDetail | null): void => {
             if (settled) return;
             settled = true;
-            paragraph.removeEventListener('render-complete', onRender);
+            textFrame.removeEventListener('render-complete', onRender);
             clearTimeout(timer);
-            paragraphLastRenderDetailRef.current = detail;
+            textFrameLastRenderDetailRef.current = detail;
             resolve(detail);
           };
           const onRender = (e: Event): void => {
@@ -188,11 +188,11 @@ export function useAiFitLoop(params: UseAiFitLoopParams): { retry: () => void } 
             logger.warn('ai-fit render-complete timeout', { id: prevDetail.id, attempt });
             finish(null);
           }, RENDER_COMPLETE_TIMEOUT_MS);
-          paragraph.addEventListener('render-complete', onRender);
-          paragraph.content = nextText;
+          textFrame.addEventListener('render-complete', onRender);
+          textFrame.content = nextText;
         });
 
-        editManager.current?.notifyTextChange(paragraph);
+        editManager.current?.notifyTextChange(textFrame);
 
         if (!renderDetail) return;
         logger.log('ai-fit retry render-complete', {
@@ -202,7 +202,7 @@ export function useAiFitLoop(params: UseAiFitLoopParams): { retry: () => void } 
           outputChars: nextText.length,
         });
         if (renderDetail.overflow.hasOverflow) {
-          await runAiFitLoop(paragraph, renderDetail, attempt + 1);
+          await runAiFitLoop(textFrame, renderDetail, attempt + 1);
         } else {
           logger.log('ai-fit resolved', { id: renderDetail.id, attempts: attempt + 1 });
         }
@@ -210,12 +210,12 @@ export function useAiFitLoop(params: UseAiFitLoopParams): { retry: () => void } 
         logger.error('ai-fit fitText failed', { id: prevDetail.id, attempt, error: err });
       } finally {
         if (attempt === 0) {
-          const lockedBox = aiFitLockedBoxRef.current;
-          if (lockedBox) lockedBox.lock = false;
-          aiFitLockedBoxRef.current = null;
+          const lockedFrame = aiFitLockedFrameRef.current;
+          if (lockedFrame) lockedFrame.lock = false;
+          aiFitLockedFrameRef.current = null;
           aiFitRunningRef.current = false;
           aiFitOriginalTextRef.current = null;
-          paragraph.aiProcessing = false;
+          textFrame.aiProcessing = false;
         }
       }
     },
@@ -223,7 +223,7 @@ export function useAiFitLoop(params: UseAiFitLoopParams): { retry: () => void } 
   );
 
   /**
-   * `placeGunBefore` 이벤트를 구독하여 텍스트 주입 대상 paragraph를 심별하고,
+   * `placeGunBefore` 이벤트를 구독하여 텍스트 주입 대상 textFrame를 심별하고,
    * 주입 완료 후 `render-complete`에서 오버플로우 + 자동 모드 조건을 검사해
    * `runAiFitLoop`를 트리거하는 일회성 리스너를 등록한다.
    *
@@ -238,23 +238,23 @@ export function useAiFitLoop(params: UseAiFitLoopParams): { retry: () => void } 
       if (!detail) return;
       if (detail.item.contentType !== 'text') return;
 
-      const box = detail.box as LayoutBoxElement;
-      let paragraph: LayoutParagraphElement | null = null;
-      if (box.contentType === 'paragraph') {
-        paragraph =
-          box.items.find(
-            (child): child is LayoutParagraphElement =>
-              child instanceof LayoutParagraphElement,
+      const frame = detail.frame as LayoutFrameElement;
+      let textFrame: LayoutTextFrameElement | null = null;
+      if (frame.contentType === 'text-frame') {
+        textFrame =
+          frame.items.find(
+            (child): child is LayoutTextFrameElement =>
+              child instanceof LayoutTextFrameElement,
           ) ?? null;
       } else {
-        paragraph = box.querySelector<LayoutParagraphElement>('x-layout-paragraph');
+        textFrame = frame.querySelector<LayoutTextFrameElement>('x-layout-text-frame');
       }
-      if (!paragraph) return;
+      if (!textFrame) return;
 
       const handleRenderComplete = (e: Event): void => {
         const renderDetail = (e as CustomEvent).detail as RenderCompleteEventDetail;
         logger.log('render-complete', renderDetail);
-        paragraph!.removeEventListener('render-complete', handleRenderComplete);
+        textFrame!.removeEventListener('render-complete', handleRenderComplete);
 
         const shouldAutoFit =
           renderDetail.overflow.hasOverflow &&
@@ -263,9 +263,9 @@ export function useAiFitLoop(params: UseAiFitLoopParams): { retry: () => void } 
           !aiFitRunningRef.current;
         if (!shouldAutoFit) return;
 
-        void runAiFitLoop(paragraph!, renderDetail, 0);
+        void runAiFitLoop(textFrame!, renderDetail, 0);
       };
-      paragraph.addEventListener('render-complete', handleRenderComplete);
+      textFrame.addEventListener('render-complete', handleRenderComplete);
     };
     manager.addEventListener('placeGunBefore', handlePlaceGunBefore);
     return () => {
@@ -274,20 +274,20 @@ export function useAiFitLoop(params: UseAiFitLoopParams): { retry: () => void } 
   }, [editManager, runAiFitLoop]);
 
   /**
-   * 보관된 마지막 오버플로우 paragraph에 대해 3회 추가 재시도를 트리거한다.
+   * 보관된 마지막 오버플로우 textFrame에 대해 3회 추가 재시도를 트리거한다.
    * 대기 중인 오버플로우가 없으면 아무 일도 일어나지 않는다.
    */
   const retry = React.useCallback((): void => {
-    const paragraph = retryParagraphRef.current;
-    const detail = paragraphLastRenderDetailRef.current;
-    if (!paragraph || !detail) return;
+    const textFrame = retryTextFrameRef.current;
+    const detail = textFrameLastRenderDetailRef.current;
+    if (!textFrame || !detail) return;
     if (aiFitRunningRef.current) return;
     const toastId = retryToastIdRef.current;
     if (toastId) {
       toast.close(toastId);
       retryToastIdRef.current = null;
     }
-    void runAiFitLoop(paragraph, detail, 0);
+    void runAiFitLoop(textFrame, detail, 0);
   }, [runAiFitLoop]);
 
   return { retry };

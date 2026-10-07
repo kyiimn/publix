@@ -2,7 +2,7 @@ import { createLogger } from '@publix/core';
 import { prisma } from '@publix/db';
 import { buildStorageDir } from '@publix/storage';
 import { join } from 'node:path';
-import type { BoxData, PageData, ImageData } from 'layout-element/engine';
+import type { FrameData, PageData, ImageData } from 'layout-element/engine';
 import { storage } from '../lib/storage.js';
 
 const logger = createLogger('InlineImages');
@@ -15,9 +15,9 @@ const logger = createLogger('InlineImages');
 type InlineImageData = ImageData & { base64Data?: string };
 
 /**
- * Union of all possible child types in `BoxData.children`.
+ * Union of all possible child types in `FrameData.children`.
  */
-type ChildElement = BoxData | ImageData | { type: 'paragraph'; [key: string]: unknown } | { type: 'text'; [key: string]: unknown };
+type ChildElement = FrameData | ImageData | { type: 'text-frame'; [key: string]: unknown } | { type: 'text'; [key: string]: unknown };
 
 /**
  * Parsed image URL — either an `IMAGE/{uid}` or `AD/{uid}` reference.
@@ -45,10 +45,10 @@ const isImageData = (child: ChildElement): child is InlineImageData => {
 };
 
 /**
- * Check if a child element is a box node.
+ * Check if a child element is a frame node.
  */
-const isBoxData = (child: ChildElement): child is BoxData => {
-  return child.type === 'box';
+const isFrameData = (child: ChildElement): child is FrameData => {
+  return child.type === 'frame';
 };
 
 /**
@@ -214,34 +214,34 @@ export const inlineImages = async (
   }
 
   for (const child of pageData.children) {
-    await processBoxData(child, companyUid, realImages);
+    await processFrameData(child, companyUid, realImages);
   }
 
   return { pageData, realImages };
 };
 
-const processBoxData = async (
-  box: BoxData,
+const processFrameData = async (
+  frame: FrameData,
   companyUid: string,
   realImages: Map<string, RealImageInfo>,
 ): Promise<void> => {
-  if (box.children === undefined) return;
+  if (frame.children === undefined) return;
 
-  if (Array.isArray(box.children)) {
-    for (const child of box.children) {
+  if (Array.isArray(frame.children)) {
+    for (const child of frame.children) {
       const element = child as ChildElement;
       if (isImageData(element)) {
         await processImageData(element, companyUid, realImages);
-      } else if (isBoxData(element)) {
-        await processBoxData(element, companyUid, realImages);
+      } else if (isFrameData(element)) {
+        await processFrameData(element, companyUid, realImages);
       }
     }
   } else {
-    const element = box.children as ChildElement;
+    const element = frame.children as ChildElement;
     if (isImageData(element)) {
       await processImageData(element, companyUid, realImages);
-    } else if (isBoxData(element)) {
-      await processBoxData(element, companyUid, realImages);
+    } else if (isFrameData(element)) {
+      await processFrameData(element, companyUid, realImages);
     }
   }
 };

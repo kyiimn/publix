@@ -32,7 +32,7 @@ import { FONT_WEIGHT_OPTIONS, clampFontWeight, type FontOption, type ColorOption
  * 전환되는 규칙은 TextStylePanel과 동일하다.
  */
 
-export type StyleEntryGroup = 'text' | 'paragraph';
+export type StyleEntryGroup = 'text' | 'text-frame';
 
 /** 행간 항목의 저장값 — `lineGap`과 `lineGapMode`는 항상 한 세트로 다룬다. */
 export type LineGapEntryValue = {
@@ -146,12 +146,12 @@ export const STYLE_ENTRY_DEFINITIONS: readonly StyleEntryDefinition[] = [
   { group: 'text', key: 'spaceRatio', label: '공백비율', control: 'number', numberInput: { min: 5, max: 100, step: 1 }, defaultValue: DEFAULT_SPACE_RATIO },
   { group: 'text', key: 'color', label: '색상', control: 'select', options: { kind: 'color' } },
   // ── 문단 스타일 ────────────────────────────────────────────────
-  { group: 'paragraph', key: 'lineGap', label: '행간', control: 'number', numberInput: { unitKind: 'lineGap', step: 1 }, defaultValue: { lineGap: DEFAULT_LINE_GAP, lineGapMode: DEFAULT_LINE_GAP_MODE } },
-  { group: 'paragraph', key: 'indent', label: '들여쓰기', control: 'number', numberInput: { min: 0, max: 100, step: 1 }, defaultValue: DEFAULT_INDENT },
-  { group: 'paragraph', key: 'textAlign', label: '수평정렬', control: 'select', options: { kind: 'static', items: [{ value: 'left', label: '왼쪽' }, { value: 'right', label: '오른쪽' }, { value: 'center', label: '가운데' }, { value: 'justify', label: '양쪽' }] }, defaultValue: DEFAULT_TEXT_ALIGN },
-  { group: 'paragraph', key: 'verticalAlign', label: '수직정렬', control: 'select', options: { kind: 'static', items: [{ value: 'top', label: '위' }, { value: 'center', label: '가운데' }, { value: 'bottom', label: '아래' }] }, defaultValue: DEFAULT_VERTICAL_ALIGN },
-  { group: 'paragraph', key: 'hangingPunctuation', label: '걸침표', control: 'select', options: { kind: 'static', items: [{ value: 'off', label: '끔' }, { value: 'standard', label: '표준 걸침' }, { value: 'force', label: '강제 걸침' }, { value: 'standard-start', label: '표준(행두)' }] }, defaultValue: hangingKeyOf(DEFAULT_HANGING_PUNCTUATION) },
-  { group: 'paragraph', key: 'wordWrap', label: '워드랩', control: 'select', options: { kind: 'static', items: [{ value: 'off', label: '끔' }, { value: 'on', label: '켬' }] }, defaultValue: 'off' },
+  { group: 'text-frame', key: 'lineGap', label: '행간', control: 'number', numberInput: { unitKind: 'lineGap', step: 1 }, defaultValue: { lineGap: DEFAULT_LINE_GAP, lineGapMode: DEFAULT_LINE_GAP_MODE } },
+  { group: 'text-frame', key: 'indent', label: '들여쓰기', control: 'number', numberInput: { min: 0, max: 100, step: 1 }, defaultValue: DEFAULT_INDENT },
+  { group: 'text-frame', key: 'textAlign', label: '수평정렬', control: 'select', options: { kind: 'static', items: [{ value: 'left', label: '왼쪽' }, { value: 'right', label: '오른쪽' }, { value: 'center', label: '가운데' }, { value: 'justify', label: '양쪽' }] }, defaultValue: DEFAULT_TEXT_ALIGN },
+  { group: 'text-frame', key: 'verticalAlign', label: '수직정렬', control: 'select', options: { kind: 'static', items: [{ value: 'top', label: '위' }, { value: 'center', label: '가운데' }, { value: 'bottom', label: '아래' }] }, defaultValue: DEFAULT_VERTICAL_ALIGN },
+  { group: 'text-frame', key: 'hangingPunctuation', label: '걸침표', control: 'select', options: { kind: 'static', items: [{ value: 'off', label: '끔' }, { value: 'standard', label: '표준 걸침' }, { value: 'force', label: '강제 걸침' }, { value: 'standard-start', label: '표준(행두)' }] }, defaultValue: hangingKeyOf(DEFAULT_HANGING_PUNCTUATION) },
+  { group: 'text-frame', key: 'wordWrap', label: '워드랩', control: 'select', options: { kind: 'static', items: [{ value: 'off', label: '끔' }, { value: 'on', label: '켬' }] }, defaultValue: 'off' },
 ] as const;
 
 /**
@@ -201,7 +201,7 @@ export const getDefinitionsByGroup = (group: StyleEntryGroup): readonly StyleEnt
  * // => [
  * //   { group: 'text', key: 'fontFamily', value: '명조' },
  * //   { group: 'text', key: 'fontSize', value: 4 },
- * //   { group: 'paragraph', key: 'lineGap', value: { lineGap: 1.5, lineGapMode: 'fixed' } },
+ * //   { group: 'text-frame', key: 'lineGap', value: { lineGap: 1.5, lineGapMode: 'fixed' } },
  * // ]
  */
 export const disassembleStyleToEntries = (
@@ -214,7 +214,7 @@ export const disassembleStyleToEntries = (
       const { lineGap, lineGapMode } = paragraphStyle;
       if (lineGap !== undefined || lineGapMode !== undefined) {
         entries.push({
-          group: 'paragraph',
+          group: 'text-frame',
           key: 'lineGap',
           value: { lineGap: lineGap ?? DEFAULT_LINE_GAP, lineGapMode: lineGapMode ?? DEFAULT_LINE_GAP_MODE },
         });
@@ -249,8 +249,8 @@ export const disassembleStyleToEntries = (
  * @example
  * assembleStyleFromEntries([
  *   { group: 'text', key: 'fontFamily', value: '명조' },
- *   { group: 'paragraph', key: 'lineGap', value: { lineGap: 1.5, lineGapMode: 'ratio' } },
- *   { group: 'paragraph', key: 'hangingPunctuation', value: 'standard' },
+ *   { group: 'text-frame', key: 'lineGap', value: { lineGap: 1.5, lineGapMode: 'ratio' } },
+ *   { group: 'text-frame', key: 'hangingPunctuation', value: 'standard' },
  * ])
  * // => {
  * //   textStyle: { fontFamily: '명조' },

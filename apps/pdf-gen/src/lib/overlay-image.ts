@@ -68,7 +68,7 @@ export const overlayImageOnPdf = async (config: OverlayConfig): Promise<void> =>
       throw new Error('Failed to embed PDF page');
     }
 
-    // 계약 (docs/BOX_ROTATION.md §3.1): 회전 존재 시 rect.x/y는 변환 적용
+    // 계약 (docs/FRAME_ROTATION.md §3.1): 회전 존재 시 rect.x/y는 변환 적용
     // 원점(T·로컬 (0,0))이고 w/h는 로컬 크기 — 쿼드
     // `P, P+R(θ)(w,0), P+R(θ)(w,h), P+R(θ)(0,h)`로 재구성한다.
     // θ는 화면(y-down) 반시계 + 부호이므로 PDF(y-up)에서는 −θ.

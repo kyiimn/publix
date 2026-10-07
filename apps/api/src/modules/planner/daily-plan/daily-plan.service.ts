@@ -6,11 +6,11 @@ import { throwPrismaAsHttpError } from "@/lib/db-error";
 import { buildStorageDir } from "@publix/storage";
 import { storage } from "@/lib/storage";
 import {
-  extractHeaderBoxes,
-  removeHeaderBoxes,
-  removeAdBoxes,
+  extractHeaderFramees,
+  removeHeaderFramees,
+  removeAdFramees,
   applyTextReplacements,
-  buildAdBox,
+  buildAdFrame,
 } from "@/modules/editor/page-layout/layout-sync-helpers";
 import { loadHeaderPage } from "@/modules/editor/page-layout/layout-doc-loader";
 import { InitialLayoutBuilder } from "@/modules/editor/page-layout/initial-layout-builder";
@@ -237,12 +237,12 @@ export class PagePlanService {
   /**
    * 이미 생성된 PageLayout 지면데이터 파일들을 PagePlan 변경에 맞춰 갱신한다.
    *
-   * headerChanged: 모든 PageLayout 파일에서 role="header" 박스를 제거하고,
-   * nextHeader(또는 nextTemplate이 가리키는 PageHeader)에서 추출한 새 헤더 박스에
+   * headerChanged: 모든 PageLayout 파일에서 role="header" 프레임를 제거하고,
+   * nextHeader(또는 nextTemplate이 가리키는 PageHeader)에서 추출한 새 헤더 프레임에
    * 치환 규칙을 적용해 다시 삽입한다. 템플릿 변경 시에도 헤더만 적용한다.
    *
-   * adInfoChanged: 모든 PageLayout 파일에서 role="ad" 박스를 제거한다.
-   * nextAdInfoUid가 null이 아니면 새 광고 박스를 삽입하고, null이면 제거만 한다.
+   * adInfoChanged: 모든 PageLayout 파일에서 role="ad" 프레임를 제거한다.
+   * nextAdInfoUid가 null이 아니면 새 광고 프레임를 삽입하고, null이면 제거만 한다.
    * 그리고 이 PagePlan에 연결된 모든 PageLayoutAd 행과 ad-layout 파일을 삭제한다.
    *
    * 갱신된 PageLayout은 version을 1 증가시켜 새 버전 파일로 저장한다.
@@ -272,20 +272,20 @@ export class PagePlanService {
     });
     if (layouts.length === 0) return;
 
-    let newHeaderBoxes: unknown[] | null = null;
+    let newHeaderFramees: unknown[] | null = null;
     if (changes.headerChanged) {
       const sourceHeaderUid = await this._resolveHeaderSourceUid(companyUid, changes.nextHeader, changes.nextTemplate);
       if (sourceHeaderUid) {
         await assertPageHeaderOwnership(companyUid, sourceHeaderUid);
         const headerPage = await loadHeaderPage(companyUid, sourceHeaderUid);
-        newHeaderBoxes = extractHeaderBoxes((headerPage.children as unknown[] | undefined) ?? []);
+        newHeaderFramees = extractHeaderFramees((headerPage.children as unknown[] | undefined) ?? []);
       } else {
-        newHeaderBoxes = [];
+        newHeaderFramees = [];
       }
     }
 
-    // undefined=adInfoChanged 아님, null=제거만, 객체=새 박스 삽입
-    let newAdBox: Record<string, unknown> | null | undefined = undefined;
+    // undefined=adInfoChanged 아님, null=제거만, 객체=새 프레임 삽입
+    let newAdFrame: Record<string, unknown> | null | undefined = undefined;
     if (changes.adInfoChanged) {
       if (changes.nextAdInfoUid) {
         await assertAdInfoOwnership(companyUid, changes.nextAdInfoUid);
@@ -295,12 +295,12 @@ export class PagePlanService {
         });
         if (adInfo) {
           const structData = await this._loadPageStructData(companyUid, plan.pageStructUid);
-          newAdBox = buildAdBox(Number(adInfo.width), Number(adInfo.height), plan.sectionPage, structData);
+          newAdFrame = buildAdFrame(Number(adInfo.width), Number(adInfo.height), plan.sectionPage, structData);
         } else {
-          newAdBox = null;
+          newAdFrame = null;
         }
       } else {
-        newAdBox = null;
+        newAdFrame = null;
       }
     }
 
@@ -322,14 +322,14 @@ export class PagePlanService {
       const children = Array.isArray(doc.children) ? doc.children : [];
 
       let nextChildren = children;
-      if (changes.headerChanged && newHeaderBoxes) {
-        const withoutHeader = removeHeaderBoxes(nextChildren);
-        const replacedHeaders = applyTextReplacements([...newHeaderBoxes], replacements);
+      if (changes.headerChanged && newHeaderFramees) {
+        const withoutHeader = removeHeaderFramees(nextChildren);
+        const replacedHeaders = applyTextReplacements([...newHeaderFramees], replacements);
         nextChildren = [...withoutHeader, ...replacedHeaders];
       }
       if (changes.adInfoChanged) {
-        const withoutAd = removeAdBoxes(nextChildren);
-        nextChildren = newAdBox ? [...withoutAd, newAdBox] : withoutAd;
+        const withoutAd = removeAdFramees(nextChildren);
+        nextChildren = newAdFrame ? [...withoutAd, newAdFrame] : withoutAd;
       }
 
       doc.children = nextChildren;
@@ -464,7 +464,7 @@ export class PagePlanService {
 
   /**
    * PageStructInfo의 data 컬럼을 로드한다.
-   * 광고 박스 생성 시 좌표 계산에 필요한 width/height/padding을 얻기 위해 사용한다.
+   * 광고 프레임 생성 시 좌표 계산에 필요한 width/height/padding을 얻기 위해 사용한다.
    *
    * @param pageStructUid - PageStructInfo uid
    * @returns 지면 구조 데이터 (width, height, padding*, columns, gap 등)

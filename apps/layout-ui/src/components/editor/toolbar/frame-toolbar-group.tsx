@@ -17,7 +17,7 @@ import {
   cmykToHex,
 } from '@publix/ui';
 import { Trash2, FlipHorizontal, Droplets } from 'lucide-react';
-import type { BoxPosition, BoxBorderStyle } from 'layout-element/react';
+import type { FramePosition, FrameBorderStyle } from 'layout-element/react';
 import {
   BringForward,
   BringToFront,
@@ -34,54 +34,54 @@ import {
   BorderStyleDashedIcon,
 } from '@/icons';
 import { type ZIndexOrder, type ToolbarColorOption, getColorHex } from './shared';
-import { type PartialBoxStyle, type BoxStyle } from '@/components/editor/popover';
+import { type PartialFrameStyle, type FrameStyle } from '@/components/editor/popover';
 
 
 
-const BOX_BORDER_STYLE_OPTIONS: ReadonlyArray<{ value: BoxBorderStyle; label: string }> = [
+const BOX_BORDER_STYLE_OPTIONS: ReadonlyArray<{ value: FrameBorderStyle; label: string }> = [
   { value: 'solid', label: '실선' },
   { value: 'dotted', label: '점선' },
   { value: 'dashed', label: '파선' },
 ];
 
-const STYLE_ICON_MAP: Record<BoxBorderStyle, React.FC<React.SVGProps<SVGSVGElement>>> = {
+const STYLE_ICON_MAP: Record<FrameBorderStyle, React.FC<React.SVGProps<SVGSVGElement>>> = {
   solid: BorderStyleSolidIcon,
   dotted: BorderStyleDottedIcon,
   dashed: BorderStyleDashedIcon,
 };
 
-type BoxToolbarGroupProps = {
-  positionValue: BoxPosition | null;
-  onPositionChange: (position: BoxPosition) => void;
+type FrameToolbarGroupProps = {
+  positionValue: FramePosition | null;
+  onPositionChange: (position: FramePosition) => void;
   selectedLayoutCount: number;
   onDeleteClick: () => void;
   onZIndexOrderChange: (order: ZIndexOrder) => void;
   onFlipLayoutClick: () => void;
-  onBoxStyleChange: (partial: PartialBoxStyle) => void;
-  boxStyle: PartialBoxStyle | undefined;
+  onFrameStyleChange: (partial: PartialFrameStyle) => void;
+  frameStyle: PartialFrameStyle | undefined;
   /** 공유 색상 옵션 (EditorToolbar에서 로드). 그룹 언마운트 시에도 유지된다. */
   colorOptions: ToolbarColorOption[];
-  /** 박스 테두리 브러시 굵기 — 셀/박스 선택과 동기화하지 않는 로컬 값. EditorToolbar에서 유지한다. */
+  /** 프레임 테두리 브러시 굵기 — 셀/프레임 선택과 동기화하지 않는 로컬 값. EditorToolbar에서 유지한다. */
   brushWidth: number;
   onBrushWidthChange: (width: number) => void;
 };
 
-const BoxToolbarGroupImpl = ({
+const FrameToolbarGroupImpl = ({
   positionValue,
   onPositionChange,
   selectedLayoutCount,
   onDeleteClick,
   onZIndexOrderChange,
   onFlipLayoutClick,
-  onBoxStyleChange,
-  boxStyle,
+  onFrameStyleChange,
+  frameStyle,
   colorOptions,
   brushWidth,
   onBrushWidthChange,
-}: BoxToolbarGroupProps): React.ReactElement => {
+}: FrameToolbarGroupProps): React.ReactElement => {
   const disabled = selectedLayoutCount === 0;
 
-  const [brushStyle, setBrushStyle] = React.useState<BoxBorderStyle>('solid');
+  const [brushStyle, setBrushStyle] = React.useState<FrameBorderStyle>('solid');
   const [brushColor, setBrushColor] = React.useState<string | null>(null);
   const [bgColor, setBgColor] = React.useState<string | null>(null);
   const [bgOpacity, setBgOpacity] = React.useState<number>(100);
@@ -92,41 +92,41 @@ const BoxToolbarGroupImpl = ({
     }
   }, [colorOptions, brushColor]);
 
-  /** borderStyle, borderColor는 boxStyle에서 동기화한다. brushWidth는 툴바 내부 상태로만 관리한다. */
+  /** borderStyle, borderColor는 frameStyle에서 동기화한다. brushWidth는 툴바 내부 상태로만 관리한다. */
   React.useEffect(() => {
-    if (!boxStyle) return;
-    setBrushStyle(boxStyle.borderStyle ?? 'solid');
-    setBrushColor(boxStyle.borderColor ?? null);
-  }, [boxStyle?.borderStyle, boxStyle?.borderColor]);
+    if (!frameStyle) return;
+    setBrushStyle(frameStyle.borderStyle ?? 'solid');
+    setBrushColor(frameStyle.borderColor ?? null);
+  }, [frameStyle?.borderStyle, frameStyle?.borderColor]);
 
-  /** 배경 상태는 선택 변경 시에만 boxStyle에서 초기화한다. */
+  /** 배경 상태는 선택 변경 시에만 frameStyle에서 초기화한다. */
   const prevSelectedRef = React.useRef(selectedLayoutCount);
   React.useEffect(() => {
-    if (!boxStyle) return;
+    if (!frameStyle) return;
     const prevCount = prevSelectedRef.current;
     prevSelectedRef.current = selectedLayoutCount;
     if (prevCount > 0 || selectedLayoutCount === 0) return;
-    setBgColor(boxStyle.backgroundColor ?? null);
-    setBgOpacity(boxStyle.backgroundOpacity != null ? Math.round(boxStyle.backgroundOpacity * 100) : 100);
-  }, [boxStyle, selectedLayoutCount]);
+    setBgColor(frameStyle.backgroundColor ?? null);
+    setBgOpacity(frameStyle.backgroundOpacity != null ? Math.round(frameStyle.backgroundOpacity * 100) : 100);
+  }, [frameStyle, selectedLayoutCount]);
 
   const injectBorder = React.useCallback(
     (side: 'Top' | 'Right' | 'Bottom' | 'Left'): void => {
       if (disabled) return;
-      const widthKey = `border${side}Width` as keyof BoxStyle;
-      const partial: PartialBoxStyle = {
+      const widthKey = `border${side}Width` as keyof FrameStyle;
+      const partial: PartialFrameStyle = {
         [widthKey]: brushWidth,
         borderStyle: brushStyle,
         borderColor: brushColor ?? colorOptions[0]?.name,
       };
-      onBoxStyleChange(partial);
+      onFrameStyleChange(partial);
     },
-    [disabled, brushStyle, brushWidth, brushColor, colorOptions, onBoxStyleChange],
+    [disabled, brushStyle, brushWidth, brushColor, colorOptions, onFrameStyleChange],
   );
 
   const injectAll = React.useCallback((): void => {
     if (disabled) return;
-    onBoxStyleChange({
+    onFrameStyleChange({
       borderTopWidth: brushWidth,
       borderRightWidth: brushWidth,
       borderBottomWidth: brushWidth,
@@ -134,34 +134,34 @@ const BoxToolbarGroupImpl = ({
       borderStyle: brushStyle,
       borderColor: brushColor ?? colorOptions[0]?.name,
     });
-  }, [disabled, brushStyle, brushWidth, brushColor, colorOptions, onBoxStyleChange]);
+  }, [disabled, brushStyle, brushWidth, brushColor, colorOptions, onFrameStyleChange]);
 
   const clearAll = React.useCallback((): void => {
     if (disabled) return;
-    onBoxStyleChange({
+    onFrameStyleChange({
       borderTopWidth: 0,
       borderRightWidth: 0,
       borderBottomWidth: 0,
       borderLeftWidth: 0,
       borderColor: undefined,
     });
-  }, [disabled, onBoxStyleChange]);
+  }, [disabled, onFrameStyleChange]);
 
   return (
-    <div className="flex flex-nowrap items-center gap-1.5" role="group" aria-label="박스">
-      <label className="text-sm pl-1">박스</label>
+    <div className="flex flex-nowrap items-center gap-1.5" role="group" aria-label="프레임">
+      <label className="text-sm pl-1">프레임</label>
       <Tooltip>
         <Tabs
           value={positionValue}
           onValueChange={(value): void => {
             if (value === null) return;
-            onPositionChange(value as BoxPosition);
+            onPositionChange(value as FramePosition);
           }}
           className="flex-row gap-0 h-7"
         >
           <TooltipTrigger
             render={
-              <TabsList className="h-7" aria-label="박스 position 전환">
+              <TabsList className="h-7" aria-label="프레임 position 전환">
                 <TabsTrigger
                   value="static"
                   disabled={selectedLayoutCount === 0}
@@ -180,7 +180,7 @@ const BoxToolbarGroupImpl = ({
             }
           />
         </Tabs>
-        <TooltipContent>박스 위치 기준 (정적: 컬럼 그리드 / 절대: mm 좌표)</TooltipContent>
+        <TooltipContent>프레임 위치 기준 (정적: 컬럼 그리드 / 절대: mm 좌표)</TooltipContent>
       </Tooltip>
       <Separator orientation="vertical" />
       <label className="text-sm pl-1">테두리</label>
@@ -302,13 +302,13 @@ const BoxToolbarGroupImpl = ({
       <Tooltip>
         <TooltipTrigger
           render={(props) => (
-            <IconCombo<BoxBorderStyle>
+            <IconCombo<FrameBorderStyle>
               {...props}
               value={brushStyle}
               onValueChange={(v) => {
                 if (v !== null) {
                   setBrushStyle(v);
-                  onBoxStyleChange({ borderStyle: v });
+                  onFrameStyleChange({ borderStyle: v });
                 }
               }}
               options={BOX_BORDER_STYLE_OPTIONS}
@@ -340,7 +340,7 @@ const BoxToolbarGroupImpl = ({
               value={brushColor}
               onValueChange={(v) => {
                 setBrushColor(v);
-                onBoxStyleChange({ borderColor: v ?? undefined });
+                onFrameStyleChange({ borderColor: v ?? undefined });
               }}
               options={colorOptions.map((c) => ({ value: c.name, label: c.name }))}
               nullable
@@ -408,7 +408,7 @@ const BoxToolbarGroupImpl = ({
               value={bgColor}
               onValueChange={(v) => {
                 setBgColor(v);
-                onBoxStyleChange({ backgroundColor: v ?? undefined, backgroundOpacity: v != null ? bgOpacity / 100 : undefined });
+                onFrameStyleChange({ backgroundColor: v ?? undefined, backgroundOpacity: v != null ? bgOpacity / 100 : undefined });
               }}
               options={colorOptions.map((c) => ({ value: c.name, label: c.name }))}
               nullable
@@ -453,7 +453,7 @@ const BoxToolbarGroupImpl = ({
                 value={bgOpacity}
                 onValueChange={(v) => {
                   setBgOpacity(v);
-                  onBoxStyleChange({ backgroundColor: bgColor ?? undefined, backgroundOpacity: bgColor != null ? v / 100 : undefined });
+                  onFrameStyleChange({ backgroundColor: bgColor ?? undefined, backgroundOpacity: bgColor != null ? v / 100 : undefined });
                 }}
                 disabled={disabled || bgColor === null}
               />
@@ -623,4 +623,4 @@ const BoxToolbarGroupImpl = ({
   );
 };
 
-export const BoxToolbarGroup = React.memo(BoxToolbarGroupImpl);
+export const FrameToolbarGroup = React.memo(FrameToolbarGroupImpl);

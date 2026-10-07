@@ -610,7 +610,7 @@ export class AdLayoutService {
 
   /**
    * Save the current document data to storage, incrementing the version.
-   * Optionally persists `adUid` (symbolic — extracted from the placed ad box).
+   * Optionally persists `adUid` (symbolic — extracted from the placed ad frame).
    */
   save = async (
     companyUid: string,
@@ -624,7 +624,7 @@ export class AdLayoutService {
 
   /**
    * Save and set status to PRESS.
-   * Optionally persists `adUid` (symbolic — extracted from the placed ad box).
+   * Optionally persists `adUid` (symbolic — extracted from the placed ad frame).
    */
   press = async (
     companyUid: string,

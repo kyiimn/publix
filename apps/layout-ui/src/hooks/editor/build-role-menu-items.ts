@@ -1,4 +1,4 @@
-import type { BoxRole } from 'layout-element/react';
+import type { FrameRole } from 'layout-element/react';
 import {
   EMPTY_BOX_ROLE_OPTIONS,
   IMAGE_ROLE_OPTIONS,
@@ -11,19 +11,19 @@ import {
 /**
  * 콘텐츠 타입별 역할 옵션을 반환한다.
  *
- * @param contentType - 박스 콘텐츠 타입 (`'box'` | `'paragraph'` | `'image'`)
+ * @param contentType - 프레임 콘텐츠 타입 (`'frame'` | `'text-frame'` | `'image'`)
  * @returns 해당 콘텐츠 타입에 대응하는 역할 옵션 배열
  *
  * @example
  * const options = getBaseRoleOptions('image'); // IMAGE_ROLE_OPTIONS
  */
-export const getBaseRoleOptions = (contentType: 'box' | 'paragraph' | 'image' | 'table'): ReadonlyArray<RoleOption> => {
+export const getBaseRoleOptions = (contentType: 'frame' | 'text-frame' | 'image' | 'table'): ReadonlyArray<RoleOption> => {
   switch (contentType) {
     case 'image':
       return IMAGE_ROLE_OPTIONS;
-    case 'paragraph':
+    case 'text-frame':
       return PARAGRAPH_ROLE_OPTIONS;
-    case 'box':
+    case 'frame':
     case 'table':
       return EMPTY_BOX_ROLE_OPTIONS;
   }
@@ -42,14 +42,14 @@ export const getBaseRoleOptions = (contentType: 'box' | 'paragraph' | 'image' | 
  * @returns `[label, ...radioItems]` 형태의 메뉴 항목 배열
  *
  * @example
- * const items = buildRoleMenuItems('paragraph', PARAGRAPH_ROLE_OPTIONS, 'body', applyRole);
+ * const items = buildRoleMenuItems('text-frame', PARAGRAPH_ROLE_OPTIONS, 'body', applyRole);
  * // [{ type: 'label', label: '본문' }, { type: 'radio', label: '...', checked: ..., onSelect: ... }, ...]
  */
 export const buildRoleMenuItems = (
-  contentType: 'box' | 'paragraph' | 'image' | 'table',
+  contentType: 'frame' | 'text-frame' | 'image' | 'table',
   options: ReadonlyArray<RoleOption>,
   currentRole: string,
-  onSelectRole: (role: BoxRole) => void,
+  onSelectRole: (role: FrameRole) => void,
 ): ContextMenuItemDescriptor[] => {
   const label = ROLE_MENU_LABEL_BY_CONTENT_TYPE[contentType];
   return [

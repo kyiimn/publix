@@ -499,13 +499,13 @@ export function PageStructDialog({
       paragraphStyle: previewParagraphStyle,
       textStyle: previewTextStyle,
       children: [{
-        type: 'box',
+        type: 'frame',
         left: 0,
         top: 0,
         width: 1,
         height: 100,
         children: {
-          type: 'paragraph',
+          type: 'text-frame',
           content: PREVIEW_TEXT,
           paragraphStyle: previewParagraphStyle,
           textStyle: previewTextStyle,

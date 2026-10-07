@@ -19,7 +19,7 @@ export interface EditorSnapshot {
   /** 툴바 모드. */
   readonly toolbarMode: ToolbarMode;
   /** 포커스된 단락 ID. 없으면 null. */
-  readonly focusedParagraphId: string | null;
+  readonly focusedTextFrameId: string | null;
   /** 커서 문자 오프셋. 포커스 없으면 null. */
   readonly cursorOffset: number | null;
   /** 텍스트 선택 영역 (anchor/focus 오프셋). 없으면 null. */
@@ -37,7 +37,7 @@ export interface EditorSnapshot {
  *
  * @example
  * const range = deserializeSelection({ anchor: 5, focus: 10 });
- * manager.focusParagraph(id, { selection: range });
+ * manager.focusTextFrame(id, { selection: range });
  */
 function deserializeSelection(offsets: { readonly anchor: number; readonly focus: number }): SelectionRange {
   return SelectionRange.fromOffsets(offsets.anchor, offsets.focus);
@@ -61,13 +61,13 @@ function captureSnapshot(
   toolbarMode: ToolbarMode,
   scrollContainer: HTMLElement | null,
 ): EditorSnapshot {
-  const focusedParagraph = manager.focusedParagraph;
+  const focusedTextFrame = manager.focusedTextFrame;
   const selection = manager.selection;
   return {
     pageData,
     selectedLayoutIds: manager.selectedLayoutIds,
     toolbarMode,
-    focusedParagraphId: focusedParagraph?.id ?? null,
+    focusedTextFrameId: focusedTextFrame?.id ?? null,
     cursorOffset: manager.cursorOffset,
     selectionOffsets: selection
       ? { anchor: selection.anchor.textOffset, focus: selection.focus.textOffset }
@@ -103,10 +103,10 @@ function restoreSnapshot(
   setToolbarMode: (mode: ToolbarMode) => void,
   scrollContainer: HTMLElement | null,
 ): boolean {
-  // 0. 텍스트 포커스 해제 — paragraph.data setter의 isEditingThis 가드를 해제한다.
+  // 0. 텍스트 포커스 해제 — textFrame.data setter의 isEditingThis 가드를 해제한다.
   // 포커스 유지 상태에서 data 복원 시 _model.textContent(런 배열 포함) 반영이
   // 스킵되어 undo 내용이 반영되지 않는다 (docs/EDITING_TEXT.md § 6A.5.1).
-  manager.blurParagraph();
+  manager.blurTextFrame();
 
   // 1. pageData 복원 — data setter가 전체 트리 재구축 (런 배열 포함)
   element.data = snapshot.pageData;
@@ -124,11 +124,11 @@ function restoreSnapshot(
     }
 
     // 3-2. 텍스트 포커스 + 커서/선택 복원
-    if (snapshot.focusedParagraphId) {
+    if (snapshot.focusedTextFrameId) {
       const selection = snapshot.selectionOffsets
         ? deserializeSelection(snapshot.selectionOffsets)
         : undefined;
-      manager.focusParagraph(snapshot.focusedParagraphId, {
+      manager.focusTextFrame(snapshot.focusedTextFrameId, {
         cursorOffset: snapshot.cursorOffset ?? undefined,
         selection,
       });
@@ -152,7 +152,7 @@ function restoreSnapshot(
  * 직렬화 비용을 회피한다.
  *
  * `dataVersion` 기반 O(1) 가드는 `LayoutPageElement.data` setter를
- * 거치지 않는 변경(paragraph 스타일 직접 수정, box 프로퍼티 직접 setter 등)을
+ * 거치지 않는 변경(textFrame 스타일 직접 수정, frame 프로퍼티 직접 setter 등)을
  * 감지하지 못하여 모든 `pushSnapshot`이 skip되는 치명적 결함이 있으므로
  * 제거하고 본 함수로 되돌린다.
  *
@@ -240,7 +240,7 @@ type UseEditorHistoryResult = {
  * LayoutEditor undo/redo 히스토리 관리 훅.
  *
  * 스냅샷 단위: pageData + selectedLayoutIds + toolbarMode +
- * focusedParagraphId + cursorOffset + selectionOffsets + scrollPosition.
+ * focusedTextFrameId + cursorOffset + selectionOffsets + scrollPosition.
  * zoom은 의도적으로 제외 (하이브리드 방식).
  *
  * coalescing: 연속된 텍스트 편집(같은 포커스 유지)은 한 undo 단위로 합친다.

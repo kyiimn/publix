@@ -121,7 +121,7 @@ export interface TextStylePanelProps {
   /** 전체 비활성화 여부 (text-style-dialog의 다중 선택 없음 등) */
   disabled?: boolean;
   /** 문단 스타일 필드 비활성화 여부. 미지정 시 `disabled`를 따름 */
-  paragraphDisabled?: boolean;
+  textFrameDisabled?: boolean;
   /** 필드 유효성 오류 (page-struct-dialog에서 사용) */
   fieldErrors?: Record<string, string[]>;
   /**
@@ -144,7 +144,7 @@ export function TextStylePanel({
   fontOptions,
   colorOptions,
   disabled = false,
-  paragraphDisabled,
+  textFrameDisabled,
   fieldErrors,
   decorationSeed,
 }: TextStylePanelProps): React.ReactElement {
@@ -164,7 +164,7 @@ export function TextStylePanel({
   const fontSizeUiStep = fontSizeToUi(shortcutSteps.fontSize);
   const letterSpacingUiStep = letterSpacingToUi(shortcutSteps.letterSpacing);
 
-  const [textStyleDisabled = false, paragraphStyleDisabled = disabled] = [disabled, paragraphDisabled] as const;
+  const [textStyleDisabled = false, paragraphStyleDisabled = disabled] = [disabled, textFrameDisabled] as const;
 
   /** StyleToggleButton 색상 항목 — swatch는 CMYK→hex 변환 */
   const styleToggleColors = React.useMemo(

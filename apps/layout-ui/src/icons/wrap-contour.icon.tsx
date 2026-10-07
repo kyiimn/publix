@@ -8,9 +8,9 @@ import { IconProps } from './icon-props.type';
  * 오피스 앱의 "밀착 래핑(Tight)" 컨벤션: 중앙 형태는 렌즈형(유기적 곡면)이고,
  * 텍스트 라인이 형태의 윤곽에 붙어 끊긴다. 형태가 가장 넓은 가운데 라인의
  * 갭이 가장 넓고 위/아래 라인은 좁은 갭을 가진다.
- * 곡면 형태 + 변하는 갭이 사각형 박스 래핑과의 구분점이다.
+ * 곡면 형태 + 변하는 갭이 사각형 프레임 래핑과의 구분점이다.
  */
-const WrapPathIcon = forwardRef<SVGSVGElement, IconProps>(
+const WrapContourIcon = forwardRef<SVGSVGElement, IconProps>(
   ({ color = 'currentColor', size = 24, strokeWidth = 1.75, className, ...props }, ref) => (
     <svg
       ref={ref}
@@ -41,6 +41,6 @@ const WrapPathIcon = forwardRef<SVGSVGElement, IconProps>(
   ),
 );
 
-WrapPathIcon.displayName = 'WrapPathIcon';
+WrapContourIcon.displayName = 'WrapContourIcon';
 
-export { WrapPathIcon };
+export { WrapContourIcon };

@@ -195,7 +195,7 @@ export function TextStylePresetItemDialog({
         <div className="flex flex-col gap-4 py-2">
           <div className="grid gap-2">
             <Label htmlFor="entry-group">구분</Label>
-            <Select value={group} onValueChange={(v) => { if (v === 'text' || v === 'paragraph') handleGroupChange(v); }} disabled={isEditMode}>
+            <Select value={group} onValueChange={(v) => { if (v === 'text' || v === 'text-frame') handleGroupChange(v); }} disabled={isEditMode}>
               <SelectTrigger id="entry-group" className="w-full">
                 <SelectValue>
                   {group === 'text' ? '텍스트 스타일' : '문단 스타일'}
@@ -203,7 +203,7 @@ export function TextStylePresetItemDialog({
               </SelectTrigger>
               <SelectContent>
                 <SelectItem value="text">텍스트 스타일</SelectItem>
-                <SelectItem value="paragraph">문단 스타일</SelectItem>
+                <SelectItem value="text-frame">문단 스타일</SelectItem>
               </SelectContent>
             </Select>
           </div>

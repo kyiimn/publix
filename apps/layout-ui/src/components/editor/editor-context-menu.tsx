@@ -10,7 +10,7 @@ import type { ContextMenuItemDescriptor } from '@/components/editor/context-menu
  * 삽입 직후와 같이 코드로 위치를 지정해 열 수 없다. 본 컴포넌트는 뷰포트 고정
  * (`position: fixed`) 팝업을 직접 렌더링하여 주어진 좌표/요소 위치에 메뉴를 띄운다.
  *
- * 빈 박스 삽입 후 역할 선택, 요소 우클릭 컨텍스트 메뉴 등에서 재사용한다.
+ * 빈 프레임 삽입 후 역할 선택, 요소 우클릭 컨텍스트 메뉴 등에서 재사용한다.
  *
  * @param open - 메뉴 표시 여부
  * @param anchorRect - 메뉴를 띄울 기준 위치(뷰포트 좌표). 보통 대상 요소의 `getBoundingClientRect()`
@@ -71,7 +71,7 @@ const computeMenuPosition = (
  *   items={[
  *     { type: 'item', label: '역할: 기사 그룹', onSelect: () => applyRole('group-article') },
  *     { type: 'separator' },
- *     { type: 'item', label: '삭제', onSelect: removeBox, destructive: true },
+ *     { type: 'item', label: '삭제', onSelect: removeFrame, destructive: true },
  *   ]}
  *   onClose={() => setMenuOpen(false)}
  * />

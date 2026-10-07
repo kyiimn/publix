@@ -243,13 +243,13 @@ export function DocumentSettingDialog({
       paragraphStyle: paragraphStyleValue,
       textStyle: textStyleValue,
       children: [{
-        type: 'box',
+        type: 'frame',
         left: 0,
         top: 0,
         width: 1,
         height: 100,
         children: {
-          type: 'paragraph',
+          type: 'text-frame',
           content: PREVIEW_TEXT,
           paragraphStyle: paragraphStyleValue,
           textStyle: textStyleValue,

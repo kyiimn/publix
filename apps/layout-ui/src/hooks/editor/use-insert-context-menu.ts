@@ -1,13 +1,13 @@
 import * as React from 'react';
-import { LayoutBoxElement, type BoxRole } from 'layout-element/react';
+import { LayoutFrameElement, type FrameRole } from 'layout-element/react';
 import { ROLE_MENU_LABEL_BY_CONTENT_TYPE, type ContextMenuItemDescriptor, type LayoutEditorRole } from '@/components/editor';
 import { getBaseRoleOptions } from '@/hooks/editor/build-role-menu-items';
 
-type InsertContextMenuTarget = LayoutBoxElement | null;
+type InsertContextMenuTarget = LayoutFrameElement | null;
 
 export type UseInsertContextMenuOptions = {
   syncPageDataFromElement: () => void;
-  recomputeSelectionBoxStyle: (layouts: readonly LayoutBoxElement[]) => void;
+  recomputeSelectionFrameStyle: (layouts: readonly LayoutFrameElement[]) => void;
   role: LayoutEditorRole;
 };
 
@@ -16,7 +16,7 @@ export type UseInsertContextMenuResult = {
   anchorRect: DOMRect | null;
   items: ContextMenuItemDescriptor[];
   onClose: () => void;
-  openForInsertedElement: (element: LayoutBoxElement) => void;
+  openForInsertedElement: (element: LayoutFrameElement) => void;
 };
 
 /**
@@ -37,14 +37,14 @@ export type UseInsertContextMenuResult = {
  */
 export const useInsertContextMenu = ({
   syncPageDataFromElement,
-  recomputeSelectionBoxStyle,
+  recomputeSelectionFrameStyle,
   role,
 }: UseInsertContextMenuOptions): UseInsertContextMenuResult => {
   const enabled = role === 'layout' || role === 'template' || role === 'header';
   const [open, setOpen] = React.useState(false);
   const [anchorRect, setAnchorRect] = React.useState<DOMRect | null>(null);
   const targetRef = React.useRef<InsertContextMenuTarget>(null);
-  const [contentType, setContentType] = React.useState<'box' | 'paragraph' | 'image'>('box');
+  const [contentType, setContentType] = React.useState<'frame' | 'text-frame' | 'image'>('frame');
 
   // ── 핸들러 ──────────────────────────────────────────────────────
   const close = React.useCallback((): void => {
@@ -53,27 +53,27 @@ export const useInsertContextMenu = ({
     setAnchorRect(null);
   }, []);
 
-  const applyRole = React.useCallback((boxRole: BoxRole): void => {
+  const applyRole = React.useCallback((frameRole: FrameRole): void => {
     const target = targetRef.current;
     targetRef.current = null;
     setOpen(false);
     setAnchorRect(null);
     if (!target) return;
-    target.role = boxRole;
+    target.role = frameRole;
     syncPageDataFromElement();
-    recomputeSelectionBoxStyle([target]);
-  }, [syncPageDataFromElement, recomputeSelectionBoxStyle]);
+    recomputeSelectionFrameStyle([target]);
+  }, [syncPageDataFromElement, recomputeSelectionFrameStyle]);
 
   // ── 삽입 후 메뉴 오픈 ────────────────────────────────────────────
-  const openForInsertedElement = React.useCallback((element: LayoutBoxElement): void => {
+  const openForInsertedElement = React.useCallback((element: LayoutFrameElement): void => {
     if (!enabled) return;
     const ct = element.contentType;
-    if (ct !== 'image' && ct !== 'paragraph' && ct !== null) return;
+    if (ct !== 'image' && ct !== 'text-frame' && ct !== null) return;
     const rect = element.getBoundingClientRect();
     if (rect.width <= 0 || rect.height <= 0) return;
     targetRef.current = element;
     setAnchorRect(rect);
-    setContentType(ct === null ? 'box' : ct);
+    setContentType(ct === null ? 'frame' : ct);
     setOpen(true);
   }, [enabled]);
 

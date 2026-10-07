@@ -37,9 +37,9 @@ export type CMYKColor = {
 export type DrawBorderConfig = {
   color: CMYKColor;
   /**
-   * 박스 위치·크기 (mm 단위, `PrintPostDataRect`와 동일).
+   * 프레임 위치·크기 (mm 단위, `PrintPostDataRect`와 동일).
    * `rotation`이 지정되면 `x`/`y`는 변환 적용 원점(T·로컬 (0,0))이고
-   * `width`/`height`는 로컬 크기다 (docs/BOX_ROTATION.md §3.1).
+   * `width`/`height`는 로컬 크기다 (docs/FRAME_ROTATION.md §3.1).
    */
   rect: { x: number; y: number; width: number; height: number };
   /** 유효 누적 회전 각도 (도, `[-180, 180)`). `undefined` = 회전 없음. */
@@ -49,9 +49,9 @@ export type DrawBorderConfig = {
 };
 
 /**
- * PDF 페이지에 박스 테두리를 그린다.
+ * PDF 페이지에 프레임 테두리를 그린다.
  *
- * `rect`는 mm 단위의 박스 위치/크기(`PrintPostDataRect`와 동일)이며,
+ * `rect`는 mm 단위의 프레임 위치/크기(`PrintPostDataRect`와 동일)이며,
  * `width`는 mm 단위의 테두리 두께다. 내부에서 각 단위를 pt로 변환한다.
  *
  * 테두리는 상/하/좌/우 4개의 선분으로 그려지며, `LineCapStyle.Butt`를
@@ -98,7 +98,7 @@ export const drawBorder = (
   const rotationDeg = config.rotation;
   const rotated = rotationDeg !== undefined && Math.abs(rotationDeg) >= 1e-9;
 
-  // 회전 존재 (docs/BOX_ROTATION.md §3.1): rect.x/y = 변환 적용 원점(T·로컬 (0,0)),
+  // 회전 존재 (docs/FRAME_ROTATION.md §3.1): rect.x/y = 변환 적용 원점(T·로컬 (0,0)),
   // θ는 화면(y-down) 반시계 + 부호이므로 PDF(y-up)에서는 −θ가 된다.
   // 로컬 보더 오프셋은 화면 y-down 형태(원점 (0,0) = 로컬 좌상단, y는 아래로 +)로
   // 기술되므로 회전 뒤 scale(1, −1)로 로컬 프레임을 y 뒤집는다:
