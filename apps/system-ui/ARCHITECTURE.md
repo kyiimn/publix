@@ -106,6 +106,16 @@ const handleSubmit = (e: React.FormEvent): void => { /* ... */ };
 |---------|---------|--------|
 | Logger | `@publix/core` | `import { createLogger, logger } from '@publix/core'` |
 | DTO / Schemas | `@publix/dto` | `import { UserSchema, type IUserResponse } from '@publix/dto'` |
+| API client | `@publix/core` | `import { fetchApi, ApiError, buildQueryString, getErrorMessage } from '@publix/core'` |
+
+---
+
+## Directory Barrels
+
+Every component directory exposes an `index.ts` barrel as its single import entry point
+(`RULES.md#barrels`). Import the barrel, not deep files: `import { UserDialog } from '@/components/user'`.
+A barrel re-exports **only its own local modules**; never re-export a symbol a regular file merely
+imported (no pass-through shims).
 
 ---
 

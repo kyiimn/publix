@@ -3,6 +3,7 @@
 > Load on demand. Use section anchors — do not read the entire file at once.
 
 - [`#code-standards`](#code-standards) — TypeScript · naming · bundling · Do/Don't
+- [`#barrels`](#barrels) — Single import entry point (index.ts) · no pass-through re-exports
 - [`#logger`](#logger) — Logger import paths · level rules · Do/Don't
 - [`#bigint-json`](#bigint-json) — BigInt-safe JSON · Express middleware · fetch wrapper
 - [`#dto`](#dto) — DTO & API type definitions · centralized in packages/dto
@@ -98,6 +99,7 @@ const origin = import.meta.env.VITE_API_ORIGIN || '';
 - Use conditional spread when building objects with optional properties:
   `{ ...value !== undefined && { key: value } }` — required by `exactOptionalPropertyTypes`
 - Use `process.env` for all environment variable access — never `import.meta.env`
+- Aggregate each directory's modules through an `index.ts` barrel; never pass-through re-export (`RULES.md#barrels`)
 
 ### Don't
 
@@ -108,6 +110,65 @@ const origin = import.meta.env.VITE_API_ORIGIN || '';
 - No `any`
 - Do not assign `undefined` explicitly to optional properties — use conditional spread instead
 - Do not use `import.meta.env` — use `process.env` instead
+- Do not re-export a symbol a regular file only imported — barrels aggregate local modules only (`RULES.md#barrels`)
+
+---
+
+## MODULE BARRELS & RE-EXPORTS {#barrels}
+
+> **One import entry point per directory, and only that.**
+> A directory aggregates its OWN modules through an `index.ts` barrel.
+> A regular source file must never import another source's export and re-export it.
+
+### Core rule
+
+| Case | Allowed? | Meaning |
+| ---- | -------- | ------- |
+| `index.ts` re-exports its **own sibling/nested modules** (`export * from './x'`) | ✅ | The directory's single public entry point |
+| A regular module re-exports a symbol **imported from another source** | ❌ | Pass-through re-export — forbidden |
+| A regular module re-exports a symbol it **declares itself** (`export const X`, `export type X`) | ✅ | Normal declaration, not a re-export |
+| `export { X } from 'other/source'` inside a **non-barrel** file | ❌ | Forbidden (this is pass-through) |
+| `export { X } from '@publix/ui'` / `'@publix/core'` inside a **non-barrel** file | ❌ | Forbidden — consumers import the package directly |
+| Cross-package barrel (`packages/*/src/index.ts`) re-exporting its own modules | ✅ | Package public surface (see `#ui`, `packages/db`) |
+
+### Where barrels live
+
+```
+src/components/{domain}/index.ts     # aggregates ./columns, ./{domain}-dialog, ./types, …
+src/components/{domain}/{sub}/index.ts  # nested sub-directory barrel (pane, popover, toolbar, …)
+src/icons/index.ts                   # aggregates ./{name}.icon
+packages/{pkg}/src/index.ts          # package public surface
+```
+
+Barrel content re-exports **only `./`-relative local modules** (and nested local barrels):
+
+```typescript
+// src/components/user/index.ts — CORRECT: local modules only
+export * from './columns';
+export * from './user-dialog';
+export type * from './types';   // pure-type module
+```
+
+### Importing
+
+- Import through the barrel, never a deep file path, from **outside** the directory:
+  `import { UserDialog } from '@/components/user'` — not `@/components/user/user-dialog`.
+- Nested barrels are barrels too: `@/components/editor/toolbar`, `@/icons`.
+- **Inside** a directory, import siblings via relative paths (`./`, `../`) — importing your own
+  directory's barrel can create a circular import.
+
+### Do / Don't
+
+- **Do** add an `index.ts` barrel to every component/icon directory and route external imports through it
+- **Do** keep barrel exports scoped to the directory's own local modules (and nested barrels)
+- **Do** remove `export { X } from '…'` / `export { X }` (where `X` was imported) from regular source files
+- **Don't** re-export a symbol a regular file merely imported — it belongs to its defining module
+- **Don't** create pass-through shims (e.g. `export { cn } from '@publix/ui'` in an app's `lib/utils.ts`)
+- **Don't** deep-import a file when a barrel covers it — but never import your own directory's barrel
+
+> **Scope:** `packages/*` barrels (e.g. `@publix/ui`, `@publix/db`, `@publix/core`) are the package
+> public surface — their `src/index.ts` legitimately re-exports local modules and is the only entry
+> point apps import from. The pass-through ban applies to **regular source files and app modules**.
 
 ---
 

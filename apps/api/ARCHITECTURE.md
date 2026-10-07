@@ -35,7 +35,7 @@ Dependency direction: `Route → Controller → Service → (Prisma + Types)`
 src/
 ├── app.ts                 # Express app entry point — router mounting, global error handler
 ├── lib/
-│   ├── index.ts            # Re-exports (HttpError, guards, scope-assertions; prisma re-exported from @publix/db)
+│   ├── index.ts            # Barrel: local helpers only (HttpError, guards, scope-assertions)
 │   ├── db-error.ts         # Prisma error → HttpError conversion (P2002→422, P2025→404)
 │   ├── http-error.ts       # HttpError class (status + message + optional code)
 │   ├── request-guards.ts   # requireUser / requireScopeCompany / requireScopeMedia
@@ -126,7 +126,7 @@ Use `requireScopeCompany(req)` / `requireScopeMedia(req)` from `@/lib/request-gu
 | `requirePrintControl` | `print-control/print-control.middleware.ts` | `isPrintControl === true` | `isAdmin`  | `/print-control/sender`          |
 | `requireCompanyScope` | `admin/admin.middleware.ts`     | `req.user.companyUid` present | —           | `/admin` (per sub-router), `/planner` (per sub-router), `/editor`, `/ad-editor`, `/print-control`, `/code`, `/desk` |
 
-`requireCompanyScope` is defined in `admin/admin.middleware.ts` and re-exported by `planner`, `editor`, `ad-editor`, `print-control` middlewares for colocation.
+`requireCompanyScope` is defined in `admin/admin.middleware.ts`. Import it from there directly — it is not re-exported from other module middlewares (`RULES.md#barrels`).
 
 ### Scope resolution middlewares (system module only)
 
@@ -275,7 +275,7 @@ Cross-module service reuse is allowed for read-only code endpoints — `code/cod
 
 - Module-specific Express middleware (e.g. role checks, scope validation)
 - Can depend on the module's service or `@/lib` helpers
-- Re-export shared middleware (e.g. `requireCompanyScope`) for colocation convenience
+- Import shared middleware (e.g. `requireCompanyScope`) from its defining module — do **not** re-export it (`RULES.md#barrels`)
 
 ---
 

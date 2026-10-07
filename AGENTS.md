@@ -97,6 +97,7 @@ Load only the relevant section anchor:
 | When                 | Section                                  |
 | -------------------- | ---------------------------------------- |
 | Writing/editing code | `RULES.md#code-standards`                |
+| Directory barrels / re-exports | `RULES.md#barrels`              |
 | Adding/using UI components | `RULES.md#ui` (`packages/ui/RULES.md`)  |
 | Using the logger     | `RULES.md#logger`                        |
 | DTO / API types      | `RULES.md#dto`                           |
