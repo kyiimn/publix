@@ -42,6 +42,8 @@ export class CompanyService {
         userLimit: 0,
         mediaLimit: 0,
         pageLimit: 0,
+        retentionDays: 0,
+        storageLimit: 0,
         isUse: true,
       };
       return {
@@ -49,6 +51,8 @@ export class CompanyService {
         userLimit: role.userLimit,
         mediaLimit: role.mediaLimit,
         pageLimit: role.pageLimit,
+        retentionDays: role.retentionDays,
+        storageLimit: role.storageLimit,
         isUse: role.isUse,
       };
     });
@@ -74,6 +78,8 @@ export class CompanyService {
       userLimit: 0,
       mediaLimit: 0,
       pageLimit: 0,
+      retentionDays: 0,
+      storageLimit: 0,
       isUse: true,
     };
     return {
@@ -81,6 +87,8 @@ export class CompanyService {
       userLimit: role.userLimit,
       mediaLimit: role.mediaLimit,
       pageLimit: role.pageLimit,
+      retentionDays: role.retentionDays,
+      storageLimit: role.storageLimit,
       isUse: role.isUse,
     };
   };
@@ -103,6 +111,8 @@ export class CompanyService {
           userLimit: dto.userLimit,
           mediaLimit: dto.mediaLimit,
           pageLimit: dto.pageLimit,
+          retentionDays: dto.retentionDays,
+          storageLimit: dto.storageLimit,
           isUse: dto.isUse ?? true,
         },
       });
@@ -117,6 +127,8 @@ export class CompanyService {
       userLimit: result.role.userLimit,
       mediaLimit: result.role.mediaLimit,
       pageLimit: result.role.pageLimit,
+      retentionDays: result.role.retentionDays,
+      storageLimit: result.role.storageLimit,
       isUse: result.role.isUse,
     };
   };
@@ -151,6 +163,8 @@ export class CompanyService {
           ...(dto.userLimit !== undefined && { userLimit: dto.userLimit }),
           ...(dto.mediaLimit !== undefined && { mediaLimit: dto.mediaLimit }),
           ...(dto.pageLimit !== undefined && { pageLimit: dto.pageLimit }),
+          ...(dto.retentionDays !== undefined && { retentionDays: dto.retentionDays }),
+          ...(dto.storageLimit !== undefined && { storageLimit: dto.storageLimit }),
         },
       });
 
@@ -164,6 +178,8 @@ export class CompanyService {
       userLimit: result.role.userLimit,
       mediaLimit: result.role.mediaLimit,
       pageLimit: result.role.pageLimit,
+      retentionDays: result.role.retentionDays,
+      storageLimit: result.role.storageLimit,
       isUse: result.role.isUse,
     };
   };

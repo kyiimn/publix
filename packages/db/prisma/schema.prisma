@@ -101,12 +101,14 @@ model CompanyInfo {
 }
 
 model CompanyRole {
-  uid        String  @id @default(uuid())
-  companyUid String  @map("company_uid")
-  mediaLimit Int
-  userLimit  Int
-  pageLimit  Int
-  isUse      Boolean @default(true)
+  uid           String  @id @default(uuid())
+  companyUid    String  @map("company_uid")
+  mediaLimit    Int     @map("media_limit")
+  userLimit     Int     @map("user_limit")
+  pageLimit     Int     @map("page_limit")
+  retentionDays Int     @default(0) @map("retention_days")
+  storageLimit  Int     @default(0) @map("storage_limit")
+  isUse         Boolean @default(true) @map("is_use")
 
   company CompanyInfo @relation(fields: [companyUid], references: [uid], onDelete: Cascade)
 

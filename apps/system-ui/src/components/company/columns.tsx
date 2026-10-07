@@ -40,6 +40,26 @@ export const columns: ColumnDef<CompanyResponse>[] = [
     },
   },
   {
+    accessorKey: 'retentionDays',
+    header: ({ column }) => (
+      <DataTableColumnHeader column={column} title="보관일수" />
+    ),
+    cell: ({ row }) => {
+      const value = row.original.retentionDays;
+      return value === 0 ? '무제한' : `${value}일`;
+    },
+  },
+  {
+    accessorKey: 'storageLimit',
+    header: ({ column }) => (
+      <DataTableColumnHeader column={column} title="용량 제한" />
+    ),
+    cell: ({ row }) => {
+      const value = row.original.storageLimit;
+      return value === 0 ? '무제한' : `${value}GB`;
+    },
+  },
+  {
     accessorKey: 'isUse',
     header: ({ column }) => (
       <DataTableColumnHeader column={column} title="사용 여부" />

@@ -182,8 +182,10 @@ Refresh Token 저장. **단일 세션 정책** 적용.
 |------|------|------|------|
 | uid | varchar | PK | |
 | company_uid | varchar | **unique**, FK → company_info, Cascade | |
-| mediaLimit / userLimit / pageLimit | int | | 상한 (**DB 컬럼이 camelCase** — @map 미적용) |
-| isUse | boolean | default true | 비활성 시 로그인/refresh 차단 (**DB 컬럼 camelCase**) |
+| media_limit / user_limit / page_limit | int | | 상한 |
+| retention_days | int | default 0 | 데이터 보관일수 (일 단위, 0=무제한) |
+| storage_limit | int | default 0 | 데이터용량 제한 (GB 단위, 0=무제한) |
+| is_use | boolean | default true | 비활성 시 로그인/refresh 차단 |
 
 **사용처**: `company.service.ts` — CompanyInfo와 항상 동일 트랜잭션에서 생성/수정. 인증은 `companyRoles[0].isUse`로 회사 활성 여부 판정 (`auth.service.ts` `_assertActive()`).
 

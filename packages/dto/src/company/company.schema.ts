@@ -12,6 +12,8 @@ export const createCompanySchema = z.object({
   userLimit: z.number().int().min(0).default(0),
   mediaLimit: z.number().int().min(0).default(0),
   pageLimit: z.number().int().min(0).default(0),
+  retentionDays: z.number().int().min(0).default(0),
+  storageLimit: z.number().int().min(0).default(0),
 });
 
 // ── Update ────────────────────────────────────────────────────────────
@@ -26,6 +28,8 @@ export const updateCompanySchema = z.object({
   userLimit: z.number().int().min(0).optional(),
   mediaLimit: z.number().int().min(0).optional(),
   pageLimit: z.number().int().min(0).optional(),
+  retentionDays: z.number().int().min(0).optional(),
+  storageLimit: z.number().int().min(0).optional(),
 });
 
 // ── Params ────────────────────────────────────────────────────────────

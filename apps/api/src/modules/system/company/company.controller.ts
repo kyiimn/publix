@@ -18,6 +18,8 @@ const formatCompany = (entity: CompanyEntity) => ({
   userLimit: entity.userLimit,
   mediaLimit: entity.mediaLimit,
   pageLimit: entity.pageLimit,
+  retentionDays: entity.retentionDays,
+  storageLimit: entity.storageLimit,
   createdAt: entity.createdAt.toISOString(),
   updatedAt: entity.updatedAt.toISOString(),
 });

@@ -27,6 +27,8 @@ const companyFormSchema = z.object({
   mediaLimit: z.coerce.number().int().min(0, '0 이상의 정수를 입력하세요'),
   userLimit: z.coerce.number().int().min(0, '0 이상의 정수를 입력하세요'),
   pageLimit: z.coerce.number().int().min(0, '0 이상의 정수를 입력하세요'),
+  retentionDays: z.coerce.number().int().min(0, '0 이상의 정수를 입력하세요'),
+  storageLimit: z.coerce.number().int().min(0, '0 이상의 정수를 입력하세요'),
   isUse: z.boolean(),
 });
 
@@ -58,6 +60,8 @@ export function CompanyDialog({
     mediaLimit: 0,
     userLimit: 0,
     pageLimit: 0,
+    retentionDays: 0,
+    storageLimit: 0,
     isUse: true,
   });
   const [fieldErrors, setFieldErrors] = React.useState<Record<string, string[]>>({});
@@ -78,6 +82,8 @@ export function CompanyDialog({
             userLimit: fresh.userLimit,
             mediaLimit: fresh.mediaLimit,
             pageLimit: fresh.pageLimit,
+            retentionDays: fresh.retentionDays,
+            storageLimit: fresh.storageLimit,
             isUse: fresh.isUse,
           });
         } catch (err) {
@@ -88,7 +94,7 @@ export function CompanyDialog({
         }
       })();
     } else {
-      setForm({ name: '', mediaLimit: 0, userLimit: 0, pageLimit: 0, isUse: true });
+      setForm({ name: '', mediaLimit: 0, userLimit: 0, pageLimit: 0, retentionDays: 0, storageLimit: 0, isUse: true });
     }
     setFieldErrors({});
     setError(null);
@@ -212,7 +218,7 @@ export function CompanyDialog({
                 )}
               </div>
               <div className="grid gap-2">
-                <Label htmlFor="pageLimit">부서 제한</Label>
+                <Label htmlFor="pageLimit">페이지 제한</Label>
                 <Input
                   id="pageLimit"
                   type="number"
@@ -223,6 +229,34 @@ export function CompanyDialog({
                 <p className="text-xs text-muted-foreground">0 이상의 정수를 입력하세요</p>
                 {fieldErrors.pageLimit && (
                   <p className="text-sm text-destructive">{fieldErrors.pageLimit.join(', ')}</p>
+                )}
+              </div>
+              <div className="grid gap-2">
+                <Label htmlFor="retentionDays">데이터 보관일수 (일)</Label>
+                <Input
+                  id="retentionDays"
+                  type="number"
+                  value={form.retentionDays}
+                  onChange={(e) => setForm((prev) => ({ ...prev, retentionDays: Number(e.target.value) }))}
+                  placeholder="0"
+                />
+                <p className="text-xs text-muted-foreground">0 = 무제한</p>
+                {fieldErrors.retentionDays && (
+                  <p className="text-sm text-destructive">{fieldErrors.retentionDays.join(', ')}</p>
+                )}
+              </div>
+              <div className="grid gap-2">
+                <Label htmlFor="storageLimit">데이터용량 제한 (GB)</Label>
+                <Input
+                  id="storageLimit"
+                  type="number"
+                  value={form.storageLimit}
+                  onChange={(e) => setForm((prev) => ({ ...prev, storageLimit: Number(e.target.value) }))}
+                  placeholder="0"
+                />
+                <p className="text-xs text-muted-foreground">0 = 무제한</p>
+                {fieldErrors.storageLimit && (
+                  <p className="text-sm text-destructive">{fieldErrors.storageLimit.join(', ')}</p>
                 )}
               </div>
 
