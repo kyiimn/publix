@@ -1,6 +1,7 @@
 import { Router } from "express";
 import { authenticate } from "@/modules/auth/auth.route";
-import { requirePrintControl, requireCompanyScope } from "./print-control.middleware";
+import { requireCompanyScope } from "@/modules/admin/admin.middleware";
+import { requirePrintControl } from "./print-control.middleware";
 import senderRouter from "./sender/sender.route";
 import monitorRouter from "./monitor/monitor.route";
 

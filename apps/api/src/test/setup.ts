@@ -12,5 +12,3 @@ export async function cleanAllTables(): Promise<void> {
   // e.g. await prisma.userToken.deleteMany({});
   //      await prisma.user.deleteMany({});
 }
-
-export { prisma };

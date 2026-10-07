@@ -16,6 +16,3 @@ export const requireEditor = (
   }
   next();
 };
-
-// Re-export requireCompanyScope from admin middleware since it's shared
-export { requireCompanyScope } from "@/modules/admin/admin.middleware";

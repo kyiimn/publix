@@ -12,8 +12,6 @@ import type { FontEntry } from './types.js';
 
 const logger = createLogger('ExtractPostData');
 
-export type { FontEntry };
-
 export type ExtractPostDataOptions = {
   pageData: PageData;
   fonts: FontEntry[];

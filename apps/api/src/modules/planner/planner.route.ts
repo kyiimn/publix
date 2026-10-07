@@ -1,6 +1,7 @@
 import { Router } from "express";
 import { authenticate } from "@/modules/auth/auth.route";
-import { requireCompanyScope, requirePlanner } from "./planner.middleware";
+import { requireCompanyScope } from "@/modules/admin/admin.middleware";
+import { requirePlanner } from "./planner.middleware";
 import colorInfoRouter from "./color-info/color-info.route";
 import holidayRouter from "./holiday/holiday.route";
 import pageRouter from "./page/page.route";

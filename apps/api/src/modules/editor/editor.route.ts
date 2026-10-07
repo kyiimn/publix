@@ -1,6 +1,7 @@
 import { Router } from "express";
 import { authenticate } from "@/modules/auth/auth.route";
-import { requireCompanyScope, requireEditor } from "./editor.middleware";
+import { requireCompanyScope } from "@/modules/admin/admin.middleware";
+import { requireEditor } from "./editor.middleware";
 import pageLayoutRouter from "./page-layout/page-layout.route";
 import pagePatternRouter from "./page-pattern/page-pattern.route";
 import editorAiRouter from "./ai/editor-ai.route";
