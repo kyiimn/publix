@@ -1,6 +1,6 @@
 import { join } from "node:path";
 import { prisma } from "@publix/db";
-import { createLogger } from "@publix/core";
+import { createLogger, ErrorCode } from "@publix/core";
 import { HttpError } from "@/lib/http-error";
 import { throwPrismaAsHttpError } from "@/lib/db-error";
 import { buildStorageDir } from "@publix/storage";
@@ -15,7 +15,7 @@ import {
 import { loadHeaderPage } from "@/modules/editor/page-layout/layout-doc-loader";
 import { InitialLayoutBuilder } from "@/modules/editor/page-layout/initial-layout-builder";
 import { createInitialPageLayout, createInitialPageLayoutsForPublish } from "@/modules/editor/page-layout/page-layout-creator";
-import { assertAdInfoOwnership, assertPageHeaderOwnership, assertPageTemplateOwnership, assertPageStructOwnership } from "@/lib/scope-assertions";
+import { assertAdInfoOwnership, assertPageHeaderOwnership, assertPageTemplateOwnership, assertPageStructOwnership, getCompanyLimits } from "@/lib/scope-assertions";
 import type {
   CreatePagePlanRequest,
   UpdatePagePlanRequest,
@@ -131,6 +131,14 @@ export class PagePlanService {
     });
     if (!publish) {
       throw new HttpError(404, "해당 게재일의 출판 정보가 없습니다. 일일 계획을 먼저 생성해주세요.", "PUBLISH_NOT_FOUND");
+    }
+
+    const { pageLimit } = await getCompanyLimits(companyUid);
+    if (pageLimit > 0) {
+      const count = await prisma.pagePlan.count({ where: { publishUid: publish.uid } });
+      if (count >= pageLimit) {
+        throw new HttpError(422, "해당 게재일의 면 수 한도를 초과했습니다.", ErrorCode.PAGE_LIMIT_EXCEEDED);
+      }
     }
 
     const data = {
@@ -736,6 +744,8 @@ export class PagePlanService {
     const [y, m, d] = [Number(pubDate.slice(0, 4)), Number(pubDate.slice(4, 6)) - 1, Number(pubDate.slice(6, 8))];
     const weekday = dto.day ?? new Date(y, m, d).getDay();
 
+    const { pageLimit } = await getCompanyLimits(companyUid);
+
     try {
       const result = await prisma.$transaction(async (tx) => {
         const publish = await tx.publish.create({
@@ -770,7 +780,12 @@ export class PagePlanService {
           await tx.pagePlan.createMany({ data: pagePlanData, skipDuplicates: true });
         }
 
-        return { publish, copiedCount: pagePlanData.length };
+        const createdCount = await tx.pagePlan.count({ where: { publishUid: publish.uid } });
+        if (pageLimit > 0 && createdCount > pageLimit) {
+          throw new HttpError(422, "해당 게재일의 면 수 한도를 초과했습니다.", ErrorCode.PAGE_LIMIT_EXCEEDED);
+        }
+
+        return { publish, copiedCount: createdCount };
       });
 
       await createInitialPageLayoutsForPublish(companyUid, result.publish.uid, mediaUid, pubDate, userUid);

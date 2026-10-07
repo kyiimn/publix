@@ -25,6 +25,27 @@ import { HttpError } from "./http-error";
  */
 
 /**
+ * 업체(companyUid)의 CompanyRole 한도(userLimit/mediaLimit/pageLimit)를 조회한다.
+ * CompanyRole이 없는 업체는 각 한도를 0(무제한)으로 간주한다.
+ *
+ * @param companyUid - 한도를 조회할 업체 uid
+ * @returns { userLimit, mediaLimit, pageLimit } 한도 값. 0은 무제한을 의미한다.
+ */
+export const getCompanyLimits = async (
+  companyUid: string,
+): Promise<{ userLimit: number; mediaLimit: number; pageLimit: number }> => {
+  const role = await prisma.companyRole.findUnique({
+    where: { companyUid },
+    select: { userLimit: true, mediaLimit: true, pageLimit: true },
+  });
+  return {
+    userLimit: role?.userLimit ?? 0,
+    mediaLimit: role?.mediaLimit ?? 0,
+    pageLimit: role?.pageLimit ?? 0,
+  };
+};
+
+/**
  * Assert that `mediaUid` belongs to `companyUid`.
  *
  * @param companyUid - Caller's company uid (from JWT or URL scope)

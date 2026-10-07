@@ -115,6 +115,11 @@ export const ErrorCode = {
   NOT_IMPLEMENTED: 'NOT_IMPLEMENTED',
   INTERNAL_ERROR: 'INTERNAL_ERROR',
 
+  // LIMIT
+  MEDIA_LIMIT_EXCEEDED: 'MEDIA_LIMIT_EXCEEDED',
+  USER_LIMIT_EXCEEDED: 'USER_LIMIT_EXCEEDED',
+  PAGE_LIMIT_EXCEEDED: 'PAGE_LIMIT_EXCEEDED',
+
   // GENERIC
   NOT_FOUND: 'NOT_FOUND',
   DUPLICATE: 'DUPLICATE',
@@ -215,6 +220,11 @@ export const ERROR_MESSAGES_KR: Readonly<Record<ErrorCode, string>> = {
   [ErrorCode.INVALID_STORAGE_TYPE]: '지원하지 않는 저장소 타입입니다.',
   [ErrorCode.NOT_IMPLEMENTED]: '해당 기능은 지원되지 않습니다.',
   [ErrorCode.INTERNAL_ERROR]: '서버에 오류가 발생했습니다. 잠시 후 다시 시도해주세요.',
+
+  // LIMIT
+  [ErrorCode.MEDIA_LIMIT_EXCEEDED]: '생성할 수 있는 매체 수 한도를 초과했습니다.',
+  [ErrorCode.USER_LIMIT_EXCEEDED]: '생성할 수 있는 사용자 수 한도를 초과했습니다.',
+  [ErrorCode.PAGE_LIMIT_EXCEEDED]: '해당 게재일의 면 수 한도를 초과했습니다.',
 
   // GENERIC
   [ErrorCode.NOT_FOUND]: '대상을 찾을 수 없습니다.',
