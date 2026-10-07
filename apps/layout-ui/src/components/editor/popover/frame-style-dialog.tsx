@@ -14,6 +14,7 @@ import {
   SelectTrigger,
   SelectValue,
   cmykToHex,
+  Separator,
 } from '@publix/ui';
 import { fetchApi } from '@publix/core';
 import type { ColorInfoListResponse } from '@publix/dto';
@@ -296,7 +297,7 @@ export function FrameStyleDialog({
             </div>
           </div>
 
-          <div className="border-t" />
+          <Separator />
 
           {/* 테두리 두께 — 상/하/좌/우 */}
           <div className="flex flex-col gap-1.5">
@@ -410,7 +411,7 @@ export function FrameStyleDialog({
             </Select>
           </div>
 
-          <div className="border-t" />
+          <Separator />
 
           {/* 배경색 */}
           <div className="flex items-center gap-2">
@@ -467,7 +468,7 @@ export function FrameStyleDialog({
             </span>
           </div>
 
-          <div className="border-t" />
+          <Separator />
 
           {/* position */}
           <div className="flex items-center gap-2">

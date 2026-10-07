@@ -10,6 +10,7 @@ import {
   Checkbox,
   Input,
   Label,
+  Separator,
 } from '@publix/ui';
 
 type AdInfoOption = {
@@ -140,7 +141,8 @@ function SetAdRegionDialog({
               </div>
             </div>
 
-            <div className="border-t pt-2 space-y-1">
+            <Separator />
+            <div className="space-y-1">
               <Label className="text-xs text-muted-foreground">광고규격</Label>
               <Input
                 value={adInfo ? `${adInfo.name} (${adInfo.height}×${adInfo.width}mm)` : adInfoName}

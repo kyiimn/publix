@@ -12,6 +12,7 @@ import {
   SelectTrigger,
   SelectValue,
   UnitInput,
+  Separator,
 } from '@publix/ui';
 import { Scaling } from 'lucide-react';
 import type { ImageObjectFit, TextWrapMode } from 'layout-element/react';
@@ -269,7 +270,7 @@ export function ImageStyleDialog({
           {/* X / Y / 너비 / 높이 — objectFit이 'none'일 때만 표시 */}
           {positionEditable && (
             <>
-              <div className="border-t" />
+              <Separator />
               <div className="flex items-center gap-2">
                 <span className="text-xs text-muted-foreground w-16 shrink-0">X</span>
                 <UnitInput
@@ -321,7 +322,7 @@ export function ImageStyleDialog({
             </>
           )}
 
-          <div className="border-t" />
+          <Separator />
 
           {/* textWrapOffset — 상/하/좌/우 십자 배열 */}
           <div className="flex flex-col gap-1.5">
@@ -376,7 +377,7 @@ export function ImageStyleDialog({
               />
             </div>
 
-            <div className="border-t" />
+            <Separator />
             {/* textWrapMode */}
             <div className="flex items-center gap-2">
               <span className="text-xs text-muted-foreground w-16 shrink-0">모드</span>

@@ -8,6 +8,7 @@ import {
   SelectItem,
   SelectTrigger,
   SelectValue,
+  Separator,
   cn,
 } from '@publix/ui';
 import { Trash2, Plus, Pencil } from 'lucide-react';
@@ -273,7 +274,8 @@ export function TextStylePresetEditor({
         </form>
       )}
 
-      <div className="flex items-center gap-2 border-t pt-3">
+      <Separator className="mt-1" />
+      <div className="flex items-center gap-2 pt-1">
         {mode !== 'create' && (
           <Button
             type="button"

@@ -18,6 +18,7 @@ import {
   SelectValue,
   cmykToHex,
   cn,
+  Separator,
 } from '@publix/ui';
 import { fetchApi } from '@publix/core';
 import type { ColorInfoListResponse } from '@publix/dto';
@@ -359,7 +360,7 @@ export function TdStyleDialog({
             </div>
           </div>
 
-          <div className="border-t" />
+          <Separator />
 
           {/* 테두리 — 상/좌/우/하 십자 배치, 각 면마다 굵기/스타일/색상 */}
           <div className="flex flex-col gap-1.5">
@@ -376,7 +377,7 @@ export function TdStyleDialog({
             </div>
           </div>
 
-          <div className="border-t" />
+          <Separator />
 
           {/* 배경색 */}
           <div className="flex items-center gap-2">
@@ -433,7 +434,7 @@ export function TdStyleDialog({
             </span>
           </div>
 
-          <div className="border-t" />
+          <Separator />
 
           {/* 대각선 */}
           <div className="flex flex-col gap-1.5">

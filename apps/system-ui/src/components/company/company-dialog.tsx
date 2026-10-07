@@ -20,6 +20,7 @@ import {
   Button,
   Input,
   Label,
+  Separator,
 } from '@publix/ui';
 
 const companyFormSchema = z.object({
@@ -187,7 +188,7 @@ export function CompanyDialog({
                 )}
               </div>
 
-              <div className="border-t pt-4" />
+              <Separator />
 
               <div className="grid gap-2">
                 <Label htmlFor="mediaLimit">매체 제한</Label>

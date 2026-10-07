@@ -16,6 +16,7 @@ import {
   SelectItem,
   SelectTrigger,
   SelectValue,
+  Separator,
 } from '@publix/ui';
 import {
   type MediaResponse,
@@ -247,7 +248,7 @@ export function MediaAiDialog({
               </p>
             </div>
 
-            <div className="border-t" />
+            <Separator />
 
             <div className="grid gap-2">
               <Label htmlFor="ai-api-key">
@@ -326,7 +327,7 @@ export function MediaAiDialog({
               )}
             </div>
 
-            <div className="border-t" />
+            <Separator />
 
             <div className="flex items-center gap-2">
               <input

@@ -152,7 +152,8 @@ export function ColumnSettingPanel({
       </div>
 
       {showSummary && (
-        <div className="text-xs space-y-1 pt-2 border-t">
+        <div className="text-xs space-y-1">
+          <Separator className="mb-2" />
           <div className="flex justify-between">
             <span className="text-muted-foreground">편집 가능 너비</span>
             <span className="font-mono">{editableWidth.toFixed(1)} mm</span>

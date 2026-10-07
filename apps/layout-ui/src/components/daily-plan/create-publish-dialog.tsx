@@ -18,6 +18,7 @@ import {
   Input,
   Label,
   DatePicker,
+  Separator,
 } from '@publix/ui';
 import { fetchApi, buildQueryString } from '@publix/core';
 
@@ -301,7 +302,7 @@ export function CreatePublishDialog({
           </div>
 
           {/* ─── 구분선 ─── */}
-          <div className="border-t" />
+          <Separator />
 
           {/* 요일 선택 */}
           <div className="grid gap-2">

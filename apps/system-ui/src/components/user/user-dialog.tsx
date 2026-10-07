@@ -26,6 +26,7 @@ import {
   SelectItem,
   SelectTrigger,
   SelectValue,
+  Separator,
 } from '@publix/ui';
 
 type LoginIdCheckState =
@@ -322,7 +323,7 @@ export function UserDialog({
                 <Label htmlFor="companyName">업체명</Label>
                 <Input id="companyName" value={companyName} disabled />
               </div>
-              <div className="border-t" />
+              <Separator />
               {/* Two-column layout */}
               <div className="grid grid-cols-2 gap-x-6 gap-y-4">
                 {/* Column 1: Account info */}
@@ -405,7 +406,7 @@ export function UserDialog({
                       <p className="text-sm text-destructive">{fieldErrors.passwordConfirm.join(', ')}</p>
                     )}
                   </div>
-                  <div className="border-t" />
+                  <Separator />
                   <div className="flex items-center gap-2">
                     <Checkbox
                       id="isAdmin"
@@ -499,7 +500,7 @@ export function UserDialog({
                     )}
                   </div>
 
-                  <div className="border-t" />
+                  <Separator />
 
                   <div className="flex items-center gap-2">
                     <Checkbox

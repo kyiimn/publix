@@ -15,6 +15,7 @@ import {
   SelectTrigger,
   SelectValue,
   UnitInput,
+  Separator,
 } from '@publix/ui';
 import { useUnits } from '@/contexts/unit-context';
 import { DEFAULT_FONT_SIZE } from 'layout-element/react';
@@ -207,7 +208,7 @@ export function TextStylePresetItemDialog({
               </SelectContent>
             </Select>
           </div>
-          <div className="border-t" />
+          <Separator />
           <div className="grid gap-2">
             <Label htmlFor="entry-key">항목</Label>
             <Select value={definition?.key ?? ''} onValueChange={(v) => { handleEntryChange(v ?? ''); }} disabled={isEditMode}>

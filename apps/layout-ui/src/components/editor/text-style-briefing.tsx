@@ -1,3 +1,4 @@
+import { Separator } from '@publix/ui';
 import type { TextStyle, ParagraphStyle } from 'layout-element/react';
 
 const FONT_WEIGHT_LABELS: Record<number, string> = {
@@ -80,7 +81,7 @@ export function TextStyleBriefing({ textStyle }: TextStyleBriefingProps): React.
       <BriefingRow label="자간" value={formatPercent(textStyle.letterSpacing)} />
       <BriefingRow label="공백비율" value={formatPercent(textStyle.spaceRatio)} />
       <BriefingRow label="색상" value={textStyle.color ?? '-'} />
-      <div className="border-t my-1" />
+      <Separator className="my-1" />
       <BriefingRow label="행간" value={formatPercent(textStyle.lineGap)} />
       <BriefingRow label="들여쓰기" value={formatPercent(textStyle.indent)} />
       <BriefingRow label="행높이" value={lineHeightMm != null ? `${lineHeightMm.toFixed(1)}mm` : '-'} />

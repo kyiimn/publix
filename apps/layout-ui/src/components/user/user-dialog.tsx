@@ -26,6 +26,7 @@ import {
   SelectItem,
   SelectTrigger,
   SelectValue,
+  Separator,
 } from '@publix/ui';
 import { useSelectDefault } from '@/hooks/use-select-default';
 
@@ -400,7 +401,7 @@ export function UserDialog({
                       <p className="text-sm text-destructive">{fieldErrors.passwordConfirm.join(', ')}</p>
                     )}
                   </div>
-                  <div className="border-t" />
+                  <Separator />
                   <div className="flex items-center gap-2">
                     <Checkbox
                       id="isAdmin"
@@ -494,7 +495,7 @@ export function UserDialog({
                     )}
                   </div>
 
-                  <div className="border-t" />
+                  <Separator />
 
                   <div className="flex items-center gap-2">
                     <Checkbox

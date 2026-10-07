@@ -20,6 +20,7 @@ import {
   Button,
   Input,
   Label,
+  Separator,
 } from '@publix/ui';
 
 const deptFormSchema = z.object({
@@ -167,7 +168,7 @@ export function DeptDialog({
                 <Input id="companyName" value={companyName} disabled />
               </div>
 
-              <div className="border-t" />
+              <Separator />
 
               {isEdit && dept && (
                 <div className="grid gap-2">

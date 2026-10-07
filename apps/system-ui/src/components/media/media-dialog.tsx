@@ -21,6 +21,7 @@ import {
   Input,
   Label,
   TimePicker,
+  Separator,
 } from '@publix/ui';
 
 const mediaFormSchema = z.object({
@@ -178,7 +179,7 @@ export function MediaDialog({
                 <Input id="companyName" value={companyName} disabled />
               </div>
 
-              <div className="border-t" />
+              <Separator />
 
               {isEdit && media && (
                 <div className="grid gap-2">
@@ -215,7 +216,7 @@ export function MediaDialog({
                 </div>
               </div>
 
-              <div className="border-t pt-4" />
+              <Separator />
 
               <div className="grid gap-2">
                 <Label>발행 요일</Label>
@@ -227,8 +228,8 @@ export function MediaDialog({
                         key={i}
                         type="button"
                         className={`flex size-8 items-center justify-center text-sm font-medium transition-colors ${selected
-                            ? 'bg-primary text-primary-foreground'
-                            : 'bg-muted text-muted-foreground hover:bg-muted/80'
+                          ? 'bg-primary text-primary-foreground'
+                          : 'bg-muted text-muted-foreground hover:bg-muted/80'
                           }`}
                         onClick={() =>
                           setForm((prev) => ({
@@ -263,7 +264,7 @@ export function MediaDialog({
                 )}
               </div>
 
-              <div className="border-t pt-4" />
+              <Separator />
 
               <div className="grid gap-2">
                 <Label>서버 작업 시간</Label>
@@ -276,7 +277,7 @@ export function MediaDialog({
                   <p className="text-sm text-destructive">{fieldErrors.serverJobTime.join(', ')}</p>
                 )}
               </div>
-              <div className="border-t" />
+              <Separator />
 
               <div className="flex items-center gap-2">
                 <input
