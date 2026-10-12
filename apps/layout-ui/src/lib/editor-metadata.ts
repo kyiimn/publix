@@ -31,7 +31,7 @@ import type { ZoomMode, ToolbarMode } from '@/components/editor';
 import type { ArticlePaneFilters, ImagePaneFilters, AdPaneFilters } from '@/components/editor/pane';
 
 /** Sidebar active tab type. */
-export type SidebarTab = 'article' | 'image' | 'pattern' | 'ad';
+export type SidebarTab = 'article' | 'image' | 'pattern' | 'ad' | 'property';
 
 /** pageData에서 EditorMetadata를 저장하는 키. */
 export const EDITOR_METADATA_KEY = '_editorMetadata' as const;

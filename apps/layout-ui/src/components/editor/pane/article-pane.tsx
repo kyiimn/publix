@@ -27,9 +27,9 @@ import {
   AlertDialogTitle,
   DatePicker,
   Input,
-  Tabs,
-  TabsList,
-  TabsTrigger,
+  ToggleGroup,
+  ToggleGroupItem,
+  SplitPaneBar,
   Select,
   SelectContent,
   SelectItem,
@@ -445,7 +445,6 @@ export function ArticlePane({
   }, []);
 
   const containerRef = React.useRef<HTMLDivElement>(null);
-  const [resizing, setResizing] = React.useState(false);
 
   const handleResize = React.useCallback((clientY: number): void => {
     const container = containerRef.current;
@@ -454,14 +453,6 @@ export function ArticlePane({
     const ratio = (clientY - rect.top) / rect.height;
     onListRatioChange(Math.max(0.1, Math.min(0.9, ratio)));
   }, [onListRatioChange]);
-
-  const handleResizeStart = React.useCallback((): void => {
-    setResizing(true);
-  }, []);
-
-  const handleResizeEnd = React.useCallback((): void => {
-    setResizing(false);
-  }, []);
 
   return (
     <div className="flex h-full flex-col gap-2 p-2">
@@ -524,15 +515,19 @@ export function ArticlePane({
             ))}
           </SelectContent>
         </Select>
-        <Tabs
-          value={isFixed}
-          onValueChange={(v) => onFiltersChange(updateFilters(filters, { isFixed: v as 'unfixed' | 'fixed' }))}
+        <ToggleGroup
+          variant="outline"
+          size="sm"
+          spacing={0}
+          value={[isFixed]}
+          onValueChange={(vals) => {
+            if (vals.length === 0) return;
+            onFiltersChange(updateFilters(filters, { isFixed: vals[0] as 'unfixed' | 'fixed' }));
+          }}
         >
-          <TabsList className="h-8">
-            <TabsTrigger value="unfixed">비고정</TabsTrigger>
-            <TabsTrigger value="fixed">고정</TabsTrigger>
-          </TabsList>
-        </Tabs>
+          <ToggleGroupItem value="unfixed">비고정</ToggleGroupItem>
+          <ToggleGroupItem value="fixed">고정</ToggleGroupItem>
+        </ToggleGroup>
         <div className="flex-1" />
         <Button
           type="button"
@@ -575,12 +570,7 @@ export function ArticlePane({
             </ContextMenuContent>
           </ContextMenu>
         </div>
-        <VerticalResizer
-          onResizeStart={handleResizeStart}
-          onResize={handleResize}
-          onResizeEnd={handleResizeEnd}
-          active={resizing}
-        />
+        <SplitPaneBar orientation="vertical" onResize={handleResize} />
         <div style={{ height: `${(1 - listRatio) * 100}%` }} className="min-h-0 overflow-auto border bg-muted/30 p-3 text-sm">
           {selectedArticle ? (
             <div className="flex h-full flex-col gap-2">
@@ -637,69 +627,6 @@ export function ArticlePane({
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
-    </div>
-  );
-}
-
-type VerticalResizerProps = {
-  onResizeStart: () => void;
-  onResize: (clientY: number) => void;
-  onResizeEnd: () => void;
-  active: boolean;
-};
-
-function VerticalResizer({
-  onResizeStart,
-  onResize,
-  onResizeEnd,
-  active,
-}: VerticalResizerProps): React.ReactElement {
-  const [dragging, setDragging] = React.useState(false);
-
-  const handlePointerDown = React.useCallback(
-    (e: React.PointerEvent<HTMLDivElement>): void => {
-      setDragging(true);
-      onResizeStart();
-      (e.target as HTMLDivElement).setPointerCapture(e.pointerId);
-    },
-    [onResizeStart],
-  );
-
-  const handlePointerMove = React.useCallback(
-    (e: React.PointerEvent<HTMLDivElement>): void => {
-      if (!dragging) return;
-      onResize(e.clientY);
-    },
-    [dragging, onResize],
-  );
-
-  const handlePointerUp = React.useCallback(
-    (e: React.PointerEvent<HTMLDivElement>): void => {
-      setDragging(false);
-      onResizeEnd();
-      (e.target as HTMLDivElement).releasePointerCapture(e.pointerId);
-    },
-    [onResizeEnd],
-  );
-
-  return (
-    <div
-      role="separator"
-      aria-orientation="horizontal"
-      onPointerDown={handlePointerDown}
-      onPointerMove={handlePointerMove}
-      onPointerUp={handlePointerUp}
-      className={cn(
-        'shrink-0 cursor-row-resize py-1.5',
-      )}
-    >
-      <div
-        className={cn(
-          'bg-border transition-colors',
-          dragging || active ? 'bg-primary' : 'hover:bg-primary/60',
-        )}
-        style={{ height: '4px' }}
-      />
     </div>
   );
 }

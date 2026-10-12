@@ -36,6 +36,14 @@ export type EditorSidebarHandle = {
     imageFilters: ImagePaneFilters;
     adFilters: AdPaneFilters;
   };
+  /**
+   * 사이드바의 활성 탭을 외부에서 전환한다.
+   * 패널 모드에서 요소 선택 시 "속성" 탭으로 자동 전환하는 데 사용된다.
+   *
+   * @param tab - 전환할 탭
+   * @returns void
+   */
+  switchTab: (tab: SidebarTab) => void;
 };
 
 type EditorSidebarProps = {
@@ -62,6 +70,8 @@ type EditorSidebarProps = {
     imageFilters?: Partial<ImagePaneFilters>;
     adFilters?: Partial<AdPaneFilters>;
   };
+  /** "속성" 탭에 렌더링할 속성 패널. 미지정 시 "속성" 탭을 표시하지 않는다. */
+  propertyPane?: React.ReactNode;
 };
 
 const SIDEBAR_DEFAULT_WIDTH = 400;
@@ -126,6 +136,7 @@ const EditorSidebar = React.forwardRef<EditorSidebarHandle, EditorSidebarProps>(
   onToggle,
   rootRef,
   initialSidebarState,
+  propertyPane,
 }, sidebarRef): React.ReactElement {
   const [sidebarWidth, setSidebarWidth] =
     React.useState<number>(SIDEBAR_DEFAULT_WIDTH);
@@ -231,6 +242,7 @@ const EditorSidebar = React.forwardRef<EditorSidebarHandle, EditorSidebarProps>(
       imageFilters,
       adFilters,
     }),
+    switchTab: (tab: SidebarTab): void => setActiveTab(tab),
   }), [activeTab, articleFilters, imageFilters, adFilters]);
 
   const isAdOnly = role === 'ad';
@@ -253,11 +265,11 @@ const EditorSidebar = React.forwardRef<EditorSidebarHandle, EditorSidebarProps>(
         className="flex h-full shrink-0 flex-col overflow-hidden bg-background"
       >
         <Tabs value={activeTab} onValueChange={setActiveTab} className="flex h-full flex-col gap-0 bg-muted/60">
-          <TabsList className="h-auto w-full rounded-none p-0 justify-start bg-transparent border-b border-b-border">
+          <TabsList variant="line" className="h-auto w-full justify-start rounded-none border-b border-b-border p-0">
             {isAdOnly ? (
               <TabsTrigger
                 value="ad"
-                className="data-active:border-y-0 data-active:border-b-primary max-w-20!"
+                className="max-w-20"
               >
                 광고
               </TabsTrigger>
@@ -265,29 +277,37 @@ const EditorSidebar = React.forwardRef<EditorSidebarHandle, EditorSidebarProps>(
               <>
                 <TabsTrigger
                   value="article"
-                  className="data-active:border-y-0 data-active:border-b-primary max-w-20!"
+                  className="max-w-20"
                 >
                   기사
                 </TabsTrigger>
                 <TabsTrigger
                   value="image"
-                  className="data-active:border-y-0 data-active:border-b-primary max-w-20!"
+                  className="max-w-20"
                 >
                   화상
                 </TabsTrigger>
                 <TabsTrigger
                   value="pattern"
-                  className="data-active:border-y-0 data-active:border-b-primary max-w-20!"
+                  className="max-w-20"
                 >
                   패턴
                 </TabsTrigger>
                 <TabsTrigger
                   value="ad"
-                  className="data-active:border-y-0 data-active:border-b-primary max-w-20!"
+                  className="max-w-20"
                 >
                   광고
                 </TabsTrigger>
               </>
+            )}
+            {propertyPane && (
+              <TabsTrigger
+                value="property"
+                className="max-w-20"
+              >
+                속성
+              </TabsTrigger>
             )}
           </TabsList>
           <div className="flex-1 min-h-0 overflow-hidden border-l">
@@ -334,6 +354,11 @@ const EditorSidebar = React.forwardRef<EditorSidebarHandle, EditorSidebarProps>(
                   />
                 </TabsContent>
               </>
+            )}
+            {propertyPane && (
+              <TabsContent value="property" className="m-0 h-full data-active:block">
+                {propertyPane}
+              </TabsContent>
             )}
           </div>
         </Tabs>

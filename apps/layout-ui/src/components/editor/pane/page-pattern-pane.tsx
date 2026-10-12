@@ -17,13 +17,12 @@ import {
   AlertDialogFooter,
   AlertDialogHeader,
   AlertDialogTitle,
-  Tabs,
-  TabsList,
-  TabsTrigger,
+  ToggleGroup,
+  ToggleGroupItem,
+  SplitPaneBar,
   ContextMenu,
   ContextMenuContent,
   ContextMenuTrigger,
-  cn,
 } from '@publix/ui';
 import { BOX_POSITION_LABELS as POSITION_LABELS } from '@/components/editor/frame-position';
 import { PatternPreview } from '@/components/editor/pattern-preview';
@@ -265,7 +264,6 @@ export function PagePatternPane({ mediaUid, pageData }: PagePatternPaneProps): R
   }, []);
 
   const containerRef = React.useRef<HTMLDivElement>(null);
-  const [resizing, setResizing] = React.useState(false);
 
   const handleResize = React.useCallback(
     (clientY: number): void => {
@@ -278,26 +276,22 @@ export function PagePatternPane({ mediaUid, pageData }: PagePatternPaneProps): R
     [],
   );
 
-  const handleResizeStart = React.useCallback((): void => {
-    setResizing(true);
-  }, []);
-
-  const handleResizeEnd = React.useCallback((): void => {
-    setResizing(false);
-  }, []);
-
   return (
     <div className="flex h-full flex-col gap-2 p-2">
       <div className="flex flex-wrap items-center gap-1.5">
-        <Tabs
-          value={typeFilter}
-          onValueChange={(v) => setTypeFilter(v as PagePatternType)}
+        <ToggleGroup
+          variant="outline"
+          size="sm"
+          spacing={0}
+          value={[typeFilter]}
+          onValueChange={(vals) => {
+            if (vals.length === 0) return;
+            setTypeFilter(vals[0] as PagePatternType);
+          }}
         >
-          <TabsList className="h-8">
-            <TabsTrigger value="ELEMENT">요소</TabsTrigger>
-            <TabsTrigger value="TEXTSTYLE">스타일</TabsTrigger>
-          </TabsList>
-        </Tabs>
+          <ToggleGroupItem value="ELEMENT">요소</ToggleGroupItem>
+          <ToggleGroupItem value="TEXTSTYLE">스타일</ToggleGroupItem>
+        </ToggleGroup>
       </div>
       {listError && (
         <div className="border border-destructive/50 bg-destructive/10 px-3 py-2 text-xs text-destructive">
@@ -329,12 +323,7 @@ export function PagePatternPane({ mediaUid, pageData }: PagePatternPaneProps): R
             </ContextMenuContent>
           </ContextMenu>
         </div>
-        <VerticalResizer
-          onResizeStart={handleResizeStart}
-          onResize={handleResize}
-          onResizeEnd={handleResizeEnd}
-          active={resizing}
-        />
+        <SplitPaneBar orientation="vertical" onResize={handleResize} />
         <div style={{ height: `${(1 - listRatio) * 100}%` }} className="min-h-0 overflow-auto border bg-muted/30 p-3 text-sm">
           {selectedPattern ? (
             <div className="flex h-full flex-col gap-2">
@@ -428,67 +417,6 @@ export function PagePatternPane({ mediaUid, pageData }: PagePatternPaneProps): R
           uid={selectedPattern.uid}
         />
       )}
-    </div>
-  );
-}
-
-type VerticalResizerProps = {
-  onResizeStart: () => void;
-  onResize: (clientY: number) => void;
-  onResizeEnd: () => void;
-  active: boolean;
-};
-
-function VerticalResizer({
-  onResizeStart,
-  onResize,
-  onResizeEnd,
-  active,
-}: VerticalResizerProps): React.ReactElement {
-  const [dragging, setDragging] = React.useState(false);
-
-  const handlePointerDown = React.useCallback(
-    (e: React.PointerEvent<HTMLDivElement>): void => {
-      setDragging(true);
-      onResizeStart();
-      (e.target as HTMLDivElement).setPointerCapture(e.pointerId);
-    },
-    [onResizeStart],
-  );
-
-  const handlePointerMove = React.useCallback(
-    (e: React.PointerEvent<HTMLDivElement>): void => {
-      if (!dragging) return;
-      onResize(e.clientY);
-    },
-    [dragging, onResize],
-  );
-
-  const handlePointerUp = React.useCallback(
-    (e: React.PointerEvent<HTMLDivElement>): void => {
-      setDragging(false);
-      onResizeEnd();
-      (e.target as HTMLDivElement).releasePointerCapture(e.pointerId);
-    },
-    [onResizeEnd],
-  );
-
-  return (
-    <div
-      role="separator"
-      aria-orientation="horizontal"
-      onPointerDown={handlePointerDown}
-      onPointerMove={handlePointerMove}
-      onPointerUp={handlePointerUp}
-      className={cn('shrink-0 cursor-row-resize py-1.5')}
-    >
-      <div
-        className={cn(
-          'bg-border transition-colors',
-          dragging || active ? 'bg-primary' : 'hover:bg-primary/60',
-        )}
-        style={{ height: '4px' }}
-      />
     </div>
   );
 }

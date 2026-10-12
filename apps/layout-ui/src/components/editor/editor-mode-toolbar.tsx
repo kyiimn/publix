@@ -24,6 +24,9 @@ import {
   PenTool,
   SquareDashed,
   Settings2,
+  Undo2,
+  Redo2,
+  Trash2,
 } from 'lucide-react';
 
 /**
@@ -93,6 +96,18 @@ type EditorModeToolbarProps = {
   editorRole: LayoutEditorRole | undefined;
   /** 문서 설정 다이얼로그 열기 콜백. */
   onDocumentSettingOpen: () => void;
+  /** 실행 취소 가능 여부. 미지정 시 편집 버튼 그룹을 표시하지 않는다. */
+  canUndo?: boolean;
+  /** 다시 실행 가능 여부. */
+  canRedo?: boolean;
+  /** 실행 취소 콜백. 미지정 시 편집 버튼 그룹을 표시하지 않는다. */
+  onUndo?: () => void;
+  /** 다시 실행 콜백. */
+  onRedo?: () => void;
+  /** 선택된 레이아웃 수. 0이면 삭제 버튼 비활성화. */
+  selectedLayoutCount?: number;
+  /** 삭제 클릭 콜백. */
+  onDeleteClick?: () => void;
 };
 
 /**
@@ -147,9 +162,79 @@ export function EditorModeToolbar({
   onShowPlaceholderBordersChange,
   editorRole,
   onDocumentSettingOpen,
+  canUndo,
+  canRedo,
+  onUndo,
+  onRedo,
+  selectedLayoutCount,
+  onDeleteClick,
 }: EditorModeToolbarProps): React.ReactElement {
+  const showEditActions = onUndo !== undefined && onRedo !== undefined && onDeleteClick !== undefined;
+
   return (
     <div className="flex w-11 shrink-0 flex-col items-center gap-1 border-r bg-card py-2">
+      {showEditActions && (
+        <>
+          <Tooltip>
+            <TooltipTrigger
+              render={(props) => (
+                <Button
+                  {...props}
+                  type="button"
+                  variant="ghost"
+                  size="icon"
+                  onClick={onUndo}
+                  disabled={!canUndo}
+                  className="size-8"
+                  aria-label="실행 취소"
+                >
+                  <Undo2 className="size-4" />
+                </Button>
+              )}
+            />
+            <TooltipContent side="right">실행 취소</TooltipContent>
+          </Tooltip>
+          <Tooltip>
+            <TooltipTrigger
+              render={(props) => (
+                <Button
+                  {...props}
+                  type="button"
+                  variant="ghost"
+                  size="icon"
+                  onClick={onRedo}
+                  disabled={!canRedo}
+                  className="size-8"
+                  aria-label="다시 실행"
+                >
+                  <Redo2 className="size-4" />
+                </Button>
+              )}
+            />
+            <TooltipContent side="right">다시 실행</TooltipContent>
+          </Tooltip>
+          <Tooltip>
+            <TooltipTrigger
+              render={(props) => (
+                <Button
+                  {...props}
+                  type="button"
+                  variant="ghost"
+                  size="icon"
+                  onClick={onDeleteClick}
+                  disabled={selectedLayoutCount === 0}
+                  className={cn('size-8 text-destructive hover:text-destructive', selectedLayoutCount === 0 && 'opacity-50')}
+                  aria-label="요소 삭제"
+                >
+                  <Trash2 className="size-4" />
+                </Button>
+              )}
+            />
+            <TooltipContent side="right">요소 삭제</TooltipContent>
+          </Tooltip>
+          <Separator className="my-1 w-6" />
+        </>
+      )}
       {TOOLBAR_ITEMS.map((item, index) => (
         <React.Fragment key={item.mode}>
           {item.separatorAfter && index > 0 ? <Separator className="my-1 w-6" /> : null}

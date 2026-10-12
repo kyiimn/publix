@@ -1,6 +1,5 @@
 import * as React from 'react';
-import { ChevronRightIcon, ChevronLeftIcon } from 'lucide-react';
-import { cn } from '@publix/ui';
+import { cn, Button } from '@publix/ui';
 
 /**
  * Width (px) of the resizer column — wide enough to house the toggle button.
@@ -90,12 +89,13 @@ export const SidebarResizer = ({
           active ? 'bg-primary' : 'bg-border hover:bg-primary/60',
         )}
       />
-      <button
+      <Button
         type="button"
+        variant="ghost"
         onClick={onToggle}
         className={cn(
-          'absolute top-1/2 -translate-y-1/2 w-4 h-24 border-3 cursor-pointer',
-          'transition-all bg-accent hover:border-primary/60 peer-hover:opacity-0',
+          'absolute top-1/2 -translate-y-1/2 h-24 w-4 p-0 border border-border bg-accent',
+          'transition-all hover:border-primary/60 hover:bg-accent peer-hover:opacity-0',
         )}
         aria-label={open ? '사이드바 접기' : '사이드바 펼치기'}
       />
