@@ -35,8 +35,6 @@ import {
 import type { ColumnSetting } from '@/components/editor/column-setting';
 import type { TextStyleSetting, ParagraphStyleSetting } from '@/components/editor/text-style';
 import { EditorSidebar, PlaceGunPanel, type EditorSidebarHandle } from '@/components/editor/pane';
-import { PropertyPane } from '@/components/editor/pane/property';
-import { getEditorPropertyType } from '@/lib/editor-property-type';
 import { ZoomBar, type ZoomMode } from '@/components/editor/zoom-bar';
 import { EditorToolbar } from '@/components/editor/editor-toolbar';
 import { EditorBottomBar } from '@/components/editor/editor-bottom-bar';
@@ -200,7 +198,6 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
 }, ref): React.ReactElement {
   const mediaUid = pageInfo?.mediaUid;
   const isViewer = role === 'viewer';
-  const isPanelMode = getEditorPropertyType() === 'panel';
   const [resourcesReady, setResourcesReady] = React.useState(false);
   const [pageData, setDocumentData] = React.useState<PageData>(() =>
     applyRoleToPageData(ensureIdsDeep(initialPageData), role),
@@ -1257,18 +1254,6 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
     [selectedLayouts],
   );
 
-  // 패널 모드: 요소가 새로 선택되면(선택 0 → N) 사이드바를 "속성" 탭으로 자동 전환한다.
-  const prevSelectionCountRef = React.useRef(0);
-  React.useEffect(() => {
-    const count = selectedLayouts.length;
-    const prev = prevSelectionCountRef.current;
-    prevSelectionCountRef.current = count;
-    if (!isPanelMode) return;
-    if (count > 0 && prev === 0) {
-      sidebarRef.current?.switchTab('property');
-    }
-  }, [selectedLayouts.length, isPanelMode]);
-
   return (
     <EditManagerProvider editManager={editManagerForProvider}>
       <div
@@ -1283,7 +1268,7 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
             <Loader2 className="size-8 animate-spin text-muted-foreground" />
           </div>
         )}
-        {!isViewer && !isPanelMode && (
+        {!isViewer && (
           <EditorToolbar
             ref={toolbarRef}
             canUndo={canUndo}
@@ -1344,12 +1329,6 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
               onShowPlaceholderBordersChange={setShowPlaceholderBorders}
               editorRole={role}
               onDocumentSettingOpen={handleDocumentSettingOpen}
-              canUndo={isPanelMode ? canUndo : undefined}
-              canRedo={isPanelMode ? canRedo : undefined}
-              onUndo={isPanelMode ? handleUndo : undefined}
-              onRedo={isPanelMode ? handleRedo : undefined}
-              selectedLayoutCount={isPanelMode ? selectedLayouts.length : undefined}
-              onDeleteClick={isPanelMode ? handleDeleteClick : undefined}
             />
           )}
           <div ref={previewRef} className="relative flex-1 min-w-0 min-h-0 bg-muted/90">
@@ -1400,59 +1379,11 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
               imageFilters: initialEditorMetadata.imageFilters,
               adFilters: initialEditorMetadata.adFilters,
             } : undefined}
-              propertyPane={isPanelMode ? (
-                <PropertyPane
-                  selectedLayoutCount={selectedLayouts.length}
-                  positionValue={selectionFrameStyle?.position ?? null}
-                  onPositionChange={handlePositionChange}
-                  onZIndexOrderChange={handleZIndexOrderChange}
-                  onFlipLayoutClick={handleFlipLayoutClick}
-                  frameStyle={selectionFrameStyle}
-                  onFrameStyleChange={handlePopoverFrameStyleChange}
-                  frameDimensions={computeFrameDimensions(selectedLayouts)}
-                  onFrameDimensionChange={handleFrameDimensionChange}
-                  onPaddingChange={handlePaddingChange}
-                  textStyle={selectionTextStyle}
-                  onTextStyleChange={handleToolbarTextStyleChange}
-                  paragraphStyle={selectionParagraphStyle}
-                  onParagraphStyleChange={handlePopoverParagraphStyleChange}
-                  textFrameFrameCount={textFrameFrameCount}
-                  selectionKey={selectionKey}
-                  onSelectClose={handleSelectCloseRestoreFocus}
-                  imageStyle={selectionImageStyle}
-                  onImageStyleChange={handlePopoverImageStyleChange}
-                  imageFrameCount={imageFrameCount}
-                  tableContextActive={tableContextActive}
-                  cellBlockActive={cellBlockActive}
-                  onInsertRowAbove={insertRowAbove}
-                  onInsertRowBelow={insertRowBelow}
-                  onInsertColLeft={insertColLeft}
-                  onInsertColRight={insertColRight}
-                  onDeleteRow={deleteTableRow}
-                  onDeleteCol={deleteTableCol}
-                  canMerge={canMerge}
-                  canUnmerge={canUnmerge}
-                  onMerge={mergeCells}
-                  onUnmerge={unmergeCell}
-                  canEqualize={canEqualize}
-                  onEqualizeColWidth={equalizeColWidth}
-                  onEqualizeRowHeight={equalizeRowHeight}
-                  selectedCellCount={selectedCellCount}
-                  onApplyTableBorder={handleApplyTableBorder}
-                  tdStyle={selectionTdStyle}
-                  onTdStyleChange={handlePopoverTdStyleChange}
-                  onApplyTableDiagonal={handleApplyTableDiagonal}
-                  onDocumentSettingOpen={handleDocumentSettingOpen}
-                  pageWidth={width}
-                  pageHeight={height}
-                  columnSetting={columnSetting}
-                />
-              ) : undefined}
             />
           )}
         </div>
 
-        {!isViewer && !isPanelMode && (
+        {!isViewer && (
           <EditorBottomBar aiFitMode={aiFitMode} onAiFitModeChange={setAiFitMode} frameDimensions={computeFrameDimensions(selectedLayouts)} onFrameDimensionChange={handleFrameDimensionChange} onPaddingChange={handlePaddingChange} />
         )}
 

@@ -38,7 +38,6 @@ export type EditorSidebarHandle = {
   };
   /**
    * 사이드바의 활성 탭을 외부에서 전환한다.
-   * 패널 모드에서 요소 선택 시 "속성" 탭으로 자동 전환하는 데 사용된다.
    *
    * @param tab - 전환할 탭
    * @returns void
@@ -70,8 +69,6 @@ type EditorSidebarProps = {
     imageFilters?: Partial<ImagePaneFilters>;
     adFilters?: Partial<AdPaneFilters>;
   };
-  /** "속성" 탭에 렌더링할 속성 패널. 미지정 시 "속성" 탭을 표시하지 않는다. */
-  propertyPane?: React.ReactNode;
 };
 
 const SIDEBAR_DEFAULT_WIDTH = 400;
@@ -136,7 +133,6 @@ const EditorSidebar = React.forwardRef<EditorSidebarHandle, EditorSidebarProps>(
   onToggle,
   rootRef,
   initialSidebarState,
-  propertyPane,
 }, sidebarRef): React.ReactElement {
   const [sidebarWidth, setSidebarWidth] =
     React.useState<number>(SIDEBAR_DEFAULT_WIDTH);
@@ -301,14 +297,6 @@ const EditorSidebar = React.forwardRef<EditorSidebarHandle, EditorSidebarProps>(
                 </TabsTrigger>
               </>
             )}
-            {propertyPane && (
-              <TabsTrigger
-                value="property"
-                className="max-w-20"
-              >
-                속성
-              </TabsTrigger>
-            )}
           </TabsList>
           <div className="flex-1 min-h-0 overflow-hidden border-l">
             {isAdOnly ? (
@@ -354,11 +342,6 @@ const EditorSidebar = React.forwardRef<EditorSidebarHandle, EditorSidebarProps>(
                   />
                 </TabsContent>
               </>
-            )}
-            {propertyPane && (
-              <TabsContent value="property" className="m-0 h-full data-active:block">
-                {propertyPane}
-              </TabsContent>
             )}
           </div>
         </Tabs>
