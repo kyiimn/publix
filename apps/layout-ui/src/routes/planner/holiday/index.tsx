@@ -199,7 +199,7 @@ function HolidayPage(): React.ReactElement {
               </Button>
               <Button
                 variant="outline"
-                className="border-destructive/50 text-destructive hover:border-destructive hover:bg-destructive hover:text-white"
+                className="border-destructive/50 text-destructive hover:border-destructive hover:bg-destructive hover:text-background"
                 onClick={() => setDeleteAllAlertOpen(true)}
               >
                 <Trash2 className="mr-1 h-4 w-4" />
