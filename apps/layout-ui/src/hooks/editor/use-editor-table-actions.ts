@@ -62,7 +62,7 @@ export type UseEditorTableActionsResult = {
  *   syncPageDataFromElement,
  *   pushSnapshot,
  * });
- * <EditorToolbar
+ * <EditorRibbon
  *   cellBlockActive={tableActions.cellBlockActive}
  *   onInsertRowAbove={tableActions.insertRowAbove}
  *   // ...

@@ -35,6 +35,8 @@ import {
 } from '@/icons';
 import { type ZIndexOrder, type ToolbarColorOption, getColorHex } from './shared';
 import { type PartialFrameStyle, type FrameStyle } from '@/components/editor/popover';
+import type { FrameDimensions } from '@/components/editor/layout-editor-utils';
+import { RibbonGroup, RibbonStack, RibbonRow, RibbonGrid } from '@/components/editor/ribbon-group';
 
 
 
@@ -59,11 +61,14 @@ type FrameToolbarGroupProps = {
   onFlipLayoutClick: () => void;
   onFrameStyleChange: (partial: PartialFrameStyle) => void;
   frameStyle: PartialFrameStyle | undefined;
-  /** 공유 색상 옵션 (EditorToolbar에서 로드). 그룹 언마운트 시에도 유지된다. */
+  /** 공유 색상 옵션 (EditorRibbon에서 로드). 그룹 언마운트 시에도 유지된다. */
   colorOptions: ToolbarColorOption[];
-  /** 프레임 테두리 브러시 굵기 — 셀/프레임 선택과 동기화하지 않는 로컬 값. EditorToolbar에서 유지한다. */
+  /** 프레임 테두리 브러시 굵기 — 셀/프레임 선택과 동기화하지 않는 로컬 값. EditorRibbon에서 유지한다. */
   brushWidth: number;
   onBrushWidthChange: (width: number) => void;
+  frameDimensions?: FrameDimensions;
+  onFrameDimensionChange?: (field: 'x' | 'y' | 'w' | 'h', value: number) => void;
+  onPaddingChange?: (field: 'pt' | 'pr' | 'pb' | 'pl', value: number) => void;
 };
 
 const FrameToolbarGroupImpl = ({
@@ -78,8 +83,41 @@ const FrameToolbarGroupImpl = ({
   colorOptions,
   brushWidth,
   onBrushWidthChange,
+  frameDimensions,
+  onFrameDimensionChange,
+  onPaddingChange,
 }: FrameToolbarGroupProps): React.ReactElement => {
   const disabled = selectedLayoutCount === 0;
+
+  const isStatic = frameDimensions && !frameDimensions.mixedPosition && frameDimensions.position === 'static';
+  const xUnit = isStatic ? '단' : 'mm';
+  const yUnit = isStatic ? '라인' : 'mm';
+  const dimDisabled = !frameDimensions || frameDimensions.mixedPosition;
+  const dimValue = (field: 'x' | 'y' | 'w' | 'h'): number | null =>
+    frameDimensions && !frameDimensions.mixedPosition ? (frameDimensions[field] ?? null) : null;
+  const handleDimChange = (field: 'x' | 'y' | 'w' | 'h') => (e: React.ChangeEvent<HTMLInputElement>): void => {
+    const v = Number(e.target.value);
+    if (isNaN(v)) return;
+    onFrameDimensionChange?.(field, v);
+  };
+  type PaddingField = 'pt' | 'pr' | 'pb' | 'pl';
+  const paddingValue = (field: PaddingField): number | null =>
+    frameDimensions && !frameDimensions.mixedPosition ? (frameDimensions[field] ?? null) : null;
+  const handlePaddingChange = (field: PaddingField) => (e: React.ChangeEvent<HTMLInputElement>): void => {
+    const v = Number(e.target.value);
+    if (isNaN(v)) return;
+    onPaddingChange?.(field, v);
+  };
+  const PADDING_FIELDS: ReadonlyArray<{
+    field: PaddingField;
+    icon: React.FC<React.SVGProps<SVGSVGElement>>;
+    side: string;
+  }> = [
+    { field: 'pt', icon: BorderTopIcon, side: '위' },
+    { field: 'pr', icon: BorderRightIcon, side: '오른쪽' },
+    { field: 'pb', icon: BorderBottomIcon, side: '아래' },
+    { field: 'pl', icon: BorderLeftIcon, side: '왼쪽' },
+  ];
 
   const [brushStyle, setBrushStyle] = React.useState<FrameBorderStyle>('solid');
   const [brushColor, setBrushColor] = React.useState<string | null>(null);
@@ -148,53 +186,118 @@ const FrameToolbarGroupImpl = ({
   }, [disabled, onFrameStyleChange]);
 
   return (
-    <div className="flex flex-nowrap items-center gap-1.5" role="group" aria-label="프레임">
-      <label className="text-sm pl-1">프레임</label>
-      <Tooltip>
-        <Tabs
-          value={positionValue}
-          onValueChange={(value): void => {
-            if (value === null) return;
-            onPositionChange(value as FramePosition);
-          }}
-          className="flex-row gap-0 h-7"
-        >
+    <>
+      <RibbonGroup label="위치">
+        <RibbonStack>
+          <RibbonRow>
+            <Tooltip>
+              <Tabs
+                value={positionValue}
+                onValueChange={(value): void => {
+                  if (value === null) return;
+                  onPositionChange(value as FramePosition);
+                }}
+                className="flex-row gap-0 h-7"
+              >
+                <TooltipTrigger
+                  render={
+                    <TabsList className="h-7" aria-label="프레임 position 전환">
+                      <TabsTrigger
+                        value="static"
+                        disabled={selectedLayoutCount === 0}
+                        className="px-2 text-xs"
+                      >
+                        정적
+                      </TabsTrigger>
+                      <TabsTrigger
+                        value="absolute"
+                        disabled={selectedLayoutCount === 0}
+                        className="px-2 text-xs"
+                      >
+                        절대
+                      </TabsTrigger>
+                    </TabsList>
+                  }
+                />
+              </Tabs>
+              <TooltipContent>프레임 위치 기준 (정적: 컬럼 그리드 / 절대: mm 좌표)</TooltipContent>
+            </Tooltip>
+          </RibbonRow>
+          <RibbonRow>
+            <span className="w-4 shrink-0 text-[11px] text-muted-foreground">X</span>
+            <UnitInput
+              value={dimValue('x')}
+              onChange={handleDimChange('x')}
+              unit={xUnit}
+              step={isStatic ? 1 : 0.1}
+              maxDecimalDigits={isStatic ? 0 : 2}
+              disabled={dimDisabled}
+              variant="compact"
+              showStepButtons2
+              className="w-[72px]"
+            />
+          </RibbonRow>
+          <RibbonRow>
+            <span className="w-4 shrink-0 text-[11px] text-muted-foreground">Y</span>
+            <UnitInput
+              value={dimValue('y')}
+              onChange={handleDimChange('y')}
+              unit={yUnit}
+              step={isStatic ? 1 : 0.1}
+              maxDecimalDigits={isStatic ? 0 : 2}
+              disabled={dimDisabled}
+              variant="compact"
+              showStepButtons2
+              className="w-[72px]"
+            />
+          </RibbonRow>
+        </RibbonStack>
+      </RibbonGroup>
+      <RibbonGroup label="크기">
+        <RibbonStack>
+          <RibbonRow>
+            <span className="w-4 shrink-0 text-[11px] text-muted-foreground">W</span>
+            <UnitInput
+              value={dimValue('w')}
+              onChange={handleDimChange('w')}
+              unit={xUnit}
+              step={isStatic ? 1 : 0.1}
+              maxDecimalDigits={isStatic ? 0 : 2}
+              disabled={dimDisabled}
+              variant="compact"
+              showStepButtons2
+              className="w-[72px]"
+            />
+          </RibbonRow>
+          <RibbonRow>
+            <span className="w-4 shrink-0 text-[11px] text-muted-foreground">H</span>
+            <UnitInput
+              value={dimValue('h')}
+              onChange={handleDimChange('h')}
+              unit={yUnit}
+              step={isStatic ? 1 : 0.1}
+              maxDecimalDigits={isStatic ? 0 : 2}
+              disabled={dimDisabled}
+              variant="compact"
+              showStepButtons2
+              className="w-[72px]"
+            />
+          </RibbonRow>
+        </RibbonStack>
+      </RibbonGroup>
+      <RibbonGroup label="테두리">
+        <RibbonGrid cols={3}>
+        <Tooltip>
           <TooltipTrigger
-            render={
-              <TabsList className="h-7" aria-label="프레임 position 전환">
-                <TabsTrigger
-                  value="static"
-                  disabled={selectedLayoutCount === 0}
-                  className="px-2 text-xs"
-                >
-                  정적
-                </TabsTrigger>
-                <TabsTrigger
-                  value="absolute"
-                  disabled={selectedLayoutCount === 0}
-                  className="px-2 text-xs"
-                >
-                  절대
-                </TabsTrigger>
-              </TabsList>
-            }
-          />
-        </Tabs>
-        <TooltipContent>프레임 위치 기준 (정적: 컬럼 그리드 / 절대: mm 좌표)</TooltipContent>
-      </Tooltip>
-      <Separator orientation="vertical" />
-      <label className="text-sm pl-1">테두리</label>
-      <Tooltip>
-        <TooltipTrigger
-          render={(props) => (
-            <Button
-              {...props}
-              type="button"
-              variant="ghost"
-              size="icon"
-              disabled={disabled}
-              className={cn('size-7', disabled && 'opacity-50')}
-              aria-label="테두리 - 위쪽 적용"
+            render={(props) => (
+              <Button
+                {...props}
+                type="button"
+                variant="ghost"
+                size="icon"
+                disabled={disabled}
+                className={cn('size-7', disabled && 'opacity-50')}
+                aria-label="테두리 - 위쪽 적용"
               onClick={() => injectBorder('Top')}
             >
               <BorderTopIcon className="size-4" />
@@ -298,8 +401,11 @@ const FrameToolbarGroupImpl = ({
         />
         <TooltipContent>테두리 지움</TooltipContent>
       </Tooltip>
+        </RibbonGrid>
       <Separator orientation="vertical" />
-      <Tooltip>
+      <RibbonStack>
+        <RibbonRow>
+        <Tooltip>
         <TooltipTrigger
           render={(props) => (
             <IconCombo<FrameBorderStyle>
@@ -332,7 +438,9 @@ const FrameToolbarGroupImpl = ({
         />
         <TooltipContent>테두리 스타일</TooltipContent>
       </Tooltip>
-      <Tooltip>
+        </RibbonRow>
+        <RibbonRow>
+        <Tooltip>
         <TooltipTrigger
           render={(props) => (
             <IconCombo<string>
@@ -376,7 +484,9 @@ const FrameToolbarGroupImpl = ({
         />
         <TooltipContent>테두리 색상</TooltipContent>
       </Tooltip>
-      <Tooltip>
+        </RibbonRow>
+        <RibbonRow>
+        <Tooltip>
         <TooltipTrigger
           render={(props) => (
             <UnitInput
@@ -398,9 +508,13 @@ const FrameToolbarGroupImpl = ({
         />
         <TooltipContent>테두리 굵기</TooltipContent>
       </Tooltip>
-      <Separator orientation="vertical" />
-      <label className="text-sm pl-1">배경</label>
-      <Tooltip>
+        </RibbonRow>
+      </RibbonStack>
+      </RibbonGroup>
+      <RibbonGroup label="배경">
+        <RibbonStack>
+          <RibbonRow>
+            <Tooltip>
         <TooltipTrigger
           render={(props) => (
             <IconCombo<string>
@@ -444,7 +558,9 @@ const FrameToolbarGroupImpl = ({
         />
         <TooltipContent>배경 색상</TooltipContent>
       </Tooltip>
-      <Tooltip>
+          </RibbonRow>
+          <RibbonRow>
+            <Tooltip>
         <TooltipTrigger
           render={(props) => (
             <div {...props} className="flex items-center gap-0.5">
@@ -462,8 +578,42 @@ const FrameToolbarGroupImpl = ({
         />
         <TooltipContent>배경 투명도</TooltipContent>
       </Tooltip>
-      <Separator orientation="vertical" />
-      <div className="flex items-center" role="group" aria-label="z-index 순서 변경">
+          </RibbonRow>
+        </RibbonStack>
+      </RibbonGroup>
+      <RibbonGroup label="여백">
+        <RibbonGrid cols={2}>
+          {PADDING_FIELDS.map(({ field, icon: Icon, side }) => (
+            <div key={field} className="flex h-7 items-center gap-0.5">
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon"
+                disabled={dimDisabled}
+                className={cn('size-7 shrink-0', dimDisabled && 'opacity-50')}
+                aria-label={`${side} 여백 적용`}
+                onClick={() => onPaddingChange?.(field, paddingValue(field) === 0 ? 2 : 0)}
+              >
+                <Icon className="size-4" />
+              </Button>
+              <UnitInput
+                value={paddingValue(field)}
+                onChange={handlePaddingChange(field)}
+                unit="mm"
+                step={0.5}
+                maxDecimalDigits={1}
+                min={0}
+                disabled={dimDisabled}
+                variant="compact"
+                showStepButtons2
+                className="w-[64px]"
+              />
+            </div>
+          ))}
+        </RibbonGrid>
+      </RibbonGroup>
+      <RibbonGroup label="정렬">
+        <RibbonGrid cols={2}>
         <Tooltip>
           <TooltipTrigger
             render={(props) => (
@@ -574,9 +724,12 @@ const FrameToolbarGroupImpl = ({
             </div>
           </TooltipContent>
         </Tooltip>
-      </div>
-      <Separator orientation="vertical" />
-      <Tooltip>
+        </RibbonGrid>
+      </RibbonGroup>
+      <RibbonGroup label="조작">
+        <RibbonStack>
+          <RibbonRow>
+            <Tooltip>
         <TooltipTrigger
           render={(props) => (
             <Button
@@ -594,8 +747,9 @@ const FrameToolbarGroupImpl = ({
         />
         <TooltipContent>좌우 반전 (선택된 요소가 없으면 전체 반전)</TooltipContent>
       </Tooltip>
-      <Separator orientation="vertical" />
-      <Tooltip>
+          </RibbonRow>
+          <RibbonRow>
+            <Tooltip>
         <TooltipTrigger
           render={(props) => (
             <Button
@@ -619,7 +773,10 @@ const FrameToolbarGroupImpl = ({
           </KbdGroup>
         </TooltipContent>
       </Tooltip>
-    </div>
+          </RibbonRow>
+        </RibbonStack>
+      </RibbonGroup>
+    </>
   );
 };
 

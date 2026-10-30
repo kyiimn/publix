@@ -11,10 +11,10 @@ import {
   UnitInput,
   ButtonGroup,
   Button,
-  Separator,
 } from '@publix/ui';
 import type { ImageObjectFit, TextWrapMode } from 'layout-element/react';
 import type { PartialImageStyle, TextWrapOffset } from '@/components/editor/popover';
+import { RibbonGroup, RibbonRow, RibbonStack } from '@/components/editor/ribbon-group';
 import { WrapContourIcon, WrapBoundingBoxIcon, WrapNoneIcon } from '@/icons';
 import { ChevronsDownUpIcon } from 'lucide-react';
 
@@ -254,9 +254,10 @@ const ImageStyleToolbarGroupImpl = ({
   );
 
   return (
-    <div className="flex flex-nowrap items-center gap-2" role="group" aria-label="이미지">
-      <label className="text-sm px-1">이미지</label>
-      <Select
+    <>
+      <RibbonGroup label="배치">
+        <RibbonRow>
+        <Select
         disabled={disabled}
         value={imageStyleProp?.objectFit ?? NULL_VALUE}
         onValueChange={(value): void => {
@@ -275,10 +276,12 @@ const ImageStyleToolbarGroupImpl = ({
           ))}
         </SelectContent>
       </Select>
-
-      <Separator orientation="vertical" />
-      <label className="text-sm px-1">위치</label>
-      <Tooltip>
+        </RibbonRow>
+      </RibbonGroup>
+      <RibbonGroup label="위치">
+        <RibbonStack>
+          <RibbonRow>
+            <Tooltip>
         <TooltipTrigger
           render={(props) => (
             <div {...props} className="flex items-center gap-0.5">
@@ -299,8 +302,9 @@ const ImageStyleToolbarGroupImpl = ({
         />
         <TooltipContent>이미지 X 위치</TooltipContent>
       </Tooltip>
-
-      <Tooltip>
+          </RibbonRow>
+          <RibbonRow>
+            <Tooltip>
         <TooltipTrigger
           render={(props) => (
             <div {...props} className="flex items-center gap-0.5">
@@ -321,10 +325,13 @@ const ImageStyleToolbarGroupImpl = ({
         />
         <TooltipContent>이미지 Y 위치</TooltipContent>
       </Tooltip>
-
-      <Separator orientation="vertical" />
-      <label className="text-sm px-1">크기</label>
-      <Tooltip>
+          </RibbonRow>
+        </RibbonStack>
+      </RibbonGroup>
+      <RibbonGroup label="크기">
+        <RibbonStack>
+          <RibbonRow>
+            <Tooltip>
         <TooltipTrigger
           render={(props) => (
             <div {...props} className="flex items-center gap-0.5">
@@ -345,8 +352,9 @@ const ImageStyleToolbarGroupImpl = ({
         />
         <TooltipContent>이미지 너비</TooltipContent>
       </Tooltip>
-
-      <Tooltip>
+          </RibbonRow>
+          <RibbonRow>
+            <Tooltip>
         <TooltipTrigger
           render={(props) => (
             <div {...props} className="flex items-center gap-0.5">
@@ -367,10 +375,13 @@ const ImageStyleToolbarGroupImpl = ({
         />
         <TooltipContent>이미지 높이</TooltipContent>
       </Tooltip>
-
-      <Separator orientation="vertical" />
-      <label className="text-sm px-1">오버랩</label>
-      <ButtonGroup>
+          </RibbonRow>
+        </RibbonStack>
+      </RibbonGroup>
+      <RibbonGroup label="오버랩">
+        <RibbonStack>
+          <RibbonRow>
+            <ButtonGroup>
         {OVERLAP_MODE_ICONS.map((opt) => (
           <Tooltip key={opt.value}>
             <TooltipTrigger
@@ -394,8 +405,9 @@ const ImageStyleToolbarGroupImpl = ({
           </Tooltip>
         ))}
       </ButtonGroup>
-
-      <Tooltip>
+          </RibbonRow>
+          <RibbonRow>
+            <Tooltip>
         <TooltipTrigger
           render={(props) => (
             <div {...props} className="flex items-center gap-0.5">
@@ -417,7 +429,10 @@ const ImageStyleToolbarGroupImpl = ({
         />
         <TooltipContent>오버랩 패딩 (4방향 동일)</TooltipContent>
       </Tooltip>
-    </div>
+          </RibbonRow>
+        </RibbonStack>
+      </RibbonGroup>
+    </>
   );
 };
 

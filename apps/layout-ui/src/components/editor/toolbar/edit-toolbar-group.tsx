@@ -23,7 +23,7 @@ const EditToolbarGroupImpl = ({
   onRedo,
 }: EditToolbarGroupProps): React.ReactElement => {
   return (
-    <div className="flex flex-nowrap  items-center" role="group" aria-label="편집">
+    <div className="flex flex-wrap  items-center" role="group" aria-label="편집">
       <Tooltip>
         <TooltipTrigger
           render={(props) => (

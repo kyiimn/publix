@@ -1,9 +1,10 @@
 import { cmykToHex } from '@publix/ui';
+import type { TextStyle, ParagraphStyle } from 'layout-element/react';
 
 /**
  * 툴바 공유 색상 옵션 (code/color-info).
- * frame/table/text 그룹이 공유하며 EditorToolbar에서 1회만 fetch한다.
- * 조건부 그룹의 언마운트와 무관하게 유지되어야 하므로 상위(EditorToolbar)가 소유한다.
+ * frame/table/text 그룹이 공유하며 상위(EditorRibbon)에서 1회만 fetch한다.
+ * 조건부 그룹의 언마운트와 무관하게 유지되어야 하므로 상위가 소유한다.
  */
 export type ToolbarColorOption = {
   name: string;
@@ -13,8 +14,16 @@ export type ToolbarColorOption = {
   black: number;
 };
 
-/** 툴바 공유 글꼴 옵션 (code/font-info). text 그룹이 사용하며 EditorToolbar가 소유한다. */
+/** 툴바 공유 글꼴 옵션 (code/font-info). text 그룹이 사용하며 상위가 소유한다. */
 export type ToolbarFontOption = { name: string };
+
+/** 툴바 스타일 프리셋 옵션 — code/text-style-preset에서 로드. 선택 시 text/paragraph 스타일 일괄 적용. */
+export type ToolbarStylePresetOption = {
+  uid: string;
+  name: string;
+  textStyle: Partial<TextStyle>;
+  paragraphStyle: Partial<ParagraphStyle>;
+};
 
 /**
  * z-index 순서 변경 방향.

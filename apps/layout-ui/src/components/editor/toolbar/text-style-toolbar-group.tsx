@@ -5,7 +5,6 @@ import {
   Tooltip,
   TooltipContent,
   TooltipTrigger,
-  Separator,
   Select,
   SelectContent,
   SelectItem,
@@ -39,7 +38,8 @@ import {
 } from '@mui/icons-material';
 import { FONT_WEIGHT_OPTIONS } from '../text-style';
 import { type ToolbarColorOption, type ToolbarFontOption, getColorHex } from '@/components/editor/toolbar/shared';
-import type { ToolbarStylePresetOption } from '@/components/editor/editor-toolbar';
+import type { ToolbarStylePresetOption } from '@/components/editor/toolbar/shared';
+import { RibbonGroup, RibbonRow, RibbonStack } from '@/components/editor/ribbon-group';
 import { LetterSpacingIcon } from '@/icons';
 import { BoldIcon, Strikethrough, TypeOutline, Underline } from 'lucide-react';
 
@@ -250,11 +250,11 @@ type TextStyleToolbarGroupProps = {
   /** 선택된 textFrame 프레임 수. 1이면 "선택안함" 옵션 숨김. */
   textFrameFrameCount: number;
   selectionKey: string;
-  /** 공유 글꼴 옵션 (EditorToolbar에서 로드). */
+  /** 공유 글꼴 옵션 (EditorRibbon에서 로드). */
   fontOptions: ToolbarFontOption[];
-  /** 공유 색상 옵션 (EditorToolbar에서 로드). */
+  /** 공유 색상 옵션 (EditorRibbon에서 로드). */
   colorOptions: ToolbarColorOption[];
-  /** 스타일 프리셋 옵션 (EditorToolbar에서 로드). 선택 시 전체 스타일이 일괄 적용된다. */
+  /** 스타일 프리셋 옵션 (EditorRibbon에서 로드). 선택 시 전체 스타일이 일괄 적용된다. */
   stylePresetOptions: ToolbarStylePresetOption[];
   /** Select 드롭다운 닫힘 시 편집 포커스 복원 콜백. 미지정 시 복원하지 않는다. */
   onSelectClose?: () => void;
@@ -348,12 +348,13 @@ const TextStyleToolbarGroupImpl = ({
   );
 
   return (
-    <div className="flex flex-nowrap items-center gap-2" role="group" aria-label="텍스트 스타일">
-      <label className="text-sm pl-1">텍스트</label>
-      {/* 스타일 프리셋 — 선택 시 프리셋의 전체 텍스트/문단 스타일 일괄 적용.
-          현재 값이 프리셋과 매칭되면 해당 프리셋이 선택된 것으로 표시된다.
-          정의된 프리셋이 없으면 렌더링하지 않는다. */}
-      {stylePresetOptions.length > 0 && (
+    <>
+      <RibbonGroup label="스타일">
+        <RibbonRow>
+          {/* 스타일 프리셋 — 선택 시 프리셋의 전체 텍스트/문단 스타일 일괄 적용.
+              현재 값이 프리셋과 매칭되면 해당 프리셋이 선택된 것으로 표시된다.
+              정의된 프리셋이 없으면 렌더링하지 않는다. */}
+          {stylePresetOptions.length > 0 && (
         <Select
           disabled={textStyleDisabled}
           value={matchedPreset?.uid ?? ''}
@@ -376,8 +377,13 @@ const TextStyleToolbarGroupImpl = ({
         </Select>
       )}
 
-      {/* 글꼴 */}
-      <Select
+        </RibbonRow>
+      </RibbonGroup>
+      <RibbonGroup label="서체">
+        <RibbonStack>
+          <RibbonRow>
+          {/* 글꼴 */}
+          <Select
         disabled={textStyleDisabled}
         value={textStyleProp?.fontFamily ?? NULL_VALUE}
         onOpenChange={handleSelectOpenChange}
@@ -428,11 +434,10 @@ const TextStyleToolbarGroupImpl = ({
           />
         </TooltipContent>
       </Tooltip>
-
-      <Separator orientation="vertical" />
-
-      {/* 굵기 */}
-      <Tooltip>
+          </RibbonRow>
+          <RibbonRow>
+          {/* 굵기 */}
+          <Tooltip>
         <TooltipTrigger
           render={(props) => (
             <div {...props} className="flex items-center gap-0.5">
@@ -574,9 +579,14 @@ const TextStyleToolbarGroupImpl = ({
           onColorChange={(v) => handleTextStyleChange('outlineColor', v)}
         />
       </ButtonGroup>
-
-      {/* 가로정렬 */}
-      <ButtonGroup>
+          </RibbonRow>
+        </RibbonStack>
+      </RibbonGroup>
+      <RibbonGroup label="정렬">
+        <RibbonStack>
+          <RibbonRow>
+          {/* 가로정렬 */}
+          <ButtonGroup>
         {TEXT_ALIGN_OPTIONS.map((opt) => (
           <Tooltip key={opt.value}>
             <TooltipTrigger
@@ -600,9 +610,10 @@ const TextStyleToolbarGroupImpl = ({
           </Tooltip>
         ))}
       </ButtonGroup>
-
-      {/* 상하정렬 */}
-      <ButtonGroup>
+          </RibbonRow>
+          <RibbonRow>
+          {/* 상하정렬 */}
+          <ButtonGroup>
         {VERTICAL_ALIGN_OPTIONS.map((opt) => (
           <Tooltip key={opt.value}>
             <TooltipTrigger
@@ -626,11 +637,13 @@ const TextStyleToolbarGroupImpl = ({
           </Tooltip>
         ))}
       </ButtonGroup>
-
-      <Separator orientation="vertical" />
-
-      {/* 글자색 */}
-      <Tooltip>
+          </RibbonRow>
+        </RibbonStack>
+      </RibbonGroup>
+      <RibbonGroup label="색상">
+        <RibbonRow>
+          {/* 글자색 */}
+          <Tooltip>
         <TooltipTrigger
           render={(props) => (
             <IconCombo<string>
@@ -669,11 +682,13 @@ const TextStyleToolbarGroupImpl = ({
         />
         <TooltipContent>글자색</TooltipContent>
       </Tooltip>
-
-      <Separator orientation="vertical" />
-
-      {/* 행간 */}
-      <Tooltip>
+        </RibbonRow>
+      </RibbonGroup>
+      <RibbonGroup label="자간·행간">
+        <RibbonStack>
+          <RibbonRow>
+          {/* 행간 */}
+          <Tooltip>
         <TooltipTrigger
           render={(props) => (
             <div {...props} className="flex items-center gap-0.5">
@@ -703,9 +718,10 @@ const TextStyleToolbarGroupImpl = ({
         />
         <TooltipContent>행간</TooltipContent>
       </Tooltip>
-
-      {/* 자간 */}
-      <Tooltip>
+          </RibbonRow>
+          <RibbonRow>
+          {/* 자간 */}
+          <Tooltip>
         <TooltipTrigger
           render={(props) => (
             <div {...props} className="flex items-center gap-0.5">
@@ -735,9 +751,10 @@ const TextStyleToolbarGroupImpl = ({
           />
         </TooltipContent>
       </Tooltip>
-
-      {/* 장평 */}
-      <Tooltip>
+          </RibbonRow>
+          <RibbonRow>
+          {/* 장평 */}
+          <Tooltip>
         <TooltipTrigger
           render={(props) => (
             <div {...props} className="flex items-center gap-0.5">
@@ -768,11 +785,14 @@ const TextStyleToolbarGroupImpl = ({
           />
         </TooltipContent>
       </Tooltip>
-
-      <Separator orientation="vertical" />
-
-      {/* 들여쓰기 */}
-      <Tooltip>
+          </RibbonRow>
+        </RibbonStack>
+      </RibbonGroup>
+      <RibbonGroup label="문단">
+        <RibbonStack>
+          <RibbonRow>
+          {/* 들여쓰기 */}
+          <Tooltip>
         <TooltipTrigger
           render={(props) => (
             <div {...props} className="flex items-center gap-0.5">
@@ -797,9 +817,10 @@ const TextStyleToolbarGroupImpl = ({
         />
         <TooltipContent>들여쓰기</TooltipContent>
       </Tooltip>
-
-      {/* 스페이스 */}
-      <Tooltip>
+          </RibbonRow>
+          <RibbonRow>
+          {/* 스페이스 */}
+          <Tooltip>
         <TooltipTrigger
           render={(props) => (
             <div {...props} className="flex items-center gap-0.5">
@@ -830,7 +851,10 @@ const TextStyleToolbarGroupImpl = ({
           />
         </TooltipContent>
       </Tooltip>
-    </div>
+          </RibbonRow>
+        </RibbonStack>
+      </RibbonGroup>
+    </>
   );
 };
 

@@ -44,6 +44,7 @@ import {
 } from '@/components/editor/table-border-utils';
 import type { PartialTdStyle } from '@/components/editor/popover';
 import { type ToolbarColorOption, getColorHex } from '@/components/editor/toolbar/shared';
+import { RibbonGroup, RibbonStack, RibbonRow, RibbonGrid } from '@/components/editor/ribbon-group';
 
 const TABLE_BORDER_STYLE_OPTIONS: ReadonlyArray<{ value: FrameBorderStyle; label: string }> = [
   { value: 'solid', label: '실선' },
@@ -104,9 +105,9 @@ type TableToolbarGroupProps = {
   onTdStyleChange: (partial: PartialTdStyle) => void;
   /** 표 대각선 토글 콜백. */
   onApplyTableDiagonal: (side: TableDiagonalSide, width: number, color: string | undefined) => void;
-  /** 공유 색상 옵션 (EditorToolbar에서 로드). */
+  /** 공유 색상 옵션 (EditorRibbon에서 로드). */
   colorOptions: ToolbarColorOption[];
-  /** 테두리 브러시 스타일 — 상위(EditorToolbar)에서 유지되는 로컬 상태. */
+  /** 테두리 브러시 스타일 — 상위(EditorRibbon)에서 유지되는 로컬 상태. */
   brushStyle: FrameBorderStyle;
   onBrushStyleChange: (style: FrameBorderStyle) => void;
   /** 테두리 브러시 굵기 (mm). */
@@ -176,8 +177,8 @@ const TableToolbarGroupImpl = ({
 
   return (
     <>
-      <div className="flex flex-nowrap items-center gap-1.5" role="group" aria-label="표 테두리">
-        <label className="text-sm pl-1">표</label>
+      <RibbonGroup label="테두리">
+        <RibbonGrid cols={5}>
         {BORDER_SIDE_BUTTONS.map((btn) => {
           const sideEnabled = isBorderSideEnabled(btn.side, selectedCellCount);
           const btnDisabled = disabled || !sideEnabled;
@@ -203,10 +204,13 @@ const TableToolbarGroupImpl = ({
             </Tooltip>
           );
         })}
+        </RibbonGrid>
 
         <Separator orientation="vertical" />
 
-        <Tooltip>
+        <RibbonStack>
+          <RibbonRow>
+            <Tooltip>
           <TooltipTrigger
             render={(props) => (
               <IconCombo<FrameBorderStyle>
@@ -236,7 +240,9 @@ const TableToolbarGroupImpl = ({
           />
           <TooltipContent>테두리 스타일</TooltipContent>
         </Tooltip>
-        <Tooltip>
+          </RibbonRow>
+          <RibbonRow>
+            <Tooltip>
           <TooltipTrigger
             render={(props) => (
               <IconCombo<string>
@@ -278,7 +284,9 @@ const TableToolbarGroupImpl = ({
           />
           <TooltipContent>테두리 색상</TooltipContent>
         </Tooltip>
-        <Tooltip>
+          </RibbonRow>
+          <RibbonRow>
+            <Tooltip>
           <TooltipTrigger
             render={(props) => (
               <UnitInput
@@ -301,9 +309,13 @@ const TableToolbarGroupImpl = ({
           />
           <TooltipContent>테두리 굵기</TooltipContent>
         </Tooltip>
+          </RibbonRow>
+        </RibbonStack>
 
-        <Separator orientation="vertical" />
-
+      </RibbonGroup>
+      <RibbonGroup label="셀 서식">
+        <RibbonStack>
+          <RibbonRow>
         {/* 셀 배경/투명도 — selection 동기화 (popover와 동일 패턴) */}
         <Tooltip>
           <TooltipTrigger
@@ -346,7 +358,9 @@ const TableToolbarGroupImpl = ({
           />
           <TooltipContent>셀 배경 색상</TooltipContent>
         </Tooltip>
-        <Tooltip>
+          </RibbonRow>
+          <RibbonRow>
+            <Tooltip>
           <TooltipTrigger
             render={(props) => (
               <div {...props} className="flex items-center gap-0.5">
@@ -363,9 +377,13 @@ const TableToolbarGroupImpl = ({
           />
           <TooltipContent>셀 배경 투명도</TooltipContent>
         </Tooltip>
+          </RibbonRow>
+        </RibbonStack>
 
-        <Separator orientation="vertical" />
-
+      </RibbonGroup>
+      <RibbonGroup label="대각선">
+        <RibbonStack>
+          <RibbonRow>
         {/* 대각선 — 브러시 방식 (테두리와 동일) */}
         <Tooltip>
           <TooltipTrigger
@@ -446,7 +464,9 @@ const TableToolbarGroupImpl = ({
           />
           <TooltipContent>대각선 색상</TooltipContent>
         </Tooltip>
-        <Tooltip>
+          </RibbonRow>
+          <RibbonRow>
+            <Tooltip>
           <TooltipTrigger
             render={(props) => (
               <UnitInput
@@ -469,11 +489,11 @@ const TableToolbarGroupImpl = ({
           />
           <TooltipContent>대각선 굵기</TooltipContent>
         </Tooltip>
-      </div>
-
-      <Separator orientation="vertical" />
-
-      <div className="flex flex-nowrap items-center" role="group" aria-label="표 행/열 삽입/삭제">
+          </RibbonRow>
+        </RibbonStack>
+      </RibbonGroup>
+      <RibbonGroup label="구조">
+        <RibbonGrid cols={3}>
         <Tooltip>
           <TooltipTrigger
             render={(props) => (
@@ -511,6 +531,25 @@ const TableToolbarGroupImpl = ({
             )}
           />
           <TooltipContent>아랫쪽에 행 삽입</TooltipContent>
+        </Tooltip>
+        <Tooltip>
+          <TooltipTrigger
+            render={(props) => (
+              <Button
+                {...props}
+                type="button"
+                variant="ghost"
+                size="icon"
+                onClick={onDeleteRow}
+                disabled={!cellBlockActive}
+                className={cn('size-7 text-destructive hover:text-destructive', !cellBlockActive && 'opacity-50')}
+                aria-label="행 삭제"
+              >
+                <RowMinusBottomIcon className="size-5" />
+              </Button>
+            )}
+          />
+          <TooltipContent>행 삭제</TooltipContent>
         </Tooltip>
         <Tooltip>
           <TooltipTrigger
@@ -558,25 +597,6 @@ const TableToolbarGroupImpl = ({
                 type="button"
                 variant="ghost"
                 size="icon"
-                onClick={onDeleteRow}
-                disabled={!cellBlockActive}
-                className={cn('size-7 text-destructive hover:text-destructive', !cellBlockActive && 'opacity-50')}
-                aria-label="행 삭제"
-              >
-                <RowMinusBottomIcon className="size-5" />
-              </Button>
-            )}
-          />
-          <TooltipContent>행 삭제</TooltipContent>
-        </Tooltip>
-        <Tooltip>
-          <TooltipTrigger
-            render={(props) => (
-              <Button
-                {...props}
-                type="button"
-                variant="ghost"
-                size="icon"
                 onClick={onDeleteCol}
                 disabled={!cellBlockActive}
                 className={cn('size-7 text-destructive hover:text-destructive', !cellBlockActive && 'opacity-50')}
@@ -588,7 +608,10 @@ const TableToolbarGroupImpl = ({
           />
           <TooltipContent>열 삭제</TooltipContent>
         </Tooltip>
-        <Separator orientation="vertical" />
+        </RibbonGrid>
+      </RibbonGroup>
+      <RibbonGroup label="셀">
+        <RibbonGrid cols={2}>
         <Tooltip>
           <TooltipTrigger
             render={(props) => (
@@ -665,7 +688,8 @@ const TableToolbarGroupImpl = ({
           />
           <TooltipContent>행 높이 균등분할</TooltipContent>
         </Tooltip>
-      </div>
+        </RibbonGrid>
+      </RibbonGroup>
     </>
   );
 };

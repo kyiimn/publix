@@ -130,7 +130,7 @@ export type UseEditorPopoverHandlersResult = {
  *   selectedTds,
  *   setSelectionTdStyle,
  * });
- * // <EditorToolbar onTextStyleChange={handlers.handlePopoverTextStyleChange} />
+ * // <EditorRibbon onTextStyleChange={handlers.handlePopoverTextStyleChange} />
  * ```
  */
 export const useEditorPopoverHandlers = ({

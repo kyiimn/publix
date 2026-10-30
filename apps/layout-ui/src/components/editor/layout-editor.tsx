@@ -36,8 +36,7 @@ import type { ColumnSetting } from '@/components/editor/column-setting';
 import type { TextStyleSetting, ParagraphStyleSetting } from '@/components/editor/text-style';
 import { EditorSidebar, PlaceGunPanel, type EditorSidebarHandle } from '@/components/editor/pane';
 import { ZoomBar, type ZoomMode } from '@/components/editor/zoom-bar';
-import { EditorToolbar } from '@/components/editor/editor-toolbar';
-import { EditorBottomBar } from '@/components/editor/editor-bottom-bar';
+import { EditorRibbon } from '@/components/editor/editor-ribbon';
 import { EditManagerProvider } from '@/contexts/edit-manager-context';
 import { useUnits } from '@/contexts/unit-context';
 import { useShortcutMetricSteps } from '@/hooks/editor/use-shortcut-metric-steps';
@@ -1269,7 +1268,7 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
           </div>
         )}
         {!isViewer && (
-          <EditorToolbar
+          <EditorRibbon
             ref={toolbarRef}
             canUndo={canUndo}
             canRedo={canRedo}
@@ -1313,6 +1312,15 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
             onApplyTableBorder={handleApplyTableBorder}
             onApplyTableDiagonal={handleApplyTableDiagonal}
             onSelectClose={handleSelectCloseRestoreFocus}
+            aiFitMode={aiFitMode}
+            onAiFitModeChange={setAiFitMode}
+            frameDimensions={computeFrameDimensions(selectedLayouts)}
+            onFrameDimensionChange={handleFrameDimensionChange}
+            onPaddingChange={handlePaddingChange}
+            onDocumentSettingOpen={handleDocumentSettingOpen}
+            pageWidth={width}
+            pageHeight={height}
+            columnSetting={columnSetting}
           />
         )}
 
@@ -1382,10 +1390,6 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
             />
           )}
         </div>
-
-        {!isViewer && (
-          <EditorBottomBar aiFitMode={aiFitMode} onAiFitModeChange={setAiFitMode} frameDimensions={computeFrameDimensions(selectedLayouts)} onFrameDimensionChange={handleFrameDimensionChange} onPaddingChange={handlePaddingChange} />
-        )}
 
         {!isViewer && (
           <DocumentSettingDialog

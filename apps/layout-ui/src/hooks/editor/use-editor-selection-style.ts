@@ -76,7 +76,7 @@ export type UseEditorSelectionStyleResult = {
  * @example
  * ```tsx
  * const sel = useEditorSelectionStyle({ editManagerRef });
- * // EditorToolbar에 sel.selectionFrameStyle, sel.selectionTextStyle 등 전달
+ * // EditorRibbon에 sel.selectionFrameStyle, sel.selectionTextStyle 등 전달
  * ```
  */
 export const useEditorSelectionStyle = ({
