@@ -80,38 +80,42 @@
   --sidebar-ring: oklch(0.709 0.01 56.259);
 }
 
+/* Dark palette = Photoshop "Dark" shipped chrome (Required/UIColors.txt):
+   canvas #282828, panel #535353, frame #3B3B3B, divider #3E3E3E,
+   text #F0F0F0 / #D6D6D6, accent #378EF0. Accent/status text uses the
+   lighter stops so it stays readable on the #535353 panel. */
 .dark {
-  --background: oklch(0.147 0.004 49.25);
-  --foreground: oklch(0.985 0.001 106.423);
-  --card: oklch(0.216 0.006 56.043);
-  --card-foreground: oklch(0.985 0.001 106.423);
-  --popover: oklch(0.216 0.006 56.043);
-  --popover-foreground: oklch(0.985 0.001 106.423);
-  --primary: oklch(0.45 0.085 224.283);
-  --primary-foreground: oklch(0.984 0.019 200.873);
-  --secondary: oklch(0.274 0.006 286.033);
-  --secondary-foreground: oklch(0.985 0 0);
-  --muted: oklch(0.268 0.007 34.298);
-  --muted-foreground: oklch(0.709 0.01 56.259);
-  --accent: oklch(0.268 0.007 34.298);
-  --accent-foreground: oklch(0.985 0.001 106.423);
-  --destructive: oklch(0.704 0.191 22.216);
-  --border: oklch(1 0 0 / 10%);
-  --input: oklch(1 0 0 / 15%);
-  --ring: oklch(0.553 0.013 58.071);
-  --chart-1: oklch(0.785 0.115 274.713);
-  --chart-2: oklch(0.585 0.233 277.117);
-  --chart-3: oklch(0.511 0.262 276.966);
-  --chart-4: oklch(0.457 0.24 277.023);
-  --chart-5: oklch(0.398 0.195 277.366);
-  --sidebar: oklch(0.216 0.006 56.043);
-  --sidebar-foreground: oklch(0.985 0.001 106.423);
-  --sidebar-primary: oklch(0.715 0.143 215.221);
-  --sidebar-primary-foreground: oklch(0.302 0.056 229.695);
-  --sidebar-accent: oklch(0.268 0.007 34.298);
-  --sidebar-accent-foreground: oklch(0.985 0.001 106.423);
-  --sidebar-border: oklch(1 0 0 / 10%);
-  --sidebar-ring: oklch(0.553 0.013 58.071);
+  --background: oklch(0.2768 0 0); /* #282828 CanvasColor */
+  --foreground: oklch(0.9551 0 0); /* #F0F0F0 DefaultText */
+  --card: oklch(0.4423 0 0); /* #535353 PaletteFill */
+  --card-foreground: oklch(0.9551 0 0);
+  --popover: oklch(0.4423 0 0); /* #535353 */
+  --popover-foreground: oklch(0.9551 0 0);
+  --primary: oklch(0.6435 0.1683 254.061); /* #378EF0 IconBlue */
+  --primary-foreground: oklch(1 0 0); /* #ffffff */
+  --secondary: oklch(0.3979 0 0); /* #474747 WidgetFill */
+  --secondary-foreground: oklch(0.9551 0 0);
+  --muted: oklch(0.3979 0 0); /* #474747 */
+  --muted-foreground: oklch(0.8761 0 0); /* #D6D6D6 WidgetLabelText */
+  --accent: oklch(0.4712 0 0); /* #5B5B5B hover */
+  --accent-foreground: oklch(1 0 0);
+  --destructive: oklch(0.8376 0.0898 29.231); /* #FFB4A8, 4.5:1 on #535353 */
+  --border: oklch(0.3639 0 0); /* #3E3E3E WidgetDivider */
+  --input: oklch(0.5382 0 0); /* #6E6E6E */
+  --ring: oklch(0.7602 0.1185 248.61); /* #72B7F9 focus */
+  --chart-1: oklch(0.6435 0.1683 254.061); /* #378EF0 */
+  --chart-2: oklch(0.7482 0.1599 63.831); /* #F29423 */
+  --chart-3: oklch(0.6654 0.1204 166.913); /* #33AB84 */
+  --chart-4: oklch(0.6617 0.1792 20.628); /* #EC5B62 */
+  --chart-5: oklch(0.6147 0.2237 300.547); /* #9D57F3 */
+  --sidebar: oklch(0.3523 0 0); /* #3B3B3B PaletteFrame */
+  --sidebar-foreground: oklch(0.9551 0 0);
+  --sidebar-primary: oklch(0.6435 0.1683 254.061);
+  --sidebar-primary-foreground: oklch(1 0 0);
+  --sidebar-accent: oklch(0.4423 0 0); /* #535353 selected */
+  --sidebar-accent-foreground: oklch(1 0 0);
+  --sidebar-border: oklch(0.2308 0 0); /* #1D1D1D appframe border */
+  --sidebar-ring: oklch(0.7602 0.1185 248.61);
 }
 
 /* Non-token base CSS — kept outside the CLI-managed :root/.dark/@theme blocks
