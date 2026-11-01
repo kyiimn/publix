@@ -1317,10 +1317,6 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
             frameDimensions={computeFrameDimensions(selectedLayouts)}
             onFrameDimensionChange={handleFrameDimensionChange}
             onPaddingChange={handlePaddingChange}
-            onDocumentSettingOpen={handleDocumentSettingOpen}
-            pageWidth={width}
-            pageHeight={height}
-            columnSetting={columnSetting}
           />
         )}
 

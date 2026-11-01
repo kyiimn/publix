@@ -7,7 +7,6 @@ export * from './editor-ribbon';
 export * from './editor-context-menu';
 export * from './editor-mode-toolbar';
 export * from './editor-shortcut-data';
-export * from './ribbon-group';
 export * from './element-pattern-dialog';
 export * from './layout-editor';
 export * from './layout-editor-utils';

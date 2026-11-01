@@ -53,6 +53,9 @@ export * from './components/ui/toggle-group';
 export * from './components/ui/tooltip';
 export * from './components/ui/unit-input';
 
+// ── Ribbon (MS Office-style ribbon primitives) ─────────────────────────────
+export * from './components/ribbon';
+
 // ── Data table (TanStack Table) ────────────────────────────────────────────
 export * from './components/data-table';
 

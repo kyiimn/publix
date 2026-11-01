@@ -1,0 +1,189 @@
+import * as React from 'react';
+import { ChevronDown } from 'lucide-react';
+import { cn } from '../../lib/utils';
+
+type RibbonGroupProps = {
+  /** 그룹 하단에 표시할 이름 (예: "테두리", "서체"). */
+  label: string;
+  children: React.ReactNode;
+  className?: string;
+};
+
+/**
+ * 리본 그룹 — Office 리본의 3행 그리드 컨테이너.
+ *
+ * 컨트롤 밴드(70px = 3행×22px + 2×간격2px)와 하단 그룹명(15px)으로 구성된다.
+ * children은 서브 클러스터(RibbonStack/RibbonRow/RibbonGrid)를 가로로 나열하며,
+ * 행은 위쪽부터 채워진다(Office 규칙: 행1→행2→행3, 미사용 행은 비운다).
+ * 그룹 간 구분은 우측 border-r가 담당한다.
+ *
+ * @param props - {@link RibbonGroupProps}
+ * @returns 리본 그룹 JSX
+ * @throws 없음 — 예외를 던지지 않는다.
+ *
+ * @example
+ * ```tsx
+ * <RibbonGroup label="크기">
+ *   <RibbonStack>
+ *     <RibbonRow><span>W</span><RibbonUnitInput unit="mm" /></RibbonRow>
+ *     <RibbonRow><span>H</span><RibbonUnitInput unit="mm" /></RibbonRow>
+ *   </RibbonStack>
+ * </RibbonGroup>
+ * ```
+ */
+export function RibbonGroup({ label, children, className }: RibbonGroupProps): React.ReactElement {
+  return (
+    <div className={cn('flex shrink-0 flex-col gap-1 border-r border-border/60 px-2.5 last:border-r-0', className)}>
+      <div className="flex h-[70px] items-center gap-1.5">{children}</div>
+      <div className="h-[15px] truncate text-center text-[11px] leading-[15px] text-muted-foreground">{label}</div>
+    </div>
+  );
+}
+
+type RibbonStackProps = {
+  children: React.ReactNode;
+  className?: string;
+};
+
+/**
+ * 세로 행 스택(최대 3행) — Office 리본의 기본 세로 흐름.
+ * 각 자식은 RibbonRow(22px)이며 행 간격은 2px.
+ *
+ * @param props - {@link RibbonStackProps}
+ * @returns 세로 스택 JSX
+ * @throws 없음 — 예외를 던지지 않는다.
+ */
+export function RibbonStack({ children, className }: RibbonStackProps): React.ReactElement {
+  return <div className={cn('flex flex-col gap-1', className)}>{children}</div>;
+}
+
+type RibbonRowProps = {
+  children: React.ReactNode;
+  className?: string;
+};
+
+/**
+ * 가로 1행(22px) — Office의 buttonGroup 가로 나열에 해당한다.
+ * 토글 버튼 묶음(정렬 등)과 라벨+입력 쌍을 한 행에 놓는다.
+ *
+ * @param props - {@link RibbonRowProps}
+ * @returns 행 JSX
+ * @throws 없음 — 예외를 던지지 않는다.
+ */
+export function RibbonRow({ children, className }: RibbonRowProps): React.ReactElement {
+  return <div className={cn('flex h-[22px] items-center gap-2', className)}>{children}</div>;
+}
+
+type RibbonGridProps = {
+  /** 컬럼 수 (예: 2×2 그리드면 2, 2×3 그리드면 3). */
+  cols: number;
+  children: React.ReactNode;
+  className?: string;
+};
+
+/**
+ * 토글 버튼 그리드(행 우선 채움) — 2×2, 2×3, 2×5 등 배치용.
+ * 셀은 size-[22px] 버튼을 권장하며 셀 간격은 2px.
+ *
+ * @param props - {@link RibbonGridProps}
+ * @returns 그리드 JSX
+ * @throws 없음 — 예외를 던지지 않는다.
+ *
+ * @example
+ * ```tsx
+ * <RibbonGrid cols={3}>
+ *   <RibbonButton aria-label="위쪽">...</RibbonButton>
+ *   {/* ... 6개 = 2행×3열 *\/}
+ * </RibbonGrid>
+ * ```
+ */
+export function RibbonGrid({ cols, children, className }: RibbonGridProps): React.ReactElement {
+  return (
+    <div
+      className={cn('grid gap-0.5', className)}
+      style={{ gridTemplateColumns: `repeat(${cols}, minmax(0, 1fr))` }}
+    >
+      {children}
+    </div>
+  );
+}
+
+type RibbonSeparatorProps = {
+  className?: string;
+};
+
+/**
+ * 그룹 내부 서브 클러스터 사이의 세로 구분선.
+ * 테두리 면 그리드와 스타일/색/굵기 스택 사이 등에 사용한다.
+ *
+ * @param props - {@link RibbonSeparatorProps}
+ * @returns 세로 구분선 JSX
+ * @throws 없음 — 예외를 던지지 않는다.
+ */
+export function RibbonSeparator({ className }: RibbonSeparatorProps): React.ReactElement {
+  return <div className={cn('mx-0.5 w-px self-stretch bg-border/60', className)} />;
+}
+
+type RibbonLargeButtonProps = React.ComponentProps<'button'> & {
+  /** size-6 아이콘 요소. */
+  icon: React.ReactNode;
+  /** 아이콘 아래 라벨 (최대 2줄). */
+  label: string;
+  /** 토글 상태. true면 배경+테두리로 강조한다(현대 Office 토글 규격). */
+  active?: boolean;
+  /** 파괴적 동작(삭제 등) 여부 — destructive 색상 적용. */
+  destructive?: boolean;
+  /** 하위 메뉴가 있는 버튼 — 라벨 아래 chevron-down 아이콘 표시. */
+  chevron?: boolean;
+};
+
+/**
+ * 리본 대형 버튼 — 3행 전체를 차지하는 주요 기능 버튼(Office Paste 패턴).
+ * 24px 아이콘 + 하단 라벨 2줄(13px 행높이)로 구성된다.
+ *
+ * @param props - {@link RibbonLargeButtonProps}
+ * @returns 대형 버튼 JSX
+ * @throws 없음 — 예외를 던지지 않는다.
+ *
+ * @example
+ * ```tsx
+ * <RibbonLargeButton icon={<Settings className="size-6" />} label="문서 설정" onClick={open} />
+ * ```
+ */
+export function RibbonLargeButton({
+  icon,
+  label,
+  onClick,
+  disabled,
+  active,
+  destructive,
+  chevron,
+  className,
+  ...props
+}: RibbonLargeButtonProps): React.ReactElement {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      disabled={disabled}
+      aria-pressed={active}
+      className={cn(
+        'flex h-[70px] min-w-[48px] max-w-[96px] shrink-0 cursor-pointer flex-col items-center justify-center gap-1.5 rounded-none px-1 text-foreground',
+        'transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+        'disabled:pointer-events-none disabled:opacity-50',
+        active
+          ? 'border border-border bg-[color-mix(in_oklab,var(--muted),black_15%)] text-foreground'
+          : 'hover:bg-muted',
+        destructive && 'text-destructive hover:text-destructive',
+        className,
+      )}
+      {...props}
+    >
+      {icon}
+      <span className="flex min-h-[26px] flex-col items-center text-[11px] leading-[13px]">
+        <span className="line-clamp-2 text-center">{label}</span>
+        {chevron && <ChevronDown className="size-3 shrink-0" />}
+      </span>
+    </button>
+  );
+}

@@ -1,6 +1,6 @@
 import * as React from 'react';
 import {
-  Button,
+  RibbonButton,
   Tooltip,
   TooltipContent,
   TooltipTrigger,
@@ -23,22 +23,18 @@ const EditToolbarGroupImpl = ({
   onRedo,
 }: EditToolbarGroupProps): React.ReactElement => {
   return (
-    <div className="flex flex-wrap  items-center" role="group" aria-label="편집">
+    <div className="flex flex-col items-center" role="group" aria-label="편집">
       <Tooltip>
         <TooltipTrigger
           render={(props) => (
-            <Button
+            <RibbonButton
               {...props}
-              type="button"
-              variant="ghost"
-              size="icon"
               onClick={onUndo}
               disabled={!canUndo}
-              className="size-7"
               aria-label="실행 취소"
             >
               <Undo2 className="size-4" />
-            </Button>
+            </RibbonButton>
           )}
         />
         <TooltipContent>
@@ -54,18 +50,14 @@ const EditToolbarGroupImpl = ({
       <Tooltip>
         <TooltipTrigger
           render={(props) => (
-            <Button
+            <RibbonButton
               {...props}
-              type="button"
-              variant="ghost"
-              size="icon"
               onClick={onRedo}
               disabled={!canRedo}
-              className="size-7"
               aria-label="다시 실행"
             >
               <Redo2 className="size-4" />
-            </Button>
+            </RibbonButton>
           )}
         />
         <TooltipContent>

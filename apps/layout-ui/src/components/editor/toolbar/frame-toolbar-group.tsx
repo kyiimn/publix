@@ -1,22 +1,27 @@
 import * as React from 'react';
 import {
-  cn,
-  Button,
   Tooltip,
   TooltipContent,
   TooltipTrigger,
-  Tabs,
-  TabsList,
-  TabsTrigger,
-  Separator,
   Kbd,
   KbdGroup,
-  IconCombo,
-  OpacityInput,
-  UnitInput,
   cmykToHex,
+  DropdownMenu,
+  DropdownMenuTrigger,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  RibbonGroup,
+  RibbonStack,
+  RibbonRow,
+  RibbonGrid,
+  RibbonSeparator,
+  RibbonButton,
+  RibbonLargeButton,
+  RibbonUnitInput,
+  RibbonOpacityInput,
+  RibbonComboBox,
 } from '@publix/ui';
-import { Trash2, FlipHorizontal, Droplets } from 'lucide-react';
+import { Trash2, FlipHorizontal, Droplets, Pin, PenLine, X } from 'lucide-react';
 import type { FramePosition, FrameBorderStyle } from 'layout-element/react';
 import {
   BringForward,
@@ -36,9 +41,6 @@ import {
 import { type ZIndexOrder, type ToolbarColorOption, getColorHex } from './shared';
 import { type PartialFrameStyle, type FrameStyle } from '@/components/editor/popover';
 import type { FrameDimensions } from '@/components/editor/layout-editor-utils';
-import { RibbonGroup, RibbonStack, RibbonRow, RibbonGrid } from '@/components/editor/ribbon-group';
-
-
 
 const BOX_BORDER_STYLE_OPTIONS: ReadonlyArray<{ value: FrameBorderStyle; label: string }> = [
   { value: 'solid', label: '실선' },
@@ -95,17 +97,15 @@ const FrameToolbarGroupImpl = ({
   const dimDisabled = !frameDimensions || frameDimensions.mixedPosition;
   const dimValue = (field: 'x' | 'y' | 'w' | 'h'): number | null =>
     frameDimensions && !frameDimensions.mixedPosition ? (frameDimensions[field] ?? null) : null;
-  const handleDimChange = (field: 'x' | 'y' | 'w' | 'h') => (e: React.ChangeEvent<HTMLInputElement>): void => {
-    const v = Number(e.target.value);
-    if (isNaN(v)) return;
+  const handleDimChange = (field: 'x' | 'y' | 'w' | 'h') => (v: number | null): void => {
+    if (v === null) return;
     onFrameDimensionChange?.(field, v);
   };
   type PaddingField = 'pt' | 'pr' | 'pb' | 'pl';
   const paddingValue = (field: PaddingField): number | null =>
     frameDimensions && !frameDimensions.mixedPosition ? (frameDimensions[field] ?? null) : null;
-  const handlePaddingChange = (field: PaddingField) => (e: React.ChangeEvent<HTMLInputElement>): void => {
-    const v = Number(e.target.value);
-    if (isNaN(v)) return;
+  const handlePaddingChange = (field: PaddingField) => (v: number | null): void => {
+    if (v === null) return;
     onPaddingChange?.(field, v);
   };
   const PADDING_FIELDS: ReadonlyArray<{
@@ -188,66 +188,45 @@ const FrameToolbarGroupImpl = ({
   return (
     <>
       <RibbonGroup label="위치">
+        <Tooltip>
+          <TooltipTrigger
+            render={(props) => (
+              <RibbonLargeButton
+                {...props}
+                icon={<Pin className="size-6" />}
+                label="절대"
+                active={positionValue === 'absolute'}
+                onClick={() => onPositionChange(positionValue === 'absolute' ? 'static' : 'absolute')}
+                disabled={selectedLayoutCount === 0}
+              />
+            )}
+          />
+          <TooltipContent>프레임 위치 기준 (정적: 컬럼 그리드 / 절대: mm 좌표)</TooltipContent>
+        </Tooltip>
         <RibbonStack>
           <RibbonRow>
-            <Tooltip>
-              <Tabs
-                value={positionValue}
-                onValueChange={(value): void => {
-                  if (value === null) return;
-                  onPositionChange(value as FramePosition);
-                }}
-                className="flex-row gap-0 h-7"
-              >
-                <TooltipTrigger
-                  render={
-                    <TabsList className="h-7" aria-label="프레임 position 전환">
-                      <TabsTrigger
-                        value="static"
-                        disabled={selectedLayoutCount === 0}
-                        className="px-2 text-xs"
-                      >
-                        정적
-                      </TabsTrigger>
-                      <TabsTrigger
-                        value="absolute"
-                        disabled={selectedLayoutCount === 0}
-                        className="px-2 text-xs"
-                      >
-                        절대
-                      </TabsTrigger>
-                    </TabsList>
-                  }
-                />
-              </Tabs>
-              <TooltipContent>프레임 위치 기준 (정적: 컬럼 그리드 / 절대: mm 좌표)</TooltipContent>
-            </Tooltip>
-          </RibbonRow>
-          <RibbonRow>
-            <span className="w-4 shrink-0 text-[11px] text-muted-foreground">X</span>
-            <UnitInput
+            <span className="mr-0.5 w-4 shrink-0 text-right text-[11px] text-muted-foreground">X</span>
+            <RibbonUnitInput
               value={dimValue('x')}
-              onChange={handleDimChange('x')}
+              onValueChange={handleDimChange('x')}
               unit={xUnit}
               step={isStatic ? 1 : 0.1}
+              min={0}
               maxDecimalDigits={isStatic ? 0 : 2}
               disabled={dimDisabled}
-              variant="compact"
-              showStepButtons2
               className="w-[72px]"
             />
           </RibbonRow>
           <RibbonRow>
-            <span className="w-4 shrink-0 text-[11px] text-muted-foreground">Y</span>
-            <UnitInput
+            <span className="mr-0.5 w-4 shrink-0 text-right text-[11px] text-muted-foreground">Y</span>
+            <RibbonUnitInput
               value={dimValue('y')}
-              onChange={handleDimChange('y')}
+              onValueChange={handleDimChange('y')}
               unit={yUnit}
               step={isStatic ? 1 : 0.1}
+              min={0}
               maxDecimalDigits={isStatic ? 0 : 2}
               disabled={dimDisabled}
-              variant="compact"
-              showStepButtons2
               className="w-[72px]"
             />
           </RibbonRow>
@@ -256,525 +235,349 @@ const FrameToolbarGroupImpl = ({
       <RibbonGroup label="크기">
         <RibbonStack>
           <RibbonRow>
-            <span className="w-4 shrink-0 text-[11px] text-muted-foreground">W</span>
-            <UnitInput
+            <span className="mr-0.5 w-4 shrink-0 text-right text-[11px] text-muted-foreground">W</span>
+            <RibbonUnitInput
               value={dimValue('w')}
-              onChange={handleDimChange('w')}
+              onValueChange={handleDimChange('w')}
               unit={xUnit}
               step={isStatic ? 1 : 0.1}
               maxDecimalDigits={isStatic ? 0 : 2}
               disabled={dimDisabled}
-              variant="compact"
-              showStepButtons2
               className="w-[72px]"
             />
           </RibbonRow>
           <RibbonRow>
-            <span className="w-4 shrink-0 text-[11px] text-muted-foreground">H</span>
-            <UnitInput
+            <span className="mr-0.5 w-4 shrink-0 text-right text-[11px] text-muted-foreground">H</span>
+            <RibbonUnitInput
               value={dimValue('h')}
-              onChange={handleDimChange('h')}
+              onValueChange={handleDimChange('h')}
               unit={yUnit}
               step={isStatic ? 1 : 0.1}
               maxDecimalDigits={isStatic ? 0 : 2}
               disabled={dimDisabled}
-              variant="compact"
-              showStepButtons2
               className="w-[72px]"
             />
           </RibbonRow>
         </RibbonStack>
       </RibbonGroup>
       <RibbonGroup label="테두리">
-        <RibbonGrid cols={3}>
-        <Tooltip>
-          <TooltipTrigger
+        <DropdownMenu>
+          <DropdownMenuTrigger
+            disabled={disabled}
             render={(props) => (
-              <Button
+              <RibbonLargeButton
                 {...props}
-                type="button"
-                variant="ghost"
-                size="icon"
+                icon={<PenLine className="size-6" />}
+                label="그리기"
+                chevron
                 disabled={disabled}
-                className={cn('size-7', disabled && 'opacity-50')}
-                aria-label="테두리 - 위쪽 적용"
-              onClick={() => injectBorder('Top')}
-            >
-              <BorderTopIcon className="size-4" />
-            </Button>
-          )}
-        />
-        <TooltipContent>위쪽 테두리 적용</TooltipContent>
-      </Tooltip>
-      <Tooltip>
-        <TooltipTrigger
-          render={(props) => (
-            <Button
-              {...props}
-              type="button"
-              variant="ghost"
-              size="icon"
-              disabled={disabled}
-              className={cn('size-7', disabled && 'opacity-50')}
-              aria-label="테두리 - 오른쪽 적용"
-              onClick={() => injectBorder('Right')}
-            >
-              <BorderRightIcon className="size-4" />
-            </Button>
-          )}
-        />
-        <TooltipContent>오른쪽 테두리 적용</TooltipContent>
-      </Tooltip>
-      <Tooltip>
-        <TooltipTrigger
-          render={(props) => (
-            <Button
-              {...props}
-              type="button"
-              variant="ghost"
-              size="icon"
-              disabled={disabled}
-              className={cn('size-7', disabled && 'opacity-50')}
-              aria-label="테두리 - 아래쪽 적용"
-              onClick={() => injectBorder('Bottom')}
-            >
-              <BorderBottomIcon className="size-4" />
-            </Button>
-          )}
-        />
-        <TooltipContent>아래쪽 테두리 적용</TooltipContent>
-      </Tooltip>
-      <Tooltip>
-        <TooltipTrigger
-          render={(props) => (
-            <Button
-              {...props}
-              type="button"
-              variant="ghost"
-              size="icon"
-              disabled={disabled}
-              className={cn('size-7', disabled && 'opacity-50')}
-              aria-label="테두리 - 왼쪽 적용"
-              onClick={() => injectBorder('Left')}
-            >
-              <BorderLeftIcon className="size-4" />
-            </Button>
-          )}
-        />
-        <TooltipContent>왼쪽 테두리 적용</TooltipContent>
-      </Tooltip>
-      <Tooltip>
-        <TooltipTrigger
-          render={(props) => (
-            <Button
-              {...props}
-              type="button"
-              variant="ghost"
-              size="icon"
-              disabled={disabled}
-              className={cn('size-7', disabled && 'opacity-50')}
-              aria-label="전체 테두리 적용"
-              onClick={injectAll}
-            >
+              />
+            )}
+          />
+          <DropdownMenuContent align="start" side="bottom">
+            <DropdownMenuItem onClick={injectAll}>
               <BorderAllIcon className="size-4" />
-            </Button>
-          )}
-        />
-        <TooltipContent>전체 테두리 적용</TooltipContent>
-      </Tooltip>
-      <Tooltip>
-        <TooltipTrigger
-          render={(props) => (
-            <Button
-              {...props}
-              type="button"
-              variant="ghost"
-              size="icon"
-              disabled={disabled}
-              className={cn('size-7', disabled && 'opacity-50')}
-              aria-label="테두리 지움"
-              onClick={clearAll}
-            >
+              <span>전체</span>
+            </DropdownMenuItem>
+            <DropdownMenuItem onClick={() => injectBorder('Top')}>
+              <BorderTopIcon className="size-4" />
+              <span>위쪽</span>
+            </DropdownMenuItem>
+            <DropdownMenuItem onClick={() => injectBorder('Right')}>
+              <BorderRightIcon className="size-4" />
+              <span>오른쪽</span>
+            </DropdownMenuItem>
+            <DropdownMenuItem onClick={() => injectBorder('Bottom')}>
+              <BorderBottomIcon className="size-4" />
+              <span>아래쪽</span>
+            </DropdownMenuItem>
+            <DropdownMenuItem onClick={() => injectBorder('Left')}>
+              <BorderLeftIcon className="size-4" />
+              <span>왼쪽</span>
+            </DropdownMenuItem>
+            <DropdownMenuItem onClick={clearAll}>
               <BorderNoneIcon className="size-4" />
-            </Button>
-          )}
-        />
-        <TooltipContent>테두리 지움</TooltipContent>
-      </Tooltip>
-        </RibbonGrid>
-      <Separator orientation="vertical" />
-      <RibbonStack>
-        <RibbonRow>
-        <Tooltip>
-        <TooltipTrigger
-          render={(props) => (
-            <IconCombo<FrameBorderStyle>
-              {...props}
-              value={brushStyle}
-              onValueChange={(v) => {
-                if (v !== null) {
-                  setBrushStyle(v);
-                  onFrameStyleChange({ borderStyle: v });
-                }
-              }}
-              options={BOX_BORDER_STYLE_OPTIONS}
-              disabled={disabled}
-              renderTrigger={(opt) => {
-                const Icon = STYLE_ICON_MAP[opt.value] ?? BorderStyleSolidIcon;
-                return <Icon width={16} height={16} />;
-              }}
-              renderOption={(opt) => {
-                const Icon = STYLE_ICON_MAP[opt.value] ?? BorderStyleSolidIcon;
-                return (
-                  <span className="flex items-center gap-1.5">
-                    <Icon width={16} height={16} />
-                    <span className="text-xs">{opt.label}</span>
-                  </span>
-                );
-              }}
-              columns={1}
-            />
-          )}
-        />
-        <TooltipContent>테두리 스타일</TooltipContent>
-      </Tooltip>
-        </RibbonRow>
-        <RibbonRow>
-        <Tooltip>
-        <TooltipTrigger
-          render={(props) => (
-            <IconCombo<string>
-              {...props}
-              value={brushColor}
-              onValueChange={(v) => {
-                setBrushColor(v);
-                onFrameStyleChange({ borderColor: v ?? undefined });
-              }}
-              options={colorOptions.map((c) => ({ value: c.name, label: c.name }))}
-              nullable
-              nullLabel="없음"
-              disabled={disabled}
-              className="overflow-hidden"
-              renderTrigger={() => (
-                <span
-                  className="inline-block size-5 border border-border"
-                  style={{ backgroundColor: getColorHex(colorOptions, brushColor) }}
-                />
-              )}
-              renderNullTrigger={() => (
-                <span
-                  className="inline-block size-5 border border-border border-dashed"
-                />
-              )}
-              renderOption={(opt) => {
-                const co = colorOptions.find((c) => c.name === opt.value);
-                return (
-                  <span className="flex items-center gap-1.5">
+              <span>지움</span>
+            </DropdownMenuItem>
+          </DropdownMenuContent>
+        </DropdownMenu>
+        <RibbonSeparator />
+        <DropdownMenu>
+          <DropdownMenuTrigger
+            disabled={disabled}
+            render={(props) => (
+              <RibbonLargeButton
+                {...props}
+                icon={
+                  brushColor === null ? (
+                    <span className="inline-flex size-6 items-center justify-center text-muted-foreground"><X className="size-4" /></span>
+                  ) : (
                     <span
-                      className="inline-block size-5 border border-border"
-                      style={{ backgroundColor: co ? cmykToHex(co.cyan, co.magenta, co.yellow, co.black) : 'transparent' }}
+                      className="inline-block size-6 border border-border"
+                      style={{ backgroundColor: getColorHex(colorOptions, brushColor) }}
                     />
-                    <span className="text-xs">{opt.label}</span>
-                  </span>
-                );
+                  )
+                }
+                label="색상"
+                chevron
+                disabled={disabled}
+              />
+            )}
+          />
+          <DropdownMenuContent align="start" side="bottom">
+            <DropdownMenuItem
+              onClick={() => {
+                setBrushColor(null);
+                onFrameStyleChange({ borderColor: undefined });
               }}
-              columns={1}
-            />
-          )}
-        />
-        <TooltipContent>테두리 색상</TooltipContent>
-      </Tooltip>
-        </RibbonRow>
-        <RibbonRow>
-        <Tooltip>
-        <TooltipTrigger
-          render={(props) => (
-            <UnitInput
-              {...props}
-              disabled={disabled}
-              value={brushWidth}
-              onChange={(e) => {
-                const v = Number(e.target.value);
-                onBrushWidthChange(isNaN(v) ? 0 : Math.max(0, v));
-              }}
-              unit="mm"
-              step={0.1}
-              min={0}
-              showStepButtons2
-              variant="compact"
-              className="w-20"
-            />
-          )}
-        />
-        <TooltipContent>테두리 굵기</TooltipContent>
-      </Tooltip>
-        </RibbonRow>
-      </RibbonStack>
-      </RibbonGroup>
-      <RibbonGroup label="배경">
+            >
+              <span className="inline-block size-4 border border-dashed border-border" />
+              <span>없음</span>
+            </DropdownMenuItem>
+            {colorOptions.map((c) => (
+              <DropdownMenuItem
+                key={c.name}
+                onClick={() => {
+                  setBrushColor(c.name);
+                  onFrameStyleChange({ borderColor: c.name });
+                }}
+              >
+                <span
+                  className="inline-block size-4 border border-border"
+                  style={{ backgroundColor: cmykToHex(c.cyan, c.magenta, c.yellow, c.black) }}
+                />
+                <span>{c.name}</span>
+              </DropdownMenuItem>
+            ))}
+          </DropdownMenuContent>
+        </DropdownMenu>
         <RibbonStack>
           <RibbonRow>
             <Tooltip>
-        <TooltipTrigger
-          render={(props) => (
-            <IconCombo<string>
-              {...props}
-              value={bgColor}
-              onValueChange={(v) => {
-                setBgColor(v);
-                onFrameStyleChange({ backgroundColor: v ?? undefined, backgroundOpacity: v != null ? bgOpacity / 100 : undefined });
-              }}
-              options={colorOptions.map((c) => ({ value: c.name, label: c.name }))}
-              nullable
-              nullLabel="없음"
-              disabled={disabled}
-              className="overflow-hidden"
-              renderTrigger={() => (
-                <span
-                  className="inline-block size-5 border border-border"
-                  style={{ backgroundColor: getColorHex(colorOptions, bgColor) }}
-                />
-              )}
-              renderNullTrigger={() => (
-                <span
-                  className="inline-block size-5 border border-border border-dashed"
-                />
-              )}
-              renderOption={(opt) => {
-                const co = colorOptions.find((c) => c.name === opt.value);
-                return (
-                  <span className="flex items-center gap-1.5">
-                    <span
-                      className="inline-block size-5 border border-border"
-                      style={{ backgroundColor: co ? cmykToHex(co.cyan, co.magenta, co.yellow, co.black) : 'transparent' }}
-                    />
-                    <span className="text-xs">{opt.label}</span>
-                  </span>
-                );
-              }}
-              columns={1}
-            />
-          )}
-        />
-        <TooltipContent>배경 색상</TooltipContent>
-      </Tooltip>
+              <TooltipTrigger
+                render={(props) => (
+                  <RibbonComboBox<FrameBorderStyle>
+                    {...props}
+                    value={brushStyle}
+                    onValueChange={(v) => {
+                      if (v !== null) {
+                        setBrushStyle(v);
+                        onFrameStyleChange({ borderStyle: v });
+                      }
+                    }}
+                    options={BOX_BORDER_STYLE_OPTIONS}
+                    disabled={disabled}
+                    className="h-[22px] w-20 justify-start px-1.5"
+                    renderTrigger={(opt) => {
+                      const Icon = STYLE_ICON_MAP[opt.value] ?? BorderStyleSolidIcon;
+                      return (
+                        <span className="flex items-center gap-1">
+                          <Icon width={16} height={16} />
+                          <span className="text-xs">{opt.label}</span>
+                        </span>
+                      );
+                    }}
+                    renderOption={(opt) => {
+                      const Icon = STYLE_ICON_MAP[opt.value] ?? BorderStyleSolidIcon;
+                      return (
+                        <span className="flex items-center gap-1.5">
+                          <Icon width={16} height={16} />
+                          <span className="text-xs">{opt.label}</span>
+                        </span>
+                      );
+                    }}
+                    columns={1}
+                  />
+                )}
+              />
+              <TooltipContent>테두리 스타일</TooltipContent>
+            </Tooltip>
           </RibbonRow>
           <RibbonRow>
             <Tooltip>
-        <TooltipTrigger
-          render={(props) => (
-            <div {...props} className="flex items-center gap-0.5">
-              <Droplets className="size-3.5 shrink-0 text-muted-foreground" />
-              <OpacityInput
-                value={bgOpacity}
-                onValueChange={(v) => {
-                  setBgOpacity(v);
-                  onFrameStyleChange({ backgroundColor: bgColor ?? undefined, backgroundOpacity: bgColor != null ? v / 100 : undefined });
-                }}
-                disabled={disabled || bgColor === null}
+              <TooltipTrigger
+                render={(props) => (
+                  <RibbonUnitInput
+                    {...props}
+                    disabled={disabled}
+                    value={brushWidth}
+                    onValueChange={(v) => onBrushWidthChange(v === null ? 0 : Math.max(0, v))}
+                    unit="mm"
+                    step={0.1}
+                    min={0}
+                    className="w-20"
+                  />
+                )}
               />
-            </div>
-          )}
-        />
-        <TooltipContent>배경 투명도</TooltipContent>
-      </Tooltip>
+              <TooltipContent>테두리 굵기</TooltipContent>
+            </Tooltip>
+          </RibbonRow>
+        </RibbonStack>
+      </RibbonGroup>
+      <RibbonGroup label="배경">
+        <DropdownMenu>
+          <DropdownMenuTrigger
+            disabled={disabled}
+            render={(props) => (
+              <RibbonLargeButton
+                {...props}
+                icon={
+                  bgColor === null ? (
+                    <span className="inline-flex size-6 items-center justify-center text-muted-foreground"><X className="size-4" /></span>
+                  ) : (
+                    <span
+                      className="inline-block size-6 border border-border"
+                      style={{ backgroundColor: getColorHex(colorOptions, bgColor) }}
+                    />
+                  )
+                }
+                label="색상"
+                chevron
+                disabled={disabled}
+              />
+            )}
+          />
+          <DropdownMenuContent align="start" side="bottom">
+            <DropdownMenuItem
+              onClick={() => {
+                setBgColor(null);
+                onFrameStyleChange({ backgroundColor: undefined, backgroundOpacity: undefined });
+              }}
+            >
+              <span className="inline-block size-4 border border-dashed border-border" />
+              <span>없음</span>
+            </DropdownMenuItem>
+            {colorOptions.map((c) => (
+              <DropdownMenuItem
+                key={c.name}
+                onClick={() => {
+                  setBgColor(c.name);
+                  onFrameStyleChange({ backgroundColor: c.name, backgroundOpacity: bgOpacity / 100 });
+                }}
+              >
+                <span
+                  className="inline-block size-4 border border-border"
+                  style={{ backgroundColor: cmykToHex(c.cyan, c.magenta, c.yellow, c.black) }}
+                />
+                <span>{c.name}</span>
+              </DropdownMenuItem>
+            ))}
+          </DropdownMenuContent>
+        </DropdownMenu>
+        <RibbonStack>
+          <RibbonRow>
+            <Tooltip>
+              <TooltipTrigger
+                render={(props) => (
+                  <div {...props} className="flex items-center gap-0.5">
+                    <Droplets className="size-3.5 shrink-0 text-muted-foreground" />
+                    <RibbonOpacityInput
+                      value={bgOpacity}
+                      onValueChange={(v) => {
+                        setBgOpacity(v);
+                        onFrameStyleChange({ backgroundColor: bgColor ?? undefined, backgroundOpacity: bgColor != null ? v / 100 : undefined });
+                      }}
+                      disabled={disabled || bgColor === null}
+                    />
+                  </div>
+                )}
+              />
+              <TooltipContent>배경 투명도</TooltipContent>
+            </Tooltip>
           </RibbonRow>
         </RibbonStack>
       </RibbonGroup>
       <RibbonGroup label="여백">
         <RibbonGrid cols={2}>
           {PADDING_FIELDS.map(({ field, icon: Icon, side }) => (
-            <div key={field} className="flex h-7 items-center gap-0.5">
-              <Button
-                type="button"
-                variant="ghost"
-                size="icon"
+            <div key={field} className="flex h-[22px] items-center gap-0.5">
+              <RibbonButton
                 disabled={dimDisabled}
-                className={cn('size-7 shrink-0', dimDisabled && 'opacity-50')}
                 aria-label={`${side} 여백 적용`}
                 onClick={() => onPaddingChange?.(field, paddingValue(field) === 0 ? 2 : 0)}
               >
                 <Icon className="size-4" />
-              </Button>
-              <UnitInput
+              </RibbonButton>
+              <RibbonUnitInput
                 value={paddingValue(field)}
-                onChange={handlePaddingChange(field)}
+                onValueChange={handlePaddingChange(field)}
                 unit="mm"
                 step={0.5}
                 maxDecimalDigits={1}
                 min={0}
                 disabled={dimDisabled}
-                variant="compact"
-                showStepButtons2
                 className="w-[64px]"
               />
             </div>
           ))}
         </RibbonGrid>
       </RibbonGroup>
-      <RibbonGroup label="정렬">
-        <RibbonGrid cols={2}>
-        <Tooltip>
-          <TooltipTrigger
-            render={(props) => (
-              <Button
-                {...props}
-                type="button"
-                variant="ghost"
-                size="icon"
-                onClick={() => onZIndexOrderChange('bring-to-front')}
-                disabled={selectedLayoutCount === 0}
-                className={cn('size-7', selectedLayoutCount === 0 && 'opacity-50')}
-                aria-label="맨 앞으로"
-              >
-                <BringToFront className="size-4" />
-              </Button>
-            )}
-          />
-          <TooltipContent>
-            <div className="flex items-center gap-1.5">
-              <span>맨 앞으로</span>
-              <KbdGroup>
-                <Kbd>Ctrl</Kbd>
-                <Kbd>Shift</Kbd>
-                <Kbd>]</Kbd>
-              </KbdGroup>
-            </div>
-          </TooltipContent>
-        </Tooltip>
-        <Tooltip>
-          <TooltipTrigger
-            render={(props) => (
-              <Button
-                {...props}
-                type="button"
-                variant="ghost"
-                size="icon"
-                onClick={() => onZIndexOrderChange('send-to-back')}
-                disabled={selectedLayoutCount === 0}
-                className={cn('size-7', selectedLayoutCount === 0 && 'opacity-50')}
-                aria-label="맨 뒤로"
-              >
-                <SendToBack size={4} />
-              </Button>
-            )}
-          />
-          <TooltipContent>
-            <div className="flex items-center gap-1.5">
-              <span>맨 뒤로</span>
-              <KbdGroup>
-                <Kbd>Ctrl</Kbd>
-                <Kbd>Shift</Kbd>
-                <Kbd>[</Kbd>
-              </KbdGroup>
-            </div>
-          </TooltipContent>
-        </Tooltip>
-        <Tooltip>
-          <TooltipTrigger
-            render={(props) => (
-              <Button
-                {...props}
-                type="button"
-                variant="ghost"
-                size="icon"
-                onClick={() => onZIndexOrderChange('bring-forward')}
-                disabled={selectedLayoutCount === 0}
-                className={cn('size-7', selectedLayoutCount === 0 && 'opacity-50')}
-                aria-label="앞으로"
-              >
-                <BringForward />
-              </Button>
-            )}
-          />
-          <TooltipContent>
-            <div className="flex items-center gap-1.5">
-              <span>앞으로</span>
-              <KbdGroup>
-                <Kbd>Ctrl</Kbd>
-                <Kbd>]</Kbd>
-              </KbdGroup>
-            </div>
-          </TooltipContent>
-        </Tooltip>
-        <Tooltip>
-          <TooltipTrigger
-            render={(props) => (
-              <Button
-                {...props}
-                type="button"
-                variant="ghost"
-                size="icon"
-                onClick={() => onZIndexOrderChange('send-backward')}
-                disabled={selectedLayoutCount === 0}
-                className={cn('size-7', selectedLayoutCount === 0 && 'opacity-50')}
-                aria-label="뒤로"
-              >
-                <SendBackward size={4} />
-              </Button>
-            )}
-          />
-          <TooltipContent>
-            <div className="flex items-center gap-1.5">
-              <span>뒤로</span>
-              <KbdGroup>
-                <Kbd>Ctrl</Kbd>
-                <Kbd>[</Kbd>
-              </KbdGroup>
-            </div>
-          </TooltipContent>
-        </Tooltip>
-        </RibbonGrid>
-      </RibbonGroup>
       <RibbonGroup label="조작">
-        <RibbonStack>
-          <RibbonRow>
-            <Tooltip>
-        <TooltipTrigger
-          render={(props) => (
-            <Button
-              {...props}
-              type="button"
-              variant="ghost"
-              size="icon"
-              onClick={onFlipLayoutClick}
-              className="size-7"
-              aria-label="좌우 반전"
-            >
-              <FlipHorizontal className="size-4" />
-            </Button>
-          )}
-        />
-        <TooltipContent>좌우 반전 (선택된 요소가 없으면 전체 반전)</TooltipContent>
-      </Tooltip>
-          </RibbonRow>
-          <RibbonRow>
-            <Tooltip>
-        <TooltipTrigger
-          render={(props) => (
-            <Button
-              {...props}
-              type="button"
-              variant="ghost"
-              size="icon"
-              onClick={onDeleteClick}
-              disabled={selectedLayoutCount === 0}
-              className={cn('size-7 text-destructive hover:text-destructive', selectedLayoutCount === 0 && 'opacity-50')}
-              aria-label="요소 삭제"
-            >
-              <Trash2 className="size-4" />
-            </Button>
-          )}
-        />
-        <TooltipContent>
-          요소 삭제
-          <KbdGroup>
-            <Kbd>Del</Kbd>
-          </KbdGroup>
-        </TooltipContent>
-      </Tooltip>
-          </RibbonRow>
-        </RibbonStack>
+        <DropdownMenu>
+          <DropdownMenuTrigger
+            disabled={selectedLayoutCount === 0}
+            render={(props) => (
+              <RibbonLargeButton
+                {...props}
+                icon={<BringToFront className="size-6" />}
+                label="정렬"
+                chevron
+                disabled={selectedLayoutCount === 0}
+              />
+            )}
+          />
+          <DropdownMenuContent align="start" side="bottom">
+            <DropdownMenuItem onClick={() => onZIndexOrderChange('bring-to-front')}>
+              <BringToFront className="size-4" />
+              <span>맨 앞으로</span>
+            </DropdownMenuItem>
+            <DropdownMenuItem onClick={() => onZIndexOrderChange('bring-forward')}>
+              <BringForward className="size-4" />
+              <span>앞으로</span>
+            </DropdownMenuItem>
+            <DropdownMenuItem onClick={() => onZIndexOrderChange('send-backward')}>
+              <SendBackward className="size-4" />
+              <span>뒤로</span>
+            </DropdownMenuItem>
+            <DropdownMenuItem onClick={() => onZIndexOrderChange('send-to-back')}>
+              <SendToBack className="size-4" />
+              <span>맨 뒤로</span>
+            </DropdownMenuItem>
+          </DropdownMenuContent>
+        </DropdownMenu>
+        <Tooltip>
+          <TooltipTrigger
+            render={(props) => (
+              <RibbonLargeButton
+                {...props}
+                icon={<FlipHorizontal className="size-6" />}
+                label="좌우 반전"
+                onClick={onFlipLayoutClick}
+              />
+            )}
+          />
+          <TooltipContent>좌우 반전 (선택된 요소가 없으면 전체 반전)</TooltipContent>
+        </Tooltip>
+        <Tooltip>
+          <TooltipTrigger
+            render={(props) => (
+              <RibbonLargeButton
+                {...props}
+                icon={<Trash2 className="size-6" />}
+                label="삭제"
+                onClick={onDeleteClick}
+                disabled={selectedLayoutCount === 0}
+                destructive
+              />
+            )}
+          />
+          <TooltipContent>
+            요소 삭제
+            <KbdGroup>
+              <Kbd>Del</Kbd>
+            </KbdGroup>
+          </TooltipContent>
+        </Tooltip>
       </RibbonGroup>
     </>
   );

@@ -3,18 +3,15 @@ import {
   Tooltip,
   TooltipContent,
   TooltipTrigger,
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-  UnitInput,
-  ButtonGroup,
-  Button,
+  RibbonComboBox,
+  RibbonGroup,
+  RibbonRow,
+  RibbonStack,
+  RibbonToggleButton,
+  RibbonUnitInput,
 } from '@publix/ui';
 import type { ImageObjectFit, TextWrapMode } from 'layout-element/react';
 import type { PartialImageStyle, TextWrapOffset } from '@/components/editor/popover';
-import { RibbonGroup, RibbonRow, RibbonStack } from '@/components/editor/ribbon-group';
 import { WrapContourIcon, WrapBoundingBoxIcon, WrapNoneIcon } from '@/icons';
 import { ChevronsDownUpIcon } from 'lucide-react';
 
@@ -41,8 +38,6 @@ const OVERLAP_MODE_ICONS: ReadonlyArray<{ value: TextWrapMode; label: string; Ic
   { value: 'bounding-box', label: '테두리 상자', Icon: WrapBoundingBoxIcon },
   { value: 'none', label: '없음', Icon: WrapNoneIcon },
 ];
-
-const NULL_VALUE = '__null__';
 
 /**
  * 단일 이미지 스타일 필드 변경만 담은 객체를 생성한다.
@@ -118,26 +113,6 @@ const isTypingField = (field: keyof ImageTypingState): boolean =>
   || field === 'width'
   || field === 'height'
   || field === 'textWrapOffset';
-
-/**
- * 숫자 입력값의 null/빈문자열을 핸들러가 기대하는 number|null로 변환한다.
- *
- * @param handler - 변환된 값을 받을 콜백
- * @returns React 입력 onChange 핸들러
- *
- * @example
- * nullableUnitChange((v) => handleChange('x', v))
- */
-function nullableUnitChange(handler: (value: number | null) => void): React.ChangeEventHandler<HTMLInputElement> {
-  return (e) => {
-    const raw = e.target.value;
-    if (raw === '' || raw === undefined || raw === null) {
-      handler(null);
-    } else {
-      handler(Number(raw));
-    }
-  };
-}
 
 /** Popover 트리거/Select 트리거/Button 클릭 시 포커스를 이동시키지 않는다.
  * 포커스가 이동하면 EditManager가 textEditMode를 비활성화시키기 때문이다.
@@ -257,74 +232,61 @@ const ImageStyleToolbarGroupImpl = ({
     <>
       <RibbonGroup label="배치">
         <RibbonRow>
-        <Select
-        disabled={disabled}
-        value={imageStyleProp?.objectFit ?? NULL_VALUE}
-        onValueChange={(value): void => {
-          handleChange('objectFit', value === NULL_VALUE ? null : (value as ImageObjectFit));
-        }}
-      >
-        <SelectTrigger className="w-24 max-h-7 text-xs" onMouseDown={preventFocus}>
-          <SelectValue>{imageStyleProp?.objectFit != null
-            ? (OBJECT_FIT_OPTIONS.find((o) => o.value === imageStyleProp.objectFit)?.label ?? '채우기')
-            : '선택안함'}</SelectValue>
-        </SelectTrigger>
-        <SelectContent>
-          {showNullOption && <SelectItem value={NULL_VALUE}>선택안함</SelectItem>}
-          {OBJECT_FIT_OPTIONS.map((option) => (
-            <SelectItem key={option.value} value={option.value}>{option.label}</SelectItem>
-          ))}
-        </SelectContent>
-      </Select>
+          <RibbonComboBox
+            disabled={disabled}
+            value={imageStyleProp?.objectFit ?? null}
+            onValueChange={(v): void => handleChange('objectFit', v)}
+            nullable={showNullOption}
+            nullLabel="선택안함"
+            options={OBJECT_FIT_OPTIONS.map((o) => ({ value: o.value, label: o.label }))}
+            widthClass="w-24"
+            onMouseDown={preventFocus}
+          />
         </RibbonRow>
       </RibbonGroup>
       <RibbonGroup label="위치">
         <RibbonStack>
           <RibbonRow>
             <Tooltip>
-        <TooltipTrigger
-          render={(props) => (
-            <div {...props} className="flex items-center gap-0.5">
-              <span className="text-xs text-muted-foreground shrink-0">X</span>
-              <UnitInput
-                disabled={disabled || !positionEditable}
-                value={typingState.x}
-                onChange={nullableUnitChange((v) => handleChange('x', v))}
-                unit="mm"
-                step={0.1}
-                maxDecimalDigits={2}
-                showStepButtons2
-                variant="compact"
-                className="w-26"
+              <TooltipTrigger
+                render={(props) => (
+                  <div {...props} className="flex items-center gap-0.5">
+                    <span className="mr-0.5 w-4 shrink-0 text-right text-xs text-muted-foreground">X</span>
+                    <RibbonUnitInput
+                      disabled={disabled || !positionEditable}
+                      value={typingState.x}
+                      onValueChange={(v): void => handleChange('x', v)}
+                      unit="mm"
+                      step={0.1}
+                      maxDecimalDigits={2}
+                      className="w-26"
+                    />
+                  </div>
+                )}
               />
-            </div>
-          )}
-        />
-        <TooltipContent>이미지 X 위치</TooltipContent>
-      </Tooltip>
+              <TooltipContent>이미지 X 위치</TooltipContent>
+            </Tooltip>
           </RibbonRow>
           <RibbonRow>
             <Tooltip>
-        <TooltipTrigger
-          render={(props) => (
-            <div {...props} className="flex items-center gap-0.5">
-              <span className="text-xs text-muted-foreground shrink-0">Y</span>
-              <UnitInput
-                disabled={disabled || !positionEditable}
-                value={typingState.y}
-                onChange={nullableUnitChange((v) => handleChange('y', v))}
-                unit="mm"
-                step={0.1}
-                maxDecimalDigits={2}
-                showStepButtons2
-                variant="compact"
-                className="w-26"
+              <TooltipTrigger
+                render={(props) => (
+                  <div {...props} className="flex items-center gap-0.5">
+                    <span className="mr-0.5 w-4 shrink-0 text-right text-xs text-muted-foreground">Y</span>
+                    <RibbonUnitInput
+                      disabled={disabled || !positionEditable}
+                      value={typingState.y}
+                      onValueChange={(v): void => handleChange('y', v)}
+                      unit="mm"
+                      step={0.1}
+                      maxDecimalDigits={2}
+                      className="w-26"
+                    />
+                  </div>
+                )}
               />
-            </div>
-          )}
-        />
-        <TooltipContent>이미지 Y 위치</TooltipContent>
-      </Tooltip>
+              <TooltipContent>이미지 Y 위치</TooltipContent>
+            </Tooltip>
           </RibbonRow>
         </RibbonStack>
       </RibbonGroup>
@@ -332,103 +294,92 @@ const ImageStyleToolbarGroupImpl = ({
         <RibbonStack>
           <RibbonRow>
             <Tooltip>
-        <TooltipTrigger
-          render={(props) => (
-            <div {...props} className="flex items-center gap-0.5">
-              <span className="text-xs text-muted-foreground shrink-0">W</span>
-              <UnitInput
-                disabled={disabled || !positionEditable}
-                value={typingState.width}
-                onChange={nullableUnitChange((v) => handleChange('width', v))}
-                unit="mm"
-                step={0.1}
-                maxDecimalDigits={2}
-                showStepButtons2
-                variant="compact"
-                className="w-26"
+              <TooltipTrigger
+                render={(props) => (
+                  <div {...props} className="flex items-center gap-0.5">
+                    <span className="mr-0.5 w-4 shrink-0 text-right text-xs text-muted-foreground">W</span>
+                    <RibbonUnitInput
+                      disabled={disabled || !positionEditable}
+                      value={typingState.width}
+                      onValueChange={(v): void => handleChange('width', v)}
+                      unit="mm"
+                      step={0.1}
+                      maxDecimalDigits={2}
+                      className="w-26"
+                    />
+                  </div>
+                )}
               />
-            </div>
-          )}
-        />
-        <TooltipContent>이미지 너비</TooltipContent>
-      </Tooltip>
+              <TooltipContent>이미지 너비</TooltipContent>
+            </Tooltip>
           </RibbonRow>
           <RibbonRow>
             <Tooltip>
-        <TooltipTrigger
-          render={(props) => (
-            <div {...props} className="flex items-center gap-0.5">
-              <span className="text-xs text-muted-foreground shrink-0">H</span>
-              <UnitInput
-                disabled={disabled || !positionEditable}
-                value={typingState.height}
-                onChange={nullableUnitChange((v) => handleChange('height', v))}
-                unit="mm"
-                step={0.1}
-                maxDecimalDigits={2}
-                showStepButtons2
-                variant="compact"
-                className="w-26"
+              <TooltipTrigger
+                render={(props) => (
+                  <div {...props} className="flex items-center gap-0.5">
+                    <span className="mr-0.5 w-4 shrink-0 text-right text-xs text-muted-foreground">H</span>
+                    <RibbonUnitInput
+                      disabled={disabled || !positionEditable}
+                      value={typingState.height}
+                      onValueChange={(v): void => handleChange('height', v)}
+                      unit="mm"
+                      step={0.1}
+                      maxDecimalDigits={2}
+                      className="w-26"
+                    />
+                  </div>
+                )}
               />
-            </div>
-          )}
-        />
-        <TooltipContent>이미지 높이</TooltipContent>
-      </Tooltip>
+              <TooltipContent>이미지 높이</TooltipContent>
+            </Tooltip>
           </RibbonRow>
         </RibbonStack>
       </RibbonGroup>
       <RibbonGroup label="오버랩">
         <RibbonStack>
           <RibbonRow>
-            <ButtonGroup>
-        {OVERLAP_MODE_ICONS.map((opt) => (
-          <Tooltip key={opt.value}>
-            <TooltipTrigger
-              render={(props) => (
-                <Button
-                  {...props}
-                  type="button"
-                  variant={imageStyleProp?.textWrapMode === undefined ? 'secondary' : imageStyleProp.textWrapMode === opt.value ? 'default' : 'outline'}
-                  size="icon"
-                  className="size-7"
-                  disabled={disabled}
-                  onMouseDown={preventFocus}
-                  onClick={() => handleChange('textWrapMode', imageStyleProp?.textWrapMode === opt.value ? null : opt.value)}
-                  aria-label={opt.label}
-                >
-                  <opt.Icon className="size-5" />
-                </Button>
-              )}
-            />
-            <TooltipContent>{opt.label}</TooltipContent>
-          </Tooltip>
-        ))}
-      </ButtonGroup>
+            {OVERLAP_MODE_ICONS.map((opt) => (
+              <Tooltip key={opt.value}>
+                <TooltipTrigger
+                  render={(props) => (
+                    <RibbonToggleButton
+                      {...props}
+                      active={imageStyleProp?.textWrapMode === undefined ? undefined : imageStyleProp.textWrapMode === opt.value}
+                      onClick={() => handleChange('textWrapMode', imageStyleProp?.textWrapMode === opt.value ? null : opt.value)}
+                      disabled={disabled}
+                      onMouseDown={preventFocus}
+                      aria-label={opt.label}
+                    >
+                      <opt.Icon className="size-5" />
+                    </RibbonToggleButton>
+                  )}
+                />
+                <TooltipContent>{opt.label}</TooltipContent>
+              </Tooltip>
+            ))}
           </RibbonRow>
           <RibbonRow>
             <Tooltip>
-        <TooltipTrigger
-          render={(props) => (
-            <div {...props} className="flex items-center gap-0.5">
-              <ChevronsDownUpIcon className="size-3.5" />
-              <UnitInput
-                disabled={disabled}
-                value={typingState.textWrapOffset}
-                onChange={nullableUnitChange((v) => handleTextWrapOffsetChange(v !== null ? Math.max(0, v) : null))}
-                unit="mm"
-                step={0.1}
-                min={0}
-                maxDecimalDigits={2}
-                showStepButtons2
-                variant="compact"
-                className="w-24"
+              <TooltipTrigger
+                render={(props) => (
+                  <div {...props} className="flex items-center gap-0.5">
+                    <ChevronsDownUpIcon className="size-3.5" />
+                    <RibbonUnitInput
+                      disabled={disabled}
+                      value={typingState.textWrapOffset}
+                      onValueChange={(v): void => handleTextWrapOffsetChange(v !== null ? Math.max(0, v) : null)}
+                      unit="mm"
+                      step={0.1}
+                      min={0}
+                      maxDecimalDigits={2}
+                      className="w-24"
+                    />
+                  </div>
+                )}
               />
-            </div>
-          )}
-        />
-        <TooltipContent>오버랩 패딩 (4방향 동일)</TooltipContent>
-      </Tooltip>
+              <TooltipContent>오버랩 패딩 (4방향 동일)</TooltipContent>
+            </Tooltip>
           </RibbonRow>
         </RibbonStack>
       </RibbonGroup>

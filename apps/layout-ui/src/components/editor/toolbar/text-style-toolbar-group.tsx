@@ -1,22 +1,20 @@
 import * as React from 'react';
 import {
-  Button,
-  ButtonGroup,
   Tooltip,
   TooltipContent,
   TooltipTrigger,
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-  UnitInput,
-  IconCombo,
   Kbd,
   KbdGroup,
   cmykToHex,
-  StyleToggleButton,
-  type StyleToggleColorOption,
+  RibbonGroup,
+  RibbonRow,
+  RibbonStack,
+  RibbonToggleButton,
+  RibbonUnitInput,
+  RibbonComboBox,
+  RibbonColorCombo,
+  RibbonStyleToggleButton,
+  type RibbonStyleToggleColorOption,
 } from '@publix/ui';
 import { useUnits } from '@/contexts/unit-context';
 import { getShortcutMetricSteps } from '@/lib/units';
@@ -37,13 +35,10 @@ import {
   WidthWide,
 } from '@mui/icons-material';
 import { FONT_WEIGHT_OPTIONS } from '../text-style';
-import { type ToolbarColorOption, type ToolbarFontOption, getColorHex } from '@/components/editor/toolbar/shared';
+import { type ToolbarColorOption, type ToolbarFontOption } from '@/components/editor/toolbar/shared';
 import type { ToolbarStylePresetOption } from '@/components/editor/toolbar/shared';
-import { RibbonGroup, RibbonRow, RibbonStack } from '@/components/editor/ribbon-group';
 import { LetterSpacingIcon } from '@/icons';
 import { BoldIcon, Strikethrough, TypeOutline, Underline } from 'lucide-react';
-
-const NULL_VALUE = '__null__';
 
 /** 외곽선(outline) 토글 시 적용되는 두께 (em). 엔진 기본값 0(OFF)에서 켤 때의 값 */
 const OUTLINE_TOGGLE_THICKNESS = 0.02;
@@ -154,17 +149,6 @@ function buildPartialParagraphStyle(
   const partial: PartialParagraphStyle = {};
   (partial as Record<string, number | string | undefined>)[field] = value === null ? undefined : value;
   return partial;
-}
-
-function nullableUnitChange(handler: (value: number | null) => void): React.ChangeEventHandler<HTMLInputElement> {
-  return (e) => {
-    const raw = e.target.value;
-    if (raw === '' || raw === undefined || raw === null) {
-      handler(null);
-    } else {
-      handler(Number(raw));
-    }
-  };
 }
 
 function preventFocus(e: React.MouseEvent): void {
@@ -278,7 +262,7 @@ const TextStyleToolbarGroupImpl = ({
   const showNullOption = textFrameFrameCount !== 1;
 
   /** StyleToggleButton 색상 항목 — swatch는 CMYK→hex 변환 */
-  const styleToggleColors: readonly StyleToggleColorOption[] = React.useMemo(
+  const styleToggleColors: readonly RibbonStyleToggleColorOption[] = React.useMemo(
     () => colorOptions.map((c) => ({
       value: c.name,
       label: c.name,
@@ -355,288 +339,248 @@ const TextStyleToolbarGroupImpl = ({
               현재 값이 프리셋과 매칭되면 해당 프리셋이 선택된 것으로 표시된다.
               정의된 프리셋이 없으면 렌더링하지 않는다. */}
           {stylePresetOptions.length > 0 && (
-        <Select
-          disabled={textStyleDisabled}
-          value={matchedPreset?.uid ?? ''}
-          onOpenChange={handleSelectOpenChange}
-          onValueChange={(value) => {
-            const preset = stylePresetOptions.find((p) => p.uid === value);
-            if (preset === undefined) return;
-            onTextStyleChange(preset.textStyle);
-            onParagraphStyleChange(preset.paragraphStyle);
-          }}
-        >
-          <SelectTrigger className="w-32 max-h-7 text-xs" onMouseDown={preventFocus}>
-            <SelectValue>{matchedPreset?.name ?? '스타일'}</SelectValue>
-          </SelectTrigger>
-          <SelectContent>
-            {stylePresetOptions.map((preset) => (
-              <SelectItem key={preset.uid} value={preset.uid}>{preset.name}</SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
-      )}
-
+            <RibbonComboBox
+              value={matchedPreset?.uid ?? null}
+              onValueChange={(v) => {
+                if (v === null) return;
+                const preset = stylePresetOptions.find((p) => p.uid === v);
+                if (!preset) return;
+                onTextStyleChange(preset.textStyle);
+                onParagraphStyleChange(preset.paragraphStyle);
+              }}
+              options={stylePresetOptions.map((p) => ({ value: p.uid, label: p.name }))}
+              placeholder="스타일"
+              disabled={textStyleDisabled}
+              onOpenChange={handleSelectOpenChange}
+              onMouseDown={preventFocus}
+              widthClass="w-32"
+            />
+          )}
         </RibbonRow>
       </RibbonGroup>
       <RibbonGroup label="서체">
         <RibbonStack>
           <RibbonRow>
-          {/* 글꼴 */}
-          <Select
-        disabled={textStyleDisabled}
-        value={textStyleProp?.fontFamily ?? NULL_VALUE}
-        onOpenChange={handleSelectOpenChange}
-        onValueChange={(value) => handleTextStyleChange('fontFamily', value === NULL_VALUE ? null : (value ?? null))}
-      >
-        <SelectTrigger className="w-32 max-h-7 text-xs" onMouseDown={preventFocus}>
-          <SelectValue>{textStyleProp?.fontFamily ?? '글꼴'}</SelectValue>
-        </SelectTrigger>
-        <SelectContent>
-          {showNullOption && <SelectItem value={NULL_VALUE}>선택안함</SelectItem>}
-          {fontOptions.map((opt) => (
-            <SelectItem key={opt.name} value={opt.name}>{opt.name}</SelectItem>
-          ))}
-        </SelectContent>
-      </Select>
+            {/* 글꼴 */}
+            <RibbonComboBox
+              value={textStyleProp?.fontFamily ?? null}
+              onValueChange={(v) => handleTextStyleChange('fontFamily', v)}
+              nullable={showNullOption}
+              nullLabel="선택안함"
+              options={fontOptions.map((f) => ({ value: f.name, label: f.name }))}
+              placeholder="글꼴"
+              disabled={textStyleDisabled}
+              onOpenChange={handleSelectOpenChange}
+              onMouseDown={preventFocus}
+              widthClass="w-32"
+            />
 
-      {/* 크기 */}
-      <Tooltip>
-        <TooltipTrigger
-          render={(props) => (
-            <div {...props} className="flex items-center gap-0.5">
-              <FormatSize fontSize="small" className="shrink-0 text-muted-foreground" />
-              <UnitInput
-                disabled={textStyleDisabled}
-                value={textTypingState.fontSize}
-                onChange={nullableUnitChange((v) => {
-                  const engineValue = v !== null ? Math.max(1, unitContext.fontSizeToStyle(v)) : null;
-                  setTextTypingState((prev) => setTextTypingField(prev, 'fontSize', v));
-                  handleTextStyleChange('fontSize', engineValue);
-                })}
-                unit={unitContext.labels.fontSize}
-                step={fontSizeUiStep}
-                min={1}
-                max={72}
-                maxDecimalDigits={2}
-                showStepButtons2
-                variant="compact"
-                className="w-24"
+            {/* 크기 */}
+            <Tooltip>
+              <TooltipTrigger
+                render={(props) => (
+                  <div {...props} className="flex items-center gap-0.5">
+                    <FormatSize fontSize="small" className="shrink-0 text-muted-foreground" />
+                    <RibbonUnitInput
+                      disabled={textStyleDisabled}
+                      value={textTypingState.fontSize}
+                      onValueChange={(v) => {
+                        const engineValue = v !== null ? Math.max(1, unitContext.fontSizeToStyle(v)) : null;
+                        setTextTypingState((prev) => setTextTypingField(prev, 'fontSize', v));
+                        handleTextStyleChange('fontSize', engineValue);
+                      }}
+                      unit={unitContext.labels.fontSize}
+                      step={fontSizeUiStep}
+                      min={1}
+                      max={72}
+                      maxDecimalDigits={2}
+                      className="w-24"
+                    />
+                  </div>
+                )}
               />
-            </div>
-          )}
-        />
-        <TooltipContent>
-          <AdjustableTooltipContent
-            label="크기"
-            commonKeys={['Ctrl', 'Shift']}
-            variantKeys={[',', '.']}
-          />
-        </TooltipContent>
-      </Tooltip>
+              <TooltipContent>
+                <AdjustableTooltipContent
+                  label="크기"
+                  commonKeys={['Ctrl', 'Shift']}
+                  variantKeys={[',', '.']}
+                />
+              </TooltipContent>
+            </Tooltip>
           </RibbonRow>
           <RibbonRow>
-          {/* 굵기 */}
-          <Tooltip>
-        <TooltipTrigger
-          render={(props) => (
-            <div {...props} className="flex items-center gap-0.5">
-              <BoldIcon className="size-4 shrink-0 text-muted-foreground" />
-              <Select
-                disabled={textStyleDisabled}
-                value={textStyleProp?.fontWeight !== undefined ? String(textStyleProp.fontWeight) : NULL_VALUE}
-                onOpenChange={handleSelectOpenChange}
-                onValueChange={(value) => handleTextStyleChange('fontWeight', value === NULL_VALUE ? null : Number(value))}
-              >
-                <SelectTrigger className="w-20 max-h-7 text-xs" onMouseDown={preventFocus}>
-                  <SelectValue>
-                    {textStyleProp?.fontWeight !== undefined
-                      ? (FONT_WEIGHT_OPTIONS.find((o) => o.value === String(textStyleProp.fontWeight))?.value ?? '400')
-                      : '굵기'}
-                  </SelectValue>
-                </SelectTrigger>
-                <SelectContent>
-                  {showNullOption && <SelectItem value={NULL_VALUE}>선택안함</SelectItem>}
-                  {FONT_WEIGHT_OPTIONS.map((option) => (
-                    <SelectItem key={option.value} value={option.value}>{option.label}</SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </div>
-          )}
-        />
-        <TooltipContent>
-          <div className="flex items-center gap-1.5">
-            <span>굵기</span>
-            <KbdGroup>
-              <Kbd>Ctrl</Kbd>
-              <Kbd>B</Kbd>
-            </KbdGroup>
-          </div>
-        </TooltipContent>
-      </Tooltip>
+            {/* 굵기 */}
+            <Tooltip>
+              <TooltipTrigger
+                render={(props) => (
+                  <div {...props} className="flex items-center gap-0.5">
+                    <BoldIcon className="size-4 shrink-0 text-muted-foreground" />
+                    <RibbonComboBox
+                      value={textStyleProp?.fontWeight !== undefined ? String(textStyleProp.fontWeight) : null}
+                      onValueChange={(v) => handleTextStyleChange('fontWeight', v === null ? null : Number(v))}
+                      nullable={showNullOption}
+                      nullLabel="선택안함"
+                      placeholder="굵기"
+                      options={FONT_WEIGHT_OPTIONS.map((o) => ({ value: o.value, label: o.label }))}
+                      disabled={textStyleDisabled}
+                      onOpenChange={handleSelectOpenChange}
+                      onMouseDown={preventFocus}
+                      widthClass="w-20"
+                    />
+                  </div>
+                )}
+              />
+              <TooltipContent>
+                <div className="flex items-center gap-1.5">
+                  <span>굵기</span>
+                  <KbdGroup>
+                    <Kbd>Ctrl</Kbd>
+                    <Kbd>B</Kbd>
+                  </KbdGroup>
+                </div>
+              </TooltipContent>
+            </Tooltip>
 
-      {/* 기울임 / 밑줄 / 취소선 / 외곽선 */}
-      <ButtonGroup>
-        <Tooltip>
-          <TooltipTrigger
-            render={(props) => (
-              <Button
-                {...props}
-                type="button"
-                variant={textStyleProp?.fontStyle === undefined ? 'secondary' : textStyleProp.fontStyle === 'italic' ? 'default' : 'outline'}
-                size="icon"
-                className="size-7"
-                disabled={textStyleDisabled}
-                onMouseDown={preventFocus}
-                onClick={() => {
-                  if (textStyleProp?.fontStyle === undefined) {
-                    handleTextStyleChange('fontStyle', 'normal');
-                  } else if (textStyleProp.fontStyle === 'normal') {
-                    handleTextStyleChange('fontStyle', 'italic');
-                  } else {
-                    handleTextStyleChange('fontStyle', null);
-                  }
-                }}
-                aria-label={textStyleProp?.fontStyle === undefined ? '기울임 (선택안함)' : textStyleProp.fontStyle === 'normal' ? '보통' : '기울임'}
-              >
-                <FormatItalic fontSize="small" />
-              </Button>
-            )}
-          />
-          <TooltipContent>
-            <div className="flex items-center gap-1.5">
-              <span>기울임</span>
-              <KbdGroup>
-                <Kbd>Ctrl</Kbd>
-                <Kbd>I</Kbd>
-              </KbdGroup>
-            </div>
-          </TooltipContent>
-        </Tooltip>
-        <StyleToggleButton
-          className="size-7"
-          icon={<Underline className="size-4" />}
-          label="밑줄"
-          tooltip
-          shortcutKeys={['Ctrl', 'U']}
-          active={textStyleProp?.underline}
-          disabled={textStyleDisabled}
-          colorValue={textStyleProp?.underlineColor}
-          colorOptions={styleToggleColors}
-          onToggle={() => {
-            if (textStyleProp?.underline === undefined) {
-              handleTextStyleChange('underline', false);
-            } else if (!textStyleProp.underline) {
-              handleTextStyleChange('underline', true);
-            } else {
-              handleTextStyleChange('underline', null);
-            }
-          }}
-          onColorChange={(v) => handleTextStyleChange('underlineColor', v)}
-        />
-        <StyleToggleButton
-          className="size-7"
-          icon={<Strikethrough className="size-4" />}
-          label="취소선"
-          tooltip
-          shortcutKeys={['Ctrl', 'Shift', 'X']}
-          active={textStyleProp?.breakline}
-          disabled={textStyleDisabled}
-          colorValue={textStyleProp?.breaklineColor}
-          colorOptions={styleToggleColors}
-          onToggle={() => {
-            if (textStyleProp?.breakline === undefined) {
-              handleTextStyleChange('breakline', false);
-            } else if (!textStyleProp.breakline) {
-              handleTextStyleChange('breakline', true);
-            } else {
-              handleTextStyleChange('breakline', null);
-            }
-          }}
-          onColorChange={(v) => handleTextStyleChange('breaklineColor', v)}
-        />
-        <StyleToggleButton
-          className="size-7"
-          icon={<TypeOutline className="size-4" />}
-          label="외곽선"
-          tooltip
-          shortcutKeys={['Ctrl', 'Shift', 'O']}
-          active={textStyleProp?.outline !== undefined ? textStyleProp.outline > 0 : undefined}
-          disabled={textStyleDisabled}
-          colorValue={textStyleProp?.outlineColor}
-          colorOptions={styleToggleColors}
-          onToggle={() => {
-            const current = textStyleProp?.outline;
-            if (current === undefined) {
-              handleTextStyleChange('outline', 0);
-            } else if (current === 0) {
-              handleTextStyleChange('outline', OUTLINE_TOGGLE_THICKNESS);
-            } else {
-              handleTextStyleChange('outline', null);
-            }
-          }}
-          onColorChange={(v) => handleTextStyleChange('outlineColor', v)}
-        />
-      </ButtonGroup>
+            {/* 기울임 / 밑줄 / 취소선 / 외곽선 */}
+            <Tooltip>
+              <TooltipTrigger
+                render={(props) => (
+                  <RibbonToggleButton
+                    {...props}
+                    active={textStyleProp?.fontStyle === undefined ? undefined : textStyleProp.fontStyle === 'italic'}
+                    onClick={() => {
+                      if (textStyleProp?.fontStyle === undefined) {
+                        handleTextStyleChange('fontStyle', 'normal');
+                      } else if (textStyleProp.fontStyle === 'normal') {
+                        handleTextStyleChange('fontStyle', 'italic');
+                      } else {
+                        handleTextStyleChange('fontStyle', null);
+                      }
+                    }}
+                    disabled={textStyleDisabled}
+                    onMouseDown={preventFocus}
+                    aria-label={textStyleProp?.fontStyle === undefined ? '기울임 (선택안함)' : textStyleProp.fontStyle === 'normal' ? '보통' : '기울임'}
+                  >
+                    <FormatItalic fontSize="small" />
+                  </RibbonToggleButton>
+                )}
+              />
+              <TooltipContent>
+                <div className="flex items-center gap-1.5">
+                  <span>기울임</span>
+                  <KbdGroup>
+                    <Kbd>Ctrl</Kbd>
+                    <Kbd>I</Kbd>
+                  </KbdGroup>
+                </div>
+              </TooltipContent>
+            </Tooltip>
+            <RibbonStyleToggleButton
+              icon={<Underline className="size-4" />}
+              label="밑줄"
+              shortcutKeys={['Ctrl', 'U']}
+              active={textStyleProp?.underline}
+              disabled={textStyleDisabled}
+              colorValue={textStyleProp?.underlineColor}
+              colorOptions={styleToggleColors}
+              onToggle={() => {
+                if (textStyleProp?.underline === undefined) {
+                  handleTextStyleChange('underline', false);
+                } else if (!textStyleProp.underline) {
+                  handleTextStyleChange('underline', true);
+                } else {
+                  handleTextStyleChange('underline', null);
+                }
+              }}
+              onColorChange={(v) => handleTextStyleChange('underlineColor', v)}
+            />
+            <RibbonStyleToggleButton
+              icon={<Strikethrough className="size-4" />}
+              label="취소선"
+              shortcutKeys={['Ctrl', 'Shift', 'X']}
+              active={textStyleProp?.breakline}
+              disabled={textStyleDisabled}
+              colorValue={textStyleProp?.breaklineColor}
+              colorOptions={styleToggleColors}
+              onToggle={() => {
+                if (textStyleProp?.breakline === undefined) {
+                  handleTextStyleChange('breakline', false);
+                } else if (!textStyleProp.breakline) {
+                  handleTextStyleChange('breakline', true);
+                } else {
+                  handleTextStyleChange('breakline', null);
+                }
+              }}
+              onColorChange={(v) => handleTextStyleChange('breaklineColor', v)}
+            />
+            <RibbonStyleToggleButton
+              icon={<TypeOutline className="size-4" />}
+              label="외곽선"
+              shortcutKeys={['Ctrl', 'Shift', 'O']}
+              active={textStyleProp?.outline !== undefined ? textStyleProp.outline > 0 : undefined}
+              disabled={textStyleDisabled}
+              colorValue={textStyleProp?.outlineColor}
+              colorOptions={styleToggleColors}
+              onToggle={() => {
+                const current = textStyleProp?.outline;
+                if (current === undefined) {
+                  handleTextStyleChange('outline', 0);
+                } else if (current === 0) {
+                  handleTextStyleChange('outline', OUTLINE_TOGGLE_THICKNESS);
+                } else {
+                  handleTextStyleChange('outline', null);
+                }
+              }}
+              onColorChange={(v) => handleTextStyleChange('outlineColor', v)}
+            />
           </RibbonRow>
         </RibbonStack>
       </RibbonGroup>
       <RibbonGroup label="정렬">
         <RibbonStack>
           <RibbonRow>
-          {/* 가로정렬 */}
-          <ButtonGroup>
-        {TEXT_ALIGN_OPTIONS.map((opt) => (
-          <Tooltip key={opt.value}>
-            <TooltipTrigger
-              render={(props) => (
-                <Button
-                  {...props}
-                  type="button"
-                  variant={paragraphStyleProp?.textAlign === undefined ? 'secondary' : paragraphStyleProp.textAlign === opt.value ? 'default' : 'outline'}
-                  size="icon"
-                  className="size-7"
-                  disabled={paragraphStyleDisabled}
-                  onMouseDown={preventFocus}
-                  onClick={() => handleParagraphStyleChange('textAlign', paragraphStyleProp?.textAlign === opt.value ? null : opt.value)}
-                  aria-label={opt.label}
-                >
-                  {opt.icon}
-                </Button>
-              )}
-            />
-            <TooltipContent>좌우정렬: {opt.label}</TooltipContent>
-          </Tooltip>
-        ))}
-      </ButtonGroup>
+            {/* 가로정렬 */}
+            {TEXT_ALIGN_OPTIONS.map((opt) => (
+              <Tooltip key={opt.value}>
+                <TooltipTrigger
+                  render={(props) => (
+                    <RibbonToggleButton
+                      {...props}
+                      active={paragraphStyleProp?.textAlign === undefined ? undefined : paragraphStyleProp.textAlign === opt.value}
+                      onClick={() => handleParagraphStyleChange('textAlign', paragraphStyleProp?.textAlign === opt.value ? null : opt.value)}
+                      disabled={paragraphStyleDisabled}
+                      onMouseDown={preventFocus}
+                      aria-label={opt.label}
+                    >
+                      {opt.icon}
+                    </RibbonToggleButton>
+                  )}
+                />
+                <TooltipContent>좌우정렬: {opt.label}</TooltipContent>
+              </Tooltip>
+            ))}
           </RibbonRow>
           <RibbonRow>
-          {/* 상하정렬 */}
-          <ButtonGroup>
-        {VERTICAL_ALIGN_OPTIONS.map((opt) => (
-          <Tooltip key={opt.value}>
-            <TooltipTrigger
-              render={(props) => (
-                <Button
-                  {...props}
-                  type="button"
-                  variant={paragraphStyleProp?.verticalAlign === undefined ? 'secondary' : paragraphStyleProp.verticalAlign === opt.value ? 'default' : 'outline'}
-                  size="icon"
-                  className="size-7"
-                  disabled={paragraphStyleDisabled}
-                  onMouseDown={preventFocus}
-                  onClick={() => handleParagraphStyleChange('verticalAlign', paragraphStyleProp?.verticalAlign === opt.value ? null : opt.value)}
-                  aria-label={opt.label}
-                >
-                  {opt.icon}
-                </Button>
-              )}
-            />
-            <TooltipContent>상하정렬: {opt.label}</TooltipContent>
-          </Tooltip>
-        ))}
-      </ButtonGroup>
+            {/* 상하정렬 */}
+            {VERTICAL_ALIGN_OPTIONS.map((opt) => (
+              <Tooltip key={opt.value}>
+                <TooltipTrigger
+                  render={(props) => (
+                    <RibbonToggleButton
+                      {...props}
+                      active={paragraphStyleProp?.verticalAlign === undefined ? undefined : paragraphStyleProp.verticalAlign === opt.value}
+                      onClick={() => handleParagraphStyleChange('verticalAlign', paragraphStyleProp?.verticalAlign === opt.value ? null : opt.value)}
+                      disabled={paragraphStyleDisabled}
+                      onMouseDown={preventFocus}
+                      aria-label={opt.label}
+                    >
+                      {opt.icon}
+                    </RibbonToggleButton>
+                  )}
+                />
+                <TooltipContent>상하정렬: {opt.label}</TooltipContent>
+              </Tooltip>
+            ))}
           </RibbonRow>
         </RibbonStack>
       </RibbonGroup>
@@ -644,213 +588,178 @@ const TextStyleToolbarGroupImpl = ({
         <RibbonRow>
           {/* 글자색 */}
           <Tooltip>
-        <TooltipTrigger
-          render={(props) => (
-            <IconCombo<string>
-              {...props}
-              value={textStyleProp?.color ?? null}
-              onValueChange={(v) => handleTextStyleChange('color', v ?? null)}
-              options={colorOptions.map((c) => ({ value: c.name, label: c.name }))}
-              nullable={showNullOption}
-              nullLabel="없음"
-              disabled={textStyleDisabled}
-              className="overflow-hidden"
-              renderTrigger={() => (
-                <span
-                  className="inline-block size-5 border border-border"
-                  style={{ backgroundColor: getColorHex(colorOptions, textStyleProp?.color ?? null) }}
+            <TooltipTrigger
+              render={(props) => (
+                <RibbonColorCombo
+                  {...props}
+                  value={textStyleProp?.color ?? null}
+                  onValueChange={(v) => handleTextStyleChange('color', v)}
+                  options={colorOptions.map((c) => ({ value: c.name, label: c.name, hex: cmykToHex(c.cyan, c.magenta, c.yellow, c.black) }))}
+                  nullable={showNullOption}
+                  nullLabel="없음"
+                  disabled={textStyleDisabled}
                 />
               )}
-              renderNullTrigger={() => (
-                <span className="inline-block size-5 border border-border border-dashed" />
-              )}
-              renderOption={(opt) => {
-                const co = colorOptions.find((c) => c.name === opt.value);
-                return (
-                  <span className="flex items-center gap-1.5">
-                    <span
-                      className="inline-block size-5 border border-border"
-                      style={{ backgroundColor: co ? cmykToHex(co.cyan, co.magenta, co.yellow, co.black) : 'transparent' }}
-                    />
-                    <span className="text-xs">{opt.label}</span>
-                  </span>
-                );
-              }}
-              columns={1}
             />
-          )}
-        />
-        <TooltipContent>글자색</TooltipContent>
-      </Tooltip>
+            <TooltipContent>글자색</TooltipContent>
+          </Tooltip>
         </RibbonRow>
       </RibbonGroup>
       <RibbonGroup label="자간·행간">
         <RibbonStack>
           <RibbonRow>
-          {/* 행간 */}
-          <Tooltip>
-        <TooltipTrigger
-          render={(props) => (
-            <div {...props} className="flex items-center gap-0.5">
-              <FormatLineSpacing fontSize="small" className="shrink-0 text-muted-foreground" />
-              <UnitInput
-                disabled={paragraphStyleDisabled}
-                value={paragraphTypingState.lineGap}
-                onChange={nullableUnitChange((v) => {
-                  setParagraphTypingState((prev) => setParagraphTypingField(prev, 'lineGap', v));
-                  if (v === null) {
-                    handleParagraphStyleChange('lineGap', null);
-                    return;
-                  }
-                  const { lineGap, lineGapMode } = unitContext.lineGapToStyle(v);
-                  handleParagraphStyleChange('lineGap', lineGap);
-                  handleParagraphStyleChange('lineGapMode', lineGapMode);
-                })}
-                unit={unitContext.labels.lineGap}
-                step={1}
-                maxDecimalDigits={2}
-                showStepButtons2
-                variant="compact"
-                className="w-20"
+            {/* 행간 */}
+            <Tooltip>
+              <TooltipTrigger
+                render={(props) => (
+                  <div {...props} className="flex items-center gap-0.5">
+                    <FormatLineSpacing fontSize="small" className="shrink-0 text-muted-foreground" />
+                    <RibbonUnitInput
+                      disabled={paragraphStyleDisabled}
+                      value={paragraphTypingState.lineGap}
+                      onValueChange={(v) => {
+                        setParagraphTypingState((prev) => setParagraphTypingField(prev, 'lineGap', v));
+                        if (v === null) {
+                          handleParagraphStyleChange('lineGap', null);
+                          return;
+                        }
+                        const { lineGap, lineGapMode } = unitContext.lineGapToStyle(v);
+                        handleParagraphStyleChange('lineGap', lineGap);
+                        handleParagraphStyleChange('lineGapMode', lineGapMode);
+                      }}
+                      unit={unitContext.labels.lineGap}
+                      step={1}
+                      maxDecimalDigits={2}
+                      className="w-20"
+                    />
+                  </div>
+                )}
               />
-            </div>
-          )}
-        />
-        <TooltipContent>행간</TooltipContent>
-      </Tooltip>
+              <TooltipContent>행간</TooltipContent>
+            </Tooltip>
+            {/* 자간 */}
+            <Tooltip>
+              <TooltipTrigger
+                render={(props) => (
+                  <div {...props} className="flex items-center gap-0.5">
+                    <LetterSpacingIcon size={20} className="shrink-0 text-muted-foreground" />
+                    <RibbonUnitInput
+                      disabled={textStyleDisabled}
+                      value={textTypingState.letterSpacing}
+                      onValueChange={(v) => {
+                        setTextTypingState((prev) => setTextTypingField(prev, 'letterSpacing', v));
+                        handleTextStyleChange('letterSpacing', v !== null ? unitContext.letterSpacingToStyle(v) : null);
+                      }}
+                      unit={unitContext.labels.letterSpacing}
+                      step={letterSpacingUiStep}
+                      maxDecimalDigits={2}
+                      className="w-20"
+                    />
+                  </div>
+                )}
+              />
+              <TooltipContent>
+                <AdjustableTooltipContent
+                  label="자간"
+                  commonKeys={['Ctrl', 'Alt', 'Shift']}
+                  variantKeys={['[', ']']}
+                />
+              </TooltipContent>
+            </Tooltip>
           </RibbonRow>
           <RibbonRow>
-          {/* 자간 */}
-          <Tooltip>
-        <TooltipTrigger
-          render={(props) => (
-            <div {...props} className="flex items-center gap-0.5">
-              <LetterSpacingIcon size={20} className="shrink-0 text-muted-foreground" />
-              <UnitInput
-                disabled={textStyleDisabled}
-                value={textTypingState.letterSpacing}
-                onChange={nullableUnitChange((v) => {
-                  setTextTypingState((prev) => setTextTypingField(prev, 'letterSpacing', v));
-                  handleTextStyleChange('letterSpacing', v !== null ? unitContext.letterSpacingToStyle(v) : null);
-                })}
-                unit={unitContext.labels.letterSpacing}
-                step={letterSpacingUiStep}
-                maxDecimalDigits={2}
-                showStepButtons2
-                variant="compact"
-                className="w-20"
+            {/* 장평 */}
+            <Tooltip>
+              <TooltipTrigger
+                render={(props) => (
+                  <div {...props} className="flex items-center gap-0.5">
+                    <WidthWide fontSize="small" className="shrink-0 text-muted-foreground" />
+                    <RibbonUnitInput
+                      disabled={textStyleDisabled}
+                      value={textTypingState.widthRatio}
+                      onValueChange={(v) => {
+                        setTextTypingState((prev) => setTextTypingField(prev, 'widthRatio', v !== null ? Math.max(10, Math.min(200, v)) : null));
+                        handleTextStyleChange('widthRatio', v !== null ? Math.max(10, Math.min(200, v)) / 100 : null);
+                      }}
+                      unit="%"
+                      step={1}
+                      min={10}
+                      max={200}
+                      className="w-20"
+                    />
+                  </div>
+                )}
               />
-            </div>
-          )}
-        />
-        <TooltipContent>
-          <AdjustableTooltipContent
-            label="자간"
-            commonKeys={['Ctrl', 'Alt', 'Shift']}
-            variantKeys={['[', ']']}
-          />
-        </TooltipContent>
-      </Tooltip>
-          </RibbonRow>
-          <RibbonRow>
-          {/* 장평 */}
-          <Tooltip>
-        <TooltipTrigger
-          render={(props) => (
-            <div {...props} className="flex items-center gap-0.5">
-              <WidthWide fontSize="small" className="shrink-0 text-muted-foreground" />
-              <UnitInput
-                disabled={textStyleDisabled}
-                value={textTypingState.widthRatio}
-                onChange={nullableUnitChange((v) => {
-                  setTextTypingState((prev) => setTextTypingField(prev, 'widthRatio', v !== null ? Math.max(10, Math.min(200, v)) : null));
-                  handleTextStyleChange('widthRatio', v !== null ? Math.max(10, Math.min(200, v)) / 100 : null);
-                })}
-                unit="%"
-                step={1}
-                min={10}
-                max={200}
-                showStepButtons2
-                variant="compact"
-                className="w-20"
-              />
-            </div>
-          )}
-        />
-        <TooltipContent>
-          <AdjustableTooltipContent
-            label="장평"
-            commonKeys={['Ctrl', 'Alt']}
-            variantKeys={['[', ']']}
-          />
-        </TooltipContent>
-      </Tooltip>
+              <TooltipContent>
+                <AdjustableTooltipContent
+                  label="장평"
+                  commonKeys={['Ctrl', 'Alt']}
+                  variantKeys={['[', ']']}
+                />
+              </TooltipContent>
+            </Tooltip>
           </RibbonRow>
         </RibbonStack>
       </RibbonGroup>
       <RibbonGroup label="문단">
         <RibbonStack>
           <RibbonRow>
-          {/* 들여쓰기 */}
-          <Tooltip>
-        <TooltipTrigger
-          render={(props) => (
-            <div {...props} className="flex items-center gap-0.5">
-              <FormatIndentIncrease fontSize="small" className="shrink-0 text-muted-foreground" />
-              <UnitInput
-                disabled={paragraphStyleDisabled}
-                value={paragraphTypingState.indent}
-                onChange={nullableUnitChange((v) => {
-                  setParagraphTypingState((prev) => setParagraphTypingField(prev, 'indent', v !== null ? Math.max(0, Math.min(100, v)) : null));
-                  handleParagraphStyleChange('indent', v !== null ? Math.max(0, Math.min(100, v)) / 100 : null);
-                })}
-                unit="%"
-                step={1}
-                min={0}
-                max={100}
-                showStepButtons2
-                variant="compact"
-                className="w-20"
+            {/* 들여쓰기 */}
+            <Tooltip>
+              <TooltipTrigger
+                render={(props) => (
+                  <div {...props} className="flex items-center gap-0.5">
+                    <FormatIndentIncrease fontSize="small" className="shrink-0 text-muted-foreground" />
+                    <RibbonUnitInput
+                      disabled={paragraphStyleDisabled}
+                      value={paragraphTypingState.indent}
+                      onValueChange={(v) => {
+                        setParagraphTypingState((prev) => setParagraphTypingField(prev, 'indent', v !== null ? Math.max(0, Math.min(100, v)) : null));
+                        handleParagraphStyleChange('indent', v !== null ? Math.max(0, Math.min(100, v)) / 100 : null);
+                      }}
+                      unit="%"
+                      step={1}
+                      min={0}
+                      max={100}
+                      className="w-20"
+                    />
+                  </div>
+                )}
               />
-            </div>
-          )}
-        />
-        <TooltipContent>들여쓰기</TooltipContent>
-      </Tooltip>
+              <TooltipContent>들여쓰기</TooltipContent>
+            </Tooltip>
           </RibbonRow>
           <RibbonRow>
-          {/* 스페이스 */}
-          <Tooltip>
-        <TooltipTrigger
-          render={(props) => (
-            <div {...props} className="flex items-center gap-0.5">
-              <SpaceBar fontSize="small" className="shrink-0 text-muted-foreground" />
-              <UnitInput
-                disabled={textStyleDisabled}
-                value={textTypingState.spaceRatio}
-                onChange={nullableUnitChange((v) => {
-                  setTextTypingState((prev) => setTextTypingField(prev, 'spaceRatio', v !== null ? Math.max(5, Math.min(100, v)) : null));
-                  handleTextStyleChange('spaceRatio', v !== null ? Math.max(5, Math.min(100, v)) / 100 : null);
-                })}
-                unit="%"
-                step={1}
-                min={5}
-                max={100}
-                showStepButtons2
-                variant="compact"
-                className="w-20"
+            {/* 스페이스 */}
+            <Tooltip>
+              <TooltipTrigger
+                render={(props) => (
+                  <div {...props} className="flex items-center gap-0.5">
+                    <SpaceBar fontSize="small" className="shrink-0 text-muted-foreground" />
+                    <RibbonUnitInput
+                      disabled={textStyleDisabled}
+                      value={textTypingState.spaceRatio}
+                      onValueChange={(v) => {
+                        setTextTypingState((prev) => setTextTypingField(prev, 'spaceRatio', v !== null ? Math.max(5, Math.min(100, v)) : null));
+                        handleTextStyleChange('spaceRatio', v !== null ? Math.max(5, Math.min(100, v)) / 100 : null);
+                      }}
+                      unit="%"
+                      step={1}
+                      min={5}
+                      max={100}
+                      className="w-20"
+                    />
+                  </div>
+                )}
               />
-            </div>
-          )}
-        />
-        <TooltipContent>
-          <AdjustableTooltipContent
-            label="스페이스"
-            commonKeys={['Ctrl', 'Alt', 'Shift']}
-            variantKeys={[',', '.']}
-          />
-        </TooltipContent>
-      </Tooltip>
+              <TooltipContent>
+                <AdjustableTooltipContent
+                  label="스페이스"
+                  commonKeys={['Ctrl', 'Alt', 'Shift']}
+                  variantKeys={[',', '.']}
+                />
+              </TooltipContent>
+            </Tooltip>
           </RibbonRow>
         </RibbonStack>
       </RibbonGroup>
