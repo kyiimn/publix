@@ -1,24 +1,11 @@
-# 지면편집기 리본 (Ribbon) — 조사·설계·구현 문서
+# 지면편집기 리본 (Ribbon)
 
-> 지면편집기(layout-editor)의 상단 툴바를 MS Office 스타일 리본으로 전환한 작업의
-> 조사 내역·설계 근거·구현 상태를 기록한 문서. 다른 세션에서 이 작업을 이어받을 때
-> 이 문서만 읽으면 전체 맥락을 파악할 수 있도록 작성했다.
-
----
-
-## 0. 작업 경위 (컨텍스트)
-
-1. 우측 "속성 패널"(InDesign 스타일)을 시도 → UX 부적합 판단으로 **완전 제거** (커밋 `8d9d8c2`)
-2. 툴바(상단 EditorToolbar + 하단 EditorBottomBar)를 유일한 속성 편집 방식으로 복원
-3. "툴바를 모두 리본으로" 요청 → 5탭 리본 셸 1차 구현(단일 흐름 flex-wrap)
-4. "토글은 두 줄 스택, 큰 기능은 대형 아이콘 버튼, 입력 필드도 두 줄" 요청 →
-   MS Office 공식 규칙 조사 → **멀티행 그리드 배치로 전면 재구성** (현재 상태)
-
-속성 패널 관련 코드/문서는 모두 삭제 완료. `VITE_EDITOR_PROPERTY_TYPE` env도 제거됨.
+> 지면편집기(layout-editor) 상단 툴바 — MS Office 스타일 리본.
+> 리본 규격의 기준선(MS Office 실측)과 현재 구현 상태를 기록한 참조 문서.
 
 ---
 
-## 1. 조사 결과: MS Office 리본 실측 규칙
+## 1. MS Office 리본 실측 규칙 (기준선)
 
 ### 1.1 세로 구조 (96dpi 기준)
 
@@ -72,16 +59,14 @@
 7. **폭 축소 시 개별 컨트롤 재배치 금지** — 그룹 단위 변형(Large→Medium→Small→Collapsed)으로만 대응
 8. **사용 불가 컨트롤은 숨기지 말고 disable**
 
-### 1.6 본 앱 적용 시 행 높이 조정 (22px → 28px)
+### 1.6 행 높이 적용 (22px)
 
-Office 실측 행 높이는 22px이지만, 본 앱의 핵심 컨트롤이 28px로 고정되어 있어 **행 높이를 h-7(28px)로 조정**했다:
+리본 전용 프리미티브를 사용하므로 Office 원본 행 높이 22px를 그대로 적용한다.
 
-- `UnitInput` variant="compact": 내부 input에 `h-7` **하드코딩** (packages/ui/src/components/ui/unit-input.tsx:188)
-- `IconCombo` 트리거: `size-7` (icon-combo.tsx:75)
-- `Button` size="icon-sm": `size-7` (button.tsx:29)
-
-따라서 **행 28px × 3 + 간격 4px = 컨트롤 밴드 92px**. 그룹 총 높이 = 92 + 라벨 15 = 107px.
-22px로 줄이려면 packages/ui의 UnitInput 내부 높이부터 수정해야 한다 (건드리지 않음).
+- 행 높이: `h-[22px]` (행·버튼·입력·콤보·라디오 공통)
+- 컨트롤 밴드: 3행×22px + 2×간격 = **70px**
+- 대형 버튼: `h-[70px]`, `min-w-[48px] max-w-[96px]`, 아이콘 `size-6`(24px)
+- 라벨: `h-[15px] text-[11px]`
 
 ### 1.7 출처
 
@@ -96,164 +81,154 @@ Office 실측 행 높이는 22px이지만, 본 앱의 핵심 컨트롤이 28px�
 
 ---
 
-## 2. 설계 결정
+## 2. 설계 (현재 상태)
 
-### 2.1 프리미티브 (`apps/layout-ui/src/components/editor/ribbon-group.tsx`)
+### 2.1 프리미티브 (`packages/ui/src/components/ribbon/`)
 
-| 프리미티브            | 구현                                                               | 대응 Office 개념            |
-| -------------------- | ------------------------------------------------------------------ | -------------------------- |
-| `RibbonGroup`         | `border-r` 그룹 + 컨트롤 밴드 `h-[92px] items-start gap-1.5` + 라벨 `h-[15px] text-[11px]` | 그룹 (3행 밴드 + 하단 라벨) |
-| `RibbonStack`        | `flex flex-col gap-1` — RibbonRow들의 세로 스택(최대 3행)              | 기본 세로 흐름              |
-| `RibbonRow`          | `flex h-7 items-center gap-0.5` — 가로 1행 28px                       | `buttonGroup` 가로 나열     |
-| `RibbonGrid`          | `grid gap-1` + `repeat(cols, 1fr)`, 행 우선 채움                      | 토글 그리드 (2×2, 2×3, 2×5) |
-| `RibbonLargeButton`  | `h-[88px] w-[52px]` 아이콘(size-8) + 라벨 2줄(`text-[11px] leading-[13px]`) | 대형 버튼 (Paste 패턴)     |
+리본 셸과 컨트롤은 **`@publix/ui`의 리본 전용 프리미티브**로 분리되어 재사용 가능하다.
+(`packages/ui/src/index.ts`에서 `export * from './components/ribbon'`로 노출)
 
-설계 원칙:
-- **한 행 = h-7(28px) 고정** (1.6 참조). `flex-wrap` 자유 흐름 폐지, 명시적 행/스택/그리드 구조.
-- **토글 묶음 = 가로 행**(RibbonRow), **연관 입력 = 세로 스택**(RibbonStack) — X/Y, W/H, 행간/자간/장평.
-- **콤보는 라벨 없음**(현재값 표시), **숫자 입력은 좌측 미니 라벨 + w-[72px] 칸**.
-- 그룹 간 구분은 `RibbonGroup`의 `border-r`가 담당. 그룹 **내부** 서브 클러스터 사이에만 `<Separator orientation="vertical" />` 명시 (테두리 면 그리드 ┃ 스타일/색/굵기 스택).
-- 행은 위부터 채운다(items-start). 1행 그룹은 위 정렬, 아래 비움.
+**셸 (레이아웃)**
 
-### 2.2 탭 구조와 자동 전환
+| 프리미티브         | 역할                                    |
+| ----------------- | --------------------------------------- |
+| `RibbonGroup`     | 그룹 — 컨트롤 밴드(70px) + 하단 라벨(15px), 우측 `border-r` 구분 |
+| `RibbonStack`     | 세로 행 스택                            |
+| `RibbonRow`       | 가로 1행(22px)                          |
+| `RibbonGrid`      | 토글 그리드(`repeat(cols, 1fr)`)        |
+| `RibbonSeparator` | 그룹 내 서브클러스터 구분선             |
+| `RibbonLargeButton` | 대형 버튼(아이콘 + 라벨 + 선택적 chevron) |
+| `RibbonTabList` / `RibbonTab` | 탭 스트립                      |
 
-5탭: **홈 / 프레임 / 텍스트 / 이미지 / 표** (항상 표시).
+**컨트롤**
 
-자동 전환 규칙 (editor-ribbon.tsx):
-- 선택 0 → N: 가장 구체적인 탭으로 (텍스트 > 이미지 > 표 > 프레임 우선순위)
-- 선택 N → 0: 홈으로
-- 그 외(N → N): 사용자 수동 전환 유지 (예: 텍스트 프레임 선택 중 프레임 탭에서 테두리 조정 가능)
+| 프리미티브                 | 역할                                            |
+| ------------------------- | ----------------------------------------------- |
+| `RibbonButton`            | 소형 아이콘 액션 버튼                            |
+| `RibbonToggleButton`      | 3상태 토글(켬/끔/미지정)                        |
+| `RibbonInput`             | 타이트 텍스트 입력                              |
+| `RibbonNumberInput` / `RibbonUnitInput` | 숫자·단위 입력 — **±버튼 없음**(휠·화살표 증감) |
+| `RibbonRadioGroup` / `RibbonRadioItem` | 세그먼트 단일선택                        |
+| `RibbonComboBox`          | 현재값 라벨 표시 콤보(텍스트/아이콘 모드)       |
+| `RibbonColorCombo`        | 색상 견본 콤보                                  |
+| `RibbonOpacityInput`      | 투명도 입력 + 슬라이더 팝오버                    |
+| `RibbonStyleToggleButton` | 밑줄/취소선/외곽선 토글 + 우클릭 색상 메뉴       |
 
-상태 표시줄 (리본 하단): 좌측 선택 요약(`텍스트 2 · 이미지 1` 등) + 우측 문서 크기·단수.
+### 2.2 탭 구조
 
-### 2.3 탭별 그룹 배치 (최종 결정)
+- **4탭**: 홈 / 텍스트 / 이미지 / 표 (항상 표시)
+- **탭 자동 전환 없음** — 사용자가 수동으로 전환한 탭을 유지
+- 상태 표시줄 없음
 
-**홈** — 편집(실행취소/다시실행 1행) · 보기(AI 맞춤 수동/자동 1행) · **문서(대형 버튼 [문서 설정])**
+### 2.3 탭별 그룹 배치
 
-**프레임** (`FrameToolbarGroup`이 7개 그룹 전부 렌더):
+**홈** (`EditToolbarGroup` + `FrameToolbarGroup`)
 
-| 그룹   | 배치                                                                           |
-| ------ | ------------------------------------------------------------------------------ |
-| 위치   | 스택 3행: [정적\|절대 토글] / X + w-[72px] 입력 / Y + 입력                        |
-| 크기   | 스택 2행: W / H                                                                 |
-| 테두리 | [면 6개 2×3 그리드] ┃ [스타일▼ / 색상■ / 굵기] 3행 스택                            |
-| 배경   | 스택 2행: 색상■ / 불투명도                                                      |
-| 여백   | 2×2 그리드: [↑][→] / [↓][←] 각 셀 아이콘토글 + w-[64px] 입력 (0↔2mm 토글)          |
-| 정렬   | 2×2 그리드: [맨앞][맨뒤] / [앞][뒤] (z순서)                                       |
-| 조작   | 스택 2행: 좌우반전 / 삭제                                                        |
+| 그룹   | 배치                                                                     |
+| ------ | ------------------------------------------------------------------------ |
+| 편집   | 실행취소 / 다시실행 (소형 아이콘 버튼, 세로 배치)                           |
+| 보기   | AI 맞춤 수동/자동 (라디오)                                                  |
+| 위치   | 대형 버튼 [절대 토글(Pin)] + 스택 2행: X / Y 입력                          |
+| 크기   | 스택 2행: W / H                                                           |
+| 테두리 | 대형 버튼 [그리기(PenLine, 면 적용 드롭다운)] ┃ 대형 버튼 [색상(견본+드롭다운)] + 스택 [선스타일(아이콘+라벨) / 굵기] |
+| 배경   | 대형 버튼 [색상(견본+드롭다운)] + 투명도                                   |
+| 여백   | 2×2 그리드: [↑][→] / [↓][←] 각 셀 아이콘토글 + 입력                         |
+| 조작   | 대형 버튼 [정렬(BringToFront, z순서 드롭다운)] · [좌우 반전] · [삭제]        |
 
-**텍스트** — Word 폰트/단락 그룹 구조 차용:
+**텍스트** (`TextStyleToolbarGroup`)
 
-| 그룹       | 배치                                                                                     |
-| ---------- | ------------------------------------------------------------------------------------------ |
-| 스타일     | 1행: 스타일 프리셋 Select (w-40)                                                          |
-| 서체       | 스택 2행: [폰트 Select][크기 입력] / [굵기 Select][기울임][밑줄][취소선][외곽선] ← Word 폰트 그룹 |
-| 정렬       | 스택 2행: 가로 4개 버튼그룹 / 세로 3개 버튼그룹 ← Word 단락 정렬                            |
-| 색상       | 1행: 글자색 IconCombo                                                                     |
-| 자간·행간  | 스택 3행: 행간 / 자간 / 장평 (아이콘 + 입력)                                                |
-| 문단       | 스택 2행: 들여쓰기 / 공백비율                                                             |
+| 그룹       | 배치                                                          |
+| ---------- | ------------------------------------------------------------- |
+| 스타일     | 스타일 프리셋 콤보                                            |
+| 서체       | [폰트][크기] / [굵기][기울임][밑줄][취소선][외곽선]            |
+| 정렬       | 가로 4개 토글 / 세로 3개 토글                                  |
+| 색상       | 글자색 견본 콤보                                              |
+| 자간·행간  | [행간][자간] / [장평]                                          |
+| 문단       | 들여쓰기 / 공백비율                                           |
 
-**이미지** — 배치(object fit Select 1행) · 위치 2행(X/Y) · 크기 2행(W/H) · 오버랩 2행([윤곽][박스][없음] / 여백)
+**이미지** (`ImageStyleToolbarGroup`) — 배치(object fit 콤보) · 위치 2행(X/Y) · 크기 2행(W/H) · 오버랩 2행([윤곽][박스][없음] / 여백)
 
-**표**:
+**표** (`TableToolbarGroup`)
 
-| 그룹    | 배치                                                                        |
-| ------- | --------------------------------------------------------------------------- |
-| 테두리  | [면 10개 2×5 그리드] ┃ [스타일 / 색상 / 굵기] 3행 스택                        |
-| 셀 서식 | 스택 2행: 배경색 / 불투명도                                                   |
-| 대각선  | 스택 2행: [↘][↗][색상] / [굵기]                                              |
-| 구조    | 2×3 그리드: [행↑][행↓][행삭제] / [열←][열→][열삭제] — 행 관련을 첫 줄로 재배치 |
-| 셀      | 2×2 그리드: 병합 / 분할 / 열균등 / 행균등                                     |
+| 그룹    | 배치                                          |
+| ------- | --------------------------------------------- |
+| 테두리  | [면 10개 2×5 그리드] ┃ [스타일 / 색상 / 굵기] 3행 스택 |
+| 셀 서식 | 배경색 / 불투명도                             |
+| 대각선  | [↘][↗][색상] / [굵기]                          |
+| 구조    | 2×3 그리드: [행↑][행↓][행삭제] / [열←][열→][열삭제] |
+| 셀      | 2×2 그리드: 병합 / 분할 / 열균등 / 행균등       |
 
 ### 2.4 흡수된 기능
 
-- 구 `EditorBottomBar`(AI 맞춤, X/Y/W/H, 여백) → 리본으로 완전 흡수. 파일 삭제됨.
-- X/Y/W/H·여백 로직은 `FrameToolbarGroup`으로 이동 (프롭 3개 신규: `frameDimensions`, `onFrameDimensionChange`, `onPaddingChange`).
-- 구 `EditorToolbar` 삭제됨. `ToolbarStylePresetOption` 타입은 `toolbar/shared.ts`로 이동.
+- 구 `EditorBottomBar`(AI 맞춤, X/Y/W/H, 여백) → 리본으로 흡수.
+- X/Y/W/H·여백 로직은 `FrameToolbarGroup`이 담당 (프롭: `frameDimensions`, `onFrameDimensionChange`, `onPaddingChange`).
+- 구 `EditorToolbar` 삭제. `ToolbarStylePresetOption` 타입은 `toolbar/shared.ts`로 이동.
+
+### 2.5 UI 정비 (2차)
+
+- **대형 버튼 + 드롭다운**: 정렬(z순서)·그리기(테두리 면)·색상(테두리/배경)을 대형 버튼으로 만들고
+  클릭 시 하위 드롭다운으로 항목 표시. 하위메뉴가 있는 대형 버튼은 라벨 아래 chevron(▾) 표시.
+- **현대 Office 토글 스타일**: 기본 무배경·무테두리, hover 배경만, 켬=배경+테두리.
+  토글 색상은 `color-mix(in_oklab, var(--muted), black 15%)`.
+- **색상 "없음"**: 견본 대신 X 표시.
+- **disabled 상태**: `bg-muted/40` + `text-muted-foreground` + opacity로 뚜렷이 구분.
+- **아이콘 크기**: 대형 버튼 아이콘 `size-6`(24px).
+- **라벨 영역**: 최소 2줄(`min-h-[26px]`) — 대형 버튼 높이 일관화.
+- **입력 라벨**: 우측 정렬 + 입력과 간격(`mr-0.5`).
 
 ---
 
-## 3. 구현 상태 (파일 맵)
+## 3. 파일 맵
 
-### 신규 파일
+### 신규 (`packages/ui/src/components/ribbon/`)
 
-| 파일                                          | 역할                                                                                  |
-| --------------------------------------------- | -------------------------------------------------------------------------------------- |
-| `components/editor/ribbon-group.tsx`           | 리본 프리미티브 5종 (RibbonGroup/Stack/Row/Grid/LargeButton) — **수정 금지 기준 파일** |
-| `components/editor/editor-ribbon.tsx`         | 리본 본체: 5탭 바, 탭 자동 전환, 옵션 fetch(색상/글꼴/프리셋), 브러시 상태, 상태 표시줄    |
+`ribbon-group.tsx`, `ribbon-tabs.tsx`, `ribbon-button.tsx`, `ribbon-input.tsx`,
+`ribbon-number-input.tsx`, `ribbon-radio-group.tsx`, `ribbon-combobox.tsx`,
+`ribbon-opacity-input.tsx`, `ribbon-style-toggle-button.tsx`, `index.ts`
 
-### 수정 파일
+### 앱 (`apps/layout-ui/src/components/editor/`)
 
-| 파일                                            | 변경                                                                                   |
-| ----------------------------------------------- | --------------------------------------------------------------------------------------- |
-| `components/editor/layout-editor.tsx`            | `EditorRibbon` 렌더(기존 EditorToolbar+EditorBottomBar 자리), 프롭 전달                    |
-| `components/editor/index.ts`                     | 배럴: editor-toolbar/editor-bottom-bar → editor-ribbon/ribbon-group                       |
-| `toolbar/frame-toolbar-group.tsx`                | 7개 그룹 멀티행 배치 + 신규 프롭 3개 + 좌표/여백 로직 이동 흡수                              |
-| `toolbar/text-style-toolbar-group.tsx`           | 6개 그룹(스타일/서체/정렬/색상/자간·행간/문단) 멀티행 배치                                  |
-| `toolbar/image-style-toolbar-group.tsx`          | 4개 그룹 멀티행 배치                                                                      |
-| `toolbar/table-toolbar-group.tsx`               | 5개 그룹 멀티행 배치 + 구조 그룹 행/열 재배치                                              |
-| `toolbar/shared.ts`                              | `ToolbarStylePresetOption` 타입 이동 (editor-toolbar.tsx 삭제 대응)                          |
-| `toolbar/edit-toolbar-group.tsx` + hooks 3종     | 주석의 EditorToolbar → EditorRibbon 갱신, flex-wrap 정리                                   |
-
-### 삭제 파일
-
-- `components/editor/editor-toolbar.tsx` (구 상단 툴바)
-- `components/editor/editor-bottom-bar.tsx` (구 하단 바)
+| 파일                              | 역할                                                        |
+| --------------------------------- | ----------------------------------------------------------- |
+| `editor-ribbon.tsx`               | 리본 본체: 4탭 바, 옵션 fetch(색상/글꼴/프리셋), 브러시 상태  |
+| `layout-editor.tsx`              | `EditorRibbon` 렌더 + 프롭 전달                             |
+| `toolbar/frame-toolbar-group.tsx` | 프레임 그룹 7종(위치/크기/테두리/배경/여백/조작) + 편집·보기   |
+| `toolbar/text-style-toolbar-group.tsx` | 텍스트 그룹 6종                                       |
+| `toolbar/image-style-toolbar-group.tsx` | 이미지 그룹 4종                                       |
+| `toolbar/table-toolbar-group.tsx` | 표 그룹 5종                                                 |
+| `toolbar/edit-toolbar-group.tsx`  | 실행취소/다시실행                                            |
+| `toolbar/shared.ts`               | 툴바 공유 타입(`ToolbarColorOption` 등)                      |
 
 ### 프롭 흐름
 
 ```
 layout-editor.tsx
-  └─ EditorRibbon (전체 프롭: 선택 스타일·핸들러 + aiFitMode + frameDimensions
-      │              + onFrameDimensionChange + onPaddingChange + onDocumentSettingOpen
-      │              + pageWidth/pageHeight/columnSetting)
-      ├─ 홈: EditToolbarGroup + Tabs(AI) + RibbonLargeButton(문서 설정)
-      ├─ 프레임: FrameToolbarGroup (+ frameDimensions/onFrameDimensionChange/onPaddingChange 전달)
+  └─ EditorRibbon (선택 스타일·핸들러 + aiFitMode + frameDimensions
+      │              + onFrameDimensionChange + onPaddingChange)
+      ├─ 홈: EditToolbarGroup + RibbonRadioGroup(AI) + FrameToolbarGroup
       ├─ 텍스트: TextStyleToolbarGroup
       ├─ 이미지: ImageStyleToolbarGroup
       └─ 표: TableToolbarGroup
 ```
 
 브러시 상태(프레임 테두리 굵기, 표 테두리 스타일/색/굵기, 대각선 굵기)는 `EditorRibbon`이 소유 —
-조건부 그룹 언마운트에도 유지되어야 하므로 상위에서 관리한다 (기존 EditorToolbar와 동일한 계약).
+조건부 그룹 언마운트에도 유지되도록 상위에서 관리한다.
 
 ---
 
-## 4. 남은 작업 / 다음 단계
+## 4. 남은 작업 / 알려진 제약
 
-### 4.1 필수 검증 (아직 안 됨)
+### 남은 작업
 
-- **실제 화면 확인**: `pnpm dev`(API 백엔드 필요)로 지면편집 화면에서
-  리본 렌더링·탭 자동 전환·각 그룹 행 배치·좌표 입력을 직접 확인해야 한다.
-  지금까지는 `pnpm typecheck` 통과만 확인됨.
-- `OpacityInput` 높이가 h-7(28px)인지 확인 — 행(h-7) 초과 시 배경/셀 서식 그룹 행이 넘칠 수 있음.
+- **실제 화면 확인**: `pnpm dev`(API 백엔드 필요)로 리본 렌더링·행 배치·대형 버튼 드롭다운·disabled 상태 확인 필요.
+- **리본 접기**: 탭 더블클릭 / Ctrl+F1로 탭만 남기기(Office 표준).
+- **그룹 폭 변형(variant)**: 컨테이너 폭 축소 시 그룹 단위 변형(Large→Medium→Small→Collapsed) 대응.
+- **표 테두리 면의 대형 버튼/드롭다운화**: 프레임의 "그리기"처럼 통일 검토.
 
-### 4.2 개선 후보
+### 알려진 제약
 
-1. **리본 접기**: 탭 더블클릭 / Ctrl+F1로 탭만 남기기(Office 표준). 상태는 `EditorMetadata`에 영속화.
-2. **그룹 폭 변형(variant)**: Office 규칙 1.5-7 — 컨테이너 폭 축소 시 개별 재배치가 아니라
-   그룹 단위 변형(Large→Medium→Small→Collapsed)으로 대응. 우선순위 낮음(현재 데스크톱 전용).
-3. **대형 버튼 확대**: 현재 문서 설정만 대형. 후보: 조작 그룹의 [삭제](destructive 라벨),
-   편집 그룹의 [실행 취소]. Office "붙여넣기"급 빈도 커맨드에만 적용 권장.
-4. **정렬(z순서) 그리드 순서**: 현재 JSX 순서대로 [맨앞][맨뒤]/[앞][뒤]로 채워진다.
-   [맨앞][앞]/[맨뒤][뒤]가 의미론적으로 자연스러울 수 있음(검토 후 재배치).
-5. **문서 설정 중복**: 홈 탭 대형 버튼과 `EditorModeToolbar`(좌측 레일)의 문서 설정 버튼이 중복.
-   어느 한쪽 제거 검토.
-6. **라벨 truncation**: 그룹명이 컨트롤 폭보다 넓으면 truncate 처리 이미 있음(Office 규칙과 일치) — 확인만.
-
-### 4.3 알려진 제약
-
-- 행 높이를 Office 원본(22px)로 줄이려면 `packages/ui`의 `UnitInput` 내부 `h-7`부터 수정 필요.
-- `EditorModeToolbar`(좌측 세로 모드 레일: 선택/레이아웃편집/텍스트편집/이미지편집 모드)은
-  리본이 아니라 **좌측 레일로 유지**하기로 했다 (상호작용 모드는 원클릭 접근성 우선).
-- 우측 사이드바(기사/화상/패턴/광고 라이브러리)도 리본과 별개로 유지.
-
----
-
-## 5. 참조 커밋
-
-| 커밋       | 내용                                        |
-| ---------- | ------------------------------------------- |
-| `8d9d8c2`  | 속성 패널 제거 — 툴바 기본값 복원 + env 제거     |
-| `84e7ab6`  | 다크 테마 Photoshop Dark 팔레트 (리본 스타일의 기반 배경) |
-| (이번 커밋) | 리본 셸 + 멀티행 그리드 배치 전환 + 본 문서        |
+- 리본 규격(22px)은 리본 전용 프리미티브에만 적용. 기존 `@publix/ui`의 `UnitInput`/`IconCombo` 등은
+  팝오버 다이얼로그(`popover/*.tsx`)·`text-style-panel` 등에서 계속 28px 규격으로 사용(의도적).
+- `EditorModeToolbar`(좌측 세로 모드 레일)와 우측 사이드바(기사/화상/패턴/광고 라이브러리)는 리본과 별개.
+- `tableContextActive` prop은 탭 자동 전환 해제로 리본 내 미사용이 되었으나 layout-editor에서 전달되는
+  유효한 prop으로 유지.
