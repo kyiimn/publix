@@ -37,7 +37,7 @@ import {
   BorderStyleDottedIcon,
   BorderStyleDashedIcon,
 } from '@/icons';
-import { type ZIndexOrder, type ToolbarColorOption, getColorHex } from './shared';
+import { type ZIndexOrder, type RibbonColorOption, getColorHex } from './shared';
 import { type PartialFrameStyle, type FrameStyle } from '@/components/editor/popover';
 import type { FrameDimensions } from '@/components/editor/layout-editor-utils';
 
@@ -53,7 +53,7 @@ const STYLE_ICON_MAP: Record<FrameBorderStyle, React.FC<React.SVGProps<SVGSVGEle
   dashed: BorderStyleDashedIcon,
 };
 
-type FrameToolbarGroupProps = {
+type FrameRibbonGroupProps = {
   positionValue: FramePosition | null;
   onPositionChange: (position: FramePosition) => void;
   selectedLayoutCount: number;
@@ -63,7 +63,7 @@ type FrameToolbarGroupProps = {
   onFrameStyleChange: (partial: PartialFrameStyle) => void;
   frameStyle: PartialFrameStyle | undefined;
   /** 공유 색상 옵션 (EditorRibbon에서 로드). 그룹 언마운트 시에도 유지된다. */
-  colorOptions: ToolbarColorOption[];
+  colorOptions: RibbonColorOption[];
   /** 프레임 테두리 브러시 굵기 — 셀/프레임 선택과 동기화하지 않는 로컬 값. EditorRibbon에서 유지한다. */
   brushWidth: number;
   onBrushWidthChange: (width: number) => void;
@@ -72,7 +72,7 @@ type FrameToolbarGroupProps = {
   onPaddingChange?: (field: 'pt' | 'pr' | 'pb' | 'pl', value: number) => void;
 };
 
-const FrameToolbarGroupImpl = ({
+const FrameRibbonGroupImpl = ({
   positionValue,
   onPositionChange,
   selectedLayoutCount,
@@ -87,7 +87,7 @@ const FrameToolbarGroupImpl = ({
   frameDimensions,
   onFrameDimensionChange,
   onPaddingChange,
-}: FrameToolbarGroupProps): React.ReactElement => {
+}: FrameRibbonGroupProps): React.ReactElement => {
   const disabled = selectedLayoutCount === 0;
 
   const isStatic = frameDimensions && !frameDimensions.mixedPosition && frameDimensions.position === 'static';
@@ -129,7 +129,7 @@ const FrameToolbarGroupImpl = ({
     }
   }, [colorOptions, brushColor]);
 
-  /** borderStyle, borderColor는 frameStyle에서 동기화한다. brushWidth는 툴바 내부 상태로만 관리한다. */
+  /** borderStyle, borderColor는 frameStyle에서 동기화한다. brushWidth는 리본 내부 상태로만 관리한다. */
   React.useEffect(() => {
     if (!frameStyle) return;
     setBrushStyle(frameStyle.borderStyle ?? 'solid');
@@ -581,4 +581,4 @@ const FrameToolbarGroupImpl = ({
   );
 };
 
-export const FrameToolbarGroup = React.memo(FrameToolbarGroupImpl);
+export const FrameRibbonGroup = React.memo(FrameRibbonGroupImpl);

@@ -9,15 +9,15 @@ import {
 } from '@publix/ui';
 import { ChevronDown, ChevronUp } from 'lucide-react';
 import {
-  FrameToolbarGroup,
-  TableToolbarGroup,
-  EditToolbarGroup,
-  TextStyleToolbarGroup,
-  ImageStyleToolbarGroup,
-  type ToolbarColorOption,
-  type ToolbarFontOption,
-  type ToolbarStylePresetOption,
-} from '@/components/editor/toolbar';
+  FrameRibbonGroup,
+  TableRibbonGroup,
+  EditRibbonGroup,
+  TextStyleRibbonGroup,
+  ImageStyleRibbonGroup,
+  type RibbonColorOption,
+  type RibbonFontOption,
+  type RibbonStylePresetOption,
+} from '@/components/editor/ribbon';
 import type { FramePosition, FrameBorderStyle } from 'layout-element/react';
 import type { PartialFrameStyle, PartialImageStyle, PartialTdStyle } from '@/components/editor/popover';
 import type { TableBorderSide, TableBorderFaceValue, TableDiagonalSide } from '@/components/editor/table-border-utils';
@@ -109,9 +109,9 @@ const EditorRibbonImpl = React.forwardRef<HTMLDivElement, EditorRibbonProps>(
     } = props;
 
     // ── 공유 상태 — 조건부 그룹이 언마운트되어도 유지 ──
-    const [colorOptions, setColorOptions] = React.useState<ToolbarColorOption[]>([]);
-    const [fontOptions, setFontOptions] = React.useState<ToolbarFontOption[]>([]);
-    const [stylePresetOptions, setStylePresetOptions] = React.useState<ToolbarStylePresetOption[]>([]);
+    const [colorOptions, setColorOptions] = React.useState<RibbonColorOption[]>([]);
+    const [fontOptions, setFontOptions] = React.useState<RibbonFontOption[]>([]);
+    const [stylePresetOptions, setStylePresetOptions] = React.useState<RibbonStylePresetOption[]>([]);
 
     React.useEffect(() => {
       void fetchApi<ColorInfoListResponse>('/code/color-info?isUse=true')
@@ -156,7 +156,7 @@ const EditorRibbonImpl = React.forwardRef<HTMLDivElement, EditorRibbonProps>(
           return (
             <div className="flex items-stretch">
               <RibbonGroup label="편집">
-                <EditToolbarGroup canUndo={canUndo} canRedo={canRedo} onUndo={onUndo} onRedo={onRedo} />
+                <EditRibbonGroup canUndo={canUndo} canRedo={canRedo} onUndo={onUndo} onRedo={onRedo} />
               </RibbonGroup>
               {aiFitMode && onAiFitModeChange && (
                 <RibbonGroup label="보기">
@@ -172,7 +172,7 @@ const EditorRibbonImpl = React.forwardRef<HTMLDivElement, EditorRibbonProps>(
                   </RibbonRow>
                 </RibbonGroup>
               )}
-              <FrameToolbarGroup
+              <FrameRibbonGroup
                 positionValue={positionValue}
                 onPositionChange={onPositionChange}
                 selectedLayoutCount={selectedLayoutCount}
@@ -193,7 +193,7 @@ const EditorRibbonImpl = React.forwardRef<HTMLDivElement, EditorRibbonProps>(
         case 'text':
           return (
             <div className="flex items-stretch">
-              <TextStyleToolbarGroup
+              <TextStyleRibbonGroup
                 textStyle={textStyle}
                 onTextStyleChange={onTextStyleChange}
                 paragraphStyle={paragraphStyle}
@@ -210,7 +210,7 @@ const EditorRibbonImpl = React.forwardRef<HTMLDivElement, EditorRibbonProps>(
         case 'image':
           return (
             <div className="flex items-stretch">
-              <ImageStyleToolbarGroup
+              <ImageStyleRibbonGroup
                 imageStyle={imageStyle}
                 onImageStyleChange={onImageStyleChange}
                 imageFrameCount={imageFrameCount}
@@ -221,7 +221,7 @@ const EditorRibbonImpl = React.forwardRef<HTMLDivElement, EditorRibbonProps>(
         case 'table':
           return (
             <div className="flex items-stretch">
-              <TableToolbarGroup
+              <TableRibbonGroup
                 cellBlockActive={cellBlockActive}
                 onInsertRowAbove={onInsertRowAbove}
                 onInsertRowBelow={onInsertRowBelow}

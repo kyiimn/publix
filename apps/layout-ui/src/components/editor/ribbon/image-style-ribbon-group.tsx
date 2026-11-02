@@ -138,7 +138,7 @@ function preventFocus(e: React.MouseEvent): void {
   e.stopPropagation();
 }
 
-type ImageStyleToolbarGroupProps = {
+type ImageStyleRibbonGroupProps = {
   /** 선택된 이미지 프레임(들)에서 추출한 이미지 스타일. `undefined`면 비활성화. */
   imageStyle: PartialImageStyle | undefined;
   /** 실시간 변경 콜백. 모든 컨트롤 편집마다 즉시 발생한다. */
@@ -150,7 +150,7 @@ type ImageStyleToolbarGroupProps = {
 };
 
 /**
- * 이미지 스타일 인라인 툴바 그룹.
+ * 이미지 스타일 인라인 리본 그룹.
  *
  * 맞춤(objectFit), X, Y, 너비, 높이, 오버랩 패딩(4방향 각각),
  * 오버랩 모드를 편집한다.
@@ -158,12 +158,12 @@ type ImageStyleToolbarGroupProps = {
  * textWrapOffset은 top/right/bottom/left 4방향을 2×2 그리드로 각각 편집하며,
  * 한 방향을 변경해도 나머지 방향은 유지된다.
  *
- * @param props - {@link ImageStyleToolbarGroupProps}
- * @returns 이미지 스타일 툴바 그룹 JSX
+ * @param props - {@link ImageStyleRibbonGroupProps}
+ * @returns 이미지 스타일 리본 그룹 JSX
  *
  * @example
  * ```tsx
- * <ImageStyleToolbarGroup
+ * <ImageStyleRibbonGroup
  *   imageStyle={selectionImageStyle}
  *   onImageStyleChange={handlePopoverImageStyleChange}
  *   imageFrameCount={imageFrameCount}
@@ -171,12 +171,12 @@ type ImageStyleToolbarGroupProps = {
  * />
  * ```
  */
-const ImageStyleToolbarGroupImpl = ({
+const ImageStyleRibbonGroupImpl = ({
   imageStyle: imageStyleProp,
   onImageStyleChange,
   imageFrameCount,
   selectionKey,
-}: ImageStyleToolbarGroupProps): React.ReactElement => {
+}: ImageStyleRibbonGroupProps): React.ReactElement => {
   const disabled = imageStyleProp === undefined;
   const showNullOption = imageFrameCount !== 1;
   /** objectFit이 'none'일 때만 x/y/width/height 편집 가능. cover/contain/fill은 엔진이 자동 계산하므로 비활성화. */
@@ -390,4 +390,4 @@ const ImageStyleToolbarGroupImpl = ({
   );
 };
 
-export const ImageStyleToolbarGroup = React.memo(ImageStyleToolbarGroupImpl);
+export const ImageStyleRibbonGroup = React.memo(ImageStyleRibbonGroupImpl);

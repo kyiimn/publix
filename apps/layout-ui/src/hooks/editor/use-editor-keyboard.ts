@@ -1,7 +1,7 @@
 import * as React from 'react';
 import type { EditManager, LayoutElement } from 'layout-element/react';
 import { ZOOM_SLIDER_MIN, ZOOM_SLIDER_MAX, ZOOM_WHEEL_STEP, type ToolbarMode } from '@/components/editor';
-import type { ZIndexOrder } from '@/components/editor/toolbar';
+import type { ZIndexOrder } from '@/components/editor/ribbon';
 
 type UseEditorKeyboardOptions = {
   /** EditManager ref — 포커스/모드/단축키 동작 제어용. */

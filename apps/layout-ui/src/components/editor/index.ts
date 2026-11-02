@@ -22,4 +22,4 @@ export * from './text-style-panel';
 export * from './zoom-bar';
 export * from './pane';
 export * from './popover';
-export * from './toolbar';
+export * from './ribbon';

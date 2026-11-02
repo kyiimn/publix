@@ -9,19 +9,19 @@ import {
 } from '@publix/ui';
 import { Undo2, Redo2 } from 'lucide-react';
 
-type EditToolbarGroupProps = {
+type EditRibbonGroupProps = {
   canUndo: boolean;
   canRedo: boolean;
   onUndo: () => void;
   onRedo: () => void;
 };
 
-const EditToolbarGroupImpl = ({
+const EditRibbonGroupImpl = ({
   canUndo,
   canRedo,
   onUndo,
   onRedo,
-}: EditToolbarGroupProps): React.ReactElement => {
+}: EditRibbonGroupProps): React.ReactElement => {
   return (
     <div className="flex flex-col items-center" role="group" aria-label="편집">
       <Tooltip>
@@ -75,4 +75,4 @@ const EditToolbarGroupImpl = ({
   );
 };
 
-export const EditToolbarGroup = React.memo(EditToolbarGroupImpl);
+export const EditRibbonGroup = React.memo(EditRibbonGroupImpl);

@@ -40,8 +40,8 @@ import {
   WidthWide,
 } from '@mui/icons-material';
 import { FONT_WEIGHT_OPTIONS } from '../text-style';
-import { getColorHex, type ToolbarColorOption, type ToolbarFontOption } from '@/components/editor/toolbar/shared';
-import type { ToolbarStylePresetOption } from '@/components/editor/toolbar/shared';
+import { getColorHex, type RibbonColorOption, type RibbonFontOption } from '@/components/editor/ribbon/shared';
+import type { RibbonStylePresetOption } from '@/components/editor/ribbon/shared';
 import { LetterSpacingIcon } from '@/icons';
 import { BoldIcon, Strikethrough, TypeOutline, Underline, X } from 'lucide-react';
 
@@ -62,7 +62,7 @@ type PartialTextStyle = Partial<TextStyle>;
 type PartialParagraphStyle = Partial<ParagraphStyle>;
 
 /**
- * 툴바 UnitInput 필드의 로컬 타이핑 상태.
+ * 리본 UnitInput 필드의 로컬 타이핑 상태.
  * 값은 업체 표시 단위값(변환 후)으로 저장한다 — 타이핑 중 원시 문자열을
  * 보존하기 위한 typing state이며, 커밋 시 UnitContext 변환을 거쳐 엔진값이 된다.
  */
@@ -228,7 +228,7 @@ const matchesPresetStyle = <T extends object>(
   });
 };
 
-type TextStyleToolbarGroupProps = {
+type TextStyleRibbonGroupProps = {
   textStyle: PartialTextStyle | undefined;
   onTextStyleChange: (style: PartialTextStyle) => void;
   paragraphStyle: PartialParagraphStyle | undefined;
@@ -237,16 +237,16 @@ type TextStyleToolbarGroupProps = {
   textFrameFrameCount: number;
   selectionKey: string;
   /** 공유 글꼴 옵션 (EditorRibbon에서 로드). */
-  fontOptions: ToolbarFontOption[];
+  fontOptions: RibbonFontOption[];
   /** 공유 색상 옵션 (EditorRibbon에서 로드). */
-  colorOptions: ToolbarColorOption[];
+  colorOptions: RibbonColorOption[];
   /** 스타일 프리셋 옵션 (EditorRibbon에서 로드). 선택 시 전체 스타일이 일괄 적용된다. */
-  stylePresetOptions: ToolbarStylePresetOption[];
+  stylePresetOptions: RibbonStylePresetOption[];
   /** Select 드롭다운 닫힘 시 편집 포커스 복원 콜백. 미지정 시 복원하지 않는다. */
   onSelectClose?: () => void;
 };
 
-const TextStyleToolbarGroupImpl = ({
+const TextStyleRibbonGroupImpl = ({
   textStyle: textStyleProp,
   onTextStyleChange,
   paragraphStyle: paragraphStyleProp,
@@ -257,7 +257,7 @@ const TextStyleToolbarGroupImpl = ({
   colorOptions,
   stylePresetOptions,
   onSelectClose,
-}: TextStyleToolbarGroupProps): React.ReactElement => {
+}: TextStyleRibbonGroupProps): React.ReactElement => {
   const unitContext = useUnits();
   const textStyleDisabled = textStyleProp === undefined;
   const paragraphStyleDisabled = paragraphStyleProp === undefined;
@@ -798,4 +798,4 @@ const TextStyleToolbarGroupImpl = ({
   );
 };
 
-export const TextStyleToolbarGroup = React.memo(TextStyleToolbarGroupImpl);
+export const TextStyleRibbonGroup = React.memo(TextStyleRibbonGroupImpl);

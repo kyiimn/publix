@@ -53,7 +53,7 @@ Every component/icon directory exposes an `index.ts` barrel as its single import
 (`RULES.md#barrels`).
 
 - External code imports the barrel: `import { UserDialog } from '@/components/user'`, `import { BorderTopIcon } from '@/icons'`.
-- Nested directories get their own barrel: `@/components/editor/toolbar`, `@/components/editor/popover`.
+- Nested directories get their own barrel: `@/components/editor/ribbon`, `@/components/editor/popover`.
 - A barrel re-exports **only its own local modules** (`export * from './columns'`).
 - **Never re-export a symbol a regular file merely imported** (no pass-through shims, e.g. `export { cn } from '@publix/ui'`).
 - Inside a directory, import siblings via relative paths (`./`, `../`) to avoid circular imports.

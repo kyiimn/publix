@@ -49,7 +49,7 @@ import {
   isBorderSideEnabled,
 } from '@/components/editor/table-border-utils';
 import type { PartialTdStyle } from '@/components/editor/popover';
-import { getColorHex, type ToolbarColorOption } from '@/components/editor/toolbar/shared';
+import { getColorHex, type RibbonColorOption } from '@/components/editor/ribbon/shared';
 
 const TABLE_BORDER_STYLE_OPTIONS: ReadonlyArray<{ value: FrameBorderStyle; label: string }> = [
   { value: 'solid', label: '실선' },
@@ -85,7 +85,7 @@ const BORDER_SIDE_BUTTONS: ReadonlyArray<{
     { side: 'none', label: '테두리 지움', Icon: BorderNoneIcon },
   ];
 
-type TableToolbarGroupProps = {
+type TableRibbonGroupProps = {
   cellBlockActive: boolean;
   onInsertRowAbove: () => void;
   onInsertRowBelow: () => void;
@@ -111,7 +111,7 @@ type TableToolbarGroupProps = {
   /** 표 대각선 토글 콜백. */
   onApplyTableDiagonal: (side: TableDiagonalSide, width: number, color: string | undefined) => void;
   /** 공유 색상 옵션 (EditorRibbon에서 로드). */
-  colorOptions: ToolbarColorOption[];
+  colorOptions: RibbonColorOption[];
   /** 테두리 브러시 스타일 — 상위(EditorRibbon)에서 유지되는 로컬 상태. */
   brushStyle: FrameBorderStyle;
   onBrushStyleChange: (style: FrameBorderStyle) => void;
@@ -128,7 +128,7 @@ type TableToolbarGroupProps = {
   diagonalColor: string | null;
 };
 
-const TableToolbarGroupImpl = ({
+const TableRibbonGroupImpl = ({
   cellBlockActive,
   onInsertRowAbove,
   onInsertRowBelow,
@@ -158,7 +158,7 @@ const TableToolbarGroupImpl = ({
   diagonalWidth,
   onDiagonalWidthChange,
   diagonalColor,
-}: TableToolbarGroupProps): React.ReactElement => {
+}: TableRibbonGroupProps): React.ReactElement => {
   const disabled = !cellBlockActive;
 
   /**
@@ -608,4 +608,4 @@ const TableToolbarGroupImpl = ({
   );
 };
 
-export const TableToolbarGroup = React.memo(TableToolbarGroupImpl);
+export const TableRibbonGroup = React.memo(TableRibbonGroupImpl);

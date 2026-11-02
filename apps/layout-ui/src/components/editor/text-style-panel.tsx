@@ -103,7 +103,7 @@ const DECORATION_TOGGLE_OPTIONS: {
     { field: 'outline', colorField: 'outlineColor', label: '외곽선', icon: <TypeOutline fontSize="small" /> },
   ];
 
-/** 외곽선(outline) 토글 시 주입하는 두께 (em) — 툴바(text-style-toolbar-group)와 동일 값 */
+/** 외곽선(outline) 토글 시 주입하는 두께 (em) — 리본(text-style-ribbon-group)와 동일 값 */
 const OUTLINE_TOGGLE_THICKNESS = 0.02;
 export interface TextStylePanelProps {
   /** 현재 글자 스타일 값. undefined 필드는 "선택안함"으로 표시 */
@@ -218,7 +218,7 @@ export function TextStylePanel({
    * 주입값이 없거나 undefined인 필드는 3상태 사이클:
    * undefined(선택안함) → false(끔) → true(켬) → undefined.
    *
-   * outline은 숫자 필드(em)라 값 도메인이 다르다 — 툴바와 동일한 사이클:
+   * outline은 숫자 필드(em)라 값 도메인이 다르다 — 리본와 동일한 사이클:
    * undefined(선택안함) → 0(끔, 명시 OFF) → OUTLINE_TOGGLE_THICKNESS(켬) → undefined.
    * 시드가 정의된 outline은 0 ↔ OUTLINE_TOGGLE_THICKNESS 2상태로 동작한다.
    * active 판정도 `outline > 0` (0은 명시 OFF로 비활성 표시).

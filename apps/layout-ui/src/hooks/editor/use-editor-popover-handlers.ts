@@ -21,7 +21,7 @@ import {
   applyZIndexOrderChange,
   type ColumnSetting,
 } from '@/components/editor';
-import type { ZIndexOrder } from '@/components/editor/toolbar';
+import type { ZIndexOrder } from '@/components/editor/ribbon';
 import type { PartialFrameStyle, PartialImageStyle, PartialTdStyle } from '@/components/editor/popover';
 import type { LayoutTableCellElement } from 'layout-element';
 

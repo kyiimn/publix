@@ -25,7 +25,7 @@ import type { ColorInfoListResponse } from '@publix/dto';
 import type { FrameBorderStyle } from 'layout-element/react';
 import { Palette, Droplet, Split, Ruler, MoveDiagonal, MoveDiagonal2 } from 'lucide-react';
 import { BorderStyleSolidIcon, BorderStyleDottedIcon, BorderStyleDashedIcon } from '@/icons';
-import { getColorHex } from '@/components/editor/toolbar';
+import { getColorHex } from '@/components/editor/ribbon';
 
 /**
  * 테이블 셀의 편집 가능한 스타일 집합.
