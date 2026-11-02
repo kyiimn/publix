@@ -54,7 +54,7 @@ type RibbonStackProps = {
  * @throws 없음 — 예외를 던지지 않는다.
  */
 export function RibbonStack({ children, className }: RibbonStackProps): React.ReactElement {
-  return <div className={cn('flex flex-col gap-1', className)}>{children}</div>;
+  return <div className={cn('flex flex-col gap-y-0.5 gap-x-2', className)}>{children}</div>;
 }
 
 type RibbonRowProps = {
@@ -100,7 +100,7 @@ type RibbonGridProps = {
 export function RibbonGrid({ cols, children, className }: RibbonGridProps): React.ReactElement {
   return (
     <div
-      className={cn('grid gap-0.5', className)}
+      className={cn('grid gap-x-2 gap-y-0.5', className)}
       style={{ gridTemplateColumns: `repeat(${cols}, minmax(0, 1fr))` }}
     >
       {children}

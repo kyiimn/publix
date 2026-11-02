@@ -6,13 +6,18 @@ import {
   Kbd,
   KbdGroup,
   cmykToHex,
+  DropdownMenu,
+  DropdownMenuTrigger,
+  DropdownMenuContent,
+  DropdownMenuItem,
   RibbonGroup,
   RibbonRow,
   RibbonStack,
+  RibbonSeparator,
+  RibbonLargeButton,
   RibbonToggleButton,
   RibbonUnitInput,
   RibbonComboBox,
-  RibbonColorCombo,
   RibbonStyleToggleButton,
   type RibbonStyleToggleColorOption,
 } from '@publix/ui';
@@ -35,13 +40,10 @@ import {
   WidthWide,
 } from '@mui/icons-material';
 import { FONT_WEIGHT_OPTIONS } from '../text-style';
-import { type ToolbarColorOption, type ToolbarFontOption } from '@/components/editor/toolbar/shared';
+import { getColorHex, type ToolbarColorOption, type ToolbarFontOption } from '@/components/editor/toolbar/shared';
 import type { ToolbarStylePresetOption } from '@/components/editor/toolbar/shared';
 import { LetterSpacingIcon } from '@/icons';
-import { BoldIcon, Strikethrough, TypeOutline, Underline } from 'lucide-react';
-
-/** 외곽선(outline) 토글 시 적용되는 두께 (em). 엔진 기본값 0(OFF)에서 켤 때의 값 */
-const OUTLINE_TOGGLE_THICKNESS = 0.02;
+import { BoldIcon, Strikethrough, TypeOutline, Underline, X } from 'lucide-react';
 
 const TEXT_ALIGN_OPTIONS: { value: TextAlign; label: string; icon: React.ReactElement; }[] = [
   { value: 'justify', label: '양쪽정렬', icon: <FormatAlignJustify fontSize="small" /> },
@@ -334,11 +336,11 @@ const TextStyleToolbarGroupImpl = ({
   return (
     <>
       <RibbonGroup label="스타일">
-        <RibbonRow>
-          {/* 스타일 프리셋 — 선택 시 프리셋의 전체 텍스트/문단 스타일 일괄 적용.
-              현재 값이 프리셋과 매칭되면 해당 프리셋이 선택된 것으로 표시된다.
-              정의된 프리셋이 없으면 렌더링하지 않는다. */}
-          {stylePresetOptions.length > 0 && (
+        <RibbonStack>
+          <RibbonRow>
+            {/* 스타일 프리셋 — 선택 시 프리셋의 전체 텍스트/문단 스타일 일괄 적용.
+                현재 값이 프리셋과 매칭되면 해당 프리셋이 선택된 것으로 표시된다.
+                프리셋이 없어도 항상 표시한다. */}
             <RibbonComboBox
               value={matchedPreset?.uid ?? null}
               onValueChange={(v) => {
@@ -349,17 +351,15 @@ const TextStyleToolbarGroupImpl = ({
                 onParagraphStyleChange(preset.paragraphStyle);
               }}
               options={stylePresetOptions.map((p) => ({ value: p.uid, label: p.name }))}
+              nullable={showNullOption}
+              nullLabel="선택안함"
               placeholder="스타일"
               disabled={textStyleDisabled}
               onOpenChange={handleSelectOpenChange}
               onMouseDown={preventFocus}
-              widthClass="w-32"
+              widthClass="w-50"
             />
-          )}
-        </RibbonRow>
-      </RibbonGroup>
-      <RibbonGroup label="서체">
-        <RibbonStack>
+          </RibbonRow>
           <RibbonRow>
             {/* 글꼴 */}
             <RibbonComboBox
@@ -380,7 +380,6 @@ const TextStyleToolbarGroupImpl = ({
               <TooltipTrigger
                 render={(props) => (
                   <div {...props} className="flex items-center gap-0.5">
-                    <FormatSize fontSize="small" className="shrink-0 text-muted-foreground" />
                     <RibbonUnitInput
                       disabled={textStyleDisabled}
                       value={textTypingState.fontSize}
@@ -394,7 +393,7 @@ const TextStyleToolbarGroupImpl = ({
                       min={1}
                       max={72}
                       maxDecimalDigits={2}
-                      className="w-24"
+                      className="w-16"
                     />
                   </div>
                 )}
@@ -408,6 +407,9 @@ const TextStyleToolbarGroupImpl = ({
               </TooltipContent>
             </Tooltip>
           </RibbonRow>
+        </RibbonStack>
+        <RibbonSeparator />
+        <RibbonStack>
           <RibbonRow>
             {/* 굵기 */}
             <Tooltip>
@@ -440,8 +442,34 @@ const TextStyleToolbarGroupImpl = ({
                 </div>
               </TooltipContent>
             </Tooltip>
-
-            {/* 기울임 / 밑줄 / 취소선 / 외곽선 */}
+          </RibbonRow>
+          <RibbonRow>
+            {/* 외곽선 두께 — 엔진 outline 필드는 em 단위(0=끔, >0=켬)다.
+                직접 입력하며 비우면 오버라이드 제거(null→undefined)된다. */}
+            <Tooltip>
+              <TooltipTrigger
+                render={(props) => (
+                  <div {...props} className="flex items-center gap-0.5">
+                    <TypeOutline className="size-4 shrink-0 text-muted-foreground" />
+                    <RibbonUnitInput
+                      disabled={textStyleDisabled}
+                      value={textStyleProp?.outline ?? null}
+                      onValueChange={(v) => handleTextStyleChange('outline', v)}
+                      unit="em"
+                      step={0.01}
+                      min={0}
+                      max={0.1}
+                      maxDecimalDigits={3}
+                      className="w-20"
+                    />
+                  </div>
+                )}
+              />
+              <TooltipContent>외곽선 두께</TooltipContent>
+            </Tooltip>
+          </RibbonRow>
+          <RibbonRow>
+            {/* 기울임 / 밑줄 / 취소선 */}
             <Tooltip>
               <TooltipTrigger
                 render={(props) => (
@@ -513,28 +541,52 @@ const TextStyleToolbarGroupImpl = ({
               }}
               onColorChange={(v) => handleTextStyleChange('breaklineColor', v)}
             />
-            <RibbonStyleToggleButton
-              icon={<TypeOutline className="size-4" />}
-              label="외곽선"
-              shortcutKeys={['Ctrl', 'Shift', 'O']}
-              active={textStyleProp?.outline !== undefined ? textStyleProp.outline > 0 : undefined}
-              disabled={textStyleDisabled}
-              colorValue={textStyleProp?.outlineColor}
-              colorOptions={styleToggleColors}
-              onToggle={() => {
-                const current = textStyleProp?.outline;
-                if (current === undefined) {
-                  handleTextStyleChange('outline', 0);
-                } else if (current === 0) {
-                  handleTextStyleChange('outline', OUTLINE_TOGGLE_THICKNESS);
-                } else {
-                  handleTextStyleChange('outline', null);
-                }
-              }}
-              onColorChange={(v) => handleTextStyleChange('outlineColor', v)}
-            />
           </RibbonRow>
         </RibbonStack>
+        <RibbonSeparator />
+        <DropdownMenu>
+          <DropdownMenuTrigger
+            disabled={textStyleDisabled}
+            render={(props) => (
+              <RibbonLargeButton
+                {...props}
+                icon={
+                  textStyleProp?.color ? (
+                    <span
+                      className="inline-block size-6 border border-border"
+                      style={{ backgroundColor: getColorHex(colorOptions, textStyleProp.color) }}
+                    />
+                  ) : (
+                    <span className="inline-flex size-6 items-center justify-center text-muted-foreground"><X className="size-4" /></span>
+                  )
+                }
+                label="글자색"
+                chevron
+                disabled={textStyleDisabled}
+              />
+            )}
+          />
+          <DropdownMenuContent align="start" side="bottom">
+            {showNullOption && (
+              <DropdownMenuItem onClick={() => handleTextStyleChange('color', null)}>
+                <span className="inline-block size-4 border border-dashed border-border" />
+                <span>없음</span>
+              </DropdownMenuItem>
+            )}
+            {colorOptions.map((c) => (
+              <DropdownMenuItem
+                key={c.name}
+                onClick={() => handleTextStyleChange('color', c.name)}
+              >
+                <span
+                  className="inline-block size-4 border border-border"
+                  style={{ backgroundColor: cmykToHex(c.cyan, c.magenta, c.yellow, c.black) }}
+                />
+                <span>{c.name}</span>
+              </DropdownMenuItem>
+            ))}
+          </DropdownMenuContent>
+        </DropdownMenu>
       </RibbonGroup>
       <RibbonGroup label="정렬">
         <RibbonStack>
@@ -583,27 +635,6 @@ const TextStyleToolbarGroupImpl = ({
             ))}
           </RibbonRow>
         </RibbonStack>
-      </RibbonGroup>
-      <RibbonGroup label="색상">
-        <RibbonRow>
-          {/* 글자색 */}
-          <Tooltip>
-            <TooltipTrigger
-              render={(props) => (
-                <RibbonColorCombo
-                  {...props}
-                  value={textStyleProp?.color ?? null}
-                  onValueChange={(v) => handleTextStyleChange('color', v)}
-                  options={colorOptions.map((c) => ({ value: c.name, label: c.name, hex: cmykToHex(c.cyan, c.magenta, c.yellow, c.black) }))}
-                  nullable={showNullOption}
-                  nullLabel="없음"
-                  disabled={textStyleDisabled}
-                />
-              )}
-            />
-            <TooltipContent>글자색</TooltipContent>
-          </Tooltip>
-        </RibbonRow>
       </RibbonGroup>
       <RibbonGroup label="자간·행간">
         <RibbonStack>

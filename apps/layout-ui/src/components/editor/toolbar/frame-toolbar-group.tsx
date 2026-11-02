@@ -14,14 +14,13 @@ import {
   RibbonStack,
   RibbonRow,
   RibbonGrid,
-  RibbonSeparator,
   RibbonButton,
   RibbonLargeButton,
   RibbonUnitInput,
   RibbonOpacityInput,
   RibbonComboBox,
 } from '@publix/ui';
-import { Trash2, FlipHorizontal, Droplets, Pin, PenLine, X } from 'lucide-react';
+import { Trash2, FlipHorizontal, Droplets, Pin, X, ArrowUpToLineIcon, ArrowRightToLineIcon, ArrowDownToLineIcon, ArrowLeftToLineIcon } from 'lucide-react';
 import type { FramePosition, FrameBorderStyle } from 'layout-element/react';
 import {
   BringForward,
@@ -113,11 +112,11 @@ const FrameToolbarGroupImpl = ({
     icon: React.FC<React.SVGProps<SVGSVGElement>>;
     side: string;
   }> = [
-    { field: 'pt', icon: BorderTopIcon, side: '위' },
-    { field: 'pr', icon: BorderRightIcon, side: '오른쪽' },
-    { field: 'pb', icon: BorderBottomIcon, side: '아래' },
-    { field: 'pl', icon: BorderLeftIcon, side: '왼쪽' },
-  ];
+      { field: 'pt', icon: ArrowUpToLineIcon, side: '위' },
+      { field: 'pr', icon: ArrowRightToLineIcon, side: '오른쪽' },
+      { field: 'pb', icon: ArrowDownToLineIcon, side: '아래' },
+      { field: 'pl', icon: ArrowLeftToLineIcon, side: '왼쪽' },
+    ];
 
   const [brushStyle, setBrushStyle] = React.useState<FrameBorderStyle>('solid');
   const [brushColor, setBrushColor] = React.useState<string | null>(null);
@@ -267,7 +266,7 @@ const FrameToolbarGroupImpl = ({
             render={(props) => (
               <RibbonLargeButton
                 {...props}
-                icon={<PenLine className="size-6" />}
+                icon={<BorderAllIcon className="size-6" />}
                 label="그리기"
                 chevron
                 disabled={disabled}
@@ -301,7 +300,6 @@ const FrameToolbarGroupImpl = ({
             </DropdownMenuItem>
           </DropdownMenuContent>
         </DropdownMenu>
-        <RibbonSeparator />
         <DropdownMenu>
           <DropdownMenuTrigger
             disabled={disabled}

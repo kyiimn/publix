@@ -3,27 +3,28 @@ import {
   Tooltip,
   TooltipContent,
   TooltipTrigger,
-  RibbonComboBox,
+  RibbonLargeComboBox,
   RibbonGroup,
+  RibbonGrid,
   RibbonRow,
   RibbonStack,
-  RibbonToggleButton,
+  RibbonSeparator,
   RibbonUnitInput,
 } from '@publix/ui';
 import type { ImageObjectFit, TextWrapMode } from 'layout-element/react';
 import type { PartialImageStyle, TextWrapOffset } from '@/components/editor/popover';
 import { WrapContourIcon, WrapBoundingBoxIcon, WrapNoneIcon } from '@/icons';
-import { ChevronsDownUpIcon } from 'lucide-react';
+import { ArrowDownFromLine, ArrowLeftFromLine, ArrowRightFromLine, ArrowUpFromLine, Crop, Scan, SlidersHorizontal, StretchHorizontal } from 'lucide-react';
 
 /**
  * 이미지 스타일 편집에 사용할 수 있는 objectFit 옵션.
  * @readonly
  */
-const OBJECT_FIT_OPTIONS: ReadonlyArray<{ value: ImageObjectFit; label: string }> = [
-  { value: 'cover', label: '채우기' },
-  { value: 'contain', label: '맞추기' },
-  { value: 'fill', label: '늘리기' },
-  { value: 'none', label: '사용자정의' },
+const OBJECT_FIT_OPTIONS: ReadonlyArray<{ value: ImageObjectFit; label: string; icon: React.ReactElement }> = [
+  { value: 'cover', label: '채우기', icon: <Crop /> },
+  { value: 'contain', label: '맞추기', icon: <Scan /> },
+  { value: 'fill', label: '늘리기', icon: <StretchHorizontal /> },
+  { value: 'none', label: '사용자정의', icon: <SlidersHorizontal /> },
 ];
 
 /**
@@ -33,10 +34,10 @@ const OBJECT_FIT_OPTIONS: ReadonlyArray<{ value: ImageObjectFit; label: string }
  * - `none`: 오버랩 없음 (WrapNoneIcon)
  * @readonly
  */
-const OVERLAP_MODE_ICONS: ReadonlyArray<{ value: TextWrapMode; label: string; Icon: React.FC<React.SVGProps<SVGSVGElement>> }> = [
-  { value: 'contour', label: '윤곽', Icon: WrapContourIcon },
-  { value: 'bounding-box', label: '테두리 상자', Icon: WrapBoundingBoxIcon },
-  { value: 'none', label: '없음', Icon: WrapNoneIcon },
+const OVERLAP_MODE_ICONS: ReadonlyArray<{ value: TextWrapMode; label: string; icon: React.ReactElement }> = [
+  { value: 'contour', label: '윤곽', icon: <WrapContourIcon /> },
+  { value: 'bounding-box', label: '테두리 상자', icon: <WrapBoundingBoxIcon /> },
+  { value: 'none', label: '없음', icon: <WrapNoneIcon /> },
 ];
 
 /**
@@ -77,33 +78,31 @@ type ImageTypingState = {
   y: number | null;
   width: number | null;
   height: number | null;
-  textWrapOffset: number | null;
+  textWrapOffsetTop: number | null;
+  textWrapOffsetRight: number | null;
+  textWrapOffsetBottom: number | null;
+  textWrapOffsetLeft: number | null;
 };
 
 /**
  * ImageStyle prop에서 로컬 타이핑 상태를 추출한다.
  *
- * textWrapOffset은 4방향이 모두 같으면 그 값을, 아니면 undefined를 반환한다.
+ * textWrapOffset은 4방향(top/right/bottom/left)을 각각 추출한다.
  *
  * @param prop - 부모로부터 받은 PartialImageStyle
  * @returns 타이핑 상태 초기값
  */
 const extractImageTypingState = (prop: PartialImageStyle | undefined): ImageTypingState => {
   const padding = prop?.textWrapOffset;
-  let textWrapOffsetValue: number | null = null;
-  if (padding) {
-    const { top, right, bottom, left } = padding;
-    if (top === right && right === bottom && bottom === left) {
-      textWrapOffsetValue = top;
-    }
-    // 4방향이 다르면 undefined(null) — 단일 입력으로 표시 불가
-  }
   return {
     x: prop?.x ?? null,
     y: prop?.y ?? null,
     width: prop?.width ?? null,
     height: prop?.height ?? null,
-    textWrapOffset: textWrapOffsetValue,
+    textWrapOffsetTop: padding?.top ?? null,
+    textWrapOffsetRight: padding?.right ?? null,
+    textWrapOffsetBottom: padding?.bottom ?? null,
+    textWrapOffsetLeft: padding?.left ?? null,
   };
 };
 
@@ -111,8 +110,23 @@ const isTypingField = (field: keyof ImageTypingState): boolean =>
   field === 'x'
   || field === 'y'
   || field === 'width'
-  || field === 'height'
-  || field === 'textWrapOffset';
+  || field === 'height';
+
+/** 오버랩 패딩 방향 → typingState 필드 매핑. */
+const OVERLAP_PADDING_FIELD_MAP: Readonly<Record<'top' | 'right' | 'bottom' | 'left', keyof ImageTypingState>> = {
+  top: 'textWrapOffsetTop',
+  right: 'textWrapOffsetRight',
+  bottom: 'textWrapOffsetBottom',
+  left: 'textWrapOffsetLeft',
+};
+
+/** 오버랩 패딩 4방향 표시 순서 (2×2 그리드: 위/오른쪽/아래/왼쪽). */
+const OVERLAP_PADDING_DIRECTIONS: ReadonlyArray<{ direction: 'top' | 'right' | 'bottom' | 'left'; label: string; icon: React.ReactElement }> = [
+  { direction: 'top', label: '위', icon: <ArrowUpFromLine className="size-4" /> },
+  { direction: 'right', label: '오른쪽', icon: <ArrowRightFromLine className="size-4" /> },
+  { direction: 'bottom', label: '아래', icon: <ArrowDownFromLine className="size-4" /> },
+  { direction: 'left', label: '왼쪽', icon: <ArrowLeftFromLine className="size-4" /> },
+];
 
 /** Popover 트리거/Select 트리거/Button 클릭 시 포커스를 이동시키지 않는다.
  * 포커스가 이동하면 EditManager가 textEditMode를 비활성화시키기 때문이다.
@@ -138,12 +152,11 @@ type ImageStyleToolbarGroupProps = {
 /**
  * 이미지 스타일 인라인 툴바 그룹.
  *
- * 맞춤(objectFit), X, Y, 너비, 높이, 오버랩 패딩(균등 시 단일 값),
+ * 맞춤(objectFit), X, Y, 너비, 높이, 오버랩 패딩(4방향 각각),
  * 오버랩 모드를 편집한다.
  *
- * textWrapOffset은 4방향이 모두 같으면 단일 값으로 표시하고,
- * 여기에 값을 설정하면 4방향 모두에 동일한 값이 적용된다.
- * 4방향이 다르면 undefined로 표시된다.
+ * textWrapOffset은 top/right/bottom/left 4방향을 2×2 그리드로 각각 편집하며,
+ * 한 방향을 변경해도 나머지 방향은 유지된다.
  *
  * @param props - {@link ImageStyleToolbarGroupProps}
  * @returns 이미지 스타일 툴바 그룹 JSX
@@ -206,45 +219,46 @@ const ImageStyleToolbarGroupImpl = ({
   );
 
   /**
-   * textWrapOffset 값을 변경한다.
-   * 4방향 모두에 동일한 값을 설정한다.
+   * textWrapOffset의 특정 방향 값을 변경한다.
+   * 변경된 방향만 갱신하고 나머지 3방향은 기존 값을 유지한다.
    *
-   * @param value - 새 패딩 값 (null이면 undefined로 전달)
+   * @param direction - 변경할 방향 (top/right/bottom/left)
+   * @param value - 새 패딩 값 (null이면 0으로 설정)
    * @returns {void}
    */
   const handleTextWrapOffsetChange = React.useCallback(
-    (value: number | null): void => {
+    (direction: 'top' | 'right' | 'bottom' | 'left', value: number | null): void => {
       setTypingState((prev) => ({
         ...prev,
-        textWrapOffset: value,
+        [OVERLAP_PADDING_FIELD_MAP[direction]]: value,
       }));
-      if (value === null) {
-        onImageStyleChange({ textWrapOffset: undefined });
-      } else {
-        const padding: TextWrapOffset = { top: value, right: value, bottom: value, left: value };
-        onImageStyleChange({ textWrapOffset: padding });
-      }
+      const current = imageStyleProp?.textWrapOffset;
+      const next: TextWrapOffset = {
+        top: current?.top ?? 0,
+        right: current?.right ?? 0,
+        bottom: current?.bottom ?? 0,
+        left: current?.left ?? 0,
+      };
+      next[direction] = value ?? 0;
+      onImageStyleChange({ textWrapOffset: next });
     },
-    [onImageStyleChange],
+    [imageStyleProp, onImageStyleChange],
   );
 
   return (
     <>
       <RibbonGroup label="배치">
-        <RibbonRow>
-          <RibbonComboBox
-            disabled={disabled}
-            value={imageStyleProp?.objectFit ?? null}
-            onValueChange={(v): void => handleChange('objectFit', v)}
-            nullable={showNullOption}
-            nullLabel="선택안함"
-            options={OBJECT_FIT_OPTIONS.map((o) => ({ value: o.value, label: o.label }))}
-            widthClass="w-24"
-            onMouseDown={preventFocus}
-          />
-        </RibbonRow>
-      </RibbonGroup>
-      <RibbonGroup label="위치">
+        <RibbonLargeComboBox
+          disabled={disabled}
+          value={imageStyleProp?.objectFit ?? null}
+          onValueChange={(v): void => handleChange('objectFit', v)}
+          nullable={showNullOption}
+          nullLabel="선택안함"
+          placeholder="배치"
+          options={OBJECT_FIT_OPTIONS.map((o) => ({ value: o.value, label: o.label, icon: o.icon }))}
+          onMouseDown={preventFocus}
+        />
+        <RibbonSeparator />
         <RibbonStack>
           <RibbonRow>
             <Tooltip>
@@ -259,7 +273,7 @@ const ImageStyleToolbarGroupImpl = ({
                       unit="mm"
                       step={0.1}
                       maxDecimalDigits={2}
-                      className="w-26"
+                      className="w-20"
                     />
                   </div>
                 )}
@@ -280,7 +294,7 @@ const ImageStyleToolbarGroupImpl = ({
                       unit="mm"
                       step={0.1}
                       maxDecimalDigits={2}
-                      className="w-26"
+                      className="w-20"
                     />
                   </div>
                 )}
@@ -289,8 +303,7 @@ const ImageStyleToolbarGroupImpl = ({
             </Tooltip>
           </RibbonRow>
         </RibbonStack>
-      </RibbonGroup>
-      <RibbonGroup label="크기">
+        <RibbonSeparator />
         <RibbonStack>
           <RibbonRow>
             <Tooltip>
@@ -305,7 +318,7 @@ const ImageStyleToolbarGroupImpl = ({
                       unit="mm"
                       step={0.1}
                       maxDecimalDigits={2}
-                      className="w-26"
+                      className="w-20"
                     />
                   </div>
                 )}
@@ -326,7 +339,7 @@ const ImageStyleToolbarGroupImpl = ({
                       unit="mm"
                       step={0.1}
                       maxDecimalDigits={2}
-                      className="w-26"
+                      className="w-20"
                     />
                   </div>
                 )}
@@ -337,51 +350,41 @@ const ImageStyleToolbarGroupImpl = ({
         </RibbonStack>
       </RibbonGroup>
       <RibbonGroup label="오버랩">
-        <RibbonStack>
-          <RibbonRow>
-            {OVERLAP_MODE_ICONS.map((opt) => (
-              <Tooltip key={opt.value}>
-                <TooltipTrigger
-                  render={(props) => (
-                    <RibbonToggleButton
-                      {...props}
-                      active={imageStyleProp?.textWrapMode === undefined ? undefined : imageStyleProp.textWrapMode === opt.value}
-                      onClick={() => handleChange('textWrapMode', imageStyleProp?.textWrapMode === opt.value ? null : opt.value)}
-                      disabled={disabled}
-                      onMouseDown={preventFocus}
-                      aria-label={opt.label}
-                    >
-                      <opt.Icon className="size-5" />
-                    </RibbonToggleButton>
-                  )}
-                />
-                <TooltipContent>{opt.label}</TooltipContent>
-              </Tooltip>
-            ))}
-          </RibbonRow>
-          <RibbonRow>
-            <Tooltip>
+        <RibbonLargeComboBox
+          disabled={disabled}
+          value={imageStyleProp?.textWrapMode ?? null}
+          onValueChange={(v): void => handleChange('textWrapMode', v)}
+          nullable={showNullOption}
+          nullLabel="선택안함"
+          placeholder="오버랩"
+          options={OVERLAP_MODE_ICONS.map((o) => ({ value: o.value, label: o.label, icon: o.icon }))}
+          onMouseDown={preventFocus}
+        />
+        <RibbonSeparator />
+        <RibbonGrid cols={2}>
+          {OVERLAP_PADDING_DIRECTIONS.map(({ direction, label, icon }) => (
+            <Tooltip key={direction}>
               <TooltipTrigger
                 render={(props) => (
-                  <div {...props} className="flex items-center gap-0.5">
-                    <ChevronsDownUpIcon className="size-3.5" />
+                  <div {...props} className="flex h-[22px] items-center gap-0.5">
+                    <span className="flex size-4 shrink-0 items-center justify-center text-muted-foreground">{icon}</span>
                     <RibbonUnitInput
                       disabled={disabled}
-                      value={typingState.textWrapOffset}
-                      onValueChange={(v): void => handleTextWrapOffsetChange(v !== null ? Math.max(0, v) : null)}
+                      value={typingState[OVERLAP_PADDING_FIELD_MAP[direction]]}
+                      onValueChange={(v): void => handleTextWrapOffsetChange(direction, v !== null ? Math.max(0, v) : null)}
                       unit="mm"
                       step={0.1}
                       min={0}
                       maxDecimalDigits={2}
-                      className="w-24"
+                      className="w-16"
                     />
                   </div>
                 )}
               />
-              <TooltipContent>오버랩 패딩 (4방향 동일)</TooltipContent>
+              <TooltipContent>오버랩 패딩 {label}</TooltipContent>
             </Tooltip>
-          </RibbonRow>
-        </RibbonStack>
+          ))}
+        </RibbonGrid>
       </RibbonGroup>
     </>
   );

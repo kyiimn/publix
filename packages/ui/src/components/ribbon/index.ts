@@ -13,5 +13,6 @@ export * from './ribbon-input';
 export * from './ribbon-number-input';
 export * from './ribbon-radio-group';
 export * from './ribbon-combobox';
+export * from './ribbon-large-combobox';
 export * from './ribbon-opacity-input';
 export * from './ribbon-style-toggle-button';
