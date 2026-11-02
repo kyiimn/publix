@@ -5,13 +5,15 @@ import { HttpError } from "@/lib/http-error";
 import { throwPrismaAsHttpError } from "@/lib/db-error";
 import { buildStorageDir } from "@publix/storage";
 import { storage } from "@/lib/storage";
+import type { FrameData, PageSkeleton } from "layout-element/engine";
 import {
-  extractHeaderFramees,
-  removeHeaderFramees,
-  removeAdFramees,
+  extractHeaderFrames,
+  removeHeaderFrames,
+  removeAdFrames,
   applyTextReplacements,
   buildAdFrame,
-} from "@/modules/editor/page-layout/layout-sync-helpers";
+  setChildren,
+} from "layout-element/engine";
 import { loadHeaderPage } from "@/modules/editor/page-layout/layout-doc-loader";
 import { InitialLayoutBuilder } from "@/modules/editor/page-layout/initial-layout-builder";
 import { createInitialPageLayout, createInitialPageLayoutsForPublish } from "@/modules/editor/page-layout/page-layout-creator";
@@ -277,20 +279,20 @@ export class PagePlanService {
     });
     if (layouts.length === 0) return;
 
-    let newHeaderFramees: unknown[] | null = null;
+    let newHeaderFrames: FrameData[] | null = null;
     if (changes.headerChanged) {
       const sourceHeaderUid = await this._resolveHeaderSourceUid(companyUid, changes.nextHeader, changes.nextTemplate);
       if (sourceHeaderUid) {
         await assertPageHeaderOwnership(companyUid, sourceHeaderUid);
         const headerPage = await loadHeaderPage(companyUid, sourceHeaderUid);
-        newHeaderFramees = extractHeaderFramees((headerPage.children as unknown[] | undefined) ?? []);
+        newHeaderFrames = extractHeaderFrames((headerPage.children as FrameData[] | undefined) ?? []);
       } else {
-        newHeaderFramees = [];
+        newHeaderFrames = [];
       }
     }
 
     // undefined=adInfoChanged 아님, null=제거만, 객체=새 프레임 삽입
-    let newAdFrame: Record<string, unknown> | null | undefined = undefined;
+    let newAdFrame: FrameData | null | undefined = undefined;
     if (changes.adInfoChanged) {
       if (changes.nextAdInfoUid) {
         await assertAdInfoOwnership(companyUid, changes.nextAdInfoUid);
@@ -323,22 +325,22 @@ export class PagePlanService {
         logger.error("PageLayout file not found during sync", { uid: layout.uid, version: layout.version, path: oldPath });
         continue;
       }
-      const doc = JSON.parse(buffer.toString("utf-8")) as { children?: unknown[] };
-      const children = Array.isArray(doc.children) ? doc.children : [];
+      const doc = JSON.parse(buffer.toString("utf-8")) as PageSkeleton;
+      const children = doc.children ?? [];
 
       let nextChildren = children;
-      if (changes.headerChanged && newHeaderFramees) {
-        const withoutHeader = removeHeaderFramees(nextChildren);
-        const replacedHeaders = applyTextReplacements([...newHeaderFramees], replacements);
+      if (changes.headerChanged && newHeaderFrames) {
+        const withoutHeader = removeHeaderFrames(nextChildren);
+        const replacedHeaders = applyTextReplacements([...newHeaderFrames], replacements);
         nextChildren = [...withoutHeader, ...replacedHeaders];
       }
       if (changes.adInfoChanged) {
-        const withoutAd = removeAdFramees(nextChildren);
+        const withoutAd = removeAdFrames(nextChildren);
         nextChildren = newAdFrame ? [...withoutAd, newAdFrame] : withoutAd;
       }
 
-      doc.children = nextChildren;
-      const newBuffer = Buffer.from(JSON.stringify(doc), "utf-8");
+      const updatedDoc = setChildren(doc, nextChildren);
+      const newBuffer = Buffer.from(JSON.stringify(updatedDoc), "utf-8");
       const nextVersion = layout.version + 1;
       const newPath = join(layoutDir, `${layout.uid}.${nextVersion}.json`);
       await storage.writeRaw(newPath, newBuffer);

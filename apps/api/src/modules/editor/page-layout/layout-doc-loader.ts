@@ -3,25 +3,10 @@ import { createLogger } from "@publix/core";
 import { HttpError } from "@/lib/http-error";
 import { buildStoragePath } from "@publix/storage";
 import { storage } from "@/lib/storage";
-import { extractHeaderFramees, removeHeaderFramees } from "./layout-sync-helpers";
+import type { FrameData, PageSkeleton, PageStructData } from "layout-element/engine";
+import { createPageSkeleton, extractHeaderFrames, removeHeaderFrames, setChildren, appendFrames } from "layout-element/engine";
 
 const logger = createLogger("LayoutDocLoader");
-
-/**
- * PageStructInfo.data 컬럼의 구조 (지면 데이터 스켈레톤 생성용).
- */
-type PageStructData = {
-  width: number;
-  height: number;
-  paddingTop?: number;
-  paddingBottom?: number;
-  paddingLeft?: number;
-  paddingRight?: number;
-  columns: number[];
-  gap: number;
-  textStyle?: Record<string, unknown>;
-  paragraphStyle?: Record<string, unknown>;
-};
 
 /**
  * PageStructInfo.data로 PageData 스켈레톤을 구성한다.
@@ -31,7 +16,7 @@ type PageStructData = {
  * @returns 스켈레톤 PageData
  * @throws HttpError 404 if PageStructInfo not found
  */
-export const buildSkeleton = async (pageStructUid: string): Promise<Record<string, unknown>> => {
+export const buildSkeleton = async (pageStructUid: string): Promise<PageSkeleton> => {
   const pageStruct = await prisma.pageStructInfo.findUnique({
     where: { uid: pageStructUid },
     select: { data: true },
@@ -39,20 +24,7 @@ export const buildSkeleton = async (pageStructUid: string): Promise<Record<strin
   if (!pageStruct) {
     throw new HttpError(404, "PageStructInfo not found", "NOT_FOUND");
   }
-  const d = pageStruct.data as PageStructData;
-  return {
-    width: d.width,
-    height: d.height,
-    ...(d.paddingTop !== undefined && { paddingTop: d.paddingTop }),
-    ...(d.paddingBottom !== undefined && { paddingBottom: d.paddingBottom }),
-    ...(d.paddingLeft !== undefined && { paddingLeft: d.paddingLeft }),
-    ...(d.paddingRight !== undefined && { paddingRight: d.paddingRight }),
-    columns: d.columns,
-    gap: d.gap,
-    ...(d.paragraphStyle && { paragraphStyle: d.paragraphStyle }),
-    ...(d.textStyle && { textStyle: d.textStyle }),
-    children: [] as unknown[],
-  };
+  return createPageSkeleton(pageStruct.data as PageStructData);
 };
 
 /**
@@ -98,7 +70,7 @@ const readStorageDoc = async (
 export const loadHeaderPage = async (
   companyUid: string,
   pageHeaderUid: string,
-): Promise<Record<string, unknown>> => {
+): Promise<PageSkeleton> => {
   const header = await prisma.pageHeader.findUnique({
     where: { uid: pageHeaderUid },
     select: { pageStructUid: true },
@@ -109,11 +81,10 @@ export const loadHeaderPage = async (
 
   const page = await buildSkeleton(header.pageStructUid);
   const stored = await readStorageDoc(companyUid, "header", pageHeaderUid);
-  const headerFramees = extractHeaderFramees((stored.children as unknown[] | undefined) ?? []);
+  const headerFrames = extractHeaderFrames((stored.children as FrameData[] | undefined) ?? []);
 
-  page["children"] = headerFramees;
-  logger.debug("Header document loaded", { pageHeaderUid, childCount: headerFramees.length });
-  return page;
+  logger.debug("Header document loaded", { pageHeaderUid, childCount: headerFrames.length });
+  return setChildren(page, headerFrames);
 };
 
 /**
@@ -134,7 +105,7 @@ export const loadHeaderPage = async (
 export const loadTemplatePage = async (
   companyUid: string,
   pageTemplateUid: string,
-): Promise<Record<string, unknown>> => {
+): Promise<PageSkeleton> => {
   const template = await prisma.pageTemplate.findUnique({
     where: { uid: pageTemplateUid },
     select: { pageHeaderUid: true },
@@ -148,9 +119,9 @@ export const loadTemplatePage = async (
 
   // 템플릿 파일에서 role="header" 제외 프레임 추출 → 주입
   const stored = await readStorageDoc(companyUid, "template", pageTemplateUid);
-  const nonHeaderFramees = removeHeaderFramees((stored.children as unknown[] | undefined) ?? []);
+  const nonHeaderFrames = removeHeaderFrames((stored.children as FrameData[] | undefined) ?? []);
 
-  page["children"] = [...(page["children"] as unknown[]), ...nonHeaderFramees];
-  logger.debug("Template document loaded", { pageTemplateUid, childCount: (page["children"] as unknown[]).length });
-  return page;
+  const result = appendFrames(page, nonHeaderFrames);
+  logger.debug("Template document loaded", { pageTemplateUid, childCount: (result.children ?? []).length });
+  return result;
 };
