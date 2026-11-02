@@ -5,7 +5,7 @@ import { ImagePane, type ImagePaneFilters } from '@/components/editor/pane/image
 import { AdPane, type AdPaneFilters } from '@/components/editor/pane/ad-pane';
 import { PagePatternPane } from '@/components/editor/pane/page-pattern-pane';
 import { type LayoutEditorRole } from '@/components/editor/frame-role';
-import type { PageData } from 'layout-element/react';
+import type { DocumentData } from 'layout-element/react';
 import {
   SidebarResizer,
   SIDEBAR_TRANSITION_MS,
@@ -50,7 +50,7 @@ type EditorSidebarProps = {
   /** LayoutEditor 역할. 'ad'면 광고 탭만 표시한다. */
   role?: LayoutEditorRole;
   /** 현재 지면 데이터. 패턴 탭의 ELEMENT 미리보기에 사용된다. */
-  pageData?: PageData;
+  pageData?: DocumentData;
   /** 현재 지면 정보. 각 패널의 검색조건 기본값으로 사용. */
   pageInfo?: PageInfo;
   /** Whether the sidebar is currently open. Controlled by the parent. */

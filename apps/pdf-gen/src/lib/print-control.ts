@@ -2,7 +2,7 @@ import { createLogger } from '@publix/core';
 import { prisma, type PrintStatus, type ColorType } from '@publix/db';
 import { buildStorageDir } from '@publix/storage';
 import { join } from 'node:path';
-import type { PageData } from 'layout-element/engine';
+import type { DocumentData } from 'layout-element/engine';
 import { storage } from './storage.js';
 
 const logger = createLogger('PrintControl');
@@ -163,12 +163,12 @@ export const fetchPrintControl = async (status: PrintStatus): Promise<PrintContr
 };
 
 /**
- * Read the print-control JSON file from storage and parse it into {@link PageData}.
+ * Read the print-control JSON file from storage and parse it into {@link DocumentData}.
  *
  * Path: `print-control/{companyUid}/{yyyy}/{MM}/{dd}/{uid}.{version}.json`
  *
  * @param target - The {@link PrintControlTarget} from {@link fetchPrintControl}.
- * @returns The parsed {@link PageData}.
+ * @returns The parsed {@link DocumentData}.
  * @throws Error when the file does not exist or contains invalid JSON.
  *
  * @example
@@ -180,7 +180,7 @@ export const fetchPrintControl = async (status: PrintStatus): Promise<PrintContr
  * }
  * ```
  */
-export const readPrintControlFile = async (target: PrintControlTarget): Promise<PageData> => {
+export const readPrintControlFile = async (target: PrintControlTarget): Promise<DocumentData> => {
   const dir = buildStorageDir('print-control', target.companyUid, { pubDate: target.pubDate });
   const fileName = `${target.uid}.${target.version}.json`;
   const relativePath = join(dir, fileName);
@@ -192,5 +192,5 @@ export const readPrintControlFile = async (target: PrintControlTarget): Promise<
 
   logger.log('Print-control file loaded', { relativePath, size: buffer.length });
 
-  return JSON.parse(content) as PageData;
+  return JSON.parse(content) as DocumentData;
 };

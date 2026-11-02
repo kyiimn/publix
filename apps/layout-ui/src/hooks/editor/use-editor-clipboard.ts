@@ -4,7 +4,7 @@ import { genUUID, type FrameData, type PlaceGunItem, type EditManager } from 'la
 type UseEditorClipboardOptions = {
   /** EditManager ref — selection/clipboard/place gun 제어용. */
   editManagerRef: React.RefObject<EditManager | null>;
-  /** LayoutPageElement.data 동기화 콜백. */
+  /** LayoutDocumentElement.data 동기화 콜백. */
   syncPageDataFromElement: () => void;
   /** undo/redo 히스토리에 스냅샷을 push하는 콜백. */
   pushSnapshot: () => void;

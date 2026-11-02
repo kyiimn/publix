@@ -4,7 +4,7 @@ import {
   type FramePosition,
   type FrameRole,
   type FrameData,
-  type PageData,
+  type DocumentData,
   type LayoutElement,
   type TextStyle,
   type ParagraphStyle,
@@ -92,7 +92,7 @@ export type PatternDialogState = {
   paragraphStyle: Partial<ParagraphStyle>;
   frameData: FrameData | null;
   position: FramePosition | null;
-  pageData: PageData | null;
+  pageData: DocumentData | null;
 };
 
 export type UseEditorContextMenuOptions = {
@@ -109,7 +109,7 @@ export type UseEditorContextMenuOptions = {
   /** 컨텍스트 메뉴에서 z-index 순서 변경 시 호출. */
   onZIndexOrderChange: (order: ZIndexOrder) => void;
   mediaUid: string | undefined;
-  pageData: PageData;
+  pageData: DocumentData;
   /** 셀 병합 가능 여부. range/all 모드에서 2개 이상 셀 선택 시 true. */
   canMerge: boolean;
   /** 셀 분할 가능 여부. 포커스 셀이 병합된 셀(colspan/rowspan > 1)일 때 true. */

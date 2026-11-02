@@ -8,7 +8,8 @@
  */
 
 import * as React from 'react';
-import type { FrameData, PageData, TextStyle, ParagraphStyle } from 'layout-element/react';
+import { normalizeDocumentData } from 'layout-element/react';
+import type { FrameData, DocumentData, TextStyle, ParagraphStyle } from 'layout-element/react';
 import { LayoutEditor } from '@/components/editor/layout-editor';
 
 const PREVIEW_TEXT = '과실이 대중을 오직 황금시대다. 뜨고. 굳세게 대한 그들의 불어 그와 오직 봄바람이다. 가치를 그림자는 그들의 이상을 풍부하게 할지라도 바이며, 실현에 황금시대를 할지니. 인생에 노년에게서 구하기 칼이다. 용기가 곧 주며. 것이다.\n관현악이며, 방황하였으며. 날카로우나 없는 그러므로 봄바람이다. 것이다. 곧 너의 가지에 넣는 품에 튼튼하며. 타오르고 미묘한 새 불어 것이다.';
@@ -17,7 +18,7 @@ const PREVIEW_DOCUMENT_WIDTH = 60;
 const PREVIEW_DOCUMENT_HEIGHT = 120;
 const PREVIEW_PADDING = 2;
 
-const STYLE_PREVIEW_DOCUMENT: PageData = {
+const STYLE_PREVIEW_DOCUMENT: DocumentData = {
   width: PREVIEW_DOCUMENT_WIDTH,
   height: PREVIEW_DOCUMENT_HEIGHT,
   paddingTop: PREVIEW_PADDING,
@@ -28,17 +29,6 @@ const STYLE_PREVIEW_DOCUMENT: PageData = {
   gap: 0,
   textStyle: {},
   paragraphStyle: {},
-  children: [{
-    type: 'frame',
-    left: 0,
-    top: 0,
-    width: 1,
-    height: 100,
-    children: {
-      type: 'text-frame',
-      content: PREVIEW_TEXT,
-    },
-  }],
 };
 
 const ELEMENT_PREVIEW_PADDING = 2;
@@ -51,11 +41,11 @@ const ELEMENT_PREVIEW_PADDING = 2;
  * 여백은 상하좌우 2mm.
  *
  * @param frameData - static position의 FrameData (width=컬럼 span, height=줄 수)
- * @param source  - 지면의 PageData (columns, gap, textStyle, paragraphStyle 추출)
- * @returns frame 크기에 맞춘 미리보기 PageData
+ * @param source  - 지면의 DocumentData (columns, gap, textStyle, paragraphStyle 추출)
+ * @returns frame 크기에 맞춘 미리보기 DocumentData
  * @throws frameData.position이 static이 아닌 경우 동작하지 않음
  */
-const buildStaticPreviewDocument = (frameData: FrameData, source: PageData): PageData => {
+const buildStaticPreviewDocument = (frameData: FrameData, source: DocumentData): DocumentData => {
   const fontSize = source.textStyle?.fontSize ?? 4;
   const lineGap = source.paragraphStyle?.lineGap ?? 1;
   const lineHeight = fontSize * lineGap;
@@ -107,12 +97,12 @@ const buildStaticPreviewDocument = (frameData: FrameData, source: PageData): Pag
  *
  * @param frameData       - 미리보기할 FrameData
  * @param sourceDocument - static 요소의 경우 단/스타일 정보 출처 (absolute에서는 미사용)
- * @returns 미리보기 PageData
+ * @returns 미리보기 DocumentData
  */
 const buildElementPreviewDocument = (
   frameData: FrameData,
-  sourceDocument?: PageData | null,
-): PageData => {
+  sourceDocument?: DocumentData | null,
+): DocumentData => {
   if (frameData.position === 'absolute') {
     const width = frameData.width + ELEMENT_PREVIEW_PADDING * 2;
     const height = frameData.height + ELEMENT_PREVIEW_PADDING * 2;
@@ -146,7 +136,7 @@ const buildElementPreviewDocument = (
   };
 };
 
-const EMPTY_PREVIEW_DOCUMENT: PageData = {
+const EMPTY_PREVIEW_DOCUMENT: DocumentData = {
   width: PREVIEW_DOCUMENT_WIDTH,
   height: PREVIEW_DOCUMENT_HEIGHT,
   paddingTop: PREVIEW_PADDING,
@@ -157,14 +147,13 @@ const EMPTY_PREVIEW_DOCUMENT: PageData = {
   gap: 0,
   textStyle: {},
   paragraphStyle: {},
-  children: [],
 };
 
 type PatternPreviewProps = {
   /** ELEMENT 패턴: 저장된 FrameData */
   frameData?: FrameData | null;
   /** ELEMENT 패턴: 부모 pageData (padding/크기 참조용). 생략 시 FrameData 크기에서 추정. */
-  pageData?: PageData | null;
+  pageData?: DocumentData | null;
   /** TEXTSTYLE 패턴: 텍스트 스타일 */
   textStyle?: Partial<TextStyle> | null;
   /** TEXTSTYLE 패턴: 문단 스타일 */
@@ -214,16 +203,16 @@ export function PatternPreview({
     });
   }, [pageData]);
 
-  const previewData = React.useMemo<PageData>(() => {
+  const previewData = React.useMemo<DocumentData>(() => {
     if (frameData) {
       const baseDocument = buildElementPreviewDocument(frameData, pageData);
       const adjustedFrameData: FrameData = frameData.position === 'absolute'
         ? { ...frameData, left: baseDocument.paddingLeft ?? 0, top: baseDocument.paddingTop ?? 0 }
         : frameData;
-      return { ...baseDocument, children: [adjustedFrameData] };
+      return normalizeDocumentData({ ...baseDocument, children: [adjustedFrameData] });
     }
     if (textStyle || paragraphStyle) {
-      return {
+      return normalizeDocumentData({
         ...STYLE_PREVIEW_DOCUMENT,
         textStyle: textStyle ?? {},
         paragraphStyle: paragraphStyle ?? {},
@@ -240,9 +229,9 @@ export function PatternPreview({
             paragraphStyle: paragraphStyle ?? {},
           },
         }],
-      };
+      });
     }
-    return EMPTY_PREVIEW_DOCUMENT;
+    return normalizeDocumentData(EMPTY_PREVIEW_DOCUMENT);
     // pageData 대신 documentMetaKey를 의존성으로 사용하여
     // 불필요한 재렌더링을 방지한다.
   }, [frameData, documentMetaKey, textStyle, paragraphStyle]);

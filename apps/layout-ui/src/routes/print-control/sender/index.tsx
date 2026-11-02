@@ -23,7 +23,7 @@ import {
 import { fetchApi, buildQueryString, ApiError, getErrorMessage } from '@publix/core';
 import { useAutoRefresh } from '@/hooks/use-auto-refresh';
 import { LayoutEditor } from '@/components/editor';
-import type { PageData } from 'layout-element/react';
+import type { DocumentData } from 'layout-element/react';
 import type { EditionListResponse, PrintControlRow, PrintControlListResponse } from '@publix/dto';
 import { OutputSelectDialog, columns } from '@/components/sender';
 
@@ -75,7 +75,7 @@ function PrintControlSenderPage(): React.ReactElement {
   const [loading, setLoading] = React.useState(false);
 
   const [selectedRow, setSelectedRow] = React.useState<PrintControlRow | null>(null);
-  const [previewPageData, setPreviewPageData] = React.useState<PageData | null>(null);
+  const [previewPageData, setPreviewPageData] = React.useState<DocumentData | null>(null);
   const [previewLoading, setPreviewLoading] = React.useState(false);
   const [previewError, setPreviewError] = React.useState<string | null>(null);
   const [outputDialogRow, setOutputDialogRow] = React.useState<PrintControlRow | null>(null);
@@ -151,7 +151,7 @@ function PrintControlSenderPage(): React.ReactElement {
           editionUid: row.editionUid,
           ...(row.adRegionUid && { adRegionUid: row.adRegionUid }),
         });
-        const result = await fetchApi<PageData>(`/print-control/sender/preview${qs}`);
+        const result = await fetchApi<DocumentData>(`/print-control/sender/preview${qs}`);
         if (requestId !== previewRequestIdRef.current) return;
         if (!result) return;
         setPreviewPageData(result);

@@ -28,7 +28,7 @@ import { BOX_POSITION_LABELS as POSITION_LABELS } from '@/components/editor/fram
 import { PatternPreview } from '@/components/editor/pattern-preview';
 import { ElementPatternDialog } from '@/components/editor/element-pattern-dialog';
 import { StylePatternDialog } from '@/components/editor/style-pattern-dialog';
-import type { FrameData, PageData, TextStyle, ParagraphStyle } from 'layout-element/react';
+import type { FrameData, DocumentData, TextStyle, ParagraphStyle } from 'layout-element/react';
 import { renderContextMenuItems, type ContextMenuItemDescriptor } from '@/components/editor/context-menu';
 import { useEditManagerContext } from '@/contexts/edit-manager-context';
 import { addElementPatternToPlaceGun, addStylePatternToPlaceGun } from '@/components/editor/place-gun-helpers';
@@ -82,7 +82,7 @@ const DEFAULT_LIST_RATIO = 0.5;
 type PagePatternPaneProps = {
   mediaUid: string;
   /** 현재 지면 데이터. ELEMENT 패턴 미리보기에 사용된다. */
-  pageData?: PageData;
+  pageData?: DocumentData;
 };
 
 export function PagePatternPane({ mediaUid, pageData }: PagePatternPaneProps): React.ReactElement {

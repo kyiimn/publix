@@ -30,7 +30,7 @@ import {
   useSaveRouteSearch,
 } from '@publix/ui';
 import { LayoutEditor, type LayoutEditorHandle } from '@/components/editor';
-import { genUUID, type PageData } from 'layout-element/react';
+import { genUUID, type DocumentData } from 'layout-element/react';
 import { useSelectDefault } from '@/hooks/use-select-default';
 import { useUnsavedChangesGuard } from '@/hooks/use-unsaved-changes-guard';
 
@@ -114,7 +114,7 @@ function HeaderFormPage(): React.ReactElement {
   // - injectedPageData: 서버에서 불러온(또는 새로 생성한) 초기 데이터. 저장 baseline.
   // - isDirty: LayoutEditor의 onDirtyChange로 갱신되는 dirty flag.
   const [injectedPageData, setInjectedPageData] =
-    React.useState<PageData | null>(null);
+    React.useState<DocumentData | null>(null);
   const [isDirty, setIsDirty] = React.useState(false);
 
   // ── 페이지 구조 목록 로드 ────────────────────────────────────────────
@@ -174,7 +174,7 @@ function HeaderFormPage(): React.ReactElement {
 
         const storedData = await fetchBlob(`/storage/header/${selectedUid}`);
         if (cancelled) return;
-        const parsed = JSON.parse(new TextDecoder().decode(storedData)) as PageData;
+        const parsed = JSON.parse(new TextDecoder().decode(storedData)) as DocumentData;
         setInjectedPageData(parsed);
         setIsDirty(false);
       } catch (err) {
@@ -237,14 +237,15 @@ function HeaderFormPage(): React.ReactElement {
     const current = editorRef.current?.getPageData();
     if (current) {
       const editableWidth = selectedPageStruct.data.width - selectedPageStruct.data.paddingLeft - selectedPageStruct.data.paddingRight;
-      const children = Array.isArray(current.children)
-        ? current.children.map((child) =>
+      const page = current.pages?.[0];
+      const children = Array.isArray(page?.children)
+        ? page.children.map((child) =>
           child.type === 'frame' && child.role === 'header'
             ? { ...child, left: selectedPageStruct.data.paddingLeft, width: editableWidth, height: formHeight }
             : child,
         )
-        : current.children;
-      const merged: PageData = {
+        : (page?.children ?? []);
+      const merged: DocumentData = {
         ...current,
         width: selectedPageStruct.data.width,
         height: selectedPageStruct.data.height,
@@ -256,13 +257,26 @@ function HeaderFormPage(): React.ReactElement {
         gap: selectedPageStruct.data.gap,
         paragraphStyle: selectedPageStruct.data.paragraphStyle,
         textStyle: selectedPageStruct.data.textStyle,
-        children,
+        pages: [{
+          ...(page ?? {}),
+          width: selectedPageStruct.data.width,
+          height: selectedPageStruct.data.height,
+          paddingTop: selectedPageStruct.data.paddingTop,
+          paddingBottom: selectedPageStruct.data.paddingBottom,
+          paddingLeft: selectedPageStruct.data.paddingLeft,
+          paddingRight: selectedPageStruct.data.paddingRight,
+          columns: selectedPageStruct.data.columns,
+          gap: selectedPageStruct.data.gap,
+          paragraphStyle: selectedPageStruct.data.paragraphStyle,
+          textStyle: selectedPageStruct.data.textStyle,
+          children,
+        }],
       };
       setInjectedPageData(merged);
       setIsDirty(false);
     } else {
       const editableWidth = selectedPageStruct.data.width - selectedPageStruct.data.paddingLeft - selectedPageStruct.data.paddingRight;
-      const data: PageData = {
+      const pageGeom = {
         width: selectedPageStruct.data.width,
         height: selectedPageStruct.data.height,
         paddingTop: selectedPageStruct.data.paddingTop,
@@ -273,15 +287,23 @@ function HeaderFormPage(): React.ReactElement {
         gap: selectedPageStruct.data.gap,
         paragraphStyle: selectedPageStruct.data.paragraphStyle,
         textStyle: selectedPageStruct.data.textStyle,
-        children: [{
-          type: 'frame',
-          id: genUUID(),
-          role: 'header',
-          position: 'absolute',
-          left: selectedPageStruct.data.paddingLeft,
-          top: selectedPageStruct.data.paddingTop,
-          width: editableWidth,
-          height: formHeight,
+      };
+      const data: DocumentData = {
+        ...pageGeom,
+        pageStart: 'right',
+        spreadPages: 2,
+        pages: [{
+          ...pageGeom,
+          children: [{
+            type: 'frame',
+            id: genUUID(),
+            role: 'header',
+            position: 'absolute',
+            left: selectedPageStruct.data.paddingLeft,
+            top: selectedPageStruct.data.paddingTop,
+            width: editableWidth,
+            height: formHeight,
+          }],
         }],
       };
       setInjectedPageData(data);

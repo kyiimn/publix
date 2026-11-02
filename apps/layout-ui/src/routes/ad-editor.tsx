@@ -42,7 +42,7 @@ import { SidebarAutoToggle } from '@/hooks/use-sidebar-auto-toggle';
 import { fetchApi, ApiError, buildQueryString, getErrorMessage, createLogger } from '@publix/core';
 import { setLock, clearLock, transitionLock, peekLock } from '@/lib/layout-lock';
 import { formatPubDate } from '@/lib/utils';
-import type { PageData, FrameData } from 'layout-element/react';
+import type { DocumentData, FrameData } from 'layout-element/react';
 import { extractEditorMetadata, injectEditorMetadata, type EditorMetadata } from '@/lib/editor-metadata';
 import { useAuth } from '@/stores/auth-store';
 import type {
@@ -81,7 +81,7 @@ const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{
  * // page.children 안에 role='ad' 프레임가 있고 그 하위에 contentUid가 있으면:
  * const adUid = extractAdUid(pageData); // 'aaaa-bbbb-...'
  */
-const extractAdUid = (page: PageData): string | undefined => {
+const extractAdUid = (page: DocumentData): string | undefined => {
   const findContentUidInFrame = (frame: FrameData): string | undefined => {
     if (frame.contentUid && UUID_PATTERN.test(frame.contentUid)) return frame.contentUid;
     if (Array.isArray(frame.children)) {
@@ -129,7 +129,7 @@ function AdEditorPage(): React.ReactElement {
 
   // ── 편집 상태 (기존 $uid.tsx + index.tsx 흡수) ─────────────────────────
   const [editingUid, setEditingUid] = React.useState<string | null>(null);
-  const [injectedPageData, setInjectedPageData] = React.useState<PageData | null>(null);
+  const [injectedPageData, setInjectedPageData] = React.useState<DocumentData | null>(null);
   const [editorMetadata, setEditorMetadata] = React.useState<EditorMetadata | undefined>(undefined);
   const [isDirty, setIsDirty] = React.useState(false);
   const [adLayout, setAdLayout] = React.useState<AdLayoutResponse | null>(null);
@@ -199,7 +199,7 @@ function AdEditorPage(): React.ReactElement {
         throw new Error('광고 지면 열기에 실패했습니다.');
       }
       setEditingUid(uid);
-      const pageData = openResult.pageData as PageData;
+      const pageData = openResult.pageData as DocumentData;
       const metadata = extractEditorMetadata(openResult.pageData);
       setInjectedPageData(pageData);
       setEditorMetadata(metadata);
@@ -289,7 +289,7 @@ function AdEditorPage(): React.ReactElement {
   }, []);
 
   const applyOpenResult = React.useCallback((result: AdLayoutOpenResponse): void => {
-    const data = result.pageData as PageData;
+    const data = result.pageData as DocumentData;
     setInjectedPageData(data);
     setIsDirty(false);
     setPageStatus(result.status);
@@ -367,7 +367,7 @@ function AdEditorPage(): React.ReactElement {
         setEditingUid(result.uid);
         if (openResult) {
           const openMetadata = extractEditorMetadata(openResult.pageData);
-          setInjectedPageData(openResult.pageData as PageData);
+          setInjectedPageData(openResult.pageData as DocumentData);
           setEditorMetadata(openMetadata);
           setIsDirty(false);
           setPageStatus(openResult.status);

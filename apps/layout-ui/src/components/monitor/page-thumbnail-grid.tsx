@@ -1,7 +1,7 @@
 import * as React from 'react';
 import { PAGE_STATUS_LABELS, PAGE_STATUS_STYLES, PRINT_STATUS_LABELS, PRINT_STATUS_STYLES, type PrintControlRow } from '@publix/dto';
-import { LayoutPage, LayoutProvider, useLayoutContext, type PageData } from 'layout-element/react';
-import type { LayoutPageElement } from 'layout-element';
+import { LayoutDocument, LayoutProvider, useLayoutContext, type DocumentData } from 'layout-element/react';
+import type { LayoutDocumentElement } from 'layout-element';
 import { cn } from '@publix/ui';
 import { fetchApi, buildQueryString, getErrorMessage } from '@publix/core';
 
@@ -28,10 +28,10 @@ type PageThumbnailProps = {
 
 function PageThumbnail({ row, isSelected, onSelect }: PageThumbnailProps): React.ReactElement {
   const { ready } = useLayoutContext();
-  const [pageData, setDocData] = React.useState<PageData | null>(null);
+  const [pageData, setDocData] = React.useState<DocumentData | null>(null);
   const [loading, setLoading] = React.useState(false);
   const [error, setError] = React.useState<string | null>(null);
-  const layoutPageRef = React.useRef<LayoutPageElement | null>(null);
+  const layoutPageRef = React.useRef<LayoutDocumentElement | null>(null);
 
   const reloadKey = `${row.uid}:${row.pageLayoutAdUid ?? ''}:${row.pageUpdatedAt ?? ''}:${row.adUpdatedAt ?? ''}`;
 
@@ -48,7 +48,7 @@ function PageThumbnail({ row, isSelected, onSelect }: PageThumbnailProps): React
           editionUid: row.editionUid,
           ...(row.adRegionUid && { adRegionUid: row.adRegionUid }),
         });
-        const result = await fetchApi<PageData>(`/print-control/monitor/preview${qs}`);
+        const result = await fetchApi<DocumentData>(`/print-control/monitor/preview${qs}`);
         if (cancelled) return;
         if (result) setDocData(result);
       } catch (err) {
@@ -125,9 +125,9 @@ function PageThumbnail({ row, isSelected, onSelect }: PageThumbnailProps): React
               transformOrigin: 'top left',
             }}
           >
-            <LayoutPage
+            <LayoutDocument
               data={pageData}
-              ref={(el: LayoutPageElement | null): void => { layoutPageRef.current = el; }}
+              ref={(el: LayoutDocumentElement | null): void => { layoutPageRef.current = el; }}
             />
           </div>
         )}

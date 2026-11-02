@@ -3,20 +3,20 @@ import { createLogger } from "@publix/core";
 import { HttpError } from "@/lib/http-error";
 import { buildStoragePath } from "@publix/storage";
 import { storage } from "@/lib/storage";
-import type { FrameData, PageSkeleton, PageStructData } from "layout-element/engine";
-import { createPageSkeleton, extractHeaderFrames, removeHeaderFrames, setChildren, appendFrames } from "layout-element/engine";
+import type { DocumentSkeleton, FrameData, PageStructData } from "layout-element/engine";
+import { createDocumentSkeleton, extractHeaderFrames, removeHeaderFrames, setDocumentChildren, appendDocumentFrames } from "layout-element/engine";
 
 const logger = createLogger("LayoutDocLoader");
 
 /**
- * PageStructInfo.data로 PageData 스켈레톤을 구성한다.
- * children은 빈 배열이며, width/height/padding/columns/gap/textStyle/paragraphStyle이 주입된다.
+ * PageStructInfo.data로 지면 문서(DocumentData) 스켈레톤을 구성한다.
+ * 단일 페이지(`pages[0]`)가 포함되며, 다중 페이지는 pages에 요소 추가로 확장된다.
  *
  * @param pageStructUid - PageStructInfo uid
- * @returns 스켈레톤 PageData
+ * @returns 스켈레톤 DocumentData
  * @throws HttpError 404 if PageStructInfo not found
  */
-export const buildSkeleton = async (pageStructUid: string): Promise<PageSkeleton> => {
+export const buildSkeleton = async (pageStructUid: string): Promise<DocumentSkeleton> => {
   const pageStruct = await prisma.pageStructInfo.findUnique({
     where: { uid: pageStructUid },
     select: { data: true },
@@ -24,7 +24,7 @@ export const buildSkeleton = async (pageStructUid: string): Promise<PageSkeleton
   if (!pageStruct) {
     throw new HttpError(404, "PageStructInfo not found", "NOT_FOUND");
   }
-  return createPageSkeleton(pageStruct.data as PageStructData);
+  return createDocumentSkeleton(pageStruct.data as PageStructData);
 };
 
 /**
@@ -70,7 +70,7 @@ const readStorageDoc = async (
 export const loadHeaderPage = async (
   companyUid: string,
   pageHeaderUid: string,
-): Promise<PageSkeleton> => {
+): Promise<DocumentSkeleton> => {
   const header = await prisma.pageHeader.findUnique({
     where: { uid: pageHeaderUid },
     select: { pageStructUid: true },
@@ -79,12 +79,12 @@ export const loadHeaderPage = async (
     throw new HttpError(404, "PageHeader not found or has no pageStructUid", "NOT_FOUND");
   }
 
-  const page = await buildSkeleton(header.pageStructUid);
+  const doc = await buildSkeleton(header.pageStructUid);
   const stored = await readStorageDoc(companyUid, "header", pageHeaderUid);
   const headerFrames = extractHeaderFrames((stored.children as FrameData[] | undefined) ?? []);
 
   logger.debug("Header document loaded", { pageHeaderUid, childCount: headerFrames.length });
-  return setChildren(page, headerFrames);
+  return setDocumentChildren(doc, headerFrames);
 };
 
 /**
@@ -105,7 +105,7 @@ export const loadHeaderPage = async (
 export const loadTemplatePage = async (
   companyUid: string,
   pageTemplateUid: string,
-): Promise<PageSkeleton> => {
+): Promise<DocumentSkeleton> => {
   const template = await prisma.pageTemplate.findUnique({
     where: { uid: pageTemplateUid },
     select: { pageHeaderUid: true },
@@ -115,13 +115,13 @@ export const loadTemplatePage = async (
   }
 
   // 면머리 유틸리티로 스켈레톤 + 헤더 프레임 로드
-  const page = await loadHeaderPage(companyUid, template.pageHeaderUid);
+  const doc = await loadHeaderPage(companyUid, template.pageHeaderUid);
 
   // 템플릿 파일에서 role="header" 제외 프레임 추출 → 주입
   const stored = await readStorageDoc(companyUid, "template", pageTemplateUid);
   const nonHeaderFrames = removeHeaderFrames((stored.children as FrameData[] | undefined) ?? []);
 
-  const result = appendFrames(page, nonHeaderFrames);
-  logger.debug("Template document loaded", { pageTemplateUid, childCount: (result.children ?? []).length });
+  const result = appendDocumentFrames(doc, nonHeaderFrames);
+  logger.debug("Template document loaded", { pageTemplateUid, childCount: (result.pages?.[0]?.children ?? []).length });
   return result;
 };

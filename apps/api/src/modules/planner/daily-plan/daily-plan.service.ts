@@ -5,14 +5,15 @@ import { HttpError } from "@/lib/http-error";
 import { throwPrismaAsHttpError } from "@/lib/db-error";
 import { buildStorageDir } from "@publix/storage";
 import { storage } from "@/lib/storage";
-import type { FrameData, PageSkeleton } from "layout-element/engine";
+import type { DocumentData, DocumentSkeleton, FrameData } from "layout-element/engine";
 import {
   extractHeaderFrames,
   removeHeaderFrames,
   removeAdFrames,
   applyTextReplacements,
   buildAdFrame,
-  setChildren,
+  setDocumentChildren,
+  normalizeDocumentData,
 } from "layout-element/engine";
 import { loadHeaderPage } from "@/modules/editor/page-layout/layout-doc-loader";
 import { InitialLayoutBuilder } from "@/modules/editor/page-layout/initial-layout-builder";
@@ -285,7 +286,7 @@ export class PagePlanService {
       if (sourceHeaderUid) {
         await assertPageHeaderOwnership(companyUid, sourceHeaderUid);
         const headerPage = await loadHeaderPage(companyUid, sourceHeaderUid);
-        newHeaderFrames = extractHeaderFrames((headerPage.children as FrameData[] | undefined) ?? []);
+        newHeaderFrames = extractHeaderFrames(headerPage.pages?.[0]?.children ?? []);
       } else {
         newHeaderFrames = [];
       }
@@ -325,8 +326,8 @@ export class PagePlanService {
         logger.error("PageLayout file not found during sync", { uid: layout.uid, version: layout.version, path: oldPath });
         continue;
       }
-      const doc = JSON.parse(buffer.toString("utf-8")) as PageSkeleton;
-      const children = doc.children ?? [];
+      const doc = normalizeDocumentData(JSON.parse(buffer.toString("utf-8")) as DocumentData);
+      const children = doc.pages[0]?.children ?? [];
 
       let nextChildren = children;
       if (changes.headerChanged && newHeaderFrames) {
@@ -339,7 +340,7 @@ export class PagePlanService {
         nextChildren = newAdFrame ? [...withoutAd, newAdFrame] : withoutAd;
       }
 
-      const updatedDoc = setChildren(doc, nextChildren);
+      const updatedDoc = setDocumentChildren(doc, nextChildren);
       const newBuffer = Buffer.from(JSON.stringify(updatedDoc), "utf-8");
       const nextVersion = layout.version + 1;
       const newPath = join(layoutDir, `${layout.uid}.${nextVersion}.json`);

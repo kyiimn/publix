@@ -41,7 +41,7 @@ import { SidebarAutoToggle } from '@/hooks/use-sidebar-auto-toggle';
 import { fetchApi, ApiError, buildQueryString, getErrorMessage, createLogger } from '@publix/core';
 import { setLock, clearLock, transitionLock, peekLock } from '@/lib/layout-lock';
 import { formatPubDate } from '@/lib/utils';
-import type { PageData } from 'layout-element/react';
+import type { DocumentData } from 'layout-element/react';
 import { extractEditorMetadata, injectEditorMetadata, type EditorMetadata } from '@/lib/editor-metadata';
 import { useAuth } from '@/stores/auth-store';
 import type {
@@ -88,7 +88,7 @@ function EditorPage(): React.ReactElement {
 
   // ── 편집 상태 (기존 $uid.tsx + index.tsx 흡수) ─────────────────────────
   const [editingUid, setEditingUid] = React.useState<string | null>(null);
-  const [injectedPageData, setInjectedPageData] = React.useState<PageData | null>(null);
+  const [injectedPageData, setInjectedPageData] = React.useState<DocumentData | null>(null);
   const [editorMetadata, setEditorMetadata] = React.useState<EditorMetadata | undefined>(undefined);
   const [isDirty, setIsDirty] = React.useState(false);
   const [pageLayout, setPageLayout] = React.useState<PageLayoutResponse | null>(null);
@@ -155,7 +155,7 @@ function EditorPage(): React.ReactElement {
         throw new Error('지면 열기에 실패했습니다.');
       }
       setEditingUid(uid);
-      const pageData = openResult.pageData as PageData;
+      const pageData = openResult.pageData as DocumentData;
       const metadata = extractEditorMetadata(openResult.pageData);
       setInjectedPageData(pageData);
       setEditorMetadata(metadata);
@@ -245,7 +245,7 @@ function EditorPage(): React.ReactElement {
   }, []);
 
   const applyOpenResult = React.useCallback((result: PageLayoutOpenResponse): void => {
-    const data = result.pageData as PageData;
+    const data = result.pageData as DocumentData;
     setInjectedPageData(data);
     setIsDirty(false);
     setPageStatus(result.status);
@@ -321,7 +321,7 @@ function EditorPage(): React.ReactElement {
         setEditingUid(result.uid);
         if (openResult) {
           const openMetadata = extractEditorMetadata(openResult.pageData);
-          setInjectedPageData(openResult.pageData as PageData);
+          setInjectedPageData(openResult.pageData as DocumentData);
           setEditorMetadata(openMetadata);
           setIsDirty(false);
           setPageStatus(openResult.status);

@@ -1,6 +1,6 @@
 import * as React from 'react';
-import type { PageData, EditManager } from 'layout-element/react';
-import { SelectionRange, type LayoutPageElement } from 'layout-element';
+import type { DocumentData, EditManager } from 'layout-element/react';
+import { SelectionRange, type LayoutDocumentElement } from 'layout-element';
 import { readPageDataFlushed } from '@/lib/read-page-data';
 import type { ToolbarMode } from '@/components/editor';
 
@@ -13,7 +13,7 @@ import type { ToolbarMode } from '@/components/editor';
  */
 export interface EditorSnapshot {
   /** 문서 트리 전체. ID를 포함하므로 복원 후 요소 재탐색 가능. */
-  readonly pageData: PageData;
+  readonly pageData: DocumentData;
   /** 선택된 레이아웃 요소 ID 목록. */
   readonly selectedLayoutIds: readonly string[];
   /** 툴바 모드. */
@@ -46,7 +46,7 @@ function deserializeSelection(offsets: { readonly anchor: number; readonly focus
 /**
  * EditManager에서 현재 편집 상태를 읽어 스냅샷을 생성한다.
  *
- * @param pageData - LayoutPageElement.data getter 결과
+ * @param pageData - LayoutDocumentElement.data getter 결과
  * @param manager - EditManager 인스턴스
  * @param toolbarMode - 현재 툴바 모드
  * @param scrollContainer - 스크롤 위치를 읽을 컨테이너 요소
@@ -56,7 +56,7 @@ function deserializeSelection(offsets: { readonly anchor: number; readonly focus
  * const snapshot = captureSnapshot(element.data, manager, 'text-edit', scrollEl);
  */
 function captureSnapshot(
-  pageData: PageData,
+  pageData: DocumentData,
   manager: EditManager,
   toolbarMode: ToolbarMode,
   scrollContainer: HTMLElement | null,
@@ -78,14 +78,14 @@ function captureSnapshot(
 }
 
 /**
- * 스냅샷을 EditManager + LayoutPageElement에 복원한다.
+ * 스냅샷을 EditManager + LayoutDocumentElement에 복원한다.
  *
  * zoom은 유지(hybrid)하고 스크롤은 편집 위치가 보이도록 보정한다.
  * 복원 중 발생하는 EditManager 이벤트가 다시 히스토리에 push되지 않도록
  * caller에서 isRestoringRef 플래그로 가드해야 한다.
  *
  * @param snapshot - 복원할 스냅샷
- * @param element - LayoutPageElement (data setter 트리거)
+ * @param element - LayoutDocumentElement (data setter 트리거)
  * @param manager - EditManager 인스턴스
  * @param setToolbarMode - 툴바 모드 setState
  * @param scrollContainer - 스크롤 보정 대상 컨테이너
@@ -98,7 +98,7 @@ function captureSnapshot(
  */
 function restoreSnapshot(
   snapshot: EditorSnapshot,
-  element: LayoutPageElement,
+  element: LayoutDocumentElement,
   manager: EditManager,
   setToolbarMode: (mode: ToolbarMode) => void,
   scrollContainer: HTMLElement | null,
@@ -151,19 +151,19 @@ function restoreSnapshot(
  * `JSON.stringify`로 확정한다. shallow가 다르면 즉시 다르다고 판단하여
  * 직렬화 비용을 회피한다.
  *
- * `dataVersion` 기반 O(1) 가드는 `LayoutPageElement.data` setter를
+ * `dataVersion` 기반 O(1) 가드는 `LayoutDocumentElement.data` setter를
  * 거치지 않는 변경(textFrame 스타일 직접 수정, frame 프로퍼티 직접 setter 등)을
  * 감지하지 못하여 모든 `pushSnapshot`이 skip되는 치명적 결함이 있으므로
  * 제거하고 본 함수로 되돌린다.
  *
- * @param a - 첫 번째 PageData
- * @param b - 두 번째 PageData
+ * @param a - 첫 번째 DocumentData
+ * @param b - 두 번째 DocumentData
  * @returns 두 문서가 동등하면 true
  *
  * @example
  * if (pageDataEqual(lastPushed, current)) return; // 가드 통과
  */
-function pageDataEqual(a: PageData, b: PageData): boolean {
+function pageDataEqual(a: DocumentData, b: DocumentData): boolean {
   // 1단계 — 스칼라 필드 비교 (빠른 거르기)
   if (
     a.width !== b.width ||
@@ -178,9 +178,9 @@ function pageDataEqual(a: PageData, b: PageData): boolean {
     return false;
   }
 
-  // 2단계 — children 길이 비교
-  const ac = a.children ?? [];
-  const bc = b.children ?? [];
+  // 2단계 — 단일 페이지 children 길이 비교
+  const ac = a.pages?.[0]?.children ?? [];
+  const bc = b.pages?.[0]?.children ?? [];
   if (ac.length !== bc.length) return false;
 
   // 3단계 — 자식 id 순서 비교 (추가/삭제/순서 변경 즉시 감지)
@@ -197,8 +197,8 @@ function pageDataEqual(a: PageData, b: PageData): boolean {
 }
 
 type UseEditorHistoryOptions = {
-  /** LayoutPageElement ref — data getter/setter 접근용. */
-  elementRef: React.RefObject<LayoutPageElement | null>;
+  /** LayoutDocumentElement ref — data getter/setter 접근용. */
+  elementRef: React.RefObject<LayoutDocumentElement | null>;
   /** EditManager ref — selection/focus/cursor 읽기 및 복원용. */
   managerRef: React.RefObject<EditManager | null>;
   /** 프리뷰 스크롤 컨테이너 ref (overflow-auto div). */
@@ -225,7 +225,7 @@ type UseEditorHistoryResult = {
    *
    * @param preloadedData - caller가 이미 읽은 element.data. 생략 시 내부에서 getter 호출.
    */
-  pushSnapshot: (preloadedData?: PageData) => void;
+  pushSnapshot: (preloadedData?: DocumentData) => void;
   /** undo 실행. 복원 중 이벤트가 push되지 않도록 가드한다. */
   undo: () => void;
   /** redo 실행. 복원 중 이벤트가 push되지 않도록 가드한다. */
@@ -276,7 +276,7 @@ export function useEditorHistory({
   const undoStackRef = React.useRef<EditorSnapshot[]>([]);
   const redoStackRef = React.useRef<EditorSnapshot[]>([]);
   const isRestoringRef = React.useRef(false);
-  const lastPushedDataRef = React.useRef<PageData | null>(null);
+  const lastPushedDataRef = React.useRef<DocumentData | null>(null);
   const [canUndo, setCanUndo] = React.useState(false);
   const [canRedo, setCanRedo] = React.useState(false);
 
@@ -285,13 +285,13 @@ export function useEditorHistory({
     setCanRedo(redoStackRef.current.length > 0);
   }, []);
 
-  const pushSnapshot = React.useCallback((preloadedData?: PageData): void => {
+  const pushSnapshot = React.useCallback((preloadedData?: DocumentData): void => {
     if (isRestoringRef.current) return;
     const element = elementRef.current;
     const manager = managerRef.current;
     if (!element || !manager) return;
 
-    let currentData: PageData;
+    let currentData: DocumentData;
     if (preloadedData) {
       currentData = preloadedData;
     } else {

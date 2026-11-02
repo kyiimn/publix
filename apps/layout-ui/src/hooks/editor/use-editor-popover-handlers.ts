@@ -63,7 +63,7 @@ type UseEditorPopoverHandlersOptions = {
   selectedLayouts: readonly LayoutElement[];
   /** EditManager ref — 텍스트/문단 스타일 주입(`applyTextStyle`) 위임용. */
   editManagerRef: React.RefObject<EditManager | null>;
-  /** LayoutPageElement.data 동기화 콜백. */
+  /** LayoutDocumentElement.data 동기화 콜백. */
   syncPageDataFromElement: () => void;
   /** undo/redo 히스토리에 스냅샷을 push하는 콜백. */
   pushSnapshot: () => void;

@@ -1,6 +1,6 @@
 import {
   genUUID,
-  type PageData,
+  type DocumentData,
   type FrameData,
   type FrameRole,
   type FrameBorderStyle,
@@ -261,7 +261,7 @@ export const isSingleContent = (
  * const filled = ensureIdsDeep(raw);
  * // filled.id, filled.children[0].id, filled.children[0].children.id 모두 존재
  */
-export const ensureIdsDeep = (data: PageData): PageData => {
+export const ensureIdsDeep = (data: DocumentData): DocumentData => {
   const docId = data.id ?? genUUID();
 
   const ensureFrame = (frame: FrameData): FrameData => {
@@ -281,8 +281,12 @@ export const ensureIdsDeep = (data: PageData): PageData => {
     return { ...node, id: nodeId };
   };
 
-  const children = Array.isArray(data.children) ? data.children.map(ensureFrame) : data.children;
-  return { ...data, id: docId, children };
+  const pages = (data.pages ?? []).map((page) => {
+    const pageId = page.id ?? genUUID();
+    const children = Array.isArray(page.children) ? page.children.map(ensureFrame) : page.children;
+    return { ...page, id: pageId, children };
+  });
+  return { ...data, id: docId, pages };
 };
 
 /**
@@ -299,55 +303,46 @@ export const ensureIdsDeep = (data: PageData): PageData => {
  *
  * @example
  * // header 모드: header 프레임만 편집 가능
- * applyRoleToPageData(doc, 'header');
+ * applyRoleToDocumentData(doc, 'header');
  * // ad 모드: ad 프레임만 편집 가능
- * applyRoleToPageData(doc, 'ad');
+ * applyRoleToDocumentData(doc, 'ad');
  */
-export const applyRoleToPageData = (data: PageData, role: LayoutEditorRole): PageData => {
-  const children = Array.isArray(data.children) ? data.children : [];
+export const applyRoleToDocumentData = (data: DocumentData, role: LayoutEditorRole): DocumentData => {
+  const page = data.pages?.[0];
+  const children = page && Array.isArray(page.children) ? page.children : [];
   const docId = data.id ?? genUUID();
+  let nextChildren: FrameData[];
   if (role === 'viewer') {
-    return {
-      ...data,
-      id: docId,
-      children: children.map((child) => setFrameLockDeep(child, true)),
-    };
-  }
-  if (role === 'layout' || role === 'template') {
-    return {
-      ...data,
-      id: docId,
-      children: children.map((child) =>
-        child.role && PROTECTED_ROLES.has(child.role)
-          ? setFrameLockDeep(child, true)
-          : setFrameLockDeep(child, false),
-      ),
-    };
-  }
-  if (role === 'header') {
-    return {
-      ...data,
-      id: docId,
-      children: filterByRole(children, 'header').map((child) => setFrameLockDeep(child, false)),
-    };
+    nextChildren = children.map((child) => setFrameLockDeep(child, true));
+  } else if (role === 'layout' || role === 'template') {
+    nextChildren = children.map((child) =>
+      child.role && PROTECTED_ROLES.has(child.role)
+        ? setFrameLockDeep(child, true)
+        : setFrameLockDeep(child, false),
+    );
+  } else if (role === 'header') {
+    nextChildren = filterByRole(children, 'header').map((child) => setFrameLockDeep(child, false));
+  } else {
+    nextChildren = filterByRole(children, 'ad').map((child) => setFrameLockDeep(child, false));
   }
   return {
     ...data,
     id: docId,
-    children: filterByRole(children, 'ad').map((child) => setFrameLockDeep(child, false)),
+    pages: page ? [{ ...page, children: nextChildren }] : [],
   };
 };
 
-export const resolveEditableRootId = (data: PageData, role: LayoutEditorRole): string | null => {
+export const resolveEditableRootId = (data: DocumentData, role: LayoutEditorRole): string | null => {
   if (role === 'header' || role === 'ad') {
-    const children = Array.isArray(data.children) ? data.children : [];
+    const page = data.pages?.[0];
+    const children = page && Array.isArray(page.children) ? page.children : [];
     const frameRole: FrameRole = role === 'header' ? 'header' : 'ad';
     return findFrameIdByRole(children, frameRole) ?? data.id ?? null;
   }
   return data.id ?? null;
 };
 
-export const extractColumnSetting = (data: PageData | null): ColumnSetting => {
+export const extractColumnSetting = (data: DocumentData | null): ColumnSetting => {
   if (!data) return { columnCount: 1, columnWidths: [], gap: DEFAULT_COLUMN_SETTING.gap };
   const { columns, gap } = data;
   const columnCount = Array.isArray(columns) ? columns.length : columns;
@@ -356,12 +351,12 @@ export const extractColumnSetting = (data: PageData | null): ColumnSetting => {
   return { columnCount, columnWidths, gap: gapValue };
 };
 
-export const extractTextStyleSetting = (data: PageData | null): TextStyleSetting => ({
+export const extractTextStyleSetting = (data: DocumentData | null): TextStyleSetting => ({
   ...DEFAULT_TEXT_STYLE_SETTING,
   ...(data?.textStyle ?? {}),
 });
 
-export const extractParagraphStyleSetting = (data: PageData | null): ParagraphStyleSetting => ({
+export const extractParagraphStyleSetting = (data: DocumentData | null): ParagraphStyleSetting => ({
   ...DEFAULT_PARAGRAPH_STYLE_SETTING,
   ...(data?.paragraphStyle ?? {}),
 });

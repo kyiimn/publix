@@ -25,7 +25,7 @@ import {
 } from '@publix/ui';
 import { useCrudRowMenu } from '@/hooks/use-crud-row-menu';
 import { LayoutEditor } from '@/components/editor';
-import type { PageData } from 'layout-element/react';
+import type { DocumentData } from 'layout-element/react';
 import { Plus, Copy } from 'lucide-react';
 
 const templateSearchSchema = z.object({
@@ -65,7 +65,7 @@ function TemplatePage(): React.ReactElement {
   const [sorting, setSorting] = React.useState<SortingState>([{ id: 'title', desc: false }]);
 
   const [previewTemplate, setPreviewTemplate] = React.useState<PageTemplateResponse | null>(null);
-  const [previewPageData, setPreviewPageData] = React.useState<PageData | null>(null);
+  const [previewPageData, setPreviewPageData] = React.useState<DocumentData | null>(null);
   const [previewLoading, setPreviewLoading] = React.useState(false);
   const [previewError, setPreviewError] = React.useState<string | null>(null);
 
@@ -185,7 +185,7 @@ function TemplatePage(): React.ReactElement {
         const buf = await fetchBlob(`/storage/template/${pt.uid}`);
         if (requestId !== previewRequestIdRef.current) return;
         const text = new TextDecoder().decode(buf);
-        const parsed = JSON.parse(text) as PageData;
+        const parsed = JSON.parse(text) as DocumentData;
         if (requestId !== previewRequestIdRef.current) return;
         setPreviewPageData(parsed);
       } catch (err) {

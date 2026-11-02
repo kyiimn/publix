@@ -45,8 +45,9 @@ import {
   padColumnWidths,
   computeEditableWidth,
 } from '@/components/editor';
+import { normalizeDocumentData } from 'layout-element/react';
 import type {
-  PageData,
+  DocumentData,
   TextStyle,
   ParagraphStyle,
   LineGapMode,
@@ -460,7 +461,7 @@ export function PageStructDialog({
   const isOverflow = totalUsedWidth > editableWidth;
   const remainingWidth = editableWidth - totalUsedWidth;
 
-  const previewPageData = React.useMemo((): PageData | null => {
+  const previewPageData = React.useMemo((): DocumentData | null => {
     if (columnCount < 1) return null;
     const activeWidths = columnWidths.slice(0, columnCount);
     const previewTextStyle: TextStyle = {
@@ -487,7 +488,7 @@ export function PageStructDialog({
       hangingPunctuation: psHangingPunctuation,
       wordWrap: psWordWrap,
     };
-    return {
+    return normalizeDocumentData({
       width: form.width,
       height: form.height,
       paddingTop: form.paddingTop,
@@ -511,7 +512,7 @@ export function PageStructDialog({
           textStyle: previewTextStyle,
         },
       }],
-    };
+    });
   }, [form.width, form.height, form.paddingTop, form.paddingBottom, form.paddingLeft, form.paddingRight, columnWidths, columnCount, form.gap, tsFontFamily, tsFontSize, tsFontWeight, tsFontStyle, tsColor, tsLetterSpacing, tsWidthRatio, tsIndent, tsSpaceRatio, tsUnderline, tsUnderlineColor, tsBreakline, tsBreaklineColor, tsOutline, tsOutlineColor, psLineGap, psLineGapMode, psTextAlign, psVerticalAlign, psHangingPunctuation, psWordWrap]);
 
   const syncColumnWidthsOnPaddingOrWidthChange = React.useCallback(() => {

@@ -11,7 +11,7 @@ import {
   Button,
   Textarea,
 } from '@publix/ui';
-import type { FrameData, FramePosition, PageData } from 'layout-element/react';
+import type { FrameData, FramePosition, DocumentData } from 'layout-element/react';
 import { PatternPreview } from '@/components/editor/pattern-preview';
 import { BOX_POSITION_LABELS as POSITION_LABELS } from '@/components/editor/frame-position';
 
@@ -24,7 +24,7 @@ export type ElementPatternDialogProps = {
   onCancel: () => void;
   frameData: FrameData | null;
   position: FramePosition | null;
-  pageData: PageData | null;
+  pageData: DocumentData | null;
   initialTitle?: string;
   initialDescription?: string;
   /** 'create' (기본값) 또는 'edit' */

@@ -21,7 +21,7 @@ import {
 import { fetchApi, buildQueryString, getErrorMessage } from '@publix/core';
 import { useAutoRefresh } from '@/hooks/use-auto-refresh';
 import { LayoutEditor } from '@/components/editor';
-import type { PageData } from 'layout-element/react';
+import type { DocumentData } from 'layout-element/react';
 import type { EditionListResponse, PrintControlRow, PrintControlListResponse } from '@publix/dto';
 import { PageThumbnailGrid, rowKey, columns } from '@/components/monitor';
 
@@ -66,7 +66,7 @@ function PrintControlMonitorPage(): React.ReactElement {
   const [loading, setLoading] = React.useState(false);
 
   const [selectedRow, setSelectedRow] = React.useState<PrintControlRow | null>(null);
-  const [previewPageData, setPreviewPageData] = React.useState<PageData | null>(null);
+  const [previewPageData, setPreviewPageData] = React.useState<DocumentData | null>(null);
   const [previewLoading, setPreviewLoading] = React.useState(false);
   const [previewError, setPreviewError] = React.useState<string | null>(null);
   const [viewMode, setViewMode] = React.useState<'list' | 'thumbnail'>('list');
@@ -137,7 +137,7 @@ function PrintControlMonitorPage(): React.ReactElement {
           editionUid: row.editionUid,
           ...(row.adRegionUid && { adRegionUid: row.adRegionUid }),
         });
-        const result = await fetchApi<PageData>(`/print-control/monitor/preview${qs}`);
+        const result = await fetchApi<DocumentData>(`/print-control/monitor/preview${qs}`);
         if (requestId !== previewRequestIdRef.current) return;
         if (!result) return;
         setPreviewPageData(result);

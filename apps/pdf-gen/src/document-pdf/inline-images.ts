@@ -2,7 +2,7 @@ import { createLogger } from '@publix/core';
 import { prisma } from '@publix/db';
 import { buildStorageDir } from '@publix/storage';
 import { join } from 'node:path';
-import type { FrameData, PageData, ImageData } from 'layout-element/engine';
+import { normalizeDocumentData, type FrameData, type DocumentData, type ImageData } from 'layout-element/engine';
 import { storage } from '../lib/storage.js';
 
 const logger = createLogger('InlineImages');
@@ -204,17 +204,17 @@ const resolveRealImagePath = async (
  * ```
  */
 export const inlineImages = async (
-  pageData: PageData,
+  pageData: DocumentData,
   companyUid: string,
-): Promise<{ pageData: PageData; realImages: Map<string, RealImageInfo> }> => {
+): Promise<{ pageData: DocumentData; realImages: Map<string, RealImageInfo> }> => {
   const realImages = new Map<string, RealImageInfo>();
 
-  if (pageData.children === undefined) {
-    return { pageData, realImages };
-  }
-
-  for (const child of pageData.children) {
-    await processFrameData(child, companyUid, realImages);
+  const pages = normalizeDocumentData(pageData).pages ?? [];
+  for (const page of pages) {
+    if (page.children === undefined) continue;
+    for (const child of page.children) {
+      await processFrameData(child, companyUid, realImages);
+    }
   }
 
   return { pageData, realImages };

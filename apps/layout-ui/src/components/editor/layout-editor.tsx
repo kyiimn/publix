@@ -11,11 +11,12 @@ import {
   AlertDialogTitle,
 } from '@publix/ui';
 import {
-  LayoutPage,
+  LayoutDocument,
   LayoutProvider,
   EditManager,
+  type LayoutDocumentElement,
   type LayoutPageElement,
-  type PageData,
+  type DocumentData,
   type ParagraphStyle,
   type TextStyle,
   type FramePosition,
@@ -53,7 +54,7 @@ import {
   resolveEditState,
   resolveToolbarModeFromModeState,
   ensureIdsDeep,
-  applyRoleToPageData,
+  applyRoleToDocumentData,
   resolveEditableRootId,
   extractColumnSetting,
   extractTextStyleSetting,
@@ -98,7 +99,7 @@ export type PageInfo = {
  * {@link LayoutEditor}의 ref를 통해 외부에서 호출할 수 있는 메서드.
  *
  * 저장·교정출력·강판·개판 등 데이터가 필요한 시점에 {@link getPageData}를
- * 호출하면, {@link LayoutEditor} 내부의 {@link LayoutPageElement}에서
+ * 호출하면, {@link LayoutEditor} 내부의 {@link LayoutDocumentElement}에서
  * 최신 `pageData`를 즉시 추출하여 반환한다. 대기 중인 rAF 동기화가
  * 있으면 취소 후 동기적으로 읽으므로 항상 최종 편집본을 보장한다.
  */
@@ -107,7 +108,7 @@ export type LayoutEditorHandle = {
    * 현재 {@link LayoutEditor}의 최신 `pageData`를 추출하여 반환한다.
    *
    * 내부적으로 `layoutPageRef.current.data`에서 직접 읽으며, lock 프로퍼티를
-   * 제거한 복사본을 반환한다. `LayoutPageElement`가 아직 마운트되지
+   * 제거한 복사본을 반환한다. `LayoutDocumentElement`가 아직 마운트되지
    * 않았거나 리소스 초기화가 완료되지 않은 경우 `null`을 반환한다.
    *
    * @returns 최신 pageData (lock 제거), 또는 준비되지 않았으면 null
@@ -122,7 +123,7 @@ export type LayoutEditorHandle = {
    *   });
    * }
    */
-  getPageData: () => PageData | null;
+  getPageData: () => DocumentData | null;
 
   /**
    * 현재 편집기 UI 상태를 {@link EditorMetadata}로 추출하여 반환한다.
@@ -153,7 +154,7 @@ export type LayoutEditorHandle = {
 };
 
 type LayoutEditorProps = {
-  initialPageData: PageData;
+  initialPageData: DocumentData;
   /**
    * 편집으로 인해 문서가 변경되었을 때 호출된다.
    * 데이터 본체는 전달하지 않고 dirty 신호만 보낸다.
@@ -198,10 +199,10 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
   const mediaUid = pageInfo?.mediaUid;
   const isViewer = role === 'viewer';
   const [resourcesReady, setResourcesReady] = React.useState(false);
-  const [pageData, setDocumentData] = React.useState<PageData>(() =>
-    applyRoleToPageData(ensureIdsDeep(initialPageData), role),
+  const [pageData, setDocumentData] = React.useState<DocumentData>(() =>
+    applyRoleToDocumentData(ensureIdsDeep(initialPageData), role),
   );
-  const layoutPageRef = React.useRef<LayoutPageElement>(null);
+  const layoutPageRef = React.useRef<LayoutDocumentElement>(null);
   const editManagerRef = React.useRef<EditManager | null>(null);
   const [editManagerForProvider, setEditManagerForProvider] = React.useState<EditManager | null>(null);
   const { units } = useUnits();
@@ -213,17 +214,17 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
    * element가 이미 해당 데이터를 반영하고 있으면 재주입이 전체 트리 reconcile을
    * 유발하므로 성능 병목이 된다.
    */
-  const lastSyncedElementDataRef = React.useRef<PageData | null>(null);
+  const lastSyncedElementDataRef = React.useRef<DocumentData | null>(null);
 
   /**
-   * LayoutPageElement에서 일관 스냅샷으로 data를 읽는다 (flush-then-read).
+   * LayoutDocumentElement에서 일관 스냅샷으로 data를 읽는다 (flush-then-read).
    * 엔진 dirty 시 `DirtyPendingError`를 throw하는 계약(자가 치유 없음)을 따르며,
    * 읽기 전 `ensureCommitted` + 편집 중 단락 `flushRender`를 수행한다.
    *
-   * @param element - LayoutPageElement
+   * @param element - LayoutDocumentElement
    * @returns element.data (flush 후 보장된 최신값)
    */
-  const readElementDataSafe = React.useCallback((element: LayoutPageElement): PageData => {
+  const readElementDataSafe = React.useCallback((element: LayoutDocumentElement): DocumentData => {
     return readPageDataFlushed(element);
   }, []);
   /**
@@ -319,7 +320,7 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
   }, [mediaUid]);
 
   /**
-   * `initialPageData` prop이 변경되면 LayoutPageElement의 data를
+   * `initialPageData` prop이 변경되면 LayoutDocumentElement의 data를
    * 업데이트하여 외부 상태 변경이 즉시 반영되도록 한다.
    *
    * 편집 기원 가드: 부모가 새 `initialPageData` prop reference를 전달하면 이 effect가 재실행된다.
@@ -331,7 +332,7 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
     if (!resourcesReady) return;
     const element = layoutPageRef.current;
     if (!element) return;
-    const applied = applyRoleToPageData(ensureIdsDeep(initialPageData), role);
+    const applied = applyRoleToDocumentData(ensureIdsDeep(initialPageData), role);
     if (lastSyncedElementDataRef.current === applied) return;
     element.data = applied;
     lastSyncedElementDataRef.current = applied;
@@ -339,7 +340,7 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
   }, [initialPageData, resourcesReady, role]);
 
   /**
-   * EditManager 이벤트로부터 LayoutPageElement의 현재 data를 읽어와
+   * EditManager 이벤트로부터 LayoutDocumentElement의 현재 data를 읽어와
    * React state(pageData)를 동기화한다.
    *
    * rAF 배치: 한 프레임 내에 여러 mutation 이벤트가 발생하더라도
@@ -534,7 +535,7 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
    * 있으면 취소 후 즉시 element.data를 읽어 항상 최종 편집본을 보장한다.
    */
   React.useImperativeHandle(ref, (): LayoutEditorHandle => ({
-    getPageData: (): PageData | null => {
+    getPageData: (): DocumentData | null => {
       const element = layoutPageRef.current;
       if (!element) return null;
       if (pendingSyncRafRef.current !== null) {
@@ -550,9 +551,11 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
       const currentData = readElementDataSafe(element);
       lastSyncedElementDataRef.current = currentData;
       setDocumentData(currentData);
-      return Array.isArray(currentData.children)
-        ? { ...currentData, children: stripLocksDeep(currentData.children) }
-        : currentData;
+      const page = currentData.pages?.[0];
+      if (page && Array.isArray(page.children)) {
+        return { ...currentData, pages: [{ ...page, children: stripLocksDeep(page.children) }] };
+      }
+      return currentData;
     },
     getEditorMetadata: (): EditorMetadata => {
       const scrollContainer = previewScrollRef.current;
@@ -1163,10 +1166,12 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
 
       const element = layoutPageRef.current;
       if (!element) return;
-      element.columns = column.columnWidths.length > 0 ? column.columnWidths : column.columnCount;
-      element.gap = column.gap;
-      element.paragraphStyle = { ...textFrame } as ParagraphStyle;
-      element.textStyle = { ...text } as TextStyle;
+      const page = element.items[0] ?? null;
+      if (!page) return;
+      page.columns = column.columnWidths.length > 0 ? column.columnWidths : column.columnCount;
+      page.gap = column.gap;
+      page.paragraphStyle = { ...textFrame } as ParagraphStyle;
+      page.textStyle = { ...text } as TextStyle;
 
       const currentData = readElementDataSafe(element);
       lastSyncedElementDataRef.current = currentData;
@@ -1185,12 +1190,13 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
 
   const handleFlipLayoutConfirm = React.useCallback((): void => {
     const element = layoutPageRef.current;
-    if (!element) {
+    const page = element?.items[0] ?? null;
+    if (!page) {
       setFlipLayoutConfirmOpen(false);
       return;
     }
     const targetId = flipTargetIdRef.current;
-    element.flipLayout({ axis: 'horizontal', ...(targetId !== undefined && { targetId }) });
+    page.flipLayout({ axis: 'horizontal', ...(targetId !== undefined && { targetId }) });
     flipTargetIdRef.current = undefined;
     setFlipLayoutConfirmOpen(false);
     syncPageDataFromElement();
@@ -1207,7 +1213,7 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
   }, []);
 
   /**
-   * LayoutPageElement ref callback.
+   * LayoutDocumentElement ref callback.
    *
    * 안정적인 `useCallback`으로 고정하여 React가 매 렌더마다 ref를 재호출하지
    * 않도록 한다. 과거에는 인라인 arrow function을 사용하여 매 렌더마다
@@ -1219,7 +1225,7 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
    * setState를 건너뛰어 불필요한 리렌더를 방지한다.
    */
   const lastEditManagerRef = React.useRef<EditManager | null>(null);
-  const handleLayoutDocumentRef = React.useCallback((el: LayoutPageElement | null): void => {
+  const handleLayoutDocumentRef = React.useCallback((el: LayoutDocumentElement | null): void => {
     layoutPageRef.current = el;
     const manager = el?.editManager ?? null;
     editManagerRef.current = manager;
@@ -1357,7 +1363,7 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
                   }}
                 >
                   <LayoutProvider>
-                    <LayoutPage ref={handleLayoutDocumentRef} />
+                    <LayoutDocument ref={handleLayoutDocumentRef} />
                   </LayoutProvider>
                 </div>
               </div>

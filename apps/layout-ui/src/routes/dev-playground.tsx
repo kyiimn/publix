@@ -3,7 +3,8 @@ import { createFileRoute, redirect } from '@tanstack/react-router';
 import { SidebarProvider, TooltipProvider } from '@publix/ui';
 import { LayoutEditor } from '@/components/editor';
 import { UnitProvider } from '@/contexts/unit-context';
-import type { PageData } from 'layout-element/react';
+import { normalizeDocumentData } from 'layout-element/react';
+import type { DocumentData } from 'layout-element/react';
 
 /**
  * 개발 전용 플레이그라운드 라우트.
@@ -22,7 +23,7 @@ export const Route = createFileRoute('/dev-playground')({
 });
 
 /** 테두리 테스트용 샘플 문서 데이터 */
-const SAMPLE_PAGE: PageData = {
+const SAMPLE_PAGE: DocumentData = normalizeDocumentData({
   id: 'dev-playground',
   width: 210,
   height: 297,
@@ -120,7 +121,7 @@ const SAMPLE_PAGE: PageData = {
       },
     },
   ],
-};
+});
 
 function DevPlaygroundPage(): React.ReactElement {
   const [isDirty, setIsDirty] = React.useState(false);

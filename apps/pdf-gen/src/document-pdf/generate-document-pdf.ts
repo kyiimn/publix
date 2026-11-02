@@ -1,6 +1,6 @@
 import { createLogger, getTempDir } from '@publix/core';
 import { readFile } from 'node:fs/promises';
-import type { PageData } from 'layout-element/engine';
+import type { DocumentData } from 'layout-element/engine';
 import { loadFonts } from './load-fonts.js';
 import { loadColors, type ColorSet } from './load-colors.js';
 import { inlineImages, type RealImageInfo } from './inline-images.js';
@@ -25,7 +25,7 @@ const logger = createLogger('DocumentPdf');
  */
 export type DocumentPdfInput = {
   companyUid: string;
-  pageData: PageData;
+  pageData: DocumentData;
   fonts?: FontEntry[];
   colorSet?: ColorSet;
 };
@@ -40,7 +40,7 @@ export type DocumentPdfInput = {
 export type DocumentPdfResult = {
   pdfBuffer: Buffer;
   realImages: Map<string, RealImageInfo>;
-  pageData: PageData;
+  pageData: DocumentData;
 };
 
 /**
@@ -76,23 +76,21 @@ export const generateDocumentPdf = async (input: DocumentPdfInput): Promise<Docu
 
   const outputDir = await getTempDir();
 
-  const { postData } = await extractPostData({
-    pageData: inlinedDoc,
+  const { pages } = await extractPostData({
+    documentData: inlinedDoc,
     fonts,
     colorSet,
   });
 
   const result = await renderPdf({
-    widthMm: inlinedDoc.width,
-    heightMm: inlinedDoc.height,
-    postData,
+    pages,
     fonts,
     realImages,
     outputDir,
   });
 
   const pdfBuffer = await readFile(result.finalPdfPath);
-  logger.log('Document PDF generated', { widthMm: inlinedDoc.width, heightMm: inlinedDoc.height, bytes: pdfBuffer.length });
+  logger.log('Document PDF generated', { pageCount: pages.length, bytes: pdfBuffer.length });
 
   return { pdfBuffer, realImages, pageData: inlinedDoc };
 };

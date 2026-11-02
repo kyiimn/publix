@@ -10,10 +10,11 @@ import {
   extractAdFrames,
   removeAdFrames,
   lockAllChildren,
-  appendFrames,
-  setChildren,
+  appendDocumentFrames,
+  setDocumentChildren,
+  normalizeDocumentData,
 } from "layout-element/engine";
-import type { AdFrameGeometry, PageSkeleton } from "layout-element/engine";
+import type { AdFrameGeometry, DocumentData, DocumentSkeleton } from "layout-element/engine";
 import { loadHeaderPage, loadTemplatePage, buildSkeleton } from "./layout-doc-loader";
 
 const logger = createLogger("InitialLayoutBuilder");
@@ -25,7 +26,7 @@ export type LayoutBuilderMode = "page" | "ad";
  * PagePlan + EditionInfo로부터 초기 지면 데이터를 조립하는 빌더.
  *
  * 처리 순서:
- * 1. 면머리(PageHeader) 또는 템플릿(PageTemplate) 유틸리티로 PageData 로드
+ * 1. 면머리(PageHeader) 또는 템플릿(PageTemplate) 유틸리티로 문서 로드
  *    - 유틸리티 내부에서 PageStructInfo.data로 스켈레톤을 구성하고
  *      storage 파일에서 role="header" (및 비헤더) 프레임를 추출하여 주입
  * 2. 텍스트 플레이스홀더($PAGE$, $SEC$, ...) 치환
@@ -36,14 +37,14 @@ export type LayoutBuilderMode = "page" | "ad";
  * @param planUid - PagePlan uid
  * @param editionUid - EditionInfo uid
  * @param mode - `'page'` (헤더만 치환) 또는 `'ad'` (전체 children 치환)
- * @returns 조립된 초기 지면 데이터
+ * @returns 조립된 초기 지면 문서 (단일 페이지 DocumentData)
  * @throws HttpError 404 if PagePlan/EditionInfo/PageStructInfo 없음
  * @throws HttpError 500 if storage 파일 읽기 실패
  */
 export class InitialLayoutBuilder {
   constructor(private readonly _companyUid: string) { }
 
-  build = async (planUid: string, editionUid: string, mode: LayoutBuilderMode = "page"): Promise<PageSkeleton> => {
+  build = async (planUid: string, editionUid: string, mode: LayoutBuilderMode = "page"): Promise<DocumentSkeleton> => {
     const [plan, edition] = await Promise.all([
       prisma.pagePlan.findUnique({
         where: { uid: planUid },
@@ -72,15 +73,15 @@ export class InitialLayoutBuilder {
       throw new HttpError(404, "EditionInfo not found", "NOT_FOUND");
     }
 
-    // 1. 면머리 또는 템플릿 유틸리티로 PageData 로드 (스켈레톤 + 프레임 주입)
-    let pageData: PageSkeleton;
+    // 1. 면머리 또는 템플릿 유틸리티로 문서 로드 (스켈레톤 + 프레임 주입)
+    let doc: DocumentSkeleton;
     if (plan.pageHeaderUid) {
-      pageData = await loadHeaderPage(this._companyUid, plan.pageHeaderUid);
+      doc = await loadHeaderPage(this._companyUid, plan.pageHeaderUid);
     } else if (plan.pageTemplateUid) {
-      pageData = await loadTemplatePage(this._companyUid, plan.pageTemplateUid);
+      doc = await loadTemplatePage(this._companyUid, plan.pageTemplateUid);
     } else {
       // 면머리/템플릿이 모두 없으면 빈 스켈레톤(지면 구조 치수만)으로 시작한다.
-      pageData = await buildSkeleton(plan.pageStructUid);
+      doc = await buildSkeleton(plan.pageStructUid);
     }
 
     // 2. 텍스트 플레이스홀더 치환
@@ -96,9 +97,9 @@ export class InitialLayoutBuilder {
       "$PMM$": String(parseInt(pubDate.slice(4, 6))),
       "$PDD$": String(parseInt(pubDate.slice(6, 8))),
     };
-    const children = pageData.children ?? [];
+    const children = doc.pages?.[0]?.children ?? [];
     if (mode === "page") {
-      // filter()가 새 배열을 반환하므로 in-place 치환 결과를 원본 children에 매핑해야 pageData에 반영됨
+      // filter()가 새 배열을 반환하므로 in-place 치환 결과를 원본 children에 매핑해야 doc에 반영됨
       const replacedHeaders = applyTextReplacements(
         children.filter((c) => c.role === "header"),
         replacements,
@@ -110,7 +111,7 @@ export class InitialLayoutBuilder {
         }
       }
     } else {
-      // children === pageData["children"], in-place 반영
+      // children === doc.pages[0].children, in-place 반영
       applyTextReplacements(children, replacements);
     }
 
@@ -128,17 +129,17 @@ export class InitialLayoutBuilder {
         if (pageStruct) {
           const structData = pageStruct.data as AdFrameGeometry;
           const adFrame = buildAdFrame(Number(adInfo.width), Number(adInfo.height), plan.sectionPage, structData);
-          pageData = appendFrames(pageData, [adFrame]);
+          doc = appendDocumentFrames(doc, [adFrame]);
         }
       }
     }
 
-    logger.log("Initial layout built", { planUid, editionUid, childCount: (pageData.children ?? []).length });
-    return pageData;
+    logger.log("Initial layout built", { planUid, editionUid, childCount: (doc.pages?.[0]?.children ?? []).length });
+    return doc;
   };
 
   /**
-   * 페이지 지면 JSON과 광고 지면 JSON을 로드하여 결합한 미리보기 데이터를 생성한다.
+   * 페이지 지면 JSON과 광고 지면 JSON을 로드하여 결합한 미리보기 문서를 생성한다.
    *
    * 1. PageLayout uid로 저장된 페이지 지면 JSON 파일 로드
    * 2. PageLayoutAd uid로 저장된 광고 지면 JSON 파일 로드 (있을 경우)
@@ -146,9 +147,12 @@ export class InitialLayoutBuilder {
    * 4. 페이지 지면에서 기존 role="ad" 프레임 제거
    * 5. 추출한 광고 프레임를 페이지 지면 children 끝에 추가
    *
+   * 레거시 단일 PageData(children 루트)와 신형 DocumentData(pages) 모두
+   * `normalizeDocumentData`로 정규화해 읽는다.
+   *
    * @param pageLayoutUid - PageLayout uid
    * @param pageLayoutAdUid - PageLayoutAd uid (nullable — 광고가 없는 면)
-   * @returns 결합된 미리보기 PageData
+   * @returns 결합된 미리보기 문서 (단일 페이지 DocumentData)
    * @throws HttpError 404 if PageLayout not found or out of company scope
    * @throws HttpError 500 if storage file read fails
    */
@@ -157,7 +161,7 @@ export class InitialLayoutBuilder {
     pageLayoutAdUid: string | null,
     includePage = true,
     includeAd = true,
-  ): Promise<PageSkeleton> => {
+  ): Promise<DocumentSkeleton> => {
     const pageLayout = await prisma.pageLayout.findUnique({
       where: { uid: pageLayoutUid },
       select: {
@@ -181,11 +185,11 @@ export class InitialLayoutBuilder {
 
     if (!includePage) {
       if (!includeAd || pageLayoutAdUid === null) {
-        return { width: 0, height: 0, columns: 1, gap: 0, children: [] };
+        return normalizeDocumentData({ width: 0, height: 0, columns: 1, gap: 0, paragraphStyle: {}, textStyle: {}, children: [] });
       }
       const adDoc = await this._loadAdLayoutAsDocument(pageLayoutAdUid, pubDateString);
-      const adChildren = adDoc.children ?? [];
-      return setChildren(adDoc, lockAllChildren(adChildren));
+      const adChildren = adDoc.pages?.[0]?.children ?? [];
+      return setDocumentChildren(adDoc, lockAllChildren(adChildren));
     }
 
     let pageBuffer: Buffer;
@@ -194,14 +198,14 @@ export class InitialLayoutBuilder {
     } catch {
       throw new HttpError(500, "지면 파일을 읽을 수 없습니다.", "LAYOUT_FILE_MISSING");
     }
-    const pageDoc = JSON.parse(pageBuffer.toString("utf-8")) as PageSkeleton;
+    const pageDoc = normalizeDocumentData(JSON.parse(pageBuffer.toString("utf-8")) as DocumentData);
 
-    const pageChildren = pageDoc.children ?? [];
+    const pageChildren = pageDoc.pages[0]?.children ?? [];
     const cleanedChildren = removeAdFrames(pageChildren);
 
     if (!includeAd || pageLayoutAdUid === null) {
       logger.log("Preview built (no ad)", { pageLayoutUid, childCount: cleanedChildren.length });
-      return setChildren(pageDoc, lockAllChildren(cleanedChildren));
+      return setDocumentChildren(pageDoc, lockAllChildren(cleanedChildren));
     }
 
     const adLayout = await prisma.pageLayoutAd.findUnique({
@@ -217,7 +221,7 @@ export class InitialLayoutBuilder {
 
     if (!adLayout || adLayout.plan.publish.media.companyUid !== this._companyUid) {
       logger.log("Ad layout not found, skipping ad merge", { pageLayoutAdUid });
-      return setChildren(pageDoc, cleanedChildren);
+      return setDocumentChildren(pageDoc, cleanedChildren);
     }
 
     const adLayoutDir = buildStorageDir("ad-layout", this._companyUid, { pubDate: pubDateString });
@@ -228,20 +232,20 @@ export class InitialLayoutBuilder {
       adBuffer = await storage.read(join(adLayoutDir, adLayoutFileName));
     } catch {
       logger.log("Ad layout file missing, skipping ad merge", { pageLayoutAdUid });
-      return setChildren(pageDoc, cleanedChildren);
+      return setDocumentChildren(pageDoc, cleanedChildren);
     }
 
-    const adDoc = JSON.parse(adBuffer.toString("utf-8")) as PageSkeleton;
-    const adChildren = adDoc.children ?? [];
+    const adDoc = normalizeDocumentData(JSON.parse(adBuffer.toString("utf-8")) as DocumentData);
+    const adChildren = adDoc.pages[0]?.children ?? [];
     const adFrames = extractAdFrames(adChildren);
 
     const mergedChildren = [...cleanedChildren, ...adFrames];
 
     logger.log("Preview built", { pageLayoutUid, pageLayoutAdUid, childCount: mergedChildren.length });
-    return setChildren(pageDoc, lockAllChildren(mergedChildren));
+    return setDocumentChildren(pageDoc, lockAllChildren(mergedChildren));
   };
 
-  private _loadAdLayoutAsDocument = async (pageLayoutAdUid: string, pubDate: string): Promise<PageSkeleton> => {
+  private _loadAdLayoutAsDocument = async (pageLayoutAdUid: string, pubDate: string): Promise<DocumentSkeleton> => {
     const adLayoutDir = buildStorageDir("ad-layout", this._companyUid, { pubDate });
     const adLayoutFileName = `${pageLayoutAdUid}.json`;
 
@@ -252,7 +256,7 @@ export class InitialLayoutBuilder {
       throw new HttpError(500, "광고 지면 파일을 읽을 수 없습니다.", "AD_LAYOUT_FILE_MISSING");
     }
 
-    const adDoc = JSON.parse(adBuffer.toString("utf-8")) as PageSkeleton;
+    const adDoc = normalizeDocumentData(JSON.parse(adBuffer.toString("utf-8")) as DocumentData);
     logger.log("Preview built (ad only)", { pageLayoutAdUid });
     return adDoc;
   };

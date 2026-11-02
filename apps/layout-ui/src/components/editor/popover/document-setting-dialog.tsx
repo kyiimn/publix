@@ -17,8 +17,9 @@ import {
 import { fetchApi } from '@publix/core';
 import type { FontInfoListResponse, ColorInfoListResponse } from '@publix/dto';
 import {
-  LayoutPage,
-  type PageData,
+  LayoutDocument,
+  normalizeDocumentData,
+  type DocumentData,
   type TextStyle,
   type ParagraphStyle,
   type TextAlign,
@@ -177,10 +178,10 @@ export function DocumentSettingDialog({
 
   const isOverflow = totalUsedWidth > editableWidth;
 
-  const columnPreviewData = React.useMemo((): PageData | null => {
+  const columnPreviewData = React.useMemo((): DocumentData | null => {
     if (columnCount < 1) return null;
     const activeWidths = columnWidths.slice(0, columnCount);
-    return {
+    return normalizeDocumentData({
       width: pageWidth,
       height: pageHeight,
       paddingTop,
@@ -192,7 +193,7 @@ export function DocumentSettingDialog({
       paragraphStyle: {},
       textStyle: {},
       children: [],
-    };
+    });
   }, [pageWidth, pageHeight, paddingTop, paddingBottom, paddingLeft, paddingRight, columnWidths, columnCount, gap]);
 
   const columnPreviewScale = React.useMemo(() => {
@@ -205,7 +206,7 @@ export function DocumentSettingDialog({
     return Math.max(0.05, Math.min(scaleX, scaleY));
   }, [pageWidth, pageHeight]);
 
-  const textPreviewData = React.useMemo((): PageData | null => {
+  const textPreviewData = React.useMemo((): DocumentData | null => {
     const textStyleValue: TextStyle = {
       ...(fontFamily !== '' && { fontFamily }),
       fontSize,
@@ -231,7 +232,7 @@ export function DocumentSettingDialog({
       hangingPunctuation,
       wordWrap,
     };
-    return {
+    return normalizeDocumentData({
       width: TEXT_PREVIEW_PAGE_WIDTH,
       height: TEXT_PREVIEW_PAGE_HEIGHT,
       paddingTop: 2,
@@ -255,7 +256,7 @@ export function DocumentSettingDialog({
           textStyle: textStyleValue,
         },
       }],
-    };
+    });
   }, [fontFamily, fontWeight, fontSize, fontStyle, color, letterSpacing, widthRatio, indent, spaceRatio, underline, underlineColor, breakline, breaklineColor, outline, outlineColor, lineGap, lineGapMode, textAlign, verticalAlign, hangingPunctuation, wordWrap]);
 
   const handleConfirm = React.useCallback(() => {
@@ -361,7 +362,7 @@ export function DocumentSettingDialog({
                             transformOrigin: 'top left',
                           }}
                         >
-                          <LayoutPage data={columnPreviewData} />
+                          <LayoutDocument data={columnPreviewData} />
                         </div>
                       </div>
                     </div>
@@ -449,7 +450,7 @@ export function DocumentSettingDialog({
                         overflow: 'hidden',
                       }}
                     >
-                      <LayoutPage data={textPreviewData} />
+                      <LayoutDocument data={textPreviewData} />
                     </div>
                   ) : (
                     <span className="text-sm text-muted-foreground">텍스트 스타일을 설정하세요</span>

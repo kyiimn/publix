@@ -15,7 +15,7 @@ import {
 type UseEditorTableActionsOptions = {
   /** EditManager ref — cellSelectionChange 이벤트 구독용. */
   editManagerRef: React.RefObject<EditManager | null>;
-  /** LayoutPageElement.data 동기화 콜백. */
+  /** LayoutDocumentElement.data 동기화 콜백. */
   syncPageDataFromElement: () => void;
   /** undo 스택에 현재 상태 push. */
   pushSnapshot: () => void;

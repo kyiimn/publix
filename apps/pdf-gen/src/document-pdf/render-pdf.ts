@@ -22,6 +22,7 @@ import type { PrintPostData, PrintPostDataChar, FrameData, ImageData, TextFrameD
 import { overlayImageOnPdf } from '../lib/overlay-image.js';
 import type { FontEntry } from './types.js';
 import type { RealImageInfo } from './inline-images.js';
+import type { PagePostData } from './extract-post-data.js';
 import { storage } from '../lib/storage.js';
 
 const logger = createLogger('RenderPdf');
@@ -30,9 +31,7 @@ const MM_TO_PT = 72 / 25.4;
 const DEFAULT_BORDER_STYLE: FrameBorderStyle = 'solid';
 
 export type RenderPdfOptions = {
-  widthMm: number;
-  heightMm: number;
-  postData: PrintPostData[];
+  pages: PagePostData[];
   fonts: FontEntry[];
   realImages: Map<string, RealImageInfo>;
   outputDir: string;
@@ -206,126 +205,131 @@ const drawTextFrameChars = (
 };
 
 export const renderPdf = async (options: RenderPdfOptions): Promise<RenderPdfResult> => {
-  const { widthMm, heightMm, postData, fonts, realImages, outputDir } = options;
+  const { pages, fonts, realImages, outputDir } = options;
 
   fs.mkdirSync(outputDir, { recursive: true });
 
   const pdfDoc = await PDFDocument.create();
   pdfDoc.registerFontkit(fontkit);
 
-  const page = pdfDoc.addPage([widthMm * MM_TO_PT, heightMm * MM_TO_PT]);
-
   logger.log('Embedding fonts', { count: fonts.length });
   const fontCache = await embedFonts(pdfDoc, fonts);
 
-  // 배경(td, frame)은 테두리/내용 아래에 깔려야 하므로 먼저 그린다.
-  // postData는 table → TR → TD → frame → textFrame/image 순서로 push되므로,
-  // 단일 루프로 처리하면 table border 위에 td 배경이 덮이는 문제가 발생한다.
-  for (const postItem of postData) {
-    const type = postItem.data.type;
+  for (let pageIndex = 0; pageIndex < pages.length; pageIndex++) {
+    const pageData = pages[pageIndex]!;
+    const page = pdfDoc.addPage([pageData.widthMm * MM_TO_PT, pageData.heightMm * MM_TO_PT]);
+    const postData = pageData.postData;
 
-    if (type === 'td') {
-      const { backgroundColor, backgroundOpacity, rect, rotation } = postItem as PrintPostData<TableCellData>;
-      if (backgroundColor !== undefined) {
-        drawBackground(page, {
-          color: backgroundColor,
-          rect,
-          ...(backgroundOpacity !== undefined && { opacity: backgroundOpacity }),
-          ...(rotation !== undefined && { rotation }),
-        });
-      }
-    } else if (type === 'frame') {
-      const { rect, backgroundColor, backgroundOpacity, rotation } = postItem as PrintPostData<FrameData>;
-      if (backgroundColor !== undefined) {
-        drawBackground(page, {
-          color: backgroundColor,
-          rect,
-          ...(backgroundOpacity !== undefined && { opacity: backgroundOpacity }),
-          ...(rotation !== undefined && { rotation }),
-        });
+    // 배경(td, frame)은 테두리/내용 아래에 깔려야 하므로 먼저 그린다.
+    // postData는 table → TR → TD → frame → textFrame/image 순서로 push되므로,
+    // 단일 루프로 처리하면 table border 위에 td 배경이 덮이는 문제가 발생한다.
+    for (const postItem of postData) {
+      const type = postItem.data.type;
+
+      if (type === 'td') {
+        const { backgroundColor, backgroundOpacity, rect, rotation } = postItem as PrintPostData<TableCellData>;
+        if (backgroundColor !== undefined) {
+          drawBackground(page, {
+            color: backgroundColor,
+            rect,
+            ...(backgroundOpacity !== undefined && { opacity: backgroundOpacity }),
+            ...(rotation !== undefined && { rotation }),
+          });
+        }
+      } else if (type === 'frame') {
+        const { rect, backgroundColor, backgroundOpacity, rotation } = postItem as PrintPostData<FrameData>;
+        if (backgroundColor !== undefined) {
+          drawBackground(page, {
+            color: backgroundColor,
+            rect,
+            ...(backgroundOpacity !== undefined && { opacity: backgroundOpacity }),
+            ...(rotation !== undefined && { rotation }),
+          });
+        }
       }
     }
-  }
 
-  // 이미지 오버레이를 먼저 그린다 — 브라우저는 프레임 테두리 오버레이(z-index 99999)가
-  // 이미지 위에 렌더링되므로, PDF(후행 우선)에서도 테두리 그리기보다 이미지를 먼저 얹는다.
-  for (const postItem of postData) {
-    if (postItem.data.type !== 'image') continue;
-    const { data, rect, rotation } = postItem as PrintPostData<ImageData>;
-    if (data.id === undefined) continue;
-    const realInfo = realImages.get(data.id);
-    if (realInfo === undefined) continue;
-    const absolutePath = storage.getPath(realInfo.storagePath);
+    // 이미지 오버레이를 먼저 그린다 — 브라우저는 프레임 테두리 오버레이(z-index 99999)가
+    // 이미지 위에 렌더링되므로, PDF(후행 우선)에서도 테두리 그리기보다 이미지를 먼저 얹는다.
+    for (const postItem of postData) {
+      if (postItem.data.type !== 'image') continue;
+      const { data, rect, rotation } = postItem as PrintPostData<ImageData>;
+      if (data.id === undefined) continue;
+      const realInfo = realImages.get(data.id);
+      if (realInfo === undefined) continue;
+      const absolutePath = storage.getPath(realInfo.storagePath);
 
-    logger.debug('Overlay image (lib)', {
-      id: data.id,
-      imagePath: absolutePath,
-      rect: { x: rect.x, y: rect.y, width: rect.width, height: rect.height },
-      imageRect: { x: data.x ?? 0, y: data.y ?? 0, width: data.width ?? 0, height: data.height ?? 0 },
-    });
+      logger.debug('Overlay image (lib)', {
+        id: data.id,
+        imagePath: absolutePath,
+        rect: { x: rect.x, y: rect.y, width: rect.width, height: rect.height },
+        imageRect: { x: data.x ?? 0, y: data.y ?? 0, width: data.width ?? 0, height: data.height ?? 0 },
+      });
 
-    await overlayImageOnPdf({
-      mainPdfDoc: pdfDoc,
-      imagePath: absolutePath,
-      rect,
-      image: {
-        x: data.x ?? 0,
-        y: data.y ?? 0,
-        width: data.width ?? 0,
-        height: data.height ?? 0,
-      },
-      ...(rotation !== undefined && { rotation }),
-      skipPathExtraction: realInfo.skipPathExtraction,
-    });
-  }
+      await overlayImageOnPdf({
+        mainPdfDoc: pdfDoc,
+        imagePath: absolutePath,
+        rect,
+        image: {
+          x: data.x ?? 0,
+          y: data.y ?? 0,
+          width: data.width ?? 0,
+          height: data.height ?? 0,
+        },
+        ...(rotation !== undefined && { rotation }),
+        skipPathExtraction: realInfo.skipPathExtraction,
+        pageIndex,
+      });
+    }
 
-  // 테두리(table border edges, frame border) + 대각선(td) + 내용(textFrame)을 그린다.
-  for (const postItem of postData) {
-    const type = postItem.data.type;
+    // 테두리(table border edges, frame border) + 대각선(td) + 내용(textFrame)을 그린다.
+    for (const postItem of postData) {
+      const type = postItem.data.type;
 
-    if (type === 'table') {
-      const tablePost = postItem as PrintPostData<TableData>;
-      const { borderEdges, tableRowCount, tableColCount, rotation } = tablePost;
-      if (borderEdges !== undefined && borderEdges.length > 0) {
-        // 회전 테이블이면 엣지 원점도 T·로컬 — 보더를 회전 프레임에서 그린다 (§3.1).
-        drawTableBorderEdges(page, {
-          edges: borderEdges,
-          rowCount: tableRowCount ?? 0,
-          colCount: tableColCount ?? 0,
-          ...(rotation !== undefined && { rotation }),
-        });
-      }
-    } else if (type === 'td') {
-      const { diagonals } = postItem as PrintPostData<TableCellData>;
-      if (diagonals !== undefined && diagonals.length > 0) {
-        drawDiagonals(page, { diagonals });
-      }
-    } else if (type === 'text-frame') {
-      const { chars, decorations, rotation } = postItem as PrintPostData<TextFrameData>;
-      if (chars !== undefined && chars.length > 0) {
-        drawTextFrameChars(page, fontCache, chars, rotation);
-      }
-      // decorations 좌표도 회전 문단이면 T·로컬 원점 — 글자와 같은 프레임에서 그린다.
-      drawTextDecorations(page, { decorations: decorations ?? [], ...(rotation !== undefined && { rotation }) });
-    } else if (type === 'frame') {
-      const { data, rect, color, rotation } = postItem as PrintPostData<FrameData>;
+      if (type === 'table') {
+        const tablePost = postItem as PrintPostData<TableData>;
+        const { borderEdges, tableRowCount, tableColCount, rotation } = tablePost;
+        if (borderEdges !== undefined && borderEdges.length > 0) {
+          // 회전 테이블이면 엣지 원점도 T·로컬 — 보더를 회전 프레임에서 그린다 (§3.1).
+          drawTableBorderEdges(page, {
+            edges: borderEdges,
+            rowCount: tableRowCount ?? 0,
+            colCount: tableColCount ?? 0,
+            ...(rotation !== undefined && { rotation }),
+          });
+        }
+      } else if (type === 'td') {
+        const { diagonals } = postItem as PrintPostData<TableCellData>;
+        if (diagonals !== undefined && diagonals.length > 0) {
+          drawDiagonals(page, { diagonals });
+        }
+      } else if (type === 'text-frame') {
+        const { chars, decorations, rotation } = postItem as PrintPostData<TextFrameData>;
+        if (chars !== undefined && chars.length > 0) {
+          drawTextFrameChars(page, fontCache, chars, rotation);
+        }
+        // decorations 좌표도 회전 문단이면 T·로컬 원점 — 글자와 같은 프레임에서 그린다.
+        drawTextDecorations(page, { decorations: decorations ?? [], ...(rotation !== undefined && { rotation }) });
+      } else if (type === 'frame') {
+        const { data, rect, color, rotation } = postItem as PrintPostData<FrameData>;
 
-      // 테두리 — borderColor(color)가 있고 두께가 0보다 큰 선분만 그린다.
-      const hasBorder = color !== undefined
-        && (data.borderTopWidth || data.borderBottomWidth || data.borderLeftWidth || data.borderRightWidth);
-      if (hasBorder) {
-        drawBorder(page, {
-          color,
-          rect,
-          ...(rotation !== undefined && { rotation }),
-          style: data.borderStyle ?? DEFAULT_BORDER_STYLE,
-          width: {
-            top: data.borderTopWidth ?? 0,
-            right: data.borderRightWidth ?? 0,
-            bottom: data.borderBottomWidth ?? 0,
-            left: data.borderLeftWidth ?? 0,
-          },
-        });
+        // 테두리 — borderColor(color)가 있고 두께가 0보다 큰 선분만 그린다.
+        const hasBorder = color !== undefined
+          && (data.borderTopWidth || data.borderBottomWidth || data.borderLeftWidth || data.borderRightWidth);
+        if (hasBorder) {
+          drawBorder(page, {
+            color,
+            rect,
+            ...(rotation !== undefined && { rotation }),
+            style: data.borderStyle ?? DEFAULT_BORDER_STYLE,
+            width: {
+              top: data.borderTopWidth ?? 0,
+              right: data.borderRightWidth ?? 0,
+              bottom: data.borderBottomWidth ?? 0,
+              left: data.borderLeftWidth ?? 0,
+            },
+          });
+        }
       }
     }
   }
@@ -333,7 +337,7 @@ export const renderPdf = async (options: RenderPdfOptions): Promise<RenderPdfRes
   const outputPath = path.join(outputDir, 'step4-final-lib.pdf');
   const pdfBytes = await pdfDoc.save();
   fs.writeFileSync(outputPath, pdfBytes);
-  logger.log('pdf-lib PDF saved', { path: outputPath });
+  logger.log('pdf-lib PDF saved', { path: outputPath, pages: pages.length });
 
   return { finalPdfPath: outputPath };
 };

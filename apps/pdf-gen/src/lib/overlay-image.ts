@@ -23,13 +23,15 @@ type OverlayConfig = {
   /** 유효 누적 회전 각도 (도, `[-180, 180)`). `undefined` = 회전 없음. */
   rotation?: number;
   skipPathExtraction?: boolean;
+  /** 오버레이 대상 페이지 인덱스 (기본 0). 다중 페이지 PDF에서 사용. */
+  pageIndex?: number;
 };
 
 export const overlayImageOnPdf = async (config: OverlayConfig): Promise<void> => {
   let snippetPath: string | null = null;
 
   try {
-    const page = config.mainPdfDoc.getPages()[0];
+    const page = config.mainPdfDoc.getPages()[config.pageIndex ?? 0];
     if (page === undefined) {
       throw new Error('PDF document has no pages');
     }

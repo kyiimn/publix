@@ -25,7 +25,7 @@ import {
 import { fetchApi, buildQueryString, getErrorMessage } from '@publix/core';
 import { useAutoRefresh } from '@/hooks/use-auto-refresh';
 import { LayoutEditor } from '@/components/editor';
-import type { PageData } from 'layout-element/react';
+import type { DocumentData } from 'layout-element/react';
 import type { ProofPrintControlRow, ProofPrintControlRowListResponse } from '@publix/dto';
 import { proofColumns } from '@/components/monitor';
 
@@ -62,7 +62,7 @@ function PrintControlProofPage(): React.ReactElement {
   const [loading, setLoading] = React.useState(false);
 
   const [selectedRow, setSelectedRow] = React.useState<ProofPrintControlRow | null>(null);
-  const [previewPageData, setPreviewPageData] = React.useState<PageData | null>(null);
+  const [previewPageData, setPreviewPageData] = React.useState<DocumentData | null>(null);
   const [previewLoading, setPreviewLoading] = React.useState(false);
   const [previewError, setPreviewError] = React.useState<string | null>(null);
 
@@ -105,7 +105,7 @@ function PrintControlProofPage(): React.ReactElement {
     setPreviewLoading(true);
     void (async () => {
       try {
-        const result = await fetchApi<PageData>(`/storage/proof-print/${row.uid}`);
+        const result = await fetchApi<DocumentData>(`/storage/proof-print/${row.uid}`);
         if (requestId !== previewRequestIdRef.current) return;
         if (!result) return;
         setPreviewPageData(result);
