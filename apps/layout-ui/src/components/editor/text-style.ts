@@ -56,7 +56,7 @@ export const MIN_FONT_WEIGHT = 400;
 
 /**
  * 폰트 굵기 선택 옵션 (400~900).
- * 모든 텍스트 스타일 Select(text-style-popover, document-setting-dialog,
+ * 모든 텍스트 스타일 Select(text-style-popover, page-setting-dialog,
  * page-struct-dialog)가 이 옵션 배열을 공유한다.
  */
 export const FONT_WEIGHT_OPTIONS = [

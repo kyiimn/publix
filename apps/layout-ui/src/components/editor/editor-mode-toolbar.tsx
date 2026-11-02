@@ -92,10 +92,10 @@ type EditorModeToolbarProps = {
   showPlaceholderBorders: boolean;
   /** placeholder border 표시 토글 콜백. */
   onShowPlaceholderBordersChange: (enabled: boolean) => void;
-  /** LayoutEditor의 역할. `'header'`면 문서 설정 버튼 숨김. */
+  /** LayoutEditor의 역할. `'header'` 역할이면 면 설정 버튼 숨김. */
   editorRole: LayoutEditorRole | undefined;
-  /** 문서 설정 다이얼로그 열기 콜백. */
-  onDocumentSettingOpen: () => void;
+  /** 면 설정 다이얼로그 열기 콜백. */
+  onPageSettingOpen: () => void;
   /** 실행 취소 가능 여부. 미지정 시 편집 버튼 그룹을 표시하지 않는다. */
   canUndo?: boolean;
   /** 다시 실행 가능 여부. */
@@ -161,7 +161,7 @@ export function EditorModeToolbar({
   showPlaceholderBorders,
   onShowPlaceholderBordersChange,
   editorRole,
-  onDocumentSettingOpen,
+  onPageSettingOpen,
   canUndo,
   canRedo,
   onUndo,
@@ -334,16 +334,16 @@ export function EditorModeToolbar({
                   {...props}
                   type="button"
                   variant="ghost"
-                  onClick={onDocumentSettingOpen}
+                  onClick={onPageSettingOpen}
                   className="flex h-auto w-8 flex-col items-center gap-1.5 py-1.5"
-                  aria-label="문서설정"
+                  aria-label="면설정"
                 >
                   <Settings2 className="size-4" />
-                  <span className="text-xs text-muted-foreground" style={{ writingMode: 'vertical-rl' }}>문서설정</span>
+                  <span className="text-xs text-muted-foreground" style={{ writingMode: 'vertical-rl' }}>면설정</span>
                 </Button>
               )}
             />
-            <TooltipContent side="right">문서설정</TooltipContent>
+            <TooltipContent side="right">면설정</TooltipContent>
           </Tooltip>
           <Separator />
         </>

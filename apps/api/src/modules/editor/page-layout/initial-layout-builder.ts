@@ -134,6 +134,14 @@ export class InitialLayoutBuilder {
       }
     }
 
+    // 4. 지면 페이지 번호(면 번호)를 지면 데이터(pages[0].pageNumber)에 반영한다.
+    // 지면추가(일일지면계획·지면계획·지면열기)로 만들어진 지면 파일이
+    // 몇 면인지 데이터로 가지게 한다 — 편집기·미리보기·인쇄에서 페이지 식별자로 쓰인다.
+    const pages = doc.pages ?? [];
+    if (pages[0]) {
+      pages[0] = { ...pages[0], pageNumber: plan.page };
+    }
+
     logger.log("Initial layout built", { planUid, editionUid, childCount: (doc.pages?.[0]?.children ?? []).length });
     return doc;
   };

@@ -43,7 +43,7 @@ const TEXT_PREVIEW_PAGE_WIDTH = 60;
 const TEXT_PREVIEW_PAGE_HEIGHT = 120;
 const PREVIEW_TEXT = '과실이 대중을 오직 황금시대다. 뜨고. 굳세게 대한 그들의 불어 그와 오직 봄바람이다. 가치를 그림자는 그들의 이상을 풍부하게 할지라도 바이며, 실현에 황금시대를 할지니. 인생에 노년에게서 구하기 칼이다. 용기가 곧 주며. 것이다.\n관현악이며, 방황하였으며. 날카로우나 없는 그러므로 봄바람이다. 것이다. 곧 너의 가지에 넣는 품에 튼튼하며. 타오르고 미묘한 새 불어 것이다. 굳세게 부패뿐이다, 미인을 같은 역사를 속에 있는 듣는다.\n가치를 인간은 풀이 이상 하여도 없으면. 스며들어 이상 인간의 되는 크고 그것은 관현악이며, 피에 때까지 위하여서. 따뜻한 생생하며, 가진 끝까지 품고 만천하의 천지는 생생하며. 구하지 같은 노년에게서 열락의 이상의 있으며, 인간이 것이다. 품고 꽃이 수 싹이 이상이 쓸쓸하랴? 가치를 가치를 황금시대를 꾸며 작고 웅대한 것이다.';
 
-type DocumentSettingDialogProps = {
+type PageSettingDialogProps = {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   columnSetting: ColumnSetting;
@@ -58,7 +58,7 @@ type DocumentSettingDialogProps = {
   paddingRight: number;
 };
 
-export function DocumentSettingDialog({
+export function PageSettingDialog({
   open,
   onOpenChange,
   columnSetting,
@@ -71,7 +71,7 @@ export function DocumentSettingDialog({
   paddingBottom,
   paddingLeft,
   paddingRight,
-}: DocumentSettingDialogProps): React.ReactElement {
+}: PageSettingDialogProps): React.ReactElement {
   const editableWidth = computeEditableWidth(pageWidth, paddingLeft, paddingRight);
 
   const [columnCount, setColumnCount] = React.useState(columnSetting.columnCount);
@@ -297,7 +297,7 @@ export function DocumentSettingDialog({
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="sm:max-w-3xl">
         <DialogHeader>
-          <DialogTitle>문서 설정</DialogTitle>
+          <DialogTitle>면 설정</DialogTitle>
           <DialogDescription>
             단 설정과 글자 스타일을 설정합니다.
           </DialogDescription>

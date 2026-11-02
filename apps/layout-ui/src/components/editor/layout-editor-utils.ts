@@ -1,5 +1,6 @@
 import {
   genUUID,
+  normalizeDocumentData,
   type DocumentData,
   type FrameData,
   type FrameRole,
@@ -245,8 +246,13 @@ export const isSingleContent = (
  * 이미 `id`가 있는 요소는 그대로 유지(멱등). 원본을 변경하지 않고
  * 얕은 복사를 반복해 새 트리를 반환한다.
  *
- * @param data - ID가 누락될 수 있는 원본 문서 데이터
- * @returns 모든 요소에 `id`가 보장된 문서 데이터 (원본은 불변)
+ * 레거시(단일 PageData — `children` 루트) 입력은 먼저 {@link normalizeDocumentData}로
+ * 1원소 `pages` 배열로 래핑한다. 이 정규화를 하지 않으면 레거시 문서의 `children`
+ * 이 `pages ?? []`에서 누락되어 프레임이 전부 사라진다(빈 지면). 편집기 진입점의
+ * 단일 정규화 관문이다.
+ *
+ * @param data - ID가 누락될 수 있는 원본 문서 데이터 (레거시 또는 신형)
+ * @returns 모든 요소에 `id`가 보장되고 `pages`가 정규화된 문서 데이터 (원본은 불변)
  *
  * @example
  * // API 응답처럼 일부 요소에만 id가 있는 경우
@@ -259,10 +265,11 @@ export const isSingleContent = (
  *   ],
  * };
  * const filled = ensureIdsDeep(raw);
- * // filled.id, filled.children[0].id, filled.children[0].children.id 모두 존재
+ * // filled.id, filled.pages[0].children[0].id 모두 존재
  */
 export const ensureIdsDeep = (data: DocumentData): DocumentData => {
-  const docId = data.id ?? genUUID();
+  const normalized = normalizeDocumentData(data);
+  const docId = normalized.id ?? genUUID();
 
   const ensureFrame = (frame: FrameData): FrameData => {
     const frameId = frame.id ?? genUUID();
@@ -281,12 +288,12 @@ export const ensureIdsDeep = (data: DocumentData): DocumentData => {
     return { ...node, id: nodeId };
   };
 
-  const pages = (data.pages ?? []).map((page) => {
+  const pages = (normalized.pages ?? []).map((page) => {
     const pageId = page.id ?? genUUID();
     const children = Array.isArray(page.children) ? page.children.map(ensureFrame) : page.children;
     return { ...page, id: pageId, children };
   });
-  return { ...data, id: docId, pages };
+  return { ...normalized, id: docId, pages };
 };
 
 /**

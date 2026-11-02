@@ -291,7 +291,7 @@ function HeaderFormPage(): React.ReactElement {
       const data: DocumentData = {
         ...pageGeom,
         pageStart: 'right',
-        spreadPages: 2,
+        spreadPages: 1,
         pages: [{
           ...pageGeom,
           children: [{

@@ -3,8 +3,8 @@ import { createLogger } from "@publix/core";
 import { HttpError } from "@/lib/http-error";
 import { buildStoragePath } from "@publix/storage";
 import { storage } from "@/lib/storage";
-import type { DocumentSkeleton, FrameData, PageStructData } from "layout-element/engine";
-import { createDocumentSkeleton, extractHeaderFrames, removeHeaderFrames, setDocumentChildren, appendDocumentFrames } from "layout-element/engine";
+import type { DocumentData, DocumentSkeleton, PageStructData } from "layout-element/engine";
+import { createDocumentSkeleton, extractHeaderFrames, removeHeaderFrames, setDocumentChildren, appendDocumentFrames, normalizeDocumentData } from "layout-element/engine";
 
 const logger = createLogger("LayoutDocLoader");
 
@@ -33,7 +33,7 @@ export const buildSkeleton = async (pageStructUid: string): Promise<DocumentSkel
  * @param companyUid - 회사 범위
  * @param type - storage 파일 타입 ("header" | "template")
  * @param uid - 파일 식별자 (PageHeader uid 또는 PageTemplate uid)
- * @returns 파싱된 PageData
+ * @returns 파싱된 저장 문서 (레거시 단일 PageData 또는 신형 DocumentData — 호출부가 normalize)
  * @throws HttpError 500 if storage 파일 읽기 실패
  */
 const readStorageDoc = async (
@@ -81,7 +81,7 @@ export const loadHeaderPage = async (
 
   const doc = await buildSkeleton(header.pageStructUid);
   const stored = await readStorageDoc(companyUid, "header", pageHeaderUid);
-  const headerFrames = extractHeaderFrames((stored.children as FrameData[] | undefined) ?? []);
+  const headerFrames = extractHeaderFrames(normalizeDocumentData(stored as DocumentData).pages?.[0]?.children ?? []);
 
   logger.debug("Header document loaded", { pageHeaderUid, childCount: headerFrames.length });
   return setDocumentChildren(doc, headerFrames);
@@ -119,7 +119,7 @@ export const loadTemplatePage = async (
 
   // 템플릿 파일에서 role="header" 제외 프레임 추출 → 주입
   const stored = await readStorageDoc(companyUid, "template", pageTemplateUid);
-  const nonHeaderFrames = removeHeaderFrames((stored.children as FrameData[] | undefined) ?? []);
+  const nonHeaderFrames = removeHeaderFrames(normalizeDocumentData(stored as DocumentData).pages?.[0]?.children ?? []);
 
   const result = appendDocumentFrames(doc, nonHeaderFrames);
   logger.debug("Template document loaded", { pageTemplateUid, childCount: (result.pages?.[0]?.children ?? []).length });

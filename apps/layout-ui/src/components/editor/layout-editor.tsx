@@ -26,7 +26,7 @@ import { ColorRegistry, FontLoader, LayoutFrameElement } from 'layout-element';
 import { readPageDataFlushed } from '@/lib/read-page-data';
 import { createLogger } from '@publix/core';
 import {
-  DocumentSettingDialog,
+  PageSettingDialog,
   TextStyleDialog,
   ColumnSettingDialog,
   FrameStyleDialog,
@@ -255,7 +255,7 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
   const previewRef = React.useRef<HTMLDivElement>(null);
   const previewScrollRef = React.useRef<HTMLDivElement>(null);
   const toolbarRef = React.useRef<HTMLDivElement>(null);
-  const [documentSettingOpen, setDocumentSettingOpen] = React.useState(false);
+  const [pageSettingOpen, setPageSettingOpen] = React.useState(false);
 
   const [columnSetting, setColumnSetting] = React.useState<ColumnSetting>(() =>
     extractColumnSetting(pageData),
@@ -1158,7 +1158,7 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
     };
   }, []);
 
-  const handleDocumentSettingConfirm = React.useCallback(
+  const handlePageSettingConfirm = React.useCallback(
     (column: ColumnSetting, text: TextStyleSetting, textFrame: ParagraphStyleSetting): void => {
       setColumnSetting(column);
       setTextStyle(text);
@@ -1243,8 +1243,8 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
   const handleDeleteClick = React.useCallback((): void => {
     setDeleteConfirmOpen(true);
   }, []);
-  const handleDocumentSettingOpen = React.useCallback((): void => {
-    setDocumentSettingOpen(true);
+  const handlePageSettingOpen = React.useCallback((): void => {
+    setPageSettingOpen(true);
   }, []);
   const textFrameFrameCount = React.useMemo(
     (): number => selectedLayouts.filter((l) => l.contentType === 'text-frame').length,
@@ -1338,7 +1338,7 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
               showPlaceholderBorders={showPlaceholderBorders}
               onShowPlaceholderBordersChange={setShowPlaceholderBorders}
               editorRole={role}
-              onDocumentSettingOpen={handleDocumentSettingOpen}
+              onPageSettingOpen={handlePageSettingOpen}
             />
           )}
           <div ref={previewRef} className="relative flex-1 min-w-0 min-h-0 bg-muted/90">
@@ -1394,13 +1394,13 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
         </div>
 
         {!isViewer && (
-          <DocumentSettingDialog
-            open={documentSettingOpen}
-            onOpenChange={setDocumentSettingOpen}
+          <PageSettingDialog
+            open={pageSettingOpen}
+            onOpenChange={setPageSettingOpen}
             columnSetting={columnSetting}
             textStyle={textStyle}
             paragraphStyle={paragraphStyle}
-            onConfirm={handleDocumentSettingConfirm}
+            onConfirm={handlePageSettingConfirm}
             pageWidth={width}
             pageHeight={height}
             paddingTop={paddingTop}

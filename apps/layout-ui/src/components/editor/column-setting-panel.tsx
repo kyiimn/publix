@@ -1,6 +1,6 @@
 /**
  * 단 설정 편집 공통 패널.
- * ColumnSettingDialog, DocumentSettingDialog, PageStructDialog가
+ * ColumnSettingDialog, PageSettingDialog, PageStructDialog가
  * 동일한 단 설정 UI(단 수/단 간격/단별 너비/요약)를 공유하도록 추출한 controlled component.
  *
  * - 단 수/간격 변경은 값이 실제로 바뀐 경우에만 콜백을 발화한다.

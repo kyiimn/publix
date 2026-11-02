@@ -1,6 +1,6 @@
 /**
  * 글자/문단 스타일 편집 공통 패널.
- * text-style-dialog, document-setting-dialog, page-struct-dialog이
+ * text-style-dialog, page-setting-dialog, page-struct-dialog이
  * 동일한 UI를 공유하도록 추출한 controlled component.
  *
  * - `Partial<TextStyle>` / `Partial<ParagraphStyle>` 값(엔진 저장값)을 받아 렌더링한다.
