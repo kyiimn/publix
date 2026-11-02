@@ -141,6 +141,10 @@ type RibbonLargeButtonProps = React.ComponentProps<'button'> & {
  * 리본 대형 버튼 — 3행 전체를 차지하는 주요 기능 버튼(Office Paste 패턴).
  * 24px 아이콘 + 하단 라벨 2줄(13px 행높이)로 구성된다.
  *
+ * 마우스 클릭 시 포커스를 가져가지 않는다(mousedown `preventDefault`) —
+ * 편집 영역의 포커스를 빼앗지 않기 위한 리본 규격 동작이다.
+ * 키보드(Tab) 접근은 그대로 유지된다.
+ *
  * @param props - {@link RibbonLargeButtonProps}
  * @returns 대형 버튼 JSX
  * @throws 없음 — 예외를 던지지 않는다.
@@ -159,6 +163,7 @@ export function RibbonLargeButton({
   destructive,
   chevron,
   className,
+  onMouseDown,
   ...props
 }: RibbonLargeButtonProps): React.ReactElement {
   return (
@@ -167,6 +172,10 @@ export function RibbonLargeButton({
       onClick={onClick}
       disabled={disabled}
       aria-pressed={active}
+      onMouseDown={(e: React.MouseEvent<HTMLButtonElement>): void => {
+        e.preventDefault();
+        onMouseDown?.(e);
+      }}
       className={cn(
         'flex h-[70px] min-w-[48px] max-w-[96px] shrink-0 cursor-pointer flex-col items-center justify-center gap-1.5 rounded-none px-1 text-foreground',
         'transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',

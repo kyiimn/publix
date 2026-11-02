@@ -8,7 +8,7 @@ type RibbonButtonProps = {
   'aria-label': string;
   /** 파괴적 동작(삭제 등) 여부 — destructive 색상 적용. */
   destructive?: boolean;
-  /** 포커스 이동 차단 핸들러(편집 textarea 포커스 유지용). */
+  /** 추가 mousedown 핸들러 — 컴포넌트의 포커스 차단(preventDefault) 후에 호출된다. */
   onMouseDown?: (e: React.MouseEvent) => void;
   /** 인라인 스타일(아이콘 색상 틴트 등). */
   style?: React.CSSProperties;
@@ -20,6 +20,10 @@ type RibbonButtonProps = {
  * 리본 소형 아이콘 버튼(22px, 16px 아이콘).
  * 불필요한 패딩이 없는 타이트 규격이며, 기본 ghost 스타일을 쓴다.
  * 토글 상태가 필요하면 {@link RibbonToggleButton}을 사용한다.
+ *
+ * 마우스 클릭 시 포커스를 가져가지 않는다(mousedown `preventDefault`) —
+ * 편집 영역의 포커스를 빼앗지 않기 위한 리본 규격 동작이다.
+ * 키보드(Tab) 접근은 그대로 유지된다.
  *
  * @param props - {@link RibbonButtonProps}
  * @returns 아이콘 버튼 JSX
@@ -47,7 +51,10 @@ export function RibbonButton({
       type="button"
       onClick={onClick}
       disabled={disabled}
-      onMouseDown={onMouseDown}
+      onMouseDown={(e: React.MouseEvent<HTMLButtonElement>): void => {
+        e.preventDefault();
+        onMouseDown?.(e);
+      }}
       style={style}
       className={cn(
         'inline-flex size-[22px] shrink-0 cursor-pointer items-center justify-center rounded-none text-foreground',
@@ -75,7 +82,7 @@ type RibbonToggleButtonProps = {
   disabled?: boolean;
   /** 접근성 라벨 (필수). */
   'aria-label': string;
-  /** 포커스 이동 차단 핸들러(편집 textarea 포커스 유지용). */
+  /** 추가 mousedown 핸들러 — 컴포넌트의 포커스 차단(preventDefault) 후에 호출된다. */
   onMouseDown?: (e: React.MouseEvent) => void;
   /** 인라인 스타일(아이콘 색상 틴트 등). */
   style?: React.CSSProperties;
@@ -87,6 +94,10 @@ type RibbonToggleButtonProps = {
  * 리본 3상태 토글 버튼(22px, 16px 아이콘).
  * 정렬/기울임/오버랩 모드 등 on·off·미지정을 구분하는 토글에 사용한다.
  * 기본은 배경·테두리 없음, hover는 배경만, 켬 상태는 배경+테두리로 강조한다(현대 Office 웹 규격).
+ *
+ * 마우스 클릭 시 포커스를 가져가지 않는다(mousedown `preventDefault`) —
+ * 편집 영역의 포커스를 빼앗지 않기 위한 리본 규격 동작이다.
+ * 키보드(Tab) 접근은 그대로 유지된다.
  *
  * @param props - {@link RibbonToggleButtonProps}
  * @returns 토글 버튼 JSX
@@ -119,7 +130,10 @@ export function RibbonToggleButton({
       aria-pressed={active}
       onClick={onClick}
       disabled={disabled}
-      onMouseDown={onMouseDown}
+      onMouseDown={(e: React.MouseEvent<HTMLButtonElement>): void => {
+        e.preventDefault();
+        onMouseDown?.(e);
+      }}
       style={style}
       className={cn(
         'inline-flex size-[22px] shrink-0 cursor-pointer items-center justify-center rounded-none',

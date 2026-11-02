@@ -47,6 +47,10 @@ type RibbonTabProps = {
  * 리본 탭 단일 버튼.
  * Office 리본의 탭 헤더(24px)에 해당하며, 선택 시 상단 테두리+배경으로 강조한다.
  *
+ * 마우스 클릭 시 포커스를 가져가지 않는다(mousedown `preventDefault`) —
+ * 편집 영역의 포커스를 빼앗지 않기 위한 리본 규격 동작이다.
+ * 키보드(Tab) 접근은 그대로 유지된다.
+ *
  * @param props - {@link RibbonTabProps}
  * @returns 탭 버튼 JSX
  * @throws 없음 — 예외를 던지지 않는다.
@@ -58,6 +62,7 @@ export function RibbonTab({ selected, onClick, children, className }: RibbonTabP
       role="tab"
       aria-selected={selected}
       onClick={onClick}
+      onMouseDown={(e: React.MouseEvent<HTMLButtonElement>): void => e.preventDefault()}
       className={cn(
         'cursor-pointer rounded-t px-3 py-1 text-xs',
         selected
