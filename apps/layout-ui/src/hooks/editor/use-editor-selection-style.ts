@@ -150,6 +150,10 @@ export const useEditorSelectionStyle = ({
     const manager = editManagerRef.current;
     const handleLayoutSelectionChange = (event: EditManagerEvent): void => {
       const layouts = event.selectedLayouts ?? [];
+      // ref를 동기적으로 갱신한다 — useEffect 동기화는 한 렌더 뒤처지므로,
+      // 선택 해제 직후 같은 틱에 발화하는 focusChange가 stale ref를 읽어
+      // 이미 undefined로 해제된 스타일을 다시 채우는 버그를 막는다.
+      selectedLayoutsRef.current = layouts;
       setSelectedLayouts(layouts);
 
       const textFrameLayouts = resolveTextFramesFromLayouts(layouts);
