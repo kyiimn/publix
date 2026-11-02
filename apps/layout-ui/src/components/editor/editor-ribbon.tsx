@@ -277,6 +277,7 @@ const EditorRibbonImpl = React.forwardRef<HTMLDivElement, EditorRibbonProps>(
           <button
             type="button"
             onClick={() => setCollapsed((prev) => !prev)}
+            onMouseDown={(e: React.MouseEvent<HTMLButtonElement>): void => e.preventDefault()}
             aria-label={collapsed ? '리본 펼치기' : '리본 접기'}
             title={collapsed ? '리본 펼치기' : '리본 접기'}
             className="mr-1 flex h-6 shrink-0 cursor-pointer items-center justify-center rounded-sm px-1.5 text-muted-foreground hover:bg-muted hover:text-foreground"
