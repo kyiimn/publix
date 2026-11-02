@@ -388,7 +388,7 @@ export function ArticlePane({
         setFormError('매체를 선택하세요.');
         return;
       }
-      if (!form.uid) return;
+      if (mode === 'edit' && !form.uid) return;
       setFieldErrors({});
       setFormError(null);
       setSubmitting(true);
