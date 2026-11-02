@@ -15,6 +15,7 @@ import {
   RibbonStack,
   RibbonSeparator,
   RibbonLargeButton,
+  RibbonLargeComboBox,
   RibbonToggleButton,
   RibbonUnitInput,
   RibbonComboBox,
@@ -39,10 +40,17 @@ import {
   VerticalAlignTop,
   WidthWide,
 } from '@mui/icons-material';
-import { FONT_WEIGHT_OPTIONS } from '../text-style';
+import { FONT_WEIGHT_OPTIONS, extractHangingState, mergeHangingState } from '../text-style';
 import { getColorHex, type RibbonColorOption, type RibbonFontOption } from '@/components/editor/ribbon/shared';
 import type { RibbonStylePresetOption } from '@/components/editor/ribbon/shared';
-import { LetterSpacingIcon } from '@/icons';
+import {
+  HangLineEndForcedIcon,
+  HangLineEndNoneIcon,
+  HangLineEndStandardIcon,
+  HangLineStartOnIcon,
+  LetterSpacingIcon,
+  WordWrapIcon,
+} from '@/icons';
 import { BoldIcon, Strikethrough, TypeOutline, Underline, X } from 'lucide-react';
 
 const TEXT_ALIGN_OPTIONS: { value: TextAlign; label: string; icon: React.ReactElement; }[] = [
@@ -56,6 +64,12 @@ const VERTICAL_ALIGN_OPTIONS: { value: VerticalAlign; label: string; icon: React
   { value: 'top', label: '위쪽정렬', icon: <VerticalAlignTop fontSize="small" /> },
   { value: 'center', label: '가운데정렬', icon: <VerticalAlignCenter fontSize="small" /> },
   { value: 'bottom', label: '아래쪽정렬', icon: <VerticalAlignBottom fontSize="small" /> },
+];
+
+const LINE_END_OPTIONS: ReadonlyArray<{ value: 'none' | 'standard' | 'always'; label: string; icon: React.ReactElement }> = [
+  { value: 'none', label: '없음', icon: <HangLineEndNoneIcon /> },
+  { value: 'standard', label: '표준', icon: <HangLineEndStandardIcon /> },
+  { value: 'always', label: '강제', icon: <HangLineEndForcedIcon /> },
 ];
 
 type PartialTextStyle = Partial<TextStyle>;
@@ -332,6 +346,37 @@ const TextStyleRibbonGroupImpl = ({
     },
     [onSelectClose],
   );
+
+  const hangingState = extractHangingState(paragraphStyleProp?.hangingPunctuation);
+  const lineEndValue: 'none' | 'standard' | 'always' | null =
+    hangingState.lineEnd === 'always' ? 'always'
+      : hangingState.lineEnd === true ? 'standard'
+        : hangingState.lineEnd === false ? 'none'
+          : null;
+
+  /** 행말걸침 값(combo 선택)을 반영한다. lineStart는 보존한다. */
+  const handleLineEndChange = React.useCallback(
+    (value: 'none' | 'standard' | 'always'): void => {
+      const current = extractHangingState(paragraphStyleProp?.hangingPunctuation);
+      const newLineEnd = value === 'none' ? false : value === 'standard' ? true : 'always';
+      const newLineStart = current.lineStart === undefined ? false : current.lineStart;
+      onParagraphStyleChange({ hangingPunctuation: mergeHangingState(newLineEnd, newLineStart) ?? false });
+    },
+    [paragraphStyleProp, onParagraphStyleChange],
+  );
+
+  /** 행두걸침을 켬/끔 토글한다. lineEnd는 보존한다. */
+  const handleLineStartToggle = React.useCallback((): void => {
+    const current = extractHangingState(paragraphStyleProp?.hangingPunctuation);
+    const newLineEnd = current.lineEnd === undefined ? false : current.lineEnd;
+    const newLineStart = current.lineStart === true ? false : true;
+    onParagraphStyleChange({ hangingPunctuation: mergeHangingState(newLineEnd, newLineStart) ?? false });
+  }, [paragraphStyleProp, onParagraphStyleChange]);
+
+  /** 워드랩을 켬/끔 토글한다. */
+  const handleWordWrapToggle = React.useCallback((): void => {
+    onParagraphStyleChange({ wordWrap: !(paragraphStyleProp?.wordWrap === true) });
+  }, [paragraphStyleProp, onParagraphStyleChange]);
 
   return (
     <>
@@ -793,6 +838,49 @@ const TextStyleRibbonGroupImpl = ({
             </Tooltip>
           </RibbonRow>
         </RibbonStack>
+      </RibbonGroup>
+      <RibbonGroup label="금칙처리">
+        <Tooltip>
+          <TooltipTrigger
+            render={(props) => (
+              <RibbonLargeButton
+                {...props}
+                icon={<HangLineStartOnIcon className="size-6" />}
+                label="행두걸침"
+                active={hangingState.lineStart === true}
+                onClick={handleLineStartToggle}
+                disabled={paragraphStyleDisabled}
+              />
+            )}
+          />
+          <TooltipContent>행두걸침 (행 시작 문장부호 걸침)</TooltipContent>
+        </Tooltip>
+        <RibbonLargeComboBox
+          value={lineEndValue}
+          onValueChange={(v) => {
+            if (v !== null) handleLineEndChange(v);
+          }}
+          options={LINE_END_OPTIONS}
+          placeholder="행말걸침"
+          labelPrefix="행말걸침"
+          disabled={paragraphStyleDisabled}
+          onMouseDown={preventFocus}
+        />
+        <Tooltip>
+          <TooltipTrigger
+            render={(props) => (
+              <RibbonLargeButton
+                {...props}
+                icon={<WordWrapIcon className="size-6" />}
+                label="워드랩"
+                active={paragraphStyleProp?.wordWrap === true}
+                onClick={handleWordWrapToggle}
+                disabled={paragraphStyleDisabled}
+              />
+            )}
+          />
+          <TooltipContent>워드랩 (영문·숫자 단위 줄바꿈)</TooltipContent>
+        </Tooltip>
       </RibbonGroup>
     </>
   );

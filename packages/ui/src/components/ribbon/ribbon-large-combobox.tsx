@@ -19,6 +19,11 @@ type RibbonLargeComboBoxProps<T extends string> = {
   options: ReadonlyArray<RibbonLargeComboBoxOption<T>>;
   /** 값이 없을 때 트리거 하단에 표시할 placeholder 라벨. */
   placeholder?: string;
+  /**
+   * 트리거 라벨 접두어 — 선택 시 `"접두어-선택라벨"`로, 미선택 시 접두어만 표시한다.
+   * 선택값만으로는 무엇을 나타내는지 알기 어려울 때(예: "행말걸침-없음") 사용한다.
+   */
+  labelPrefix?: string;
   /** "없음" 선택 가능 여부. true면 목록 맨 앞에 null 항목 추가. */
   nullable?: boolean;
   /** "없음" 항목 라벨. */
@@ -61,6 +66,7 @@ export function RibbonLargeComboBox<T extends string>({
   onValueChange,
   options,
   placeholder,
+  labelPrefix,
   nullable = false,
   nullLabel = '없음',
   disabled = false,
@@ -70,6 +76,10 @@ export function RibbonLargeComboBox<T extends string>({
 }: RibbonLargeComboBoxProps<T>): React.ReactElement {
   const [open, setOpen] = React.useState(false);
   const current = options.find((o) => o.value === value);
+
+  const triggerLabel = current
+    ? labelPrefix ? `${labelPrefix}-${current.label}` : current.label
+    : labelPrefix ?? placeholder ?? '';
 
   const handleOpenChange = React.useCallback(
     (next: boolean): void => {
@@ -105,7 +115,7 @@ export function RibbonLargeComboBox<T extends string>({
         </span>
         <span className="flex min-h-[26px] flex-col items-center text-[11px] leading-[13px]">
           <span className={cn('line-clamp-2 text-center', current ? 'text-foreground' : 'text-muted-foreground')}>
-            {current?.label ?? placeholder ?? ''}
+            {triggerLabel}
           </span>
           <ChevronDown className="size-3 shrink-0 text-muted-foreground" />
         </span>

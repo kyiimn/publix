@@ -54,9 +54,16 @@ import {
   VerticalAlignCenter,
   VerticalAlignTop,
   WidthWide,
-  WrapText,
 } from '@mui/icons-material';
-import { LetterSpacingIcon } from '@/icons';
+import {
+  HangLineEndForcedIcon,
+  HangLineEndNoneIcon,
+  HangLineEndStandardIcon,
+  HangLineStartNoneIcon,
+  HangLineStartOnIcon,
+  LetterSpacingIcon,
+  WordWrapIcon,
+} from '@/icons';
 import { Strikethrough, TypeOutline, Underline, CaseSensitive } from 'lucide-react';
 
 type PartialTextStyle = Partial<TextStyle>;
@@ -81,14 +88,14 @@ const VERTICAL_ALIGN_OPTIONS: { value: VerticalAlign; icon: React.ReactElement }
 ];
 
 const LINE_END_OPTIONS = [
-  { value: false, label: '없음' },
-  { value: true, label: '표준' },
-  { value: 'always' as const, label: '강제' },
+  { value: false, label: '없음', Icon: HangLineEndNoneIcon },
+  { value: true, label: '표준', Icon: HangLineEndStandardIcon },
+  { value: 'always' as const, label: '강제', Icon: HangLineEndForcedIcon },
 ] as const;
 
 const LINE_START_OPTIONS = [
-  { value: false, label: '없음' },
-  { value: true, label: '켬' },
+  { value: false, label: '없음', Icon: HangLineStartNoneIcon },
+  { value: true, label: '켬', Icon: HangLineStartOnIcon },
 ] as const;
 
 /** 장식선(underline/breakline/outline) 토글 버튼 정의 */
@@ -624,7 +631,8 @@ export function TextStylePanel({
               onClick={() => handleHangingLineEndChange(opt.value)}
               aria-label={`행말 걸침 ${opt.label}`}
             >
-              {opt.label}
+              <opt.Icon />
+              <span>{opt.label}</span>
             </Button>
           ))}
         </ButtonGroup>
@@ -652,7 +660,8 @@ export function TextStylePanel({
               onClick={() => handleHangingLineStartChange(opt.value)}
               aria-label={`행두 걸침 ${opt.label}`}
             >
-              {opt.label}
+              <opt.Icon />
+              <span>{opt.label}</span>
             </Button>
           ))}
         </ButtonGroup>
@@ -660,7 +669,7 @@ export function TextStylePanel({
 
       {/* 워드랩 — 영문·숫자 단위 줄바꿈 */}
       <div className="flex items-center gap-2">
-        <WrapText fontSize="small" className="shrink-0 text-muted-foreground" />
+        <WordWrapIcon size={20} className="shrink-0 text-muted-foreground" />
         <span className="text-sm text-muted-foreground w-16 shrink-0">워드랩</span>
         <Switch
           size="default"
