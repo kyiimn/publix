@@ -42,6 +42,7 @@
 - `columns`/`gap`/`width`/`height`/`flipLayout`은 **페이지(면) 단위** 속성. 문서 레벨의
   동명 필드는 "새 페이지 추가 시 기본값"일 뿐 실제 면 값이 아니다.
 - "문서 설정" 다이얼로그는 실제로 **면 설정**이어야 한다(`pages[0]` 편집).
+  → **완료** (§16): `DocumentSettingDialog` → `PageSettingDialog`, 라벨 `면 설정`.
 - pdf-gen은 다중 페이지일 때 **단일 PDF 파일 안에 페이지 여러 장**을 생성해야 한다.
 
 ---
@@ -418,8 +419,11 @@ cd packages/layout-element && pnpm build
 
 ## 10. 알려진 잔여 항목 / 후속 작업
 
-1. **헤더/템플릿 storage 파일**은 여전히 단일 페이지(children 루트) 형식.
-   지면(PageLayout)과 달리 `DocumentData`로 전환되지 않았다 — 별도 후속 가능.
+1. **~~헤더/템플릿 storage 파일~~** — **처리 완료**. `layout-doc-loader.ts`의
+   `loadHeaderPage`/`loadTemplatePage`가 저장 파일을 `normalizeDocumentData`로
+   읽도록 수정했다. 이제 레거시(children 루트)와 신형(pages) 헤더/템플릿 파일을
+   모두 정상 로드한다. 편집기 저장(`getPageData`)은 이미 `DocumentData`(pages)를
+   반환하므로 신규 저장 파일은 자동으로 DocumentData 형식이 된다.
 2. **스레딩(stories) 활성화 시 pdf-gen**: 현재 pdf-gen은 페이지별 `PageEngine` 순회라서
    크로스 페이지 텍스트 스레딩을 반영하지 못한다. stories가 실제로 쓰이게 되면
    `DocumentEngine`+`adoptPageEngines` 기반으로 확장 필요(§5.1 주석).
@@ -428,3 +432,246 @@ cd packages/layout-element && pnpm build
    `LayoutDocument`의 `appendChildData`/`removeChildData`를 활용할 수 있다.
 4. **런타임 스모크 테스트** 미실시: 타입체크·테스트는 통과했지만 dev 서버 기반
    end-to-end 검증(§9.2)은 아직 하지 않았다.
+
+---
+
+## 11. 후속 세션에서 발견·수정한 버그 (로딩 실패)
+
+초기 마이그레이션에서 **타입만 바꿔서는 잡히지 않는 5번째 런타임 버그**가 있었다:
+**편집기 진입점(`ensureIdsDeep`)이 레거시 데이터를 정규화하지 않아 프레임이 전부
+유실**되는 문제. 이로 인해 마이그레이션 **이전에 생성된 지면**(예: PageLayout
+`children` 루트 형식)이 layout-ui 지면편집에서 **빈 지면으로** 열렸다.
+
+### 원인
+
+`LayoutEditor`는 `initialPageData`를 받아
+`applyRoleToDocumentData(ensureIdsDeep(initialPageData), role)`로 변환하는데,
+`ensureIdsDeep`이 `data.pages ?? []`만 순회하고 레거시 루트 `children`을 무시했다:
+
+```
+ensureIdsDeep(legacy { children: [frames] })  // pages undefined
+→ { ...legacy, pages: [] }                    // children은 루트에 남지만 pages 비어 있음
+→ applyRoleToDocumentData → pages[0] 없음 → children=[]
+→ element.data = { pages: [] }                // normalizeDocumentData는 pages가 이미
+                                             // "정의됨"이므로 래핑하지 않음 → 빈 지면
+```
+
+핵심 함정: `LayoutDocumentElement.data` setter가 내부에서 `normalizeDocumentData`를
+호출하지만, 그 **이전에** `ensureIdsDeep`이 레거시 `children`을 이미 버렸기 때문에
+정규화가 "너무 늦었다".
+
+### 수정
+
+| 위치 | 수정 |
+| ---- | ---- |
+| `apps/layout-ui/src/components/editor/layout-editor-utils.ts` `ensureIdsDeep` | 첫 줄에서 `normalizeDocumentData(data)`로 정규화 후 `pages` 순회 (지면·면머리·템플릿 편집기/미리보기 전 경로 공통 수정) |
+| `apps/api/src/modules/editor/page-layout/layout-doc-loader.ts` `loadHeaderPage`/`loadTemplatePage` | `stored.children` 직접 접근 → `normalizeDocumentData(stored).pages?.[0]?.children` (헤더/템플릿 → 지면 빌드 경로 수정, 잔여#1) |
+
+이 수정으로 레거시 파일은 읽기 시 자동 래핑되어 하위호환이 유지된다. 저장 경로는
+이미 `DocumentData`(pages)를 반환하므로 별도 마이그레이션 스크립트는 불필요하다.
+
+---
+
+## 12. 후속 세션 2 — 편집 계층 전수조사·수정 (layout-element)
+
+초기 마이그레이션은 **데이터 플로우**만 전환하고 **편집 컨트롤러 계층**은
+문서-호스트 대응이 누락되어, 지면 편집기에서 드래그 삽입(프레임 그리기) 등이
+전면 불능이었다. 편집 계층 전수조사 후 수정했다.
+
+### 다중 페이지 편집 의미론 (확정 계약)
+
+- **삽입(insert)**: 마우스가 **처음 눌린(press) 페이지가 편집 페이지**다.
+  그 드래그의 삽입 컨테이너·후보 탐색 스코프가 된다.
+- **place-gun**: 클릭 지점의 페이지가 주입 컨테이너다 (미리보기도 동일).
+- **move/reparent**: **페이지 간 이동이 가능**하다 — 일반 move 드래그 중 커서가
+  타 페이지 위로 넘어가면 reparent 시각화(자유 이동+하이라이트)로 전환하고
+  드롭 시 그 페이지로 reparent된다. reparent 모드는 처음부터 페이지 무관.
+
+### 전수조사 결과 — 문서-호스트 호환성
+
+**깨져 있던 지점 (수정)**:
+
+| 위치 | 문제 | 수정 |
+| ---- | ---- | ---- |
+| `edit/insert-controller.ts` | `_getRootContainer` 문서-호스트 throw, `_findTargetContainer` 양 분기 null → 삽입 불능 | press 지점 편집 페이지(`_dragPage`) 해석 + 후보 탐색 스코핑 |
+| `edit/place-gun-controller.ts` | `_findPatternContainer` 폴백 null(페이지 히트 폐기), `_updatePreview` 미리보기 숨김 | 히트 스택에서 페이지 캡처, 커서 지점 페이지 해석 |
+| `edit/layout-edit-controller.ts` | move 모드 페이지 간 이동 불가 | cross-page 시각화 전환 + 드롭 시 `_tryReparent` |
+
+**문서-호스트에서 이미 정상이던 지점 (검증 완료)**: 선택(click/marquee/우클릭 —
+`composedPath` 기반), 이동/리사이즈 클램핑(`parentModel`/`closest` 프레임 기준),
+alt-드래그 복제, 텍스트/이미지 편집(프레임 기준), `editableRootId`(문서 id가
+parentElement 체인에서 발견 — `_isWithinEditableRoot`), `visibleGuide`/`ppm`/
+`storyEngine`(EditManagerHost 계약 구현), `editManager` 해석 체인(frame→page→document 위임).
+
+### 구현 핵심
+
+- `EditManager.resolvePageAtPoint(clientX, clientY)` — 편집 페이지 해석의 단일 경로.
+  독립 페이지 호스트(레거시)면 호스트 자신, 문서 호스트면 `elementsFromPoint` 스택의 페이지
+  + **rect containment 폴백**(드래그 frame이 지점을 가릴 때).
+- `_tryReparent`의 좌표 변환은 화면 rect 기반이라 **페이지 간 오프셋이 자동 반영** —
+  컨테이너가 어떤 페이지든 정확히 환산된다.
+- move↔cross-page 시각화 전환 시 잔여 `transform`/`reparentOutside` 정리
+  (세션 내 왕복 전환 대응).
+- `editableRootId` 편집기(면머리/광고)는 root frame 필터가 페이지 간 이동을 자동 차단한다.
+
+### 재검증(후속 세션 3)에서 발견·수정한 결함
+
+실제 브라우저 검증 스크립트(`scripts/verify-document-edit.mjs` — 2페이지 문서에서
+신뢰 마우스 이벤트로 insert/move/reparent 전 시나리오 검증)를 작성해 돌린 결과
+3건의 실결함을 발견·수정했다:
+
+| # | 결함 | 수정 |
+| - | ---- | ---- |
+| 1 | **다중 선택 reparent 무효** — `dragMoved` 플래그가 활성 frame에만 설정되어 대상의 reparent 조건이 원래부터 항상 거짓 (rAF 시각 팔로우와 드롭 결과 불일치) | 임계값 통과 시 모든 드래그 대상에 `dragMoved` 전파 |
+| 2 | **히트 테스트 가림** — 부모 밖으로 나온 드래그 frame(transform)이 드롭 지점을 가려 `elementsFromPoint` 스택에 타 페이지가 없음 → 크로스페이지 move·reparent 전면 실패 (rAF follow/스냅백 오실레이션 포함) | 부모 밖 진입 시점에만 `pointer-events: none` 지연 억제(가림 무력화) + `resolvePageAtPoint` rect 폴백 + `_findReparentContainer` 최종 폴백의 커서 페이지 우선 |
+| 3 | **억제 시점 회귀** — 드래그 시작부터 억제하면 mouseup/click의 브라우저 히트 타깃이 페이지로 리타깃되어 **더블클릭 편집 진입(이미지/텍스트 모드)이 사멸** (verify-image-edit-mode 64항목 중 1 실패로 실측 검출) | 억제를 부모 밖 진입 시점으로 지연 — 단순 클릭/더블클릭 히트 타깃 불변 |
+
+검증 (전 항목 통과): 서브모듈 `pnpm build` ✅ · `verify-document-edit.mjs` 31항목 ✅
+(신규 — insert press-페이지/배경 no-op/같은 페이지 회귀/크로스페이지 move·다중선택·reparent/data round-trip)
+· `verify-image-edit-mode.mjs` 64항목 ✅ (회귀 복원) · `verify-text-click-focus` · `verify-dom-diff`
+· `verify-engine-node` 25항목 ✅ · layout-ui `tsc` · api typecheck · pdf-gen tsc+vitest(6) ✅.
+문서: `EDITING_LAYOUT.md` §4.5.1, `EDITING_INSERT.md` §5.4, 서브모듈 `AGENTS.md` 스크립트 목록 갱신.
+
+---
+
+## 13. 후속 세션 4 — 레거시 정규화 padding 유실 (우측 전용 여백)
+
+사용자 보고: 지면 `e7bacb38-…`을 열면 **여백이 우측에만** 보인다.
+저장 파일 검사 결과 **데이터는 정상** — 4면 padding 10mm + 6단×57.67mm + gap 5
+(컬럼+간격 합 371mm = 391 − 10 − 10, 그리드 정합). 원인은
+`normalizeDocumentData`의 레거시 래핑이 **padding 4면을 pages[0]에 복사하지
+않은 것**: 페이지 padding이 0으로 유실되면 그리드가 좌측 0부터 시작해
+컬럼 폭 합계(371mm)보다 남은 폭이 전부 우측에 쌓인다. pdf-gen도 같은
+정규화를 거치므로 **레거시 파일의 인쇄 좌표도 함께 어긋나는** 결함이었다.
+
+수정: `types/layout/document.type.ts` — 레거시 래핑에 `paddingTop/Right/Bottom/Left`
+복사 (문서 레벨 "새 페이지 기본값"은 기존대로 유지).
+
+검증: 실제 저장 파일로 정규화 단위 검증(4면 10mm 보존 + 그리드 정합) ✅ ·
+`verify-document-edit.mjs`에 레거시 정규화 4항목 영구 추가(총 35항목) ✅ ·
+회귀(engine-node 25 / image-edit 64) ✅ · 앱 타입체크·테스트 ✅.
+
+---
+
+## 14. 후속 세션 5 — 지면 1쪽씩 표시 (기본 spreadPages 2 → 1)
+
+사용자 보고: "지면을 열면 한번에 2쪽씩 보여주는 것 같다".
+
+원인: `spreadPages`(펼침면 구성 페이지 수) 기본값이 **2(양면 펼침)**이었다.
+지면 1개 + `pageStart: 'right'`(국배판)인 상태에서 `_layoutPageOrder`는
+문서를 **2페이지 폭(펼침면)으로 호스팅**하고 유일한 지면을 **우측 슬롯**
+에 배치한다 — 좌측 절반이 빈 채 "2쪽씩 보이는" 화면이 된다.
+(실측: e7bacb38-… 문서의 호스트가 391mm가 아니라 782mm로 생성됨.)
+
+변경 (기본값 전수, 5곳):
+
+| 위치 | 변경 |
+|---|---|
+| `types/layout/document.type.ts` — `normalizeDocumentData` | 신형·레거시 양 경로 `spreadPages ?? 2` → `?? 1` |
+| `types/layout/document.type.ts` — `DocumentData.spreadPages` JSDoc | 기본값 2(양면) → 1(단면, 한쪽씩) |
+| `components/layout/document.element.ts` | `_spreadPages` 필드 기본값 2 → 1 |
+| `engine/layout-document.ts` — `createDocumentSkeleton` | `spreadPages: 2` → `1` (API 지면 파일 생성 경로) |
+| `apps/layout-ui/src/routes/planner/header/$uid.tsx` | 헤더 편집기 문서 조립 `spreadPages: 2` → `1` |
+
+저장 파일에는 `spreadPages`가 없으므로(§13 확인 — 전부 레거시 형식) 전부
+정규화 기본값을 탄다 — 기존 지면 전부 1쪽씩 표시로 전환된다.
+
+검증: 브라우저 실측 — e7bacb38-… 데이터(391×545 + padding 10 + 6단)로
+`LayoutDocumentElement` 생성 시 **호스트 폭 391mm(한 지면)**, 지면 left
+0mm, 그리드 시작 10mm(padding 반영) ✅ · `verify-document-edit.mjs` 35항목 ✅
+· `verify-image-edit-mode` 64항목 ✅ · `verify-engine-node` 25항목 ✅ ·
+layout-ui tsc · api typecheck · pdf-gen tsc+테스트(6) ✅.
+
+---
+
+## 15. 후속 세션 6 — 지면추가 시 면 번호를 지면데이터에 반영
+
+사용자 요청: "지면계획에서 일일지면계획이나 지면추가, 아니면 지면열기에서
+지면추가를 통해 지면을 추가하면 해당 페이지번호가 지면데이터에 반영되어야
+한다."
+
+### 배경
+
+지면추가는 3개 경로가 있고, 전부 `InitialLayoutBuilder.build()`로 초기 지면
+문서를 조립한다:
+
+1. 일일지면계획(daily-plan) → `_syncLayoutFiles` → `createInitialPageLayout`
+2. 지면계획 > 지면추가 → POST `/editor/page-layout/new` → `createNewPage`
+3. 지면열기 > 지면추가 → POST `/editor/page-layout`(INIT 상태 판) → `create`
+
+이 지면 파일은 단일 페이지(`pages: [PageData]`)이므로, `pages[0].pageNumber`
+에 `PagePlan.page`(면 번호)를 넣는 것이 요청의 요지다. pageNumber는 문서
+레벨·페이지 레벨 양쪽에 존재하는 "1-based, 문서 순서"의 페이지 식별자다.
+
+### 변경 1 — API: `InitialLayoutBuilder.build()`에서 면 번호 주입
+
+`apps/api/src/modules/editor/page-layout/initial-layout-builder.ts`:
+
+```ts
+// 4. 지면 페이지 번호(면 번호)를 지면 데이터(pages[0].pageNumber)에 반영한다.
+const pages = doc.pages ?? [];
+if (pages[0]) {
+  pages[0] = { ...pages[0], pageNumber: plan.page };
+}
+```
+
+`build()` 내에서 `plan.page`(면 번호)를 `pages[0].pageNumber`에 넣는다.
+`loadHeaderPage`/`loadTemplatePage`/`buildSkeleton`이 모두 `pages[0]`을
+보장하므로(§3.1), 3개 경로 전부 커버된다. `createAdLayoutWithFile`(광고
+지면)도 `build()`를 경유하므로 함께 반영된다.
+
+### 변경 2 — 렌더링: `_layoutPageOrder` 선행 빈 행 소비 버그 수정
+
+면 번호가 `pageNumber`로 들어가면(예: 3면 → `pageNumber: 3`),
+`LayoutDocumentElement._layoutPageOrder`가 **pageNumber를 슬롯 번호로
+해석**해 `rowOfSlot(3) = 2`에 배치한다. 그런데 JSDoc은 "선행 빈 행은
+소비하지 않는다"고 명시하는데 **코드는 선행 갭도 소비**하고 있었다 —
+`lastRow = -1`에서 시작해 `skipped = row - (lastRow + 1) = 2`를 그대로
+`cursorTop += skipped * docHeight`로 소진. 결과: 3면 지면이 2페이지
+아래(1090mm)로 밀려 렌더가 깨진다.
+
+```ts
+// 수정 전 — 선행 갭도 소비 (JSDoc 위반, 렌더 깨짐)
+const skipped = row - (lastRow + 1);
+
+// 수정 후 — 첫 행은 선행 갭을 소비하지 않는다 (문서 상단 0에 고정)
+const skipped = lastRow === -1 ? 0 : row - (lastRow + 1);
+```
+
+기존 동작 회귀: `pageNumber` 없는 문서(= 기존 저장 파일 전부)는
+`rowOfSlot(1) = 0` → 첫 행 → top 0 — **변경 없음**.
+
+### 검증
+
+| 검증 | 결과 |
+|---|---|
+| 단일 지면 pageNumber=3(3면): 페이지 top 0mm, 호스트 높이 1페이지(545mm) | ✅ |
+| pageNumber 왕복(빌드 후 `doc.data`로 재추출) | 3 보존 ✅ |
+| `verify-document-edit.mjs` 35항목 | ✅ |
+| `verify-image-edit-mode` 64항목 | ✅ |
+| `verify-engine-node` 25항목 | ✅ |
+| api typecheck · layout-ui tsc · pdf-gen tsc+테스트(6) | ✅ |
+
+---
+
+## 16. 후속 세션 7 — "문서설정" → "면설정"
+
+라벨과 식별자를 함께 바꿨다.
+
+| 항목 | 변경 |
+|---|---|
+| 파일명 | `popover/document-setting-dialog.tsx` → `popover/page-setting-dialog.tsx` |
+| 컴포넌트 | `DocumentSettingDialog` → `PageSettingDialog` |
+| 타입 | `DocumentSettingDialogProps` → `PageSettingDialogProps` |
+| DialogTitle | `문서 설정` → `면 설정` |
+| aria-label | `문서설정` → `면설정` |
+| 세로쓰기 라벨 | `문서설정` → `면설정` |
+| TooltipContent | `문서설정` → `면설정` |
+
+주석 언급(`column-setting-panel`, `text-style`, `text-style-panel`)도
+`document-setting-dialog` → `page-setting-dialog`로 갱신했다.
+`PageSettingDialog`는 `popover/index.ts` → `editor/index.ts` 이중 re-export를
+거쳐 `layout-editor.tsx`로 소비된다.
+
+검증: `layout-ui tsc --noEmit` ✅ · 잔여 `문서설정`/`DocumentSetting` 문자열
+0 (grep) ✅ · `api typecheck` ✅.
