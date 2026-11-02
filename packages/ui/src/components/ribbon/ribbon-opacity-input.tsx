@@ -15,7 +15,10 @@ type RibbonOpacityInputProps = {
 
 /**
  * 리본 투명도 입력(22px) — 숫자 입력 + 포커스 시 하단 슬라이더 팝오버.
- * ±버튼 없이 숫자 입력·화살표 키·슬라이더로 조정한다.
+ * ±버튼 없이 숫자 입력·화살표 키·휠 스크롤·슬라이더로 조정한다.
+ *
+ * 마우스 휠은 입력창 위 호버와 열린 팝오버 양쪽에서 1%씩 증감하며,
+ * 휠 이벤트를 소비해 페이지 스크롤을 막는다.
  *
  * @param props - {@link RibbonOpacityInputProps}
  * @returns 투명도 입력 JSX
@@ -37,6 +40,36 @@ export function RibbonOpacityInput({
 
   const clamp = React.useCallback((v: number): number => Math.min(100, Math.max(0, Math.round(v))), []);
 
+  /** 1% 스텝 증감 — 화살표 키와 휠이 공유한다. */
+  const stepValue = React.useCallback(
+    (direction: 1 | -1): void => {
+      onValueChange(clamp(value + direction));
+    },
+    [onValueChange, clamp, value],
+  );
+
+  const inputRef = React.useRef<HTMLInputElement | null>(null);
+  const popupRef = React.useRef<HTMLDivElement | null>(null);
+
+  // 휠 스크롤 증감 — React onWheel은 passive 리스너라 preventDefault가 무시되므로
+  // native listener를 부착한다. `open` 의존성은 팝오버가 마운트된 뒤 재부착하기 위함이다.
+  React.useEffect(() => {
+    const onWheel = (e: WheelEvent): void => {
+      if (disabled) return;
+      e.preventDefault();
+      stepValue(e.deltaY < 0 ? 1 : -1);
+    };
+    const targets = [inputRef.current, popupRef.current];
+    for (const el of targets) {
+      el?.addEventListener('wheel', onWheel, { passive: false });
+    }
+    return () => {
+      for (const el of targets) {
+        el?.removeEventListener('wheel', onWheel);
+      }
+    };
+  }, [disabled, stepValue, open]);
+
   return (
     <PopoverPrimitive.Root open={open} onOpenChange={setOpen}>
       <PopoverPrimitive.Trigger
@@ -49,10 +82,16 @@ export function RibbonOpacityInput({
           'disabled:pointer-events-none disabled:bg-muted/40 disabled:text-muted-foreground disabled:opacity-60',
           className,
         )}
-        render={(triggerProps) => (
+        render={({ ref: triggerRef, ...triggerProps }) => (
           <input
             {...triggerProps}
             {...props}
+            // Base UI 트리거 ref와 입력창 ref를 병합한다 — 트리거 ref를 덮어쓰면 팝오버 앵커가 깨진다.
+            ref={(el: HTMLInputElement | null): void => {
+              inputRef.current = el;
+              if (typeof triggerRef === 'function') triggerRef(el);
+              else if (triggerRef) (triggerRef as React.RefObject<HTMLInputElement | null>).current = el;
+            }}
             disabled={disabled}
             className={cn('text-center', triggerProps.className)}
             type="text"
@@ -64,8 +103,8 @@ export function RibbonOpacityInput({
             }}
             onFocus={() => setOpen(true)}
             onKeyDown={(e) => {
-              if (e.key === 'ArrowUp') { e.preventDefault(); onValueChange(clamp(value + 1)); }
-              if (e.key === 'ArrowDown') { e.preventDefault(); onValueChange(clamp(value - 1)); }
+              if (e.key === 'ArrowUp') { e.preventDefault(); stepValue(1); }
+              if (e.key === 'ArrowDown') { e.preventDefault(); stepValue(-1); }
             }}
           />
         )}
@@ -74,6 +113,7 @@ export function RibbonOpacityInput({
         <PopoverPrimitive.Positioner className="z-100000" sideOffset={4} align="center" side="bottom">
           <PopoverPrimitive.Popup
             data-slot="ribbon-opacity-input-popup"
+            ref={popupRef}
             className="flex w-40 flex-col gap-2 border bg-popover p-2 shadow-md"
             onKeyDown={(e) => { if (e.key === 'Escape') setOpen(false); }}
           >

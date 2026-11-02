@@ -6,7 +6,7 @@ import { cn } from '../../lib/utils';
 type RibbonSliderInputProps = {
   /** 현재 값. `null`이면 빈 표시(미선택 또는 다중 선택 혼합). */
   value: number | null;
-  /** 값 변경 콜백. 슬라이더 드래그·입력 커밋·화살표 키 시 호출된다. 항상 숫자만 전달한다. */
+  /** 값 변경 콜백. 슬라이더 드래그·입력 커밋·화살표 키·휠 스크롤 시 호출된다. 항상 숫자만 전달한다. */
   onValueChange: (value: number) => void;
   /** 최솟값. 슬라이더/입력/화살표 키에만 적용된다. */
   min?: number;
@@ -31,6 +31,9 @@ type RibbonSliderInputProps = {
  * 설정할 수 있다. 회전 각도(0~360°)처럼 범위가 정해진 숫자 입력에 사용한다.
  * `value`가 `null`이면 숫자 입력은 비워 표시하고, 팝오버 값 라벨은 `—`로 표기한다.
  * 사용자가 슬라이더/입력으로 값을 정하면 항상 숫자로 커밋한다.
+ *
+ * 마우스 휠 스크롤로 `step`만큼 증감한다 — 입력창 위 호버와 열린 팝오버
+ * 양쪽에서 작동하며, 휠 이벤트를 소비해 페이지 스크롤을 막는다.
  *
  * @param props - {@link RibbonSliderInputProps}
  * @returns 슬라이더 입력 JSX
@@ -69,6 +72,36 @@ export function RibbonSliderInput({
     [min, max],
   );
 
+  /** 스텝 증감 — 화살표 키와 휠이 공유한다. `value`가 null이면 0에서 시작한다. */
+  const stepValue = React.useCallback(
+    (direction: 1 | -1): void => {
+      onValueChange(clamp((isNull ? 0 : (value as number)) + direction * step));
+    },
+    [onValueChange, clamp, isNull, value, step],
+  );
+
+  const inputRef = React.useRef<HTMLInputElement | null>(null);
+  const popupRef = React.useRef<HTMLDivElement | null>(null);
+
+  // 휠 스크롤 증감 — React onWheel은 passive 리스너라 preventDefault가 무시되므로
+  // native listener를 부착한다. `open` 의존성은 팝오버가 마운트된 뒤 재부착하기 위함이다.
+  React.useEffect(() => {
+    const onWheel = (e: WheelEvent): void => {
+      if (disabled) return;
+      e.preventDefault();
+      stepValue(e.deltaY < 0 ? 1 : -1);
+    };
+    const targets = [inputRef.current, popupRef.current];
+    for (const el of targets) {
+      el?.addEventListener('wheel', onWheel, { passive: false });
+    }
+    return () => {
+      for (const el of targets) {
+        el?.removeEventListener('wheel', onWheel);
+      }
+    };
+  }, [disabled, stepValue, open]);
+
   return (
     <PopoverPrimitive.Root open={open} onOpenChange={setOpen}>
       <PopoverPrimitive.Trigger
@@ -81,10 +114,16 @@ export function RibbonSliderInput({
           'disabled:pointer-events-none disabled:bg-muted/40 disabled:text-muted-foreground disabled:opacity-60',
           className,
         )}
-        render={(triggerProps) => (
+        render={({ ref: triggerRef, ...triggerProps }) => (
           <input
             {...triggerProps}
             {...props}
+            // Base UI 트리거 ref와 입력창 ref를 병합한다 — 트리거 ref를 덮어쓰면 팝오버 앵커가 깨진다.
+            ref={(el: HTMLInputElement | null): void => {
+              inputRef.current = el;
+              if (typeof triggerRef === 'function') triggerRef(el);
+              else if (triggerRef) (triggerRef as React.RefObject<HTMLInputElement | null>).current = el;
+            }}
             disabled={disabled}
             className={cn('text-center', isNull && 'text-muted-foreground', triggerProps.className)}
             type="text"
@@ -96,8 +135,8 @@ export function RibbonSliderInput({
             }}
             onFocus={() => setOpen(true)}
             onKeyDown={(e) => {
-              if (e.key === 'ArrowUp') { e.preventDefault(); onValueChange(clamp((isNull ? 0 : (value as number)) + step)); }
-              if (e.key === 'ArrowDown') { e.preventDefault(); onValueChange(clamp((isNull ? 0 : (value as number)) - step)); }
+              if (e.key === 'ArrowUp') { e.preventDefault(); stepValue(1); }
+              if (e.key === 'ArrowDown') { e.preventDefault(); stepValue(-1); }
             }}
           />
         )}
@@ -106,6 +145,7 @@ export function RibbonSliderInput({
         <PopoverPrimitive.Positioner className="z-100000" sideOffset={4} align="center" side="bottom">
           <PopoverPrimitive.Popup
             data-slot="ribbon-slider-input-popup"
+            ref={popupRef}
             className="flex w-40 flex-col gap-2 border bg-popover p-2 shadow-md"
             onKeyDown={(e) => { if (e.key === 'Escape') setOpen(false); }}
           >
