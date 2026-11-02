@@ -55,6 +55,7 @@ export type FrameStyle = {
   zIndex: number;
   role: FrameRole;
   priority: number;
+  rotation: number;
 };
 
 /** 다중 선택 시 충돌 필드는 `undefined`로 표기되는 부분 프레임 스타일. */

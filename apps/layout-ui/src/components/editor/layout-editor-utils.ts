@@ -571,6 +571,7 @@ export const computeSelectionFrameStyle = (layouts: readonly LayoutElement[]): P
     zIndex: first.zIndex,
     role: first.role,
     priority: first.priority,
+    rotation: first.rotation ?? 0,
   };
 
   for (let i = 1; i < frames.length; i++) {
@@ -591,6 +592,7 @@ export const computeSelectionFrameStyle = (layouts: readonly LayoutElement[]): P
     if (next.zIndex !== b.zIndex) delete next.zIndex;
     if (next.role !== b.role) delete next.role;
     if (next.priority !== b.priority) delete next.priority;
+    if (next.rotation !== (b.rotation ?? 0)) delete next.rotation;
   }
   return next;
 };
@@ -799,6 +801,7 @@ export const applyPopoverFrameStyle = (
         case 'zIndex': frame.zIndex = value === undefined ? 0 : Math.max(0, Math.min(value as number, Z_INDEX_MAX_LAYOUT)); break;
         case 'role': if (value !== undefined) frame.role = value as FrameRole; break;
         case 'priority': if (value !== undefined) frame.priority = value as number; break;
+        case 'rotation': if (value !== undefined) frame.rotation = value as number; break;
         default: break;
       }
     }

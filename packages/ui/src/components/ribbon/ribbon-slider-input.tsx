@@ -1,0 +1,130 @@
+import * as React from 'react';
+import { Popover as PopoverPrimitive } from '@base-ui/react/popover';
+import { Slider } from '../ui/slider';
+import { cn } from '../../lib/utils';
+
+type RibbonSliderInputProps = {
+  /** 현재 값. `null`이면 빈 표시(미선택 또는 다중 선택 혼합). */
+  value: number | null;
+  /** 값 변경 콜백. 슬라이더 드래그·입력 커밋·화살표 키 시 호출된다. 항상 숫자만 전달한다. */
+  onValueChange: (value: number) => void;
+  /** 최솟값. 슬라이더/입력/화살표 키에만 적용된다. */
+  min?: number;
+  /** 최댓값. 슬라이더/입력/화살표 키에만 적용된다. */
+  max?: number;
+  /** 슬라이더/화살표 키 증감량. */
+  step?: number;
+  /** 단위 접미사 (예: "°"). 빈 문자열이면 미표시. */
+  unit?: string;
+  /** 비활성화 여부. */
+  disabled?: boolean;
+  /** 추가 className (너비 지정용). */
+  className?: string;
+  /** 접근성 라벨. */
+  'aria-label'?: string;
+};
+
+/**
+ * 리본 슬라이더 입력(22px) — 숫자 입력 + 포커스 시 하단 슬라이더 팝오버.
+ *
+ * {@link RibbonOpacityInput}을 일반화한 컴포넌트로, `min`/`max`/`step`/`unit`을
+ * 설정할 수 있다. 회전 각도(0~360°)처럼 범위가 정해진 숫자 입력에 사용한다.
+ * `value`가 `null`이면 숫자 입력은 비워 표시하고, 팝오버 값 라벨은 `—`로 표기한다.
+ * 사용자가 슬라이더/입력으로 값을 정하면 항상 숫자로 커밋한다.
+ *
+ * @param props - {@link RibbonSliderInputProps}
+ * @returns 슬라이더 입력 JSX
+ * @throws 없음 — 예외를 던지지 않는다.
+ *
+ * @example
+ * ```tsx
+ * <RibbonSliderInput
+ *   value={frameStyle?.rotation ?? null}
+ *   onValueChange={(v) => onFrameStyleChange({ rotation: v })}
+ *   min={0}
+ *   max={360}
+ *   step={1}
+ *   unit="°"
+ *   disabled={selectedLayoutCount === 0}
+ *   className="w-14"
+ * />
+ * ```
+ */
+export function RibbonSliderInput({
+  value,
+  onValueChange,
+  min = 0,
+  max = 100,
+  step = 1,
+  unit = '',
+  disabled = false,
+  className,
+  ...props
+}: RibbonSliderInputProps): React.ReactElement {
+  const [open, setOpen] = React.useState(false);
+  const isNull = value === null || value === undefined;
+
+  const clamp = React.useCallback(
+    (v: number): number => Math.min(max, Math.max(min, v)),
+    [min, max],
+  );
+
+  return (
+    <PopoverPrimitive.Root open={open} onOpenChange={setOpen}>
+      <PopoverPrimitive.Trigger
+        data-slot="ribbon-slider-input-trigger"
+        nativeButton={false}
+        disabled={disabled}
+        className={cn(
+          'inline-flex h-[22px] w-12 items-center border border-input bg-background px-0.5 text-xs tabular-nums',
+          'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+          'disabled:pointer-events-none disabled:bg-muted/40 disabled:text-muted-foreground disabled:opacity-60',
+          className,
+        )}
+        render={(triggerProps) => (
+          <input
+            {...triggerProps}
+            {...props}
+            disabled={disabled}
+            className={cn('text-center', isNull && 'text-muted-foreground', triggerProps.className)}
+            type="text"
+            inputMode="numeric"
+            value={isNull ? '' : String(value)}
+            onChange={(e) => {
+              const v = parseInt(e.target.value, 10);
+              if (!isNaN(v)) onValueChange(clamp(v));
+            }}
+            onFocus={() => setOpen(true)}
+            onKeyDown={(e) => {
+              if (e.key === 'ArrowUp') { e.preventDefault(); onValueChange(clamp((isNull ? 0 : (value as number)) + step)); }
+              if (e.key === 'ArrowDown') { e.preventDefault(); onValueChange(clamp((isNull ? 0 : (value as number)) - step)); }
+            }}
+          />
+        )}
+      />
+      <PopoverPrimitive.Portal>
+        <PopoverPrimitive.Positioner className="z-100000" sideOffset={4} align="center" side="bottom">
+          <PopoverPrimitive.Popup
+            data-slot="ribbon-slider-input-popup"
+            className="flex w-40 flex-col gap-2 border bg-popover p-2 shadow-md"
+            onKeyDown={(e) => { if (e.key === 'Escape') setOpen(false); }}
+          >
+            <Slider
+              min={min}
+              max={max}
+              step={step}
+              value={[isNull ? min : (value as number)]}
+              onValueChange={(v) => {
+                const next = Array.isArray(v) ? v[0] : v;
+                if (next != null) onValueChange(clamp(next));
+              }}
+            />
+            <span className="text-center text-xs text-muted-foreground tabular-nums">
+              {isNull ? '—' : `${value}${unit}`}
+            </span>
+          </PopoverPrimitive.Popup>
+        </PopoverPrimitive.Positioner>
+      </PopoverPrimitive.Portal>
+    </PopoverPrimitive.Root>
+  );
+}

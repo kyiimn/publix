@@ -1,3 +1,4 @@
+export * from './angle.icon';
 export * from './border-all.icon';
 export * from './border-bottom.icon';
 export * from './border-left.icon';

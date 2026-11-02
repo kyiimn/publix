@@ -18,6 +18,7 @@ import {
   RibbonLargeButton,
   RibbonUnitInput,
   RibbonOpacityInput,
+  RibbonSliderInput,
   RibbonComboBox,
 } from '@publix/ui';
 import { Trash2, FlipHorizontal, Droplets, Pin, X, ArrowUpToLineIcon, ArrowRightToLineIcon, ArrowDownToLineIcon, ArrowLeftToLineIcon } from 'lucide-react';
@@ -27,6 +28,7 @@ import {
   BringToFront,
   SendBackward,
   SendToBack,
+  AngleIcon,
   BorderTopIcon,
   BorderRightIcon,
   BorderBottomIcon,
@@ -482,6 +484,26 @@ const FrameRibbonGroupImpl = ({
               />
               <TooltipContent>배경 투명도</TooltipContent>
             </Tooltip>
+          </RibbonRow>
+        </RibbonStack>
+      </RibbonGroup>
+      <RibbonGroup label="회전">
+        <RibbonStack>
+          <RibbonRow>
+            <div className="flex items-center gap-0.5">
+              <AngleIcon className="size-3.5 shrink-0 text-muted-foreground" />
+              <RibbonSliderInput
+                value={frameStyle?.rotation ?? null}
+                onValueChange={(v) => onFrameStyleChange({ rotation: v })}
+                min={0}
+                max={360}
+                step={1}
+                unit="°"
+                disabled={disabled}
+                className="w-14"
+                aria-label="프레임 회전 각도"
+              />
+            </div>
           </RibbonRow>
         </RibbonStack>
       </RibbonGroup>
