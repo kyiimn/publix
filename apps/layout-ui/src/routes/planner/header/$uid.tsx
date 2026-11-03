@@ -118,12 +118,15 @@ function HeaderFormPage(): React.ReactElement {
   const [isDirty, setIsDirty] = React.useState(false);
 
   // ── 페이지 구조 목록 로드 ────────────────────────────────────────────
+  // 편집 모드에서는 레코드의 매체를 기준으로 조회한다 — 작업공간 매체 전환이
+  // 목록을 교체해 selectedPageStruct가 사라지면 편집 내용이 지워진다.
+  const structMediaUid = selectedUid === null ? (workspaceMediaUid ?? '') : formMediaUid;
   React.useEffect(() => {
     let cancelled = false;
     void (async () => {
       try {
         const qs = buildQueryString({
-          ...(workspaceMediaUid ? { mediaUid: workspaceMediaUid } : {}),
+          ...(structMediaUid ? { mediaUid: structMediaUid } : {}),
         });
         const result = await fetchApi<PageStructListResponse>(`/code/page-struct${qs}`);
         if (!cancelled && result) {
@@ -134,29 +137,30 @@ function HeaderFormPage(): React.ReactElement {
       }
     })();
     return () => { cancelled = true; };
-  }, [workspaceMediaUid]);
+  }, [structMediaUid]);
 
-  // ── 폼 초기화 / 기존 면머리 로드 ──────────────────────────────────────
+  // ── 새 면머리 기본값 — 작업공간 매체 전환 시 재설정 ──────────────────
   React.useEffect(() => {
-    if (selectedUid === null) {
-      // 새 면머리 작성 모드
-      const currentMediaUid = workspaceMediaUid ?? '';
-      setFormMediaUid(currentMediaUid);
-      const firstPageStruct = pageStructs.find((ps) => ps.mediaUid === currentMediaUid);
-      setFormPageStructUid(firstPageStruct?.uid ?? '');
-      setFormName(INITIAL_NAME);
-      setFormDescription(INITIAL_DESCRIPTION);
-      setFormHeight(INITIAL_HEIGHT);
-      setInjectedPageData(null);
-      setIsDirty(false);
-      setFormError(null);
-      setFieldErrors({});
-      setDeleteAlertOpen(false);
-      setLoadingHeader(false);
-      return;
-    }
+    if (selectedUid !== null) return;
+    const currentMediaUid = workspaceMediaUid ?? '';
+    setFormMediaUid(currentMediaUid);
+    const firstPageStruct = pageStructs.find((ps) => ps.mediaUid === currentMediaUid);
+    setFormPageStructUid(firstPageStruct?.uid ?? '');
+    setFormName(INITIAL_NAME);
+    setFormDescription(INITIAL_DESCRIPTION);
+    setFormHeight(INITIAL_HEIGHT);
+    setInjectedPageData(null);
+    setIsDirty(false);
+    setFormError(null);
+    setFieldErrors({});
+    setDeleteAlertOpen(false);
+    setLoadingHeader(false);
+  }, [selectedUid, workspaceMediaUid]);
 
-    // 기존 면머리 수정 모드
+  // ── 기존 면머리 로드 — selectedUid에만 의존한다 ────────────────────────
+  // 매체 전환까지 dep에 넣으면 로드가 재실행되어 편집 내용을 조용히 덮어쓴다.
+  React.useEffect(() => {
+    if (selectedUid === null) return;
     let cancelled = false;
     setLoadingHeader(true);
     setFormError(null);
@@ -193,7 +197,7 @@ function HeaderFormPage(): React.ReactElement {
     })();
 
     return () => { cancelled = true; };
-  }, [selectedUid, workspaceMediaUid]);
+  }, [selectedUid]);
 
   // `pageStructs`가 비동기로 로드된 뒤 새 면머리 모드의 기본 지면구조를 잡기 위한 보정.
   React.useEffect(() => {
@@ -234,47 +238,14 @@ function HeaderFormPage(): React.ReactElement {
       setIsDirty(false);
     }
 
-    const current = editorRef.current?.getPageData();
-    if (current) {
-      const editableWidth = selectedPageStruct.data.width - selectedPageStruct.data.paddingLeft - selectedPageStruct.data.paddingRight;
-      const page = current.pages?.[0];
-      const children = Array.isArray(page?.children)
-        ? page.children.map((child) =>
-          child.type === 'frame' && child.role === 'header'
-            ? { ...child, left: selectedPageStruct.data.paddingLeft, width: editableWidth, height: formHeight }
-            : child,
-        )
-        : (page?.children ?? []);
-      const merged: DocumentData = {
-        ...current,
-        width: selectedPageStruct.data.width,
-        height: selectedPageStruct.data.height,
-        paddingTop: selectedPageStruct.data.paddingTop,
-        paddingBottom: selectedPageStruct.data.paddingBottom,
-        paddingLeft: selectedPageStruct.data.paddingLeft,
-        paddingRight: selectedPageStruct.data.paddingRight,
-        columns: selectedPageStruct.data.columns,
-        gap: selectedPageStruct.data.gap,
-        paragraphStyle: selectedPageStruct.data.paragraphStyle,
-        textStyle: selectedPageStruct.data.textStyle,
-        pages: [{
-          ...(page ?? {}),
-          width: selectedPageStruct.data.width,
-          height: selectedPageStruct.data.height,
-          paddingTop: selectedPageStruct.data.paddingTop,
-          paddingBottom: selectedPageStruct.data.paddingBottom,
-          paddingLeft: selectedPageStruct.data.paddingLeft,
-          paddingRight: selectedPageStruct.data.paddingRight,
-          columns: selectedPageStruct.data.columns,
-          gap: selectedPageStruct.data.gap,
-          paragraphStyle: selectedPageStruct.data.paragraphStyle,
-          textStyle: selectedPageStruct.data.textStyle,
-          children,
-        }],
-      };
-      setInjectedPageData(merged);
-      setIsDirty(false);
-    } else {
+    // 엔진은 리소스 주입 전까지 기본 빈 문서를 반환한다. 이 시점에 엔진
+    // 데이터를 병합하면 로드된(또는 생성된) 내용을 빈 문서로 덮어쓴다 —
+    // 주입 전에는 React 상태의 injectedPageData를 기존 내용으로 병합한다.
+    const current = editorRef.current?.getPageData() ?? null;
+    const hasContent = current !== null && (current.pages?.[0]?.children?.length ?? 0) > 0;
+    const base = hasContent ? current : injectedPageData;
+
+    if (base === null) {
       const editableWidth = selectedPageStruct.data.width - selectedPageStruct.data.paddingLeft - selectedPageStruct.data.paddingRight;
       const pageGeom = {
         width: selectedPageStruct.data.width,
@@ -308,6 +279,46 @@ function HeaderFormPage(): React.ReactElement {
       };
       setInjectedPageData(data);
       setIsDirty(false);
+    } else {
+      const editableWidth = selectedPageStruct.data.width - selectedPageStruct.data.paddingLeft - selectedPageStruct.data.paddingRight;
+      const page = base.pages?.[0];
+      const children = Array.isArray(page?.children)
+        ? page.children.map((child) =>
+          child.type === 'frame' && child.role === 'header'
+            ? { ...child, left: selectedPageStruct.data.paddingLeft, width: editableWidth, height: formHeight }
+            : child,
+        )
+        : (page?.children ?? []);
+      const merged: DocumentData = {
+        ...base,
+        width: selectedPageStruct.data.width,
+        height: selectedPageStruct.data.height,
+        paddingTop: selectedPageStruct.data.paddingTop,
+        paddingBottom: selectedPageStruct.data.paddingBottom,
+        paddingLeft: selectedPageStruct.data.paddingLeft,
+        paddingRight: selectedPageStruct.data.paddingRight,
+        columns: selectedPageStruct.data.columns,
+        gap: selectedPageStruct.data.gap,
+        paragraphStyle: selectedPageStruct.data.paragraphStyle,
+        textStyle: selectedPageStruct.data.textStyle,
+        pages: [{
+          ...(page ?? {}),
+          width: selectedPageStruct.data.width,
+          height: selectedPageStruct.data.height,
+          paddingTop: selectedPageStruct.data.paddingTop,
+          paddingBottom: selectedPageStruct.data.paddingBottom,
+          paddingLeft: selectedPageStruct.data.paddingLeft,
+          paddingRight: selectedPageStruct.data.paddingRight,
+          columns: selectedPageStruct.data.columns,
+          gap: selectedPageStruct.data.gap,
+          paragraphStyle: selectedPageStruct.data.paragraphStyle,
+          textStyle: selectedPageStruct.data.textStyle,
+          children,
+        }],
+      };
+      setInjectedPageData(merged);
+      // 주의: 병합은 편집 내용을 보존하는 경로다 — dirty를 소거하면
+      // 이후 이탈 시 변경사항이 확인 없이 소실된다. 소거하지 않는다.
     }
   }, [selectedPageStruct, formHeight, formPageStructUid, selectedUid]);
 
