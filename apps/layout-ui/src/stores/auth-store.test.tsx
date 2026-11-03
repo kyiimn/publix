@@ -68,9 +68,9 @@ describe('getRedirectPath', () => {
     expect(getRedirectPath(user)).toBe('/planner');
   });
 
-  it('returns /editor when only isEditor is true', () => {
+  it('returns /editor/{-$uid} when only isEditor is true', () => {
     const user = makeUser({ isEditor: true });
-    expect(getRedirectPath(user)).toBe('/editor');
+    expect(getRedirectPath(user)).toBe('/editor/{-$uid}');
   });
 
   it("returns '/print-control' when no roles are true", () => {

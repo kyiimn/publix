@@ -29,8 +29,8 @@ const AuthContext = createContext<AuthContextType | null>(null);
 export const getRedirectPath = (user: MeResponse): RedirectPath => {
   if (user.isAdmin) return '/admin';
   if (user.isPlanner) return '/planner';
-  if (user.isEditor) return '/editor';
-  if (user.isAd) return '/ad-editor';
+  if (user.isEditor) return '/editor/{-$uid}';
+  if (user.isAd) return '/ad-editor/{-$uid}';
   return '/print-control';
 };
 

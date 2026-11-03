@@ -1,5 +1,5 @@
 import * as React from 'react';
-import { createFileRoute, redirect } from '@tanstack/react-router';
+import { createFileRoute, redirect, useNavigate } from '@tanstack/react-router';
 import {
   FolderOpen,
   X,
@@ -38,6 +38,7 @@ import { useWorkspace } from '@/contexts/workspace-context';
 import { AdEditorDialogProvider } from '@/contexts/ad-editor-dialog-context';
 import { UnitProvider } from '@/contexts/unit-context';
 import { useUnsavedChangesGuard } from '@/hooks/use-unsaved-changes-guard';
+import { useEditorUidParamSync } from '@/hooks/use-editor-uid-param-sync';
 import { SidebarAutoToggle } from '@/hooks/use-sidebar-auto-toggle';
 import { fetchApi, ApiError, buildQueryString, getErrorMessage, createLogger } from '@publix/core';
 import { setLock, clearLock, transitionLock, peekLock } from '@/lib/layout-lock';
@@ -111,7 +112,7 @@ const extractAdUid = (page: DocumentData): string | undefined => {
   return findAdFrameContentUid(page.children);
 };
 
-export const Route = createFileRoute('/ad-editor')({
+export const Route = createFileRoute('/ad-editor/{-$uid}')({
   beforeLoad: ({ context }) => {
     if (context.auth.isLoading) return;
     const { isAdmin, isAd } = context.auth.user ?? {};
@@ -125,6 +126,8 @@ export const Route = createFileRoute('/ad-editor')({
 function AdEditorPage(): React.ReactElement {
   const { mediaUid } = useWorkspace();
   const { user } = useAuth();
+  const { uid: urlUid } = Route.useParams();
+  const navigate = useNavigate();
   const [pubDate, setPubDate] = React.useState<string>(today());
 
   // ── 편집 상태 (기존 $uid.tsx + index.tsx 흡수) ─────────────────────────
@@ -139,6 +142,10 @@ function AdEditorPage(): React.ReactElement {
   const isPressed = pageStatus === 'PRESS';
 
   const isClosingRef = React.useRef(false);
+
+  /** editingUid의 최신값 미러 — 닫기 진행 중 다른 지면이 열렸는지 감지한다. */
+  const editingUidRef = React.useRef<string | null>(editingUid);
+  editingUidRef.current = editingUid;
 
   const editorRef = React.useRef<LayoutEditorHandle>(null);
 
@@ -239,16 +246,58 @@ function AdEditorPage(): React.ReactElement {
     if (!editingUid) return;
     const uid = editingUid;
     isClosingRef.current = true;
-    await closeLayout(uid);
-    clearLock('ad-editor', uid);
-    setEditingUid(null);
-    setInjectedPageData(null);
-    setEditorMetadata(undefined);
-    setIsDirty(false);
-    setAdLayout(null);
-    setPageStatus(null);
-    setCurrentEditionUid('');
+    try {
+      await closeLayout(uid);
+      // 닫기 진행 중 다른 지면이 열렸으면 새 편집 상태를 보존한다 —
+      // 초기화가 새 지면을 지우고 lock B를 누수시키는 것을 방지한다.
+      if (editingUidRef.current !== uid) return;
+      clearLock('ad-editor', uid);
+      setEditingUid(null);
+      setInjectedPageData(null);
+      setEditorMetadata(undefined);
+      setIsDirty(false);
+      setAdLayout(null);
+      setPageStatus(null);
+      setCurrentEditionUid('');
+    } finally {
+      // 닫기 우회 플래그를 복원한다 — true로 남으면 이후 편집 세션의
+      // dirty 가드(confirmIfDirty, useBlocker)가 영구적으로 비활성화된다.
+      isClosingRef.current = false;
+    }
   }, [editingUid, closeLayout]);
+
+  // ── URL optional path param ↔ 편집 상태 동기화 ─────────────────────────
+  // state(editingUid)가 원천이고 URL은 mirror + deep link 진입점이다.
+  // 동작 원리와 remount 회피 근거는 useEditorUidParamSync JSDoc 참조.
+  /**
+   * 편집 중 지면 uid를 URL(optional path param)에 반영하거나 제거한다.
+   *
+   * @param uid - URL에 반영할 지면 uid. `null`이면 bare 경로(`/ad-editor`)로 되돌린다
+   * @returns void — navigate는 fire-and-forget이다
+   */
+  const syncUrl = React.useCallback((uid: string | null): void => {
+    void navigate({ to: '/ad-editor/{-$uid}', params: { uid: uid ?? undefined }, replace: true });
+  }, [navigate]);
+
+  /**
+   * URL 기반 open이 완료되기 전에 라우트를 떠난 경우, 획득된 lock을 반납한다.
+   *
+   * @param uid - open이 완료된 지면 uid
+   * @returns void — close API는 fire-and-forget이다
+   */
+  const handleAbandonedOpen = React.useCallback((uid: string): void => {
+    void closeLayout(uid);
+    clearLock('ad-editor', uid);
+  }, [closeLayout]);
+
+  const { isSyncing } = useEditorUidParamSync({
+    urlUid,
+    editingUid,
+    openLayout,
+    closeLayout: handleClose,
+    mirrorToUrl: syncUrl,
+    onAbandonedOpen: handleAbandonedOpen,
+  });
 
   /**
    * 열린 광고 지면의 매체에 지정된 교정프린터(사용중) 존재 여부를 조회한다.
@@ -553,6 +602,8 @@ function AdEditorPage(): React.ReactElement {
   }, [pubDate, openDialogOpen, handleOpenPage]);
 
   const handleSelectPage = React.useCallback((uid: string): void => {
+    // deep link open이 진행 중이면 무시한다 (완료 후 다시 시도할 수 있다).
+    if (!isEditing && isSyncing) return;
     const proceed = async (): Promise<void> => {
       const ok = await openLayout(uid);
       if (ok) setOpenDialogOpen(false);
@@ -563,7 +614,7 @@ function AdEditorPage(): React.ReactElement {
       (): void => { void proceed(); },
     )) return;
     void proceed();
-  }, [confirmIfDirty, openLayout]);
+  }, [confirmIfDirty, isEditing, isSyncing, openLayout]);
 
   // ── 광고지역 설정 다이얼로그 ──────────────────────────────────────────
   const handleSetAdRegion = React.useCallback((item: AdLayoutListResponse['items'][number]): void => {
@@ -738,6 +789,11 @@ function AdEditorPage(): React.ReactElement {
                       initialEditorMetadata={editorMetadata}
                     />
                   </div>
+                </div>
+              ) : urlUid !== undefined && isSyncing ? (
+                <div className="flex h-full flex-col items-center justify-center gap-3">
+                  <div className="h-8 w-8 animate-spin rounded-full border-4 border-muted border-t-primary" />
+                  <p className="text-sm text-muted-foreground">광고 지면을 불러오는 중입니다.</p>
                 </div>
               ) : (
                 <div className="flex h-full items-center justify-center">

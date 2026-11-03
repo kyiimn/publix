@@ -26,8 +26,8 @@ import type { RedirectPath } from '@/types';
 const SCREEN_OPTIONS: { value: RedirectPath; label: string }[] = [
   { value: '/admin', label: '관리' },
   { value: '/planner', label: '지면계획' },
-  { value: '/editor', label: '지면편집' },
-  { value: '/ad-editor', label: '광고편집' },
+  { value: '/editor/{-$uid}', label: '지면편집' },
+  { value: '/ad-editor/{-$uid}', label: '광고편집' },
   { value: '/print-control', label: '공정모니터링' },
   { value: '/desk', label: '데스크' },
 ];
@@ -41,9 +41,9 @@ function canAccess(path: RedirectPath, user: { isAdmin?: boolean; isPlanner?: bo
       return user.isPlanner === true || user.isAdmin === true;
     case '/desk':
       return user.isUse === true || user.isAdmin === true;
-    case '/editor':
+    case '/editor/{-$uid}':
       return user.isEditor === true || user.isPlanner === true || user.isAdmin === true;
-    case '/ad-editor':
+    case '/ad-editor/{-$uid}':
       return user.isAd === true || user.isAdmin === true;
     case '/print-control':
       return true;
@@ -56,10 +56,10 @@ function canAccess(path: RedirectPath, user: { isAdmin?: boolean; isPlanner?: bo
 function currentScreenFromPath(pathname: string): RedirectPath {
   if (pathname.startsWith('/admin')) return '/admin';
   if (pathname.startsWith('/planner')) return '/planner';
-  if (pathname.startsWith('/ad-editor')) return '/ad-editor';
+  if (pathname.startsWith('/ad-editor')) return '/ad-editor/{-$uid}';
   if (pathname.startsWith('/print-control')) return '/print-control';
   if (pathname.startsWith('/desk')) return '/desk';
-  return '/editor';
+  return '/editor/{-$uid}';
 }
 
 export function SidebarUserNav(): React.ReactElement {
@@ -74,11 +74,15 @@ export function SidebarUserNav(): React.ReactElement {
 
   const handleScreenChange = React.useCallback(
     (value: string | null) => {
-      if (value) {
-        void navigate({ to: value as RedirectPath });
+      if (!value || value === currentScreen) return;
+      if (value === '/editor/{-$uid}' || value === '/ad-editor/{-$uid}') {
+        // params 미지정 시 현재 uid를 상속하므로, 명시적으로 제거해 bare로 진입한다.
+        void navigate({ to: value, params: { uid: undefined } });
+        return;
       }
+      void navigate({ to: value as Exclude<RedirectPath, '/editor/{-$uid}' | '/ad-editor/{-$uid}'> });
     },
-    [navigate],
+    [navigate, currentScreen],
   );
 
   const handleLogout = React.useCallback(() => {

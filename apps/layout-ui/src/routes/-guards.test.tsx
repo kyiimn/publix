@@ -5,7 +5,7 @@ import type { MeResponse } from '@publix/dto';
 
 import { Route as AdminRoute } from '@/routes/admin';
 import { Route as PlannerRoute } from '@/routes/planner/index';
-import { Route as EditorRoute } from '@/routes/editor';
+import { Route as EditorRoute } from '@/routes/editor/{-$uid}';
 import { Route as PrintControlRoute } from '@/routes/print-control';
 
 // ── Fixtures ──────────────────────────────────────────────────────────

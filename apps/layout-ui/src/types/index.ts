@@ -18,8 +18,12 @@ export type AuthActions = {
   loadUser: () => Promise<void>;
 };
 
-/** Role-based redirect paths after authentication. */
-export type RedirectPath = '/admin' | '/planner' | '/editor' | '/ad-editor' | '/desk' | '/print-control';
+/**
+ * Role-based redirect paths after authentication.
+ * Values are registered route path templates — 지면편집/광고지면편집 are
+ * optional path param routes, so their entries are the route templates.
+ */
+export type RedirectPath = '/admin' | '/planner' | '/editor/{-$uid}' | '/ad-editor/{-$uid}' | '/desk' | '/print-control';
 
 /** Merged shape exposed by AuthProvider — state + actions. */
 export type AuthContextType = AuthState & AuthActions;
