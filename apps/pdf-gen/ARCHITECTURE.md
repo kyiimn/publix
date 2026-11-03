@@ -37,7 +37,7 @@ Five independent branches run in polling loops:
 | Logger | `@publix/core` (shared) |
 | PDF library | pdf-lib + @pdf-lib/fontkit |
 | Imaging | `@publix/imaging` (clip path, mask, color conversion) |
-| Layout engine | `layout-element` (PageEngine, run directly in Node.js) - `extractPostData()` extracts printPostData |
+| Layout engine | `layout-element` (PageEngine + DocumentEngine, run directly in Node.js) - `extractPostData()` extracts printPostData via adopted page engines |
 | External tools | Ghostscript (`gs`), ImageMagick (`magick`), Inkscape, Potrace |
 | Database | `@publix/db` (Prisma) |
 
@@ -51,7 +51,7 @@ pdf-gen/
 │   ├── document-pdf/           # Shared module - page JSON → PDF generation pipeline
 │   │   ├── index.ts            # barrel export
 │   │   ├── generate-document-pdf.ts # generateDocumentPdf() - single pipeline entry point
-│   │   ├── extract-post-data.ts # Extracts printPostData via PageEngine (layout-element) in Node.js
+│   │   ├── extract-post-data.ts # Extracts printPostData via DocumentEngine + adopted PageEngines (layout-element) in Node.js — stories cross-page threading included, per-page streaming with page-by-page engine/base64 release
 │   │   ├── render-pdf.ts       # Builds PDF with pdf-lib (text/image/border)
 │   │   ├── load-fonts.ts       # Loads fonts from DB + base64 conversion
 │   │   ├── load-colors.ts      # Loads CMYK colors from DB
@@ -80,6 +80,9 @@ pdf-gen/
 │       ├── image-to-pdf-snippet.ts # Image → PDF snippet (clip path + crop)
 │       ├── sleep.ts            # Promise-based sleep
 │       └── utils.ts            # isFileValid, quietUnlink
+├── scripts/
+│   ├── measure-render-peak-memory.ts # Peak-memory benchmark (chunked vs single-document rendering, phase-separated)
+│   └── verify-render-integrity.ts # Real-data image integrity verification (single-chunk vs chunked+xref merge: raster/text/inkcov diff)
 ├── icc/
 │   ├── WAN-IFRAnewspaper26v5.icc     # ICC profile for newspaper printing (CMYK output)
 │   └── WAN-IFRAnewspaper26v5_gr.icc  # ICC profile for newspaper printing (GRAY output, single B plate)
@@ -119,8 +122,8 @@ PrintControl (status=INIT)
   → fetchPrintControl('INIT')
   → updateStatus(PRESS_PDF_GEN)
   → readPrintControlFile()       # read layout JSON
-  → generateDocumentPdf()        # document-pdf shared module (see below)
-  → storage.writeRaw()           # store press-pdf
+  → generateDocumentPdf()       # document-pdf shared module (see below)
+  → storage.copyRaw()            # store press-pdf (streaming copy from pdfPath)
   → output copy (enablePressPdf)
   → updateStatus(PDF|TIFF|COMPLETE)
 ```
@@ -131,9 +134,9 @@ PrintControl (status=INIT)
 generateDocumentPdf({ companyUid, pageData })
   → loadFonts() + loadColors()   # load resources from DB (injectable for preloading)
   → inlineImages()               # image URLs → base64 + collect real paths
-  → extractPostData()            # PageEngine (Node.js) → printPostData (mm)
-  → renderPdf()                  # build CMYK PDF with pdf-lib
-  → { pdfBuffer, realImages, pageData }    # the caller decides the storage location
+  → extractPostData()            # DocumentEngine + adopted PageEngines (Node.js) → per-page printPostData stream (mm) — engines/base64 released page-by-page
+  → renderPdf()                  # build CMYK PDF with pdf-lib (consumes the stream one page at a time; chunks of PDF_RENDER_CHUNK_PAGES merged in-process by the pure-Node xref merge — no external tool)
+  → { pdfPath }                  # on-disk PDF (temp dir) — the caller stream-copies it (storage.copyRaw / fs.copyFile)
 ```
 
 ### PDF branch
@@ -188,7 +191,7 @@ ProofPrintControl (status=INIT)
 - Prefer built-in Node.js APIs over external packages where feasible
 - Shared logger is provided by `@publix/core` - do not introduce a separate logger package
 - `@publix/imaging` provides clip path extraction, mask rendering, color conversion, and image-to-PDF conversion - do not re-implement these
-- `layout-element` is the Web Component layout engine - import only its Node.js engine layer (`PageEngine` + `FontLoaderEngineImpl`/`ColorRegistryEngineImpl`) in `extractPostData()`. The custom elements / IIFE bundle are browser-only artifacts and must not be imported in Node.js code.
+- `layout-element` is the Web Component layout engine - import only its Node.js engine layer (`PageEngine` + `DocumentEngine` + `FontLoaderEngineImpl`/`ColorRegistryEngineImpl`) in `extractPostData()`. The custom elements / IIFE bundle are browser-only artifacts and must not be imported in Node.js code.
 
 ## LINT POLICY
 
@@ -226,3 +229,4 @@ The host running the proof branch must satisfy the following. Otherwise all proo
 | `STORAGE_BASE_DIR` | Storage root path | `../../../../storage` (relative path) |
 | `PUBLIX_TEMP_DIR` | Temporary working directory | System temp directory |
 | `POTRACE_BACKEND` | Potrace execution backend (`wasm` or `cli`) | `wasm` |
+| `PDF_RENDER_CHUNK_PAGES` | PDF rendering chunk size — pages per pdf-lib chunk before a merge (memory bound for very large documents) | `50` |

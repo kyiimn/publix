@@ -18,7 +18,7 @@ The core goals of the `press` branch are as follows.
 
 1. Query the `PrintControl` rows targeted for printing from the DB.
 2. Load the layout JSON, fonts, colors, and images.
-3. Run the `layout-element` `PageEngine` directly in Node.js to extract rendering coordinates (mm) per character/image/frame.
+3. Run the `layout-element` engines directly in Node.js — one `PageEngine` per page, all adopted into a `DocumentEngine` — to extract rendering coordinates (mm) per character/image/frame, with cross-page story (text-threading) distribution applied at the document level.
 4. Using the extracted coordinates, draw the CMYK PDF directly with `pdf-lib` and external imaging tools.
 5. Save the finished PDF to storage and to the output target (LOCAL/FTP).
 6. Transition the status to the next step (PDF/TIFF/COMPLETE).
@@ -48,9 +48,10 @@ Below is a flow diagram showing the whole pipeline at a glance.
          └────────────────────┼────────────────────┘
                               ▼
               ┌───────────────────────────────┐
-              │ extractPostData()              │
-              │ (PageEngine, Node.js)      │
-              │  └─ extract printPostData (mm) │
+               │ extractPostData()              │
+               │ (DocumentEngine + PageEngines,│
+               │  Node.js)                     │
+               │  └─ extract printPostData (mm) │
               └───────────────┬───────────────┘
                               │
                               ▼
@@ -62,7 +63,7 @@ Below is a flow diagram showing the whole pipeline at a glance.
                               │
                               ▼
               ┌───────────────────────────────┐
-              │ storage.writeRaw()            │
+               │ storage.copyRaw()             │
               │ press-pdf/{companyUid}/{yyyy}/{MM}/{dd}/{uid}.pdf
               └───────────────┬───────────────┘
                               │
@@ -243,9 +244,9 @@ const { pageData: inlinedDoc, realImages } = await inlineImages(pageData, target
 
 ---
 
-## 3. printPostData Extraction (PageEngine, Node.js)
+## 3. printPostData Extraction (DocumentEngine + PageEngine, Node.js)
 
-This step is the most important part of the whole pipeline. It runs the `layout-element` `PageEngine` directly in a Node.js environment to compute the layout, then extracts each element's rendering coordinates (mm), per-character coordinates, fonts, character width ratios, and CMYK colors.
+This step is the most important part of the whole pipeline. It runs the `layout-element` engines directly in a Node.js environment to compute the layout — a `PageEngine` per page, all adopted into a `DocumentEngine` — then extracts each element's rendering coordinates (mm), per-character coordinates, fonts, character width ratios, and CMYK colors. The document-level pass distributes story (text-threading) chains across pages before extraction, so continued text frames (stored without `content`) print their share of the story.
 
 The implementation generates printPostData using only the engine layer. All coordinate units are **mm**, and the engine's grid/metric calculations are the source of truth.
 
@@ -256,8 +257,11 @@ The implementation generates printPostData using only the engine layer. All coor
 ```typescript
 import {
   PageEngine,
+  DocumentEngine,
   FontLoaderEngineImpl,
   ColorRegistryEngineImpl,
+  normalizeDocumentData,
+  type DocumentData,
   type PageData,
   type PrintPostData,
   type CMYKColorSet,
@@ -278,24 +282,53 @@ await fontLoader.init(fontInputs);       // parse fonts with opentype.js
 - `ColorRegistryEngineImpl` is a lightweight registry that only provides color name → CMYK value lookups. It does not fetch `color.json` and uses only the injected `colorSet`.
 - `FontLoaderEngineImpl` removes the `FontFace`/`document.fonts` dependency and only performs opentype.js parsing. `init()` decodes base64 and prepares glyph metrics with `opentype.parse()`; a failure to parse an individual font quietly skips only that font.
 
-### 3.2 Running PageEngine
+### 3.2 Page Engine Build and Document-Level Thread Pass
+
+The extraction runs in two stages, then returns a **per-page lazy stream** (`AsyncIterable`) so that only one page's print data is alive at a time while the renderer consumes it.
+
+**Stage 1 — per-page build (PageEngine).** One engine per `pages[i]`, preserving page boundaries and dimensions. Extraction always reads from the page engines because the flat `DocumentEngine.printPostData` array loses page boundaries:
 
 ```typescript
-const engine = PageEngine.create(pageData, fontLoader, colorRegistry, undefined);
-// Required in ESM environments: pre-load pngjs before layout()
-engine.childrenData = pageData.children ?? [];
-await engine.prepareImageDecoder();
-engine.layout();
+const doc = normalizeDocumentData(documentData); // legacy children-root input wraps into pages[0]; stories are preserved
+const builtPages: { page: PageData; engine: PageEngine }[] = [];
+for (const page of doc.pages ?? []) {
+  const engine = PageEngine.create(page, fontLoader, colorRegistry, undefined);
+  // Required in ESM environments: pre-load pngjs before layout()
+  engine.childrenData = page.children ?? [];
+  await engine.prepareImageDecoder();
+  engine.layout();
+  releaseInlinedImageUris(page); // base64 data URIs are already decoded to RGBA — drop the strings now
+  builtPages.push({ page, engine });
+}
+```
 
-const postData = engine.printPostData;
-logger.log('printPostData extracted', { items: postData.length });
+**Stage 2 — document adoption and thread distribution (DocumentEngine).** The page engines are adopted into a `DocumentEngine` (by reference — no engine duplication) and a document-level `layout()` pass distributes story chains. This mirrors the editor's DOM path (`LayoutDocumentElement.layout()` → `adoptPageEngines`), keeping print output consistent with what the editor renders:
 
-return { postData };
+```typescript
+const docEngine = DocumentEngine.create(doc, fontLoader, colorRegistry, undefined);
+docEngine.adoptPageEngines(builtPages.map((built) => built.engine));
+docEngine.layout();          // story (text-threading) chain distribution — no-op when no chains exist
+docEngine.ensureCommitted(); // commit pending setter changes before reading printPostData
+
+// Overlap computation is now final for the whole document (no further layout) —
+// release every page's image pixels via the consumption-only contract API
+// (geometry: displayRect / overlap results / printPostData stay intact).
+for (const built of builtPages) built.engine.releaseImagePixels();
+
+// Per-page lazy stream — each page's engine is released right before it is
+// yielded, so only one page's printPostData is alive while the consumer draws.
+return { pages: createPageStream(builtPages) };
 ```
 
 - The last `ppm` argument of `PageEngine.create(data, fontLoader, colorRegistry, ppm?)` is optional and is not used in engine computations.
 - `prepareImageDecoder()` pre-loads the `pngjs` module that decodes base64 data URIs (`data:image/png;base64,...`) into RGBA pixels in Node.js. In ESM/bundled environments a synchronous `require` fails, so it falls back through `module.createRequire` → dynamic import. It must be called before `layout()` for `ImageEngine` to obtain image pixel data.
 - `engine.layout()` recursively computes the frame tree of the `PageData` and builds the `FrameEngine`/`TextFrameEngine`/`ImageEngine`/`TableEngine` tree.
+- `DocumentEngine.layout()` = `_ensureAutoThreads()` + `_layoutThreads()`. Explicit `stories` chains are distributed sequentially across pages — a continued frame is stored without `content`, so only this document-level pass fills it. When no explicit stories exist, group-article detection (audit §6.7.5 option B) can form per-article auto chains from `contentUid`-grouped body frames; documents with no chain candidates are a no-op, so thread-less documents print byte-identically to the pre-adoption pipeline.
+- `printPostData` getters throw `createDirtyError` on dirty engines — `ensureCommitted()` is the explicit commit boundary between the thread pass and extraction.
+- **Memory bounding (stage 1)**: after a page's `layout()`, its base64 data URIs are dropped (already decoded to RGBA in the engine — the input `documentData` is consumed, not reused). The returned stream yields pages one by one and releases each page's engine right before yielding, so the concurrent working set is the (base64-free) engines + one page's `printPostData`.
+- **Memory bounding (stage 2 — image pixels)**: right after the document-level thread pass and `ensureCommitted()`, `PageEngine.releaseImagePixels()` drops every page's `rgbaData` (overlap computation is final; geometry stays intact). The extraction/render window therefore holds no image pixels at all.
+- **Memory bounding (stage 2 — renderer)**: `renderPdf` renders in chunks of `PDF_RENDER_CHUNK_PAGES` (default 50) — each chunk is flushed to a temp file, its pdf-lib document dropped, and the chunks are merged at the end by the in-process pure-Node xref merge (see §4.7, no external tool). A single-chunk render never merges and is byte-identical to the legacy single-document path.
+- The final PDF is returned as an on-disk path (`pdfPath`) — never buffered whole; callers stream-copy it via `storage.copyRaw()` / `fs.copyFile`.
 
 ### 3.3 Structure of the printPostData Array
 
@@ -620,13 +653,13 @@ TR (TableRow) has no rendering items (background/border/content), so no separate
 
 ### 3.5 End of extractPostData
 
-The extraction step has no separate cleanup. At the time `engine.printPostData` is accessed, all engines must be in a clean state (if dirty, `createDirtyError` is thrown).
+The extraction step has no separate cleanup. At the time `engine.printPostData` is accessed, all engines must be in a clean state — the pipeline calls `DocumentEngine.ensureCommitted()` right after the document-level thread pass (if dirty, `createDirtyError` is thrown).
 
 ---
 
 ## 4. PDF Rendering (pdf-lib)
 
-`renderPdf()` in `apps/pdf-gen/src/document-pdf/render-pdf.ts` receives `printPostData` and generates a CMYK PDF with `pdf-lib`.
+`renderPdf()` in `apps/pdf-gen/src/document-pdf/render-pdf.ts` receives a per-page `printPostData` stream (`AsyncIterable`) and generates a CMYK PDF with `pdf-lib`, drawing one page at a time.
 
 ### 4.1 Page Creation and Font Embedding
 
@@ -847,9 +880,10 @@ Items with `data.type === 'image'` are handled by calling `overlayImageOnPdf()`.
   if (realInfo === undefined) continue;
   const absolutePath = storage.getPath(realInfo.storagePath);
 
-  await overlayImageOnPdf({
-    mainPdfDoc: pdfDoc,
-    imagePath: absolutePath,
+   await overlayImageOnPdf({
+     mainPdfDoc: pdfDoc,
+     targetPage: page, // 오버레이 대상 페이지 객체 — 청크 문서에서 인덱스 조회 결함 클래스를 원천 제거
+     imagePath: absolutePath,
     rect,
     image: {
       x: data.x ?? 0,
@@ -1193,18 +1227,61 @@ const drawBackground = (page: PDFPage, config: DrawBackgroundConfig): void => {
 
 `opacity` is passed directly to pdf-lib `drawRectangle`'s `opacity` parameter, and pdf-lib handles it as the fill alpha (`ca`) constant of PDF `ExtGState`.
 
-### 4.6 Final Save
+### 4.6 Final Save (chunked)
 
-After drawing all elements, the PDF is saved to a temporary directory.
+After the page stream is exhausted, the current chunk document is saved. Rendering runs in **chunks of `chunkPages`** (default 50, configurable via `PDF_RENDER_CHUNK_PAGES`): whenever a chunk fills up, it is flushed to a temp file (`step4-chunk-N.pdf`), its pdf-lib document becomes garbage, and a fresh document is created.
+
+- **Single chunk** (all documents ≤ `chunkPages` — today's single-면 production): the chunk file is renamed to the final name. No merge involved — byte-identical to the legacy single-document save.
+- **Multiple chunks**: the chunks are merged into the final file by the in-process pure-Node xref merge (`mergePdfs` — see §4.7) and the chunk files are removed.
 
 ```typescript
+await flushChunk(); // saves the last chunk (step4-chunk-N.pdf, useObjectStreams: false)
+
 const outputPath = path.join(outputDir, 'step4-final-lib.pdf');
-const pdfBytes = await pdfDoc.save();
-fs.writeFileSync(outputPath, pdfBytes);
+if (chunkPaths.length === 1) {
+  fs.renameSync(chunkPaths[0], outputPath); // single chunk — legacy path, no merge
+} else {
+  await mergePdfs({ inputPaths: chunkPaths, outputPath }); // in-process xref merge
+  // ...remove chunk temp files...
+}
 return { finalPdfPath: outputPath };
 ```
 
 This file is later used for storage saving and the output copy.
+
+### 4.7 Chunked Rendering and the In-Process Xref Merge — memory bounding
+
+pdf-lib holds the entire document as an in-memory object graph until `save()` — for hundreds of pages this is the dominant renderer peak. Chunking bounds it: the pdf-lib working set is proportional to `chunkPages`, not to the document.
+
+Chunks are saved with pdf-lib `save({ useObjectStreams: false })` — the merge contract: a **classic xref table** with every object at top level (gen-0 references, direct `/Length`), which is exactly what the in-process merger parses. The merge itself (`merge-pdfs.ts` + `xref-tokenizer.ts`) is pure Node.js — **no external tool**:
+
+1. Each chunk's classic xref + trailer is parsed into an object-offset map.
+2. The chunk catalog and `/Info` are discarded; every remaining object gets a global number. The chunk's page-tree root is kept as an intermediate node under the new root, so each page's `/Parent` reference stays valid.
+3. Objects are streamed to the output: new header + dictionary with renumbered `N 0 R` references + **stream bytes copied verbatim**. Only one chunk is held in memory at a time.
+4. A new catalog, a new root `/Pages`, a classic xref table, and a trailer are written at the end.
+
+**Fidelity by construction** — because every stream (content, ToUnicode CMap, images, ExtGState) is copied byte-for-byte and only dictionary references are renumbered, the merged output is pixel- and text-identical to its chunks. Measured on a real production 지면 (contour-wrapped image + 1,938-char article, 3-page replication, chunkPages=1): text extraction identical (4,488 chars), 150dpi raster **100.000% identical (diff 0 bytes)**, DeviceCMYK images + `k` operators only (zero RGB), inkcov Δ0.0000.
+
+Why not the alternatives (measured on the same 지면):
+
+| Alternative | Verdict |
+| ----------- | ------- |
+| `gs` pdfwrite re-distill | rejected — re-generated ToUnicode breaks complex Hangul syllables (text-search layer), glyph re-hinting shifts raster to 99.957%; file 0.61 MB vs 1.51 MB was the only upside |
+| qpdf object merge | equivalent fidelity (also stream-preserving) — retired to eliminate the external runtime dependency; the in-process merge reproduces its behavior |
+| pdf-lib `copyPages` | rejected — loads all chunks into the heap simultaneously, defeating the memory bound |
+
+Trade-off (same as qpdf): per-chunk font subsets are **not** consolidated, so the merged file carries duplicated subsets. Chunked subsetting is per-chunk — each page's CID codes reference the font embedded alongside it, which keeps every page valid.
+
+Reproduce/extend the measurement: `pnpm vite-node scripts/verify-render-integrity.ts <layout.json> --replicate 3` (compares single-chunk vs per-page-chunk merged output: structure, txtwrite text, ppmraw rasters, inkcov, image color spaces, color-operator value sets).
+
+Renderer memory bound itself (synthetic 300-page text document, per-process phase-separated sampling):
+
+| Variant | render-phase peak heap |
+| ------- | ---------------------- |
+| single document (legacy) | 492.4 MB |
+| chunked (30 pages/chunk) + merge | **275.6–276.1 MB (−44%)** |
+
+(Reproduce: `MEASURE_VARIANT=single|chunked pnpm vite-node scripts/measure-render-peak-memory.ts 300 30`. Image-heavy documents benefit further — images only exist in the current chunk's document.)
 
 ---
 
@@ -1256,7 +1333,7 @@ Final Press PDF
        storagePath = image|ad/{companyUid}/{yyyy}/{MM}/{dd}/{uid}.{version}.{extension}
        skipPathExtraction: ads always true, images follow the DB flag
 
-2. extractPostData(): extract printPostData from PageEngine (mm units)
+2. extractPostData(): extract printPostData from DocumentEngine + adopted PageEngines (mm units)
    └── PrintPostData<ImageData>.data.id = "IMAGE/{uid}"
 
 3. renderPdf(): generate PDF with pdf-lib
@@ -1549,7 +1626,7 @@ It is split into year/month/day based on `pubDate`.
 
 ```typescript
 const pressPdfPath = buildStoragePath('press-pdf', target.companyUid, target.uid, 'pdf', { pubDate: target.pubDate });
-await storage.writeRaw(pressPdfPath, pdfBuffer);
+await storage.copyRaw(pressPdfPath, pdfPath); // streaming copy — the PDF is never buffered whole
 ```
 
 ### 6.2 Output Copy
@@ -1562,7 +1639,7 @@ if (target.output?.enablePressPdf === true) {
   if (parsed !== null && parsed.type === 'LOCAL') {
     const filename = `${buildFilename(target, parsed.filename)}.pdf`;
     const outputPath = join(buildStorageDir('output', target.companyUid), 'press', filename);
-    await storage.writeRaw(outputPath, pdfBuffer);
+    await storage.copyRaw(outputPath, pdfPath);
   } else if (parsed !== null && parsed.type === 'FTP') {
     logger.log('FTP target not yet implemented, skipping', { uid: target.uid });
   }
@@ -1725,7 +1802,7 @@ Conversion formulas.
 - The engine implementations do not fetch resources with `fetch()`. Data (font base64, CMYKColorSet) must be injected directly into `init()`.
 - Images arrive substituted as base64 data URIs, and for RGBA decoding in Node.js, `prepareImageDecoder()` (pngjs loading) must be called before `layout()`.
 - Editing features (`editableLayout`, `editableText`) do not exist in the engine layer, so there is no related handling.
-- `PageEngine` runs in the order `create()` → `childrenData` injection → `layout()`, and results are then read via the `printPostData` getter. If data changed, the getter throws `createDirtyError`.
+- `PageEngine` runs in the order `create()` → `childrenData` injection → `layout()`. The page engines are then adopted into a `DocumentEngine` (`adoptPageEngines` → `layout()` → `ensureCommitted()`) so story chains distribute at the document level, and results are read via each page engine's `printPostData` getter. If data changed, the getter throws `createDirtyError`.
 
 ### 9.3 Font Mapping Limits
 
@@ -1744,7 +1821,7 @@ This document was written with reference to the following source files.
 ### Core Sources
 
 - `apps/pdf-gen/src/press/press.ts`: main pipeline
-- `apps/pdf-gen/src/document-pdf/extract-post-data.ts`: PageEngine printPostData extraction (Node.js)
+- `apps/pdf-gen/src/document-pdf/extract-post-data.ts`: printPostData extraction via DocumentEngine + adopted PageEngines (Node.js)
 - `apps/pdf-gen/src/document-pdf/render-pdf.ts`: pdf-lib PDF generation (2-pass processing)
 - `apps/pdf-gen/src/document-pdf/inline-images.ts`: image inlining + real path collection
 - `apps/pdf-gen/src/document-pdf/types.ts`: FontEntry type
@@ -1769,7 +1846,7 @@ This document was written with reference to the following source files.
 
 press PDF generation in `publix` is a two-stage approach: "compute the layout in the engine to extract coordinates, then redraw with pdf-lib".
 
-1. **PageEngine (layout-element, Node.js)** computes the layout tree and returns mm coordinates, fonts, character width ratios, CMYK colors, border edges, and diagonals for characters/images/framees/tables as `printPostData`.
+1. **DocumentEngine + PageEngine (layout-element, Node.js)** compute the layout tree — page engines adopted into a document engine so cross-page story threading is distributed before extraction — and return mm coordinates, fonts, character width ratios, CMYK colors, border edges, and diagonals for characters/images/framees/tables as `printPostData`.
 2. **pdf-lib + @publix/imaging** builds the page in 2 passes based on `printPostData`. Pass 1 draws td/frame background colors, and Pass 2 draws table border edges, td diagonals, frame borders, characters, and images.
 3. **Ghostscript/ImageMagick/Inkscape/Potrace** convert images to PDF and extract clipping paths and masks to preserve transparency and cropping.
 4. **Storage + output copy** saves the results, and the `PrintControl` status transitions to the next step.
