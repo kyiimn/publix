@@ -1,6 +1,6 @@
 import * as fs from 'node:fs';
 import type { PrintPostDataRect } from 'layout-element/engine';
-import { PDFDocument, pushGraphicsState, popGraphicsState, translate, rotateDegrees } from 'pdf-lib';
+import { PDFDocument, PDFPage, pushGraphicsState, popGraphicsState, translate, rotateDegrees } from 'pdf-lib';
 import { createLogger } from '@publix/core';
 import { imageToPdfSnippet } from './image-to-pdf-snippet.js';
 
@@ -17,24 +17,23 @@ type ImageDisplay = {
 
 type OverlayConfig = {
   mainPdfDoc: PDFDocument;
+  /** 오버레이 대상 페이지 — 호출부가 addPage로 만든 페이지 객체를 직접 전달한다.
+   *  인덱스 조회 대신 페이지 객체를 받는 이유: 청크 렌더링에서 mainPdfDoc는
+   *  청크 로컬 문서라 전역 인덱스로 조회하면 엉뚱한 페이지/undefined를 얻는다. */
+  targetPage: PDFPage;
   imagePath: string;
   rect: PrintPostDataRect;
   image: ImageDisplay;
   /** 유효 누적 회전 각도 (도, `[-180, 180)`). `undefined` = 회전 없음. */
   rotation?: number;
   skipPathExtraction?: boolean;
-  /** 오버레이 대상 페이지 인덱스 (기본 0). 다중 페이지 PDF에서 사용. */
-  pageIndex?: number;
 };
 
 export const overlayImageOnPdf = async (config: OverlayConfig): Promise<void> => {
   let snippetPath: string | null = null;
 
   try {
-    const page = config.mainPdfDoc.getPages()[config.pageIndex ?? 0];
-    if (page === undefined) {
-      throw new Error('PDF document has no pages');
-    }
+    const page = config.targetPage;
     const { height: pdfHeightPt } = page.getSize();
 
     const rectXPt = config.rect.x * MM_TO_PT;

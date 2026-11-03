@@ -1,4 +1,5 @@
 import fs from 'node:fs';
+import { unlink } from 'node:fs/promises';
 import path from 'node:path';
 import { createLogger } from '@publix/core';
 import { drawBorder, drawBackground, drawTableBorderEdges, drawDiagonals, drawTextDecorations } from '@publix/imaging';
@@ -23,6 +24,7 @@ import { overlayImageOnPdf } from '../lib/overlay-image.js';
 import type { FontEntry } from './types.js';
 import type { RealImageInfo } from './inline-images.js';
 import type { PagePostData } from './extract-post-data.js';
+import { mergePdfs } from './merge-pdfs.js';
 import { storage } from '../lib/storage.js';
 
 const logger = createLogger('RenderPdf');
@@ -31,10 +33,16 @@ const MM_TO_PT = 72 / 25.4;
 const DEFAULT_BORDER_STYLE: FrameBorderStyle = 'solid';
 
 export type RenderPdfOptions = {
-  pages: PagePostData[];
+  pages: AsyncIterable<PagePostData>;
   fonts: FontEntry[];
   realImages: Map<string, RealImageInfo>;
   outputDir: string;
+  /**
+   * 청크당 최대 면 수 — 초과 시 현재 청크를 파일로 저장·해제하고 새 pdf-lib
+   * 문서로 교체하며, 마지막에 병합한다 (pdf-lib 최종 문서의 메모리 피크를
+   * 청크 크기로 상한). 생략 시 {@link DEFAULT_RENDER_CHUNK_PAGES}.
+   */
+  chunkPages?: number;
 };
 
 export type RenderPdfResult = {
@@ -60,6 +68,9 @@ const SYNTHETIC_BOLD_DENOMINATOR_PER_UNIT = 12000;
  * 두 번째 인자(`ySkew`, `cm` 행렬의 `c` 성분)이므로 이 값을 그 자리에 넣는다.
  */
 const SYNTHETIC_ITALIC_SKEW_DEGREES = 14;
+
+/** 청크당 최대 면 수 기본값 — `PDF_RENDER_CHUNK_PAGES` 환경변수로 조정한다. */
+const DEFAULT_RENDER_CHUNK_PAGES = 50;
 
 const embedFonts = async (pdfDoc: PDFDocument, fonts: FontEntry[]): Promise<FontCache> => {
   const cache: FontCache = new Map();
@@ -204,140 +215,246 @@ const drawTextFrameChars = (
   }
 };
 
-export const renderPdf = async (options: RenderPdfOptions): Promise<RenderPdfResult> => {
-  const { pages, fonts, realImages, outputDir } = options;
-
-  fs.mkdirSync(outputDir, { recursive: true });
-
+/**
+ * 청크 PDF 문서를 생성한다 — 면 수가 `chunkPages`에 도달하면 저장·해제하고
+ * 이 함수로 새로 만든다. pdf-lib은 문서 전체를 힙에 유지하므로, 청크 교체가
+ * pdf-lib 측 메모리 피크의 유일한 상한 수단이다.
+ *
+ * @param fonts - 청크 문서에 임베드할 폰트 엔트리
+ * @returns 폰트가 임베드된 새 PDFDocument와 폰트 캐시
+ * @throws 폰트 임베딩 실패 시 pdf-lib 오류가 그대로 전파된다
+ */
+const createChunkDocument = async (fonts: FontEntry[]): Promise<{ pdfDoc: PDFDocument; fontCache: FontCache }> => {
   const pdfDoc = await PDFDocument.create();
   pdfDoc.registerFontkit(fontkit);
-
   logger.log('Embedding fonts', { count: fonts.length });
   const fontCache = await embedFonts(pdfDoc, fonts);
+  return { pdfDoc, fontCache };
+};
 
-  for (let pageIndex = 0; pageIndex < pages.length; pageIndex++) {
-    const pageData = pages[pageIndex]!;
-    const page = pdfDoc.addPage([pageData.widthMm * MM_TO_PT, pageData.heightMm * MM_TO_PT]);
-    const postData = pageData.postData;
+type DrawPageContentOptions = {
+  pdfDoc: PDFDocument;
+  page: ReturnType<PDFDocument['addPage']>;
+  postData: PrintPostData[];
+  fontCache: FontCache;
+  realImages: Map<string, RealImageInfo>;
+};
 
-    // 배경(td, frame)은 테두리/내용 아래에 깔려야 하므로 먼저 그린다.
-    // postData는 table → TR → TD → frame → textFrame/image 순서로 push되므로,
-    // 단일 루프로 처리하면 table border 위에 td 배경이 덮이는 문제가 발생한다.
-    for (const postItem of postData) {
-      const type = postItem.data.type;
+/**
+ * 한 면의 printPostData를 PDF 페이지에 3패스로 그린다 — 배경(td/frame) →
+ * 이미지 오버레이 → 테두리·대각선·텍스트. 렌더 순서 계약(테이블 보더 위에
+ * td 배경이 덮이지 않도록 배경을 먼저)은 기존 인라인 구현을 그대로 유지한다.
+ *
+ * @param options - {@link DrawPageContentOptions}
+ * @returns 없음
+ * @throws 이미지 스니펫 합성 실패 시 그대로 전파된다
+ */
+const drawPageContent = async (options: DrawPageContentOptions): Promise<void> => {
+  const { pdfDoc, page, postData, fontCache, realImages } = options;
 
-      if (type === 'td') {
-        const { backgroundColor, backgroundOpacity, rect, rotation } = postItem as PrintPostData<TableCellData>;
-        if (backgroundColor !== undefined) {
-          drawBackground(page, {
-            color: backgroundColor,
-            rect,
-            ...(backgroundOpacity !== undefined && { opacity: backgroundOpacity }),
-            ...(rotation !== undefined && { rotation }),
-          });
-        }
-      } else if (type === 'frame') {
-        const { rect, backgroundColor, backgroundOpacity, rotation } = postItem as PrintPostData<FrameData>;
-        if (backgroundColor !== undefined) {
-          drawBackground(page, {
-            color: backgroundColor,
-            rect,
-            ...(backgroundOpacity !== undefined && { opacity: backgroundOpacity }),
-            ...(rotation !== undefined && { rotation }),
-          });
-        }
+  // 배경(td, frame)은 테두리/내용 아래에 깔려야 하므로 먼저 그린다.
+  // postData는 table → TR → TD → frame → textFrame/image 순서로 push되므로,
+  // 단일 루프로 처리하면 table border 위에 td 배경이 덮이는 문제가 발생한다.
+  for (const postItem of postData) {
+    const type = postItem.data.type;
+
+    if (type === 'td') {
+      const { backgroundColor, backgroundOpacity, rect, rotation } = postItem as PrintPostData<TableCellData>;
+      if (backgroundColor !== undefined) {
+        drawBackground(page, {
+          color: backgroundColor,
+          rect,
+          ...(backgroundOpacity !== undefined && { opacity: backgroundOpacity }),
+          ...(rotation !== undefined && { rotation }),
+        });
       }
-    }
-
-    // 이미지 오버레이를 먼저 그린다 — 브라우저는 프레임 테두리 오버레이(z-index 99999)가
-    // 이미지 위에 렌더링되므로, PDF(후행 우선)에서도 테두리 그리기보다 이미지를 먼저 얹는다.
-    for (const postItem of postData) {
-      if (postItem.data.type !== 'image') continue;
-      const { data, rect, rotation } = postItem as PrintPostData<ImageData>;
-      if (data.id === undefined) continue;
-      const realInfo = realImages.get(data.id);
-      if (realInfo === undefined) continue;
-      const absolutePath = storage.getPath(realInfo.storagePath);
-
-      logger.debug('Overlay image (lib)', {
-        id: data.id,
-        imagePath: absolutePath,
-        rect: { x: rect.x, y: rect.y, width: rect.width, height: rect.height },
-        imageRect: { x: data.x ?? 0, y: data.y ?? 0, width: data.width ?? 0, height: data.height ?? 0 },
-      });
-
-      await overlayImageOnPdf({
-        mainPdfDoc: pdfDoc,
-        imagePath: absolutePath,
-        rect,
-        image: {
-          x: data.x ?? 0,
-          y: data.y ?? 0,
-          width: data.width ?? 0,
-          height: data.height ?? 0,
-        },
-        ...(rotation !== undefined && { rotation }),
-        skipPathExtraction: realInfo.skipPathExtraction,
-        pageIndex,
-      });
-    }
-
-    // 테두리(table border edges, frame border) + 대각선(td) + 내용(textFrame)을 그린다.
-    for (const postItem of postData) {
-      const type = postItem.data.type;
-
-      if (type === 'table') {
-        const tablePost = postItem as PrintPostData<TableData>;
-        const { borderEdges, tableRowCount, tableColCount, rotation } = tablePost;
-        if (borderEdges !== undefined && borderEdges.length > 0) {
-          // 회전 테이블이면 엣지 원점도 T·로컬 — 보더를 회전 프레임에서 그린다 (§3.1).
-          drawTableBorderEdges(page, {
-            edges: borderEdges,
-            rowCount: tableRowCount ?? 0,
-            colCount: tableColCount ?? 0,
-            ...(rotation !== undefined && { rotation }),
-          });
-        }
-      } else if (type === 'td') {
-        const { diagonals } = postItem as PrintPostData<TableCellData>;
-        if (diagonals !== undefined && diagonals.length > 0) {
-          drawDiagonals(page, { diagonals });
-        }
-      } else if (type === 'text-frame') {
-        const { chars, decorations, rotation } = postItem as PrintPostData<TextFrameData>;
-        if (chars !== undefined && chars.length > 0) {
-          drawTextFrameChars(page, fontCache, chars, rotation);
-        }
-        // decorations 좌표도 회전 문단이면 T·로컬 원점 — 글자와 같은 프레임에서 그린다.
-        drawTextDecorations(page, { decorations: decorations ?? [], ...(rotation !== undefined && { rotation }) });
-      } else if (type === 'frame') {
-        const { data, rect, color, rotation } = postItem as PrintPostData<FrameData>;
-
-        // 테두리 — borderColor(color)가 있고 두께가 0보다 큰 선분만 그린다.
-        const hasBorder = color !== undefined
-          && (data.borderTopWidth || data.borderBottomWidth || data.borderLeftWidth || data.borderRightWidth);
-        if (hasBorder) {
-          drawBorder(page, {
-            color,
-            rect,
-            ...(rotation !== undefined && { rotation }),
-            style: data.borderStyle ?? DEFAULT_BORDER_STYLE,
-            width: {
-              top: data.borderTopWidth ?? 0,
-              right: data.borderRightWidth ?? 0,
-              bottom: data.borderBottomWidth ?? 0,
-              left: data.borderLeftWidth ?? 0,
-            },
-          });
-        }
+    } else if (type === 'frame') {
+      const { rect, backgroundColor, backgroundOpacity, rotation } = postItem as PrintPostData<FrameData>;
+      if (backgroundColor !== undefined) {
+        drawBackground(page, {
+          color: backgroundColor,
+          rect,
+          ...(backgroundOpacity !== undefined && { opacity: backgroundOpacity }),
+          ...(rotation !== undefined && { rotation }),
+        });
       }
     }
   }
 
+  // 이미지 오버레이를 먼저 그린다 — 브라우저는 프레임 테두리 오버레이(z-index 99999)가
+  // 이미지 위에 렌더링되므로, PDF(후행 우선)에서도 테두리 그리기보다 이미지를 먼저 얹는다.
+  for (const postItem of postData) {
+    if (postItem.data.type !== 'image') continue;
+    const { data, rect, rotation } = postItem as PrintPostData<ImageData>;
+    if (data.id === undefined) continue;
+    const realInfo = realImages.get(data.id);
+    if (realInfo === undefined) continue;
+    const absolutePath = storage.getPath(realInfo.storagePath);
+
+    logger.debug('Overlay image (lib)', {
+      id: data.id,
+      imagePath: absolutePath,
+      rect: { x: rect.x, y: rect.y, width: rect.width, height: rect.height },
+      imageRect: { x: data.x ?? 0, y: data.y ?? 0, width: data.width ?? 0, height: data.height ?? 0 },
+    });
+
+    await overlayImageOnPdf({
+      mainPdfDoc: pdfDoc,
+      targetPage: page,
+      imagePath: absolutePath,
+      rect,
+      image: {
+        x: data.x ?? 0,
+        y: data.y ?? 0,
+        width: data.width ?? 0,
+        height: data.height ?? 0,
+      },
+      ...(rotation !== undefined && { rotation }),
+      skipPathExtraction: realInfo.skipPathExtraction,
+    });
+  }
+
+  // 테두리(table border edges, frame border) + 대각선(td) + 내용(textFrame)을 그린다.
+  for (const postItem of postData) {
+    const type = postItem.data.type;
+
+    if (type === 'table') {
+      const tablePost = postItem as PrintPostData<TableData>;
+      const { borderEdges, tableRowCount, tableColCount, rotation } = tablePost;
+      if (borderEdges !== undefined && borderEdges.length > 0) {
+        // 회전 테이블이면 엣지 원점도 T·로컬 — 보더를 회전 프레임에서 그린다 (§3.1).
+        drawTableBorderEdges(page, {
+          edges: borderEdges,
+          rowCount: tableRowCount ?? 0,
+          colCount: tableColCount ?? 0,
+          ...(rotation !== undefined && { rotation }),
+        });
+      }
+    } else if (type === 'td') {
+      const { diagonals } = postItem as PrintPostData<TableCellData>;
+      if (diagonals !== undefined && diagonals.length > 0) {
+        drawDiagonals(page, { diagonals });
+      }
+    } else if (type === 'text-frame') {
+      const { chars, decorations, rotation } = postItem as PrintPostData<TextFrameData>;
+      if (chars !== undefined && chars.length > 0) {
+        drawTextFrameChars(page, fontCache, chars, rotation);
+      }
+      // decorations 좌표도 회전 문단이면 T·로컬 원점 — 글자와 같은 프레임에서 그린다.
+      drawTextDecorations(page, { decorations: decorations ?? [], ...(rotation !== undefined && { rotation }) });
+    } else if (type === 'frame') {
+      const { data, rect, color, rotation } = postItem as PrintPostData<FrameData>;
+
+      // 테두리 — borderColor(color)가 있고 두께가 0보다 큰 선분만 그린다.
+      const hasBorder = color !== undefined
+        && (data.borderTopWidth || data.borderBottomWidth || data.borderLeftWidth || data.borderRightWidth);
+      if (hasBorder) {
+        drawBorder(page, {
+          color,
+          rect,
+          ...(rotation !== undefined && { rotation }),
+          style: data.borderStyle ?? DEFAULT_BORDER_STYLE,
+          width: {
+            top: data.borderTopWidth ?? 0,
+            right: data.borderRightWidth ?? 0,
+            bottom: data.borderBottomWidth ?? 0,
+            left: data.borderLeftWidth ?? 0,
+          },
+        });
+      }
+    }
+  }
+};
+
+/**
+ * 페이지 스트림을 청크 단위로 소비해 CMYK press PDF를 만든다.
+ *
+ * 한 면씩 소유진다(이전 면의 postData는 즉시 GC) — `chunkPages`면마다 현재
+ * pdf-lib 문서를 청크 파일로 저장·해제하고 새 문서로 교체한다. 저장된 청크들은
+ * 마지막에 **순수 Node xref 결합**(merge-pdfs.ts — 스트림 무가공 통합)으로
+ * 합쳐진다. **청크가 1개뿐이면 병합을 거치지 않고 그 파일을 그대로 최종
+ * 산출물로 쓴다** — 오늘의 단일 면 생산 문서는 종전과 완전히 동일한
+ * 경로·결과를 유지한다.
+ *
+ * @param options - {@link RenderPdfOptions}
+ * @returns 최종 PDF 파일 경로 ({@link RenderPdfResult})
+ * @throws 이미지 합성·저장·병합 실패 시 그대로 전파된다
+ *
+ * @example
+ * ```ts
+ * const result = await renderPdf({ pages, fonts, realImages, outputDir });
+ * // result.finalPdfPath — 청크가 2개 이상이면 xref 결합 산출물
+ * ```
+ */
+export const renderPdf = async (options: RenderPdfOptions): Promise<RenderPdfResult> => {
+  const { pages, fonts, realImages, outputDir } = options;
+  const chunkPages = options.chunkPages !== undefined && options.chunkPages > 0
+    ? options.chunkPages
+    : DEFAULT_RENDER_CHUNK_PAGES;
+
+  fs.mkdirSync(outputDir, { recursive: true });
+
+  let { pdfDoc, fontCache } = await createChunkDocument(fonts);
+  const chunkPaths: string[] = [];
+  let chunkPageIndex = 0;
+  let totalPageIndex = 0;
+
+  /**
+   * 현재 청크 문서를 파일로 저장하고 청크 경로 목록에 추가한다.
+   *
+   * `useObjectStreams: false`는 **결합기 계약**이다 — mergePdfs의 순수 Node
+   * xref 결합은 클래식 xref 테이블·전 객체 최상위(gen 0) 형식의 청크만
+   * 받는다 (객체 스트림/xref 스트림 거부).
+   *
+   * @returns 없음
+   * @throws pdf-lib 저장 실패 시 그대로 전파된다
+   */
+  const flushChunk = async (): Promise<void> => {
+    const chunkPath = path.join(outputDir, `step4-chunk-${chunkPaths.length}.pdf`);
+    const pdfBytes = await pdfDoc.save({ useObjectStreams: false });
+    fs.writeFileSync(chunkPath, pdfBytes);
+    chunkPaths.push(chunkPath);
+  };
+
+  // 페이지 스트림을 한 면씩 소비한다 — 이전 면의 postData는 이터레이션이
+  // 넘어가는 즉시 참조가 끊겨 GC 대상이 된다 (동시 생존 = 현재 면 1개분).
+  for await (const pageData of pages) {
+    // 청크 가득 — 저장 후 새 pdf-lib 문서로 교체. 저장된 청크의 객체 그래프는
+    // 즉시 GC 대상이 되어, pdf-lib 최종 문서의 피크가 청크 크기로 상한된다.
+    if (chunkPageIndex >= chunkPages) {
+      await flushChunk();
+      ({ pdfDoc, fontCache } = await createChunkDocument(fonts));
+      chunkPageIndex = 0;
+    }
+    const page = pdfDoc.addPage([pageData.widthMm * MM_TO_PT, pageData.heightMm * MM_TO_PT]);
+    await drawPageContent({
+      pdfDoc,
+      page,
+      postData: pageData.postData,
+      fontCache,
+      realImages,
+    });
+    chunkPageIndex++;
+    totalPageIndex++;
+  }
+  await flushChunk();
+
   const outputPath = path.join(outputDir, 'step4-final-lib.pdf');
-  const pdfBytes = await pdfDoc.save();
-  fs.writeFileSync(outputPath, pdfBytes);
-  logger.log('pdf-lib PDF saved', { path: outputPath, pages: pages.length });
+  const [singleChunkPath] = chunkPaths;
+  if (singleChunkPath !== undefined && chunkPaths.length === 1) {
+    // 단일 청크 — 결합 없이 기존 산출물을 그대로 쓴다 (종전과 동일한 결과).
+    fs.renameSync(singleChunkPath, outputPath);
+  } else {
+    // 다중 청크 — 순수 Node xref 결합으로 합친 후 청크 임시 파일을 정리한다.
+    await mergePdfs({ inputPaths: chunkPaths, outputPath });
+    await Promise.all(chunkPaths.map((chunkPath) =>
+      unlink(chunkPath).catch((err: Error) => {
+        logger.warn('Failed to remove PDF chunk file', { chunkPath, error: err.message });
+      }),
+    ));
+  }
+
+  logger.log('pdf-lib PDF saved', { path: outputPath, pages: totalPageIndex, chunks: chunkPaths.length });
 
   return { finalPdfPath: outputPath };
 };

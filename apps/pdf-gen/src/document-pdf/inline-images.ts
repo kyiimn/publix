@@ -2,7 +2,7 @@ import { createLogger } from '@publix/core';
 import { prisma } from '@publix/db';
 import { buildStorageDir } from '@publix/storage';
 import { join } from 'node:path';
-import { normalizeDocumentData, type FrameData, type DocumentData, type ImageData } from 'layout-element/engine';
+import { normalizeDocumentData, type FrameData, type DocumentData, type ImageData, type PageData } from 'layout-element/engine';
 import { storage } from '../lib/storage.js';
 
 const logger = createLogger('InlineImages');
@@ -211,39 +211,51 @@ export const inlineImages = async (
 
   const pages = normalizeDocumentData(pageData).pages ?? [];
   for (const page of pages) {
-    if (page.children === undefined) continue;
-    for (const child of page.children) {
-      await processFrameData(child, companyUid, realImages);
+    for (const image of collectPageImageNodes(page)) {
+      await processImageData(image, companyUid, realImages);
     }
   }
 
   return { pageData, realImages };
 };
 
-const processFrameData = async (
-  frame: FrameData,
-  companyUid: string,
-  realImages: Map<string, RealImageInfo>,
-): Promise<void> => {
+/**
+ * Recursively collects image nodes under a frame in document order (nested
+ * frames included, both array and single-object `children` shapes).
+ *
+ * 인라인 주입(본 모듈)과 base64 폐기(`extractPostData`)가 동일한 순회 형태를
+ * 공유하는 단일 소스다.
+ *
+ * @param frame - Frame to traverse (a top-level page child)
+ * @param out - Accumulator receiving the collected image nodes
+ * @returns Nothing — results are pushed into `out`
+ */
+const collectFrameImageNodes = (frame: FrameData, out: ImageData[]): void => {
   if (frame.children === undefined) return;
 
-  if (Array.isArray(frame.children)) {
-    for (const child of frame.children) {
-      const element = child as ChildElement;
-      if (isImageData(element)) {
-        await processImageData(element, companyUid, realImages);
-      } else if (isFrameData(element)) {
-        await processFrameData(element, companyUid, realImages);
-      }
-    }
-  } else {
-    const element = frame.children as ChildElement;
+  const children = Array.isArray(frame.children) ? frame.children : [frame.children];
+  for (const child of children) {
+    const element = child as ChildElement;
     if (isImageData(element)) {
-      await processImageData(element, companyUid, realImages);
+      out.push(element);
     } else if (isFrameData(element)) {
-      await processFrameData(element, companyUid, realImages);
+      collectFrameImageNodes(element, out);
     }
   }
+};
+
+/**
+ * Collects every image node of a page in document order (nested frames included).
+ *
+ * @param page - Page whose children are traversed
+ * @returns Image nodes in document order (empty array when the page has no images)
+ */
+export const collectPageImageNodes = (page: PageData): ImageData[] => {
+  const out: ImageData[] = [];
+  for (const child of page.children ?? []) {
+    collectFrameImageNodes(child, out);
+  }
+  return out;
 };
 
 const processImageData = async (

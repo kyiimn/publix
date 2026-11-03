@@ -13,6 +13,8 @@ export type {
   RenderPdfOptions,
   RenderPdfResult,
 } from './render-pdf.js';
+export { mergePdfs } from './merge-pdfs.js';
+export type { MergePdfsOptions } from './merge-pdfs.js';
 export type { FontEntry } from './types.js';
 export { loadFonts } from './load-fonts.js';
 export { loadColors } from './load-colors.js';
