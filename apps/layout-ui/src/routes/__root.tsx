@@ -4,7 +4,7 @@ import type { AuthContextType } from '@/types';
 import { useAuth } from '@/stores/auth-store';
 import { WorkspaceProvider } from '@/contexts/workspace-context';
 import { RouteSearchMemoryProvider, Toaster } from '@publix/ui';
-import { closeLock, closeLockIfDifferent } from '@/lib/layout-lock';
+import { closeLock, closeLockIfDifferent, closeLockOfOtherKind } from '@/lib/layout-lock';
 
 export type AuthRouterContext = {
   auth: AuthContextType;
@@ -29,16 +29,24 @@ function RootComponent(): React.ReactElement {
   const pathname = useRouterState({ select: (s) => s.location.pathname });
 
   /**
-   * URL change watcher — releases the layout lock when the user navigates
-   * out of the editor section entirely. After the route merge, uid
-   * transitions happen inside the merged component via `transitionLock`,
-   * so this watcher only needs to handle the "leave editor" case.
+   * URL change watcher — releases the layout lock based on the destination
+   * section. Same-kind uid transitions (`/editor/A` → `/editor/B`, bare close)
+   * are owned by the merged route component via `transitionLock`/`handleClose`,
+   * so this watcher only handles leaving the editor sections entirely and
+   * cross-kind moves (`/editor/A` → `/ad-editor`), which would otherwise leak
+   * the previous section's lock on the server.
    */
   React.useEffect(() => {
-    const isInEditor = pathname.startsWith('/editor') || pathname.startsWith('/ad-editor');
-    if (!isInEditor) {
+    const destKind = pathname.startsWith('/ad-editor')
+      ? 'ad-editor'
+      : pathname.startsWith('/editor')
+        ? 'editor'
+        : null;
+    if (destKind === null) {
       closeLockIfDifferent(null, null);
+      return;
     }
+    closeLockOfOtherKind(destKind);
   }, [pathname]);
 
   /** Release the layout lock on browser tab close / page hide. */
