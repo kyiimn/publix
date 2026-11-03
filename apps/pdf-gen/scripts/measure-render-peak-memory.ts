@@ -16,10 +16,12 @@ const __dirname = dirname(fileURLToPath(import.meta.url));
  *   pnpm vite-node scripts/measure-render-peak-memory.ts [pageCount] [chunkPages]
  *   - pageCount: 합성 문서 면 수 (기본 120)
  *   - chunkPages: 청크 렌더링 실행의 청크 크기 (기본 20)
+ *   - MEASURE_VARIANT 환경변수로 측정 변형 선택 (single|chunked|both, 기본 both)
  *
  * 측정 항목 (각 실행별):
  *   - 피크 RSS / 피크 heapUsed (50ms 샘플링)
- *   - 최종 PDF 파일 크기 — 단일 청크 대비 gs 병합 산출물의 폰트 통합 여부 확인
+ *   - 최종 PDF 파일 크기 — 단일 청크 대비 xref 결합 산출물은 청크별 폰트
+ *     서브셋 중복으로 다소 커진다 (폰트 통합 없음)
  *
  * 주의: 합성 문서는 텍스트 전용이므로 이미지 수백 장 분량의 이득(청크별 이미지
  * 바운딩)은 반영되지 않는다 — 여기서는 pdf-lib 문서 그래프 피크 상한을 검증한다.
@@ -137,7 +139,7 @@ const runOnce = async (label: string, doc: DocumentData, pageCount: number, chun
   const startedAt = Date.now();
 
   // 단계별 분리 측정 — 추출 단계(전 면 엔진 구축·스레드 패스)와 렌더 단계
-  // (스트림 소비·pdf-lib·gs 병합)의 피크가 섞이지 않게 한다.
+  // (스트림 소비·pdf-lib·xref 결합)의 피크가 섞이지 않게 한다.
   const extractSampler = startPeakSampler();
   const { pages } = await extractPostData({ documentData: doc, fonts: [FONT_ENTRY], colorSet: {} });
   const extractPeak = extractSampler.stop();
@@ -165,6 +167,27 @@ const runOnce = async (label: string, doc: DocumentData, pageCount: number, chun
   await rm(outputDir, { recursive: true, force: true });
 };
 
+type MeasureVariant = 'single' | 'chunked' | 'both';
+
+/**
+ * `MEASURE_VARIANT` 환경변수를 읽어 측정할 렌더 변형을 결정한다.
+ *
+ * - `single` : 단일 청크 렌더만 측정 — 청크 크기를 전체 면 수로 두어 병합을
+ *              거치지 않는 기존(무상한) 경로. pdf-lib 문서 그래프 피크 상한을
+ *              적용하지 않을 때의 기준선이다.
+ * - `chunked`: 청크 렌더링 + 순수 Node xref 결합만 측정 — `chunkPages`면마다
+ *              청크를 저장·해제하는 메모리 상한 경로.
+ * - `both`   : 둘 다 순차 측정 (기본). 동일 프로세스에서 후행 실행이 선행
+ *              실행의 미회수 가비지로 피크가 오염되므로, 정밀 비교 시에는
+ *              프로세스를 분리해 `single`/`chunked`를 각각 실행한다.
+ *
+ * @returns 측정 변형 — 환경변수가 없거나 위 값이 아니면 `both`
+ */
+const parseMeasureVariant = (): MeasureVariant => {
+  const raw = process.env.MEASURE_VARIANT;
+  return raw === 'single' || raw === 'chunked' ? raw : 'both';
+};
+
 const main = async (): Promise<void> => {
   const pageCount = Number.parseInt(process.argv[2] ?? '120', 10);
   const chunkPages = Number.parseInt(process.argv[3] ?? '20', 10);
@@ -175,10 +198,7 @@ const main = async (): Promise<void> => {
   const baseRss = process.memoryUsage().rss;
   console.log(`synthetic document: ${pageCount} pages (2 text frames each), base rss=${mbOf(baseRss)}`);
 
-  // 두 변형을 한 프로세스에서 연속 실행하면 선행 실행의 미회수 가비지가
-  // 후행 실행의 피크를 오염시킨다 — 정확한 비교는 MEASURE_VARIANT로
-  // 변형을 골라 프로세스를 분리해 실행한다.
-  const variant = process.env.MEASURE_VARIANT ?? 'both';
+  const variant = parseMeasureVariant();
   if (variant === 'single' || variant === 'both') {
     await runOnce('single-chunk', buildSyntheticDocument(pageCount), pageCount, pageCount);
   }

@@ -230,3 +230,4 @@ The host running the proof branch must satisfy the following. Otherwise all proo
 | `PUBLIX_TEMP_DIR` | Temporary working directory | System temp directory |
 | `POTRACE_BACKEND` | Potrace execution backend (`wasm` or `cli`) | `wasm` |
 | `PDF_RENDER_CHUNK_PAGES` | PDF rendering chunk size — pages per pdf-lib chunk before a merge (memory bound for very large documents) | `50` |
+| `MEASURE_VARIANT` | Peak-memory benchmark variant — `single` (single-chunk render), `chunked` (chunked + xref merge), or `both` (default). Dev/benchmark only (`scripts/measure-render-peak-memory.ts`), not read at runtime. | `both` |
