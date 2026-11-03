@@ -126,12 +126,12 @@ export function setLock(kind: LayoutLockKind, uid: string, pathname: string): vo
  * itself, or where the lock is known to be released by another API call
  * (e.g. `save` auto-unlocks on the server).
  *
- * @example
- * // handleClose (close button):
- * await fetchApi(`/editor/page-layout/${uid}/close`, { method: 'POST', keepalive: true });
- * clearLock('editor', uid);
- * navigate({ to: '/editor' });
- */
+  * @example
+  * // handleClose (close button):
+  * await fetchApi(`/editor/page-layout/${uid}/close`, { method: 'POST', keepalive: true });
+  * clearLock('editor', uid);
+  * navigate({ to: '/editor/{-$uid}', params: { uid: undefined } });
+  */
 export function clearLock(kind: LayoutLockKind, uid: string): void {
   const current = lock;
   if (current && current.kind === kind && current.uid === uid) {
@@ -175,6 +175,28 @@ export function closeLockIfDifferent(
   void sendClose(current.kind, current.uid, `navigated to ${kindOrNull ?? 'non-editor'}/${uidOrNull ?? '-'}`);
   lock = null;
 }
+
+/**
+ * 현재 보유한 lock이 목적지 편집 종류와 **다른 종류**일 때만 해제한다.
+ *
+ * 지면편집↔광고지면편집 cross-kind 이동(예: `/editor/<uid>` → `/ad-editor`) 시
+ * 기존 lock이 서버에 남아 다른 사용자의 편집을 차단하는 것을 방지한다.
+ * 같은 kind로의 이동(uid 전환 포함)은 각 라우트 컴포넌트의
+ * `transitionLock`/`handleClose`가 소유하므로 여기서는 건드리지 않는다.
+ *
+ * @param destKind - 이동하는 목적지 편집 종류
+ * @returns void — 해제 요청은 fire-and-forget이며 실패는 경고 로그로만 남는다
+ * @throws 없음 — close API 실패가 throw되지 않는다
+ * @example
+ * // __root.tsx URL 감시자: /editor/<uid> → /ad-editor 이동 감지 시
+ * closeLockOfOtherKind('ad-editor'); // 보유 중인 'editor' lock이 서버에서 해제된다
+ */
+export const closeLockOfOtherKind = (destKind: LayoutLockKind): void => {
+  const current = lock;
+  if (!current || current.kind === destKind) return;
+  void sendClose(current.kind, current.uid, `navigated to ${destKind} section`);
+  lock = null;
+};
 
 /**
  * Release the current lock if it exists. Called on `beforeunload` /
