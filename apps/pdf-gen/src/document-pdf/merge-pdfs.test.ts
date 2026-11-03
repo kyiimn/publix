@@ -111,6 +111,20 @@ describe('mergePdfs — 순수 Node xref 결합', () => {
     ).rejects.toThrow('useObjectStreams: false');
   });
 
+  it('중간 Pages 노드가 /Parent를 갖는다 (ISO 32000-1 Table 31 준수 — root 외 필수)', async () => {
+    const chunk1 = await createChunkPdf([200]);
+    const chunk2 = await createChunkPdf([210]);
+    const dir = await mkdtemp(join(TEMP_BASE, 'merge-unit-'));
+    outputDirs.push(dir);
+    const outputPath = join(dir, 'parent.pdf');
+    await mergePdfs({ inputPaths: [chunk1, chunk2], outputPath });
+
+    const mergedText = (await readFile(outputPath)).toString('latin1');
+    // 청크 2개 → 중간 Pages 노드 2개 → 각각 /Parent 2 0 R (루트)를 가져야 한다.
+    const intermediateParents = mergedText.match(/\/Parent 2 0 R/g);
+    expect(intermediateParents).toHaveLength(2);
+  });
+
   it('다중 청크 결합: 면 순서·치수·콘텐츠 스트림 바이트가 원본 청크와 면별 동일하다', async () => {
     // 청크 1: 폭 200/210, 청크 2: 폭 220/230 — 결합 순서를 치수로 검증한다.
     const chunk1 = await createChunkPdf([200, 210]);

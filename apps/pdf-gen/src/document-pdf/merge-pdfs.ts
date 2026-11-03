@@ -179,6 +179,32 @@ const readObjectBytes = (source: ChunkExtentSource, bytes: Buffer, objNum: numbe
 };
 
 /**
+ * 중간 Pages 노드 사전의 닫는 `>>` 직전에 `/Parent <n> 0 R`을 주입한다.
+ *
+ * 결합 시 청크의 페이지 트리 루트는 새 루트의 **중간 노드**가 되는데, ISO
+ * 32000-1 §7.7.3.2 Table 31은 중간 노드의 `/Parent`를 "root 외 필수"로
+ * 규정한다. 이를 누락하면 엄격한 준수 검사기나 `/Parent` 체인으로 상속
+ * 속성을 수집하는 구식 RIP가 거부/오동작할 수 있다. 사전의 기존 항목은
+ * 전부 보존하고 `/Parent`만 추가한다.
+ *
+ * @param dict - 참조가 패치된 사전 바이트 (스트림 없는 객체 전체 본문)
+ * @param parentNum - 부모 Pages 노드의 객체 번호 (결합문서 루트 = 2)
+ * @returns `/Parent`가 주입된 사전 바이트
+ * @throws 닫는 `>>`가 없으면 Error
+ */
+const injectParentReference = (dict: Buffer, parentNum: number): Buffer => {
+  const close = dict.lastIndexOf('>>');
+  if (close < 0) throw new Error('mergePdfs: pages tree node has no closing >> dictionary delimiter');
+  const prefix = dict.subarray(0, close);
+  const suffix = dict.subarray(close);
+  return Buffer.concat([
+    prefix,
+    Buffer.from(`/Parent ${parentNum} 0 R\n`, 'latin1'),
+    suffix,
+  ]);
+};
+
+/**
  * 청크 하나를 파싱해 전역 번호를 배정한다 — 카탈로그와 `/Info`는 폐기하고
  * (결합문서가 새 카탈로그를 갖는다), 청크의 페이지 트리 루트는 새 루트의
  * 중간 노드로 유지된다(페이지의 `/Parent` 참조가 그대로 유효하기 위해).
@@ -350,7 +376,11 @@ export const mergePdfs = async (options: MergePdfsOptions): Promise<void> => {
         const objBytes = readObjectBytes(info, bytes, objNum);
         const { bodyStart } = parseObjectHeader(objBytes);
         const body = objBytes.subarray(bodyStart);
-        const { dict, streamStart } = patchObjectDictRefs(body, info.refMap);
+        let { dict, streamStart } = patchObjectDictRefs(body, info.refMap);
+        if (newNum === info.pagesRootNewNum) {
+          // 중간 Pages 노드 준수 — /Parent(루트) 주입 (ISO 32000-1 Table 31)
+          dict = injectParentReference(dict, 2);
+        }
 
         objOffsets.set(newNum, outPos);
         await writeBuf(Buffer.from(`${newNum} 0 obj`, 'latin1'));
