@@ -14,13 +14,13 @@ const generatePressPdf = async (target: PrintControlTarget): Promise<void> => {
 
   const pageData = await readPrintControlFile(target);
 
-  const { pdfBuffer } = await generateDocumentPdf({
+  const { pdfPath } = await generateDocumentPdf({
     companyUid: target.companyUid,
     pageData,
   });
 
   const pressPdfPath = buildStoragePath('press-pdf', target.companyUid, target.uid, 'pdf', { pubDate: target.pubDate });
-  await storage.writeRaw(pressPdfPath, pdfBuffer);
+  await storage.copyRaw(pressPdfPath, pdfPath);
   logger.log('Press PDF saved to storage', { path: pressPdfPath });
 
   if (target.output?.enablePressPdf === true) {
@@ -28,7 +28,7 @@ const generatePressPdf = async (target: PrintControlTarget): Promise<void> => {
     if (parsed !== null && parsed.type === 'LOCAL') {
       const filename = `${buildFilename(target, parsed.filename)}.pdf`;
       const outputPath = join(buildStorageDir('output', target.companyUid), 'press', filename);
-      await storage.writeRaw(outputPath, pdfBuffer);
+      await storage.copyRaw(outputPath, pdfPath);
       logger.log('Press PDF copied to output', { path: outputPath, filename });
     } else if (parsed !== null && parsed.type === 'FTP') {
       logger.log('FTP target not yet implemented, skipping', { uid: target.uid });

@@ -4,7 +4,7 @@ import { buildStoragePath } from '@publix/storage';
 import type { DocumentData } from 'layout-element/engine';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
-import { writeFile, unlink } from 'node:fs/promises';
+import { copyFile, unlink } from 'node:fs/promises';
 import { join } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { generateDocumentPdf } from '../document-pdf/index.js';
@@ -71,30 +71,30 @@ const setProofStatusWithError = async (uid: string): Promise<void> => {
   }
 };
 
-const generateProofPdf = async (target: ProofPrintTarget): Promise<Buffer> => {
+const generateProofPdf = async (target: ProofPrintTarget): Promise<string> => {
   const snapshot = await readProofSnapshot(target);
   const pageData = snapshot as DocumentData;
 
-  const { pdfBuffer } = await generateDocumentPdf({
+  const { pdfPath } = await generateDocumentPdf({
     companyUid: target.companyUid,
     pageData,
   });
 
-  return pdfBuffer;
+  return pdfPath;
 };
 
 /**
  * Send a generated proof PDF to the target printer via CUPS and update the
- * ProofPrintControl status accordingly. The PDF buffer is written to a temp
+ * ProofPrintControl status accordingly. The PDF is streamed-copied to a temp
  * file because CUPS `lp` accepts a file path, then removed after printing.
  *
- * @param target    - {@link ProofPrintTarget} with printer connection info.
- * @param pdfBuffer - Generated press PDF bytes.
+ * @param target  - {@link ProofPrintTarget} with printer connection info.
+ * @param pdfPath - Generated press PDF file path (temp directory).
  */
-const deliverProofPdf = async (target: ProofPrintTarget, pdfBuffer: Buffer): Promise<void> => {
+const deliverProofPdf = async (target: ProofPrintTarget, pdfPath: string): Promise<void> => {
   const tempDir = await getTempDir();
   const pdfFilePath = join(tempDir, `proof_${randomUUID()}.pdf`);
-  await writeFile(pdfFilePath, pdfBuffer);
+  await copyFile(pdfPath, pdfFilePath);
 
   try {
     const result = await printProof(
@@ -125,10 +125,10 @@ const deliverProofPdf = async (target: ProofPrintTarget, pdfBuffer: Buffer): Pro
 const generateAndPrintProof = async (target: ProofPrintTarget): Promise<void> => {
   await setProofStatus(target.uid, 'PRESS_PDF_GEN');
 
-  const pdfBuffer = await generateProofPdf(target);
+  const pdfPath = await generateProofPdf(target);
 
   await setProofStatus(target.uid, 'PRINTING');
-  await deliverProofPdf(target, pdfBuffer);
+  await deliverProofPdf(target, pdfPath);
 };
 
 /**
