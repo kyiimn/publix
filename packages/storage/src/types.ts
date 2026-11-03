@@ -38,5 +38,17 @@ export interface IStorageProvider {
   read(relativePath: string): Promise<Buffer>;
   delete(relativePath: string): Promise<void>;
   writeRaw(relativePath: string, data: Buffer): Promise<void>;
+  /**
+   * Copies a local file into storage without loading the whole payload into memory.
+   *
+   * 대용량 산출물(예: 수백 면짜리 press PDF) 저장 경로용 — `writeRaw`(Buffer)와 달리
+   * 전체 바이트를 힙에 올리지 않고 스트리밍 복사한다.
+   *
+   * @param relativePath - Storage-relative destination path
+   * @param sourcePath - Absolute local source file path
+   * @returns Resolved when the copy completes
+   * @throws The underlying fs error is propagated when the source file is missing
+   */
+  copyRaw(relativePath: string, sourcePath: string): Promise<void>;
   validateExtension(fileType: string, extension: string): void;
 }

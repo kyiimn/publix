@@ -1,4 +1,4 @@
-import { mkdir, readFile, unlink, writeFile } from 'node:fs/promises';
+import { copyFile, mkdir, readFile, unlink, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { createLogger } from '@publix/core';
 import { FILE_TYPES, type StorageType } from '../file-types.js';
@@ -74,6 +74,23 @@ export class LocalStorageProvider implements IStorageProvider {
     await mkdir(dirname(absolutePath), { recursive: true });
     await writeFile(absolutePath, data);
     logger.log('File saved (raw)', { relativePath });
+  };
+
+  /**
+   * Copies a local file into storage by streaming (`fs.copyFile`), so the
+   * payload never materializes as a Buffer on the heap. Use this instead of
+   * `writeRaw` for large artifacts (press PDFs, TIFFs).
+   *
+   * @param relativePath - Storage-relative destination path
+   * @param sourcePath - Absolute local source file path
+   * @returns Resolved when the copy completes
+   * @throws The underlying fs error is propagated when the source file is missing
+   */
+  copyRaw = async (relativePath: string, sourcePath: string): Promise<void> => {
+    const absolutePath = join(this._baseDir, relativePath);
+    await mkdir(dirname(absolutePath), { recursive: true });
+    await copyFile(sourcePath, absolutePath);
+    logger.log('File copied (raw)', { relativePath, sourcePath });
   };
 
   validateExtension = (fileType: StorageType, extension: string): void => {
