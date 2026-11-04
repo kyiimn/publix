@@ -56,6 +56,8 @@ type PageSettingDialogProps = {
   paddingBottom: number;
   paddingLeft: number;
   paddingRight: number;
+  /** 대상 면 번호 목록 (제목 표기용). 비어 있으면 면 번호 표기를 생략한다. */
+  targetPageNumbers?: ReadonlyArray<number>;
 };
 
 export function PageSettingDialog({
@@ -71,6 +73,7 @@ export function PageSettingDialog({
   paddingBottom,
   paddingLeft,
   paddingRight,
+  targetPageNumbers,
 }: PageSettingDialogProps): React.ReactElement {
   const editableWidth = computeEditableWidth(pageWidth, paddingLeft, paddingRight);
 
@@ -297,7 +300,11 @@ export function PageSettingDialog({
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="sm:max-w-3xl">
         <DialogHeader>
-          <DialogTitle>면 설정</DialogTitle>
+          <DialogTitle>
+            면 설정
+            {targetPageNumbers !== undefined && targetPageNumbers.length === 1 && ` — ${targetPageNumbers[0]}면`}
+            {targetPageNumbers !== undefined && targetPageNumbers.length > 1 && ` — ${targetPageNumbers.join('·')}면`}
+          </DialogTitle>
           <DialogDescription>
             단 설정과 글자 스타일을 설정합니다.
           </DialogDescription>

@@ -35,7 +35,7 @@ import {
 } from '@/components/editor/popover';
 import type { ColumnSetting } from '@/components/editor/column-setting';
 import type { TextStyleSetting, ParagraphStyleSetting } from '@/components/editor/text-style';
-import { EditorSidebar, PlaceGunPanel, type EditorSidebarHandle } from '@/components/editor/pane';
+import { EditorSidebar, PlaceGunPanel, type EditorSidebarHandle, type PagePaneProps } from '@/components/editor/pane';
 import { ZoomBar, type ZoomMode } from '@/components/editor/zoom-bar';
 import { EditorRibbon } from '@/components/editor/editor-ribbon';
 import { EditManagerProvider } from '@/contexts/edit-manager-context';
@@ -43,7 +43,8 @@ import { useUnits } from '@/contexts/unit-context';
 import { useShortcutMetricSteps } from '@/hooks/editor/use-shortcut-metric-steps';
 import { EditorModeToolbar, type ToolbarMode } from '@/components/editor/editor-mode-toolbar';
 import { useEditorHistory } from '@/hooks/editor/use-editor-history';
-import { useEditorZoom } from '@/hooks/editor/use-editor-zoom';
+import { useEditorZoom, MM_TO_PX } from '@/hooks/editor/use-editor-zoom';
+import { usePageFocus } from '@/hooks/editor/use-page-focus';
 import { useEditorClipboard } from '@/hooks/editor/use-editor-clipboard';
 import { useEditorSelectionStyle } from '@/hooks/editor/use-editor-selection-style';
 import { useEditorTableActions } from '@/hooks/editor/use-editor-table-actions';
@@ -79,6 +80,12 @@ import type { EditorMetadata } from '@/lib/editor-metadata';
 
 const logger = createLogger('LayoutEditor');
 
+/**
+ * 문서 콘텐츠 크기 측정 값의 동등 판정 오차(mm).
+ * ResizeObserver 콜백의 float 환산 drift 무시에 사용한다.
+ */
+const DOC_CONTENT_SIZE_EPSILON_MM = 0.01;
+
 /** 지면 정보에서 사이드바 패널 검색조건 기본값으로 전달할 항목. */
 export type PageInfo = {
   /** 매체 UID */
@@ -107,11 +114,12 @@ export type LayoutEditorHandle = {
   /**
    * 현재 {@link LayoutEditor}의 최신 `pageData`를 추출하여 반환한다.
    *
-   * 내부적으로 `layoutPageRef.current.data`에서 직접 읽으며, lock 프로퍼티를
-   * 제거한 복사본을 반환한다. `LayoutDocumentElement`가 아직 마운트되지
+   * 내부적으로 `layoutPageRef.current.data`에서 직접 읽으며, 모든 페이지의
+   * 프레임에서 lock 프로퍼티를 제거한 복사본을 반환한다 (다중 페이지 문서도
+   * 페이지 수·순서 그대로 보존된다). `LayoutDocumentElement`가 아직 마운트되지
    * 않았거나 리소스 초기화가 완료되지 않은 경우 `null`을 반환한다.
    *
-   * @returns 최신 pageData (lock 제거), 또는 준비되지 않았으면 null
+   * @returns 최신 pageData (전 페이지 lock 제거), 또는 준비되지 않았으면 null
    *
    * @example
    * // 저장 버튼 클릭 시:
@@ -256,6 +264,21 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
   const previewScrollRef = React.useRef<HTMLDivElement>(null);
   const toolbarRef = React.useRef<HTMLDivElement>(null);
   const [pageSettingOpen, setPageSettingOpen] = React.useState(false);
+  /** 면 설정 다이얼로그의 대상 페이지 지오메트리 — 다이얼로그 열림 시 포커스 페이지에서 채운다. */
+  const [pageSettingTarget, setPageSettingTarget] = React.useState<{
+    pageNumber: number | null;
+    width: number;
+    height: number;
+    paddingTop: number;
+    paddingRight: number;
+    paddingBottom: number;
+    paddingLeft: number;
+  } | null>(null);
+  /**
+   * 면 설정 다이얼로그의 적용 대상 페이지 id 목록.
+   * 패널 다중 선택이 있으면 그 목록, 없으면 포커스 페이지 단일.
+   */
+  const [pageSettingTargetIds, setPageSettingTargetIds] = React.useState<string[]>([]);
 
   const [columnSetting, setColumnSetting] = React.useState<ColumnSetting>(() =>
     extractColumnSetting(pageData),
@@ -439,6 +462,42 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
     onDirtyChange?.();
   }, [readElementDataSafe, pushSnapshot, onDirtyChange]);
 
+  // ── 문서 콘텐츠 크기 추적 (다중 페이지 스프레드 포함) ────────────────
+  /**
+   * 문서 요소(`x-layout-document`)의 실제 콘텐츠 크기(mm).
+   *
+   * 문서 요소는 `layout()`에서 페이지 spread 배치에 맞춰 스스로 mm 단위 크기를
+   * 설정하므로(단일 페이지 = 문서 기준 크기, 다중 페이지 = 스프레드 전체 확장
+   * 크기), ResizeObserver로 그 박스를 관측하면 페이지 수와 무관하게 종이 박스·
+   * 줌 fit 계산에 필요한 실제 크기를 별도 산술 없이 얻는다. 관측 전에는 문서
+   * 기준 width/height로 폴백한다.
+   */
+  const [docContentSizeMm, setDocContentSizeMm] = React.useState<{ width: number; height: number } | null>(null);
+  React.useEffect(() => {
+    if (!resourcesReady) return;
+    const element = layoutPageRef.current;
+    if (!element) return;
+    const observer = new ResizeObserver((entries): void => {
+      const entry = entries[0];
+      if (!entry) return;
+      const nextWidthMm = entry.contentRect.width / MM_TO_PX;
+      const nextHeightMm = entry.contentRect.height / MM_TO_PX;
+      if (nextWidthMm <= 0 || nextHeightMm <= 0) return;
+      setDocContentSizeMm((prev) => {
+        if (prev !== null
+          && Math.abs(prev.width - nextWidthMm) < DOC_CONTENT_SIZE_EPSILON_MM
+          && Math.abs(prev.height - nextHeightMm) < DOC_CONTENT_SIZE_EPSILON_MM) {
+          return prev;
+        }
+        return { width: nextWidthMm, height: nextHeightMm };
+      });
+    });
+    observer.observe(element);
+    return () => { observer.disconnect(); };
+  }, [resourcesReady]);
+  const contentWidthMm = docContentSizeMm?.width ?? width;
+  const contentHeightMm = docContentSizeMm?.height ?? height;
+
   // ── 줌/팬 ─────────────────────────────────────────────────────
   const {
     zoomMode,
@@ -454,13 +513,59 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
   } = useEditorZoom({
     initialZoomMode,
     initialCustomZoom,
-    width,
-    height,
+    width: contentWidthMm,
+    height: contentHeightMm,
     previewScrollRef,
     rootRef,
     resourcesReady,
     previewRef,
   });
+
+  // ── 페이지 포커스 (다중 페이지 활성 페이지) ────────────────────────
+  const {
+    mode: pageFocusMode,
+    setMode: setPageFocusMode,
+    pages: focusPages,
+    activePageId,
+    activePageNumber,
+    selectedPageIds,
+    selectPage,
+    togglePageSelection,
+    extendPageSelection,
+    focusPage,
+    revealPage,
+  } = usePageFocus({
+    pageData,
+    editManager: editManagerForProvider,
+    layoutPageRef,
+    previewScrollRef,
+    previewScale,
+    initialPageFocus: initialEditorMetadata?.pageFocus,
+  });
+
+  /**
+   * 패널 셀 클릭 수정자 해석 — InDesign Pages panel 관례.
+   * 클릭 단일 선택, Ctrl/Cmd 토글, Shift 범위 선택.
+   */
+  const handlePageCellClick = React.useCallback((pageId: string, modifiers: { ctrl: boolean; shift: boolean }): void => {
+    if (modifiers.ctrl) togglePageSelection(pageId);
+    else if (modifiers.shift) extendPageSelection(pageId);
+    else selectPage(pageId);
+  }, [togglePageSelection, extendPageSelection, selectPage]);
+
+  /**
+   * 포커스 페이지 요소를 반환한다 (페이지 범위 명령의 대상).
+   * 포커스가 없거나 무효면 첫 페이지로 폴백한다 — 빈 문서면 null.
+   */
+  const getActivePageElement = React.useCallback((): LayoutPageElement | null => {
+    const doc = layoutPageRef.current;
+    if (!doc) return null;
+    if (activePageId !== null) {
+      const found = doc.items.find((page) => page.id === activePageId);
+      if (found) return found;
+    }
+    return doc.items[0] ?? null;
+  }, [activePageId]);
 
   useToolbarScrollCompensation({ toolbarRef, scrollRef: previewScrollRef });
 
@@ -551,11 +656,13 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
       const currentData = readElementDataSafe(element);
       lastSyncedElementDataRef.current = currentData;
       setDocumentData(currentData);
-      const page = currentData.pages?.[0];
-      if (page && Array.isArray(page.children)) {
-        return { ...currentData, pages: [{ ...page, children: stripLocksDeep(page.children) }] };
-      }
-      return currentData;
+      // 다중 페이지 문서의 모든 페이지를 보존하고, 전 페이지에서 lock을 제거한다.
+      // pages[0]만 반환하면 다중 페이지 문서 저장 시 2번째 이후 페이지가 유실된다.
+      const pages = (currentData.pages ?? []).map((page) => ({
+        ...page,
+        ...(Array.isArray(page.children) && { children: stripLocksDeep(page.children) }),
+      }));
+      return { ...currentData, pages };
     },
     getEditorMetadata: (): EditorMetadata => {
       const scrollContainer = previewScrollRef.current;
@@ -579,12 +686,17 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
         articleFilters: sidebarState?.articleFilters,
         imageFilters: sidebarState?.imageFilters,
         adFilters: sidebarState?.adFilters,
+        pageFocus: {
+          mode: pageFocusMode,
+          pageId: activePageId,
+          pageNumber: activePageNumber,
+        },
         snapEnabled,
         showPlaceholderBorders,
       };
       return metadata;
     },
-  }), [readElementDataSafe, zoomMode, customZoom, sidebarOpen, snapEnabled, showPlaceholderBorders, selectedLayoutsRef]);
+  }), [readElementDataSafe, zoomMode, customZoom, sidebarOpen, snapEnabled, showPlaceholderBorders, selectedLayoutsRef, pageFocusMode, activePageId, activePageNumber]);
 
   // ── Popover/툴바 change 핸들러 ─────────────────────────────────
   const {
@@ -1166,12 +1278,26 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
 
       const element = layoutPageRef.current;
       if (!element) return;
-      const page = element.items[0] ?? null;
-      if (!page) return;
-      page.columns = column.columnWidths.length > 0 ? column.columnWidths : column.columnCount;
-      page.gap = column.gap;
-      page.paragraphStyle = { ...textFrame } as ParagraphStyle;
-      page.textStyle = { ...text } as TextStyle;
+      // 다이얼로그 열림 시점의 대상(다중 선택 우선, 폴백 포커스)에 일괄 적용한다.
+      // 대상 id가 무효화된 경우(undo 등) 존재하는 페이지만 적용하고,
+      // 전부 무효면 포커스(또는 첫) 페이지로 폴백한다.
+      const resolveById = (id: string): LayoutPageElement | null =>
+        element.items.find((page) => page.id === id) ?? null;
+      const resolved = pageSettingTargetIds
+        .map(resolveById)
+        .filter((page): page is LayoutPageElement => page !== null);
+      const targets = resolved.length > 0
+        ? resolved
+        : [element.items.find((page) => page.id === activePageId) ?? element.items[0]].filter(
+          (page): page is LayoutPageElement => page != null,
+        );
+      if (targets.length === 0) return;
+      for (const page of targets) {
+        page.columns = column.columnWidths.length > 0 ? column.columnWidths : column.columnCount;
+        page.gap = column.gap;
+        page.paragraphStyle = { ...textFrame } as ParagraphStyle;
+        page.textStyle = { ...text } as TextStyle;
+      }
 
       const currentData = readElementDataSafe(element);
       lastSyncedElementDataRef.current = currentData;
@@ -1179,7 +1305,7 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
       pushSnapshot(currentData);
       onDirtyChange?.();
     },
-    [pushSnapshot, onDirtyChange, readElementDataSafe],
+    [getActivePageElement, pageSettingTargetIds, activePageId, pushSnapshot, onDirtyChange, readElementDataSafe],
   );
 
   const handleFlipLayoutClick = React.useCallback((): void => {
@@ -1189,8 +1315,7 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
   }, []);
 
   const handleFlipLayoutConfirm = React.useCallback((): void => {
-    const element = layoutPageRef.current;
-    const page = element?.items[0] ?? null;
+    const page = getActivePageElement();
     if (!page) {
       setFlipLayoutConfirmOpen(false);
       return;
@@ -1201,7 +1326,7 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
     setFlipLayoutConfirmOpen(false);
     syncPageDataFromElement();
     pushSnapshot();
-  }, [syncPageDataFromElement, pushSnapshot]);
+  }, [getActivePageElement, syncPageDataFromElement, pushSnapshot]);
 
   const tableContextActive = React.useMemo((): boolean => {
     if (selectedLayouts.length === 0) return false;
@@ -1244,8 +1369,40 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
     setDeleteConfirmOpen(true);
   }, []);
   const handlePageSettingOpen = React.useCallback((): void => {
+    const targets = selectedPageIds.length > 0 ? [...selectedPageIds] : activePageId !== null ? [activePageId] : [];
+    setPageSettingTargetIds(targets);
+    const page = getActivePageElement();
+    if (page) {
+      // engine dirty 시 extractData가 throw하므로(DirtyPendingError 계약) 먼저 커밋한다.
+      page.engine?.ensureCommitted();
+      const pageDoc = page.data;
+      const docLike: DocumentData = {
+        paragraphStyle: pageDoc.paragraphStyle,
+        textStyle: pageDoc.textStyle,
+        width: pageDoc.width,
+        height: pageDoc.height,
+        paddingTop: pageDoc.paddingTop ?? 0,
+        paddingRight: pageDoc.paddingRight ?? 0,
+        paddingBottom: pageDoc.paddingBottom ?? 0,
+        paddingLeft: pageDoc.paddingLeft ?? 0,
+        columns: pageDoc.columns,
+        gap: pageDoc.gap,
+      };
+      setColumnSetting(extractColumnSetting(docLike));
+      setTextStyle(extractTextStyleSetting(docLike));
+      setParagraphStyle(extractParagraphStyleSetting(docLike));
+      setPageSettingTarget({
+        pageNumber: pageDoc.pageNumber ?? null,
+        width: pageDoc.width,
+        height: pageDoc.height,
+        paddingTop: pageDoc.paddingTop ?? 0,
+        paddingRight: pageDoc.paddingRight ?? 0,
+        paddingBottom: pageDoc.paddingBottom ?? 0,
+        paddingLeft: pageDoc.paddingLeft ?? 0,
+      });
+    }
     setPageSettingOpen(true);
-  }, []);
+  }, [getActivePageElement, selectedPageIds, activePageId]);
   const textFrameFrameCount = React.useMemo(
     (): number => selectedLayouts.filter((l) => l.contentType === 'text-frame').length,
     [selectedLayouts],
@@ -1350,14 +1507,14 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
             >
               <div style={{
                 boxShadow: '0 0 1px #000000, 4px 4px 24px #00000040',
-                width: `${width * previewScale}mm`,
-                height: `${height * previewScale}mm`,
+                width: `${contentWidthMm * previewScale}mm`,
+                height: `${contentHeightMm * previewScale}mm`,
               }}
               >
                 <div
                   style={{
-                    width: `${width}mm`,
-                    height: `${height}mm`,
+                    width: `${contentWidthMm}mm`,
+                    height: `${contentHeightMm}mm`,
                     transform: `scale(${previewScale})`,
                     transformOrigin: 'top left',
                   }}
@@ -1383,7 +1540,21 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
           </div>
 
           {!isViewer && (
-            <EditorSidebar ref={sidebarRef} open={sidebarOpen} onToggle={handleSidebarToggle} rootRef={rootRef} role={role} pageData={pageData} pageInfo={pageInfo} initialSidebarState={initialEditorMetadata ? {
+            <EditorSidebar ref={sidebarRef} open={sidebarOpen} onToggle={handleSidebarToggle} rootRef={rootRef} role={role} pageData={pageData} pageInfo={pageInfo} pagePane={{
+              pages: focusPages,
+              spreadPages: pageData.spreadPages ?? 1,
+              pageStart: pageData.pageStart ?? 'right',
+              ghostAspect: pageData.width > 0 ? pageData.height / pageData.width : 1,
+              activePageId,
+              selectedPageIds,
+              mode: pageFocusMode,
+              onModeChange: setPageFocusMode,
+              onPageClick: handlePageCellClick,
+              onPageDoubleClick: (pageId: string): void => {
+                focusPage(pageId);
+                revealPage(pageId);
+              },
+            }} initialSidebarState={initialEditorMetadata ? {
               activeTab: initialEditorMetadata.sidebarTab,
               articleFilters: initialEditorMetadata.articleFilters,
               imageFilters: initialEditorMetadata.imageFilters,
@@ -1401,12 +1572,20 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
             textStyle={textStyle}
             paragraphStyle={paragraphStyle}
             onConfirm={handlePageSettingConfirm}
-            pageWidth={width}
-            pageHeight={height}
-            paddingTop={paddingTop}
-            paddingBottom={paddingBottom}
-            paddingLeft={paddingLeft}
-            paddingRight={paddingRight}
+            targetPageNumbers={(() => {
+              if (pageSettingTargetIds.length === 0) {
+                return activePageNumber !== null ? [activePageNumber] : [];
+              }
+              return pageSettingTargetIds
+                .map((id) => focusPages.find((page) => page.id === id)?.pageNumber)
+                .filter((n): n is number => n != null);
+            })()}
+            pageWidth={pageSettingTarget?.width ?? width}
+            pageHeight={pageSettingTarget?.height ?? height}
+            paddingTop={pageSettingTarget?.paddingTop ?? paddingTop}
+            paddingBottom={pageSettingTarget?.paddingBottom ?? paddingBottom}
+            paddingLeft={pageSettingTarget?.paddingLeft ?? paddingLeft}
+            paddingRight={pageSettingTarget?.paddingRight ?? paddingRight}
           />
         )}
 
