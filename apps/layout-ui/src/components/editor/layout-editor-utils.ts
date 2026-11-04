@@ -299,52 +299,86 @@ export const ensureIdsDeep = (data: DocumentData): DocumentData => {
 /**
  * 역할(role)에 따라 문서 데이터의 접근 권한을 설정한다.
  *
+ * 다중 페이지 문서를 그대로 유지한다 — 각 페이지의 children에 role 정책을
+ * 페이지 단위로 적용하고, `pages` 배열 길이와 순서는 원본 그대로 반환한다.
+ * (DTP 확장 시 하나의 문서 파일이 여러 페이지를 담당하므로, 편집 모듈은
+ * 페이지 수에 관계없이 동일하게 동작해야 한다.)
+ *
  * - `'layout'` / `'template'`: 보호된 역할(ad, header)의 프레임만 잠금, 나머지는 잠금 해제
- * - `'header'`: header 역할의 프레임만 표시하고 잠금 해제
- * - `'ad'`: ad 역할의 프레임만 표시하고 잠금 해제
+ * - `'header'`: 각 페이지에서 header 역할의 프레임만 표시하고 잠금 해제
+ * - `'ad'`: 각 페이지에서 ad 역할의 프레임만 표시하고 잠금 해제
  * - `'viewer'`: 모든 프레임를 잠금 (읽기 전용)
  *
  * @param data - 원본 문서 데이터
  * @param role - 편집기 역할
- * @returns 역할이 적용된 문서 데이터
+ * @returns 역할이 적용된 문서 데이터 (페이지 수·순서 보존)
  *
  * @example
- * // header 모드: header 프레임만 편집 가능
+ * // 3페이지 문서를 지면편집(role='layout')으로 열면 페이지 3개 모두 유지된다
+ * const applied = applyRoleToDocumentData(threePageDoc, 'layout');
+ * // applied.pages.length === 3
+ *
+ * // header 모드: 각 페이지에서 header 프레임만 남는다
  * applyRoleToDocumentData(doc, 'header');
- * // ad 모드: ad 프레임만 편집 가능
- * applyRoleToDocumentData(doc, 'ad');
  */
 export const applyRoleToDocumentData = (data: DocumentData, role: LayoutEditorRole): DocumentData => {
-  const page = data.pages?.[0];
-  const children = page && Array.isArray(page.children) ? page.children : [];
   const docId = data.id ?? genUUID();
-  let nextChildren: FrameData[];
-  if (role === 'viewer') {
-    nextChildren = children.map((child) => setFrameLockDeep(child, true));
-  } else if (role === 'layout' || role === 'template') {
-    nextChildren = children.map((child) =>
-      child.role && PROTECTED_ROLES.has(child.role)
-        ? setFrameLockDeep(child, true)
-        : setFrameLockDeep(child, false),
-    );
-  } else if (role === 'header') {
-    nextChildren = filterByRole(children, 'header').map((child) => setFrameLockDeep(child, false));
-  } else {
-    nextChildren = filterByRole(children, 'ad').map((child) => setFrameLockDeep(child, false));
-  }
+  const applyToChildren = (children: FrameData[]): FrameData[] => {
+    if (role === 'viewer') {
+      return children.map((child) => setFrameLockDeep(child, true));
+    }
+    if (role === 'layout' || role === 'template') {
+      return children.map((child) =>
+        child.role && PROTECTED_ROLES.has(child.role)
+          ? setFrameLockDeep(child, true)
+          : setFrameLockDeep(child, false),
+      );
+    }
+    if (role === 'header') {
+      return filterByRole(children, 'header').map((child) => setFrameLockDeep(child, false));
+    }
+    return filterByRole(children, 'ad').map((child) => setFrameLockDeep(child, false));
+  };
+  const pages = (data.pages ?? []).map((page) => ({
+    ...page,
+    children: applyToChildren(Array.isArray(page.children) ? page.children : []),
+  }));
   return {
     ...data,
     id: docId,
-    pages: page ? [{ ...page, children: nextChildren }] : [],
+    pages,
   };
 };
 
+/**
+ * role 기준 편집 루트로 삼을 요소 id를 문서에서 찾는다.
+ *
+ * `'header'`/`'ad'` role은 해당 role의 프레임을 편집 루트로 사용한다.
+ * 다중 페이지 문서에서는 role 프레임이 어느 페이지에 있든 찾도록 전체
+ * 페이지를 순서대로 탐색한다 (첫 매치 우선). 그 외 role은 문서 자체를
+ * 편집 루트로 사용한다.
+ *
+ * @param data - 문서 데이터
+ * @param role - 편집기 역할
+ * @returns 편집 루트 요소 id. role 프레임이 없으면 문서 id (없으면 null)
+ *
+ * @example
+ * // 2페이지 문서에서 header 프레임이 2페이지에 있어도 찾는다
+ * resolveEditableRootId(twoPageDoc, 'header');
+ * // → 'frame-header-1'
+ *
+ * // layout role은 문서 루트
+ * resolveEditableRootId(doc, 'layout'); // → doc.id
+ */
 export const resolveEditableRootId = (data: DocumentData, role: LayoutEditorRole): string | null => {
   if (role === 'header' || role === 'ad') {
-    const page = data.pages?.[0];
-    const children = page && Array.isArray(page.children) ? page.children : [];
     const frameRole: FrameRole = role === 'header' ? 'header' : 'ad';
-    return findFrameIdByRole(children, frameRole) ?? data.id ?? null;
+    for (const page of data.pages ?? []) {
+      const children = Array.isArray(page.children) ? page.children : [];
+      const found = findFrameIdByRole(children, frameRole);
+      if (found) return found;
+    }
+    return data.id ?? null;
   }
   return data.id ?? null;
 };
