@@ -10,6 +10,7 @@ export * from './editor-shortcut-data';
 export * from './element-pattern-dialog';
 export * from './layout-editor';
 export * from './layout-editor-utils';
+export * from './page-focus';
 export * from './pattern-preview';
 export * from './place-gun-helpers';
 export * from './shortcut-help-dialog';

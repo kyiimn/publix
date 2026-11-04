@@ -1,0 +1,196 @@
+/**
+ * 페이지 포커스(활성 페이지) 추적 방식 정의와 포커스 해석 순수 헬퍼.
+ *
+ * 다중 페이지 문서에서 페이지 범위 명령(면 설정·좌우 반전 등)의 대상이 되는
+ * "포커스 페이지"를 결정하는 방식(모드)과, 저장된 포커스 복원·뷰 중심 페이지
+ * 계산 등 DOM 없이 테스트 가능한 순수 함수를 제공한다.
+ *
+ * 모드는 InDesign의 active page 3층(뷰/선택/패널) 사례를 반영해 신호원별로
+ * 정의한다. 단일 포커스 상태를 공유하며, 모드는 "어떤 신호가 상태를 자동
+ * 갱신할 수 있는가"만 결정한다 — 모드가 달라져도 페이지 패널의 수동 지정은
+ * 항상 동작한다.
+ */
+
+/**
+ * 페이지 포커스 추적 방식.
+ * - `'auto'`: 계층형 — 선택/삽입점이 있으면 해당 페이지(최우선), 없으면 최근 조작·보기 중심 페이지
+ * - `'selection'`: 선택 요소/커서(삽입점)가 속한 페이지를 따라간다 (InDesign `parentPage` 모델)
+ * - `'interaction'`: 마지막으로 클릭한 페이지를 따라간다
+ * - `'view'`: 화면(뷰포트) 중심에 가장 가까운 페이지를 따라간다 (InDesign `activePage` "front-most page" 모델)
+ * - `'manual'`: 자동 추적 없음 — 페이지 패널에서 지정한 페이지를 유지한다 (기본값)
+ */
+export type PageFocusMode = 'auto' | 'selection' | 'interaction' | 'view' | 'manual';
+
+/** 페이지 패널 스트립에 표시할 페이지 항목. */
+export type PageListItem = {
+  /** 페이지 요소 id (`ensureIdsDeep` 통과 후 항상 존재) */
+  id: string;
+  /** 면 번호 (1-based). 미지정 시 문서 순번으로 대체된 값 */
+  pageNumber: number;
+  /** 페이지 너비(mm) — 스트립 셀 종횡비 계산에 사용 */
+  width: number;
+  /** 페이지 높이(mm) — 스트립 셀 종횡비 계산에 사용 */
+  height: number;
+};
+
+/** `EditorMetadata`에 저장되는 페이지 포커스 상태. */
+export type PersistedPageFocus = {
+  /** 추적 방식 */
+  mode: PageFocusMode;
+  /** 포커스 페이지 id (없으면 null) */
+  pageId: string | null;
+  /** 포커스 면 번호 (없으면 null) */
+  pageNumber: number | null;
+};
+
+/** 기본 추적 방식 — 수동(예측 가능성 최우선). */
+export const DEFAULT_PAGE_FOCUS_MODE: PageFocusMode = 'manual';
+
+/** 추적 방식 콤보박스 옵션 (라벨·설명 포함). */
+export const PAGE_FOCUS_MODE_OPTIONS: ReadonlyArray<{
+  value: PageFocusMode;
+  label: string;
+  description: string;
+}> = [
+  {
+    value: 'auto',
+    label: '자동',
+    description: '선택한 요소가 있으면 해당 페이지를, 없으면 최근 조작·화면 중심 페이지를 따라갑니다.',
+  },
+  {
+    value: 'selection',
+    label: '선택 추적',
+    description: '선택한 요소나 커서가 있는 페이지를 포커스로 유지합니다.',
+  },
+  {
+    value: 'interaction',
+    label: '조작 추적',
+    description: '마지막으로 클릭한 페이지를 포커스로 유지합니다.',
+  },
+  {
+    value: 'view',
+    label: '보기 추적',
+    description: '화면 중심에 보이는 페이지를 포커스로 유지합니다.',
+  },
+  {
+    value: 'manual',
+    label: '수동',
+    description: '자동 추적 없이 페이지 패널에서 선택한 페이지를 유지합니다.',
+  },
+];
+
+/**
+ * 저장된 포커스(pageId 우선, 실패 시 pageNumber)를 현재 페이지 목록에서 복원한다.
+ *
+ * id 없이 저장된 파일(id가 세션마다 재발급)은 pageId 매칭이 실패하므로
+ * pageNumber 매칭으로 폴백한다. 둘 다 실패하면 첫 페이지를 반환한다.
+ *
+ * @param pages - 현재 문서의 페이지 목록 (문서 순서)
+ * @param persisted - 이전 세션에서 저장한 포커스 (없으면 undefined)
+ * @returns 복원된 페이지 항목. 페이지가 없으면 null
+ *
+ * @example
+ * matchInitialFocus(
+ *   [{ id: 'p1', pageNumber: 1 }, { id: 'p2', pageNumber: 2 }],
+ *   { mode: 'manual', pageId: 'gone', pageNumber: 2 },
+ * ); // → { id: 'p2', pageNumber: 2 } — pageId 불일치 → pageNumber로 복원
+ */
+export const matchInitialFocus = (
+  pages: ReadonlyArray<PageListItem>,
+  persisted: Partial<PersistedPageFocus> | undefined,
+): PageListItem | null => {
+  const first = pages[0];
+  if (!first) return null;
+  if (persisted?.pageId) {
+    const byId = pages.find((page) => page.id === persisted.pageId);
+    if (byId) return byId;
+  }
+  if (persisted?.pageNumber != null) {
+    const byNumber = pages.find((page) => page.pageNumber === persisted.pageNumber);
+    if (byNumber) return byNumber;
+  }
+  return first;
+};
+
+/**
+ * 기준점(뷰포트 중심)에 사각형 중심이 가장 가까운 항목의 인덱스를 반환한다.
+ *
+ * `보기 추적` 모드에서 뷰포트 중심 페이지를 고르는 계산의 순수 코어.
+ * DOM 직접 접근 없이 rect 배열만 받아 단위 테스트가 가능하다.
+ * 면적 0 사각형(렌더되지 않은 페이지)은 후보에서 제외한다.
+ *
+ * @param rects - 후보 사각형 (viewport 기준 좌표)
+ * @param center - 기준점 (뷰포트 중심)
+ * @returns 가장 가까운 항목의 인덱스. 유효 후보가 없으면 null
+ *
+ * @example
+ * pickNearestCenterIndex(
+ *   [{ left: 0, top: 0, width: 100, height: 100 }, { left: 500, top: 0, width: 100, height: 100 }],
+ *   { x: 520, y: 50 },
+ * ); // → 1 — 두 번째 사각형 중심(550, 50)이 더 가깝다
+ */
+export const pickNearestCenterIndex = (
+  rects: ReadonlyArray<{ left: number; top: number; width: number; height: number }>,
+  center: { x: number; y: number },
+): number | null => {
+  let bestIndex: number | null = null;
+  let bestDistance = Number.POSITIVE_INFINITY;
+  for (let i = 0; i < rects.length; i++) {
+    const rect = rects[i];
+    if (!rect || (rect.width <= 0 && rect.height <= 0)) continue;
+    const dx = rect.left + rect.width / 2 - center.x;
+    const dy = rect.top + rect.height / 2 - center.y;
+    const distance = dx * dx + dy * dy;
+    if (distance < bestDistance) {
+      bestDistance = distance;
+      bestIndex = i;
+    }
+  }
+  return bestIndex;
+};
+
+/** 스프레드 행의 셀 — 페이지 또는 빈 슬롯(ghost). */
+export type PageStripCell = PageListItem | null;
+
+/**
+ * 페이지 패널 스트립의 행(스프레드) 배치를 계산한다.
+ *
+ * 문서 요소의 `_layoutPageOrder`와 같은 컨벤션을 따른다 (InDesign Pages panel
+ * 배치와 동일): 면 번호 1은 첫 행(커버행)에 단독 배치되고 `pageStart`에 따라
+ * 좌/우측 끝에 놓이며, 2번부터는 스프레드당 `spreadPages`개씩 좌→우로
+ * 채워진다. 비어 있는 슬롯은 `null`(ghost 셀)로 표시되고, 페이지가 하나도
+ * 없는 행(번호 건너뛰기로 발생)은 결과에서 제외한다.
+ *
+ * @param pages - 페이지 목록 (문서 순서)
+ * @param spreadPages - 스프레드 구성 페이지 수 (1 이상으로 클램프)
+ * @param pageStart - 첫 페이지 시작 방향
+ * @returns 행 배열. 각 행은 `spreadPages`개의 셀을 갖는다 (빈 행 제외)
+ *
+ * @example
+ * buildPageStripRows([p1, p2, p3], 3, 'left');
+ * // → [[p1, null, null], [p2, p3, null]] — 커버행 + 스프레드행
+ *
+ * buildPageStripRows([p1, p2, p3], 2, 'right');
+ * // → [[null, p1], [p2, p3]] — 1면은 커버행 우측 끝
+ */
+export const buildPageStripRows = (
+  pages: ReadonlyArray<PageListItem>,
+  spreadPages: number,
+  pageStart: 'left' | 'right',
+): Array<Array<PageStripCell>> => {
+  const spread = Math.max(1, Math.floor(spreadPages));
+  const grid = new Map<number, Array<PageStripCell>>();
+  for (const page of pages) {
+    const slot = Math.max(1, Math.floor(page.pageNumber));
+    const row = slot <= 1 ? 0 : 1 + Math.floor((slot - 2) / spread);
+    const pos = slot <= 1
+      ? (pageStart === 'right' ? spread - 1 : 0)
+      : (slot - 2) % spread;
+    const cells = grid.get(row) ?? new Array<PageStripCell>(spread).fill(null);
+    cells[pos] = page;
+    grid.set(row, cells);
+  }
+  return [...grid.keys()]
+    .sort((a, b) => a - b)
+    .map((row) => grid.get(row) ?? []);
+};
