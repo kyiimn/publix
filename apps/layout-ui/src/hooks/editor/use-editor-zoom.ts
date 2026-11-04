@@ -3,7 +3,8 @@ import { ZOOM_SLIDER_MIN, ZOOM_SLIDER_MAX, ZOOM_WHEEL_STEP, type ZoomMode } from
 
 const INITIAL_CONTAINER_SIZE = { width: 0, height: 0 };
 const PADDING = 32;
-const MM_TO_PX = 3.7795275591;
+/** CSS mm→px 환산 상수 (96dpi 기준). 문서 콘텐츠 크기(px→mm) 측정에도 사용한다. */
+export const MM_TO_PX = 3.7795275591;
 /** `previewScrollRef` 컨테이너의 Tailwind `p-4` 패딩(픽셀). 스크롤 보정 계산에 사용. */
 const SCROLL_CONTAINER_PAD = 16;
 
