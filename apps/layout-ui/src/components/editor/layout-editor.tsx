@@ -1526,8 +1526,9 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
               style={{ cursor: isPanning ? 'grabbing' : undefined, userSelect: isPanning ? 'none' : undefined }}
               onMouseDown={handlePanMouseDown}
             >
+              {/* 종이 그림자는 문서 요소가 스프레드별 backdrop로 렌더한다 —
+                  이 박스는 줌 스케일링 크기 확정만 담당한다. */}
               <div style={{
-                boxShadow: '0 0 1px #000000, 4px 4px 24px #00000040',
                 width: `${contentWidthMm * previewScale}mm`,
                 height: `${contentHeightMm * previewScale}mm`,
               }}
