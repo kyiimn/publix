@@ -320,19 +320,37 @@ describe('buildPageStripRows', () => {
     expect(cellIds(rows)).toEqual([['p1'], ['p2']]);
   });
 
-  it('spreadPages=3, pageStart=left — 1면 커버행 좌측, 2·3면 스프레드행 (ghost 포함)', () => {
+  it('spreadPages=3, pageStart=left — 첫 행이 1·2·3면으로 가득 찬다 (verso 시작)', () => {
     const rows = buildPageStripRows([page('p1', 1), page('p2', 2), page('p3', 3)], 3, 'left');
-    expect(cellIds(rows)).toEqual([['p1', null, null], ['p2', 'p3', null]]);
+    expect(cellIds(rows)).toEqual([['p1', 'p2', 'p3']]);
   });
 
-  it('spreadPages=2, pageStart=right — 1면은 커버행 우측 끝에 배치한다', () => {
+  it('spreadPages=3, pageStart=right — 1면은 첫 행 우측 끝, 끝행은 꼬리 ghost (recto 시작)', () => {
+    const rows = buildPageStripRows(
+      [page('p1', 1), page('p2', 2), page('p3', 3), page('p4', 4), page('p5', 5), page('p6', 6)],
+      3,
+      'right',
+    );
+    expect(cellIds(rows)).toEqual([
+      [null, null, 'p1'],
+      ['p2', 'p3', 'p4'],
+      ['p5', 'p6', null],
+    ]);
+  });
+
+  it('spreadPages=3, pageStart=left — 건너뛴 번호(2·3면)는 ghost 슬롯로 남는다', () => {
+    const rows = buildPageStripRows([page('p1', 1), page('p4', 4), page('p5', 5)], 3, 'left');
+    expect(cellIds(rows)).toEqual([['p1', null, null], ['p4', 'p5', null]]);
+  });
+
+  it('spreadPages=2, pageStart=right — 1면은 첫 행 우측 끝에 배치한다 (recto 시작)', () => {
     const rows = buildPageStripRows([page('p1', 1), page('p2', 2), page('p3', 3)], 2, 'right');
     expect(cellIds(rows)).toEqual([[null, 'p1'], ['p2', 'p3']]);
   });
 
   it('번호 건너뛰기로 통째로 비는 행은 제외한다', () => {
     const rows = buildPageStripRows([page('p1', 1), page('p5', 5)], 2, 'left');
-    expect(cellIds(rows)).toEqual([['p1', null], [null, 'p5']]);
+    expect(cellIds(rows)).toEqual([['p1', null], ['p5', null]]);
   });
 
   it('spreadPages가 1 미만이면 1로 클램프한다', () => {

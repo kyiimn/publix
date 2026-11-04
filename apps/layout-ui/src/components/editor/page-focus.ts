@@ -155,10 +155,13 @@ export type PageStripCell = PageListItem | null;
 /**
  * 페이지 패널 스트립의 행(스프레드) 배치를 계산한다.
  *
- * 문서 요소의 `_layoutPageOrder`와 같은 컨벤션을 따른다 (InDesign Pages panel
- * 배치와 동일): 면 번호 1은 첫 행(커버행)에 단독 배치되고 `pageStart`에 따라
- * 좌/우측 끝에 놓이며, 2번부터는 스프레드당 `spreadPages`개씩 좌→우로
- * 채워진다. 비어 있는 슬롯은 `null`(ghost 셀)로 표시되고, 페이지가 하나도
+ * 문서 요소의 `_layoutPageOrder`와 같은 오프셋 컨벤션을 따른다
+ * (recto/verso 시작): `pageStart`는 페이지 흐름이 그리드의 어느 쪽에서
+ * 시작하는지를 결정한다 — `'left'`이면 1페이지가 첫 슬롯을 채우고 각 행이
+ * `spreadPages`개씩 가득 차게 이어지며 (verso 시작), `'right'`이면 1페이지
+ * 앞에 `spreadPages - 1`개의 빈 슬롯을 두어 첫 행 우측 끝에서 시작한다
+ * (recto 시작). 선형 인덱스 `lead + (pageNumber - 1)`을 행/열로 나눈다.
+ * 비어 있는 슬롯은 `null`(ghost 셀)로 표시되고, 페이지가 하나도
  * 없는 행(번호 건너뛰기로 발생)은 결과에서 제외한다.
  *
  * @param pages - 페이지 목록 (문서 순서)
@@ -168,10 +171,10 @@ export type PageStripCell = PageListItem | null;
  *
  * @example
  * buildPageStripRows([p1, p2, p3], 3, 'left');
- * // → [[p1, null, null], [p2, p3, null]] — 커버행 + 스프레드행
+ * // → [[p1, p2, p3]] — 첫 행이 가득 찬다 (verso 시작)
  *
  * buildPageStripRows([p1, p2, p3], 2, 'right');
- * // → [[null, p1], [p2, p3]] — 1면은 커버행 우측 끝
+ * // → [[null, p1], [p2, p3]] — 1면은 첫 행 우측 끝 (recto 시작)
  */
 export const buildPageStripRows = (
   pages: ReadonlyArray<PageListItem>,
@@ -179,13 +182,13 @@ export const buildPageStripRows = (
   pageStart: 'left' | 'right',
 ): Array<Array<PageStripCell>> => {
   const spread = Math.max(1, Math.floor(spreadPages));
+  const lead = pageStart === 'right' ? spread - 1 : 0;
   const grid = new Map<number, Array<PageStripCell>>();
   for (const page of pages) {
     const slot = Math.max(1, Math.floor(page.pageNumber));
-    const row = slot <= 1 ? 0 : 1 + Math.floor((slot - 2) / spread);
-    const pos = slot <= 1
-      ? (pageStart === 'right' ? spread - 1 : 0)
-      : (slot - 2) % spread;
+    const linear = lead + slot - 1;
+    const row = Math.floor(linear / spread);
+    const pos = linear % spread;
     const cells = grid.get(row) ?? new Array<PageStripCell>(spread).fill(null);
     cells[pos] = page;
     grid.set(row, cells);
