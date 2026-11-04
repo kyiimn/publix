@@ -1308,6 +1308,27 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
     [getActivePageElement, pageSettingTargetIds, activePageId, pushSnapshot, onDirtyChange, readElementDataSafe],
   );
 
+  /**
+   * 페이지 패널에서 문서의 펼침면 구성 페이지 수(spreadPages)를 변경한다.
+   *
+   * flush-then-read 후 spreadPages만 교체해 재주입한다 — data setter의
+   * ID 기반 reconcile이 기존 페이지 요소를 재사용하고 `_layoutPageOrder`가
+   * 새 스프레드로 재배치한다. 변경분은 undo 스냅숏에 push되고 dirty 신호를
+   * 발화한다 (저장 대상).
+   */
+  const handleSpreadPagesChange = React.useCallback((value: number): void => {
+    const element = layoutPageRef.current;
+    if (!element) return;
+    const current = readElementDataSafe(element);
+    if ((current.spreadPages ?? 1) === value) return;
+    element.data = { ...current, spreadPages: value };
+    const applied = readElementDataSafe(element);
+    lastSyncedElementDataRef.current = applied;
+    setDocumentData(applied);
+    pushSnapshot(applied);
+    onDirtyChange?.();
+  }, [readElementDataSafe, pushSnapshot, onDirtyChange]);
+
   const handleFlipLayoutClick = React.useCallback((): void => {
     const current = selectedLayoutsRef.current;
     flipTargetIdRef.current = current.length === 1 ? (current[0]?.id || undefined) : undefined;
@@ -1540,10 +1561,11 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
           </div>
 
           {!isViewer && (
-            <EditorSidebar ref={sidebarRef} open={sidebarOpen} onToggle={handleSidebarToggle} rootRef={rootRef} role={role} pageData={pageData} pageInfo={pageInfo} pagePane={{
+            <EditorSidebar ref={sidebarRef} open={sidebarOpen} onToggle={handleSidebarToggle} rootRef={rootRef} role={role} pageData={pageData} pageInfo={pageInfo}             pagePane={{
               pages: focusPages,
               spreadPages: pageData.spreadPages ?? 1,
               pageStart: pageData.pageStart ?? 'right',
+              onSpreadPagesChange: handleSpreadPagesChange,
               ghostAspect: pageData.width > 0 ? pageData.height / pageData.width : 1,
               activePageId,
               selectedPageIds,
