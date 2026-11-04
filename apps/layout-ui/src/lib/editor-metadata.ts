@@ -29,9 +29,10 @@
 
 import type { ZoomMode, ToolbarMode } from '@/components/editor';
 import type { ArticlePaneFilters, ImagePaneFilters, AdPaneFilters } from '@/components/editor/pane';
+import type { PageFocusMode } from '@/components/editor/page-focus';
 
 /** Sidebar active tab type. */
-export type SidebarTab = 'article' | 'image' | 'pattern' | 'ad';
+export type SidebarTab = 'page' | 'article' | 'image' | 'pattern' | 'ad';
 
 /** pageData에서 EditorMetadata를 저장하는 키. */
 export const EDITOR_METADATA_KEY = '_editorMetadata' as const;
@@ -103,6 +104,18 @@ export type EditorMetadata = {
    * 광고 패널 검색 조건.
    */
   adFilters?: Partial<AdPaneFilters>;
+
+  /**
+   * 페이지 포커스 상태 (다중 페이지 문서의 활성 페이지).
+   * - `mode`: 추적 방식 (선택/조작/보기/수동)
+   * - `pageId`: 포커스 페이지 id — 세션마다 id가 재발급되는 파일은
+   *   `pageNumber` 매칭으로 복원된다.
+   */
+  pageFocus?: {
+    mode: PageFocusMode;
+    pageId: string | null;
+    pageNumber: number | null;
+  };
 
   /**
    * 스냅 활성화 여부.
