@@ -178,17 +178,22 @@ function pageDataEqual(a: DocumentData, b: DocumentData): boolean {
     return false;
   }
 
-  // 2단계 — 단일 페이지 children 길이 비교
-  const ac = a.pages?.[0]?.children ?? [];
-  const bc = b.pages?.[0]?.children ?? [];
-  if (ac.length !== bc.length) return false;
+  // 2단계 — 전체 페이지 children 길이 비교 (다중 페이지 문서의 모든 페이지 대상)
+  const ap = a.pages ?? [];
+  const bp = b.pages ?? [];
+  if (ap.length !== bp.length) return false;
+  for (let p = 0; p < ap.length; p++) {
+    const ac = ap[p]?.children ?? [];
+    const bc = bp[p]?.children ?? [];
+    if (ac.length !== bc.length) return false;
 
-  // 3단계 — 자식 id 순서 비교 (추가/삭제/순서 변경 즉시 감지)
-  for (let i = 0; i < ac.length; i++) {
-    const aChild = ac[i];
-    const bChild = bc[i];
-    if (aChild === undefined || bChild === undefined) return false;
-    if (aChild.id !== bChild.id) return false;
+    // 3단계 — 자식 id 순서 비교 (추가/삭제/순서 변경 즉시 감지)
+    for (let i = 0; i < ac.length; i++) {
+      const aChild = ac[i];
+      const bChild = bc[i];
+      if (aChild === undefined || bChild === undefined) return false;
+      if (aChild.id !== bChild.id) return false;
+    }
   }
 
   // 4단계 — shallow가 동일하면 최종 JSON 직렬화 비교
