@@ -120,6 +120,37 @@ describe('cross-page span print (P6)', () => {
     expect(pagePostData.every((p) => !p.ids.includes('span-frame'))).toBe(true);
   });
 
+  it('회전 스팬 — 스니펫 회전 배치로 PDF를 생성한다', async () => {
+    const doc = buildSpanDocument();
+    const page1 = doc.pages![0]!;
+    const frame = page1.children![0] as { rotation?: number; top: number; crossPage?: unknown };
+    frame.rotation = 30;
+    frame.top = 8;
+    delete frame.crossPage;
+
+    const outputDir = await mkdtemp(join(TEMP_BASE, 'span-rot-print-test-'));
+    outputDirs.push(outputDir);
+
+    const { pages, pageNumbers, spans } = await extractPostData({
+      documentData: doc,
+      fonts: [FONT_ENTRY],
+      colorSet: {},
+    });
+    expect(spans).toHaveLength(1);
+    expect(spans[0]!.rotationDeg).toBe(30);
+
+    const result = await renderPdf({
+      pages,
+      pageNumbers,
+      spans,
+      fonts: [FONT_ENTRY],
+      realImages: new Map(),
+      outputDir,
+    });
+    const loaded = await PDFDocument.load(await readFile(result.finalPdfPath));
+    expect(loaded.getPageCount()).toBe(2);
+  });
+
   it('스니펫을 면별로 embed+clip해 PDF를 생성한다', async () => {
     const outputDir = await mkdtemp(join(TEMP_BASE, 'span-print-test-'));
     outputDirs.push(outputDir);

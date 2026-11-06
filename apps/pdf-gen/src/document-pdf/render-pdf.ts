@@ -7,6 +7,7 @@ import {
   PDFDocument,
   PDFFont,
   type PDFEmbeddedPage,
+  degrees,
   cmyk,
   pushGraphicsState,
   popGraphicsState,
@@ -259,23 +260,32 @@ const createChunkDocument = async (fonts: FontEntry[]): Promise<{ pdfDoc: PDFDoc
  * translatePostData(span.postData, span.xMm, span.yMm);
  * ```
  */
-const translatePostData = (items: PrintPostData[], dx: number, dy: number): PrintPostData[] =>
-  items.map((item) => ({
-    ...item,
-    rect: { ...item.rect, x: item.rect.x - dx, y: item.rect.y - dy },
-    ...(item.chars !== undefined
-      ? { chars: item.chars.map((c) => ({ ...c, rect: { ...c.rect, x: c.rect.x - dx, y: c.rect.y - dy } })) }
-      : {}),
-    ...(item.decorations !== undefined
-      ? { decorations: item.decorations.map((d) => ({ ...d, x: d.x - dx, y: d.y - dy })) }
-      : {}),
-    ...(item.borderEdges !== undefined
-      ? { borderEdges: item.borderEdges.map((e) => ({ ...e, x: e.x - dx, y: e.y - dy })) }
-      : {}),
-    ...(item.diagonals !== undefined
-      ? { diagonals: item.diagonals.map((d) => ({ ...d, x1: d.x1 - dx, y1: d.y1 - dy, x2: d.x2 - dx, y2: d.y2 - dy })) }
-      : {}),
-  }));
+const translatePostData = (
+  items: PrintPostData[],
+  dx: number,
+  dy: number,
+  stripRotation = false,
+): PrintPostData[] =>
+  items.map((item) => {
+    const next: PrintPostData = {
+      ...item,
+      rect: { ...item.rect, x: item.rect.x - dx, y: item.rect.y - dy },
+      ...(item.chars !== undefined
+        ? { chars: item.chars.map((c) => ({ ...c, rect: { ...c.rect, x: c.rect.x - dx, y: c.rect.y - dy } })) }
+        : {}),
+      ...(item.decorations !== undefined
+        ? { decorations: item.decorations.map((d) => ({ ...d, x: d.x - dx, y: d.y - dy })) }
+        : {}),
+      ...(item.borderEdges !== undefined
+        ? { borderEdges: item.borderEdges.map((e) => ({ ...e, x: e.x - dx, y: e.y - dy })) }
+        : {}),
+      ...(item.diagonals !== undefined
+        ? { diagonals: item.diagonals.map((d) => ({ ...d, x1: d.x1 - dx, y1: d.y1 - dy, x2: d.x2 - dx, y2: d.y2 - dy })) }
+        : {}),
+    };
+    if (stripRotation) delete next.rotation;
+    return next;
+  });
 
 /**
  * 걸침 스팬의 서브-PDF 스니펫을 만든다 (§9.3 — 프레임 전체를 1회 그린다).
@@ -300,10 +310,16 @@ const buildSpanSnippet = async (
   snippetDoc.registerFontkit(fontkit);
   const snippetFontCache = await embedFonts(snippetDoc, fonts);
   const snippetPage = snippetDoc.addPage([span.widthMm * MM_TO_PT, span.heightMm * MM_TO_PT]);
+  // 회전 스팬은 스니펫을 **회전 전 로컬**로 그린다 — postData 원점(변환된 로컬
+  // 원점)만큼 이동하고 rotation 필드를 제거한 뒤, 배치 시 전체를 회전한다.
+  const rotated = span.rotationDeg !== undefined;
+  const origin = rotated ? span.postData[0]?.rect : undefined;
+  const dx = rotated ? (origin?.x ?? 0) : span.xMm;
+  const dy = rotated ? (origin?.y ?? 0) : span.yMm;
   await drawPageContent({
     pdfDoc: snippetDoc,
     page: snippetPage,
-    postData: translatePostData(span.postData, span.xMm, span.yMm),
+    postData: translatePostData(span.postData, dx, dy, rotated),
     fontCache: snippetFontCache,
     realImages,
   });
@@ -523,11 +539,6 @@ export const renderPdf = async (options: RenderPdfOptions): Promise<RenderPdfRes
      * @throws 스니펫 합성/임베드 실패 시 전파
      */
     const drawSpan = async (span: CrossPageSpanPostData): Promise<void> => {
-      if (span.rotationDeg !== undefined) {
-        // 회전 스팬 배치는 P7에서 구현한다 — 비회전 스팬만 스니펫 배치한다.
-        logger.warn('Rotated cross-page span snippet skipped', { frameId: span.frameId });
-        return;
-      }
       let bytes = snippetBytes.get(span.frameId);
       if (bytes === undefined) {
         bytes = await buildSpanSnippet(span, fonts, realImages);
@@ -544,8 +555,28 @@ export const renderPdf = async (options: RenderPdfOptions): Promise<RenderPdfRes
       const { width: pageWidthPt, height: pageHeightPt } = page.getSize();
       const index = span.pageNumbers.indexOf(pageNumber);
       const offset = index >= 0 ? (span.offsets[index] ?? 0) : 0;
-      const xPt = (span.xMm - offset) * MM_TO_PT;
-      const yPt = pageHeightPt - (span.yMm + span.heightMm) * MM_TO_PT;
+
+      let xPt: number;
+      let yPt: number;
+      let rotateDeg: number | undefined;
+      if (span.rotationDeg !== undefined) {
+        // 중심 회전 등가: 스니펫의 회전 후 좌하단(로컬 (0,H))을 앵커로 -θ 회전한다.
+        const w = span.widthMm;
+        const h = span.heightMm;
+        const rad = (span.rotationDeg * Math.PI) / 180;
+        const cos = Math.cos(rad);
+        const sin = Math.sin(rad);
+        const centerX = span.xMm + w / 2;
+        const centerY = span.yMm + h / 2;
+        const cornerX = centerX + (-w / 2) * cos - (h / 2) * sin;
+        const cornerY = centerY + (-w / 2) * sin + (h / 2) * cos;
+        xPt = (cornerX - offset) * MM_TO_PT;
+        yPt = pageHeightPt - cornerY * MM_TO_PT;
+        rotateDeg = -span.rotationDeg;
+      } else {
+        xPt = (span.xMm - offset) * MM_TO_PT;
+        yPt = pageHeightPt - (span.yMm + span.heightMm) * MM_TO_PT;
+      }
 
       page.pushOperators(pushGraphicsState());
       page.pushOperators(
@@ -562,6 +593,7 @@ export const renderPdf = async (options: RenderPdfOptions): Promise<RenderPdfRes
         y: yPt,
         width: span.widthMm * MM_TO_PT,
         height: span.heightMm * MM_TO_PT,
+        ...(rotateDeg !== undefined ? { rotate: degrees(rotateDeg) } : {}),
       });
       page.pushOperators(popGraphicsState());
     };
