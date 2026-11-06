@@ -588,6 +588,7 @@ export const computeSelectionFrameStyle = (layouts: readonly LayoutElement[]): P
   const frames = layouts.filter((l): l is LayoutFrameElement => l instanceof LayoutFrameElement);
   if (frames.length < 1) return undefined;
   const first = frames[0]!;
+  const firstCrossPage = first.crossPage;
   const next: PartialFrameStyle = {
     paddingTop: first.paddingTop,
     paddingRight: first.paddingRight,
@@ -606,6 +607,13 @@ export const computeSelectionFrameStyle = (layouts: readonly LayoutElement[]): P
     role: first.role,
     priority: first.priority,
     rotation: first.rotation ?? 0,
+    ...(firstCrossPage !== undefined
+      ? {
+          destCount: firstCrossPage.destCount,
+          ...(firstCrossPage.destWidth !== undefined ? { destWidth: firstCrossPage.destWidth } : {}),
+          ...(firstCrossPage.destWidthMm !== undefined ? { destWidthMm: firstCrossPage.destWidthMm } : {}),
+        }
+      : {}),
   };
 
   for (let i = 1; i < frames.length; i++) {
@@ -627,6 +635,10 @@ export const computeSelectionFrameStyle = (layouts: readonly LayoutElement[]): P
     if (next.role !== b.role) delete next.role;
     if (next.priority !== b.priority) delete next.priority;
     if (next.rotation !== (b.rotation ?? 0)) delete next.rotation;
+    const bCrossPage = b.crossPage;
+    if (next.destCount !== bCrossPage?.destCount) delete next.destCount;
+    if (next.destWidth !== bCrossPage?.destWidth) delete next.destWidth;
+    if (next.destWidthMm !== bCrossPage?.destWidthMm) delete next.destWidthMm;
   }
   return next;
 };
@@ -806,6 +818,7 @@ export const applyPopoverFrameStyle = (
   const frames = selectedLayouts.filter((l): l is LayoutFrameElement => l instanceof LayoutFrameElement);
   if (frames.length < 1) return;
   const pKey = Object.keys(partial) as (keyof PartialFrameStyle)[];
+  let crossPageChanged = false;
   for (let i = 0; i < frames.length; i++) {
     const frame = frames[i]!;
     for (let j = 0; j < pKey.length; j++) {
@@ -836,9 +849,39 @@ export const applyPopoverFrameStyle = (
         case 'role': if (value !== undefined) frame.role = value as FrameRole; break;
         case 'priority': if (value !== undefined) frame.priority = value as number; break;
         case 'rotation': if (value !== undefined) frame.rotation = value as number; break;
+        case 'destCount': {
+          const cp = frame.crossPage;
+          if (cp !== undefined && value !== undefined) {
+            frame.crossPage = { ...cp, destCount: Math.max(1, value as number) };
+            crossPageChanged = true;
+          }
+          break;
+        }
+        case 'destWidth': {
+          const cp = frame.crossPage;
+          if (cp !== undefined && value !== undefined) {
+            frame.crossPage = { ...cp, destWidth: Math.max(1, value as number) };
+            crossPageChanged = true;
+          }
+          break;
+        }
+        case 'destWidthMm': {
+          const cp = frame.crossPage;
+          if (cp !== undefined && value !== undefined) {
+            frame.crossPage = { ...cp, destWidthMm: Math.max(1, value as number) };
+            crossPageChanged = true;
+          }
+          break;
+        }
         default: break;
       }
     }
+  }
+  if (crossPageChanged) {
+    const documentEl = frames[0]?.closest('x-layout-document') as
+      | (HTMLElement & { layout?: () => void })
+      | null;
+    documentEl?.layout?.();
   }
 };
 
