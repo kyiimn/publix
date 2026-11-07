@@ -824,10 +824,10 @@ const applyCrossPagePatch = (
   frames: readonly LayoutFrameElement[],
   partial: PartialFrameStyle,
 ): boolean => {
-  if (partial.crossPageCount === undefined) return false;
-  const count = Number.isFinite(partial.crossPageCount)
-    ? Math.max(0, Math.floor(partial.crossPageCount))
-    : 0;
+  const wantsCount = partial.crossPageCount !== undefined;
+  const wantsDestWidth = partial.crossPageDestWidth !== undefined;
+  const wantsDestWidthMm = partial.crossPageDestWidthMm !== undefined;
+  if (!wantsCount && !wantsDestWidth && !wantsDestWidthMm) return false;
   let applied = false;
   let host: { layout?: () => void } | null = null;
   for (const frame of frames) {
@@ -837,6 +837,11 @@ const applyCrossPagePatch = (
     if (doc?.crossPageSpan !== true) continue;
     host = doc;
     const data = frame.data as unknown as FrameDataWithSpan;
+    // 건넌 단/폭만 변경할 때(crossPageCount undefined)는 기존 destCount를 유지한다.
+    const currentCount = data.crossPage?.destCount ?? 0;
+    const count = wantsCount
+      ? (Number.isFinite(partial.crossPageCount) ? Math.max(0, Math.floor(partial.crossPageCount ?? 0)) : 0)
+      : currentCount;
     let next: FrameDataWithSpan;
     if (count <= 0) {
       const { crossPage: _removed, ...rest } = data;

@@ -1373,6 +1373,9 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
   const lastEditManagerRef = React.useRef<EditManager | null>(null);
   const handleLayoutDocumentRef = React.useCallback((el: LayoutDocumentElement | null): void => {
     layoutPageRef.current = el;
+    // 출시 배선(CROSS_PAGE_FRAME.md §15): 걸침 프레임 피처를 활성화한다.
+    // 플래그 OFF면 다중 면 걸침 렌더·편집·속성 UI가 전부 비활성화된다.
+    if (el) el.crossPageSpan = true;
     const manager = el?.editManager ?? null;
     editManagerRef.current = manager;
     if (lastEditManagerRef.current !== manager) {
