@@ -87,6 +87,7 @@ describe('cross-page span print snippet rendering', () => {
         frameId: 'snippet-frame',
         widthMm: 220,
         heightMm: 60,
+        zIndex: 1,
         deltaXMm,
         deltaYMm: 0,
         items,
@@ -214,6 +215,76 @@ describe('cross-page span print — real document end-to-end', () => {
       realImages: new Map(),
       outputDir,
       chunkPages: 1,
+    });
+    const pdf = await PDFDocument.load(readFileSync(result.finalPdfPath));
+    expect(pdf.getPageCount()).toBe(2);
+    expect((await stat(result.finalPdfPath)).size).toBeGreaterThan(0);
+  });
+});
+
+import { buildDrawUnits } from './render-pdf.js';
+
+describe('cross-page span print — z-order merge (§12 / D-12)', () => {
+  it('스니펫을 z 순서로 끼워 넣어 고-z 로컬 프레임/광고보다 아래에 그린다', () => {
+    const pageItems = [
+      { data: { type: 'frame', zIndex: 1 } },
+      { data: { type: 'frame', zIndex: 10 } },
+      { data: { type: 'frame', zIndex: 91000 } },
+    ] as unknown as PrintPostData[];
+    const snippet = {
+      frameId: 'span', widthMm: 220, heightMm: 60, zIndex: 1,
+      deltaXMm: -190, deltaYMm: 0, items: [] as PrintPostData[],
+    };
+    const units = buildDrawUnits(pageItems, [snippet]);
+    // z 오름차순: [1(page), 1(snippet), 10, 91000] — 스니펫이 z10/광고보다 먼저(아래) 그려진다.
+    expect(units.map((u) => u.z)).toEqual([1, 1, 10, 91000]);
+    expect(units[1]?.snippet?.frameId).toBe('span');
+
+    const mid = { ...snippet, zIndex: 5 };
+    const units2 = buildDrawUnits(pageItems, [mid]);
+    expect(units2.map((u) => u.z)).toEqual([1, 5, 10, 91000]);
+    expect(units2[1]?.snippet?.frameId).toBe('span');
+  });
+});
+
+describe('cross-page span print — 회전 프레임 우→좌 bleed 클리핑 (M7)', () => {
+  it('우측 면 회전 프레임이 좌측 면으로 삐져나가면 양면 스니펫(Δ+190/Δ0)으로 인쇄한다', async () => {
+    const text = '가나다라마바사아자차카타파하거너더러머버서어저처커터퍼허'.repeat(4);
+    const mkPage = (pageNumber: number, children: unknown[]) => ({
+      id: `rotp${pageNumber}`, pageNumber, width: 190, height: 260, columns: 6, gap: 3,
+      paddingTop: 10, paddingRight: 10, paddingBottom: 10, paddingLeft: 10,
+      paragraphStyle: { lineGap: 1.2 }, textStyle: { fontSize: 4, fontFamily: FONT_FAMILY },
+      children,
+    });
+    const documentData = {
+      id: 'e2e-rot', width: 190, height: 260, columns: 6, gap: 3, pageStart: 'left', spreadPages: 2,
+      paragraphStyle: { lineGap: 1.2 }, textStyle: { fontSize: 4, fontFamily: FONT_FAMILY },
+      pages: [
+        mkPage(1, []),
+        mkPage(2, [{
+          type: 'frame', id: 'rot-bleed', position: 'absolute', left: -60, top: 40, width: 120, height: 100, rotation: 20, zIndex: 1,
+          children: { type: 'text-frame', id: 'rot-bleed-text', content: text },
+        }]),
+      ],
+    } as unknown as DocumentData;
+
+    const { pages } = await extractPostData({ documentData, fonts: [FONT_ENTRY], colorSet: {} });
+    const collected: PagePostData[] = [];
+    for await (const pagePost of pages) collected.push(pagePost);
+
+    expect(collected).toHaveLength(2);
+    expect(collected[0]!.crossPageSnippets?.length).toBe(1); // 좌측 면(bleed 수신)
+    expect(collected[1]!.crossPageSnippets?.length).toBe(1); // 소유 면
+    expect(collected[0]!.crossPageSnippets?.[0]?.deltaXMm).toBeCloseTo(190, 3);
+    expect(collected[1]!.crossPageSnippets?.[0]?.deltaXMm).toBeCloseTo(0, 3);
+    // 소유 면의 일반 postData에서 회전 스팬 프레임은 제외된다.
+    const p2Frames = collected[1]!.postData.filter((i) => i.data.type === 'frame').map((i) => (i.data as { id?: string }).id);
+    expect(p2Frames).not.toContain('rot-bleed');
+
+    const outputDir = await makeOutputDir();
+    const result = await renderPdf({
+      pages: (async function* () { for (const p of collected) yield p; })(),
+      fonts: [FONT_ENTRY], realImages: new Map(), outputDir, chunkPages: 1,
     });
     const pdf = await PDFDocument.load(readFileSync(result.finalPdfPath));
     expect(pdf.getPageCount()).toBe(2);

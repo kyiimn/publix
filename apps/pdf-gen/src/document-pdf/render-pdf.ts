@@ -6,6 +6,7 @@ import { drawBorder, drawBackground, drawTableBorderEdges, drawDiagonals, drawTe
 import {
   PDFDocument,
   PDFFont,
+  PDFPage,
   cmyk,
   pushGraphicsState,
   popGraphicsState,
@@ -256,15 +257,9 @@ type DrawPageContentOptions = {
  * @returns 없음
  * @throws 이미지 스니펫 합성 실패 시 그대로 전파된다
  */
-const drawItemsPasses = async (options: DrawPageContentOptions): Promise<void> => {
-  const { pdfDoc, page, postData, fontCache, realImages } = options;
-
-  // 배경(td, frame)은 테두리/내용 아래에 깔려야 하므로 먼저 그린다.
-  // postData는 table → TR → TD → frame → textFrame/image 순서로 push되므로,
-  // 단일 루프로 처리하면 table border 위에 td 배경이 덮이는 문제가 발생한다.
-  for (const postItem of postData) {
+const drawBackgroundItems = async (page: PDFPage, items: PrintPostData[]): Promise<void> => {
+  for (const postItem of items) {
     const type = postItem.data.type;
-
     if (type === 'td') {
       const { backgroundColor, backgroundOpacity, rect, rotation } = postItem as PrintPostData<TableCellData>;
       if (backgroundColor !== undefined) {
@@ -287,10 +282,15 @@ const drawItemsPasses = async (options: DrawPageContentOptions): Promise<void> =
       }
     }
   }
+};
 
-  // 이미지 오버레이를 먼저 그린다 — 브라우저는 프레임 테두리 오버레이(z-index 99999)가
-  // 이미지 위에 렌더링되므로, PDF(후행 우선)에서도 테두리 그리기보다 이미지를 먼저 얹는다.
-  for (const postItem of postData) {
+const drawImageItems = async (
+  pdfDoc: PDFDocument,
+  page: PDFPage,
+  items: PrintPostData[],
+  realImages: Map<string, RealImageInfo>,
+): Promise<void> => {
+  for (const postItem of items) {
     if (postItem.data.type !== 'image') continue;
     const { data, rect, rotation } = postItem as PrintPostData<ImageData>;
     if (data.id === undefined) continue;
@@ -320,16 +320,19 @@ const drawItemsPasses = async (options: DrawPageContentOptions): Promise<void> =
       skipPathExtraction: realInfo.skipPathExtraction,
     });
   }
+};
 
-  // 테두리(table border edges, frame border) + 대각선(td) + 내용(textFrame)을 그린다.
-  for (const postItem of postData) {
+const drawBorderTextItems = async (
+  page: PDFPage,
+  fontCache: FontCache,
+  items: PrintPostData[],
+): Promise<void> => {
+  for (const postItem of items) {
     const type = postItem.data.type;
-
     if (type === 'table') {
       const tablePost = postItem as PrintPostData<TableData>;
       const { borderEdges, tableRowCount, tableColCount, rotation } = tablePost;
       if (borderEdges !== undefined && borderEdges.length > 0) {
-        // 회전 테이블이면 엣지 원점도 T·로컬 — 보더를 회전 프레임에서 그린다 (§3.1).
         drawTableBorderEdges(page, {
           edges: borderEdges,
           rowCount: tableRowCount ?? 0,
@@ -347,12 +350,9 @@ const drawItemsPasses = async (options: DrawPageContentOptions): Promise<void> =
       if (chars !== undefined && chars.length > 0) {
         drawTextFrameChars(page, fontCache, chars, rotation);
       }
-      // decorations 좌표도 회전 문단이면 T·로컬 원점 — 글자와 같은 프레임에서 그린다.
       drawTextDecorations(page, { decorations: decorations ?? [], ...(rotation !== undefined && { rotation }) });
     } else if (type === 'frame') {
       const { data, rect, color, rotation } = postItem as PrintPostData<FrameData>;
-
-      // 테두리 — borderColor(color)가 있고 두께가 0보다 큰 선분만 그린다.
       const hasBorder = color !== undefined
         && (data.borderTopWidth || data.borderBottomWidth || data.borderLeftWidth || data.borderRightWidth);
       if (hasBorder) {
@@ -374,45 +374,85 @@ const drawItemsPasses = async (options: DrawPageContentOptions): Promise<void> =
 };
 
 /**
- * 한 면을 그린다 — 일반 아이템 3패스 후, 걸침 스니펫을 소유 면 로컬에서
- * 이 면 로컬로 평행이동하고 물리 페이지 경계로 클립해 같은 패스로 그린다(§12).
+ * 메인 아이템 3패스 — 스니펫이 없을 때의 기존 경로(byte-identical)를 유지한다.
+ */
+const drawItemsPasses = async (options: DrawPageContentOptions): Promise<void> => {
+  const { pdfDoc, page, postData, fontCache, realImages } = options;
+  await drawBackgroundItems(page, postData);
+  await drawImageItems(pdfDoc, page, postData, realImages);
+  await drawBorderTextItems(page, fontCache, postData);
+};
+
+type DrawUnit = {
+  z: number;
+  snippet: PageCrossPageSnippet | null;
+  items: PrintPostData[];
+};
+
+/**
+ * 메인 아이템(상위 프레임 zIndex로 주석)과 스니펫을 z 오름차순으로 안정 병합한다.
  *
- * 스니펫은 문서 레벨에서 1회 추출된 동일 아이템을 재사용하므로 면마다
- * 렌더 결과가 동일하다. 비걸침 문서는 `snippets`가 없어 기존 경로와
- * byte-identical하다.
+ * postData는 엔진이 이미 z 오름차순으로 방출하므로, 각 아이템에 "직전 최상위
+ * `frame` 아이템의 zIndex"를 주석하고 스니펫(zIndex)을 끼워 넣는다. 표 셀의
+ * 중첩 `frame` 아이템(`td`/`tr`/`table` 직후)은 주석을 갱신하지 않아 표 전체가
+ * 소유 프레임의 z를 유지한다.
+ */
+export const buildDrawUnits = (postData: PrintPostData[], snippets: PageCrossPageSnippet[]): DrawUnit[] => {
+  let z = 0;
+  let lastType: string | null = null;
+  const pageUnits: DrawUnit[] = postData.map((item) => {
+    const type = item.data.type;
+    if (type === 'frame' && lastType !== 'td' && lastType !== 'tr' && lastType !== 'table') {
+      z = (item.data as { zIndex?: number }).zIndex ?? 0;
+    }
+    lastType = type;
+    return { z, snippet: null, items: [item] };
+  });
+  const snippetUnits: DrawUnit[] = snippets.map((snip) => ({ z: snip.zIndex, snippet: snip, items: snip.items }));
+  return [...pageUnits, ...snippetUnits].sort((a, b) => a.z - b.z);
+};
+
+/**
+ * 한 면을 그린다 — 메인 아이템과 걸침 스니펫을 z 순서로 병합해 3패스를 그린다.
+ *
+ * 3패스(배경 → 이미지 → 테두리/텍스트)의 전역 레이어링을 유지하면서, 각 패스
+ * 내부에서는 z 오름차순으로 그려 D-12(z 순서) 패리티를 지킨다. 스니펫은 소유 면
+ * 로컬 아이템을 이 면 로컬로 평행이동하고 물리 페이지 경계로 클립한다.
  *
  * @param options - {@link DrawPageContentOptions}
  * @returns 없음
  */
 const drawPageContent = async (options: DrawPageContentOptions): Promise<void> => {
-  await drawItemsPasses(options);
   const snippets = options.snippets;
-  if (!snippets || snippets.length === 0) return;
-  const { page } = options;
-  for (const snippet of snippets) {
-    page.pushOperators(
-      pushGraphicsState(),
-      translate(snippet.deltaXMm * MM_TO_PT, -snippet.deltaYMm * MM_TO_PT),
-    );
-    // 물리 페이지 경계 클립 (PDF 원점 = 좌하단)
-    page.pushOperators(
-      moveTo(0, 0),
-      lineTo(page.getWidth(), 0),
-      lineTo(page.getWidth(), page.getHeight()),
-      lineTo(0, page.getHeight()),
-      closePath(),
-      clip(),
-      endPath(),
-    );
-    await drawItemsPasses({
-      pdfDoc: options.pdfDoc,
-      page: options.page,
-      postData: snippet.items,
-      fontCache: options.fontCache,
-      realImages: options.realImages,
-    });
-    page.pushOperators(popGraphicsState());
+  if (!snippets || snippets.length === 0) {
+    await drawItemsPasses(options);
+    return;
   }
+  const { pdfDoc, page, fontCache, realImages } = options;
+  const units = buildDrawUnits(options.postData, snippets);
+  const withSnippet = async (
+    snippet: PageCrossPageSnippet | null,
+    draw: () => Promise<void>,
+  ): Promise<void> => {
+    if (snippet) {
+      page.pushOperators(
+        pushGraphicsState(),
+        translate(snippet.deltaXMm * MM_TO_PT, -snippet.deltaYMm * MM_TO_PT),
+        moveTo(0, 0),
+        lineTo(page.getWidth(), 0),
+        lineTo(page.getWidth(), page.getHeight()),
+        lineTo(0, page.getHeight()),
+        closePath(),
+        clip(),
+        endPath(),
+      );
+    }
+    await draw();
+    if (snippet) page.pushOperators(popGraphicsState());
+  };
+  for (const unit of units) await withSnippet(unit.snippet, () => drawBackgroundItems(page, unit.items));
+  for (const unit of units) await withSnippet(unit.snippet, () => drawImageItems(pdfDoc, page, unit.items, realImages));
+  for (const unit of units) await withSnippet(unit.snippet, () => drawBorderTextItems(page, fontCache, unit.items));
 };
 
 /**

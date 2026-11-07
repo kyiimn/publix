@@ -30,6 +30,8 @@ export type PageCrossPageSnippet = {
   widthMm: number;
   heightMm: number;
   rotationDeg?: number;
+  /** 렌더 z-순서 — 메인 아이템과의 z 병합(D-12 패리티)에 사용 */
+  zIndex: number;
   /** 소유 면 로컬 → 이 면 로컬 평행이동(mm) */
   deltaXMm: number;
   deltaYMm: number;
@@ -243,6 +245,7 @@ export const extractPostData = async (options: ExtractPostDataOptions): Promise<
         widthMm: snippet.widthMm,
         heightMm: snippet.heightMm,
         ...(snippet.rotationDeg !== undefined ? { rotationDeg: snippet.rotationDeg } : {}),
+        zIndex: snippet.zIndex,
         deltaXMm: placement.deltaXMm,
         deltaYMm: placement.deltaYMm,
         items: snippet.items,
