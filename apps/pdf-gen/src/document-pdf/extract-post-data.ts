@@ -211,6 +211,9 @@ export const extractPostData = async (options: ExtractPostDataOptions): Promise<
   //    문서 레벨 기본 스타일(docDefaults)을 페이지에 주입한다.
   const docEngine = DocumentEngine.create(doc, fontLoader, colorRegistry, undefined);
   docEngine.adoptPageEngines(builtPages.map((built) => built.engine));
+  // 인쇄 파이프라인은 걸침 프레임을 스니펫으로 렌더한다 — 플래그 ON.
+  // descriptor가 없는 문서는 해석이 no-op이라 출력이 byte-identical하다.
+  docEngine.crossPageSpan = true;
   // ③ stories 체인의 크로스 페이지 텍스트 분배 — 체인 후보가 없으면 no-op라
   //    기존(무스레드) 문서의 출력은 전환 전과 동일하다.
   docEngine.layout();

@@ -12,7 +12,9 @@ import {
 } from 'layout-element/engine';
 import type { FontEntry } from './types.js';
 import { renderPdf } from './render-pdf.js';
+import { extractPostData } from './extract-post-data.js';
 import type { PagePostData } from './extract-post-data.js';
+import type { DocumentData } from 'layout-element/engine';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const FONT_TTF_PATH = resolve(
@@ -109,5 +111,112 @@ describe('cross-page span print snippet rendering', () => {
     expect(pdf.getPageCount()).toBe(2);
     expect(pdf.getPage(0).getWidth()).toBeCloseTo(190 * (72 / 25.4), 3);
     expect(pdf.getPage(1).getWidth()).toBeCloseTo(190 * (72 / 25.4), 3);
+  });
+});
+
+/**
+ * 실문서 end-to-end — `extractPostData`가 스팬 프레임을 일반 아이템에서
+ * 분리해 문서 레벨 스니펫으로 부착하고, `renderPdf`가 이를 각 면에 그려
+ * 2면 PDF를 산출하는지 단언한다(§12).
+ */
+describe('cross-page span print — real document end-to-end', () => {
+  it('스팬(텍스트·표)을 소유 면에서 분리해 양면 스니펫으로 인쇄한다', async () => {
+    const text = '가나다라마바사아자차카타파하거너더러머버서어저처커터퍼허'.repeat(6);
+    const page = (pageNumber: number, children: unknown[]) => ({
+      id: `e2e-p${pageNumber}`,
+      pageNumber,
+      width: 190,
+      height: 260,
+      columns: 6,
+      gap: 3,
+      paddingTop: 10,
+      paddingRight: 10,
+      paddingBottom: 10,
+      paddingLeft: 10,
+      paragraphStyle: { lineGap: 1.2 },
+      textStyle: { fontSize: 4, fontFamily: FONT_FAMILY },
+      children,
+    });
+    const documentData = {
+      id: 'e2e-span',
+      width: 190,
+      height: 260,
+      columns: 6,
+      gap: 3,
+      pageStart: 'left',
+      spreadPages: 2,
+      paragraphStyle: { lineGap: 1.2 },
+      textStyle: { fontSize: 4, fontFamily: FONT_FAMILY },
+      pages: [
+        page(1, [
+          {
+            type: 'frame', id: 'e2e-span-text', left: 0, top: 0, width: 6, height: 10, zIndex: 1,
+            crossPage: { direction: 'next', destCount: 1, destWidth: 2 },
+            children: { type: 'text-frame', id: 'e2e-span-text-inner', content: text },
+          },
+          {
+            type: 'frame', id: 'e2e-span-table', left: 0, top: 12, width: 6, height: 5, zIndex: 2,
+            crossPage: { direction: 'next', destCount: 1, destWidth: 2 },
+            children: {
+              type: 'table',
+              children: [{
+                type: 'tr',
+                height: 5,
+                children: [{
+                  type: 'td',
+                  children: [{
+                    type: 'frame', id: 'e2e-cell', left: 0, top: 0, width: 1, height: 1,
+                    children: { type: 'text-frame', id: 'e2e-cell-text', content: text },
+                  }],
+                }],
+              }],
+            },
+          },
+        ]),
+        page(2, []),
+      ],
+    } as unknown as DocumentData;
+
+    const { pages } = await extractPostData({
+      documentData,
+      fonts: [FONT_ENTRY],
+      colorSet: {},
+    });
+
+    const collected: PagePostData[] = [];
+    for await (const pagePost of pages) collected.push(pagePost);
+
+    expect(collected).toHaveLength(2);
+    const p1 = collected[0]!;
+    const p2 = collected[1]!;
+
+    const frameIds = (pagePost: PagePostData): string[] =>
+      pagePost.postData
+        .filter((item) => item.data.type === 'frame')
+        .map((item) => (item.data as { id?: string }).id ?? '');
+    expect(frameIds(p1)).not.toContain('e2e-span-text');
+    expect(frameIds(p1)).not.toContain('e2e-span-table');
+
+    expect(p1.crossPageSnippets).toHaveLength(2);
+    expect(p2.crossPageSnippets).toHaveLength(2);
+    const deltas1 = (p1.crossPageSnippets ?? []).map((s) => s.deltaXMm).sort((a, b) => a - b);
+    const deltas2 = (p2.crossPageSnippets ?? []).map((s) => s.deltaXMm).sort((a, b) => a - b);
+    expect(deltas1.every((d) => Math.abs(d) < 1e-6)).toBe(true);
+    expect(deltas2.every((d) => Math.abs(d + 190) < 1e-6)).toBe(true);
+    expect((p1.crossPageSnippets ?? []).every((s) => s.items.length > 0)).toBe(true);
+
+    const outputDir = await makeOutputDir();
+    const result = await renderPdf({
+      pages: (async function* () {
+        for (const pagePost of collected) yield pagePost;
+      })(),
+      fonts: [FONT_ENTRY],
+      realImages: new Map(),
+      outputDir,
+      chunkPages: 1,
+    });
+    const pdf = await PDFDocument.load(readFileSync(result.finalPdfPath));
+    expect(pdf.getPageCount()).toBe(2);
+    expect((await stat(result.finalPdfPath)).size).toBeGreaterThan(0);
   });
 });
