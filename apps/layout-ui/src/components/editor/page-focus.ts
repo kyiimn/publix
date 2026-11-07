@@ -13,11 +13,11 @@
 
 /**
  * 페이지 포커스 추적 방식.
- * - `'auto'`: 계층형 — 선택/삽입점이 있으면 해당 페이지(최우선), 없으면 최근 조작·보기 중심 페이지
+ * - `'auto'`: 계층형 — 선택/삽입점이 있으면 해당 페이지(최우선), 없으면 최근 조작·보기 중심 페이지 (기본값)
  * - `'selection'`: 선택 요소/커서(삽입점)가 속한 페이지를 따라간다 (InDesign `parentPage` 모델)
  * - `'interaction'`: 마지막으로 클릭한 페이지를 따라간다
  * - `'view'`: 화면(뷰포트) 중심에 가장 가까운 페이지를 따라간다 (InDesign `activePage` "front-most page" 모델)
- * - `'manual'`: 자동 추적 없음 — 페이지 패널에서 지정한 페이지를 유지한다 (기본값)
+ * - `'manual'`: 자동 추적 없음 — 페이지 패널에서 지정한 페이지를 유지한다
  */
 export type PageFocusMode = 'auto' | 'selection' | 'interaction' | 'view' | 'manual';
 
@@ -43,8 +43,8 @@ export type PersistedPageFocus = {
   pageNumber: number | null;
 };
 
-/** 기본 추적 방식 — 수동(예측 가능성 최우선). */
-export const DEFAULT_PAGE_FOCUS_MODE: PageFocusMode = 'manual';
+/** 기본 추적 방식 — 자동(계층형). */
+export const DEFAULT_PAGE_FOCUS_MODE: PageFocusMode = 'auto';
 
 /** 추적 방식 콤보박스 옵션 (라벨·설명 포함). */
 export const PAGE_FOCUS_MODE_OPTIONS: ReadonlyArray<{

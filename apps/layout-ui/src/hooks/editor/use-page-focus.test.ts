@@ -115,7 +115,7 @@ describe('pickNearestCenterIndex', () => {
 });
 
 describe('usePageFocus', () => {
-  it('기본 모드는 수동(manual)이고 기본 포커스는 첫 페이지다', () => {
+  it('기본 모드는 자동(auto)이고 기본 포커스는 첫 페이지다', () => {
     const { result } = renderPageFocus({ pages: PAGES_3 });
 
     expect(result.current.mode).toBe(DEFAULT_PAGE_FOCUS_MODE);
@@ -365,7 +365,7 @@ describe('PAGE_FOCUS_MODE_OPTIONS', () => {
     expect(PAGE_FOCUS_MODE_OPTIONS[0]?.value).toBe('auto');
   });
 
-  it('기본 모드는 여전히 수동(manual)이다', () => {
-    expect(DEFAULT_PAGE_FOCUS_MODE).toBe('manual');
+  it('기본 모드는 자동(auto)이다', () => {
+    expect(DEFAULT_PAGE_FOCUS_MODE).toBe('auto');
   });
 });
