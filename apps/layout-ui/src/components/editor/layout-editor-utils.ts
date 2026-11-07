@@ -37,6 +37,18 @@ import { normalizeTextWrapOffset, type PartialFrameStyle, type PartialImageStyle
 import { type LayoutEditorRole, PROTECTED_ROLES } from '@/components/editor/frame-role';
 
 /**
+ * 걸침 descriptor — layout-element dist 재빌드 전까지 앱 측에서 쓰는 로컬 뷰.
+ * 엔진(`encodeSpanFromProperty`)과 동일 규칙: 0이면 소거, z>=1, static 풀폭 정규화.
+ */
+type CrossPageLike = {
+  direction: 'next';
+  destCount: number;
+  destWidth?: number;
+  destWidthMm?: number;
+};
+type FrameDataWithSpan = FrameData & { crossPage?: CrossPageLike };
+
+/**
  * ToolbarMode → EditManager 상태 매핑.
  * @param mode - 현재 툴바 모드
  * @param ctrlPressed - Ctrl 키 누름 여부
@@ -608,6 +620,11 @@ export const computeSelectionFrameStyle = (layouts: readonly LayoutElement[]): P
     rotation: first.rotation ?? 0,
   };
 
+  const firstSpan = (first.data as unknown as FrameDataWithSpan).crossPage;
+  next.crossPageCount = firstSpan?.destCount ?? 0;
+  next.crossPageDestWidth = firstSpan?.destWidth ?? 1;
+  next.crossPageDestWidthMm = firstSpan?.destWidthMm ?? 1;
+
   for (let i = 1; i < frames.length; i++) {
     const b = frames[i]!;
     if (next.paddingTop !== b.paddingTop) delete next.paddingTop;
@@ -627,6 +644,10 @@ export const computeSelectionFrameStyle = (layouts: readonly LayoutElement[]): P
     if (next.role !== b.role) delete next.role;
     if (next.priority !== b.priority) delete next.priority;
     if (next.rotation !== (b.rotation ?? 0)) delete next.rotation;
+    const bSpan = (b.data as unknown as FrameDataWithSpan).crossPage;
+    if (next.crossPageCount !== (bSpan?.destCount ?? 0)) delete next.crossPageCount;
+    if (next.crossPageDestWidth !== (bSpan?.destWidth ?? 1)) delete next.crossPageDestWidth;
+    if (next.crossPageDestWidthMm !== (bSpan?.destWidthMm ?? 1)) delete next.crossPageDestWidthMm;
   }
   return next;
 };
@@ -799,6 +820,46 @@ export const applyPopoverColumnSetting = (
  * @param selectedLayouts - Target frame elements
  * @param partial - Partial frame style to apply
  */
+const applyCrossPagePatch = (
+  frames: readonly LayoutFrameElement[],
+  partial: PartialFrameStyle,
+): boolean => {
+  if (partial.crossPageCount === undefined) return false;
+  const count = Number.isFinite(partial.crossPageCount)
+    ? Math.max(0, Math.floor(partial.crossPageCount))
+    : 0;
+  let applied = false;
+  let host: { layout?: () => void } | null = null;
+  for (const frame of frames) {
+    if (!(frame.parentElement instanceof LayoutPageElement)) continue;
+    const doc = frame.closest('x-layout-document') as unknown as
+      { crossPageSpan?: boolean; layout?: () => void } | null;
+    if (doc?.crossPageSpan !== true) continue;
+    host = doc;
+    const data = frame.data as unknown as FrameDataWithSpan;
+    let next: FrameDataWithSpan;
+    if (count <= 0) {
+      const { crossPage: _removed, ...rest } = data;
+      next = rest;
+    } else {
+      const base: FrameDataWithSpan = { ...data, zIndex: Math.max(1, frame.zIndex) };
+      if ((partial.position ?? data.position ?? 'static') === 'absolute') {
+        const destWidthMm = Math.max(1, partial.crossPageDestWidthMm ?? data.crossPage?.destWidthMm ?? 1);
+        next = { ...base, crossPage: { direction: 'next', destCount: count, destWidthMm } };
+      } else {
+        const grid = frame.parentModel;
+        if (grid) base.width = Math.max(1, grid.columnCount - base.left);
+        const destWidth = Math.max(1, Math.floor(partial.crossPageDestWidth ?? data.crossPage?.destWidth ?? 1));
+        next = { ...base, crossPage: { direction: 'next', destCount: count, destWidth } };
+      }
+    }
+    frame.data = next as FrameData;
+    applied = true;
+  }
+  if (applied && host) host.layout?.();
+  return applied;
+};
+
 export const applyPopoverFrameStyle = (
   selectedLayouts: readonly LayoutElement[],
   partial: PartialFrameStyle,
@@ -840,6 +901,7 @@ export const applyPopoverFrameStyle = (
       }
     }
   }
+  applyCrossPagePatch(frames, partial);
 };
 
 /**

@@ -56,6 +56,12 @@ export type FrameStyle = {
   role: FrameRole;
   priority: number;
   rotation: number;
+  /** 건넌 면 수 (0 = 걸침 없음). 페이지 직속 프레임 전용. */
+  crossPageCount?: number;
+  /** `position: 'static'` 전용 — 건넌 단 수. */
+  crossPageDestWidth?: number;
+  /** `position: 'absolute'` 전용 — 건넌 폭(mm). */
+  crossPageDestWidthMm?: number;
 };
 
 /** 다중 선택 시 충돌 필드는 `undefined`로 표기되는 부분 프레임 스타일. */
@@ -141,6 +147,8 @@ export type FrameStyleDialogProps = {
   open: boolean;
   /** Dialog 열림/닫힘 상태 변경 콜백. */
   onOpenChange: (open: boolean) => void;
+  /** 걸침 피처 플래그 ON일 때 "건넌 면/단/폭" 입력을 노출한다. */
+  showCrossPage?: boolean;
   /**
    * 선택 대상의 고유 키. 선택 대상이 바뀌거나 다이얼로그가 열릴 때
    * 로컬 상태를 prop과 동기화하는 데 사용된다.
@@ -167,6 +175,7 @@ export function FrameStyleDialog({
   open,
   onOpenChange,
   selectionKey,
+  showCrossPage = false,
 }: FrameStyleDialogProps): React.ReactElement {
   const disabled = frameStyleProp === undefined;
   const showNullOption = frameCount !== 1;
@@ -231,12 +240,24 @@ export function FrameStyleDialog({
     if (localFrameStyle.position !== undefined) patch.position = localFrameStyle.position;
     if (localFrameStyle.role !== undefined) patch.role = localFrameStyle.role;
 
+    if (showCrossPage) {
+      if (localFrameStyle.crossPageCount !== undefined) {
+        patch.crossPageCount = Math.max(0, Math.floor(localFrameStyle.crossPageCount));
+      }
+      if (localFrameStyle.crossPageDestWidth !== undefined) {
+        patch.crossPageDestWidth = Math.max(1, Math.floor(localFrameStyle.crossPageDestWidth));
+      }
+      if (localFrameStyle.crossPageDestWidthMm !== undefined) {
+        patch.crossPageDestWidthMm = Math.max(1, localFrameStyle.crossPageDestWidthMm);
+      }
+    }
+
     if (Object.keys(patch).length > 0) {
       onFrameStyleChange(patch);
     }
 
     onOpenChange(false);
-  }, [typingState, localFrameStyle, onFrameStyleChange, onOpenChange]);
+  }, [typingState, localFrameStyle, onFrameStyleChange, onOpenChange, showCrossPage]);
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange} modal>
@@ -499,6 +520,44 @@ export function FrameStyleDialog({
               </SelectContent>
             </Select>
           </div>
+
+          {showCrossPage && (
+            <>
+              <div className="flex items-center gap-2">
+                <Layers className="size-3.5 shrink-0 text-muted-foreground" />
+                <span className="text-xs text-muted-foreground w-16 shrink-0">건넌 면</span>
+                <UnitInput
+                  disabled={disabled}
+                  value={localFrameStyle.crossPageCount ?? null}
+                  onChange={nullableUnitChange((v) => setLocalFrameStyle((prev) => ({ ...prev, crossPageCount: v ?? 0 })))}
+                  unit=""
+                  step={1}
+                  min={0}
+                  showStepButtons
+                  className="flex-1"
+                />
+              </div>
+              <div className="flex items-center gap-2">
+                <span className="text-xs text-muted-foreground w-16 shrink-0">
+                  {localFrameStyle.position === 'absolute' ? '건넌 폭' : '건넌 단'}
+                </span>
+                <UnitInput
+                  disabled={disabled}
+                  value={(localFrameStyle.position === 'absolute'
+                    ? localFrameStyle.crossPageDestWidthMm
+                    : localFrameStyle.crossPageDestWidth) ?? null}
+                  onChange={nullableUnitChange((v) => setLocalFrameStyle((prev) => prev.position === 'absolute'
+                    ? { ...prev, crossPageDestWidthMm: v ?? 1 }
+                    : { ...prev, crossPageDestWidth: v != null ? Math.max(1, Math.floor(v)) : 1 }))}
+                  unit={localFrameStyle.position === 'absolute' ? 'mm' : ''}
+                  step={1}
+                  min={1}
+                  showStepButtons
+                  className="flex-1"
+                />
+              </div>
+            </>
+          )}
 
           {/* role */}
           <div className="flex items-center gap-2">

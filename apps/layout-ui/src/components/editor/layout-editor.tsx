@@ -1757,6 +1757,7 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
             open={editorContextMenu.frameStyleDialogOpen}
             onOpenChange={editorContextMenu.onFrameStyleDialogOpenChange}
             selectionKey={editorContextMenu.dialogSnapshot.selectionKey}
+            showCrossPage={((editManagerForProvider?.pageEl as unknown as { crossPageSpan?: boolean } | undefined)?.crossPageSpan) === true}
           />
         )}
 
