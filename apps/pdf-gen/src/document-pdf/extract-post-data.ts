@@ -24,11 +24,26 @@ export type ExtractPostDataOptions = {
   colorSet: CMYKColorSet;
 };
 
+/** 이 면에 그릴 걸침 프레임 스니펫 배치 (§12). */
+export type PageCrossPageSnippet = {
+  frameId: string;
+  widthMm: number;
+  heightMm: number;
+  rotationDeg?: number;
+  /** 소유 면 로컬 → 이 면 로컬 평행이동(mm) */
+  deltaXMm: number;
+  deltaYMm: number;
+  /** 소유 면 로컬 좌표의 일반 printPostData */
+  items: PrintPostData[];
+};
+
 /** 단일 페이지의 인쇄 데이터 (페이지 치수 + 요소별 렌더링 정보). */
 export type PagePostData = {
   widthMm: number;
   heightMm: number;
   postData: PrintPostData[];
+  /** 이 면에 그릴 걸침 프레임 스니펫 (없으면 생략 — 비걸침 문서 byte-identical) */
+  crossPageSnippets?: PageCrossPageSnippet[];
 };
 
 export type ExtractPostDataResult = {
@@ -81,17 +96,23 @@ const releaseInlinedImageUris = (page: PageData): void => {
  * @param builtPages - 빌드된 면 배열 (스트림이 소진하며 참조를 해제한다)
  * @returns 페이지 순서를 보존한 PagePostData 비동기 제너레이터
  */
-const createPageStream = (builtPages: (BuiltPage | undefined)[]): AsyncGenerator<PagePostData> =>
+const createPageStream = (
+  builtPages: (BuiltPage | undefined)[],
+  snippetsByPage: Map<number, PageCrossPageSnippet[]>,
+): AsyncGenerator<PagePostData> =>
   (async function* pageStream(): AsyncGenerator<PagePostData> {
     for (let index = 0; index < builtPages.length; index++) {
       let built: BuiltPage | undefined = builtPages[index];
       if (built === undefined) continue;
       // yield 전 참조 해제 — 소비자가 이 면을 처리하는 동안 엔진이 GC 대상이 된다
       builtPages[index] = undefined;
+      const pageNumber = built.page.pageNumber ?? index + 1;
+      const snippets = snippetsByPage.get(pageNumber);
       const pagePost: PagePostData = {
         widthMm: built.page.width,
         heightMm: built.page.height,
         postData: built.engine.printPostData,
+        ...(snippets && snippets.length > 0 ? { crossPageSnippets: snippets } : {}),
       };
       built = undefined;
       yield pagePost;
@@ -197,6 +218,36 @@ export const extractPostData = async (options: ExtractPostDataOptions): Promise<
   //    printPostData는 dirty 상태에서 DirtyPendingError를 throw한다.
   docEngine.ensureCommitted();
 
+  // ④′ 걸침 프레임 인쇄 스니펫을 1회 추출한다(§12) — 소유 면 엔진이 스트리밍
+  //    중 GC된 뒤에도 대상 면에서 그릴 수 있도록 아이템·배치를 미리 확정한다.
+  const snippetsByPage = new Map<number, PageCrossPageSnippet[]>();
+  const snippetSource = docEngine as unknown as {
+    crossPagePrintSnippets?: Array<{
+      frameId: string;
+      widthMm: number;
+      heightMm: number;
+      rotationDeg?: number;
+      zIndex: number;
+      items: PrintPostData[];
+      placements: Array<{ pageNumber: number; deltaXMm: number; deltaYMm: number }>;
+    }>;
+  };
+  for (const snippet of snippetSource.crossPagePrintSnippets ?? []) {
+    for (const placement of snippet.placements) {
+      const list = snippetsByPage.get(placement.pageNumber) ?? [];
+      list.push({
+        frameId: snippet.frameId,
+        widthMm: snippet.widthMm,
+        heightMm: snippet.heightMm,
+        ...(snippet.rotationDeg !== undefined ? { rotationDeg: snippet.rotationDeg } : {}),
+        deltaXMm: placement.deltaXMm,
+        deltaYMm: placement.deltaYMm,
+        items: snippet.items,
+      });
+      snippetsByPage.set(placement.pageNumber, list);
+    }
+  }
+
   // ⑤ 오버랩 계산이 문서 전체 기준으로 종료됐다(이후 어떤 배치도 없다) —
   //    소비 파이프라인 전용 계약 API로 전 면의 이미지 픽셀을 해제해,
   //    추출·렌더링 구간의 피크에서 픽셀을 제거한다 (기하 정보는 유지).
@@ -207,5 +258,5 @@ export const extractPostData = async (options: ExtractPostDataOptions): Promise<
   // ⑥ 면별 지연 열거 반환 — 이 시점에 doc/docEngine 스코프 참조는 종료되고,
   //    스트림은 builtPages만 캡처한다. 소비가 진행되며 면 엔진이 순차 해제된다.
   logger.log('printPostData stream ready', { pageCount: builtPages.length });
-  return { pages: createPageStream(builtPages) };
+  return { pages: createPageStream(builtPages, snippetsByPage) };
 };

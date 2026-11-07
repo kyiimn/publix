@@ -17,13 +17,18 @@ import {
   setStrokingCmykColor,
   setTextRenderingMode,
   TextRenderingMode,
+  moveTo,
+  lineTo,
+  closePath,
+  clip,
+  endPath,
 } from 'pdf-lib';
 import fontkit from '@pdf-lib/fontkit';
 import type { PrintPostData, PrintPostDataChar, FrameData, ImageData, TextFrameData, TableCellData, TableData, FrameBorderStyle } from 'layout-element/engine';
 import { overlayImageOnPdf } from '../lib/overlay-image.js';
 import type { FontEntry } from './types.js';
 import type { RealImageInfo } from './inline-images.js';
-import type { PagePostData } from './extract-post-data.js';
+import type { PageCrossPageSnippet, PagePostData } from './extract-post-data.js';
 import { mergePdfs } from './merge-pdfs.js';
 import { storage } from '../lib/storage.js';
 
@@ -238,6 +243,8 @@ type DrawPageContentOptions = {
   postData: PrintPostData[];
   fontCache: FontCache;
   realImages: Map<string, RealImageInfo>;
+  /** 이 면에 그릴 걸침 프레임 스니펫 (§12) */
+  snippets?: PageCrossPageSnippet[];
 };
 
 /**
@@ -249,7 +256,7 @@ type DrawPageContentOptions = {
  * @returns 없음
  * @throws 이미지 스니펫 합성 실패 시 그대로 전파된다
  */
-const drawPageContent = async (options: DrawPageContentOptions): Promise<void> => {
+const drawItemsPasses = async (options: DrawPageContentOptions): Promise<void> => {
   const { pdfDoc, page, postData, fontCache, realImages } = options;
 
   // 배경(td, frame)은 테두리/내용 아래에 깔려야 하므로 먼저 그린다.
@@ -367,6 +374,48 @@ const drawPageContent = async (options: DrawPageContentOptions): Promise<void> =
 };
 
 /**
+ * 한 면을 그린다 — 일반 아이템 3패스 후, 걸침 스니펫을 소유 면 로컬에서
+ * 이 면 로컬로 평행이동하고 물리 페이지 경계로 클립해 같은 패스로 그린다(§12).
+ *
+ * 스니펫은 문서 레벨에서 1회 추출된 동일 아이템을 재사용하므로 면마다
+ * 렌더 결과가 동일하다. 비걸침 문서는 `snippets`가 없어 기존 경로와
+ * byte-identical하다.
+ *
+ * @param options - {@link DrawPageContentOptions}
+ * @returns 없음
+ */
+const drawPageContent = async (options: DrawPageContentOptions): Promise<void> => {
+  await drawItemsPasses(options);
+  const snippets = options.snippets;
+  if (!snippets || snippets.length === 0) return;
+  const { page } = options;
+  for (const snippet of snippets) {
+    page.pushOperators(
+      pushGraphicsState(),
+      translate(snippet.deltaXMm * MM_TO_PT, -snippet.deltaYMm * MM_TO_PT),
+    );
+    // 물리 페이지 경계 클립 (PDF 원점 = 좌하단)
+    page.pushOperators(
+      moveTo(0, 0),
+      lineTo(page.getWidth(), 0),
+      lineTo(page.getWidth(), page.getHeight()),
+      lineTo(0, page.getHeight()),
+      closePath(),
+      clip(),
+      endPath(),
+    );
+    await drawItemsPasses({
+      pdfDoc: options.pdfDoc,
+      page: options.page,
+      postData: snippet.items,
+      fontCache: options.fontCache,
+      realImages: options.realImages,
+    });
+    page.pushOperators(popGraphicsState());
+  }
+};
+
+/**
  * 페이지 스트림을 청크 단위로 소비해 CMYK press PDF를 만든다.
  *
  * 한 면씩 소유진다(이전 면의 postData는 즉시 GC) — `chunkPages`면마다 현재
@@ -433,6 +482,7 @@ export const renderPdf = async (options: RenderPdfOptions): Promise<RenderPdfRes
       postData: pageData.postData,
       fontCache,
       realImages,
+      ...(pageData.crossPageSnippets !== undefined ? { snippets: pageData.crossPageSnippets } : {}),
     });
     chunkPageIndex++;
     totalPageIndex++;
