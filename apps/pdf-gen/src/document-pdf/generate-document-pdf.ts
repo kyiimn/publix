@@ -97,7 +97,7 @@ export const generateDocumentPdf = async (input: DocumentPdfInput): Promise<Docu
 
   const outputDir = await getTempDir();
 
-  const { pages, pageNumbers, spans } = await extractPostData({
+  const { pages } = await extractPostData({
     documentData: pageData,
     fonts,
     colorSet,
@@ -110,8 +110,6 @@ export const generateDocumentPdf = async (input: DocumentPdfInput): Promise<Docu
     fonts,
     realImages,
     outputDir,
-    pageNumbers,
-    spans,
     ...(renderChunkPages !== undefined && { chunkPages: renderChunkPages }),
   });
 

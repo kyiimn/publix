@@ -6,8 +6,6 @@ import { drawBorder, drawBackground, drawTableBorderEdges, drawDiagonals, drawTe
 import {
   PDFDocument,
   PDFFont,
-  type PDFEmbeddedPage,
-  degrees,
   cmyk,
   pushGraphicsState,
   popGraphicsState,
@@ -16,11 +14,6 @@ import {
   scale,
   skewDegrees,
   setLineWidth,
-  moveTo,
-  lineTo,
-  closePath,
-  clip,
-  endPath,
   setStrokingCmykColor,
   setTextRenderingMode,
   TextRenderingMode,
@@ -30,7 +23,7 @@ import type { PrintPostData, PrintPostDataChar, FrameData, ImageData, TextFrameD
 import { overlayImageOnPdf } from '../lib/overlay-image.js';
 import type { FontEntry } from './types.js';
 import type { RealImageInfo } from './inline-images.js';
-import type { PagePostData, CrossPageSpanPostData } from './extract-post-data.js';
+import type { PagePostData } from './extract-post-data.js';
 import { mergePdfs } from './merge-pdfs.js';
 import { storage } from '../lib/storage.js';
 
@@ -50,10 +43,6 @@ export type RenderPdfOptions = {
    * 청크 크기로 상한). 생략 시 {@link DEFAULT_RENDER_CHUNK_PAGES}.
    */
   chunkPages?: number;
-  /** 페이지 스트림과 같은 순서의 슬롯 번호 */
-  pageNumbers?: number[];
-  /** 걸침 스팬 스니펫 데이터 (§9 — 비걸침 문서는 빈 배열) */
-  spans?: CrossPageSpanPostData[];
 };
 
 export type RenderPdfResult = {
@@ -243,89 +232,6 @@ const createChunkDocument = async (fonts: FontEntry[]): Promise<{ pdfDoc: PDFDoc
   return { pdfDoc, fontCache };
 };
 
-/**
- * printPostData의 모든 좌표를 스니펫 로컬로 평행이동한다 (§9.2).
- *
- * 스팬 프레임의 printPostData는 소유 면 로컬 좌표이므로, 스니펫 페이지
- * (0,0)=렌더 사각형 좌상단 기준으로 맞추려면 `xMm`/`yMm`을 뺀다.
- *
- * @param items - 원본 printPostData
- * @param dx - 소유 면 로컬 X 원점 (mm)
- * @param dy - 소유 면 로컬 Y 원점 (mm)
- * @returns 평행이동된 사본 (chars/decorations/borderEdges/diagonals 포함)
- * @throws 없음
- *
- * @example
- * ```ts
- * translatePostData(span.postData, span.xMm, span.yMm);
- * ```
- */
-const translatePostData = (
-  items: PrintPostData[],
-  dx: number,
-  dy: number,
-  stripRotation = false,
-): PrintPostData[] =>
-  items.map((item) => {
-    const next: PrintPostData = {
-      ...item,
-      rect: { ...item.rect, x: item.rect.x - dx, y: item.rect.y - dy },
-      ...(item.chars !== undefined
-        ? { chars: item.chars.map((c) => ({ ...c, rect: { ...c.rect, x: c.rect.x - dx, y: c.rect.y - dy } })) }
-        : {}),
-      ...(item.decorations !== undefined
-        ? { decorations: item.decorations.map((d) => ({ ...d, x: d.x - dx, y: d.y - dy })) }
-        : {}),
-      ...(item.borderEdges !== undefined
-        ? { borderEdges: item.borderEdges.map((e) => ({ ...e, x: e.x - dx, y: e.y - dy })) }
-        : {}),
-      ...(item.diagonals !== undefined
-        ? { diagonals: item.diagonals.map((d) => ({ ...d, x1: d.x1 - dx, y1: d.y1 - dy, x2: d.x2 - dx, y2: d.y2 - dy })) }
-        : {}),
-    };
-    if (stripRotation) delete next.rotation;
-    return next;
-  });
-
-/**
- * 걸침 스팬의 서브-PDF 스니펫을 만든다 (§9.3 — 프레임 전체를 1회 그린다).
- *
- * @param span - 스팬 인쇄 데이터
- * @param fonts - 스니펫 문서에 임베드할 폰트
- * @param realImages - 이미지 경로 맵
- * @returns 스니펫 PDF 바이트 (Uint8Array)
- * @throws 이미지/폰트 합성 실패 시 전파
- *
- * @example
- * ```ts
- * const bytes = await buildSpanSnippet(span, fonts, realImages);
- * ```
- */
-const buildSpanSnippet = async (
-  span: CrossPageSpanPostData,
-  fonts: FontEntry[],
-  realImages: Map<string, RealImageInfo>,
-): Promise<Uint8Array> => {
-  const snippetDoc = await PDFDocument.create();
-  snippetDoc.registerFontkit(fontkit);
-  const snippetFontCache = await embedFonts(snippetDoc, fonts);
-  const snippetPage = snippetDoc.addPage([span.widthMm * MM_TO_PT, span.heightMm * MM_TO_PT]);
-  // 회전 스팬은 스니펫을 **회전 전 로컬**로 그린다 — postData 원점(변환된 로컬
-  // 원점)만큼 이동하고 rotation 필드를 제거한 뒤, 배치 시 전체를 회전한다.
-  const rotated = span.rotationDeg !== undefined;
-  const origin = rotated ? span.postData[0]?.rect : undefined;
-  const dx = rotated ? (origin?.x ?? 0) : span.xMm;
-  const dy = rotated ? (origin?.y ?? 0) : span.yMm;
-  await drawPageContent({
-    pdfDoc: snippetDoc,
-    page: snippetPage,
-    postData: translatePostData(span.postData, dx, dy, rotated),
-    fontCache: snippetFontCache,
-    realImages,
-  });
-  return snippetDoc.save({ useObjectStreams: false });
-};
-
 type DrawPageContentOptions = {
   pdfDoc: PDFDocument;
   page: ReturnType<PDFDocument['addPage']>;
@@ -482,10 +388,6 @@ const drawPageContent = async (options: DrawPageContentOptions): Promise<void> =
  */
 export const renderPdf = async (options: RenderPdfOptions): Promise<RenderPdfResult> => {
   const { pages, fonts, realImages, outputDir } = options;
-  const spans = options.spans ?? [];
-  const pageNumbers = options.pageNumbers;
-  const snippetBytes = new Map<string, Uint8Array>();
-  let embeddedSnippets = new Map<string, PDFEmbeddedPage>();
   const chunkPages = options.chunkPages !== undefined && options.chunkPages > 0
     ? options.chunkPages
     : DEFAULT_RENDER_CHUNK_PAGES;
@@ -522,108 +424,16 @@ export const renderPdf = async (options: RenderPdfOptions): Promise<RenderPdfRes
     if (chunkPageIndex >= chunkPages) {
       await flushChunk();
       ({ pdfDoc, fontCache } = await createChunkDocument(fonts));
-      embeddedSnippets = new Map();
       chunkPageIndex = 0;
     }
     const page = pdfDoc.addPage([pageData.widthMm * MM_TO_PT, pageData.heightMm * MM_TO_PT]);
-    const pageNumber = pageNumbers?.[totalPageIndex] ?? totalPageIndex + 1;
-    const pageSpans = spans
-      .filter((span) => span.pageNumbers.includes(pageNumber))
-      .sort((a, b) => a.zIndex - b.zIndex);
-
-    /**
-     * 스팬 스니펫을 이 면의 물리 경계로 클립해 그린다 (§9.3-3).
-     *
-     * @param span - 이 면에 걸치는 스팬
-     * @returns 없음
-     * @throws 스니펫 합성/임베드 실패 시 전파
-     */
-    const drawSpan = async (span: CrossPageSpanPostData): Promise<void> => {
-      let bytes = snippetBytes.get(span.frameId);
-      if (bytes === undefined) {
-        bytes = await buildSpanSnippet(span, fonts, realImages);
-        snippetBytes.set(span.frameId, bytes);
-      }
-      let embeddedPage = embeddedSnippets.get(span.frameId);
-      if (embeddedPage === undefined) {
-        const embeddedPages = await pdfDoc.embedPdf(bytes);
-        embeddedPage = embeddedPages[0];
-        if (embeddedPage !== undefined) embeddedSnippets.set(span.frameId, embeddedPage);
-      }
-      if (embeddedPage === undefined) return;
-
-      const { width: pageWidthPt, height: pageHeightPt } = page.getSize();
-      const index = span.pageNumbers.indexOf(pageNumber);
-      const offset = index >= 0 ? (span.offsets[index] ?? 0) : 0;
-
-      let xPt: number;
-      let yPt: number;
-      let rotateDeg: number | undefined;
-      if (span.rotationDeg !== undefined) {
-        // 중심 회전 등가: 스니펫의 회전 후 좌하단(로컬 (0,H))을 앵커로 -θ 회전한다.
-        const w = span.widthMm;
-        const h = span.heightMm;
-        const rad = (span.rotationDeg * Math.PI) / 180;
-        const cos = Math.cos(rad);
-        const sin = Math.sin(rad);
-        const centerX = span.xMm + w / 2;
-        const centerY = span.yMm + h / 2;
-        const cornerX = centerX + (-w / 2) * cos - (h / 2) * sin;
-        const cornerY = centerY + (-w / 2) * sin + (h / 2) * cos;
-        xPt = (cornerX - offset) * MM_TO_PT;
-        yPt = pageHeightPt - cornerY * MM_TO_PT;
-        rotateDeg = -span.rotationDeg;
-      } else {
-        xPt = (span.xMm - offset) * MM_TO_PT;
-        yPt = pageHeightPt - (span.yMm + span.heightMm) * MM_TO_PT;
-      }
-
-      page.pushOperators(pushGraphicsState());
-      page.pushOperators(
-        moveTo(0, 0),
-        lineTo(pageWidthPt, 0),
-        lineTo(pageWidthPt, pageHeightPt),
-        lineTo(0, pageHeightPt),
-        closePath(),
-        clip(),
-        endPath(),
-      );
-      page.drawPage(embeddedPage, {
-        x: xPt,
-        y: yPt,
-        width: span.widthMm * MM_TO_PT,
-        height: span.heightMm * MM_TO_PT,
-        ...(rotateDeg !== undefined ? { rotate: degrees(rotateDeg) } : {}),
-      });
-      page.pushOperators(popGraphicsState());
-    };
-
-    if (pageSpans.length === 0) {
-      await drawPageContent({
-        pdfDoc,
-        page,
-        postData: pageData.postData,
-        fontCache,
-        realImages,
-      });
-    } else {
-      // z 병합 (§9.3-4) — 로컬 항목을 스팬 z 기준 버킷으로 나눠 그린다.
-      // 같은 z는 로컬이 나중에 그려져 위에 온다 (D-12 동일 z 타이 계약).
-      const zOf = (item: PrintPostData): number => (item.data as { zIndex?: number }).zIndex ?? 0;
-      const drawn = new Set<PrintPostData>();
-      for (const span of pageSpans) {
-        const bucket = pageData.postData.filter((item) => !drawn.has(item) && zOf(item) < span.zIndex);
-        if (bucket.length > 0) {
-          await drawPageContent({ pdfDoc, page, postData: bucket, fontCache, realImages });
-          for (const item of bucket) drawn.add(item);
-        }
-        await drawSpan(span);
-      }
-      const rest = pageData.postData.filter((item) => !drawn.has(item));
-      if (rest.length > 0) {
-        await drawPageContent({ pdfDoc, page, postData: rest, fontCache, realImages });
-      }
-    }
+    await drawPageContent({
+      pdfDoc,
+      page,
+      postData: pageData.postData,
+      fontCache,
+      realImages,
+    });
     chunkPageIndex++;
     totalPageIndex++;
   }

@@ -56,12 +56,6 @@ export type FrameStyle = {
   role: FrameRole;
   priority: number;
   rotation: number;
-  /** 걸침 프레임(crossPage) 전용 — 건너갈 면 수. 비걸침이면 undefined(입력 숨김). */
-  destCount?: number;
-  /** 걸침 프레임(crossPage) 전용 — 끝 면에서 차지할 단 수(정적). */
-  destWidth?: number;
-  /** 걸침 프레임(crossPage) 전용 — 끝 면에서 차지할 mm 폭(절대). */
-  destWidthMm?: number;
 };
 
 /** 다중 선택 시 충돌 필드는 `undefined`로 표기되는 부분 프레임 스타일. */
@@ -106,9 +100,6 @@ type FrameTypingState = {
   borderLeftWidth: number | null;
   zIndex: number | null;
   priority: number | null;
-  destCount: number | null;
-  destWidth: number | null;
-  destWidthMm: number | null;
 };
 
 
@@ -133,9 +124,6 @@ const extractFrameTypingState = (prop: PartialFrameStyle | undefined): FrameTypi
   borderLeftWidth: prop?.borderLeftWidth ?? null,
   zIndex: prop?.zIndex ?? null,
   priority: prop?.priority ?? null,
-  destCount: prop?.destCount ?? null,
-  destWidth: prop?.destWidth ?? null,
-  destWidthMm: prop?.destWidthMm ?? null,
 });
 
 export type FrameStyleDialogProps = {
@@ -234,9 +222,6 @@ export function FrameStyleDialog({
     if (typingState.borderLeftWidth !== null) patch.borderLeftWidth = Math.max(0, typingState.borderLeftWidth);
     if (typingState.zIndex !== null) patch.zIndex = Math.max(0, Math.min(typingState.zIndex, Z_INDEX_MAX_LAYOUT));
     if (typingState.priority !== null) patch.priority = typingState.priority;
-    if (typingState.destCount !== null) patch.destCount = Math.max(1, typingState.destCount);
-    if (typingState.destWidth !== null) patch.destWidth = Math.max(1, typingState.destWidth);
-    if (typingState.destWidthMm !== null) patch.destWidthMm = Math.max(1, typingState.destWidthMm);
 
     // Select/Slider 필드: undefined가 아니면 적용 (undefined는 "일치하지 않음"이므로 건너뛰기)
     if (localFrameStyle.borderStyle !== undefined) patch.borderStyle = localFrameStyle.borderStyle;
@@ -560,51 +545,6 @@ export function FrameStyleDialog({
               className="flex-1"
             />
           </div>
-          {typingState.destCount !== null && (
-            <div className="flex items-center gap-2">
-              <span className="text-xs text-muted-foreground w-16 shrink-0">건넌 면</span>
-              <UnitInput
-                disabled={disabled}
-                value={typingState.destCount}
-                onChange={nullableUnitChange((v) => setTypingState((prev) => setFrameTypingField(prev, 'destCount', v !== null ? Math.max(1, v) : null)))}
-                unit=""
-                step={1}
-                min={1}
-                showStepButtons
-                className="flex-1"
-              />
-            </div>
-          )}
-          {typingState.destWidth !== null && (
-            <div className="flex items-center gap-2">
-              <span className="text-xs text-muted-foreground w-16 shrink-0">건넌 단</span>
-              <UnitInput
-                disabled={disabled}
-                value={typingState.destWidth}
-                onChange={nullableUnitChange((v) => setTypingState((prev) => setFrameTypingField(prev, 'destWidth', v !== null ? Math.max(1, v) : null)))}
-                unit=""
-                step={1}
-                min={1}
-                showStepButtons
-                className="flex-1"
-              />
-            </div>
-          )}
-          {typingState.destWidthMm !== null && (
-            <div className="flex items-center gap-2">
-              <span className="text-xs text-muted-foreground w-16 shrink-0">건넌 폭</span>
-              <UnitInput
-                disabled={disabled}
-                value={typingState.destWidthMm}
-                onChange={nullableUnitChange((v) => setTypingState((prev) => setFrameTypingField(prev, 'destWidthMm', v !== null ? Math.max(1, v) : null)))}
-                unit="mm"
-                step={1}
-                min={1}
-                showStepButtons
-                className="flex-1"
-              />
-            </div>
-          )}
           {editorRole === 'template' && (
             <div className="flex items-center gap-2">
               <ShieldAlert className="size-3.5 shrink-0 text-muted-foreground" />

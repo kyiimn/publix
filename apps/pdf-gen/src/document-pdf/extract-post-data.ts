@@ -31,31 +31,8 @@ export type PagePostData = {
   postData: PrintPostData[];
 };
 
-/**
- * 걸침 스팬 인쇄 데이터 (§9.2) — 페이지 스트림과 별도로 전달된다.
- *
- * `postData`는 스팬 전폭 좌표(소유 면 로컬)이므로, 스니펫 생성 시
- * `xMm`/`yMm`(렌더 사각형 원점)을 빼서 스니펫 로컬로 평행이동한다.
- */
-export type CrossPageSpanPostData = {
-  frameId: string;
-  pageNumbers: number[];
-  offsets: number[];
-  xMm: number;
-  yMm: number;
-  widthMm: number;
-  heightMm: number;
-  rotationDeg?: number;
-  zIndex: number;
-  postData: PrintPostData[];
-};
-
 export type ExtractPostDataResult = {
   pages: AsyncIterable<PagePostData>;
-  /** 페이지 스트림과 같은 순서의 슬롯 번호 (§9 — 스팬 배치 면 식별). */
-  pageNumbers: number[];
-  /** 걸침 스팬 스니펫 데이터 (§9.2 — 페이지 스트림 소비 전에 수집된다). */
-  spans: CrossPageSpanPostData[];
 };
 
 /**
@@ -220,21 +197,6 @@ export const extractPostData = async (options: ExtractPostDataOptions): Promise<
   //    printPostData는 dirty 상태에서 DirtyPendingError를 throw한다.
   docEngine.ensureCommitted();
 
-  // ④-b 걸침 스팬 스니펫 데이터 — 페이지 스트림이 엔진을 해제하기 전에 수집한다.
-  //      (스팬 프레임은 PageEngine.printPostData에서 제외된다 — §9.2)
-  const spans: CrossPageSpanPostData[] = docEngine.crossPagePrintSpans.map((span) => ({
-    frameId: span.frameId,
-    pageNumbers: [...span.pageNumbers],
-    offsets: [...span.offsets],
-    xMm: span.rectOwner.left,
-    yMm: span.rectOwner.top,
-    widthMm: span.rectOwner.width,
-    heightMm: span.rectOwner.height,
-    ...(span.rotationDeg !== undefined ? { rotationDeg: span.rotationDeg } : {}),
-    zIndex: span.zIndex,
-    postData: span.frameEngine.printPostData,
-  }));
-
   // ⑤ 오버랩 계산이 문서 전체 기준으로 종료됐다(이후 어떤 배치도 없다) —
   //    소비 파이프라인 전용 계약 API로 전 면의 이미지 픽셀을 해제해,
   //    추출·렌더링 구간의 피크에서 픽셀을 제거한다 (기하 정보는 유지).
@@ -244,7 +206,6 @@ export const extractPostData = async (options: ExtractPostDataOptions): Promise<
 
   // ⑥ 면별 지연 열거 반환 — 이 시점에 doc/docEngine 스코프 참조는 종료되고,
   //    스트림은 builtPages만 캡처한다. 소비가 진행되며 면 엔진이 순차 해제된다.
-  const pageNumbers = builtPages.map((built, index) => built.page.pageNumber ?? index + 1);
-  logger.log('printPostData stream ready', { pageCount: builtPages.length, spanCount: spans.length });
-  return { pages: createPageStream(builtPages), pageNumbers, spans };
+  logger.log('printPostData stream ready', { pageCount: builtPages.length });
+  return { pages: createPageStream(builtPages) };
 };
