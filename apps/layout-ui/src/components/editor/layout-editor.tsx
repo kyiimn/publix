@@ -795,7 +795,26 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
         switch (field) {
           case 'x': frame.left = value; break;
           case 'y': frame.top = value; break;
-          case 'w': frame.width = value; break;
+          case 'w': {
+            // 걸침 정적 프레임의 단수 편집은 총단수 의미다(B-26). 소유 잔여는
+            // left가 결정하므로 초과분이 건넌 면(destWidth)에 반영되고, 총단수가
+            // 소유 잔여 이하로 줄면 걸침이 해소된다.
+            const span = frame.engine?.crossPageSpan;
+            const parentModel = frame.parentModel;
+            if (span?.totalColumns !== undefined && parentModel && (frame.position ?? 'static') === 'static') {
+              const ownerCols = Math.max(1, parentModel.columnCount - frame.left);
+              if (value > ownerCols) {
+                const cp = frame.crossPage ?? { direction: 'next' as const, destCount: 1, destWidth: 1 };
+                frame.crossPage = { ...cp, destWidth: value - ownerCols };
+              } else {
+                frame.crossPage = undefined;
+                frame.width = value;
+              }
+            } else {
+              frame.width = value;
+            }
+            break;
+          }
           case 'h': frame.height = value; break;
         }
       }

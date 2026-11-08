@@ -1153,9 +1153,18 @@ export const applyPopoverTdStyle = (
 };
 
 /**
+ * 속성 패널의 단 수 — 걸침 정적 프레임은 총단수(소유 잔여 + 체인 면 단수,
+ * 해석기 파생 필드)다. 소유 면 쪽 `width`만 표시하면 프레임이 두 면에 걸쳤을
+ * 때 원래 단수에서 건넌 단 수만큼 모자라 보인다(B-26). 비걸침 정적은
+ * `width` 그 자체, 절대(mm)는 선언 `width` 폴백.
+ */
+const spanDisplayColumns = (frame: LayoutFrameElement): number =>
+  frame.engine?.crossPageSpan?.totalColumns ?? frame.width;
+
+/**
  * 선택된 레이아웃에서 프레임 위치/크기 정보를 계산한다.
  *
- * - static: x/w = 단, y/h = 라인
+ * - static: x/w = 단, y/h = 라인 — 걸침 프레임의 w는 총단수
  * - absolute: x/y/w/h = mm
  * - 다중 선택에서 position이 섞이면 mixedPosition = true
  * - 다중 선택에서 값이 다르면 해당 필드 = undefined
@@ -1181,7 +1190,7 @@ export const computeFrameDimensions = (
       position: firstPos,
       x: first.left,
       y: first.top,
-      w: first.width,
+      w: spanDisplayColumns(first),
       h: first.height,
       pt: first.paddingTop ?? 0,
       pr: first.paddingRight ?? 0,
@@ -1193,7 +1202,7 @@ export const computeFrameDimensions = (
 
   const xSet = new Set(frames.map((b) => b.left));
   const ySet = new Set(frames.map((b) => b.top));
-  const wSet = new Set(frames.map((b) => b.width));
+  const wSet = new Set(frames.map((b) => spanDisplayColumns(b)));
   const hSet = new Set(frames.map((b) => b.height));
   const ptSet = new Set(frames.map((b) => b.paddingTop ?? 0));
   const prSet = new Set(frames.map((b) => b.paddingRight ?? 0));
@@ -1204,7 +1213,7 @@ export const computeFrameDimensions = (
     position: firstPos,
     x: xSet.size === 1 ? first.left : undefined,
     y: ySet.size === 1 ? first.top : undefined,
-    w: wSet.size === 1 ? first.width : undefined,
+    w: wSet.size === 1 ? spanDisplayColumns(first) : undefined,
     h: hSet.size === 1 ? first.height : undefined,
     pt: ptSet.size === 1 ? (first.paddingTop ?? 0) : undefined,
     pr: prSet.size === 1 ? (first.paddingRight ?? 0) : undefined,
