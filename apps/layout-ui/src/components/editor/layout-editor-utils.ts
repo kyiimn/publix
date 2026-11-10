@@ -837,6 +837,10 @@ const applyCrossPagePatch = (
     if (doc?.crossPageSpan !== true) continue;
     host = doc;
     const data = frame.data as unknown as FrameDataWithSpan;
+    // position 전환 시 convertPosition이 descriptor의 폭 필드(destWidth ↔ destWidthMm)를
+    // 이미 환산했다. 이때 partial의 반대쪽 필드는 병합 스타일의 기본값(?? 1)이므로,
+    // 이를 우선하면 환산 결과를 덮어쓴다. position 전환은 환산된 data.crossPage를 따른다.
+    const positionChanged = partial.position !== undefined;
     // 건넌 단/폭만 변경할 때(crossPageCount undefined)는 기존 destCount를 유지한다.
     const currentCount = data.crossPage?.destCount ?? 0;
     const count = wantsCount
@@ -849,12 +853,16 @@ const applyCrossPagePatch = (
     } else {
       const base: FrameDataWithSpan = { ...data, zIndex: Math.max(1, frame.zIndex) };
       if ((partial.position ?? data.position ?? 'static') === 'absolute') {
-        const destWidthMm = Math.max(1, partial.crossPageDestWidthMm ?? data.crossPage?.destWidthMm ?? 1);
+        const destWidthMm = Math.max(1, positionChanged
+          ? (data.crossPage?.destWidthMm ?? 1)
+          : (partial.crossPageDestWidthMm ?? data.crossPage?.destWidthMm ?? 1));
         next = { ...base, crossPage: { direction: 'next', destCount: count, destWidthMm } };
       } else {
         const grid = frame.parentModel;
         if (grid) base.width = Math.max(1, grid.columnCount - base.left);
-        const destWidth = Math.max(1, Math.floor(partial.crossPageDestWidth ?? data.crossPage?.destWidth ?? 1));
+        const destWidth = Math.max(1, Math.floor(positionChanged
+          ? (data.crossPage?.destWidth ?? 1)
+          : (partial.crossPageDestWidth ?? data.crossPage?.destWidth ?? 1)));
         next = { ...base, crossPage: { direction: 'next', destCount: count, destWidth } };
       }
     }
