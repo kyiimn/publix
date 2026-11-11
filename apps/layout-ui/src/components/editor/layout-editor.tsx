@@ -1480,6 +1480,9 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
             canRedo={canRedo}
             onUndo={handleUndo}
             onRedo={handleRedo}
+            canCopy={toolbarMode === 'text-edit' || selectedLayouts.some((layout) => layout instanceof LayoutFrameElement)}
+            onCopy={handleCopy}
+            onPaste={handlePaste}
             positionValue={selectionFrameStyle?.position ?? null}
             onPositionChange={handlePositionChange}
             selectedLayoutCount={selectedLayouts.length}

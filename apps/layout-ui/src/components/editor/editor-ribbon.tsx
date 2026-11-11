@@ -35,6 +35,9 @@ type EditorRibbonProps = {
   canRedo: boolean;
   onUndo: () => void;
   onRedo: () => void;
+  canCopy: boolean;
+  onCopy: () => void;
+  onPaste: () => void;
   // 프레임 공통
   positionValue: FramePosition | null;
   onPositionChange: (position: FramePosition) => void;
@@ -95,7 +98,7 @@ const RIBBON_TABS: ReadonlyArray<{ value: RibbonTab; label: string }> = [
 const EditorRibbonImpl = React.forwardRef<HTMLDivElement, EditorRibbonProps>(
   function EditorRibbon(props: EditorRibbonProps, ref: React.ForwardedRef<HTMLDivElement>): React.ReactElement {
     const {
-      canUndo, canRedo, onUndo, onRedo,
+      canUndo, canRedo, onUndo, onRedo, canCopy, onCopy, onPaste,
       positionValue, onPositionChange, selectedLayoutCount, onDeleteClick, onZIndexOrderChange, onFlipLayoutClick,
       frameStyle, onFrameStyleChange,
       textStyle, onTextStyleChange, paragraphStyle, onParagraphStyleChange, textFrameFrameCount,
@@ -156,7 +159,15 @@ const EditorRibbonImpl = React.forwardRef<HTMLDivElement, EditorRibbonProps>(
           return (
             <div className="flex items-stretch">
               <RibbonGroup label="편집">
-                <EditRibbonGroup canUndo={canUndo} canRedo={canRedo} onUndo={onUndo} onRedo={onRedo} />
+                <EditRibbonGroup
+                  canUndo={canUndo}
+                  canRedo={canRedo}
+                  onUndo={onUndo}
+                  onRedo={onRedo}
+                  canCopy={canCopy}
+                  onCopy={onCopy}
+                  onPaste={onPaste}
+                />
               </RibbonGroup>
               {aiFitMode && onAiFitModeChange && (
                 <RibbonGroup label="보기">
@@ -258,7 +269,7 @@ const EditorRibbonImpl = React.forwardRef<HTMLDivElement, EditorRibbonProps>(
     };
 
     return (
-      <div ref={ref} className="relative flex flex-col border-b bg-card">
+      <div ref={ref} className="relative flex flex-col bg-card">
         <div className="flex items-end">
           <RibbonTabList aria-label="리본 탭" className="flex-1">
             {RIBBON_TABS.map((tab) => (
