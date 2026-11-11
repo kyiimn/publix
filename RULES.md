@@ -672,3 +672,5 @@ Q → Em:   (value × 0.25) / fontSize
 - **Don't** run `shadcn apply` without `--only theme` — it re-installs all components from the registry and wipes package customizations (`hiddenArrow`, `openOnHover`, …)
 - **Don't** modify package components from app code — wrap or extend via props instead
 - **Don't** change overlay z-index (`z-100000`) to `z-50` — overlays must render above the editor's resize handles (`Z_INDEX_RESIZE_HANDLE = 99999`)
+- **Do** keep the toast viewport at `z-100002` — notifications must render above modal backdrops and the editor zoombar (`z-100000`) and special overlays (`z-100001`)
+- **Don't** lower the toast viewport z-index — it buries toasts under modal backdrops and the zoombar

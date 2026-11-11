@@ -15,12 +15,27 @@ function ToastPortal({ ...props }: ToastPrimitive.Portal.Props) {
   return <ToastPrimitive.Portal data-slot="toast-portal" {...props} />
 }
 
+/**
+ * Toast viewport.
+ *
+ * z-index tier: `z-100002` — above every overlay tier (dialog backdrop/content,
+ * popover, dropdown, tooltip, select, zoombar = `z-100000`; icon-combo popover and
+ * the editor loading overlay = `z-100001`). Notifications must stay visible while a
+ * modal is open. Do NOT lower this value (see `packages/ui/RULES.md` → z-index 정책).
+ *
+ * @param props - Base UI viewport props; `className` is merged via `cn()`.
+ * @returns The fixed, pointer-events-none viewport that stacks toasts bottom-right.
+ * @throws Never throws; invalid children are a React rendering concern, not validated here.
+ * @example
+ * // Rendered internally by <Toaster />; no direct usage required.
+ * <ToastViewport><ToastList /></ToastViewport>
+ */
 function ToastViewport({ className, ...props }: ToastPrimitive.Viewport.Props) {
   return (
     <ToastPrimitive.Viewport
       data-slot="toast-viewport"
       className={cn(
-        "pointer-events-none fixed inset-x-4 bottom-4 z-50 mx-auto w-auto max-w-sm outline-none sm:right-4 sm:left-auto sm:mx-0 sm:w-full",
+        "pointer-events-none fixed inset-x-4 bottom-4 z-100002 mx-auto w-auto max-w-sm outline-none sm:right-4 sm:left-auto sm:mx-0 sm:w-full",
         className
       )}
       {...props}
