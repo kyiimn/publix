@@ -104,16 +104,15 @@
 
 ```
 ┌──────────────────────────────────────────────────────┐
-│ 탭 스트립  (pt-1 4px + 탭 24px)                        │  ~28px
-├─── border-b ──────────────────────────────────────────┤
-│ 콘텐츠 영역  (py-1 4px)                                │
+│ 탭 스트립  (pt-1 4px + 탭 28px)                        │  ~32px
+│ 콘텐츠 영역  (py-1 4px, 우측 pr-6 접기 토글 여백)       │
 │ ┌─ RibbonGroup ─────────────────────────────────────┐ │
 │ │ 컨트롤 밴드  h-70px  (3행×22px + 2×2px 행간)        │ │  70px
-│ │   (gap-1 4px)                                      │ │
+│ │   (gap-1 4px, 우측 after hairline)                 │ │
 │ │ 그룹명 라벨  h-15px  text-[11px]                    │ │  15px
 │ └────────────────────────────────────────────────────┘ │
-│ 콘텐츠 영역  (py-1 4px)                                │
 ├─── border-b (리본 루트) ──────────────────────────────┤
+│ (우하단: 접기 토글 — absolute bottom-1 right-1)         │
 ```
 
 ### 2.2 치수표 (모두 실제 구현값)
@@ -123,11 +122,12 @@
 | 항목 | 값 | Tailwind/근거 |
 | --- | --- | --- |
 | 리본 루트 | `flex flex-col border-b bg-card` | `editor-ribbon.tsx` |
-| 탭 높이 | **24px** | `py-1`(4px×2) + `text-xs`(16px line) |
+| 탭 높이 | **28px** | `RibbonTab` `h-7`, `text-[13px]` |
 | 탭 스트립 상단 패딩 | 4px | `RibbonTabList` `pt-1` |
+| 탭 스트립 하단 보더 | **없음** | 리본 본문과 연속 표면(최신 Outlook 규격) |
 | 탭 좌우 패딩 | 12px | `RibbonTab` `px-3` |
 | 탭 간 간격 | 4px | `RibbonTabList` `gap-1` |
-| 콘텐츠 영역 패딩 | 상하 4px / 좌우 4px | `px-1 py-1` |
+| 콘텐츠 영역 패딩 | 상하 4px / 좌 4px / 우 24px | `py-1 pl-1 pr-6` (우측 = 접기 토글 여백) |
 | 컨트롤 밴드 | **70px** | `h-[70px]` = 3×22 + 2×2 |
 | 행 높이 | **22px** | `RibbonRow` `h-[22px]` |
 | 행 간격 | **2px** | `RibbonStack` `gap-y-0.5` |
@@ -136,16 +136,17 @@
 | 밴드↔그룹명 간격 | 4px | `RibbonGroup` `gap-1` |
 | 그룹 콘텐츠 합계 | 89px | 70 + 4 + 15 |
 | 그룹 좌우 패딩 | 10px | `RibbonGroup` `px-2.5` |
-| 그룹 우측 구분선 | 1px | `border-r border-border/60` + `last:border-r-0` |
+| 그룹 우측 구분선 | 1px hairline | 그룹 컨테이너 `after` — `top-1 h-[90%] w-px bg-muted-foreground/20` + `last:after:hidden` |
+| 접기 토글 위치 | 리본 우하단 | `absolute bottom-1 right-1` |
 | 접기 상태 | 콘텐츠 영역 언마운트, 탭 스트립만 남음 | `collapsed` |
 
 #### 컨트롤별 크기
 
 | 컨트롤 | 높이 | 폭 | 아이콘 | 비고 |
 | --- | --- | --- | --- | --- |
-| 대형 버튼 (`RibbonLargeButton`) | **70px** | `min-w-[48px]` ~ `max-w-[96px]` | **24px** (`size-6`) | 라벨 최대 2줄, 11px/13px 행 |
-| 대형 버튼 라벨 영역 | `min-h-[26px]` | — | — | 2줄 보장(높이 일관화) |
-| 대형 버튼 chevron | — | — | 12px (`size-3`) | 라벨 아래, 하위메뉴 있을 때 |
+| 대형 버튼 (`RibbonLargeButton`) | **70px** | `min-w-[48px]` ~ `max-w-[96px]` | **24px** (`size-6`) | 라벨 1~2줄(유연), 11px/13px 행 |
+| 대형 버튼 라벨 영역 | 유연 | — | — | `flex items-center gap-0.5` — 강제 2줄 없음 |
+| 대형 버튼 chevron | — | — | 12px (`size-3`) | **라벨 오른쪽 인라인**, 하위메뉴 있을 때 |
 | 소형 버튼 (`RibbonButton`) | **22px** | 22px (`size-[22px]`) | **16px** (`size-4`) | 밀집 클러스터(B/I/U류) 인접 0간격 |
 | 텍스트 입력 (`RibbonInput`) | 22px | `w-full` 지정 폭 | — | `px-1 text-xs` |
 | 숫자 입력 (`RibbonNumberInput`) | 22px | 폭 지정(예: `w-16`, `w-20`, `w-[72px]`) | — | ±버튼 없음(§5.3) |
@@ -165,7 +166,7 @@
 | `RibbonRow` 내 아이템 사이 | 8px | `gap-2` |
 | `RibbonGrid` 셀 사이 | 가로 8px / 세로 2px | `gap-x-2 gap-y-0.5` |
 | `RibbonStack` 스택 간 세로 | 2px | `gap-y-0.5` |
-| 서브 클러스터 구분선 좌우 | 2px | `RibbonSeparator` `mx-0.5` |
+| 서브 클러스터 구분선 좌우/상단 | 2px / 4px | `RibbonSeparator` `mx-0.5` + `mt-1` (배경 없음) |
 | 입력 좌측 라벨 ↔ 입력 | 2px | 라벨 `mr-0.5` |
 | 행 안 라벨+입력 쌍 | 2px | `gap-0.5` |
 | 대형 버튼 아이콘↔라벨 | 6px | `gap-1.5` |
@@ -186,7 +187,7 @@ Office 원본(96dpi)과 본 구현의 차이 — 원본은 근거, 구현이 기
 
 | 항목 | Office 기준선 | 본 구현 |
 | --- | --- | --- |
-| 탭 스트립 | 24px | 24px + 상단 4px |
+| 탭 스트립 | 24px | **28px** + 상단 4px |
 | 컨트롤 밴드 | 78px (3×22 + 2×6) | **70px** (3×22 + 2×2) — 행간 6→2px 타이트화 |
 | 그룹명 | 15px | 15px |
 | 그룹 합계 | 94–95px | 89px 콘텐츠 |
@@ -232,18 +233,20 @@ Office 원본(96dpi)과 본 구현의 차이 — 원본은 근거, 구현이 기
 - 그룹은 **완결된 작업 단위**여야 한다 — 서로 관련 없는 컨트롤을 한 그룹에 섞지 않는다.
 - 그룹 순서는 **왼쪽에서 오른쪽으로 중요도/흐름 순**이다(Office 규칙: 자주 쓰는 것이 왼쪽).
 - 그룹 폭은 내용물에 맞춰 자동(`shrink-0`) 결정된다. 임의 고정 폭을 주지 않는다.
-- 마지막 그룹의 우측 구분선은 자동 제거된다(`last:border-r-0`).
+- 마지막 그룹의 우측 구분선은 자동 제거된다(`last:after:hidden`).
 
 ### 3.3 서브 클러스터와 구분선
 
-- 하나의 그룹 안에 **성격이 다른 묶음**이 있으면 `RibbonSeparator`(세로 1px)로 나눈다.
-  예: 텍스트 탭 "스타일" 그룹 = [프리셋/글꼴·크기] ┃ [굵기/외곽선/기울임·밑줄·취소선] ┃ [글자색 대형버튼]
+- 하나의 그룹 안에 **성격이 다른 묶음**이 있는 경계에 `RibbonSeparator`를 놓는다
+  (배경 없는 1px 간격 요소 — 시각적 구분은 컬럼 이웃 배치와 여백이 담당한다).
+  예: 텍스트 탭 "스타일" 그룹 = [프리셋/글꼴·크기] ┃ [굵기/외곽선] [이탤릭/취소선] [밑줄(1행 고정)] ┃ [글자색 대형버튼]
 - 구분선은 1개 그룹에 통상 0~2개. 그 이상이면 그룹 분리를 검토한다.
 - 2×N 토글 클러스터(표 구조, 여백 화살표)는 `RibbonGrid cols={n}` + 행 우선 채움.
 
 ### 3.4 리본 접기 / 펼치기
 
-- 접기 버튼은 탭 스트립 **우측 끝**에 둔다(`h-6 px-1.5 rounded-sm`, `ChevronUp`/`ChevronDown`).
+- 접기 버튼은 리본 **우하단 코너**에 둔다(`absolute bottom-1 right-1`, `h-6 px-1.5 rounded-sm`,
+  `ChevronUp`/`ChevronDown`) — 최신 Outlook 규격.
 - 접힌 상태: 콘텐츠 영역을 언마운트하고 탭 스트립만 남긴다.
 - **탭 클릭 시 접힌 상태가면 펼친다.** (탭 전환 = 펼치기 겸함)
 - 접기 버튼도 포커스를 가져가지 않는다(§5.1).
@@ -270,10 +273,10 @@ Office 원본(96dpi)과 본 구현의 차이 — 원본은 근거, 구현이 기
 | --- | --- |
 | `bg-card` / `bg-background` | 리본 루트 / 입력·트리거 배경 |
 | `text-foreground` / `text-muted-foreground` | 기본 텍스트 / 보조 텍스트(그룹명, 단위, placeholder) |
-| `border-border` / `border-border/60` | 구분선·테두리 / 그룹 구분선(60% 투명) |
+| `border-border` | 구분선·테두리 (입력·트리거 테두리는 `border-input`) |
+| `bg-muted-foreground/20` / `bg-muted-foreground/50` | 그룹 간 hairline / 비활성 탭 hover 밑줄 |
 | `border-input` | 입력·트리거 테두리 |
 | `bg-muted` / `hover:bg-muted` | 소형 버튼 hover |
-| `bg-muted/50` | 비활성 탭 hover |
 | `bg-muted/40` | disabled 입력 배경 |
 | `bg-secondary` / `text-secondary-foreground` | 미지정(3상태 undefined) 토글 배경 |
 | `bg-accent` / `text-accent-foreground` | 드롭다운 항목 hover·선택 |
@@ -290,7 +293,7 @@ Office 원본(96dpi)과 본 구현의 차이 — 원본은 근거, 구현이 기
 | --- | --- | --- |
 | 기본 | 투명 배경, 테두리 없음, `rounded-none` | `bg-background border border-input`, `rounded-none` |
 | hover | `hover:bg-muted` | `hover:bg-accent hover:text-accent-foreground`(콤보) |
-| **켬(ON)** | `border border-border` + `bg-[color-mix(in_oklab,var(--muted),black_15%)]` + `text-foreground` | — |
+| **켬(ON)** | `bg-[color-mix(in_oklab,var(--muted),black_15%)] text-foreground` — 테두리 없음 | — |
 | **미지정** | `bg-secondary text-secondary-foreground hover:bg-secondary/70` (3상태만) | 값 `null` → 본문 `text-muted-foreground` |
 | focus-visible | `focus-visible:ring-2 focus-visible:ring-ring` | `focus-within:border-ring focus-within:ring-1 focus-within:ring-ring/50` (입력) / `focus-visible:ring-2`(콤보) |
 | disabled | `disabled:pointer-events-none disabled:opacity-50` | `disabled:bg-muted/40 disabled:text-muted-foreground disabled:opacity-60` |
@@ -300,15 +303,18 @@ Office 원본(96dpi)과 본 구현의 차이 — 원본은 근거, 구현이 기
 
 | 상태 | 스타일 |
 | --- | --- |
-| 선택 | `border border-b-0 border-border bg-background font-medium text-foreground` + `rounded-t` (아래 테두리 없음 = 콘텐츠와 연결) |
-| 비선택 | `text-muted-foreground hover:bg-muted/50` + `rounded-t` |
+| 선택 | `font-medium` + 하단 2px 밑줄(`after:bg-foreground`) — 박스 배경·테두리 없음 |
+| 비선택 | `text-foreground`(선택과 동일) — hover 시 고스트 밑줄(`hover:after:bg-muted-foreground/50`) |
+
+선택/비선택 텍스트는 동일하며 차이는 **볼드 + 밑줄**뿐이다. 밑줄 `after` 요소는 항상 존재하고
+(`after:content-[""]`), 색만 상태별로 전환한다.
 
 ### 4.3 토글 3상태 규격
 
 `RibbonToggleButton`의 `active`는 3값이다. 상태별 외관:
 
 ```
-active === true       →  켬   배경+테두리 (color-mix 공식), 아이콘 강조
+active === true       →  켬   어두운 채움(color-mix 공식, 테두리 없음), 아이콘 강조
 active === false      →  끔   배경·테두리 없음, hover 시 bg-muted
 active === undefined  →  미지정  bg-secondary (다중 선택 혼합 표시)
 ```
@@ -319,10 +325,12 @@ active === undefined  →  미지정  bg-secondary (다중 선택 혼합 표시)
 
 ### 4.4 모양 규칙
 
-- **모서리**: 리본 내부 컨트롤은 모두 `rounded-none`(직각). 예외는 탭(`rounded-t`)과
-  접기 버튼(`rounded-sm`)뿐이다.
-- **테두리**: 입력·콤보 트리거는 `border border-input`. 버튼은 기본 테두리 없음(켬 상태에서만).
-- **그룹 구분선**: 우측 `border-r border-border/60`. 그룹 내부 구분은 `RibbonSeparator`.
+- **모서리**: 리본 내부 컨트롤은 모두 `rounded-none`(직각). 예외는 접기 버튼(`rounded-sm`)뿐이다.
+- **테두리**: 입력·콤보 트리거는 `border border-input`. 버튼은 모든 상태에서 테두리 없음
+  (켬 상태는 채움으로 강조한다).
+- **그룹 간 구분선**: 우측 `after` hairline — `bg-muted-foreground/20`, `top-1` 인셋,
+  `h-[90%]`(밴드~캡션 경계), 마지막 그룹은 `last:after:hidden`. 그룹 내부 구분은
+  `RibbonSeparator`(배경 없음, 간격 전용).
 - **색상 견본**: `size-4 border border-border`. 값 없음은 `border-dashed`. 대형 버튼의
   견본은 `size-6`.
 - **아이콘**: Lucide React. 대형 24px(`size-6`), 소형 16px(`size-4`), chevron 12~14px.
@@ -454,8 +462,9 @@ import {
 | `className` | `string` | | 추가 클래스 |
 | `aria-label` | `string` | 권장 | 탭 스트립 라벨 |
 
-- `role="tablist"`. 기본 클래스: `flex items-end gap-1 border-b border-border px-2 pt-1`.
-- 셸에서 콘텐츠와 이어지게 하려면 `className="flex-1 border-b-0"`을 준다(§8.2 참조).
+- `role="tablist"`. 기본 클래스: `flex items-end gap-1 px-2 pt-1` — 하단 보더 없음,
+  리본 본문과 연속 표면(최신 Outlook 규격).
+- 셸에서 남은 폭을 채우려면 `className="flex-1"`을 준다(§8.2 참조).
 
 ### 6.2 `RibbonTab` — 탭 버튼
 
@@ -466,9 +475,10 @@ import {
 | `children` | `ReactNode` | ✓ | 탭 라벨 |
 | `className` | `string` | | 추가 클래스 |
 
-- `role="tab"` + `aria-selected={selected}`. 높이 24px, `rounded-t px-3 py-1 text-xs`.
+- `role="tab"` + `aria-selected={selected}`. 높이 28px(`h-7`), `px-3 text-[13px]`.
 - **mousedown `preventDefault` 내장** — 클릭해도 포커스를 가져가지 않는다.
-- 선택 시 `border border-b-0 bg-background font-medium`(아래 테두리 제거로 콘텐츠와 연결).
+- 하단 2px 밑줄은 항상 존재하며(`after:content-[""]` 인라인), 선택 시 `font-medium after:bg-foreground`,
+  비선택은 hover 시 고스트 밑줄(`hover:after:bg-muted-foreground/50`)로 전환된다.
 
 ### 6.3 `RibbonGroup` — 그룹
 
@@ -480,7 +490,9 @@ import {
 
 - 구조: 컨트롤 밴드(`h-[70px]`, `gap-1.5`) + 그룹명(`h-[15px] text-[11px]`, `gap-1`).
 - children은 서브 클러스터(`RibbonStack`/`RibbonRow`/`RibbonGrid`/대형 버튼)를 가로로 받는다.
-- 우측 `border-r border-border/60 px-2.5`, 마지막 그룹은 `last:border-r-0`.
+- 우측 구분은 `after` hairline — `top-1`, `h-[90%]`, `w-px`, `bg-muted-foreground/20`,
+  마지막 그룹은 `last:after:hidden`.
+  밴드~캡션 경계까지만 내려오고 그룹명 행을 관통하지 않는다(최신 Outlook 규격).
 - **행은 위쪽부터 채운다** — 미사용 행(3행째)은 비워둔다.
 
 ```tsx
@@ -505,10 +517,12 @@ import {
 
 | Prop | 타입 | 필수 | 설명 |
 | --- | --- | --- | --- |
-| `children` | `ReactNode` | ✓ | 버튼 그룹, 라벨+입력 쌍 등 |
+| `children` | `ReactNode` | | 버튼 그룹, 라벨+입력 쌍 등. 생략하면 **빈 행**(정렬용 더미) |
 | `className` | `string` | | 추가 클래스 |
 
 - `flex h-[22px] items-center gap-2`.
+- children 생략 시 22px 빈 행 — 2행 스택에서 위 컨트롤을 1행에 고정하는 더미로 쓴다
+  (예: 텍스트 탭의 밑줄 스타일토글).
 
 ### 6.6 `RibbonGrid` — 토글 그리드
 
@@ -534,7 +548,9 @@ import {
 | --- | --- | --- | --- |
 | `className` | `string` | | 추가 클래스 |
 
-- `mx-0.5 w-px self-stretch bg-border/60`. `RibbonGroup` children 사이에 인라인으로 놓는다.
+- `mx-0.5 w-px self-stretch mt-1` — 배경 없는 간격·정렬 전용 요소다.
+  `RibbonGroup` children 사이에 인라인으로 놓는다. 시각 구분이 필요하면 `className`으로
+  배경을 지정한다.
 
 ### 6.8 `RibbonLargeButton` — 대형 버튼
 
@@ -543,14 +559,14 @@ import {
 | Prop | 타입 | 필수 | 설명 |
 | --- | --- | --- | --- |
 | `icon` | `ReactNode` | ✓ | 24px 아이콘(`size-6`) 또는 `size-6` 색 견본 |
-| `label` | `string` | ✓ | 아이콘 아래 라벨(최대 2줄) |
-| `active` | `boolean` | | 토글 상태 — `true`면 배경+테두리 강조, `aria-pressed` 노출 |
+| `label` | `string` | ✓ | 아이콘 아래 라벨(1~2줄 유연) |
+| `active` | `boolean` | | 토글 상태 — `true`면 어두운 채움 강조(테두리 없음), `aria-pressed` 노출 |
 | `destructive` | `boolean` | | 파괴적 동작 — `text-destructive` |
-| `chevron` | `boolean` | | 하위 메뉴 있음 — 라벨 아래 `ChevronDown`(size-3) 표시 |
+| `chevron` | `boolean` | | 하위 메뉴 있음 — **라벨 오른쪽**에 `ChevronDown`(size-3) 인라인 표시 |
 | `className` | `string` | | 추가 클래스 |
 
 - 규격: `h-[70px] min-w-[48px] max-w-[96px] px-1 gap-1.5 rounded-none`.
-- 라벨: `min-h-[26px] text-[11px] leading-[13px] line-clamp-2`.
+- 라벨: `flex items-center gap-0.5 text-[11px] leading-[13px]` — 높이 유연(강제 2줄 없음).
 - **mousedown `preventDefault` 내장**(§5.1). 사용자 `onMouseDown`은 그 뒤에 호출된다.
 - 하위 드롭다운이 필요하면 `DropdownMenu` + `DropdownMenuTrigger render`로 감싼다(§8.3).
 
@@ -720,7 +736,7 @@ import {
 | `labelPrefix` | `string` | | 선택 시 `"접두어-선택라벨"` 표시(예: `"행말걸침-없음"`) |
 | `nullable` / `nullLabel` / `disabled` / `onOpenChange` / `onMouseDown` / `className` | | | 콤보와 동일 |
 
-- 트리거는 `RibbonLargeButton` 규격(아이콘 24px + 하단 라벨 + 고정 chevron).
+- 트리거는 `RibbonLargeButton` 규격(아이콘 24px + 하단 라벨(유연) + 라벨 오른쪽 인라인 chevron).
 - 팝업은 세로 flex 목록. 항목 아이콘은 `[&_svg]:size-4`로 자동 축소.
 - **preventFocus 전달 필수.** `RibbonLargeComboBoxOption<T>` 타입 export.
 
@@ -838,10 +854,10 @@ const EditorRibbonImpl = React.forwardRef<HTMLDivElement, EditorRibbonProps>(
     };
 
     return (
-      <div ref={ref} className="flex flex-col border-b bg-card">
-        {/* 탭 스트립 */}
-        <div className="flex items-end border-b border-border">
-          <RibbonTabList aria-label="리본 탭" className="flex-1 border-b-0">
+      <div ref={ref} className="relative flex flex-col border-b bg-card">
+        {/* 탭 스트립 — 본문과 연속 표면(보더 없음) */}
+        <div className="flex items-end">
+          <RibbonTabList aria-label="리본 탭" className="flex-1">
             {RIBBON_TABS.map((tab) => (
               <RibbonTab
                 key={tab.value}
@@ -852,19 +868,19 @@ const EditorRibbonImpl = React.forwardRef<HTMLDivElement, EditorRibbonProps>(
               </RibbonTab>
             ))}
           </RibbonTabList>
-          {/* 접기 버튼 */}
-          <button
-            type="button"
-            onClick={() => setCollapsed((prev) => !prev)}
-            onMouseDown={(e) => e.preventDefault()}
-            aria-label={collapsed ? '리본 펼치기' : '리본 접기'}
-            className="mr-1 flex h-6 shrink-0 cursor-pointer items-center justify-center rounded-sm px-1.5 text-muted-foreground hover:bg-muted hover:text-foreground"
-          >
-            {collapsed ? <ChevronDown className="size-4" /> : <ChevronUp className="size-4" />}
-          </button>
         </div>
-        {/* 콘텐츠 — 접히면 언마운트 */}
-        {!collapsed && <div className="min-h-16 px-1 py-1">{renderTabContent(activeTab)}</div>}
+        {/* 콘텐츠 — 접히면 언마운트, 우측 pr-6 = 접기 토글 여백 */}
+        {!collapsed && <div className="min-h-16 py-1 pl-1 pr-6">{renderTabContent(activeTab)}</div>}
+        {/* 접기 토글 — 리본 우하단 코너 */}
+        <button
+          type="button"
+          onClick={() => setCollapsed((prev) => !prev)}
+          onMouseDown={(e) => e.preventDefault()}
+          aria-label={collapsed ? '리본 펼치기' : '리본 접기'}
+          className="absolute bottom-1 right-1 flex h-6 shrink-0 cursor-pointer items-center justify-center rounded-sm px-1.5 text-muted-foreground hover:bg-muted hover:text-foreground"
+        >
+          {collapsed ? <ChevronDown className="size-4" /> : <ChevronUp className="size-4" />}
+        </button>
       </div>
     );
   },
@@ -974,7 +990,7 @@ layout-editor.tsx                 편집 상태·선택·스타일 소유
 
 | 그룹 | 배치 |
 | --- | --- |
-| 스타일 | [스타일 프리셋 콤보] / [글꼴 콤보 + 크기 단위입력] ┃ [굵기 콤보] / [외곽선 두께 입력] / [기울임·밑줄·취소선 스타일토글] ┃ [글자색 대형버튼▾] |
+| 스타일 | [스타일 프리셋 콤보] / [글꼴 콤보 + 크기 단위입력] ┃ [굵기/외곽선] [이탤릭/취소선] [밑줄(1행 고정)] ┃ [글자색 대형버튼▾] |
 | 정렬 | 행1: 가로정렬 토글 4개 · 행2: 상하정렬 토글 3개 |
 | 자간·행간 | [행간 입력 + 자간 입력] / [장평 입력] |
 | 문단 | [들여쓰기 입력] / [스페이스 입력] |
