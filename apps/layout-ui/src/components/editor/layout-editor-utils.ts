@@ -2,6 +2,7 @@ import {
   genUUID,
   normalizeDocumentData,
   type DocumentData,
+  type LayoutDocumentElement,
   type FrameData,
   type FrameRole,
   type FrameBorderStyle,
@@ -48,6 +49,29 @@ type CrossPageLike = {
 };
 type FrameDataWithSpan = FrameData & { crossPage?: CrossPageLike };
 
+/** 프로그레시브 표시 패스 활성 문서 크기(페이지 수) — 미만은 동기 경로(byte-identical). */
+export const PROGRESSIVE_PAGE_THRESHOLD = 8;
+
+/**
+ * 문서 페이지 수에 따라 시분할 프로그레시브 표시 패스를 토글한다.
+ *
+ * 대형 문서의 초기 표시 패스를 페이지 청크로 나눠 메인 스레드 점유를 분산한다
+ * (layout-element PERFORMANCE.md §11.4). 마운트 윈도우 밖 페이지는 펌프가
+ * `isConnected`로 건너뛰므로 스프레드 가상화와 조합된다. `element.data` 전체
+ * 재주입 직전에 호출해야 해당 주입의 표시 패스가 시분할된다.
+ *
+ * @param element - 문서 요소
+ * @param data - 주입할 문서 데이터
+ * @returns void
+ * @throws 없음 — 세터는 자체 멱등 가드를 갖는다
+ */
+export const applyProgressiveRendering = (
+  element: LayoutDocumentElement,
+  data: DocumentData,
+): void => {
+  element.progressive = (data.pages?.length ?? 0) >= PROGRESSIVE_PAGE_THRESHOLD;
+};
+
 /**
  * ToolbarMode → EditManager 상태 매핑.
  * @param mode - 현재 툴바 모드
@@ -57,8 +81,7 @@ type FrameDataWithSpan = FrameData & { crossPage?: CrossPageLike };
  * @returns EditManager에 적용할 insertMode, layoutEditMode, textEditMode, imageEditMode
  */
 export const resolveEditState = (
-  mode: ToolbarMode,
-  ctrlPressed: boolean,
+  mode: ToolbarMode,  ctrlPressed: boolean,
   tableRows?: number,
   tableCols?: number,
   tableFillCells?: boolean,

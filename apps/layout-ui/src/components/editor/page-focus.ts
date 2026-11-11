@@ -10,6 +10,7 @@
  * 갱신할 수 있는가"만 결정한다 — 모드가 달라져도 페이지 패널의 수동 지정은
  * 항상 동작한다.
  */
+import type { DocumentData } from 'layout-element/react';
 
 /**
  * 페이지 포커스 추적 방식.
@@ -197,3 +198,60 @@ export const buildPageStripRows = (
     .sort((a, b) => a - b)
     .map((row) => grid.get(row) ?? []);
 };
+
+/**
+ * `DocumentData.pages`에서 패널 스트립·포커스 추적·가상화가 공유하는
+ * 페이지 항목 목록을 만든다.
+ *
+ * id가 없는 페이지는 건너뛰고(`ensureIdsDeep` 통과 후에는 항상 존재),
+ * 면 번호가 없으면 문서 순번(1-based)으로 대체한다.
+ *
+ * @param pages - 문서 페이지 배열 (`DocumentData.pages`)
+ * @returns 페이지 항목 목록 (문서 순서)
+ *
+ * @example
+ * toPageListItems([{ id: 'p1', pageNumber: 1, width: 391, height: 545 }]);
+ * // → [{ id: 'p1', pageNumber: 1, width: 391, height: 545 }]
+ */
+export const toPageListItems = (pages: DocumentData['pages']): PageListItem[] => {
+  const list: PageListItem[] = [];
+  (pages ?? []).forEach((page, index) => {
+    if (!page.id) return;
+    list.push({
+      id: page.id,
+      pageNumber: page.pageNumber ?? index + 1,
+      width: page.width,
+      height: page.height,
+    });
+  });
+  return list;
+};
+
+/**
+ * 스프레드(면 펼침) 마운트 그룹 목록을 계산한다.
+ *
+ * `buildPageStripRows`와 동일한 행 배정 규칙(면 번호 기반, recto/verso 시작,
+ * ghost 슬롯)으로 페이지 id를 행별 그룹으로 묶는다. `PageMountManager.setGroups`
+ * 의 입력으로 소비되어 가상화 마운트 단위가 스프레드가 되도록 한다.
+ * ghost 슬롯은 제외하고 실존 페이지 id만 남긴다 (번호 건너뛰기로 통째로
+ * 비는 행은 `buildPageStripRows`가 이미 제외한다).
+ *
+ * @param pages - 페이지 목록 (문서 순서)
+ * @param spreadPages - 스프레드 구성 페이지 수 (1 이상으로 클램프)
+ * @param pageStart - 첫 페이지 시작 방향
+ * @returns 스프레드 행별 페이지 id 목록
+ *
+ * @example
+ * buildPageSpreadGroups([p1, p2, p3], 2, 'right');
+ * // → [['p1'], ['p2', 'p3']] — 1면은 첫 스프레드 단독 (recto 시작)
+ */
+export const buildPageSpreadGroups = (
+  pages: ReadonlyArray<PageListItem>,
+  spreadPages: number,
+  pageStart: 'left' | 'right',
+): string[][] =>
+  buildPageStripRows(pages, spreadPages, pageStart).map((row) =>
+    row
+      .filter((cell): cell is PageListItem => cell !== null)
+      .map((cell) => cell.id),
+  );

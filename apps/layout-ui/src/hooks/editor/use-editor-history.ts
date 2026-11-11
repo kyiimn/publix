@@ -2,6 +2,7 @@ import * as React from 'react';
 import type { DocumentData, EditManager } from 'layout-element/react';
 import { SelectionRange, type LayoutDocumentElement } from 'layout-element';
 import { readPageDataFlushed } from '@/lib/read-page-data';
+import { applyProgressiveRendering } from '@/components/editor/layout-editor-utils';
 import type { ToolbarMode } from '@/components/editor';
 
 /**
@@ -108,7 +109,9 @@ function restoreSnapshot(
   // 스킵되어 undo 내용이 반영되지 않는다 (docs/EDITING_TEXT.md § 6A.5.1).
   manager.blurTextFrame();
 
-  // 1. pageData 복원 — data setter가 전체 트리 재구축 (런 배열 포함)
+  // 1. pageData 복원 — data setter가 전체 트리 재구축 (런 배열 포함).
+  //    주입 직전에 대형 문서 표시 패스 시분할을 토글한다.
+  applyProgressiveRendering(element, snapshot.pageData);
   element.data = snapshot.pageData;
 
   // 2. 툴바 모드 복원

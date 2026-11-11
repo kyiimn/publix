@@ -4,9 +4,11 @@ import { renderHook, act } from '@testing-library/react';
 import {
   DEFAULT_PAGE_FOCUS_MODE,
   PAGE_FOCUS_MODE_OPTIONS,
+  buildPageSpreadGroups,
   buildPageStripRows,
   matchInitialFocus,
   pickNearestCenterIndex,
+  toPageListItems,
   type PageListItem,
   type PersistedPageFocus,
 } from '@/components/editor/page-focus';
@@ -367,5 +369,61 @@ describe('PAGE_FOCUS_MODE_OPTIONS', () => {
 
   it('기본 모드는 자동(auto)이다', () => {
     expect(DEFAULT_PAGE_FOCUS_MODE).toBe('auto');
+  });
+});
+
+describe('toPageListItems', () => {
+  it('DocumentData.pages에서 id·면 번호·치수를 문서 순서로 추출한다', () => {
+    const items = toPageListItems(makeDoc([{ id: 'p1', pageNumber: 1 }, { id: 'p2', pageNumber: 2 }]).pages);
+    expect(items).toEqual([
+      { id: 'p1', pageNumber: 1, width: 391, height: 545 },
+      { id: 'p2', pageNumber: 2, width: 391, height: 545 },
+    ]);
+  });
+
+  it('id가 없는 페이지는 건너뛰고 면 번호가 없으면 문서 순번으로 대체한다', () => {
+    const pages: DocumentData['pages'] = [
+      { width: 391, height: 545, columns: 6, gap: 5, paragraphStyle: {}, textStyle: {} },
+      { id: 'p2', width: 391, height: 545, columns: 6, gap: 5, paragraphStyle: {}, textStyle: {} },
+    ];
+    expect(toPageListItems(pages)).toEqual([
+      { id: 'p2', pageNumber: 2, width: 391, height: 545 },
+    ]);
+  });
+
+  it('pages가 undefined여도 빈 목록을 반환한다', () => {
+    expect(toPageListItems(undefined)).toEqual([]);
+  });
+});
+
+describe('buildPageSpreadGroups', () => {
+  const page = (id: string, pageNumber: number): PageListItem => ({
+    id,
+    pageNumber,
+    width: 391,
+    height: 545,
+  });
+
+  it('spreadPages=2, pageStart=right — 1면 단독 그룹 + 페어 그룹 (recto 시작)', () => {
+    const groups = buildPageSpreadGroups(
+      [page('p1', 1), page('p2', 2), page('p3', 3)],
+      2,
+      'right',
+    );
+    expect(groups).toEqual([['p1'], ['p2', 'p3']]);
+  });
+
+  it('ghost 슬롯은 제외하고 실존 페이지 id만 남긴다 (건너뛴 번호 행)', () => {
+    const groups = buildPageSpreadGroups(
+      [page('p1', 1), page('p4', 4), page('p5', 5)],
+      3,
+      'left',
+    );
+    expect(groups).toEqual([['p1'], ['p4', 'p5']]);
+  });
+
+  it('spreadPages=1 — 페이지별 1인 그룹 (단일 페이지 문서 no-op 대응)', () => {
+    const groups = buildPageSpreadGroups([page('p1', 1), page('p2', 2)], 1, 'right');
+    expect(groups).toEqual([['p1'], ['p2']]);
   });
 });

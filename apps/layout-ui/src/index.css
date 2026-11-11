@@ -42,3 +42,11 @@
     @apply font-sans;
   }
 }
+
+/* 지면편집 페이지 가상화 — PageMountManager가 park된 면을 대체하는
+   예약 공간 플레이스홀더(layout-element 소유 data-parked-page 속성) */
+[data-layout-editor-root] [data-parked-page] {
+  background-color: var(--muted);
+  outline: 1px dashed var(--border);
+  outline-offset: -1px;
+}

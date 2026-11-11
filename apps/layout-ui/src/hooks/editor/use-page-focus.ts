@@ -3,6 +3,7 @@ import {
   DEFAULT_PAGE_FOCUS_MODE,
   matchInitialFocus,
   pickNearestCenterIndex,
+  toPageListItems,
   type PageFocusMode,
   type PageListItem,
   type PersistedPageFocus,
@@ -30,6 +31,8 @@ type UsePageFocusOptions = {
   previewScale: number;
   /** 이전 세션에서 저장한 포커스(EditorMetadata.pageFocus). 마운트 시점에만 참조한다. */
   initialPageFocus?: Partial<PersistedPageFocus>;
+  /** reveal 직전 대상 페이지의 마운트를 보장한다 (가상화 — parked 페이지는 items에 없다). */
+  ensurePageMounted?: (pageId: string) => void;
 };
 
 export type UsePageFocusResult = {
@@ -93,6 +96,7 @@ export const usePageFocus = ({
   previewScrollRef,
   previewScale,
   initialPageFocus,
+  ensurePageMounted,
 }: UsePageFocusOptions): UsePageFocusResult => {
   const [mode, setMode] = React.useState<PageFocusMode>(
     initialPageFocus?.mode ?? DEFAULT_PAGE_FOCUS_MODE,
@@ -105,19 +109,7 @@ export const usePageFocus = ({
   const selectionAnchorRef = React.useRef<string | null>(null);
   const initialPageFocusRef = React.useRef(initialPageFocus);
 
-  const pages = React.useMemo<PageListItem[]>(() => {
-    const list: PageListItem[] = [];
-    (pageData.pages ?? []).forEach((page, index) => {
-      if (!page.id) return;
-      list.push({
-        id: page.id,
-        pageNumber: page.pageNumber ?? index + 1,
-        width: page.width,
-        height: page.height,
-      });
-    });
-    return list;
-  }, [pageData]);
+  const pages = React.useMemo<PageListItem[]>(() => toPageListItems(pageData.pages), [pageData]);
 
   const applyFocusFromElement = React.useCallback((page: LayoutPageElement): void => {
     setFocus((prev) => {
@@ -262,6 +254,8 @@ export const usePageFocus = ({
     const container = previewScrollRef.current;
     const doc = layoutPageRef.current;
     if (!container || !doc) return;
+    // 가상화로 parked된 페이지는 items에 없다 — 스프레드 마운트 보장 후 조회한다.
+    ensurePageMounted?.(pageId);
     const page = doc.items.find((item) => item.id === pageId);
     if (!page) return;
     const containerRect = container.getBoundingClientRect();
@@ -274,7 +268,7 @@ export const usePageFocus = ({
       + (pageRect.top - containerRect.top)
       - (containerRect.height - pageRect.height) / 2;
     container.scrollTo({ left: Math.max(0, targetLeft), top: Math.max(0, targetTop), behavior: 'smooth' });
-  }, [previewScrollRef, layoutPageRef]);
+  }, [previewScrollRef, layoutPageRef, ensurePageMounted]);
 
   // PageUp/PageDown — 포커스를 이전/다음 페이지로 이동하고 화면을 따라간다
   // (InDesign 페이지 탐색 관례). 폼 컨트롤·텍스트 편집 중에는 우선권을 양보한다.

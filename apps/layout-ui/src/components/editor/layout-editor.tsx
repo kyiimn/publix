@@ -45,6 +45,7 @@ import { EditorModeToolbar, type ToolbarMode } from '@/components/editor/editor-
 import { useEditorHistory } from '@/hooks/editor/use-editor-history';
 import { useEditorZoom, MM_TO_PX } from '@/hooks/editor/use-editor-zoom';
 import { usePageFocus } from '@/hooks/editor/use-page-focus';
+import { usePageMountManager } from '@/hooks/editor/use-page-mount-manager';
 import { useEditorClipboard } from '@/hooks/editor/use-editor-clipboard';
 import { useEditorSelectionStyle } from '@/hooks/editor/use-editor-selection-style';
 import { useEditorTableActions } from '@/hooks/editor/use-editor-table-actions';
@@ -56,6 +57,7 @@ import {
   resolveToolbarModeFromModeState,
   ensureIdsDeep,
   applyRoleToDocumentData,
+  applyProgressiveRendering,
   resolveEditableRootId,
   extractColumnSetting,
   extractTextStyleSetting,
@@ -357,6 +359,8 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
     if (!element) return;
     const applied = applyRoleToDocumentData(ensureIdsDeep(initialPageData), role);
     if (lastSyncedElementDataRef.current === applied) return;
+    // 대형 문서의 표시 패스 시분할 — 주입 직전에 토글해야 해당 주입부터 적용된다.
+    applyProgressiveRendering(element, applied);
     element.data = applied;
     lastSyncedElementDataRef.current = applied;
     setDocumentData(applied);
@@ -521,6 +525,17 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
     previewRef,
   });
 
+  // ── 페이지 가상화 (스프레드 단위 마운트) ─────────────────────────
+  const {
+    ensureSpreadMounted,
+    ensureSpreadsMounted,
+  } = usePageMountManager({
+    documentRef: layoutPageRef,
+    scrollRef: previewScrollRef,
+    pageData,
+    editManager: editManagerForProvider,
+  });
+
   // ── 페이지 포커스 (다중 페이지 활성 페이지) ────────────────────────
   const {
     mode: pageFocusMode,
@@ -541,6 +556,7 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
     previewScrollRef,
     previewScale,
     initialPageFocus: initialEditorMetadata?.pageFocus,
+    ensurePageMounted: ensureSpreadMounted,
   });
 
   /**
@@ -561,11 +577,17 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
     const doc = layoutPageRef.current;
     if (!doc) return null;
     if (activePageId !== null) {
+      // 패널 수동 지정 등 원거리 포커스 페이지는 가상화로 parked일 수 있다 —
+      // 스프레드 마운트 보장 후 items에서 조회한다.
+      ensureSpreadMounted(activePageId);
       const found = doc.items.find((page) => page.id === activePageId);
       if (found) return found;
     }
+    // 폴백(포커스 무효·미설정)도 첫 페이지의 스프레드를 마운트 보장한다.
+    const firstPageId = focusPages[0]?.id;
+    if (firstPageId !== undefined) ensureSpreadMounted(firstPageId);
     return doc.items[0] ?? null;
-  }, [activePageId]);
+  }, [activePageId, ensureSpreadMounted, focusPages]);
 
   useToolbarScrollCompensation({ toolbarRef, scrollRef: previewScrollRef });
 
@@ -1297,6 +1319,10 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
 
       const element = layoutPageRef.current;
       if (!element) return;
+      // 다중 선택 대상엔 원거리(parked) 페이지가 포함될 수 있다 — 스프레드 단위로
+      // 마운트를 보장한 뒤 items에서 조회한다. 전부 무효일 때의 폴백 대상
+      // (활성/첫 페이지)은 getActivePageElement가 보장한다.
+      ensureSpreadsMounted(pageSettingTargetIds);
       // 다이얼로그 열림 시점의 대상(다중 선택 우선, 폴백 포커스)에 일괄 적용한다.
       // 대상 id가 무효화된 경우(undo 등) 존재하는 페이지만 적용하고,
       // 전부 무효면 포커스(또는 첫) 페이지로 폴백한다.
@@ -1307,8 +1333,8 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
         .filter((page): page is LayoutPageElement => page !== null);
       const targets = resolved.length > 0
         ? resolved
-        : [element.items.find((page) => page.id === activePageId) ?? element.items[0]].filter(
-          (page): page is LayoutPageElement => page != null,
+        : [getActivePageElement()].filter(
+          (page): page is LayoutPageElement => page !== null,
         );
       if (targets.length === 0) return;
       for (const page of targets) {
@@ -1324,7 +1350,7 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
       pushSnapshot(currentData);
       onDirtyChange?.();
     },
-    [getActivePageElement, pageSettingTargetIds, activePageId, pushSnapshot, onDirtyChange, readElementDataSafe],
+    [getActivePageElement, pageSettingTargetIds, ensureSpreadsMounted, pushSnapshot, onDirtyChange, readElementDataSafe],
   );
 
   /**
@@ -1340,6 +1366,7 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
     if (!element) return;
     const current = readElementDataSafe(element);
     if ((current.spreadPages ?? 1) === value) return;
+    applyProgressiveRendering(element, current);
     element.data = { ...current, spreadPages: value };
     const applied = readElementDataSafe(element);
     lastSyncedElementDataRef.current = applied;

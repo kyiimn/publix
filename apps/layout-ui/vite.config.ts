@@ -1,9 +1,11 @@
 import { defineConfig, loadEnv } from 'vite';
+import type { Plugin } from 'vite';
 import react from '@vitejs/plugin-react';
 import { TanStackRouterVite } from '@tanstack/router-plugin/vite';
 import tailwindcss from '@tailwindcss/vite';
 import obfuscatorPlugin from 'vite-plugin-javascript-obfuscator';
 import type { ObfuscatorOptions } from 'javascript-obfuscator';
+import { createReadStream, existsSync } from 'node:fs';
 import path from 'node:path';
 
 /**
@@ -56,6 +58,47 @@ const productionObfuscatorOptions: ObfuscatorOptions = {
   target: 'browser',
 };
 
+/** dev-playground 자원 폴백용 폰트 원본 디렉터리 — 엔진 예제 폰트(워크스페이스 단일 소스). */
+const DEV_FONT_ASSET_DIR = path.resolve(__dirname, '../../packages/layout-element/examples/fonts');
+
+/**
+ * DEV 서버 전용 미들웨어 — `/dev-assets/fonts/<file>.ttf`를 엔진 예제 폰트
+ * 디렉터리에서 serve한다. dev-playground의 자원 폴백
+ * (`registerDevResourceFallbacks`)이 백엔드/인증 없는 환경에서 이 URL을 사용한다.
+ * `apply: 'serve'`이므로 프로덕션 빌드에는 어떤 영향도 없다.
+ *
+ * @returns Vite plugin
+ * @throws 없음
+ *
+ * @example
+ * ```ts
+ * // plugins 배열에 추가
+ * plugins: [serveDevFontAssets()],
+ * ```
+ */
+const serveDevFontAssets = (): Plugin => ({
+  name: 'dev-font-assets',
+  apply: 'serve',
+  configureServer(server) {
+    server.middlewares.use((req, res, next) => {
+      const url = req.url ?? '';
+      if (!url.startsWith('/dev-assets/fonts/')) {
+        next();
+        return;
+      }
+      const fileName = path.basename(url.split('?')[0]);
+      const filePath = path.join(DEV_FONT_ASSET_DIR, fileName);
+      if (!fileName.endsWith('.ttf') || !existsSync(filePath)) {
+        res.statusCode = 404;
+        res.end();
+        return;
+      }
+      res.setHeader('Content-Type', 'font/ttf');
+      createReadStream(filePath).pipe(res);
+    });
+  },
+});
+
 export default defineConfig(({ mode }) => {
   const env = loadEnv(mode, process.cwd(), '');
   const basePath = env.VITE_BASE_PATH || '/';
@@ -72,6 +115,7 @@ export default defineConfig(({ mode }) => {
       }),
       react(),
       tailwindcss(),
+      serveDevFontAssets(),
       obfuscatorPlugin({
         apply: 'build',
         // layout-element는 자체 빌드에서 이미 난독화됨. workspace symlink가

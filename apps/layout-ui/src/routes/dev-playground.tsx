@@ -3,6 +3,7 @@ import { createFileRoute, redirect } from '@tanstack/react-router';
 import { SidebarProvider, TooltipProvider } from '@publix/ui';
 import { LayoutEditor } from '@/components/editor';
 import { UnitProvider } from '@/contexts/unit-context';
+import { registerDevResourceFallbacks } from '@/lib/layout-loader';
 import { normalizeDocumentData } from 'layout-element/react';
 import type { DocumentData } from 'layout-element/react';
 
@@ -11,13 +12,18 @@ import type { DocumentData } from 'layout-element/react';
  *
  * - 인증 없이 접근 가능 (beforeLoad에서 리다이렉트하지 않음)
  * - 프로덕션 빌드에서는 접근 불가 (beforeLoad에서 리다이렉트)
- * - LayoutEditor의 테두리 설정 등 UI 기능을 독립적으로 테스트하기 위함
+ * - LayoutEditor의 테두리 설정·스프레드 가상화 등 UI 기능을 독립적으로 테스트하기 위함
  */
 export const Route = createFileRoute('/dev-playground')({
   beforeLoad: () => {
     if (!import.meta.env.DEV) {
       throw redirect({ to: '/' });
     }
+    // 백엔드/인증 없는 개발 환경 우회 — API 우선, 실패 시 정적 폴백으로 자원을 로드한다.
+    // 모듈 스코프에서는 안 된다: routeTree가 라우트를 정적 import하므로 모듈 바디가
+    // main.tsx의 registerLayoutLoaders()보다 먼저 실행되어 덮어써진다. beforeLoad는
+    // 라우트 진입 시점(시작 등록 이후, 컴포넌트 마운트 이전)에 실행된다.
+    registerDevResourceFallbacks();
   },
   component: DevPlaygroundPage,
 });
@@ -123,8 +129,67 @@ const SAMPLE_PAGE: DocumentData = normalizeDocumentData({
   ],
 });
 
+/** 스프레드 가상화 QA용 다중 페이지 샘플 — 20면, 2면 스프레드 (recto 시작). */
+const VIRTUALIZATION_PAGE_COUNT = 20;
+
+/** 가상화 샘플 문서 데이터 — 스크롤 마운트 교환·플레이스홀더·pin·reveal 관찰용 */
+const VIRTUALIZATION_SAMPLE: DocumentData = normalizeDocumentData({
+  id: 'dev-playground-virtualization',
+  width: 210,
+  height: 297,
+  paddingTop: 10,
+  paddingBottom: 10,
+  paddingLeft: 10,
+  paddingRight: 10,
+  columns: 3,
+  gap: 5,
+  spreadPages: 2,
+  pageStart: 'right',
+  paragraphStyle: { lineGap: 1.5 },
+  textStyle: { fontSize: 4 },
+  pages: Array.from({ length: VIRTUALIZATION_PAGE_COUNT }, (_, index) => ({
+    id: `vpage-${index}`,
+    pageNumber: index + 1,
+    width: 210,
+    height: 297,
+    paddingTop: 10,
+    paddingBottom: 10,
+    paddingLeft: 10,
+    paddingRight: 10,
+    columns: 3,
+    gap: 5,
+    paragraphStyle: { lineGap: 1.5 },
+    textStyle: { fontSize: 4 },
+    children: [
+      {
+        id: `vpage-${index}-frame`,
+        type: 'frame',
+        left: 0,
+        top: 0,
+        width: 3,
+        height: 8,
+        role: 'none',
+        zIndex: 0,
+        priority: 0,
+        children: {
+          type: 'text-frame',
+          id: `vpage-${index}-para`,
+          content: `${index + 1}면 — 스프레드 가상화 검증 문단입니다. 스크롤로 마운트/언마운트를 관찰하세요.`,
+          column: 1,
+          gap: 0,
+          paragraphStyle: {},
+          textStyle: {},
+        },
+      },
+    ],
+  })),
+});
+
+type PlaygroundSample = 'border' | 'virtualization';
+
 function DevPlaygroundPage(): React.ReactElement {
   const [isDirty, setIsDirty] = React.useState(false);
+  const [sample, setSample] = React.useState<PlaygroundSample>('border');
 
   return (
     <UnitProvider companyUid="">
@@ -134,12 +199,26 @@ function DevPlaygroundPage(): React.ReactElement {
           <div className="flex w-full h-full flex-col">
             <div className="flex items-center gap-2 bg-muted/50 px-4 py-1.5 text-xs text-muted-foreground">
               <span className="font-medium text-warning">DEV</span>
-              <span>플레이그라운드 — 테두리 및 레이아웃 편집 테스트</span>
+              <span>플레이그라운드 — 테두리·스프레드 가상화 테스트</span>
               {isDirty && <span className="text-destructive">(수정됨)</span>}
+              <div className="ml-auto flex items-center gap-1">
+                {(['border', 'virtualization'] as const).map((key) => (
+                  <button
+                    key={key}
+                    type="button"
+                    onClick={(): void => setSample(key)}
+                    className={sample === key
+                      ? 'rounded bg-foreground/10 px-2 py-0.5 font-medium text-foreground'
+                      : 'rounded px-2 py-0.5 hover:bg-foreground/5'}
+                  >
+                    {key === 'border' ? '테두리 샘플' : '스프레드 가상화 (20면)'}
+                  </button>
+                ))}
+              </div>
             </div>
             <div className="min-h-0 flex-1">
               <LayoutEditor
-                initialPageData={SAMPLE_PAGE}
+                initialPageData={sample === 'border' ? SAMPLE_PAGE : VIRTUALIZATION_SAMPLE}
                 onDirtyChange={(): void => setIsDirty(true)}
                 role="layout"
               />
