@@ -116,6 +116,7 @@ Load only the relevant section anchor:
 | Text editing mode           | `packages/layout-element/docs/EDITING_TEXT.md` |
 | Layout editing mode         | `packages/layout-element/docs/EDITING_LAYOUT.md` |
 | Insert mode                 | `packages/layout-element/docs/EDITING_INSERT.md` |
+| Frame rotation & cross-page span (회전·면 걸침) | `packages/layout-element/docs/ENGINE.md` § 13·§ 14 + `docs/FRAME_HISTORY.md` (이력) |
 | EditManager events          | `packages/layout-element/docs/EDITING_EVENTS.md` |
 | Imaging (clip path, mask, color) | `packages/imaging/src/` |
 | UI components (shadcn/ui, data-table) | `packages/ui/src/` — import from `@publix/ui` |

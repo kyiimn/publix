@@ -456,7 +456,7 @@ export const Z_INDEX_TEXTAREA = 9999;        // text editing textarea (IME)
 
 저장/선언 `zIndex`(0~90000)와 달리, **화면·인쇄에 실제 적용되는 렌더 z(`renderZIndex`)는 선언 z에 +1**이 일괄 적용된다
 (배경 = 페이지 `:host` z=0 위 배치). role(`ad`=91000 / `header`=91001)은 예약 밴드라 +1 제외. +1은 단조 변환이므로
-상대 순서가 보존되어 오버랩 회피·페인트·인쇄가 `renderZIndex` 단일 값을 공유한다(CROSS_PAGE_FRAME.md §22.32).
+상대 순서가 보존되어 오버랩 회피·페인트·인쇄가 `renderZIndex` 단일 값을 공유한다(ENGINE.md § 14.8).
 따라서 선언 z=0 프레임의 CSS `z-index`는 1로 보인다 — **저장 범위 규칙(아래)은 선언 z 기준이며 변하지 않는다.**
 
 ### UI component constraints
