@@ -37,7 +37,7 @@ export function RibbonGroup({ label, children, className }: RibbonGroupProps): R
     <div
       className={cn(
         'relative flex shrink-0 flex-col gap-1 px-2.5',
-        'after:absolute after:right-0 after:top-0 after:h-[70px] after:w-px after:bg-border/60',
+        'after:absolute after:right-0 after:top-1 after:h-[90%] after:w-px after:bg-muted-foreground/20',
         'last:after:hidden',
         className,
       )}
@@ -130,7 +130,7 @@ type RibbonSeparatorProps = {
  * @throws 없음 — 예외를 던지지 않는다.
  */
 export function RibbonSeparator({ className }: RibbonSeparatorProps): React.ReactElement {
-  return <div className={cn('mx-0.5 w-px self-stretch bg-border/60', className)} />;
+  return <div className={cn('mx-0.5 w-px self-stretch mt-1', className)} />;
 }
 
 type RibbonLargeButtonProps = React.ComponentProps<'button'> & {
