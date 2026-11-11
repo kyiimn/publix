@@ -435,9 +435,12 @@ const drawPageContent = async (options: DrawPageContentOptions): Promise<void> =
     draw: () => Promise<void>,
   ): Promise<void> => {
     if (snippet) {
+      // clip을 **장치 공간**에서 먼저 걸고, 이후 translate로 콘텐츠를 평행이동한다.
+      // 순서를 바꿔 translate 뒤에 clip을 걸면, clip 경로가 이동된 공간에서 평가되어
+      // deltaX ≠ 0(건넌 면)일 때 장치 좌표 (deltaX, 0)-(deltaX+pageW, pageH)로
+      // 어긋나 걸침 콘텐츠가 페이지 밖으로 클리핑된다 (B-45).
       page.pushOperators(
         pushGraphicsState(),
-        translate(snippet.deltaXMm * MM_TO_PT, -snippet.deltaYMm * MM_TO_PT),
         moveTo(0, 0),
         lineTo(page.getWidth(), 0),
         lineTo(page.getWidth(), page.getHeight()),
@@ -445,6 +448,7 @@ const drawPageContent = async (options: DrawPageContentOptions): Promise<void> =
         closePath(),
         clip(),
         endPath(),
+        translate(snippet.deltaXMm * MM_TO_PT, -snippet.deltaYMm * MM_TO_PT),
       );
     }
     await draw();

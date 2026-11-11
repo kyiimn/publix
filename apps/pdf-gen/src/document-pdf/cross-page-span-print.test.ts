@@ -247,8 +247,8 @@ describe('cross-page span print — z-order merge (§12 / D-12)', () => {
   });
 });
 
-describe('cross-page span print — 회전 프레임 우→좌 bleed 클리핑 (M7)', () => {
-  it('우측 면 회전 프레임이 좌측 면으로 삐져나가면 양면 스니펫(Δ+190/Δ0)으로 인쇄한다', async () => {
+describe('cross-page span print — 회전 프레임은 descriptor 없이 걸침되지 않는다 (b안)', () => {
+  it('회전 프레임(descriptor 없음)은 SAT 자동 걸침 없이 단일 면 프레임으로 유지된다', async () => {
     const text = '가나다라마바사아자차카타파하거너더러머버서어저처커터퍼허'.repeat(4);
     const mkPage = (pageNumber: number, children: unknown[]) => ({
       id: `rotp${pageNumber}`, pageNumber, width: 190, height: 260, columns: 6, gap: 3,
@@ -273,13 +273,13 @@ describe('cross-page span print — 회전 프레임 우→좌 bleed 클리핑 (
     for await (const pagePost of pages) collected.push(pagePost);
 
     expect(collected).toHaveLength(2);
-    expect(collected[0]!.crossPageSnippets?.length).toBe(1); // 좌측 면(bleed 수신)
-    expect(collected[1]!.crossPageSnippets?.length).toBe(1); // 소유 면
-    expect(collected[0]!.crossPageSnippets?.[0]?.deltaXMm).toBeCloseTo(190, 3);
-    expect(collected[1]!.crossPageSnippets?.[0]?.deltaXMm).toBeCloseTo(0, 3);
-    // 소유 면의 일반 postData에서 회전 스팬 프레임은 제외된다.
+    // b안(2026-11-10): 회전 프레임도 descriptor 기반 걸침으로 단일화 — descriptor 없는
+    // 회전 프레임은 SAT 자동 걸침되지 않으므로 크로스페이지 스니펫이 생성되지 않는다.
+    expect(collected[0]!.crossPageSnippets).toBeUndefined();
+    expect(collected[1]!.crossPageSnippets).toBeUndefined();
+    // 회전 프레임은 걸침 프레임이 아니므로 소유 면의 일반 postData에 그대로 유지된다.
     const p2Frames = collected[1]!.postData.filter((i) => i.data.type === 'frame').map((i) => (i.data as { id?: string }).id);
-    expect(p2Frames).not.toContain('rot-bleed');
+    expect(p2Frames).toContain('rot-bleed');
 
     const outputDir = await makeOutputDir();
     const result = await renderPdf({
