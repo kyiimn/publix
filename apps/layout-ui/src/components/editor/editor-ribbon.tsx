@@ -258,9 +258,9 @@ const EditorRibbonImpl = React.forwardRef<HTMLDivElement, EditorRibbonProps>(
     };
 
     return (
-      <div ref={ref} className="flex flex-col border-b bg-card">
-        <div className="flex items-end border-b border-border">
-          <RibbonTabList aria-label="리본 탭" className="flex-1 border-b-0">
+      <div ref={ref} className="relative flex flex-col border-b bg-card">
+        <div className="flex items-end">
+          <RibbonTabList aria-label="리본 탭" className="flex-1">
             {RIBBON_TABS.map((tab) => (
               <RibbonTab
                 key={tab.value}
@@ -274,18 +274,18 @@ const EditorRibbonImpl = React.forwardRef<HTMLDivElement, EditorRibbonProps>(
               </RibbonTab>
             ))}
           </RibbonTabList>
-          <button
-            type="button"
-            onClick={() => setCollapsed((prev) => !prev)}
-            onMouseDown={(e: React.MouseEvent<HTMLButtonElement>): void => e.preventDefault()}
-            aria-label={collapsed ? '리본 펼치기' : '리본 접기'}
-            title={collapsed ? '리본 펼치기' : '리본 접기'}
-            className="mr-1 flex h-6 shrink-0 cursor-pointer items-center justify-center rounded-sm px-1.5 text-muted-foreground hover:bg-muted hover:text-foreground"
-          >
-            {collapsed ? <ChevronDown className="size-4" /> : <ChevronUp className="size-4" />}
-          </button>
         </div>
-        {!collapsed && <div className="min-h-16 px-1 py-1">{renderTabContent(activeTab)}</div>}
+        {!collapsed && <div className="min-h-16 py-1 pl-1 pr-6 rounded-sm bg-muted m-2 mt-1">{renderTabContent(activeTab)}</div>}
+        <button
+          type="button"
+          onClick={() => setCollapsed((prev) => !prev)}
+          onMouseDown={(e: React.MouseEvent<HTMLButtonElement>): void => e.preventDefault()}
+          aria-label={collapsed ? '리본 펼치기' : '리본 접기'}
+          title={collapsed ? '리본 펼치기' : '리본 접기'}
+          className="absolute bottom-2 right-2 flex h-6 shrink-0 cursor-pointer items-center justify-center rounded-sm px-1.5 text-muted-foreground hover:text-foreground"
+        >
+          {collapsed ? <ChevronDown className="size-4" /> : <ChevronUp className="size-4" />}
+        </button>
       </div>
     );
   },

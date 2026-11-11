@@ -12,6 +12,9 @@ type RibbonTabListProps = {
  * 리본 탭 스트립(탭 버튼들의 가로 컨테이너).
  * 리본 상단의 탭 바 역할을 하며, 각 탭은 {@link RibbonTab}으로 렌더한다.
  *
+ * 배경·하단 경계가 없다 — 리본 본문과 연속된 표면(Outlook 규격)이며,
+ * 활성 탭 구분은 {@link RibbonTab}의 밑줄이 담당한다.
+ *
  * @param props - {@link RibbonTabListProps}
  * @returns 탭 스트립 JSX
  * @throws 없음 — 예외를 던지지 않는다.
@@ -29,14 +32,14 @@ export function RibbonTabList({
   ...props
 }: RibbonTabListProps): React.ReactElement {
   return (
-    <div role="tablist" className={cn('flex items-end gap-1 border-b border-border px-2 pt-1', className)} {...props}>
+    <div role="tablist" className={cn('flex items-end gap-1 px-2 pt-1', className)} {...props}>
       {children}
     </div>
   );
 }
 
 type RibbonTabProps = {
-  /** 선택된 탭 여부. true면 활성 스타일(배경 + 테두리) 적용. */
+  /** 선택된 탭 여부. true면 볼드 텍스트 + 하단 밑줄(Outlook 규격) 적용. */
   selected: boolean;
   onClick: () => void;
   children: React.ReactNode;
@@ -45,7 +48,8 @@ type RibbonTabProps = {
 
 /**
  * 리본 탭 단일 버튼.
- * Office 리본의 탭 헤더(24px)에 해당하며, 선택 시 상단 테두리+배경으로 강조한다.
+ * 활성 탭은 상자 테두리 대신 볼드 텍스트와 하단 2px 밑줄(전경색)로 강조하며,
+ * 비활성 탭은 배경 없이 muted 텍스트, hover 시 배경 채움으로 전환한다(Outlook 규격).
  *
  * 마우스 클릭 시 포커스를 가져가지 않는다(mousedown `preventDefault`) —
  * 편집 영역의 포커스를 빼앗지 않기 위한 리본 규격 동작이다.
@@ -64,10 +68,11 @@ export function RibbonTab({ selected, onClick, children, className }: RibbonTabP
       onClick={onClick}
       onMouseDown={(e: React.MouseEvent<HTMLButtonElement>): void => e.preventDefault()}
       className={cn(
-        'cursor-pointer rounded-t px-3 py-1 text-xs',
+        'relative inline-flex h-7 cursor-pointer items-center px-3 text-[13px] transition-colors',
+        'text-foreground after:absolute after:inset-x-2 after:bottom-0 after:h-[2px] after:content-[""]',
         selected
-          ? 'border border-b-0 border-border bg-background font-medium text-foreground'
-          : 'text-muted-foreground hover:bg-muted/50',
+          ? 'font-medium after:bg-foreground'
+          : 'hover:after:bg-muted-foreground/50',
         className,
       )}
     >

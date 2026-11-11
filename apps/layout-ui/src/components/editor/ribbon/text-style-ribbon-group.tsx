@@ -513,8 +513,10 @@ const TextStyleRibbonGroupImpl = ({
               <TooltipContent>외곽선 두께</TooltipContent>
             </Tooltip>
           </RibbonRow>
+        </RibbonStack>
+        <RibbonStack>
           <RibbonRow>
-            {/* 기울임 / 밑줄 / 취소선 */}
+            {/* 기울임 */}
             <Tooltip>
               <TooltipTrigger
                 render={(props) => (
@@ -548,25 +550,8 @@ const TextStyleRibbonGroupImpl = ({
                 </div>
               </TooltipContent>
             </Tooltip>
-            <RibbonStyleToggleButton
-              icon={<Underline className="size-4" />}
-              label="밑줄"
-              shortcutKeys={['Ctrl', 'U']}
-              active={textStyleProp?.underline}
-              disabled={textStyleDisabled}
-              colorValue={textStyleProp?.underlineColor}
-              colorOptions={styleToggleColors}
-              onToggle={() => {
-                if (textStyleProp?.underline === undefined) {
-                  handleTextStyleChange('underline', false);
-                } else if (!textStyleProp.underline) {
-                  handleTextStyleChange('underline', true);
-                } else {
-                  handleTextStyleChange('underline', null);
-                }
-              }}
-              onColorChange={(v) => handleTextStyleChange('underlineColor', v)}
-            />
+          </RibbonRow>
+          <RibbonRow>
             <RibbonStyleToggleButton
               icon={<Strikethrough className="size-4" />}
               label="취소선"
@@ -587,6 +572,31 @@ const TextStyleRibbonGroupImpl = ({
               onColorChange={(v) => handleTextStyleChange('breaklineColor', v)}
             />
           </RibbonRow>
+        </RibbonStack>
+        <RibbonStack>
+          <RibbonRow>
+            <RibbonStyleToggleButton
+              icon={<Underline className="size-4" />}
+              label="밑줄"
+              shortcutKeys={['Ctrl', 'U']}
+              active={textStyleProp?.underline}
+              disabled={textStyleDisabled}
+              colorValue={textStyleProp?.underlineColor}
+              colorOptions={styleToggleColors}
+              onToggle={() => {
+                if (textStyleProp?.underline === undefined) {
+                  handleTextStyleChange('underline', false);
+                } else if (!textStyleProp.underline) {
+                  handleTextStyleChange('underline', true);
+                } else {
+                  handleTextStyleChange('underline', null);
+                }
+              }}
+              onColorChange={(v) => handleTextStyleChange('underlineColor', v)}
+            />
+          </RibbonRow>
+          {/* 밑줄을 1행(굵기/이탤릭 행)에 고정하기 위한 빈 행(더미) */}
+          <RibbonRow />
         </RibbonStack>
         <RibbonSeparator />
         <DropdownMenu>

@@ -39,8 +39,8 @@ type RibbonLargeComboBoxProps<T extends string> = {
 /**
  * 리본 대형 콤보박스(70px) — 대형 버튼 트리거 + 드롭다운 목록.
  *
- * {@link RibbonLargeButton} 규격(아이콘 + 하단 라벨 + chevron)을 트리거로 사용하며,
- * 선택된 항목의 아이콘·라벨을 트리거에 표시한다. 값이 없으면 `placeholder`만 표시한다.
+ * {@link RibbonLargeButton} 규격(아이콘 + 하단 라벨 + 라벨 오른쪽 인라인 chevron, 강제 2줄 없음)을
+ * 트리거로 사용하며, 선택된 항목의 아이콘·라벨을 트리거에 표시한다. 값이 없으면 `placeholder`만 표시한다.
  * {@link RibbonComboBox}(22px)의 대형 버전으로, 같은 Popover 기반 드롭다운을 쓴다.
  *
  * @template T - 옵션 값 타입 (string 리터럴 등)
@@ -113,8 +113,8 @@ export function RibbonLargeComboBox<T extends string>({
         <span className="flex h-6 items-center justify-center [&_svg]:size-6">
           {current?.icon}
         </span>
-        <span className="flex min-h-[26px] flex-col items-center text-[11px] leading-[13px]">
-          <span className={cn('line-clamp-2 text-center', current ? 'text-foreground' : 'text-muted-foreground')}>
+        <span className="flex items-center gap-0.5 text-[11px] leading-[13px]">
+          <span className={cn('text-center', current ? 'text-foreground' : 'text-muted-foreground')}>
             {triggerLabel}
           </span>
           <ChevronDown className="size-3 shrink-0 text-muted-foreground" />

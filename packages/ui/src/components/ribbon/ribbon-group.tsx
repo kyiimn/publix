@@ -15,7 +15,8 @@ type RibbonGroupProps = {
  * 컨트롤 밴드(70px = 3행×22px + 2×간격2px)와 하단 그룹명(15px)으로 구성된다.
  * children은 서브 클러스터(RibbonStack/RibbonRow/RibbonGrid)를 가로로 나열하며,
  * 행은 위쪽부터 채워진다(Office 규칙: 행1→행2→행3, 미사용 행은 비운다).
- * 그룹 간 구분은 우측 border-r가 담당한다.
+ * 그룹 간 구분은 밴드 높이(70px)만의 우측 hairline이 담당하며(최신 Outlook 규격),
+ * 하단 그룹명 행은 구분선 없이 이어진다.
  *
  * @param props - {@link RibbonGroupProps}
  * @returns 리본 그룹 JSX
@@ -33,7 +34,14 @@ type RibbonGroupProps = {
  */
 export function RibbonGroup({ label, children, className }: RibbonGroupProps): React.ReactElement {
   return (
-    <div className={cn('flex shrink-0 flex-col gap-1 border-r border-border/60 px-2.5 last:border-r-0', className)}>
+    <div
+      className={cn(
+        'relative flex shrink-0 flex-col gap-1 px-2.5',
+        'after:absolute after:right-0 after:top-0 after:h-[70px] after:w-px after:bg-border/60',
+        'last:after:hidden',
+        className,
+      )}
+    >
       <div className="flex h-[70px] items-center gap-1.5">{children}</div>
       <div className="h-[15px] truncate text-center text-[11px] leading-[15px] text-muted-foreground">{label}</div>
     </div>
@@ -58,7 +66,8 @@ export function RibbonStack({ children, className }: RibbonStackProps): React.Re
 }
 
 type RibbonRowProps = {
-  children: React.ReactNode;
+  /** 행 내용. 생략하면 빈 행(22px)이 되어 2행 스택의 정렬용 더미로 쓸 수 있다. */
+  children?: React.ReactNode;
   className?: string;
 };
 
@@ -129,17 +138,19 @@ type RibbonLargeButtonProps = React.ComponentProps<'button'> & {
   icon: React.ReactNode;
   /** 아이콘 아래 라벨 (최대 2줄). */
   label: string;
-  /** 토글 상태. true면 배경+테두리로 강조한다(현대 Office 토글 규격). */
+  /** 토글 상태. true면 어두운 채움(테두리 없음)으로 강조한다(Outlook 토글 규격). */
   active?: boolean;
   /** 파괴적 동작(삭제 등) 여부 — destructive 색상 적용. */
   destructive?: boolean;
-  /** 하위 메뉴가 있는 버튼 — 라벨 아래 chevron-down 아이콘 표시. */
+  /** 하위 메뉴가 있는 버튼 — 라벨 오른쪽에 chevron-down 아이콘 표시. */
   chevron?: boolean;
 };
 
 /**
  * 리본 대형 버튼 — 3행 전체를 차지하는 주요 기능 버튼(Office Paste 패턴).
- * 24px 아이콘 + 하단 라벨 2줄(13px 행높이)로 구성된다.
+ * 24px 아이콘 + 하단 라벨(11px, 13px 행높이)로 구성되며,
+ * 라벨 높이는 내용에 맞게 유연하다(강제 2줄 없음, 최신 Outlook 규격).
+ * chevron 있으면 라벨 오른쪽에 chevron-down 아이콘을 인라인으로 표시한다.
  *
  * 마우스 클릭 시 포커스를 가져가지 않는다(mousedown `preventDefault`) —
  * 편집 영역의 포커스를 빼앗지 않기 위한 리본 규격 동작이다.
@@ -152,6 +163,7 @@ type RibbonLargeButtonProps = React.ComponentProps<'button'> & {
  * @example
  * ```tsx
  * <RibbonLargeButton icon={<Settings className="size-6" />} label="문서 설정" onClick={open} />
+ * <RibbonLargeButton icon={<Paintbrush className="size-6" />} label="그리기" chevron onClick={open} />
  * ```
  */
 export function RibbonLargeButton({
@@ -181,7 +193,7 @@ export function RibbonLargeButton({
         'transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
         'disabled:pointer-events-none disabled:opacity-50',
         active
-          ? 'border border-border bg-[color-mix(in_oklab,var(--muted),black_15%)] text-foreground'
+          ? 'bg-[color-mix(in_oklab,var(--muted),black_15%)] text-foreground'
           : 'hover:bg-muted',
         destructive && 'text-destructive hover:text-destructive',
         className,
@@ -189,8 +201,8 @@ export function RibbonLargeButton({
       {...props}
     >
       {icon}
-      <span className="flex min-h-[26px] flex-col items-center text-[11px] leading-[13px]">
-        <span className="line-clamp-2 text-center">{label}</span>
+      <span className="flex items-center gap-0.5 text-[11px] leading-[13px]">
+        <span className="text-center">{label}</span>
         {chevron && <ChevronDown className="size-3 shrink-0" />}
       </span>
     </button>

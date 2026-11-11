@@ -73,7 +73,7 @@ export function RibbonButton({
 type RibbonToggleButtonProps = {
   /**
    * 3상태 토글 상태.
-   * - `true`: 켬(배경 + 테두리 강조)
+   * - `true`: 켬(어두운 채움, 테두리 없음)
    * - `false`: 명시적 끔(배경·테두리 없음)
    * - `undefined`: 미지정(secondary 배경, 테두리 없음)
    */
@@ -139,7 +139,7 @@ export function RibbonToggleButton({
         'inline-flex size-[22px] shrink-0 cursor-pointer items-center justify-center rounded-none',
         'transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
         'disabled:pointer-events-none disabled:opacity-50',
-        active === true && 'border border-border bg-[color-mix(in_oklab,var(--muted),black_15%)] text-foreground',
+        active === true && 'bg-[color-mix(in_oklab,var(--muted),black_15%)] text-foreground',
         active === false && 'text-foreground hover:bg-muted',
         active === undefined && 'bg-secondary text-secondary-foreground hover:bg-secondary/70',
         className,
