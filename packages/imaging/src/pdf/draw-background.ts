@@ -12,7 +12,7 @@ export type DrawBackgroundConfig = {
   /**
    * 프레임 위치·크기 (mm 단위, `PrintPostDataRect`와 동일).
    * `rotation`이 지정되면 `x`/`y`는 변환 적용 원점(T·로컬 (0,0))이고
-   * `width`/`height`는 로컬 크기다 (docs/FRAME_ROTATION.md §3.1).
+   * `width`/`height`는 로컬 크기다 (docs/ENGINE.md § 13.3).
    */
   rect: { x: number; y: number; width: number; height: number };
   /**
@@ -71,7 +71,7 @@ export const drawBackground = (
   const rotationDeg = config.rotation;
   const rotated = rotationDeg !== undefined && Math.abs(rotationDeg) >= 1e-9;
   if (rotated) {
-    // 계약 (docs/FRAME_ROTATION.md §3.1): rect.x/y = T·로컬 (0,0) — 쿼드
+    // 계약 (docs/ENGINE.md § 13.3): rect.x/y = T·로컬 (0,0) — 쿼드
     // `P, P+R(θ)(w,0), P+R(θ)(w,h), P+R(θ)(0,h)`. θ는 화면(y-down) 반시계 +
     // 부호이므로 PDF(y-up)에서는 −θ가 된다.
     // 로컬 rect는 화면 y-down 형태 (원점 (0,0) = 로컬 좌상단, y는 아래로 +)로

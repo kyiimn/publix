@@ -105,7 +105,7 @@ const drawTextFrameChars = (
   rotationDeg?: number,
 ): void => {
   const { height: pdfHeightPt } = page.getSize();
-  // 계약 (docs/FRAME_ROTATION.md §3.1): 회전 존재 시 char rect 원점도 T·로컬이고
+  // 계약 (docs/ENGINE.md § 13.3): 회전 존재 시 char rect 원점도 T·로컬이고
   // 글자 각도는 엔트리 rotation 상속 — θ는 화면(y-down) 반시계 + 이므로
   // PDF(y-up)에서는 −θ. pushGraphicsState → translate(원점) → rotate 로
   // 글자 프레임을 회전시키고 기존 오프셋 수학을 로컬 (0,0) 기준으로 그대로 쓴다.

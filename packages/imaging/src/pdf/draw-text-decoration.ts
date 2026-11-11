@@ -15,7 +15,7 @@ export type TextDecoration = {
 
   /**
    * 지면 기준 절대 X (mm).
-   * `rotation`이 지정되면 변환 적용 원점(T·로컬 (0,0))이다 (docs/FRAME_ROTATION.md §3.1).
+   * `rotation`이 지정되면 변환 적용 원점(T·로컬 (0,0))이다 (docs/ENGINE.md § 13.3).
    */
   x: number;
 
@@ -74,7 +74,7 @@ export const drawTextDecorations = (
 ): void => {
   const { height: pdfHeightPt } = page.getSize();
 
-  // 회전 존재 (docs/FRAME_ROTATION.md §3.1): deco 원점도 T·로컬 — 밑줄은 글자와
+  // 회전 존재 (docs/ENGINE.md § 13.3): deco 원점도 T·로컬 — 밑줄은 글자와
   // 같은 프레임에서 그려져야 하므로 translate(원점) → rotate(−θ) → 로컬 사각형.
   // θ는 화면(y-down) 반시계 + 부호이므로 PDF(y-up)에서는 −θ가 된다.
   // 회전 없으면 기존 경로 (byte-identical).
