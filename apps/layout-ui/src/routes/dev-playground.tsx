@@ -129,8 +129,8 @@ const SAMPLE_PAGE: DocumentData = normalizeDocumentData({
   ],
 });
 
-/** 스프레드 가상화 QA용 다중 페이지 샘플 — 20면, 2면 스프레드 (recto 시작). */
-const VIRTUALIZATION_PAGE_COUNT = 20;
+/** 스프레드 가상화 QA용 다중 페이지 샘플 — 200면, 2면 스프레드 (recto 시작). */
+const VIRTUALIZATION_PAGE_COUNT = 200;
 
 /** 가상화 샘플 문서 데이터 — 스크롤 마운트 교환·플레이스홀더·pin·reveal 관찰용 */
 const VIRTUALIZATION_SAMPLE: DocumentData = normalizeDocumentData({
@@ -211,7 +211,7 @@ function DevPlaygroundPage(): React.ReactElement {
                       ? 'rounded bg-foreground/10 px-2 py-0.5 font-medium text-foreground'
                       : 'rounded px-2 py-0.5 hover:bg-foreground/5'}
                   >
-                    {key === 'border' ? '테두리 샘플' : '스프레드 가상화 (20면)'}
+                    {key === 'border' ? '테두리 샘플' : '스프레드 가상화 (200면)'}
                   </button>
                 ))}
               </div>
