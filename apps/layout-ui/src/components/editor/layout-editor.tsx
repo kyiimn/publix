@@ -566,8 +566,11 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
   const handlePageCellClick = React.useCallback((pageId: string, modifiers: { ctrl: boolean; shift: boolean }): void => {
     if (modifiers.ctrl) togglePageSelection(pageId);
     else if (modifiers.shift) extendPageSelection(pageId);
-    else selectPage(pageId);
-  }, [togglePageSelection, extendPageSelection, selectPage]);
+    else {
+      selectPage(pageId);
+      revealPage(pageId);
+    }
+  }, [togglePageSelection, extendPageSelection, selectPage, revealPage]);
 
   /**
    * 포커스 페이지 요소를 반환한다 (페이지 범위 명령의 대상).

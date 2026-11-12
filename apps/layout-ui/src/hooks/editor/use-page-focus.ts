@@ -56,7 +56,7 @@ export type UsePageFocusResult = {
   extendPageSelection: (pageId: string) => void;
   /** 페이지를 수동으로 포커스 지정한다 (모드 무관 항상 동작). */
   focusPage: (pageId: string) => void;
-  /** 페이지가 화면 중앙에 오도록 스크롤한다 (패널 더블클릭). */
+  /** 페이지가 화면에 보이도록 스크롤한다 — 이미 완전히 보이면 스크롤하지 않는다 (패널 클릭·더블클릭). */
   revealPage: (pageId: string) => void;
 };
 
@@ -261,6 +261,13 @@ export const usePageFocus = ({
     const containerRect = container.getBoundingClientRect();
     const pageRect = page.getBoundingClientRect();
     if (pageRect.width <= 0 && pageRect.height <= 0) return;
+    // 이미 완전히 보이는 페이지는 스크롤하지 않는다 — "보여지는 영역 밖이라면
+    // 이동" 요구를 충족하며, 노출된 페이지를 불필요하게 중앙 정렬하지 않는다.
+    const isFullyVisible = pageRect.top >= containerRect.top
+      && pageRect.bottom <= containerRect.bottom
+      && pageRect.left >= containerRect.left
+      && pageRect.right <= containerRect.right;
+    if (isFullyVisible) return;
     const targetLeft = container.scrollLeft
       + (pageRect.left - containerRect.left)
       - (containerRect.width - pageRect.width) / 2;

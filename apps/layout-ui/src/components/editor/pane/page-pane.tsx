@@ -83,6 +83,7 @@ const PageCell = ({
   return (
     <button
       type="button"
+      data-page-id={cell.id}
       title={`${cell.pageNumber}면 — 클릭: 선택, 더블클릭: 화면 이동`}
       onClick={(event): void => onClick({ ctrl: event.ctrlKey || event.metaKey, shift: event.shiftKey })}
       onDoubleClick={(): void => onDoubleClick()}
@@ -167,8 +168,27 @@ export const PagePane = ({
       .map((value) => ({ value: String(value), label: value === 1 ? '단면' : `${value}면` }));
   }, [spreadPages]);
 
+  const rootRef = React.useRef<HTMLDivElement>(null);
+
+  // 편집영역 스크롤/클릭으로 포커스가 바뀔 때, 해당 셀이 스트립의 보이는
+  // 영역 밖이면 사이드바를 자동 스크롤해 노출한다 (이미 보이면 이동하지 않는다).
+  React.useEffect(() => {
+    if (!activePageId) return;
+    const root = rootRef.current;
+    if (!root) return;
+    const cell = root.querySelector<HTMLElement>(`[data-page-id="${CSS.escape(activePageId)}"]`);
+    if (!cell) return;
+    const rootRect = root.getBoundingClientRect();
+    const cellRect = cell.getBoundingClientRect();
+    if (cellRect.top >= rootRect.top && cellRect.bottom <= rootRect.bottom) return;
+    const delta = cellRect.top < rootRect.top
+      ? cellRect.top - rootRect.top
+      : cellRect.bottom - rootRect.bottom;
+    root.scrollBy({ top: delta, behavior: 'smooth' });
+  }, [activePageId]);
+
   return (
-    <div className="flex h-full flex-col gap-3 overflow-y-auto p-3">
+    <div className="flex h-full flex-col gap-3 p-3">
       <div className="flex flex-col gap-1.5">
         <Label className="text-xs font-medium text-muted-foreground">페이지 포커스 추적 방식</Label>
         <Select
@@ -192,31 +212,32 @@ export const PagePane = ({
         )}
       </div>
 
-      <div className="flex flex-col gap-1.5">
-        <div className="flex items-center justify-between">
-          <Label className="text-xs font-medium text-muted-foreground">
-            페이지 {pages.length > 0 ? `(${pages.length}면)` : ''}
-          </Label>
-          <div className="flex items-center gap-1.5">
-            <Label htmlFor="page-pane-spread" className="text-xs text-muted-foreground">펼침면</Label>
-            <Select
-              value={String(Math.max(1, Math.floor(spreadPages)))}
-              items={spreadItems}
-              onValueChange={(value): void => onSpreadPagesChange(Number(value))}
-            >
-              <SelectTrigger id="page-pane-spread" size="sm" className="h-6 w-[4.25rem]">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                {spreadItems.map((item) => (
-                  <SelectItem key={item.value} value={item.value}>
-                    {item.label}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          </div>
+      <div className="flex items-center justify-between">
+        <Label className="text-xs font-medium text-muted-foreground">
+          페이지 {pages.length > 0 ? `(${pages.length}면)` : ''}
+        </Label>
+        <div className="flex items-center gap-1.5">
+          <Label htmlFor="page-pane-spread" className="text-xs text-muted-foreground">펼침면</Label>
+          <Select
+            value={String(Math.max(1, Math.floor(spreadPages)))}
+            items={spreadItems}
+            onValueChange={(value): void => onSpreadPagesChange(Number(value))}
+          >
+            <SelectTrigger id="page-pane-spread" size="sm" className="h-6 w-[4.25rem]">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              {spreadItems.map((item) => (
+                <SelectItem key={item.value} value={item.value}>
+                  {item.label}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
         </div>
+      </div>
+
+      <div ref={rootRef} className="min-h-0 flex-1 overflow-y-auto">
         {pages.length === 0 ? (
           <p className="text-xs text-muted-foreground">페이지가 없습니다.</p>
         ) : (
@@ -224,7 +245,7 @@ export const PagePane = ({
             {rows.map((row, rowIndex) => (
               <div
                 key={rowIndex}
-                className="flex items-start rounded border bg-muted/40 p-1"
+                className="flex items-start justify-center rounded border bg-muted/40 p-1"
               >
                 {row.map((cell, cellIndex) => (
                   <PageCell
