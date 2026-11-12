@@ -13,6 +13,7 @@ import {
   TableRibbonGroup,
   EditRibbonGroup,
   TextStyleRibbonGroup,
+  ThreadRibbonGroup,
   ImageStyleRibbonGroup,
   type RibbonColorOption,
   type RibbonFontOption,
@@ -53,6 +54,15 @@ type EditorRibbonProps = {
   paragraphStyle: Partial<import('layout-element/react').ParagraphStyle> | undefined;
   onParagraphStyleChange: (partial: Partial<import('layout-element/react').ParagraphStyle>) => void;
   textFrameFrameCount: number;
+  // 스레드
+  showThreadConnectors: boolean;
+  onToggleThreadConnectors: () => void;
+  threadCanUnlink: boolean;
+  threadCanSplit: boolean;
+  threadCanLinkSelected: boolean;
+  onThreadUnlink: () => void;
+  onThreadSplit: () => void;
+  onThreadLinkSelected: () => void;
   // 이미지
   imageStyle: PartialImageStyle | undefined;
   onImageStyleChange: (partial: PartialImageStyle) => void;
@@ -109,6 +119,9 @@ const EditorRibbonImpl = React.forwardRef<HTMLDivElement, EditorRibbonProps>(
       canEqualize, onEqualizeColWidth, onEqualizeRowHeight, selectedCellCount,
       onApplyTableBorder, onApplyTableDiagonal, onSelectClose,
       aiFitMode, onAiFitModeChange, frameDimensions, onFrameDimensionChange, onPaddingChange,
+      showThreadConnectors, onToggleThreadConnectors,
+      threadCanUnlink, threadCanSplit, threadCanLinkSelected,
+      onThreadUnlink, onThreadSplit, onThreadLinkSelected,
     } = props;
 
     // ── 공유 상태 — 조건부 그룹이 언마운트되어도 유지 ──
@@ -215,6 +228,16 @@ const EditorRibbonImpl = React.forwardRef<HTMLDivElement, EditorRibbonProps>(
                 colorOptions={colorOptions}
                 stylePresetOptions={stylePresetOptions}
                 onSelectClose={onSelectClose}
+              />
+              <ThreadRibbonGroup
+                showConnectors={showThreadConnectors}
+                onToggleConnectors={onToggleThreadConnectors}
+                canUnlink={threadCanUnlink}
+                canSplit={threadCanSplit}
+                canLinkSelected={threadCanLinkSelected}
+                onUnlink={onThreadUnlink}
+                onSplit={onThreadSplit}
+                onLinkSelected={onThreadLinkSelected}
               />
             </div>
           );

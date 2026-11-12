@@ -37,6 +37,7 @@ import type { ColumnSetting } from '@/components/editor/column-setting';
 import type { TextStyleSetting, ParagraphStyleSetting } from '@/components/editor/text-style';
 import { EditorSidebar, PlaceGunPanel, type EditorSidebarHandle, type PagePaneProps } from '@/components/editor/pane';
 import { ZoomBar, type ZoomMode } from '@/components/editor/zoom-bar';
+import { ThreadStatusChip } from '@/components/editor/thread-status-chip';
 import { EditorRibbon } from '@/components/editor/editor-ribbon';
 import { EditManagerProvider } from '@/contexts/edit-manager-context';
 import { useUnits } from '@/contexts/unit-context';
@@ -309,6 +310,14 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
   const [showPlaceholderBorders, setShowPlaceholderBorders] = React.useState(
     initialEditorMetadata?.showPlaceholderBorders ?? true,
   );
+  const [showThreadConnectors, setShowThreadConnectors] = React.useState(
+    initialEditorMetadata?.showThreadConnectors ?? true,
+  );
+  // 스레드/오버셋 관련 파생 상태(리본 버튼·오버셋 칩)의 재계산 트리거.
+  // 선택 변경이 아닌 threadChange/textChange/layoutResize/undo 후에도 반영되도록
+  // 선택 키와 별도의 리비전 카운터로 구동한다.
+  const [threadRevision, setThreadRevision] = React.useState(0);
+  const [threadConfirm, setThreadConfirm] = React.useState<{ sourceId: string; targetId: string } | null>(null);
   const persistentDrawModeRef = React.useRef(persistentDrawMode);
   React.useEffect(() => { persistentDrawModeRef.current = persistentDrawMode; }, [persistentDrawMode]);
 
@@ -536,6 +545,16 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
     editManager: editManagerForProvider,
   });
 
+  const resolveThreadPageId = React.useCallback((frameId: string): string | null => {
+    const doc = layoutPageRef.current;
+    const engine = doc?.engine;
+    if (!engine) return null;
+    for (const pe of engine.pageEngines) {
+      if (pe.findEngineById(frameId)) return pe.data.id ?? null;
+    }
+    return null;
+  }, []);
+
   // ── 페이지 포커스 (다중 페이지 활성 페이지) ────────────────────────
   const {
     mode: pageFocusMode,
@@ -718,10 +737,11 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
         },
         snapEnabled,
         showPlaceholderBorders,
+        showThreadConnectors,
       };
       return metadata;
     },
-  }), [readElementDataSafe, zoomMode, customZoom, sidebarOpen, snapEnabled, showPlaceholderBorders, selectedLayoutsRef, pageFocusMode, activePageId, activePageNumber]);
+  }), [readElementDataSafe, zoomMode, customZoom, sidebarOpen, snapEnabled, showPlaceholderBorders, showThreadConnectors, selectedLayoutsRef, pageFocusMode, activePageId, activePageNumber]);
 
   // ── Popover/툴바 change 핸들러 ─────────────────────────────────
   const {
@@ -882,6 +902,11 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
   }, [showPlaceholderBorders]);
 
   React.useEffect(() => {
+    if (!editManagerForProvider) return;
+    editManagerForProvider.showThreadConnectors = showThreadConnectors;
+  }, [editManagerForProvider, showThreadConnectors]);
+
+  React.useEffect(() => {
     toolbarModeRef.current = toolbarMode;
   }, [toolbarMode]);
 
@@ -977,6 +1002,8 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
     onEqualizeRowHeight: equalizeRowHeight,
     mediaUid,
     pageData,
+    ensureSpreadMounted,
+    resolveThreadPageId,
   });
 
   const closeAllContextMenus = React.useCallback((): void => {
@@ -992,6 +1019,7 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
     // undo 직후 React pageData state를 동기화한다.
     // 이렇게 하지 않으면 저장 시 undo 이전의 stale한 pageData가 저장된다.
     syncPageDataFromElement();
+    setThreadRevision((v) => v + 1);
   }, [closeAllContextMenus, flushPendingMutations, undo, syncPageDataFromElement]);
 
   const handleRedo = React.useCallback((): void => {
@@ -1002,6 +1030,7 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
     // redo 직후 React pageData state를 동기화한다.
     // 이렇게 하지 않으면 저장 시 redo 이전의 stale한 pageData가 저장된다.
     syncPageDataFromElement();
+    setThreadRevision((v) => v + 1);
   }, [closeAllContextMenus, flushPendingMutations, redo, syncPageDataFromElement]);
 
   React.useEffect(() => {
@@ -1078,6 +1107,55 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
   }, []);
 
   // ── 키보드 단축키 ─────────────────────────────────────────────
+  const handleToggleThreadConnectors = React.useCallback((): void => {
+    setShowThreadConnectors((prev) => !prev);
+    onDirtyChange?.();
+  }, [onDirtyChange]);
+
+  const resolveThreadParaId = React.useCallback((): string | null => {
+    const layout = selectedLayoutsRef.current[0];
+    if (!layout || layout.localName !== 'x-layout-frame') return null;
+    const para = layout.querySelector('x-layout-text-frame');
+    return para?.id || null;
+  }, []);
+
+  const handleThreadUnlink = React.useCallback((): void => {
+    const manager = editManagerRef.current;
+    const frameId = resolveThreadParaId();
+    if (manager && frameId) manager.unlinkTextFrame(frameId);
+  }, [resolveThreadParaId]);
+
+  const handleThreadSplit = React.useCallback((): void => {
+    const manager = editManagerRef.current;
+    const frameId = resolveThreadParaId();
+    if (manager && frameId) manager.splitThread(frameId, 'after');
+  }, [resolveThreadParaId]);
+
+  const handleThreadLinkSelected = React.useCallback((): void => {
+    const manager = editManagerRef.current;
+    const frames = selectedLayoutsRef.current.filter((layout) => layout.localName === 'x-layout-frame');
+    if (!manager || frames.length < 2) return;
+    // 선택 순서(selectedLayouts 배열 순서)를 그대로 사용한다 — DOM 트리 순서로
+    // 정렬하면 "선택 순서대로 연결" 라벨과 달리 하단→상단 역방향 연결이 불가능하다.
+    for (let i = 1; i < frames.length; i++) {
+      const ok = manager.linkTextFrames(
+        frames[i - 1] as unknown as LayoutFrameElement,
+        frames[i] as unknown as LayoutFrameElement,
+      );
+      // 거절(target-has-content 등) 시 이후 프레임을 계속 연결하면 엉뚱한
+      // 별개 스레드가 만들어지므로 중단한다.
+      if (!ok) break;
+    }
+  }, []);
+
+  const handleThreadConfirm = React.useCallback((): void => {
+    const manager = editManagerRef.current;
+    if (manager && threadConfirm) {
+      manager.linkTextFrames(threadConfirm.sourceId, threadConfirm.targetId, { force: true });
+    }
+    setThreadConfirm(null);
+  }, [editManagerRef, threadConfirm]);
+
   useEditorKeyboard({
     editManagerRef,
     selectedLayoutsRef,
@@ -1092,6 +1170,9 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
     handleZIndexOrderChange,
     setDeleteConfirmOpen,
     deleteConfirmOpen,
+    onToggleThreadConnectors: handleToggleThreadConnectors,
+    ensureSpreadMounted,
+    resolveThreadPageId,
   });
 
   React.useEffect(() => {
@@ -1251,12 +1332,38 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
         }
       }
     };
+    const handleThreadChange = (event: EditManagerEvent): void => {
+      if (event.threadChangeDetail?.kind === 'reject') {
+        const reason = event.threadChangeDetail.reason;
+        if (reason === 'target-has-content' && event.threadChangeDetail.sourceId && event.threadChangeDetail.targetId) {
+          setThreadConfirm({
+            sourceId: event.threadChangeDetail.sourceId,
+            targetId: event.threadChangeDetail.targetId,
+          });
+          return;
+        }
+        const messages: Record<string, string> = {
+          'target-threaded': '대상 프레임이 이미 다른 스레드에 연결되어 있습니다.',
+          'same-story': '이미 같은 스레드에 속한 프레임입니다.',
+          self: '같은 프레임끼리는 연결할 수 없습니다.',
+          locked: '잠긴 프레임은 연결할 수 없습니다.',
+          'not-found': '프레임을 찾을 수 없습니다.',
+          invalid: '잘못된 연결 위치입니다.',
+        };
+        console.warn(`[스레드 연결 실패] ${messages[reason ?? ''] ?? reason ?? '알 수 없는 사유'}`);
+        return;
+      }
+      handleMutation(event);
+      setThreadRevision((v) => v + 1);
+    };
+
     manager.addEventListener('textChange', handleTextChange);
     manager.addEventListener('layoutMove', handleMutation);
     manager.addEventListener('layoutResize', handleMutation);
     manager.addEventListener('layoutAdd', handleMutation);
     manager.addEventListener('layoutRemove', handleMutation);
     manager.addEventListener('framePropertyChange', handleFramePropertyChange);
+    manager.addEventListener('threadChange', handleThreadChange);
     return () => {
       manager.removeEventListener('textChange', handleTextChange);
       manager.removeEventListener('layoutMove', handleMutation);
@@ -1264,6 +1371,7 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
       manager.removeEventListener('layoutAdd', handleMutation);
       manager.removeEventListener('layoutRemove', handleMutation);
       manager.removeEventListener('framePropertyChange', handleFramePropertyChange);
+      manager.removeEventListener('threadChange', handleThreadChange);
       if (pendingSyncRafRef.current !== null) {
         cancelAnimationFrame(pendingSyncRafRef.current);
         pendingSyncRafRef.current = null;
@@ -1489,6 +1597,21 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
     [selectedLayouts],
   );
 
+  const threadActionState = React.useMemo(() => {
+    const manager = editManagerRef.current;
+    const layout = selectedLayouts[0];
+    const para = layout && layout.localName === 'x-layout-frame'
+      ? layout.querySelector('x-layout-text-frame')
+      : null;
+    const frameId = para?.id || null;
+    const state = manager && frameId ? manager.getThreadState(frameId) : null;
+    return {
+      canUnlink: state !== null && state.totalFrames > 1,
+      canSplit: state !== null && state.index < state.totalFrames - 1,
+      canLinkSelected: selectedLayouts.filter((l) => l.localName === 'x-layout-frame').length >= 2,
+    };
+  }, [selectionKey, selectedLayouts, threadRevision]);
+
   return (
     <EditManagerProvider editManager={editManagerForProvider}>
       <div
@@ -1525,6 +1648,14 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
             paragraphStyle={selectionParagraphStyle}
             onParagraphStyleChange={handlePopoverParagraphStyleChange}
             textFrameFrameCount={textFrameFrameCount}
+            showThreadConnectors={showThreadConnectors}
+            onToggleThreadConnectors={handleToggleThreadConnectors}
+            threadCanUnlink={threadActionState.canUnlink}
+            threadCanSplit={threadActionState.canSplit}
+            threadCanLinkSelected={threadActionState.canLinkSelected}
+            onThreadUnlink={handleThreadUnlink}
+            onThreadSplit={handleThreadSplit}
+            onThreadLinkSelected={handleThreadLinkSelected}
             imageStyle={selectionImageStyle}
             onImageStyleChange={handlePopoverImageStyleChange}
             imageFrameCount={imageFrameCount}
@@ -1613,6 +1744,15 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
               widthFitScale={widthFitScale}
             />
 
+            {!isViewer && (
+              <ThreadStatusChip
+  manager={editManagerForProvider}
+  revision={threadRevision}
+  ensureSpreadMounted={ensureSpreadMounted}
+  resolveThreadPageId={resolveThreadPageId}
+/>
+            )}
+
             {!isViewer && <PlaceGunPanel />}
           </div>
 
@@ -1698,6 +1838,23 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
             </AlertDialogContent>
           </AlertDialog>
         )}
+
+        <AlertDialog open={threadConfirm !== null} onOpenChange={(open) => { if (!open) setThreadConfirm(null); }}>
+          <AlertDialogContent>
+            <AlertDialogHeader>
+              <AlertDialogTitle>대상 프레임에 텍스트가 있습니다</AlertDialogTitle>
+              <AlertDialogDescription>
+                연결하면 대상 프레임의 기존 텍스트가 삭제되고, 넘친 텍스트가 이어집니다. 계속할까요?
+              </AlertDialogDescription>
+            </AlertDialogHeader>
+            <AlertDialogFooter>
+              <AlertDialogCancel>취소</AlertDialogCancel>
+              <AlertDialogAction variant="destructive" onClick={handleThreadConfirm}>
+                연결
+              </AlertDialogAction>
+            </AlertDialogFooter>
+          </AlertDialogContent>
+        </AlertDialog>
 
         {!isViewer && (
           <AlertDialog open={flipLayoutConfirmOpen} onOpenChange={setFlipLayoutConfirmOpen}>

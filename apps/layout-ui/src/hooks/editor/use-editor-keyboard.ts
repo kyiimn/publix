@@ -1,5 +1,5 @@
 import * as React from 'react';
-import type { EditManager, LayoutElement } from 'layout-element/react';
+import type { EditManager, LayoutElement, LayoutFrameElement } from 'layout-element/react';
 import { ZOOM_SLIDER_MIN, ZOOM_SLIDER_MAX, ZOOM_WHEEL_STEP, type ToolbarMode } from '@/components/editor';
 import type { ZIndexOrder } from '@/components/editor/ribbon';
 
@@ -30,6 +30,12 @@ type UseEditorKeyboardOptions = {
   setDeleteConfirmOpen: React.Dispatch<React.SetStateAction<boolean>>;
   /** 삭제 확인 다이얼로그 현재 열림 여부. */
   deleteConfirmOpen: boolean;
+  /** 스레드 연결선 표시 토글 핸들러 (Ctrl/Cmd+Alt+Y). */
+  onToggleThreadConnectors?: () => void;
+  /** 스레드 체인 이동 시 가상화(parked)된 면을 마운트하는 함수. */
+  ensureSpreadMounted?: (pageId: string) => void;
+  /** 문단 id → 소속 페이지 id 해석 함수 (스레드 체인 이동 시). */
+  resolveThreadPageId?: (frameId: string) => string | null;
 };
 
 /**
@@ -83,6 +89,9 @@ export const useEditorKeyboard = ({
   handleZIndexOrderChange,
   setDeleteConfirmOpen,
   deleteConfirmOpen,
+  onToggleThreadConnectors,
+  ensureSpreadMounted,
+  resolveThreadPageId,
 }: UseEditorKeyboardOptions): void => {
   React.useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent): void => {
@@ -190,6 +199,41 @@ export const useEditorKeyboard = ({
             e.preventDefault();
             setToolbarMode('select');
             return;
+          }
+        }
+      }
+      // 스레드 단축키: Ctrl/Cmd+Alt+Y 연결선 토글, Ctrl/Cmd+Alt+PageUp/Down 체인 이동.
+      if ((e.ctrlKey || e.metaKey) && e.altKey) {
+        const manager = editManagerRef.current;
+        if (manager && (e.key === 'y' || e.key === 'Y')) {
+          e.preventDefault();
+          onToggleThreadConnectors?.();
+          return;
+        }
+        if (manager && (e.key === 'PageDown' || e.key === 'PageUp')) {
+          const layout = selectedLayoutsRef.current[0];
+          const para = layout && layout.localName === 'x-layout-frame'
+            ? (layout.querySelector('x-layout-text-frame') as HTMLElement | null)
+            : null;
+          const frameId = para?.id ?? null;
+          const state = frameId ? manager.getThreadState(frameId) : null;
+          if (state && frameId) {
+            const story = manager.getStories().find((s) => (s.textFrameIds ?? []).includes(frameId));
+            const ids = story?.textFrameIds ?? [];
+            const targetId = e.shiftKey
+              ? (e.key === 'PageDown' ? (ids[ids.length - 1] ?? null) : (ids[0] ?? null))
+              : (e.key === 'PageDown' ? state.nextId : state.prevId);
+            if (targetId) {
+              e.preventDefault();
+              const pageId = resolveThreadPageId?.(targetId);
+              if (pageId) ensureSpreadMounted?.(pageId);
+              const frameEl = document.getElementById(targetId)?.parentElement as LayoutFrameElement | null;
+              if (frameEl) {
+                manager.selectLayout(frameEl);
+                frameEl.scrollIntoView({ block: 'center' });
+              }
+              return;
+            }
           }
         }
       }

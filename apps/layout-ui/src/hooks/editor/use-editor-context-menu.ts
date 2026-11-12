@@ -124,6 +124,10 @@ export type UseEditorContextMenuOptions = {
   onEqualizeColWidth: () => void;
   /** 행 높이 균등분할 콜백. */
   onEqualizeRowHeight: () => void;
+  /** 가상화(parked)된 면을 마운트하는 함수 (스레드 체인 이동 시). */
+  ensureSpreadMounted?: (pageId: string) => void;
+  /** 문단 id → 소속 페이지 id 해석 함수 (스레드 체인 이동 시). */
+  resolveThreadPageId?: (frameId: string) => string | null;
 };
 
 export type UseEditorContextMenuResult = {
@@ -193,6 +197,8 @@ export const useEditorContextMenu = ({
   onUnmerge,
   onEqualizeColWidth,
   onEqualizeRowHeight,
+  ensureSpreadMounted,
+  resolveThreadPageId,
 }: UseEditorContextMenuOptions): UseEditorContextMenuResult => {
   const enabled = role === 'layout' || role === 'template' || role === 'header';
   const [open, setOpen] = React.useState(false);
@@ -600,6 +606,52 @@ export const useEditorContextMenu = ({
     closePatternDialog();
   }, [mediaUid, patternDialog, closePatternDialog]);
 
+  const handleThreadUnlink = React.useCallback((): void => {
+    const manager = editManager.current;
+    const target = targetRef.current;
+    const para = target ? resolveTextFrameFromLayout(target) : null;
+    close();
+    if (manager && para) manager.unlinkTextFrame(para);
+  }, [editManager, close]);
+
+  const handleThreadSplit = React.useCallback((): void => {
+    const manager = editManager.current;
+    const target = targetRef.current;
+    const para = target ? resolveTextFrameFromLayout(target) : null;
+    close();
+    if (manager && para) manager.splitThread(para, 'after');
+  }, [editManager, close]);
+
+  const handleThreadLinkSelected = React.useCallback((): void => {
+    const manager = editManager.current;
+    const frames = selectedLayoutsRef.current.filter(
+      (layout): layout is LayoutFrameElement => layout instanceof LayoutFrameElement,
+    );
+    close();
+    if (!manager || frames.length < 2) return;
+    for (let i = 1; i < frames.length; i++) {
+      const ok = manager.linkTextFrames(frames[i - 1]!, frames[i]!);
+      if (!ok) break;
+    }
+  }, [editManager, close, selectedLayoutsRef]);
+
+  const handleThreadNavigate = React.useCallback((direction: 'prev' | 'next'): void => {
+    const manager = editManager.current;
+    const target = targetRef.current;
+    const para = target ? resolveTextFrameFromLayout(target) : null;
+    const state = manager && para ? manager.getThreadState(para) : null;
+    close();
+    if (!manager || !state) return;
+    const targetId = direction === 'prev' ? state.prevId : state.nextId;
+    if (!targetId) return;
+    const pageId = resolveThreadPageId?.(targetId);
+    if (pageId) ensureSpreadMounted?.(pageId);
+    const frame = document.getElementById(targetId)?.parentElement as LayoutFrameElement | null;
+    if (!frame) return;
+    manager.selectLayout(frame);
+    frame.scrollIntoView({ block: 'center' });
+  }, [editManager, close, ensureSpreadMounted, resolveThreadPageId]);
+
   // ── 메뉴 항목 memo ───────────────────────────────────────────────
   // 우클릭 메뉴: 역할(선택 안함 포함) + 위치 모드 + 삭제 + 단일 선택 시 정보 표시.
   // 멀티 선택이면 모든 프레임의 역할/position이 같을 때만 체크 표시한다.
@@ -729,6 +781,28 @@ export const useEditorContextMenu = ({
           menuItems.push({ type: 'item', label: '단 설정', onSelect: handleOpenColumnSettingDialog });
         }
         menuItems.push({ type: 'item', label: '텍스트 속성', onSelect: handleOpenTextStyleDialog });
+        const threadManager = editManager.current;
+        const threadPara = target ? resolveTextFrameFromLayout(target) : null;
+        const threadState = threadManager && threadPara ? threadManager.getThreadState(threadPara) : null;
+        const threadItems: ContextMenuItemDescriptor[] = [];
+        if (selected.length >= 2) {
+          threadItems.push({ type: 'item', label: '선택 순서대로 연결', onSelect: handleThreadLinkSelected });
+        }
+        if (threadState && threadState.totalFrames > 1) {
+          threadItems.push({ type: 'item', label: '연결 해제', onSelect: handleThreadUnlink });
+        }
+        if (threadState && threadState.index < threadState.totalFrames - 1) {
+          threadItems.push({ type: 'item', label: '이후 분할', onSelect: handleThreadSplit });
+        }
+        if (threadState?.prevId) {
+          threadItems.push({ type: 'item', label: '이전 프레임으로', onSelect: () => handleThreadNavigate('prev') });
+        }
+        if (threadState?.nextId) {
+          threadItems.push({ type: 'item', label: '다음 프레임으로', onSelect: () => handleThreadNavigate('next') });
+        }
+        if (threadItems.length > 0) {
+          menuItems.push({ type: 'submenu', label: '스레드', items: threadItems });
+        }
         menuItems.push({ type: 'separator' });
       }
       if (contentType === 'image') {
@@ -749,7 +823,7 @@ export const useEditorContextMenu = ({
     }
 
     return menuItems;
-  }, [applyRole, applyPosition, applyExpandPush, handleDelete, handleZIndexOrder, handleMerge, handleUnmerge, handleEqualizeColWidth, handleEqualizeRowHeight, handleTableInsert, handleTableDeleteRequest, handleSaveElementPattern, handleSaveStylePattern, handleOpenTextStyleDialog, handleOpenColumnSettingDialog, handleOpenFrameStyleDialog, handleOpenImageStyleDialog, handleOpenTdStyleDialog, canMerge, canUnmerge, canEqualize, contentType, singleSelection, open, selectedLayoutsRef]);
+  }, [applyRole, applyPosition, applyExpandPush, handleDelete, handleZIndexOrder, handleMerge, handleUnmerge, handleEqualizeColWidth, handleEqualizeRowHeight, handleTableInsert, handleTableDeleteRequest, handleSaveElementPattern, handleSaveStylePattern, handleOpenTextStyleDialog, handleOpenColumnSettingDialog, handleOpenFrameStyleDialog, handleOpenImageStyleDialog, handleOpenTdStyleDialog, handleThreadUnlink, handleThreadSplit, handleThreadLinkSelected, handleThreadNavigate, canMerge, canUnmerge, canEqualize, contentType, singleSelection, open, selectedLayoutsRef]);
 
   return {
     open,

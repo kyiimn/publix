@@ -4,3 +4,4 @@ export * from './image-style-ribbon-group';
 export * from './shared';
 export * from './table-ribbon-group';
 export * from './text-style-ribbon-group';
+export * from './thread-ribbon-group';

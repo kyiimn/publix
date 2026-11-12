@@ -126,6 +126,11 @@ export type EditorMetadata = {
    * placeholder 테두리 표시 여부.
    */
   showPlaceholderBorders?: boolean;
+
+  /**
+   * 스레드 연결선 표시 여부 (휘발성 UI 프리퍼런스 — 엔진 데이터에 저장되지 않음).
+   */
+  showThreadConnectors?: boolean;
 };
 
 /**
