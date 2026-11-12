@@ -32,7 +32,7 @@ export function RibbonTabList({
   ...props
 }: RibbonTabListProps): React.ReactElement {
   return (
-    <div role="tablist" className={cn('flex items-end gap-1 px-2 pt-1', className)} {...props}>
+    <div role="tablist" className={cn('flex items-end gap-1 px-4 pt-1', className)} {...props}>
       {children}
     </div>
   );
