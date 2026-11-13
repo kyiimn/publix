@@ -58,6 +58,37 @@ Every component/icon directory exposes an `index.ts` barrel as its single import
 - **Never re-export a symbol a regular file merely imported** (no pass-through shims, e.g. `export { cn } from '@publix/ui'`).
 - Inside a directory, import siblings via relative paths (`./`, `../`) to avoid circular imports.
 
+## Thread Editing UI (지면편집 — P5)
+
+수동 스레딩 UI는 엔진(`layout-element`)이 소유한 API·포트·드래그·연결선을 **소비만**
+한다. 호스트는 메뉴/리본/칩/단축키/프리퍼런스와 undo 연동을 담당한다.
+
+| 파일 | 역할 |
+|---|---|
+| `src/components/editor/layout-editor.tsx` | `threadChange` → `handleMutation`(reject 무시) **undo 스냅샷**. `showThreadConnectors` 상태/이펙트/메타데이터/prop 배선. 연결 해제·이후 분할·선택 순서 연결 핸들러. `ThreadStatusChip` 렌더 |
+| `src/hooks/editor/use-editor-context-menu.ts` | 텍스트프레임 대상 `스레드` 서브메뉴 — `선택 순서대로 연결`(2+ 선택, 문서 순서 정렬) / `연결 해제` / `이후 분할` / `이전 프레임으로` / `다음 프레임으로` (`getThreadState` 기반 조건부) |
+| `src/components/editor/ribbon/thread-ribbon-group.tsx` | 텍스트 탭 `스레드` 그룹 — 연결선 토글(Eye/EyeOff) / 선택 연결 / 연결 해제 / 이후 분할 |
+| `src/components/editor/thread-status-chip.tsx` | 좌하단 "오버셋 N개 스토리" 칩 — tail 엔진 집계, 클릭 시 해당 프레임 선택+스크롤 (`thread-status-chip.test.tsx`) |
+| `src/hooks/editor/use-editor-keyboard.ts` | `Ctrl/Cmd+Alt+Y` 연결선 토글 · `Ctrl/Cmd+Alt+PageUp/Down` 체인 이전/다음(+`Shift` 처음/끝) — 선택+`scrollIntoView` |
+| `src/lib/editor-metadata.ts` | `showThreadConnectors?: boolean` 영속화 — 로드 시 매니저 복원, 토글 시 `onDirtyChange` |
+
+`src/components/editor/editor-ribbon.tsx`(props + 텍스트 탭 렌더)와 `src/components/editor/ribbon/index.ts`도 배선한다.
+
+**데이터/이벤트 계약**
+
+- 스토리 조회는 `EditManager.getStories()` — `PageEngine.data.stories`는 폐기 레거시
+  (항상 빈 값)이므로 사용 금지.
+- 연결선 표시 토글은 엔진 `EditManager.showThreadConnectors`(휘발성) + 호스트
+  프리퍼런스(`editorMetadata.showThreadConnectors`) 영속화.
+- undo는 `threadChange` → `handleMutation` → `scheduleDataSync` → `pushSnapshot` 경로.
+  `reject`는 스냅샷을 만들지 않는다. `pageData`가 `DocumentData.stories`를 포함하므로
+  undo/redo는 `element.data` 재주입으로 동작한다.
+- v1 링크 대상은 무소속/1프레임 스토리만 — 병합·동일 스토리 재정렬은 P6. 콘텐츠 보유
+  대상 거절(`target-has-content`)은 `reject` 이벤트로 통보된다.
+
+**검증**: `pnpm vitest run` — `thread-status-chip` 포함 **169/169**(10 files, P5 시점).
+엔진 계약·검증은 `packages/layout-element/docs/TEXT_ENGINE.md` §28.7.
+
 ## Decisions Log
 
 | Date | Decision | Reason |
@@ -68,5 +99,6 @@ Every component/icon directory exposes an `index.ts` barrel as its single import
 | 2026-10-05 | UI components extracted to `@publix/ui` package | Single source of truth shared with system-ui |
 | 2026-11-11 | 지면편집에 페이지 가상화 통합(스프레드 단위, `use-page-mount-manager` 훅) | 다중 면 문서 스케일 대응 — 뷰포트 밖 면 DOM을 마운트 윈도우로 교환, 엔진 트리·스레딩·printPostData는 유지 |
 | 2026-11-11 | dev-playground 리소스 폴백(테스트 전용 우회) | 백엔드/인증 없는 개발 환경에서도 플레이그라운드 구동 — API 우선 → 실패 시 정적 폴백(색상 인라인 + vite dev 미들웨어 폰트), 프로덕션 빌드 무영향 |
+| 2026-11-12 | 지면편집 스레드 편집 UI 통합(컨텍스트 메뉴·`ThreadRibbonGroup`·`ThreadStatusChip`·단축키·`editorMetadata` 영속화) | InDesign식 수동 스레딩 워크플로를 호스트에 노출 — 엔진 API·포트·연결선(P0~P4)은 `layout-element` 소유, 호스트는 소비만 한다 |
 | 2025-07-08 | No ESLint | TypeScript 7 RC not yet supported by typescript-eslint |
 | 2025-07-08 | TanStack Router (file-based) added | Future pages/routes needed; file-based routing scales well |
