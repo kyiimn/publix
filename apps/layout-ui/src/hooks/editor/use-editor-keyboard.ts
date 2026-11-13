@@ -1,7 +1,7 @@
 import * as React from 'react';
 import { LayoutFrameElement, type EditManager, type LayoutElement } from 'layout-element/react';
 import { ZOOM_SLIDER_MIN, ZOOM_SLIDER_MAX, ZOOM_WHEEL_STEP, type ToolbarMode } from '@/components/editor';
-import type { ZIndexOrder } from '@/components/editor/ribbon';
+import type { ZIndexOrder } from 'layout-element';
 import { deriveLockupActionState } from '@/lib/lockup-actions';
 
 type UseEditorKeyboardOptions = {

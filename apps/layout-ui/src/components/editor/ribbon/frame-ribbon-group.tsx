@@ -39,7 +39,8 @@ import {
   BorderStyleDottedIcon,
   BorderStyleDashedIcon,
 } from '@/icons';
-import { type ZIndexOrder, type RibbonColorOption, getColorHex } from './shared';
+import type { ZIndexOrder } from 'layout-element';
+import { type RibbonColorOption, getColorHex } from './shared';
 import { type PartialFrameStyle, type FrameStyle } from '@/components/editor/popover';
 import type { FrameDimensions } from '@/components/editor/layout-editor-utils';
 

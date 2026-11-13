@@ -26,16 +26,6 @@ export type RibbonStylePresetOption = {
 };
 
 /**
- * z-index 순서 변경 방향.
- * - `'bring-to-front'`: 맨 앞으로 (최대 z-index + 1)
- * - `'bring-forward'`: 앞으로 (바로 앞 형제 z-index + 1)
- * - `'send-backward'`: 뒤로 (바로 뒤 형제 z-index - 1)
- * - `'send-to-back'`: 맨 뒤로 (최소 z-index - 1)
- * @readonly
- */
-export type ZIndexOrder = 'bring-to-front' | 'bring-forward' | 'send-backward' | 'send-to-back';
-
-/**
  * 색상 옵션 목록에서 이름에 해당하는 hex 색상을 조회한다.
  *
  * @param options - 색상 옵션 배열

@@ -20,6 +20,7 @@ import {
   type RibbonStylePresetOption,
 } from '@/components/editor/ribbon';
 import type { FramePosition, FrameBorderStyle } from 'layout-element/react';
+import type { ZIndexOrder } from 'layout-element';
 import type { PartialFrameStyle, PartialImageStyle, PartialTdStyle } from '@/components/editor/popover';
 import type { TableBorderSide, TableBorderFaceValue, TableDiagonalSide } from '@/components/editor/table-border-utils';
 import { fetchApi } from '@publix/core';
@@ -44,7 +45,7 @@ type EditorRibbonProps = {
   onPositionChange: (position: FramePosition) => void;
   selectedLayoutCount: number;
   onDeleteClick: () => void;
-  onZIndexOrderChange: (order: 'bring-to-front' | 'bring-forward' | 'send-backward' | 'send-to-back') => void;
+  onZIndexOrderChange: (order: ZIndexOrder) => void;
   lockupSelected: boolean;
   lockupMemberSelected: boolean;
   canCreateLockup: boolean;

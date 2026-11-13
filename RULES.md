@@ -467,34 +467,40 @@ When changing zIndex in the layout editing UI, it MUST NOT exceed `Z_INDEX_MAX_L
 - **Direct input**: show a validation error and reject values above `90000`.
 - **Negative values**: not allowed. Minimum is `0`.
 
-### Exclusion rule when reordering (MANDATORY)
+### Reorder policy ownership (MANDATORY)
 
-When `handleZIndexOrderChange` (`apps/layout-ui/src/components/editor/layout-editor.tsx`) computes a new z-index from the sibling boxes' z-index distribution, **the following MUST be excluded from the comparison set**:
+z-order reorder policy is owned by the engine — `buildZOrderDocument`
+(`packages/layout-element/src/engine/z-order.ts`). Hosts call
+`EditManager.reorderSelectedLayouts(order)` and, for cross-page span
+create/expand/collapse, `EditManager.applyCrossPageSpan(frameIds, partial, options)`
+(which assembles the descriptor and absorbs the front-placement in one commit).
+`normalizeSpanZ(frameId)` is a lower-level entry that only normalizes z for an
+already-committed descriptor. Hosts MUST NOT recompute z from the sibling DOM
+distribution or call per-frame `frame.zIndex = …` loops — that produces N
+events/N layouts and intermediate undo snapshots.
+
+The engine applies the following exclusion rules; they MUST NOT be removed:
 
 1. **Elements with `lock === true`** — locked boxes must not participate in z-index ordering.
 2. **Elements with `zIndex >= Z_INDEX_MAX_LAYOUT` (90000)** — boxes in the reserved range (role-fixed z-index `91000`/`91001`, UI handles `99997`~`99999`, etc.) must be excluded.
+3. **Frames with role `ad`/`header`** — reserved-band targets are never reordered.
+4. **Clamp** every new z to `0` ~ `Z_INDEX_MAX_LAYOUT`.
+5. **Cross-page span frames** — the comparison set is the union of all involved pages' children (owner page + right `destCount` pages), so the span is ordered against the opposite page too.
 
-```typescript
-// Correct — exclude locked and reserved-range siblings
-const siblingZIndices = children
-  .filter((c) => !c.lock && (c.zIndex ?? 0) < Z_INDEX_MAX_LAYOUT)
-  .map((c) => c.zIndex ?? 0)
-  .filter((z, i, arr) => arr.indexOf(z) === i)
-  .sort((a, b) => a - b);
-```
-
-Removing this constraint lets locked boxes or ad/page-header boxes become the baseline for normal reordering, causing bugs where z-index exceeds 90000 or locked elements get reordered.
+Removing these constraints lets locked boxes or ad/page-header boxes become the
+baseline for normal reordering, causing bugs where z-index exceeds 90000 or locked
+elements get reordered.
 
 ### Do / Don't
 
 - **Do** keep layout element z-index within `0` ~ `90000`
 - **Do** reference the `Z_INDEX_MAX_LAYOUT` constant for validation (no magic number `90000`)
 - **Do** clamp UI input so out-of-range values never reach stored data
-- **Do** exclude siblings with `lock === true` and `zIndex >= Z_INDEX_MAX_LAYOUT` when reordering
+- **Do** delegate reorder policy to `buildZOrderDocument` via the engine API
 - **Don't** store z-index values >= `90001` in layout data (reserved range)
 - **Don't** assign negative z-index values
 - **Don't** hardcode reserved range values in CSS `z-index` (use the constants)
-- **Don't** remove the lock/reserved-range exclusion filter in reorder routines — it causes unintended z-index overflow and locked-element reorder bugs
+- **Don't** remove the lock/reserved-range exclusion filter in the engine reorder routine — it causes unintended z-index overflow and locked-element reorder bugs
 ---
 
 ## SELECT {#select}

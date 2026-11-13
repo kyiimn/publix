@@ -105,11 +105,9 @@ Every component/icon directory exposes an `index.ts` barrel as its single import
 | `src/hooks/editor/use-editor-keyboard.ts` | `Ctrl/Cmd+G` 묶기 · `Ctrl/Cmd+Shift+G` 풀기 |
 | `src/components/editor/editor-shortcut-data.ts` | 단축키 도움말 등록 |
 | `src/components/editor/popover/frame-style-dialog.tsx` | `lockupSelected` 시 개별 프레임 속성 비활성 |
-| `src/hooks/editor/use-editor-popover-handlers.ts` | position 변경 시 `convertLockupPosition` 단위 변환 우선 |
-| `src/components/editor/layout-editor-utils.ts` | `applyLockupZIndexOrderChange` — lockup 유닛 z 재정렬 |
+| `src/hooks/editor/use-editor-popover-handlers.ts` | position 변경 시 `convertLockupPosition` 단위 변환 우선 · z-order는 `reorderSelectedLayouts` 위임 · 걸침 생성/확장/축소는 `applyCrossPageSpan` 위임 |
 | `src/hooks/editor/use-editor-clipboard.ts` | 붙여넣기 `lockupId` 제거 + `pruneLockups()` |
-| `src/components/editor/layout-editor.tsx` | `lockupChange` 히스토리 배선 |
-| `src/components/editor/lockup-z-order.test.ts` | 유닛 z 재정렬 회귀(vitest/jsdom) |
+| `src/components/editor/layout-editor.tsx` | `lockupChange`/`zOrderChange` 히스토리 배선 |
 
 **계약**
 
@@ -124,9 +122,10 @@ Every component/icon directory exposes an `index.ts` barrel as its single import
   신규 lockup API는 구조적 타입 캐스트(`LockupCapableManager`)로 접근하며,
   재빌드 후 정식 타입으로 교체한다.
 
-**검증**: `pnpm vitest run` — `lockup-z-order` 5 + `layout-editor-utils` 11 =
-16/16 (2026-11-13). 엔진/브라우저 하네스는
-`packages/layout-element/scripts/verify-lockup*.mjs`.
+**검증**: `pnpm vitest run` — `layout-editor-utils` 11 (2026-11-13). z-order/
+lockup 정책·걸침·transition은 `packages/layout-element/src/engine/`의
+`z-order.test.ts`(21) · `z-order-engine.test.ts`(4) ·
+`cross-page-transition.test.ts`(6) — 총 31 (2026-11-13).
 
 ## Decisions Log
 

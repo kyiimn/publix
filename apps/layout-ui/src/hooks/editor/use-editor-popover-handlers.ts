@@ -1,5 +1,6 @@
 import * as React from 'react';
 import {
+  LayoutFrameElement,
   TEXT_INLINE_STYLE_FIELDS,
   type EditManager,
   type LayoutElement,
@@ -18,10 +19,11 @@ import {
   applyPopoverTdStyle,
   computeSelectionTdStyle,
   resolveTdsFromLayouts,
-  applyZIndexOrderChange,
+  beginMutationBatch,
+  endMutationBatch,
   type ColumnSetting,
 } from '@/components/editor';
-import type { ZIndexOrder } from '@/components/editor/ribbon';
+import type { ZIndexOrder } from 'layout-element';
 import type { PartialFrameStyle, PartialImageStyle, PartialTdStyle } from '@/components/editor/popover';
 import type { LayoutTableCellElement } from 'layout-element';
 
@@ -268,21 +270,53 @@ export const useEditorPopoverHandlers = ({
   const handlePopoverFrameStyleChange = React.useCallback(
     (partial: PartialFrameStyle): void => {
       if (selectedLayouts.length < 1) return;
-      const manager = editManagerRef.current as (EditManager & {
-        getLockupState?: () => { uid: string } | null;
-        convertLockupPosition?: (uid: string, targetPosition: PartialFrameStyle['position']) => boolean;
-      }) | null;
-      const lockup = manager?.getLockupState?.();
-      if (partial.position !== undefined && lockup && manager?.convertLockupPosition?.(lockup.uid, partial.position)) {
+      const manager = editManagerRef.current;
+      const lockup = manager?.getLockupState();
+      if (partial.position !== undefined && lockup && manager?.convertLockupPosition(lockup.uid, partial.position)) {
         const rest = { ...partial };
         delete rest.position;
-        if (Object.keys(rest).length > 0) applyPopoverFrameStyle(selectedLayouts, rest);
+        if (Object.keys(rest).length > 0) {
+          beginMutationBatch();
+          try {
+            applyPopoverFrameStyle(selectedLayouts, rest);
+          } finally {
+            endMutationBatch();
+          }
+        }
         // lockupChange 리스너가 스냅샷을 push한다 — 이중 push 금지.
         syncPageDataFromElement();
         recomputeSelectionFrameStyle(selectedLayouts);
         return;
       }
-      applyPopoverFrameStyle(selectedLayouts, partial);
+
+      const { crossPageCount, crossPageDestWidth, crossPageDestWidthMm, ...frameFields } = partial;
+      const touchesCrossPage = crossPageCount !== undefined
+        || crossPageDestWidth !== undefined
+        || crossPageDestWidthMm !== undefined;
+
+      if (Object.keys(frameFields).length > 0) {
+        beginMutationBatch();
+        try {
+          applyPopoverFrameStyle(selectedLayouts, frameFields);
+        } finally {
+          endMutationBatch();
+        }
+      }
+
+      if (touchesCrossPage && manager) {
+        const frameIds = selectedLayouts
+          .filter((layout): layout is LayoutFrameElement => layout instanceof LayoutFrameElement && !!layout.id)
+          .map(layout => layout.id!);
+        // 명시적 zIndex 입력은 사용자 값 우선 — 걸침 자동 배치로 덮지 않는다.
+        const placement = partial.zIndex === undefined ? 'front' : 'preserve';
+        const committed = manager.applyCrossPageSpan(
+          frameIds,
+          { crossPageCount, crossPageDestWidth, crossPageDestWidthMm },
+          { placement, positionChanged: partial.position !== undefined },
+        );
+        if (committed) return;
+      }
+
       syncPageDataFromElement();
       pushSnapshot();
       recomputeSelectionFrameStyle(selectedLayouts);
@@ -292,13 +326,9 @@ export const useEditorPopoverHandlers = ({
 
   const handleZIndexOrderChange = React.useCallback(
     (order: ZIndexOrder): void => {
-      if (selectedLayouts.length < 1) return;
-      applyZIndexOrderChange(selectedLayouts, order);
-      syncPageDataFromElement();
-      pushSnapshot();
-      recomputeSelectionFrameStyle(selectedLayouts);
+      editManagerRef.current?.reorderSelectedLayouts(order);
     },
-    [selectedLayouts, syncPageDataFromElement, pushSnapshot, recomputeSelectionFrameStyle],
+    [editManagerRef],
   );
 
   const handlePopoverImageStyleChange = React.useCallback(

@@ -23,7 +23,6 @@ import {
 import {
   LayoutTextFrameElement,
   LayoutFrameElement,
-  LayoutPageElement,
   LayoutImageElement,
   LayoutTableCellElement,
   Z_INDEX_MAX_LAYOUT,
@@ -736,186 +735,6 @@ export const computeSelectionImageStyle = (layouts: readonly LayoutElement[]): P
 };
 
 /**
- * lockup 선택을 하나의 z 유닛으로 재정렬한다.
- *
- * 멤버 전원에 동일한 새 z를 부여하고, bring-forward/send-backward에서는 인접
- * 유닛의 모든 멤버 z를 현재 z로 스왑한다. lock/예약 z 유닛은 비교에서 제외한다.
- *
- * @param frames - lockup 멤버 프레임 (전원 선택)
- * @param order - z-index 변경 방향
- * @returns void
- * @throws 없음
- */
-const applyLockupZIndexOrderChange = (
-  frames: readonly LayoutFrameElement[],
-  order: 'bring-to-front' | 'bring-forward' | 'send-backward' | 'send-to-back',
-): void => {
-  const parent = frames[0]?.parentElement;
-  if (!parent) return;
-
-  const currentZ = frames[0]!.zIndex;
-  const unitIds = new Set(frames.map(frame => frame.id));
-  const siblings = (parent instanceof LayoutPageElement
-    ? parent.items
-    : parent.items.filter((c): c is LayoutFrameElement => c instanceof LayoutFrameElement)
-  ).filter(c => !unitIds.has(c.id) && !c.lock && (c.zIndex ?? 0) < Z_INDEX_MAX_LAYOUT);
-
-  const higher = siblings
-    .map(s => s.zIndex)
-    .filter(z => z > currentZ)
-    .sort((a, b) => a - b);
-  const lower = siblings
-    .map(s => s.zIndex)
-    .filter(z => z < currentZ)
-    .sort((a, b) => b - a);
-
-  let newZ = currentZ;
-  switch (order) {
-    case 'bring-to-front': {
-      const maxZ = higher.length > 0 ? higher[higher.length - 1]! : currentZ;
-      newZ = currentZ >= maxZ ? currentZ : maxZ + 1;
-      break;
-    }
-    case 'bring-forward': {
-      if (higher.length > 0) {
-        const targetZ = higher[0]!;
-        for (const sibling of siblings) {
-          if (sibling.zIndex === targetZ) sibling.zIndex = currentZ;
-        }
-        newZ = targetZ;
-      }
-      break;
-    }
-    case 'send-backward': {
-      if (lower.length > 0) {
-        const targetZ = lower[0]!;
-        for (const sibling of siblings) {
-          if (sibling.zIndex === targetZ) sibling.zIndex = currentZ;
-        }
-        newZ = targetZ;
-      }
-      break;
-    }
-    case 'send-to-back': {
-      const minZ = lower.length > 0 ? lower[lower.length - 1]! : currentZ;
-      newZ = currentZ <= minZ ? currentZ : minZ - 1;
-      break;
-    }
-  }
-
-  const clamped = Math.max(0, Math.min(newZ, Z_INDEX_MAX_LAYOUT));
-  for (const frame of frames) frame.zIndex = clamped;
-};
-
-/**
- * 선택된 프레임의 z-index를 형제 프레임들의 z-index 분포를 기준으로 변경한다.
- * 단순 ±1이 아니라 실제 형제 프레임의 z-index 값을 기준으로 순서를 결정한다.
- * 레이아웃 z-index는 0 ~ Z_INDEX_MAX_LAYOUT(90000) 범위로 클램핑한다.
- *
- * ⚠️ 비교 대상 제외 규칙 (RULES.md#z-index 참조) — 이 필터를 제거하지 마세요:
- * - `lock === true`인 요소 제외 — 잠긴 프레임는 순서 계산에 참여하지 않는다.
- * - `zIndex >= Z_INDEX_MAX_LAYOUT`(90000)인 요소 제외 — 예약 영역(role 고정 z-index 91000/91001, UI 핸들 등)이다.
- * 제거하면 잠긴 요소의 순서가 바뀌거나 z-index가 90000을 초과하는 버그가 발생한다.
- *
- * @param selectedLayouts - 선택된 프레임 배열
- * @param order - z-index 변경 방향
- * @returns void
- * @example
- * // lock된 프레임(z=5)와 예약 z-index 프레임(z=91000)가 있고, 선택 프레임 z=3일 때
- * applyZIndexOrderChange(selectedLayouts, 'bring-to-front'); // 비교 대상에서 lock/예약 제외 → 선택 프레임만 남아 z 유지
- */
-export const applyZIndexOrderChange = (
-  selectedLayouts: readonly LayoutElement[],
-  order: 'bring-to-front' | 'bring-forward' | 'send-backward' | 'send-to-back',
-): void => {
-  const frames = selectedLayouts.filter((l): l is LayoutFrameElement => l instanceof LayoutFrameElement);
-  if (frames.length < 1) return;
-
-  const lockupIdOf = (frame: LayoutFrameElement): string | undefined =>
-    (frame as LayoutFrameElement & { lockupId?: string }).lockupId;
-  // 선택 집합에 lockup 멤버가 하나라도 있으면 lockup 유닛 규칙만 허용한다.
-  // 첫 프레임이 일반 프레임인 혼합 선택이나 여러 lockup 선택도 개별 z 변경으로
-  // 불변식을 깨므로 전부 무연산 처리한다.
-  const selectedLockupIds = new Set<string>();
-  for (const frame of frames) {
-    const id = lockupIdOf(frame);
-    if (id) selectedLockupIds.add(id);
-  }
-  if (selectedLockupIds.size > 0) {
-    if (selectedLockupIds.size !== 1) return;
-    const lockupId = [...selectedLockupIds][0]!;
-    if (!frames.every(frame => lockupIdOf(frame) === lockupId)) return;
-    const parent = frames[0]!.parentElement;
-    const siblingMembers = parent
-      ? Array.from(parent.children).filter(
-        (child): child is LayoutFrameElement =>
-          child instanceof LayoutFrameElement && lockupIdOf(child) === lockupId,
-      )
-      : [];
-    if (siblingMembers.length !== frames.length || frames.length < 2) return;
-    applyLockupZIndexOrderChange(frames, order);
-    return;
-  }
-
-  for (const frame of frames) {
-    const parent = frame.parentElement;
-    if (!parent) continue;
-
-    const siblings = (parent instanceof LayoutPageElement
-      ? parent.items
-      : parent.items.filter((c): c is LayoutFrameElement => c instanceof LayoutFrameElement)
-    ).filter((c) => c !== frame && !c.lock && (c.zIndex ?? 0) < Z_INDEX_MAX_LAYOUT);
-    const currentZ = frame.zIndex;
-
-    const higher = siblings
-      .map((s) => s.zIndex)
-      .filter((z) => z > currentZ)
-      .sort((a, b) => a - b);
-    const lower = siblings
-      .map((s) => s.zIndex)
-      .filter((z) => z < currentZ)
-      .sort((a, b) => b - a);
-
-    let newZ = currentZ;
-
-    switch (order) {
-      case 'bring-to-front': {
-        const maxZ = higher.length > 0 ? higher[higher.length - 1]! : currentZ;
-        newZ = currentZ >= maxZ ? currentZ : maxZ + 1;
-        break;
-      }
-      case 'bring-forward': {
-        if (higher.length > 0) {
-          const targetZ = higher[0]!;
-          for (const targetFrame of siblings.filter((s) => s.zIndex === targetZ)) {
-            targetFrame.zIndex = currentZ;
-          }
-          newZ = targetZ;
-        }
-        break;
-      }
-      case 'send-backward': {
-        if (lower.length > 0) {
-          const targetZ = lower[0]!;
-          for (const targetFrame of siblings.filter((s) => s.zIndex === targetZ)) {
-            targetFrame.zIndex = currentZ;
-          }
-          newZ = targetZ;
-        }
-        break;
-      }
-      case 'send-to-back': {
-        const minZ = lower.length > 0 ? lower[lower.length - 1]! : currentZ;
-        newZ = currentZ <= minZ ? currentZ : minZ - 1;
-        break;
-      }
-    }
-
-    frame.zIndex = Math.max(0, Math.min(newZ, Z_INDEX_MAX_LAYOUT));
-  }
-};
-
-/**
  * Apply a column setting to the selected textFrame layouts.
  *
  * @param textFrameLayouts - Target textFrame elements
@@ -931,65 +750,6 @@ export const applyPopoverColumnSetting = (
     textFrameLayouts[i]!.column = columnValue;
     textFrameLayouts[i]!.gap = gapValue;
   }
-};
-
-/**
- * Apply a partial frame style to the selected frame elements.
- *
- * @param selectedLayouts - Target frame elements
- * @param partial - Partial frame style to apply
- */
-const applyCrossPagePatch = (
-  frames: readonly LayoutFrameElement[],
-  partial: PartialFrameStyle,
-): boolean => {
-  const wantsCount = partial.crossPageCount !== undefined;
-  const wantsDestWidth = partial.crossPageDestWidth !== undefined;
-  const wantsDestWidthMm = partial.crossPageDestWidthMm !== undefined;
-  if (!wantsCount && !wantsDestWidth && !wantsDestWidthMm) return false;
-  let applied = false;
-  let host: { layout?: () => void } | null = null;
-  for (const frame of frames) {
-    if (!(frame.parentElement instanceof LayoutPageElement)) continue;
-    const doc = frame.closest('x-layout-document') as unknown as
-      { crossPageSpan?: boolean; layout?: () => void } | null;
-    if (doc?.crossPageSpan !== true) continue;
-    host = doc;
-    const data = frame.data as unknown as FrameDataWithSpan;
-    // position 전환 시 convertPosition이 descriptor의 폭 필드(destWidth ↔ destWidthMm)를
-    // 이미 환산했다. 이때 partial의 반대쪽 필드는 병합 스타일의 기본값(?? 1)이므로,
-    // 이를 우선하면 환산 결과를 덮어쓴다. position 전환은 환산된 data.crossPage를 따른다.
-    const positionChanged = partial.position !== undefined;
-    // 건넌 단/폭만 변경할 때(crossPageCount undefined)는 기존 destCount를 유지한다.
-    const currentCount = data.crossPage?.destCount ?? 0;
-    const count = wantsCount
-      ? (Number.isFinite(partial.crossPageCount) ? Math.max(0, Math.floor(partial.crossPageCount ?? 0)) : 0)
-      : currentCount;
-    let next: FrameDataWithSpan;
-    if (count <= 0) {
-      const { crossPage: _removed, ...rest } = data;
-      next = rest;
-    } else {
-      const base: FrameDataWithSpan = { ...data, zIndex: Math.max(1, frame.zIndex) };
-      if ((partial.position ?? data.position ?? 'static') === 'absolute') {
-        const destWidthMm = Math.max(1, positionChanged
-          ? (data.crossPage?.destWidthMm ?? 1)
-          : (partial.crossPageDestWidthMm ?? data.crossPage?.destWidthMm ?? 1));
-        next = { ...base, crossPage: { direction: 'next', destCount: count, destWidthMm } };
-      } else {
-        const grid = frame.parentModel;
-        if (grid) base.width = Math.max(1, grid.columnCount - base.left);
-        const destWidth = Math.max(1, Math.floor(positionChanged
-          ? (data.crossPage?.destWidth ?? 1)
-          : (partial.crossPageDestWidth ?? data.crossPage?.destWidth ?? 1)));
-        next = { ...base, crossPage: { direction: 'next', destCount: count, destWidth } };
-      }
-    }
-    frame.data = next as FrameData;
-    applied = true;
-  }
-  if (applied && host) host.layout?.();
-  return applied;
 };
 
 export const applyPopoverFrameStyle = (
@@ -1033,7 +793,6 @@ export const applyPopoverFrameStyle = (
       }
     }
   }
-  applyCrossPagePatch(frames, partial);
 };
 
 /**

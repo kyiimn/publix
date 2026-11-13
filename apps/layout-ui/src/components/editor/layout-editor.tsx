@@ -70,6 +70,7 @@ import {
 } from '@/components/editor/layout-editor-utils';
 import { type LayoutEditorRole } from '@/components/editor/frame-role';
 import { EditorContextMenu } from '@/components/editor/editor-context-menu';
+import { isMutationBatching } from './mutation-batch';
 import { ElementPatternDialog } from '@/components/editor/element-pattern-dialog';
 import { StylePatternDialog } from '@/components/editor/style-pattern-dialog';
 import { TableInsertDialog } from '@/components/editor/table-insert-dialog';
@@ -1312,6 +1313,7 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
     const handleFramePropertyChange = (event: EditManagerEvent): void => {
       if (isRestoringRef.current) return;
       if (event.canceled) return;
+      if (isMutationBatching()) return;
       // textChange debounce가 대기 중이면 즉시 flush
       if (textDebouncingRef.current) {
         if (textDebounceTimerRef.current !== null) {
@@ -1361,6 +1363,13 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
       handleMutation(event);
       setThreadRevision((v) => v + 1);
     };
+    const handleZOrderChange = (event: EditManagerEvent): void => {
+      handleMutation(event);
+      const current = selectedLayoutsRef.current;
+      if (current.length > 0) {
+        recomputeSelectionFrameStyle(current);
+      }
+    };
 
     manager.addEventListener('textChange', handleTextChange);
     manager.addEventListener('layoutMove', handleMutation);
@@ -1370,13 +1379,8 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
     manager.addEventListener('framePropertyChange', handleFramePropertyChange);
     manager.addEventListener('threadChange', handleThreadChange);
 
-    // 패키지 빌드 타입에는 아직 lockupChange가 없으므로 구조적으로 등록한다.
-    // lockup 구조 변경은 문서 1회 커밋이므로 동일 mutation 스냅샷 경로를 탄다.
-    const lockupEventManager = manager as unknown as {
-      addEventListener(type: string, listener: (event: EditManagerEvent) => void): void;
-      removeEventListener(type: string, listener: (event: EditManagerEvent) => void): void;
-    };
-    lockupEventManager.addEventListener('lockupChange', handleMutation);
+    manager.addEventListener('lockupChange', handleMutation);
+    manager.addEventListener('zOrderChange', handleZOrderChange);
 
     return () => {
       manager.removeEventListener('textChange', handleTextChange);
@@ -1386,7 +1390,8 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
       manager.removeEventListener('layoutRemove', handleMutation);
       manager.removeEventListener('framePropertyChange', handleFramePropertyChange);
       manager.removeEventListener('threadChange', handleThreadChange);
-      lockupEventManager.removeEventListener('lockupChange', handleMutation);
+      manager.removeEventListener('lockupChange', handleMutation);
+      manager.removeEventListener('zOrderChange', handleZOrderChange);
       if (pendingSyncRafRef.current !== null) {
         cancelAnimationFrame(pendingSyncRafRef.current);
         pendingSyncRafRef.current = null;

@@ -37,7 +37,7 @@ import type { PartialFrameStyle, PartialImageStyle, PartialTdStyle } from '@/com
 import { fetchApi } from '@publix/core';
 import type { PagePatternResponse } from '@publix/dto';
 import { normalizePatternFrameData } from '@/lib/pattern-data';
-import type { ZIndexOrder } from '@/components/editor/ribbon';
+import type { ZIndexOrder } from 'layout-element';
 
 type EditorContextMenuTarget = LayoutFrameElement | null;
 
