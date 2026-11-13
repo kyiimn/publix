@@ -32,6 +32,7 @@ import {
   type LayoutEditorRole,
 } from '@/components/editor';
 import { buildRoleMenuItems, getBaseRoleOptions } from '@/hooks/editor/build-role-menu-items';
+import { deriveLockupActionState } from '@/lib/lockup-actions';
 import type { PartialFrameStyle, PartialImageStyle, PartialTdStyle } from '@/components/editor/popover';
 import { fetchApi } from '@publix/core';
 import type { PagePatternResponse } from '@publix/dto';
@@ -336,6 +337,18 @@ export const useEditorContextMenu = ({
     const target = targetRef.current;
     if (!target) { close(); return; }
     const targets = selectedLayoutsRef.current.length > 0 ? selectedLayoutsRef.current : [target];
+    const lockupManager = editManager.current as (EditManager & {
+      getLockupState?: () => { uid: string } | null;
+      convertLockupPosition?: (uid: string, targetPosition: FramePosition) => boolean;
+    }) | null;
+    const lockup = lockupManager?.getLockupState?.();
+    if (lockup && lockupManager?.convertLockupPosition?.(lockup.uid, position)) {
+      // lockupChange 리스너가 스냅샷을 push한다 — 이중 push 금지.
+      syncPageDataFromElement();
+      recomputeSelectionFrameStyle(targets);
+      close();
+      return;
+    }
     for (const t of targets) {
       if (!(t instanceof LayoutFrameElement)) continue;
       if (t.position !== position) t.convertPosition(position);
@@ -344,7 +357,7 @@ export const useEditorContextMenu = ({
     pushSnapshot();
     recomputeSelectionFrameStyle(targets);
     close();
-  }, [selectedLayoutsRef, syncPageDataFromElement, pushSnapshot, recomputeSelectionFrameStyle, close]);
+  }, [editManager, selectedLayoutsRef, syncPageDataFromElement, pushSnapshot, recomputeSelectionFrameStyle, close]);
 
   /**
    * 선택된 프레임들을 부모 영역 기준으로 확장하거나 밀어 붙인다.
@@ -419,6 +432,20 @@ export const useEditorContextMenu = ({
     close();
     onZIndexOrderChange(order);
   }, [close, onZIndexOrderChange]);
+
+  const handleCreateLockup = React.useCallback((): void => {
+    const state = deriveLockupActionState(editManager, selectedLayoutsRef.current);
+    if (!state.canCreate) return;
+    state.manager?.createLockup?.(state.memberIds);
+    close();
+  }, [editManager, selectedLayoutsRef, close]);
+
+  const handleDisbandLockup = React.useCallback((): void => {
+    const state = deriveLockupActionState(editManager, selectedLayoutsRef.current);
+    if (!state.lockup) return;
+    state.manager?.disbandLockup?.(state.lockup.uid);
+    close();
+  }, [editManager, selectedLayoutsRef, close]);
 
   const handleMerge = React.useCallback((): void => {
     close();
@@ -669,7 +696,18 @@ export const useEditorContextMenu = ({
         ? (selected.every((b) => b.role === selected[0]!.role) ? selected[0]!.role : 'none')
         : target.role)
       : 'none';
-    const menuItems: ContextMenuItemDescriptor[] = buildRoleMenuItems(contentType, options, currentRole, applyRole);
+    const lockupActionState = deriveLockupActionState(editManager, selected);
+    const lockupState = lockupActionState.lockup;
+    const hasLockupMember = lockupActionState.hasLockupMember;
+    const canCreateLockup = lockupActionState.canCreate;
+
+    const roleItems = buildRoleMenuItems(contentType, options, currentRole, applyRole);
+    const menuItems: ContextMenuItemDescriptor[] = (lockupState || hasLockupMember)
+      ? roleItems.map((item) => {
+        if (item.type === 'separator' || item.type === 'label') return item;
+        return { ...item, disabled: true };
+      })
+      : roleItems;
 
     if (target) {
       const currentPosition = selected.length > 0
@@ -681,6 +719,7 @@ export const useEditorContextMenu = ({
         {
           type: 'submenu',
           label: '위치모드',
+          disabled: hasLockupMember,
           items: BOX_POSITION_OPTIONS.map((option) => ({
             type: 'radio' as const,
             label: option.label,
@@ -696,6 +735,7 @@ export const useEditorContextMenu = ({
           {
             type: 'submenu',
             label: '순서이동',
+            disabled: hasLockupMember && !lockupState,
             items: [
               { type: 'item', label: '맨 앞으로', shortcut: ['Ctrl', 'Shift', ']'], onSelect: () => handleZIndexOrder('bring-to-front') },
               { type: 'item', label: '맨 뒤로', shortcut: ['Ctrl', 'Shift', '['], onSelect: () => handleZIndexOrder('send-to-back') },
@@ -706,6 +746,7 @@ export const useEditorContextMenu = ({
           {
             type: 'submenu',
             label: '영역맞춤',
+            disabled: lockupState !== null || hasLockupMember,
             items: [
               { type: 'item', label: '좌우 확장', onSelect: () => applyExpandPush('expandHorizontal') },
               { type: 'item', label: '상하 확장', onSelect: () => applyExpandPush('expandVertical') },
@@ -718,6 +759,17 @@ export const useEditorContextMenu = ({
             ],
           },
         );
+        if (lockupState) {
+          menuItems.push(
+            { type: 'separator' },
+            { type: 'item', label: '묶음 풀기', onSelect: handleDisbandLockup },
+          );
+        } else {
+          menuItems.push(
+            { type: 'separator' },
+            { type: 'item', label: '묶음 만들기', disabled: !canCreateLockup, onSelect: handleCreateLockup },
+          );
+        }
       }
 
       if (td) {
@@ -809,7 +861,12 @@ export const useEditorContextMenu = ({
         menuItems.push({ type: 'item', label: '이미지 속성', onSelect: handleOpenImageStyleDialog });
         menuItems.push({ type: 'separator' });
       }
-      menuItems.push({ type: 'item', label: '프레임 속성', onSelect: handleOpenFrameStyleDialog });
+      menuItems.push({
+        type: 'item',
+        label: '프레임 속성',
+        disabled: lockupState !== null || hasLockupMember,
+        onSelect: handleOpenFrameStyleDialog,
+      });
       menuItems.push({ type: 'separator' });
       menuItems.push({ type: 'item', label: '삭제', destructive: true, shortcut: ['Del'], onSelect: handleDelete });
 
@@ -823,7 +880,7 @@ export const useEditorContextMenu = ({
     }
 
     return menuItems;
-  }, [applyRole, applyPosition, applyExpandPush, handleDelete, handleZIndexOrder, handleMerge, handleUnmerge, handleEqualizeColWidth, handleEqualizeRowHeight, handleTableInsert, handleTableDeleteRequest, handleSaveElementPattern, handleSaveStylePattern, handleOpenTextStyleDialog, handleOpenColumnSettingDialog, handleOpenFrameStyleDialog, handleOpenImageStyleDialog, handleOpenTdStyleDialog, handleThreadUnlink, handleThreadSplit, handleThreadLinkSelected, handleThreadNavigate, canMerge, canUnmerge, canEqualize, contentType, singleSelection, open, selectedLayoutsRef]);
+  }, [applyRole, applyPosition, applyExpandPush, handleDelete, handleZIndexOrder, handleCreateLockup, handleDisbandLockup, handleMerge, handleUnmerge, handleEqualizeColWidth, handleEqualizeRowHeight, handleTableInsert, handleTableDeleteRequest, handleSaveElementPattern, handleSaveStylePattern, handleOpenTextStyleDialog, handleOpenColumnSettingDialog, handleOpenFrameStyleDialog, handleOpenImageStyleDialog, handleOpenTdStyleDialog, handleThreadUnlink, handleThreadSplit, handleThreadLinkSelected, handleThreadNavigate, canMerge, canUnmerge, canEqualize, contentType, singleSelection, open, selectedLayoutsRef, editManager]);
 
   return {
     open,

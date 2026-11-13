@@ -35,6 +35,25 @@ export type UseEditorClipboardResult = {
 };
 
 /**
+ * 프레임 서브트리에서 `lockupId`를 재귀적으로 제거한다.
+ *
+ * 붙여넣은 프레임은 새 id로 배치되므로 원본 lockup 레지스트리와 alias되면 안 된다
+ * (v1 정책: 붙여넣기는 미묶음).
+ *
+ * @param frame - 원본 프레임 데이터
+ * @returns lockupId가 제거된 복제본
+ * @throws 없음
+ */
+const stripLockupIds = (frame: FrameData): FrameData => {
+  const next = { ...frame } as FrameData & { lockupId?: string };
+  delete next.lockupId;
+  if (Array.isArray(next.children)) {
+    next.children = next.children.map(stripLockupIds);
+  }
+  return next;
+};
+
+/**
  * 클립보드 텍스트가 프레임 직렬화 데이터인지 판별한다.
  *
  * @param value - 검사할 값
@@ -234,6 +253,7 @@ export const useEditorClipboard = ({
     for (const target of targets) {
       target.remove();
     }
+    (manager as EditManager & { pruneLockups?: () => boolean }).pruneLockups?.();
     manager.clearLayoutSelection(false);
     syncPageDataFromElement();
     pushSnapshot();
@@ -269,7 +289,7 @@ export const useEditorClipboard = ({
 
       const items: PlaceGunItem[] = frames.map((data) => {
         const normalized: FrameData = {
-          ...data,
+          ...stripLockupIds(data),
           id: undefined,
           left: 0,
           top: 0,
@@ -302,8 +322,9 @@ export const useEditorClipboard = ({
    * @throws {never} layoutPageRef가 연결되지 않은 경우 에러를 던지지 않고 조기 반환
    */
   const handleDeleteSelectedLayouts = React.useCallback((): void => {
-    if (!editManagerRef.current) return;
-    const targets = editManagerRef.current.getTopLevelDragTargets();
+    const manager = editManagerRef.current;
+    if (!manager) return;
+    const targets = manager.getTopLevelDragTargets();
     if (targets.length === 0) {
       setDeleteConfirmOpen(false);
       return;
@@ -311,6 +332,7 @@ export const useEditorClipboard = ({
     for (const target of targets) {
       target.remove();
     }
+    (manager as EditManager & { pruneLockups?: () => boolean }).pruneLockups?.();
     syncPageDataFromElement();
     pushSnapshot();
     setDeleteConfirmOpen(false);

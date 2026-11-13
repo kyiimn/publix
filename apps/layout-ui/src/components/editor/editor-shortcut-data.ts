@@ -47,6 +47,8 @@ export const SHORTCUT_CATEGORIES: readonly ShortcutCategory[] = [
       { keys: ['Ctrl', '+', '1'], action: '100% 배율' },
       { keys: ['중간 마우스 드래그'], action: '캔버스 팬이동' },
       { keys: ['Delete', '/', 'Backspace'], action: '요소 삭제 대화상자 (레이아웃 요소 선택)' },
+      { keys: ['Ctrl', '+', 'G'], action: '선택한 프레임 묶기 (lockup 생성)' },
+      { keys: ['Ctrl', '+', 'Shift', '+', 'G'], action: '선택한 묶음 풀기 (lockup 해제)' },
       { keys: ['Tab'], action: '다음 요소로 이동. 레이아웃/일반 모드: 다음 frame 단일 선택, 텍스트 편집 모드: 다음 단락 포커스 (순환)' },
       { keys: ['Shift', '+', 'Tab'], action: '이전 요소로 이동. 레이아웃/일반 모드: 이전 frame 단일 선택, 텍스트 편집 모드: 이전 단락 포커스 (순환). 표 밖 단락 편집 중: 좌우 밀기 탭 삽입' },
     ],

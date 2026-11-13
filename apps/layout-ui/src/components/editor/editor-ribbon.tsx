@@ -45,6 +45,11 @@ type EditorRibbonProps = {
   selectedLayoutCount: number;
   onDeleteClick: () => void;
   onZIndexOrderChange: (order: 'bring-to-front' | 'bring-forward' | 'send-backward' | 'send-to-back') => void;
+  lockupSelected: boolean;
+  lockupMemberSelected: boolean;
+  canCreateLockup: boolean;
+  onCreateLockup: () => void;
+  onDisbandLockup: () => void;
   onFlipLayoutClick: () => void;
   frameStyle: PartialFrameStyle | undefined;
   onFrameStyleChange: (partial: PartialFrameStyle) => void;
@@ -110,6 +115,7 @@ const EditorRibbonImpl = React.forwardRef<HTMLDivElement, EditorRibbonProps>(
     const {
       canUndo, canRedo, onUndo, onRedo, canCopy, onCopy, onPaste,
       positionValue, onPositionChange, selectedLayoutCount, onDeleteClick, onZIndexOrderChange, onFlipLayoutClick,
+      lockupSelected, lockupMemberSelected, canCreateLockup, onCreateLockup, onDisbandLockup,
       frameStyle, onFrameStyleChange,
       textStyle, onTextStyleChange, paragraphStyle, onParagraphStyleChange, textFrameFrameCount,
       imageStyle, onImageStyleChange, imageFrameCount,
@@ -202,6 +208,11 @@ const EditorRibbonImpl = React.forwardRef<HTMLDivElement, EditorRibbonProps>(
                 selectedLayoutCount={selectedLayoutCount}
                 onDeleteClick={onDeleteClick}
                 onZIndexOrderChange={onZIndexOrderChange}
+                lockupSelected={lockupSelected}
+                lockupMemberSelected={lockupMemberSelected}
+                canCreateLockup={canCreateLockup}
+                onCreateLockup={onCreateLockup}
+                onDisbandLockup={onDisbandLockup}
                 onFlipLayoutClick={onFlipLayoutClick}
                 onFrameStyleChange={onFrameStyleChange}
                 frameStyle={frameStyle}

@@ -1,7 +1,8 @@
 import * as React from 'react';
-import type { EditManager, LayoutElement, LayoutFrameElement } from 'layout-element/react';
+import { LayoutFrameElement, type EditManager, type LayoutElement } from 'layout-element/react';
 import { ZOOM_SLIDER_MIN, ZOOM_SLIDER_MAX, ZOOM_WHEEL_STEP, type ToolbarMode } from '@/components/editor';
 import type { ZIndexOrder } from '@/components/editor/ribbon';
+import { deriveLockupActionState } from '@/lib/lockup-actions';
 
 type UseEditorKeyboardOptions = {
   /** EditManager ref — 포커스/모드/단축키 동작 제어용. */
@@ -149,6 +150,26 @@ export const useEditorKeyboard = ({
               handleZIndexOrderChange(e.shiftKey ? 'bring-to-front' : 'bring-forward');
             } else {
               handleZIndexOrderChange(e.shiftKey ? 'send-to-back' : 'send-backward');
+            }
+          }
+        }
+      }
+      if ((e.ctrlKey || e.metaKey) && (e.key === 'g' || e.key === 'G')) {
+        const state = deriveLockupActionState(editManagerRef, selectedLayoutsRef.current);
+        const manager = state.manager;
+        if (manager && !manager.focusedTextFrame && selectedLayoutsRef.current.length > 0) {
+          const active = document.activeElement;
+          const inInput =
+            active instanceof HTMLInputElement ||
+            active instanceof HTMLTextAreaElement ||
+            active instanceof HTMLSelectElement ||
+            (active instanceof HTMLElement && active.isContentEditable);
+          if (!inInput) {
+            e.preventDefault();
+            if (e.shiftKey) {
+              if (state.lockup) manager.disbandLockup?.(state.lockup.uid);
+            } else if (state.canCreate) {
+              manager.createLockup?.(state.memberIds);
             }
           }
         }

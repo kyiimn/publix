@@ -149,6 +149,8 @@ export type FrameStyleDialogProps = {
   onOpenChange: (open: boolean) => void;
   /** 걸침 피처 플래그 ON일 때 "건넌 면/단/폭" 입력을 노출한다. */
   showCrossPage?: boolean;
+  /** lockup 선택 시 개별 프레임 속성 편집을 비활성화한다. */
+  lockupSelected?: boolean;
   /**
    * 선택 대상의 고유 키. 선택 대상이 바뀌거나 다이얼로그가 열릴 때
    * 로컬 상태를 prop과 동기화하는 데 사용된다.
@@ -176,8 +178,9 @@ export function FrameStyleDialog({
   onOpenChange,
   selectionKey,
   showCrossPage = false,
+  lockupSelected = false,
 }: FrameStyleDialogProps): React.ReactElement {
-  const disabled = frameStyleProp === undefined;
+  const disabled = frameStyleProp === undefined || lockupSelected;
   const showNullOption = frameCount !== 1;
 
   const [colorOptions, setColorOptions] = React.useState<ColorOption[]>([]);

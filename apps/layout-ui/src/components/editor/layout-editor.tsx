@@ -49,6 +49,7 @@ import { usePageFocus } from '@/hooks/editor/use-page-focus';
 import { usePageMountManager } from '@/hooks/editor/use-page-mount-manager';
 import { useEditorClipboard } from '@/hooks/editor/use-editor-clipboard';
 import { useEditorSelectionStyle } from '@/hooks/editor/use-editor-selection-style';
+import { useLockupActions } from '@/hooks/editor/use-lockup-actions';
 import { useEditorTableActions } from '@/hooks/editor/use-editor-table-actions';
 import { useEditorPopoverHandlers } from '@/hooks/editor/use-editor-popover-handlers';
 import { useEditorKeyboard } from '@/hooks/editor/use-editor-keyboard';
@@ -677,6 +678,8 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
     recomputeSelectionTdStyle,
   } = useEditorSelectionStyle({ editManagerRef });
 
+  const lockupActions = useLockupActions(editManagerRef, selectedLayouts);
+
   /**
    * 외부 ref에게 노출되는 imperative handle.
    * 저장·교정출력·강판·개판 등 필요한 시점에 호출하면 최신 pageData를
@@ -834,6 +837,7 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
 
   const handleFrameDimensionChange = React.useCallback(
     (field: 'x' | 'y' | 'w' | 'h', value: number): void => {
+      if (lockupActions.hasLockupMember) return;
       const frames = selectedLayouts.filter((l): l is LayoutFrameElement => l instanceof LayoutFrameElement);
       if (frames.length < 1) return;
       for (const frame of frames) {
@@ -867,11 +871,12 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
       pushSnapshot();
       recomputeSelectionFrameStyle(selectedLayouts);
     },
-    [selectedLayouts, syncPageDataFromElement, pushSnapshot, recomputeSelectionFrameStyle],
+    [selectedLayouts, syncPageDataFromElement, pushSnapshot, recomputeSelectionFrameStyle, lockupActions.hasLockupMember],
   );
 
   const handlePaddingChange = React.useCallback(
     (field: 'pt' | 'pr' | 'pb' | 'pl', value: number): void => {
+      if (lockupActions.hasLockupMember) return;
       const frames = selectedLayouts.filter((l): l is LayoutFrameElement => l instanceof LayoutFrameElement);
       if (frames.length < 1) return;
       for (const frame of frames) {
@@ -886,7 +891,7 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
       pushSnapshot();
       recomputeSelectionFrameStyle(selectedLayouts);
     },
-    [selectedLayouts, syncPageDataFromElement, pushSnapshot, recomputeSelectionFrameStyle],
+    [selectedLayouts, syncPageDataFromElement, pushSnapshot, recomputeSelectionFrameStyle, lockupActions.hasLockupMember],
   );
 
   React.useEffect(() => {
@@ -1364,6 +1369,15 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
     manager.addEventListener('layoutRemove', handleMutation);
     manager.addEventListener('framePropertyChange', handleFramePropertyChange);
     manager.addEventListener('threadChange', handleThreadChange);
+
+    // 패키지 빌드 타입에는 아직 lockupChange가 없으므로 구조적으로 등록한다.
+    // lockup 구조 변경은 문서 1회 커밋이므로 동일 mutation 스냅샷 경로를 탄다.
+    const lockupEventManager = manager as unknown as {
+      addEventListener(type: string, listener: (event: EditManagerEvent) => void): void;
+      removeEventListener(type: string, listener: (event: EditManagerEvent) => void): void;
+    };
+    lockupEventManager.addEventListener('lockupChange', handleMutation);
+
     return () => {
       manager.removeEventListener('textChange', handleTextChange);
       manager.removeEventListener('layoutMove', handleMutation);
@@ -1372,6 +1386,7 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
       manager.removeEventListener('layoutRemove', handleMutation);
       manager.removeEventListener('framePropertyChange', handleFramePropertyChange);
       manager.removeEventListener('threadChange', handleThreadChange);
+      lockupEventManager.removeEventListener('lockupChange', handleMutation);
       if (pendingSyncRafRef.current !== null) {
         cancelAnimationFrame(pendingSyncRafRef.current);
         pendingSyncRafRef.current = null;
@@ -1641,6 +1656,11 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
             selectedLayoutCount={selectedLayouts.length}
             onDeleteClick={handleDeleteClick}
             onZIndexOrderChange={handleZIndexOrderChange}
+            lockupSelected={lockupActions.lockup !== null}
+            lockupMemberSelected={lockupActions.hasLockupMember}
+            canCreateLockup={lockupActions.canCreate}
+            onCreateLockup={lockupActions.create}
+            onDisbandLockup={lockupActions.disband}
             frameStyle={selectionFrameStyle}
             onFrameStyleChange={handlePopoverFrameStyleChange}
             textStyle={selectionTextStyle}
@@ -1969,6 +1989,7 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
             open={editorContextMenu.frameStyleDialogOpen}
             onOpenChange={editorContextMenu.onFrameStyleDialogOpenChange}
             selectionKey={editorContextMenu.dialogSnapshot.selectionKey}
+            lockupSelected={lockupActions.hasLockupMember}
             showCrossPage={((editManagerForProvider?.pageEl as unknown as { crossPageSpan?: boolean } | undefined)?.crossPageSpan) === true}
           />
         )}

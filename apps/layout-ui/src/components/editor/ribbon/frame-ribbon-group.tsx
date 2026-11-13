@@ -21,7 +21,7 @@ import {
   RibbonSliderInput,
   RibbonComboBox,
 } from '@publix/ui';
-import { Trash2, FlipHorizontal, Droplets, Pin, X, ArrowUpToLineIcon, ArrowRightToLineIcon, ArrowDownToLineIcon, ArrowLeftToLineIcon } from 'lucide-react';
+import { Trash2, FlipHorizontal, Droplets, Pin, X, ArrowUpToLineIcon, ArrowRightToLineIcon, ArrowDownToLineIcon, ArrowLeftToLineIcon, Group as GroupIcon, Ungroup } from 'lucide-react';
 import type { FramePosition, FrameBorderStyle } from 'layout-element/react';
 import {
   BringForward,
@@ -61,6 +61,11 @@ type FrameRibbonGroupProps = {
   selectedLayoutCount: number;
   onDeleteClick: () => void;
   onZIndexOrderChange: (order: ZIndexOrder) => void;
+  lockupSelected: boolean;
+  lockupMemberSelected: boolean;
+  canCreateLockup: boolean;
+  onCreateLockup: () => void;
+  onDisbandLockup: () => void;
   onFlipLayoutClick: () => void;
   onFrameStyleChange: (partial: PartialFrameStyle) => void;
   frameStyle: PartialFrameStyle | undefined;
@@ -80,6 +85,11 @@ const FrameRibbonGroupImpl = ({
   selectedLayoutCount,
   onDeleteClick,
   onZIndexOrderChange,
+  lockupSelected,
+  lockupMemberSelected,
+  canCreateLockup,
+  onCreateLockup,
+  onDisbandLockup,
   onFlipLayoutClick,
   onFrameStyleChange,
   frameStyle,
@@ -90,12 +100,13 @@ const FrameRibbonGroupImpl = ({
   onFrameDimensionChange,
   onPaddingChange,
 }: FrameRibbonGroupProps): React.ReactElement => {
-  const disabled = selectedLayoutCount === 0;
+  const disabled = selectedLayoutCount === 0 || lockupMemberSelected;
+  const zOrderDisabled = selectedLayoutCount === 0 || (lockupMemberSelected && !lockupSelected);
 
   const isStatic = frameDimensions && !frameDimensions.mixedPosition && frameDimensions.position === 'static';
   const xUnit = isStatic ? '단' : 'mm';
   const yUnit = isStatic ? '라인' : 'mm';
-  const dimDisabled = !frameDimensions || frameDimensions.mixedPosition;
+  const dimDisabled = !frameDimensions || frameDimensions.mixedPosition || lockupMemberSelected;
   const dimValue = (field: 'x' | 'y' | 'w' | 'h'): number | null =>
     frameDimensions && !frameDimensions.mixedPosition ? (frameDimensions[field] ?? null) : null;
   const handleDimChange = (field: 'x' | 'y' | 'w' | 'h') => (v: number | null): void => {
@@ -535,14 +546,14 @@ const FrameRibbonGroupImpl = ({
       <RibbonGroup label="조작">
         <DropdownMenu>
           <DropdownMenuTrigger
-            disabled={selectedLayoutCount === 0}
+            disabled={zOrderDisabled}
             render={(props) => (
               <RibbonLargeButton
                 {...props}
                 icon={<BringToFront className="size-6" />}
                 label="정렬"
                 chevron
-                disabled={selectedLayoutCount === 0}
+                disabled={zOrderDisabled}
               />
             )}
           />
@@ -565,6 +576,47 @@ const FrameRibbonGroupImpl = ({
             </DropdownMenuItem>
           </DropdownMenuContent>
         </DropdownMenu>
+        <Tooltip>
+          <TooltipTrigger
+            render={(props) => (
+              <RibbonLargeButton
+                {...props}
+                icon={<GroupIcon className="size-6" />}
+                label="묶음"
+                onClick={onCreateLockup}
+                disabled={!canCreateLockup}
+              />
+            )}
+          />
+          <TooltipContent>
+            묶음 만들기
+            <KbdGroup>
+              <Kbd>Ctrl</Kbd>
+              <Kbd>G</Kbd>
+            </KbdGroup>
+          </TooltipContent>
+        </Tooltip>
+        <Tooltip>
+          <TooltipTrigger
+            render={(props) => (
+              <RibbonLargeButton
+                {...props}
+                icon={<Ungroup className="size-6" />}
+                label="묶음 풀기"
+                onClick={onDisbandLockup}
+                disabled={!lockupSelected}
+              />
+            )}
+          />
+          <TooltipContent>
+            묶음 풀기
+            <KbdGroup>
+              <Kbd>Ctrl</Kbd>
+              <Kbd>Shift</Kbd>
+              <Kbd>G</Kbd>
+            </KbdGroup>
+          </TooltipContent>
+        </Tooltip>
         <Tooltip>
           <TooltipTrigger
             render={(props) => (

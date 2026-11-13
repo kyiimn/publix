@@ -736,6 +736,78 @@ export const computeSelectionImageStyle = (layouts: readonly LayoutElement[]): P
 };
 
 /**
+ * lockup 선택을 하나의 z 유닛으로 재정렬한다.
+ *
+ * 멤버 전원에 동일한 새 z를 부여하고, bring-forward/send-backward에서는 인접
+ * 유닛의 모든 멤버 z를 현재 z로 스왑한다. lock/예약 z 유닛은 비교에서 제외한다.
+ *
+ * @param frames - lockup 멤버 프레임 (전원 선택)
+ * @param order - z-index 변경 방향
+ * @returns void
+ * @throws 없음
+ */
+const applyLockupZIndexOrderChange = (
+  frames: readonly LayoutFrameElement[],
+  order: 'bring-to-front' | 'bring-forward' | 'send-backward' | 'send-to-back',
+): void => {
+  const parent = frames[0]?.parentElement;
+  if (!parent) return;
+
+  const currentZ = frames[0]!.zIndex;
+  const unitIds = new Set(frames.map(frame => frame.id));
+  const siblings = (parent instanceof LayoutPageElement
+    ? parent.items
+    : parent.items.filter((c): c is LayoutFrameElement => c instanceof LayoutFrameElement)
+  ).filter(c => !unitIds.has(c.id) && !c.lock && (c.zIndex ?? 0) < Z_INDEX_MAX_LAYOUT);
+
+  const higher = siblings
+    .map(s => s.zIndex)
+    .filter(z => z > currentZ)
+    .sort((a, b) => a - b);
+  const lower = siblings
+    .map(s => s.zIndex)
+    .filter(z => z < currentZ)
+    .sort((a, b) => b - a);
+
+  let newZ = currentZ;
+  switch (order) {
+    case 'bring-to-front': {
+      const maxZ = higher.length > 0 ? higher[higher.length - 1]! : currentZ;
+      newZ = currentZ >= maxZ ? currentZ : maxZ + 1;
+      break;
+    }
+    case 'bring-forward': {
+      if (higher.length > 0) {
+        const targetZ = higher[0]!;
+        for (const sibling of siblings) {
+          if (sibling.zIndex === targetZ) sibling.zIndex = currentZ;
+        }
+        newZ = targetZ;
+      }
+      break;
+    }
+    case 'send-backward': {
+      if (lower.length > 0) {
+        const targetZ = lower[0]!;
+        for (const sibling of siblings) {
+          if (sibling.zIndex === targetZ) sibling.zIndex = currentZ;
+        }
+        newZ = targetZ;
+      }
+      break;
+    }
+    case 'send-to-back': {
+      const minZ = lower.length > 0 ? lower[lower.length - 1]! : currentZ;
+      newZ = currentZ <= minZ ? currentZ : minZ - 1;
+      break;
+    }
+  }
+
+  const clamped = Math.max(0, Math.min(newZ, Z_INDEX_MAX_LAYOUT));
+  for (const frame of frames) frame.zIndex = clamped;
+};
+
+/**
  * 선택된 프레임의 z-index를 형제 프레임들의 z-index 분포를 기준으로 변경한다.
  * 단순 ±1이 아니라 실제 형제 프레임의 z-index 값을 기준으로 순서를 결정한다.
  * 레이아웃 z-index는 0 ~ Z_INDEX_MAX_LAYOUT(90000) 범위로 클램핑한다.
@@ -758,6 +830,32 @@ export const applyZIndexOrderChange = (
 ): void => {
   const frames = selectedLayouts.filter((l): l is LayoutFrameElement => l instanceof LayoutFrameElement);
   if (frames.length < 1) return;
+
+  const lockupIdOf = (frame: LayoutFrameElement): string | undefined =>
+    (frame as LayoutFrameElement & { lockupId?: string }).lockupId;
+  // 선택 집합에 lockup 멤버가 하나라도 있으면 lockup 유닛 규칙만 허용한다.
+  // 첫 프레임이 일반 프레임인 혼합 선택이나 여러 lockup 선택도 개별 z 변경으로
+  // 불변식을 깨므로 전부 무연산 처리한다.
+  const selectedLockupIds = new Set<string>();
+  for (const frame of frames) {
+    const id = lockupIdOf(frame);
+    if (id) selectedLockupIds.add(id);
+  }
+  if (selectedLockupIds.size > 0) {
+    if (selectedLockupIds.size !== 1) return;
+    const lockupId = [...selectedLockupIds][0]!;
+    if (!frames.every(frame => lockupIdOf(frame) === lockupId)) return;
+    const parent = frames[0]!.parentElement;
+    const siblingMembers = parent
+      ? Array.from(parent.children).filter(
+        (child): child is LayoutFrameElement =>
+          child instanceof LayoutFrameElement && lockupIdOf(child) === lockupId,
+      )
+      : [];
+    if (siblingMembers.length !== frames.length || frames.length < 2) return;
+    applyLockupZIndexOrderChange(frames, order);
+    return;
+  }
 
   for (const frame of frames) {
     const parent = frame.parentElement;
@@ -789,8 +887,7 @@ export const applyZIndexOrderChange = (
       case 'bring-forward': {
         if (higher.length > 0) {
           const targetZ = higher[0]!;
-          const targetFrame = siblings.find((s) => s.zIndex === targetZ);
-          if (targetFrame) {
+          for (const targetFrame of siblings.filter((s) => s.zIndex === targetZ)) {
             targetFrame.zIndex = currentZ;
           }
           newZ = targetZ;
@@ -800,8 +897,7 @@ export const applyZIndexOrderChange = (
       case 'send-backward': {
         if (lower.length > 0) {
           const targetZ = lower[0]!;
-          const targetFrame = siblings.find((s) => s.zIndex === targetZ);
-          if (targetFrame) {
+          for (const targetFrame of siblings.filter((s) => s.zIndex === targetZ)) {
             targetFrame.zIndex = currentZ;
           }
           newZ = targetZ;

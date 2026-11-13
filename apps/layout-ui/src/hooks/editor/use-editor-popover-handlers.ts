@@ -268,12 +268,26 @@ export const useEditorPopoverHandlers = ({
   const handlePopoverFrameStyleChange = React.useCallback(
     (partial: PartialFrameStyle): void => {
       if (selectedLayouts.length < 1) return;
+      const manager = editManagerRef.current as (EditManager & {
+        getLockupState?: () => { uid: string } | null;
+        convertLockupPosition?: (uid: string, targetPosition: PartialFrameStyle['position']) => boolean;
+      }) | null;
+      const lockup = manager?.getLockupState?.();
+      if (partial.position !== undefined && lockup && manager?.convertLockupPosition?.(lockup.uid, partial.position)) {
+        const rest = { ...partial };
+        delete rest.position;
+        if (Object.keys(rest).length > 0) applyPopoverFrameStyle(selectedLayouts, rest);
+        // lockupChange 리스너가 스냅샷을 push한다 — 이중 push 금지.
+        syncPageDataFromElement();
+        recomputeSelectionFrameStyle(selectedLayouts);
+        return;
+      }
       applyPopoverFrameStyle(selectedLayouts, partial);
       syncPageDataFromElement();
       pushSnapshot();
       recomputeSelectionFrameStyle(selectedLayouts);
     },
-    [selectedLayouts, syncPageDataFromElement, pushSnapshot, recomputeSelectionFrameStyle],
+    [editManagerRef, selectedLayouts, syncPageDataFromElement, pushSnapshot, recomputeSelectionFrameStyle],
   );
 
   const handleZIndexOrderChange = React.useCallback(
