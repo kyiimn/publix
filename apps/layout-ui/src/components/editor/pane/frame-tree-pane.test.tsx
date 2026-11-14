@@ -64,6 +64,7 @@ const makeManager = (): {
     focusTextFrame: ReturnType<typeof vi.fn>;
     getLockupMembers: ReturnType<typeof vi.fn>;
     reorderLayoutsToPosition: ReturnType<typeof vi.fn>;
+    setFrameVisibility: ReturnType<typeof vi.fn>;
   };
   isTextEditMode: () => boolean;
 } => {
@@ -77,6 +78,7 @@ const makeManager = (): {
     focusTextFrame: vi.fn((): boolean => true),
     getLockupMembers: vi.fn((): unknown[] => []),
     reorderLayoutsToPosition: vi.fn((): boolean => true),
+    setFrameVisibility: vi.fn((): boolean => true),
   };
   const manager = {
     selectedLayouts: [] as unknown[],
@@ -275,6 +277,37 @@ describe('FrameTreePane', () => {
   it('잠긴 행에는 삭제 버튼을 렌더하지 않는다', () => {
     renderPane(documentOf([frame({ id: 'a', role: 'body', lock: true })]), 'p1', makeManager().manager);
     expect(screen.queryByLabelText('삭제')).toBeNull();
+  });
+
+  it('눈 토글은 표시 프레임을 숨김으로 일괄 변경한다', () => {
+    const { manager, spies } = makeManager();
+    renderPane(documentOf([frame({ id: 'a', role: 'body' })]), 'p1', manager);
+
+    fireEvent.click(screen.getByLabelText('표시/숨김 전환'));
+    expect(spies.setFrameVisibility).toHaveBeenCalledWith(['a'], false);
+  });
+
+  it('숨김 행은 opacity-60으로 표시되고 눈 토글이 표시로 되돌린다', () => {
+    const { manager, spies } = makeManager();
+    renderPane(documentOf([frame({ id: 'a', role: 'body', visible: false })]), 'p1', manager);
+
+    const row = screen.getAllByRole('treeitem')[0]!;
+    expect(row.className).toContain('opacity-60');
+    fireEvent.click(screen.getByLabelText('표시/숨김 전환'));
+    expect(spies.setFrameVisibility).toHaveBeenCalledWith(['a'], true);
+  });
+
+  it('lockup 헤더 눈 토글은 전 멤버에 적용한다', () => {
+    const { manager, spies } = makeManager();
+    renderPane(documentOf(
+      [frame({ id: 'a', lockupId: 'L' }), frame({ id: 'b', lockupId: 'L' })],
+      [{ uid: 'L', parentId: 'p1', memberIds: ['a', 'b'] }],
+    ), 'p1', manager);
+
+    const lockupRow = screen.getAllByRole('treeitem')
+      .find((row) => row.getAttribute('data-frame-id') === 'L')!;
+    fireEvent.click(within(lockupRow).getByLabelText('표시/숨김 전환'));
+    expect(spies.setFrameVisibility).toHaveBeenCalledWith(['a', 'b'], false);
   });
 
   it('DnD 드롭은 같은 부모 재정렬 API를 1회 호출한다', () => {

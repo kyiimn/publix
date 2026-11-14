@@ -47,6 +47,8 @@ export type FrameTreeNode = {
   /** 부모 children 배열 내 인덱스 (동률 z 정렬용). lockup은 첫 멤버 인덱스 */
   domIndex: number;
   lock: boolean;
+  /** 표시 여부 — lockup은 전 멤버 AND, span-inbound는 소유면 프레임 상태 */
+  visible: boolean;
   rotation: number;
   lockupUid?: string;
   /** lockup 노드 전용 — 멤버 프레임 id 목록 (memberIds 순) */
@@ -292,6 +294,7 @@ const buildFrameNode = (
     : [];
   const draggable = lockupUid === undefined
     && frame.lock !== true
+    && frame.visible !== false
     && role !== 'ad'
     && role !== 'header';
   const node: FrameTreeNode = {
@@ -305,6 +308,7 @@ const buildFrameNode = (
     renderZ: computeRenderZ(frame),
     domIndex: 0,
     lock: frame.lock === true,
+    visible: frame.visible !== false,
     rotation: frame.rotation ?? 0,
     crossPageOwner: frame.crossPage !== undefined && parentId === pageId,
     draggable,
@@ -350,6 +354,7 @@ const buildLockupNode = (
     renderZ: unit.renderZ,
     domIndex: unit.domIndex,
     lock: locked,
+    visible: unit.members.every((member) => member.visible !== false),
     rotation: first?.rotation ?? 0,
     crossPageOwner: false,
     draggable: !locked && !reserved,
@@ -432,11 +437,44 @@ const deriveUnits = (
 };
 
 /**
+ * 문서 전체에서 프레임 id → 표시 여부 맵을 만든다.
+ *
+ * 걸침 유입 행(`span-inbound`)은 소유면에 있는 프레임의 가시성을 표시해야
+ * 하므로 페이지 경계를 넘는 조회가 필요하다.
+ *
+ * @param pageData - 문서 데이터
+ * @returns 프레임 id → `visible !== false`
+ * @throws 없음
+ *
+ * @example
+ * ```ts
+ * const map = collectFrameVisibility(pageData);
+ * map.get('frame-a'); // false = 숨김
+ * ```
+ */
+const collectFrameVisibility = (
+  pageData: DocumentData | undefined,
+): Map<string, boolean> => {
+  const visibility = new Map<string, boolean>();
+  const visit = (frames: readonly FrameData[]): void => {
+    for (const frame of frames) {
+      if (frame.id !== undefined && !visibility.has(frame.id)) {
+        visibility.set(frame.id, frame.visible !== false);
+      }
+      if (Array.isArray(frame.children)) visit(frame.children);
+    }
+  };
+  for (const page of pageData?.pages ?? []) visit(page.children ?? []);
+  return visibility;
+};
+
+/**
  * 걸침 유입 엔트리를 `span-inbound` 루트 행으로 조립한다.
  *
  * @param entry - 엔진 유입 레지스트리 엔트리
  * @param pageId - 포커스 면 id
  * @param order - 유입 배열 내 순서 (동률 z tie-break)
+ * @param visible - 소유면 프레임의 표시 여부
  * @returns span-inbound 노드
  * @throws 없음
  */
@@ -444,6 +482,7 @@ const buildInboundNode = (
   entry: CrossPageInboundEntry,
   pageId: string,
   order: number,
+  visible: boolean,
 ): FrameTreeNode => {
   const contentType: FrameTreeContentType = entry.contentType ?? 'empty';
   const node: FrameTreeNode = {
@@ -456,6 +495,7 @@ const buildInboundNode = (
     renderZ: entry.zIndex,
     domIndex: FRAME_TREE_INBOUND_DOM_INDEX_BASE + order,
     lock: false,
+    visible,
     rotation: entry.rotationDeg ?? 0,
     crossPageOwner: false,
     ownerPageNumber: entry.ownerPageNumber,
@@ -499,9 +539,10 @@ export const buildFrameTreeModel = (input: BuildFrameTreeModelInput): FrameTreeM
   const roots = deriveUnits(pageChildren, pageId, pageId, lockupByUid);
 
   const pageNumber = page.pageNumber ?? -1;
+  const visibility = collectFrameVisibility(pageData);
   const inboundNodes = inbound
     .filter((entry) => entry.ownerPageNumber !== pageNumber)
-    .map((entry, order) => buildInboundNode(entry, pageId, order));
+    .map((entry, order) => buildInboundNode(entry, pageId, order, visibility.get(entry.frameId) ?? true));
 
   return {
     focusedPageId: page.id ?? focusedPageId,

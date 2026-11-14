@@ -1338,6 +1338,10 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
           recomputeSelectionFrameStyle(current);
         }
       }
+      // 표시/숨김은 스레드 가용 용량·오버셋 상태를 바꾼다 — 칩을 재파생한다.
+      if (prop === 'visible') {
+        setThreadRevision((v) => v + 1);
+      }
     };
     const handleThreadChange = (event: EditManagerEvent): void => {
       if (event.threadChangeDetail?.kind === 'reject') {

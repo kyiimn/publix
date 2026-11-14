@@ -118,6 +118,7 @@ Load only the relevant section anchor:
 | Insert mode                 | `packages/layout-element/docs/EDITING_INSERT.md` |
 | Frame rotation & cross-page span (회전·면 걸침) | `packages/layout-element/docs/ENGINE.md` § 13·§ 14 + `docs/FRAME_HISTORY.md` (이력) |
 | Frame lockup (프레임 묶음) | `packages/layout-element/docs/ENGINE.md` § 15 + `docs/EDITING_LAYOUT.md` § 14 + `docs/FRAME_HISTORY.md` § 5 |
+| Frame visibility (표시/숨김, visible) | `packages/layout-element/docs/ENGINE.md` §16 (데이터·인쇄·오버랩·스레딩) + `packages/layout-element/docs/EDITING_LAYOUT.md` §15 (편집·UI) — 이력 §9 |
 | EditManager events          | `packages/layout-element/docs/EDITING_EVENTS.md` |
 | Imaging (clip path, mask, color) | `packages/imaging/src/` |
 | UI components (shadcn/ui, data-table) | `packages/ui/src/` — import from `@publix/ui` |

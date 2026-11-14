@@ -319,6 +319,26 @@ export const FrameTreePane = ({
     onDeleteRequest();
   }, [editManager, onDeleteRequest]);
 
+  /**
+   * R11 — 행의 표시/숨김을 토글한다.
+   *
+   * lockup 헤더는 전 멤버 일괄, 걸침 유입 행은 소유면 프레임 id로 적용한다
+   * (packages/layout-element/docs/EDITING_LAYOUT.md §15).
+   *
+   * @param node - 토글 대상 행
+   * @returns 없음
+   * @throws 없음
+   */
+  const handleToggleVisible = React.useCallback((node: FrameTreeNode): void => {
+    const manager = editManager;
+    if (!manager) return;
+    const targetIds = node.kind === 'lockup'
+      ? [...(node.memberFrameIds ?? [])]
+      : [node.frameId];
+    if (targetIds.length === 0) return;
+    manager.setFrameVisibility(targetIds, !node.visible);
+  }, [editManager]);
+
   const handlePointerDown = React.useCallback((node: FrameTreeNode, event: React.PointerEvent): void => {
     setFocusRowFrameId(node.frameId);
     if (!node.draggable || event.button !== 0) return;
@@ -505,6 +525,7 @@ export const FrameTreePane = ({
               onSelect={handleSelect}
               onDoubleClick={handleDoubleClick}
               onDelete={handleDelete}
+              onToggleVisible={handleToggleVisible}
               onPointerDown={handlePointerDown}
               registerRef={registerRef}
             />

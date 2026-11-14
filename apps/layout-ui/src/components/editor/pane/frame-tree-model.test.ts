@@ -414,3 +414,50 @@ describe('텍스트 라벨 미리보기 (InDesign Layers 관례)', () => {
     expect(labelOf({ type: 'text', content: '단순 텍스트 블록' })).toBe('단순 텍스트 블록');
   });
 });
+
+describe('표시/숨김 파생 (packages/layout-element/docs/EDITING_LAYOUT.md §15)', () => {
+  it('visible 키 부재는 표시, visible:false는 숨김으로 파생한다', () => {
+    const model = modelOf(documentOf([
+      page('p1', 1, [frame({ id: 'shown' }), frame({ id: 'hidden', visible: false })]),
+    ]), 'p1');
+
+    const byId = new Map(model.roots.map((node) => [node.frameId, node]));
+    expect(byId.get('shown')!.visible).toBe(true);
+    expect(byId.get('hidden')!.visible).toBe(false);
+  });
+
+  it('숨김 프레임은 DnD 드래그 원이 아니다', () => {
+    const model = modelOf(documentOf([
+      page('p1', 1, [frame({ id: 'hidden', visible: false })]),
+    ]), 'p1');
+
+    expect(model.roots[0]!.draggable).toBe(false);
+  });
+
+  it('lockup 노드는 전 멤버 AND — 한 멤버라도 숨기면 숨김이다', () => {
+    const model = modelOf(documentOf(
+      [
+        page('p1', 1, [frame({ id: 'a', lockupId: 'L' }), frame({ id: 'b', lockupId: 'L', visible: false })]),
+      ],
+      [{ uid: 'L', parentId: 'p1', memberIds: ['a', 'b'] }],
+    ), 'p1');
+
+    const lockup = model.roots.find((node) => node.frameId === 'L');
+    expect(lockup?.visible).toBe(false);
+  });
+
+  it('span-inbound 행은 다른 면 소유 프레임의 숨김 상태를 표시한다', () => {
+    const pageData = documentOf([
+      page('p1', 1, [frame({ id: 'span', visible: false, crossPage: { direction: 'next', destCount: 1 } })]),
+      page('p2', 2, [frame({ id: 'other' })]),
+    ]);
+    const model = buildFrameTreeModel({
+      pageData,
+      focusedPageId: 'p2',
+      inbound: [inboundEntry({ frameId: 'span', ownerPageNumber: 1, zIndex: 1 })],
+    });
+
+    const inboundRow = model.roots.find((node) => node.kind === 'span-inbound');
+    expect(inboundRow?.visible).toBe(false);
+  });
+});

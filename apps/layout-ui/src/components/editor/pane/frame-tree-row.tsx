@@ -6,6 +6,8 @@ import {
   FRAME_TREE_CHEVRON_COLLAPSED_ICON,
   FRAME_TREE_CHEVRON_EXPANDED_ICON,
   FRAME_TREE_DELETE_ICON,
+  FRAME_TREE_EYE_ICON,
+  FRAME_TREE_EYE_OFF_ICON,
   FRAME_TREE_INDENT_PX,
   FRAME_TREE_LOCK_ICON,
   FRAME_TREE_LOCKUP_ICON,
@@ -34,6 +36,8 @@ export type FrameTreeRowProps = {
   onSelect: (node: FrameTreeNode, modifiers: { ctrlKey: boolean; shiftKey: boolean }) => void;
   onDoubleClick: (node: FrameTreeNode) => void;
   onDelete: (node: FrameTreeNode) => void;
+  /** R11 — 표시/숨김 토글 (숨김이면 다시 표시) */
+  onToggleVisible: (node: FrameTreeNode) => void;
   /** §9.3 상태머신 진입 — 페인이 상태를 소유, 행은 이벤트만 보고 */
   onPointerDown: (node: FrameTreeNode, event: React.PointerEvent) => void;
   registerRef: (frameId: string, element: HTMLElement | null) => void;
@@ -68,6 +72,7 @@ export const FrameTreeRow = ({
   onSelect,
   onDoubleClick,
   onDelete,
+  onToggleVisible,
   onPointerDown,
   registerRef,
 }: FrameTreeRowProps): React.ReactElement => {
@@ -77,6 +82,7 @@ export const FrameTreeRow = ({
   const LockIcon = FRAME_TREE_LOCK_ICON;
   const RotationIcon = FRAME_TREE_ROTATION_ICON;
   const DeleteIcon = FRAME_TREE_DELETE_ICON;
+  const VisibilityIcon = node.visible ? FRAME_TREE_EYE_ICON : FRAME_TREE_EYE_OFF_ICON;
   const spanBadge = node.kind === 'span-inbound'
     ? `소유 ${node.ownerPageNumber ?? '?'}면`
     : node.crossPageOwner
@@ -95,6 +101,11 @@ export const FrameTreeRow = ({
   const handleDeleteClick = (event: React.MouseEvent): void => {
     event.stopPropagation();
     onDelete(node);
+  };
+
+  const handleVisibilityClick = (event: React.MouseEvent): void => {
+    event.stopPropagation();
+    onToggleVisible(node);
   };
 
   return (
@@ -116,6 +127,7 @@ export const FrameTreeRow = ({
         'group flex h-7 cursor-default select-none items-center gap-1 border-l-2 border-l-transparent pr-1 text-xs outline-none',
         'hover:bg-muted/60 focus-visible:outline-1 focus-visible:outline-ring',
         selected && 'bg-primary/15 text-foreground',
+        !node.visible && 'opacity-60',
         node.kind === 'span-inbound' && 'italic text-muted-foreground',
       )}
       style={{ paddingLeft: depth * FRAME_TREE_INDENT_PX + 4 }}
@@ -155,7 +167,23 @@ export const FrameTreeRow = ({
         </span>
       )}
 
-      {/* R11: visible toggle 자리 — v1은 렌더하지 않는다 */}
+      {/* R11: 표시/숨김 토글 — 숨김 행은 opacity-60으로 상태를 표시한다 */}
+      <button
+        type="button"
+        aria-label="표시/숨김 전환"
+        aria-pressed={node.visible}
+        title={node.visible ? '숨기기' : '표시하기'}
+        onClick={handleVisibilityClick}
+        className={cn(
+          'flex size-5 shrink-0 items-center justify-center rounded-none text-muted-foreground transition-opacity',
+          'hover:text-foreground focus-visible:opacity-100',
+          node.visible
+            ? 'opacity-0 group-hover:opacity-100 focus-visible:opacity-100'
+            : 'opacity-100',
+        )}
+      >
+        <VisibilityIcon className="size-3.5" />
+      </button>
 
       {!node.lock && (
         <button

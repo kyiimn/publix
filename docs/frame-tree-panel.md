@@ -66,7 +66,7 @@ cd packages/layout-element && npx tsx scripts/verify-lockup.mjs
 | R8 | 트리↔캔버스 **양방향 선택** |
 | R9 | 행 **삭제** (기존 호스트 명령 재사용) |
 | R10 | 같은 계층 내 **DnD z 정렬** (엔진 확장 API — 승인 완료) |
-| R11 | visible/invisible — v1 범위外, 눈 아이콘 자리만 예약 (§14) |
+| R11 | visible/invisible — **구현 완료** (`packages/layout-element/docs/ENGINE.md` §16 · `packages/layout-element/docs/EDITING_LAYOUT.md` §15). 눈 토글은 행 렌더에 포함 |
 
 ---
 
@@ -460,7 +460,7 @@ export type FrameTreeRowProps = {
   - 소유면 걸침: `→${destCount + 1}면` … 배지 문구: `면 걸침`(tooltip에 관여 면 수)
   - span-inbound: `소유 ${ownerPageNumber}면`
   - lockup 노드 헤더: 멤버 수 `${children.length}`
-- **호버 액션**: `Trash2` 버튼 → `onDelete(node)`. **눈(Eye) 아이콘은 v1에서 렌더하지 않는다** — R11 자리 예약은 주석(`// R11: visible toggle`)로만.
+- **호버 액션**: `Trash2` 버튼 → `onDelete(node)`. **눈(Eye/EyeOff) 토글**은 `onToggleVisible(node)` — 숨김 행은 `opacity-60`, 눈 아이콘은 숨김 상태에서 상시 표시된다 (R11 구현 완료).
 - **플래시**: `flashing` → `data-frame-tree-flash` 속성.
 - `onAnimationEnd`에서 속성 제거는 페인 타이머가 담당(행은 소비만).
 
@@ -718,7 +718,7 @@ reorderLayoutsToPosition(
 | P2-5 트리 DnD 상태머신(§9.3) + 삽입선 UI | 드래그→삽입선→드롭→트리·캔버스 z 동기 |
 | P2-6 검증 | 수동 QA 항목 14–17 + undo 1스텝 확인 |
 
-### P3 — visible/invisible (R11) — **착수 금지** (§14 별도 설계·승인 필요)
+### P3 — visible/invisible (R11) — **구현 완료** (`packages/layout-element/docs/ENGINE.md` §16 · `packages/layout-element/docs/EDITING_LAYOUT.md` §15)
 
 ---
 
@@ -809,7 +809,7 @@ reorderLayoutsToPosition(
 | # | 항목 | 상태 |
 |---|---|---|
 | 1 | ~~DnD 엔진 확장 승인~~ | ✅ 승인 완료 (2026-11-14) |
-| 2 | visible/invisible (R11) | **착수 금지** — 옵션 A(`FrameData.visible` 엔진 확장·권장)/B(호스트 휘발성) 별도 설계·승인 필요. §7.2의 Eye 아이콘 주석 자리만 유지 |
+| 2 | visible/invisible (R11) | ✅ **구현 완료** — `packages/layout-element/docs/ENGINE.md` §16 · `packages/layout-element/docs/EDITING_LAYOUT.md` §15. 모델 `visible` 파생 + 눈 토글 + 숨김 행 표시 |
 | 3 | 걸침 연속부(상대면 영역) 클릭 시 선택/interaction 포커스가 소유면을 가리킬 수 있음 | 트리의 소유면/상대면 이원 표시가 완화. 근본 수정(`resolvePageAtPoint`)은 범위外 — v1 관찰 |
 | 4 | 표 셀 내부 프레임 미표시 | v1 명시적 제외 — v2 하강 옵션 |
 | 5 | 수백 프레임 면의 성능 | O(n) 재파생 + rAF 병합으로 충분. 초과 시 가상화 검토 (v2) |

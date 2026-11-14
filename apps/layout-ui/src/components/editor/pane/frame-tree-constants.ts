@@ -2,6 +2,8 @@ import {
   BoxesIcon,
   ChevronDownIcon,
   ChevronRightIcon,
+  EyeIcon,
+  EyeOffIcon,
   ImageIcon,
   Link2Icon,
   LockIcon,
@@ -83,6 +85,10 @@ export const FRAME_TREE_DELETE_ICON: LucideIcon = Trash2Icon;
 export const FRAME_TREE_CHEVRON_EXPANDED_ICON: LucideIcon = ChevronDownIcon;
 /** 접힌 노드 chevron. */
 export const FRAME_TREE_CHEVRON_COLLAPSED_ICON: LucideIcon = ChevronRightIcon;
+/** 표시 프레임 — 눈 아이콘 (표시/숨김 토글). */
+export const FRAME_TREE_EYE_ICON: LucideIcon = EyeIcon;
+/** 숨김 프레임 — 눈 감은 아이콘 (표시/숨김 토글). */
+export const FRAME_TREE_EYE_OFF_ICON: LucideIcon = EyeOffIcon;
 
 /** 1단계 들여쓰기 폭(px). */
 export const FRAME_TREE_INDENT_PX = 12;
