@@ -7,6 +7,7 @@ import {
   ImageIcon,
   Link2Icon,
   LockIcon,
+  LockOpenIcon,
   RotateCwIcon,
   SquareDashedIcon,
   TableIcon,
@@ -77,6 +78,8 @@ export const CONTENT_TYPE_ICON: Record<FrameTreeContentType, LucideIcon> = {
 export const FRAME_TREE_LOCKUP_ICON: LucideIcon = Link2Icon;
 /** lock 프레임 배지 아이콘. */
 export const FRAME_TREE_LOCK_ICON: LucideIcon = LockIcon;
+/** 잠금 해제 상태 표시 아이콘 (사이드바 잠금 컬럼). */
+export const FRAME_TREE_UNLOCK_ICON: LucideIcon = LockOpenIcon;
 /** 회전 프레임 배지 아이콘. */
 export const FRAME_TREE_ROTATION_ICON: LucideIcon = RotateCwIcon;
 /** 행 호버 삭제 액션 아이콘. */
@@ -90,7 +93,37 @@ export const FRAME_TREE_EYE_ICON: LucideIcon = EyeIcon;
 /** 숨김 프레임 — 눈 감은 아이콘 (표시/숨김 토글). */
 export const FRAME_TREE_EYE_OFF_ICON: LucideIcon = EyeOffIcon;
 
-/** 1단계 들여쓰기 폭(px). */
+/**
+ * 프레임 트리 표의 열 키 — {@link FRAME_TREE_COLUMNS}의 배열 순서가 곧 표시 순서다.
+ */
+export type FrameTreeColumnKey = 'visible' | 'label' | 'lock' | 'delete';
+
+/** 표 열 정의 — 머리글 라벨과 고정 트랙 폭(`null` = 남는 폭). */
+export type FrameTreeColumn = {
+  key: FrameTreeColumnKey;
+  label: string;
+  widthPx: number | null;
+};
+
+/**
+ * 프레임 트리 표 열 구성 — InDesign 레이어 패널처럼 열을 고정 배치한다.
+ *
+ * 트리 전개·유형 아이콘·이름은 하나의 `label` 열 안에 두고, 깊이는 그 열의
+ * 들여쓰기로 표현한다. 순서 변경은 이 배열만 고치면 머리글과 행이 함께 따라간다.
+ */
+export const FRAME_TREE_COLUMNS: readonly FrameTreeColumn[] = [
+  { key: 'visible', label: '표시', widthPx: 32 },
+  { key: 'label', label: '레이블', widthPx: null },
+  { key: 'lock', label: '잠금', widthPx: 30 },
+  { key: 'delete', label: '삭제', widthPx: 30 },
+];
+
+/** 머리글·행이 공유하는 그리드 트랙 문자열. {@link FRAME_TREE_COLUMNS}에서 파생한다. */
+export const FRAME_TREE_GRID_TEMPLATE = FRAME_TREE_COLUMNS
+  .map((column) => (column.widthPx === null ? 'minmax(0, 1fr)' : `${column.widthPx}px`))
+  .join(' ');
+
+/** 1단계 들여쓰기 폭(px) — 레이블 열 안쪽에만 적용한다. */
 export const FRAME_TREE_INDENT_PX = 12;
 /** 접힌 노드 하위 변경 플래시 지속 시간(ms) — CSS 애니메이션 600ms + 여유. */
 export const FRAME_TREE_FLASH_MS = 700;

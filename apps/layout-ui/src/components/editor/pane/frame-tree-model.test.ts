@@ -8,6 +8,7 @@ import type {
   PageData,
   TableData,
 } from 'layout-element/react';
+import { type LayoutEditorRole } from '@/components/editor/frame-role';
 import {
   buildFrameTreeModel,
   computeSubtreeSig,
@@ -80,6 +81,21 @@ const inboundEntry = (
 const modelOf = (pageData: DocumentData, focusedPageId: string | null): FrameTreeModel =>
   buildFrameTreeModel({ pageData, focusedPageId, inbound: [] });
 
+/**
+ * 편집 모드가 주어진 모델 — 역할 기반 강제 잠금 판정용.
+ *
+ * @param pageData - 문서 데이터
+ * @param focusedPageId - 포커스 면 id
+ * @param editorRole - 편집 모드
+ * @returns 파생 모델
+ * @throws 없음
+ */
+const modelWithRole = (
+  pageData: DocumentData,
+  focusedPageId: string | null,
+  editorRole: LayoutEditorRole,
+): FrameTreeModel => buildFrameTreeModel({ pageData, focusedPageId, inbound: [], editorRole });
+
 const byId = (nodes: readonly FrameTreeNode[], frameId: string): FrameTreeNode | undefined =>
   nodes.find((node) => node.frameId === frameId);
 
@@ -87,7 +103,7 @@ describe('buildFrameTreeModel', () => {
   it('1. pageData undefined / 미발견 면 → 빈 모델', () => {
     expect(buildFrameTreeModel({ pageData: undefined, focusedPageId: 'p1', inbound: [] }).roots).toEqual([]);
     const empty = modelOf(documentOf([page('p1', 1, [])]), 'missing');
-    expect(empty).toEqual({ focusedPageId: 'missing', pageNumber: null, pageLabel: '', roots: [] });
+    expect(empty).toEqual({ focusedPageId: 'missing', roots: [] });
   });
 
   it('2. 텍스트 프레임 1개 → label 매핑', () => {
@@ -100,7 +116,6 @@ describe('buildFrameTreeModel', () => {
     expect(model.roots).toHaveLength(1);
     expect(model.roots[0]!.contentType).toBe('text-frame');
     expect(model.roots[0]!.label).toBe('본문');
-    expect(model.pageLabel).toBe('1면');
   });
 
   it('3. zIndex 0/5/2 → renderZ 내림차순', () => {
@@ -459,5 +474,47 @@ describe('표시/숨김 파생 (packages/layout-element/docs/EDITING_LAYOUT.md �
 
     const inboundRow = model.roots.find((node) => node.kind === 'span-inbound');
     expect(inboundRow?.visible).toBe(false);
+  });
+});
+
+describe('잠금 토글 대상 파생 (layout-editor-utils.applyRoleToDocumentData 미러)', () => {
+  const pageWithRoles = (): DocumentData => documentOf([
+    page('p1', 1, [
+      frame({ id: 'ad', role: 'ad', children: [frame({ id: 'ad-child', role: 'body' })] }),
+      frame({ id: 'header', role: 'header' }),
+      frame({ id: 'body', role: 'body' }),
+    ]),
+  ]);
+
+  it('layout/template 모드 — ad·header 서브트리만 강제 잠금이다', () => {
+    for (const role of ['layout', 'template'] as const) {
+      const model = modelWithRole(pageWithRoles(), 'p1', role);
+      const adNode = byId(model.roots, 'ad');
+      expect(adNode?.lockForced).toBe(true);
+      expect(adNode?.children.find((child) => child.frameId === 'ad-child')?.lockForced).toBe(true);
+      expect(byId(model.roots, 'header')?.lockForced).toBe(true);
+      expect(byId(model.roots, 'body')?.lockForced).toBe(false);
+    }
+  });
+
+  it('viewer 모드 — 모든 프레임이 강제 잠금이다', () => {
+    const model = modelWithRole(pageWithRoles(), 'p1', 'viewer');
+    expect(model.roots.every((node) => node.lockForced)).toBe(true);
+  });
+
+  it('header/ad 모드·편집 모드 미지정 — 강제 잠금이 없다', () => {
+    const pageData = documentOf([page('p1', 1, [frame({ id: 'body', role: 'body', lock: true })])]);
+    expect(modelOf(pageData, 'p1').roots[0]?.lockForced).toBe(false);
+    expect(modelWithRole(pageData, 'p1', 'header').roots[0]?.lockForced).toBe(false);
+    expect(modelWithRole(pageData, 'p1', 'ad').roots[0]?.lockForced).toBe(false);
+  });
+
+  it('lockup 노드는 멤버 중 하나라도 강제면 강제 잠금이다', () => {
+    const pageData = documentOf(
+      [page('p1', 1, [frame({ id: 'a', lockupId: 'L' }), frame({ id: 'b', lockupId: 'L', role: 'ad' })])],
+      [{ uid: 'L', parentId: 'p1', memberIds: ['a', 'b'] }],
+    );
+    const model = modelWithRole(pageData, 'p1', 'layout');
+    expect(byId(model.roots, 'L')?.lockForced).toBe(true);
   });
 });

@@ -1803,7 +1803,7 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
               },
             }} frameTreePane={{
               activePageId,
-              activePageNumber,
+              editorRole: role,
               onDeleteRequest: handleDeleteClick,
             }} initialSidebarState={initialEditorMetadata ? {
               activeTab: initialEditorMetadata.sidebarTab,

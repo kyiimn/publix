@@ -2,9 +2,11 @@ import type {
   CrossPageInboundEntry,
   DocumentData,
   FrameData,
+  FrameRole,
   LockupData,
   PageData,
 } from 'layout-element/react';
+import { PROTECTED_ROLES, type LayoutEditorRole } from '@/components/editor/frame-role';
 import {
   CONTENT_TYPE_LABEL,
   FRAME_TREE_INBOUND_DOM_INDEX_BASE,
@@ -47,6 +49,13 @@ export type FrameTreeNode = {
   /** 부모 children 배열 내 인덱스 (동률 z 정렬용). lockup은 첫 멤버 인덱스 */
   domIndex: number;
   lock: boolean;
+  /**
+   * 편집 모드가 잠금을 강제한 프레임 여부 — `true`면 잠금 해제 불가.
+   *
+   * 자신 또는 조상 역할이 모드의 강제 대상(`ad`/`header` in layout·template,
+   * 전부 in viewer)이면 `true`. lockup은 멤버 중 하나라도 강제면 `true`.
+   */
+  lockForced: boolean;
   /** 표시 여부 — lockup은 전 멤버 AND, span-inbound는 소유면 프레임 상태 */
   visible: boolean;
   rotation: number;
@@ -69,8 +78,6 @@ export type FrameTreeNode = {
 /** 접힘 가능 여부는 `children.length > 0`으로 판정한다 (별도 필드 없음). */
 export type FrameTreeModel = {
   focusedPageId: string | null;
-  pageNumber: number | null;
-  pageLabel: string;
   roots: FrameTreeNode[];
 };
 
@@ -88,7 +95,52 @@ export type BuildFrameTreeModelInput = {
   focusedPageId: string | null;
   /** 포커스 면 PageEngine의 crossPageInbound (판독 시점 스냅샷) */
   inbound: readonly CrossPageInboundEntry[];
+  /** 편집 모드 — 강제 잠금 판정 정책. 없으면 강제 잠금 없음 */
+  editorRole?: LayoutEditorRole;
 };
+
+/** 강제 잠금 정책 — 편집 모드에서 파생한 순수 판정기. */
+type LockPolicy = {
+  /** 모든 프레임 강제 잠금 (viewer) */
+  all: boolean;
+  /** 이 역할이면 서브트리 전체 강제 잠금 (layout/template) */
+  roles: ReadonlySet<FrameRole> | null;
+};
+
+/**
+ * 편집 모드 → 강제 잠금 정책.
+ *
+ * `applyRoleToDocumentData`(`apps/layout-ui/src/components/editor/layout-editor-utils.ts`)와
+ * 같은 규칙이다 — 문서 로드 시 부여되는 잠금과 사이드바 토글 금지가 일치해야 한다.
+ *
+ * @param editorRole - 편집기 역할 (없으면 강제 잠금 없음)
+ * @returns 강제 잠금 정책
+ * @throws 없음
+ *
+ * @example
+ * ```ts
+ * buildLockPolicy('layout').roles; // PROTECTED_ROLES (ad, header)
+ * buildLockPolicy('viewer').all;   // true
+ * ```
+ */
+const buildLockPolicy = (editorRole: LayoutEditorRole | undefined): LockPolicy => {
+  if (editorRole === 'viewer') return { all: true, roles: null };
+  if (editorRole === 'layout' || editorRole === 'template') {
+    return { all: false, roles: PROTECTED_ROLES };
+  }
+  return { all: false, roles: null };
+};
+
+/**
+ * 역할이 강제 잠금 대상인지 판정한다.
+ *
+ * @param policy - 강제 잠금 정책
+ * @param role - 프레임 역할 (미지정 허용)
+ * @returns 강제 잠금 대상이면 true
+ * @throws 없음
+ */
+const isForcedLockRole = (policy: LockPolicy, role: FrameRole | undefined): boolean =>
+  policy.all || (policy.roles !== null && role !== undefined && policy.roles.has(role));
 
 /** 정렬 전 유닛 — lockup은 멤버 묶음, frame은 단일 프레임. */
 type FrameUnit = {
@@ -102,8 +154,6 @@ type FrameUnit = {
 
 const EMPTY_MODEL = (focusedPageId: string | null): FrameTreeModel => ({
   focusedPageId,
-  pageNumber: null,
-  pageLabel: '',
   roots: [],
 });
 
@@ -276,6 +326,8 @@ const compareNodes = (a: FrameTreeNode, b: FrameTreeNode): number => {
  * @param parentId - 직계 부모 id (lockup 멤버도 실제 컨테이너 id)
  * @param pageId - 포커스 면 id (걸침 소유면 판정 기준)
  * @param lockupByUid - lockup 레지스트리 인덱스
+ * @param policy - 강제 잠금 정책
+ * @param ancestorForced - 조상 중 강제 잠금 프레임 존재 여부
  * @param lockupUid - lockup 멤버 행이면 해당 uid
  * @returns 트리 노드
  * @throws 없음
@@ -285,12 +337,15 @@ const buildFrameNode = (
   parentId: string,
   pageId: string,
   lockupByUid: ReadonlyMap<string, LockupData>,
+  policy: LockPolicy,
+  ancestorForced: boolean,
   lockupUid?: string,
 ): FrameTreeNode => {
   const role = frame.role;
   const contentType = deriveContentType(frame);
+  const lockForced = ancestorForced || isForcedLockRole(policy, role);
   const children = Array.isArray(frame.children)
-    ? deriveUnits(frame.children, frame.id ?? parentId, pageId, lockupByUid)
+    ? deriveUnits(frame.children, frame.id ?? parentId, pageId, lockupByUid, policy, lockForced)
     : [];
   const draggable = lockupUid === undefined
     && frame.lock !== true
@@ -308,6 +363,7 @@ const buildFrameNode = (
     renderZ: computeRenderZ(frame),
     domIndex: 0,
     lock: frame.lock === true,
+    lockForced,
     visible: frame.visible !== false,
     rotation: frame.rotation ?? 0,
     crossPageOwner: frame.crossPage !== undefined && parentId === pageId,
@@ -330,6 +386,8 @@ const buildFrameNode = (
  * @param parentId - lockup의 직계 부모 id
  * @param pageId - 포커스 면 id
  * @param lockupByUid - lockup 레지스트리 인덱스
+ * @param policy - 강제 잠금 정책
+ * @param ancestorForced - 조상 중 강제 잠금 프레임 존재 여부
  * @returns lockup 계층 노드
  * @throws 없음
  */
@@ -338,11 +396,15 @@ const buildLockupNode = (
   parentId: string,
   pageId: string,
   lockupByUid: ReadonlyMap<string, LockupData>,
+  policy: LockPolicy,
+  ancestorForced: boolean,
 ): FrameTreeNode => {
   const uid = unit.lockup?.uid ?? '';
-  const members = unit.members.map((member) => buildFrameNode(member, parentId, pageId, lockupByUid, uid));
+  const members = unit.members.map((member) =>
+    buildFrameNode(member, parentId, pageId, lockupByUid, policy, ancestorForced, uid));
   const first = unit.members[0];
   const locked = unit.members.some((member) => member.lock === true);
+  const lockForced = members.some((member) => member.lockForced);
   const reserved = unit.members.some((member) => member.role === 'ad' || member.role === 'header');
   const node: FrameTreeNode = {
     kind: 'lockup',
@@ -354,6 +416,7 @@ const buildLockupNode = (
     renderZ: unit.renderZ,
     domIndex: unit.domIndex,
     lock: locked,
+    lockForced,
     visible: unit.members.every((member) => member.visible !== false),
     rotation: first?.rotation ?? 0,
     crossPageOwner: false,
@@ -377,6 +440,8 @@ const buildLockupNode = (
  * @param parentId - 부모 id (페이지 또는 프레임)
  * @param pageId - 포커스 면 id
  * @param lockupByUid - lockup 레지스트리 인덱스
+ * @param policy - 강제 잠금 정책
+ * @param ancestorForced - 조상 중 강제 잠금 프레임 존재 여부
  * @returns 정렬된 트리 노드 배열
  * @throws 없음
  */
@@ -385,6 +450,8 @@ const deriveUnits = (
   parentId: string,
   pageId: string,
   lockupByUid: ReadonlyMap<string, LockupData>,
+  policy: LockPolicy,
+  ancestorForced: boolean,
 ): FrameTreeNode[] => {
   const indexById = new Map<string, number>();
   children.forEach((child, index) => {
@@ -427,8 +494,10 @@ const deriveUnits = (
   });
 
   const nodes = units.map((unit) => {
-    if (unit.kind === 'lockup') return buildLockupNode(unit, parentId, pageId, lockupByUid);
-    const node = buildFrameNode(unit.anchor, parentId, pageId, lockupByUid);
+    if (unit.kind === 'lockup') {
+      return buildLockupNode(unit, parentId, pageId, lockupByUid, policy, ancestorForced);
+    }
+    const node = buildFrameNode(unit.anchor, parentId, pageId, lockupByUid, policy, ancestorForced);
     node.domIndex = unit.domIndex;
     return node;
   });
@@ -436,36 +505,51 @@ const deriveUnits = (
   return nodes.sort(compareNodes);
 };
 
+/** 걸침 유입 행이 참조하는 소유면 프레임 상태 스냅샷. */
+type FrameStateSnapshot = {
+  visible: boolean;
+  locked: boolean;
+  lockForced: boolean;
+};
+
 /**
- * 문서 전체에서 프레임 id → 표시 여부 맵을 만든다.
+ * 문서 전체의 프레임 id → 상태 스냅샷 맵을 만든다.
  *
- * 걸침 유입 행(`span-inbound`)은 소유면에 있는 프레임의 가시성을 표시해야
- * 하므로 페이지 경계를 넘는 조회가 필요하다.
+ * 걸침 유입 행(`span-inbound`)은 소유면에 있는 프레임의 표시·잠금 상태를
+ * 표시해야 하므로 페이지 경계를 넘는 조회가 필요하다. 강제 잠금 여부는
+ * 조상 역할을 따라 내려가며 누적한다.
  *
  * @param pageData - 문서 데이터
- * @returns 프레임 id → `visible !== false`
+ * @param policy - 강제 잠금 정책
+ * @returns 프레임 id → 상태 스냅샷
  * @throws 없음
  *
  * @example
  * ```ts
- * const map = collectFrameVisibility(pageData);
- * map.get('frame-a'); // false = 숨김
+ * const map = collectDocumentFrameState(pageData, buildLockPolicy('layout'));
+ * map.get('frame-a')?.visible; // false = 숨김
  * ```
  */
-const collectFrameVisibility = (
+const collectDocumentFrameState = (
   pageData: DocumentData | undefined,
-): Map<string, boolean> => {
-  const visibility = new Map<string, boolean>();
-  const visit = (frames: readonly FrameData[]): void => {
+  policy: LockPolicy,
+): Map<string, FrameStateSnapshot> => {
+  const state = new Map<string, FrameStateSnapshot>();
+  const visit = (frames: readonly FrameData[], ancestorForced: boolean): void => {
     for (const frame of frames) {
-      if (frame.id !== undefined && !visibility.has(frame.id)) {
-        visibility.set(frame.id, frame.visible !== false);
+      const lockForced = ancestorForced || isForcedLockRole(policy, frame.role);
+      if (frame.id !== undefined && !state.has(frame.id)) {
+        state.set(frame.id, {
+          visible: frame.visible !== false,
+          locked: frame.lock === true,
+          lockForced,
+        });
       }
-      if (Array.isArray(frame.children)) visit(frame.children);
+      if (Array.isArray(frame.children)) visit(frame.children, lockForced);
     }
   };
-  for (const page of pageData?.pages ?? []) visit(page.children ?? []);
-  return visibility;
+  for (const page of pageData?.pages ?? []) visit(page.children ?? [], false);
+  return state;
 };
 
 /**
@@ -474,7 +558,7 @@ const collectFrameVisibility = (
  * @param entry - 엔진 유입 레지스트리 엔트리
  * @param pageId - 포커스 면 id
  * @param order - 유입 배열 내 순서 (동률 z tie-break)
- * @param visible - 소유면 프레임의 표시 여부
+ * @param state - 소유면 프레임 상태 스냅샷
  * @returns span-inbound 노드
  * @throws 없음
  */
@@ -482,7 +566,7 @@ const buildInboundNode = (
   entry: CrossPageInboundEntry,
   pageId: string,
   order: number,
-  visible: boolean,
+  state: FrameStateSnapshot,
 ): FrameTreeNode => {
   const contentType: FrameTreeContentType = entry.contentType ?? 'empty';
   const node: FrameTreeNode = {
@@ -494,8 +578,9 @@ const buildInboundNode = (
     role: 'none',
     renderZ: entry.zIndex,
     domIndex: FRAME_TREE_INBOUND_DOM_INDEX_BASE + order,
-    lock: false,
-    visible,
+    lock: state.locked,
+    lockForced: state.lockForced,
+    visible: state.visible,
     rotation: entry.rotationDeg ?? 0,
     crossPageOwner: false,
     ownerPageNumber: entry.ownerPageNumber,
@@ -514,7 +599,7 @@ const buildInboundNode = (
  * 정렬된다. 걸침 프레임은 소유면(배지)과 상대면(`span-inbound` 행)에 각각
  * 표시된다.
  *
- * @param input - 페이지 데이터·포커스 면 id·걸침 유입 스냅샷
+ * @param input - 페이지 데이터·포커스 면 id·걸침 유입 스냅샷·편집 모드
  * @returns 프레임 트리 모델 (페이지 미발견 시 빈 모델)
  * @throws 없음
  *
@@ -536,18 +621,22 @@ export const buildFrameTreeModel = (input: BuildFrameTreeModelInput): FrameTreeM
 
   const pageId = page.id ?? focusedPageId ?? '';
   const pageChildren = page.children ?? [];
-  const roots = deriveUnits(pageChildren, pageId, pageId, lockupByUid);
+  const policy = buildLockPolicy(input.editorRole);
+  const roots = deriveUnits(pageChildren, pageId, pageId, lockupByUid, policy, false);
 
   const pageNumber = page.pageNumber ?? -1;
-  const visibility = collectFrameVisibility(pageData);
+  const frameState = collectDocumentFrameState(pageData, policy);
   const inboundNodes = inbound
     .filter((entry) => entry.ownerPageNumber !== pageNumber)
-    .map((entry, order) => buildInboundNode(entry, pageId, order, visibility.get(entry.frameId) ?? true));
+    .map((entry, order) => buildInboundNode(
+      entry,
+      pageId,
+      order,
+      frameState.get(entry.frameId) ?? { visible: true, locked: false, lockForced: false },
+    ));
 
   return {
     focusedPageId: page.id ?? focusedPageId,
-    pageNumber: page.pageNumber ?? null,
-    pageLabel: `${page.pageNumber ?? '?'}면`,
     roots: [...roots, ...inboundNodes].sort(compareNodes),
   };
 };

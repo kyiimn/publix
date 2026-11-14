@@ -7,6 +7,7 @@ import type {
   LayoutDocumentElement,
 } from 'layout-element/react';
 import { cn } from '@publix/ui';
+import { type LayoutEditorRole } from '@/components/editor/frame-role';
 import { useEditManagerContext } from '@/contexts/edit-manager-context';
 import { FrameTreeRow } from './frame-tree-row';
 import {
@@ -18,7 +19,12 @@ import {
   type FrameTreeModel,
   type VisibleTreeRow,
 } from './frame-tree-model';
-import { FRAME_TREE_DRAG_THRESHOLD_PX, FRAME_TREE_FLASH_MS } from './frame-tree-constants';
+import {
+  FRAME_TREE_COLUMNS,
+  FRAME_TREE_DRAG_THRESHOLD_PX,
+  FRAME_TREE_FLASH_MS,
+  FRAME_TREE_GRID_TEMPLATE,
+} from './frame-tree-constants';
 
 /**
  * 프레임 트리 패널 — 우측 사이드바 "프레임" 탭 루트.
@@ -33,7 +39,8 @@ import { FRAME_TREE_DRAG_THRESHOLD_PX, FRAME_TREE_FLASH_MS } from './frame-tree-
 /** LayoutEditor가 주입한다 (pagePane과 동일 채널). */
 export type FrameTreeHostProps = {
   activePageId: string | null;
-  activePageNumber: number | null;
+  /** 편집 모드 — 역할 기반 강제 잠금 판정에 사용한다 */
+  editorRole?: LayoutEditorRole;
   /** 호스트 확인 다이얼로그 요청 — 실제 삭제는 호스트의 기존 확인 경로가 수행한다 */
   onDeleteRequest: () => void;
 };
@@ -124,7 +131,6 @@ const isRowSelected = (node: FrameTreeNode, selectedIds: ReadonlySet<string>): b
  * <FrameTreePane
  *   pageData={pageData}
  *   activePageId={activePageId}
- *   activePageNumber={activePageNumber}
  *   onDeleteRequest={() => setDeleteConfirmOpen(true)}
  * />
  * ```
@@ -132,7 +138,7 @@ const isRowSelected = (node: FrameTreeNode, selectedIds: ReadonlySet<string>): b
 export const FrameTreePane = ({
   pageData,
   activePageId,
-  activePageNumber,
+  editorRole,
   onDeleteRequest,
 }: FrameTreePaneProps): React.ReactElement => {
   const editManager = useEditManagerContext();
@@ -159,8 +165,8 @@ export const FrameTreePane = ({
   );
 
   const model = React.useMemo(
-    () => buildFrameTreeModel({ pageData, focusedPageId: activePageId, inbound }),
-    [pageData, activePageId, inbound],
+    () => buildFrameTreeModel({ pageData, focusedPageId: activePageId, inbound, editorRole }),
+    [pageData, activePageId, inbound, editorRole],
   );
 
   const visibleRows = React.useMemo(
@@ -339,6 +345,26 @@ export const FrameTreePane = ({
     manager.setFrameVisibility(targetIds, !node.visible);
   }, [editManager]);
 
+  /**
+   * 잠금 컬럼 토글 — 편집 모드가 강제한 프레임은 해제할 수 없다.
+   *
+   * lockup 헤더는 전 멤버 일괄, 걸침 유입 행은 소유면 프레임 id로 적용한다
+   * (가시성 토글과 동일 규칙, `packages/layout-element/docs/EDITING_LAYOUT.md` §2.4.2).
+   *
+   * @param node - 토글 대상 행
+   * @returns 없음
+   * @throws 없음
+   */
+  const handleToggleLock = React.useCallback((node: FrameTreeNode): void => {
+    const manager = editManager;
+    if (!manager || node.lockForced) return;
+    const targetIds = node.kind === 'lockup'
+      ? [...(node.memberFrameIds ?? [])]
+      : [node.frameId];
+    if (targetIds.length === 0) return;
+    manager.setFrameLock(targetIds, !node.lock);
+  }, [editManager]);
+
   const handlePointerDown = React.useCallback((node: FrameTreeNode, event: React.PointerEvent): void => {
     setFocusRowFrameId(node.frameId);
     if (!node.draggable || event.button !== 0) return;
@@ -488,23 +514,28 @@ export const FrameTreePane = ({
     }
   }, [visibleRows, focusRowFrameId, handleSelect]);
 
-  const resolvedPageNumber = model.pageNumber ?? activePageNumber;
-  const pageLabel = resolvedPageNumber !== null ? `${resolvedPageNumber}면` : '';
-
   return (
     <div className="flex h-full flex-col">
-      <div className="flex h-8 shrink-0 items-center justify-between border-b border-b-border px-3">
-        <span className="text-xs font-medium text-muted-foreground">
-          {pageLabel !== '' ? `프레임 — ${pageLabel}` : '프레임'}
-        </span>
-        <span className="text-[10px] text-muted-foreground tabular-nums">{visibleRows.length}</span>
+      <div
+        role="presentation"
+        className="grid h-6 shrink-0 items-stretch divide-x divide-border border-b border-b-border bg-muted text-[10px] font-medium text-muted-foreground"
+        style={{ gridTemplateColumns: FRAME_TREE_GRID_TEMPLATE }}
+      >
+        {FRAME_TREE_COLUMNS.map((column) => (
+          <span
+            key={column.key}
+            className={cn('flex items-center', column.key === 'label' ? 'pl-1' : 'justify-center')}
+          >
+            {column.label}
+          </span>
+        ))}
       </div>
       <div
         role="tree"
         aria-label="프레임 트리"
         tabIndex={-1}
         onKeyDown={handleKeyDown}
-        className={cn('min-h-0 flex-1 select-none overflow-y-auto py-1', dragState !== null && 'cursor-grabbing')}
+        className={cn('min-h-0 flex-1 select-none overflow-y-auto', dragState !== null && 'cursor-grabbing')}
       >
         {activePageId === null ? (
           <p className="px-3 py-2 text-xs text-muted-foreground">포커스된 면이 없습니다.</p>
@@ -526,6 +557,7 @@ export const FrameTreePane = ({
               onDoubleClick={handleDoubleClick}
               onDelete={handleDelete}
               onToggleVisible={handleToggleVisible}
+              onToggleLock={handleToggleLock}
               onPointerDown={handlePointerDown}
               registerRef={registerRef}
             />

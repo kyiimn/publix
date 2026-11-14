@@ -8,6 +8,7 @@ import type {
   LockupData,
   PageData,
 } from 'layout-element/react';
+import { type LayoutEditorRole } from '@/components/editor/frame-role';
 import { EditManagerProvider } from '@/contexts/edit-manager-context';
 import { FrameTreePane } from './frame-tree-pane';
 
@@ -65,6 +66,7 @@ const makeManager = (): {
     getLockupMembers: ReturnType<typeof vi.fn>;
     reorderLayoutsToPosition: ReturnType<typeof vi.fn>;
     setFrameVisibility: ReturnType<typeof vi.fn>;
+    setFrameLock: ReturnType<typeof vi.fn>;
   };
   isTextEditMode: () => boolean;
 } => {
@@ -79,6 +81,7 @@ const makeManager = (): {
     getLockupMembers: vi.fn((): unknown[] => []),
     reorderLayoutsToPosition: vi.fn((): boolean => true),
     setFrameVisibility: vi.fn((): boolean => true),
+    setFrameLock: vi.fn((): boolean => true),
   };
   const manager = {
     selectedLayouts: [] as unknown[],
@@ -111,13 +114,14 @@ const renderPane = (
   activePageId: string | null,
   manager: EditManager | null = null,
   onDeleteRequest: () => void = (): void => undefined,
+  editorRole?: LayoutEditorRole,
 ): void => {
   render(
     <EditManagerProvider editManager={manager}>
       <FrameTreePane
         pageData={pageData}
         activePageId={activePageId}
-        activePageNumber={activePageId === null ? null : 1}
+        {...(editorRole === undefined ? {} : { editorRole })}
         onDeleteRequest={onDeleteRequest}
       />
     </EditManagerProvider>,
@@ -179,7 +183,6 @@ describe('FrameTreePane', () => {
       ] }),
     ]), 'p1');
 
-    expect(screen.getByText('프레임 — 1면')).toBeTruthy();
     const rows = screen.getAllByRole('treeitem');
     expect(rows.map((row) => row.getAttribute('data-frame-id'))).toEqual(['box', 'low']);
     expect(screen.queryByText('설명')).toBeNull();
@@ -308,6 +311,42 @@ describe('FrameTreePane', () => {
       .find((row) => row.getAttribute('data-frame-id') === 'L')!;
     fireEvent.click(within(lockupRow).getByLabelText('표시/숨김 전환'));
     expect(spies.setFrameVisibility).toHaveBeenCalledWith(['a', 'b'], false);
+  });
+
+  it('잠금 버튼은 잠금 API를 대상 id로 호출한다', () => {
+    const { manager, spies } = makeManager();
+    renderPane(documentOf([frame({ id: 'a', role: 'body' })]), 'p1', manager);
+
+    fireEvent.click(screen.getByLabelText('잠금'));
+    expect(spies.setFrameLock).toHaveBeenCalledWith(['a'], true);
+  });
+
+  it('lockup 헤더 잠금은 전 멤버에 적용한다', () => {
+    const { manager, spies } = makeManager();
+    renderPane(documentOf(
+      [frame({ id: 'a', lockupId: 'L' }), frame({ id: 'b', lockupId: 'L' })],
+      [{ uid: 'L', parentId: 'p1', memberIds: ['a', 'b'] }],
+    ), 'p1', manager);
+
+    const lockupRow = screen.getAllByRole('treeitem')
+      .find((row) => row.getAttribute('data-frame-id') === 'L')!;
+    fireEvent.click(within(lockupRow).getByLabelText('잠금'));
+    expect(spies.setFrameLock).toHaveBeenCalledWith(['a', 'b'], true);
+  });
+
+  it('지면 모드의 면머리·광고 행은 잠금을 해제할 수 없다', () => {
+    const { manager } = makeManager();
+    renderPane(
+      documentOf([frame({ id: 'ad', role: 'ad', lock: true })]),
+      'p1',
+      manager,
+      undefined,
+      'layout',
+    );
+
+    const forced = screen.getByLabelText('잠금 (해제 불가)');
+    expect((forced as HTMLButtonElement).disabled).toBe(true);
+    expect(screen.queryByLabelText('잠금 해제')).toBeNull();
   });
 
   it('DnD 드롭은 같은 부모 재정렬 API를 1회 호출한다', () => {

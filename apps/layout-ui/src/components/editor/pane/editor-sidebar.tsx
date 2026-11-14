@@ -66,7 +66,7 @@ type EditorSidebarProps = {
   rootRef: React.RefObject<HTMLElement | null>;
   /** 페이지 패널에 전달할 포커스 상태와 핸들러. */
   pagePane?: PagePaneProps;
-  /** 프레임 패널에 전달할 포커스 상태·삭제 핸들러. */
+  /** 프레임 패널에 전달할 포커스 상태·편집 모드·삭제 핸들러. */
   frameTreePane?: FrameTreeHostProps;
   /** 이전 편집 세션에서 복원할 사이드바 초기 상태. 마운트 시점에만 참조한다. */
   initialSidebarState?: {
