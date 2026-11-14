@@ -283,12 +283,29 @@ export const FrameTreePane = ({
       }
       const start = Math.min(from, to);
       const end = Math.max(from, to);
-      const ids = visibleRows.slice(start, end + 1).reduce<string[]>((list, row) => {
-        if (row.node.kind === 'lockup') list.push(...(row.node.memberFrameIds ?? []));
-        else list.push(row.node.frameId);
-        return list;
-      }, []);
-      manager.selectLayout(ids);
+      const ids = new Set<string>();
+      for (const row of visibleRows.slice(start, end + 1)) {
+        const candidate = row.node;
+        const unitId = candidate.kind === 'lockup' ? candidate.frameId : candidate.lockupUid;
+        if (unitId !== undefined) {
+          // 잠긴 유닛은 선택 불가 — 범위에 멤버 행이 일부만 걸쳐도 부분 선택을 만들지 않는다.
+          if (manager.isLockupLocked(unitId)) continue;
+          const members = manager.getLockupMembers(unitId);
+          if (members.length >= 2) {
+            for (const member of members) {
+              if (member.id !== undefined) ids.add(member.id);
+            }
+            continue;
+          }
+          if (candidate.kind === 'lockup') {
+            for (const id of candidate.memberFrameIds ?? []) ids.add(id);
+            continue;
+          }
+        }
+        if (candidate.lock) continue;
+        ids.add(candidate.frameId);
+      }
+      manager.selectLayout([...ids]);
       return;
     }
     if (modifiers.ctrlKey) {

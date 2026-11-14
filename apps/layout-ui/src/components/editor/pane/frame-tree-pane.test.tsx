@@ -67,6 +67,7 @@ const makeManager = (): {
     reorderLayoutsToPosition: ReturnType<typeof vi.fn>;
     setFrameVisibility: ReturnType<typeof vi.fn>;
     setFrameLock: ReturnType<typeof vi.fn>;
+    isLockupLocked: ReturnType<typeof vi.fn>;
   };
   isTextEditMode: () => boolean;
 } => {
@@ -82,6 +83,7 @@ const makeManager = (): {
     reorderLayoutsToPosition: vi.fn((): boolean => true),
     setFrameVisibility: vi.fn((): boolean => true),
     setFrameLock: vi.fn((): boolean => true),
+    isLockupLocked: vi.fn((): boolean => false),
   };
   const manager = {
     selectedLayouts: [] as unknown[],
@@ -254,6 +256,28 @@ describe('FrameTreePane', () => {
     expect(memberRow).toBeTruthy();
     fireEvent.click(memberRow!);
     expect(spies.selectLockup).toHaveBeenCalledWith('L', false);
+  });
+
+  it('Shift 범위가 펼친 lockup 멤버에서 시작해도 유닛 전체를 선택한다', () => {
+    const { manager, spies } = makeManager();
+    spies.getLockupMembers.mockReturnValue([{ id: 'a' }, { id: 'b' }]);
+    renderPane(documentOf([
+      frame({ id: 'x', zIndex: 5 }),
+      frame({ id: 'a', zIndex: 0, lockupId: 'L' }),
+      frame({ id: 'b', zIndex: 0, lockupId: 'L' }),
+      frame({ id: 'y', zIndex: -1 }),
+    ], [{ uid: 'L', parentId: 'p1', memberIds: ['a', 'b'] }]), 'p1', manager);
+
+    const rows = screen.getAllByRole('treeitem');
+    const rowOf = (id: string): HTMLElement =>
+      rows.find((row) => row.getAttribute('data-frame-id') === id)!;
+    expect(rows.map((row) => row.getAttribute('data-frame-id'))).toEqual(['x', 'L', 'a', 'b', 'y']);
+
+    fireEvent.click(rowOf('b'));
+    fireEvent.click(rowOf('y'), { shiftKey: true });
+
+    const selected = spies.selectLayout.mock.calls.at(-1)?.[0] as string[];
+    expect([...selected].sort()).toEqual(['a', 'b', 'y']);
   });
 
   it('텍스트 행 더블클릭은 텍스트 편집 모드 전환 후 포커스를 요청한다', () => {
