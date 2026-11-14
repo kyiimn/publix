@@ -1,6 +1,6 @@
 import * as React from 'react';
 import type { EditManager, EditManagerEvent, RenderCompleteEventDetail } from 'layout-element/react';
-import { LayoutFrameElement, LayoutTextFrameElement } from 'layout-element';
+import { LayoutDocumentElement, LayoutFrameElement, LayoutTextFrameElement } from 'layout-element';
 import type { RenderStats } from '@publix/dto';
 import { createLogger } from '@publix/core';
 import { fitText } from '@/lib/editor-ai';
@@ -10,6 +10,24 @@ const AI_FIT_MAX_RETRY = 3;
 const RENDER_COMPLETE_TIMEOUT_MS = 5000;
 
 const logger = createLogger('useAiFitLoop');
+
+/**
+ * 문서 상태·이벤트·undo를 건드리지 않는 일시 잠금을 적용한다.
+ *
+ * `lock` setter는 선택 프룬·`framePropertyChange`·문서 dirty를 유발하므로
+ * AI 피팅의 임시 보호에는 쓰지 않는다. `lock` 어트리뷰트는
+ * `attributeChangedCallback`이 `_lock`만 갱신하는 조용한 경로다
+ * (`EDITING_LAYOUT.md` §2.4.2).
+ *
+ * @param frame - 잠글 프레임
+ * @param locked - 잠금 여부
+ * @returns 없음
+ * @throws 없음
+ */
+const applyTransientLock = (frame: LayoutFrameElement, locked: boolean): void => {
+  if (locked) frame.setAttribute('lock', '');
+  else frame.removeAttribute('lock');
+};
 
 /** AI 자동 맞춤 모드. `undefined`면 AI 기능이 비활성화된다. */
 export type AiFitMode = 'auto' | 'manual' | undefined;
@@ -33,14 +51,15 @@ export interface UseAiFitLoopParams {
  * 1. `placeGunBefore` 이벤트를 구독하여 텍스트 주입 대상 textFrame를 식별한다.
  * 2. 주입 후 `render-complete` 이벤트로 오버플로우 통계를 수집한다.
  * 3. `aiFitMode === 'auto'`이고 오버플로우가 감지되면 `runAiFitLoop`를 시작한다.
- *    - 부모 프레임를 `lock = true`로 잠그고 `textFrame.aiProcessing = true`를
- *      설정하여 사용자에게 AI 처리 중임을 시각적으로 알린다.
+ *    - 부모 프레임에 `lock` 어트리뷰트를 일시 적용하고 `textFrame.aiProcessing
+ *      = true`를 설정하여 사용자에게 AI 처리 중임을 시각적으로 알린다. 이 잠금은
+ *      문서 데이터·undo·선택을 건드리지 않는다.
  * 4. 루프는 최대 `AI_FIT_MAX_RETRY`(3)회 반복한다.
  *    - 각 회차에서 `fitText` API 호출 → AI 응답 텍스트로 재주입 →
  *      `render-complete` 대기 → 여전히 오버플로우면 재시도한다.
  * 5. 3회 재시도 후에도 오버플로우가 남아 있으면, 재시도 버튼이 있는
  *    toast를 노출한다. 사용자가 "재시도"를 선택하면 추가로 3회 재시도한다.
- * 6. 루프 종료 시 `textFrame.aiProcessing = false` + `frame.lock = false`로 원복한다.
+ * 6. 루프 종료 시 `textFrame.aiProcessing = false` + 일시 잠금 해제로 원복한다.
  *
  * ## 반환값
  *
@@ -78,7 +97,7 @@ export function useAiFitLoop(params: UseAiFitLoopParams): { retry: () => void } 
   // 루프 실행 상태 및 원복에 필요한 참조.
   const aiFitRunningRef = React.useRef(false);
   const aiFitOriginalTextRef = React.useRef<string | null>(null);
-  const aiFitLockedFrameRef = React.useRef<LayoutFrameElement | null>(null);
+  const aiFitLockedFrameRef = React.useRef<{ frame: LayoutFrameElement; wasLocked: boolean } | null>(null);
   const textFrameLastRenderDetailRef = React.useRef<RenderCompleteEventDetail | null>(null);
   // 재시도 toast의 "재시도" 버튼이 호출할 수 있도록 마지막 오버플로우 textFrame 보관.
   const retryTextFrameRef = React.useRef<LayoutTextFrameElement | null>(null);
@@ -156,8 +175,9 @@ export function useAiFitLoop(params: UseAiFitLoopParams): { retry: () => void } 
       if (attempt === 0) {
         const parentFrame = textFrame.parentElement;
         if (parentFrame instanceof LayoutFrameElement) {
-          aiFitLockedFrameRef.current = parentFrame;
-          parentFrame.lock = true;
+          aiFitLockedFrameRef.current = { frame: parentFrame, wasLocked: parentFrame.lock };
+          // 문서 상태/undo를 건드리지 않는 일시 잠금 — AI 피팅 중 편집만 차단한다.
+          applyTransientLock(parentFrame, true);
         }
         textFrame.aiProcessing = true;
       }
@@ -211,7 +231,14 @@ export function useAiFitLoop(params: UseAiFitLoopParams): { retry: () => void } 
       } finally {
         if (attempt === 0) {
           const lockedFrame = aiFitLockedFrameRef.current;
-          if (lockedFrame) lockedFrame.lock = false;
+          if (lockedFrame && !lockedFrame.wasLocked) {
+            applyTransientLock(lockedFrame.frame, false);
+            // transient 구간에 문서 레이아웃이 실행됐다면 `_lock`(일시)이 엔진
+            // 데이터에 실렸을 수 있다. 종료 시 1회 레이아웃으로 실제 잠금 상태를
+            // 재동기화해 이후 저장/스냅샷이 일시 잠금을 물고 가지 않게 한다.
+            const doc = lockedFrame.frame.closest('x-layout-document');
+            if (doc instanceof LayoutDocumentElement) doc.layout();
+          }
           aiFitLockedFrameRef.current = null;
           aiFitRunningRef.current = false;
           aiFitOriginalTextRef.current = null;

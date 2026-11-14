@@ -509,6 +509,18 @@ describe('잠금 토글 대상 파생 (layout-editor-utils.applyRoleToDocumentDa
     expect(modelWithRole(pageData, 'p1', 'ad').roots[0]?.lockForced).toBe(false);
   });
 
+  it('layout 모드: 비보호 부모 아래 중첩 ad는 역할 강제가 아니다 (applyRole와 동일 범위)', () => {
+    const pageData = documentOf([
+      page('p1', 1, [
+        frame({ id: 'box', role: 'body', children: [frame({ id: 'nested-ad', role: 'ad', lock: true })] }),
+      ]),
+    ]);
+    const nested = modelWithRole(pageData, 'p1', 'layout').roots[0]!.children[0]!;
+    expect(nested.frameId).toBe('nested-ad');
+    expect(nested.lockForced).toBe(false);
+    expect(nested.lock).toBe(true);
+  });
+
   it('lockup 노드는 멤버 중 하나라도 강제면 강제 잠금이다', () => {
     const pageData = documentOf(
       [page('p1', 1, [frame({ id: 'a', lockupId: 'L' }), frame({ id: 'b', lockupId: 'L', role: 'ad' })])],
@@ -516,5 +528,59 @@ describe('잠금 토글 대상 파생 (layout-editor-utils.applyRoleToDocumentDa
     );
     const model = modelWithRole(pageData, 'p1', 'layout');
     expect(byId(model.roots, 'L')?.lockForced).toBe(true);
+  });
+
+  it('조상 lock은 자식 노드에 상속된다 — lock/lockForced/draggable 미러', () => {
+    const pageData = documentOf([
+      page('p1', 1, [
+        frame({ id: 'box', lock: true, children: [frame({ id: 'inner', role: 'body' })] }),
+      ]),
+    ]);
+    const model = modelOf(pageData, 'p1');
+    const inner = model.roots[0]!.children[0]!;
+    expect(inner.frameId).toBe('inner');
+    expect(inner.lock).toBe(true);
+    expect(inner.lockForced).toBe(true);
+    expect(inner.draggable).toBe(false);
+  });
+
+  it('조상 lock이 없으면 자식 lock은 자신의 값만 반영한다', () => {
+    const pageData = documentOf([
+      page('p1', 1, [frame({ id: 'box', children: [frame({ id: 'inner', role: 'body' })] })]),
+    ]);
+    const inner = modelOf(pageData, 'p1').roots[0]!.children[0]!;
+    expect(inner.lock).toBe(false);
+    expect(inner.lockForced).toBe(false);
+    expect(inner.draggable).toBe(true);
+  });
+
+  it('role 강제 lockup은 전 멤버 행의 잠금 토글을 막는다', () => {
+    const pageData = documentOf(
+      [page('p1', 1, [frame({ id: 'a', lockupId: 'L' }), frame({ id: 'b', lockupId: 'L', role: 'ad' })])],
+      [{ uid: 'L', parentId: 'p1', memberIds: ['a', 'b'] }],
+    );
+    const lockupNode = modelWithRole(pageData, 'p1', 'layout').roots[0]!;
+    expect(lockupNode.children.find((child) => child.frameId === 'a')?.lockForced).toBe(true);
+    expect(lockupNode.children.find((child) => child.frameId === 'b')?.lockForced).toBe(true);
+  });
+
+  it('조상 lock을 상속한 lockup은 헤더 잠금 표시와 비활성 상태를 유지한다', () => {
+    const pageData = documentOf(
+      [page('p1', 1, [
+        frame({
+          id: 'box',
+          lock: true,
+          children: [frame({ id: 'a', lockupId: 'L' }), frame({ id: 'b', lockupId: 'L' })],
+        }),
+      ])],
+      [{ uid: 'L', parentId: 'box', memberIds: ['a', 'b'] }],
+    );
+    const model = modelOf(pageData, 'p1');
+    expect(model.roots[0]!.frameId).toBe('box');
+    const lockupNode = model.roots[0]!.children[0]!;
+    expect(lockupNode.kind).toBe('lockup');
+    expect(lockupNode.lock).toBe(true);
+    expect(lockupNode.lockForced).toBe(true);
+    expect(lockupNode.draggable).toBe(false);
   });
 });

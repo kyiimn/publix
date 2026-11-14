@@ -64,7 +64,8 @@ import {
   extractColumnSetting,
   extractTextStyleSetting,
   extractParagraphStyleSetting,
-  stripLocksDeep,
+  collectUserLockedFrameIds,
+  stripRoleForcedLocks,
   buildSelectionKey,
   computeFrameDimensions,
 } from '@/components/editor/layout-editor-utils';
@@ -119,12 +120,14 @@ export type LayoutEditorHandle = {
   /**
    * 현재 {@link LayoutEditor}의 최신 `pageData`를 추출하여 반환한다.
    *
-   * 내부적으로 `layoutPageRef.current.data`에서 직접 읽으며, 모든 페이지의
-   * 프레임에서 lock 프로퍼티를 제거한 복사본을 반환한다 (다중 페이지 문서도
-   * 페이지 수·순서 그대로 보존된다). `LayoutDocumentElement`가 아직 마운트되지
-   * 않았거나 리소스 초기화가 완료되지 않은 경우 `null`을 반환한다.
+   * 내부적으로 `layoutPageRef.current.data`에서 직접 읽으며, 모든 페이지를
+   * 페이지 수·순서 그대로 보존해 반환한다. 잠금(`lock`)은 문서 상태이므로
+   * 사용자 잠금은 유지하고, 역할이 강제한 잠금만 제거한다(로드 시 재계산 —
+   * `packages/layout-element/docs/EDITING_LAYOUT.md` §2.4.2).
+   * `LayoutDocumentElement`가 아직 마운트되지 않았거나 리소스 초기화가
+   * 완료되지 않은 경우 `null`을 반환한다.
    *
-   * @returns 최신 pageData (전 페이지 lock 제거), 또는 준비되지 않았으면 null
+   * @returns 최신 pageData (사용자 잠금 포함), 또는 준비되지 않았으면 null
    *
    * @example
    * // 저장 버튼 클릭 시:
@@ -215,6 +218,8 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
   const [pageData, setDocumentData] = React.useState<DocumentData>(() =>
     applyRoleToDocumentData(ensureIdsDeep(initialPageData), role),
   );
+  /** 역할 적용 전 원본에서 사용자 잠금이던 프레임 id (주입 데이터와 같은 id 기준). */
+  const userLockedFrameIdsRef = React.useRef<ReadonlySet<string>>(new Set());
   const layoutPageRef = React.useRef<LayoutDocumentElement>(null);
   const editManagerRef = React.useRef<EditManager | null>(null);
   const [editManagerForProvider, setEditManagerForProvider] = React.useState<EditManager | null>(null);
@@ -368,7 +373,15 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
     if (!resourcesReady) return;
     const element = layoutPageRef.current;
     if (!element) return;
-    const applied = applyRoleToDocumentData(ensureIdsDeep(initialPageData), role);
+    const base = ensureIdsDeep(initialPageData);
+    const applied = applyRoleToDocumentData(base, role);
+    // 저장 시 강제 잠금을 제거하면서도 원래 사용자 잠금을 복원할 수 있도록,
+    // 역할 적용 전(같은 id 기준) 잠금 id를 기록한다.
+    const lockedIds = new Set<string>();
+    for (const page of base.pages ?? []) {
+      if (Array.isArray(page.children)) collectUserLockedFrameIds(page.children, lockedIds);
+    }
+    userLockedFrameIdsRef.current = lockedIds;
     if (lastSyncedElementDataRef.current === applied) return;
     // 대형 문서의 표시 패스 시분할 — 주입 직전에 토글해야 해당 주입부터 적용된다.
     applyProgressiveRendering(element, applied);
@@ -704,11 +717,14 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
       const currentData = readElementDataSafe(element);
       lastSyncedElementDataRef.current = currentData;
       setDocumentData(currentData);
-      // 다중 페이지 문서의 모든 페이지를 보존하고, 전 페이지에서 lock을 제거한다.
-      // pages[0]만 반환하면 다중 페이지 문서 저장 시 2번째 이후 페이지가 유실된다.
+      // 다중 페이지 문서의 모든 페이지를 그대로 반환한다 — `pages[0]`만 반환하면
+      // 2번째 이후 페이지가 유실된다. 역할 강제 잠금은 로드 시 재계산되므로
+      // 저장 데이터에서는 제거하고, 사용자 잠금만 문서에 남긴다.
       const pages = (currentData.pages ?? []).map((page) => ({
         ...page,
-        ...(Array.isArray(page.children) && { children: stripLocksDeep(page.children) }),
+        ...(Array.isArray(page.children) && {
+          children: stripRoleForcedLocks(page.children, role, userLockedFrameIdsRef.current),
+        }),
       }));
       return { ...currentData, pages };
     },
@@ -745,7 +761,7 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
       };
       return metadata;
     },
-  }), [readElementDataSafe, zoomMode, customZoom, sidebarOpen, snapEnabled, showPlaceholderBorders, showThreadConnectors, selectedLayoutsRef, pageFocusMode, activePageId, activePageNumber]);
+  }), [readElementDataSafe, role, zoomMode, customZoom, sidebarOpen, snapEnabled, showPlaceholderBorders, showThreadConnectors, selectedLayoutsRef, pageFocusMode, activePageId, activePageNumber]);
 
   // ── Popover/툴바 change 핸들러 ─────────────────────────────────
   const {
@@ -1314,6 +1330,18 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
       if (isRestoringRef.current) return;
       if (event.canceled) return;
       if (isMutationBatching()) return;
+      const prop = event.framePropertyDetail?.property;
+      // 잠금은 유닛(lockup) 단위 다중 프레임 변경이 한 틱에 발생한다. 즉시
+      // 스냅샷을 만들면 첫 멤버만 잠긴 중간 상태가 undo 스택에 남으므로,
+      // dirty만 즉시 올리고 데이터 동기화/스냅샷은 다음 rAF로 모아 1스텝으로 기록한다.
+      if (prop === 'lock') {
+        dirtyDataRef.current = true;
+        if (pendingSyncRafRef.current === null) {
+          pendingSyncRafRef.current = requestAnimationFrame(flushDataSync);
+        }
+        onDirtyChange?.();
+        return;
+      }
       // textChange debounce가 대기 중이면 즉시 flush
       if (textDebouncingRef.current) {
         if (textDebounceTimerRef.current !== null) {
@@ -1331,7 +1359,6 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
         pendingSyncRafRef.current = requestAnimationFrame(flushDataSync);
       }
 
-      const prop = event.framePropertyDetail?.property;
       if (prop === 'zIndex' || prop === 'role' || prop === 'priority') {
         const current = selectedLayoutsRef.current;
         if (current.length > 0) {

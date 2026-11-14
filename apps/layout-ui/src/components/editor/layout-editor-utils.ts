@@ -213,40 +213,126 @@ export const setFrameLockDeep = (frame: FrameData, lock: boolean): FrameData => 
   return next;
 };
 
-export const setTableLockDeep = (table: TableData, lock: boolean): TableData => ({
+const withoutLock = (frame: FrameData): FrameData => {
+  const next: FrameData = { ...frame };
+  delete next.lock;
+  return next;
+};
+
+const mapTableCellFrames = (
+  table: TableData,
+  mapChildren: (children: FrameData[]) => FrameData[],
+): TableData => ({
   ...table,
   children: (table.children ?? []).map((row) => ({
     ...row,
     children: row.children.map((cell) => ({
       ...cell,
-      children: cell.children.map((child) => setFrameLockDeep(child, lock)),
+      children: mapChildren(cell.children),
     })),
   })),
 });
 
+export const setTableLockDeep = (table: TableData, lock: boolean): TableData =>
+  mapTableCellFrames(table, (children) => children.map((child) => setFrameLockDeep(child, lock)));
+
+const EMPTY_FRAME_ID_SET: ReadonlySet<string> = new Set();
+
+const stripForcedFrameLocks = (
+  frame: FrameData,
+  preserveLockIds: ReadonlySet<string>,
+): FrameData => {
+  const next = frame.id !== undefined && preserveLockIds.has(frame.id)
+    ? { ...frame }
+    : withoutLock(frame);
+  if (isFrameData(next.children)) {
+    next.children = next.children.map((child) => stripForcedFrameLocks(child, preserveLockIds));
+  } else if (isTableData(next.children)) {
+    next.children = mapTableCellFrames(next.children, (children) =>
+      children.map((child) => stripForcedFrameLocks(child, preserveLockIds)));
+  }
+  return next;
+};
+
+/**
+ * 원본 문서에서 사용자 잠금이 걸린 프레임 id를 수집한다.
+ *
+ * 역할이 강제하는 잠금은 세션 중 값이 덮어써지므로, 저장 시 "강제 이전의 사용자
+ * 잠금"을 복원하려면 역할 적용 전 문서(`initialPageData`)가 필요하다. 이 함수는
+ * 그 원본에서 `lock: true`인 프레임 id만 모은다(중첩 프레임·표 셀 포함).
+ *
+ * @param children - 원본 페이지 children
+ * @param ids - 누적 집합 (재귀용, 생략 시 새 집합)
+ * @returns 사용자 잠금 프레임 id 집합
+ * @throws 없음
+ *
+ * @example
+ * ```ts
+ * const userLocked = collectUserLockedFrameIds(initialPageData.pages[0].children ?? []);
+ * stripRoleForcedLocks(children, 'layout', userLocked);
+ * ```
+ */
+export const collectUserLockedFrameIds = (
+  children: FrameData[],
+  ids: Set<string> = new Set(),
+): Set<string> => {
+  for (const frame of children) {
+    if (frame.lock === true && frame.id !== undefined) ids.add(frame.id);
+    if (isFrameData(frame.children)) {
+      collectUserLockedFrameIds(frame.children, ids);
+    } else if (isTableData(frame.children)) {
+      for (const row of frame.children.children ?? []) {
+        for (const cell of row.children) collectUserLockedFrameIds(cell.children, ids);
+      }
+    }
+  }
+  return ids;
+};
+
+/**
+ * 역할이 **강제한** 잠금을 저장 데이터에서 제거한다.
+ *
+ * 역할 강제 잠금(`viewer` 전체, `layout`/`template`의 최상위 `ad`·`header` 서브트리)은
+ * 로드 시 `applyRoleToDocumentData`가 다시 계산한다. 이를 문서에 실어 보내면
+ * 다른 역할 세션(예: header 편집자)이 사용자 잠금처럼 물려받아 분업이 막힌다.
+ * `applyRoleToDocumentData`가 강제하지 않는 프레임의 사용자 잠금은 그대로 보존한다
+ * (비보호 부모 아래의 중첩 ad/header 포함 — 그 경로는 역할이 강제하지 않는다).
+ *
+ * 강제 대상 안에 **역할 적용 전부터 잠겨 있던 사용자 잠금**이 있으면
+ * `preserveLockIds`로 복원한다 — 역할이 값을 덮어썼기 때문에 단순 제거하면
+ * ad/header 편집자가 설정한 잠금이 layout 저장에서 유실된다. viewer 저장도 같은
+ * 규칙으로 원본 잠금만 남겨, 강제 전체 잠금이 문서에 기록되지 않게 한다.
+ *
+ * @param children - 페이지 children
+ * @param role - 현재 편집 역할
+ * @param preserveLockIds - 역할 적용 전부터 사용자 잠금이던 프레임 id (원본 문서에서 수집)
+ * @returns 강제 잠금만 제거된 children (강제 역할이 아니면 원본 참조)
+ * @throws 없음
+ *
+ * @example
+ * // layout 저장: ad/header의 강제 잠금은 제거, 원래 사용자 잠금은 복원
+ * const children = stripRoleForcedLocks(page.children ?? [], 'layout', userLockedIds);
+ */
+export const stripRoleForcedLocks = (
+  children: FrameData[],
+  role: LayoutEditorRole,
+  preserveLockIds: ReadonlySet<string> = EMPTY_FRAME_ID_SET,
+): FrameData[] => {
+  if (role === 'viewer') {
+    return children.map((child) => stripForcedFrameLocks(child, preserveLockIds));
+  }
+  if (role === 'layout' || role === 'template') {
+    return children.map((child) =>
+      child.role !== undefined && PROTECTED_ROLES.has(child.role)
+        ? stripForcedFrameLocks(child, preserveLockIds)
+        : child,
+    );
+  }
+  return children;
+};
+
 export const filterByRole = (children: FrameData[], role: FrameRole): FrameData[] =>
   children.filter((child) => child.role === role);
-
-export const stripLocksDeep = (children: FrameData[]): FrameData[] =>
-  children.map((child) => {
-    const next: FrameData = { ...child };
-    delete next.lock;
-    if (isFrameData(next.children)) {
-      next.children = stripLocksDeep(next.children);
-    } else if (isTableData(next.children)) {
-      next.children = {
-        ...next.children,
-        children: (next.children.children ?? []).map((row) => ({
-          ...row,
-          children: row.children.map((cell) => ({
-            ...cell,
-            children: stripLocksDeep(cell.children),
-          })),
-        })),
-      };
-    }
-    return next;
-  });
 
 export const findFrameIdByRole = (children: FrameData[], role: FrameRole): string | null => {
   for (const child of children) {
@@ -338,10 +424,15 @@ export const ensureIdsDeep = (data: DocumentData): DocumentData => {
  * (DTP 확장 시 하나의 문서 파일이 여러 페이지를 담당하므로, 편집 모듈은
  * 페이지 수에 관계없이 동일하게 동작해야 한다.)
  *
- * - `'layout'` / `'template'`: 보호된 역할(ad, header)의 프레임만 잠금, 나머지는 잠금 해제
- * - `'header'`: 각 페이지에서 header 역할의 프레임만 표시하고 잠금 해제
- * - `'ad'`: 각 페이지에서 ad 역할의 프레임만 표시하고 잠금 해제
- * - `'viewer'`: 모든 프레임를 잠금 (읽기 전용)
+ * - `'layout'` / `'template'`: 보호된 역할(ad, header)의 프레임만 강제 잠금. 나머지는
+ *   문서에 저장된 사용자 잠금을 그대로 유지한다.
+ * - `'header'`: 각 페이지에서 header 역할의 프레임만 표시하고 저장된 잠금을 유지
+ * - `'ad'`: 각 페이지에서 ad 역할의 프레임만 표시하고 저장된 잠금을 유지
+ * - `'viewer'`: 모든 프레임를 잠금 (읽기 전용 — 저장값과 무관하게 강제)
+ *
+ * 역할은 분업 장치다 — 역할이 강제하는 잠금은 저장값을 이기고, 역할이 강제하지
+ * 않는 프레임의 사용자 잠금은 문서 상태로 보존된다. 사이드바에서 해제 가능
+ * 여부는 `lockForced`(역할 강제)로 결정된다.
  *
  * @param data - 원본 문서 데이터
  * @param role - 편집기 역할
@@ -365,13 +456,13 @@ export const applyRoleToDocumentData = (data: DocumentData, role: LayoutEditorRo
       return children.map((child) =>
         child.role && PROTECTED_ROLES.has(child.role)
           ? setFrameLockDeep(child, true)
-          : setFrameLockDeep(child, false),
+          : child,
       );
     }
     if (role === 'header') {
-      return filterByRole(children, 'header').map((child) => setFrameLockDeep(child, false));
+      return filterByRole(children, 'header');
     }
-    return filterByRole(children, 'ad').map((child) => setFrameLockDeep(child, false));
+    return filterByRole(children, 'ad');
   };
   const pages = (data.pages ?? []).map((page) => ({
     ...page,

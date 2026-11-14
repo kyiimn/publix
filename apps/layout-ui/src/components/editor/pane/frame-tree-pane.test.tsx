@@ -267,6 +267,17 @@ describe('FrameTreePane', () => {
     expect(spies.focusTextFrame).toHaveBeenCalledWith('tf1');
   });
 
+  it('잠긴 텍스트 행 더블클릭은 텍스트 편집 모드로 전환하지 않는다', () => {
+    const { manager, spies, isTextEditMode } = makeManager();
+    renderPane(documentOf([
+      frame({ id: 'f1', role: 'body', lock: true, children: { type: 'text-frame', id: 'tf1', content: '본문' } }),
+    ]), 'p1', manager);
+
+    fireEvent.doubleClick(screen.getAllByRole('treeitem')[0]!);
+    expect(isTextEditMode()).toBe(false);
+    expect(spies.focusTextFrame).not.toHaveBeenCalled();
+  });
+
   it('삭제 버튼은 대상 선택 후 호스트 확인 요청만 호출한다', () => {
     const { manager, spies } = makeManager();
     const onDeleteRequest = vi.fn();
@@ -332,6 +343,48 @@ describe('FrameTreePane', () => {
       .find((row) => row.getAttribute('data-frame-id') === 'L')!;
     fireEvent.click(within(lockupRow).getByLabelText('잠금'));
     expect(spies.setFrameLock).toHaveBeenCalledWith(['a', 'b'], true);
+  });
+
+  it('lockup 멤버 행 잠금은 유닛 전체에 적용한다', () => {
+    const { manager, spies } = makeManager();
+    spies.getLockupMembers.mockReturnValue([
+      { id: 'a', lock: false },
+      { id: 'b', lock: false },
+    ]);
+    renderPane(documentOf(
+      [frame({ id: 'a', lockupId: 'L' }), frame({ id: 'b', lockupId: 'L' })],
+      [{ uid: 'L', parentId: 'p1', memberIds: ['a', 'b'] }],
+    ), 'p1', manager);
+
+    const memberRow = screen.getAllByRole('treeitem')
+      .find((row) => row.getAttribute('data-frame-id') === 'a')!;
+    fireEvent.click(within(memberRow).getByLabelText('잠금'));
+    expect(spies.getLockupMembers).toHaveBeenCalledWith('L');
+    expect(spies.setFrameLock).toHaveBeenCalledWith(['a', 'b'], true);
+  });
+
+  it('lockup 헤더 잠금은 pageData가 아니라 DOM 유닛 상태를 기준으로 해제한다', () => {
+    const { manager, spies } = makeManager();
+    spies.getLockupMembers.mockReturnValue([
+      { id: 'a', lock: true },
+      { id: 'b', lock: true },
+    ]);
+    renderPane(documentOf(
+      [frame({ id: 'a', lockupId: 'L' }), frame({ id: 'b', lockupId: 'L' })],
+      [{ uid: 'L', parentId: 'p1', memberIds: ['a', 'b'] }],
+    ), 'p1', manager);
+
+    const lockupRow = screen.getAllByRole('treeitem')
+      .find((row) => row.getAttribute('data-frame-id') === 'L')!;
+    fireEvent.click(within(lockupRow).getByLabelText('잠금'));
+    expect(spies.setFrameLock).toHaveBeenCalledWith(['a', 'b'], false);
+  });
+
+  it('조상 잠금을 상속한 자식 행은 삭제 버튼을 렌더하지 않는다', () => {
+    renderPane(documentOf([
+      frame({ id: 'box', lock: true, children: [frame({ id: 'inner', role: 'body' })] }),
+    ]), 'p1', makeManager().manager);
+    expect(screen.queryByLabelText('삭제')).toBeNull();
   });
 
   it('지면 모드의 면머리·광고 행은 잠금을 해제할 수 없다', () => {

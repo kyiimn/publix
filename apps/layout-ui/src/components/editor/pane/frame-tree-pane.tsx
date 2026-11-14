@@ -307,6 +307,7 @@ export const FrameTreePane = ({
   const handleDoubleClick = React.useCallback((node: FrameTreeNode): void => {
     const manager = editManager;
     if (!manager) return;
+    if (node.lock || node.lockForced) return;
     const textFrameId = textFrameIdOf(node);
     if (textFrameId === undefined) return;
     manager.textEditMode = true;
@@ -348,8 +349,10 @@ export const FrameTreePane = ({
   /**
    * 잠금 컬럼 토글 — 편집 모드가 강제한 프레임은 해제할 수 없다.
    *
-   * lockup 헤더는 전 멤버 일괄, 걸침 유입 행은 소유면 프레임 id로 적용한다
-   * (가시성 토글과 동일 규칙, `packages/layout-element/docs/EDITING_LAYOUT.md` §2.4.2).
+   * lockup은 선택·이동의 단위이므로 헤더/멤버 어느 행에서 토글해도 유닛 전체에
+   * 적용한다(부분 잠금 금지, `packages/layout-element/docs/EDITING_LAYOUT.md` §14.3).
+   * 토글 방향은 DOM의 실제 잠금(`getLockupMembers`)을 기준으로 판정한다 — 모델
+   * `pageData`는 rAF 동기화 지연/일시 잠금 구간에서 DOM과 어긋날 수 있다.
    *
    * @param node - 토글 대상 행
    * @returns 없음
@@ -358,11 +361,27 @@ export const FrameTreePane = ({
   const handleToggleLock = React.useCallback((node: FrameTreeNode): void => {
     const manager = editManager;
     if (!manager || node.lockForced) return;
-    const targetIds = node.kind === 'lockup'
-      ? [...(node.memberFrameIds ?? [])]
-      : [node.frameId];
+    const idsOf = (members: readonly { id?: string }[]): string[] =>
+      members.reduce<string[]>((ids, member) => {
+        if (member.id !== undefined) ids.push(member.id);
+        return ids;
+      }, []);
+    let targetIds: string[];
+    let locked: boolean;
+    if (node.kind === 'lockup') {
+      const members = manager.getLockupMembers(node.frameId);
+      targetIds = members.length > 0 ? idsOf(members) : [...(node.memberFrameIds ?? [])];
+      locked = members.length > 0 ? members.some((member) => member.lock) : node.lock;
+    } else if (node.kind === 'frame' && node.lockupUid !== undefined) {
+      const members = manager.getLockupMembers(node.lockupUid);
+      targetIds = idsOf(members);
+      locked = members.some((member) => member.lock);
+    } else {
+      targetIds = [node.frameId];
+      locked = node.lock;
+    }
     if (targetIds.length === 0) return;
-    manager.setFrameLock(targetIds, !node.lock);
+    manager.setFrameLock(targetIds, !locked);
   }, [editManager]);
 
   const handlePointerDown = React.useCallback((node: FrameTreeNode, event: React.PointerEvent): void => {

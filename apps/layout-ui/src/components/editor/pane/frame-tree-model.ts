@@ -48,12 +48,16 @@ export type FrameTreeNode = {
   renderZ: number;
   /** 부모 children 배열 내 인덱스 (동률 z 정렬용). lockup은 첫 멤버 인덱스 */
   domIndex: number;
+  /** 유효 잠금 상태 — 자신의 `lock` 또는 조상 프레임 lock 상속 */
   lock: boolean;
   /**
-   * 편집 모드가 잠금을 강제한 프레임 여부 — `true`면 잠금 해제 불가.
+   * 잠금 해제 불가 여부 — `true`면 잠금 컬럼 토글이 비활성된다.
    *
-   * 자신 또는 조상 역할이 모드의 강제 대상(`ad`/`header` in layout·template,
-   * 전부 in viewer)이면 `true`. lockup은 멤버 중 하나라도 강제면 `true`.
+   * (1) 페이지 직속 보호 역할(`ad`/`header` in layout·template)이거나 viewer
+   * (전 깊이), (2) 조상 프레임이 역할 강제, (3) 조상 프레임 lock을 상속한 경우
+   * `true`. `applyRoleToDocumentData`와 같은 강제 범위를 미러한다 — 비보호 부모
+   * 아래 중첩 `ad`/`header`는 역할 강제가 아니다. lockup은 멤버 중 하나라도
+   * 강제/상속이면 `true`.
    */
   lockForced: boolean;
   /** 표시 여부 — lockup은 전 멤버 AND, span-inbound는 소유면 프레임 상태 */
@@ -328,6 +332,7 @@ const compareNodes = (a: FrameTreeNode, b: FrameTreeNode): number => {
  * @param lockupByUid - lockup 레지스트리 인덱스
  * @param policy - 강제 잠금 정책
  * @param ancestorForced - 조상 중 강제 잠금 프레임 존재 여부
+ * @param ancestorLocked - 조상 프레임 중 lock 상태가 있는지 (편집 predicate 미러)
  * @param lockupUid - lockup 멤버 행이면 해당 uid
  * @returns 트리 노드
  * @throws 없음
@@ -339,16 +344,22 @@ const buildFrameNode = (
   lockupByUid: ReadonlyMap<string, LockupData>,
   policy: LockPolicy,
   ancestorForced: boolean,
+  ancestorLocked: boolean,
   lockupUid?: string,
 ): FrameTreeNode => {
   const role = frame.role;
   const contentType = deriveContentType(frame);
-  const lockForced = ancestorForced || isForcedLockRole(policy, role);
+  const locked = frame.lock === true || ancestorLocked;
+  // 역할 강제 잠금은 `applyRoleToDocumentData`와 같은 범위다 — 페이지 직속
+  // 보호 role만 강제하고, 비보호 부모 아래 중첩 ad/header는 사용자 잠금이다.
+  // viewer(policy.all)는 전 깊이 강제한다.
+  const roleForced = policy.all || (parentId === pageId && isForcedLockRole(policy, role));
+  const lockForced = ancestorForced || roleForced || ancestorLocked;
   const children = Array.isArray(frame.children)
-    ? deriveUnits(frame.children, frame.id ?? parentId, pageId, lockupByUid, policy, lockForced)
+    ? deriveUnits(frame.children, frame.id ?? parentId, pageId, lockupByUid, policy, lockForced, locked)
     : [];
   const draggable = lockupUid === undefined
-    && frame.lock !== true
+    && !locked
     && frame.visible !== false
     && role !== 'ad'
     && role !== 'header';
@@ -362,7 +373,7 @@ const buildFrameNode = (
     role,
     renderZ: computeRenderZ(frame),
     domIndex: 0,
-    lock: frame.lock === true,
+    lock: locked,
     lockForced,
     visible: frame.visible !== false,
     rotation: frame.rotation ?? 0,
@@ -388,6 +399,7 @@ const buildFrameNode = (
  * @param lockupByUid - lockup 레지스트리 인덱스
  * @param policy - 강제 잠금 정책
  * @param ancestorForced - 조상 중 강제 잠금 프레임 존재 여부
+ * @param ancestorLocked - 조상 프레임 중 lock 상태가 있는지
  * @returns lockup 계층 노드
  * @throws 없음
  */
@@ -398,12 +410,17 @@ const buildLockupNode = (
   lockupByUid: ReadonlyMap<string, LockupData>,
   policy: LockPolicy,
   ancestorForced: boolean,
+  ancestorLocked: boolean,
 ): FrameTreeNode => {
   const uid = unit.lockup?.uid ?? '';
+  // 유닛 강제 잠금은 멤버 전원에 전파한다 — role-forced 멤버가 하나라도 있으면
+  // 유닛은 단일 단위이므로 다른 멤버 행에서도 해제 토글을 막아야 한다.
+  const unitForced = ancestorForced
+    || unit.members.some((member) => isForcedLockRole(policy, member.role));
   const members = unit.members.map((member) =>
-    buildFrameNode(member, parentId, pageId, lockupByUid, policy, ancestorForced, uid));
+    buildFrameNode(member, parentId, pageId, lockupByUid, policy, unitForced, ancestorLocked, uid));
   const first = unit.members[0];
-  const locked = unit.members.some((member) => member.lock === true);
+  const locked = members.some((member) => member.lock);
   const lockForced = members.some((member) => member.lockForced);
   const reserved = unit.members.some((member) => member.role === 'ad' || member.role === 'header');
   const node: FrameTreeNode = {
@@ -442,6 +459,7 @@ const buildLockupNode = (
  * @param lockupByUid - lockup 레지스트리 인덱스
  * @param policy - 강제 잠금 정책
  * @param ancestorForced - 조상 중 강제 잠금 프레임 존재 여부
+ * @param ancestorLocked - 조상 프레임 중 lock 상태가 있는지
  * @returns 정렬된 트리 노드 배열
  * @throws 없음
  */
@@ -452,6 +470,7 @@ const deriveUnits = (
   lockupByUid: ReadonlyMap<string, LockupData>,
   policy: LockPolicy,
   ancestorForced: boolean,
+  ancestorLocked: boolean,
 ): FrameTreeNode[] => {
   const indexById = new Map<string, number>();
   children.forEach((child, index) => {
@@ -495,9 +514,9 @@ const deriveUnits = (
 
   const nodes = units.map((unit) => {
     if (unit.kind === 'lockup') {
-      return buildLockupNode(unit, parentId, pageId, lockupByUid, policy, ancestorForced);
+      return buildLockupNode(unit, parentId, pageId, lockupByUid, policy, ancestorForced, ancestorLocked);
     }
-    const node = buildFrameNode(unit.anchor, parentId, pageId, lockupByUid, policy, ancestorForced);
+    const node = buildFrameNode(unit.anchor, parentId, pageId, lockupByUid, policy, ancestorForced, ancestorLocked);
     node.domIndex = unit.domIndex;
     return node;
   });
@@ -535,20 +554,27 @@ const collectDocumentFrameState = (
   policy: LockPolicy,
 ): Map<string, FrameStateSnapshot> => {
   const state = new Map<string, FrameStateSnapshot>();
-  const visit = (frames: readonly FrameData[], ancestorForced: boolean): void => {
+  const visit = (
+    frames: readonly FrameData[],
+    ancestorForced: boolean,
+    ancestorLocked: boolean,
+    isPageChild: boolean,
+  ): void => {
     for (const frame of frames) {
-      const lockForced = ancestorForced || isForcedLockRole(policy, frame.role);
+      const roleForced = policy.all || (isPageChild && isForcedLockRole(policy, frame.role));
+      const locked = frame.lock === true || ancestorLocked;
+      const lockForced = ancestorForced || roleForced || ancestorLocked;
       if (frame.id !== undefined && !state.has(frame.id)) {
         state.set(frame.id, {
           visible: frame.visible !== false,
-          locked: frame.lock === true,
+          locked,
           lockForced,
         });
       }
-      if (Array.isArray(frame.children)) visit(frame.children, lockForced);
+      if (Array.isArray(frame.children)) visit(frame.children, lockForced, locked, false);
     }
   };
-  for (const page of pageData?.pages ?? []) visit(page.children ?? [], false);
+  for (const page of pageData?.pages ?? []) visit(page.children ?? [], false, false, true);
   return state;
 };
 
@@ -622,7 +648,7 @@ export const buildFrameTreeModel = (input: BuildFrameTreeModelInput): FrameTreeM
   const pageId = page.id ?? focusedPageId ?? '';
   const pageChildren = page.children ?? [];
   const policy = buildLockPolicy(input.editorRole);
-  const roots = deriveUnits(pageChildren, pageId, pageId, lockupByUid, policy, false);
+  const roots = deriveUnits(pageChildren, pageId, pageId, lockupByUid, policy, false, false);
 
   const pageNumber = page.pageNumber ?? -1;
   const frameState = collectDocumentFrameState(pageData, policy);

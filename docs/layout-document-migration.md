@@ -302,7 +302,9 @@ const page = element?.items[0] ?? null;
 page.flipLayout({ axis: 'horizontal', ... });
 ```
 
-- `getPageData`(핸들 메서드): `stripLocksDeep`을 `pages[0].children`에 적용.
+- `getPageData`(핸들 메서드): 전 페이지를 그대로 반환한다. 사용자 잠금(`lock`)은
+  문서 상태이므로 유지하고, 역할이 강제한 잠금만 저장 경계에서 제거한다
+  (`packages/layout-element/docs/EDITING_LAYOUT.md` §2.4.2).
 
 ### 6.4 훅 (6개) / 라우트 (8개) / 다이얼로그·패널 (5개)
 
