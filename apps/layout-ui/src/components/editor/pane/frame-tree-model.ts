@@ -9,6 +9,7 @@ import {
   CONTENT_TYPE_LABEL,
   FRAME_TREE_INBOUND_DOM_INDEX_BASE,
   FRAME_TREE_LOCKUP_LABEL,
+  FRAME_TREE_TEXT_PREVIEW_MAX,
   computeRenderZ,
   frameRoleLabel,
 } from './frame-tree-constants';
@@ -128,6 +129,42 @@ export const deriveContentType = (frame: FrameData): FrameTreeContentType => {
 };
 
 /**
+ * 텍스트 프레임(또는 단순 텍스트)의 콘텐츠 미리보기를 만든다.
+ *
+ * InDesign Layers 패널처럼 라벨에 텍스트 일부를 노출하기 위한 파생값이다.
+ * 공백·개행을 단일 공백으로 정규화하고 앞 `maxChars`자만 남기며, 비어 있으면
+ * null을 반환해 호출부가 역할 라벨로 폴백하게 한다.
+ *
+ * @param frame - 대상 프레임
+ * @param maxChars - 미리보기 최대 글자 수 (기본 {@link FRAME_TREE_TEXT_PREVIEW_MAX})
+ * @returns 정규화된 접두 텍스트 또는 null
+ * @throws 없음
+ *
+ * @example
+ * ```ts
+ * extractTextPreview({ type: 'frame', children: { type: 'text-frame', content: '첫 문단\n둘째' } });
+ * // → '첫 문단 둘째'
+ * ```
+ */
+export const extractTextPreview = (
+  frame: FrameData,
+  maxChars: number = FRAME_TREE_TEXT_PREVIEW_MAX,
+): string | null => {
+  const children = frame.children;
+  if (children === undefined || Array.isArray(children)) return null;
+  if (children.type !== 'text-frame' && children.type !== 'text') return null;
+  const raw = children.content;
+  const text = typeof raw === 'string'
+    ? raw
+    : Array.isArray(raw)
+      ? raw.map((run) => (typeof run === 'string' ? run : run.content)).join('')
+      : '';
+  const normalized = text.replace(/\s+/g, ' ').trim();
+  if (normalized.length === 0) return null;
+  return normalized.length > maxChars ? `${normalized.slice(0, maxChars)}…` : normalized;
+};
+
+/**
  * 결정적 문자열 해시 (djb2 → base36).
  *
  * 모델 내부 서명 비교에만 쓰인다 (영속화·외부 노출 금지).
@@ -168,17 +205,20 @@ export const computeSubtreeSig = (node: FrameTreeNode): string => {
 };
 
 /**
- * 노드가 펼쳐진 상태인지 판정한다 — lockup은 항상 펼침이 기본값이다.
+ * 노드가 펼쳐진 상태인지 판정한다.
+ *
+ * 기본 정책은 **lockup = 펼침, 그 외 = 접힘**이며, 사용자가 토글한 값이 있으면
+ * 그것이 우선한다. lockup도 접을 수 있다(그룹 항목 접기/펼치기).
  *
  * @param node - 판정 대상 노드
  * @param expandedMap - 사용자가 토글한 펼침 상태 (frameId 키)
  * @returns 자식이 표시되어야 하면 true
  * @throws 없음
  */
-const isNodeExpanded = (
+export const isTreeNodeExpanded = (
   node: FrameTreeNode,
   expandedMap: Readonly<Record<string, boolean>>,
-): boolean => (node.kind === 'lockup' ? true : expandedMap[node.frameId] === true);
+): boolean => expandedMap[node.frameId] ?? (node.kind === 'lockup');
 
 /**
  * 부모 children 배열에서 유효한 lockup 멤버십을 해석한다.
@@ -260,7 +300,7 @@ const buildFrameNode = (
     parentId,
     frameData: frame,
     contentType,
-    label: frameRoleLabel(role),
+    label: extractTextPreview(frame) ?? frameRoleLabel(role),
     role,
     renderZ: computeRenderZ(frame),
     domIndex: 0,
@@ -509,7 +549,7 @@ export const diffFlashTargets = (
     for (const node of nodes) {
       const prevSig = prevSigs.get(node.frameId);
       const changed = prevSig !== undefined && prevSig !== node.subtreeSig;
-      if (changed && node.children.length > 0 && !isNodeExpanded(node, expandedMap)) {
+      if (changed && node.children.length > 0 && !isTreeNodeExpanded(node, expandedMap)) {
         targets.push(node.frameId);
       }
       visit(node.children);
@@ -543,7 +583,7 @@ export const flattenVisibleRows = (
   const visit = (nodes: readonly FrameTreeNode[], depth: number): void => {
     nodes.forEach((node, siblingIndex) => {
       rows.push({ node, depth, siblingIndex });
-      if (node.children.length > 0 && isNodeExpanded(node, expandedMap)) {
+      if (node.children.length > 0 && isTreeNodeExpanded(node, expandedMap)) {
         visit(node.children, depth + 1);
       }
     });

@@ -13,6 +13,7 @@ import {
   buildFrameTreeModel,
   diffFlashTargets,
   flattenVisibleRows,
+  isTreeNodeExpanded,
   type FrameTreeNode,
   type FrameTreeModel,
   type VisibleTreeRow,
@@ -240,8 +241,8 @@ export const FrameTreePane = ({
 
   const handleToggle = React.useCallback((frameId: string): void => {
     const node = nodeByFrameId.get(frameId);
-    if (node === undefined || node.kind === 'lockup') return;
-    setExpandedMap((current) => ({ ...current, [frameId]: current[frameId] !== true }));
+    if (node === undefined) return;
+    setExpandedMap((current) => ({ ...current, [frameId]: !isTreeNodeExpanded(node, current) }));
   }, [nodeByFrameId]);
 
   const handleSelect = React.useCallback((
@@ -409,6 +410,10 @@ export const FrameTreePane = ({
         const started: DragState = { unitKey: node.frameId, parentId: node.parentId, frameIds, anchor: null };
         dragStateRef.current = started;
         setDragState(started);
+        // 드래그 유닛을 선택해 둔다 — '자동' 페이지 포커스가 선택 추적을 유지하고
+        // (드롭 후 뷰 중심으로 페이지가 튀는 것 방지), 드래그 중 행이 강조된다.
+        if (node.kind === 'lockup') manager.selectLockup(node.frameId, false);
+        else manager.selectLayoutExclusive(node.frameId);
       }
       applyDrop(findHit(moveEvent.clientY));
     };
@@ -479,7 +484,7 @@ export const FrameTreePane = ({
         aria-label="프레임 트리"
         tabIndex={-1}
         onKeyDown={handleKeyDown}
-        className={cn('min-h-0 flex-1 overflow-y-auto py-1', dragState !== null && 'cursor-grabbing')}
+        className={cn('min-h-0 flex-1 select-none overflow-y-auto py-1', dragState !== null && 'cursor-grabbing')}
       >
         {activePageId === null ? (
           <p className="px-3 py-2 text-xs text-muted-foreground">포커스된 면이 없습니다.</p>
@@ -491,7 +496,7 @@ export const FrameTreePane = ({
               key={`${row.node.kind}:${row.node.frameId}`}
               node={row.node}
               depth={row.depth}
-              expanded={row.node.kind === 'lockup' ? true : expandedMap[row.node.frameId] === true}
+              expanded={isTreeNodeExpanded(row.node, expandedMap)}
               selected={isRowSelected(row.node, selectedIds)}
               flashing={flashIds.has(row.node.frameId)}
               dropIndicator={dropHit !== null && dropHit.rowFrameId === row.node.frameId ? dropHit.visual : null}

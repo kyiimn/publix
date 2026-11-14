@@ -88,6 +88,8 @@ export const FRAME_TREE_CHEVRON_COLLAPSED_ICON: LucideIcon = ChevronRightIcon;
 export const FRAME_TREE_INDENT_PX = 12;
 /** 접힌 노드 하위 변경 플래시 지속 시간(ms) — CSS 애니메이션 600ms + 여유. */
 export const FRAME_TREE_FLASH_MS = 700;
+/** 텍스트 프레임 라벨 미리보기의 최대 글자 수. */
+export const FRAME_TREE_TEXT_PREVIEW_MAX = 28;
 /** 포인터 드래그 시작 임계값(px) — 편집기 클릭/드래그 판정 관례. */
 export const FRAME_TREE_DRAG_THRESHOLD_PX = 3;
 /** 걸침 유입 행의 정렬용 domIndex 오프셋 — 소유면 자식 뒤에 둔다. */

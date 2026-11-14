@@ -342,6 +342,7 @@ deriveUnits(children: FrameData[], parentId, pageId):
 body→본문 · title→제목 · image→화상 · caption→설명 · group-article→기사묶음
 group-image→화상묶음 · header→면머리 · ad→광고 · none/undefined→프레임
 lockup 노드→"묶음" · span-inbound→콘텐츠 라벨(역할 없이 contentType 기본 라벨)
+텍스트 프레임(text-frame/text)에 `content`가 있으면 라벨은 **텍스트 미리보기**다 — 공백·개행을 단일 공백으로 정규화하고 접두 `FRAME_TREE_TEXT_PREVIEW_MAX`(28)자 + `…`. 비어 있으면 역할 라벨로 폴백한다.
 ```
 
 > **중복 구현 방지**: 라벨 맵 작성 전에 기존 role 라벨 사용처(`editor-context-menu`·`frame-role.ts` 계열)를 grep해 재사용 가능한 매핑이 있으면 그것을 재사용한다.
@@ -351,7 +352,7 @@ lockup 노드→"묶음" · span-inbound→콘텐츠 라벨(역할 없이 conten
 1. `prevModel === null`(최초 마운트)이면 `[]` — 플래시 없음.
 2. `prevModel.focusedPageId !== nextModel.focusedPageId`이면 `[]` — 페이지 전환은 플래시 없음.
 3. 두 모델의 노드를 frameId→subtreeSig 맵으로 평탄화(모든 깊이).
-4. sig가 달라진 노드 중 **접힌 노드**(children.length > 0 && `!expandedMap[frameId]` — lockup 노드는 항상 펼침이 기본이므로 실질적으로 컨테이너 프레임)만 반환.
+4. sig가 달라진 노드 중 **접힌 노드**(children.length > 0 && 접힘 상태)만 반환. lockup 노드도 접을 수 있으며(기본 펼침), 접힌 lockup의 멤버 변경도 플래시 대상이다.
 5. 반환된 id는 페인에서 `data-frame-tree-flash` 속성으로 소비.
 
 ### 6.6 `flattenVisibleRows(model, expandedMap)` → `VisibleTreeRow[]`
@@ -374,7 +375,7 @@ lockup 노드→"묶음" · span-inbound→콘텐츠 라벨(역할 없이 conten
 
 | 상태 | 타입 | 설명 |
 |---|---|---|
-| `expandedMap` | `Record<string, boolean>` | 접힘 토글. **기본 정책**: lockup 노드 = 펼침, 컨테이너 = 접힘 (`isExpanded(node) = node.kind === 'lockup' ? true : expandedMap[node.id] ?? false`) |
+| `expandedMap` | `Record<string, boolean>` | 접힘 토글. **기본 정책**: lockup 노드 = 펼침, 컨테이너 = 접힘 — lockup도 사용자가 접고 펼칠 수 있다 (`isExpanded(node) = expandedMap[node.frameId] ?? (node.kind === 'lockup')`) |
 | `selectedIds` | `Set<string>` | `layoutSelectionChange`에서 갱신 |
 | `flashIds` | `Set<string>` | §6.5 결과, 700ms 후 전체 해제(타이머 1개, 연속 변경은 합집합) |
 | `focusRowFrameId` | `string \| null` | 키보드 roving tabindex |
@@ -447,6 +448,7 @@ export type FrameTreeRowProps = {
 ```
 [chevron(선택적)] [타입 아이콘] [라벨 truncate] [배지…] [hover: 🗑]
 들여쓰기: style={{ paddingLeft: depth * 12 }}px
+행·스크롤 컨테이너는 `user-select: none` — 포인터 드래그와 텍스트 선택이 겹치지 않는다.
 ```
 
 - chevron(`ChevronDown`/`ChevronRight`, lucide)은 `children.length > 0`일 때만. 잎은 공간 정렬용 스페이서.

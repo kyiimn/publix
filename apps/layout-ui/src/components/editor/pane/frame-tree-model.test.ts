@@ -14,9 +14,11 @@ import {
   deriveContentType,
   diffFlashTargets,
   flattenVisibleRows,
+  isTreeNodeExpanded,
   type FrameTreeModel,
   type FrameTreeNode,
 } from './frame-tree-model';
+import { FRAME_TREE_TEXT_PREVIEW_MAX } from './frame-tree-constants';
 
 /**
  * 프레임 트리 모델 순수 함수 테스트 (§12.1 케이스 1–16).
@@ -343,5 +345,72 @@ describe('위치 변경 불변 (QA #2 — 캔버스 이동은 트리에 영향 �
     expect(after.roots[2]!.children.map((node) => node.subtreeSig))
       .toEqual(before.roots[2]!.children.map((node) => node.subtreeSig));
     expect(diffFlashTargets(before, after, {})).toEqual([]);
+  });
+});
+
+describe('lockup 그룹 접기/펼치기 (기본 펼침)', () => {
+  const lockupModel = (memberIds: string[], children: FrameData[]): FrameTreeModel => modelOf(documentOf(
+    [page('p1', 1, children)],
+    [{ uid: 'L', parentId: 'p1', memberIds }],
+  ), 'p1');
+
+  const members = (): FrameData[] => [
+    frame({ id: 'a', zIndex: 5, lockupId: 'L' }),
+    frame({ id: 'b', zIndex: 5, lockupId: 'L' }),
+  ];
+
+  it('기본은 펼침이고, 접으면 멤버 행이 숨는다', () => {
+    const model = lockupModel(['a', 'b'], [...members(), frame({ id: 'c', zIndex: 0 })]);
+
+    const expanded = flattenVisibleRows(model, {});
+    expect(expanded.map((row) => row.node.frameId)).toEqual(['L', 'a', 'b', 'c']);
+    expect(expanded.every((row) => row.depth === 0 || row.depth === 1)).toBe(true);
+
+    const collapsed = flattenVisibleRows(model, { L: false });
+    expect(collapsed.map((row) => row.node.frameId)).toEqual(['L', 'c']);
+    expect(isTreeNodeExpanded(model.roots[0]!, { L: false })).toBe(false);
+  });
+
+  it('접힌 lockup의 멤버 변경은 플래시 대상이다', () => {
+    const prev = lockupModel(['a', 'b'], members());
+    const next = lockupModel(
+      ['a', 'b', 'd'],
+      [...members(), frame({ id: 'd', zIndex: 5, lockupId: 'L' })],
+    );
+
+    expect(diffFlashTargets(prev, next, { L: false })).toEqual(['L']);
+    expect(diffFlashTargets(prev, next, { L: true })).toEqual([]);
+  });
+});
+
+describe('텍스트 라벨 미리보기 (InDesign Layers 관례)', () => {
+  const labelOf = (children: FrameData['children']): string => {
+    const model = modelOf(documentOf([page('p1', 1, [frame({ id: 't', role: 'body', children })])]), 'p1');
+    return model.roots[0]!.label;
+  };
+
+  it('공백·개행을 정규화하고 28자에서 말줄임한다', () => {
+    const label = labelOf({ type: 'text-frame', content: `  첫 문단\n둘째   문단 ${'x'.repeat(40)}` });
+
+    expect(label.startsWith('첫 문단 둘째 문단')).toBe(true);
+    expect(label.endsWith('…')).toBe(true);
+    expect(label.length).toBe(FRAME_TREE_TEXT_PREVIEW_MAX + 1);
+  });
+
+  it('inline run 배열을 이어 붙인다', () => {
+    const label = labelOf({
+      type: 'text-frame',
+      content: ['기본 ', { content: '굵은', textInlineStyle: { fontWeight: 700 } }, ' 텍스트'],
+    });
+    expect(label).toBe('기본 굵은 텍스트');
+  });
+
+  it('빈 텍스트는 역할 라벨로 폴백한다', () => {
+    expect(labelOf({ type: 'text-frame', content: '   \n  ' })).toBe('본문');
+    expect(labelOf({ type: 'text-frame', content: [] })).toBe('본문');
+  });
+
+  it('단순 text 콘텐츠도 미리보기를 쓴다', () => {
+    expect(labelOf({ type: 'text', content: '단순 텍스트 블록' })).toBe('단순 텍스트 블록');
   });
 });

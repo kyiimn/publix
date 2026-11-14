@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import type {
   DocumentData,
   EditManager,
@@ -196,6 +196,40 @@ describe('FrameTreePane', () => {
       .toEqual(['box', 'inner']);
   });
 
+  it('lockup 그룹도 기본 펼침이며 chevron으로 접고 펼친다', () => {
+    renderPane(documentOf(
+      [
+        frame({ id: 'a', zIndex: 5, lockupId: 'L' }),
+        frame({ id: 'b', zIndex: 5, lockupId: 'L' }),
+        frame({ id: 'c', zIndex: 0 }),
+      ],
+      [{ uid: 'L', parentId: 'p1', memberIds: ['a', 'b'] }],
+    ), 'p1');
+
+    const rowIds = (): (string | null)[] =>
+      screen.getAllByRole('treeitem').map((row) => row.getAttribute('data-frame-id'));
+    const lockupRow = (): HTMLElement =>
+      screen.getAllByRole('treeitem').find((row) => row.getAttribute('data-frame-id') === 'L')!;
+
+    expect(rowIds()).toEqual(['L', 'a', 'b', 'c']);
+
+    fireEvent.click(within(lockupRow()).getByLabelText('접기'));
+    expect(rowIds()).toEqual(['L', 'c']);
+    expect(lockupRow().getAttribute('aria-expanded')).toBe('false');
+
+    fireEvent.click(within(lockupRow()).getByLabelText('펼치기'));
+    expect(rowIds()).toEqual(['L', 'a', 'b', 'c']);
+    expect(lockupRow().getAttribute('aria-expanded')).toBe('true');
+  });
+
+  it('텍스트 프레임 행 라벨에 텍스트 일부를 표시한다', () => {
+    renderPane(documentOf([
+      frame({ id: 'f1', role: 'body', children: { type: 'text-frame', id: 'tf1', content: '  첫 문단\n둘째 문단 미리보기  ' } }),
+    ]), 'p1');
+
+    expect(screen.getByText('첫 문단 둘째 문단 미리보기')).toBeTruthy();
+  });
+
   it('행 클릭은 캔버스 단일 선택 API를 호출한다', () => {
     const { manager, spies } = makeManager();
     renderPane(documentOf([frame({ id: 'a', role: 'body' })]), 'p1', manager);
@@ -265,6 +299,8 @@ describe('FrameTreePane', () => {
       'p1',
       { frameId: 'c', position: 'after' },
     );
+    // 드래그 시작 시 유닛 선택 — 자동 페이지 포커스가 선택 추적을 유지한다.
+    expect(spies.selectLayoutExclusive).toHaveBeenCalledWith('a');
   });
 
   it('제자리 드롭은 삽입선·재정렬 호출 없이 무시한다', () => {

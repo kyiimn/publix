@@ -113,7 +113,7 @@ export const FrameTreeRow = ({
       onDoubleClick={(): void => onDoubleClick(node)}
       onPointerDown={(event): void => onPointerDown(node, event)}
       className={cn(
-        'group flex h-7 cursor-default items-center gap-1 border-l-2 border-l-transparent pr-1 text-xs outline-none',
+        'group flex h-7 cursor-default select-none items-center gap-1 border-l-2 border-l-transparent pr-1 text-xs outline-none',
         'hover:bg-muted/60 focus-visible:outline-1 focus-visible:outline-ring',
         selected && 'bg-primary/15 text-foreground',
         node.kind === 'span-inbound' && 'italic text-muted-foreground',
