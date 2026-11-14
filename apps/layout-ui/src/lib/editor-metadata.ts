@@ -32,7 +32,7 @@ import type { ArticlePaneFilters, ImagePaneFilters, AdPaneFilters } from '@/comp
 import type { PageFocusMode } from '@/components/editor/page-focus';
 
 /** Sidebar active tab type. */
-export type SidebarTab = 'page' | 'article' | 'image' | 'pattern' | 'ad';
+export type SidebarTab = 'page' | 'frame' | 'article' | 'image' | 'pattern' | 'ad';
 
 /** pageData에서 EditorMetadata를 저장하는 키. */
 export const EDITOR_METADATA_KEY = '_editorMetadata' as const;

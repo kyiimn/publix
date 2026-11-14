@@ -1,0 +1,347 @@
+import { describe, expect, it } from 'vitest';
+import type {
+  CrossPageInboundEntry,
+  DocumentData,
+  FrameData,
+  ImageData,
+  LockupData,
+  PageData,
+  TableData,
+} from 'layout-element/react';
+import {
+  buildFrameTreeModel,
+  computeSubtreeSig,
+  deriveContentType,
+  diffFlashTargets,
+  flattenVisibleRows,
+  type FrameTreeModel,
+  type FrameTreeNode,
+} from './frame-tree-model';
+
+/**
+ * 프레임 트리 모델 순수 함수 테스트 (§12.1 케이스 1–16).
+ *
+ * DOM 없이 모델 파생·정렬·서명·플래시·평탄화를 검증한다.
+ *
+ * @file src/components/editor/pane/frame-tree-model.test.ts
+ */
+
+const frame = (overrides: Partial<FrameData> & { id: string }): FrameData => ({
+  type: 'frame',
+  left: 0,
+  top: 0,
+  width: 1,
+  height: 1,
+  ...overrides,
+});
+
+const page = (id: string, pageNumber: number, children: FrameData[]): PageData => ({
+  id,
+  pageNumber,
+  width: 100,
+  height: 100,
+  columns: 2,
+  gap: 1,
+  paragraphStyle: {},
+  textStyle: {},
+  children,
+});
+
+const documentOf = (pages: PageData[], lockups?: LockupData[]): DocumentData => ({
+  pages,
+  width: 100,
+  height: 100,
+  columns: 2,
+  gap: 1,
+  paragraphStyle: {},
+  textStyle: {},
+  ...(lockups === undefined ? {} : { lockups }),
+});
+
+const inboundEntry = (
+  overrides: {
+    frameId: string;
+    ownerPageNumber: number;
+    zIndex: number;
+    contentType?: 'text-frame' | 'image' | 'table' | null;
+  },
+): CrossPageInboundEntry => ({
+  frameId: overrides.frameId,
+  ownerPageNumber: overrides.ownerPageNumber,
+  zIndex: overrides.zIndex,
+  contentType: overrides.contentType === undefined ? 'text-frame' : overrides.contentType,
+  textWrapMode: 'none',
+  renderRectLocal: { left: 0, top: 0, width: 10, height: 10 },
+  renderRectOwner: { left: 0, top: 0, width: 10, height: 10 },
+} as unknown as CrossPageInboundEntry);
+
+const modelOf = (pageData: DocumentData, focusedPageId: string | null): FrameTreeModel =>
+  buildFrameTreeModel({ pageData, focusedPageId, inbound: [] });
+
+const byId = (nodes: readonly FrameTreeNode[], frameId: string): FrameTreeNode | undefined =>
+  nodes.find((node) => node.frameId === frameId);
+
+describe('buildFrameTreeModel', () => {
+  it('1. pageData undefined / 미발견 면 → 빈 모델', () => {
+    expect(buildFrameTreeModel({ pageData: undefined, focusedPageId: 'p1', inbound: [] }).roots).toEqual([]);
+    const empty = modelOf(documentOf([page('p1', 1, [])]), 'missing');
+    expect(empty).toEqual({ focusedPageId: 'missing', pageNumber: null, pageLabel: '', roots: [] });
+  });
+
+  it('2. 텍스트 프레임 1개 → label 매핑', () => {
+    const textFrame = frame({
+      id: 'a',
+      role: 'body',
+      children: { type: 'text-frame', content: '본문' },
+    });
+    const model = modelOf(documentOf([page('p1', 1, [textFrame])]), 'p1');
+    expect(model.roots).toHaveLength(1);
+    expect(model.roots[0]!.contentType).toBe('text-frame');
+    expect(model.roots[0]!.label).toBe('본문');
+    expect(model.pageLabel).toBe('1면');
+  });
+
+  it('3. zIndex 0/5/2 → renderZ 내림차순', () => {
+    const model = modelOf(documentOf([page('p1', 1, [
+      frame({ id: 'a', zIndex: 0 }),
+      frame({ id: 'b', zIndex: 5 }),
+      frame({ id: 'c', zIndex: 2 }),
+    ])]), 'p1');
+    expect(model.roots.map((node) => node.frameId)).toEqual(['b', 'c', 'a']);
+  });
+
+  it('4. 동률 z 3개 → children 배열 역순', () => {
+    const model = modelOf(documentOf([page('p1', 1, [
+      frame({ id: 'a', zIndex: 3 }),
+      frame({ id: 'b', zIndex: 3 }),
+      frame({ id: 'c', zIndex: 3 }),
+    ])]), 'p1');
+    expect(model.roots.map((node) => node.frameId)).toEqual(['c', 'b', 'a']);
+  });
+
+  it('5. role ad/header → renderZ 91000/91001로 최상단', () => {
+    const model = modelOf(documentOf([page('p1', 1, [
+      frame({ id: 'body', zIndex: 40 }),
+      frame({ id: 'ad', role: 'ad' }),
+      frame({ id: 'header', role: 'header' }),
+    ])]), 'p1');
+    expect(model.roots.map((node) => node.frameId)).toEqual(['header', 'ad', 'body']);
+    expect(model.roots[0]!.renderZ).toBe(91001);
+    expect(model.roots[1]!.renderZ).toBe(91000);
+  });
+
+  it('6. lockup(멤버 3) → 유닛 1노드, memberIds 순서, shared z', () => {
+    const members = [
+      frame({ id: 'a', zIndex: 7, lockupId: 'l1' }),
+      frame({ id: 'b', zIndex: 7, lockupId: 'l1' }),
+      frame({ id: 'c', zIndex: 7, lockupId: 'l1' }),
+    ];
+    const lockups: LockupData[] = [{ uid: 'l1', parentId: 'p1', memberIds: ['c', 'a', 'b'] }];
+    const model = modelOf(documentOf([page('p1', 1, members)], lockups), 'p1');
+    expect(model.roots).toHaveLength(1);
+    const lockupNode = model.roots[0]!;
+    expect(lockupNode.kind).toBe('lockup');
+    expect(lockupNode.frameId).toBe('l1');
+    expect(lockupNode.memberFrameIds).toEqual(['c', 'a', 'b']);
+    expect(lockupNode.children.map((child) => child.frameId)).toEqual(['c', 'a', 'b']);
+    expect(lockupNode.renderZ).toBe(8);
+    expect(lockupNode.children.every((child) => child.draggable === false)).toBe(true);
+    expect(lockupNode.draggable).toBe(true);
+  });
+
+  it('7. 하위 컨테이너 lockup → 해당 컨테이너 계층에만 그룹핑', () => {
+    const container = frame({
+      id: 'box',
+      zIndex: 1,
+      children: [
+        frame({ id: 'a', lockupId: 'l2' }),
+        frame({ id: 'b', lockupId: 'l2' }),
+      ],
+    });
+    const lockups: LockupData[] = [{ uid: 'l2', parentId: 'box', memberIds: ['a', 'b'] }];
+    const model = modelOf(documentOf([page('p1', 1, [container])], lockups), 'p1');
+    expect(model.roots.map((node) => node.frameId)).toEqual(['box']);
+    const box = model.roots[0]!;
+    expect(box.children).toHaveLength(1);
+    expect(box.children[0]!.kind).toBe('lockup');
+    expect(box.children[0]!.frameId).toBe('l2');
+  });
+
+  it('8. 고아 lockupId → 일반 frame 노드', () => {
+    const model = modelOf(documentOf([page('p1', 1, [
+      frame({ id: 'a', lockupId: 'ghost' }),
+    ])]), 'p1');
+    expect(model.roots[0]!.kind).toBe('frame');
+    expect(model.roots[0]!.frameId).toBe('a');
+  });
+
+  it('9. 면 직속 crossPage → crossPageOwner=true, destCount 전달', () => {
+    const model = modelOf(documentOf([page('p1', 1, [
+      frame({ id: 'span', crossPage: { direction: 'next', destCount: 2 } }),
+    ])]), 'p1');
+    expect(model.roots[0]!.crossPageOwner).toBe(true);
+    expect(model.roots[0]!.destCount).toBe(2);
+  });
+
+  it('10. 중첩 프레임 crossPage → crossPageOwner=false (D5)', () => {
+    const container = frame({
+      id: 'box',
+      children: [frame({ id: 'inner', crossPage: { direction: 'next', destCount: 1 } })],
+    });
+    const model = modelOf(documentOf([page('p1', 1, [container])]), 'p1');
+    const inner = model.roots[0]!.children[0]!;
+    expect(inner.crossPageOwner).toBe(false);
+  });
+
+  it('11. span-inbound — 현재면 엔트리 제외, entry.zIndex 정렬', () => {
+    const pageData = documentOf([page('p1', 3, [frame({ id: 'own', zIndex: 0 })])]);
+    const model = buildFrameTreeModel({
+      pageData,
+      focusedPageId: 'p1',
+      inbound: [
+        inboundEntry({ frameId: 'own-span', ownerPageNumber: 3, zIndex: 99 }),
+        inboundEntry({ frameId: 'low', ownerPageNumber: 1, zIndex: 5, contentType: 'image' }),
+        inboundEntry({ frameId: 'high', ownerPageNumber: 2, zIndex: 9, contentType: null }),
+      ],
+    });
+    const inbound = model.roots.filter((node) => node.kind === 'span-inbound');
+    expect(inbound.map((node) => node.frameId)).toEqual(['high', 'low']);
+    expect(inbound[0]!.renderZ).toBe(9);
+    expect(inbound[0]!.contentType).toBe('empty');
+    expect(inbound[1]!.contentType).toBe('image');
+    expect(inbound[0]!.ownerPageNumber).toBe(2);
+    expect(inbound[0]!.draggable).toBe(false);
+  });
+
+  it('12. 컨테이너(children 배열) → container + 하위 재귀', () => {
+    const container = frame({
+      id: 'box',
+      children: [frame({ id: 'inner', children: { type: 'text-frame', content: 'x' } })],
+    });
+    const model = modelOf(documentOf([page('p1', 1, [container])]), 'p1');
+    expect(model.roots[0]!.contentType).toBe('container');
+    expect(model.roots[0]!.children[0]!.frameId).toBe('inner');
+    expect(model.roots[0]!.children[0]!.contentType).toBe('text-frame');
+  });
+
+  it('13. 표/이미지/빈 프레임 contentType', () => {
+    const table: TableData = { type: 'table' };
+    const image: ImageData = { type: 'image', dpi: 300, url: '' };
+    const model = modelOf(documentOf([page('p1', 1, [
+      frame({ id: 'table', children: table }),
+      frame({ id: 'image', children: image }),
+      frame({ id: 'empty' }),
+    ])]), 'p1');
+    expect(byId(model.roots, 'table')!.contentType).toBe('table');
+    expect(byId(model.roots, 'image')!.contentType).toBe('image');
+    expect(byId(model.roots, 'empty')!.contentType).toBe('empty');
+  });
+
+  it('14. subtreeSig — 하위 추가/순서 변경 시 변화, 무변경 시 동일', () => {
+    const container = (children: FrameData[]): FrameData => frame({ id: 'box', children });
+    const base = modelOf(documentOf([page('p1', 1, [
+      container([frame({ id: 'a', zIndex: 1 }), frame({ id: 'b', zIndex: 2 })]),
+    ])]), 'p1');
+    const same = modelOf(documentOf([page('p1', 1, [
+      container([frame({ id: 'a', zIndex: 1 }), frame({ id: 'b', zIndex: 2 })]),
+    ])]), 'p1');
+    const added = modelOf(documentOf([page('p1', 1, [
+      container([frame({ id: 'a', zIndex: 1 }), frame({ id: 'b', zIndex: 2 }), frame({ id: 'c', zIndex: 3 })]),
+    ])]), 'p1');
+    const reordered = modelOf(documentOf([page('p1', 1, [
+      container([frame({ id: 'b', zIndex: 0 }), frame({ id: 'a', zIndex: 1 })]),
+    ])]), 'p1');
+    const baseSig = base.roots[0]!.subtreeSig;
+    expect(same.roots[0]!.subtreeSig).toBe(baseSig);
+    expect(added.roots[0]!.subtreeSig).not.toBe(baseSig);
+    expect(reordered.roots[0]!.subtreeSig).not.toBe(baseSig);
+    expect(computeSubtreeSig(base.roots[0]!)).toBe(baseSig);
+  });
+
+  it('15. diffFlashTargets — 접힘/펼침/페이지 전환/최초', () => {
+    const withChild = (withSecond: boolean): FrameTreeModel => modelOf(
+      documentOf([page('p1', 1, [
+        frame({ id: 'box', zIndex: 10, children: [
+          frame({ id: 'a', zIndex: 1 }),
+          ...(withSecond ? [frame({ id: 'b', zIndex: 2 })] : []),
+        ] }),
+      ])]),
+      'p1',
+    );
+    const prev = withChild(false);
+    const next = withChild(true);
+    expect(diffFlashTargets(null, next, {})).toEqual([]);
+    expect(diffFlashTargets(prev, next, {})).toEqual(['box']);
+    expect(diffFlashTargets(prev, next, { box: true })).toEqual([]);
+
+    const otherPage = modelOf(documentOf([
+      page('p1', 1, [frame({ id: 'box' })]),
+      page('p2', 2, [frame({ id: 'other' })]),
+    ]), 'p2');
+    expect(diffFlashTargets(prev, otherPage, {})).toEqual([]);
+  });
+
+  it('16. flattenVisibleRows — 접힘 하위 제외, depth·siblingIndex', () => {
+    const model = modelOf(documentOf([page('p1', 1, [
+      frame({ id: 'box', zIndex: 10, children: [
+        frame({ id: 'a', zIndex: 2 }),
+        frame({ id: 'b', zIndex: 1 }),
+      ] }),
+      frame({ id: 'leaf', zIndex: 0 }),
+    ])]), 'p1');
+
+    const collapsed = flattenVisibleRows(model, {});
+    expect(collapsed.map((row) => row.node.frameId)).toEqual(['box', 'leaf']);
+    expect(collapsed.map((row) => row.siblingIndex)).toEqual([0, 1]);
+
+    const expanded = flattenVisibleRows(model, { box: true });
+    expect(expanded.map((row) => row.node.frameId)).toEqual(['box', 'a', 'b', 'leaf']);
+    expect(expanded.map((row) => row.depth)).toEqual([0, 1, 1, 0]);
+    expect(expanded.map((row) => row.siblingIndex)).toEqual([0, 0, 1, 1]);
+  });
+});
+
+describe('deriveContentType / computeRenderZ 표시 미러', () => {
+  it('children 형태별 contentType', () => {
+    expect(deriveContentType(frame({ id: 'a', children: [] }))).toBe('container');
+    expect(deriveContentType(frame({ id: 'b', children: { type: 'text', content: '' } }))).toBe('text-frame');
+    expect(deriveContentType(frame({ id: 'c', children: { type: 'table' } }))).toBe('table');
+    expect(deriveContentType(frame({ id: 'd' }))).toBe('empty');
+  });
+
+  it('renderZ — 선언 z + 1, ad/header 예약 밴드', () => {
+    const model = modelOf(documentOf([page('p1', 1, [
+      frame({ id: 'a', zIndex: 0 }),
+      frame({ id: 'b', role: 'ad' }),
+      frame({ id: 'c', role: 'header' }),
+    ])]), 'p1');
+    expect(byId(model.roots, 'a')!.renderZ).toBe(1);
+    expect(byId(model.roots, 'b')!.renderZ).toBe(91000);
+    expect(byId(model.roots, 'c')!.renderZ).toBe(91001);
+  });
+});
+
+describe('위치 변경 불변 (QA #2 — 캔버스 이동은 트리에 영향 없음)', () => {
+  it('left/top만 바뀌면 행·순서·서브트리 서명이 모두 불변이다', () => {
+    const build = (shift: number): FrameTreeModel => {
+      const frames = [
+        frame({ id: 'a', zIndex: 1, left: 0, top: 0 }),
+        frame({ id: 'b', zIndex: 2, left: 1, top: 2, children: { type: 'text-frame', content: '본문' } }),
+        frame({ id: 'box', zIndex: 0, left: 0, top: 3, children: [
+          frame({ id: 'inner', zIndex: 0, left: 0, top: 0 }),
+        ] }),
+      ].map((candidate) => ({ ...candidate, left: candidate.left + shift, top: candidate.top + shift }));
+      return modelOf(documentOf([page('p1', 1, frames)]), 'p1');
+    };
+
+    const before = build(0);
+    const after = build(5);
+
+    expect(after.roots.map((node) => node.frameId)).toEqual(before.roots.map((node) => node.frameId));
+    expect(after.roots.map((node) => node.renderZ)).toEqual(before.roots.map((node) => node.renderZ));
+    expect(after.roots.map((node) => node.subtreeSig)).toEqual(before.roots.map((node) => node.subtreeSig));
+    expect(after.roots[2]!.children.map((node) => node.subtreeSig))
+      .toEqual(before.roots[2]!.children.map((node) => node.subtreeSig));
+    expect(diffFlashTargets(before, after, {})).toEqual([]);
+  });
+});

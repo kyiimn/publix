@@ -5,6 +5,7 @@ import { ImagePane, type ImagePaneFilters } from '@/components/editor/pane/image
 import { AdPane, type AdPaneFilters } from '@/components/editor/pane/ad-pane';
 import { PagePatternPane } from '@/components/editor/pane/page-pattern-pane';
 import { PagePane, type PagePaneProps } from '@/components/editor/pane/page-pane';
+import { FrameTreePane, type FrameTreeHostProps } from './frame-tree-pane';
 import { type LayoutEditorRole } from '@/components/editor/frame-role';
 import type { DocumentData } from 'layout-element/react';
 import {
@@ -65,6 +66,8 @@ type EditorSidebarProps = {
   rootRef: React.RefObject<HTMLElement | null>;
   /** 페이지 패널에 전달할 포커스 상태와 핸들러. */
   pagePane?: PagePaneProps;
+  /** 프레임 패널에 전달할 포커스 상태·삭제 핸들러. */
+  frameTreePane?: FrameTreeHostProps;
   /** 이전 편집 세션에서 복원할 사이드바 초기 상태. 마운트 시점에만 참조한다. */
   initialSidebarState?: {
     activeTab?: SidebarTab;
@@ -136,6 +139,7 @@ const EditorSidebar = React.forwardRef<EditorSidebarHandle, EditorSidebarProps>(
   onToggle,
   rootRef,
   pagePane,
+  frameTreePane,
   initialSidebarState,
 }, sidebarRef): React.ReactElement {
   const [sidebarWidth, setSidebarWidth] =
@@ -246,6 +250,11 @@ const EditorSidebar = React.forwardRef<EditorSidebarHandle, EditorSidebarProps>(
   }), [activeTab, articleFilters, imageFilters, adFilters]);
 
   const isAdOnly = role === 'ad';
+  const showFrameTab = role === 'layout' || role === 'template' || role === 'header';
+
+  React.useEffect(() => {
+    if (activeTab === 'frame' && !showFrameTab) setActiveTab(role === 'ad' ? 'ad' : 'article');
+  }, [activeTab, showFrameTab, role]);
 
   return (
     <>
@@ -289,6 +298,14 @@ const EditorSidebar = React.forwardRef<EditorSidebarHandle, EditorSidebarProps>(
                 >
                   페이지
                 </TabsTrigger>
+                {showFrameTab && (
+                  <TabsTrigger
+                    value="frame"
+                    className="max-w-20"
+                  >
+                    프레임
+                  </TabsTrigger>
+                )}
                 <TabsTrigger
                   value="article"
                   className="max-w-20"
@@ -337,6 +354,11 @@ const EditorSidebar = React.forwardRef<EditorSidebarHandle, EditorSidebarProps>(
                 <TabsContent value="page" className="m-0 h-full data-active:block">
                   {pagePane ? <PagePane {...pagePane} /> : null}
                 </TabsContent>
+                {showFrameTab && (
+                  <TabsContent value="frame" className="m-0 h-full data-active:block">
+                    {frameTreePane ? <FrameTreePane pageData={pageData} {...frameTreePane} /> : null}
+                  </TabsContent>
+                )}
                 <TabsContent value="article" className="m-0 h-full data-active:block">
                   <ArticlePane
                     mediaUid={effectiveMediaUid}

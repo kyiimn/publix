@@ -185,7 +185,241 @@ const VIRTUALIZATION_SAMPLE: DocumentData = normalizeDocumentData({
   })),
 });
 
-type PlaygroundSample = 'border' | 'virtualization';
+/** 프레임 트리 QA용 샘플 — 중첩 컨테이너·lockup·걸침·역할/잠금 밴드. */
+const FRAME_TREE_SAMPLE: DocumentData = normalizeDocumentData({
+  id: 'dev-playground-frame-tree',
+  width: 210,
+  height: 297,
+  spreadPages: 2,
+  pageStart: 'left',
+  paddingTop: 10,
+  paddingBottom: 10,
+  paddingLeft: 10,
+  paddingRight: 10,
+  columns: 3,
+  gap: 5,
+  paragraphStyle: { lineGap: 1.5 },
+  textStyle: { fontSize: 4 },
+  pages: [
+    {
+      id: 'ft-page-1',
+      pageNumber: 1,
+      width: 210,
+      height: 297,
+      paddingTop: 10,
+      paddingBottom: 10,
+      paddingLeft: 10,
+      paddingRight: 10,
+      columns: 3,
+      gap: 5,
+      paragraphStyle: { lineGap: 1.5 },
+      textStyle: { fontSize: 4 },
+      children: [
+        {
+          id: 'ft-box',
+          type: 'frame',
+          left: 0,
+          top: 0,
+          width: 3,
+          height: 6,
+          role: 'group-article',
+          zIndex: 3,
+          children: [
+            {
+              id: 'ft-box-a',
+              type: 'frame',
+              left: 0,
+              top: 0,
+              width: 3,
+              height: 2,
+              role: 'body',
+              zIndex: 1,
+              children: {
+                type: 'text-frame',
+                id: 'ft-box-a-para',
+                content: '컨테이너 자식 A',
+                column: 3,
+                gap: 0,
+                paragraphStyle: {},
+                textStyle: { fontSize: 4 },
+              },
+            },
+            {
+              id: 'ft-box-b',
+              type: 'frame',
+              left: 0,
+              top: 2,
+              width: 3,
+              height: 2,
+              role: 'caption',
+              zIndex: 0,
+              children: {
+                type: 'text-frame',
+                id: 'ft-box-b-para',
+                content: '컨테이너 자식 B',
+                column: 3,
+                gap: 0,
+                paragraphStyle: {},
+                textStyle: { fontSize: 4 },
+              },
+            },
+          ],
+        },
+        {
+          id: 'ft-lk-a',
+          type: 'frame',
+          left: 0,
+          top: 7,
+          width: 1,
+          height: 2,
+          zIndex: 6,
+          lockupId: 'ft-lockup',
+          children: {
+            type: 'text-frame',
+            id: 'ft-lk-a-para',
+            content: '묶음 A',
+            column: 1,
+            gap: 0,
+            paragraphStyle: {},
+            textStyle: { fontSize: 4 },
+          },
+        },
+        {
+          id: 'ft-lk-b',
+          type: 'frame',
+          left: 1,
+          top: 7,
+          width: 1,
+          height: 2,
+          zIndex: 6,
+          lockupId: 'ft-lockup',
+          children: {
+            type: 'text-frame',
+            id: 'ft-lk-b-para',
+            content: '묶음 B',
+            column: 1,
+            gap: 0,
+            paragraphStyle: {},
+            textStyle: { fontSize: 4 },
+          },
+        },
+        {
+          id: 'ft-span',
+          type: 'frame',
+          left: 0,
+          top: 10,
+          width: 3,
+          height: 2,
+          zIndex: 2,
+          crossPage: { direction: 'next', destCount: 1, destWidth: 1 },
+          children: {
+            type: 'text-frame',
+            id: 'ft-span-para',
+            content: '2면으로 걸친 프레임',
+            column: 3,
+            gap: 0,
+            paragraphStyle: {},
+            textStyle: { fontSize: 4 },
+          },
+        },
+        {
+          id: 'ft-locked',
+          type: 'frame',
+          left: 0,
+          top: 13,
+          width: 1,
+          height: 2,
+          zIndex: 1,
+          lock: true,
+          role: 'body',
+          children: {
+            type: 'text-frame',
+            id: 'ft-locked-para',
+            content: '잠긴 프레임',
+            column: 1,
+            gap: 0,
+            paragraphStyle: {},
+            textStyle: { fontSize: 4 },
+          },
+        },
+        {
+          id: 'ft-ad',
+          type: 'frame',
+          left: 1,
+          top: 13,
+          width: 1,
+          height: 2,
+          role: 'ad',
+          children: {
+            type: 'text-frame',
+            id: 'ft-ad-para',
+            content: '광고 프레임',
+            column: 1,
+            gap: 0,
+            paragraphStyle: {},
+            textStyle: { fontSize: 4 },
+          },
+        },
+        {
+          id: 'ft-header',
+          type: 'frame',
+          left: 2,
+          top: 13,
+          width: 1,
+          height: 2,
+          role: 'header',
+          children: {
+            type: 'text-frame',
+            id: 'ft-header-para',
+            content: '면머리 프레임',
+            column: 1,
+            gap: 0,
+            paragraphStyle: {},
+            textStyle: { fontSize: 4 },
+          },
+        },
+      ],
+    },
+    {
+      id: 'ft-page-2',
+      pageNumber: 2,
+      width: 210,
+      height: 297,
+      paddingTop: 10,
+      paddingBottom: 10,
+      paddingLeft: 10,
+      paddingRight: 10,
+      columns: 3,
+      gap: 5,
+      paragraphStyle: { lineGap: 1.5 },
+      textStyle: { fontSize: 4 },
+      children: [
+        {
+          id: 'ft-page-2-frame',
+          type: 'frame',
+          left: 0,
+          top: 0,
+          width: 3,
+          height: 2,
+          zIndex: 0,
+          role: 'body',
+          children: {
+            type: 'text-frame',
+            id: 'ft-page-2-para',
+            content: '2면 본문',
+            column: 3,
+            gap: 0,
+            paragraphStyle: {},
+            textStyle: { fontSize: 4 },
+          },
+        },
+      ],
+    },
+  ],
+  lockups: [{ uid: 'ft-lockup', parentId: 'ft-page-1', memberIds: ['ft-lk-a', 'ft-lk-b'] }],
+});
+
+type PlaygroundSample = 'border' | 'virtualization' | 'frameTree';
 
 function DevPlaygroundPage(): React.ReactElement {
   const [isDirty, setIsDirty] = React.useState(false);
@@ -202,7 +436,7 @@ function DevPlaygroundPage(): React.ReactElement {
               <span>플레이그라운드 — 테두리·스프레드 가상화 테스트</span>
               {isDirty && <span className="text-destructive">(수정됨)</span>}
               <div className="ml-auto flex items-center gap-1">
-                {(['border', 'virtualization'] as const).map((key) => (
+                {(['border', 'virtualization', 'frameTree'] as const).map((key) => (
                   <button
                     key={key}
                     type="button"
@@ -211,14 +445,14 @@ function DevPlaygroundPage(): React.ReactElement {
                       ? 'rounded bg-foreground/10 px-2 py-0.5 font-medium text-foreground'
                       : 'rounded px-2 py-0.5 hover:bg-foreground/5'}
                   >
-                    {key === 'border' ? '테두리 샘플' : '스프레드 가상화 (200면)'}
+                    {key === 'border' ? '테두리 샘플' : key === 'virtualization' ? '스프레드 가상화 (200면)' : '프레임 트리'}
                   </button>
                 ))}
               </div>
             </div>
             <div className="min-h-0 flex-1">
               <LayoutEditor
-                initialPageData={sample === 'border' ? SAMPLE_PAGE : VIRTUALIZATION_SAMPLE}
+                initialPageData={sample === 'border' ? SAMPLE_PAGE : sample === 'virtualization' ? VIRTUALIZATION_SAMPLE : FRAME_TREE_SAMPLE}
                 onDirtyChange={(): void => setIsDirty(true)}
                 role="layout"
               />

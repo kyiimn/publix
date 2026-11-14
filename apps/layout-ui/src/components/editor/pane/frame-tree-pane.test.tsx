@@ -1,0 +1,288 @@
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import type {
+  DocumentData,
+  EditManager,
+  EditManagerEvent,
+  FrameData,
+  LockupData,
+  PageData,
+} from 'layout-element/react';
+import { EditManagerProvider } from '@/contexts/edit-manager-context';
+import { FrameTreePane } from './frame-tree-pane';
+
+/**
+ * 프레임 트리 패널 테스트 — 모델 배선·빈 상태·토글·선택·삭제 요청·텍스트 진입·DnD.
+ *
+ * EditManager는 테스트 목으로 주입한다: 패널이 소비하는 API만 구현하며,
+ * 엔진 내부 상태·이벤트 발행은 실제 엔진 테스트가 담당한다.
+ *
+ * @file src/components/editor/pane/frame-tree-pane.test.tsx
+ */
+
+type EditManagerListener = (event: EditManagerEvent) => void;
+
+const frame = (overrides: Partial<FrameData> & { id: string }): FrameData => ({
+  type: 'frame',
+  left: 0,
+  top: 0,
+  width: 1,
+  height: 1,
+  ...overrides,
+});
+
+const page = (children: FrameData[]): PageData => ({
+  id: 'p1',
+  pageNumber: 1,
+  width: 100,
+  height: 100,
+  columns: 2,
+  gap: 1,
+  paragraphStyle: {},
+  textStyle: {},
+  children,
+});
+
+const documentOf = (children: FrameData[], lockups?: LockupData[]): DocumentData => ({
+  pages: [page(children)],
+  width: 100,
+  height: 100,
+  columns: 2,
+  gap: 1,
+  paragraphStyle: {},
+  textStyle: {},
+  ...(lockups === undefined ? {} : { lockups }),
+});
+
+const makeManager = (): {
+  manager: EditManager;
+  spies: {
+    selectLayoutExclusive: ReturnType<typeof vi.fn>;
+    selectLayout: ReturnType<typeof vi.fn>;
+    selectLockup: ReturnType<typeof vi.fn>;
+    clearLayoutSelection: ReturnType<typeof vi.fn>;
+    focusTextFrame: ReturnType<typeof vi.fn>;
+    getLockupMembers: ReturnType<typeof vi.fn>;
+    reorderLayoutsToPosition: ReturnType<typeof vi.fn>;
+  };
+  isTextEditMode: () => boolean;
+} => {
+  let textEditMode = false;
+  const listeners = new Map<string, Set<EditManagerListener>>();
+  const spies = {
+    selectLayoutExclusive: vi.fn((): boolean => true),
+    selectLayout: vi.fn((): boolean => true),
+    selectLockup: vi.fn(),
+    clearLayoutSelection: vi.fn(),
+    focusTextFrame: vi.fn((): boolean => true),
+    getLockupMembers: vi.fn((): unknown[] => []),
+    reorderLayoutsToPosition: vi.fn((): boolean => true),
+  };
+  const manager = {
+    selectedLayouts: [] as unknown[],
+    pageEl: null,
+    get textEditMode(): boolean {
+      return textEditMode;
+    },
+    set textEditMode(value: boolean) {
+      textEditMode = value;
+    },
+    addEventListener: (type: string, listener: EditManagerListener): void => {
+      const set = listeners.get(type) ?? new Set<EditManagerListener>();
+      set.add(listener);
+      listeners.set(type, set);
+    },
+    removeEventListener: (type: string, listener: EditManagerListener): void => {
+      listeners.get(type)?.delete(listener);
+    },
+    ...spies,
+  };
+  return {
+    manager: manager as unknown as EditManager,
+    spies,
+    isTextEditMode: () => textEditMode,
+  };
+};
+
+const renderPane = (
+  pageData: DocumentData | undefined,
+  activePageId: string | null,
+  manager: EditManager | null = null,
+  onDeleteRequest: () => void = (): void => undefined,
+): void => {
+  render(
+    <EditManagerProvider editManager={manager}>
+      <FrameTreePane
+        pageData={pageData}
+        activePageId={activePageId}
+        activePageNumber={activePageId === null ? null : 1}
+        onDeleteRequest={onDeleteRequest}
+      />
+    </EditManagerProvider>,
+  );
+};
+
+/**
+ * 포인터 이벤트를 MouseEvent로 발행한다 (jsdom에 PointerEvent 생성자가 없다).
+ *
+ * @param target - 이벤트 대상
+ * @param type - pointer 이벤트 타입
+ * @param init - 좌표·버튼 초기값
+ * @returns void
+ * @throws 없음
+ */
+const firePointer = (
+  target: EventTarget,
+  type: 'pointerdown' | 'pointermove' | 'pointerup',
+  init: MouseEventInit,
+): void => {
+  target.dispatchEvent(new MouseEvent(type, { bubbles: true, cancelable: true, ...init }));
+};
+
+const setRowRect = (element: Element, top: number): void => {
+  Object.defineProperty(element, 'getBoundingClientRect', {
+    configurable: true,
+    value: (): DOMRect => ({
+      top,
+      bottom: top + 28,
+      height: 28,
+      left: 0,
+      right: 100,
+      width: 100,
+      x: 0,
+      y: top,
+      toJSON: (): Record<string, never> => ({}),
+    } as DOMRect),
+  });
+};
+
+afterEach(cleanup);
+
+describe('FrameTreePane', () => {
+  it('포커스 면이 없으면 안내 문구를 표시한다', () => {
+    renderPane(undefined, null);
+    expect(screen.getByText('포커스된 면이 없습니다.')).toBeTruthy();
+  });
+
+  it('프레임이 없는 면은 빈 상태 문구를 표시한다', () => {
+    renderPane(documentOf([]), 'p1');
+    expect(screen.getByText('프레임이 없습니다.')).toBeTruthy();
+  });
+
+  it('renderZ 내림차순으로 행을 렌더하고 접힌 컨테이너 하위는 숨긴다', () => {
+    renderPane(documentOf([
+      frame({ id: 'low', zIndex: 1, role: 'body', children: { type: 'text-frame', content: '본문' } }),
+      frame({ id: 'box', zIndex: 5, role: 'group-article', children: [
+        frame({ id: 'inner', role: 'caption', children: { type: 'text-frame', content: '설명' } }),
+      ] }),
+    ]), 'p1');
+
+    expect(screen.getByText('프레임 — 1면')).toBeTruthy();
+    const rows = screen.getAllByRole('treeitem');
+    expect(rows.map((row) => row.getAttribute('data-frame-id'))).toEqual(['box', 'low']);
+    expect(screen.queryByText('설명')).toBeNull();
+  });
+
+  it('chevron 클릭으로 컨테이너 하위를 펼친다', () => {
+    renderPane(documentOf([
+      frame({ id: 'box', role: 'group-article', children: [
+        frame({ id: 'inner', role: 'caption', children: { type: 'text-frame', content: '설명' } }),
+      ] }),
+    ]), 'p1');
+
+    fireEvent.click(screen.getByLabelText('펼치기'));
+    expect(screen.getByText('설명')).toBeTruthy();
+    expect(screen.getAllByRole('treeitem').map((row) => row.getAttribute('data-frame-id')))
+      .toEqual(['box', 'inner']);
+  });
+
+  it('행 클릭은 캔버스 단일 선택 API를 호출한다', () => {
+    const { manager, spies } = makeManager();
+    renderPane(documentOf([frame({ id: 'a', role: 'body' })]), 'p1', manager);
+
+    fireEvent.click(screen.getAllByRole('treeitem')[0]!);
+    expect(spies.selectLayoutExclusive).toHaveBeenCalledWith('a');
+  });
+
+  it('lockup 멤버 행 클릭은 lockup 전체 선택을 호출한다', () => {
+    const { manager, spies } = makeManager();
+    renderPane(documentOf(
+      [frame({ id: 'a', lockupId: 'L' }), frame({ id: 'b', lockupId: 'L' })],
+      [{ uid: 'L', parentId: 'p1', memberIds: ['a', 'b'] }],
+    ), 'p1', manager);
+
+    const memberRow = screen.getAllByRole('treeitem').find((row) => row.getAttribute('data-frame-id') === 'a');
+    expect(memberRow).toBeTruthy();
+    fireEvent.click(memberRow!);
+    expect(spies.selectLockup).toHaveBeenCalledWith('L', false);
+  });
+
+  it('텍스트 행 더블클릭은 텍스트 편집 모드 전환 후 포커스를 요청한다', () => {
+    const { manager, spies, isTextEditMode } = makeManager();
+    renderPane(documentOf([
+      frame({ id: 'f1', role: 'body', children: { type: 'text-frame', id: 'tf1', content: '본문' } }),
+    ]), 'p1', manager);
+
+    fireEvent.doubleClick(screen.getAllByRole('treeitem')[0]!);
+    expect(isTextEditMode()).toBe(true);
+    expect(spies.focusTextFrame).toHaveBeenCalledWith('tf1');
+  });
+
+  it('삭제 버튼은 대상 선택 후 호스트 확인 요청만 호출한다', () => {
+    const { manager, spies } = makeManager();
+    const onDeleteRequest = vi.fn();
+    renderPane(documentOf([frame({ id: 'a', role: 'body' })]), 'p1', manager, onDeleteRequest);
+
+    fireEvent.click(screen.getByLabelText('삭제'));
+    expect(spies.selectLayoutExclusive).toHaveBeenCalledWith('a');
+    expect(onDeleteRequest).toHaveBeenCalledTimes(1);
+  });
+
+  it('잠긴 행에는 삭제 버튼을 렌더하지 않는다', () => {
+    renderPane(documentOf([frame({ id: 'a', role: 'body', lock: true })]), 'p1', makeManager().manager);
+    expect(screen.queryByLabelText('삭제')).toBeNull();
+  });
+
+  it('DnD 드롭은 같은 부모 재정렬 API를 1회 호출한다', () => {
+    const { manager, spies } = makeManager();
+    renderPane(documentOf([
+      frame({ id: 'a', zIndex: 0 }),
+      frame({ id: 'b', zIndex: 1 }),
+      frame({ id: 'c', zIndex: 2 }),
+    ]), 'p1', manager);
+
+    const rows = screen.getAllByRole('treeitem');
+    expect(rows.map((row) => row.getAttribute('data-frame-id'))).toEqual(['c', 'b', 'a']);
+    rows.forEach((row, index) => setRowRect(row, index * 28));
+
+    firePointer(rows[2]!, 'pointerdown', { clientX: 10, clientY: 60, button: 0 });
+    firePointer(window, 'pointermove', { clientX: 10, clientY: 5 });
+    firePointer(window, 'pointerup', { clientX: 10, clientY: 5, button: 0 });
+
+    expect(spies.reorderLayoutsToPosition).toHaveBeenCalledTimes(1);
+    expect(spies.reorderLayoutsToPosition).toHaveBeenCalledWith(
+      ['a'],
+      'p1',
+      { frameId: 'c', position: 'after' },
+    );
+  });
+
+  it('제자리 드롭은 삽입선·재정렬 호출 없이 무시한다', () => {
+    const { manager, spies } = makeManager();
+    renderPane(documentOf([
+      frame({ id: 'a', zIndex: 0 }),
+      frame({ id: 'b', zIndex: 1 }),
+      frame({ id: 'c', zIndex: 2 }),
+    ]), 'p1', manager);
+
+    const rows = screen.getAllByRole('treeitem');
+    rows.forEach((row, index) => setRowRect(row, index * 28));
+
+    firePointer(rows[2]!, 'pointerdown', { clientX: 10, clientY: 60, button: 0 });
+    firePointer(window, 'pointermove', { clientX: 10, clientY: 50 });
+    expect(document.querySelector('[data-frame-tree-drop]')).toBeNull();
+    firePointer(window, 'pointerup', { clientX: 10, clientY: 50, button: 0 });
+
+    expect(spies.reorderLayoutsToPosition).not.toHaveBeenCalled();
+  });
+});
