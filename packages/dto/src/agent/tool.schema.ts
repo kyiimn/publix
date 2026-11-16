@@ -84,6 +84,20 @@ export const layoutTextGetSchema = SessionEnvelopeSchema.extend({
   frameId: z.string().min(1),
 });
 
+/** Maximum character count returned by a single `layout.text.charRects` call. */
+export const MAX_CHAR_RECT_RANGE = 500;
+
+/** Default character window size when `end` is omitted in `layout.text.charRects`. */
+export const DEFAULT_CHAR_RECT_RANGE = 200;
+
+/** `layout.text.charRects` — per-character mm rects for `[start, end)`. */
+export const layoutTextCharRectsSchema = SessionEnvelopeSchema.extend({
+  layoutUid: z.string().min(1),
+  frameId: z.string().min(1),
+  start: z.number().int().nonnegative().optional(),
+  end: z.number().int().positive().optional(),
+});
+
 /** `layout.page.get` */
 export const layoutPageGetSchema = SessionEnvelopeSchema.extend({
   layoutUid: z.string().min(1),
@@ -336,6 +350,8 @@ export type LayoutDocumentSummaryInput = z.infer<typeof layoutDocumentSummarySch
 export type LayoutFrameGetInput = z.infer<typeof layoutFrameGetSchema>;
 /** Parsed `layout.text.get` input. */
 export type LayoutTextGetInput = z.infer<typeof layoutTextGetSchema>;
+/** Parsed `layout.text.charRects` input. */
+export type LayoutTextCharRectsInput = z.infer<typeof layoutTextCharRectsSchema>;
 /** Parsed `layout.page.get` input. */
 export type LayoutPageGetInput = z.infer<typeof layoutPageGetSchema>;
 /** Parsed `layout.frame.move` input. */
