@@ -127,3 +127,12 @@ export * from "./page-pattern/page-pattern.response.js";
 
 // ── Editor: AI ──────────────────────────────────────────────────────
 export * from "./editor/ai/fit-text.schema.js";
+
+// ── Agent (MCP live session) ────────────────────────────────────────
+export * from "./agent/live-session.schema.js";
+export * from "./agent/summary.response.js";
+export * from "./agent/layout-op.schema.js";
+export * from "./agent/layout-op.response.js";
+export * from "./agent/tool.schema.js";
+export * from "./agent/agent-credential.schema.js";
+export * from "./agent/agent-credential.response.js";

@@ -745,6 +745,7 @@ function EditorPage(): React.ReactElement {
                       initialZoomMode={editorMetadata?.zoom?.mode}
                       initialCustomZoom={editorMetadata?.zoom?.customZoom}
                       initialEditorMetadata={editorMetadata}
+                      {...(isPressed ? {} : { liveSessionLayoutUid: editingUid })}
                     />
                   </div>
                 </div>

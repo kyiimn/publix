@@ -151,6 +151,12 @@ enum LogAction {
   PROOF_PRINT        // 교정출력 요청
   AI_FIT_TEXT        // AI 텍스트 맞춤
   UPSERT             // upsert (create or update)
+
+  // Agent (MCP 라이브 세션)
+  AI_EDIT              // 에이전트 쓰기 도구 1회 (배치 1건 = 1로그)
+  AI_UNDO              // 에이전트 undo 요청
+  AI_SESSION_ATTACH    // 페어링 승인 (scope 포함)
+  AI_SESSION_DETACH    // 세션 종료
 }
 ```
 
@@ -166,6 +172,7 @@ enum LogModule {
   PRINT_CONTROL   // /print-control (sender, monitor)
   ADMIN           // /admin (15개 엔티티 CRUD)
   SYSTEM          // /system (company, dept, user, media, printer-driver* — IP 기반)
+  AGENT           // /mcp (지면 편집 AI 에이전트 — Bearer JWT 인증)
 }
 ```
 
@@ -528,6 +535,19 @@ if (releasedLocks.length > 0) {
 | `UPDATE`| (동일)                                                  | uid       |                                   |
 | `DELETE`| (동일)                                                  | uid       |                                   |
 | `UPSERT`| `MediaAIInfo`                                           | uid       |                                   |
+
+### AGENT (`/mcp`)
+
+에이전트 도구 호출은 **쓰기·세션 수명 이벤트만** 기록한다(읽기 도구는 기존 규약대로 로깅하지 않는다). actor는 `userUid`=위임 사용자(`AgentCredential.userUid`), 에이전트 식별은 `metadata.agentUid` / `metadata.agentKeyId`로 남긴다.
+
+| 액션                 | entityType    | entityUid | before | after                                              | metadata                                                                                     |
+| -------------------- | ------------- | --------- | ------ | -------------------------------------------------- | -------------------------------------------------------------------------------------------- |
+| `AI_SESSION_ATTACH`  | `PageLayout`  | layoutUid | (없음) | `{ scopeKind, scopeSize }`                          | `{ agentUid, agentKeyId }` — scope 상세                                                       |
+| `AI_SESSION_DETACH`  | `PageLayout`  | layoutUid | (없음) | (없음)                                              | `{ agentUid, agentKeyId, reason }`                                                            |
+| `AI_EDIT`            | `PageLayout`  | layoutUid | (없음) | `{ appliedOps, revision }`                          | `{ tool, intent, baseRevision, appliedRevision, historyId, targetIds, textPreview }`          |
+| `AI_UNDO`            | `PageLayout`  | layoutUid | (없음) | `{ revision }`                                      | `{ agentUid, agentKeyId, historyId }`                                                         |
+
+**마스킹 (필수)**: access/secret/session key, Bearer JWT, nonce, signature는 **어떤 필드에도 기록하지 않는다**. 텍스트는 미리보기 80자 + 길이만 기록하고, `inverseOps` 내부 텍스트도 동일하게 축약한다.
 
 ---
 

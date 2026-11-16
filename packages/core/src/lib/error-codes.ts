@@ -50,6 +50,7 @@
  * - **FILE** — storage file read errors
  * - **PRINT** — print-control (press/unpress) state
  * - **AI** — AI chat & model fetching
+ * - **AGENT** — live-session agent (MCP) gateway & pairing
  * - **STORAGE** — storage endpoint errors
  * - **GENERIC** — cross-cutting codes (not-found, duplicate, validation, etc.)
  */
@@ -109,6 +110,23 @@ export const ErrorCode = {
   AI_CHAT_FAILED: 'AI_CHAT_FAILED',
   AI_MODELS_FETCH_FAILED: 'AI_MODELS_FETCH_FAILED',
   AI_MODELS_URL_REQUIRED: 'AI_MODELS_URL_REQUIRED',
+
+  // AGENT (live-session MCP gateway)
+  SESSION_UNAVAILABLE: 'SESSION_UNAVAILABLE',
+  SESSION_NOT_PAIRED: 'SESSION_NOT_PAIRED',
+  SESSION_EXPIRED: 'SESSION_EXPIRED',
+  STALE_REVISION: 'STALE_REVISION',
+  CLIENT_TIMEOUT: 'CLIENT_TIMEOUT',
+  IDEMPOTENCY_CONFLICT: 'IDEMPOTENCY_CONFLICT',
+  TEXT_FOCUSED: 'TEXT_FOCUSED',
+  OP_NOT_ALLOWED: 'OP_NOT_ALLOWED',
+  APPROVAL_REQUIRED: 'APPROVAL_REQUIRED',
+  APPROVAL_REJECTED: 'APPROVAL_REJECTED',
+  AGENT_SCOPE_MISMATCH: 'AGENT_SCOPE_MISMATCH',
+  AGENT_DISABLED: 'AGENT_DISABLED',
+  RATE_LIMITED: 'RATE_LIMITED',
+  UNDO_NOT_OWNED: 'UNDO_NOT_OWNED',
+  OP_INVALID: 'OP_INVALID',
 
   // STORAGE
   INVALID_STORAGE_TYPE: 'INVALID_STORAGE_TYPE',
@@ -215,6 +233,23 @@ export const ERROR_MESSAGES_KR: Readonly<Record<ErrorCode, string>> = {
   [ErrorCode.AI_CHAT_FAILED]: 'AI 호출에 실패했습니다. 잠시 후 다시 시도해주세요.',
   [ErrorCode.AI_MODELS_FETCH_FAILED]: '모델 목록을 불러올 수 없습니다. 잠시 후 다시 시도해주세요.',
   [ErrorCode.AI_MODELS_URL_REQUIRED]: 'CUSTOM 타입은 API URL이 필요합니다.',
+
+  // AGENT (live-session MCP gateway)
+  [ErrorCode.SESSION_UNAVAILABLE]: '편집 세션에 연결할 수 없습니다. 지면을 연 상태인지 확인해주세요.',
+  [ErrorCode.SESSION_NOT_PAIRED]: '승인되지 않은 편집 세션입니다. 먼저 편집기에서 에이전트 접근을 승인해주세요.',
+  [ErrorCode.SESSION_EXPIRED]: '편집 세션이 만료되었습니다. 다시 승인해주세요.',
+  [ErrorCode.STALE_REVISION]: '다른 편집이 먼저 적용되어 다시 시도해주세요.',
+  [ErrorCode.CLIENT_TIMEOUT]: '편집기 응답 시간이 초과되었습니다. 잠시 후 다시 시도해주세요.',
+  [ErrorCode.IDEMPOTENCY_CONFLICT]: '동일한 요청 식별자에 다른 내용이 전송되었습니다.',
+  [ErrorCode.TEXT_FOCUSED]: '사용자가 편집 중인 텍스트입니다. 편집이 끝난 후 다시 시도해주세요.',
+  [ErrorCode.OP_NOT_ALLOWED]: '허용되지 않은 편집 작업입니다.',
+  [ErrorCode.APPROVAL_REQUIRED]: '사용자 승인이 필요한 작업입니다.',
+  [ErrorCode.APPROVAL_REJECTED]: '사용자가 작업을 거절했습니다.',
+  [ErrorCode.AGENT_SCOPE_MISMATCH]: '접근 권한이 없는 지면입니다.',
+  [ErrorCode.AGENT_DISABLED]: '비활성화된 에이전트 키입니다.',
+  [ErrorCode.RATE_LIMITED]: '요청이 너무 많습니다. 잠시 후 다시 시도해주세요.',
+  [ErrorCode.UNDO_NOT_OWNED]: '최근 편집을 되돌릴 권한이 없습니다.',
+  [ErrorCode.OP_INVALID]: '편집 작업이 올바르지 않습니다.',
 
   // STORAGE
   [ErrorCode.INVALID_STORAGE_TYPE]: '지원하지 않는 저장소 타입입니다.',

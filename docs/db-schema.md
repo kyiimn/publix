@@ -19,6 +19,7 @@
    - [레이아웃 / 편집 (Editor)](#레이아웃--편집-editor)
    - [면 계획 (Planner)](#면-계획-planner)
    - [인쇄 제어 (Print Control)](#인쇄-제어-print-control)
+   - [에이전트 (AI 편집)](#에이전트-ai-편집)
    - [감사 로그](#감사-로그)
 5. [Enum 정의](#enum-정의)
 6. [주요 워크플로우와 테이블 관계](#주요-워크플로우와-테이블-관계)
@@ -37,8 +38,9 @@
 | 레이아웃 / 편집 | 5 | `page_layout`, `page_layout_ad`, `page_pattern`, `page_template`, `page_header` |
 | 면 계획 | 2 | `week_plan`, `daily_plan` |
 | 인쇄 제어 | 2 | `print_control`, `proof_print_control` |
+| 에이전트 | 1 | `agent_credential` |
 | 감사 로그 | 1 | `log` |
-| **합계** | **37** | |
+| **합계** | **38** | |
 
 - Prisma 모델명 ↔ 실제 테이블명은 `@@map`으로 매핑 (예: `PagePlan` → `daily_plan`).
 - 스칼라 컬럼은 `@map`으로 snake_case 매핑 (예: `deptUid` → `dept_uid`).
@@ -812,6 +814,40 @@ Index: `(media_uid, created_at)` — `idx_proof_print_control_media_created`
 
 ---
 
+## 에이전트 (AI 편집)
+
+### `agent_credential` (AgentCredential)
+
+지면 편집 AI 에이전트의 **장기 자격증명**. 사용자별로 발급되며, 에이전트는 위임 사용자(`user_uid`)로 간주된다. 발급·관리는 사용자 관리 화면에서 수행한다(D-26).
+
+| 컬럼 | 타입 | 설명 |
+|------|------|------|
+| uid | varchar PK | |
+| company_uid | varchar | 소유 회사 (격리 기준) |
+| user_uid | varchar | 위임 주체(사람) — 에이전트의 actor 로 사용 |
+| name | varchar | 표시 이름 (승인 UI 에 노출) |
+| key_id | varchar **unique** | 공개 식별자 (`ag_` 접두 권장) |
+| secret_hash | varchar | bcrypt 해시 — 평문은 발급 응답에서 1회만 반환 |
+| scopes | varchar[] | 허용 스코프 (예: `layout:read`, `layout:write`) |
+| is_use | boolean default true | 논리적 비활성화 |
+| expires_at | timestamp nullable | 만료 시각 |
+| last_used_at | timestamp nullable | 최근 토큰 교환 시각 |
+| created_at / updated_at | timestamp | |
+
+Index: `(company_uid, is_use)`
+
+**사용처**
+
+| 파일 | 연산 |
+|------|------|
+| `apps/api/src/modules/agent/agent-credential.service.ts` | CRUD(발급/조회/비활성화/삭제), `lastUsedAt` 갱신 |
+| `apps/api/src/modules/agent/agent-token.controller.ts` | `POST /agent/token` — keyId/secret(bcrypt 비교)/타임스탬프/nonce 검증 후 단기 Bearer JWT 발급 |
+| 사용자 관리(`/admin` 사용자 화면) | 에이전트 키 섹션 (D-26) |
+
+비고: `session_key`(라이브 세션 키)는 클라이언트 메모리에만 존재하며 DB/로그 어디에도 저장하지 않는다(D-9, D-14). 이 테이블은 장기 키만 보관한다.
+
+---
+
 ## 감사 로그
 
 ### `log` (Log)
@@ -825,7 +861,7 @@ Index: `(media_uid, created_at)` — `idx_proof_print_control_media_created`
 | user_uid / media_uid | varchar nullable FK (SetNull) | 삭제 후에도 로그 보존 |
 | user_login_id / user_name | varchar nullable | 행위자 스냅샷 (FK 아님) |
 | user_roles | json nullable | 로그인 시점 역할 스냅샷 |
-| module | enum(LogModule) | AUTH/DESK/EDITOR/AD_EDITOR/PLANNER/PRINT_CONTROL/ADMIN/SYSTEM |
+| module | enum(LogModule) | AUTH/DESK/EDITOR/AD_EDITOR/PLANNER/PRINT_CONTROL/ADMIN/SYSTEM/AGENT |
 | action | enum(LogAction) | |
 | entity_type / entity_uid | varchar | 대상 엔티티 |
 | method / route / client_source / request_id / ip_address | varchar nullable | 요청 컨텍스트 |
@@ -849,8 +885,8 @@ Index: `(media_uid, created_at)` — `idx_proof_print_control_media_created`
 | `AIType` | NONE, OPENAI, CLAUDE, GEMINI, CUSTOM | media_ai_info.type |
 | `FramePositionType` | static, absolute | page_pattern.position |
 | `PagePatternType` | ELEMENT, TEXTSTYLE | page_pattern.type |
-| `LogAction` | LOGIN, LOGOUT, PASSWORD_CHANGE, LOCK, UNLOCK, LOCK_RELEASE_ALL, CONTENT_OPEN/CLOSE/SAVE/PRESS/UNPRESS/COPY, CREATE, UPDATE, DELETE, BATCH_CREATE, BATCH_SYNC, BATCH_DELETE, GENERATE_DAILY, COPY_TO_DAY, ASSIGN_OUTPUT, PROOF_PRINT, AI_FIT_TEXT, UPSERT | log.action |
-| `LogModule` | AUTH, DESK, EDITOR, AD_EDITOR, PLANNER, PRINT_CONTROL, ADMIN, SYSTEM | log.module |
+| `LogAction` | LOGIN, LOGOUT, PASSWORD_CHANGE, LOCK, UNLOCK, LOCK_RELEASE_ALL, CONTENT_OPEN/CLOSE/SAVE/PRESS/UNPRESS/COPY, CREATE, UPDATE, DELETE, BATCH_CREATE, BATCH_SYNC, BATCH_DELETE, GENERATE_DAILY, COPY_TO_DAY, ASSIGN_OUTPUT, PROOF_PRINT, AI_FIT_TEXT, UPSERT, AI_EDIT, AI_UNDO, AI_SESSION_ATTACH, AI_SESSION_DETACH | log.action |
+| `LogModule` | AUTH, DESK, EDITOR, AD_EDITOR, PLANNER, PRINT_CONTROL, ADMIN, SYSTEM, AGENT | log.module |
 | `NetworkPrinterType` | JetDirect, IPP, LPD | printer_info.type |
 | `ProofPrintPageType` | PAGE_LAYOUT, PAGE_LAYOUT_AD | proof_print_control.page_type |
 | `ProofPrintStatus` | INIT, PRESS_PDF_GEN, PRINTING, SUCCESS, ERROR | proof_print_control.status |
@@ -915,3 +951,17 @@ daily_plan update (pageHeaderUid/pageTemplateUid/adInfoUid 변경)
 ```
 
 변경 차단 조건: 대상 plan의 PageLayout/PageLayoutAd 중 press(PRESS) 또는 lock(is_lock=true) 상태가 하나라도 있으면 update/delete 거부.
+
+### 6. 에이전트 라이브 세션 (AI 편집)
+
+```
+agent credential 발급 (사용자 관리)        → agent_credential create (secret bcrypt hash)
+POST /agent/token                         → keyId/secret(bcrypt 비교)/타임스탬프/nonce 검증 → 단기 Bearer JWT (DB 미저장)
+MCP /mcp 도구 호출                         → LiveSessionHub (메모리) → WS req → layout-ui
+layout.session.attach (사람 승인)          → 클라이언트가 session key 발급 (메모리 only)
+cmd.apply (baseRevision 일치)              → 클라 히스토리 pushSnapshot 1건 + revision+1
+에이전트 저장                              → 없음 (사람만 저장, D-4)
+```
+
+- 서버는 문서 사본을 저장하지 않는다 — `agent_credential`은 자격증명만, 라이브 세션 상태(revision/summary/session key)는 프로세스 메모리에만 존재한다.
+- 감사로그는 `log` 테이블에 `module=AGENT`, `action=AI_EDIT/AI_UNDO/AI_SESSION_ATTACH/AI_SESSION_DETACH`로 기록하며, `user_uid`=위임 사용자, 에이전트 식별은 `metadata.agentUid/agentKeyId`로 남긴다.

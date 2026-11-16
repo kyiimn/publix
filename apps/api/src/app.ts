@@ -16,6 +16,9 @@ import printControlRouter from "@/modules/print-control/print-control.route";
 import codeRouter from "@/modules/code/code.route";
 import deskRouter from "@/modules/desk/desk.route";
 import storageRouter from "@/modules/storage/storage.route";
+import mcpRouter from "@/modules/mcp/mcp.route";
+import agentTokenRouter from "@/modules/agent/agent-token.route";
+import { attachLiveSessionGateway } from "@/modules/editor/page-layout/live-session.ws";
 
 const logger = createLogger("app");
 const app: Application = express();
@@ -59,6 +62,8 @@ app.use("/print-control", printControlRouter);
 app.use("/code", codeRouter);
 app.use("/desk", deskRouter);
 app.use("/storage", storageRouter);
+app.use("/agent", agentTokenRouter);
+app.use("/mcp", mcpRouter);
 
 app.get("/ping", (_req: Request, res: Response) => {
   res.status(200).send("pong");
@@ -93,6 +98,7 @@ app.use((err: unknown, _req: Request, res: Response, _next: NextFunction) => {
 });
 
 const PORT: number = Number(process.env.PORT) || 3000;
-app.listen(PORT, () => logger.log(`Server ready → http://localhost:${String(PORT)}`));
+const server = app.listen(PORT, () => logger.log(`Server ready → http://localhost:${String(PORT)}`));
+attachLiveSessionGateway(server);
 
 export default app;

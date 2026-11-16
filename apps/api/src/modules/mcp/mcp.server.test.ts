@@ -1,0 +1,303 @@
+import { describe, expect, it } from "vitest";
+import { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
+import { buildMcpServer, type AgentAuditEntry, type AgentAuditFunction } from "./mcp.server";
+import type { AgentContext } from "./agent-context";
+import type {
+  LiveRequestResult,
+  LiveSession,
+  LiveSessionHub,
+} from "../editor/page-layout/live-session.gateway";
+import { liveSessionHub } from "../editor/page-layout/live-session.gateway";
+import { ErrorCode } from "@publix/core";
+import type { ReqMessage } from "@publix/dto";
+
+const agent: AgentContext = {
+  agentId: "agent-1",
+  keyId: "ag_test",
+  userUid: "user-1",
+  userName: "테스터",
+  companyUid: "company-1",
+  scopes: ["layout:read", "layout:write"],
+};
+
+const connect = async (
+  hub: LiveSessionHub = liveSessionHub,
+  audit?: AgentAuditFunction,
+): Promise<{ client: Client; close: () => Promise<void> }> => {
+  const server = buildMcpServer(agent, hub, audit);
+  const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
+  const client = new Client({ name: "mcp-surface-test", version: "0.0.0" });
+  await server.connect(serverTransport);
+  await client.connect(clientTransport);
+  return {
+    client,
+    close: async (): Promise<void> => {
+      await client.close();
+      await server.close();
+    },
+  };
+};
+
+type FakeHub = {
+  hub: LiveSessionHub;
+  requests: Omit<ReqMessage, "t" | "id">[];
+};
+
+/**
+ * Builds a structurally-compatible LiveSessionHub fake around one session.
+ *
+ * @param options.session - LiveSession overrides (e.g. `pairedAgent: null`)
+ * @param options.result - The single canned `LiveRequestResult` every request resolves with
+ * @returns The fake hub and the captured server→client requests
+ */
+const makeHub = (options: { session?: Partial<LiveSession>; result?: LiveRequestResult } = {}): FakeHub => {
+  const session: LiveSession = {
+    layoutUid: "layout-1",
+    userUid: "user-1",
+    userName: "tester",
+    companyUid: "company-1",
+    revision: 5,
+    summary: null,
+    mode: "",
+    selection: [],
+    focusedTextFrame: null,
+    socket: { readyState: 1, send: (): void => {}, close: (): void => {} },
+    connectedAt: Date.now(),
+    lastSeenAt: Date.now(),
+    pairedAgent: { agentId: "agent-1", keyId: "ag_test", name: "테스터" },
+    ...options.session,
+  };
+  const requests: Omit<ReqMessage, "t" | "id">[] = [];
+  const hub: LiveSessionHub = {
+    register: (): void => {},
+    unregister: (): void => {},
+    unregisterIfSocket: (): void => {},
+    get: (layoutUid: string): LiveSession | null =>
+      layoutUid === session.layoutUid ? session : null,
+    request: <T = unknown>(
+      _layoutUid: string,
+      req: Omit<ReqMessage, "t" | "id">,
+    ): Promise<LiveRequestResult<T>> => {
+      requests.push(req);
+      const base = options.result ?? { t: "res", id: "res-1", ok: true, data: {} };
+      return Promise.resolve({ ...base, data: base.data as T | undefined });
+    },
+    acceptResponse: (): void => {},
+    cancel: (): void => {},
+    acceptState: (): void => {},
+    touch: (): void => {},
+    detach: (): void => {},
+    markPaired: (): void => {},
+    listByAgent: (): LiveSession[] => (session.pairedAgent === null ? [] : [session]),
+  };
+  return { hub, requests };
+};
+
+const parseToolJson = (result: unknown): Record<string, unknown> => {
+  const content: unknown[] | undefined =
+    typeof result === "object" &&
+    result !== null &&
+    "content" in result &&
+    Array.isArray(result.content)
+      ? result.content
+      : undefined;
+  const first = content?.[0];
+  if (typeof first !== "object" || first === null || !("text" in first) || typeof first.text !== "string") {
+    throw new Error("expected text content");
+  }
+  return JSON.parse(first.text) as Record<string, unknown>;
+};
+
+describe("buildMcpServer", () => {
+  it("registers the full P0/P1 tool surface", async () => {
+    const { client, close } = await connect();
+    const { tools } = await client.listTools();
+    const names = tools.map((tool) => tool.name);
+
+    expect(names).toHaveLength(34);
+    expect(names).toEqual(
+      expect.arrayContaining([
+        "layout.layouts.list",
+        "layout.fonts.list",
+        "layout.colors.list",
+        "layout.styles.list",
+        "layout.units.get",
+        "layout.session.attach",
+        "layout.session.info",
+        "layout.sessions.list",
+        "layout.document.summary",
+        "layout.frame.get",
+        "layout.frame.create",
+        "layout.frame.delete",
+        "layout.text.get",
+        "layout.text.replace",
+        "layout.text.style",
+        "layout.page.get",
+        "layout.page.setProps",
+        "layout.image.get",
+        "layout.image.setProps",
+        "layout.table.get",
+        "layout.table.edit",
+        "layout.thread.get",
+        "layout.thread.link",
+        "layout.thread.unlink",
+        "layout.thread.split",
+        "layout.lockup.create",
+        "layout.lockup.disband",
+        "layout.batch.apply",
+        "layout.frame.move",
+        "layout.frame.resize",
+        "layout.frame.setProps",
+        "layout.frame.reorder",
+        "layout.frame.crossPage",
+        "layout.undo",
+      ]),
+    );
+    await close();
+  });
+
+  it("exposes the three SKILL resources with markdown bodies", async () => {
+    const { client, close } = await connect();
+    const { resources } = await client.listResources();
+    const uris = resources.map((resource) => resource.uri);
+
+    expect(uris).toEqual(
+      expect.arrayContaining([
+        "layout://docs/data-model",
+        "layout://docs/editing-guide",
+        "layout://docs/field-reference",
+      ]),
+    );
+
+    const dataModel = await client.readResource({ uri: "layout://docs/data-model" });
+    const body = dataModel.contents[0];
+    expect(body?.mimeType).toBe("text/markdown");
+    expect(body !== undefined && "text" in body).toBe(true);
+    const text = body !== undefined && "text" in body ? body.text : "";
+    expect(text).toContain("DocumentData");
+
+    await close();
+  });
+
+  it("marks read tools as read-only and write tools as not read-only", async () => {
+    const { client, close } = await connect();
+    const { tools } = await client.listTools();
+    const byName = new Map(tools.map((tool) => [tool.name, tool]));
+
+    expect(byName.get("layout.document.summary")?.annotations?.readOnlyHint).toBe(true);
+    expect(byName.get("layout.frame.get")?.annotations?.readOnlyHint).toBe(true);
+    expect(byName.get("layout.frame.move")?.annotations?.readOnlyHint).toBeUndefined();
+
+    await close();
+  });
+});
+
+describe("buildMcpServer tool behavior", () => {
+  it("preserves the client's STALE_REVISION code and revision instead of INTERNAL_ERROR", async () => {
+    const { hub } = makeHub({
+      result: { t: "res", id: "res-1", ok: false, code: ErrorCode.STALE_REVISION, revision: 7 },
+    });
+    const { client, close } = await connect(hub);
+
+    const result = await client.callTool({
+      name: "layout.frame.move",
+      arguments: {
+        layoutUid: "layout-1",
+        sessionKey: "sk-live",
+        intent: "기사 프레임 이동",
+        baseRevision: 5,
+        idempotencyKey: "01J1",
+        id: "frame-1",
+        left: 12.5,
+        top: 40,
+      },
+    });
+
+    const payload = parseToolJson(result);
+    expect(result.isError).toBe(true);
+    expect(payload.code).toBe(ErrorCode.STALE_REVISION);
+    expect(payload.revision).toBe(7);
+    await close();
+  });
+
+  it("rejects document.summary from an unpaired session without any client round trip", async () => {
+    const { hub, requests } = makeHub({ session: { pairedAgent: null } });
+    const { client, close } = await connect(hub);
+
+    const result = await client.callTool({
+      name: "layout.document.summary",
+      arguments: { layoutUid: "layout-1", sessionKey: "sk-live" },
+    });
+
+    const payload = parseToolJson(result);
+    expect(result.isError).toBe(true);
+    expect(payload.code).toBe(ErrorCode.SESSION_NOT_PAIRED);
+    expect(requests).toHaveLength(0);
+    await close();
+  });
+
+  it("validates the sessionKey through a session.ping before serving document.summary", async () => {
+    const { hub, requests } = makeHub();
+    const { client, close } = await connect(hub);
+
+    const result = await client.callTool({
+      name: "layout.document.summary",
+      arguments: { layoutUid: "layout-1", sessionKey: "sk-live" },
+    });
+
+    const payload = parseToolJson(result);
+    expect(result.isError).toBeUndefined();
+    expect(payload.ok).toBe(true);
+    expect(requests[0]?.op).toBe("session.ping");
+    expect(requests[0]?.args).toMatchObject({ sessionKey: "sk-live" });
+    await close();
+  });
+
+  it("forwards every expanded frame.setProps field and audits inverseOps", async () => {
+    const { hub, requests } = makeHub({
+      result: {
+        t: "res",
+        id: "res-1",
+        ok: true,
+        data: { revision: 6, historyId: "h-1", appliedOps: 1, inverseOps: [], warnings: [] },
+      },
+    });
+    const auditEntries: AgentAuditEntry[] = [];
+    const audit: AgentAuditFunction = async (entry) => {
+      auditEntries.push(entry);
+    };
+    const { client, close } = await connect(hub, audit);
+
+    const result = await client.callTool({
+      name: "layout.frame.setProps",
+      arguments: {
+        layoutUid: "layout-1",
+        sessionKey: "sk-live",
+        intent: "프레임 회전 및 여백 지정",
+        baseRevision: 5,
+        idempotencyKey: "01J2",
+        id: "frame-1",
+        rotation: 45,
+        paddingTop: 2.5,
+        backgroundColor: "#ff0000",
+        borderLeftWidth: 0.5,
+      },
+    });
+
+    const payload = parseToolJson(result);
+    expect(payload.ok).toBe(true);
+
+    const apply = requests.find((req) => req.op === "cmd.apply");
+    expect(apply).toBeDefined();
+    const args = apply?.args as { ops?: Record<string, unknown>[] } | undefined;
+    expect(args?.ops?.[0]?.rotation).toBe(45);
+    expect(args?.ops?.[0]?.paddingTop).toBe(2.5);
+    expect(args?.ops?.[0]?.backgroundColor).toBe("#ff0000");
+    expect(args?.ops?.[0]?.borderLeftWidth).toBe(0.5);
+
+    const editEntry = auditEntries.find((entry) => entry.kind === "edit");
+    expect(editEntry !== undefined && "inverseOps" in editEntry).toBe(true);
+    await close();
+  });
+});

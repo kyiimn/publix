@@ -2,9 +2,9 @@ import { createFileRoute, useNavigate } from '@tanstack/react-router';
 import * as React from 'react';
 import type { OnChangeFn, SortingState } from '@tanstack/react-table';
 import { z } from 'zod';
-import { createColumns, UserDialog, type UserForm, type UserEditForm } from '@/components/user';
-import type { UserResponse, UserListResponse, DeptResponse, DeptListResponse, CheckLoginIdResponse, MediaResponse, MediaListResponse } from '@publix/dto';
-import { fetchApi, ApiError, buildQueryString } from '@publix/core';
+import { createColumns, UserDialog, AgentCredentialPanel, type UserForm, type UserEditForm } from '@/components/user';
+import type { UserResponse, UserListResponse, DeptResponse, DeptListResponse, CheckLoginIdResponse, MediaResponse, MediaListResponse, AgentCredentialResponse, IssuedAgentCredentialResponse } from '@publix/dto';
+import { fetchApi, ApiError, buildQueryString, resolveErrorMessage } from '@publix/core';
 import {
   DataTable,
   Input,
@@ -24,6 +24,11 @@ import { Plus } from 'lucide-react';
 
 type IsUseFilter = 'all' | 'active' | 'inactive';
 type RoleFilter = 'all' | 'planner' | 'editor' | 'admin';
+
+const readError = (error: unknown): string =>
+  error instanceof ApiError
+    ? resolveErrorMessage(error.code, error.message, error.status)
+    : '요청을 처리할 수 없습니다. 잠시 후 다시 시도하세요.';
 
 const userSearchSchema = z.object({
   deptUid: z.string().default('').catch(''),
@@ -55,6 +60,10 @@ function UserPage(): React.ReactElement {
   const [sorting, setSorting] = React.useState<SortingState>([{ id: 'name', desc: false }]);
   const [dialogOpen, setDialogOpen] = React.useState(false);
   const [editUser, setEditUser] = React.useState<UserResponse | undefined>(undefined);
+  const [credentials, setCredentials] = React.useState<AgentCredentialResponse[]>([]);
+  const [credLoading, setCredLoading] = React.useState(false);
+  const [credError, setCredError] = React.useState<string | null>(null);
+  const [issuedCredential, setIssuedCredential] = React.useState<IssuedAgentCredentialResponse | null>(null);
 
   const columns = React.useMemo(
     () => createColumns((uid: string) => depts.find((d) => d.uid === uid)?.name),
@@ -161,6 +170,67 @@ function UserPage(): React.ReactElement {
     });
   }, [search, limit, isUse, role, navigate]);
 
+  const refreshCredentials = React.useCallback(async (): Promise<void> => {
+    setCredLoading(true);
+    setCredError(null);
+    try {
+      const items = await fetchApi<AgentCredentialResponse[]>('/admin/agent-credential');
+      setCredentials(items ?? []);
+    } catch (error) {
+      setCredError(readError(error));
+    } finally {
+      setCredLoading(false);
+    }
+  }, []);
+
+  React.useEffect(() => {
+    void refreshCredentials();
+  }, [refreshCredentials]);
+
+  const handleCreateCredential = React.useCallback(
+    async (input: { userUid: string; name: string }): Promise<void> => {
+      try {
+        const created = await fetchApi<IssuedAgentCredentialResponse>('/admin/agent-credential', {
+          method: 'POST',
+          body: JSON.stringify({ ...input, scopes: ['layout:read', 'layout:write'] }),
+        });
+        if (!created) throw new Error('에이전트 키를 발급하지 못했습니다.');
+        setIssuedCredential(created);
+        await refreshCredentials();
+      } catch (error) {
+        setCredError(readError(error));
+      }
+    },
+    [refreshCredentials],
+  );
+
+  const handleToggleCredential = React.useCallback(
+    async (credential: AgentCredentialResponse): Promise<void> => {
+      try {
+        await fetchApi(`/admin/agent-credential/${credential.uid}`, {
+          method: 'PATCH',
+          body: JSON.stringify({ isUse: !credential.isUse }),
+        });
+        await refreshCredentials();
+      } catch (error) {
+        setCredError(readError(error));
+      }
+    },
+    [refreshCredentials],
+  );
+
+  const handleDeleteCredential = React.useCallback(
+    async (credential: AgentCredentialResponse): Promise<void> => {
+      try {
+        await fetchApi(`/admin/agent-credential/${credential.uid}`, { method: 'DELETE' });
+        await refreshCredentials();
+      } catch (error) {
+        setCredError(readError(error));
+      }
+    },
+    [refreshCredentials],
+  );
+
   const { contextMenuWrapper, deleteConfirmDialog } = useCrudRowMenu<UserResponse>({
     subject: '사용자',
     triggerClassName: 'flex flex-col gap-4 flex-1 min-w-0 overflow-hidden',
@@ -243,6 +313,17 @@ function UserPage(): React.ReactElement {
         />
       ))}
       {deleteConfirmDialog}
+      <AgentCredentialPanel
+        credentials={credentials}
+        users={data.items.map((user) => ({ uid: user.uid, name: user.name }))}
+        loading={credLoading}
+        error={credError}
+        issued={issuedCredential}
+        onCreate={handleCreateCredential}
+        onToggle={handleToggleCredential}
+        onDelete={handleDeleteCredential}
+        onDismissIssued={(): void => setIssuedCredential(null)}
+      />
       <UserDialog
         open={dialogOpen}
         onOpenChange={setDialogOpen}

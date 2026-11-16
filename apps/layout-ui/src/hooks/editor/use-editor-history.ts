@@ -5,6 +5,15 @@ import { readPageDataFlushed } from '@/lib/read-page-data';
 import { applyProgressiveRendering } from '@/components/editor/layout-editor-utils';
 import type { ToolbarMode } from '@/components/editor';
 
+/** Actor marker for a history entry — human edits or a specific agent key. */
+export type SnapshotActor = 'user' | `agent:${string}`;
+
+/** Optional metadata attached to a snapshot push. */
+export type SnapshotMeta = {
+  actor: SnapshotActor;
+  label?: string;
+};
+
 /**
  * 편집기 스냅샷 — undo/redo 한 단위를 구성하는 직렬화 가능한 상태.
  *
@@ -13,6 +22,12 @@ import type { ToolbarMode } from '@/components/editor';
  * zoom은 의도적으로 제외 — 하이브리드 방식으로 현재 zoom을 유지한다.
  */
 export interface EditorSnapshot {
+  /** 스냅샷 고유 id — 에이전트 undo 소유권 판정에 사용 (D-17). */
+  readonly id: string;
+  /** 편집 주체 구분자 (D-16). */
+  readonly actor: SnapshotActor;
+  /** undo 라벨 (예: `AI: <intent>`). */
+  readonly label?: string;
   /** 문서 트리 전체. ID를 포함하므로 복원 후 요소 재탐색 가능. */
   readonly pageData: DocumentData;
   /** 선택된 레이아웃 요소 ID 목록. */
@@ -61,10 +76,14 @@ function captureSnapshot(
   manager: EditManager,
   toolbarMode: ToolbarMode,
   scrollContainer: HTMLElement | null,
+  meta: SnapshotMeta,
 ): EditorSnapshot {
   const focusedTextFrame = manager.focusedTextFrame;
   const selection = manager.selection;
   return {
+    id: crypto.randomUUID(),
+    actor: meta.actor,
+    ...(meta.label !== undefined && { label: meta.label }),
     pageData,
     selectedLayoutIds: manager.selectedLayoutIds,
     toolbarMode,
@@ -217,6 +236,8 @@ type UseEditorHistoryOptions = {
   toolbarModeRef: React.RefObject<ToolbarMode>;
   /** 최대 히스토리 항목 수. 기본값 50. */
   maxHistory?: number;
+  /** 새 스냅샷이 실제로 push된 직후 호출된다 (baseline 포함). */
+  onSnapshotPushed?: (snapshot: { id: string; actor: SnapshotActor; label?: string }) => void;
 };
 
 type UseEditorHistoryResult = {
@@ -232,8 +253,14 @@ type UseEditorHistoryResult = {
    * `element.data`를 재사용하여 중복 직렬화 비용을 회피하기 위함이다.
    *
    * @param preloadedData - caller가 이미 읽은 element.data. 생략 시 내부에서 getter 호출.
+   * @param meta - 편집 주체/라벨. 생략 시 `user`로 기록.
+   * @returns 생성된 스냅샷 id, 또는 동일 데이터로 push가 생략되면 null.
    */
-  pushSnapshot: (preloadedData?: DocumentData) => void;
+  pushSnapshot: (preloadedData?: DocumentData, meta?: SnapshotMeta) => string | null;
+  /** 가장 최근(최상단) 스냅샷 id. 없으면 null. */
+  getLastHistoryId: () => string | null;
+  /** 최상단 스냅샷의 메타. 에이전트 undo 소유권 판정용. */
+  getLastSnapshot: () => { id: string; actor: SnapshotActor; label?: string } | null;
   /** undo 실행. 복원 중 이벤트가 push되지 않도록 가드한다. */
   undo: () => void;
   /** redo 실행. 복원 중 이벤트가 push되지 않도록 가드한다. */
@@ -280,6 +307,7 @@ export function useEditorHistory({
   setToolbarMode,
   toolbarModeRef,
   maxHistory = 50,
+  onSnapshotPushed,
 }: UseEditorHistoryOptions): UseEditorHistoryResult {
   const undoStackRef = React.useRef<EditorSnapshot[]>([]);
   const redoStackRef = React.useRef<EditorSnapshot[]>([]);
@@ -293,11 +321,11 @@ export function useEditorHistory({
     setCanRedo(redoStackRef.current.length > 0);
   }, []);
 
-  const pushSnapshot = React.useCallback((preloadedData?: DocumentData): void => {
-    if (isRestoringRef.current) return;
+  const pushSnapshot = React.useCallback((preloadedData?: DocumentData, meta?: SnapshotMeta): string | null => {
+    if (isRestoringRef.current) return null;
     const element = elementRef.current;
     const manager = managerRef.current;
-    if (!element || !manager) return;
+    if (!element || !manager) return null;
 
     let currentData: DocumentData;
     if (preloadedData) {
@@ -307,7 +335,7 @@ export function useEditorHistory({
     }
     // 2-stage 가드: 직전 push와 동일한 pageData면 push 생략
     if (lastPushedDataRef.current && pageDataEqual(lastPushedDataRef.current, currentData)) {
-      return;
+      return null;
     }
 
     const snapshot = captureSnapshot(
@@ -315,6 +343,7 @@ export function useEditorHistory({
       manager,
       toolbarModeRef.current,
       scrollContainerRef.current,
+      meta ?? { actor: 'user' },
     );
 
     undoStackRef.current.push(snapshot);
@@ -324,7 +353,29 @@ export function useEditorHistory({
     redoStackRef.current = [];
     lastPushedDataRef.current = currentData;
     updateFlags();
-  }, [elementRef, managerRef, scrollContainerRef, toolbarModeRef, maxHistory, updateFlags]);
+    onSnapshotPushed?.({
+      id: snapshot.id,
+      actor: snapshot.actor,
+      ...(snapshot.label !== undefined && { label: snapshot.label }),
+    });
+    return snapshot.id;
+  }, [elementRef, managerRef, scrollContainerRef, toolbarModeRef, maxHistory, updateFlags, onSnapshotPushed]);
+
+  const getLastHistoryId = React.useCallback((): string | null => {
+    const stack = undoStackRef.current;
+    return stack.length > 0 ? stack[stack.length - 1]!.id : null;
+  }, []);
+
+  const getLastSnapshot = React.useCallback((): { id: string; actor: SnapshotActor; label?: string } | null => {
+    const stack = undoStackRef.current;
+    const top = stack[stack.length - 1];
+    if (top === undefined) return null;
+    return {
+      id: top.id,
+      actor: top.actor,
+      ...(top.label !== undefined && { label: top.label }),
+    };
+  }, []);
 
   const undo = React.useCallback((): void => {
     // undo 스택의 마지막 항목은 항상 "현재 상태"이므로, undo하려면
@@ -389,17 +440,21 @@ export function useEditorHistory({
         manager,
         toolbarModeRef.current,
         scrollContainerRef.current,
+        { actor: 'user' },
       );
       undoStackRef.current.push(snapshot);
       lastPushedDataRef.current = currentData;
+      onSnapshotPushed?.({ id: snapshot.id, actor: snapshot.actor });
     }
     updateFlags();
-  }, [elementRef, managerRef, scrollContainerRef, toolbarModeRef, updateFlags]);
+  }, [elementRef, managerRef, scrollContainerRef, toolbarModeRef, updateFlags, onSnapshotPushed]);
 
   return {
     canUndo,
     canRedo,
     pushSnapshot,
+    getLastHistoryId,
+    getLastSnapshot,
     undo,
     redo,
     resetHistory,

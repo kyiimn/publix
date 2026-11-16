@@ -1,0 +1,356 @@
+import { z } from "zod";
+import { TextWrapOffsetSchema } from "./layout-op.schema.js";
+
+/**
+ * MCP tool input schemas exposed by the layout agent surface.
+ *
+ * Read tools carry the session key so the client can validate the granted
+ * scope (D-15). Write tools additionally require the optimistic-concurrency
+ * preconditions (`baseRevision`, D-21) and an idempotency key so network
+ * retries never duplicate a snapshot.
+ *
+ * @example
+ * ```typescript
+ * import { layoutFrameMoveSchema } from "@publix/dto";
+ *
+ * const input = layoutFrameMoveSchema.parse({
+ *   layoutUid: "layout-1",
+ *   sessionKey: "sk-...",
+ *   id: "frame-a",
+ *   left: 12.5,
+ *   top: 40,
+ *   baseRevision: 131,
+ *   idempotencyKey: "01J...",
+ *   intent: "기사 프레임을 2단 위치로 이동",
+ * });
+ * ```
+ */
+
+/** Base requirement for every tool call: the client-issued session key. */
+export const SessionEnvelopeSchema = z.object({
+  sessionKey: z.string().min(1),
+});
+
+/** Preconditions shared by every writing tool. */
+export const WriteEnvelopeSchema = SessionEnvelopeSchema.extend({
+  baseRevision: z.number().int().nonnegative(),
+  idempotencyKey: z.string().min(1),
+  intent: z.string().min(1).max(200),
+});
+
+/** `layout.layouts.list` — no arguments; agent identity comes from auth. */
+export const layoutLayoutsListSchema = z.object({});
+
+/** `layout.fonts.list` — active font resources (code-module read contract). */
+export const layoutFontsListSchema = z.object({});
+
+/** `layout.colors.list` — active color resources (code-module read contract). */
+export const layoutColorsListSchema = z.object({});
+
+/** `layout.styles.list` — active text style presets (code-module read contract). */
+export const layoutStylesListSchema = z.object({});
+
+/** `layout.units.get` — company typesetting unit settings. */
+export const layoutUnitsGetSchema = z.object({});
+
+/** `layout.session.attach` — first contact; no key exists yet. */
+export const layoutSessionAttachSchema = z.object({
+  layoutUid: z.string().min(1),
+});
+
+/** `layout.session.info` */
+export const layoutSessionInfoSchema = SessionEnvelopeSchema.extend({
+  layoutUid: z.string().min(1),
+});
+
+/** `layout.document.summary` */
+export const layoutDocumentSummarySchema = SessionEnvelopeSchema.extend({
+  layoutUid: z.string().min(1),
+});
+
+/** `layout.frame.get` */
+export const layoutFrameGetSchema = SessionEnvelopeSchema.extend({
+  layoutUid: z.string().min(1),
+  frameId: z.string().min(1),
+});
+
+/** `layout.text.get` */
+export const layoutTextGetSchema = SessionEnvelopeSchema.extend({
+  layoutUid: z.string().min(1),
+  frameId: z.string().min(1),
+});
+
+/** `layout.page.get` */
+export const layoutPageGetSchema = SessionEnvelopeSchema.extend({
+  layoutUid: z.string().min(1),
+  pageId: z.string().min(1),
+});
+
+/** `layout.frame.move` */
+export const layoutFrameMoveSchema = WriteEnvelopeSchema.extend({
+  layoutUid: z.string().min(1),
+  id: z.string().min(1),
+  left: z.number(),
+  top: z.number(),
+});
+
+/** `layout.frame.resize` */
+export const layoutFrameResizeSchema = WriteEnvelopeSchema.extend({
+  layoutUid: z.string().min(1),
+  id: z.string().min(1),
+  width: z.number().positive(),
+  height: z.number().positive(),
+});
+
+/** `layout.frame.setProps` */
+export const layoutFrameSetPropsSchema = WriteEnvelopeSchema.extend({
+  layoutUid: z.string().min(1),
+  id: z.string().min(1),
+  role: z.string().optional(),
+  visible: z.boolean().optional(),
+  lock: z.boolean().optional(),
+  zIndex: z.number().int().min(0).max(90000).optional(),
+  rotation: z.number().optional(),
+  backgroundColor: z.string().optional(),
+  backgroundOpacity: z.number().min(0).max(1).optional(),
+  borderTopWidth: z.number().nonnegative().optional(),
+  borderRightWidth: z.number().nonnegative().optional(),
+  borderBottomWidth: z.number().nonnegative().optional(),
+  borderLeftWidth: z.number().nonnegative().optional(),
+  paddingTop: z.number().nonnegative().optional(),
+  paddingRight: z.number().nonnegative().optional(),
+  paddingBottom: z.number().nonnegative().optional(),
+  paddingLeft: z.number().nonnegative().optional(),
+});
+
+/** `layout.frame.reorder` */
+export const layoutFrameReorderSchema = WriteEnvelopeSchema.extend({
+  layoutUid: z.string().min(1),
+  frameIds: z.array(z.string().min(1)).min(1),
+  parentId: z.string().min(1),
+  anchor: z.object({
+    frameId: z.string().min(1),
+    position: z.enum(["before", "after"]),
+  }),
+});
+
+/** `layout.frame.crossPage` */
+export const layoutFrameCrossPageSchema = WriteEnvelopeSchema.extend({
+  layoutUid: z.string().min(1),
+  frameIds: z.array(z.string().min(1)).min(1),
+  crossPageCount: z.number().int().nonnegative().optional(),
+  crossPageDestWidth: z.number().nonnegative().optional(),
+  crossPageDestWidthMm: z.number().nonnegative().optional(),
+  placement: z.enum(["front", "preserve"]).optional(),
+});
+
+/** `layout.text.replace` — whole-content-model reconstruction (D-11). */
+export const layoutTextReplaceSchema = WriteEnvelopeSchema.extend({
+  layoutUid: z.string().min(1),
+  id: z.string().min(1),
+  content: z.unknown(),
+});
+
+/** `layout.text.style` — same re-injection path as replace (D-11). */
+export const layoutTextStyleSchema = WriteEnvelopeSchema.extend({
+  layoutUid: z.string().min(1),
+  id: z.string().min(1),
+  content: z.unknown(),
+});
+
+/** `layout.image.setProps` */
+export const layoutImageSetPropsSchema = WriteEnvelopeSchema.extend({
+  layoutUid: z.string().min(1),
+  id: z.string().min(1),
+  x: z.number().optional(),
+  y: z.number().optional(),
+  width: z.number().positive().optional(),
+  height: z.number().positive().optional(),
+  dpi: z.number().positive().optional(),
+  url: z.string().optional(),
+  zIndex: z.number().int().min(0).max(90000).optional(),
+  textWrapMode: z.enum(["contour", "bounding-box", "none"]).optional(),
+  textWrapOffset: TextWrapOffsetSchema.optional(),
+  objectFit: z.enum(["cover", "fill", "contain", "none"]).optional(),
+});
+
+/** `layout.frame.create` */
+export const layoutFrameCreateSchema = WriteEnvelopeSchema.extend({
+  layoutUid: z.string().min(1),
+  parentId: z.string().min(1),
+  type: z.enum(["frame", "text-frame", "image", "table"]).default("frame"),
+  rect: z.object({
+    left: z.number(),
+    top: z.number(),
+    width: z.number().positive(),
+    height: z.number().positive(),
+  }),
+  position: z.enum(["static", "absolute"]).optional(),
+  role: z.string().optional(),
+  zIndex: z.number().int().min(0).max(90000).optional(),
+  content: z.unknown().optional(),
+});
+
+/** `layout.frame.delete` (destructive — human approval enforced client-side) */
+export const layoutFrameDeleteSchema = WriteEnvelopeSchema.extend({
+  layoutUid: z.string().min(1),
+  id: z.string().min(1),
+});
+
+/** `layout.page.setProps` */
+export const layoutPageSetPropsSchema = WriteEnvelopeSchema.extend({
+  layoutUid: z.string().min(1),
+  id: z.string().min(1),
+  width: z.number().positive().optional(),
+  height: z.number().positive().optional(),
+  columns: z
+    .union([z.number().int().positive(), z.array(z.number().positive()).min(1)])
+    .optional(),
+  gap: z.union([z.number().nonnegative(), z.array(z.number().nonnegative())]).optional(),
+  paddingTop: z.number().nonnegative().optional(),
+  paddingRight: z.number().nonnegative().optional(),
+  paddingBottom: z.number().nonnegative().optional(),
+  paddingLeft: z.number().nonnegative().optional(),
+  pageNumber: z.number().int().positive().optional(),
+  pageStart: z.enum(["left", "right"]).optional(),
+  spreadPages: z.number().int().positive().optional(),
+});
+
+/** `layout.table.edit` */
+export const layoutTableEditSchema = WriteEnvelopeSchema.extend({
+  layoutUid: z.string().min(1),
+  id: z.string().min(1),
+  edit: z.unknown(),
+});
+
+/** `layout.thread.link` */
+export const layoutThreadLinkSchema = WriteEnvelopeSchema.extend({
+  layoutUid: z.string().min(1),
+  sourceId: z.string().min(1),
+  targetId: z.string().min(1),
+  position: z.enum(["after", "before"]).optional(),
+  force: z.boolean().optional(),
+});
+
+/** `layout.thread.unlink` */
+export const layoutThreadUnlinkSchema = WriteEnvelopeSchema.extend({
+  layoutUid: z.string().min(1),
+  frameIds: z.array(z.string().min(1)).min(1),
+});
+
+/** `layout.thread.split` */
+export const layoutThreadSplitSchema = WriteEnvelopeSchema.extend({
+  layoutUid: z.string().min(1),
+  id: z.string().min(1),
+  at: z.enum(["before", "after"]).default("after"),
+});
+
+/** `layout.lockup.create` */
+export const layoutLockupCreateSchema = WriteEnvelopeSchema.extend({
+  layoutUid: z.string().min(1),
+  frameIds: z.array(z.string().min(1)).min(2),
+});
+
+/** `layout.lockup.disband` */
+export const layoutLockupDisbandSchema = WriteEnvelopeSchema.extend({
+  layoutUid: z.string().min(1),
+  frameIds: z.array(z.string().min(1)).default([]),
+  lockupId: z.string().min(1).optional(),
+});
+
+/** `layout.batch.apply` — multiple id-addressed ops in one atomic batch. */
+export const layoutBatchApplySchema = WriteEnvelopeSchema.extend({
+  layoutUid: z.string().min(1),
+  ops: z.array(z.unknown()).min(1),
+});
+
+/** `layout.image.get` */
+export const layoutImageGetSchema = SessionEnvelopeSchema.extend({
+  layoutUid: z.string().min(1),
+  frameId: z.string().min(1),
+});
+
+/** `layout.table.get` */
+export const layoutTableGetSchema = SessionEnvelopeSchema.extend({
+  layoutUid: z.string().min(1),
+  frameId: z.string().min(1),
+});
+
+/** `layout.thread.get` */
+export const layoutThreadGetSchema = SessionEnvelopeSchema.extend({
+  layoutUid: z.string().min(1),
+  frameId: z.string().min(1),
+});
+
+/** `layout.undo` — client checks top-of-history ownership (D-17). */
+export const layoutUndoSchema = WriteEnvelopeSchema.extend({
+  layoutUid: z.string().min(1),
+  historyId: z.string().min(1).optional(),
+});
+
+/** Parsed `layout.layouts.list` input. */
+export type LayoutLayoutsListInput = z.infer<typeof layoutLayoutsListSchema>;
+/** Parsed `layout.fonts.list` input. */
+export type LayoutFontsListInput = z.infer<typeof layoutFontsListSchema>;
+/** Parsed `layout.colors.list` input. */
+export type LayoutColorsListInput = z.infer<typeof layoutColorsListSchema>;
+/** Parsed `layout.styles.list` input. */
+export type LayoutStylesListInput = z.infer<typeof layoutStylesListSchema>;
+/** Parsed `layout.units.get` input. */
+export type LayoutUnitsGetInput = z.infer<typeof layoutUnitsGetSchema>;
+/** Parsed `layout.session.attach` input. */
+export type LayoutSessionAttachInput = z.infer<typeof layoutSessionAttachSchema>;
+/** Parsed `layout.session.info` input. */
+export type LayoutSessionInfoInput = z.infer<typeof layoutSessionInfoSchema>;
+/** Parsed `layout.document.summary` input. */
+export type LayoutDocumentSummaryInput = z.infer<typeof layoutDocumentSummarySchema>;
+/** Parsed `layout.frame.get` input. */
+export type LayoutFrameGetInput = z.infer<typeof layoutFrameGetSchema>;
+/** Parsed `layout.text.get` input. */
+export type LayoutTextGetInput = z.infer<typeof layoutTextGetSchema>;
+/** Parsed `layout.page.get` input. */
+export type LayoutPageGetInput = z.infer<typeof layoutPageGetSchema>;
+/** Parsed `layout.frame.move` input. */
+export type LayoutFrameMoveInput = z.infer<typeof layoutFrameMoveSchema>;
+/** Parsed `layout.frame.resize` input. */
+export type LayoutFrameResizeInput = z.infer<typeof layoutFrameResizeSchema>;
+/** Parsed `layout.frame.setProps` input. */
+export type LayoutFrameSetPropsInput = z.infer<typeof layoutFrameSetPropsSchema>;
+/** Parsed `layout.frame.reorder` input. */
+export type LayoutFrameReorderInput = z.infer<typeof layoutFrameReorderSchema>;
+/** Parsed `layout.frame.crossPage` input. */
+export type LayoutFrameCrossPageInput = z.infer<typeof layoutFrameCrossPageSchema>;
+/** Parsed `layout.text.replace` input. */
+export type LayoutTextReplaceInput = z.infer<typeof layoutTextReplaceSchema>;
+/** Parsed `layout.text.style` input. */
+export type LayoutTextStyleInput = z.infer<typeof layoutTextStyleSchema>;
+/** Parsed `layout.frame.create` input. */
+export type LayoutFrameCreateInput = z.infer<typeof layoutFrameCreateSchema>;
+/** Parsed `layout.image.setProps` input. */
+export type LayoutImageSetPropsInput = z.infer<typeof layoutImageSetPropsSchema>;
+/** Parsed `layout.frame.delete` input. */
+export type LayoutFrameDeleteInput = z.infer<typeof layoutFrameDeleteSchema>;
+/** Parsed `layout.page.setProps` input. */
+export type LayoutPageSetPropsInput = z.infer<typeof layoutPageSetPropsSchema>;
+/** Parsed `layout.table.edit` input. */
+export type LayoutTableEditInput = z.infer<typeof layoutTableEditSchema>;
+/** Parsed `layout.thread.link` input. */
+export type LayoutThreadLinkInput = z.infer<typeof layoutThreadLinkSchema>;
+/** Parsed `layout.thread.unlink` input. */
+export type LayoutThreadUnlinkInput = z.infer<typeof layoutThreadUnlinkSchema>;
+/** Parsed `layout.thread.split` input. */
+export type LayoutThreadSplitInput = z.infer<typeof layoutThreadSplitSchema>;
+/** Parsed `layout.lockup.create` input. */
+export type LayoutLockupCreateInput = z.infer<typeof layoutLockupCreateSchema>;
+/** Parsed `layout.lockup.disband` input. */
+export type LayoutLockupDisbandInput = z.infer<typeof layoutLockupDisbandSchema>;
+/** Parsed `layout.batch.apply` input. */
+export type LayoutBatchApplyInput = z.infer<typeof layoutBatchApplySchema>;
+/** Parsed `layout.image.get` input. */
+export type LayoutImageGetInput = z.infer<typeof layoutImageGetSchema>;
+/** Parsed `layout.table.get` input. */
+export type LayoutTableGetInput = z.infer<typeof layoutTableGetSchema>;
+/** Parsed `layout.thread.get` input. */
+export type LayoutThreadGetInput = z.infer<typeof layoutThreadGetSchema>;
+/** Parsed `layout.undo` input. */
+export type LayoutUndoInput = z.infer<typeof layoutUndoSchema>;

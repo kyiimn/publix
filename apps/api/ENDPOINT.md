@@ -302,6 +302,42 @@ Verifies `currentPassword` against the stored bcrypt hash, updates to `newPasswo
 
 ---
 
+## Agent (MCP)
+
+에이전트 표면은 사용자 쿠키 JWT가 아니라 **Bearer 토큰**을 사용한다. `/mcp` 는 `agentAuthMiddleware`(Bearer JWT 또는 개발용 `AGENT_DEV_TOKEN`) + `agentRateLimit` 를 거친다.
+
+| Method | Path | Auth | 설명 |
+|--------|------|------|------|
+| POST | `/agent/token` | 자격증명 헤더 | 단기 Bearer JWT 발급 |
+| GET | `/admin/agent-credential` | cookie + admin | 회사 스코프 자격증명 목록 |
+| POST | `/admin/agent-credential` | cookie + admin | 발급 (secret 1회 반환) |
+| PATCH | `/admin/agent-credential/:uid` | cookie + admin | 이름/스코프/활성/만료 수정 |
+| DELETE | `/admin/agent-credential/:uid` | cookie + admin | 삭제 |
+| POST | `/mcp` | Bearer | MCP Streamable HTTP (무상태) |
+| WS | `/live-session` (upgrade) | `access_token` 쿠키 | 편집기 라이브 세션 게이트웨이 |
+
+### `POST /agent/token`
+
+```http
+X-Agent-Key-Id: ag_<uuid>
+X-Agent-Secret: <발급 시 1회 노출>
+X-Agent-Timestamp: <unix seconds>
+X-Agent-Nonce: <8자 이상>
+```
+
+```json
+{ "ok": true, "data": { "token": "...", "expiresIn": 900,
+  "claims": { "sub": "agent:<uid>", "companyUid": "...", "userUid": "...", "keyId": "...", "scope": ["layout:read", "layout:write"] } } }
+```
+
+오류: `INVALID_TOKEN`(자격증명/타임스탬프/nonce), `AGENT_DISABLED`(비활성·만료).
+
+### `POST /mcp`
+
+MCP Streamable HTTP. `Authorization: Bearer <token>` 필수. **도구 34종** — 읽기: `layouts.list` `fonts.list` `colors.list` `styles.list` `units.get` `session.attach` `session.info` `sessions.list` `document.summary` `frame.get` `text.get` `page.get` `image.get` `table.get` `thread.get` · 쓰기: `frame.move` `frame.resize` `frame.setProps` `frame.reorder` `frame.crossPage` `frame.create` `frame.delete` `page.setProps` `text.replace` `text.style` `image.setProps` `table.edit` `thread.link` `thread.unlink` `thread.split` `lockup.create` `lockup.disband` `batch.apply` `undo`. 리소스: `layout://docs/{data-model,editing-guide,field-reference}`.
+
+---
+
 ## System
 
 Base path: `/system`

@@ -877,6 +877,28 @@ model Log {
   @@map("log")
 }
 
+/// 에이전트 자격증명 — 사용자별로 발급되는 지면 편집 AI 에이전트 키.
+/// 위임 주체(userUid)는 AgentCredential 소유 사용자이며, 에이전트는 해당 사용자로 간주된다.
+/// secret 은 bcrypt 해시로만 저장하고 평문은 발급 응답에서 1회만 반환한다.
+/// session key(메모리 전용)와는 별개 계층이다 — 이 모델은 장기 자격증명만 보관한다.
+model AgentCredential {
+  uid        String    @id @default(uuid())
+  companyUid String    @map("company_uid")
+  userUid    String    @map("user_uid")
+  name       String
+  keyId      String    @unique @map("key_id")
+  secretHash String    @map("secret_hash")
+  scopes     String[]
+  isUse      Boolean   @default(true) @map("is_use")
+  expiresAt  DateTime? @map("expires_at")
+  lastUsedAt DateTime? @map("last_used_at")
+  createdAt  DateTime  @default(now()) @map("created_at")
+  updatedAt  DateTime  @updatedAt @map("updated_at")
+
+  @@index([companyUid, isUse])
+  @@map("agent_credential")
+}
+
 enum ColorType {
   CMYK
   GRAY
@@ -959,6 +981,12 @@ enum LogAction {
   PROOF_PRINT
   AI_FIT_TEXT
   UPSERT
+
+  // Agent (MCP live session)
+  AI_EDIT
+  AI_UNDO
+  AI_SESSION_ATTACH
+  AI_SESSION_DETACH
 }
 
 /// 로그 모듈 — 어느 기능 영역에서 발생했는지 (clientSource 파생 근거)
@@ -971,6 +999,7 @@ enum LogModule {
   PRINT_CONTROL
   ADMIN
   SYSTEM
+  AGENT
 }
 
 enum NetworkPrinterType {

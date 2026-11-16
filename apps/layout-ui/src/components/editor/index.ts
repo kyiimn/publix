@@ -9,6 +9,7 @@ export * from './editor-mode-toolbar';
 export * from './editor-shortcut-data';
 export * from './element-pattern-dialog';
 export * from './layout-editor';
+export * from './agent-activity-panel';
 export * from './layout-editor-utils';
 export * from './mutation-batch';
 export * from './page-focus';

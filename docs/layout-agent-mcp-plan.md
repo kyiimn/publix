@@ -418,10 +418,19 @@ export function applyOps(editManager, element, ops: LayoutOp[], intent: string, 
 - 인메모리 토큰 버킷(도구별/에이전트별) → `RATE_LIMITED`. `idempotencyKey` 저장 payload hash → 같은 키 다른 payload `IDEMPOTENCY_CONFLICT` (§8.5).
 - 구현 위치: `mcp.route.ts` 미들웨어 체인에 삽입.
 
-### [F-5] P1 도구 확장 (§6.2 전체, D-24)
+### [F-5] P1 도구 확장 (§6.2 전체, D-24/D-28)
 
-- `frame.create`(appendChildData 경로 + `pushSnapshot` 보정) / `frame.delete`(승인) / `page.get`(geometry+role 분류, D-23) / `page.setProps` / `text.style`(D-11 재구성 주입) / `image.get`(URL/base64+geometry, D-23) / `table.get`·`table.edit` / `thread.get`·`unlink`·`split` / `lockup.disband` / `batch.apply` / `undo`(D-17 소유권 검사는 클라) / `proposal.status` / `sessions.list` / `document.requestSave`(승인 후 클라 save).
-- op 매핑·보정표는 설계 §7 갱신분(D-23/D-24)을 그대로 따름. id 기반 API가 없는 op는 **구현하지 않고 미지원 목록만 유지** (R-13 — 엔진 확장 승인 전 금지).
+- **지원(전부 id 기반)**:
+  - `frame.create`(appendChildData 경로 + `pushSnapshot` 보정) / `frame.delete`(승인 필수)
+  - `page.get`(geometry+role 분류, D-23) / `page.setProps`
+  - `text.style`(D-11 재구성 주입 — `text.replace`와 동일 경로)
+  - `image.get`(URL/base64+geometry, D-23) / `image.setProps`(표시 영역·dpi·url·text-wrap·object-fit) / `table.get` / `table.edit`
+  - `thread.get` / `thread.link` / `thread.unlink` / `thread.split`
+  - `lockup.create` / `lockup.disband`
+  - `batch.apply` / `undo`(D-17 소유권 검사는 클라) / `sessions.list`
+  - **자원 읽기(D-29)**: `fonts.list` / `colors.list` / `styles.list` / `units.get` — code 모듈 읽기 계약(isUse 필터). 스타일·색상·절대 수치 값은 이 자원 기준으로 지정
+- **제외**: `document.requestSave` — 에이전트 저장 금지(D-4) 원칙과 "승인 후 클라 저장" UX가 확정되지 않아 보류(D-28). 재검토 조건: 승인 저장 UX 확정 시.
+- op 매핑·보정표는 설계 §7 갱신분(D-23/D-24/D-28)을 그대로 따른다. 선택 기반 API는 계속 금지(C-2)하며, id 인자를 받는 엔진 API만 사용한다.
 
 ---
 
@@ -431,7 +440,7 @@ export function applyOps(editManager, element, ops: LayoutOp[], intent: string, 
 - **내용 3축** (근거: `packages/layout-element/docs/` ENGINE·API·EDITING_*·TEXT_ENGINE):
   1. **데이터 구조**: DocumentData/FrameData/TextFrameData/ImageData/TableData/스토리·잠금 구조 + 실제 필드 목록.
   2. **편집 방법**: id 기반 op 규칙, D-11 텍스트 재구성 라운드트립, revision 낙관적 동시성(D-21), undo(D-17), 승인 모드(D-10/D-8), scope(D-15), **미지원 op 목록(R-13)**.
-  3. **필드 의미**: `role` enum 전체값, `position` static(단 인덱스) vs absolute(mm), 단/`gap`, `textWrapMode`(contour/frame/none), `zIndex`(0~90000 + ad/header 예약), 오버랩 개념.
+  3. **필드 의미**: `role` enum 전체값, `position` static(단 인덱스) vs absolute(mm), 단/`gap`, `textWrapMode`(contour/bounding-box/none — 코드 기준), `zIndex`(0~90000 + ad/header 예약), 오버랩 개념.
 - **노출**: MCP `resources`로 `layout://docs/data-model`, `editing-guide`, `field-reference` 3건 등록 (§6.4) + 에이전트 호스트 skill 포맷 배포.
 
 ---

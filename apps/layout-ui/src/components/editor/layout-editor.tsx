@@ -24,7 +24,16 @@ import {
 } from 'layout-element/react';
 import { ColorRegistry, FontLoader, LayoutFrameElement } from 'layout-element';
 import { readPageDataFlushed } from '@/lib/read-page-data';
-import { createLogger } from '@publix/core';
+import { createLogger, ErrorCode } from '@publix/core';
+import type { LayoutOp, ProposalMessage, SessionScope } from '@publix/dto';
+import { AgentActivityPanel } from '@/components/editor/agent-activity-panel';
+import { applyLayoutOps } from '@/lib/editor-commands';
+import { buildDocumentSummary, findPageIdOf } from '@/lib/layout-summary';
+import {
+  LiveSessionClient,
+  type AgentActivityLogEntry,
+  type AttachApprovalRequest,
+} from '@/lib/live-session-client';
 import {
   PageSettingDialog,
   TextStyleDialog,
@@ -200,6 +209,11 @@ type LayoutEditorProps = {
    * 마운트 시점에만 참조한다.
    */
   initialEditorMetadata?: EditorMetadata;
+  /**
+   * 라이브 세션을 열 지면 uid. 지정하면 사람 편집 중 에이전트(MCP) 연동 WS가 열린다.
+   * 미리보기·뷰어 모드에서는 전달하지 않는다.
+   */
+  liveSessionLayoutUid?: string;
 };
 
 export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorProps>(function LayoutEditor({
@@ -211,6 +225,7 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
   initialZoomMode = 'width',
   initialCustomZoom = 100,
   initialEditorMetadata,
+  liveSessionLayoutUid,
 }, ref): React.ReactElement {
   const mediaUid = pageInfo?.mediaUid;
   const isViewer = role === 'viewer';
@@ -223,6 +238,18 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
   const layoutPageRef = React.useRef<LayoutDocumentElement>(null);
   const editManagerRef = React.useRef<EditManager | null>(null);
   const [editManagerForProvider, setEditManagerForProvider] = React.useState<EditManager | null>(null);
+  const liveClientRef = React.useRef<LiveSessionClient | null>(null);
+  const revisionRef = React.useRef(0);
+  const documentDataRef = React.useRef<DocumentData>(pageData);
+  const ensureMountedRef = React.useRef<(id: string) => void>(() => {});
+  const attachResolverRef = React.useRef<((scope: SessionScope | null) => void) | null>(null);
+  const proposalResolverRef = React.useRef<((approved: boolean) => void) | null>(null);
+  const undoRef = React.useRef<() => void>(() => {});
+  const lastSnapshotRef = React.useRef<(() => { id: string; actor: string } | null)>(() => null);
+  const [liveAttachRequest, setLiveAttachRequest] = React.useState<AttachApprovalRequest | null>(null);
+  const [liveProposal, setLiveProposal] = React.useState<ProposalMessage | null>(null);
+  const [liveActivity, setLiveActivity] = React.useState<AgentActivityLogEntry[]>([]);
+  const [livePairedAgentName, setLivePairedAgentName] = React.useState<string | null>(null);
   const { units } = useUnits();
   useShortcutMetricSteps(editManagerForProvider, units);
   /**
@@ -428,12 +455,19 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
     onDirtyChange?.();
   }, [readElementDataSafe, onDirtyChange]);
 
+  const handleSnapshotPushed = React.useCallback((): void => {
+    revisionRef.current += 1;
+    liveClientRef.current?.notifyEditorChanged();
+  }, []);
+
   const {
     canUndo,
     canRedo,
     undo,
     redo,
     pushSnapshot,
+    getLastHistoryId,
+    getLastSnapshot,
     resetHistory,
     isRestoringRef,
   } = useEditorHistory({
@@ -442,6 +476,7 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
     scrollContainerRef: previewScrollRef,
     setToolbarMode,
     toolbarModeRef,
+    onSnapshotPushed: handleSnapshotPushed,
   });
 
   /**
@@ -489,6 +524,125 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
     pushSnapshot(currentData);
     onDirtyChange?.();
   }, [readElementDataSafe, pushSnapshot, onDirtyChange]);
+
+  React.useEffect(() => {
+    documentDataRef.current = pageData;
+  }, [pageData]);
+
+  const applyAgentOps = React.useCallback(
+    (
+      ops: LayoutOp[],
+      intent: string,
+      _sessionKey: string,
+      _baseRevision: number,
+      agentKeyId: string,
+    ): ReturnType<typeof applyLayoutOps> => {
+      const element = layoutPageRef.current;
+      const manager = editManagerRef.current;
+      if (!element || !manager) {
+        return {
+          ok: false,
+          code: ErrorCode.SESSION_UNAVAILABLE,
+          message: 'Editor is not ready',
+          revision: revisionRef.current,
+        };
+      }
+      // 에이전트 op 적용 전 대기 중 타이핑을 확정 — 배치와 사용자 입력이 섞이지 않게 한다 (C-4).
+      flushPendingMutations();
+      const outcome = applyLayoutOps(
+        {
+          element,
+          manager,
+          pushSnapshot,
+          getLastHistoryId,
+          focusedTextFrameId: manager.focusedTextFrame?.id ?? null,
+          revision: revisionRef.current,
+          getRevision: (): number => revisionRef.current,
+          ensureMounted: (id: string): void => ensureMountedRef.current(id),
+        },
+        ops,
+        intent,
+        agentKeyId,
+      );
+      if (outcome.ok) syncPageDataFromElement();
+      return outcome;
+    },
+    [pushSnapshot, getLastHistoryId, syncPageDataFromElement, flushPendingMutations],
+  );
+
+  const handleApproveAttach = React.useCallback((scope: SessionScope): void => {
+    attachResolverRef.current?.(scope);
+    attachResolverRef.current = null;
+    setLiveAttachRequest(null);
+  }, []);
+
+  const handleRejectAttach = React.useCallback((): void => {
+    attachResolverRef.current?.(null);
+    attachResolverRef.current = null;
+    setLiveAttachRequest(null);
+  }, []);
+
+  const handleProposalDecision = React.useCallback((approved: boolean): void => {
+    proposalResolverRef.current?.(approved);
+    proposalResolverRef.current = null;
+    setLiveProposal(null);
+  }, []);
+
+  React.useEffect(() => {
+    if (liveSessionLayoutUid === undefined || liveSessionLayoutUid === '' || isViewer) {
+      return undefined;
+    }
+    const client = new LiveSessionClient({
+      layoutUid: liveSessionLayoutUid,
+      getElement: () => layoutPageRef.current,
+      getManager: () => editManagerRef.current,
+      getRevision: () => revisionRef.current,
+      getMode: () => toolbarModeRef.current,
+      getSelection: () => editManagerRef.current?.selectedLayoutIds ?? [],
+      getFocusedTextFrameId: () => editManagerRef.current?.focusedTextFrame?.id ?? null,
+      getSummary: () => buildDocumentSummary(documentDataRef.current),
+      applyOps: applyAgentOps,
+      requestAttachApproval: (request): Promise<SessionScope | null> =>
+        new Promise((resolve) => {
+          attachResolverRef.current = resolve;
+          setLiveAttachRequest(request);
+        }),
+      requestProposalApproval: (proposal): Promise<boolean> =>
+        new Promise((resolve) => {
+          proposalResolverRef.current = resolve;
+          setLiveProposal(proposal);
+        }),
+      undo: (): void => undoRef.current(),
+      getLastSnapshot: () => lastSnapshotRef.current(),
+      ensureMounted: (id: string): void => ensureMountedRef.current(id),
+      onActivity: (entry): void =>
+        setLiveActivity((previous) => [...previous.slice(-19), entry]),
+      onSessionChange: (state): void => setLivePairedAgentName(state.agentName),
+    });
+    liveClientRef.current = client;
+    client.connect();
+    return (): void => {
+      client.disconnect();
+      liveClientRef.current = null;
+      attachResolverRef.current?.(null);
+      attachResolverRef.current = null;
+      proposalResolverRef.current?.(false);
+      proposalResolverRef.current = null;
+      setLiveAttachRequest(null);
+      setLiveProposal(null);
+      setLivePairedAgentName(null);
+    };
+  }, [liveSessionLayoutUid, isViewer, applyAgentOps, toolbarModeRef]);
+
+  const liveSummary = React.useMemo(() => buildDocumentSummary(pageData), [pageData]);
+  const livePageIds = React.useMemo(
+    () => liveSummary.pages.map((page) => page.id),
+    [liveSummary],
+  );
+  const liveFrameIds = React.useMemo(
+    () => liveSummary.pages.flatMap((page) => page.frames.map((frame) => frame.id)),
+    [liveSummary],
+  );
 
   // ── 문서 콘텐츠 크기 추적 (다중 페이지 스프레드 포함) ────────────────
   /**
@@ -559,6 +713,13 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
     pageData,
     editManager: editManagerForProvider,
   });
+
+  React.useEffect(() => {
+    ensureMountedRef.current = (id: string): void => {
+      const pageId = findPageIdOf(documentDataRef.current, id);
+      if (pageId !== null) ensureSpreadMounted(pageId);
+    };
+  }, [ensureSpreadMounted]);
 
   const resolveThreadPageId = React.useCallback((frameId: string): string | null => {
     const doc = layoutPageRef.current;
@@ -1037,6 +1198,8 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
     closeAllContextMenus();
     flushPendingMutations();
     undo();
+    revisionRef.current += 1;
+    liveClientRef.current?.notifyEditorChanged();
     // restoreSnapshot이 element.data를 동기적으로 갱신하므로,
     // undo 직후 React pageData state를 동기화한다.
     // 이렇게 하지 않으면 저장 시 undo 이전의 stale한 pageData가 저장된다.
@@ -1044,10 +1207,17 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
     setThreadRevision((v) => v + 1);
   }, [closeAllContextMenus, flushPendingMutations, undo, syncPageDataFromElement]);
 
+  React.useEffect(() => {
+    undoRef.current = handleUndo;
+    lastSnapshotRef.current = getLastSnapshot;
+  }, [handleUndo, getLastSnapshot]);
+
   const handleRedo = React.useCallback((): void => {
     closeAllContextMenus();
     flushPendingMutations();
     redo();
+    revisionRef.current += 1;
+    liveClientRef.current?.notifyEditorChanged();
     // restoreSnapshot이 element.data를 동기적으로 갱신하므로,
     // redo 직후 React pageData state를 동기화한다.
     // 이렇게 하지 않으면 저장 시 redo 이전의 stale한 pageData가 저장된다.
@@ -1287,6 +1457,7 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
      */
     const handleTextChange = (): void => {
       if (isRestoringRef.current) return;
+      if (isMutationBatching()) return;
       // 대기 중인 rAF가 있으면 취소하고 debounce로 전환
       if (pendingSyncRafRef.current !== null) {
         cancelAnimationFrame(pendingSyncRafRef.current);
@@ -1309,6 +1480,7 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
     const handleMutation = (event: EditManagerEvent): void => {
       if (isRestoringRef.current) return;
       if (event.canceled) return;
+      if (isMutationBatching()) return;
       // textChange debounce가 대기 중이면 즉시 flush
       if (textDebouncingRef.current) {
         if (textDebounceTimerRef.current !== null) {
@@ -1807,6 +1979,20 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
   ensureSpreadMounted={ensureSpreadMounted}
   resolveThreadPageId={resolveThreadPageId}
 />
+            )}
+
+            {!isViewer && (
+              <AgentActivityPanel
+                attachRequest={liveAttachRequest}
+                onApproveAttach={handleApproveAttach}
+                onRejectAttach={handleRejectAttach}
+                proposal={liveProposal}
+                onProposalDecision={handleProposalDecision}
+                activity={liveActivity}
+                pageIds={livePageIds}
+                frameIds={liveFrameIds}
+                pairedAgentName={livePairedAgentName}
+              />
             )}
 
             {!isViewer && <PlaceGunPanel />}

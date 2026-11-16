@@ -18,6 +18,7 @@ import colorInfoRouter from "./color-info/color-info.route";
 import outputInfoRouter from "./output-info/output-info.route";
 import printerInfoRouter from "./printer-info/printer-info.route";
 import unitInfoRouter from "./unit-info/unit-info.route";
+import agentCredentialRouter from "@/modules/agent/agent-credential.route";
 
 const router = Router();
 router.use(authenticate);
@@ -41,5 +42,6 @@ router.use("/color-info", requireCompanyScope, colorInfoRouter);
 router.use("/unit-info", requireCompanyScope, unitInfoRouter);
 router.use("/output", requireCompanyScope, outputInfoRouter);
 router.use("/printer-info", requireCompanyScope, printerInfoRouter);
+router.use("/agent-credential", requireCompanyScope, agentCredentialRouter);
 
 export default router;

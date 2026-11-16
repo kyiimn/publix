@@ -1,7 +1,7 @@
 # 지면 편집 AI 에이전트 연동(MCP) 설계안
 
 > **상태**: 초안 (Draft)
-> **버전**: 0.27
+> **버전**: 0.33
 > **최초 작성**: 2026-11-15
 > **성격**: 지속 개정되는 살아있는 설계 문서(living document). 구현이 진행되면 확정 사실을 갱신하고,
 > 구현 완료 후에는 `apps/api/ARCHITECTURE.md` · `apps/layout-ui/ARCHITECTURE.md` ·
@@ -110,6 +110,9 @@
 | **D-24** | 에이전트의 MCP 표면은 편집 영역이 수행 가능한 **모든 읽기·쓰기를 포괄**한다(완전한 편집 능력의 미러). §6.2 도구 목록은 초기 예시이며, 테이블 구조·스레딩 체인·잠금(lockup)·z-순서·표시/숨김·회전·면 걸침 등까지 읽기·쓰기 모두 지원한다. 단 D-5 원칙에 따라 **전부 id 주소 지정 op**로 표현한다(선택 기반 API 직접 호출 금지) | 사용자 결정(2026-11-16) | 편집기 기능이 추가될 때마다 대응 도구를 함께 추가(도구 목록 동기화) |
 | **D-25** | 에이전트가 지면 도메인을 이해하도록 **SKILL(지식·안내 문서)** 을 함께 제공한다: ① 지면 데이터 구조(`DocumentData`/`FrameData`/`TextFrameData`/`ImageData`/`TableData` 등), ② 지면 편집 방법(id 기반 op·텍스트 재구성 D-11·undo D-17·revision D-21·승인 D-10·scope D-15), ③ 각 필드의 의미(`role`·`position` static/absolute·단·`gap`·`textWrapMode`·`zIndex`·오버랩 등). MCP `resources`로 노출 + 에이전트 호스트 skill 포맷으로 배포 | 사용자 결정(2026-11-16). 근거는 `packages/layout-element/docs/`(ENGINE·API·EDITING_*·TEXT_ENGINE)의 기존 계약 | — |
 | **D-26** | 에이전트 위임용 access/secret 키의 **발급·관리(CRUD)는 사용자 관리 화면**에서 함께 처리한다(별도 에이전트 관리 화면 없음). `AgentCredential`은 위임 주체(D-19)인 사용자에 귀속되므로 사용자 관리에 병치 | 사용자 결정(2026-11-16) | 에이전트 전용 관리 UI가 필요해질 때 |
+| **D-27** | 토큰 교환은 HMAC 서명 대신 **bcrypt 비밀 검증 + 타임스탬프·nonce** 로 구현한다. `secretHash`(bcrypt)로는 HMAC 재계산이 불가능하므로 §8.2 초안의 `X-Agent-Signature` 는 폐기하고 `X-Agent-Secret` 를 TLS 구간에서 1회 제출한다 | 구현 중 발견: §8.1(bcrypt 저장)과 §8.2(HMAC)는 양립 불가. "발급 시 1회 평문 노출·DB엔 해시만" 원칙은 유지하고, 재전송은 nonce 1회성 + ±300초 시각 오차로 차단한다 | 비밀을 DB에 가역 암호화로 보관해야 할 때(서명 검증이 필요해질 때) |
+| **D-28** | P1 도구 표면은 `document.requestSave` 를 **제외한** §6.2 전체를 id 기반으로 구현한다: 프레임 생성/삭제, 페이지 속성, 이미지 속성, `text.style`, 스레드 연결/해제/분할, 락업 생성/해제, 테이블 편집, `batch.apply` 포함 | 사용자 결정(2026-11-16). 위 기능은 엔진에 id 인자를 받는 API가 있어 C-2를 지키며 구현 가능하다. `requestSave` 는 D-4(에이전트 저장 금지)와 승인 저장 UX 미확정으로 보류 | 승인 후 클라이언트 저장 UX가 확정될 때 |
+| **D-29** | 편집 자원 읽기 도구(`fonts.list`/`colors.list`/`styles.list`/`units.get`)는 **code 모듈의 읽기 계약**(읽기 전용 + `isUse: true` 필터)으로 제공한다. 에이전트는 스타일 값(프리셋 `data.textStyle`/`data.paragraphStyle` — 엔진 즉시값), 색상(`colors.list` 등록명), 절대 수치(엔진 단위 mm/em + 회사 표시 단위 `units.get` 환산)를 **자원 조회를 기준으로** 지정해야 하며 임의 값을 발명하지 않는다 | 사용자 결정(2026-11-16). admin CRUD 서비스가 아니라 code 읽기 표면을 재사용해 쓰기 경로 노출을 원천 차단하고, 값의 출처를 자원으로 강제해 스타일 일관성(목표 ③)을 보장 | code 모듔에 쓰기 가능 자원이 생기거나 프리셋 구조가 바뀔 때 |
 
 ---
 
@@ -480,17 +483,24 @@ MCP tool call
 |---|---|---|---|
 | `layout.session.info` | read | `readOnlyHint` | layoutUid, revision, 페이지 수, 활성 페이지, 락 소유자, 모드 |
 | `layout.layouts.list` | read | `readOnlyHint` | 위임 사용자가 현재 lock 중인 지면 목록(라이브 세션 후보, D-19) |
+| `layout.fonts.list` | read | `readOnlyHint` | 활성 폰트 자원 — code 읽기 계약(isUse 필터), D-29 |
+| `layout.colors.list` | read | `readOnlyHint` | 활성 색상 자원(등록 CMYK명) — D-29 |
+| `layout.styles.list` | read | `readOnlyHint` | 활성 텍스트 스타일 프리셋(엔진 즉시값) — D-29 |
+| `layout.units.get` | read | `readOnlyHint` | 회사 크기 단위 설정(미설정 시 defaults 폴백) — D-29 |
 | `layout.sessions.list` | read | `readOnlyHint` | 이 에이전트가 **페어링된** 세션 목록(재연결용). 타 에이전트·미페어링 세션 노출 금지 |
 | `layout.document.summary` | read | `readOnlyHint` | 페이지·프레임 트리 요약(텍스트 미리보기 N자). 면머리(`role: header`)·광고(`role: ad`) 프레임 명시 (D-23) |
 | `layout.frame.get` | read | `readOnlyHint` | 프레임 1개 상세 |
 | `layout.page.get` | read | `readOnlyHint` | 페이지 1개 geometry(크기·여백·단·gap·pageNumber) + 하위 프레임(role 분류) (D-23) |
 | `layout.text.get` | read | `readOnlyHint` | 텍스트 전체 컨텐츠 모델(텍스트+run별 스타일) + 글자 배치(mm 좌표·라인·컬럼) + 오버플로 정보 (D-23). D-11 재구성의 입력 |
 | `layout.image.get` | read | `readOnlyHint` | 이미지 1개(URL/base64 + geometry·`textWrapMode`/`textWrapOffset`·`objectFit`·`displayRect`) — 오버랩 판단용 (D-23) |
+| `layout.image.setProps` | write | — | `{id, x?, y?, width?, height?, dpi?, url?, zIndex?, textWrapMode?, textWrapOffset?, objectFit?}` — 이미지 표시영역/해상도/URL/회피/object-fit 편집 (D-28) |
 | `layout.table.get` | read | `readOnlyHint` | 테이블 구조(행·셀·colspan/rowspan·보더·셀 콘텐츠) (D-24) |
 | `layout.thread.get` | read | `readOnlyHint` | 스레딩 체인(stories·프레임 링크·오버셋) (D-24) |
 | `layout.frame.move` | write | — | `{id, left, top}` |
 | `layout.frame.resize` | write | — | `{id, width, height}` |
-| `layout.frame.setProps` | write | — | `role`, `visible`, `lock`, `zIndex` 등 |
+| `layout.frame.setProps` | write | — | `role`, `visible`, `lock`, `zIndex`, `rotation`, `backgroundColor`, `backgroundOpacity`, `border*Width`, `padding*` 등 |
+| `layout.frame.reorder` | write | — | `{frameIds[], parentId, anchor}` — id 기반 z 재정렬 (`reorderLayoutsToPosition`) |
+| `layout.frame.crossPage` | write | — | `{frameIds[], crossPageCount?, ...}` — 면 걸침 (`applyCrossPageSpan`) |
 | `layout.page.setProps` | write | — | `{id, width?, height?, paddingTop/Right/Bottom/Left?, columns, gap, pageStart?, spreadPages?}` — 페이지 속성 수정 (D-23) |
 | `layout.frame.create` | write | — | `{parentId, type, rect, ...}` |
 | `layout.frame.delete` | write | `destructiveHint` | 승인 필수 |
@@ -504,12 +514,17 @@ MCP tool call
 | `layout.table.edit` | write | — | `{id, op}` — 셀 병합/분할·행/열 삽입/삭제 (D-24) |
 | `layout.batch.apply` | write | — | `{ops[], atomic:true}` |
 | `layout.undo` | write | — | `{historyId?}` — 최상단 히스토리가 자신의 것일 때만 승인 (D-17) |
-| `layout.document.requestSave` | write | `destructiveHint` | 승인 후 클라가 저장 |
-| `layout.proposal.status` | read | `readOnlyHint` | 승인 대기 상태 조회 |
+| `layout.document.requestSave` | write | `destructiveHint` | **보류 (D-28)** — 저장은 사람만 수행(D-4) |
+| `layout.proposal.status` | read | `readOnlyHint` | 해당 없음 — 승인은 동기 Y/N 처리 |
 
 > **D-24 완전 미러**: 위 도구 목록은 초기 예시이며, 에이전트는 편집 영역이 수행 가능한 **모든 읽기·쓰기를 id 기반 op로** 수행할 수 있어야 한다(테이블·스레딩·잠금·z-순서·표시/숨김·회전·면 걸침 등 포함). 편집기 기능이 추가될 때마다 대응 도구를 함께 추가한다.
 
 > **D-11 재구성 라운드트립**: 에이전트는 `layout.text.get` 으로 **스타일이 포함된 전체 컨텐츠 모델**을 읽고, 이를 재구성한 뒤 `layout.text.replace` / `layout.text.style` 로 프레임 id에 통째로 주입한다. 따라서 `text.get` 은 단순 문자열이 아니라 **run별 스타일(글꼴·크기·색 등)까지 포함**한 구조를 반환해야 한다.
+
+> **D-28 구현 노트**:
+> - `thread.link`/`unlink`/`split` 의 id는 컨테이너 프레임이 아니라 **문단(`x-layout-text-frame`) id** 다.
+> - `table.edit` 의 행/열 삽입·삭제는 엔진의 선택 기반 API 대신 **`TableData` id 키 재작성**으로 구현한다(열에는 id가 없음). 병합/해제는 셀 id→좌표로 수행한다.
+> - `frame.create` 는 `createdIds` 를 응답에 포함해 후속 op가 새 id를 사용할 수 있게 한다.
 
 ### 6.3 도구 스키마 (예시)
 
@@ -690,11 +705,20 @@ model AgentCredential {
 POST /agent/token
 Headers:
   X-Agent-Key-Id: <keyId>
+  X-Agent-Secret: <발급 시 1회 노출된 secret>
   X-Agent-Timestamp: <unix seconds>
-  X-Agent-Nonce: <random>
-  X-Agent-Signature: hex(HMAC-SHA256(secret,
-      timestamp + "\n" + nonce + "\n" + method + "\n" + path + "\n" + sha256(body)))
+  X-Agent-Nonce: <random, 8자 이상>
 ```
+
+> **초안의 HMAC 서명 방식은 폐기됨(D-27).** 서버는 bcrypt 해시만 보관하므로 `X-Agent-Signature` 를 재계산할 수 없다. 비밀은 TLS 구간에서 1회 제출하고 bcrypt 로 비교한다.
+
+검증 순서 (구현: `agent-token.service.ts`):
+
+1. `keyId` 존재 / `isUse` / `expiresAt` 확인
+2. 타임스탬프 허용 오차(±300초) 확인
+3. `bcrypt.compare(secret, secretHash)`
+4. nonce 1회성 (인메모리 TTL 5분)
+5. `jose` 로 단기 Bearer JWT 발급 (HS256, 기본 900초)
 
 응답: 단기 Bearer JWT(5~15분)
 
@@ -1007,3 +1031,9 @@ Headers:
 | 0.25 | 2026-11-16 | 적합성 검사 기반 정합화 12건: §6.7 `OP_INVALID` 추가, §5.4·§6.3 응답에 `historyId` 반영, §4 P-4·§10 페어링 코드 잔존 정리, §11 P0/P1 도구 목록 갱신(D-19/D-23/D-24 반영), §5.7 role 예시 정정, 헤더 버전 갱신, Q-1·§1.2·§15·P3 참조 정정 |
 | 0.26 | 2026-11-16 | D-26 키 발급·관리를 사용자 관리 화면에서 처리. §8.1 발급 위치 명시, §10 agent-credential 역할 분리 |
 | 0.27 | 2026-11-16 | 구현 플랜 문서(`docs/layout-agent-mcp-plan.md`) 작성. §0.3 상호참조 추가 |
+| 0.28 | 2026-11-16 | 구현 착수·동기화: D-27(토큰 교환 bcrypt+nonce, HMAC 폐기), §8.2 갱신. `textWrapMode` 실제값 `bounding-box` 확인(초안 `frame` 오기). P0+P1 코드 반영 |
+| 0.29 | 2026-11-16 | D-28: `document.requestSave` 제외 전 기능 id 기반 지원 확정. P1 표면 확장(프레임 생성/삭제·페이지 속성·text.style·스레드·락업·테이블·batch.apply) |
+| 0.30 | 2026-11-16 | 이미지 프레임 편집 추가: `layout.image.setProps`(표시영역·dpi·url·z·text-wrap·object-fit). D-28/§6.2 갱신 |
+| 0.31 | 2026-11-16 | D-29: 편집 자원 읽기 도구(fonts/colors/styles/units)를 code 모듈 읽기 계약으로 추가. SKILL에 "값 지정 절차"(스타일·색상·절대 수치는 자원 기반) 명시 |
+| 0.32 | 2026-11-16 | 검증 재작업 반영: 배치 가드(undo 소유권), text.get 정합, lock/header/ad 보호, 멀티 에이전트(Map), parked-page 마운트(ensureMounted), frame.setProps 확장(rotation/배경/보더/여백), frame.reorder·frame.crossPage, 감사 inverseOps/detach, D-23 overflow/displayRect 노출 |
+| 0.33 | 2026-11-16 | 2차 검증 반영: ToolError가 클라이언트 에러 코드/revision 보존(INTERNAL_ERROR 회귀 제거), doc.get/apply의 flush-then-read 계약 준수(DirtyPendingError 차단), 스코프 검증을 데이터 기반으로 전환(parked 페이지에서도 읽기·쓰기 허용), `session.ping` 도입 — C-7 유지하며 sessionKey 클라이언트 왕복 검증 + 미페어링 세션 캐시드 읽기 거부, 읽기 도구 8종 `assertAgentScope` 적용, thread 도구 전 구간(preflight·apply·get) 컨테이너→텍스트프레임 id 해석, P0 쓰기 4종 forwardOps 통일(감사 inverseOps 누락 제거) + batch.apply 텍스트 미리보기, frame.setProps 서버 전달 전필드 + inverseOps border/padding, 도구 동작 테스트 4건 및 클라이언트 단위 테스트 22건 추가 |
