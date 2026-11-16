@@ -1,6 +1,7 @@
 import * as React from "react";
 import { Button, Card, Checkbox, Label, Separator, cn } from "@publix/ui";
-import type { ProposalMessage, SessionScope } from "@publix/dto";
+import type { LayoutOp, ProposalMessage, SessionScope } from "@publix/dto";
+import { LayoutOpSchema, layoutOpTargetIds } from "@publix/dto";
 import type { AgentActivityLogEntry, AttachApprovalRequest } from "@/lib/live-session-client";
 
 type ScopeKind = SessionScope["kind"];
@@ -80,6 +81,44 @@ const ScopePicker = ({
   );
 };
 
+type OpSummaryListProps = {
+  ops: unknown[];
+};
+
+/**
+ * Compact per-op summary for destructive-approval proposals so the human can
+ * see exactly which elements an op targets before approving.
+ *
+ * Each entry is validated against `LayoutOpSchema`; target ids are resolved
+ * via `layoutOpTargetIds`. Unparseable entries render a generic placeholder.
+ */
+const OpSummaryList = ({ ops }: OpSummaryListProps): React.ReactElement => (
+  <div className="max-h-32 overflow-auto rounded-md border p-2">
+    {ops.length === 0 ? (
+      <p className="text-xs text-muted-foreground">작업이 없습니다.</p>
+    ) : (
+      ops.map((entry, index) => {
+        const parsed = LayoutOpSchema.safeParse(entry);
+        if (!parsed.success) {
+          return (
+            <p key={index} className="py-0.5 text-xs">
+              (알 수 없는 op)
+            </p>
+          );
+        }
+        const op: LayoutOp = parsed.data;
+        const ids = layoutOpTargetIds(op);
+        return (
+          <div key={index} className="flex items-baseline gap-2 py-0.5 text-xs">
+            <span className="font-medium">{op.op}</span>
+            <span className="truncate text-muted-foreground">{ids.join(", ")}</span>
+          </div>
+        );
+      })
+    )}
+  </div>
+);
+
 /**
  * Floating editor panel for agent pairing approval, destructive-op approval,
  * and the recent agent tool log (D-4, D-8, D-15).
@@ -116,6 +155,15 @@ export function AgentActivityPanel({
 }: AgentActivityPanelProps): React.ReactElement | null {
   const [kind, setKind] = React.useState<ScopeKind>("document");
   const [selected, setSelected] = React.useState<ReadonlySet<string>>(new Set());
+
+  // Each attach request arrives as a fresh object from the WS layer; reset the
+  // scope picker so a stale selection from a previous request never leaks into
+  // the next approval decision.
+  React.useEffect(() => {
+    if (attachRequest === null) return;
+    setKind("document");
+    setSelected(new Set());
+  }, [attachRequest]);
 
   const toggle = (id: string): void => {
     setSelected((previous) => {
@@ -173,6 +221,7 @@ export function AgentActivityPanel({
         <div className="flex flex-col gap-2">
           <p className="text-sm font-semibold">파괴 작업 승인</p>
           <p className="text-muted-foreground">{proposal.intent}</p>
+          <OpSummaryList ops={proposal.ops} />
           <div className="flex justify-end gap-2">
             <Button
               type="button"
