@@ -1,0 +1,8 @@
+{
+  "extends": "../packages/core/tsconfig/app.json",
+  "include": ["./**/*.ts"],
+  "exclude": ["node_modules", "test-results", "playwright-report"],
+  "compilerOptions": {
+    "types": ["node"]
+  }
+}
