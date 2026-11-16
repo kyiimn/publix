@@ -35,6 +35,21 @@ export const createAgentCredentialSchema = z.object({
 /** Parsed credential creation input. */
 export type CreateAgentCredentialInput = z.infer<typeof createAgentCredentialSchema>;
 
+/**
+ * Creates a credential for the authenticated caller (self-service).
+ *
+ * Unlike `createAgentCredentialSchema`, the delegating `userUid` is derived from
+ * the caller's identity and must never be supplied by the client.
+ */
+export const createOwnAgentCredentialSchema = z.object({
+  name: z.string().min(1).max(100),
+  scopes: z.array(z.enum(AGENT_SCOPES)).min(1).default(["layout:read", "layout:write"]),
+  expiresAt: z.string().datetime().nullable().optional(),
+});
+
+/** Parsed self-service credential creation input. */
+export type CreateOwnAgentCredentialInput = z.infer<typeof createOwnAgentCredentialSchema>;
+
 /** Updates mutable credential fields. */
 export const updateAgentCredentialSchema = z.object({
   name: z.string().min(1).max(100).optional(),
