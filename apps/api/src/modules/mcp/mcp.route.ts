@@ -8,6 +8,7 @@ import { agentAuthMiddleware } from "@/modules/agent/agent-auth.middleware";
 import { agentRateLimit } from "@/modules/agent/agent-rate-limit.middleware";
 import { requireAgent } from "./agent-context";
 import { buildMcpServer, type AgentAuditFunction } from "./mcp.server";
+import { liveSessionHub } from "@/modules/editor/page-layout/live-session.gateway";
 
 const router = Router();
 
@@ -54,7 +55,7 @@ const buildAudit = (req: Request, agent: ReturnType<typeof requireAgent>): Agent
       module: LogModule.AGENT,
       entityType: "PageLayout",
       entityUid: entry.layoutUid,
-      after: { appliedOps: entry.targetIds.length, revision: entry.appliedRevision },
+      after: { appliedOps: entry.appliedOps, revision: entry.appliedRevision },
       metadata: {
         ...agentMeta,
         tool: entry.tool,
@@ -94,7 +95,24 @@ const handleMcpRequest = async (
 ): Promise<void> => {
   try {
     const agent = requireAgent(req);
-    const server = buildMcpServer(agent, undefined, buildAudit(req, agent));
+    const rawId = req.body?.id;
+    // JSON-RPC ids are per-connection counters, so two agents can both be in
+    // flight on id "1". Prefix with the authenticated agent key to keep each
+    // agent's correlation keys (and its cancel lookups) isolated.
+    const correlationKey = rawId == null ? undefined : `${agent.keyId}:${String(rawId)}`;
+    const server = buildMcpServer(agent, undefined, buildAudit(req, agent), {
+      ...(correlationKey !== undefined && { correlationKey }),
+    });
+
+    if (
+      req.body?.method === "notifications/cancelled" &&
+      req.body?.params?.requestId != null
+    ) {
+      liveSessionHub.cancelCorrelated(
+        `${agent.keyId}:${String(req.body.params.requestId)}`,
+      );
+    }
+
     const transport = new StreamableHTTPServerTransport({ sessionIdGenerator: undefined });
     res.on("close", () => {
       void transport.close();
