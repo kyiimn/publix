@@ -1,10 +1,15 @@
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
+import { ErrorCode } from "@publix/core";
+import { HttpError } from "@/lib/http-error";
 import {
+  DEFAULT_CHAR_RECT_RANGE,
+  MAX_CHAR_RECT_RANGE,
   layoutDocumentSummarySchema,
   layoutFrameGetSchema,
   layoutImageGetSchema,
   layoutPageGetSchema,
   layoutTableGetSchema,
+  layoutTextCharRectsSchema,
   layoutTextGetSchema,
   layoutThreadGetSchema,
 } from "@publix/dto";
@@ -68,6 +73,46 @@ export const registerReadTools = (server: McpServer, ctx: McpToolContext): void 
         const data = await forward<unknown>(ctx, input.layoutUid, {
           op: "doc.get",
           args: { scope: "text", id: input.frameId, sessionKey: input.sessionKey },
+          deadlineMs: 5_000,
+        });
+        return toolContent({ ok: true, data });
+      } catch (error) {
+        return errorContent(error);
+      }
+    },
+  );
+
+  server.registerTool(
+    "layout.text.charRects",
+    {
+      description:
+        "Return per-character mm bounding rects and visibility/overflow boundary for offset range [start, end) of a text frame (max 500 chars).",
+      inputSchema: layoutTextCharRectsSchema,
+      annotations: { readOnlyHint: true },
+    },
+    async (input) => {
+      try {
+        const start = input.start ?? 0;
+        const end = input.end ?? start + DEFAULT_CHAR_RECT_RANGE;
+        if (end <= start) {
+          throw new HttpError(422, "end must be greater than start", ErrorCode.OP_INVALID);
+        }
+        if (end - start > MAX_CHAR_RECT_RANGE) {
+          throw new HttpError(
+            422,
+            `charRects range cannot exceed ${String(MAX_CHAR_RECT_RANGE)} characters`,
+            ErrorCode.OP_INVALID,
+          );
+        }
+        const data = await forward<unknown>(ctx, input.layoutUid, {
+          op: "doc.get",
+          args: {
+            scope: "text.chars",
+            id: input.frameId,
+            sessionKey: input.sessionKey,
+            start,
+            end,
+          },
           deadlineMs: 5_000,
         });
         return toolContent({ ok: true, data });

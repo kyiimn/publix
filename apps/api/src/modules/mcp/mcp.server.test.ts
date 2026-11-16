@@ -117,7 +117,7 @@ describe("buildMcpServer", () => {
     const { tools } = await client.listTools();
     const names = tools.map((tool) => tool.name);
 
-    expect(names).toHaveLength(35);
+    expect(names).toHaveLength(36);
     expect(names).toEqual(
       expect.arrayContaining([
         "layout.layouts.list",
@@ -133,6 +133,7 @@ describe("buildMcpServer", () => {
         "layout.frame.create",
         "layout.frame.delete",
         "layout.text.get",
+        "layout.text.charRects",
         "layout.text.replace",
         "layout.text.style",
         "layout.text.setProps",
@@ -349,6 +350,48 @@ describe("buildMcpServer tool behavior", () => {
       expect(editEntry.appliedOps).toBe(1);
       expect(editEntry.historyId).toBe("h-1");
     }
+    await close();
+  });
+
+  it("forwards layout.text.charRects as doc.get(text.chars) and enforces max range", async () => {
+    const { hub, requests } = makeHub({
+      result: {
+        t: "res",
+        id: "res-1",
+        ok: true,
+        data: { frameId: "f1", totalChars: 10, chars: [] },
+      },
+    });
+    const { client, close } = await connect(hub);
+
+    const okResult = await client.callTool({
+      name: "layout.text.charRects",
+      arguments: {
+        layoutUid: "layout-1",
+        sessionKey: "sk-live",
+        frameId: "f1",
+        start: 5,
+        end: 25,
+      },
+    });
+    expect(parseToolJson(okResult).ok).toBe(true);
+    expect(requests.at(-1)).toMatchObject({
+      op: "doc.get",
+      args: { scope: "text.chars", id: "f1", sessionKey: "sk-live", start: 5, end: 25 },
+    });
+
+    const tooWide = await client.callTool({
+      name: "layout.text.charRects",
+      arguments: {
+        layoutUid: "layout-1",
+        sessionKey: "sk-live",
+        frameId: "f1",
+        start: 0,
+        end: 501,
+      },
+    });
+    expect(parseToolJson(tooWide)).toMatchObject({ ok: false, code: ErrorCode.OP_INVALID });
+
     await close();
   });
 });
