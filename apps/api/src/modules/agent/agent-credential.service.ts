@@ -38,9 +38,10 @@ type CredentialRow = {
   createdAt: Date;
 };
 
-const toResponse = (row: CredentialRow): AgentCredentialResponse => ({
+const toResponse = (row: CredentialRow, userName: string | null): AgentCredentialResponse => ({
   uid: row.uid,
   userUid: row.userUid,
+  userName,
   name: row.name,
   keyId: row.keyId,
   scopes: row.scopes,
@@ -81,7 +82,8 @@ export class AgentCredentialService {
       select: SAFE_SELECT,
       orderBy: { createdAt: "desc" },
     });
-    return rows.map(toResponse);
+    const names = await this.resolveUserNames(rows.map((row) => row.userUid));
+    return rows.map((row) => toResponse(row, names.get(row.userUid) ?? null));
   };
 
   /**
@@ -104,7 +106,7 @@ export class AgentCredentialService {
   ): Promise<IssuedAgentCredentialResponse> => {
     const user = await prisma.userInfo.findUnique({
       where: { uid: dto.userUid },
-      select: { dept: { select: { companyUid: true } } },
+      select: { name: true, dept: { select: { companyUid: true } } },
     });
     if (user === null || user.dept.companyUid !== companyUid) {
       throw new HttpError(404, "User not found", ErrorCode.USER_NOT_FOUND);
@@ -126,7 +128,7 @@ export class AgentCredentialService {
       },
       select: SAFE_SELECT,
     });
-    return { ...toResponse(row), secret };
+    return { ...toResponse(row, user.name), secret };
   };
 
   /**
@@ -148,7 +150,7 @@ export class AgentCredentialService {
     param: AgentCredentialUidParam,
     dto: UpdateAgentCredentialInput,
   ): Promise<AgentCredentialResponse> => {
-    await this.requireCredential(companyUid, param.uid);
+    const existing = await this.requireCredential(companyUid, param.uid);
     const row = await prisma.agentCredential.update({
       where: { uid: param.uid },
       data: {
@@ -161,7 +163,8 @@ export class AgentCredentialService {
       },
       select: SAFE_SELECT,
     });
-    return toResponse(row);
+    const userName = await this.resolveUserName(existing.userUid);
+    return toResponse(row, userName);
   };
 
   /**
@@ -195,4 +198,17 @@ export class AgentCredentialService {
     }
     return row;
   };
+
+  private resolveUserNames = async (userUids: string[]): Promise<Map<string, string>> => {
+    const unique = [...new Set(userUids)];
+    if (unique.length === 0) return new Map();
+    const users = await prisma.userInfo.findMany({
+      where: { uid: { in: unique } },
+      select: { uid: true, name: true },
+    });
+    return new Map(users.map((user) => [user.uid, user.name]));
+  };
+
+  private resolveUserName = async (userUid: string): Promise<string | null> =>
+    (await this.resolveUserNames([userUid])).get(userUid) ?? null;
 }
