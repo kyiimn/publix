@@ -46,10 +46,15 @@ export const FrameSetPropsOpSchema = z.object({
   borderRightWidth: z.number().nonnegative().optional(),
   borderBottomWidth: z.number().nonnegative().optional(),
   borderLeftWidth: z.number().nonnegative().optional(),
+  borderColor: z.string().optional(),
+  borderStyle: z.enum(["solid", "dotted", "dashed"]).optional(),
   paddingTop: z.number().nonnegative().optional(),
   paddingRight: z.number().nonnegative().optional(),
   paddingBottom: z.number().nonnegative().optional(),
   paddingLeft: z.number().nonnegative().optional(),
+  // Converts the frame's position mode via the engine's `convertPosition`,
+  // recomputing left/top/width/height in the target unit system.
+  convertPosition: z.enum(["static", "absolute"]).optional(),
 });
 
 /** Repositions frames relative to an anchor frame within a parent (id-based z reorder). */
@@ -241,6 +246,20 @@ export const TextStyleOpSchema = z.object({
   content: z.unknown(),
 });
 
+/**
+ * Edits the text frame's internal column grid — same format as
+ * `PageData.columns`/`gap` — applied via the `textFrame.data` setter. The setter
+ * fires no event, so the client adapter calls `notifyTextChange`.
+ */
+export const TextSetPropsOpSchema = z.object({
+  op: z.literal("text.setProps"),
+  id: z.string().min(1),
+  column: z
+    .union([z.number().int().positive(), z.array(z.number().positive()).min(1)])
+    .optional(),
+  gap: z.union([z.number().nonnegative(), z.array(z.number().nonnegative())]).optional(),
+});
+
 /** Any layout op accepted by `cmd.apply`. */
 export const LayoutOpSchema = z.discriminatedUnion("op", [
   FrameMoveOpSchema,
@@ -260,10 +279,74 @@ export const LayoutOpSchema = z.discriminatedUnion("op", [
   LockupDisbandOpSchema,
   TextReplaceOpSchema,
   TextStyleOpSchema,
+  TextSetPropsOpSchema,
 ]);
 
 /** Parsed layout op. */
 export type LayoutOp = z.infer<typeof LayoutOpSchema>;
+
+/**
+ * Returns every id a layout op addresses, in a stable, deterministic order.
+ *
+ * Used by the client adapter and audit layer to resolve the set of engine
+ * elements an op touches without re-implementing per-op field access. The
+ * returned array is freshly allocated and safe to mutate by callers.
+ *
+ * @param op - The parsed layout op to resolve ids from.
+ * @returns The ids addressed by the op; an empty array for an unknown op.
+ * @example
+ * ```typescript
+ * import { layoutOpTargetIds } from "@publix/dto";
+ *
+ * layoutOpTargetIds({ op: "frame.move", id: "f1", left: 12, top: 40 });
+ * // => ["f1"]
+ *
+ * layoutOpTargetIds({ op: "thread.link", sourceId: "a", targetId: "b" });
+ * // => ["a", "b"]
+ *
+ * layoutOpTargetIds({
+ *   op: "frame.reorder",
+ *   frameIds: ["f1", "f2"],
+ *   parentId: "p1",
+ *   anchor: { frameId: "f0", position: "before" },
+ * });
+ * // => ["f1", "f2", "f0"]
+ * ```
+ */
+export function layoutOpTargetIds(op: LayoutOp): string[] {
+  switch (op.op) {
+    case "frame.create":
+      return [op.parentId];
+    case "thread.link":
+      return [op.sourceId, op.targetId];
+    case "thread.unlink":
+    case "lockup.create":
+    case "lockup.disband":
+    case "frame.crossPage":
+      return [...op.frameIds];
+    case "frame.reorder":
+      return [...op.frameIds, op.anchor.frameId];
+    case "frame.move":
+    case "frame.resize":
+    case "frame.setProps":
+    case "frame.delete":
+    case "image.setProps":
+    case "page.setProps":
+    case "table.edit":
+    case "text.replace":
+    case "text.style":
+    case "text.setProps":
+    case "thread.split":
+      return [op.id];
+    default: {
+      // Exhaustiveness guard: if the union grows, `op` is no longer `never`
+      // and TypeScript fails here, forcing this switch to stay in sync.
+      const _exhaustive: never = op;
+      void _exhaustive;
+      return [];
+    }
+  }
+}
 /** Parsed `frame.move` op. */
 export type FrameMoveOp = z.infer<typeof FrameMoveOpSchema>;
 /** Parsed `frame.resize` op. */
@@ -304,6 +387,8 @@ export type LockupDisbandOp = z.infer<typeof LockupDisbandOpSchema>;
 export type TextReplaceOp = z.infer<typeof TextReplaceOpSchema>;
 /** Parsed `text.style` op. */
 export type TextStyleOp = z.infer<typeof TextStyleOpSchema>;
+/** Parsed `text.setProps` op. */
+export type TextSetPropsOp = z.infer<typeof TextSetPropsOpSchema>;
 
 /** Ops that require explicit human approval regardless of mode (D-8). */
 export const DESTRUCTIVE_OPS = [

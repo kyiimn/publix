@@ -5,10 +5,13 @@ import type { LayoutOp } from "./layout-op.schema.js";
  *
  * `historyId` identifies the single snapshot the client pushed for this batch
  * (D-17); agent undo ownership checks compare it against the top of history.
+ * `null` means the batch changed nothing, so no undo snapshot was pushed —
+ * agents must not treat it as an undo anchor; rollback is always the client
+ * history (D-17).
  */
 export type ApplyResult = {
   revision: number;
-  historyId: string;
+  historyId: string | null;
   appliedOps: number;
   /** Inverse ops for audit/trace only — rollback is client history (D-17). */
   inverseOps: LayoutOp[];
