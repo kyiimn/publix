@@ -4,6 +4,8 @@ dist/
 .env.local
 *.tsbuildinfo
 coverage/
+test-results/
+playwright-report/
 
 .omo
 .codegraph
