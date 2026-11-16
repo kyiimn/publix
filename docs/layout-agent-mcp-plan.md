@@ -434,14 +434,14 @@ export function applyOps(editManager, element, ops: LayoutOp[], intent: string, 
 
 ---
 
-## Stage G — SKILL 문서 (D-25)
+## Stage G — SKILL 패키지 (D-25)
 
-- **파일**: `docs/layout-agent-skill.md` (신규)
+- **패키지 경로**: `skills/publix-layout/` (`SKILL.md` + `references/{data-model,editing-guide,field-reference}.md`) — 에이전트 호스트에 별도로 설치하는 표준 Agent Skill 패키지. (`docs/layout-agent-skill.md`는 중복 없이 설치 안내 포인터 역할)
 - **내용 3축** (근거: `packages/layout-element/docs/` ENGINE·API·EDITING_*·TEXT_ENGINE):
-  1. **데이터 구조**: DocumentData/FrameData/TextFrameData/ImageData/TableData/스토리·잠금 구조 + 실제 필드 목록.
-  2. **편집 방법**: id 기반 op 규칙, D-11 텍스트 재구성 라운드트립, revision 낙관적 동시성(D-21), undo(D-17), 승인 모드(D-10/D-8), scope(D-15), **미지원 op 목록(R-13)**.
-  3. **필드 의미**: `role` enum 전체값, `position` static(단 인덱스) vs absolute(mm), 단/`gap`, `textWrapMode`(contour/bounding-box/none — 코드 기준), `zIndex`(0~90000 + ad/header 예약), 오버랩 개념.
-- **노출**: MCP `resources`로 `layout://docs/data-model`, `editing-guide`, `field-reference` 3건 등록 (§6.4) + 에이전트 호스트 skill 포맷 배포.
+  1. **데이터 구조(`references/data-model.md`)**: DocumentData/FrameData/TextFrameData/ImageData/TableData/스토리·잠금 구조 + 실제 필드 목록.
+  2. **편집 방법(`references/editing-guide.md`)**: id 기반 op 규칙, D-11 텍스트 재구성 라운드트립, revision 낙관적 동시성(D-21), undo(D-17), 승인 모드(D-10/D-8), scope(D-15), 값 지정 절차(D-29), **미지원 op 목록(R-13)**.
+  3. **필드 의미(`references/field-reference.md`)**: `role` enum 전체값, `position` static(단 인덱스) vs absolute(mm), 단/`gap`, `textWrapMode`(contour/bounding-box/none — 코드 기준), `zIndex`(0~90000 + ad/header 예약), 오버랩 개념, 35종 도구 요약.
+- **배포 및 호환 미러**: 기본은 `skills/publix-layout/`를 에이전트 호스트(`~/.claude/skills/`, `~/.gemini/antigravity/skills/`, `~/.agents/skills/` 등)에 별도 설치하며, MCP `resources`(`layout://docs/data-model`, `editing-guide`, `field-reference`)는 하위 호환을 위해 `skills/publix-layout/references/*.md`를 그대로 읽어 미러링한다(§6.4).
 
 ---
 
