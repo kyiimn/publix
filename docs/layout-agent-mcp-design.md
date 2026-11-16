@@ -39,7 +39,7 @@
 | `apps/layout-ui/ARCHITECTURE.md` | 편집기 호스트 구조·undo 배선 |
 | `packages/layout-element/docs/EDITING_EVENTS.md` | 엔진 편집 이벤트 계약 |
 | `packages/layout-element/docs/ENGINE.md` | 엔진 데이터/인쇄/스레딩 계약 |
-| `docs/layout-document-migration.md` | `DocumentData` 전환 이력과 함정 |
+| `packages/layout-element/docs/FRAME_HISTORY.md` §11 | `DocumentData` 전환 이력과 함정 |
 | `docs/db-schema.md` | Prisma 스키마 문서 (**스키마 변경 시 동기화 필수**) |
 | `docs/audit-log.md` | 감사로그 규약 |
 
@@ -103,7 +103,7 @@
 #### 3.1.1 저장은 "불투명 JSON 파일"
 
 - 지면 문서는 `pageData: Record<string, unknown>` 로 취급되어 **API가 구조를 해석하지 않고** 저장/로드만 한다.
-  근거: `docs/layout-document-migration.md:205-207`
+  근거: `packages/layout-element/docs/FRAME_HISTORY.md` §11
 - 저장 파일 경로: `layout/{companyUid}/{yyyy}/{MM}/{dd}/{uid}.{version}.json`
   근거: `apps/api/src/modules/editor/page-layout/page-layout.service.ts:562, 786`
 - 저장 시 DB `version` 을 무조건 +1 하고 **새 파일명**으로 쓴다.
@@ -146,7 +146,7 @@
 #### 3.1.4 문서 형식(`DocumentData`)
 
 - 다중 페이지 대응으로 `PageData` 단일 구조에서 `DocumentData` 로 전환되었고, 레거시 단일 페이지 데이터는 `normalizeDocumentData` 가 `pages` 배열로 래핑해 하위호환한다.
-  근거: `docs/layout-document-migration.md:52-86`, `packages/layout-element/src/types/layout/document.type.ts:217, 276`
+  근거: `packages/layout-element/docs/FRAME_HISTORY.md` §11.1~11.2, `packages/layout-element/src/types/layout/document.type.ts:217, 276`
 - 최상위 형태(요약):
   ```jsonc
   {
@@ -831,8 +831,8 @@ Headers:
 | 저장 입력 스키마 | `packages/dto/src/page-layout/page-layout.schema.ts:50-54` |
 | `PageLayout` 모델 | `packages/db/prisma/schema.prisma:548-560` |
 | `PageLayoutAd` (version 없음) | `packages/db/prisma/schema.prisma:593-603` |
-| 문서 불투명 pass-through | `docs/layout-document-migration.md:205-207` |
-| `DocumentData` 전환·정규화 | `docs/layout-document-migration.md:52-86`; `packages/layout-element/src/types/layout/document.type.ts:217, 276` |
+| 문서 불투명 pass-through | `packages/layout-element/docs/FRAME_HISTORY.md` §11 |
+| `DocumentData` 전환·정규화 | `packages/layout-element/docs/FRAME_HISTORY.md` §11.1~11.2; `packages/layout-element/src/types/layout/document.type.ts:217, 276` |
 | 엔진 직렬화 | `packages/layout-element/src/engine/document-engine.ts:1033-1039` |
 | 편집기 메타데이터 키 | `apps/layout-ui/src/lib/editor-metadata.ts:38` |
 | 10초 폴링 | `apps/layout-ui/src/hooks/use-auto-refresh.ts:9, 36-56` |
