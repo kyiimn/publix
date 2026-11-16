@@ -3,7 +3,7 @@ import * as React from 'react';
 import type { OnChangeFn, SortingState } from '@tanstack/react-table';
 import { z } from 'zod';
 import { createColumns, UserDialog, AgentCredentialPanel, type UserForm, type UserEditForm } from '@/components/user';
-import type { UserResponse, UserListResponse, DeptResponse, DeptListResponse, CheckLoginIdResponse, MediaResponse, MediaListResponse, AgentCredentialResponse, IssuedAgentCredentialResponse } from '@publix/dto';
+import type { UserResponse, UserListResponse, DeptResponse, DeptListResponse, CheckLoginIdResponse, MediaResponse, MediaListResponse, AgentCredentialResponse, IssuedAgentCredentialResponse, AgentScope } from '@publix/dto';
 import { fetchApi, ApiError, buildQueryString, resolveErrorMessage } from '@publix/core';
 import {
   DataTable,
@@ -64,6 +64,7 @@ function UserPage(): React.ReactElement {
   const [credLoading, setCredLoading] = React.useState(false);
   const [credError, setCredError] = React.useState<string | null>(null);
   const [issuedCredential, setIssuedCredential] = React.useState<IssuedAgentCredentialResponse | null>(null);
+  const [allUsers, setAllUsers] = React.useState<{ uid: string; name: string }[]>([]);
 
   const columns = React.useMemo(
     () => createColumns((uid: string) => depts.find((d) => d.uid === uid)?.name),
@@ -81,6 +82,24 @@ function UserPage(): React.ReactElement {
         }
       } catch {
         setDepts([]);
+      }
+    })();
+    return () => { cancelled = true; };
+  }, []);
+
+  // Fetch the full user list for the credential-issuance dropdown. The paginated
+  // table only holds one page, so a separate request (large limit) guarantees the
+  // dropdown covers every user. Failure leaves the dropdown empty (placeholder).
+  React.useEffect(() => {
+    let cancelled = false;
+    void (async () => {
+      try {
+        const result = await fetchApi<UserListResponse>('/admin/user?sortBy=name&sortOrder=asc&limit=100');
+        if (!cancelled && result) {
+          setAllUsers(result.items.map((user) => ({ uid: user.uid, name: user.name })));
+        }
+      } catch {
+        if (!cancelled) setAllUsers([]);
       }
     })();
     return () => { cancelled = true; };
@@ -188,11 +207,11 @@ function UserPage(): React.ReactElement {
   }, [refreshCredentials]);
 
   const handleCreateCredential = React.useCallback(
-    async (input: { userUid: string; name: string }): Promise<void> => {
+    async (input: { userUid: string; name: string; scopes: AgentScope[] }): Promise<void> => {
       try {
         const created = await fetchApi<IssuedAgentCredentialResponse>('/admin/agent-credential', {
           method: 'POST',
-          body: JSON.stringify({ ...input, scopes: ['layout:read', 'layout:write'] }),
+          body: JSON.stringify({ ...input }),
         });
         if (!created) throw new Error('에이전트 키를 발급하지 못했습니다.');
         setIssuedCredential(created);
@@ -315,7 +334,7 @@ function UserPage(): React.ReactElement {
       {deleteConfirmDialog}
       <AgentCredentialPanel
         credentials={credentials}
-        users={data.items.map((user) => ({ uid: user.uid, name: user.name }))}
+        users={allUsers}
         loading={credLoading}
         error={credError}
         issued={issuedCredential}

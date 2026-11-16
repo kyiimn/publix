@@ -1,5 +1,5 @@
 import * as React from 'react';
-import type { AgentCredentialResponse, IssuedAgentCredentialResponse } from '@publix/dto';
+import type { AgentCredentialResponse, AgentScope, IssuedAgentCredentialResponse } from '@publix/dto';
 import {
   Button,
   Card,
@@ -7,6 +7,7 @@ import {
   CardDescription,
   CardHeader,
   CardTitle,
+  Checkbox,
   Input,
   Label,
   Separator,
@@ -23,11 +24,16 @@ type AgentCredentialPanelProps = {
   loading: boolean;
   error: string | null;
   issued: IssuedAgentCredentialResponse | null;
-  onCreate: (input: { userUid: string; name: string }) => Promise<void>;
+  onCreate: (input: { userUid: string; name: string; scopes: AgentScope[] }) => Promise<void>;
   onToggle: (credential: AgentCredentialResponse) => Promise<void>;
   onDelete: (credential: AgentCredentialResponse) => Promise<void>;
   onDismissIssued: () => void;
 };
+
+const SCOPE_OPTIONS: { value: AgentScope; label: string }[] = [
+  { value: 'layout:read', label: 'layout:read' },
+  { value: 'layout:write', label: 'layout:write' },
+];
 
 const formatDateTime = (value: string | null): string =>
   value === null ? '-' : new Date(value).toLocaleString('ko-KR');
@@ -68,15 +74,26 @@ export function AgentCredentialPanel({
 }: AgentCredentialPanelProps): React.ReactElement {
   const [userUid, setUserUid] = React.useState('');
   const [name, setName] = React.useState('');
+  const [scopes, setScopes] = React.useState<AgentScope[]>(['layout:read', 'layout:write']);
   const [submitting, setSubmitting] = React.useState(false);
 
-  const canSubmit = userUid !== '' && name.trim() !== '' && !submitting;
+  const canSubmit = userUid !== '' && name.trim() !== '' && scopes.length > 0 && !submitting;
+
+  const toggleScope = (scope: AgentScope, checked: boolean): void => {
+    setScopes((previous) => {
+      const next = previous.includes(scope)
+        ? previous.filter((item) => item !== scope)
+        : [...previous, scope];
+      // At least one scope must remain selected.
+      return next.length === 0 ? previous : next;
+    });
+  };
 
   const submit = async (): Promise<void> => {
     if (!canSubmit) return;
     setSubmitting(true);
     try {
-      await onCreate({ userUid, name: name.trim() });
+      await onCreate({ userUid, name: name.trim(), scopes });
       setName('');
     } finally {
       setSubmitting(false);
@@ -144,6 +161,25 @@ export function AgentCredentialPanel({
               className="w-64"
             />
           </div>
+          <div className="flex flex-col gap-1">
+            <Label>스코프</Label>
+            <div className="flex items-center gap-4">
+              {SCOPE_OPTIONS.map((option) => (
+                <Label key={option.value} className="flex items-center gap-2 text-sm">
+                  <Checkbox
+                    checked={scopes.includes(option.value)}
+                    onCheckedChange={(checked): void =>
+                      toggleScope(option.value, checked === true)
+                    }
+                  />
+                  <span className="font-mono text-xs">{option.label}</span>
+                </Label>
+              ))}
+            </div>
+            <p className="text-xs text-muted-foreground">
+              layout:write는 layout:read 권한도 포함합니다.
+            </p>
+          </div>
           <Button onClick={(): void => { void submit(); }} disabled={!canSubmit}>
             발급
           </Button>
@@ -161,6 +197,7 @@ export function AgentCredentialPanel({
               <thead>
                 <tr className="text-left text-muted-foreground">
                   <th className="py-1 pr-3 font-medium">이름</th>
+                  <th className="py-1 pr-3 font-medium">사용자</th>
                   <th className="py-1 pr-3 font-medium">keyId</th>
                   <th className="py-1 pr-3 font-medium">스코프</th>
                   <th className="py-1 pr-3 font-medium">최근 사용</th>
@@ -172,6 +209,7 @@ export function AgentCredentialPanel({
                 {credentials.map((credential) => (
                   <tr key={credential.uid} className="border-t">
                     <td className="py-1 pr-3">{credential.name}</td>
+                    <td className="py-1 pr-3 text-xs">{credential.userName ?? credential.userUid}</td>
                     <td className="py-1 pr-3 font-mono text-xs">{credential.keyId}</td>
                     <td className="py-1 pr-3 text-xs">{credential.scopes.join(', ')}</td>
                     <td className="py-1 pr-3 text-xs">{formatDateTime(credential.lastUsedAt)}</td>
