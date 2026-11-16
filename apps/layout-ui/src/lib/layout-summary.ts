@@ -1,18 +1,27 @@
 import type { DocumentSummary, FrameSummary, PageSummary } from "@publix/dto";
 import type { DocumentData, FrameData, PageData } from "layout-element/react";
 import { extractTextPreview } from "@/components/editor/pane/frame-tree-model";
-
-const isRecord = (value: unknown): value is Record<string, unknown> =>
-  typeof value === "object" && value !== null && !Array.isArray(value);
+import { walkDocumentNodes } from "@/lib/document-walk";
 
 const isFrameData = (value: unknown): value is FrameData =>
-  isRecord(value) && value.type === "frame";
+  typeof value === "object" &&
+  value !== null &&
+  !Array.isArray(value) &&
+  (value as Record<string, unknown>).type === "frame";
 
 const frameKind = (frame: FrameData): string => {
   const children = frame.children;
   if (Array.isArray(children)) return "group";
-  if (!isRecord(children)) return "frame";
-  return typeof children.type === "string" ? children.type : "frame";
+  if (
+    typeof children !== "object" ||
+    children === null ||
+    Array.isArray(children)
+  ) {
+    return "frame";
+  }
+  return typeof (children as Record<string, unknown>).type === "string"
+    ? (children as Record<string, unknown>).type as string
+    : "frame";
 };
 
 const summarizeFrame = (frame: FrameData): FrameSummary => {
@@ -33,38 +42,21 @@ const summarizeFrame = (frame: FrameData): FrameSummary => {
 };
 
 const collectFrames = (children: readonly unknown[], out: FrameSummary[]): void => {
-  for (const child of children) {
-    if (!isFrameData(child)) continue;
-    out.push(summarizeFrame(child));
-    const nested = child.children;
-    if (Array.isArray(nested)) {
-      collectFrames(nested, out);
-    } else if (isRecord(nested) && nested.type === "table" && Array.isArray(nested.children)) {
-      for (const row of nested.children) {
-        if (isRecord(row) && Array.isArray(row.children)) {
-          collectFrames(row.children, out);
-        }
-      }
-    }
-  }
+  walkDocumentNodes(children, (node) => {
+    if (isFrameData(node)) out.push(summarizeFrame(node));
+  });
 };
 
 const containsId = (children: readonly unknown[], id: string): boolean => {
-  for (const child of children) {
-    if (!isRecord(child)) continue;
-    if (child.id === id) return true;
-    const nested = child.children;
-    if (Array.isArray(nested) && containsId(nested, id)) return true;
-    if (isRecord(nested) && nested.id === id) return true;
-    if (isRecord(nested) && nested.type === "table" && Array.isArray(nested.children)) {
-      for (const row of nested.children) {
-        if (isRecord(row) && Array.isArray(row.children) && containsId(row.children, id)) {
-          return true;
-        }
-      }
+  let found = false;
+  walkDocumentNodes(children, (node) => {
+    if (node.id === id) {
+      found = true;
+      return true;
     }
-  }
-  return false;
+    return false;
+  });
+  return found;
 };
 
 /**
