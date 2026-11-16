@@ -65,6 +65,8 @@ export const StateMessageSchema = z.object({
   mode: z.string(),
   selection: z.array(z.string()),
   focusedTextFrame: z.string().nullable(),
+  /** Active page id of the editor, pushed with state frames; consumed by layout.session.info. */
+  activePage: z.string().nullable().optional(),
   /** Patched document summary; omitted when only mode/selection changed. */
   summary: z.unknown().optional(),
 });
@@ -106,7 +108,13 @@ export const ClientMessageSchema = z.discriminatedUnion("t", [
 export type ClientMessage = z.infer<typeof ClientMessageSchema>;
 /** Parsed `hello` frame. */
 export type HelloMessage = z.infer<typeof HelloMessageSchema>;
-/** Parsed `state` frame. */
+/**
+ * Parsed `state` frame.
+ *
+ * `activePage` is the active page id of the editor, pushed with state frames
+ * and consumed by `layout.session.info`; it may be `null` (no active page) or
+ * omitted on frames that do not carry it.
+ */
 export type StateMessage = z.infer<typeof StateMessageSchema>;
 /** Parsed `res` frame. */
 export type ResMessage = z.infer<typeof ResMessageSchema>;

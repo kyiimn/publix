@@ -1,5 +1,9 @@
 import { z } from "zod";
-import { TextWrapOffsetSchema } from "./layout-op.schema.js";
+import {
+  LayoutOpSchema,
+  TableEditSchema,
+  TextWrapOffsetSchema,
+} from "./layout-op.schema.js";
 
 /**
  * MCP tool input schemas exposed by the layout agent surface.
@@ -117,10 +121,14 @@ export const layoutFrameSetPropsSchema = WriteEnvelopeSchema.extend({
   borderRightWidth: z.number().nonnegative().optional(),
   borderBottomWidth: z.number().nonnegative().optional(),
   borderLeftWidth: z.number().nonnegative().optional(),
+  borderColor: z.string().optional(),
+  borderStyle: z.enum(["solid", "dotted", "dashed"]).optional(),
   paddingTop: z.number().nonnegative().optional(),
   paddingRight: z.number().nonnegative().optional(),
   paddingBottom: z.number().nonnegative().optional(),
   paddingLeft: z.number().nonnegative().optional(),
+  // Converts the frame's position mode via the engine's `convertPosition`.
+  convertPosition: z.enum(["static", "absolute"]).optional(),
 });
 
 /** `layout.frame.reorder` */
@@ -156,6 +164,16 @@ export const layoutTextStyleSchema = WriteEnvelopeSchema.extend({
   layoutUid: z.string().min(1),
   id: z.string().min(1),
   content: z.unknown(),
+});
+
+/** `layout.text.setProps` — edits the text frame's internal column grid. */
+export const layoutTextSetPropsSchema = WriteEnvelopeSchema.extend({
+  layoutUid: z.string().min(1),
+  id: z.string().min(1),
+  column: z
+    .union([z.number().int().positive(), z.array(z.number().positive()).min(1)])
+    .optional(),
+  gap: z.union([z.number().nonnegative(), z.array(z.number().nonnegative())]).optional(),
 });
 
 /** `layout.image.setProps` */
@@ -216,11 +234,16 @@ export const layoutPageSetPropsSchema = WriteEnvelopeSchema.extend({
   spreadPages: z.number().int().positive().optional(),
 });
 
-/** `layout.table.edit` */
+/**
+ * `layout.table.edit`
+ *
+ * `edit` is the structural table edit descriptor; it is typed so the input is
+ * self-describing in MCP tools/list (previously opaque `z.unknown()`).
+ */
 export const layoutTableEditSchema = WriteEnvelopeSchema.extend({
   layoutUid: z.string().min(1),
   id: z.string().min(1),
-  edit: z.unknown(),
+  edit: TableEditSchema,
 });
 
 /** `layout.thread.link` */
@@ -258,10 +281,15 @@ export const layoutLockupDisbandSchema = WriteEnvelopeSchema.extend({
   lockupId: z.string().min(1).optional(),
 });
 
-/** `layout.batch.apply` — multiple id-addressed ops in one atomic batch. */
+/**
+ * `layout.batch.apply` — multiple id-addressed ops in one atomic batch.
+ *
+ * `ops` is typed against the discriminated layout-op union so each entry is
+ * self-describing in MCP tools/list (previously opaque `z.unknown()`).
+ */
 export const layoutBatchApplySchema = WriteEnvelopeSchema.extend({
   layoutUid: z.string().min(1),
-  ops: z.array(z.unknown()).min(1),
+  ops: z.array(LayoutOpSchema).min(1),
 });
 
 /** `layout.image.get` */
@@ -324,6 +352,8 @@ export type LayoutFrameCrossPageInput = z.infer<typeof layoutFrameCrossPageSchem
 export type LayoutTextReplaceInput = z.infer<typeof layoutTextReplaceSchema>;
 /** Parsed `layout.text.style` input. */
 export type LayoutTextStyleInput = z.infer<typeof layoutTextStyleSchema>;
+/** Parsed `layout.text.setProps` input. */
+export type LayoutTextSetPropsInput = z.infer<typeof layoutTextSetPropsSchema>;
 /** Parsed `layout.frame.create` input. */
 export type LayoutFrameCreateInput = z.infer<typeof layoutFrameCreateSchema>;
 /** Parsed `layout.image.setProps` input. */

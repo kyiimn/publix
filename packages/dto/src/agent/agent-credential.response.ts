@@ -4,6 +4,8 @@ import type { AgentScope } from "./agent-credential.schema.js";
 export type AgentCredentialResponse = {
   uid: string;
   userUid: string;
+  /** Delegating user's display name; null when unavailable. */
+  userName: string | null;
   name: string;
   keyId: string;
   scopes: string[];
