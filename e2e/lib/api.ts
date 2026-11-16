@@ -234,3 +234,29 @@ export const releaseLayoutLock = async (
   });
   if (!res.ok) throw new Error(`unlock failed (${String(res.status)})`);
 };
+
+/**
+ * Deletes an ephemeral agent credential issued during test setup.
+ *
+ * @param apiUrl - API server origin.
+ * @param accessToken - `access_token` cookie value of the admin account.
+ * @param credentialUid - Credential uid returned by `issueCredential`.
+ * @returns Nothing.
+ * @throws {Error} When deletion fails.
+ *
+ * @example
+ * ```typescript
+ * await revokeCredential(apiUrl, accessToken, credential.uid);
+ * ```
+ */
+export const revokeCredential = async (
+  apiUrl: string,
+  accessToken: string,
+  credentialUid: string,
+): Promise<void> => {
+  const res = await fetch(`${apiUrl}/admin/agent-credential/${credentialUid}`, {
+    method: "DELETE",
+    headers: { cookie: `access_token=${accessToken}` },
+  });
+  if (!res.ok) throw new Error(`revokeCredential failed (${String(res.status)})`);
+};

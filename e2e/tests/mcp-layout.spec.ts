@@ -7,6 +7,7 @@ import {
   issueCredential,
   issueAgentToken,
   releaseLayoutLock,
+  revokeCredential,
   type IssuedAgentToken,
 } from "../lib/api";
 import { connectMcp, callTool, type McpClient, type JsonResult } from "../lib/mcp";
@@ -14,9 +15,9 @@ import { connectMcp, callTool, type McpClient, type JsonResult } from "../lib/mc
 /**
  * End-to-end MCP surface test: drives the real token-issuance flow, opens the
  * layout in a browser, and exercises every `layout.*` tool (except
- * `layout.frame.crossPage`) against a throwaway test layout. Fixtures (frames,
- * text frames, a table, an image) are created through `layout.frame.create`
- * and cleaned up by `layout.frame.delete` / `layout.undo`.
+ * `layout.frame.crossPage`). Fixtures are created in-memory via
+ * `layout.frame.create` without saving the layout (discarded on context close),
+ * and `afterAll` revokes the ephemeral agent credential and releases the lock.
  */
 
 const TINY_PNG =
@@ -87,12 +88,97 @@ const readFrameNode = async (
   };
 };
 
+/** DOM snapshot of a `<x-layout-frame>` element inside the live editor. */
+type DomFrameSnapshot = {
+  exists: boolean;
+  left: number;
+  top: number;
+  width: number;
+  height: number;
+  zIndex: number;
+  rotation: number | undefined;
+  borderColor: string | undefined;
+  borderTopWidth: number | undefined;
+  borderStyle: string | undefined;
+  lockupId: string | undefined;
+};
+
+/**
+ * Reads rendered custom-element properties of a frame directly from the browser DOM.
+ *
+ * @param page - Playwright page hosting `<x-layout-document>`.
+ * @param frameId - Target frame element id.
+ * @returns Snapshot of the DOM element's properties.
+ */
+const readDomFrame = async (page: Page, frameId: string): Promise<DomFrameSnapshot> =>
+  page.evaluate((id) => {
+    const el = document.querySelector(`x-layout-document [id="${CSS.escape(id)}"]`) as
+      | (HTMLElement & {
+          left?: number;
+          top?: number;
+          width?: number;
+          height?: number;
+          zIndex?: number;
+          rotation?: number;
+          borderColor?: string;
+          borderTopWidth?: number;
+          borderStyle?: string;
+          lockupId?: string;
+        })
+      | null;
+    if (el === null) {
+      return {
+        exists: false,
+        left: 0,
+        top: 0,
+        width: 0,
+        height: 0,
+        zIndex: 0,
+        rotation: undefined,
+        borderColor: undefined,
+        borderTopWidth: undefined,
+        borderStyle: undefined,
+        lockupId: undefined,
+      };
+    }
+    return {
+      exists: true,
+      left: Number(el.left ?? 0),
+      top: Number(el.top ?? 0),
+      width: Number(el.width ?? 0),
+      height: Number(el.height ?? 0),
+      zIndex: Number(el.zIndex ?? 0),
+      rotation: el.rotation,
+      borderColor: el.borderColor,
+      borderTopWidth: el.borderTopWidth,
+      borderStyle: el.borderStyle,
+      lockupId: el.lockupId,
+    };
+  }, frameId);
+
+/**
+ * Reads the rendered `content` property from a frame's `<x-layout-text-frame>` DOM element.
+ *
+ * @param page - Playwright page hosting `<x-layout-document>`.
+ * @param frameId - Target container frame id.
+ * @returns JSON-serialized text content, or `null` when missing.
+ */
+const readDomText = async (page: Page, frameId: string): Promise<string | null> =>
+  page.evaluate((id) => {
+    const tf = document.querySelector(
+      `x-layout-frame[id="${CSS.escape(id)}"] x-layout-text-frame`,
+    ) as (HTMLElement & { content?: unknown }) | null;
+    if (tf === null) return null;
+    return JSON.stringify(tf.content ?? "");
+  }, frameId);
+
 test.describe.serial("MCP 도구 전체 검증 (crossPage 제외)", () => {
   let cfg: E2eConfig;
   let mcp: McpClient;
   let context: BrowserContext;
   let page: Page;
   let accessToken = "";
+  let credentialUid = "";
   let sessionKey = "";
   let revision = 0;
   let pageId = "";
@@ -150,6 +236,7 @@ test.describe.serial("MCP 도구 전체 검증 (crossPage 제외)", () => {
       type,
       rect: { left: 10, top: 10 + offset * 30, width: 40, height: 20 },
       position: "absolute",
+      zIndex: 10 + offset,
       ...(content !== undefined && { content }),
     });
     const createdIds = result.createdIds as unknown;
@@ -168,6 +255,7 @@ test.describe.serial("MCP 도구 전체 검증 (crossPage 제외)", () => {
     await releaseLayoutLock(cfg.apiUrl, accessToken, cfg.layoutUid);
 
     const credential = await issueCredential(cfg.apiUrl, accessToken, me.uid);
+    credentialUid = credential.uid;
     const issued: IssuedAgentToken = await issueAgentToken(
       cfg.apiUrl,
       credential.keyId,
@@ -223,6 +311,9 @@ test.describe.serial("MCP 도구 전체 검증 (crossPage 제외)", () => {
     await mcp?.close().catch(() => undefined);
     await context?.close().catch(() => undefined);
     if (cfg !== undefined && accessToken !== "") {
+      if (credentialUid !== "") {
+        await revokeCredential(cfg.apiUrl, accessToken, credentialUid).catch(() => undefined);
+      }
       await releaseLayoutLock(cfg.apiUrl, accessToken, cfg.layoutUid).catch(() => undefined);
     }
   });
@@ -335,15 +426,20 @@ test.describe.serial("MCP 도구 전체 검증 (crossPage 제외)", () => {
 
   // ── 프레임 쓰기 ──────────────────────────────────────────────────────────
   test("layout.frame.move — 위치 이동 후 반영", async () => {
-    const before = await readFrameNode(mcp, cfg.layoutUid, sessionKey, frame1);
+    const before = await readDomFrame(page, frame1);
     await write("layout.frame.move", { id: frame1, left: before.left + 5, top: before.top + 5 });
     const after = await readFrameNode(mcp, cfg.layoutUid, sessionKey, frame1);
     expect(after.left).toBeCloseTo(before.left + 5, 1);
     expect(after.top).toBeCloseTo(before.top + 5, 1);
+
+    const dom = await readDomFrame(page, frame1);
+    expect(dom.exists).toBe(true);
+    expect(dom.left).toBeCloseTo(before.left + 5, 1);
+    expect(dom.top).toBeCloseTo(before.top + 5, 1);
   });
 
   test("layout.frame.resize — 크기 변경 후 반영", async () => {
-    const before = await readFrameNode(mcp, cfg.layoutUid, sessionKey, frame1);
+    const before = await readDomFrame(page, frame1);
     await write("layout.frame.resize", {
       id: frame1,
       width: before.width + 10,
@@ -352,6 +448,10 @@ test.describe.serial("MCP 도구 전체 검증 (crossPage 제외)", () => {
     const after = await readFrameNode(mcp, cfg.layoutUid, sessionKey, frame1);
     expect(after.width).toBeCloseTo(before.width + 10, 1);
     expect(after.height).toBeCloseTo(before.height + 10, 1);
+
+    const dom = await readDomFrame(page, frame1);
+    expect(dom.width).toBeCloseTo(before.width + 10, 1);
+    expect(dom.height).toBeCloseTo(before.height + 10, 1);
   });
 
   test("layout.frame.setProps — 속성 변경 후 반영", async () => {
@@ -369,6 +469,15 @@ test.describe.serial("MCP 도구 전체 검증 (crossPage 제외)", () => {
     });
     const data = r.data as Record<string, unknown>;
     expect(Number(data.rotation)).toBeCloseTo(15, 1);
+    expect(data.borderColor).toBe("#ff0000");
+    expect(Number(data.borderTopWidth)).toBeCloseTo(1, 1);
+    expect(data.borderStyle).toBe("solid");
+
+    const dom = await readDomFrame(page, frame2);
+    expect(Number(dom.rotation)).toBeCloseTo(15, 1);
+    expect(dom.borderColor).toBe("#ff0000");
+    expect(Number(dom.borderTopWidth)).toBeCloseTo(1, 1);
+    expect(dom.borderStyle).toBe("solid");
   });
 
   test("layout.frame.reorder — z 순서 변경", async () => {
@@ -377,6 +486,21 @@ test.describe.serial("MCP 도구 전체 검증 (crossPage 제외)", () => {
       parentId: pageId,
       anchor: { frameId: frame3, position: "after" },
     });
+    const r = await callTool(mcp.client, "layout.page.get", {
+      layoutUid: cfg.layoutUid,
+      pageId,
+      sessionKey,
+    });
+    const children = (r.data as { children?: { id?: string; zIndex?: unknown }[] }).children ?? [];
+    const z1 = Number(children.find((c) => c.id === frame1)?.zIndex);
+    const z3 = Number(children.find((c) => c.id === frame3)?.zIndex);
+    expect(z1).toBeGreaterThan(z3);
+
+    const [dom1, dom3] = await Promise.all([
+      readDomFrame(page, frame1),
+      readDomFrame(page, frame3),
+    ]);
+    expect(dom1.zIndex).toBeGreaterThan(dom3.zIndex);
   });
 
   test("layout.frame.create — 프레임 생성 후 createdIds 반환", async () => {
@@ -390,6 +514,11 @@ test.describe.serial("MCP 도구 전체 검증 (crossPage 제외)", () => {
     const createdIds = r.createdIds as unknown;
     expect(Array.isArray(createdIds)).toBe(true);
     expect((createdIds as string[]).length).toBeGreaterThan(0);
+
+    const createdId = (createdIds as string[])[0]!;
+    await expect(page.locator(`x-layout-frame[id="${createdId}"]`)).toBeAttached();
+    const domText = await readDomText(page, createdId);
+    expect(domText).toContain("생성 확인");
   });
 
   test("layout.page.setProps — 페이지 컬럼/간격 변경", async () => {
@@ -400,7 +529,15 @@ test.describe.serial("MCP 도구 전체 검증 (crossPage 제외)", () => {
       sessionKey,
     });
     expect(r.ok).toBe(true);
-    expect((r.data as Record<string, unknown>).gap).toBeDefined();
+    expect(Number((r.data as Record<string, unknown>).gap)).toBeCloseTo(5, 1);
+
+    const domGap = await page.evaluate((pId) => {
+      const pageEl = document.querySelector(`x-layout-document [id="${CSS.escape(pId)}"]`) as
+        | (HTMLElement & { gap?: number })
+        | null;
+      return pageEl?.gap;
+    }, pageId);
+    expect(Number(domGap)).toBeCloseTo(5, 1);
   });
 
   // ── 텍스트/이미지 쓰기 ────────────────────────────────────────────────────
@@ -411,21 +548,73 @@ test.describe.serial("MCP 도구 전체 검증 (crossPage 제외)", () => {
       frameId: textA,
       sessionKey,
     });
-    expect(JSON.stringify(r.data)).toContain("교체된");
+    expect(JSON.stringify(r.data)).toContain("교체된 본문");
+    const layout = (
+      r.data as {
+        layout?: {
+          hasOverflow?: boolean;
+          lineCount?: number;
+          lines?: { x: number; y: number; width: number; height: number; startOffset: number; endOffset: number }[];
+        };
+      }
+    ).layout;
+    expect(layout?.hasOverflow).toBe(false);
+    expect(layout?.lineCount).toBeGreaterThanOrEqual(1);
+    const firstLine = layout?.lines?.[0];
+    expect(firstLine).toBeDefined();
+    expect(firstLine?.startOffset).toBe(0);
+    expect(firstLine?.endOffset).toBeGreaterThan(0);
+    expect(firstLine?.width).toBeGreaterThan(0);
+    expect(firstLine?.height).toBeGreaterThan(0);
+
+    const domText = await readDomText(page, textA);
+    expect(domText).toContain("교체된 본문");
   });
 
   test("layout.text.style — 스타일 재주입", async () => {
     await write("layout.text.style", { id: textA, content: "스타일 적용 본문" });
+    const domText = await readDomText(page, textA);
+    expect(domText).toContain("스타일 적용 본문");
+  });
+
+  test("layout.text.setProps — 컬럼 그리드 변경", async () => {
+    await write("layout.text.setProps", { id: textA, column: 2, gap: 4 });
     const r = await callTool(mcp.client, "layout.text.get", {
       layoutUid: cfg.layoutUid,
       frameId: textA,
       sessionKey,
     });
-    expect(JSON.stringify(r.data)).toContain("스타일");
-  });
+    expect(r.ok).toBe(true);
+    const data = r.data as { layout?: { columnCount?: unknown } };
+    expect(Number(data.layout?.columnCount)).toBe(2);
 
-  test("layout.text.setProps — 컬럼 그리드 변경", async () => {
-    await write("layout.text.setProps", { id: textA, column: 2, gap: 4 });
+    const domProps = await page.evaluate((fId) => {
+      const tf = document.querySelector(
+        `x-layout-frame[id="${CSS.escape(fId)}"] x-layout-text-frame`,
+      ) as
+        | (HTMLElement & {
+            column?: unknown;
+            gap?: unknown;
+            data?: { column?: unknown; gap?: unknown };
+          })
+        | null;
+      return {
+        propColumn: tf?.column,
+        propGap: tf?.gap,
+        dataColumn: tf?.data?.column,
+        dataGap: tf?.data?.gap,
+      };
+    }, textA);
+    expect(domProps.propColumn).toBe(2);
+    expect(domProps.propGap).toBe(4);
+    const domColCount = Array.isArray(domProps.dataColumn)
+      ? domProps.dataColumn.length
+      : Number(domProps.dataColumn);
+    const domFirstGap = Array.isArray(domProps.dataGap)
+      ? Number(domProps.dataGap[0])
+      : Number(domProps.dataGap);
+    expect(domColCount).toBe(2);
+    expect(domFirstGap).toBeCloseTo(4, 1);
   });
 
   test("layout.image.setProps — 이미지 표시 영역 변경", async () => {
@@ -441,18 +630,31 @@ test.describe.serial("MCP 도구 전체 검증 (crossPage 제외)", () => {
       sessionKey,
     });
     expect(r.ok).toBe(true);
+    const imgData = r.data as {
+      children?: { objectFit?: unknown; width?: unknown; height?: unknown };
+      displayRect?: { absLeft?: unknown; absTop?: unknown; absWidth?: unknown; absHeight?: unknown };
+    };
+    const child = imgData.children;
+    expect(child?.objectFit).toBe("none");
+    expect(Number(child?.width)).toBeCloseTo(20, 1);
+    expect(Number(child?.height)).toBeCloseTo(10, 1);
+    expect(Number(imgData.displayRect?.absWidth)).toBeCloseTo(20, 1);
+    expect(Number(imgData.displayRect?.absHeight)).toBeCloseTo(10, 1);
+
+    const domImage = await page.evaluate((fId) => {
+      const img = document.querySelector(
+        `x-layout-frame[id="${CSS.escape(fId)}"] x-layout-image`,
+      ) as (HTMLElement & { objectFit?: string; width?: number; height?: number }) | null;
+      return { objectFit: img?.objectFit, width: img?.width, height: img?.height };
+    }, image);
+    expect(domImage.objectFit).toBe("none");
+    expect(Number(domImage.width)).toBeCloseTo(20, 1);
+    expect(Number(domImage.height)).toBeCloseTo(10, 1);
   });
 
   // ── 표/배치 ──────────────────────────────────────────────────────────────
   test("layout.table.edit — 행 삽입으로 구조 변경", async () => {
-    const before = await callTool(mcp.client, "layout.table.get", {
-      layoutUid: cfg.layoutUid,
-      frameId: table,
-      sessionKey,
-    });
-    const beforeRows = (
-      (before.data as { children?: { children?: unknown[] } }).children?.children ?? []
-    ).length;
+    const beforeRows = await page.locator(`x-layout-frame[id="${table}"] x-layout-tr`).count();
     await write("layout.table.edit", {
       id: table,
       edit: { kind: "row.insert", index: 0, count: 1, height: 10 },
@@ -466,10 +668,13 @@ test.describe.serial("MCP 도구 전체 검증 (crossPage 제외)", () => {
       (after.data as { children?: { children?: unknown[] } }).children?.children ?? []
     ).length;
     expect(afterRows).toBe(beforeRows + 1);
+
+    const domRows = await page.locator(`x-layout-frame[id="${table}"] x-layout-tr`).count();
+    expect(domRows).toBe(beforeRows + 1);
   });
 
   test("layout.batch.apply — 다중 op 원자 적용", async () => {
-    const before = await readFrameNode(mcp, cfg.layoutUid, sessionKey, frame2);
+    const before = await readDomFrame(page, frame2);
     await write("layout.batch.apply", {
       ops: [
         { op: "frame.move", id: frame2, left: before.left + 3, top: before.top + 3 },
@@ -478,37 +683,189 @@ test.describe.serial("MCP 도구 전체 검증 (crossPage 제외)", () => {
     });
     const after = await readFrameNode(mcp, cfg.layoutUid, sessionKey, frame2);
     expect(after.left).toBeCloseTo(before.left + 3, 1);
+    expect(after.top).toBeCloseTo(before.top + 3, 1);
+    expect(after.width).toBeCloseTo(30, 1);
+    expect(after.height).toBeCloseTo(15, 1);
+
+    const dom = await readDomFrame(page, frame2);
+    expect(dom.left).toBeCloseTo(before.left + 3, 1);
+    expect(dom.top).toBeCloseTo(before.top + 3, 1);
+    expect(dom.width).toBeCloseTo(30, 1);
+    expect(dom.height).toBeCloseTo(15, 1);
+  });
+
+  test("layout.text.charRects — 글자별 mm 좌표 및 오버플로 경계 검증", async () => {
+    const overflowText = `${"가나다라마 ".repeat(9)}끝`;
+    await write("layout.text.replace", { id: textA, content: overflowText });
+
+    const textGet = await callTool(mcp.client, "layout.text.get", {
+      layoutUid: cfg.layoutUid,
+      frameId: textA,
+      sessionKey,
+    });
+    expect(textGet.ok).toBe(true);
+    const layout = (
+      textGet.data as {
+        layout?: {
+          hasOverflow?: boolean;
+          overflowChars?: number;
+          lines?: { x: number; y: number; width: number; height: number }[];
+        };
+      }
+    ).layout;
+    expect(layout?.hasOverflow).toBe(true);
+    expect(Number(layout?.overflowChars)).toBeGreaterThan(0);
+    expect((layout?.lines ?? []).length).toBeGreaterThanOrEqual(2);
+    expect(layout!.lines![1]!.y).toBeGreaterThan(layout!.lines![0]!.y);
+
+    const head = await callTool(mcp.client, "layout.text.charRects", {
+      layoutUid: cfg.layoutUid,
+      frameId: textA,
+      sessionKey,
+      start: 0,
+      end: 5,
+    });
+    expect(head.ok, `charRects head: ${JSON.stringify(head)}`).toBe(true);
+    const headData = head.data as {
+      totalChars?: number;
+      visibleChars?: number;
+      overflowChars?: number;
+      hasOverflow?: boolean;
+      overflowStartOffset?: number | null;
+      chars?: {
+        offset: number;
+        char: string;
+        visible: boolean;
+        rect: { x: number; y: number; width: number; height: number } | null;
+      }[];
+    };
+    expect(headData.totalChars).toBe(overflowText.length);
+    expect(headData.hasOverflow).toBe(true);
+    expect(headData.overflowChars).toBeGreaterThan(0);
+    expect(headData.overflowStartOffset).not.toBeNull();
+    expect(headData.chars).toHaveLength(5);
+    expect(headData.chars?.[0]?.visible).toBe(true);
+    expect(headData.chars?.[0]?.rect?.width).toBeGreaterThan(0);
+    expect(headData.chars?.[1]?.rect?.x).toBeGreaterThan(headData.chars![0]!.rect!.x);
+
+    const tail = await callTool(mcp.client, "layout.text.charRects", {
+      layoutUid: cfg.layoutUid,
+      frameId: textA,
+      sessionKey,
+      start: overflowText.length - 5,
+      end: overflowText.length,
+    });
+    expect(tail.ok).toBe(true);
+    const tailChars = (tail.data as { chars?: { visible: boolean }[] }).chars ?? [];
+    expect(tailChars).toHaveLength(5);
+    expect(tailChars.every((c) => c.visible === false)).toBe(true);
   });
 
   // ── 스레드/락업 ──────────────────────────────────────────────────────────
   test("layout.thread.link — 두 텍스트 프레임 연결", async () => {
     await write("layout.thread.link", { sourceId: textA, targetId: textB });
+    const linked = await page.evaluate(
+      ([aId, bId]) => {
+        const doc = document.querySelector("x-layout-document") as
+          | (HTMLElement & { data?: { stories?: { textFrameIds?: string[] }[] } })
+          | null;
+        const tfA = document.querySelector(`x-layout-frame[id="${CSS.escape(aId!)}"] x-layout-text-frame`)?.id;
+        const tfB = document.querySelector(`x-layout-frame[id="${CSS.escape(bId!)}"] x-layout-text-frame`)?.id;
+        if (!tfA || !tfB) return false;
+        return (doc?.data?.stories ?? []).some(
+          (s) => (s.textFrameIds ?? []).includes(tfA) && (s.textFrameIds ?? []).includes(tfB),
+        );
+      },
+      [textA, textB],
+    );
+    expect(linked).toBe(true);
   });
 
   test("layout.thread.get — 스레드 상태", async () => {
+    const r = await callTool(mcp.client, "layout.thread.get", {
+      layoutUid: cfg.layoutUid,
+      frameId: textB,
+      sessionKey,
+    });
+    expect(r.ok).toBe(true);
+    const state = r.data as {
+      totalFrames?: number;
+      isTail?: boolean;
+      isOverset?: boolean;
+      prevId?: string | null;
+    };
+    expect(state.totalFrames).toBe(2);
+    expect(state.isTail).toBe(true);
+    expect(state.isOverset).toBe(false);
+    expect(typeof state.prevId).toBe("string");
+  });
+
+  test("layout.thread.split — 스레드 분할", async () => {
+    await write("layout.thread.split", { id: textA, at: "after" });
     const r = await callTool(mcp.client, "layout.thread.get", {
       layoutUid: cfg.layoutUid,
       frameId: textA,
       sessionKey,
     });
     expect(r.ok).toBe(true);
-    expect(r.data).toBeTruthy();
-  });
-
-  test("layout.thread.split — 스레드 분할", async () => {
-    await write("layout.thread.split", { id: textA, at: "after" });
+    const state = r.data as { totalFrames?: number; nextId?: string | null };
+    expect(state.totalFrames).toBe(1);
+    expect(state.nextId).toBeNull();
   });
 
   test("layout.thread.unlink — 스레드 해제", async () => {
+    await write("layout.thread.link", { sourceId: textA, targetId: textB });
     await write("layout.thread.unlink", { frameIds: [textA, textB] });
+    const r = await callTool(mcp.client, "layout.thread.get", {
+      layoutUid: cfg.layoutUid,
+      frameId: textA,
+      sessionKey,
+    });
+    if (r.ok === true) {
+      const state = r.data as {
+        totalFrames?: number;
+        prevId?: string | null;
+        nextId?: string | null;
+      };
+      expect(state.totalFrames).toBe(1);
+      expect(state.prevId).toBeNull();
+      expect(state.nextId).toBeNull();
+    } else {
+      expect(r.ok).toBe(false);
+    }
+
+    const stillLinked = await page.evaluate(
+      ([aId, bId]) => {
+        const doc = document.querySelector("x-layout-document") as
+          | (HTMLElement & { data?: { stories?: { textFrameIds?: string[] }[] } })
+          | null;
+        const tfA = document.querySelector(`x-layout-frame[id="${CSS.escape(aId!)}"] x-layout-text-frame`)?.id;
+        const tfB = document.querySelector(`x-layout-frame[id="${CSS.escape(bId!)}"] x-layout-text-frame`)?.id;
+        if (!tfA || !tfB) return false;
+        return (doc?.data?.stories ?? []).some(
+          (s) => (s.textFrameIds ?? []).includes(tfA) && (s.textFrameIds ?? []).includes(tfB),
+        );
+      },
+      [textA, textB],
+    );
+    expect(stillLinked).toBe(false);
   });
 
   test("layout.lockup.create — 프레임 묶음 생성", async () => {
     await write("layout.lockup.create", { frameIds: [frame2, frame3] });
+    const dom2 = await readDomFrame(page, frame2);
+    const dom3 = await readDomFrame(page, frame3);
+    expect(typeof dom2.lockupId).toBe("string");
+    expect((dom2.lockupId ?? "").length).toBeGreaterThan(0);
+    expect(dom3.lockupId).toBe(dom2.lockupId);
   });
 
   test("layout.lockup.disband — 프레임 묶음 해제", async () => {
     await write("layout.lockup.disband", { frameIds: [frame2, frame3] });
+    const dom2 = await readDomFrame(page, frame2);
+    const dom3 = await readDomFrame(page, frame3);
+    expect(dom2.lockupId).toBeUndefined();
+    expect(dom3.lockupId).toBeUndefined();
   });
 
   // ── 파괴/되돌리기 ────────────────────────────────────────────────────────
@@ -527,10 +884,21 @@ test.describe.serial("MCP 도구 전체 검증 (crossPage 제외)", () => {
     const r = await deletePromise;
     expect(r.ok).toBe(true);
     if (typeof r.revision === "number") revision = r.revision;
+
+    await expect(page.locator(`x-layout-frame[id="${frame3}"]`)).not.toBeAttached();
+    const afterGet = await callTool(mcp.client, "layout.frame.get", {
+      layoutUid: cfg.layoutUid,
+      frameId: frame3,
+      sessionKey,
+    });
+    expect(afterGet.ok).toBe(false);
   });
 
   test("layout.undo — 에이전트 편집 되돌리기", async () => {
+    const prevRevision = revision;
     await write("layout.undo", {});
-    expect(revision).toBeGreaterThan(0);
+    expect(revision).toBeGreaterThan(prevRevision);
+
+    await expect(page.locator(`x-layout-frame[id="${frame3}"]`)).toBeAttached();
   });
 });
