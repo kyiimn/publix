@@ -1,0 +1,77 @@
+# MCP 도구 레퍼런스 및 필드 사전
+
+## 6. 도구 레퍼런스 (빠른 조회)
+
+읽기(`readOnlyHint`) — 문서를 변경하지 않는다:
+
+| 도구 | 입력 | 반환 |
+| --- | --- | --- |
+| `layouts.list` | — | lock 중 지면 후보 |
+| `fonts.list` | — | 활성 폰트 자원 (코드 읽기 계약, isUse만) |
+| `colors.list` | — | 활성 색상 자원 (등록 CMYK명) |
+| `styles.list` | — | 활성 텍스트 스타일 프리셋 |
+| `units.get` | — | 회사 크기 단위 설정 (미설정 시 `defaults` 폴백) |
+| `sessions.list` | — | 이 에이전트가 페어링된 세션 |
+| `session.info` | sessionKey, layoutUid | revision·pageCount·mode·activePage |
+| `document.summary` | sessionKey, layoutUid | `DocumentSummary` (프레임마다 `position` 주의) |
+| `page.get` | sessionKey, pageId | `PageData` |
+| `frame.get` | sessionKey, frameId | `FrameData` |
+| `text.get` | sessionKey, frameId | 전체 컨텐츠 모델(run 스타일 포함) + `layout` 배치 정보 |
+| `image.get` | sessionKey, frameId | 프레임+이미지 데이터 + `displayRect` |
+| `table.get` | sessionKey, frameId | 프레임+테이블 데이터 + `gridResolution`/`rowHeights`/`colWidths` |
+| `thread.get` | sessionKey, frameId | `ThreadFrameState` (prev/next/isOverset) |
+
+쓰기 — 공통 인자 `sessionKey, baseRevision, idempotencyKey, intent`:
+
+| 도구 | 대상 인자 | 결과 |
+| --- | --- | --- |
+| `frame.move` | `id, left, top` | `ApplyResult` |
+| `frame.resize` | `id, width, height` | 〃 |
+| `frame.setProps` | `id, role?, visible?, lock?, zIndex?, rotation?, backgroundColor?, backgroundOpacity?, border*Width?, borderColor?, borderStyle?, padding*?, convertPosition?('static'\|'absolute' — 렌더링된 비-락업 프레임만, 좌표 단위계가 함께 변환됨)` | 〃 |
+| `frame.reorder` | `frameIds[], parentId, anchor{frameId, position}` | 〃 — id 기반 z 재정렬 |
+| `frame.crossPage` | `frameIds[], crossPageCount?, crossPageDestWidth?, crossPageDestWidthMm?, placement?` | 〃 — 면 걸침 |
+| `frame.create` | `parentId, type, rect, position?, role?, zIndex?, content?` | 〃 + `createdIds` |
+| `frame.delete` | `id` (사람 승인) | 〃 + `deletedIds` |
+| `page.setProps` | `id, width?, height?, columns?, gap?, padding*, pageNumber?, pageStart?, spreadPages?` | 〃 |
+| `text.replace` / `text.style` | `id, content` | 〃 |
+| `text.setProps` | `id, column?, gap?` (프레임 내부 단 그리드 — `PageData.columns`/`gap`과 동일 형식, column·gap 중 하나 이상 필수) | 〃 |
+| `image.setProps` | `id, x?, y?, width?, height?, dpi?, url?, zIndex?, textWrapMode?, textWrapOffset?, objectFit?` | 〃 |
+| `table.edit` | `id, edit{kind, ...}` | 〃 |
+| `thread.link` | `sourceId, targetId, position?, force?` | 〃 |
+| `thread.unlink` | `frameIds[]` | 〃 |
+| `thread.split` | `id, at('before'\|'after')` | 〃 |
+| `lockup.create` | `frameIds[]` (≥2) | 〃 |
+| `lockup.disband` | `lockupId?` 또는 `frameIds[]` | 〃 |
+| `batch.apply` | `ops[]` | 〃 |
+| `undo` | `historyId?` | revision·historyId |
+
+`ApplyResult = { revision, historyId, appliedOps, inverseOps, warnings, createdIds, deletedIds }`
+
+## 7. 필드 사전
+
+- **role**: `group-article` `body` `image` `title` `caption` `group-image` `header` `ad` `none`
+- **position**: `static`(left=단 인덱스, width=단 개수, height=줄 수, top=mm) / `absolute`(전부 mm)
+- **textWrapMode**: `contour` / `bounding-box` / `none`(금지)
+- **objectFit**: `cover` / `fill` / `contain` / `none`(수동 rect)
+- **zIndex 밴드**: 0~90000 사용 가능 · ad=91000, header=91001 예약 · 90001~99999 금지
+- **단위**: mm 기본 · Q/H=0.25mm · Em=fontSize · U=fontSize/32 · pt→Q ×1.411
+- **ThreadFrameState**: `storyId, index, prevId, nextId, isHead, isTail, isOverset(tail만), totalFrames`
+- **색상 이름**: `backgroundColor`·`borderColor`·표 보더 색은 **`colors.list`의 등록명(CMYK)만** 사용 —
+  등록되지 않은 이름/CSS 색상은 기본색으로 폴백된다.
+- **글꼴 이름**: `textStyle`의 글꼴은 **`fonts.list`의 활성 폰트만** 사용한다.
+- **visible=false**: 데이터·인쇄·오버랩·스레딩에서 제외. 임시 숨김으로 레이아웃 조정에
+  쓰지 말 것(사람이 복원해야 한다).
+
+## 8. 자주 하는 실수 (전부 금지)
+
+1. static 프레임에 mm로 `move`/`resize` — 단 인덱스·줄 수 단위를 확인하라.
+2. summary의 `x/w/h`를 무조건 mm로 해석 — `position` 필드를 봐라.
+3. `header`/`ad` 프레임 이동·크기·role 변경·삭제.
+4. `lock` 프레임 변경.
+5. `textWrapMode: 'none'`으로 이미지가 텍스트를 가리게 배치.
+6. `text.replace`로 기사 문자열을 임의 수정(원문 불변 위반).
+7. 여러 도구 호출로 하나의 논리 편집(undo 분산) — `batch.apply`를 써라.
+8. 광고/면머리 위로 텍스트 흐름 배치.
+9. 오버셋 해소를 위해 원문 축약·프레임 삭제로 "해결".
+10. 저장 시도 — 저장 도구는 없다.
+11. `styles.list`/`colors.list`/`units.get` 확인 없이 스타일·색상·수치를 발명해서 주입.
