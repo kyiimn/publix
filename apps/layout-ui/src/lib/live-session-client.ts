@@ -1,11 +1,11 @@
-import { LayoutFrameElement, LayoutImageElement, LayoutTextFrameElement, type LayoutDocumentElement } from "layout-element";
+import { LayoutFrameElement, LayoutImageElement, LayoutTableElement, LayoutTextFrameElement, type LayoutDocumentElement, type TextFrameEngine } from "layout-element";
 import type { DocumentData, EditManager } from "layout-element/react";
 import { createLogger, ErrorCode } from "@publix/core";
 import {
   LayoutOpSchema,
   ServerMessageSchema,
+  layoutOpTargetIds,
   type DocumentSummary,
-  type LayoutOp,
   type ProposalMessage,
   type ReqMessage,
   type ResMessage,
@@ -14,6 +14,7 @@ import {
 } from "@publix/dto";
 import type { ApplyOpsOutcome } from "@/lib/editor-commands";
 import { readPageDataFlushed } from "@/lib/read-page-data";
+import { findNodeById, findNodeContextIn } from "@/lib/document-walk";
 
 const logger = createLogger("LiveSessionClient");
 
@@ -69,6 +70,8 @@ export type LiveSessionClientOptions = {
   onSessionChange?: (state: { paired: boolean; agentName: string | null }) => void;
   /** Mounts the page containing an id before DOM-based reads (parked-page virtualization). */
   ensureMounted?: (id: string) => void;
+  /** Active page id, pushed with `state` frames (consumed by `layout.session.info`). */
+  getActivePageId?: () => string | null;
 };
 
 type IdempotentEntry = { payloadHash: string; response: Omit<ResMessage, "t" | "id"> };
@@ -87,35 +90,6 @@ const resolveWsUrl = (): string => {
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value);
-
-const targetIdsOf = (op: LayoutOp): string[] => {
-  switch (op.op) {
-    case "frame.create":
-      return [op.parentId];
-    case "thread.link":
-      return [op.sourceId, op.targetId];
-    case "thread.unlink":
-    case "lockup.create":
-    case "lockup.disband":
-    case "frame.crossPage":
-      return op.frameIds;
-    case "frame.reorder":
-      return [...op.frameIds, op.anchor.frameId];
-    case "thread.split":
-    case "frame.move":
-    case "frame.resize":
-    case "frame.setProps":
-    case "frame.delete":
-    case "page.setProps":
-    case "table.edit":
-    case "text.replace":
-    case "text.style":
-    case "image.setProps":
-      return [op.id];
-    default:
-      return [];
-  }
-};
 
 /**
  * Thin WebSocket client for the live-session gateway.
@@ -246,6 +220,7 @@ export class LiveSessionClient {
       mode: this._options.getMode(),
       selection: this._options.getSelection(),
       focusedTextFrame: this._options.getFocusedTextFrameId(),
+      activePage: this._options.getActivePageId?.() ?? null,
       summary: this._options.getSummary(),
     });
   };
@@ -497,7 +472,7 @@ export class LiveSessionClient {
       return;
     }
     for (const op of parsedOps.data) {
-      for (const targetId of targetIdsOf(op)) {
+      for (const targetId of layoutOpTargetIds(op)) {
         if (!isInScopeData(scopeData, targetId, binding.scope)) {
           this._respond(req.id, { ok: false, code: ErrorCode.OP_NOT_ALLOWED });
           return;
@@ -562,8 +537,24 @@ export class LiveSessionClient {
   };
 
   private _handleUndo = (req: ReqMessage, binding: SessionBinding): void => {
+    const baseRevision = req.baseRevision;
+    const idempotencyKey = req.idempotencyKey;
+    const payloadHash = JSON.stringify({ args: req.args, baseRevision });
+
+    if (idempotencyKey !== undefined) {
+      const cached = this._idempotency.get(idempotencyKey);
+      if (cached !== undefined) {
+        if (cached.payloadHash !== payloadHash) {
+          this._respond(req.id, { ok: false, code: ErrorCode.IDEMPOTENCY_CONFLICT });
+          return;
+        }
+        this._respond(req.id, cached.response);
+        return;
+      }
+    }
+
     const currentRevision = this._options.getRevision();
-    if (req.baseRevision === undefined || req.baseRevision !== currentRevision) {
+    if (baseRevision === undefined || baseRevision !== currentRevision) {
       this._respond(req.id, {
         ok: false,
         code: ErrorCode.STALE_REVISION,
@@ -593,7 +584,22 @@ export class LiveSessionClient {
 
     this._options.undo();
     const revision = this._options.getRevision();
-    this._respond(req.id, { ok: true, revision, data: { revision, historyId: top.id } });
+    const response: Omit<ResMessage, "t" | "id"> = {
+      ok: true,
+      revision,
+      data: { revision, historyId: top.id },
+    };
+
+    if (idempotencyKey !== undefined) {
+      this._idempotency.set(idempotencyKey, { payloadHash, response });
+      while (this._idempotency.size > IDEMPOTENCY_CACHE_LIMIT) {
+        const oldest = this._idempotency.keys().next();
+        if (oldest.done === true) break;
+        this._idempotency.delete(oldest.value);
+      }
+    }
+
+    this._respond(req.id, response);
     this._options.onActivity?.({
       at: Date.now(),
       tool: "layout.undo",
@@ -643,7 +649,7 @@ export const readDocumentScope = (
       null
     );
   }
-  const node = findByIdDeep(data, id);
+  const node = findNodeById(data, id);
   if (node === null) return null;
   if (scope === "text") {
     if (isTextNode(node)) return node;
@@ -653,51 +659,12 @@ export const readDocumentScope = (
   return node;
 };
 
-type DocNode = Record<string, unknown>;
-
-/**
- * Walks the page JSON tree to resolve an id's containing page and frame ids.
- *
- * Pure-data walk so scope validation works on parked (unmounted) pages — the
- * DOM is only touched after the request passes validation.
- *
- * @param children - Page children (recursive container walk, table cells included)
- * @param id - Target element id
- * @param pageId - Id of the page being walked
- * @param frameId - Id of the nearest ancestor frame (`null` at page level)
- * @returns Node context with containing page/frame ids, or `null` when absent
- */
-const findNodeContextIn = (
-  children: readonly unknown[],
-  id: string,
-  pageId: string | null,
-  frameId: string | null,
-): { node: DocNode; pageId: string | null; frameId: string | null } | null => {
-  for (const child of children) {
-    if (!isRecord(child)) continue;
-    const nextFrameId =
-      child.type === "frame" && typeof child.id === "string" ? child.id : frameId;
-    if (child.id === id) return { node: child, pageId, frameId: nextFrameId };
-    const nested = child.children;
-    if (Array.isArray(nested)) {
-      const hit = findNodeContextIn(nested, id, pageId, nextFrameId);
-      if (hit !== null) return hit;
-    } else if (isRecord(nested) && nested.type === "table" && Array.isArray(nested.children)) {
-      for (const row of nested.children) {
-        if (isRecord(row) && Array.isArray(row.children)) {
-          const hit = findNodeContextIn(row.children, id, pageId, nextFrameId);
-          if (hit !== null) return hit;
-        }
-      }
-    } else if (isRecord(nested) && nested.id === id) {
-      return { node: nested, pageId, frameId: nextFrameId };
-    }
-  }
-  return null;
-};
-
 /**
  * Validates an id against the granted scope using page JSON only (no DOM).
+ *
+ * Frame scopes match on the full container-frame path (ancestor-or-self, D-15),
+ * so a frame nested inside a scope-approved frame is allowed, and a table-cell
+ * frame inherits its containing frame's approval.
  *
  * @param data - Flushed document data snapshot
  * @param id - Target element id
@@ -715,14 +682,38 @@ export const isInScopeData = (
     if (page.id === id) {
       return scope.kind === "pages" && pageId !== null && scope.pageIds.includes(pageId);
     }
-    const hit = findNodeContextIn(page.children ?? [], id, pageId, null);
+    const hit = findNodeContextIn(page.children ?? [], id, pageId, []);
     if (hit === null) continue;
     if (scope.kind === "pages") {
       return hit.pageId !== null && scope.pageIds.includes(hit.pageId);
     }
-    return hit.frameId !== null && scope.frameIds.includes(hit.frameId);
+    return hit.framePath.some((frameId) => scope.frameIds.includes(frameId));
   }
   return false;
+};
+
+/**
+ * Resolves the mounted text-frame element for an id, whether the id points at
+ * the text frame itself or at its containing frame.
+ *
+ * Shared by `resolveThreadTargetId` and `enrichScopeData` so text-frame DOM
+ * resolution has a single implementation.
+ *
+ * @param root - Live document element
+ * @param id - Frame or text-frame id from the agent
+ * @returns The text-frame element, or `null` when not mounted
+ */
+const resolveTextFrameElement = (
+  root: LayoutDocumentElement,
+  id: string,
+): LayoutTextFrameElement | null => {
+  const el = root.querySelector(`#${CSS.escape(id)}`);
+  if (el instanceof LayoutTextFrameElement) return el;
+  if (el instanceof LayoutFrameElement) {
+    const nested = el.querySelector("x-layout-text-frame");
+    return nested instanceof LayoutTextFrameElement ? nested : null;
+  }
+  return null;
 };
 
 /**
@@ -734,79 +725,171 @@ export const isInScopeData = (
  * @returns Text-frame id when nested, otherwise the id itself
  */
 export const resolveThreadTargetId = (root: LayoutDocumentElement, id: string): string => {
-  const el = root.querySelector(`#${CSS.escape(id)}`);
-  if (el instanceof LayoutFrameElement) {
-    const nested = el.querySelector("x-layout-text-frame");
-    return nested instanceof LayoutTextFrameElement && nested.id !== "" ? nested.id : id;
-  }
-  return id;
+  const textFrame = resolveTextFrameElement(root, id);
+  return textFrame !== null && textFrame.id !== "" ? textFrame.id : id;
 };
 
-/** Attaches engine geometry/overflow for a mounted element (D-23 reads). */
-const enrichScopeData = (
+/**
+ * One laid-out line's mm geometry for `doc.get` text reads (D-23).
+ *
+ * Derived exclusively from the public engine surface (`getCharRect` +
+ * `cursorLineRanges`), so coordinates match the engine's single source of truth
+ * for print/screen parity.
+ */
+type TextLineLayout = {
+  columnIndex: number;
+  lineIndex: number;
+  startOffset: number;
+  endOffset: number;
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+};
+
+/**
+ * Structured text-frame layout facts for `doc.get` text reads (D-23).
+ *
+ * Sourced exclusively from the engine's public surface:
+ * - `overflowChars` / `hasOverflow` — `LayoutTextFrameElement.overflow` /
+ *   `hasOverflow` (which forward `TextFrameEngine.overflow` / `hasOverflow`).
+ * - `columnCount` — `TextFrameEngine.columnCount`.
+ * - `lineCount` — number of lines across `TextFrameEngine.columnContents`.
+ * - `lines` — per-line mm rects built from the public `TextFrameEngine.getCharRect`
+ *   and `cursorLineRanges` APIs. Per-character rect queries remain engine-side
+ *   (`getCharRect(offset)`) and are intentionally not bulk-exported (payload size;
+ *   the D-23 re-visit condition documents that scope refinement). `lines` is empty
+ *   when the frame is not laid out (e.g. jsdom or an empty frame).
+ *
+ * `columnCount` / `lineCount` are `0` when the text frame has no engine (not yet
+ * laid out).
+ */
+type TextLayoutFacts = {
+  overflowChars: number;
+  hasOverflow: boolean;
+  columnCount: number;
+  lineCount: number;
+  lines: TextLineLayout[];
+};
+
+/**
+ * Derives the D-23 text layout facts from a laid-out engine.
+ *
+ * Exported so the mm-coordinate derivation is unit-testable against a directly
+ * constructed `TextFrameEngine` (the DOM element path needs a rendered
+ * browser context, which unit tests cannot provide).
+ *
+ * @param engine - The text frame's engine (`textFrame.engine`), or undefined when not laid out.
+ * @param element - Element facts forwarded to the response (`overflow`/`hasOverflow`).
+ * @returns The structured layout facts; counts are 0 and `lines` empty without an engine.
+ *
+ * @example
+ * ```typescript
+ * const facts = buildTextLayoutFacts(textFrame.engine, textFrame);
+ * // facts.lines[0] → { columnIndex, lineIndex, startOffset, endOffset, x, y, width, height }
+ * ```
+ */
+export const buildTextLayoutFacts = (
+  engine: TextFrameEngine | undefined,
+  element: Pick<LayoutTextFrameElement, "overflow" | "hasOverflow">,
+): TextLayoutFacts => {
+  const columnCount = engine?.columnCount ?? 0;
+  const lineCount = engine
+    ? engine.columnContents.reduce((count, column) => count + column.length, 0)
+    : 0;
+
+  const lines: TextLineLayout[] = [];
+  if (engine !== undefined) {
+    const ranges = engine.cursorLineRanges;
+    for (let c = 0; c < ranges.length; c += 1) {
+      const column = ranges[c];
+      if (column === undefined) continue;
+      for (let li = 0; li < column.length; li += 1) {
+        const range = column[li];
+        if (range === undefined) continue;
+        const startRect = engine.getCharRect(range.startOffset);
+        const endRect = engine.getCharRect(
+          Math.max(range.startOffset, range.endOffset - 1),
+        );
+        if (startRect !== null && endRect !== null) {
+          lines.push({
+            columnIndex: c,
+            lineIndex: li,
+            startOffset: range.startOffset,
+            endOffset: range.endOffset,
+            x: startRect.left,
+            y: startRect.top,
+            width: endRect.right - startRect.left,
+            height: startRect.height,
+          });
+        }
+      }
+    }
+  }
+
+  return {
+    overflowChars: element.overflow,
+    hasOverflow: element.hasOverflow,
+    columnCount,
+    lineCount,
+    lines,
+  };
+};
+
+/**
+ * Attaches engine geometry/overflow/table-grid facts to a `doc.get` slice
+ * (D-23 reads). Pure DOM lookup after the request has passed scope validation.
+ *
+ * @param root - Live document element
+ * @param scope - Requested read scope (`text` / `frame`)
+ * @param id - Target id (non-null for enriched scopes)
+ * @param data - The scoped data slice to enrich
+ * @returns The slice with engine-derived fields attached, or the slice unchanged
+ */
+export const enrichScopeData = (
   root: LayoutDocumentElement,
   scope: string,
   id: string | null,
   data: unknown,
 ): unknown => {
   if (id === null || !isRecord(data)) return data;
+
   if (scope === "text") {
-    const target = root.querySelector(`#${CSS.escape(id)}`);
-    const textFrame =
-      target instanceof LayoutTextFrameElement
-        ? target
-        : target instanceof LayoutFrameElement
-          ? (() => {
-              const nested = target.querySelector("x-layout-text-frame");
-              return nested instanceof LayoutTextFrameElement ? nested : null;
-            })()
-          : null;
+    const textFrame = resolveTextFrameElement(root, id);
     if (textFrame !== null) {
-      return { ...data, overflow: textFrame.overflow };
+      return { ...data, overflow: textFrame.overflow, layout: buildTextLayoutFacts(textFrame.engine, textFrame) };
     }
   }
+
   if (scope === "frame") {
-    const frame = root.querySelector(`#${CSS.escape(id)}`);
-    if (frame instanceof LayoutFrameElement) {
-      const image = frame.querySelector("x-layout-image");
-      if (image instanceof LayoutImageElement && image.engine !== undefined) {
-        return { ...data, displayRect: image.engine.displayRect };
-      }
+    const resolved = root.querySelector(`#${CSS.escape(id)}`);
+    const image =
+      resolved instanceof LayoutImageElement
+        ? resolved
+        : resolved instanceof LayoutFrameElement
+          ? resolved.querySelector("x-layout-image")
+          : null;
+    if (image instanceof LayoutImageElement && image.engine !== undefined) {
+      return { ...data, displayRect: image.engine.displayRect };
+    }
+    const table =
+      resolved instanceof LayoutTableElement
+        ? resolved
+        : resolved instanceof LayoutFrameElement
+          ? resolved.querySelector("x-layout-table")
+          : null;
+    if (table instanceof LayoutTableElement) {
+      return {
+        ...data,
+        gridResolution: table.gridResolution,
+        rowHeights: table.rows.map((row) => row.height),
+        colWidths: table.resolvedColWidths,
+      };
     }
   }
+
   return data;
 };
 
 const isTextNode = (node: unknown): boolean =>
   isRecord(node) && (node.type === "text-frame" || node.type === "text");
-
-const walkForId = (nodes: readonly unknown[], id: string): DocNode | null => {
-  for (const node of nodes) {
-    if (!isRecord(node)) continue;
-    if (node.id === id) return node;
-    const children = node.children;
-    if (Array.isArray(children)) {
-      const hit = walkForId(children, id);
-      if (hit !== null) return hit;
-    } else if (isRecord(children)) {
-      if (children.id === id) return children;
-      if (children.type === "table" && Array.isArray(children.children)) {
-        for (const row of children.children) {
-          if (isRecord(row) && Array.isArray(row.children)) {
-            const hit = walkForId(row.children, id);
-            if (hit !== null) return hit;
-          }
-        }
-      }
-    }
-  }
-  return null;
-};
-
-const findByIdDeep = (data: DocumentData, id: string): DocNode | null => {
-  for (const page of data.pages ?? []) {
-    const hit = walkForId(page.children ?? [], id);
-    if (hit !== null) return hit;
-  }
-  return walkForId(data.children ?? [], id);
-};

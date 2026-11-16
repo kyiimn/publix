@@ -2,6 +2,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Mock } from "vitest";
 import {
   LiveSessionClient,
+  buildTextLayoutFacts,
+  enrichScopeData,
   isInScopeData,
   readDocumentScope,
   resolveThreadTargetId,
@@ -10,9 +12,14 @@ import {
 import type { ApplyOpsOutcome } from "./editor-commands";
 import type { DocumentData, EditManager } from "layout-element/react";
 import {
+  ColorRegistryEngineImpl,
+  FontLoaderEngineImpl,
   LayoutDocumentElement,
   LayoutFrameElement,
   LayoutTextFrameElement,
+  PageEngine,
+  TextFrameEngine,
+  type FrameData,
 } from "layout-element";
 import { ErrorCode } from "@publix/core";
 import type { DocumentSummary, LayoutOp } from "@publix/dto";
@@ -56,6 +63,25 @@ const fixture: DocumentData = {
           width: 1,
           height: 5,
           children: { type: "image", url: "https://example.test/a.png", dpi: 300 },
+        },
+        {
+          type: "frame",
+          id: "f4",
+          left: 2,
+          top: 10,
+          width: 1,
+          height: 5,
+          children: [
+            {
+              type: "frame",
+              id: "f1a",
+              left: 0,
+              top: 0,
+              width: 1,
+              height: 2,
+              children: { type: "text-frame", id: "tf1a", content: "nested" },
+            },
+          ],
         },
       ],
     },
@@ -161,6 +187,23 @@ describe("isInScopeData", () => {
     expect(isInScopeData(fixture, "page-1", scope)).toBe(false);
     expect(isInScopeData(fixture, "unknown-id", scope)).toBe(false);
   });
+
+  it("matches nested frames by ancestor-or-self frame path (D-15)", () => {
+    const outer = { kind: "frames" as const, frameIds: ["f4"] };
+    expect(isInScopeData(fixture, "f1a", outer)).toBe(true);
+    expect(isInScopeData(fixture, "tf1a", outer)).toBe(true);
+
+    const inner = { kind: "frames" as const, frameIds: ["f1a"] };
+    expect(isInScopeData(fixture, "f1a", inner)).toBe(true);
+    expect(isInScopeData(fixture, "tf1a", inner)).toBe(true);
+    expect(isInScopeData(fixture, "f4", inner)).toBe(false);
+  });
+
+  it("lets table cells inherit their containing frame's scope (D-15)", () => {
+    const scope = { kind: "frames" as const, frameIds: ["f3"] };
+    expect(isInScopeData(fixture, "f3", scope)).toBe(true);
+    expect(isInScopeData(fixture, "f3c", scope)).toBe(true);
+  });
 });
 
 describe("resolveThreadTargetId", () => {
@@ -215,7 +258,9 @@ type Scope = { kind: "document" } | { kind: "frames"; frameIds: string[] };
 
 type Harness = {
   socket: FakeWebSocket;
+  client: LiveSessionClient;
   applyOps: Mock;
+  undo: Mock;
   frames: () => ClientFrame[];
   receive: (frame: Record<string, unknown>) => void;
   pair: () => Promise<string>;
@@ -232,13 +277,21 @@ const flush = async (): Promise<void> => {
   }
 };
 
+type BootOverrides = Partial<
+  Pick<LiveSessionClientOptions, "getActivePageId" | "getElement">
+>;
+
 /**
  * Boots a LiveSessionClient against a stubbed WebSocket.
  *
  * @param scope - Scope granted by the mocked human attach approval
- * @returns Socket driver with receive/pair helpers and the applyOps spy
+ * @param overrides - Optional host accessors to override the defaults
+ * @returns Socket driver with receive/pair helpers and the applyOps/undo spies
  */
-const boot = (scope: Scope = { kind: "document" }): Harness => {
+const boot = (
+  scope: Scope = { kind: "document" },
+  overrides: BootOverrides = {},
+): Harness => {
   FakeWebSocket.instances = [];
   vi.stubGlobal("WebSocket", FakeWebSocket);
 
@@ -263,6 +316,8 @@ const boot = (scope: Scope = { kind: "document" }): Harness => {
     }),
   );
 
+  const undo = vi.fn();
+
   const options: LiveSessionClientOptions = {
     layoutUid: "layout-1",
     getElement: () => new LayoutDocumentElement(),
@@ -275,8 +330,9 @@ const boot = (scope: Scope = { kind: "document" }): Harness => {
     applyOps,
     requestAttachApproval: async () => scope,
     requestProposalApproval: async () => true,
-    undo: (): void => {},
+    undo,
     getLastSnapshot: () => ({ id: "h-1", actor: "agent:ag_test" }),
+    ...overrides,
   };
 
   const client = new LiveSessionClient(options);
@@ -315,7 +371,7 @@ const boot = (scope: Scope = { kind: "document" }): Harness => {
     return data.sessionKey;
   };
 
-  return { socket, applyOps, frames, receive, pair };
+  return { socket, client, applyOps, undo, frames, receive, pair };
 };
 
 describe("LiveSessionClient request handling", () => {
@@ -451,5 +507,127 @@ describe("LiveSessionClient request handling", () => {
     expect(res2?.ok).toBe(true);
     expect(res2?.data).toMatchObject({ alive: true });
     expect(res3).toMatchObject({ ok: false, code: ErrorCode.SESSION_NOT_PAIRED });
+  });
+
+  it("replays an identical undo from the idempotency cache without re-undoing", async () => {
+    const { undo, frames, receive, pair } = boot();
+    const sessionKey = await pair();
+
+    const args = { sessionKey, historyId: "h-1" };
+    receive({ t: "req", id: "r2", op: "undo", args, baseRevision: 5, idempotencyKey: "uk-1", deadlineMs: 30_000 });
+    await flush();
+    receive({ t: "req", id: "r3", op: "undo", args, baseRevision: 5, idempotencyKey: "uk-1", deadlineMs: 30_000 });
+    await flush();
+
+    expect(undo).toHaveBeenCalledTimes(1);
+    const res2 = frames().find((frame) => frame.id === "r2");
+    const res3 = frames().find((frame) => frame.id === "r3");
+    expect(res2?.ok).toBe(true);
+    expect(res3?.ok).toBe(true);
+    expect(res3?.revision).toBe(5);
+  });
+
+  it("flags an undo idempotency key reuse with a different payload", async () => {
+    const { undo, frames, receive, pair } = boot();
+    const sessionKey = await pair();
+
+    receive({ t: "req", id: "r2", op: "undo", args: { sessionKey, historyId: "h-1" }, baseRevision: 5, idempotencyKey: "uk-1", deadlineMs: 30_000 });
+    await flush();
+    receive({ t: "req", id: "r3", op: "undo", args: { sessionKey, historyId: "h-2" }, baseRevision: 5, idempotencyKey: "uk-1", deadlineMs: 30_000 });
+    await flush();
+
+    expect(undo).toHaveBeenCalledTimes(1);
+    const res3 = frames().find((frame) => frame.id === "r3");
+    expect(res3).toMatchObject({ ok: false, code: ErrorCode.IDEMPOTENCY_CONFLICT });
+  });
+
+  it("pushes activePage in debounced state frames", async () => {
+    const { client, socket, frames } = boot({ kind: "document" }, { getActivePageId: () => "page-1" });
+
+    client.notifyEditorChanged();
+    vi.advanceTimersByTime(350);
+
+    const stateFrames = frames().filter((frame) => frame.t === "state");
+    expect(stateFrames.length).toBeGreaterThan(0);
+    expect(stateFrames[stateFrames.length - 1]).toMatchObject({
+      t: "state",
+      activePage: "page-1",
+    });
+    expect(socket.sent.length).toBeGreaterThan(0);
+  });
+
+  it("enriches doc.get text reads with structured layout facts (D-23)", () => {
+    const root = new LayoutDocumentElement();
+    const frame = new LayoutFrameElement();
+    frame.id = "f1";
+    const textFrame = new LayoutTextFrameElement();
+    textFrame.id = "tf1";
+    frame.appendChild(textFrame);
+    root.appendChild(frame);
+
+    const slice = { type: "text-frame", id: "tf1", content: "hello" };
+    const enriched = enrichScopeData(root, "text", "f1", slice) as Record<string, unknown>;
+
+    expect(typeof enriched.overflow).toBe("number");
+
+    const layout = enriched.layout as Record<string, unknown> | undefined;
+    expect(layout).toBeDefined();
+    expect(typeof layout?.overflowChars).toBe("number");
+    expect(typeof layout?.hasOverflow).toBe("boolean");
+    expect(typeof layout?.columnCount).toBe("number");
+    expect(typeof layout?.lineCount).toBe("number");
+    expect(Array.isArray(layout?.lines)).toBe(true);
+  });
+
+  it("derives real line mm coordinates from a laid-out engine (D-23)", async () => {
+    const fontLoader = FontLoaderEngineImpl.create();
+    await fontLoader.init([]);
+    const frameData: FrameData = {
+      type: "frame",
+      id: "f1",
+      left: 0,
+      top: 0,
+      width: 1,
+      height: 10,
+      children: { type: "text-frame", id: "tf1", content: "hello world example text" },
+    };
+    const pageEngine = PageEngine.create(
+      {
+        id: "page-1",
+        pageNumber: 1,
+        width: 350,
+        height: 540,
+        columns: 2,
+        gap: 5,
+        paragraphStyle: {},
+        textStyle: {},
+        children: [frameData],
+      },
+      fontLoader,
+      ColorRegistryEngineImpl.create(),
+      96 / 25.4,
+    );
+    pageEngine.layout([frameData]);
+
+    const engine = pageEngine.findEngineById("tf1");
+    expect(engine).toBeInstanceOf(TextFrameEngine);
+    if (!(engine instanceof TextFrameEngine)) return;
+
+    const facts = buildTextLayoutFacts(engine, {
+      overflow: engine.overflow,
+      hasOverflow: engine.hasOverflow,
+    });
+
+    expect(facts.columnCount).toBe(1);
+    expect(facts.lineCount).toBe(1);
+    expect(facts.lines).toHaveLength(1);
+    const line = facts.lines[0];
+    if (line === undefined) throw new Error("line missing");
+    expect(line).toMatchObject({ columnIndex: 0, lineIndex: 0, startOffset: 0 });
+    expect(line.endOffset).toBeGreaterThan(0);
+    expect(line.x).toBe(0);
+    expect(line.y).toBe(0);
+    expect(line.width).toBeGreaterThan(0);
+    expect(line.height).toBeGreaterThan(0);
   });
 });
