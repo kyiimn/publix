@@ -4,46 +4,47 @@
 
 읽기(`readOnlyHint`) — 문서를 변경하지 않는다:
 
-| 도구 | 입력 | 반환 |
-| --- | --- | --- |
-| `layouts.list` | — | lock 중 지면 후보 |
-| `fonts.list` | — | 활성 폰트 자원 (코드 읽기 계약, isUse만) |
-| `colors.list` | — | 활성 색상 자원 (등록 CMYK명) |
-| `styles.list` | — | 활성 텍스트 스타일 프리셋 |
-| `units.get` | — | 회사 크기 단위 설정 (미설정 시 `defaults` 폴백) |
-| `sessions.list` | — | 이 에이전트가 페어링된 세션 |
-| `session.info` | sessionKey, layoutUid | revision·pageCount·mode·activePage |
-| `document.summary` | sessionKey, layoutUid | `DocumentSummary` (프레임마다 `position` 주의) |
-| `page.get` | sessionKey, pageId | `PageData` |
-| `frame.get` | sessionKey, frameId | `FrameData` |
-| `text.get` | sessionKey, frameId | 전체 컨텐츠 모델(run 스타일 포함) + `layout` 배치 정보 |
-| `image.get` | sessionKey, frameId | 프레임+이미지 데이터 + `displayRect` |
-| `table.get` | sessionKey, frameId | 프레임+테이블 데이터 + `gridResolution`/`rowHeights`/`colWidths` |
-| `thread.get` | sessionKey, frameId | `ThreadFrameState` (prev/next/isOverset) |
+| 도구               | 입력                              | 반환                                                                                               |
+| ------------------ | --------------------------------- | -------------------------------------------------------------------------------------------------- |
+| `layouts.list`     | —                                 | lock 중 지면 후보                                                                                  |
+| `fonts.list`       | —                                 | 활성 폰트 자원 (코드 읽기 계약, isUse만)                                                           |
+| `colors.list`      | —                                 | 활성 색상 자원 (등록 CMYK명)                                                                       |
+| `styles.list`      | —                                 | 활성 텍스트 스타일 프리셋                                                                          |
+| `units.get`        | —                                 | 회사 크기 단위 설정 (미설정 시 `defaults` 폴백)                                                    |
+| `sessions.list`    | —                                 | 이 에이전트가 페어링된 세션                                                                        |
+| `session.info`     | sessionKey, layoutUid             | revision·pageCount·mode·activePage                                                                 |
+| `document.summary` | sessionKey, layoutUid             | `DocumentSummary` (프레임마다 `position` 주의)                                                     |
+| `page.get`         | sessionKey, pageId                | `PageData`                                                                                         |
+| `frame.get`        | sessionKey, frameId               | `FrameData`                                                                                        |
+| `text.get`         | sessionKey, frameId               | 전체 컨텐츠 모델(run 스타일 포함) + `layout` 배치 정보                                             |
+| `text.charRects`   | sessionKey, frameId, start?, end? | 오프셋 구간(`[start, end)`, 최대 500자) 글자별 mm 좌표(`rect`) + `visible` / `overflowStartOffset` |
+| `image.get`        | sessionKey, frameId               | 프레임+이미지 데이터 + `displayRect`                                                               |
+| `table.get`        | sessionKey, frameId               | 프레임+테이블 데이터 + `gridResolution`/`rowHeights`/`colWidths`                                   |
+| `thread.get`       | sessionKey, frameId               | `ThreadFrameState` (prev/next/isOverset)                                                           |
 
 쓰기 — 공통 인자 `sessionKey, baseRevision, idempotencyKey, intent`:
 
-| 도구 | 대상 인자 | 결과 |
-| --- | --- | --- |
-| `frame.move` | `id, left, top` | `ApplyResult` |
-| `frame.resize` | `id, width, height` | 〃 |
-| `frame.setProps` | `id, role?, visible?, lock?, zIndex?, rotation?, backgroundColor?, backgroundOpacity?, border*Width?, borderColor?, borderStyle?, padding*?, convertPosition?('static'\|'absolute' — 렌더링된 비-락업 프레임만, 좌표 단위계가 함께 변환됨)` | 〃 |
-| `frame.reorder` | `frameIds[], parentId, anchor{frameId, position}` | 〃 — id 기반 z 재정렬 |
-| `frame.crossPage` | `frameIds[], crossPageCount?, crossPageDestWidth?, crossPageDestWidthMm?, placement?` | 〃 — 면 걸침 |
-| `frame.create` | `parentId, type, rect, position?, role?, zIndex?, content?` | 〃 + `createdIds` |
-| `frame.delete` | `id` (사람 승인) | 〃 + `deletedIds` |
-| `page.setProps` | `id, width?, height?, columns?, gap?, padding*, pageNumber?, pageStart?, spreadPages?` | 〃 |
-| `text.replace` / `text.style` | `id, content` | 〃 |
-| `text.setProps` | `id, column?, gap?` (프레임 내부 단 그리드 — `PageData.columns`/`gap`과 동일 형식, column·gap 중 하나 이상 필수) | 〃 |
-| `image.setProps` | `id, x?, y?, width?, height?, dpi?, url?, zIndex?, textWrapMode?, textWrapOffset?, objectFit?` | 〃 |
-| `table.edit` | `id, edit{kind, ...}` | 〃 |
-| `thread.link` | `sourceId, targetId, position?, force?` | 〃 |
-| `thread.unlink` | `frameIds[]` | 〃 |
-| `thread.split` | `id, at('before'\|'after')` | 〃 |
-| `lockup.create` | `frameIds[]` (≥2) | 〃 |
-| `lockup.disband` | `lockupId?` 또는 `frameIds[]` | 〃 |
-| `batch.apply` | `ops[]` | 〃 |
-| `undo` | `historyId?` | revision·historyId |
+| 도구                          | 대상 인자                                                                                                                                                                                                                                   | 결과                  |
+| ----------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------- |
+| `frame.move`                  | `id, left, top`                                                                                                                                                                                                                             | `ApplyResult`         |
+| `frame.resize`                | `id, width, height`                                                                                                                                                                                                                         | 〃                    |
+| `frame.setProps`              | `id, role?, visible?, lock?, zIndex?, rotation?, backgroundColor?, backgroundOpacity?, border*Width?, borderColor?, borderStyle?, padding*?, convertPosition?('static'\|'absolute' — 렌더링된 비-락업 프레임만, 좌표 단위계가 함께 변환됨)` | 〃                    |
+| `frame.reorder`               | `frameIds[], parentId, anchor{frameId, position}`                                                                                                                                                                                           | 〃 — id 기반 z 재정렬 |
+| `frame.crossPage`             | `frameIds[], crossPageCount?, crossPageDestWidth?, crossPageDestWidthMm?, placement?`                                                                                                                                                       | 〃 — 면 걸침          |
+| `frame.create`                | `parentId, type, rect, position?, role?, zIndex?, content?`                                                                                                                                                                                 | 〃 + `createdIds`     |
+| `frame.delete`                | `id` (사람 승인)                                                                                                                                                                                                                            | 〃 + `deletedIds`     |
+| `page.setProps`               | `id, width?, height?, columns?, gap?, padding*, pageNumber?, pageStart?, spreadPages?`                                                                                                                                                      | 〃                    |
+| `text.replace` / `text.style` | `id, content`                                                                                                                                                                                                                               | 〃                    |
+| `text.setProps`               | `id, column?, gap?` (프레임 내부 단 그리드 — `PageData.columns`/`gap`과 동일 형식, column·gap 중 하나 이상 필수)                                                                                                                            | 〃                    |
+| `image.setProps`              | `id, x?, y?, width?, height?, dpi?, url?, zIndex?, textWrapMode?, textWrapOffset?, objectFit?`                                                                                                                                              | 〃                    |
+| `table.edit`                  | `id, edit{kind, ...}`                                                                                                                                                                                                                       | 〃                    |
+| `thread.link`                 | `sourceId, targetId, position?, force?`                                                                                                                                                                                                     | 〃                    |
+| `thread.unlink`               | `frameIds[]`                                                                                                                                                                                                                                | 〃                    |
+| `thread.split`                | `id, at('before'\|'after')`                                                                                                                                                                                                                 | 〃                    |
+| `lockup.create`               | `frameIds[]` (≥2)                                                                                                                                                                                                                           | 〃                    |
+| `lockup.disband`              | `lockupId?` 또는 `frameIds[]`                                                                                                                                                                                                               | 〃                    |
+| `batch.apply`                 | `ops[]`                                                                                                                                                                                                                                     | 〃                    |
+| `undo`                        | `historyId?`                                                                                                                                                                                                                                | revision·historyId    |
 
 `ApplyResult = { revision, historyId, appliedOps, inverseOps, warnings, createdIds, deletedIds }`
 
