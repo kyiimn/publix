@@ -137,8 +137,11 @@ export class AgentCredentialService {
    * @param companyUid - Caller's company.
    * @param param - Target credential uid.
    * @param dto - Fields to change.
+   * @param userUid - Optional delegating-user scope; restricts the target to the
+   *   caller's own credentials (self-service).
    * @returns Updated credential metadata.
-   * @throws {HttpError} 404 when the credential is not in the company.
+   * @throws {HttpError} 404 when the credential is not in the company (or not
+   *   owned by the scoped user).
    *
    * @example
    * ```typescript
@@ -149,8 +152,9 @@ export class AgentCredentialService {
     companyUid: string,
     param: AgentCredentialUidParam,
     dto: UpdateAgentCredentialInput,
+    userUid?: string,
   ): Promise<AgentCredentialResponse> => {
-    const existing = await this.requireCredential(companyUid, param.uid);
+    const existing = await this.requireCredential(companyUid, param.uid, userUid);
     const row = await prisma.agentCredential.update({
       where: { uid: param.uid },
       data: {
@@ -172,25 +176,33 @@ export class AgentCredentialService {
    *
    * @param companyUid - Caller's company.
    * @param param - Target credential uid.
+   * @param userUid - Optional delegating-user scope; restricts the target to the
+   *   caller's own credentials (self-service).
    * @returns Nothing.
-   * @throws {HttpError} 404 when the credential is not in the company.
+   * @throws {HttpError} 404 when the credential is not in the company (or not
+   *   owned by the scoped user).
    *
    * @example
    * ```typescript
    * await service.remove(companyUid, { uid });
    * ```
    */
-  remove = async (companyUid: string, param: AgentCredentialUidParam): Promise<void> => {
-    await this.requireCredential(companyUid, param.uid);
+  remove = async (
+    companyUid: string,
+    param: AgentCredentialUidParam,
+    userUid?: string,
+  ): Promise<void> => {
+    await this.requireCredential(companyUid, param.uid, userUid);
     await prisma.agentCredential.delete({ where: { uid: param.uid } });
   };
 
   private requireCredential = async (
     companyUid: string,
     uid: string,
+    userUid?: string,
   ): Promise<CredentialRow> => {
     const row = await prisma.agentCredential.findFirst({
-      where: { uid, companyUid },
+      where: { uid, companyUid, ...(userUid !== undefined && { userUid }) },
       select: SAFE_SELECT,
     });
     if (row === null) {

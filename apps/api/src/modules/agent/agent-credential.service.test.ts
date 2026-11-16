@@ -7,6 +7,7 @@ const mocks = vi.hoisted(() => ({
   create: vi.fn(),
   update: vi.fn(),
   findFirst: vi.fn(),
+  delete: vi.fn(),
   userFindUnique: vi.fn(),
   userFindMany: vi.fn(),
 }));
@@ -18,6 +19,7 @@ vi.mock("@publix/db", () => ({
       create: mocks.create,
       update: mocks.update,
       findFirst: mocks.findFirst,
+      delete: mocks.delete,
     },
     userInfo: {
       findUnique: mocks.userFindUnique,
@@ -60,6 +62,7 @@ describe("AgentCredentialService", () => {
     mocks.create.mockReset();
     mocks.update.mockReset();
     mocks.findFirst.mockReset();
+    mocks.delete.mockReset();
     mocks.userFindUnique.mockReset();
     mocks.userFindMany.mockReset();
   });
@@ -143,5 +146,40 @@ describe("AgentCredentialService", () => {
       where: { uid: "cred-1", companyUid: "company-1" },
       select: expect.any(Object),
     });
+  });
+
+  it("update scopes the ownership check by userUid for self-service", async () => {
+    mocks.findFirst.mockResolvedValue(row());
+    mocks.update.mockResolvedValue(row());
+    mocks.userFindMany.mockResolvedValue([{ uid: "user-1", name: "홍길동" }]);
+
+    await service.update("company-1", { uid: "cred-1" }, { isUse: false }, "user-1");
+
+    expect(mocks.findFirst).toHaveBeenCalledWith({
+      where: { uid: "cred-1", companyUid: "company-1", userUid: "user-1" },
+      select: expect.any(Object),
+    });
+  });
+
+  it("remove scopes the ownership check by userUid for self-service", async () => {
+    mocks.findFirst.mockResolvedValue(row());
+    mocks.delete.mockResolvedValue({});
+
+    await service.remove("company-1", { uid: "cred-1" }, "user-1");
+
+    expect(mocks.findFirst).toHaveBeenCalledWith({
+      where: { uid: "cred-1", companyUid: "company-1", userUid: "user-1" },
+      select: expect.any(Object),
+    });
+    expect(mocks.delete).toHaveBeenCalledWith({ where: { uid: "cred-1" } });
+  });
+
+  it("remove rejects a credential owned by another user", async () => {
+    mocks.findFirst.mockResolvedValue(null);
+
+    await expect(
+      service.remove("company-1", { uid: "cred-1" }, "user-1"),
+    ).rejects.toMatchObject({ code: ErrorCode.NOT_FOUND });
+    expect(mocks.delete).not.toHaveBeenCalled();
   });
 });
