@@ -11,32 +11,37 @@ import {
   type TableCellSelection,
   type TableCellData,
   type TableRowData,
+  type TextInlineData,
 } from "layout-element";
 import type { DocumentData, EditManager } from "layout-element/react";
 import { ErrorCode } from "@publix/core";
-import type {
-  ApplyResult,
-  FrameCreateOp,
-  FrameCrossPageOp,
-  FrameDeleteOp,
-  FrameMoveOp,
-  FrameReorderOp,
-  FrameResizeOp,
-  FrameSetPropsOp,
-  ImageSetPropsOp,
-  LayoutOp,
-  LockupCreateOp,
-  LockupDisbandOp,
-  PageSetPropsOp,
-  TableEditOp,
-  TextReplaceOp,
-  TextStyleOp,
-  ThreadLinkOp,
-  ThreadSplitOp,
-  ThreadUnlinkOp,
+import {
+  layoutOpTargetIds,
+  type ApplyResult,
+  type FrameCreateOp,
+  type FrameCrossPageOp,
+  type FrameDeleteOp,
+  type FrameMoveOp,
+  type FrameReorderOp,
+  type FrameResizeOp,
+  type FrameSetPropsOp,
+  type ImageSetPropsOp,
+  type LayoutOp,
+  type LockupCreateOp,
+  type LockupDisbandOp,
+  type PageSetPropsOp,
+  type TableEditOp,
+  type TextReplaceOp,
+  type TextSetPropsOp,
+  type TextStyleOp,
+  type ThreadLinkOp,
+  type ThreadSplitOp,
+  type ThreadUnlinkOp,
 } from "@publix/dto";
 import { readPageDataFlushed } from "@/lib/read-page-data";
 import { beginMutationBatch, endMutationBatch } from "@/components/editor/mutation-batch";
+import { applyProgressiveRendering } from "@/components/editor/layout-editor-utils";
+import { PROTECTED_ROLES } from "@/components/editor/frame-role";
 import type { SnapshotActor } from "@/hooks/editor/use-editor-history";
 
 /**
@@ -44,9 +49,17 @@ import type { SnapshotActor } from "@/hooks/editor/use-editor-history";
  * compensates for setters that fire no EditManager event, and pushes exactly
  * one undo snapshot per batch (C-4, §7.4, §7.5).
  *
+ * The batch is atomic from the editor's perspective:
+ * - statically-checkable input is validated in a preflight pass before any
+ *   mutation (so an invalid op never leaves partial state behind);
+ * - engine rejections abort the remaining ops and fail the whole batch;
+ * - a failed batch rolls the DOM back to the pre-batch snapshot, so nothing is
+ *   ever applied unless every op succeeded.
+ *
  * Selection-based engine APIs are never used. Structural table edits that the
  * engine only exposes through selection-coordinate APIs are implemented by
- * rewriting `TableData` (id-keyed reconcile) instead.
+ * rewriting `TableData` (id-keyed reconcile) with occupancy maps mirroring the
+ * engine's `_insertRow`/`_deleteRow`/`_insertCol`/`_deleteCol` semantics.
  */
 
 /** Snapshot metadata written by the adapter for agent-driven edits. */
@@ -61,8 +74,8 @@ export type ApplyOpsDeps = {
   manager: EditManager;
   /** Pushes one snapshot for the batch; returns its history id or null when deduped. */
   pushSnapshot: (data: DocumentData, meta: AgentSnapshotMeta) => string | null;
-  /** Returns the most recent snapshot id, used when a batch changed no data. */
-  getLastHistoryId: () => string | null;
+  /** True while an undo/redo restore is in flight — remote ops are rejected then (§7.5). */
+  isRestoring: () => boolean;
   /** Currently focused text frame id — text injection on it is rejected (R-5). */
   focusedTextFrameId: string | null;
   /** Current client-owned revision before this batch. */
@@ -76,7 +89,7 @@ export type ApplyOpsDeps = {
 /** Successful batch application. */
 export type ApplyOpsSuccess = { ok: true; result: ApplyResult };
 
-/** Rejected batch application — nothing was applied (atomic preflight). */
+/** Rejected batch application — nothing was applied (atomic preflight or rollback). */
 export type ApplyOpsFailure = {
   ok: false;
   code: ErrorCode;
@@ -163,6 +176,14 @@ const resolveTable = (
   return null;
 };
 
+const resolveTableCell = (
+  root: LayoutDocumentElement,
+  id: string,
+): LayoutTableCellElement | null => {
+  const target = findById(root, id);
+  return target instanceof LayoutTableCellElement ? target : null;
+};
+
 const resolveContainer = (
   root: LayoutDocumentElement,
   id: string,
@@ -177,8 +198,6 @@ const resolveContainer = (
   }
   return null;
 };
-
-const PROTECTED_ROLES: ReadonlySet<string> = new Set(["ad", "header"]);
 
 /** True when a frame is locked or is a protected role (ad/header), itself or an ancestor. */
 const isProtectedFrame = (frame: LayoutFrameElement): boolean => {
@@ -219,10 +238,10 @@ const fail = (
 
 const toTextContent = (
   content: unknown,
-): string | (string | import("layout-element").TextInlineData)[] | null => {
+): string | (string | TextInlineData)[] | null => {
   if (typeof content === "string") return content;
   if (Array.isArray(content)) {
-    return content as (string | import("layout-element").TextInlineData)[];
+    return content as (string | TextInlineData)[];
   }
   return null;
 };
@@ -284,15 +303,6 @@ const parseCellLabel = (label: string): { row: number; col: number } | null => {
   return { row: row - 1, col: Number(digits) - 1 };
 };
 
-const resolveCellCoord = (
-  root: LayoutDocumentElement,
-  cellId: string,
-): { row: number; col: number } | null => {
-  const target = findById(root, cellId);
-  if (!(target instanceof LayoutTableCellElement)) return null;
-  return parseCellLabel(target.cellLabel);
-};
-
 const normalizeColWidths = (table: LayoutTableElement, columnCount: number): number[] => {
   const raw = table.colWidths;
   if (Array.isArray(raw) && raw.length === columnCount) return [...raw];
@@ -321,9 +331,399 @@ const createEmptyCell = (): TableCellData => ({
   ],
 });
 
+/** Deep-clones table rows so structural rewrites never mutate shared cells. */
+const cloneRows = (rows: readonly TableRowData[]): TableRowData[] =>
+  rows.map((tr) => ({
+    ...tr,
+    children: tr.children.map((td) => ({ ...td, children: [...td.children] })),
+  }));
+
+/**
+ * Computes the logical column count of a table from its row data, accounting
+ * for colspan/rowspan occupancy exactly like the engine's
+ * `computeLogicalColumns` walk.
+ *
+ * @param rows - Table row data (plain `TableRowData[]`).
+ * @returns The maximum logical column index end across all rows (0 for empty).
+ */
+function computeColumnCount(rows: readonly TableRowData[]): number {
+  let maxCol = 0;
+  const occupied: boolean[][] = rows.map(() => []);
+  for (let r = 0; r < rows.length; r += 1) {
+    let logicalCol = 0;
+    for (const td of rows[r]?.children ?? []) {
+      const cs = td.colspan ?? 1;
+      const rs = td.rowspan ?? 1;
+      while (occupied[r]?.[logicalCol]) logicalCol += 1;
+      const end = logicalCol + cs;
+      if (end > maxCol) maxCol = end;
+      for (let dr = 0; dr < rs; dr += 1) {
+        for (let dc = 0; dc < cs; dc += 1) {
+          if (r + dr < rows.length) (occupied[r + dr] ??= [])[logicalCol + dc] = true;
+        }
+      }
+      logicalCol += cs;
+    }
+  }
+  return maxCol;
+}
+
+/**
+ * Builds a downward rowspan coverage map mirroring the engine's `_insertRow` /
+ * `_insertCol` occupancy loop. `covered[r][c]` is true when column `c` of row
+ * `r` is occupied by a rowspan cell that started in an above row.
+ *
+ * @param rows - Table row data.
+ * @param colCount - Logical column count.
+ * @returns A `rows.length × colCount` boolean grid of downward rowspan coverage.
+ * @example
+ * // r0: [A(rowspan 2), B] / r1: [C] (colCount 2) →
+ * // covered[0] = [false, false], covered[1] = [true, false]
+ */
+function buildRowspanCoverage(
+  rows: readonly TableRowData[],
+  colCount: number,
+): boolean[][] {
+  const covered: boolean[][] = rows.map(() => new Array<boolean>(colCount).fill(false));
+  for (let r = 0; r < rows.length; r += 1) {
+    let logicalCol = 0;
+    for (const td of rows[r]?.children ?? []) {
+      const cs = td.colspan ?? 1;
+      const rs = td.rowspan ?? 1;
+      while (logicalCol < colCount && covered[r]?.[logicalCol]) logicalCol += 1;
+      for (let dr = 1; dr < rs; dr += 1) {
+        for (let dc = 0; dc < cs; dc += 1) {
+          if (r + dr < rows.length && logicalCol + dc < colCount) {
+            covered[r + dr]![logicalCol + dc] = true;
+          }
+        }
+      }
+      logicalCol += cs;
+    }
+  }
+  return covered;
+}
+
+/**
+ * Inserts `count` empty rows at a logical row index, mirroring the engine's
+ * `_insertRow` occupancy semantics. Empty cells are placed only in columns not
+ * covered by a rowspan crossing the insert line, and any rowspan cell above the
+ * insert line that crosses it grows to keep spanning.
+ *
+ * @param rows - Table row data.
+ * @param colCount - Logical column count.
+ * @param index - Insert position (validated in `[0, rows.length]` by the caller).
+ * @param count - Number of rows to insert.
+ * @param height - Height for each inserted row.
+ * @returns The new row data (input rows are not mutated).
+ */
+function insertTableRows(
+  rows: readonly TableRowData[],
+  colCount: number,
+  index: number,
+  count: number,
+  height: number,
+): TableRowData[] {
+  const covered = buildRowspanCoverage(rows, colCount);
+  const newRows = cloneRows(rows);
+  const inserted: TableRowData[] = [];
+  const insertOccupied =
+    covered[index] ?? new Array<boolean>(colCount).fill(false);
+  for (let i = 0; i < count; i += 1) {
+    const children: TableCellData[] = [];
+    for (let col = 0; col < colCount; col += 1) {
+      if (insertOccupied[col] === true) continue;
+      children.push(createEmptyCell());
+    }
+    inserted.push({ type: "tr", height, children });
+  }
+  newRows.splice(index, 0, ...inserted);
+  for (let r = 0; r < index; r += 1) {
+    for (const td of newRows[r]?.children ?? []) {
+      const rs = td.rowspan ?? 1;
+      if (rs > 1 && r + rs > index) td.rowspan = rs + count;
+    }
+  }
+  return newRows;
+}
+
+/**
+ * Deletes a logical row, mirroring the engine's `_deleteRow` semantics: a
+ * rowspan cell in the deleted row shrinks by one and moves down, and a rowspan
+ * cell above the deleted line that crossed it shrinks by one.
+ *
+ * @param rows - Table row data.
+ * @param colCount - Logical column count.
+ * @param index - Row index to delete (validated in `[0, rows.length - 1]`).
+ * @returns The new row data (input rows are not mutated).
+ */
+function deleteTableRow(
+  rows: readonly TableRowData[],
+  colCount: number,
+  index: number,
+): TableRowData[] {
+  const newRows = cloneRows(rows);
+
+  const occupiedForRow = new Array<boolean>(colCount).fill(false);
+  for (let r = 0; r < index; r += 1) {
+    let lc = 0;
+    for (const td of newRows[r]?.children ?? []) {
+      const cs = td.colspan ?? 1;
+      const rs = td.rowspan ?? 1;
+      while (lc < colCount && occupiedForRow[lc]) lc += 1;
+      for (let dc = 0; dc < cs; dc += 1) {
+        if (r + rs > index) occupiedForRow[lc + dc] = true;
+      }
+      lc += cs;
+    }
+  }
+
+  const movedCells: { td: TableCellData; logicalCol: number }[] = [];
+  let logicalCol = 0;
+  for (const td of newRows[index]?.children ?? []) {
+    const cs = td.colspan ?? 1;
+    const rs = td.rowspan ?? 1;
+    while (logicalCol < colCount && occupiedForRow[logicalCol]) logicalCol += 1;
+    if (rs > 1 && index + 1 < newRows.length) {
+      movedCells.push({ td: { ...td, rowspan: rs - 1 }, logicalCol });
+    }
+    logicalCol += cs;
+  }
+
+  const targetOccupied = new Array<boolean>(colCount).fill(false);
+  for (let r = 0; r < index; r += 1) {
+    let lc = 0;
+    for (const td of newRows[r]?.children ?? []) {
+      const cs = td.colspan ?? 1;
+      const rs = td.rowspan ?? 1;
+      while (lc < colCount && targetOccupied[lc]) lc += 1;
+      const newRs = r + rs > index ? rs - 1 : rs;
+      if (r + newRs > index + 1) {
+        for (let dc = 0; dc < cs; dc += 1) targetOccupied[lc + dc] = true;
+      }
+      lc += cs;
+    }
+  }
+
+  for (const { td, logicalCol: cellLogicalCol } of movedCells) {
+    const targetRow = newRows[index + 1];
+    if (targetRow === undefined) continue;
+    let insertIdx = 0;
+    let accumCol = 0;
+    for (let c = 0; c < targetRow.children.length; c += 1) {
+      while (accumCol < colCount && targetOccupied[accumCol]) accumCol += 1;
+      const cs = targetRow.children[c]?.colspan ?? 1;
+      if (accumCol >= cellLogicalCol) break;
+      accumCol += cs;
+      insertIdx = c + 1;
+    }
+    targetRow.children.splice(insertIdx, 0, td);
+  }
+
+  for (let r = 0; r < index; r += 1) {
+    for (const td of newRows[r]?.children ?? []) {
+      const rs = td.rowspan ?? 1;
+      if (rs > 1 && r + rs > index) td.rowspan = rs - 1;
+    }
+  }
+
+  newRows.splice(index, 1);
+  return newRows;
+}
+
+/**
+ * Inserts an empty column at a logical column index, mirroring the engine's
+ * `_insertCol` semantics. A cell grows to absorb the new column only when the
+ * insert position is STRICTLY inside its span (`cellStart < index < cellEnd`);
+ * when `index === cellStart` the engine inserts before the cell (clones it,
+ * never grows it), and when `index === cellEnd` it inserts after it. A cut
+ * cell that also has rowspan propagates absorption to every row it spans below,
+ * so those covered rows receive no spurious empty cell.
+ *
+ * @param rows - Table row data.
+ * @param colCount - Logical column count.
+ * @param index - Insert position (validated in `[0, colCount]` by the caller).
+ * @returns The new row data (input rows are not mutated).
+ * @example
+ * // A(rowspan 2, colspan 2) at r0c0, B at r0c2, C at r1c2, insert at index 1:
+ * // A absorbs the column (colspan 3), r1 stays [C] (no empty cell added).
+ */
+function insertTableColumn(
+  rows: readonly TableRowData[],
+  colCount: number,
+  index: number,
+): TableRowData[] {
+  const covered = buildRowspanCoverage(rows, colCount);
+  const newRows = cloneRows(rows);
+  // Pass 1 (old-grid walk): find every cell the insert position cuts STRICTLY
+  // through (cellStart < index < cellEnd). Such a cell absorbs the new column
+  // and — when it also has rowspan — its home row AND every row it spans below
+  // absorb it too.
+  const absorbed = new Array<boolean>(newRows.length).fill(false);
+  for (let r = 0; r < newRows.length; r += 1) {
+    let logicalCol = 0;
+    for (const td of newRows[r]!.children) {
+      while (logicalCol < colCount && covered[r]?.[logicalCol]) logicalCol += 1;
+      const cs = td.colspan ?? 1;
+      const rs = td.rowspan ?? 1;
+      if (cs > 1 && logicalCol < index && logicalCol + cs > index) {
+        for (let dr = 0; dr < rs && r + dr < newRows.length; dr += 1) {
+          absorbed[r + dr] = true;
+        }
+      }
+      logicalCol += cs;
+    }
+  }
+  // Pass 2: rebuild each row — grow cut cells, insert one empty cell at the new
+  // column only in rows that did NOT absorb it (home rows of cut cells and rows
+  // covered by a cut cell's rowspan absorb it and must not receive a new cell).
+  for (let r = 0; r < newRows.length; r += 1) {
+    const row = newRows[r]!;
+    let logicalCol = 0;
+    const newChildren: TableCellData[] = [];
+    let inserted = false;
+    for (const td of row.children) {
+      while (logicalCol < colCount && covered[r]?.[logicalCol]) logicalCol += 1;
+      const cs = td.colspan ?? 1;
+      const cellStart = logicalCol;
+      const cellEnd = cellStart + cs;
+      if (cellStart < index && cellEnd > index) {
+        newChildren.push({ ...td, colspan: cs + 1 });
+      } else if (!inserted && !absorbed[r] && cellStart >= index) {
+        newChildren.push(createEmptyCell());
+        newChildren.push(td);
+        inserted = true;
+      } else {
+        newChildren.push(td);
+      }
+      logicalCol = cellEnd;
+    }
+    if (!inserted && !absorbed[r]) newChildren.push(createEmptyCell());
+    row.children = newChildren;
+  }
+  return newRows;
+}
+
+/**
+ * Deletes a logical column, mirroring the engine's `planColumnDelete`: a
+ * colspan cell covering the deleted column shrinks by one (or is removed when
+ * its span becomes zero), and rowspan occupancy is tracked row by row.
+ *
+ * @param rows - Table row data.
+ * @param colCount - Logical column count.
+ * @param index - Column index to delete (validated in `[0, colCount - 1]`).
+ * @returns The new row data (input rows are not mutated).
+ */
+function deleteTableColumn(
+  rows: readonly TableRowData[],
+  colCount: number,
+  index: number,
+): TableRowData[] {
+  const newRows = cloneRows(rows);
+  const rowspanRemaining = new Array<number>(colCount).fill(0);
+  for (const tr of newRows) {
+    let logicalCol = 0;
+    const newChildren: TableCellData[] = [];
+    for (const td of tr.children) {
+      while (logicalCol < colCount && (rowspanRemaining[logicalCol] ?? 0) > 0) {
+        logicalCol += 1;
+      }
+      const cs = td.colspan ?? 1;
+      const rs = td.rowspan ?? 1;
+      if (logicalCol <= index && logicalCol + cs > index) {
+        if (cs > 1) newChildren.push({ ...td, colspan: cs - 1 });
+      } else {
+        newChildren.push(td);
+      }
+      if (rs > 1) {
+        for (let dc = 0; dc < cs; dc += 1) {
+          const col = logicalCol + dc;
+          if (col < rowspanRemaining.length) {
+            rowspanRemaining[col] = Math.max(rowspanRemaining[col] ?? 0, rs);
+          }
+        }
+      }
+      logicalCol += cs;
+    }
+    for (let c = 0; c < rowspanRemaining.length; c += 1) {
+      if ((rowspanRemaining[c] ?? 0) > 0) rowspanRemaining[c] = (rowspanRemaining[c] ?? 0) - 1;
+    }
+    tr.children = newChildren;
+  }
+  return newRows;
+}
+
+/** Maps a frame's children content model to the closest `frame.create` content type. */
+const determineContentType = (children: FrameData["children"]): FrameCreateOp["type"] => {
+  if (Array.isArray(children)) return "frame";
+  if (children === undefined || children === null) return "frame";
+  if (children.type === "text-frame") return "text-frame";
+  if (children.type === "image") return "image";
+  if (children.type === "table") return "table";
+  return "frame";
+};
+
+/** A table cell region in logical grid coordinates (`end` is exclusive). */
+type TableRegion = {
+  rowStart: number;
+  rowEnd: number;
+  colStart: number;
+  colEnd: number;
+};
+
+/**
+ * Collects the ids of every cell occupying a logical grid region, used to build
+ * a faithful `cell.merge` inverse after a `cell.unmerge`.
+ */
+const collectCellIdsInRegion = (table: LayoutTableElement, region: TableRegion): string[] => {
+  const rows = table.rows;
+  const ids: string[] = [];
+  const occupied: boolean[][] = rows.map(() => []);
+  for (let r = 0; r < rows.length; r += 1) {
+    let logicalCol = 0;
+    for (const td of rows[r]?.children ?? []) {
+      const cs = td.colspan ?? 1;
+      const rs = td.rowspan ?? 1;
+      while (occupied[r]?.[logicalCol]) logicalCol += 1;
+      if (
+        r >= region.rowStart &&
+        r < region.rowEnd &&
+        logicalCol < region.colEnd &&
+        logicalCol + cs > region.colStart &&
+        td.id !== undefined
+      ) {
+        ids.push(td.id);
+      }
+      for (let dr = 0; dr < rs; dr += 1) {
+        for (let dc = 0; dc < cs; dc += 1) {
+          if (r + dr < rows.length) (occupied[r + dr] ??= [])[logicalCol + dc] = true;
+        }
+      }
+      logicalCol += cs;
+    }
+  }
+  return ids;
+};
+
+/** Preflight result for a `table.edit` op — validation done before any mutation. */
+type TablePlan =
+  | { kind: "cell.merge"; selection: TableCellSelection; anchorCellId: string }
+  | { kind: "cell.unmerge"; coord: { row: number; col: number } }
+  | { kind: "cell.setContent"; cell: LayoutTableCellElement; content: string }
+  | { kind: "row.insert"; index: number; count: number; height?: number }
+  | { kind: "row.delete"; index: number }
+  | { kind: "column.insert"; index: number; width?: number }
+  | { kind: "column.delete"; index: number };
+
 type PlannedOp =
   | { kind: "frame"; op: FrameMoveOp | FrameResizeOp | FrameSetPropsOp; frame: LayoutFrameElement }
-  | { kind: "text"; op: TextReplaceOp | TextStyleOp; textFrame: LayoutTextFrameElement }
+  | {
+      kind: "text";
+      op: TextReplaceOp | TextStyleOp;
+      textFrame: LayoutTextFrameElement;
+      content: string | (string | TextInlineData)[];
+    }
+  | { kind: "textSetProps"; op: TextSetPropsOp; textFrame: LayoutTextFrameElement }
   | {
       kind: "frameCreate";
       op: FrameCreateOp;
@@ -333,7 +733,7 @@ type PlannedOp =
   | { kind: "frameDelete"; op: FrameDeleteOp; frame: LayoutFrameElement }
   | { kind: "page"; op: PageSetPropsOp; page: LayoutPageElement }
   | { kind: "image"; op: ImageSetPropsOp; image: LayoutImageElement }
-  | { kind: "table"; op: TableEditOp; table: LayoutTableElement }
+  | { kind: "table"; op: TableEditOp; table: LayoutTableElement; plan: TablePlan }
   | { kind: "threadLink"; op: ThreadLinkOp }
   | { kind: "threadUnlink"; op: ThreadUnlinkOp }
   | { kind: "threadSplit"; op: ThreadSplitOp }
@@ -344,7 +744,9 @@ type PlannedOp =
 
 /**
  * Applies a batch of ops atomically from the editor's perspective: preflight
- * resolves every target, mutation is batched, and one snapshot is pushed.
+ * resolves every target and validates all statically-checkable input, mutation
+ * is batched, a failure rolls back to the pre-batch snapshot, and exactly one
+ * snapshot is pushed on success.
  *
  * @param deps - Mounted element/manager plus snapshot hooks and current revision.
  * @param ops - Id-addressed ops to apply in order.
@@ -355,7 +757,7 @@ type PlannedOp =
  * @example
  * ```typescript
  * const outcome = applyLayoutOps(
- *   { element, manager, pushSnapshot, getLastHistoryId, focusedTextFrameId, revision },
+ *   { element, manager, pushSnapshot, isRestoring, focusedTextFrameId, revision },
  *   [{ op: "frame.move", id: "f1", left: 12, top: 40 }],
  *   "기사 프레임을 2단 위치로 이동",
  *   "ag_123",
@@ -364,36 +766,21 @@ type PlannedOp =
  * return { ok: true, revision: outcome.result.revision, historyId: outcome.result.historyId };
  * ```
  */
-/** Ids whose containing page must be mounted before a DOM-resolved edit. */
-const mountIds = (op: LayoutOp): string[] => {
-  switch (op.op) {
-    case "frame.create":
-      return [op.parentId];
-    case "thread.link":
-      return [op.sourceId, op.targetId];
-    case "thread.unlink":
-    case "lockup.create":
-    case "lockup.disband":
-      return op.frameIds;
-    case "frame.reorder":
-      return [...op.frameIds, op.anchor.frameId];
-    case "frame.crossPage":
-      return op.frameIds;
-    default:
-      return [op.id];
-  }
-};
-
 export const applyLayoutOps = (
   deps: ApplyOpsDeps,
   ops: LayoutOp[],
   intent: string,
   agentKey: string,
 ): ApplyOpsOutcome => {
+  if (deps.isRestoring()) {
+    return fail(ErrorCode.OP_NOT_ALLOWED, "Undo/redo restore in progress", deps.revision);
+  }
+
   const planned: PlannedOp[] = [];
 
+  // ── Preflight: resolve + validate everything before any mutation (atomic). ──
   for (const op of ops) {
-    for (const id of mountIds(op)) deps.ensureMounted(id);
+    for (const id of layoutOpTargetIds(op)) deps.ensureMounted(id);
     switch (op.op) {
       case "text.replace":
       case "text.style": {
@@ -415,7 +802,40 @@ export const applyLayoutOps = (
             deps.revision,
           );
         }
-        planned.push({ kind: "text", op, textFrame });
+        const content = toTextContent(op.content);
+        if (content === null) {
+          return fail(ErrorCode.OP_INVALID, `Invalid text content: ${op.id}`, deps.revision);
+        }
+        planned.push({ kind: "text", op, textFrame, content });
+        break;
+      }
+      case "text.setProps": {
+        const textFrame = resolveTextFrame(deps.element, op.id);
+        if (textFrame === null) {
+          return fail(ErrorCode.OP_INVALID, `Unknown text target: ${op.id}`, deps.revision);
+        }
+        if (deps.focusedTextFrameId === textFrame.id) {
+          return fail(
+            ErrorCode.TEXT_FOCUSED,
+            `Text frame is being edited: ${op.id}`,
+            deps.revision,
+          );
+        }
+        if (isProtectedTarget(textFrame)) {
+          return fail(
+            ErrorCode.OP_NOT_ALLOWED,
+            `Text frame is locked or protected: ${op.id}`,
+            deps.revision,
+          );
+        }
+        if (op.column === undefined && op.gap === undefined) {
+          return fail(
+            ErrorCode.OP_INVALID,
+            `text.setProps requires column or gap: ${op.id}`,
+            deps.revision,
+          );
+        }
+        planned.push({ kind: "textSetProps", op, textFrame });
         break;
       }
       case "frame.move":
@@ -427,6 +847,42 @@ export const applyLayoutOps = (
         }
         if (op.op === "frame.setProps" && op.role !== undefined && !isFrameRole(op.role)) {
           return fail(ErrorCode.OP_INVALID, `Unknown frame role: ${op.role}`, deps.revision);
+        }
+        if (
+          op.op === "frame.setProps" &&
+          op.role !== undefined &&
+          PROTECTED_ROLES.has(op.role as FrameRole)
+        ) {
+          return fail(
+            ErrorCode.OP_NOT_ALLOWED,
+            "Protected role assignment is not allowed",
+            deps.revision,
+          );
+        }
+        if (op.op === "frame.resize" && deps.manager.getLockupOfFrame(op.id) !== undefined) {
+          return fail(
+            ErrorCode.OP_NOT_ALLOWED,
+            "Resizing a lockup member is not supported; disband the lockup first",
+            deps.revision,
+          );
+        }
+        if (
+          op.op === "frame.setProps" &&
+          op.convertPosition !== undefined &&
+          deps.manager.getLockupOfFrame(op.id) !== undefined
+        ) {
+          return fail(
+            ErrorCode.OP_NOT_ALLOWED,
+            "Converting a lockup member's position is not supported; disband the lockup first",
+            deps.revision,
+          );
+        }
+        if (op.op === "frame.setProps" && op.convertPosition !== undefined && frame.parentModel === undefined) {
+          return fail(
+            ErrorCode.OP_NOT_ALLOWED,
+            "Frame is not connected/rendered; cannot convert position",
+            deps.revision,
+          );
         }
         if (isProtectedFrame(frame)) {
           return fail(
@@ -449,6 +905,13 @@ export const applyLayoutOps = (
         }
         if (op.role !== undefined && !isFrameRole(op.role)) {
           return fail(ErrorCode.OP_INVALID, `Unknown frame role: ${op.role}`, deps.revision);
+        }
+        if (op.role !== undefined && PROTECTED_ROLES.has(op.role as FrameRole)) {
+          return fail(
+            ErrorCode.OP_NOT_ALLOWED,
+            "Protected role assignment is not allowed",
+            deps.revision,
+          );
         }
         if (isProtectedTarget(container)) {
           return fail(
@@ -514,7 +977,154 @@ export const applyLayoutOps = (
             deps.revision,
           );
         }
-        planned.push({ kind: "table", op, table });
+        const edit = op.edit;
+        if (edit.kind === "cell.merge") {
+          const coords: { row: number; col: number }[] = [];
+          let anchorCellId = "";
+          let minRow = Number.POSITIVE_INFINITY;
+          let minCol = Number.POSITIVE_INFINITY;
+          for (const cellId of edit.cellIds) {
+            const cell = resolveTableCell(deps.element, cellId);
+            if (cell === null || cell.closest("x-layout-table") !== table) {
+              return fail(
+                ErrorCode.OP_INVALID,
+                `Cell is not in table ${op.id}: ${cellId}`,
+                deps.revision,
+              );
+            }
+            const coord = parseCellLabel(cell.cellLabel);
+            if (coord === null) {
+              return fail(
+                ErrorCode.OP_INVALID,
+                `Cell has no grid coordinate: ${cellId}`,
+                deps.revision,
+              );
+            }
+            coords.push(coord);
+            if (coord.row < minRow || (coord.row === minRow && coord.col < minCol)) {
+              minRow = coord.row;
+              minCol = coord.col;
+              anchorCellId = cellId;
+            }
+          }
+          const rows = coords.map((c) => c.row);
+          const cols = coords.map((c) => c.col);
+          const anchor = { row: Math.min(...rows), col: Math.min(...cols) };
+          const focus = { row: Math.max(...rows), col: Math.max(...cols) };
+          const selection: TableCellSelection = { mode: "range", anchor, focus };
+          planned.push({
+            kind: "table",
+            op,
+            table,
+            plan: { kind: "cell.merge", selection, anchorCellId },
+          });
+        } else if (edit.kind === "cell.unmerge") {
+          const cell = resolveTableCell(deps.element, edit.cellId);
+          if (cell === null || cell.closest("x-layout-table") !== table) {
+            return fail(
+              ErrorCode.OP_INVALID,
+              `Cell is not in table ${op.id}: ${edit.cellId}`,
+              deps.revision,
+            );
+          }
+          const coord = parseCellLabel(cell.cellLabel);
+          if (coord === null) {
+            return fail(
+              ErrorCode.OP_INVALID,
+              `Cell has no grid coordinate: ${edit.cellId}`,
+              deps.revision,
+            );
+          }
+          planned.push({
+            kind: "table",
+            op,
+            table,
+            plan: { kind: "cell.unmerge", coord },
+          });
+        } else if (edit.kind === "cell.setContent") {
+          const cell = resolveTableCell(deps.element, edit.cellId);
+          if (cell === null || cell.closest("x-layout-table") !== table) {
+            return fail(
+              ErrorCode.OP_INVALID,
+              `Cell is not in table ${op.id}: ${edit.cellId}`,
+              deps.revision,
+            );
+          }
+          planned.push({
+            kind: "table",
+            op,
+            table,
+            plan: { kind: "cell.setContent", cell, content: edit.content },
+          });
+        } else {
+          const tableRows = table.rows;
+          const colCount = table.gridResolution?.colCount ?? computeColumnCount(tableRows);
+          if (colCount === 0) {
+            return fail(ErrorCode.OP_INVALID, `Table has no columns: ${op.id}`, deps.revision);
+          }
+          if (edit.kind === "row.insert") {
+            if (edit.index > tableRows.length) {
+              return fail(
+                ErrorCode.OP_INVALID,
+                `Row insert index out of range: ${edit.index}`,
+                deps.revision,
+              );
+            }
+            planned.push({
+              kind: "table",
+              op,
+              table,
+              plan: {
+                kind: "row.insert",
+                index: edit.index,
+                count: edit.count ?? 1,
+                height: edit.height,
+              },
+            });
+          } else if (edit.kind === "row.delete") {
+            if (tableRows.length <= 1 || edit.index >= tableRows.length) {
+              return fail(
+                ErrorCode.OP_INVALID,
+                `Row delete index out of range or last row: ${edit.index}`,
+                deps.revision,
+              );
+            }
+            planned.push({
+              kind: "table",
+              op,
+              table,
+              plan: { kind: "row.delete", index: edit.index },
+            });
+          } else if (edit.kind === "column.insert") {
+            if (edit.index > colCount) {
+              return fail(
+                ErrorCode.OP_INVALID,
+                `Column insert index out of range: ${edit.index}`,
+                deps.revision,
+              );
+            }
+            planned.push({
+              kind: "table",
+              op,
+              table,
+              plan: { kind: "column.insert", index: edit.index, width: edit.width },
+            });
+          } else {
+            if (colCount <= 1 || edit.index >= colCount) {
+              return fail(
+                ErrorCode.OP_INVALID,
+                `Column delete index out of range or last column: ${edit.index}`,
+                deps.revision,
+              );
+            }
+            planned.push({
+              kind: "table",
+              op,
+              table,
+              plan: { kind: "column.delete", index: edit.index },
+            });
+          }
+        }
         break;
       }
       case "thread.link": {
@@ -538,18 +1148,41 @@ export const applyLayoutOps = (
         break;
       }
       case "thread.unlink":
+        for (const frameId of op.frameIds) {
+          if (resolveTextFrame(deps.element, frameId) === null) {
+            return fail(ErrorCode.OP_INVALID, `Unknown thread target: ${frameId}`, deps.revision);
+          }
+        }
         planned.push({ kind: "threadUnlink", op });
         break;
       case "thread.split":
+        if (resolveTextFrame(deps.element, op.id) === null) {
+          return fail(ErrorCode.OP_INVALID, `Unknown thread target: ${op.id}`, deps.revision);
+        }
         planned.push({ kind: "threadSplit", op });
         break;
       case "frame.reorder":
+        for (const frameId of [...op.frameIds, op.anchor.frameId]) {
+          if (resolveFrame(deps.element, frameId) === null) {
+            return fail(ErrorCode.OP_INVALID, `Unknown frame target: ${frameId}`, deps.revision);
+          }
+        }
         planned.push({ kind: "frameReorder", op });
         break;
       case "frame.crossPage":
+        for (const frameId of op.frameIds) {
+          if (resolveFrame(deps.element, frameId) === null) {
+            return fail(ErrorCode.OP_INVALID, `Unknown frame target: ${frameId}`, deps.revision);
+          }
+        }
         planned.push({ kind: "frameCrossPage", op });
         break;
       case "lockup.create":
+        for (const frameId of op.frameIds) {
+          if (resolveFrame(deps.element, frameId) === null) {
+            return fail(ErrorCode.OP_INVALID, `Unknown lockup frame: ${frameId}`, deps.revision);
+          }
+        }
         planned.push({ kind: "lockupCreate", op });
         break;
       case "lockup.disband":
@@ -566,17 +1199,22 @@ export const applyLayoutOps = (
   const deletedIds: string[] = [];
   let docPatch: Pick<PageSetPropsOp, "pageStart" | "spreadPages"> = {};
 
+  // Pre-batch snapshot for atomic rollback.
+  const before = readPageDataFlushed(deps.element);
+
+  let firstFailure: ApplyOpsFailure | null = null;
+  const abort = (code: ErrorCode, message: string): void => {
+    firstFailure = fail(code, message, deps.revision);
+  };
+
   beginMutationBatch();
   try {
     for (const item of planned) {
+      if (firstFailure !== null) break;
       switch (item.kind) {
         case "text": {
-          const content = toTextContent(item.op.content);
-          if (content === null) {
-            return fail(ErrorCode.OP_INVALID, `Invalid text content: ${item.op.id}`, deps.revision);
-          }
           const previous = item.textFrame.content;
-          item.textFrame.content = content;
+          item.textFrame.content = item.content;
           deps.manager.notifyTextChange(item.textFrame);
           inverseOps.unshift({
             op: item.op.op === "text.style" ? "text.style" : "text.replace",
@@ -585,19 +1223,56 @@ export const applyLayoutOps = (
           });
           break;
         }
+        case "textSetProps": {
+          const textFrame = item.textFrame;
+          const op = item.op;
+          const previousData = textFrame.data;
+          textFrame.data = {
+            ...previousData,
+            ...(op.column !== undefined && { column: op.column }),
+            ...(op.gap !== undefined && { gap: op.gap }),
+          };
+          deps.manager.notifyTextChange(textFrame);
+          inverseOps.unshift({
+            op: "text.setProps",
+            id: op.id,
+            ...(previousData.column !== undefined && { column: previousData.column }),
+            ...(previousData.gap !== undefined && { gap: previousData.gap }),
+          });
+          if (previousData.column === undefined && op.column !== undefined) {
+            warnings.push(
+              "text.setProps column inverse cannot express unset; client history owns rollback",
+            );
+          }
+          if (previousData.gap === undefined && op.gap !== undefined) {
+            warnings.push(
+              "text.setProps gap inverse cannot express unset; client history owns rollback",
+            );
+          }
+          break;
+        }
         case "frame": {
           const frame = item.frame;
           switch (item.op.op) {
-            case "frame.move":
-              inverseOps.unshift({
-                op: "frame.move",
-                id: item.op.id,
-                left: frame.left,
-                top: frame.top,
-              });
-              frame.left = item.op.left;
-              frame.top = item.op.top;
+            case "frame.move": {
+              const lockup = deps.manager.getLockupOfFrame(item.op.id);
+              const deltaLeft = item.op.left - frame.left;
+              const deltaTop = item.op.top - frame.top;
+              const memberIds = lockup !== undefined ? lockup.memberIds : [item.op.id];
+              for (const memberId of memberIds) {
+                const member = resolveFrame(deps.element, memberId);
+                if (member === null) continue;
+                inverseOps.unshift({
+                  op: "frame.move",
+                  id: memberId,
+                  left: member.left,
+                  top: member.top,
+                });
+                member.left = member.left + deltaLeft;
+                member.top = member.top + deltaTop;
+              }
               break;
+            }
             case "frame.resize":
               inverseOps.unshift({
                 op: "frame.resize",
@@ -608,42 +1283,59 @@ export const applyLayoutOps = (
               frame.width = item.op.width;
               frame.height = item.op.height;
               break;
-            case "frame.setProps":
-              inverseOps.unshift({
+            case "frame.setProps": {
+              const op = item.op;
+              const prior: FrameSetPropsOp = {
                 op: "frame.setProps",
-                id: item.op.id,
+                id: op.id,
                 role: frame.role,
                 visible: frame.visible,
                 lock: frame.lock,
                 zIndex: frame.zIndex,
-                ...(frame.rotation !== undefined && { rotation: frame.rotation }),
-                ...(frame.backgroundColor !== undefined && { backgroundColor: frame.backgroundColor }),
-                ...(frame.backgroundOpacity !== undefined && { backgroundOpacity: frame.backgroundOpacity }),
-                ...(frame.borderTopWidth !== undefined && { borderTopWidth: frame.borderTopWidth }),
-                ...(frame.borderRightWidth !== undefined && { borderRightWidth: frame.borderRightWidth }),
-                ...(frame.borderBottomWidth !== undefined && { borderBottomWidth: frame.borderBottomWidth }),
-                ...(frame.borderLeftWidth !== undefined && { borderLeftWidth: frame.borderLeftWidth }),
-                ...(frame.paddingTop !== undefined && { paddingTop: frame.paddingTop }),
-                ...(frame.paddingRight !== undefined && { paddingRight: frame.paddingRight }),
-                ...(frame.paddingBottom !== undefined && { paddingBottom: frame.paddingBottom }),
-                ...(frame.paddingLeft !== undefined && { paddingLeft: frame.paddingLeft }),
-              });
-              if (item.op.role !== undefined) frame.role = item.op.role as FrameRole;
-              if (item.op.visible !== undefined) frame.visible = item.op.visible;
-              if (item.op.lock !== undefined) frame.lock = item.op.lock;
-              if (item.op.zIndex !== undefined) frame.zIndex = item.op.zIndex;
-              if (item.op.rotation !== undefined) frame.rotation = item.op.rotation;
-              if (item.op.backgroundColor !== undefined) frame.backgroundColor = item.op.backgroundColor;
-              if (item.op.backgroundOpacity !== undefined) frame.backgroundOpacity = item.op.backgroundOpacity;
-              if (item.op.borderTopWidth !== undefined) frame.borderTopWidth = item.op.borderTopWidth;
-              if (item.op.borderRightWidth !== undefined) frame.borderRightWidth = item.op.borderRightWidth;
-              if (item.op.borderBottomWidth !== undefined) frame.borderBottomWidth = item.op.borderBottomWidth;
-              if (item.op.borderLeftWidth !== undefined) frame.borderLeftWidth = item.op.borderLeftWidth;
-              if (item.op.paddingTop !== undefined) frame.paddingTop = item.op.paddingTop;
-              if (item.op.paddingRight !== undefined) frame.paddingRight = item.op.paddingRight;
-              if (item.op.paddingBottom !== undefined) frame.paddingBottom = item.op.paddingBottom;
-              if (item.op.paddingLeft !== undefined) frame.paddingLeft = item.op.paddingLeft;
+              };
+              if (frame.rotation !== undefined) prior.rotation = frame.rotation;
+              if (frame.backgroundColor !== undefined) prior.backgroundColor = frame.backgroundColor;
+              if (frame.backgroundOpacity !== undefined) prior.backgroundOpacity = frame.backgroundOpacity;
+              if (frame.borderTopWidth !== undefined) prior.borderTopWidth = frame.borderTopWidth;
+              if (frame.borderRightWidth !== undefined) prior.borderRightWidth = frame.borderRightWidth;
+              if (frame.borderBottomWidth !== undefined) prior.borderBottomWidth = frame.borderBottomWidth;
+              if (frame.borderLeftWidth !== undefined) prior.borderLeftWidth = frame.borderLeftWidth;
+              if (frame.borderColor !== undefined) prior.borderColor = frame.borderColor;
+              if (frame.borderStyle !== undefined) prior.borderStyle = frame.borderStyle;
+              if (frame.paddingTop !== undefined) prior.paddingTop = frame.paddingTop;
+              if (frame.paddingRight !== undefined) prior.paddingRight = frame.paddingRight;
+              if (frame.paddingBottom !== undefined) prior.paddingBottom = frame.paddingBottom;
+              if (frame.paddingLeft !== undefined) prior.paddingLeft = frame.paddingLeft;
+              if (frame.position !== undefined) prior.convertPosition = frame.position;
+              inverseOps.unshift(prior);
+
+              const warnUnset = (field: string, priorValue: number | string | undefined): void => {
+                if (priorValue === undefined) {
+                  warnings.push(
+                    `frame.setProps ${field} inverse cannot express unset; client history owns rollback`,
+                  );
+                }
+              };
+              if (op.convertPosition !== undefined) frame.convertPosition(op.convertPosition);
+              if (op.role !== undefined) frame.role = op.role as FrameRole;
+              if (op.visible !== undefined) frame.visible = op.visible;
+              if (op.lock !== undefined) frame.lock = op.lock;
+              if (op.zIndex !== undefined) frame.zIndex = op.zIndex;
+              if (op.rotation !== undefined) { warnUnset("rotation", frame.rotation); frame.rotation = op.rotation; }
+              if (op.backgroundColor !== undefined) { warnUnset("backgroundColor", frame.backgroundColor); frame.backgroundColor = op.backgroundColor; }
+              if (op.backgroundOpacity !== undefined) { warnUnset("backgroundOpacity", frame.backgroundOpacity); frame.backgroundOpacity = op.backgroundOpacity; }
+              if (op.borderTopWidth !== undefined) { warnUnset("borderTopWidth", frame.borderTopWidth); frame.borderTopWidth = op.borderTopWidth; }
+              if (op.borderRightWidth !== undefined) { warnUnset("borderRightWidth", frame.borderRightWidth); frame.borderRightWidth = op.borderRightWidth; }
+              if (op.borderBottomWidth !== undefined) { warnUnset("borderBottomWidth", frame.borderBottomWidth); frame.borderBottomWidth = op.borderBottomWidth; }
+              if (op.borderLeftWidth !== undefined) { warnUnset("borderLeftWidth", frame.borderLeftWidth); frame.borderLeftWidth = op.borderLeftWidth; }
+              if (op.borderColor !== undefined) { warnUnset("borderColor", frame.borderColor); frame.borderColor = op.borderColor; }
+              if (op.borderStyle !== undefined) { warnUnset("borderStyle", frame.borderStyle); frame.borderStyle = op.borderStyle; }
+              if (op.paddingTop !== undefined) { warnUnset("paddingTop", frame.paddingTop); frame.paddingTop = op.paddingTop; }
+              if (op.paddingRight !== undefined) { warnUnset("paddingRight", frame.paddingRight); frame.paddingRight = op.paddingRight; }
+              if (op.paddingBottom !== undefined) { warnUnset("paddingBottom", frame.paddingBottom); frame.paddingBottom = op.paddingBottom; }
+              if (op.paddingLeft !== undefined) { warnUnset("paddingLeft", frame.paddingLeft); frame.paddingLeft = op.paddingLeft; }
               break;
+            }
             default:
               break;
           }
@@ -658,27 +1350,54 @@ export const applyLayoutOps = (
           break;
         }
         case "frameDelete": {
-          const id = item.op.id;
+          const data = item.frame.data;
+          const parentId = item.frame.parentElement?.id ?? "";
+          inverseOps.unshift({
+            op: "frame.create",
+            parentId,
+            type: determineContentType(data.children),
+            rect: { left: data.left, top: data.top, width: data.width, height: data.height },
+            ...(data.position !== undefined && { position: data.position }),
+            ...(data.role !== undefined && { role: data.role }),
+            ...(data.zIndex !== undefined && { zIndex: data.zIndex }),
+            content: data.children,
+          });
           item.frame.remove();
           deps.manager.pruneLockups();
-          deletedIds.push(id);
+          deletedIds.push(item.op.id);
           break;
         }
         case "page": {
           const page = item.page;
           const op = item.op;
-          if (op.width !== undefined) page.width = op.width;
-          if (op.height !== undefined) page.height = op.height;
-          if (op.columns !== undefined) page.columns = op.columns;
-          if (op.gap !== undefined) page.gap = op.gap;
-          if (op.paddingTop !== undefined) page.paddingTop = op.paddingTop;
-          if (op.paddingRight !== undefined) page.paddingRight = op.paddingRight;
-          if (op.paddingBottom !== undefined) page.paddingBottom = op.paddingBottom;
-          if (op.paddingLeft !== undefined) page.paddingLeft = op.paddingLeft;
-          if (op.pageNumber !== undefined) {
-            page.engine?.ensureCommitted();
-            page.data = { ...page.data, pageNumber: op.pageNumber };
-          }
+          const prior = page.data;
+          const inversePage: PageSetPropsOp = { op: "page.setProps", id: op.id };
+          if (prior.width !== undefined) inversePage.width = prior.width;
+          if (prior.height !== undefined) inversePage.height = prior.height;
+          if (prior.columns !== undefined) inversePage.columns = prior.columns;
+          if (prior.gap !== undefined) inversePage.gap = prior.gap;
+          if (prior.paddingTop !== undefined) inversePage.paddingTop = prior.paddingTop;
+          if (prior.paddingRight !== undefined) inversePage.paddingRight = prior.paddingRight;
+          if (prior.paddingBottom !== undefined) inversePage.paddingBottom = prior.paddingBottom;
+          if (prior.paddingLeft !== undefined) inversePage.paddingLeft = prior.paddingLeft;
+          if (prior.pageNumber !== undefined) inversePage.pageNumber = prior.pageNumber;
+          if (before.pageStart !== undefined) inversePage.pageStart = before.pageStart;
+          if (before.spreadPages !== undefined) inversePage.spreadPages = before.spreadPages;
+          inverseOps.unshift(inversePage);
+
+          page.engine?.ensureCommitted();
+          page.data = {
+            ...page.data,
+            ...(op.width !== undefined && { width: op.width }),
+            ...(op.height !== undefined && { height: op.height }),
+            ...(op.columns !== undefined && { columns: op.columns }),
+            ...(op.gap !== undefined && { gap: op.gap }),
+            ...(op.paddingTop !== undefined && { paddingTop: op.paddingTop }),
+            ...(op.paddingRight !== undefined && { paddingRight: op.paddingRight }),
+            ...(op.paddingBottom !== undefined && { paddingBottom: op.paddingBottom }),
+            ...(op.paddingLeft !== undefined && { paddingLeft: op.paddingLeft }),
+            ...(op.pageNumber !== undefined && { pageNumber: op.pageNumber }),
+          };
           if (op.pageStart !== undefined) docPatch = { ...docPatch, pageStart: op.pageStart };
           if (op.spreadPages !== undefined) docPatch = { ...docPatch, spreadPages: op.spreadPages };
           break;
@@ -715,80 +1434,146 @@ export const applyLayoutOps = (
           break;
         }
         case "table": {
-          const applyTableEdit = (): boolean => {
-            const table = item.table;
-            const edit = item.op.edit;
-            if (edit.kind === "cell.merge") {
-              const coords = edit.cellIds.map((id) => resolveCellCoord(deps.element, id));
-              if (coords.some((coord) => coord === null)) return false;
-              const points = coords.filter((coord): coord is { row: number; col: number } => coord !== null);
-              const rows = points.map((point) => point.row);
-              const cols = points.map((point) => point.col);
-              const anchor = { row: Math.min(...rows), col: Math.min(...cols) };
-              const focus = { row: Math.max(...rows), col: Math.max(...cols) };
-              const selection: TableCellSelection = { mode: "range", anchor, focus };
+          const table = item.table;
+          const op = item.op;
+          const plan = item.plan;
+          switch (plan.kind) {
+            case "cell.merge": {
               const structure = table.structureEditor;
-              if (structure === null) return false;
-              structure.mergeCells(selection);
-              return true;
+              if (structure === null) {
+                abort(ErrorCode.OP_INVALID, `Table merge unavailable: ${op.id}`);
+                break;
+              }
+              structure.mergeCells(plan.selection);
+              inverseOps.unshift({
+                op: "table.edit",
+                id: op.id,
+                edit: { kind: "cell.unmerge", cellId: plan.anchorCellId },
+              });
+              break;
             }
-            if (edit.kind === "cell.unmerge") {
-              const coord = resolveCellCoord(deps.element, edit.cellId);
+            case "cell.unmerge": {
               const structure = table.structureEditor;
-              if (coord === null || structure === null) return false;
-              structure.unmergeCell(coord);
-              return true;
+              if (structure === null) {
+                abort(ErrorCode.OP_INVALID, `Table unmerge unavailable: ${op.id}`);
+                break;
+              }
+              const grid = table.gridResolution;
+              let region: TableRegion | null = null;
+              if (grid !== undefined) {
+                for (const p of grid.placements) {
+                  if (
+                    p.gridRow <= plan.coord.row &&
+                    plan.coord.row < p.gridRow + p.spanRows &&
+                    p.gridCol <= plan.coord.col &&
+                    plan.coord.col < p.gridCol + p.spanCols
+                  ) {
+                    region = {
+                      rowStart: p.gridRow,
+                      rowEnd: p.gridRow + p.spanRows,
+                      colStart: p.gridCol,
+                      colEnd: p.gridCol + p.spanCols,
+                    };
+                    break;
+                  }
+                }
+              }
+              structure.unmergeCell(plan.coord);
+              if (region !== null) {
+                const cellIds = collectCellIdsInRegion(table, region);
+                if (cellIds.length > 0) {
+                  inverseOps.unshift({
+                    op: "table.edit",
+                    id: op.id,
+                    edit: { kind: "cell.merge", cellIds },
+                  });
+                }
+              } else {
+                warnings.push(
+                  "cell.unmerge inverse not expressible (grid resolution unavailable); client history owns rollback",
+                );
+              }
+              break;
             }
-            if (edit.kind === "cell.setContent") {
-              const cell = findById(deps.element, edit.cellId);
-              if (!(cell instanceof LayoutTableCellElement)) return false;
+            case "cell.setContent": {
+              const cell = plan.cell;
               const textFrame = cell.querySelector("x-layout-text-frame");
-              if (!(textFrame instanceof LayoutTextFrameElement)) return false;
-              textFrame.content = edit.content;
+              if (!(textFrame instanceof LayoutTextFrameElement)) {
+                abort(ErrorCode.OP_INVALID, `Cell has no text frame: ${cell.id}`);
+                break;
+              }
+              const previous = textFrame.content;
+              textFrame.content = plan.content;
               deps.manager.notifyTextChange(textFrame);
-              return true;
-            }
-
-            const rows = table.rows.map((row) => row);
-            const columnCount = table.gridResolution?.colCount ?? rows[0]?.children.length ?? 0;
-            const widths = normalizeColWidths(table, columnCount);
-            if (columnCount === 0) return false;
-
-            if (edit.kind === "row.insert") {
-              const count = edit.count ?? 1;
-              const templateHeight = edit.height ?? rows[0]?.height ?? 10;
-              const insertAt = Math.min(edit.index, rows.length);
-              const newRows: TableRowData[] = [];
-              for (let i = 0; i < count; i += 1) {
-                newRows.push({
-                  type: "tr",
-                  height: templateHeight,
-                  children: Array.from({ length: columnCount }, () => createEmptyCell()),
+              if (typeof previous === "string") {
+                inverseOps.unshift({
+                  op: "table.edit",
+                  id: op.id,
+                  edit: { kind: "cell.setContent", cellId: cell.id, content: previous },
                 });
+              } else {
+                warnings.push(
+                  "cell.setContent inverse not expressible (rich-text prior content); client history owns rollback",
+                );
               }
-              rows.splice(insertAt, 0, ...newRows);
-            } else if (edit.kind === "row.delete") {
-              if (rows.length <= 1 || edit.index >= rows.length) return false;
-              rows.splice(edit.index, 1);
-            } else if (edit.kind === "column.insert") {
-              const width = edit.width ?? widths[edit.index] ?? 10;
-              const insertAt = Math.min(edit.index, widths.length);
-              widths.splice(insertAt, 0, width);
-              for (const row of rows) {
-                row.children.splice(insertAt, 0, createEmptyCell());
-              }
-            } else if (edit.kind === "column.delete") {
-              if (widths.length <= 1 || edit.index >= widths.length) return false;
-              widths.splice(edit.index, 1);
-              for (const row of rows) row.children.splice(edit.index, 1);
+              break;
             }
+            case "row.insert":
+            case "row.delete":
+            case "column.insert":
+            case "column.delete": {
+              const rows = table.rows;
+              const colCount = table.gridResolution?.colCount ?? computeColumnCount(rows);
+              const widths = normalizeColWidths(table, colCount);
+              let nextRows: TableRowData[] | null = null;
+              let nextWidths: number[] = widths;
 
-            table.data = { ...table.data, colWidths: widths, children: rows };
-            table.notifyTablePropertyChange();
-            return true;
-          };
-          if (!applyTableEdit()) {
-            warnings.push(`Table edit rejected: ${item.op.edit.kind}`);
+              if (plan.kind === "row.insert") {
+                const templateHeight = plan.height ?? rows[0]?.height ?? 10;
+                nextRows = insertTableRows(rows, colCount, plan.index, plan.count, templateHeight);
+                for (let i = 0; i < plan.count; i += 1) {
+                  inverseOps.unshift({
+                    op: "table.edit",
+                    id: op.id,
+                    edit: { kind: "row.delete", index: plan.index },
+                  });
+                }
+              } else if (plan.kind === "row.delete") {
+                const capturedHeight = rows[plan.index]?.height ?? 10;
+                nextRows = deleteTableRow(rows, colCount, plan.index);
+                inverseOps.unshift({
+                  op: "table.edit",
+                  id: op.id,
+                  edit: { kind: "row.insert", index: plan.index, height: capturedHeight },
+                });
+                warnings.push("row contents recoverable via client history only");
+              } else if (plan.kind === "column.insert") {
+                const width = plan.width ?? widths[plan.index] ?? 10;
+                nextRows = insertTableColumn(rows, colCount, plan.index);
+                nextWidths = [...widths.slice(0, plan.index), width, ...widths.slice(plan.index)];
+                inverseOps.unshift({
+                  op: "table.edit",
+                  id: op.id,
+                  edit: { kind: "column.delete", index: plan.index },
+                });
+              } else {
+                const capturedWidth = widths[plan.index] ?? 10;
+                nextRows = deleteTableColumn(rows, colCount, plan.index);
+                nextWidths = widths.filter((_, i) => i !== plan.index);
+                inverseOps.unshift({
+                  op: "table.edit",
+                  id: op.id,
+                  edit: { kind: "column.insert", index: plan.index, width: capturedWidth },
+                });
+                warnings.push("column contents recoverable via client history only");
+              }
+
+              if (nextRows !== null) {
+                table.data = { ...table.data, colWidths: nextWidths, children: nextRows };
+                table.notifyTablePropertyChange();
+              }
+              break;
+            }
           }
           break;
         }
@@ -796,33 +1581,65 @@ export const applyLayoutOps = (
           const source = resolveTextFrame(deps.element, item.op.sourceId);
           const target = resolveTextFrame(deps.element, item.op.targetId);
           if (source === null || target === null) {
-            warnings.push(`Thread link rejected: ${item.op.sourceId} -> ${item.op.targetId}`);
+            abort(
+              ErrorCode.OP_INVALID,
+              `Thread link rejected: ${item.op.sourceId} -> ${item.op.targetId}`,
+            );
             break;
           }
-          const ok = deps.manager.linkTextFrames(
-            source,
-            target,
-            {
-              ...(item.op.position !== undefined && { position: item.op.position }),
-              ...(item.op.force !== undefined && { force: item.op.force }),
-            },
-          );
-          if (!ok) warnings.push(`Thread link rejected: ${item.op.sourceId} -> ${item.op.targetId}`);
+          const ok = deps.manager.linkTextFrames(source, target, {
+            ...(item.op.position !== undefined && { position: item.op.position }),
+            ...(item.op.force !== undefined && { force: item.op.force }),
+          });
+          if (!ok) {
+            abort(
+              ErrorCode.OP_INVALID,
+              `Thread link rejected: ${item.op.sourceId} -> ${item.op.targetId}`,
+            );
+            break;
+          }
+          inverseOps.unshift({ op: "thread.unlink", frameIds: [item.op.targetId] });
           break;
         }
         case "threadUnlink": {
           for (const frameId of item.op.frameIds) {
             const textFrame = resolveTextFrame(deps.element, frameId);
-            if (textFrame === null || !deps.manager.unlinkTextFrame(textFrame)) {
-              warnings.push(`Thread unlink rejected: ${frameId}`);
+            if (textFrame === null) {
+              abort(ErrorCode.OP_INVALID, `Thread unlink rejected: ${frameId}`);
+              break;
+            }
+            const state = deps.manager.getThreadState(textFrame);
+            if (!deps.manager.unlinkTextFrame(textFrame)) {
+              abort(ErrorCode.OP_INVALID, `Thread unlink rejected: ${frameId}`);
+              break;
+            }
+            if (state !== null && state.prevId !== null) {
+              inverseOps.unshift({
+                op: "thread.link",
+                sourceId: state.prevId,
+                targetId: frameId,
+              });
             }
           }
           break;
         }
         case "threadSplit": {
           const textFrame = resolveTextFrame(deps.element, item.op.id);
-          if (textFrame === null || !deps.manager.splitThread(textFrame, item.op.at)) {
-            warnings.push(`Thread split rejected: ${item.op.id}`);
+          if (textFrame === null) {
+            abort(ErrorCode.OP_INVALID, `Thread split rejected: ${item.op.id}`);
+            break;
+          }
+          const state = deps.manager.getThreadState(textFrame);
+          if (!deps.manager.splitThread(textFrame, item.op.at)) {
+            abort(ErrorCode.OP_INVALID, `Thread split rejected: ${item.op.id}`);
+            break;
+          }
+          if (state !== null && state.nextId !== null) {
+            inverseOps.unshift({
+              op: "thread.link",
+              sourceId: item.op.id,
+              targetId: state.nextId,
+            });
           }
           break;
         }
@@ -832,7 +1649,16 @@ export const applyLayoutOps = (
             item.op.parentId,
             item.op.anchor,
           );
-          if (!ok) warnings.push(`Frame reorder rejected: ${item.op.frameIds.join(",")}`);
+          if (!ok) {
+            abort(
+              ErrorCode.OP_INVALID,
+              `Frame reorder rejected: ${item.op.frameIds.join(",")}`,
+            );
+            break;
+          }
+          warnings.push(
+            "frame.reorder inverse not expressible as op; client history owns rollback",
+          );
           break;
         }
         case "frameCrossPage": {
@@ -845,14 +1671,28 @@ export const applyLayoutOps = (
             },
             { ...(item.op.placement !== undefined && { placement: item.op.placement }) },
           );
-          if (!ok) warnings.push(`Frame crossPage rejected: ${item.op.frameIds.join(",")}`);
+          if (!ok) {
+            abort(
+              ErrorCode.OP_INVALID,
+              `Frame crossPage rejected: ${item.op.frameIds.join(",")}`,
+            );
+            break;
+          }
+          warnings.push(
+            "frame.crossPage inverse not expressible as op; client history owns rollback",
+          );
           break;
         }
         case "lockupCreate": {
           const uid = deps.manager.createLockup(item.op.frameIds);
           if (uid === null) {
-            warnings.push(`Lockup create rejected: ${item.op.frameIds.join(",")}`);
+            abort(
+              ErrorCode.OP_INVALID,
+              `Lockup create rejected: ${item.op.frameIds.join(",")}`,
+            );
+            break;
           }
+          inverseOps.unshift({ op: "lockup.disband", lockupId: uid, frameIds: [] });
           break;
         }
         case "lockupDisband": {
@@ -861,9 +1701,13 @@ export const applyLayoutOps = (
             (item.op.frameIds[0] !== undefined
               ? deps.manager.getLockupOfFrame(item.op.frameIds[0])?.uid
               : undefined);
+          const lockup = uid !== undefined ? deps.manager.getLockup(uid) : undefined;
+          const memberIds = lockup !== undefined ? [...lockup.memberIds] : [];
           if (uid === undefined || !deps.manager.disbandLockup(uid)) {
-            warnings.push(`Lockup disband rejected: ${uid ?? "unknown"}`);
+            abort(ErrorCode.OP_INVALID, `Lockup disband rejected: ${uid ?? "unknown"}`);
+            break;
           }
+          inverseOps.unshift({ op: "lockup.create", frameIds: memberIds });
           break;
         }
         default:
@@ -871,7 +1715,7 @@ export const applyLayoutOps = (
       }
     }
 
-    if (docPatch.pageStart !== undefined || docPatch.spreadPages !== undefined) {
+    if (firstFailure === null && (docPatch.pageStart !== undefined || docPatch.spreadPages !== undefined)) {
       const current = readPageDataFlushed(deps.element);
       deps.element.data = {
         ...current,
@@ -879,15 +1723,24 @@ export const applyLayoutOps = (
         ...(docPatch.spreadPages !== undefined && { spreadPages: docPatch.spreadPages }),
       };
     }
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    abort(ErrorCode.OP_INVALID, `Engine threw: ${message}`);
   } finally {
     endMutationBatch();
   }
 
+  if (firstFailure !== null) {
+    applyProgressiveRendering(deps.element, before);
+    deps.element.data = before;
+    return firstFailure;
+  }
+
   const data = readPageDataFlushed(deps.element);
-  const historyId =
-    deps.pushSnapshot(data, { actor: `agent:${agentKey}`, label: `AI: ${intent}` }) ??
-    deps.getLastHistoryId() ??
-    "";
+  const historyId = deps.pushSnapshot(data, {
+    actor: `agent:${agentKey}`,
+    label: `AI: ${intent}`,
+  });
 
   return {
     ok: true,

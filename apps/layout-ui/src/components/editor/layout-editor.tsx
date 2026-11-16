@@ -336,6 +336,7 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
     initialEditorMetadata?.toolbarMode ?? 'select',
   );
   const toolbarModeRef = React.useRef<ToolbarMode>(toolbarMode);
+  const activePageIdRef = React.useRef<string | null>(null);
   const [ctrlPressed, setCtrlPressed] = React.useState(false);
   const [snapEnabled, setSnapEnabled] = React.useState(
     initialEditorMetadata?.snapEnabled ?? true,
@@ -466,7 +467,6 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
     undo,
     redo,
     pushSnapshot,
-    getLastHistoryId,
     getLastSnapshot,
     resetHistory,
     isRestoringRef,
@@ -554,7 +554,7 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
           element,
           manager,
           pushSnapshot,
-          getLastHistoryId,
+          isRestoring: (): boolean => isRestoringRef.current,
           focusedTextFrameId: manager.focusedTextFrame?.id ?? null,
           revision: revisionRef.current,
           getRevision: (): number => revisionRef.current,
@@ -564,10 +564,11 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
         intent,
         agentKeyId,
       );
-      if (outcome.ok) syncPageDataFromElement();
+      // 원자적 롤백(실패)도 DOM을 재구축하므로 성공·실패 모두 React 상태를 재동기화한다.
+      syncPageDataFromElement();
       return outcome;
     },
-    [pushSnapshot, getLastHistoryId, syncPageDataFromElement, flushPendingMutations],
+    [pushSnapshot, isRestoringRef, syncPageDataFromElement, flushPendingMutations],
   );
 
   const handleApproveAttach = React.useCallback((scope: SessionScope): void => {
@@ -601,14 +602,17 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
       getSelection: () => editManagerRef.current?.selectedLayoutIds ?? [],
       getFocusedTextFrameId: () => editManagerRef.current?.focusedTextFrame?.id ?? null,
       getSummary: () => buildDocumentSummary(documentDataRef.current),
+      getActivePageId: () => activePageIdRef.current,
       applyOps: applyAgentOps,
       requestAttachApproval: (request): Promise<SessionScope | null> =>
         new Promise((resolve) => {
+          attachResolverRef.current?.(null);
           attachResolverRef.current = resolve;
           setLiveAttachRequest(request);
         }),
       requestProposalApproval: (proposal): Promise<boolean> =>
         new Promise((resolve) => {
+          proposalResolverRef.current?.(false);
           proposalResolverRef.current = resolve;
           setLiveProposal(proposal);
         }),
@@ -753,6 +757,10 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
     initialPageFocus: initialEditorMetadata?.pageFocus,
     ensurePageMounted: ensureSpreadMounted,
   });
+
+  React.useEffect(() => {
+    activePageIdRef.current = activePageId;
+  }, [activePageId]);
 
   /**
    * 패널 셀 클릭 수정자 해석 — InDesign Pages panel 관례.
