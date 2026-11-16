@@ -2,7 +2,9 @@ import { LayoutFrameElement, LayoutImageElement, LayoutTableElement, LayoutTextF
 import type { DocumentData, EditManager } from "layout-element/react";
 import { createLogger, ErrorCode } from "@publix/core";
 import {
+  DEFAULT_CHAR_RECT_RANGE,
   LayoutOpSchema,
+  MAX_CHAR_RECT_RANGE,
   ServerMessageSchema,
   layoutOpTargetIds,
   type DocumentSummary,
@@ -365,13 +367,42 @@ export class LiveSessionClient {
         return;
       }
 
-      const slice = readDocumentScope(data, scopeKind, targetId);
+      const lookupScope = scopeKind === "text.chars" ? "text" : scopeKind;
+      const slice = readDocumentScope(data, lookupScope, targetId);
       if (slice === null) {
         this._respond(req.id, { ok: false, code: ErrorCode.OP_INVALID });
         return;
       }
       if (targetId !== null) {
         this._options.ensureMounted?.(targetId);
+      }
+      if (scopeKind === "text.chars") {
+        const textFrame = targetId !== null ? resolveTextFrameElement(element, targetId) : null;
+        if (textFrame === null || targetId === null) {
+          this._respond(req.id, { ok: false, code: ErrorCode.OP_INVALID });
+          return;
+        }
+        const rawStart = isRecord(req.args) && typeof req.args.start === "number" ? req.args.start : 0;
+        const rawEnd =
+          isRecord(req.args) && typeof req.args.end === "number"
+            ? req.args.end
+            : rawStart + DEFAULT_CHAR_RECT_RANGE;
+        if (
+          !Number.isInteger(rawStart) ||
+          !Number.isInteger(rawEnd) ||
+          rawStart < 0 ||
+          rawEnd <= rawStart ||
+          rawEnd - rawStart > MAX_CHAR_RECT_RANGE
+        ) {
+          this._respond(req.id, { ok: false, code: ErrorCode.OP_INVALID });
+          return;
+        }
+        this._respond(req.id, {
+          ok: true,
+          revision: this._options.getRevision(),
+          data: buildTextCharRects(textFrame.engine, textFrame, targetId, rawStart, rawEnd),
+        });
+        return;
       }
       this._respond(req.id, {
         ok: true,
@@ -833,6 +864,93 @@ export const buildTextLayoutFacts = (
     columnCount,
     lineCount,
     lines,
+  };
+};
+
+/** One character's mm bounding rect and overflow visibility flag (`layout.text.charRects`). */
+export type TextCharRectItem = {
+  offset: number;
+  char: string;
+  visible: boolean;
+  rect: { x: number; y: number; width: number; height: number } | null;
+};
+
+/** Per-character rect query result returned by `doc.get` (`scope: "text.chars"`). */
+export type TextCharRectsResult = {
+  frameId: string;
+  totalChars: number;
+  visibleChars: number;
+  overflowChars: number;
+  hasOverflow: boolean;
+  overflowStartOffset: number | null;
+  start: number;
+  end: number;
+  chars: TextCharRectItem[];
+};
+
+/**
+ * Queries per-character mm bounding rects for `[start, end)` from a laid-out
+ * `TextFrameEngine` (`getCharRect(offset)` + `maxVisibleCursorOffset`).
+ *
+ * @param engine - The text frame's engine (`textFrame.engine`), or undefined when not laid out.
+ * @param element - Element facts forwarded to the response (`overflow`/`hasOverflow`).
+ * @param frameId - Requested frame or text-frame id.
+ * @param start - Inclusive start offset (frame-local plain space).
+ * @param end - Exclusive end offset (clamped to total local character count).
+ * @returns Per-character mm coordinates and visibility/overflow metadata.
+ */
+export const buildTextCharRects = (
+  engine: TextFrameEngine | undefined,
+  element: Pick<LayoutTextFrameElement, "overflow" | "hasOverflow">,
+  frameId: string,
+  start: number,
+  end: number,
+): TextCharRectsResult => {
+  if (engine === undefined) {
+    return {
+      frameId,
+      totalChars: 0,
+      visibleChars: 0,
+      overflowChars: element.overflow,
+      hasOverflow: element.hasOverflow,
+      overflowStartOffset: null,
+      start: 0,
+      end: 0,
+      chars: [],
+    };
+  }
+
+  const localPlain = engine.plainText.slice(engine.contentFrom);
+  const totalChars = localPlain.length;
+  const clampedStart = Math.min(Math.max(0, start), totalChars);
+  const clampedEnd = Math.min(Math.max(clampedStart, end), totalChars);
+  const maxCursor = engine.maxVisibleCursorOffset;
+  const overflowStartOffset = maxCursor >= 0 ? maxCursor : null;
+  const chars: TextCharRectItem[] = [];
+
+  for (let offset = clampedStart; offset < clampedEnd; offset += 1) {
+    const rawRect = engine.getCharRect(offset);
+    chars.push({
+      offset,
+      char: localPlain[offset] ?? "",
+      visible: overflowStartOffset === null || offset < overflowStartOffset,
+      rect:
+        rawRect !== null
+          ? { x: rawRect.left, y: rawRect.top, width: rawRect.width, height: rawRect.height }
+          : null,
+    });
+  }
+
+  return {
+    frameId,
+    totalChars,
+    visibleChars: engine.visibleChars,
+    overflowChars: element.overflow,
+    hasOverflow: element.hasOverflow,
+    overflowStartOffset,
+    start: clampedStart,
+    end: clampedEnd,
+    chars,
   };
 };
 

@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Mock } from "vitest";
 import {
   LiveSessionClient,
+  buildTextCharRects,
   buildTextLayoutFacts,
   enrichScopeData,
   isInScopeData,
@@ -629,5 +630,78 @@ describe("LiveSessionClient request handling", () => {
     expect(line.y).toBe(0);
     expect(line.width).toBeGreaterThan(0);
     expect(line.height).toBeGreaterThan(0);
+  });
+
+  it("returns per-character mm rects and marks overflow boundary in buildTextCharRects", async () => {
+    const fontLoader = FontLoaderEngineImpl.create();
+    await fontLoader.init([]);
+    const longText = "가나다라마바사아자차카타파하 ".repeat(20);
+    const frameData: FrameData = {
+      type: "frame",
+      id: "f-ov",
+      position: "absolute",
+      left: 10,
+      top: 10,
+      width: 30,
+      height: 12,
+      children: { type: "text-frame", id: "tf-ov", content: longText },
+    };
+    const pageEngine = PageEngine.create(
+      {
+        id: "page-ov",
+        pageNumber: 1,
+        width: 210,
+        height: 297,
+        columns: 2,
+        gap: 5,
+        paragraphStyle: {},
+        textStyle: {},
+        children: [frameData],
+      },
+      fontLoader,
+      ColorRegistryEngineImpl.create(),
+      96 / 25.4,
+    );
+    pageEngine.layout([frameData]);
+
+    const engine = pageEngine.findEngineById("tf-ov");
+    expect(engine).toBeInstanceOf(TextFrameEngine);
+    if (!(engine instanceof TextFrameEngine)) return;
+
+    expect(engine.hasOverflow).toBe(true);
+    expect(engine.overflow).toBeGreaterThan(0);
+
+    const facts = buildTextLayoutFacts(engine, {
+      overflow: engine.overflow,
+      hasOverflow: engine.hasOverflow,
+    });
+    expect(facts.hasOverflow).toBe(true);
+    expect(facts.overflowChars).toBeGreaterThan(0);
+    expect(facts.lines.length).toBeGreaterThan(1);
+
+    const headRects = buildTextCharRects(
+      engine,
+      { overflow: engine.overflow, hasOverflow: engine.hasOverflow },
+      "f-ov",
+      0,
+      10,
+    );
+    expect(headRects.hasOverflow).toBe(true);
+    expect(headRects.overflowStartOffset).not.toBeNull();
+    expect(headRects.chars).toHaveLength(10);
+    expect(headRects.chars[0]?.visible).toBe(true);
+    expect(headRects.chars[0]?.rect).not.toBeNull();
+    expect(headRects.chars[0]?.rect?.width).toBeGreaterThan(0);
+    expect(headRects.chars[1]!.rect!.x).toBeGreaterThan(headRects.chars[0]!.rect!.x);
+
+    const tailRects = buildTextCharRects(
+      engine,
+      { overflow: engine.overflow, hasOverflow: engine.hasOverflow },
+      "f-ov",
+      longText.length - 5,
+      longText.length,
+    );
+    expect(tailRects.chars).toHaveLength(5);
+    expect(tailRects.chars.every((c) => c.visible === false)).toBe(true);
   });
 });
