@@ -236,7 +236,6 @@ test.describe.serial("MCP 도구 전체 검증 (crossPage 제외)", () => {
       type,
       rect: { left: 10, top: 10 + offset * 30, width: 40, height: 20 },
       position: "absolute",
-      zIndex: 10 + offset,
       ...(content !== undefined && { content }),
     });
     const createdIds = result.createdIds as unknown;
@@ -585,7 +584,13 @@ test.describe.serial("MCP 도구 전체 검증 (crossPage 제외)", () => {
       sessionKey,
     });
     expect(r.ok).toBe(true);
-    const data = r.data as { layout?: { columnCount?: unknown } };
+    const data = r.data as {
+      column?: unknown;
+      gap?: unknown;
+      layout?: { columnCount?: unknown };
+    };
+    expect(data.column).toBe(2);
+    expect(data.gap).toBe(4);
     expect(Number(data.layout?.columnCount)).toBe(2);
 
     const domProps = await page.evaluate((fId) => {
