@@ -1,7 +1,7 @@
 # 지면 편집 AI 에이전트 연동(MCP) 설계안
 
 > **상태**: 초안 (Draft)
-> **버전**: 0.25
+> **버전**: 0.27
 > **최초 작성**: 2026-11-15
 > **성격**: 지속 개정되는 살아있는 설계 문서(living document). 구현이 진행되면 확정 사실을 갱신하고,
 > 구현 완료 후에는 `apps/api/ARCHITECTURE.md` · `apps/layout-ui/ARCHITECTURE.md` ·
@@ -42,6 +42,7 @@
 | `packages/layout-element/docs/FRAME_HISTORY.md` §11 | `DocumentData` 전환 이력과 함정 |
 | `docs/db-schema.md` | Prisma 스키마 문서 (**스키마 변경 시 동기화 필수**) |
 | `docs/audit-log.md` | 감사로그 규약 |
+| `docs/layout-agent-mcp-plan.md` | 구현 플랜 (P0+P1, 그린필드 실행 계획) |
 
 ---
 
@@ -1005,3 +1006,4 @@ Headers:
 | 0.24 | 2026-11-16 | R-13 추가(선택 기반 API의 id 기반 동등물 부재 → D-24 미달성 위험, 엔진 확장 재검토) |
 | 0.25 | 2026-11-16 | 적합성 검사 기반 정합화 12건: §6.7 `OP_INVALID` 추가, §5.4·§6.3 응답에 `historyId` 반영, §4 P-4·§10 페어링 코드 잔존 정리, §11 P0/P1 도구 목록 갱신(D-19/D-23/D-24 반영), §5.7 role 예시 정정, 헤더 버전 갱신, Q-1·§1.2·§15·P3 참조 정정 |
 | 0.26 | 2026-11-16 | D-26 키 발급·관리를 사용자 관리 화면에서 처리. §8.1 발급 위치 명시, §10 agent-credential 역할 분리 |
+| 0.27 | 2026-11-16 | 구현 플랜 문서(`docs/layout-agent-mcp-plan.md`) 작성. §0.3 상호참조 추가 |
