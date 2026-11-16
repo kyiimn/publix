@@ -47,7 +47,7 @@ type FakeHub = {
 /**
  * Builds a structurally-compatible LiveSessionHub fake around one session.
  *
- * @param options.session - LiveSession overrides (e.g. `pairedAgent: null`)
+ * @param options.session - LiveSession overrides (e.g. `pairedAgents: new Map()`)
  * @param options.result - The single canned `LiveRequestResult` every request resolves with
  * @returns The fake hub and the captured server→client requests
  */
@@ -62,10 +62,11 @@ const makeHub = (options: { session?: Partial<LiveSession>; result?: LiveRequest
     mode: "",
     selection: [],
     focusedTextFrame: null,
+    activePage: null,
     socket: { readyState: 1, send: (): void => {}, close: (): void => {} },
     connectedAt: Date.now(),
     lastSeenAt: Date.now(),
-    pairedAgent: { agentId: "agent-1", keyId: "ag_test", name: "테스터" },
+    pairedAgents: new Map([["ag_test", { agentId: "agent-1", keyId: "ag_test", name: "테스터" }]]),
     ...options.session,
   };
   const requests: Omit<ReqMessage, "t" | "id">[] = [];
@@ -85,11 +86,12 @@ const makeHub = (options: { session?: Partial<LiveSession>; result?: LiveRequest
     },
     acceptResponse: (): void => {},
     cancel: (): void => {},
+    cancelCorrelated: (): void => {},
     acceptState: (): void => {},
     touch: (): void => {},
     detach: (): void => {},
     markPaired: (): void => {},
-    listByAgent: (): LiveSession[] => (session.pairedAgent === null ? [] : [session]),
+    listByAgent: (): LiveSession[] => (session.pairedAgents.size > 0 ? [session] : []),
   };
   return { hub, requests };
 };
@@ -115,7 +117,7 @@ describe("buildMcpServer", () => {
     const { tools } = await client.listTools();
     const names = tools.map((tool) => tool.name);
 
-    expect(names).toHaveLength(34);
+    expect(names).toHaveLength(35);
     expect(names).toEqual(
       expect.arrayContaining([
         "layout.layouts.list",
@@ -133,6 +135,7 @@ describe("buildMcpServer", () => {
         "layout.text.get",
         "layout.text.replace",
         "layout.text.style",
+        "layout.text.setProps",
         "layout.page.get",
         "layout.page.setProps",
         "layout.image.get",
@@ -180,6 +183,50 @@ describe("buildMcpServer", () => {
     await close();
   });
 
+  it("registers the three prompts and three session resource templates", async () => {
+    const { client, close } = await connect();
+    const { prompts } = await client.listPrompts();
+    expect(prompts.map((prompt) => prompt.name)).toEqual(
+      expect.arrayContaining([
+        "layout-overflow-cleanup",
+        "layout-fit-article-text",
+        "layout-frame-alignment-check",
+      ]),
+    );
+
+    const { resourceTemplates } = await client.listResourceTemplates();
+    expect(resourceTemplates.map((template) => template.uriTemplate)).toEqual(
+      expect.arrayContaining([
+        "layout://session/{layoutUid}/summary{?sessionKey}",
+        "layout://session/{layoutUid}/page/{pageId}{?sessionKey}",
+        "layout://session/{layoutUid}/frame/{frameId}{?sessionKey}",
+      ]),
+    );
+    await close();
+  });
+
+  it("renders a prompt procedure and reads a session resource through the paired hub", async () => {
+    const { hub, requests } = makeHub();
+    const { client, close } = await connect(hub);
+
+    const prompt = await client.getPrompt({ name: "layout-overflow-cleanup" });
+    const message = prompt.messages[0];
+    expect(message?.role).toBe("user");
+    const promptText =
+      message !== undefined && message.content.type === "text" ? message.content.text : "";
+    expect(promptText).toContain("layout.text.get");
+    expect(promptText).toContain("layout.text.replace");
+
+    const resource = await client.readResource({
+      uri: "layout://session/layout-1/summary?sessionKey=sk-live",
+    });
+    const body = resource.contents[0];
+    expect(body?.mimeType).toBe("application/json");
+    expect(body !== undefined && "text" in body ? body.text : "").toBe("null");
+    expect(requests[0]?.op).toBe("session.ping");
+    await close();
+  });
+
   it("marks read tools as read-only and write tools as not read-only", async () => {
     const { client, close } = await connect();
     const { tools } = await client.listTools();
@@ -222,7 +269,7 @@ describe("buildMcpServer tool behavior", () => {
   });
 
   it("rejects document.summary from an unpaired session without any client round trip", async () => {
-    const { hub, requests } = makeHub({ session: { pairedAgent: null } });
+    const { hub, requests } = makeHub({ session: { pairedAgents: new Map() } });
     const { client, close } = await connect(hub);
 
     const result = await client.callTool({
@@ -298,6 +345,10 @@ describe("buildMcpServer tool behavior", () => {
 
     const editEntry = auditEntries.find((entry) => entry.kind === "edit");
     expect(editEntry !== undefined && "inverseOps" in editEntry).toBe(true);
+    if (editEntry !== undefined && editEntry.kind === "edit") {
+      expect(editEntry.appliedOps).toBe(1);
+      expect(editEntry.historyId).toBe("h-1");
+    }
     await close();
   });
 });

@@ -36,10 +36,13 @@ export type LiveSession = {
   mode: string;
   selection: string[];
   focusedTextFrame: string | null;
+  /** Active page id of the editor, consumed by `layout.session.info` (D-23). */
+  activePage: string | null;
   socket: LiveSocket;
   connectedAt: number;
   lastSeenAt: number;
-  pairedAgent: PairedAgent | null;
+  /** Agents paired with this session, keyed by credential key id (D-9). */
+  pairedAgents: Map<string, PairedAgent>;
 };
 
 /** Outcome of a server→client request, correlated to the requested payload. */
@@ -96,6 +99,7 @@ export interface LiveSessionHub {
   request<T = unknown>(
     layoutUid: string,
     req: Omit<ReqMessage, "t" | "id">,
+    options?: { correlationKey?: string },
   ): Promise<LiveRequestResult<T>>;
 
   /**
@@ -115,6 +119,14 @@ export interface LiveSessionHub {
    * @param id - Request id to cancel.
    */
   cancel(layoutUid: string, id: string): void;
+
+  /**
+   * Cancels the pending request tagged with the given correlation key
+   * (`notifications/cancelled` requestId, §5.7/§6.6).
+   *
+   * @param correlationKey - Client-supplied JSON-RPC id that tagged the request.
+   */
+  cancelCorrelated(correlationKey: string): void;
 
   /**
    * Applies a client `state` frame: revision (monotonic), mode, selection and
@@ -163,6 +175,7 @@ type PendingEntry = {
   resolve: (res: ResMessage) => void;
   reject: (error: Error) => void;
   timer: NodeJS.Timeout;
+  correlationKey?: string;
 };
 
 type IdempotentEntry = {
@@ -199,8 +212,8 @@ export class InMemoryLiveSessionHub implements LiveSessionHub {
   register = (session: LiveSession): void => {
     const previous = this._sessions.get(session.layoutUid);
     if (previous !== undefined && previous.socket !== session.socket) {
-      if (session.pairedAgent === null && previous.pairedAgent !== null) {
-        session.pairedAgent = previous.pairedAgent;
+      if (session.pairedAgents.size === 0 && previous.pairedAgents.size > 0) {
+        session.pairedAgents = new Map(previous.pairedAgents);
       }
       this._failPending(previous.layoutUid, "session replaced");
       try {
@@ -239,14 +252,14 @@ export class InMemoryLiveSessionHub implements LiveSessionHub {
 
   markPaired = (layoutUid: string, agent: PairedAgent): void => {
     const session = this._sessions.get(layoutUid);
-    if (session !== undefined) session.pairedAgent = agent;
+    if (session !== undefined) session.pairedAgents.set(agent.keyId, agent);
   };
 
   listByAgent = (companyUid: string, keyId: string): LiveSession[] => {
     const result: LiveSession[] = [];
     for (const session of this._sessions.values()) {
       if (session.companyUid !== companyUid) continue;
-      if (session.pairedAgent?.keyId !== keyId) continue;
+      if (!session.pairedAgents.has(keyId)) continue;
       result.push(session);
     }
     return result;
@@ -261,6 +274,7 @@ export class InMemoryLiveSessionHub implements LiveSessionHub {
       session.mode = state.mode;
       session.selection = state.selection;
       session.focusedTextFrame = state.focusedTextFrame;
+      session.activePage = state.activePage ?? null;
       if (state.summary !== undefined) {
         session.summary = state.summary as DocumentSummary;
       }
@@ -290,9 +304,26 @@ export class InMemoryLiveSessionHub implements LiveSessionHub {
     this._send(session, { t: "cancel", id });
   };
 
+  cancelCorrelated = (correlationKey: string): void => {
+    for (const [id, pending] of this._pending) {
+      if (pending.correlationKey !== correlationKey) continue;
+      const session = this._sessions.get(pending.layoutUid);
+      clearTimeout(pending.timer);
+      this._pending.delete(id);
+      pending.reject(
+        new HttpError(499, "Client request cancelled", ErrorCode.CLIENT_TIMEOUT),
+      );
+      if (session !== undefined) {
+        this._send(session, { t: "cancel", id });
+      }
+      return;
+    }
+  };
+
   request = async <T = unknown>(
     layoutUid: string,
     req: Omit<ReqMessage, "t" | "id">,
+    options?: { correlationKey?: string },
   ): Promise<LiveRequestResult<T>> => {
     const session = this._sessions.get(layoutUid);
     if (session === undefined || session.socket.readyState !== WS_OPEN) {
@@ -335,7 +366,13 @@ export class InMemoryLiveSessionHub implements LiveSessionHub {
         );
       }, req.deadlineMs);
       timer.unref?.();
-      this._pending.set(id, { layoutUid, resolve, reject, timer });
+      this._pending.set(id, {
+        layoutUid,
+        resolve,
+        reject,
+        timer,
+        ...(options?.correlationKey !== undefined && { correlationKey: options.correlationKey }),
+      });
       try {
         this._send(session, frame);
       } catch (error) {

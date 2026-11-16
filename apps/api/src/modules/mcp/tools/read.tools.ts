@@ -1,0 +1,163 @@
+import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
+import {
+  layoutDocumentSummarySchema,
+  layoutFrameGetSchema,
+  layoutImageGetSchema,
+  layoutPageGetSchema,
+  layoutTableGetSchema,
+  layoutTextGetSchema,
+  layoutThreadGetSchema,
+} from "@publix/dto";
+import {
+  errorContent,
+  forward,
+  requirePairedSession,
+  toolContent,
+  type McpToolContext,
+} from "../tool-utils";
+
+/** Registers cached-read tools served against the live-session hub. */
+export const registerReadTools = (server: McpServer, ctx: McpToolContext): void => {
+  server.registerTool(
+    "layout.document.summary",
+    {
+      description: "Return the cached page/frame summary of the open document.",
+      inputSchema: layoutDocumentSummarySchema,
+      annotations: { readOnlyHint: true },
+    },
+    async (input) => {
+      try {
+        const session = await requirePairedSession(ctx, input.layoutUid, input.sessionKey);
+        return toolContent({ ok: true, summary: session.summary });
+      } catch (error) {
+        return errorContent(error);
+      }
+    },
+  );
+
+  server.registerTool(
+    "layout.frame.get",
+    {
+      description: "Return one frame node (geometry, role, visibility, lock) by id.",
+      inputSchema: layoutFrameGetSchema,
+      annotations: { readOnlyHint: true },
+    },
+    async (input) => {
+      try {
+        const data = await forward<unknown>(ctx, input.layoutUid, {
+          op: "doc.get",
+          args: { scope: "frame", id: input.frameId, sessionKey: input.sessionKey },
+          deadlineMs: 5_000,
+        });
+        return toolContent({ ok: true, data });
+      } catch (error) {
+        return errorContent(error);
+      }
+    },
+  );
+
+  server.registerTool(
+    "layout.text.get",
+    {
+      description: "Return the full content model (text + run styles) of a text frame.",
+      inputSchema: layoutTextGetSchema,
+      annotations: { readOnlyHint: true },
+    },
+    async (input) => {
+      try {
+        const data = await forward<unknown>(ctx, input.layoutUid, {
+          op: "doc.get",
+          args: { scope: "text", id: input.frameId, sessionKey: input.sessionKey },
+          deadlineMs: 5_000,
+        });
+        return toolContent({ ok: true, data });
+      } catch (error) {
+        return errorContent(error);
+      }
+    },
+  );
+
+  server.registerTool(
+    "layout.page.get",
+    {
+      description: "Return one page (geometry, columns, gap, frames) by id.",
+      inputSchema: layoutPageGetSchema,
+      annotations: { readOnlyHint: true },
+    },
+    async (input) => {
+      try {
+        const data = await forward<unknown>(ctx, input.layoutUid, {
+          op: "doc.get",
+          args: { scope: "page", id: input.pageId, sessionKey: input.sessionKey },
+          deadlineMs: 5_000,
+        });
+        return toolContent({ ok: true, data });
+      } catch (error) {
+        return errorContent(error);
+      }
+    },
+  );
+
+  server.registerTool(
+    "layout.image.get",
+    {
+      description: "Return an image frame's URL/data plus geometry and text-wrap settings.",
+      inputSchema: layoutImageGetSchema,
+      annotations: { readOnlyHint: true },
+    },
+    async (input) => {
+      try {
+        const data = await forward<unknown>(ctx, input.layoutUid, {
+          op: "doc.get",
+          args: { scope: "frame", id: input.frameId, sessionKey: input.sessionKey },
+          deadlineMs: 5_000,
+        });
+        return toolContent({ ok: true, data });
+      } catch (error) {
+        return errorContent(error);
+      }
+    },
+  );
+
+  server.registerTool(
+    "layout.table.get",
+    {
+      description: "Return a table frame's rows, cells, spans and borders.",
+      inputSchema: layoutTableGetSchema,
+      annotations: { readOnlyHint: true },
+    },
+    async (input) => {
+      try {
+        const data = await forward<unknown>(ctx, input.layoutUid, {
+          op: "doc.get",
+          args: { scope: "frame", id: input.frameId, sessionKey: input.sessionKey },
+          deadlineMs: 5_000,
+        });
+        return toolContent({ ok: true, data });
+      } catch (error) {
+        return errorContent(error);
+      }
+    },
+  );
+
+  server.registerTool(
+    "layout.thread.get",
+    {
+      description: "Return the text-threading chain containing the given frame.",
+      inputSchema: layoutThreadGetSchema,
+      annotations: { readOnlyHint: true },
+    },
+    async (input) => {
+      try {
+        const data = await forward<unknown>(ctx, input.layoutUid, {
+          op: "thread.get",
+          args: { id: input.frameId, sessionKey: input.sessionKey },
+          deadlineMs: 5_000,
+        });
+        return toolContent({ ok: true, data });
+      } catch (error) {
+        return errorContent(error);
+      }
+    },
+  );
+};

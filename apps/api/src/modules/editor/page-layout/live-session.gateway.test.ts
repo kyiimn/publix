@@ -34,10 +34,11 @@ const createSession = (socket: LiveSocket, overrides: Partial<LiveSession> = {})
   mode: "",
   selection: [],
   focusedTextFrame: null,
+  activePage: null,
   socket,
   connectedAt: 0,
   lastSeenAt: 0,
-  pairedAgent: null,
+  pairedAgents: new Map(),
   ...overrides,
 });
 
@@ -177,5 +178,65 @@ describe("InMemoryLiveSessionHub", () => {
     expect(hub.listByAgent("company-1", "ag_1")).toHaveLength(1);
     expect(hub.listByAgent("company-2", "ag_1")).toHaveLength(0);
     expect(hub.listByAgent("company-1", "ag_2")).toHaveLength(0);
+  });
+
+  it("lists a session for every paired agent key (multi-agent pairing)", () => {
+    const hub = new InMemoryLiveSessionHub();
+    hub.register(createSession(createSocket().socket));
+
+    hub.markPaired("layout-1", { agentId: "a1", keyId: "ag_1", name: "에이전트1" });
+    hub.markPaired("layout-1", { agentId: "a2", keyId: "ag_2", name: "에이전트2" });
+
+    expect(hub.listByAgent("company-1", "ag_1")).toHaveLength(1);
+    expect(hub.listByAgent("company-1", "ag_2")).toHaveLength(1);
+    expect(hub.listByAgent("company-1", "ag_3")).toHaveLength(0);
+  });
+
+  it("isolates cancelCorrelated by agent-prefixed correlation key", async () => {
+    const hub = new InMemoryLiveSessionHub();
+    const harness = createSocket();
+    hub.register(createSession(harness.socket));
+
+    const pendingA = hub.request("layout-1", {
+      op: "doc.get",
+      args: { scope: "frame", id: "f1" },
+      deadlineMs: 1_000,
+    }, { correlationKey: "ag_A:1" });
+    const pendingB = hub.request("layout-1", {
+      op: "doc.get",
+      args: { scope: "frame", id: "f2" },
+      deadlineMs: 1_000,
+    }, { correlationKey: "ag_B:1" });
+
+    const frameA = harness.sent[0] as { id: string };
+    const frameB = harness.sent[1] as { id: string };
+
+    hub.cancelCorrelated("ag_B:1");
+
+    await expect(pendingB).rejects.toMatchObject({ code: ErrorCode.CLIENT_TIMEOUT });
+
+    hub.acceptResponse("layout-1", response(frameA.id, { value: "a" }));
+    await expect(pendingA).resolves.toMatchObject({ ok: true, data: { value: "a" } });
+
+    const cancelFrames = harness.sent.filter(
+      (frame) => (frame as { t: string }).t === "cancel",
+    );
+    expect(cancelFrames).toHaveLength(1);
+    expect(cancelFrames[0]).toMatchObject({ t: "cancel", id: frameB.id });
+  });
+
+  it("carries over the paired-agents map when a session socket is replaced", () => {
+    const hub = new InMemoryLiveSessionHub();
+    const first = createSocket();
+    hub.register(createSession(first.socket));
+    hub.markPaired("layout-1", { agentId: "a1", keyId: "ag_1", name: "에이전트" });
+
+    const second = createSocket();
+    hub.register(createSession(second.socket));
+
+    const replaced = hub.get("layout-1");
+    expect(replaced?.pairedAgents.has("ag_1")).toBe(true);
+    expect(replaced?.pairedAgents.get("ag_1")?.agentId).toBe("a1");
+    expect(hub.listByAgent("company-1", "ag_1")).toHaveLength(1);
   });
 });

@@ -99,20 +99,23 @@ const handleLiveConnection = (socket: WebSocket, user: AuthUserEntity): void => 
     clearInterval(heartbeat);
     if (layoutUid !== null) {
       const session = liveSessionHub.get(layoutUid);
-      if (session !== null && session.socket === socket && session.pairedAgent !== null) {
-        void logService.log(
-          { companyUid: session.companyUid, userUid: session.userUid },
-          {
-            action: LogAction.AI_SESSION_DETACH,
-            module: LogModule.AGENT,
-            entityType: "PageLayout",
-            entityUid: layoutUid,
-            metadata: {
-              agentUid: session.pairedAgent.agentId,
-              agentKeyId: session.pairedAgent.keyId,
+      if (session !== null && session.socket === socket) {
+        for (const agent of session.pairedAgents.values()) {
+          void logService.log(
+            { companyUid: session.companyUid, userUid: session.userUid },
+            {
+              action: LogAction.AI_SESSION_DETACH,
+              module: LogModule.AGENT,
+              entityType: "PageLayout",
+              entityUid: layoutUid,
+              metadata: {
+                agentUid: agent.agentId,
+                agentKeyId: agent.keyId,
+                reason: "ws-close",
+              },
             },
-          },
-        );
+          );
+        }
       }
       liveSessionHub.unregisterIfSocket(layoutUid, socket);
     }
@@ -143,10 +146,11 @@ const handleLiveConnection = (socket: WebSocket, user: AuthUserEntity): void => 
       mode: "",
       selection: [],
       focusedTextFrame: null,
+      activePage: null,
       socket,
       connectedAt: Date.now(),
       lastSeenAt: Date.now(),
-      pairedAgent: null,
+      pairedAgents: new Map(),
     };
     liveSessionHub.register(session);
     logger.log("Live session attached", { layoutUid: hello.layoutUid, userUid: user.uid });
