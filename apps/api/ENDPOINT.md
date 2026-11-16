@@ -334,7 +334,7 @@ X-Agent-Nonce: <8자 이상>
 
 ### `POST /mcp`
 
-MCP Streamable HTTP. `Authorization: Bearer <token>` 필수. **도구 34종** — 읽기: `layouts.list` `fonts.list` `colors.list` `styles.list` `units.get` `session.attach` `session.info` `sessions.list` `document.summary` `frame.get` `text.get` `page.get` `image.get` `table.get` `thread.get` · 쓰기: `frame.move` `frame.resize` `frame.setProps` `frame.reorder` `frame.crossPage` `frame.create` `frame.delete` `page.setProps` `text.replace` `text.style` `image.setProps` `table.edit` `thread.link` `thread.unlink` `thread.split` `lockup.create` `lockup.disband` `batch.apply` `undo`. 리소스: `layout://docs/{data-model,editing-guide,field-reference}`.
+MCP Streamable HTTP. `Authorization: Bearer <token>` 필수. **도구 35종** — 읽기: `layouts.list` `fonts.list` `colors.list` `styles.list` `units.get` `session.attach` `session.info` `sessions.list` `document.summary` `frame.get` `text.get` `page.get` `image.get` `table.get` `thread.get` · 쓰기: `frame.move` `frame.resize` `frame.setProps` `frame.reorder` `frame.crossPage` `frame.create` `frame.delete` `page.setProps` `text.replace` `text.style` `text.setProps` `image.setProps` `table.edit` `thread.link` `thread.unlink` `thread.split` `lockup.create` `lockup.disband` `batch.apply` `undo`. 리소스: `layout://session/{layoutUid}/{summary,page/{pageId},frame/{frameId}}` + 호환용 SKILL 미러 `layout://docs/{data-model,editing-guide,field-reference}`(원천: `skills/publix-layout/references/`).
 
 ---
 
