@@ -676,7 +676,7 @@ model AgentGrant {
 
 ```text
 skills/publix-layout/
-├── SKILL.md                        # YAML frontmatter + 연결·인증(OAuth)·핵심 행동 강령·시작 워크플로·레퍼런스 목차
+├── SKILL.md                        # YAML frontmatter + 핵심 행동 강령·시작 워크플로·레퍼런스 목차
 └── references/
     ├── data-model.md               # 문서 계층·단 그리드 수학·좌표계·role·스레딩·락업·표·단위
     ├── editing-guide.md            # 행동 강령·동시성·상황별 프로토콜·값 지정 절차·오류 대응표
