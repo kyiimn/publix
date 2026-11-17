@@ -758,6 +758,7 @@ test.describe.serial("MCP 도구 전체 검증 (crossPage 제외)", () => {
   });
 
   test("layout.space.scan — 빈 영역 mm rect 스캔(페이지/프레임 대상)", async () => {
+    type R = { x: number; y: number; width: number; height: number };
     const pageScan = await callTool(mcp.client, "layout.space.scan", {
       layoutUid: cfg.layoutUid,
       pageId,
@@ -767,10 +768,10 @@ test.describe.serial("MCP 도구 전체 검증 (crossPage 제외)", () => {
     const data = pageScan.data as {
       targetId?: string;
       source?: string;
-      contentRect?: { width: number; height: number };
-      occupied?: { frameId?: string }[];
-      free?: { x: number; y: number; width: number; height: number }[];
-      largestFree?: { x: number; y: number; width: number; height: number } | null;
+      contentRect?: R;
+      occupied?: { frameId?: string; rect?: R }[];
+      free?: R[];
+      largestFree?: R | null;
       truncated?: boolean;
     };
     expect(data.targetId).toBe(pageId);
@@ -782,9 +783,20 @@ test.describe.serial("MCP 도구 전체 검증 (crossPage 제외)", () => {
     const free = data.free ?? [];
     if (free.length > 0) {
       expect(data.largestFree).toEqual(free[0]);
+      const cr = data.contentRect!;
+      const overlaps = (a: R, b: R): boolean =>
+        a.x < b.x + b.width && a.x + a.width > b.x && a.y < b.y + b.height && a.y + a.height > b.y;
       free.forEach((rect) => {
         expect(rect.width).toBeGreaterThanOrEqual(1);
         expect(rect.height).toBeGreaterThanOrEqual(1);
+        // free는 contentRect 내부에 있어야 하고, 어떤 occupied와도 겹치면 안 된다
+        expect(rect.x).toBeGreaterThanOrEqual(cr.x - 1e-6);
+        expect(rect.y).toBeGreaterThanOrEqual(cr.y - 1e-6);
+        expect(rect.x + rect.width).toBeLessThanOrEqual(cr.x + cr.width + 1e-6);
+        expect(rect.y + rect.height).toBeLessThanOrEqual(cr.y + cr.height + 1e-6);
+        for (const o of data.occupied ?? []) {
+          if (o.rect !== undefined) expect(overlaps(rect, o.rect)).toBe(false);
+        }
       });
       for (let i = 1; i < free.length; i += 1) {
         const prev = free[i - 1]!;
@@ -792,6 +804,17 @@ test.describe.serial("MCP 도구 전체 검증 (crossPage 제외)", () => {
         expect(prev.width * prev.height).toBeGreaterThanOrEqual(curr.width * curr.height - 1e-6);
       }
     }
+
+    // visible:false 프레임은 occupied에서 제외된다
+    await write("layout.frame.setProps", { id: frame2, visible: false });
+    const hiddenScan = await callTool(mcp.client, "layout.space.scan", {
+      layoutUid: cfg.layoutUid,
+      pageId,
+      sessionKey,
+    });
+    const hiddenOccupied = (hiddenScan.data as { occupied?: { frameId?: string }[] }).occupied ?? [];
+    expect(hiddenOccupied.some((o) => o.frameId === frame2)).toBe(false);
+    await write("layout.frame.setProps", { id: frame2, visible: true });
 
     // 프레임 대상 스캔: 자식 없는 fixture 컨테이너 → occupied 0, free == 콘텐츠 영역 전체
     const frameScan = await callTool(mcp.client, "layout.space.scan", {
@@ -803,9 +826,9 @@ test.describe.serial("MCP 도구 전체 검증 (crossPage 제외)", () => {
     const fdata = frameScan.data as {
       targetId?: string;
       source?: string;
-      contentRect?: { x: number; y: number; width: number; height: number };
+      contentRect?: R;
       occupied?: unknown[];
-      free?: { x: number; y: number; width: number; height: number }[];
+      free?: R[];
     };
     expect(fdata.source).toBe("frame");
     expect(fdata.targetId).toBe(frame1);
@@ -816,7 +839,7 @@ test.describe.serial("MCP 도구 전체 검증 (crossPage 제외)", () => {
     expect(fdata.free![0]!.width).toBeCloseTo(fdata.contentRect!.width, 1);
     expect(fdata.free![0]!.height).toBeCloseTo(fdata.contentRect!.height, 1);
 
-    // pageId + frameId 동시 제공은 스키마가 거부한다
+    // pageId + frameId 동시 제공 / 둘 다 미전달은 스키마(-32602)가 거부한다
     const both = await callTool(mcp.client, "layout.space.scan", {
       layoutUid: cfg.layoutUid,
       sessionKey,
@@ -824,6 +847,14 @@ test.describe.serial("MCP 도구 전체 검증 (crossPage 제외)", () => {
       frameId: frame1,
     });
     expect(both.ok).not.toBe(true);
+    expect(String((both as { raw?: unknown }).raw ?? "")).toContain("exactly one of pageId or frameId");
+
+    const neither = await callTool(mcp.client, "layout.space.scan", {
+      layoutUid: cfg.layoutUid,
+      sessionKey,
+    });
+    expect(neither.ok).not.toBe(true);
+    expect(String((neither as { raw?: unknown }).raw ?? "")).toContain("exactly one of pageId or frameId");
   });
 
   // ── 스레드/락업 ──────────────────────────────────────────────────────────

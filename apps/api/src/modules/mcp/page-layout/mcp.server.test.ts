@@ -403,4 +403,59 @@ describe("buildMcpServer tool behavior", () => {
 
     await close();
   });
+
+  it("forwards layout.space.scan as doc.get(space) for pageId and frameId", async () => {
+    const { hub, requests } = makeHub({
+      result: {
+        t: "res",
+        id: "res-1",
+        ok: true,
+        data: { targetId: "p1", source: "page", contentRect: {}, occupied: [], free: [], largestFree: null, truncated: false },
+      },
+    });
+    const { client, close } = await connect(hub);
+
+    const pageScan = await client.callTool({
+      name: "layout.space.scan",
+      arguments: { layoutUid: "layout-1", sessionKey: "sk-live", pageId: "p1" },
+    });
+    expect(parseToolJson(pageScan).ok).toBe(true);
+    expect(requests.at(-1)).toMatchObject({
+      op: "doc.get",
+      args: { scope: "space", id: "p1", sessionKey: "sk-live" },
+    });
+
+    const frameScan = await client.callTool({
+      name: "layout.space.scan",
+      arguments: { layoutUid: "layout-1", sessionKey: "sk-live", frameId: "f1" },
+    });
+    expect(parseToolJson(frameScan).ok).toBe(true);
+    expect(requests.at(-1)).toMatchObject({
+      op: "doc.get",
+      args: { scope: "space", id: "f1", sessionKey: "sk-live" },
+    });
+
+    await close();
+  });
+
+  it("rejects layout.space.scan when pageId/frameId are both or neither provided", async () => {
+    const { client, close } = await connect();
+
+    const both = await client.callTool({
+      name: "layout.space.scan",
+      arguments: { layoutUid: "layout-1", sessionKey: "sk-live", pageId: "p1", frameId: "f1" },
+    });
+    expect((both as { isError?: boolean }).isError).toBe(true);
+    expect(((both as { content?: { text?: string }[] }).content?.[0]?.text ?? "")).toContain(
+      "exactly one of pageId or frameId",
+    );
+
+    const neither = await client.callTool({
+      name: "layout.space.scan",
+      arguments: { layoutUid: "layout-1", sessionKey: "sk-live" },
+    });
+    expect((neither as { isError?: boolean }).isError).toBe(true);
+
+    await close();
+  });
 });

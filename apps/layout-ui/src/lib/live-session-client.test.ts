@@ -716,6 +716,120 @@ describe("LiveSessionClient request handling", () => {
     expect(resolveSpaceScanResult(root, "page-bare")).toBeNull();
   });
 
+  it("excludes children of hidden frames from occupied (visibility is not inherited)", () => {
+    const root = new LayoutDocumentElement();
+    const page = new LayoutPageElement();
+    page.id = "page-hidden";
+    const hidden = new LayoutFrameElement();
+    hidden.id = "f-hidden";
+    const child = new LayoutFrameElement();
+    child.id = "f-child";
+    hidden.appendChild(child);
+    page.appendChild(hidden);
+    root.appendChild(page);
+
+    Object.defineProperty(page, "engine", {
+      value: {
+        width: 210, height: 297, paddingTop: 0, paddingRight: 0, paddingBottom: 0, paddingLeft: 0,
+      } as unknown as PageEngine,
+      configurable: true,
+    });
+    Object.defineProperty(hidden, "visible", { value: false, configurable: true });
+    Object.defineProperty(hidden, "engine", {
+      value: { absRect: { absLeft: 0, absTop: 0, absWidth: 100, absHeight: 100 } } as unknown as FrameEngine,
+      configurable: true,
+    });
+    Object.defineProperty(child, "engine", {
+      value: { absRect: { absLeft: 10, absTop: 10, absWidth: 20, absHeight: 20 } } as unknown as FrameEngine,
+      configurable: true,
+    });
+
+    const result = resolveSpaceScanResult(root, "page-hidden");
+    expect(result?.occupied).toEqual([]);
+    expect(result?.free).toEqual([{ x: 0, y: 0, width: 210, height: 297 }]);
+  });
+
+  it("excludes table-cell frames — the outer table frame already covers them", () => {
+    const root = new LayoutDocumentElement();
+    const page = new LayoutPageElement();
+    page.id = "page-tbl";
+    const outer = new LayoutFrameElement();
+    outer.id = "f-outer";
+    const table = document.createElement("x-layout-table");
+    const cellFrame = new LayoutFrameElement();
+    cellFrame.id = "f-cell";
+    table.appendChild(cellFrame);
+    outer.appendChild(table);
+    page.appendChild(outer);
+    root.appendChild(page);
+
+    Object.defineProperty(page, "engine", {
+      value: {
+        width: 210, height: 297, paddingTop: 0, paddingRight: 0, paddingBottom: 0, paddingLeft: 0,
+      } as unknown as PageEngine,
+      configurable: true,
+    });
+    Object.defineProperty(outer, "engine", {
+      value: { absRect: { absLeft: 0, absTop: 0, absWidth: 100, absHeight: 50 } } as unknown as FrameEngine,
+      configurable: true,
+    });
+    Object.defineProperty(cellFrame, "engine", {
+      value: { absRect: { absLeft: 10, absTop: 10, absWidth: 30, absHeight: 30 } } as unknown as FrameEngine,
+      configurable: true,
+    });
+
+    const result = resolveSpaceScanResult(root, "page-tbl");
+    expect(result?.occupied).toEqual([
+      { rect: { x: 0, y: 0, width: 100, height: 50 }, frameId: "f-outer" },
+    ]);
+  });
+
+  it("uses the rotated AABB for rotated frames instead of the skeleton absRect", () => {
+    const root = new LayoutDocumentElement();
+    const page = new LayoutPageElement();
+    page.id = "page-rot";
+    const rotated = new LayoutFrameElement();
+    rotated.id = "f-rot";
+    page.appendChild(rotated);
+    root.appendChild(page);
+
+    Object.defineProperty(page, "engine", {
+      value: {
+        width: 210, height: 297, paddingTop: 0, paddingRight: 0, paddingBottom: 0, paddingLeft: 0,
+      } as unknown as PageEngine,
+      configurable: true,
+    });
+    Object.defineProperty(rotated, "engine", {
+      value: {
+        absRect: { absLeft: 20, absTop: 20, absWidth: 40, absHeight: 20 },
+        rotatedAabbOf: () => ({ absLeft: 15, absTop: 18, absWidth: 50, absHeight: 24 }),
+      } as unknown as FrameEngine,
+      configurable: true,
+    });
+
+    const result = resolveSpaceScanResult(root, "page-rot");
+    expect(result?.occupied).toEqual([
+      { rect: { x: 15, y: 18, width: 50, height: 24 }, frameId: "f-rot" },
+    ]);
+  });
+
+  it("returns null when scanning a leaf-content frame (text/image/table holder)", () => {
+    const root = new LayoutDocumentElement();
+    const holder = new LayoutFrameElement();
+    holder.id = "f-text-holder";
+    const textFrame = new LayoutTextFrameElement();
+    textFrame.id = "tf-leaf";
+    holder.appendChild(textFrame);
+    root.appendChild(holder);
+
+    Object.defineProperty(holder, "engine", {
+      value: { contentAbsRect: { absLeft: 5, absTop: 5, absWidth: 90, absHeight: 90 } } as unknown as FrameEngine,
+      configurable: true,
+    });
+
+    expect(resolveSpaceScanResult(root, "f-text-holder")).toBeNull();
+  });
+
   it("answers doc.get scope space with the free-space payload", async () => {
     const root = new LayoutDocumentElement();
     const page = new LayoutPageElement();

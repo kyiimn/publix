@@ -1102,11 +1102,40 @@ export const enrichScopeData = (
 };
 
 /**
+ * True when any ancestor frame of `el` (below `container`) is hidden.
+ *
+ * Frame visibility is not inherited in the DOM (`visible: false` only flips the
+ * element itself), so a child of a hidden group must be excluded by walking the
+ * ancestor chain — the engine already omits the whole subtree from
+ * data/print/overlay.
+ *
+ * @param el - The frame element being inspected.
+ * @param container - Scan root; ancestors at/above it are not inspected.
+ * @returns True when a hidden frame sits between `el` and `container`.
+ * @throws {never} No throw — pure DOM walk.
+ */
+const hasHiddenFrameAncestor = (el: Element, container: Element): boolean => {
+  let parent = el.parentElement;
+  while (parent !== null && parent !== container) {
+    if (parent instanceof LayoutFrameElement && !parent.visible) return true;
+    parent = parent.parentElement;
+  }
+  return false;
+};
+
+/**
  * Collects occupied mm rects from all visible descendant frames of a subtree.
  *
- * Coordinates are read exclusively from engine `absRect` getters (engine-first:
- * never recomputed from column/gap data). Hidden frames (`visible === false`)
- * are excluded — the engine already omits them from data/print/overlay.
+ * Coordinates are read exclusively from engine getters (engine-first: never
+ * recomputed from column/gap data). Three exclusions keep the occupied set
+ * accurate:
+ * 1. table-cell frames — the outer table-container frame's rect already covers
+ *    the whole table, so nested cell frames would double-count and exhaust
+ *    `MAX_OCCUPIED_RECTS`.
+ * 2. hidden frames and children of hidden frames (`visible === false`) — the
+ *    engine omits them from data/print/overlay.
+ * 3. rotated frames use `rotatedAabbOf()` (P-space quad AABB), which equals
+ *    `absRect` at rotation 0 — the unrotated skeleton `absRect` under-reports.
  *
  * @param container - Page or frame element whose descendants are scanned.
  * @returns Occupied rects with frame id and role (omitted when trivial).
@@ -1116,11 +1145,12 @@ const collectOccupiedFrameRects = (container: Element): OccupiedRect[] => {
   const occupied: OccupiedRect[] = [];
   for (const frame of container.querySelectorAll("x-layout-frame")) {
     if (!(frame instanceof LayoutFrameElement)) continue;
-    if (!frame.visible) continue;
+    if (frame.closest("x-layout-table") !== null) continue;
+    if (!frame.visible || hasHiddenFrameAncestor(frame, container)) continue;
     const engine = frame.engine;
     if (engine === undefined) continue;
     occupied.push({
-      rect: toSpaceRect(engine.absRect),
+      rect: toSpaceRect(engine.rotatedAabbOf?.() ?? engine.absRect),
       ...(frame.id !== "" && { frameId: frame.id }),
       ...(frame.role !== "none" && { role: frame.role }),
     });
@@ -1135,6 +1165,12 @@ const collectOccupiedFrameRects = (container: Element): OccupiedRect[] => {
  * Content bounds come from the engine: `PageEngine` width/height minus paddings
  * for pages, `FrameEngine.contentAbsRect` (padding-excluded) for frames. Free
  * rects are page-local absolute mm (지면 절대 좌표), matching `absRect`.
+ *
+ * Known limitation: a cross-page span (면 걸침, `crossPageSpan`) frame lives in
+ * the DOM only under its owner page, so scanning the *other* spanned page does
+ * not subtract its intruding area. `crossPageSpan` is feature-flagged off by
+ * default; revisiting requires gathering frames document-wide and clipping to
+ * the target page.
  *
  * @param root - Live document element.
  * @param targetId - Page or frame id to scan.
@@ -1169,6 +1205,11 @@ export const resolveSpaceScanResult = (
   if (target instanceof LayoutFrameElement) {
     const engine = target.engine;
     if (engine === undefined) return null;
+    // 리프 콘텐츠 홀더(텍스트/이미지/표)는 내부에 새 프레임을 둘 수 없으므로 스캔 불가.
+    const leafContent = target.querySelector(
+      ":scope > x-layout-text-frame, :scope > x-layout-image, :scope > x-layout-table",
+    );
+    if (leafContent !== null) return null;
     return buildSpaceScanResult(
       targetId,
       "frame",
