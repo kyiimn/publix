@@ -22,7 +22,7 @@ const createRes = () => {
 };
 
 const makeReq = (keyId: string): Request =>
-  ({ agent: { keyId } }) as unknown as Request;
+  ({ agent: { agentKey: keyId } }) as unknown as Request;
 
 describe("agentRateLimit", () => {
   it("allows requests under the burst capacity", () => {
