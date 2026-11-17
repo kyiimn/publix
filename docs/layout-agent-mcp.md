@@ -4,6 +4,8 @@
 > 기존의 설계안·구현 플랜·스킬 설치 안내 3종 문서(`layout-agent-mcp-design.md` ·
 > `layout-agent-mcp-plan.md` · `layout-agent-skill.md`)를 통합해 재구성한 것이며,
 > 원본은 제거되었다 (git 이력에서 확인 가능).
+> **OAuth 흡수**: OAuth 2.1 인증 전환 설계 문서(`mcp-oauth-design.md`)의 내용은 §6·§12·§14·§15로
+> 흡수되었고 원본은 제거되었다 (git 이력에서 확인 가능).
 > **코드 우선 원칙**: 이 문서와 코드가 충돌하면 **코드가 진실**이다. 문서는 의도와 근거를 기록한다.
 
 ---
@@ -46,7 +48,7 @@
 | 3 | **에이전트는 저장하지 않는다** | 저장은 락 소유자(사람)의 몫. 에이전트는 편집 지원까지만 수행한다 |
 | 4 | **단일 undo 히스토리** | 사람과 에이전트의 편집이 하나의 히스토리 스택에 남는다. 도구 호출 1회 = undo 1건 |
 | 5 | **파괴 op는 항상 사람 승인** | `frame.delete` 등 되돌릴 수 없는 연산은 승인 모드와 무관하게 승인 게이트를 통과한다 |
-| 6 | **세션 접근은 페어링 동의 필수** | 회사 단위 키만으로는 아무 지면에나 붙을 수 없다. 사람이 승인하고 범위(scope)를 지정해야 한다 |
+| 6 | **세션 접근은 페어링 동의 필수** | OAuth grant만으로는 아무 지면에나 붙을 수 없다. 사람이 승인하고 범위(scope)를 지정해야 한다 |
 | 7 | **WS 단일 전송** | 실시간 계층은 WebSocket 하나만 쓴다. SSE+POST 폴백은 없다. WS가 불가한 환경에서는 에이전트를 지원하지 않는다 |
 | 8 | **회사 격리 유지** | 모든 조회·검증이 `companyUid` 스코프를 통과한다. 기존 API 규약과 동일한 강도다 |
 | 9 | **모든 쓰기는 감사 가능** | 감사로그로 도구·의도·대상·이력을 추적할 수 있다. 단 자격증명과 기사 전문은 마스킹된다 |
@@ -566,6 +568,53 @@ model AgentGrant {
   설정: `AGENT_RATE_LIMIT_BURST`(기본 60), `AGENT_RATE_LIMIT_PER_MIN`(기본 60).
 - `idempotencyKey`로 재시도 안전. 같은 키 + 다른 payload → `IDEMPOTENCY_CONFLICT`.
 
+### 6.7 OAuth 엔드포인트
+
+| Method | Path | Auth | 역할 |
+|---|---|---|---|
+| GET | `/.well-known/oauth-protected-resource/mcp/page-layout` | none | Protected Resource Metadata (RFC 9728) — `resource`·`authorization_servers` 광고 |
+| GET | `/.well-known/oauth-authorization-server` | none | AS 메타데이터 |
+| POST | `/register` | none (IP 예산) | Dynamic Client Registration (RFC 7591) |
+| GET | `/authorize` | `access_token`/`refresh_token` 쿠키 (**읽기 전용**) | 동의 화면 |
+| POST | `/authorize/confirm` | 동의 폼 + CSRF | grant upsert + authorization code 발급 |
+| POST | `/token` | PKCE / Basic(기밀) | code·refresh·client_credentials 교환 |
+| POST | `/revoke` | Basic/공개 client | 토큰 철회 (RFC 7009) |
+| GET/PATCH/DELETE | `/admin/oauth/grants[/:uid]` | cookie + admin | 회사 grant 목록·수정·해제 |
+| GET/POST/PATCH/DELETE | `/admin/oauth/clients[/:uid]` | cookie + admin | 기계 클라이언트 목록·발급(secret 1회)·중지·폐기 |
+| GET/DELETE | `/agent/grants[/:uid]` | cookie | 내 연결 목록·해제 |
+| POST | `/mcp/page-layout` | Bearer | MCP Streamable HTTP (무상태) |
+| WS | `/ws/page-layout` (upgrade) | `access_token` 쿠키 | 편집기 라이브 세션 게이트웨이 |
+
+토큰이 없거나 무효면 RS는 `401` + `WWW-Authenticate: Bearer error="invalid_token", resource_metadata="…"`를
+반환한다. MCP 클라이언트는 이 헤더로 PRM을 발견한다.
+
+### 6.8 클라이언트 정책
+
+- **DCR은 public client 전용**(`token_endpoint_auth_method=none` + PKCE). 검증 실패는
+  `400 invalid_client_metadata`로 응답한다. secret을 돌려줄 수 없는 조합을 등록 단계에서 차단한다.
+- **redirect URI**: `https` 또는 loopback `http`. authorize와 confirm **모두** 같은 규칙으로
+  재검증하며, RFC 8252에 따라 loopback은 포트만 완화한다(스킴·호스트·경로·쿼리는 일치).
+- **기밀 클라이언트**는 관리자 발급 전용(`client_secret_basic`, client ↔ grant 1:1).
+  `/token`·`/revoke`의 `normalizeClientCredentials`가 Basic을 bcrypt로 검증해 body로 투영한다.
+  secret 없이 `client_id`만 보내는 기밀 클라이언트 요청은 거부된다.
+- **등록 상한**: IP당 `OAUTH_DCR_IP_PER_HOUR`(기본 10/시간, 초기 버스트 10) + 전역 `OAUTH_MAX_CLIENTS`(기본 200).
+
+### 6.9 토큰 수명·정리·폐기
+
+| 항목 | 값 |
+|---|---|
+| authorization code | 60초 · 1회용 · PKCE/redirect/resource 바인딩 |
+| access token | 15분 (`OAUTH_ACCESS_EXPIRE_SEC`) |
+| refresh token | 14일 (`OAUTH_REFRESH_EXPIRE_SEC`) · 매 갱신 회전 |
+| 저장 형태 | opaque 원문 미저장, SHA-256 해시만 |
+| audience | `resource` = `MCP_RESOURCE_URL` (RFC 8707) |
+| 정리(sweep) | 1시간 주기(`unref`) — code는 만료+1h, token은 access 만료+14d 경과 후 삭제 |
+| `lastUsedAt` | 60초 스로틀 갱신 (토큰·grant) |
+
+**폐기 의미론**: 모든 Bearer 요청은 `oauth_token` → `agent_grant` → `oauth_client` → `user_info`를
+재조회한다. 따라서 토큰 철회, grant 비활성/만료/회수, client 비활성, 담당 사용자의 회사 이동은
+**다음 요청부터 401**로 적용된다. 회전된 refresh를 다시 제출하면 family 전체를 폐기한다.
+
 ---
 
 ## 7. 저장·락 정책
@@ -582,7 +631,7 @@ model AgentGrant {
 
 ## 8. 감사로그
 
-기존 `docs/audit-log.md` 규약을 따른다 (`LogModule.AGENT` + `LogAction` 신규 4종).
+기존 `docs/audit-log.md` 규약을 따른다 (`LogModule.AGENT` + `LogAction` 6종 — 세션 4종 + OAuth 동의/회수 2종).
 
 | 이벤트 | LogModule | LogAction | 비고 |
 |---|---|---|---|
@@ -634,7 +683,7 @@ model AgentGrant {
 
 ```text
 skills/publix-layout/
-├── SKILL.md                        # YAML frontmatter + 핵심 행동 강령·시작 워크플로·레퍼런스 목차
+├── SKILL.md                        # YAML frontmatter + 연결·인증(OAuth)·핵심 행동 강령·시작 워크플로·레퍼런스 목차
 └── references/
     ├── data-model.md               # 문서 계층·단 그리드 수학·좌표계·role·스레딩·락업·표·단위
     ├── editing-guide.md            # 행동 강령·동시성·상황별 프로토콜·값 지정 절차·오류 대응표
@@ -741,7 +790,9 @@ skills/publix-layout/
 
 | 영역 | 커버리지 |
 |---|---|
-| API (`apps/api`) | 직접 인증(bcrypt 비밀 비교), 인증·레이트리밋 미들웨어(401/429 경로), 자격증명 서비스(회사 격리·발급 경로·셀프서비스 범위 고정), WS 게이트웨이(요청 상관·타임아웃·다중 페어링), MCP 서버(도구 등록 44종·스키마 검증·매개변수 거부·`placeGun` op 포워딩/감사), 콘텐츠 조회(지면 조건 정규화·preset/override/isFixed), 매체 종속 코드 조회(`editions`/`pages`/`regions`/`sections`), SKILL 로더(원천 로드·폴백) |
+| API — OAuth | 인증 코드 단일사용·만료·PKCE, refresh 회전·재사용 시 family 폐기, CC 발급·refresh, Bearer 재검증(폐기·grant/client 비활성·audience·scope 축소), DCR 검증, 동의 폼 HMAC/만료/CSRF, 읽기 전용 세션 검증(회전 없음), sweep 컷오프 |
+| API — SDK 통합 | 실제 Express + SDK 핸들러로 `register → authorize → confirm → token → revoke → bearer` 전 구간, 기계 클라이언트 Basic 인증·refresh, RFC 8252 loopback 포트 완화 |
+| API — MCP | 도구 등록 44종·스키마 검증·매개변수 거부·`placeGun` op 포워딩/감사, WS 게이트웨이(요청 상관·타임아웃·다중 페어링), 콘텐츠 조회(지면 조건 정규화·preset/override/isFixed), 매체 종속 코드 조회, SKILL 로더 |
 | layout-ui | 명령 어댑터(op 적용·`inverseOps`·배치 원자성·실행 실패 롤백·락업/역할 가드·`placeGun.place` role/충돌/부분주입 정책), 라이브 세션 클라이언트(중첩 프레임 스코프 `framePath` 판정·undo idempotency·`activePage` 송신·place op 사전 resolve 실패 응답), place-gun resolver(UID fetch·조건 검증·isFixed 예외), D-23 읽기 사실(엔진 주입 시그니처로 laid-out rect 실측 — DOM 렌더링 없이) |
 
 엔진이 DOM에 부착되어야만 측정 가능한 값(ppm 실측 등)은 jsdom 한계로 **E2E 영역**에서 검증한다.
@@ -759,11 +810,13 @@ e2e/
 ├── playwright.config.ts   # 직렬 1워커, .env 로드, 실패 trace
 ├── tsconfig.json
 ├── lib/
-│   ├── api.ts             # 로그인·자격증명 발급/폐기·락 해제 REST 헬퍼
+│   ├── api.ts             # 로그인·기계 클라이언트 발급/폐기·락 해제 REST 헬퍼
 │   ├── env.ts             # E2E_* 환경변수 로드·필수값 검증
-│   └── mcp.ts             # MCP 클라이언트 접속 (@modelcontextprotocol/sdk)
+│   └── mcp.ts             # client_credentials 토큰 교환 + Bearer MCP 클라이언트
 └── tests/
-    └── mcp-layout.spec.ts # 도구 시나리오 34건
+    ├── mcp-layout.spec.ts        # 도구 시나리오
+    ├── mcp-content-place.spec.ts # 콘텐츠 조회·Place Gun 배치
+    └── mcp-oauth.spec.ts         # 동의·세션 불변·폐기 즉시성·audience·무세션
 ```
 
 **시나리오 흐름** (`beforeAll` — 실제 API + 브라우저 UI 기동):
@@ -776,7 +829,7 @@ e2e/
 6. `document.summary`/`session.info`로 기준 revision·pageId 확보, fixture 프레임 생성
 7. 읽기 전반 + 쓰기 도구(move/resize/setProps/reorder/create/텍스트·이미지·표/스레드/락업/
    `batch.apply`) + `text.charRects` 실측 + **파괴 op 승인 후 `frame.delete`** + `layout.undo` 소유권 검증
-8. cleanup: 자격증명 폐기(`revokeCredential`)
+8. cleanup: 기계 클라이언트 폐기(`revokeMachineClient`)
 
 **환경변수** (`apps/api/.env.example` "E2E MCP integration test" 블록):
 
@@ -806,6 +859,8 @@ e2e/
 | C-8 | WS **단일 전송**. SSE+POST 폴백 구현 금지 |
 | C-9 | 사람 undo 동작(`use-editor-history`)의 **기존 시맨틱 유지**. agent actor 마커는 추가 필드로만 |
 | C-10 | 모든 Prisma `where`에 `companyUid` + `assert*Ownership` 사용 |
+| C-11 | OAuth 동의 화면은 **읽기 전용 세션 검증만** 수행한다. `authenticate`의 refresh 회전 재사용·쿠키 쓰기·로그인 대행 금지 |
+| C-12 | 토큰·코드·client secret은 **opaque/해시 저장**. 평문은 발급 응답에서 1회만 반환하고 로그·감사에 기록 금지 |
 
 편집기 기능이 추가되면 대응 도구를 **함께** 추가한다 (완전 편집 미러 원칙, D-24).
 도구 목록은 `skills/publix-layout/references/field-reference.md`와 동기화한다.
@@ -848,6 +903,9 @@ e2e/
 | D-28 | `document.requestSave` 제외 전 기능 id 기반 지원 |
 | D-29 | 편집 자원 읽기 도구로 값 출처 강제 (스타일·색상·수치는 자원 기준) |
 | D-30 | MCP 인증 = OAuth 2.1 AS/RS. opaque 토큰 + 매 요청 grant 재조회, 동의 화면은 읽기 전용 세션 검증(로그인/세션 무변경) |
+| D-31 | DCR은 public client(`none`+PKCE) 전용. 기밀 클라이언트는 관리자 발급이며 `/token`·`/revoke`의 Basic은 미들웨어가 bcrypt 검증 후 body로 투영 |
+| D-32 | 만료 정리 = code(만료+1h)·token(access 만료+14d), 1시간 `unref` 타이머 |
+| D-33 | 폐기 단위 = 토큰 / grant / client. 매 요청 재조회로 다음 요청부터 401, refresh 재사용은 family 일괄 폐기 |
 | CP-B1 | MCP 요청에는 UID만, 클라이언트가 사람 인증으로 fetch (본문 미전송) |
 | CP-B2 | Place Gun 큐 관리 도구 없음 — `placeGunItem`이 큐를 소비하지 않는다 |
 | CP-B3 | role 규칙 단일 소스는 엔진 `planPlaceGunItem` (클라 규칙 복제 금지) |
