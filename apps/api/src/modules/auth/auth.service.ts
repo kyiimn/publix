@@ -256,6 +256,68 @@ export class AuthService {
     if (!userId) throw new HttpError(401, "Invalid token payload", AUTH_CODES.INVALID_TOKEN_PAYLOAD);
     const tokenSid = typeof payload.sid === "string" ? payload.sid : null;
 
+    return this.loadActiveUser(userId, tokenSid);
+  }
+
+  /**
+   * Verify a refresh token and return the authenticated user entity **without
+   * rotating the token or writing any cookie**.
+   *
+   * This exists for flows that must observe the session without mutating it —
+   * specifically the OAuth consent screen, which must never create or rotate a
+   * session (the single-session policy would otherwise be disturbed). The
+   * presented refresh token must still be the active `UserToken` row, so a
+   * consumed (rotated) or superseded token is rejected exactly like an access
+   * token from a revoked session.
+   *
+   * @param refreshToken - Refresh JWT from the `refresh_token` cookie.
+   * @returns The authenticated user (without password, with role fields).
+   * @throws {HttpError} 401 if the token is invalid, expired, superseded, or the
+   *         user/company is deactivated.
+   *
+   * @example
+   * ```typescript
+   * const user = await authService.verifyRefreshSession(refreshToken);
+   * ```
+   */
+  async verifyRefreshSession(refreshToken: string): Promise<AuthUserEntity> {
+    const { payload } = await jwtVerify(refreshToken, REFRESH_SECRET).catch(() => {
+      throw new HttpError(401, "Invalid refresh token", AUTH_CODES.INVALID_TOKEN);
+    });
+    const userUid = payload.sub;
+    const sessionId = typeof payload.sid === "string" ? payload.sid : null;
+    if (!userUid || sessionId === null) {
+      throw new HttpError(401, "Invalid token payload", AUTH_CODES.INVALID_TOKEN_PAYLOAD);
+    }
+
+    const activeRow = await prisma.userToken.findUnique({
+      where: { refreshToken },
+      select: { userUid: true, sessionId: true, expiresAt: true },
+    });
+    if (
+      activeRow === null ||
+      activeRow.userUid !== userUid ||
+      activeRow.sessionId !== sessionId ||
+      activeRow.expiresAt.getTime() <= Date.now()
+    ) {
+      throw new HttpError(401, "Session is no longer active", AUTH_CODES.SESSION_REVOKED);
+    }
+
+    return this.loadActiveUser(userUid, sessionId);
+  }
+
+  /**
+   * Loads the authenticated user and enforces activation plus session ownership.
+   *
+   * Shared by access-token and refresh-token verification so both paths apply
+   * exactly the same checks.
+   *
+   * @param userId - Subject uid from the token.
+   * @param tokenSid - Session id claim from the token.
+   * @returns The authenticated user entity.
+   * @throws {HttpError} 401 when the user, role, or session is not usable.
+   */
+  private async loadActiveUser(userId: string, tokenSid: string | null): Promise<AuthUserEntity> {
     const [user, activeToken] = await Promise.all([
       prisma.userInfo.findUnique({
         where: { uid: userId },

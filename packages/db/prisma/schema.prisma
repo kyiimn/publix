@@ -877,26 +877,90 @@ model Log {
   @@map("log")
 }
 
-/// 에이전트 자격증명 — 사용자별로 발급되는 지면 편집 AI 에이전트 키.
-/// 위임 주체(userUid)는 AgentCredential 소유 사용자이며, 에이전트는 해당 사용자로 간주된다.
-/// secret 은 bcrypt 해시로만 저장하고 평문은 발급 응답에서 1회만 반환한다.
-/// session key(메모리 전용)와는 별개 계층이다 — 이 모델은 장기 자격증명만 보관한다.
-model AgentCredential {
-  uid        String    @id @default(uuid())
-  companyUid String    @map("company_uid")
-  userUid    String    @map("user_uid")
-  name       String
-  keyId      String    @unique @map("key_id")
-  secretHash String    @map("secret_hash")
-  scopes     String[]
-  isUse      Boolean   @default(true) @map("is_use")
-  expiresAt  DateTime? @map("expires_at")
-  lastUsedAt DateTime? @map("last_used_at")
-  createdAt  DateTime  @default(now()) @map("created_at")
-  updatedAt  DateTime  @updatedAt @map("updated_at")
+/// OAuth 2.1 클라이언트(커넥터). 대화형(public + PKCE)과 기계형(confidential) 모두.
+/// client 는 전역 엔티티이며 회사 귀속은 grant 가 담당한다.
+/// clientSecretHash 는 confidential client 만 값을 가지며 public client 는 null 이다.
+model OAuthClient {
+  uid                String   @id @default(uuid())
+  clientId           String   @unique @map("client_id")
+  clientSecretHash   String?  @map("client_secret_hash")
+  name               String
+  redirectUris       String[] @map("redirect_uris")
+  grantTypes         String[] @map("grant_types")
+  tokenAuthMethod    String   @map("token_auth_method")
+  registrationSource String   @map("registration_source")
+  isMachine          Boolean  @default(false) @map("is_machine")
+  isUse              Boolean  @default(true) @map("is_use")
+  createdByUserUid   String?  @map("created_by_user_uid")
+  createdAt          DateTime @default(now()) @map("created_at")
+  updatedAt          DateTime @updatedAt @map("updated_at")
 
+  @@map("oauth_client")
+}
+
+/// 위임 단위 — (클라이언트, 사용자) 조합. 기존 AgentCredential 의 역할(사용자 귀속·scope·활성)을 계승한다.
+/// uid 는 MCP 계층의 안정 식별자(agentKey)로 쓰인다.
+model AgentGrant {
+  uid           String    @id @default(uuid())
+  clientUid     String    @map("client_uid")
+  companyUid    String    @map("company_uid")
+  userUid       String    @map("user_uid")
+  scopes        String[]
+  isUse         Boolean   @default(true) @map("is_use")
+  expiresAt     DateTime? @map("expires_at")
+  lastUsedAt    DateTime? @map("last_used_at")
+  consentedAt   DateTime  @map("consented_at")
+  revokedAt     DateTime? @map("revoked_at")
+  revokedReason String?   @map("revoked_reason")
+  createdAt     DateTime  @default(now()) @map("created_at")
+  updatedAt     DateTime  @updatedAt @map("updated_at")
+
+  @@unique([clientUid, userUid])
   @@index([companyUid, isUse])
-  @@map("agent_credential")
+  @@index([userUid])
+  @@map("agent_grant")
+}
+
+/// 인가 코드 — 평문은 저장하지 않고 SHA-256 해시만 보관한다.
+model OAuthAuthorizationCode {
+  codeHash            String    @unique @map("code_hash")
+  clientUid           String    @map("client_uid")
+  grantUid            String    @map("grant_uid")
+  redirectUri         String    @map("redirect_uri")
+  scopes              String[]
+  codeChallenge       String    @map("code_challenge")
+  codeChallengeMethod String    @map("code_challenge_method")
+  resource            String
+  expiresAt           DateTime  @map("expires_at")
+  usedAt              DateTime? @map("used_at")
+  createdAt           DateTime  @default(now()) @map("created_at")
+
+  @@index([expiresAt])
+  @@map("oauth_authorization_code")
+}
+
+/// 발급된 토큰 1쌍(발급 1회 = 1행). opaque 토큰이며 평문 대신 SHA-256 해시를 저장한다.
+/// tokenFamilyId 로 refresh 재사용 감지·일괄 폐기를 수행한다.
+model OAuthToken {
+  uid              String    @id @default(uuid())
+  tokenFamilyId    String    @map("token_family_id")
+  grantUid         String    @map("grant_uid")
+  clientUid        String    @map("client_uid")
+  accessTokenHash  String    @unique @map("access_token_hash")
+  accessExpiresAt  DateTime  @map("access_expires_at")
+  refreshTokenHash String?   @unique @map("refresh_token_hash")
+  refreshExpiresAt DateTime? @map("refresh_expires_at")
+  scopes           String[]
+  resource         String
+  lastUsedAt       DateTime? @map("last_used_at")
+  rotatedAt        DateTime? @map("rotated_at")
+  revokedAt        DateTime? @map("revoked_at")
+  createdAt        DateTime  @default(now()) @map("created_at")
+
+  @@index([grantUid, revokedAt])
+  @@index([tokenFamilyId])
+  @@index([accessExpiresAt])
+  @@map("oauth_token")
 }
 
 enum ColorType {
@@ -987,6 +1051,8 @@ enum LogAction {
   AI_UNDO
   AI_SESSION_ATTACH
   AI_SESSION_DETACH
+  AI_OAUTH_CONSENT
+  AI_OAUTH_REVOKE
 }
 
 /// 로그 모듈 — 어느 기능 영역에서 발생했는지 (clientSource 파생 근거)

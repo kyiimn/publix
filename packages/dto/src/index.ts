@@ -134,5 +134,9 @@ export * from "./agent/summary.response.js";
 export * from "./agent/layout-op.schema.js";
 export * from "./agent/layout-op.response.js";
 export * from "./agent/tool.schema.js";
-export * from "./agent/agent-credential.schema.js";
-export * from "./agent/agent-credential.response.js";
+
+// ── OAuth 2.1 (MCP authorization) ───────────────────────────────────
+export * from "./oauth/scopes.js";
+export * from "./oauth/oauth-client.schema.js";
+export * from "./oauth/agent-grant.schema.js";
+export * from "./oauth/agent-grant.response.js";

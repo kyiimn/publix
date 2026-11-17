@@ -4,7 +4,8 @@ import { ErrorCode } from "@publix/core";
 import { LogAction, LogModule } from "@publix/db";
 import { logService } from "@/modules/log/log.service";
 import type { ActorContext } from "@/modules/log/log-context";
-import { agentAuthMiddleware } from "@/modules/agent/agent-auth.middleware";
+import { preAuthRateLimit } from "@/middlewares/pre-auth-rate-limit.middleware";
+import { oauthBearerAuth } from "@/modules/oauth/bearer";
 import { agentRateLimit } from "@/modules/agent/agent-rate-limit.middleware";
 import { requireAgent } from "../agent-context";
 import { buildMcpServer, type AgentAuditFunction } from "./mcp.server";
@@ -24,7 +25,7 @@ const buildAudit = (req: Request, agent: ReturnType<typeof requireAgent>): Agent
       ...(req.requestId !== undefined && { requestId: req.requestId }),
       ...(req.ip !== undefined && { ipAddress: req.ip }),
     };
-    const agentMeta = { agentUid: agent.agentId, agentKeyId: agent.keyId };
+    const agentMeta = { agentKey: agent.agentKey, oauthClientId: agent.clientId };
 
     if (entry.kind === "attach") {
       await logService.log(actor, {
@@ -85,7 +86,7 @@ const buildAudit = (req: Request, agent: ReturnType<typeof requireAgent>): Agent
  *
  * @example
  * ```typescript
- * router.post("/", agentAuthMiddleware, handleMcpRequest);
+ * router.post("/", preAuthRateLimit, oauthBearerAuth, agentRateLimit, handleMcpRequest);
  * ```
  */
 const handleMcpRequest = async (
@@ -99,7 +100,7 @@ const handleMcpRequest = async (
     // JSON-RPC ids are per-connection counters, so two agents can both be in
     // flight on id "1". Prefix with the authenticated agent key to keep each
     // agent's correlation keys (and its cancel lookups) isolated.
-    const correlationKey = rawId == null ? undefined : `${agent.keyId}:${String(rawId)}`;
+    const correlationKey = rawId == null ? undefined : `${agent.agentKey}:${String(rawId)}`;
     const server = buildMcpServer(agent, undefined, buildAudit(req, agent), {
       ...(correlationKey !== undefined && { correlationKey }),
     });
@@ -109,7 +110,7 @@ const handleMcpRequest = async (
       req.body?.params?.requestId != null
     ) {
       liveSessionHub.cancelCorrelated(
-        `${agent.keyId}:${String(req.body.params.requestId)}`,
+        `${agent.agentKey}:${String(req.body.params.requestId)}`,
       );
     }
 
@@ -133,8 +134,8 @@ const rejectStatelessStream = (_req: Request, res: Response): void => {
   });
 };
 
-router.post("/", agentAuthMiddleware, agentRateLimit, handleMcpRequest);
-router.get("/", agentAuthMiddleware, agentRateLimit, rejectStatelessStream);
-router.delete("/", agentAuthMiddleware, agentRateLimit, rejectStatelessStream);
+router.post("/", preAuthRateLimit, oauthBearerAuth, agentRateLimit, handleMcpRequest);
+router.get("/", preAuthRateLimit, oauthBearerAuth, agentRateLimit, rejectStatelessStream);
+router.delete("/", preAuthRateLimit, oauthBearerAuth, agentRateLimit, rejectStatelessStream);
 
 export default router;

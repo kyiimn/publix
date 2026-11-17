@@ -174,7 +174,7 @@ describe("InMemoryLiveSessionHub", () => {
     expect(session?.revision).toBe(5);
     expect(session?.mode).toBe("text-edit");
 
-    hub.markPaired("layout-1", { agentId: "a1", keyId: "ag_1", name: "에이전트" });
+    hub.markPaired("layout-1", { agentKey: "ag_1", name: "에이전트" });
     expect(hub.listByAgent("company-1", "ag_1")).toHaveLength(1);
     expect(hub.listByAgent("company-2", "ag_1")).toHaveLength(0);
     expect(hub.listByAgent("company-1", "ag_2")).toHaveLength(0);
@@ -184,8 +184,8 @@ describe("InMemoryLiveSessionHub", () => {
     const hub = new InMemoryLiveSessionHub();
     hub.register(createSession(createSocket().socket));
 
-    hub.markPaired("layout-1", { agentId: "a1", keyId: "ag_1", name: "에이전트1" });
-    hub.markPaired("layout-1", { agentId: "a2", keyId: "ag_2", name: "에이전트2" });
+    hub.markPaired("layout-1", { agentKey: "ag_1", name: "에이전트1" });
+    hub.markPaired("layout-1", { agentKey: "ag_2", name: "에이전트2" });
 
     expect(hub.listByAgent("company-1", "ag_1")).toHaveLength(1);
     expect(hub.listByAgent("company-1", "ag_2")).toHaveLength(1);
@@ -229,14 +229,14 @@ describe("InMemoryLiveSessionHub", () => {
     const hub = new InMemoryLiveSessionHub();
     const first = createSocket();
     hub.register(createSession(first.socket));
-    hub.markPaired("layout-1", { agentId: "a1", keyId: "ag_1", name: "에이전트" });
+    hub.markPaired("layout-1", { agentKey: "ag_1", name: "에이전트" });
 
     const second = createSocket();
     hub.register(createSession(second.socket));
 
     const replaced = hub.get("layout-1");
     expect(replaced?.pairedAgents.has("ag_1")).toBe(true);
-    expect(replaced?.pairedAgents.get("ag_1")?.agentId).toBe("a1");
+    expect(replaced?.pairedAgents.get("ag_1")?.agentKey).toBe("ag_1");
     expect(hub.listByAgent("company-1", "ag_1")).toHaveLength(1);
   });
 });

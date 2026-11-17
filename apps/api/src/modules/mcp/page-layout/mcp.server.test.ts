@@ -19,8 +19,8 @@ vi.mock("@publix/db", () => ({
 }));
 
 const agent: AgentContext = {
-  agentId: "agent-1",
-  keyId: "ag_test",
+  agentKey: "ag_test",
+  clientId: "mcp_test",
   userUid: "user-1",
   userName: "테스터",
   companyUid: "company-1",
@@ -72,7 +72,7 @@ const makeHub = (options: { session?: Partial<LiveSession>; result?: LiveRequest
     socket: { readyState: 1, send: (): void => {}, close: (): void => {} },
     connectedAt: Date.now(),
     lastSeenAt: Date.now(),
-    pairedAgents: new Map([["ag_test", { agentId: "agent-1", keyId: "ag_test", name: "테스터" }]]),
+    pairedAgents: new Map([["ag_test", { agentKey: "ag_test", name: "테스터" }]]),
     ...options.session,
   };
   const requests: Omit<ReqMessage, "t" | "id">[] = [];

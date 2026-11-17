@@ -1,7 +1,10 @@
-import { randomUUID } from "node:crypto";
-import * as bcrypt from "bcrypt";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
+import {
+  createMachineCredential,
+  deleteMachineCredential,
+  fetchMachineAccessToken,
+} from "./machine-credentials";
 
 const BASE_URL = process.env.AGENT_BASE_URL ?? "http://localhost:3000";
 const LAYOUT_UID = process.env.AGENT_LAYOUT_UID ?? "";
@@ -50,9 +53,9 @@ const callJson = async (
 /**
  * P0 smoke test for the layout agent surface.
  *
- * Issues an ephemeral credential, connects to a running server, and verifies:
+ * Issues an ephemeral machine client, connects to a running server, and verifies:
  * tool discovery, locked-layout discovery, summary read, frame read, optional
- * move + agent undo, and stale-revision rejection. Removes the credential on
+ * move + agent undo, and stale-revision rejection. Removes the client on
  * shutdown.
  *
  * @returns Promise resolved when the script finishes; exits non-zero on failure.
@@ -70,23 +73,16 @@ const main = async (): Promise<void> => {
   });
   if (user === null) throw new Error("No user row — cannot resolve a delegating user");
 
-  const keyId = `ag_e2e_${randomUUID().slice(0, 8)}`;
-  const secret = `e2e-${randomUUID()}`;
-  const secretHash = await bcrypt.hash(secret, 10);
-  const credential = await prisma.agentCredential.create({
-    data: {
-      keyId,
-      secretHash,
-      userUid: user.uid,
-      companyUid: user.dept.companyUid,
-      name: "e2e",
-      scopes: ["layout:read", "layout:write"],
-    },
+  const credential = await createMachineCredential(prisma, {
+    userUid: user.uid,
+    companyUid: user.dept.companyUid,
+    name: "e2e",
   });
+  const accessToken = await fetchMachineAccessToken(BASE_URL, credential);
 
   const client = new Client({ name: "publix-agent-e2e", version: "0.1.0" });
   const transport = new StreamableHTTPClientTransport(new URL(`${BASE_URL}/mcp/page-layout`), {
-    requestInit: { headers: { "x-agent-key-id": keyId, "x-agent-secret": secret } },
+    requestInit: { headers: { authorization: `Bearer ${accessToken}` } },
   });
 
   try {
@@ -173,9 +169,7 @@ const main = async (): Promise<void> => {
     }
   } finally {
     await client.close();
-    await prisma.agentCredential
-      .delete({ where: { uid: credential.uid } })
-      .catch(() => undefined);
+    await deleteMachineCredential(prisma, credential).catch(() => undefined);
     await prisma.$disconnect();
   }
 };

@@ -109,8 +109,7 @@ const handleLiveConnection = (socket: WebSocket, user: AuthUserEntity): void => 
               entityType: "PageLayout",
               entityUid: layoutUid,
               metadata: {
-                agentUid: agent.agentId,
-                agentKeyId: agent.keyId,
+                agentKey: agent.agentKey,
                 reason: "ws-close",
               },
             },

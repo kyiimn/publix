@@ -59,8 +59,8 @@ const setupTools = (scopes: readonly string[] = ["layout:read"]): Map<string, To
   } as unknown as McpServer;
   const ctx = {
     agent: {
-      agentId: "agent-1",
-      keyId: "ag_test",
+      agentKey: "ag_test",
+      clientId: "mcp_test",
       userUid: "user-1",
       userName: "테스터",
       companyUid: "company-1",

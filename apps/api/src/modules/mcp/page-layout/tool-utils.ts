@@ -212,7 +212,7 @@ export const requirePairedSession = async (
 ): Promise<LiveSession> => {
   const session = requireSession(ctx.hub, layoutUid, ctx.agent);
   assertAgentScope(ctx.agent, "layout:read");
-  if (!session.pairedAgents.has(ctx.agent.keyId)) {
+  if (!session.pairedAgents.has(ctx.agent.agentKey)) {
     throw new HttpError(403, "Session is not paired with this agent", ErrorCode.SESSION_NOT_PAIRED);
   }
   await forward<unknown>(ctx, layoutUid, {

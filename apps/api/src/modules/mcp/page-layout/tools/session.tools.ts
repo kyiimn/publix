@@ -29,12 +29,11 @@ export const registerSessionTools = (server: McpServer, ctx: McpToolContext): vo
       try {
         const data = await forward<SessionAttachResult>(ctx, input.layoutUid, {
           op: "session.attach",
-          args: { agentId: ctx.agent.agentId, keyId: ctx.agent.keyId, name: ctx.agent.userName },
+          args: { agentKey: ctx.agent.agentKey, name: ctx.agent.userName },
           deadlineMs: 60_000,
         });
         ctx.hub.markPaired(input.layoutUid, {
-          agentId: ctx.agent.agentId,
-          keyId: ctx.agent.keyId,
+          agentKey: ctx.agent.agentKey,
           name: ctx.agent.userName,
         });
         await ctx.audit?.({
@@ -87,12 +86,12 @@ export const registerSessionTools = (server: McpServer, ctx: McpToolContext): vo
       try {
         assertAgentScope(ctx.agent, "layout:read");
         const items = ctx.hub
-          .listByAgent(ctx.agent.companyUid, ctx.agent.keyId)
+          .listByAgent(ctx.agent.companyUid, ctx.agent.agentKey)
           .map((session) => ({
             layoutUid: session.layoutUid,
             revision: session.revision,
             pageCount: session.summary?.pages.length ?? 0,
-            agentName: session.pairedAgents.get(ctx.agent.keyId)?.name ?? "",
+            agentName: session.pairedAgents.get(ctx.agent.agentKey)?.name ?? "",
           }));
         return toolContent({ ok: true, items });
       } catch (error) {

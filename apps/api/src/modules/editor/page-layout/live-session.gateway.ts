@@ -20,8 +20,7 @@ export type LiveSocket = {
 
 /** Agent identity paired with a live session (never includes the session key). */
 export type PairedAgent = {
-  agentId: string;
-  keyId: string;
+  agentKey: string;
   name: string;
 };
 
@@ -164,10 +163,10 @@ export interface LiveSessionHub {
    * Lists sessions paired with a specific agent key in a company.
    *
    * @param companyUid - Company isolation boundary.
-   * @param keyId - Agent credential key id.
+   * @param agentKey - Stable agent identity (OAuth grant uid or legacy credential key).
    * @returns Sessions safe to expose to that agent.
    */
-  listByAgent(companyUid: string, keyId: string): LiveSession[];
+  listByAgent(companyUid: string, agentKey: string): LiveSession[];
 }
 
 type PendingEntry = {
@@ -252,14 +251,14 @@ export class InMemoryLiveSessionHub implements LiveSessionHub {
 
   markPaired = (layoutUid: string, agent: PairedAgent): void => {
     const session = this._sessions.get(layoutUid);
-    if (session !== undefined) session.pairedAgents.set(agent.keyId, agent);
+    if (session !== undefined) session.pairedAgents.set(agent.agentKey, agent);
   };
 
-  listByAgent = (companyUid: string, keyId: string): LiveSession[] => {
+  listByAgent = (companyUid: string, agentKey: string): LiveSession[] => {
     const result: LiveSession[] = [];
     for (const session of this._sessions.values()) {
       if (session.companyUid !== companyUid) continue;
-      if (!session.pairedAgents.has(keyId)) continue;
+      if (!session.pairedAgents.has(agentKey)) continue;
       result.push(session);
     }
     return result;

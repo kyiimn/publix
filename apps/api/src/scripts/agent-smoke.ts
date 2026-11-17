@@ -1,7 +1,11 @@
-import { randomUUID } from "node:crypto";
-import * as bcrypt from "bcrypt";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
+import {
+  createMachineCredential,
+  deleteMachineCredential,
+  fetchMachineAccessToken,
+  waitForServer,
+} from "./machine-credentials";
 
 const SMOKE_PORT = Number(process.env.SMOKE_PORT ?? 3999);
 
@@ -24,10 +28,10 @@ const readJson = (result: unknown): unknown => {
 
 /**
  * Boots the real API server and verifies the agent surface end to end:
- * credential auth, MCP tool discovery, and a company-scoped DB read.
+ * OAuth bearer auth, MCP tool discovery, and a company-scoped DB read.
  *
  * Requires a reachable `DATABASE_URL` and at least one user row. Issues an
- * ephemeral credential and removes it on shutdown.
+ * ephemeral machine client and removes it on shutdown.
  *
  * @returns Promise resolved after the server, MCP call, and shutdown complete.
  *
@@ -44,29 +48,24 @@ const main = async (): Promise<void> => {
   });
   if (user === null) throw new Error("No user row — cannot resolve a delegating user");
 
-  const keyId = `ag_smoke_${randomUUID().slice(0, 8)}`;
-  const secret = `smoke-${randomUUID()}`;
-  const secretHash = await bcrypt.hash(secret, 10);
-  const credential = await prisma.agentCredential.create({
-    data: {
-      keyId,
-      secretHash,
-      userUid: user.uid,
-      companyUid: user.dept.companyUid,
-      name: "smoke",
-      scopes: ["layout:read", "layout:write"],
-    },
+  const credential = await createMachineCredential(prisma, {
+    userUid: user.uid,
+    companyUid: user.dept.companyUid,
+    name: "smoke",
   });
   console.log(`delegating user: ${user.name} (${user.uid})`);
 
   const { default: app } = await import("../app");
   void app;
 
+  const baseUrl = `http://127.0.0.1:${String(SMOKE_PORT)}`;
+  await waitForServer(baseUrl);
+  const accessToken = await fetchMachineAccessToken(baseUrl, credential);
+
   const client = new Client({ name: "agent-smoke", version: "0.1.0" });
-  const transport = new StreamableHTTPClientTransport(
-    new URL(`http://127.0.0.1:${String(SMOKE_PORT)}/mcp/page-layout`),
-    { requestInit: { headers: { "x-agent-key-id": keyId, "x-agent-secret": secret } } },
-  );
+  const transport = new StreamableHTTPClientTransport(new URL(`${baseUrl}/mcp/page-layout`), {
+    requestInit: { headers: { authorization: `Bearer ${accessToken}` } },
+  });
 
   try {
     await client.connect(transport);
@@ -79,9 +78,7 @@ const main = async (): Promise<void> => {
     console.log(`layouts.list: ${JSON.stringify(layouts)}`);
   } finally {
     await client.close();
-    await prisma.agentCredential
-      .delete({ where: { uid: credential.uid } })
-      .catch(() => undefined);
+    await deleteMachineCredential(prisma, credential).catch(() => undefined);
     await prisma.$disconnect();
   }
 };
