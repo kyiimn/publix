@@ -1458,6 +1458,9 @@ B1 — DTO·스키마·에러 코드 (§2)            ← 의존 없음, 가장 
 | I-9 | `ROLE_REQUIRED`/`CONTENT_CONFLICT` details 미정의 | `ApplyOpsFailure.details` 추가 + `res.details` 전달 | §2.3/§5 흐름의 구조화 안내 계약 이행 |
 | I-10 | scope는 `targetFrameId`만 검사 | `frames`/`pages` scope에서 plan 확장 대상(형제 role 프레임·group)도 검사. 검사 전 `ensureMounted(targetFrameId)`로 parked page를 마운트 | 그룹 배치는 형제/그룹을 함께 수정하므로 승인 범위를 넘는 쓰기를 차단. 미마운트 시 plan이 `unknown-target`으로 실패해 검사가 누락되는 것을 방지 |
 | I-11 | 핸들러/`normalizeConditions` 코드 형태 | override 헬퍼 + 공통 `resolveQueryContext`/`resolvePaging` | 중복 제거. `limit`만 준 경우 `page: 1`로 승격해 무제한 조회 방지 |
+| I-12 | §7.3 E2E를 `e2e/tests/mcp-layout.spec.ts`에 추가 | 별도 파일 `e2e/tests/mcp-content-place.spec.ts` + `e2e/lib/api.ts`에 기사/이미지 시드 헬퍼(`getDeptUid`/`createArticle`/`createImage`/`deleteArticle`/`deleteImage`) 추가 | 기존 `mcp-layout.spec.ts`는 기본 layout 도구의 단일 직렬 스위트(1000줄)이고, 콘텐츠 조회·Place Gun 시나리오는 role 프레임 + REST 시드라는 별도 픽스처/설정을 요구한다. 독립 실행·격리를 위해 별도 파일로 분리 |
+| I-13 | `preset: "layout"`이 6-tuple 전체(`sectionUid`·`regionUid` 포함, `isFixed`·`imageType` 미지정) 기본, `assertPlacementConditions`도 6-tuple 검사 | UI 사이드바(`EditorSidebar`→`ArticlePane`/`ImagePane`) 기본 필터와 동일하게 정렬: `preset: "layout"`은 `mediaUid`+`pubDate`+`editionUid`+`pageNumber`+`isFixed:false`(이미지는 `preset` `layout`/`fixed` 모두 `imageType:"IMAGE"` 기본), `sectionUid`·`regionUid`는 기본 생략(`omitted`). `isFixed`/`imageType`도 `null`로 필터 해제 가능. `assertPlacementConditions`도 `mediaUid`/`pubDate`/`editionUid`/`page` 기준으로 정렬 | 실제 UI 사이드바는 `sectionUid` 필터가 없고 `regionUid`를 기본 `"전체"`로 두며 `isFixed:false`/`imageType:"IMAGE"`가 기본값이다. 기존 DB의 `regionUid: null` 기사·이미지가 UI에서는 보이지만 MCP 기본 호출에서는 0건이 되고 배치도 막히는 문제를 해소해 UI↔MCP 기본 동작을 완전히 일치시킴 |
+| I-14 | 매체 종속 코드(`/code/{edition,page,region,section}`) MCP 도구 미포함(도구 40종) | `resource-read.tools.ts` + `tool.schema.ts`(`MediaScopedCodeListSchema`)에 `layout.editions.list`·`layout.pages.list`·`layout.regions.list`·`layout.sections.list` 4종 추가(도구 총 **44종**). `mediaUid` 또는 `layoutUid` 필수(회사 범위 `isUse: true`, `sort asc`). 단위 테스트(`resource-read.tools.test.ts` 8건)·E2E(시나리오 10)·문서/스킬 동기화 완료 | 에이전트가 `layout.content.articles`/`images`에 다른 `editionUid`·`regionUid`·`pageNumber` 조건을 주려면 매체에 종속된 `/code` 목록을 MCP로 먼저 조회할 수 있어야 함 |
 
 ### 확인된 호스트 인계 4항목 매핑
 
@@ -1472,5 +1475,5 @@ B1 — DTO·스키마·에러 코드 (§2)            ← 의존 없음, 가장 
 
 | 항목 | 상태 | 사유·필요 조건 |
 |---|---|---|
-| §7.3 E2E 시나리오 9종 (`e2e/tests/mcp-layout.spec.ts`) | **미구현** | `e2e/lib/api.ts`에 기사/이미지 시드 헬퍼가 없고, 실행에 라이브 API·DB(`E2E_*`)가 필요하다. 검증 불가능한 스펙을 통과로 포장하지 않기 위해 보류. 진행 순서: ① 기사/이미지 REST 시드 헬퍼 추가 ② 라이브 스택 기동 ③ 9개 시나리오 작성·실행 |
-| 나머지 Phase B 구현 | 완료 | DTO·서버·클라이언트·단위 테스트·문서 동기화. `tsc --noEmit` 4개 패키지 통과, layout-ui 354 / api `modules/mcp` 34 통과 |
+| §7.3 E2E 시나리오(10종) | **완료** | `e2e/tests/mcp-content-place.spec.ts`(I-12~I-14)에 10개 시나리오 구현 및 라이브 스택 실행 통과(**10 passed, 16.4s** — UI 사이드바 `/desk/article`·`/desk/image` 기본 조회 일치 검증 + `/code` 4종 일치 검증 포함) |
+| 나머지 Phase B 구현 | **완료** | DTO·서버·클라이언트·단위 테스트·문서/스킬 동기화. `tsc --noEmit` 4개 패키지 + `e2e/tsconfig.json` 통과, 단위 테스트 `api` `modules/mcp/page-layout` 45 passed / `layout-ui`(`place-gun-resolver`·`live-session-client`·`editor-commands`) 98 passed |

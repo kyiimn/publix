@@ -89,6 +89,8 @@ export const resolvePlaceGunItem = async (op: PlaceGunPlaceOp): Promise<PlaceGun
 /**
  * fetch한 레코드가 지면 조건과 일치하는지 검증한다.
  *
+ * UI 사이드바 기본 필터(`mediaUid`, `pubDate`, `editionUid`, `page`)와 동일 기준을 적용하며,
+ * 사이드바에서 기본 미필터인 `sectionUid`·`regionUid`는 허용한다.
  * 고정(`isFixed`) 레코드는 고정 풀에서 쓰이므로 `mediaUid` 일치만 확인한다
  * (사이드바 fixed 모드와 동일).
  *
@@ -109,10 +111,6 @@ const assertPlacementConditions = (
   if (!record.isFixed) {
     if (record.pubDate !== expected.pubDate) mismatched.push('pubDate');
     if (record.editionUid !== expected.editionUid) mismatched.push('editionUid');
-    if (record.sectionUid !== expected.sectionUid) mismatched.push('sectionUid');
-    if (expected.regionUid !== null && record.regionUid !== expected.regionUid) {
-      mismatched.push('regionUid');
-    }
     if (record.page !== expected.pageNumber) mismatched.push('page');
   }
   if (mismatched.length === 0) return;

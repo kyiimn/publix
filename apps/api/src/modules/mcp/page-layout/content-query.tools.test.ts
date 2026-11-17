@@ -76,18 +76,39 @@ describe("resolveLayoutConditions", () => {
 });
 
 describe("normalizeConditions", () => {
-  it("uses the layout tuple as the base for preset layout", () => {
+  it("uses UI sidebar defaults for preset layout (no section/region filter, isFixed false)", () => {
     const { effective, sources } = normalizeConditions(CONDITIONS, "layout", undefined);
 
-    expect(effective).toEqual(CONDITIONS);
+    expect(effective).toEqual({
+      mediaUid: "media-1",
+      pubDate: "20261117",
+      editionUid: "edition-1",
+      pageNumber: 3,
+      isFixed: false,
+    });
     expect(sources).toMatchObject({
       mediaUid: "layout",
       pubDate: "layout",
       editionUid: "layout",
-      sectionUid: "layout",
-      regionUid: "layout",
       pageNumber: "layout",
+      isFixed: "preset",
+      sectionUid: "omitted",
+      regionUid: "omitted",
     });
+  });
+
+  it("defaults imageType to IMAGE for preset layout on image queries", () => {
+    const { effective, sources } = normalizeConditions(CONDITIONS, "layout", undefined, "image");
+
+    expect(effective).toEqual({
+      mediaUid: "media-1",
+      pubDate: "20261117",
+      editionUid: "edition-1",
+      pageNumber: 3,
+      isFixed: false,
+      imageType: "IMAGE",
+    });
+    expect(sources.imageType).toBe("preset");
   });
 
   it("keeps only mediaUid for preset media", () => {
@@ -107,38 +128,59 @@ describe("normalizeConditions", () => {
     expect(sources.pageNumber).toBeUndefined();
   });
 
+  it("keeps imageType IMAGE for preset fixed on image queries", () => {
+    const { effective, sources } = normalizeConditions(CONDITIONS, "fixed", undefined, "image");
+
+    expect(effective).toEqual({ mediaUid: "media-1", isFixed: true, imageType: "IMAGE" });
+    expect(sources.imageType).toBe("preset");
+  });
+
   it("applies sidebar overrides and removes filters on null", () => {
     const { effective, sources } = normalizeConditions(CONDITIONS, "layout", {
       pubDate: "20261118",
+      regionUid: "region-2",
       pageNumber: null,
+      isFixed: null,
     });
 
     expect(effective.pubDate).toBe("20261118");
+    expect(effective.regionUid).toBe("region-2");
     expect(effective.pageNumber).toBeUndefined();
+    expect(effective.isFixed).toBeUndefined();
     expect(sources.pubDate).toBe("override");
+    expect(sources.regionUid).toBe("override");
     expect(sources.pageNumber).toBe("removed");
+    expect(sources.isFixed).toBe("removed");
   });
 
   it("drops date/page/edition/region when isFixed is forced on", () => {
     const { effective, sources } = normalizeConditions(CONDITIONS, "layout", {
       isFixed: true,
       pageNumber: 9,
+      regionUid: "region-1",
     });
 
-    expect(effective).toEqual({ mediaUid: "media-1", sectionUid: "section-1", isFixed: true });
+    expect(effective).toEqual({ mediaUid: "media-1", isFixed: true });
     expect(sources.pubDate).toBe("ignored:fixed");
     expect(sources.pageNumber).toBe("ignored:fixed");
     expect(sources.editionUid).toBe("ignored:fixed");
     expect(sources.regionUid).toBe("ignored:fixed");
   });
 
-  it("applies imageType only for image overrides", () => {
-    const { effective, sources } = normalizeConditions(CONDITIONS, "layout", {
-      imageType: "CUT",
-    });
+  it("applies imageType only for image overrides and allows clearing with null", () => {
+    const { effective, sources } = normalizeConditions(
+      CONDITIONS,
+      "layout",
+      { imageType: "CUT" },
+      "image",
+    );
 
     expect(effective.imageType).toBe("CUT");
     expect(sources.imageType).toBe("override");
+
+    const cleared = normalizeConditions(CONDITIONS, "layout", { imageType: null }, "image");
+    expect(cleared.effective.imageType).toBeUndefined();
+    expect(cleared.sources.imageType).toBe("removed");
   });
 });
 
@@ -271,7 +313,7 @@ describe("layout.content.articles handler", () => {
     getAllArticles.mockResolvedValue({ items: [ARTICLE_ROW], total: 1 });
   });
 
-  it("maps the effective layout conditions into the service query", async () => {
+  it("maps the effective UI-aligned layout conditions into the service query", async () => {
     const handlers = setupTools();
 
     const { payload, isError } = await call(handlers, "layout.content.articles", {
@@ -290,17 +332,19 @@ describe("layout.content.articles handler", () => {
         mediaUid: "media-1",
         pubDate: "20261117",
         editionUid: "edition-1",
-        sectionUid: "section-1",
-        regionUid: "region-1",
+        isFixed: false,
         sortBy: "page",
         sortOrder: "asc",
       }),
     );
-    expect(getAllArticles.mock.calls[0]?.[1]).not.toHaveProperty("pageNumber");
+    const serviceQuery = getAllArticles.mock.calls[0]?.[1];
+    expect(serviceQuery).not.toHaveProperty("pageNumber");
+    expect(serviceQuery).not.toHaveProperty("sectionUid");
+    expect(serviceQuery).not.toHaveProperty("regionUid");
     expect(payload).toMatchObject({
       ok: true,
       layout: { layoutUid: "layout-1", mediaUid: "media-1", pageNumber: 3 },
-      query: { preset: "layout", effective: { mediaUid: "media-1" } },
+      query: { preset: "layout", effective: { mediaUid: "media-1", isFixed: false } },
       total: 1,
     });
     const items = payload.items as Record<string, unknown>[];
@@ -361,6 +405,32 @@ describe("layout.content.images handler", () => {
     getAllImages.mockReset();
     findFirst.mockResolvedValue(layoutRow);
     getAllImages.mockResolvedValue({ items: [IMAGE_ROW], total: 1 });
+  });
+
+  it("defaults to imageType IMAGE and isFixed false for layout preset", async () => {
+    const handlers = setupTools();
+
+    const { isError } = await call(handlers, "layout.content.images", {
+      layoutUid: "layout-1",
+      preset: "layout",
+      sortBy: "page",
+      sortOrder: "asc",
+    });
+
+    expect(isError).toBe(false);
+    expect(getAllImages).toHaveBeenCalledWith(
+      "company-1",
+      expect.objectContaining({
+        mediaUid: "media-1",
+        pubDate: "20261117",
+        editionUid: "edition-1",
+        pageNumber: 3,
+        isFixed: false,
+        imageType: "IMAGE",
+      }),
+    );
+    expect(getAllImages.mock.calls[0]?.[1]).not.toHaveProperty("regionUid");
+    expect(getAllImages.mock.calls[0]?.[1]).not.toHaveProperty("sectionUid");
   });
 
   it("forwards the imageType override and returns summaries without binary data", async () => {

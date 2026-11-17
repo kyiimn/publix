@@ -224,7 +224,7 @@ routing 또는 (b) pub/sub(Redis 도입은 별도 결정) 중 선택한다.
 | 미들웨어 체인 | `AgentAuth` (keyId+secret) → `레이트리밋` → 핸들러 |
 | MCP 세션 바인딩 | 세션 1개 = (agentId, companyUid, layoutUid, liveSession) |
 
-### 4.2 도구 목록 (40종)
+### 4.2 도구 목록 (44종)
 
 모든 쓰기 도구 입력은 공통 래퍼(`baseRevision`, `idempotencyKey`, `intent`)를 포함한다.
 
@@ -255,11 +255,11 @@ routing 또는 (b) pub/sub(Redis 도입은 별도 결정) 중 선택한다.
 
 | 도구 | 종류 | 설명 |
 |---|---|---|
-| `layout.content.articles` | read | 지면 metadata 6-tuple(media/pubDate/edition/section/region/page) 기본 + 사이드바 범위 override(`pubDate`/`pageNumber`/`editionUid`/`regionUid`/`isFixed`). `null`은 필터 제거, `isFixed:true`는 날짜/면/판/지역 무시(`sources: ignored:fixed`). `preset`: `layout`/`media`/`fixed`. 정렬 기본 `page asc` |
-| `layout.content.images` | read | 기사와 동일 + `imageType`. 바이너리 미포함 |
+| `layout.content.articles` | read | UI 기사 패널과 동일 기본 조건(`mediaUid`/`pubDate`/`editionUid`/`pageNumber`/`isFixed:false`, `sectionUid`/`regionUid` 생략) + 사이드바 범위 override(`pubDate`/`pageNumber`/`editionUid`/`regionUid`/`isFixed`). `null`은 필터 제거, `isFixed:true`는 날짜/면/판/지역 무시(`sources: ignored:fixed`). `preset`: `layout`/`media`/`fixed`. 정렬 기본 `page asc` |
+| `layout.content.images` | read | 기사와 동일 + `imageType` 기본 `"IMAGE"`(`preset` `layout`/`fixed`, `null`로 해제 가능). 바이너리 미포함 |
 | `layout.placeGun.place` | write | `targetFrameId` + 정확히 하나의 `articleUid`/`imageUid`. 기본 `requireRole:true`/`overwrite:false`/`allowDuplicate:false`/`enforceConditions:true`. 클라가 UID로 fetch → 조건 검증 → 엔진 `planPlaceGunItem`/`placeGunItem` 주입. `requireRole:true`면 엔진 fallback(`article-fallback`/`image-fallback`)도 거부(`ROLE_REQUIRED`, `details:{mode,missingRoles}`). 기존 콘텐츠/중복은 `CONTENT_CONFLICT`(`details:{reason,targetFrameId,...}`) |
 
-**편집 자원 읽기 (4종)** — 값 출처 규칙(D-29) 참조
+**편집 자원·매체 코드 읽기 (8종)** — 값 출처 규칙(D-29) 및 콘텐츠 조회 조건 코드 참조
 
 | 도구 | 설명 |
 |---|---|
@@ -267,6 +267,10 @@ routing 또는 (b) pub/sub(Redis 도입은 별도 결정) 중 선택한다.
 | `layout.colors.list` | 등록 CMYK 색상명 |
 | `layout.styles.list` | 텍스트 스타일 프리셋(엔진 즉시값) |
 | `layout.units.get` | 회사 크기 표시 단위(미설정 시 defaults 폴백) |
+| `layout.editions.list` | 매체(`mediaUid` 또는 `layoutUid`) 소속 활성 판 코드 (`/code/edition` 계약) |
+| `layout.pages.list` | 매체(`mediaUid` 또는 `layoutUid`) 소속 활성 면 코드 (`/code/page` 계약) |
+| `layout.regions.list` | 매체(`mediaUid` 또는 `layoutUid`) 소속 활성 지역 코드 (`/code/region` 계약) |
+| `layout.sections.list` | 매체(`mediaUid` 또는 `layoutUid`) 소속 활성 섹션 코드 (`/code/section` 계약) |
 
 **프레임 쓰기 (7종)**
 
@@ -724,7 +728,7 @@ skills/publix-layout/
 
 | 영역 | 커버리지 |
 |---|---|
-| API (`apps/api`) | 직접 인증(bcrypt 비밀 비교), 인증·레이트리밋 미들웨어(401/429 경로), 자격증명 서비스(회사 격리·발급 경로·셀프서비스 범위 고정), WS 게이트웨이(요청 상관·타임아웃·다중 페어링), MCP 서버(도구 등록 40종·스키마 검증·매개변수 거부·`placeGun` op 포워딩/감사), 콘텐츠 조회(지면 조건 정규화·preset/override/isFixed), SKILL 로더(원천 로드·폴백) |
+| API (`apps/api`) | 직접 인증(bcrypt 비밀 비교), 인증·레이트리밋 미들웨어(401/429 경로), 자격증명 서비스(회사 격리·발급 경로·셀프서비스 범위 고정), WS 게이트웨이(요청 상관·타임아웃·다중 페어링), MCP 서버(도구 등록 44종·스키마 검증·매개변수 거부·`placeGun` op 포워딩/감사), 콘텐츠 조회(지면 조건 정규화·preset/override/isFixed), 매체 종속 코드 조회(`editions`/`pages`/`regions`/`sections`), SKILL 로더(원천 로드·폴백) |
 | layout-ui | 명령 어댑터(op 적용·`inverseOps`·배치 원자성·실행 실패 롤백·락업/역할 가드·`placeGun.place` role/충돌/부분주입 정책), 라이브 세션 클라이언트(중첩 프레임 스코프 `framePath` 판정·undo idempotency·`activePage` 송신·place op 사전 resolve 실패 응답), place-gun resolver(UID fetch·조건 검증·isFixed 예외), D-23 읽기 사실(엔진 주입 시그니처로 laid-out rect 실측 — DOM 렌더링 없이) |
 
 엔진이 DOM에 부착되어야만 측정 가능한 값(ppm 실측 등)은 jsdom 한계로 **E2E 영역**에서 검증한다.

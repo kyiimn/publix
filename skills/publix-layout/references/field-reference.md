@@ -20,6 +20,10 @@
 | `colors.list`      | —                                 | 활성 색상 자원 (등록 CMYK명)                                                                       |
 | `styles.list`      | —                                 | 활성 텍스트 스타일 프리셋                                                                          |
 | `units.get`        | —                                 | 회사 크기 단위 설정 (미설정 시 `defaults` 폴백)                                                    |
+| `editions.list`    | mediaUid \| layoutUid (1개 이상)   | 매체 소속 활성 판 코드 목록 (`uid`를 `editionUid` 조건에 사용)                                    |
+| `pages.list`       | mediaUid \| layoutUid (1개 이상)   | 매체 소속 활성 면 코드 목록                                                                        |
+| `regions.list`     | mediaUid \| layoutUid (1개 이상)   | 매체 소속 활성 지역 코드 목록 (`uid`를 `regionUid` 조건에 사용)                                    |
+| `sections.list`    | mediaUid \| layoutUid (1개 이상)   | 매체 소속 활성 섹션 코드 목록                                                                      |
 | `sessions.list`    | —                                 | 이 에이전트가 페어링된 세션                                                                        |
 | `session.info`     | sessionKey, layoutUid             | revision·pageCount·mode·activePage                                                                 |
 | `document.summary` | sessionKey, layoutUid             | `DocumentSummary` (프레임마다 `position` 주의)                                                     |
@@ -31,8 +35,8 @@
 | `table.get`        | sessionKey, frameId               | 프레임+테이블 데이터 + `gridResolution`/`rowHeights`/`colWidths`                                   |
 | `thread.get`       | sessionKey, frameId               | `ThreadFrameState` (prev/next/isOverset)                                                           |
 | `space.scan`       | sessionKey, pageId \| frameId (한 개만) | 빈 영역 스캔 — `{targetId, source, contentRect, occupied, free, largestFree, truncated}`. `free`는 면적 내림차순 최대 24개(지면 절대 mm, 한 변 최소 1mm), `occupied`는 기존 프레임 rect(id·role, 최대 60개) |
-| `content.articles` | layoutUid, preset?, conditions?, sortBy?, sortOrder?, page?, limit?, includeContent? | 지면 조건 기사 목록 — `{layout, query{preset, effective, sources}, items, total}`. 기본 preset `layout`(media/pubDate/edition/section/region/page), 정렬 `page asc`. override: `pubDate`/`pageNumber`/`editionUid`/`regionUid`/`isFixed` (`null`=필터 제거). `isFixed:true`면 날짜/면/판/지역 무시(`sources: ignored:fixed`). 본문은 `contentPreview`(200자)만, `includeContent:true`면 전체 |
-| `content.images`   | layoutUid, preset?, conditions?(+`imageType`), sortBy?, sortOrder?, page?, limit? | 지면 조건 이미지 목록 — 기사와 동일 구조, 바이너리 없음 |
+| `content.articles` | layoutUid, preset?, conditions?, sortBy?, sortOrder?, page?, limit?, includeContent? | 지면 조건 기사 목록 — `{layout, query{preset, effective, sources}, items, total}`. 기본 preset `layout`(UI 사이드바 기본 필터: `mediaUid`/`pubDate`/`editionUid`/`pageNumber`/`isFixed:false`, `sectionUid`/`regionUid` 생략), 정렬 `page asc`. override: `pubDate`/`pageNumber`/`editionUid`/`regionUid`/`isFixed` (`null`=필터 제거). `isFixed:true`면 날짜/면/판/지역 무시(`sources: ignored:fixed`). 본문은 `contentPreview`(200자)만, `includeContent:true`면 전체 |
+| `content.images`   | layoutUid, preset?, conditions?(+`imageType`), sortBy?, sortOrder?, page?, limit? | 지면 조건 이미지 목록 — 기사와 동일 구조 + `imageType` 기본 `"IMAGE"`(`preset` `layout`/`fixed`, `null`로 해제 가능), 바이너리 없음 |
 
 쓰기 — 공통 인자 `sessionKey, baseRevision, idempotencyKey, intent`:
 
@@ -65,9 +69,9 @@
 
 | preset | 기본 조건 |
 |---|---|
-| `layout` (기본) | 지면 metadata 6-tuple: `mediaUid`·`pubDate`·`editionUid`·`sectionUid`·`regionUid`·`pageNumber` |
+| `layout` (기본) | UI 사이드바 기본 필터: `mediaUid`·`pubDate`·`editionUid`·`pageNumber`·`isFixed:false` (이미지는 `imageType:"IMAGE"` 포함, `sectionUid`/`regionUid` 생략) |
 | `media` | `mediaUid`만 |
-| `fixed` | `mediaUid` + `isFixed:true` (날짜/면/판/지역 필터 없음) |
+| `fixed` | `mediaUid` + `isFixed:true` (이미지는 `imageType:"IMAGE"` 포함, 날짜/면/판/지역 필터 없음) |
 
 - `mediaUid`는 **지면 값으로 고정** — override 불가.
 - override 가능: `pubDate`, `pageNumber`, `editionUid`, `regionUid`, `isFixed` (이미지는 `imageType` 추가).

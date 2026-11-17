@@ -112,15 +112,20 @@ export const resolveLayoutConditions = async (
 };
 
 /**
- * preset base + override + isFixed 정규화 (CP-B4~B6).
+ * preset base + override + isFixed 정규화 (UI 사이드바 기본 필터와 동일).
  *
- * 1. preset base: layout=6-tuple / media=mediaUid만 / fixed=mediaUid+isFixed
- * 2. conditions의 non-undefined 값 override, null은 필터 제거
- * 3. 최종 isFixed===true이면 pubDate/pageNumber/editionUid/regionUid 제거(`ignored:fixed`)
+ * 1. preset base:
+ *    - `layout`: `mediaUid` + `pubDate` + `editionUid` + `pageNumber` + `isFixed: false`
+ *      (이미지는 `imageType: "IMAGE"` 포함; `sectionUid`/`regionUid`는 UI 기본값과 같이 생략)
+ *    - `media`: `mediaUid`만
+ *    - `fixed`: `mediaUid` + `isFixed: true` (이미지는 `imageType: "IMAGE"` 포함)
+ * 2. conditions의 non-undefined 값 override, `null`은 필터 제거
+ * 3. 최종 `isFixed === true`이면 `pubDate`/`pageNumber`/`editionUid`/`regionUid` 제거(`ignored:fixed`)
  *
  * @param layoutConds - 지면 조건 6-tuple
  * @param preset - 조회 기본
- * @param overrides - 사이드바 범위 override (undefined 가능)
+ * @param overrides - 사이드바 범위 override (`undefined` 가능)
+ * @param kind - 콘텐츠 종류 (`"article"` | `"image"`, 기본 `"article"`)
  * @returns 정규화된 조건과 필드별 출처 표기
  * @example
  * ```typescript
@@ -128,14 +133,15 @@ export const resolveLayoutConditions = async (
  *   pageNumber: null,
  *   isFixed: true,
  * });
- * // effective: { mediaUid, sectionUid, isFixed: true }
- * // sources: { pubDate: "ignored:fixed", pageNumber: "ignored:fixed", ... }
+ * // effective: { mediaUid, isFixed: true }
+ * // sources: { pubDate: "ignored:fixed", pageNumber: "removed", ... }
  * ```
  */
 export const normalizeConditions = (
   layoutConds: LayoutConditions,
   preset: "layout" | "media" | "fixed",
   overrides: ArticleConditionOverrides | ImageConditionOverrides | undefined,
+  kind: "article" | "image" = "article",
 ): NormalizedConditions => {
   const effective: NormalizedConditions["effective"] = { mediaUid: layoutConds.mediaUid };
   const sources: Record<string, QueryFieldSource> = {};
@@ -144,21 +150,25 @@ export const normalizeConditions = (
   if (preset === "layout") {
     effective.pubDate = layoutConds.pubDate;
     effective.editionUid = layoutConds.editionUid;
-    effective.sectionUid = layoutConds.sectionUid;
     effective.pageNumber = layoutConds.pageNumber;
+    effective.isFixed = false;
     sources.pubDate = "layout";
     sources.editionUid = "layout";
-    sources.sectionUid = "layout";
     sources.pageNumber = "layout";
-    if (layoutConds.regionUid !== null) {
-      effective.regionUid = layoutConds.regionUid;
-      sources.regionUid = "layout";
-    } else {
-      sources.regionUid = "omitted";
+    sources.isFixed = "preset";
+    sources.sectionUid = "omitted";
+    sources.regionUid = "omitted";
+    if (kind === "image") {
+      effective.imageType = "IMAGE";
+      sources.imageType = "preset";
     }
   } else if (preset === "fixed") {
     effective.isFixed = true;
     sources.isFixed = "preset";
+    if (kind === "image") {
+      effective.imageType = "IMAGE";
+      sources.imageType = "preset";
+    }
   }
 
   const ov = overrides ?? {};
@@ -190,12 +200,22 @@ export const normalizeConditions = (
     }
   }
   if (ov.isFixed !== undefined) {
-    effective.isFixed = ov.isFixed;
-    sources.isFixed = "override";
+    if (ov.isFixed === null) {
+      delete effective.isFixed;
+      sources.isFixed = "removed";
+    } else {
+      effective.isFixed = ov.isFixed;
+      sources.isFixed = "override";
+    }
   }
   if (overrides !== undefined && isImageOverrides(overrides) && overrides.imageType !== undefined) {
-    effective.imageType = overrides.imageType;
-    sources.imageType = "override";
+    if (overrides.imageType === null) {
+      delete effective.imageType;
+      sources.imageType = "removed";
+    } else {
+      effective.imageType = overrides.imageType;
+      sources.imageType = "override";
+    }
   }
 
   if (effective.isFixed === true) {
@@ -335,6 +355,7 @@ type NormalizedQueryContext = {
  * @param layoutUid - Target layout uid.
  * @param preset - Query preset.
  * @param conditions - Sidebar-scoped overrides.
+ * @param kind - Content kind (`"article"` or `"image"`).
  * @returns Layout tuple, effective conditions, and provenance.
  * @throws {HttpError} 403 when the agent lacks `layout:read`; 404 for a foreign layout.
  */
@@ -343,10 +364,11 @@ const resolveQueryContext = async (
   layoutUid: string,
   preset: "layout" | "media" | "fixed",
   conditions: ArticleConditionOverrides | ImageConditionOverrides | undefined,
+  kind: "article" | "image",
 ): Promise<NormalizedQueryContext> => {
   assertAgentScope(ctx.agent, "layout:read");
   const layoutConds = await resolveLayoutConditions(ctx.agent.companyUid, layoutUid);
-  const { effective, sources } = normalizeConditions(layoutConds, preset, conditions);
+  const { effective, sources } = normalizeConditions(layoutConds, preset, conditions, kind);
   return { layoutConds, effective, sources };
 };
 
@@ -376,7 +398,8 @@ export const registerContentQueryTools = (server: McpServer, ctx: McpToolContext
     "layout.content.articles",
     {
       description:
-        "List articles matching the layout's metadata by default (preset 'layout'). " +
+        "List articles matching the editor sidebar's default filters (preset 'layout': " +
+        "mediaUid, pubDate, editionUid, pageNumber, isFixed:false; regionUid and sectionUid omitted). " +
         "conditions overrides the sidebar-scoped filters (pubDate/pageNumber/editionUid/regionUid/isFixed); " +
         "null removes a filter. isFixed:true drops date/page/edition/region like the sidebar's fixed tab.",
       inputSchema: layoutContentArticlesSchema,
@@ -389,6 +412,7 @@ export const registerContentQueryTools = (server: McpServer, ctx: McpToolContext
           input.layoutUid,
           input.preset,
           input.conditions,
+          "article",
         );
 
         const query: ArticleListQuery = {
@@ -422,8 +446,9 @@ export const registerContentQueryTools = (server: McpServer, ctx: McpToolContext
     "layout.content.images",
     {
       description:
-        "List images matching the layout's metadata by default (preset 'layout'). " +
-        "Same sidebar-scoped overrides as articles plus imageType. No binary content.",
+        "List images matching the editor sidebar's default filters (preset 'layout': " +
+        "mediaUid, pubDate, editionUid, pageNumber, isFixed:false, imageType:'IMAGE'; regionUid and sectionUid omitted). " +
+        "Same sidebar-scoped overrides as articles plus imageType (null removes the filter). No binary content.",
       inputSchema: layoutContentImagesSchema,
       annotations: { readOnlyHint: true },
     },
@@ -434,6 +459,7 @@ export const registerContentQueryTools = (server: McpServer, ctx: McpToolContext
           input.layoutUid,
           input.preset,
           input.conditions,
+          "image",
         );
 
         const query: ImageListQuery = {

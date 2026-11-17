@@ -205,6 +205,14 @@ describe("resolvePlaceGunItem", () => {
     });
   });
 
+  it("allows records whose regionUid is null or sectionUid differs (matching UI sidebar)", async () => {
+    fetchApi.mockResolvedValue(articleFixture({ regionUid: null, sectionUid: "section-other" }));
+
+    const item = await resolvePlaceGunItem(placeOp());
+
+    expect(item.sourceId).toBe("article-1");
+  });
+
   it("skips condition checks when enforceConditions is false", async () => {
     fetchApi.mockResolvedValue(articleFixture({ pubDate: "20261118" }));
 

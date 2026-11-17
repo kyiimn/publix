@@ -57,6 +57,32 @@ export const layoutStylesListSchema = z.object({});
 /** `layout.units.get` — company typesetting unit settings. */
 export const layoutUnitsGetSchema = z.object({});
 
+/**
+ * Media-scoped code list input (`editions`/`pages`/`regions`/`sections`).
+ *
+ * Accepts `mediaUid` directly or derives it from `layoutUid` (company-scoped).
+ */
+export const MediaScopedCodeListSchema = z
+  .object({
+    mediaUid: z.string().min(1).optional(),
+    layoutUid: z.string().min(1).optional(),
+  })
+  .refine((v) => v.mediaUid !== undefined || v.layoutUid !== undefined, {
+    message: "either mediaUid or layoutUid must be provided",
+  });
+
+/** `layout.editions.list` — active editions scoped by media. */
+export const layoutEditionsListSchema = MediaScopedCodeListSchema;
+
+/** `layout.pages.list` — active page codes scoped by media. */
+export const layoutPagesListSchema = MediaScopedCodeListSchema;
+
+/** `layout.regions.list` — active regions scoped by media. */
+export const layoutRegionsListSchema = MediaScopedCodeListSchema;
+
+/** `layout.sections.list` — active sections scoped by media. */
+export const layoutSectionsListSchema = MediaScopedCodeListSchema;
+
 /** `layout.session.attach` — first contact; no key exists yet. */
 export const layoutSessionAttachSchema = z.object({
   layoutUid: z.string().min(1),
@@ -342,7 +368,7 @@ export const layoutUndoSchema = WriteEnvelopeSchema.extend({
 /**
  * `layout.content.articles` — 사이드바 리스트 필터 범위 내 override (CP-B4).
  *
- * `null`은 해당 필터 제거(사이드바에서 입력을 비우는 것과 동일).
+ * `null`은 해당 필터 제거(사이드바에서 입력을 비우거나 제한을 해제하는 것과 동일).
  * `sectionUid`/`deptUid`/`search`/`isLock`/`baseCode`/`mediaUid`는 override 불가.
  *
  * @example
@@ -356,18 +382,19 @@ export const ArticleConditionOverridesSchema = z.object({
   pageNumber: z.number().int().positive().nullable().optional(),
   editionUid: z.string().min(1).nullable().optional(),
   regionUid: z.string().min(1).nullable().optional(),
-  isFixed: z.boolean().optional(),
+  isFixed: z.boolean().nullable().optional(),
 });
 
-/** `layout.content.images`용 — article override + `imageType`. */
+/** `layout.content.images`용 — article override + `imageType` (`null`로 유형 필터 해제 가능). */
 export const ImageConditionOverridesSchema = ArticleConditionOverridesSchema.extend({
-  imageType: z.enum(["IMAGE", "CUT", "GRAPHIC"]).optional(),
+  imageType: z.enum(["IMAGE", "CUT", "GRAPHIC"]).nullable().optional(),
 });
 
 /**
- * `layout.content.articles` — 지면 조건 기본(preset `'layout'`) + override.
+ * `layout.content.articles` — UI 사이드바 기본 필터(preset `'layout'`) + override.
  *
- * 정렬 기본은 `page asc` (사이드바와 동일, CP-B7).
+ * 기본 조건은 UI 기사 패널과 동일하다 (`mediaUid`, `pubDate`, `editionUid`, `pageNumber`, `isFixed: false`).
+ * `regionUid`·`sectionUid`는 UI 기본값과 같이 생략한다. 정렬 기본은 `page asc` (CP-B7).
  */
 export const layoutContentArticlesSchema = z.object({
   layoutUid: z.string().min(1),
@@ -504,3 +531,5 @@ export type LayoutContentArticlesInput = z.infer<typeof layoutContentArticlesSch
 export type LayoutContentImagesInput = z.infer<typeof layoutContentImagesSchema>;
 /** Parsed `layout.placeGun.place` input. */
 export type LayoutPlaceGunPlaceInput = z.infer<typeof layoutPlaceGunPlaceSchema>;
+/** Parsed media-scoped code list input (`editions`/`pages`/`regions`/`sections`). */
+export type MediaScopedCodeListInput = z.infer<typeof MediaScopedCodeListSchema>;
