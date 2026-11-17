@@ -3,9 +3,9 @@ import { test, expect, type BrowserContext, type Page } from "@playwright/test";
 import { getE2eConfig, type E2eConfig } from "../lib/env";
 import {
   login,
-  issueCredential,
+  issueMachineClient,
   releaseLayoutLock,
-  revokeCredential,
+  revokeMachineClient,
 } from "../lib/api";
 import { connectMcp, callTool, type McpClient, type JsonResult } from "../lib/mcp";
 
@@ -175,7 +175,7 @@ test.describe.serial("MCP 도구 전체 검증 (crossPage 제외)", () => {
   let context: BrowserContext;
   let page: Page;
   let accessToken = "";
-  let credentialUid = "";
+  let machineClientUid = "";
   let sessionKey = "";
   let revision = 0;
   let pageId = "";
@@ -249,10 +249,10 @@ test.describe.serial("MCP 도구 전체 검증 (crossPage 제외)", () => {
     accessToken = await login(cfg.apiUrl, cfg.loginId, cfg.password);
     await releaseLayoutLock(cfg.apiUrl, accessToken, cfg.layoutUid);
 
-    const credential = await issueCredential(cfg.apiUrl, accessToken);
-    credentialUid = credential.uid;
+    const machineClient = await issueMachineClient(cfg.apiUrl, accessToken);
+    machineClientUid = machineClient.uid;
 
-    mcp = await connectMcp(cfg.apiUrl, credential.keyId, credential.secret);
+    mcp = await connectMcp(cfg.apiUrl, machineClient.clientId, machineClient.clientSecret);
 
     // 브라우저로 지면 열기
     context = await browser.newContext();
@@ -301,8 +301,8 @@ test.describe.serial("MCP 도구 전체 검증 (crossPage 제외)", () => {
     await mcp?.close().catch(() => undefined);
     await context?.close().catch(() => undefined);
     if (cfg !== undefined && accessToken !== "") {
-      if (credentialUid !== "") {
-        await revokeCredential(cfg.apiUrl, accessToken, credentialUid).catch(() => undefined);
+      if (machineClientUid !== "") {
+        await revokeMachineClient(cfg.apiUrl, accessToken, machineClientUid).catch(() => undefined);
       }
       await releaseLayoutLock(cfg.apiUrl, accessToken, cfg.layoutUid).catch(() => undefined);
     }

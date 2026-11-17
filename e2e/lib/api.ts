@@ -8,11 +8,12 @@ import { randomUUID } from "node:crypto";
  * there is no bearer header on the admin surface (see `auth.middleware.ts`).
  */
 
-/** Parsed `data` shape of `POST /agent/credential` (self-service issuance). */
-export type IssuedCredential = {
+/** Parsed `data` shape of `POST /admin/oauth/clients` (machine-client issuance). */
+export type IssuedMachineClient = {
   uid: string;
-  keyId: string;
-  secret: string;
+  clientId: string;
+  clientSecret: string;
+  grantUid: string;
   userUid: string;
   scopes: string[];
 };
@@ -89,42 +90,46 @@ export const login = async (apiUrl: string, loginId: string, password: string): 
 };
 
 /**
- * Issues the caller's own agent credential (one-time plaintext secret) via the
- * self-service endpoint, mirroring the end-user "MCP 관리" flow.
+ * Issues a machine client (client_credentials) that delegates to the test
+ * account, using the administrator endpoint.
  *
  * @param apiUrl - API server origin.
- * @param accessToken - `access_token` cookie value.
- * @returns The credential metadata including the one-time `keyId` + `secret`.
- * @throws {Error} When issuance fails.
+ * @param accessToken - `access_token` cookie value of an admin session.
+ * @returns The client metadata including the one-time `clientSecret`.
+ * @throws {Error} When the current user cannot be resolved or issuance fails.
  *
  * @example
  * ```typescript
- * const cred = await issueCredential(apiUrl, accessToken);
+ * const client = await issueMachineClient(apiUrl, accessToken);
  * ```
  */
-export const issueCredential = async (
+export const issueMachineClient = async (
   apiUrl: string,
   accessToken: string,
-): Promise<IssuedCredential> => {
-  const res = await fetch(`${apiUrl}/agent/credential`, {
+): Promise<IssuedMachineClient> => {
+  const cookie = `access_token=${accessToken}`;
+  const me = await readData(await fetch(`${apiUrl}/auth/me`, { headers: { cookie } }), "auth/me");
+  const userUid = typeof me.uid === "string" ? me.uid : "";
+  if (userUid === "") throw new Error("auth/me returned no uid");
+
+  const res = await fetch(`${apiUrl}/admin/oauth/clients`, {
     method: "POST",
-    headers: {
-      "content-type": "application/json",
-      cookie: `access_token=${accessToken}`,
-    },
+    headers: { "content-type": "application/json", cookie },
     body: JSON.stringify({
+      userUid,
       name: `e2e-${randomUUID().slice(0, 8)}`,
       scopes: ["layout:read", "layout:write"],
     }),
   });
-  const data = await readData(res, "agent-credential");
-  if (typeof data.keyId !== "string" || typeof data.secret !== "string") {
-    throw new Error("agent-credential response missing keyId/secret");
+  const data = await readData(res, "admin/oauth/clients");
+  if (typeof data.clientId !== "string" || typeof data.clientSecret !== "string") {
+    throw new Error("machine client response missing clientId/clientSecret");
   }
   return {
     uid: String(data.uid ?? ""),
-    keyId: data.keyId,
-    secret: data.secret,
+    clientId: data.clientId,
+    clientSecret: data.clientSecret,
+    grantUid: String(data.grantUid ?? ""),
     userUid: String(data.userUid ?? ""),
     scopes: Array.isArray(data.scopes) ? (data.scopes as string[]) : [],
   };
@@ -162,29 +167,29 @@ export const releaseLayoutLock = async (
 };
 
 /**
- * Deletes an ephemeral agent credential issued during test setup.
+ * Revokes an ephemeral machine client created during test setup.
  *
  * @param apiUrl - API server origin.
- * @param accessToken - `access_token` cookie value of the caller.
- * @param credentialUid - Credential uid returned by `issueCredential`.
+ * @param accessToken - `access_token` cookie value of an admin session.
+ * @param clientUid - Client uid returned by `issueMachineClient`.
  * @returns Nothing.
- * @throws {Error} When deletion fails.
+ * @throws {Error} When revocation fails.
  *
  * @example
  * ```typescript
- * await revokeCredential(apiUrl, accessToken, credential.uid);
+ * await revokeMachineClient(apiUrl, accessToken, client.uid);
  * ```
  */
-export const revokeCredential = async (
+export const revokeMachineClient = async (
   apiUrl: string,
   accessToken: string,
-  credentialUid: string,
+  clientUid: string,
 ): Promise<void> => {
-  const res = await fetch(`${apiUrl}/agent/credential/${credentialUid}`, {
+  const res = await fetch(`${apiUrl}/admin/oauth/clients/${clientUid}`, {
     method: "DELETE",
     headers: { cookie: `access_token=${accessToken}` },
   });
-  if (!res.ok) throw new Error(`revokeCredential failed (${String(res.status)})`);
+  if (!res.ok) throw new Error(`revokeMachineClient failed (${String(res.status)})`);
 };
 
 /**

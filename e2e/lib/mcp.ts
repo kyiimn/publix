@@ -17,32 +17,61 @@ export type JsonResult = Record<string, unknown>;
 
 /**
  * Connects an MCP client to the API's `/mcp` endpoint with a long-lived
- * credential sent verbatim as the `X-Agent-Key-Id`/`X-Agent-Secret` header pair.
+ * bearer token obtained through the client_credentials grant.
  *
  * @param apiUrl - API server origin.
- * @param keyId - Credential key id.
- * @param secret - Credential one-time plaintext secret.
+ * @param clientId - Machine client id.
+ * @param clientSecret - Machine client secret (plaintext, issued once).
  * @returns The connected client and its close handle.
- * @throws {Error} When the transport cannot connect.
+ * @throws {Error} When the token exchange or the transport fails.
  *
  * @example
  * ```typescript
- * const mcp = await connectMcp(apiUrl, cred.keyId, cred.secret);
+ * const mcp = await connectMcp(apiUrl, client.clientId, client.clientSecret);
  * ```
  */
 export const connectMcp = async (
   apiUrl: string,
-  keyId: string,
-  secret: string,
+  clientId: string,
+  clientSecret: string,
 ): Promise<McpClient> => {
+  const accessToken = await fetchAccessToken(apiUrl, clientId, clientSecret);
   const client = new Client({ name: "publix-e2e", version: "0.1.0" });
   const transport = new StreamableHTTPClientTransport(new URL(`${apiUrl}/mcp/page-layout`), {
-    requestInit: {
-      headers: { "x-agent-key-id": keyId, "x-agent-secret": secret },
-    },
+    requestInit: { headers: { authorization: `Bearer ${accessToken}` } },
   });
   await client.connect(transport);
   return { client, close: (): Promise<void> => client.close() };
+};
+
+/**
+ * Exchanges machine-client credentials for an access token.
+ *
+ * @param apiUrl - API server origin.
+ * @param clientId - Machine client id.
+ * @param clientSecret - Machine client secret.
+ * @returns The bearer token.
+ * @throws {Error} When the token endpoint rejects the client.
+ */
+const fetchAccessToken = async (
+  apiUrl: string,
+  clientId: string,
+  clientSecret: string,
+): Promise<string> => {
+  const basic = Buffer.from(`${clientId}:${clientSecret}`).toString("base64");
+  const res = await fetch(`${apiUrl}/token`, {
+    method: "POST",
+    headers: {
+      "content-type": "application/x-www-form-urlencoded",
+      authorization: `Basic ${basic}`,
+    },
+    body: new URLSearchParams({ grant_type: "client_credentials" }).toString(),
+  });
+  const body = (await res.json()) as { access_token?: unknown; error?: unknown };
+  if (!res.ok || typeof body.access_token !== "string") {
+    throw new Error(`token exchange failed (${String(res.status)}): ${JSON.stringify(body)}`);
+  }
+  return body.access_token;
 };
 
 /**
