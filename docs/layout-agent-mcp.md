@@ -50,7 +50,7 @@
 | 7 | **WS 단일 전송** | 실시간 계층은 WebSocket 하나만 쓴다. SSE+POST 폴백은 없다. WS가 불가한 환경에서는 에이전트를 지원하지 않는다 |
 | 8 | **회사 격리 유지** | 모든 조회·검증이 `companyUid` 스코프를 통과한다. 기존 API 규약과 동일한 강도다 |
 | 9 | **모든 쓰기는 감사 가능** | 감사로그로 도구·의도·대상·이력을 추적할 수 있다. 단 자격증명과 기사 전문은 마스킹된다 |
-| 10 | **엔진 무수정** | `packages/layout-element`는 변경하지 않는다. 공개 API를 소비만 한다 |
+| 10 | **엔진 공개 API 소비** | `packages/layout-element`는 공개 API만 소비한다. Place Gun headless API(`planPlaceGunItem`/`placeGunItem`, Phase A 승인)를 포함한다 |
 
 ### 1.3 지원 범위
 
@@ -75,7 +75,7 @@
                     ┌─────────────────────────────── apps/api ───────────────────────────────┐
   AI Agent ──MCP──▶ │ POST /mcp/page-layout  (Streamable HTTP)                               │
   (keyId/secret      │   ├ AgentAuth 미들웨어 → req.agent {agentId, companyUid, userUid}       │
-   직접 전송)         │   ├ McpServer  (37 tools / resources / prompts)                        │
+   직접 전송)         │   ├ McpServer  (40 tools / resources / prompts)                        │
                     │   └ ToolHandler ──┐                                                     │
                     │                   ▼                                                     │
                     │   LiveSessionHub (세션 레지스트리, req/res 상관, revision, 타임아웃)        │
@@ -224,7 +224,7 @@ routing 또는 (b) pub/sub(Redis 도입은 별도 결정) 중 선택한다.
 | 미들웨어 체인 | `AgentAuth` (keyId+secret) → `레이트리밋` → 핸들러 |
 | MCP 세션 바인딩 | 세션 1개 = (agentId, companyUid, layoutUid, liveSession) |
 
-### 4.2 도구 목록 (37종)
+### 4.2 도구 목록 (40종)
 
 모든 쓰기 도구 입력은 공통 래퍼(`baseRevision`, `idempotencyKey`, `intent`)를 포함한다.
 
@@ -250,6 +250,14 @@ routing 또는 (b) pub/sub(Redis 도입은 별도 결정) 중 선택한다.
 | `layout.table.get` | 표 구조 — 행·셀·colspan/rowspan·보더·셀 내용·rowHeights/colWidths |
 | `layout.thread.get` | 스레딩 체인 — stories 프레임 링크·오버셋 |
 | `layout.space.scan` | 빈 영역 스캔 — 페이지(또는 특정 프레임 서브트리)의 여유 mm rect 목록. `pageId`/`frameId` 중 정확히 하나. `free`(면적 내림차순 최대 24개, 지면 절대 mm, 한 변 최소 1mm) + `occupied`(기존 프레임 rect, 최대 60개) + `largestFree` + `truncated`. 서버는 `doc.get {scope:"space"}`로 포워딩하고 클라(엔진)가 계산한다. 여백 해소·빈 프레임 자동 구성의 배치 판단 입력(design-guide) |
+
+**콘텐츠 조회·Place Gun 배치 (3종)** — UID만 MCP 경계를 통과한다(CP-B1). 본문은 클라이언트가 사람 인증으로 fetch한다.
+
+| 도구 | 종류 | 설명 |
+|---|---|---|
+| `layout.content.articles` | read | 지면 metadata 6-tuple(media/pubDate/edition/section/region/page) 기본 + 사이드바 범위 override(`pubDate`/`pageNumber`/`editionUid`/`regionUid`/`isFixed`). `null`은 필터 제거, `isFixed:true`는 날짜/면/판/지역 무시(`sources: ignored:fixed`). `preset`: `layout`/`media`/`fixed`. 정렬 기본 `page asc` |
+| `layout.content.images` | read | 기사와 동일 + `imageType`. 바이너리 미포함 |
+| `layout.placeGun.place` | write | `targetFrameId` + 정확히 하나의 `articleUid`/`imageUid`. 기본 `requireRole:true`/`overwrite:false`/`allowDuplicate:false`/`enforceConditions:true`. 클라가 UID로 fetch → 조건 검증 → 엔진 `planPlaceGunItem`/`placeGunItem` 주입. `requireRole:true`면 엔진 fallback(`article-fallback`/`image-fallback`)도 거부(`ROLE_REQUIRED`, `details:{mode,missingRoles}`). 기존 콘텐츠/중복은 `CONTENT_CONFLICT`(`details:{reason,targetFrameId,...}`) |
 
 **편집 자원 읽기 (4종)** — 값 출처 규칙(D-29) 참조
 
@@ -352,6 +360,9 @@ routing 또는 (b) pub/sub(Redis 도입은 별도 결정) 중 선택한다.
 | `APPROVAL_REJECTED` | 사람 거절 |
 | `AGENT_SCOPE_MISMATCH` | 회사·권한 범위 불일치 |
 | `AGENT_DISABLED` | 비활성화된 자격증명 |
+| `ROLE_REQUIRED` | 배치 대상에 role이 없거나 role이 맞지 않음 — `details:{targetFrameId, mode, missingRoles}` |
+| `CONTENT_CONFLICT` | 대상에 다른 콘텐츠가 있거나 같은 소스 중복 — `details:{reason, targetFrameId, existingUid?, sourceUid}` |
+| `CONTENT_CONDITION_MISMATCH` | fetch한 콘텐츠가 지면 조건과 불일치 — `details:{expected, actual}` |
 | `RATE_LIMITED` | 레이트리밋 초과 |
 | `UNDO_NOT_OWNED` | 자신의 편집이 아닌 undo 대상 |
 
@@ -371,6 +382,9 @@ type LayoutOp =
   | { op: "frame.resize";  id: string; width: number; height: number }
   | { op: "frame.setProps"; id: string; role?; visible?; lock?; zIndex?; /* … */ }
   | { op: "text.replace";  id: string; content: TextContentModel }
+  | { op: "placeGun.place"; targetFrameId: string; sourceKind: "article" | "image"; sourceUid: string;
+      expectedConditions?: { mediaUid; pubDate; editionUid; sectionUid; regionUid; pageNumber };
+      enforceConditions?; requireRole?; overwrite?; allowDuplicate? }
   // … (도구별 op은 tool.schema.ts 참조)
 
 interface ApplyResult {
@@ -418,6 +432,8 @@ revision += 1;
 |---|---|
 | 프레임 geometry(`left/top/width/height`) | `pushSnapshot()` 1회 (배치 끝) |
 | `appendChildData` / `removeChildData` | `pushSnapshot()` 1회 |
+| `placeGunItem`(Phase A headless) | 주입 이벤트(`textChange`/`framePropertyChange`)는 발생하지만 `layoutAdd`/`placeGunBefore`는 **발행되지 않는다** — 배치 끝 `pushSnapshot()` 1회 + 호스트 `syncPageDataFromElement()`. AI 틀넘침 자동 맞춤은 호스트가 `armFitCheck()`로 별도 무장한다 |
+| element 패턴 `placeGunItem` | 생성 프레임 id는 `createdIds`로 반환. 동일 UID 재주입은 `contentUid` 조기 반환으로 `framePropertyChange`가 없지만 스냅샷/응답은 정상 |
 | `textFrame.content` / `data` setter | `editManager.notifyTextChange(textFrame)` 수동 호출 |
 | 이미지 속성 setter들 | `pushSnapshot()` 1회 |
 | `role`/`visible`/`lock`/`zIndex` setter | `framePropertyChange` 자동 발화 (보정 불필요) |
@@ -637,8 +653,8 @@ skills/publix-layout/
 |---|---|
 | `apps/api/src/app.ts` | `/mcp/page-layout`·`/agent` 라우트 마운트, `attachLiveSessionGateway(server)` |
 | `apps/api/src/modules/mcp/page-layout/mcp.route.ts` | Streamable HTTP 엔드포인트 (AgentAuth + 레이트리밋 체인) |
-| `apps/api/src/modules/mcp/page-layout/mcp.server.ts` | `McpServer` 조립 (도구 모듈 8종을 등록하는 어셈블리) |
-| `apps/api/src/modules/mcp/page-layout/tools/*.ts` | 도구별 스키마+핸들러 — `session` · `read` · `resource-read` · `frame-write` · `page-write` · `content-write` · `structure-write` · `flow` |
+| `apps/api/src/modules/mcp/page-layout/mcp.server.ts` | `McpServer` 조립 (도구 모듈 10종을 등록하는 어셈블리) |
+| `apps/api/src/modules/mcp/page-layout/tools/*.ts` | 도구별 스키마+핸들러 — `session` · `read` · `resource-read` · `content-query` · `place-gun` · `frame-write` · `page-write` · `content-write` · `structure-write` · `flow` |
 | `apps/api/src/modules/mcp/page-layout/tool-utils.ts` | 도구 공통 유틸 (스코프 검증, 감사, 오류 포장 등) |
 | `apps/api/src/modules/mcp/agent-context.ts` | `req.agent` 컨텍스트 타입 (공용 — `modules/mcp/` 루트 유지) |
 | `apps/api/src/modules/mcp/page-layout/prompts.ts` | MCP 프롬프트 3종 |
@@ -657,9 +673,10 @@ skills/publix-layout/
 | `packages/dto/src/agent/tool.schema.ts` | 도구 입출력 공통 래퍼 + 도구별 args |
 | `packages/dto/src/agent/summary.response.ts` | `DocumentSummary`/`PageSummary`/`FrameSummary` |
 | `packages/dto/src/agent/agent-credential.{schema,response}.ts` | 자격증명 입출력 |
-| `packages/core/src/lib/error-codes.ts` | AGENT 오류 코드 16종 + 한국어 메시지 |
+| `packages/core/src/lib/error-codes.ts` | AGENT 오류 코드 18종 + 한국어 메시지 |
 | `packages/db/prisma/schema.prisma` | `AgentCredential` 모델 + `LogModule.AGENT` + `LogAction.AI_*` 4종 |
-| `apps/layout-ui/src/lib/live-session-client.ts` | WS 접속/재연결, summary 유지, 서버 req 처리, 세션 키·scope 검증 |
+| `apps/layout-ui/src/lib/live-session-client.ts` | WS 접속/재연결, summary 유지, 서버 req 처리, 세션 키·scope 검증, `placeGun.place` 사전 resolve 오케스트레이션 |
+| `apps/layout-ui/src/lib/place-gun-resolver.ts` | `placeGun.place` UID → `/desk/article/:uid`·`/desk/image/:uid` fetch + 지면 조건 검증 + `PlaceGunItem` 빌드 |
 | `apps/layout-ui/src/lib/layout-summary.ts` | `DocumentData` → `DocumentSummary` 구성 (초기 `hello` 전송용) |
 | `apps/layout-ui/src/lib/space-scan.ts` | `doc.get {scope:"space"}` 계산 — 엔진 absRect에서 occupied 수집, 밴드 분해 free rect 산출(순수 기하 + 클라 접합은 `live-session-client.ts`) |
 | `apps/layout-ui/src/lib/document-walk.ts` | `DocumentData` 순회 공용 모듈 (`walkDocumentNodes`/`collectFrames`/`containsId`) |
@@ -707,8 +724,8 @@ skills/publix-layout/
 
 | 영역 | 커버리지 |
 |---|---|
-| API (`apps/api`) | 직접 인증(bcrypt 비밀 비교), 인증·레이트리밋 미들웨어(401/429 경로), 자격증명 서비스(회사 격리·발급 경로·셀프서비스 범위 고정), WS 게이트웨이(요청 상관·타임아웃·다중 페어링), MCP 서버(도구 등록·스키마 검증·매개변수 거부), SKILL 로더(원천 로드·폴백) |
-| layout-ui | 명령 어댑터(op 적용·`inverseOps`·배치 원자성·실행 실패 롤백·락업/역할 가드), 라이브 세션 클라이언트(중첩 프레임 스코프 `framePath` 판정·undo idempotency·`activePage` 송신), D-23 읽기 사실(엔진 주입 시그니처로 laid-out rect 실측 — DOM 렌더링 없이) |
+| API (`apps/api`) | 직접 인증(bcrypt 비밀 비교), 인증·레이트리밋 미들웨어(401/429 경로), 자격증명 서비스(회사 격리·발급 경로·셀프서비스 범위 고정), WS 게이트웨이(요청 상관·타임아웃·다중 페어링), MCP 서버(도구 등록 40종·스키마 검증·매개변수 거부·`placeGun` op 포워딩/감사), 콘텐츠 조회(지면 조건 정규화·preset/override/isFixed), SKILL 로더(원천 로드·폴백) |
+| layout-ui | 명령 어댑터(op 적용·`inverseOps`·배치 원자성·실행 실패 롤백·락업/역할 가드·`placeGun.place` role/충돌/부분주입 정책), 라이브 세션 클라이언트(중첩 프레임 스코프 `framePath` 판정·undo idempotency·`activePage` 송신·place op 사전 resolve 실패 응답), place-gun resolver(UID fetch·조건 검증·isFixed 예외), D-23 읽기 사실(엔진 주입 시그니처로 laid-out rect 실측 — DOM 렌더링 없이) |
 
 엔진이 DOM에 부착되어야만 측정 가능한 값(ppm 실측 등)은 jsdom 한계로 **E2E 영역**에서 검증한다.
 단위 테스트는 엔진 인스턴스를 주입하는 방식으로 렌더링 없이 좌표·배치를 검증한다.
@@ -813,6 +830,16 @@ e2e/
 | D-27 | 직접 인증 = bcrypt 비밀 검증 (토큰 교환 없음) |
 | D-28 | `document.requestSave` 제외 전 기능 id 기반 지원 |
 | D-29 | 편집 자원 읽기 도구로 값 출처 강제 (스타일·색상·수치는 자원 기준) |
+| CP-B1 | MCP 요청에는 UID만, 클라이언트가 사람 인증으로 fetch (본문 미전송) |
+| CP-B2 | Place Gun 큐 관리 도구 없음 — `placeGunItem`이 큐를 소비하지 않는다 |
+| CP-B3 | role 규칙 단일 소스는 엔진 `planPlaceGunItem` (클라 규칙 복제 금지) |
+| CP-B4 | 조회 override는 사이드바 리스트 필터 범위로 한정 |
+| CP-B5 | `mediaUid`는 지면 값 고정 |
+| CP-B6 | `isFixed:true`면 날짜/면/판/지역 필터 무시, `sources`에 `ignored:fixed` 노출 |
+| CP-B7 | 정렬 기본 `page asc` |
+| CP-B8 | `NOT_FOUND → 404` 매핑 수정 (기존 502 fallthrough 버그) |
+| CP-B9 | 광고/패턴 MCP 도구 미추가 (엔진만 커버) |
+| CP-B10 | `enforceConditions:false` 명시 opt-in 허용 (audit) |
 
 **폐기·보류된 접근**: 브라우저 내 MCP 서버(NAT/인증), 서버 상시 문서 사본(3-way 병합 비용),
 CRDT(공동 편집 요구 없음), 에이전트 DB 직접 접근(격리 우회), 전체 문서 교체 편집(undo/포커스 파괴),

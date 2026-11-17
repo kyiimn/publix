@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { buildMcpServer, type AgentAuditEntry, type AgentAuditFunction } from "./mcp.server";
@@ -11,6 +11,12 @@ import type {
 import { liveSessionHub } from "../../editor/page-layout/live-session.gateway";
 import { ErrorCode } from "@publix/core";
 import type { ReqMessage } from "@publix/dto";
+
+const { pageLayoutFindFirst } = vi.hoisted(() => ({ pageLayoutFindFirst: vi.fn() }));
+
+vi.mock("@publix/db", () => ({
+  prisma: { pageLayout: { findFirst: pageLayoutFindFirst } },
+}));
 
 const agent: AgentContext = {
   agentId: "agent-1",
@@ -117,7 +123,7 @@ describe("buildMcpServer", () => {
     const { tools } = await client.listTools();
     const names = tools.map((tool) => tool.name);
 
-    expect(names).toHaveLength(37);
+    expect(names).toHaveLength(40);
     expect(names).toEqual(
       expect.arrayContaining([
         "layout.layouts.list",
@@ -147,6 +153,9 @@ describe("buildMcpServer", () => {
         "layout.thread.link",
         "layout.thread.unlink",
         "layout.thread.split",
+        "layout.content.articles",
+        "layout.content.images",
+        "layout.placeGun.place",
         "layout.space.scan",
         "layout.lockup.create",
         "layout.lockup.disband",
@@ -456,6 +465,157 @@ describe("buildMcpServer tool behavior", () => {
     });
     expect((neither as { isError?: boolean }).isError).toBe(true);
 
+    await close();
+  });
+});
+
+describe("layout.placeGun.place", () => {
+  const applyOk: LiveRequestResult = {
+    t: "res",
+    id: "res-1",
+    ok: true,
+    data: {
+      revision: 6,
+      historyId: "h-2",
+      appliedOps: 1,
+      inverseOps: [],
+      warnings: [],
+      createdIds: [],
+      deletedIds: [],
+    },
+  };
+
+  it("forwards only the source uid and audits sourceUids", async () => {
+    pageLayoutFindFirst.mockReset();
+    const { hub, requests } = makeHub({ result: applyOk });
+    const auditEntries: AgentAuditEntry[] = [];
+    const { client, close } = await connect(hub, async (entry) => {
+      auditEntries.push(entry);
+    });
+
+    const result = await client.callTool({
+      name: "layout.placeGun.place",
+      arguments: {
+        layoutUid: "layout-1",
+        sessionKey: "sk-live",
+        intent: "본문 프레임에 기사 배치",
+        baseRevision: 5,
+        idempotencyKey: "01J9",
+        targetFrameId: "frame-body",
+        articleUid: "article-1",
+        enforceConditions: false,
+      },
+    });
+
+    const payload = parseToolJson(result);
+    expect(result.isError).toBeUndefined();
+    expect(payload.ok).toBe(true);
+    expect(requests).toHaveLength(1);
+    expect(requests[0]?.op).toBe("cmd.apply");
+    const op = (requests[0]?.args as { ops: Record<string, unknown>[] }).ops[0];
+    expect(op).toMatchObject({
+      op: "placeGun.place",
+      targetFrameId: "frame-body",
+      sourceKind: "article",
+      sourceUid: "article-1",
+      requireRole: true,
+      overwrite: false,
+      allowDuplicate: false,
+      enforceConditions: false,
+    });
+    expect(op).not.toHaveProperty("expectedConditions");
+    expect(pageLayoutFindFirst).not.toHaveBeenCalled();
+
+    const audit = auditEntries[0];
+    expect(audit?.kind).toBe("edit");
+    if (audit?.kind === "edit") {
+      expect(audit.sourceUids).toEqual(["article:article-1"]);
+      expect(audit.targetIds).toEqual(["frame-body"]);
+    }
+    await close();
+  });
+
+  it("derives expectedConditions from the layout by default", async () => {
+    pageLayoutFindFirst.mockReset();
+    pageLayoutFindFirst.mockResolvedValue({
+      editionUid: "edition-1",
+      plan: {
+        page: 3,
+        sectionUid: "section-1",
+        regionUid: "region-1",
+        publish: { pubDate: "20261117", mediaUid: "media-1" },
+      },
+    });
+    const { hub, requests } = makeHub({ result: applyOk });
+    const { client, close } = await connect(hub);
+
+    const result = await client.callTool({
+      name: "layout.placeGun.place",
+      arguments: {
+        layoutUid: "layout-1",
+        sessionKey: "sk-live",
+        intent: "이미지 프레임에 사진 배치",
+        baseRevision: 5,
+        idempotencyKey: "01JA",
+        targetFrameId: "frame-image",
+        imageUid: "image-1",
+      },
+    });
+
+    expect(result.isError).toBeUndefined();
+    const op = (requests[0]?.args as { ops: Record<string, unknown>[] }).ops[0];
+    expect(op).toMatchObject({
+      op: "placeGun.place",
+      sourceKind: "image",
+      sourceUid: "image-1",
+      expectedConditions: {
+        mediaUid: "media-1",
+        pubDate: "20261117",
+        editionUid: "edition-1",
+        sectionUid: "section-1",
+        regionUid: "region-1",
+        pageNumber: 3,
+      },
+    });
+    await close();
+  });
+
+  it("returns ROLE_REQUIRED with the client message and details", async () => {
+    const { hub } = makeHub({
+      result: {
+        t: "res",
+        id: "res-1",
+        ok: false,
+        code: ErrorCode.ROLE_REQUIRED,
+        message: "Missing roles: title",
+        revision: 5,
+        details: { missingRoles: ["title"] },
+      },
+    });
+    const { client, close } = await connect(hub);
+
+    const result = await client.callTool({
+      name: "layout.placeGun.place",
+      arguments: {
+        layoutUid: "layout-1",
+        sessionKey: "sk-live",
+        intent: "본문 프레임에 기사 배치",
+        baseRevision: 5,
+        idempotencyKey: "01JB",
+        targetFrameId: "frame-body",
+        articleUid: "article-1",
+        enforceConditions: false,
+      },
+    });
+
+    const payload = parseToolJson(result);
+    expect(result.isError).toBe(true);
+    expect(payload).toMatchObject({
+      ok: false,
+      code: ErrorCode.ROLE_REQUIRED,
+      message: "Missing roles: title",
+      details: { missingRoles: ["title"] },
+    });
     await close();
   });
 });

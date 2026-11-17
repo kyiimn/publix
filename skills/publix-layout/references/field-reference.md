@@ -31,6 +31,8 @@
 | `table.get`        | sessionKey, frameId               | 프레임+테이블 데이터 + `gridResolution`/`rowHeights`/`colWidths`                                   |
 | `thread.get`       | sessionKey, frameId               | `ThreadFrameState` (prev/next/isOverset)                                                           |
 | `space.scan`       | sessionKey, pageId \| frameId (한 개만) | 빈 영역 스캔 — `{targetId, source, contentRect, occupied, free, largestFree, truncated}`. `free`는 면적 내림차순 최대 24개(지면 절대 mm, 한 변 최소 1mm), `occupied`는 기존 프레임 rect(id·role, 최대 60개) |
+| `content.articles` | layoutUid, preset?, conditions?, sortBy?, sortOrder?, page?, limit?, includeContent? | 지면 조건 기사 목록 — `{layout, query{preset, effective, sources}, items, total}`. 기본 preset `layout`(media/pubDate/edition/section/region/page), 정렬 `page asc`. override: `pubDate`/`pageNumber`/`editionUid`/`regionUid`/`isFixed` (`null`=필터 제거). `isFixed:true`면 날짜/면/판/지역 무시(`sources: ignored:fixed`). 본문은 `contentPreview`(200자)만, `includeContent:true`면 전체 |
+| `content.images`   | layoutUid, preset?, conditions?(+`imageType`), sortBy?, sortOrder?, page?, limit? | 지면 조건 이미지 목록 — 기사와 동일 구조, 바이너리 없음 |
 
 쓰기 — 공통 인자 `sessionKey, baseRevision, idempotencyKey, intent`:
 
@@ -54,9 +56,23 @@
 | `lockup.create`               | `frameIds[]` (≥2)                                                                                                                                                                                                                           | 〃                    |
 | `lockup.disband`              | `lockupId?` 또는 `frameIds[]`                                                                                                                                                                                                               | 〃                    |
 | `batch.apply`                 | `ops[]`                                                                                                                                                                                                                                     | 〃                    |
+| `placeGun.place`              | `targetFrameId, articleUid \| imageUid`(정확히 하나), `requireRole?`(기본 true), `overwrite?`(기본 false), `allowDuplicate?`(기본 false), `enforceConditions?`(기본 true) | 〃 — UID만 전송. 클라가 fetch·조건 검증 후 Place Gun 주입. role 없거나 fallback이면 `ROLE_REQUIRED`(`details:{mode,missingRoles}`), 기존 콘텐츠 충돌 시 `CONTENT_CONFLICT`(`details:{reason,targetFrameId,...}`), 조건 불일치 시 `CONTENT_CONDITION_MISMATCH`(`details:{expected,actual}`) |
 | `undo`                        | `historyId?`                                                                                                                                                                                                                                | revision·historyId    |
 
 `ApplyResult = { revision, historyId, appliedOps, inverseOps, warnings, createdIds, deletedIds }`
+
+### 6.1 콘텐츠 조회 조건 모델
+
+| preset | 기본 조건 |
+|---|---|
+| `layout` (기본) | 지면 metadata 6-tuple: `mediaUid`·`pubDate`·`editionUid`·`sectionUid`·`regionUid`·`pageNumber` |
+| `media` | `mediaUid`만 |
+| `fixed` | `mediaUid` + `isFixed:true` (날짜/면/판/지역 필터 없음) |
+
+- `mediaUid`는 **지면 값으로 고정** — override 불가.
+- override 가능: `pubDate`, `pageNumber`, `editionUid`, `regionUid`, `isFixed` (이미지는 `imageType` 추가).
+- override 불가(폼 필드/검색): `sectionUid`, `deptUid`, `search`, `isLock`, `baseCode`.
+- `sources` 값: `layout` · `preset` · `override` · `removed` · `omitted` · `ignored:fixed` — 어떤 조건이 실제로 적용됐는지 응답에 그대로 나온다.
 
 ## 7. 필드 사전
 
@@ -93,3 +109,5 @@
 10. 저장 시도 — 저장 도구는 없다.
 11. `styles.list`/`colors.list`/`units.get` 확인 없이 스타일·색상·수치를 발명해서 주입.
 12. 제목·부제·캡션 등 신규 문구를 **사람 승인 없이** 프레임에 적용(design-guide §4 위반) — 작성은 자유, 적용은 승인 후.
+13. `role`이 없는 프레임에 `placeGun.place` 호출 — `ROLE_REQUIRED`가 오면 role을 먼저 지정한다. 그룹 배치 시 내부 role 프레임을 대상으로 하는 편이 role 검증이 명확하다(그룹 프레임 자체도 엔진은 허용).
+14. 기존 콘텐츠가 있는 프레임을 의도 없이 `overwrite:true`로 덮어쓰기, 또는 같은 소스를 중복 배치(`allowDuplicate`). `CONTENT_CONFLICT`를 무시하지 말고 의도를 확인한다.

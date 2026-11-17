@@ -111,6 +111,64 @@ export const ImageSetPropsOpSchema = z.object({
 });
 
 /**
+ * Place Gun 배치 대상의 지면 조건 — 서버가 layoutUid에서 도출해 op에 싣는다.
+ *
+ * 본문이 아니라 조건 메타데이터다 (CP-B1).
+ *
+ * @example
+ * ```typescript
+ * const conditions = ExpectedConditionsSchema.parse({
+ *   mediaUid: "media-1",
+ *   pubDate: "20261117",
+ *   editionUid: "edition-1",
+ *   sectionUid: "section-1",
+ *   regionUid: null,
+ *   pageNumber: 3,
+ * });
+ * ```
+ */
+export const ExpectedConditionsSchema = z.object({
+  mediaUid: z.string().min(1),
+  pubDate: z.string().length(8),
+  editionUid: z.string().min(1),
+  sectionUid: z.string().min(1),
+  regionUid: z.string().min(1).nullable(),
+  pageNumber: z.number().int().positive(),
+});
+
+/**
+ * UID만으로 Place Gun 배치를 지시한다 (CP-B1).
+ *
+ * 서버는 기사/이미지를 조회하지 않고 sourceKind/sourceUid만 전달하며,
+ * 클라이언트가 `/desk/article/:uid` 또는 `/desk/image/:uid`를 fetch해
+ * PlaceGunItem을 만든 뒤 엔진 `placeGunItem`(Phase A)으로 주입한다.
+ *
+ * @example
+ * ```typescript
+ * const op = PlaceGunPlaceOpSchema.parse({
+ *   op: "placeGun.place",
+ *   targetFrameId: "frame-body",
+ *   sourceKind: "article",
+ *   sourceUid: "article-123",
+ *   requireRole: true,
+ *   overwrite: false,
+ *   allowDuplicate: false,
+ * });
+ * ```
+ */
+export const PlaceGunPlaceOpSchema = z.object({
+  op: z.literal("placeGun.place"),
+  targetFrameId: z.string().min(1),
+  sourceKind: z.enum(["article", "image"]),
+  sourceUid: z.string().min(1),
+  expectedConditions: ExpectedConditionsSchema.optional(),
+  enforceConditions: z.boolean().optional(),
+  requireRole: z.boolean().optional(),
+  overwrite: z.boolean().optional(),
+  allowDuplicate: z.boolean().optional(),
+});
+
+/**
  * Creates a frame under a page, frame, or table cell. `type` selects the content
  * attached to the new frame; `content` is that content model (text string,
  * image data, or table data).
@@ -268,6 +326,7 @@ export const LayoutOpSchema = z.discriminatedUnion("op", [
   FrameReorderOpSchema,
   FrameCrossPageOpSchema,
   ImageSetPropsOpSchema,
+  PlaceGunPlaceOpSchema,
   FrameCreateOpSchema,
   FrameDeleteOpSchema,
   PageSetPropsOpSchema,
@@ -326,6 +385,9 @@ export function layoutOpTargetIds(op: LayoutOp): string[] {
       return [...op.frameIds];
     case "frame.reorder":
       return [...op.frameIds, op.anchor.frameId];
+    case "placeGun.place":
+      // `sourceUid` is content, not a layout element — only the frame is scoped.
+      return [op.targetFrameId];
     case "frame.move":
     case "frame.resize":
     case "frame.setProps":
@@ -361,6 +423,10 @@ export type FrameCrossPageOp = z.infer<typeof FrameCrossPageOpSchema>;
 export type TextWrapOffset = z.infer<typeof TextWrapOffsetSchema>;
 /** Parsed `image.setProps` op. */
 export type ImageSetPropsOp = z.infer<typeof ImageSetPropsOpSchema>;
+/** Parsed Place Gun expected layout conditions. */
+export type ExpectedConditions = z.infer<typeof ExpectedConditionsSchema>;
+/** Parsed `placeGun.place` op. */
+export type PlaceGunPlaceOp = z.infer<typeof PlaceGunPlaceOpSchema>;
 /** Parsed `frame.create` op. */
 export type FrameCreateOp = z.infer<typeof FrameCreateOpSchema>;
 /** Parsed `frame.delete` op. */

@@ -8,6 +8,8 @@ import {
   type FrameData,
   type FrameRole,
   type LayoutDocumentElement,
+  type PlaceGunContentPlan,
+  type PlaceGunItem,
   type TableCellSelection,
   type TableCellData,
   type TableRowData,
@@ -30,6 +32,7 @@ import {
   type LockupCreateOp,
   type LockupDisbandOp,
   type PageSetPropsOp,
+  type PlaceGunPlaceOp,
   type TableEditOp,
   type TextReplaceOp,
   type TextSetPropsOp,
@@ -84,10 +87,22 @@ export type ApplyOpsDeps = {
   getRevision: () => number;
   /** Ensures the page containing `id` is mounted (parked-page editing). */
   ensureMounted: (id: string) => void;
+  /**
+   * Called with the injected targets right after a successful `placeGunItem`,
+   * before the batch-end flush render. Hosts arm AI overflow fit here because
+   * `placeGunItem` emits no `placeGunBefore` and `render-complete` may fire
+   * during the flush that builds the undo snapshot.
+   */
+  onPlaceGunPlaced?: (frames: readonly LayoutFrameElement[]) => void;
 };
 
 /** Successful batch application. */
-export type ApplyOpsSuccess = { ok: true; result: ApplyResult };
+export type ApplyOpsSuccess = {
+  ok: true;
+  result: ApplyResult;
+  /** Frames injected by `placeGun.place` in this batch — client-only, never serialized. */
+  placedFrames?: LayoutFrameElement[];
+};
 
 /** Rejected batch application — nothing was applied (atomic preflight or rollback). */
 export type ApplyOpsFailure = {
@@ -95,6 +110,8 @@ export type ApplyOpsFailure = {
   code: ErrorCode;
   message: string;
   revision: number;
+  /** Structured context for the agent (e.g. missing roles, conflicting uid). */
+  details?: unknown;
 };
 
 /** Result of applying a batch. */
@@ -234,7 +251,41 @@ const fail = (
   code: ErrorCode,
   message: string,
   revision: number,
-): ApplyOpsFailure => ({ ok: false, code, message, revision });
+  details?: unknown,
+): ApplyOpsFailure => ({
+  ok: false,
+  code,
+  message,
+  revision,
+  ...(details !== undefined && { details }),
+});
+
+/**
+ * placeGun.place 주입 후 plan targets가 모두 sourceId를 받았는지 검증한다.
+ *
+ * requireRole이 강제된 시점에는 missingRoles가 비어 있으므로, targets 중 하나라도
+ * contentUid를 받지 못했다면 예외 상태다 — 호출자는 abort 후 rollback한다.
+ *
+ * @param plan - 사전에 계산된 배치 계획
+ * @param sourceId - 배치한 소스 uid
+ * @returns 성공 여부와 실패 시 에러 코드/메시지
+ */
+const verifyPlacement = (
+  plan: PlaceGunContentPlan,
+  sourceId: string,
+): { ok: true } | { ok: false; code: ErrorCode; message: string } => {
+  if (plan.ok && (plan.kind === "text" || plan.kind === "image")) {
+    const stamped = plan.targets.filter((target) => target.frame.contentUid === sourceId);
+    if (stamped.length < plan.targets.length) {
+      return {
+        ok: false,
+        code: ErrorCode.OP_INVALID,
+        message: `Partial injection: ${stamped.length}/${plan.targets.length} targets received content`,
+      };
+    }
+  }
+  return { ok: true };
+};
 
 const toTextContent = (
   content: unknown,
@@ -740,7 +791,13 @@ type PlannedOp =
   | { kind: "frameReorder"; op: FrameReorderOp }
   | { kind: "frameCrossPage"; op: FrameCrossPageOp }
   | { kind: "lockupCreate"; op: LockupCreateOp }
-  | { kind: "lockupDisband"; op: LockupDisbandOp };
+  | { kind: "lockupDisband"; op: LockupDisbandOp }
+  | {
+      kind: "placeGunPlace";
+      op: PlaceGunPlaceOp;
+      item: PlaceGunItem;
+      plan: PlaceGunContentPlan;
+    };
 
 /**
  * Applies a batch of ops atomically from the editor's perspective: preflight
@@ -771,6 +828,7 @@ export const applyLayoutOps = (
   ops: LayoutOp[],
   intent: string,
   agentKey: string,
+  resolvedPlaceGunItems?: ReadonlyMap<LayoutOp, PlaceGunItem>,
 ): ApplyOpsOutcome => {
   if (deps.isRestoring()) {
     return fail(ErrorCode.OP_NOT_ALLOWED, "Undo/redo restore in progress", deps.revision);
@@ -1177,6 +1235,108 @@ export const applyLayoutOps = (
         }
         planned.push({ kind: "frameCrossPage", op });
         break;
+      case "placeGun.place": {
+        const frame = resolveFrame(deps.element, op.targetFrameId);
+        if (frame === null) {
+          return fail(
+            ErrorCode.OP_INVALID,
+            `Unknown frame target: ${op.targetFrameId}`,
+            deps.revision,
+          );
+        }
+        if (isProtectedFrame(frame)) {
+          return fail(
+            ErrorCode.OP_NOT_ALLOWED,
+            `Frame is locked or protected: ${op.targetFrameId}`,
+            deps.revision,
+          );
+        }
+        const item = resolvedPlaceGunItems?.get(op);
+        if (item === undefined) {
+          return fail(
+            ErrorCode.OP_INVALID,
+            `Unresolved placeGun source: ${op.sourceUid}`,
+            deps.revision,
+          );
+        }
+
+        const plan = deps.manager.planPlaceGunItem(op.targetFrameId, item);
+        if (!plan.ok) {
+          return fail(ErrorCode.OP_NOT_ALLOWED, plan.message, deps.revision);
+        }
+
+        if (plan.kind === "text" || plan.kind === "image") {
+          if (op.requireRole ?? true) {
+            // The engine falls back to any matching element when the target carries
+            // no role (`article-fallback` / `image-fallback`). Strict placement must
+            // refuse that, otherwise a role-less frame (or a title frame fed an
+            // image) would be accepted with empty `missingRoles`.
+            const roleMode =
+              plan.kind === "text"
+                ? plan.mode === "article-group" || plan.mode === "article-role"
+                : plan.mode === "image-group" || plan.mode === "image-role";
+            if (!roleMode || plan.missingRoles.length > 0) {
+              return fail(
+                ErrorCode.ROLE_REQUIRED,
+                roleMode
+                  ? `Missing roles: ${plan.missingRoles.join(", ")}`
+                  : `Frame ${op.targetFrameId} has no matching role`,
+                deps.revision,
+                { targetFrameId: op.targetFrameId, mode: plan.mode, missingRoles: plan.missingRoles },
+              );
+            }
+          }
+          for (const target of plan.targets) {
+            const existingUid = target.frame.contentUid;
+            if (existingUid === undefined || existingUid === "") continue;
+            if (existingUid === item.sourceId) {
+              if (!(op.allowDuplicate ?? false)) {
+                return fail(
+                  ErrorCode.CONTENT_CONFLICT,
+                  `Source ${item.sourceId} is already placed in frame ${target.frame.id}`,
+                  deps.revision,
+                  {
+                    reason: "duplicate",
+                    targetFrameId: target.frame.id,
+                    sourceUid: item.sourceId,
+                  },
+                );
+              }
+            } else if (!(op.overwrite ?? false)) {
+              return fail(
+                ErrorCode.CONTENT_CONFLICT,
+                `Frame ${target.frame.id} already holds content ${existingUid}`,
+                deps.revision,
+                {
+                  reason: "overwrite-blocked",
+                  targetFrameId: target.frame.id,
+                  existingUid,
+                  sourceUid: item.sourceId,
+                },
+              );
+            }
+          }
+          if (
+            plan.groupFrame !== undefined &&
+            plan.groupFrame.groupMember.includes(item.sourceId) &&
+            !(op.allowDuplicate ?? false)
+          ) {
+            return fail(
+              ErrorCode.CONTENT_CONFLICT,
+              `Source ${item.sourceId} is already a member of group ${plan.groupFrame.id}`,
+              deps.revision,
+              {
+                reason: "group-member",
+                targetFrameId: plan.groupFrame.id,
+                sourceUid: item.sourceId,
+              },
+            );
+          }
+        }
+
+        planned.push({ kind: "placeGunPlace", op, item, plan });
+        break;
+      }
       case "lockup.create":
         for (const frameId of op.frameIds) {
           if (resolveFrame(deps.element, frameId) === null) {
@@ -1197,14 +1357,15 @@ export const applyLayoutOps = (
   const warnings: string[] = [];
   const createdIds: string[] = [];
   const deletedIds: string[] = [];
+  const placedFrames: LayoutFrameElement[] = [];
   let docPatch: Pick<PageSetPropsOp, "pageStart" | "spreadPages"> = {};
 
   // Pre-batch snapshot for atomic rollback.
   const before = readPageDataFlushed(deps.element);
 
   let firstFailure: ApplyOpsFailure | null = null;
-  const abort = (code: ErrorCode, message: string): void => {
-    firstFailure = fail(code, message, deps.revision);
+  const abort = (code: ErrorCode, message: string, details?: unknown): void => {
+    firstFailure = fail(code, message, deps.revision, details);
   };
 
   beginMutationBatch();
@@ -1365,6 +1526,41 @@ export const applyLayoutOps = (
           item.frame.remove();
           deps.manager.pruneLockups();
           deletedIds.push(item.op.id);
+          break;
+        }
+        case "placeGunPlace": {
+          const result = deps.manager.placeGunItem(item.op.targetFrameId, item.item);
+          if (!result.placed) {
+            abort(ErrorCode.OP_INVALID, `Place Gun rejected target: ${result.mode}`);
+            break;
+          }
+          const verified = verifyPlacement(item.plan, item.item.sourceId);
+          if (!verified.ok) {
+            abort(verified.code, verified.message);
+            break;
+          }
+          if (item.plan.ok && (item.plan.kind === "text" || item.plan.kind === "image")) {
+            const frames = item.plan.targets.map((target) => target.frame);
+            for (const frame of frames) placedFrames.push(frame);
+            // AI fit rewrites article prose; only the body (or a role-less text
+            // fallback) is eligible. Arming a title frame would consume the
+            // singleton fit guard and block the body's overflow handling.
+            const fitFrames =
+              item.plan.kind === "text"
+                ? item.plan.targets
+                    .filter(
+                      (target) =>
+                        target.contentKind === "body" || target.contentKind === "fallback",
+                    )
+                    .map((target) => target.frame)
+                : [];
+            if (fitFrames.length > 0) deps.onPlaceGunPlaced?.(fitFrames);
+          } else if (item.plan.ok && item.plan.kind === "element") {
+            for (const id of result.createdFrameIds) createdIds.push(id);
+          }
+          warnings.push(
+            "placeGun.place inverse is not expressible as ops; client history owns rollback",
+          );
           break;
         }
         case "page": {
@@ -1753,5 +1949,6 @@ export const applyLayoutOps = (
       createdIds,
       deletedIds,
     },
+    ...(placedFrames.length > 0 && { placedFrames }),
   };
 };

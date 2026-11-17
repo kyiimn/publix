@@ -78,6 +78,10 @@ export const ResMessageSchema = z.object({
   ok: z.boolean(),
   revision: z.number().int().nonnegative().optional(),
   code: z.string().optional(),
+  /** 사람이 읽을 실패 메시지 (클라이언트가 선택적으로 채움) */
+  message: z.string().optional(),
+  /** 구조화된 실패 상세 — ROLE_REQUIRED/CONTENT_CONFLICT 등의 안내 */
+  details: z.unknown().optional(),
   data: z.unknown().optional(),
 });
 

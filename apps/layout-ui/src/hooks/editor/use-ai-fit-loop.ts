@@ -29,6 +29,25 @@ const applyTransientLock = (frame: LayoutFrameElement, locked: boolean): void =>
   else frame.removeAttribute('lock');
 };
 
+/**
+ * 프레임 안에서 오버플로우 검사 대상 textFrame을 찾는다.
+ *
+ * 대상 프레임이 자체가 text-frame이면 그 안의 textFrame을, 아니면 자손을 찾는다.
+ *
+ * @param frame - 주입 대상 프레임
+ * @returns 찾은 textFrame 또는 null
+ */
+const findTextFrameForFit = (frame: LayoutFrameElement): LayoutTextFrameElement | null => {
+  if (frame.contentType === 'text-frame') {
+    return (
+      frame.items.find(
+        (child): child is LayoutTextFrameElement => child instanceof LayoutTextFrameElement,
+      ) ?? null
+    );
+  }
+  return frame.querySelector<LayoutTextFrameElement>('x-layout-text-frame');
+};
+
 /** AI 자동 맞춤 모드. `undefined`면 AI 기능이 비활성화된다. */
 export type AiFitMode = 'auto' | 'manual' | undefined;
 
@@ -63,25 +82,31 @@ export interface UseAiFitLoopParams {
  *
  * ## 반환값
  *
- * `retry()` — toast의 "재시도" 버튼이 아닌 프로그래밍 경로에서 추가 재시도를
- * 트리거할 때 사용. 현재 대기 중인 오버플로우 textFrame에 대해 3회 추가
- * 재시도를 실행한다. 대기 중인 오버플로우가 없으면 아무 일도 일어나지 않는다.
+ * - `retry()` — toast의 "재시도" 버튼이 아닌 프로그래밍 경로에서 추가 재시도를
+ *   트리거할 때 사용. 현재 대기 중인 오버플로우 textFrame에 대해 3회 추가
+ *   재시도를 실행한다. 대기 중인 오버플로우가 없으면 아무 일도 일어나지 않는다.
+ * - `armFitCheck(frames)` — `placeGunBefore`를 발행하지 않는 headless 배치
+ *   (에이전트 `placeGun.place`)에서 주입 직후 호출한다. 각 프레임의 textFrame에
+ *   일회성 `render-complete` 검사를 등록해 클릭 경로와 동일한 자동 맞춤 조건을 적용한다.
  *
  * @example
  * ```tsx
  * function Editor({ mediaUid }: { mediaUid?: string }): React.ReactElement {
  *   const editManager = layoutPageRef.current?.editManager ?? null;
  *   const [aiFitMode, setAiFitMode] = React.useState<AiFitMode>('manual');
- *   useAiFitLoop({ editManager, aiFitMode, mediaUid });
+ *   const { armFitCheck } = useAiFitLoop({ editManager, aiFitMode, mediaUid });
  *   // ...
  * }
  * ```
  *
  * @param params - {@link UseAiFitLoopParams}
- * @returns `{ retry: () => void }`
+ * @returns `{ retry, armFitCheck }`
  * @throws 이 훅 자체는 예외를 던지지 않는다. AI 호출 실패는 내부적으로 로깅된다.
  */
-export function useAiFitLoop(params: UseAiFitLoopParams): { retry: () => void } {
+export function useAiFitLoop(params: UseAiFitLoopParams): {
+  retry: () => void;
+  armFitCheck: (frames: readonly LayoutFrameElement[]) => void;
+} {
   const { editManager, aiFitMode, mediaUid } = params;
 
   // 최신 값을 읽기 위한 ref 미러링 — effect 의존성을 늘리지 않고 핸들러에서 최신값 사용.
@@ -250,7 +275,42 @@ export function useAiFitLoop(params: UseAiFitLoopParams): { retry: () => void } 
   );
 
   /**
-   * `placeGunBefore` 이벤트를 구독하여 텍스트 주입 대상 textFrame를 심별하고,
+   * 주입된 프레임들에 일회성 오버플로우 검사를 등록한다.
+   *
+   * 클릭 경로는 `placeGunBefore`에서 동일한 등록을 수행한다. headless 배치
+   * (`placeGunItem`)는 그 이벤트를 발행하지 않으므로 호스트가 이 함수를 호출한다.
+   *
+   * @param frames - 방금 텍스트가 주입된 프레임 목록
+   * @returns 없음
+   */
+  const armFitCheck = React.useCallback(
+    (frames: readonly LayoutFrameElement[]): void => {
+      for (const frame of frames) {
+        const textFrame = findTextFrameForFit(frame);
+        if (textFrame === null) continue;
+
+        const handleRenderComplete = (e: Event): void => {
+          const renderDetail = (e as CustomEvent).detail as RenderCompleteEventDetail;
+          logger.log('render-complete', renderDetail);
+          textFrame.removeEventListener('render-complete', handleRenderComplete);
+
+          const shouldAutoFit =
+            renderDetail.overflow.hasOverflow &&
+            aiFitModeRef.current === 'auto' &&
+            Boolean(mediaUidRef.current) &&
+            !aiFitRunningRef.current;
+          if (!shouldAutoFit) return;
+
+          void runAiFitLoop(textFrame, renderDetail, 0);
+        };
+        textFrame.addEventListener('render-complete', handleRenderComplete);
+      }
+    },
+    [runAiFitLoop],
+  );
+
+  /**
+   * `placeGunBefore` 이벤트를 구독하여 텍스트 주입 대상 textFrame을 식별하고,
    * 주입 완료 후 `render-complete`에서 오버플로우 + 자동 모드 조건을 검사해
    * `runAiFitLoop`를 트리거하는 일회성 리스너를 등록한다.
    *
@@ -264,41 +324,13 @@ export function useAiFitLoop(params: UseAiFitLoopParams): { retry: () => void } 
       const detail = event.placeGunBeforeDetail;
       if (!detail) return;
       if (detail.item.contentType !== 'text') return;
-
-      const frame = detail.frame as LayoutFrameElement;
-      let textFrame: LayoutTextFrameElement | null = null;
-      if (frame.contentType === 'text-frame') {
-        textFrame =
-          frame.items.find(
-            (child): child is LayoutTextFrameElement =>
-              child instanceof LayoutTextFrameElement,
-          ) ?? null;
-      } else {
-        textFrame = frame.querySelector<LayoutTextFrameElement>('x-layout-text-frame');
-      }
-      if (!textFrame) return;
-
-      const handleRenderComplete = (e: Event): void => {
-        const renderDetail = (e as CustomEvent).detail as RenderCompleteEventDetail;
-        logger.log('render-complete', renderDetail);
-        textFrame!.removeEventListener('render-complete', handleRenderComplete);
-
-        const shouldAutoFit =
-          renderDetail.overflow.hasOverflow &&
-          aiFitModeRef.current === 'auto' &&
-          Boolean(mediaUidRef.current) &&
-          !aiFitRunningRef.current;
-        if (!shouldAutoFit) return;
-
-        void runAiFitLoop(textFrame!, renderDetail, 0);
-      };
-      textFrame.addEventListener('render-complete', handleRenderComplete);
+      armFitCheck([detail.frame as LayoutFrameElement]);
     };
     manager.addEventListener('placeGunBefore', handlePlaceGunBefore);
     return () => {
       manager.removeEventListener('placeGunBefore', handlePlaceGunBefore);
     };
-  }, [editManager, runAiFitLoop]);
+  }, [editManager, armFitCheck]);
 
   /**
    * 보관된 마지막 오버플로우 textFrame에 대해 3회 추가 재시도를 트리거한다.
@@ -317,5 +349,5 @@ export function useAiFitLoop(params: UseAiFitLoopParams): { retry: () => void } 
     void runAiFitLoop(textFrame, detail, 0);
   }, [runAiFitLoop]);
 
-  return { retry };
+  return { retry, armFitCheck };
 }

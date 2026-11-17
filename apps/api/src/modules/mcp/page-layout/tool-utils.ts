@@ -26,14 +26,16 @@ export const toolContent = (data: unknown): { content: { type: "text"; text: str
   content: [{ type: "text", text: JSON.stringify(data) }],
 });
 
-/** Tool error that also carries the client's error code and revision (e.g. STALE_REVISION). */
+/** Tool error that also carries the client's error code, revision, message, and details. */
 export class ToolError extends Error {
   constructor(
     public status: number,
     public code: string,
+    message?: string,
     public revision?: number,
+    public details?: unknown,
   ) {
-    super(code);
+    super(message ?? code);
     this.name = "ToolError";
   }
 }
@@ -50,6 +52,7 @@ export const errorContent = (error: unknown): {
         : ErrorCode.INTERNAL_ERROR;
   const message = error instanceof Error ? error.message : "Tool call failed";
   const revision = error instanceof ToolError ? error.revision : undefined;
+  const details = error instanceof ToolError ? error.details : undefined;
   return {
     isError: true,
     content: [
@@ -60,6 +63,7 @@ export const errorContent = (error: unknown): {
           code,
           message,
           ...(revision !== undefined && { revision }),
+          ...(details !== undefined && { details }),
         }),
       },
     ],
@@ -70,6 +74,7 @@ export const statusForCode = (code: string | undefined): number => {
   switch (code) {
     case ErrorCode.STALE_REVISION:
     case ErrorCode.TEXT_FOCUSED:
+    case ErrorCode.CONTENT_CONFLICT:
       return 409;
     case ErrorCode.OP_NOT_ALLOWED:
     case ErrorCode.APPROVAL_REJECTED:
@@ -83,7 +88,11 @@ export const statusForCode = (code: string | undefined): number => {
       return 504;
     case ErrorCode.OP_INVALID:
     case ErrorCode.VALIDATION_ERROR:
+    case ErrorCode.ROLE_REQUIRED:
+    case ErrorCode.CONTENT_CONDITION_MISMATCH:
       return 422;
+    case ErrorCode.NOT_FOUND:
+      return 404;
     case ErrorCode.RATE_LIMITED:
       return 429;
     default:
@@ -173,7 +182,9 @@ export const forward = async <T>(
     throw new ToolError(
       statusForCode(res.code),
       res.code ?? "Client rejected the request",
+      res.message,
       res.revision,
+      res.details,
     );
   }
   if (res.data === undefined) {
@@ -238,6 +249,9 @@ export const forwardOps = async (
     idempotencyKey: input.idempotencyKey,
     deadlineMs: 30_000,
   });
+  const sourceUids = ops.flatMap((op) =>
+    op.op === "placeGun.place" ? [`${op.sourceKind}:${op.sourceUid}`] : [],
+  );
   const entry: AgentAuditEntry = {
     kind: "edit",
     layoutUid: input.layoutUid,
@@ -249,6 +263,7 @@ export const forwardOps = async (
     historyId: result.historyId,
     targetIds: ops.flatMap(layoutOpTargetIds),
     inverseOps: result.inverseOps.map(summarizeOp),
+    ...(sourceUids.length > 0 && { sourceUids }),
     ...(preview !== undefined && preview),
   };
   await ctx.audit?.(entry);

@@ -110,7 +110,8 @@
 3. **구성 계획(§1 컨벤션 적용)** — 제목영역 = 주제목(사다리 단수, 상단), 사진 = 중심 사진(하단 금지, 근접성 유지), 본문 = 나머지. 사진은 **사람이 제공한 url만** 사용 — 임의 URL을 발명하지 않는다(D-29 동형 원칙).
 4. **문구 생성(승인 정책)** — 제목 8~12자 [문서화 23], 정렬 왼끝, 스타일은 `styles.list` 프리셋 기준. **제안 문구를 사람에게 보여주고 승인을 받은 뒤** 적용에 포함시킨다.
 5. **원자 적용** — `batch.apply` 하나로 `frame.create`(제목영역·이미지) + `thread.link`(본문 흐름)를 묶어 undo 1건.
-6. **재검증** — `space.scan`(빈 영역 소멸) + `thread.get`(오버셋 0) + `document.summary`(겹침·header/ad 침범 0).
+6. **콘텐츠 주입(그린필드)** — 지면 조건 후보를 `content.articles` / `content.images`로 조회하고, `placeGun.place { targetFrameId(내부 role 프레임 권장), articleUid | imageUid }`로 UID만 넘겨 주입한다. role이 없으면 `ROLE_REQUIRED` — role을 먼저 지정한다. 여러 건은 `batch.apply`에 `placeGun.place` op를 여러 개 담아 undo 1건으로 묶는다.
+7. **재검증** — `space.scan`(빈 영역 소멸) + `thread.get`(오버셋 0) + `document.summary`(겹침·header/ad 침범 0) + `text.get`/`image.get`(내용·url·caption 확인).
 
 **신규 문구 생성 승인 정책**: 제목·부제·캡션 문구는 **에이전트가 스스로 작성할 수 있다** — 단 **적용 전 사람 승인**(대화 상에서 제안 문구 제시 → 확인)을 받아 반영한다. 승인 거절 시 다른 문구를 강요하지 않는다. **기존 기사 원문의 수정·축약은 editing-guide §3.2 금지 규칙을 그대로 유지한다.**
 

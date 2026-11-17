@@ -10,6 +10,8 @@ import { registerPrompts } from "./prompts";
 import { registerSessionResources } from "./session-resources";
 import type { McpToolContext } from "./tool-utils";
 import { registerResourceReadTools } from "./tools/resource-read.tools";
+import { registerContentQueryTools } from "./tools/content-query.tools";
+import { registerPlaceGunTools } from "./tools/place-gun.tools";
 import { registerSessionTools } from "./tools/session.tools";
 import { registerReadTools } from "./tools/read.tools";
 import { registerFrameWriteTools } from "./tools/frame-write.tools";
@@ -33,6 +35,8 @@ export type AgentAuditEntry =
       targetIds: string[];
       textPreview?: string;
       textLength?: number;
+      /** Place Gun sources placed by this batch, as `kind:uid` (content is never logged). */
+      sourceUids?: string[];
       inverseOps?: string[];
     }
   | { kind: "undo"; layoutUid: string; revision: number; historyId: string | null };
@@ -120,6 +124,8 @@ export const buildMcpServer = (
   }
 
   registerResourceReadTools(server, ctx);
+  registerContentQueryTools(server, ctx);
+  registerPlaceGunTools(server, ctx);
   registerSessionTools(server, ctx);
   registerReadTools(server, ctx);
   registerFrameWriteTools(server, ctx);

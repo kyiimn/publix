@@ -9,7 +9,7 @@ import {
   type TextFrameEngine,
   type TextStyle,
 } from "layout-element";
-import type { DocumentData, EditManager } from "layout-element/react";
+import type { DocumentData, EditManager, PlaceGunItem } from "layout-element/react";
 import { createLogger, ErrorCode } from "@publix/core";
 import {
   DEFAULT_CHAR_RECT_RANGE,
@@ -18,6 +18,8 @@ import {
   ServerMessageSchema,
   layoutOpTargetIds,
   type DocumentSummary,
+  type LayoutOp,
+  type PlaceGunPlaceOp,
   type ProposalMessage,
   type ReqMessage,
   type ResMessage,
@@ -25,6 +27,7 @@ import {
   type SessionScope,
 } from "@publix/dto";
 import type { ApplyOpsOutcome } from "@/lib/editor-commands";
+import { PlaceGunSourceError } from "@/lib/place-gun-resolver";
 import { readPageDataFlushed } from "@/lib/read-page-data";
 import { findNodeById, findNodeContextIn } from "@/lib/document-walk";
 import {
@@ -59,6 +62,32 @@ export type AttachApprovalRequest = {
   name: string;
 };
 
+/**
+ * resolver 실패를 `res` 프레임(message/details 포함)으로 변환한다.
+ *
+ * @param error - `resolvePlaceGunItem`이 던진 오류
+ * @returns `t`/`id`를 제외한 `res` 응답 본문
+ * @example
+ * ```ts
+ * this._respond(req.id, toResError(error));
+ * ```
+ */
+const toResError = (error: unknown): Omit<ResMessage, "t" | "id"> => {
+  if (error instanceof PlaceGunSourceError) {
+    return {
+      ok: false,
+      code: error.code,
+      ...(error.message !== "" && { message: error.message }),
+      ...(error.details !== undefined && { details: error.details }),
+    };
+  }
+  return {
+    ok: false,
+    code: ErrorCode.INTERNAL_ERROR,
+    ...(error instanceof Error && { message: error.message }),
+  };
+};
+
 /** Callbacks and live-state accessors the client needs from the editor host. */
 export type LiveSessionClientOptions = {
   layoutUid: string;
@@ -71,12 +100,16 @@ export type LiveSessionClientOptions = {
   getSummary: () => DocumentSummary;
   /** Applies a validated batch; supplied by the host so the adapter stays a pure function. */
   applyOps: (
-    ops: import("@publix/dto").LayoutOp[],
+    ops: LayoutOp[],
     intent: string,
     sessionKey: string,
     baseRevision: number,
     agentKeyId: string,
+    /** placeGun.place op → fetch 완료된 PlaceGun 항목 */
+    resolvedPlaceGunItems?: ReadonlyMap<LayoutOp, PlaceGunItem>,
   ) => ApplyOpsOutcome;
+  /** placeGun.place op의 sourceUid로 콘텐츠를 fetch해 PlaceGun 항목을 만든다. */
+  resolvePlaceGunItem?: (op: PlaceGunPlaceOp) => Promise<PlaceGunItem>;
   /** Shows pairing UI; resolves with the granted scope or null when rejected. */
   requestAttachApproval: (request: AttachApprovalRequest) => Promise<SessionScope | null>;
   /** Shows destructive-op approval UI; resolves true when approved. */
@@ -570,12 +603,79 @@ export class LiveSessionClient {
       }
     }
 
+    const placeOps = parsedOps.data.filter(
+      (op): op is PlaceGunPlaceOp => op.op === "placeGun.place",
+    );
+    const resolvedPlaceGunItems = new Map<LayoutOp, PlaceGunItem>();
+    if (placeOps.length > 0) {
+      const resolver = this._options.resolvePlaceGunItem;
+      if (resolver === undefined) {
+        this._respond(req.id, {
+          ok: false,
+          code: ErrorCode.OP_INVALID,
+          message: "placeGun resolver is not configured",
+        });
+        return;
+      }
+      try {
+        const items = await Promise.all(placeOps.map((op) => resolver(op)));
+        placeOps.forEach((op, index) => {
+          const item = items[index];
+          if (item !== undefined) resolvedPlaceGunItems.set(op, item);
+        });
+      } catch (error) {
+        this._respond(req.id, toResError(error));
+        return;
+      }
+    }
+
+    if (binding.scope.kind !== "document" && placeOps.length > 0) {
+      const manager = this._options.getManager();
+      if (manager === null) {
+        this._respond(req.id, { ok: false, code: ErrorCode.SESSION_UNAVAILABLE });
+        return;
+      }
+      // Placement into a role frame also writes its sibling role frames and the
+      // group's `groupMember`. Those writes must stay inside the granted scope.
+      for (const op of placeOps) {
+        const item = resolvedPlaceGunItems.get(op);
+        if (item === undefined) continue;
+        // A parked page makes `planPlaceGunItem` fail with `unknown-target`, which
+        // would skip the expanded-target scope check. Mount first, as the apply
+        // preflight does.
+        this._options.ensureMounted?.(op.targetFrameId);
+        const plan = manager.planPlaceGunItem(op.targetFrameId, item);
+        if (!plan.ok) continue;
+        const affectedIds =
+          plan.kind === "text" || plan.kind === "image"
+            ? [
+                ...plan.targets.map((target) => target.frame.id),
+                ...(plan.groupFrame !== undefined ? [plan.groupFrame.id] : []),
+              ]
+            : plan.kind === "element"
+              ? [plan.container.id]
+              : [plan.target.frame.id];
+        for (const id of affectedIds) {
+          if (id === "") continue;
+          if (!isInScopeData(scopeData, id, binding.scope)) {
+            this._respond(req.id, {
+              ok: false,
+              code: ErrorCode.OP_NOT_ALLOWED,
+              message: `Place Gun target ${id} is outside the granted scope`,
+            });
+            return;
+          }
+        }
+      }
+    }
+
     const outcome = this._options.applyOps(
       parsedOps.data,
       intent,
       sessionKey,
       baseRevision,
       binding.keyId,
+      resolvedPlaceGunItems,
     );
     const response: Omit<ResMessage, "t" | "id"> = outcome.ok
       ? {
@@ -583,7 +683,13 @@ export class LiveSessionClient {
           revision: outcome.result.revision,
           data: outcome.result,
         }
-      : { ok: false, code: outcome.code, revision: outcome.revision };
+      : {
+          ok: false,
+          code: outcome.code,
+          message: outcome.message,
+          revision: outcome.revision,
+          ...(outcome.details !== undefined && { details: outcome.details }),
+        };
 
     if (idempotencyKey !== undefined) {
       this._idempotency.set(idempotencyKey, { payloadHash, response });

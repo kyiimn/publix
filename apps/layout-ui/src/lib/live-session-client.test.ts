@@ -11,8 +11,9 @@ import {
   resolveThreadTargetId,
   type LiveSessionClientOptions,
 } from "./live-session-client";
+import { PlaceGunSourceError } from "./place-gun-resolver";
 import type { ApplyOpsOutcome } from "./editor-commands";
-import type { DocumentData, EditManager } from "layout-element/react";
+import type { DocumentData, EditManager, PlaceGunItem } from "layout-element/react";
 import {
   ColorRegistryEngineImpl,
   FontLoaderEngineImpl,
@@ -231,6 +232,8 @@ type ClientFrame = {
   id: string;
   ok: boolean;
   code?: string;
+  message?: string;
+  details?: unknown;
   revision?: number;
   data?: unknown;
 };
@@ -282,7 +285,10 @@ const flush = async (): Promise<void> => {
 };
 
 type BootOverrides = Partial<
-  Pick<LiveSessionClientOptions, "getActivePageId" | "getElement">
+  Pick<
+    LiveSessionClientOptions,
+    "getActivePageId" | "getElement" | "getManager" | "ensureMounted" | "resolvePlaceGunItem"
+  >
 >;
 
 /**
@@ -1018,5 +1024,360 @@ describe("LiveSessionClient request handling", () => {
     );
     expect(tailRects.chars).toHaveLength(5);
     expect(tailRects.chars.every((c) => c.visible === false)).toBe(true);
+  });
+});
+
+describe("LiveSessionClient placeGun.place resolution", () => {
+  const PLACE_OP = {
+    op: "placeGun.place" as const,
+    targetFrameId: "f1",
+    sourceKind: "article" as const,
+    sourceUid: "article-1",
+    requireRole: true,
+    overwrite: false,
+    allowDuplicate: false,
+    enforceConditions: true,
+  };
+
+  const ITEM: PlaceGunItem = {
+    contentType: "text",
+    subType: "article",
+    title: "제목",
+    sourceId: "article-1",
+    content: { uid: "article-1", title: "제목", body: "본문", byline: "" },
+  };
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+  });
+
+  afterEach(async () => {
+    await flush();
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+  });
+
+  it("resolves sources before applying and passes the map to applyOps", async () => {
+    const resolver = vi.fn(async (): Promise<PlaceGunItem> => ITEM);
+    const { applyOps, frames, receive, pair } = boot(
+      { kind: "document" },
+      { resolvePlaceGunItem: resolver },
+    );
+    const sessionKey = await pair();
+
+    receive({
+      t: "req",
+      id: "r2",
+      op: "cmd.apply",
+      args: { sessionKey, intent: "place article", ops: [PLACE_OP] },
+      baseRevision: 5,
+      deadlineMs: 30_000,
+    });
+    await flush();
+
+    expect(resolver).toHaveBeenCalledTimes(1);
+    const resolvedMap = applyOps.mock.calls[0]?.[5] as ReadonlyMap<LayoutOp, PlaceGunItem>;
+    expect([...resolvedMap.values()]).toEqual([ITEM]);
+    expect(frames().find((frame) => frame.id === "r2")?.ok).toBe(true);
+  });
+
+  it("resolves multiple place ops in one pass", async () => {
+    const resolver = vi.fn(async (): Promise<PlaceGunItem> => ITEM);
+    const { applyOps, receive, pair } = boot(
+      { kind: "document" },
+      { resolvePlaceGunItem: resolver },
+    );
+    const sessionKey = await pair();
+
+    receive({
+      t: "req",
+      id: "r2",
+      op: "cmd.apply",
+      args: {
+        sessionKey,
+        intent: "place twice",
+        ops: [PLACE_OP, { ...PLACE_OP, targetFrameId: "f2" }],
+      },
+      baseRevision: 5,
+      deadlineMs: 30_000,
+    });
+    await flush();
+
+    expect(resolver).toHaveBeenCalledTimes(2);
+    const resolvedMap = applyOps.mock.calls[0]?.[5] as ReadonlyMap<LayoutOp, PlaceGunItem>;
+    expect(resolvedMap.size).toBe(2);
+  });
+
+  it("returns the resolver failure without mutating when the fetch fails", async () => {
+    const resolver = vi.fn(
+      async (): Promise<PlaceGunItem> => {
+        throw new PlaceGunSourceError(ErrorCode.NOT_FOUND, "Article not found", {
+          sourceUid: "article-1",
+        });
+      },
+    );
+    const { applyOps, frames, receive, pair } = boot(
+      { kind: "document" },
+      { resolvePlaceGunItem: resolver },
+    );
+    const sessionKey = await pair();
+
+    receive({
+      t: "req",
+      id: "r2",
+      op: "cmd.apply",
+      args: { sessionKey, intent: "place article", ops: [PLACE_OP] },
+      baseRevision: 5,
+      deadlineMs: 30_000,
+    });
+    await flush();
+
+    const res = frames().find((frame) => frame.id === "r2");
+    expect(res).toMatchObject({ ok: false, code: ErrorCode.NOT_FOUND, message: "Article not found" });
+    expect(res?.details).toEqual({ sourceUid: "article-1" });
+    expect(applyOps).not.toHaveBeenCalled();
+  });
+
+  it("rejects a place op when the host configured no resolver", async () => {
+    const { applyOps, frames, receive, pair } = boot();
+    const sessionKey = await pair();
+
+    receive({
+      t: "req",
+      id: "r2",
+      op: "cmd.apply",
+      args: { sessionKey, intent: "place article", ops: [PLACE_OP] },
+      baseRevision: 5,
+      deadlineMs: 30_000,
+    });
+    await flush();
+
+    expect(frames().find((frame) => frame.id === "r2")).toMatchObject({
+      ok: false,
+      code: ErrorCode.OP_INVALID,
+    });
+    expect(applyOps).not.toHaveBeenCalled();
+  });
+
+  it("forwards the apply failure message with the code", async () => {
+    const { applyOps, frames, receive, pair } = boot();
+    applyOps.mockReturnValue({
+      ok: false,
+      code: ErrorCode.CONTENT_CONFLICT,
+      message: "Frame f1 already holds content article-other",
+      revision: 5,
+    });
+    const sessionKey = await pair();
+
+    receive({
+      t: "req",
+      id: "r2",
+      op: "cmd.apply",
+      args: {
+        sessionKey,
+        intent: "move frame",
+        ops: [{ op: "frame.move", id: "f1", left: 10, top: 20 }],
+      },
+      baseRevision: 5,
+      deadlineMs: 30_000,
+    });
+    await flush();
+
+    expect(frames().find((frame) => frame.id === "r2")).toMatchObject({
+      ok: false,
+      code: ErrorCode.CONTENT_CONFLICT,
+      message: "Frame f1 already holds content article-other",
+    });
+  });
+
+  it("forwards structured failure details from the adapter", async () => {
+    const { applyOps, frames, receive, pair } = boot();
+    applyOps.mockReturnValue({
+      ok: false,
+      code: ErrorCode.ROLE_REQUIRED,
+      message: "Frame f1 has no matching role",
+      revision: 5,
+      details: { targetFrameId: "f1", mode: "article-fallback", missingRoles: [] },
+    });
+    const sessionKey = await pair();
+
+    receive({
+      t: "req",
+      id: "r2",
+      op: "cmd.apply",
+      args: {
+        sessionKey,
+        intent: "move frame",
+        ops: [{ op: "frame.move", id: "f1", left: 10, top: 20 }],
+      },
+      baseRevision: 5,
+      deadlineMs: 30_000,
+    });
+    await flush();
+
+    expect(frames().find((frame) => frame.id === "r2")).toMatchObject({
+      ok: false,
+      code: ErrorCode.ROLE_REQUIRED,
+      details: { targetFrameId: "f1", mode: "article-fallback", missingRoles: [] },
+    });
+  });
+});
+
+describe("LiveSessionClient placeGun scope expansion", () => {
+  const PLACE_OP = {
+    op: "placeGun.place" as const,
+    targetFrameId: "body",
+    sourceKind: "article" as const,
+    sourceUid: "article-1",
+    requireRole: true,
+    overwrite: false,
+    allowDuplicate: false,
+    enforceConditions: true,
+  };
+  const ITEM: PlaceGunItem = {
+    contentType: "text",
+    subType: "article",
+    title: "제목",
+    sourceId: "article-1",
+    content: { uid: "article-1", title: "제목", body: "본문", byline: "" },
+  };
+
+  const scopedData: DocumentData = {
+    width: 350,
+    height: 540,
+    columns: [170, 170],
+    gap: 5,
+    paragraphStyle: {},
+    textStyle: {},
+    pages: [
+      {
+        id: "page-1",
+        pageNumber: 1,
+        width: 350,
+        height: 540,
+        columns: 2,
+        gap: 5,
+        paragraphStyle: {},
+        textStyle: {},
+        children: [
+          {
+            type: "frame",
+            id: "g1",
+            role: "group-article",
+            left: 0,
+            top: 0,
+            width: 2,
+            height: 6,
+            children: [
+              {
+                type: "frame",
+                id: "title",
+                role: "title",
+                left: 0,
+                top: 0,
+                width: 2,
+                height: 1,
+                children: { type: "text-frame", id: "tf-title", content: "" },
+              },
+              {
+                type: "frame",
+                id: "body",
+                role: "body",
+                left: 0,
+                top: 1,
+                width: 2,
+                height: 4,
+                children: { type: "text-frame", id: "tf-body", content: "" },
+              },
+            ],
+          },
+        ],
+      },
+    ],
+  };
+
+  const buildScopedElement = (): LayoutDocumentElement =>
+    ({
+      engine: undefined,
+      querySelectorAll: () => [] as unknown as NodeListOf<Element>,
+      data: scopedData,
+    }) as unknown as LayoutDocumentElement;
+
+  const stubManager = {
+    planPlaceGunItem: (): unknown => ({
+      ok: true,
+      kind: "text",
+      mode: "article-group",
+      groupFrame: { id: "g1" },
+      targets: [{ frame: { id: "body" } }, { frame: { id: "title" } }],
+      missingRoles: [],
+    }),
+  } as unknown as EditManager;
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+  });
+
+  afterEach(async () => {
+    await flush();
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+  });
+
+  const sendPlace = async (
+    overrides: Partial<
+      Pick<
+        LiveSessionClientOptions,
+        "getElement" | "getManager" | "ensureMounted" | "resolvePlaceGunItem"
+      >
+    >,
+  ): Promise<{ res: ClientFrame | undefined; applyOps: Mock }> => {
+    const { applyOps, frames, receive, pair } = boot(
+      { kind: "frames", frameIds: ["body"] },
+      { getElement: buildScopedElement, getManager: () => stubManager, ...overrides },
+    );
+    const sessionKey = await pair();
+    receive({
+      t: "req",
+      id: "r2",
+      op: "cmd.apply",
+      args: { sessionKey, intent: "place article", ops: [PLACE_OP] },
+      baseRevision: 5,
+      deadlineMs: 30_000,
+    });
+    await flush();
+    return { res: frames().find((frame) => frame.id === "r2"), applyOps };
+  };
+
+  it("blocks a placement that writes sibling or group frames outside a frames scope", async () => {
+    const ensureMounted = vi.fn();
+    const { res, applyOps } = await sendPlace({
+      resolvePlaceGunItem: async () => ITEM,
+      ensureMounted,
+    });
+
+    expect(ensureMounted).toHaveBeenCalledWith("body");
+    expect(res).toMatchObject({ ok: false, code: ErrorCode.OP_NOT_ALLOWED });
+    expect(res?.message).toContain("title");
+    expect(applyOps).not.toHaveBeenCalled();
+  });
+
+  it("allows the placement when every plan target is inside the granted frames", async () => {
+    const { res, applyOps } = await sendPlace({
+      resolvePlaceGunItem: async () => ITEM,
+      getManager: () =>
+        ({
+          planPlaceGunItem: (): unknown => ({
+            ok: true,
+            kind: "text",
+            mode: "article-role",
+            targets: [{ frame: { id: "body" } }],
+            missingRoles: [],
+          }),
+        }) as unknown as EditManager,
+    });
+
+    expect(res?.ok).toBe(true);
+    expect(applyOps).toHaveBeenCalledTimes(1);
   });
 });

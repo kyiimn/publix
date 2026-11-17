@@ -235,3 +235,7 @@ font-family는 금지.
 | `SESSION_NOT_PAIRED` | 승인 없음 | `session.attach`부터 |
 | `AGENT_SCOPE_MISMATCH` | 다른 회사 지면 | 접근 불가 — 중단 |
 | `RATE_LIMITED` / `CLIENT_TIMEOUT` | 과다 요청 / 편집기 무응답 | 잠시 후 재시도 |
+| `ROLE_REQUIRED` | 배치 대상 프레임에 role이 없음 | `frame.setProps { role }` 또는 role 포함 `frame.create`로 보완 후 재시도. 그룹이면 내부 role 프레임을 대상으로 |
+| `CONTENT_CONFLICT` | 대상에 다른 콘텐츠가 있거나 같은 소스 중복 | 의도 확인 — 필요할 때만 `overwrite:true`/`allowDuplicate:true`로 재시도 |
+| `CONTENT_CONDITION_MISMATCH` | fetch한 콘텐츠가 지면 조건과 불일치 | 다른 후보를 조회하거나, 의도적 배치면 `enforceConditions:false`를 명시 |
+| `NOT_FOUND` | `placeGun.place` UID fetch 실패(타사/삭제) | UID 재확인 — 타사 콘텐츠는 배치 불가 |

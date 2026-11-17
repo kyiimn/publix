@@ -339,6 +339,89 @@ export const layoutUndoSchema = WriteEnvelopeSchema.extend({
   historyId: z.string().min(1).optional(),
 });
 
+/**
+ * `layout.content.articles` — 사이드바 리스트 필터 범위 내 override (CP-B4).
+ *
+ * `null`은 해당 필터 제거(사이드바에서 입력을 비우는 것과 동일).
+ * `sectionUid`/`deptUid`/`search`/`isLock`/`baseCode`/`mediaUid`는 override 불가.
+ *
+ * @example
+ * ```typescript
+ * // 지면 조건 중 날짜만 다른 날짜로 바꾸고 판 필터는 제거한다.
+ * ArticleConditionOverridesSchema.parse({ pubDate: "20261118", editionUid: null });
+ * ```
+ */
+export const ArticleConditionOverridesSchema = z.object({
+  pubDate: z.string().length(8).nullable().optional(),
+  pageNumber: z.number().int().positive().nullable().optional(),
+  editionUid: z.string().min(1).nullable().optional(),
+  regionUid: z.string().min(1).nullable().optional(),
+  isFixed: z.boolean().optional(),
+});
+
+/** `layout.content.images`용 — article override + `imageType`. */
+export const ImageConditionOverridesSchema = ArticleConditionOverridesSchema.extend({
+  imageType: z.enum(["IMAGE", "CUT", "GRAPHIC"]).optional(),
+});
+
+/**
+ * `layout.content.articles` — 지면 조건 기본(preset `'layout'`) + override.
+ *
+ * 정렬 기본은 `page asc` (사이드바와 동일, CP-B7).
+ */
+export const layoutContentArticlesSchema = z.object({
+  layoutUid: z.string().min(1),
+  preset: z.enum(["layout", "media", "fixed"]).default("layout"),
+  conditions: ArticleConditionOverridesSchema.optional(),
+  sortBy: z.enum(["pubDate", "title", "createdAt", "page"]).default("page"),
+  sortOrder: z.enum(["asc", "desc"]).default("asc"),
+  page: z.number().int().positive().optional(),
+  limit: z.number().int().positive().max(100).optional(),
+  includeContent: z.boolean().default(false),
+});
+
+/** `layout.content.images` — 동일 구조 (`includeContent` 없음, image override 사용). */
+export const layoutContentImagesSchema = z.object({
+  layoutUid: z.string().min(1),
+  preset: z.enum(["layout", "media", "fixed"]).default("layout"),
+  conditions: ImageConditionOverridesSchema.optional(),
+  sortBy: z.enum(["pubDate", "title", "createdAt", "page"]).default("page"),
+  sortOrder: z.enum(["asc", "desc"]).default("asc"),
+  page: z.number().int().positive().optional(),
+  limit: z.number().int().positive().max(100).optional(),
+});
+
+/**
+ * `layout.placeGun.place` — UID만 전달 (CP-B1).
+ *
+ * 정확히 `articleUid` XOR `imageUid` 중 하나여야 한다.
+ *
+ * @example
+ * ```typescript
+ * layoutPlaceGunPlaceSchema.parse({
+ *   layoutUid: "layout-1",
+ *   sessionKey: "sk-...",
+ *   baseRevision: 12,
+ *   idempotencyKey: "01J...",
+ *   intent: "본문 프레임에 기사 배치",
+ *   targetFrameId: "frame-body",
+ *   articleUid: "article-123",
+ * });
+ * ```
+ */
+export const layoutPlaceGunPlaceSchema = WriteEnvelopeSchema.extend({
+  layoutUid: z.string().min(1),
+  targetFrameId: z.string().min(1),
+  articleUid: z.string().min(1).optional(),
+  imageUid: z.string().min(1).optional(),
+  requireRole: z.boolean().default(true),
+  overwrite: z.boolean().default(false),
+  allowDuplicate: z.boolean().default(false),
+  enforceConditions: z.boolean().default(true),
+}).refine((value) => (value.articleUid === undefined) !== (value.imageUid === undefined), {
+  message: "exactly one of articleUid or imageUid must be provided",
+});
+
 /** Parsed `layout.layouts.list` input. */
 export type LayoutLayoutsListInput = z.infer<typeof layoutLayoutsListSchema>;
 /** Parsed `layout.fonts.list` input. */
@@ -411,3 +494,13 @@ export type LayoutThreadGetInput = z.infer<typeof layoutThreadGetSchema>;
 export type LayoutSpaceScanInput = z.infer<typeof layoutSpaceScanSchema>;
 /** Parsed `layout.undo` input. */
 export type LayoutUndoInput = z.infer<typeof layoutUndoSchema>;
+/** Parsed article condition overrides. */
+export type ArticleConditionOverrides = z.infer<typeof ArticleConditionOverridesSchema>;
+/** Parsed image condition overrides. */
+export type ImageConditionOverrides = z.infer<typeof ImageConditionOverridesSchema>;
+/** Parsed `layout.content.articles` input. */
+export type LayoutContentArticlesInput = z.infer<typeof layoutContentArticlesSchema>;
+/** Parsed `layout.content.images` input. */
+export type LayoutContentImagesInput = z.infer<typeof layoutContentImagesSchema>;
+/** Parsed `layout.placeGun.place` input. */
+export type LayoutPlaceGunPlaceInput = z.infer<typeof layoutPlaceGunPlaceSchema>;

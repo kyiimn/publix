@@ -10,6 +10,7 @@ import {
   type DocumentData,
   type FrameData,
   type LockupData,
+  type PlaceGunItem,
   type TableData,
 } from "layout-element";
 import { ErrorCode } from "@publix/core";
@@ -816,5 +817,509 @@ describe("applyLayoutOps text.setProps and convertPosition", () => {
       });
       expect(outcome.result.inverseOps[0]).not.toHaveProperty("borderColor");
     }
+  });
+});
+
+describe("applyLayoutOps placeGun.place", () => {
+  const ARTICLE_ITEM = {
+    contentType: "text" as const,
+    subType: "article" as const,
+    title: "제목",
+    sourceId: "article-1",
+    content: { uid: "article-1", title: "제목", body: "본문", byline: "" },
+  };
+
+  const textPlan = (
+    frame: LayoutFrameElement,
+    overrides: {
+      mode?: "article-group" | "article-role" | "article-fallback";
+      missingRoles?: readonly ("title" | "body" | "image" | "caption")[];
+      groupFrame?: LayoutFrameElement;
+      targets?: ReadonlyArray<{
+        frame: LayoutFrameElement;
+        contentKind: "title" | "body" | "fallback";
+      }>;
+    } = {},
+  ) => ({
+    ok: true as const,
+    kind: "text" as const,
+    mode: overrides.mode ?? ("article-role" as const),
+    targets: [
+      ...(overrides.targets ?? [
+        { frame, role: "body" as const, contentKind: "body" as const },
+      ]),
+    ],
+    missingRoles: [...(overrides.missingRoles ?? [])],
+    ...(overrides.groupFrame !== undefined && { groupFrame: overrides.groupFrame }),
+  });
+
+  const placeOp = (overrides: Partial<Record<string, unknown>> = {}) => ({
+    op: "placeGun.place" as const,
+    targetFrameId: "f1",
+    sourceKind: "article" as const,
+    sourceUid: "article-1",
+    ...overrides,
+  });
+
+  const resolved = (op: LayoutOp) => new Map<LayoutOp, typeof ARTICLE_ITEM>([[op, ARTICLE_ITEM]]);
+
+  it("rejects an unknown target frame", () => {
+    const { deps } = buildDeps();
+    const op = placeOp({ targetFrameId: "nope" });
+    const outcome = applyLayoutOps(deps, [op], "test", "ag_test", resolved(op));
+    expect(outcome).toMatchObject({ ok: false, code: ErrorCode.OP_INVALID });
+  });
+
+  it("rejects a locked or protected target frame", () => {
+    const { deps } = buildDeps();
+    const frame = deps.element.querySelector("#f1") as LayoutFrameElement;
+    frame.role = "ad";
+    const op = placeOp();
+    const outcome = applyLayoutOps(deps, [op], "test", "ag_test", resolved(op));
+    expect(outcome).toMatchObject({ ok: false, code: ErrorCode.OP_NOT_ALLOWED });
+  });
+
+  it("rejects an op whose source was not resolved", () => {
+    const { deps } = buildDeps();
+    const outcome = applyLayoutOps(deps, [placeOp()], "test", "ag_test");
+    expect(outcome).toMatchObject({ ok: false, code: ErrorCode.OP_INVALID });
+  });
+
+  it("propagates engine plan failures as OP_NOT_ALLOWED", () => {
+    const { deps } = buildDeps();
+    vi.spyOn(deps.manager, "planPlaceGunItem").mockReturnValue({
+      ok: false,
+      reason: "no-content-element",
+      message: "no injectable text frame",
+    });
+    const op = placeOp();
+    const outcome = applyLayoutOps(deps, [op], "test", "ag_test", resolved(op));
+    expect(outcome).toMatchObject({
+      ok: false,
+      code: ErrorCode.OP_NOT_ALLOWED,
+      message: "no injectable text frame",
+    });
+  });
+
+  it("rejects missing roles when requireRole is on", () => {
+    const { deps } = buildDeps();
+    const frame = deps.element.querySelector("#f1") as LayoutFrameElement;
+    vi.spyOn(deps.manager, "planPlaceGunItem").mockReturnValue(
+      textPlan(frame, { mode: "article-group", missingRoles: ["title"] }),
+    );
+    const op = placeOp();
+    const outcome = applyLayoutOps(deps, [op], "test", "ag_test", resolved(op));
+    expect(outcome).toMatchObject({
+      ok: false,
+      code: ErrorCode.ROLE_REQUIRED,
+      details: { missingRoles: ["title"], mode: "article-group" },
+    });
+  });
+
+  it("rejects a role-less fallback plan when requireRole is on", () => {
+    const { deps } = buildDeps();
+    const frame = deps.element.querySelector("#f1") as LayoutFrameElement;
+    vi.spyOn(deps.manager, "planPlaceGunItem").mockReturnValue(
+      textPlan(frame, { mode: "article-fallback" }),
+    );
+    const op = placeOp();
+    const outcome = applyLayoutOps(deps, [op], "test", "ag_test", resolved(op));
+    expect(outcome).toMatchObject({
+      ok: false,
+      code: ErrorCode.ROLE_REQUIRED,
+      details: { mode: "article-fallback", missingRoles: [] },
+    });
+  });
+
+  it("rejects overwriting foreign content unless overwrite is true", () => {
+    const { deps } = buildDeps();
+    const frame = deps.element.querySelector("#f1") as LayoutFrameElement;
+    frame.contentUid = "article-other";
+    vi.spyOn(deps.manager, "planPlaceGunItem").mockReturnValue(textPlan(frame));
+
+    const blockedOp = placeOp();
+    const blocked = applyLayoutOps(deps, [blockedOp], "test", "ag_test", resolved(blockedOp));
+    expect(blocked).toMatchObject({ ok: false, code: ErrorCode.CONTENT_CONFLICT });
+
+    vi.spyOn(deps.manager, "placeGunItem").mockImplementation((_id, item) => {
+      frame.contentUid = item.sourceId;
+      return {
+        placed: true,
+        kind: "text",
+        subType: item.subType,
+        mode: "article-fallback",
+        sourceId: item.sourceId,
+        affectedFrameIds: [frame.id],
+        createdFrameIds: [],
+        missingRoles: [],
+      };
+    });
+    const allowedOp = placeOp({ overwrite: true });
+    const allowed = applyLayoutOps(
+      deps,
+      [allowedOp],
+      "test",
+      "ag_test",
+      resolved(allowedOp),
+    );
+    expect(allowed.ok).toBe(true);
+  });
+
+  it("rejects re-placing the same source unless allowDuplicate is true", () => {
+    const { deps } = buildDeps();
+    const frame = deps.element.querySelector("#f1") as LayoutFrameElement;
+    frame.contentUid = "article-1";
+    vi.spyOn(deps.manager, "planPlaceGunItem").mockReturnValue(textPlan(frame));
+
+    const blockedOp = placeOp();
+    const blocked = applyLayoutOps(deps, [blockedOp], "test", "ag_test", resolved(blockedOp));
+    expect(blocked).toMatchObject({ ok: false, code: ErrorCode.CONTENT_CONFLICT });
+
+    vi.spyOn(deps.manager, "placeGunItem").mockReturnValue({
+      placed: true,
+      kind: "text",
+      subType: "article",
+      mode: "article-fallback",
+      sourceId: "article-1",
+      affectedFrameIds: [frame.id],
+      createdFrameIds: [],
+      missingRoles: [],
+    });
+    const allowedOp = placeOp({ allowDuplicate: true });
+    const allowed = applyLayoutOps(
+      deps,
+      [allowedOp],
+      "test",
+      "ag_test",
+      resolved(allowedOp),
+    );
+    expect(allowed.ok).toBe(true);
+  });
+
+  it("rejects a source that is already a group member", () => {
+    const { deps } = buildDeps();
+    const frame = deps.element.querySelector("#f1") as LayoutFrameElement;
+    const group = new LayoutFrameElement();
+    group.id = "g1";
+    group.setAttribute("group-member", "article-1");
+    vi.spyOn(deps.manager, "planPlaceGunItem").mockReturnValue(textPlan(frame, { groupFrame: group }));
+
+    const op = placeOp();
+    const outcome = applyLayoutOps(deps, [op], "test", "ag_test", resolved(op));
+    expect(outcome).toMatchObject({ ok: false, code: ErrorCode.CONTENT_CONFLICT });
+  });
+
+  it("places, verifies, and reports placed frames without touching the queue", () => {
+    const { deps } = buildDeps();
+    const frame = deps.element.querySelector("#f1") as LayoutFrameElement;
+    vi.spyOn(deps.manager, "planPlaceGunItem").mockReturnValue(textPlan(frame));
+    const loadSpy = vi.spyOn(deps.manager, "loadPlaceGun");
+    vi.spyOn(deps.manager, "placeGunItem").mockImplementation((_id, item) => {
+      frame.contentUid = item.sourceId;
+      return {
+        placed: true,
+        kind: "text",
+        subType: item.subType,
+        mode: "article-fallback",
+        sourceId: item.sourceId,
+        affectedFrameIds: [frame.id],
+        createdFrameIds: [],
+        missingRoles: [],
+      };
+    });
+
+    const op = placeOp();
+    const onPlaceGunPlaced = vi.fn();
+    deps.onPlaceGunPlaced = onPlaceGunPlaced;
+    const outcome = applyLayoutOps(deps, [op], "test", "ag_test", resolved(op));
+
+    expect(outcome.ok).toBe(true);
+    expect(deps.pushSnapshot).toHaveBeenCalledTimes(1);
+    expect(loadSpy).not.toHaveBeenCalled();
+    expect(deps.manager.placeGunItems).toHaveLength(0);
+    expect(deps.ensureMounted).toHaveBeenCalledWith("f1");
+    expect(onPlaceGunPlaced).toHaveBeenCalledWith([frame]);
+    if (outcome.ok) {
+      expect(outcome.placedFrames).toEqual([frame]);
+      expect(outcome.result.appliedOps).toBe(1);
+      expect(outcome.result.warnings.join(" ")).toContain("placeGun.place inverse");
+    }
+  });
+
+  it("aborts and rolls back when injection only partially stamps targets", () => {
+    const { deps } = buildDeps();
+    const first = deps.element.querySelector("#f1") as LayoutFrameElement;
+    const second = new LayoutFrameElement();
+    second.id = "f2";
+    vi.spyOn(deps.manager, "planPlaceGunItem").mockReturnValue(
+      textPlan(first, {
+        targets: [
+          { frame: first, contentKind: "fallback" },
+          { frame: second, contentKind: "fallback" },
+        ],
+      }),
+    );
+    vi.spyOn(deps.manager, "placeGunItem").mockImplementation((_id, item) => {
+      first.contentUid = item.sourceId;
+      return {
+        placed: true,
+        kind: "text",
+        subType: item.subType,
+        mode: "article-fallback",
+        sourceId: item.sourceId,
+        affectedFrameIds: [first.id],
+        createdFrameIds: [],
+        missingRoles: [],
+      };
+    });
+
+    const op = placeOp();
+    const outcome = applyLayoutOps(deps, [op], "test", "ag_test", resolved(op));
+
+    expect(outcome).toMatchObject({ ok: false, code: ErrorCode.OP_INVALID });
+    expect(deps.pushSnapshot).not.toHaveBeenCalled();
+  });
+});
+
+describe("applyLayoutOps placeGun.place against the real engine", () => {
+  const articleItem = {
+    contentType: "text" as const,
+    subType: "article" as const,
+    title: "제목",
+    sourceId: "article-1",
+    content: { uid: "article-1", title: "제목", body: "본문", byline: "" },
+  };
+  const imageItem = {
+    contentType: "image" as const,
+    subType: "image" as const,
+    title: "사진",
+    sourceId: "image-1",
+    content: {
+      uid: "image-1",
+      caption: "설명",
+      url: "IMAGE/image-1",
+      width: 200,
+      height: 100,
+      dpi: 300,
+    },
+  };
+
+  const buildPlaceGunDeps = (): ApplyOpsDeps => {
+    const root = new LayoutDocumentElement();
+    root.data = {
+      width: 350,
+      height: 540,
+      columns: [170, 170],
+      gap: 5,
+      paragraphStyle: {},
+      textStyle: {},
+      pages: [
+        {
+          id: "page-1",
+          pageNumber: 1,
+          width: 350,
+          height: 540,
+          columns: 2,
+          gap: 5,
+          paragraphStyle: {},
+          textStyle: {},
+          children: [
+            {
+              type: "frame",
+              id: "g1",
+              role: "group-article",
+              left: 0,
+              top: 0,
+              width: 2,
+              height: 6,
+              children: [
+                {
+                  type: "frame",
+                  id: "title",
+                  role: "title",
+                  left: 0,
+                  top: 0,
+                  width: 2,
+                  height: 1,
+                  children: { type: "text-frame", id: "tf-title", content: "" },
+                },
+                {
+                  type: "frame",
+                  id: "body",
+                  role: "body",
+                  left: 0,
+                  top: 1,
+                  width: 2,
+                  height: 4,
+                  children: { type: "text-frame", id: "tf-body", content: "" },
+                },
+              ],
+            },
+            {
+              type: "frame",
+              id: "plain",
+              left: 0,
+              top: 7,
+              width: 2,
+              height: 3,
+              children: { type: "text-frame", id: "tf-plain", content: "" },
+            },
+            {
+              type: "frame",
+              id: "title-only",
+              role: "title",
+              left: 0,
+              top: 11,
+              width: 1,
+              height: 1,
+              children: { type: "text-frame", id: "tf-title-only", content: "" },
+            },
+          ],
+        },
+      ],
+    };
+    const page = root.querySelector<LayoutPageElement>("x-layout-page");
+    if (page === null) throw new Error("page missing");
+    return {
+      element: root,
+      manager: new EditManager(page),
+      pushSnapshot: vi.fn((): string | null => "h-1"),
+      isRestoring: (): boolean => false,
+      focusedTextFrameId: null,
+      revision: 5,
+      getRevision: (): number => 5,
+      ensureMounted: vi.fn(),
+    };
+  };
+
+  const frameById = (deps: ApplyOpsDeps, id: string): LayoutFrameElement => {
+    const frame = deps.element.querySelector<LayoutFrameElement>(`#${CSS.escape(id)}`);
+    if (frame === null) throw new Error(`frame ${id} missing`);
+    return frame;
+  };
+
+  const placeOp = (targetFrameId: string, overrides: Record<string, unknown> = {}) => ({
+    op: "placeGun.place" as const,
+    targetFrameId,
+    sourceKind: "article" as const,
+    sourceUid: "article-1",
+    ...overrides,
+  });
+
+  const itemMap = (op: LayoutOp, item: PlaceGunItem): ReadonlyMap<LayoutOp, PlaceGunItem> =>
+    new Map([[op, item]]);
+
+  it("injects a grouped article into the role frames and fits only the body", () => {
+    const deps = buildPlaceGunDeps();
+    const onPlaceGunPlaced = vi.fn();
+    deps.onPlaceGunPlaced = onPlaceGunPlaced;
+    const op = placeOp("g1");
+
+    const outcome = applyLayoutOps(
+      deps,
+      [op],
+      "test",
+      "ag_test",
+      itemMap(op, articleItem)
+    );
+
+    expect(outcome.ok).toBe(true);
+    expect(frameById(deps, "title").contentUid).toBe("article-1");
+    expect(frameById(deps, "body").contentUid).toBe("article-1");
+    expect(frameById(deps, "g1").groupMember).toContain("article-1");
+    expect(onPlaceGunPlaced).toHaveBeenCalledWith([frameById(deps, "body")]);
+    expect(deps.pushSnapshot).toHaveBeenCalledTimes(1);
+    expect(deps.manager.placeGunItems).toHaveLength(0);
+  });
+
+  it("refuses a role-less frame when requireRole is on", () => {
+    const deps = buildPlaceGunDeps();
+    const op = placeOp("plain");
+
+    const outcome = applyLayoutOps(
+      deps,
+      [op],
+      "test",
+      "ag_test",
+      itemMap(op, articleItem)
+    );
+
+    expect(outcome).toMatchObject({
+      ok: false,
+      code: ErrorCode.ROLE_REQUIRED,
+      details: { mode: "article-fallback" },
+    });
+    expect(frameById(deps, "plain").contentUid).toBeUndefined();
+  });
+
+  it("allows the role-less fallback when requireRole is false", () => {
+    const deps = buildPlaceGunDeps();
+    const op = placeOp("plain", { requireRole: false });
+
+    const outcome = applyLayoutOps(
+      deps,
+      [op],
+      "test",
+      "ag_test",
+      itemMap(op, articleItem)
+    );
+
+    expect(outcome.ok).toBe(true);
+    expect(frameById(deps, "plain").contentUid).toBe("article-1");
+  });
+
+  it("refuses an image on a title frame when requireRole is on", () => {
+    const deps = buildPlaceGunDeps();
+    const op = placeOp("title-only", { sourceKind: "image", sourceUid: "image-1" });
+
+    const outcome = applyLayoutOps(
+      deps,
+      [op],
+      "test",
+      "ag_test",
+      itemMap(op, imageItem)
+    );
+
+    expect(outcome).toMatchObject({
+      ok: false,
+      code: ErrorCode.ROLE_REQUIRED,
+      details: { mode: "image-fallback" },
+    });
+  });
+
+  it("reports the conflicting uid and honors overwrite", () => {
+    const deps = buildPlaceGunDeps();
+    frameById(deps, "body").contentUid = "article-other";
+    const blockedOp = placeOp("body");
+
+    const blocked = applyLayoutOps(
+      deps,
+      [blockedOp],
+      "test",
+      "ag_test",
+      itemMap(blockedOp, articleItem)
+    );
+
+    expect(blocked).toMatchObject({
+      ok: false,
+      code: ErrorCode.CONTENT_CONFLICT,
+      details: {
+        reason: "overwrite-blocked",
+        targetFrameId: "body",
+        existingUid: "article-other",
+        sourceUid: "article-1",
+      },
+    });
+
+    const allowedOp = placeOp("body", { overwrite: true });
+    const allowed = applyLayoutOps(
+      deps,
+      [allowedOp],
+      "test",
+      "ag_test",
+      itemMap(allowedOp, articleItem)
+    );
+    expect(allowed.ok).toBe(true);
+    expect(frameById(deps, "body").contentUid).toBe("article-1");
   });
 });

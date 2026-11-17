@@ -25,6 +25,7 @@ description: >
 2. **문서 지도 파악**: `layout.document.summary`로 면과 프레임 id·`role`·`position`을 읽고 `header`/`ad` 고정 영역을 먼저 분리한다.
 3. **도메인 자원 조회 (값 발명 금지)**: 편집 값을 정하기 전에 `layout.fonts.list`, `layout.colors.list`, `layout.styles.list`, `layout.units.get`으로 활성 글꼴·등록 CMYK 색상명·하우스 스타일 프리셋·회사 표시 단위를 확인한다.
 4. **세부 조회 후 편집**: 필요한 대상만 `layout.page.get` / `layout.frame.get` / `layout.text.get` / `layout.image.get` / `layout.table.get` / `layout.thread.get`으로 읽고, 여백·빈 영역은 `layout.space.scan`으로 측정한다. `baseRevision`과 `idempotencyKey`를 포함해 변경하고, 논리적으로 묶인 여러 변경은 반드시 `layout.batch.apply`로 한 번의 undo 단위로 적용한다.
+5. **콘텐츠 조회 → Place Gun 배치**: 지면 조건에 맞는 후보는 `layout.content.articles` / `layout.content.images`로 조회한다(기본 preset `layout` = 지면 metadata 6-tuple, 정렬 `page asc`). 배치는 `layout.placeGun.place { targetFrameId, articleUid | imageUid }`로 UID만 넘긴다. **role이 지정되지 않은 프레임에는 배치하지 않는다** — `ROLE_REQUIRED`가 오면 `layout.frame.setProps { role }` 또는 role 포함 `frame.create`로 보완한 뒤 재시도한다. 그룹 배치 시 내부 role 프레임(title/body/image/caption)을 대상으로 한다 — 그룹 프레임 자체도 엔진이 허용하지만, role 검증은 내부 role 프레임 기준이 더 명확하다.
 
 ## 2. 절대 위반 금지 원칙
 
@@ -48,8 +49,8 @@ description: >
   - 목표 우선순위, 행동 강령 15조, `STALE_REVISION`/`idempotencyKey` 동시성 프로토콜, 상황→도구 매핑, 오버셋 해소/기사 흘리기/이미지/표/undo 프로토콜, D-29 값 지정 절차, 오류 코드 대응표.
 - **디자인·조판 컨벤션·여백 해소·빈 프레임 자동 구성**: [references/design-guide.md](references/design-guide.md)
   - 기사 블록 해부(제목/부제/리드/본문/캡션/사진), 여백 해소 의사결정 트리(§2: 중심 사진 확대→제목 승격→부제 파고들기→단 변환→흘리기→땜기사 순서, 원문 축약 금지), 분량 초과(오버) 처리(§3), 빈 프레임 자동 구성 레시피(§4: `space.scan`→`frame.create`+`thread.link`→`batch.apply`), 신규 문구 생성 승인 정책(§4), 흘리기·균형 룰(§5), 자기 검증 체크리스트(§6).
-- **도구 37종 입출력·필드 사전·금지 실수**: [references/field-reference.md](references/field-reference.md)
-  - 읽기 16종·문서 쓰기 20종·세션 1종(`session.attach`) MCP 도구 파라미터 요약, 주요 필드 enum 요약, 자주 하는 실수 12가지.
+- **도구 40종 입출력·필드 사전·금지 실수**: [references/field-reference.md](references/field-reference.md)
+  - 읽기 16종·문서 쓰기 21종·세션 3종 MCP 도구 파라미터 요약, 콘텐츠 조회 조건 모델·preset·sources, Place Gun 배치 플래그, 오류 코드, 주요 필드 enum 요약, 자주 하는 실수 14가지.
   - 모든 도구명은 `layout.` 네임스페이스 접두어를 가진다(예: `fonts.list` = `layout.fonts.list`). 레퍼런스 표에서는 간결함을 위해 접두어를 생략한다.
 
 ## 4. 에이전트 별도 설치 방법

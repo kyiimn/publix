@@ -18,6 +18,7 @@ import {
   type LayoutPageElement,
   type DocumentData,
   type ParagraphStyle,
+  type PlaceGunItem,
   type TextStyle,
   type FramePosition,
   type EditManagerEvent,
@@ -28,6 +29,7 @@ import { createLogger, ErrorCode } from '@publix/core';
 import type { LayoutOp, ProposalMessage, SessionScope } from '@publix/dto';
 import { AgentActivityPanel } from '@/components/editor/agent-activity-panel';
 import { applyLayoutOps } from '@/lib/editor-commands';
+import { resolvePlaceGunItem as resolvePlaceGunItemFromLib } from '@/lib/place-gun-resolver';
 import { buildDocumentSummary, findPageIdOf } from '@/lib/layout-summary';
 import {
   LiveSessionClient,
@@ -260,6 +262,16 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
    * 유발하므로 성능 병목이 된다.
    */
   const lastSyncedElementDataRef = React.useRef<DocumentData | null>(null);
+
+  /**
+   * headless Place Gun 배치 후 AI 틀넘침 자동 맞춤을 무장하는 함수.
+   *
+   * `useAiFitLoop`가 뒤에서 선언되므로 ref로 늦게 연결한다. 클릭 경로는
+   * `placeGunBefore`로 무장되지만 `placeGunItem`은 그 이벤트를 발행하지 않는다.
+   */
+  const armFitCheckRef = React.useRef<((frames: readonly LayoutFrameElement[]) => void) | null>(
+    null,
+  );
 
   /**
    * LayoutDocumentElement에서 일관 스냅샷으로 data를 읽는다 (flush-then-read).
@@ -536,6 +548,7 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
       _sessionKey: string,
       _baseRevision: number,
       agentKeyId: string,
+      resolvedPlaceGunItems?: ReadonlyMap<LayoutOp, PlaceGunItem>,
     ): ReturnType<typeof applyLayoutOps> => {
       const element = layoutPageRef.current;
       const manager = editManagerRef.current;
@@ -559,10 +572,12 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
           revision: revisionRef.current,
           getRevision: (): number => revisionRef.current,
           ensureMounted: (id: string): void => ensureMountedRef.current(id),
+          onPlaceGunPlaced: (frames): void => armFitCheckRef.current?.(frames),
         },
         ops,
         intent,
         agentKeyId,
+        resolvedPlaceGunItems,
       );
       // 원자적 롤백(실패)도 DOM을 재구축하므로 성공·실패 모두 React 상태를 재동기화한다.
       syncPageDataFromElement();
@@ -604,6 +619,7 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
       getSummary: () => buildDocumentSummary(documentDataRef.current),
       getActivePageId: () => activePageIdRef.current,
       applyOps: applyAgentOps,
+      resolvePlaceGunItem: resolvePlaceGunItemFromLib,
       requestAttachApproval: (request): Promise<SessionScope | null> =>
         new Promise((resolve) => {
           attachResolverRef.current?.(null);
@@ -1411,8 +1427,14 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
    * PlaceGun → 오버플로우 → AI 길이 맞춤 루프를 위임.
    * 자동/수동 모드, 재시도 toast, `aiProcessing`/`frame.lock` 시각적 피드백은
    * 모두 `useAiFitLoop` 내부에서 관리된다.
+   *
+   * `armFitCheck`는 에이전트 배치(`placeGunItem`)가 `placeGunBefore`를 발행하지
+   * 않기 때문에 `applyAgentOps`에서 ref로 호출된다.
    */
-  useAiFitLoop({ editManager: editManagerRef, aiFitMode, mediaUid });
+  const { armFitCheck } = useAiFitLoop({ editManager: editManagerRef, aiFitMode, mediaUid });
+  React.useEffect(() => {
+    armFitCheckRef.current = armFitCheck;
+  }, [armFitCheck]);
 
   React.useEffect(() => {
     if (!editManagerRef.current) return;

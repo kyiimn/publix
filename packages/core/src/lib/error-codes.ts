@@ -127,6 +127,9 @@ export const ErrorCode = {
   RATE_LIMITED: 'RATE_LIMITED',
   UNDO_NOT_OWNED: 'UNDO_NOT_OWNED',
   OP_INVALID: 'OP_INVALID',
+  ROLE_REQUIRED: 'ROLE_REQUIRED',
+  CONTENT_CONFLICT: 'CONTENT_CONFLICT',
+  CONTENT_CONDITION_MISMATCH: 'CONTENT_CONDITION_MISMATCH',
 
   // STORAGE
   INVALID_STORAGE_TYPE: 'INVALID_STORAGE_TYPE',
@@ -250,6 +253,9 @@ export const ERROR_MESSAGES_KR: Readonly<Record<ErrorCode, string>> = {
   [ErrorCode.RATE_LIMITED]: '요청이 너무 많습니다. 잠시 후 다시 시도해주세요.',
   [ErrorCode.UNDO_NOT_OWNED]: '최근 편집을 되돌릴 권한이 없습니다.',
   [ErrorCode.OP_INVALID]: '편집 작업이 올바르지 않습니다.',
+  [ErrorCode.ROLE_REQUIRED]: '배치 대상 프레임에 역할(role)이 지정되어 있지 않습니다.',
+  [ErrorCode.CONTENT_CONFLICT]: '대상 프레임에 이미 다른 콘텐츠가 배치되어 있습니다.',
+  [ErrorCode.CONTENT_CONDITION_MISMATCH]: '콘텐츠가 현재 지면 조건과 일치하지 않습니다.',
 
   // STORAGE
   [ErrorCode.INVALID_STORAGE_TYPE]: '지원하지 않는 저장소 타입입니다.',
