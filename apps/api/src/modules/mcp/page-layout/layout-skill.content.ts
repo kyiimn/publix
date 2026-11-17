@@ -2,23 +2,30 @@ import { readFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
-export type LayoutSkillSection = "data-model" | "editing-guide" | "field-reference";
+export type LayoutSkillSection =
+  | "data-model"
+  | "editing-guide"
+  | "design-guide"
+  | "field-reference";
 
 const ORDER: readonly LayoutSkillSection[] = [
   "data-model",
   "editing-guide",
+  "design-guide",
   "field-reference",
 ];
 
 const SECTION_FILES: Record<LayoutSkillSection, string> = {
   "data-model": "data-model.md",
   "editing-guide": "editing-guide.md",
+  "design-guide": "design-guide.md",
   "field-reference": "field-reference.md",
 };
 
 const MARKERS: Record<LayoutSkillSection, string> = {
   "data-model": "<!-- resource:data-model -->",
   "editing-guide": "<!-- resource:editing-guide -->",
+  "design-guide": "<!-- resource:design-guide -->",
   "field-reference": "<!-- resource:field-reference -->",
 };
 
@@ -29,6 +36,8 @@ const FALLBACK: Record<LayoutSkillSection, string> = {
     "Use id-addressed ops only: frame.move, frame.resize, frame.setProps, text.replace, text.style, text.setProps. Send baseRevision + idempotencyKey for writes. STALE_REVISION means re-read and retry. Destructive ops require human approval. layout.undo only succeeds when your own edit is on top of history. Value sourcing (D-29): never invent style, color, or numeric values — textStyle presets come from styles.list (or values read via text.get), backgroundColor and border colors only from colors.list registered CMYK names (unregistered names fall back to a default color), fonts only from fonts.list, and display-unit values (Q/H/pt) must be converted to engine units via units.get before injection.",
   "field-reference":
     "role: group-article|body|image|title|caption|group-image|header|ad|none. position: static|absolute (convertPosition supported on rendered non-lockup frames). frame.setProps supports borderColor/borderStyle(solid|dotted|dashed). text.setProps sets column/gap. zIndex: 0..90000 (ad=91000, header=91001 reserved). textWrapMode: contour|bounding-box|none. lock excludes z-reorder; visible=false excludes from data/print. Colors are always colors.list registered names; fonts are always fonts.list active names.",
+  "design-guide":
+    "Design conventions for short-body whitespace and empty-frame composition. Resolve insufficient body text in order: measure with layout.space.scan → insert a subhead/standfirst text frame into the free rect (frame.create) → enlarge the photo (image.setProps/frame.resize) → reflow via thread.link; abbreviating the article string is forbidden. Empty-frame composition recipe: space.scan → compute rects from the page grid → batch.apply of frame.create (title/image) + thread.link (body) as one undo unit → re-verify with space.scan/thread.get. New copy (headlines, subheads, captions) may be composed by the agent but requires human approval before applying; existing article strings remain protected. After any design change verify: no overset (thread.get), no overlap or header/ad encroachment (summary), value sourcing per fonts.list/colors.list/units.get.",
 };
 
 type LoadSkillOptions = {
@@ -56,6 +65,7 @@ const tryLoadFromReferenceDir = (dir: string): Record<LayoutSkillSection, string
     return {
       "data-model": readFileSync(resolve(dir, SECTION_FILES["data-model"]), "utf8").trim(),
       "editing-guide": readFileSync(resolve(dir, SECTION_FILES["editing-guide"]), "utf8").trim(),
+      "design-guide": readFileSync(resolve(dir, SECTION_FILES["design-guide"]), "utf8").trim(),
       "field-reference": readFileSync(resolve(dir, SECTION_FILES["field-reference"]), "utf8").trim(),
     };
   } catch {
@@ -91,7 +101,7 @@ const extractSectionsFromSingleDoc = (text: string): Record<LayoutSkillSection, 
  * to concise built-in summaries so packaged API deployments never fail.
  *
  * @param options - Optional directory or legacy file overrides (mainly for tests).
- * @returns Markdown bodies for `layout://docs/data-model`, `editing-guide`, `field-reference`.
+ * @returns Markdown bodies for `layout://docs/{data-model,editing-guide,design-guide,field-reference}`.
  */
 export const loadLayoutSkillSections = (
   options?: LoadSkillOptions,
@@ -120,7 +130,7 @@ let cached: Record<LayoutSkillSection, string> | null = null;
  * Returns the cached compatibility MCP resource bodies sourced from
  * `skills/publix-layout/references/`.
  *
- * @returns Markdown bodies for `layout://docs/data-model`, `editing-guide`, `field-reference`.
+ * @returns Markdown bodies for `layout://docs/{data-model,editing-guide,design-guide,field-reference}`.
  */
 export const getLayoutSkillSections = (): Record<LayoutSkillSection, string> => {
   if (cached !== null) return cached;

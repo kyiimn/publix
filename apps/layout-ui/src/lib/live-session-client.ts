@@ -1,4 +1,14 @@
-import { LayoutFrameElement, LayoutImageElement, LayoutTableElement, LayoutTextFrameElement, type LayoutDocumentElement, type TextFrameEngine } from "layout-element";
+import {
+  LayoutFrameElement,
+  LayoutImageElement,
+  LayoutPageElement,
+  LayoutTableElement,
+  LayoutTextFrameElement,
+  type LayoutDocumentElement,
+  type ParagraphStyle,
+  type TextFrameEngine,
+  type TextStyle,
+} from "layout-element";
 import type { DocumentData, EditManager } from "layout-element/react";
 import { createLogger, ErrorCode } from "@publix/core";
 import {
@@ -17,6 +27,13 @@ import {
 import type { ApplyOpsOutcome } from "@/lib/editor-commands";
 import { readPageDataFlushed } from "@/lib/read-page-data";
 import { findNodeById, findNodeContextIn } from "@/lib/document-walk";
+import {
+  buildSpaceScanResult,
+  toSpaceRect,
+  type OccupiedRect,
+  type SpaceRect,
+  type SpaceScanResult,
+} from "./space-scan";
 
 const logger = createLogger("LiveSessionClient");
 
@@ -364,6 +381,25 @@ export class LiveSessionClient {
         }
       } else if (targetId !== null && !isInScopeData(data, targetId, binding.scope)) {
         this._respond(req.id, { ok: false, code: ErrorCode.OP_NOT_ALLOWED });
+        return;
+      }
+
+      if (scopeKind === "space") {
+        if (targetId === null) {
+          this._respond(req.id, { ok: false, code: ErrorCode.OP_INVALID });
+          return;
+        }
+        this._options.ensureMounted?.(targetId);
+        const result = resolveSpaceScanResult(element, targetId);
+        if (result === null) {
+          this._respond(req.id, { ok: false, code: ErrorCode.OP_INVALID });
+          return;
+        }
+        this._respond(req.id, {
+          ok: true,
+          revision: this._options.getRevision(),
+          data: result,
+        });
         return;
       }
 
@@ -955,6 +991,57 @@ export const buildTextCharRects = (
 };
 
 /**
+ * Frame-level effective styles attached to `doc.get` text reads.
+ *
+ * `TextFrameEngine.extractData` — and therefore the document JSON slice — returns
+ * only the **injected** `paragraphStyle`/`textStyle` overrides. The engine's
+ * public `textStyle`/`paragraphStyle` getters expose the merged
+ * default → inherited → injected cascade, which is the style actually applied to
+ * the frame. Both are returned so an agent can see the injected values and the
+ * final applied result without re-deriving inheritance.
+ */
+export type EffectiveStyleFacts = {
+  /** Merged default + inherited + injected paragraph style. */
+  effectiveParagraphStyle?: ParagraphStyle;
+  /** Merged default + inherited + injected text style. */
+  effectiveTextStyle?: TextStyle;
+};
+
+/**
+ * Reads the effective (merged) frame-level styles from a laid-out text frame.
+ *
+ * Sources exclusively from the engine's public style getters
+ * (`TextFrameEngine.textStyle` / `paragraphStyle`), which return
+ * `DEFAULT + inheritStyle + injected` (see `effectiveTextStyle` /
+ * `effectiveParagraphStyle`). The values are shallow-copied so the payload is a
+ * stable snapshot, not the engine's memoized cache object.
+ *
+ * Returns an empty object when the frame has no engine (not laid out yet), so
+ * callers can spread the result unconditionally without inventing values.
+ *
+ * @param textFrame - Live text-frame element resolved from the document.
+ * @returns Effective paragraph/text styles, or `{}` when no engine exists.
+ * @throws {never} No throw — a missing engine yields `{}`.
+ *
+ * @example
+ * ```typescript
+ * const enriched = { ...slice, ...buildEffectiveStyleFacts(textFrame) };
+ * // enriched.effectiveTextStyle → { fontSize: 4, fontFamily: "InkLip", ... }
+ * // enriched.effectiveParagraphStyle → { lineGap: 1.2, textAlign: "justify", ... }
+ * ```
+ */
+export const buildEffectiveStyleFacts = (
+  textFrame: LayoutTextFrameElement,
+): EffectiveStyleFacts => {
+  const engine = textFrame.engine;
+  if (engine === undefined) return {};
+  return {
+    effectiveParagraphStyle: { ...engine.paragraphStyle },
+    effectiveTextStyle: { ...engine.textStyle },
+  };
+};
+
+/**
  * Attaches engine geometry/overflow/table-grid facts to a `doc.get` slice
  * (D-23 reads). Pure DOM lookup after the request has passed scope validation.
  *
@@ -975,7 +1062,12 @@ export const enrichScopeData = (
   if (scope === "text") {
     const textFrame = resolveTextFrameElement(root, id);
     if (textFrame !== null) {
-      return { ...data, overflow: textFrame.overflow, layout: buildTextLayoutFacts(textFrame.engine, textFrame) };
+      return {
+        ...data,
+        overflow: textFrame.overflow,
+        layout: buildTextLayoutFacts(textFrame.engine, textFrame),
+        ...buildEffectiveStyleFacts(textFrame),
+      };
     }
   }
 
@@ -1007,6 +1099,84 @@ export const enrichScopeData = (
   }
 
   return data;
+};
+
+/**
+ * Collects occupied mm rects from all visible descendant frames of a subtree.
+ *
+ * Coordinates are read exclusively from engine `absRect` getters (engine-first:
+ * never recomputed from column/gap data). Hidden frames (`visible === false`)
+ * are excluded — the engine already omits them from data/print/overlay.
+ *
+ * @param container - Page or frame element whose descendants are scanned.
+ * @returns Occupied rects with frame id and role (omitted when trivial).
+ * @throws {never} No throw — frames without engines are skipped.
+ */
+const collectOccupiedFrameRects = (container: Element): OccupiedRect[] => {
+  const occupied: OccupiedRect[] = [];
+  for (const frame of container.querySelectorAll("x-layout-frame")) {
+    if (!(frame instanceof LayoutFrameElement)) continue;
+    if (!frame.visible) continue;
+    const engine = frame.engine;
+    if (engine === undefined) continue;
+    occupied.push({
+      rect: toSpaceRect(engine.absRect),
+      ...(frame.id !== "" && { frameId: frame.id }),
+      ...(frame.role !== "none" && { role: frame.role }),
+    });
+  }
+  return occupied;
+};
+
+/**
+ * Computes the `doc.get` space-scan payload for a page or frame target
+ * (`layout.space.scan`).
+ *
+ * Content bounds come from the engine: `PageEngine` width/height minus paddings
+ * for pages, `FrameEngine.contentAbsRect` (padding-excluded) for frames. Free
+ * rects are page-local absolute mm (지면 절대 좌표), matching `absRect`.
+ *
+ * @param root - Live document element.
+ * @param targetId - Page or frame id to scan.
+ * @returns The scan result, or null when unresolvable or not engine-backed.
+ * @throws {never} No throw — unresolved targets yield null.
+ *
+ * @example
+ * ```typescript
+ * const result = resolveSpaceScanResult(element, "page-1");
+ * // result.free → [{ x: 0, y: 120, width: 210, height: 40 }, ...]
+ * ```
+ */
+export const resolveSpaceScanResult = (
+  root: LayoutDocumentElement,
+  targetId: string,
+): SpaceScanResult | null => {
+  const target = root.querySelector(`#${CSS.escape(targetId)}`);
+  if (target instanceof LayoutPageElement) {
+    const engine = target.engine;
+    if (engine === undefined) return null;
+    const width = engine.width - engine.paddingLeft - engine.paddingRight;
+    const height = engine.height - engine.paddingTop - engine.paddingBottom;
+    if (width <= 0 || height <= 0) return null;
+    const contentRect: SpaceRect = {
+      x: engine.paddingLeft,
+      y: engine.paddingTop,
+      width,
+      height,
+    };
+    return buildSpaceScanResult(targetId, "page", contentRect, collectOccupiedFrameRects(target));
+  }
+  if (target instanceof LayoutFrameElement) {
+    const engine = target.engine;
+    if (engine === undefined) return null;
+    return buildSpaceScanResult(
+      targetId,
+      "frame",
+      toSpaceRect(engine.contentAbsRect),
+      collectOccupiedFrameRects(target),
+    );
+  }
+  return null;
 };
 
 const isTextNode = (node: unknown): boolean =>

@@ -91,6 +91,12 @@ export const buildMcpServer = (
       text: skill["editing-guide"],
     },
     {
+      name: "layout-docs-design-guide",
+      uri: "layout://docs/design-guide",
+      title: "Layout design guide",
+      text: skill["design-guide"],
+    },
+    {
       name: "layout-docs-field-reference",
       uri: "layout://docs/field-reference",
       title: "Layout field reference",

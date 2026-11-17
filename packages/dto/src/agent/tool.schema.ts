@@ -324,6 +324,15 @@ export const layoutThreadGetSchema = SessionEnvelopeSchema.extend({
   frameId: z.string().min(1),
 });
 
+/** `layout.space.scan` — exactly one of pageId / frameId selects the scan target. */
+export const layoutSpaceScanSchema = SessionEnvelopeSchema.extend({
+  layoutUid: z.string().min(1),
+  pageId: z.string().min(1).optional(),
+  frameId: z.string().min(1).optional(),
+}).refine((value) => (value.pageId === undefined) !== (value.frameId === undefined), {
+  message: "exactly one of pageId or frameId must be provided",
+});
+
 /** `layout.undo` — client checks top-of-history ownership (D-17). */
 export const layoutUndoSchema = WriteEnvelopeSchema.extend({
   layoutUid: z.string().min(1),
@@ -398,5 +407,7 @@ export type LayoutImageGetInput = z.infer<typeof layoutImageGetSchema>;
 export type LayoutTableGetInput = z.infer<typeof layoutTableGetSchema>;
 /** Parsed `layout.thread.get` input. */
 export type LayoutThreadGetInput = z.infer<typeof layoutThreadGetSchema>;
+/** Parsed `layout.space.scan` input. */
+export type LayoutSpaceScanInput = z.infer<typeof layoutSpaceScanSchema>;
 /** Parsed `layout.undo` input. */
 export type LayoutUndoInput = z.infer<typeof layoutUndoSchema>;

@@ -117,7 +117,7 @@ describe("buildMcpServer", () => {
     const { tools } = await client.listTools();
     const names = tools.map((tool) => tool.name);
 
-    expect(names).toHaveLength(36);
+    expect(names).toHaveLength(37);
     expect(names).toEqual(
       expect.arrayContaining([
         "layout.layouts.list",
@@ -147,6 +147,7 @@ describe("buildMcpServer", () => {
         "layout.thread.link",
         "layout.thread.unlink",
         "layout.thread.split",
+        "layout.space.scan",
         "layout.lockup.create",
         "layout.lockup.disband",
         "layout.batch.apply",
@@ -161,7 +162,7 @@ describe("buildMcpServer", () => {
     await close();
   });
 
-  it("exposes the three SKILL resources with markdown bodies", async () => {
+  it("exposes the four SKILL resources with markdown bodies", async () => {
     const { client, close } = await connect();
     const { resources } = await client.listResources();
     const uris = resources.map((resource) => resource.uri);
@@ -170,6 +171,7 @@ describe("buildMcpServer", () => {
       expect.arrayContaining([
         "layout://docs/data-model",
         "layout://docs/editing-guide",
+        "layout://docs/design-guide",
         "layout://docs/field-reference",
       ]),
     );
@@ -180,6 +182,12 @@ describe("buildMcpServer", () => {
     expect(body !== undefined && "text" in body).toBe(true);
     const text = body !== undefined && "text" in body ? body.text : "";
     expect(text).toContain("DocumentData");
+
+    const designGuide = await client.readResource({ uri: "layout://docs/design-guide" });
+    const designBody = designGuide.contents[0];
+    const designText =
+      designBody !== undefined && "text" in designBody ? designBody.text : "";
+    expect(designText).toContain("layout.space.scan");
 
     await close();
   });
@@ -235,6 +243,7 @@ describe("buildMcpServer", () => {
 
     expect(byName.get("layout.document.summary")?.annotations?.readOnlyHint).toBe(true);
     expect(byName.get("layout.frame.get")?.annotations?.readOnlyHint).toBe(true);
+    expect(byName.get("layout.space.scan")?.annotations?.readOnlyHint).toBe(true);
     expect(byName.get("layout.frame.move")?.annotations?.readOnlyHint).toBeUndefined();
 
     await close();

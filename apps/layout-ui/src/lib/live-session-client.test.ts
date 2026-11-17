@@ -7,6 +7,7 @@ import {
   enrichScopeData,
   isInScopeData,
   readDocumentScope,
+  resolveSpaceScanResult,
   resolveThreadTargetId,
   type LiveSessionClientOptions,
 } from "./live-session-client";
@@ -17,10 +18,12 @@ import {
   FontLoaderEngineImpl,
   LayoutDocumentElement,
   LayoutFrameElement,
+  LayoutPageElement,
   LayoutTextFrameElement,
   PageEngine,
   TextFrameEngine,
   type FrameData,
+  type FrameEngine,
 } from "layout-element";
 import { ErrorCode } from "@publix/core";
 import type { DocumentSummary, LayoutOp } from "@publix/dto";
@@ -578,6 +581,204 @@ describe("LiveSessionClient request handling", () => {
     expect(typeof layout?.columnCount).toBe("number");
     expect(typeof layout?.lineCount).toBe("number");
     expect(Array.isArray(layout?.lines)).toBe(true);
+  });
+
+  it("returns merged effective styles alongside injected overrides in doc.get text reads", async () => {
+    const fontLoader = FontLoaderEngineImpl.create();
+    await fontLoader.init([]);
+
+    const root = new LayoutDocumentElement();
+    const frame = new LayoutFrameElement();
+    frame.id = "f-style";
+    const textFrame = new LayoutTextFrameElement();
+    textFrame.id = "tf-style";
+    frame.appendChild(textFrame);
+    root.appendChild(frame);
+
+    const engine = TextFrameEngine.create({
+      id: "tf-style",
+      content: "hello",
+      column: 1,
+      gap: 0,
+      paragraphStyle: { textAlign: "center" },
+      textStyle: { fontSize: 9 },
+      inheritStyle: {
+        fontSize: 4,
+        fontFamily: "Inherited Sans",
+        lineGap: 1.4,
+        parentWidth: 120,
+        parentHeight: 200,
+      },
+      overlayEngines: [],
+      parentAbsRect: { absLeft: 0, absTop: 0, absWidth: 120, absHeight: 200 },
+      resources: {
+        ppm: 96 / 25.4,
+        fontLoader,
+        colorRegistry: ColorRegistryEngineImpl.create(),
+      },
+    });
+    Object.defineProperty(textFrame, "engine", { value: engine, configurable: true });
+
+    const slice = {
+      type: "text-frame",
+      id: "tf-style",
+      content: "hello",
+      paragraphStyle: { textAlign: "center" },
+      textStyle: { fontSize: 9 },
+    };
+    const enriched = enrichScopeData(root, "text", "f-style", slice) as Record<string, unknown>;
+
+    expect(enriched.paragraphStyle).toEqual({ textAlign: "center" });
+    expect(enriched.textStyle).toEqual({ fontSize: 9 });
+    expect(enriched.effectiveParagraphStyle).toMatchObject({ textAlign: "center", lineGap: 1.4 });
+    expect(enriched.effectiveTextStyle).toMatchObject({
+      fontSize: 9,
+      fontFamily: "Inherited Sans",
+    });
+  });
+
+  it("scans free space for a page target from engine rects", () => {
+    const root = new LayoutDocumentElement();
+    const page = new LayoutPageElement();
+    page.id = "page-sp";
+    const frameA = new LayoutFrameElement();
+    frameA.id = "fa";
+    const frameB = new LayoutFrameElement();
+    frameB.id = "fb";
+    page.appendChild(frameA);
+    page.appendChild(frameB);
+    root.appendChild(page);
+
+    Object.defineProperty(page, "engine", {
+      value: {
+        width: 210,
+        height: 297,
+        paddingTop: 0,
+        paddingRight: 0,
+        paddingBottom: 10,
+        paddingLeft: 0,
+      } as unknown as PageEngine,
+      configurable: true,
+    });
+    Object.defineProperty(frameA, "engine", {
+      value: { absRect: { absLeft: 0, absTop: 0, absWidth: 105, absHeight: 100 } } as unknown as FrameEngine,
+      configurable: true,
+    });
+    Object.defineProperty(frameB, "engine", {
+      value: { absRect: { absLeft: 105, absTop: 0, absWidth: 105, absHeight: 100 } } as unknown as FrameEngine,
+      configurable: true,
+    });
+
+    const result = resolveSpaceScanResult(root, "page-sp");
+    expect(result?.source).toBe("page");
+    expect(result?.targetId).toBe("page-sp");
+    expect(result?.contentRect).toEqual({ x: 0, y: 0, width: 210, height: 287 });
+    expect(result?.occupied).toEqual([
+      { rect: { x: 0, y: 0, width: 105, height: 100 }, frameId: "fa" },
+      { rect: { x: 105, y: 0, width: 105, height: 100 }, frameId: "fb" },
+    ]);
+    expect(result?.free).toContainEqual({ x: 0, y: 100, width: 210, height: 187 });
+    expect(result?.truncated).toBe(false);
+  });
+
+  it("scans free space inside a frame target via contentAbsRect", () => {
+    const root = new LayoutDocumentElement();
+    const parent = new LayoutFrameElement();
+    parent.id = "fparent";
+    const child = new LayoutFrameElement();
+    child.id = "fchild";
+    parent.appendChild(child);
+    root.appendChild(parent);
+
+    Object.defineProperty(parent, "engine", {
+      value: { contentAbsRect: { absLeft: 5, absTop: 5, absWidth: 90, absHeight: 190 } } as unknown as FrameEngine,
+      configurable: true,
+    });
+    Object.defineProperty(child, "engine", {
+      value: { absRect: { absLeft: 5, absTop: 5, absWidth: 90, absHeight: 40 } } as unknown as FrameEngine,
+      configurable: true,
+    });
+
+    const result = resolveSpaceScanResult(root, "fparent");
+    expect(result?.source).toBe("frame");
+    expect(result?.contentRect).toEqual({ x: 5, y: 5, width: 90, height: 190 });
+    expect(result?.occupied).toHaveLength(1);
+    expect(result?.free).toContainEqual({ x: 5, y: 45, width: 90, height: 150 });
+  });
+
+  it("returns null for unknown targets and engine-less pages", () => {
+    const root = new LayoutDocumentElement();
+    const page = new LayoutPageElement();
+    page.id = "page-bare";
+    root.appendChild(page);
+
+    expect(resolveSpaceScanResult(root, "nope")).toBeNull();
+    expect(resolveSpaceScanResult(root, "page-bare")).toBeNull();
+  });
+
+  it("answers doc.get scope space with the free-space payload", async () => {
+    const root = new LayoutDocumentElement();
+    const page = new LayoutPageElement();
+    page.id = "page-sp";
+    const frameA = new LayoutFrameElement();
+    frameA.id = "fa";
+    page.appendChild(frameA);
+    root.appendChild(page);
+
+    Object.defineProperty(page, "engine", {
+      value: {
+        width: 210,
+        height: 297,
+        paddingTop: 0,
+        paddingRight: 0,
+        paddingBottom: 0,
+        paddingLeft: 0,
+      } as unknown as PageEngine,
+      configurable: true,
+    });
+    Object.defineProperty(frameA, "engine", {
+      value: { absRect: { absLeft: 0, absTop: 0, absWidth: 105, absHeight: 100 } } as unknown as FrameEngine,
+      configurable: true,
+    });
+
+    const { frames, receive, pair } = boot({ kind: "document" }, { getElement: () => root });
+    const sessionKey = await pair();
+
+    receive({
+      t: "req",
+      id: "r-sp",
+      op: "doc.get",
+      args: { scope: "space", id: "page-sp", sessionKey },
+      deadlineMs: 5_000,
+    });
+    await flush();
+
+    const res = frames().find((frame) => frame.id === "r-sp");
+    expect(res?.ok).toBe(true);
+    const data = res?.data as Record<string, unknown> | undefined;
+    expect(data).toMatchObject({
+      targetId: "page-sp",
+      source: "page",
+      contentRect: { x: 0, y: 0, width: 210, height: 297 },
+    });
+    expect(data?.free).toContainEqual({ x: 0, y: 100, width: 210, height: 197 });
+  });
+
+  it("rejects doc.get scope space for unknown targets with OP_INVALID", async () => {
+    const { frames, receive, pair } = boot({ kind: "document" });
+    const sessionKey = await pair();
+
+    receive({
+      t: "req",
+      id: "r-sp2",
+      op: "doc.get",
+      args: { scope: "space", id: "ghost", sessionKey },
+      deadlineMs: 5_000,
+    });
+    await flush();
+
+    const res = frames().find((frame) => frame.id === "r-sp2");
+    expect(res).toMatchObject({ ok: false, code: ErrorCode.OP_INVALID });
   });
 
   it("derives real line mm coordinates from a laid-out engine (D-23)", async () => {

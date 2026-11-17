@@ -8,6 +8,7 @@ import {
   layoutFrameGetSchema,
   layoutImageGetSchema,
   layoutPageGetSchema,
+  layoutSpaceScanSchema,
   layoutTableGetSchema,
   layoutTextCharRectsSchema,
   layoutTextGetSchema,
@@ -64,7 +65,8 @@ export const registerReadTools = (server: McpServer, ctx: McpToolContext): void 
   server.registerTool(
     "layout.text.get",
     {
-      description: "Return the full content model (text + run styles) of a text frame.",
+      description:
+        "Return the full content model (text + run styles), the frame's injected paragraph/text style overrides, and the merged effective paragraph/text styles actually applied to a text frame.",
       inputSchema: layoutTextGetSchema,
       annotations: { readOnlyHint: true },
     },
@@ -197,6 +199,32 @@ export const registerReadTools = (server: McpServer, ctx: McpToolContext): void 
         const data = await forward<unknown>(ctx, input.layoutUid, {
           op: "thread.get",
           args: { id: input.frameId, sessionKey: input.sessionKey },
+          deadlineMs: 5_000,
+        });
+        return toolContent({ ok: true, data });
+      } catch (error) {
+        return errorContent(error);
+      }
+    },
+  );
+
+  server.registerTool(
+    "layout.space.scan",
+    {
+      description:
+        "Return free (unoccupied) mm rectangles of a page — or inside a frame's subtree — for placing new frames. Exactly one of pageId/frameId. Each free rect is ordered largest-first and every list reports truncation.",
+      inputSchema: layoutSpaceScanSchema,
+      annotations: { readOnlyHint: true },
+    },
+    async (input) => {
+      try {
+        const id = input.pageId ?? input.frameId;
+        if (id === undefined) {
+          throw new HttpError(422, "pageId or frameId is required", ErrorCode.OP_INVALID);
+        }
+        const data = await forward<unknown>(ctx, input.layoutUid, {
+          op: "doc.get",
+          args: { scope: "space", id, sessionKey: input.sessionKey },
           deadlineMs: 5_000,
         });
         return toolContent({ ok: true, data });
