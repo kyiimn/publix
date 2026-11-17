@@ -117,4 +117,3 @@
 14. 기존 콘텐츠가 있는 프레임을 의도 없이 `overwrite:true`로 덮어쓰기, 또는 같은 소스를 중복 배치(`allowDuplicate`). `CONTENT_CONFLICT`를 무시하지 말고 의도를 확인한다.
 15. 같은 `batch.apply`에서 만든 프레임을 `parentId`/`targetFrameId`로 참조 — 부모·배치 대상은 **이미 존재하는 id**만 참조할 수 있다(preflight가 현재 문서 기준으로 resolve). 그룹 틀을 먼저 만들고 응답 `createdIds`로 내부 프레임을 만든다(design-guide §4).
 16. `contentUid` 없는 **수동 텍스트 프레임**에 `placeGun.place` — `CONTENT_CONFLICT` 차단은 Place Gun이 찍은 `contentUid` 기준이라 수동 내용은 차단되지 않는다. 배치 전 `text.get`/`image.get`으로 프레임이 비었는지 확인한다(editing-guide §4.9).
-17. HTTP 401(연결·인증 실패)을 도구 오류로 보고 같은 호출을 반복하거나, 사용자에게 keyId·시크릿을 요구 — 인증은 사람이 브라우저에서 OAuth로 승인한다(SKILL §0). 토큰·시크릿을 답변·로그에 붙여넣지 않는다.

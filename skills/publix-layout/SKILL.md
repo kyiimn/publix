@@ -16,25 +16,8 @@ description: >
 
 # Publix 지면 편집 에이전트 스킬
 
-> **중요**: 이 스킬은 MCP 서버 연결과 별도로 **에이전트 호스트에 설치**해 사용하는 지면 편집 도메인 지식입니다.
-> (같은 내용이 MCP 서버의 `layout://docs/{data-model,editing-guide,design-guide,field-reference}` 리소스로도 제공됩니다.)
->
-> 이 스킬은 자체 완결(self-contained)이며 내부 소스 경로를 참조하지 않는다. 문서와 실제 동작이 충돌하면
-> **MCP 도구 스키마(`listTools`)와 `layout.*.get`이 반환하는 라이브 데이터가 진실**이다.
-
-## 0. 연결·인증 (OAuth 2.1)
-
-이 MCP 서버는 OAuth 2.1로 인증한다. **연결 승인은 사람이 브라우저에서** 한다 —
-에이전트는 keyId·시크릿·토큰을 요구하거나 대신 입력받아 출력하지 않는다.
-
-- **처음 연결**: AI 서비스에 publix MCP를 추가하면 브라우저 승인 화면이 열린다. 사람이 승인하면
-  연결된다. 이미 연결된 환경이라면 §1의 `layout.layouts.list`부터 바로 시작한다.
-- **HTTP 401·연결 실패**: 도구 오류 코드가 아니라 인증 문제다(미승인, 관리자 회수, grant 비활성/만료).
-  같은 호출을 반복하지 말고 사람에게 **"publix를 열고 MCP 관리에서 이 AI 서비스를 다시 승인·연결"**하도록
-  요청한다. 토큰 만료·갱신은 MCP 클라이언트가 자동 처리하므로 에이전트가 관여하지 않는다.
-- **세션 페어링은 별개**: OAuth 승인과 무관하게, 지면에 붙으려면 `layout.session.attach` 후 사람의
-  Y/N + 범위 승인이 필요하다(§1-1).
-- **자격증명 비노출**: 토큰·시크릿·세션 키를 답변·로그·코드에 붙여넣지 않는다.
+> **중요**: 이 스킬은 자체 완결(self-contained)이며 내부 소스 경로를 참조하지 않는다. 문서와 실제 동작이
+> 충돌하면 **MCP 도구 스키마(`listTools`)와 `layout.*.get`이 반환하는 라이브 데이터가 진실**이다.
 
 ## 1. 작업 시작 프로토콜
 
@@ -69,11 +52,3 @@ description: >
 - **도구 44종 입출력·필드 사전·금지 실수**: [references/field-reference.md](references/field-reference.md)
   - 읽기 20종·문서 쓰기 21종·세션 3종 MCP 도구 파라미터 요약, 콘텐츠 조회 조건 모델·preset·sources, Place Gun 배치 플래그, 오류 코드, 주요 필드 enum 요약, 자주 하는 실수 16가지.
   - 모든 도구명은 `layout.` 네임스페이스 접두어를 가진다(예: `fonts.list` = `layout.fonts.list`). 레퍼런스 표에서는 간결함을 위해 접두어를 생략한다.
-
-## 4. 에이전트 별도 설치 방법
-
-이 디렉토리(`skills/publix-layout/`) 전체를 사용하는 AI 에이전트의 스킬 경로에 복사하거나 심볼릭 링크로 연결해 설치한다.
-
-- **Claude Code**: `~/.claude/skills/publix-layout` (전역) 또는 `<workspace>/.claude/skills/publix-layout` (프로젝트)
-- **Antigravity**: `~/.gemini/antigravity/skills/publix-layout` (전역) 또는 `<workspace>/.agent/skills/publix-layout`
-- **Codex / 범용 Agent Skills**: `~/.agents/skills/publix-layout`
