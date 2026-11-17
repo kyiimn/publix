@@ -12,15 +12,9 @@ import { randomUUID } from "node:crypto";
 type ClientRow = {
   uid: string;
   clientId: string;
-  clientSecretHash: string | null;
   name: string;
   redirectUris: string[];
   grantTypes: string[];
-  tokenAuthMethod: string;
-  registrationSource: string;
-  isMachine: boolean;
-  isUse: boolean;
-  createdByUserUid: string | null;
   createdAt: Date;
   updatedAt: Date;
 };
@@ -109,15 +103,9 @@ export const createMemoryOAuthStore = (user: MemoryUser) => {
         const row: ClientRow = {
           uid: randomUUID(),
           clientId: args.data.clientId ?? `mcp_${randomUUID()}`,
-          clientSecretHash: args.data.clientSecretHash ?? null,
           name: args.data.name ?? "client",
           redirectUris: args.data.redirectUris ?? [],
           grantTypes: args.data.grantTypes ?? [],
-          tokenAuthMethod: args.data.tokenAuthMethod ?? "none",
-          registrationSource: args.data.registrationSource ?? "dcr",
-          isMachine: args.data.isMachine ?? false,
-          isUse: args.data.isUse ?? true,
-          createdByUserUid: args.data.createdByUserUid ?? null,
           createdAt: now(),
           updatedAt: now(),
         };
@@ -130,13 +118,9 @@ export const createMemoryOAuthStore = (user: MemoryUser) => {
         Object.assign(row, args.data, { updatedAt: now() });
         return row;
       },
-      findMany: async (args: { where?: { uid?: { in: string[] }; isMachine?: boolean } }) => {
+      findMany: async (args: { where?: { uid?: { in: string[] } } }) => {
         const inList = args.where?.uid?.in;
-        return clients.filter(
-          (row) =>
-            (inList === undefined || inList.includes(row.uid)) &&
-            (args.where?.isMachine === undefined || row.isMachine === args.where.isMachine),
-        );
+        return clients.filter((row) => inList === undefined || inList.includes(row.uid));
       },
     },
 

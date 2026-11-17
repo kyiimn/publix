@@ -1,11 +1,6 @@
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
-import {
-  createMachineCredential,
-  deleteMachineCredential,
-  fetchMachineAccessToken,
-  waitForServer,
-} from "./machine-credentials";
+import { waitForServer } from "./wait-for-server";
 
 const SMOKE_PORT = Number(process.env.SMOKE_PORT ?? 3999);
 
@@ -30,37 +25,29 @@ const readJson = (result: unknown): unknown => {
  * Boots the real API server and verifies the agent surface end to end:
  * OAuth bearer auth, MCP tool discovery, and a company-scoped DB read.
  *
- * Requires a reachable `DATABASE_URL` and at least one user row. Issues an
- * ephemeral machine client and removes it on shutdown.
+ * Requires a bearer token in `MCP_ACCESS_TOKEN`, obtained from the browser
+ * consent flow.
  *
  * @returns Promise resolved after the server, MCP call, and shutdown complete.
  *
  * @example
  * ```bash
- * pnpm -F @publix/api exec vite-node src/scripts/agent-smoke.ts
+ * MCP_ACCESS_TOKEN=<token> pnpm -F @publix/api exec vite-node src/scripts/agent-smoke.ts
  * ```
  */
 const main = async (): Promise<void> => {
-  const { prisma } = await import("@publix/db");
-  const user = await prisma.userInfo.findFirst({
-    select: { uid: true, name: true, dept: { select: { companyUid: true } } },
-    orderBy: { createdAt: "asc" },
-  });
-  if (user === null) throw new Error("No user row — cannot resolve a delegating user");
-
-  const credential = await createMachineCredential(prisma, {
-    userUid: user.uid,
-    companyUid: user.dept.companyUid,
-    name: "smoke",
-  });
-  console.log(`delegating user: ${user.name} (${user.uid})`);
+  const accessToken = process.env.MCP_ACCESS_TOKEN;
+  if (accessToken === undefined || accessToken === "") {
+    throw new Error(
+      "MCP_ACCESS_TOKEN is required. Complete the browser consent flow and pass the issued access token.",
+    );
+  }
 
   const { default: app } = await import("../app");
   void app;
 
   const baseUrl = `http://127.0.0.1:${String(SMOKE_PORT)}`;
   await waitForServer(baseUrl);
-  const accessToken = await fetchMachineAccessToken(baseUrl, credential);
 
   const client = new Client({ name: "agent-smoke", version: "0.1.0" });
   const transport = new StreamableHTTPClientTransport(new URL(`${baseUrl}/mcp/page-layout`), {
@@ -78,8 +65,6 @@ const main = async (): Promise<void> => {
     console.log(`layouts.list: ${JSON.stringify(layouts)}`);
   } finally {
     await client.close();
-    await deleteMachineCredential(prisma, credential).catch(() => undefined);
-    await prisma.$disconnect();
   }
 };
 

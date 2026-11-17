@@ -3,9 +3,9 @@ import { createHash, randomBytes, randomUUID } from "node:crypto";
 /**
  * Opaque-token primitives.
  *
- * Access tokens, refresh tokens, authorization codes, and client secrets are
- * random opaque strings. Only their SHA-256 hashes are persisted, so a database
- * read cannot yield a usable credential.
+ * Access tokens, refresh tokens, and authorization codes are random opaque
+ * strings. Only their SHA-256 hashes are persisted, so a database read cannot
+ * yield a usable credential.
  */
 
 /**
@@ -43,13 +43,6 @@ export const hashToken = (raw: string): string =>
  * @returns `mcp_<uuid>`.
  */
 export const generateClientId = (): string => `mcp_${randomUUID()}`;
-
-/**
- * Generates a confidential client secret.
- *
- * @returns `cs_<256-bit base64url>`.
- */
-export const generateClientSecret = (): string => `cs_${randomBytes(32).toString("base64url")}`;
 
 /**
  * Generates a delegation grant uid used as the MCP `agentKey`.

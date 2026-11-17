@@ -1,8 +1,17 @@
-import { createHash, randomBytes } from "node:crypto";
-import { createServer, type Server } from "node:http";
 import { expect, test, type BrowserContext, type Page } from "@playwright/test";
 import { getE2eConfig, type E2eConfig } from "../lib/env";
-import { login, revokeMachineClient } from "../lib/api";
+import { login, revokeGrant } from "../lib/api";
+import {
+  startCallbackServer,
+  createPkce,
+  registerClient,
+  discoverResource,
+  buildAuthorizeUrl,
+  exchangeCode,
+  fetchUserId,
+  findConsentGrant,
+  type CallbackServer,
+} from "../lib/oauth";
 
 /**
  * OAuth 2.1 end-to-end: the interactive consent flow against the real API and
@@ -10,183 +19,6 @@ import { login, revokeMachineClient } from "../lib/api";
  * session must not be mutated, revocation takes effect on the next request, and
  * an agent token must not work on user endpoints.
  */
-
-/** Callback receiver for the authorization redirect. */
-type CallbackServer = {
-  redirectUri: string;
-  waitForCallback: Promise<{ code: string; state: string }>;
-  close: () => Promise<void>;
-};
-
-/** Waits this long for the browser to hit the redirect URI. */
-const CALLBACK_TIMEOUT_MS = 15_000;
-
-/**
- * Starts a one-shot loopback HTTP server that captures the authorization code.
- *
- * @returns The registered redirect URI, the pending callback promise, and a close handle.
- * @throws {Error} When the browser does not reach the callback in time.
- *
- * @example
- * ```typescript
- * const callback = await startCallbackServer();
- * ```
- */
-const startCallbackServer = async (): Promise<CallbackServer> => {
-  let resolveCallback: (value: { code: string; state: string }) => void = () => undefined;
-  let rejectCallback: (reason: Error) => void = () => undefined;
-  const waitForCallback = new Promise<{ code: string; state: string }>((resolve, reject) => {
-    resolveCallback = resolve;
-    rejectCallback = reject;
-  });
-  const timer = setTimeout(() => {
-    rejectCallback(new Error("Authorization callback was not received"));
-  }, CALLBACK_TIMEOUT_MS);
-
-  const server: Server = createServer((req, res) => {
-    const url = new URL(req.url ?? "/", "http://127.0.0.1");
-    const code = url.searchParams.get("code");
-    const state = url.searchParams.get("state") ?? "";
-    res.writeHead(200, { "content-type": "text/html; charset=utf-8" });
-    res.end("<html><body>연결이 완료되었습니다. 이 창을 닫아도 됩니다.</body></html>");
-    if (code !== null) resolveCallback({ code, state });
-  });
-
-  await new Promise<void>((resolve) => {
-    server.listen(0, "127.0.0.1", resolve);
-  });
-  const address = server.address();
-  if (address === null || typeof address === "string") throw new Error("callback server bind failed");
-
-  return {
-    redirectUri: `http://127.0.0.1:${String(address.port)}/callback`,
-    waitForCallback: waitForCallback.finally(() => {
-      clearTimeout(timer);
-    }),
-    close: async (): Promise<void> => {
-      await new Promise<void>((resolve, reject) => {
-        server.close((error) => {
-          if (error) reject(error);
-          else resolve();
-        });
-      });
-    },
-  };
-};
-
-/** PKCE verifier/challenge pair. */
-type Pkce = { verifier: string; challenge: string };
-
-/**
- * Creates a PKCE verifier and its S256 challenge.
- *
- * @returns The pair.
- */
-const createPkce = (): Pkce => {
-  const verifier = randomBytes(32).toString("base64url");
-  return {
-    verifier,
-    challenge: createHash("sha256").update(verifier).digest("base64url"),
-  };
-};
-
-/**
- * Registers a public client through DCR.
- *
- * @param apiUrl - API origin.
- * @param redirectUri - Loopback callback URI.
- * @returns The generated client id.
- */
-const registerClient = async (apiUrl: string, redirectUri: string): Promise<string> => {
-  const response = await fetch(`${apiUrl}/register`, {
-    method: "POST",
-    headers: { "content-type": "application/json" },
-    body: JSON.stringify({
-      redirect_uris: [redirectUri],
-      client_name: "e2e-oauth",
-      token_endpoint_auth_method: "none",
-      grant_types: ["authorization_code", "refresh_token"],
-    }),
-  });
-  const body = (await response.json()) as { client_id?: unknown };
-  if (!response.ok || typeof body.client_id !== "string") {
-    throw new Error(`register failed (${String(response.status)})`);
-  }
-  return body.client_id;
-};
-
-/**
- * Discovers the canonical MCP resource identifier from protected-resource metadata.
- *
- * @param apiUrl - API origin.
- * @returns The resource URL advertised by the server.
- */
-const discoverResource = async (apiUrl: string): Promise<string> => {
-  const response = await fetch(`${apiUrl}/.well-known/oauth-protected-resource/mcp/page-layout`);
-  const body = (await response.json()) as { resource?: unknown };
-  if (typeof body.resource !== "string") throw new Error("PRM missing resource");
-  return body.resource;
-};
-
-/**
- * Builds an authorization URL.
- *
- * @param apiUrl - API origin.
- * @param input - Client, redirect, PKCE, and state values.
- * @returns Absolute authorize URL.
- */
-const buildAuthorizeUrl = (
-  apiUrl: string,
-  input: {
-    clientId: string;
-    redirectUri: string;
-    pkce: Pkce;
-    state: string;
-    scopes: string;
-    resource: string;
-  },
-): string => {
-  const params = new URLSearchParams({
-    response_type: "code",
-    client_id: input.clientId,
-    redirect_uri: input.redirectUri,
-    state: input.state,
-    code_challenge: input.pkce.challenge,
-    code_challenge_method: "S256",
-    scope: input.scopes,
-    resource: input.resource,
-  });
-  return `${apiUrl}/authorize?${params.toString()}`;
-};
-
-/**
- * Exchanges an authorization code for an access token.
- *
- * @param apiUrl - API origin.
- * @param input - Client, code, redirect, and verifier.
- * @returns The bearer token.
- */
-const exchangeCode = async (
-  apiUrl: string,
-  input: { clientId: string; code: string; redirectUri: string; verifier: string },
-): Promise<string> => {
-  const response = await fetch(`${apiUrl}/token`, {
-    method: "POST",
-    headers: { "content-type": "application/x-www-form-urlencoded" },
-    body: new URLSearchParams({
-      grant_type: "authorization_code",
-      code: input.code,
-      code_verifier: input.verifier,
-      client_id: input.clientId,
-      redirect_uri: input.redirectUri,
-    }).toString(),
-  });
-  const body = (await response.json()) as { access_token?: unknown };
-  if (!response.ok || typeof body.access_token !== "string") {
-    throw new Error(`token exchange failed (${String(response.status)}): ${JSON.stringify(body)}`);
-  }
-  return body.access_token;
-};
 
 /**
  * Sends one JSON-RPC request to the MCP endpoint with a bearer token.
@@ -246,47 +78,6 @@ const callMcpTool = async (apiUrl: string, accessToken: string): Promise<number>
   });
 };
 
-/**
- * Finds the consent grant created for a client.
- *
- * @param apiUrl - API origin.
- * @param accessToken - Admin session cookie value.
- * @param userUid - Delegating user uid.
- * @param clientId - Public client id (`mcp_…`).
- * @returns The grant row, or `null` when consent never completed.
- */
-const findConsentGrant = async (
-  apiUrl: string,
-  accessToken: string,
-  userUid: string,
-  clientId: string,
-): Promise<{ uid: string; clientUid: string } | null> => {
-  const response = await fetch(
-    `${apiUrl}/admin/oauth/grants?userUid=${encodeURIComponent(userUid)}`,
-    { headers: { cookie: `access_token=${accessToken}` } },
-  );
-  const body = (await response.json()) as {
-    data?: { uid: string; clientUid: string; clientId: string }[];
-  };
-  return body.data?.find((row) => row.clientId === clientId) ?? null;
-};
-
-/**
- * Reads the current user's uid from the cookie-authenticated endpoint.
- *
- * @param apiUrl - API origin.
- * @param accessToken - Human session token.
- * @returns The user uid.
- */
-const fetchUserId = async (apiUrl: string, accessToken: string): Promise<string> => {
-  const response = await fetch(`${apiUrl}/auth/me`, {
-    headers: { cookie: `access_token=${accessToken}` },
-  });
-  const body = (await response.json()) as { data?: { uid?: unknown } };
-  if (!response.ok || typeof body.data?.uid !== "string") throw new Error("auth/me failed");
-  return body.data.uid;
-};
-
 test.describe.serial("MCP OAuth 2.1", () => {
   let cfg: E2eConfig;
   let accessToken = "";
@@ -315,14 +106,13 @@ test.describe.serial("MCP OAuth 2.1", () => {
     await context?.close().catch(() => undefined);
     await callback?.close().catch(() => undefined);
     if (cfg !== undefined && accessToken !== "" && userId !== "" && clientId !== "") {
-      // The client endpoint keys on the OAuthClient uid, not on `client_id`;
-      // the grant row exposes both. Without a completed consent there is no
-      // grant, so cleanup is best-effort by design.
+      // The grant is keyed on the consent row, not the public client id; without
+      // a completed consent there is no grant, so cleanup is best-effort by design.
       const grant = await findConsentGrant(cfg.apiUrl, accessToken, userId, clientId).catch(
         () => null,
       );
       if (grant !== null) {
-        await revokeMachineClient(cfg.apiUrl, accessToken, grant.clientUid).catch(() => undefined);
+        await revokeGrant(cfg.apiUrl, accessToken, grant.uid).catch(() => undefined);
       }
     }
   });

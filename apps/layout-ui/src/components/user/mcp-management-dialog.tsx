@@ -101,7 +101,7 @@ export function McpManagementDialog({
           <p className="text-sm text-muted-foreground">불러오는 중…</p>
         ) : (
           <AgentGrantTable
-            grants={grants.filter((grant) => !grant.isMachine)}
+            grants={grants}
             emptyText="연결된 AI 서비스가 없습니다."
             onRevoke={(grant): void => { void handleRevoke(grant); }}
             busyUid={busyUid}

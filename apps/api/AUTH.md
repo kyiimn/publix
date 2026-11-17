@@ -819,13 +819,13 @@ MCP 클라이언트(`/mcp/page-layout`)는 사용자 쿠키 JWT가 아니라 **O
    - `AuthService.verifyRefreshSession(refresh_token)` → 실패 시 로그인 안내 페이지(로그인 폼 없음)
    - 두 메서드 모두 **토큰 회전·쿠키 쓰기를 하지 않는다.**
 4. 사람이 동의하면 `agent_grant`(client × user)가 생성되고 authorization code(60초, 1회용)가 발급된다.
-5. `/token`에서 code/refresh를 opaque 토큰으로 교환한다. `client_credentials`는 관리자가 발급한 기계 클라이언트 전용이다.
+5. `/token`에서 code/refresh를 opaque 토큰으로 교환한다.
 
 ### 6.3 Verification and revocation
 
 모든 Bearer 요청은 `oauth_token` → `agent_grant` → `oauth_client` → `user_info`를 재조회한다.
 
-- 토큰 폐기, grant 비활성/만료/회수, client 비활성, 담당 사용자의 회사 이동 → **다음 요청부터 401**
+- 토큰 폐기, grant 비활성/만료/회수, 담당 사용자의 회사 이동 → **다음 요청부터 401**
 - audience(`resource`)는 `MCP_RESOURCE_URL`과 일치해야 한다
 - 토큰 scope는 grant scope의 부분집합이어야 한다(사후 축소 반영)
 

@@ -20,7 +20,6 @@ const storedRow = (overrides: Record<string, unknown> = {}) => ({
   name: "테스트 클라이언트",
   redirectUris: ["https://client.example/callback"],
   grantTypes: ["authorization_code", "refresh_token"],
-  tokenAuthMethod: "none",
   createdAt: new Date("2026-01-01T00:00:00Z"),
   ...overrides,
 });
@@ -60,14 +59,8 @@ describe("createClientStore", () => {
     await expect(testStore().getClient("mcp_unknown")).resolves.toBeUndefined();
   });
 
-  it("returns undefined for a disabled client", async () => {
-    mocks.findUnique.mockResolvedValue({ ...storedRow(), isUse: false });
-
-    await expect(testStore().getClient("mcp_generated")).resolves.toBeUndefined();
-  });
-
   it("maps a stored client to SDK client information", async () => {
-    mocks.findUnique.mockResolvedValue({ ...storedRow(), isUse: true });
+    mocks.findUnique.mockResolvedValue(storedRow());
 
     await expect(testStore().getClient("mcp_generated")).resolves.toMatchObject({
       client_id: "mcp_generated",
@@ -128,15 +121,20 @@ describe("createClientStore", () => {
     const result = await Promise.resolve(testStore().registerClient(metadata()));
 
     expect(result).not.toHaveProperty("client_secret");
-    expect(mocks.create).toHaveBeenCalledWith(
-      expect.objectContaining({
-        data: expect.objectContaining({
-          isMachine: false,
-          registrationSource: "dcr",
-          clientSecretHash: null,
-          tokenAuthMethod: "none",
-        }),
-      }),
-    );
+    expect(mocks.create).toHaveBeenCalledWith({
+      data: {
+        clientId: expect.any(String),
+        name: "테스트 클라이언트",
+        redirectUris: ["https://client.example/callback"],
+        grantTypes: ["authorization_code", "refresh_token"],
+      },
+      select: {
+        clientId: true,
+        name: true,
+        redirectUris: true,
+        grantTypes: true,
+        createdAt: true,
+      },
+    });
   });
 });

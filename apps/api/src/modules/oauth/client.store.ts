@@ -9,9 +9,9 @@ import { generateClientId } from "./token.util";
  * Dynamic Client Registration (RFC 7591) and client lookup for the MCP SDK.
  *
  * Registration is limited to **public clients** (`token_endpoint_auth_method:
- * "none"` with PKCE). Confidential clients are admin-issued, so a DCR client
- * never holds a secret that this store would have to return — which also means
- * the SDK's client authentication cannot be bypassed by a registered client.
+ * "none"` with PKCE). Every DCR client is a public client that never holds a
+ * secret, so the SDK's client authentication cannot be bypassed by a registered
+ * client.
  *
  * Registration alone grants nothing: authority exists only after a user approves
  * a grant through the consent screen.
@@ -29,7 +29,6 @@ type ClientRow = {
   name: string;
   redirectUris: string[];
   grantTypes: string[];
-  tokenAuthMethod: string;
   createdAt: Date;
 };
 
@@ -72,7 +71,7 @@ const toClientInformation = (row: ClientRow): OAuthClientInformationFull => ({
   client_name: row.name,
   redirect_uris: row.redirectUris,
   grant_types: row.grantTypes,
-  token_endpoint_auth_method: row.tokenAuthMethod,
+  token_endpoint_auth_method: "none",
   scope: OAUTH_SCOPES.join(" "),
 });
 
@@ -94,7 +93,7 @@ const toClientInformation = (row: ClientRow): OAuthClientInformationFull => ({
 export const createClientStore = (): OAuthRegisteredClientsStore => ({
   getClient: async (clientId: string): Promise<OAuthClientInformationFull | undefined> => {
     const row = await oauthDb.client.findUnique({ where: { clientId } });
-    if (row === null || !row.isUse) return undefined;
+    if (row === null) return undefined;
     return toClientInformation(row);
   },
 
@@ -132,20 +131,15 @@ export const createClientStore = (): OAuthRegisteredClientsStore => ({
     const row = await oauthDb.client.create({
       data: {
         clientId: generateClientId(),
-        clientSecretHash: null,
         name: (metadata.client_name ?? "MCP Client").slice(0, 100),
         redirectUris: metadata.redirect_uris,
         grantTypes,
-        tokenAuthMethod,
-        registrationSource: "dcr",
-        isMachine: false,
       },
       select: {
         clientId: true,
         name: true,
         redirectUris: true,
         grantTypes: true,
-        tokenAuthMethod: true,
         createdAt: true,
       },
     });

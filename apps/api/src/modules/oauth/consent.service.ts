@@ -56,16 +56,16 @@ const buildRedirect = (
  * the same RFC 8252 relaxation (loopback ports may vary).
  *
  * @param payload - Sealed payload reopened by the route.
- * @returns The client row, or `null` when it is unknown, disabled, or mismatched.
+ * @returns The client row, or `null` when it is unknown or mismatched.
  */
 const loadConsentClient = async (
   payload: ConsentPayload,
 ): Promise<{ uid: string; clientId: string } | null> => {
   const client = await oauthDb.client.findUnique({
     where: { clientId: payload.clientId },
-    select: { uid: true, clientId: true, isUse: true, redirectUris: true },
+    select: { uid: true, clientId: true, redirectUris: true },
   });
-  if (client === null || !client.isUse) return null;
+  if (client === null) return null;
   if (!client.redirectUris.some((registered) => redirectUriMatches(payload.redirectUri, registered))) {
     return null;
   }

@@ -821,21 +821,15 @@ MCP `/mcp/page-layout` 인증은 OAuth 2.1이다. 사용자 로그인·세션 �
 ### `oauth_client` (OAuthClient)
 
 등록된 OAuth 클라이언트(커넥터). **전역 엔티티**이며 회사 귀속은 `agent_grant`가 담당한다.
-DCR은 public client(`token_endpoint_auth_method=none`)만 등록하며, 기밀 클라이언트는 관리자 발급 전용이다.
+DCR은 public client(`token_endpoint_auth_method=none`)만 등록하며, 서버 자격증명(기밀/`client_credentials`) 클라이언트는 지원하지 않는다.
 
 | 컬럼 | 타입 | 설명 |
 |------|------|------|
 | uid | varchar PK | |
 | client_id | varchar **unique** | `mcp_<uuid>` |
-| client_secret_hash | varchar nullable | bcrypt — public client(PKCE)는 null |
 | name | varchar | 커넥터 표시 이름 (동의 화면에 노출) |
 | redirect_uris | varchar[] | 정확 일치 검증. https 또는 loopback http |
-| grant_types | varchar[] | authorization_code / refresh_token / client_credentials |
-| token_endpoint_auth_method | varchar | none / client_secret_post / client_secret_basic |
-| registration_source | varchar | dcr / admin |
-| is_machine | boolean | client_credentials 전용 여부 |
-| is_use | boolean default true | 비활성 시 토큰 검증이 즉시 실패 |
-| created_by_user_uid | varchar nullable | 관리자 발급자 |
+| grant_types | varchar[] | authorization_code / refresh_token (client_credentials 미지원) |
 | created_at / updated_at | timestamp | |
 
 ### `agent_grant` (AgentGrant)
@@ -881,8 +875,8 @@ Unique: `(client_uid, user_uid)`. Index: `(company_uid, is_use)`, `user_uid`.
 
 | 파일 | 연산 |
 |------|------|
-| `apps/api/src/modules/oauth/token.service.ts` | code 교환·refresh 회전·재사용 감지·CC 발급·Bearer 검증·철회 |
-| `apps/api/src/modules/oauth/grant.service.ts` | grant·기계 클라이언트 CRUD (회사 격리) |
+| `apps/api/src/modules/oauth/token.service.ts` | code 교환·refresh 회전·재사용 감지·Bearer 검증·철회 |
+| `apps/api/src/modules/oauth/grant.service.ts` | grant CRUD (회사 격리) |
 | `apps/api/src/modules/oauth/oauth.route.ts` | 동의 승인 → grant upsert + code 발급 |
 
 비고: `session_key`(라이브 세션 키)는 클라이언트 메모리에만 존재하며 DB/로그 어디에도 저장하지 않는다(D-9, C-7). 위 테이블은 OAuth 자격증명만 보관한다.

@@ -19,10 +19,8 @@ import storageRouter from "@/modules/storage/storage.route";
 import mcpRouter from "@/modules/mcp/page-layout/mcp.route";
 import { attachLiveSessionGateway } from "@/modules/editor/page-layout/live-session.ws";
 import { assertOAuthConfig } from "@/modules/oauth/config";
-import { ccTokenInterceptor } from "@/modules/oauth/cc.token";
 import { createAuthorizationServerRouter, oauthConfirmRouter } from "@/modules/oauth/oauth.route";
 import { dcrRateLimit, oauthPreAuthRateLimit } from "@/modules/oauth/rate-limit";
-import { normalizeClientCredentials } from "@/modules/oauth/client-auth.middleware";
 import { selfGrantRouter } from "@/modules/oauth/grant.route";
 import { startOAuthSweep } from "@/modules/oauth/sweep";
 
@@ -71,12 +69,13 @@ app.use("/storage", storageRouter);
 assertOAuthConfig();
 
 // OAuth 2.1 authorization server (MCP). Order is load-bearing:
-// the consent form and the client_credentials interceptor must run before the
-// SDK router, which owns /authorize and /token.
+// the consent form must run before the SDK router, which owns /authorize and
+// /token. The SDK rejects `client_credentials` itself (interactive consent
+// only), so no interceptor is needed ahead of it.
 app.use("/authorize/confirm", oauthPreAuthRateLimit, oauthConfirmRouter);
 app.use("/register", dcrRateLimit);
-app.use("/token", oauthPreAuthRateLimit, normalizeClientCredentials, ccTokenInterceptor);
-app.use("/revoke", oauthPreAuthRateLimit, normalizeClientCredentials);
+app.use("/token", oauthPreAuthRateLimit);
+app.use("/revoke", oauthPreAuthRateLimit);
 app.use(createAuthorizationServerRouter());
 startOAuthSweep();
 

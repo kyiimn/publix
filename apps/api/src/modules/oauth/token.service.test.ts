@@ -1,4 +1,3 @@
-import * as bcrypt from "bcrypt";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { MCP_RESOURCE_URL } from "./config";
 import { OAuthProtocolError } from "./errors";
@@ -7,7 +6,7 @@ import * as tokenService from "./token.service";
 
 const mocks = vi.hoisted(() => ({
   client: { findUnique: vi.fn() },
-  grant: { findUnique: vi.fn(), findFirst: vi.fn(), updateMany: vi.fn() },
+  grant: { findUnique: vi.fn(), updateMany: vi.fn() },
   code: { findUnique: vi.fn(), updateMany: vi.fn() },
   token: { findUnique: vi.fn(), create: vi.fn(), updateMany: vi.fn() },
   userInfo: { findUnique: vi.fn() },
@@ -32,10 +31,7 @@ const inAMinute = (): Date => new Date(Date.now() + 60_000);
 const enabledClient = (overrides: Record<string, unknown> = {}) => ({
   uid: "client-uid",
   clientId: "mcp_1",
-  clientSecretHash: null,
   grantTypes: ["authorization_code", "refresh_token"],
-  isMachine: false,
-  isUse: true,
   ...overrides,
 });
 
@@ -273,7 +269,7 @@ describe("verifyAccessToken", () => {
   const setupValid = (): void => {
     mocks.token.findUnique.mockResolvedValue(tokenRow());
     mocks.grant.findUnique.mockResolvedValue(usableGrant());
-    mocks.client.findUnique.mockResolvedValue({ clientId: "mcp_1", isUse: true });
+    mocks.client.findUnique.mockResolvedValue({ clientId: "mcp_1" });
     mocks.userInfo.findUnique.mockResolvedValue({
       name: "홍길동",
       dept: { companyUid: "company-1" },
@@ -338,12 +334,6 @@ describe("verifyAccessToken", () => {
     await expect(tokenService.verifyAccessToken("access-1")).resolves.toBeNull();
   });
 
-  it("rejects when the client was disabled", async () => {
-    mocks.client.findUnique.mockResolvedValue({ clientId: "mcp_1", isUse: false });
-
-    await expect(tokenService.verifyAccessToken("access-1")).resolves.toBeNull();
-  });
-
   it("does not write lastUsedAt more than once per throttle window", async () => {
     mocks.token.findUnique.mockResolvedValue(tokenRow({ lastUsedAt: new Date() }));
     mocks.grant.findUnique.mockResolvedValue(usableGrant({ lastUsedAt: new Date() }));
@@ -352,54 +342,6 @@ describe("verifyAccessToken", () => {
 
     expect(mocks.token.updateMany).not.toHaveBeenCalled();
     expect(mocks.grant.updateMany).not.toHaveBeenCalled();
-  });
-});
-
-describe("exchangeClientCredentials", () => {
-  beforeEach(() => {
-    vi.resetAllMocks();
-    mocks.token.create.mockResolvedValue({});
-    mocks.grant.findFirst.mockResolvedValue({ uid: "gr_1" });
-    mocks.grant.findUnique.mockResolvedValue(usableGrant());
-  });
-
-  const machineClient = (secretHash: string) =>
-    enabledClient({
-      isMachine: true,
-      grantTypes: ["client_credentials", "refresh_token"],
-      clientSecretHash: secretHash,
-    });
-
-  it("issues tokens for a valid machine client", async () => {
-    mocks.client.findUnique.mockResolvedValue(machineClient(bcrypt.hashSync("cs_secret", 4)));
-
-    const result = await tokenService.exchangeClientCredentials({
-      clientId: "mcp_1",
-      clientSecret: "cs_secret",
-    });
-
-    expect(result.accessToken).toHaveLength(43);
-    expect(mocks.grant.findFirst).toHaveBeenCalledWith(
-      expect.objectContaining({ where: { clientUid: "client-uid" } }),
-    );
-  });
-
-  it("rejects a wrong secret", async () => {
-    mocks.client.findUnique.mockResolvedValue(machineClient(bcrypt.hashSync("cs_secret", 4)));
-
-    await expectProtocolError(
-      tokenService.exchangeClientCredentials({ clientId: "mcp_1", clientSecret: "wrong" }),
-      "invalid_client",
-    );
-  });
-
-  it("rejects an interactive client", async () => {
-    mocks.client.findUnique.mockResolvedValue(enabledClient());
-
-    await expectProtocolError(
-      tokenService.exchangeClientCredentials({ clientId: "mcp_1", clientSecret: "cs_secret" }),
-      "invalid_client",
-    );
   });
 });
 

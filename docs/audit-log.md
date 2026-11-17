@@ -157,8 +157,8 @@ enum LogAction {
   AI_UNDO              // 에이전트 undo 요청
   AI_SESSION_ATTACH    // 페어링 승인 (scope 포함)
   AI_SESSION_DETACH    // 세션 종료
-  AI_OAUTH_CONSENT     // OAuth 동의 승인 / 기계 클라이언트 발급
-  AI_OAUTH_REVOKE      // 연결 해제 / 클라이언트 폐기
+  AI_OAUTH_CONSENT     // OAuth 동의 승인
+  AI_OAUTH_REVOKE      // 연결 해제
 }
 ```
 
@@ -548,10 +548,10 @@ if (releasedLocks.length > 0) {
 | `AI_SESSION_DETACH`  | `PageLayout`  | layoutUid | (없음) | (없음)                                              | `{ agentKey, reason }`                                                                        |
 | `AI_EDIT`            | `PageLayout`  | layoutUid | (없음) | `{ appliedOps, revision }`                          | `{ agentKey, oauthClientId, tool, intent, baseRevision, appliedRevision, historyId, targetIds, textPreview }` |
 | `AI_UNDO`            | `PageLayout`  | layoutUid | (없음) | `{ revision }`                                      | `{ agentKey, oauthClientId, historyId }`                                                      |
-| `AI_OAUTH_CONSENT`   | `AgentGrant`  | grantUid  | (없음) | `{ scopes, [userUid] }`                             | `{ agentGrantUid, oauthClientId, scopes, via: "consent"\|"machine" }`                        |
-| `AI_OAUTH_REVOKE`    | `AgentGrant`  | grantUid  | (없음) | (없음)                                              | `{ agentGrantUid, oauthClientId?, reason }` (`OAuthClient` 폐기는 entityType=OAuthClient)     |
+| `AI_OAUTH_CONSENT`   | `AgentGrant`  | grantUid  | (없음) | `{ scopes, [userUid] }`                             | `{ agentGrantUid, oauthClientId, scopes, via: "consent" }`                                   |
+| `AI_OAUTH_REVOKE`    | `AgentGrant`  | grantUid  | (없음) | (없음)                                              | `{ agentGrantUid, oauthClientId?, reason }`                                                  |
 
-**마스킹 (필수)**: access/refresh token, client secret, 세션 키는 **어떤 필드에도 기록하지 않는다**. 텍스트는 미리보기 80자 + 길이만 기록하고, `inverseOps` 내부 텍스트도 동일하게 축약한다.
+**마스킹 (필수)**: access/refresh token, 세션 키는 **어떤 필드에도 기록하지 않는다**. 텍스트는 미리보기 80자 + 길이만 기록하고, `inverseOps` 내부 텍스트도 동일하게 축약한다.
 
 ---
 

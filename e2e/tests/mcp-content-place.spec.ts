@@ -3,16 +3,15 @@ import { test, expect, type BrowserContext, type Page } from "@playwright/test";
 import { getE2eConfig, type E2eConfig } from "../lib/env";
 import {
   login,
-  issueMachineClient,
   releaseLayoutLock,
-  revokeMachineClient,
+  revokeGrant,
   getDeptUid,
   createArticle,
   createImage,
   deleteArticle,
   deleteImage,
 } from "../lib/api";
-import { connectMcp, callTool, type McpClient, type JsonResult } from "../lib/mcp";
+import { connectMcpViaConsent, callTool, type McpClient, type JsonResult } from "../lib/mcp";
 
 /**
  * End-to-end test for the Phase B MCP tools — content query
@@ -51,7 +50,7 @@ test.describe.serial("MCP 콘텐츠 조회·Place Gun 배치", () => {
   let context: BrowserContext;
   let page: Page;
   let accessToken = "";
-  let machineClientUid = "";
+  let grantUid = "";
   let sessionKey = "";
   let revision = 0;
   let pageId = "";
@@ -212,9 +211,12 @@ test.describe.serial("MCP 콘텐츠 조회·Place Gun 배치", () => {
     accessToken = await login(cfg.apiUrl, cfg.loginId, cfg.password);
     await releaseLayoutLock(cfg.apiUrl, accessToken, cfg.layoutUid);
 
-    const machineClient = await issueMachineClient(cfg.apiUrl, accessToken);
-    machineClientUid = machineClient.uid;
-    mcp = await connectMcp(cfg.apiUrl, machineClient.clientId, machineClient.clientSecret);
+    const consent = await connectMcpViaConsent(browser, cfg.apiUrl, {
+      loginId: cfg.loginId,
+      password: cfg.password,
+    });
+    mcp = consent.mcp;
+    grantUid = consent.grantUid;
 
     // 지면 조건 도출 (빈 지면·세션 attach 이전에도 layout 메타데이터는 반환된다)
     const cond = await callTool(mcp.client, "layout.content.articles", { layoutUid: cfg.layoutUid });
@@ -381,8 +383,8 @@ test.describe.serial("MCP 콘텐츠 조회·Place Gun 배치", () => {
     await mcp?.close().catch(() => undefined);
     await context?.close().catch(() => undefined);
     if (cfg !== undefined && accessToken !== "") {
-      if (machineClientUid !== "") {
-        await revokeMachineClient(cfg.apiUrl, accessToken, machineClientUid).catch(() => undefined);
+      if (grantUid !== "") {
+        await revokeGrant(cfg.apiUrl, accessToken, grantUid).catch(() => undefined);
       }
       await releaseLayoutLock(cfg.apiUrl, accessToken, cfg.layoutUid).catch(() => undefined);
     }

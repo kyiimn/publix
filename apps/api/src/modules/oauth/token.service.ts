@@ -1,4 +1,3 @@
-import * as bcrypt from "bcrypt";
 import type { AuthInfo } from "@modelcontextprotocol/sdk/server/auth/types.js";
 import type { AgentScope } from "@publix/dto";
 import { prisma } from "@publix/db";
@@ -30,10 +29,7 @@ export type IssuedTokens = {
 type ClientRow = {
   uid: string;
   clientId: string;
-  clientSecretHash: string | null;
   grantTypes: string[];
-  isMachine: boolean;
-  isUse: boolean;
 };
 
 /** Persisted grant columns the token service depends on. */
@@ -116,7 +112,7 @@ export const resolveScopes = (grantScopes: string[], requested?: string[]): Agen
  *
  * @param clientId - Public client identifier.
  * @returns The client row.
- * @throws {OAuthProtocolError} `invalid_client` when the client is unknown or disabled.
+ * @throws {OAuthProtocolError} `invalid_client` when the client is unknown.
  */
 const requireClient = async (clientId: string): Promise<ClientRow> => {
   const client = await oauthDb.client.findUnique({
@@ -124,14 +120,11 @@ const requireClient = async (clientId: string): Promise<ClientRow> => {
     select: {
       uid: true,
       clientId: true,
-      clientSecretHash: true,
       grantTypes: true,
-      isMachine: true,
-      isUse: true,
     },
   });
-  if (client === null || !client.isUse) {
-    throw new OAuthProtocolError("invalid_client", "Unknown or disabled client");
+  if (client === null) {
+    throw new OAuthProtocolError("invalid_client", "Unknown client");
   }
   return client;
 };
@@ -378,53 +371,6 @@ export const exchangeRefresh = async (input: {
 };
 
 /**
- * Issues a token pair for a confidential machine client.
- *
- * @param input - Client credentials and optional resource.
- * @returns The issued token pair.
- * @throws {OAuthProtocolError} `invalid_client` for wrong credentials or a non-machine client.
- *
- * @example
- * ```typescript
- * const tokens = await exchangeClientCredentials({ clientId, clientSecret });
- * ```
- */
-export const exchangeClientCredentials = async (input: {
-  clientId: string;
-  clientSecret: string;
-  resource?: string;
-}): Promise<IssuedTokens> => {
-  const client = await requireClient(input.clientId);
-  if (!client.isMachine || client.clientSecretHash === null) {
-    throw new OAuthProtocolError("invalid_client", "Client is not allowed to use client_credentials");
-  }
-  if (!client.grantTypes.includes("client_credentials")) {
-    throw new OAuthProtocolError("invalid_client", "Client is not allowed to use client_credentials");
-  }
-
-  const secretMatches = await bcrypt.compare(input.clientSecret, client.clientSecretHash);
-  if (!secretMatches) {
-    throw new OAuthProtocolError("invalid_client", "Invalid client credentials");
-  }
-
-  const resource = normalizeResource(input.resource);
-  const grantRef = await oauthDb.grant.findFirst({
-    where: { clientUid: client.uid },
-    orderBy: { createdAt: "asc" },
-    select: { uid: true },
-  });
-  if (grantRef === null) throw new OAuthProtocolError("invalid_grant", "No grant for this client");
-
-  const usable = await requireGrant(grantRef.uid);
-  return issueTokens({
-    grant: usable,
-    clientUid: client.uid,
-    scopes: resolveScopes(usable.scopes),
-    resource,
-  });
-};
-
-/**
  * Verifies a bearer token for the resource server.
  *
  * Re-reads the token, grant, client, and delegating user on every call, so
@@ -468,14 +414,14 @@ export const verifyAccessToken = async (raw: string): Promise<AuthInfo | null> =
   const [client, user] = await Promise.all([
     oauthDb.client.findUnique({
       where: { uid: row.clientUid },
-      select: { clientId: true, isUse: true },
+      select: { clientId: true },
     }),
     prisma.userInfo.findUnique({
       where: { uid: grant.userUid },
       select: { name: true, dept: { select: { companyUid: true } } },
     }),
   ]);
-  if (client === null || !client.isUse) return null;
+  if (client === null) return null;
   if (user === null || user.dept.companyUid !== grant.companyUid) return null;
 
   await touchLastUsed(row.uid, row.lastUsedAt, grant.uid, grant.lastUsedAt, now);

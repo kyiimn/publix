@@ -1,13 +1,8 @@
 import { randomUUID } from "node:crypto";
 import { test, expect, type BrowserContext, type Page } from "@playwright/test";
 import { getE2eConfig, type E2eConfig } from "../lib/env";
-import {
-  login,
-  issueMachineClient,
-  releaseLayoutLock,
-  revokeMachineClient,
-} from "../lib/api";
-import { connectMcp, callTool, type McpClient, type JsonResult } from "../lib/mcp";
+import { login, releaseLayoutLock, revokeGrant } from "../lib/api";
+import { connectMcpViaConsent, callTool, type McpClient, type JsonResult } from "../lib/mcp";
 
 /**
  * End-to-end MCP surface test: drives the real token-issuance flow, opens the
@@ -175,7 +170,7 @@ test.describe.serial("MCP 도구 전체 검증 (crossPage 제외)", () => {
   let context: BrowserContext;
   let page: Page;
   let accessToken = "";
-  let machineClientUid = "";
+  let grantUid = "";
   let sessionKey = "";
   let revision = 0;
   let pageId = "";
@@ -249,10 +244,12 @@ test.describe.serial("MCP 도구 전체 검증 (crossPage 제외)", () => {
     accessToken = await login(cfg.apiUrl, cfg.loginId, cfg.password);
     await releaseLayoutLock(cfg.apiUrl, accessToken, cfg.layoutUid);
 
-    const machineClient = await issueMachineClient(cfg.apiUrl, accessToken);
-    machineClientUid = machineClient.uid;
-
-    mcp = await connectMcp(cfg.apiUrl, machineClient.clientId, machineClient.clientSecret);
+    const consent = await connectMcpViaConsent(browser, cfg.apiUrl, {
+      loginId: cfg.loginId,
+      password: cfg.password,
+    });
+    mcp = consent.mcp;
+    grantUid = consent.grantUid;
 
     // 브라우저로 지면 열기
     context = await browser.newContext();
@@ -301,8 +298,8 @@ test.describe.serial("MCP 도구 전체 검증 (crossPage 제외)", () => {
     await mcp?.close().catch(() => undefined);
     await context?.close().catch(() => undefined);
     if (cfg !== undefined && accessToken !== "") {
-      if (machineClientUid !== "") {
-        await revokeMachineClient(cfg.apiUrl, accessToken, machineClientUid).catch(() => undefined);
+      if (grantUid !== "") {
+        await revokeGrant(cfg.apiUrl, accessToken, grantUid).catch(() => undefined);
       }
       await releaseLayoutLock(cfg.apiUrl, accessToken, cfg.layoutUid).catch(() => undefined);
     }

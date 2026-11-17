@@ -39,7 +39,6 @@ const request = { method: "POST", route: "/authorize/confirm" };
 const clientRow = (overrides: Record<string, unknown> = {}) => ({
   uid: "client-row-1",
   clientId: "mcp_1",
-  isUse: true,
   redirectUris: ["https://client.example/callback"],
   ...overrides,
 });

@@ -877,23 +877,16 @@ model Log {
   @@map("log")
 }
 
-/// OAuth 2.1 클라이언트(커넥터). 대화형(public + PKCE)과 기계형(confidential) 모두.
+/// OAuth 2.1 클라이언트(커넥터). 대화형(public + PKCE) 전용.
 /// client 는 전역 엔티티이며 회사 귀속은 grant 가 담당한다.
-/// clientSecretHash 는 confidential client 만 값을 가지며 public client 는 null 이다.
 model OAuthClient {
-  uid                String   @id @default(uuid())
-  clientId           String   @unique @map("client_id")
-  clientSecretHash   String?  @map("client_secret_hash")
-  name               String
-  redirectUris       String[] @map("redirect_uris")
-  grantTypes         String[] @map("grant_types")
-  tokenAuthMethod    String   @map("token_auth_method")
-  registrationSource String   @map("registration_source")
-  isMachine          Boolean  @default(false) @map("is_machine")
-  isUse              Boolean  @default(true) @map("is_use")
-  createdByUserUid   String?  @map("created_by_user_uid")
-  createdAt          DateTime @default(now()) @map("created_at")
-  updatedAt          DateTime @updatedAt @map("updated_at")
+  uid          String   @id @default(uuid())
+  clientId     String   @unique @map("client_id")
+  name         String
+  redirectUris String[] @map("redirect_uris")
+  grantTypes   String[] @map("grant_types")
+  createdAt    DateTime @default(now()) @map("created_at")
+  updatedAt    DateTime @updatedAt @map("updated_at")
 
   @@map("oauth_client")
 }

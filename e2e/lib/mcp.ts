@@ -1,5 +1,7 @@
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
+import { type Browser } from "@playwright/test";
+import { obtainAgentToken, type AgentCredentials } from "./oauth";
 
 /**
  * Minimal MCP client wrapper for the E2E spec, mirroring the SDK usage in
@@ -16,26 +18,19 @@ export type McpClient = {
 export type JsonResult = Record<string, unknown>;
 
 /**
- * Connects an MCP client to the API's `/mcp` endpoint with a long-lived
- * bearer token obtained through the client_credentials grant.
+ * Connects an MCP client to the API's `/mcp` endpoint with an agent bearer token.
  *
  * @param apiUrl - API server origin.
- * @param clientId - Machine client id.
- * @param clientSecret - Machine client secret (plaintext, issued once).
+ * @param accessToken - Agent access token (from the consent flow).
  * @returns The connected client and its close handle.
- * @throws {Error} When the token exchange or the transport fails.
+ * @throws {Error} When the transport fails to connect.
  *
  * @example
  * ```typescript
- * const mcp = await connectMcp(apiUrl, client.clientId, client.clientSecret);
+ * const mcp = await connectMcp(apiUrl, accessToken);
  * ```
  */
-export const connectMcp = async (
-  apiUrl: string,
-  clientId: string,
-  clientSecret: string,
-): Promise<McpClient> => {
-  const accessToken = await fetchAccessToken(apiUrl, clientId, clientSecret);
+export const connectMcp = async (apiUrl: string, accessToken: string): Promise<McpClient> => {
   const client = new Client({ name: "publix-e2e", version: "0.1.0" });
   const transport = new StreamableHTTPClientTransport(new URL(`${apiUrl}/mcp/page-layout`), {
     requestInit: { headers: { authorization: `Bearer ${accessToken}` } },
@@ -45,33 +40,47 @@ export const connectMcp = async (
 };
 
 /**
- * Exchanges machine-client credentials for an access token.
+ * Drives the browser consent flow, then connects an MCP client with the issued
+ * agent token.
  *
+ * `close()` closes only the MCP client; the consent grant is not revoked here —
+ * the caller is responsible for revoking it afterwards via `revokeGrant` using
+ * the returned `grantUid`.
+ *
+ * @param browser - Playwright browser used for the consent context.
  * @param apiUrl - API server origin.
- * @param clientId - Machine client id.
- * @param clientSecret - Machine client secret.
- * @returns The bearer token.
- * @throws {Error} When the token endpoint rejects the client.
+ * @param credentials - Human login id and password for the approving session.
+ * @param options - Optional overrides (e.g. `scopes`).
+ * @returns The connected client, grant uid, public client id, and a close handle.
+ * @throws {Error} When consent or the MCP connection fails.
+ *
+ * @example
+ * ```typescript
+ * const { mcp, grantUid } = await connectMcpViaConsent(browser, apiUrl, credentials);
+ * ```
  */
-const fetchAccessToken = async (
+export const connectMcpViaConsent = async (
+  browser: Browser,
   apiUrl: string,
-  clientId: string,
-  clientSecret: string,
-): Promise<string> => {
-  const basic = Buffer.from(`${clientId}:${clientSecret}`).toString("base64");
-  const res = await fetch(`${apiUrl}/token`, {
-    method: "POST",
-    headers: {
-      "content-type": "application/x-www-form-urlencoded",
-      authorization: `Basic ${basic}`,
-    },
-    body: new URLSearchParams({ grant_type: "client_credentials" }).toString(),
-  });
-  const body = (await res.json()) as { access_token?: unknown; error?: unknown };
-  if (!res.ok || typeof body.access_token !== "string") {
-    throw new Error(`token exchange failed (${String(res.status)}): ${JSON.stringify(body)}`);
-  }
-  return body.access_token;
+  credentials: AgentCredentials,
+  options?: { scopes?: string },
+): Promise<{
+  mcp: McpClient;
+  grantUid: string;
+  clientId: string;
+  close: () => Promise<void>;
+}> => {
+  const token = await obtainAgentToken(browser, apiUrl, credentials, options);
+  // The consent browser context and callback server are no longer needed once
+  // the code has been exchanged; only the agent token carries forward.
+  await token.close().catch(() => undefined);
+  const mcp = await connectMcp(apiUrl, token.accessToken);
+  return {
+    mcp,
+    grantUid: token.grantUid,
+    clientId: token.clientId,
+    close: (): Promise<void> => mcp.close(),
+  };
 };
 
 /**

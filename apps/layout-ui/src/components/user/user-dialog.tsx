@@ -1,6 +1,6 @@
 import * as React from 'react';
 import { z } from 'zod';
-import type { UserResponse, DeptResponse, MediaResponse, AgentGrantResponse, MachineClientResponse, IssuedMachineClientResponse, AgentScope } from '@publix/dto';
+import type { UserResponse, DeptResponse, MediaResponse } from '@publix/dto';
 import {
   AlertDialog,
   AlertDialogAction,
@@ -27,13 +27,8 @@ import {
   SelectTrigger,
   SelectValue,
   Separator,
-  Tabs,
-  TabsContent,
-  TabsList,
-  TabsTrigger,
 } from '@publix/ui';
 import { useSelectDefault } from '@/hooks/use-select-default';
-import { AgentConnectionTab } from './agent-connection-tab';
 
 type LoginIdCheckState =
   | { status: 'idle' }
@@ -98,16 +93,6 @@ interface UserDialogProps {
   onCheckLoginId: (loginId: string) => Promise<boolean>;
   onSubmit: (data: UserForm | UserEditForm, isEdit: boolean, userUid?: string) => Promise<void>;
   onDelete: (userUid: string) => Promise<void>;
-  grants: AgentGrantResponse[];
-  machineClients: MachineClientResponse[];
-  connectionsLoading: boolean;
-  connectionsError: string | null;
-  issuedMachineClient: IssuedMachineClientResponse | null;
-  onIssueMachineClient: (userUid: string, input: { name: string; scopes: AgentScope[] }) => Promise<void>;
-  onToggleMachineClient: (client: MachineClientResponse) => Promise<void>;
-  onDeleteMachineClient: (client: MachineClientResponse) => Promise<void>;
-  onRevokeGrant: (grant: AgentGrantResponse) => Promise<void>;
-  onDismissIssuedMachineClient: () => void;
 }
 
 export function UserDialog({
@@ -121,16 +106,6 @@ export function UserDialog({
   onCheckLoginId,
   onSubmit,
   onDelete,
-  grants,
-  machineClients,
-  connectionsLoading,
-  connectionsError,
-  issuedMachineClient,
-  onIssueMachineClient,
-  onToggleMachineClient,
-  onDeleteMachineClient,
-  onRevokeGrant,
-  onDismissIssuedMachineClient,
 }: UserDialogProps): React.ReactElement {
   const isEdit = user !== undefined;
 
@@ -157,7 +132,6 @@ export function UserDialog({
   const [deleteAlertOpen, setDeleteAlertOpen] = React.useState(false);
   const [loginIdCheck, setLoginIdCheck] = React.useState<LoginIdCheckState>({ status: 'idle' });
   const [loading, setLoading] = React.useState(false);
-  const [activeTab, setActiveTab] = React.useState<'info' | 'keys'>('info');
   const setDeptUid = React.useCallback((value: React.SetStateAction<string>) => {
     setForm((prev) => ({ ...prev, deptUid: typeof value === 'function' ? value(prev.deptUid ?? '') : value }));
   }, []);
@@ -238,7 +212,6 @@ export function UserDialog({
     setError(null);
     setSubmitting(false);
     setLoginIdCheck({ status: 'idle' });
-    setActiveTab('info');
   }, [open, user, onLoadData]);
 
   const handleCheckLoginId = React.useCallback(async () => {
@@ -547,7 +520,7 @@ export function UserDialog({
           onOpenChange(v);
         }
       }} disablePointerDismissal>
-        <DialogContent className="sm:max-w-4xl" disablePointerDismissal showCloseButton={false}>
+        <DialogContent className="sm:max-w-lg" disablePointerDismissal showCloseButton={false}>
           <DialogHeader>
             <DialogTitle>{isEdit ? '사용자 수정' : '사용자 추가'}</DialogTitle>
             <DialogDescription>
@@ -561,30 +534,6 @@ export function UserDialog({
           )}
           {loading ? (
             <div className="flex items-center justify-center py-8 text-muted-foreground">불러오는 중...</div>
-          ) : isEdit ? (
-            <Tabs value={activeTab} onValueChange={(value) => setActiveTab(value as 'info' | 'keys')} className="gap-4">
-              <TabsList>
-                <TabsTrigger value="info">기본 정보</TabsTrigger>
-                <TabsTrigger value="keys">에이전트 키</TabsTrigger>
-              </TabsList>
-              <TabsContent value="info" className="m-0">
-                {userForm}
-              </TabsContent>
-              <TabsContent value="keys" className="m-0">
-                <AgentConnectionTab
-                  grants={grants}
-                  machineClients={machineClients}
-                  loading={connectionsLoading}
-                  error={connectionsError}
-                  issued={issuedMachineClient}
-                  onIssueMachineClient={(input) => onIssueMachineClient(user!.uid, input)}
-                  onToggleMachineClient={onToggleMachineClient}
-                  onDeleteMachineClient={onDeleteMachineClient}
-                  onRevokeGrant={onRevokeGrant}
-                  onDismissIssued={onDismissIssuedMachineClient}
-                />
-              </TabsContent>
-            </Tabs>
           ) : (
             userForm
           )}
@@ -595,11 +544,9 @@ export function UserDialog({
               </Button>
             )}
             <DialogClose render={<Button variant="outline" />}>취소</DialogClose>
-            {(!isEdit || activeTab === 'info') && (
-              <Button type="submit" form="user-form" disabled={submitting}>
-                {submitting ? '저장 중...' : '저장'}
-              </Button>
-            )}
+            <Button type="submit" form="user-form" disabled={submitting}>
+              {submitting ? '저장 중...' : '저장'}
+            </Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>

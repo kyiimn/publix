@@ -375,7 +375,7 @@ routing 또는 (b) pub/sub(Redis 도입은 별도 결정) 중 선택한다.
 서버를 통과해 그대로 MCP 오류로 전파된다.
 
 인증 실패는 위 도구 오류 표가 아니라 **RFC 6750** 형식으로 응답한다(`401` +
-`WWW-Authenticate: Bearer error="invalid_token", resource_metadata="…"`). grant/토큰/클라이언트 회수는
+`WWW-Authenticate: Bearer error="invalid_token", resource_metadata="…"`). grant/토큰 회수는
 다음 요청부터 즉시 적용된다.
 
 ---
@@ -479,7 +479,7 @@ selection을 제어하지 않는다. 기존 `textFrame.content`/`data` setter +
 
 ## 6. 인증·인가
 
-### 6.1 자격증명 3계층
+### 6.1 자격증명 계층
 
 | 계층 | 주체 | 수명 | 발급/검증 |
 |---|---|---|---|
@@ -508,17 +508,14 @@ model AgentGrant {
 
 - 클라이언트(`oauth_client`)는 **전역** 엔티티이고, 회사·사용자 귀속과 scope·활성 상태는 `agent_grant`가 담는다.
 - 대화형 커넥터는 DCR로 등록한 public client(PKCE)이며, 사용자가 동의할 때 grant가 생성된다.
-- 기계 클라이언트는 관리자가 `/admin/oauth/clients`로 발급하며 client ↔ grant가 1:1이다(`client_credentials`에는 사용자 개념이 없으므로).
 - 스키마 변경 시 `docs/db-schema.md` 동기화 의무는 기존과 동일하다.
 
 **관리 표면** (D-26 후계):
 
 | 표면 | 경로 | UI | 설명 |
 |---|---|---|---|
-| 관리자 | `/admin/oauth/{grants,clients}` | 사용자 수정 다이얼로그 **"연결" 탭** | 연결 목록·해제, 기계 클라이언트 발급(secret 1회)·중지·폐기. `requireCompanyScope` + 회사 격리 |
+| 관리자 | `/admin/oauth/grants` | — (관리자 UI 미노출) | 연결 목록·해제. `requireCompanyScope` + 회사 격리 |
 | 셀프서비스 | `/agent/grants` (`GET`/`DELETE`) | 사이드바 **"MCP 관리"** 다이얼로그 | 쿠키 `authenticate` 필수. 자기 연결만 목록·해제 |
-
-- 발급 시 client secret 평문은 **1회만** 반환되고 DB에는 bcrypt 해시만 저장된다.
 
 ### 6.3 인증 (OAuth 2.1 Bearer)
 
@@ -536,7 +533,7 @@ model AgentGrant {
 - refresh는 매 갱신 회전하고, 회전된 토큰 재사용은 family 전체 폐기로 처리한다.
 - `resource`(RFC 8707)는 `MCP_RESOURCE_URL`로 고정되며 RS가 audience를 검증한다.
 - 동의 화면은 로그인 폼을 띄우지 않는다 — 세션 생성/회전이 중복 로그인 정책을 침범하기 때문이다. 세션이 없으면 안내 후 종료한다.
-- 회수(토큰·grant·client)는 다음 요청부터 즉시 적용된다.
+- 회수(토큰·grant)는 다음 요청부터 즉시 적용된다.
 
 ### 6.4 세션 페어링 (에이전트 주도 승인 + 메모리 세션 키)
 
@@ -577,10 +574,9 @@ model AgentGrant {
 | POST | `/register` | none (IP 예산) | Dynamic Client Registration (RFC 7591) |
 | GET | `/authorize` | `access_token`/`refresh_token` 쿠키 (**읽기 전용**) | 동의 화면 |
 | POST | `/authorize/confirm` | 동의 폼 + CSRF | grant upsert + authorization code 발급 |
-| POST | `/token` | PKCE / Basic(기밀) | code·refresh·client_credentials 교환 |
-| POST | `/revoke` | Basic/공개 client | 토큰 철회 (RFC 7009) |
+| POST | `/token` | PKCE | code·refresh 교환 |
+| POST | `/revoke` | 공개 client | 토큰 철회 (RFC 7009) |
 | GET/PATCH/DELETE | `/admin/oauth/grants[/:uid]` | cookie + admin | 회사 grant 목록·수정·해제 |
-| GET/POST/PATCH/DELETE | `/admin/oauth/clients[/:uid]` | cookie + admin | 기계 클라이언트 목록·발급(secret 1회)·중지·폐기 |
 | GET/DELETE | `/agent/grants[/:uid]` | cookie | 내 연결 목록·해제 |
 | POST | `/mcp/page-layout` | Bearer | MCP Streamable HTTP (무상태) |
 | WS | `/ws/page-layout` (upgrade) | `access_token` 쿠키 | 편집기 라이브 세션 게이트웨이 |
@@ -594,9 +590,6 @@ model AgentGrant {
   `400 invalid_client_metadata`로 응답한다. secret을 돌려줄 수 없는 조합을 등록 단계에서 차단한다.
 - **redirect URI**: `https` 또는 loopback `http`. authorize와 confirm **모두** 같은 규칙으로
   재검증하며, RFC 8252에 따라 loopback은 포트만 완화한다(스킴·호스트·경로·쿼리는 일치).
-- **기밀 클라이언트**는 관리자 발급 전용(`client_secret_basic`, client ↔ grant 1:1).
-  `/token`·`/revoke`의 `normalizeClientCredentials`가 Basic을 bcrypt로 검증해 body로 투영한다.
-  secret 없이 `client_id`만 보내는 기밀 클라이언트 요청은 거부된다.
 - **등록 상한**: IP당 `OAUTH_DCR_IP_PER_HOUR`(기본 10/시간, 초기 버스트 10) + 전역 `OAUTH_MAX_CLIENTS`(기본 200).
 
 ### 6.9 토큰 수명·정리·폐기
@@ -612,7 +605,7 @@ model AgentGrant {
 | `lastUsedAt` | 60초 스로틀 갱신 (토큰·grant) |
 
 **폐기 의미론**: 모든 Bearer 요청은 `oauth_token` → `agent_grant` → `oauth_client` → `user_info`를
-재조회한다. 따라서 토큰 철회, grant 비활성/만료/회수, client 비활성, 담당 사용자의 회사 이동은
+재조회한다. 따라서 토큰 철회, grant 비활성/만료/회수, 담당 사용자의 회사 이동은
 **다음 요청부터 401**로 적용된다. 회전된 refresh를 다시 제출하면 family 전체를 폐기한다.
 
 ---
@@ -639,8 +632,8 @@ model AgentGrant {
 | 세션 종료 (detach) | `AGENT` | `AI_SESSION_DETACH` | 전체 페어링 에이전트 순회 + `reason` 기록 |
 | 쓰기 도구 1회 | `AGENT` | `AI_EDIT` | metadata: `tool`·`intent`·`baseRevision`·`appliedRevision`·`historyId`·`targetIds`·`textPreview`(80자+길이) |
 | 에이전트 undo | `AGENT` | `AI_UNDO` | `historyId` 기록 |
-| OAuth 동의 / 기계 클라이언트 발급 | `AGENT` | `AI_OAUTH_CONSENT` | metadata: `agentGrantUid`·`oauthClientId`·`scopes`·`via` |
-| 연결 해제 / 클라이언트 폐기 | `AGENT` | `AI_OAUTH_REVOKE` | metadata: `agentGrantUid`/`oauthClientId`·`reason` |
+| OAuth 동의 | `AGENT` | `AI_OAUTH_CONSENT` | metadata: `agentGrantUid`·`oauthClientId`·`scopes`·`via` |
+| 연결 해제 | `AGENT` | `AI_OAUTH_REVOKE` | metadata: `agentGrantUid`/`oauthClientId`·`reason` |
 | 읽기 도구 | — | — | **로깅 안 함** (기존 "읽기 로깅 안 함" 규약) |
 
 - actor: `userUid` = 위임 사용자(`AgentGrant.userUid`), 에이전트 식별은 `metadata.agentKey`/`oauthClientId`.
@@ -722,8 +715,8 @@ skills/publix-layout/
 | `apps/api/src/modules/mcp/page-layout/session-resources.ts` | 세션 ResourceTemplate 3종 (`?sessionKey` 검증) |
 | `apps/api/src/modules/mcp/page-layout/layout-skill.content.ts` | SKILL 미러 리소스 (`skills/publix-layout/references/*.md` SSOT 읽기 + 폴백) |
 | `apps/api/src/modules/oauth/{config,errors,token.util,db}.ts` | 설정·RFC 6749 에러·opaque 토큰 primitives |
-| `apps/api/src/modules/oauth/{provider,client.store,cc.token,oauth.route}.ts` | AS — 동의·DCR·토큰 교환·CC 인터셉터 |
-| `apps/api/src/modules/oauth/{token.service,grant.service,grant.controller,grant-self.controller}.ts` | 토큰 수명주기·grant/기계 클라이언트 관리 |
+| `apps/api/src/modules/oauth/{provider,client.store,oauth.route}.ts` | AS — 동의·DCR·토큰 교환 |
+| `apps/api/src/modules/oauth/{token.service,grant.service,grant.controller,grant-self.controller}.ts` | 토큰 수명주기·grant 관리 |
 | `apps/api/src/modules/oauth/{bearer,verifier,session-probe}.ts` | RS 미들웨어 · SDK verifier · 읽기 전용 세션 검증 |
 | `apps/api/src/modules/agent/agent-rate-limit.middleware.ts` | 인증 후 grant별 토큰 버킷 |
 | `apps/api/src/modules/editor/page-layout/live-session.gateway.ts` | `LiveSessionHub` — 세션 레지스트리, req/res 상관, revision, 타임아웃/취소, idempotency |
@@ -733,7 +726,7 @@ skills/publix-layout/
 | `packages/dto/src/agent/layout-op.response.ts` | `ApplyResult` |
 | `packages/dto/src/agent/tool.schema.ts` | 도구 입출력 공통 래퍼 + 도구별 args |
 | `packages/dto/src/agent/summary.response.ts` | `DocumentSummary`/`PageSummary`/`FrameSummary` |
-| `packages/dto/src/oauth/{scopes,oauth-client.schema,agent-grant.schema,agent-grant.response}.ts` | OAuth 스코프·기계 클라이언트·grant 계약 |
+| `packages/dto/src/oauth/{scopes,agent-grant.schema,agent-grant.response}.ts` | OAuth 스코프·grant 계약 |
 | `packages/core/src/lib/error-codes.ts` | AGENT 오류 코드 17종 + 한국어 메시지 |
 | `packages/db/prisma/schema.prisma` | `OAuthClient`/`AgentGrant`/`OAuthAuthorizationCode`/`OAuthToken` + `LogModule.AGENT` + `LogAction.AI_*` 6종 |
 | `apps/layout-ui/src/lib/live-session-client.ts` | WS 접속/재연결, summary 유지, 서버 req 처리, 세션 키·scope 검증, `placeGun.place` 사전 resolve 오케스트레이션 |
@@ -743,7 +736,6 @@ skills/publix-layout/
 | `apps/layout-ui/src/lib/document-walk.ts` | `DocumentData` 순회 공용 모듈 (`walkDocumentNodes`/`collectFrames`/`containsId`) |
 | `apps/layout-ui/src/lib/editor-commands.ts` | op → 엔진 API 번역, 이벤트 보정, undo 1건, 배치 원자성(롤백), `buildTextCharRects` |
 | `apps/layout-ui/src/components/editor/agent-activity-panel.tsx` | 페어링 승인(Y/N+scope), 파괴 op 승인, 도구 로그 |
-| `apps/layout-ui/src/components/user/agent-connection-tab.tsx` | 관리자 — 사용자 수정 다이얼로그 "연결" 탭 |
 | `apps/layout-ui/src/components/user/mcp-management-dialog.tsx` | 셀프서비스 — 사이드바 사용자 메뉴 "MCP 관리" 다이얼로그 |
 | `apps/layout-ui/src/hooks/editor/use-editor-history.ts` | 스냅샷 메타(id/actor/label) — 사람 undo 로직은 무수정 |
 | `apps/layout-ui/vite.config.ts` | dev 프록시 `/api` `ws: true` |
@@ -778,7 +770,7 @@ skills/publix-layout/
 | WS 필수 | 프록시·LB가 WebSocket을 허용해야 한다. 차단 시 에이전트 미지원 (폴백 없음) |
 | 단일 인스턴스 | `LiveSessionHub`·레이트리밋이 인메모리다. 수평 확장 전에 §3.5 결정 필요 |
 | 세션 키 무상태 | 서버 재시작 시 진행 중 요청은 실패하지만 페어링은 클라 메모리에 살아있다 — 클라 재접속으로 복구 |
-| HTTPS | OAuth Bearer 토큰·client secret은 TLS 구간에서만 전송된다. HTTP 운영 금지 |
+| HTTPS | OAuth Bearer 토큰은 TLS 구간에서만 전송된다. HTTP 운영 금지 |
 
 ---
 
@@ -790,8 +782,8 @@ skills/publix-layout/
 
 | 영역 | 커버리지 |
 |---|---|
-| API — OAuth | 인증 코드 단일사용·만료·PKCE, refresh 회전·재사용 시 family 폐기, CC 발급·refresh, Bearer 재검증(폐기·grant/client 비활성·audience·scope 축소), DCR 검증, 동의 폼 HMAC/만료/CSRF, 읽기 전용 세션 검증(회전 없음), sweep 컷오프 |
-| API — SDK 통합 | 실제 Express + SDK 핸들러로 `register → authorize → confirm → token → revoke → bearer` 전 구간, 기계 클라이언트 Basic 인증·refresh, RFC 8252 loopback 포트 완화 |
+| API — OAuth | 인증 코드 단일사용·만료·PKCE, refresh 회전·재사용 시 family 폐기, Bearer 재검증(폐기·grant 비활성·audience·scope 축소), DCR 검증, 동의 폼 HMAC/만료/CSRF, 읽기 전용 세션 검증(회전 없음), sweep 컷오프 |
+| API — SDK 통합 | 실제 Express + SDK 핸들러로 `register → authorize → confirm → token → revoke → bearer` 전 구간, 동의 플로우(PKCE)와 철회 즉시성, RFC 8252 loopback 포트 완화 |
 | API — MCP | 도구 등록 44종·스키마 검증·매개변수 거부·`placeGun` op 포워딩/감사, WS 게이트웨이(요청 상관·타임아웃·다중 페어링), 콘텐츠 조회(지면 조건 정규화·preset/override/isFixed), 매체 종속 코드 조회, SKILL 로더 |
 | layout-ui | 명령 어댑터(op 적용·`inverseOps`·배치 원자성·실행 실패 롤백·락업/역할 가드·`placeGun.place` role/충돌/부분주입 정책), 라이브 세션 클라이언트(중첩 프레임 스코프 `framePath` 판정·undo idempotency·`activePage` 송신·place op 사전 resolve 실패 응답), place-gun resolver(UID fetch·조건 검증·isFixed 예외), D-23 읽기 사실(엔진 주입 시그니처로 laid-out rect 실측 — DOM 렌더링 없이) |
 
@@ -810,9 +802,9 @@ e2e/
 ├── playwright.config.ts   # 직렬 1워커, .env 로드, 실패 trace
 ├── tsconfig.json
 ├── lib/
-│   ├── api.ts             # 로그인·기계 클라이언트 발급/폐기·락 해제 REST 헬퍼
+│   ├── api.ts             # 로그인·grant 철회·락 해제 REST 헬퍼
 │   ├── env.ts             # E2E_* 환경변수 로드·필수값 검증
-│   └── mcp.ts             # client_credentials 토큰 교환 + Bearer MCP 클라이언트
+│   └── mcp.ts             # 브라우저 동의 플로우로 획득한 Bearer MCP 클라이언트
 └── tests/
     ├── mcp-layout.spec.ts        # 도구 시나리오
     ├── mcp-content-place.spec.ts # 콘텐츠 조회·Place Gun 배치
@@ -822,14 +814,15 @@ e2e/
 **시나리오 흐름** (`beforeAll` — 실제 API + 브라우저 UI 기동):
 
 1. 사용자 로그인 → `access_token` 쿠키 획득, 대상 지면의 기존 락 해제
-2. 관리 API로 기계 클라이언트 발급 (`POST /admin/oauth/clients`, secret 1회 수령)
-3. `/token`(client_credentials)으로 access 토큰 획득 후 Bearer로 `POST /mcp/page-layout` 접속
-4. 브라우저 컨텍스트에 쿠키 주입 → 지면 열기 → `x-layout-document` 대기
-5. `layout.session.attach`(비동기) ↔ UI **승인** 버튼 클릭 → `sessionKey` 획득 (실제 페어링 UX 검증)
-6. `document.summary`/`session.info`로 기준 revision·pageId 확보, fixture 프레임 생성
-7. 읽기 전반 + 쓰기 도구(move/resize/setProps/reorder/create/텍스트·이미지·표/스레드/락업/
+2. MCP 클라이언트 DCR 등록(`POST /register`) → public client + PKCE(challenge/verifier) 준비
+3. 브라우저 컨텍스트에 쿠키 주입 → `/authorize` 동의 화면에서 **승인** → authorization code 수신
+4. `/token`(PKCE)으로 code 교환 → Bearer 토큰 획득 후 `POST /mcp/page-layout` 접속
+5. 지면 열기 → `x-layout-document` 대기
+6. `layout.session.attach`(비동기) ↔ UI **승인** 버튼 클릭 → `sessionKey` 획득 (실제 페어링 UX 검증)
+7. `document.summary`/`session.info`로 기준 revision·pageId 확보, fixture 프레임 생성
+8. 읽기 전반 + 쓰기 도구(move/resize/setProps/reorder/create/텍스트·이미지·표/스레드/락업/
    `batch.apply`) + `text.charRects` 실측 + **파괴 op 승인 후 `frame.delete`** + `layout.undo` 소유권 검증
-8. cleanup: 기계 클라이언트 폐기(`revokeMachineClient`)
+9. cleanup: grant 철회(`DELETE /admin/oauth/grants/:uid`)
 
 **환경변수** (`apps/api/.env.example` "E2E MCP integration test" 블록):
 
@@ -860,7 +853,7 @@ e2e/
 | C-9 | 사람 undo 동작(`use-editor-history`)의 **기존 시맨틱 유지**. agent actor 마커는 추가 필드로만 |
 | C-10 | 모든 Prisma `where`에 `companyUid` + `assert*Ownership` 사용 |
 | C-11 | OAuth 동의 화면은 **읽기 전용 세션 검증만** 수행한다. `authenticate`의 refresh 회전 재사용·쿠키 쓰기·로그인 대행 금지 |
-| C-12 | 토큰·코드·client secret은 **opaque/해시 저장**. 평문은 발급 응답에서 1회만 반환하고 로그·감사에 기록 금지 |
+| C-12 | 토큰·코드는 **opaque/해시 저장**. 평문은 발급 응답에서 1회만 반환하고 로그·감사에 기록 금지 |
 
 편집기 기능이 추가되면 대응 도구를 **함께** 추가한다 (완전 편집 미러 원칙, D-24).
 도구 목록은 `skills/publix-layout/references/field-reference.md`와 동기화한다.
@@ -903,7 +896,7 @@ e2e/
 | D-28 | `document.requestSave` 제외 전 기능 id 기반 지원 |
 | D-29 | 편집 자원 읽기 도구로 값 출처 강제 (스타일·색상·수치는 자원 기준) |
 | D-30 | MCP 인증 = OAuth 2.1 AS/RS. opaque 토큰 + 매 요청 grant 재조회, 동의 화면은 읽기 전용 세션 검증(로그인/세션 무변경) |
-| D-31 | DCR은 public client(`none`+PKCE) 전용. 기밀 클라이언트는 관리자 발급이며 `/token`·`/revoke`의 Basic은 미들웨어가 bcrypt 검증 후 body로 투영 |
+| D-31 | DCR은 public client(`none`+PKCE) 전용이며 `/token`·`/revoke`도 공개 클라이언트만 허용 |
 | D-32 | 만료 정리 = code(만료+1h)·token(access 만료+14d), 1시간 `unref` 타이머 |
 | D-33 | 폐기 단위 = 토큰 / grant / client. 매 요청 재조회로 다음 요청부터 401, refresh 재사용은 family 일괄 폐기 |
 | CP-B1 | MCP 요청에는 UID만, 클라이언트가 사람 인증으로 fetch (본문 미전송) |

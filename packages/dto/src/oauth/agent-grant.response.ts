@@ -4,8 +4,6 @@ export type AgentGrantResponse = {
   clientUid: string;
   clientId: string;
   clientName: string;
-  /** True when the client can use the client_credentials grant. */
-  isMachine: boolean;
   userUid: string;
   userName: string | null;
   scopes: string[];

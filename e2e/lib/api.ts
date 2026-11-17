@@ -1,5 +1,3 @@
-import { randomUUID } from "node:crypto";
-
 /**
  * HTTP helpers for the real credential-issuance chain, used by the E2E spec.
  *
@@ -7,16 +5,6 @@ import { randomUUID } from "node:crypto";
  * cookie from the login response and re-send it on authenticated requests —
  * there is no bearer header on the admin surface (see `auth.middleware.ts`).
  */
-
-/** Parsed `data` shape of `POST /admin/oauth/clients` (machine-client issuance). */
-export type IssuedMachineClient = {
-  uid: string;
-  clientId: string;
-  clientSecret: string;
-  grantUid: string;
-  userUid: string;
-  scopes: string[];
-};
 
 /**
  * Extracts a single cookie value from a `Set-Cookie` header array.
@@ -90,52 +78,6 @@ export const login = async (apiUrl: string, loginId: string, password: string): 
 };
 
 /**
- * Issues a machine client (client_credentials) that delegates to the test
- * account, using the administrator endpoint.
- *
- * @param apiUrl - API server origin.
- * @param accessToken - `access_token` cookie value of an admin session.
- * @returns The client metadata including the one-time `clientSecret`.
- * @throws {Error} When the current user cannot be resolved or issuance fails.
- *
- * @example
- * ```typescript
- * const client = await issueMachineClient(apiUrl, accessToken);
- * ```
- */
-export const issueMachineClient = async (
-  apiUrl: string,
-  accessToken: string,
-): Promise<IssuedMachineClient> => {
-  const cookie = `access_token=${accessToken}`;
-  const me = await readData(await fetch(`${apiUrl}/auth/me`, { headers: { cookie } }), "auth/me");
-  const userUid = typeof me.uid === "string" ? me.uid : "";
-  if (userUid === "") throw new Error("auth/me returned no uid");
-
-  const res = await fetch(`${apiUrl}/admin/oauth/clients`, {
-    method: "POST",
-    headers: { "content-type": "application/json", cookie },
-    body: JSON.stringify({
-      userUid,
-      name: `e2e-${randomUUID().slice(0, 8)}`,
-      scopes: ["layout:read", "layout:write"],
-    }),
-  });
-  const data = await readData(res, "admin/oauth/clients");
-  if (typeof data.clientId !== "string" || typeof data.clientSecret !== "string") {
-    throw new Error("machine client response missing clientId/clientSecret");
-  }
-  return {
-    uid: String(data.uid ?? ""),
-    clientId: data.clientId,
-    clientSecret: data.clientSecret,
-    grantUid: String(data.grantUid ?? ""),
-    userUid: String(data.userUid ?? ""),
-    scopes: Array.isArray(data.scopes) ? (data.scopes as string[]) : [],
-  };
-};
-
-/**
  * Force-releases a page-layout lock via the admin `unlock` endpoint.
  *
  * The editor acquires a `PageLayout.isLock` when it opens a layout; a plain
@@ -167,29 +109,29 @@ export const releaseLayoutLock = async (
 };
 
 /**
- * Revokes an ephemeral machine client created during test setup.
+ * Revokes a consent grant created during the browser consent flow.
  *
  * @param apiUrl - API server origin.
  * @param accessToken - `access_token` cookie value of an admin session.
- * @param clientUid - Client uid returned by `issueMachineClient`.
+ * @param grantUid - Grant uid returned by the consent flow (or `findConsentGrant`).
  * @returns Nothing.
- * @throws {Error} When revocation fails.
+ * @throws {Error} When the server does not respond with `204`.
  *
  * @example
  * ```typescript
- * await revokeMachineClient(apiUrl, accessToken, client.uid);
+ * await revokeGrant(apiUrl, accessToken, grantUid);
  * ```
  */
-export const revokeMachineClient = async (
+export const revokeGrant = async (
   apiUrl: string,
   accessToken: string,
-  clientUid: string,
+  grantUid: string,
 ): Promise<void> => {
-  const res = await fetch(`${apiUrl}/admin/oauth/clients/${clientUid}`, {
+  const res = await fetch(`${apiUrl}/admin/oauth/grants/${grantUid}`, {
     method: "DELETE",
     headers: { cookie: `access_token=${accessToken}` },
   });
-  if (!res.ok) throw new Error(`revokeMachineClient failed (${String(res.status)})`);
+  if (res.status !== 204) throw new Error(`revokeGrant failed (${String(res.status)})`);
 };
 
 /**

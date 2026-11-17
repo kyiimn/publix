@@ -1,10 +1,5 @@
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
-import {
-  createMachineCredential,
-  deleteMachineCredential,
-  fetchMachineAccessToken,
-} from "./machine-credentials";
 
 const BASE_URL = process.env.AGENT_BASE_URL ?? "http://localhost:3000";
 const LAYOUT_UID = process.env.AGENT_LAYOUT_UID ?? "";
@@ -53,32 +48,24 @@ const callJson = async (
 /**
  * P0 smoke test for the layout agent surface.
  *
- * Issues an ephemeral machine client, connects to a running server, and verifies:
- * tool discovery, locked-layout discovery, summary read, frame read, optional
- * move + agent undo, and stale-revision rejection. Removes the client on
- * shutdown.
+ * Connects to a running server with a bearer token from `MCP_ACCESS_TOKEN`, and
+ * verifies: tool discovery, locked-layout discovery, summary read, frame read,
+ * optional move + agent undo, and stale-revision rejection.
  *
  * @returns Promise resolved when the script finishes; exits non-zero on failure.
  *
  * @example
  * ```bash
- * AGENT_LAYOUT_UID=<layout> pnpm -F @publix/api exec vite-node src/scripts/agent-e2e.ts
+ * MCP_ACCESS_TOKEN=<token> AGENT_LAYOUT_UID=<layout> pnpm -F @publix/api exec vite-node src/scripts/agent-e2e.ts
  * ```
  */
 const main = async (): Promise<void> => {
-  const { prisma } = await import("@publix/db");
-  const user = await prisma.userInfo.findFirst({
-    select: { uid: true, name: true, dept: { select: { companyUid: true } } },
-    orderBy: { createdAt: "asc" },
-  });
-  if (user === null) throw new Error("No user row — cannot resolve a delegating user");
-
-  const credential = await createMachineCredential(prisma, {
-    userUid: user.uid,
-    companyUid: user.dept.companyUid,
-    name: "e2e",
-  });
-  const accessToken = await fetchMachineAccessToken(BASE_URL, credential);
+  const accessToken = process.env.MCP_ACCESS_TOKEN;
+  if (accessToken === undefined || accessToken === "") {
+    throw new Error(
+      "MCP_ACCESS_TOKEN is required. Complete the browser consent flow and pass the issued access token.",
+    );
+  }
 
   const client = new Client({ name: "publix-agent-e2e", version: "0.1.0" });
   const transport = new StreamableHTTPClientTransport(new URL(`${BASE_URL}/mcp/page-layout`), {
@@ -169,8 +156,6 @@ const main = async (): Promise<void> => {
     }
   } finally {
     await client.close();
-    await deleteMachineCredential(prisma, credential).catch(() => undefined);
-    await prisma.$disconnect();
   }
 };
 

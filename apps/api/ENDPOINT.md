@@ -308,7 +308,7 @@ MCP 표면은 **OAuth 2.1 Bearer 토큰**으로 인증한다. 사용자 쿠키 J
 
 - AS(Authorization Server): `/authorize`, `/authorize/confirm`, `/token`, `/register`, `/revoke`, `/.well-known/oauth-authorization-server`, `/.well-known/oauth-protected-resource/mcp/page-layout`
 - RS(Resource Server): `/mcp/page-layout` — `preAuthRateLimit` → `oauthBearerAuth`(SDK `requireBearerAuth`, audience 검증) → `agentRateLimit`
-- 토큰은 opaque이며 DB에 SHA-256 해시로 저장된다. 매 요청 `oauth_token` → `agent_grant` → `oauth_client` → `user_info`를 재확인하므로 grant/토큰/클라이언트 회수는 다음 요청부터 즉시 적용된다
+- 토큰은 opaque이며 DB에 SHA-256 해시로 저장된다. 매 요청 `oauth_token` → `agent_grant` → `oauth_client` → `user_info`를 재확인하므로 grant/토큰 회수는 다음 요청부터 즉시 적용된다
 - 회사 격리는 `agent_grant.company_uid`로 강제한다
 
 | Method | Path | Auth | 설명 |
@@ -318,15 +318,11 @@ MCP 표면은 **OAuth 2.1 Bearer 토큰**으로 인증한다. 사용자 쿠키 J
 | POST | `/register` | none (IP 제한) | Dynamic Client Registration (RFC 7591) |
 | GET | `/authorize` | `access_token`/`refresh_token` 쿠키 (읽기 전용) | 동의 화면 |
 | POST | `/authorize/confirm` | 동의 폼 + CSRF | grant 생성 + authorization code 발급 |
-| POST | `/token` | PKCE / `client_credentials` | 토큰 교환·회전 |
-| POST | `/revoke` | client | 토큰 철회 (RFC 7009) |
+| POST | `/token` | PKCE | 토큰 교환·회전 |
+| POST | `/revoke` | 공개 client | 토큰 철회 (RFC 7009) |
 | GET | `/admin/oauth/grants?userUid=` | cookie + admin | 회사 grant 목록 |
 | PATCH | `/admin/oauth/grants/:uid` | cookie + admin | 스코프·활성·만료 변경 |
 | DELETE | `/admin/oauth/grants/:uid` | cookie + admin | 연결 해제 (토큰 즉시 회수) |
-| GET | `/admin/oauth/clients` | cookie + admin | 기계 클라이언트 목록 |
-| POST | `/admin/oauth/clients` | cookie + admin | 기계 클라이언트 발급 (secret 1회 반환) |
-| PATCH | `/admin/oauth/clients/:uid` | cookie + admin | 활성/비활성 |
-| DELETE | `/admin/oauth/clients/:uid` | cookie + admin | 폐기 (grant·토큰 회수) |
 | GET | `/agent/grants` | cookie | 내 연결 목록 |
 | DELETE | `/agent/grants/:uid` | cookie | 내 연결 해제 |
 | POST | `/mcp/page-layout` | Bearer | MCP Streamable HTTP (무상태) |

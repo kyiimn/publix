@@ -1,5 +1,4 @@
 import { createHash, randomBytes } from "node:crypto";
-import * as bcrypt from "bcrypt";
 import cookieParser from "cookie-parser";
 import express from "express";
 import request from "supertest";
@@ -52,8 +51,6 @@ vi.mock("@/modules/auth/auth.service", () => ({
 }));
 
 const { MCP_RESOURCE_URL, OAUTH_ISSUER } = await import("./config");
-const { ccTokenInterceptor } = await import("./cc.token");
-const { normalizeClientCredentials } = await import("./client-auth.middleware");
 const { createAuthorizationServerRouter, oauthConfirmRouter } = await import("./oauth.route");
 const { oauthBearerAuth } = await import("./bearer");
 const { hashToken } = await import("./token.util");
@@ -64,8 +61,6 @@ const buildApp = () => {
   app.use(express.urlencoded({ extended: true }));
   app.use(cookieParser());
   app.use("/authorize/confirm", oauthConfirmRouter);
-  app.use("/token", normalizeClientCredentials, ccTokenInterceptor);
-  app.use("/revoke", normalizeClientCredentials);
   app.use(createAuthorizationServerRouter());
   app.get("/protected", oauthBearerAuth, (req, res) => {
     res.status(200).json({ agent: req.agent });
@@ -377,65 +372,15 @@ describe("OAuth HTTP surface (real SDK handlers)", () => {
     expect(response.headers["set-cookie"]).toBeUndefined();
   });
 
-  it("issues and refreshes tokens for a machine client over Basic auth", async () => {
+  it("rejects client_credentials as unsupported_grant_type", async () => {
     const app = buildApp();
-    const store = await buildStore();
-    const secret = "cs_machine_secret";
-    const client = await store.oauthDb.client.create({
-      data: {
-        clientId: "mcp_machine",
-        clientSecretHash: bcrypt.hashSync(secret, 4),
-        name: "배치",
-        grantTypes: ["client_credentials", "refresh_token"],
-        tokenAuthMethod: "client_secret_basic",
-        registrationSource: "admin",
-        isMachine: true,
-      },
-    });
-    await store.oauthDb.grant.upsert({
-      where: { clientUid_userUid: { clientUid: client.uid, userUid: "user-1" } },
-      create: {
-        uid: "gr_machine",
-        clientUid: client.uid,
-        companyUid: "company-1",
-        userUid: "user-1",
-        scopes: ["layout:read"],
-        consentedAt: new Date(),
-        isUse: true,
-      },
-      update: {},
-    });
-    const basic = `Basic ${Buffer.from(`mcp_machine:${secret}`).toString("base64")}`;
-
-    const issued = await request(app)
-      .post("/token")
-      .set("Authorization", basic)
-      .type("form")
-      .send({ grant_type: "client_credentials" });
-    expect(issued.status, JSON.stringify(issued.body)).toBe(200);
-
-    const refreshed = await request(app)
-      .post("/token")
-      .set("Authorization", basic)
-      .type("form")
-      .send({ grant_type: "refresh_token", refresh_token: String(issued.body.refresh_token) });
-    expect(refreshed.status, JSON.stringify(refreshed.body)).toBe(200);
-
-    const protectedResponse = await request(app)
-      .get("/protected")
-      .set("Authorization", `Bearer ${String(refreshed.body.access_token)}`);
-    expect(protectedResponse.status).toBe(200);
-    expect(String(protectedResponse.body.agent.agentKey)).toBe("gr_machine");
-  });
-
-  it("rejects client_credentials without credentials as invalid_client", async () => {
-    const app = buildApp();
+    const clientId = await registerClient(app);
     const response = await request(app)
       .post("/token")
       .type("form")
-      .send({ grant_type: "client_credentials" });
+      .send({ grant_type: "client_credentials", client_id: clientId });
 
-    expect(response.status).toBe(401);
-    expect(response.body).toMatchObject({ error: "invalid_client" });
+    expect(response.status).toBe(400);
+    expect(response.body).toMatchObject({ error: "unsupported_grant_type" });
   });
 });

@@ -17,10 +17,6 @@ export const adminGrantRouter = Router();
 adminGrantRouter.get("/grants", adminController.listGrants);
 adminGrantRouter.patch("/grants/:uid", adminController.updateGrant);
 adminGrantRouter.delete("/grants/:uid", adminController.removeGrant);
-adminGrantRouter.get("/clients", adminController.listClients);
-adminGrantRouter.post("/clients", adminController.createClient);
-adminGrantRouter.patch("/clients/:uid", adminController.updateClient);
-adminGrantRouter.delete("/clients/:uid", adminController.removeClient);
 
 /**
  * Self-service routes, mounted at `/agent/grants`. The login chain lives here so

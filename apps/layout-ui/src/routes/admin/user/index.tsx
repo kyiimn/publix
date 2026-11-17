@@ -3,7 +3,7 @@ import * as React from 'react';
 import type { OnChangeFn, SortingState } from '@tanstack/react-table';
 import { z } from 'zod';
 import { createColumns, UserDialog, type UserForm, type UserEditForm } from '@/components/user';
-import type { UserResponse, UserListResponse, DeptResponse, DeptListResponse, CheckLoginIdResponse, MediaResponse, MediaListResponse, AgentGrantResponse, MachineClientResponse, IssuedMachineClientResponse, AgentScope } from '@publix/dto';
+import type { UserResponse, UserListResponse, DeptResponse, DeptListResponse, CheckLoginIdResponse, MediaResponse, MediaListResponse } from '@publix/dto';
 import { fetchApi, ApiError, buildQueryString, resolveErrorMessage } from '@publix/core';
 import {
   DataTable,
@@ -60,11 +60,6 @@ function UserPage(): React.ReactElement {
   const [sorting, setSorting] = React.useState<SortingState>([{ id: 'name', desc: false }]);
   const [dialogOpen, setDialogOpen] = React.useState(false);
   const [editUser, setEditUser] = React.useState<UserResponse | undefined>(undefined);
-  const [grants, setGrants] = React.useState<AgentGrantResponse[]>([]);
-  const [machineClients, setMachineClients] = React.useState<MachineClientResponse[]>([]);
-  const [connectionsLoading, setConnectionsLoading] = React.useState(false);
-  const [connectionsError, setConnectionsError] = React.useState<string | null>(null);
-  const [issuedMachineClient, setIssuedMachineClient] = React.useState<IssuedMachineClientResponse | null>(null);
 
   const columns = React.useMemo(
     () => createColumns((uid: string) => depts.find((d) => d.uid === uid)?.name),
@@ -170,90 +165,6 @@ function UserPage(): React.ReactElement {
       search: { deptUid: value ?? '', search, page: 1, limit, isUse, role },
     });
   }, [search, limit, isUse, role, navigate]);
-
-  const refreshConnections = React.useCallback(async (userUid: string): Promise<void> => {
-    setConnectionsLoading(true);
-    setConnectionsError(null);
-    try {
-      const [grantItems, clientItems] = await Promise.all([
-        fetchApi<AgentGrantResponse[]>(`/admin/oauth/grants?userUid=${encodeURIComponent(userUid)}`),
-        fetchApi<MachineClientResponse[]>('/admin/oauth/clients'),
-      ]);
-      setGrants(grantItems ?? []);
-      setMachineClients((clientItems ?? []).filter((client) => client.userUid === userUid));
-    } catch (error) {
-      setConnectionsError(readError(error));
-    } finally {
-      setConnectionsLoading(false);
-    }
-  }, []);
-
-  React.useEffect(() => {
-    if (dialogOpen && editUser) {
-      void refreshConnections(editUser.uid);
-    } else {
-      setGrants([]);
-      setMachineClients([]);
-      setIssuedMachineClient(null);
-      setConnectionsError(null);
-    }
-  }, [dialogOpen, editUser, refreshConnections]);
-
-  const handleIssueMachineClient = React.useCallback(
-    async (userUid: string, input: { name: string; scopes: AgentScope[] }): Promise<void> => {
-      try {
-        const created = await fetchApi<IssuedMachineClientResponse>('/admin/oauth/clients', {
-          method: 'POST',
-          body: JSON.stringify({ userUid, ...input }),
-        });
-        if (!created) throw new Error('기계 클라이언트를 발급하지 못했습니다.');
-        setIssuedMachineClient(created);
-        await refreshConnections(userUid);
-      } catch (error) {
-        setConnectionsError(readError(error));
-      }
-    },
-    [refreshConnections],
-  );
-
-  const handleToggleMachineClient = React.useCallback(
-    async (client: MachineClientResponse): Promise<void> => {
-      try {
-        await fetchApi(`/admin/oauth/clients/${client.uid}`, {
-          method: 'PATCH',
-          body: JSON.stringify({ isUse: !client.isUse }),
-        });
-        await refreshConnections(client.userUid);
-      } catch (error) {
-        setConnectionsError(readError(error));
-      }
-    },
-    [refreshConnections],
-  );
-
-  const handleDeleteMachineClient = React.useCallback(
-    async (client: MachineClientResponse): Promise<void> => {
-      try {
-        await fetchApi(`/admin/oauth/clients/${client.uid}`, { method: 'DELETE' });
-        await refreshConnections(client.userUid);
-      } catch (error) {
-        setConnectionsError(readError(error));
-      }
-    },
-    [refreshConnections],
-  );
-
-  const handleRevokeGrant = React.useCallback(
-    async (grant: AgentGrantResponse): Promise<void> => {
-      try {
-        await fetchApi(`/admin/oauth/grants/${grant.uid}`, { method: 'DELETE' });
-        await refreshConnections(grant.userUid);
-      } catch (error) {
-        setConnectionsError(readError(error));
-      }
-    },
-    [refreshConnections],
-  );
 
   const { contextMenuWrapper, deleteConfirmDialog } = useCrudRowMenu<UserResponse>({
     subject: '사용자',
@@ -405,16 +316,6 @@ function UserPage(): React.ReactElement {
         onDelete={async (userUid: string) => {
           await fetchApi(`/admin/user/${userUid}`, { method: 'DELETE' });
         }}
-        grants={grants}
-        machineClients={machineClients}
-        connectionsLoading={connectionsLoading}
-        connectionsError={connectionsError}
-        issuedMachineClient={issuedMachineClient}
-        onIssueMachineClient={handleIssueMachineClient}
-        onToggleMachineClient={handleToggleMachineClient}
-        onDeleteMachineClient={handleDeleteMachineClient}
-        onRevokeGrant={handleRevokeGrant}
-        onDismissIssuedMachineClient={(): void => setIssuedMachineClient(null)}
       />
     </div>
   );
