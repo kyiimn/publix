@@ -75,7 +75,7 @@
                     ┌─────────────────────────────── apps/api ───────────────────────────────┐
   AI Agent ──MCP──▶ │ POST /mcp/page-layout  (Streamable HTTP)                               │
   (keyId/secret      │   ├ AgentAuth 미들웨어 → req.agent {agentId, companyUid, userUid}       │
-   직접 전송)         │   ├ McpServer  (36 tools / resources / prompts)                        │
+   직접 전송)         │   ├ McpServer  (37 tools / resources / prompts)                        │
                     │   └ ToolHandler ──┐                                                     │
                     │                   ▼                                                     │
                     │   LiveSessionHub (세션 레지스트리, req/res 상관, revision, 타임아웃)        │
@@ -224,7 +224,7 @@ routing 또는 (b) pub/sub(Redis 도입은 별도 결정) 중 선택한다.
 | 미들웨어 체인 | `AgentAuth` (keyId+secret) → `레이트리밋` → 핸들러 |
 | MCP 세션 바인딩 | 세션 1개 = (agentId, companyUid, layoutUid, liveSession) |
 
-### 4.2 도구 목록 (36종)
+### 4.2 도구 목록 (37종)
 
 모든 쓰기 도구 입력은 공통 래퍼(`baseRevision`, `idempotencyKey`, `intent`)를 포함한다.
 
@@ -236,7 +236,7 @@ routing 또는 (b) pub/sub(Redis 도입은 별도 결정) 중 선택한다.
 | `layout.session.info` | read | 세션 상태 — layoutUid, revision, 페이지 수, 활성 페이지, 모드 |
 | `layout.sessions.list` | read | 이 에이전트가 **페어링된** 세션 목록(재연결용). 타 에이전트·미페어링 세션 노출 금지 |
 
-**탐색·읽기 (9종)**
+**탐색·읽기 (10종)**
 
 | 도구 | 설명 |
 |---|---|
@@ -244,11 +244,12 @@ routing 또는 (b) pub/sub(Redis 도입은 별도 결정) 중 선택한다.
 | `layout.document.summary` | 페이지·프레임 트리 요약(텍스트 미리보기 포함). 면머리(`role: header`)·광고(`role: ad`) 명시 |
 | `layout.page.get` | 페이지 geometry(크기·여백·단·gap·pageNumber) + 하위 프레임 role 분류 |
 | `layout.frame.get` | 프레임 1개 상세 — geometry, `position`(static/absolute), role, lock, visible, zIndex 등 |
-| `layout.text.get` | 텍스트 전체 컨텐츠 모델(문자열 + run별 스타일) + 배치 정보(오버플로 문자 수, 컬럼/라인 수). `text.replace`/`text.style` 재구성의 입력 |
+| `layout.text.get` | 텍스트 전체 컨텐츠 모델(문자열 + run별 스타일) + **주입값** `paragraphStyle`/`textStyle` + **상속 최종값** `effectiveParagraphStyle`/`effectiveTextStyle`(기본+상속+주입 병합) + 배치 정보(오버플로 문자 수, 컬럼/라인 수). 재주입(`text.replace`/`text.style`)에는 주입값을 쓰고, `effective*`는 최종 적용값 조회용(재주입 금지 — 상속 캐스케이드 평탄화 방지) |
 | `layout.text.charRects` | 글자별 mm rect + 오버플로 경계. `[start, end)` 범위로 조회(1회 최대 500자, `end` 생략 시 200자). 서버는 `doc.get {scope:"text.chars"}`로 클라이언트에 포워딩한다 |
 | `layout.image.get` | 이미지(URL/base64 + geometry + `textWrapMode`/`textWrapOffset`/`objectFit`/`displayRect`) — 오버랩 판단용 |
 | `layout.table.get` | 표 구조 — 행·셀·colspan/rowspan·보더·셀 내용·rowHeights/colWidths |
 | `layout.thread.get` | 스레딩 체인 — stories 프레임 링크·오버셋 |
+| `layout.space.scan` | 빈 영역 스캔 — 페이지(또는 특정 프레임 서브트리)의 여유 mm rect 목록. `pageId`/`frameId` 중 정확히 하나. `free`(면적 내림차순 최대 24개, 지면 절대 mm, 한 변 최소 1mm) + `occupied`(기존 프레임 rect, 최대 60개) + `largestFree` + `truncated`. 서버는 `doc.get {scope:"space"}`로 포워딩하고 클라(엔진)가 계산한다. 여백 해소·빈 프레임 자동 구성의 배치 판단 입력(design-guide) |
 
 **편집 자원 읽기 (4종)** — 값 출처 규칙(D-29) 참조
 
@@ -304,7 +305,7 @@ routing 또는 (b) pub/sub(Redis 도입은 별도 결정) 중 선택한다.
 - **세션 리소스** (ResourceTemplate, `?sessionKey` 쿼리 — 세션 키와 동일 강도로 검증):
   `layout://session/{layoutUid}/summary` · `.../page/{pageId}` · `.../frame/{frameId}`
 - **도메인 문서 미러** (하위 호환): `layout://docs/data-model` · `layout://docs/editing-guide` ·
-  `layout://docs/field-reference` — `skills/publix-layout/references/*.md`를 읽어 미러링
+  `layout://docs/design-guide` · `layout://docs/field-reference` — `skills/publix-layout/references/*.md`를 읽어 미러링
   (§10. 본체는 별도 설치형 SKILL 패키지)
 - **프롬프트** 3종: "오버셋 정리" · "기사 텍스트 맞춤" · "프레임 정렬 점검"
 
@@ -429,7 +430,7 @@ revision += 1;
 selection을 제어하지 않는다. 기존 `textFrame.content`/`data` setter +
 `notifyTextChange` 경로를 사용한다.
 
-- **원문 불변**: 교체 시에도 기사 문자열 자체를 수정하지 않는다(임의 축약 금지).
+- **텍스트 수정은 사용자 명시 요청 시에만**: 교체 시에도 기사 문자열은 자의적으로 수정하지 않는다(임의 축약 금지). 사용자가 문구 교체·교정·삭제를 명시적으로 요청한 경우에만 요청 범위 안에서 수정한다.
 - 스타일·색상·절대 수치 값은 §4.2 자원 읽기 도구(`fonts.list`/`colors.list`/`styles.list`/`units.get`)
   기준으로 지정하고 임의 값을 발명하지 않는다 (D-29, 값 출처 규칙).
 
@@ -624,8 +625,8 @@ skills/publix-layout/
 ### 10.3 MCP 리소스 호환 미러
 
 구형 또는 스킬 미설치 MCP 클라이언트와의 하위 호환을 위해 `mcp.server.ts`의
-`layout://docs/data-model` · `layout://docs/editing-guide` · `layout://docs/field-reference`
-리소스는 `skills/publix-layout/references/*.md`를 그대로 읽어 미러링한다.
+`layout://docs/data-model` · `layout://docs/editing-guide` · `layout://docs/design-guide` ·
+`layout://docs/field-reference` 리소스는 `skills/publix-layout/references/*.md`를 그대로 읽어 미러링한다.
 경로는 `LAYOUT_SKILL_DIR` 환경변수로 재정의 가능하며, 패키지 배포용 내장 요약 폴백이 있다.
 
 ---
@@ -660,6 +661,7 @@ skills/publix-layout/
 | `packages/db/prisma/schema.prisma` | `AgentCredential` 모델 + `LogModule.AGENT` + `LogAction.AI_*` 4종 |
 | `apps/layout-ui/src/lib/live-session-client.ts` | WS 접속/재연결, summary 유지, 서버 req 처리, 세션 키·scope 검증 |
 | `apps/layout-ui/src/lib/layout-summary.ts` | `DocumentData` → `DocumentSummary` 구성 (초기 `hello` 전송용) |
+| `apps/layout-ui/src/lib/space-scan.ts` | `doc.get {scope:"space"}` 계산 — 엔진 absRect에서 occupied 수집, 밴드 분해 free rect 산출(순수 기하 + 클라 접합은 `live-session-client.ts`) |
 | `apps/layout-ui/src/lib/document-walk.ts` | `DocumentData` 순회 공용 모듈 (`walkDocumentNodes`/`collectFrames`/`containsId`) |
 | `apps/layout-ui/src/lib/editor-commands.ts` | op → 엔진 API 번역, 이벤트 보정, undo 1건, 배치 원자성(롤백), `buildTextCharRects` |
 | `apps/layout-ui/src/components/editor/agent-activity-panel.tsx` | 페어링 승인(Y/N+scope), 파괴 op 승인, 도구 로그 |

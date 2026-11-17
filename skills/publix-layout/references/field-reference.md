@@ -25,11 +25,12 @@
 | `document.summary` | sessionKey, layoutUid             | `DocumentSummary` (프레임마다 `position` 주의)                                                     |
 | `page.get`         | sessionKey, pageId                | `PageData`                                                                                         |
 | `frame.get`        | sessionKey, frameId               | `FrameData`                                                                                        |
-| `text.get`         | sessionKey, frameId               | 전체 컨텐츠 모델(run 스타일 포함) + `layout` 배치 정보                                             |
+| `text.get`         | sessionKey, frameId               | 전체 컨텐츠 모델(run 스타일 포함) + 주입 `paragraphStyle`/`textStyle` + 상속 최종 `effectiveParagraphStyle`/`effectiveTextStyle` + `layout` 배치 정보 (재주입은 주입값만 — `effective*` 재주입 금지) |
 | `text.charRects`   | sessionKey, frameId, start?, end? | 오프셋 구간(`[start, end)`, 최대 500자) 글자별 mm 좌표(`rect`) + `visible` / `overflowStartOffset` |
 | `image.get`        | sessionKey, frameId               | 프레임+이미지 데이터 + `displayRect`                                                               |
 | `table.get`        | sessionKey, frameId               | 프레임+테이블 데이터 + `gridResolution`/`rowHeights`/`colWidths`                                   |
 | `thread.get`       | sessionKey, frameId               | `ThreadFrameState` (prev/next/isOverset)                                                           |
+| `space.scan`       | sessionKey, pageId \| frameId (한 개만) | 빈 영역 스캔 — `{targetId, source, contentRect, occupied, free, largestFree, truncated}`. `free`는 면적 내림차순 최대 24개(지면 절대 mm, 한 변 최소 1mm), `occupied`는 기존 프레임 rect(id·role, 최대 60개) |
 
 쓰기 — 공통 인자 `sessionKey, baseRevision, idempotencyKey, intent`:
 
@@ -69,6 +70,12 @@
 - **색상 이름**: `backgroundColor`·`borderColor`·표 보더 색은 **`colors.list`의 등록명(CMYK)만** 사용 —
   등록되지 않은 이름/CSS 색상은 기본색으로 폴백된다.
 - **글꼴 이름**: `textStyle`의 글꼴은 **`fonts.list`의 활성 폰트만** 사용한다.
+- **텍스트 수정 권한**: 기사 문자열은 **사용자 명시 요청 시에만** 변경한다. 레이아웃·스타일·
+  오버셋 해소 작업에서는 원문을 보존하며, 요청 범위 밖 문자열은 그대로 둔다.
+  `text.replace`/`text.style`/`table.edit`(`cell.setContent`) 모두 동일 규칙이다.
+  단, **새로 만드는 구성 요소**(부제·캡션 등 새 프레임)의 문구 생성은 별개다 — 작성은
+  자율이나 **적용 전 사람 승인**(제안 문구 확인)이 필요하다 (design-guide §4,
+  editing-guide §3.2 권한 매트릭스).
 - **visible=false**: 데이터·인쇄·오버랩·스레딩에서 제외. 임시 숨김으로 레이아웃 조정에
   쓰지 말 것(사람이 복원해야 한다).
 
@@ -79,9 +86,10 @@
 3. `header`/`ad` 프레임 이동·크기·role 변경·삭제.
 4. `lock` 프레임 변경.
 5. `textWrapMode: 'none'`으로 이미지가 텍스트를 가리게 배치.
-6. `text.replace`로 기사 문자열을 임의 수정(원문 불변 위반).
+6. `text.replace`로 기사 문자열을 자의적으로 수정(사용자 명시 요청 없는 텍스트 변경 금지 위반).
 7. 여러 도구 호출로 하나의 논리 편집(undo 분산) — `batch.apply`를 써라.
 8. 광고/면머리 위로 텍스트 흐름 배치.
 9. 오버셋 해소를 위해 원문 축약·프레임 삭제로 "해결".
 10. 저장 시도 — 저장 도구는 없다.
 11. `styles.list`/`colors.list`/`units.get` 확인 없이 스타일·색상·수치를 발명해서 주입.
+12. 제목·부제·캡션 등 신규 문구를 **사람 승인 없이** 프레임에 적용(design-guide §4 위반) — 작성은 자유, 적용은 승인 후.

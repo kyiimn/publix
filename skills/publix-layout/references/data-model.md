@@ -92,7 +92,7 @@ height(mm)    = height(줄 수) × lineHeight   ← lineHeight는 면/문서 par
 | `group-article` | 기사 묶음 컨테이너 | 자식 프레임 관리 단위. 필요 시 lockup 대상 |
 | `group-image` | 이미지 묶음 컨테이너 | 同上 |
 | `body` | 본문 텍스트 | 오버셋 관리 대상 |
-| `title` | 제목 | 스타일 조정 대상 (문자열은 불변) |
+| `title` | 제목 | 스타일 조정 대상 (문자열은 사용자 명시 요청 시에만 변경) |
 | `caption` | 캡션 | 스타일 조정 대상 |
 | `image` | 이미지 영역 | `image.setProps` 대상 |
 | `none` | 미지정 (기본) | 일반 프레임 |
