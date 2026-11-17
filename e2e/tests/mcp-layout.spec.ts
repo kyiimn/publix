@@ -757,6 +757,75 @@ test.describe.serial("MCP 도구 전체 검증 (crossPage 제외)", () => {
     expect(tailChars.every((c) => c.visible === false)).toBe(true);
   });
 
+  test("layout.space.scan — 빈 영역 mm rect 스캔(페이지/프레임 대상)", async () => {
+    const pageScan = await callTool(mcp.client, "layout.space.scan", {
+      layoutUid: cfg.layoutUid,
+      pageId,
+      sessionKey,
+    });
+    expect(pageScan.ok, `space.scan page: ${JSON.stringify(pageScan)}`).toBe(true);
+    const data = pageScan.data as {
+      targetId?: string;
+      source?: string;
+      contentRect?: { width: number; height: number };
+      occupied?: { frameId?: string }[];
+      free?: { x: number; y: number; width: number; height: number }[];
+      largestFree?: { x: number; y: number; width: number; height: number } | null;
+      truncated?: boolean;
+    };
+    expect(data.targetId).toBe(pageId);
+    expect(data.source).toBe("page");
+    expect(data.contentRect!.width).toBeGreaterThan(0);
+    expect(data.contentRect!.height).toBeGreaterThan(0);
+    expect(data.occupied?.some((o) => o.frameId === frame1)).toBe(true);
+    expect(typeof data.truncated).toBe("boolean");
+    const free = data.free ?? [];
+    if (free.length > 0) {
+      expect(data.largestFree).toEqual(free[0]);
+      free.forEach((rect) => {
+        expect(rect.width).toBeGreaterThanOrEqual(1);
+        expect(rect.height).toBeGreaterThanOrEqual(1);
+      });
+      for (let i = 1; i < free.length; i += 1) {
+        const prev = free[i - 1]!;
+        const curr = free[i]!;
+        expect(prev.width * prev.height).toBeGreaterThanOrEqual(curr.width * curr.height - 1e-6);
+      }
+    }
+
+    // 프레임 대상 스캔: 자식 없는 fixture 컨테이너 → occupied 0, free == 콘텐츠 영역 전체
+    const frameScan = await callTool(mcp.client, "layout.space.scan", {
+      layoutUid: cfg.layoutUid,
+      frameId: frame1,
+      sessionKey,
+    });
+    expect(frameScan.ok, `space.scan frame: ${JSON.stringify(frameScan)}`).toBe(true);
+    const fdata = frameScan.data as {
+      targetId?: string;
+      source?: string;
+      contentRect?: { x: number; y: number; width: number; height: number };
+      occupied?: unknown[];
+      free?: { x: number; y: number; width: number; height: number }[];
+    };
+    expect(fdata.source).toBe("frame");
+    expect(fdata.targetId).toBe(frame1);
+    expect(fdata.occupied).toHaveLength(0);
+    expect(fdata.free).toHaveLength(1);
+    expect(fdata.free![0]!.x).toBeCloseTo(fdata.contentRect!.x, 1);
+    expect(fdata.free![0]!.y).toBeCloseTo(fdata.contentRect!.y, 1);
+    expect(fdata.free![0]!.width).toBeCloseTo(fdata.contentRect!.width, 1);
+    expect(fdata.free![0]!.height).toBeCloseTo(fdata.contentRect!.height, 1);
+
+    // pageId + frameId 동시 제공은 스키마가 거부한다
+    const both = await callTool(mcp.client, "layout.space.scan", {
+      layoutUid: cfg.layoutUid,
+      sessionKey,
+      pageId,
+      frameId: frame1,
+    });
+    expect(both.ok).not.toBe(true);
+  });
+
   // ── 스레드/락업 ──────────────────────────────────────────────────────────
   test("layout.thread.link — 두 텍스트 프레임 연결", async () => {
     await write("layout.thread.link", { sourceId: textA, targetId: textB });
