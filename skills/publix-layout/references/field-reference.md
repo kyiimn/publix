@@ -2,6 +2,15 @@
 
 ## 6. 도구 레퍼런스 (빠른 조회)
 
+> **네임스페이스**: 모든 MCP 도구명은 `layout.` 접두어를 가진다(예: 아래 표기의 `fonts.list` = 실제 `layout.fonts.list`).
+> 표에서는 간결함을 위해 접두어를 생략한다.
+
+**세션(승인)** — 문서 읽기/쓰기 전에 먼저 수행한다:
+
+| 도구             | 입력       | 반환                                                        |
+| ---------------- | ---------- | ----------------------------------------------------------- |
+| `session.attach` | layoutUid  | 사람 승인 → `sessionKey`·`scope` (거절 시 `APPROVAL_REJECTED`) |
+
 읽기(`readOnlyHint`) — 문서를 변경하지 않는다:
 
 | 도구               | 입력                              | 반환                                                                                               |
@@ -37,7 +46,7 @@
 | `text.replace` / `text.style` | `id, content`                                                                                                                                                                                                                               | 〃                    |
 | `text.setProps`               | `id, column?, gap?` (프레임 내부 단 그리드 — `PageData.columns`/`gap`과 동일 형식, column·gap 중 하나 이상 필수)                                                                                                                            | 〃                    |
 | `image.setProps`              | `id, x?, y?, width?, height?, dpi?, url?, zIndex?, textWrapMode?, textWrapOffset?, objectFit?`                                                                                                                                              | 〃                    |
-| `table.edit`                  | `id, edit{kind, ...}`                                                                                                                                                                                                                       | 〃                    |
+| `table.edit`                  | `id, edit{kind, ...}` — kind: `row.insert`·`row.delete`·`column.insert`·`column.delete`(index 기반) / `cell.merge`(cellIds)·`cell.unmerge`(cellId)·`cell.setContent`(cellId, content)                                                          | 〃                    |
 | `thread.link`                 | `sourceId, targetId, position?, force?`                                                                                                                                                                                                     | 〃                    |
 | `thread.unlink`               | `frameIds[]`                                                                                                                                                                                                                                | 〃                    |
 | `thread.split`                | `id, at('before'\|'after')`                                                                                                                                                                                                                 | 〃                    |

@@ -142,9 +142,11 @@
 ### 4.6 표 조정
 
 1. `table.get`으로 구조·셀 id 확보.
-2. `table.edit` — 행/열 삽입·삭제는 index 기반, 병합/해제/내용은 **셀 id** 기반.
-3. 병합이 있던 표에서 행/열을 조작했으면 `cell.merge`로 병합 재적용.
-4. 셀 내용은 `cell.setContent`(문자열) — 셀 안 텍스트 프레임이 있어야 한다.
+2. 모든 표 편집은 `table.edit` 한 도구로 수행하고 `edit.kind`로 구분한다:
+   - **행/열 구조**: `row.insert`·`row.delete`·`column.insert`·`column.delete` — index 기반(병합 미보존).
+   - **병합/해제/내용**: `cell.merge`(cellIds)·`cell.unmerge`(cellId)·`cell.setContent`(cellId, content) — **셀 id** 기반.
+3. 병합이 있던 표에서 행/열을 조작했으면 `table.edit { edit: { kind: "cell.merge", cellIds } }`로 병합 재적용.
+4. 셀 내용은 `table.edit { edit: { kind: "cell.setContent", cellId, content } }` — 셀 안 텍스트 프레임이 있어야 한다.
 
 ### 4.7 실행 취소와 보고
 

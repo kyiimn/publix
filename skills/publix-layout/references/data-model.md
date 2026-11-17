@@ -135,10 +135,11 @@ height(mm)    = height(줄 수) × lineHeight   ← lineHeight는 면/문서 par
 
 - `TableData { colWidths: number|number[], children: TableRowData[] }`, 행(`tr`)은
   `height` + 셀 배열, 셀(`td`)은 `colspan/rowspan` 병합 + `children: FrameData[]`.
-- **열에는 id가 없다.** `table.edit`의 행/열 삽입·삭제는 id 재작성으로 수행하므로
-  병합 구조를 보존하지 않는다 → 병합이 있는 표에서는 행/열 조작 후 `cell.merge`/
-  `cell.unmerge`로 재조정하라.
-- 셀에는 id가 있다 — 병합/해제/내용은 셀 id로 지정한다.
+- **열에는 id가 없다.** `table.edit`의 행/열 삽입·삭제(`edit.kind`: `row.insert`/`row.delete`/
+  `column.insert`/`column.delete`)는 id 재작성으로 수행하므로 병합 구조를 보존하지 않는다 →
+  병합이 있는 표에서는 행/열 조작 후 `table.edit`의 `cell.merge`/`cell.unmerge`로 재조정하라.
+- 셀에는 id가 있다 — 병합(`cell.merge`)/해제(`cell.unmerge`)/내용(`cell.setContent`)은 모두
+  `table.edit`의 `edit.kind`로, 셀 id를 지정한다.
 
 ### 1.9 단위 환산
 
