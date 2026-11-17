@@ -46,15 +46,6 @@ const RECONNECT_MAX_MS = 30_000;
 const RECONNECT_JITTER_MS = 500;
 const IDEMPOTENCY_CACHE_LIMIT = 64;
 
-/** One agent tool call surfaced in the activity panel. */
-export type AgentActivityLogEntry = {
-  at: number;
-  tool: string;
-  intent: string | null;
-  ok: boolean;
-  code: string | null;
-};
-
 /** Pairing request shown to the human editor. */
 export type AttachApprovalRequest = {
   agentKey: string;
@@ -117,8 +108,6 @@ export type LiveSessionClientOptions = {
   undo: () => void;
   /** Top-of-history metadata used for agent undo ownership (D-17). */
   getLastSnapshot: () => { id: string; actor: string } | null;
-  onActivity?: (entry: AgentActivityLogEntry) => void;
-  onSessionChange?: (state: { paired: boolean; agentName: string | null }) => void;
   /** Mounts the page containing an id before DOM-based reads (parked-page virtualization). */
   ensureMounted?: (id: string) => void;
   /** Active page id, pushed with `state` frames (consumed by `layout.session.info`). */
@@ -193,7 +182,6 @@ export class LiveSessionClient {
     this._sessions.clear();
     this._ws?.close(1000, "editor closed");
     this._ws = null;
-    this._options.onSessionChange?.({ paired: false, agentName: null });
   };
 
   /** True while at least one human-approved session key is held in memory. */
@@ -305,7 +293,6 @@ export class LiveSessionClient {
         break;
       case "revoke":
         this._sessions.clear();
-        this._options.onSessionChange?.({ paired: false, agentName: null });
         break;
       case "cancel":
         this._cancelled.add(frame.id);
@@ -357,10 +344,6 @@ export class LiveSessionClient {
         break;
       case "session.detach":
         this._sessions.delete(sessionKey as string);
-        this._options.onSessionChange?.({
-          paired: this._sessions.size > 0,
-          agentName: [...this._sessions.values()].at(-1)?.agentName ?? null,
-        });
         this._respond(req.id, { ok: true });
         break;
       default:
@@ -383,7 +366,6 @@ export class LiveSessionClient {
     const agentName = typeof name === "string" ? name : "AI 에이전트";
     const resolvedAgentKey = typeof agentKey === "string" ? agentKey : "unknown";
     this._sessions.set(sessionKey, { agentKey: resolvedAgentKey, scope, agentName });
-    this._options.onSessionChange?.({ paired: true, agentName });
     this._respond(req.id, {
       ok: true,
       revision: this._options.getRevision(),
@@ -697,13 +679,6 @@ export class LiveSessionClient {
       }
     }
     this._respond(req.id, response);
-    this._options.onActivity?.({
-      at: Date.now(),
-      tool: "layout.cmd.apply",
-      intent: intent === "" ? null : intent,
-      ok: outcome.ok,
-      code: outcome.ok ? null : outcome.code,
-    });
   };
 
   private _handleUndo = (req: ReqMessage, binding: SessionBinding): void => {
@@ -770,13 +745,6 @@ export class LiveSessionClient {
     }
 
     this._respond(req.id, response);
-    this._options.onActivity?.({
-      at: Date.now(),
-      tool: "layout.undo",
-      intent: null,
-      ok: true,
-      code: null,
-    });
   };
 
   private _clearTimers = (): void => {

@@ -27,15 +27,11 @@ import { ColorRegistry, FontLoader, LayoutFrameElement } from 'layout-element';
 import { readPageDataFlushed } from '@/lib/read-page-data';
 import { createLogger, ErrorCode } from '@publix/core';
 import type { LayoutOp, ProposalMessage, SessionScope } from '@publix/dto';
-import { AgentActivityPanel } from '@/components/editor/agent-activity-panel';
+import { AgentApprovalDialogs } from '@/components/editor/agent-approval-dialogs';
 import { applyLayoutOps } from '@/lib/editor-commands';
 import { resolvePlaceGunItem as resolvePlaceGunItemFromLib } from '@/lib/place-gun-resolver';
 import { buildDocumentSummary, findPageIdOf } from '@/lib/layout-summary';
-import {
-  LiveSessionClient,
-  type AgentActivityLogEntry,
-  type AttachApprovalRequest,
-} from '@/lib/live-session-client';
+import { LiveSessionClient, type AttachApprovalRequest } from '@/lib/live-session-client';
 import {
   PageSettingDialog,
   TextStyleDialog,
@@ -250,8 +246,6 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
   const lastSnapshotRef = React.useRef<(() => { id: string; actor: string } | null)>(() => null);
   const [liveAttachRequest, setLiveAttachRequest] = React.useState<AttachApprovalRequest | null>(null);
   const [liveProposal, setLiveProposal] = React.useState<ProposalMessage | null>(null);
-  const [liveActivity, setLiveActivity] = React.useState<AgentActivityLogEntry[]>([]);
-  const [livePairedAgentName, setLivePairedAgentName] = React.useState<string | null>(null);
   const { units } = useUnits();
   useShortcutMetricSteps(editManagerForProvider, units);
   /**
@@ -635,9 +629,6 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
       undo: (): void => undoRef.current(),
       getLastSnapshot: () => lastSnapshotRef.current(),
       ensureMounted: (id: string): void => ensureMountedRef.current(id),
-      onActivity: (entry): void =>
-        setLiveActivity((previous) => [...previous.slice(-19), entry]),
-      onSessionChange: (state): void => setLivePairedAgentName(state.agentName),
     });
     liveClientRef.current = client;
     client.connect();
@@ -650,7 +641,6 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
       proposalResolverRef.current = null;
       setLiveAttachRequest(null);
       setLiveProposal(null);
-      setLivePairedAgentName(null);
     };
   }, [liveSessionLayoutUid, isViewer, applyAgentOps, toolbarModeRef]);
 
@@ -2012,16 +2002,14 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
             )}
 
             {!isViewer && (
-              <AgentActivityPanel
+              <AgentApprovalDialogs
                 attachRequest={liveAttachRequest}
                 onApproveAttach={handleApproveAttach}
                 onRejectAttach={handleRejectAttach}
                 proposal={liveProposal}
                 onProposalDecision={handleProposalDecision}
-                activity={liveActivity}
                 pageIds={livePageIds}
                 frameIds={liveFrameIds}
-                pairedAgentName={livePairedAgentName}
               />
             )}
 

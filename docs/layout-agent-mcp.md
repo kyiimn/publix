@@ -88,7 +88,7 @@
                               │ layout-ui           │
                               │ live-session-client │──▶ editor-commands ──▶ EditManager
                               │ (summary 유지)       │──▶ useEditorHistory.pushSnapshot
-                              │ agent-activity-panel │◀── 페어링/파괴 op 승인
+                              │ agent-approval-dialogs │◀── 페어링/파괴 op 승인 (팝업)
                               └────────────────────┘
 ```
 
@@ -539,7 +539,7 @@ model AgentGrant {
 
 1. 에이전트가 `layout.layouts.list`로 위임 사용자가 lock 중인 지면을 조회해 layoutUid를 선택한다.
 2. `layout.session.attach { layoutUid }`로 접속을 시도한다.
-3. 서버가 해당 라이브 세션의 클라이언트에 승인 요청을 전달 → layout-ui **agent-activity-panel**에
+3. 서버가 해당 라이브 세션의 클라이언트에 승인 요청을 전달 → layout-ui **승인 팝업**에
    Y/N + **접근 범위(scope) 지정** UI가 표시된다 (지면 전체 / 페이지 선택 / 프레임 선택).
 4. 승인 시 **클라이언트가 세션 키를 발급**하고(`crypto.randomUUID()`), 서버를 경유해 에이전트에
    전달한다. 키에는 승인 시 정한 scope가 바인딩된다.
@@ -735,7 +735,7 @@ skills/publix-layout/
 | `apps/layout-ui/src/lib/space-scan.ts` | `doc.get {scope:"space"}` 계산 — 엔진 absRect에서 occupied 수집, 밴드 분해 free rect 산출(순수 기하 + 클라 접합은 `live-session-client.ts`) |
 | `apps/layout-ui/src/lib/document-walk.ts` | `DocumentData` 순회 공용 모듈 (`walkDocumentNodes`/`collectFrames`/`containsId`) |
 | `apps/layout-ui/src/lib/editor-commands.ts` | op → 엔진 API 번역, 이벤트 보정, undo 1건, 배치 원자성(롤백), `buildTextCharRects` |
-| `apps/layout-ui/src/components/editor/agent-activity-panel.tsx` | 페어링 승인(Y/N+scope), 파괴 op 승인, 도구 로그 |
+| `apps/layout-ui/src/components/editor/agent-approval-dialogs.tsx` | 페어링 승인(Y/N+scope)·파괴 op 승인 팝업 (도구 로그 패널 제거) |
 | `apps/layout-ui/src/components/user/mcp-management-dialog.tsx` | 셀프서비스 — 사이드바 사용자 메뉴 "MCP 관리" 다이얼로그 |
 | `apps/layout-ui/src/hooks/editor/use-editor-history.ts` | 스냅샷 메타(id/actor/label) — 사람 undo 로직은 무수정 |
 | `apps/layout-ui/vite.config.ts` | dev 프록시 `/api` `ws: true` |

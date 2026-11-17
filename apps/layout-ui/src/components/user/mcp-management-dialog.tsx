@@ -2,9 +2,12 @@ import * as React from 'react';
 import type { AgentGrantResponse } from '@publix/dto';
 import { fetchApi, getErrorMessage } from '@publix/core';
 import {
+  Button,
   Dialog,
+  DialogClose,
   DialogContent,
   DialogDescription,
+  DialogFooter,
   DialogHeader,
   DialogTitle,
 } from '@publix/ui';
@@ -107,6 +110,10 @@ export function McpManagementDialog({
             busyUid={busyUid}
           />
         )}
+
+        <DialogFooter>
+          <DialogClose render={<Button variant="outline" />}>닫기</DialogClose>
+        </DialogFooter>
       </DialogContent>
     </Dialog>
   );
