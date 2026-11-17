@@ -2,13 +2,13 @@ import { describe, expect, it } from "vitest";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { buildMcpServer, type AgentAuditEntry, type AgentAuditFunction } from "./mcp.server";
-import type { AgentContext } from "./agent-context";
+import type { AgentContext } from "../agent-context";
 import type {
   LiveRequestResult,
   LiveSession,
   LiveSessionHub,
-} from "../editor/page-layout/live-session.gateway";
-import { liveSessionHub } from "../editor/page-layout/live-session.gateway";
+} from "../../editor/page-layout/live-session.gateway";
+import { liveSessionHub } from "../../editor/page-layout/live-session.gateway";
 import { ErrorCode } from "@publix/core";
 import type { ReqMessage } from "@publix/dto";
 

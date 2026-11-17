@@ -15,7 +15,7 @@ import { liveSessionHub, type LiveSession } from "./live-session.gateway";
 
 const logger = createLogger("LiveSessionGateway");
 
-const LIVE_SESSION_PATH = "/live-session";
+const LIVE_SESSION_PATH = "/ws/page-layout";
 const HEARTBEAT_MS = 30_000;
 const IDLE_TIMEOUT_MS = 10 * 60_000;
 const ACCESS_COOKIE = "access_token";
@@ -221,7 +221,7 @@ const handleUpgrade = (
 /**
  * Attaches the live-session WebSocket gateway to the Express HTTP server.
  *
- * Only the `/live-session` path is upgraded; every other upgrade request is
+ * Only the `/ws/page-layout` path is upgraded; every other upgrade request is
  * destroyed. Authentication reuses the HttpOnly `access_token` cookie JWT —
  * agents never connect here directly (they go through MCP, D-9).
  *

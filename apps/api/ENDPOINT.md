@@ -304,37 +304,31 @@ Verifies `currentPassword` against the stored bcrypt hash, updates to `newPasswo
 
 ## Agent (MCP)
 
-에이전트 표면은 사용자 쿠키 JWT가 아니라 **Bearer 토큰**을 사용한다. `/mcp` 는 `agentAuthMiddleware`(Bearer JWT 또는 개발용 `AGENT_DEV_TOKEN`) + `agentRateLimit` 를 거친다.
+에이전트 표면은 사용자 쿠키 JWT가 아니라 **장기 자격 증명(keyId + secret)**을 사용한다. `/mcp/page-layout`은 `agentAuthMiddleware`(`X-Agent-Key-Id`/`X-Agent-Secret` 헤더 또는 HTTP Basic) + `agentRateLimit`을 거친다. 자격 증명은 매 요청 bcrypt 비교로 직접 검증한다(토큰 교환 없음).
 
 | Method | Path | Auth | 설명 |
 |--------|------|------|------|
-| POST | `/agent/token` | 자격증명 헤더 | 단기 Bearer JWT 발급 |
 | GET | `/admin/agent-credential` | cookie + admin | 회사 스코프 자격증명 목록 |
 | POST | `/admin/agent-credential` | cookie + admin | 발급 (secret 1회 반환) |
 | PATCH | `/admin/agent-credential/:uid` | cookie + admin | 이름/스코프/활성/만료 수정 |
 | DELETE | `/admin/agent-credential/:uid` | cookie + admin | 삭제 |
-| POST | `/mcp` | Bearer | MCP Streamable HTTP (무상태) |
-| WS | `/live-session` (upgrade) | `access_token` 쿠키 | 편집기 라이브 세션 게이트웨이 |
+| POST | `/mcp/page-layout` | keyId+secret | MCP Streamable HTTP (무상태) |
+| WS | `/ws/page-layout` (upgrade) | `access_token` 쿠키 | 편집기 라이브 세션 게이트웨이 |
 
-### `POST /agent/token`
+### `POST /mcp/page-layout`
+
+MCP Streamable HTTP. keyId+secret를 직접 전송한다(두 형태 중 하나):
 
 ```http
 X-Agent-Key-Id: ag_<uuid>
 X-Agent-Secret: <발급 시 1회 노출>
-X-Agent-Timestamp: <unix seconds>
-X-Agent-Nonce: <8자 이상>
 ```
 
-```json
-{ "ok": true, "data": { "token": "...", "expiresIn": 900,
-  "claims": { "sub": "agent:<uid>", "companyUid": "...", "userUid": "...", "keyId": "...", "scope": ["layout:read", "layout:write"] } } }
-```
+또는 HTTP Basic: `Authorization: Basic base64(keyId:secret)`.
 
-오류: `INVALID_TOKEN`(자격증명/타임스탬프/nonce), `AGENT_DISABLED`(비활성·만료).
+오류: `INVALID_TOKEN`(미지정 keyId·오답 secret), `AGENT_DISABLED`(비활성·만료), `UNAUTHORIZED`(자격증명 없음).
 
-### `POST /mcp`
-
-MCP Streamable HTTP. `Authorization: Bearer <token>` 필수. **도구 36종** — 읽기: `layouts.list` `fonts.list` `colors.list` `styles.list` `units.get` `session.attach` `session.info` `sessions.list` `document.summary` `frame.get` `text.get` `text.charRects` `page.get` `image.get` `table.get` `thread.get` · 쓰기: `frame.move` `frame.resize` `frame.setProps` `frame.reorder` `frame.crossPage` `frame.create` `frame.delete` `page.setProps` `text.replace` `text.style` `text.setProps` `image.setProps` `table.edit` `thread.link` `thread.unlink` `thread.split` `lockup.create` `lockup.disband` `batch.apply` `undo`. 리소스: `layout://session/{layoutUid}/{summary,page/{pageId},frame/{frameId}}` + 호환용 SKILL 미러 `layout://docs/{data-model,editing-guide,field-reference}`(원천: `skills/publix-layout/references/`).
+**도구 36종** — 읽기: `layouts.list` `fonts.list` `colors.list` `styles.list` `units.get` `session.attach` `session.info` `sessions.list` `document.summary` `frame.get` `text.get` `text.charRects` `page.get` `image.get` `table.get` `thread.get` · 쓰기: `frame.move` `frame.resize` `frame.setProps` `frame.reorder` `frame.crossPage` `frame.create` `frame.delete` `page.setProps` `text.replace` `text.style` `text.setProps` `image.setProps` `table.edit` `thread.link` `thread.unlink` `thread.split` `lockup.create` `lockup.disband` `batch.apply` `undo`. 리소스: `layout://session/{layoutUid}/{summary,page/{pageId},frame/{frameId}}` + 호환용 SKILL 미러 `layout://docs/{data-model,editing-guide,field-reference}`(원천: `skills/publix-layout/references/`).
 
 ---
 

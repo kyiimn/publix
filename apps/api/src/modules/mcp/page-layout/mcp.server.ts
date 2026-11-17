@@ -4,7 +4,7 @@ import {
   liveSessionHub,
   type LiveSessionHub,
 } from "@/modules/editor/page-layout/live-session.gateway";
-import type { AgentContext } from "./agent-context";
+import type { AgentContext } from "../agent-context";
 import { getLayoutSkillSections } from "./layout-skill.content";
 import { registerPrompts } from "./prompts";
 import { registerSessionResources } from "./session-resources";

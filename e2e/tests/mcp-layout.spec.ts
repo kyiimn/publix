@@ -3,12 +3,9 @@ import { test, expect, type BrowserContext, type Page } from "@playwright/test";
 import { getE2eConfig, type E2eConfig } from "../lib/env";
 import {
   login,
-  getMe,
   issueCredential,
-  issueAgentToken,
   releaseLayoutLock,
   revokeCredential,
-  type IssuedAgentToken,
 } from "../lib/api";
 import { connectMcp, callTool, type McpClient, type JsonResult } from "../lib/mcp";
 
@@ -248,20 +245,14 @@ test.describe.serial("MCP 도구 전체 검증 (crossPage 제외)", () => {
   test.beforeAll(async ({ browser }) => {
     cfg = getE2eConfig();
 
-    // 토큰 발급 체인
+    // 자격 증명 발급 체인 (셀프서비스)
     accessToken = await login(cfg.apiUrl, cfg.loginId, cfg.password);
-    const me = await getMe(cfg.apiUrl, accessToken);
     await releaseLayoutLock(cfg.apiUrl, accessToken, cfg.layoutUid);
 
-    const credential = await issueCredential(cfg.apiUrl, accessToken, me.uid);
+    const credential = await issueCredential(cfg.apiUrl, accessToken);
     credentialUid = credential.uid;
-    const issued: IssuedAgentToken = await issueAgentToken(
-      cfg.apiUrl,
-      credential.keyId,
-      credential.secret,
-    );
 
-    mcp = await connectMcp(cfg.apiUrl, issued.token);
+    mcp = await connectMcp(cfg.apiUrl, credential.keyId, credential.secret);
 
     // 브라우저로 지면 열기
     context = await browser.newContext();

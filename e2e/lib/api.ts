@@ -1,33 +1,20 @@
 import { randomUUID } from "node:crypto";
 
 /**
- * HTTP helpers for the real token-issuance chain, used by the E2E spec.
+ * HTTP helpers for the real credential-issuance chain, used by the E2E spec.
  *
  * Authentication is cookie-based (`access_token`), so these helpers extract the
  * cookie from the login response and re-send it on authenticated requests —
  * there is no bearer header on the admin surface (see `auth.middleware.ts`).
  */
 
-/** Parsed `data` shape of `POST /agent/token`. */
-export type IssuedAgentToken = {
-  token: string;
-  expiresIn: number;
-  claims: { companyUid: string; userUid: string; keyId: string; scope: string[] };
-};
-
-/** Parsed `data` shape of `POST /admin/agent-credential`. */
+/** Parsed `data` shape of `POST /agent/credential` (self-service issuance). */
 export type IssuedCredential = {
   uid: string;
   keyId: string;
   secret: string;
   userUid: string;
   scopes: string[];
-};
-
-/** The subset of the `/auth/me` user the token chain needs. */
-export type MeUser = {
-  uid: string;
-  name: string;
 };
 
 /**
@@ -102,54 +89,30 @@ export const login = async (apiUrl: string, loginId: string, password: string): 
 };
 
 /**
- * Resolves the authenticated user (for the delegating `userUid`).
+ * Issues the caller's own agent credential (one-time plaintext secret) via the
+ * self-service endpoint, mirroring the end-user "MCP 관리" flow.
  *
  * @param apiUrl - API server origin.
- * @param accessToken - `access_token` cookie value from `login`.
- * @returns The minimal user identity (`uid`, `name`).
- * @throws {Error} When `/auth/me` fails.
- *
- * @example
- * ```typescript
- * const me = await getMe(apiUrl, accessToken);
- * ```
- */
-export const getMe = async (apiUrl: string, accessToken: string): Promise<MeUser> => {
-  const res = await fetch(`${apiUrl}/auth/me`, {
-    headers: { cookie: `access_token=${accessToken}` },
-  });
-  const data = await readData(res, "auth/me");
-  if (typeof data.uid !== "string") throw new Error("auth/me returned no uid");
-  return { uid: data.uid, name: typeof data.name === "string" ? data.name : "" };
-};
-
-/**
- * Issues an agent credential for the delegating user (one-time plaintext secret).
- *
- * @param apiUrl - API server origin.
- * @param accessToken - `access_token` cookie value (admin account).
- * @param userUid - Delegating user's uid (the test account itself).
+ * @param accessToken - `access_token` cookie value.
  * @returns The credential metadata including the one-time `keyId` + `secret`.
- * @throws {Error} When issuance fails (e.g. account lacks admin role).
+ * @throws {Error} When issuance fails.
  *
  * @example
  * ```typescript
- * const cred = await issueCredential(apiUrl, accessToken, me.uid);
+ * const cred = await issueCredential(apiUrl, accessToken);
  * ```
  */
 export const issueCredential = async (
   apiUrl: string,
   accessToken: string,
-  userUid: string,
 ): Promise<IssuedCredential> => {
-  const res = await fetch(`${apiUrl}/admin/agent-credential`, {
+  const res = await fetch(`${apiUrl}/agent/credential`, {
     method: "POST",
     headers: {
       "content-type": "application/json",
       cookie: `access_token=${accessToken}`,
     },
     body: JSON.stringify({
-      userUid,
       name: `e2e-${randomUUID().slice(0, 8)}`,
       scopes: ["layout:read", "layout:write"],
     }),
@@ -164,43 +127,6 @@ export const issueCredential = async (
     secret: data.secret,
     userUid: String(data.userUid ?? ""),
     scopes: Array.isArray(data.scopes) ? (data.scopes as string[]) : [],
-  };
-};
-
-/**
- * Exchanges credential material for a short-lived agent bearer token.
- *
- * @param apiUrl - API server origin.
- * @param keyId - Credential key id.
- * @param secret - Credential one-time plaintext secret.
- * @returns The bearer token plus its claims.
- * @throws {Error} When the exchange fails (invalid secret, replay, etc.).
- *
- * @example
- * ```typescript
- * const issued = await issueAgentToken(apiUrl, cred.keyId, cred.secret);
- * ```
- */
-export const issueAgentToken = async (
-  apiUrl: string,
-  keyId: string,
-  secret: string,
-): Promise<IssuedAgentToken> => {
-  const res = await fetch(`${apiUrl}/agent/token`, {
-    method: "POST",
-    headers: {
-      "x-agent-key-id": keyId,
-      "x-agent-secret": secret,
-      "x-agent-timestamp": String(Math.floor(Date.now() / 1000)),
-      "x-agent-nonce": randomUUID(),
-    },
-  });
-  const data = await readData(res, "agent/token");
-  if (typeof data.token !== "string") throw new Error("agent/token returned no token");
-  return {
-    token: data.token,
-    expiresIn: Number(data.expiresIn ?? 0),
-    claims: (data.claims ?? {}) as IssuedAgentToken["claims"],
   };
 };
 
@@ -239,7 +165,7 @@ export const releaseLayoutLock = async (
  * Deletes an ephemeral agent credential issued during test setup.
  *
  * @param apiUrl - API server origin.
- * @param accessToken - `access_token` cookie value of the admin account.
+ * @param accessToken - `access_token` cookie value of the caller.
  * @param credentialUid - Credential uid returned by `issueCredential`.
  * @returns Nothing.
  * @throws {Error} When deletion fails.
@@ -254,7 +180,7 @@ export const revokeCredential = async (
   accessToken: string,
   credentialUid: string,
 ): Promise<void> => {
-  const res = await fetch(`${apiUrl}/admin/agent-credential/${credentialUid}`, {
+  const res = await fetch(`${apiUrl}/agent/credential/${credentialUid}`, {
     method: "DELETE",
     headers: { cookie: `access_token=${accessToken}` },
   });

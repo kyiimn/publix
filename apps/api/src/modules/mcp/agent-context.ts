@@ -2,7 +2,7 @@ import { Request } from "express";
 import { ErrorCode } from "@publix/core";
 import { HttpError } from "@/lib/http-error";
 
-/** Authenticated agent identity attached to every `/mcp` request. */
+/** Authenticated agent identity attached to every `/mcp/page-layout` request. */
 export type AgentContext = {
   agentId: string;
   keyId: string;

@@ -172,7 +172,7 @@ enum LogModule {
   PRINT_CONTROL   // /print-control (sender, monitor)
   ADMIN           // /admin (15개 엔티티 CRUD)
   SYSTEM          // /system (company, dept, user, media, printer-driver* — IP 기반)
-  AGENT           // /mcp (지면 편집 AI 에이전트 — Bearer JWT 인증)
+  AGENT           // /mcp/page-layout (지면 편집 AI 에이전트 — Bearer JWT 인증)
 }
 ```
 
@@ -536,7 +536,7 @@ if (releasedLocks.length > 0) {
 | `DELETE`| (동일)                                                  | uid       |                                   |
 | `UPSERT`| `MediaAIInfo`                                           | uid       |                                   |
 
-### AGENT (`/mcp`)
+### AGENT (`/mcp/page-layout`)
 
 에이전트 도구 호출은 **쓰기·세션 수명 이벤트만** 기록한다(읽기 도구는 기존 규약대로 로깅하지 않는다). actor는 `userUid`=위임 사용자(`AgentCredential.userUid`), 에이전트 식별은 `metadata.agentUid` / `metadata.agentKeyId`로 남긴다.
 
@@ -547,7 +547,7 @@ if (releasedLocks.length > 0) {
 | `AI_EDIT`            | `PageLayout`  | layoutUid | (없음) | `{ appliedOps, revision }`                          | `{ tool, intent, baseRevision, appliedRevision, historyId, targetIds, textPreview }`          |
 | `AI_UNDO`            | `PageLayout`  | layoutUid | (없음) | `{ revision }`                                      | `{ agentUid, agentKeyId, historyId }`                                                         |
 
-**마스킹 (필수)**: access/secret/session key, Bearer JWT, nonce, signature는 **어떤 필드에도 기록하지 않는다**. 텍스트는 미리보기 80자 + 길이만 기록하고, `inverseOps` 내부 텍스트도 동일하게 축약한다.
+**마스킹 (필수)**: access/secret/session key는 **어떤 필드에도 기록하지 않는다**. 텍스트는 미리보기 80자 + 길이만 기록하고, `inverseOps` 내부 텍스트도 동일하게 축약한다.
 
 ---
 

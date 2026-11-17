@@ -831,7 +831,7 @@ Index: `(media_uid, created_at)` — `idx_proof_print_control_media_created`
 | scopes | varchar[] | 허용 스코프 (예: `layout:read`, `layout:write`) |
 | is_use | boolean default true | 논리적 비활성화 |
 | expires_at | timestamp nullable | 만료 시각 |
-| last_used_at | timestamp nullable | 최근 토큰 교환 시각 |
+| last_used_at | timestamp nullable | 최근 인증 시각 |
 | created_at / updated_at | timestamp | |
 
 Index: `(company_uid, is_use)`
@@ -841,7 +841,7 @@ Index: `(company_uid, is_use)`
 | 파일 | 연산 |
 |------|------|
 | `apps/api/src/modules/agent/agent-credential.service.ts` | CRUD(발급/조회/비활성화/삭제), `lastUsedAt` 갱신 |
-| `apps/api/src/modules/agent/agent-token.controller.ts` | `POST /agent/token` — keyId/secret(bcrypt 비교)/타임스탬프/nonce 검증 후 단기 Bearer JWT 발급 |
+| `apps/api/src/modules/agent/agent-token.service.ts` | 직접 인증 — keyId/secret(bcrypt 비교) 검증 |
 | 사용자 관리(`/admin` 사용자 화면) | 에이전트 키 섹션 (D-26) |
 
 비고: `session_key`(라이브 세션 키)는 클라이언트 메모리에만 존재하며 DB/로그 어디에도 저장하지 않는다(D-9, D-14). 이 테이블은 장기 키만 보관한다.
@@ -956,8 +956,8 @@ daily_plan update (pageHeaderUid/pageTemplateUid/adInfoUid 변경)
 
 ```
 agent credential 발급 (사용자 관리)        → agent_credential create (secret bcrypt hash)
-POST /agent/token                         → keyId/secret(bcrypt 비교)/타임스탬프/nonce 검증 → 단기 Bearer JWT (DB 미저장)
-MCP /mcp 도구 호출                         → LiveSessionHub (메모리) → WS req → layout-ui
+MCP /mcp/page-layout 인증                   → keyId/secret(bcrypt 비교) 직접 검증 (토큰 교환 없음)
+MCP /mcp/page-layout 도구 호출             → LiveSessionHub (메모리) → WS req → layout-ui
 layout.session.attach (사람 승인)          → 클라이언트가 session key 발급 (메모리 only)
 cmd.apply (baseRevision 일치)              → 클라 히스토리 pushSnapshot 1건 + revision+1
 에이전트 저장                              → 없음 (사람만 저장, D-4)

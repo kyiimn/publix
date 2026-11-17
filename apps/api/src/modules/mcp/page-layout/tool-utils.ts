@@ -7,7 +7,7 @@ import {
   type ReqMessage,
   type SessionScope,
 } from "@publix/dto";
-import type { AgentContext } from "./agent-context";
+import type { AgentContext } from "../agent-context";
 import type {
   LiveSession,
   LiveSessionHub,

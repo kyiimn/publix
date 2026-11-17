@@ -16,8 +16,7 @@ import printControlRouter from "@/modules/print-control/print-control.route";
 import codeRouter from "@/modules/code/code.route";
 import deskRouter from "@/modules/desk/desk.route";
 import storageRouter from "@/modules/storage/storage.route";
-import mcpRouter from "@/modules/mcp/mcp.route";
-import agentTokenRouter from "@/modules/agent/agent-token.route";
+import mcpRouter from "@/modules/mcp/page-layout/mcp.route";
 import agentCredentialSelfRouter from "@/modules/agent/agent-credential-self.route";
 import { attachLiveSessionGateway } from "@/modules/editor/page-layout/live-session.ws";
 
@@ -63,9 +62,8 @@ app.use("/print-control", printControlRouter);
 app.use("/code", codeRouter);
 app.use("/desk", deskRouter);
 app.use("/storage", storageRouter);
-app.use("/agent", agentTokenRouter);
 app.use("/agent/credential", agentCredentialSelfRouter);
-app.use("/mcp", mcpRouter);
+app.use("/mcp/page-layout", mcpRouter);
 
 app.get("/ping", (_req: Request, res: Response) => {
   res.status(200).send("pong");

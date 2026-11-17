@@ -84,10 +84,10 @@ type SessionBinding = { keyId: string; scope: SessionScope; agentName: string };
 const resolveWsUrl = (): string => {
   const origin = process.env.VITE_API_ORIGIN;
   if (origin !== undefined && origin !== "") {
-    return `${origin.replace(/^http/, "ws")}/live-session`;
+    return `${origin.replace(/^http/, "ws")}/ws/page-layout`;
   }
   const protocol = window.location.protocol === "https:" ? "wss:" : "ws:";
-  return `${protocol}//${window.location.host}/api/live-session`;
+  return `${protocol}//${window.location.host}/api/ws/page-layout`;
 };
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>

@@ -1,11 +1,11 @@
+import { randomUUID } from "node:crypto";
+import * as bcrypt from "bcrypt";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 
 const SMOKE_PORT = Number(process.env.SMOKE_PORT ?? 3999);
-const SMOKE_TOKEN = process.env.SMOKE_TOKEN ?? `smoke-${String(Date.now())}`;
 
 process.env.PORT = String(SMOKE_PORT);
-process.env.AGENT_DEV_TOKEN = SMOKE_TOKEN;
 
 const readJson = (result: unknown): unknown => {
   if (typeof result !== "object" || result === null) return null;
@@ -24,10 +24,10 @@ const readJson = (result: unknown): unknown => {
 
 /**
  * Boots the real API server and verifies the agent surface end to end:
- * dev-token auth, MCP tool discovery, and a company-scoped DB read.
+ * credential auth, MCP tool discovery, and a company-scoped DB read.
  *
- * Requires a reachable `DATABASE_URL` and at least one user row. Uses the
- * development static token, so no credential rows are created or modified.
+ * Requires a reachable `DATABASE_URL` and at least one user row. Issues an
+ * ephemeral credential and removes it on shutdown.
  *
  * @returns Promise resolved after the server, MCP call, and shutdown complete.
  *
@@ -39,11 +39,24 @@ const readJson = (result: unknown): unknown => {
 const main = async (): Promise<void> => {
   const { prisma } = await import("@publix/db");
   const user = await prisma.userInfo.findFirst({
-    select: { uid: true, name: true },
+    select: { uid: true, name: true, dept: { select: { companyUid: true } } },
     orderBy: { createdAt: "asc" },
   });
-  if (user === null) throw new Error("No user row — cannot resolve AGENT_DEV_USER_UID");
-  process.env.AGENT_DEV_USER_UID = user.uid;
+  if (user === null) throw new Error("No user row — cannot resolve a delegating user");
+
+  const keyId = `ag_smoke_${randomUUID().slice(0, 8)}`;
+  const secret = `smoke-${randomUUID()}`;
+  const secretHash = await bcrypt.hash(secret, 10);
+  const credential = await prisma.agentCredential.create({
+    data: {
+      keyId,
+      secretHash,
+      userUid: user.uid,
+      companyUid: user.dept.companyUid,
+      name: "smoke",
+      scopes: ["layout:read", "layout:write"],
+    },
+  });
   console.log(`delegating user: ${user.name} (${user.uid})`);
 
   const { default: app } = await import("../app");
@@ -51,8 +64,8 @@ const main = async (): Promise<void> => {
 
   const client = new Client({ name: "agent-smoke", version: "0.1.0" });
   const transport = new StreamableHTTPClientTransport(
-    new URL(`http://127.0.0.1:${String(SMOKE_PORT)}/mcp`),
-    { requestInit: { headers: { Authorization: `Bearer ${SMOKE_TOKEN}` } } },
+    new URL(`http://127.0.0.1:${String(SMOKE_PORT)}/mcp/page-layout`),
+    { requestInit: { headers: { "x-agent-key-id": keyId, "x-agent-secret": secret } } },
   );
 
   try {
@@ -66,6 +79,9 @@ const main = async (): Promise<void> => {
     console.log(`layouts.list: ${JSON.stringify(layouts)}`);
   } finally {
     await client.close();
+    await prisma.agentCredential
+      .delete({ where: { uid: credential.uid } })
+      .catch(() => undefined);
     await prisma.$disconnect();
   }
 };

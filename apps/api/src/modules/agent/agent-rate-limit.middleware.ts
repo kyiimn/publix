@@ -10,7 +10,7 @@ type Bucket = { tokens: number; updatedAt: number };
 const buckets = new Map<string, Bucket>();
 
 /**
- * Per-agent token-bucket rate limiter for `/mcp` (D-8 rate limiting).
+ * Per-agent token-bucket rate limiter for `/mcp/page-layout` (D-8 rate limiting).
  *
  * Burst capacity and refill rate are configurable via `AGENT_RATE_LIMIT_BURST`
  * and `AGENT_RATE_LIMIT_PER_MIN`. Exceeding the bucket returns 429 with

@@ -16,22 +16,30 @@ export type McpClient = {
 export type JsonResult = Record<string, unknown>;
 
 /**
- * Connects an MCP client to the API's `/mcp` endpoint with a bearer token.
+ * Connects an MCP client to the API's `/mcp` endpoint with a long-lived
+ * credential sent verbatim as the `X-Agent-Key-Id`/`X-Agent-Secret` header pair.
  *
  * @param apiUrl - API server origin.
- * @param token - Short-lived agent bearer token.
+ * @param keyId - Credential key id.
+ * @param secret - Credential one-time plaintext secret.
  * @returns The connected client and its close handle.
  * @throws {Error} When the transport cannot connect.
  *
  * @example
  * ```typescript
- * const mcp = await connectMcp(apiUrl, agentToken);
+ * const mcp = await connectMcp(apiUrl, cred.keyId, cred.secret);
  * ```
  */
-export const connectMcp = async (apiUrl: string, token: string): Promise<McpClient> => {
+export const connectMcp = async (
+  apiUrl: string,
+  keyId: string,
+  secret: string,
+): Promise<McpClient> => {
   const client = new Client({ name: "publix-e2e", version: "0.1.0" });
-  const transport = new StreamableHTTPClientTransport(new URL(`${apiUrl}/mcp`), {
-    requestInit: { headers: { Authorization: `Bearer ${token}` } },
+  const transport = new StreamableHTTPClientTransport(new URL(`${apiUrl}/mcp/page-layout`), {
+    requestInit: {
+      headers: { "x-agent-key-id": keyId, "x-agent-secret": secret },
+    },
   });
   await client.connect(transport);
   return { client, close: (): Promise<void> => client.close() };

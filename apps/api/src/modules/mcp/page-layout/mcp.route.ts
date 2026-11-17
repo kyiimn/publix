@@ -6,7 +6,7 @@ import { logService } from "@/modules/log/log.service";
 import type { ActorContext } from "@/modules/log/log-context";
 import { agentAuthMiddleware } from "@/modules/agent/agent-auth.middleware";
 import { agentRateLimit } from "@/modules/agent/agent-rate-limit.middleware";
-import { requireAgent } from "./agent-context";
+import { requireAgent } from "../agent-context";
 import { buildMcpServer, type AgentAuditFunction } from "./mcp.server";
 import { liveSessionHub } from "@/modules/editor/page-layout/live-session.gateway";
 

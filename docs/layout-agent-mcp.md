@@ -72,15 +72,15 @@
 ### 2.1 컴포넌트
 
 ```
-                    ┌──────────────────────────── apps/api ───────────────────────────┐
-  AI Agent ──MCP──▶ │ POST /mcp  (Streamable HTTP)                                    │
-  (keyId/secret      │   ├ AgentAuth 미들웨어 → req.agent {agentId, companyUid, userUid} │
-   → 단기 Bearer)    │   ├ McpServer  (36 tools / resources / prompts)                  │
-                    │   └ ToolHandler ──┐                                              │
-                    │                   ▼                                              │
-                    │   LiveSessionHub (세션 레지스트리, req/res 상관, revision, 타임아웃) │
-                    │                   │                                              │
-                    └───────────────────┼──────────────────────────────────────────────┘
+                    ┌─────────────────────────────── apps/api ───────────────────────────────┐
+  AI Agent ──MCP──▶ │ POST /mcp/page-layout  (Streamable HTTP)                               │
+  (keyId/secret      │   ├ AgentAuth 미들웨어 → req.agent {agentId, companyUid, userUid}       │
+   직접 전송)         │   ├ McpServer  (36 tools / resources / prompts)                        │
+                    │   └ ToolHandler ──┐                                                     │
+                    │                   ▼                                                     │
+                    │   LiveSessionHub (세션 레지스트리, req/res 상관, revision, 타임아웃)        │
+                    │                   │                                                     │
+                    └───────────────────┼─────────────────────────────────────────────────────┘
                                          │ WS (단일 전송)
                               ┌─────────▼──────────┐
                               │ layout-ui           │
@@ -94,7 +94,7 @@
 
 | 레이어 | 책임 | 하지 않는 것 |
 |---|---|---|
-| `/mcp` + AgentAuth | 에이전트 인증, 도구 스키마 검증, 레이트리밋 | 문서 해석 |
+| `/mcp/page-layout` + AgentAuth | 에이전트 인증, 도구 스키마 검증, 레이트리밋 | 문서 해석 |
 | McpServer / tools | 도구 → `LiveSessionHub` 호출, 결과 포장, 오류 코드 | 직접 문서 조작 |
 | LiveSessionHub | 세션 바인딩, `req/res` 상관, revision, 타임아웃/취소, 요약 캐시 | 문서 검증(도구 계층·클라에서 검증) |
 | 라이브 게이트웨이(WS) | 연결 인증, 하트비트, 재연결 | 비즈니스 규칙 |
@@ -117,7 +117,7 @@
 
 ```
 MCP tool call
-  → AgentAuth (Bearer JWT 검증, req.agent 부착)
+  → AgentAuth (keyId+secret 검증, req.agent 부착)
   → 도구 스키마 검증 (Zod, @publix/dto)
   → LiveSessionHub: baseRevision 확인, 요청 id 발급, deadline 설정
   → WS req {op:"cmd.apply", ops, baseRevision, idempotencyKey}
@@ -145,8 +145,8 @@ MCP tool call
 
 | 항목 | 값 |
 |---|---|
-| 서버 경로 | `/live-session` (`app.ts`의 `app.listen()` 반환 서버에 upgrade 핸들러 부착) |
-| 클라이언트 URL | `ws://host/api/live-session` (dev는 Vite `/api` 프록시 `ws: true` 통과) |
+| 서버 경로 | `/ws/page-layout` (`app.ts`의 `app.listen()` 반환 서버에 upgrade 핸들러 부착) |
+| 클라이언트 URL | `ws://host/api/ws/page-layout` (dev는 Vite `/api` 프록시 `ws: true` 통과) |
 | 핸드셰이크 인증 | **사람 쿠키 JWT** (`access_token`, 기존 `authenticate` 재사용). 실패 시 소켓 종료 |
 | 하트비트 | 서버 ping 30초 간격, 무응답 시 종료 |
 | 유휴 타임아웃 | 10분 |
@@ -217,11 +217,11 @@ routing 또는 (b) pub/sub(Redis 도입은 별도 결정) 중 선택한다.
 
 | 항목 | 값 |
 |---|---|
-| 전송 | Streamable HTTP (`POST /mcp`). 로컬 개발용 stdio는 미사용 |
+| 전송 | Streamable HTTP (`POST /mcp/page-layout`). 로컬 개발용 stdio는 미사용 |
 | SDK | `@modelcontextprotocol/sdk` v1.x 직접 의존. `StreamableHTTPServerTransport`를 기존 Express `app.ts`에 마운트 |
 | body 처리 | 전역 `express.json()`이 파싱한 `req.body`를 `handleRequest(req, res, req.body)`로 전달 (재파싱 없음) |
 | 상태 | transport/서버를 요청마다 재생성하는 무상태 구조. `hub`는 싱글턴 |
-| 미들웨어 체인 | `AgentAuth` (Bearer JWT) → `레이트리밋` → 핸들러 |
+| 미들웨어 체인 | `AgentAuth` (keyId+secret) → `레이트리밋` → 핸들러 |
 | MCP 세션 바인딩 | 세션 1개 = (agentId, companyUid, layoutUid, liveSession) |
 
 ### 4.2 도구 목록 (36종)
@@ -457,11 +457,10 @@ selection을 제어하지 않는다. 기존 `textFrame.content`/`data` setter +
 
 | 계층 | 주체 | 수명 | 발급/검증 |
 |---|---|---|---|
-| `AgentCredential` (keyId/secretHash) | 에이전트 → `POST /agent/token` | 장기(회사 단위) | 서버가 발급·검증 (bcrypt) |
-| 단기 Bearer JWT | 에이전트 → `/mcp` 요청 | 기본 900초 (`AGENT_TOKEN_EXPIRE`) | 서버가 검증 (`agent-auth.middleware`) |
+| `AgentCredential` (keyId/secretHash) | 에이전트 → `/mcp/page-layout` 요청 | 장기(회사 단위) | 서버가 발급·검증 (bcrypt) |
 | **세션 키** | 특정 라이브 세션 접근 | 메모리 only, 지면 닫으면 소멸 | **클라이언트가 발급·검증** (서버는 전달만) |
 
-세션 키는 "어느 열린 세션에 붙을 수 있는가"를 통제하며, 자격증명·JWT와 별개다.
+세션 키는 "어느 열린 세션에 붙을 수 있는가"를 통제하며, 자격증명과 별개다.
 
 ### 6.2 AgentCredential (사용자 귀속)
 
@@ -497,24 +496,18 @@ model AgentCredential {
 
 - 발급 시 secret 평문은 **1회만 반환**되고 DB에는 bcrypt 해시만 저장된다.
 
-### 6.3 토큰 교환 (`POST /agent/token`)
+### 6.3 직접 인증 (토큰 교환 없음)
 
 ```
-Headers:
-  X-Agent-Key-Id: <keyId>
-  X-Agent-Secret: <발급 시 1회 노출된 secret>
-  X-Agent-Timestamp: <unix seconds>   — 허용 오차 ±300초
-  X-Agent-Nonce: <random, 8자 이상>    — 1회성 (인메모리 TTL 캐시)
+Headers (둘 중 하나):
+  X-Agent-Key-Id: <keyId>      X-Agent-Secret: <발급 시 1회 노출된 secret>
+  Authorization: Basic base64(<keyId>:<secret>)
 ```
 
-검증 순서: ① `keyId` 존재/`isUse`/`expiresAt` → ② 타임스탬프 오차 → ③ `bcrypt.compare` →
-④ nonce 1회성 → ⑤ 단기 Bearer JWT 발급(HS256, `AGENT_JWT_SECRET`, claims:
-`sub=agent:<uid>`, `companyUid`, `userUid`, `scope`).
+검증 순서: ① `keyId` 존재/`isUse`/`expiresAt` → ② `bcrypt.compare(secret, secretHash)`.
 
-이후 MCP 요청은 `Authorization: Bearer <token>`. access/secret을 매 요청에 직접 쓰지 않는다.
-
-> HMAC 서명 방식(`X-Agent-Signature`)은 설계 초안에서 폐기됐다 — bcrypt 해시만 보관하므로
-> 서버가 서명을 재계산할 수 없다. 비밀은 TLS 구간에서 1회 제출된다 (D-27).
+자격 증명은 매 요청 그대로 전송된다. 웹 기반 MCP 커넥터(ChatGPT/Claude/Gemini)가
+교환·JWT 관리를 하지 않고 바로 붙기 위한 경로다. 비밀은 TLS 구간에서 전송된다.
 
 ### 6.4 세션 페어링 (에이전트 주도 승인 + 메모리 세션 키)
 
@@ -538,7 +531,7 @@ Headers:
 - 기존 규칙 그대로: 서비스 계층 `where companyUid` + `assert*Ownership`.
 - 에이전트 토큰의 `companyUid`와 세션의 `companyUid`가 다르면 `AGENT_SCOPE_MISMATCH`.
 - 읽기 도구 8종에도 `assertAgentScope`가 적용된다 (읽기도 격리 대상).
-- `/mcp`는 `/system` 예외(URL 파라미터 기반)를 따르지 않는다.
+- `/mcp/page-layout`는 `/system` 예외(URL 파라미터 기반)를 따르지 않는다.
 
 ### 6.6 레이트리밋·idempotency
 
@@ -578,7 +571,7 @@ Headers:
 
 **마스킹 정책 (D-14)**:
 
-1. 자격증명(access/secret/session key, JWT, nonce, signature)은 **어떤 필드에도 기록 금지**
+1. 자격증명(access/secret/session key)은 **어떤 필드에도 기록 금지**
 2. 텍스트 콘텐츠 전문은 **미리보기 80자 + 길이만** 기록 (전문 저장 금지) — 미발행 원고 기밀 보호
 3. 대용량 데이터(`documentData`, 바이너리)는 기존 §11 규약대로 제외
 
@@ -641,20 +634,19 @@ skills/publix-layout/
 
 | 경로 | 역할 |
 |---|---|
-| `apps/api/src/app.ts` | `/mcp`·`/agent` 라우트 마운트, `attachLiveSessionGateway(server)` |
-| `apps/api/src/modules/mcp/mcp.route.ts` | Streamable HTTP 엔드포인트 (AgentAuth + 레이트리밋 체인) |
-| `apps/api/src/modules/mcp/mcp.server.ts` | `McpServer` 조립 (도구 모듈 8종을 등록하는 어셈블리) |
-| `apps/api/src/modules/mcp/tools/*.ts` | 도구별 스키마+핸들러 — `session` · `read` · `resource-read` · `frame-write` · `page-write` · `content-write` · `structure-write` · `flow` |
-| `apps/api/src/modules/mcp/tool-utils.ts` | 도구 공통 유틸 (스코프 검증, 감사, 오류 포장 등) |
-| `apps/api/src/modules/mcp/agent-context.ts` | `req.agent` 컨텍스트 타입 |
-| `apps/api/src/modules/mcp/prompts.ts` | MCP 프롬프트 3종 |
-| `apps/api/src/modules/mcp/session-resources.ts` | 세션 ResourceTemplate 3종 (`?sessionKey` 검증) |
-| `apps/api/src/modules/mcp/layout-skill.content.ts` | SKILL 미러 리소스 (`skills/publix-layout/references/*.md` SSOT 읽기 + 폴백) |
+| `apps/api/src/app.ts` | `/mcp/page-layout`·`/agent` 라우트 마운트, `attachLiveSessionGateway(server)` |
+| `apps/api/src/modules/mcp/page-layout/mcp.route.ts` | Streamable HTTP 엔드포인트 (AgentAuth + 레이트리밋 체인) |
+| `apps/api/src/modules/mcp/page-layout/mcp.server.ts` | `McpServer` 조립 (도구 모듈 8종을 등록하는 어셈블리) |
+| `apps/api/src/modules/mcp/page-layout/tools/*.ts` | 도구별 스키마+핸들러 — `session` · `read` · `resource-read` · `frame-write` · `page-write` · `content-write` · `structure-write` · `flow` |
+| `apps/api/src/modules/mcp/page-layout/tool-utils.ts` | 도구 공통 유틸 (스코프 검증, 감사, 오류 포장 등) |
+| `apps/api/src/modules/mcp/agent-context.ts` | `req.agent` 컨텍스트 타입 (공용 — `modules/mcp/` 루트 유지) |
+| `apps/api/src/modules/mcp/page-layout/prompts.ts` | MCP 프롬프트 3종 |
+| `apps/api/src/modules/mcp/page-layout/session-resources.ts` | 세션 ResourceTemplate 3종 (`?sessionKey` 검증) |
+| `apps/api/src/modules/mcp/page-layout/layout-skill.content.ts` | SKILL 미러 리소스 (`skills/publix-layout/references/*.md` SSOT 읽기 + 폴백) |
 | `apps/api/src/modules/agent/agent-credential.{service,controller,route}.ts` | 관리자 CRUD (`/admin/agent-credential` 노출) |
 | `apps/api/src/modules/agent/agent-credential-self.{controller,route}.ts` | 셀프서비스 키 관리 (`/agent/credential`) |
-| `apps/api/src/modules/agent/agent-token.{service,controller,route}.ts` | 토큰 교환 (`POST /agent/token`) |
-| `apps/api/src/modules/agent/agent-auth.middleware.ts` | Bearer JWT 검증 → `req.agent` |
-| `apps/api/src/modules/agent/agent-nonce-cache.ts` | nonce 1회성 캐시 (인메모리 TTL) |
+| `apps/api/src/modules/agent/agent-token.service.ts` | 직접 인증 (keyId+secret bcrypt 검증) — `verifyAgentCredentials` |
+| `apps/api/src/modules/agent/agent-auth.middleware.ts` | keyId+secret 검증 → `req.agent` |
 | `apps/api/src/modules/agent/agent-rate-limit.middleware.ts` | 토큰 버킷 레이트리밋 |
 | `apps/api/src/modules/editor/page-layout/live-session.gateway.ts` | `LiveSessionHub` — 세션 레지스트리, req/res 상관, revision, 타임아웃/취소, idempotency |
 | `apps/api/src/modules/editor/page-layout/live-session.ws.ts` | WS 서버 부착 (upgrade 핸들러, 쿠키 인증, 하트비트) |
@@ -689,10 +681,6 @@ skills/publix-layout/
 
 | 변수 | 기본값 | 용도 |
 |---|---|---|
-| `AGENT_DEV_TOKEN` | — | P0 개발용 정적 Bearer 토큰 (미설정 시 개발 토큰 경로 비활성) |
-| `AGENT_DEV_USER_UID` | — | 개발 토큰이 위임하는 사용자 uid (미들웨어가 DB에서 재조회) |
-| `AGENT_JWT_SECRET` | — | 에이전트 단기 JWT 서명 비밀 (HS256) |
-| `AGENT_TOKEN_EXPIRE` | `900` | 단기 JWT 수명 (초) |
 | `AGENT_RATE_LIMIT_BURST` | `60` | 토큰 버킷 버스트 용량 |
 | `AGENT_RATE_LIMIT_PER_MIN` | `60` | 분당 리필률 |
 | `LAYOUT_SKILL_DIR` | — | SKILL 패키지 경로 재정의 (`skills/publix-layout/` 대체) |
@@ -703,14 +691,9 @@ skills/publix-layout/
 | 제약 | 내용 |
 |---|---|
 | WS 필수 | 프록시·LB가 WebSocket을 허용해야 한다. 차단 시 에이전트 미지원 (폴백 없음) |
-| 단일 인스턴스 | `LiveSessionHub`·nonce 캐시·레이트리밋이 인메모리다. 수평 확장 전에 §3.5 결정 필요 |
+| 단일 인스턴스 | `LiveSessionHub`·레이트리밋이 인메모리다. 수평 확장 전에 §3.5 결정 필요 |
 | 세션 키 무상태 | 서버 재시작 시 진행 중 요청은 실패하지만 페어링은 클라 메모리에 살아있다 — 클라 재접속으로 복구 |
 | HTTPS | `X-Agent-Secret`은 TLS 구간에서만 전송된다. HTTP 운영 금지 |
-
-### 12.3 개발 환경 흐름 (P0 정적 토큰)
-
-로컬 개발에서는 토큰 교환 대신 `Authorization: Bearer $AGENT_DEV_TOKEN`으로 `/mcp`에 직접 붙을 수 있다.
-`req.agent`는 `AGENT_DEV_USER_UID` 사용자로 DB 재조회해 구성된다. 운영에서는 자격증명 경로(§6.3)를 쓴다.
 
 ---
 
@@ -722,7 +705,7 @@ skills/publix-layout/
 
 | 영역 | 커버리지 |
 |---|---|
-| API (`apps/api`) | 토큰 교환(bcrypt 비밀 비교·타임스탬프 허용오차·nonce 재사용 차단·클레임 형상), 인증·레이트리밋 미들웨어(401/429 경로), 자격증명 서비스(회사 격리·발급 경로·셀프서비스 범위 고정), WS 게이트웨이(요청 상관·타임아웃·다중 페어링), MCP 서버(도구 등록·스키마 검증·매개변수 거부), SKILL 로더(원천 로드·폴백) |
+| API (`apps/api`) | 직접 인증(bcrypt 비밀 비교), 인증·레이트리밋 미들웨어(401/429 경로), 자격증명 서비스(회사 격리·발급 경로·셀프서비스 범위 고정), WS 게이트웨이(요청 상관·타임아웃·다중 페어링), MCP 서버(도구 등록·스키마 검증·매개변수 거부), SKILL 로더(원천 로드·폴백) |
 | layout-ui | 명령 어댑터(op 적용·`inverseOps`·배치 원자성·실행 실패 롤백·락업/역할 가드), 라이브 세션 클라이언트(중첩 프레임 스코프 `framePath` 판정·undo idempotency·`activePage` 송신), D-23 읽기 사실(엔진 주입 시그니처로 laid-out rect 실측 — DOM 렌더링 없이) |
 
 엔진이 DOM에 부착되어야만 측정 가능한 값(ppm 실측 등)은 jsdom 한계로 **E2E 영역**에서 검증한다.
@@ -740,7 +723,7 @@ e2e/
 ├── playwright.config.ts   # 직렬 1워커, .env 로드, 실패 trace
 ├── tsconfig.json
 ├── lib/
-│   ├── api.ts             # 로그인·자격증명 발급/폐기·토큰 교환·락 해제 REST 헬퍼
+│   ├── api.ts             # 로그인·자격증명 발급/폐기·락 해제 REST 헬퍼
 │   ├── env.ts             # E2E_* 환경변수 로드·필수값 검증
 │   └── mcp.ts             # MCP 클라이언트 접속 (@modelcontextprotocol/sdk)
 └── tests/
@@ -751,14 +734,13 @@ e2e/
 
 1. 사용자 로그인 → `access_token` 쿠키 획득, 대상 지면의 기존 락 해제
 2. 관리 API로 `AgentCredential` 발급 (secret 1회 수령)
-3. `POST /agent/token` → 단기 Bearer JWT
-4. MCP 클라이언트로 `POST /mcp` 접속
-5. 브라우저 컨텍스트에 쿠키 주입 → 지면 열기 → `x-layout-document` 대기
-6. `layout.session.attach`(비동기) ↔ UI **승인** 버튼 클릭 → `sessionKey` 획득 (실제 페어링 UX 검증)
-7. `document.summary`/`session.info`로 기준 revision·pageId 확보, fixture 프레임 생성
-8. 읽기 전반 + 쓰기 도구(move/resize/setProps/reorder/create/텍스트·이미지·표/스레드/락업/
+3. MCP 클라이언트로 `POST /mcp/page-layout` 접속 (keyId+secret 직접)
+4. 브라우저 컨텍스트에 쿠키 주입 → 지면 열기 → `x-layout-document` 대기
+5. `layout.session.attach`(비동기) ↔ UI **승인** 버튼 클릭 → `sessionKey` 획득 (실제 페어링 UX 검증)
+6. `document.summary`/`session.info`로 기준 revision·pageId 확보, fixture 프레임 생성
+7. 읽기 전반 + 쓰기 도구(move/resize/setProps/reorder/create/텍스트·이미지·표/스레드/락업/
    `batch.apply`) + `text.charRects` 실측 + **파괴 op 승인 후 `frame.delete`** + `layout.undo` 소유권 검증
-9. cleanup: 자격증명 폐기(`revokeCredential`)
+8. cleanup: 자격증명 폐기(`revokeCredential`)
 
 **환경변수** (`apps/api/.env.example` "E2E MCP integration test" 블록):
 
@@ -826,7 +808,7 @@ e2e/
 | D-24 | 에이전트 MCP 표면 = 편집 영역 전 기능의 id 기반 미러 |
 | D-25 | 도메인 지식은 별도 설치형 SKILL 패키지로 제공 (`skills/publix-layout/`) |
 | D-26 | 키 발급·관리는 사용자 관리 화면에 병치 (별도 에이전트 관리 화면 없음) |
-| D-27 | 토큰 교환 = bcrypt 비밀 검증 + 타임스탬프·nonce (HMAC 폐기) |
+| D-27 | 직접 인증 = bcrypt 비밀 검증 (토큰 교환 없음) |
 | D-28 | `document.requestSave` 제외 전 기능 id 기반 지원 |
 | D-29 | 편집 자원 읽기 도구로 값 출처 강제 (스타일·색상·수치는 자원 기준) |
 
