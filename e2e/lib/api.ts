@@ -186,3 +186,221 @@ export const revokeCredential = async (
   });
   if (!res.ok) throw new Error(`revokeCredential failed (${String(res.status)})`);
 };
+
+/**
+ * Sends an authenticated (cookie-based) JSON request to the API and returns the
+ * parsed `data` payload. Used by the article/image seed helpers below.
+ *
+ * @param apiUrl - API server origin.
+ * @param accessToken - `access_token` cookie value.
+ * @param path - Request path relative to the API origin (leading `/`).
+ * @param init - Optional `fetch` init (method, body).
+ * @returns The parsed `data` payload.
+ * @throws {Error} When the request fails, returns `ok !== true`, or has no `data`.
+ *
+ * @example
+ * ```typescript
+ * const dept = await authedData(apiUrl, token, "/code/dept");
+ * ```
+ */
+const authedData = async (
+  apiUrl: string,
+  accessToken: string,
+  path: string,
+  init?: RequestInit,
+): Promise<Record<string, unknown>> => {
+  const res = await fetch(`${apiUrl}${path}`, {
+    ...init,
+    headers: {
+      ...(init?.body !== undefined ? { "content-type": "application/json" } : {}),
+      cookie: `access_token=${accessToken}`,
+      ...init?.headers,
+    },
+  });
+  return readData(res, path);
+};
+
+/** A department uid, resolved from the authenticated company's code list. */
+export type DeptRef = { uid: string };
+
+/** Fields required to create an article via `POST /desk/article`. */
+export type ArticleSeed = {
+  mediaUid: string;
+  deptUid: string;
+  pubDate: string;
+  editionUid: string;
+  sectionUid: string;
+  regionUid?: string;
+  page: number;
+  title: string;
+  content: string;
+  byline?: string;
+  isFixed?: boolean;
+};
+
+/** Fields required to create an image via `POST /desk/image` (file optional). */
+export type ImageSeed = {
+  mediaUid: string;
+  pubDate: string;
+  editionUid: string;
+  sectionUid: string;
+  regionUid?: string;
+  page: number;
+  baseCode: number;
+  imageType: "CUT" | "IMAGE" | "GRAPHIC";
+  title: string;
+  description?: string;
+  width?: number;
+  height?: number;
+  resolution?: number;
+  isFixed?: boolean;
+};
+
+/** A freshly created article/image record (uid is the placement handle). */
+export type SeededContent = { uid: string };
+
+/**
+ * Resolves one department uid from the authenticated company's `GET /code/dept`.
+ *
+ * Article creation requires a `deptUid` that passes `assertDeptOwnership`, so the
+ * test reads an existing department instead of hard-coding one.
+ *
+ * @param apiUrl - API server origin.
+ * @param accessToken - `access_token` cookie value.
+ * @returns The first department uid.
+ * @throws {Error} When the code list is empty or returns no uid.
+ *
+ * @example
+ * ```typescript
+ * const deptUid = await getDeptUid(apiUrl, accessToken);
+ * ```
+ */
+export const getDeptUid = async (apiUrl: string, accessToken: string): Promise<string> => {
+  const data = await authedData(apiUrl, accessToken, "/code/dept");
+  const items = data.items as DeptRef[] | undefined;
+  const uid = items?.[0]?.uid;
+  if (typeof uid !== "string" || uid === "") {
+    throw new Error("code/dept returned no usable dept uid");
+  }
+  return uid;
+};
+
+/**
+ * Creates an article via `POST /desk/article` and returns its uid.
+ *
+ * @param apiUrl - API server origin.
+ * @param accessToken - `access_token` cookie value.
+ * @param input - Article fields (mediaUid/deptUid/.../title/content).
+ * @returns The created article uid.
+ * @throws {Error} When creation fails or the response has no uid.
+ *
+ * @example
+ * ```typescript
+ * const { uid } = await createArticle(apiUrl, token, {
+ *   mediaUid, deptUid, pubDate, editionUid, sectionUid,
+ *   page: 1, title: "제목", content: "본문",
+ * });
+ * ```
+ */
+export const createArticle = async (
+  apiUrl: string,
+  accessToken: string,
+  input: ArticleSeed,
+): Promise<SeededContent> => {
+  const data = await authedData(apiUrl, accessToken, "/desk/article", {
+    method: "POST",
+    body: JSON.stringify(input),
+  });
+  if (typeof data.uid !== "string" || data.uid === "") {
+    throw new Error("article create returned no uid");
+  }
+  return { uid: data.uid };
+};
+
+/**
+ * Creates an image via `POST /desk/image` (no binary file) and returns its uid.
+ *
+ * The image endpoint accepts a JSON body (multer passes through non-multipart
+ * requests), so no file upload is needed — width/height/resolution are taken
+ * from the DTO instead of extracted from a bitmap.
+ *
+ * @param apiUrl - API server origin.
+ * @param accessToken - `access_token` cookie value.
+ * @param input - Image fields (mediaUid/pubDate/.../baseCode/imageType/title).
+ * @returns The created image uid.
+ * @throws {Error} When creation fails or the response has no uid.
+ *
+ * @example
+ * ```typescript
+ * const { uid } = await createImage(apiUrl, token, {
+ *   mediaUid, pubDate, editionUid, sectionUid, page: 1,
+ *   baseCode: 1000, imageType: "IMAGE", title: "사진",
+ * });
+ * ```
+ */
+export const createImage = async (
+  apiUrl: string,
+  accessToken: string,
+  input: ImageSeed,
+): Promise<SeededContent> => {
+  const data = await authedData(apiUrl, accessToken, "/desk/image", {
+    method: "POST",
+    body: JSON.stringify(input),
+  });
+  if (typeof data.uid !== "string" || data.uid === "") {
+    throw new Error("image create returned no uid");
+  }
+  return { uid: data.uid };
+};
+
+/**
+ * Deletes a seeded article via `DELETE /desk/article/:uid`.
+ *
+ * @param apiUrl - API server origin.
+ * @param accessToken - `access_token` cookie value.
+ * @param uid - Article uid to delete.
+ * @returns Nothing.
+ * @throws {Error} When deletion fails.
+ *
+ * @example
+ * ```typescript
+ * await deleteArticle(apiUrl, accessToken, uid);
+ * ```
+ */
+export const deleteArticle = async (
+  apiUrl: string,
+  accessToken: string,
+  uid: string,
+): Promise<void> => {
+  const res = await fetch(`${apiUrl}/desk/article/${uid}`, {
+    method: "DELETE",
+    headers: { cookie: `access_token=${accessToken}` },
+  });
+  if (!res.ok) throw new Error(`deleteArticle failed (${String(res.status)})`);
+};
+
+/**
+ * Deletes a seeded image via `DELETE /desk/image/:uid`.
+ *
+ * @param apiUrl - API server origin.
+ * @param accessToken - `access_token` cookie value.
+ * @param uid - Image uid to delete.
+ * @returns Nothing.
+ * @throws {Error} When deletion fails.
+ *
+ * @example
+ * ```typescript
+ * await deleteImage(apiUrl, accessToken, uid);
+ * ```
+ */
+export const deleteImage = async (
+  apiUrl: string,
+  accessToken: string,
+  uid: string,
+): Promise<void> => {
+  const res = await fetch(`${apiUrl}/desk/image/${uid}`, {
+    method: "DELETE",
+    headers: { cookie: `access_token=${accessToken}` },
+  });
+  if (!res.ok) throw new Error(`deleteImage failed (${String(res.status)})`);
+};
