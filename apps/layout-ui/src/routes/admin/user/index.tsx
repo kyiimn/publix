@@ -3,7 +3,7 @@ import * as React from 'react';
 import type { OnChangeFn, SortingState } from '@tanstack/react-table';
 import { z } from 'zod';
 import { createColumns, UserDialog, type UserForm, type UserEditForm } from '@/components/user';
-import type { UserResponse, UserListResponse, DeptResponse, DeptListResponse, CheckLoginIdResponse, MediaResponse, MediaListResponse, AgentCredentialResponse, IssuedAgentCredentialResponse, AgentScope } from '@publix/dto';
+import type { UserResponse, UserListResponse, DeptResponse, DeptListResponse, CheckLoginIdResponse, MediaResponse, MediaListResponse, AgentGrantResponse, MachineClientResponse, IssuedMachineClientResponse, AgentScope } from '@publix/dto';
 import { fetchApi, ApiError, buildQueryString, resolveErrorMessage } from '@publix/core';
 import {
   DataTable,
@@ -60,10 +60,11 @@ function UserPage(): React.ReactElement {
   const [sorting, setSorting] = React.useState<SortingState>([{ id: 'name', desc: false }]);
   const [dialogOpen, setDialogOpen] = React.useState(false);
   const [editUser, setEditUser] = React.useState<UserResponse | undefined>(undefined);
-  const [credentials, setCredentials] = React.useState<AgentCredentialResponse[]>([]);
-  const [credLoading, setCredLoading] = React.useState(false);
-  const [credError, setCredError] = React.useState<string | null>(null);
-  const [issuedCredential, setIssuedCredential] = React.useState<IssuedAgentCredentialResponse | null>(null);
+  const [grants, setGrants] = React.useState<AgentGrantResponse[]>([]);
+  const [machineClients, setMachineClients] = React.useState<MachineClientResponse[]>([]);
+  const [connectionsLoading, setConnectionsLoading] = React.useState(false);
+  const [connectionsError, setConnectionsError] = React.useState<string | null>(null);
+  const [issuedMachineClient, setIssuedMachineClient] = React.useState<IssuedMachineClientResponse | null>(null);
 
   const columns = React.useMemo(
     () => createColumns((uid: string) => depts.find((d) => d.uid === uid)?.name),
@@ -170,71 +171,88 @@ function UserPage(): React.ReactElement {
     });
   }, [search, limit, isUse, role, navigate]);
 
-  const refreshCredentials = React.useCallback(async (userUid: string): Promise<void> => {
-    setCredLoading(true);
-    setCredError(null);
+  const refreshConnections = React.useCallback(async (userUid: string): Promise<void> => {
+    setConnectionsLoading(true);
+    setConnectionsError(null);
     try {
-      const items = await fetchApi<AgentCredentialResponse[]>(`/admin/agent-credential?userUid=${encodeURIComponent(userUid)}`);
-      setCredentials(items ?? []);
+      const [grantItems, clientItems] = await Promise.all([
+        fetchApi<AgentGrantResponse[]>(`/admin/oauth/grants?userUid=${encodeURIComponent(userUid)}`),
+        fetchApi<MachineClientResponse[]>('/admin/oauth/clients'),
+      ]);
+      setGrants(grantItems ?? []);
+      setMachineClients((clientItems ?? []).filter((client) => client.userUid === userUid));
     } catch (error) {
-      setCredError(readError(error));
+      setConnectionsError(readError(error));
     } finally {
-      setCredLoading(false);
+      setConnectionsLoading(false);
     }
   }, []);
 
   React.useEffect(() => {
     if (dialogOpen && editUser) {
-      void refreshCredentials(editUser.uid);
+      void refreshConnections(editUser.uid);
     } else {
-      setCredentials([]);
-      setIssuedCredential(null);
-      setCredError(null);
+      setGrants([]);
+      setMachineClients([]);
+      setIssuedMachineClient(null);
+      setConnectionsError(null);
     }
-  }, [dialogOpen, editUser, refreshCredentials]);
+  }, [dialogOpen, editUser, refreshConnections]);
 
-  const handleCreateCredential = React.useCallback(
+  const handleIssueMachineClient = React.useCallback(
     async (userUid: string, input: { name: string; scopes: AgentScope[] }): Promise<void> => {
       try {
-        const created = await fetchApi<IssuedAgentCredentialResponse>('/admin/agent-credential', {
+        const created = await fetchApi<IssuedMachineClientResponse>('/admin/oauth/clients', {
           method: 'POST',
           body: JSON.stringify({ userUid, ...input }),
         });
-        if (!created) throw new Error('에이전트 키를 발급하지 못했습니다.');
-        setIssuedCredential(created);
-        await refreshCredentials(userUid);
+        if (!created) throw new Error('기계 클라이언트를 발급하지 못했습니다.');
+        setIssuedMachineClient(created);
+        await refreshConnections(userUid);
       } catch (error) {
-        setCredError(readError(error));
+        setConnectionsError(readError(error));
       }
     },
-    [refreshCredentials],
+    [refreshConnections],
   );
 
-  const handleToggleCredential = React.useCallback(
-    async (credential: AgentCredentialResponse): Promise<void> => {
+  const handleToggleMachineClient = React.useCallback(
+    async (client: MachineClientResponse): Promise<void> => {
       try {
-        await fetchApi(`/admin/agent-credential/${credential.uid}`, {
+        await fetchApi(`/admin/oauth/clients/${client.uid}`, {
           method: 'PATCH',
-          body: JSON.stringify({ isUse: !credential.isUse }),
+          body: JSON.stringify({ isUse: !client.isUse }),
         });
-        await refreshCredentials(credential.userUid);
+        await refreshConnections(client.userUid);
       } catch (error) {
-        setCredError(readError(error));
+        setConnectionsError(readError(error));
       }
     },
-    [refreshCredentials],
+    [refreshConnections],
   );
 
-  const handleDeleteCredential = React.useCallback(
-    async (credential: AgentCredentialResponse): Promise<void> => {
+  const handleDeleteMachineClient = React.useCallback(
+    async (client: MachineClientResponse): Promise<void> => {
       try {
-        await fetchApi(`/admin/agent-credential/${credential.uid}`, { method: 'DELETE' });
-        await refreshCredentials(credential.userUid);
+        await fetchApi(`/admin/oauth/clients/${client.uid}`, { method: 'DELETE' });
+        await refreshConnections(client.userUid);
       } catch (error) {
-        setCredError(readError(error));
+        setConnectionsError(readError(error));
       }
     },
-    [refreshCredentials],
+    [refreshConnections],
+  );
+
+  const handleRevokeGrant = React.useCallback(
+    async (grant: AgentGrantResponse): Promise<void> => {
+      try {
+        await fetchApi(`/admin/oauth/grants/${grant.uid}`, { method: 'DELETE' });
+        await refreshConnections(grant.userUid);
+      } catch (error) {
+        setConnectionsError(readError(error));
+      }
+    },
+    [refreshConnections],
   );
 
   const { contextMenuWrapper, deleteConfirmDialog } = useCrudRowMenu<UserResponse>({
@@ -387,14 +405,16 @@ function UserPage(): React.ReactElement {
         onDelete={async (userUid: string) => {
           await fetchApi(`/admin/user/${userUid}`, { method: 'DELETE' });
         }}
-        credentials={credentials}
-        credentialsLoading={credLoading}
-        credentialsError={credError}
-        issuedCredential={issuedCredential}
-        onCreateCredential={handleCreateCredential}
-        onToggleCredential={handleToggleCredential}
-        onDeleteCredential={handleDeleteCredential}
-        onDismissIssuedCredential={(): void => setIssuedCredential(null)}
+        grants={grants}
+        machineClients={machineClients}
+        connectionsLoading={connectionsLoading}
+        connectionsError={connectionsError}
+        issuedMachineClient={issuedMachineClient}
+        onIssueMachineClient={handleIssueMachineClient}
+        onToggleMachineClient={handleToggleMachineClient}
+        onDeleteMachineClient={handleDeleteMachineClient}
+        onRevokeGrant={handleRevokeGrant}
+        onDismissIssuedMachineClient={(): void => setIssuedMachineClient(null)}
       />
     </div>
   );

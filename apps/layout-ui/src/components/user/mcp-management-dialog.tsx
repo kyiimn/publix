@@ -1,5 +1,5 @@
 import * as React from 'react';
-import type { AgentCredentialResponse, AgentScope, IssuedAgentCredentialResponse } from '@publix/dto';
+import type { AgentGrantResponse } from '@publix/dto';
 import { fetchApi, getErrorMessage } from '@publix/core';
 import {
   Dialog,
@@ -8,7 +8,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@publix/ui';
-import { AgentCredentialTab } from './agent-credential-tab';
+import { AgentGrantTable } from './agent-grant-table';
 
 interface McpManagementDialogProps {
   open: boolean;
@@ -16,11 +16,11 @@ interface McpManagementDialogProps {
 }
 
 /**
- * Self-service MCP key management dialog (D-19).
+ * Self-service view of the authenticated user's AI connections.
  *
- * Lists, issues, toggles, and revokes the authenticated user's own agent
- * credentials via `GET/POST/PATCH/DELETE /agent/credential`. The delegating
- * user is the caller, so no user selector is shown.
+ * Connections are created by consent: the user approves an app in the browser
+ * authorization screen when the app asks to connect. This dialog only lists and
+ * revokes them, via `GET/DELETE /agent/grants`.
  *
  * @param props - Open state and its setter.
  * @returns The MCP management dialog.
@@ -34,19 +34,19 @@ export function McpManagementDialog({
   open,
   onOpenChange,
 }: McpManagementDialogProps): React.ReactElement {
-  const [credentials, setCredentials] = React.useState<AgentCredentialResponse[]>([]);
+  const [grants, setGrants] = React.useState<AgentGrantResponse[]>([]);
   const [loading, setLoading] = React.useState(false);
   const [error, setError] = React.useState<string | null>(null);
-  const [issued, setIssued] = React.useState<IssuedAgentCredentialResponse | null>(null);
+  const [busyUid, setBusyUid] = React.useState<string | null>(null);
 
-  const refreshCredentials = React.useCallback(async (): Promise<void> => {
+  const refreshGrants = React.useCallback(async (): Promise<void> => {
     setLoading(true);
     setError(null);
     try {
-      const items = await fetchApi<AgentCredentialResponse[]>('/agent/credential');
-      setCredentials(items ?? []);
+      const items = await fetchApi<AgentGrantResponse[]>('/agent/grants');
+      setGrants(items ?? []);
     } catch (err) {
-      setError(getErrorMessage(err, 'MCP 키 목록을 불러오지 못했습니다.'));
+      setError(getErrorMessage(err, '연결 목록을 불러오지 못했습니다.'));
     } finally {
       setLoading(false);
     }
@@ -54,52 +54,22 @@ export function McpManagementDialog({
 
   React.useEffect(() => {
     if (!open) return;
-    setIssued(null);
-    void refreshCredentials();
-  }, [open, refreshCredentials]);
+    void refreshGrants();
+  }, [open, refreshGrants]);
 
-  const handleCreate = React.useCallback(
-    async (input: { name: string; scopes: AgentScope[] }): Promise<void> => {
+  const handleRevoke = React.useCallback(
+    async (grant: AgentGrantResponse): Promise<void> => {
+      setBusyUid(grant.uid);
       try {
-        const created = await fetchApi<IssuedAgentCredentialResponse>('/agent/credential', {
-          method: 'POST',
-          body: JSON.stringify(input),
-        });
-        if (!created) throw new Error('MCP 키를 발급하지 못했습니다.');
-        setIssued(created);
-        await refreshCredentials();
+        await fetchApi(`/agent/grants/${grant.uid}`, { method: 'DELETE' });
+        await refreshGrants();
       } catch (err) {
-        setError(getErrorMessage(err, 'MCP 키 발급에 실패했습니다.'));
+        setError(getErrorMessage(err, '연결 해제에 실패했습니다.'));
+      } finally {
+        setBusyUid(null);
       }
     },
-    [refreshCredentials],
-  );
-
-  const handleToggle = React.useCallback(
-    async (credential: AgentCredentialResponse): Promise<void> => {
-      try {
-        await fetchApi(`/agent/credential/${credential.uid}`, {
-          method: 'PATCH',
-          body: JSON.stringify({ isUse: !credential.isUse }),
-        });
-        await refreshCredentials();
-      } catch (err) {
-        setError(getErrorMessage(err, 'MCP 키 상태 변경에 실패했습니다.'));
-      }
-    },
-    [refreshCredentials],
-  );
-
-  const handleDelete = React.useCallback(
-    async (credential: AgentCredentialResponse): Promise<void> => {
-      try {
-        await fetchApi(`/agent/credential/${credential.uid}`, { method: 'DELETE' });
-        await refreshCredentials();
-      } catch (err) {
-        setError(getErrorMessage(err, 'MCP 키 삭제에 실패했습니다.'));
-      }
-    },
-    [refreshCredentials],
+    [refreshGrants],
   );
 
   return (
@@ -116,19 +86,27 @@ export function McpManagementDialog({
         <DialogHeader>
           <DialogTitle>MCP 관리</DialogTitle>
           <DialogDescription>
-            내 계정의 MCP 키를 발급·관리합니다. AI 에이전트가 이 키로 지면을 읽고 편집할 수 있습니다.
+            내 계정으로 연결된 AI 서비스를 확인하고 해제합니다. 새 연결은 AI 서비스에서 publix를
+            연결할 때 열리는 승인 화면에서 이루어집니다.
           </DialogDescription>
         </DialogHeader>
-        <AgentCredentialTab
-          credentials={credentials}
-          loading={loading}
-          error={error}
-          issued={issued}
-          onCreate={handleCreate}
-          onToggle={handleToggle}
-          onDelete={handleDelete}
-          onDismissIssued={(): void => setIssued(null)}
-        />
+
+        {error !== null && (
+          <div className="border border-destructive/50 bg-destructive/10 px-3 py-2 text-sm text-destructive">
+            {error}
+          </div>
+        )}
+
+        {loading ? (
+          <p className="text-sm text-muted-foreground">불러오는 중…</p>
+        ) : (
+          <AgentGrantTable
+            grants={grants.filter((grant) => !grant.isMachine)}
+            emptyText="연결된 AI 서비스가 없습니다."
+            onRevoke={(grant): void => { void handleRevoke(grant); }}
+            busyUid={busyUid}
+          />
+        )}
       </DialogContent>
     </Dialog>
   );

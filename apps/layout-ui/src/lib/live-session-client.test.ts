@@ -311,7 +311,7 @@ const boot = (
       _intent: string,
       _sessionKey: string,
       _baseRevision: number,
-      _agentKeyId: string,
+      _agentKey: string,
     ): ApplyOpsOutcome => ({
       ok: true,
       result: {
@@ -363,7 +363,7 @@ const boot = (
       t: "req",
       id: "r-attach",
       op: "session.attach",
-      args: { agentId: "agent-1", keyId: "ag_test", name: "테스터" },
+      args: { agentKey: "ag_test", name: "테스터" },
       deadlineMs: 5_000,
     });
     await flush();

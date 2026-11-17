@@ -195,7 +195,7 @@ export function AgentActivityPanel({
           <p className="text-sm font-semibold">AI 에이전트 접근 요청</p>
           <p className="text-muted-foreground">
             <span className="font-medium text-foreground">{attachRequest.name}</span>
-            <span className="ml-1">({attachRequest.keyId})</span>
+            <span className="ml-1">({attachRequest.agentKey})</span>
           </p>
           <ScopePicker
             kind={kind}

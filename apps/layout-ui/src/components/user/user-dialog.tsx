@@ -1,6 +1,6 @@
 import * as React from 'react';
 import { z } from 'zod';
-import type { UserResponse, DeptResponse, MediaResponse, AgentCredentialResponse, IssuedAgentCredentialResponse, AgentScope } from '@publix/dto';
+import type { UserResponse, DeptResponse, MediaResponse, AgentGrantResponse, MachineClientResponse, IssuedMachineClientResponse, AgentScope } from '@publix/dto';
 import {
   AlertDialog,
   AlertDialogAction,
@@ -33,7 +33,7 @@ import {
   TabsTrigger,
 } from '@publix/ui';
 import { useSelectDefault } from '@/hooks/use-select-default';
-import { AgentCredentialTab } from './agent-credential-tab';
+import { AgentConnectionTab } from './agent-connection-tab';
 
 type LoginIdCheckState =
   | { status: 'idle' }
@@ -98,14 +98,16 @@ interface UserDialogProps {
   onCheckLoginId: (loginId: string) => Promise<boolean>;
   onSubmit: (data: UserForm | UserEditForm, isEdit: boolean, userUid?: string) => Promise<void>;
   onDelete: (userUid: string) => Promise<void>;
-  credentials: AgentCredentialResponse[];
-  credentialsLoading: boolean;
-  credentialsError: string | null;
-  issuedCredential: IssuedAgentCredentialResponse | null;
-  onCreateCredential: (userUid: string, input: { name: string; scopes: AgentScope[] }) => Promise<void>;
-  onToggleCredential: (credential: AgentCredentialResponse) => Promise<void>;
-  onDeleteCredential: (credential: AgentCredentialResponse) => Promise<void>;
-  onDismissIssuedCredential: () => void;
+  grants: AgentGrantResponse[];
+  machineClients: MachineClientResponse[];
+  connectionsLoading: boolean;
+  connectionsError: string | null;
+  issuedMachineClient: IssuedMachineClientResponse | null;
+  onIssueMachineClient: (userUid: string, input: { name: string; scopes: AgentScope[] }) => Promise<void>;
+  onToggleMachineClient: (client: MachineClientResponse) => Promise<void>;
+  onDeleteMachineClient: (client: MachineClientResponse) => Promise<void>;
+  onRevokeGrant: (grant: AgentGrantResponse) => Promise<void>;
+  onDismissIssuedMachineClient: () => void;
 }
 
 export function UserDialog({
@@ -119,14 +121,16 @@ export function UserDialog({
   onCheckLoginId,
   onSubmit,
   onDelete,
-  credentials,
-  credentialsLoading,
-  credentialsError,
-  issuedCredential,
-  onCreateCredential,
-  onToggleCredential,
-  onDeleteCredential,
-  onDismissIssuedCredential,
+  grants,
+  machineClients,
+  connectionsLoading,
+  connectionsError,
+  issuedMachineClient,
+  onIssueMachineClient,
+  onToggleMachineClient,
+  onDeleteMachineClient,
+  onRevokeGrant,
+  onDismissIssuedMachineClient,
 }: UserDialogProps): React.ReactElement {
   const isEdit = user !== undefined;
 
@@ -567,15 +571,17 @@ export function UserDialog({
                 {userForm}
               </TabsContent>
               <TabsContent value="keys" className="m-0">
-                <AgentCredentialTab
-                  credentials={credentials}
-                  loading={credentialsLoading}
-                  error={credentialsError}
-                  issued={issuedCredential}
-                  onCreate={(input) => onCreateCredential(user!.uid, input)}
-                  onToggle={onToggleCredential}
-                  onDelete={onDeleteCredential}
-                  onDismissIssued={onDismissIssuedCredential}
+                <AgentConnectionTab
+                  grants={grants}
+                  machineClients={machineClients}
+                  loading={connectionsLoading}
+                  error={connectionsError}
+                  issued={issuedMachineClient}
+                  onIssueMachineClient={(input) => onIssueMachineClient(user!.uid, input)}
+                  onToggleMachineClient={onToggleMachineClient}
+                  onDeleteMachineClient={onDeleteMachineClient}
+                  onRevokeGrant={onRevokeGrant}
+                  onDismissIssued={onDismissIssuedMachineClient}
                 />
               </TabsContent>
             </Tabs>

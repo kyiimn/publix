@@ -547,7 +547,7 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
       intent: string,
       _sessionKey: string,
       _baseRevision: number,
-      agentKeyId: string,
+      agentKey: string,
       resolvedPlaceGunItems?: ReadonlyMap<LayoutOp, PlaceGunItem>,
     ): ReturnType<typeof applyLayoutOps> => {
       const element = layoutPageRef.current;
@@ -576,7 +576,7 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
         },
         ops,
         intent,
-        agentKeyId,
+        agentKey,
         resolvedPlaceGunItems,
       );
       // 원자적 롤백(실패)도 DOM을 재구축하므로 성공·실패 모두 React 상태를 재동기화한다.

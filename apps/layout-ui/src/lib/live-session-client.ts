@@ -57,8 +57,7 @@ export type AgentActivityLogEntry = {
 
 /** Pairing request shown to the human editor. */
 export type AttachApprovalRequest = {
-  agentId: string;
-  keyId: string;
+  agentKey: string;
   name: string;
 };
 
@@ -104,7 +103,7 @@ export type LiveSessionClientOptions = {
     intent: string,
     sessionKey: string,
     baseRevision: number,
-    agentKeyId: string,
+    agentKey: string,
     /** placeGun.place op → fetch 완료된 PlaceGun 항목 */
     resolvedPlaceGunItems?: ReadonlyMap<LayoutOp, PlaceGunItem>,
   ) => ApplyOpsOutcome;
@@ -128,8 +127,8 @@ export type LiveSessionClientOptions = {
 
 type IdempotentEntry = { payloadHash: string; response: Omit<ResMessage, "t" | "id"> };
 
-/** One human-approved pairing: session key → binding (keyId, scope, agent name). */
-type SessionBinding = { keyId: string; scope: SessionScope; agentName: string };
+/** One human-approved pairing: session key → binding (agent key, scope, agent name). */
+type SessionBinding = { agentKey: string; scope: SessionScope; agentName: string };
 
 const resolveWsUrl = (): string => {
   const origin = process.env.VITE_API_ORIGIN;
@@ -370,12 +369,10 @@ export class LiveSessionClient {
   };
 
   private _handleAttach = async (req: ReqMessage): Promise<void> => {
-    const agentId = isRecord(req.args) ? req.args.agentId : undefined;
-    const keyId = isRecord(req.args) ? req.args.keyId : undefined;
+    const agentKey = isRecord(req.args) ? req.args.agentKey : undefined;
     const name = isRecord(req.args) ? req.args.name : undefined;
     const scope = await this._options.requestAttachApproval({
-      agentId: typeof agentId === "string" ? agentId : "unknown",
-      keyId: typeof keyId === "string" ? keyId : "unknown",
+      agentKey: typeof agentKey === "string" ? agentKey : "unknown",
       name: typeof name === "string" ? name : "AI 에이전트",
     });
     if (scope === null) {
@@ -384,8 +381,8 @@ export class LiveSessionClient {
     }
     const sessionKey = crypto.randomUUID();
     const agentName = typeof name === "string" ? name : "AI 에이전트";
-    const resolvedKeyId = typeof keyId === "string" ? keyId : "unknown";
-    this._sessions.set(sessionKey, { keyId: resolvedKeyId, scope, agentName });
+    const resolvedAgentKey = typeof agentKey === "string" ? agentKey : "unknown";
+    this._sessions.set(sessionKey, { agentKey: resolvedAgentKey, scope, agentName });
     this._options.onSessionChange?.({ paired: true, agentName });
     this._respond(req.id, {
       ok: true,
@@ -674,7 +671,7 @@ export class LiveSessionClient {
       intent,
       sessionKey,
       baseRevision,
-      binding.keyId,
+      binding.agentKey,
       resolvedPlaceGunItems,
     );
     const response: Omit<ResMessage, "t" | "id"> = outcome.ok
@@ -737,7 +734,7 @@ export class LiveSessionClient {
     }
 
     const top = this._options.getLastSnapshot();
-    const expectedActor = `agent:${binding.keyId}`;
+    const expectedActor = `agent:${binding.agentKey}`;
     const requestedHistoryId =
       isRecord(req.args) && typeof req.args.historyId === "string"
         ? req.args.historyId
