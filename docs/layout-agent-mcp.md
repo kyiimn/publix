@@ -74,7 +74,7 @@
 ```
                     ┌─────────────────────────────── apps/api ───────────────────────────────┐
   AI Agent ──MCP──▶ │ POST /mcp/page-layout  (Streamable HTTP)                               │
-  (keyId/secret      │   ├ AgentAuth 미들웨어 → req.agent {agentId, companyUid, userUid}       │
+  (OAuth Bearer      │   ├ oauthBearerAuth → req.agent {agentKey, clientId, companyUid, userUid}       │
    직접 전송)         │   ├ McpServer  (40 tools / resources / prompts)                        │
                     │   └ ToolHandler ──┐                                                     │
                     │                   ▼                                                     │
@@ -117,7 +117,7 @@
 
 ```
 MCP tool call
-  → AgentAuth (keyId+secret 검증, req.agent 부착)
+  → preAuthRateLimit → oauthBearerAuth (Bearer 검증, req.agent 부착)
   → 도구 스키마 검증 (Zod, @publix/dto)
   → LiveSessionHub: baseRevision 확인, 요청 id 발급, deadline 설정
   → WS req {op:"cmd.apply", ops, baseRevision, idempotencyKey}
@@ -191,7 +191,7 @@ MCP tool call
 | `baseRevision` | `cmd.apply` 필수. 불일치 → `STALE_REVISION`(현재 revision 포함) 거부 |
 | `idempotencyKey` | 같은 키 재수신 시 클라는 저장된 결과를 재전송하고 재적용하지 않음 |
 | 재연결 | `hello`에 마지막 revision을 담아 재개 |
-| 취소 | MCP `notifications/cancelled` → 서버가 `t:"cancel"` 통지 (상관키는 `${keyId}:${jsonRpcId}`로 에이전트 격리) |
+| 취소 | MCP `notifications/cancelled` → 서버가 `t:"cancel"` 통지 (상관키는 `${agentKey}:${jsonRpcId}`로 에이전트 격리) |
 | 소켓 종료 | pending 요청 전부 `SESSION_UNAVAILABLE`로 실패 처리 |
 
 ### 3.4 revision (낙관적 동시성)
@@ -221,8 +221,8 @@ routing 또는 (b) pub/sub(Redis 도입은 별도 결정) 중 선택한다.
 | SDK | `@modelcontextprotocol/sdk` v1.x 직접 의존. `StreamableHTTPServerTransport`를 기존 Express `app.ts`에 마운트 |
 | body 처리 | 전역 `express.json()`이 파싱한 `req.body`를 `handleRequest(req, res, req.body)`로 전달 (재파싱 없음) |
 | 상태 | transport/서버를 요청마다 재생성하는 무상태 구조. `hub`는 싱글턴 |
-| 미들웨어 체인 | `AgentAuth` (keyId+secret) → `레이트리밋` → 핸들러 |
-| MCP 세션 바인딩 | 세션 1개 = (agentId, companyUid, layoutUid, liveSession) |
+| 미들웨어 체인 | `preAuthRateLimit`(IP) → `oauthBearerAuth`(OAuth 2.1 Bearer, audience 검증) → `agentRateLimit`(grant) → 핸들러 |
+| MCP 세션 바인딩 | 세션 1개 = (agentKey, clientId, companyUid, layoutUid, liveSession) |
 
 ### 4.2 도구 목록 (44종)
 
@@ -363,7 +363,6 @@ routing 또는 (b) pub/sub(Redis 도입은 별도 결정) 중 선택한다.
 | `APPROVAL_REQUIRED` | 승인 필요 op |
 | `APPROVAL_REJECTED` | 사람 거절 |
 | `AGENT_SCOPE_MISMATCH` | 회사·권한 범위 불일치 |
-| `AGENT_DISABLED` | 비활성화된 자격증명 |
 | `ROLE_REQUIRED` | 배치 대상에 role이 없거나 role이 맞지 않음 — `details:{targetFrameId, mode, missingRoles}` |
 | `CONTENT_CONFLICT` | 대상에 다른 콘텐츠가 있거나 같은 소스 중복 — `details:{reason, targetFrameId, existingUid?, sourceUid}` |
 | `CONTENT_CONDITION_MISMATCH` | fetch한 콘텐츠가 지면 조건과 불일치 — `details:{expected, actual}` |
@@ -372,6 +371,10 @@ routing 또는 (b) pub/sub(Redis 도입은 별도 결정) 중 선택한다.
 
 오류 포장은 `HttpError` + `ErrorCode` 규약을 따른다. 클라이언트가 반환한 에러 코드와 revision은
 서버를 통과해 그대로 MCP 오류로 전파된다.
+
+인증 실패는 위 도구 오류 표가 아니라 **RFC 6750** 형식으로 응답한다(`401` +
+`WWW-Authenticate: Bearer error="invalid_token", resource_metadata="…"`). grant/토큰/클라이언트 회수는
+다음 요청부터 즉시 적용된다.
 
 ---
 
@@ -420,12 +423,12 @@ try {
 } finally {
   endMutationBatch();
 }
-const historyId = pushSnapshot({ label: `AI: ${intent}`, actor: `agent:${keyId}` });
+const historyId = pushSnapshot({ label: `AI: ${intent}`, actor: `agent:${agentKey}` });
 revision += 1;
 ```
 
 - `useEditorHistory`의 `isRestoringRef`가 켜져 있는 동안(undo 재적용 중)에는 원격 op를 거부한다.
-- 스냅샷 엔트리 메타: `{ id, actor: "user" | \`agent:${keyId}\`, label? }` — 사람 undo 로직 본체는
+- 스냅샷 엔트리 메타: `{ id, actor: "user" | \`agent:${agentKey}\`, label? }` — 사람 undo 로직 본체는
   수정 없이 메타가 **추가 필드**로만 존재한다.
 
 ### 5.4 이벤트 미발화 변경 보정표
@@ -478,57 +481,60 @@ selection을 제어하지 않는다. 기존 `textFrame.content`/`data` setter +
 
 | 계층 | 주체 | 수명 | 발급/검증 |
 |---|---|---|---|
-| `AgentCredential` (keyId/secretHash) | 에이전트 → `/mcp/page-layout` 요청 | 장기(회사 단위) | 서버가 발급·검증 (bcrypt) |
+| OAuth grant (`agent_grant`) | 에이전트 → `/mcp/page-layout` 요청 | 사용자 동의 기반, 회수 가능 | AS가 발급, RS가 매 요청 재검증 |
 | **세션 키** | 특정 라이브 세션 접근 | 메모리 only, 지면 닫으면 소멸 | **클라이언트가 발급·검증** (서버는 전달만) |
 
 세션 키는 "어느 열린 세션에 붙을 수 있는가"를 통제하며, 자격증명과 별개다.
 
-### 6.2 AgentCredential (사용자 귀속)
+### 6.2 OAuth 등록·동의 (grant)
 
 ```prisma
-model AgentCredential {
-  uid          String   @id @default(uuid())
-  companyUid   String   @map("company_uid")
-  userUid      String   @map("user_uid")      // 위임 주체(사람)
-  name         String
-  keyId        String   @unique @map("key_id")  // `ag_` 접두 UUID
-  secretHash   String   @map("secret_hash")     // bcrypt
-  scopes       String[]                        // 예: ["layout:read","layout:write"]
-  isUse        Boolean  @default(true) @map("is_use")
-  expiresAt    DateTime? @map("expires_at")
-  lastUsedAt   DateTime? @map("last_used_at")
-  createdAt    DateTime @default(now()) @map("created_at")
-  updatedAt    DateTime @updatedAt @map("updated_at")
-  @@index([companyUid, isUse])
-  @@map("agent_credential")
+model AgentGrant {
+  uid         String   @id @default(uuid())   // `gr_` 접두 = MCP agentKey
+  clientUid   String
+  companyUid  String
+  userUid     String
+  scopes      String[]
+  isUse       Boolean
+  expiresAt   DateTime?
+  consentedAt DateTime
+  revokedAt   DateTime?
+  // ...
+  @@unique([clientUid, userUid])
 }
 ```
 
-- **에이전트는 위임 사용자로 간주된다** (D-19). 서버에서 위임 사용자가 현재 lock 중인 지면
-  (`PageLayout.isLock && lockUserUid === userUid`, companyUid 스코프)이 라이브 세션 후보가 된다.
+- 클라이언트(`oauth_client`)는 **전역** 엔티티이고, 회사·사용자 귀속과 scope·활성 상태는 `agent_grant`가 담는다.
+- 대화형 커넥터는 DCR로 등록한 public client(PKCE)이며, 사용자가 동의할 때 grant가 생성된다.
+- 기계 클라이언트는 관리자가 `/admin/oauth/clients`로 발급하며 client ↔ grant가 1:1이다(`client_credentials`에는 사용자 개념이 없으므로).
 - 스키마 변경 시 `docs/db-schema.md` 동기화 의무는 기존과 동일하다.
 
-**키 관리 표면** (별도 에이전트 관리 화면 없음, D-26):
+**관리 표면** (D-26 후계):
 
 | 표면 | 경로 | UI | 설명 |
 |---|---|---|---|
-| 관리자 CRUD | `/admin/agent-credential` | layout-ui 사용자 수정 다이얼로그 **"에이전트 키" 탭** (`agent-credential-tab.tsx`) | 전체 사용자 드롭다운으로 위임 대상 지정, 소유자(userName) 컬럼·스코프(`layout:read`/`layout:write`) 선택. `requireCompanyScope` + company 격리 |
-| 셀프서비스 | `/agent/credential` (`GET`/`POST`/`PATCH`/`DELETE`) | 사이드바 사용자 메뉴 **"MCP 관리" 다이얼로그** (`mcp-management-dialog.tsx`) | 쿠키 `authenticate` 필수. `userUid`는 호출자로 고정 — 자기 키만 목록·발급·토글·폐기 가능 |
+| 관리자 | `/admin/oauth/{grants,clients}` | 사용자 수정 다이얼로그 **"연결" 탭** | 연결 목록·해제, 기계 클라이언트 발급(secret 1회)·중지·폐기. `requireCompanyScope` + 회사 격리 |
+| 셀프서비스 | `/agent/grants` (`GET`/`DELETE`) | 사이드바 **"MCP 관리"** 다이얼로그 | 쿠키 `authenticate` 필수. 자기 연결만 목록·해제 |
 
-- 발급 시 secret 평문은 **1회만 반환**되고 DB에는 bcrypt 해시만 저장된다.
+- 발급 시 client secret 평문은 **1회만** 반환되고 DB에는 bcrypt 해시만 저장된다.
 
-### 6.3 직접 인증 (토큰 교환 없음)
+### 6.3 인증 (OAuth 2.1 Bearer)
 
 ```
-Headers (둘 중 하나):
-  X-Agent-Key-Id: <keyId>      X-Agent-Secret: <발급 시 1회 노출된 secret>
-  Authorization: Basic base64(<keyId>:<secret>)
+1) 토큰 없이 /mcp 호출 → 401 + WWW-Authenticate(resource_metadata)
+2) PRM/AS 메타데이터 발견 → (DCR) /register → /authorize
+3) /authorize: access_token 쿠키 검증 → 실패 시 refresh_token을 읽기 전용으로 검증
+   (verifyAccessToken / verifyRefreshSession — 토큰 회전·쿠키 쓰기 없음)
+4) 사람이 동의 → agent_grant 생성 + authorization code(60초·1회용)
+5) /token: code + PKCE → opaque access(15분)·refresh(14일)
+6) Bearer로 /mcp 호출 → token/grant/client/user 재조회
 ```
 
-검증 순서: ① `keyId` 존재/`isUse`/`expiresAt` → ② `bcrypt.compare(secret, secretHash)`.
-
-자격 증명은 매 요청 그대로 전송된다. 웹 기반 MCP 커넥터(ChatGPT/Claude/Gemini)가
-교환·JWT 관리를 하지 않고 바로 붙기 위한 경로다. 비밀은 TLS 구간에서 전송된다.
+- access/refresh 토큰은 opaque이며 DB에 SHA-256 해시로만 저장한다.
+- refresh는 매 갱신 회전하고, 회전된 토큰 재사용은 family 전체 폐기로 처리한다.
+- `resource`(RFC 8707)는 `MCP_RESOURCE_URL`로 고정되며 RS가 audience를 검증한다.
+- 동의 화면은 로그인 폼을 띄우지 않는다 — 세션 생성/회전이 중복 로그인 정책을 침범하기 때문이다. 세션이 없으면 안내 후 종료한다.
+- 회수(토큰·grant·client)는 다음 요청부터 즉시 적용된다.
 
 ### 6.4 세션 페어링 (에이전트 주도 승인 + 메모리 세션 키)
 
@@ -550,13 +556,13 @@ Headers (둘 중 하나):
 ### 6.5 회사 격리
 
 - 기존 규칙 그대로: 서비스 계층 `where companyUid` + `assert*Ownership`.
-- 에이전트 토큰의 `companyUid`와 세션의 `companyUid`가 다르면 `AGENT_SCOPE_MISMATCH`.
+- grant의 `companyUid`와 세션의 `companyUid`가 다르면 `AGENT_SCOPE_MISMATCH`.
 - 읽기 도구 8종에도 `assertAgentScope`가 적용된다 (읽기도 격리 대상).
 - `/mcp/page-layout`는 `/system` 예외(URL 파라미터 기반)를 따르지 않는다.
 
 ### 6.6 레이트리밋·idempotency
 
-- 도구별/에이전트별 **인메모리 토큰 버킷** — 초과 시 `RATE_LIMITED` (429).
+- 인증 **전** IP 버킷(`PREAUTH_RATE_LIMIT_*`)으로 실패 요청까지 제한하고, 인증 후에는 grant별 **인메모리 토큰 버킷**을 적용한다 — 초과 시 `RATE_LIMITED` (429).
   설정: `AGENT_RATE_LIMIT_BURST`(기본 60), `AGENT_RATE_LIMIT_PER_MIN`(기본 60).
 - `idempotencyKey`로 재시도 안전. 같은 키 + 다른 payload → `IDEMPOTENCY_CONFLICT`.
 
@@ -584,9 +590,11 @@ Headers (둘 중 하나):
 | 세션 종료 (detach) | `AGENT` | `AI_SESSION_DETACH` | 전체 페어링 에이전트 순회 + `reason` 기록 |
 | 쓰기 도구 1회 | `AGENT` | `AI_EDIT` | metadata: `tool`·`intent`·`baseRevision`·`appliedRevision`·`historyId`·`targetIds`·`textPreview`(80자+길이) |
 | 에이전트 undo | `AGENT` | `AI_UNDO` | `historyId` 기록 |
+| OAuth 동의 / 기계 클라이언트 발급 | `AGENT` | `AI_OAUTH_CONSENT` | metadata: `agentGrantUid`·`oauthClientId`·`scopes`·`via` |
+| 연결 해제 / 클라이언트 폐기 | `AGENT` | `AI_OAUTH_REVOKE` | metadata: `agentGrantUid`/`oauthClientId`·`reason` |
 | 읽기 도구 | — | — | **로깅 안 함** (기존 "읽기 로깅 안 함" 규약) |
 
-- actor: `userUid` = 위임 사용자(`AgentCredential.userUid`), 에이전트 식별은 `metadata.agentUid`/`agentKeyId`.
+- actor: `userUid` = 위임 사용자(`AgentGrant.userUid`), 에이전트 식별은 `metadata.agentKey`/`oauthClientId`.
 - 감사 `inverseOps`는 전 op에 대해 기록된다 (frame.delete 재생성 op, page.setProps 이전값,
   thread prevId 재링크, lockup 멤버 보존 등). 비표현 가능 op는 명시적 warning으로 남긴다.
 
@@ -664,11 +672,11 @@ skills/publix-layout/
 | `apps/api/src/modules/mcp/page-layout/prompts.ts` | MCP 프롬프트 3종 |
 | `apps/api/src/modules/mcp/page-layout/session-resources.ts` | 세션 ResourceTemplate 3종 (`?sessionKey` 검증) |
 | `apps/api/src/modules/mcp/page-layout/layout-skill.content.ts` | SKILL 미러 리소스 (`skills/publix-layout/references/*.md` SSOT 읽기 + 폴백) |
-| `apps/api/src/modules/agent/agent-credential.{service,controller,route}.ts` | 관리자 CRUD (`/admin/agent-credential` 노출) |
-| `apps/api/src/modules/agent/agent-credential-self.{controller,route}.ts` | 셀프서비스 키 관리 (`/agent/credential`) |
-| `apps/api/src/modules/agent/agent-token.service.ts` | 직접 인증 (keyId+secret bcrypt 검증) — `verifyAgentCredentials` |
-| `apps/api/src/modules/agent/agent-auth.middleware.ts` | keyId+secret 검증 → `req.agent` |
-| `apps/api/src/modules/agent/agent-rate-limit.middleware.ts` | 토큰 버킷 레이트리밋 |
+| `apps/api/src/modules/oauth/{config,errors,token.util,db}.ts` | 설정·RFC 6749 에러·opaque 토큰 primitives |
+| `apps/api/src/modules/oauth/{provider,client.store,cc.token,oauth.route}.ts` | AS — 동의·DCR·토큰 교환·CC 인터셉터 |
+| `apps/api/src/modules/oauth/{token.service,grant.service,grant.controller,grant-self.controller}.ts` | 토큰 수명주기·grant/기계 클라이언트 관리 |
+| `apps/api/src/modules/oauth/{bearer,verifier,session-probe}.ts` | RS 미들웨어 · SDK verifier · 읽기 전용 세션 검증 |
+| `apps/api/src/modules/agent/agent-rate-limit.middleware.ts` | 인증 후 grant별 토큰 버킷 |
 | `apps/api/src/modules/editor/page-layout/live-session.gateway.ts` | `LiveSessionHub` — 세션 레지스트리, req/res 상관, revision, 타임아웃/취소, idempotency |
 | `apps/api/src/modules/editor/page-layout/live-session.ws.ts` | WS 서버 부착 (upgrade 핸들러, 쿠키 인증, 하트비트) |
 | `packages/dto/src/agent/live-session.schema.ts` | WS 메시지 계약 (Zod) — hello/state/res/ping ↔ req/proposal/revoke/pong/cancel |
@@ -676,9 +684,9 @@ skills/publix-layout/
 | `packages/dto/src/agent/layout-op.response.ts` | `ApplyResult` |
 | `packages/dto/src/agent/tool.schema.ts` | 도구 입출력 공통 래퍼 + 도구별 args |
 | `packages/dto/src/agent/summary.response.ts` | `DocumentSummary`/`PageSummary`/`FrameSummary` |
-| `packages/dto/src/agent/agent-credential.{schema,response}.ts` | 자격증명 입출력 |
-| `packages/core/src/lib/error-codes.ts` | AGENT 오류 코드 18종 + 한국어 메시지 |
-| `packages/db/prisma/schema.prisma` | `AgentCredential` 모델 + `LogModule.AGENT` + `LogAction.AI_*` 4종 |
+| `packages/dto/src/oauth/{scopes,oauth-client.schema,agent-grant.schema,agent-grant.response}.ts` | OAuth 스코프·기계 클라이언트·grant 계약 |
+| `packages/core/src/lib/error-codes.ts` | AGENT 오류 코드 17종 + 한국어 메시지 |
+| `packages/db/prisma/schema.prisma` | `OAuthClient`/`AgentGrant`/`OAuthAuthorizationCode`/`OAuthToken` + `LogModule.AGENT` + `LogAction.AI_*` 6종 |
 | `apps/layout-ui/src/lib/live-session-client.ts` | WS 접속/재연결, summary 유지, 서버 req 처리, 세션 키·scope 검증, `placeGun.place` 사전 resolve 오케스트레이션 |
 | `apps/layout-ui/src/lib/place-gun-resolver.ts` | `placeGun.place` UID → `/desk/article/:uid`·`/desk/image/:uid` fetch + 지면 조건 검증 + `PlaceGunItem` 빌드 |
 | `apps/layout-ui/src/lib/layout-summary.ts` | `DocumentData` → `DocumentSummary` 구성 (초기 `hello` 전송용) |
@@ -686,7 +694,7 @@ skills/publix-layout/
 | `apps/layout-ui/src/lib/document-walk.ts` | `DocumentData` 순회 공용 모듈 (`walkDocumentNodes`/`collectFrames`/`containsId`) |
 | `apps/layout-ui/src/lib/editor-commands.ts` | op → 엔진 API 번역, 이벤트 보정, undo 1건, 배치 원자성(롤백), `buildTextCharRects` |
 | `apps/layout-ui/src/components/editor/agent-activity-panel.tsx` | 페어링 승인(Y/N+scope), 파괴 op 승인, 도구 로그 |
-| `apps/layout-ui/src/components/user/agent-credential-tab.tsx` | 관리자 — 사용자 수정 다이얼로그 "에이전트 키" 탭 |
+| `apps/layout-ui/src/components/user/agent-connection-tab.tsx` | 관리자 — 사용자 수정 다이얼로그 "연결" 탭 |
 | `apps/layout-ui/src/components/user/mcp-management-dialog.tsx` | 셀프서비스 — 사이드바 사용자 메뉴 "MCP 관리" 다이얼로그 |
 | `apps/layout-ui/src/hooks/editor/use-editor-history.ts` | 스냅샷 메타(id/actor/label) — 사람 undo 로직은 무수정 |
 | `apps/layout-ui/vite.config.ts` | dev 프록시 `/api` `ws: true` |
@@ -704,8 +712,13 @@ skills/publix-layout/
 
 | 변수 | 기본값 | 용도 |
 |---|---|---|
-| `AGENT_RATE_LIMIT_BURST` | `60` | 토큰 버킷 버스트 용량 |
-| `AGENT_RATE_LIMIT_PER_MIN` | `60` | 분당 리필률 |
+| `OAUTH_ISSUER` | `http://localhost:3000` | 공개 origin = AS issuer (트레일링 슬래시 금지) |
+| `MCP_RESOURCE_URL` | `${OAUTH_ISSUER}/mcp/page-layout` | 토큰 audience (RFC 8707) |
+| `OAUTH_ACCESS_EXPIRE_SEC` / `OAUTH_REFRESH_EXPIRE_SEC` | `900` / `1209600` | 토큰 수명 |
+| `OAUTH_CONSENT_HMAC_SECRET` | — (32자 이상 필수) | 동의 폼 서명 |
+| `OAUTH_MAX_CLIENTS` / `OAUTH_DCR_IP_PER_HOUR` | `200` / `10` | DCR 상한 |
+| `PREAUTH_RATE_LIMIT_BURST` / `PREAUTH_RATE_LIMIT_PER_MIN` | `300` / `300` | 인증 전 IP 버킷 |
+| `AGENT_RATE_LIMIT_BURST` / `AGENT_RATE_LIMIT_PER_MIN` | `60` / `60` | 인증 후 grant 버킷 |
 | `LAYOUT_SKILL_DIR` | — | SKILL 패키지 경로 재정의 (`skills/publix-layout/` 대체) |
 | `LAYOUT_SKILL_DOC_PATH` | — | 레거시 단일 파일 스킬 문서 폴백 경로 |
 
@@ -716,7 +729,7 @@ skills/publix-layout/
 | WS 필수 | 프록시·LB가 WebSocket을 허용해야 한다. 차단 시 에이전트 미지원 (폴백 없음) |
 | 단일 인스턴스 | `LiveSessionHub`·레이트리밋이 인메모리다. 수평 확장 전에 §3.5 결정 필요 |
 | 세션 키 무상태 | 서버 재시작 시 진행 중 요청은 실패하지만 페어링은 클라 메모리에 살아있다 — 클라 재접속으로 복구 |
-| HTTPS | `X-Agent-Secret`은 TLS 구간에서만 전송된다. HTTP 운영 금지 |
+| HTTPS | OAuth Bearer 토큰·client secret은 TLS 구간에서만 전송된다. HTTP 운영 금지 |
 
 ---
 
@@ -756,8 +769,8 @@ e2e/
 **시나리오 흐름** (`beforeAll` — 실제 API + 브라우저 UI 기동):
 
 1. 사용자 로그인 → `access_token` 쿠키 획득, 대상 지면의 기존 락 해제
-2. 관리 API로 `AgentCredential` 발급 (secret 1회 수령)
-3. MCP 클라이언트로 `POST /mcp/page-layout` 접속 (keyId+secret 직접)
+2. 관리 API로 기계 클라이언트 발급 (`POST /admin/oauth/clients`, secret 1회 수령)
+3. `/token`(client_credentials)으로 access 토큰 획득 후 Bearer로 `POST /mcp/page-layout` 접속
 4. 브라우저 컨텍스트에 쿠키 주입 → 지면 열기 → `x-layout-document` 대기
 5. `layout.session.attach`(비동기) ↔ UI **승인** 버튼 클릭 → `sessionKey` 획득 (실제 페어링 UX 검증)
 6. `document.summary`/`session.info`로 기준 revision·pageId 확보, fixture 프레임 생성
@@ -820,7 +833,7 @@ e2e/
 | D-13 | MCP SDK v1.x 직접 의존 + 기존 Express에 transport 마운트 |
 | D-14 | 감사 마스킹: 자격증명 기록 금지, 텍스트 80자 미리보기 |
 | D-15 | scope는 페어링 승인 시점에 사람이 결정, 세션 키에 바인딩 |
-| D-16 | 단일 undo 히스토리 + actor 구분자(사람/`agent:<keyId>`) |
+| D-16 | 단일 undo 히스토리 + actor 구분자(사람/`agent:<agentKey>`) |
 | D-17 | 에이전트 undo = 클라 히스토리 + 소유권 검사 + `historyId` 반환 |
 | D-18 | 감아 enum: `LogModule.AGENT` + `AI_EDIT`/`AI_UNDO`/`AI_SESSION_ATTACH`/`AI_SESSION_DETACH` |
 | D-19 | 자격증명 사용자 귀속, lock 중인 지면 = 세션 후보 |
@@ -831,9 +844,10 @@ e2e/
 | D-24 | 에이전트 MCP 표면 = 편집 영역 전 기능의 id 기반 미러 |
 | D-25 | 도메인 지식은 별도 설치형 SKILL 패키지로 제공 (`skills/publix-layout/`) |
 | D-26 | 키 발급·관리는 사용자 관리 화면에 병치 (별도 에이전트 관리 화면 없음) |
-| D-27 | 직접 인증 = bcrypt 비밀 검증 (토큰 교환 없음) |
+| D-27 | ~~직접 인증 = bcrypt 비밀 검증~~ → **폐기**. OAuth 2.1로 대체 (D-30) |
 | D-28 | `document.requestSave` 제외 전 기능 id 기반 지원 |
 | D-29 | 편집 자원 읽기 도구로 값 출처 강제 (스타일·색상·수치는 자원 기준) |
+| D-30 | MCP 인증 = OAuth 2.1 AS/RS. opaque 토큰 + 매 요청 grant 재조회, 동의 화면은 읽기 전용 세션 검증(로그인/세션 무변경) |
 | CP-B1 | MCP 요청에는 UID만, 클라이언트가 사람 인증으로 fetch (본문 미전송) |
 | CP-B2 | Place Gun 큐 관리 도구 없음 — `placeGunItem`이 큐를 소비하지 않는다 |
 | CP-B3 | role 규칙 단일 소스는 엔진 `planPlaceGunItem` (클라 규칙 복제 금지) |

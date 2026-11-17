@@ -302,31 +302,43 @@ Verifies `currentPassword` against the stored bcrypt hash, updates to `newPasswo
 
 ---
 
-## Agent (MCP)
+## Agent (MCP) — OAuth 2.1
 
-에이전트 표면은 사용자 쿠키 JWT가 아니라 **장기 자격 증명(keyId + secret)**을 사용한다. `/mcp/page-layout`은 `agentAuthMiddleware`(`X-Agent-Key-Id`/`X-Agent-Secret` 헤더 또는 HTTP Basic) + `agentRateLimit`을 거친다. 자격 증명은 매 요청 bcrypt 비교로 직접 검증한다(토큰 교환 없음).
+MCP 표면은 **OAuth 2.1 Bearer 토큰**으로 인증한다. 사용자 쿠키 JWT는 동의 화면에서 세션을 **읽기 전용**으로 확인하는 데만 쓰인다(로그인·세션 변경 없음).
+
+- AS(Authorization Server): `/authorize`, `/authorize/confirm`, `/token`, `/register`, `/revoke`, `/.well-known/oauth-authorization-server`, `/.well-known/oauth-protected-resource/mcp/page-layout`
+- RS(Resource Server): `/mcp/page-layout` — `preAuthRateLimit` → `oauthBearerAuth`(SDK `requireBearerAuth`, audience 검증) → `agentRateLimit`
+- 토큰은 opaque이며 DB에 SHA-256 해시로 저장된다. 매 요청 `oauth_token` → `agent_grant` → `oauth_client` → `user_info`를 재확인하므로 grant/토큰/클라이언트 회수는 다음 요청부터 즉시 적용된다
+- 회사 격리는 `agent_grant.company_uid`로 강제한다
 
 | Method | Path | Auth | 설명 |
 |--------|------|------|------|
-| GET | `/admin/agent-credential` | cookie + admin | 회사 스코프 자격증명 목록 |
-| POST | `/admin/agent-credential` | cookie + admin | 발급 (secret 1회 반환) |
-| PATCH | `/admin/agent-credential/:uid` | cookie + admin | 이름/스코프/활성/만료 수정 |
-| DELETE | `/admin/agent-credential/:uid` | cookie + admin | 삭제 |
-| POST | `/mcp/page-layout` | keyId+secret | MCP Streamable HTTP (무상태) |
+| GET | `/.well-known/oauth-protected-resource/mcp/page-layout` | none | Protected Resource Metadata (RFC 9728) |
+| GET | `/.well-known/oauth-authorization-server` | none | AS 메타데이터 |
+| POST | `/register` | none (IP 제한) | Dynamic Client Registration (RFC 7591) |
+| GET | `/authorize` | `access_token`/`refresh_token` 쿠키 (읽기 전용) | 동의 화면 |
+| POST | `/authorize/confirm` | 동의 폼 + CSRF | grant 생성 + authorization code 발급 |
+| POST | `/token` | PKCE / `client_credentials` | 토큰 교환·회전 |
+| POST | `/revoke` | client | 토큰 철회 (RFC 7009) |
+| GET | `/admin/oauth/grants?userUid=` | cookie + admin | 회사 grant 목록 |
+| PATCH | `/admin/oauth/grants/:uid` | cookie + admin | 스코프·활성·만료 변경 |
+| DELETE | `/admin/oauth/grants/:uid` | cookie + admin | 연결 해제 (토큰 즉시 회수) |
+| GET | `/admin/oauth/clients` | cookie + admin | 기계 클라이언트 목록 |
+| POST | `/admin/oauth/clients` | cookie + admin | 기계 클라이언트 발급 (secret 1회 반환) |
+| PATCH | `/admin/oauth/clients/:uid` | cookie + admin | 활성/비활성 |
+| DELETE | `/admin/oauth/clients/:uid` | cookie + admin | 폐기 (grant·토큰 회수) |
+| GET | `/agent/grants` | cookie | 내 연결 목록 |
+| DELETE | `/agent/grants/:uid` | cookie | 내 연결 해제 |
+| POST | `/mcp/page-layout` | Bearer | MCP Streamable HTTP (무상태) |
 | WS | `/ws/page-layout` (upgrade) | `access_token` 쿠키 | 편집기 라이브 세션 게이트웨이 |
 
 ### `POST /mcp/page-layout`
 
-MCP Streamable HTTP. keyId+secret를 직접 전송한다(두 형태 중 하나):
-
 ```http
-X-Agent-Key-Id: ag_<uuid>
-X-Agent-Secret: <발급 시 1회 노출>
+Authorization: Bearer <access_token>
 ```
 
-또는 HTTP Basic: `Authorization: Basic base64(keyId:secret)`.
-
-오류: `INVALID_TOKEN`(미지정 keyId·오답 secret), `AGENT_DISABLED`(비활성·만료), `UNAUTHORIZED`(자격증명 없음).
+토큰이 없거나 무효면 `401` + `WWW-Authenticate: Bearer error="invalid_token", resource_metadata="…"`를 반환한다. MCP 클라이언트는 이 헤더로 PRM을 발견한다. 오류 본문은 RFC 6750 형식(`{ error, error_description }`)이며 애플리케이션 봉투(`{ ok, code }`)를 쓰지 않는다.
 
 **도구 44종** — 읽기: `layouts.list` `fonts.list` `colors.list` `styles.list` `units.get` `editions.list` `pages.list` `regions.list` `sections.list` `session.attach` `session.info` `sessions.list` `document.summary` `frame.get` `text.get` `text.charRects` `page.get` `image.get` `table.get` `thread.get` `space.scan` `content.articles` `content.images` · 쓰기: `frame.move` `frame.resize` `frame.setProps` `frame.reorder` `frame.crossPage` `frame.create` `frame.delete` `page.setProps` `text.replace` `text.style` `text.setProps` `image.setProps` `table.edit` `thread.link` `thread.unlink` `thread.split` `lockup.create` `lockup.disband` `batch.apply` `placeGun.place` `undo`. 리소스: `layout://session/{layoutUid}/{summary,page/{pageId},frame/{frameId}}` + 호환용 SKILL 미러 `layout://docs/{data-model,editing-guide,design-guide,field-reference}`(원천: `skills/publix-layout/references/`).
 

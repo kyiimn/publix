@@ -798,6 +798,50 @@ On logout, `releaseAllLocks` releases all locks across the 5 tables. Even if the
 
 ---
 
+## 6. MCP Agent Authentication (OAuth 2.1)
+
+MCP 클라이언트(`/mcp/page-layout`)는 사용자 쿠키 JWT가 아니라 **OAuth 2.1 Bearer 토큰**을 사용한다.
+사용자 로그인·세션 수명주기는 이 흐름에서 **변경되지 않는다**.
+
+### 6.1 Two credential layers
+
+| 계층 | 저장 위치 | 발급·검증 |
+|---|---|---|
+| OAuth token (`oauth_token`) | DB (SHA-256 해시) | API 내장 AS — `/authorize` → `/token` |
+| Live-session key | 브라우저 메모리 only | layout-ui (서버·DB 저장 금지, C-7) |
+
+### 6.2 Authorization flow
+
+1. MCP 클라이언트가 토큰 없이 `/mcp/page-layout` 호출 → `401` + `WWW-Authenticate: Bearer resource_metadata="…"`.
+2. PRM/AS 메타데이터 발견 → (DCR) `/register` → 브라우저가 `/authorize`로 이동.
+3. `/authorize`는 **읽기 전용 세션 검증**만 수행한다:
+   - `AuthService.verifyAccessToken(access_token)` → 실패 시
+   - `AuthService.verifyRefreshSession(refresh_token)` → 실패 시 로그인 안내 페이지(로그인 폼 없음)
+   - 두 메서드 모두 **토큰 회전·쿠키 쓰기를 하지 않는다.**
+4. 사람이 동의하면 `agent_grant`(client × user)가 생성되고 authorization code(60초, 1회용)가 발급된다.
+5. `/token`에서 code/refresh를 opaque 토큰으로 교환한다. `client_credentials`는 관리자가 발급한 기계 클라이언트 전용이다.
+
+### 6.3 Verification and revocation
+
+모든 Bearer 요청은 `oauth_token` → `agent_grant` → `oauth_client` → `user_info`를 재조회한다.
+
+- 토큰 폐기, grant 비활성/만료/회수, client 비활성, 담당 사용자의 회사 이동 → **다음 요청부터 401**
+- audience(`resource`)는 `MCP_RESOURCE_URL`과 일치해야 한다
+- 토큰 scope는 grant scope의 부분집합이어야 한다(사후 축소 반영)
+
+### 6.4 Why the consent screen never logs in
+
+`authenticate` 미들웨어는 access 토큰 만료 시 refresh를 **회전**하고 쿠키를 다시 쓴다. 동의 화면에서 이를 재사용하면
+사용자 세션이 OAuth 흐름에 의해 변경된다(중복 로그인 정책 침범). 그래서 동의 화면은 6.2의 read-only 검증기만 사용하고,
+세션이 없으면 로그인을 대신 수행하지 않고 안내 후 종료한다.
+
+### 6.5 Single-session interaction
+
+`verifyRefreshSession`은 `user_token` 행이 **현재 활성 세션**인지 확인한다. 다른 기기에서 새로 로그인해 세션이 교체되면
+기존 refresh는 즉시 무효이므로, 동의 화면도 같은 규칙으로 거부된다.
+
+---
+
 ## Appendix: Type Definitions
 
 ### `AuthUserEntity` (auth.types.ts)

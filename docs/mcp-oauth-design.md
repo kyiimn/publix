@@ -10,6 +10,29 @@
 
 ---
 
+## 0. 구현 확정 사항 (설계 대비 변경)
+
+> 구현 완료 시점의 실제 결정이다. 본문과 충돌하면 **코드가 진실**이며, 본문은 배경 설명으로 읽는다.
+
+| 항목 | 본문 설계 | 구현 확정 |
+|---|---|---|
+| 동의 화면 세션 검증 | access 실패 시 probe가 refresh 쿠키를 직접 검증 | `AuthService.verifyRefreshSession()` 추가 — `verifyAccessToken`과 **활성/세션 검사 로직 공유**(중복·drift 없음). 회전·쿠키 쓰기 0, 최대 14일 |
+| 설정 모듈 | `env.ts` + `constants.ts` | `config.ts` 하나로 통합 |
+| SDK verifier | provider 내부 구현 | `verifier.ts`로 추출해 provider와 bearer가 공유 |
+| 레거시 공존 | `OAUTH_MCP_DUAL` 플래그 + 헤더 경로 유지 | P3에서 레거시 완전 제거 — 플래그·`X-Agent-*`·`agent_credential` 삭제 |
+| 감사 metadata 키 | `agentGrantUid` | `agentKey` + `oauthClientId` |
+| `AgentContext` | `keyId` → `agentKey` | `{ agentKey, clientId: string \| null }` — P3 이후 `clientId`는 항상 값 |
+| 인증 전 레이트리밋 env | `OAUTH_PREAUTH_IP_*` | `PREAUTH_RATE_LIMIT_BURST` / `PREAUTH_RATE_LIMIT_PER_MIN` (MCP·OAuth 공용) |
+| 에러 코드 | `AGENT_DISABLED` 유지 | 미사용이 되어 제거 — RS 거부는 RFC 6750 `401 invalid_token` |
+| DCR 클라이언트 | `none` + `client_secret_post` 허용 | **`none`만 허용**. SDK가 secret을 검증할 수 없는 조합을 등록 단계에서 차단하고, 검증 실패는 `400 invalid_client_metadata` |
+| 기밀 클라이언트 인증 | SDK `authenticateClient` 사용 | `/token`·`/revoke` 앞에 `normalizeClientCredentials` — Basic을 bcrypt 검증 후 body로 투영. secret 없이 client_id만 보내는 우회 차단 |
+| 만료 정리 | `sweep.ts` | 구현 — code(만료+1h), token(access 만료+14d), 1시간 `unref` 타이머 |
+| E2E | `mcp-oauth.spec.ts` | 구현 — 동의·세션 불변·폐기 즉시성·audience·무세션, 실서버 실행은 환경 필요 |
+| 관리 API 경로 | §8.10 | `/admin/oauth/{grants,clients}`, `/agent/grants` (일치) |
+| 기계 클라이언트 | `client_secret_basic`, client↔grant 1:1 | 일치 |
+
+---
+
 ## 목차
 
 1. [시작하기 전 필독 목록](#1-시작하기-전-필독-목록)
@@ -864,7 +887,7 @@ export type IssuedMachineClientResponse = MachineClientResponse & { clientSecret
 |---|---|---|
 | **AS 프로토콜** (`/authorize*`, `/token`, `/revoke`, `/register`) | RFC 6749/6750: `{ error, error_description }`, 401엔 `WWW-Authenticate` | `sendOAuthError`(§8.2). 전역 `HttpError` 핸들러로 넘기지 않는다. `ErrorCode` 재정의 금지 |
 | **RS 진입** (Bearer 401/403) | SDK `requireBearerAuth`가 RFC 6750 형식으로 응답 | 재포장 금지 |
-| **MCP 도구 계층** | 기존 `ToolError` + `ErrorCode`(AGENT 그룹) + 한국어 메시지 | `error-codes.ts` 그대로 사용. 신규 코드 불필요 (`AGENT_DISABLED`는 grant `isUse=false` 시그널로 계속 사용 — `tool-utils`는 무수정) |
+| **MCP 도구 계층** | 기존 `ToolError` + `ErrorCode`(AGENT 그룹) + 한국어 메시지 | `error-codes.ts` 그대로 사용. `AGENT_DISABLED`는 인증 경로가 OAuth로 단일화되며 제거됨 — 인증 실패는 RFC 6750 `401 invalid_token` |
 
 `packages/core/src/lib/error-codes.ts` 변경: **없음**(AGENT 그룹 유지).
 단 P3에서 `INVALID_TOKEN` 주석의 "agent" 문구만 정리.

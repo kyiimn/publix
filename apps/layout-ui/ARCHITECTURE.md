@@ -222,7 +222,7 @@ lockup 정책·걸침·transition은 `packages/layout-element/src/engine/`의
 - **세션 키는 클라이언트 발급·메모리 보관**. 서버는 전달만 하며 저장하지 않는다.
 - 모든 에이전트 쓰기는 `cmd.apply` → `editor-commands.applyLayoutOps` → `beginMutationBatch`/`endMutationBatch` → `pushSnapshot` 1회 + `revision+1`.
 - `frame.move`/`frame.resize`/`text.replace` 는 엔진 이벤트가 없으므로 어댑터가 스냅샷/`notifyTextChange` 로 보정한다.
-- 스냅샷에는 `id`/`actor`(`user` 또는 `agent:<keyId>`)/`label` 메타가 추가되며, 기존 사람 undo/redo 본체는 변경하지 않는다.
+- 스냅샷에는 `id`/`actor`(`user` 또는 `agent:<agentKey>`)/`label` 메타가 추가되며, 기존 사람 undo/redo 본체는 변경하지 않는다.
 - `revision` 은 `onSnapshotPushed` 에서 단조 증가하고, 사람 undo/redo도 +1 한다(에이전트 `baseRevision` 충돌 감지).
 - 승인 범위(document/pages/frames) 밖 대상은 클라이언트가 `OP_NOT_ALLOWED` 로 거부한다.
 

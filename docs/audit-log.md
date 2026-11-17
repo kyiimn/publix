@@ -157,6 +157,8 @@ enum LogAction {
   AI_UNDO              // 에이전트 undo 요청
   AI_SESSION_ATTACH    // 페어링 승인 (scope 포함)
   AI_SESSION_DETACH    // 세션 종료
+  AI_OAUTH_CONSENT     // OAuth 동의 승인 / 기계 클라이언트 발급
+  AI_OAUTH_REVOKE      // 연결 해제 / 클라이언트 폐기
 }
 ```
 
@@ -538,16 +540,18 @@ if (releasedLocks.length > 0) {
 
 ### AGENT (`/mcp/page-layout`)
 
-에이전트 도구 호출은 **쓰기·세션 수명 이벤트만** 기록한다(읽기 도구는 기존 규약대로 로깅하지 않는다). actor는 `userUid`=위임 사용자(`AgentCredential.userUid`), 에이전트 식별은 `metadata.agentUid` / `metadata.agentKeyId`로 남긴다.
+에이전트 도구 호출은 **쓰기·세션 수명 이벤트만** 기록한다(읽기 도구는 기존 규약대로 로깅하지 않는다). actor는 `userUid`=위임 사용자(`AgentGrant.userUid`), 에이전트 식별은 `metadata.agentKey` / `metadata.oauthClientId`로 남긴다.
 
 | 액션                 | entityType    | entityUid | before | after                                              | metadata                                                                                     |
 | -------------------- | ------------- | --------- | ------ | -------------------------------------------------- | -------------------------------------------------------------------------------------------- |
-| `AI_SESSION_ATTACH`  | `PageLayout`  | layoutUid | (없음) | `{ scopeKind, scopeSize }`                          | `{ agentUid, agentKeyId }` — scope 상세                                                       |
-| `AI_SESSION_DETACH`  | `PageLayout`  | layoutUid | (없음) | (없음)                                              | `{ agentUid, agentKeyId, reason }`                                                            |
-| `AI_EDIT`            | `PageLayout`  | layoutUid | (없음) | `{ appliedOps, revision }`                          | `{ tool, intent, baseRevision, appliedRevision, historyId, targetIds, textPreview }`          |
-| `AI_UNDO`            | `PageLayout`  | layoutUid | (없음) | `{ revision }`                                      | `{ agentUid, agentKeyId, historyId }`                                                         |
+| `AI_SESSION_ATTACH`  | `PageLayout`  | layoutUid | (없음) | `{ scopeKind, scopeSize }`                          | `{ agentKey, oauthClientId }` — scope 상세                                                    |
+| `AI_SESSION_DETACH`  | `PageLayout`  | layoutUid | (없음) | (없음)                                              | `{ agentKey, reason }`                                                                        |
+| `AI_EDIT`            | `PageLayout`  | layoutUid | (없음) | `{ appliedOps, revision }`                          | `{ agentKey, oauthClientId, tool, intent, baseRevision, appliedRevision, historyId, targetIds, textPreview }` |
+| `AI_UNDO`            | `PageLayout`  | layoutUid | (없음) | `{ revision }`                                      | `{ agentKey, oauthClientId, historyId }`                                                      |
+| `AI_OAUTH_CONSENT`   | `AgentGrant`  | grantUid  | (없음) | `{ scopes, [userUid] }`                             | `{ agentGrantUid, oauthClientId, scopes, via: "consent"\|"machine" }`                        |
+| `AI_OAUTH_REVOKE`    | `AgentGrant`  | grantUid  | (없음) | (없음)                                              | `{ agentGrantUid, oauthClientId?, reason }` (`OAuthClient` 폐기는 entityType=OAuthClient)     |
 
-**마스킹 (필수)**: access/secret/session key는 **어떤 필드에도 기록하지 않는다**. 텍스트는 미리보기 80자 + 길이만 기록하고, `inverseOps` 내부 텍스트도 동일하게 축약한다.
+**마스킹 (필수)**: access/refresh token, client secret, 세션 키는 **어떤 필드에도 기록하지 않는다**. 텍스트는 미리보기 80자 + 길이만 기록하고, `inverseOps` 내부 텍스트도 동일하게 축약한다.
 
 ---
 

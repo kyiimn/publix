@@ -38,9 +38,9 @@
 | 레이아웃 / 편집 | 5 | `page_layout`, `page_layout_ad`, `page_pattern`, `page_template`, `page_header` |
 | 면 계획 | 2 | `week_plan`, `daily_plan` |
 | 인쇄 제어 | 2 | `print_control`, `proof_print_control` |
-| 에이전트 | 1 | `agent_credential` |
+| 에이전트 (OAuth 2.1) | 4 | `oauth_client`, `agent_grant`, `oauth_authorization_code`, `oauth_token` |
 | 감사 로그 | 1 | `log` |
-| **합계** | **38** | |
+| **합계** | **41** | |
 
 - Prisma 모델명 ↔ 실제 테이블명은 `@@map`으로 매핑 (예: `PagePlan` → `daily_plan`).
 - 스칼라 컬럼은 `@map`으로 snake_case 매핑 (예: `deptUid` → `dept_uid`).
@@ -814,37 +814,78 @@ Index: `(media_uid, created_at)` — `idx_proof_print_control_media_created`
 
 ---
 
-## 에이전트 (AI 편집)
+## 에이전트 (AI 편집) — OAuth 2.1
 
-### `agent_credential` (AgentCredential)
+MCP `/mcp/page-layout` 인증은 OAuth 2.1이다. 사용자 로그인·세션 테이블(`user_token`)은 이 흐름에서 변경되지 않는다.
 
-지면 편집 AI 에이전트의 **장기 자격증명**. 사용자별로 발급되며, 에이전트는 위임 사용자(`user_uid`)로 간주된다. 발급·관리는 사용자 관리 화면에서 수행한다(D-26).
+### `oauth_client` (OAuthClient)
+
+등록된 OAuth 클라이언트(커넥터). **전역 엔티티**이며 회사 귀속은 `agent_grant`가 담당한다.
+DCR은 public client(`token_endpoint_auth_method=none`)만 등록하며, 기밀 클라이언트는 관리자 발급 전용이다.
 
 | 컬럼 | 타입 | 설명 |
 |------|------|------|
 | uid | varchar PK | |
-| company_uid | varchar | 소유 회사 (격리 기준) |
-| user_uid | varchar | 위임 주체(사람) — 에이전트의 actor 로 사용 |
-| name | varchar | 표시 이름 (승인 UI 에 노출) |
-| key_id | varchar **unique** | 공개 식별자 (`ag_` 접두 권장) |
-| secret_hash | varchar | bcrypt 해시 — 평문은 발급 응답에서 1회만 반환 |
-| scopes | varchar[] | 허용 스코프 (예: `layout:read`, `layout:write`) |
-| is_use | boolean default true | 논리적 비활성화 |
-| expires_at | timestamp nullable | 만료 시각 |
-| last_used_at | timestamp nullable | 최근 인증 시각 |
+| client_id | varchar **unique** | `mcp_<uuid>` |
+| client_secret_hash | varchar nullable | bcrypt — public client(PKCE)는 null |
+| name | varchar | 커넥터 표시 이름 (동의 화면에 노출) |
+| redirect_uris | varchar[] | 정확 일치 검증. https 또는 loopback http |
+| grant_types | varchar[] | authorization_code / refresh_token / client_credentials |
+| token_endpoint_auth_method | varchar | none / client_secret_post / client_secret_basic |
+| registration_source | varchar | dcr / admin |
+| is_machine | boolean | client_credentials 전용 여부 |
+| is_use | boolean default true | 비활성 시 토큰 검증이 즉시 실패 |
+| created_by_user_uid | varchar nullable | 관리자 발급자 |
 | created_at / updated_at | timestamp | |
 
-Index: `(company_uid, is_use)`
+### `agent_grant` (AgentGrant)
+
+(client × 사용자) 위임 단위. 회수·회사 격리의 기준이며 `uid`가 MCP 계층의 `agentKey`다.
+
+| 컬럼 | 타입 | 설명 |
+|------|------|------|
+| uid | varchar PK | `gr_<uuid>` = agentKey |
+| client_uid | varchar | → oauth_client |
+| company_uid | varchar | 격리 기준 |
+| user_uid | varchar | 위임 사용자 (D-19) |
+| scopes | varchar[] | layout:read / layout:write |
+| is_use / expires_at / revoked_at / revoked_reason | | 회수 상태 |
+| last_used_at | timestamp nullable | 60초 스로틀 갱신 |
+| consented_at | timestamp | 최근 동의 시각 |
+| created_at / updated_at | timestamp | |
+
+Unique: `(client_uid, user_uid)`. Index: `(company_uid, is_use)`, `user_uid`.
+
+### `oauth_authorization_code` (OAuthAuthorizationCode)
+
+인가 코드. 평문 미저장(SHA-256). 60초·1회용이며 PKCE challenge, redirect URI, resource에 바인딩된다. 사용 완료 시 `used_at`이 세팅된다.
+
+### `oauth_token` (OAuthToken)
+
+발급 토큰 1쌍 = 1행. opaque access/refresh를 SHA-256 해시로 저장한다.
+
+| 컬럼 | 타입 | 설명 |
+|------|------|------|
+| uid | varchar PK | |
+| token_family_id | varchar | 회전·재사용 감지 단위 |
+| grant_uid / client_uid | varchar | |
+| access_token_hash | varchar **unique** | |
+| access_expires_at | timestamp | 15분 |
+| refresh_token_hash | varchar **unique** nullable | 회전 시 이전 행은 `rotated_at`만 세팅 |
+| refresh_expires_at | timestamp nullable | 14일 |
+| scopes / resource | varchar[] / varchar | audience = `MCP_RESOURCE_URL` |
+| last_used_at / rotated_at / revoked_at | timestamp nullable | |
+| created_at | timestamp | |
 
 **사용처**
 
 | 파일 | 연산 |
 |------|------|
-| `apps/api/src/modules/agent/agent-credential.service.ts` | CRUD(발급/조회/비활성화/삭제), `lastUsedAt` 갱신 |
-| `apps/api/src/modules/agent/agent-token.service.ts` | 직접 인증 — keyId/secret(bcrypt 비교) 검증 |
-| 사용자 관리(`/admin` 사용자 화면) | 에이전트 키 섹션 (D-26) |
+| `apps/api/src/modules/oauth/token.service.ts` | code 교환·refresh 회전·재사용 감지·CC 발급·Bearer 검증·철회 |
+| `apps/api/src/modules/oauth/grant.service.ts` | grant·기계 클라이언트 CRUD (회사 격리) |
+| `apps/api/src/modules/oauth/oauth.route.ts` | 동의 승인 → grant upsert + code 발급 |
 
-비고: `session_key`(라이브 세션 키)는 클라이언트 메모리에만 존재하며 DB/로그 어디에도 저장하지 않는다(D-9, D-14). 이 테이블은 장기 키만 보관한다.
+비고: `session_key`(라이브 세션 키)는 클라이언트 메모리에만 존재하며 DB/로그 어디에도 저장하지 않는다(D-9, C-7). 위 테이블은 OAuth 자격증명만 보관한다.
 
 ---
 
@@ -885,7 +926,7 @@ Index: `(company_uid, is_use)`
 | `AIType` | NONE, OPENAI, CLAUDE, GEMINI, CUSTOM | media_ai_info.type |
 | `FramePositionType` | static, absolute | page_pattern.position |
 | `PagePatternType` | ELEMENT, TEXTSTYLE | page_pattern.type |
-| `LogAction` | LOGIN, LOGOUT, PASSWORD_CHANGE, LOCK, UNLOCK, LOCK_RELEASE_ALL, CONTENT_OPEN/CLOSE/SAVE/PRESS/UNPRESS/COPY, CREATE, UPDATE, DELETE, BATCH_CREATE, BATCH_SYNC, BATCH_DELETE, GENERATE_DAILY, COPY_TO_DAY, ASSIGN_OUTPUT, PROOF_PRINT, AI_FIT_TEXT, UPSERT, AI_EDIT, AI_UNDO, AI_SESSION_ATTACH, AI_SESSION_DETACH | log.action |
+| `LogAction` | LOGIN, LOGOUT, PASSWORD_CHANGE, LOCK, UNLOCK, LOCK_RELEASE_ALL, CONTENT_OPEN/CLOSE/SAVE/PRESS/UNPRESS/COPY, CREATE, UPDATE, DELETE, BATCH_CREATE, BATCH_SYNC, BATCH_DELETE, GENERATE_DAILY, COPY_TO_DAY, ASSIGN_OUTPUT, PROOF_PRINT, AI_FIT_TEXT, UPSERT, AI_EDIT, AI_UNDO, AI_SESSION_ATTACH, AI_SESSION_DETACH, AI_OAUTH_CONSENT, AI_OAUTH_REVOKE | log.action |
 | `LogModule` | AUTH, DESK, EDITOR, AD_EDITOR, PLANNER, PRINT_CONTROL, ADMIN, SYSTEM, AGENT | log.module |
 | `NetworkPrinterType` | JetDirect, IPP, LPD | printer_info.type |
 | `ProofPrintPageType` | PAGE_LAYOUT, PAGE_LAYOUT_AD | proof_print_control.page_type |
@@ -955,13 +996,15 @@ daily_plan update (pageHeaderUid/pageTemplateUid/adInfoUid 변경)
 ### 6. 에이전트 라이브 세션 (AI 편집)
 
 ```
-agent credential 발급 (사용자 관리)        → agent_credential create (secret bcrypt hash)
-MCP /mcp/page-layout 인증                   → keyId/secret(bcrypt 비교) 직접 검증 (토큰 교환 없음)
+MCP 클라이언트 등록 (DCR)                  → oauth_client create (public, PKCE)
+/authorize (사람 동의)                      → agent_grant upsert + authorization code
+/token                                      → oauth_token create (opaque, hashed)
+MCP /mcp/page-layout 인증                   → Bearer → token/grant/client/user 재조회
 MCP /mcp/page-layout 도구 호출             → LiveSessionHub (메모리) → WS req → layout-ui
 layout.session.attach (사람 승인)          → 클라이언트가 session key 발급 (메모리 only)
 cmd.apply (baseRevision 일치)              → 클라 히스토리 pushSnapshot 1건 + revision+1
 에이전트 저장                              → 없음 (사람만 저장, D-4)
 ```
 
-- 서버는 문서 사본을 저장하지 않는다 — `agent_credential`은 자격증명만, 라이브 세션 상태(revision/summary/session key)는 프로세스 메모리에만 존재한다.
-- 감사로그는 `log` 테이블에 `module=AGENT`, `action=AI_EDIT/AI_UNDO/AI_SESSION_ATTACH/AI_SESSION_DETACH`로 기록하며, `user_uid`=위임 사용자, 에이전트 식별은 `metadata.agentUid/agentKeyId`로 남긴다.
+- 서버는 문서 사본을 저장하지 않는다 — OAuth 테이블은 자격증명만, 라이브 세션 상태(revision/summary/session key)는 프로세스 메모리에만 존재한다.
+- 감사로그는 `log` 테이블에 `module=AGENT`, `action=AI_EDIT/AI_UNDO/AI_SESSION_ATTACH/AI_SESSION_DETACH/AI_OAUTH_CONSENT/AI_OAUTH_REVOKE`로 기록하며, `user_uid`=위임 사용자, 에이전트 식별은 `metadata.agentKey/oauthClientId`(동의·회수는 `agentGrantUid/oauthClientId`)로 남긴다.
