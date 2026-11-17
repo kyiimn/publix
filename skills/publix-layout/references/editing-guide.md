@@ -112,7 +112,9 @@
 | 새 프레임 만들기 | `frame.create` | 응답 `createdIds`로 후속 op 지정 |
 | 프레임 지우기 | `frame.delete` | 사람 승인. 최후 수단 |
 | 본문 부족·여백 해소 | `space.scan` + `text.get` + `frame.get` | design-guide §2 — 중심 사진 확대→제목 승격→부제 파고들기→단 변환→흘리기 순서, 원문 축약 금지 |
-| 빈 프레임 자동 구성(제목·이미지·본문) | `space.scan` → `frame.create` + `thread.link` | design-guide §4 레시피 — `batch.apply`로 undo 1건, 문구는 승인 후 |
+| 빈 프레임 자동 구성(제목·이미지·본문) | `space.scan` → role 프레임 `frame.create` → `placeGun.place` | design-guide §4 레시피 — role 지정 틀 생성 후 Place Gun 주입, 문구는 승인 후 |
+| 이 지면에 넣을 기사·사진 후보 조회 | `content.articles` / `content.images` | preset `layout` 기본 = 지면 조건. 조건·override 모델은 field-reference §6.1 |
+| 빈 role 프레임에 기사·사진 배치 | `placeGun.place` | UID만 전달 — §4.9 프로토콜. `ROLE_REQUIRED`/`CONTENT_CONFLICT`/`CONTENT_CONDITION_MISMATCH`는 §5 표 |
 | 디자인 자기 검증 | `thread.get` / `summary` | design-guide §6 체크리스트 — 오버셋·겹침·header/ad 침범 |
 | 텍스트 스타일 조정 | `styles.list` → `text.get` → `text.style` | 값은 자원 기반(§4.8), 원문 문자열 보존(명시 요청 시만 변경) |
 | 텍스트 내부 단 그리드 조정 | `text.setProps` | 프레임 내부 `column`/`gap` (`PageData` 단과 별개) |
@@ -220,6 +222,37 @@ font-family는 금지.
 - 지정 후 `frame.get`/`summary`로 결과를 확인하고, 텍스트량 변화가 있으면
   `thread.get`으로 오버셋을 재확인한다.
 
+### 4.9 콘텐츠 배치 — 후보 조회 후 Place Gun 주입
+
+빈 role 프레임에 **데스크 기사·사진을 UID로 주입**하는 표준 프로토콜. 본문은 MCP 경계를
+넘지 않고 클라이언트가 fetch·지면 조건 검증 후 Place Gun으로 주입한다. 두 진입이 있고 2단계부터 동일하다:
+
+- **A. 구성된 틀에 배치** — 지면에 role 프레임(`group-article`의 `title`/`body`, `group-image`의 `image`/`caption`)이 이미 있다. 1단계에서 대상 id만 확보하면 바로 2단계.
+- **B. 그린필드 구성 후 배치** — 빈 지면/여백부터. design-guide §4 레시피로 role 프레임 틀을 먼저 만든 뒤 이 프로토콜로 주입한다.
+
+1. **틀·대상 확인** — `document.summary`로 role 프레임 id 확보. 이미 내용이 있는 프레임
+   (summary `preview`, 필요 시 `text.get`/`image.get`)은 건드리지 않는다 — 주의: `CONTENT_CONFLICT`
+   차단은 Place Gun이 찍은 `contentUid` 기준이라 **수동으로 쓴 텍스트는 차단되지 않는다**. 수동 내용이
+   있는 프레임은 배치 전 반드시 직접 확인한다. role이 없는 프레임이 대상이면 **배치 시도 전에 먼저
+   사람에게 role 설정을 권유**한다(기사 → `title`/`body` 또는 `group-article` 구조, 이미지 →
+   `image`/`caption` 또는 `group-image` 구조). 사람이 role 없이 그대로 배치하기를 **명시적으로 원할 때만**
+   `requireRole: false`로 fallback 주입한다 — 권장하지 않는다: fallback은 함께-주입이 아니라 프레임
+   유형에 맞는 단일 주입(기사 → 본문만, 이미지 → 사진 또는 캡션만)이라 제목·캡션이 빠진다.
+2. **후보 조회** — `content.articles` / `content.images` { layoutUid }. 기본 preset `layout`이
+   지면 조건(pubDate·판·면 등)으로 후보를 좁혀준다. 조건을 바꿀 때 필요한 UID는
+   `editions.list`/`pages.list`/`regions.list`/`sections.list`(mediaUid 또는 layoutUid)로 조회한다.
+   조건 모델·override 범위는 field-reference §6.1.
+3. **주입** — `placeGun.place { targetFrameId, articleUid | imageUid }` — UID만 전달.
+   - 기사 → `group-article` 계열 대상에 **title+body가 함께** 주입된다(article-group 모드).
+   - 이미지 → `group-image` 계열 대상에 **image+caption이 함께** 주입된다(image-group 모드).
+   - `targetFrameId`는 내부 role 프레임(title/body/image/caption)이 role 검증에 명확하다.
+     그룹 프레임 id 자체를 넘겨도 그룹 모드로 동작한다.
+   - 여러 건은 `batch.apply`에 `placeGun.place` op를 여러 개 담아 undo 1건으로 묶는다
+     (대상 프레임은 모두 **이미 존재해야 한다**).
+4. **검증** — `text.get`(제목·본문 주입 확인) / `image.get`(url·caption) / `thread.get`(오버셋).
+   본문이 넘치면 §4.3 순서로 흘린다(`thread.link`).
+5. **오류 대응** — §5 표의 `ROLE_REQUIRED` / `CONTENT_CONFLICT` / `CONTENT_CONDITION_MISMATCH` / `NOT_FOUND`.
+
 ## 5. 오류 코드 대응표
 
 | 코드 | 의미 | 행동 |
@@ -235,7 +268,7 @@ font-family는 금지.
 | `SESSION_NOT_PAIRED` | 승인 없음 | `session.attach`부터 |
 | `AGENT_SCOPE_MISMATCH` | 다른 회사 지면 | 접근 불가 — 중단 |
 | `RATE_LIMITED` / `CLIENT_TIMEOUT` | 과다 요청 / 편집기 무응답 | 잠시 후 재시도 |
-| `ROLE_REQUIRED` | 배치 대상 프레임에 role이 없음 | `frame.setProps { role }` 또는 role 포함 `frame.create`로 보완 후 재시도. 그룹이면 내부 role 프레임을 대상으로 |
+| `ROLE_REQUIRED` | 배치 대상 프레임에 role이 없음(또는 group에 role 누락) | 먼저 **사람에게 role 설정을 권유** — `frame.setProps { role }` 또는 role 포함 `frame.create` 보완 후 재시도(그룹이면 내부 role 프레임 대상). 사람이 role 없이 배치를 고집하면 `requireRole: false`로 fallback 주입(비권장 — §4.9) |
 | `CONTENT_CONFLICT` | 대상에 다른 콘텐츠가 있거나 같은 소스 중복 | 의도 확인 — 필요할 때만 `overwrite:true`/`allowDuplicate:true`로 재시도 |
 | `CONTENT_CONDITION_MISMATCH` | fetch한 콘텐츠가 지면 조건과 불일치 | 다른 후보를 조회하거나, 의도적 배치면 `enforceConditions:false`를 명시 |
 | `NOT_FOUND` | `placeGun.place` UID fetch 실패(타사/삭제) | UID 재확인 — 타사 콘텐츠는 배치 불가 |

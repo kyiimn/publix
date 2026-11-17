@@ -103,14 +103,23 @@
 
 ## 4. 빈 프레임 자동 구성 레시피
 
-비어 있는 프레임(또는 페이지)에 **제목영역—사진—본문**을 구성하는 표준 절차:
+비어 있는 프레임(또는 페이지)에 **제목영역—사진—본문**을 구성하는 표준 절차. 콘텐츠 소스에 따라 갈린다:
+
+- **데스크 기사·사진 배치** — role 프레임 틀 생성(1~3, 5) 후 Place Gun 주입(6~7). 기사 제목·본문·캡션은
+  레코드 원문이 그대로 들어가므로 신규 문구 승인이 필요 없다.
+- **에이전트가 문구를 짓는 구성**(부제·박스 문구 등) — 4의 승인 정책을 거쳐 수동 주입한다.
+  사진은 **사람이 제공한 url만** 사용 — 임의 URL을 발명하지 않는다(D-29 동형 원칙).
 
 1. **측정** — `space.scan { pageId | frameId }`로 free rect 확보. 후보가 여러 개면 면적 내림차순으로 고른다.
 2. **배치 수학** — `page.get`으로 `columns/gap/padding*`을 읽고 data-model §1.2 수학으로 rect 계산(static: left=단 인덱스, width=단 개수, height=줄 수). 추측 금지.
-3. **구성 계획(§1 컨벤션 적용)** — 제목영역 = 주제목(사다리 단수, 상단), 사진 = 중심 사진(하단 금지, 근접성 유지), 본문 = 나머지. 사진은 **사람이 제공한 url만** 사용 — 임의 URL을 발명하지 않는다(D-29 동형 원칙).
-4. **문구 생성(승인 정책)** — 제목 8~12자 [문서화 23], 정렬 왼끝, 스타일은 `styles.list` 프리셋 기준. **제안 문구를 사람에게 보여주고 승인을 받은 뒤** 적용에 포함시킨다.
-5. **원자 적용** — `batch.apply` 하나로 `frame.create`(제목영역·이미지) + `thread.link`(본문 흐름)를 묶어 undo 1건.
-6. **콘텐츠 주입(그린필드)** — 지면 조건 후보를 `content.articles` / `content.images`로 조회하고, `placeGun.place { targetFrameId(내부 role 프레임 권장), articleUid | imageUid }`로 UID만 넘겨 주입한다. role이 없으면 `ROLE_REQUIRED` — role을 먼저 지정한다. 여러 건은 `batch.apply`에 `placeGun.place` op를 여러 개 담아 undo 1건으로 묶는다.
+3. **구성 계획(§1 컨벤션 적용)** — role 구조로 계획한다: 기사 블록 = `group-article`(부모) + 내부 `title`(주제목 — 사다리 단수, 상단) + `body`(본문) / 사진 블록 = `group-image`(부모) + 내부 `image`(중심 사진 — 하단 금지, 근접성 유지) + `caption`(9pt 미만, §1.2).
+4. **문구 생성(승인 정책 — 수동 주입 갈래만)** — 제목 8~12자 [문서화 23], 정렬 왼끝, 스타일은 `styles.list` 프리셋 기준. **제안 문구를 사람에게 보여주고 승인을 받은 뒤** 적용에 포함시킨다.
+5. **틀 생성** — **`role`을 지정한 `frame.create`**로 만든다. role이 있어야 Place Gun이 함께-주입(3-case)으로
+   정확히 동작한다. **같은 batch 안에서 만든 프레임은 `parentId`로 참조할 수 없다**(preflight가 현재 문서
+   기준으로 resolve) — 부모(그룹)를 먼저 만들고 응답 `createdIds`로 자식을 만든다:
+   1. `batch.apply` — `frame.create (parentId=면id, type=frame, role=group-article)` + `frame.create (role=group-image)` → 그룹 id 확보 (undo 1건)
+   2. `batch.apply` — 내부 role 프레임(undo 1건): `title`(role=title, type=text-frame)·`body`(role=body, type=text-frame)은 group-article 안으로, `image`(role=image, type=image)·`caption`(role=caption, type=text-frame)은 group-image 안으로
+6. **콘텐츠 주입** — 지면 조건 후보를 `content.articles` / `content.images`로 조회하고, `placeGun.place { targetFrameId(내부 role 프레임 권장), articleUid | imageUid }`로 UID만 넘겨 주입한다(프로토콜: editing-guide §4.9). 기사는 **title+body**, 이미지는 **image+caption**이 함께 주입된다. 여러 건은 `batch.apply`에 `placeGun.place` op를 여러 개 담아 undo 1건으로 묶는다(대상 프레임은 이미 존재해야 한다). `thread.link`(본문 흐름)은 주입 후 넘칠 때만 — **주입 전에 미리 흘려두지 않는다**(Place Gun이 title+body를 함께 채운 뒤 넘침 분량을 확인해야 한다).
 7. **재검증** — `space.scan`(빈 영역 소멸) + `thread.get`(오버셋 0) + `document.summary`(겹침·header/ad 침범 0) + `text.get`/`image.get`(내용·url·caption 확인).
 
 **신규 문구 생성 승인 정책**: 제목·부제·캡션 문구는 **에이전트가 스스로 작성할 수 있다** — 단 **적용 전 사람 승인**(대화 상에서 제안 문구 제시 → 확인)을 받아 반영한다. 승인 거절 시 다른 문구를 강요하지 않는다. **기존 기사 원문의 수정·축약은 editing-guide §3.2 금지 규칙을 그대로 유지한다.**

@@ -4,11 +4,14 @@ description: >
   Publix 신문·지면 편집기(layout-ui)에 MCP 도구(layout.*)로 연결해 사람이 열어둔 지면을 읽고 편집하는
   도메인 지식 스킬. 지면 조판/배치, 오버셋(텍스트 넘침) 해소, 기사 흘리기, 프레임 이동·크기·속성 수정,
   텍스트 스타일·내부 단 그리드, 이미지 텍스트 회피(textWrapMode), 표 병합/해제(table.edit), 스레딩
-  (thread.link)·락업(lockup) 작업, 그리고 여백이 남아 지면이 허전할 때 부제목·서브헤드 프레임을
-  파고들여 넣거나 빈 프레임에 제목·사진·본문을 자동 구성하는 신문 디자인 작업을 할 때 사용한다.
+  (thread.link)·락업(lockup) 작업, 데스크 기사·사진 후보를 조회해 빈 role 프레임에 Place Gun으로
+  배치하는 콘텐츠 주입(content.articles/images + placeGun.place), 그리고 여백이 남아 지면이 허전할 때
+  부제목·서브헤드 프레임을 파고들여 넣거나 빈 프레임에 role 틀(group-article의 title/body,
+  group-image의 image/caption)을 만들어 제목·사진·본문을 자동 구성하는 신문 디자인 작업을 할 때 사용한다.
   "지면 편집", "레이아웃 조정", "오버셋 해소", "기사 흘리기", "프레임 배치", "신문 조판",
   "지면이 허전해", "여백이 남아", "빈 공간 좀 채워", "부제목 넣어", "제목 좀 다듬어",
-  "빈 프레임에 기사 구성해줘" 같은 요청이라면 사용자가 스킬 이름을 언급하지 않아도 반드시 참조한다.
+  "빈 프레임에 기사 구성해줘", "기사 넣어줘", "사진 배치해줘", "틀에 기사 좀 넣어",
+  "후보 기사 보여줘" 같은 요청이라면 사용자가 스킬 이름을 언급하지 않아도 반드시 참조한다.
 ---
 
 # Publix 지면 편집 에이전트 스킬
@@ -25,7 +28,7 @@ description: >
 2. **문서 지도 파악**: `layout.document.summary`로 면과 프레임 id·`role`·`position`을 읽고 `header`/`ad` 고정 영역을 먼저 분리한다.
 3. **도메인 자원 조회 (값 발명 금지)**: 편집 값을 정하기 전에 `layout.fonts.list`, `layout.colors.list`, `layout.styles.list`, `layout.units.get`으로 활성 글꼴·등록 CMYK 색상명·하우스 스타일 프리셋·회사 표시 단위를 확인한다.
 4. **세부 조회 후 편집**: 필요한 대상만 `layout.page.get` / `layout.frame.get` / `layout.text.get` / `layout.image.get` / `layout.table.get` / `layout.thread.get`으로 읽고, 여백·빈 영역은 `layout.space.scan`으로 측정한다. `baseRevision`과 `idempotencyKey`를 포함해 변경하고, 논리적으로 묶인 여러 변경은 반드시 `layout.batch.apply`로 한 번의 undo 단위로 적용한다.
-5. **콘텐츠 조회 → Place Gun 배치**: 지면 조건에 맞는 후보는 `layout.content.articles` / `layout.content.images`로 조회한다(기본 preset `layout` = UI 사이드바 기본 필터: `mediaUid`·`pubDate`·`editionUid`·`pageNumber`·`isFixed:false`, 이미지 `imageType:"IMAGE"`, `sectionUid`·`regionUid` 생략, 정렬 `page asc`). 조건을 달리 줄 때 필요한 판/면/지역/섹션 UID는 `layout.editions.list` / `layout.pages.list` / `layout.regions.list` / `layout.sections.list` (`mediaUid` 또는 `layoutUid`)로 조회한다. 배치는 `layout.placeGun.place { targetFrameId, articleUid | imageUid }`로 UID만 넘긴다. **role이 지정되지 않은 프레임에는 배치하지 않는다** — `ROLE_REQUIRED`가 오면 `layout.frame.setProps { role }` 또는 role 포함 `frame.create`로 보완한 뒤 재시도한다. 그룹 배치 시 내부 role 프레임(title/body/image/caption)을 대상으로 한다 — 그룹 프레임 자체도 엔진이 허용하지만, role 검증은 내부 role 프레임 기준이 더 명확하다.
+5. **콘텐츠 조회 → Place Gun 배치**: 지면 조건에 맞는 후보는 `layout.content.articles` / `layout.content.images`로 조회한다(기본 preset `layout` = UI 사이드바 기본 필터: `mediaUid`·`pubDate`·`editionUid`·`pageNumber`·`isFixed:false`, 이미지 `imageType:"IMAGE"`, `sectionUid`·`regionUid` 생략, 정렬 `page asc`). 조건을 달리 줄 때 필요한 판/면/지역/섹션 UID는 `layout.editions.list` / `layout.pages.list` / `layout.regions.list` / `layout.sections.list` (`mediaUid` 또는 `layoutUid`)로 조회한다. 배치는 `layout.placeGun.place { targetFrameId, articleUid | imageUid }`로 UID만 넘긴다. **role이 지정되지 않은 프레임에는 배치 전에 먼저 role 설정을 권유**한다 — `ROLE_REQUIRED`가 오면 `layout.frame.setProps { role }` 또는 role 포함 `frame.create` 보완을 제안하고, 사용자가 role 없이 그대로 배치하기를 명시적으로 원하면 `requireRole: false`로 주입할 수 있다(비권장 — fallback은 함께-주입 없이 기사는 본문만, 이미지는 사진·캡션 중 하나만 들어가고 제목·캡션이 빠진다). 그룹 배치 시 내부 role 프레임(title/body/image/caption)을 대상으로 한다 — 그룹 프레임 자체도 엔진이 허용하지만, role 검증은 내부 role 프레임 기준이 더 명확하다. 전체 프로토콜(구성된 틀 배치·그린필드 구성)은 editing-guide §4.9, 그린필드 레시피는 design-guide §4.
 
 ## 2. 절대 위반 금지 원칙
 
@@ -46,11 +49,11 @@ description: >
 - **데이터 구조·좌표 수학·필드 의미**: [references/data-model.md](references/data-model.md)
   - `DocumentData`/`PageData`/`FrameData` 계층, 단 그리드 배치 수학(`colW`, 시작 x, span 폭), `static` vs `absolute`, `role` 사전, `zIndex` 밴드·텍스트 회피, 스레딩/오버셋, 락업, 표(`colspan`/`rowspan`), Q·H·Em·U 단위 환산식.
 - **행동 강령·상황별 프로토콜·값 지정·오류 대응**: [references/editing-guide.md](references/editing-guide.md)
-  - 목표 우선순위, 행동 강령 15조, `STALE_REVISION`/`idempotencyKey` 동시성 프로토콜, 상황→도구 매핑, 오버셋 해소/기사 흘리기/이미지/표/undo 프로토콜, D-29 값 지정 절차, 오류 코드 대응표.
+  - 목표 우선순위, 행동 강령 15조, `STALE_REVISION`/`idempotencyKey` 동시성 프로토콜, 상황→도구 매핑, 오버셋 해소/기사 흘리기/이미지/표/undo/콘텐츠 배치(Place Gun — §4.9) 프로토콜, D-29 값 지정 절차, 오류 코드 대응표.
 - **디자인·조판 컨벤션·여백 해소·빈 프레임 자동 구성**: [references/design-guide.md](references/design-guide.md)
-  - 기사 블록 해부(제목/부제/리드/본문/캡션/사진), 여백 해소 의사결정 트리(§2: 중심 사진 확대→제목 승격→부제 파고들기→단 변환→흘리기→땜기사 순서, 원문 축약 금지), 분량 초과(오버) 처리(§3), 빈 프레임 자동 구성 레시피(§4: `space.scan`→`frame.create`+`thread.link`→`batch.apply`), 신규 문구 생성 승인 정책(§4), 흘리기·균형 룰(§5), 자기 검증 체크리스트(§6).
+  - 기사 블록 해부(제목/부제/리드/본문/캡션/사진), 여백 해소 의사결정 트리(§2: 중심 사진 확대→제목 승격→부제 파고들기→단 변환→흘리기→땜기사 순서, 원문 축약 금지), 분량 초과(오버) 처리(§3), 빈 프레임 자동 구성 레시피(§4: `space.scan`→role 프레임 `frame.create`→`placeGun.place` 주입→`thread.link`는 넘침 시), 신규 문구 생성 승인 정책(§4), 흘리기·균형 룰(§5), 자기 검증 체크리스트(§6).
 - **도구 44종 입출력·필드 사전·금지 실수**: [references/field-reference.md](references/field-reference.md)
-  - 읽기 16종·문서 쓰기 21종·세션 3종 MCP 도구 파라미터 요약, 콘텐츠 조회 조건 모델·preset·sources, Place Gun 배치 플래그, 오류 코드, 주요 필드 enum 요약, 자주 하는 실수 14가지.
+  - 읽기 20종·문서 쓰기 21종·세션 3종 MCP 도구 파라미터 요약, 콘텐츠 조회 조건 모델·preset·sources, Place Gun 배치 플래그, 오류 코드, 주요 필드 enum 요약, 자주 하는 실수 16가지.
   - 모든 도구명은 `layout.` 네임스페이스 접두어를 가진다(예: `fonts.list` = `layout.fonts.list`). 레퍼런스 표에서는 간결함을 위해 접두어를 생략한다.
 
 ## 4. 에이전트 별도 설치 방법
