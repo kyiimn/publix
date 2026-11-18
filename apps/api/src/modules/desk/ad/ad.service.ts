@@ -2,7 +2,7 @@ import { prisma } from "@publix/db";
 import { createLogger } from "@publix/core";
 import { HttpError } from "@/lib/http-error";
 import { throwPrismaAsHttpError } from "@/lib/db-error";
-import { assertMediaOwnership, assertStorageAvailable } from "@/lib/scope-assertions";
+import { assertMediaOwnership, assertStorageAvailable, withCompanyQuotaLock } from "@/lib/scope-assertions";
 import { DEFAULT_LIMIT, type CreateAdRequest, type UpdateAdRequest, type AdListQuery } from "@publix/dto";
 import { buildStorageDir } from "@publix/storage";
 import { storage } from "@/lib/storage";
@@ -140,7 +140,6 @@ export class AdService {
     userUid?: string,
   ) => {
     await assertMediaOwnership(companyUid, dto.mediaUid);
-    await assertStorageAvailable(companyUid, file?.buffer.length ?? dto.fileSize ?? 0);
 
     let metadata: ImageMetadata | null = null;
 
@@ -158,30 +157,33 @@ export class AdService {
     const extension = metadata?.extension ?? dto.extension ?? "";
 
     try {
-      const ad = await prisma.ad.create({
-        data: {
-          mediaUid: dto.mediaUid,
-          pubDate: dto.pubDate,
-          editionUid: dto.editionUid,
-          sectionUid: dto.sectionUid,
-          adRegionUid: dto.adRegionUid,
-          page: dto.page,
-          baseCode: dto.baseCode,
-          height: metadata?.height ?? dto.height ?? 0,
-          width: metadata?.width ?? dto.width ?? 0,
-          resolution: metadata?.resolution ?? dto.resolution ?? 300,
-          extension,
-          fileSize: metadata?.fileSize ?? dto.fileSize ?? 0,
-          colorType: metadata?.colorType ?? dto.colorType ?? "RGB",
-          title: dto.title,
-          ...(dto.description !== undefined && { description: dto.description }),
-          isFixed: dto.isFixed,
-          isLock: dto.isLock,
-          ...(dto.orgId !== undefined && { orgId: dto.orgId }),
-          version: 1,
-          ...(userUid && { createdUserUid: userUid }),
-        },
-        include: AD_INCLUDE,
+      const ad = await withCompanyQuotaLock(companyUid, async (tx) => {
+        await assertStorageAvailable(companyUid, file?.buffer.length ?? dto.fileSize ?? 0, tx);
+        return tx.ad.create({
+          data: {
+            mediaUid: dto.mediaUid,
+            pubDate: dto.pubDate,
+            editionUid: dto.editionUid,
+            sectionUid: dto.sectionUid,
+            adRegionUid: dto.adRegionUid,
+            page: dto.page,
+            baseCode: dto.baseCode,
+            height: metadata?.height ?? dto.height ?? 0,
+            width: metadata?.width ?? dto.width ?? 0,
+            resolution: metadata?.resolution ?? dto.resolution ?? 300,
+            extension,
+            fileSize: metadata?.fileSize ?? dto.fileSize ?? 0,
+            colorType: metadata?.colorType ?? dto.colorType ?? "RGB",
+            title: dto.title,
+            ...(dto.description !== undefined && { description: dto.description }),
+            isFixed: dto.isFixed,
+            isLock: dto.isLock,
+            ...(dto.orgId !== undefined && { orgId: dto.orgId }),
+            version: 1,
+            ...(userUid && { createdUserUid: userUid }),
+          },
+          include: AD_INCLUDE,
+        });
       });
 
       if (file) {
