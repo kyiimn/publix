@@ -1,6 +1,8 @@
-import { prisma } from "@publix/db";
+import { prisma, type Prisma } from "@publix/db";
 import { ErrorCode } from "@publix/core";
 import { HttpError } from "./http-error";
+
+type QuotaDb = Pick<typeof prisma, "companyRole" | "pagePlan" | "image" | "ad">;
 
 /**
  * Shared scope-assertion helpers that verify a child entity (media, edition,
@@ -29,12 +31,14 @@ import { HttpError } from "./http-error";
  * CompanyRole이 없는 업체는 각 한도를 0(무제한)으로 간주한다.
  *
  * @param companyUid - 한도를 조회할 업체 uid
+ * @param db - 쿼리를 실행할 Prisma 클라이언트(트랜잭션 내부에서는 `tx` 전달)
  * @returns { userLimit, mediaLimit, pageLimit, storageLimit } 한도 값. 0은 무제한을 의미한다.
  */
 export const getCompanyLimits = async (
   companyUid: string,
+  db: QuotaDb = prisma,
 ): Promise<{ userLimit: number; mediaLimit: number; pageLimit: number; storageLimit: number }> => {
-  const role = await prisma.companyRole.findUnique({
+  const role = await db.companyRole.findUnique({
     where: { companyUid },
     select: { userLimit: true, mediaLimit: true, pageLimit: true, storageLimit: true },
   });
@@ -57,23 +61,26 @@ export const getCompanyLimits = async (
  *
  * @param companyUid - 한도를 조회할 업체 uid
  * @param publishUid - 지면을 추가할 게재일(Publish) uid
+ * @param db - 쿼리를 실행할 Prisma 클라이언트(트랜잭션 내부에서는 `tx` 전달)
  * @returns 없음
  * @throws {HttpError} 422 `PAGE_LIMIT_EXCEEDED` — 현재 PagePlan 수가 `pageLimit` 이상인 경우
  * @example
  * ```typescript
- * // 일일계획에서 지면 1건 추가
- * await assertPageLimitAvailable(companyUid, publish.uid);
- * const plan = await prisma.pagePlan.create({ data });
+ * await withCompanyQuotaLock(companyUid, async (tx) => {
+ *   await assertPageLimitAvailable(companyUid, publish.uid, tx);
+ *   return tx.pagePlan.create({ data });
+ * });
  * ```
  */
 export const assertPageLimitAvailable = async (
   companyUid: string,
   publishUid: string,
+  db: QuotaDb = prisma,
 ): Promise<void> => {
-  const { pageLimit } = await getCompanyLimits(companyUid);
+  const { pageLimit } = await getCompanyLimits(companyUid, db);
   if (pageLimit <= 0) return;
 
-  const count = await prisma.pagePlan.count({ where: { publishUid } });
+  const count = await db.pagePlan.count({ where: { publishUid } });
   if (count >= pageLimit) {
     throw new HttpError(422, "해당 게재일의 면 수 한도를 초과했습니다.", ErrorCode.PAGE_LIMIT_EXCEEDED);
   }
@@ -88,6 +95,7 @@ const BYTES_PER_GIGABYTE = 1024 ** 3;
  * 파생 파일(work/thumb PNG), 폰트, 레이아웃, 인쇄 산출물은 포함하지 않는다.
  *
  * @param companyUid - 사용량을 계산할 업체 uid
+ * @param db - 쿼리를 실행할 Prisma 클라이언트(트랜잭션 내부에서는 `tx` 전달)
  * @returns 이미지/광고 원본 파일 크기 합계(바이트)
  * @throws 없음
  * @example
@@ -96,10 +104,13 @@ const BYTES_PER_GIGABYTE = 1024 ** 3;
  * // 1_500_000_000 (약 1.4GB)
  * ```
  */
-export const getCompanyStorageUsage = async (companyUid: string): Promise<number> => {
+export const getCompanyStorageUsage = async (
+  companyUid: string,
+  db: QuotaDb = prisma,
+): Promise<number> => {
   const [imageSum, adSum] = await Promise.all([
-    prisma.image.aggregate({ _sum: { fileSize: true }, where: { media: { companyUid } } }),
-    prisma.ad.aggregate({ _sum: { fileSize: true }, where: { media: { companyUid } } }),
+    db.image.aggregate({ _sum: { fileSize: true }, where: { media: { companyUid } } }),
+    db.ad.aggregate({ _sum: { fileSize: true }, where: { media: { companyUid } } }),
   ]);
   return (imageSum._sum.fileSize ?? 0) + (adSum._sum.fileSize ?? 0);
 };
@@ -113,28 +124,83 @@ export const getCompanyStorageUsage = async (companyUid: string): Promise<number
  *
  * @param companyUid - 한도를 조회할 업체 uid
  * @param incomingBytes - 추가로 저장할 데이터 크기(바이트). 실제 업로드 버퍼 길이를 넘긴다.
+ * @param db - 쿼리를 실행할 Prisma 클라이언트(트랜잭션 내부에서는 `tx` 전달)
  * @returns 없음
  * @throws {HttpError} 422 `STORAGE_LIMIT_EXCEEDED` — 추가 후 사용량이 한도를 초과하는 경우
  * @example
  * ```typescript
- * // 이미지 업로드 직전
- * await assertStorageAvailable(companyUid, file.buffer.length);
- * await storage.writeRaw(originalPath, file.buffer);
+ * await withCompanyQuotaLock(companyUid, async (tx) => {
+ *   await assertStorageAvailable(companyUid, file.buffer.length, tx);
+ *   return tx.image.create({ data });
+ * });
  * ```
  */
 export const assertStorageAvailable = async (
   companyUid: string,
   incomingBytes: number,
+  db: QuotaDb = prisma,
 ): Promise<void> => {
-  const { storageLimit } = await getCompanyLimits(companyUid);
+  const { storageLimit } = await getCompanyLimits(companyUid, db);
   if (storageLimit <= 0) return;
 
   const limitBytes = storageLimit * BYTES_PER_GIGABYTE;
-  const usedBytes = await getCompanyStorageUsage(companyUid);
+  const usedBytes = await getCompanyStorageUsage(companyUid, db);
   if (usedBytes + incomingBytes > limitBytes) {
     throw new HttpError(422, "데이터 용량 한도를 초과했습니다.", ErrorCode.STORAGE_LIMIT_EXCEEDED);
   }
 };
+
+/**
+ * 현재 트랜잭션에서 업체 단위 쿼터 advisory lock을 획득한다.
+ *
+ * 동일 업체에 대한 한도 검사(조회)와 생성(쓰기)을 직렬화하기 위해
+ * PostgreSQL 트랜잭션 스코프 advisory lock을 사용한다. 락은 트랜잭션 종료 시 자동 해제된다.
+ *
+ * @param tx - advisory lock을 획득할 트랜잭션 클라이언트
+ * @param companyUid - 직렬화 기준 업체 uid
+ * @returns 없음
+ * @throws {Error} 락 획득 쿼리가 실패한 경우
+ * @example
+ * ```typescript
+ * await prisma.$transaction(async (tx) => {
+ *   await acquireCompanyQuotaLock(tx, companyUid);
+ *   // ... 한도 검사 + 생성
+ * });
+ * ```
+ */
+export const acquireCompanyQuotaLock = async (
+  tx: Prisma.TransactionClient,
+  companyUid: string,
+): Promise<void> => {
+  await tx.$executeRaw`SELECT pg_advisory_xact_lock(('x' || substr(md5(${companyUid}), 1, 16))::bit(64)::bigint)`;
+};
+
+/**
+ * 업체 단위 쿼터 검사와 쓰기를 하나의 트랜잭션 + advisory lock으로 실행한다.
+ *
+ * `run` 내부에서 한도 헬퍼에 `tx`를 넘겨 조회와 쓰기가 같은 락 구간에서 수행되도록 한다.
+ * 이로써 동시 요청 시 한도 경계에서 초과 생성되는 TOCTOU 경쟁을 막는다.
+ *
+ * @param companyUid - 직렬화 기준 업체 uid
+ * @param run - 락 보유 상태에서 실행할 트랜잭션 작업
+ * @returns `run`의 반환값
+ * @throws `run`이 던진 오류를 그대로 전파한다
+ * @example
+ * ```typescript
+ * const plan = await withCompanyQuotaLock(companyUid, async (tx) => {
+ *   await assertPageLimitAvailable(companyUid, publishUid, tx);
+ *   return tx.pagePlan.create({ data });
+ * });
+ * ```
+ */
+export const withCompanyQuotaLock = async <T>(
+  companyUid: string,
+  run: (tx: Prisma.TransactionClient) => Promise<T>,
+): Promise<T> =>
+  prisma.$transaction(async (tx) => {
+    await acquireCompanyQuotaLock(tx, companyUid);
+    return run(tx);
+  });
 
 /**
  * Assert that `mediaUid` belongs to `companyUid`.

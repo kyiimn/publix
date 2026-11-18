@@ -11,6 +11,8 @@ const mocks = vi.hoisted(() => ({
   pagePlanCount: vi.fn(),
   imageAggregate: vi.fn(),
   adAggregate: vi.fn(),
+  transaction: vi.fn(),
+  executeRaw: vi.fn(),
 }));
 
 vi.mock("@publix/db", () => ({
@@ -19,6 +21,7 @@ vi.mock("@publix/db", () => ({
     pagePlan: { count: mocks.pagePlanCount },
     image: { aggregate: mocks.imageAggregate },
     ad: { aggregate: mocks.adAggregate },
+    $transaction: mocks.transaction,
   },
 }));
 
@@ -26,6 +29,7 @@ const {
   assertPageLimitAvailable,
   assertStorageAvailable,
   getCompanyStorageUsage,
+  withCompanyQuotaLock,
 } = await import("./scope-assertions");
 
 const COMPANY_UID = "11111111-1111-4111-8111-111111111111";
@@ -143,5 +147,21 @@ describe("assertStorageAvailable", () => {
       status: 422,
       code: "STORAGE_LIMIT_EXCEEDED",
     });
+  });
+});
+
+describe("withCompanyQuotaLock", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it("advisory lock을 획득한 뒤 작업을 실행하고 결과를 반환한다", async () => {
+    const tx = { $executeRaw: mocks.executeRaw };
+    mocks.transaction.mockImplementation(async (fn: (client: typeof tx) => Promise<unknown>) => fn(tx));
+    const run = vi.fn(async () => "done");
+
+    await expect(withCompanyQuotaLock(COMPANY_UID, run)).resolves.toBe("done");
+    expect(mocks.executeRaw).toHaveBeenCalledTimes(1);
+    expect(run).toHaveBeenCalledWith(tx);
   });
 });
