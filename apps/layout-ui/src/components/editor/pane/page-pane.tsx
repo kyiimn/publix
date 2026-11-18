@@ -1,4 +1,5 @@
 import * as React from 'react';
+import { createPortal } from 'react-dom';
 import { Button, cn, Label, Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@publix/ui';
 import { Hash, Plus, Trash2 } from 'lucide-react';
 import {
@@ -14,6 +15,9 @@ const CELL_WIDTH_PX = 33;
 
 /** 포인터 드래그 시작 임계값(px) — 편집기 클릭/드래그 판정 관례. */
 const PAGE_DRAG_THRESHOLD_PX = 3;
+
+/** 커서 추적 프리뷰를 포인터에서 띄우는 오프셋(px) — 카드가 커서를 가리지 않게 한다. */
+const DRAG_PREVIEW_OFFSET_PX = 10;
 
 export type PagePaneProps = {
   /** 페이지 목록 (문서 순서, 종횡비 포함). */
@@ -60,11 +64,16 @@ type PageDropHit = { pageId: string; position: 'before' | 'after' };
  * 페이지 셀은 실제 종횡비(width/height)를 반영하고, ghost는 문서 기준
  * 종횡비를 사용한다. 포커스(활성)는 채움, 다중 선택은 테두리 강조로
  * 구분한다. 드래그 중에는 삽입선(`dropIndicator`)을 셀 좌/우 가장자리에
- * 2px primary 선으로 표시한다.
+ * 표시한다.
+ *
+ * 삽입선 색 계약: 삽입선은 `foreground` — 포커스(`bg-primary`)와 색을
+ * 분리하고, halo(`var(--background)`)로 primary 채움 위에서도 윤곽을
+ * 유지한다. `bg-primary`(포커스 중복)·`destructive`(삭제 의미) 사용 금지.
  *
  * @param props.cell - 페이지 항목. null이면 ghost 슬롯
  * @param props.active - 포커스 페이지 여부
  * @param props.selected - 다중 선택 여부
+ * @param props.dragging - 이 셀이 현재 드래그 소스인지 (면 번호만 흐리게 표시)
  * @param props.aspect - ghost 셀 종횡비(h/w)
  * @param props.onClick - 셀 클릭
  * @param props.onDoubleClick - 셀 더블클릭
@@ -79,6 +88,7 @@ const PageCell = ({
   cell,
   active,
   selected,
+  dragging,
   aspect,
   ghostKey,
   onClick,
@@ -91,6 +101,7 @@ const PageCell = ({
   cell: PageStripCell;
   active: boolean;
   selected: boolean;
+  dragging: boolean;
   aspect: number;
   ghostKey: string;
   onClick: (modifiers: CellModifiers) => void;
@@ -123,11 +134,13 @@ const PageCell = ({
       onDoubleClick={(): void => onDoubleClick()}
       className="relative rounded-none p-0 focus-visible:outline-1 focus-visible:outline-ring"
     >
+      {/* 삽입선 = foreground(포커스 bg-primary와 분리) + halo(var(--background))로 윤곽 유지 — 계약 상세는 PageCell JSDoc. */}
       {dropIndicator !== null && (
         <span
           aria-hidden
           className={cn(
-            'absolute inset-y-0 z-10 w-0.5 bg-primary',
+            'pointer-events-none absolute inset-y-0 z-10 w-[3px] rounded-full bg-foreground',
+            'shadow-[0_0_0_1.5px_var(--background)]',
             dropIndicator === 'before' ? 'left-0' : 'right-0',
           )}
         />
@@ -140,6 +153,7 @@ const PageCell = ({
             : selected
               ? 'border border-primary bg-primary/15 text-foreground'
               : 'border border-border bg-background text-foreground hover:bg-muted',
+          dragging && 'opacity-40',
         )}
         style={{ width: `${CELL_WIDTH_PX}px`, height: `${height}px` }}
       >
@@ -163,10 +177,12 @@ const PageCell = ({
  *   변경하여 스트립과 편집영역 배치가 함께 갱신된다.
  * - 헤더 액션: 페이지 추가(Plus)·제거(Trash2)·면번호 편집(Hash).
  * - 단일 페이지 드래그 순서변경(v1): 포인터 이동 ≥3px에서 드래그
- *   모드로 진입하며, 드래그 중에는 로컬 프리뷰(삽입선)만 표시하고 데이터·
- *   핸들러는 호출하지 않는다. 드롭 확정 시 전체 id 순서를
- *   {@link PagePaneProps.onReorderPages}로 전달한다. 다중 선택 드래그는
- *   지원하지 않는다.
+ *   모드로 진입하며, 드래그 중에는 커서 추적 프리뷰(`dragPreview`)·소스 셀
+ *   dim·삽입선(= `foreground`)만 표시하고 데이터·핸들러는 호출하지 않는다.
+ *   드롭 확정 시 전체 id 순서를 {@link PagePaneProps.onReorderPages}로
+ *   전달한다. 다중 선택 드래그는 지원하지 않는다.
+ * - ghost는 빈 스프레드 슬롯(`ghostRefs`·`ghostKey`), dragPreview는 드래그 중
+ *   커서를 따라다니는 미니 카드다 — 서로 무관한 개념이다.
  *
  * @param props - {@link PagePaneProps}
  * @returns 페이지 패널 요소
@@ -230,8 +246,11 @@ export const PagePane = ({
   // ── 드래그 상태 (로컬 프리뷰만 — 데이터/핸들러 호출 없음) ─────────────
   const [dragPageId, setDragPageId] = React.useState<string | null>(null);
   const [dropIndicator, setDropIndicator] = React.useState<PageDropHit | null>(null);
+  const [dragPreview, setDragPreview] = React.useState<PageListItem | null>(null);
   const dragPageIdRef = React.useRef<string | null>(null);
   const dropIndicatorRef = React.useRef<PageDropHit | null>(null);
+  const dragPreviewRef = React.useRef<HTMLDivElement | null>(null);
+  const dragPointerRef = React.useRef<{ x: number; y: number } | null>(null);
   const suppressClickRef = React.useRef(false);
   const cellRefs = React.useRef<Map<string, HTMLButtonElement>>(new Map());
   const ghostRefs = React.useRef<Map<string, HTMLDivElement>>(new Map());
@@ -251,6 +270,31 @@ export const PagePane = ({
     else ghostRefs.current.set(key, element);
   }, []);
 
+  /**
+   * 커서 추적 프리뷰를 포인터 좌표(+오프셋)로 옮긴다.
+   *
+   * React 상태를 거치지 않고 DOM 노드의 `transform`을 직접 갱신하므로
+   * pointermove마다 재렌더가 발생하지 않는다.
+   *
+   * @param x - 포인터 clientX(px)
+   * @param y - 포인터 clientY(px)
+   * @returns 없음
+   * @throws 없음 — 프리뷰가 아직 마운트되지 않았으면 아무것도 하지 않는다
+   */
+  const applyDragPreviewPosition = React.useCallback((x: number, y: number): void => {
+    const element = dragPreviewRef.current;
+    if (element === null) return;
+    element.style.transform = `translate3d(${x + DRAG_PREVIEW_OFFSET_PX}px, ${y + DRAG_PREVIEW_OFFSET_PX}px, 0)`;
+  }, []);
+
+  // 상태 설정과 같은 틱에는 프리뷰 ref가 아직 없으므로, 마운트 직후(paint 전)
+  // 최신 포인터 좌표를 적용해 카드가 (0,0)에서 한 프레임 보이지 않게 한다.
+  React.useLayoutEffect(() => {
+    const pointer = dragPointerRef.current;
+    if (dragPreview === null || pointer === null) return;
+    applyDragPreviewPosition(pointer.x, pointer.y);
+  }, [dragPreview, applyDragPreviewPosition]);
+
   React.useEffect(() => () => {
     dragCleanupRef.current?.();
   }, []);
@@ -258,9 +302,10 @@ export const PagePane = ({
   /**
    * 단일 페이지 드래그 시작 — 이동 임계값(≥3px) 이후 드래그 모드로 진입한다.
    *
-   * 드래그 중에는 {@link dragPageId}/{@link dropIndicator}만 갱신해 삽입선을
-   * 표시하고, 데이터·핸들러는 건드리지 않는다. pointerup에서 전체 id 순서를
-   * 계산해 {@link PagePaneProps.onReorderPages}에 전달하고, 뒤따르는 click을
+   * 드래그 중에는 {@link dragPageId}/{@link dropIndicator}/{@link dragPreview}만
+   * 갱신해 소스 dim·삽입선·커서 추적 프리뷰를 표시하고, 데이터·핸들러는
+   * 건드리지 않는다. pointerup에서 전체 id 순서를 계산해
+   * {@link PagePaneProps.onReorderPages}에 전달하고, 뒤따르는 click을
    * 억제한다. ghost 셀은 다음 실존 페이지 앞(또는 끝)으로, 마지막 행 하단은
    * 끝으로 매핑한다.
    *
@@ -344,12 +389,15 @@ export const PagePane = ({
       window.removeEventListener('pointercancel', onUp);
       dragPageIdRef.current = null;
       dropIndicatorRef.current = null;
+      dragPointerRef.current = null;
       dragCleanupRef.current = null;
       setDragPageId(null);
       setDropIndicator(null);
+      setDragPreview(null);
     };
 
     const onMove = (moveEvent: PointerEvent): void => {
+      dragPointerRef.current = { x: moveEvent.clientX, y: moveEvent.clientY };
       if (!dragging) {
         const dx = Math.abs(moveEvent.clientX - startX);
         const dy = Math.abs(moveEvent.clientY - startY);
@@ -357,7 +405,9 @@ export const PagePane = ({
         dragging = true;
         dragPageIdRef.current = pageId;
         setDragPageId(pageId);
+        setDragPreview(pagesRef.current.find((page) => page.id === pageId) ?? null);
       }
+      applyDragPreviewPosition(moveEvent.clientX, moveEvent.clientY);
       const drop = findDrop(moveEvent.clientX, moveEvent.clientY);
       dropIndicatorRef.current = drop;
       setDropIndicator(drop);
@@ -389,7 +439,7 @@ export const PagePane = ({
     window.addEventListener('pointermove', onMove);
     window.addEventListener('pointerup', onUp);
     window.addEventListener('pointercancel', onUp);
-  }, [onReorderPages]);
+  }, [onReorderPages, applyDragPreviewPosition]);
 
   // 편집영역 스크롤/클릭으로 포커스가 바뀔 때, 해당 셀이 스트립의 보이는
   // 영역 밖이면 사이드바를 자동 스크롤해 노출한다 (이미 보이면 이동하지 않는다).
@@ -409,6 +459,8 @@ export const PagePane = ({
   }, [activePageId]);
 
   const removeDisabled = selectedPageIds.length === 0 || selectedPageIds.length >= pages.length;
+  const dragPreviewHeight =
+    dragPreview === null ? 0 : Math.max(1, CELL_WIDTH_PX * (dragPreview.height / dragPreview.width));
 
   return (
     <div className="flex h-full flex-col gap-3 p-3">
@@ -517,6 +569,7 @@ export const PagePane = ({
                     cell={cell}
                     active={cell !== null && cell.id === activePageId}
                     selected={cell !== null && selectedPageIds.includes(cell.id)}
+                    dragging={cell !== null && cell.id === dragPageId}
                     aspect={ghostAspect}
                     ghostKey={`ghost-${rowIndex}-${cellIndex}`}
                     dropIndicator={
@@ -547,6 +600,19 @@ export const PagePane = ({
           </div>
         )}
       </div>
+      {dragPreview !== null &&
+        createPortal(
+          <div
+            ref={dragPreviewRef}
+            data-page-drag-preview
+            aria-hidden
+            className="pointer-events-none fixed top-0 left-0 z-100000 flex items-center justify-center border border-primary bg-primary text-[10px] leading-none font-medium tabular-nums text-primary-foreground opacity-90 shadow-lg select-none"
+            style={{ width: `${CELL_WIDTH_PX}px`, height: `${dragPreviewHeight}px` }}
+          >
+            {dragPreview.pageNumber}
+          </div>,
+          document.body,
+        )}
     </div>
   );
 };
