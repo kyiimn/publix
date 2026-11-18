@@ -93,10 +93,16 @@ export const extractClipPathAsSvg = async (
     await fs.access(sourceFilePath, fsConstants.F_OK);
 
     // --- Stage 1: ImageMagick 8BIM (Photoshop Clipping Path) ---
-    const magickCommand = `magick identify -quiet -format "%[8BIM:1999,2998]" "${sourceFilePath}" > "${destSvgPath}"`;
-
     try {
-      await execAsync(magickCommand);
+      const { stdout } = await execAsync(
+        `magick identify -quiet -format "%[8BIM:1999,2998]" "${sourceFilePath}[0]"`,
+        { maxBuffer: 64 * 1024 * 1024 },
+      );
+      // EPS는 EPT(벡터) + TIFF(미리보기) 2개 프레임을 가질 수 있다. `[0]` 없이 추출하면
+      // 두 프레임의 동일한 8BIM 클리핑 패스가 각각 출력되어 `<svg>` 문서가 2개 연결되고,
+      // 두 번째 `<?xml` 선언이 문서 중간에 와서 libxml2가 "XML declaration allowed only at
+      // the start of the document" 오류로 거부한다. 첫 프레임([0])만 추출해 중복을 막는다.
+      await fs.writeFile(destSvgPath, stdout.replace(/^\s+/, ''));
     } catch {
       /* Magick error — proceed to Inkscape fallback */
     }

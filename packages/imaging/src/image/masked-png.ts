@@ -10,6 +10,7 @@
 
 import { exec } from 'node:child_process';
 import { promisify } from 'node:util';
+import { extname } from 'node:path';
 import { createLogger } from '@publix/core';
 import { extractClipPathAsSvg, extractMaskChannelAsSvg } from '../eps/extract-clip-mask.js';
 import { isFileValid, quietUnlink } from '../lib/file-utils.js';
@@ -120,7 +121,17 @@ export const renderMaskedPng = async (
 
   if (skipPathExtraction) {
     try {
-      await execAsync(`magick "${inputPath}[0]" "${outputPath}"`);
+      if (extname(inputPath).toLowerCase() === '.eps') {
+        // EPS는 클리핑 패스(eoclip)가 PostScript 코드에 박혀 있어 Ghostscript가
+        // 렌더링 시 항상 적용한다. `magick` 경유 시에도 클리핑되어 skipPathExtraction이
+        // 무시되므로, clip/eoclip을 no-op으로 재정의해 패스 없이 전체 이미지를 렌더한다.
+        await execAsync(
+          `gs -dSAFER -dBATCH -dNOPAUSE -sDEVICE=png16m -dEPSCrop ` +
+            `-sOutputFile="${outputPath}" -c "/clip {} bind def /eoclip {} bind def" -f "${inputPath}"`,
+        );
+      } else {
+        await execAsync(`magick "${inputPath}[0]" "${outputPath}"`);
+      }
       if (!(await isFileValid(outputPath))) {
         throw new Error('PNG generation failed.');
       }
