@@ -634,11 +634,7 @@ function EditorPage(): React.ReactElement {
           setNewDialogOpen(false);
         }
       } catch (err) {
-        const message =
-          err instanceof ApiError
-            ? `면 추가에 실패했습니다. (HTTP ${err.status})`
-            : '면 추가에 실패했습니다.';
-        throw new Error(message);
+        throw new Error(getErrorMessage(err, '면 추가에 실패했습니다.'));
       } finally {
         setSubmitting(false);
       }

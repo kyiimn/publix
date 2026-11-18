@@ -378,7 +378,7 @@ export function AdPane({
         await refreshData();
         await closeEditor();
       } catch (err) {
-        if (err instanceof ApiError && err.status === 422) {
+        if (err instanceof ApiError && err.status === 422 && Object.keys(err.fieldErrors).length > 0) {
           setFieldErrors(err.fieldErrors);
           setFormError('입력값을 확인해주세요.');
         } else {
