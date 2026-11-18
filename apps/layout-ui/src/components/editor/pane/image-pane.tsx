@@ -51,6 +51,7 @@ import { ImageUploadDialog, type ImageFormData } from '@/components/image';
 
 import { getMimeType } from '@/components/media';
 import { pxToMm } from '@/lib/utils';
+import { reloadImageByUid } from '@/lib/layout-loader';
 import { renderContextMenuItems, type ContextMenuItemDescriptor } from '@/components/editor/context-menu';
 import { addImageToPlaceGun } from '@/components/editor/place-gun-helpers';
 import { useEditManagerContext } from '@/contexts/edit-manager-context';
@@ -391,6 +392,12 @@ export function ImagePane({
             method: 'PATCH',
             body: JSON.stringify(body),
           });
+
+          // skipPathExtraction 변경 시 서버가 work PNG를 재생성하므로,
+          // 열려 있는 지면의 이미지 캐시를 무효화하고 즉시 재로드한다.
+          if (body.skipPathExtraction !== undefined) {
+            reloadImageByUid(editorImage.uid);
+          }
         }
         await refreshData();
         await closeEditor();
