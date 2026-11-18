@@ -21,11 +21,11 @@ export const OAUTH_ISSUER = (process.env.OAUTH_ISSUER ?? "http://localhost:3000"
 export const MCP_RESOURCE_URL = ((): string => {
   const configured = process.env.MCP_RESOURCE_URL?.trim();
   if (configured !== undefined && configured !== "") return configured.replace(/\/+$/, "");
-  return `${OAUTH_ISSUER}/mcp/page-layout`;
+  return `${OAUTH_ISSUER}/mcp/layout`;
 })();
 
 /** Protected Resource Metadata URL advertised in `WWW-Authenticate` (RFC 9728). */
-export const PROTECTED_RESOURCE_METADATA_URL = `${OAUTH_ISSUER}/.well-known/oauth-protected-resource/mcp/page-layout`;
+export const PROTECTED_RESOURCE_METADATA_URL = `${OAUTH_ISSUER}/.well-known/oauth-protected-resource/mcp/layout`;
 
 /** Access token lifetime in seconds. */
 export const OAUTH_ACCESS_TTL_SEC = readIntEnv("OAUTH_ACCESS_EXPIRE_SEC", 900);

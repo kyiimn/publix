@@ -141,7 +141,7 @@ export const registerClient = async (apiUrl: string, redirectUri: string): Promi
  * ```
  */
 export const discoverResource = async (apiUrl: string): Promise<string> => {
-  const response = await fetch(`${apiUrl}/.well-known/oauth-protected-resource/mcp/page-layout`);
+  const response = await fetch(`${apiUrl}/.well-known/oauth-protected-resource/mcp/layout`);
   const body = (await response.json()) as { resource?: unknown };
   if (typeof body.resource !== "string") throw new Error("PRM missing resource");
   return body.resource;

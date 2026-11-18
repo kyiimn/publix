@@ -11,11 +11,11 @@ import { LogAction, LogModule } from "@publix/db";
 import { logService } from "@/modules/log/log.service";
 import { AuthService } from "@/modules/auth/auth.service";
 import type { AuthUserEntity } from "@/modules/auth/auth.types";
-import { liveSessionHub, type LiveSession } from "./live-session.gateway";
+import { layoutSessionHub, type LayoutSession } from "./layout-session.gateway";
 
-const logger = createLogger("LiveSessionGateway");
+const logger = createLogger("LayoutSessionGateway");
 
-const LIVE_SESSION_PATH = "/ws/page-layout";
+const LAYOUT_SESSION_PATH = "/ws/layout";
 const HEARTBEAT_MS = 30_000;
 const IDLE_TIMEOUT_MS = 10 * 60_000;
 const ACCESS_COOKIE = "access_token";
@@ -58,7 +58,7 @@ const revoke = (socket: WebSocket, reason: string, code: number): void => {
 };
 
 /**
- * Handles one authenticated live-session socket: hello registration, frame
+ * Handles one authenticated layout session socket: hello registration, frame
  * routing, heartbeat liveness, and idle expiry.
  *
  * @param socket - Upgraded WebSocket connection.
@@ -76,9 +76,9 @@ const handleLiveConnection = (socket: WebSocket, user: AuthUserEntity): void => 
   let alive = true;
 
   const heartbeat = setInterval(() => {
-    const session = layoutUid !== null ? liveSessionHub.get(layoutUid) : null;
+    const session = layoutUid !== null ? layoutSessionHub.get(layoutUid) : null;
     if (session !== null && Date.now() - session.lastSeenAt > IDLE_TIMEOUT_MS) {
-      logger.warn("Live session idle timeout", { layoutUid });
+      logger.warn("Layout session idle timeout", { layoutUid });
       revoke(socket, "idle-timeout", CLOSE_UNAUTHORIZED);
       return;
     }
@@ -92,13 +92,13 @@ const handleLiveConnection = (socket: WebSocket, user: AuthUserEntity): void => 
 
   socket.on("pong", (): void => {
     alive = true;
-    if (layoutUid !== null) liveSessionHub.touch(layoutUid);
+    if (layoutUid !== null) layoutSessionHub.touch(layoutUid);
   });
 
   socket.on("close", (): void => {
     clearInterval(heartbeat);
     if (layoutUid !== null) {
-      const session = liveSessionHub.get(layoutUid);
+      const session = layoutSessionHub.get(layoutUid);
       if (session !== null && session.socket === socket) {
         for (const agent of session.pairedAgents.values()) {
           void logService.log(
@@ -116,7 +116,7 @@ const handleLiveConnection = (socket: WebSocket, user: AuthUserEntity): void => 
           );
         }
       }
-      liveSessionHub.unregisterIfSocket(layoutUid, socket);
+      layoutSessionHub.unregisterIfSocket(layoutUid, socket);
     }
   });
 
@@ -127,7 +127,7 @@ const handleLiveConnection = (socket: WebSocket, user: AuthUserEntity): void => 
   const register = async (hello: HelloMessage): Promise<void> => {
     const owned = await isCompanyLayout(hello.layoutUid, user.companyUid);
     if (!owned) {
-      logger.warn("Live session scope mismatch", {
+      logger.warn("Layout session scope mismatch", {
         layoutUid: hello.layoutUid,
         companyUid: user.companyUid,
       });
@@ -135,13 +135,13 @@ const handleLiveConnection = (socket: WebSocket, user: AuthUserEntity): void => 
       return;
     }
     layoutUid = hello.layoutUid;
-    const session: LiveSession = {
+    const session: LayoutSession = {
       layoutUid: hello.layoutUid,
       userUid: user.uid,
       userName: user.name,
       companyUid: user.companyUid,
       revision: hello.revision,
-      summary: hello.summary as LiveSession["summary"],
+      summary: hello.summary as LayoutSession["summary"],
       mode: "",
       selection: [],
       focusedTextFrame: null,
@@ -151,8 +151,8 @@ const handleLiveConnection = (socket: WebSocket, user: AuthUserEntity): void => 
       lastSeenAt: Date.now(),
       pairedAgents: new Map(),
     };
-    liveSessionHub.register(session);
-    logger.log("Live session attached", { layoutUid: hello.layoutUid, userUid: user.uid });
+    layoutSessionHub.register(session);
+    logger.log("Layout session attached", { layoutUid: hello.layoutUid, userUid: user.uid });
   };
 
   socket.on("message", (raw: RawData): void => {
@@ -161,12 +161,12 @@ const handleLiveConnection = (socket: WebSocket, user: AuthUserEntity): void => 
     try {
       parsedJson = JSON.parse(raw.toString());
     } catch {
-      logger.debug("Malformed live-session frame");
+      logger.debug("Malformed layout session frame");
       return;
     }
     const parsed = ClientMessageSchema.safeParse(parsedJson);
     if (!parsed.success) {
-      logger.debug("Invalid live-session frame", parsed.error.flatten());
+      logger.debug("Invalid layout session frame", parsed.error.flatten());
       return;
     }
     const frame = parsed.data;
@@ -175,10 +175,10 @@ const handleLiveConnection = (socket: WebSocket, user: AuthUserEntity): void => 
         void register(frame);
         break;
       case "state":
-        if (layoutUid !== null) liveSessionHub.acceptState(layoutUid, frame);
+        if (layoutUid !== null) layoutSessionHub.acceptState(layoutUid, frame);
         break;
       case "res":
-        if (layoutUid !== null) liveSessionHub.acceptResponse(layoutUid, frame as ResMessage);
+        if (layoutUid !== null) layoutSessionHub.acceptResponse(layoutUid, frame as ResMessage);
         break;
       case "ping":
         sendFrame(socket, { t: "pong" });
@@ -196,7 +196,7 @@ const handleUpgrade = (
   head: Buffer,
 ): void => {
   const path = (req.url ?? "").split("?")[0];
-  if (path !== LIVE_SESSION_PATH) {
+  if (path !== LAYOUT_SESSION_PATH) {
     socket.destroy();
     return;
   }
@@ -218,9 +218,9 @@ const handleUpgrade = (
 };
 
 /**
- * Attaches the live-session WebSocket gateway to the Express HTTP server.
+ * Attaches the layout session WebSocket gateway to the Express HTTP server.
  *
- * Only the `/ws/page-layout` path is upgraded; every other upgrade request is
+ * Only the `/ws/layout` path is upgraded; every other upgrade request is
  * destroyed. Authentication reuses the HttpOnly `access_token` cookie JWT —
  * agents never connect here directly (they go through MCP, D-9).
  *
@@ -230,13 +230,13 @@ const handleUpgrade = (
  * @example
  * ```typescript
  * const server = app.listen(PORT, onReady);
- * attachLiveSessionGateway(server);
+ * attachLayoutSessionGateway(server);
  * ```
  */
-export const attachLiveSessionGateway = (server: Server): void => {
+export const attachLayoutSessionGateway = (server: Server): void => {
   const wss = new WebSocketServer({ noServer: true });
   server.on("upgrade", (req, socket, head) => {
     handleUpgrade(wss, req, socket, head);
   });
-  logger.log("Live-session gateway attached", { path: LIVE_SESSION_PATH });
+  logger.log("Layout session gateway attached", { path: LAYOUT_SESSION_PATH });
 };

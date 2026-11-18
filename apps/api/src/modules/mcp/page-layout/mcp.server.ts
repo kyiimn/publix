@@ -1,9 +1,9 @@
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
-import type { SessionScope } from "@publix/dto";
+import type { LayoutSessionScope } from "@publix/dto";
 import {
-  liveSessionHub,
-  type LiveSessionHub,
-} from "@/modules/editor/page-layout/live-session.gateway";
+  layoutSessionHub,
+  type LayoutSessionHub,
+} from "@/modules/editor/page-layout/layout-session.gateway";
 import type { AgentContext } from "../agent-context";
 import { getLayoutSkillSections } from "./layout-skill.content";
 import { registerPrompts } from "./prompts";
@@ -22,7 +22,7 @@ import { registerFlowTools } from "./tools/flow.tools";
 
 /** Audit record emitted by the MCP layer (D-14 masking applied before logging). */
 export type AgentAuditEntry =
-  | { kind: "attach"; layoutUid: string; scopeKind: SessionScope["kind"]; scopeSize: number }
+  | { kind: "attach"; layoutUid: string; scopeKind: LayoutSessionScope["kind"]; scopeSize: number }
   | {
       kind: "edit";
       layoutUid: string;
@@ -47,11 +47,11 @@ export type AgentAuditFunction = (entry: AgentAuditEntry) => Promise<void>;
 /**
  * Builds a stateless MCP server exposing the P0 layout agent surface.
  *
- * Every writing tool flows through {@link LiveSessionHub}: the client applies
+ * Every writing tool flows through {@link LayoutSessionHub}: the client applies
  * the id-addressed ops, pushes one snapshot, and returns `ApplyResult`.
  *
  * @param agent - Authenticated agent identity for this request.
- * @param hub - Live-session registry (defaults to the process singleton).
+ * @param hub - Layout session registry (defaults to the process singleton).
  * @param audit - Optional audit sink for attach/edit/undo records.
  * @param options - Optional `correlationKey` tagging in-flight tool calls so a
  *   `notifications/cancelled` requestId can cancel them (stateless mode has no
@@ -68,7 +68,7 @@ export type AgentAuditFunction = (entry: AgentAuditEntry) => Promise<void>;
  */
 export const buildMcpServer = (
   agent: AgentContext,
-  hub: LiveSessionHub = liveSessionHub,
+  hub: LayoutSessionHub = layoutSessionHub,
   audit?: AgentAuditFunction,
   options?: { correlationKey?: string },
 ): McpServer => {

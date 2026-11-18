@@ -92,7 +92,7 @@ const summarizePage = (page: PageData, index: number): PageSummary => {
 };
 
 /**
- * Builds the compact document summary cached by the live-session server (D-3).
+ * Builds the compact document summary cached by the layout session server (D-3).
  *
  * Frames are collected recursively — group frames and table-cell frames are
  * flattened so the agent can address every element by id. Text previews reuse

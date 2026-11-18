@@ -17,7 +17,7 @@ import codeRouter from "@/modules/code/code.route";
 import deskRouter from "@/modules/desk/desk.route";
 import storageRouter from "@/modules/storage/storage.route";
 import mcpRouter from "@/modules/mcp/page-layout/mcp.route";
-import { attachLiveSessionGateway } from "@/modules/editor/page-layout/live-session.ws";
+import { attachLayoutSessionGateway } from "@/modules/editor/page-layout/layout-session.ws";
 import { assertOAuthConfig } from "@/modules/oauth/config";
 import { createAuthorizationServerRouter, oauthConfirmRouter } from "@/modules/oauth/oauth.route";
 import { dcrRateLimit, oauthPreAuthRateLimit } from "@/modules/oauth/rate-limit";
@@ -80,7 +80,7 @@ app.use(createAuthorizationServerRouter());
 startOAuthSweep();
 
 app.use("/agent/grants", selfGrantRouter);
-app.use("/mcp/page-layout", mcpRouter);
+app.use("/mcp/layout", mcpRouter);
 
 app.get("/ping", (_req: Request, res: Response) => {
   res.status(200).send("pong");
@@ -116,6 +116,6 @@ app.use((err: unknown, _req: Request, res: Response, _next: NextFunction) => {
 
 const PORT: number = Number(process.env.PORT) || 3000;
 const server = app.listen(PORT, () => logger.log(`Server ready → http://localhost:${String(PORT)}`));
-attachLiveSessionGateway(server);
+attachLayoutSessionGateway(server);
 
 export default app;

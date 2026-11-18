@@ -14,7 +14,7 @@
 
 1. [개요](#1-개요)
 2. [시스템 구조](#2-시스템-구조)
-3. [라이브 세션 게이트웨이 (WebSocket)](#3-라이브-세션-게이트웨이-websocket)
+3. [레이아웃 세션 게이트웨이 (WebSocket)](#3-레이아웃-세션-게이트웨이-websocket)
 4. [MCP 서버 표면](#4-mcp-서버-표면)
 5. [편집 op 계약 (명령 어댑터)](#5-편집-op-계약-명령-어댑터)
 6. [인증·인가](#6-인증인가)
@@ -75,18 +75,18 @@
 
 ```
                     ┌─────────────────────────────── apps/api ───────────────────────────────┐
-  AI Agent ──MCP──▶ │ POST /mcp/page-layout  (Streamable HTTP)                               │
+  AI Agent ──MCP──▶ │ POST /mcp/layout  (Streamable HTTP)                                    │
   (OAuth Bearer      │   ├ oauthBearerAuth → req.agent {agentKey, clientId, companyUid, userUid}       │
    직접 전송)         │   ├ McpServer  (40 tools / resources / prompts)                        │
                     │   └ ToolHandler ──┐                                                     │
                     │                   ▼                                                     │
-                    │   LiveSessionHub (세션 레지스트리, req/res 상관, revision, 타임아웃)        │
+                    │   LayoutSessionHub (세션 레지스트리, req/res 상관, revision, 타임아웃)      │
                     │                   │                                                     │
                     └───────────────────┼─────────────────────────────────────────────────────┘
                                          │ WS (단일 전송)
                               ┌─────────▼──────────┐
                               │ layout-ui           │
-                              │ live-session-client │──▶ editor-commands ──▶ EditManager
+                              │layout-session-client│──▶ editor-commands ──▶ EditManager
                               │ (summary 유지)       │──▶ useEditorHistory.pushSnapshot
                               │ agent-approval-dialogs │◀── 페어링/파괴 op 승인 (팝업)
                               └────────────────────┘
@@ -96,10 +96,10 @@
 
 | 레이어 | 책임 | 하지 않는 것 |
 |---|---|---|
-| `/mcp/page-layout` + AgentAuth | 에이전트 인증, 도구 스키마 검증, 레이트리밋 | 문서 해석 |
-| McpServer / tools | 도구 → `LiveSessionHub` 호출, 결과 포장, 오류 코드 | 직접 문서 조작 |
-| LiveSessionHub | 세션 바인딩, `req/res` 상관, revision, 타임아웃/취소, 요약 캐시 | 문서 검증(도구 계층·클라에서 검증) |
-| 라이브 게이트웨이(WS) | 연결 인증, 하트비트, 재연결 | 비즈니스 규칙 |
+| `/mcp/layout` + AgentAuth | 에이전트 인증, 도구 스키마 검증, 레이트리밋 | 문서 해석 |
+| McpServer / tools | 도구 → `LayoutSessionHub` 호출, 결과 포장, 오류 코드 | 직접 문서 조작 |
+| LayoutSessionHub | 세션 바인딩, `req/res` 상관, revision, 타임아웃/취소, 요약 캐시 | 문서 검증(도구 계층·클라에서 검증) |
+| 레이아웃 게이트웨이(WS) | 연결 인증, 하트비트, 재연결 | 비즈니스 규칙 |
 | layout-ui `editor-commands` | op → 엔진 API 번역, 이벤트 보정, undo 1건 보장 | 인가 판단 |
 | `EditManager` (엔진) | 실제 문서 변경 | 히스토리(호스트 소유) |
 
@@ -121,7 +121,7 @@
 MCP tool call
   → preAuthRateLimit → oauthBearerAuth (Bearer 검증, req.agent 부착)
   → 도구 스키마 검증 (Zod, @publix/dto)
-  → LiveSessionHub: baseRevision 확인, 요청 id 발급, deadline 설정
+  → LayoutSessionHub: baseRevision 확인, 요청 id 발급, deadline 설정
   → WS req {op:"cmd.apply", ops, baseRevision, idempotencyKey}
   → layout-ui editor-commands:
        세션 키·scope 검증 (클라)
@@ -141,14 +141,14 @@ MCP tool call
 
 ---
 
-## 3. 라이브 세션 게이트웨이 (WebSocket)
+## 3. 레이아웃 세션 게이트웨이 (WebSocket)
 
 ### 3.1 연결
 
 | 항목 | 값 |
 |---|---|
-| 서버 경로 | `/ws/page-layout` (`app.ts`의 `app.listen()` 반환 서버에 upgrade 핸들러 부착) |
-| 클라이언트 URL | `ws://host/api/ws/page-layout` (dev는 Vite `/api` 프록시 `ws: true` 통과) |
+| 서버 경로 | `/ws/layout` (`app.ts`의 `app.listen()` 반환 서버에 upgrade 핸들러 부착) |
+| 클라이언트 URL | `ws://host/api/ws/layout` (dev는 Vite `/api` 프록시 `ws: true` 통과) |
 | 핸드셰이크 인증 | **사람 쿠키 JWT** (`access_token`, 기존 `authenticate` 재사용). 실패 시 소켓 종료 |
 | 하트비트 | 서버 ping 30초 간격, 무응답 시 종료 |
 | 유휴 타임아웃 | 10분 |
@@ -180,7 +180,7 @@ MCP tool call
 {"t":"cancel","id":"c2"}
 ```
 
-- 메시지 계약은 `packages/dto/src/agent/live-session.schema.ts`(Zod)가 단일 진실 소스다.
+- 메시지 계약은 `packages/dto/src/agent/layout-session.schema.ts`(Zod)가 단일 진실 소스다.
 - 서버→클라이언트 `req.op` 종류: `doc.get` · `cmd.apply` · `session.attach` ·
   `session.detach` · `session.ping`.
 
@@ -198,7 +198,7 @@ MCP tool call
 
 ### 3.4 revision (낙관적 동시성)
 
-- 라이브 세션 내 문서 상태의 **단조 증가 정수**. 클라이언트가 소유한다. 모든 문서 변경(사람/에이전트)마다 +1.
+- 레이아웃 세션 내 문서 상태의 **단조 증가 정수**. 클라이언트가 소유한다. 모든 문서 변경(사람/에이전트)마다 +1.
 - 저장 파일의 `PageLayout.version`과 **다른 값**이다. 혼용 금지.
 - 다중 에이전트 동시 쓰기: 서버는 op 큐를 두지 않는다. 클라이언트의 단일 처리(WS 도착 순)가
   자연 직렬화를 제공하고, `baseRevision` 전제조건으로 stale 쓰기를 차단한다.
@@ -207,7 +207,7 @@ MCP tool call
 
 ### 3.5 다중 인스턴스 제약
 
-현재 **단일 인스턴스 전제**다. `LiveSessionHub`은 인메모리 `Map<layoutUid, LiveSession>`이며
+현재 **단일 인스턴스 전제**다. `LayoutSessionHub`은 인메모리 `Map<layoutUid, LayoutSession>`이며
 인터페이스로 분리해 확장을 준비한다. 수평 확장이 필요해지면 (a) `layoutUid` 기반 sticky
 routing 또는 (b) pub/sub(Redis 도입은 별도 결정) 중 선택한다.
 
@@ -219,12 +219,12 @@ routing 또는 (b) pub/sub(Redis 도입은 별도 결정) 중 선택한다.
 
 | 항목 | 값 |
 |---|---|
-| 전송 | Streamable HTTP (`POST /mcp/page-layout`). 로컬 개발용 stdio는 미사용 |
+| 전송 | Streamable HTTP (`POST /mcp/layout`). 로컬 개발용 stdio는 미사용 |
 | SDK | `@modelcontextprotocol/sdk` v1.x 직접 의존. `StreamableHTTPServerTransport`를 기존 Express `app.ts`에 마운트 |
 | body 처리 | 전역 `express.json()`이 파싱한 `req.body`를 `handleRequest(req, res, req.body)`로 전달 (재파싱 없음) |
 | 상태 | transport/서버를 요청마다 재생성하는 무상태 구조. `hub`는 싱글턴 |
 | 미들웨어 체인 | `preAuthRateLimit`(IP) → `oauthBearerAuth`(OAuth 2.1 Bearer, audience 검증) → `agentRateLimit`(grant) → 핸들러 |
-| MCP 세션 바인딩 | 세션 1개 = (agentKey, clientId, companyUid, layoutUid, liveSession) |
+| MCP 세션 바인딩 | 세션 1개 = (agentKey, clientId, companyUid, layoutUid, layoutSession) |
 
 ### 4.2 도구 목록 (44종)
 
@@ -234,7 +234,7 @@ routing 또는 (b) pub/sub(Redis 도입은 별도 결정) 중 선택한다.
 
 | 도구 | 종류 | 설명 |
 |---|---|---|
-| `layout.session.attach` | read | 라이브 세션 접속 승인 요청(페어링). 사람 승인 시 `{sessionKey, scope}` 반환 |
+| `layout.session.attach` | read | 레이아웃 세션 접속 승인 요청(페어링). 사람 승인 시 `{sessionKey, scope}` 반환 |
 | `layout.session.info` | read | 세션 상태 — layoutUid, revision, 페이지 수, 활성 페이지, 모드 |
 | `layout.sessions.list` | read | 이 에이전트가 **페어링된** 세션 목록(재연결용). 타 에이전트·미페어링 세션 노출 금지 |
 
@@ -242,7 +242,7 @@ routing 또는 (b) pub/sub(Redis 도입은 별도 결정) 중 선택한다.
 
 | 도구 | 설명 |
 |---|---|
-| `layout.layouts.list` | 위임 사용자가 현재 lock 중인 지면 목록(라이브 세션 후보). 서버 DB 직접 조회 — 회사 격리는 `plan → publish → media.companyUid` 관계 경로 |
+| `layout.layouts.list` | 위임 사용자가 현재 lock 중인 지면 목록(레이아웃 세션 후보). 서버 DB 직접 조회 — 회사 격리는 `plan → publish → media.companyUid` 관계 경로 |
 | `layout.document.summary` | 페이지·프레임 트리 요약(텍스트 미리보기 포함). 면머리(`role: header`)·광고(`role: ad`) 명시 |
 | `layout.page.get` | 페이지 geometry(크기·여백·단·gap·pageNumber) + 하위 프레임 role 분류 |
 | `layout.frame.get` | 프레임 1개 상세 — geometry, `position`(static/absolute), role, lock, visible, zIndex 등 |
@@ -352,7 +352,7 @@ routing 또는 (b) pub/sub(Redis 도입은 별도 결정) 중 선택한다.
 
 | 코드 | 의미 |
 |---|---|
-| `SESSION_UNAVAILABLE` | 라이브 세션 없음(클라 오프라인·지면 미열기) |
+| `SESSION_UNAVAILABLE` | 레이아웃 세션 없음(클라 오프라인·지면 미열기) |
 | `SESSION_NOT_PAIRED` | 세션 키 없이 접근(페어링 필요) |
 | `SESSION_EXPIRED` | 세션 만료 |
 | `SESSION_REVOKED` | 승인 취소·세션 키 폐기 |
@@ -483,8 +483,8 @@ selection을 제어하지 않는다. 기존 `textFrame.content`/`data` setter +
 
 | 계층 | 주체 | 수명 | 발급/검증 |
 |---|---|---|---|
-| OAuth grant (`agent_grant`) | 에이전트 → `/mcp/page-layout` 요청 | 사용자 동의 기반, 회수 가능 | AS가 발급, RS가 매 요청 재검증 |
-| **세션 키** | 특정 라이브 세션 접근 | 메모리 only, 지면 닫으면 소멸 | **클라이언트가 발급·검증** (서버는 전달만) |
+| OAuth grant (`agent_grant`) | 에이전트 → `/mcp/layout` 요청 | 사용자 동의 기반, 회수 가능 | AS가 발급, RS가 매 요청 재검증 |
+| **세션 키** | 특정 레이아웃 세션 접근 | 메모리 only, 지면 닫으면 소멸 | **클라이언트가 발급·검증** (서버는 전달만) |
 
 세션 키는 "어느 열린 세션에 붙을 수 있는가"를 통제하며, 자격증명과 별개다.
 
@@ -539,7 +539,7 @@ model AgentGrant {
 
 1. 에이전트가 `layout.layouts.list`로 위임 사용자가 lock 중인 지면을 조회해 layoutUid를 선택한다.
 2. `layout.session.attach { layoutUid }`로 접속을 시도한다.
-3. 서버가 해당 라이브 세션의 클라이언트에 승인 요청을 전달 → layout-ui **승인 팝업**에
+3. 서버가 해당 레이아웃 세션의 클라이언트에 승인 요청을 전달 → layout-ui **승인 팝업**에
    Y/N + **접근 범위(scope) 지정** UI가 표시된다 (지면 전체 / 페이지 선택 / 프레임 선택).
 4. 승인 시 **클라이언트가 세션 키를 발급**하고(`crypto.randomUUID()`), 서버를 경유해 에이전트에
    전달한다. 키에는 승인 시 정한 scope가 바인딩된다.
@@ -557,7 +557,7 @@ model AgentGrant {
 - 기존 규칙 그대로: 서비스 계층 `where companyUid` + `assert*Ownership`.
 - grant의 `companyUid`와 세션의 `companyUid`가 다르면 `AGENT_SCOPE_MISMATCH`.
 - 읽기 도구 8종에도 `assertAgentScope`가 적용된다 (읽기도 격리 대상).
-- `/mcp/page-layout`는 `/system` 예외(URL 파라미터 기반)를 따르지 않는다.
+- `/mcp/layout`는 `/system` 예외(URL 파라미터 기반)를 따르지 않는다.
 
 ### 6.6 레이트리밋·idempotency
 
@@ -569,7 +569,7 @@ model AgentGrant {
 
 | Method | Path | Auth | 역할 |
 |---|---|---|---|
-| GET | `/.well-known/oauth-protected-resource/mcp/page-layout` | none | Protected Resource Metadata (RFC 9728) — `resource`·`authorization_servers` 광고 |
+| GET | `/.well-known/oauth-protected-resource/mcp/layout` | none | Protected Resource Metadata (RFC 9728) — `resource`·`authorization_servers` 광고 |
 | GET | `/.well-known/oauth-authorization-server` | none | AS 메타데이터 |
 | POST | `/register` | none (IP 예산) | Dynamic Client Registration (RFC 7591) |
 | GET | `/authorize` | `access_token`/`refresh_token` 쿠키 (**읽기 전용**) | 동의 화면 |
@@ -578,8 +578,8 @@ model AgentGrant {
 | POST | `/revoke` | 공개 client | 토큰 철회 (RFC 7009) |
 | GET/PATCH/DELETE | `/admin/oauth/grants[/:uid]` | cookie + admin | 회사 grant 목록·수정·해제 |
 | GET/DELETE | `/agent/grants[/:uid]` | cookie | 내 연결 목록·해제 |
-| POST | `/mcp/page-layout` | Bearer | MCP Streamable HTTP (무상태) |
-| WS | `/ws/page-layout` (upgrade) | `access_token` 쿠키 | 편집기 라이브 세션 게이트웨이 |
+| POST | `/mcp/layout` | Bearer | MCP Streamable HTTP (무상태) |
+| WS | `/ws/layout` (upgrade) | `access_token` 쿠키 | 편집기 레이아웃 세션 게이트웨이 |
 
 토큰이 없거나 무효면 RS는 `401` + `WWW-Authenticate: Bearer error="invalid_token", resource_metadata="…"`를
 반환한다. MCP 클라이언트는 이 헤더로 PRM을 발견한다.
@@ -705,7 +705,7 @@ skills/publix-layout/
 
 | 경로 | 역할 |
 |---|---|
-| `apps/api/src/app.ts` | `/mcp/page-layout`·`/agent` 라우트 마운트, `attachLiveSessionGateway(server)` |
+| `apps/api/src/app.ts` | `/mcp/layout`·`/agent` 라우트 마운트, `attachLayoutSessionGateway(server)` |
 | `apps/api/src/modules/mcp/page-layout/mcp.route.ts` | Streamable HTTP 엔드포인트 (AgentAuth + 레이트리밋 체인) |
 | `apps/api/src/modules/mcp/page-layout/mcp.server.ts` | `McpServer` 조립 (도구 모듈 10종을 등록하는 어셈블리) |
 | `apps/api/src/modules/mcp/page-layout/tools/*.ts` | 도구별 스키마+핸들러 — `session` · `read` · `resource-read` · `content-query` · `place-gun` · `frame-write` · `page-write` · `content-write` · `structure-write` · `flow` |
@@ -719,9 +719,9 @@ skills/publix-layout/
 | `apps/api/src/modules/oauth/{token.service,grant.service,grant.controller,grant-self.controller}.ts` | 토큰 수명주기·grant 관리 |
 | `apps/api/src/modules/oauth/{bearer,verifier,session-probe}.ts` | RS 미들웨어 · SDK verifier · 읽기 전용 세션 검증 |
 | `apps/api/src/modules/agent/agent-rate-limit.middleware.ts` | 인증 후 grant별 토큰 버킷 |
-| `apps/api/src/modules/editor/page-layout/live-session.gateway.ts` | `LiveSessionHub` — 세션 레지스트리, req/res 상관, revision, 타임아웃/취소, idempotency |
-| `apps/api/src/modules/editor/page-layout/live-session.ws.ts` | WS 서버 부착 (upgrade 핸들러, 쿠키 인증, 하트비트) |
-| `packages/dto/src/agent/live-session.schema.ts` | WS 메시지 계약 (Zod) — hello/state/res/ping ↔ req/proposal/revoke/pong/cancel |
+| `apps/api/src/modules/editor/page-layout/layout-session.gateway.ts` | `LayoutSessionHub` — 세션 레지스트리, req/res 상관, revision, 타임아웃/취소, idempotency |
+| `apps/api/src/modules/editor/page-layout/layout-session.ws.ts` | WS 서버 부착 (upgrade 핸들러, 쿠키 인증, 하트비트) |
+| `packages/dto/src/agent/layout-session.schema.ts` | WS 메시지 계약 (Zod) — hello/state/res/ping ↔ req/proposal/revoke/pong/cancel |
 | `packages/dto/src/agent/layout-op.schema.ts` | op 봉투 + `layoutOpTargetIds` (op→대상 id 추출 단일화) |
 | `packages/dto/src/agent/layout-op.response.ts` | `ApplyResult` |
 | `packages/dto/src/agent/tool.schema.ts` | 도구 입출력 공통 래퍼 + 도구별 args |
@@ -729,10 +729,10 @@ skills/publix-layout/
 | `packages/dto/src/oauth/{scopes,agent-grant.schema,agent-grant.response}.ts` | OAuth 스코프·grant 계약 |
 | `packages/core/src/lib/error-codes.ts` | AGENT 오류 코드 17종 + 한국어 메시지 |
 | `packages/db/prisma/schema.prisma` | `OAuthClient`/`AgentGrant`/`OAuthAuthorizationCode`/`OAuthToken` + `LogModule.AGENT` + `LogAction.AI_*` 6종 |
-| `apps/layout-ui/src/lib/live-session-client.ts` | WS 접속/재연결, summary 유지, 서버 req 처리, 세션 키·scope 검증, `placeGun.place` 사전 resolve 오케스트레이션 |
+| `apps/layout-ui/src/lib/layout-session-client.ts` | WS 접속/재연결, summary 유지, 서버 req 처리, 세션 키·scope 검증, `placeGun.place` 사전 resolve 오케스트레이션 |
 | `apps/layout-ui/src/lib/place-gun-resolver.ts` | `placeGun.place` UID → `/desk/article/:uid`·`/desk/image/:uid` fetch + 지면 조건 검증 + `PlaceGunItem` 빌드 |
 | `apps/layout-ui/src/lib/layout-summary.ts` | `DocumentData` → `DocumentSummary` 구성 (초기 `hello` 전송용) |
-| `apps/layout-ui/src/lib/space-scan.ts` | `doc.get {scope:"space"}` 계산 — 엔진 absRect에서 occupied 수집, 밴드 분해 free rect 산출(순수 기하 + 클라 접합은 `live-session-client.ts`) |
+| `apps/layout-ui/src/lib/space-scan.ts` | `doc.get {scope:"space"}` 계산 — 엔진 absRect에서 occupied 수집, 밴드 분해 free rect 산출(순수 기하 + 클라 접합은 `layout-session-client.ts`) |
 | `apps/layout-ui/src/lib/document-walk.ts` | `DocumentData` 순회 공용 모듈 (`walkDocumentNodes`/`collectFrames`/`containsId`) |
 | `apps/layout-ui/src/lib/editor-commands.ts` | op → 엔진 API 번역, 이벤트 보정, undo 1건, 배치 원자성(롤백), `buildTextCharRects` |
 | `apps/layout-ui/src/components/editor/agent-approval-dialogs.tsx` | 페어링 승인(Y/N+scope)·파괴 op 승인 팝업 (도구 로그 패널 제거) |
@@ -754,7 +754,7 @@ skills/publix-layout/
 | 변수 | 기본값 | 용도 |
 |---|---|---|
 | `OAUTH_ISSUER` | `http://localhost:3000` | 공개 origin = AS issuer (트레일링 슬래시 금지) |
-| `MCP_RESOURCE_URL` | `${OAUTH_ISSUER}/mcp/page-layout` | 토큰 audience (RFC 8707) |
+| `MCP_RESOURCE_URL` | `${OAUTH_ISSUER}/mcp/layout` | 토큰 audience (RFC 8707) |
 | `OAUTH_ACCESS_EXPIRE_SEC` / `OAUTH_REFRESH_EXPIRE_SEC` | `900` / `1209600` | 토큰 수명 |
 | `OAUTH_CONSENT_HMAC_SECRET` | — (32자 이상 필수) | 동의 폼 서명 |
 | `OAUTH_MAX_CLIENTS` / `OAUTH_DCR_IP_PER_HOUR` | `200` / `10` | DCR 상한 |
@@ -768,7 +768,7 @@ skills/publix-layout/
 | 제약 | 내용 |
 |---|---|
 | WS 필수 | 프록시·LB가 WebSocket을 허용해야 한다. 차단 시 에이전트 미지원 (폴백 없음) |
-| 단일 인스턴스 | `LiveSessionHub`·레이트리밋이 인메모리다. 수평 확장 전에 §3.5 결정 필요 |
+| 단일 인스턴스 | `LayoutSessionHub`·레이트리밋이 인메모리다. 수평 확장 전에 §3.5 결정 필요 |
 | 세션 키 무상태 | 서버 재시작 시 진행 중 요청은 실패하지만 페어링은 클라 메모리에 살아있다 — 클라 재접속으로 복구 |
 | HTTPS | OAuth Bearer 토큰은 TLS 구간에서만 전송된다. HTTP 운영 금지 |
 
@@ -785,7 +785,7 @@ skills/publix-layout/
 | API — OAuth | 인증 코드 단일사용·만료·PKCE, refresh 회전·재사용 시 family 폐기, Bearer 재검증(폐기·grant 비활성·audience·scope 축소), DCR 검증, 동의 폼 HMAC/만료/CSRF, 읽기 전용 세션 검증(회전 없음), sweep 컷오프 |
 | API — SDK 통합 | 실제 Express + SDK 핸들러로 `register → authorize → confirm → token → revoke → bearer` 전 구간, 동의 플로우(PKCE)와 철회 즉시성, RFC 8252 loopback 포트 완화 |
 | API — MCP | 도구 등록 44종·스키마 검증·매개변수 거부·`placeGun` op 포워딩/감사, WS 게이트웨이(요청 상관·타임아웃·다중 페어링), 콘텐츠 조회(지면 조건 정규화·preset/override/isFixed), 매체 종속 코드 조회, SKILL 로더 |
-| layout-ui | 명령 어댑터(op 적용·`inverseOps`·배치 원자성·실행 실패 롤백·락업/역할 가드·`placeGun.place` role/충돌/부분주입 정책), 라이브 세션 클라이언트(중첩 프레임 스코프 `framePath` 판정·undo idempotency·`activePage` 송신·place op 사전 resolve 실패 응답), place-gun resolver(UID fetch·조건 검증·isFixed 예외), D-23 읽기 사실(엔진 주입 시그니처로 laid-out rect 실측 — DOM 렌더링 없이) |
+| layout-ui | 명령 어댑터(op 적용·`inverseOps`·배치 원자성·실행 실패 롤백·락업/역할 가드·`placeGun.place` role/충돌/부분주입 정책), 레이아웃 세션 클라이언트(중첩 프레임 스코프 `framePath` 판정·undo idempotency·`activePage` 송신·place op 사전 resolve 실패 응답), place-gun resolver(UID fetch·조건 검증·isFixed 예외), D-23 읽기 사실(엔진 주입 시그니처로 laid-out rect 실측 — DOM 렌더링 없이) |
 
 엔진이 DOM에 부착되어야만 측정 가능한 값(ppm 실측 등)은 jsdom 한계로 **E2E 영역**에서 검증한다.
 단위 테스트는 엔진 인스턴스를 주입하는 방식으로 렌더링 없이 좌표·배치를 검증한다.
@@ -816,7 +816,7 @@ e2e/
 1. 사용자 로그인 → `access_token` 쿠키 획득, 대상 지면의 기존 락 해제
 2. MCP 클라이언트 DCR 등록(`POST /register`) → public client + PKCE(challenge/verifier) 준비
 3. 브라우저 컨텍스트에 쿠키 주입 → `/authorize` 동의 화면에서 **승인** → authorization code 수신
-4. `/token`(PKCE)으로 code 교환 → Bearer 토큰 획득 후 `POST /mcp/page-layout` 접속
+4. `/token`(PKCE)으로 code 교환 → Bearer 토큰 획득 후 `POST /mcp/layout` 접속
 5. 지면 열기 → `x-layout-document` 대기
 6. `layout.session.attach`(비동기) ↔ UI **승인** 버튼 클릭 → `sessionKey` 획득 (실제 페어링 UX 검증)
 7. `document.summary`/`session.info`로 기준 revision·pageId 확보, fixture 프레임 생성

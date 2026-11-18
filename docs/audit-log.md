@@ -152,7 +152,7 @@ enum LogAction {
   AI_FIT_TEXT        // AI 텍스트 맞춤
   UPSERT             // upsert (create or update)
 
-  // Agent (MCP 라이브 세션)
+  // Agent (MCP 레이아웃 세션)
   AI_EDIT              // 에이전트 쓰기 도구 1회 (배치 1건 = 1로그)
   AI_UNDO              // 에이전트 undo 요청
   AI_SESSION_ATTACH    // 페어링 승인 (scope 포함)
@@ -174,7 +174,7 @@ enum LogModule {
   PRINT_CONTROL   // /print-control (sender, monitor)
   ADMIN           // /admin (15개 엔티티 CRUD)
   SYSTEM          // /system (company, dept, user, media, printer-driver* — IP 기반)
-  AGENT           // /mcp/page-layout (지면 편집 AI 에이전트 — Bearer JWT 인증)
+  AGENT           // /mcp/layout (지면 편집 AI 에이전트 — Bearer JWT 인증)
 }
 ```
 
@@ -538,7 +538,7 @@ if (releasedLocks.length > 0) {
 | `DELETE`| (동일)                                                  | uid       |                                   |
 | `UPSERT`| `MediaAIInfo`                                           | uid       |                                   |
 
-### AGENT (`/mcp/page-layout`)
+### AGENT (`/mcp/layout`)
 
 에이전트 도구 호출은 **쓰기·세션 수명 이벤트만** 기록한다(읽기 도구는 기존 규약대로 로깅하지 않는다). actor는 `userUid`=위임 사용자(`AgentGrant.userUid`), 에이전트 식별은 `metadata.agentKey` / `metadata.oauthClientId`로 남긴다.
 

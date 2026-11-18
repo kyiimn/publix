@@ -1039,7 +1039,7 @@ enum LogAction {
   AI_FIT_TEXT
   UPSERT
 
-  // Agent (MCP live session)
+  // Agent (MCP layout session)
   AI_EDIT
   AI_UNDO
   AI_SESSION_ATTACH

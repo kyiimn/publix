@@ -10,11 +10,11 @@ import {
   DialogTitle,
   Label,
 } from "@publix/ui";
-import type { LayoutOp, ProposalMessage, SessionScope } from "@publix/dto";
+import type { LayoutOp, ProposalMessage, LayoutSessionScope } from "@publix/dto";
 import { LayoutOpSchema, layoutOpTargetIds } from "@publix/dto";
-import type { AttachApprovalRequest } from "@/lib/live-session-client";
+import type { AttachApprovalRequest } from "@/lib/layout-session-client";
 
-type ScopeKind = SessionScope["kind"];
+type ScopeKind = LayoutSessionScope["kind"];
 
 const SCOPE_KIND_LABELS: Record<ScopeKind, string> = {
   document: "지면 전체",
@@ -124,7 +124,7 @@ type AttachApprovalDialogProps = {
   request: AttachApprovalRequest;
   pageIds: string[];
   frameIds: string[];
-  onApprove: (scope: SessionScope) => void;
+  onApprove: (scope: LayoutSessionScope) => void;
   onReject: () => void;
 };
 
@@ -249,7 +249,7 @@ function ProposalApprovalDialog({
 
 export type AgentApprovalDialogsProps = {
   attachRequest: AttachApprovalRequest | null;
-  onApproveAttach: (scope: SessionScope) => void;
+  onApproveAttach: (scope: LayoutSessionScope) => void;
   onRejectAttach: () => void;
   proposal: ProposalMessage | null;
   onProposalDecision: (approved: boolean) => void;

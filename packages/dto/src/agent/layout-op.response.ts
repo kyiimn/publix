@@ -23,8 +23,8 @@ export type ApplyResult = {
 };
 
 /** Result of `layout.session.attach` after human approval (D-9). */
-export type SessionAttachResult = {
+export type LayoutSessionAttachResult = {
   /** Client-issued, memory-only key; never persisted server-side. */
   sessionKey: string;
-  scope: import("./live-session.schema.js").SessionScope;
+  scope: import("./layout-session.schema.js").LayoutSessionScope;
 };

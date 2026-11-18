@@ -816,7 +816,7 @@ Index: `(media_uid, created_at)` — `idx_proof_print_control_media_created`
 
 ## 에이전트 (AI 편집) — OAuth 2.1
 
-MCP `/mcp/page-layout` 인증은 OAuth 2.1이다. 사용자 로그인·세션 테이블(`user_token`)은 이 흐름에서 변경되지 않는다.
+MCP `/mcp/layout` 인증은 OAuth 2.1이다. 사용자 로그인·세션 테이블(`user_token`)은 이 흐름에서 변경되지 않는다.
 
 ### `oauth_client` (OAuthClient)
 
@@ -879,7 +879,7 @@ Unique: `(client_uid, user_uid)`. Index: `(company_uid, is_use)`, `user_uid`.
 | `apps/api/src/modules/oauth/grant.service.ts` | grant CRUD (회사 격리) |
 | `apps/api/src/modules/oauth/oauth.route.ts` | 동의 승인 → grant upsert + code 발급 |
 
-비고: `session_key`(라이브 세션 키)는 클라이언트 메모리에만 존재하며 DB/로그 어디에도 저장하지 않는다(D-9, C-7). 위 테이블은 OAuth 자격증명만 보관한다.
+비고: `session_key`(레이아웃 세션 키)는 클라이언트 메모리에만 존재하며 DB/로그 어디에도 저장하지 않는다(D-9, C-7). 위 테이블은 OAuth 자격증명만 보관한다.
 
 ---
 
@@ -987,18 +987,18 @@ daily_plan update (pageHeaderUid/pageTemplateUid/adInfoUid 변경)
 
 변경 차단 조건: 대상 plan의 PageLayout/PageLayoutAd 중 press(PRESS) 또는 lock(is_lock=true) 상태가 하나라도 있으면 update/delete 거부.
 
-### 6. 에이전트 라이브 세션 (AI 편집)
+### 6. 에이전트 레이아웃 세션 (AI 편집)
 
 ```
 MCP 클라이언트 등록 (DCR)                  → oauth_client create (public, PKCE)
 /authorize (사람 동의)                      → agent_grant upsert + authorization code
 /token                                      → oauth_token create (opaque, hashed)
-MCP /mcp/page-layout 인증                   → Bearer → token/grant/client/user 재조회
-MCP /mcp/page-layout 도구 호출             → LiveSessionHub (메모리) → WS req → layout-ui
+MCP /mcp/layout 인증                   → Bearer → token/grant/client/user 재조회
+MCP /mcp/layout 도구 호출             → LayoutSessionHub (메모리) → WS req → layout-ui
 layout.session.attach (사람 승인)          → 클라이언트가 session key 발급 (메모리 only)
 cmd.apply (baseRevision 일치)              → 클라 히스토리 pushSnapshot 1건 + revision+1
 에이전트 저장                              → 없음 (사람만 저장, D-4)
 ```
 
-- 서버는 문서 사본을 저장하지 않는다 — OAuth 테이블은 자격증명만, 라이브 세션 상태(revision/summary/session key)는 프로세스 메모리에만 존재한다.
+- 서버는 문서 사본을 저장하지 않는다 — OAuth 테이블은 자격증명만, 레이아웃 세션 상태(revision/summary/session key)는 프로세스 메모리에만 존재한다.
 - 감사로그는 `log` 테이블에 `module=AGENT`, `action=AI_EDIT/AI_UNDO/AI_SESSION_ATTACH/AI_SESSION_DETACH/AI_OAUTH_CONSENT/AI_OAUTH_REVOKE`로 기록하며, `user_uid`=위임 사용자, 에이전트 식별은 `metadata.agentKey/oauthClientId`(동의·회수는 `agentGrantUid/oauthClientId`)로 남긴다.

@@ -5,10 +5,10 @@ import { buildMcpServer, type AgentAuditEntry, type AgentAuditFunction } from ".
 import type { AgentContext } from "../agent-context";
 import type {
   LiveRequestResult,
-  LiveSession,
-  LiveSessionHub,
-} from "../../editor/page-layout/live-session.gateway";
-import { liveSessionHub } from "../../editor/page-layout/live-session.gateway";
+  LayoutSession,
+  LayoutSessionHub,
+} from "../../editor/page-layout/layout-session.gateway";
+import { layoutSessionHub } from "../../editor/page-layout/layout-session.gateway";
 import { ErrorCode } from "@publix/core";
 import type { ReqMessage } from "@publix/dto";
 
@@ -28,7 +28,7 @@ const agent: AgentContext = {
 };
 
 const connect = async (
-  hub: LiveSessionHub = liveSessionHub,
+  hub: LayoutSessionHub = layoutSessionHub,
   audit?: AgentAuditFunction,
 ): Promise<{ client: Client; close: () => Promise<void> }> => {
   const server = buildMcpServer(agent, hub, audit);
@@ -46,19 +46,19 @@ const connect = async (
 };
 
 type FakeHub = {
-  hub: LiveSessionHub;
+  hub: LayoutSessionHub;
   requests: Omit<ReqMessage, "t" | "id">[];
 };
 
 /**
- * Builds a structurally-compatible LiveSessionHub fake around one session.
+ * Builds a structurally-compatible LayoutSessionHub fake around one session.
  *
- * @param options.session - LiveSession overrides (e.g. `pairedAgents: new Map()`)
+ * @param options.session - LayoutSession overrides (e.g. `pairedAgents: new Map()`)
  * @param options.result - The single canned `LiveRequestResult` every request resolves with
  * @returns The fake hub and the captured server→client requests
  */
-const makeHub = (options: { session?: Partial<LiveSession>; result?: LiveRequestResult } = {}): FakeHub => {
-  const session: LiveSession = {
+const makeHub = (options: { session?: Partial<LayoutSession>; result?: LiveRequestResult } = {}): FakeHub => {
+  const session: LayoutSession = {
     layoutUid: "layout-1",
     userUid: "user-1",
     userName: "tester",
@@ -76,11 +76,11 @@ const makeHub = (options: { session?: Partial<LiveSession>; result?: LiveRequest
     ...options.session,
   };
   const requests: Omit<ReqMessage, "t" | "id">[] = [];
-  const hub: LiveSessionHub = {
+  const hub: LayoutSessionHub = {
     register: (): void => {},
     unregister: (): void => {},
     unregisterIfSocket: (): void => {},
-    get: (layoutUid: string): LiveSession | null =>
+    get: (layoutUid: string): LayoutSession | null =>
       layoutUid === session.layoutUid ? session : null,
     request: <T = unknown>(
       _layoutUid: string,
@@ -97,7 +97,7 @@ const makeHub = (options: { session?: Partial<LiveSession>; result?: LiveRequest
     touch: (): void => {},
     detach: (): void => {},
     markPaired: (): void => {},
-    listByAgent: (): LiveSession[] => (session.pairedAgents.size > 0 ? [session] : []),
+    listByAgent: (): LayoutSession[] => (session.pairedAgents.size > 0 ? [session] : []),
   };
   return { hub, requests };
 };

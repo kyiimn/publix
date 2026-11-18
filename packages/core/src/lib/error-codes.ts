@@ -50,7 +50,7 @@
  * - **FILE** — storage file read errors
  * - **PRINT** — print-control (press/unpress) state
  * - **AI** — AI chat & model fetching
- * - **AGENT** — live-session agent (MCP) gateway & pairing
+ * - **AGENT** — layout session agent (MCP) gateway & pairing
  * - **STORAGE** — storage endpoint errors
  * - **GENERIC** — cross-cutting codes (not-found, duplicate, validation, etc.)
  */
@@ -111,7 +111,7 @@ export const ErrorCode = {
   AI_MODELS_FETCH_FAILED: 'AI_MODELS_FETCH_FAILED',
   AI_MODELS_URL_REQUIRED: 'AI_MODELS_URL_REQUIRED',
 
-  // AGENT (live-session MCP gateway)
+  // AGENT (layout session MCP gateway)
   SESSION_UNAVAILABLE: 'SESSION_UNAVAILABLE',
   SESSION_NOT_PAIRED: 'SESSION_NOT_PAIRED',
   SESSION_EXPIRED: 'SESSION_EXPIRED',
@@ -236,7 +236,7 @@ export const ERROR_MESSAGES_KR: Readonly<Record<ErrorCode, string>> = {
   [ErrorCode.AI_MODELS_FETCH_FAILED]: '모델 목록을 불러올 수 없습니다. 잠시 후 다시 시도해주세요.',
   [ErrorCode.AI_MODELS_URL_REQUIRED]: 'CUSTOM 타입은 API URL이 필요합니다.',
 
-  // AGENT (live-session MCP gateway)
+  // AGENT (layout session MCP gateway)
   [ErrorCode.SESSION_UNAVAILABLE]: '편집 세션에 연결할 수 없습니다. 지면을 연 상태인지 확인해주세요.',
   [ErrorCode.SESSION_NOT_PAIRED]: '승인되지 않은 편집 세션입니다. 먼저 편집기에서 에이전트 접근을 승인해주세요.',
   [ErrorCode.SESSION_EXPIRED]: '편집 세션이 만료되었습니다. 다시 승인해주세요.',

@@ -2,7 +2,7 @@ import { Request } from "express";
 import { ErrorCode } from "@publix/core";
 import { HttpError } from "@/lib/http-error";
 
-/** Authenticated agent identity attached to every `/mcp/page-layout` request. */
+/** Authenticated agent identity attached to every `/mcp/layout` request. */
 export type AgentContext = {
   /**
    * Stable agent identity: the OAuth grant uid (`gr_…`). Pairing, JSON-RPC

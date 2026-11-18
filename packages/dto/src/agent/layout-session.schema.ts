@@ -1,7 +1,7 @@
 import { z } from "zod";
 
 /**
- * Live-session WebSocket protocol shared by `apps/api` (gateway) and
+ * Layout session WebSocket protocol shared by `apps/api` (gateway) and
  * `apps/layout-ui` (client host).
  *
  * The protocol is request/response correlated by server-issued `id` values.
@@ -23,8 +23,8 @@ import { z } from "zod";
  * ```
  */
 
-/** Operations the server may request over the live-session channel. */
-export const LIVE_SESSION_OPS = [
+/** Operations the server may request over the layout session channel. */
+export const LAYOUT_SESSION_OPS = [
   "doc.get",
   "thread.get",
   "cmd.apply",
@@ -34,18 +34,18 @@ export const LIVE_SESSION_OPS = [
   "undo",
 ] as const;
 
-/** Union of live-session operation names. */
-export type LiveSessionOp = (typeof LIVE_SESSION_OPS)[number];
+/** Union of layout session operation names. */
+export type LayoutSessionOp = (typeof LAYOUT_SESSION_OPS)[number];
 
 /** Access scope granted by a human at pairing time (D-15). */
-export const SessionScopeSchema = z.discriminatedUnion("kind", [
+export const LayoutSessionScopeSchema = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("document") }),
   z.object({ kind: z.literal("pages"), pageIds: z.array(z.string().min(1)).min(1) }),
   z.object({ kind: z.literal("frames"), frameIds: z.array(z.string().min(1)).min(1) }),
 ]);
 
 /** Scope bound to the client-issued session key. */
-export type SessionScope = z.infer<typeof SessionScopeSchema>;
+export type LayoutSessionScope = z.infer<typeof LayoutSessionScopeSchema>;
 
 /**
  * First frame after (re)connect. Carries the client-owned revision and the
@@ -130,7 +130,7 @@ export type ResMessage = z.infer<typeof ResMessageSchema>;
 export const ReqMessageSchema = z.object({
   t: z.literal("req"),
   id: z.string().min(1),
-  op: z.enum(LIVE_SESSION_OPS),
+  op: z.enum(LAYOUT_SESSION_OPS),
   args: z.record(z.string(), z.unknown()),
   baseRevision: z.number().int().nonnegative().optional(),
   idempotencyKey: z.string().optional(),

@@ -24,7 +24,7 @@ import {
   type ReqMessage,
   type ResMessage,
   type ServerMessage,
-  type SessionScope,
+  type LayoutSessionScope,
 } from "@publix/dto";
 import type { ApplyOpsOutcome } from "@/lib/editor-commands";
 import { PlaceGunSourceError } from "@/lib/place-gun-resolver";
@@ -38,7 +38,7 @@ import {
   type SpaceScanResult,
 } from "./space-scan";
 
-const logger = createLogger("LiveSessionClient");
+const logger = createLogger("LayoutSessionClient");
 
 const STATE_DEBOUNCE_MS = 300;
 const RECONNECT_BASE_MS = 1000;
@@ -79,7 +79,7 @@ const toResError = (error: unknown): Omit<ResMessage, "t" | "id"> => {
 };
 
 /** Callbacks and live-state accessors the client needs from the editor host. */
-export type LiveSessionClientOptions = {
+export type LayoutSessionClientOptions = {
   layoutUid: string;
   getElement: () => LayoutDocumentElement | null;
   getManager: () => EditManager | null;
@@ -101,7 +101,7 @@ export type LiveSessionClientOptions = {
   /** placeGun.place op의 sourceUid로 콘텐츠를 fetch해 PlaceGun 항목을 만든다. */
   resolvePlaceGunItem?: (op: PlaceGunPlaceOp) => Promise<PlaceGunItem>;
   /** Shows pairing UI; resolves with the granted scope or null when rejected. */
-  requestAttachApproval: (request: AttachApprovalRequest) => Promise<SessionScope | null>;
+  requestAttachApproval: (request: AttachApprovalRequest) => Promise<LayoutSessionScope | null>;
   /** Shows destructive-op approval UI; resolves true when approved. */
   requestProposalApproval: (proposal: ProposalMessage) => Promise<boolean>;
   /** Runs one host undo step (agent-owned top of history only). */
@@ -117,22 +117,22 @@ export type LiveSessionClientOptions = {
 type IdempotentEntry = { payloadHash: string; response: Omit<ResMessage, "t" | "id"> };
 
 /** One human-approved pairing: session key → binding (agent key, scope, agent name). */
-type SessionBinding = { agentKey: string; scope: SessionScope; agentName: string };
+type LayoutSessionBinding = { agentKey: string; scope: LayoutSessionScope; agentName: string };
 
 const resolveWsUrl = (): string => {
   const origin = process.env.VITE_API_ORIGIN;
   if (origin !== undefined && origin !== "") {
-    return `${origin.replace(/^http/, "ws")}/ws/page-layout`;
+    return `${origin.replace(/^http/, "ws")}/ws/layout`;
   }
   const protocol = window.location.protocol === "https:" ? "wss:" : "ws:";
-  return `${protocol}//${window.location.host}/api/ws/page-layout`;
+  return `${protocol}//${window.location.host}/api/ws/layout`;
 };
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value);
 
 /**
- * Thin WebSocket client for the live-session gateway.
+ * Thin WebSocket client for the layout session gateway.
  *
  * Responsibilities: connect/reconnect with jittered exponential backoff, send
  * `hello`/`state`, answer server `req` frames, and enforce the client-issued
@@ -141,7 +141,7 @@ const isRecord = (value: unknown): value is Record<string, unknown> =>
  *
  * @example
  * ```typescript
- * const client = new LiveSessionClient({
+ * const client = new LayoutSessionClient({
  *   layoutUid,
  *   getElement: () => layoutPageRef.current,
  *   getManager: () => editManagerRef.current,
@@ -154,18 +154,18 @@ const isRecord = (value: unknown): value is Record<string, unknown> =>
  * client.connect();
  * ```
  */
-export class LiveSessionClient {
-  private readonly _options: LiveSessionClientOptions;
+export class LayoutSessionClient {
+  private readonly _options: LayoutSessionClientOptions;
   private _ws: WebSocket | null = null;
   private _closed = false;
   private _attempt = 0;
   private _reconnectTimer: ReturnType<typeof setTimeout> | null = null;
   private _stateTimer: ReturnType<typeof setTimeout> | null = null;
-  private readonly _sessions = new Map<string, SessionBinding>();
+  private readonly _sessions = new Map<string, LayoutSessionBinding>();
   private readonly _idempotency = new Map<string, IdempotentEntry>();
   private readonly _cancelled = new Set<string>();
 
-  constructor(options: LiveSessionClientOptions) {
+  constructor(options: LayoutSessionClientOptions) {
     this._options = options;
   }
 
@@ -227,7 +227,7 @@ export class LiveSessionClient {
     };
 
     socket.onerror = (): void => {
-      logger.warn("Live-session socket error", {
+      logger.warn("Layout session socket error", {
         layoutUid: this._options.layoutUid,
       });
     };
@@ -275,12 +275,12 @@ export class LiveSessionClient {
     try {
       parsedJson = JSON.parse(raw);
     } catch {
-      logger.warn("Malformed live-session frame received");
+      logger.warn("Malformed layout session frame received");
       return;
     }
     const parsed = ServerMessageSchema.safeParse(parsedJson);
     if (!parsed.success) {
-      logger.warn("Unknown live-session frame", parsed.error.flatten());
+      logger.warn("Unknown layout session frame", parsed.error.flatten());
       return;
     }
     const frame: ServerMessage = parsed.data;
@@ -373,7 +373,7 @@ export class LiveSessionClient {
     });
   };
 
-  private _handleDocGet = (req: ReqMessage, binding: SessionBinding): void => {
+  private _handleDocGet = (req: ReqMessage, binding: LayoutSessionBinding): void => {
     const element = this._options.getElement();
     if (element === null) {
       this._respond(req.id, { ok: false, code: ErrorCode.SESSION_UNAVAILABLE });
@@ -462,7 +462,7 @@ export class LiveSessionClient {
     }
   };
 
-  private _handleThreadGet = (req: ReqMessage, binding: SessionBinding): void => {
+  private _handleThreadGet = (req: ReqMessage, binding: LayoutSessionBinding): void => {
     const manager = this._options.getManager();
     const element = this._options.getElement();
     const id = isRecord(req.args) ? req.args.id : undefined;
@@ -503,7 +503,7 @@ export class LiveSessionClient {
   private _handleApply = async (
     req: ReqMessage,
     sessionKey: string,
-    binding: SessionBinding,
+    binding: LayoutSessionBinding,
   ): Promise<void> => {
     const baseRevision = req.baseRevision;
     const idempotencyKey = req.idempotencyKey;
@@ -681,7 +681,7 @@ export class LiveSessionClient {
     this._respond(req.id, response);
   };
 
-  private _handleUndo = (req: ReqMessage, binding: SessionBinding): void => {
+  private _handleUndo = (req: ReqMessage, binding: LayoutSessionBinding): void => {
     const baseRevision = req.baseRevision;
     const idempotencyKey = req.idempotencyKey;
     const payloadHash = JSON.stringify({ args: req.args, baseRevision });
@@ -812,7 +812,7 @@ export const readDocumentScope = (
 export const isInScopeData = (
   data: DocumentData,
   id: string,
-  scope: SessionScope,
+  scope: LayoutSessionScope,
 ): boolean => {
   if (scope.kind === "document") return true;
   for (const page of data.pages ?? []) {

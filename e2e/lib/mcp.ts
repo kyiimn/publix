@@ -32,7 +32,7 @@ export type JsonResult = Record<string, unknown>;
  */
 export const connectMcp = async (apiUrl: string, accessToken: string): Promise<McpClient> => {
   const client = new Client({ name: "publix-e2e", version: "0.1.0" });
-  const transport = new StreamableHTTPClientTransport(new URL(`${apiUrl}/mcp/page-layout`), {
+  const transport = new StreamableHTTPClientTransport(new URL(`${apiUrl}/mcp/layout`), {
     requestInit: { headers: { authorization: `Bearer ${accessToken}` } },
   });
   await client.connect(transport);

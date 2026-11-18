@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Mock } from "vitest";
 import {
-  LiveSessionClient,
+  LayoutSessionClient,
   buildTextCharRects,
   buildTextLayoutFacts,
   enrichScopeData,
@@ -9,8 +9,8 @@ import {
   readDocumentScope,
   resolveSpaceScanResult,
   resolveThreadTargetId,
-  type LiveSessionClientOptions,
-} from "./live-session-client";
+  type LayoutSessionClientOptions,
+} from "./layout-session-client";
 import { PlaceGunSourceError } from "./place-gun-resolver";
 import type { ApplyOpsOutcome } from "./editor-commands";
 import type { DocumentData, EditManager, PlaceGunItem } from "layout-element/react";
@@ -265,7 +265,7 @@ type Scope = { kind: "document" } | { kind: "frames"; frameIds: string[] };
 
 type Harness = {
   socket: FakeWebSocket;
-  client: LiveSessionClient;
+  client: LayoutSessionClient;
   applyOps: Mock;
   undo: Mock;
   frames: () => ClientFrame[];
@@ -286,13 +286,13 @@ const flush = async (): Promise<void> => {
 
 type BootOverrides = Partial<
   Pick<
-    LiveSessionClientOptions,
+    LayoutSessionClientOptions,
     "getActivePageId" | "getElement" | "getManager" | "ensureMounted" | "resolvePlaceGunItem"
   >
 >;
 
 /**
- * Boots a LiveSessionClient against a stubbed WebSocket.
+ * Boots a LayoutSessionClient against a stubbed WebSocket.
  *
  * @param scope - Scope granted by the mocked human attach approval
  * @param overrides - Optional host accessors to override the defaults
@@ -328,7 +328,7 @@ const boot = (
 
   const undo = vi.fn();
 
-  const options: LiveSessionClientOptions = {
+  const options: LayoutSessionClientOptions = {
     layoutUid: "layout-1",
     getElement: () => new LayoutDocumentElement(),
     getManager: (): EditManager | null => null,
@@ -345,7 +345,7 @@ const boot = (
     ...overrides,
   };
 
-  const client = new LiveSessionClient(options);
+  const client = new LayoutSessionClient(options);
   client.connect();
   const socket = FakeWebSocket.instances[0];
   if (socket === undefined) throw new Error("socket not opened");
@@ -384,7 +384,7 @@ const boot = (
   return { socket, client, applyOps, undo, frames, receive, pair };
 };
 
-describe("LiveSessionClient request handling", () => {
+describe("LayoutSessionClient request handling", () => {
   beforeEach(() => {
     vi.useFakeTimers();
   });
@@ -1027,7 +1027,7 @@ describe("LiveSessionClient request handling", () => {
   });
 });
 
-describe("LiveSessionClient placeGun.place resolution", () => {
+describe("LayoutSessionClient placeGun.place resolution", () => {
   const PLACE_OP = {
     op: "placeGun.place" as const,
     targetFrameId: "f1",
@@ -1223,7 +1223,7 @@ describe("LiveSessionClient placeGun.place resolution", () => {
   });
 });
 
-describe("LiveSessionClient placeGun scope expansion", () => {
+describe("LayoutSessionClient placeGun scope expansion", () => {
   const PLACE_OP = {
     op: "placeGun.place" as const,
     targetFrameId: "body",
@@ -1327,7 +1327,7 @@ describe("LiveSessionClient placeGun scope expansion", () => {
   const sendPlace = async (
     overrides: Partial<
       Pick<
-        LiveSessionClientOptions,
+        LayoutSessionClientOptions,
         "getElement" | "getManager" | "ensureMounted" | "resolvePlaceGunItem"
       >
     >,

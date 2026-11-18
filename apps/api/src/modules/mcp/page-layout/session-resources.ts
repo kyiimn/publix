@@ -34,7 +34,7 @@ export const registerSessionResources = (server: McpServer, ctx: McpToolContext)
     "layout-session-summary",
     new ResourceTemplate("layout://session/{layoutUid}/summary{?sessionKey}", { list: undefined }),
     {
-      title: "Live-session document summary",
+      title: "Layout session document summary",
       description: "Cached page/frame summary of an open layout session.",
       mimeType: "application/json",
     },
@@ -50,7 +50,7 @@ export const registerSessionResources = (server: McpServer, ctx: McpToolContext)
     "layout-session-page",
     new ResourceTemplate("layout://session/{layoutUid}/page/{pageId}{?sessionKey}", { list: undefined }),
     {
-      title: "Live-session page",
+      title: "Layout session page",
       description: "One page (geometry, columns, gap, frames) of an open layout session.",
       mimeType: "application/json",
     },
@@ -72,7 +72,7 @@ export const registerSessionResources = (server: McpServer, ctx: McpToolContext)
     "layout-session-frame",
     new ResourceTemplate("layout://session/{layoutUid}/frame/{frameId}{?sessionKey}", { list: undefined }),
     {
-      title: "Live-session frame",
+      title: "Layout session frame",
       description: "One frame node (geometry, role, visibility, lock) of an open layout session.",
       mimeType: "application/json",
     },

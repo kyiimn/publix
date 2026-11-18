@@ -22,7 +22,7 @@ import {
   type McpToolContext,
 } from "../tool-utils";
 
-/** Registers cached-read tools served against the live-session hub. */
+/** Registers cached-read tools served against the layout session hub. */
 export const registerReadTools = (server: McpServer, ctx: McpToolContext): void => {
   server.registerTool(
     "layout.document.summary",

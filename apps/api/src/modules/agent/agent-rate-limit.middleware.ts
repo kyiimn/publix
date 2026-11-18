@@ -12,7 +12,7 @@ const agentBuckets = createTokenBucket({
 });
 
 /**
- * Per-agent token-bucket rate limiter for `/mcp/page-layout` (D-8).
+ * Per-agent token-bucket rate limiter for `/mcp/layout` (D-8).
  *
  * Burst and refill are configurable via `AGENT_RATE_LIMIT_BURST` and
  * `AGENT_RATE_LIMIT_PER_MIN`. The key is the authenticated agent identity, so

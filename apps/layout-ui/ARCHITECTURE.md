@@ -204,17 +204,17 @@ lockup 정책·걸침·transition은 `packages/layout-element/src/engine/`의
 `frame-tree-pane.test.tsx`(16) · `frame-tree-span-integration.test.ts`(2).
 표시/숨김 화면·이벤트는 `packages/layout-element/scripts/verify-frame-visibility-browser.mjs`.
 
-## Agent Live Session (지면편집 — AI)
+## Agent Layout Session (지면편집 — AI)
 
-사람이 지면을 편집하는 동안 AI 에이전트(MCP)가 같은 문서를 읽고 편집할 수 있도록 API의 라이브 세션 게이트웨이와 WebSocket으로 연결된다.
+사람이 지면을 편집하는 동안 AI 에이전트(MCP)가 같은 문서를 읽고 편집할 수 있도록 API의 레이아웃 세션 게이트웨이와 WebSocket으로 연결된다.
 
 | 역할 | 경로 |
 |------|------|
-| WS 클라이언트 (접속·재연결·req 처리·session key 검증) | `src/lib/live-session-client.ts` |
+| WS 클라이언트 (접속·재연결·req 처리·session key 검증) | `src/lib/layout-session-client.ts` |
 | op → 엔진 API 어댑터 (id 주소 지정, 배치 1회 push) | `src/lib/editor-commands.ts` |
 | 요약 빌더 (페이지·프레임 인덱스, 80자 미리보기) | `src/lib/layout-summary.ts` |
 | 승인/로그 패널 | `src/components/editor/agent-activity-panel.tsx` |
-| 배선 | `src/components/editor/layout-editor.tsx` (`liveSessionLayoutUid` prop, `useEditorHistory` `onSnapshotPushed`) |
+| 배선 | `src/components/editor/layout-editor.tsx` (`layoutSessionLayoutUid` prop, `useEditorHistory` `onSnapshotPushed`) |
 | 진입 | `src/routes/editor/{-$uid}.tsx` — 편집 중(비 PRESS)일 때만 uid 전달 |
 
 핵심 계약:
@@ -241,6 +241,6 @@ lockup 정책·걸침·transition은 `packages/layout-element/src/engine/`의
 | 2026-11-12 | 지면편집 스레드 편집 UI 통합(컨텍스트 메뉴·`ThreadRibbonGroup`·`ThreadStatusChip`·단축키·`editorMetadata` 영속화) | InDesign식 수동 스레딩 워크플로를 호스트에 노출 — 엔진 API·포트·연결선(P0~P4)은 `layout-element` 소유, 호스트는 소비만 한다 |
 | 2026-11-13 | 지면편집 lockup(묶음) UI 통합(컨텍스트 메뉴·리본 `묶음` 그룹·`Ctrl/Cmd+G`·속성 비활성·z 유닛 재정렬) | 다중 프레임을 단일 유닛으로 선택·이동·정렬 — 엔진 데이터/연산은 `layout-element` 소유, 호스트는 명령 표면·속성 비활성·undo만 배선 |
 | 2026-11-15 | 프레임 트리 패널 설계 문서를 본 문서로 흡수·제거 | 구현 완료·테스트로 계약이 고정되어 설계 문서를 단일 소스로 유지할 필요가 없어짐 — 모델/상호작용/z 정책/가시성 계약을 ARCHITECTURE로 통합 |
-| 2026-11-16 | AI 에이전트 라이브 세션(WS + op 어댑터 + 승인 패널) 통합 | 사람과 에이전트가 동시에 편집 — 문서 권위는 브라우저, 저장은 사람만. 에이전트 op는 id 주소 지정 + 배치 1회 undo, 세션 키는 클라이언트 메모리 전용 |
+| 2026-11-16 | AI 에이전트 레이아웃 세션(WS + op 어댑터 + 승인 패널) 통합 | 사람과 에이전트가 동시에 편집 — 문서 권위는 브라우저, 저장은 사람만. 에이전트 op는 id 주소 지정 + 배치 1회 undo, 세션 키는 클라이언트 메모리 전용 |
 | 2025-07-08 | No ESLint | TypeScript 7 RC not yet supported by typescript-eslint |
 | 2025-07-08 | TanStack Router (file-based) added | Future pages/routes needed; file-based routing scales well |

@@ -3,8 +3,8 @@ import {
   layoutLayoutsListSchema,
   layoutSessionAttachSchema,
   layoutSessionInfoSchema,
-  type LiveSessionInfo,
-  type SessionAttachResult,
+  type LayoutSessionInfo,
+  type LayoutSessionAttachResult,
 } from "@publix/dto";
 import {
   assertAgentScope,
@@ -27,7 +27,7 @@ export const registerSessionTools = (server: McpServer, ctx: McpToolContext): vo
     },
     async (input) => {
       try {
-        const data = await forward<SessionAttachResult>(ctx, input.layoutUid, {
+        const data = await forward<LayoutSessionAttachResult>(ctx, input.layoutUid, {
           op: "session.attach",
           args: { agentKey: ctx.agent.agentKey, name: ctx.agent.userName },
           deadlineMs: 60_000,
@@ -52,14 +52,14 @@ export const registerSessionTools = (server: McpServer, ctx: McpToolContext): vo
   server.registerTool(
     "layout.session.info",
     {
-      description: "Return live-session revision, page count, active page and lock owner.",
+      description: "Return layout session revision, page count, active page and lock owner.",
       inputSchema: layoutSessionInfoSchema,
       annotations: { readOnlyHint: true },
     },
     async (input) => {
       try {
         const session = await requirePairedSession(ctx, input.layoutUid, input.sessionKey);
-        const info: LiveSessionInfo = {
+        const info: LayoutSessionInfo = {
           layoutUid: session.layoutUid,
           revision: session.revision,
           pageCount: session.summary?.pages.length ?? 0,
@@ -78,7 +78,7 @@ export const registerSessionTools = (server: McpServer, ctx: McpToolContext): vo
   server.registerTool(
     "layout.sessions.list",
     {
-      description: "List live sessions this agent is currently paired with.",
+      description: "List layout sessions this agent is currently paired with.",
       inputSchema: layoutLayoutsListSchema,
       annotations: { readOnlyHint: true },
     },

@@ -11,7 +11,7 @@ loadEnv();
  * layout in Chromium, and asserts MCP tool calls reflect on the 지면 DOM.
  *
  * `workers: 1` + `fullyParallel: false` are deliberate: the suite is a single
- * serial user journey that shares one live-session + one browser page.
+ * serial user journey that shares one layout session + one browser page.
  */
 export default defineConfig({
   testDir: "./tests",

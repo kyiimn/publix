@@ -31,12 +31,12 @@ import {
  */
 
 /** Base requirement for every tool call: the client-issued session key. */
-export const SessionEnvelopeSchema = z.object({
+export const LayoutSessionEnvelopeSchema = z.object({
   sessionKey: z.string().min(1),
 });
 
 /** Preconditions shared by every writing tool. */
-export const WriteEnvelopeSchema = SessionEnvelopeSchema.extend({
+export const WriteEnvelopeSchema = LayoutSessionEnvelopeSchema.extend({
   baseRevision: z.number().int().nonnegative(),
   idempotencyKey: z.string().min(1),
   intent: z.string().min(1).max(200),
@@ -89,23 +89,23 @@ export const layoutSessionAttachSchema = z.object({
 });
 
 /** `layout.session.info` */
-export const layoutSessionInfoSchema = SessionEnvelopeSchema.extend({
+export const layoutSessionInfoSchema = LayoutSessionEnvelopeSchema.extend({
   layoutUid: z.string().min(1),
 });
 
 /** `layout.document.summary` */
-export const layoutDocumentSummarySchema = SessionEnvelopeSchema.extend({
+export const layoutDocumentSummarySchema = LayoutSessionEnvelopeSchema.extend({
   layoutUid: z.string().min(1),
 });
 
 /** `layout.frame.get` */
-export const layoutFrameGetSchema = SessionEnvelopeSchema.extend({
+export const layoutFrameGetSchema = LayoutSessionEnvelopeSchema.extend({
   layoutUid: z.string().min(1),
   frameId: z.string().min(1),
 });
 
 /** `layout.text.get` */
-export const layoutTextGetSchema = SessionEnvelopeSchema.extend({
+export const layoutTextGetSchema = LayoutSessionEnvelopeSchema.extend({
   layoutUid: z.string().min(1),
   frameId: z.string().min(1),
 });
@@ -117,7 +117,7 @@ export const MAX_CHAR_RECT_RANGE = 500;
 export const DEFAULT_CHAR_RECT_RANGE = 200;
 
 /** `layout.text.charRects` — per-character mm rects for `[start, end)`. */
-export const layoutTextCharRectsSchema = SessionEnvelopeSchema.extend({
+export const layoutTextCharRectsSchema = LayoutSessionEnvelopeSchema.extend({
   layoutUid: z.string().min(1),
   frameId: z.string().min(1),
   start: z.number().int().nonnegative().optional(),
@@ -125,7 +125,7 @@ export const layoutTextCharRectsSchema = SessionEnvelopeSchema.extend({
 });
 
 /** `layout.page.get` */
-export const layoutPageGetSchema = SessionEnvelopeSchema.extend({
+export const layoutPageGetSchema = LayoutSessionEnvelopeSchema.extend({
   layoutUid: z.string().min(1),
   pageId: z.string().min(1),
 });
@@ -333,25 +333,25 @@ export const layoutBatchApplySchema = WriteEnvelopeSchema.extend({
 });
 
 /** `layout.image.get` */
-export const layoutImageGetSchema = SessionEnvelopeSchema.extend({
+export const layoutImageGetSchema = LayoutSessionEnvelopeSchema.extend({
   layoutUid: z.string().min(1),
   frameId: z.string().min(1),
 });
 
 /** `layout.table.get` */
-export const layoutTableGetSchema = SessionEnvelopeSchema.extend({
+export const layoutTableGetSchema = LayoutSessionEnvelopeSchema.extend({
   layoutUid: z.string().min(1),
   frameId: z.string().min(1),
 });
 
 /** `layout.thread.get` */
-export const layoutThreadGetSchema = SessionEnvelopeSchema.extend({
+export const layoutThreadGetSchema = LayoutSessionEnvelopeSchema.extend({
   layoutUid: z.string().min(1),
   frameId: z.string().min(1),
 });
 
 /** `layout.space.scan` — exactly one of pageId / frameId selects the scan target. */
-export const layoutSpaceScanSchema = SessionEnvelopeSchema.extend({
+export const layoutSpaceScanSchema = LayoutSessionEnvelopeSchema.extend({
   layoutUid: z.string().min(1),
   pageId: z.string().min(1).optional(),
   frameId: z.string().min(1).optional(),

@@ -9,7 +9,7 @@ import { oauthBearerAuth } from "@/modules/oauth/bearer";
 import { agentRateLimit } from "@/modules/agent/agent-rate-limit.middleware";
 import { requireAgent } from "../agent-context";
 import { buildMcpServer, type AgentAuditFunction } from "./mcp.server";
-import { liveSessionHub } from "@/modules/editor/page-layout/live-session.gateway";
+import { layoutSessionHub } from "@/modules/editor/page-layout/layout-session.gateway";
 
 const router = Router();
 
@@ -76,7 +76,7 @@ const buildAudit = (req: Request, agent: ReturnType<typeof requireAgent>): Agent
  * Handles one stateless MCP JSON-RPC exchange.
  *
  * A fresh `McpServer` + transport pair is created per request (P0 stateless
- * mode): the live-session hub is a process singleton, so no MCP session state
+ * mode): the layout session hub is a process singleton, so no MCP session state
  * needs to survive between calls.
  *
  * @param req - Express request whose body was parsed by the global JSON parser.
@@ -109,7 +109,7 @@ const handleMcpRequest = async (
       req.body?.method === "notifications/cancelled" &&
       req.body?.params?.requestId != null
     ) {
-      liveSessionHub.cancelCorrelated(
+      layoutSessionHub.cancelCorrelated(
         `${agent.agentKey}:${String(req.body.params.requestId)}`,
       );
     }

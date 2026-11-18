@@ -33,7 +33,7 @@ const callMcp = async (
   accessToken: string,
   payload: Record<string, unknown>,
 ): Promise<number> => {
-  const response = await fetch(`${apiUrl}/mcp/page-layout`, {
+  const response = await fetch(`${apiUrl}/mcp/layout`, {
     method: "POST",
     headers: {
       "content-type": "application/json",

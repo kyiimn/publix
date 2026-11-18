@@ -10,7 +10,7 @@ const payload = (overrides: Partial<ConsentPayload> = {}): ConsentPayload => ({
   state: "state-1",
   codeChallenge: "challenge",
   codeChallengeMethod: "S256",
-  resource: "https://api.example/mcp/page-layout",
+  resource: "https://api.example/mcp/layout",
   userUid: "user-1",
   exp: 2_000,
   ...overrides,

@@ -129,7 +129,7 @@ describe("OAuth HTTP surface (real SDK handlers)", () => {
     expect(as.body.authorization_endpoint).toBe(`${OAUTH_ISSUER}/authorize`);
     expect(as.body.token_endpoint).toBe(`${OAUTH_ISSUER}/token`);
 
-    const prm = await request(app).get("/.well-known/oauth-protected-resource/mcp/page-layout");
+    const prm = await request(app).get("/.well-known/oauth-protected-resource/mcp/layout");
     expect(prm.status).toBe(200);
     expect(prm.body.resource).toBe(MCP_RESOURCE_URL);
     expect((prm.body.authorization_servers as string[]).map((value) => new URL(value).href)).toContain(

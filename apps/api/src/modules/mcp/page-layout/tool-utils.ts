@@ -5,19 +5,19 @@ import {
   type ApplyResult,
   type LayoutOp,
   type ReqMessage,
-  type SessionScope,
+  type LayoutSessionScope,
 } from "@publix/dto";
 import type { AgentContext } from "../agent-context";
 import type {
-  LiveSession,
-  LiveSessionHub,
-} from "@/modules/editor/page-layout/live-session.gateway";
+  LayoutSession,
+  LayoutSessionHub,
+} from "@/modules/editor/page-layout/layout-session.gateway";
 import type { AgentAuditEntry, AgentAuditFunction } from "./mcp.server";
 
 /** Shared context threaded through every tool/resource/prompt registration. */
 export type McpToolContext = {
   agent: AgentContext;
-  hub: LiveSessionHub;
+  hub: LayoutSessionHub;
   audit?: AgentAuditFunction;
   correlationKey?: string;
 };
@@ -131,19 +131,19 @@ export const previewText = (content: unknown): { textPreview?: string; textLengt
   };
 };
 
-export const scopeSize = (scope: SessionScope): number => {
+export const scopeSize = (scope: LayoutSessionScope): number => {
   if (scope.kind === "document") return 0;
   return scope.kind === "pages" ? scope.pageIds.length : scope.frameIds.length;
 };
 
 export const requireSession = (
-  hub: LiveSessionHub,
+  hub: LayoutSessionHub,
   layoutUid: string,
   agent: AgentContext,
-): LiveSession => {
+): LayoutSession => {
   const session = hub.get(layoutUid);
   if (session === null) {
-    throw new HttpError(503, "Live session is unavailable", ErrorCode.SESSION_UNAVAILABLE);
+    throw new HttpError(503, "Layout session is unavailable", ErrorCode.SESSION_UNAVAILABLE);
   }
   if (session.companyUid !== agent.companyUid) {
     throw new HttpError(403, "Session belongs to another company", ErrorCode.AGENT_SCOPE_MISMATCH);
@@ -202,14 +202,14 @@ export const forward = async <T>(
  * @param ctx - Shared tool context (agent identity, hub, audit, correlation key).
  * @param layoutUid - Layout the agent wants to read.
  * @param sessionKey - Client-issued session key supplied by the agent.
- * @returns The paired live session.
+ * @returns The paired layout session.
  * @throws {HttpError} SESSION_NOT_PAIRED (403) or the ping's client error.
  */
 export const requirePairedSession = async (
   ctx: McpToolContext,
   layoutUid: string,
   sessionKey: string,
-): Promise<LiveSession> => {
+): Promise<LayoutSession> => {
   const session = requireSession(ctx.hub, layoutUid, ctx.agent);
   assertAgentScope(ctx.agent, "layout:read");
   if (!session.pairedAgents.has(ctx.agent.agentKey)) {

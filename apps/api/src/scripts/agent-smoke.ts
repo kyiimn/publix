@@ -50,7 +50,7 @@ const main = async (): Promise<void> => {
   await waitForServer(baseUrl);
 
   const client = new Client({ name: "agent-smoke", version: "0.1.0" });
-  const transport = new StreamableHTTPClientTransport(new URL(`${baseUrl}/mcp/page-layout`), {
+  const transport = new StreamableHTTPClientTransport(new URL(`${baseUrl}/mcp/layout`), {
     requestInit: { headers: { authorization: `Bearer ${accessToken}` } },
   });
 

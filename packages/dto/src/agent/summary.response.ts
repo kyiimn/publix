@@ -1,5 +1,5 @@
 /**
- * Live-session document summary — the small, continuously maintained index the
+ * Layout session document summary — the small, continuously maintained index the
  * server caches (D-3). Frames are patched incrementally from EditManager
  * events instead of re-serializing the whole document.
  */
@@ -42,7 +42,7 @@ export type DocumentSummary = {
 };
 
 /** Result of `layout.session.info`. */
-export type LiveSessionInfo = {
+export type LayoutSessionInfo = {
   layoutUid: string;
   revision: number;
   pageCount: number;

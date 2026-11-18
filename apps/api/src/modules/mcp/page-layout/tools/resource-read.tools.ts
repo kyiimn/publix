@@ -139,7 +139,7 @@ export const registerResourceReadTools = (server: McpServer, ctx: McpToolContext
     "layout.layouts.list",
     {
       description:
-        "List page layouts currently locked by the delegating user (live-session candidates).",
+        "List page layouts currently locked by the delegating user (layout session candidates).",
       inputSchema: layoutLayoutsListSchema,
       annotations: { readOnlyHint: true },
     },

@@ -306,14 +306,14 @@ Verifies `currentPassword` against the stored bcrypt hash, updates to `newPasswo
 
 MCP 표면은 **OAuth 2.1 Bearer 토큰**으로 인증한다. 사용자 쿠키 JWT는 동의 화면에서 세션을 **읽기 전용**으로 확인하는 데만 쓰인다(로그인·세션 변경 없음).
 
-- AS(Authorization Server): `/authorize`, `/authorize/confirm`, `/token`, `/register`, `/revoke`, `/.well-known/oauth-authorization-server`, `/.well-known/oauth-protected-resource/mcp/page-layout`
-- RS(Resource Server): `/mcp/page-layout` — `preAuthRateLimit` → `oauthBearerAuth`(SDK `requireBearerAuth`, audience 검증) → `agentRateLimit`
+- AS(Authorization Server): `/authorize`, `/authorize/confirm`, `/token`, `/register`, `/revoke`, `/.well-known/oauth-authorization-server`, `/.well-known/oauth-protected-resource/mcp/layout`
+- RS(Resource Server): `/mcp/layout` — `preAuthRateLimit` → `oauthBearerAuth`(SDK `requireBearerAuth`, audience 검증) → `agentRateLimit`
 - 토큰은 opaque이며 DB에 SHA-256 해시로 저장된다. 매 요청 `oauth_token` → `agent_grant` → `oauth_client` → `user_info`를 재확인하므로 grant/토큰 회수는 다음 요청부터 즉시 적용된다
 - 회사 격리는 `agent_grant.company_uid`로 강제한다
 
 | Method | Path | Auth | 설명 |
 |--------|------|------|------|
-| GET | `/.well-known/oauth-protected-resource/mcp/page-layout` | none | Protected Resource Metadata (RFC 9728) |
+| GET | `/.well-known/oauth-protected-resource/mcp/layout` | none | Protected Resource Metadata (RFC 9728) |
 | GET | `/.well-known/oauth-authorization-server` | none | AS 메타데이터 |
 | POST | `/register` | none (IP 제한) | Dynamic Client Registration (RFC 7591) |
 | GET | `/authorize` | `access_token`/`refresh_token` 쿠키 (읽기 전용) | 동의 화면 |
@@ -325,10 +325,10 @@ MCP 표면은 **OAuth 2.1 Bearer 토큰**으로 인증한다. 사용자 쿠키 J
 | DELETE | `/admin/oauth/grants/:uid` | cookie + admin | 연결 해제 (토큰 즉시 회수) |
 | GET | `/agent/grants` | cookie | 내 연결 목록 |
 | DELETE | `/agent/grants/:uid` | cookie | 내 연결 해제 |
-| POST | `/mcp/page-layout` | Bearer | MCP Streamable HTTP (무상태) |
-| WS | `/ws/page-layout` (upgrade) | `access_token` 쿠키 | 편집기 라이브 세션 게이트웨이 |
+| POST | `/mcp/layout` | Bearer | MCP Streamable HTTP (무상태) |
+| WS | `/ws/layout` (upgrade) | `access_token` 쿠키 | 편집기 레이아웃 세션 게이트웨이 |
 
-### `POST /mcp/page-layout`
+### `POST /mcp/layout`
 
 ```http
 Authorization: Bearer <access_token>

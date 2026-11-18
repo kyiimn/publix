@@ -128,8 +128,8 @@ export * from "./page-pattern/page-pattern.response.js";
 // ── Editor: AI ──────────────────────────────────────────────────────
 export * from "./editor/ai/fit-text.schema.js";
 
-// ── Agent (MCP live session) ────────────────────────────────────────
-export * from "./agent/live-session.schema.js";
+// ── Agent (MCP layout session) ──────────────────────────────────────
+export * from "./agent/layout-session.schema.js";
 export * from "./agent/summary.response.js";
 export * from "./agent/layout-op.schema.js";
 export * from "./agent/layout-op.response.js";

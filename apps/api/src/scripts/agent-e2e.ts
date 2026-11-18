@@ -68,7 +68,7 @@ const main = async (): Promise<void> => {
   }
 
   const client = new Client({ name: "publix-agent-e2e", version: "0.1.0" });
-  const transport = new StreamableHTTPClientTransport(new URL(`${BASE_URL}/mcp/page-layout`), {
+  const transport = new StreamableHTTPClientTransport(new URL(`${BASE_URL}/mcp/layout`), {
     requestInit: { headers: { authorization: `Bearer ${accessToken}` } },
   });
 

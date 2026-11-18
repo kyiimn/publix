@@ -800,7 +800,7 @@ On logout, `releaseAllLocks` releases all locks across the 5 tables. Even if the
 
 ## 6. MCP Agent Authentication (OAuth 2.1)
 
-MCP 클라이언트(`/mcp/page-layout`)는 사용자 쿠키 JWT가 아니라 **OAuth 2.1 Bearer 토큰**을 사용한다.
+MCP 클라이언트(`/mcp/layout`)는 사용자 쿠키 JWT가 아니라 **OAuth 2.1 Bearer 토큰**을 사용한다.
 사용자 로그인·세션 수명주기는 이 흐름에서 **변경되지 않는다**.
 
 ### 6.1 Two credential layers
@@ -808,11 +808,11 @@ MCP 클라이언트(`/mcp/page-layout`)는 사용자 쿠키 JWT가 아니라 **O
 | 계층 | 저장 위치 | 발급·검증 |
 |---|---|---|
 | OAuth token (`oauth_token`) | DB (SHA-256 해시) | API 내장 AS — `/authorize` → `/token` |
-| Live-session key | 브라우저 메모리 only | layout-ui (서버·DB 저장 금지, C-7) |
+| Layout session key | 브라우저 메모리 only | layout-ui (서버·DB 저장 금지, C-7) |
 
 ### 6.2 Authorization flow
 
-1. MCP 클라이언트가 토큰 없이 `/mcp/page-layout` 호출 → `401` + `WWW-Authenticate: Bearer resource_metadata="…"`.
+1. MCP 클라이언트가 토큰 없이 `/mcp/layout` 호출 → `401` + `WWW-Authenticate: Bearer resource_metadata="…"`.
 2. PRM/AS 메타데이터 발견 → (DCR) `/register` → 브라우저가 `/authorize`로 이동.
 3. `/authorize`는 **읽기 전용 세션 검증**만 수행한다:
    - `AuthService.verifyAccessToken(access_token)` → 실패 시

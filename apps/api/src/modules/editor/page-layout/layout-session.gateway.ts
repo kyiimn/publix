@@ -18,14 +18,14 @@ export type LiveSocket = {
   close: (code?: number, reason?: string) => void;
 };
 
-/** Agent identity paired with a live session (never includes the session key). */
+/** Agent identity paired with a layout session (never includes the session key). */
 export type PairedAgent = {
   agentKey: string;
   name: string;
 };
 
 /** One human editor connected over WebSocket for a single layout. */
-export type LiveSession = {
+export type LayoutSession = {
   layoutUid: string;
   userUid: string;
   userName: string;
@@ -47,15 +47,15 @@ export type LiveSession = {
 /** Outcome of a server→client request, correlated to the requested payload. */
 export type LiveRequestResult<T = unknown> = ResMessage & { data?: T };
 
-/** In-memory registry + request/response correlation for live sessions (D-12). */
-export interface LiveSessionHub {
+/** In-memory registry + request/response correlation for layout sessions (D-12). */
+export interface LayoutSessionHub {
   /**
    * Registers a session; an existing socket for the same layout is replaced.
    *
    * @param session - Session to register, including the authenticated socket.
    * @throws {HttpError} Never thrown; replacement is silent by design.
    */
-  register(session: LiveSession): void;
+  register(session: LayoutSession): void;
 
   /**
    * Removes a session and fails every pending request with SESSION_UNAVAILABLE.
@@ -73,12 +73,12 @@ export interface LiveSessionHub {
   unregisterIfSocket(layoutUid: string, socket: LiveSocket): void;
 
   /**
-   * Returns the live session for a layout, if any.
+   * Returns the layout session for a layout, if any.
    *
    * @param layoutUid - Layout identifier.
    * @returns The session or `null`.
    */
-  get(layoutUid: string): LiveSession | null;
+  get(layoutUid: string): LayoutSession | null;
 
   /**
    * Sends a request to the client and resolves with its correlated response.
@@ -88,10 +88,10 @@ export interface LiveSessionHub {
    * result is returned without a second round trip.
    *
    * @typeParam T - Expected shape of `res.data`.
-   * @param layoutUid - Target live session.
+   * @param layoutUid - Target layout session.
    * @param req - Request body without `t`/`id` (the hub supplies both).
    * @returns The client response, including any typed `data`.
-   * @throws {HttpError} `SESSION_UNAVAILABLE` when no live session exists or the
+   * @throws {HttpError} `SESSION_UNAVAILABLE` when no layout session exists or the
    *   socket is not open; `IDEMPOTENCY_CONFLICT` when the key was reused with a
    *   different payload; `CLIENT_TIMEOUT` when `deadlineMs` elapses.
    */
@@ -114,7 +114,7 @@ export interface LiveSessionHub {
   /**
    * Notifies the client that a pending request was cancelled.
    *
-   * @param layoutUid - Target live session.
+   * @param layoutUid - Target layout session.
    * @param id - Request id to cancel.
    */
   cancel(layoutUid: string, id: string): void;
@@ -166,7 +166,7 @@ export interface LiveSessionHub {
    * @param agentKey - Stable agent identity (OAuth grant uid or legacy credential key).
    * @returns Sessions safe to expose to that agent.
    */
-  listByAgent(companyUid: string, agentKey: string): LiveSession[];
+  listByAgent(companyUid: string, agentKey: string): LayoutSession[];
 }
 
 type PendingEntry = {
@@ -193,7 +193,7 @@ const WS_OPEN = 1;
  *
  * @example
  * ```typescript
- * const result = await liveSessionHub.request<ApplyResult>("layout-1", {
+ * const result = await layoutSessionHub.request<ApplyResult>("layout-1", {
  *   op: "cmd.apply",
  *   args: { ops, intent },
  *   baseRevision: 12,
@@ -203,12 +203,12 @@ const WS_OPEN = 1;
  * if (!result.ok) throw new HttpError(409, "apply failed", result.code);
  * ```
  */
-export class InMemoryLiveSessionHub implements LiveSessionHub {
-  private readonly _sessions = new Map<string, LiveSession>();
+export class InMemoryLayoutSessionHub implements LayoutSessionHub {
+  private readonly _sessions = new Map<string, LayoutSession>();
   private readonly _pending = new Map<string, PendingEntry>();
   private readonly _idempotency = new Map<string, IdempotentEntry>();
 
-  register = (session: LiveSession): void => {
+  register = (session: LayoutSession): void => {
     const previous = this._sessions.get(session.layoutUid);
     if (previous !== undefined && previous.socket !== session.socket) {
       if (session.pairedAgents.size === 0 && previous.pairedAgents.size > 0) {
@@ -237,7 +237,7 @@ export class InMemoryLiveSessionHub implements LiveSessionHub {
     }
   };
 
-  get = (layoutUid: string): LiveSession | null =>
+  get = (layoutUid: string): LayoutSession | null =>
     this._sessions.get(layoutUid) ?? null;
 
   touch = (layoutUid: string): void => {
@@ -254,8 +254,8 @@ export class InMemoryLiveSessionHub implements LiveSessionHub {
     if (session !== undefined) session.pairedAgents.set(agent.agentKey, agent);
   };
 
-  listByAgent = (companyUid: string, agentKey: string): LiveSession[] => {
-    const result: LiveSession[] = [];
+  listByAgent = (companyUid: string, agentKey: string): LayoutSession[] => {
+    const result: LayoutSession[] = [];
     for (const session of this._sessions.values()) {
       if (session.companyUid !== companyUid) continue;
       if (!session.pairedAgents.has(agentKey)) continue;
@@ -328,7 +328,7 @@ export class InMemoryLiveSessionHub implements LiveSessionHub {
     if (session === undefined || session.socket.readyState !== WS_OPEN) {
       throw new HttpError(
         503,
-        "Live session is unavailable",
+        "Layout session is unavailable",
         ErrorCode.SESSION_UNAVAILABLE,
       );
     }
@@ -380,7 +380,7 @@ export class InMemoryLiveSessionHub implements LiveSessionHub {
         reject(
           error instanceof Error
             ? error
-            : new Error("Failed to send live-session request"),
+            : new Error("Failed to send layout session request"),
         );
       }
     });
@@ -396,7 +396,7 @@ export class InMemoryLiveSessionHub implements LiveSessionHub {
     return result as LiveRequestResult<T>;
   };
 
-  private _send = (session: LiveSession, frame: unknown): void => {
+  private _send = (session: LayoutSession, frame: unknown): void => {
     session.socket.send(JSON.stringify(frame));
   };
 
@@ -408,7 +408,7 @@ export class InMemoryLiveSessionHub implements LiveSessionHub {
       pending.reject(
         new HttpError(
           503,
-          `Live session ended: ${reason}`,
+          `Layout session ended: ${reason}`,
           ErrorCode.SESSION_UNAVAILABLE,
         ),
       );
@@ -442,4 +442,4 @@ const hashPayload = (req: Omit<ReqMessage, "t" | "id">): string =>
     .digest("hex");
 
 /** Process-wide hub shared by the WS gateway and the MCP tool layer. */
-export const liveSessionHub: LiveSessionHub = new InMemoryLiveSessionHub();
+export const layoutSessionHub: LayoutSessionHub = new InMemoryLayoutSessionHub();

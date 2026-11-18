@@ -3,10 +3,10 @@ import { ErrorCode } from "@publix/core";
 import type { ResMessage } from "@publix/dto";
 import { HttpError } from "@/lib/http-error";
 import {
-  InMemoryLiveSessionHub,
-  type LiveSession,
+  InMemoryLayoutSessionHub,
+  type LayoutSession,
   type LiveSocket,
-} from "./live-session.gateway";
+} from "./layout-session.gateway";
 
 type SocketHarness = { socket: LiveSocket; sent: unknown[] };
 
@@ -24,7 +24,7 @@ const createSocket = (): SocketHarness => {
   };
 };
 
-const createSession = (socket: LiveSocket, overrides: Partial<LiveSession> = {}): LiveSession => ({
+const createSession = (socket: LiveSocket, overrides: Partial<LayoutSession> = {}): LayoutSession => ({
   layoutUid: "layout-1",
   userUid: "user-1",
   userName: "tester",
@@ -50,9 +50,9 @@ const response = (id: string, data?: unknown): ResMessage => ({
   ...(data !== undefined && { data }),
 });
 
-describe("InMemoryLiveSessionHub", () => {
+describe("InMemoryLayoutSessionHub", () => {
   it("correlates a request with the client response by server-issued id", async () => {
-    const hub = new InMemoryLiveSessionHub();
+    const hub = new InMemoryLayoutSessionHub();
     const harness = createSocket();
     hub.register(createSession(harness.socket));
 
@@ -73,7 +73,7 @@ describe("InMemoryLiveSessionHub", () => {
   });
 
   it("rejects with CLIENT_TIMEOUT when the client never responds", async () => {
-    const hub = new InMemoryLiveSessionHub();
+    const hub = new InMemoryLayoutSessionHub();
     hub.register(createSession(createSocket().socket));
 
     const pending = hub.request("layout-1", {
@@ -86,7 +86,7 @@ describe("InMemoryLiveSessionHub", () => {
   });
 
   it("replays a cached result for the same idempotency key and rejects a different payload", async () => {
-    const hub = new InMemoryLiveSessionHub();
+    const hub = new InMemoryLayoutSessionHub();
     const harness = createSocket();
     hub.register(createSession(harness.socket));
 
@@ -123,7 +123,7 @@ describe("InMemoryLiveSessionHub", () => {
   });
 
   it("fails pending requests when the session unregisters", async () => {
-    const hub = new InMemoryLiveSessionHub();
+    const hub = new InMemoryLayoutSessionHub();
     hub.register(createSession(createSocket().socket));
 
     const pending = hub.request("layout-1", {
@@ -139,7 +139,7 @@ describe("InMemoryLiveSessionHub", () => {
   });
 
   it("rejects requests for an unknown or closed session", async () => {
-    const hub = new InMemoryLiveSessionHub();
+    const hub = new InMemoryLayoutSessionHub();
     await expect(
       hub.request("missing", { op: "doc.get", args: {}, deadlineMs: 10 }),
     ).rejects.toMatchObject({ code: ErrorCode.SESSION_UNAVAILABLE });
@@ -152,7 +152,7 @@ describe("InMemoryLiveSessionHub", () => {
   });
 
   it("keeps revision monotonic and tracks paired agent metadata", () => {
-    const hub = new InMemoryLiveSessionHub();
+    const hub = new InMemoryLayoutSessionHub();
     hub.register(createSession(createSocket().socket));
 
     hub.acceptState("layout-1", {
@@ -181,7 +181,7 @@ describe("InMemoryLiveSessionHub", () => {
   });
 
   it("lists a session for every paired agent key (multi-agent pairing)", () => {
-    const hub = new InMemoryLiveSessionHub();
+    const hub = new InMemoryLayoutSessionHub();
     hub.register(createSession(createSocket().socket));
 
     hub.markPaired("layout-1", { agentKey: "ag_1", name: "에이전트1" });
@@ -193,7 +193,7 @@ describe("InMemoryLiveSessionHub", () => {
   });
 
   it("isolates cancelCorrelated by agent-prefixed correlation key", async () => {
-    const hub = new InMemoryLiveSessionHub();
+    const hub = new InMemoryLayoutSessionHub();
     const harness = createSocket();
     hub.register(createSession(harness.socket));
 
@@ -226,7 +226,7 @@ describe("InMemoryLiveSessionHub", () => {
   });
 
   it("carries over the paired-agents map when a session socket is replaced", () => {
-    const hub = new InMemoryLiveSessionHub();
+    const hub = new InMemoryLayoutSessionHub();
     const first = createSocket();
     hub.register(createSession(first.socket));
     hub.markPaired("layout-1", { agentKey: "ag_1", name: "에이전트" });
