@@ -15,7 +15,7 @@ import path from 'node:path';
  * (`debugProtection`, `deadCodeInjection`) are intentionally ON:
  * - `renameGlobals` / `renameProperties` off — would break React props, TanStack route payloads, API JSON.
  * - `selfDefending` off — Vite/Rollup minifies AFTER this plugin (`enforce: "post"`), and selfDefending breaks on any post-transform.
- * - `debugProtection` ON — intentional. Discourages production DevTools inspection; one-time check only (`debugProtectionInterval: 0`, no recurring debugger loop). Accepted cost: production-side debugging is blocked.
+ * - `debugProtection` OFF — javascript-obfuscator 5.5.0 emits `arguments` inside class field initializers when ON, which rolldown (Vite 8) rejects as a spec violation (`[PARSE_ERROR] 'arguments' is not allowed in class field initializer`). Must stay off until the obfuscator/rolldown incompatibility is resolved.
  * - `deadCodeInjection` ON — intentional. Accepted cost: bundle-size overhead in exchange for stronger reverse-engineering resistance; `controlFlowFlattening` stays off to keep the runtime penalty bounded.
  * - `controlFlowFlattening` off — 30~80% performance hit + breaks function references (this._property, callbacks).
  * - `stringArrayCallsTransform` off — lengthens lookup chain, risk of undefined propagation.
@@ -30,7 +30,7 @@ const productionObfuscatorOptions: ObfuscatorOptions = {
   controlFlowFlattening: false,
   controlFlowFlatteningThreshold: 0,
   deadCodeInjection: true,
-  debugProtection: true,
+  debugProtection: false,
   debugProtectionInterval: 0,
   disableConsoleOutput: false,
   identifierNamesGenerator: 'hexadecimal',
