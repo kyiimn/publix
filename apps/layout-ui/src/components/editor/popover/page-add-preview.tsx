@@ -30,13 +30,13 @@ export type PageAddPreviewProps = {
  * @returns 미리보기와 요약 React 요소
  * @throws 이 컴포넌트는 렌더링 중 예외를 던지지 않는다.
  */
-export function PageAddPreview({
+export const PageAddPreview = ({
   previewPageData,
   editableWidth,
   columnCount,
   totalUsedWidth,
   validationError,
-}: PageAddPreviewProps): React.ReactElement {
+}: PageAddPreviewProps): React.ReactElement => {
   return (
     <div className="flex flex-col gap-2">
       <Label className="text-sm font-medium">미리보기</Label>
@@ -59,4 +59,4 @@ export function PageAddPreview({
       </div>
     </div>
   );
-}
+};

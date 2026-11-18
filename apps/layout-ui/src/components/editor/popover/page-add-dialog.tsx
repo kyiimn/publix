@@ -1,5 +1,5 @@
 /**
- * 페이지 추가 사양 다이얼로그 (docs/page-manage.md §4.1.1).
+ * 페이지 추가 사양 다이얼로그 (ARCHITECTURE.md "Page Management").
  *
  * 면번호·용지 규격·여백·단·글자/문단 스타일을 지정해 새 페이지 사양을
  * 부모에 전달한다. 폼·미리보기·검증 구조는 `PageStructDialog`를 따르되,
@@ -107,12 +107,12 @@ type PageAddDialogProps = {
  * @returns Dialog React 요소
  * @throws 이 컴포넌트는 렌더링 중 예외를 던지지 않는다.
  */
-export function PageAddDialog({
+export const PageAddDialog = ({
   open,
   onOpenChange,
   defaults,
   onSubmit,
-}: PageAddDialogProps): React.ReactElement {
+}: PageAddDialogProps): React.ReactElement => {
   const [form, setForm] = React.useState<PageAddFormValues>(() => createInitialValues(defaults));
   const [preset, setPreset] = React.useState<string>(() => findPresetName(defaults.width, defaults.height));
   const [textStyle, setTextStyle] = React.useState<TextStyle>(() => ({
@@ -267,4 +267,4 @@ export function PageAddDialog({
       </DialogContent>
     </Dialog>
   );
-}
+};

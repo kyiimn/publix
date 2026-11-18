@@ -1,5 +1,5 @@
 /**
- * 페이지 제거 확인 다이얼로그 (docs/page-manage.md §4.2).
+ * 페이지 제거 확인 다이얼로그 (ARCHITECTURE.md "Page Management").
  *
  * 일반 확인 문구와 함께, 선택한 면이 다중 면 걸침 프레임의 소유 면이거나
  * 걸침 대상이면 §6 경고 문구를 추가로 표시한다. 확인은 파괴적(destructive)
@@ -37,13 +37,13 @@ type PageRemoveConfirmProps = {
  * @returns AlertDialog React 요소
  * @throws 이 컴포넌트는 렌더링 중 예외를 던지지 않는다.
  */
-export function PageRemoveConfirm({
+export const PageRemoveConfirm = ({
   open,
   onOpenChange,
   pageNumbers,
   hasCrossPage,
   onConfirm,
-}: PageRemoveConfirmProps): React.ReactElement {
+}: PageRemoveConfirmProps): React.ReactElement => {
   const pageLabel = pageNumbers.length > 0 ? `${pageNumbers.join('·')}면` : '선택한 면';
 
   return (
@@ -70,4 +70,4 @@ export function PageRemoveConfirm({
       </AlertDialogContent>
     </AlertDialog>
   );
-}
+};

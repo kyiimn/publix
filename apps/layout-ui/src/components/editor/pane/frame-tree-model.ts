@@ -654,7 +654,7 @@ export const buildFrameTreeModel = (input: BuildFrameTreeModelInput): FrameTreeM
   // 포커스 면의 유효 번호 — `inbound.ownerPageNumber`(엔진 유효 번호)와 매칭해야 한다.
   const pages = pageData?.pages ?? [];
   const effectivePageNumbers = resolvePageEffectiveNumbers(
-    pages.map((candidate) => ({ id: candidate.id ?? '', pageNumber: candidate.pageNumber })),
+    pages.map((candidate) => ({ id: candidate.id ?? '', ...(candidate.pageNumber !== undefined && { pageNumber: candidate.pageNumber }) })),
   );
   const focusedIndex = pages.findIndex((candidate) => candidate.id === focusedPageId);
   const pageNumber = focusedIndex >= 0 ? (effectivePageNumbers[focusedIndex] ?? -1) : -1;

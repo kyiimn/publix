@@ -71,6 +71,8 @@ type PageDropHit = { pageId: string; position: 'before' | 'after' };
  * @param props.onPointerDown - 셀 포인터 다운 (드래그 시작)
  * @param props.dropIndicator - 드래그 삽입선 위치 (없으면 null)
  * @param props.registerRef - 셀 DOM 요소 등록
+ * @param props.ghostKey - ghost 셀의 고유 키(드롭 위치 계산용)
+ * @param props.registerGhostRef - ghost 셀 DOM 요소 등록
  * @returns 셀 요소
  */
 const PageCell = ({
@@ -78,27 +80,32 @@ const PageCell = ({
   active,
   selected,
   aspect,
+  ghostKey,
   onClick,
   onDoubleClick,
   onPointerDown,
   dropIndicator,
   registerRef,
+  registerGhostRef,
 }: {
   cell: PageStripCell;
   active: boolean;
   selected: boolean;
   aspect: number;
+  ghostKey: string;
   onClick: (modifiers: CellModifiers) => void;
   onDoubleClick: () => void;
   onPointerDown: (event: React.PointerEvent<HTMLButtonElement>) => void;
   dropIndicator: 'before' | 'after' | null;
   registerRef: (pageId: string, element: HTMLButtonElement | null) => void;
+  registerGhostRef: (key: string, element: HTMLDivElement | null) => void;
 }): React.ReactElement | null => {
   if (cell === null) {
     const height = Math.max(1, CELL_WIDTH_PX * aspect);
     return (
       <div
         aria-hidden
+        ref={(element): void => registerGhostRef(ghostKey, element)}
         className="rounded-none border border-dashed border-muted-foreground/30 bg-transparent"
         style={{ width: `${CELL_WIDTH_PX}px`, height: `${height}px` }}
       />
@@ -155,7 +162,7 @@ const PageCell = ({
  * - 펼침면 구성 페이지 수 선택(단면/2면/3면/4면) — 문서 spreadPages를
  *   변경하여 스트립과 편집영역 배치가 함께 갱신된다.
  * - 헤더 액션: 페이지 추가(Plus)·제거(Trash2)·면번호 편집(Hash).
- * - 단일 페이지 드래그 순서변경(v1, doc §4.3): 포인터 이동 ≥3px에서 드래그
+ * - 단일 페이지 드래그 순서변경(v1): 포인터 이동 ≥3px에서 드래그
  *   모드로 진입하며, 드래그 중에는 로컬 프리뷰(삽입선)만 표시하고 데이터·
  *   핸들러는 호출하지 않는다. 드롭 확정 시 전체 id 순서를
  *   {@link PagePaneProps.onReorderPages}로 전달한다. 다중 선택 드래그는
@@ -227,13 +234,21 @@ export const PagePane = ({
   const dropIndicatorRef = React.useRef<PageDropHit | null>(null);
   const suppressClickRef = React.useRef(false);
   const cellRefs = React.useRef<Map<string, HTMLButtonElement>>(new Map());
+  const ghostRefs = React.useRef<Map<string, HTMLDivElement>>(new Map());
   const dragCleanupRef = React.useRef<(() => void) | null>(null);
   const pagesRef = React.useRef<PageListItem[]>(pages);
   pagesRef.current = pages;
+  const rowsRef = React.useRef<Array<Array<PageStripCell>>>(rows);
+  rowsRef.current = rows;
 
   const registerRef = React.useCallback((pageId: string, element: HTMLButtonElement | null): void => {
     if (element === null) cellRefs.current.delete(pageId);
     else cellRefs.current.set(pageId, element);
+  }, []);
+
+  const registerGhostRef = React.useCallback((key: string, element: HTMLDivElement | null): void => {
+    if (element === null) ghostRefs.current.delete(key);
+    else ghostRefs.current.set(key, element);
   }, []);
 
   React.useEffect(() => () => {
@@ -246,7 +261,8 @@ export const PagePane = ({
    * 드래그 중에는 {@link dragPageId}/{@link dropIndicator}만 갱신해 삽입선을
    * 표시하고, 데이터·핸들러는 건드리지 않는다. pointerup에서 전체 id 순서를
    * 계산해 {@link PagePaneProps.onReorderPages}에 전달하고, 뒤따르는 click을
-   * 억제한다. ghost 셀은 대상에서 제외한다.
+   * 억제한다. ghost 셀은 다음 실존 페이지 앞(또는 끝)으로, 마지막 행 하단은
+   * 끝으로 매핑한다.
    *
    * @param pageId - 드래그 시작 페이지 id
    * @param event - 포인터 다운 이벤트 (좌클릭만)
@@ -274,6 +290,49 @@ export const PagePane = ({
         const position: 'before' | 'after' = clientX < rect.left + rect.width / 2 ? 'before' : 'after';
         return { pageId: page.id, position };
       }
+
+      const nextRealPageId = (row: number, col: number): string | null => {
+        const grid = rowsRef.current;
+        for (let r = row; r < grid.length; r++) {
+          const startCol = r === row ? col + 1 : 0;
+          for (let c = startCol; c < (grid[r]?.length ?? 0); c++) {
+            const cell = grid[r]?.[c];
+            if (cell && cell.id !== pageId) return cell.id;
+          }
+        }
+        return null;
+      };
+
+      let lastOtherPage: PageListItem | undefined;
+      for (let i = pagesRef.current.length - 1; i >= 0; i--) {
+        const page = pagesRef.current[i];
+        if (page && page.id !== pageId) {
+          lastOtherPage = page;
+          break;
+        }
+      }
+
+      for (const [key, element] of ghostRefs.current) {
+        const rect = element.getBoundingClientRect();
+        if (clientX < rect.left || clientX > rect.right || clientY < rect.top || clientY > rect.bottom) continue;
+        const parts = key.split('-');
+        const next = nextRealPageId(Number(parts[1]), Number(parts[2]));
+        if (next !== null) return { pageId: next, position: 'before' };
+        if (lastOtherPage) return { pageId: lastOtherPage.id, position: 'after' };
+        return null;
+      }
+
+      if (lastOtherPage === undefined) return null;
+      let maxBottom = Number.NEGATIVE_INFINITY;
+      for (const page of pagesRef.current) {
+        const element = cellRefs.current.get(page.id);
+        if (element !== undefined) maxBottom = Math.max(maxBottom, element.getBoundingClientRect().bottom);
+      }
+      for (const element of ghostRefs.current.values()) {
+        maxBottom = Math.max(maxBottom, element.getBoundingClientRect().bottom);
+      }
+      if (clientY > maxBottom) return { pageId: lastOtherPage.id, position: 'after' };
+
       return null;
     };
 
@@ -459,12 +518,14 @@ export const PagePane = ({
                     active={cell !== null && cell.id === activePageId}
                     selected={cell !== null && selectedPageIds.includes(cell.id)}
                     aspect={ghostAspect}
+                    ghostKey={`ghost-${rowIndex}-${cellIndex}`}
                     dropIndicator={
                       cell !== null && dropIndicator !== null && dropIndicator.pageId === cell.id
                         ? dropIndicator.position
                         : null
                     }
                     registerRef={registerRef}
+                    registerGhostRef={registerGhostRef}
                     onPointerDown={(event): void => {
                       if (cell !== null) handlePagePointerDown(cell.id, event);
                     }}

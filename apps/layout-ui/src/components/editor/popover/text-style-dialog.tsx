@@ -7,10 +7,9 @@ import {
   DialogFooter,
   Button,
 } from '@publix/ui';
-import { fetchApi } from '@publix/core';
-import type { FontInfoListResponse, ColorInfoListResponse } from '@publix/dto';
 import type { TextStyle, ParagraphStyle } from 'layout-element/react';
-import { TextStylePanel, type FontOption, type ColorOption } from '@/components/editor/text-style-panel';
+import { TextStylePanel } from '@/components/editor/text-style-panel';
+import { usePageStyleOptions } from './use-page-style-options';
 
 type PartialTextStyle = Partial<TextStyle>;
 type PartialParagraphStyle = Partial<ParagraphStyle>;
@@ -102,8 +101,7 @@ export function TextStyleDialog({
   const textStyleDisabled = textStyleProp === undefined;
   const paragraphStyleDisabled = paragraphStyleProp === undefined;
 
-  const [fontOptions, setFontOptions] = React.useState<FontOption[]>([]);
-  const [colorOptions, setColorOptions] = React.useState<ColorOption[]>([]);
+  const { fontOptions, colorOptions } = usePageStyleOptions(open);
 
   // ── 로컬 편집 상태 (확인 전까지 반영되지 않음) ──
   const [textTypingState, setTextTypingState] = React.useState<TextTypingState>(() =>
@@ -139,27 +137,6 @@ export function TextStyleDialog({
     setLocalTextStyle({ ...textStyleProp ?? {} });
     setLocalParagraphStyle({ ...paragraphStyleProp ?? {} });
   }, [open, selectionKey, textStyleProp, paragraphStyleProp]);
-
-  // Dialog가 열릴 때 폰트/컬러 옵션을 가져온다.
-  React.useEffect(() => {
-    if (!open) return;
-
-    void fetchApi<FontInfoListResponse>('/code/font-info?isUse=true')
-      .then((data) => {
-        if (data) {
-          setFontOptions(data.items.map((f) => ({ name: f.name })));
-        }
-      })
-      .catch(() => { });
-
-    void fetchApi<ColorInfoListResponse>('/code/color-info?isUse=true')
-      .then((data) => {
-        if (data) {
-          setColorOptions(data.items.map((c) => ({ name: c.name, cyan: c.cyan, magenta: c.magenta, yellow: c.yellow, black: c.black })));
-        }
-      })
-      .catch(() => { });
-  }, [open]);
 
   const textTypingValue: PartialTextStyle = {
     ...(textTypingState.fontSize !== null && { fontSize: textTypingState.fontSize }),

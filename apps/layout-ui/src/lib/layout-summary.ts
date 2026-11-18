@@ -119,7 +119,7 @@ const summarizePage = (page: PageData, index: number, effectiveNumber: number): 
 export const buildDocumentSummary = (data: DocumentData): DocumentSummary => {
   const pages = data.pages ?? [];
   const effective = resolvePageEffectiveNumbers(
-    pages.map((page) => ({ id: page.id ?? '', pageNumber: page.pageNumber })),
+    pages.map((page) => ({ id: page.id ?? '', ...(page.pageNumber !== undefined && { pageNumber: page.pageNumber }) })),
   );
   const summaries: PageSummary[] = [];
   for (let index = 0; index < pages.length; index++) {

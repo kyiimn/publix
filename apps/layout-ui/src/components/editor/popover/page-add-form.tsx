@@ -78,7 +78,7 @@ const PADDING_FIELDS = [
  * @returns 탭 기반 입력 폼 React 요소
  * @throws 이 컴포넌트는 렌더링 중 예외를 던지지 않는다.
  */
-export function PageAddForm({
+export const PageAddForm = ({
   value,
   onChange,
   preset,
@@ -94,7 +94,7 @@ export function PageAddForm({
   fontOptions,
   colorOptions,
   pageNumberError,
-}: PageAddFormProps): React.ReactElement {
+}: PageAddFormProps): React.ReactElement => {
   const presetLabel = preset === CUSTOM_PRESET_VALUE
     ? '사용자 정의'
     : (() => {
@@ -240,4 +240,4 @@ export function PageAddForm({
       </TabsContent>
     </Tabs>
   );
-}
+};

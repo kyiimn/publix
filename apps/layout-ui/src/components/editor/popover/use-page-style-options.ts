@@ -1,9 +1,10 @@
 /**
  * 페이지 사양/스타일 다이얼로그가 공유하는 폰트·색상 옵션 로더.
  *
- * `PageSettingDialog`·`PageStructDialog`·`PageAddDialog`가 동일하게 사용하던
- * `fetchApi('/code/font-info?isUse=true')` · `fetchApi('/code/color-info?isUse=true')`
- * 로딩 로직을 한 곳으로 모은 커스텀 훅이다. 세 번째 중복이 발생하기 전에 추출했다.
+ * `PageAddDialog`·`TextStyleDialog`의 `fetchApi('/code/font-info?isUse=true')` ·
+ * `fetchApi('/code/color-info?isUse=true')` 로딩 로직을 한 곳으로 모은 커스텀
+ * 훅이다. PageSettingDialog·PageStructDialog는 기본값 선정 등 추가 로직을
+ * 가지므로 자체 로딩을 유지한다.
  *
  * 옵션은 다이얼로그가 열릴 때만 로드하며, 다이얼로그가 닫히거나 언마운트되면
  * 늦게 도착한 응답을 무시한다. 로딩 실패는 조용히 무시한다 — 옵션이 비어 있으면
@@ -32,7 +33,7 @@ export type PageStyleOptions = {
  * @example
  * const { fontOptions, colorOptions } = usePageStyleOptions(open);
  */
-export function usePageStyleOptions(open: boolean): PageStyleOptions {
+export const usePageStyleOptions = (open: boolean): PageStyleOptions => {
   const [fontOptions, setFontOptions] = React.useState<FontOption[]>([]);
   const [colorOptions, setColorOptions] = React.useState<ColorOption[]>([]);
 
@@ -66,4 +67,4 @@ export function usePageStyleOptions(open: boolean): PageStyleOptions {
   }, [open]);
 
   return { fontOptions, colorOptions };
-}
+};

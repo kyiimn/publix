@@ -802,7 +802,7 @@ export const readDocumentScope = (
     if (byId) return byId;
     if (/^\d+$/.test(id)) {
       const effective = resolvePageEffectiveNumbers(
-        pages.map((page) => ({ id: page.id ?? '', pageNumber: page.pageNumber })),
+        pages.map((page) => ({ id: page.id ?? '', ...(page.pageNumber !== undefined && { pageNumber: page.pageNumber }) })),
       );
       const index = effective.findIndex((number) => number === Number(id));
       if (index >= 0) return pages[index] ?? null;

@@ -51,7 +51,6 @@ import type { ColumnSetting } from '@/components/editor/column-setting';
 import { computeEqualColumnWidths } from '@/components/editor/column-setting';
 import type { TextStyleSetting, ParagraphStyleSetting } from '@/components/editor/text-style';
 import {
-  assignPageNumbers,
   collectCrossPageInvolvedPageIds,
   pushDuplicateNumbers,
   toPageListItems,
@@ -62,6 +61,7 @@ import {
   applyPushedNumbers,
   insertPage,
   reorderPageAsAuto,
+  resolveNumberAssignments,
   sortPages,
   type PageData,
 } from '@/components/editor/page-edit-ops';
@@ -123,7 +123,7 @@ const logger = createLogger('LayoutEditor');
 /**
  * 페이지 배열에서 남은 프레임·문단·이미지·표 셀 내부 id를 재귀적으로 수집한다.
  *
- * 스레드 무결성 검증(doc §4.2-5)에서 `stories[].textFrameIds`가 제거된
+ * 스레드 무결성 검증에서 `stories[].textFrameIds`가 제거된
  * 페이지에 속한 프레임을 잔류 참조하는지 판별하기 위해 사용한다. 중첩
  * 프레임(`FrameData[]`)과 표(`TableData`) 셀 프레임, 단일 콘텐츠(문단/이미지)
  * id를 모두 포함한다.
@@ -276,6 +276,35 @@ type LayoutEditorProps = {
   layoutSessionLayoutUid?: string;
 };
 
+/**
+ * 문서 데이터에서 페이지 추가 다이얼로그의 기본값을 만든다.
+ *
+ * 현재 문서의 규격·여백·단·스타일을 그대로 기본값으로 삼는다.
+ * `fallbackAddDefaults`(닫힘 상태 폴백)와 `handleAddPageOpen`(flush 후 읽기)이
+ * 같은 로직을 공유한다.
+ *
+ * @param doc - 기준 문서 데이터
+ * @returns 페이지 추가 다이얼로그 기본값
+ * @throws 없음
+ */
+const buildPageAddDefaults = (doc: DocumentData): PageAddDefaults => {
+  const columns = doc.columns;
+  const numericGap = Array.isArray(doc.gap) ? (doc.gap[0] ?? 0) : doc.gap;
+  const contentWidth = doc.width - (doc.paddingLeft ?? 0) - (doc.paddingRight ?? 0);
+  return {
+    width: doc.width,
+    height: doc.height,
+    paddingTop: doc.paddingTop ?? 0,
+    paddingRight: doc.paddingRight ?? 0,
+    paddingBottom: doc.paddingBottom ?? 0,
+    paddingLeft: doc.paddingLeft ?? 0,
+    columns: Array.isArray(columns) ? [...columns] : computeEqualColumnWidths(contentWidth, columns, numericGap),
+    gap: numericGap,
+    paragraphStyle: doc.paragraphStyle,
+    textStyle: doc.textStyle,
+  };
+};
+
 export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorProps>(function LayoutEditor({
   initialPageData,
   onDirtyChange,
@@ -385,7 +414,7 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
    */
   const [pageSettingTargetIds, setPageSettingTargetIds] = React.useState<string[]>([]);
 
-  // ── 페이지 추가/제거/순서변경/면번호 편집 상태 (docs/page-manage.md §4) ──
+  // ── 페이지 추가/제거/순서변경/면번호 편집 상태 (ARCHITECTURE.md "Page Management") ──
   /** 페이지 추가 사양 다이얼로그 열림 상태. */
   const [pageAddOpen, setPageAddOpen] = React.useState(false);
   /** 페이지 추가 다이얼로그 초기값(현재 문서 사양) — 열릴 때 flush하여 채운다. */
@@ -851,6 +880,20 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
     initialPageFocus: initialEditorMetadata?.pageFocus,
     ensurePageMounted: ensureSpreadMounted,
   });
+
+  const pageNumberDialogPages = React.useMemo(
+    (): Array<{ id: string; pageNumber: number; explicit: boolean; width: number; height: number }> => {
+      const explicitById = new Map<string, boolean>();
+      for (const page of pageData.pages ?? []) {
+        if (page.id !== undefined) explicitById.set(page.id, page.pageNumber !== undefined);
+      }
+      return focusPages.map((page) => ({
+        ...page,
+        explicit: explicitById.get(page.id) ?? false,
+      }));
+    },
+    [pageData.pages, focusPages],
+  );
 
   React.useEffect(() => {
     activePageIdRef.current = activePageId;
@@ -1818,7 +1861,7 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
   }, [readElementDataSafe, pushSnapshot, onDirtyChange]);
 
   /**
-   * 페이지 배열을 새 배열로 교체해 재주입한다 (docs/page-manage.md §4 공통 절차).
+   * 페이지 배열을 새 배열로 교체해 재주입한다 (ARCHITECTURE.md "Page Management" 공통 절차).
    *
    * flush-then-read 후 `pages`만 교체한 새 `DocumentData`를 구성하고,
    * `applyProgressiveRendering` + `element.data = next`로 id 기반 reconcile과
@@ -1844,23 +1887,10 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
   }, [readElementDataSafe, pushSnapshot, onDirtyChange]);
 
   /** 페이지 추가 다이얼로그의 항상-마운트 기본값 (닫힘 상태 폴백). */
-  const fallbackAddDefaults = React.useMemo<PageAddDefaults>((): PageAddDefaults => {
-    const columns = pageData.columns;
-    const numericGap = Array.isArray(pageData.gap) ? (pageData.gap[0] ?? 0) : pageData.gap;
-    const contentWidth = pageData.width - (pageData.paddingLeft ?? 0) - (pageData.paddingRight ?? 0);
-    return {
-      width: pageData.width,
-      height: pageData.height,
-      paddingTop: pageData.paddingTop ?? 0,
-      paddingRight: pageData.paddingRight ?? 0,
-      paddingBottom: pageData.paddingBottom ?? 0,
-      paddingLeft: pageData.paddingLeft ?? 0,
-      columns: Array.isArray(columns) ? [...columns] : computeEqualColumnWidths(contentWidth, columns, numericGap),
-      gap: numericGap,
-      paragraphStyle: pageData.paragraphStyle,
-      textStyle: pageData.textStyle,
-    };
-  }, [pageData]);
+  const fallbackAddDefaults = React.useMemo<PageAddDefaults>(
+    (): PageAddDefaults => buildPageAddDefaults(pageData),
+    [pageData],
+  );
 
   /**
    * 페이지 추가 사양 다이얼로그를 연다 — flush한 문서에서 기본값을 채운다.
@@ -1872,22 +1902,7 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
     const element = layoutPageRef.current;
     if (!element) return;
     const current = readElementDataSafe(element);
-    const columns = current.columns;
-    const numericGap = Array.isArray(current.gap) ? (current.gap[0] ?? 0) : current.gap;
-    const contentWidth = current.width - (current.paddingLeft ?? 0) - (current.paddingRight ?? 0);
-    const defaults: PageAddDefaults = {
-      width: current.width,
-      height: current.height,
-      paddingTop: current.paddingTop ?? 0,
-      paddingRight: current.paddingRight ?? 0,
-      paddingBottom: current.paddingBottom ?? 0,
-      paddingLeft: current.paddingLeft ?? 0,
-      columns: Array.isArray(columns) ? [...columns] : computeEqualColumnWidths(contentWidth, columns, numericGap),
-      gap: numericGap,
-      paragraphStyle: current.paragraphStyle,
-      textStyle: current.textStyle,
-    };
-    setPageAddDefaults(defaults);
+    setPageAddDefaults(buildPageAddDefaults(current));
     setPageAddOpen(true);
   }, [readElementDataSafe]);
 
@@ -1895,7 +1910,7 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
    * 사양 다이얼로그 확인 — 새 페이지를 발급·삽입하고 포커스를 예약한다.
    *
    * `id`는 `genUUID()`로 호스트가 직접 발급하고, 면번호 지정 여부에 따라
-   * auto(활성 면 뒤)/explicit(끝 → 정렬) 삽입 위치가 갈린다(doc §4.1).
+   * auto(활성 면 뒤)/explicit(끝 → 정렬) 삽입 위치가 갈린다.
    *
    * @param spec - 새 페이지 사양
    * @returns 없음
@@ -1940,7 +1955,7 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
     if (pageIds.length === 0 || pageIds.length >= pages.length) return;
     const idsSet = new Set(pageIds);
     const involved = collectCrossPageInvolvedPageIds(
-      pages.map((page) => ({ id: page.id ?? '', pageNumber: page.pageNumber, children: page.children })),
+      pages.map((page) => ({ id: page.id ?? '', ...(page.pageNumber !== undefined && { pageNumber: page.pageNumber }), children: page.children })),
       current.spreadPages ?? 1,
       current.pageStart ?? 'right',
     );
@@ -1957,7 +1972,7 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
   /**
    * 페이지 제거 확정 — 남은 페이지를 재정렬해 커밋한다.
    *
-   * 커밋 전 스레드 무결성(doc §4.2-5)을 검증해, `stories[].textFrameIds`가 제거된
+   * 커밋 전 스레드 무결성을 검증해, `stories[].textFrameIds`가 제거된
    * 프레임을 잔류 참조하면 경고를 기록한다(자동 수정·스토리 제거는 하지 않는다).
    *
    * @returns 없음
@@ -2006,7 +2021,7 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
    * 드래그 드롭 순서 확정 — 단일 이동 검증 후 걸침 경고/적용을 수행한다.
    *
    * 걸침 관여 페이지면 확인 다이얼로그를 띄우고, 아니면 드래그 페이지를 auto로
-   * 전환해 재배치한다(doc §4.3).
+   * 전환해 재배치한다.
    *
    * @param orderedIds - 드롭 확정된 전체 페이지 id 순서
    * @returns 없음
@@ -2024,7 +2039,7 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
       && currentIds.every((id) => orderedSet.has(id));
     if (!isPermutation || !currentIds.includes(draggedPageId)) return;
     const involved = collectCrossPageInvolvedPageIds(
-      pages.map((page) => ({ id: page.id ?? '', pageNumber: page.pageNumber, children: page.children })),
+      pages.map((page) => ({ id: page.id ?? '', ...(page.pageNumber !== undefined && { pageNumber: page.pageNumber }), children: page.children })),
       current.spreadPages ?? 1,
       current.pageStart ?? 'right',
     );
@@ -2066,10 +2081,7 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
     if (!element) return;
     const current = readElementDataSafe(element);
     const pages = current.pages ?? [];
-    const assigned = assignPageNumbers(
-      pages.map((page) => ({ id: page.id ?? '', pageNumber: page.pageNumber })),
-      assignments,
-    );
+    const assigned = resolveNumberAssignments(pages, assignments);
     const effective = resolvePageEffectiveNumbers(assigned);
     const hasDuplicates = new Set(effective).size !== effective.length;
     if (hasDuplicates) {
@@ -2469,7 +2481,7 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
           <PageNumberDialog
             open={pageNumberOpen}
             onOpenChange={setPageNumberOpen}
-            pages={focusPages}
+            pages={pageNumberDialogPages}
             onConfirm={handlePageNumbersConfirm}
           />
         )}
@@ -2528,7 +2540,7 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
                   {(pendingNumbers?.pushed ?? []).length > 0 && (
                     <span className="mt-2 block">
                       {pendingNumbers?.pushed
-                        .map((push) => `${push.id}: ${push.from} → ${push.to}`)
+                        .map((push) => `${push.from}면 → ${push.to}면`)
                         .join(' · ')}
                     </span>
                   )}

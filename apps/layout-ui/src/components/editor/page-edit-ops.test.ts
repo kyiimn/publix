@@ -4,6 +4,7 @@ import {
   applyPushedNumbers,
   insertPage,
   reorderPageAsAuto,
+  resolveNumberAssignments,
   type PageData,
 } from './page-edit-ops';
 
@@ -41,6 +42,26 @@ describe('page-edit-ops', () => {
     expect(result[1]?.pageNumber).toBeUndefined();
   });
 
+  it('insertPage: explicit 문서에 auto 삽입 시 충돌을 밀기로 해소한다 ([1,2,2]→[1,2,3])', () => {
+    const pages = [makePage('p1', 1), makePage('p2', 2)];
+    const auto = makePage('pN');
+    const result = insertPage(pages, auto, 'p1');
+    expect(result.map((page) => page.id)).toEqual(['p1', 'pN', 'p2']);
+    expect(result[0]?.pageNumber).toBe(1);
+    expect(result[1]?.pageNumber).toBeUndefined();
+    expect(result[2]?.pageNumber).toBe(3); // p2가 2→3으로 밀림
+  });
+
+  it('insertPage: 공백(gap)이 있으면 auto가 그 번호를 채운다 (충돌 없음)', () => {
+    const pages = [makePage('p1', 1), makePage('p3', 3)];
+    const auto = makePage('pN');
+    const result = insertPage(pages, auto, 'p1');
+    expect(result.map((page) => page.id)).toEqual(['p1', 'pN', 'p3']);
+    expect(result[0]?.pageNumber).toBe(1);
+    expect(result[1]?.pageNumber).toBeUndefined();
+    expect(result[2]?.pageNumber).toBe(3);
+  });
+
   it('insertPage: explicit 페이지를 그 번호 위치로 정렬해 삽입한다', () => {
     const pages = [makePage('p1', 1), makePage('p3', 3)];
     const explicit = makePage('p2', 2);
@@ -49,13 +70,13 @@ describe('page-edit-ops', () => {
     expect(result.find((page) => page.id === 'p2')?.pageNumber).toBe(2);
   });
 
-  it('reorderPageAsAuto: 드래그한 페이지를 auto로 전환해 목표 순서로 배치한다', () => {
+  it('reorderPageAsAuto: 드래그한 페이지를 auto로 전환해 충돌을 밀기로 해소한다 ([1,1,2]→[1,2,3])', () => {
     const pages = [makePage('p1', 1), makePage('p2', 2), makePage('p3', 3)];
     const result = reorderPageAsAuto(pages, ['p3', 'p1', 'p2'], 'p3');
     expect(result.map((page) => page.id)).toEqual(['p3', 'p1', 'p2']);
-    expect(result[0]?.pageNumber).toBeUndefined();
-    expect(result[1]?.pageNumber).toBe(1);
-    expect(result[2]?.pageNumber).toBe(2);
+    expect(result[0]?.pageNumber).toBeUndefined(); // p3 → auto(유효 1)
+    expect(result[1]?.pageNumber).toBe(2); // p1이 1→2로 밀림
+    expect(result[2]?.pageNumber).toBe(3); // p2가 2→3으로 밀림
   });
 
   it('applyNumberAssignments: 재정렬 + auto 전환(번호 키 삭제)을 반영한다', () => {
@@ -111,5 +132,20 @@ describe('page-edit-ops', () => {
     expect(() => reorderPageAsAuto(pages, ['p1', 'p1'], 'p1')).toThrow(
       /duplicate ids/,
     );
+  });
+
+  it('resolveNumberAssignments: auto 페이지를 고정하지 않고 유효 번호로 밀어낸다', () => {
+    const pages = [makePage('p1', 1), makePage('p2')];
+    const result = resolveNumberAssignments(pages, [{ id: 'p1', pageNumber: 2 }]);
+    expect(result).toEqual([
+      { id: 'p1', pageNumber: 2 },
+      { id: 'p2' }, // auto 유지 (I-2)
+    ]);
+  });
+
+  it('applyNumberAssignments: 미편집 auto 페이지를 explicit으로 바꾸지 않는다', () => {
+    const pages = [makePage('p1', 1), makePage('p2')];
+    const result = applyNumberAssignments(pages, [{ id: 'p1', pageNumber: 2 }]);
+    expect(result.find((page) => page.id === 'p2')?.pageNumber).toBeUndefined();
   });
 });

@@ -128,6 +128,20 @@ describe('collectCrossPageInvolvedPageIds', () => {
     );
     expect(result).toEqual(new Set());
   });
+
+  it('한 페이지에 걸침 프레임이 여럿이면 최대 destCount 기준으로 대상 면을 수집한다', () => {
+    const result = collectCrossPageInvolvedPageIds(
+      [
+        { id: 'p1', pageNumber: 1, children: [crossFrame(1), crossFrame(2)] },
+        { id: 'p2', pageNumber: 2, children: [] },
+        { id: 'p3', pageNumber: 3, children: [] },
+        { id: 'p4', pageNumber: 4, children: [] },
+      ],
+      4,
+      'left',
+    );
+    expect(result).toEqual(new Set(['p1', 'p2', 'p3']));
+  });
 });
 
 describe('pushDuplicateNumbers', () => {
@@ -162,7 +176,7 @@ describe('pushDuplicateNumbers', () => {
     expect(result.pushed).toHaveLength(2);
   });
 
-  it('3. auto+explicit에서 auto→2 편집 → 편집 페이지 유지, 다른 쪽 3으로 밀림', () => {
+  it('3. explicit-explicit에서 편집 페이지를 유지하고 다른 쪽을 밀어낸다', () => {
     const result = pushDuplicateNumbers(
       [
         { id: 'p1', pageNumber: 2 },
@@ -383,5 +397,35 @@ describe('assignPageNumbers', () => {
       { id: 'p1', pageNumber: 1 },
       { id: 'p2', pageNumber: 2 },
     ]);
+  });
+
+  it('7. 편집 페이지 제거로 인한 auto 번호 하락이 없다 (초기 유효 번호 기준 삽입)', () => {
+    const result = assignPageNumbers(
+      [
+        { id: 'p1', pageNumber: 1 },
+        { id: 'p2' }, // auto → 유효 2
+      ],
+      [{ id: 'p1', pageNumber: 2 }],
+    );
+    expect(result.map((page) => page.id)).toEqual(['p1', 'p2']);
+    expect(result[0]).toEqual({ id: 'p1', pageNumber: 2 });
+    expect(result[1]).toEqual({ id: 'p2' }); // auto 유지 (I-2)
+    expect(resolvePageEffectiveNumbers(result)).toEqual([2, 3]);
+  });
+
+  it('8. 전부 auto 문서에서 한 페이지만 번호 수정해도 나머지 auto가 유지된다', () => {
+    const result = assignPageNumbers(
+      [
+        { id: 'p1' },
+        { id: 'p2' },
+        { id: 'p3' },
+      ],
+      [{ id: 'p3', pageNumber: 5 }],
+    );
+    expect(result.map((page) => page.id)).toEqual(['p1', 'p2', 'p3']);
+    expect(result[0]).toEqual({ id: 'p1' });
+    expect(result[1]).toEqual({ id: 'p2' });
+    expect(result[2]).toEqual({ id: 'p3', pageNumber: 5 });
+    expect(resolvePageEffectiveNumbers(result)).toEqual([1, 2, 5]);
   });
 });
