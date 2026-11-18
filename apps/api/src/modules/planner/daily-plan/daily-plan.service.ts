@@ -18,7 +18,7 @@ import {
 import { loadHeaderPage } from "@/modules/editor/page-layout/layout-doc-loader";
 import { InitialLayoutBuilder } from "@/modules/editor/page-layout/initial-layout-builder";
 import { createInitialPageLayout, createInitialPageLayoutsForPublish } from "@/modules/editor/page-layout/page-layout-creator";
-import { assertAdInfoOwnership, assertPageHeaderOwnership, assertPageTemplateOwnership, assertPageStructOwnership, getCompanyLimits } from "@/lib/scope-assertions";
+import { assertAdInfoOwnership, assertPageHeaderOwnership, assertPageLimitAvailable, assertPageTemplateOwnership, assertPageStructOwnership, getCompanyLimits } from "@/lib/scope-assertions";
 import type {
   CreatePagePlanRequest,
   UpdatePagePlanRequest,
@@ -136,13 +136,7 @@ export class PagePlanService {
       throw new HttpError(404, "해당 게재일의 출판 정보가 없습니다. 일일 계획을 먼저 생성해주세요.", "PUBLISH_NOT_FOUND");
     }
 
-    const { pageLimit } = await getCompanyLimits(companyUid);
-    if (pageLimit > 0) {
-      const count = await prisma.pagePlan.count({ where: { publishUid: publish.uid } });
-      if (count >= pageLimit) {
-        throw new HttpError(422, "해당 게재일의 면 수 한도를 초과했습니다.", ErrorCode.PAGE_LIMIT_EXCEEDED);
-      }
-    }
+    await assertPageLimitAvailable(companyUid, publish.uid);
 
     const data = {
       publishUid: publish.uid,

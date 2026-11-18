@@ -5,7 +5,7 @@ import { HttpError } from "@/lib/http-error";
 import { throwPrismaAsHttpError } from "@/lib/db-error";
 import { buildStorageDir, buildStoragePath } from "@publix/storage";
 import { storage } from "@/lib/storage";
-import { assertEditionOwnership } from "@/lib/scope-assertions";
+import { assertEditionOwnership, assertPageLimitAvailable } from "@/lib/scope-assertions";
 import { InitialLayoutBuilder } from "./initial-layout-builder";
 import { createInitialPageLayout } from "./page-layout-creator";
 import {
@@ -314,6 +314,8 @@ export class PageLayoutService {
     if (!publish) {
       throw new HttpError(404, "해당 게재일의 출판 정보가 없습니다. 일일 계획을 먼저 생성해주세요.", "PUBLISH_NOT_FOUND");
     }
+
+    await assertPageLimitAvailable(companyUid, publish.uid);
 
     try {
       const plan = await prisma.pagePlan.create({
