@@ -1,5 +1,6 @@
 import * as React from 'react';
-import { cn, Label, Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@publix/ui';
+import { Button, cn, Label, Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@publix/ui';
+import { Hash, Plus, Trash2 } from 'lucide-react';
 import {
   PAGE_FOCUS_MODE_OPTIONS,
   buildPageStripRows,
@@ -10,6 +11,9 @@ import {
 
 /** 스트립 셀(미니 페이지)의 고정 폭(px). 높이는 페이지 종횡비로 계산한다. */
 const CELL_WIDTH_PX = 33;
+
+/** 포인터 드래그 시작 임계값(px) — 편집기 클릭/드래그 판정 관례. */
+const PAGE_DRAG_THRESHOLD_PX = 3;
 
 export type PagePaneProps = {
   /** 페이지 목록 (문서 순서, 종횡비 포함). */
@@ -34,17 +38,29 @@ export type PagePaneProps = {
   onPageClick: (pageId: string, modifiers: { ctrl: boolean; shift: boolean }) => void;
   /** 셀 더블클릭(화면 이동) 핸들러. */
   onPageDoubleClick: (pageId: string) => void;
+  /** 페이지 추가 사양 다이얼로그 열기 핸들러. */
+  onAddPage?: () => void;
+  /** 선택된 페이지 제거 요청 핸들러 — 실제 제거·확인 다이얼로그는 호스트가 담당한다. */
+  onRemovePages?: (pageIds: string[]) => void;
+  /** 단일 페이지 드래그 드롭 확정 핸들러 — 전체 id 순서와 드래그된 페이지 id를 전달한다. */
+  onReorderPages?: (orderedPageIds: string[], draggedPageId: string) => void;
+  /** 면 번호 일괄 편집 다이얼로그 열기 핸들러. */
+  onEditPageNumbers?: () => void;
 };
 
 /** 셀 클릭 수정자 — InDesign Pages panel 관례(클릭 단일 선택, Ctrl 토글, Shift 범위). */
 type CellModifiers = { ctrl: boolean; shift: boolean };
+
+/** 드롭 삽입선 히트 — `position`은 셀 왼쪽(before)/오른쪽(after) 삽입. */
+type PageDropHit = { pageId: string; position: 'before' | 'after' };
 
 /**
  * 셀 하나(미니 페이지 또는 ghost 슬롯)를 그린다.
  *
  * 페이지 셀은 실제 종횡비(width/height)를 반영하고, ghost는 문서 기준
  * 종횡비를 사용한다. 포커스(활성)는 채움, 다중 선택은 테두리 강조로
- * 구분한다.
+ * 구분한다. 드래그 중에는 삽입선(`dropIndicator`)을 셀 좌/우 가장자리에
+ * 2px primary 선으로 표시한다.
  *
  * @param props.cell - 페이지 항목. null이면 ghost 슬롯
  * @param props.active - 포커스 페이지 여부
@@ -52,6 +68,9 @@ type CellModifiers = { ctrl: boolean; shift: boolean };
  * @param props.aspect - ghost 셀 종횡비(h/w)
  * @param props.onClick - 셀 클릭
  * @param props.onDoubleClick - 셀 더블클릭
+ * @param props.onPointerDown - 셀 포인터 다운 (드래그 시작)
+ * @param props.dropIndicator - 드래그 삽입선 위치 (없으면 null)
+ * @param props.registerRef - 셀 DOM 요소 등록
  * @returns 셀 요소
  */
 const PageCell = ({
@@ -61,6 +80,9 @@ const PageCell = ({
   aspect,
   onClick,
   onDoubleClick,
+  onPointerDown,
+  dropIndicator,
+  registerRef,
 }: {
   cell: PageStripCell;
   active: boolean;
@@ -68,6 +90,9 @@ const PageCell = ({
   aspect: number;
   onClick: (modifiers: CellModifiers) => void;
   onDoubleClick: () => void;
+  onPointerDown: (event: React.PointerEvent<HTMLButtonElement>) => void;
+  dropIndicator: 'before' | 'after' | null;
+  registerRef: (pageId: string, element: HTMLButtonElement | null) => void;
 }): React.ReactElement | null => {
   if (cell === null) {
     const height = Math.max(1, CELL_WIDTH_PX * aspect);
@@ -83,12 +108,23 @@ const PageCell = ({
   return (
     <button
       type="button"
+      ref={(element): void => registerRef(cell.id, element)}
       data-page-id={cell.id}
       title={`${cell.pageNumber}면 — 클릭: 선택, 더블클릭: 화면 이동`}
+      onPointerDown={onPointerDown}
       onClick={(event): void => onClick({ ctrl: event.ctrlKey || event.metaKey, shift: event.shiftKey })}
       onDoubleClick={(): void => onDoubleClick()}
-      className="rounded-none p-0 focus-visible:outline-1 focus-visible:outline-ring"
+      className="relative rounded-none p-0 focus-visible:outline-1 focus-visible:outline-ring"
     >
+      {dropIndicator !== null && (
+        <span
+          aria-hidden
+          className={cn(
+            'absolute inset-y-0 z-10 w-0.5 bg-primary',
+            dropIndicator === 'before' ? 'left-0' : 'right-0',
+          )}
+        />
+      )}
       <span
         className={cn(
           'flex items-center justify-center text-[10px] leading-none font-medium tabular-nums transition-colors',
@@ -118,6 +154,12 @@ const PageCell = ({
  * - 페이지 포커스 추적 방식 콤보박스 (자동/선택/조작/보기/수동).
  * - 펼침면 구성 페이지 수 선택(단면/2면/3면/4면) — 문서 spreadPages를
  *   변경하여 스트립과 편집영역 배치가 함께 갱신된다.
+ * - 헤더 액션: 페이지 추가(Plus)·제거(Trash2)·면번호 편집(Hash).
+ * - 단일 페이지 드래그 순서변경(v1, doc §4.3): 포인터 이동 ≥3px에서 드래그
+ *   모드로 진입하며, 드래그 중에는 로컬 프리뷰(삽입선)만 표시하고 데이터·
+ *   핸들러는 호출하지 않는다. 드롭 확정 시 전체 id 순서를
+ *   {@link PagePaneProps.onReorderPages}로 전달한다. 다중 선택 드래그는
+ *   지원하지 않는다.
  *
  * @param props - {@link PagePaneProps}
  * @returns 페이지 패널 요소
@@ -135,6 +177,10 @@ const PageCell = ({
  *   onModeChange={focus.setMode}
  *   onPageClick={handlePageCellClick}
  *   onPageDoubleClick={(id) => { focus.focusPage(id); focus.revealPage(id); }}
+ *   onAddPage={() => setPageAddOpen(true)}
+ *   onRemovePages={requestRemovePages}
+ *   onReorderPages={handleReorderPages}
+ *   onEditPageNumbers={() => setPageNumberOpen(true)}
  * />
  */
 export const PagePane = ({
@@ -149,6 +195,10 @@ export const PagePane = ({
   onModeChange,
   onPageClick,
   onPageDoubleClick,
+  onAddPage,
+  onRemovePages,
+  onReorderPages,
+  onEditPageNumbers,
 }: PagePaneProps): React.ReactElement => {
   const modeItems = React.useMemo(
     () => PAGE_FOCUS_MODE_OPTIONS.map((option) => ({ value: option.value, label: option.label })),
@@ -170,6 +220,118 @@ export const PagePane = ({
 
   const rootRef = React.useRef<HTMLDivElement>(null);
 
+  // ── 드래그 상태 (로컬 프리뷰만 — 데이터/핸들러 호출 없음) ─────────────
+  const [dragPageId, setDragPageId] = React.useState<string | null>(null);
+  const [dropIndicator, setDropIndicator] = React.useState<PageDropHit | null>(null);
+  const dragPageIdRef = React.useRef<string | null>(null);
+  const dropIndicatorRef = React.useRef<PageDropHit | null>(null);
+  const suppressClickRef = React.useRef(false);
+  const cellRefs = React.useRef<Map<string, HTMLButtonElement>>(new Map());
+  const dragCleanupRef = React.useRef<(() => void) | null>(null);
+  const pagesRef = React.useRef<PageListItem[]>(pages);
+  pagesRef.current = pages;
+
+  const registerRef = React.useCallback((pageId: string, element: HTMLButtonElement | null): void => {
+    if (element === null) cellRefs.current.delete(pageId);
+    else cellRefs.current.set(pageId, element);
+  }, []);
+
+  React.useEffect(() => () => {
+    dragCleanupRef.current?.();
+  }, []);
+
+  /**
+   * 단일 페이지 드래그 시작 — 이동 임계값(≥3px) 이후 드래그 모드로 진입한다.
+   *
+   * 드래그 중에는 {@link dragPageId}/{@link dropIndicator}만 갱신해 삽입선을
+   * 표시하고, 데이터·핸들러는 건드리지 않는다. pointerup에서 전체 id 순서를
+   * 계산해 {@link PagePaneProps.onReorderPages}에 전달하고, 뒤따르는 click을
+   * 억제한다. ghost 셀은 대상에서 제외한다.
+   *
+   * @param pageId - 드래그 시작 페이지 id
+   * @param event - 포인터 다운 이벤트 (좌클릭만)
+   * @returns 없음
+   * @throws 없음
+   */
+  const handlePagePointerDown = React.useCallback((pageId: string, event: React.PointerEvent<HTMLButtonElement>): void => {
+    if (event.button !== 0) return;
+    if (typeof onReorderPages !== 'function') return;
+    if (pagesRef.current.length < 2) return;
+    dragCleanupRef.current?.();
+
+    const startX = event.clientX;
+    const startY = event.clientY;
+    let dragging = false;
+    let finished = false;
+
+    const findDrop = (clientX: number, clientY: number): PageDropHit | null => {
+      for (const page of pagesRef.current) {
+        if (page.id === pageId) continue;
+        const element = cellRefs.current.get(page.id);
+        if (element === undefined) continue;
+        const rect = element.getBoundingClientRect();
+        if (clientX < rect.left || clientX > rect.right || clientY < rect.top || clientY > rect.bottom) continue;
+        const position: 'before' | 'after' = clientX < rect.left + rect.width / 2 ? 'before' : 'after';
+        return { pageId: page.id, position };
+      }
+      return null;
+    };
+
+    const cleanup = (): void => {
+      if (finished) return;
+      finished = true;
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', onUp);
+      window.removeEventListener('pointercancel', onUp);
+      dragPageIdRef.current = null;
+      dropIndicatorRef.current = null;
+      dragCleanupRef.current = null;
+      setDragPageId(null);
+      setDropIndicator(null);
+    };
+
+    const onMove = (moveEvent: PointerEvent): void => {
+      if (!dragging) {
+        const dx = Math.abs(moveEvent.clientX - startX);
+        const dy = Math.abs(moveEvent.clientY - startY);
+        if (dx < PAGE_DRAG_THRESHOLD_PX && dy < PAGE_DRAG_THRESHOLD_PX) return;
+        dragging = true;
+        dragPageIdRef.current = pageId;
+        setDragPageId(pageId);
+      }
+      const drop = findDrop(moveEvent.clientX, moveEvent.clientY);
+      dropIndicatorRef.current = drop;
+      setDropIndicator(drop);
+    };
+
+    const onUp = (): void => {
+      const draggedId = dragPageIdRef.current;
+      const drop = dropIndicatorRef.current;
+      const didDrag = dragging;
+      cleanup();
+      if (!didDrag) return;
+      suppressClickRef.current = true;
+      window.setTimeout(() => {
+        suppressClickRef.current = false;
+      }, 0);
+      if (draggedId === null || drop === null) return;
+      const current = pagesRef.current;
+      const rest = current.filter((page) => page.id !== draggedId);
+      if (rest.length === current.length) return; // 드래그 id가 목록에 없음
+      const restTargetIndex = rest.findIndex((page) => page.id === drop.pageId);
+      if (restTargetIndex === -1) return;
+      const insertAt = restTargetIndex + (drop.position === 'after' ? 1 : 0);
+      const orderedPageIds = rest.map((page) => page.id);
+      orderedPageIds.splice(insertAt, 0, draggedId);
+      onReorderPages(orderedPageIds, draggedId);
+    };
+
+    dragCleanupRef.current = cleanup;
+    window.addEventListener('pointermove', onMove);
+    window.addEventListener('pointerup', onUp);
+    window.addEventListener('pointercancel', onUp);
+  }, [onReorderPages]);
+
   // 편집영역 스크롤/클릭으로 포커스가 바뀔 때, 해당 셀이 스트립의 보이는
   // 영역 밖이면 사이드바를 자동 스크롤해 노출한다 (이미 보이면 이동하지 않는다).
   React.useEffect(() => {
@@ -186,6 +348,8 @@ export const PagePane = ({
       : cellRect.bottom - rootRect.bottom;
     root.scrollBy({ top: delta, behavior: 'smooth' });
   }, [activePageId]);
+
+  const removeDisabled = selectedPageIds.length === 0 || selectedPageIds.length >= pages.length;
 
   return (
     <div className="flex h-full flex-col gap-3 p-3">
@@ -213,9 +377,47 @@ export const PagePane = ({
       </div>
 
       <div className="flex items-center justify-between">
-        <Label className="text-xs font-medium text-muted-foreground">
-          페이지 {pages.length > 0 ? `(${pages.length}면)` : ''}
-        </Label>
+        <div className="flex items-center gap-0.5">
+          <Label className="text-xs font-medium text-muted-foreground">
+            페이지 {pages.length > 0 ? `(${pages.length}면)` : ''}
+          </Label>
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon"
+            className="size-7"
+            title="페이지 추가"
+            aria-label="페이지 추가"
+            onClick={onAddPage}
+            disabled={typeof onAddPage !== 'function'}
+          >
+            <Plus className="size-4" />
+          </Button>
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon"
+            className="size-7 text-destructive hover:text-destructive"
+            title="선택한 페이지 삭제"
+            aria-label="선택한 페이지 삭제"
+            onClick={(): void => onRemovePages?.([...selectedPageIds])}
+            disabled={removeDisabled || typeof onRemovePages !== 'function'}
+          >
+            <Trash2 className="size-4" />
+          </Button>
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon"
+            className="size-7"
+            title="면 번호 수정"
+            aria-label="면 번호 수정"
+            onClick={onEditPageNumbers}
+            disabled={typeof onEditPageNumbers !== 'function'}
+          >
+            <Hash className="size-4" />
+          </Button>
+        </div>
         <div className="flex items-center gap-1.5">
           <Label htmlFor="page-pane-spread" className="text-xs text-muted-foreground">펼침면</Label>
           <Select
@@ -237,7 +439,10 @@ export const PagePane = ({
         </div>
       </div>
 
-      <div ref={rootRef} className="min-h-0 flex-1 overflow-y-auto">
+      <div
+        ref={rootRef}
+        className={cn('min-h-0 flex-1 overflow-y-auto', dragPageId !== null && 'cursor-grabbing')}
+      >
         {pages.length === 0 ? (
           <p className="text-xs text-muted-foreground">페이지가 없습니다.</p>
         ) : (
@@ -254,8 +459,22 @@ export const PagePane = ({
                     active={cell !== null && cell.id === activePageId}
                     selected={cell !== null && selectedPageIds.includes(cell.id)}
                     aspect={ghostAspect}
+                    dropIndicator={
+                      cell !== null && dropIndicator !== null && dropIndicator.pageId === cell.id
+                        ? dropIndicator.position
+                        : null
+                    }
+                    registerRef={registerRef}
+                    onPointerDown={(event): void => {
+                      if (cell !== null) handlePagePointerDown(cell.id, event);
+                    }}
                     onClick={(modifiers): void => {
-                      if (cell !== null) onPageClick(cell.id, modifiers);
+                      if (cell === null) return;
+                      if (suppressClickRef.current) {
+                        suppressClickRef.current = false;
+                        return;
+                      }
+                      onPageClick(cell.id, modifiers);
                     }}
                     onDoubleClick={(): void => {
                       if (cell !== null) onPageDoubleClick(cell.id);

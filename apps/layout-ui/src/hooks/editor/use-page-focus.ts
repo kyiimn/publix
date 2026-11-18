@@ -114,9 +114,10 @@ export const usePageFocus = ({
   const applyFocusFromElement = React.useCallback((page: LayoutPageElement): void => {
     setFocus((prev) => {
       if (prev.pageId === page.id) return prev;
-      return { pageId: page.id, pageNumber: page.pageNumber ?? null };
+      const listItem = pages.find((candidate) => candidate.id === page.id);
+      return { pageId: page.id, pageNumber: listItem?.pageNumber ?? null };
     });
-  }, []);
+  }, [pages]);
 
   // 포커스 유효성 — 초기 복원(저장 pageId → pageNumber → 첫 페이지)과
   // 포커스 페이지 삭제 후 폴백을 하나의 효과로 처리한다.

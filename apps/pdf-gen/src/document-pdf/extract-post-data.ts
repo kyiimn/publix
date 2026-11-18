@@ -5,6 +5,7 @@ import {
   FontLoaderEngineImpl,
   ColorRegistryEngineImpl,
   normalizeDocumentData,
+  resolvePageEffectiveNumbers,
   type DocumentData,
   type PageData,
   type PrintPostData,
@@ -96,19 +97,22 @@ const releaseInlinedImageUris = (page: PageData): void => {
  * 캡처하지 않게 하여, 반환 시점에 그 참조들이 전부 정리되게 하는 것이다.
  *
  * @param builtPages - 빌드된 면 배열 (스트림이 소진하며 참조를 해제한다)
+ * @param snippetsByPage - 유효 면 번호 → 걸침 프레임 인쇄 스니펫 매핑
+ * @param pageNumbers - `builtPages`와 인덱스 정렬된 유효 면 번호 배열
  * @returns 페이지 순서를 보존한 PagePostData 비동기 제너레이터
  */
 const createPageStream = (
   builtPages: (BuiltPage | undefined)[],
   snippetsByPage: Map<number, PageCrossPageSnippet[]>,
+  pageNumbers: number[],
 ): AsyncGenerator<PagePostData> =>
   (async function* pageStream(): AsyncGenerator<PagePostData> {
     for (let index = 0; index < builtPages.length; index++) {
       let built: BuiltPage | undefined = builtPages[index];
-      if (built === undefined) continue;
+      const pageNumber = pageNumbers[index];
+      if (built === undefined || pageNumber === undefined) continue;
       // yield 전 참조 해제 — 소비자가 이 면을 처리하는 동안 엔진이 GC 대상이 된다
       builtPages[index] = undefined;
-      const pageNumber = built.page.pageNumber ?? index + 1;
       const snippets = snippetsByPage.get(pageNumber);
       const pagePost: PagePostData = {
         widthMm: built.page.width,
@@ -264,5 +268,11 @@ export const extractPostData = async (options: ExtractPostDataOptions): Promise<
   // ⑥ 면별 지연 열거 반환 — 이 시점에 doc/docEngine 스코프 참조는 종료되고,
   //    스트림은 builtPages만 캡처한다. 소비가 진행되며 면 엔진이 순차 해제된다.
   logger.log('printPostData stream ready', { pageCount: builtPages.length });
-  return { pages: createPageStream(builtPages, snippetsByPage) };
+  const pageNumbers = resolvePageEffectiveNumbers(
+    builtPages.map((built) => ({
+      id: built.page.id ?? '',
+      ...(built.page.pageNumber !== undefined && { pageNumber: built.page.pageNumber }),
+    })),
+  );
+  return { pages: createPageStream(builtPages, snippetsByPage, pageNumbers) };
 };

@@ -14,6 +14,8 @@ import {
   LayoutDocument,
   LayoutProvider,
   EditManager,
+  genUUID,
+  resolvePageEffectiveNumbers,
   type LayoutDocumentElement,
   type LayoutPageElement,
   type DocumentData,
@@ -22,6 +24,7 @@ import {
   type TextStyle,
   type FramePosition,
   type EditManagerEvent,
+  type FrameData,
 } from 'layout-element/react';
 import { ColorRegistry, FontLoader, LayoutFrameElement } from 'layout-element';
 import { readPageDataFlushed } from '@/lib/read-page-data';
@@ -39,9 +42,29 @@ import {
   FrameStyleDialog,
   ImageStyleDialog,
   TdStyleDialog,
+  PageAddDialog,
+  PageNumberDialog,
+  PageRemoveConfirm,
 } from '@/components/editor/popover';
+import type { PageAddSpec, PageAddDefaults, PageNumberEdit } from '@/components/editor/popover';
 import type { ColumnSetting } from '@/components/editor/column-setting';
+import { computeEqualColumnWidths } from '@/components/editor/column-setting';
 import type { TextStyleSetting, ParagraphStyleSetting } from '@/components/editor/text-style';
+import {
+  assignPageNumbers,
+  collectCrossPageInvolvedPageIds,
+  pushDuplicateNumbers,
+  toPageListItems,
+  type PageNumberPush,
+} from '@/components/editor/page-focus';
+import {
+  applyNumberAssignments,
+  applyPushedNumbers,
+  insertPage,
+  reorderPageAsAuto,
+  sortPages,
+  type PageData,
+} from '@/components/editor/page-edit-ops';
 import { EditorSidebar, PlaceGunPanel, type EditorSidebarHandle, type PagePaneProps } from '@/components/editor/pane';
 import { ZoomBar, type ZoomMode } from '@/components/editor/zoom-bar';
 import { ThreadStatusChip } from '@/components/editor/thread-status-chip';
@@ -75,6 +98,8 @@ import {
   stripRoleForcedLocks,
   buildSelectionKey,
   computeFrameDimensions,
+  isTableData,
+  isSingleContent,
 } from '@/components/editor/layout-editor-utils';
 import { type LayoutEditorRole } from '@/components/editor/frame-role';
 import { EditorContextMenu } from '@/components/editor/editor-context-menu';
@@ -92,6 +117,43 @@ import { useInsertContextMenu } from '@/hooks/editor/use-insert-context-menu';
 import type { EditorMetadata } from '@/lib/editor-metadata';
 
 const logger = createLogger('LayoutEditor');
+
+
+
+/**
+ * 페이지 배열에서 남은 프레임·문단·이미지·표 셀 내부 id를 재귀적으로 수집한다.
+ *
+ * 스레드 무결성 검증(doc §4.2-5)에서 `stories[].textFrameIds`가 제거된
+ * 페이지에 속한 프레임을 잔류 참조하는지 판별하기 위해 사용한다. 중첩
+ * 프레임(`FrameData[]`)과 표(`TableData`) 셀 프레임, 단일 콘텐츠(문단/이미지)
+ * id를 모두 포함한다.
+ *
+ * @param pages - 제거 후 남은 페이지 배열
+ * @returns 남은 페이지의 모든 프레임·콘텐츠 id 집합
+ * @throws 없음
+ */
+const collectRemainingFrameIds = (pages: ReadonlyArray<PageData>): Set<string> => {
+  const ids = new Set<string>();
+  const walk = (frame: FrameData): void => {
+    if (frame.id !== undefined) ids.add(frame.id);
+    const children = frame.children;
+    if (Array.isArray(children)) {
+      for (const child of children) walk(child);
+    } else if (isTableData(children)) {
+      for (const row of children.children ?? []) {
+        for (const cell of row.children) {
+          for (const child of cell.children) walk(child);
+        }
+      }
+    } else if (isSingleContent(children)) {
+      if (children.id !== undefined) ids.add(children.id);
+    }
+  };
+  for (const page of pages) {
+    for (const frame of page.children ?? []) walk(frame);
+  }
+  return ids;
+};
 
 /**
  * 문서 콘텐츠 크기 측정 값의 동등 판정 오차(mm).
@@ -322,6 +384,32 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
    * 패널 다중 선택이 있으면 그 목록, 없으면 포커스 페이지 단일.
    */
   const [pageSettingTargetIds, setPageSettingTargetIds] = React.useState<string[]>([]);
+
+  // ── 페이지 추가/제거/순서변경/면번호 편집 상태 (docs/page-manage.md §4) ──
+  /** 페이지 추가 사양 다이얼로그 열림 상태. */
+  const [pageAddOpen, setPageAddOpen] = React.useState(false);
+  /** 페이지 추가 다이얼로그 초기값(현재 문서 사양) — 열릴 때 flush하여 채운다. */
+  const [pageAddDefaults, setPageAddDefaults] = React.useState<PageAddDefaults | null>(null);
+  /** 면 번호 일괄 편집 다이얼로그 열림 상태. */
+  const [pageNumberOpen, setPageNumberOpen] = React.useState(false);
+  /** 제거 확인 대상 (ids·유효 면번호·걸침 경고 여부). */
+  const [pendingRemove, setPendingRemove] = React.useState<{
+    ids: string[];
+    pageNumbers: number[];
+    hasCrossPage: boolean;
+  } | null>(null);
+  /** 순서변경 걸침 경고 대기 (드롭 확정된 전체 id 순서 + 드래그된 페이지 id). */
+  const [pendingReorder, setPendingReorder] = React.useState<{
+    orderedIds: string[];
+    draggedPageId: string;
+  } | null>(null);
+  /** 면번호 중복 밀기 확인 대기 (배정·밀림 내역). */
+  const [pendingNumbers, setPendingNumbers] = React.useState<{
+    pages: Array<{ id: string; pageNumber?: number }>;
+    pushed: PageNumberPush[];
+  } | null>(null);
+  /** 페이지 추가 후 포커스할 신규 페이지 id (focusPages 반영 시 1회 소비). */
+  const pendingFocusPageIdRef = React.useRef<string | null>(null);
 
   const [columnSetting, setColumnSetting] = React.useState<ColumnSetting>(() =>
     extractColumnSetting(pageData),
@@ -1729,6 +1817,298 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
     onDirtyChange?.();
   }, [readElementDataSafe, pushSnapshot, onDirtyChange]);
 
+  /**
+   * 페이지 배열을 새 배열로 교체해 재주입한다 (docs/page-manage.md §4 공통 절차).
+   *
+   * flush-then-read 후 `pages`만 교체한 새 `DocumentData`를 구성하고,
+   * `applyProgressiveRendering` + `element.data = next`로 id 기반 reconcile과
+   * `layout()`을 수행한다. 변경분은 undo 스냅샷에 push되고 dirty 신호를 발화한다.
+   * `current`/`current.pages`를 mutate하지 않는다.
+   *
+   * @param nextPages - 교체할 전체 페이지 배열 (새 배열)
+   * @returns 없음
+   * @throws 없음
+   */
+  const commitPages = React.useCallback((nextPages: PageData[]): void => {
+    const element = layoutPageRef.current;
+    if (!element) return;
+    const current = readElementDataSafe(element);
+    const next: DocumentData = { ...current, pages: nextPages };
+    applyProgressiveRendering(element, next);
+    element.data = next;
+    const applied = readElementDataSafe(element);
+    lastSyncedElementDataRef.current = applied;
+    setDocumentData(applied);
+    pushSnapshot(applied);
+    onDirtyChange?.();
+  }, [readElementDataSafe, pushSnapshot, onDirtyChange]);
+
+  /** 페이지 추가 다이얼로그의 항상-마운트 기본값 (닫힘 상태 폴백). */
+  const fallbackAddDefaults = React.useMemo<PageAddDefaults>((): PageAddDefaults => {
+    const columns = pageData.columns;
+    const numericGap = Array.isArray(pageData.gap) ? (pageData.gap[0] ?? 0) : pageData.gap;
+    const contentWidth = pageData.width - (pageData.paddingLeft ?? 0) - (pageData.paddingRight ?? 0);
+    return {
+      width: pageData.width,
+      height: pageData.height,
+      paddingTop: pageData.paddingTop ?? 0,
+      paddingRight: pageData.paddingRight ?? 0,
+      paddingBottom: pageData.paddingBottom ?? 0,
+      paddingLeft: pageData.paddingLeft ?? 0,
+      columns: Array.isArray(columns) ? [...columns] : computeEqualColumnWidths(contentWidth, columns, numericGap),
+      gap: numericGap,
+      paragraphStyle: pageData.paragraphStyle,
+      textStyle: pageData.textStyle,
+    };
+  }, [pageData]);
+
+  /**
+   * 페이지 추가 사양 다이얼로그를 연다 — flush한 문서에서 기본값을 채운다.
+   *
+   * @returns 없음
+   * @throws 없음
+   */
+  const handleAddPageOpen = React.useCallback((): void => {
+    const element = layoutPageRef.current;
+    if (!element) return;
+    const current = readElementDataSafe(element);
+    const columns = current.columns;
+    const numericGap = Array.isArray(current.gap) ? (current.gap[0] ?? 0) : current.gap;
+    const contentWidth = current.width - (current.paddingLeft ?? 0) - (current.paddingRight ?? 0);
+    const defaults: PageAddDefaults = {
+      width: current.width,
+      height: current.height,
+      paddingTop: current.paddingTop ?? 0,
+      paddingRight: current.paddingRight ?? 0,
+      paddingBottom: current.paddingBottom ?? 0,
+      paddingLeft: current.paddingLeft ?? 0,
+      columns: Array.isArray(columns) ? [...columns] : computeEqualColumnWidths(contentWidth, columns, numericGap),
+      gap: numericGap,
+      paragraphStyle: current.paragraphStyle,
+      textStyle: current.textStyle,
+    };
+    setPageAddDefaults(defaults);
+    setPageAddOpen(true);
+  }, [readElementDataSafe]);
+
+  /**
+   * 사양 다이얼로그 확인 — 새 페이지를 발급·삽입하고 포커스를 예약한다.
+   *
+   * `id`는 `genUUID()`로 호스트가 직접 발급하고, 면번호 지정 여부에 따라
+   * auto(활성 면 뒤)/explicit(끝 → 정렬) 삽입 위치가 갈린다(doc §4.1).
+   *
+   * @param spec - 새 페이지 사양
+   * @returns 없음
+   * @throws 없음
+   */
+  const handleAddPage = React.useCallback((spec: PageAddSpec): void => {
+    const element = layoutPageRef.current;
+    if (!element) return;
+    const current = readElementDataSafe(element);
+    const newId = genUUID();
+    const newPage: PageData = {
+      id: newId,
+      ...(spec.pageNumber !== undefined && { pageNumber: spec.pageNumber }),
+      width: spec.width,
+      height: spec.height,
+      paddingTop: spec.paddingTop,
+      paddingRight: spec.paddingRight,
+      paddingBottom: spec.paddingBottom,
+      paddingLeft: spec.paddingLeft,
+      columns: spec.columns,
+      gap: spec.gap,
+      paragraphStyle: spec.paragraphStyle,
+      textStyle: spec.textStyle,
+      children: [],
+    };
+    commitPages(insertPage(current.pages ?? [], newPage, activePageIdRef.current));
+    pendingFocusPageIdRef.current = newId;
+  }, [readElementDataSafe, commitPages]);
+
+  /**
+   * 선택 페이지 제거 요청 — 걸침 경고 여부를 계산해 확인 다이얼로그를 연다.
+   *
+   * @param pageIds - 제거 대상 페이지 id 목록
+   * @returns 없음
+   * @throws 없음
+   */
+  const requestRemovePages = React.useCallback((pageIds: string[]): void => {
+    const element = layoutPageRef.current;
+    if (!element) return;
+    const current = readElementDataSafe(element);
+    const pages = current.pages ?? [];
+    if (pageIds.length === 0 || pageIds.length >= pages.length) return;
+    const idsSet = new Set(pageIds);
+    const involved = collectCrossPageInvolvedPageIds(
+      pages.map((page) => ({ id: page.id ?? '', pageNumber: page.pageNumber, children: page.children })),
+      current.spreadPages ?? 1,
+      current.pageStart ?? 'right',
+    );
+    const pageNumbers = toPageListItems(pages)
+      .filter((item) => idsSet.has(item.id))
+      .map((item) => item.pageNumber);
+    setPendingRemove({
+      ids: [...pageIds],
+      pageNumbers,
+      hasCrossPage: pageIds.some((id) => involved.has(id)),
+    });
+  }, [readElementDataSafe]);
+
+  /**
+   * 페이지 제거 확정 — 남은 페이지를 재정렬해 커밋한다.
+   *
+   * 커밋 전 스레드 무결성(doc §4.2-5)을 검증해, `stories[].textFrameIds`가 제거된
+   * 프레임을 잔류 참조하면 경고를 기록한다(자동 수정·스토리 제거는 하지 않는다).
+   *
+   * @returns 없음
+   * @throws 없음
+   */
+  const handleRemovePagesConfirm = React.useCallback((): void => {
+    if (pendingRemove === null) return;
+    const ids = pendingRemove.ids;
+    const element = layoutPageRef.current;
+    if (!element) {
+      setPendingRemove(null);
+      return;
+    }
+    const current = readElementDataSafe(element);
+    const pages = current.pages ?? [];
+    if (ids.length === 0 || ids.length >= pages.length) {
+      setPendingRemove(null);
+      return;
+    }
+    const idsSet = new Set(ids);
+    const filtered = pages.filter((page) => !idsSet.has(page.id ?? ''));
+    const remaining = collectRemainingFrameIds(filtered);
+    const missingStoryIds: string[] = [];
+    const missingFrameIds: string[] = [];
+    for (const story of current.stories ?? []) {
+      let storyMissing = false;
+      for (const textFrameId of story.textFrameIds ?? []) {
+        if (textFrameId !== undefined && textFrameId !== '' && !remaining.has(textFrameId)) {
+          missingFrameIds.push(textFrameId);
+          storyMissing = true;
+        }
+      }
+      if (storyMissing && story.id !== undefined) missingStoryIds.push(story.id);
+    }
+    if (missingFrameIds.length > 0) {
+      logger.warn('페이지 제거 후 스레드가 사라진 프레임을 참조합니다', {
+        storyIds: missingStoryIds,
+        missingFrameIds,
+      });
+    }
+    commitPages(sortPages(filtered));
+    setPendingRemove(null);
+  }, [pendingRemove, readElementDataSafe, commitPages]);
+
+  /**
+   * 드래그 드롭 순서 확정 — 단일 이동 검증 후 걸침 경고/적용을 수행한다.
+   *
+   * 걸침 관여 페이지면 확인 다이얼로그를 띄우고, 아니면 드래그 페이지를 auto로
+   * 전환해 재배치한다(doc §4.3).
+   *
+   * @param orderedIds - 드롭 확정된 전체 페이지 id 순서
+   * @returns 없음
+   * @throws 없음
+   */
+  const handleReorderPages = React.useCallback((orderedIds: string[], draggedPageId: string): void => {
+    const element = layoutPageRef.current;
+    if (!element) return;
+    const current = readElementDataSafe(element);
+    const pages = current.pages ?? [];
+    const currentIds = pages.map((page) => page.id ?? '');
+    const orderedSet = new Set(orderedIds);
+    const isPermutation = orderedSet.size === currentIds.length
+      && currentIds.length === orderedIds.length
+      && currentIds.every((id) => orderedSet.has(id));
+    if (!isPermutation || !currentIds.includes(draggedPageId)) return;
+    const involved = collectCrossPageInvolvedPageIds(
+      pages.map((page) => ({ id: page.id ?? '', pageNumber: page.pageNumber, children: page.children })),
+      current.spreadPages ?? 1,
+      current.pageStart ?? 'right',
+    );
+    if (involved.has(draggedPageId)) {
+      setPendingReorder({ orderedIds, draggedPageId });
+      return;
+    }
+    commitPages(reorderPageAsAuto(pages, orderedIds, draggedPageId));
+  }, [readElementDataSafe, commitPages]);
+
+  /**
+   * 순서변경 걸침 경고 확인 — 드래그 페이지를 auto로 전환해 재배치한다.
+   *
+   * @returns 없음
+   * @throws 없음
+   */
+  const handleReorderConfirm = React.useCallback((): void => {
+    if (pendingReorder === null) return;
+    const { orderedIds, draggedPageId } = pendingReorder;
+    const element = layoutPageRef.current;
+    setPendingReorder(null);
+    if (!element) return;
+    const current = readElementDataSafe(element);
+    const pages = current.pages ?? [];
+    const currentIds = pages.map((page) => page.id ?? '');
+    if (!currentIds.includes(draggedPageId) || orderedIds.length !== currentIds.length) return;
+    commitPages(reorderPageAsAuto(pages, orderedIds, draggedPageId));
+  }, [pendingReorder, readElementDataSafe, commitPages]);
+
+  /**
+   * 면 번호 수정 확정 — 배정 후 중복이면 밀기 확인, 아니면 즉시 적용한다.
+   *
+   * @param assignments - 다이얼로그에서 받은 배정 목록
+   * @returns 없음
+   * @throws 없음
+   */
+  const handlePageNumbersConfirm = React.useCallback((assignments: PageNumberEdit[]): void => {
+    const element = layoutPageRef.current;
+    if (!element) return;
+    const current = readElementDataSafe(element);
+    const pages = current.pages ?? [];
+    const assigned = assignPageNumbers(
+      pages.map((page) => ({ id: page.id ?? '', pageNumber: page.pageNumber })),
+      assignments,
+    );
+    const effective = resolvePageEffectiveNumbers(assigned);
+    const hasDuplicates = new Set(effective).size !== effective.length;
+    if (hasDuplicates) {
+      const editedIds = new Set(assignments.map((assignment) => assignment.id));
+      const result = pushDuplicateNumbers(assigned, editedIds);
+      setPendingNumbers({ pages: result.pages, pushed: result.pushed });
+      return;
+    }
+    commitPages(applyNumberAssignments(pages, assignments));
+  }, [readElementDataSafe, commitPages]);
+
+  /**
+   * 면 번호 밀기 확인 — 밀린 배정을 원본 페이지에 반영해 커밋한다.
+   *
+   * @returns 없음
+   * @throws 없음
+   */
+  const handlePushNumbersConfirm = React.useCallback((): void => {
+    if (pendingNumbers === null) return;
+    const pushed = pendingNumbers;
+    const element = layoutPageRef.current;
+    setPendingNumbers(null);
+    if (!element) return;
+    const current = readElementDataSafe(element);
+    commitPages(applyPushedNumbers(current.pages ?? [], pushed.pages));
+  }, [pendingNumbers, readElementDataSafe, commitPages]);
+
+  // 신규 페이지 추가 후 focusPages에 반영되면 포커스·스크롤을 1회 수행한다.
+  React.useEffect(() => {
+    const pendingId = pendingFocusPageIdRef.current;
+    if (pendingId === null) return;
+    const exists = focusPages.some((page) => page.id === pendingId);
+    if (!exists) return;
+    ensureSpreadMounted(pendingId);
+    focusPage(pendingId);
+    revealPage(pendingId);
+    pendingFocusPageIdRef.current = null;
+  }, [focusPages, ensureSpreadMounted, focusPage, revealPage]);
+
   const handleFlipLayoutClick = React.useCallback((): void => {
     const current = selectedLayoutsRef.current;
     flipTargetIdRef.current = current.length === 1 ? (current[0]?.id || undefined) : undefined;
@@ -1815,8 +2195,9 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
       setColumnSetting(extractColumnSetting(docLike));
       setTextStyle(extractTextStyleSetting(docLike));
       setParagraphStyle(extractParagraphStyleSetting(docLike));
+      const effectivePageNumber = focusPages.find((p) => p.id === page.id)?.pageNumber ?? null;
       setPageSettingTarget({
-        pageNumber: pageDoc.pageNumber ?? null,
+        pageNumber: effectivePageNumber,
         width: pageDoc.width,
         height: pageDoc.height,
         paddingTop: pageDoc.paddingTop ?? 0,
@@ -1826,7 +2207,7 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
       });
     }
     setPageSettingOpen(true);
-  }, [getActivePageElement, selectedPageIds, activePageId]);
+  }, [getActivePageElement, selectedPageIds, activePageId, focusPages]);
   const textFrameFrameCount = React.useMemo(
     (): number => selectedLayouts.filter((l) => l.contentType === 'text-frame').length,
     [selectedLayouts],
@@ -2032,6 +2413,10 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
                 focusPage(pageId);
                 revealPage(pageId);
               },
+              onAddPage: handleAddPageOpen,
+              onRemovePages: requestRemovePages,
+              onReorderPages: handleReorderPages,
+              onEditPageNumbers: (): void => setPageNumberOpen(true),
             }} frameTreePane={{
               activePageId,
               editorRole: role,
@@ -2069,6 +2454,94 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
             paddingLeft={pageSettingTarget?.paddingLeft ?? paddingLeft}
             paddingRight={pageSettingTarget?.paddingRight ?? paddingRight}
           />
+        )}
+
+        {!isViewer && (
+          <PageAddDialog
+            open={pageAddOpen}
+            onOpenChange={setPageAddOpen}
+            defaults={pageAddDefaults ?? fallbackAddDefaults}
+            onSubmit={handleAddPage}
+          />
+        )}
+
+        {!isViewer && (
+          <PageNumberDialog
+            open={pageNumberOpen}
+            onOpenChange={setPageNumberOpen}
+            pages={focusPages}
+            onConfirm={handlePageNumbersConfirm}
+          />
+        )}
+
+        {!isViewer && (
+          <PageRemoveConfirm
+            open={pendingRemove !== null}
+            onOpenChange={(open): void => {
+              if (!open) setPendingRemove(null);
+            }}
+            pageNumbers={pendingRemove?.pageNumbers ?? []}
+            hasCrossPage={pendingRemove?.hasCrossPage ?? false}
+            onConfirm={handleRemovePagesConfirm}
+          />
+        )}
+
+        {!isViewer && (
+          <AlertDialog
+            open={pendingReorder !== null}
+            onOpenChange={(open): void => {
+              if (!open) setPendingReorder(null);
+            }}
+          >
+            <AlertDialogContent>
+              <AlertDialogHeader>
+                <AlertDialogTitle>다중 면 걸침 경고</AlertDialogTitle>
+                <AlertDialogDescription>
+                  이동할 면은 다중 면 걸침 프레임을 포함하거나 걸침 대상입니다.
+                  이동하면 걸침 구성이 해제될 수 있습니다. 계속하시겠습니까?
+                </AlertDialogDescription>
+              </AlertDialogHeader>
+              <AlertDialogFooter>
+                <AlertDialogCancel>취소</AlertDialogCancel>
+                <AlertDialogAction onClick={handleReorderConfirm}>
+                  이동
+                </AlertDialogAction>
+              </AlertDialogFooter>
+            </AlertDialogContent>
+          </AlertDialog>
+        )}
+
+        {!isViewer && (
+          <AlertDialog
+            open={pendingNumbers !== null}
+            onOpenChange={(open): void => {
+              if (!open) setPendingNumbers(null);
+            }}
+          >
+            <AlertDialogContent>
+              <AlertDialogHeader>
+                <AlertDialogTitle>면 번호 중복</AlertDialogTitle>
+                <AlertDialogDescription>
+                  <span className="block">
+                    입력한 번호가 이미 사용 중입니다. 뒤로 밀겠습니까?
+                  </span>
+                  {(pendingNumbers?.pushed ?? []).length > 0 && (
+                    <span className="mt-2 block">
+                      {pendingNumbers?.pushed
+                        .map((push) => `${push.id}: ${push.from} → ${push.to}`)
+                        .join(' · ')}
+                    </span>
+                  )}
+                </AlertDialogDescription>
+              </AlertDialogHeader>
+              <AlertDialogFooter>
+                <AlertDialogCancel>취소</AlertDialogCancel>
+                <AlertDialogAction onClick={handlePushNumbersConfirm}>
+                  밀기
+                </AlertDialogAction>
+              </AlertDialogFooter>
+            </AlertDialogContent>
+          </AlertDialog>
         )}
 
         {!isViewer && (

@@ -1577,6 +1577,11 @@ export const applyLayoutOps = (
           if (prior.paddingBottom !== undefined) inversePage.paddingBottom = prior.paddingBottom;
           if (prior.paddingLeft !== undefined) inversePage.paddingLeft = prior.paddingLeft;
           if (prior.pageNumber !== undefined) inversePage.pageNumber = prior.pageNumber;
+          if (prior.pageNumber === undefined && op.pageNumber !== undefined) {
+            warnings.push(
+              "page.setProps pageNumber inverse cannot express unset; client history owns rollback",
+            );
+          }
           if (before.pageStart !== undefined) inversePage.pageStart = before.pageStart;
           if (before.spreadPages !== undefined) inversePage.spreadPages = before.spreadPages;
           inverseOps.unshift(inversePage);

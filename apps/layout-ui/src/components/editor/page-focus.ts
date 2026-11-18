@@ -10,7 +10,8 @@
  * 갱신할 수 있는가"만 결정한다 — 모드가 달라져도 페이지 패널의 수동 지정은
  * 항상 동작한다.
  */
-import type { DocumentData } from 'layout-element/react';
+import { resolvePageEffectiveNumbers } from 'layout-element/react';
+import type { DocumentData, FrameData } from 'layout-element/react';
 
 /**
  * 페이지 포커스 추적 방식.
@@ -204,26 +205,39 @@ export const buildPageStripRows = (
  * 페이지 항목 목록을 만든다.
  *
  * id가 없는 페이지는 건너뛰고(`ensureIdsDeep` 통과 후에는 항상 존재),
- * 면 번호가 없으면 문서 순번(1-based)으로 대체한다.
+ * 면 번호는 `resolvePageEffectiveNumbers`로 유도한 유효 번호를 사용한다
+ * (auto/explicit 혼합 시 explicit 공백·커서 진행을 그대로 반영). 이 목록이
+ * 스트립 슬롯·마운트 그룹·포커스 번호가 파생되는 layout-ui 단일 수렴점이다.
  *
  * @param pages - 문서 페이지 배열 (`DocumentData.pages`)
  * @returns 페이지 항목 목록 (문서 순서)
+ * @throws 없음 — 예외를 발생시키지 않는다
  *
  * @example
- * toPageListItems([{ id: 'p1', pageNumber: 1, width: 391, height: 545 }]);
- * // → [{ id: 'p1', pageNumber: 1, width: 391, height: 545 }]
+ * toPageListItems([
+ *   { id: 'p1', width: 391, height: 545 },                        // auto → 1
+ *   { id: 'p2', pageNumber: 5, width: 391, height: 545 },          // explicit → 5 (next=6)
+ *   { id: 'p3', width: 391, height: 545 },                         // auto → 6
+ * ]);
+ * // → [{ id: 'p1', pageNumber: 1, ... }, { id: 'p2', pageNumber: 5, ... }, { id: 'p3', pageNumber: 6, ... }]
  */
 export const toPageListItems = (pages: DocumentData['pages']): PageListItem[] => {
+  const source = pages ?? [];
+  const effective = resolvePageEffectiveNumbers(
+    source.map((page) => ({ id: page.id ?? '', pageNumber: page.pageNumber })),
+  );
   const list: PageListItem[] = [];
-  (pages ?? []).forEach((page, index) => {
-    if (!page.id) return;
+  for (let index = 0; index < source.length; index++) {
+    const page = source[index];
+    const pageNumber = effective[index];
+    if (!page || !page.id || pageNumber === undefined) continue;
     list.push({
       id: page.id,
-      pageNumber: page.pageNumber ?? index + 1,
+      pageNumber,
       width: page.width,
       height: page.height,
     });
-  });
+  }
   return list;
 };
 
@@ -255,3 +269,361 @@ export const buildPageSpreadGroups = (
       .filter((cell): cell is PageListItem => cell !== null)
       .map((cell) => cell.id),
   );
+
+/**
+ * 걸침 연산(제거·순서변경)의 경고 대상이 되는 페이지 id 집합을 반환한다.
+ *
+ * 소유 면(owner): 직속 프레임에 crossPage descriptor가 있는 페이지.
+ * 걸침 대상 면(target): 같은 스프레드 행에서 소유 면 우측 destCount 슬롯 범위의 페이지.
+ * 행/슬롯 공식은 엔진과 동일하다: `lead = pageStart === 'right' ? spread - 1 : 0`,
+ * `row = floor((lead + eff - 1) / spread)`.
+ *
+ * 유효 번호는 `resolvePageEffectiveNumbers`로 계산한다. owner 판별은 직속
+ * 자식 프레임만 대상으로 하며(중첩 프레임의 descriptor는 소거된다),
+ * `frame.crossPage.direction === 'next'`이고 `destCount >= 1`이어야 owner다.
+ * 대상 면은 소유 면과 같은 행에서 유효 번호가 더 큰 다음 `floor(destCount)`개
+ * 페이지다(행 끝에서 잘림).
+ *
+ * @param pages - 문서 배열 순서 페이지(면번호는 auto/explicit 혼합)
+ * @param spreadPages - 펼침면 구성 페이지 수
+ * @param pageStart - 첫 페이지 시작 방향
+ * @returns 경고 대상 페이지 id 집합 (엔진 소거 규칙과 무관한 UX 사전 경고용 —
+ *          과잉 경고는 허용, 누락은 불허)
+ * @throws 없음 — 입력이 비어 있으면 빈 집합
+ *
+ * @example
+ * // spread=3, left 시작: 페이지 [1,2,3]이 한 행. 1번이 destCount=2 걸침 owner면
+ * collectCrossPageInvolvedPageIds(
+ *   [
+ *     { id: 'p1', pageNumber: 1, children: [{ type: 'frame', left: 0, top: 0, width: 1, height: 1, crossPage: { direction: 'next', destCount: 2 } }] },
+ *     { id: 'p2', pageNumber: 2, children: [] },
+ *     { id: 'p3', pageNumber: 3, children: [] },
+ *   ],
+ *   3,
+ *   'left',
+ * ); // → Set { 'p1', 'p2', 'p3' } — owner + 2개의 대상 면
+ */
+export const collectCrossPageInvolvedPageIds = (
+  pages: ReadonlyArray<{ id: string; pageNumber?: number; children?: FrameData[] }>,
+  spreadPages: number,
+  pageStart: 'left' | 'right',
+): Set<string> => {
+  const result = new Set<string>();
+  if (pages.length === 0) return result;
+
+  const spread = Math.max(1, Math.floor(spreadPages));
+  const lead = pageStart === 'right' ? spread - 1 : 0;
+  const effective = resolvePageEffectiveNumbers(
+    pages.map((page) => ({ id: page.id, pageNumber: page.pageNumber })),
+  );
+
+  // 유효 번호 기준 행(row)별 페이지 그룹(유효 번호 오름차순 정렬).
+  const rowGroups = new Map<number, Array<{ id: string; eff: number }>>();
+  for (let i = 0; i < pages.length; i++) {
+    const page = pages[i];
+    const eff = effective[i];
+    if (!page || eff === undefined) continue;
+    const row = Math.floor((lead + eff - 1) / spread);
+    const group = rowGroups.get(row) ?? [];
+    group.push({ id: page.id, eff });
+    rowGroups.set(row, group);
+  }
+  for (const group of rowGroups.values()) {
+    group.sort((a, b) => a.eff - b.eff);
+  }
+
+  for (let i = 0; i < pages.length; i++) {
+    const page = pages[i];
+    const eff = effective[i];
+    if (!page || eff === undefined) continue;
+    const children = page.children ?? [];
+    const crossPage = children
+      .map((frame) => frame.crossPage)
+      .find(
+        (descriptor) =>
+          descriptor !== undefined &&
+          descriptor.direction === 'next' &&
+          descriptor.destCount >= 1,
+      );
+    if (!crossPage) continue;
+
+    const destCount = Math.floor(crossPage.destCount);
+    const row = Math.floor((lead + eff - 1) / spread);
+    const group = rowGroups.get(row) ?? [];
+    const ownerPos = group.findIndex((entry) => entry.id === page.id);
+    result.add(page.id);
+    const end = Math.min(group.length, ownerPos + 1 + destCount);
+    for (let t = ownerPos + 1; t < end; t++) {
+      const entry = group[t];
+      if (entry) result.add(entry.id);
+    }
+  }
+
+  return result;
+};
+
+/** 밀기 결과의 페이지 배정 — explicit만 `pageNumber`를 갖는다(auto는 생략). */
+export type PageNumberAssignment = { id: string; pageNumber?: number };
+
+/** 밀기 내역 — `from`은 첫 밀림 시점의 유효 번호, `to`는 최종 번호. */
+export type PageNumberPush = { id: string; from: number; to: number };
+
+/** 밀기 알고리즘 결과 — 정렬된 페이지 배정과 밀림 내역. */
+export type PushDuplicateNumbersResult = {
+  pages: PageNumberAssignment[];
+  pushed: PageNumberPush[];
+};
+
+/**
+ * 중복 면 번호를 뒤로 밀어 해소한다(고정점 루프).
+ *
+ * 배정 규칙(§4.4-1) 적용 후 배열 순서를 받아, 같은 유효 번호를 공유하는
+ * 페이지 그룹에서 "유지 페이지" 외 나머지를 +1씩 뒤로 민다. 유지 페이지는
+ * 그룹 내 {@link editedIds}에 포함된 페이지(여러 개면 배열 순서상 먼저인 것),
+ * 없으면 배열 순서상 먼저인 페이지다. 밀린 페이지는 explicit으로 고정된다
+ * (불변식 I-2의 명시적 예외).
+ *
+ * 수렴 보장: 매 패스에 유효 번호 총합이 엄격히 증가하며, `pages.length^2 + 100`
+ * 회를 초과하면 {@link Error}를 던진다. 결과 `pages`는 유효 번호 비감소 순서다
+ * (I-1). auto로 남은 페이지는 `pageNumber` 키를 생략한다.
+ *
+ * @param pages - 배정 규칙 적용 후 배열 순서 (auto/explicit 혼합)
+ * @param editedIds - 이번에 사용자가 편집한 페이지 id 집합
+ * @returns 정렬된 배정과 밀림 내역
+ * @throws {Error} `pushDuplicateNumbers did not converge` — 고정점 미수렴
+ *
+ * @example
+ * // [1,2,3,4] 전부 explicit에서 1번 페이지를 2로 편집한 뒤(배정 규칙 적용 완료)
+ * // 배열이 [2(편집), 2, 3, 4]가 된 상태로 들어온다.
+ * pushDuplicateNumbers(
+ *   [
+ *     { id: 'p1', pageNumber: 2 }, // 편집된 페이지
+ *     { id: 'p2', pageNumber: 2 },
+ *     { id: 'p3', pageNumber: 3 },
+ *     { id: 'p4', pageNumber: 4 },
+ *   ],
+ *   new Set(['p1']),
+ * );
+ * // → {
+ * //   pages: [{ id: 'p1', pageNumber: 2 }, { id: 'p2', pageNumber: 3 },
+ * //           { id: 'p3', pageNumber: 4 }, { id: 'p4', pageNumber: 5 }],
+ * //   pushed: [{ id: 'p2', from: 2, to: 3 }, { id: 'p3', from: 3, to: 4 },
+ * //            { id: 'p4', from: 4, to: 5 }],
+ * // }
+ */
+export const pushDuplicateNumbers = (
+  pages: ReadonlyArray<{ id: string; pageNumber?: number }>,
+  editedIds: ReadonlySet<string>,
+): PushDuplicateNumbersResult => {
+  type Entry = {
+    id: string;
+    explicit: boolean;
+    value: number;
+    index: number;
+  };
+
+  const initialEffective = resolvePageEffectiveNumbers(
+    pages.map((page) => ({ id: page.id, pageNumber: page.pageNumber })),
+  );
+
+  let entries: Entry[] = pages.map((page, index) => ({
+    id: page.id,
+    explicit: page.pageNumber !== undefined,
+    value: page.pageNumber !== undefined ? page.pageNumber : (initialEffective[index] ?? 1),
+    index,
+  }));
+
+  const toResolverInput = (list: Entry[]): Array<{ id: string; pageNumber?: number }> =>
+    list.map((entry) =>
+      entry.explicit ? { id: entry.id, pageNumber: entry.value } : { id: entry.id },
+    );
+
+  const stableSortByEffective = (list: Entry[]): Entry[] => {
+    const eff = resolvePageEffectiveNumbers(toResolverInput(list));
+    const withEff = list.map((entry, i) => ({ entry, eff: eff[i] ?? 0 }));
+    withEff.sort((a, b) => a.eff - b.eff || a.entry.index - b.entry.index);
+    return withEff.map((x) => x.entry);
+  };
+
+  // 시작 전 정렬 (I-1).
+  entries = stableSortByEffective(entries);
+
+  const pushedByPage = new Map<string, PageNumberPush>();
+  const maxIterations = pages.length * pages.length + 100;
+  let converged = false;
+
+  for (let iteration = 0; iteration < maxIterations; iteration++) {
+    const eff = resolvePageEffectiveNumbers(toResolverInput(entries));
+    const groups = new Map<number, number[]>();
+    entries.forEach((entry, i) => {
+      const number = eff[i];
+      if (number === undefined) return;
+      const indices = groups.get(number) ?? [];
+      indices.push(i);
+      groups.set(number, indices);
+    });
+
+    let changed = false;
+    for (const indices of groups.values()) {
+      if (indices.length <= 1) continue;
+      const keeperIndex =
+        indices.find((idx) => editedIds.has(entries[idx]?.id ?? '')) ?? indices[0];
+      if (keeperIndex === undefined) continue;
+      for (const idx of indices) {
+        if (idx === keeperIndex) continue;
+        const entry = entries[idx];
+        if (!entry) continue;
+        const from = eff[idx] ?? entry.value;
+        // explicit은 저장된 면번호+1, auto는 현재 유효 번호+1 (doc §5-2-c).
+        // auto의 저장 `value`는 이전 패스의 유효 번호일 수 있으므로(앞 페이지
+        // 밀림으로 커서가 이동) 반드시 현재 유효 번호를 기준으로 민다.
+        const to = (entry.explicit ? entry.value : from) + 1;
+        const existing = pushedByPage.get(entry.id);
+        if (existing) {
+          existing.to = to;
+        } else {
+          pushedByPage.set(entry.id, { id: entry.id, from, to });
+        }
+        entry.value = to;
+        entry.explicit = true;
+        changed = true;
+      }
+    }
+
+    if (!changed) {
+      converged = true;
+      break;
+    }
+    entries = stableSortByEffective(entries);
+  }
+
+  if (!converged) {
+    throw new Error('pushDuplicateNumbers did not converge');
+  }
+
+  return {
+    pages: entries.map((entry) => ({
+      id: entry.id,
+      ...(entry.explicit && { pageNumber: entry.value }),
+    })),
+    pushed: Array.from(pushedByPage.values()),
+  };
+};
+
+/**
+ * 페이지 목록을 유효 면 번호 오름차순으로 stable 정렬한 새 배열을 반환한다.
+ *
+ * 유효 번호는 `resolvePageEffectiveNumbers`(단일 소스)로 계산한다. 정렬은
+ * 안정적이며(유효 번호가 같으면 원래 배열 인덱스 순 유지), 입력 배열을 mutate
+ * 하지 않고 페이지 객체의 `pageNumber` 키를 추가/제거하지 않는다(원소 참조를
+ * 그대로 재배치). I-1 재정렬의 공통 정렬 코어다.
+ *
+ * @param pages - 페이지 목록 (문서 배열 순서, auto/explicit 혼합)
+ * @returns 유효 번호 오름차순으로 정렬된 새 배열 (같은 번호는 원래 순서 유지)
+ * @throws 없음 — 입력이 비어 있으면 빈 배열
+ *
+ * @example
+ * // [exp=3, auto, exp=1] → 유효 번호 [3, 4, 1] (auto는 앞 exp=3의 커서 4를 잇는다)
+ * // 정렬 후 유효 번호 [1, 3, 4] — exp=1, exp=3, auto 순서가 된다
+ * sortPagesByEffectiveNumbers([
+ *   { id: 'b', pageNumber: 3 },   // 유효 번호 3
+ *   { id: 'a' },                  // auto → 유효 번호 4
+ *   { id: 'c', pageNumber: 1 },   // 유효 번호 1
+ * ]);
+ * // → [{ id: 'c', pageNumber: 1 }, { id: 'b', pageNumber: 3 }, { id: 'a' }]
+ */
+export const sortPagesByEffectiveNumbers = <T extends { id: string; pageNumber?: number }>(
+  pages: ReadonlyArray<T>,
+): T[] => {
+  const effective = resolvePageEffectiveNumbers(
+    pages.map((page) => ({ id: page.id, pageNumber: page.pageNumber })),
+  );
+  return pages
+    .map((page, index) => ({ page, effective: effective[index] ?? 0, index }))
+    .sort((a, b) => a.effective - b.effective || a.index - b.index)
+    .map((entry) => entry.page);
+};
+
+/**
+ * 면 번호 수정 배정을 적용해 새 페이지 배정 배열을 만든다 (§4.4-1 위치 배정 규칙).
+ *
+ * `assignments`는 다이얼로그에서 받은 배정 목록이며, 같은 id가 중복되면 마지막이
+ * 우선한다. 배정 규칙:
+ * - 배정 값이 `undefined`인 페이지(→ auto 전환)는 현재 배열 위치를 유지하되
+ *   `pageNumber` 키를 잃는다(새 객체 `{ id }`).
+ * - 명시적(`pageNumber` 지정) 배정 페이지는 기존 배열에서 제거된 뒤, 목표 번호
+ *   오름차순으로 "(유효 번호 < 목표 번호)인 마지막 페이지 뒤"(없으면 맨 앞)에
+ *   삽입된다.
+ * - 배정이 없는 페이지는 그대로 유지된다(같은 객체 참조 허용).
+ *
+ * 마지막에 `sortPagesByEffectiveNumbers`를 적용해 I-1(유효 번호 오름차순)을
+ * 보장한다. 중복 번호는 여기서 해소하지 않는다 — explicit-explicit 충돌은
+ * 의도적으로 남겨 `pushDuplicateNumbers`가 처리한다. 입력은 mutate하지 않고,
+ * 편집된 페이지는 항상 새 객체로 만든다.
+ *
+ * @param pages - 현재 페이지 목록 (문서 배열 순서, auto/explicit 혼합)
+ * @param assignments - 면 번호 배정 목록 (id 중복 시 마지막 우선)
+ * @returns 새 배정 배열 (유효 번호 오름차순, auto는 `pageNumber` 키 생략)
+ * @throws 없음 — 알 수 없는 id 배정은 무시된다
+ *
+ * @example
+ * // p3(3)을 1로 이동 → 유효 번호 1 중복 발생
+ * // (이후 pushDuplicateNumbers(…, new Set(['p3']))가 [p3(1), p1(2), p2(3)]로 해소)
+ * assignPageNumbers(
+ *   [
+ *     { id: 'p1', pageNumber: 1 },
+ *     { id: 'p2', pageNumber: 2 },
+ *     { id: 'p3', pageNumber: 3 },
+ *   ],
+ *   [{ id: 'p3', pageNumber: 1 }],
+ * );
+ * // → [
+ * //   { id: 'p3', pageNumber: 1 },
+ * //   { id: 'p1', pageNumber: 1 },   // 유효 번호 1 중복 (p3과 충돌)
+ * //   { id: 'p2', pageNumber: 2 },
+ * // ]
+ */
+export const assignPageNumbers = (
+  pages: ReadonlyArray<{ id: string; pageNumber?: number }>,
+  assignments: ReadonlyArray<{ id: string; pageNumber?: number }>,
+): Array<{ id: string; pageNumber?: number }> => {
+  const knownIds = new Set(pages.map((page) => page.id));
+
+  // 배정 맵 (id 중복 시 마지막 우선, tie-break용 마지막 입력 인덱스 보관).
+  const byId = new Map<string, { pageNumber?: number; index: number }>();
+  assignments.forEach((assignment, index) => {
+    byId.set(assignment.id, { pageNumber: assignment.pageNumber, index });
+  });
+
+  const result: Array<{ id: string; pageNumber?: number }> = [];
+  for (const page of pages) {
+    const assignment = byId.get(page.id);
+    if (!assignment) {
+      result.push(page); // 배정 없음 → 그대로 유지
+      continue;
+    }
+    if (assignment.pageNumber === undefined) {
+      result.push({ id: page.id }); // auto 전환 → 키 제거, 위치 유지
+    }
+    // 명시적 배정 → 기존 배열에서 제거 (이후 오름차순 재삽입)
+  }
+
+  const explicit: Array<{ id: string; pageNumber: number; index: number }> = [];
+  for (const [id, assignment] of byId) {
+    if (assignment.pageNumber === undefined) continue;
+    if (!knownIds.has(id)) continue; // 알 수 없는 id 무시
+    explicit.push({ id, pageNumber: assignment.pageNumber, index: assignment.index });
+  }
+  explicit.sort((a, b) => a.pageNumber - b.pageNumber || a.index - b.index);
+
+  for (const entry of explicit) {
+    const effective = resolvePageEffectiveNumbers(result);
+    let insertAt = 0;
+    for (let i = 0; i < result.length; i++) {
+      if ((effective[i] ?? 0) < entry.pageNumber) insertAt = i + 1;
+    }
+    result.splice(insertAt, 0, { id: entry.id, pageNumber: entry.pageNumber });
+  }
+
+  return sortPagesByEffectiveNumbers(result);
+};

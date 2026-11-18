@@ -1,3 +1,4 @@
+import { resolvePageEffectiveNumbers } from 'layout-element/react';
 import type {
   CrossPageInboundEntry,
   DocumentData,
@@ -650,7 +651,13 @@ export const buildFrameTreeModel = (input: BuildFrameTreeModelInput): FrameTreeM
   const policy = buildLockPolicy(input.editorRole);
   const roots = deriveUnits(pageChildren, pageId, pageId, lockupByUid, policy, false, false);
 
-  const pageNumber = page.pageNumber ?? -1;
+  // 포커스 면의 유효 번호 — `inbound.ownerPageNumber`(엔진 유효 번호)와 매칭해야 한다.
+  const pages = pageData?.pages ?? [];
+  const effectivePageNumbers = resolvePageEffectiveNumbers(
+    pages.map((candidate) => ({ id: candidate.id ?? '', pageNumber: candidate.pageNumber })),
+  );
+  const focusedIndex = pages.findIndex((candidate) => candidate.id === focusedPageId);
+  const pageNumber = focusedIndex >= 0 ? (effectivePageNumbers[focusedIndex] ?? -1) : -1;
   const frameState = collectDocumentFrameState(pageData, policy);
   const inboundNodes = inbound
     .filter((entry) => entry.ownerPageNumber !== pageNumber)

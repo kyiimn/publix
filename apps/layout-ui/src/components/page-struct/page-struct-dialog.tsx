@@ -45,6 +45,7 @@ import {
   padColumnWidths,
   computeEditableWidth,
 } from '@/components/editor';
+import { PAPER_SIZE_PRESETS, CUSTOM_PRESET_VALUE, findPresetName } from '@/components/editor/paper-size';
 import { normalizeDocumentData } from 'layout-element/react';
 import type {
   DocumentData,
@@ -61,44 +62,6 @@ type FontOption = { name: string };
 type ColorOption = { name: string; cyan: number; magenta: number; yellow: number; black: number };
 
 const PREVIEW_TEXT = '과실이 대중을 오직 황금시대다. 뜨고. 굳세게 대한 그들의 불어 그와 오직 봄바람이다. 가치를 그림자는 그들의 이상을 풍부하게 할지라도 바이며, 실현에 황금시대를 할지니. 인생에 노년에게서 구하기 칼이다. 용기가 곧 주며. 것이다.\n관현악이며, 방황하였으며. 날카로우나 없는 그러므로 봄바람이다. 것이다. 곧 너의 가지에 넣는 품에 튼튼하며. 타오르고 미묘한 새 불어 것이다.';
-
-const PAPER_SIZE_PRESETS = [
-  ['Broadsheet', 391, 545],
-  ['Berliner', 323, 470],
-  ['Tabloid', 254, 374],
-  ['Letter', 216, 279],
-  ['Legal', 216, 356],
-  ['A0', 841, 1189],
-  ['A1', 594, 841],
-  ['A2', 420, 594],
-  ['A3', 297, 420],
-  ['A4', 210, 297],
-  ['B0', 1030, 1456],
-  ['B1', 729, 1030],
-  ['B2', 515, 729],
-  ['B3', 364, 515],
-  ['B4', 258, 364],
-] as const;
-
-const CUSTOM_PRESET_VALUE = '__custom__';
-
-/**
- * 폭/높이에 일치하는 프리셋 이름을 찾습니다.
- * 일치하는 프리셋이 없으면 {@link CUSTOM_PRESET_VALUE}를 반환합니다.
- *
- * @param width - 폭(mm)
- * @param height - 높이(mm)
- * @returns 프리셋 이름 또는 {@link CUSTOM_PRESET_VALUE}
- * @throws 이 함수는 예외를 발생시키지 않습니다.
- *
- * @example
- * findPresetName(210, 297); // 'A4'
- * findPresetName(100, 100); // '__custom__'
- */
-function findPresetName(width: number, height: number): string {
-  const match = PAPER_SIZE_PRESETS.find(([, w, h]) => w === width && h === height);
-  return match ? match[0] : CUSTOM_PRESET_VALUE;
-}
 
 const pageStructFormSchema = z.object({
   mediaUid: z.string().uuid('매체를 선택하세요'),

@@ -13,6 +13,7 @@ export * from './agent-approval-dialogs';
 export * from './layout-editor-utils';
 export * from './mutation-batch';
 export * from './page-focus';
+export * from './paper-size';
 export * from './pattern-preview';
 export * from './place-gun-helpers';
 export * from './shortcut-help-dialog';

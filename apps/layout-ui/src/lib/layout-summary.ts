@@ -1,4 +1,5 @@
 import type { DocumentSummary, FrameSummary, PageSummary } from "@publix/dto";
+import { resolvePageEffectiveNumbers } from "layout-element/react";
 import type { DocumentData, FrameData, PageData } from "layout-element/react";
 import { extractTextPreview } from "@/components/editor/pane/frame-tree-model";
 import { walkDocumentNodes } from "@/lib/document-walk";
@@ -79,12 +80,21 @@ export const findPageIdOf = (data: DocumentData, id: string): string | null => {
   return null;
 };
 
-const summarizePage = (page: PageData, index: number): PageSummary => {
+/**
+ * 단일 페이지의 요약을 만든다. 면 번호는 `resolvePageEffectiveNumbers`로
+ * 유도한 유효 번호를 호출부에서 전달받아 사용한다.
+ *
+ * @param page - 페이지 데이터
+ * @param index - 문서 배열 순서 인덱스 (id-less 폴백 라벨용)
+ * @param effectiveNumber - 유효 면 번호
+ * @returns 페이지 요약
+ */
+const summarizePage = (page: PageData, index: number, effectiveNumber: number): PageSummary => {
   const frames: FrameSummary[] = [];
   collectFrames(page.children ?? [], frames);
   return {
     id: page.id ?? `page-${index + 1}`,
-    pageNumber: page.pageNumber ?? index + 1,
+    pageNumber: effectiveNumber,
     w: page.width,
     h: page.height,
     frames,
@@ -106,6 +116,17 @@ const summarizePage = (page: PageData, index: number): PageSummary => {
  * const summary = buildDocumentSummary(element.data);
  * ```
  */
-export const buildDocumentSummary = (data: DocumentData): DocumentSummary => ({
-  pages: (data.pages ?? []).map(summarizePage),
-});
+export const buildDocumentSummary = (data: DocumentData): DocumentSummary => {
+  const pages = data.pages ?? [];
+  const effective = resolvePageEffectiveNumbers(
+    pages.map((page) => ({ id: page.id ?? '', pageNumber: page.pageNumber })),
+  );
+  const summaries: PageSummary[] = [];
+  for (let index = 0; index < pages.length; index++) {
+    const page = pages[index];
+    const effectiveNumber = effective[index];
+    if (!page || effectiveNumber === undefined) continue;
+    summaries.push(summarizePage(page, index, effectiveNumber));
+  }
+  return { pages: summaries };
+};

@@ -4,6 +4,7 @@ import {
   LayoutPageElement,
   LayoutTableElement,
   LayoutTextFrameElement,
+  resolvePageEffectiveNumbers,
   type LayoutDocumentElement,
   type ParagraphStyle,
   type TextFrameEngine,
@@ -797,11 +798,16 @@ export const readDocumentScope = (
   if (id === null) return null;
   if (scope === "page") {
     const pages = data.pages ?? [];
-    return (
-      pages.find((page) => page.id === id) ??
-      (/^\d+$/.test(id) ? pages.find((page) => page.pageNumber === Number(id)) : undefined) ??
-      null
-    );
+    const byId = pages.find((page) => page.id === id);
+    if (byId) return byId;
+    if (/^\d+$/.test(id)) {
+      const effective = resolvePageEffectiveNumbers(
+        pages.map((page) => ({ id: page.id ?? '', pageNumber: page.pageNumber })),
+      );
+      const index = effective.findIndex((number) => number === Number(id));
+      if (index >= 0) return pages[index] ?? null;
+    }
+    return null;
   }
   const node = findNodeById(data, id);
   if (node === null) return null;
