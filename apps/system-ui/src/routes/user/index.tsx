@@ -4,7 +4,7 @@ import type { OnChangeFn, SortingState } from '@tanstack/react-table';
 import { z } from 'zod';
 import { createColumns, UserDialog, type UserFormData, type UserEditFormData } from '@/components/user';
 import type { UserResponse, UserListResponse, CompanyResponse, CompanyListResponse, DeptResponse, DeptListResponse, CheckLoginIdResponse, MediaListResponse } from '@publix/dto';
-import { fetchApi, ApiError, buildQueryString } from '@publix/core';
+import { fetchApi, ApiError, buildQueryString, getErrorMessage } from '@publix/core';
 import {
   DataTable,
   Input,
@@ -361,12 +361,9 @@ function UserPage(): React.ReactElement {
             }
           } catch (err) {
             if (err instanceof ApiError && err.status === 422 && Object.keys(err.fieldErrors).length > 0) {
-              const message = err.code === 'DUPLICATE'
-                ? '이미 존재하는 값입니다.'
-                : Object.values(err.fieldErrors).flat().join(', ') || '입력값을 확인해주세요.';
-              throw new Error(message);
+              throw new Error(Object.values(err.fieldErrors).flat().join(', ') || '입력값을 확인해주세요.');
             }
-            throw new Error(err instanceof ApiError ? `사용자 ${isEdit ? '수정' : '생성'}에 실패했습니다. (HTTP ${err.status})` : `사용자 ${isEdit ? '수정' : '생성'}에 실패했습니다.`);
+            throw new Error(getErrorMessage(err, `사용자 ${isEdit ? '수정' : '생성'}에 실패했습니다.`));
           }
         }}
         onDelete={async (userUid: string) => {

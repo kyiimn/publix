@@ -362,12 +362,9 @@ function MediaPage(): React.ReactElement {
             }
           } catch (err) {
             if (err instanceof ApiError && err.status === 422 && Object.keys(err.fieldErrors).length > 0) {
-              const message = err.code === 'DUPLICATE'
-                ? '이미 존재하는 매체입니다.'
-                : Object.values(err.fieldErrors).flat().join(', ') || '입력값을 확인해주세요.';
-              throw new Error(message);
+              throw new Error(Object.values(err.fieldErrors).flat().join(', ') || '입력값을 확인해주세요.');
             }
-            throw new Error(err instanceof ApiError ? `매체 ${isEdit ? '수정' : '생성'}에 실패했습니다. (HTTP ${err.status})` : `매체 ${isEdit ? '수정' : '생성'}에 실패했습니다.`);
+            throw new Error(getErrorMessage(err, `매체 ${isEdit ? '수정' : '생성'}에 실패했습니다.`));
           }
         }}
         onDelete={async (mediaUid: string) => {
@@ -399,10 +396,9 @@ function MediaPage(): React.ReactElement {
             await refreshData();
           } catch (err) {
             if (err instanceof ApiError && err.status === 422 && Object.keys(err.fieldErrors).length > 0) {
-              const message = Object.values(err.fieldErrors).flat().join(', ') || '입력값을 확인해주세요.';
-              throw new Error(message);
+              throw new Error(Object.values(err.fieldErrors).flat().join(', ') || '입력값을 확인해주세요.');
             }
-            throw new Error(err instanceof ApiError ? `AI 설정 저장에 실패했습니다. (HTTP ${err.status})` : 'AI 설정 저장에 실패했습니다.');
+            throw new Error(getErrorMessage(err, 'AI 설정 저장에 실패했습니다.'));
           }
         }}
         onLoadModels={async (mediaUid: string, query: { type: string; apiKey: string; apiUrl?: string }) => {
