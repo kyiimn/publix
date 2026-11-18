@@ -216,11 +216,11 @@ lockup 정책·걸침·transition은 `packages/layout-element/src/engine/`의
 
 | 파일 | 역할 |
 |---|---|
-| `src/components/editor/page-focus.ts` | 면 번호 단일 수렴점 — `toPageListItems`(유효 번호)·`sortPagesByEffectiveNumbers`·`assignPageNumbers`·`collectCrossPageInvolvedPageIds`(걸침 경고 집합)·`buildPageStripRows`/`buildPageSpreadGroups`(스트립·마운트 그룹) |
-| `src/components/editor/page-edit-ops.ts` | 순수 데이터 연산 — `insertPage`·`reorderPageAsAuto`·`resolveNumberAssignments`·`applyNumberAssignments`·`nullInvalidPageNumbers`(무효 번호 null 처리)·`sortPages`. DOM 비의존 |
-| `src/components/editor/pane/page-pane.tsx` | 스트립 패널 — 셀 렌더(실제 종횡비·ghost)·클릭/더블클릭·단일 드래그 상태머신·추가/제거/번호편집 버튼 |
+| `src/components/editor/page-focus.ts` | 면 번호 단일 수렴점 — `toPageListItems`(유효 번호)·`collectCrossPageInvolvedPageIds`(걸침 경고 집합)·`buildPageStripRows`/`buildPageSpreadGroups`(스트립·마운트 그룹) |
+| `src/components/editor/page-edit-ops.ts` | 순수 데이터 연산 — `insertPage`·`reorderPageAsAuto`·`nullInvalidPageNumbers`(무효 번호 null 처리)·`setPageNumber`(단일 번호 수정). DOM 비의존 |
+| `src/components/editor/pane/page-pane.tsx` | 스트립 패널 — 셀 렌더(실제 종횡비·ghost)·클릭/더블클릭·단일 드래그 상태머신·우클릭 컨텍스트 메뉴(추가/삭제/번호 수정) |
 | `src/components/editor/popover/page-add-dialog.tsx` (+ `page-add-form`·`page-add-preview`·`page-add-spec`·`use-page-style-options`) | 페이지 추가 사양 다이얼로그 — 면번호·용지 규격(`paper-size.ts` 프리셋)·여백·단·스타일 + `role="viewer"` 미리보기 |
-| `src/components/editor/popover/page-number-dialog.tsx` | 면 번호 일괄 편집 — dirty 행만 배정(`buildPageNumberAssignments`), auto↔explicit 전환 감지 |
+| `src/components/editor/popover/page-number-single-dialog.tsx` | 단일 페이지 면 번호 수정 — 해당 페이지만 수정, 앞쪽 번호·양의 정수 위반은 사전 차단 |
 | `src/components/editor/popover/page-remove-confirm.tsx` | 제거 확인 — 걸침 경고 문구 포함 |
 | `src/components/editor/paper-size.ts` | `PAPER_SIZE_PRESETS`·`findPresetName`(page-struct-dialog 공유) |
 
@@ -245,7 +245,7 @@ auto로 되돌리고 `resolvePageEffectiveNumbers`가 임시(저장 안 됨) 순
 | 연산 | 규칙 |
 |---|---|
 | 페이지 추가·드래그 | `nullInvalidPageNumbers`가 역행·중복 explicit을 auto로 되돌려 유효 번호를 유일화. 번호 공백(gap)이 있으면 그대로 유지한다 |
-| 면 번호 수정 | `assignPageNumbers`가 명시 배정 페이지의 삽입 위치를 **배정 전 초기 유효 번호** 기준으로 잡는다 — 미편집 auto는 explicit으로 고정하지 않고(불변식 I-2) 위치 파생으로 자연스럽게 밀리며 번호 하락이 없다. 역행·중복은 `applyNumberAssignments`의 null 처리로 자동 해소(확인 다이얼로그 없음) |
+| 면 번호 수정(단일) | 우클릭 → "페이지 번호 수정" → 해당 페이지 번호만 수정. `setPageNumber`가 **앞쪽 번호(이전 유효 번호 이하)면 오류**, **뒷쪽 번호면 공백(gap) 생성 + 그 뒤 페이지 전부 null 처리**(순차 재배열). 순번 규칙을 즉시 태운다 |
 | 드래그 순서변경 | 드래그된 explicit 페이지는 auto로 전환(`pageNumber` 키 삭제). `onReorderPages(orderedIds, draggedPageId)`가 드래그 주체를 **명시 전달**한다(제거 후 순서 역추산은 드래그되지 않은 explicit의 번호 소실 버그의 원인 — 금지) |
 
 **PagePane 드래그 (v1 — 단일 페이지)**
@@ -291,7 +291,7 @@ auto로 되돌리고 `resolvePageEffectiveNumbers`가 임시(저장 안 됨) 순
   히스토리에 의존한다.
 
 **검증**: `pnpm vitest run` — `page-focus.test.ts` · `page-edit-ops.test.ts` ·
-`page-number-dialog.test.tsx` · `use-page-focus.test.ts`. 엔진 정합성은
+`page-pane.test.tsx` · `use-page-focus.test.ts`. 엔진 정합성은
 `packages/layout-element/scripts/README.md`(parked·가상화·걸침 계열).
 
 ## Agent Layout Session (지면편집 — AI)

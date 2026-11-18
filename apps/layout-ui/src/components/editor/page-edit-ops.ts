@@ -2,9 +2,8 @@
  * 페이지 추가/제거/순서변경/면번호 수정의 순수 데이터 연산 (ARCHITECTURE.md "Page Management").
  *
  * DOM·상태·엔진 참조 없이 `PageData` 배열만을 변환한다. 모든 함수는 입력을
- * mutate하지 않고 새 배열/객체를 반환하며, 유효 번호 해석·정렬은
- * `page-focus`의 단일 소스(`assignPageNumbers`·`sortPagesByEffectiveNumbers`·
- * `resolvePageEffectiveNumbers`)에 위임한다(재구현 금지).
+ * mutate하지 않고 새 배열/객체를 반환하며, 유효 번호 해석은
+ * `resolvePageEffectiveNumbers`(layout-element 단일 소스)에 위임한다(재구현 금지).
  *
  * layout-ui는 `ensureIdsDeep` 통과 후 페이지에 항상 `id`가 존재하지만,
  * `PageData.id`는 엔진 타입상 optional이다. 따라서 `id`를 요구하는 page-focus
@@ -12,7 +11,6 @@
  */
 import { resolvePageEffectiveNumbers } from 'layout-element/react';
 import type { DocumentData } from 'layout-element/react';
-import { assignPageNumbers } from '@/components/editor/page-focus';
 
 /**
  * 문서 한 페이지의 데이터. `DocumentData.pages` 원소 타입을 그대로 따른다.
@@ -70,6 +68,67 @@ export const nullInvalidPageNumbers = (pages: ReadonlyArray<PageData>): PageData
   });
 };
 
+/** 단일 페이지 번호 수정의 결과 — 실패 사유를 구분해 다이얼로그가 표시한다. */
+export type SetPageNumberResult =
+  | { ok: true; pages: PageData[] }
+  | { ok: false; reason: 'front-number' | 'unknown-page' };
+
+/**
+ * 단일 페이지의 면 번호를 수정한다 — 페이지 순번 규칙을 즉시 태운다.
+ *
+ * 수정 규칙(사용자 의도):
+ * - **앞쪽 번호**(이전 페이지의 유효 번호 이하)를 지정하면 오류 — 뒤 페이지가
+ *   번호를 이유로 앞으로 갈 수 없다.
+ * - 그 외(**뒷쪽 번호**)는 해당 페이지에 번호를 기록하고, 그 **뒤의 모든 페이지를
+ *   null 처리(auto)**해 순차로 밀어낸다. 번호가 건너뛰면 중간에 공백(gap)이 생긴다.
+ *
+ * @param pages - 현재 페이지 배열 (문서 배열 순서)
+ * @param pageId - 수정할 페이지 id
+ * @param pageNumber - 새 면 번호(1-based, 소수·0 이하는 `max(1, floor)`로 정규화)
+ * @returns 성공 시 새 배열, 실패 시 `{ ok: false, reason }`
+ * @throws 없음
+ *
+ * @example
+ * // [1,2,3,4]에서 3번을 5로 수정 → 공백(4) + 뒤 null → [1,2,5,auto]
+ * setPageNumber(
+ *   [{ id: 'p1', pageNumber: 1 }, { id: 'p2', pageNumber: 2 },
+ *    { id: 'p3', pageNumber: 3 }, { id: 'p4', pageNumber: 4 }],
+ *   'p3', 5,
+ * );
+ * // → { ok: true, pages: [p1(1), p2(2), p3(5), p4(auto)] } (유효 [1,2,5,6])
+ *
+ * // [1,2,3]에서 3번을 1(앞쪽)로 수정 → 오류
+ * setPageNumber(
+ *   [{ id: 'p1', pageNumber: 1 }, { id: 'p2', pageNumber: 2 }, { id: 'p3', pageNumber: 3 }],
+ *   'p3', 1,
+ * );
+ * // → { ok: false, reason: 'front-number' }
+ */
+export const setPageNumber = (
+  pages: ReadonlyArray<PageData>,
+  pageId: string,
+  pageNumber: number,
+): SetPageNumberResult => {
+  const index = pages.findIndex((page) => page.id === pageId);
+  if (index === -1) return { ok: false, reason: 'unknown-page' };
+
+  const requested = Math.max(1, Math.floor(pageNumber));
+  const effective = resolvePageEffectiveNumbers(pages.map(toIdNumber));
+  const prevEffective = index === 0 ? 0 : (effective[index - 1] ?? 0);
+  if (requested <= prevEffective) return { ok: false, reason: 'front-number' };
+
+  const result = pages.map((page, i) => {
+    if (i === index) return { ...page, pageNumber: requested };
+    if (i > index) {
+      const clone: PageData = { ...page };
+      delete clone.pageNumber;
+      return clone;
+    }
+    return page;
+  });
+  return { ok: true, pages: result };
+};
+
 /**
  * id → 원본 `PageData` 조회 맵을 만든다.
  *
@@ -81,87 +140,6 @@ const buildById = (pages: ReadonlyArray<PageData>): Map<string, PageData> => {
   const map = new Map<string, PageData>();
   for (const page of pages) map.set(page.id ?? '', page);
   return map;
-};
-
-/**
- * 면 번호 편집 배정을 적용해 새 배정 배열을 만든다.
- *
- * {@link assignPageNumbers}로 배정 규칙(배정 전 초기 유효 번호 기반 삽입)을
- * 적용한다. auto 페이지는 explicit으로 고정하지 않는다(불변식 I-2) — 역행·
- * 중복 번호의 null 처리는 호출부가 {@link nullInvalidPageNumbers}로 수행한다.
- * 유효 번호 해석·배정 단일 소스는 page-focus이며 여기서 재구현하지 않는다.
- *
- * @param pages - 현재 페이지 배열 (auto/explicit 혼합, 문서 배열 순서)
- * @param assignments - 면 번호 배정 목록 (id 중복 시 마지막 우선)
- * @returns 배정 규칙·유효 번호 순으로 정렬된 `{ id, pageNumber? }` 배열
- * @throws 없음 — 알 수 없는 id 배정은 무시된다
- *
- * @example
- * // [p1(1), p2(auto, 유효 2)] + p1→2 배정 → p2는 auto 유지, 유효 번호 3으로 밀림
- * resolveNumberAssignments(
- *   [{ id: 'p1', pageNumber: 1 }, { id: 'p2' }],
- *   [{ id: 'p1', pageNumber: 2 }],
- * );
- * // → [{ id: 'p1', pageNumber: 2 }, { id: 'p2' }]  (p2는 auto — 유효 [2,3])
- */
-export const resolveNumberAssignments = (
-  pages: ReadonlyArray<PageData>,
-  assignments: ReadonlyArray<{ id: string; pageNumber?: number }>,
-): Array<{ id: string; pageNumber?: number }> => {
-  return assignPageNumbers(pages.map(toIdNumber), assignments);
-};
-
-/**
- * 면 번호 수정 배정을 원본 `PageData` 배열에 적용한다.
- *
- * `assignPageNumbers`(위치 배정 규칙 + I-1 재정렬)로 최종 순서·번호를
- * 얻은 뒤, 반환된 `{ id, pageNumber? }`를 id 조회로 원본 전체 `PageData`에
- * 되돌린다. 배정 값이 `undefined`인 페이지는 auto로 전환(`pageNumber` 키 삭제),
- * 지정된 페이지는 그 번호를 기록한다. 입력은 mutate하지 않는다.
- *
- * @param pages - 현재 페이지 배열 (문서 배열 순서)
- * @param assignments - 면 번호 배정 목록 (id 중복 시 마지막 우선)
- * @returns 배정 규칙·유효 번호 순으로 정렬된 전체 `PageData` 배열
- * @throws 없음 — 알 수 없는 id 배정은 무시된다
- *
- * @example
- * // p3을 1번으로 이동(이후 밀기에서 충돌 해소) + p2를 auto로 전환
- * applyNumberAssignments(
- *   [p1(1), p2(2), p3(3)],
- *   [{ id: 'p3', pageNumber: 1 }, { id: 'p2' }],
- * );
- * // → [p3(1), p1(1), p2(auto)] — p2는 pageNumber 키가 삭제된 새 객체
- */
-export const applyNumberAssignments = (
-  pages: ReadonlyArray<PageData>,
-  assignments: ReadonlyArray<{ id: string; pageNumber?: number }>,
-): PageData[] => nullInvalidPageNumbers(
-  mapResolvedToPages(pages, resolveNumberAssignments(pages, assignments)),
-);
-
-/**
- * 배정 순서·번호를 원본 전체 `PageData`로 되돌리는 공통 코어.
- *
- * @param pages - 원본 페이지 배열
- * @param resolved - id·번호가 확정된 배정 배열 (정렬 완료)
- * @returns 전체 `PageData` 배열 (배정 순서 유지, auto는 `pageNumber` 키 삭제)
- * @throws 없음
- */
-const mapResolvedToPages = (
-  pages: ReadonlyArray<PageData>,
-  resolved: ReadonlyArray<IdNumber>,
-): PageData[] => {
-  const byId = buildById([...pages]);
-  const result: PageData[] = [];
-  for (const entry of resolved) {
-    const original = byId.get(entry.id);
-    if (original === undefined) continue;
-    const next: PageData = { ...original };
-    if (entry.pageNumber === undefined) delete next.pageNumber;
-    else next.pageNumber = entry.pageNumber;
-    result.push(next);
-  }
-  return result;
 };
 
 /**

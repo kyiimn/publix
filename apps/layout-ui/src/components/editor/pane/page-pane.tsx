@@ -1,7 +1,7 @@
 import * as React from 'react';
 import { createPortal } from 'react-dom';
 import { Button, cn, Label, Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@publix/ui';
-import { Hash, Plus, Trash2 } from 'lucide-react';
+import { Minus, Plus } from 'lucide-react';
 import {
   PAGE_FOCUS_MODE_OPTIONS,
   buildPageStripRows,
@@ -9,6 +9,8 @@ import {
   type PageListItem,
   type PageStripCell,
 } from '@/components/editor/page-focus';
+import { EditorContextMenu } from '@/components/editor/editor-context-menu';
+import type { ContextMenuItemDescriptor } from '@/components/editor/context-menu';
 
 /** 스트립 셀(미니 페이지)의 고정 폭(px). 높이는 페이지 종횡비로 계산한다. */
 const CELL_WIDTH_PX = 33;
@@ -48,8 +50,8 @@ export type PagePaneProps = {
   onRemovePages?: (pageIds: string[]) => void;
   /** 단일 페이지 드래그 드롭 확정 핸들러 — 전체 id 순서와 드래그된 페이지 id를 전달한다. */
   onReorderPages?: (orderedPageIds: string[], draggedPageId: string) => void;
-  /** 면 번호 일괄 편집 다이얼로그 열기 핸들러. */
-  onEditPageNumbers?: () => void;
+  /** 단일 페이지 면 번호 수정 다이얼로그 열기 핸들러 (우클릭 메뉴에서 호출). */
+  onEditPageNumber?: (pageId: string) => void;
 };
 
 /** 셀 클릭 수정자 — InDesign Pages panel 관례(클릭 단일 선택, Ctrl 토글, Shift 범위). */
@@ -94,6 +96,7 @@ const PageCell = ({
   onClick,
   onDoubleClick,
   onPointerDown,
+  onContextMenu,
   dropIndicator,
   registerRef,
   registerGhostRef,
@@ -107,6 +110,7 @@ const PageCell = ({
   onClick: (modifiers: CellModifiers) => void;
   onDoubleClick: () => void;
   onPointerDown: (event: React.PointerEvent<HTMLButtonElement>) => void;
+  onContextMenu: (event: React.MouseEvent<HTMLButtonElement>) => void;
   dropIndicator: 'before' | 'after' | null;
   registerRef: (pageId: string, element: HTMLButtonElement | null) => void;
   registerGhostRef: (key: string, element: HTMLDivElement | null) => void;
@@ -132,6 +136,7 @@ const PageCell = ({
       onPointerDown={onPointerDown}
       onClick={(event): void => onClick({ ctrl: event.ctrlKey || event.metaKey, shift: event.shiftKey })}
       onDoubleClick={(): void => onDoubleClick()}
+      onContextMenu={onContextMenu}
       className="relative rounded-none p-0 focus-visible:outline-1 focus-visible:outline-ring"
     >
       {/* 삽입선 = foreground(포커스 bg-primary와 분리) + halo(var(--background))로 윤곽 유지 — 계약 상세는 PageCell JSDoc. */}
@@ -175,7 +180,7 @@ const PageCell = ({
  * - 페이지 포커스 추적 방식 콤보박스 (자동/선택/조작/보기/수동).
  * - 펼침면 구성 페이지 수 선택(단면/2면/3면/4면) — 문서 spreadPages를
  *   변경하여 스트립과 편집영역 배치가 함께 갱신된다.
- * - 헤더 액션: 페이지 추가(Plus)·제거(Trash2)·면번호 편집(Hash).
+ * - 헤더 액션: 페이지 추가(Plus)·제거(Minus). 셀 우클릭 메뉴: 추가·삭제·번호 수정.
  * - 단일 페이지 드래그 순서변경(v1): 포인터 이동 ≥3px에서 드래그
  *   모드로 진입하며, 드래그 중에는 커서 추적 프리뷰(`dragPreview`)·소스 셀
  *   dim·삽입선(= `foreground`)만 표시하고 데이터·핸들러는 호출하지 않는다.
@@ -203,7 +208,7 @@ const PageCell = ({
  *   onAddPage={() => setPageAddOpen(true)}
  *   onRemovePages={requestRemovePages}
  *   onReorderPages={handleReorderPages}
- *   onEditPageNumbers={() => setPageNumberOpen(true)}
+ *   onEditPageNumber={(id) => openPageNumberDialog(id)}
  * />
  */
 export const PagePane = ({
@@ -221,7 +226,7 @@ export const PagePane = ({
   onAddPage,
   onRemovePages,
   onReorderPages,
-  onEditPageNumbers,
+  onEditPageNumber,
 }: PagePaneProps): React.ReactElement => {
   const modeItems = React.useMemo(
     () => PAGE_FOCUS_MODE_OPTIONS.map((option) => ({ value: option.value, label: option.label })),
@@ -462,6 +467,31 @@ export const PagePane = ({
   const dragPreviewHeight =
     dragPreview === null ? 0 : Math.max(1, CELL_WIDTH_PX * (dragPreview.height / dragPreview.width));
 
+  // ── 셀 우클릭 컨텍스트 메뉴 (페이지 추가·삭제·번호 수정) ──────────────
+  const [contextMenu, setContextMenu] = React.useState<{ pageId: string; x: number; y: number } | null>(null);
+
+  const handleCellContextMenu = React.useCallback((pageId: string, event: React.MouseEvent<HTMLButtonElement>): void => {
+    event.preventDefault();
+    setContextMenu({ pageId, x: event.clientX, y: event.clientY });
+  }, []);
+
+  const contextMenuItems = React.useMemo<ContextMenuItemDescriptor[]>(() => {
+    if (contextMenu === null) return [];
+    const pageId = contextMenu.pageId;
+    const items: ContextMenuItemDescriptor[] = [];
+    if (typeof onAddPage === 'function') {
+      items.push({ type: 'item', label: '페이지 추가', onSelect: (): void => { setContextMenu(null); onAddPage(); } });
+    }
+    if (typeof onRemovePages === 'function') {
+      items.push({ type: 'item', label: '페이지 삭제', destructive: true, onSelect: (): void => { setContextMenu(null); onRemovePages([pageId]); } });
+    }
+    if (typeof onEditPageNumber === 'function') {
+      items.push({ type: 'separator' });
+      items.push({ type: 'item', label: '페이지 번호 수정', onSelect: (): void => { setContextMenu(null); onEditPageNumber(pageId); } });
+    }
+    return items;
+  }, [contextMenu, onAddPage, onRemovePages, onEditPageNumber]);
+
   return (
     <div className="flex h-full flex-col gap-3 p-3">
       <div className="flex flex-col gap-1.5">
@@ -514,19 +544,7 @@ export const PagePane = ({
             onClick={(): void => onRemovePages?.([...selectedPageIds])}
             disabled={removeDisabled || typeof onRemovePages !== 'function'}
           >
-            <Trash2 className="size-4" />
-          </Button>
-          <Button
-            type="button"
-            variant="ghost"
-            size="icon"
-            className="size-7"
-            title="면 번호 수정"
-            aria-label="면 번호 수정"
-            onClick={onEditPageNumbers}
-            disabled={typeof onEditPageNumbers !== 'function'}
-          >
-            <Hash className="size-4" />
+            <Minus className="size-4" />
           </Button>
         </div>
         <div className="flex items-center gap-1.5">
@@ -593,6 +611,9 @@ export const PagePane = ({
                     onDoubleClick={(): void => {
                       if (cell !== null) onPageDoubleClick(cell.id);
                     }}
+                    onContextMenu={(event): void => {
+                      if (cell !== null) handleCellContextMenu(cell.id, event);
+                    }}
                   />
                 ))}
               </div>
@@ -613,6 +634,12 @@ export const PagePane = ({
           </div>,
           document.body,
         )}
+      <EditorContextMenu
+        open={contextMenu !== null}
+        anchorRect={contextMenu !== null ? new DOMRect(contextMenu.x, contextMenu.y, 0, 0) : null}
+        items={contextMenuItems}
+        onClose={(): void => setContextMenu(null)}
+      />
     </div>
   );
 };

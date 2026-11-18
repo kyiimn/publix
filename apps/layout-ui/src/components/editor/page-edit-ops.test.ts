@@ -1,9 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import {
-  applyNumberAssignments,
   insertPage,
   reorderPageAsAuto,
-  resolveNumberAssignments,
+  setPageNumber,
   type PageData,
 } from './page-edit-ops';
 
@@ -78,16 +77,42 @@ describe('page-edit-ops', () => {
     expect(result[2]?.pageNumber).toBeUndefined(); // p2도 auto(임시 3)
   });
 
-  it('applyNumberAssignments: 재정렬 + 무효 번호 null 처리(번호 키 삭제)를 반영한다', () => {
+  it('setPageNumber: 뒷쪽 번호를 지정하면 공백을 만들고 뒤 페이지를 null 처리한다', () => {
+    const pages = [makePage('p1', 1), makePage('p2', 2), makePage('p3', 3), makePage('p4', 4)];
+    const result = setPageNumber(pages, 'p3', 5);
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.pages.map((page) => page.id)).toEqual(['p1', 'p2', 'p3', 'p4']);
+    expect(result.pages[0]?.pageNumber).toBe(1);
+    expect(result.pages[1]?.pageNumber).toBe(2);
+    expect(result.pages[2]?.pageNumber).toBe(5);
+    expect(result.pages[3]?.pageNumber).toBeUndefined(); // 뒤 페이지 → auto
+  });
+
+  it('setPageNumber: 앞쪽 번호를 지정하면 오류를 반환한다', () => {
     const pages = [makePage('p1', 1), makePage('p2', 2), makePage('p3', 3)];
-    const result = applyNumberAssignments(pages, [
-      { id: 'p3', pageNumber: 1 },
-      { id: 'p2' },
-    ]);
-    expect(result.map((page) => page.id)).toEqual(['p3', 'p1', 'p2']);
-    expect(result.find((page) => page.id === 'p3')?.pageNumber).toBe(1);
-    expect(result.find((page) => page.id === 'p1')?.pageNumber).toBeUndefined(); // 중복 → auto
-    expect(result.find((page) => page.id === 'p2')?.pageNumber).toBeUndefined();
+    const result = setPageNumber(pages, 'p3', 1);
+    expect(result.ok).toBe(false);
+    if (result.ok) return;
+    expect(result.reason).toBe('front-number');
+  });
+
+  it('setPageNumber: 첫 페이지는 어떤 번호든 지정할 수 있다', () => {
+    const pages = [makePage('p1', 1), makePage('p2', 2)];
+    const result = setPageNumber(pages, 'p1', 10);
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.pages[0]?.pageNumber).toBe(10);
+    expect(result.pages[1]?.pageNumber).toBeUndefined();
+  });
+
+  it('setPageNumber: 같은 번호는 허용하고 뒤 페이지를 null 처리한다', () => {
+    const pages = [makePage('p1', 1), makePage('p2', 2), makePage('p3', 3)];
+    const result = setPageNumber(pages, 'p2', 2);
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.pages[1]?.pageNumber).toBe(2);
+    expect(result.pages[2]?.pageNumber).toBeUndefined();
   });
 
   it('reorderPageAsAuto: 알 수 없는 id면 Error를 던진다', () => {
@@ -109,20 +134,5 @@ describe('page-edit-ops', () => {
     expect(() => reorderPageAsAuto(pages, ['p1', 'p1'], 'p1')).toThrow(
       /duplicate ids/,
     );
-  });
-
-  it('resolveNumberAssignments: auto 페이지를 고정하지 않고 유효 번호로 밀어낸다', () => {
-    const pages = [makePage('p1', 1), makePage('p2')];
-    const result = resolveNumberAssignments(pages, [{ id: 'p1', pageNumber: 2 }]);
-    expect(result).toEqual([
-      { id: 'p1', pageNumber: 2 },
-      { id: 'p2' }, // auto 유지 (I-2)
-    ]);
-  });
-
-  it('applyNumberAssignments: 미편집 auto 페이지를 explicit으로 바꾸지 않는다', () => {
-    const pages = [makePage('p1', 1), makePage('p2')];
-    const result = applyNumberAssignments(pages, [{ id: 'p1', pageNumber: 2 }]);
-    expect(result.find((page) => page.id === 'p2')?.pageNumber).toBeUndefined();
   });
 });

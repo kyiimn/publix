@@ -42,10 +42,10 @@ import {
   ImageStyleDialog,
   TdStyleDialog,
   PageAddDialog,
-  PageNumberDialog,
+  PageNumberSingleDialog,
   PageRemoveConfirm,
 } from '@/components/editor/popover';
-import type { PageAddSpec, PageAddDefaults, PageNumberEdit } from '@/components/editor/popover';
+import type { PageAddSpec, PageAddDefaults, PageNumberSingleTarget } from '@/components/editor/popover';
 import type { ColumnSetting } from '@/components/editor/column-setting';
 import { computeEqualColumnWidths } from '@/components/editor/column-setting';
 import type { TextStyleSetting, ParagraphStyleSetting } from '@/components/editor/text-style';
@@ -54,10 +54,10 @@ import {
   toPageListItems,
 } from '@/components/editor/page-focus';
 import {
-  applyNumberAssignments,
   insertPage,
   nullInvalidPageNumbers,
   reorderPageAsAuto,
+  setPageNumber,
   type PageData,
 } from '@/components/editor/page-edit-ops';
 import { EditorSidebar, PlaceGunPanel, type EditorSidebarHandle, type PagePaneProps } from '@/components/editor/pane';
@@ -414,8 +414,8 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
   const [pageAddOpen, setPageAddOpen] = React.useState(false);
   /** 페이지 추가 다이얼로그 초기값(현재 문서 사양) — 열릴 때 flush하여 채운다. */
   const [pageAddDefaults, setPageAddDefaults] = React.useState<PageAddDefaults | null>(null);
-  /** 면 번호 일괄 편집 다이얼로그 열림 상태. */
-  const [pageNumberOpen, setPageNumberOpen] = React.useState(false);
+  /** 단일 페이지 번호 수정 대상 (id·현재 번호·최소 허용 번호). */
+  const [pageNumberTarget, setPageNumberTarget] = React.useState<PageNumberSingleTarget | null>(null);
   /** 제거 확인 대상 (ids·유효 면번호·걸침 경고 여부). */
   const [pendingRemove, setPendingRemove] = React.useState<{
     ids: string[];
@@ -427,7 +427,7 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
     orderedIds: string[];
     draggedPageId: string;
   } | null>(null);
-  /** 페이지 추가 후 포커스할 신규 페이지 id (focusPages 반영 시 1회 소비). */
+  /** 페이지 추가·이동 후 포커스할 페이지 id (focusPages 반영 시 1회 소비). */
   const pendingFocusPageIdRef = React.useRef<string | null>(null);
 
   const [columnSetting, setColumnSetting] = React.useState<ColumnSetting>(() =>
@@ -870,20 +870,6 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
     initialPageFocus: initialEditorMetadata?.pageFocus,
     ensurePageMounted: ensureSpreadMounted,
   });
-
-  const pageNumberDialogPages = React.useMemo(
-    (): Array<{ id: string; pageNumber: number; explicit: boolean; width: number; height: number }> => {
-      const explicitById = new Map<string, boolean>();
-      for (const page of pageData.pages ?? []) {
-        if (page.id !== undefined) explicitById.set(page.id, page.pageNumber !== undefined);
-      }
-      return focusPages.map((page) => ({
-        ...page,
-        explicit: explicitById.get(page.id) ?? false,
-      }));
-    },
-    [pageData.pages, focusPages],
-  );
 
   React.useEffect(() => {
     activePageIdRef.current = activePageId;
@@ -2011,7 +1997,7 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
    * 드래그 드롭 순서 확정 — 단일 이동 검증 후 걸침 경고/적용을 수행한다.
    *
    * 걸침 관여 페이지면 확인 다이얼로그를 띄우고, 아니면 드래그 페이지를 auto로
-   * 전환해 재배치한다.
+   * 전환해 재배치한다. 적용 후 드래그 페이지에 포커스·스크롤을 예약한다.
    *
    * @param orderedIds - 드롭 확정된 전체 페이지 id 순서
    * @returns 없음
@@ -2038,6 +2024,7 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
       return;
     }
     commitPages(reorderPageAsAuto(pages, orderedIds, draggedPageId));
+    pendingFocusPageIdRef.current = draggedPageId;
   }, [readElementDataSafe, commitPages]);
 
   /**
@@ -2057,23 +2044,42 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
     const currentIds = pages.map((page) => page.id ?? '');
     if (!currentIds.includes(draggedPageId) || orderedIds.length !== currentIds.length) return;
     commitPages(reorderPageAsAuto(pages, orderedIds, draggedPageId));
+    pendingFocusPageIdRef.current = draggedPageId;
   }, [pendingReorder, readElementDataSafe, commitPages]);
 
   /**
-   * 면 번호 수정 확정 — 배정을 적용하고 무효 번호는 null 처리해 커밋한다.
+   * 단일 페이지 번호 수정 다이얼로그 열기 — 대상·현재 번호·최소 허용 번호를 계산한다.
    *
-   * @param assignments - 다이얼로그에서 받은 배정 목록
+   * @param pageId - 수정할 페이지 id
    * @returns 없음
    * @throws 없음
    */
-  const handlePageNumbersConfirm = React.useCallback((assignments: PageNumberEdit[]): void => {
+  const handleEditPageNumber = React.useCallback((pageId: string): void => {
+    const index = focusPages.findIndex((page) => page.id === pageId);
+    if (index === -1) return;
+    const pageNumber = focusPages[index]?.pageNumber ?? 1;
+    const prevEffective = index === 0 ? 0 : (focusPages[index - 1]?.pageNumber ?? 0);
+    setPageNumberTarget({ id: pageId, pageNumber, minNumber: prevEffective + 1 });
+  }, [focusPages]);
+
+  /**
+   * 단일 페이지 번호 수정 확정 — 순번 규칙을 태운 결과를 커밋한다.
+   *
+   * @param pageId - 수정할 페이지 id
+   * @param pageNumber - 새 면 번호
+   * @returns 없음
+   * @throws 없음
+   */
+  const handlePageNumberConfirm = React.useCallback((pageId: string, pageNumber: number): void => {
     const element = layoutPageRef.current;
     if (!element) return;
     const current = readElementDataSafe(element);
-    commitPages(applyNumberAssignments(current.pages ?? [], assignments));
+    const result = setPageNumber(current.pages ?? [], pageId, pageNumber);
+    if (!result.ok) return;
+    commitPages(result.pages);
   }, [readElementDataSafe, commitPages]);
 
-  // 신규 페이지 추가 후 focusPages에 반영되면 포커스·스크롤을 1회 수행한다.
+  // 페이지 추가·이동 후 focusPages에 반영되면 포커스·스크롤을 1회 수행한다.
   React.useEffect(() => {
     const pendingId = pendingFocusPageIdRef.current;
     if (pendingId === null) return;
@@ -2392,7 +2398,7 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
               onAddPage: handleAddPageOpen,
               onRemovePages: requestRemovePages,
               onReorderPages: handleReorderPages,
-              onEditPageNumbers: (): void => setPageNumberOpen(true),
+              onEditPageNumber: handleEditPageNumber,
             }} frameTreePane={{
               activePageId,
               editorRole: role,
@@ -2442,11 +2448,13 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
         )}
 
         {!isViewer && (
-          <PageNumberDialog
-            open={pageNumberOpen}
-            onOpenChange={setPageNumberOpen}
-            pages={pageNumberDialogPages}
-            onConfirm={handlePageNumbersConfirm}
+          <PageNumberSingleDialog
+            open={pageNumberTarget !== null}
+            onOpenChange={(open): void => {
+              if (!open) setPageNumberTarget(null);
+            }}
+            target={pageNumberTarget}
+            onSubmit={handlePageNumberConfirm}
           />
         )}
 
