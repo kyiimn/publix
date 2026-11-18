@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
   applyNumberAssignments,
-  applyPushedNumbers,
   insertPage,
   reorderPageAsAuto,
   resolveNumberAssignments,
@@ -42,14 +41,14 @@ describe('page-edit-ops', () => {
     expect(result[1]?.pageNumber).toBeUndefined();
   });
 
-  it('insertPage: explicit 문서에 auto 삽입 시 충돌을 밀기로 해소한다 ([1,2,2]→[1,2,3])', () => {
+  it('insertPage: explicit 문서에 auto 삽입 시 충돌을 null 처리로 해소한다 ([1,2,2]→[1,2,3])', () => {
     const pages = [makePage('p1', 1), makePage('p2', 2)];
     const auto = makePage('pN');
     const result = insertPage(pages, auto, 'p1');
     expect(result.map((page) => page.id)).toEqual(['p1', 'pN', 'p2']);
     expect(result[0]?.pageNumber).toBe(1);
     expect(result[1]?.pageNumber).toBeUndefined();
-    expect(result[2]?.pageNumber).toBe(3); // p2가 2→3으로 밀림
+    expect(result[2]?.pageNumber).toBeUndefined(); // p2는 중복으로 auto(임시 3)
   });
 
   it('insertPage: 공백(gap)이 있으면 auto가 그 번호를 채운다 (충돌 없음)', () => {
@@ -70,16 +69,16 @@ describe('page-edit-ops', () => {
     expect(result.find((page) => page.id === 'p2')?.pageNumber).toBe(2);
   });
 
-  it('reorderPageAsAuto: 드래그한 페이지를 auto로 전환해 충돌을 밀기로 해소한다 ([1,1,2]→[1,2,3])', () => {
+  it('reorderPageAsAuto: 드래그한 페이지를 auto로 전환하고 무효 번호를 null 처리한다 ([1,1,2]→유효[1,2,3])', () => {
     const pages = [makePage('p1', 1), makePage('p2', 2), makePage('p3', 3)];
     const result = reorderPageAsAuto(pages, ['p3', 'p1', 'p2'], 'p3');
     expect(result.map((page) => page.id)).toEqual(['p3', 'p1', 'p2']);
     expect(result[0]?.pageNumber).toBeUndefined(); // p3 → auto(유효 1)
-    expect(result[1]?.pageNumber).toBe(2); // p1이 1→2로 밀림
-    expect(result[2]?.pageNumber).toBe(3); // p2가 2→3으로 밀림
+    expect(result[1]?.pageNumber).toBeUndefined(); // p1은 역행·중복으로 auto(임시 2)
+    expect(result[2]?.pageNumber).toBeUndefined(); // p2도 auto(임시 3)
   });
 
-  it('applyNumberAssignments: 재정렬 + auto 전환(번호 키 삭제)을 반영한다', () => {
+  it('applyNumberAssignments: 재정렬 + 무효 번호 null 처리(번호 키 삭제)를 반영한다', () => {
     const pages = [makePage('p1', 1), makePage('p2', 2), makePage('p3', 3)];
     const result = applyNumberAssignments(pages, [
       { id: 'p3', pageNumber: 1 },
@@ -87,30 +86,8 @@ describe('page-edit-ops', () => {
     ]);
     expect(result.map((page) => page.id)).toEqual(['p3', 'p1', 'p2']);
     expect(result.find((page) => page.id === 'p3')?.pageNumber).toBe(1);
-    expect(result.find((page) => page.id === 'p1')?.pageNumber).toBe(1);
+    expect(result.find((page) => page.id === 'p1')?.pageNumber).toBeUndefined(); // 중복 → auto
     expect(result.find((page) => page.id === 'p2')?.pageNumber).toBeUndefined();
-  });
-
-  it('applyPushedNumbers: 밀린 번호를 적용하되 width/스타일을 보존한다', () => {
-    const pages = [
-      makePage('p1', 1, { width: 210, textStyle: { fontSize: 5 } }),
-      makePage('p2', 2, { width: 220 }),
-      makePage('p3', 3, { width: 230 }),
-    ];
-    const pushed = [
-      { id: 'p1', pageNumber: 2 },
-      { id: 'p2', pageNumber: 3 },
-      { id: 'p3', pageNumber: 4 },
-    ];
-    const result = applyPushedNumbers(pages, pushed);
-    expect(result.map((page) => page.id)).toEqual(['p1', 'p2', 'p3']);
-    expect(result[0]?.pageNumber).toBe(2);
-    expect(result[0]?.width).toBe(210);
-    expect(result[0]?.textStyle).toEqual({ fontSize: 5 });
-    expect(result[1]?.pageNumber).toBe(3);
-    expect(result[1]?.width).toBe(220);
-    expect(result[2]?.pageNumber).toBe(4);
-    expect(result[2]?.width).toBe(230);
   });
 
   it('reorderPageAsAuto: 알 수 없는 id면 Error를 던진다', () => {

@@ -361,154 +361,6 @@ export const collectCrossPageInvolvedPageIds = (
   return result;
 };
 
-/** 밀기 결과의 페이지 배정 — explicit만 `pageNumber`를 갖는다(auto는 생략). */
-export type PageNumberAssignment = { id: string; pageNumber?: number };
-
-/** 밀기 내역 — `from`은 첫 밀림 시점의 유효 번호, `to`는 최종 번호. */
-export type PageNumberPush = { id: string; from: number; to: number };
-
-/** 밀기 알고리즘 결과 — 정렬된 페이지 배정과 밀림 내역. */
-export type PushDuplicateNumbersResult = {
-  pages: PageNumberAssignment[];
-  pushed: PageNumberPush[];
-};
-
-/**
- * 중복 면 번호를 뒤로 밀어 해소한다(고정점 루프).
- *
- * 배정 규칙 적용 후 배열 순서를 받아, 같은 유효 번호를 공유하는
- * 페이지 그룹에서 "유지 페이지" 외 나머지를 +1씩 뒤로 민다. 유지 페이지는
- * 그룹 내 {@link editedIds}에 포함된 페이지(여러 개면 배열 순서상 먼저인 것),
- * 없으면 배열 순서상 먼저인 페이지다. 밀린 페이지는 explicit으로 고정된다
- * (불변식 I-2의 명시적 예외).
- *
- * 수렴 보장: 매 패스에 유효 번호 총합이 엄격히 증가하며, `pages.length^2 + 100`
- * 회를 초과하면 {@link Error}를 던진다. 결과 `pages`는 유효 번호 비감소 순서다
- * (I-1). auto로 남은 페이지는 `pageNumber` 키를 생략한다.
- *
- * @param pages - 배정 규칙 적용 후 배열 순서 (auto/explicit 혼합)
- * @param editedIds - 이번에 사용자가 편집한 페이지 id 집합
- * @returns 정렬된 배정과 밀림 내역
- * @throws {Error} `pushDuplicateNumbers did not converge` — 고정점 미수렴
- *
- * @example
- * // [1,2,3,4] 전부 explicit에서 1번 페이지를 2로 편집한 뒤(배정 규칙 적용 완료)
- * // 배열이 [2(편집), 2, 3, 4]가 된 상태로 들어온다.
- * pushDuplicateNumbers(
- *   [
- *     { id: 'p1', pageNumber: 2 }, // 편집된 페이지
- *     { id: 'p2', pageNumber: 2 },
- *     { id: 'p3', pageNumber: 3 },
- *     { id: 'p4', pageNumber: 4 },
- *   ],
- *   new Set(['p1']),
- * );
- * // → {
- * //   pages: [{ id: 'p1', pageNumber: 2 }, { id: 'p2', pageNumber: 3 },
- * //           { id: 'p3', pageNumber: 4 }, { id: 'p4', pageNumber: 5 }],
- * //   pushed: [{ id: 'p2', from: 2, to: 3 }, { id: 'p3', from: 3, to: 4 },
- * //            { id: 'p4', from: 4, to: 5 }],
- * // }
- */
-export const pushDuplicateNumbers = (
-  pages: ReadonlyArray<{ id: string; pageNumber?: number }>,
-  editedIds: ReadonlySet<string>,
-): PushDuplicateNumbersResult => {
-  type Entry = {
-    id: string;
-    explicit: boolean;
-    value: number;
-    index: number;
-  };
-
-  const initialEffective = resolvePageEffectiveNumbers(
-    pages.map((page) => ({ id: page.id, ...(page.pageNumber !== undefined && { pageNumber: page.pageNumber }) })),
-  );
-
-  let entries: Entry[] = pages.map((page, index) => ({
-    id: page.id,
-    explicit: page.pageNumber !== undefined,
-    value: page.pageNumber !== undefined ? page.pageNumber : (initialEffective[index] ?? 1),
-    index,
-  }));
-
-  const toResolverInput = (list: Entry[]): Array<{ id: string; pageNumber?: number }> =>
-    list.map((entry) =>
-      entry.explicit ? { id: entry.id, pageNumber: entry.value } : { id: entry.id },
-    );
-
-  const stableSortByEffective = (list: Entry[]): Entry[] => {
-    const eff = resolvePageEffectiveNumbers(toResolverInput(list));
-    const withEff = list.map((entry, i) => ({ entry, eff: eff[i] ?? 0 }));
-    withEff.sort((a, b) => a.eff - b.eff || a.entry.index - b.entry.index);
-    return withEff.map((x) => x.entry);
-  };
-
-  // 시작 전 정렬 (I-1).
-  entries = stableSortByEffective(entries);
-
-  const pushedByPage = new Map<string, PageNumberPush>();
-  const maxIterations = pages.length * pages.length + 100;
-  let converged = false;
-
-  for (let iteration = 0; iteration < maxIterations; iteration++) {
-    const eff = resolvePageEffectiveNumbers(toResolverInput(entries));
-    const groups = new Map<number, number[]>();
-    entries.forEach((entry, i) => {
-      const number = eff[i];
-      if (number === undefined) return;
-      const indices = groups.get(number) ?? [];
-      indices.push(i);
-      groups.set(number, indices);
-    });
-
-    let changed = false;
-    for (const indices of groups.values()) {
-      if (indices.length <= 1) continue;
-      const keeperIndex =
-        indices.find((idx) => editedIds.has(entries[idx]?.id ?? '')) ?? indices[0];
-      if (keeperIndex === undefined) continue;
-      for (const idx of indices) {
-        if (idx === keeperIndex) continue;
-        const entry = entries[idx];
-        if (!entry) continue;
-        const from = eff[idx] ?? entry.value;
-        // explicit은 저장된 면번호+1, auto는 현재 유효 번호+1.
-        // auto의 저장 `value`는 이전 패스의 유효 번호일 수 있으므로(앞 페이지
-        // 밀림으로 커서가 이동) 반드시 현재 유효 번호를 기준으로 민다.
-        const to = (entry.explicit ? entry.value : from) + 1;
-        const existing = pushedByPage.get(entry.id);
-        if (existing) {
-          existing.to = to;
-        } else {
-          pushedByPage.set(entry.id, { id: entry.id, from, to });
-        }
-        entry.value = to;
-        entry.explicit = true;
-        changed = true;
-      }
-    }
-
-    if (!changed) {
-      converged = true;
-      break;
-    }
-    entries = stableSortByEffective(entries);
-  }
-
-  if (!converged) {
-    throw new Error('pushDuplicateNumbers did not converge');
-  }
-
-  return {
-    pages: entries.map((entry) => ({
-      id: entry.id,
-      ...(entry.explicit && { pageNumber: entry.value }),
-    })),
-    pushed: Array.from(pushedByPage.values()),
-  };
-};
-
 /**
  * 페이지 목록을 유효 면 번호 오름차순으로 stable 정렬한 새 배열을 반환한다.
  *
@@ -557,10 +409,10 @@ export const sortPagesByEffectiveNumbers = <T extends { id: string; pageNumber?:
  * - 배정이 없는 페이지는 그대로 유지된다(같은 객체 참조 허용) — auto를 explicit로
  *   변환하지 않는다(불변식 I-2).
  *
- * 마지막에 `sortPagesByEffectiveNumbers`를 적용해 I-1(유효 번호 오름차순)을
- * 보장한다. 중복 번호는 여기서 해소하지 않는다 — explicit-explicit 충돌은
- * 의도적으로 남겨 `pushDuplicateNumbers`가 처리한다. 입력은 mutate하지 않고,
- * 편집된 페이지는 항상 새 객체로 만든다.
+ * 마지막에 `sortPagesByEffectiveNumbers`를 적용해 유효 번호 오름차순(I-1)을
+ * 보장한다. 중복 번호는 여기서 해소하지 않는다 — 역행·중복 번호의 null 처리는
+ * 호출부가 수행한다. 입력은 mutate하지 않고, 편집된 페이지는 항상 새 객체로
+ * 만든다.
  *
  * @param pages - 현재 페이지 목록 (문서 배열 순서, auto/explicit 혼합)
  * @param assignments - 면 번호 배정 목록 (id 중복 시 마지막 우선)
@@ -569,7 +421,7 @@ export const sortPagesByEffectiveNumbers = <T extends { id: string; pageNumber?:
  *
  * @example
  * // p3(3)을 1로 이동 → 유효 번호 1 중복 발생
- * // (이후 pushDuplicateNumbers(…, new Set(['p3']))가 [p3(1), p1(2), p2(3)]로 해소)
+ * // (이후 null 처리로 p1·p2가 auto로 되돌아가 유효 [1,2,3]로 해소)
  * assignPageNumbers(
  *   [
  *     { id: 'p1', pageNumber: 1 },

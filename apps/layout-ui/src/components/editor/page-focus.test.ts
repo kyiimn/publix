@@ -2,10 +2,8 @@ import { describe, it, expect } from 'vitest';
 import {
   assignPageNumbers,
   collectCrossPageInvolvedPageIds,
-  pushDuplicateNumbers,
   sortPagesByEffectiveNumbers,
   toPageListItems,
-  type PushDuplicateNumbersResult,
 } from './page-focus';
 import { resolvePageEffectiveNumbers } from 'layout-element/react';
 import type { DocumentData, FrameData, PageData } from 'layout-element/react';
@@ -39,10 +37,6 @@ const crossFrame = (destCount: number): FrameData => ({
   height: 1,
   crossPage: { direction: 'next', destCount },
 });
-
-/** 밀기 결과의 pageNumber 배열(순서 유지). */
-const numbers = (result: PushDuplicateNumbersResult): Array<number | undefined> =>
-  result.pages.map((page) => page.pageNumber);
 
 describe('toPageListItems', () => {
   it('전부 auto면 배열 순서대로 1부터 순차 부여한다', () => {
@@ -144,143 +138,15 @@ describe('collectCrossPageInvolvedPageIds', () => {
   });
 });
 
-describe('pushDuplicateNumbers', () => {
-  it('1. 공백 없음 [1,2,3,4]에서 1→2 편집 → [2,3,4,5], pushed 3건', () => {
-    const result = pushDuplicateNumbers(
-      [
-        { id: 'p1', pageNumber: 2 },
-        { id: 'p2', pageNumber: 2 },
-        { id: 'p3', pageNumber: 3 },
-        { id: 'p4', pageNumber: 4 },
-      ],
-      new Set(['p1']),
-    );
-    expect(numbers(result)).toEqual([2, 3, 4, 5]);
-    expect(result.pushed).toEqual([
-      { id: 'p2', from: 2, to: 3 },
-      { id: 'p3', from: 3, to: 4 },
-      { id: 'p4', from: 4, to: 5 },
-    ]);
-  });
-
-  it('2. 공백 [1,3,4]에서 1→3 편집 → [3,4,5], 공백 보존', () => {
-    const result = pushDuplicateNumbers(
-      [
-        { id: 'p1', pageNumber: 3 },
-        { id: 'p2', pageNumber: 3 },
-        { id: 'p3', pageNumber: 4 },
-      ],
-      new Set(['p1']),
-    );
-    expect(numbers(result)).toEqual([3, 4, 5]);
-    expect(result.pushed).toHaveLength(2);
-  });
-
-  it('3. explicit-explicit에서 편집 페이지를 유지하고 다른 쪽을 밀어낸다', () => {
-    const result = pushDuplicateNumbers(
-      [
-        { id: 'p1', pageNumber: 2 },
-        { id: 'p2', pageNumber: 2 },
-      ],
-      new Set(['p1']),
-    );
-    expect(numbers(result)).toEqual([2, 3]);
-    expect(result.pushed).toEqual([{ id: 'p2', from: 2, to: 3 }]);
-  });
-
-  it('4. 편집 아닌 쪽 유지 규칙 — editedIds 우선(배열 순서보다 우선)', () => {
-    const result = pushDuplicateNumbers(
-      [
-        { id: 'existing', pageNumber: 2 },
-        { id: 'edited', pageNumber: 2 },
-      ],
-      new Set(['edited']),
-    );
-    // 편집 페이지가 배열상 뒤에 있어도 keeper가 된다.
-    expect(result.pages.find((page) => page.id === 'edited')?.pageNumber).toBe(2);
-    expect(result.pushed).toEqual([{ id: 'existing', from: 2, to: 3 }]);
-    expect(numbers(result)).toEqual([2, 3]);
-  });
-
-  it('5. 단일 페이지·중복 없는 문서는 pushed가 비어 있다', () => {
-    const single = pushDuplicateNumbers([{ id: 'p1', pageNumber: 1 }], new Set(['p1']));
-    expect(single.pushed).toHaveLength(0);
-    expect(numbers(single)).toEqual([1]);
-
-    const noDuplicate = pushDuplicateNumbers(
-      [
-        { id: 'a', pageNumber: 1 },
-        { id: 'b', pageNumber: 2 },
-        { id: 'c', pageNumber: 3 },
-      ],
-      new Set(['b']),
-    );
-    expect(noDuplicate.pushed).toHaveLength(0);
-    expect(numbers(noDuplicate)).toEqual([1, 2, 3]);
-  });
-
-  it('6. 서로 다른 번호로 동시 편집 → 오름차순 결과·중복 없음·pushed 비어 있음', () => {
-    const result = pushDuplicateNumbers(
-      [
-        { id: 'a', pageNumber: 2 },
-        { id: 'b', pageNumber: 4 },
-        { id: 'c', pageNumber: 6 },
-      ],
-      new Set(['a', 'b', 'c']),
-    );
-    expect(result.pushed).toHaveLength(0);
-    expect(numbers(result)).toEqual([2, 4, 6]);
-  });
-
-  it('7. 고정점 수렴 — 3페이지 전부 같은 번호로 편집 → [5,6,7]', () => {
-    const result = pushDuplicateNumbers(
-      [
-        { id: 'p1', pageNumber: 5 },
-        { id: 'p2', pageNumber: 5 },
-        { id: 'p3', pageNumber: 5 },
-      ],
-      new Set(['p1', 'p2', 'p3']),
-    );
-    expect(numbers(result)).toEqual([5, 6, 7]);
-    expect(result.pushed).toEqual([
-      { id: 'p2', from: 5, to: 6 },
-      { id: 'p3', from: 5, to: 7 },
-    ]);
-  });
-
-  it('8. auto 페이지는 저장값이 아니라 현재 유효 번호 기준으로 밀린다(수렴 회귀)', () => {
-    // 앞 페이지가 밀리며 auto 페이지의 유효 번호가 저장값(6)보다 커진 뒤(7),
-    // explicit 7과 충돌한다. 저장값 기준(+1=7)이면 제자리라 수렴하지 않는다.
-    const result = pushDuplicateNumbers(
-      [
-        { id: 'p', pageNumber: 5 },
-        { id: 'auto' },
-        { id: 'q', pageNumber: 5 },
-        { id: 'r', pageNumber: 7 },
-      ],
-      new Set(['q', 'r']),
-    );
-    expect(numbers(result)).toEqual([5, 6, 7, 8]);
-    expect(result.pages.find((page) => page.id === 'auto')).toEqual({
-      id: 'auto',
-      pageNumber: 8,
-    });
-    expect(result.pushed).toEqual([
-      { id: 'p', from: 5, to: 6 },
-      { id: 'auto', from: 7, to: 8 },
-    ]);
-  });
-});
-
 describe('sortPagesByEffectiveNumbers', () => {
-  it('auto/explicit 혼합을 유효 번호 오름차순·안정 정렬한다', () => {
+  it('비감소 유효 번호는 원래 순서를 보존한다 (역행 번호는 null 처리)', () => {
     const pages = [
       { id: 'a' }, // auto → 1
-      { id: 'b', pageNumber: 5 }, // explicit → 5
+      { id: 'b', pageNumber: 5 }, // explicit → 5 (gap)
       { id: 'c' }, // auto → 6
-      { id: 'd', pageNumber: 2 }, // explicit → 2
+      { id: 'd', pageNumber: 2 }, // explicit → 역행 → null 처리 → 7
     ];
-    expect(sortPagesByEffectiveNumbers(pages).map((page) => page.id)).toEqual(['a', 'd', 'b', 'c']);
+    expect(sortPagesByEffectiveNumbers(pages).map((page) => page.id)).toEqual(['a', 'b', 'c', 'd']);
   });
 
   it('같은 유효 번호는 원래 인덱스 순(안정 정렬)을 유지한다', () => {
@@ -334,10 +200,10 @@ describe('assignPageNumbers', () => {
     );
     expect(result.map((page) => page.id)).toEqual(['p3', 'p1', 'p2']);
     expect(result[0]).toEqual({ id: 'p3', pageNumber: 1 });
-    expect(resolvePageEffectiveNumbers(result)).toEqual([1, 1, 2]);
+    expect(resolvePageEffectiveNumbers(result)).toEqual([1, 2, 3]);
   });
 
-  it('3. 첫 페이지를 점유된 중간 번호로 이동하면 중복 유효 번호 발생(후속 push)', () => {
+  it('3. 첫 페이지를 점유된 중간 번호로 이동하면 중복 유효 번호 발생(후속 null 처리)', () => {
     const result = assignPageNumbers(
       [
         { id: 'p1', pageNumber: 1 },
@@ -348,7 +214,7 @@ describe('assignPageNumbers', () => {
     );
     expect(result.map((page) => page.id)).toEqual(['p1', 'p2', 'p3']);
     expect(result.map((page) => page.pageNumber)).toEqual([2, 2, 3]);
-    expect(resolvePageEffectiveNumbers(result)).toEqual([2, 2, 3]);
+    expect(resolvePageEffectiveNumbers(result)).toEqual([2, 3, 4]);
   });
 
   it('4. 서로 다른 목표 번호 동시 배정은 목표 오름차순 처리 → 유효 번호 오름차순', () => {

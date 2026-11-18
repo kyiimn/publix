@@ -15,7 +15,6 @@ import {
   LayoutProvider,
   EditManager,
   genUUID,
-  resolvePageEffectiveNumbers,
   type LayoutDocumentElement,
   type LayoutPageElement,
   type DocumentData,
@@ -52,17 +51,13 @@ import { computeEqualColumnWidths } from '@/components/editor/column-setting';
 import type { TextStyleSetting, ParagraphStyleSetting } from '@/components/editor/text-style';
 import {
   collectCrossPageInvolvedPageIds,
-  pushDuplicateNumbers,
   toPageListItems,
-  type PageNumberPush,
 } from '@/components/editor/page-focus';
 import {
   applyNumberAssignments,
-  applyPushedNumbers,
   insertPage,
+  nullInvalidPageNumbers,
   reorderPageAsAuto,
-  resolveNumberAssignments,
-  sortPages,
   type PageData,
 } from '@/components/editor/page-edit-ops';
 import { EditorSidebar, PlaceGunPanel, type EditorSidebarHandle, type PagePaneProps } from '@/components/editor/pane';
@@ -431,11 +426,6 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
   const [pendingReorder, setPendingReorder] = React.useState<{
     orderedIds: string[];
     draggedPageId: string;
-  } | null>(null);
-  /** 면번호 중복 밀기 확인 대기 (배정·밀림 내역). */
-  const [pendingNumbers, setPendingNumbers] = React.useState<{
-    pages: Array<{ id: string; pageNumber?: number }>;
-    pushed: PageNumberPush[];
   } | null>(null);
   /** 페이지 추가 후 포커스할 신규 페이지 id (focusPages 반영 시 1회 소비). */
   const pendingFocusPageIdRef = React.useRef<string | null>(null);
@@ -1970,7 +1960,7 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
   }, [readElementDataSafe]);
 
   /**
-   * 페이지 제거 확정 — 남은 페이지를 재정렬해 커밋한다.
+   * 페이지 제거 확정 — 남은 페이지의 무효 번호를 null 처리해 커밋한다.
    *
    * 커밋 전 스레드 무결성을 검증해, `stories[].textFrameIds`가 제거된
    * 프레임을 잔류 참조하면 경고를 기록한다(자동 수정·스토리 제거는 하지 않는다).
@@ -2013,7 +2003,7 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
         missingFrameIds,
       });
     }
-    commitPages(sortPages(filtered));
+    commitPages(nullInvalidPageNumbers(filtered));
     setPendingRemove(null);
   }, [pendingRemove, readElementDataSafe, commitPages]);
 
@@ -2070,7 +2060,7 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
   }, [pendingReorder, readElementDataSafe, commitPages]);
 
   /**
-   * 면 번호 수정 확정 — 배정 후 중복이면 밀기 확인, 아니면 즉시 적용한다.
+   * 면 번호 수정 확정 — 배정을 적용하고 무효 번호는 null 처리해 커밋한다.
    *
    * @param assignments - 다이얼로그에서 받은 배정 목록
    * @returns 없음
@@ -2080,34 +2070,8 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
     const element = layoutPageRef.current;
     if (!element) return;
     const current = readElementDataSafe(element);
-    const pages = current.pages ?? [];
-    const assigned = resolveNumberAssignments(pages, assignments);
-    const effective = resolvePageEffectiveNumbers(assigned);
-    const hasDuplicates = new Set(effective).size !== effective.length;
-    if (hasDuplicates) {
-      const editedIds = new Set(assignments.map((assignment) => assignment.id));
-      const result = pushDuplicateNumbers(assigned, editedIds);
-      setPendingNumbers({ pages: result.pages, pushed: result.pushed });
-      return;
-    }
-    commitPages(applyNumberAssignments(pages, assignments));
+    commitPages(applyNumberAssignments(current.pages ?? [], assignments));
   }, [readElementDataSafe, commitPages]);
-
-  /**
-   * 면 번호 밀기 확인 — 밀린 배정을 원본 페이지에 반영해 커밋한다.
-   *
-   * @returns 없음
-   * @throws 없음
-   */
-  const handlePushNumbersConfirm = React.useCallback((): void => {
-    if (pendingNumbers === null) return;
-    const pushed = pendingNumbers;
-    const element = layoutPageRef.current;
-    setPendingNumbers(null);
-    if (!element) return;
-    const current = readElementDataSafe(element);
-    commitPages(applyPushedNumbers(current.pages ?? [], pushed.pages));
-  }, [pendingNumbers, readElementDataSafe, commitPages]);
 
   // 신규 페이지 추가 후 focusPages에 반영되면 포커스·스크롤을 1회 수행한다.
   React.useEffect(() => {
@@ -2517,39 +2481,6 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
                 <AlertDialogCancel>취소</AlertDialogCancel>
                 <AlertDialogAction onClick={handleReorderConfirm}>
                   이동
-                </AlertDialogAction>
-              </AlertDialogFooter>
-            </AlertDialogContent>
-          </AlertDialog>
-        )}
-
-        {!isViewer && (
-          <AlertDialog
-            open={pendingNumbers !== null}
-            onOpenChange={(open): void => {
-              if (!open) setPendingNumbers(null);
-            }}
-          >
-            <AlertDialogContent>
-              <AlertDialogHeader>
-                <AlertDialogTitle>면 번호 중복</AlertDialogTitle>
-                <AlertDialogDescription>
-                  <span className="block">
-                    입력한 번호가 이미 사용 중입니다. 뒤로 밀겠습니까?
-                  </span>
-                  {(pendingNumbers?.pushed ?? []).length > 0 && (
-                    <span className="mt-2 block">
-                      {pendingNumbers?.pushed
-                        .map((push) => `${push.from}면 → ${push.to}면`)
-                        .join(' · ')}
-                    </span>
-                  )}
-                </AlertDialogDescription>
-              </AlertDialogHeader>
-              <AlertDialogFooter>
-                <AlertDialogCancel>취소</AlertDialogCancel>
-                <AlertDialogAction onClick={handlePushNumbersConfirm}>
-                  밀기
                 </AlertDialogAction>
               </AlertDialogFooter>
             </AlertDialogContent>

@@ -216,8 +216,8 @@ lockup 정책·걸침·transition은 `packages/layout-element/src/engine/`의
 
 | 파일 | 역할 |
 |---|---|
-| `src/components/editor/page-focus.ts` | 면 번호 단일 수렴점 — `toPageListItems`(유효 번호)·`sortPagesByEffectiveNumbers`·`assignPageNumbers`·`pushDuplicateNumbers`(밀기)·`collectCrossPageInvolvedPageIds`(걸침 경고 집합)·`buildPageStripRows`/`buildPageSpreadGroups`(스트립·마운트 그룹) |
-| `src/components/editor/page-edit-ops.ts` | 순수 데이터 연산 — `insertPage`·`reorderPageAsAuto`·`resolveNumberAssignments`·`applyNumberAssignments`·`applyPushedNumbers`·`sortPages`. DOM 비의존 |
+| `src/components/editor/page-focus.ts` | 면 번호 단일 수렴점 — `toPageListItems`(유효 번호)·`sortPagesByEffectiveNumbers`·`assignPageNumbers`·`collectCrossPageInvolvedPageIds`(걸침 경고 집합)·`buildPageStripRows`/`buildPageSpreadGroups`(스트립·마운트 그룹) |
+| `src/components/editor/page-edit-ops.ts` | 순수 데이터 연산 — `insertPage`·`reorderPageAsAuto`·`resolveNumberAssignments`·`applyNumberAssignments`·`nullInvalidPageNumbers`(무효 번호 null 처리)·`sortPages`. DOM 비의존 |
 | `src/components/editor/pane/page-pane.tsx` | 스트립 패널 — 셀 렌더(실제 종횡비·ghost)·클릭/더블클릭·단일 드래그 상태머신·추가/제거/번호편집 버튼 |
 | `src/components/editor/popover/page-add-dialog.tsx` (+ `page-add-form`·`page-add-preview`·`page-add-spec`·`use-page-style-options`) | 페이지 추가 사양 다이얼로그 — 면번호·용지 규격(`paper-size.ts` 프리셋)·여백·단·스타일 + `role="viewer"` 미리보기 |
 | `src/components/editor/popover/page-number-dialog.tsx` | 면 번호 일괄 편집 — dirty 행만 배정(`buildPageNumberAssignments`), auto↔explicit 전환 감지 |
@@ -237,13 +237,15 @@ lockup 정책·걸침·transition은 `packages/layout-element/src/engine/`의
 - 연산은 **데이터(전체 `pages` 배열, parked 포함)** 를 대상으로 한다 — DOM/마운트
   상태를 참조하지 않는다.
 
-**충돌 해소 (auto/explicit 공존)** — auto 페이지를 explicit 페이지 사이에 삽입·드래그하면
-유효 번호가 충돌할 수 있다(`[1,2,2]`·`[1,1,2]` — 스트립 셀 증발·캔버스 중첩의 원인).
+**충돌 해소 (auto/explicit 공존)** — auto 페이지를 explicit 페이지 사이에 삽입·드래그하거나,
+역행·중복 번호를 지정하면 유효 번호 충돌이 생길 수 있다(`[1,2,2]`·`[1,1,2]` — 스트립 셀
+증발·캔버스 중첩의 원인). 해소는 **null 처리**(밀기와 동일 효과): 잘못된 번호의 페이지를
+auto로 되돌리고 `resolvePageEffectiveNumbers`가 임시(저장 안 됨) 순번을 부여한다.
 
 | 연산 | 규칙 |
 |---|---|
-| 페이지 추가·드래그 | 정렬 후 `resolvePageNumberCollisions` → `pushDuplicateNumbers`(editedIds = 신규/드래그 페이지)로 뒤 explicit을 밀어 유일화. 번호 공백(gap)이 있으면 밀기 없이 그 칸을 채운다 |
-| 면 번호 수정 | `assignPageNumbers`가 명시 배정 페이지의 삽입 위치를 **배정 전 초기 유효 번호** 기준으로 잡는다 — 미편집 auto는 explicit으로 고정하지 않고(불변식 I-2) 위치 파생으로 자연스럽게 밀리며 번호 하락이 없다. explicit-explicit 중복만 `pushDuplicateNumbers`가 해소("뒤로 밀겠습니까?" 확인 → 밀림 내역 `N면 → M면` 표시) |
+| 페이지 추가·드래그 | `nullInvalidPageNumbers`가 역행·중복 explicit을 auto로 되돌려 유효 번호를 유일화. 번호 공백(gap)이 있으면 그대로 유지한다 |
+| 면 번호 수정 | `assignPageNumbers`가 명시 배정 페이지의 삽입 위치를 **배정 전 초기 유효 번호** 기준으로 잡는다 — 미편집 auto는 explicit으로 고정하지 않고(불변식 I-2) 위치 파생으로 자연스럽게 밀리며 번호 하락이 없다. 역행·중복은 `applyNumberAssignments`의 null 처리로 자동 해소(확인 다이얼로그 없음) |
 | 드래그 순서변경 | 드래그된 explicit 페이지는 auto로 전환(`pageNumber` 키 삭제). `onReorderPages(orderedIds, draggedPageId)`가 드래그 주체를 **명시 전달**한다(제거 후 순서 역추산은 드래그되지 않은 explicit의 번호 소실 버그의 원인 — 금지) |
 
 **PagePane 드래그 (v1 — 단일 페이지)**
@@ -287,8 +289,6 @@ lockup 정책·걸침·transition은 `packages/layout-element/src/engine/`의
   (스토리/프레임 자동 정리 없음 — 정리 정책은 오너 결정 필요).
 - `page.setProps` op의 auto 복원은 DTO가 unset을 표현하지 못해 경고 발화 후 클라이언트
   히스토리에 의존한다.
-- `pushDuplicateNumbers`는 고정점 루프로 `pages.length² + 100`회 상한 초과 시 `Error`를
-  던진다(극단 입력 — 현재 매트릭스에서는 수렴).
 
 **검증**: `pnpm vitest run` — `page-focus.test.ts` · `page-edit-ops.test.ts` ·
 `page-number-dialog.test.tsx` · `use-page-focus.test.ts`. 엔진 정합성은
@@ -331,7 +331,7 @@ lockup 정책·걸침·transition은 `packages/layout-element/src/engine/`의
 | 2026-11-12 | 지면편집 스레드 편집 UI 통합(컨텍스트 메뉴·`ThreadRibbonGroup`·`ThreadStatusChip`·단축키·`editorMetadata` 영속화) | InDesign식 수동 스레딩 워크플로를 호스트에 노출 — 엔진 API·포트·연결선(P0~P4)은 `layout-element` 소유, 호스트는 소비만 한다 |
 | 2026-11-13 | 지면편집 lockup(묶음) UI 통합(컨텍스트 메뉴·리본 `묶음` 그룹·`Ctrl/Cmd+G`·속성 비활성·z 유닛 재정렬) | 다중 프레임을 단일 유닛으로 선택·이동·정렬 — 엔진 데이터/연산은 `layout-element` 소유, 호스트는 명령 표면·속성 비활성·undo만 배선 |
 | 2026-11-15 | 프레임 트리 패널 설계 문서를 본 문서로 흡수·제거 | 구현 완료·테스트로 계약이 고정되어 설계 문서를 단일 소스로 유지할 필요가 없어짐 — 모델/상호작용/z 정책/가시성 계약을 ARCHITECTURE로 통합 |
-| 2026-11-18 | 페이지 관리(추가·제거·순서변경·면 번호 수정) 통합 + `docs/page-manage.md` 설계 문서를 본 문서로 흡수·제거 | auto 미저장 면 번호 모델(엔진 소유) 위에 구조 연산 배선 — 충돌은 밀기(`pushDuplicateNumbers`)로 해소하고, undo/redo·가상화는 기존 메커니즘 재사용. 계약은 "Page Management" 섹션으로 통합 |
+| 2026-11-18 | 페이지 관리(추가·제거·순서변경·면 번호 수정) 통합 + `docs/page-manage.md` 설계 문서를 본 문서로 흡수·제거 | auto 미저장 면 번호 모델(엔진 소유) 위에 구조 연산 배선 — 역행·중복 번호는 null 처리(밀기와 동일 효과)로 해소하고, undo/redo·가상화는 기존 메커니즘 재사용. 계약은 "Page Management" 섹션으로 통합 |
 | 2026-11-16 | AI 에이전트 레이아웃 세션(WS + op 어댑터 + 승인 패널) 통합 | 사람과 에이전트가 동시에 편집 — 문서 권위는 브라우저, 저장은 사람만. 에이전트 op는 id 주소 지정 + 배치 1회 undo, 세션 키는 클라이언트 메모리 전용 |
 | 2025-07-08 | No ESLint | TypeScript 7 RC not yet supported by typescript-eslint |
 | 2025-07-08 | TanStack Router (file-based) added | Future pages/routes needed; file-based routing scales well |
