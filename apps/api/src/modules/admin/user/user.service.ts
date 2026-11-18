@@ -3,7 +3,7 @@ import { prisma } from "@publix/db";
 import { createLogger, ErrorCode } from "@publix/core";
 import { HttpError } from "@/lib/http-error";
 import { throwPrismaAsHttpError } from "@/lib/db-error";
-import { getCompanyLimits } from "@/lib/scope-assertions";
+import { acquireCompanyQuotaLock, getCompanyLimits } from "@/lib/scope-assertions";
 import { DEFAULT_LIMIT, type CreateUserRequest, type UpdateUserRequest, type UserListQuery } from "@publix/dto";
 import type { UserEntity } from "./user.types";
 
@@ -106,18 +106,19 @@ export class UserService {
       throw new HttpError(422, "Dept does not belong to this company", "DEPT_SCOPE_MISMATCH");
     }
 
-    const { userLimit } = await getCompanyLimits(companyUid);
-    if (userLimit > 0) {
-      const count = await prisma.userInfo.count({ where: { dept: { companyUid } } });
-      if (count >= userLimit) {
-        throw new HttpError(422, "사용자 수 한도를 초과했습니다.", ErrorCode.USER_LIMIT_EXCEEDED);
-      }
-    }
-
     const hashedPassword = await bcrypt.hash(dto.password, SALT_ROUNDS);
 
     try {
       const result = await prisma.$transaction(async (tx) => {
+        await acquireCompanyQuotaLock(tx, companyUid);
+        const { userLimit } = await getCompanyLimits(companyUid, tx);
+        if (userLimit > 0) {
+          const count = await tx.userInfo.count({ where: { dept: { companyUid } } });
+          if (count >= userLimit) {
+            throw new HttpError(422, "사용자 수 한도를 초과했습니다.", ErrorCode.USER_LIMIT_EXCEEDED);
+          }
+        }
+
         const user = await tx.userInfo.create({
           data: {
             deptUid: dto.deptUid,
