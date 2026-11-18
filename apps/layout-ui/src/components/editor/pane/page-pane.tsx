@@ -482,7 +482,7 @@ export const PagePane = ({
     if (typeof onAddPage === 'function') {
       items.push({ type: 'item', label: '페이지 추가', onSelect: (): void => { setContextMenu(null); onAddPage(); } });
     }
-    if (typeof onRemovePages === 'function') {
+    if (typeof onRemovePages === 'function' && pages.length > 1) {
       items.push({ type: 'item', label: '페이지 삭제', destructive: true, onSelect: (): void => { setContextMenu(null); onRemovePages([pageId]); } });
     }
     if (typeof onEditPageNumber === 'function') {
@@ -490,7 +490,7 @@ export const PagePane = ({
       items.push({ type: 'item', label: '페이지 번호 수정', onSelect: (): void => { setContextMenu(null); onEditPageNumber(pageId); } });
     }
     return items;
-  }, [contextMenu, onAddPage, onRemovePages, onEditPageNumber]);
+  }, [contextMenu, onAddPage, onRemovePages, onEditPageNumber, pages]);
 
   return (
     <div className="flex h-full flex-col gap-3 p-3">
