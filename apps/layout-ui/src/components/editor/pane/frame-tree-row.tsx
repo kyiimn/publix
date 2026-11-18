@@ -158,6 +158,35 @@ export const FrameTreeRow = ({
         <VisibilityIcon className="size-3.5" />
       </button>
 
+      <span className="flex items-center justify-center">
+        {node.lockForced ? (
+          <button
+            type="button"
+            disabled
+            aria-pressed={true}
+            aria-label="잠금 (해제 불가)"
+            title="이 편집 모드에서 잠금이 강제된 프레임입니다"
+            className="flex size-5 items-center justify-center text-muted-foreground/70"
+          >
+            <LockIcon className="size-3.5" />
+          </button>
+        ) : (
+          <button
+            type="button"
+            aria-pressed={node.lock}
+            aria-label={node.lock ? '잠금 해제' : '잠금'}
+            title={node.lock ? '잠금 해제' : '잠그기'}
+            onClick={handleLockClick}
+            className={cn(
+              'flex size-5 items-center justify-center text-muted-foreground transition-opacity hover:text-foreground focus-visible:opacity-100 focus-visible:outline-1 focus-visible:outline-ring',
+              node.lock ? 'opacity-100' : 'opacity-0 group-hover:opacity-100',
+            )}
+          >
+            {node.lock ? <LockIcon className="size-3.5" /> : <UnlockIcon className="size-3.5" />}
+          </button>
+        )}
+      </span>
+
       {/* 트리 전개·유형 아이콘·레이블은 한 열 — 깊이는 이 열의 들여쓰기로 표현한다 */}
       <span
         className="flex min-w-0 items-center gap-1 overflow-hidden pr-1"
@@ -193,35 +222,6 @@ export const FrameTreeRow = ({
           <span className={cn(BADGE_CLASS, 'tabular-nums')} title="묶음 멤버 수">
             {node.children.length}
           </span>
-        )}
-      </span>
-
-      <span className="flex items-center justify-center">
-        {node.lockForced ? (
-          <button
-            type="button"
-            disabled
-            aria-pressed={true}
-            aria-label="잠금 (해제 불가)"
-            title="이 편집 모드에서 잠금이 강제된 프레임입니다"
-            className="flex size-5 items-center justify-center text-muted-foreground/70"
-          >
-            <LockIcon className="size-3.5" />
-          </button>
-        ) : (
-          <button
-            type="button"
-            aria-pressed={node.lock}
-            aria-label={node.lock ? '잠금 해제' : '잠금'}
-            title={node.lock ? '잠금 해제' : '잠그기'}
-            onClick={handleLockClick}
-            className={cn(
-              'flex size-5 items-center justify-center text-muted-foreground transition-opacity hover:text-foreground focus-visible:opacity-100 focus-visible:outline-1 focus-visible:outline-ring',
-              node.lock ? 'opacity-100' : 'opacity-0 group-hover:opacity-100',
-            )}
-          >
-            {node.lock ? <LockIcon className="size-3.5" /> : <UnlockIcon className="size-3.5" />}
-          </button>
         )}
       </span>
 

@@ -113,8 +113,8 @@ export type FrameTreeColumn = {
  */
 export const FRAME_TREE_COLUMNS: readonly FrameTreeColumn[] = [
   { key: 'visible', label: '표시', widthPx: 32 },
-  { key: 'label', label: '레이블', widthPx: null },
   { key: 'lock', label: '잠금', widthPx: 30 },
+  { key: 'label', label: '레이블', widthPx: null },
   { key: 'delete', label: '삭제', widthPx: 30 },
 ];
 
