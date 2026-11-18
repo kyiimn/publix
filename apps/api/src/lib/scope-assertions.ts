@@ -25,24 +25,115 @@ import { HttpError } from "./http-error";
  */
 
 /**
- * 업체(companyUid)의 CompanyRole 한도(userLimit/mediaLimit/pageLimit)를 조회한다.
+ * 업체(companyUid)의 CompanyRole 한도(userLimit/mediaLimit/pageLimit/storageLimit)를 조회한다.
  * CompanyRole이 없는 업체는 각 한도를 0(무제한)으로 간주한다.
  *
  * @param companyUid - 한도를 조회할 업체 uid
- * @returns { userLimit, mediaLimit, pageLimit } 한도 값. 0은 무제한을 의미한다.
+ * @returns { userLimit, mediaLimit, pageLimit, storageLimit } 한도 값. 0은 무제한을 의미한다.
  */
 export const getCompanyLimits = async (
   companyUid: string,
-): Promise<{ userLimit: number; mediaLimit: number; pageLimit: number }> => {
+): Promise<{ userLimit: number; mediaLimit: number; pageLimit: number; storageLimit: number }> => {
   const role = await prisma.companyRole.findUnique({
     where: { companyUid },
-    select: { userLimit: true, mediaLimit: true, pageLimit: true },
+    select: { userLimit: true, mediaLimit: true, pageLimit: true, storageLimit: true },
   });
   return {
     userLimit: role?.userLimit ?? 0,
     mediaLimit: role?.mediaLimit ?? 0,
     pageLimit: role?.pageLimit ?? 0,
+    storageLimit: role?.storageLimit ?? 0,
   };
+};
+
+/**
+ * 게재일(publish) 단위 지면 수 한도(`pageLimit`)를 검증한다.
+ *
+ * `pageLimit`은 업체(`CompanyRole`)별로 설정된 **게재일 1건당 PagePlan(지면) 행 수** 상한이며,
+ * `0`이면 무제한이다. 이미 한도에 도달한 상태라면 `PAGE_LIMIT_EXCEEDED`(422)를 던진다.
+ *
+ * 사전 검사가 가능한 단건 추가 경로(일일계획 "지면 추가", 에디터 "새 지면 만들기")에서 사용한다.
+ * 일일계획 생성(`generateDaily`)은 트랜잭션 내부에서 생성 후 건수를 비교해야 하므로 이 헬퍼를 쓰지 않는다.
+ *
+ * @param companyUid - 한도를 조회할 업체 uid
+ * @param publishUid - 지면을 추가할 게재일(Publish) uid
+ * @returns 없음
+ * @throws {HttpError} 422 `PAGE_LIMIT_EXCEEDED` — 현재 PagePlan 수가 `pageLimit` 이상인 경우
+ * @example
+ * ```typescript
+ * // 일일계획에서 지면 1건 추가
+ * await assertPageLimitAvailable(companyUid, publish.uid);
+ * const plan = await prisma.pagePlan.create({ data });
+ * ```
+ */
+export const assertPageLimitAvailable = async (
+  companyUid: string,
+  publishUid: string,
+): Promise<void> => {
+  const { pageLimit } = await getCompanyLimits(companyUid);
+  if (pageLimit <= 0) return;
+
+  const count = await prisma.pagePlan.count({ where: { publishUid } });
+  if (count >= pageLimit) {
+    throw new HttpError(422, "해당 게재일의 면 수 한도를 초과했습니다.", ErrorCode.PAGE_LIMIT_EXCEEDED);
+  }
+};
+
+const BYTES_PER_GIGABYTE = 1024 ** 3;
+
+/**
+ * 업체의 이미지/광고 데이터 사용량(바이트)을 계산한다.
+ *
+ * `Image.fileSize` + `Ad.fileSize`를 업체 소속 매체 기준으로 합산한다.
+ * 파생 파일(work/thumb PNG), 폰트, 레이아웃, 인쇄 산출물은 포함하지 않는다.
+ *
+ * @param companyUid - 사용량을 계산할 업체 uid
+ * @returns 이미지/광고 원본 파일 크기 합계(바이트)
+ * @throws 없음
+ * @example
+ * ```typescript
+ * const usedBytes = await getCompanyStorageUsage(companyUid);
+ * // 1_500_000_000 (약 1.4GB)
+ * ```
+ */
+export const getCompanyStorageUsage = async (companyUid: string): Promise<number> => {
+  const [imageSum, adSum] = await Promise.all([
+    prisma.image.aggregate({ _sum: { fileSize: true }, where: { media: { companyUid } } }),
+    prisma.ad.aggregate({ _sum: { fileSize: true }, where: { media: { companyUid } } }),
+  ]);
+  return (imageSum._sum.fileSize ?? 0) + (adSum._sum.fileSize ?? 0);
+};
+
+/**
+ * 이미지/광고 데이터 추가가 업체의 `storageLimit`(GB)을 초과하는지 검증한다.
+ *
+ * `storageLimit`이 `0`이면 무제한이므로 아무 것도 하지 않는다.
+ * `getCompanyStorageUsage`로 현재 사용량을 계산하고, `현재 사용량 + 추가 바이트`가
+ * 한도를 넘으면 `STORAGE_LIMIT_EXCEEDED`(422)를 던진다.
+ *
+ * @param companyUid - 한도를 조회할 업체 uid
+ * @param incomingBytes - 추가로 저장할 데이터 크기(바이트). 실제 업로드 버퍼 길이를 넘긴다.
+ * @returns 없음
+ * @throws {HttpError} 422 `STORAGE_LIMIT_EXCEEDED` — 추가 후 사용량이 한도를 초과하는 경우
+ * @example
+ * ```typescript
+ * // 이미지 업로드 직전
+ * await assertStorageAvailable(companyUid, file.buffer.length);
+ * await storage.writeRaw(originalPath, file.buffer);
+ * ```
+ */
+export const assertStorageAvailable = async (
+  companyUid: string,
+  incomingBytes: number,
+): Promise<void> => {
+  const { storageLimit } = await getCompanyLimits(companyUid);
+  if (storageLimit <= 0) return;
+
+  const limitBytes = storageLimit * BYTES_PER_GIGABYTE;
+  const usedBytes = await getCompanyStorageUsage(companyUid);
+  if (usedBytes + incomingBytes > limitBytes) {
+    throw new HttpError(422, "데이터 용량 한도를 초과했습니다.", ErrorCode.STORAGE_LIMIT_EXCEEDED);
+  }
 };
 
 /**
