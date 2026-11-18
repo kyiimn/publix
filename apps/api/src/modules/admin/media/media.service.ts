@@ -2,7 +2,7 @@ import { prisma } from "@publix/db";
 import { createLogger, ErrorCode } from "@publix/core";
 import { HttpError } from "@/lib/http-error";
 import { throwPrismaAsHttpError } from "@/lib/db-error";
-import { getCompanyLimits } from "@/lib/scope-assertions";
+import { getCompanyLimits, withCompanyQuotaLock } from "@/lib/scope-assertions";
 import { DEFAULT_LIMIT, type CreateMediaRequest, type UpdateMediaRequest, type MediaListQuery } from "@publix/dto";
 
 const logger = createLogger("MediaService");
@@ -69,26 +69,28 @@ export class MediaService {
   };
 
   create = async (companyUid: string, dto: CreateMediaRequest) => {
-    const { mediaLimit } = await getCompanyLimits(companyUid);
-    if (mediaLimit > 0) {
-      const count = await prisma.mediaInfo.count({ where: { companyUid } });
-      if (count >= mediaLimit) {
-        throw new HttpError(422, "매체 수 한도를 초과했습니다.", ErrorCode.MEDIA_LIMIT_EXCEEDED);
-      }
-    }
-
     try {
-      const media = await prisma.mediaInfo.create({
-        data: {
-          mediaId: dto.mediaId,
-          name: dto.name,
-          pressNum: dto.pressNum,
-          ...(dto.serverJobTime !== undefined && { serverJobTime: dto.serverJobTime }),
-          publishDays: dto.publishDays.join(","),
-          isUse: dto.isUse,
-          companyUid,
-        },
-        include: MEDIA_INCLUDE,
+      const media = await withCompanyQuotaLock(companyUid, async (tx) => {
+        const { mediaLimit } = await getCompanyLimits(companyUid, tx);
+        if (mediaLimit > 0) {
+          const count = await tx.mediaInfo.count({ where: { companyUid } });
+          if (count >= mediaLimit) {
+            throw new HttpError(422, "매체 수 한도를 초과했습니다.", ErrorCode.MEDIA_LIMIT_EXCEEDED);
+          }
+        }
+
+        return tx.mediaInfo.create({
+          data: {
+            mediaId: dto.mediaId,
+            name: dto.name,
+            pressNum: dto.pressNum,
+            ...(dto.serverJobTime !== undefined && { serverJobTime: dto.serverJobTime }),
+            publishDays: dto.publishDays.join(","),
+            isUse: dto.isUse,
+            companyUid,
+          },
+          include: MEDIA_INCLUDE,
+        });
       });
       logger.log("Media created", { uid: media.uid });
       return formatMedia(media);
