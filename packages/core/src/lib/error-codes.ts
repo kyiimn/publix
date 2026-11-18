@@ -139,6 +139,7 @@ export const ErrorCode = {
   MEDIA_LIMIT_EXCEEDED: 'MEDIA_LIMIT_EXCEEDED',
   USER_LIMIT_EXCEEDED: 'USER_LIMIT_EXCEEDED',
   PAGE_LIMIT_EXCEEDED: 'PAGE_LIMIT_EXCEEDED',
+  STORAGE_LIMIT_EXCEEDED: 'STORAGE_LIMIT_EXCEEDED',
 
   // GENERIC
   NOT_FOUND: 'NOT_FOUND',
@@ -264,6 +265,7 @@ export const ERROR_MESSAGES_KR: Readonly<Record<ErrorCode, string>> = {
   [ErrorCode.MEDIA_LIMIT_EXCEEDED]: '생성할 수 있는 매체 수 한도를 초과했습니다.',
   [ErrorCode.USER_LIMIT_EXCEEDED]: '생성할 수 있는 사용자 수 한도를 초과했습니다.',
   [ErrorCode.PAGE_LIMIT_EXCEEDED]: '해당 게재일의 면 수 한도를 초과했습니다.',
+  [ErrorCode.STORAGE_LIMIT_EXCEEDED]: '데이터 용량 한도를 초과했습니다.',
 
   // GENERIC
   [ErrorCode.NOT_FOUND]: '대상을 찾을 수 없습니다.',
