@@ -1,0 +1,34 @@
+# git
+.git
+.gitignore
+.gitmodules
+
+# node
+node_modules/
+**/node_modules/
+
+# 빌드 산출물 — apps 하위 dist 만 제외(이미지 내에서 재빌드됨)
+# 주의: packages/layout-element/dist, packages/potrace-wasm/dist 는
+#       서브모듈에 커밋되어 빌드의 입력이므로 제외하면 안 됨.
+apps/*/dist
+
+# 환경/시크릿
+.env
+.env.*
+!.env.example
+
+# 타입스크립트/테스트
+*.tsbuildinfo
+coverage/
+test-results/
+playwright-report/
+
+# 도구 로컬 상태
+.omo
+.codegraph
+.playwright-mcp
+
+# 기타
+*.log
+docs/images/
+TODO.md
