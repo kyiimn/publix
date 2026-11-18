@@ -156,3 +156,66 @@ server {
 | `/api/desk/article` | `/desk/article` |
 | `/api/storage/layout/...` | `/storage/layout/...` |
 | `/api/ping` | `/ping` |
+
+---
+
+## Sub-path Deployment
+
+Set `VITE_BASE_PATH` when the app must be served under a prefix (e.g. `https://example.com/publix/`).
+The value is normalized (`publix`, `/publix`, and `/publix/` are equivalent), so it can be set in
+`.env`, in the shell, or in the Docker build without changing code.
+
+```bash
+VITE_BASE_PATH=/publix pnpm build
+```
+
+This produces:
+
+| Item | Value |
+|---|---|
+| Asset URLs | `/publix/assets/...` |
+| Router basepath | `/publix` (routes: `/publix/editor`, `/publix/admin`, ...) |
+| API requests | unchanged — `VITE_API_ORIGIN=/api` still targets the origin root |
+
+`VITE_API_ORIGIN` is intentionally **not** prefixed by `VITE_BASE_PATH`; the API remains at the
+domain root, so the same reverse proxy block works for root and sub-path deployments.
+
+### Nginx under a sub-path
+
+Place the build output at `/var/www/publix/` (`dist/` contents) and serve it with a matching
+location. The SPA fallback must point at the prefixed `index.html`:
+
+```nginx
+server {
+    listen 80;
+    server_name example.com;
+
+    root /var/www;
+
+    location /publix/ {
+        try_files $uri $uri/ /publix/index.html;
+    }
+
+    location /api/ {
+        proxy_pass http://127.0.0.1:3000/;
+        proxy_http_version 1.1;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+    }
+}
+```
+
+Without the trailing `/` request (`https://example.com/publix`), nginx redirects to `/publix/`
+only if the location ends with a slash **and** the directory exists — otherwise add an explicit
+redirect:
+
+```nginx
+location = /publix {
+    return 301 /publix/;
+}
+```
+
+In development, the same env var works with the Vite dev server:
+`VITE_BASE_PATH=/publix pnpm dev` serves the app at `http://localhost:5173/publix/`.

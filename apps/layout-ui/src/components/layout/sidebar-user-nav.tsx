@@ -3,6 +3,7 @@ import { useNavigate } from '@tanstack/react-router';
 import { LogOut, ArrowRightLeft, Check, KeyRound, Bot } from 'lucide-react';
 import { useAuth } from '@/stores/auth-store';
 import { shouldShowMcpManagement } from '@/lib/mcp-menu-policy';
+import { stripBasePath } from '@/lib/base-path';
 import { ChangePasswordDialog, McpManagementDialog } from '@/components/user';
 import {
   SidebarFooter,
@@ -71,7 +72,9 @@ export function SidebarUserNav(): React.ReactElement {
   const [changePasswordOpen, setChangePasswordOpen] = React.useState(false);
   const [mcpManagementOpen, setMcpManagementOpen] = React.useState(false);
 
-  const locationPath = typeof window !== 'undefined' ? window.location.pathname : '/';
+  const locationPath = typeof window !== 'undefined'
+    ? stripBasePath(window.location.pathname, import.meta.env.BASE_URL)
+    : '/';
   const currentScreen = currentScreenFromPath(locationPath);
 
   const handleScreenChange = React.useCallback(

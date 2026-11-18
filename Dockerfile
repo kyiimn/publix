@@ -15,6 +15,16 @@
 # 실행:
 #   docker run -d --name publix -p 8070:8070 -p 8080:8080 -p 8090:8090 publix-demo
 #
+# 프론트엔드 빌드 타임 변수 (Vite가 번들에 인라인하므로 --build-arg 로만 변경 가능):
+#   docker build \
+#     --build-arg VITE_API_ORIGIN=/api \
+#     --build-arg VITE_BASE_PATH=/publix \
+#     -t publix-demo .
+#   - VITE_API_ORIGIN: API 요청 prefix/오리진 (기본 /api, same-origin)
+#   - VITE_BASE_PATH: 서브패스 배포 경로 (기본 빈 값 = 루트 /)
+#   서브패스를 쓰려면 함께 포함된 nginx 설정(docker/nginx.conf)도 동일한 경로로
+#   서빙하도록 수정하거나, 외부 리버스 프록시에서 해당 경로를 매핑해야 한다.
+#
 # potrace-wasm 빌드(컨테이너 내부 emscripten 사용):
 #   docker exec -it publix bash -c "cd /app/packages/potrace-wasm && source /opt/emsdk/emsdk_env.sh && npm run build:wasm"
 # ==============================================================================
@@ -50,6 +60,22 @@ RUN pnpm install --frozen-lockfile
 
 # 전체 소스 복사 (서브모듈 layout-element / potrace-wasm 는 사전 초기화 필요)
 COPY . .
+
+# ── 프론트엔드 빌드 타임 환경변수 ─────────────────────────────────────────────
+# Vite는 import.meta.env.* 를 빌드 시점에 번들에 인라인하므로, 이 값들은
+# 컨테이너 실행 시(-e)가 아니라 이미지 빌드 시(--build-arg)에만 바꿀 수 있다.
+#   docker build \
+#     --build-arg VITE_API_ORIGIN=/api \
+#     --build-arg VITE_BASE_PATH=/publix \
+#     -t publix-demo .
+# .dockerignore 는 루트 .env 만 제외하므로 apps/*/.env 는 빌드 컨텍스트에 포함될 수
+# 있지만, build-arg(process.env)가 .env 보다 우선한다. 즉 build-arg 를 생략하면
+# 로컬 apps/*/.env 값과 무관하게 아래 기본값(루트 배포 + same-origin /api)이 쓰인다.
+# system-ui / layout-ui 두 앱 빌드에 동일하게 적용된다.
+ARG VITE_API_ORIGIN=/api
+ARG VITE_BASE_PATH=
+ENV VITE_API_ORIGIN=${VITE_API_ORIGIN}
+ENV VITE_BASE_PATH=${VITE_BASE_PATH}
 
 # Prisma 클라이언트 생성 + 앱 빌드
 #  - layout-element / potrace-wasm 은 dist 가 커밋되어 있어 재빌드 불필요

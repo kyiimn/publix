@@ -7,6 +7,7 @@ import obfuscatorPlugin from 'vite-plugin-javascript-obfuscator';
 import type { ObfuscatorOptions } from 'javascript-obfuscator';
 import { createReadStream, existsSync } from 'node:fs';
 import path from 'node:path';
+import { normalizeBasePath, toViteBase } from './src/lib/base-path';
 
 /**
  * Production-safe javascript-obfuscator options for React 19 + Vite 8 + TanStack Router.
@@ -62,9 +63,11 @@ const productionObfuscatorOptions: ObfuscatorOptions = {
 const DEV_FONT_ASSET_DIR = path.resolve(__dirname, '../../packages/layout-element/examples/fonts');
 
 /**
- * DEV 서버 전용 미들웨어 — `/dev-assets/fonts/<file>.ttf`를 엔진 예제 폰트
+ * DEV 서버 전용 미들웨어 — `<base>/dev-assets/fonts/<file>.ttf`를 엔진 예제 폰트
  * 디렉터리에서 serve한다. dev-playground의 자원 폴백
  * (`registerDevResourceFallbacks`)이 백엔드/인증 없는 환경에서 이 URL을 사용한다.
+ * 이 미들웨어는 Vite 내부 base 처리보다 먼저 실행되므로, `VITE_BASE_PATH`로
+ * 서브패스 배포하는 경우를 대비해 요청 URL에서 base 접두어를 직접 제거한다.
  * `apply: 'serve'`이므로 프로덕션 빌드에는 어떤 영향도 없다.
  *
  * @returns Vite plugin
@@ -80,8 +83,12 @@ const serveDevFontAssets = (): Plugin => ({
   name: 'dev-font-assets',
   apply: 'serve',
   configureServer(server) {
+    const base = server.config.base;
     server.middlewares.use((req, res, next) => {
-      const url = req.url ?? '';
+      const rawUrl = req.url ?? '';
+      const url = base !== '/' && rawUrl.startsWith(base)
+        ? `/${rawUrl.slice(base.length)}`
+        : rawUrl;
       if (!url.startsWith('/dev-assets/fonts/')) {
         next();
         return;
@@ -101,10 +108,10 @@ const serveDevFontAssets = (): Plugin => ({
 
 export default defineConfig(({ mode }) => {
   const env = loadEnv(mode, process.cwd(), '');
-  const basePath = env.VITE_BASE_PATH || '/';
+  const basePath = normalizeBasePath(env.VITE_BASE_PATH);
 
   return {
-    base: basePath,
+    base: toViteBase(basePath),
     define: {
       'import.meta.env.VITE_BASE_PATH': JSON.stringify(basePath),
     },

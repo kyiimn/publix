@@ -166,7 +166,7 @@ export const registerLayoutLoaders = (): void => {
 };
 
 /** dev-playground 폴백 폰트 — 엔진 예제 데모 폰트(한글 명조, dev 서버 미들웨어가 serve). */
-const DEV_FALLBACK_FONT_URL = '/dev-assets/fonts/KMIBMyoungjo.ttf';
+const DEV_FALLBACK_FONT_URL = `${import.meta.env.BASE_URL}dev-assets/fonts/KMIBMyoungjo.ttf`;
 
 /**
  * dev-playground 폴백 폰트 패밀리. 엔진 기본 `fontFamily`('')는 등록된 첫 폰트로

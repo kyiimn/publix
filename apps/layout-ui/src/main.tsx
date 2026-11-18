@@ -5,6 +5,7 @@ import { configureApi } from '@publix/core';
 import { routeTree } from './routeTree.gen';
 import { AuthProvider, useAuth, setRouterForAuth } from './stores/auth-store';
 import { registerLayoutLoaders } from './lib/layout-loader';
+import { normalizeBasePath } from './lib/base-path';
 import { preventRefresh } from './lib/prevent-refresh';
 import './index.css';
 
@@ -16,7 +17,7 @@ preventRefresh();
 // calls to /code/font-info and /code/color-info.
 registerLayoutLoaders();
 
-const basepath = (import.meta.env.VITE_BASE_PATH as string | undefined) || '/';
+const basepath = normalizeBasePath(import.meta.env.VITE_BASE_PATH);
 
 const router = createRouter({
   routeTree,
