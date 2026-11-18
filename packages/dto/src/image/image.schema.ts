@@ -44,7 +44,6 @@ export const updateImageSchema = z.object({
   width: z.number().int().positive().optional(),
   resolution: z.number().int().positive().optional(),
   extension: z.string().max(4).optional(),
-  fileSize: z.number().int().positive().optional(),
   colorType: z.enum(["CMYK", "GRAY", "RGB"]).optional(),
   imageType: z.enum(["CUT", "IMAGE", "GRAPHIC"]).optional(),
   title: z.string().min(1).max(255).optional(),

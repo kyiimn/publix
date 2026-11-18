@@ -2,7 +2,7 @@ import { prisma } from "@publix/db";
 import { createLogger } from "@publix/core";
 import { HttpError } from "@/lib/http-error";
 import { throwPrismaAsHttpError } from "@/lib/db-error";
-import { assertMediaOwnership } from "@/lib/scope-assertions";
+import { assertMediaOwnership, assertStorageAvailable } from "@/lib/scope-assertions";
 import { DEFAULT_LIMIT, type CreateImageRequest, type UpdateImageRequest, type ImageListQuery } from "@publix/dto";
 import { buildStorageDir } from "@publix/storage";
 import { storage } from "@/lib/storage";
@@ -184,6 +184,8 @@ export class ImageService {
     userUid?: string,
   ) => {
     await assertMediaOwnership(companyUid, dto.mediaUid);
+    await assertStorageAvailable(companyUid, file?.buffer.length ?? dto.fileSize ?? 0);
+
     let metadata: ImageMetadata | null = null;
 
     if (file) {
@@ -316,7 +318,6 @@ export class ImageService {
       ...(dto.width !== undefined && { width: dto.width }),
       ...(dto.resolution !== undefined && { resolution: dto.resolution }),
       ...(dto.extension !== undefined && { extension: dto.extension }),
-      ...(dto.fileSize !== undefined && { fileSize: dto.fileSize }),
       ...(dto.colorType !== undefined && { colorType: dto.colorType }),
       ...(dto.imageType !== undefined && { imageType: dto.imageType }),
       ...(dto.title !== undefined && { title: dto.title }),

@@ -42,7 +42,6 @@ export const updateAdSchema = z.object({
   width: z.number().int().positive().optional(),
   resolution: z.number().int().positive().optional(),
   extension: z.string().max(4).optional(),
-  fileSize: z.number().int().positive().optional(),
   colorType: z.enum(["CMYK", "GRAY", "RGB"]).optional(),
   title: z.string().min(1).max(255).optional(),
   description: z.string().max(4096).optional(),

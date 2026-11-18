@@ -2,7 +2,7 @@ import { prisma } from "@publix/db";
 import { createLogger } from "@publix/core";
 import { HttpError } from "@/lib/http-error";
 import { throwPrismaAsHttpError } from "@/lib/db-error";
-import { assertMediaOwnership } from "@/lib/scope-assertions";
+import { assertMediaOwnership, assertStorageAvailable } from "@/lib/scope-assertions";
 import { DEFAULT_LIMIT, type CreateAdRequest, type UpdateAdRequest, type AdListQuery } from "@publix/dto";
 import { buildStorageDir } from "@publix/storage";
 import { storage } from "@/lib/storage";
@@ -140,6 +140,8 @@ export class AdService {
     userUid?: string,
   ) => {
     await assertMediaOwnership(companyUid, dto.mediaUid);
+    await assertStorageAvailable(companyUid, file?.buffer.length ?? dto.fileSize ?? 0);
+
     let metadata: ImageMetadata | null = null;
 
     if (file) {
@@ -282,7 +284,6 @@ export class AdService {
       ...(dto.width !== undefined && { width: dto.width }),
       ...(dto.resolution !== undefined && { resolution: dto.resolution }),
       ...(dto.extension !== undefined && { extension: dto.extension }),
-      ...(dto.fileSize !== undefined && { fileSize: dto.fileSize }),
       ...(dto.colorType !== undefined && { colorType: dto.colorType }),
       ...(dto.title !== undefined && { title: dto.title }),
       ...(dto.description !== undefined && { description: dto.description }),
