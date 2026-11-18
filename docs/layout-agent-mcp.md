@@ -157,6 +157,10 @@ MCP tool call
 **에이전트는 WS에 직접 붙지 않는다.** WS는 사람 클라이언트 전용이며, 에이전트는 MCP 경유로만
 접근한다. 세션 키는 클라이언트 메모리에 유지되므로 재연결 후 재인증만 필요하다.
 
+`hello` 등록 시 해당 업체 `CompanyRole.mcpLimit`이 `-1`이면 서버가 close code **`4004` (`MCP_DISABLED`)** 로
+소켓을 종료한다. 이 검사는 회사 소유 검사(companyUid 일치)를 통과한 뒤에 수행된다.
+클라이언트는 close 4004를 영구 거부로 취급하여 자동 재연결을 중단한다.
+
 ### 3.2 프로토콜 (v0)
 
 ```jsonc
@@ -370,6 +374,8 @@ routing 또는 (b) pub/sub(Redis 도입은 별도 결정) 중 선택한다.
 | `CONTENT_CONDITION_MISMATCH` | fetch한 콘텐츠가 지면 조건과 불일치 — `details:{expected, actual}` |
 | `RATE_LIMITED` | 레이트리밋 초과 |
 | `UNDO_NOT_OWNED` | 자신의 편집이 아닌 undo 대상 |
+| `MCP_DISABLED` | 업체 MCP 사용 불가(-1). HTTP 가드가 403으로 응답 |
+| `MCP_LIMIT_EXCEEDED` | MCP 연결 수 한도 초과 — consent 승인 차단 메시지, 관리자 grant 재활성/만료 연장 시 422 |
 
 오류 포장은 `HttpError` + `ErrorCode` 규약을 따른다. 클라이언트가 반환한 에러 코드와 revision은
 서버를 통과해 그대로 MCP 오류로 전파된다.
@@ -559,6 +565,32 @@ model AgentGrant {
 - 읽기 도구 8종에도 `assertAgentScope`가 적용된다 (읽기도 격리 대상).
 - `/mcp/layout`는 `/system` 예외(URL 파라미터 기반)를 따르지 않는다.
 
+**회사별 MCP 접속 제한 (`CompanyRole.mcpLimit`)**
+
+| 값 | 의미 |
+|---|---|
+| `-1` | MCP 사용 불가 |
+| `0` | 무제한 (기본값) |
+| `N > 0` | 최대 유효 grant 수 |
+
+- **유효 grant**: `companyUid` 일치 AND `isUse=true` AND `revokedAt=null` AND (`expiresAt=null` OR `expiresAt > now`).
+  MCP는 stateless이므로 동시 소켓이 아니라 **유효 grant 수**가 곧 접속 수다.
+- **강제 지점 4곳**
+  1. OAuth consent 승인(`consent.service.ts`) — `-1` 차단. `N>0`이면 **락 안에서 현재 grant의 유효 여부를 재판정**한 뒤,
+     유효 grant 재승인은 count 없이 허용하고 **비활성/해지/만료 grant 복구는 신규 생성과 동일하게 count 검사**한다.
+  2. `POST /mcp/layout`의 `companyMcpGuard` — `-1`이면 403 `MCP_DISABLED`.
+  3. `/ws/layout` `hello` 등록 — `-1`이면 close 4004.
+  4. 관리자 `PATCH /admin/oauth/grants/:uid`로 grant를 **유효하게 만드는 변경**(`isUse:true` 복구, 만료 `expiresAt` 연장) — `N>0`이면 count 검사 후 초과 시 422 `MCP_LIMIT_EXCEEDED`.
+     `-1`은 요청 가드가 모든 MCP를 403으로 막으므로 복구를 허용한다.
+- **정책**
+  - **D-1 (mcpLimit)**: 한도 하향 시 기존 grant는 유지(grandfather)하고 신규 consent만 차단한다.
+  - **D-2 (mcpLimit)**: `-1` 전환 시 자동 revoke는 없다(자연감소). 요청 시점 가드가 즉시 차단한다.
+  - **D-3 (mcpLimit)**: 요청 시점에는 `-1`만 검사하며, N 초과 상태의 기존 grant 요청은 차단하지 않는다.
+    불변식은 생성 시점의 원자 검사로 유지한다.
+  - **D-4 (mcpLimit)**: 만료된 grant를 재승인하면 새 승인으로 취급하여 `expiresAt`을 `null`로 해제한다.
+
+**기존 *유효* grant 재승인만 count 불변**이며, 비활성/해지/만료 grant 복구는 신규 생성으로 간주한다(불변식 #1 유지).
+
 ### 6.6 레이트리밋·idempotency
 
 - 인증 **전** IP 버킷(`PREAUTH_RATE_LIMIT_*`)으로 실패 요청까지 제한하고, 인증 후에는 grant별 **인메모리 토큰 버킷**을 적용한다 — 초과 시 `RATE_LIMITED` (429).
@@ -573,13 +605,13 @@ model AgentGrant {
 | GET | `/.well-known/oauth-authorization-server` | none | AS 메타데이터 |
 | POST | `/register` | none (IP 예산) | Dynamic Client Registration (RFC 7591) |
 | GET | `/authorize` | `access_token`/`refresh_token` 쿠키 (**읽기 전용**) | 동의 화면 |
-| POST | `/authorize/confirm` | 동의 폼 + CSRF | grant upsert + authorization code 발급 |
+| POST | `/authorize/confirm` | 동의 폼 + CSRF (+ mcpLimit -1/한도 검사) | grant upsert + authorization code 발급 |
 | POST | `/token` | PKCE | code·refresh 교환 |
 | POST | `/revoke` | 공개 client | 토큰 철회 (RFC 7009) |
-| GET/PATCH/DELETE | `/admin/oauth/grants[/:uid]` | cookie + admin | 회사 grant 목록·수정·해제 |
+| GET/PATCH/DELETE | `/admin/oauth/grants[/:uid]` | cookie + admin | 회사 grant 목록·수정·해제 (재활성·만료 연장 시 N>0 한도 검사) |
 | GET/DELETE | `/agent/grants[/:uid]` | cookie | 내 연결 목록·해제 |
-| POST | `/mcp/layout` | Bearer | MCP Streamable HTTP (무상태) |
-| WS | `/ws/layout` (upgrade) | `access_token` 쿠키 | 편집기 레이아웃 세션 게이트웨이 |
+| POST | `/mcp/layout` | Bearer (+ companyMcpGuard: -1이면 403 MCP_DISABLED) | MCP Streamable HTTP (무상태) |
+| WS | `/ws/layout` (upgrade) | `access_token` 쿠키 (+ hello 시 mcpLimit -1이면 4004) | 편집기 레이아웃 세션 게이트웨이 |
 
 토큰이 없거나 무효면 RS는 `401` + `WWW-Authenticate: Bearer error="invalid_token", resource_metadata="…"`를
 반환한다. MCP 클라이언트는 이 헤더로 PRM을 발견한다.

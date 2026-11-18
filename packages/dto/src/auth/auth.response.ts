@@ -26,4 +26,5 @@ export type MeResponse = {
   isAd: boolean;
   isPrintControl: boolean;
   isUse: boolean;
+  mcpLimit: number;
 };

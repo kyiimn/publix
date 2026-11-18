@@ -8,6 +8,7 @@ import { preAuthRateLimit } from "@/middlewares/pre-auth-rate-limit.middleware";
 import { oauthBearerAuth } from "@/modules/oauth/bearer";
 import { agentRateLimit } from "@/modules/agent/agent-rate-limit.middleware";
 import { requireAgent } from "../agent-context";
+import { companyMcpGuard } from "../company-mcp-guard.middleware";
 import { buildMcpServer, type AgentAuditFunction } from "./mcp.server";
 import { layoutSessionHub } from "@/modules/editor/page-layout/layout-session.gateway";
 
@@ -134,7 +135,7 @@ const rejectStatelessStream = (_req: Request, res: Response): void => {
   });
 };
 
-router.post("/", preAuthRateLimit, oauthBearerAuth, agentRateLimit, handleMcpRequest);
+router.post("/", preAuthRateLimit, oauthBearerAuth, agentRateLimit, companyMcpGuard, handleMcpRequest);
 router.get("/", preAuthRateLimit, oauthBearerAuth, agentRateLimit, rejectStatelessStream);
 router.delete("/", preAuthRateLimit, oauthBearerAuth, agentRateLimit, rejectStatelessStream);
 

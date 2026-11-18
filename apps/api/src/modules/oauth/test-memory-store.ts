@@ -282,6 +282,9 @@ export const createMemoryOAuthStore = (user: MemoryUser) => {
         }),
         findMany: async () => [{ uid: user.uid, name: user.name }],
       },
+      companyRole: {
+        findUnique: async () => null,
+      },
       $transaction: async (operations: Promise<unknown>[]) => Promise.all(operations),
     },
     seed: { clients, grants, codes, tokens },

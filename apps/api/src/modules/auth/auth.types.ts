@@ -16,6 +16,7 @@ export type AuthUserEntity = Omit<UserInfo, "password"> & {
   isAd: boolean;
   isPrintControl: boolean;
   isUse: boolean;
+  mcpLimit: number;
 };
 
 /** Token pair returned by login and refresh endpoints. */

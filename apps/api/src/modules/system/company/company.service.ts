@@ -1,10 +1,36 @@
-import { prisma } from "@publix/db";
+import { prisma, type CompanyInfo, type CompanyRole } from "@publix/db";
 import { createLogger, ErrorCode } from "@publix/core";
-import { DEFAULT_LIMIT, type CreateCompanyRequest, type UpdateCompanyRequest, type CompanyListQuery } from "@publix/dto";
+import { DEFAULT_LIMIT, MCP_LIMIT_UNLIMITED, type CreateCompanyRequest, type UpdateCompanyRequest, type CompanyListQuery } from "@publix/dto";
 import { HttpError } from "@/lib/http-error";
 import type { CompanyEntity } from "./company.types";
 
 const logger = createLogger("CompanyService");
+
+/**
+ * Flattens a company row and its (possibly missing) role into the API entity shape.
+ *
+ * @param company - CompanyInfo row.
+ * @param role - CompanyRole row; `null` when the company has no role yet.
+ * @returns Flat `CompanyEntity` with defaulted limits.
+ *
+ * @example
+ * ```typescript
+ * return flattenCompany(company, companyRoles[0] ?? null);
+ * ```
+ */
+const flattenCompany = (
+  company: Omit<CompanyInfo, "companyRoles" | "mediaInfos" | "deptInfos">,
+  role: CompanyRole | null,
+): CompanyEntity => ({
+  ...company,
+  userLimit: role?.userLimit ?? 0,
+  mediaLimit: role?.mediaLimit ?? 0,
+  pageLimit: role?.pageLimit ?? 0,
+  retentionDays: role?.retentionDays ?? 0,
+  storageLimit: role?.storageLimit ?? 0,
+  mcpLimit: role?.mcpLimit ?? MCP_LIMIT_UNLIMITED,
+  isUse: role?.isUse ?? true,
+});
 
 export class CompanyService {
   /**
@@ -38,23 +64,7 @@ export class CompanyService {
 
     const items: CompanyEntity[] = companies.map((c) => {
       const { companyRoles, ...info } = c;
-      const role = companyRoles[0] ?? {
-        userLimit: 0,
-        mediaLimit: 0,
-        pageLimit: 0,
-        retentionDays: 0,
-        storageLimit: 0,
-        isUse: true,
-      };
-      return {
-        ...info,
-        userLimit: role.userLimit,
-        mediaLimit: role.mediaLimit,
-        pageLimit: role.pageLimit,
-        retentionDays: role.retentionDays,
-        storageLimit: role.storageLimit,
-        isUse: role.isUse,
-      };
+      return flattenCompany(info, companyRoles[0] ?? null);
     });
 
     return { items, total, page, limit: effectiveLimit };
@@ -74,23 +84,7 @@ export class CompanyService {
     if (!company) throw new HttpError(404, "Company not found", ErrorCode.NOT_FOUND);
 
     const { companyRoles, ...info } = company;
-    const role = companyRoles[0] ?? {
-      userLimit: 0,
-      mediaLimit: 0,
-      pageLimit: 0,
-      retentionDays: 0,
-      storageLimit: 0,
-      isUse: true,
-    };
-    return {
-      ...info,
-      userLimit: role.userLimit,
-      mediaLimit: role.mediaLimit,
-      pageLimit: role.pageLimit,
-      retentionDays: role.retentionDays,
-      storageLimit: role.storageLimit,
-      isUse: role.isUse,
-    };
+    return flattenCompany(info, companyRoles[0] ?? null);
   };
 
   /**
@@ -113,6 +107,7 @@ export class CompanyService {
           pageLimit: dto.pageLimit,
           retentionDays: dto.retentionDays,
           storageLimit: dto.storageLimit,
+          mcpLimit: dto.mcpLimit,
           isUse: dto.isUse ?? true,
         },
       });
@@ -122,15 +117,7 @@ export class CompanyService {
 
     logger.log("Company created", { uid: result.company.uid });
 
-    return {
-      ...result.company,
-      userLimit: result.role.userLimit,
-      mediaLimit: result.role.mediaLimit,
-      pageLimit: result.role.pageLimit,
-      retentionDays: result.role.retentionDays,
-      storageLimit: result.role.storageLimit,
-      isUse: result.role.isUse,
-    };
+    return flattenCompany(result.company, result.role);
   };
 
   /**
@@ -165,6 +152,7 @@ export class CompanyService {
           ...(dto.pageLimit !== undefined && { pageLimit: dto.pageLimit }),
           ...(dto.retentionDays !== undefined && { retentionDays: dto.retentionDays }),
           ...(dto.storageLimit !== undefined && { storageLimit: dto.storageLimit }),
+          ...(dto.mcpLimit !== undefined && { mcpLimit: dto.mcpLimit }),
         },
       });
 
@@ -173,15 +161,7 @@ export class CompanyService {
 
     logger.log("Company updated", { uid });
 
-    return {
-      ...result.company,
-      userLimit: result.role.userLimit,
-      mediaLimit: result.role.mediaLimit,
-      pageLimit: result.role.pageLimit,
-      retentionDays: result.role.retentionDays,
-      storageLimit: result.role.storageLimit,
-      isUse: result.role.isUse,
-    };
+    return flattenCompany(result.company, result.role);
   };
 
   /**

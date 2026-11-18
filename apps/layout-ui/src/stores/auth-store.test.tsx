@@ -35,6 +35,7 @@ const makeUser = (overrides: Partial<MeResponse> = {}): MeResponse => ({
   isAd: false,
   isPrintControl: false,
   isUse: true,
+  mcpLimit: 0,
   ...overrides,
 });
 

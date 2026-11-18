@@ -7,6 +7,7 @@ import type {
   AgentGrantUidParam,
   UpdateAgentGrantInput,
 } from "@publix/dto";
+import { countValidMcpGrants, getCompanyLimits, withCompanyQuotaLock } from "@/lib/scope-assertions";
 import { oauthDb } from "./db";
 import { revokeGrant } from "./token.service";
 
@@ -72,6 +73,7 @@ export class AgentGrantService {
    * @param scopeUserUid - Optional owner scope for self-service callers.
    * @returns Updated grant metadata.
    * @throws {HttpError} 404 when the grant is outside the company (or owner).
+   * @throws {HttpError} 422 `MCP_LIMIT_EXCEEDED` when re-enabling or extending expiry would exceed `mcpLimit`.
    *
    * @example
    * ```typescript
@@ -84,21 +86,51 @@ export class AgentGrantService {
     dto: UpdateAgentGrantInput,
     scopeUserUid?: string,
   ): Promise<AgentGrantResponse> => {
-    await this.requireGrant(companyUid, param.uid, scopeUserUid);
+    const current = await this.requireGrant(companyUid, param.uid, scopeUserUid);
 
-    const row = await oauthDb.grant.update({
-      where: { uid: param.uid },
-      data: {
-        ...(dto.isUse !== undefined && { isUse: dto.isUse }),
-        // Re-enabling must clear the revocation marker, otherwise the grant
-        // stays unusable even though `isUse` is true again.
-        ...(dto.isUse === true && { revokedAt: null, revokedReason: null }),
-        ...(dto.scopes !== undefined && { scopes: dto.scopes }),
-        ...(dto.expiresAt !== undefined && {
-          expiresAt: dto.expiresAt === null ? null : new Date(dto.expiresAt),
-        }),
-      },
-    });
+    const now = new Date();
+    const isActive = (isUse: boolean, revokedAt: Date | null, expiresAt: Date | null): boolean =>
+      isUse && revokedAt === null && (expiresAt === null || expiresAt > now);
+
+    const currentlyActive = isActive(current.isUse, current.revokedAt, current.expiresAt);
+    const nextIsUse = dto.isUse ?? current.isUse;
+    const nextRevokedAt = dto.isUse === true ? null : current.revokedAt;
+    const nextExpiresAt =
+      dto.expiresAt === undefined
+        ? current.expiresAt
+        : dto.expiresAt === null
+          ? null
+          : new Date(dto.expiresAt);
+    // 재활성뿐 아니라 "만료 연장"으로 유효해지는 경우도 신규 접속과 동일하게 검사한다.
+    const activatesGrant = !currentlyActive && isActive(nextIsUse, nextRevokedAt, nextExpiresAt);
+
+    const data = {
+      ...(dto.isUse !== undefined && { isUse: dto.isUse }),
+      // Re-enabling must clear the revocation marker, otherwise the grant
+      // stays unusable even though `isUse` is true again.
+      ...(dto.isUse === true && { revokedAt: null, revokedReason: null }),
+      ...(dto.scopes !== undefined && { scopes: dto.scopes }),
+      ...(dto.expiresAt !== undefined && { expiresAt: nextExpiresAt }),
+    };
+
+    let row: GrantRow | null = null;
+    if (activatesGrant) {
+      const { mcpLimit } = await getCompanyLimits(companyUid);
+      if (mcpLimit > 0) {
+        row = await withCompanyQuotaLock(companyUid, async (tx) => {
+          const validCount = await countValidMcpGrants(companyUid, tx);
+          if (validCount >= mcpLimit) return null;
+          return tx.agentGrant.update({ where: { uid: param.uid }, data });
+        });
+        if (row === null) {
+          throw new HttpError(422, "MCP connection limit exceeded", ErrorCode.MCP_LIMIT_EXCEEDED);
+        }
+      }
+    }
+
+    if (row === null) {
+      row = await oauthDb.grant.update({ where: { uid: param.uid }, data });
+    }
 
     if (dto.isUse === false) {
       await revokeGrant(param.uid, "admin");

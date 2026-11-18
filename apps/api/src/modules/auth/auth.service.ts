@@ -323,7 +323,13 @@ export class AuthService {
         where: { uid: userId },
         omit: { password: true },
         include: {
-          dept: { select: { companyUid: true, name: true, company: { select: { name: true } } } },
+          dept: {
+            select: {
+              companyUid: true,
+              name: true,
+              company: { select: { name: true, companyRoles: { select: { mcpLimit: true } } } },
+            },
+          },
           userRoles: { include: { media: { include: { company: { include: { companyRoles: true } } } } } },
         },
       }),
@@ -359,6 +365,7 @@ export class AuthService {
       isAd: role.isAd,
       isPrintControl: role.isPrintControl,
       isUse: role.isUse,
+      mcpLimit: user.dept.company.companyRoles[0]?.mcpLimit ?? 0,
     };
   }
 

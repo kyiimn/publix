@@ -5,7 +5,13 @@ import type { ConsentPayload } from "./consent.payload";
 const mocks = vi.hoisted(() => ({
   clientFind: vi.fn(),
   grantFind: vi.fn(),
+  grantFindTx: vi.fn(),
   grantUpsert: vi.fn(),
+  grantUpsertTx: vi.fn(),
+  grantCountTx: vi.fn(),
+  companyRoleFind: vi.fn(),
+  executeRaw: vi.fn(),
+  prismaTransaction: vi.fn(),
   codeCreate: vi.fn(),
   log: vi.fn(),
 }));
@@ -16,6 +22,15 @@ vi.mock("./db", () => ({
     grant: { findUnique: mocks.grantFind, upsert: mocks.grantUpsert },
     code: { create: mocks.codeCreate },
   },
+}));
+
+vi.mock("@publix/db", () => ({
+  prisma: {
+    companyRole: { findUnique: mocks.companyRoleFind },
+    $transaction: mocks.prismaTransaction,
+  },
+  LogAction: { AI_OAUTH_CONSENT: "AI_OAUTH_CONSENT" },
+  LogModule: { AGENT: "AGENT" },
 }));
 
 vi.mock("@/modules/log/log.service", () => ({ logService: { log: mocks.log } }));
@@ -47,14 +62,31 @@ describe("completeConsent", () => {
   beforeEach(() => {
     mocks.clientFind.mockReset();
     mocks.grantFind.mockReset();
+    mocks.grantFindTx.mockReset();
     mocks.grantUpsert.mockReset();
+    mocks.grantUpsertTx.mockReset();
+    mocks.grantCountTx.mockReset();
+    mocks.companyRoleFind.mockReset();
+    mocks.executeRaw.mockReset();
+    mocks.prismaTransaction.mockReset();
     mocks.codeCreate.mockReset();
     mocks.log.mockReset();
+
     mocks.clientFind.mockResolvedValue(clientRow());
     mocks.grantFind.mockResolvedValue(null);
+    mocks.grantFindTx.mockResolvedValue(null);
     mocks.grantUpsert.mockResolvedValue({ uid: "gr_1" });
     mocks.codeCreate.mockResolvedValue({});
     mocks.log.mockResolvedValue(undefined);
+
+    mocks.companyRoleFind.mockResolvedValue({ userLimit: 0, mediaLimit: 0, pageLimit: 0, storageLimit: 0, mcpLimit: 0 });
+    mocks.executeRaw.mockResolvedValue(0);
+    mocks.grantCountTx.mockResolvedValue(0);
+    mocks.grantUpsertTx.mockResolvedValue({ uid: "gr_tx_1" });
+    mocks.prismaTransaction.mockImplementation(
+      async (run: (tx: unknown) => Promise<unknown>) =>
+        run({ $executeRaw: mocks.executeRaw, agentGrant: { findUnique: mocks.grantFindTx, count: mocks.grantCountTx, upsert: mocks.grantUpsertTx } }),
+    );
   });
 
   it("redirects with access_denied without writing anything", async () => {
@@ -138,5 +170,167 @@ describe("completeConsent", () => {
     await expect(
       completeConsent({ payload: payload(), decision: "approve", session, request }),
     ).resolves.toMatchObject({ kind: "invalid" });
+  });
+
+  it("blocks approval when company MCP is disabled (mcpLimit -1)", async () => {
+    mocks.companyRoleFind.mockResolvedValue({ userLimit: 0, mediaLimit: 0, pageLimit: 0, storageLimit: 0, mcpLimit: -1 });
+
+    const outcome = await completeConsent({ payload: payload(), decision: "approve", session, request });
+
+    expect(outcome).toMatchObject({ kind: "forbidden" });
+    expect(mocks.grantUpsert).not.toHaveBeenCalled();
+    expect(mocks.grantUpsertTx).not.toHaveBeenCalled();
+    expect(mocks.codeCreate).not.toHaveBeenCalled();
+  });
+
+  it("blocks re-consent of an existing grant when MCP is disabled", async () => {
+    mocks.companyRoleFind.mockResolvedValue({ userLimit: 0, mediaLimit: 0, pageLimit: 0, storageLimit: 0, mcpLimit: -1 });
+    mocks.grantFind.mockResolvedValue({ revokedAt: null, revokedReason: null });
+
+    const outcome = await completeConsent({ payload: payload(), decision: "approve", session, request });
+
+    expect(outcome).toMatchObject({ kind: "forbidden" });
+    expect(mocks.grantUpsert).not.toHaveBeenCalled();
+    expect(mocks.grantUpsertTx).not.toHaveBeenCalled();
+  });
+
+  it("rejects a new grant that would exceed the company limit", async () => {
+    mocks.companyRoleFind.mockResolvedValue({ userLimit: 0, mediaLimit: 0, pageLimit: 0, storageLimit: 0, mcpLimit: 2 });
+    mocks.grantFind.mockResolvedValue(null);
+    mocks.grantCountTx.mockResolvedValue(2);
+
+    const outcome = await completeConsent({ payload: payload(), decision: "approve", session, request });
+
+    expect(outcome).toMatchObject({ kind: "forbidden" });
+    expect(mocks.grantUpsertTx).not.toHaveBeenCalled();
+    expect(mocks.grantUpsert).not.toHaveBeenCalled();
+  });
+
+  it("creates a new grant atomically when under the limit (tx path)", async () => {
+    mocks.companyRoleFind.mockResolvedValue({ userLimit: 0, mediaLimit: 0, pageLimit: 0, storageLimit: 0, mcpLimit: 2 });
+    mocks.grantFind.mockResolvedValue(null);
+    mocks.grantCountTx.mockResolvedValue(1);
+
+    const outcome = await completeConsent({ payload: payload(), decision: "approve", session, request });
+
+    expect(outcome).toMatchObject({ kind: "redirect" });
+    if (outcome.kind !== "redirect") throw new Error("expected redirect");
+    expect(new URL(outcome.url).searchParams.get("code")).not.toBeNull();
+    expect(mocks.grantUpsertTx).toHaveBeenCalledTimes(1);
+    expect(mocks.grantUpsert).not.toHaveBeenCalled();
+  });
+
+  it("ignores the count when re-consenting an existing grant", async () => {
+    mocks.companyRoleFind.mockResolvedValue({ userLimit: 0, mediaLimit: 0, pageLimit: 0, storageLimit: 0, mcpLimit: 2 });
+    const validGrant = { isUse: true, revokedAt: null, revokedReason: null, expiresAt: null };
+    mocks.grantFind.mockResolvedValue(validGrant);
+    mocks.grantFindTx.mockResolvedValue(validGrant);
+
+    const outcome = await completeConsent({ payload: payload(), decision: "approve", session, request });
+
+    expect(outcome).toMatchObject({ kind: "redirect" });
+    expect(mocks.grantCountTx).not.toHaveBeenCalled();
+    expect(mocks.grantUpsertTx).toHaveBeenCalledTimes(1);
+    expect(mocks.grantUpsert).not.toHaveBeenCalled();
+  });
+
+  it("keeps unlimited behaviour when mcpLimit is 0", async () => {
+    mocks.companyRoleFind.mockResolvedValue({ userLimit: 0, mediaLimit: 0, pageLimit: 0, storageLimit: 0, mcpLimit: 0 });
+    mocks.grantFind.mockResolvedValue(null);
+
+    const outcome = await completeConsent({ payload: payload(), decision: "approve", session, request });
+
+    expect(outcome).toMatchObject({ kind: "redirect" });
+    expect(mocks.grantUpsert).toHaveBeenCalledTimes(1);
+    expect(mocks.grantCountTx).not.toHaveBeenCalled();
+  });
+
+  it("falls back to unlimited when the company has no role", async () => {
+    mocks.companyRoleFind.mockResolvedValue(null);
+
+    const outcome = await completeConsent({ payload: payload(), decision: "approve", session, request });
+
+    expect(outcome).toMatchObject({ kind: "redirect" });
+    expect(mocks.grantUpsert).toHaveBeenCalledTimes(1);
+    expect(mocks.grantCountTx).not.toHaveBeenCalled();
+  });
+
+  it("blocks user-revoked re-consent when at the limit", async () => {
+    mocks.companyRoleFind.mockResolvedValue({ userLimit: 0, mediaLimit: 0, pageLimit: 0, storageLimit: 0, mcpLimit: 1 });
+    const revoked = { isUse: false, revokedAt: new Date(), revokedReason: "user", expiresAt: null };
+    mocks.grantFind.mockResolvedValue(revoked);
+    mocks.grantFindTx.mockResolvedValue(revoked);
+    mocks.grantCountTx.mockResolvedValue(1);
+
+    const outcome = await completeConsent({ payload: payload(), decision: "approve", session, request });
+
+    expect(outcome).toMatchObject({ kind: "forbidden" });
+    expect(mocks.grantUpsertTx).not.toHaveBeenCalled();
+    expect(mocks.grantUpsert).not.toHaveBeenCalled();
+  });
+
+  it("re-consents a user-revoked grant when under the limit", async () => {
+    mocks.companyRoleFind.mockResolvedValue({ userLimit: 0, mediaLimit: 0, pageLimit: 0, storageLimit: 0, mcpLimit: 1 });
+    const revoked = { isUse: false, revokedAt: new Date(), revokedReason: "user", expiresAt: null };
+    mocks.grantFind.mockResolvedValue(revoked);
+    mocks.grantFindTx.mockResolvedValue(revoked);
+    mocks.grantCountTx.mockResolvedValue(0);
+
+    const outcome = await completeConsent({ payload: payload(), decision: "approve", session, request });
+
+    expect(outcome).toMatchObject({ kind: "redirect" });
+    expect(mocks.grantUpsertTx).toHaveBeenCalledTimes(1);
+  });
+
+  it("skips the count when re-consenting a valid grant", async () => {
+    mocks.companyRoleFind.mockResolvedValue({ userLimit: 0, mediaLimit: 0, pageLimit: 0, storageLimit: 0, mcpLimit: 1 });
+    const valid = { isUse: true, revokedAt: null, revokedReason: null, expiresAt: null };
+    mocks.grantFind.mockResolvedValue(valid);
+    mocks.grantFindTx.mockResolvedValue(valid);
+
+    const outcome = await completeConsent({ payload: payload(), decision: "approve", session, request });
+
+    expect(outcome).toMatchObject({ kind: "redirect" });
+    expect(mocks.grantCountTx).not.toHaveBeenCalled();
+    expect(mocks.grantUpsertTx).toHaveBeenCalledTimes(1);
+  });
+
+  it("treats an expired grant as invalid and enforces the limit", async () => {
+    mocks.companyRoleFind.mockResolvedValue({ userLimit: 0, mediaLimit: 0, pageLimit: 0, storageLimit: 0, mcpLimit: 1 });
+    const expired = { isUse: true, revokedAt: null, revokedReason: null, expiresAt: new Date(Date.now() - 1000) };
+    mocks.grantFind.mockResolvedValue(expired);
+    mocks.grantFindTx.mockResolvedValue(expired);
+    mocks.grantCountTx.mockResolvedValue(1);
+
+    const outcome = await completeConsent({ payload: payload(), decision: "approve", session, request });
+
+    expect(outcome).toMatchObject({ kind: "forbidden" });
+    expect(mocks.grantUpsertTx).not.toHaveBeenCalled();
+  });
+
+  it("clears expiresAt on re-consent", async () => {
+    mocks.companyRoleFind.mockResolvedValue({ userLimit: 0, mediaLimit: 0, pageLimit: 0, storageLimit: 0, mcpLimit: 1 });
+    const expired = { isUse: true, revokedAt: null, revokedReason: null, expiresAt: new Date(Date.now() - 1000) };
+    mocks.grantFind.mockResolvedValue(expired);
+    mocks.grantFindTx.mockResolvedValue(expired);
+    mocks.grantCountTx.mockResolvedValue(0);
+
+    await completeConsent({ payload: payload(), decision: "approve", session, request });
+
+    expect(mocks.grantUpsertTx).toHaveBeenCalledTimes(1);
+    const args = mocks.grantUpsertTx.mock.calls[0]?.[0] as { update: { expiresAt: null } };
+    expect(args.update.expiresAt).toBeNull();
+  });
+
+  it("revives a revoked grant via non-tx upsert when unlimited", async () => {
+    mocks.companyRoleFind.mockResolvedValue({ userLimit: 0, mediaLimit: 0, pageLimit: 0, storageLimit: 0, mcpLimit: 0 });
+    const revoked = { isUse: false, revokedAt: new Date(), revokedReason: "user", expiresAt: null };
+    mocks.grantFind.mockResolvedValue(revoked);
+
+    const outcome = await completeConsent({ payload: payload(), decision: "approve", session, request });
+
+    expect(outcome).toMatchObject({ kind: "redirect" });
+    expect(mocks.grantUpsert).toHaveBeenCalledTimes(1);
+    expect(mocks.grantCountTx).not.toHaveBeenCalled();
   });
 });

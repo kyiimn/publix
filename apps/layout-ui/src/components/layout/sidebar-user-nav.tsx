@@ -2,6 +2,7 @@ import * as React from 'react';
 import { useNavigate } from '@tanstack/react-router';
 import { LogOut, ArrowRightLeft, Check, KeyRound, Bot } from 'lucide-react';
 import { useAuth } from '@/stores/auth-store';
+import { shouldShowMcpManagement } from '@/lib/mcp-menu-policy';
 import { ChangePasswordDialog, McpManagementDialog } from '@/components/user';
 import {
   SidebarFooter,
@@ -189,13 +190,15 @@ export function SidebarUserNav(): React.ReactElement {
                 <KeyRound className="mr-2 size-4" />
                 비밀번호 변경
               </DropdownMenuItem>
-              <DropdownMenuItem
-                className="cursor-pointer"
-                onClick={() => setMcpManagementOpen(true)}
-              >
-                <Bot className="mr-2 size-4" />
-                MCP 관리
-              </DropdownMenuItem>
+              {shouldShowMcpManagement(user?.mcpLimit) && (
+                <DropdownMenuItem
+                  className="cursor-pointer"
+                  onClick={() => setMcpManagementOpen(true)}
+                >
+                  <Bot className="mr-2 size-4" />
+                  MCP 관리
+                </DropdownMenuItem>
+              )}
               <DropdownMenuItem
                 className="cursor-pointer text-destructive focus:text-destructive"
                 onClick={handleLogout}

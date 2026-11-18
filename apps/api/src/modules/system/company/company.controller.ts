@@ -1,6 +1,7 @@
 import { Request, Response, NextFunction } from "express";
 import { CompanyService } from "./company.service";
 import { createCompanySchema, updateCompanySchema, companyUidParamSchema, companyListQuerySchema } from "@publix/dto";
+import type { CompanyResponse } from "@publix/dto";
 import type { CompanyEntity } from "./company.types";
 import { logService } from "@/modules/log/log.service";
 import { extractSystemActor } from "@/modules/log/log-context";
@@ -11,7 +12,7 @@ import { LogAction, LogModule } from "@publix/db";
  * @param entity - Company entity from service layer
  * @returns Formatted response object
  */
-const formatCompany = (entity: CompanyEntity) => ({
+const formatCompany = (entity: CompanyEntity): CompanyResponse => ({
   uid: entity.uid,
   name: entity.name,
   isUse: entity.isUse,
@@ -20,6 +21,7 @@ const formatCompany = (entity: CompanyEntity) => ({
   pageLimit: entity.pageLimit,
   retentionDays: entity.retentionDays,
   storageLimit: entity.storageLimit,
+  mcpLimit: entity.mcpLimit,
   createdAt: entity.createdAt.toISOString(),
   updatedAt: entity.updatedAt.toISOString(),
 });

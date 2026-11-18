@@ -268,7 +268,8 @@ Get the current authenticated user. Requires `authenticate` middleware.
     "isEditor": false,
     "isAd": false,
     "isPrintControl": false,
-    "isUse": true
+    "isUse": true,
+    "mcpLimit": 0
   }
 }
 ```

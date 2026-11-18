@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { MCP_LIMIT_DISABLED, MCP_LIMIT_UNLIMITED } from "./company.enum.js";
 
 // ── Create ────────────────────────────────────────────────────────────
 
@@ -14,6 +15,7 @@ export const createCompanySchema = z.object({
   pageLimit: z.number().int().min(0).default(0),
   retentionDays: z.number().int().min(0).default(0),
   storageLimit: z.number().int().min(0).default(0),
+  mcpLimit: z.number().int().min(MCP_LIMIT_DISABLED).default(MCP_LIMIT_UNLIMITED),
 });
 
 // ── Update ────────────────────────────────────────────────────────────
@@ -30,6 +32,7 @@ export const updateCompanySchema = z.object({
   pageLimit: z.number().int().min(0).optional(),
   retentionDays: z.number().int().min(0).optional(),
   storageLimit: z.number().int().min(0).optional(),
+  mcpLimit: z.number().int().min(MCP_LIMIT_DISABLED).optional(),
 });
 
 // ── Params ────────────────────────────────────────────────────────────

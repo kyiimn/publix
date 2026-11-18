@@ -13,6 +13,7 @@ const mocks = vi.hoisted(() => ({
   adAggregate: vi.fn(),
   transaction: vi.fn(),
   executeRaw: vi.fn(),
+  agentGrantCount: vi.fn(),
 }));
 
 vi.mock("@publix/db", () => ({
@@ -21,6 +22,7 @@ vi.mock("@publix/db", () => ({
     pagePlan: { count: mocks.pagePlanCount },
     image: { aggregate: mocks.imageAggregate },
     ad: { aggregate: mocks.adAggregate },
+    agentGrant: { count: mocks.agentGrantCount },
     $transaction: mocks.transaction,
   },
 }));
@@ -30,6 +32,8 @@ const {
   assertStorageAvailable,
   getCompanyStorageUsage,
   withCompanyQuotaLock,
+  countValidMcpGrants,
+  getCompanyLimits,
 } = await import("./scope-assertions");
 
 const COMPANY_UID = "11111111-1111-4111-8111-111111111111";
@@ -41,6 +45,7 @@ type Limits = {
   mediaLimit: number;
   pageLimit: number;
   storageLimit: number;
+  mcpLimit: number;
 };
 
 const limits = (overrides: Partial<Limits> = {}): Limits => ({
@@ -48,6 +53,7 @@ const limits = (overrides: Partial<Limits> = {}): Limits => ({
   mediaLimit: 0,
   pageLimit: 0,
   storageLimit: 0,
+  mcpLimit: 0,
   ...overrides,
 });
 
@@ -163,5 +169,72 @@ describe("withCompanyQuotaLock", () => {
     await expect(withCompanyQuotaLock(COMPANY_UID, run)).resolves.toBe("done");
     expect(mocks.executeRaw).toHaveBeenCalledTimes(1);
     expect(run).toHaveBeenCalledWith(tx);
+  });
+});
+
+describe("getCompanyLimits", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it("CompanyRole의 다섯 한도를 모두 반환한다", async () => {
+    mocks.companyRoleFindUnique.mockResolvedValue(
+      limits({ userLimit: 1, mediaLimit: 2, pageLimit: 3, storageLimit: 4, mcpLimit: -1 }),
+    );
+
+    await expect(getCompanyLimits(COMPANY_UID)).resolves.toEqual({
+      userLimit: 1,
+      mediaLimit: 2,
+      pageLimit: 3,
+      storageLimit: 4,
+      mcpLimit: -1,
+    });
+  });
+
+  it("CompanyRole이 없으면 각 한도를 0(무제한)으로 간주한다", async () => {
+    mocks.companyRoleFindUnique.mockResolvedValue(null);
+
+    await expect(getCompanyLimits(COMPANY_UID)).resolves.toEqual({
+      userLimit: 0,
+      mediaLimit: 0,
+      pageLimit: 0,
+      storageLimit: 0,
+      mcpLimit: 0,
+    });
+  });
+});
+
+describe("countValidMcpGrants", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it("유효 grant 수를 반환한다", async () => {
+    mocks.agentGrantCount.mockResolvedValue(2);
+
+    await expect(countValidMcpGrants(COMPANY_UID)).resolves.toBe(2);
+    expect(mocks.agentGrantCount).toHaveBeenCalledWith({
+      where: {
+        companyUid: COMPANY_UID,
+        isUse: true,
+        revokedAt: null,
+        OR: [{ expiresAt: null }, { expiresAt: { gt: expect.any(Date) } }],
+      },
+    });
+  });
+
+  it("커스텀 db stub을 사용한다", async () => {
+    const customCount = vi.fn().mockResolvedValue(5);
+
+    await expect(
+      countValidMcpGrants(
+        COMPANY_UID,
+        { agentGrant: { count: customCount } } as unknown as Parameters<
+          typeof countValidMcpGrants
+        >[1],
+      ),
+    ).resolves.toBe(5);
+    expect(customCount).toHaveBeenCalledTimes(1);
+    expect(mocks.agentGrantCount).not.toHaveBeenCalled();
   });
 });

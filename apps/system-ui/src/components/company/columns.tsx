@@ -1,6 +1,9 @@
 import { type ColumnDef } from '@tanstack/react-table';
-import type { CompanyResponse } from '@publix/dto';
+import { MCP_LIMIT_DISABLED, MCP_LIMIT_UNLIMITED, type CompanyResponse } from '@publix/dto';
 import { DataTableColumnHeader } from '@publix/ui';
+
+export const formatMcpLimit = (value: number): string =>
+  value === MCP_LIMIT_DISABLED ? '사용불가' : value === MCP_LIMIT_UNLIMITED ? '무제한' : String(value);
 
 export const columns: ColumnDef<CompanyResponse>[] = [
   {
@@ -58,6 +61,13 @@ export const columns: ColumnDef<CompanyResponse>[] = [
       const value = row.original.storageLimit;
       return value === 0 ? '무제한' : `${value}GB`;
     },
+  },
+  {
+    accessorKey: 'mcpLimit',
+    header: ({ column }) => (
+      <DataTableColumnHeader column={column} title="MCP 제한" />
+    ),
+    cell: ({ row }) => formatMcpLimit(row.original.mcpLimit),
   },
   {
     accessorKey: 'isUse',

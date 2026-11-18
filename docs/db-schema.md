@@ -187,9 +187,10 @@ Refresh Token 저장. **단일 세션 정책** 적용.
 | media_limit / user_limit / page_limit | int | | 상한 |
 | retention_days | int | default 0 | 데이터 보관일수 (일 단위, 0=무제한) |
 | storage_limit | int | default 0 | 데이터용량 제한 (GB 단위, 0=무제한) |
+| mcp_limit | int | default 0 | MCP 동시 접속 제한 (-1=사용불가, 0=무제한, N=최대 유효 grant 수) |
 | is_use | boolean | default true | 비활성 시 로그인/refresh 차단 |
 
-**사용처**: `company.service.ts` — CompanyInfo와 항상 동일 트랜잭션에서 생성/수정. 인증은 `companyRoles[0].isUse`로 회사 활성 여부 판정 (`auth.service.ts` `_assertActive()`).
+**사용처**: `company.service.ts` — CompanyInfo와 항상 동일 트랜잭션에서 생성/수정. 인증은 `companyRoles[0].isUse`로 회사 활성 여부 판정 (`auth.service.ts` `_assertActive()`). `mcpLimit`은 `apps/api/src/lib/scope-assertions.ts`의 `getCompanyLimits`/`countValidMcpGrants`로 조회되며, OAuth consent 승인(`consent.service.ts`), `POST /mcp/layout` 가드(`company-mcp-guard.middleware.ts`), `/ws/layout` hello 등록(`layout-session.ws.ts`)에서 강제된다.
 
 ### `unit_info` (UnitInfo)
 

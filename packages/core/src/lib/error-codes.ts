@@ -140,6 +140,8 @@ export const ErrorCode = {
   USER_LIMIT_EXCEEDED: 'USER_LIMIT_EXCEEDED',
   PAGE_LIMIT_EXCEEDED: 'PAGE_LIMIT_EXCEEDED',
   STORAGE_LIMIT_EXCEEDED: 'STORAGE_LIMIT_EXCEEDED',
+  MCP_DISABLED: 'MCP_DISABLED',
+  MCP_LIMIT_EXCEEDED: 'MCP_LIMIT_EXCEEDED',
 
   // GENERIC
   NOT_FOUND: 'NOT_FOUND',
@@ -266,6 +268,8 @@ export const ERROR_MESSAGES_KR: Readonly<Record<ErrorCode, string>> = {
   [ErrorCode.USER_LIMIT_EXCEEDED]: '생성할 수 있는 사용자 수 한도를 초과했습니다.',
   [ErrorCode.PAGE_LIMIT_EXCEEDED]: '해당 게재일의 면 수 한도를 초과했습니다.',
   [ErrorCode.STORAGE_LIMIT_EXCEEDED]: '데이터 용량 한도를 초과했습니다.',
+  [ErrorCode.MCP_DISABLED]: '이 업체는 AI 서비스 연결이 허용되지 않았습니다. 관리자에게 문의해주세요.',
+  [ErrorCode.MCP_LIMIT_EXCEEDED]: 'MCP 연결 수 한도를 초과했습니다.',
 
   // GENERIC
   [ErrorCode.NOT_FOUND]: '대상을 찾을 수 없습니다.',

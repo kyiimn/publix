@@ -1,6 +1,6 @@
 import * as React from 'react';
 import { z } from 'zod';
-import type { CompanyResponse } from '@publix/dto';
+import { MCP_LIMIT_DISABLED, MCP_LIMIT_UNLIMITED, type CompanyResponse } from '@publix/dto';
 import {
   AlertDialog,
   AlertDialogAction,
@@ -30,10 +30,22 @@ const companyFormSchema = z.object({
   pageLimit: z.coerce.number().int().min(0, '0 이상의 정수를 입력하세요'),
   retentionDays: z.coerce.number().int().min(0, '0 이상의 정수를 입력하세요'),
   storageLimit: z.coerce.number().int().min(0, '0 이상의 정수를 입력하세요'),
+  mcpLimit: z.coerce.number().int().min(MCP_LIMIT_DISABLED, '-1 이상의 정수를 입력하세요'),
   isUse: z.boolean(),
 });
 
 export type CompanyFormData = z.infer<typeof companyFormSchema>;
+
+const createEmptyForm = (): CompanyFormData => ({
+  name: '',
+  mediaLimit: 0,
+  userLimit: 0,
+  pageLimit: 0,
+  retentionDays: 0,
+  storageLimit: 0,
+  mcpLimit: MCP_LIMIT_UNLIMITED,
+  isUse: true,
+});
 
 interface CompanyDialogProps {
   open: boolean;
@@ -56,16 +68,9 @@ export function CompanyDialog({
 }: CompanyDialogProps): React.ReactElement {
   const isEdit = company !== undefined;
 
-  const [form, setForm] = React.useState<CompanyFormData>({
-    name: '',
-    mediaLimit: 0,
-    userLimit: 0,
-    pageLimit: 0,
-    retentionDays: 0,
-    storageLimit: 0,
-    isUse: true,
-  });
+  const [form, setForm] = React.useState<CompanyFormData>(createEmptyForm);
   const [fieldErrors, setFieldErrors] = React.useState<Record<string, string[]>>({});
+  const [mcpLimitText, setMcpLimitText] = React.useState<string>(String(MCP_LIMIT_UNLIMITED));
   const [error, setError] = React.useState<string | null>(null);
   const [submitting, setSubmitting] = React.useState(false);
   const [deleteAlertOpen, setDeleteAlertOpen] = React.useState(false);
@@ -85,8 +90,10 @@ export function CompanyDialog({
             pageLimit: fresh.pageLimit,
             retentionDays: fresh.retentionDays,
             storageLimit: fresh.storageLimit,
+            mcpLimit: fresh.mcpLimit,
             isUse: fresh.isUse,
           });
+          setMcpLimitText(String(fresh.mcpLimit));
         } catch (err) {
           const message = err instanceof Error ? err.message : (String(err) || '요청을 처리할 수 없습니다.');
           setError(message);
@@ -95,7 +102,8 @@ export function CompanyDialog({
         }
       })();
     } else {
-      setForm({ name: '', mediaLimit: 0, userLimit: 0, pageLimit: 0, retentionDays: 0, storageLimit: 0, isUse: true });
+      setForm(createEmptyForm());
+      setMcpLimitText(String(MCP_LIMIT_UNLIMITED));
     }
     setFieldErrors({});
     setError(null);
@@ -105,7 +113,7 @@ export function CompanyDialog({
   const handleSubmit = React.useCallback(
     async (e: React.FormEvent) => {
       e.preventDefault();
-      const result = companyFormSchema.safeParse(form);
+      const result = companyFormSchema.safeParse({ ...form, mcpLimit: mcpLimitText });
       if (!result.success) {
         setFieldErrors(result.error.flatten().fieldErrors as Record<string, string[]>);
         return;
@@ -124,7 +132,7 @@ export function CompanyDialog({
         setSubmitting(false);
       }
     },
-    [form, isEdit, company, onSaved, onOpenChange, onSubmit],
+    [form, mcpLimitText, isEdit, company, onSaved, onOpenChange, onSubmit],
   );
 
   const handleDelete = React.useCallback(async () => {
@@ -258,6 +266,21 @@ export function CompanyDialog({
                 <p className="text-xs text-muted-foreground">0 = 무제한</p>
                 {fieldErrors.storageLimit && (
                   <p className="text-sm text-destructive">{fieldErrors.storageLimit.join(', ')}</p>
+                )}
+              </div>
+              <div className="grid gap-2">
+                <Label htmlFor="mcpLimit">MCP 제한</Label>
+                <Input
+                  id="mcpLimit"
+                  type="text"
+                  inputMode="numeric"
+                  value={mcpLimitText}
+                  onChange={(e) => setMcpLimitText(e.target.value)}
+                  placeholder="0"
+                />
+                <p className="text-xs text-muted-foreground">-1 = 사용 불가 · 0 = 무제한</p>
+                {fieldErrors.mcpLimit && (
+                  <p className="text-sm text-destructive">{fieldErrors.mcpLimit.join(', ')}</p>
                 )}
               </div>
 

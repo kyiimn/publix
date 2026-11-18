@@ -42,6 +42,7 @@ import { SidebarAutoToggle } from '@/hooks/use-sidebar-auto-toggle';
 import { fetchApi, ApiError, buildQueryString, getErrorMessage, createLogger } from '@publix/core';
 import { setLock, clearLock, transitionLock, peekLock } from '@/lib/layout-lock';
 import { formatPubDate } from '@/lib/utils';
+import { shouldConnectLayoutSession } from '@/lib/layout-session-policy';
 import type { DocumentData } from 'layout-element/react';
 import { extractEditorMetadata, injectEditorMetadata, type EditorMetadata } from '@/lib/editor-metadata';
 import { useAuth } from '@/stores/auth-store';
@@ -741,7 +742,9 @@ function EditorPage(): React.ReactElement {
                       initialZoomMode={editorMetadata?.zoom?.mode}
                       initialCustomZoom={editorMetadata?.zoom?.customZoom}
                       initialEditorMetadata={editorMetadata}
-                      {...(isPressed ? {} : { layoutSessionLayoutUid: editingUid })}
+                      {...(shouldConnectLayoutSession(isPressed, user?.mcpLimit)
+                        ? { layoutSessionLayoutUid: editingUid }
+                        : {})}
                     />
                   </div>
                 </div>

@@ -1,5 +1,7 @@
 import { redirectUriMatches } from "@modelcontextprotocol/sdk/server/auth/handlers/authorize.js";
 import { LogAction, LogModule } from "@publix/db";
+import { MCP_LIMIT_DISABLED } from "@publix/dto";
+import { countValidMcpGrants, getCompanyLimits, withCompanyQuotaLock } from "@/lib/scope-assertions";
 import { logService } from "@/modules/log/log.service";
 import type { ActorContext } from "@/modules/log/log-context";
 import { OAUTH_CODE_TTL_SEC } from "./config";
@@ -76,7 +78,13 @@ const loadConsentClient = async (
  * Applies a human consent decision.
  *
  * @param input - Reopened payload, decision, live session, and request metadata.
- * @returns Redirect URL on success/denial, or a rendered-error outcome.
+ * @returns Redirect URL on success/denial, or a rendered-error outcome. On the
+ *   approve path, a `forbidden` outcome is returned when the company has MCP
+ *   disabled (`mcpLimit === -1`, including re-consent), when an administrator
+ *   revoked the grant (admin-revoked), or when creating — or reviving an
+ *   expired/revoked — grant would exceed the company's MCP connection limit
+ *   (`mcpLimit > 0`).
+ * @throws 없음 — 내부 Prisma/로그 오류는 호출자에게 전파된다.
  *
  * @example
  * ```typescript
@@ -107,9 +115,19 @@ export const completeConsent = async (input: {
     };
   }
 
+  type GrantState = { isUse: boolean; revokedAt: Date | null; expiresAt: Date | null } | null;
+  type GrantOutcome =
+    | { kind: "ok"; uid: string }
+    | { kind: "limit" }
+    | { kind: "admin-revoked" };
+
+  const now = new Date();
+  const grantWhere = { clientUid_userUid: { clientUid: client.uid, userUid: session.userUid } };
+  const grantStateSelect = { isUse: true, revokedAt: true, revokedReason: true, expiresAt: true } as const;
+
   const existing = await oauthDb.grant.findUnique({
-    where: { clientUid_userUid: { clientUid: client.uid, userUid: session.userUid } },
-    select: { revokedAt: true, revokedReason: true },
+    where: grantWhere,
+    select: grantStateSelect,
   });
   if (existing !== null && existing.revokedAt !== null && existing.revokedReason === "admin") {
     return {
@@ -118,9 +136,19 @@ export const completeConsent = async (input: {
     };
   }
 
-  const now = new Date();
-  const grant = await oauthDb.grant.upsert({
-    where: { clientUid_userUid: { clientUid: client.uid, userUid: session.userUid } },
+  const { mcpLimit } = await getCompanyLimits(session.companyUid);
+  if (mcpLimit === MCP_LIMIT_DISABLED) {
+    return {
+      kind: "forbidden",
+      message: "이 업체는 AI 서비스 연결이 허용되지 않았습니다. 관리자에게 문의해 주세요.",
+    };
+  }
+
+  const isActiveGrant = (row: GrantState): boolean =>
+    row !== null && row.isUse && row.revokedAt === null && (row.expiresAt === null || row.expiresAt > now);
+
+  const grantUpsertArgs = {
+    where: grantWhere,
     create: {
       uid: generateGrantUid(),
       clientUid: client.uid,
@@ -137,16 +165,54 @@ export const completeConsent = async (input: {
       isUse: true,
       revokedAt: null,
       revokedReason: null,
+      // D-4: 재승인은 새 승인과 동일하게 취급한다 — 만료 grant도 재승인 시 만료를 해제한다.
+      expiresAt: null,
     },
     select: { uid: true },
-  });
+  };
+
+  // N>0: 락 안에서 "현재 유효 여부"를 재판정한다. 유효 grant 재승인은 count 불변,
+  // 비활성/해지/만료 grant 복구는 신규 생성과 동일하게 count 검사를 받는다 (D-1/D-3/D-4).
+  const grantOutcome: GrantOutcome = mcpLimit > 0
+    ? await withCompanyQuotaLock(session.companyUid, async (tx): Promise<GrantOutcome> => {
+        const current = await tx.agentGrant.findUnique({
+          where: grantWhere,
+          select: grantStateSelect,
+        });
+        if (current !== null && current.revokedAt !== null && current.revokedReason === "admin") {
+          return { kind: "admin-revoked" };
+        }
+        if (isActiveGrant(current)) {
+          const updated = await tx.agentGrant.upsert(grantUpsertArgs);
+          return { kind: "ok", uid: updated.uid };
+        }
+        const validCount = await countValidMcpGrants(session.companyUid, tx);
+        if (validCount >= mcpLimit) return { kind: "limit" };
+        const created = await tx.agentGrant.upsert(grantUpsertArgs);
+        return { kind: "ok", uid: created.uid };
+      })
+    : { kind: "ok", uid: (await oauthDb.grant.upsert(grantUpsertArgs)).uid };
+
+  if (grantOutcome.kind === "admin-revoked") {
+    return {
+      kind: "forbidden",
+      message: "관리자가 이 연결을 차단했습니다. 관리자에게 문의해 주세요.",
+    };
+  }
+  if (grantOutcome.kind === "limit") {
+    return {
+      kind: "forbidden",
+      message: "MCP 연결 수 한도를 초과했습니다. 기존 연결을 해제한 뒤 다시 시도해 주세요.",
+    };
+  }
+  const grantUid = grantOutcome.uid;
 
   const code = generateToken();
   await oauthDb.code.create({
     data: {
       codeHash: hashToken(code),
       clientUid: client.uid,
-      grantUid: grant.uid,
+      grantUid,
       redirectUri: payload.redirectUri,
       scopes: payload.scopes,
       codeChallenge: payload.codeChallenge,
@@ -170,10 +236,10 @@ export const completeConsent = async (input: {
     action: LogAction.AI_OAUTH_CONSENT,
     module: LogModule.AGENT,
     entityType: "AgentGrant",
-    entityUid: grant.uid,
+    entityUid: grantUid,
     after: { scopes: payload.scopes },
     metadata: {
-      agentGrantUid: grant.uid,
+      agentGrantUid: grantUid,
       oauthClientId: client.clientId,
       scopes: payload.scopes,
       via: "consent",

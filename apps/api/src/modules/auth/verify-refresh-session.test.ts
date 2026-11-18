@@ -30,7 +30,10 @@ const signRefresh = (subject: string, sessionId: string, secret = REFRESH_SECRET
     .setExpirationTime("1h")
     .sign(new TextEncoder().encode(secret));
 
-const userRow = (roleOverrides: Record<string, unknown> = {}) => ({
+const userRow = (
+  roleOverrides: Record<string, unknown> = {},
+  companyRoles: { mcpLimit: number }[] = [{ mcpLimit: 0 }],
+) => ({
   uid: "user-1",
   deptUid: "dept-1",
   loginId: "user",
@@ -38,7 +41,7 @@ const userRow = (roleOverrides: Record<string, unknown> = {}) => ({
   email: null,
   createdAt: new Date(),
   updatedAt: new Date(),
-  dept: { companyUid: "company-1", name: "편집부", company: { name: "퍼블릭스" } },
+  dept: { companyUid: "company-1", name: "편집부", company: { name: "퍼블릭스", companyRoles } },
   userRoles: [
     {
       mediaUid: null,
@@ -131,5 +134,26 @@ describe("AuthService.verifyRefreshSession", () => {
     await expect(service.verifyRefreshSession(token)).rejects.toMatchObject({
       code: ErrorCode.USER_DISABLED,
     });
+  });
+
+  it("returns a negative mcpLimit from the company role", async () => {
+    const token = await signRefresh("user-1", "sid-1");
+    mocks.userFindUnique.mockResolvedValue(userRow({}, [{ mcpLimit: -1 }]));
+
+    await expect(service.verifyRefreshSession(token)).resolves.toMatchObject({ mcpLimit: -1 });
+  });
+
+  it("returns the configured mcpLimit from the company role", async () => {
+    const token = await signRefresh("user-1", "sid-1");
+    mocks.userFindUnique.mockResolvedValue(userRow({}, [{ mcpLimit: 5 }]));
+
+    await expect(service.verifyRefreshSession(token)).resolves.toMatchObject({ mcpLimit: 5 });
+  });
+
+  it("falls back to an unlimited mcpLimit when the company has no role", async () => {
+    const token = await signRefresh("user-1", "sid-1");
+    mocks.userFindUnique.mockResolvedValue(userRow({}, []));
+
+    await expect(service.verifyRefreshSession(token)).resolves.toMatchObject({ mcpLimit: 0 });
   });
 });

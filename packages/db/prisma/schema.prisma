@@ -108,6 +108,7 @@ model CompanyRole {
   pageLimit     Int     @map("page_limit")
   retentionDays Int     @default(0) @map("retention_days")
   storageLimit  Int     @default(0) @map("storage_limit")
+  mcpLimit      Int     @default(0) @map("mcp_limit")
   isUse         Boolean @default(true) @map("is_use")
 
   company CompanyInfo @relation(fields: [companyUid], references: [uid], onDelete: Cascade)

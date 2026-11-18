@@ -172,6 +172,7 @@ describe('auth-api', () => {
       isAd: false,
       isPrintControl: false,
       isUse: true,
+      mcpLimit: 0,
     };
 
     it('sends GET to /auth/me with credentials and unwraps envelope', async () => {

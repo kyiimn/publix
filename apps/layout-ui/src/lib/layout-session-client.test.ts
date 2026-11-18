@@ -244,7 +244,7 @@ class FakeWebSocket {
   sent: string[] = [];
   onopen: (() => void) | null = null;
   onmessage: ((event: { data: string }) => void) | null = null;
-  onclose: (() => void) | null = null;
+  onclose: ((event: { code: number }) => void) | null = null;
   onerror: (() => void) | null = null;
   readyState = FakeWebSocket.OPEN;
 
@@ -256,8 +256,8 @@ class FakeWebSocket {
     this.sent.push(data);
   }
 
-  close(): void {
-    this.onclose?.();
+  close(code = 1000): void {
+    this.onclose?.({ code });
   }
 }
 
@@ -1024,6 +1024,37 @@ describe("LayoutSessionClient request handling", () => {
     );
     expect(tailRects.chars).toHaveLength(5);
     expect(tailRects.chars.every((c) => c.visible === false)).toBe(true);
+  });
+
+  it("does not reconnect after a 4004 MCP_DISABLED close", () => {
+    vi.useFakeTimers();
+    const { socket } = boot();
+    const before = FakeWebSocket.instances.length; // 1
+    socket.close(4004);
+    vi.advanceTimersByTime(60_000);
+    expect(FakeWebSocket.instances.length).toBe(before);
+    vi.useRealTimers();
+  });
+
+  it("clears a pending reconnect timer when a 4004 close follows a transient close", () => {
+    vi.useFakeTimers();
+    const { socket } = boot();
+    const before = FakeWebSocket.instances.length; // 1
+    socket.close(1006); // transient: schedules a reconnect (timer pending)
+    socket.close(4004); // fatal: must clear the pending timer
+    vi.advanceTimersByTime(60_000);
+    expect(FakeWebSocket.instances.length).toBe(before);
+    vi.useRealTimers();
+  });
+
+  it("schedules a reconnect after a normal close", () => {
+    vi.useFakeTimers();
+    const { socket } = boot();
+    const before = FakeWebSocket.instances.length; // 1
+    socket.close(1006);
+    vi.advanceTimersByTime(60_000);
+    expect(FakeWebSocket.instances.length).toBeGreaterThan(before);
+    vi.useRealTimers();
   });
 });
 

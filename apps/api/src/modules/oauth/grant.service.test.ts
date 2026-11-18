@@ -7,6 +7,10 @@ const mocks = vi.hoisted(() => ({
   client: { findMany: vi.fn() },
   userFindMany: vi.fn(),
   revokeGrant: vi.fn(),
+  getCompanyLimits: vi.fn(),
+  countValidMcpGrants: vi.fn(),
+  withCompanyQuotaLock: vi.fn(),
+  txGrantUpdate: vi.fn(),
 }));
 
 vi.mock("./db", () => ({
@@ -18,6 +22,12 @@ vi.mock("@publix/db", () => ({
 }));
 
 vi.mock("./token.service", () => ({ revokeGrant: mocks.revokeGrant }));
+
+vi.mock("@/lib/scope-assertions", () => ({
+  getCompanyLimits: mocks.getCompanyLimits,
+  countValidMcpGrants: mocks.countValidMcpGrants,
+  withCompanyQuotaLock: mocks.withCompanyQuotaLock,
+}));
 
 const grantRow = (overrides: Record<string, unknown> = {}) => ({
   uid: "gr_1",
@@ -77,6 +87,11 @@ describe("AgentGrantService.list", () => {
 describe("AgentGrantService.update", () => {
   beforeEach(() => {
     vi.resetAllMocks();
+    mocks.getCompanyLimits.mockResolvedValue({ mcpLimit: 0 });
+    mocks.countValidMcpGrants.mockResolvedValue(0);
+    mocks.withCompanyQuotaLock.mockImplementation(async (_companyUid, run) =>
+      run({ agentGrant: { update: mocks.txGrantUpdate } }),
+    );
   });
 
   it("rejects a grant outside the caller's company", async () => {
@@ -115,5 +130,183 @@ describe("AgentGrantService.update", () => {
     await service().update("company-1", { uid: "gr_1" }, { isUse: false });
 
     expect(mocks.revokeGrant).toHaveBeenCalledWith("gr_1", "admin");
+  });
+
+  it("re-enables via the transaction when under mcpLimit", async () => {
+    mocks.grant.findFirst.mockResolvedValue(
+      grantRow({ isUse: false, revokedAt: new Date(), revokedReason: "user" }),
+    );
+    mocks.getCompanyLimits.mockResolvedValue({ mcpLimit: 2 });
+    mocks.countValidMcpGrants.mockResolvedValue(1);
+    mocks.txGrantUpdate.mockResolvedValue(grantRow({ isUse: true }));
+    mocks.client.findMany.mockResolvedValue([
+      { uid: "client-row-1", clientId: "mcp_1", name: "Claude" },
+    ]);
+    mocks.userFindMany.mockResolvedValue([{ uid: "user-1", name: "홍길동" }]);
+
+    const result = await service().update("company-1", { uid: "gr_1" }, { isUse: true });
+
+    expect(mocks.grant.update).not.toHaveBeenCalled();
+    expect(mocks.txGrantUpdate).toHaveBeenCalledWith({
+      where: { uid: "gr_1" },
+      data: { isUse: true, revokedAt: null, revokedReason: null },
+    });
+    expect(result).toMatchObject({ uid: "gr_1" });
+  });
+
+  it("rejects a re-enable when valid grants already reach mcpLimit", async () => {
+    mocks.grant.findFirst.mockResolvedValue(
+      grantRow({ isUse: false, revokedAt: new Date(), revokedReason: "user" }),
+    );
+    mocks.getCompanyLimits.mockResolvedValue({ mcpLimit: 2 });
+    mocks.countValidMcpGrants.mockResolvedValue(2);
+
+    await expect(
+      service().update("company-1", { uid: "gr_1" }, { isUse: true }),
+    ).rejects.toMatchObject({ status: 422, code: ErrorCode.MCP_LIMIT_EXCEEDED });
+    expect(mocks.txGrantUpdate).not.toHaveBeenCalled();
+    expect(mocks.grant.update).not.toHaveBeenCalled();
+  });
+
+  it("allows a re-enable when mcpLimit is -1", async () => {
+    mocks.grant.findFirst.mockResolvedValue(
+      grantRow({ isUse: false, revokedAt: new Date(), revokedReason: "user" }),
+    );
+    mocks.getCompanyLimits.mockResolvedValue({ mcpLimit: -1 });
+    mocks.grant.update.mockResolvedValue(grantRow({ isUse: true }));
+    mocks.client.findMany.mockResolvedValue([
+      { uid: "client-row-1", clientId: "mcp_1", name: "Claude" },
+    ]);
+    mocks.userFindMany.mockResolvedValue([{ uid: "user-1", name: "홍길동" }]);
+
+    await service().update("company-1", { uid: "gr_1" }, { isUse: true });
+
+    expect(mocks.grant.update).toHaveBeenCalled();
+    expect(mocks.countValidMcpGrants).not.toHaveBeenCalled();
+  });
+
+  it("allows a re-enable when mcpLimit is 0", async () => {
+    mocks.grant.findFirst.mockResolvedValue(
+      grantRow({ isUse: false, revokedAt: new Date(), revokedReason: "user" }),
+    );
+    mocks.getCompanyLimits.mockResolvedValue({ mcpLimit: 0 });
+    mocks.grant.update.mockResolvedValue(grantRow({ isUse: true }));
+    mocks.client.findMany.mockResolvedValue([
+      { uid: "client-row-1", clientId: "mcp_1", name: "Claude" },
+    ]);
+    mocks.userFindMany.mockResolvedValue([{ uid: "user-1", name: "홍길동" }]);
+
+    await service().update("company-1", { uid: "gr_1" }, { isUse: true });
+
+    expect(mocks.grant.update).toHaveBeenCalled();
+    expect(mocks.countValidMcpGrants).not.toHaveBeenCalled();
+  });
+
+  it("updates an already-active grant without re-enabling", async () => {
+    mocks.grant.findFirst.mockResolvedValue(grantRow({ isUse: true }));
+    mocks.grant.update.mockResolvedValue(grantRow({ isUse: true }));
+    mocks.client.findMany.mockResolvedValue([
+      { uid: "client-row-1", clientId: "mcp_1", name: "Claude" },
+    ]);
+    mocks.userFindMany.mockResolvedValue([{ uid: "user-1", name: "홍길동" }]);
+
+    await service().update("company-1", { uid: "gr_1" }, { isUse: true });
+
+    expect(mocks.grant.update).toHaveBeenCalled();
+    expect(mocks.countValidMcpGrants).not.toHaveBeenCalled();
+    expect(mocks.txGrantUpdate).not.toHaveBeenCalled();
+  });
+
+  it("skips the limit check when disabling a grant", async () => {
+    mocks.grant.findFirst.mockResolvedValue(grantRow({ isUse: true }));
+    mocks.grant.update.mockResolvedValue(grantRow({ isUse: false }));
+    mocks.client.findMany.mockResolvedValue([
+      { uid: "client-row-1", clientId: "mcp_1", name: "Claude" },
+    ]);
+    mocks.userFindMany.mockResolvedValue([{ uid: "user-1", name: "홍길동" }]);
+
+    await service().update("company-1", { uid: "gr_1" }, { isUse: false });
+
+    expect(mocks.revokeGrant).toHaveBeenCalledWith("gr_1", "admin");
+    expect(mocks.countValidMcpGrants).not.toHaveBeenCalled();
+    expect(mocks.txGrantUpdate).not.toHaveBeenCalled();
+  });
+
+  it("rejects an expiry extension at the limit", async () => {
+    mocks.grant.findFirst.mockResolvedValue(
+      grantRow({ isUse: true, revokedAt: null, expiresAt: new Date(Date.now() - 1000) }),
+    );
+    mocks.getCompanyLimits.mockResolvedValue({ mcpLimit: 1 });
+    mocks.countValidMcpGrants.mockResolvedValue(1);
+
+    await expect(
+      service().update("company-1", { uid: "gr_1" }, {
+        expiresAt: new Date(Date.now() + 60_000).toISOString(),
+      }),
+    ).rejects.toMatchObject({ status: 422, code: ErrorCode.MCP_LIMIT_EXCEEDED });
+    expect(mocks.grant.update).not.toHaveBeenCalled();
+    expect(mocks.txGrantUpdate).not.toHaveBeenCalled();
+  });
+
+  it("extends expiry under the limit via the tx path", async () => {
+    mocks.grant.findFirst.mockResolvedValue(
+      grantRow({ isUse: true, revokedAt: null, expiresAt: new Date(Date.now() - 1000) }),
+    );
+    mocks.getCompanyLimits.mockResolvedValue({ mcpLimit: 1 });
+    mocks.countValidMcpGrants.mockResolvedValue(0);
+    mocks.txGrantUpdate.mockResolvedValue(grantRow({ expiresAt: new Date(Date.now() + 60_000) }));
+    mocks.client.findMany.mockResolvedValue([
+      { uid: "client-row-1", clientId: "mcp_1", name: "Claude" },
+    ]);
+    mocks.userFindMany.mockResolvedValue([{ uid: "user-1", name: "홍길동" }]);
+
+    await service().update("company-1", { uid: "gr_1" }, {
+      expiresAt: new Date(Date.now() + 60_000).toISOString(),
+    });
+
+    expect(mocks.txGrantUpdate).toHaveBeenCalledTimes(1);
+    expect(mocks.txGrantUpdate).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { uid: "gr_1" },
+        data: expect.objectContaining({ expiresAt: expect.any(Date) }),
+      }),
+    );
+    expect(mocks.grant.update).not.toHaveBeenCalled();
+  });
+
+  it("skips the count when extending an already-active grant", async () => {
+    mocks.grant.findFirst.mockResolvedValue(grantRow({ expiresAt: null }));
+    mocks.grant.update.mockResolvedValue(grantRow());
+    mocks.client.findMany.mockResolvedValue([
+      { uid: "client-row-1", clientId: "mcp_1", name: "Claude" },
+    ]);
+    mocks.userFindMany.mockResolvedValue([{ uid: "user-1", name: "홍길동" }]);
+    mocks.getCompanyLimits.mockResolvedValue({ mcpLimit: 1 });
+    mocks.countValidMcpGrants.mockResolvedValue(1);
+
+    await service().update("company-1", { uid: "gr_1" }, {
+      expiresAt: new Date(Date.now() + 60_000).toISOString(),
+    });
+
+    expect(mocks.countValidMcpGrants).not.toHaveBeenCalled();
+    expect(mocks.grant.update).toHaveBeenCalledTimes(1);
+    expect(mocks.txGrantUpdate).not.toHaveBeenCalled();
+  });
+
+  it("skips the count when removing expiry from an already-active grant", async () => {
+    mocks.grant.findFirst.mockResolvedValue(grantRow({ expiresAt: null }));
+    mocks.grant.update.mockResolvedValue(grantRow());
+    mocks.client.findMany.mockResolvedValue([
+      { uid: "client-row-1", clientId: "mcp_1", name: "Claude" },
+    ]);
+    mocks.userFindMany.mockResolvedValue([{ uid: "user-1", name: "홍길동" }]);
+    mocks.getCompanyLimits.mockResolvedValue({ mcpLimit: 1 });
+    mocks.countValidMcpGrants.mockResolvedValue(1);
+
+    await service().update("company-1", { uid: "gr_1" }, { expiresAt: null });
+
+    expect(mocks.countValidMcpGrants).not.toHaveBeenCalled();
+    expect(mocks.grant.update).toHaveBeenCalledTimes(1);
+    expect(mocks.txGrantUpdate).not.toHaveBeenCalled();
   });
 });

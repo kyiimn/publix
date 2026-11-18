@@ -1,8 +1,9 @@
 import { prisma, type Prisma } from "@publix/db";
 import { ErrorCode } from "@publix/core";
+import { MCP_LIMIT_UNLIMITED } from "@publix/dto";
 import { HttpError } from "./http-error";
 
-type QuotaDb = Pick<typeof prisma, "companyRole" | "pagePlan" | "image" | "ad">;
+type QuotaDb = Pick<typeof prisma, "companyRole" | "pagePlan" | "image" | "ad" | "agentGrant">;
 
 /**
  * Shared scope-assertion helpers that verify a child entity (media, edition,
@@ -27,28 +28,59 @@ type QuotaDb = Pick<typeof prisma, "companyRole" | "pagePlan" | "image" | "ad">;
  */
 
 /**
- * 업체(companyUid)의 CompanyRole 한도(userLimit/mediaLimit/pageLimit/storageLimit)를 조회한다.
+ * 업체(companyUid)의 CompanyRole 한도(userLimit/mediaLimit/pageLimit/storageLimit/mcpLimit)를 조회한다.
  * CompanyRole이 없는 업체는 각 한도를 0(무제한)으로 간주한다.
  *
  * @param companyUid - 한도를 조회할 업체 uid
  * @param db - 쿼리를 실행할 Prisma 클라이언트(트랜잭션 내부에서는 `tx` 전달)
- * @returns { userLimit, mediaLimit, pageLimit, storageLimit } 한도 값. 0은 무제한을 의미한다.
+ * @returns { userLimit, mediaLimit, pageLimit, storageLimit, mcpLimit } 한도 값. 0은 무제한을 의미한다.
  */
 export const getCompanyLimits = async (
   companyUid: string,
   db: QuotaDb = prisma,
-): Promise<{ userLimit: number; mediaLimit: number; pageLimit: number; storageLimit: number }> => {
+): Promise<{ userLimit: number; mediaLimit: number; pageLimit: number; storageLimit: number; mcpLimit: number }> => {
   const role = await db.companyRole.findUnique({
     where: { companyUid },
-    select: { userLimit: true, mediaLimit: true, pageLimit: true, storageLimit: true },
+    select: { userLimit: true, mediaLimit: true, pageLimit: true, storageLimit: true, mcpLimit: true },
   });
   return {
     userLimit: role?.userLimit ?? 0,
     mediaLimit: role?.mediaLimit ?? 0,
     pageLimit: role?.pageLimit ?? 0,
     storageLimit: role?.storageLimit ?? 0,
+    mcpLimit: role?.mcpLimit ?? MCP_LIMIT_UNLIMITED,
   };
 };
+
+/**
+ * 업체의 "유효 MCP 접속 수"를 센다.
+ *
+ * 유효 grant = isUse=true && revokedAt=null && (expiresAt=null || expiresAt > now)인
+ * 해당 업체 소속 AgentGrant. MCP가 stateless이므로 접속 수의 정의는 이 count다.
+ *
+ * @param companyUid - 업체 uid
+ * @param db - 쿼리 클라이언트 (`withCompanyQuotaLock` 트랜잭션 내부에서는 `tx` 전달)
+ * @returns 유효 grant 수
+ * @throws 없음
+ *
+ * @example
+ * ```typescript
+ * const count = await countValidMcpGrants(companyUid, tx);
+ * if (count >= mcpLimit) return null; // 차단
+ * ```
+ */
+export const countValidMcpGrants = async (
+  companyUid: string,
+  db: Pick<typeof prisma, "agentGrant"> = prisma,
+): Promise<number> =>
+  db.agentGrant.count({
+    where: {
+      companyUid,
+      isUse: true,
+      revokedAt: null,
+      OR: [{ expiresAt: null }, { expiresAt: { gt: new Date() } }],
+    },
+  });
 
 /**
  * 게재일(publish) 단위 지면 수 한도(`pageLimit`)를 검증한다.

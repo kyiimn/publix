@@ -4,14 +4,17 @@ import { createLogger } from "@publix/core";
 import {
   ClientMessageSchema,
   type HelloMessage,
+  MCP_LIMIT_UNLIMITED,
   type ResMessage,
 } from "@publix/dto";
 import { prisma } from "@publix/db";
 import { LogAction, LogModule } from "@publix/db";
+import { getCompanyLimits } from "@/lib/scope-assertions";
 import { logService } from "@/modules/log/log.service";
 import { AuthService } from "@/modules/auth/auth.service";
 import type { AuthUserEntity } from "@/modules/auth/auth.types";
 import { layoutSessionHub, type LayoutSession } from "./layout-session.gateway";
+import { resolveHelloRejection } from "./layout-session-access";
 
 const logger = createLogger("LayoutSessionGateway");
 
@@ -20,7 +23,6 @@ const HEARTBEAT_MS = 30_000;
 const IDLE_TIMEOUT_MS = 10 * 60_000;
 const ACCESS_COOKIE = "access_token";
 const CLOSE_UNAUTHORIZED = 4001;
-const CLOSE_SCOPE_MISMATCH = 4003;
 
 const authService = new AuthService();
 
@@ -126,12 +128,20 @@ const handleLiveConnection = (socket: WebSocket, user: AuthUserEntity): void => 
 
   const register = async (hello: HelloMessage): Promise<void> => {
     const owned = await isCompanyLayout(hello.layoutUid, user.companyUid);
-    if (!owned) {
-      logger.warn("Layout session scope mismatch", {
-        layoutUid: hello.layoutUid,
-        companyUid: user.companyUid,
-      });
-      revoke(socket, "AGENT_SCOPE_MISMATCH", CLOSE_SCOPE_MISMATCH);
+    const mcpLimit = owned ? (await getCompanyLimits(user.companyUid)).mcpLimit : MCP_LIMIT_UNLIMITED;
+    const rejection = resolveHelloRejection(owned, mcpLimit);
+    if (rejection !== null) {
+      logger.warn(
+        rejection.reason === "MCP_DISABLED"
+          ? "Layout session rejected: MCP disabled for company"
+          : "Layout session scope mismatch",
+        {
+          layoutUid: hello.layoutUid,
+          companyUid: user.companyUid,
+          ...(rejection.reason === "MCP_DISABLED" && { userUid: user.uid }),
+        },
+      );
+      revoke(socket, rejection.reason, rejection.code);
       return;
     }
     layoutUid = hello.layoutUid;

@@ -44,6 +44,7 @@ const STATE_DEBOUNCE_MS = 300;
 const RECONNECT_BASE_MS = 1000;
 const RECONNECT_MAX_MS = 30_000;
 const RECONNECT_JITTER_MS = 500;
+const WS_CLOSE_MCP_DISABLED = 4004;
 const IDEMPOTENCY_CACHE_LIMIT = 64;
 
 /** Pairing request shown to the human editor. */
@@ -158,6 +159,7 @@ export class LayoutSessionClient {
   private readonly _options: LayoutSessionClientOptions;
   private _ws: WebSocket | null = null;
   private _closed = false;
+  private _fatalClose = false;
   private _attempt = 0;
   private _reconnectTimer: ReturnType<typeof setTimeout> | null = null;
   private _stateTimer: ReturnType<typeof setTimeout> | null = null;
@@ -172,6 +174,7 @@ export class LayoutSessionClient {
   /** Opens the socket. Safe to call once; reconnects are internal. */
   connect = (): void => {
     if (this._closed) return;
+    this._fatalClose = false;
     this._open();
   };
 
@@ -221,9 +224,22 @@ export class LayoutSessionClient {
       void this._handleFrame(event.data);
     };
 
-    socket.onclose = (): void => {
+    socket.onclose = (event: CloseEvent): void => {
       this._ws = null;
-      if (!this._closed) this._scheduleReconnect();
+      if (this._closed) return;
+      if (event.code === WS_CLOSE_MCP_DISABLED) {
+        this._fatalClose = true;
+        if (this._reconnectTimer !== null) {
+          clearTimeout(this._reconnectTimer);
+          this._reconnectTimer = null;
+        }
+        logger.warn("Layout session closed: MCP disabled", {
+          layoutUid: this._options.layoutUid,
+          code: event.code,
+        });
+        return;
+      }
+      this._scheduleReconnect();
     };
 
     socket.onerror = (): void => {
@@ -234,7 +250,7 @@ export class LayoutSessionClient {
   };
 
   private _scheduleReconnect = (): void => {
-    if (this._closed || this._reconnectTimer !== null) return;
+    if (this._closed || this._fatalClose || this._reconnectTimer !== null) return;
     const exponential = RECONNECT_BASE_MS * 2 ** this._attempt;
     const delay =
       Math.min(exponential, RECONNECT_MAX_MS) + Math.random() * RECONNECT_JITTER_MS;
