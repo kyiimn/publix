@@ -29,6 +29,7 @@ publix/
 │   ├── layout-element/     # Custom layout engine (Web Components + React wrapper)
 │   │   └── docs/            # API & component docs (API.md, REACT_COMPONENT.md)
 │   ├── layout-editor/      # 지면 편집기 공유 패키지 (React — LayoutEditor, 에디터 훅, 메타데이터, 세션 클라이언트)
+│   │   ├── docs/            # 설계 문서 (ARCHITECTURE, HOST_INTEGRATION, PANEL_REGISTRY, FEATURES, THREAD_EDITING, LOCKUP, FRAME_TREE_PANEL, PAGE_MANAGEMENT, AGENT_SESSION)
 │   │   └── src/             # components(목적별 그룹: toolbar/context-menu/text-style/pattern/page/features/panel/frame/util + pane/dialog/ribbon), hooks, lib, contexts — consumed as TS source
 │   ├── storage/             # Shared storage provider + path builders (single source of truth)
 │   │   └── src/             # LocalStorageProvider, buildStoragePath, parsePubDateToDate
@@ -123,6 +124,7 @@ Load only the relevant section anchor:
 | Frame visibility (표시/숨김, visible) | `packages/layout-element/docs/ENGINE.md` §16 (데이터·인쇄·오버랩·스레딩) + `packages/layout-element/docs/EDITING_LAYOUT.md` §15 (편집·UI) — 이력 §9 |
 | EditManager events          | `packages/layout-element/docs/EDITING_EVENTS.md` |
 | 지면 편집기 공유 패키지 (LayoutEditor) | `packages/layout-editor/AGENTS.md` — 패널 레지스트리(D-1)·피처 구성(D-7) 계약 |
+| LayoutEditor 아키텍처·호스트 계약·편집기 UI 설계 | `packages/layout-editor/docs/` — ARCHITECTURE · HOST_INTEGRATION · PANEL_REGISTRY · FEATURES · THREAD_EDITING · LOCKUP · FRAME_TREE_PANEL · PAGE_MANAGEMENT · AGENT_SESSION |
 | Imaging (clip path, mask, color) | `packages/imaging/src/` |
 | UI components (shadcn/ui, data-table) | `packages/ui/src/` — import from `@publix/ui` |
 | DB schema            | `packages/db/prisma/schema.prisma`       |

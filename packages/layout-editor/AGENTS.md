@@ -14,6 +14,7 @@
 package.json            # main: ./src/index.ts (TS source, no build step)
 tsconfig.json           # extends @publix/core/tsconfig/react-lib.json + @/* paths
 vitest.config.ts        # jsdom + @ alias + CSS.escape setup
+docs/                   # 설계 문서 (아래 FILE REFERENCES 표)
 src/
 ├── index.ts                # 공개 배럴 — 유일한 공개면
 ├── test/setup.ts           # CSS.escape 폴리필
@@ -95,3 +96,8 @@ No build step — consumed as TypeScript source via `main: ./src/index.ts`.
 | DTO / API types         | `../../RULES.md#dto`                     |
 | Typesetting units       | `../../RULES.md#units`                   |
 | z-index policy          | `../../RULES.md#z-index`                 |
+| 아키텍처·핵심 원칙·추출 이력 | `docs/ARCHITECTURE.md`              |
+| 호스트 통합 계약 (리소스 로더·WS·도메인 주입·@source) | `docs/HOST_INTEGRATION.md` |
+| 사이드바 패널 레지스트리·상태 지속화·레거시 매핑 | `docs/PANEL_REGISTRY.md` |
+| 피처 구성 (LayoutEditorFeatures·게이팅) | `docs/FEATURES.md` |
+| 편집기 UI 설계 (스레딩·묶음·프레임트리·페이지관리·에이전트세션) | `docs/THREAD_EDITING.md` · `docs/LOCKUP.md` · `docs/FRAME_TREE_PANEL.md` · `docs/PAGE_MANAGEMENT.md` · `docs/AGENT_SESSION.md` |

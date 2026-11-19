@@ -1,0 +1,79 @@
+# @publix/layout-editor — 피처 구성 (Feature Configuration)
+
+패키지는 신문편집(`layout-ui`)과 추후 DTP 앱이 공유한다. 걸침프레임(cross-page span)·멀티 페이지·페이지 패널은 DTP용 기능이며, 호스트가 `features` prop으로 on/off 한다. **미전달 시 기본값은 전부 ON(현행 동작 유지)** — 프로파일 적용은 각 호스트의 명시적 결정이다.
+
+---
+
+## 1. 인터페이스 — `src/components/features/features.ts`
+
+```ts
+/** 호스트 앱이 on/off 하는 편집기 피처 그룹. 미지정 필드는 기본값과 병합된다. */
+export type LayoutEditorFeatures = {
+  /** 멀티 페이지 문서: 'page' 사이드바 패널, 면 추가/제거/순서변경/면번호 UI. */
+  pages?: boolean;
+  /** 걸침 프레임(cross-page span): 관련 UI + 엔진 crossPageSpan 플래그. */
+  crossPageSpan?: boolean;
+};
+
+/** 신문편집 프로파일 — DTP용 페이지·걸침 기능 OFF. */
+export const NEWSPAPER_PROFILE: LayoutEditorFeatures = { pages: false, crossPageSpan: false };
+
+/** DTP 프로파일 — 전체 기능 ON. */
+export const DTP_PROFILE: LayoutEditorFeatures = { pages: true, crossPageSpan: true };
+
+/** 기본값 — 현행 동작 유지(전부 ON). 호스트가 프로파일을 명시 전달할 때까지의 하위호환 기본값. */
+export const DEFAULT_FEATURES: LayoutEditorFeatures = { pages: true, crossPageSpan: true };
+
+/** 수신 features를 기본값과 병합해 확정 피처 집합을 만든다 — 유일한 병합 지점. */
+export const resolveFeatures = (features?: LayoutEditorFeatures): Required<LayoutEditorFeatures> => ({
+  ...DEFAULT_FEATURES,
+  ...features,
+});
+```
+
+- `LayoutEditorProps.features?: LayoutEditorFeatures` — `LayoutEditor`가 `resolveFeatures(features)`를 **1회만 호출**해 결과를 `FeaturesProvider`로 하부 트리에 공급한다.
+- 하부 컴포넌트는 `useEditorFeatures(): Required<LayoutEditorFeatures>`(`features-context.tsx`)로 읽는다. Provider 밖 소비 시 throw하지 않고 기본값을 반환한다.
+- 부분 지정은 **지정된 필드만 오버라이드**한다: `resolveFeatures({ pages: false })` → `{ pages: false, crossPageSpan: true }`.
+
+## 2. 엔진 플래그 연결
+
+`layout-element` 엔진은 `crossPageSpan` 피처 플래그를 지원한다(기본 OFF). `LayoutEditor`가 문서 적용 시 `el.crossPageSpan = features.crossPageSpan === true`로 연결하며, 걸침 UI 중 엔진 플래그를 이미 읽는 부분(`showCrossPage`류)은 자동으로 따라온다. **엔진 플래그 연결은 `crossPageSpan`뿐**이다 — 나머지 게이팅은 진입점 비노출로 국소화한다.
+
+## 3. 게이팅 포인트
+
+| 피처 | 게이팅 포인트 | 동작 |
+| --- | --- | --- |
+| `pages` | 사이드바 `'page'` 등록 탭·패널 | `features.pages === false`면 렌더에서 제외. 복원된 `sidebarTab === 'page'`가 없으면 기본 탭 폴백 ([`PANEL_REGISTRY.md`](./PANEL_REGISTRY.md) §3) |
+| `pages` | 면 추가·제거·순서변경·면번호 진입 UI(리본/컨텍스트 메뉴 버튼) | 해당 상태를 여는 **버튼/메뉴 아이템**만 비노출(다이얼로그 컴포넌트는 잔류) |
+| `crossPageSpan` | 걸침 생성/편집 진입 UI(컨텍스트 메뉴·리본) | 엔진 플래그를 안 읽는 진입 UI만 개별 게이팅 |
+
+**전수 원칙**: 기능 OFF는 "진입점 비노출"로 충분하다(내부 함수·다이얼로그 코드는 잔류).
+
+## 4. 게이팅 구현 규칙
+
+1. 게이팅은 **조건부 렌더링**로만 구현한다 — CSS 숨김(`hidden`·`display:none`·클래스 토글)·`aria-hidden` 처리 금지.
+2. 판정값은 `useEditorFeatures()` **컨텍스트에서만** 읽는다 — 컴포넌트가 자기 기본값을 재정의하거나 별도 prop으로 흘리지 않는다(단일 소스).
+3. 게이팅 분기는 진입 UI의 렌더 지점에 둔다 — 기존 컴포넌트의 props·상태 구조를 바꾸지 않는다.
+
+## 5. 확장 절차
+
+새 피처 그룹이 필요하면:
+
+1. `LayoutEditorFeatures`에 필드를 추가하고 `DEFAULT_FEATURES`·프로파일(`NEWSPAPER_PROFILE`/`DTP_PROFILE`)을 갱신한다.
+2. 위 게이팅 포인트 표에 진입 UI를 추가한다.
+3. `resolveFeatures` 병합은 자동 — 게이팅은 진입점 렌더에 조건부 분기로만.
+
+확장은 이 인터페이스를 통해서만 한다 (엔진 플래그 연결이 필요한 경우 §2 규칙 준수).
+
+## 6. 적용 현황
+
+- 패키지 기본값: **전부 ON** — 라우트 무변경으로 현행 동작 유지.
+- **`layout-ui`에 `NEWSPAPER_PROFILE`을 실제 전달하는 것은 제품 동작 변경**이므로 별도 사용자 승인 후 적용한다 (적용 시 신문 화면에서 면 관리·걸침 진입점 비노출 수동 확인 필요).
+- 추후 DTP 앱은 `features={DTP_PROFILE}`(또는 부분 지정)을 전달한다.
+
+## 7. 품질 게이트 테스트
+
+| 파일 | 케이스 |
+| --- | --- |
+| `src/components/features/features.test.ts` | `resolveFeatures()` 기본값 · 부분 지정 오버라이드 · 프로파일 2종 |
+| `src/components/features/features-context.test.tsx` | Provider 공급 값 전달 · Provider 밖 소비 시 `DEFAULT_FEATURES` 반환 |
