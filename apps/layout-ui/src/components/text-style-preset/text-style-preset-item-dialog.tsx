@@ -17,7 +17,7 @@ import {
   UnitInput,
   Separator,
 } from '@publix/ui';
-import { useUnits } from '@/contexts/unit-context';
+import { useUnits } from '@publix/layout-editor';
 import { DEFAULT_FONT_SIZE } from 'layout-element/react';
 import {
   type StyleEntry,
@@ -28,7 +28,7 @@ import {
   getEntrySelectOptions,
   useEntryDisplayValue,
 } from './text-style-preset-entries';
-import type { FontOption, ColorOption } from '@/components/editor';
+import type { FontOption, ColorOption } from '@publix/layout-editor';
 
 interface TextStylePresetItemDialogProps {
   open: boolean;

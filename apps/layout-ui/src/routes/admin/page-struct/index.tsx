@@ -3,7 +3,7 @@ import * as React from 'react';
 import type { OnChangeFn, SortingState } from '@tanstack/react-table';
 import { z } from 'zod';
 import { columns, PageStructDialog, type PageStructFormData } from '@/components/page-struct';
-import type { TextStyleSetting, ParagraphStyleSetting } from '@/components/editor';
+import type { TextStyleSetting, ParagraphStyleSetting } from '@publix/layout-editor';
 import type { PageStructResponse, PageStructListResponse, MediaResponse, MediaListResponse } from '@publix/dto';
 import { fetchApi, ApiError, buildQueryString } from '@publix/core';
 import {

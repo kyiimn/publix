@@ -1,0 +1,31 @@
+import * as React from 'react';
+import { describe, expect, it } from 'vitest';
+import { render } from '@testing-library/react';
+import { FeaturesProvider, useEditorFeatures } from '../features/features-context';
+import { resolveFeatures, type LayoutEditorFeatures } from '../features/features';
+
+describe('useEditorFeatures', () => {
+  it('returns the merged features from the provider', () => {
+    let features: Required<LayoutEditorFeatures> | undefined;
+    function Probe(): React.ReactElement {
+      features = useEditorFeatures();
+      return <span />;
+    }
+    render(
+      <FeaturesProvider features={resolveFeatures({ pages: false })}>
+        <Probe />
+      </FeaturesProvider>,
+    );
+    expect(features).toEqual({ pages: false, crossPageSpan: true });
+  });
+
+  it('returns defaults outside a provider without throwing', () => {
+    let features: Required<LayoutEditorFeatures> | undefined;
+    function Probe(): React.ReactElement {
+      features = useEditorFeatures();
+      return <span />;
+    }
+    render(<Probe />);
+    expect(features).toEqual({ pages: true, crossPageSpan: true });
+  });
+});

@@ -49,7 +49,7 @@ import {
   cn,
 } from '@publix/ui';
 import { Check, ChevronsUpDown } from 'lucide-react';
-import { useSelectDefault } from '@/hooks/use-select-default';
+import { useSelectDefault } from '@publix/ui';
 
 const colorTypeItems = [
   { value: 'CMYK', label: '컬러' },

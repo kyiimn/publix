@@ -1,0 +1,86 @@
+import { fetchApi } from '@publix/core';
+import type { PagePatternResponse } from '@publix/dto';
+import {
+  BUILTIN_PANELS,
+  type PanelRegistration,
+  type LayoutEditorRole,
+  type SavePatternRequest,
+} from '@publix/layout-editor';
+import { ArticlePane } from './article-pane';
+import { ImagePane } from './image-pane';
+import { AdPane } from './ad-pane';
+import { PagePatternPane } from './page-pattern-pane';
+
+/** 호스트(desk 도메인) 패널 등록 — 기사/화상/패턴/광고. */
+export const HOST_PANELS: readonly PanelRegistration[] = [
+  { key: 'article', label: '기사', component: ArticlePane },
+  { key: 'image', label: '화상', component: ImagePane },
+  { key: 'pattern', label: '패턴', component: PagePatternPane },
+  { key: 'ad', label: '광고', component: AdPane },
+];
+
+/**
+ * 역할별 사이드바 탭 노출표 — 현행 role별 노출·순서를 재현한다.
+ *
+ * - `'ad'`: [page, ad] (광고지면편집)
+ * - 그 외(`layout`/`template`/`header`): [page, frame, article, image, pattern, ad]
+ *
+ * @param role - LayoutEditor 역할
+ * @returns 사이드바 `panels` prop에 전달할 조립 목록
+ * @example
+ * ```ts
+ * buildEditorPanels('ad');     // → [page, ad]
+ * buildEditorPanels('layout'); // → [page, frame, article, image, pattern, ad]
+ * ```
+ */
+export const buildEditorPanels = (role: LayoutEditorRole): PanelRegistration[] => {
+  const all = [...BUILTIN_PANELS, ...HOST_PANELS];
+  if (role === 'ad') return all.filter((panel) => panel.key === 'page' || panel.key === 'ad');
+  return all;
+};
+
+/**
+ * 역할별 사이드바 기본 활성 탭 — 현행 role별 기본 탭을 재현한다.
+ *
+ * - `'ad'`: `'ad'` (광고)
+ * - 그 외(`layout`/`template`/`header`): `'article'` (기사)
+ *
+ * @param role - LayoutEditor 역할
+ * @returns 기본 활성 탭 키 (저장된 `sidebarTab`이 없을 때 사용)
+ * @example
+ * ```ts
+ * buildDefaultSidebarTab('ad');     // → 'ad'
+ * buildDefaultSidebarTab('layout'); // → 'article'
+ * ```
+ */
+export const buildDefaultSidebarTab = (role: LayoutEditorRole): string =>
+  role === 'ad' ? 'ad' : 'article';
+
+/**
+ * 호스트(신문 매체 스코프)의 요소/스타일 패턴 저장 API(`/editor/page-pattern`)를 호출한다.
+ *
+ * `@publix/layout-editor`는 `mediaUid`를 알지 못하므로, 호스트 라우트가 이 함수로
+ * `onSavePattern` 콜백을 조립해 `LayoutEditor`에 주입한다.
+ *
+ * @param mediaUid - 패턴을 귀속할 매체 UID (없으면 no-op)
+ * @param request - 정규화된 패턴 저장 요청 (`ELEMENT` | `TEXTSTYLE`)
+ * @returns 저장 완료 시 resolve
+ * @throws API 요청 실패 시 에러 전파
+ */
+export const savePagePatternForMedia = async (
+  mediaUid: string | undefined,
+  request: SavePatternRequest,
+): Promise<void> => {
+  if (!mediaUid) return;
+  await fetchApi<PagePatternResponse>('/editor/page-pattern', {
+    method: 'POST',
+    body: JSON.stringify({
+      mediaUid,
+      type: request.type,
+      title: request.title,
+      ...(request.description ? { description: request.description } : {}),
+      ...(request.type === 'ELEMENT' ? { position: request.position } : {}),
+      pageData: request.pageData,
+    }),
+  });
+};

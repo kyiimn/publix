@@ -24,7 +24,7 @@ import {
   useSaveRouteSearch,
 } from '@publix/ui';
 import { useCrudRowMenu } from '@/hooks/use-crud-row-menu';
-import { LayoutEditor } from '@/components/editor';
+import { LayoutEditor } from '@publix/layout-editor';
 import type { DocumentData } from 'layout-element/react';
 import { Plus, Copy } from 'lucide-react';
 

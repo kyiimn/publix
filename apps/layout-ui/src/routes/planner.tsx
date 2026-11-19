@@ -3,7 +3,7 @@ import { createFileRoute, Outlet, redirect } from '@tanstack/react-router';
 import { CalendarDays, CalendarOff, CalendarRange, FileText, Heading, LayoutTemplate, Palette } from 'lucide-react';
 import { SidebarProvider, TooltipProvider, type NavGroup } from '@publix/ui';
 import { AppShell, MediaSelector } from '@/components/layout';
-import { UnitProvider } from '@/contexts/unit-context';
+import { UnitProvider } from '@publix/layout-editor';
 import { useAuth } from '@/stores/auth-store';
 
 const PLAN_ITEMS = [

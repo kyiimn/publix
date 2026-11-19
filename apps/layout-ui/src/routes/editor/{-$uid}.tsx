@@ -31,20 +31,29 @@ import {
 } from '@publix/ui';
 import { AppShell, MediaSelector } from '@/components/layout';
 import { NewPageLayoutDialog, OpenPageLayoutDialog, CopyLayoutDialog, type NewPageLayoutFormData, type EditionOption } from '@/components/page-layout';
-import { LayoutEditor, type PageInfo, type LayoutEditorHandle, type ZoomMode } from '@/components/editor';
+import { LayoutEditor, type LayoutEditorHandle, type ZoomMode } from '@publix/layout-editor';
 import { ProofPrinterSelectDialog } from '@/components/printer-info';
 import { useWorkspace } from '@/contexts/workspace-context';
 import { EditorDialogProvider } from '@/contexts/editor-dialog-context';
-import { UnitProvider } from '@/contexts/unit-context';
+import { UnitProvider } from '@publix/layout-editor';
 import { useUnsavedChangesGuard } from '@/hooks/use-unsaved-changes-guard';
 import { useEditorUidParamSync } from '@/hooks/use-editor-uid-param-sync';
 import { SidebarAutoToggle } from '@/hooks/use-sidebar-auto-toggle';
 import { fetchApi, ApiError, buildQueryString, getErrorMessage, createLogger } from '@publix/core';
 import { setLock, clearLock, transitionLock, peekLock } from '@/lib/layout-lock';
 import { formatPubDate } from '@/lib/utils';
-import { shouldConnectLayoutSession } from '@/lib/layout-session-policy';
+import { shouldConnectLayoutSession } from '@publix/layout-editor';
 import type { DocumentData } from 'layout-element/react';
-import { extractEditorMetadata, injectEditorMetadata, type EditorMetadata } from '@/lib/editor-metadata';
+import { extractEditorMetadata, injectEditorMetadata, type EditorMetadata } from '@publix/layout-editor';
+import { migrateLegacyEditorMetadata } from '@/lib/editor-metadata-legacy';
+import { resolvePlaceGunItem } from '@/lib/place-gun-resolver';
+import {
+  buildEditorPanels,
+  buildDefaultSidebarTab,
+  PageInfoProvider,
+  savePagePatternForMedia,
+  type PageInfo,
+} from '@/components/panels';
 import { useAuth } from '@/stores/auth-store';
 import type {
   SectionListResponse,
@@ -71,6 +80,23 @@ const today = (): string => {
   const pad = (n: number): string => String(n).padStart(2, '0');
   return `${d.getFullYear()}${pad(d.getMonth() + 1)}${pad(d.getDate())}`;
 };
+
+/**
+ * layout 세션 게이트웨이 WS URL을 해석한다. 원격 origin 배포는 env를,
+ * 그 외에는 현재 위치 기반 기본값을 사용한다.
+ *
+ * @returns WebSocket URL (`wss://.../ws/layout` 또는 `ws://.../api/ws/layout`)
+ */
+const layoutSessionResolveWsUrl = (): string => {
+  const origin = import.meta.env.VITE_API_ORIGIN || '';
+  if (origin !== '') return `${origin.replace(/^http/, 'ws')}/ws/layout`;
+  const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
+  return `${protocol}//${window.location.host}/api/ws/layout`;
+};
+
+/** 지면편집(role='layout') 사이드바 패널 조립 — page/frame + 기사/화상/패턴/광고. */
+const editorPanels = buildEditorPanels('layout');
+const editorDefaultTab = buildDefaultSidebarTab('layout');
 
 export const Route = createFileRoute('/editor/{-$uid}')({
   beforeLoad: ({ context }) => {
@@ -164,7 +190,7 @@ function EditorPage(): React.ReactElement {
       }
       setEditingUid(uid);
       const pageData = openResult.pageData as DocumentData;
-      const metadata = extractEditorMetadata(openResult.pageData);
+      const metadata = migrateLegacyEditorMetadata(extractEditorMetadata(openResult.pageData));
       setInjectedPageData(pageData);
       setEditorMetadata(metadata);
       setIsDirty(false);
@@ -370,7 +396,7 @@ function EditorPage(): React.ReactElement {
         const newLayout = await fetchApi<PageLayoutResponse>(`/editor/page-layout/${result.uid}`);
         setEditingUid(result.uid);
         if (openResult) {
-          const openMetadata = extractEditorMetadata(openResult.pageData);
+          const openMetadata = migrateLegacyEditorMetadata(extractEditorMetadata(openResult.pageData));
           setInjectedPageData(openResult.pageData as DocumentData);
           setEditorMetadata(openMetadata);
           setIsDirty(false);
@@ -733,19 +759,25 @@ function EditorPage(): React.ReactElement {
                     ))}
                   </div>
                   <div className="min-h-0 flex-1">
-                    <LayoutEditor
-                      ref={editorRef}
-                      initialPageData={injectedPageData}
-                      onDirtyChange={handleDirtyChange}
-                      role={isPressed ? 'viewer' : 'layout'}
-                      pageInfo={pageInfo}
-                      initialZoomMode={editorMetadata?.zoom?.mode}
-                      initialCustomZoom={editorMetadata?.zoom?.customZoom}
-                      initialEditorMetadata={editorMetadata}
-                      {...(shouldConnectLayoutSession(isPressed, user?.mcpLimit)
-                        ? { layoutSessionLayoutUid: editingUid }
-                        : {})}
-                    />
+                    <PageInfoProvider value={pageInfo}>
+                      <LayoutEditor
+                        key={editingUid}
+                        ref={editorRef}
+                        initialPageData={injectedPageData}
+                        onDirtyChange={handleDirtyChange}
+                        role={isPressed ? 'viewer' : 'layout'}
+                        onSavePattern={(req): Promise<void> => savePagePatternForMedia(pageLayout.mediaUid, req)}
+                        initialZoomMode={editorMetadata?.zoom?.mode}
+                        initialCustomZoom={editorMetadata?.zoom?.customZoom}
+                        initialEditorMetadata={editorMetadata}
+                        panels={editorPanels}
+                        defaultSidebarTab={editorDefaultTab}
+                        resolvePlaceGunItem={resolvePlaceGunItem}
+                        {...(shouldConnectLayoutSession(isPressed, user?.mcpLimit)
+                          ? { layoutSessionLayoutUid: editingUid, layoutSessionResolveWsUrl }
+                          : {})}
+                      />
+                    </PageInfoProvider>
                   </div>
                 </div>
               ) : urlUid !== undefined && isSyncing ? (

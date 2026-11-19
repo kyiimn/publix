@@ -1,0 +1,36 @@
+/**
+ * 호스트 앱이 on/off 하는 편집기 피처 그룹.
+ * 미지정 필드는 false로 간주하지 않고, 병합 결과에 따라 기본 프로파일을 따른다.
+ */
+export type LayoutEditorFeatures = {
+  /** 멀티 페이지 문서: 'page' 사이드바 패널, 면 추가/제거/순서변경/면번호 UI. */
+  pages?: boolean;
+  /** 걸침 프레임(cross-page span): 관련 UI + 엔진 crossPageSpan 플래그. */
+  crossPageSpan?: boolean;
+};
+
+/** 신문편집 프로파일 — DTP용 페이지·걸침 기능 OFF. */
+export const NEWSPAPER_PROFILE: LayoutEditorFeatures = { pages: false, crossPageSpan: false };
+
+/** DTP 프로파일 — 전체 기능 ON. */
+export const DTP_PROFILE: LayoutEditorFeatures = { pages: true, crossPageSpan: true };
+
+/** 기본값 — 현행 동작 유지(전부 ON). 호스트가 프로파일을 명시 전달할 때까지의 하위호환 기본값이다. */
+export const DEFAULT_FEATURES: LayoutEditorFeatures = { pages: true, crossPageSpan: true };
+
+/**
+ * 수신 features를 기본값과 병합해 확정 피처 집합을 만든다 — 유일한 병합 지점.
+ *
+ * @param features - 호스트가 전달한 피처 지정. `undefined`면 전부 기본값.
+ * @returns 모든 피처가 확정된 값 (부분 지정은 지정된 필드만 오버라이드)
+ * @throws 없음
+ *
+ * @example
+ * resolveFeatures();                      // { pages: true, crossPageSpan: true }
+ * resolveFeatures({ pages: false });       // { pages: false, crossPageSpan: true }
+ * resolveFeatures(NEWSPAPER_PROFILE);     // { pages: false, crossPageSpan: false }
+ */
+export const resolveFeatures = (features?: LayoutEditorFeatures): Required<LayoutEditorFeatures> => ({
+  ...DEFAULT_FEATURES,
+  ...features,
+} as Required<LayoutEditorFeatures>);

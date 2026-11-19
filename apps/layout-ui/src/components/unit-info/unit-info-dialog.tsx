@@ -40,7 +40,7 @@ import {
   SelectValue,
 } from '@publix/ui';
 import { TriangleAlert } from 'lucide-react';
-import { useUnits } from '@/contexts/unit-context';
+import { useUnits } from '@publix/layout-editor';
 
 const logger = createLogger('UnitInfoDialog');
 

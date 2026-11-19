@@ -45,35 +45,44 @@
 | 패키지명 | **`@publix/layout-editor`** (스코프 네이밍, `private: true`) |
 | 패키지 방식 | **TS 소스 직소비** (`main: ./src/index.ts`, 빌드 단계 없음) — `@publix/ui`·`@publix/dto` 방식 준용. `layout-element` 방식(dist 빌드)은 부적합(에디터는 UI 레이어). |
 | `layout-session-client` | **패키지에 포함**. 단, WS URL 해석은 주입형으로 변경 (D-2) |
-| API 호출 | **DI 없이 `@publix/core`의 공유 `fetchApi`/`fetchBlob`을 패키지에서 직접 호출** (근거: §3.1) |
+| API 호출 | **패키지 내 직접 API 호출(`fetchApi`/`fetchBlob`) 완전 배제 (2026-11-19 확정)** — `@publix/layout-editor`는 순수 UI/편집기 패키지로 백엔드 경로(`/code/*`, `/storage/*`, `/editor/*`, `/desk/*`)를 일절 알지 못한다. 글꼴/색상/스타일프리셋/조판단위/이미지캐시해제는 `EditorResourceRegistry.register`로, 패턴 저장은 `onSavePattern` prop으로, 플레이스건 조회는 `resolvePlaceGunItem` prop으로 호스트가 주입하며, `image-cache.ts`(`/storage/image|ad/*`)는 호스트(`apps/layout-ui/src/lib/`)에 잔류한다. |
 | desk 도메인 패널 | **B1 — 호스트 소유 이동 + 재조립형 패널 레지스트리 (D-1, 확정 2026-11-19)** — 기사/이미지/광고/페이지패턴 패널은 호스트 앱 소유. page·frame·place-gun 패널은 패키지 내장. 사이드바 항목은 호스트가 `panels` prop으로 재조립. (구 다이얼로그 슬롯 설계는 폐기) |
 | 패널 상태 지속화 | **`EditorMetadata.panelStates` 제네릭 bag + `useEditorPanelState` 훅 (D-1)** — desk 필터 타입(articleFilters 등) 제거, 레거시 저장 데이터는 앱 매핑 어댑터로 호환 |
 | 피처 구성 | **`features` prop + 컨텍스트 (D-7)** — 신문/DTP 호스트가 걸침·멀티 페이지 등을 on/off. 패키지 기본값은 현행 동작(전부 ON)을 유지하고, 프로파일 적용은 각 호스트가 명시 전달. **신문 프로파일의 layout-ui 적용은 추후 별도 승인 — 확정(2026-11-19): 분리 시점 동작 보존 최우선** |
 | AI 틀넘침 자동 맞춤 | **에디터에서 제거 (D-8, 확정 2026-11-19)** — MCP 에이전트(`text.replace` op)로 대체 가능하고, AI 사용 여부가 `MediaAIInfo`(media 스키마)에 결정되어 LayoutEditor 독립성을 침해. API(`/editor/ai/*`)·DTO 정리는 후속 권장 |
 | `layout-element` | 수정 없음, 의존만 (`workspace:*`) |
 
-## 3. 사전 조사 결과 (계획의 근거 — 수정하지 말 것)
+## 3. 사전 조사 결과 및 아키텍처 보완 (2026-11-19 확정 반영)
 
-### 3.1 핵심 사실: `fetchApi`는 공유 API 클라이언트다
+### 3.1 핵심 결정: `@publix/layout-editor` 내 직접 API 호출(`fetchApi`/`fetchBlob`) 및 신문 도메인(`PageInfo`/`mediaUid`) 완전 배제
 
-`packages/core/src/lib/api-client.ts`의 `fetchApi`/`fetchBlob`은 **앱 기동 시 `configureApi({ getOrigin })`로 origin이 주입되는 공유 클라이언트**다 (`apps/layout-ui/src/main.tsx:12` 참조). 에디터 트리의 API 호출(article/image/ad/page-pattern/code 엔드포인트)은 전부 이 공유 클라이언트 + `@publix/dto` 타입을 사용하므로, **패키지에서 `fetchApi`를 직접 import 하는 것은 앱 결합이 아니라 공유 계약 소비다.** 따라서 API 레벨 DI는 불필요하고, 실제로 처리해야 할 앱 결합은 아래 4종뿐이다.
+초기 조사에서는 `packages/core/src/lib/api-client.ts`의 `fetchApi`/`fetchBlob`이 공유 클라이언트이므로 패키지 내부에서 `/code/*`나 `/storage/*`를 직접 호출해도 무방하다고 보았으나, **최종 아키텍처 검토(2026-11-19)에서 `@publix/layout-editor`를 백엔드 경로·신문 도메인으로부터 완전히 독립된 순수 UI/편집기 패키지로 격리하기로 확정**했다:
 
-### 3.2 앱 결합 4종과 처리 방침
+1. **직접 API 호출 0건 (`fetchApi`/`fetchBlob` 완전 분리)**:
+   - `layout-element` 엔진의 `FontLoader.registerLoader` / `ColorRegistry.registerLoader`와 동일한 의존성 역전(IoC) 패턴으로 `EditorResourceRegistry`(`packages/layout-editor/src/lib/editor-resources.ts`)를 도입했다.
+   - 글꼴 목록(`loadFonts`), 색상 목록(`loadColors`), 스타일 프리셋(`loadStylePresets`), 조판 단위 설정(`loadUnitConfig`), 언마운트 시 이미지 캐시 해제(`releaseImageCache`)는 전부 호스트(`apps/layout-ui/src/lib/layout-loader.ts`)가 `EditorResourceRegistry.register(...)`로 주입한다.
+   - `/storage/image/${uid}?variant=work`, `/storage/ad/${uid}?variant=work`를 호출하는 `image-cache.ts`는 패키지로 이동하지 않고 **호스트(`apps/layout-ui/src/lib/image-cache.ts`)에 잔류**한다.
+2. **신문 도메인 구조체(`PageInfo`, `mediaUid`) 완전 분리**:
+   - 신문 지면 정보(`PageInfo`: 매체·발행일·판·섹션·면번호 등)는 `LayoutEditorProps`·`EditorSidebarProps`·`PanelSlotProps`에서 완전히 제거하고, 호스트 전용 컨텍스트(`apps/layout-ui/src/components/panels/page-info-context.tsx`의 `PageInfoProvider`/`usePageInfo`)로 격리했다. 호스트 라우트가 `<PageInfoProvider value={pageInfo}>`로 감싸고 호스트 패널(`article-pane`, `image-pane`, `ad-pane`, `page-pattern-pane`)만 이를 소비한다.
+   - 우클릭 컨텍스트 메뉴의 패턴 저장(`/editor/page-pattern` POST, 신문 `mediaUid` 필요)도 패키지에서 `mediaUid`와 `fetchApi`를 제거하고 `LayoutEditorProps.onSavePattern?: (request: SavePatternRequest) => Promise<void>` 콜백으로 호스트가 주입한다(`savePagePatternForMedia`).
 
-| # | 결합 | 위치(현 시점 파일) | 성격 | 처리 |
+### 3.2 앱 결합 5종과 최종 처리 방침
+
+| # | 결합 | 위치(원본 기준) | 성격 | 최종 처리 |
 | --- | --- | --- | --- | --- |
-| A | desk 패널 4종(article/image/ad/page-pattern)과 desk 폼(`ArticleEditor` 등)·플레이스건 DTO 매핑(`place-gun-helpers`) | `components/editor/pane/{article,image,ad,page-pattern}-pane.tsx`, `components/editor/place-gun-helpers.ts` | desk 도메인 컨텐츠 브라우저 — `@publix/dto` desk DTO·`/desk/*`·`/editor/page-pattern` 조회 + 플레이스건 DTO 매핑 | **B1 패널 호스트 분리(D-1)** — 앱 `src/components/panels/`로 이동, 패널 레지스트리로 재조립. `PlaceGunItem`(엔진 투영 타입)이 경계 |
+| A | desk 패널 4종(article/image/ad/page-pattern)·desk 폼·플레이스건 DTO 매핑(`place-gun-helpers`)·신문 지면 정보(`PageInfo`/`mediaUid`) | `components/editor/pane/{article,image,ad,page-pattern}-pane.tsx`, `components/editor/place-gun-helpers.ts`, `layout-editor.tsx` | 신문/desk 도메인 컨텐츠 브라우저 및 지면 메타 정보 | **B1 패널 호스트 분리(D-1)** — 앱 `src/components/panels/`로 이동, 패널 레지스트리로 재조립. `PageInfo`는 호스트 전용 `PageInfoProvider`/`usePageInfo`로, 패턴 저장은 `onSavePattern` 콜백으로, 플레이스건은 `PlaceGunItem`(엔진 투영 타입) + `resolvePlaceGunItem`으로 완전 분리 |
 | B | WS URL의 `process.env.VITE_API_ORIGIN` 직접 접근 | `lib/layout-session-client.ts:125` (`resolveWsUrl`) | 잠재 브라우저 결함(전 앱에서 유일한 `process.env` 접근) | **주입형 리졸버로 교체(D-2)** — 이동 중 결함 수정 |
-| C | 이미지 blob URL 캐시 | `lib/layout-loader.ts`의 `imageUrlCache` + `resolveImageUrl`/`resolveAdUrl`/`imageUrlLoader`/`releaseLayoutImageCache`/`invalidateImageCache`/`reloadImageByUid` (L230~314) | `fetchBlob` 기반 순수 블록, env 미사용 | **`lib/image-cache.ts`로 분리 후 패키지로 이동(D-3)**. env 결합(`registerLayoutLoaders`의 font/color 로더, `import.meta.env`)은 앱에 잔류 |
-| D | `useSelectDefault` / `pxToMm` | `hooks/use-select-default.ts`(앱 전역 20+ 파일 사용), `lib/utils.ts`의 `pxToMm`(desk 사이드바도 사용) | 제네릭 유틸 | 각각 `@publix/ui`, `@publix/core`로 이동(D-4, D-5) |
+| C | 이미지 blob URL 캐시 및 에디터 `/code/*` 리소스 조회 | `lib/layout-loader.ts`의 이미지 캐시 블록(L230~314) + 에디터 내부 `/code/{font-info,color-info,text-style-preset,unit-info}` 호출 6곳 | 호스트 백엔드 API(`/storage/*`, `/code/*`) 직접 호출 결합 | **`image-cache.ts`는 호스트(`apps/layout-ui/src/lib/image-cache.ts`)에 분리 잔류**하고, 에디터 내부 리소스 조회 및 캐시 해제는 **`EditorResourceRegistry`(`packages/layout-editor/src/lib/editor-resources.ts`)로 의존성 역전(D-3)** |
+| D | `useSelectDefault` / `pxToMm` / `getMimeType` | `hooks/use-select-default.ts`, `lib/utils.ts`의 `pxToMm`, `components/media/utils.ts`의 `getMimeType` | 제네릭 유틸 | 각각 `@publix/ui`, `@publix/core`로 이동(D-4, D-5) |
+| E | AI 틀넘침 자동 맞춤 (`editor-ai.ts`, `use-ai-fit-loop.ts`) | `lib/editor-ai.ts`, `hooks/editor/use-ai-fit-loop.ts` | 신문 전용 프롬프트 + `MediaAIInfo` 결합 (MCP로 대체 가능) | **에디터에서 완전 제거(D-8)** |
 
-### 3.3 `useUnits`는 앱 전역이다
+### 3.3 `useUnits`는 앱 전역이며 로더는 `EditorResourceRegistry`로 주입한다
 
-`contexts/unit-context.tsx`는 admin/planner/print-control/editor/ad-editor 라우트에 마운트되며, 에디터 외부(`components/text-style-preset/*`, `components/unit-info/unit-info-dialog.tsx`)도 `useUnits`를 소비한다. 따라서 **컨텍스트 모듈 자체를 패키지로 이동**하고 앱은 패키지의 `UnitProvider`/`useUnits`를 import한다(단일 컨텍스트 인스턴스 유지). `unit-context`는 `fetchApi('/code/unit-info')`만 사용(env 직접 접근 없음)하므로 수정 없이 이동 가능하다.
+`contexts/unit-context.tsx`는 admin/planner/print-control/editor/ad-editor 라우트에 마운트되며, 에디터 외부(`components/text-style-preset/*`, `components/unit-info/unit-info-dialog.tsx`)도 `useUnits`를 소비한다. 따라서 **컨텍스트 모듈 자체를 패키지로 이동**하고 앱은 패키지의 `UnitProvider`/`useUnits`를 import한다(단일 컨텍스트 인스턴스 유지). 단, 기존 `fetchApi('/code/unit-info')` 직접 호출은 `EditorResourceRegistry.loadUnitConfig()` 호출로 교체하여 패키지 내 직접 API 호출을 없앤다(D-3·D-6).
 
 ### 3.4 자기완결성 (Self-containment) 전략
 
-이동 대상 집합(§5.1)은 Phase 1~2를 거치면 **오직** `@publix/core`, `@publix/dto`, `@publix/ui`, `layout-element(+ /react)`, `lucide-react`, `react`, 그리고 집합 내부 `@/` 경로만 import 하게 된다. 특히 **D-1에서 desk 패널 4종·`place-gun-helpers`·`place-gun-resolver`를 앱 소유로 격리(Phase 2 앱 내 이동)하므로**, `components/editor/`는 통째로 패키지 이동이 가능해지고 Phase 4의 이동은 순수한 `git mv`가 된다. **Phase 2의 모든 신규 파일은 패키지로 이동할 경로(§5.1)와 앱 잔류 경로(§5.2) 중 해당 소유권에 정확히 맞는 위치에만 생성한다.**
+이동 대상 집합(§5.1)은 Phase 1~2를 거치면 **오직** `@publix/core`, `@publix/dto`, `@publix/ui`, `layout-element(+ /react)`, `lucide-react`, `@mui/icons-material`, `react`, 그리고 집합 내부 상대경로만 import 하게 되며, **`fetchApi`/`fetchBlob` 직접 호출 및 `PageInfo`/`mediaUid` 참조가 0건**이 된다. 특히 **D-1에서 desk 패널 4종·`place-gun-helpers`·`place-gun-resolver`·`PageInfo`를, D-3에서 `image-cache.ts`와 `/code/*` API 로더를 앱 소유로 격리하므로**, 패키지(`@publix/layout-editor`)는 백엔드 API 경로와 신문 도메인을 전혀 모르는 순수 편집기 패키지가 된다.
 
 ### 3.5 `PlaceGunItem`은 엔진 소유의 투영(projection) 타입이다 (D-1의 경계 근거)
 
@@ -103,7 +112,7 @@ apps/layout-ui ──> @publix/layout-editor ──> layout-element (수정 없�
 
 ```
 packages/layout-editor/
-├── AGENTS.md                     # Phase 6에서 작성
+├── AGENTS.md                     # 작성 완료
 ├── package.json
 ├── tsconfig.json
 ├── vitest.config.ts
@@ -112,37 +121,42 @@ packages/layout-editor/
     ├── test/
     │   └── setup.ts              # CSS.escape 폴리필 (앱 것 복사)
     ├── components/
-    │   └── editor/               # 앱 src/components/editor/ (desk 패널 4종·place-gun-helpers는
-    │       │                     # Phase 2에서 앱 components/panels/로 격리된 나머지 — 통째로 이동)
-    │       ├── popover/  pane/  ribbon/
-    │       │   └── pane/ 내부: editor-sidebar(셸), page-pane, frame-tree-*, place-gun-panel, sidebar-resizer
-    │       │                (article/image/ad/page-pattern-pane는 앱 소유 — 이동 제외)
-    │       ├── panel-registry.ts        # Phase 2 신규 (D-1 — PanelRegistration/PanelSlotProps/BUILTIN_PANELS)
-    │       ├── panels-state-context.tsx # Phase 2 신규 (D-1 — useEditorPanelState + panelStates 공급)
-    │       ├── features.ts              # Phase 2 신규 (D-7 — 피처 구성 타입/프로파일)
-    │       ├── features-context.tsx     # Phase 2 신규 (D-7 — FeaturesProvider/useEditorFeatures)
-    │       └── ...
-    ├── hooks/
-    │   └── editor/               # 앱 src/hooks/editor/ 전체 (D-8 제거 후 16파일)
+    │   ├── index.ts              # 배럴
+    │   ├── layout-editor.tsx     # 메인 편집기 (루트)
+    │   ├── toolbar/              # editor-ribbon, editor-mode-toolbar, zoom-bar, thread-status-chip, editor-shortcut-data
+    │   ├── context-menu/         # context-menu, editor-context-menu
+    │   ├── text-style/           # text-style, text-style-panel, text-style-briefing
+    │   ├── pattern/              # pattern-preview, element-pattern-dialog, style-pattern-dialog
+    │   ├── page/                 # page-focus, page-edit-ops
+    │   ├── features/             # features, features-context (D-7)
+    │   ├── panel/                # panel-registry, panels-state-context (D-1)
+    │   ├── frame/                # frame-position, frame-role, column-setting(+panel), paper-size, table-border-utils
+    │   ├── util/                 # layout-editor-utils, mutation-batch
+    │   ├── pane/                 # editor-sidebar(셸), page-pane, frame-tree-*, place-gun-panel, sidebar-resizer
+    │   ├── dialog/               # (구 popover) 각종 다이얼로그 + agent-approval/shortcut-help/table-insert 다이얼로그
+    │   └── ribbon/               # 리본 그룹
+    ├── hooks/                    # (구 hooks/editor — editor 중첩 제거) use-*.ts, build-role-menu-items.ts
     ├── icons/                    # 앱 src/icons/ 전체 (에디터 전용 아이콘)
     ├── lib/
     │   ├── editor-commands.ts (+test)
     │   ├── editor-metadata.ts
-    │   ├── image-cache.ts             # Phase 2 신규 (D-3)
+    │   ├── editor-resources.ts (+test) # (D-3 — EditorResourceRegistry: 글꼴/색상/프리셋/단위/이미지캐시해제 IoC 레지스트리)
     │   ├── layout-session-client.ts (+test)
     │   ├── layout-session-policy.ts (+test)
     │   ├── layout-summary.ts
     │   ├── lockup-actions.ts
     │   ├── pattern-data.ts (+test)
-    │   ├── place-gun-source-error.ts   # Phase 2 분리 (D-1 — PlaceGunSourceError 에러 계약, 패키지 소유)
+    │   ├── place-gun-source-error.ts   # (D-1 — PlaceGunSourceError 에러 계약, 패키지 소유)
     │   ├── read-page-data.ts
     │   ├── space-scan.ts (+test)
     │   ├── units.ts (+test)
     │   └── document-walk.ts
     └── contexts/
         ├── edit-manager-context.tsx
-        └── unit-context.tsx (+test)
+        └── unit-context.tsx (+test)    # (D-3·D-6 — EditorResourceRegistry.loadUnitConfig 소비)
 ```
+
+> **후속 재구성 (2026-11-19, 계획서 원안 이후)**: 초안의 `components/editor/`·`hooks/editor/` 중첩은 "패키지 자체가 editor"이므로 제거되었다 — `components/editor/*` → `components/*`(목적별 그룹화), `hooks/editor/*` → `hooks/*`. `components/popover/`는 구현이 전부 다이얼로그로 바뀌어 `components/dialog/`로 개명, `use-editor-popover-handlers` 훅도 `use-editor-dialog-handlers`로 개명. 공개 배럴(`index.ts`)과 앱의 `@publix/layout-editor` import는 무영향.
 
 ## 5. 인벤토리
 
@@ -171,14 +185,14 @@ packages/layout-editor/
 | `src/lib/editor-metadata.ts` | editor 트리 타입 참조 — 집합 내부 |
 | `src/lib/layout-session-policy.ts` + `.test.ts` | 순수 (`@publix/dto` MCP_LIMIT_DISABLED만 import) |
 | `src/lib/layout-session-client.ts` + `.test.ts` | **D-2 수정 후 이동** |
-| `src/lib/image-cache.ts` | **Phase 2에서 신규 생성 후 함께 이동** |
+| `packages/layout-editor/src/lib/editor-resources.ts` + `.test.ts` | **D-3 신규 생성 (패키지 소유)** — `EditorResourceRegistry` (`loadFonts`, `loadColors`, `loadStylePresets`, `loadUnitConfig`, `releaseImageCache`) |
 
 **개별 파일 (contexts):**
 
 | 앱 현재 경로 | 비고 |
 | --- | --- |
 | `src/contexts/edit-manager-context.tsx` | 순수 React 컨텍스트 |
-| `src/contexts/unit-context.tsx` + `unit-context.test.tsx` | fetchApi 소비 — 그대로 이동 (§3.3) |
+| `src/contexts/unit-context.tsx` + `unit-context.test.tsx` | **D-3·D-6 수정 후 이동** (`fetchApi` 제거 → `EditorResourceRegistry.loadUnitConfig()` 소비, §3.3) |
 
 **제거 대상 (D-8 — 이동하지 않고 삭제):**
 
@@ -193,9 +207,10 @@ packages/layout-editor/
 
 | 경로 | 이유 |
 | --- | --- |
-| `src/components/panels/` — **Phase 2(D-1)에서 `components/editor/pane/`로부터 격리**: `article-pane.tsx`, `image-pane.tsx`, `ad-pane.tsx`, `page-pattern-pane.tsx` + `place-gun-helpers.ts` | desk 컨텐츠 브라우저 — 호스트 소유(§6 D-1). desk 폼(`ArticleEditor` 등) import는 앱 내부로 해소되어 슬롯 불필요. `pattern-preview`는 패키지 export를 소비 |
+| `src/components/panels/` — **Phase 2(D-1)에서 `components/editor/pane/`로부터 격리**: `article-pane.tsx`, `image-pane.tsx`, `ad-pane.tsx`, `page-pattern-pane.tsx` + `place-gun-helpers.ts` + `filter-defaults.ts` + `panel-registrations.ts`(+test) + `page-info-context.tsx`(+test) | desk 컨텐츠 브라우저 및 신문 지면 컨텍스트(`PageInfo`/`PageInfoProvider`/`usePageInfo`)·패턴 저장 헬퍼(`savePagePatternForMedia`) — 호스트 소유(§6 D-1). desk 폼(`ArticleEditor` 등) import는 앱 내부로 해소되어 슬롯 불필요. `pattern-preview`는 패키지 export를 소비 |
 | `src/lib/place-gun-resolver.ts` (+test) | `resolvePlaceGunItem` 본체 — `/desk/*` 컨텐츠 조회가 호스트 도메인. **D-1에서 `PlaceGunSourceError`만 분리하여 패키지 이동**, 본체·테스트는 앱 잔류하며 패키지의 에러 계약을 import |
-| `src/lib/layout-loader.ts` | `registerLayoutLoaders`(font/color 로더 등록, `import.meta.env` 사용), `registerDevResourceFallbacks` — 앱 기동 시점 등록 책임. **단, L230~314의 이미지 캐시 블록은 D-3으로 제거** |
+| `src/lib/image-cache.ts` (+test) | **D-3에서 `layout-loader.ts`로부터 분리하여 앱에 잔류** — `/storage/image/${uid}?variant=work` 및 `/storage/ad/${uid}?variant=work` (`fetchBlob`)는 호스트 스토리지 API이므로 패키지로 이동하지 않고 호스트가 소유 |
+| `src/lib/layout-loader.ts` | `registerLayoutLoaders`(엔진 `FontLoader`·`ColorRegistry`·`LayoutImageElement.urlLoader` 등록 + **`EditorResourceRegistry.register`로 글꼴/색상/프리셋/단위/이미지캐시해제 일괄 등록**, `import.meta.env` 사용), `registerDevResourceFallbacks` — 앱 기동 시점 등록 책임 |
 | `src/lib/mcp-menu-policy.ts` (+test) | 사이드바(`components/layout/sidebar-user-nav.tsx`) 전용 정책 |
 | `src/lib/utils.ts` | `formatDateTime`/`formatPubDate`는 앱 전용. **`pxToMm`는 D-5로 core 이동 후 이 파일에서 삭제** |
 | `src/lib/base-path.ts`, `layout-lock.ts`, `prevent-refresh.ts`, `auth-api.ts` (+관련 test) | 앱 인프라 |
@@ -219,20 +234,20 @@ packages/layout-editor/
 아래는 사전 조사로 확인된 소비자다. **Phase 4에서 grep(§8, Phase 4-1)으로 전수 재확인 후 누락분을 보강한다.**
 
 **routes:**
-- `routes/editor/{-$uid}.tsx` — `LayoutEditor`, `PageInfo`, `LayoutEditorHandle`, `ZoomMode` / `shouldConnectLayoutSession` / `extractEditorMetadata`, `injectEditorMetadata`, `EditorMetadata` / **D-1: `panels` 조립 전달 + `resolvePlaceGunItem` 전달 + 레거시 메타데이터 매핑 어댑터**
-- `routes/ad-editor/{-$uid}.tsx` — 상동 (광고 패널만 축소 조립)
+- `routes/editor/{-$uid}.tsx` — `LayoutEditor`, `LayoutEditorHandle`, `ZoomMode` / `shouldConnectLayoutSession` / `extractEditorMetadata`, `injectEditorMetadata`, `EditorMetadata` / **D-1: `panels`·`defaultSidebarTab` 조립 전달 + `<PageInfoProvider value={pageInfo}>`로 호스트 패널에 지면 컨텍스트 공급 + `onSavePattern`으로 패턴 저장 호스트 주입(`mediaUid` 패키지 제거) + `key={editingUid}`로 지면 생명주기 격리 + `resolvePlaceGunItem` 전달 + 레거시 메타데이터 매핑 어댑터**
+- `routes/ad-editor/{-$uid}.tsx` — 상동 (광고 패널만 축소 조립, `<PageInfoProvider value={pageInfo}>`, `onSavePattern`, `key={editingUid}`)
 - `routes/dev-playground.tsx` — `LayoutEditor`, `UnitProvider` + `panels` 조립
 - `routes/print-control/sender/index.tsx`, `print-control/proof/index.tsx`, `print-control/monitor/index.tsx` — `LayoutEditor` (뷰어 — `panels` 미조립 시 내장 기본)
-- `routes/planner/template/index.tsx`, `planner/header/index.tsx`, `planner/header/$uid.tsx` — `LayoutEditor` (+`LayoutEditorHandle`) + `panels` 조립
+- `routes/planner/template/index.tsx`, `routes/planner/header/index.tsx`, `routes/planner/header/$uid.tsx` — `LayoutEditor` (+`LayoutEditorHandle`) + `panels` 조립 (`header/$uid.tsx`는 `<PageInfoProvider>`, `onSavePattern` 포함)
 - `routes/admin/text-style-preset/index.tsx` — `FontOption`, `ColorOption`
 - `routes/admin/page-struct/index.tsx` — `TextStyleSetting`, `ParagraphStyleSetting`
 
 **lib (잔류 파일의 패키지 참조):**
-- `src/lib/layout-loader.ts` — D-3 이후 `imageUrlLoader`를 `@publix/layout-editor`에서 import (`registerLayoutLoaders` L165의 `LayoutImageElement.urlLoader = imageUrlLoader` 유지). `main.tsx`는 변경 없음(여전히 앱 `registerLayoutLoaders`만 호출)
+- `src/lib/layout-loader.ts` — D-3 이후 `EditorResourceRegistry`를 `@publix/layout-editor`에서 import하여 `registerLayoutLoaders()`에서 글꼴/색상/스타일프리셋/단위설정/이미지캐시해제 로더를 등록하고, `imageUrlLoader`/`releaseLayoutImageCache`는 앱 내부 `@/lib/image-cache`에서 import한다. `main.tsx`는 변경 없음(여전히 앱 `registerLayoutLoaders`만 호출)
 - `src/lib/place-gun-resolver.ts` — `PlaceGunSourceError`를 `@publix/layout-editor`에서 import (D-1 분리 후)
 
 **components:**
-- `src/components/panels/*` (D-1 격리분) — `pattern-preview`를 `@publix/layout-editor`에서 import; `useEditorPanelState`·컨텍스트도 패키지 소비
+- `src/components/panels/*` (D-1 격리분) — `pattern-preview`·`useEditorPanelState`·`EditManagerContext`·`SavePatternRequest` 등을 `@publix/layout-editor`에서 import하고, `reloadImageByUid`는 앱 내부 `@/lib/image-cache`에서, 지면 컨텍스트는 `@/components/panels/page-info-context`(`usePageInfo`)에서 import
 - `components/text-style-preset/text-style-preset-editor.tsx`, `-item-dialog.tsx`, `-entries.tsx` — `FontOption`, `ColorOption`, `FONT_WEIGHT_OPTIONS`, `clampFontWeight`, `useUnits`
 - `components/unit-info/unit-info-dialog.tsx` — `useUnits`
 - `components/page-struct/page-struct-dialog.tsx` — `@/components/editor` 다수 심볼 + `PAPER_SIZE_PRESETS`, `CUSTOM_PRESET_VALUE`, `findPresetName` (`paper-size`)
@@ -247,22 +262,19 @@ packages/layout-editor/
 
 | 패키지 (`@publix/layout-editor`) | 호스트 앱 (신문 / DTP) |
 | --- | --- |
-| 사이드바 셸(`EditorSidebar` — 레지스트리 구동), **page 패널**(`PagePane`·`PagePaneProps`, D-7 게이트), **frame-tree 패널**(+model·constants), **`PlaceGunPanel`**(`PlaceGunItem` 제네릭 표시 — 탭이 아닌 `LayoutEditor` 고정 영역, `layout-editor.tsx` L2379 부근), `sidebar-resizer`, `pattern-preview`(패널과 패턴 저장 다이얼로그가 공유) | `components/panels/`: `article-pane`·`image-pane`·`ad-pane`·`page-pattern-pane` + `place-gun-helpers`(desk DTO→`PlaceGunItem` 매핑) |
+| 사이드바 셸(`EditorSidebar` — 레지스트리 구동), **page 패널**(`PagePane`·`PagePaneProps`, D-7 게이트), **frame-tree 패널**(+model·constants), **`PlaceGunPanel`**(`PlaceGunItem` 제네릭 표시 — 탭이 아닌 `LayoutEditor` 고정 영역, `layout-editor.tsx` L2379 부근), `sidebar-resizer`, `pattern-preview`(패널과 패턴 저장 다이얼로그가 공유) | `components/panels/`: `article-pane`·`image-pane`·`ad-pane`·`page-pattern-pane` + `place-gun-helpers`(desk DTO→`PlaceGunItem` 매핑) + `page-info-context`(`PageInfo`·`PageInfoProvider`·`usePageInfo` — 신문 지면 컨텍스트는 호스트 전용, 패키지는 무지) |
 
 **설계 — 아래 순서대로 수행한다 (D-1 완료 시점에 tsc+vitest 녹색):**
 
-1. **앱 내 패널 격리**: `git mv`로 `components/editor/pane/{article,image,ad,page-pattern}-pane.tsx` + `components/editor/place-gun-helpers.ts` → `apps/layout-ui/src/components/panels/`. `pane/index.ts` 배럴에서 4종 export 제거(`editor-sidebar`·`page-pane`·`frame-tree-pane`·`place-gun-panel`·`sidebar-resizer` 유지).
+1. **앱 내 패널 격리**: `git mv`로 `components/editor/pane/{article,image,ad,page-pattern}-pane.tsx` + `components/editor/place-gun-helpers.ts` → `apps/layout-ui/src/components/panels/`. `pane/index.ts` 배럴에서 4종 export 제거(`editor-sidebar`·`page-pane`·`frame-tree-pane`·`place-gun-panel`·`sidebar-resizer` 유지). 신문 지면 구조체 `PageInfo`와 `mediaUid`는 `LayoutEditor`에서 완전히 제거하고 `apps/layout-ui/src/components/panels/page-info-context.tsx`로 이동한다(`PageInfoProvider`/`usePageInfo` — 호스트 라우트가 공급하고 호스트 패널만 소비). 우클릭 패턴 저장(`/editor/page-pattern` POST, `mediaUid` 필요)도 패키지에서 직접 호출하지 않고 `LayoutEditorProps.onSavePattern?: (request: SavePatternRequest) => Promise<void>` 콜백으로 호스트가 주입한다.
 2. **`components/editor/panel-registry.ts` 신규** (Phase 2 생성, Phase 4 이동):
 
 ```ts
 import * as React from 'react';
 import type { DocumentData } from 'layout-element/react';
-import type { PageInfo } from './layout-editor';
 
-/** 등록 패널이 받는 범용 props — 컨텍스트(EditManager/Units/Features)는 Provider로 공급된다. */
+/** 등록 패널이 받는 범용 props — 컨텍스트(EditManager/Units/Features 및 호스트 컨텍스트)는 Provider로 공급된다. */
 export type PanelSlotProps = {
-  /** LayoutEditor pageInfo — 패널 검색조건 기본값 파생 등. */
-  pageInfo?: PageInfo;
   /** 현재 문서 데이터 — 패턴 미리보기 등 표시 목적 (편집마다 갱신되는 참조). */
   pageData?: DocumentData;
   /** 사이드바 열림 여부. */
@@ -334,12 +346,12 @@ export function useEditorPanelState<T>(key: string): { state: T | undefined; set
    - desk 필드 `articleFilters`/`imageFilters`/`adFilters` **삭제**, `panelStates?: Record<string, unknown>` **추가**. `@/components/editor/pane` 타입 import 제거.
    - **`LayoutEditor` 흐름 재배선** (grep: `grep -n "articleFilters\|imageFilters\|adFilters\|initialSidebarState\|getFilters" components/editor/layout-editor.tsx components/editor/pane/editor-sidebar.tsx`): `panelStates` 상태 소유(복원: `initialEditorMetadata.panelStates`), `getEditorMetadata()`에 `panelStates` 포함, `sidebarTab`은 사이드바 핸들에서 수집. `LayoutEditorProps.panels?: PanelRegistration[]` 추가 — 미전달 시 `BUILTIN_PANELS`(page/frame만, desk 무지의 안전 기본).
 5. **`EditorSidebar` 레지스트리 재작성** (`components/editor/pane/editor-sidebar.tsx`):
-   - props: `panels: PanelRegistration[]`(LayoutEditor가 계산해 전달), `initialActiveTab?: string`, 기존 `open`/`onToggle`/`rootRef`/`pageInfo`/`pageData`/`pagePane`/`frameTreePane` 유지. `role`·`initialSidebarState` prop 제거(라우트 조립이 대체).
+   - props: `panels: PanelRegistration[]`(LayoutEditor가 계산해 전달), `initialActiveTab?: string`, 기존 `open`/`onToggle`/`rootRef`/`pageData`/`pagePane`/`frameTreePane` 유지. `role`·`initialSidebarState`·`pageInfo` prop 제거(라우트 조립 및 호스트 `PageInfoProvider`가 대체).
    - 탭 목록: `panels` 순서대로 `TabsTrigger` 렌더(`key`·`label`·`icon`). D-7 게이트 — `key === 'page'`이고 `features.pages === false`면 탭·패널 비노출.
    - 패널 렌더: 활성 `key`가 `'page'`/`'frame'`이면 기존 pass-through(`pagePane`/`frameTreePane`)로 `PagePane`/`FrameTreePane` 렌더(내부 계약 유지), **그 외 등록은 `component`에 `PanelSlotProps`를 전달해 렌더**.
    - 핸들 재형상: `getFilters` 삭제, `getActiveTab(): string` 추가(`switchTab` 유지).
-   - 기본 탭: `initialActiveTab`이 목록에 있으면 그 값, 없으면 `panels[0].key`.
-   - **desk 필터 기본값 로직 이전**: `DEFAULT_ARTICLE/IMAGE/AD_FILTERS`·`buildDefaultFilters`·pageInfo 파생·pageInfo 변경 시 재도출을 대응 앱 패널(`components/panels/*`)로 그대로 이전 — 앱 패널은 `useEditorPanelState('article'|'image'|'ad')`로 상태를 소유한다.
+   - 기본 탭: `LayoutEditorProps.defaultSidebarTab?: string`을 추가해 `initialEditorMetadata?.sidebarTab ?? defaultSidebarTab`을 `initialActiveTab`으로 전달한다. `initialActiveTab`이 목록에 있으면 그 값, 없으면 `panels[0].key`.
+   - **desk 필터 기본값 로직 및 `PageInfo` 호스트 격리**: `PageInfo` 타입·`PageInfoProvider`·`usePageInfo`를 `apps/layout-ui/src/components/panels/page-info-context.tsx`에 정의하고, `DEFAULT_ARTICLE/IMAGE/AD_FILTERS`·`buildDefaultFilters`·`usePageInfo()` 파생을 대응 앱 패널(`components/panels/*`)로 이전한다 — 앱 패널은 `useEditorPanelState('article'|'image'|'ad')`로 상태를 소유하고 `@publix/layout-editor`는 `PageInfo`를 일절 알지 못한다. 지면 전환 시에는 라우트가 `<LayoutEditor key={editingUid} ... />`로 에디터 인스턴스를 격리해 새 지면의 메타데이터·`PageInfo` 기본값으로 깨끗하게 마운트하고, 동일 지면 저장(`Save`) 시에는 `editingUid`가 유지되어 현재 패널 필터 상태를 보존한다.
 6. **`PlaceGunSourceError` 분리 + `resolvePlaceGunItem` 주입**:
    - `lib/place-gun-resolver.ts`의 `PlaceGunSourceError` 클래스를 신규 `src/lib/place-gun-source-error.ts`로 이동(본체·테스트는 앱 잔류). `layout-session-client.ts`·`place-gun-resolver.ts`의 import를 새 파일로 교체. Phase 4에서 이 파일만 패키지 `lib/`로 이동하고 앱 resolver는 패키지에서 import한다.
    - `LayoutEditorProps.resolvePlaceGunItem?: (op: PlaceGunPlaceOp) => Promise<PlaceGunItem>` 추가 — 세션 클라이언트 deps로 전달, 하드와이어 `resolvePlaceGunItemFromLib` 제거(grep: `grep -n "resolvePlaceGunItemFromLib" components/editor/layout-editor.tsx` → 0건). 신문 라우트가 앱 `lib/place-gun-resolver`의 함수를 전달한다.
@@ -348,15 +360,17 @@ export function useEditorPanelState<T>(key: string): { state: T | undefined; set
    - **레거시 매핑 어댑터** `apps/layout-ui/src/lib/editor-metadata-legacy.ts` (+test) 신규: 구 메타데이터의 `articleFilters`/`imageFilters`/`adFilters`를 `panelStates.{article,image,ad}`로 매핑(기존 `panelStates` 우선, 레거시 필드는 raw JSON에서 어댑터 내부의 한정적 타입 확장으로 읽는다). 라우트는 `initialEditorMetadata`에 어댑터를 적용해 전달한다. **구 저장 데이터(DB) 복원 호환의 핵심 조각이다.**
    - `BUILTIN_PANELS`·`PanelRegistration`·`PanelSlotProps`·`useEditorPanelState`·`PlaceGunSourceError`는 `components/editor/index.ts` 배럴에 re-export(호스트 조립용).
 
-**품질 게이트 (필수 테스트 — 패키지행 4종은 Phase 2 작성 → Phase 4 함께 이동; legacy 어댑터는 앱 잔류):**
+**품질 게이트 (필수 테스트 — 패키지행은 `packages/layout-editor`, 호스트 어댑터·패널·컨텍스트는 `apps/layout-ui`에 위치):**
 
 | 파일 | 케이스 | 기대 동작 (정확히 단정) |
 | --- | --- | --- |
-| `components/editor/panel-registry.test.ts` | `BUILTIN_PANELS` 내용 | 키 `'page'`·`'frame'` 및 순서·라벨 단정 (그 외 항목 없음) |
-| `components/editor/panels-state-context.test.tsx` | 상태 격리 | `setPanelState('a', v)` 후 `useEditorPanelState('a').state === v`, **`useEditorPanelState('b').state`는 여전히 `undefined`** |
+| `packages/layout-editor/src/components/panel/panel-registry.test.ts` | `BUILTIN_PANELS` 내용 | 키 `'page'`·`'frame'` 및 순서·라벨 단정 (그 외 항목 없음) |
+| `packages/layout-editor/src/components/panel/panels-state-context.test.tsx` | 상태 격리 | `setPanelState('a', v)` 후 `useEditorPanelState('a').state === v`, **`useEditorPanelState('b').state`는 여전히 `undefined`** |
 | 〃 | 미공급 기본값 | Provider 없이 호출 시 `state === undefined`·`setState` no-throw |
-| `lib/editor-metadata-legacy.test.ts` (앱) | 레거시 매핑 | 구 필드(`articleFilters` 등) → `panelStates` 키 매핑; 기존 `panelStates` 우선; 신규 데이터(구 필드 없음)는 no-op |
-| `lib/layout-session-client.test.ts` (D-2 게이트에 추가) | resolver 주입 | 주입한 `resolvePlaceGunItem` 사용 / 미주입 시 place op는 에러 프레임으로 우아한 강등 |
+| `apps/layout-ui/src/components/panels/page-info-context.test.tsx` | 호스트 지면 컨텍스트 | `PageInfoProvider` 공급 값(`mediaUid`, `pubDate`, `editionUid`, `sectionUid` 등)을 `usePageInfo()`가 그대로 반환, 미공급 시 `undefined` |
+| `apps/layout-ui/src/components/panels/panel-registrations.test.ts` | 역할별 패널 조립 및 기본 탭 | `buildEditorPanels('layout'\|'ad'\|'header')`가 기존 탭 노출표와 동일한 순서/키를 반환하고 `getDefaultSidebarTab`이 역할별 기본 탭(`'article'`/`'ad'`)을 반환 |
+| `apps/layout-ui/src/lib/editor-metadata-legacy.test.ts` | 레거시 매핑 | 구 필드(`articleFilters` 등) → `panelStates` 키 매핑; 기존 `panelStates` 우선; 신규 데이터(구 필드 없음)는 no-op |
+| `packages/layout-editor/src/lib/layout-session-client.test.ts` (D-2 게이트에 추가) | resolver 주입 | 주입한 `resolvePlaceGunItem` 사용 / 미주입 시 place op는 에러 프레임으로 우아한 강등 |
 
 ### D-2. WS URL 주입형 리졸버 (`layout-session-client` 결함 수정)
 
@@ -407,22 +421,43 @@ const layoutSessionResolveWsUrl = (): string => {
 | 미주입 시 기본값 | `defaultWsUrl()` 결과 사용 — `http` 환경 `ws://`·`https` 환경 `wss:` 각각 URL 형식 단정 |
 | `defaultWsUrl` 단위 | location 유도 URL이 `${protocol}//${host}/api/ws/layout` 형식 (jsdom location 교체로 두 프로토콜 확인) |
 
-### D-3. 이미지 캐시 모듈 분리
+### D-3. 이미지 캐시 모듈 호스트 격리 + `EditorResourceRegistry` 기반 API 호출 완전 분리 (확정 2026-11-19)
 
-`lib/layout-loader.ts`의 L230~314 블록 — `imageUrlCache`(Map), `resolveImageUrl`, `resolveAdUrl`, `imageUrlLoader`, `releaseLayoutImageCache`, `invalidateImageCache`, `reloadImageByUid` — 은 `fetchBlob`(공유 클라이언트)만 사용하고 env에 접근하지 않는다.
+**배경 (§2·§3.1)**: `@publix/layout-editor` 패키지 내에서 `fetchApi`/`fetchBlob`을 직접 호출하면 패키지가 특정 백엔드 엔드포인트(`/code/*`, `/storage/*`)에 강결합된다. 따라서 `layout-element` 엔진의 `FontLoader.registerLoader` / `ColorRegistry.registerLoader`와 동일한 의존성 역전(IoC) 패턴인 **`EditorResourceRegistry`**를 도입해 패키지 내부의 모든 직접 API 호출을 제거하고, 호스트 스토리지 API(`/storage/image|ad/*`)를 호출하는 `image-cache.ts`는 호스트 앱(`apps/layout-ui/src/lib/`)에 격리한다.
 
-1. 신규 파일 `apps/layout-ui/src/lib/image-cache.ts` (Phase 2 생성, Phase 4 이동): 위 블록 전체를 **절단 이동**한다(복사가 아님 — §0-10). 다음을 export한다 — `imageUrlLoader`, `releaseLayoutImageCache`, `invalidateImageCache`, `reloadImageByUid`. (함수별 JSDoc은 원본 것을 그대로 보존한다. 함수 시그니처·본문도 무수정 — 재작성 금지.)
-2. `lib/layout-loader.ts`에서 해당 블록을 **완전히 제거**하고 `imageUrlLoader`를 `@/lib/image-cache`에서 import하여 `registerLayoutLoaders`의 `LayoutImageElement.urlLoader = imageUrlLoader;`(L165 부근)를 유지한다. font/color 로더 등록과 `registerDevResourceFallbacks`는 그대로 잔류한다. 검증: `grep -n "imageUrlCache\|resolveImageUrl\|resolveAdUrl\|imageUrlLoader\|releaseLayoutImageCache\|invalidateImageCache\|reloadImageByUid" apps/layout-ui/src/lib/layout-loader.ts` → 0건.
-3. `layout-editor.tsx`(L108 부근)의 `releaseLayoutImageCache` import와 `image-pane.tsx`(L54 부근)의 `reloadImageByUid` import를 `@/lib/image-cache`로 교체한다.
+1. **호스트 이미지 캐시 모듈 분리 (`apps/layout-ui/src/lib/image-cache.ts`, 앱 잔류)**:
+   - `lib/layout-loader.ts`의 L230~314 블록(`imageUrlCache`, `resolveImageUrl`, `resolveAdUrl`, `imageUrlLoader`, `releaseLayoutImageCache`, `invalidateImageCache`, `reloadImageByUid`)을 `apps/layout-ui/src/lib/image-cache.ts`로 **절단 이동**한다(복사 금지 — §0-10).
+   - 이 모듈은 호스트의 `/storage/image/${uid}?variant=work` 및 `/storage/ad/${uid}?variant=work` 엔드포인트를 호출하므로 패키지로 이동하지 않고 **호스트(`apps/layout-ui/src/lib/`)에 잔류**한다.
+   - `apps/layout-ui/src/components/panels/image-pane.tsx`는 `reloadImageByUid`를 `@/lib/image-cache`에서 직접 import한다.
+2. **패키지 리소스 로더 레지스트리 신설 (`packages/layout-editor/src/lib/editor-resources.ts`)**:
+   - `EditorResourceLoaders` 인터페이스를 정의하고 `EditorResourceRegistry` 싱글턴(`register`, `reset`, `loadFonts`, `loadColors`, `loadStylePresets`, `loadUnitConfig`, `releaseImageCache`)을 공개 배럴(`@publix/layout-editor`)로 export한다:
+     - `loadFonts?: () => Promise<FontInfoResponse[]>` (미등록 시 `[]`)
+     - `loadColors?: () => Promise<ColorInfoResponse[]>` (미등록 시 `[]`)
+     - `loadStylePresets?: () => Promise<TextStylePresetResponse[]>` (미등록 시 `[]`)
+     - `loadUnitConfig?: () => Promise<UnitConfigResponse | null>` (미등록 시 `null` → `UnitProvider`가 기본 단위 설정 사용)
+     - `releaseImageCache?: () => void` (미등록 시 no-op)
+3. **패키지 내부 직접 API 호출 6곳 + 언마운트 캐시 해제 전면 교체**:
+   - `contexts/unit-context.tsx`: `fetchApi('/code/unit-info')` 제거 → `EditorResourceRegistry.loadUnitConfig()` 사용
+   - `components/toolbar/editor-ribbon.tsx`: `fetchApi('/code/color-info' | '/code/font-info' | '/code/text-style-preset')` 제거 → `EditorResourceRegistry.loadColors()` / `loadFonts()` / `loadStylePresets()` 사용
+   - `components/dialog/use-page-style-options.ts`: `EditorResourceRegistry.loadFonts()` / `loadColors()` 사용
+   - `components/dialog/page-setting-dialog.tsx`: `EditorResourceRegistry.loadFonts()` / `loadColors()` 사용
+   - `components/dialog/frame-style-dialog.tsx`: `EditorResourceRegistry.loadColors()` 사용
+   - `components/dialog/td-style-dialog.tsx`: `EditorResourceRegistry.loadColors()` 사용
+   - `components/layout-editor.tsx`: 언마운트 effect에서 `releaseLayoutImageCache()` 대신 `EditorResourceRegistry.releaseImageCache()` 호출
+4. **호스트 로더 등록 (`apps/layout-ui/src/lib/layout-loader.ts`)**:
+   - `registerLayoutLoaders()`에서 엔진 로더(`FontLoader`, `ColorRegistry`, `LayoutImageElement.urlLoader = imageUrlLoader`)와 함께 `EditorResourceRegistry.register({ loadFonts, loadColors, loadStylePresets, loadUnitConfig, releaseImageCache: releaseLayoutImageCache })`를 일괄 등록한다 (`registerDevResourceFallbacks()`에서도 dev 폴백 등록).
+   - 검증: `grep -rn "fetchApi\|fetchBlob\|fetch(" packages/layout-editor/src` → **코드 호출 0건**.
 
-**품질 게이트 (필수 테스트 — `lib/image-cache.test.ts`, Phase 2 작성 → Phase 4 함께 이동):** `URL.createObjectURL`/`revokeObjectURL`은 mock하고, `reloadImageByUid` 검증은 `url` property와 `reloadImage()` 스파이를 가진 스텁 커스텀 엘리먼트를 등록해 수행한다.
+**품질 게이트 (필수 테스트 — `packages/layout-editor/src/lib/editor-resources.test.ts` + `apps/layout-ui/src/lib/image-cache.test.ts`):**
 
-| 케이스 | 기대 동작 (정확히 단정) |
-| --- | --- |
-| `releaseLayoutImageCache` | 캐시된 **모든** blob URL이 `revokeObjectURL`로 해제되고 Map이 비워진다 |
-| `invalidateImageCache(uid)` | 해당 uid의 blob URL만 해제·제거되고 **타 항목은 유지**된다 |
-| `reloadImageByUid` | 캐시 무효화 후 `url === 'IMAGE/{uid}'`인 요소의 `reloadImage()`만 호출된다 (다른 url 요소 미호출 단정 포함) |
-| `imageUrlLoader` | `IMAGE/`·`AD/` 접두사 URL은 fetchBlob → blob URL 캐싱 후 반환, **동일 URL 재요청은 fetchBlob 재호출 없이 캐시 반환**, 그 외 URL은 그대로 통과 |
+| 파일 | 케이스 | 기대 동작 (정확히 단정) |
+| --- | --- | --- |
+| `packages/layout-editor/src/lib/editor-resources.test.ts` | 미등록 기본 폴백 | 로더 미등록 상태에서 `loadFonts`/`loadColors`/`loadStylePresets`는 `[]`, `loadUnitConfig`는 `null`, `releaseImageCache`는 no-throw |
+| 〃 | 로더 등록·부분 갱신·해제 | `EditorResourceRegistry.register`로 주입한 각 로더의 반환값이 정확히 전달되고 `reset()` 후 기본 폴백으로 복귀 |
+| `apps/layout-ui/src/lib/image-cache.test.ts` | `releaseLayoutImageCache` | 캐시된 **모든** blob URL이 `revokeObjectURL`로 해제되고 Map이 비워진다 |
+| 〃 | `invalidateImageCache(uid)` | 해당 uid의 blob URL만 해제·제거되고 **타 항목은 유지**된다 |
+| 〃 | `reloadImageByUid` | 캐시 무효화 후 `url === 'IMAGE/{uid}'`인 요소의 `reloadImage()`만 호출된다 (다른 url 요소 미호출 단정 포함) |
+| 〃 | `imageUrlLoader` | `IMAGE/`·`AD/` 접두사 URL은 fetchBlob → blob URL 캐싱 후 반환, **동일 URL 재요청은 fetchBlob 재호출 없이 캐시 반환**, 그 외 URL은 그대로 통과 |
 
 ### D-4. `useSelectDefault` → `@publix/ui`
 
@@ -448,9 +483,9 @@ const layoutSessionResolveWsUrl = (): string => {
 | `packages/core/src/lib/px-to-mm.test.ts` | `pxToMm(96, 96) === 25.4`, `pxToMm(10, 0) === 0`(dpi ≤ 0 폴백), 1자리 반올림 단정 |
 | `packages/core/src/lib/mime.test.ts` | 매핑된 확장자(`jpg`→`image/jpeg`, `tiff`, `eps`→`application/postscript`, `pdf`, `ai`→`application/pdf`) + **미등록 확장자의 원본 폴백 동작**(원본 구현을 읽고 그 반환값을 그대로 단정 — 새 동작을 발명하지 않는다) |
 
-### D-6. `unit-context` 이동 (수정 없음)
+### D-6. `unit-context` 이동 + `EditorResourceRegistry.loadUnitConfig` 연동
 
-`contexts/unit-context.tsx`는 이동 대상 집합에 포함되며 **로직 수정 없이 이동**한다. 이동 후:
+`contexts/unit-context.tsx`는 이동 대상 집합에 포함되며, 기존 `fetchApi<UnitConfigResponse>('/code/unit-info')` 직접 호출을 `EditorResourceRegistry.loadUnitConfig()` 호출로 교체해 패키지 내 직접 API 호출을 제거한 뒤 이동한다 (`unit-context.test.tsx`도 `EditorResourceRegistry.register({ loadUnitConfig })` 기반으로 검증). 이동 후:
 
 - 앱 라우트 6곳(`admin.tsx`, `planner.tsx`, `print-control.tsx`, `editor/{-$uid}.tsx`, `ad-editor/{-$uid}.tsx`, `dev-playground.tsx`)의 `UnitProvider` import가 `@publix/layout-editor`로 바뀐다.
 - 앱 컴포넌트(`text-style-preset/*`, `unit-info/unit-info-dialog.tsx`)의 `useUnits` import가 같은 배럴로 바뀐다.
@@ -665,7 +700,7 @@ export default defineConfig({
 
 `apps/layout-ui/src/test/setup.ts`(CSS.escape 폴리필, 14줄)를 그대로 복사한다. JSDoc 주석 포함 원본 보존.
 
-### 7.5 `packages/layout-editor/src/index.ts` (공개 배럴)
+### 7.5 `packages/layout-editor/src/index.ts` (공개 배럴 — 최종)
 
 ```ts
 /**
@@ -674,47 +709,48 @@ export default defineConfig({
  * layout-element 엔진 위에 구축된 React 편집기 컴포넌트(LayoutEditor), 훅,
  * 조판 단위 변환, 편집기 메타데이터, 레이아웃 세션(MCP 에이전트) 클라이언트를
  * 단일 배럴로 공개한다. 소비 앱은 `configureApi`(origin)와 리소스 로더 등록,
- * 사이드바 패널 조립(`panels`, D-1)과 `resolvePlaceGunItem`을 제공한다.
+ * 사이드바 패널 조립(`panels`)과 `resolvePlaceGunItem`을 제공한다.
  *
  * @module @publix/layout-editor
  */
 
 // ── Editor components (LayoutEditor + popover/pane/ribbon 트리) ─────────────
-export * from './components/editor';
+export * from './components';
 
 // ── Editor hooks ────────────────────────────────────────────────────────────
-export * from './hooks/editor/use-editor-history';
-export * from './hooks/editor/use-editor-zoom';
-export * from './hooks/editor/use-page-focus';
-export * from './hooks/editor/use-page-mount-manager';
-export * from './hooks/editor/use-editor-clipboard';
-export * from './hooks/editor/use-editor-selection-style';
-export * from './hooks/editor/use-lockup-actions';
-export * from './hooks/editor/use-editor-table-actions';
-export * from './hooks/editor/use-editor-popover-handlers';
-export * from './hooks/editor/use-editor-keyboard';
-export * from './hooks/editor/use-toolbar-scroll-compensation';
-export * from './hooks/editor/use-shortcut-metric-steps';
-export * from './hooks/editor/use-editor-context-menu';
-export * from './hooks/editor/use-insert-context-menu';
-export * from './hooks/editor/build-role-menu-items';
+export * from './hooks/use-editor-history';
+export * from './hooks/use-editor-zoom';
+export * from './hooks/use-page-focus';
+export * from './hooks/use-page-mount-manager';
+export * from './hooks/use-editor-clipboard';
+export * from './hooks/use-editor-selection-style';
+export * from './hooks/use-lockup-actions';
+export * from './hooks/use-editor-table-actions';
+export * from './hooks/use-editor-dialog-handlers';
+export * from './hooks/use-editor-keyboard';
+export * from './hooks/use-toolbar-scroll-compensation';
+export * from './hooks/use-shortcut-metric-steps';
+export * from './hooks/use-editor-context-menu';
+export * from './hooks/use-insert-context-menu';
+export * from './hooks/build-role-menu-items';
 
 // ── Lib ─────────────────────────────────────────────────────────────────────
 export * from './lib/units';
 export * from './lib/editor-metadata';
-export * from './lib/image-cache';
+export * from './lib/editor-resources';
 export * from './lib/layout-session-client';
 export * from './lib/layout-session-policy';
+export * from './lib/place-gun-source-error';
 
 // ── Contexts ─────────────────────────────────────────────────────────────────
 export * from './contexts/edit-manager-context';
 export * from './contexts/unit-context';
 ```
 
-> - 순수 데이터 모듈(`page-focus`, `page-edit-ops`, `text-style`, `paper-size`, `layout-editor-utils`, `table-border-utils`, `mutation-batch`, `frame-role`, `frame-position`, `column-setting`, `editor-shortcut-data`, `place-gun-helpers`, `pattern-data`, `read-page-data`, `space-scan`, `document-walk`, `layout-summary`, `editor-commands`, `lockup-actions`, `pattern-data` 등)은 이미 `./components/editor` 배럴(`components/editor/index.ts`가 29개 서브모듈을 re-export) 또는 내부 경유으로 공개되므로 중복 나열하지 않는다. 다만 `./components/editor` 배럴에 포함되지 않은 lib(`layout-summary`, `editor-commands`, `lockup-actions`, `pattern-data`, `read-page-data`, `space-scan`, `document-walk` 등) 중 **앱이 직접 import 하는 것이 확인되면** Phase 4-1 grep 결과에 따라 배럴에 추가한다.
+> - 순수 데이터 모듈(`page-focus`, `page-edit-ops`, `text-style`, `paper-size`, `layout-editor-utils`, `table-border-utils`, `mutation-batch`, `frame-role`, `frame-position`, `column-setting`, `editor-shortcut-data`, `pattern-data`, `read-page-data`, `space-scan`, `document-walk`, `layout-summary`, `editor-commands`, `lockup-actions` 등)은 이미 `./components` 배럴(`components/index.ts`) 또는 내부 경유로 공개되므로 중복 나열하지 않는다.
+> - `editor-resources.ts`(`EditorResourceRegistry`)는 호스트(`apps/layout-ui/src/lib/layout-loader.ts`)가 리소스 로더를 등록하기 위해 배럴에서 공개하며, 호스트 스토리지 전용인 `image-cache.ts`는 호스트(`apps/layout-ui/src/lib/image-cache.ts`)에 잔류한다.
 > - icons는 공개하지 않는다(에디터 내부 전용).
-> - `use-page-focus`가 파일이 아닌 다른 이름이면 실제 파일명 기준으로 나열한다(훅 파일 전수는 `ls packages/layout-editor/src/hooks/editor`).
-> - 배럴 생성 후 `pnpm tsc --noEmit`으로 `export *` 간 이름 충돌을 검증한다. 충돌(ambiguous re-export)이 발생하면 충돌 심볼을 명시적 export로 분리 정리한다.
+> - 배럴 생성 후 `pnpm tsc --noEmit`으로 `export *` 간 이름 충돌을 검증한다.
 
 ## 8. 단계별 실행 계획
 
@@ -758,9 +794,9 @@ test ! -f apps/layout-ui/src/hooks/use-select-default.ts           # 원본 파�
 > 목적: 이동 대상 집합을 자기완결(§3.4)로 만든다. **모든 신규/수정 파일은 §5.1 집합 내부 경로에만 위치한다.**
 
 1. **D-8 수행** (§6 D-8 제거 목록 그대로): `editor-ai.ts`·`use-ai-fit-loop.ts` 삭제, `layout-editor.tsx`·`editor-ribbon.tsx` 배선 제거, `editor-commands.ts`의 `onPlaceGunPlaced` deps 제거 + `editor-commands.test.ts` 해당 케이스 2건 제거. 검증: `grep -rn "getAiStatus\|fitText\|aiFitMode\|armFitCheck\|useAiFitLoop\|AiFitMode\|onPlaceGunPlaced" apps/layout-ui/src` → 0건, 두 파일 부재 확인. **제거를 다른 D 앞에 수행해 이동 집합을 먼저 축소한다.**
-2. **D-3 수행**: `lib/image-cache.ts` 신규 생성(§6 D-3 — 절단 이동, 함수 무수정), `layout-loader.ts`에서 이미지 캐시 블록(L230~314 부근) 완전 제거·`imageUrlLoader`를 `@/lib/image-cache`에서 재import, `layout-editor.tsx`·`image-pane.tsx`의 `releaseLayoutImageCache`/`reloadImageByUid` import를 `@/lib/image-cache`로 교체. 검증: `grep -n "imageUrlCache\|resolveImageUrl\|resolveAdUrl\|imageUrlLoader\|releaseLayoutImageCache\|invalidateImageCache\|reloadImageByUid" apps/layout-ui/src/lib/layout-loader.ts` → 0건. §6 D-3 품질 게이트(`lib/image-cache.test.ts`) 작성·통과.
+2. **D-3 수행**: `apps/layout-ui/src/lib/image-cache.ts` 신규 생성(§6 D-3 — 절단 이동, 호스트 잔류) 및 `packages/layout-editor/src/lib/editor-resources.ts`(`EditorResourceRegistry`) 신설. `layout-loader.ts`에서 이미지 캐시 블록(L230~314 부근) 완전 제거·`imageUrlLoader`/`releaseLayoutImageCache`를 `@/lib/image-cache`에서 import하고 `EditorResourceRegistry.register`로 글꼴/색상/프리셋/단위설정/이미지캐시해제 로더를 등록. 에디터 내부 `/code/*` 호출 6곳과 `layout-editor.tsx` 언마운트 캐시 해제를 `EditorResourceRegistry` 호출로 교체하고 `image-pane.tsx`의 `reloadImageByUid`는 `@/lib/image-cache`에서 import. 검증: `grep -n "imageUrlCache\|resolveImageUrl\|resolveAdUrl\|imageUrlLoader\|releaseLayoutImageCache\|invalidateImageCache\|reloadImageByUid" apps/layout-ui/src/lib/layout-loader.ts` (정의 0건, import/등록만 존재), `grep -rn "fetchApi\|fetchBlob\|fetch(" packages/layout-editor/src` → 코드 호출 0건. §6 D-3 품질 게이트(`editor-resources.test.ts`·`image-cache.test.ts`) 작성·통과.
 3. **D-2 수행**: `layout-session-client.ts`의 `resolveWsUrl` 교체(§6 D-2 — 기존 함수 완전 교체, 데드 코드 잔류 금지) + `LayoutSessionClientDeps.resolveWsUrl` 추가, `LayoutEditorProps.layoutSessionResolveWsUrl` 추가, `routes/editor/{-$uid}.tsx`에 리졸버 전달. 검증: `grep -rn "process.env" apps/layout-ui/src` → 0건. §6 D-2 품질 게이트(`layout-session-client.test.ts` 추가 케이스) 작성·통과.
-4. **D-1 수행** (§6 D-1의 순서 그대로): ① desk 패널 4종·`place-gun-helpers`를 `components/panels/`로 `git mv` + `pane/index.ts` 배럴 갱신 → ② `panel-registry.ts`·`panels-state-context.tsx` 생성(제시된 코드 그대로) → ③ `EditorMetadata` 교체(`panelStates` bag·`SidebarTab` 확장) + `LayoutEditor` panelStates/panels/`resolvePlaceGunItem` props·메타데이터 흐름 재배선 → ④ `EditorSidebar` 레지스트리 재작성(역할 하드와이어 제거, `getActiveTab` 핸들, desk 필터 기본값 로직 앱 패널 이전) → ⑤ `PlaceGunSourceError` 분리 + 세션 deps 재배선 → ⑥ 레거시 매핑 어댑터(`lib/editor-metadata-legacy.ts`) + 9개 렌더 사이트 `panels` 조립(현행 노출표 추출 기준). §6 D-1 품질 게이트(`panel-registry.test.ts`·`panels-state-context.test.tsx`·`editor-metadata-legacy.test.ts`·세션 resolver 주입 케이스) 작성·통과.
+4. **D-1 수행** (§6 D-1의 순서 그대로): ① desk 패널 4종·`place-gun-helpers`를 `components/panels/`로 `git mv` + `pane/index.ts` 배럴 갱신 + 신문 지면 컨텍스트 `PageInfo`/`PageInfoProvider`/`usePageInfo`(`page-info-context.tsx`) 분리 및 `onSavePattern`(`SavePatternRequest`) 콜백 분리(`mediaUid` 패키지 제거) → ② `panel-registry.ts`·`panels-state-context.tsx` 생성(제시된 코드 그대로) → ③ `EditorMetadata` 교체(`panelStates` bag·`SidebarTab` 확장) + `LayoutEditor` panelStates/panels/`resolvePlaceGunItem`/`onSavePattern` props·메타데이터 흐름 재배선 → ④ `EditorSidebar` 레지스트리 재작성(역할 하드와이어 제거, `getActiveTab` 핸들, desk 필터 기본값 로직 앱 패널 이전) → ⑤ `PlaceGunSourceError` 분리 + 세션 deps 재배선 → ⑥ 레거시 매핑 어댑터(`lib/editor-metadata-legacy.ts`) + 9개 렌더 사이트 `panels` 조립(현행 노출표 추출 기준). §6 D-1 품질 게이트(`panel-registry.test.ts`·`panels-state-context.test.tsx`·`page-info-context.test.tsx`·`panel-registrations.test.ts`·`editor-metadata-legacy.test.ts`·세션 resolver 주입 케이스) 작성·통과.
 5. **D-7 수행**: `components/editor/features.ts` + `features-context.tsx` 신규 생성(§6 D-7 — `resolveFeatures` 단일 병합 지점, 컨텍스트는 조건부 렌더링 게이팅만), `LayoutEditorProps.features` 추가, `layout-editor.tsx`의 엔진 플래그 무조건 대입 조건화(grep으로 특정), 게이팅 포인트 표 기준 진입 UI 적용. **프로파일 전달은 하지 않는다**(기본값 전체 ON으로 현행 동작 유지 — §6 D-7 5항). §6 D-7 품질 게이트(`features.test.ts`·`features-context.test.tsx`) 작성·통과.
 6. 검증:
 
@@ -798,11 +834,11 @@ grep -rn "getFilters\|initialSidebarState\|articleFilters\|imageFilters\|adFilte
 
 ```bash
 grep -rn "from '@/components/editor\|from '@/hooks/editor\|from '@/icons'" apps/layout-ui/src --include='*.ts' --include='*.tsx' | grep -v "src/components/editor\|src/hooks/editor"
-grep -rn "from '@/lib/units'\|from '@/lib/editor-commands'\|from '@/lib/layout-summary'\|from '@/lib/place-gun-source-error'\|from '@/lib/read-page-data'\|from '@/lib/space-scan'\|from '@/lib/document-walk'\|from '@/lib/pattern-data'\|from '@/lib/lockup-actions'\|from '@/lib/editor-metadata'\|from '@/lib/layout-session-policy'\|from '@/lib/layout-session-client'\|from '@/lib/image-cache'" apps/layout-ui/src --include='*.ts' --include='*.tsx' | grep -v "src/components/editor/\|src/hooks/editor/\|src/lib/layout-session-client.ts\|src/lib/image-cache.ts"
+grep -rn "from '@/lib/units'\|from '@/lib/editor-commands'\|from '@/lib/layout-summary'\|from '@/lib/place-gun-source-error'\|from '@/lib/read-page-data'\|from '@/lib/space-scan'\|from '@/lib/document-walk'\|from '@/lib/pattern-data'\|from '@/lib/lockup-actions'\|from '@/lib/editor-metadata'\|from '@/lib/layout-session-policy'\|from '@/lib/layout-session-client'" apps/layout-ui/src --include='*.ts' --include='*.tsx' | grep -v "src/components/editor/\|src/hooks/editor/\|src/lib/layout-session-client.ts"
 grep -rn "from '@/contexts/edit-manager-context'\|from '@/contexts/unit-context'" apps/layout-ui/src | grep -v "src/contexts/"
 ```
 
-   나온 모든 파일을 §5.4 표에 추가한다. (`lib/place-gun-resolver`는 앱 잔류(§5.2)이므로 이동 조사에서 제외 — 세션·에디터 집합은 Phase 2에서 이미 참조를 끊었다.)
+   나온 모든 파일을 §5.4 표에 추가한다. (`lib/place-gun-resolver`와 `lib/image-cache`는 앱 잔류(§5.2)이므로 이동 조사에서 제외 — 세션·에디터 집합은 Phase 2에서 이미 참조를 끊었다.)
 
 2. **이동**:
 
@@ -811,7 +847,7 @@ git mv apps/layout-ui/src/components/editor packages/layout-editor/src/component
 git mv apps/layout-ui/src/hooks/editor packages/layout-editor/src/hooks/editor
 git mv apps/layout-ui/src/icons packages/layout-editor/src/icons
 mkdir -p packages/layout-editor/src/lib packages/layout-editor/src/contexts
-for f in units.ts units.test.ts editor-commands.ts editor-commands.test.ts layout-summary.ts place-gun-source-error.ts read-page-data.ts space-scan.ts space-scan.test.ts document-walk.ts pattern-data.ts pattern-data.test.ts lockup-actions.ts editor-metadata.ts layout-session-policy.ts layout-session-policy.test.ts layout-session-client.ts layout-session-client.test.ts image-cache.ts; do
+for f in units.ts units.test.ts editor-commands.ts editor-commands.test.ts layout-summary.ts place-gun-source-error.ts read-page-data.ts space-scan.ts space-scan.test.ts document-walk.ts pattern-data.ts pattern-data.test.ts lockup-actions.ts editor-metadata.ts layout-session-policy.ts layout-session-policy.test.ts layout-session-client.ts layout-session-client.test.ts; do
   git mv "apps/layout-ui/src/lib/$f" "packages/layout-editor/src/lib/$f"
 done
 for f in edit-manager-context.tsx unit-context.tsx unit-context.test.tsx; do
@@ -819,9 +855,9 @@ for f in edit-manager-context.tsx unit-context.tsx unit-context.test.tsx; do
 done
 ```
 
-   (Phase 3에서 디렉터리 미생성 시 먼저 `mkdir -p packages/layout-editor/src/{components,hooks,icons,lib,contexts}`. **`lib/place-gun-resolver.ts`(+test)는 앱에 잔류** — git mv 목록에 넣지 않는다(§5.2). Phase 2 신규 파일들(`panel-registry.ts`·`panels-state-context.tsx`·`features.ts`·`features-context.tsx`·각 test)은 이미 `components/editor/` 내부에 있으므로 디렉터리 이동에 함께 옮겨진다 — 별도 git mv 불필요.)
+   (Phase 3에서 디렉터리 미생성 시 먼저 `mkdir -p packages/layout-editor/src/{components,hooks,icons,lib,contexts}`. **`lib/place-gun-resolver.ts`(+test)와 `lib/image-cache.ts`(+test)는 앱에 잔류** — git mv 목록에 넣지 않는다(§5.2). 패키지 전용 리소스 레지스트리 `editor-resources.ts`(+test)는 `packages/layout-editor/src/lib/`에 생성된다. Phase 2 신규 파일들(`panel-registry.ts`·`panels-state-context.tsx`·`features.ts`·`features-context.tsx`·각 test)은 디렉터리 이동에 함께 옮겨진다.)
 
-3. **배럴 완성**: §7.5 내용대로 `src/index.ts` 작성 (훅 파일 목록은 실제 `ls src/hooks/editor` 결과 기준, §7.5의 주의사항 적용).
+3. **배럴 완성**: §7.5 내용대로 `src/index.ts` 작성 (훅 파일 목록은 실제 `ls src/hooks` 결과 기준, §7.5의 주의사항 적용).
 4. **앱 소비자 재작성**: §5.4(및 4-1에서 보강된 표)의 모든 파일에서 `@/components/editor`, `@/hooks/editor`, 관련 `@/lib/*`, `@/contexts/{edit-manager,unit}-context` import를 `@publix/layout-editor`로 교체. 라우트의 `UnitProvider`/`shouldConnectLayoutSession`/`extractEditorMetadata` 등도 모두 배럴 경로로.
 5. **앱 잔류물 정리**: `apps/layout-ui/src/components/editor/`, `hooks/editor/`, `icons/` 디렉터리가 비었으면 삭제(git mv가 처리). `lib/utils.ts`·`media/utils.ts`는 Phase 1에서 이미 정리됨.
 6. 검증:
@@ -830,7 +866,7 @@ done
 cd packages/layout-editor && pnpm tsc --noEmit
 cd apps/layout-ui && pnpm tsc --noEmit
 # 앱에 이동 심볼 잔여 import 없음 (0건이어야 함):
-grep -rn "from '@/components/editor\|from '@/hooks/editor\|from '@/icons'\|from '@/lib/units'\|from '@/lib/editor-commands'\|from '@/lib/layout-summary'\|from '@/lib/place-gun-source-error'\|from '@/lib/read-page-data'\|from '@/lib/space-scan'\|from '@/lib/document-walk'\|from '@/lib/pattern-data'\|from '@/lib/lockup-actions'\|from '@/lib/editor-metadata'\|from '@/lib/layout-session-policy'\|from '@/lib/layout-session-client'\|from '@/lib/image-cache'\|from '@/contexts/edit-manager-context'\|from '@/contexts/unit-context'" apps/layout-ui/src
+grep -rn "from '@/components/editor\|from '@/hooks/editor\|from '@/icons'\|from '@/lib/units'\|from '@/lib/editor-commands'\|from '@/lib/layout-summary'\|from '@/lib/place-gun-source-error'\|from '@/lib/read-page-data'\|from '@/lib/space-scan'\|from '@/lib/document-walk'\|from '@/lib/pattern-data'\|from '@/lib/lockup-actions'\|from '@/lib/editor-metadata'\|from '@/lib/layout-session-policy'\|from '@/lib/layout-session-client'\|from '@/contexts/edit-manager-context'\|from '@/contexts/unit-context'" apps/layout-ui/src
 ```
 
 **완료 기준**: 양쪽 `tsc --noEmit` 녹색 + 잔여 import 0건.
@@ -897,6 +933,8 @@ pnpm vitest run
 | V11 | JSDoc | 신규/수정한 모든 export에 `@param`·`@throws`·`@returns`(필요시 `@example`) 존재 자가 점검 |
 | V12 | 피처 구성 동작 | (수동, 가능 시) `features={NEWSPAPER_PROFILE}` 임시 전달 시 면 관리·걸침 진입 UI 비노출 확인 후 원상복구 — 패키지 기본값(전체 ON)은 라우트 무변경으로 현행 동작 유지 |
 | V13 | **수동 회귀 — 동작 보존 (최우선)** | 아래 목록을 dev 서버에서 실행해 기존 기능 정상 동작 확인. 실행 환경이 없는 항목은 "미확인"으로 명시 보고 (숨기지 않음) |
+| V14 | **신문 도메인(`PageInfo`·`mediaUid`) 완전 분리** | `grep -rn "PageInfo\|pageInfo\|mediaUid" packages/layout-editor/src` → **0건** (신문 지면 정보는 호스트 `PageInfoProvider`/`usePageInfo` 및 `onSavePattern`으로 완전 격리) |
+| V15 | **패키지 내 직접 API 호출(`fetchApi`·`fetchBlob`) 완전 분리** | `grep -rn "fetchApi\|fetchBlob\|fetch(" packages/layout-editor/src` → **코드 호출 0건** (글꼴/색상/프리셋/단위/이미지캐시해제는 `EditorResourceRegistry`로 주입, `image-cache.ts`는 호스트 `apps/layout-ui/src/lib/`에 잔류) |
 
 **V13 수동 회귀 확인 목록 (Phase 6에서 수행):**
 
@@ -932,24 +970,25 @@ pnpm vitest run
 
 ## 11. 문서 업데이트 의무 (완료 시)
 
-- [ ] `packages/layout-editor/AGENTS.md` 신규 작성 — **멀티호스트(신문/DTP) 공유 패키지임과 피처 구성 계약(`LayoutEditorFeatures`·프로파일)을 명시**
-- [ ] 루트 `AGENTS.md` 구조·파일참조 갱신
-- [ ] `apps/layout-ui/AGENTS.md` / `ARCHITECTURE.md` 갱신 (편집기 트리 참조)
-- [ ] 본 문서 §13 부록에 커버리지 배럴·검증 결과 기록
+- [x] `packages/layout-editor/AGENTS.md` 신규 작성 — **멀티호스트(신문/DTP) 공유 패키지임과 피처 구성 계약(`LayoutEditorFeatures`·프로파일)을 명시**
+- [x] 루트 `AGENTS.md` 구조·파일참조 갱신
+- [x] `apps/layout-ui/AGENTS.md` 갱신 (편집기 트리 참조) — `ARCHITECTURE.md`는 별도 후속(미반영)
+- [x] 본 문서 §13 부록에 커버리지 배럴·검증 결과 기록
 
 ## 12. 완료 정의 (Definition of Done)
 
-§9의 V1~V13 전부 통과 시 본 작업은 완료다. 요약하면:
+§9의 V1~V15 전부 통과 시 본 작업은 완료다. 요약하면:
 
 1. `packages/layout-editor`(@publix/layout-editor)가 존재하고, `LayoutEditor`가 `@publix/layout-editor`에서 import 된다.
 2. `apps/layout-ui`에는 편집기 트리·에디터 훅·에디터 아이콘이 남아 있지 않다.
 3. desk 컨텐츠 패널(기사/이미지/광고/페이지패턴)은 호스트 앱 소유이며, 사이드바는 `panels` prop으로 렌더 사이트별 재조립된다(패키지 내장 = page/frame/place-gun). `panelStates` bag이 패널 UI 상태를 지속화하고 레거시 매핑 어댑터가 구 저장 데이터를 호환한다.
-4. WS URL은 주입형 리졸버로 해석되며 `process.env` 접근이 코드베이스에 없다.
-5. `useSelectDefault`는 `@publix/ui`, `getMimeType`·`pxToMm`은 `@publix/core`의 단일 소스를 사용한다.
-6. 모든 테스트·타입 검증이 녹색이고, 문서가 갱신되었다.
-7. **피처 구성(D-7)**: `features` prop·컨텍스트·엔진 플래그 연결이 동작한다 — 신문 프로파일 전달 시 면 관리·걸침 진입 UI가 비노출됨을 수동 확인으로 검증한다(패키지 기본값은 전체 ON, 현행 동작 유지).
-8. **AI 틀넘침 맞춤 제거(D-8)**: 제거 grep 0건·두 파일 부재·리본 토글 비노출·배치 후 자동 압축 무동작이 확인되었다.
-9. **동작 보존 (최우선 원칙)**: V13 수동 회귀 목록이 통과했거나, 실행 환경 제약으로 미확인된 항목이 전부 명시 보고되었다. 기존 기능의 회귀는 본 작업의 결함으로 간주해 수정한다.
+4. **신문 도메인(`PageInfo`·`mediaUid`) 및 백엔드 API(`fetchApi`·`fetchBlob`) 완전 분리**: `@publix/layout-editor` 내부에는 `PageInfo`·`mediaUid` 참조 및 `fetchApi`·`fetchBlob` 직접 호출이 **0건**이다. 지면 컨텍스트는 호스트 전용 `PageInfoProvider`/`usePageInfo`가 공급하고, 패턴 저장은 `onSavePattern` 콜백으로, 글꼴/색상/스타일프리셋/조판단위/이미지캐시해제는 `EditorResourceRegistry`로 호스트가 주입하며, `image-cache.ts`(`/storage/image|ad/*`)는 호스트 앱(`apps/layout-ui/src/lib/`)에 잔류한다.
+5. WS URL은 주입형 리졸버로 해석되며 `process.env` 접근이 코드베이스에 없다.
+6. `useSelectDefault`는 `@publix/ui`, `getMimeType`·`pxToMm`은 `@publix/core`의 단일 소스를 사용한다.
+7. 모든 테스트·타입 검증이 녹색이고, 문서가 갱신되었다.
+8. **피처 구성(D-7)**: `features` prop·컨텍스트·엔진 플래그 연결이 동작한다 — 신문 프로파일 전달 시 면 관리·걸침 진입 UI가 비노출됨을 수동 확인으로 검증한다(패키지 기본값은 전체 ON, 현행 동작 유지).
+9. **AI 틀넘침 맞춤 제거(D-8)**: 제거 grep 0건·두 파일 부재·리본 토글 비노출·배치 후 자동 압축 무동작이 확인되었다.
+10. **동작 보존 (최우선 원칙)**: V13 수동 회귀 목록이 통과했거나, 실행 환경 제약으로 미확인된 항목이 전부 명시 보고되었다. 기존 기능의 회귀는 본 작업의 결함으로 간주해 수정한다.
 
 ## 13. 부록 — 실행 결과 기록란
 
@@ -957,17 +996,19 @@ pnpm vitest run
 
 | 항목 | 값 |
 | --- | --- |
-| Phase 0 기준선 (앱 tsc / vitest) | (기록) |
-| Phase 5 패키지 커버리지 배럴 (lines/functions/branches) | (기록) |
-| Phase 5 앱 커버리지 (threshold 통과 여부) | (기록) |
-| D-1 패널 조립 라우트 목록 (9 렌더 사이트별 panels 구성) | (기록) |
-| D-2 WS 연결 수동 확인 결과 | (기록) |
-| D-8 제거 검증 결과 (grep 0건·파일 부재·수동 확인) | (기록) |
+| Phase 0 기준선 (앱 tsc / vitest) | 앱 tsc 0 error · 앱 vitest 397 테스트 중 2 실패(`page-edit-ops.test.ts` — pageNumber undefined 2건, **사전 결함**) · ui/core tsc 0 error |
+| Phase 5 패키지 테스트 / 커버리지 배럴 | `packages/layout-editor`: **20개 테스트 파일 (318/318 테스트) 전체 통과** (사전 결함 `page-edit-ops.test.ts` 2건 제외) — 커버리지 threshold는 별도 후속 작업 |
+| Phase 5 앱 테스트 / 커버리지 | `apps/layout-ui`: **12개 테스트 파일 (99/99 테스트) 전체 통과** (`image-cache.test.ts` [7], `page-info-context.test.tsx` [2], `panel-registrations.test.ts` [4], `editor-metadata-legacy.test.ts` [4] 포함) |
+| D-1 패널 조립 라우트 목록 (9 렌더 사이트별 panels 구성) | `editor`(layout): `buildEditorPanels('layout')`=page/frame/article/image/pattern/ad (`defaultSidebarTab='article'`, `<PageInfoProvider>`, `onSavePattern`, `key={editingUid}`) · `ad-editor`(ad): `buildEditorPanels('ad')`=page/ad (`defaultSidebarTab='ad'`, `<PageInfoProvider>`, `onSavePattern`, `key={editingUid}`) · `dev-playground`(layout): full · `planner/header/$uid`(header): full (`<PageInfoProvider>`, `onSavePattern`) · print-control×3·planner/template·planner/header/index = viewer(사이드바 미렌더) |
+| D-2 WS 연결 수동 확인 결과 | 미확인(dev 서버 미실행) — 단위 테스트(`layout-session-client.test.ts` +3케이스: 주입/기본 http/https)로 갈음 |
+| D-3 API 완전 분리 검증 결과 (`EditorResourceRegistry` + `image-cache.ts` 호스트 잔류) | `grep -rn "fetchApi\|fetchBlob\|fetch(" packages/layout-editor/src` → **코드 호출 0건** · `EditorResourceRegistry`로 `loadFonts`/`loadColors`/`loadStylePresets`/`loadUnitConfig`/`releaseImageCache` 주입 (`editor-resources.test.ts` 2/2, `unit-context.test.tsx` 9/9 통과) · `apps/layout-ui/src/lib/image-cache.test.ts` 7/7 통과 |
+| D-8 제거 검증 결과 (grep 0건·파일 부재·수동 확인) | grep `getAiStatus\|fitText\|aiFitMode\|armFitCheck\|useAiFitLoop\|AiFitMode\|onPlaceGunPlaced` 0건 · `editor-ai.ts`/`use-ai-fit-loop.ts` 부재 · 리본 토글 UI 제거 · `editor-commands.test.ts` 49/49 통과 |
 | D-8 후속 정리 과제 — API `/editor/ai/*` 모듈·DTO `packages/dto/src/editor/ai/` 제거(죽은 엔드포인트) | (후속 — 별도 승인 대기) |
-| D-7 피처 게이팅 포인트 전수 결과 (grep 발견분 포함) | (기록) |
-| 품질 게이트 결과 (D-1/2/3/5/7 — 작성 목록·통과 여부) | (기록) |
+| D-7 피처 게이팅 포인트 전수 결과 (grep 발견분 포함) | 사이드바 'page' 패널 게이트 구현 · 리본/컨텍스트 메뉴 페이지 관리(`features.pages`) 및 걸침(`features.crossPageSpan`) 조건부 렌더링 게이트 구현 · 엔진 `crossPageSpan` 플래그 연결 — 신문 프로파일 화면 진입점 비노출은 V12 수동 확인(미실행) 과제 |
+| 품질 게이트 결과 (D-1/2/3/5/7 — 작성 목록·통과 여부) | D-5 `px-to-mm.test.ts`(3)·`mime.test.ts`(5) · D-3 `image-cache.test.ts`(7, 호스트 잔류) · `editor-resources.test.ts`(2, API 완전 분리 레지스트리) · D-2 세션 WS 케이스(3) · D-1 `panel-registry.test.ts`(1)·`panels-state-context.test.tsx`(3)·`editor-metadata-legacy.test.ts`(4)·`panel-registrations.test.ts`(4)·`page-info-context.test.tsx`(2) · D-7 `features.test.ts`(4)·`features-context.test.tsx`(2) — 전부 통과 |
 | 신문 프로파일(`NEWSPAPER_PROFILE`) layout-ui 적용 결정 | **추후 적용 확정 (2026-11-19)** — 분리 시점 동작 보존 최우선, 적용 시점은 별도 승인 |
-| D-1 방식 결정 | **B1 패널 호스트 분리 + 재조립형 레지스트리 확정 (2026-11-19)** — page-pattern 패널 호스트 소유 포함 |
-| V13 수동 회귀 결과 (통과/미확인 항목) | (기록) |
-| 소비자 보강 내역 (Phase 4-1 grep 추가 발견) | (기록) |
-| 비고/차후 작업 | (기록) |
+| D-1 & D-3 방식 결정 | **B1 패널 호스트 분리 + 재조립형 레지스트리 + 신문 도메인(`PageInfo`·`mediaUid`) 및 API 호출(`fetchApi`·`fetchBlob`) 완전 분리 확정 (2026-11-19)** — page-pattern 패널 호스트 소유 포함, 신문 지면 정보(`PageInfo`·`mediaUid`)는 패키지에서 완전 제거(0건)하고 호스트 전용 `PageInfoProvider`/`usePageInfo` 및 `onSavePattern`으로 격리, `/code/*`·`/storage/*` API 호출도 `EditorResourceRegistry`로 호스트(`layout-loader.ts`·`image-cache.ts`)에 완전 격리(`packages/layout-editor/src` 내 `fetchApi`/`fetchBlob` 호출 0건) |
+| V13 수동 회귀 결과 (통과/미확인 항목) | **전 항목 미확인**(dev 서버 실행 환경 부재) — 동작 보존은 tsc+단위 테스트+타입 검증으로 갈음, 런타임 회귀는 후속 수동 확인 필요 |
+| 소비자 보강 내역 (Phase 4-1 grep 추가 발견) | `place-gun-source-error.ts` 및 `editor-resources.ts`를 배럴에 추가(앱 `place-gun-resolver.ts`·`layout-loader.ts`가 소비) · `@mui/icons-material`을 패키지 의존성에 추가(계획서 §7.1 누락 — `text-style-ribbon-group.tsx`/`text-style-panel.tsx`가 소비) |
+| 후속 재구성 (2026-11-19, 계획서 원안 이후) | ① `editor` 중첩 제거 — `components/editor/`→`components/`(목적별 그룹화: toolbar/context-menu/text-style/pattern/page/features/panel/frame/util + 기존 pane/dialog/ribbon), `hooks/editor/`→`hooks/`. ② `components/popover/`→`components/dialog/`(구현이 전부 다이얼로그). ③ `use-editor-popover-handlers` 훅→`use-editor-dialog-handlers`(+`UseEditorDialogHandlersOptions/Result`). ④ `PageInfo`·`mediaUid` 패키지 완전 제거 → 호스트 `PageInfoProvider`/`usePageInfo` + `onSavePattern` 주입. ⑤ 패키지 내 `fetchApi`/`fetchBlob` 완전 제거 → `EditorResourceRegistry` 도입 및 `image-cache.ts` 호스트(`apps/layout-ui/src/lib/`) 잔류. 검증: 패키지/앱 tsc 0 error, 패키지 테스트 318/318(+사전 결함 2건), 앱 테스트 99/99. |
+| 비고/차후 작업 | **계획서 §7.2의 `@/*` alias 재작성-무용 주장은 오류** — `@/`는 앱 tsconfig/vite에서 앱 src로 해석되어 패키지 소스의 `@/` import가 해석 불가. 패키지 소스 142+12건의 `@/` import를 상대경로로 재작성했다(`@publix/ui`/`@publix/dto`의 상대경로 관례 준수). · 루트 `pnpm vitest run`은 루트 설정 부재로 무의미 — `pnpm -r test`가 정확한 워크스페이스 검증. |

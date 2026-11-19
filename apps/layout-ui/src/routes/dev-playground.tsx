@@ -1,8 +1,9 @@
 import * as React from 'react';
 import { createFileRoute, redirect } from '@tanstack/react-router';
 import { SidebarProvider, TooltipProvider } from '@publix/ui';
-import { LayoutEditor } from '@/components/editor';
-import { UnitProvider } from '@/contexts/unit-context';
+import { LayoutEditor } from '@publix/layout-editor';
+import { buildEditorPanels, buildDefaultSidebarTab } from '@/components/panels';
+import { UnitProvider } from '@publix/layout-editor';
 import { registerDevResourceFallbacks } from '@/lib/layout-loader';
 import { normalizeDocumentData } from 'layout-element/react';
 import type { DocumentData } from 'layout-element/react';
@@ -455,6 +456,8 @@ function DevPlaygroundPage(): React.ReactElement {
                 initialPageData={sample === 'border' ? SAMPLE_PAGE : sample === 'virtualization' ? VIRTUALIZATION_SAMPLE : FRAME_TREE_SAMPLE}
                 onDirtyChange={(): void => setIsDirty(true)}
                 role="layout"
+                panels={buildEditorPanels('layout')}
+                defaultSidebarTab={buildDefaultSidebarTab('layout')}
               />
             </div>
           </div>

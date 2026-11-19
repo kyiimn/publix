@@ -28,7 +28,7 @@ import {
   SelectValue,
   Separator,
 } from '@publix/ui';
-import { useSelectDefault } from '@/hooks/use-select-default';
+import { useSelectDefault } from '@publix/ui';
 
 type LoginIdCheckState =
   | { status: 'idle' }

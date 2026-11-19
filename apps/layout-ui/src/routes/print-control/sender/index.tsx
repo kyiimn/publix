@@ -22,7 +22,7 @@ import {
 } from '@publix/ui';
 import { fetchApi, buildQueryString, ApiError, getErrorMessage } from '@publix/core';
 import { useAutoRefresh } from '@/hooks/use-auto-refresh';
-import { LayoutEditor } from '@/components/editor';
+import { LayoutEditor } from '@publix/layout-editor';
 import type { DocumentData } from 'layout-element/react';
 import type { EditionListResponse, PrintControlRow, PrintControlListResponse } from '@publix/dto';
 import { OutputSelectDialog, columns } from '@/components/sender';

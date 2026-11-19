@@ -32,11 +32,11 @@ import {
 import { AppShell, MediaSelector } from '@/components/layout';
 import { OpenAdLayoutDialog, SetAdRegionDialog, type EditionOption } from '@/components/page-layout-ad';
 import { CopyLayoutDialog } from '@/components/page-layout';
-import { LayoutEditor, type PageInfo, type LayoutEditorHandle, type ZoomMode } from '@/components/editor';
+import { LayoutEditor, type LayoutEditorHandle, type ZoomMode } from '@publix/layout-editor';
 import { ProofPrinterSelectDialog } from '@/components/printer-info';
 import { useWorkspace } from '@/contexts/workspace-context';
 import { AdEditorDialogProvider } from '@/contexts/ad-editor-dialog-context';
-import { UnitProvider } from '@/contexts/unit-context';
+import { UnitProvider } from '@publix/layout-editor';
 import { useUnsavedChangesGuard } from '@/hooks/use-unsaved-changes-guard';
 import { useEditorUidParamSync } from '@/hooks/use-editor-uid-param-sync';
 import { SidebarAutoToggle } from '@/hooks/use-sidebar-auto-toggle';
@@ -44,7 +44,9 @@ import { fetchApi, ApiError, buildQueryString, getErrorMessage, createLogger } f
 import { setLock, clearLock, transitionLock, peekLock } from '@/lib/layout-lock';
 import { formatPubDate } from '@/lib/utils';
 import type { DocumentData, FrameData } from 'layout-element/react';
-import { extractEditorMetadata, injectEditorMetadata, type EditorMetadata } from '@/lib/editor-metadata';
+import { extractEditorMetadata, injectEditorMetadata, type EditorMetadata } from '@publix/layout-editor';
+import { migrateLegacyEditorMetadata } from '@/lib/editor-metadata-legacy';
+import { buildEditorPanels, buildDefaultSidebarTab, PageInfoProvider, type PageInfo } from '@/components/panels';
 import { useAuth } from '@/stores/auth-store';
 import type {
   EditionListResponse,
@@ -64,6 +66,10 @@ const today = (): string => {
   const pad = (n: number): string => String(n).padStart(2, '0');
   return `${d.getFullYear()}${pad(d.getMonth() + 1)}${pad(d.getDate())}`;
 };
+
+/** 광고지면편집(role='ad') 사이드바 패널 조립 — page + 광고. */
+const adEditorPanels = buildEditorPanels('ad');
+const adEditorDefaultTab = buildDefaultSidebarTab('ad');
 
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -207,7 +213,7 @@ function AdEditorPage(): React.ReactElement {
       }
       setEditingUid(uid);
       const pageData = openResult.pageData as DocumentData;
-      const metadata = extractEditorMetadata(openResult.pageData);
+      const metadata = migrateLegacyEditorMetadata(extractEditorMetadata(openResult.pageData));
       setInjectedPageData(pageData);
       setEditorMetadata(metadata);
       setIsDirty(false);
@@ -415,7 +421,7 @@ function AdEditorPage(): React.ReactElement {
         const newLayout = await fetchApi<AdLayoutResponse>(`/ad-editor/ad-layout/${result.uid}`);
         setEditingUid(result.uid);
         if (openResult) {
-          const openMetadata = extractEditorMetadata(openResult.pageData);
+          const openMetadata = migrateLegacyEditorMetadata(extractEditorMetadata(openResult.pageData));
           setInjectedPageData(openResult.pageData as DocumentData);
           setEditorMetadata(openMetadata);
           setIsDirty(false);
@@ -778,16 +784,20 @@ function AdEditorPage(): React.ReactElement {
                     ))}
                   </div>
                   <div className="min-h-0 flex-1">
-                    <LayoutEditor
-                      ref={editorRef}
-                      initialPageData={injectedPageData}
-                      onDirtyChange={handleDirtyChange}
-                      role={isPressed ? 'viewer' : 'ad'}
-                      pageInfo={pageInfo}
-                      initialZoomMode={editorMetadata?.zoom?.mode}
-                      initialCustomZoom={editorMetadata?.zoom?.customZoom}
-                      initialEditorMetadata={editorMetadata}
-                    />
+                    <PageInfoProvider value={pageInfo}>
+                      <LayoutEditor
+                        key={editingUid}
+                        ref={editorRef}
+                        initialPageData={injectedPageData}
+                        onDirtyChange={handleDirtyChange}
+                        role={isPressed ? 'viewer' : 'ad'}
+                        initialZoomMode={editorMetadata?.zoom?.mode}
+                        initialCustomZoom={editorMetadata?.zoom?.customZoom}
+                        initialEditorMetadata={editorMetadata}
+                        panels={adEditorPanels}
+                        defaultSidebarTab={adEditorDefaultTab}
+                      />
+                    </PageInfoProvider>
                   </div>
                 </div>
               ) : urlUid !== undefined && isSyncing ? (

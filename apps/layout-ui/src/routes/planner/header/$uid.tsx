@@ -29,9 +29,16 @@ import {
   AlertDialogTitle,
   useSaveRouteSearch,
 } from '@publix/ui';
-import { LayoutEditor, type LayoutEditorHandle } from '@/components/editor';
+import { LayoutEditor, type LayoutEditorHandle } from '@publix/layout-editor';
+import {
+  buildEditorPanels,
+  buildDefaultSidebarTab,
+  PageInfoProvider,
+  savePagePatternForMedia,
+  type PageInfo,
+} from '@/components/panels';
 import { genUUID, type DocumentData } from 'layout-element/react';
-import { useSelectDefault } from '@/hooks/use-select-default';
+import { useSelectDefault } from '@publix/ui';
 import { useUnsavedChangesGuard } from '@/hooks/use-unsaved-changes-guard';
 
 const pageHeaderFormSchema = z.object({
@@ -439,6 +446,11 @@ function HeaderFormPage(): React.ReactElement {
     }
   }, [isDirty, navigate, goToList]);
 
+  const headerPageInfo = React.useMemo<PageInfo>(
+    () => (formMediaUid ? { mediaUid: formMediaUid } : {}),
+    [formMediaUid],
+  );
+
   return (
     <div className="flex flex-col gap-4 w-full flex-1 min-h-0">
       <div className="flex items-center justify-between">
@@ -603,14 +615,18 @@ function HeaderFormPage(): React.ReactElement {
           </form>
 
           {injectedPageData ? (
-            <LayoutEditor
-              ref={editorRef}
-              initialPageData={injectedPageData}
-              onDirtyChange={handleDirtyChange}
-              role="header"
-              pageInfo={{ mediaUid: formMediaUid || undefined }}
-              className="flex-1"
-            />
+            <PageInfoProvider value={headerPageInfo}>
+              <LayoutEditor
+                ref={editorRef}
+                initialPageData={injectedPageData}
+                onDirtyChange={handleDirtyChange}
+                role="header"
+                onSavePattern={(req): Promise<void> => savePagePatternForMedia(formMediaUid || undefined, req)}
+                className="flex-1"
+                panels={buildEditorPanels('header')}
+                defaultSidebarTab={buildDefaultSidebarTab('header')}
+              />
+            </PageInfoProvider>
           ) : (
             <div className="flex flex-1 items-center justify-center min-w-0 border border-dashed bg-muted/50">
               <span className="text-muted-foreground">지면구조를 선택하면 편집 영역이 표시됩니다</span>

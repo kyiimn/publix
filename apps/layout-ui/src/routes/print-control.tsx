@@ -2,7 +2,7 @@ import * as React from 'react';
 import { createFileRoute, Outlet, redirect } from '@tanstack/react-router';
 import { MonitorDot, Printer, Send } from 'lucide-react';
 import { useAuth } from '@/stores/auth-store';
-import { UnitProvider } from '@/contexts/unit-context';
+import { UnitProvider } from '@publix/layout-editor';
 import { SidebarProvider, TooltipProvider, type NavGroup } from '@publix/ui';
 import { AppShell, MediaSelector } from '@/components/layout';
 

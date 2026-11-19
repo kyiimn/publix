@@ -44,8 +44,8 @@ import {
   computeEqualColumnWidths,
   padColumnWidths,
   computeEditableWidth,
-} from '@/components/editor';
-import { PAPER_SIZE_PRESETS, CUSTOM_PRESET_VALUE, findPresetName } from '@/components/editor/paper-size';
+} from '@publix/layout-editor';
+import { PAPER_SIZE_PRESETS, CUSTOM_PRESET_VALUE, findPresetName } from '@publix/layout-editor';
 import { normalizeDocumentData } from 'layout-element/react';
 import type {
   DocumentData,
@@ -56,7 +56,7 @@ import type {
   VerticalAlign,
   HangingPunctuationConfig,
 } from 'layout-element/react';
-import { useSelectDefault } from '@/hooks/use-select-default';
+import { useSelectDefault } from '@publix/ui';
 
 type FontOption = { name: string };
 type ColorOption = { name: string; cyan: number; magenta: number; yellow: number; black: number };

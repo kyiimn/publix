@@ -62,6 +62,7 @@ export * from './components/data-table';
 // ── Hooks ──────────────────────────────────────────────────────────────────
 export * from './hooks/use-debounced-search';
 export * from './hooks/use-mobile';
+export * from './hooks/use-select-default';
 
 // ── Utilities ──────────────────────────────────────────────────────────────
 export * from './lib/cmyk-to-rgb';

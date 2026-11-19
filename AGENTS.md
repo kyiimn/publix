@@ -28,6 +28,8 @@ publix/
 │   │   └── src/             # Clip path extraction, mask rendering, color conversion
 │   ├── layout-element/     # Custom layout engine (Web Components + React wrapper)
 │   │   └── docs/            # API & component docs (API.md, REACT_COMPONENT.md)
+│   ├── layout-editor/      # 지면 편집기 공유 패키지 (React — LayoutEditor, 에디터 훅, 메타데이터, 세션 클라이언트)
+│   │   └── src/             # components(목적별 그룹: toolbar/context-menu/text-style/pattern/page/features/panel/frame/util + pane/dialog/ribbon), hooks, lib, contexts — consumed as TS source
 │   ├── storage/             # Shared storage provider + path builders (single source of truth)
 │   │   └── src/             # LocalStorageProvider, buildStoragePath, parsePubDateToDate
 │   └── ui/                  # Shared UI framework: shadcn/ui (Base UI) + TanStack Table (single source of truth)
@@ -120,6 +122,7 @@ Load only the relevant section anchor:
 | Frame lockup (프레임 묶음) | `packages/layout-element/docs/ENGINE.md` § 15 + `docs/EDITING_LAYOUT.md` § 14 + `docs/FRAME_HISTORY.md` § 5 |
 | Frame visibility (표시/숨김, visible) | `packages/layout-element/docs/ENGINE.md` §16 (데이터·인쇄·오버랩·스레딩) + `packages/layout-element/docs/EDITING_LAYOUT.md` §15 (편집·UI) — 이력 §9 |
 | EditManager events          | `packages/layout-element/docs/EDITING_EVENTS.md` |
+| 지면 편집기 공유 패키지 (LayoutEditor) | `packages/layout-editor/AGENTS.md` — 패널 레지스트리(D-1)·피처 구성(D-7) 계약 |
 | Imaging (clip path, mask, color) | `packages/imaging/src/` |
 | UI components (shadcn/ui, data-table) | `packages/ui/src/` — import from `@publix/ui` |
 | DB schema            | `packages/db/prisma/schema.prisma`       |

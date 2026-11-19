@@ -1,0 +1,2672 @@
+import * as React from 'react';
+import {
+  cn,
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from '@publix/ui';
+import {
+  LayoutDocument,
+  LayoutProvider,
+  EditManager,
+  genUUID,
+  type LayoutDocumentElement,
+  type LayoutPageElement,
+  type DocumentData,
+  type ParagraphStyle,
+  type PlaceGunItem,
+  type TextStyle,
+  type FramePosition,
+  type EditManagerEvent,
+  type FrameData,
+} from 'layout-element/react';
+import { ColorRegistry, FontLoader, LayoutFrameElement } from 'layout-element';
+import { readPageDataFlushed } from '../lib/read-page-data';
+import { createLogger, ErrorCode } from '@publix/core';
+import type { LayoutOp, ProposalMessage, LayoutSessionScope, PlaceGunPlaceOp } from '@publix/dto';
+import { AgentApprovalDialogs } from './dialog/agent-approval-dialogs';
+import { applyLayoutOps } from '../lib/editor-commands';
+import { buildDocumentSummary, findPageIdOf } from '../lib/layout-summary';
+import { LayoutSessionClient, type AttachApprovalRequest } from '../lib/layout-session-client';
+import { BUILTIN_PANELS, type PanelRegistration } from './panel/panel-registry';
+import { PanelsStateProvider } from './panel/panels-state-context';
+import { resolveFeatures, type LayoutEditorFeatures } from './features/features';
+import { FeaturesProvider } from './features/features-context';
+import {
+  PageSettingDialog,
+  TextStyleDialog,
+  ColumnSettingDialog,
+  FrameStyleDialog,
+  ImageStyleDialog,
+  TdStyleDialog,
+  PageAddDialog,
+  PageNumberSingleDialog,
+  PageRemoveConfirm,
+} from './dialog';
+import type { PageAddSpec, PageAddDefaults, PageNumberSingleTarget } from './dialog';
+import type { ColumnSetting } from './frame/column-setting';
+import { computeEqualColumnWidths } from './frame/column-setting';
+import type { TextStyleSetting, ParagraphStyleSetting } from './text-style/text-style';
+import {
+  collectCrossPageInvolvedPageIds,
+  toPageListItems,
+} from './page/page-focus';
+import {
+  insertPage,
+  nullInvalidPageNumbers,
+  reorderPageAsAuto,
+  setPageNumber,
+  type PageData,
+} from './page/page-edit-ops';
+import { EditorSidebar, PlaceGunPanel, type EditorSidebarHandle, type PagePaneProps } from './pane';
+import { ZoomBar, type ZoomMode } from './toolbar/zoom-bar';
+import { ThreadStatusChip } from './toolbar/thread-status-chip';
+import { EditorRibbon } from './toolbar/editor-ribbon';
+import { EditManagerProvider } from '../contexts/edit-manager-context';
+import { useUnits } from '../contexts/unit-context';
+import { useShortcutMetricSteps } from '../hooks/use-shortcut-metric-steps';
+import { EditorModeToolbar, type ToolbarMode } from './toolbar/editor-mode-toolbar';
+import { useEditorHistory } from '../hooks/use-editor-history';
+import { useEditorZoom, MM_TO_PX } from '../hooks/use-editor-zoom';
+import { usePageFocus } from '../hooks/use-page-focus';
+import { usePageMountManager } from '../hooks/use-page-mount-manager';
+import { useEditorClipboard } from '../hooks/use-editor-clipboard';
+import { useEditorSelectionStyle } from '../hooks/use-editor-selection-style';
+import { useLockupActions } from '../hooks/use-lockup-actions';
+import { useEditorTableActions } from '../hooks/use-editor-table-actions';
+import { useEditorDialogHandlers } from '../hooks/use-editor-dialog-handlers';
+import { useEditorKeyboard } from '../hooks/use-editor-keyboard';
+import { useToolbarScrollCompensation } from '../hooks/use-toolbar-scroll-compensation';
+import {
+  resolveEditState,
+  resolveToolbarModeFromModeState,
+  ensureIdsDeep,
+  applyRoleToDocumentData,
+  applyProgressiveRendering,
+  resolveEditableRootId,
+  extractColumnSetting,
+  extractTextStyleSetting,
+  extractParagraphStyleSetting,
+  collectUserLockedFrameIds,
+  stripRoleForcedLocks,
+  buildSelectionKey,
+  computeFrameDimensions,
+  isTableData,
+  isSingleContent,
+} from './util/layout-editor-utils';
+import { type LayoutEditorRole } from './frame/frame-role';
+import { EditorContextMenu } from './context-menu/editor-context-menu';
+import { isMutationBatching } from './util/mutation-batch';
+import { ElementPatternDialog } from './pattern/element-pattern-dialog';
+import { StylePatternDialog } from './pattern/style-pattern-dialog';
+import { TableInsertDialog } from './dialog/table-insert-dialog';
+import type { TableBorderSide, TableBorderFaceValue, TableDiagonalSide } from './frame/table-border-utils';
+import { Loader2 } from 'lucide-react';
+import { EditorResourceRegistry } from '../lib/editor-resources';
+import { useEditorContextMenu, type SavePatternRequest } from '../hooks/use-editor-context-menu';
+import { useInsertContextMenu } from '../hooks/use-insert-context-menu';
+import type { EditorMetadata } from '../lib/editor-metadata';
+
+const logger = createLogger('LayoutEditor');
+
+
+
+/**
+ * 페이지 배열에서 남은 프레임·문단·이미지·표 셀 내부 id를 재귀적으로 수집한다.
+ *
+ * 스레드 무결성 검증에서 `stories[].textFrameIds`가 제거된
+ * 페이지에 속한 프레임을 잔류 참조하는지 판별하기 위해 사용한다. 중첩
+ * 프레임(`FrameData[]`)과 표(`TableData`) 셀 프레임, 단일 콘텐츠(문단/이미지)
+ * id를 모두 포함한다.
+ *
+ * @param pages - 제거 후 남은 페이지 배열
+ * @returns 남은 페이지의 모든 프레임·콘텐츠 id 집합
+ * @throws 없음
+ */
+const collectRemainingFrameIds = (pages: ReadonlyArray<PageData>): Set<string> => {
+  const ids = new Set<string>();
+  const walk = (frame: FrameData): void => {
+    if (frame.id !== undefined) ids.add(frame.id);
+    const children = frame.children;
+    if (Array.isArray(children)) {
+      for (const child of children) walk(child);
+    } else if (isTableData(children)) {
+      for (const row of children.children ?? []) {
+        for (const cell of row.children) {
+          for (const child of cell.children) walk(child);
+        }
+      }
+    } else if (isSingleContent(children)) {
+      if (children.id !== undefined) ids.add(children.id);
+    }
+  };
+  for (const page of pages) {
+    for (const frame of page.children ?? []) walk(frame);
+  }
+  return ids;
+};
+
+/**
+ * 문서 콘텐츠 크기 측정 값의 동등 판정 오차(mm).
+ * ResizeObserver 콜백의 float 환산 drift 무시에 사용한다.
+ */
+const DOC_CONTENT_SIZE_EPSILON_MM = 0.01;
+
+/**
+ * {@link LayoutEditor}의 ref를 통해 외부에서 호출할 수 있는 메서드.
+ *
+ * 저장·교정출력·강판·개판 등 데이터가 필요한 시점에 {@link getPageData}를
+ * 호출하면, {@link LayoutEditor} 내부의 {@link LayoutDocumentElement}에서
+ * 최신 `pageData`를 즉시 추출하여 반환한다. 대기 중인 rAF 동기화가
+ * 있으면 취소 후 동기적으로 읽으므로 항상 최종 편집본을 보장한다.
+ */
+export type LayoutEditorHandle = {
+  /**
+   * 현재 {@link LayoutEditor}의 최신 `pageData`를 추출하여 반환한다.
+   *
+   * 내부적으로 `layoutPageRef.current.data`에서 직접 읽으며, 모든 페이지를
+   * 페이지 수·순서 그대로 보존해 반환한다. 잠금(`lock`)은 문서 상태이므로
+   * 사용자 잠금은 유지하고, 역할이 강제한 잠금만 제거한다(로드 시 재계산 —
+   * `packages/layout-element/docs/EDITING_LAYOUT.md` §2.4.2).
+   * `LayoutDocumentElement`가 아직 마운트되지 않았거나 리소스 초기화가
+   * 완료되지 않은 경우 `null`을 반환한다.
+   *
+   * @returns 최신 pageData (사용자 잠금 포함), 또는 준비되지 않았으면 null
+   *
+   * @example
+   * // 저장 버튼 클릭 시:
+   * const data = editorRef.current?.getPageData();
+   * if (data) {
+   *   await fetchApi('/editor/page-layout/uid/save', {
+   *     method: 'PUT',
+   *     body: JSON.stringify({ pageData: data }),
+   *   });
+   * }
+   */
+  getPageData: () => DocumentData | null;
+
+  /**
+   * 현재 편집기 UI 상태를 {@link EditorMetadata}로 추출하여 반환한다.
+   *
+   * 편집 모드, 선택된 요소 ID, 확대/축소 상태, 스크롤 위치,
+   * 사이드바 열림 상태 및 활성 탭, 사이드바 패널 검색 조건 등을
+   * 포함한다. 저장 시 `pageData._editorMetadata`에 포함하여
+   * 다음 열기 시 UI를 복원하는 데 사용한다.
+   *
+   * 지면편집·광고지면편집에서만 사용한다.
+   * 미리보기·지면모니터링에서는 사용하지 않는다.
+   *
+   * @returns 현재 편집기 UI 상태 메타데이터
+   *
+   * @example
+   * // 저장 시 메타데이터 포함:
+   * const data = editorRef.current?.getPageData();
+   * const metadata = editorRef.current?.getEditorMetadata();
+   * if (data && metadata) {
+   *   data._editorMetadata = metadata;
+   *   await fetchApi(`/editor/page-layout/${uid}/save`, {
+   *     method: 'PUT',
+   *     body: JSON.stringify({ pageData: data }),
+   *   });
+   * }
+   */
+  getEditorMetadata: () => EditorMetadata;
+};
+
+type LayoutEditorProps = {
+  initialPageData: DocumentData;
+  /**
+   * 편집으로 인해 문서가 변경되었을 때 호출된다.
+   * 데이터 본체는 전달하지 않고 dirty 신호만 보낸다.
+   * 외부에서 데이터가 필요한 시점에 `ref.current.getPageData()`를 호출한다.
+   */
+  onDirtyChange?: () => void;
+  role?: LayoutEditorRole;
+  className?: string;
+  /**
+   * 요소/스타일 패턴 저장 핸들러 (우클릭 컨텍스트 메뉴 → 패턴 저장 다이얼로그).
+   * 호스트 도메인(예: 신문 매체 스코프 `/editor/page-pattern`)이 주입한다.
+   */
+  onSavePattern?: (request: SavePatternRequest) => Promise<void>;
+  /**
+   * 시작 시 줌 모드. 마운트 시점에만 참조한다.
+   * - `'width'` (기본값): 너비 맞춤
+   * - `'auto'`: 화면 맞춤
+   * - `'custom'`: 사용자 지정 배율 (`initialCustomZoom`과 함께 사용)
+   */
+  initialZoomMode?: ZoomMode;
+  /**
+   * `initialZoomMode: 'custom'`일 때 사용할 시작 배율(단위: %). 마운트 시점에만 참조한다.
+   * 기본값 100.
+   */
+  initialCustomZoom?: number;
+  /**
+   * 이전 편집 세션에서 저장된 UI 상태 메타데이터.
+   * 지면편집·광고지면편집에서 열 때 복원에 사용한다.
+   * 미리보기·지면모니터링에서는 전달하지 않는다.
+   * 마운트 시점에만 참조한다.
+   */
+  initialEditorMetadata?: EditorMetadata;
+  /**
+   * 레이아웃 세션을 열 지면 uid. 지정하면 사람 편집 중 에이전트(MCP) 연동 WS가 열린다.
+   * 미리보기·뷰어 모드에서는 전달하지 않는다.
+   */
+  layoutSessionLayoutUid?: string;
+  /**
+   * layout 세션 WebSocket URL 리졸버. `layoutSessionLayoutUid`가 있을 때 세션을 열며,
+   * 전달하면 기본 위치 기반 리졸버 대신 사용한다 (배포 환경별 origin 주입).
+   */
+  layoutSessionResolveWsUrl?: () => string;
+  /**
+   * 사이드바 탭으로 조립할 패널 등록 목록 (순서대로 노출).
+   * 미전달 시 {@link BUILTIN_PANELS}(page/frame)만 사용한다.
+   */
+  panels?: PanelRegistration[];
+  /**
+   * `placeGun.place` op의 sourceUid로 콘텐츠를 fetch해 PlaceGun 항목을 만든다.
+   * 호스트(desk 도메인)가 주입한다 — 미주입 시 place op는 에러로 강등된다.
+   */
+  resolvePlaceGunItem?: (op: PlaceGunPlaceOp) => Promise<PlaceGunItem>;
+  /**
+   * 편집기 피처 구성(멀티 페이지·걸침 프레임 등). 미전달 시 기본값(전부 ON)을 따른다.
+   */
+  features?: LayoutEditorFeatures;
+  /**
+   * 사이드바 기본 활성 탭. 저장된 `sidebarTab`이 없을 때 사용하며, 역할별 기본값은 호스트가 전달한다.
+   */
+  defaultSidebarTab?: string;
+};
+
+/**
+ * 문서 데이터에서 페이지 추가 다이얼로그의 기본값을 만든다.
+ *
+ * 현재 문서의 규격·여백·단·스타일을 그대로 기본값으로 삼는다.
+ * `fallbackAddDefaults`(닫힘 상태 폴백)와 `handleAddPageOpen`(flush 후 읽기)이
+ * 같은 로직을 공유한다.
+ *
+ * @param doc - 기준 문서 데이터
+ * @returns 페이지 추가 다이얼로그 기본값
+ * @throws 없음
+ */
+const buildPageAddDefaults = (doc: DocumentData): PageAddDefaults => {
+  const columns = doc.columns;
+  const numericGap = Array.isArray(doc.gap) ? (doc.gap[0] ?? 0) : doc.gap;
+  const contentWidth = doc.width - (doc.paddingLeft ?? 0) - (doc.paddingRight ?? 0);
+  return {
+    width: doc.width,
+    height: doc.height,
+    paddingTop: doc.paddingTop ?? 0,
+    paddingRight: doc.paddingRight ?? 0,
+    paddingBottom: doc.paddingBottom ?? 0,
+    paddingLeft: doc.paddingLeft ?? 0,
+    columns: Array.isArray(columns) ? [...columns] : computeEqualColumnWidths(contentWidth, columns, numericGap),
+    gap: numericGap,
+    paragraphStyle: doc.paragraphStyle,
+    textStyle: doc.textStyle,
+  };
+};
+
+export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorProps>(function LayoutEditor({
+  initialPageData,
+  onDirtyChange,
+  role = 'layout',
+  className,
+  onSavePattern,
+  initialZoomMode = 'width',
+  initialCustomZoom = 100,
+  initialEditorMetadata,
+  layoutSessionLayoutUid,
+  layoutSessionResolveWsUrl,
+  panels,
+  resolvePlaceGunItem,
+  features,
+  defaultSidebarTab,
+}, ref): React.ReactElement {
+  const isViewer = role === 'viewer';
+  const resolvedFeatures = React.useMemo(() => resolveFeatures(features), [features]);
+  const [panelStates, setPanelStates] = React.useState<Record<string, unknown>>(
+    initialEditorMetadata?.panelStates ?? {},
+  );
+  // 새 문서의 메타데이터(initialEditorMetadata 변경)가 주입되면 패널 상태를 동기화한다.
+  React.useEffect(() => {
+    setPanelStates(initialEditorMetadata?.panelStates ?? {});
+  }, [initialEditorMetadata]);
+  const handlePanelStateChange = React.useCallback((key: string, value: unknown): void => {
+    setPanelStates((prev) => ({ ...prev, [key]: value }));
+  }, []);
+  const [resourcesReady, setResourcesReady] = React.useState(false);
+  const [pageData, setDocumentData] = React.useState<DocumentData>(() =>
+    applyRoleToDocumentData(ensureIdsDeep(initialPageData), role),
+  );
+  /** 역할 적용 전 원본에서 사용자 잠금이던 프레임 id (주입 데이터와 같은 id 기준). */
+  const userLockedFrameIdsRef = React.useRef<ReadonlySet<string>>(new Set());
+  const layoutPageRef = React.useRef<LayoutDocumentElement>(null);
+  const editManagerRef = React.useRef<EditManager | null>(null);
+  const [editManagerForProvider, setEditManagerForProvider] = React.useState<EditManager | null>(null);
+  const layoutSessionClientRef = React.useRef<LayoutSessionClient | null>(null);
+  const revisionRef = React.useRef(0);
+  const documentDataRef = React.useRef<DocumentData>(pageData);
+  const ensureMountedRef = React.useRef<(id: string) => void>(() => {});
+  const attachResolverRef = React.useRef<((scope: LayoutSessionScope | null) => void) | null>(null);
+  const proposalResolverRef = React.useRef<((approved: boolean) => void) | null>(null);
+  const undoRef = React.useRef<() => void>(() => {});
+  const lastSnapshotRef = React.useRef<(() => { id: string; actor: string } | null)>(() => null);
+  const [layoutSessionAttachRequest, setLayoutSessionAttachRequest] = React.useState<AttachApprovalRequest | null>(null);
+  const [layoutSessionProposal, setLayoutSessionProposal] = React.useState<ProposalMessage | null>(null);
+  const { units } = useUnits();
+  useShortcutMetricSteps(editManagerForProvider, units);
+  /**
+   * rAF flush에서 읽은 `element.data`의 reference를 저장한다.
+   * `initialPageData` effect가 편집 기원의 데이터 변경에 의해 재실행될 때,
+   * `element.data = applied` 재주입을 suppress하기 위한 가드로 사용한다.
+   * element가 이미 해당 데이터를 반영하고 있으면 재주입이 전체 트리 reconcile을
+   * 유발하므로 성능 병목이 된다.
+   */
+  const lastSyncedElementDataRef = React.useRef<DocumentData | null>(null);
+
+  /**
+   * LayoutDocumentElement에서 일관 스냅샷으로 data를 읽는다 (flush-then-read).
+   * 엔진 dirty 시 `DirtyPendingError`를 throw하는 계약(자가 치유 없음)을 따르며,
+   * 읽기 전 `ensureCommitted` + 편집 중 단락 `flushRender`를 수행한다.
+   *
+   * @param element - LayoutDocumentElement
+   * @returns element.data (flush 후 보장된 최신값)
+   */
+  const readElementDataSafe = React.useCallback((element: LayoutDocumentElement): DocumentData => {
+    return readPageDataFlushed(element);
+  }, []);
+  /**
+   * rAF 배치: 한 프레임 내에 여러 mutation 이벤트가 발생하면
+   * element.data → setDocumentData → pushSnapshot
+   * 파이프라인을 최초 1회만 실행하고, 이후 이벤트는 dirty flag만 올린다.
+   * rAF 콜백에서 dirty flag를 확인하여 flush 시 최신 data를 한 번만 읽는다.
+   */
+  const pendingSyncRafRef = React.useRef<number | null>(null);
+  const dirtyDataRef = React.useRef(false);
+
+  /**
+   * textChange 이벤트의 debounce 타이머 ID.
+   * 타이핑 중에는 2초 동안 element.data 추출/emit/pushSnapshot을 지연하고,
+   * 타이핑이 멈추면 한 번만 실행하여 부하를 줄인다.
+   * 비텍스트 mutation이나 undo/redo/getPageData 호출 시 즉시 flush된다.
+   */
+  const textDebounceTimerRef = React.useRef<ReturnType<typeof setTimeout> | null>(null);
+  const TEXT_DEBOUNCE_MS = 2000;
+  /** textChange debounce가 대기 중인지 여부. flush 분기용. */
+  const textDebouncingRef = React.useRef(false);
+  const width = pageData.width;
+  const height = pageData.height;
+  const paddingTop = pageData.paddingTop ?? 0;
+  const paddingBottom = pageData.paddingBottom ?? 0;
+  const paddingLeft = pageData.paddingLeft ?? 0;
+  const paddingRight = pageData.paddingRight ?? 0;
+  const previewRef = React.useRef<HTMLDivElement>(null);
+  const previewScrollRef = React.useRef<HTMLDivElement>(null);
+  const toolbarRef = React.useRef<HTMLDivElement>(null);
+  const [pageSettingOpen, setPageSettingOpen] = React.useState(false);
+  /** 면 설정 다이얼로그의 대상 페이지 지오메트리 — 다이얼로그 열림 시 포커스 페이지에서 채운다. */
+  const [pageSettingTarget, setPageSettingTarget] = React.useState<{
+    pageNumber: number | null;
+    width: number;
+    height: number;
+    paddingTop: number;
+    paddingRight: number;
+    paddingBottom: number;
+    paddingLeft: number;
+  } | null>(null);
+  /**
+   * 면 설정 다이얼로그의 적용 대상 페이지 id 목록.
+   * 패널 다중 선택이 있으면 그 목록, 없으면 포커스 페이지 단일.
+   */
+  const [pageSettingTargetIds, setPageSettingTargetIds] = React.useState<string[]>([]);
+
+  // ── 페이지 추가/제거/순서변경/면번호 편집 상태 (ARCHITECTURE.md "Page Management") ──
+  /** 페이지 추가 사양 다이얼로그 열림 상태. */
+  const [pageAddOpen, setPageAddOpen] = React.useState(false);
+  /** 페이지 추가 다이얼로그 초기값(현재 문서 사양) — 열릴 때 flush하여 채운다. */
+  const [pageAddDefaults, setPageAddDefaults] = React.useState<PageAddDefaults | null>(null);
+  /** 단일 페이지 번호 수정 대상 (id·현재 번호·최소 허용 번호). */
+  const [pageNumberTarget, setPageNumberTarget] = React.useState<PageNumberSingleTarget | null>(null);
+  /** 제거 확인 대상 (ids·유효 면번호·걸침 경고 여부). */
+  const [pendingRemove, setPendingRemove] = React.useState<{
+    ids: string[];
+    pageNumbers: number[];
+    hasCrossPage: boolean;
+  } | null>(null);
+  /** 순서변경 걸침 경고 대기 (드롭 확정된 전체 id 순서 + 드래그된 페이지 id). */
+  const [pendingReorder, setPendingReorder] = React.useState<{
+    orderedIds: string[];
+    draggedPageId: string;
+  } | null>(null);
+  /** 페이지 추가·이동 후 포커스할 페이지 id (focusPages 반영 시 1회 소비). */
+  const pendingFocusPageIdRef = React.useRef<string | null>(null);
+
+  const [columnSetting, setColumnSetting] = React.useState<ColumnSetting>(() =>
+    extractColumnSetting(pageData),
+  );
+  const [textStyle, setTextStyle] = React.useState<TextStyleSetting>(() =>
+    extractTextStyleSetting(pageData),
+  );
+  const [paragraphStyle, setParagraphStyle] =
+    React.useState<ParagraphStyleSetting>(() => extractParagraphStyleSetting(pageData));
+
+  const [sidebarOpen, setSidebarOpen] = React.useState(
+    initialEditorMetadata?.sidebarOpen ?? (role !== 'header' && role !== 'template'),
+  );
+  const sidebarRef = React.useRef<EditorSidebarHandle>(null);
+  const rootRef = React.useRef<HTMLDivElement>(null);
+
+  const [toolbarMode, setToolbarMode] = React.useState<ToolbarMode>(
+    initialEditorMetadata?.toolbarMode ?? 'select',
+  );
+  const toolbarModeRef = React.useRef<ToolbarMode>(toolbarMode);
+  const activePageIdRef = React.useRef<string | null>(null);
+  const [ctrlPressed, setCtrlPressed] = React.useState(false);
+  const [snapEnabled, setSnapEnabled] = React.useState(
+    initialEditorMetadata?.snapEnabled ?? true,
+  );
+  const [persistentDrawMode, setPersistentDrawMode] = React.useState(false);
+  const [showPlaceholderBorders, setShowPlaceholderBorders] = React.useState(
+    initialEditorMetadata?.showPlaceholderBorders ?? true,
+  );
+  const [showThreadConnectors, setShowThreadConnectors] = React.useState(
+    initialEditorMetadata?.showThreadConnectors ?? true,
+  );
+  // 스레드/오버셋 관련 파생 상태(리본 버튼·오버셋 칩)의 재계산 트리거.
+  // 선택 변경이 아닌 threadChange/textChange/layoutResize/undo 후에도 반영되도록
+  // 선택 키와 별도의 리비전 카운터로 구동한다.
+  const [threadRevision, setThreadRevision] = React.useState(0);
+  const [threadConfirm, setThreadConfirm] = React.useState<{ sourceId: string; targetId: string } | null>(null);
+  const persistentDrawModeRef = React.useRef(persistentDrawMode);
+  React.useEffect(() => { persistentDrawModeRef.current = persistentDrawMode; }, [persistentDrawMode]);
+
+  const [tableInsertDialogOpen, setTableInsertDialogOpen] = React.useState(false);
+  const [tableRows, setTableRows] = React.useState(3);
+  const [tableCols, setTableCols] = React.useState(3);
+  const [tableFillCells, setTableFillCells] = React.useState(true);
+
+  const [flipLayoutConfirmOpen, setFlipLayoutConfirmOpen] = React.useState(false);
+  const flipTargetIdRef = React.useRef<string | undefined>(undefined);
+
+  /**
+   * `initialPageData` prop이 변경되면 LayoutDocumentElement의 data를
+   * 업데이트하여 외부 상태 변경이 즉시 반영되도록 한다.
+   *
+   * 편집 기원 가드: 부모가 새 `initialPageData` prop reference를 전달하면 이 effect가 재실행된다.
+   * 이때 element가 이미 해당 데이터를 반영하고 있으면 `element.data = applied`가
+   * 불필요하게 전체 트리 reconcile을 유발하므로, `lastSyncedElementDataRef`와
+   * reference 비교하여 동일하면 skip한다.
+   */
+  React.useEffect(() => {
+    if (!resourcesReady) return;
+    const element = layoutPageRef.current;
+    if (!element) return;
+    const base = ensureIdsDeep(initialPageData);
+    const applied = applyRoleToDocumentData(base, role);
+    // 저장 시 강제 잠금을 제거하면서도 원래 사용자 잠금을 복원할 수 있도록,
+    // 역할 적용 전(같은 id 기준) 잠금 id를 기록한다.
+    const lockedIds = new Set<string>();
+    for (const page of base.pages ?? []) {
+      if (Array.isArray(page.children)) collectUserLockedFrameIds(page.children, lockedIds);
+    }
+    userLockedFrameIdsRef.current = lockedIds;
+    if (lastSyncedElementDataRef.current === applied) return;
+    // 대형 문서의 표시 패스 시분할 — 주입 직전에 토글해야 해당 주입부터 적용된다.
+    applyProgressiveRendering(element, applied);
+    element.data = applied;
+    lastSyncedElementDataRef.current = applied;
+    setDocumentData(applied);
+  }, [initialPageData, resourcesReady, role]);
+
+  /**
+   * EditManager 이벤트로부터 LayoutDocumentElement의 현재 data를 읽어와
+   * React state(pageData)를 동기화한다.
+   *
+   * rAF 배치: 한 프레임 내에 여러 mutation 이벤트가 발생하더라도
+   * `element.data` getter → `setDocumentData` → `pushSnapshot`
+   * 파이프라인을 최초 1회만 실행한다. 이후 이벤트는 dirty flag만 설정하고
+   * 다음 rAF에서 flush된다.
+   *
+   * 직접 호출(clipboard, popover, undo/redo) 시에는 대기 중인 rAF와
+   * textChange debounce 타이머를 취소하고 즉시 동기 실행하여 항상 최신 상태를 보장한다.
+   *
+   * dirty 신호: 이 함수는 스타일 변경(popover/툴바), 클립보드, 표 액션,
+   * 컨텍스트 메뉴 등 명시적 편집 핸들러의 공통 관문이므로 여기서
+   * `onDirtyChange`를 발화한다. 이벤트 기원(rAF/flush) 경로는 각자 발화한다.
+   */
+  const syncPageDataFromElement = React.useCallback((): void => {
+    const element = layoutPageRef.current;
+    if (!element) return;
+    // 직접 호출 시: 대기 중인 rAF를 취소하고 즉시 동기 실행
+    if (pendingSyncRafRef.current !== null) {
+      cancelAnimationFrame(pendingSyncRafRef.current);
+      pendingSyncRafRef.current = null;
+      dirtyDataRef.current = false;
+    }
+    // 대기 중인 textChange debounce도 즉시 flush
+    if (textDebounceTimerRef.current !== null) {
+      clearTimeout(textDebounceTimerRef.current);
+      textDebounceTimerRef.current = null;
+      textDebouncingRef.current = false;
+    }
+    // 엔진이 dirty 상태면 extractData가 throw하므로 readElementDataSafe로 안전 읽기
+    const currentData = readElementDataSafe(element);
+    lastSyncedElementDataRef.current = currentData;
+    setDocumentData(currentData);
+    onDirtyChange?.();
+  }, [readElementDataSafe, onDirtyChange]);
+
+  const handleSnapshotPushed = React.useCallback((): void => {
+    revisionRef.current += 1;
+    layoutSessionClientRef.current?.notifyEditorChanged();
+  }, []);
+
+  const {
+    canUndo,
+    canRedo,
+    undo,
+    redo,
+    pushSnapshot,
+    getLastSnapshot,
+    resetHistory,
+    isRestoringRef,
+  } = useEditorHistory({
+    elementRef: layoutPageRef,
+    managerRef: editManagerRef,
+    scrollContainerRef: previewScrollRef,
+    setToolbarMode,
+    toolbarModeRef,
+    onSnapshotPushed: handleSnapshotPushed,
+  });
+
+  /**
+   * 대기 중인 rAF 배치 동기화와 textChange debounce를 즉시 확정(flush)하여
+   * 최신 문서 상태를 undo 스택에 push한다.
+   *
+   * undo/redo 실행 직전에 호출한다. 타이핑 직후(2초 debounce 대기 중) Ctrl+Z를
+   * 누르면 아직 push되지 않은 편집 내용이 undo와 함께 DOM에서 사라지고 redo로도
+   * 복구할 수 없다. flush를 먼저 실행하면 편집 내용이 하나의 undo 단위로 스택에
+   * 남아 Ctrl+Z가 편집 내용만 되돌리고, redo로 다시 복원할 수 있다.
+   *
+   * 대기 중인 작업이 없으면 `pushSnapshot` 내부의 `documentDataEqual` 가드가
+   * 동일 데이터 push를 차단하므로 부작용 없다.
+   *
+   * @example
+   * ```tsx
+   * const handleUndo = React.useCallback((): void => {
+   *   closeAllContextMenus();
+   *   flushPendingMutations(); // debounce 대기 중인 타이핑을 스택에 확정
+   *   undo();
+   *   syncPageDataFromElement();
+   * }, [closeAllContextMenus, flushPendingMutations, undo, syncPageDataFromElement]);
+   * ```
+   *
+   * @returns void — 동기 flush 결과는 React state(pageData)와 undo 스택에 반영된다
+   */
+  const flushPendingMutations = React.useCallback((): void => {
+    const element = layoutPageRef.current;
+    if (!element) return;
+    // 대기 중인 rAF 배치 취소 — 이 함수가 동기 flush를 대신한다.
+    if (pendingSyncRafRef.current !== null) {
+      cancelAnimationFrame(pendingSyncRafRef.current);
+      pendingSyncRafRef.current = null;
+      dirtyDataRef.current = false;
+    }
+    // 대기 중인 textChange debounce 취소 — 마지막 편집까지 한 번에 push한다.
+    if (textDebounceTimerRef.current !== null) {
+      clearTimeout(textDebounceTimerRef.current);
+      textDebounceTimerRef.current = null;
+      textDebouncingRef.current = false;
+    }
+    const currentData = readElementDataSafe(element);
+    lastSyncedElementDataRef.current = currentData;
+    setDocumentData(currentData);
+    pushSnapshot(currentData);
+    onDirtyChange?.();
+  }, [readElementDataSafe, pushSnapshot, onDirtyChange]);
+
+  React.useEffect(() => {
+    documentDataRef.current = pageData;
+  }, [pageData]);
+
+  const applyAgentOps = React.useCallback(
+    (
+      ops: LayoutOp[],
+      intent: string,
+      _sessionKey: string,
+      _baseRevision: number,
+      agentKey: string,
+      resolvedPlaceGunItems?: ReadonlyMap<LayoutOp, PlaceGunItem>,
+    ): ReturnType<typeof applyLayoutOps> => {
+      const element = layoutPageRef.current;
+      const manager = editManagerRef.current;
+      if (!element || !manager) {
+        return {
+          ok: false,
+          code: ErrorCode.SESSION_UNAVAILABLE,
+          message: 'Editor is not ready',
+          revision: revisionRef.current,
+        };
+      }
+      // 에이전트 op 적용 전 대기 중 타이핑을 확정 — 배치와 사용자 입력이 섞이지 않게 한다 (C-4).
+      flushPendingMutations();
+      const outcome = applyLayoutOps(
+        {
+          element,
+          manager,
+          pushSnapshot,
+          isRestoring: (): boolean => isRestoringRef.current,
+          focusedTextFrameId: manager.focusedTextFrame?.id ?? null,
+          revision: revisionRef.current,
+          getRevision: (): number => revisionRef.current,
+          ensureMounted: (id: string): void => ensureMountedRef.current(id),
+        },
+        ops,
+        intent,
+        agentKey,
+        resolvedPlaceGunItems,
+      );
+      // 원자적 롤백(실패)도 DOM을 재구축하므로 성공·실패 모두 React 상태를 재동기화한다.
+      syncPageDataFromElement();
+      return outcome;
+    },
+    [pushSnapshot, isRestoringRef, syncPageDataFromElement, flushPendingMutations],
+  );
+
+  const handleApproveAttach = React.useCallback((scope: LayoutSessionScope): void => {
+    attachResolverRef.current?.(scope);
+    attachResolverRef.current = null;
+    setLayoutSessionAttachRequest(null);
+  }, []);
+
+  const handleRejectAttach = React.useCallback((): void => {
+    attachResolverRef.current?.(null);
+    attachResolverRef.current = null;
+    setLayoutSessionAttachRequest(null);
+  }, []);
+
+  const handleProposalDecision = React.useCallback((approved: boolean): void => {
+    proposalResolverRef.current?.(approved);
+    proposalResolverRef.current = null;
+    setLayoutSessionProposal(null);
+  }, []);
+
+  React.useEffect(() => {
+    if (layoutSessionLayoutUid === undefined || layoutSessionLayoutUid === '' || isViewer) {
+      return undefined;
+    }
+    const client = new LayoutSessionClient({
+      layoutUid: layoutSessionLayoutUid,
+      ...(layoutSessionResolveWsUrl !== undefined && { resolveWsUrl: layoutSessionResolveWsUrl }),
+      getElement: () => layoutPageRef.current,
+      getManager: () => editManagerRef.current,
+      getRevision: () => revisionRef.current,
+      getMode: () => toolbarModeRef.current,
+      getSelection: () => editManagerRef.current?.selectedLayoutIds ?? [],
+      getFocusedTextFrameId: () => editManagerRef.current?.focusedTextFrame?.id ?? null,
+      getSummary: () => buildDocumentSummary(documentDataRef.current),
+      getActivePageId: () => activePageIdRef.current,
+      applyOps: applyAgentOps,
+      ...(resolvePlaceGunItem !== undefined && { resolvePlaceGunItem }),
+      requestAttachApproval: (request): Promise<LayoutSessionScope | null> =>
+        new Promise((resolve) => {
+          attachResolverRef.current?.(null);
+          attachResolverRef.current = resolve;
+          setLayoutSessionAttachRequest(request);
+        }),
+      requestProposalApproval: (proposal): Promise<boolean> =>
+        new Promise((resolve) => {
+          proposalResolverRef.current?.(false);
+          proposalResolverRef.current = resolve;
+          setLayoutSessionProposal(proposal);
+        }),
+      undo: (): void => undoRef.current(),
+      getLastSnapshot: () => lastSnapshotRef.current(),
+      ensureMounted: (id: string): void => ensureMountedRef.current(id),
+    });
+    layoutSessionClientRef.current = client;
+    client.connect();
+    return (): void => {
+      client.disconnect();
+      layoutSessionClientRef.current = null;
+      attachResolverRef.current?.(null);
+      attachResolverRef.current = null;
+      proposalResolverRef.current?.(false);
+      proposalResolverRef.current = null;
+      setLayoutSessionAttachRequest(null);
+      setLayoutSessionProposal(null);
+    };
+  }, [layoutSessionLayoutUid, layoutSessionResolveWsUrl, resolvePlaceGunItem, isViewer, applyAgentOps, toolbarModeRef]);
+
+  const documentSummary = React.useMemo(() => buildDocumentSummary(pageData), [pageData]);
+  const documentPageIds = React.useMemo(
+    () => documentSummary.pages.map((page) => page.id),
+    [documentSummary],
+  );
+  const documentFrameIds = React.useMemo(
+    () => documentSummary.pages.flatMap((page) => page.frames.map((frame) => frame.id)),
+    [documentSummary],
+  );
+
+  // ── 문서 콘텐츠 크기 추적 (다중 페이지 스프레드 포함) ────────────────
+  /**
+   * 문서 요소(`x-layout-document`)의 실제 콘텐츠 크기(mm).
+   *
+   * 문서 요소는 `layout()`에서 페이지 spread 배치에 맞춰 스스로 mm 단위 크기를
+   * 설정하므로(단일 페이지 = 문서 기준 크기, 다중 페이지 = 스프레드 전체 확장
+   * 크기), ResizeObserver로 그 박스를 관측하면 페이지 수와 무관하게 종이 박스·
+   * 줌 fit 계산에 필요한 실제 크기를 별도 산술 없이 얻는다. 관측 전에는 문서
+   * 기준 width/height로 폴백한다.
+   */
+  const [docContentSizeMm, setDocContentSizeMm] = React.useState<{ width: number; height: number } | null>(null);
+  React.useEffect(() => {
+    if (!resourcesReady) return;
+    const element = layoutPageRef.current;
+    if (!element) return;
+    const observer = new ResizeObserver((entries): void => {
+      const entry = entries[0];
+      if (!entry) return;
+      const nextWidthMm = entry.contentRect.width / MM_TO_PX;
+      const nextHeightMm = entry.contentRect.height / MM_TO_PX;
+      if (nextWidthMm <= 0 || nextHeightMm <= 0) return;
+      setDocContentSizeMm((prev) => {
+        if (prev !== null
+          && Math.abs(prev.width - nextWidthMm) < DOC_CONTENT_SIZE_EPSILON_MM
+          && Math.abs(prev.height - nextHeightMm) < DOC_CONTENT_SIZE_EPSILON_MM) {
+          return prev;
+        }
+        return { width: nextWidthMm, height: nextHeightMm };
+      });
+    });
+    observer.observe(element);
+    return () => { observer.disconnect(); };
+  }, [resourcesReady]);
+  const contentWidthMm = docContentSizeMm?.width ?? width;
+  const contentHeightMm = docContentSizeMm?.height ?? height;
+
+  // ── 줌/팬 ─────────────────────────────────────────────────────
+  const {
+    zoomMode,
+    setZoomMode,
+    customZoom,
+    setCustomZoom,
+    previewScale,
+    displayZoomPercent,
+    autoFitScale,
+    widthFitScale,
+    handlePanMouseDown,
+    isPanning,
+  } = useEditorZoom({
+    initialZoomMode,
+    initialCustomZoom,
+    width: contentWidthMm,
+    height: contentHeightMm,
+    previewScrollRef,
+    rootRef,
+    resourcesReady,
+    previewRef,
+  });
+
+  // ── 페이지 가상화 (스프레드 단위 마운트) ─────────────────────────
+  const {
+    ensureSpreadMounted,
+    ensureSpreadsMounted,
+  } = usePageMountManager({
+    documentRef: layoutPageRef,
+    scrollRef: previewScrollRef,
+    pageData,
+    editManager: editManagerForProvider,
+  });
+
+  React.useEffect(() => {
+    ensureMountedRef.current = (id: string): void => {
+      const pageId = findPageIdOf(documentDataRef.current, id);
+      if (pageId !== null) ensureSpreadMounted(pageId);
+    };
+  }, [ensureSpreadMounted]);
+
+  const resolveThreadPageId = React.useCallback((frameId: string): string | null => {
+    const doc = layoutPageRef.current;
+    const engine = doc?.engine;
+    if (!engine) return null;
+    for (const pe of engine.pageEngines) {
+      if (pe.findEngineById(frameId)) return pe.data.id ?? null;
+    }
+    return null;
+  }, []);
+
+  // ── 페이지 포커스 (다중 페이지 활성 페이지) ────────────────────────
+  const {
+    mode: pageFocusMode,
+    setMode: setPageFocusMode,
+    pages: focusPages,
+    activePageId,
+    activePageNumber,
+    selectedPageIds,
+    selectPage,
+    togglePageSelection,
+    extendPageSelection,
+    focusPage,
+    revealPage,
+  } = usePageFocus({
+    pageData,
+    editManager: editManagerForProvider,
+    layoutPageRef,
+    previewScrollRef,
+    previewScale,
+    initialPageFocus: initialEditorMetadata?.pageFocus,
+    ensurePageMounted: ensureSpreadMounted,
+  });
+
+  React.useEffect(() => {
+    activePageIdRef.current = activePageId;
+  }, [activePageId]);
+
+  /**
+   * 패널 셀 클릭 수정자 해석 — InDesign Pages panel 관례.
+   * 클릭 단일 선택, Ctrl/Cmd 토글, Shift 범위 선택.
+   */
+  const handlePageCellClick = React.useCallback((pageId: string, modifiers: { ctrl: boolean; shift: boolean }): void => {
+    if (modifiers.ctrl) togglePageSelection(pageId);
+    else if (modifiers.shift) extendPageSelection(pageId);
+    else {
+      selectPage(pageId);
+      revealPage(pageId);
+    }
+  }, [togglePageSelection, extendPageSelection, selectPage, revealPage]);
+
+  /**
+   * 포커스 페이지 요소를 반환한다 (페이지 범위 명령의 대상).
+   * 포커스가 없거나 무효면 첫 페이지로 폴백한다 — 빈 문서면 null.
+   */
+  const getActivePageElement = React.useCallback((): LayoutPageElement | null => {
+    const doc = layoutPageRef.current;
+    if (!doc) return null;
+    if (activePageId !== null) {
+      // 패널 수동 지정 등 원거리 포커스 페이지는 가상화로 parked일 수 있다 —
+      // 스프레드 마운트 보장 후 items에서 조회한다.
+      ensureSpreadMounted(activePageId);
+      const found = doc.items.find((page) => page.id === activePageId);
+      if (found) return found;
+    }
+    // 폴백(포커스 무효·미설정)도 첫 페이지의 스프레드를 마운트 보장한다.
+    const firstPageId = focusPages[0]?.id;
+    if (firstPageId !== undefined) ensureSpreadMounted(firstPageId);
+    return doc.items[0] ?? null;
+  }, [activePageId, ensureSpreadMounted, focusPages]);
+
+  useToolbarScrollCompensation({ toolbarRef, scrollRef: previewScrollRef });
+
+  /**
+   * `initialEditorMetadata`의 스크롤 위치를 복원한다.
+   * 리소스가 준비되고 문서가 렌더링된 후에만 의미가 있으므로
+   * `resourcesReady`가 true가 될 때 실행한다.
+   * 마운트 시점에만 실행하기 위해 `initialEditorMetadata`를 ref로 보관한다.
+   */
+  const initialScrollPositionRef = React.useRef(initialEditorMetadata?.scrollPosition);
+  React.useEffect(() => {
+    if (!resourcesReady) return;
+    const scroll = initialScrollPositionRef.current;
+    if (!scroll) return;
+    const container = previewScrollRef.current;
+    if (!container) return;
+    // Use requestAnimationFrame to ensure the layout has been painted
+    // before we attempt to restore scroll position.
+    const rafId = requestAnimationFrame(() => {
+      container.scrollLeft = scroll.scrollLeft;
+      container.scrollTop = scroll.scrollTop;
+    });
+    initialScrollPositionRef.current = undefined;
+    return () => cancelAnimationFrame(rafId);
+  }, [resourcesReady]);
+
+  /**
+   * 네이티브 wheel 이벤트 핸들러에서 최신 표시 배율을 참조하기 위한 ref.
+   * 이벤트 리스너 재등록 없이 항상 최신 상태를 읽기 위한 패턴이다.
+   */
+  const displayZoomPercentRef = React.useRef(displayZoomPercent);
+  displayZoomPercentRef.current = displayZoomPercent;
+
+  // ── 클립보드/삭제 ─────────────────────────────────────────────
+  const {
+    handleCopy,
+    handleCut,
+    handlePaste,
+    handleDeleteSelectedLayouts,
+    deleteConfirmOpen,
+    setDeleteConfirmOpen,
+  } = useEditorClipboard({
+    editManagerRef,
+    syncPageDataFromElement,
+    pushSnapshot,
+  });
+
+  // ── 선택 파생 스타일 ───────────────────────────────────────────
+  const {
+    selectedLayouts,
+    selectedLayoutsRef,
+    selectionTextStyle,
+    selectionParagraphStyle,
+    selectionFrameStyle,
+    selectionImageStyle,
+    selectionTdStyle,
+    selectedTds,
+    setSelectionTextStyle,
+    setSelectionParagraphStyle,
+    setSelectionColumnSetting,
+    setSelectionEditableWidth,
+    setSelectionTdStyle,
+    recomputeSelectionFrameStyle,
+    recomputeSelectionImageStyle,
+    recomputeSelectionTdStyle,
+  } = useEditorSelectionStyle({ editManagerRef });
+
+  const lockupActions = useLockupActions(editManagerRef, selectedLayouts);
+
+  /**
+   * 외부 ref에게 노출되는 imperative handle.
+   * 저장·교정출력·강판·개판 등 필요한 시점에 호출하면 최신 pageData를
+   * 동기적으로 추출하여 반환한다. 대기 중인 rAF 동기화나 textChange debounce가
+   * 있으면 취소 후 즉시 element.data를 읽어 항상 최종 편집본을 보장한다.
+   */
+  React.useImperativeHandle(ref, (): LayoutEditorHandle => ({
+    getPageData: (): DocumentData | null => {
+      const element = layoutPageRef.current;
+      if (!element) return null;
+      if (pendingSyncRafRef.current !== null) {
+        cancelAnimationFrame(pendingSyncRafRef.current);
+        pendingSyncRafRef.current = null;
+        dirtyDataRef.current = false;
+      }
+      if (textDebounceTimerRef.current !== null) {
+        clearTimeout(textDebounceTimerRef.current);
+        textDebounceTimerRef.current = null;
+        textDebouncingRef.current = false;
+      }
+      const currentData = readElementDataSafe(element);
+      lastSyncedElementDataRef.current = currentData;
+      setDocumentData(currentData);
+      // 다중 페이지 문서의 모든 페이지를 그대로 반환한다 — `pages[0]`만 반환하면
+      // 2번째 이후 페이지가 유실된다. 역할 강제 잠금은 로드 시 재계산되므로
+      // 저장 데이터에서는 제거하고, 사용자 잠금만 문서에 남긴다.
+      const pages = (currentData.pages ?? []).map((page) => ({
+        ...page,
+        ...(Array.isArray(page.children) && {
+          children: stripRoleForcedLocks(page.children, role, userLockedFrameIdsRef.current),
+        }),
+      }));
+      return { ...currentData, pages };
+    },
+    getEditorMetadata: (): EditorMetadata => {
+      const scrollContainer = previewScrollRef.current;
+      const sidebarTab = sidebarRef.current?.getActiveTab();
+      const selectedIds = selectedLayoutsRef.current
+        .map((l) => l.id)
+        .filter((id): id is string => typeof id === 'string' && id.length > 0);
+
+      const metadata: EditorMetadata = {
+        toolbarMode: toolbarModeRef.current,
+        selectedElementIds: selectedIds,
+        zoom: {
+          mode: zoomMode,
+          customZoom,
+        },
+        scrollPosition: scrollContainer
+          ? { scrollLeft: scrollContainer.scrollLeft, scrollTop: scrollContainer.scrollTop }
+          : undefined,
+        sidebarOpen,
+        sidebarTab,
+        panelStates,
+        pageFocus: {
+          mode: pageFocusMode,
+          pageId: activePageId,
+          pageNumber: activePageNumber,
+        },
+        snapEnabled,
+        showPlaceholderBorders,
+        showThreadConnectors,
+      };
+      return metadata;
+    },
+  }), [readElementDataSafe, role, zoomMode, customZoom, sidebarOpen, panelStates, snapEnabled, showPlaceholderBorders, showThreadConnectors, selectedLayoutsRef, pageFocusMode, activePageId, activePageNumber]);
+
+  // ── Popover/툴바 change 핸들러 ─────────────────────────────────
+  const {
+    handlePopoverTextStyleChange,
+    handleToolbarTextStyleChange,
+    handlePopoverParagraphStyleChange,
+    handlePopoverColumnSettingChange,
+    handlePopoverFrameStyleChange,
+    handleZIndexOrderChange,
+    handlePopoverImageStyleChange,
+    handlePopoverTdStyleChange,
+  } = useEditorDialogHandlers({
+    selectedLayouts,
+    editManagerRef,
+    syncPageDataFromElement,
+    pushSnapshot,
+    recomputeSelectionFrameStyle,
+    recomputeSelectionImageStyle,
+    setSelectionTextStyle,
+    setSelectionParagraphStyle,
+    setSelectionColumnSetting,
+    setSelectionEditableWidth,
+    selectedTds,
+    setSelectionTdStyle,
+  });
+
+  /**
+   * 툴바 Select 드롭다운이 닫힐 때 텍스트 편집 포커스를 복원한다.
+   *
+   * 브라우저 blur(Select가 포커스를 가져가는 등)는 `_onBlur`만 발화하고
+   * `_releaseFocus`는 호출하지 않아 `_focusedController`가 유지된다 —
+   * 따라서 닫힘 시점에 `focusedTextFrame`가 여전히 마지막 텍스트 편집
+   * 대상이고, 커서도 컨트롤러에 보존되어 있다. 이를 그대로
+   * `focusTextFrame`에 넘겨 textarea 포커스와 커서를 복원한다.
+   * `focusedTextFrame`가 null이면(텍스트 편집을 한 적이 없음) 복원하지 않는다.
+   *
+   * Select 닫힘 후 FloatingFocusManager의 returnFocus가 트리거(버튼)로
+   * 포커스를 되돌려 우리 복원을 덮어쓴다 — 그래서 다음 프레임으로 지연한다.
+   */
+  const handleSelectCloseRestoreFocus = React.useCallback((): void => {
+    const manager = editManagerRef.current;
+    if (!manager) return;
+    const textFrame = manager.focusedTextFrame;
+    if (textFrame === null) return;
+    const cursorOffset = manager.cursorOffset ?? 0;
+    window.setTimeout(() => {
+      manager.focusTextFrame(textFrame, { cursorOffset });
+    });
+  }, [editManagerRef]);
+
+  const {
+    cellBlockActive,
+    canMerge,
+    canUnmerge,
+    canEqualize,
+    insertRowAbove,
+    insertRowBelow,
+    insertColLeft,
+    insertColRight,
+    deleteRow: deleteTableRow,
+    deleteCol: deleteTableCol,
+    merge: mergeCells,
+    unmerge: unmergeCell,
+    equalizeColWidth,
+    equalizeRowHeight,
+    selectedCellCount,
+    applyTableBorder,
+    applyTableDiagonalAction,
+  } = useEditorTableActions({
+    editManagerRef,
+    syncPageDataFromElement,
+    pushSnapshot,
+  });
+
+  const handleApplyTableBorder = React.useCallback(
+    (side: TableBorderSide, face: TableBorderFaceValue): void => {
+      applyTableBorder(side, face);
+      recomputeSelectionTdStyle(selectedLayouts);
+    },
+    [applyTableBorder, recomputeSelectionTdStyle, selectedLayouts],
+  );
+
+  const handleApplyTableDiagonal = React.useCallback(
+    (side: TableDiagonalSide, width: number, color: string | undefined): void => {
+      applyTableDiagonalAction(side, width, color);
+      recomputeSelectionTdStyle(selectedLayouts);
+    },
+    [applyTableDiagonalAction, recomputeSelectionTdStyle, selectedLayouts],
+  );
+
+  const handleFrameDimensionChange = React.useCallback(
+    (field: 'x' | 'y' | 'w' | 'h', value: number): void => {
+      if (lockupActions.hasLockupMember) return;
+      const frames = selectedLayouts.filter((l): l is LayoutFrameElement => l instanceof LayoutFrameElement);
+      if (frames.length < 1) return;
+      for (const frame of frames) {
+        switch (field) {
+          case 'x': frame.left = value; break;
+          case 'y': frame.top = value; break;
+          case 'w': {
+            // 걸침 정적 프레임의 단수 편집은 총단수 의미다(B-26). 소유 잔여는
+            // left가 결정하므로 초과분이 건넌 면(destWidth)에 반영되고, 총단수가
+            // 소유 잔여 이하로 줄면 걸침이 해소된다.
+            const span = frame.engine?.crossPageSpan;
+            const parentModel = frame.parentModel;
+            if (span?.totalColumns !== undefined && parentModel && (frame.position ?? 'static') === 'static') {
+              const ownerCols = Math.max(1, parentModel.columnCount - frame.left);
+              if (value > ownerCols) {
+                const cp = frame.crossPage ?? { direction: 'next' as const, destCount: 1, destWidth: 1 };
+                frame.crossPage = { ...cp, destWidth: value - ownerCols };
+              } else {
+                frame.crossPage = undefined;
+                frame.width = value;
+              }
+            } else {
+              frame.width = value;
+            }
+            break;
+          }
+          case 'h': frame.height = value; break;
+        }
+      }
+      syncPageDataFromElement();
+      pushSnapshot();
+      recomputeSelectionFrameStyle(selectedLayouts);
+    },
+    [selectedLayouts, syncPageDataFromElement, pushSnapshot, recomputeSelectionFrameStyle, lockupActions.hasLockupMember],
+  );
+
+  const handlePaddingChange = React.useCallback(
+    (field: 'pt' | 'pr' | 'pb' | 'pl', value: number): void => {
+      if (lockupActions.hasLockupMember) return;
+      const frames = selectedLayouts.filter((l): l is LayoutFrameElement => l instanceof LayoutFrameElement);
+      if (frames.length < 1) return;
+      for (const frame of frames) {
+        switch (field) {
+          case 'pt': frame.paddingTop = value; break;
+          case 'pr': frame.paddingRight = value; break;
+          case 'pb': frame.paddingBottom = value; break;
+          case 'pl': frame.paddingLeft = value; break;
+        }
+      }
+      syncPageDataFromElement();
+      pushSnapshot();
+      recomputeSelectionFrameStyle(selectedLayouts);
+    },
+    [selectedLayouts, syncPageDataFromElement, pushSnapshot, recomputeSelectionFrameStyle, lockupActions.hasLockupMember],
+  );
+
+  React.useEffect(() => {
+    if (!editManagerRef.current) return;
+    const manager = editManagerRef.current;
+    manager.snapEnabled = snapEnabled;
+  }, [snapEnabled]);
+
+  React.useEffect(() => {
+    if (!editManagerRef.current) return;
+    const manager = editManagerRef.current;
+    manager.showPlaceholderBorders = showPlaceholderBorders;
+  }, [showPlaceholderBorders]);
+
+  React.useEffect(() => {
+    if (!editManagerForProvider) return;
+    editManagerForProvider.showThreadConnectors = showThreadConnectors;
+  }, [editManagerForProvider, showThreadConnectors]);
+
+  React.useEffect(() => {
+    toolbarModeRef.current = toolbarMode;
+  }, [toolbarMode]);
+
+  React.useEffect(() => {
+    if (!resourcesReady) return;
+    resetHistory();
+  }, [initialPageData, resourcesReady, resetHistory]);
+
+  React.useEffect(() => {
+    const { insertMode, layoutEditMode, textEditMode, imageEditMode } = resolveEditState(toolbarMode, ctrlPressed, tableRows, tableCols, tableFillCells);
+    if (!editManagerRef.current) return;
+    const manager = editManagerRef.current;
+    manager.layoutEditMode = layoutEditMode;
+    manager.textEditMode = textEditMode;
+    manager.imageEditMode = imageEditMode;
+    manager.insertMode = insertMode;
+  }, [toolbarMode, ctrlPressed, tableRows, tableCols, tableFillCells]);
+
+  /**
+   * `modeChange` 이벤트를 구독하여 툴바 외부 조작(단락 더블클릭으로 인한 텍스트
+   * 편집 모드 진입, ESC로 인한 삽입 취소, `deactivateAll()` 등)에 의해 모드가
+   * 전환된 경우 툴바 UI 상태(`toolbarMode`/`ctrlPressed`)를 동기화한다.
+   *
+   * 툴바 클릭으로 인한 모드 전환은 위 effect가 먼저 `EditManager` 상태를
+   * 반영하므로, 이 리스너에서 계산된 모드가 현재 `toolbarMode`와 동일하면
+   * setState를 건너뛰어 불필요한 리렌더/루프를 방지한다.
+   */
+  React.useEffect(() => {
+    if (!editManagerRef.current) return;
+    const manager = editManagerRef.current;
+    const handleModeChange = (event: EditManagerEvent): void => {
+      const next = event.mode;
+      if (!next) return;
+      const resolved = resolveToolbarModeFromModeState(next);
+      setToolbarMode((prev) => {
+        if (prev === resolved.mode) return prev;
+        return resolved.mode;
+      });
+      if (resolved.ctrlPressed !== undefined) {
+        setCtrlPressed((prev) => (prev === resolved.ctrlPressed ? prev : resolved.ctrlPressed as boolean));
+      }
+    };
+    manager.addEventListener('modeChange', handleModeChange);
+    return () => {
+      manager.removeEventListener('modeChange', handleModeChange);
+    };
+  }, []);
+
+  /**
+   * 텍스트 편집 모드 활성 시 role/id 필터가 비어있으면 모든 textFrame가
+   * 비활성화된다 ("모두 허용하지 않음 규칙"). LayoutEditor는 role/id 기반
+   * 제한 없이 텍스트 편집을 허용하므로, mount시 `null`로 초기화하여
+   * 모든 role의 textFrame를 편집 가능 상태로 둔다.
+   */
+  React.useEffect(() => {
+    if (!editManagerRef.current) return;
+    const manager = editManagerRef.current;
+    manager.setEditableTextRoles(null);
+    return () => {
+      manager.setEditableTextRoles(null);
+    };
+  }, []);
+
+  React.useEffect(() => {
+    if (!editManagerRef.current) return;
+    const rootId = resolveEditableRootId(pageData, role);
+    editManagerRef.current.setEditableRootId(rootId);
+  }, [pageData, role]);
+
+  const insertContextMenu = useInsertContextMenu({
+    syncPageDataFromElement,
+    recomputeSelectionFrameStyle,
+    role,
+  });
+
+  const editorContextMenu = useEditorContextMenu({
+    editManager: editManagerRef,
+    rootRef,
+    selectedLayoutsRef,
+    syncPageDataFromElement,
+    pushSnapshot,
+    recomputeSelectionFrameStyle,
+    role,
+    isReady: resourcesReady,
+    onDeleteRequest: () => setDeleteConfirmOpen(true),
+    onZIndexOrderChange: handleZIndexOrderChange,
+    canMerge,
+    canUnmerge,
+    canEqualize,
+    onMerge: mergeCells,
+    onUnmerge: unmergeCell,
+    onEqualizeColWidth: equalizeColWidth,
+    onEqualizeRowHeight: equalizeRowHeight,
+    ...(onSavePattern !== undefined && { onSavePattern }),
+    pageData,
+    ensureSpreadMounted,
+    resolveThreadPageId,
+  });
+
+  const closeAllContextMenus = React.useCallback((): void => {
+    insertContextMenu.onClose();
+    editorContextMenu.onClose();
+  }, [insertContextMenu, editorContextMenu]);
+
+  const handleUndo = React.useCallback((): void => {
+    closeAllContextMenus();
+    flushPendingMutations();
+    undo();
+    revisionRef.current += 1;
+    layoutSessionClientRef.current?.notifyEditorChanged();
+    // restoreSnapshot이 element.data를 동기적으로 갱신하므로,
+    // undo 직후 React pageData state를 동기화한다.
+    // 이렇게 하지 않으면 저장 시 undo 이전의 stale한 pageData가 저장된다.
+    syncPageDataFromElement();
+    setThreadRevision((v) => v + 1);
+  }, [closeAllContextMenus, flushPendingMutations, undo, syncPageDataFromElement]);
+
+  React.useEffect(() => {
+    undoRef.current = handleUndo;
+    lastSnapshotRef.current = getLastSnapshot;
+  }, [handleUndo, getLastSnapshot]);
+
+  const handleRedo = React.useCallback((): void => {
+    closeAllContextMenus();
+    flushPendingMutations();
+    redo();
+    revisionRef.current += 1;
+    layoutSessionClientRef.current?.notifyEditorChanged();
+    // restoreSnapshot이 element.data를 동기적으로 갱신하므로,
+    // redo 직후 React pageData state를 동기화한다.
+    // 이렇게 하지 않으면 저장 시 redo 이전의 stale한 pageData가 저장된다.
+    syncPageDataFromElement();
+    setThreadRevision((v) => v + 1);
+  }, [closeAllContextMenus, flushPendingMutations, redo, syncPageDataFromElement]);
+
+  React.useEffect(() => {
+    const isUndoShortcut = (e: KeyboardEvent): boolean =>
+      (e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z' && !e.shiftKey;
+    const isRedoShortcut = (e: KeyboardEvent): boolean =>
+      (e.ctrlKey || e.metaKey) && (e.key === 'y' || (e.key.toLowerCase() === 'z' && e.shiftKey));
+
+    const isEditableTarget = (target: EventTarget | null): boolean => {
+      const active = target instanceof Element ? target : null;
+      return active instanceof HTMLInputElement
+        || active instanceof HTMLTextAreaElement
+        || active instanceof HTMLSelectElement
+        || (active instanceof HTMLElement && active.isContentEditable);
+    };
+
+    const handleKeyDown = (e: KeyboardEvent): void => {
+      if (!isUndoShortcut(e) && !isRedoShortcut(e)) return;
+      const manager = editManagerRef.current;
+      // 레이아웃 단락 편집 중(focusedTextFrame)에도 문서 단위 undo를 실행한다(기존 동작).
+      // 그 외 입력 필드(다이얼로그 등)에서는 브라우저 native undo가 우선한다.
+      if (!manager?.focusedTextFrame && isEditableTarget(e.target)) return;
+      e.preventDefault();
+      if (isUndoShortcut(e)) handleUndo();
+      else handleRedo();
+    };
+
+    window.addEventListener('keydown', handleKeyDown, true);
+    return () => window.removeEventListener('keydown', handleKeyDown, true);
+  }, [handleUndo, handleRedo, editManagerRef]);
+
+  /**
+   * 지면 편집 영역(preview) 클릭 시 상단 툴바·좌측 모드 툴바·우측 사이드바의
+   * input/button에서 blur하여 포커스를 해제한다.
+   *
+   * mousedown이 편집 영역 내부에서 발생한 경우에만 blur하고,
+   * 툴바·사이드바·모드 툴바 내부에서 발생한 클릭은 무시한다.
+   * rootRef 내의 모든 UI 패널에 포커스가 있을 수 있으므로
+   * activeElement가 rootRef 내부에 속해 있으면 blur한다.
+   */
+  React.useEffect(() => {
+    const handleMouseDown = (e: MouseEvent): void => {
+      const root = rootRef.current;
+      const preview = previewRef.current;
+      if (!root || !preview) return;
+      if (!preview.contains(e.target as Node)) return;
+      const active = document.activeElement;
+      if (active instanceof HTMLElement && root.contains(active) && active !== root) {
+        active.blur();
+      }
+    };
+    document.addEventListener('mousedown', handleMouseDown, true);
+    return () => document.removeEventListener('mousedown', handleMouseDown, true);
+  }, []);
+
+  /**
+   * 좌측 툴바 모드 변경을 가로채 필요한 전처리를 수행하는 wrapper.
+   *
+   * `'draw-table'` 모드 요청 시 즉시 모드를 전환하지 않고 먼저 행/열 입력
+   * 다이얼로그를 연다. 사용자가 다이얼로그에서 행/열을 확정하면 그 때
+   * `tableRows`/`tableCols` state를 갱신하고 `setToolbarMode('draw-table')`로
+   * 실제 삽입 모드로 전환한다. 다이얼로그 취소 시에는 모드 전환을 하지 않는다.
+   *
+   * 그 외 모드는 그대로 `setToolbarMode`에 위임한다.
+   *
+   * @param next - 전환하려는 툴바 모드
+   */
+  const handleToolbarModeChange = React.useCallback((next: ToolbarMode): void => {
+    if (next === 'draw-table') {
+      setTableInsertDialogOpen(true);
+      return;
+    }
+    setToolbarMode(next);
+  }, []);
+
+  // ── 키보드 단축키 ─────────────────────────────────────────────
+  const handleToggleThreadConnectors = React.useCallback((): void => {
+    setShowThreadConnectors((prev) => !prev);
+    onDirtyChange?.();
+  }, [onDirtyChange]);
+
+  const resolveThreadParaId = React.useCallback((): string | null => {
+    const layout = selectedLayoutsRef.current[0];
+    if (!layout || layout.localName !== 'x-layout-frame') return null;
+    const para = layout.querySelector('x-layout-text-frame');
+    return para?.id || null;
+  }, []);
+
+  const handleThreadUnlink = React.useCallback((): void => {
+    const manager = editManagerRef.current;
+    const frameId = resolveThreadParaId();
+    if (manager && frameId) manager.unlinkTextFrame(frameId);
+  }, [resolveThreadParaId]);
+
+  const handleThreadSplit = React.useCallback((): void => {
+    const manager = editManagerRef.current;
+    const frameId = resolveThreadParaId();
+    if (manager && frameId) manager.splitThread(frameId, 'after');
+  }, [resolveThreadParaId]);
+
+  const handleThreadLinkSelected = React.useCallback((): void => {
+    const manager = editManagerRef.current;
+    const frames = selectedLayoutsRef.current.filter((layout) => layout.localName === 'x-layout-frame');
+    if (!manager || frames.length < 2) return;
+    // 선택 순서(selectedLayouts 배열 순서)를 그대로 사용한다 — DOM 트리 순서로
+    // 정렬하면 "선택 순서대로 연결" 라벨과 달리 하단→상단 역방향 연결이 불가능하다.
+    for (let i = 1; i < frames.length; i++) {
+      const ok = manager.linkTextFrames(
+        frames[i - 1] as unknown as LayoutFrameElement,
+        frames[i] as unknown as LayoutFrameElement,
+      );
+      // 거절(target-has-content 등) 시 이후 프레임을 계속 연결하면 엉뚱한
+      // 별개 스레드가 만들어지므로 중단한다.
+      if (!ok) break;
+    }
+  }, []);
+
+  const handleThreadConfirm = React.useCallback((): void => {
+    const manager = editManagerRef.current;
+    if (manager && threadConfirm) {
+      manager.linkTextFrames(threadConfirm.sourceId, threadConfirm.targetId, { force: true });
+    }
+    setThreadConfirm(null);
+  }, [editManagerRef, threadConfirm]);
+
+  useEditorKeyboard({
+    editManagerRef,
+    selectedLayoutsRef,
+    setToolbarMode: handleToolbarModeChange,
+    setCtrlPressed,
+    displayZoomPercentRef,
+    setCustomZoom,
+    setZoomMode,
+    handleCopy,
+    handleCut,
+    handlePaste,
+    handleZIndexOrderChange,
+    setDeleteConfirmOpen,
+    deleteConfirmOpen,
+    onToggleThreadConnectors: handleToggleThreadConnectors,
+    ensureSpreadMounted,
+    resolveThreadPageId,
+  });
+
+  React.useEffect(() => {
+    if (!editManagerRef.current) return;
+    const manager = editManagerRef.current;
+    const handleInsert = (event: EditManagerEvent): void => {
+      if (event.canceled) return;
+      const element = event.element as LayoutFrameElement | undefined;
+      if (!element) return;
+
+      if (!persistentDrawModeRef.current) {
+        if (element.contentType === 'text-frame') {
+          setToolbarMode('text-edit');
+        } else {
+          setToolbarMode('layout-edit');
+        }
+      }
+      queueMicrotask(() => {
+        manager.selectLayout(element);
+      });
+
+      insertContextMenu.openForInsertedElement(element);
+    };
+    const handleInsertCancel = (): void => {
+      // 취소 동작에서는 insert 모드를 유지한다 (handleInsert와 달리 모드 전환하지 않음).
+    };
+    manager.addEventListener('insert', handleInsert);
+    manager.addEventListener('insertCancel', handleInsertCancel);
+    return () => {
+      manager.removeEventListener('insert', handleInsert);
+      manager.removeEventListener('insertCancel', handleInsertCancel);
+    };
+  }, [role, insertContextMenu]);
+
+  React.useEffect(() => {
+    if (!editManagerRef.current) return;
+    const manager = editManagerRef.current;
+
+    /**
+     * element.data 추출 → setDocumentData → pushSnapshot 파이프라인.
+     * onDocumentDataChange는 제거되었다 — 외부에서 데이터가 필요하면
+     * ref.current.getPageData()를 호출한다.
+     *
+     * element.data getter는 engine.extractData에 위임하므로, 엔진이 dirty
+     * 상태(textFrame.data setter 후 scheduleRender가 아직 실행되지 않은 경우 등)면
+     * createDirtyError가 throw된다. 이를 방지하기 위해 먼저 element.layout()을
+     * 호출하여 전체 엔진 트리를 동기적으로 clean 상태로 만든다.
+     */
+    const scheduleDataSync = (): void => {
+      const element = layoutPageRef.current;
+      if (!element) return;
+      const currentData = readElementDataSafe(element);
+      lastSyncedElementDataRef.current = currentData;
+      setDocumentData(currentData);
+      pushSnapshot(currentData);
+      onDirtyChange?.();
+    };
+
+    const flushDataSync = (): void => {
+      pendingSyncRafRef.current = null;
+      if (!dirtyDataRef.current) return;
+      dirtyDataRef.current = false;
+      scheduleDataSync();
+    };
+
+    /**
+     * textChange debounce flush: 2초 대기 후 한 번만 실행.
+     * 타이핑 중 매 키스트로크마다 element.data를 추출하는 부하를 회피한다.
+     */
+    const flushTextDebounce = (): void => {
+      textDebounceTimerRef.current = null;
+      textDebouncingRef.current = false;
+      scheduleDataSync();
+    };
+
+    /**
+     * textChange: 2초 debounce 후 pushSnapshot.
+     * debounce 대기 중 비텍스트 mutation이 들어오면 즉시 flush 후 처리.
+     *
+     * dirty 신호: debounce 대기 즉시 발화한다. flush는 2초 후에 일어나므로,
+     * dirty 신호도 debounce에 맞추면 타이핑 직후 탭 이동 시 beforeunload 가드
+     * (`enableBeforeUnload: () => isDirty`)가 작동하지 않아 변경사항이 유실된다.
+     */
+    const handleTextChange = (): void => {
+      if (isRestoringRef.current) return;
+      if (isMutationBatching()) return;
+      // 대기 중인 rAF가 있으면 취소하고 debounce로 전환
+      if (pendingSyncRafRef.current !== null) {
+        cancelAnimationFrame(pendingSyncRafRef.current);
+        pendingSyncRafRef.current = null;
+        dirtyDataRef.current = false;
+      }
+      // 기존 debounce 타이머가 있으면 연장
+      if (textDebounceTimerRef.current !== null) {
+        clearTimeout(textDebounceTimerRef.current);
+      }
+      textDebouncingRef.current = true;
+      textDebounceTimerRef.current = setTimeout(flushTextDebounce, TEXT_DEBOUNCE_MS);
+      onDirtyChange?.();
+    };
+
+    /**
+     * 비텍스트 mutation: 즉시 실행.
+     * textChange debounce가 대기 중이면 먼저 flush하여 타이핑 분량을 보존.
+     */
+    const handleMutation = (event: EditManagerEvent): void => {
+      if (isRestoringRef.current) return;
+      if (event.canceled) return;
+      if (isMutationBatching()) return;
+      // textChange debounce가 대기 중이면 즉시 flush
+      if (textDebouncingRef.current) {
+        if (textDebounceTimerRef.current !== null) {
+          clearTimeout(textDebounceTimerRef.current);
+          textDebounceTimerRef.current = null;
+        }
+        textDebouncingRef.current = false;
+        scheduleDataSync();
+      }
+      if (pendingSyncRafRef.current !== null) {
+        dirtyDataRef.current = true;
+        return;
+      }
+      scheduleDataSync();
+      pendingSyncRafRef.current = requestAnimationFrame(flushDataSync);
+    };
+
+    const handleFramePropertyChange = (event: EditManagerEvent): void => {
+      if (isRestoringRef.current) return;
+      if (event.canceled) return;
+      if (isMutationBatching()) return;
+      const prop = event.framePropertyDetail?.property;
+      // 잠금은 유닛(lockup) 단위 다중 프레임 변경이 한 틱에 발생한다. 즉시
+      // 스냅샷을 만들면 첫 멤버만 잠긴 중간 상태가 undo 스택에 남으므로,
+      // dirty만 즉시 올리고 데이터 동기화/스냅샷은 다음 rAF로 모아 1스텝으로 기록한다.
+      if (prop === 'lock') {
+        dirtyDataRef.current = true;
+        if (pendingSyncRafRef.current === null) {
+          pendingSyncRafRef.current = requestAnimationFrame(flushDataSync);
+        }
+        onDirtyChange?.();
+        return;
+      }
+      // textChange debounce가 대기 중이면 즉시 flush
+      if (textDebouncingRef.current) {
+        if (textDebounceTimerRef.current !== null) {
+          clearTimeout(textDebounceTimerRef.current);
+          textDebounceTimerRef.current = null;
+        }
+        textDebouncingRef.current = false;
+        scheduleDataSync();
+      }
+
+      if (pendingSyncRafRef.current !== null) {
+        dirtyDataRef.current = true;
+      } else {
+        scheduleDataSync();
+        pendingSyncRafRef.current = requestAnimationFrame(flushDataSync);
+      }
+
+      if (prop === 'zIndex' || prop === 'role' || prop === 'priority') {
+        const current = selectedLayoutsRef.current;
+        if (current.length > 0) {
+          recomputeSelectionFrameStyle(current);
+        }
+      }
+      // 표시/숨김은 스레드 가용 용량·오버셋 상태를 바꾼다 — 칩을 재파생한다.
+      if (prop === 'visible') {
+        setThreadRevision((v) => v + 1);
+      }
+    };
+    const handleThreadChange = (event: EditManagerEvent): void => {
+      if (event.threadChangeDetail?.kind === 'reject') {
+        const reason = event.threadChangeDetail.reason;
+        if (reason === 'target-has-content' && event.threadChangeDetail.sourceId && event.threadChangeDetail.targetId) {
+          setThreadConfirm({
+            sourceId: event.threadChangeDetail.sourceId,
+            targetId: event.threadChangeDetail.targetId,
+          });
+          return;
+        }
+        const messages: Record<string, string> = {
+          'target-threaded': '대상 프레임이 이미 다른 스레드에 연결되어 있습니다.',
+          'same-story': '이미 같은 스레드에 속한 프레임입니다.',
+          self: '같은 프레임끼리는 연결할 수 없습니다.',
+          locked: '잠긴 프레임은 연결할 수 없습니다.',
+          'not-found': '프레임을 찾을 수 없습니다.',
+          invalid: '잘못된 연결 위치입니다.',
+        };
+        console.warn(`[스레드 연결 실패] ${messages[reason ?? ''] ?? reason ?? '알 수 없는 사유'}`);
+        return;
+      }
+      handleMutation(event);
+      setThreadRevision((v) => v + 1);
+    };
+    const handleZOrderChange = (event: EditManagerEvent): void => {
+      handleMutation(event);
+      const current = selectedLayoutsRef.current;
+      if (current.length > 0) {
+        recomputeSelectionFrameStyle(current);
+      }
+    };
+
+    manager.addEventListener('textChange', handleTextChange);
+    manager.addEventListener('layoutMove', handleMutation);
+    manager.addEventListener('layoutResize', handleMutation);
+    manager.addEventListener('layoutAdd', handleMutation);
+    manager.addEventListener('layoutRemove', handleMutation);
+    manager.addEventListener('framePropertyChange', handleFramePropertyChange);
+    manager.addEventListener('threadChange', handleThreadChange);
+
+    manager.addEventListener('lockupChange', handleMutation);
+    manager.addEventListener('zOrderChange', handleZOrderChange);
+
+    return () => {
+      manager.removeEventListener('textChange', handleTextChange);
+      manager.removeEventListener('layoutMove', handleMutation);
+      manager.removeEventListener('layoutResize', handleMutation);
+      manager.removeEventListener('layoutAdd', handleMutation);
+      manager.removeEventListener('layoutRemove', handleMutation);
+      manager.removeEventListener('framePropertyChange', handleFramePropertyChange);
+      manager.removeEventListener('threadChange', handleThreadChange);
+      manager.removeEventListener('lockupChange', handleMutation);
+      manager.removeEventListener('zOrderChange', handleZOrderChange);
+      if (pendingSyncRafRef.current !== null) {
+        cancelAnimationFrame(pendingSyncRafRef.current);
+        pendingSyncRafRef.current = null;
+      }
+      if (textDebounceTimerRef.current !== null) {
+        clearTimeout(textDebounceTimerRef.current);
+        textDebounceTimerRef.current = null;
+      }
+    };
+  }, [onDirtyChange, pushSnapshot, recomputeSelectionFrameStyle, isRestoringRef, selectedLayoutsRef]);
+
+  React.useEffect(() => {
+    const colorRegistry = ColorRegistry.getInstance();
+    const fontLoader = FontLoader.getInstance();
+    if (resourcesReady) return;
+    void (async () => {
+      try {
+        await colorRegistry.init();
+        await fontLoader.init();
+      } catch {
+        // Managers may fail to load resources in dev; that's acceptable for now
+      }
+      setResourcesReady(true);
+    })();
+  }, []);
+
+  React.useEffect(() => () => { EditorResourceRegistry.releaseImageCache(); }, []);
+
+  /**
+   * CSS `transform: scale(previewScale)`이 적용된 환경에서 mouse clientX/Y가
+   * 변환된 픽셀 단위로 들어오므로, `EditManager`의 `screenPxToMm`/`screenDeltaToMm`이
+   * `originalPpm * scale`을 사용해 mm을 정확히 환산하도록 보정 계수를 전달한다.
+   * 텍스트 편집은 `getBoundingClientRect()`를 사용하므로 scale 보정과 무관.
+   */
+  React.useEffect(() => {
+    if (!editManagerRef.current) return;
+    editManagerRef.current.setScale(previewScale);
+  }, [previewScale]);
+
+  React.useEffect(() => {
+    if (!editManagerRef.current) return;
+    return () => {
+      const manager = editManagerRef.current;
+      if (manager) {
+        manager.reset();
+        manager.reattachControllers();
+      }
+    };
+  }, []);
+
+  const handlePageSettingConfirm = React.useCallback(
+    (column: ColumnSetting, text: TextStyleSetting, textFrame: ParagraphStyleSetting): void => {
+      setColumnSetting(column);
+      setTextStyle(text);
+      setParagraphStyle(textFrame);
+
+      const element = layoutPageRef.current;
+      if (!element) return;
+      // 다중 선택 대상엔 원거리(parked) 페이지가 포함될 수 있다 — 스프레드 단위로
+      // 마운트를 보장한 뒤 items에서 조회한다. 전부 무효일 때의 폴백 대상
+      // (활성/첫 페이지)은 getActivePageElement가 보장한다.
+      ensureSpreadsMounted(pageSettingTargetIds);
+      // 다이얼로그 열림 시점의 대상(다중 선택 우선, 폴백 포커스)에 일괄 적용한다.
+      // 대상 id가 무효화된 경우(undo 등) 존재하는 페이지만 적용하고,
+      // 전부 무효면 포커스(또는 첫) 페이지로 폴백한다.
+      const resolveById = (id: string): LayoutPageElement | null =>
+        element.items.find((page) => page.id === id) ?? null;
+      const resolved = pageSettingTargetIds
+        .map(resolveById)
+        .filter((page): page is LayoutPageElement => page !== null);
+      const targets = resolved.length > 0
+        ? resolved
+        : [getActivePageElement()].filter(
+          (page): page is LayoutPageElement => page !== null,
+        );
+      if (targets.length === 0) return;
+      for (const page of targets) {
+        page.columns = column.columnWidths.length > 0 ? column.columnWidths : column.columnCount;
+        page.gap = column.gap;
+        page.paragraphStyle = { ...textFrame } as ParagraphStyle;
+        page.textStyle = { ...text } as TextStyle;
+      }
+
+      const currentData = readElementDataSafe(element);
+      lastSyncedElementDataRef.current = currentData;
+      setDocumentData(currentData);
+      pushSnapshot(currentData);
+      onDirtyChange?.();
+    },
+    [getActivePageElement, pageSettingTargetIds, ensureSpreadsMounted, pushSnapshot, onDirtyChange, readElementDataSafe],
+  );
+
+  /**
+   * 페이지 패널에서 문서의 펼침면 구성 페이지 수(spreadPages)를 변경한다.
+   *
+   * flush-then-read 후 spreadPages만 교체해 재주입한다 — data setter의
+   * ID 기반 reconcile이 기존 페이지 요소를 재사용하고 `_layoutPageOrder`가
+   * 새 스프레드로 재배치한다. 변경분은 undo 스냅숏에 push되고 dirty 신호를
+   * 발화한다 (저장 대상).
+   */
+  const handleSpreadPagesChange = React.useCallback((value: number): void => {
+    const element = layoutPageRef.current;
+    if (!element) return;
+    const current = readElementDataSafe(element);
+    if ((current.spreadPages ?? 1) === value) return;
+    applyProgressiveRendering(element, current);
+    element.data = { ...current, spreadPages: value };
+    const applied = readElementDataSafe(element);
+    lastSyncedElementDataRef.current = applied;
+    setDocumentData(applied);
+    pushSnapshot(applied);
+    onDirtyChange?.();
+  }, [readElementDataSafe, pushSnapshot, onDirtyChange]);
+
+  /**
+   * 페이지 배열을 새 배열로 교체해 재주입한다 (ARCHITECTURE.md "Page Management" 공통 절차).
+   *
+   * flush-then-read 후 `pages`만 교체한 새 `DocumentData`를 구성하고,
+   * `applyProgressiveRendering` + `element.data = next`로 id 기반 reconcile과
+   * `layout()`을 수행한다. 변경분은 undo 스냅샷에 push되고 dirty 신호를 발화한다.
+   * `current`/`current.pages`를 mutate하지 않는다.
+   *
+   * @param nextPages - 교체할 전체 페이지 배열 (새 배열)
+   * @returns 없음
+   * @throws 없음
+   */
+  const commitPages = React.useCallback((nextPages: PageData[]): void => {
+    const element = layoutPageRef.current;
+    if (!element) return;
+    const current = readElementDataSafe(element);
+    const next: DocumentData = { ...current, pages: nextPages };
+    applyProgressiveRendering(element, next);
+    element.data = next;
+    const applied = readElementDataSafe(element);
+    lastSyncedElementDataRef.current = applied;
+    setDocumentData(applied);
+    pushSnapshot(applied);
+    onDirtyChange?.();
+  }, [readElementDataSafe, pushSnapshot, onDirtyChange]);
+
+  /** 페이지 추가 다이얼로그의 항상-마운트 기본값 (닫힘 상태 폴백). */
+  const fallbackAddDefaults = React.useMemo<PageAddDefaults>(
+    (): PageAddDefaults => buildPageAddDefaults(pageData),
+    [pageData],
+  );
+
+  /**
+   * 페이지 추가 사양 다이얼로그를 연다 — flush한 문서에서 기본값을 채운다.
+   *
+   * @returns 없음
+   * @throws 없음
+   */
+  const handleAddPageOpen = React.useCallback((): void => {
+    const element = layoutPageRef.current;
+    if (!element) return;
+    const current = readElementDataSafe(element);
+    setPageAddDefaults(buildPageAddDefaults(current));
+    setPageAddOpen(true);
+  }, [readElementDataSafe]);
+
+  /**
+   * 사양 다이얼로그 확인 — 새 페이지를 발급·삽입하고 포커스를 예약한다.
+   *
+   * `id`는 `genUUID()`로 호스트가 직접 발급하고, 면번호 지정 여부에 따라
+   * auto(활성 면 뒤)/explicit(끝 → 정렬) 삽입 위치가 갈린다.
+   *
+   * @param spec - 새 페이지 사양
+   * @returns 없음
+   * @throws 없음
+   */
+  const handleAddPage = React.useCallback((spec: PageAddSpec): void => {
+    const element = layoutPageRef.current;
+    if (!element) return;
+    const current = readElementDataSafe(element);
+    const newId = genUUID();
+    const newPage: PageData = {
+      id: newId,
+      ...(spec.pageNumber !== undefined && { pageNumber: spec.pageNumber }),
+      width: spec.width,
+      height: spec.height,
+      paddingTop: spec.paddingTop,
+      paddingRight: spec.paddingRight,
+      paddingBottom: spec.paddingBottom,
+      paddingLeft: spec.paddingLeft,
+      columns: spec.columns,
+      gap: spec.gap,
+      paragraphStyle: spec.paragraphStyle,
+      textStyle: spec.textStyle,
+      children: [],
+    };
+    commitPages(insertPage(current.pages ?? [], newPage, activePageIdRef.current));
+    pendingFocusPageIdRef.current = newId;
+  }, [readElementDataSafe, commitPages]);
+
+  /**
+   * 선택 페이지 제거 요청 — 걸침 경고 여부를 계산해 확인 다이얼로그를 연다.
+   *
+   * @param pageIds - 제거 대상 페이지 id 목록
+   * @returns 없음
+   * @throws 없음
+   */
+  const requestRemovePages = React.useCallback((pageIds: string[]): void => {
+    const element = layoutPageRef.current;
+    if (!element) return;
+    const current = readElementDataSafe(element);
+    const pages = current.pages ?? [];
+    if (pageIds.length === 0 || pageIds.length >= pages.length) return;
+    const idsSet = new Set(pageIds);
+    const involved = collectCrossPageInvolvedPageIds(
+      pages.map((page) => ({ id: page.id ?? '', ...(page.pageNumber !== undefined && { pageNumber: page.pageNumber }), children: page.children })),
+      current.spreadPages ?? 1,
+      current.pageStart ?? 'right',
+    );
+    const pageNumbers = toPageListItems(pages)
+      .filter((item) => idsSet.has(item.id))
+      .map((item) => item.pageNumber);
+    setPendingRemove({
+      ids: [...pageIds],
+      pageNumbers,
+      hasCrossPage: pageIds.some((id) => involved.has(id)),
+    });
+  }, [readElementDataSafe]);
+
+  /**
+   * 페이지 제거 확정 — 남은 페이지의 무효 번호를 null 처리해 커밋한다.
+   *
+   * 커밋 전 스레드 무결성을 검증해, `stories[].textFrameIds`가 제거된
+   * 프레임을 잔류 참조하면 경고를 기록한다(자동 수정·스토리 제거는 하지 않는다).
+   *
+   * @returns 없음
+   * @throws 없음
+   */
+  const handleRemovePagesConfirm = React.useCallback((): void => {
+    if (pendingRemove === null) return;
+    const ids = pendingRemove.ids;
+    const element = layoutPageRef.current;
+    if (!element) {
+      setPendingRemove(null);
+      return;
+    }
+    const current = readElementDataSafe(element);
+    const pages = current.pages ?? [];
+    if (ids.length === 0 || ids.length >= pages.length) {
+      setPendingRemove(null);
+      return;
+    }
+    const idsSet = new Set(ids);
+    const filtered = pages.filter((page) => !idsSet.has(page.id ?? ''));
+    const remaining = collectRemainingFrameIds(filtered);
+    const missingStoryIds: string[] = [];
+    const missingFrameIds: string[] = [];
+    for (const story of current.stories ?? []) {
+      let storyMissing = false;
+      for (const textFrameId of story.textFrameIds ?? []) {
+        if (textFrameId !== undefined && textFrameId !== '' && !remaining.has(textFrameId)) {
+          missingFrameIds.push(textFrameId);
+          storyMissing = true;
+        }
+      }
+      if (storyMissing && story.id !== undefined) missingStoryIds.push(story.id);
+    }
+    if (missingFrameIds.length > 0) {
+      logger.warn('페이지 제거 후 스레드가 사라진 프레임을 참조합니다', {
+        storyIds: missingStoryIds,
+        missingFrameIds,
+      });
+    }
+    commitPages(nullInvalidPageNumbers(filtered));
+    setPendingRemove(null);
+  }, [pendingRemove, readElementDataSafe, commitPages]);
+
+  /**
+   * 드래그 드롭 순서 확정 — 단일 이동 검증 후 걸침 경고/적용을 수행한다.
+   *
+   * 걸침 관여 페이지면 확인 다이얼로그를 띄우고, 아니면 드래그 페이지를 auto로
+   * 전환해 재배치한다. 적용 후 드래그 페이지에 포커스·스크롤을 예약한다.
+   *
+   * @param orderedIds - 드롭 확정된 전체 페이지 id 순서
+   * @returns 없음
+   * @throws 없음
+   */
+  const handleReorderPages = React.useCallback((orderedIds: string[], draggedPageId: string): void => {
+    const element = layoutPageRef.current;
+    if (!element) return;
+    const current = readElementDataSafe(element);
+    const pages = current.pages ?? [];
+    const currentIds = pages.map((page) => page.id ?? '');
+    const orderedSet = new Set(orderedIds);
+    const isPermutation = orderedSet.size === currentIds.length
+      && currentIds.length === orderedIds.length
+      && currentIds.every((id) => orderedSet.has(id));
+    if (!isPermutation || !currentIds.includes(draggedPageId)) return;
+    const involved = collectCrossPageInvolvedPageIds(
+      pages.map((page) => ({ id: page.id ?? '', ...(page.pageNumber !== undefined && { pageNumber: page.pageNumber }), children: page.children })),
+      current.spreadPages ?? 1,
+      current.pageStart ?? 'right',
+    );
+    if (involved.has(draggedPageId)) {
+      setPendingReorder({ orderedIds, draggedPageId });
+      return;
+    }
+    commitPages(reorderPageAsAuto(pages, orderedIds, draggedPageId));
+    pendingFocusPageIdRef.current = draggedPageId;
+  }, [readElementDataSafe, commitPages]);
+
+  /**
+   * 순서변경 걸침 경고 확인 — 드래그 페이지를 auto로 전환해 재배치한다.
+   *
+   * @returns 없음
+   * @throws 없음
+   */
+  const handleReorderConfirm = React.useCallback((): void => {
+    if (pendingReorder === null) return;
+    const { orderedIds, draggedPageId } = pendingReorder;
+    const element = layoutPageRef.current;
+    setPendingReorder(null);
+    if (!element) return;
+    const current = readElementDataSafe(element);
+    const pages = current.pages ?? [];
+    const currentIds = pages.map((page) => page.id ?? '');
+    if (!currentIds.includes(draggedPageId) || orderedIds.length !== currentIds.length) return;
+    commitPages(reorderPageAsAuto(pages, orderedIds, draggedPageId));
+    pendingFocusPageIdRef.current = draggedPageId;
+  }, [pendingReorder, readElementDataSafe, commitPages]);
+
+  /**
+   * 단일 페이지 번호 수정 다이얼로그 열기 — 대상·현재 번호·최소 허용 번호를 계산한다.
+   *
+   * @param pageId - 수정할 페이지 id
+   * @returns 없음
+   * @throws 없음
+   */
+  const handleEditPageNumber = React.useCallback((pageId: string): void => {
+    const index = focusPages.findIndex((page) => page.id === pageId);
+    if (index === -1) return;
+    const pageNumber = focusPages[index]?.pageNumber ?? 1;
+    const prevEffective = index === 0 ? 0 : (focusPages[index - 1]?.pageNumber ?? 0);
+    setPageNumberTarget({ id: pageId, pageNumber, minNumber: prevEffective + 1 });
+  }, [focusPages]);
+
+  /**
+   * 단일 페이지 번호 수정 확정 — 순번 규칙을 태운 결과를 커밋한다.
+   *
+   * @param pageId - 수정할 페이지 id
+   * @param pageNumber - 새 면 번호
+   * @returns 없음
+   * @throws 없음
+   */
+  const handlePageNumberConfirm = React.useCallback((pageId: string, pageNumber: number): void => {
+    const element = layoutPageRef.current;
+    if (!element) return;
+    const current = readElementDataSafe(element);
+    const result = setPageNumber(current.pages ?? [], pageId, pageNumber);
+    if (!result.ok) return;
+    commitPages(result.pages);
+  }, [readElementDataSafe, commitPages]);
+
+  // 페이지 추가·이동 후 focusPages에 반영되면 포커스·스크롤을 1회 수행한다.
+  React.useEffect(() => {
+    const pendingId = pendingFocusPageIdRef.current;
+    if (pendingId === null) return;
+    const exists = focusPages.some((page) => page.id === pendingId);
+    if (!exists) return;
+    ensureSpreadMounted(pendingId);
+    focusPage(pendingId);
+    revealPage(pendingId);
+    pendingFocusPageIdRef.current = null;
+  }, [focusPages, ensureSpreadMounted, focusPage, revealPage]);
+
+  const handleFlipLayoutClick = React.useCallback((): void => {
+    const current = selectedLayoutsRef.current;
+    flipTargetIdRef.current = current.length === 1 ? (current[0]?.id || undefined) : undefined;
+    setFlipLayoutConfirmOpen(true);
+  }, []);
+
+  const handleFlipLayoutConfirm = React.useCallback((): void => {
+    const page = getActivePageElement();
+    if (!page) {
+      setFlipLayoutConfirmOpen(false);
+      return;
+    }
+    const targetId = flipTargetIdRef.current;
+    page.flipLayout({ axis: 'horizontal', ...(targetId !== undefined && { targetId }) });
+    flipTargetIdRef.current = undefined;
+    setFlipLayoutConfirmOpen(false);
+    syncPageDataFromElement();
+    pushSnapshot();
+  }, [getActivePageElement, syncPageDataFromElement, pushSnapshot]);
+
+  const tableContextActive = React.useMemo((): boolean => {
+    if (selectedLayouts.length === 0) return false;
+    return selectedLayouts.some((el) => el.closest('x-layout-table') !== null);
+  }, [selectedLayouts]);
+
+  const handleSidebarToggle = React.useCallback((): void => {
+    setSidebarOpen((prev) => !prev);
+  }, []);
+
+  /**
+   * LayoutDocumentElement ref callback.
+   *
+   * 안정적인 `useCallback`으로 고정하여 React가 매 렌더마다 ref를 재호출하지
+   * 않도록 한다. 과거에는 인라인 arrow function을 사용하여 매 렌더마다
+   * ref identity가 변경 → React가 ref를 `null` → element로 재호출 →
+   * `setEditManagerForProvider` 실행 → `EditManagerProvider` value 변경 →
+   * 모든 consumer 리렌더 루프가 발생했다.
+   *
+   * `setEditManagerForProvider`는 이전 ref의 editManager와 동일하면
+   * setState를 건너뛰어 불필요한 리렌더를 방지한다.
+   */
+  const lastEditManagerRef = React.useRef<EditManager | null>(null);
+  const handleLayoutDocumentRef = React.useCallback((el: LayoutDocumentElement | null): void => {
+    layoutPageRef.current = el;
+    // 출시 배선: 걸침 프레임 피처를 피처 구성에 따라 활성화한다.
+    // 플래그 OFF면 다중 면 걸침 렌더·편집·속성 UI가 전부 비활성화된다.
+    if (el) el.crossPageSpan = resolvedFeatures.crossPageSpan === true;
+    const manager = el?.editManager ?? null;
+    editManagerRef.current = manager;
+    if (lastEditManagerRef.current !== manager) {
+      lastEditManagerRef.current = manager;
+      setEditManagerForProvider(manager);
+    }
+  }, [resolvedFeatures.crossPageSpan]);
+  const handlePositionChange = React.useCallback(
+    (position: FramePosition): void => {
+      handlePopoverFrameStyleChange({ position });
+    },
+    [handlePopoverFrameStyleChange],
+  );
+  const handleDeleteClick = React.useCallback((): void => {
+    setDeleteConfirmOpen(true);
+  }, []);
+  const handlePageSettingOpen = React.useCallback((): void => {
+    const targets = selectedPageIds.length > 0 ? [...selectedPageIds] : activePageId !== null ? [activePageId] : [];
+    setPageSettingTargetIds(targets);
+    const page = getActivePageElement();
+    if (page) {
+      // engine dirty 시 extractData가 throw하므로(DirtyPendingError 계약) 먼저 커밋한다.
+      page.engine?.ensureCommitted();
+      const pageDoc = page.data;
+      const docLike: DocumentData = {
+        paragraphStyle: pageDoc.paragraphStyle,
+        textStyle: pageDoc.textStyle,
+        width: pageDoc.width,
+        height: pageDoc.height,
+        paddingTop: pageDoc.paddingTop ?? 0,
+        paddingRight: pageDoc.paddingRight ?? 0,
+        paddingBottom: pageDoc.paddingBottom ?? 0,
+        paddingLeft: pageDoc.paddingLeft ?? 0,
+        columns: pageDoc.columns,
+        gap: pageDoc.gap,
+      };
+      setColumnSetting(extractColumnSetting(docLike));
+      setTextStyle(extractTextStyleSetting(docLike));
+      setParagraphStyle(extractParagraphStyleSetting(docLike));
+      const effectivePageNumber = focusPages.find((p) => p.id === page.id)?.pageNumber ?? null;
+      setPageSettingTarget({
+        pageNumber: effectivePageNumber,
+        width: pageDoc.width,
+        height: pageDoc.height,
+        paddingTop: pageDoc.paddingTop ?? 0,
+        paddingRight: pageDoc.paddingRight ?? 0,
+        paddingBottom: pageDoc.paddingBottom ?? 0,
+        paddingLeft: pageDoc.paddingLeft ?? 0,
+      });
+    }
+    setPageSettingOpen(true);
+  }, [getActivePageElement, selectedPageIds, activePageId, focusPages]);
+  const textFrameFrameCount = React.useMemo(
+    (): number => selectedLayouts.filter((l) => l.contentType === 'text-frame').length,
+    [selectedLayouts],
+  );
+  const imageFrameCount = React.useMemo(
+    (): number => selectedLayouts.filter((l) => l.contentType === 'image').length,
+    [selectedLayouts],
+  );
+  const selectionKey = React.useMemo(
+    (): string => buildSelectionKey(selectedLayouts),
+    [selectedLayouts],
+  );
+
+  const threadActionState = React.useMemo(() => {
+    const manager = editManagerRef.current;
+    const layout = selectedLayouts[0];
+    const para = layout && layout.localName === 'x-layout-frame'
+      ? layout.querySelector('x-layout-text-frame')
+      : null;
+    const frameId = para?.id || null;
+    const state = manager && frameId ? manager.getThreadState(frameId) : null;
+    return {
+      canUnlink: state !== null && state.totalFrames > 1,
+      canSplit: state !== null && state.index < state.totalFrames - 1,
+      canLinkSelected: selectedLayouts.filter((l) => l.localName === 'x-layout-frame').length >= 2,
+    };
+  }, [selectionKey, selectedLayouts, threadRevision]);
+
+  return (
+    <FeaturesProvider features={resolvedFeatures}>
+    <PanelsStateProvider panelStates={panelStates} onPanelStateChange={handlePanelStateChange}>
+    <EditManagerProvider editManager={editManagerForProvider}>
+      <div
+        ref={rootRef}
+        data-layout-editor-root
+        data-role={role}
+        data-toolbar-mode={toolbarMode}
+        className={cn('w-full h-full flex flex-col overflow-hidden border', className)}
+      >
+        {!resourcesReady && (
+          <div className="absolute inset-0 z-100001 flex items-center justify-center bg-background">
+            <Loader2 className="size-8 animate-spin text-muted-foreground" />
+          </div>
+        )}
+        {!isViewer && (
+          <EditorRibbon
+            ref={toolbarRef}
+            canUndo={canUndo}
+            canRedo={canRedo}
+            onUndo={handleUndo}
+            onRedo={handleRedo}
+            canCopy={toolbarMode === 'text-edit' || selectedLayouts.some((layout) => layout instanceof LayoutFrameElement)}
+            onCopy={handleCopy}
+            onPaste={handlePaste}
+            positionValue={selectionFrameStyle?.position ?? null}
+            onPositionChange={handlePositionChange}
+            selectedLayoutCount={selectedLayouts.length}
+            onDeleteClick={handleDeleteClick}
+            onZIndexOrderChange={handleZIndexOrderChange}
+            lockupSelected={lockupActions.lockup !== null}
+            lockupMemberSelected={lockupActions.hasLockupMember}
+            canCreateLockup={lockupActions.canCreate}
+            onCreateLockup={lockupActions.create}
+            onDisbandLockup={lockupActions.disband}
+            frameStyle={selectionFrameStyle}
+            onFrameStyleChange={handlePopoverFrameStyleChange}
+            textStyle={selectionTextStyle}
+            onTextStyleChange={handleToolbarTextStyleChange}
+            paragraphStyle={selectionParagraphStyle}
+            onParagraphStyleChange={handlePopoverParagraphStyleChange}
+            textFrameFrameCount={textFrameFrameCount}
+            showThreadConnectors={showThreadConnectors}
+            onToggleThreadConnectors={handleToggleThreadConnectors}
+            threadCanUnlink={threadActionState.canUnlink}
+            threadCanSplit={threadActionState.canSplit}
+            threadCanLinkSelected={threadActionState.canLinkSelected}
+            onThreadUnlink={handleThreadUnlink}
+            onThreadSplit={handleThreadSplit}
+            onThreadLinkSelected={handleThreadLinkSelected}
+            imageStyle={selectionImageStyle}
+            onImageStyleChange={handlePopoverImageStyleChange}
+            imageFrameCount={imageFrameCount}
+            tdStyle={selectionTdStyle}
+            onTdStyleChange={handlePopoverTdStyleChange}
+            selectionKey={selectionKey}
+            cellBlockActive={cellBlockActive}
+            tableContextActive={tableContextActive}
+            onInsertRowAbove={insertRowAbove}
+            onInsertRowBelow={insertRowBelow}
+            onInsertColLeft={insertColLeft}
+            onInsertColRight={insertColRight}
+            onDeleteRow={deleteTableRow}
+            onDeleteCol={deleteTableCol}
+            canMerge={canMerge}
+            canUnmerge={canUnmerge}
+            onMerge={mergeCells}
+            onUnmerge={unmergeCell}
+            canEqualize={canEqualize}
+            onEqualizeColWidth={equalizeColWidth}
+            onEqualizeRowHeight={equalizeRowHeight}
+            onFlipLayoutClick={handleFlipLayoutClick}
+            selectedCellCount={selectedCellCount}
+            onApplyTableBorder={handleApplyTableBorder}
+            onApplyTableDiagonal={handleApplyTableDiagonal}
+            onSelectClose={handleSelectCloseRestoreFocus}
+            frameDimensions={computeFrameDimensions(selectedLayouts)}
+            onFrameDimensionChange={handleFrameDimensionChange}
+            onPaddingChange={handlePaddingChange}
+          />
+        )}
+
+        <div className="flex-1 flex min-h-0">
+          {!isViewer && (
+            <EditorModeToolbar
+              mode={toolbarMode}
+              onModeChange={handleToolbarModeChange}
+              snapEnabled={snapEnabled}
+              onSnapEnabledChange={setSnapEnabled}
+              persistentDrawMode={persistentDrawMode}
+              onPersistentDrawModeChange={setPersistentDrawMode}
+              showPlaceholderBorders={showPlaceholderBorders}
+              onShowPlaceholderBordersChange={setShowPlaceholderBorders}
+              editorRole={role}
+              onPageSettingOpen={handlePageSettingOpen}
+            />
+          )}
+          <div ref={previewRef} className="relative flex-1 min-w-0 min-h-0 bg-muted/90">
+            <div
+              ref={previewScrollRef}
+              className="h-full overflow-auto p-4"
+              style={{ cursor: isPanning ? 'grabbing' : undefined, userSelect: isPanning ? 'none' : undefined }}
+              onMouseDown={handlePanMouseDown}
+            >
+              {/* 종이 그림자는 문서 요소가 스프레드별 backdrop로 렌더한다 —
+                  이 박스는 줌 스케일링 크기 확정만 담당한다. */}
+              <div style={{
+                width: `${contentWidthMm * previewScale}mm`,
+                height: `${contentHeightMm * previewScale}mm`,
+              }}
+              >
+                <div
+                  style={{
+                    width: `${contentWidthMm}mm`,
+                    height: `${contentHeightMm}mm`,
+                    transform: `scale(${previewScale})`,
+                    transformOrigin: 'top left',
+                  }}
+                >
+                  <LayoutProvider>
+                    <LayoutDocument ref={handleLayoutDocumentRef} />
+                  </LayoutProvider>
+                </div>
+              </div>
+            </div>
+
+            <ZoomBar
+              zoomMode={zoomMode}
+              onZoomModeChange={setZoomMode}
+              customZoom={customZoom}
+              onCustomZoomChange={setCustomZoom}
+              displayZoomPercent={displayZoomPercent}
+              autoFitScale={autoFitScale}
+              widthFitScale={widthFitScale}
+            />
+
+            {!isViewer && (
+              <ThreadStatusChip
+  manager={editManagerForProvider}
+  revision={threadRevision}
+  ensureSpreadMounted={ensureSpreadMounted}
+  resolveThreadPageId={resolveThreadPageId}
+/>
+            )}
+
+            {!isViewer && (
+              <AgentApprovalDialogs
+                attachRequest={layoutSessionAttachRequest}
+                onApproveAttach={handleApproveAttach}
+                onRejectAttach={handleRejectAttach}
+                proposal={layoutSessionProposal}
+                onProposalDecision={handleProposalDecision}
+                pageIds={documentPageIds}
+                frameIds={documentFrameIds}
+              />
+            )}
+
+            {!isViewer && <PlaceGunPanel />}
+          </div>
+
+          {!isViewer && (
+            <EditorSidebar
+              ref={sidebarRef}
+              open={sidebarOpen}
+              onToggle={handleSidebarToggle}
+              rootRef={rootRef}
+              panels={panels ?? BUILTIN_PANELS}
+              pageData={pageData}
+              initialActiveTab={initialEditorMetadata?.sidebarTab ?? defaultSidebarTab}
+              pagePane={{
+                pages: focusPages,
+                spreadPages: pageData.spreadPages ?? 1,
+                pageStart: pageData.pageStart ?? 'right',
+                onSpreadPagesChange: handleSpreadPagesChange,
+                ghostAspect: pageData.width > 0 ? pageData.height / pageData.width : 1,
+                activePageId,
+                selectedPageIds,
+                mode: pageFocusMode,
+                onModeChange: setPageFocusMode,
+                onPageClick: handlePageCellClick,
+                onPageDoubleClick: (pageId: string): void => {
+                  focusPage(pageId);
+                  revealPage(pageId);
+                },
+                onAddPage: handleAddPageOpen,
+                onRemovePages: requestRemovePages,
+                onReorderPages: handleReorderPages,
+                onEditPageNumber: handleEditPageNumber,
+              }}
+              frameTreePane={{
+                activePageId,
+                editorRole: role,
+                onDeleteRequest: handleDeleteClick,
+              }}
+            />
+          )}
+        </div>
+
+        {!isViewer && (
+          <PageSettingDialog
+            open={pageSettingOpen}
+            onOpenChange={setPageSettingOpen}
+            columnSetting={columnSetting}
+            textStyle={textStyle}
+            paragraphStyle={paragraphStyle}
+            onConfirm={handlePageSettingConfirm}
+            targetPageNumbers={(() => {
+              if (pageSettingTargetIds.length === 0) {
+                return activePageNumber !== null ? [activePageNumber] : [];
+              }
+              return pageSettingTargetIds
+                .map((id) => focusPages.find((page) => page.id === id)?.pageNumber)
+                .filter((n): n is number => n != null);
+            })()}
+            pageWidth={pageSettingTarget?.width ?? width}
+            pageHeight={pageSettingTarget?.height ?? height}
+            paddingTop={pageSettingTarget?.paddingTop ?? paddingTop}
+            paddingBottom={pageSettingTarget?.paddingBottom ?? paddingBottom}
+            paddingLeft={pageSettingTarget?.paddingLeft ?? paddingLeft}
+            paddingRight={pageSettingTarget?.paddingRight ?? paddingRight}
+          />
+        )}
+
+        {!isViewer && (
+          <PageAddDialog
+            open={pageAddOpen}
+            onOpenChange={setPageAddOpen}
+            defaults={pageAddDefaults ?? fallbackAddDefaults}
+            onSubmit={handleAddPage}
+          />
+        )}
+
+        {!isViewer && (
+          <PageNumberSingleDialog
+            open={pageNumberTarget !== null}
+            onOpenChange={(open): void => {
+              if (!open) setPageNumberTarget(null);
+            }}
+            target={pageNumberTarget}
+            onSubmit={handlePageNumberConfirm}
+          />
+        )}
+
+        {!isViewer && (
+          <PageRemoveConfirm
+            open={pendingRemove !== null}
+            onOpenChange={(open): void => {
+              if (!open) setPendingRemove(null);
+            }}
+            pageNumbers={pendingRemove?.pageNumbers ?? []}
+            hasCrossPage={pendingRemove?.hasCrossPage ?? false}
+            onConfirm={handleRemovePagesConfirm}
+          />
+        )}
+
+        {!isViewer && (
+          <AlertDialog
+            open={pendingReorder !== null}
+            onOpenChange={(open): void => {
+              if (!open) setPendingReorder(null);
+            }}
+          >
+            <AlertDialogContent>
+              <AlertDialogHeader>
+                <AlertDialogTitle>다중 면 걸침 경고</AlertDialogTitle>
+                <AlertDialogDescription>
+                  이동할 면은 다중 면 걸침 프레임을 포함하거나 걸침 대상입니다.
+                  이동하면 걸침 구성이 해제될 수 있습니다. 계속하시겠습니까?
+                </AlertDialogDescription>
+              </AlertDialogHeader>
+              <AlertDialogFooter>
+                <AlertDialogCancel>취소</AlertDialogCancel>
+                <AlertDialogAction onClick={handleReorderConfirm}>
+                  이동
+                </AlertDialogAction>
+              </AlertDialogFooter>
+            </AlertDialogContent>
+          </AlertDialog>
+        )}
+
+        {!isViewer && (
+          <TableInsertDialog
+            open={tableInsertDialogOpen}
+            onOpenChange={setTableInsertDialogOpen}
+            onConfirm={(rows, cols, fillCells): void => {
+              setTableRows(rows);
+              setTableCols(cols);
+              setTableFillCells(fillCells);
+              setToolbarMode('draw-table');
+            }}
+          />
+        )}
+
+        {!isViewer && (
+          <AlertDialog open={deleteConfirmOpen} onOpenChange={setDeleteConfirmOpen}>
+            <AlertDialogContent>
+              <AlertDialogHeader>
+                <AlertDialogTitle>요소 삭제</AlertDialogTitle>
+                <AlertDialogDescription>
+                  선택된 {selectedLayouts.length}개 요소를 삭제하시겠습니까? 이 작업은 되돌릴 수 없습니다.
+                </AlertDialogDescription>
+              </AlertDialogHeader>
+              <AlertDialogFooter>
+                <AlertDialogCancel>취소</AlertDialogCancel>
+                <AlertDialogAction variant="destructive" onClick={handleDeleteSelectedLayouts}>
+                  삭제
+                </AlertDialogAction>
+              </AlertDialogFooter>
+            </AlertDialogContent>
+          </AlertDialog>
+        )}
+
+        <AlertDialog open={threadConfirm !== null} onOpenChange={(open) => { if (!open) setThreadConfirm(null); }}>
+          <AlertDialogContent>
+            <AlertDialogHeader>
+              <AlertDialogTitle>대상 프레임에 텍스트가 있습니다</AlertDialogTitle>
+              <AlertDialogDescription>
+                연결하면 대상 프레임의 기존 텍스트가 삭제되고, 넘친 텍스트가 이어집니다. 계속할까요?
+              </AlertDialogDescription>
+            </AlertDialogHeader>
+            <AlertDialogFooter>
+              <AlertDialogCancel>취소</AlertDialogCancel>
+              <AlertDialogAction variant="destructive" onClick={handleThreadConfirm}>
+                연결
+              </AlertDialogAction>
+            </AlertDialogFooter>
+          </AlertDialogContent>
+        </AlertDialog>
+
+        {!isViewer && (
+          <AlertDialog open={flipLayoutConfirmOpen} onOpenChange={setFlipLayoutConfirmOpen}>
+            <AlertDialogContent>
+              <AlertDialogHeader>
+                <AlertDialogTitle>좌우 반전</AlertDialogTitle>
+              </AlertDialogHeader>
+              <AlertDialogDescription>
+                {selectedLayouts.length === 1 && selectedLayouts[0]?.id
+                  ? '선택된 요소를 좌우 반전하시겠습니까?'
+                  : '문서 전체를 좌우 반전하시겠습니까?'}
+              </AlertDialogDescription>
+              <AlertDialogFooter>
+                <AlertDialogCancel>취소</AlertDialogCancel>
+                <AlertDialogAction onClick={handleFlipLayoutConfirm}>
+                  반전
+                </AlertDialogAction>
+              </AlertDialogFooter>
+            </AlertDialogContent>
+          </AlertDialog>
+        )}
+
+        {!isViewer && (
+          <AlertDialog
+            open={editorContextMenu.tableDeleteConfirm !== null}
+            onOpenChange={(open) => { if (!open) editorContextMenu.onTableDeleteCancel(); }}
+          >
+            <AlertDialogContent>
+              <AlertDialogHeader>
+                <AlertDialogTitle>{editorContextMenu.tableDeleteConfirm?.type === 'row' ? '행 삭제' : '열 삭제'}</AlertDialogTitle>
+                <AlertDialogDescription>
+                  {editorContextMenu.tableDeleteConfirm?.type === 'row' ? '해당 행을 삭제하시겠습니까?' : '해당 열을 삭제하시겠습니까?'}
+                </AlertDialogDescription>
+              </AlertDialogHeader>
+              <AlertDialogFooter>
+                <AlertDialogCancel>취소</AlertDialogCancel>
+                <AlertDialogAction variant="destructive" onClick={editorContextMenu.onTableDeleteConfirm}>
+                  삭제
+                </AlertDialogAction>
+              </AlertDialogFooter>
+            </AlertDialogContent>
+          </AlertDialog>
+        )}
+
+        <EditorContextMenu
+          open={insertContextMenu.open}
+          anchorRect={insertContextMenu.anchorRect}
+          items={insertContextMenu.items}
+          onClose={insertContextMenu.onClose}
+        />
+
+        <EditorContextMenu
+          open={editorContextMenu.open}
+          anchorRect={editorContextMenu.anchorRect}
+          items={editorContextMenu.items}
+          onClose={editorContextMenu.onClose}
+        />
+
+        {editorContextMenu.patternDialog.type === 'element' && (
+          <ElementPatternDialog
+            open={editorContextMenu.patternDialog.open}
+            onOpenChange={(open) => { if (!open) editorContextMenu.closePatternDialog(); }}
+            onSubmit={editorContextMenu.submitElementPattern}
+            onCancel={editorContextMenu.closePatternDialog}
+            frameData={editorContextMenu.patternDialog.frameData}
+            position={editorContextMenu.patternDialog.position}
+            pageData={editorContextMenu.patternDialog.pageData}
+          />
+        )}
+        {editorContextMenu.patternDialog.type === 'style' && (
+          <StylePatternDialog
+            open={editorContextMenu.patternDialog.open}
+            onOpenChange={(open) => { if (!open) editorContextMenu.closePatternDialog(); }}
+            textStyle={editorContextMenu.patternDialog.textStyle}
+            paragraphStyle={editorContextMenu.patternDialog.paragraphStyle}
+            onSubmit={editorContextMenu.submitStylePattern}
+            onCancel={editorContextMenu.closePatternDialog}
+          />
+        )}
+
+        {!isViewer && (
+          <TextStyleDialog
+            textStyle={editorContextMenu.dialogSnapshot.textStyle}
+            onTextStyleChange={handlePopoverTextStyleChange}
+            paragraphStyle={editorContextMenu.dialogSnapshot.paragraphStyle}
+            onParagraphStyleChange={handlePopoverParagraphStyleChange}
+            textFrameFrameCount={editorContextMenu.dialogSnapshot.textFrameFrameCount}
+            open={editorContextMenu.textStyleDialogOpen}
+            onOpenChange={editorContextMenu.onTextStyleDialogOpenChange}
+            selectionKey={editorContextMenu.dialogSnapshot.selectionKey}
+          />
+        )}
+
+        {!isViewer && (
+          <ColumnSettingDialog
+            columnSetting={editorContextMenu.dialogSnapshot.columnSetting}
+            onColumnSettingChange={handlePopoverColumnSettingChange}
+            editableWidth={editorContextMenu.dialogSnapshot.editableWidth}
+            open={editorContextMenu.columnSettingDialogOpen}
+            onOpenChange={editorContextMenu.onColumnSettingDialogOpenChange}
+            selectionKey={editorContextMenu.dialogSnapshot.selectionKey}
+          />
+        )}
+
+        {!isViewer && (
+          <FrameStyleDialog
+            frameStyle={editorContextMenu.dialogSnapshot.frameStyle}
+            onFrameStyleChange={handlePopoverFrameStyleChange}
+            contentType={editorContextMenu.dialogSnapshot.frameContentType}
+            editorRole={role}
+            frameCount={editorContextMenu.dialogSnapshot.frameCount}
+            open={editorContextMenu.frameStyleDialogOpen}
+            onOpenChange={editorContextMenu.onFrameStyleDialogOpenChange}
+            selectionKey={editorContextMenu.dialogSnapshot.selectionKey}
+            lockupSelected={lockupActions.hasLockupMember}
+            showCrossPage={((editManagerForProvider?.pageEl as unknown as { crossPageSpan?: boolean } | undefined)?.crossPageSpan) === true}
+          />
+        )}
+
+        {!isViewer && (
+          <ImageStyleDialog
+            imageStyle={editorContextMenu.dialogSnapshot.imageStyle}
+            onImageStyleChange={handlePopoverImageStyleChange}
+            imageFrameCount={editorContextMenu.dialogSnapshot.imageFrameCount}
+            open={editorContextMenu.imageStyleDialogOpen}
+            onOpenChange={editorContextMenu.onImageStyleDialogOpenChange}
+            selectionKey={editorContextMenu.dialogSnapshot.selectionKey}
+          />
+        )}
+
+        {!isViewer && (
+          <TdStyleDialog
+            tdStyle={editorContextMenu.dialogSnapshot.tdStyle}
+            onTdStyleChange={handlePopoverTdStyleChange}
+            tdCount={editorContextMenu.dialogSnapshot.selectedTds.length}
+            open={editorContextMenu.tdStyleDialogOpen}
+            onOpenChange={editorContextMenu.onTdStyleDialogOpenChange}
+            selectionKey={editorContextMenu.dialogSnapshot.selectionKey}
+          />
+        )}
+      </div>
+    </EditManagerProvider>
+    </PanelsStateProvider>
+    </FeaturesProvider>
+  );
+});

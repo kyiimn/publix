@@ -17,15 +17,18 @@ import {
   LayoutImageElement,
   type Font,
   type CMYKColorSet,
-  type URLLoader,
 } from 'layout-element';
 import type {
   FontInfoListResponse,
   ColorInfoListResponse,
   FontMetaResponse,
   ColorMetaResponse,
+  TextStylePresetListResponse,
+  UnitInfoResponse,
 } from '@publix/dto';
 import { fetchApi, fetchBlob, arrayBufferToBase64 } from '@publix/core';
+import { EditorResourceRegistry } from '@publix/layout-editor';
+import { imageUrlLoader, releaseLayoutImageCache } from './image-cache';
 
 const getApiOrigin = (): string => import.meta.env.VITE_API_ORIGIN ?? '';
 
@@ -163,6 +166,48 @@ export const registerLayoutLoaders = (): void => {
   FontLoader.registerLoader(fetchFontsViaApi);
   ColorRegistry.registerLoader(fetchColorsViaApi);
   LayoutImageElement.urlLoader = imageUrlLoader;
+  EditorResourceRegistry.register({
+    loadFonts: async () => {
+      const data = await fetchApi<FontInfoListResponse>('/code/font-info?isUse=true');
+      return data ? data.items.map((f) => ({ name: f.name })) : [];
+    },
+    loadColors: async () => {
+      const data = await fetchApi<ColorInfoListResponse>('/code/color-info?isUse=true');
+      return data
+        ? data.items.map((c) => ({
+            name: c.name,
+            cyan: c.cyan,
+            magenta: c.magenta,
+            yellow: c.yellow,
+            black: c.black,
+          }))
+        : [];
+    },
+    loadStylePresets: async () => {
+      const data = await fetchApi<TextStylePresetListResponse>('/code/text-style-preset?isUse=true');
+      return data
+        ? data.items.map((p) => ({
+            uid: p.uid,
+            name: p.name,
+            textStyle: p.data.textStyle,
+            paragraphStyle: p.data.paragraphStyle,
+          }))
+        : [];
+    },
+    loadUnitConfig: async () => {
+      const result = await fetchApi<UnitInfoResponse>('/code/unit-info');
+      return result
+        ? {
+            fontSize: result.fontSize,
+            lineGap: result.lineGap,
+            letterSpacing: result.letterSpacing,
+          }
+        : undefined;
+    },
+    releaseImageCache: () => {
+      releaseLayoutImageCache();
+    },
+  });
 };
 
 /** dev-playground 폴백 폰트 — 엔진 예제 데모 폰트(한글 명조, dev 서버 미들웨어가 serve). */
@@ -225,90 +270,38 @@ export const registerDevResourceFallbacks = (): void => {
       return DEV_FALLBACK_COLOR_SET;
     }
   });
-};
-
-const imageUrlCache = new Map<string, string>();
-
-const resolveImageUrl = async (prefix: string, url: string): Promise<string> => {
-  const cached = imageUrlCache.get(url);
-  if (cached) return cached;
-  const uid = url.slice(prefix.length);
-  const buffer = await fetchBlob(`/storage/image/${uid}?variant=work`);
-  const blob = new Blob([buffer]);
-  const blobUrl = URL.createObjectURL(blob);
-  imageUrlCache.set(url, blobUrl);
-  return blobUrl;
-};
-
-const resolveAdUrl = async (prefix: string, url: string): Promise<string> => {
-  const cached = imageUrlCache.get(url);
-  if (cached) return cached;
-  const uid = url.slice(prefix.length);
-  const buffer = await fetchBlob(`/storage/ad/${uid}?variant=work`);
-  const blob = new Blob([buffer]);
-  const blobUrl = URL.createObjectURL(blob);
-  imageUrlCache.set(url, blobUrl);
-  return blobUrl;
-};
-
-const imageUrlLoader: URLLoader = async (url: string): Promise<string | null | undefined> => {
-  if (url.startsWith('IMAGE/')) {
-    return resolveImageUrl('IMAGE/', url);
-  }
-  if (url.startsWith('AD/')) {
-    return resolveAdUrl('AD/', url);
-  }
-  return url;
-};
-
-/**
- * Release all cached blob URLs and clear the image URL cache.
- *
- * Call this when the LayoutEditor unmounts or the app session ends
- * to free memory held by `URL.createObjectURL` blobs.
- * After calling this, subsequent image loads will re-fetch from the server.
- */
-export const releaseLayoutImageCache = (): void => {
-  for (const blobUrl of imageUrlCache.values()) {
-    URL.revokeObjectURL(blobUrl);
-  }
-  imageUrlCache.clear();
-};
-
-/**
- * 특정 이미지의 캐시된 blob URL을 무효화한다.
- *
- * 이미지 콘텐츠가 서버에서 갱신되었을 때(예: skipPathExtraction 변경으로
- * work PNG가 재생성됨) 호출한다. 이후 해당 `IMAGE/{uid}`를 다시 로드하면
- * 서버에서 새 콘텐츠를 fetch한다.
- *
- * @param uid - 무효화할 이미지의 uid.
- * @returns void
- */
-export const invalidateImageCache = (uid: string): void => {
-  const key = `IMAGE/${uid}`;
-  const blobUrl = imageUrlCache.get(key);
-  if (blobUrl !== undefined) {
-    URL.revokeObjectURL(blobUrl);
-    imageUrlCache.delete(key);
-  }
-};
-
-/**
- * 특정 uid의 이미지를 화면에서 즉시 재로드한다.
- *
- * blob URL 캐시를 무효화한 뒤, DOM에 배치된 `x-layout-image` 중
- * `url === IMAGE/{uid}`인 요소의 `reloadImage()`를 호출해 서버의 새
- * 콘텐츠를 다시 로드·렌더한다. 열려 있는 지면에 즉시 반영할 때 사용한다.
- *
- * @param uid - 재로드할 이미지의 uid.
- * @returns void — 이미지 로드는 비동기로 진행된다.
- */
-export const reloadImageByUid = (uid: string): void => {
-  invalidateImageCache(uid);
-  const targetUrl = `IMAGE/${uid}`;
-  const images = document.querySelectorAll<LayoutImageElement>('x-layout-image');
-  for (const image of images) {
-    if (image.url === targetUrl) image.reloadImage();
-  }
+  EditorResourceRegistry.register({
+    loadFonts: async () => {
+      try {
+        const data = await fetchApi<FontInfoListResponse>('/code/font-info?isUse=true');
+        if (data && data.items.length > 0) return data.items.map((f) => ({ name: f.name }));
+      } catch {
+        // Fallback below
+      }
+      return [{ name: DEV_FALLBACK_FONT_FAMILY }];
+    },
+    loadColors: async () => {
+      try {
+        const data = await fetchApi<ColorInfoListResponse>('/code/color-info?isUse=true');
+        if (data && data.items.length > 0) {
+          return data.items.map((c) => ({
+            name: c.name,
+            cyan: c.cyan,
+            magenta: c.magenta,
+            yellow: c.yellow,
+            black: c.black,
+          }));
+        }
+      } catch {
+        // Fallback below
+      }
+      return Object.entries(DEV_FALLBACK_COLOR_SET).map(([name, cmyk]) => ({
+        name,
+        cyan: cmyk.c,
+        magenta: cmyk.m,
+        yellow: cmyk.y,
+        black: cmyk.k,
+      }));
+    },
+  });
 };

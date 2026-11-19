@@ -1,0 +1,97 @@
+# layout-editor — AGENTS.md
+
+**Package:** `@publix/layout-editor`
+**Package Manager:** pnpm
+**Package role:** 지면 편집기 공유 패키지 — `layout-element` 엔진 위의 React 편집기(`LayoutEditor`), 에디터 훅, 조판 단위 변환, 편집기 메타데이터, 레이아웃 세션(MCP 에이전트) 클라이언트
+**Architecture:** 멀티호스트(신문 `layout-ui` / 추후 DTP) 공유 — 피처 구성(`LayoutEditorFeatures`)으로 호스트별 기능 on/off
+**Rules:** Coding standards → root [`RULES.md`](../../RULES.md)
+
+---
+
+## STRUCTURE
+
+```
+package.json            # main: ./src/index.ts (TS source, no build step)
+tsconfig.json           # extends @publix/core/tsconfig/react-lib.json + @/* paths
+vitest.config.ts        # jsdom + @ alias + CSS.escape setup
+src/
+├── index.ts                # 공개 배럴 — 유일한 공개면
+├── test/setup.ts           # CSS.escape 폴리필
+├── components/             # 편집기 컴포넌트 (목적별 그룹)
+│   ├── index.ts            # 배럴
+│   ├── layout-editor.tsx   # 메인 편집기 (루트)
+│   ├── toolbar/            # editor-ribbon, editor-mode-toolbar, zoom-bar, thread-status-chip, editor-shortcut-data
+│   ├── context-menu/       # context-menu, editor-context-menu
+│   ├── text-style/         # text-style, text-style-panel, text-style-briefing
+│   ├── pattern/            # pattern-preview, element-pattern-dialog, style-pattern-dialog
+│   ├── page/               # page-focus, page-edit-ops
+│   ├── features/           # features.ts(LayoutEditorFeatures/프로파일/resolveFeatures) + features-context.tsx
+│   ├── panel/              # panel-registry.ts(PanelRegistration/PanelSlotProps/BUILTIN_PANELS) + panels-state-context.tsx
+│   ├── frame/              # frame-position, frame-role, column-setting(+panel), paper-size, table-border-utils
+│   ├── util/               # layout-editor-utils, mutation-batch
+│   ├── pane/               # editor-sidebar(셸), page-pane, frame-tree-*, place-gun-panel, sidebar-resizer
+│   ├── dialog/             # 각종 다이얼로그 + agent-approval/shortcut-help/table-insert
+│   └── ribbon/             # 리본 그룹
+├── hooks/                  # 에디터 훅 (use-*.ts, build-role-menu-items.ts)
+├── icons/                  # 에디터 툴바 전용 아이콘 (비공개)
+├── lib/                    # units, editor-commands, editor-metadata, editor-resources,
+│                           # layout-session-*, place-gun-source-error, ...
+└── contexts/               # edit-manager-context, unit-context
+```
+
+## HOST CONTRACT (소비 앱 책임)
+
+`@publix/layout-editor`는 **백엔드 API(`fetchApi`/`fetchBlob`)를 일절 직접 호출하지 않는 순수 UI/편집기 패키지**다. 소비 앱(`apps/layout-ui`)은 다음을 제공한다:
+
+- **리소스 로더 등록 (`registerLayoutLoaders`)** — 앱 기동 시 엔진 로더(`FontLoader.registerLoader`, `ColorRegistry.registerLoader`, `LayoutImageElement.urlLoader = imageUrlLoader`)와 함께 `EditorResourceRegistry.register({ loadFonts, loadColors, loadStylePresets, loadUnitConfig, releaseImageCache })`를 등록한다. 이미지 캐시(`lib/image-cache.ts`)는 `/storage/image|ad/*`를 호출하므로 호스트 앱이 소유한다.
+- **사이드바 패널 조립(`panels`)** — `PanelRegistration[]`을 `LayoutEditor.panels`로 전달. 내장은 page/frame(`BUILTIN_PANELS`); 기사/화상/패턴/광고는 호스트(desk 도메인)가 `components/panels/`에서 제공하며, 신문 지면 컨텍스트(`PageInfo`)는 호스트 `PageInfoProvider`/`usePageInfo`로 공급한다.
+- **`onSavePattern`** — 우클릭 컨텍스트 메뉴의 요소/스타일 패턴 저장(`SavePatternRequest`)을 호스트 도메인(예: 신문 `mediaUid` 포함 `/editor/page-pattern` POST)이 수행하도록 주입한다.
+- **`resolvePlaceGunItem`** — `placeGun.place` op의 콘텐츠 fetch(desk 도메인)를 주입. 미주입 시 place op는 에러로 강등된다.
+- **`layoutSessionResolveWsUrl`** — layout 세션 WS URL 리졸버(배포 origin 주입). 미주입 시 위치 기반 기본값.
+- **`@source` 지시문** — 앱 `index.css`에 `@source "../../../packages/layout-editor/src";` 필수(누락 시 패키지 스타일 무실현).
+
+## PANEL REGISTRY CONTRACT (D-1)
+
+- `PanelRegistration = { key, label, icon?, component }` — `component`는 `React.ComponentType<PanelSlotProps>`.
+- `PanelSlotProps = { pageData?, sidebarOpen }` — 컨텍스트(EditManager/Units/Features 및 호스트 고유 컨텍스트)는 Provider로 공급된다. (`PageInfo` 등 신문 도메인 구조체는 패키지가 알지 못하며 호스트 `PageInfoProvider`가 호스트 패널에 직접 공급한다.)
+- `BUILTIN_PANELS` = page/frame — 사이드바가 `component` 대신 pass-through props(`pagePane`/`frameTreePane`)로 렌더한다.
+- `defaultSidebarTab?: string` — 저장된 `sidebarTab`이 없을 때 사용할 기본 활성 탭 키(역할별 기본 탭은 호스트가 전달).
+- `useEditorPanelState<T>(key)` — 패널 UI 상태(예: 검색 필터)를 키 단위로 읽고 쓴다. `EditorMetadata.panelStates`로 지속화된다.
+- 레거시 저장 데이터 호환: 앱의 `lib/editor-metadata-legacy.ts`가 구 desk 필터를 `panelStates`로 매핑한다.
+
+## FEATURE CONFIGURATION (D-7)
+
+- `LayoutEditorFeatures = { pages?, crossPageSpan? }`.
+- `resolveFeatures(features)` — 유일한 병합 지점(미지정 필드는 기본값).
+- 프로파일: `NEWSPAPER_PROFILE`(페이지·걸침 OFF) / `DTP_PROFILE`(전체 ON) / `DEFAULT_FEATURES`(전체 ON — 현행 기본).
+- `features.pages === false` → 사이드바 'page' 패널 비노출. `features.crossPageSpan === false` → 엔진 `crossPageSpan` 플래그 OFF(걸침 UI는 엔진 플래그를 따라온다).
+
+## COMMANDS
+
+| Purpose     | Command             | Where       |
+| ----------- | ------------------- | ----------- |
+| Type check  | `pnpm tsc --noEmit` | package dir |
+| Test        | `pnpm vitest run`   | package dir |
+
+No build step — consumed as TypeScript source via `main: ./src/index.ts`.
+
+## SAFETY & PERMISSIONS
+
+**Autonomous:** read files, `pnpm tsc --noEmit`, single test file.
+**Require approval:** `pnpm add/remove`, file/directory deletion, public API changes (prop removals/renames).
+**`layout-element` 수정 금지** — 엔진은 의존으로만 소비한다 (루트 AGENTS.md 규칙).
+
+## FILE REFERENCES
+
+```
+@AGENTS.md           # this file
+@../../RULES.md      # root coding rules (required)
+```
+
+| Task                    | Anchor                                   |
+| ----------------------- | ---------------------------------------- |
+| Writing/editing code    | `../../RULES.md#code-standards`          |
+| Logger                  | `../../RULES.md#logger`                  |
+| DTO / API types         | `../../RULES.md#dto`                     |
+| Typesetting units       | `../../RULES.md#units`                   |
+| z-index policy          | `../../RULES.md#z-index`                 |

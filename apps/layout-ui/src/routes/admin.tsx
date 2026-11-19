@@ -21,7 +21,7 @@ import {
 } from 'lucide-react';
 import { SidebarProvider, TooltipProvider, useRouteSearchMemory, type NavGroup } from '@publix/ui';
 import { AppShell } from '@/components/layout';
-import { UnitProvider } from '@/contexts/unit-context';
+import { UnitProvider } from '@publix/layout-editor';
 import { UnitInfoDialog } from '@/components/unit-info';
 import { useAuth } from '@/stores/auth-store';
 

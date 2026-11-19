@@ -15,6 +15,7 @@
     "@mui/icons-material": "^9.2.0",
     "@publix/core": "workspace:*",
     "@publix/dto": "workspace:*",
+    "@publix/layout-editor": "workspace:*",
     "@publix/ui": "workspace:*",
     "@tailwindcss/vite": "^4",
     "@tanstack/react-router": "^1",

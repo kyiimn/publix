@@ -26,7 +26,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@publix/ui';
-import { useSelectDefault } from '@/hooks/use-select-default';
+import { useSelectDefault } from '@publix/ui';
 
 const adRegionFormSchema = z.object({
   mediaUid: z.string().uuid('매체를 선택하세요'),

@@ -15,8 +15,8 @@ import {
   type ParagraphStyle,
   type LineGapMode,
 } from 'layout-element/react';
-import { useUnits } from '@/contexts/unit-context';
-import { FONT_WEIGHT_OPTIONS, clampFontWeight, type FontOption, type ColorOption } from '@/components/editor';
+import { useUnits } from '@publix/layout-editor';
+import { FONT_WEIGHT_OPTIONS, clampFontWeight, type FontOption, type ColorOption } from '@publix/layout-editor';
 
 /**
  * 스타일 프리셋 "항목" 도메인.

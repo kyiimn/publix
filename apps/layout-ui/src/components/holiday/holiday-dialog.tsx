@@ -27,7 +27,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@publix/ui';
-import { useSelectDefault } from '@/hooks/use-select-default';
+import { useSelectDefault } from '@publix/ui';
 
 /**
  * Convert a `yyyyMMdd` string to year/month/day numbers.

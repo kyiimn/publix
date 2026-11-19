@@ -1,6 +1,6 @@
 import * as React from 'react';
 import { FileIcon, PencilIcon, TrashIcon } from 'lucide-react';
-import { fetchBlob, arrayBufferToBase64 } from '@publix/core';
+import { fetchBlob, arrayBufferToBase64, getMimeType } from '@publix/core';
 import {
   cn,
   ContextMenu,
@@ -10,7 +10,6 @@ import {
   ContextMenuTrigger,
 } from '@publix/ui';
 import type { MediaItem, MediaType } from './types';
-import { getMimeType } from './utils';
 
 export type MediaThumbnailCardProps = {
   media: MediaItem;

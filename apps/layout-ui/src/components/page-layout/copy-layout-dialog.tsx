@@ -17,7 +17,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@publix/ui';
-import { useSelectDefault } from '@/hooks/use-select-default';
+import { useSelectDefault } from '@publix/ui';
 
 type CopyLayoutDialogProps = {
   open: boolean;

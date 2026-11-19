@@ -47,6 +47,7 @@ Load root `RULES.md` before any task. Load only the needed anchor.
 | Write code                 | `../../RULES.md#code-standards`      |
 | Adding/using UI components | `../../RULES.md#ui` (`packages/ui/RULES.md`) |
 | Frontend structure / UI components| `ARCHITECTURE.md`                   |
+| 지면 편집기 (LayoutEditor)  | `@publix/layout-editor` — 리소스 로더(`EditorResourceRegistry`)·패널 조립(`panels`)·지면 컨텍스트(`PageInfoProvider`)·패턴 저장(`onSavePattern`)·`resolvePlaceGunItem`·피처 구성은 호스트 책임 (`packages/layout-editor/AGENTS.md`) |
 | Routes / routing           | `src/routes/` (file-based)           |
 | Using the logger            | `../../RULES.md#logger`              |
 | DTO / API types             | `../../RULES.md#dto`                |

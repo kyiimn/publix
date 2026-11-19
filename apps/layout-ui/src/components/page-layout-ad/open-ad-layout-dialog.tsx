@@ -23,7 +23,7 @@ import {
   ContextMenuTrigger,
   cn,
 } from '@publix/ui';
-import { useSelectDefault } from '@/hooks/use-select-default';
+import { useSelectDefault } from '@publix/ui';
 import { useAuth } from '@/stores/auth-store';
 
 type EditionOption = {

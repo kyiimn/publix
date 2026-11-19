@@ -20,7 +20,7 @@ import {
   SelectValue,
   DataTable,
 } from '@publix/ui';
-import { useSelectDefault } from '@/hooks/use-select-default';
+import { useSelectDefault } from '@publix/ui';
 
 const publicFormSchema = z.object({
   mediaUid: z.string().uuid('매체를 선택하세요'),

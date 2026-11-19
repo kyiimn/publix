@@ -5,6 +5,9 @@
 /* Scan @publix/ui package source for Tailwind classes (served as TS source) */
 @source "../../../packages/ui/src";
 
+/* Scan @publix/layout-editor package source for Tailwind classes (served as TS source) */
+@source "../../../packages/layout-editor/src";
+
 @font-face {
   font-family: "Wanted Sans Variable";
   font-style: normal;
