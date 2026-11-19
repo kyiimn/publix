@@ -14,7 +14,7 @@ import {
   SelectValue,
   cn,
 } from '@publix/ui';
-import type { EditionResponse, SectionResponse, AdRegionResponse } from '@publix/dto';
+import type { EditionResponse, SectionResponse, AdRegionResponse } from '@publix/cts-dto';
 
 type AdSearchToolbarProps = {
   pubDate: string;

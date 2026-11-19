@@ -57,7 +57,7 @@ import type {
   AdLayoutResponse,
   AdLayoutOpenResponse,
   PrinterInfoListResponse,
-} from '@publix/dto';
+} from '@publix/cts-dto';
 
 const logger = createLogger('AdEditor');
 

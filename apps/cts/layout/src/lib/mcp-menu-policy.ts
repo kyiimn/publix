@@ -1,4 +1,4 @@
-import { MCP_LIMIT_DISABLED } from '@publix/dto';
+import { MCP_LIMIT_DISABLED } from '@publix/cts-dto';
 
 /**
  * Whether the sidebar "MCP 관리" entry should be shown.

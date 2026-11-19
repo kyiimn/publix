@@ -1,4 +1,4 @@
-import { AGENT_SCOPES, DEFAULT_AGENT_SCOPES, type AgentScope } from "@publix/dto";
+import { AGENT_SCOPES, DEFAULT_AGENT_SCOPES, type AgentScope } from "@publix/cts-dto";
 import { readIntEnv } from "@/lib/env";
 
 /**

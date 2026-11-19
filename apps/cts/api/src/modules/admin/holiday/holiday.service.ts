@@ -1,4 +1,4 @@
-import { prisma } from "@publix/db";
+import { prisma } from "@publix/cts-db";
 import { createLogger } from "@publix/core";
 import { HttpError } from "@/lib/http-error";
 import { throwPrismaAsHttpError } from "@/lib/db-error";
@@ -11,7 +11,7 @@ import {
   type BatchCreateByPublicHolidayRequest,
   type DeleteAllHolidayQuery,
   type PublicHolidayItemResponse,
-} from "@publix/dto";
+} from "@publix/cts-dto";
 import { KOREAN_PUBLIC_HOLIDAYS, resolvePublicHolidays } from "./korean-public-holidays.js";
 import { lunarToSolar } from "./lunar-calendar.js";
 

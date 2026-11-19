@@ -17,7 +17,7 @@ vi.mock("./db", () => ({
   oauthDb: { grant: mocks.grant, client: mocks.client },
 }));
 
-vi.mock("@publix/db", () => ({
+vi.mock("@publix/cts-db", () => ({
   prisma: { userInfo: { findMany: mocks.userFindMany } },
 }));
 

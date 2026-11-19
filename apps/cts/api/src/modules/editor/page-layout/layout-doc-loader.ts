@@ -1,7 +1,7 @@
-import { prisma } from "@publix/db";
+import { prisma } from "@publix/cts-db";
 import { createLogger } from "@publix/core";
 import { HttpError } from "@/lib/http-error";
-import { buildStoragePath } from "@publix/storage";
+import { buildStoragePath } from "@publix/cts-storage";
 import { storage } from "@/lib/storage";
 import type { DocumentData, DocumentSkeleton, PageStructData } from "layout-element/engine";
 import { createDocumentSkeleton, extractHeaderFrames, removeHeaderFrames, setDocumentChildren, appendDocumentFrames, normalizeDocumentData } from "layout-element/engine";

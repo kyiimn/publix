@@ -3,7 +3,7 @@ import {
   LayoutOpSchema,
   TableEditSchema,
   TextWrapOffsetSchema,
-} from "./layout-op.schema.js";
+} from "@publix/dto";
 
 /**
  * MCP tool input schemas exposed by the layout agent surface.
@@ -15,7 +15,7 @@ import {
  *
  * @example
  * ```typescript
- * import { layoutFrameMoveSchema } from "@publix/dto";
+ * import { layoutFrameMoveSchema } from "@publix/cts-dto";
  *
  * const input = layoutFrameMoveSchema.parse({
  *   layoutUid: "layout-1",
@@ -109,12 +109,6 @@ export const layoutTextGetSchema = LayoutSessionEnvelopeSchema.extend({
   layoutUid: z.string().min(1),
   frameId: z.string().min(1),
 });
-
-/** Maximum character count returned by a single `layout.text.charRects` call. */
-export const MAX_CHAR_RECT_RANGE = 500;
-
-/** Default character window size when `end` is omitted in `layout.text.charRects`. */
-export const DEFAULT_CHAR_RECT_RANGE = 200;
 
 /** `layout.text.charRects` — per-character mm rects for `[start, end)`. */
 export const layoutTextCharRectsSchema = LayoutSessionEnvelopeSchema.extend({

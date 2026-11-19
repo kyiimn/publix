@@ -1,10 +1,10 @@
 import { Request, Response, NextFunction } from "express";
 import { OutputInfoService } from "./output-info.service";
-import { createOutputInfoSchema, updateOutputInfoSchema, uidParamSchema, outputInfoListQuerySchema } from "@publix/dto";
+import { createOutputInfoSchema, updateOutputInfoSchema, uidParamSchema, outputInfoListQuerySchema } from "@publix/cts-dto";
 import { requireUser } from "@/lib/request-guards";
 import { logService } from "@/modules/log/log.service";
 import { extractActor } from "@/modules/log/log-context";
-import { LogAction, LogModule } from "@publix/db";
+import { LogAction, LogModule } from "@publix/cts-db";
 
 export class OutputInfoController {
   constructor(private readonly _service: OutputInfoService) {}

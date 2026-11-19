@@ -1,12 +1,12 @@
 import { Request, Response, NextFunction } from "express";
 import { AuthService } from "./auth.service";
-import { loginSchema, refreshSchema, changePasswordSchema } from "@publix/dto";
+import { loginSchema, refreshSchema, changePasswordSchema } from "@publix/cts-dto";
 import { AUTH_CODES } from "./auth-codes";
 import { REFRESH_COOKIE_OPTIONS, ACCESS_COOKIE_OPTIONS } from "./cookie-options";
 import { requireUser } from "@/lib/request-guards";
 import { logService } from "@/modules/log/log.service";
 import { extractActor, type LogEntryInput } from "@/modules/log/log-context";
-import { LogAction, LogModule } from "@publix/db";
+import { LogAction, LogModule } from "@publix/cts-db";
 
 export class AuthController {
   constructor(private readonly _service: AuthService) {}

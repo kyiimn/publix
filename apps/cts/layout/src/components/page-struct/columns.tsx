@@ -1,5 +1,5 @@
 import { type ColumnDef } from '@tanstack/react-table';
-import type { PageStructResponse } from '@publix/dto';
+import type { PageStructResponse } from '@publix/cts-dto';
 import { DataTableColumnHeader } from '@publix/ui';
 
 export const columns: ColumnDef<PageStructResponse>[] = [

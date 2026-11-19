@@ -1,5 +1,5 @@
 import type { Response } from "express";
-import type { AgentScope } from "@publix/dto";
+import type { AgentScope } from "@publix/cts-dto";
 import { OAUTH_ISSUER } from "./config";
 
 /**
@@ -62,7 +62,7 @@ const page = (title: string, body: string): string => `<!doctype html>
 <style>
   :root { color-scheme: light dark; }
   body { margin: 0; min-height: 100vh; display: flex; align-items: center; justify-content: center;
-         font-family: system-ui, -apple-system, "Segoe UI", sans-serif; background: #f6f7f9; color: #16181d; }
+         font-family: -apple-system, "Segoe UI", sans-serif; background: #f6f7f9; color: #16181d; }
   main { width: min(420px, calc(100vw - 32px)); background: #fff; border: 1px solid #e3e6ea; border-radius: 12px;
          padding: 28px; box-shadow: 0 8px 24px rgba(16, 24, 40, .06); }
   h1 { margin: 0 0 8px; font-size: 18px; }

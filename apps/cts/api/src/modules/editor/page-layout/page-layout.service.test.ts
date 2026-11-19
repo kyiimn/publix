@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import type { CreateNewPageLayoutRequest } from "@publix/dto";
+import type { CreateNewPageLayoutRequest } from "@publix/cts-dto";
 import { HttpError } from "@/lib/http-error";
 
 const mocks = vi.hoisted(() => ({
@@ -9,7 +9,7 @@ const mocks = vi.hoisted(() => ({
   createInitialPageLayout: vi.fn(),
 }));
 
-vi.mock("@publix/db", () => ({
+vi.mock("@publix/cts-db", () => ({
   prisma: {
     publish: { findFirst: mocks.publishFindFirst },
     pagePlan: { create: mocks.pagePlanCreate },

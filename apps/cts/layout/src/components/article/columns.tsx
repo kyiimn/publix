@@ -1,5 +1,5 @@
 import { type ColumnDef } from '@tanstack/react-table';
-import type { ArticleResponse } from '@publix/dto';
+import type { ArticleResponse } from '@publix/cts-dto';
 import { DataTableColumnHeader } from '@publix/ui';
 
 const formatDateTime = (iso: string): string => {

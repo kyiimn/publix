@@ -2,7 +2,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 const mockFindFirst = vi.fn();
 
-vi.mock('@publix/db', () => ({
+vi.mock('@publix/cts-db', () => ({
   prisma: {
     printControl: {
       findFirst: mockFindFirst,

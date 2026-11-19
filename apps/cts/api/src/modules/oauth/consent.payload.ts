@@ -1,5 +1,5 @@
 import { createHmac, timingSafeEqual } from "node:crypto";
-import type { AgentScope } from "@publix/dto";
+import type { AgentScope } from "@publix/cts-dto";
 
 /**
  * Stateless consent-form payload.

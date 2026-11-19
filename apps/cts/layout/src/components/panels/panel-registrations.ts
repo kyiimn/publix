@@ -1,5 +1,5 @@
 import { fetchApi } from '@publix/core';
-import type { PagePatternResponse } from '@publix/dto';
+import type { PagePatternResponse } from '@publix/cts-dto';
 import {
   BUILTIN_PANELS,
   type PanelRegistration,

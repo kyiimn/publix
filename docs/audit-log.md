@@ -94,7 +94,7 @@ packages/cts/db/prisma/schema.prisma  # Log 모델, LogAction enum, LogModule en
 | **Request context (how)** |    |          |                  |                                                            |
 | `method`         | String     | O        | `method`         | HTTP 메서드 (`POST`, `PUT`, `PATCH`, `DELETE`)             |
 | `route`          | String     | O        | `route`          | 요청 라우트 패턴                                           |
-| `clientSource`   | String     | O        | `client_source`  | 클라이언트 식별 (`"layout-ui"` / `"system-ui"`)            |
+| `clientSource`   | String     | O        | `client_source`  | 클라이언트 식별 (`"layout"` / `"system"`)            |
 | `requestId`      | String     | O        | `request_id`     | 요청 식별자 (연관 이벤트 그룹핑)                           |
 | `ipAddress`      | String     | O        | `ip_address`     | 클라이언트 IP 주소                                         |
 | **Data snapshot**|            |          |                  |                                                            |
@@ -289,7 +289,7 @@ app.use(requestIdMiddleware);
 ```typescript
 import { logService } from "@/modules/log/log.service";
 import { extractActor } from "@/modules/log/log-context";
-import { LogAction, LogModule } from "@publix/db";
+import { LogAction, LogModule } from "@publix/cts-db";
 
 // 1. requireUser로 user 추출
 const user = requireUser(req);
@@ -323,7 +323,7 @@ res.status(201).json({ ok: true, data: article });
 ```typescript
 import { logService } from "@/modules/log/log.service";
 import { extractSystemActor } from "@/modules/log/log-context";
-import { LogAction, LogModule } from "@publix/db";
+import { LogAction, LogModule } from "@publix/cts-db";
 
 const { uid: companyUid } = requireScopeCompany(req);
 const dept = await this._service.create(companyUid, dto);
@@ -348,7 +348,7 @@ await logService.log(actor, {
 ```typescript
 import { logService } from "@/modules/log/log.service";
 import { extractActor, type LogEntryInput } from "@/modules/log/log-context";
-import { LogAction, LogModule } from "@publix/db";
+import { LogAction, LogModule } from "@publix/cts-db";
 
 const releasedLocks = await this._service.logout(refreshToken, userUid);
 // releasedLocks: [{ entityType: "PageLayout", entityUid: "xxx" }, ...]
@@ -588,7 +588,7 @@ if (releasedLocks.length > 0) {
 ### Prisma 쿼리
 
 ```typescript
-import { prisma } from "@publix/db";
+import { prisma } from "@publix/cts-db";
 
 // 특정 PageLayout의 전체 히스토리 (시순)
 const history = await prisma.log.findMany({
@@ -701,8 +701,8 @@ ORDER BY created_at ASC;
 
 | 라우트 prefix | clientSource  | 의미                          |
 | -------------- | ------------- | ----------------------------- |
-| `/system/*`    | `"system-ui"` | 시스템 관리 콘솔              |
-| 그 외 전부     | `"layout-ui"` | 레이아웃 UI (메인 편집 앱)    |
+| `/system/*`    | `"system"` | 시스템 관리 콘솔              |
+| 그 외 전부     | `"layout"` | 레이아웃 UI (메인 편집 앱)    |
 
 "어느 프로그램에서" 추적은 이 필드로 가능하다. 현재 코드베이스에 별도의 클라이언트 식별 헤더나 JWT claim은 없으므로 route prefix에서 파생한다.
 

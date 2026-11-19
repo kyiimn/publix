@@ -1,5 +1,5 @@
 import { type ColumnDef } from '@tanstack/react-table';
-import type { FontInfoResponse } from '@publix/dto';
+import type { FontInfoResponse } from '@publix/cts-dto';
 import { DataTableColumnHeader } from '@publix/ui';
 
 const formatFileSize = (bytes: number): string => {

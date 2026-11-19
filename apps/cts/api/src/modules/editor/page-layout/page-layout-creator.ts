@@ -1,7 +1,7 @@
 import { join } from "node:path";
-import { prisma } from "@publix/db";
+import { prisma } from "@publix/cts-db";
 import { createLogger } from "@publix/core";
-import { buildStorageDir } from "@publix/storage";
+import { buildStorageDir } from "@publix/cts-storage";
 import { storage } from "@/lib/storage";
 import { InitialLayoutBuilder } from "./initial-layout-builder";
 

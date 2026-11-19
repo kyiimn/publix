@@ -1,4 +1,4 @@
-import { LocalStorageProvider } from '@publix/storage';
+import { LocalStorageProvider } from '@publix/cts-storage';
 
 const DEFAULT_BASE_DIR = new URL('../../../../storage', import.meta.url).pathname;
 

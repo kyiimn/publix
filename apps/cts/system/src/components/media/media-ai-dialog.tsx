@@ -24,7 +24,7 @@ import {
   type AIType,
   type AiModelsResponse,
   upsertMediaAiSchema,
-} from '@publix/dto';
+} from '@publix/cts-dto';
 
 const AI_TYPE_ITEMS: ReadonlyArray<{ value: AIType; label: string }> = [
   { value: 'NONE', label: '사용 안 함' },

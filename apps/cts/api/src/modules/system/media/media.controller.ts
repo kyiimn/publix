@@ -1,10 +1,10 @@
 import { Request, Response, NextFunction } from "express";
 import { MediaService } from "@/modules/admin/media/media.service";
-import { createMediaSchema, updateMediaSchema, mediaListQuerySchema, type MediaResponse } from "@publix/dto";
+import { createMediaSchema, updateMediaSchema, mediaListQuerySchema, type MediaResponse } from "@publix/cts-dto";
 import { requireScopeCompany, requireScopeMedia } from "@/lib/request-guards";
 import { logService } from "@/modules/log/log.service";
 import { extractSystemActor } from "@/modules/log/log-context";
-import { LogAction, LogModule } from "@publix/db";
+import { LogAction, LogModule } from "@publix/cts-db";
 
 const formatScopeMedia = (media: { company: { name: string }; [k: string]: unknown }) => {
   const { company, ...rest } = media;

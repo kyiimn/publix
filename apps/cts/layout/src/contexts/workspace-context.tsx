@@ -1,5 +1,5 @@
 import * as React from 'react';
-import type { MediaResponse, MediaListResponse } from '@publix/dto';
+import type { MediaResponse, MediaListResponse } from '@publix/cts-dto';
 import { fetchApi } from '@publix/core';
 import { useAuth } from '@/stores/auth-store';
 

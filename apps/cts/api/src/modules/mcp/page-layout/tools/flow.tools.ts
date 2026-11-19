@@ -1,12 +1,8 @@
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { ErrorCode } from "@publix/core";
 import { HttpError } from "@/lib/http-error";
-import {
-  LayoutOpSchema,
-  layoutBatchApplySchema,
-  layoutUndoSchema,
-  type LayoutOp,
-} from "@publix/dto";
+import { layoutBatchApplySchema, layoutUndoSchema } from "@publix/cts-dto";
+import { LayoutOpSchema, type LayoutOp } from "@publix/dto";
 import {
   errorContent,
   forward,

@@ -5,7 +5,7 @@ import { z } from 'zod';
 import type {
   PageHeaderResponse,
   PageStructListResponse,
-} from '@publix/dto';
+} from '@publix/cts-dto';
 import { useWorkspace } from '@/contexts/workspace-context';
 import { fetchApi, fetchBlob, ApiError, buildQueryString } from '@publix/core';
 import {

@@ -10,7 +10,7 @@ import type {
   UserResponse,
   AdInfoResponse,
   PageListResponse,
-} from '@publix/dto';
+} from '@publix/cts-dto';
 import {
   AlertDialog,
   AlertDialogAction,

@@ -41,8 +41,10 @@ import {
   convertLetterSpacingToStyle,
   type CompanyUnitConfig,
   type LineGapStyleValue,
+  DEFAULT_FONT_SIZE_UNIT,
+  DEFAULT_LINE_GAP_UNIT,
+  DEFAULT_LETTER_SPACING_UNIT,
 } from '../lib/units';
-import { DEFAULT_FONT_SIZE_UNIT, DEFAULT_LINE_GAP_UNIT, DEFAULT_LETTER_SPACING_UNIT } from '@publix/dto';
 import { EditorResourceRegistry } from '../lib/editor-resources';
 
 const logger = createLogger('UnitContext');

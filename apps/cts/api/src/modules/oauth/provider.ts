@@ -9,7 +9,7 @@ import type {
   OAuthTokenRevocationRequest,
   OAuthTokens,
 } from "@modelcontextprotocol/sdk/shared/auth.js";
-import type { AgentScope } from "@publix/dto";
+import type { AgentScope } from "@publix/cts-dto";
 import { createLogger } from "@publix/core";
 import {
   CONSENT_CSRF_COOKIE,

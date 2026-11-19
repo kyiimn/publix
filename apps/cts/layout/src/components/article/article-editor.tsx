@@ -5,7 +5,7 @@ import type {
   RegionResponse,
   DeptResponse,
   ArticleResponse,
-} from '@publix/dto';
+} from '@publix/cts-dto';
 import {
   Button,
   Input,

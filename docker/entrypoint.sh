@@ -83,7 +83,7 @@ ensure_database() {
 push_schema() {
   log "Prisma 스키마 push"
   cd /app
-  pnpm -F @publix/db db:push
+  pnpm -F @publix/cts-db db:push
 }
 
 # ── 4. api 실행 ──────────────────────────────────────────────────────────────

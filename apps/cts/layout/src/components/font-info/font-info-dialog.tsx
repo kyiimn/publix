@@ -1,7 +1,7 @@
 import * as React from 'react';
 import { z } from 'zod';
 import opentype from 'opentype.js';
-import type { FontInfoResponse } from '@publix/dto';
+import type { FontInfoResponse } from '@publix/cts-dto';
 import {
   AlertDialog,
   AlertDialogAction,

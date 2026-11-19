@@ -22,7 +22,7 @@ import { fetchApi, buildQueryString, getErrorMessage } from '@publix/core';
 import { useAutoRefresh } from '@/hooks/use-auto-refresh';
 import { LayoutEditor } from '@publix/layout-editor';
 import type { DocumentData } from 'layout-element/react';
-import type { EditionListResponse, PrintControlRow, PrintControlListResponse } from '@publix/dto';
+import type { EditionListResponse, PrintControlRow, PrintControlListResponse } from '@publix/cts-dto';
 import { PageThumbnailGrid, rowKey, columns } from '@/components/monitor';
 
 const COLOR_TYPE_LABELS: Record<string, string> = {

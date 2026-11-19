@@ -39,7 +39,7 @@ Five independent branches run in polling loops:
 | Imaging | `@publix/imaging` (clip path, mask, color conversion) |
 | Layout engine | `layout-element` (PageEngine + DocumentEngine, run directly in Node.js) - `extractPostData()` extracts printPostData via adopted page engines |
 | External tools | Ghostscript (`gs`), ImageMagick (`magick`), Inkscape, Potrace |
-| Database | `@publix/db` (Prisma) |
+| Database | `@publix/cts-db` (Prisma) |
 
 ## PROJECT STRUCTURE
 

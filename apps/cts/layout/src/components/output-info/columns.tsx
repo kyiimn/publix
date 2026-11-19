@@ -1,5 +1,5 @@
 import { type ColumnDef } from '@tanstack/react-table';
-import type { OutputInfoResponse, OutputTarget } from '@publix/dto';
+import type { OutputInfoResponse, OutputTarget } from '@publix/cts-dto';
 import { DataTableColumnHeader } from '@publix/ui';
 
 const renderTargetBadge = (target: OutputTarget | null, enabled: boolean): string => {

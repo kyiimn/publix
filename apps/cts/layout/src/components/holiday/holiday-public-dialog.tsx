@@ -1,7 +1,7 @@
 import * as React from 'react';
 import { z } from 'zod';
 import type { ColumnDef } from '@tanstack/react-table';
-import type { MediaResponse, PublicHolidayItemResponse } from '@publix/dto';
+import type { MediaResponse, PublicHolidayItemResponse } from '@publix/cts-dto';
 import { CalendarDays } from 'lucide-react';
 import {
   Dialog,

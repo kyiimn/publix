@@ -7,11 +7,11 @@ import {
   pagePlanListQuerySchema,
   nextPubDateQuerySchema,
   generateDailySchema,
-} from "@publix/dto";
+} from "@publix/cts-dto";
 import { requireUser } from "@/lib/request-guards";
 import { logService } from "@/modules/log/log.service";
 import { extractActor } from "@/modules/log/log-context";
-import { LogAction, LogModule } from "@publix/db";
+import { LogAction, LogModule } from "@publix/cts-db";
 
 export class PagePlanController {
   constructor(private readonly _service: PagePlanService) { }

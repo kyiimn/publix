@@ -14,7 +14,7 @@ import {
   SelectValue,
   cn,
 } from '@publix/ui';
-import type { EditionResponse, SectionResponse } from '@publix/dto';
+import type { EditionResponse, SectionResponse } from '@publix/cts-dto';
 import { IMAGE_TYPE_OPTIONS } from '@/components/media';
 
 type ImageSearchToolbarProps = {

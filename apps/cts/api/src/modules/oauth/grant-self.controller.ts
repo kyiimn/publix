@@ -1,6 +1,6 @@
 import { NextFunction, Request, Response } from "express";
-import { LogAction, LogModule } from "@publix/db";
-import { agentGrantUidParamSchema } from "@publix/dto";
+import { LogAction, LogModule } from "@publix/cts-db";
+import { agentGrantUidParamSchema } from "@publix/cts-dto";
 import { requireUser } from "@/lib/request-guards";
 import { extractActor } from "@/modules/log/log-context";
 import { logService } from "@/modules/log/log.service";

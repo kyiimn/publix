@@ -1,6 +1,6 @@
 import * as React from 'react';
 import { z } from 'zod';
-import type { PageStructResponse, MediaResponse, FontInfoListResponse, ColorInfoListResponse } from '@publix/dto';
+import type { PageStructResponse, MediaResponse, FontInfoListResponse, ColorInfoListResponse } from '@publix/cts-dto';
 import {
   AlertDialog,
   AlertDialogAction,

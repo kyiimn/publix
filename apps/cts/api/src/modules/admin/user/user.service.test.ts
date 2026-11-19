@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import type { CreateUserRequest } from "@publix/dto";
+import type { CreateUserRequest } from "@publix/cts-dto";
 
 const mocks = vi.hoisted(() => ({
   deptFindUnique: vi.fn(),
@@ -13,7 +13,7 @@ const mocks = vi.hoisted(() => ({
   },
 }));
 
-vi.mock("@publix/db", () => ({
+vi.mock("@publix/cts-db", () => ({
   prisma: {
     deptInfo: { findUnique: mocks.deptFindUnique },
     $transaction: mocks.transaction,

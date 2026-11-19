@@ -3,7 +3,7 @@ import * as React from 'react';
 import type { OnChangeFn, SortingState } from '@tanstack/react-table';
 import { z } from 'zod';
 import { columns, MediaDialog, MediaAiDialog, type MediaFormData } from '@/components/media';
-import { upsertMediaAiSchema, type AiModelsResponse, type MediaAiResponse, type MediaResponse, type MediaListResponse } from '@publix/dto';
+import { upsertMediaAiSchema, type AiModelsResponse, type MediaAiResponse, type MediaResponse, type MediaListResponse } from '@publix/cts-dto';
 import { fetchApi, ApiError, buildQueryString, getErrorMessage } from '@publix/core';
 import {
   DataTable,

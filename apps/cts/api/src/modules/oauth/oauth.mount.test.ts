@@ -26,7 +26,7 @@ vi.mock("./db", async () => {
   return { oauthDb: store.oauthDb };
 });
 
-vi.mock("@publix/db", async () => {
+vi.mock("@publix/cts-db", async () => {
   const store = await buildStore();
   return {
     prisma: store.prisma,

@@ -3,7 +3,7 @@ import * as React from 'react';
 import type { OnChangeFn, SortingState } from '@tanstack/react-table';
 import { z } from 'zod';
 import { columns, ColorInfoDialog, type ColorInfoFormData } from '@/components/color-info';
-import type { ColorInfoResponse, ColorInfoListResponse } from '@publix/dto';
+import type { ColorInfoResponse, ColorInfoListResponse } from '@publix/cts-dto';
 import { fetchApi, ApiError, buildQueryString } from '@publix/core';
 import {
   DataTable,

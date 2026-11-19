@@ -166,7 +166,7 @@ export type * from './types';   // pure-type module
 - **Don't** create pass-through shims (e.g. `export { cn } from '@publix/ui'` in an app's `lib/utils.ts`)
 - **Don't** deep-import a file when a barrel covers it — but never import your own directory's barrel
 
-> **Scope:** `packages/*` barrels (e.g. `@publix/ui`, `@publix/db`, `@publix/core`) are the package
+> **Scope:** `packages/*` barrels (e.g. `@publix/ui`, `@publix/cts-db`, `@publix/core`) are the package
 > public surface — their `src/index.ts` legitimately re-exports local modules and is the only entry
 > point apps import from. The pass-through ban applies to **regular source files and app modules**.
 
@@ -224,10 +224,10 @@ logger.error('Payment failed', error);
 
 | Scenario | Where to define | Where to import from |
 |----------|-----------------|----------------------|
-| API request body (schema + type) | `packages/cts/dto/src` | `@publix/dto` |
-| API response shape (schema + type) | `packages/cts/dto/src` | `@publix/dto` |
-| Shared enum (status, role, …) | `packages/cts/dto/src` | `@publix/dto` |
-| Validation function | `packages/cts/dto/src` | `@publix/dto` |
+| API request body (schema + type) | `packages/cts/dto/src` | `@publix/cts-dto` |
+| API response shape (schema + type) | `packages/cts/dto/src` | `@publix/cts-dto` |
+| Shared enum (status, role, …) | `packages/cts/dto/src` | `@publix/cts-dto` |
+| Validation function | `packages/cts/dto/src` | `@publix/cts-dto` |
 | Internal domain type (not exposed via API) | inside the package | same package only |
 
 ### Directory layout
@@ -287,7 +287,7 @@ export type UserListResponse = {
 **API server — router / middleware**
 
 ```typescript
-import { CreateUserSchema } from '@publix/dto';
+import { CreateUserSchema } from '@publix/cts-dto';
 
 router.post('/users', (req, res, next) => {
   const result = CreateUserSchema.safeParse(req.body);
@@ -302,7 +302,7 @@ router.post('/users', (req, res, next) => {
 **Client — Frontend / CLI (pre-flight validation)**
 
 ```typescript
-import { CreateUserSchema, type CreateUserRequest } from '@publix/dto';
+import { CreateUserSchema, type CreateUserRequest } from '@publix/cts-dto';
 
 const validateBeforeSend = (payload: unknown): CreateUserRequest => {
   return CreateUserSchema.parse(payload); // throws ZodError on failure

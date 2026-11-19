@@ -1,12 +1,12 @@
 import { Request, Response, NextFunction } from "express";
 import { join } from "node:path";
-import { uidParamSchema } from "@publix/dto";
+import { uidParamSchema } from "@publix/cts-dto";
 import { requireUser } from "@/lib/request-guards";
 import { HttpError } from "@/lib/http-error";
-import { buildStoragePath, buildStorageDir, STORAGE_TYPES, type StorageType } from "@publix/storage";
+import { buildStoragePath, buildStorageDir, STORAGE_TYPES, type StorageType } from "@publix/cts-storage";
 import { storage } from "@/lib/storage";
 import { FontInfoService } from "@/modules/admin/font-info/font-info.service";
-import { prisma } from "@publix/db";
+import { prisma } from "@publix/cts-db";
 import { loadHeaderPage, loadTemplatePage } from "@/modules/editor/page-layout/layout-doc-loader";
 
 type FileResolver = (

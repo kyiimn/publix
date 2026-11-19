@@ -2,7 +2,7 @@
  * Auth-related types for cts/layout.
  * Pure TypeScript — no React or runtime dependencies.
  */
-import type { MeResponse } from '@publix/dto';
+import type { MeResponse } from '@publix/cts-dto';
 
 /** Current authentication state consumed by the UI layer. */
 export type AuthState = {

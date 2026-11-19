@@ -1,5 +1,5 @@
 import { type ColumnDef } from '@tanstack/react-table';
-import type { EditionResponse } from '@publix/dto';
+import type { EditionResponse } from '@publix/cts-dto';
 import { DataTableColumnHeader } from '@publix/ui';
 
 export const columns: ColumnDef<EditionResponse>[] = [

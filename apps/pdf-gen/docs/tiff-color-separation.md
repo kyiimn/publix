@@ -70,7 +70,7 @@ The purpose of each stage in one line:
 | Step 1.5 | ImageMagick `magick -channel {C\|M\|Y\|K} -separate` | Splits the CMYK composite into four 8-bit grayscale plate TIFFs (CMYK mode only). |
 | Step 2 | `@publix/imaging` `tiffToGrayRaw()` (ImageMagick `magick`) | Extracts headerless 8-bit grayscale raw pixel data from each plate TIFF. |
 | Step 3 | `@publix/imaging` `getTiffDimensions()` + Ghostscript `tiffg4` + PostScript | Halftones each channel to 1-bit with per-plate optimized frequencies, rational-tangent angles, and an elliptical dot SpotFunction. |
-| Output | `@publix/storage` | When LOCAL is configured, saves as `output/{companyUid}/tiff/{filename}_{C/M/Y/K}.tif` (CMYK) or `{filename}_B.tif` (GRAY). |
+| Output | `@publix/cts-storage` | When LOCAL is configured, saves as `output/{companyUid}/tiff/{filename}_{C/M/Y/K}.tif` (CMYK) or `{filename}_B.tif` (GRAY). |
 
 ---
 
@@ -864,7 +864,7 @@ The storage path is as follows.
 output/{companyUid}/tiff/{filename}_{C}.tif
 ```
 
-The actual save is performed through the `writeRaw` method of `@publix/storage`.
+The actual save is performed through the `writeRaw` method of `@publix/cts-storage`.
 
 ### 10.4 Temporary File Cleanup
 

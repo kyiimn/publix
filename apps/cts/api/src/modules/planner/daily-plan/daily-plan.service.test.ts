@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import type { CreatePagePlanRequest, GenerateDailyRequest } from "@publix/dto";
+import type { CreatePagePlanRequest, GenerateDailyRequest } from "@publix/cts-dto";
 import { HttpError } from "@/lib/http-error";
 
 const mocks = vi.hoisted(() => ({
@@ -20,7 +20,7 @@ const mocks = vi.hoisted(() => ({
   },
 }));
 
-vi.mock("@publix/db", () => ({
+vi.mock("@publix/cts-db", () => ({
   prisma: {
     publish: { findFirst: mocks.publishFindFirst },
     mediaInfo: { findUnique: mocks.mediaInfoFindUnique },

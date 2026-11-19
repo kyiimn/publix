@@ -1,11 +1,11 @@
-import { prisma } from "@publix/db";
+import { prisma } from "@publix/cts-db";
 import { createLogger } from "@publix/core";
 import { HttpError } from "@/lib/http-error";
 import { throwPrismaAsHttpError } from "@/lib/db-error";
 import { assertMediaOwnership } from "@/lib/scope-assertions";
-import { buildStoragePath } from "@publix/storage";
+import { buildStoragePath } from "@publix/cts-storage";
 import { storage } from "@/lib/storage";
-import { DEFAULT_LIMIT, type CreatePagePatternRequest, type UpdatePagePatternRequest, type PagePatternListQuery, type PagePatternResponse } from "@publix/dto";
+import { DEFAULT_LIMIT, type CreatePagePatternRequest, type UpdatePagePatternRequest, type PagePatternListQuery, type PagePatternResponse } from "@publix/cts-dto";
 
 const logger = createLogger("PagePatternService");
 

@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import type { CreateAdRequest } from "@publix/dto";
+import type { CreateAdRequest } from "@publix/cts-dto";
 import { HttpError } from "@/lib/http-error";
 
 const mocks = vi.hoisted(() => ({
@@ -7,7 +7,7 @@ const mocks = vi.hoisted(() => ({
   assertStorageAvailable: vi.fn(),
 }));
 
-vi.mock("@publix/db", () => ({
+vi.mock("@publix/cts-db", () => ({
   prisma: { ad: { create: mocks.adCreate } },
   isPrismaError: () => false,
 }));

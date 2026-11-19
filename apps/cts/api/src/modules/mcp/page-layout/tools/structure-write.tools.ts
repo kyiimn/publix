@@ -5,8 +5,8 @@ import {
   layoutThreadLinkSchema,
   layoutThreadSplitSchema,
   layoutThreadUnlinkSchema,
-  type LayoutOp,
-} from "@publix/dto";
+} from "@publix/cts-dto";
+import type { LayoutOp } from "@publix/dto";
 import {
   errorContent,
   forwardOps,

@@ -10,7 +10,7 @@ import type {
   AdInfoResponse,
   EditionResponse,
   PageListResponse,
-} from '@publix/dto';
+} from '@publix/cts-dto';
 import {
   Dialog,
   DialogClose,

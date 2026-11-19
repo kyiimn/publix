@@ -7,7 +7,7 @@ import type {
   PageTemplateResponse,
   PageTemplateListResponse,
   PageStructListResponse,
-} from '@publix/dto';
+} from '@publix/cts-dto';
 import { useWorkspace } from '@/contexts/workspace-context';
 import { fetchApi, ApiError, buildQueryString, fetchBlob } from '@publix/core';
 import {

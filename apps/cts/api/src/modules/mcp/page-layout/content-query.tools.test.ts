@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { ErrorCode } from "@publix/core";
-import { layoutContentArticlesSchema } from "@publix/dto";
+import { layoutContentArticlesSchema } from "@publix/cts-dto";
 
 const { findFirst, getAllArticles, getAllImages } = vi.hoisted(() => ({
   findFirst: vi.fn(),
@@ -9,7 +9,7 @@ const { findFirst, getAllArticles, getAllImages } = vi.hoisted(() => ({
   getAllImages: vi.fn(),
 }));
 
-vi.mock("@publix/db", () => ({
+vi.mock("@publix/cts-db", () => ({
   prisma: { pageLayout: { findFirst } },
 }));
 

@@ -1,10 +1,6 @@
 import { ApiError, ErrorCode, fetchApi } from '@publix/core';
-import type {
-  ArticleResponse,
-  ExpectedConditions,
-  ImageResponse,
-  PlaceGunPlaceOp,
-} from '@publix/dto';
+import type { ArticleResponse, ImageResponse } from '@publix/cts-dto';
+import type { ExpectedConditions, PlaceGunPlaceOp } from '@publix/dto';
 import type { PlaceGunItem } from 'layout-element/react';
 import {
   buildArticlePlaceGunItem,

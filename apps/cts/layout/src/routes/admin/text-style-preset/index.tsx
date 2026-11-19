@@ -12,7 +12,7 @@ import {
   type StyleEntry,
 } from '@/components/text-style-preset';
 import type { FontOption, ColorOption } from '@publix/layout-editor';
-import type { TextStylePresetResponse, TextStylePresetListResponse, MediaListResponse } from '@publix/dto';
+import type { TextStylePresetResponse, TextStylePresetListResponse, MediaListResponse } from '@publix/cts-dto';
 import { fetchApi, ApiError, buildQueryString, createLogger } from '@publix/core';
 import {
   DataTable,

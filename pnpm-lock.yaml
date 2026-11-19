@@ -50,18 +50,21 @@ importers:
       '@publix/core':
         specifier: workspace:*
         version: link:../../../packages/core
-      '@publix/db':
+      '@publix/cts-db':
         specifier: workspace:*
         version: link:../../../packages/cts/db
-      '@publix/dto':
+      '@publix/cts-dto':
         specifier: workspace:*
         version: link:../../../packages/cts/dto
+      '@publix/cts-storage':
+        specifier: workspace:*
+        version: link:../../../packages/cts/storage
+      '@publix/dto':
+        specifier: workspace:*
+        version: link:../../../packages/dto
       '@publix/imaging':
         specifier: workspace:*
         version: link:../../../packages/imaging
-      '@publix/storage':
-        specifier: workspace:*
-        version: link:../../../packages/cts/storage
       bcrypt:
         specifier: ^6.0.0
         version: 6.0.0
@@ -150,9 +153,12 @@ importers:
       '@publix/core':
         specifier: workspace:*
         version: link:../../../packages/core
-      '@publix/dto':
+      '@publix/cts-dto':
         specifier: workspace:*
         version: link:../../../packages/cts/dto
+      '@publix/dto':
+        specifier: workspace:*
+        version: link:../../../packages/dto
       '@publix/layout-editor':
         specifier: workspace:*
         version: link:../../../packages/layout-editor
@@ -235,7 +241,7 @@ importers:
       '@publix/core':
         specifier: workspace:*
         version: link:../../../packages/core
-      '@publix/dto':
+      '@publix/cts-dto':
         specifier: workspace:*
         version: link:../../../packages/cts/dto
       '@publix/ui':
@@ -308,15 +314,15 @@ importers:
       '@publix/core':
         specifier: workspace:*
         version: link:../../packages/core
-      '@publix/db':
+      '@publix/cts-db':
         specifier: workspace:*
         version: link:../../packages/cts/db
+      '@publix/cts-storage':
+        specifier: workspace:*
+        version: link:../../packages/cts/storage
       '@publix/imaging':
         specifier: workspace:*
         version: link:../../packages/imaging
-      '@publix/storage':
-        specifier: workspace:*
-        version: link:../../packages/cts/storage
       layout-element:
         specifier: workspace:*
         version: link:../../packages/layout-element
@@ -391,6 +397,9 @@ importers:
 
   packages/cts/dto:
     dependencies:
+      '@publix/dto':
+        specifier: workspace:*
+        version: link:../../dto
       zod:
         specifier: ^4
         version: 4.4.3
@@ -411,6 +420,19 @@ importers:
       typescript:
         specifier: ^7.0.2
         version: 7.0.2
+
+  packages/dto:
+    dependencies:
+      zod:
+        specifier: ^4
+        version: 4.4.3
+    devDependencies:
+      typescript:
+        specifier: ^7.0.2
+        version: 7.0.2
+      vitest:
+        specifier: ^3
+        version: 3.2.6(@types/node@22.20.0)(jiti@2.7.0)(jsdom@26.1.0(supports-color@7.2.0))(lightningcss@1.32.0)(supports-color@7.2.0)
 
   packages/imaging:
     dependencies:
@@ -444,7 +466,7 @@ importers:
         version: link:../core
       '@publix/dto':
         specifier: workspace:*
-        version: link:../cts/dto
+        version: link:../dto
       '@publix/ui':
         specifier: workspace:*
         version: link:../ui

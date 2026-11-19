@@ -2,13 +2,12 @@ import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { ErrorCode } from "@publix/core";
 import { HttpError } from "@/lib/http-error";
 import {
-  TableEditSchema,
   layoutTableEditSchema,
   layoutTextReplaceSchema,
   layoutTextSetPropsSchema,
   layoutTextStyleSchema,
-  type LayoutOp,
-} from "@publix/dto";
+} from "@publix/cts-dto";
+import { TableEditSchema, type LayoutOp } from "@publix/dto";
 import {
   errorContent,
   forwardOps,

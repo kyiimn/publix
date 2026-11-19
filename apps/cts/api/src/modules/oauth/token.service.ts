@@ -1,6 +1,6 @@
 import type { AuthInfo } from "@modelcontextprotocol/sdk/server/auth/types.js";
-import type { AgentScope } from "@publix/dto";
-import { prisma } from "@publix/db";
+import type { AgentScope } from "@publix/cts-dto";
+import { prisma } from "@publix/cts-db";
 import { createLogger } from "@publix/core";
 import { oauthDb } from "./db";
 import {

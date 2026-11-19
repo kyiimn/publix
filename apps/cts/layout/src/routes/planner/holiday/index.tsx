@@ -3,7 +3,7 @@ import * as React from 'react';
 import type { OnChangeFn, SortingState } from '@tanstack/react-table';
 import { z } from 'zod';
 import { columns, HolidayDialog, HolidayPublicDialog, type HolidayFormData } from '@/components/holiday';
-import type { HolidayResponse, HolidayListResponse, MediaListResponse, HolidayBatchCreateResponse, PublicHolidayItemResponse } from '@publix/dto';
+import type { HolidayResponse, HolidayListResponse, MediaListResponse, HolidayBatchCreateResponse, PublicHolidayItemResponse } from '@publix/cts-dto';
 import { useWorkspace } from '@/contexts/workspace-context';
 import { fetchApi, ApiError, buildQueryString } from '@publix/core';
 import {

@@ -1,6 +1,7 @@
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { ErrorCode } from "@publix/core";
-import { layoutPlaceGunPlaceSchema, type LayoutOp } from "@publix/dto";
+import { layoutPlaceGunPlaceSchema } from "@publix/cts-dto";
+import type { LayoutOp } from "@publix/dto";
 import { HttpError } from "@/lib/http-error";
 import {
   assertAgentScope,

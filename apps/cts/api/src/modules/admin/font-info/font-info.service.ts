@@ -1,9 +1,9 @@
-import { prisma } from "@publix/db";
+import { prisma } from "@publix/cts-db";
 import { createLogger } from "@publix/core";
 import { HttpError } from "@/lib/http-error";
 import { throwPrismaAsHttpError } from "@/lib/db-error";
-import { DEFAULT_LIMIT, type CreateFontInfoRequest, type UpdateFontInfoRequest, type FontInfoListQuery } from "@publix/dto";
-import { getExtension, buildStoragePath } from "@publix/storage";
+import { DEFAULT_LIMIT, type CreateFontInfoRequest, type UpdateFontInfoRequest, type FontInfoListQuery } from "@publix/cts-dto";
+import { getExtension, buildStoragePath } from "@publix/cts-storage";
 import { storage } from "@/lib/storage";
 
 const logger = createLogger("FontInfoService");

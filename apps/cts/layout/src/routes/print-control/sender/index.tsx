@@ -24,7 +24,7 @@ import { fetchApi, buildQueryString, ApiError, getErrorMessage } from '@publix/c
 import { useAutoRefresh } from '@/hooks/use-auto-refresh';
 import { LayoutEditor } from '@publix/layout-editor';
 import type { DocumentData } from 'layout-element/react';
-import type { EditionListResponse, PrintControlRow, PrintControlListResponse } from '@publix/dto';
+import type { EditionListResponse, PrintControlRow, PrintControlListResponse } from '@publix/cts-dto';
 import { OutputSelectDialog, columns } from '@/components/sender';
 
 const COLOR_TYPE_LABELS: Record<string, string> = {

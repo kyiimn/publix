@@ -1,4 +1,4 @@
-import { prisma } from "@publix/db";
+import { prisma } from "@publix/cts-db";
 import { ErrorCode } from "@publix/core";
 import { HttpError } from "@/lib/http-error";
 import type {
@@ -6,7 +6,7 @@ import type {
   AgentGrantResponse,
   AgentGrantUidParam,
   UpdateAgentGrantInput,
-} from "@publix/dto";
+} from "@publix/cts-dto";
 import { countValidMcpGrants, getCompanyLimits, withCompanyQuotaLock } from "@/lib/scope-assertions";
 import { oauthDb } from "./db";
 import { revokeGrant } from "./token.service";

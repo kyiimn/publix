@@ -105,7 +105,7 @@ const handleSubmit = (e: React.FormEvent): void => { /* ... */ };
 | Concern | Package | Import |
 |---------|---------|--------|
 | Logger | `@publix/core` | `import { createLogger, logger } from '@publix/core'` |
-| DTO / Schemas | `@publix/dto` | `import { UserSchema, type IUserResponse } from '@publix/dto'` |
+| DTO / Schemas | `@publix/cts-dto` | `import { UserSchema, type IUserResponse } from '@publix/cts-dto'` |
 | API client | `@publix/core` | `import { fetchApi, ApiError, buildQueryString, getErrorMessage } from '@publix/core'` |
 
 ---

@@ -1,6 +1,6 @@
 import * as React from 'react';
 import { FileIcon, UploadIcon } from 'lucide-react';
-import type { EditionResponse, SectionResponse, RegionResponse, ImageResponse } from '@publix/dto';
+import type { EditionResponse, SectionResponse, RegionResponse, ImageResponse } from '@publix/cts-dto';
 import { ACCEPTED_IMAGE_EXTENSIONS } from '@publix/core';
 import {
   Input,

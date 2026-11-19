@@ -1,4 +1,4 @@
-import type { ImageResponse, AdResponse } from '@publix/dto';
+import type { ImageResponse, AdResponse } from '@publix/cts-dto';
 
 export type MediaType = 'image' | 'ad';
 

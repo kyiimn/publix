@@ -32,7 +32,7 @@ const readJson = (result: unknown): unknown => {
  *
  * @example
  * ```bash
- * MCP_ACCESS_TOKEN=<token> pnpm -F @publix/api exec vite-node src/scripts/agent-smoke.ts
+ * MCP_ACCESS_TOKEN=<token> pnpm -F @publix/cts-api exec vite-node src/scripts/agent-smoke.ts
  * ```
  */
 const main = async (): Promise<void> => {

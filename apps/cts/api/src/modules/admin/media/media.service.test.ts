@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import type { CreateMediaRequest } from "@publix/dto";
+import type { CreateMediaRequest } from "@publix/cts-dto";
 
 const mocks = vi.hoisted(() => ({
   transaction: vi.fn(),
@@ -10,7 +10,7 @@ const mocks = vi.hoisted(() => ({
   },
 }));
 
-vi.mock("@publix/db", () => ({
+vi.mock("@publix/cts-db", () => ({
   prisma: { $transaction: mocks.transaction },
   isPrismaError: () => false,
 }));

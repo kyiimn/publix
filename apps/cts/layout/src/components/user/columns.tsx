@@ -1,5 +1,5 @@
 import { type ColumnDef } from '@tanstack/react-table';
-import type { UserResponse } from '@publix/dto';
+import type { UserResponse } from '@publix/cts-dto';
 import { DataTableColumnHeader } from '@publix/ui';
 
 /**

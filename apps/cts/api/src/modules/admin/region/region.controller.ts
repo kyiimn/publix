@@ -1,10 +1,10 @@
 import { Request, Response, NextFunction } from "express";
 import { RegionService } from "./region.service";
-import { createRegionSchema, updateRegionSchema, uidParamSchema, regionListQuerySchema } from "@publix/dto";
+import { createRegionSchema, updateRegionSchema, uidParamSchema, regionListQuerySchema } from "@publix/cts-dto";
 import { requireUser } from "@/lib/request-guards";
 import { logService } from "@/modules/log/log.service";
 import { extractActor } from "@/modules/log/log-context";
-import { LogAction, LogModule } from "@publix/db";
+import { LogAction, LogModule } from "@publix/cts-db";
 
 export class RegionController {
   constructor(private readonly _service: RegionService) {}

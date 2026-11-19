@@ -1,7 +1,7 @@
 import { MediaAiChatClient } from "@/modules/admin/media/media-ai-chat";
-import { prisma } from "@publix/db";
+import { prisma } from "@publix/cts-db";
 import { createLogger } from "@publix/core";
-import type { AiStatusResponse, FitTextRequest, FitTextResponse } from "@publix/dto";
+import type { AiStatusResponse, FitTextRequest, FitTextResponse } from "@publix/cts-dto";
 import { assertMediaOwnership } from "@/lib/scope-assertions";
 
 const logger = createLogger("EditorAiService");

@@ -1,4 +1,4 @@
-import { prisma } from "@publix/db";
+import { prisma } from "@publix/cts-db";
 
 /**
  * Prisma delegates for the OAuth tables.

@@ -4,7 +4,7 @@ import type { OnChangeFn, SortingState } from '@tanstack/react-table';
 import { z } from 'zod';
 import { RefreshCw } from 'lucide-react';
 import { columns } from '@/components/printer-driver';
-import type { PrinterDriverListResponse, PrinterDriverResponse, SyncPrinterDriverResponse } from '@publix/dto';
+import type { PrinterDriverListResponse, PrinterDriverResponse, SyncPrinterDriverResponse } from '@publix/cts-dto';
 import { fetchApi, ApiError, buildQueryString, getErrorMessage } from '@publix/core';
 import {
   DataTable,

@@ -35,6 +35,8 @@ publix/
 │   ├── layout-editor/      # 지면 편집기 공유 패키지 (React — LayoutEditor, 에디터 훅, 메타데이터, 세션 클라이언트)
 │   │   ├── docs/            # 설계 문서 (ARCHITECTURE, HOST_INTEGRATION, PANEL_REGISTRY, FEATURES, THREAD_EDITING, LOCKUP, FRAME_TREE_PANEL, PAGE_MANAGEMENT, AGENT_SESSION)
 │   │   └── src/             # components(목적별 그룹: toolbar/context-menu/text-style/pattern/page/features/panel/frame/util + pane/dialog/ribbon), hooks, lib, contexts — consumed as TS source
+│   ├── dto/                  # 중립 DTO (제품 무관 — op/session/summary/apply-result, zod)
+│   │   └── src/agent/        # layout-op.schema, layout-session.schema, layout-op.response, summary.response, limits — consumed as TS source
 │   └── ui/                  # Shared UI framework: shadcn/ui (Base UI) + TanStack Table (single source of truth)
 │       └── src/             # components/ui, components/data-table, hooks, lib (cn, cmyk-to-rgb)
 ├── AGENTS.md

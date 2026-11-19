@@ -3,7 +3,7 @@ import * as React from 'react';
 import type { OnChangeFn, SortingState } from '@tanstack/react-table';
 import { z } from 'zod';
 import { columns, PrinterInfoDialog, type PrinterInfoFormData } from '@/components/printer-info';
-import type { PrinterInfoResponse, PrinterInfoListResponse, MediaListResponse, PrinterDriverListResponse, CheckPrinterConnectionResponse } from '@publix/dto';
+import type { PrinterInfoResponse, PrinterInfoListResponse, MediaListResponse, PrinterDriverListResponse, CheckPrinterConnectionResponse } from '@publix/cts-dto';
 import { fetchApi, ApiError, buildQueryString } from '@publix/core';
 import {
   DataTable,

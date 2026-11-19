@@ -1,4 +1,4 @@
-import type { LogAction, LogModule } from "@publix/db";
+import type { LogAction, LogModule } from "@publix/cts-db";
 import type { AuthUserEntity } from "@/modules/auth/auth.types";
 
 /**
@@ -116,10 +116,10 @@ export const extractSystemActor = (
  * @param path - Express 라우트 경로 (예: "/editor/page-layout/:uid/open")
  * @returns 클라이언트 소스 문자열
  * @example
- * deriveClientSource("/editor/page-layout/abc/open") // → "layout-ui"
- * deriveClientSource("/system/company/comp-001/dept") // → "system-ui"
+ * deriveClientSource("/editor/page-layout/abc/open") // → "layout"
+ * deriveClientSource("/system/company/comp-001/dept") // → "system"
  */
 export const deriveClientSource = (path: string): string => {
-  if (path.startsWith("/system")) return "system-ui";
-  return "layout-ui";
+  if (path.startsWith("/system")) return "system";
+  return "layout";
 };

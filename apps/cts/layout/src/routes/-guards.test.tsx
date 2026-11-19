@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { isRedirect } from '@tanstack/react-router';
 import type { AuthRouterContext } from '@/routes/__root';
-import type { MeResponse } from '@publix/dto';
+import type { MeResponse } from '@publix/cts-dto';
 
 import { Route as AdminRoute } from '@/routes/admin';
 import { Route as PlannerRoute } from '@/routes/planner/index';

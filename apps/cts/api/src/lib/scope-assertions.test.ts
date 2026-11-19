@@ -16,7 +16,7 @@ const mocks = vi.hoisted(() => ({
   agentGrantCount: vi.fn(),
 }));
 
-vi.mock("@publix/db", () => ({
+vi.mock("@publix/cts-db", () => ({
   prisma: {
     companyRole: { findUnique: mocks.companyRoleFindUnique },
     pagePlan: { count: mocks.pagePlanCount },

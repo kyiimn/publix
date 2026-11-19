@@ -1,7 +1,7 @@
 import { createLogger } from '@publix/core';
-import { buildStoragePath, buildStorageDir } from '@publix/storage';
+import { buildStoragePath, buildStorageDir } from '@publix/cts-storage';
 import { join } from 'node:path';
-import type { PrintStatus } from '@publix/db';
+import type { PrintStatus } from '@publix/cts-db';
 import { fetchPrintControl, readPrintControlFile, type PrintControlTarget } from '../lib/print-control.js';
 import { generateDocumentPdf } from '../document-pdf/index.js';
 import { storage } from '../lib/storage.js';

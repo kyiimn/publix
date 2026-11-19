@@ -1,6 +1,6 @@
 import * as React from 'react';
 import { type ColumnDef } from '@tanstack/react-table';
-import { PageLayoutResponse, PAGE_STATUS_LABELS, PAGE_STATUS_STYLES, type PageStatusValue } from '@publix/dto';
+import { PageLayoutResponse, PAGE_STATUS_LABELS, PAGE_STATUS_STYLES, type PageStatusValue } from '@publix/cts-dto';
 import { Lock, LockOpen, Edit3 } from 'lucide-react';
 import {
   Dialog,

@@ -1,10 +1,10 @@
 import { Request, Response, NextFunction } from "express";
 import { EditorAiService } from "./editor-ai.service";
-import { fitTextRequestSchema, aiStatusQuerySchema } from "@publix/dto";
+import { fitTextRequestSchema, aiStatusQuerySchema } from "@publix/cts-dto";
 import { requireUser } from "@/lib/request-guards";
 import { logService } from "@/modules/log/log.service";
 import { extractActor } from "@/modules/log/log-context";
-import { LogAction, LogModule } from "@publix/db";
+import { LogAction, LogModule } from "@publix/cts-db";
 
 export class EditorAiController {
   constructor(private readonly _service: EditorAiService) {}

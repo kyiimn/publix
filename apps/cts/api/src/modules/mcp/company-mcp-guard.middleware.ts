@@ -1,6 +1,6 @@
 import type { NextFunction, Request, RequestHandler, Response } from "express";
 import { ErrorCode } from "@publix/core";
-import { MCP_LIMIT_DISABLED } from "@publix/dto";
+import { MCP_LIMIT_DISABLED } from "@publix/cts-dto";
 import { getCompanyLimits } from "@/lib/scope-assertions";
 import { requireAgent } from "./agent-context";
 

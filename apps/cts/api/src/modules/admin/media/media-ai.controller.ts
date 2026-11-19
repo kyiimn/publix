@@ -1,10 +1,10 @@
 import { Request, Response, NextFunction } from "express";
 import { MediaAiService } from "./media-ai.service";
-import { upsertMediaAiSchema } from "@publix/dto";
+import { upsertMediaAiSchema } from "@publix/cts-dto";
 import { requireUser } from "@/lib/request-guards";
 import { logService } from "@/modules/log/log.service";
 import { extractActor } from "@/modules/log/log-context";
-import { LogAction, LogModule } from "@publix/db";
+import { LogAction, LogModule } from "@publix/cts-db";
 
 /**
  * Admin-scoped MediaAI controller.

@@ -14,7 +14,7 @@ import type { ReqMessage } from "@publix/dto";
 
 const { pageLayoutFindFirst } = vi.hoisted(() => ({ pageLayoutFindFirst: vi.fn() }));
 
-vi.mock("@publix/db", () => ({
+vi.mock("@publix/cts-db", () => ({
   prisma: { pageLayout: { findFirst: pageLayoutFindFirst } },
 }));
 

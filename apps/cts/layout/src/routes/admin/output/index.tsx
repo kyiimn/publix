@@ -3,7 +3,7 @@ import * as React from 'react';
 import type { OnChangeFn, SortingState } from '@tanstack/react-table';
 import { z } from 'zod';
 import { columns, OutputInfoDialog, type OutputInfoFormData } from '@/components/output-info';
-import type { OutputInfoResponse, OutputInfoListResponse } from '@publix/dto';
+import type { OutputInfoResponse, OutputInfoListResponse } from '@publix/cts-dto';
 import { fetchApi, ApiError, buildQueryString } from '@publix/core';
 import { DataTable, Input, useDebouncedSearch, Button, useSaveRouteSearch } from '@publix/ui';
 import { useCrudRowMenu } from '@/hooks/use-crud-row-menu';

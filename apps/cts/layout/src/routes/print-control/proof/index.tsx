@@ -26,7 +26,7 @@ import { fetchApi, buildQueryString, getErrorMessage } from '@publix/core';
 import { useAutoRefresh } from '@/hooks/use-auto-refresh';
 import { LayoutEditor } from '@publix/layout-editor';
 import type { DocumentData } from 'layout-element/react';
-import type { ProofPrintControlRow, ProofPrintControlRowListResponse } from '@publix/dto';
+import type { ProofPrintControlRow, ProofPrintControlRowListResponse } from '@publix/cts-dto';
 import { proofColumns } from '@/components/monitor';
 
 const today = (): string => {

@@ -1,5 +1,5 @@
 import * as React from 'react';
-import type { PrintControlRow, OutputInfoResponse } from '@publix/dto';
+import type { PrintControlRow, OutputInfoResponse } from '@publix/cts-dto';
 import {
   Dialog,
   DialogContent,

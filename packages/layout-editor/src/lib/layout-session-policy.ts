@@ -1,23 +1,23 @@
-import { MCP_LIMIT_DISABLED } from '@publix/dto';
-
 /**
  * Whether the editor should open a `/ws/layout` layout session.
  *
- * Mirrors the guard in `layout-editor.tsx` (no session when the layout uid is
- * absent or the role is viewer). A company with MCP disabled (`-1`) must not
- * attempt the socket at all.
+ * The host resolves its own MCP entitlement (for example a company limit) into
+ * a boolean, so the editor does not depend on host billing/domain constants.
+ * `undefined` means the entitlement is not known yet (auth still loading) and
+ * is treated as enabled, matching the previous behavior.
  *
  * @param isPressed - True when the page is open in viewer/pressed mode
- * @param mcpLimit - `MeResponse.mcpLimit` (undefined while `/auth/me` loads)
+ * @param mcpEnabled - Host-resolved MCP availability; `undefined` while loading
  * @returns `true` when `layoutSessionLayoutUid` should be passed
  * @throws 없음
  *
  * @example
  * ```typescript
- * {...(shouldConnectLayoutSession(isPressed, user?.mcpLimit) ? { layoutSessionLayoutUid: editingUid } : {})}
+ * const mcpEnabled = resolveMcpEnabled(user); // host-defined
+ * {...(shouldConnectLayoutSession(isPressed, mcpEnabled) ? { layoutSessionLayoutUid: editingUid } : {})}
  * ```
  */
 export const shouldConnectLayoutSession = (
   isPressed: boolean,
-  mcpLimit: number | undefined,
-): boolean => !isPressed && mcpLimit !== MCP_LIMIT_DISABLED;
+  mcpEnabled: boolean | undefined,
+): boolean => !isPressed && mcpEnabled !== false;

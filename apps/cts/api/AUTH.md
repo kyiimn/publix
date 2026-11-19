@@ -847,7 +847,7 @@ MCP 클라이언트(`/mcp/layout`)는 사용자 쿠키 JWT가 아니라 **OAuth 
 ### `AuthUserEntity` (auth.types.ts)
 
 ```typescript
-import { UserInfo } from "@publix/db";
+import { UserInfo } from "@publix/cts-db";
 
 export type AuthUserEntity = Omit<UserInfo, "password"> & {
   companyUid: string;
@@ -916,7 +916,7 @@ export type AuthCode = (typeof AUTH_CODES)[keyof typeof AUTH_CODES];
 ```typescript
 import type { AuthUserEntity } from "./auth.types";
 
-type MediaInfoWithCompany = import("@publix/db").MediaInfo & {
+type MediaInfoWithCompany = import("@publix/cts-db").MediaInfo & {
   company: { name: string };
 };
 
@@ -925,7 +925,7 @@ declare global {
     interface Request {
       user?: AuthUserEntity;
       /** Company scope entity, set by validateSystemCompanyScope middleware (system routes). */
-      scopeCompany?: import("@publix/db").CompanyInfo;
+      scopeCompany?: import("@publix/cts-db").CompanyInfo;
       /** Media scope entity with company relation, set by validateSystemMediaScope middleware. */
       scopeMedia?: MediaInfoWithCompany;
       /** Request ID for audit log correlation, set by requestIdMiddleware. */

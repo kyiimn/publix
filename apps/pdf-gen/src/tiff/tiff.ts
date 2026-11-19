@@ -1,5 +1,5 @@
 import { createLogger, getTempDir } from '@publix/core';
-import { buildStoragePath, buildStorageDir } from '@publix/storage';
+import { buildStoragePath, buildStorageDir } from '@publix/cts-storage';
 import { readFile, unlink } from 'node:fs/promises';
 import { join } from 'node:path';
 import { exec } from 'node:child_process';

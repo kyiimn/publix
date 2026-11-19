@@ -78,7 +78,7 @@ export const buildMcpServer = (
     ...(audit !== undefined && { audit }),
     ...(options?.correlationKey !== undefined && { correlationKey: options.correlationKey }),
   };
-  const server = new McpServer({ name: "publix-layout", version: "0.1.0" });
+  const server = new McpServer({ name: "publix-cts", version: "0.1.0" });
 
   const skill = getLayoutSkillSections();
   const resourceBodies: { name: string; uri: string; title: string; text: string }[] = [

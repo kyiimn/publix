@@ -54,6 +54,7 @@ COPY packages/ui/package.json          packages/ui/package.json
 COPY packages/cts/storage/package.json packages/cts/storage/package.json
 COPY packages/imaging/package.json     packages/imaging/package.json
 COPY packages/layout-editor/package.json packages/layout-editor/package.json
+COPY packages/dto/package.json packages/dto/package.json
 COPY packages/layout-element/package.json packages/layout-element/package.json
 COPY packages/potrace-wasm/package.json  packages/potrace-wasm/package.json
 
@@ -81,10 +82,10 @@ ENV VITE_BASE_PATH=${VITE_BASE_PATH}
 # Prisma 클라이언트 생성 + 앱 빌드
 #  - layout-element / potrace-wasm 은 dist 가 커밋되어 있어 재빌드 불필요
 #  - pdf-gen 은 데모에서 실행하지 않으므로 빌드 생략
-RUN pnpm -F @publix/db db:generate \
-  && pnpm -F @publix/api build \
-  && pnpm -F @publix/system-ui build \
-  && pnpm -F @publix/layout-ui build
+RUN pnpm -F @publix/cts-db db:generate \
+  && pnpm -F @publix/cts-api build \
+  && pnpm -F @publix/cts-system build \
+  && pnpm -F @publix/cts-layout build
 
 # ──────────────────────────────────────────────────────────────────────────────
 # Stage 2: runtime — postgres + nginx + emsdk + 빌드 산출물

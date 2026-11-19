@@ -2,8 +2,6 @@ import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { ErrorCode } from "@publix/core";
 import { HttpError } from "@/lib/http-error";
 import {
-  DEFAULT_CHAR_RECT_RANGE,
-  MAX_CHAR_RECT_RANGE,
   layoutDocumentSummarySchema,
   layoutFrameGetSchema,
   layoutImageGetSchema,
@@ -13,7 +11,8 @@ import {
   layoutTextCharRectsSchema,
   layoutTextGetSchema,
   layoutThreadGetSchema,
-} from "@publix/dto";
+} from "@publix/cts-dto";
+import { DEFAULT_CHAR_RECT_RANGE, MAX_CHAR_RECT_RANGE } from "@publix/dto";
 import {
   errorContent,
   forward,

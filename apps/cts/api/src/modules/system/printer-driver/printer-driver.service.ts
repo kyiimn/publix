@@ -1,9 +1,9 @@
 import { exec } from "node:child_process";
 import { promisify } from "node:util";
-import { prisma } from "@publix/db";
+import { prisma } from "@publix/cts-db";
 import { createLogger, ErrorCode } from "@publix/core";
 import { HttpError } from "@/lib/http-error";
-import { DEFAULT_LIMIT, type PrinterDriverListQuery, type SyncPrinterDriverResponse } from "@publix/dto";
+import { DEFAULT_LIMIT, type PrinterDriverListQuery, type SyncPrinterDriverResponse } from "@publix/cts-dto";
 
 const execAsync = promisify(exec);
 const logger = createLogger("PrinterDriverService");

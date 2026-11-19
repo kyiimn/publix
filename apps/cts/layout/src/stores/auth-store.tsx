@@ -9,7 +9,7 @@
 import { createContext, useContext, useState, useCallback, useEffect, useRef, type ReactNode } from 'react';
 import { authLogin, authLogout, authMe } from '@/lib/auth-api';
 import type { AuthContextType, RedirectPath } from '@/types';
-import type { MeResponse } from '@publix/dto';
+import type { MeResponse } from '@publix/cts-dto';
 import type { AnyRouter } from '@tanstack/react-router';
 
 let routerInstance: AnyRouter | null = null;

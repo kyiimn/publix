@@ -13,7 +13,7 @@ import type {
   RegionResponse,
   SectionListResponse,
   SectionResponse,
-} from '@publix/dto';
+} from '@publix/cts-dto';
 import {
   DataTable,
   DataTableColumnHeader,

@@ -1,6 +1,6 @@
 import { Request, Response, NextFunction } from "express";
-import { prisma } from "@publix/db";
-import { companyScopeParamSchema, mediaScopeParamSchema } from "@publix/dto";
+import { prisma } from "@publix/cts-db";
+import { companyScopeParamSchema, mediaScopeParamSchema } from "@publix/cts-dto";
 import { HttpError } from "@/lib/http-error";
 
 /**

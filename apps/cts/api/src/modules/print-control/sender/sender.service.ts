@@ -1,10 +1,10 @@
-import { prisma } from "@publix/db";
+import { prisma } from "@publix/cts-db";
 import { createLogger } from "@publix/core";
 import { HttpError } from "@/lib/http-error";
 import { throwPrismaAsHttpError } from "@/lib/db-error";
 import { InitialLayoutBuilder } from "@/modules/editor/page-layout/initial-layout-builder";
 import { resolvePrintTarget } from "../print-control-helpers";
-import { buildStorageDir } from "@publix/storage";
+import { buildStorageDir } from "@publix/cts-storage";
 import { storage } from "@/lib/storage";
 import { join } from "node:path";
 import type {
@@ -17,7 +17,7 @@ import type {
   UnpressAdRequest,
   PrintStatusValue,
   PageStatusValue,
-} from "@publix/dto";
+} from "@publix/cts-dto";
 
 const logger = createLogger("SenderService");
 

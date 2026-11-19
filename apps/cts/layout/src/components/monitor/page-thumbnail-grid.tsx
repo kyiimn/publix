@@ -1,5 +1,5 @@
 import * as React from 'react';
-import { PAGE_STATUS_LABELS, PAGE_STATUS_STYLES, PRINT_STATUS_LABELS, PRINT_STATUS_STYLES, type PrintControlRow } from '@publix/dto';
+import { PAGE_STATUS_LABELS, PAGE_STATUS_STYLES, PRINT_STATUS_LABELS, PRINT_STATUS_STYLES, type PrintControlRow } from '@publix/cts-dto';
 import { LayoutDocument, LayoutProvider, useLayoutContext, type DocumentData } from 'layout-element/react';
 import type { LayoutDocumentElement } from 'layout-element';
 import { cn } from '@publix/ui';

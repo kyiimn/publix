@@ -3,7 +3,7 @@ import Anthropic from "@anthropic-ai/sdk";
 import { GoogleGenAI } from "@google/genai";
 import { createLogger } from "@publix/core";
 import { HttpError } from "@/lib/http-error";
-import type { AiModelsQuery, AiModelsResponse } from "@publix/dto";
+import type { AiModelsQuery, AiModelsResponse } from "@publix/cts-dto";
 
 const logger = createLogger("MediaAiModelsService");
 

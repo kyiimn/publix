@@ -1,8 +1,8 @@
-import { prisma } from "@publix/db";
+import { prisma } from "@publix/cts-db";
 import { createLogger, ErrorCode } from "@publix/core";
 import { HttpError } from "@/lib/http-error";
 import { throwPrismaAsHttpError } from "@/lib/db-error";
-import type { UpsertMediaAiRequest, MediaAiResponse } from "@publix/dto";
+import type { UpsertMediaAiRequest, MediaAiResponse } from "@publix/cts-dto";
 
 const logger = createLogger("MediaAiService");
 

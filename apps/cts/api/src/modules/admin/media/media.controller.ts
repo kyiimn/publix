@@ -1,10 +1,10 @@
 import { Request, Response, NextFunction } from "express";
 import { MediaService } from "./media.service";
-import { createMediaSchema, updateMediaSchema, mediaListQuerySchema, uidParamSchema } from "@publix/dto";
+import { createMediaSchema, updateMediaSchema, mediaListQuerySchema, uidParamSchema } from "@publix/cts-dto";
 import { requireUser } from "@/lib/request-guards";
 import { logService } from "@/modules/log/log.service";
 import { extractActor } from "@/modules/log/log-context";
-import { LogAction, LogModule } from "@publix/db";
+import { LogAction, LogModule } from "@publix/cts-db";
 
 export class MediaController {
   constructor(private readonly _service: MediaService) {}

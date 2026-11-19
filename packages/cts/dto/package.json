@@ -1,5 +1,5 @@
 {
-  "name": "@publix/dto",
+  "name": "@publix/cts-dto",
   "version": "0.0.1",
   "private": true,
   "type": "module",
@@ -9,6 +9,7 @@
     "test": "vitest run"
   },
   "dependencies": {
+    "@publix/dto": "workspace:*",
     "zod": "^4"
   },
   "devDependencies": {

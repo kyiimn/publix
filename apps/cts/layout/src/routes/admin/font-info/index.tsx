@@ -3,7 +3,7 @@ import * as React from 'react';
 import type { OnChangeFn, SortingState } from '@tanstack/react-table';
 import { z } from 'zod';
 import { columns, FontInfoDialog, type FontInfoFormData } from '@/components/font-info';
-import type { FontInfoResponse, FontInfoListResponse } from '@publix/dto';
+import type { FontInfoResponse, FontInfoListResponse } from '@publix/cts-dto';
 import { fetchApi, ApiError, buildQueryString } from '@publix/core';
 import {
   DataTable,

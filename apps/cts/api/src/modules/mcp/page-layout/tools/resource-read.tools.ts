@@ -1,5 +1,5 @@
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
-import { prisma } from "@publix/db";
+import { prisma } from "@publix/cts-db";
 import {
   DEFAULT_FONT_SIZE_UNIT,
   DEFAULT_LETTER_SPACING_UNIT,
@@ -20,9 +20,9 @@ import {
   regionListQuerySchema,
   sectionListQuerySchema,
   textStylePresetListQuerySchema,
-  type LockedLayoutCandidate,
   type MediaScopedCodeListInput,
-} from "@publix/dto";
+} from "@publix/cts-dto";
+import type { LockedLayoutCandidate } from "@publix/dto";
 import { ErrorCode } from "@publix/core";
 import { HttpError } from "@/lib/http-error";
 import { FontInfoService } from "@/modules/admin/font-info/font-info.service";

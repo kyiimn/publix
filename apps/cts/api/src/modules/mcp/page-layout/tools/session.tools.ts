@@ -3,9 +3,8 @@ import {
   layoutLayoutsListSchema,
   layoutSessionAttachSchema,
   layoutSessionInfoSchema,
-  type LayoutSessionInfo,
-  type LayoutSessionAttachResult,
-} from "@publix/dto";
+} from "@publix/cts-dto";
+import type { LayoutSessionInfo, LayoutSessionAttachResult } from "@publix/dto";
 import {
   assertAgentScope,
   errorContent,

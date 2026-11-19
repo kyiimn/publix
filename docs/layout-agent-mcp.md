@@ -120,7 +120,7 @@
 ```
 MCP tool call
   → preAuthRateLimit → oauthBearerAuth (Bearer 검증, req.agent 부착)
-  → 도구 스키마 검증 (Zod, @publix/dto)
+  → 도구 스키마 검증 (Zod, @publix/cts-dto)
   → LayoutSessionHub: baseRevision 확인, 요청 id 발급, deadline 설정
   → WS req {op:"cmd.apply", ops, baseRevision, idempotencyKey}
   → layout-ui editor-commands:

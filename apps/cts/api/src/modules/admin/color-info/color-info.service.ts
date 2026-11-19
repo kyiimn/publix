@@ -1,8 +1,8 @@
-import { prisma } from "@publix/db";
+import { prisma } from "@publix/cts-db";
 import { createLogger } from "@publix/core";
 import { HttpError } from "@/lib/http-error";
 import { throwPrismaAsHttpError } from "@/lib/db-error";
-import { DEFAULT_LIMIT, type CreateColorInfoRequest, type UpdateColorInfoRequest, type ColorInfoListQuery } from "@publix/dto";
+import { DEFAULT_LIMIT, type CreateColorInfoRequest, type UpdateColorInfoRequest, type ColorInfoListQuery } from "@publix/cts-dto";
 
 const logger = createLogger("ColorInfoService");
 

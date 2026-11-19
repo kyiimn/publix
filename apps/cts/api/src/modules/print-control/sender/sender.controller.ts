@@ -1,10 +1,10 @@
 import { Request, Response, NextFunction } from "express";
 import { requireUser } from "@/lib/request-guards";
-import { printControlListQuerySchema, assignOutputSchema, printControlPreviewQuerySchema, unpressPageSchema, unpressAdSchema } from "@publix/dto";
+import { printControlListQuerySchema, assignOutputSchema, printControlPreviewQuerySchema, unpressPageSchema, unpressAdSchema } from "@publix/cts-dto";
 import { SenderService } from "./sender.service";
 import { logService } from "@/modules/log/log.service";
 import { extractActor } from "@/modules/log/log-context";
-import { LogAction, LogModule } from "@publix/db";
+import { LogAction, LogModule } from "@publix/cts-db";
 
 export class SenderController {
   constructor(private readonly _service: SenderService) {}

@@ -70,7 +70,8 @@ import type {
   PageLayoutOpenResponse,
   PrinterInfoListResponse,
   PrinterInfoResponse,
-} from '@publix/dto';
+} from '@publix/cts-dto';
+import { MCP_LIMIT_DISABLED } from '@publix/cts-dto';
 
 const logger = createLogger('Editor');
 
@@ -773,7 +774,7 @@ function EditorPage(): React.ReactElement {
                         panels={editorPanels}
                         defaultSidebarTab={editorDefaultTab}
                         resolvePlaceGunItem={resolvePlaceGunItem}
-                        {...(shouldConnectLayoutSession(isPressed, user?.mcpLimit)
+                        {...(shouldConnectLayoutSession(isPressed, user?.mcpLimit !== MCP_LIMIT_DISABLED)
                           ? { layoutSessionLayoutUid: editingUid, layoutSessionResolveWsUrl }
                           : {})}
                       />

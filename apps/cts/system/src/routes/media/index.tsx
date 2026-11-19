@@ -11,7 +11,7 @@ import {
   type MediaListResponse,
   type CompanyResponse,
   type CompanyListResponse,
-} from '@publix/dto';
+} from '@publix/cts-dto';
 import { fetchApi, ApiError, buildQueryString, getErrorMessage } from '@publix/core';
 import {
   DataTable,

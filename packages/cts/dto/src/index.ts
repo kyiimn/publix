@@ -129,10 +129,6 @@ export * from "./page-pattern/page-pattern.response.js";
 export * from "./editor/ai/fit-text.schema.js";
 
 // ── Agent (MCP layout session) ──────────────────────────────────────
-export * from "./agent/layout-session.schema.js";
-export * from "./agent/summary.response.js";
-export * from "./agent/layout-op.schema.js";
-export * from "./agent/layout-op.response.js";
 export * from "./agent/tool.schema.js";
 
 // ── OAuth 2.1 (MCP authorization) ───────────────────────────────────

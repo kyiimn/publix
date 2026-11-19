@@ -1,5 +1,5 @@
 import { type ColumnDef } from '@tanstack/react-table';
-import type { ColorInfoResponse } from '@publix/dto';
+import type { ColorInfoResponse } from '@publix/cts-dto';
 import { DataTableColumnHeader, cmykToHex } from '@publix/ui';
 
 export const columns: ColumnDef<ColorInfoResponse>[] = [

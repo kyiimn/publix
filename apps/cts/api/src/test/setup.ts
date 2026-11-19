@@ -1,5 +1,5 @@
 import { beforeAll, afterAll } from "vitest";
-import { prisma } from "@publix/db";
+import { prisma } from "@publix/cts-db";
 
 beforeAll(async () => {
   await prisma.$connect();

@@ -1,10 +1,10 @@
 import * as bcrypt from "bcrypt";
-import { prisma } from "@publix/db";
+import { prisma } from "@publix/cts-db";
 import { createLogger, ErrorCode } from "@publix/core";
 import { HttpError } from "@/lib/http-error";
 import { throwPrismaAsHttpError } from "@/lib/db-error";
 import { acquireCompanyQuotaLock, getCompanyLimits } from "@/lib/scope-assertions";
-import { DEFAULT_LIMIT, type CreateUserRequest, type UpdateUserRequest, type UserListQuery } from "@publix/dto";
+import { DEFAULT_LIMIT, type CreateUserRequest, type UpdateUserRequest, type UserListQuery } from "@publix/cts-dto";
 import type { UserEntity } from "./user.types";
 
 const logger = createLogger("UserService");

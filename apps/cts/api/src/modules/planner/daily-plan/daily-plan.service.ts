@@ -1,9 +1,9 @@
 import { join } from "node:path";
-import { prisma } from "@publix/db";
+import { prisma } from "@publix/cts-db";
 import { createLogger, ErrorCode } from "@publix/core";
 import { HttpError } from "@/lib/http-error";
 import { throwPrismaAsHttpError } from "@/lib/db-error";
-import { buildStorageDir } from "@publix/storage";
+import { buildStorageDir } from "@publix/cts-storage";
 import { storage } from "@/lib/storage";
 import type { DocumentData, DocumentSkeleton, FrameData } from "layout-element/engine";
 import {
@@ -29,7 +29,7 @@ import type {
   NextPubDateResponse,
   GenerateDailyRequest,
   GenerateDailyResponse,
-} from "@publix/dto";
+} from "@publix/cts-dto";
 
 const logger = createLogger("PagePlanService");
 

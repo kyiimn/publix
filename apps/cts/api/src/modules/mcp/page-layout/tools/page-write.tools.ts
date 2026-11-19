@@ -1,5 +1,6 @@
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
-import { layoutPageSetPropsSchema, type LayoutOp } from "@publix/dto";
+import { layoutPageSetPropsSchema } from "@publix/cts-dto";
+import type { LayoutOp } from "@publix/dto";
 import {
   errorContent,
   forwardOps,

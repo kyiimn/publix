@@ -1,4 +1,4 @@
-import { MCP_LIMIT_DISABLED } from "@publix/dto";
+import { MCP_LIMIT_DISABLED } from "@publix/cts-dto";
 
 /** WebSocket close codes used by the layout session gateway. */
 export const LAYOUT_CLOSE_UNAUTHORIZED = 4001;

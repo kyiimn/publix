@@ -1,10 +1,10 @@
 import { Request, Response, NextFunction } from "express";
 import { UserService } from "./user.service";
-import { createUserSchema, updateUserSchema, uidParamSchema, userListQuerySchema, checkLoginIdSchema } from "@publix/dto";
+import { createUserSchema, updateUserSchema, uidParamSchema, userListQuerySchema, checkLoginIdSchema } from "@publix/cts-dto";
 import { requireUser } from "@/lib/request-guards";
 import { logService } from "@/modules/log/log.service";
 import { extractActor } from "@/modules/log/log-context";
-import { LogAction, LogModule } from "@publix/db";
+import { LogAction, LogModule } from "@publix/cts-db";
 import type { UserEntity } from "./user.types";
 
 const formatUser = (entity: UserEntity) => ({

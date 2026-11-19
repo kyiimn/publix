@@ -1,5 +1,5 @@
 import { Socket, createConnection } from "node:net";
-import { prisma } from "@publix/db";
+import { prisma } from "@publix/cts-db";
 import { createLogger } from "@publix/core";
 import { HttpError } from "@/lib/http-error";
 import { throwPrismaAsHttpError } from "@/lib/db-error";
@@ -12,7 +12,7 @@ import {
   type PrinterInfoListQuery,
   type CheckPrinterConnectionRequest,
   type CheckPrinterConnectionResponse,
-} from "@publix/dto";
+} from "@publix/cts-dto";
 
 const logger = createLogger("PrinterInfoService");
 

@@ -8,7 +8,7 @@
  */
 
 import { ApiError } from '@publix/core';
-import { loginSchema, changePasswordSchema, type MeResponse } from '@publix/dto';
+import { loginSchema, changePasswordSchema, type MeResponse } from '@publix/cts-dto';
 
 const getApiOrigin = (): string => import.meta.env.VITE_API_ORIGIN || '';
 

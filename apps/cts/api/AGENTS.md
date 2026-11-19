@@ -31,7 +31,7 @@ src/
 └── test/           # Integration test setup
 ```
 
-DB access: `import { prisma } from "@publix/db"` — Prisma client and schema live in `packages/cts/db`.
+DB access: `import { prisma } from "@publix/cts-db"` — Prisma client and schema live in `packages/cts/db`.
 
 Dependency direction: `route → controller → service → (Prisma + types)`
 

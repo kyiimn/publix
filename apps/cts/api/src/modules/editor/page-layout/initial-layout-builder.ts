@@ -1,7 +1,7 @@
-import { prisma } from "@publix/db";
+import { prisma } from "@publix/cts-db";
 import { createLogger } from "@publix/core";
 import { HttpError } from "@/lib/http-error";
-import { buildStorageDir } from "@publix/storage";
+import { buildStorageDir } from "@publix/cts-storage";
 import { join } from "node:path";
 import { storage } from "@/lib/storage";
 import {

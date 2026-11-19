@@ -1,5 +1,5 @@
 {
-  "name": "@publix/storage",
+  "name": "@publix/cts-storage",
   "version": "0.0.1",
   "private": true,
   "type": "module",

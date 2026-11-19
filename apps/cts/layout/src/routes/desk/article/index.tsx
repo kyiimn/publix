@@ -15,7 +15,7 @@ import type {
   SectionResponse,
   RegionResponse,
   DeptResponse,
-} from '@publix/dto';
+} from '@publix/cts-dto';
 import { articleColumns, isSortableColumn, ArticleEditor, type ArticleFormData } from '@/components/article';
 import {
   DataTable,

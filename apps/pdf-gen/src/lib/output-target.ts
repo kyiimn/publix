@@ -1,4 +1,4 @@
-import { prisma, type PrintStatus } from '@publix/db';
+import { prisma, type PrintStatus } from '@publix/cts-db';
 import { createLogger } from '@publix/core';
 import type { PrintControlTarget } from './print-control.js';
 

@@ -1,8 +1,8 @@
-import { prisma } from "@publix/db";
+import { prisma } from "@publix/cts-db";
 import { createLogger } from "@publix/core";
 import { HttpError } from "@/lib/http-error";
 import { throwPrismaAsHttpError } from "@/lib/db-error";
-import { DEFAULT_LIMIT, type CreateDeptRequest, type UpdateDeptRequest, type DeptListQuery } from "@publix/dto";
+import { DEFAULT_LIMIT, type CreateDeptRequest, type UpdateDeptRequest, type DeptListQuery } from "@publix/cts-dto";
 
 const logger = createLogger("DeptService");
 

@@ -1,5 +1,5 @@
 import { type ColumnDef } from '@tanstack/react-table';
-import { DAY_LABELS, AI_TYPE_LABELS, type MediaResponse } from '@publix/dto';
+import { DAY_LABELS, AI_TYPE_LABELS, type MediaResponse } from '@publix/cts-dto';
 import { DataTableColumnHeader } from '@publix/ui';
 
 export const columns: ColumnDef<MediaResponse>[] = [

@@ -1,6 +1,6 @@
-import { prisma, type CompanyInfo, type CompanyRole } from "@publix/db";
+import { prisma, type CompanyInfo, type CompanyRole } from "@publix/cts-db";
 import { createLogger, ErrorCode } from "@publix/core";
-import { DEFAULT_LIMIT, MCP_LIMIT_UNLIMITED, type CreateCompanyRequest, type UpdateCompanyRequest, type CompanyListQuery } from "@publix/dto";
+import { DEFAULT_LIMIT, MCP_LIMIT_UNLIMITED, type CreateCompanyRequest, type UpdateCompanyRequest, type CompanyListQuery } from "@publix/cts-dto";
 import { HttpError } from "@/lib/http-error";
 import type { CompanyEntity } from "./company.types";
 

@@ -1,10 +1,10 @@
 import { Request, Response, NextFunction } from "express";
 import { AdLayoutService } from "./ad-layout.service";
-import { adLayoutListQuerySchema, uidParamSchema, createAdLayoutSchema, saveAdLayoutSchema, copyAdLayoutToEditionSchema, createAdLayoutBatchSchema, syncAdLayoutBatchSchema, proofPageLayoutSchema } from "@publix/dto";
+import { adLayoutListQuerySchema, uidParamSchema, createAdLayoutSchema, saveAdLayoutSchema, copyAdLayoutToEditionSchema, createAdLayoutBatchSchema, syncAdLayoutBatchSchema, proofPageLayoutSchema } from "@publix/cts-dto";
 import { requireUser } from "@/lib/request-guards";
 import { logService } from "@/modules/log/log.service";
 import { extractActor } from "@/modules/log/log-context";
-import { LogAction, LogModule } from "@publix/db";
+import { LogAction, LogModule } from "@publix/cts-db";
 
 export class AdLayoutController {
   constructor(private readonly _service: AdLayoutService) {}

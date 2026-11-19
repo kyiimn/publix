@@ -1,5 +1,5 @@
 import type { EditManager, PlaceGunItem, FrameData as LayoutFrameData } from 'layout-element/react';
-import type { ArticleResponse, ImageResponse, AdResponse, PagePatternResponse } from '@publix/dto';
+import type { ArticleResponse, ImageResponse, AdResponse, PagePatternResponse } from '@publix/cts-dto';
 
 /**
  * PlaceGun에 항목을 추가한다.

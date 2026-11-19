@@ -2,7 +2,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { renderHook, act } from '@testing-library/react';
 import { type ReactNode } from 'react';
 import { AuthProvider, useAuth, getRedirectPath, setRouterForAuth } from './auth-store';
-import type { MeResponse } from '@publix/dto';
+import type { MeResponse } from '@publix/cts-dto';
 
 vi.mock('@/lib/auth-api', () => ({
   authLogin: vi.fn(),

@@ -1,6 +1,6 @@
 import * as React from 'react';
 import { FileIcon } from 'lucide-react';
-import type { ImageResponse } from '@publix/dto';
+import type { ImageResponse } from '@publix/cts-dto';
 import { fetchBlob, arrayBufferToBase64, getMimeType, pxToMm } from '@publix/core';
 import { formatDateTime } from '@/lib/utils';
 import { Separator } from '@publix/ui';

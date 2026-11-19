@@ -1,6 +1,6 @@
 import { createLogger } from '@publix/core';
-import { prisma } from '@publix/db';
-import { buildStorageDir } from '@publix/storage';
+import { prisma } from '@publix/cts-db';
+import { buildStorageDir } from '@publix/cts-storage';
 import { join } from 'node:path';
 import { normalizeDocumentData, type FrameData, type DocumentData, type ImageData, type PageData } from 'layout-element/engine';
 import { storage } from '../lib/storage.js';

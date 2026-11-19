@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import type { ArticleResponse, ImageResponse, PlaceGunPlaceOp } from "@publix/dto";
+import type { ArticleResponse, ImageResponse } from "@publix/cts-dto";
+import type { PlaceGunPlaceOp } from "@publix/dto";
 
 const { fetchApi } = vi.hoisted(() => ({ fetchApi: vi.fn() }));
 

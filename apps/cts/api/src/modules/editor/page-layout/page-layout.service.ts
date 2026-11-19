@@ -1,9 +1,9 @@
 import { join } from "node:path";
-import { prisma } from "@publix/db";
+import { prisma } from "@publix/cts-db";
 import { createLogger } from "@publix/core";
 import { HttpError } from "@/lib/http-error";
 import { throwPrismaAsHttpError } from "@/lib/db-error";
-import { buildStorageDir, buildStoragePath } from "@publix/storage";
+import { buildStorageDir, buildStoragePath } from "@publix/cts-storage";
 import { storage } from "@/lib/storage";
 import { assertEditionOwnership, assertPageLimitAvailable, withCompanyQuotaLock } from "@/lib/scope-assertions";
 import { InitialLayoutBuilder } from "./initial-layout-builder";
@@ -16,7 +16,7 @@ import {
   type PageLayoutOpenResponse,
   type PageStatusValue,
   type CreateNewPageLayoutRequest,
-} from "@publix/dto";
+} from "@publix/cts-dto";
 
 const logger = createLogger("PageLayoutService");
 

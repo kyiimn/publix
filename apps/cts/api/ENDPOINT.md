@@ -145,7 +145,7 @@ All `GET` list endpoints support pagination, sorting, and search via query param
 
 ### Audit Logging
 
-All mutating endpoints (and login/logout) write an entry to the `log` table via `LogService` (best-effort — never blocks or fails the request). Entries capture: actor (companyUid, userUid, loginId, name, roles), action (`LogAction`), module (`LogModule`), entity type/uid, before/after snapshots, route, method, IP, `clientSource` (`layout-ui` / `system-ui`), and `requestId`. Read-only endpoints are not logged.
+All mutating endpoints (and login/logout) write an entry to the `log` table via `LogService` (best-effort — never blocks or fails the request). Entries capture: actor (companyUid, userUid, loginId, name, roles), action (`LogAction`), module (`LogModule`), entity type/uid, before/after snapshots, route, method, IP, `clientSource` (`layout` / `system`), and `requestId`. Read-only endpoints are not logged.
 
 ---
 

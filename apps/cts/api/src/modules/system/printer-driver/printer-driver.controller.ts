@@ -1,6 +1,6 @@
 import { Request, Response, NextFunction } from "express";
 import { PrinterDriverService } from "./printer-driver.service";
-import { printerDriverListQuerySchema, updatePrinterDriverSchema } from "@publix/dto";
+import { printerDriverListQuerySchema, updatePrinterDriverSchema } from "@publix/cts-dto";
 
 /**
  * Format a Prisma PrinterDriver row into an API response.

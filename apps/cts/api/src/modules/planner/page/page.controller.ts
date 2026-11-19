@@ -1,6 +1,6 @@
 import { Request, Response, NextFunction } from "express";
 import { PageService } from "../../admin/page/page.service";
-import { createPageSchema, updatePageSchema, uidParamSchema, pageListQuerySchema } from "@publix/dto";
+import { createPageSchema, updatePageSchema, uidParamSchema, pageListQuerySchema } from "@publix/cts-dto";
 import { requireUser } from "@/lib/request-guards";
 
 export class PageController {

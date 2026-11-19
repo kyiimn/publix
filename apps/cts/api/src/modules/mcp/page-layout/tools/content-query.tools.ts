@@ -1,5 +1,5 @@
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
-import { prisma } from "@publix/db";
+import { prisma } from "@publix/cts-db";
 import {
   layoutContentArticlesSchema,
   layoutContentImagesSchema,
@@ -7,7 +7,7 @@ import {
   type ArticleListQuery,
   type ImageConditionOverrides,
   type ImageListQuery,
-} from "@publix/dto";
+} from "@publix/cts-dto";
 import { ErrorCode } from "@publix/core";
 import { HttpError } from "@/lib/http-error";
 import { ArticleService } from "@/modules/desk/article/article.service";

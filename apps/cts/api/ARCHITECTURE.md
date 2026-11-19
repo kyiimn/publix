@@ -58,7 +58,7 @@ src/
     └── lunar-javascript.d.ts     # Ambient type declarations for untyped deps
 ```
 
-> **Prisma client and schema live in `packages/cts/db`** — import via `import { prisma } from "@publix/db"`. There is no `src/generated/` directory in this app; generated client types come from the `@publix/db` workspace package. Zod DTOs and request/response types live in `@publix/dto`.
+> **Prisma client and schema live in `packages/cts/db`** — import via `import { prisma } from "@publix/cts-db"`. There is no `src/generated/` directory in this app; generated client types come from the `@publix/cts-db` workspace package. Zod DTOs and request/response types live in `@publix/cts-dto`.
 > Global middleware chain in `app.ts`: `cors` → `express.json` → `express.urlencoded` → `cookieParser` → `decimalJsonMiddleware` → `requestIdMiddleware` (sets `req.requestId` + `X-Request-Id` header) → routers.
 
 ---
@@ -99,7 +99,7 @@ The `/system` module is a **system administration area** that transcends the nor
 - No JWT, no `req.user`, no `requireCompanyScope`. The module resolves scope from URL params (`:companyUid`, `:mediaUid`) via `validateSystemCompanyScope` / `validateSystemMediaScope`, not from the caller's identity.
 - `ADMIN_ALLOWED_IPS` defaults to `127.0.0.1,::1` (localhost only). In production it should be set to the system administrator's IP/CIDR range (e.g. internal ops network). The `trust proxy` setting must be configured for correct `req.ip` resolution behind a reverse proxy.
 - The `cts/system` frontend (`apps/cts/system`) is the dedicated admin console for this module — it is a separate application from the user-facing `cts/layout` and connects to `/system` endpoints only.
-- Mutating system endpoints still write audit logs via `extractSystemActor(companyUid, req)` — an IP-based actor context with `clientSource: "system-ui"` and no user identity.
+- Mutating system endpoints still write audit logs via `extractSystemActor(companyUid, req)` — an IP-based actor context with `clientSource: "system"` and no user identity.
 
 **System-wide resources (no company scope at all):** printer drivers are shared across companies, so `/system/printer-driver` is mounted directly on the system router without any scope middleware. Its PK is the OS driver name string (`driver`, VarChar(128)) — not a UUID. `POST /system/printer-driver/sync` shells out to CUPS (`lpinfo -m`) inside a transaction and skips deletion of drivers still referenced by `PrinterInfo` (reported as `blocked`).
 
@@ -150,7 +150,7 @@ Use `requireScopeCompany(req)` / `requireScopeMedia(req)` from `@/lib/request-gu
 
 | Export                  | File              | Purpose                                                       |
 |-------------------------|-------------------|---------------------------------------------------------------|
-| `prisma`, `isPrismaError` | `index.ts` → re-export from `@publix/db` | Prisma client singleton (defined in `packages/cts/db`)           |
+| `prisma`, `isPrismaError` | `index.ts` → re-export from `@publix/cts-db` | Prisma client singleton (defined in `packages/cts/db`)           |
 | `HttpError`             | `http-error.ts`   | Error class with `status`, `message`, optional `code`         |
 | `handleControllerError` | `db-error.ts`     | Returns `{ status, response }` for manual error formatting   |
 | `throwPrismaAsHttpError`| `db-error.ts`     | P2002→422 (supports field-label mapping), P2025→404, else 400  |
@@ -230,7 +230,7 @@ const controller = new AuthController(service);
 For services that need Prisma, import the singleton directly:
 
 ```typescript
-import { prisma } from "@/lib";        // or: import { prisma } from "@publix/db";
+import { prisma } from "@/lib";        // or: import { prisma } from "@publix/cts-db";
 ```
 
 Cross-module service reuse is allowed for read-only code endpoints — `code/code.route.ts` instantiates services from `admin/*`, `planner/*`, and `system/*` (e.g. `PrinterDriverService`, `PrinterInfoService`) and wraps them in read-only `Code*Controller` adapters with a server-side `isUse: true` filter.
@@ -242,14 +242,14 @@ Cross-module service reuse is allowed for read-only code endpoints — `code/cod
 **`{module}.types.ts`**
 
 - Module-private Zod schemas (`create{Module}Schema`, `update{Module}Schema`) and entity types only
-- Entity types (`type {Module}Entity = Omit<PrismaType, "password">`) — Prisma types from `@publix/db`
+- Entity types (`type {Module}Entity = Omit<PrismaType, "password">`) — Prisma types from `@publix/cts-db`
 - Infer input types with `z.infer<typeof schema>`
 - No business logic
-- **Shared DTO schemas live in `@publix/dto`** — that is the single source of truth for cross-module schemas (`createXxxSchema`, `xxxListQuerySchema`, `uidParamSchema`, `companyScopeParamSchema`, ...). Add new schemas there; import from it when a schema is reused across modules.
+- **Shared DTO schemas live in `@publix/cts-dto`** — that is the single source of truth for cross-module schemas (`createXxxSchema`, `xxxListQuerySchema`, `uidParamSchema`, `companyScopeParamSchema`, ...). Add new schemas there; import from it when a schema is reused across modules.
 
 **`{module}.service.ts`**
 
-- Uses the `prisma` singleton re-exported from `@publix/db` (via `@/lib`) directly — no repository layer
+- Uses the `prisma` singleton re-exported from `@publix/cts-db` (via `@/lib`) directly — no repository layer
 - Business rules (duplicate checks, existence checks, transactions) live here
 - No HTTP code (`req`, `res`, `next`) — ever
 - Export a class with arrow-function methods or plain async functions
@@ -262,7 +262,7 @@ Cross-module service reuse is allowed for read-only code endpoints — `code/cod
 **`{module}.controller.ts`**
 
 - All handlers must be **arrow functions** (`getAll = async (...) => {}`)
-- Parse input with Zod: `schema.parse(req.body)`, `schema.parse(req.params)` — schemas come from `@publix/dto`
+- Parse input with Zod: `schema.parse(req.body)`, `schema.parse(req.params)` — schemas come from `@publix/cts-dto`
 - No business logic — delegate entirely to service
 - Always forward errors with `next(error)` (or use `handleControllerError` for manual formatting)
 - **Private member fields must use `_` prefix** (`private readonly _service`)
@@ -308,16 +308,16 @@ Error codes are centrally managed in `packages/core/src/lib/error-codes.ts` (`Er
 
 ### `{module}.types.ts`
 
-> Shared DTO schemas live in `packages/cts/dto` (`@publix/dto`) — module-level `types.ts` files are only for module-private types. Prisma entity types come from `@publix/db`.
+> Shared DTO schemas live in `packages/cts/dto` (`@publix/cts-dto`) — module-level `types.ts` files are only for module-private types. Prisma entity types come from `@publix/cts-db`.
 
 ```typescript
 import { z } from "zod";
-import type { UserInfo } from "@publix/db";
+import type { UserInfo } from "@publix/cts-db";
 
 // ── Entities ────────────────────────────────────────────────────────
 export type AuthUserEntity = Omit<UserInfo, "password">;
 
-// ── Module-private validation (shared schemas → @publix/dto) ────
+// ── Module-private validation (shared schemas → @publix/cts-dto) ────
 export const loginSchema = z.object({
   loginId: z.string().min(1),
   password: z.string().min(1),
@@ -361,11 +361,11 @@ export class ModuleService {
 ```typescript
 import { Request, Response, NextFunction } from "express";
 import { ModuleService } from "./module.service";
-import { createModuleSchema, moduleIdParamSchema } from "@publix/dto";
+import { createModuleSchema, moduleIdParamSchema } from "@publix/cts-dto";
 import { requireUser } from "@/lib/request-guards";
 import { logService } from "@/modules/log/log.service";
 import { extractActor } from "@/modules/log/log-context";
-import { LogAction, LogModule } from "@publix/db";
+import { LogAction, LogModule } from "@publix/cts-db";
 
 export class ModuleController {
   constructor(private readonly _service: ModuleService) {}
@@ -445,14 +445,14 @@ export { requireCompanyScope } from "@/modules/admin/admin.middleware";
 
 ## New module checklist
 
-- [ ] `{module}.types.ts` — Module-private Zod schemas / types only; shared schemas go in `@publix/dto`
+- [ ] `{module}.types.ts` — Module-private Zod schemas / types only; shared schemas go in `@publix/cts-dto`
 - [ ] `{module}.service.ts` — Business logic, uses `prisma` from `@/lib` directly
 - [ ] `{module}.controller.ts` — Arrow function handlers, Zod validation, delegate to service
 - [ ] `{module}.route.ts` — DI assembly, middleware wiring, mount in `app.ts`
 - [ ] `{module}.middleware.ts` — Module-specific middleware (if needed)
 - [ ] Controller contains no business logic
 - [ ] Service contains no HTTP code
-- [ ] Shared Zod schemas defined in / reused from `@publix/dto` (single source of truth for DTOs)
+- [ ] Shared Zod schemas defined in / reused from `@publix/cts-dto` (single source of truth for DTOs)
 - [ ] `ENDPOINT.md` updated with new endpoints
 - [ ] **Company isolation**: every service method accepts `companyUid` and every Prisma `where` includes it (directly or via relation)
 - [ ] **`create` method**: calls `assert*Ownership` from `@/lib/scope-assertions` for every foreign-key uid in the DTO (`mediaUid`, `editionUid`, `deptUid`, `adRegionUid`, etc.)

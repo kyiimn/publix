@@ -1,6 +1,6 @@
 import * as React from 'react';
 import { z } from 'zod';
-import type { DeptResponse } from '@publix/dto';
+import type { DeptResponse } from '@publix/cts-dto';
 import {
   AlertDialog,
   AlertDialogAction,

@@ -39,7 +39,7 @@ import {
   pageTemplateListQuerySchema,
   printerDriverListQuerySchema,
   printerInfoListQuerySchema,
-} from "@publix/dto";
+} from "@publix/cts-dto";
 
 /* ------------------------------------------------------------------ */
 /*  Dept                                                              */

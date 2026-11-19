@@ -1,5 +1,5 @@
 import * as React from 'react';
-import type { AgentGrantResponse } from '@publix/dto';
+import type { AgentGrantResponse } from '@publix/cts-dto';
 import { Button } from '@publix/ui';
 import { formatDateTime } from '@/lib/utils';
 

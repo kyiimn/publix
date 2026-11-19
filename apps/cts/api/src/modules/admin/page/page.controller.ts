@@ -1,10 +1,10 @@
 import { Request, Response, NextFunction } from "express";
 import { PageService } from "./page.service";
-import { createPageSchema, updatePageSchema, uidParamSchema, pageListQuerySchema } from "@publix/dto";
+import { createPageSchema, updatePageSchema, uidParamSchema, pageListQuerySchema } from "@publix/cts-dto";
 import { requireUser } from "@/lib/request-guards";
 import { logService } from "@/modules/log/log.service";
 import { extractActor } from "@/modules/log/log-context";
-import { LogAction, LogModule } from "@publix/db";
+import { LogAction, LogModule } from "@publix/cts-db";
 
 export class PageController {
   constructor(private readonly _service: PageService) {}

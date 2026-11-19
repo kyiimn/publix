@@ -24,7 +24,7 @@ vi.mock("./db", () => ({
   },
 }));
 
-vi.mock("@publix/db", () => ({
+vi.mock("@publix/cts-db", () => ({
   prisma: {
     companyRole: { findUnique: mocks.companyRoleFind },
     $transaction: mocks.prismaTransaction,

@@ -5,7 +5,7 @@ import type {
   PagePatternListResponse,
   PagePatternResponse,
   PagePatternType,
-} from '@publix/dto';
+} from '@publix/cts-dto';
 import {
   DataTable,
   DataTableColumnHeader,

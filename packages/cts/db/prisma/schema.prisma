@@ -823,7 +823,7 @@ model TextStylePresetInfo {
 ///   entityUid: "user-001",
 ///   ipAddress: "192.168.1.100",
 ///   requestId: "req-xyz",
-///   clientSource: "layout-ui",
+///   clientSource: "layout",
 ///   metadata: { browser: "Chrome", os: "Windows" },
 ///   before: null,
 ///   after: { loginAt: "2026-08-13T10:00:00Z" },

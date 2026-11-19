@@ -11,7 +11,7 @@ import type {
   EditionResponse,
   SectionResponse,
   RegionResponse,
-} from '@publix/dto';
+} from '@publix/cts-dto';
 import { useWorkspace } from '@/contexts/workspace-context';
 import {
   useDebouncedSearch,

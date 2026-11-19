@@ -25,7 +25,7 @@ import type {
   ColorMetaResponse,
   TextStylePresetListResponse,
   UnitInfoResponse,
-} from '@publix/dto';
+} from '@publix/cts-dto';
 import { fetchApi, fetchBlob, arrayBufferToBase64 } from '@publix/core';
 import { EditorResourceRegistry } from '@publix/layout-editor';
 import { imageUrlLoader, releaseLayoutImageCache } from './image-cache';

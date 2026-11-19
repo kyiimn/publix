@@ -1,6 +1,6 @@
 import * as React from 'react';
 import { z } from 'zod';
-import { DAY_LABELS, type MediaResponse } from '@publix/dto';
+import { DAY_LABELS, type MediaResponse } from '@publix/cts-dto';
 import {
   AlertDialog,
   AlertDialogAction,

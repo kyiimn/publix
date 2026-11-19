@@ -3,7 +3,7 @@ import * as React from 'react';
 import type { OnChangeFn, SortingState } from '@tanstack/react-table';
 import { z } from 'zod';
 import { columns, RegionDialog, type RegionFormData } from '@/components/region';
-import type { RegionResponse, RegionListResponse, MediaResponse, MediaListResponse } from '@publix/dto';
+import type { RegionResponse, RegionListResponse, MediaResponse, MediaListResponse } from '@publix/cts-dto';
 import { fetchApi, ApiError, buildQueryString } from '@publix/core';
 import {
   DataTable,

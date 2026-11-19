@@ -24,13 +24,13 @@ src/
 
 ```typescript
 // PrismaClient singleton
-import { prisma } from "@publix/db";
+import { prisma } from "@publix/cts-db";
 
 // Types and enums (re-exported from generated client)
-import { Prisma, PrismaClient, UserInfo, UserRole, CompanyInfo, PrintStatus, ... } from "@publix/db";
+import { Prisma, PrismaClient, UserInfo, UserRole, CompanyInfo, PrintStatus, ... } from "@publix/cts-db";
 
 // Error helper
-import { isPrismaError } from "@publix/db";
+import { isPrismaError } from "@publix/cts-db";
 ```
 
 ## COMMANDS
@@ -44,7 +44,7 @@ import { isPrismaError } from "@publix/db";
 | Test | `pnpm test` | package dir |
 
 > Apps that need DB operations delegate via:
-> `pnpm -F @publix/api db:generate` → `pnpm -F @publix/db db:generate`
+> `pnpm -F @publix/cts-api db:generate` → `pnpm -F @publix/cts-db db:generate`
 
 ## SAFETY & PERMISSIONS
 

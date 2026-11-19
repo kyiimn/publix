@@ -1,6 +1,6 @@
 import * as React from 'react';
 import { z } from 'zod';
-import { NetworkPrinterType, type PrinterInfoResponse, type PrinterDriverResponse, type CheckPrinterConnectionResponse } from '@publix/dto';
+import { NetworkPrinterType, type PrinterInfoResponse, type PrinterDriverResponse, type CheckPrinterConnectionResponse } from '@publix/cts-dto';
 import {
   Dialog,
   DialogContent,

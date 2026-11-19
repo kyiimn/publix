@@ -1,10 +1,10 @@
 import { Request, Response, NextFunction } from "express";
 import { UnitInfoService } from "./unit-info.service";
-import { updateUnitInfoSchema } from "@publix/dto";
+import { updateUnitInfoSchema } from "@publix/cts-dto";
 import { requireUser } from "@/lib/request-guards";
 import { logService } from "@/modules/log/log.service";
 import { extractActor } from "@/modules/log/log-context";
-import { LogAction, LogModule } from "@publix/db";
+import { LogAction, LogModule } from "@publix/cts-db";
 
 /**
  * Admin-scoped UnitInfo controller.

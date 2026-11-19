@@ -1,10 +1,10 @@
 import { Request, Response, NextFunction } from "express";
 import { FontInfoService } from "./font-info.service";
-import { createFontInfoSchema, updateFontInfoSchema, uidParamSchema, fontInfoListQuerySchema } from "@publix/dto";
+import { createFontInfoSchema, updateFontInfoSchema, uidParamSchema, fontInfoListQuerySchema } from "@publix/cts-dto";
 import { requireUser } from "@/lib/request-guards";
 import { logService } from "@/modules/log/log.service";
 import { extractActor } from "@/modules/log/log-context";
-import { LogAction, LogModule } from "@publix/db";
+import { LogAction, LogModule } from "@publix/cts-db";
 
 export class FontInfoController {
   constructor(private readonly _service: FontInfoService) {}

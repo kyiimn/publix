@@ -1,6 +1,6 @@
 import * as React from 'react';
 import { z } from 'zod';
-import type { OutputInfoResponse, OutputTarget, OutputTargetType } from '@publix/dto';
+import type { OutputInfoResponse, OutputTarget, OutputTargetType } from '@publix/cts-dto';
 import {
   Dialog,
   DialogContent,

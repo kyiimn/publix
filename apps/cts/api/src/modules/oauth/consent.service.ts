@@ -1,6 +1,6 @@
 import { redirectUriMatches } from "@modelcontextprotocol/sdk/server/auth/handlers/authorize.js";
-import { LogAction, LogModule } from "@publix/db";
-import { MCP_LIMIT_DISABLED } from "@publix/dto";
+import { LogAction, LogModule } from "@publix/cts-db";
+import { MCP_LIMIT_DISABLED } from "@publix/cts-dto";
 import { countValidMcpGrants, getCompanyLimits, withCompanyQuotaLock } from "@/lib/scope-assertions";
 import { logService } from "@/modules/log/log.service";
 import type { ActorContext } from "@/modules/log/log-context";

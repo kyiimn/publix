@@ -1,6 +1,6 @@
-import { prisma, type Prisma } from "@publix/db";
+import { prisma, type Prisma } from "@publix/cts-db";
 import { ErrorCode } from "@publix/core";
-import { MCP_LIMIT_UNLIMITED } from "@publix/dto";
+import { MCP_LIMIT_UNLIMITED } from "@publix/cts-dto";
 import { HttpError } from "./http-error";
 
 type QuotaDb = Pick<typeof prisma, "companyRole" | "pagePlan" | "image" | "ad" | "agentGrant">;

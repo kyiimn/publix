@@ -21,7 +21,7 @@ import type {
   EditionResponse,
   SectionListResponse,
   SectionResponse,
-} from '@publix/dto';
+} from '@publix/cts-dto';
 import {
   DataTable,
   DataTableColumnHeader,

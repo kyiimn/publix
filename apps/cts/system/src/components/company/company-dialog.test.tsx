@@ -2,7 +2,7 @@ import * as React from 'react';
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import { render, screen, cleanup, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import type { CompanyResponse } from '@publix/dto';
+import type { CompanyResponse } from '@publix/cts-dto';
 import { CompanyDialog } from './company-dialog';
 
 afterEach(cleanup);

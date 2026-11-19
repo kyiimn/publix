@@ -13,7 +13,7 @@ import type {
   UserListResponse,
   AdInfoListResponse,
   PageListResponse,
-} from '@publix/dto';
+} from '@publix/cts-dto';
 import { useWorkspace } from '@/contexts/workspace-context';
 import { fetchApi, ApiError, buildQueryString } from '@publix/core';
 import { DataTable, Button, DatePicker, useSaveRouteSearch } from '@publix/ui';

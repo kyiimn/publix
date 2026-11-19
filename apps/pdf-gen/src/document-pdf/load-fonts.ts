@@ -1,6 +1,6 @@
 import { createLogger } from '@publix/core';
-import { prisma } from '@publix/db';
-import { buildStoragePath } from '@publix/storage';
+import { prisma } from '@publix/cts-db';
+import { buildStoragePath } from '@publix/cts-storage';
 import { storage } from '../lib/storage.js';
 import type { FontEntry } from './types.js';
 

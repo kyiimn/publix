@@ -1,6 +1,6 @@
 import * as React from 'react';
 import { z } from 'zod';
-import type { AdInfoResponse, MediaResponse } from '@publix/dto';
+import type { AdInfoResponse, MediaResponse } from '@publix/cts-dto';
 import {
   AlertDialog,
   AlertDialogAction,

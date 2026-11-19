@@ -14,7 +14,7 @@ const mocks = vi.hoisted(() => {
   };
 });
 
-vi.mock("@publix/db", () => ({
+vi.mock("@publix/cts-db", () => ({
   prisma: {
     userToken: { findUnique: mocks.tokenFindUnique, findFirst: mocks.tokenFindFirst },
     userInfo: { findUnique: mocks.userFindUnique },

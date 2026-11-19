@@ -56,7 +56,7 @@ const callJson = async (
  *
  * @example
  * ```bash
- * MCP_ACCESS_TOKEN=<token> AGENT_LAYOUT_UID=<layout> pnpm -F @publix/api exec vite-node src/scripts/agent-e2e.ts
+ * MCP_ACCESS_TOKEN=<token> AGENT_LAYOUT_UID=<layout> pnpm -F @publix/cts-api exec vite-node src/scripts/agent-e2e.ts
  * ```
  */
 const main = async (): Promise<void> => {

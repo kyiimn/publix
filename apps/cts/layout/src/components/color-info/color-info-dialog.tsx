@@ -1,6 +1,6 @@
 import * as React from 'react';
 import { z } from 'zod';
-import type { ColorInfoResponse } from '@publix/dto';
+import type { ColorInfoResponse } from '@publix/cts-dto';
 import {
   AlertDialog,
   AlertDialogAction,

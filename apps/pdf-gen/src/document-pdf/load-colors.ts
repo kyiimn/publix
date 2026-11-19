@@ -1,5 +1,5 @@
 import { createLogger } from '@publix/core';
-import { prisma } from '@publix/db';
+import { prisma } from '@publix/cts-db';
 
 const logger = createLogger('LoadColors');
 

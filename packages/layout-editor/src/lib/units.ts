@@ -39,6 +39,15 @@ export type CompanyUnitConfig = {
   letterSpacing: LetterSpacingUnit;
 };
 
+/** 글자크기 단위 기본값 — `UnitInfo.fontSize` DB 컬럼 default(mm)와 동일. */
+export const DEFAULT_FONT_SIZE_UNIT: FontSizeUnit = 'mm';
+
+/** 행간 단위 기본값 — `UnitInfo.lineGap` DB 컬럼 default(percent)와 동일. */
+export const DEFAULT_LINE_GAP_UNIT: LineGapUnit = 'percent';
+
+/** 자간 단위 기본값 — `UnitInfo.letterSpacing` DB 컬럼 default(percent)와 동일. */
+export const DEFAULT_LETTER_SPACING_UNIT: LetterSpacingUnit = 'percent';
+
 /** UI→Style 변환 결과 행간 값. `'fixed-min'`은 생성하지 않는다 (정의만 존재, 미사용). */
 export type LineGapStyleValue = {
   lineGap: number;

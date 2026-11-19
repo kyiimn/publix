@@ -52,14 +52,14 @@ import {
   FILE_TYPES,
   STORAGE_TYPES,
   getDateSource,
-} from "@publix/storage";
+} from "@publix/cts-storage";
 import type {
   IStorageProvider,
   StorageType,
   StorageDates,
   DateSource,
   FileTypeDef,
-} from "@publix/storage";
+} from "@publix/cts-storage";
 ```
 
 ## USAGE

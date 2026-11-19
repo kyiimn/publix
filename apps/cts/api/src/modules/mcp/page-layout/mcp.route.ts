@@ -1,7 +1,7 @@
 import { Router, type NextFunction, type Request, type Response } from "express";
 import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
 import { ErrorCode } from "@publix/core";
-import { LogAction, LogModule } from "@publix/db";
+import { LogAction, LogModule } from "@publix/cts-db";
 import { logService } from "@/modules/log/log.service";
 import type { ActorContext } from "@/modules/log/log-context";
 import { preAuthRateLimit } from "@/middlewares/pre-auth-rate-limit.middleware";

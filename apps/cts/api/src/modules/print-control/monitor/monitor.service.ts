@@ -1,4 +1,4 @@
-import { prisma } from "@publix/db";
+import { prisma } from "@publix/cts-db";
 import { createLogger } from "@publix/core";
 import {
   ProofPrintStatus,
@@ -11,7 +11,7 @@ import {
   type ProofPrintControlRowListResponse,
   type ProofPrintMonitorQuery,
   type PageStatusValue,
-} from "@publix/dto";
+} from "@publix/cts-dto";
 import { HttpError } from "@/lib/http-error";
 import { throwPrismaAsHttpError } from "@/lib/db-error";
 import { InitialLayoutBuilder } from "@/modules/editor/page-layout/initial-layout-builder";

@@ -1,6 +1,6 @@
 import * as React from 'react';
 import { z } from 'zod';
-import { MCP_LIMIT_DISABLED, MCP_LIMIT_UNLIMITED, type CompanyResponse } from '@publix/dto';
+import { MCP_LIMIT_DISABLED, MCP_LIMIT_UNLIMITED, type CompanyResponse } from '@publix/cts-dto';
 import {
   AlertDialog,
   AlertDialogAction,
