@@ -63,7 +63,7 @@
 │ 도메인 지식 없음. 규격(22px/70px/색 토큰)만 담당.              │
 └──────────────────────────────────────────────────────────────┘
                             ▲ import (@publix/ui barrel)
-┌─ layout-ui (apps/layout-ui/src/components/editor/) ───────────┐
+┌─ layout-ui (apps/cts/layout/src/components/editor/) ───────────┐
 │ EditorRibbon     — 탭 셸·접기·공유 옵션 fetch·브러시 상태 소유   │
 │ ribbon/*-group   — 탭별 그룹 조립(프레임/텍스트/이미지/표)       │
 │ ribbon/shared.ts — 그룹 공유 타입(RibbonColorOption 등)          │
@@ -1068,7 +1068,7 @@ layout-editor.tsx                 편집 상태·선택·스타일 소유
 | `ribbon-style-toggle-button.tsx` | `RibbonStyleToggleButton` (+ `RibbonStyleToggleColorOption`) |
 | `index.ts` | barrel — `packages/ui/src/index.ts`가 `export * from './components/ribbon'` |
 
-### 앱 그룹 — `apps/layout-ui/src/components/editor/`
+### 앱 그룹 — `apps/cts/layout/src/components/editor/`
 
 | 파일 | 역할 |
 | --- | --- |

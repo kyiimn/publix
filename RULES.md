@@ -6,7 +6,7 @@
 - [`#barrels`](#barrels) — Single import entry point (index.ts) · no pass-through re-exports
 - [`#logger`](#logger) — Logger import paths · level rules · Do/Don't
 - [`#bigint-json`](#bigint-json) — BigInt-safe JSON · Express middleware · fetch wrapper
-- [`#dto`](#dto) — DTO & API type definitions · centralized in packages/dto
+- [`#dto`](#dto) — DTO & API type definitions · centralized in packages/cts/dto
 - [`#contract-compliance`](#contract-compliance) — API contract verification during implementation
 - [`#select`](#select) — Base UI Select · SelectValue label display rule · Do/Don't
 - [`#units`](#units) — Typesetting engine unit system (Q·H·Em·U) · conversion formulas · Do/Don't
@@ -129,7 +129,7 @@ const origin = import.meta.env.VITE_API_ORIGIN || '';
 | A regular module re-exports a symbol it **declares itself** (`export const X`, `export type X`) | ✅ | Normal declaration, not a re-export |
 | `export { X } from 'other/source'` inside a **non-barrel** file | ❌ | Forbidden (this is pass-through) |
 | `export { X } from '@publix/ui'` / `'@publix/core'` inside a **non-barrel** file | ❌ | Forbidden — consumers import the package directly |
-| Cross-package barrel (`packages/*/src/index.ts`) re-exporting its own modules | ✅ | Package public surface (see `#ui`, `packages/db`) |
+| Cross-package barrel (`packages/*/src/index.ts`) re-exporting its own modules | ✅ | Package public surface (see `#ui`, `packages/cts/db`) |
 
 ### Where barrels live
 
@@ -217,23 +217,23 @@ logger.error('Payment failed', error);
 
 ## DTO & API TYPES {#dto}
 
-> **Single source of truth.** All DTOs, Zod schemas, and API type definitions live exclusively in `packages/dto`.
+> **Single source of truth.** All DTOs, Zod schemas, and API type definitions live exclusively in `packages/cts/dto`.
 > No package may define its own DTO/request/response type for cross-package communication.
 
 ### Ownership rule
 
 | Scenario | Where to define | Where to import from |
 |----------|-----------------|----------------------|
-| API request body (schema + type) | `packages/dto/src` | `@publix/dto` |
-| API response shape (schema + type) | `packages/dto/src` | `@publix/dto` |
-| Shared enum (status, role, …) | `packages/dto/src` | `@publix/dto` |
-| Validation function | `packages/dto/src` | `@publix/dto` |
+| API request body (schema + type) | `packages/cts/dto/src` | `@publix/dto` |
+| API response shape (schema + type) | `packages/cts/dto/src` | `@publix/dto` |
+| Shared enum (status, role, …) | `packages/cts/dto/src` | `@publix/dto` |
+| Validation function | `packages/cts/dto/src` | `@publix/dto` |
 | Internal domain type (not exposed via API) | inside the package | same package only |
 
 ### Directory layout
 
 ```
-packages/dto/
+packages/cts/dto/
 └── src/
     ├── index.ts                       # Re-exports everything — the only public surface
     └── {domain}/
@@ -247,7 +247,7 @@ packages/dto/
 **Types are always inferred from Zod schemas** — never declare a type independently alongside a schema.
 
 ```typescript
-// packages/dto/src/user/user.schema.ts
+// packages/cts/dto/src/user/user.schema.ts
 import { z } from 'zod';
 
 export const CreateUserSchema = z.object({
@@ -266,7 +266,7 @@ export type UpdateUserRequest = z.infer<typeof UpdateUserSchema>;
 ```
 
 ```typescript
-// packages/dto/src/user/user.response.ts
+// packages/cts/dto/src/user/user.response.ts
 // Response types have no Zod schema — they are pure output shapes.
 export type UserResponse = {
   id:        string;
@@ -318,8 +318,8 @@ if (!result.success) {
 ### Do / Don't
 
 - **Do** define types via `z.infer<typeof Schema>` — never write a duplicate `interface` alongside a schema
-- **Do** add new schemas in `packages/dto/src/{domain}/{domain}.schema.ts` and re-export from `src/index.ts`
-- **Do** keep `packages/dto` framework-agnostic — no Express, Prisma, or React imports
+- **Do** add new schemas in `packages/cts/dto/src/{domain}/{domain}.schema.ts` and re-export from `src/index.ts`
+- **Do** keep `packages/cts/dto` framework-agnostic — no Express, Prisma, or React imports
 - **Do** use `.response.ts` (plain `type`) for response shapes — response validation is the server's responsibility
 - **Don't** duplicate a DTO or schema locally inside `apps/*` or other `packages/*`
 - **Don't** import Prisma model types in responses — map to a response type first
@@ -506,7 +506,7 @@ elements get reordered.
 ## SELECT {#select}
 
 > Rules for the Base UI (`@base-ui/react`)-based shadcn/ui Select component.
-> Applies to both layout-ui and system-ui.
+> Applies to both cts/layout and cts/system.
 
 ### Core rule
 
@@ -575,7 +575,7 @@ The children function finds and displays the label corresponding to the current 
 ## TYPESSETTING UNITS {#units}
 
 > The unit system used by the typesetting engine. All numeric calculations must follow the conversion formulas in this section.
-> The rendering engine in `packages/layout-element` and the UI/PDF output in `apps/layout-ui` and `apps/pdf-gen` depend on this system.
+> The rendering engine in `packages/layout-element` and the UI/PDF output in `apps/cts/layout` and `apps/pdf-gen` depend on this system.
 
 ### Unit definitions
 

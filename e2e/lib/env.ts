@@ -8,7 +8,7 @@ let loaded = false;
 /**
  * Loads the repository's `.env` files into `process.env`, if present.
  *
- * Root `.env` is loaded first, then `apps/api/.env` (which holds the
+ * Root `.env` is loaded first, then `apps/cts/api/.env` (which holds the
  * `E2E_*` values alongside the existing `AGENT_*` block), so the app-local
  * file wins on conflicts. Loading is idempotent: repeated calls are no-ops.
  *
@@ -29,7 +29,7 @@ export const loadEnv = (): void => {
 
   const here = dirname(fileURLToPath(import.meta.url));
   const root = resolve(here, "../..");
-  for (const candidate of [resolve(root, ".env"), resolve(root, "apps/api/.env")]) {
+  for (const candidate of [resolve(root, ".env"), resolve(root, "apps/cts/api/.env")]) {
     if (existsSync(candidate)) {
       process.loadEnvFile(candidate);
     }
@@ -40,7 +40,7 @@ export const loadEnv = (): void => {
 export type E2eConfig = {
   /** Origin of the running API server (e.g. `http://localhost:3000`). */
   apiUrl: string;
-  /** Origin of the running layout-ui dev server (e.g. `http://localhost:5173`). */
+  /** Origin of the running cts/layout dev server (e.g. `http://localhost:5173`). */
   uiUrl: string;
   /** Login id of the admin/editor test account. */
   loginId: string;

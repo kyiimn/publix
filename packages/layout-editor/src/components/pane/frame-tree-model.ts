@@ -115,7 +115,7 @@ type LockPolicy = {
 /**
  * 편집 모드 → 강제 잠금 정책.
  *
- * `applyRoleToDocumentData`(`apps/layout-ui/src/components/util/layout-editor-utils.ts`)와
+ * `applyRoleToDocumentData`(`apps/cts/layout/src/components/util/layout-editor-utils.ts`)와
  * 같은 규칙이다 — 문서 로드 시 부여되는 잠금과 사이드바 토글 금지가 일치해야 한다.
  *
  * @param editorRole - 편집기 역할 (없으면 강제 잠금 없음)

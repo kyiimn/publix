@@ -74,7 +74,7 @@
 ### 2.1 컴포넌트
 
 ```
-                    ┌─────────────────────────────── apps/api ───────────────────────────────┐
+                    ┌─────────────────────────────── apps/cts/api ───────────────────────────────┐
   AI Agent ──MCP──▶ │ POST /mcp/layout  (Streamable HTTP)                                    │
   (OAuth Bearer      │   ├ oauthBearerAuth → req.agent {agentKey, clientId, companyUid, userUid}       │
    직접 전송)         │   ├ McpServer  (40 tools / resources / prompts)                        │
@@ -184,7 +184,7 @@ MCP tool call
 {"t":"cancel","id":"c2"}
 ```
 
-- 메시지 계약은 `packages/dto/src/agent/layout-session.schema.ts`(Zod)가 단일 진실 소스다.
+- 메시지 계약은 `packages/cts/dto/src/agent/layout-session.schema.ts`(Zod)가 단일 진실 소스다.
 - 서버→클라이언트 `req.op` 종류: `doc.get` · `cmd.apply` · `session.attach` ·
   `session.detach` · `session.ping`.
 
@@ -323,7 +323,7 @@ routing 또는 (b) pub/sub(Redis 도입은 별도 결정) 중 선택한다.
 - **세션 리소스** (ResourceTemplate, `?sessionKey` 쿼리 — 세션 키와 동일 강도로 검증):
   `layout://session/{layoutUid}/summary` · `.../page/{pageId}` · `.../frame/{frameId}`
 - **도메인 문서 미러** (하위 호환): `layout://docs/data-model` · `layout://docs/editing-guide` ·
-  `layout://docs/design-guide` · `layout://docs/field-reference` — `skills/publix-layout/references/*.md`를 읽어 미러링
+  `layout://docs/design-guide` · `layout://docs/field-reference` — `skills/publix-cts/references/*.md`를 읽어 미러링
   (§10. 본체는 별도 설치형 SKILL 패키지)
 - **프롬프트** 3종: "오버셋 정리" · "기사 텍스트 맞춤" · "프레임 정렬 점검"
 
@@ -391,7 +391,7 @@ routing 또는 (b) pub/sub(Redis 도입은 별도 결정) 중 선택한다.
 ### 5.1 op 봉투와 적용 결과
 
 ```ts
-// packages/dto/src/agent/layout-op.schema.ts
+// packages/cts/dto/src/agent/layout-op.schema.ts
 type LayoutOp =
   | { op: "frame.move";    id: string; left: number; top: number }
   | { op: "frame.resize";  id: string; width: number; height: number }
@@ -707,7 +707,7 @@ model AgentGrant {
 ### 10.1 패키지 구조 (단일 진실 소스)
 
 ```text
-skills/publix-layout/
+skills/publix-cts/
 ├── SKILL.md                        # YAML frontmatter + 핵심 행동 강령·시작 워크플로·레퍼런스 목차
 └── references/
     ├── data-model.md               # 문서 계층·단 그리드 수학·좌표계·role·스레딩·락업·표·단위
@@ -717,18 +717,18 @@ skills/publix-layout/
 
 ### 10.2 에이전트 호스트별 설치
 
-`skills/publix-layout/` 디렉토리를 사용하는 에이전트 호스트의 스킬 경로에 복사하거나
+`skills/publix-cts/` 디렉토리를 사용하는 에이전트 호스트의 스킬 경로에 복사하거나
 심볼릭 링크로 설치한다.
 
-- **Claude Code**: `~/.claude/skills/publix-layout` (전역) 또는 `.claude/skills/publix-layout` (프로젝트)
-- **Antigravity**: `~/.gemini/antigravity/skills/publix-layout` (전역) 또는 `.agent/skills/publix-layout` (프로젝트)
-- **Codex / 범용 Agent Skills**: `~/.agents/skills/publix-layout`
+- **Claude Code**: `~/.claude/skills/publix-cts` (전역) 또는 `.claude/skills/publix-cts` (프로젝트)
+- **Antigravity**: `~/.gemini/antigravity/skills/publix-cts` (전역) 또는 `.agent/skills/publix-cts` (프로젝트)
+- **Codex / 범용 Agent Skills**: `~/.agents/skills/publix-cts`
 
 ### 10.3 MCP 리소스 호환 미러
 
 구형 또는 스킬 미설치 MCP 클라이언트와의 하위 호환을 위해 `mcp.server.ts`의
 `layout://docs/data-model` · `layout://docs/editing-guide` · `layout://docs/design-guide` ·
-`layout://docs/field-reference` 리소스는 `skills/publix-layout/references/*.md`를 그대로 읽어 미러링한다.
+`layout://docs/field-reference` 리소스는 `skills/publix-cts/references/*.md`를 그대로 읽어 미러링한다.
 경로는 `LAYOUT_SKILL_DIR` 환경변수로 재정의 가능하며, 패키지 배포용 내장 요약 폴백이 있다.
 
 ---
@@ -737,41 +737,41 @@ skills/publix-layout/
 
 | 경로 | 역할 |
 |---|---|
-| `apps/api/src/app.ts` | `/mcp/layout`·`/agent` 라우트 마운트, `attachLayoutSessionGateway(server)` |
-| `apps/api/src/modules/mcp/page-layout/mcp.route.ts` | Streamable HTTP 엔드포인트 (AgentAuth + 레이트리밋 체인) |
-| `apps/api/src/modules/mcp/page-layout/mcp.server.ts` | `McpServer` 조립 (도구 모듈 10종을 등록하는 어셈블리) |
-| `apps/api/src/modules/mcp/page-layout/tools/*.ts` | 도구별 스키마+핸들러 — `session` · `read` · `resource-read` · `content-query` · `place-gun` · `frame-write` · `page-write` · `content-write` · `structure-write` · `flow` |
-| `apps/api/src/modules/mcp/page-layout/tool-utils.ts` | 도구 공통 유틸 (스코프 검증, 감사, 오류 포장 등) |
-| `apps/api/src/modules/mcp/agent-context.ts` | `req.agent` 컨텍스트 타입 (공용 — `modules/mcp/` 루트 유지) |
-| `apps/api/src/modules/mcp/page-layout/prompts.ts` | MCP 프롬프트 3종 |
-| `apps/api/src/modules/mcp/page-layout/session-resources.ts` | 세션 ResourceTemplate 3종 (`?sessionKey` 검증) |
-| `apps/api/src/modules/mcp/page-layout/layout-skill.content.ts` | SKILL 미러 리소스 (`skills/publix-layout/references/*.md` SSOT 읽기 + 폴백) |
-| `apps/api/src/modules/oauth/{config,errors,token.util,db}.ts` | 설정·RFC 6749 에러·opaque 토큰 primitives |
-| `apps/api/src/modules/oauth/{provider,client.store,oauth.route}.ts` | AS — 동의·DCR·토큰 교환 |
-| `apps/api/src/modules/oauth/{token.service,grant.service,grant.controller,grant-self.controller}.ts` | 토큰 수명주기·grant 관리 |
-| `apps/api/src/modules/oauth/{bearer,verifier,session-probe}.ts` | RS 미들웨어 · SDK verifier · 읽기 전용 세션 검증 |
-| `apps/api/src/modules/agent/agent-rate-limit.middleware.ts` | 인증 후 grant별 토큰 버킷 |
-| `apps/api/src/modules/editor/page-layout/layout-session.gateway.ts` | `LayoutSessionHub` — 세션 레지스트리, req/res 상관, revision, 타임아웃/취소, idempotency |
-| `apps/api/src/modules/editor/page-layout/layout-session.ws.ts` | WS 서버 부착 (upgrade 핸들러, 쿠키 인증, 하트비트) |
-| `packages/dto/src/agent/layout-session.schema.ts` | WS 메시지 계약 (Zod) — hello/state/res/ping ↔ req/proposal/revoke/pong/cancel |
-| `packages/dto/src/agent/layout-op.schema.ts` | op 봉투 + `layoutOpTargetIds` (op→대상 id 추출 단일화) |
-| `packages/dto/src/agent/layout-op.response.ts` | `ApplyResult` |
-| `packages/dto/src/agent/tool.schema.ts` | 도구 입출력 공통 래퍼 + 도구별 args |
-| `packages/dto/src/agent/summary.response.ts` | `DocumentSummary`/`PageSummary`/`FrameSummary` |
-| `packages/dto/src/oauth/{scopes,agent-grant.schema,agent-grant.response}.ts` | OAuth 스코프·grant 계약 |
+| `apps/cts/api/src/app.ts` | `/mcp/layout`·`/agent` 라우트 마운트, `attachLayoutSessionGateway(server)` |
+| `apps/cts/api/src/modules/mcp/page-layout/mcp.route.ts` | Streamable HTTP 엔드포인트 (AgentAuth + 레이트리밋 체인) |
+| `apps/cts/api/src/modules/mcp/page-layout/mcp.server.ts` | `McpServer` 조립 (도구 모듈 10종을 등록하는 어셈블리) |
+| `apps/cts/api/src/modules/mcp/page-layout/tools/*.ts` | 도구별 스키마+핸들러 — `session` · `read` · `resource-read` · `content-query` · `place-gun` · `frame-write` · `page-write` · `content-write` · `structure-write` · `flow` |
+| `apps/cts/api/src/modules/mcp/page-layout/tool-utils.ts` | 도구 공통 유틸 (스코프 검증, 감사, 오류 포장 등) |
+| `apps/cts/api/src/modules/mcp/agent-context.ts` | `req.agent` 컨텍스트 타입 (공용 — `modules/mcp/` 루트 유지) |
+| `apps/cts/api/src/modules/mcp/page-layout/prompts.ts` | MCP 프롬프트 3종 |
+| `apps/cts/api/src/modules/mcp/page-layout/session-resources.ts` | 세션 ResourceTemplate 3종 (`?sessionKey` 검증) |
+| `apps/cts/api/src/modules/mcp/page-layout/layout-skill.content.ts` | SKILL 미러 리소스 (`skills/publix-cts/references/*.md` SSOT 읽기 + 폴백) |
+| `apps/cts/api/src/modules/oauth/{config,errors,token.util,db}.ts` | 설정·RFC 6749 에러·opaque 토큰 primitives |
+| `apps/cts/api/src/modules/oauth/{provider,client.store,oauth.route}.ts` | AS — 동의·DCR·토큰 교환 |
+| `apps/cts/api/src/modules/oauth/{token.service,grant.service,grant.controller,grant-self.controller}.ts` | 토큰 수명주기·grant 관리 |
+| `apps/cts/api/src/modules/oauth/{bearer,verifier,session-probe}.ts` | RS 미들웨어 · SDK verifier · 읽기 전용 세션 검증 |
+| `apps/cts/api/src/modules/agent/agent-rate-limit.middleware.ts` | 인증 후 grant별 토큰 버킷 |
+| `apps/cts/api/src/modules/editor/page-layout/layout-session.gateway.ts` | `LayoutSessionHub` — 세션 레지스트리, req/res 상관, revision, 타임아웃/취소, idempotency |
+| `apps/cts/api/src/modules/editor/page-layout/layout-session.ws.ts` | WS 서버 부착 (upgrade 핸들러, 쿠키 인증, 하트비트) |
+| `packages/cts/dto/src/agent/layout-session.schema.ts` | WS 메시지 계약 (Zod) — hello/state/res/ping ↔ req/proposal/revoke/pong/cancel |
+| `packages/cts/dto/src/agent/layout-op.schema.ts` | op 봉투 + `layoutOpTargetIds` (op→대상 id 추출 단일화) |
+| `packages/cts/dto/src/agent/layout-op.response.ts` | `ApplyResult` |
+| `packages/cts/dto/src/agent/tool.schema.ts` | 도구 입출력 공통 래퍼 + 도구별 args |
+| `packages/cts/dto/src/agent/summary.response.ts` | `DocumentSummary`/`PageSummary`/`FrameSummary` |
+| `packages/cts/dto/src/oauth/{scopes,agent-grant.schema,agent-grant.response}.ts` | OAuth 스코프·grant 계약 |
 | `packages/core/src/lib/error-codes.ts` | AGENT 오류 코드 17종 + 한국어 메시지 |
-| `packages/db/prisma/schema.prisma` | `OAuthClient`/`AgentGrant`/`OAuthAuthorizationCode`/`OAuthToken` + `LogModule.AGENT` + `LogAction.AI_*` 6종 |
-| `apps/layout-ui/src/lib/layout-session-client.ts` | WS 접속/재연결, summary 유지, 서버 req 처리, 세션 키·scope 검증, `placeGun.place` 사전 resolve 오케스트레이션 |
-| `apps/layout-ui/src/lib/place-gun-resolver.ts` | `placeGun.place` UID → `/desk/article/:uid`·`/desk/image/:uid` fetch + 지면 조건 검증 + `PlaceGunItem` 빌드 |
-| `apps/layout-ui/src/lib/layout-summary.ts` | `DocumentData` → `DocumentSummary` 구성 (초기 `hello` 전송용) |
-| `apps/layout-ui/src/lib/space-scan.ts` | `doc.get {scope:"space"}` 계산 — 엔진 absRect에서 occupied 수집, 밴드 분해 free rect 산출(순수 기하 + 클라 접합은 `layout-session-client.ts`) |
-| `apps/layout-ui/src/lib/document-walk.ts` | `DocumentData` 순회 공용 모듈 (`walkDocumentNodes`/`collectFrames`/`containsId`) |
-| `apps/layout-ui/src/lib/editor-commands.ts` | op → 엔진 API 번역, 이벤트 보정, undo 1건, 배치 원자성(롤백), `buildTextCharRects` |
-| `apps/layout-ui/src/components/editor/agent-approval-dialogs.tsx` | 페어링 승인(Y/N+scope)·파괴 op 승인 팝업 (도구 로그 패널 제거) |
-| `apps/layout-ui/src/components/user/mcp-management-dialog.tsx` | 셀프서비스 — 사이드바 사용자 메뉴 "MCP 관리" 다이얼로그 |
-| `apps/layout-ui/src/hooks/editor/use-editor-history.ts` | 스냅샷 메타(id/actor/label) — 사람 undo 로직은 무수정 |
-| `apps/layout-ui/vite.config.ts` | dev 프록시 `/api` `ws: true` |
-| `skills/publix-layout/` | 에이전트 별도 설치형 SKILL 패키지 (§10) |
+| `packages/cts/db/prisma/schema.prisma` | `OAuthClient`/`AgentGrant`/`OAuthAuthorizationCode`/`OAuthToken` + `LogModule.AGENT` + `LogAction.AI_*` 6종 |
+| `apps/cts/layout/src/lib/layout-session-client.ts` | WS 접속/재연결, summary 유지, 서버 req 처리, 세션 키·scope 검증, `placeGun.place` 사전 resolve 오케스트레이션 |
+| `apps/cts/layout/src/lib/place-gun-resolver.ts` | `placeGun.place` UID → `/desk/article/:uid`·`/desk/image/:uid` fetch + 지면 조건 검증 + `PlaceGunItem` 빌드 |
+| `apps/cts/layout/src/lib/layout-summary.ts` | `DocumentData` → `DocumentSummary` 구성 (초기 `hello` 전송용) |
+| `apps/cts/layout/src/lib/space-scan.ts` | `doc.get {scope:"space"}` 계산 — 엔진 absRect에서 occupied 수집, 밴드 분해 free rect 산출(순수 기하 + 클라 접합은 `layout-session-client.ts`) |
+| `apps/cts/layout/src/lib/document-walk.ts` | `DocumentData` 순회 공용 모듈 (`walkDocumentNodes`/`collectFrames`/`containsId`) |
+| `apps/cts/layout/src/lib/editor-commands.ts` | op → 엔진 API 번역, 이벤트 보정, undo 1건, 배치 원자성(롤백), `buildTextCharRects` |
+| `apps/cts/layout/src/components/editor/agent-approval-dialogs.tsx` | 페어링 승인(Y/N+scope)·파괴 op 승인 팝업 (도구 로그 패널 제거) |
+| `apps/cts/layout/src/components/user/mcp-management-dialog.tsx` | 셀프서비스 — 사이드바 사용자 메뉴 "MCP 관리" 다이얼로그 |
+| `apps/cts/layout/src/hooks/editor/use-editor-history.ts` | 스냅샷 메타(id/actor/label) — 사람 undo 로직은 무수정 |
+| `apps/cts/layout/vite.config.ts` | dev 프록시 `/api` `ws: true` |
+| `skills/publix-cts/` | 에이전트 별도 설치형 SKILL 패키지 (§10) |
 | `e2e/` | Playwright E2E — config·REST/MCP 헬퍼·도구 시나리오 (§13.2) |
 | `docs/audit-log.md` · `docs/db-schema.md` | 감사 enum·스키마 문서 (동기화 필수) |
 
@@ -792,7 +792,7 @@ skills/publix-layout/
 | `OAUTH_MAX_CLIENTS` / `OAUTH_DCR_IP_PER_HOUR` | `200` / `10` | DCR 상한 |
 | `PREAUTH_RATE_LIMIT_BURST` / `PREAUTH_RATE_LIMIT_PER_MIN` | `300` / `300` | 인증 전 IP 버킷 |
 | `AGENT_RATE_LIMIT_BURST` / `AGENT_RATE_LIMIT_PER_MIN` | `60` / `60` | 인증 후 grant 버킷 |
-| `LAYOUT_SKILL_DIR` | — | SKILL 패키지 경로 재정의 (`skills/publix-layout/` 대체) |
+| `LAYOUT_SKILL_DIR` | — | SKILL 패키지 경로 재정의 (`skills/publix-cts/` 대체) |
 | `LAYOUT_SKILL_DOC_PATH` | — | 레거시 단일 파일 스킬 문서 폴백 경로 |
 
 ### 12.2 배포 제약
@@ -856,7 +856,7 @@ e2e/
    `batch.apply`) + `text.charRects` 실측 + **파괴 op 승인 후 `frame.delete`** + `layout.undo` 소유권 검증
 9. cleanup: grant 철회(`DELETE /admin/oauth/grants/:uid`)
 
-**환경변수** (`apps/api/.env.example` "E2E MCP integration test" 블록):
+**환경변수** (`apps/cts/api/.env.example` "E2E MCP integration test" 블록):
 
 | 변수 | 기본값 | 용도 |
 |---|---|---|
@@ -888,7 +888,7 @@ e2e/
 | C-12 | 토큰·코드는 **opaque/해시 저장**. 평문은 발급 응답에서 1회만 반환하고 로그·감사에 기록 금지 |
 
 편집기 기능이 추가되면 대응 도구를 **함께** 추가한다 (완전 편집 미러 원칙, D-24).
-도구 목록은 `skills/publix-layout/references/field-reference.md`와 동기화한다.
+도구 목록은 `skills/publix-cts/references/field-reference.md`와 동기화한다.
 
 ---
 
@@ -922,7 +922,7 @@ e2e/
 | D-22 | WS 단일 전송, 폴백 없음 |
 | D-23 | 읽기 표면 확장: 페이지 geometry·글자 배치·오버플로·이미지 노출 |
 | D-24 | 에이전트 MCP 표면 = 편집 영역 전 기능의 id 기반 미러 |
-| D-25 | 도메인 지식은 별도 설치형 SKILL 패키지로 제공 (`skills/publix-layout/`) |
+| D-25 | 도메인 지식은 별도 설치형 SKILL 패키지로 제공 (`skills/publix-cts/`) |
 | D-26 | 키 발급·관리는 사용자 관리 화면에 병치 (별도 에이전트 관리 화면 없음) |
 | D-27 | ~~직접 인증 = bcrypt 비밀 검증~~ → **폐기**. OAuth 2.1로 대체 (D-30) |
 | D-28 | `document.requestSave` 제외 전 기능 id 기반 지원 |

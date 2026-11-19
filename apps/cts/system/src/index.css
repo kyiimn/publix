@@ -1,0 +1,44 @@
+/* Shared design tokens (shadcn preset) — single source of truth in @publix/ui.
+   theme.css also imports tailwindcss, shadcn/tailwind.css, and tw-animate-css. */
+@import "../../../../packages/ui/src/theme.css";
+
+/* Scan @publix/ui package source for Tailwind classes (served as TS source) */
+@source "../../../../packages/ui/src";
+
+@font-face {
+  font-family: "Wanted Sans Variable";
+  font-style: normal;
+  font-display: swap;
+  font-weight: 400 1000;
+  src: url("./fonts/WantedSansVariable.woff2") format("woff2-variations");
+}
+
+@layer base {
+  /* base-ui renders active state as data-status="active" */
+  [data-status="active"] {
+    background-color: var(--sidebar-accent);
+    color: var(--sidebar-accent-foreground);
+    font-weight: 500;
+  }
+
+  body {
+    font-family:
+      "Wanted Sans Variable",
+      -apple-system,
+      BlinkMacSystemFont,
+      system-ui,
+      sans-serif;
+    margin: 0;
+    @apply bg-background text-foreground;
+  }
+
+  #root {
+    min-height: 100vh;
+  }
+  * {
+    @apply border-border outline-ring/50;
+  }
+  html {
+    @apply font-sans;
+  }
+}

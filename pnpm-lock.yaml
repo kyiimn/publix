@@ -30,7 +30,7 @@ importers:
         specifier: ^3
         version: 3.2.6(@types/node@22.20.0)(jiti@2.7.0)(jsdom@26.1.0(supports-color@7.2.0))(lightningcss@1.32.0)(supports-color@7.2.0)
 
-  apps/api:
+  apps/cts/api:
     dependencies:
       '@anthropic-ai/sdk':
         specifier: ^0.115.0
@@ -49,19 +49,19 @@ importers:
         version: 7.8.0(prisma@7.8.0(@types/react-dom@19.2.3(@types/react@19.2.17))(@types/react@19.2.17)(magicast@0.3.5)(react-dom@19.2.7(react@19.2.7))(react@19.2.7)(typescript@7.0.2))(typescript@7.0.2)
       '@publix/core':
         specifier: workspace:*
-        version: link:../../packages/core
+        version: link:../../../packages/core
       '@publix/db':
         specifier: workspace:*
-        version: link:../../packages/db
+        version: link:../../../packages/cts/db
       '@publix/dto':
         specifier: workspace:*
-        version: link:../../packages/dto
+        version: link:../../../packages/cts/dto
       '@publix/imaging':
         specifier: workspace:*
-        version: link:../../packages/imaging
+        version: link:../../../packages/imaging
       '@publix/storage':
         specifier: workspace:*
-        version: link:../../packages/storage
+        version: link:../../../packages/cts/storage
       bcrypt:
         specifier: ^6.0.0
         version: 6.0.0
@@ -82,7 +82,7 @@ importers:
         version: 6.2.3
       layout-element:
         specifier: workspace:*
-        version: link:../../packages/layout-element
+        version: link:../../../packages/layout-element
       lunar-javascript:
         specifier: ^1.7.7
         version: 1.7.7
@@ -139,7 +139,7 @@ importers:
         specifier: ^3.2.4
         version: 3.2.6(@types/node@22.20.0)(jiti@2.7.0)(jsdom@26.1.0(supports-color@7.2.0))(lightningcss@1.32.0)(supports-color@7.2.0)
 
-  apps/layout-ui:
+  apps/cts/layout:
     dependencies:
       '@emotion/styled':
         specifier: ^11.14.1
@@ -149,16 +149,16 @@ importers:
         version: 9.2.0(@mui/material@9.2.0(@emotion/react@11.14.0(@types/react@19.2.17)(react@19.2.7)(supports-color@7.2.0))(@emotion/styled@11.14.1(@emotion/react@11.14.0(@types/react@19.2.17)(react@19.2.7)(supports-color@7.2.0))(@types/react@19.2.17)(react@19.2.7)(supports-color@7.2.0))(@types/react@19.2.17)(react-dom@19.2.7(react@19.2.7))(react@19.2.7))(@types/react@19.2.17)(react@19.2.7)
       '@publix/core':
         specifier: workspace:*
-        version: link:../../packages/core
+        version: link:../../../packages/core
       '@publix/dto':
         specifier: workspace:*
-        version: link:../../packages/dto
+        version: link:../../../packages/cts/dto
       '@publix/layout-editor':
         specifier: workspace:*
-        version: link:../../packages/layout-editor
+        version: link:../../../packages/layout-editor
       '@publix/ui':
         specifier: workspace:*
-        version: link:../../packages/ui
+        version: link:../../../packages/ui
       '@tailwindcss/vite':
         specifier: ^4
         version: 4.3.2(vite@8.1.3(@types/node@22.20.0)(esbuild@0.28.1)(jiti@2.7.0))
@@ -170,7 +170,7 @@ importers:
         version: 8.21.3(react-dom@19.2.7(react@19.2.7))(react@19.2.7)
       layout-element:
         specifier: workspace:*
-        version: link:../../packages/layout-element
+        version: link:../../../packages/layout-element
       lucide-react:
         specifier: ^1
         version: 1.23.0(react@19.2.7)
@@ -230,69 +230,17 @@ importers:
         specifier: ^3
         version: 3.2.6(@types/node@22.20.0)(jiti@2.7.0)(jsdom@26.1.0(supports-color@7.2.0))(lightningcss@1.32.0)(supports-color@7.2.0)
 
-  apps/pdf-gen:
-    dependencies:
-      '@pdf-lib/fontkit':
-        specifier: ^1.1.1
-        version: 1.1.1
-      '@publix/core':
-        specifier: workspace:*
-        version: link:../../packages/core
-      '@publix/db':
-        specifier: workspace:*
-        version: link:../../packages/db
-      '@publix/imaging':
-        specifier: workspace:*
-        version: link:../../packages/imaging
-      '@publix/storage':
-        specifier: workspace:*
-        version: link:../../packages/storage
-      layout-element:
-        specifier: workspace:*
-        version: link:../../packages/layout-element
-      pdf-lib:
-        specifier: ^1.17.1
-        version: 1.17.1
-      pngjs:
-        specifier: ^7.0.0
-        version: 7.0.0
-      svg-path-parser:
-        specifier: ^1.1.0
-        version: 1.1.0
-    devDependencies:
-      '@types/node':
-        specifier: ^22
-        version: 22.20.0
-      '@types/svg-path-parser':
-        specifier: ^1.1.6
-        version: 1.1.6
-      '@vitest/coverage-v8':
-        specifier: ^3
-        version: 3.2.6(supports-color@7.2.0)(vitest@3.2.6(@types/node@22.20.0)(jiti@2.7.0)(jsdom@26.1.0(supports-color@7.2.0))(lightningcss@1.32.0)(supports-color@7.2.0))
-      typescript:
-        specifier: ^7.0.2
-        version: 7.0.2
-      vite:
-        specifier: ^8
-        version: 8.1.3(@types/node@22.20.0)(esbuild@0.28.1)(jiti@2.7.0)
-      vite-node:
-        specifier: ^6
-        version: 6.0.0(@types/node@22.20.0)(esbuild@0.28.1)(jiti@2.7.0)
-      vitest:
-        specifier: ^3.2.4
-        version: 3.2.6(@types/node@22.20.0)(jiti@2.7.0)(jsdom@26.1.0(supports-color@7.2.0))(lightningcss@1.32.0)(supports-color@7.2.0)
-
-  apps/system-ui:
+  apps/cts/system:
     dependencies:
       '@publix/core':
         specifier: workspace:*
-        version: link:../../packages/core
+        version: link:../../../packages/core
       '@publix/dto':
         specifier: workspace:*
-        version: link:../../packages/dto
+        version: link:../../../packages/cts/dto
       '@publix/ui':
         specifier: workspace:*
-        version: link:../../packages/ui
+        version: link:../../../packages/ui
       '@tailwindcss/vite':
         specifier: ^4.3.2
         version: 4.3.2(vite@8.1.3(@types/node@22.20.0)(esbuild@0.28.1)(jiti@2.7.0))
@@ -304,7 +252,7 @@ importers:
         version: 8.21.3(react-dom@19.2.7(react@19.2.7))(react@19.2.7)
       layout-element:
         specifier: workspace:*
-        version: link:../../packages/layout-element
+        version: link:../../../packages/layout-element
       lucide-react:
         specifier: ^1.23.0
         version: 1.23.0(react@19.2.7)
@@ -352,13 +300,65 @@ importers:
         specifier: ^3
         version: 3.2.6(@types/node@22.20.0)(jiti@2.7.0)(jsdom@26.1.0(supports-color@7.2.0))(lightningcss@1.32.0)(supports-color@7.2.0)
 
+  apps/pdf-gen:
+    dependencies:
+      '@pdf-lib/fontkit':
+        specifier: ^1.1.1
+        version: 1.1.1
+      '@publix/core':
+        specifier: workspace:*
+        version: link:../../packages/core
+      '@publix/db':
+        specifier: workspace:*
+        version: link:../../packages/cts/db
+      '@publix/imaging':
+        specifier: workspace:*
+        version: link:../../packages/imaging
+      '@publix/storage':
+        specifier: workspace:*
+        version: link:../../packages/cts/storage
+      layout-element:
+        specifier: workspace:*
+        version: link:../../packages/layout-element
+      pdf-lib:
+        specifier: ^1.17.1
+        version: 1.17.1
+      pngjs:
+        specifier: ^7.0.0
+        version: 7.0.0
+      svg-path-parser:
+        specifier: ^1.1.0
+        version: 1.1.0
+    devDependencies:
+      '@types/node':
+        specifier: ^22
+        version: 22.20.0
+      '@types/svg-path-parser':
+        specifier: ^1.1.6
+        version: 1.1.6
+      '@vitest/coverage-v8':
+        specifier: ^3
+        version: 3.2.6(supports-color@7.2.0)(vitest@3.2.6(@types/node@22.20.0)(jiti@2.7.0)(jsdom@26.1.0(supports-color@7.2.0))(lightningcss@1.32.0)(supports-color@7.2.0))
+      typescript:
+        specifier: ^7.0.2
+        version: 7.0.2
+      vite:
+        specifier: ^8
+        version: 8.1.3(@types/node@22.20.0)(esbuild@0.28.1)(jiti@2.7.0)
+      vite-node:
+        specifier: ^6
+        version: 6.0.0(@types/node@22.20.0)(esbuild@0.28.1)(jiti@2.7.0)
+      vitest:
+        specifier: ^3.2.4
+        version: 3.2.6(@types/node@22.20.0)(jiti@2.7.0)(jsdom@26.1.0(supports-color@7.2.0))(lightningcss@1.32.0)(supports-color@7.2.0)
+
   packages/core:
     devDependencies:
       typescript:
         specifier: ^7.0.2
         version: 7.0.2
 
-  packages/db:
+  packages/cts/db:
     dependencies:
       '@prisma/adapter-pg':
         specifier: ^7.4.2
@@ -368,7 +368,7 @@ importers:
         version: 7.8.0(prisma@7.8.0(@types/react-dom@19.2.3(@types/react@19.2.17))(@types/react@19.2.17)(magicast@0.3.5)(react-dom@19.2.7(react@19.2.7))(react@19.2.7)(typescript@7.0.2))(typescript@7.0.2)
       '@publix/core':
         specifier: workspace:*
-        version: link:../core
+        version: link:../../core
       dotenv:
         specifier: ^17.2.3
         version: 17.4.2
@@ -389,12 +389,25 @@ importers:
         specifier: ^7.0.2
         version: 7.0.2
 
-  packages/dto:
+  packages/cts/dto:
     dependencies:
       zod:
         specifier: ^4
         version: 4.4.3
     devDependencies:
+      typescript:
+        specifier: ^7.0.2
+        version: 7.0.2
+
+  packages/cts/storage:
+    dependencies:
+      '@publix/core':
+        specifier: workspace:*
+        version: link:../../core
+    devDependencies:
+      '@types/node':
+        specifier: ^22
+        version: 22.20.0
       typescript:
         specifier: ^7.0.2
         version: 7.0.2
@@ -431,7 +444,7 @@ importers:
         version: link:../core
       '@publix/dto':
         specifier: workspace:*
-        version: link:../dto
+        version: link:../cts/dto
       '@publix/ui':
         specifier: workspace:*
         version: link:../ui
@@ -530,19 +543,6 @@ importers:
       typescript:
         specifier: ^5.5.0
         version: 5.9.3
-
-  packages/storage:
-    dependencies:
-      '@publix/core':
-        specifier: workspace:*
-        version: link:../core
-    devDependencies:
-      '@types/node':
-        specifier: ^22
-        version: 22.20.0
-      typescript:
-        specifier: ^7.0.2
-        version: 7.0.2
 
   packages/ui:
     dependencies:
@@ -2783,7 +2783,6 @@ packages:
 
   concat-stream@2.0.0:
     resolution: {integrity: sha512-MWufYdFw53ccGjCA+Ol7XJYpAlW6/prSMzuPOTRnJGcGzuhLn4Scrz7qf6o8bROZ514ltazcIFJZevcfbo0x7A==}
-    engines: {'0': node >= 6.0}
 
   conf@10.2.0:
     resolution: {integrity: sha512-8fLl9F04EJqjSqH+QjITQfJF8BrOVaYr1jewVgSRAEWePfxT0sku4w2hrGQ60BC/TNLGQ2pgxNlTbWQmMPFvXg==}
@@ -6798,12 +6797,12 @@ snapshots:
 
   '@types/bcrypt@6.0.0':
     dependencies:
-      '@types/node': 22.20.0
+      '@types/node': 26.1.2
 
   '@types/body-parser@1.19.6':
     dependencies:
       '@types/connect': 3.4.38
-      '@types/node': 22.20.0
+      '@types/node': 26.1.2
 
   '@types/chai@5.2.3':
     dependencies:
@@ -6812,7 +6811,7 @@ snapshots:
 
   '@types/connect@3.4.38':
     dependencies:
-      '@types/node': 22.20.0
+      '@types/node': 26.1.2
 
   '@types/cookie-parser@1.4.10(@types/express@5.0.6)':
     dependencies:
@@ -6822,7 +6821,7 @@ snapshots:
 
   '@types/cors@2.8.19':
     dependencies:
-      '@types/node': 22.20.0
+      '@types/node': 26.1.2
 
   '@types/deep-eql@4.0.2': {}
 
@@ -6830,7 +6829,7 @@ snapshots:
 
   '@types/express-serve-static-core@5.1.1':
     dependencies:
-      '@types/node': 22.20.0
+      '@types/node': 26.1.2
       '@types/qs': 6.15.1
       '@types/range-parser': 1.2.7
       '@types/send': 1.2.1
@@ -6865,7 +6864,7 @@ snapshots:
 
   '@types/pg@8.20.0':
     dependencies:
-      '@types/node': 22.20.0
+      '@types/node': 26.1.2
       pg-protocol: 1.15.0
       pg-types: 2.2.0
 
@@ -6895,18 +6894,18 @@ snapshots:
 
   '@types/send@1.2.1':
     dependencies:
-      '@types/node': 22.20.0
+      '@types/node': 26.1.2
 
   '@types/serve-static@2.2.0':
     dependencies:
       '@types/http-errors': 2.0.5
-      '@types/node': 22.20.0
+      '@types/node': 26.1.2
 
   '@types/superagent@8.1.10':
     dependencies:
       '@types/cookiejar': 2.1.5
       '@types/methods': 1.1.4
-      '@types/node': 22.20.0
+      '@types/node': 26.1.2
       form-data: 4.0.6
 
   '@types/supertest@7.2.0':
@@ -8964,7 +8963,7 @@ snapshots:
       '@protobufjs/path': 1.1.2
       '@protobufjs/pool': 1.1.0
       '@protobufjs/utf8': 1.1.2
-      '@types/node': 22.20.0
+      '@types/node': 26.1.2
       long: 5.3.2
 
   proxy-addr@2.0.7:

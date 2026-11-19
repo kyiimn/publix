@@ -2,7 +2,7 @@
 
 사람이 지면을 편집하는 동안 AI 에이전트(MCP)가 같은 문서를 읽고 편집할 수 있도록 API의 레이아웃 세션 게이트웨이와 WebSocket으로 연결된다. 세션 클라이언트와 op 어댑터는 본 패키지가 소유하고, 진입(세션 열 uid 전달)과 WS URL·플레이스건 리졸버 주입은 호스트가 담당한다.
 
-> 본 문서는 `apps/layout-ui`의 아키텍처 문서에서 편집기 패키지 분리(2026-11-19)와 함께 이동되었다. WS 리졸버·`resolvePlaceGunItem` 주입 계약은 [`HOST_INTEGRATION.md`](./HOST_INTEGRATION.md) §3·§7.
+> 본 문서는 `apps/cts/layout`의 아키텍처 문서에서 편집기 패키지 분리(2026-11-19)와 함께 이동되었다. WS 리졸버·`resolvePlaceGunItem` 주입 계약은 [`HOST_INTEGRATION.md`](./HOST_INTEGRATION.md) §3·§7.
 
 ---
 
@@ -15,7 +15,7 @@
 | 요약 빌더 (페이지·프레임 인덱스, 80자 미리보기) | `src/lib/layout-summary.ts` |
 | 승인/로그 다이얼로그 | `src/components/dialog/agent-approval-dialogs.tsx` |
 | 배선 | `src/components/layout-editor.tsx` (`layoutSessionLayoutUid` prop, `useEditorHistory` `onSnapshotPushed`) |
-| 진입 (호스트) | `apps/layout-ui/src/routes/editor/{-$uid}.tsx` — 편집 중(비 PRESS)일 때만 uid 전달 |
+| 진입 (호스트) | `apps/cts/layout/src/routes/editor/{-$uid}.tsx` — 편집 중(비 PRESS)일 때만 uid 전달 |
 
 ## 주입 계약 (D-2·D-1)
 

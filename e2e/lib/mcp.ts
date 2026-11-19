@@ -5,7 +5,7 @@ import { obtainAgentToken, type AgentCredentials } from "./oauth";
 
 /**
  * Minimal MCP client wrapper for the E2E spec, mirroring the SDK usage in
- * `apps/api/src/scripts/agent-e2e.ts`.
+ * `apps/cts/api/src/scripts/agent-e2e.ts`.
  */
 
 /** A connected MCP client plus its close handle. */

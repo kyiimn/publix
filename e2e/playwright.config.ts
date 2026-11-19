@@ -6,7 +6,7 @@ loadEnv();
 /**
  * Playwright config for the MCP ↔ layout reflection E2E test.
  *
- * The test connects to an already-running API + layout-ui (configured via
+ * The test connects to an already-running API + cts/layout (configured via
  * `E2E_API_URL` / `E2E_UI_URL`), drives the real token-issuance flow, opens the
  * layout in Chromium, and asserts MCP tool calls reflect on the 지면 DOM.
  *

@@ -58,7 +58,7 @@
 ## 파일 구조
 
 ```
-apps/api/src/modules/log/
+apps/cts/api/src/modules/log/
 ├── log-context.ts          # ActorContext, LogEntryInput 타입, extractActor/extractSystemActor 함수
 ├── log.service.ts          # LogService 클래스 (log, logMany 메서드) + logService 싱글톤
 └── request-id.middleware.ts # 각 요청에 UUID requestId 부여
@@ -67,7 +67,7 @@ apps/api/src/modules/log/
 DB 스키마:
 
 ```
-packages/db/prisma/schema.prisma  # Log 모델, LogAction enum, LogModule enum
+packages/cts/db/prisma/schema.prisma  # Log 모델, LogAction enum, LogModule enum
 ```
 
 ---

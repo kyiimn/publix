@@ -3,14 +3,14 @@
 **Package:** `@publix/ui`
 **Package Manager:** pnpm
 **Package role:** Shared UI framework — shadcn/ui components (Base UI backend), TanStack Table data-table, shared hooks, and UI utilities
-**Architecture:** Single source of truth for ALL UI components used by `apps/layout-ui` and `apps/system-ui`
+**Architecture:** Single source of truth for ALL UI components used by `apps/cts/layout` and `apps/cts/system`
 **Rules:** Coding standards → root [`RULES.md`](../../RULES.md) · Package rules → [`RULES.md`](./RULES.md)
 
 ---
 
 ## SINGLE SOURCE OF TRUTH (MANDATORY)
 
-**Every UI component lives in this package.** Apps (`apps/layout-ui`, `apps/system-ui`) MUST NOT define their own `components/ui/` directory or copy components locally. When a new UI component is needed — button variants, dialogs, pickers, inputs — it is added HERE and imported from `@publix/ui`.
+**Every UI component lives in this package.** Apps (`apps/cts/layout`, `apps/cts/system`) MUST NOT define their own `components/ui/` directory or copy components locally. When a new UI component is needed — button variants, dialogs, pickers, inputs — it is added HERE and imported from `@publix/ui`.
 
 - ✅ New component → `packages/ui/src/components/ui/<name>.tsx` → re-export in `src/index.ts` → `import { X } from '@publix/ui'`
 - ❌ Never create `apps/*/src/components/ui/<name>.tsx`

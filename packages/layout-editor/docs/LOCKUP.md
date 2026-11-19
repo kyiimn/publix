@@ -2,7 +2,7 @@
 
 여러 프레임을 하나의 단위로 선택·이동·정렬하는 **lockup(묶음)** UI. 엔진 계약은 `packages/layout-element/docs/ENGINE.md` § 15, 편집 상호작용은 `packages/layout-element/docs/EDITING_LAYOUT.md` § 14. 편집기는 엔진 API를 소비하고 명령 표면·undo만 배선한다.
 
-> 본 문서는 `apps/layout-ui`의 아키텍처 문서에서 편집기 패키지 분리(2026-11-19)와 함께 이동되었다.
+> 본 문서는 `apps/cts/layout`의 아키텍처 문서에서 편집기 패키지 분리(2026-11-19)와 함께 이동되었다.
 
 ---
 

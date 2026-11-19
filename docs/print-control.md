@@ -205,7 +205,7 @@ print-control: print-control/{companyUid}/{yyyy}/{MM}/{dd}/{printControlUid}.{ve
 ### 파일 구성
 
 ```
-apps/layout-ui/src/
+apps/cts/layout/src/
 ├── routes/print-control/
 │   ├── index.tsx                    # 메인 페이지 (좌측 목록 + 우측 미리보기)
 │   └── print-control.tsx            # 라우트 가드 (isPrintControl 권한)

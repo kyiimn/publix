@@ -72,7 +72,7 @@ export type AppShellProps = {
  * Shared application shell: a collapsible icon sidebar with a brand header,
  * nav groups, optional media selector + footer slots, and a content inset.
  *
- * Both `apps/layout-ui` and `apps/system-ui` render this component, passing
+ * Both `apps/cts/layout` and `apps/cts/system` render this component, passing
  * their own nav configuration. Nav links default to restoring saved search
  * params via `useRouteSearchMemory`, so a `RouteSearchMemoryProvider` must be
  * mounted above the shell.

@@ -33,7 +33,7 @@
 | `loadUnitConfig` | `() => Promise<UnitConfigResponse \| null>` | `null` → `UnitProvider` 기본 단위 사용 | `unit-context` |
 | `releaseImageCache` | `() => void` | no-op | `LayoutEditor` 언마운트 effect |
 
-**호스트 등록** (`apps/layout-ui/src/lib/layout-loader.ts`의 `registerLayoutLoaders`) — 엔진 로더와 함께 일괄 등록:
+**호스트 등록** (`apps/cts/layout/src/lib/layout-loader.ts`의 `registerLayoutLoaders`) — 엔진 로더와 함께 일괄 등록:
 
 ```ts
 EditorResourceRegistry.register({
@@ -47,7 +47,7 @@ EditorResourceRegistry.register({
 
 ### 이미지 캐시는 호스트 소유
 
-`/storage/image/${uid}?variant=work`·`/storage/ad/${uid}?variant=work`(`fetchBlob`)를 호출하는 `image-cache.ts`는 **호스트**(`apps/layout-ui/src/lib/image-cache.ts`)에 있다 — 호스트 스토리지 API이므로 패키지로 이동하지 않는다. `imageUrlLoader`(엔진 `LayoutImageElement.urlLoader` 등록용)·`releaseLayoutImageCache`·`invalidateImageCache`·`reloadImageByUid`를 export하며:
+`/storage/image/${uid}?variant=work`·`/storage/ad/${uid}?variant=work`(`fetchBlob`)를 호출하는 `image-cache.ts`는 **호스트**(`apps/cts/layout/src/lib/image-cache.ts`)에 있다 — 호스트 스토리지 API이므로 패키지로 이동하지 않는다. `imageUrlLoader`(엔진 `LayoutImageElement.urlLoader` 등록용)·`releaseLayoutImageCache`·`invalidateImageCache`·`reloadImageByUid`를 export하며:
 
 - 엔진 등록: `layout-loader.ts`가 `LayoutImageElement.urlLoader = imageUrlLoader`로 연결.
 - 캐시 해제: 패키지 언마운트 시 `EditorResourceRegistry.releaseImageCache()` → 호스트 `releaseLayoutImageCache()`로 주입.
@@ -82,7 +82,7 @@ const layoutSessionResolveWsUrl = (): string => {
 
 ## 5. 지면 컨텍스트 — `PageInfoProvider` (호스트 전용)
 
-신문 지면 정보(`PageInfo`: `mediaUid`, `pubDate`, `editionUid`, `sectionUid`, 면 번호 등)는 패키지가 알지 못한다. 호스트 전용 모듈 `apps/layout-ui/src/components/panels/page-info-context.tsx`가 `PageInfoProvider`/`usePageInfo`를 제공한다:
+신문 지면 정보(`PageInfo`: `mediaUid`, `pubDate`, `editionUid`, `sectionUid`, 면 번호 등)는 패키지가 알지 못한다. 호스트 전용 모듈 `apps/cts/layout/src/components/panels/page-info-context.tsx`가 `PageInfoProvider`/`usePageInfo`를 제공한다:
 
 - 편집 라우트가 `<LayoutEditor ...>`를 `<PageInfoProvider value={pageInfo}>`로 감싸고, **호스트 패널만** `usePageInfo()`를 소비한다.
 - desk 필터 기본값 파생(`buildDefaultFilters`)도 호스트(`filter-defaults.ts`) 소유다 — 패널 상태 자체는 `useEditorPanelState`로 지속화된다 ([`PANEL_REGISTRY.md`](./PANEL_REGISTRY.md) §5).
@@ -126,7 +126,7 @@ grep -rn "fetchApi\|fetchBlob\|fetch(" packages/layout-editor/src
 # 패키지 내 신문 도메인 참조 금지
 grep -rn "PageInfo\|pageInfo\|mediaUid" packages/layout-editor/src
 # 패키지/앱 전체 process.env 접근 금지 (D-2)
-grep -rn "process.env" apps/layout-ui/src packages/layout-editor/src
+grep -rn "process.env" apps/cts/layout/src packages/layout-editor/src
 ```
 
 테스트: 패키지 `pnpm vitest run`(`editor-resources.test.ts` — 미등록 폴백·등록·부분 갱신·reset), 앱 `pnpm vitest run`(`image-cache.test.ts` — release/invalidate/reload/loader 캐싱).

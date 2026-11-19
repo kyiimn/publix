@@ -5,7 +5,7 @@
 #  2. DB/사용자 생성
 #  3. Prisma 스키마 push (테이블 생성)
 #  4. api(Node) 백그라운드 실행
-#  5. nginx 포그라운드 실행 (8070 system-ui / 8080 layout-ui / /api → 8090)
+#  5. nginx 포그라운드 실행 (8070 cts/system / 8080 cts/layout / /api → 8090)
 # ==============================================================================
 set -euo pipefail
 
@@ -90,14 +90,14 @@ push_schema() {
 start_api() {
   log "api 실행 (포트 ${PORT:-8090})"
   cd /app
-  node apps/api/dist/app.js &
+  node apps/cts/api/dist/app.js &
   API_PID=$!
   log "api PID=${API_PID}"
 }
 
 # ── 5. nginx 실행 ────────────────────────────────────────────────────────────
 start_nginx() {
-  log "nginx 실행 (8070 system-ui / 8080 layout-ui)"
+  log "nginx 실행 (8070 cts/system / 8080 cts/layout)"
   nginx -g 'daemon off;' &
   NGINX_PID=$!
 }
@@ -120,11 +120,11 @@ start_nginx
 # nginx 또는 api 가 종료되면 자동 재시작 (데모용 감독 루프)
 #  - 일시적 크래시에도 데모가 유지되도록 함
 #  - 크래시 원인은 stdout(도커 로그)에 그대로 노출됨
-log "기동 완료 — api:${PORT:-8090} / system-ui:8070 / layout-ui:8080"
+log "기동 완료 — api:${PORT:-8090} / cts/system:8070 / cts/layout:8080"
 while true; do
   if ! kill -0 "${API_PID}" 2>/dev/null; then
     log "api 프로세스 종료 감지 — 재시작"
-    node apps/api/dist/app.js &
+    node apps/cts/api/dist/app.js &
     API_PID=$!
   fi
   if ! kill -0 "${NGINX_PID}" 2>/dev/null; then

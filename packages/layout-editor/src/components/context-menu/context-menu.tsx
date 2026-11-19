@@ -18,7 +18,7 @@ import {
  * - `'+'`는 동시 조합 구분자(회색 +).
  * - `'/'`는 대체 키 구분자(회색 /).
  *
- * `apps/layout-ui/src/components/toolbar/editor-shortcut-data.ts`의
+ * `apps/cts/layout/src/components/toolbar/editor-shortcut-data.ts`의
  * `ShortcutEntry.keys`와 동일한 인코딩을 사용한다.
  *
  * @example

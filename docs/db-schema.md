@@ -1,9 +1,9 @@
 # DB 설계서
 
-> `packages/db/prisma/schema.prisma` 기준. PostgreSQL (Prisma ORM).
+> `packages/cts/db/prisma/schema.prisma` 기준. PostgreSQL (Prisma ORM).
 > 각 테이블의 실제 사용처는 소스 코드에서 `prisma.<model>` 호출을 분석하여 작성했다.
 >
-> ⚠️ **스키마 변경 시 이 문서를 함께 갱신할 것** — 절차는 `packages/db/AGENTS.md` → DB SCHEMA DOC SYNC.
+> ⚠️ **스키마 변경 시 이 문서를 함께 갱신할 것** — 절차는 `packages/cts/db/AGENTS.md` → DB SCHEMA DOC SYNC.
 
 **목차**
 
@@ -51,13 +51,13 @@
 
 | 규칙 | 설명 |
 |------|------|
-| companyUid 스코핑 | 회사 소속 데이터는 `media.companyUid` 또는 직접 `companyUid` 컬럼으로 격리. 쓰기 연산 전 `apps/api/src/lib/scope-assertions.ts`의 `assertXxxOwnership` 헬퍼가 소유권을 검증한다 |
+| companyUid 스코핑 | 회사 소속 데이터는 `media.companyUid` 또는 직접 `companyUid` 컬럼으로 격리. 쓰기 연산 전 `apps/cts/api/src/lib/scope-assertions.ts`의 `assertXxxOwnership` 헬퍼가 소유권을 검증한다 |
 | pubDate 규약 | 발행일은 `Char(8)` `'YYYYMMDD'` 문자열. 저장소 경로 파티셔닝(`{yyyy}/{MM}/{dd}`)과 `publish` 조회 키로 사용 |
 | version 필드 | 콘텐츠(`ad`, `article`, `image`), 레이아웃(`page_layout`, `print_control`)은 파일 버전 접미사/낙관적 잠금에 사용. `pdf-gen` 워커는 `where: { uid, version }`으로 동시성 제어 |
 | lock 규약 | 편집 잠금은 `is_lock` + `lock_user_uid` 조합. 로그아웃 시 `releaseAllLocks()`가 5개 테이블(`page_layout`, `page_layout_ad`, `ad`, `article`, `image`)을 일괄 해제 (`auth.service.ts`) |
 | is_use 플래그 | 기초정보/리소스의 논리적 비활성화. FK는 유지하되 목록/조회에서 제외 |
 | onDelete 정책 | 계층 상위(회사/매체) 삭제는 Cascade, 감사 추적 컬럼(created/updated/lock user)은 SetNull, 로그의 company는 Restrict |
-| 파일 저장 분리 | 레이아웃/콘텐츠의 실제 본문(JSON/이미지)은 파일 스토리지에 저장하고 DB에는 메타데이터만 둔다. 경로 해석은 `apps/api/src/modules/storage/storage.controller.ts`가 담당 |
+| 파일 저장 분리 | 레이아웃/콘텐츠의 실제 본문(JSON/이미지)은 파일 스토리지에 저장하고 DB에는 메타데이터만 둔다. 경로 해석은 `apps/cts/api/src/modules/storage/storage.controller.ts`가 담당 |
 
 ## ER 관계 개요
 
@@ -108,8 +108,8 @@ week_plan --(GENERATE_DAILY)--> publish + daily_plan
 
 | 파일 | 연산 |
 |------|------|
-| `apps/api/src/modules/auth/auth.service.ts` | 로그인 시 `findUnique(loginId)` + dept/userRoles include, verify 시 매 요청 재조회(활성 여부 확인), changePassword 시 `update` |
-| `apps/api/src/modules/admin/user/user.service.ts` | 목록(페이지네이션 + companyUid 필터), create(트랜잭션 내 UserRole 동시 생성), update, delete(Cascade로 UserRole/UserToken 삭제) |
+| `apps/cts/api/src/modules/auth/auth.service.ts` | 로그인 시 `findUnique(loginId)` + dept/userRoles include, verify 시 매 요청 재조회(활성 여부 확인), changePassword 시 `update` |
+| `apps/cts/api/src/modules/admin/user/user.service.ts` | 목록(페이지네이션 + companyUid 필터), create(트랜잭션 내 UserRole 동시 생성), update, delete(Cascade로 UserRole/UserToken 삭제) |
 
 비고: 목록의 회사 격리는 `dept.companyUid` 관계 필터로 수행. 삭제 시 하위 토큰/역할이 함께 삭제된다.
 
@@ -171,8 +171,8 @@ Refresh Token 저장. **단일 세션 정책** 적용.
 
 | 파일 | 연산 |
 |------|------|
-| `apps/api/src/modules/system/company/company.service.ts` | CRUD (create/update는 CompanyRole과 트랜잭션) |
-| `apps/api/src/modules/system/system.middleware.ts` | `/system` 모듈의 회사 스코프 검증 (`req.scopeCompany` 부여) |
+| `apps/cts/api/src/modules/system/company/company.service.ts` | CRUD (create/update는 CompanyRole과 트랜잭션) |
+| `apps/cts/api/src/modules/system/system.middleware.ts` | `/system` 모듈의 회사 스코프 검증 (`req.scopeCompany` 부여) |
 
 비고: `log` 테이블의 FK가 `onDelete: Restrict`이므로 로그가 남아있는 회사는 삭제 불가.
 
@@ -190,7 +190,7 @@ Refresh Token 저장. **단일 세션 정책** 적용.
 | mcp_limit | int | default 0 | MCP 동시 접속 제한 (-1=사용불가, 0=무제한, N=최대 유효 grant 수) |
 | is_use | boolean | default true | 비활성 시 로그인/refresh 차단 |
 
-**사용처**: `company.service.ts` — CompanyInfo와 항상 동일 트랜잭션에서 생성/수정. 인증은 `companyRoles[0].isUse`로 회사 활성 여부 판정 (`auth.service.ts` `_assertActive()`). `mcpLimit`은 `apps/api/src/lib/scope-assertions.ts`의 `getCompanyLimits`/`countValidMcpGrants`로 조회되며, OAuth consent 승인(`consent.service.ts`), `POST /mcp/layout` 가드(`company-mcp-guard.middleware.ts`), `/ws/layout` hello 등록(`layout-session.ws.ts`)에서 강제된다.
+**사용처**: `company.service.ts` — CompanyInfo와 항상 동일 트랜잭션에서 생성/수정. 인증은 `companyRoles[0].isUse`로 회사 활성 여부 판정 (`auth.service.ts` `_assertActive()`). `mcpLimit`은 `apps/cts/api/src/lib/scope-assertions.ts`의 `getCompanyLimits`/`countValidMcpGrants`로 조회되며, OAuth consent 승인(`consent.service.ts`), `POST /mcp/layout` 가드(`company-mcp-guard.middleware.ts`), `/ws/layout` hello 등록(`layout-session.ws.ts`)에서 강제된다.
 
 ### `unit_info` (UnitInfo)
 
@@ -204,7 +204,7 @@ Refresh Token 저장. **단일 세션 정책** 적용.
 | line_gap | varchar(10) | default 'percent' | |
 | letter_spacing | varchar(10) | default 'percent' | |
 
-**사용처**: `apps/api/src/modules/admin/unit-info/unit-info.service.ts` — 별도 create/update 없이 **save = upsert(companyUid)** 단일 엔드포인트. 첫 설정 전에는 404이며 클라이언트가 DB 디폴트를 사용.
+**사용처**: `apps/cts/api/src/modules/admin/unit-info/unit-info.service.ts` — 별도 create/update 없이 **save = upsert(companyUid)** 단일 엔드포인트. 첫 설정 전에는 404이며 클라이언트가 DB 디폴트를 사용.
 
 ### `printer_driver` (PrinterDriver)
 
@@ -220,7 +220,7 @@ CUPS 인쇄 드라이버 카탈로그. **회사 스코프 없는 시스템 공�
 
 인덱스: `(manufacturer, name)`
 
-**사용처**: `apps/api/src/modules/system/printer-driver/printer-driver.service.ts` — `syncFromCups()`가 `lpinfo -m` 실행 → CUPS 드라이버 전체 `upsert` + PrinterInfo에서 참조되지 않는 구형 드라이버 `delete`(트랜잭션). "IPP Everywhere"는 항상 포함.
+**사용처**: `apps/cts/api/src/modules/system/printer-driver/printer-driver.service.ts` — `syncFromCups()`가 `lpinfo -m` 실행 → CUPS 드라이버 전체 `upsert` + PrinterInfo에서 참조되지 않는 구형 드라이버 `delete`(트랜잭션). "IPP Everywhere"는 항상 포함.
 
 ---
 
@@ -247,7 +247,7 @@ Unique: `(media_id, company_uid)`
 
 | 파일 | 연산 |
 |------|------|
-| `apps/api/src/modules/admin/media/media.service.ts` | CRUD. `publish_days`는 쉼표 문자열 저장 → 읽을 때 배열 분해 |
+| `apps/cts/api/src/modules/admin/media/media.service.ts` | CRUD. `publish_days`는 쉼표 문자열 저장 → 읽을 때 배열 분해 |
 | `scope-assertions.ts` | `assertMediaOwnership` (모든 매체 소속 리소스 쓰기 전 검증) |
 | `system.middleware.ts` | `/system` 모듈 매체 스코프 검증 |
 
@@ -265,7 +265,7 @@ Unique: `(media_id, company_uid)`
 | api_key / api_url / api_model | varchar | nullable | type=NONE이면 강제 null |
 | isUse | boolean | default true | (**DB 컬럼 camelCase** — @map 미적용) |
 
-**사용처**: `apps/api/src/modules/admin/media/media-ai.service.ts` (upsert, 조회 시 행 없으면 NONE 플레이스홀더 반환), `media-ai-chat.ts` (설정 resolve 후 OpenAI/Claude/Gemini/Custom 디스패치).
+**사용처**: `apps/cts/api/src/modules/admin/media/media-ai.service.ts` (upsert, 조회 시 행 없으면 NONE 플레이스홀더 반환), `media-ai-chat.ts` (설정 resolve 후 OpenAI/Claude/Gemini/Custom 디스패치).
 
 ### `dept_info` (DeptInfo)
 
@@ -282,7 +282,7 @@ Unique: `(media_id, company_uid)`
 
 Unique: `(dept_id, company_uid)`
 
-**사용처**: `apps/api/src/modules/admin/dept/dept.service.ts` (CRUD), `user.service.ts` (사용자 소속 부서 검증/응답 보강). `dept_uid`는 `article`의 FK이며, user 삭제 시 사용자도 Cascade 삭제된다.
+**사용처**: `apps/cts/api/src/modules/admin/dept/dept.service.ts` (CRUD), `user.service.ts` (사용자 소속 부서 검증/응답 보강). `dept_uid`는 `article`의 FK이며, user 삭제 시 사용자도 Cascade 삭제된다.
 
 ### `ad_info` (AdInfo)
 
@@ -299,7 +299,7 @@ Unique: `(dept_id, company_uid)`
 | isUse | boolean | default true | (**DB 컬럼 camelCase** — @map 미적용) |
 | created_at / updated_at | timestamp | | |
 
-**사용처**: `apps/api/src/modules/admin/ad-info/ad-info.service.ts` (CRUD + `assertAdInfoOwnership`), `week_plan`/`daily_plan`의 `ad_info_uid` 참조. adInfoUid 변경 시 일간 계획이 광고 레이아웃을 재생성한다 (`daily-plan.service.ts` `_recreateAdLayouts`).
+**사용처**: `apps/cts/api/src/modules/admin/ad-info/ad-info.service.ts` (CRUD + `assertAdInfoOwnership`), `week_plan`/`daily_plan`의 `ad_info_uid` 참조. adInfoUid 변경 시 일간 계획이 광고 레이아웃을 재생성한다 (`daily-plan.service.ts` `_recreateAdLayouts`).
 
 ### `ad_region_info` (AdRegionInfo)
 
@@ -315,7 +315,7 @@ Unique: `(dept_id, company_uid)`
 
 Unique: `(media_uid, code)`
 
-**사용처**: `apps/api/src/modules/admin/ad-region/ad-region.service.ts` (CRUD + `assertAdRegionOwnership`), `ad`, `page_layout_ad`, `print_control`의 FK. 인쇄는 광고 지역 단위로 분할 출력된다.
+**사용처**: `apps/cts/api/src/modules/admin/ad-region/ad-region.service.ts` (CRUD + `assertAdRegionOwnership`), `ad`, `page_layout_ad`, `print_control`의 FK. 인쇄는 광고 지역 단위로 분할 출력된다.
 
 ### `region_info` (RegionInfo) / `section_info` (SectionInfo)
 
@@ -341,7 +341,7 @@ Unique: `(media_uid, code)`
 | name | varchar(128) | |
 | sort / isUse | (**DB 컬럼 camelCase** — @map 미적용) | |
 
-**사용처**: `apps/api/src/modules/admin/region/region.service.ts`, `section/section.service.ts` (CRUD). `article`, `image`, `week_plan`, `daily_plan`의 FK.
+**사용처**: `apps/cts/api/src/modules/admin/region/region.service.ts`, `section/section.service.ts` (CRUD). `article`, `image`, `week_plan`, `daily_plan`의 FK.
 
 ### `page_info` (PageInfo)
 
@@ -356,7 +356,7 @@ Unique: `(media_uid, code)`
 
 Unique: `(media_uid, name)`
 
-**사용처**: `apps/api/src/modules/admin/page/page.service.ts` — CRUD. update는 `isUse`, `sort`만 허용 (name은 생성 시 고정).
+**사용처**: `apps/cts/api/src/modules/admin/page/page.service.ts` — CRUD. update는 `isUse`, `sort`만 허용 (name은 생성 시 고정).
 
 ### `edition_info` (EditionInfo)
 
@@ -372,7 +372,7 @@ Unique: `(media_uid, name)`
 
 Unique: `(media_uid, id)`
 
-**사용처**: `apps/api/src/modules/admin/edition/edition.service.ts` (CRUD). `ad`, `article`, `image`, `page_layout`, `page_layout_ad`, `print_control`이 모두 `edition_uid`를 가진다 — 판은 콘텐츠와 레이아웃의 공통 스코프 키.
+**사용처**: `apps/cts/api/src/modules/admin/edition/edition.service.ts` (CRUD). `ad`, `article`, `image`, `page_layout`, `page_layout_ad`, `print_control`이 모두 `edition_uid`를 가진다 — 판은 콘텐츠와 레이아웃의 공통 스코프 키.
 
 ### `page_struct_info` (PageStructInfo)
 
@@ -388,7 +388,7 @@ Unique: `(media_uid, id)`
 
 Unique: `(media_uid, name)`
 
-**사용처**: `apps/api/src/modules/admin/page-struct/page-struct.service.ts` (CRUD, name 제외 수정), `page_header`, `week_plan`, `daily_plan`의 FK. 레이아웃 문서 생성 시 스켈레톤 원본으로 사용 (`layout-doc-loader.ts`).
+**사용처**: `apps/cts/api/src/modules/admin/page-struct/page-struct.service.ts` (CRUD, name 제외 수정), `page_header`, `week_plan`, `daily_plan`의 FK. 레이아웃 문서 생성 시 스켈레톤 원본으로 사용 (`layout-doc-loader.ts`).
 
 ### `holiday` (Holiday)
 
@@ -401,7 +401,7 @@ Unique: `(media_uid, name)`
 | name | varchar(128) | |
 | year / month / day | int | |
 
-**사용처**: `apps/api/src/modules/admin/holiday/holiday.service.ts` — CRUD + `batchCreateByPublicHoliday`(한국 공휴일 일괄 생성, 음력→양력 변환 포함, `createMany skipDuplicates`) + `deleteAllByQuery`(mediaUid/year 조건 일괄 삭제).
+**사용처**: `apps/cts/api/src/modules/admin/holiday/holiday.service.ts` — CRUD + `batchCreateByPublicHoliday`(한국 공휴일 일괄 생성, 음력→양력 변환 포함, `createMany skipDuplicates`) + `deleteAllByQuery`(mediaUid/year 조건 일괄 삭제).
 
 ---
 
@@ -426,7 +426,7 @@ Unique: `(media_uid, name)`
 
 Unique: `(media_uid, name)`
 
-**사용처**: `apps/api/src/modules/admin/printer-info/printer-info.service.ts` — CRUD(mediaUid/driverUid 변경 불가), `checkConnection()`은 Prisma 아닌 raw TCP 소켓. `proof_print_control`의 FK.
+**사용처**: `apps/cts/api/src/modules/admin/printer-info/printer-info.service.ts` — CRUD(mediaUid/driverUid 변경 불가), `checkConnection()`은 Prisma 아닌 raw TCP 소켓. `proof_print_control`의 FK.
 
 ### `font_info` (FontInfo) / `color_info` (ColorInfo)
 
@@ -466,11 +466,11 @@ Unique: `(company_uid, name)`, (font만) `(company_uid, file_name, extension)` �
 
 | 파일 | 연산 |
 |------|------|
-| `apps/api/src/modules/admin/font-info/font-info.service.ts` | CRUD + 파일 저장소 연동 (create 시 파일 저장, delete 시 파일 삭제, 파일 교체는 불가 — 메타만 수정) |
-| `apps/api/src/modules/admin/color-info/color-info.service.ts` | CRUD |
+| `apps/cts/api/src/modules/admin/font-info/font-info.service.ts` | CRUD + 파일 저장소 연동 (create 시 파일 저장, delete 시 파일 삭제, 파일 교체는 불가 — 메타만 수정) |
+| `apps/cts/api/src/modules/admin/color-info/color-info.service.ts` | CRUD |
 | `apps/pdf-gen/src/document-pdf/load-fonts.ts` | `findMany({ companyUid, isUse: true })` — 활성 폰트 로드 |
 | `apps/pdf-gen/src/document-pdf/load-colors.ts` | `findMany({ companyUid, isUse: true })` — `{ 이름: {c,m,y,k} }` 사전 구성 |
-| `apps/api/src/modules/storage/storage.controller.ts` | font 바이너리 파일 서빙 |
+| `apps/cts/api/src/modules/storage/storage.controller.ts` | font 바이너리 파일 서빙 |
 
 ### `text_style_preset_info` (TextStylePresetInfo)
 
@@ -488,7 +488,7 @@ Unique: `(company_uid, name)`, (font만) `(company_uid, file_name, extension)` �
 
 Unique: `(media_uid, name)`, `(media_uid, sort)`
 
-**사용처**: `apps/api/src/modules/admin/text-style-preset/text-style-preset.service.ts` — CRUD (name 제외 수정).
+**사용처**: `apps/cts/api/src/modules/admin/text-style-preset/text-style-preset.service.ts` — CRUD (name 제외 수정).
 
 ### `output_info` (OutputInfo)
 
@@ -503,7 +503,7 @@ Unique: `(media_uid, name)`, `(media_uid, sort)`
 | pdf_target / press_pdf_target / tiff_target | json nullable | LOCAL/FTP 경로 템플릿 (`%YYYY`, `%MM` 플레이스홀더) |
 | created_at / updated_at | timestamp | |
 
-**사용처**: `apps/api/src/modules/admin/output-info/output-info.service.ts` (CRUD, JSON null ↔ `Prisma.DbNull` 변환 헬퍼 사용), `print_control.output_uid` 참조. pdf-gen 워커가 플래그/target을 읽어 생성 형식과 파일명을 결정 (`apps/pdf-gen/src/lib/output-target.ts`, `print-control.ts`).
+**사용처**: `apps/cts/api/src/modules/admin/output-info/output-info.service.ts` (CRUD, JSON null ↔ `Prisma.DbNull` 변환 헬퍼 사용), `print_control.output_uid` 참조. pdf-gen 워커가 플래그/target을 읽어 생성 형식과 파일명을 결정 (`apps/pdf-gen/src/lib/output-target.ts`, `print-control.ts`).
 
 ### `publish` (Publish)
 
@@ -518,7 +518,7 @@ Unique: `(media_uid, name)`, `(media_uid, sort)`
 
 Unique: `(media_uid, pub_date)`
 
-**사용처**: `apps/api/src/modules/planner/daily-plan/daily-plan.service.ts` — `generateDaily` 트랜잭션에서 create + `media_info.press_num` 갱신. 모든 모듈(editor/ad-editor/monitor/sender)이 `findFirst({ mediaUid, pubDate })`로 발행 스코프를 해석.
+**사용처**: `apps/cts/api/src/modules/planner/daily-plan/daily-plan.service.ts` — `generateDaily` 트랜잭션에서 create + `media_info.press_num` 갱신. 모든 모듈(editor/ad-editor/monitor/sender)이 `findFirst({ mediaUid, pubDate })`로 발행 스코프를 해석.
 
 ---
 
@@ -554,7 +554,7 @@ Unique: `(media_uid, pub_date)`
 
 Index: `(is_lock, lock_user_uid)` — `idx_ad_lock`
 
-**사용처**: `apps/api/src/modules/desk/ad/ad.service.ts` — CRUD(소유권 검증 + 저장소 파일 정리), lock/unlock, 파일 저장 경로 `ad/{companyUid}/{yyyy}/{MM}/{dd}/{uid}.{version}.{ext}` (+work/thumb PNG). `page_layout_ad.ad_uid`의 FK.
+**사용처**: `apps/cts/api/src/modules/desk/ad/ad.service.ts` — CRUD(소유권 검증 + 저장소 파일 정리), lock/unlock, 파일 저장 경로 `ad/{companyUid}/{yyyy}/{MM}/{dd}/{uid}.{version}.{ext}` (+work/thumb PNG). `page_layout_ad.ad_uid`의 FK.
 
 ### `article` (Article)
 
@@ -579,7 +579,7 @@ Index: `(is_lock, lock_user_uid)` — `idx_ad_lock`
 
 Index: `(is_lock, lock_user_uid)` — `idx_article_lock`
 
-**사용처**: `apps/api/src/modules/desk/article/article.service.ts` — CRUD + lock/unlock. charCount/manuscriptPages는 content로부터 create/update 시 자동 산출.
+**사용처**: `apps/cts/api/src/modules/desk/article/article.service.ts` — CRUD + lock/unlock. charCount/manuscriptPages는 content로부터 create/update 시 자동 산출.
 
 ### `image` (Image)
 
@@ -602,7 +602,7 @@ Index: `(is_lock, lock_user_uid)` — `idx_article_lock`
 
 Index: `(is_lock, lock_user_uid)` — `idx_image_lock`
 
-**사용처**: `apps/api/src/modules/desk/image/image.service.ts` — CRUD + lock/unlock. create 시 `@publix/imaging`으로 work PNG + 썸네일 렌더링, `skip_path_extraction`로 클리핑 패스 추출 제어. 저장 경로 `image/{companyUid}/{yyyy}/{MM}/{dd}/{uid}.{version}.{ext}`.
+**사용처**: `apps/cts/api/src/modules/desk/image/image.service.ts` — CRUD + lock/unlock. create 시 `@publix/imaging`으로 work PNG + 썸네일 렌더링, `skip_path_extraction`로 클리핑 패스 추출 제어. 저장 경로 `image/{companyUid}/{yyyy}/{MM}/{dd}/{uid}.{version}.{ext}`.
 
 ---
 
@@ -631,10 +631,10 @@ Unique: `(plan_uid, edition_uid)` · Index: `(is_lock, lock_user_uid)` — `idx_
 
 | 파일 | 연산 |
 |------|------|
-| `apps/api/src/modules/editor/page-layout/page-layout.service.ts` | 최대 사용처 — open(잠금 획득)/close(해제)/save(version+1, JSON 파일 교체)/press(status→PRESS, pressedCount+1, pressedAt)/unpress(status→EDIT)/proof(ProofPrintControl 생성)/copyToEdition(다른 판으로 신규 행 + 파일 복사) |
-| `apps/api/src/modules/editor/page-layout/page-layout-creator.ts` | generateDaily 이후 초기 레이아웃 생성 (status=EDIT, pressedCount=0) |
-| `apps/api/src/modules/planner/daily-plan/daily-plan.service.ts` | PagePlan 갱신 동기화 시 version+1 + JSON 파일 수정 (`_syncLayoutFiles`), PagePlan 삭제 시 deleteMany |
-| `apps/api/src/modules/print-control/sender/sender.service.ts` | unpressPage (PRESS→EDIT) |
+| `apps/cts/api/src/modules/editor/page-layout/page-layout.service.ts` | 최대 사용처 — open(잠금 획득)/close(해제)/save(version+1, JSON 파일 교체)/press(status→PRESS, pressedCount+1, pressedAt)/unpress(status→EDIT)/proof(ProofPrintControl 생성)/copyToEdition(다른 판으로 신규 행 + 파일 복사) |
+| `apps/cts/api/src/modules/editor/page-layout/page-layout-creator.ts` | generateDaily 이후 초기 레이아웃 생성 (status=EDIT, pressedCount=0) |
+| `apps/cts/api/src/modules/planner/daily-plan/daily-plan.service.ts` | PagePlan 갱신 동기화 시 version+1 + JSON 파일 수정 (`_syncLayoutFiles`), PagePlan 삭제 시 deleteMany |
+| `apps/cts/api/src/modules/print-control/sender/sender.service.ts` | unpressPage (PRESS→EDIT) |
 | `apps/pdf-gen` · `storage.controller.ts` | 파일 해석 |
 
 비고: `getAll`은 DB 행이 없는 (plan, edition) 조합에 대해 합성 INIT 항목(uid="", version=0)을 반환한다.
@@ -655,7 +655,7 @@ Unique: `(plan_uid, edition_uid)` · Index: `(is_lock, lock_user_uid)` — `idx_
 
 Unique: `(plan_uid, edition_uid, ad_region_uid)` · Index: `(is_lock, lock_user_uid)` — `idx_page_layout_ad_lock`
 
-**사용처**: `apps/api/src/modules/ad-editor/ad-layout/ad-layout.service.ts` (최대 사용처 — list/create/batch/sync/open/close/save/press/unpress/proof/copyToEdition), `page-layout-creator.ts`(초기 생성), `daily-plan.service.ts` (adInfoUid 변경 시 **delete + recreate**, syncBatch는 제거된 지역의 행과 파일 삭제), `sender.service.ts` (unpressAd).
+**사용처**: `apps/cts/api/src/modules/ad-editor/ad-layout/ad-layout.service.ts` (최대 사용처 — list/create/batch/sync/open/close/save/press/unpress/proof/copyToEdition), `page-layout-creator.ts`(초기 생성), `daily-plan.service.ts` (adInfoUid 변경 시 **delete + recreate**, syncBatch는 제거된 지역의 행과 파일 삭제), `sender.service.ts` (unpressAd).
 
 ### `page_pattern` (PagePattern)
 
@@ -672,7 +672,7 @@ Unique: `(plan_uid, edition_uid, ad_region_uid)` · Index: `(is_lock, lock_user_
 | created_user_uid / updated_user_uid | varchar nullable | FK → user_info (SetNull) | 감사 추적 |
 | created_at / updated_at | timestamp | | |
 
-**사용처**: `apps/api/src/modules/editor/page-pattern/page-pattern.service.ts` — CRUD + 저장소 파일(`pattern/{companyUid}/{yyyy}/{MM}/{dd}/{uid}.json`, createdAt 기준 파티셔닝), update 시 파일 교체 가능.
+**사용처**: `apps/cts/api/src/modules/editor/page-pattern/page-pattern.service.ts` — CRUD + 저장소 파일(`pattern/{companyUid}/{yyyy}/{MM}/{dd}/{uid}.json`, createdAt 기준 파티셔닝), update 시 파일 교체 가능.
 
 ### `page_header` (PageHeader)
 
@@ -690,7 +690,7 @@ Unique: `(plan_uid, edition_uid, ad_region_uid)` · Index: `(is_lock, lock_user_
 | created_user_uid / updated_user_uid | varchar nullable | FK → user_info (SetNull) | 감사 추적 |
 | created_at / updated_at | timestamp | | |
 
-**사용처**: `apps/api/src/modules/planner/page-header/page-header.service.ts` (CRUD + copy), `layout-doc-loader.ts` `loadHeaderDocument`(PageStructInfo 스켈레톤 + role="header" 프레임 병합), `week_plan`/`daily_plan`/`page_template`의 FK.
+**사용처**: `apps/cts/api/src/modules/planner/page-header/page-header.service.ts` (CRUD + copy), `layout-doc-loader.ts` `loadHeaderDocument`(PageStructInfo 스켈레톤 + role="header" 프레임 병합), `week_plan`/`daily_plan`/`page_template`의 FK.
 
 ### `page_template` (PageTemplate)
 
@@ -707,7 +707,7 @@ Unique: `(plan_uid, edition_uid, ad_region_uid)` · Index: `(is_lock, lock_user_
 | created_user_uid / updated_user_uid | varchar nullable | FK → user_info (SetNull) | 감사 추적 |
 | created_at / updated_at | timestamp | | |
 
-**사용처**: `apps/api/src/modules/planner/page-template/page-template.service.ts` (CRUD + copy), `layout-doc-loader.ts` `loadTemplateDocument`(헤더 스켈레톤 + 헤더 프레임 + 템플릿 비헤더 프레임 합성), `week_plan`/`daily_plan`의 FK. 저장 파일 `template/{companyUid}/{uid}.json`.
+**사용처**: `apps/cts/api/src/modules/planner/page-template/page-template.service.ts` (CRUD + copy), `layout-doc-loader.ts` `loadTemplateDocument`(헤더 스켈레톤 + 헤더 프레임 + 템플릿 비헤더 프레임 합성), `week_plan`/`daily_plan`의 FK. 저장 파일 `template/{companyUid}/{uid}.json`.
 
 ---
 
@@ -733,7 +733,7 @@ Unique: `(plan_uid, edition_uid, ad_region_uid)` · Index: `(is_lock, lock_user_
 
 Unique: `(media_uid, day, section_uid, region_uid, page)`
 
-**사용처**: `apps/api/src/modules/planner/week-plan/week-plan.service.ts` — CRUD + `copyToDay`(트랜잭션: 대상 요일 deleteMany → 원본 요일 createMany). `daily-plan.service.ts`가 GENERATE_DAILY 시 읽어 PagePlan으로 복사.
+**사용처**: `apps/cts/api/src/modules/planner/week-plan/week-plan.service.ts` — CRUD + `copyToDay`(트랜잭션: 대상 요일 deleteMany → 원본 요일 createMany). `daily-plan.service.ts`가 GENERATE_DAILY 시 읽어 PagePlan으로 복사.
 
 ### `daily_plan` (PagePlan)
 
@@ -786,8 +786,8 @@ Unique: `(publish_uid, plan_uid, edition_uid, ad_region_uid)` · Index: `(status
 
 | 파일 | 연산 |
 |------|------|
-| `apps/api/src/modules/print-control/sender/sender.service.ts` | `assignOutput`: 기존 행 존재 시 version+1 + status INIT 리셋 (재전송), 없으면 create(status=INIT, pressedAt=now) |
-| `apps/api/src/modules/print-control/monitor/monitor.service.ts` | 현황 목록 read |
+| `apps/cts/api/src/modules/print-control/sender/sender.service.ts` | `assignOutput`: 기존 행 존재 시 version+1 + status INIT 리셋 (재전송), 없으면 create(status=INIT, pressedAt=now) |
+| `apps/cts/api/src/modules/print-control/monitor/monitor.service.ts` | 현황 목록 read |
 | `apps/pdf-gen/src/lib/print-control.ts` | 워커 폴링: `findFirst({ status, orderBy: pressedAt asc })` + output 관계 include |
 | `apps/pdf-gen/src/lib/output-target.ts` | `updateStatus(uid, status, version)` — version 낙관적 잠금으로 갱신, pdfAt/psAt 기록 |
 | `storage.controller.ts` | print-control JSON 파일 서빙 |
@@ -876,9 +876,9 @@ Unique: `(client_uid, user_uid)`. Index: `(company_uid, is_use)`, `user_uid`.
 
 | 파일 | 연산 |
 |------|------|
-| `apps/api/src/modules/oauth/token.service.ts` | code 교환·refresh 회전·재사용 감지·Bearer 검증·철회 |
-| `apps/api/src/modules/oauth/grant.service.ts` | grant CRUD (회사 격리) |
-| `apps/api/src/modules/oauth/oauth.route.ts` | 동의 승인 → grant upsert + code 발급 |
+| `apps/cts/api/src/modules/oauth/token.service.ts` | code 교환·refresh 회전·재사용 감지·Bearer 검증·철회 |
+| `apps/cts/api/src/modules/oauth/grant.service.ts` | grant CRUD (회사 격리) |
+| `apps/cts/api/src/modules/oauth/oauth.route.ts` | 동의 승인 → grant upsert + code 발급 |
 
 비고: `session_key`(레이아웃 세션 키)는 클라이언트 메모리에만 존재하며 DB/로그 어디에도 저장하지 않는다(D-9, C-7). 위 테이블은 OAuth 자격증명만 보관한다.
 
@@ -906,7 +906,7 @@ Unique: `(client_uid, user_uid)`. Index: `(company_uid, is_use)`, `user_uid`.
 
 인덱스 (모두 createdAt Desc 조합): `(company_uid, created_at)`, `(user_uid, created_at)`, `(entity_type, entity_uid, created_at)`, `(entity_uid, created_at)`, `(action, created_at)`, `(module, created_at)`, `(request_id)`, `(company_uid, action, created_at)`
 
-**사용처**: `apps/api/src/modules/log/log.service.ts` — write-only (`create` / `createMany`). best-effort(실패 시 무시, throw 없음). 9개 이상 컨트롤러(auth/desk/editor/ad-editor/planner/print-control/system)에서 서비스 성공 후 호출.
+**사용처**: `apps/cts/api/src/modules/log/log.service.ts` — write-only (`create` / `createMany`). best-effort(실패 시 무시, throw 없음). 9개 이상 컨트롤러(auth/desk/editor/ad-editor/planner/print-control/system)에서 서비스 성공 후 호출.
 
 ---
 

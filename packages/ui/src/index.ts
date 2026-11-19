@@ -3,8 +3,8 @@
  *
  * Single source of truth for shadcn/ui components (Base UI backend),
  * TanStack Table data-table components, shared hooks, and the `cn()`
- * class-composition helper. Consumed by `apps/layout-ui` and
- * `apps/system-ui`.
+ * class-composition helper. Consumed by `apps/cts/layout` and
+ * `apps/cts/system`.
  *
  * @module @publix/ui
  */

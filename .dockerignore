@@ -10,7 +10,7 @@ node_modules/
 # 빌드 산출물 — apps 하위 dist 만 제외(이미지 내에서 재빌드됨)
 # 주의: packages/layout-element/dist, packages/potrace-wasm/dist 는
 #       서브모듈에 커밋되어 빌드의 입력이므로 제외하면 안 됨.
-apps/*/dist
+apps/**/dist
 
 # 환경/시크릿
 .env

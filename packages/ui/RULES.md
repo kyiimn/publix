@@ -8,7 +8,7 @@
 
 ### 위치와 배럴
 
-- **모든 UI 컴포넌트는 이 패키지에 추가한다.** 앱(`apps/layout-ui`, `apps/system-ui`)에 `components/ui/` 디렉터리를 만들거나 컴포넌트를 복사하는 것은 금지된다. 신규 UI 컴포넌트가 필요하면 `src/components/ui/<name>.tsx`에 만들고 `src/index.ts`에서 re-export한 뒤 `import { X } from '@publix/ui'`로 사용한다.
+- **모든 UI 컴포넌트는 이 패키지에 추가한다.** 앱(`apps/cts/layout`, `apps/cts/system`)에 `components/ui/` 디렉터리를 만들거나 컴포넌트를 복사하는 것은 금지된다. 신규 UI 컴포넌트가 필요하면 `src/components/ui/<name>.tsx`에 만들고 `src/index.ts`에서 re-export한 뒤 `import { X } from '@publix/ui'`로 사용한다.
 - 파일명은 kebab-case(`date-picker.tsx`), 컴포넌트명은 PascalCase(`DatePicker`) — 루트 네이밍 규칙 준수.
 - **바럴 필수**: 새 심볼은 반드시 `src/index.ts`에 `export * from './components/ui/<name>'`로 노출한다. 배럴에 추가하지 않으면 앱에서 import할 수 없다.
 - **export 이름 충돌 확인**: 추가 전에 기존 심볼과 이름이 겹치지 않는지 확인한다. 충돌 시 `export { A as B }` 방식으로 해소한다.
@@ -35,7 +35,7 @@
 
 ### 변경 시 검증
 
-- 컴포넌트 추가/수정 후: 이 패키지에서 `pnpm tsc --noEmit` → **소비 앱 모두**(`apps/layout-ui`, `apps/system-ui`)에서 `pnpm tsc --noEmit` → 앱 테스트 실행.
+- 컴포넌트 추가/수정 후: 이 패키지에서 `pnpm tsc --noEmit` → **소비 앱 모두**(`apps/cts/layout`, `apps/cts/system`)에서 `pnpm tsc --noEmit` → 앱 테스트 실행.
 - prop 제거/이름 변경은 공개 API 변경이다 — 모든 소비 앱의 사용처를 검색(예: `lsp_find_references` 또는 grep)하여 호출부를 함께 수정한다.
 - 상호작용 컴포넌트(dialog, select, tooltip)는 dev 서버 + 브라우저로 실동작 확인. CSS 클래스가 빠져있으면 소비 앱 `index.css`의 `@source` 지시어를 확인한다.
 

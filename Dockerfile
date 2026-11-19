@@ -1,10 +1,10 @@
 # syntax=docker/dockerfile:1
 # ==============================================================================
-# publix — 데모시연용 단일 이미지 (DB + api + system-ui + layout-ui + emscripten)
+# publix — 데모시연용 단일 이미지 (DB + api + cts/system + cts/layout + emscripten)
 #
 # 포트:
-#   system-ui  8070  (nginx 정적 서빙 + /api → api)
-#   layout-ui  8080  (nginx 정적 서빙 + /api → api)
+#   cts/system 8070  (nginx 정적 서빙 + /api → api)
+#   cts/layout 8080  (nginx 정적 서빙 + /api → api)
 #   api        8090  (Node.js Express)
 #   postgres   5432  (내부 전용)
 #
@@ -43,16 +43,17 @@ WORKDIR /app
 
 # 의존성 설치(캐시 활용을 위해 매니페스트 먼저 복사)
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
-COPY apps/api/package.json        apps/api/package.json
-COPY apps/system-ui/package.json  apps/system-ui/package.json
-COPY apps/layout-ui/package.json  apps/layout-ui/package.json
+COPY apps/cts/api/package.json    apps/cts/api/package.json
+COPY apps/cts/system/package.json apps/cts/system/package.json
+COPY apps/cts/layout/package.json apps/cts/layout/package.json
 COPY apps/pdf-gen/package.json    apps/pdf-gen/package.json
-COPY packages/db/package.json     packages/db/package.json
-COPY packages/core/package.json   packages/core/package.json
-COPY packages/dto/package.json    packages/dto/package.json
-COPY packages/ui/package.json     packages/ui/package.json
-COPY packages/storage/package.json packages/storage/package.json
-COPY packages/imaging/package.json packages/imaging/package.json
+COPY packages/cts/db/package.json      packages/cts/db/package.json
+COPY packages/core/package.json        packages/core/package.json
+COPY packages/cts/dto/package.json     packages/cts/dto/package.json
+COPY packages/ui/package.json          packages/ui/package.json
+COPY packages/cts/storage/package.json packages/cts/storage/package.json
+COPY packages/imaging/package.json     packages/imaging/package.json
+COPY packages/layout-editor/package.json packages/layout-editor/package.json
 COPY packages/layout-element/package.json packages/layout-element/package.json
 COPY packages/potrace-wasm/package.json  packages/potrace-wasm/package.json
 
@@ -68,10 +69,10 @@ COPY . .
 #     --build-arg VITE_API_ORIGIN=/api \
 #     --build-arg VITE_BASE_PATH=/publix \
 #     -t publix-demo .
-# .dockerignore 는 루트 .env 만 제외하므로 apps/*/.env 는 빌드 컨텍스트에 포함될 수
+# .dockerignore 는 루트 .env 만 제외하므로 apps/cts/*/.env 는 빌드 컨텍스트에 포함될 수
 # 있지만, build-arg(process.env)가 .env 보다 우선한다. 즉 build-arg 를 생략하면
-# 로컬 apps/*/.env 값과 무관하게 아래 기본값(루트 배포 + same-origin /api)이 쓰인다.
-# system-ui / layout-ui 두 앱 빌드에 동일하게 적용된다.
+# 로컬 apps/cts/*/.env 값과 무관하게 아래 기본값(루트 배포 + same-origin /api)이 쓰인다.
+# cts/system / cts/layout 두 앱 빌드에 동일하게 적용된다.
 ARG VITE_API_ORIGIN=/api
 ARG VITE_BASE_PATH=
 ENV VITE_API_ORIGIN=${VITE_API_ORIGIN}

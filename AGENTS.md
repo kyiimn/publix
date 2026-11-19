@@ -11,19 +11,23 @@
 ```
 publix/
 ├── apps/
-│   ├── api/                # API server (Express + DDD + Prisma)
-│   ├── layout-ui/         # Layout UI frontend (React + shadcn/ui + Tailwind 4)
-│   ├── pdf-gen/            # PDF/TIFF generator CLI (LOCAL/FTP transfer)
-│   └── system-ui/          # System admin frontend (React + Astryx + TanStack Router) — dedicated admin console for the /system API module; operates outside company scope, IP-controlled
+│   ├── cts/
+│   │   ├── api/            # API server (Express + DDD + Prisma)
+│   │   ├── layout/         # 지면 편집 UI (React + shadcn/ui + Tailwind 4)
+│   │   └── system/         # 시스템 관리 UI (React + TanStack Router) — /system API 모듈 전용, 업체 스코프 밖, IP 제어
+│   └── pdf-gen/            # PDF/TIFF generator CLI (LOCAL/FTP transfer)
 ├── packages/
+│   ├── cts/
+│   │   ├── db/              # CTS Prisma client + generated types (single source of truth)
+│   │   │   ├── prisma/      # Prisma schema (schema.prisma) + config
+│   │   │   └── src/         # PrismaClient singleton, generated client, error helpers
+│   │   ├── dto/             # CTS DTOs, Zod schemas, and API type definitions (single source of truth)
+│   │   │   └── src/         # DTO interfaces, Zod schemas, request/response types, enums
+│   │   └── storage/         # CTS storage provider + path builders (single source of truth)
+│   │       └── src/         # LocalStorageProvider, buildStoragePath, parsePubDateToDate
 │   ├── core/                # Shared configs and libraries
 │   │   ├── tsconfig/        # Base tsconfig variants (base, app, react-lib)
 │   │   └── src/             # Shared types/utils entry point
-│   ├── db/                  # Shared Prisma client + generated types (single source of truth)
-│   │   ├── prisma/          # Prisma schema (schema.prisma) + config
-│   │   └── src/             # PrismaClient singleton, generated client, error helpers
-│   ├── dto/                 # Shared DTOs, Zod schemas, and API type definitions (single source of truth)
-│   │   └── src/             # DTO interfaces, Zod schemas, request/response types, enums
 │   ├── imaging/             # Image processing library for print workflows (Node.js)
 │   │   └── src/             # Clip path extraction, mask rendering, color conversion
 │   ├── layout-element/     # Custom layout engine (Web Components + React wrapper)
@@ -31,8 +35,6 @@ publix/
 │   ├── layout-editor/      # 지면 편집기 공유 패키지 (React — LayoutEditor, 에디터 훅, 메타데이터, 세션 클라이언트)
 │   │   ├── docs/            # 설계 문서 (ARCHITECTURE, HOST_INTEGRATION, PANEL_REGISTRY, FEATURES, THREAD_EDITING, LOCKUP, FRAME_TREE_PANEL, PAGE_MANAGEMENT, AGENT_SESSION)
 │   │   └── src/             # components(목적별 그룹: toolbar/context-menu/text-style/pattern/page/features/panel/frame/util + pane/dialog/ribbon), hooks, lib, contexts — consumed as TS source
-│   ├── storage/             # Shared storage provider + path builders (single source of truth)
-│   │   └── src/             # LocalStorageProvider, buildStoragePath, parsePubDateToDate
 │   └── ui/                  # Shared UI framework: shadcn/ui (Base UI) + TanStack Table (single source of truth)
 │       └── src/             # components/ui, components/data-table, hooks, lib (cn, cmyk-to-rgb)
 ├── AGENTS.md
@@ -109,7 +111,7 @@ Load only the relevant section anchor:
 | z-index change/verification | `RULES.md#z-index`                       |
 | Typesetting unit conversion (Q·H·Em·U) | `RULES.md#units`              |
 | API structure/layers | package `ARCHITECTURE.md`                |
-| API company isolation (`companyUid`) | `apps/api/ARCHITECTURE.md` → "Company isolation" |
+| API company isolation (`companyUid`) | `apps/cts/api/ARCHITECTURE.md` → "Company isolation" |
 | Frontend structure   | package `ARCHITECTURE.md`                |
 | CLI structure        | package `ARCHITECTURE.md`                |
 | layout-element (vanilla JS) | `packages/layout-element/docs/API.md` |
@@ -127,6 +129,6 @@ Load only the relevant section anchor:
 | LayoutEditor 아키텍처·호스트 계약·편집기 UI 설계 | `packages/layout-editor/docs/` — ARCHITECTURE · HOST_INTEGRATION · PANEL_REGISTRY · FEATURES · THREAD_EDITING · LOCKUP · FRAME_TREE_PANEL · PAGE_MANAGEMENT · AGENT_SESSION |
 | Imaging (clip path, mask, color) | `packages/imaging/src/` |
 | UI components (shadcn/ui, data-table) | `packages/ui/src/` — import from `@publix/ui` |
-| DB schema            | `packages/db/prisma/schema.prisma`       |
-| DB schema doc (sync required) | `docs/db-schema.md` (`packages/db/AGENTS.md` → DB SCHEMA DOC SYNC) |
+| DB schema            | `packages/cts/db/prisma/schema.prisma`       |
+| DB schema doc (sync required) | `docs/db-schema.md` (`packages/cts/db/AGENTS.md` → DB SCHEMA DOC SYNC) |
 | Env vars             | `.env.example`                           |

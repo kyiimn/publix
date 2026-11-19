@@ -2,7 +2,7 @@
 
 수동 스레딩 UI는 엔진(`layout-element`)이 소유한 API·포트·드래그·연결선을 **소비만** 한다. 본 패키지(편집기 UI 레이어)는 메뉴/리본/칩/단축키/프리퍼런스와 undo 연동을 담당한다.
 
-> 본 문서는 `apps/layout-ui`의 아키텍처 문서에서 편집기 패키지 분리(2026-11-19)와 함께 이동되었다. 엔진 계약은 `packages/layout-element/docs/TEXT_ENGINE.md` §28.7.
+> 본 문서는 `apps/cts/layout`의 아키텍처 문서에서 편집기 패키지 분리(2026-11-19)와 함께 이동되었다. 엔진 계약은 `packages/layout-element/docs/TEXT_ENGINE.md` §28.7.
 
 ---
 

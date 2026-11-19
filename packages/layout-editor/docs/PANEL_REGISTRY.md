@@ -8,7 +8,7 @@
 
 ## 1. 소유권 분할
 
-| 패키지 (`@publix/layout-editor`) | 호스트 (`apps/layout-ui`) |
+| 패키지 (`@publix/layout-editor`) | 호스트 (`apps/cts/layout`) |
 | --- | --- |
 | 사이드바 셸 `EditorSidebar`(레지스트리 구동, `src/components/pane/editor-sidebar.tsx`) | `components/panels/`: `article-pane`·`image-pane`·`ad-pane`·`page-pattern-pane` |
 | **page 패널** `PagePane`(`src/components/pane/page-pane.tsx`, 피처 게이트 대상) | `place-gun-helpers`(desk DTO → `PlaceGunItem` 투영) |
@@ -75,7 +75,7 @@ LayoutEditorProps.defaultSidebarTab?: string
 
 ## 6. 레거시 저장 데이터 호환 (호스트 어댑터)
 
-기존 DB의 `pageData._editorMetadata`에는 구 desk 필드(`articleFilters`/`imageFilters`/`adFilters`)가 타입 필드로 저장되어 있다. 호스트의 **`apps/layout-ui/src/lib/editor-metadata-legacy.ts`** 가 이를 매핑한다:
+기존 DB의 `pageData._editorMetadata`에는 구 desk 필드(`articleFilters`/`imageFilters`/`adFilters`)가 타입 필드로 저장되어 있다. 호스트의 **`apps/cts/layout/src/lib/editor-metadata-legacy.ts`** 가 이를 매핑한다:
 
 - 구 필드 → `panelStates.{article,image,ad}` 키 매핑.
 - 기존 `panelStates` 우선(신규 데이터 무손상), 구 필드는 raw JSON의 한정적 타입 확장으로만 읽는다.

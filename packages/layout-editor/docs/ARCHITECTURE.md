@@ -2,7 +2,7 @@
 
 **역할:** `layout-element` 엔진 위의 React 지면 편집기(`LayoutEditor`) 공유 패키지 — 편집기 컴포넌트·훅·조판 단위 변환·편집기 메타데이터·레이아웃 세션(MCP 에이전트) 클라이언트
 **소비 방식:** TS 소스 직소비 (`main: ./src/index.ts`, 빌드 단계 없음) — `@publix/ui`·`@publix/dto` 방식 준용
-**호스트:** 신문 `apps/layout-ui` (현행) · 추후 DTP 앱 — 피처 구성(`FEATURES.md`)·패널 조립(`PANEL_REGISTRY.md`)으로 호스트별 차이화
+**호스트:** 신문 `apps/cts/layout` (현행) · 추후 DTP 앱 — 피처 구성(`FEATURES.md`)·패널 조립(`PANEL_REGISTRY.md`)으로 호스트별 차이화
 
 관련 문서: [`HOST_INTEGRATION.md`](./HOST_INTEGRATION.md) (호스트 통합 계약) · [`PANEL_REGISTRY.md`](./PANEL_REGISTRY.md) (사이드바 패널) · [`FEATURES.md`](./FEATURES.md) (피처 구성) · [`THREAD_EDITING.md`](./THREAD_EDITING.md) · [`LOCKUP.md`](./LOCKUP.md) · [`FRAME_TREE_PANEL.md`](./FRAME_TREE_PANEL.md) · [`PAGE_MANAGEMENT.md`](./PAGE_MANAGEMENT.md) · [`AGENT_SESSION.md`](./AGENT_SESSION.md)
 
@@ -10,9 +10,9 @@
 
 ## 1. 배경 및 목표
 
-지면 편집기(`LayoutEditor`)는 원래 `apps/layout-ui` 내부의 컴포넌트·훅·lib·컨텍스트에 걸친 대규모 트리였으며, 앱의 다른 도메인(routes, desk 컴포넌트)과 얽혀 있었다. 이를 **독립 공유 패키지 `@publix/layout-editor`로 분리**하여:
+지면 편집기(`LayoutEditor`)는 원래 `apps/cts/layout` 내부의 컴포넌트·훅·lib·컨텍스트에 걸친 대규모 트리였으며, 앱의 다른 도메인(routes, desk 컴포넌트)과 얽혀 있었다. 이를 **독립 공유 패키지 `@publix/layout-editor`로 분리**하여:
 
-- 편집기 도메인을 앱에서 격리해 의존 방향을 단방향으로 만든다 (`apps/layout-ui` → `@publix/layout-editor` → `layout-element`/`@publix/ui`/`@publix/core`/`@publix/dto`).
+- 편집기 도메인을 앱에서 격리해 의존 방향을 단방향으로 만든다 (`apps/cts/layout` → `@publix/layout-editor` → `layout-element`/`@publix/ui`/`@publix/core`/`@publix/dto`).
 - `@publix/ui`가 레이아웃 엔진에 의존하지 않게 유지한다 (`system-ui` 등 타 앱에 엔진이 전이되지 않음).
 - 편집기 재사용(타 앱/타 화면)과 단독 테스트를 가능하게 한다.
 
@@ -39,8 +39,8 @@
 
 초기에는 공유 클라이언트(`fetchApi`/`fetchBlob`)를 패키지 내부에서 직접 호출해도 무방하다고 보았으나, **최종 아키텍처 검토(2026-11-19)에서 패키지를 백엔드 경로·신문 도메인으로부터 완전히 독립된 순수 UI/편집기 패키지로 격리**했다:
 
-1. **직접 API 호출 0건**: `layout-element` 엔진의 `FontLoader.registerLoader` / `ColorRegistry.registerLoader`와 동일한 의존성 역전(IoC) 패턴으로 `EditorResourceRegistry`(`src/lib/editor-resources.ts`)를 도입. 글꼴(`loadFonts`)·색상(`loadColors`)·스타일 프리셋(`loadStylePresets`)·조판 단위(`loadUnitConfig`)·언마운트 이미지 캐시 해제(`releaseImageCache`)는 전부 호스트가 주입한다. `/storage/image|ad/*`를 호출하는 `image-cache.ts`는 패키지로 이동하지 않고 **호스트(`apps/layout-ui/src/lib/image-cache.ts`)에 잔류**한다.
-2. **신문 도메인 구조체 0건**: 신문 지면 정보(`PageInfo`: 매체·발행일·판·섹션·면번호 등)는 `LayoutEditorProps`·`EditorSidebarProps`·`PanelSlotProps`에서 완전히 제거하고 호스트 전용 컨텍스트(`apps/layout-ui/src/components/panels/page-info-context.tsx`)로 격리. 패턴 저장(`/editor/page-pattern` POST, `mediaUid` 필요)도 `onSavePattern` 콜백으로 호스트가 주입한다.
+1. **직접 API 호출 0건**: `layout-element` 엔진의 `FontLoader.registerLoader` / `ColorRegistry.registerLoader`와 동일한 의존성 역전(IoC) 패턴으로 `EditorResourceRegistry`(`src/lib/editor-resources.ts`)를 도입. 글꼴(`loadFonts`)·색상(`loadColors`)·스타일 프리셋(`loadStylePresets`)·조판 단위(`loadUnitConfig`)·언마운트 이미지 캐시 해제(`releaseImageCache`)는 전부 호스트가 주입한다. `/storage/image|ad/*`를 호출하는 `image-cache.ts`는 패키지로 이동하지 않고 **호스트(`apps/cts/layout/src/lib/image-cache.ts`)에 잔류**한다.
+2. **신문 도메인 구조체 0건**: 신문 지면 정보(`PageInfo`: 매체·발행일·판·섹션·면번호 등)는 `LayoutEditorProps`·`EditorSidebarProps`·`PanelSlotProps`에서 완전히 제거하고 호스트 전용 컨텍스트(`apps/cts/layout/src/components/panels/page-info-context.tsx`)로 격리. 패턴 저장(`/editor/page-pattern` POST, `mediaUid` 필요)도 `onSavePattern` 콜백으로 호스트가 주입한다.
 
 ### 3.2 앱 결합 5종과 처리 방침
 
@@ -69,13 +69,13 @@
 ## 4. 의존성 그래프
 
 ```
-apps/layout-ui ──> @publix/layout-editor ──> layout-element (수정 없음)
+apps/cts/layout ──> @publix/layout-editor ──> layout-element (수정 없음)
                          │                   └─> @publix/ui
                          └─> @publix/core, @publix/dto
 ```
 
 - `@publix/ui`는 `@publix/layout-editor`를 import하지 않는다 → 순환 없음.
-- `apps/system-ui`는 `@publix/layout-editor`를 의존하지 않는다 → 엔진 전이 없음.
+- `apps/cts/system`는 `@publix/layout-editor`를 의존하지 않는다 → 엔진 전이 없음.
 
 ## 5. 패키지 레이아웃
 
@@ -116,7 +116,7 @@ packages/layout-editor/
 
 ## 6. 소유권 분할 (패키지 vs 호스트)
 
-| 패키지 (`@publix/layout-editor`) | 호스트 (`apps/layout-ui`) |
+| 패키지 (`@publix/layout-editor`) | 호스트 (`apps/cts/layout`) |
 | --- | --- |
 | 사이드바 셸(`EditorSidebar` — 레지스트리 구동), page 패널, frame-tree 패널, `PlaceGunPanel`, `pattern-preview`, 편집기 컴포넌트·훅·아이콘 전부, `EditorResourceRegistry`, `UnitProvider`/`useUnits`, 세션 클라이언트(`layout-session-client`), `PlaceGunSourceError` | `components/panels/`: article·image·ad·page-pattern 패널 + `place-gun-helpers` + `page-info-context`(`PageInfoProvider`/`usePageInfo`) + `panel-registrations`(role별 조립) · `lib/image-cache.ts` · `lib/place-gun-resolver.ts` · `lib/layout-loader.ts`(로더 등록) · `lib/editor-metadata-legacy.ts`(레거시 매핑) |
 
@@ -124,7 +124,7 @@ packages/layout-editor/
 
 ## 7. 추출 이력 (2026-11-19)
 
-`apps/layout-ui`의 편집기 트리(components/hooks/icons/lib/contexts)를 분리했다. 핵심 경로:
+`apps/cts/layout`의 편집기 트리(components/hooks/icons/lib/contexts)를 분리했다. 핵심 경로:
 
 1. **공유 패키지 승격**: `useSelectDefault` → `@publix/ui`, `getMimeType`·`pxToMm` → `@publix/core`.
 2. **사전 리팩터**: desk 패널 4종 호스트 격리(D-1), WS 주입형 리졸버(D-2), `image-cache.ts` 호스트 분리 + `EditorResourceRegistry` 도입(D-3), `unit-context` 이동(D-6), 피처 구성(D-7), AI 틀넘침 맞춤 제거(D-8 — 사용자 승인, MCP `text.replace`로 대체 가능한 중복 기능).
@@ -139,7 +139,7 @@ packages/layout-editor/
 
 | 과제 | 내용 |
 | --- | --- |
-| API `/editor/ai/*` 정리 | D-8 제거로 소비자가 없는 죽은 엔드포인트 — `apps/api/src/modules/editor/ai/` 모듈·`packages/dto/src/editor/ai/` DTO 제거 (별도 승인 필요. `MediaAIInfo` 스키마·admin 관리 UI는 다른 기능 소유라 유지) |
+| API `/editor/ai/*` 정리 | D-8 제거로 소비자가 없는 죽은 엔드포인트 — `apps/cts/api/src/modules/editor/ai/` 모듈·`packages/cts/dto/src/editor/ai/` DTO 제거 (별도 승인 필요. `MediaAIInfo` 스키마·admin 관리 UI는 다른 기능 소유라 유지) |
 | 신문 프로파일 적용 | `NEWSPAPER_PROFILE`(`pages: false, crossPageSpan: false`)을 layout-ui 라우트에 실제 전달 — 제품 동작 변경이므로 별도 승인. 패키지 기본값은 전체 ON으로 현행 동작 유지 |
 | 수동 회귀 (V13) | dev 서버에서 분리 전후 동작 보존 수동 확인(지면편집 프레임/텍스트/콘텐츠/페이지/내비게이션/저장, 사이드바 탭·필터 복원, 세션 WS, 광고지면, 뷰어, 관리자) — 단위 테스트로 갈음된 상태 |
 | 커버리지 threshold | 패키지 vitest 커버리지 threshold 지정 |

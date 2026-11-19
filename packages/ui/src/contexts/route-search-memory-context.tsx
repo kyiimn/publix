@@ -18,7 +18,7 @@ const RouteSearchMemoryContext = React.createContext<RouteSearchMemoryContextTyp
  * Remembers each route's last URL search params so navigating away and back
  * restores the previous search/pagination state.
  *
- * Mount once near the router root. Both `apps/layout-ui` and `apps/system-ui`
+ * Mount once near the router root. Both `apps/cts/layout` and `apps/cts/system`
  * consume the shared `AppShell`, whose default link props read saved search
  * params through `useRouteSearchMemory`.
  *

@@ -4,7 +4,7 @@
 
 면 번호 데이터 모델(auto/explicit)의 단일 소스는 엔진 문서다 — `packages/layout-element/docs/API.md` "페이지 배치와 `pageNumber`" + `docs/ENGINE.md` § 14.1. 이력·근거는 `packages/layout-element/docs/FRAME_HISTORY.md` § 12.
 
-> 본 문서는 `apps/layout-ui`의 아키텍처 문서에서 편집기 패키지 분리(2026-11-19)와 함께 이동되었다. 사이드바 패널 노출 게이트(`features.pages`)는 [`FEATURES.md`](./FEATURES.md).
+> 본 문서는 `apps/cts/layout`의 아키텍처 문서에서 편집기 패키지 분리(2026-11-19)와 함께 이동되었다. 사이드바 패널 노출 게이트(`features.pages`)는 [`FEATURES.md`](./FEATURES.md).
 
 ---
 

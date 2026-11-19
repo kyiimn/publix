@@ -42,7 +42,7 @@ src/
 
 ## HOST CONTRACT (소비 앱 책임)
 
-`@publix/layout-editor`는 **백엔드 API(`fetchApi`/`fetchBlob`)를 일절 직접 호출하지 않는 순수 UI/편집기 패키지**다. 소비 앱(`apps/layout-ui`)은 다음을 제공한다:
+`@publix/layout-editor`는 **백엔드 API(`fetchApi`/`fetchBlob`)를 일절 직접 호출하지 않는 순수 UI/편집기 패키지**다. 소비 앱(`apps/cts/layout`)은 다음을 제공한다:
 
 - **리소스 로더 등록 (`registerLayoutLoaders`)** — 앱 기동 시 엔진 로더(`FontLoader.registerLoader`, `ColorRegistry.registerLoader`, `LayoutImageElement.urlLoader = imageUrlLoader`)와 함께 `EditorResourceRegistry.register({ loadFonts, loadColors, loadStylePresets, loadUnitConfig, releaseImageCache })`를 등록한다. 이미지 캐시(`lib/image-cache.ts`)는 `/storage/image|ad/*`를 호출하므로 호스트 앱이 소유한다.
 - **사이드바 패널 조립(`panels`)** — `PanelRegistration[]`을 `LayoutEditor.panels`로 전달. 내장은 page/frame(`BUILTIN_PANELS`); 기사/화상/패턴/광고는 호스트(desk 도메인)가 `components/panels/`에서 제공하며, 신문 지면 컨텍스트(`PageInfo`)는 호스트 `PageInfoProvider`/`usePageInfo`로 공급한다.

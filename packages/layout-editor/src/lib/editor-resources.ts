@@ -5,7 +5,7 @@
  * 동일한 정적 레지스트리 패턴으로, `@publix/layout-editor`가 백엔드 API 엔드포인트
  * (`/code/*`, `/storage/*`)나 `fetchApi`/`fetchBlob`을 전혀 알지 못하도록 격리한다.
  *
- * 호스트 앱(`apps/layout-ui`)은 `registerLayoutLoaders()`에서 엔진 로더와 함께
+ * 호스트 앱(`apps/cts/layout`)은 `registerLayoutLoaders()`에서 엔진 로더와 함께
  * {@link EditorResourceRegistry.register}를 한 번 호출한다.
  */
 import type { CompanyUnitConfig } from './units';

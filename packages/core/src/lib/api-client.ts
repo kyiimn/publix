@@ -1,7 +1,7 @@
 /**
  * Shared API client primitives for publix frontends.
  *
- * Both `apps/layout-ui` and `apps/system-ui` talk to the same Express API and
+ * Both `apps/cts/layout` and `apps/cts/system` talk to the same Express API and
  * share identical error semantics: envelope unwrapping, 204 No Content, and
  * 422 field errors. This module is the single source of truth for that logic.
  *
