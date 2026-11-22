@@ -14,7 +14,7 @@
 | 독자 | 읽을 순서 |
 |---|---|
 | 구현 에이전트 | §1.1~1.3(인쇄 물리 개념 — 반드시 먼저) → §2(기존 아키텍처 사실) → §3~§9(모델·계약·파일·단계) → §11(DO NOT) |
-| 검증 에이전트 | §1(개념·목표 T1~T10) → §10(수용 기준 S1~S14) → §8(단계별 완료 기준) |
+| 검증 에이전트 | §1(개념·목표 T1~T10) → §10(수용 기준 S1~S15) → §8(단계별 완료 기준) |
 
 이 문서의 타입·코드 블록은 규범적(normative)이다. 의사코드는 계약을 기술한다(구현 언어 관례에 맞게 조정 가능하되 계약은 변경 불가).
 
@@ -255,18 +255,14 @@ private _refreshContainment(): void {
 `guide-column.element.ts`의 선례(속성 setter → 재렌더, `pointerEvents: 'none'`)를 따라 **페이지 요소 내부**에 가이드 레이어를 둔다.
 
 - **요소**: `page.element.ts`에 `_bleedGuideEl: HTMLDivElement` (shadow가 아니면 `_root` 자식, `position: absolute`, `pointerEvents: 'none'`, z는 **페이지 배경 레벨**(콘텐츠보다 아래 — RULES.md#z-index 등록 규칙 준수, 신규 z 상수는 `constants/defaults.ts`에 추가하고 z 표에 기록)).
-- **기하**: 페이지 루트 기준 음수 오프셋으로 배치 — `left: -bleedLeft mm, top: -bleedTop mm`, 크기 `(width + bleedLeft + bleedRight) × (height + bleedTop + bleedBottom)`.
-- **그리는 것 (라인만 — 채움 금지, 겹침 이중 진해짐 방지)**:
-  1. **bleed 바깥 경계선** — 점선, 각 변 bleed > 0일 때만.
-  2. **trim 경계선** — bleed가 있는 변에 얇은 실선 (bleed 콘텐츠가 있으면 페이지 가장자리가 모호해지므로 재단선을 명시).
-  3. **제본 영역 표시 (표준 규격)** — **제본(무선·양장) 인접 변**의 bleed > 0이면, 그 변의 bleed 바깥 경계를 재단 점선과 **다른 스타일(이중선)**로 그린다. 제본 밴드는 잘려나가지 않고 밀링·접착으로 덮이므로, 절단선으로 오해될 표현을 쓰지 않는다:
-     - 재단(cut) 변 bleed 바깥 경계: **단일 점선** (`1px dashed`)
-     - 제본(binding) 인접 변 bleed 바깥 경계: **이중선** (`double`)
-     - trim 경계선은 양쪽 모두 동일한 얇은 실선
-   - **제본 인접 변 판정 (행 배치 컨텍스트 — 호출부 소유)**: 페이지 요소는 자기 행 내 슬롯 위치를 알 수 없으므로, 문서 요소(`_layoutPageOrder`)가 행·슬롯으로 인접 여부를 판정해 `page.setInnerBleedEdges(['left' | 'right'])`로 주입한다. 인접 판정은 §3.3 `resolveEffectiveBleed`의 `innerEdges`와 **동일 계약**이다: 행 내 pos 오름차순 정렬에서 `i > 0`이면 좌측 인접, `i < n-1`이면 우측 인접. 스프레드 인접 면이 없는 단독 면(recto 시작 첫 면 등)은 제본 변이 없다.
-   - **선 스타일 상수**: `constants/defaults.ts`의 `BLEED_GUIDE_CUT_BORDER`(점선)·`BLEED_GUIDE_BINDING_BORDER`(이중선)·`BLEED_GUIDE_TRIM_BORDER`(실선)가 단일 소스다. 임의 색·스타일 하드코딩 금지.
-- **가시성**: `bleedGuideVisible` 부울 프로퍼티(기본 `false`). **bleed > 0 면에서만** 렌더링하고, `bleedGuideVisible === false`면 요소 전체를 숨긴다(콘텐츠는 계속 보임 — 완화 게이트와 별개).
-- **스프레드 내부 경계**: pages 모드에서 각 면은 **자기 변의 bleed 라인**만 그린다(공유 밴드 계산 금지 — 두 면이 각자 자기 오프셋에 선을 그리면 자연히 짝이 된다).
+- **표시용 유효 bleed (`_displayBleed`) — InDesign 스프레드 뷰와 동일**: 내부(거터) 변 bleed는 **표시에서 0으로 클램프**한다(문서 요소가 `setInnerBleedEdges`로 주입한 `_innerBleedEdges` 기준). 편집 중에는 내부 bleed가 보이지 않고, 단일 페이지 PDF 내보내기(pages)에서만 반대쪽 면 콘텐츠로 채워진다. **PDF 출력 경로(pdf-gen)는 이 클램프를 쓰지 않는다** — 내부 bleed를 보존한다(§5·§6, T7).
+- **기하**: 표시용 유효 bleed 기준으로 페이지 루트 음수 오프셋 배치 — `left: -bleedLeft', top: -bleedTop'`, 크기 `(width + bleedLeft' + bleedRight') × (height + bleedTop' + bleedBottom')` (프라임 = 표시용 유효값).
+- **그리는 것 (라인만 — 채움 금지)**:
+  1. **bleed 바깥 경계선** — 점선, 표시용 유효 bleed > 0인 **바깥 변에만**.
+  2. **trim 경계선** — 표시용 유효 bleed가 있는 **바깥 변에만** 얇은 실선.
+  - 내부(거터) 변은 표시용 유효 bleed가 0이므로 선을 그리지 않는다.
+- **가시성**: `bleedGuideVisible` 부울 프로퍼티(기본 `false`). **표시용 유효 bleed > 0 면에서만** 렌더링하고, `bleedGuideVisible === false`면 요소 전체를 숨긴다(콘텐츠는 계속 보임 — 완화 게이트와 별개).
+- **선 스타일 상수**: `constants/defaults.ts`의 `BLEED_GUIDE_CUT_BORDER`(점선)·`BLEED_GUIDE_TRIM_BORDER`(실선)가 단일 소스다. 임의 색·스타일 하드코딩 금지.
 
 ### 4.4 안내선 토글 배선 (layout-editor — 소규모)
 
@@ -274,9 +270,10 @@ private _refreshContainment(): void {
 - 토글 off → 가이드 라인만 숨김. 콘텐츠 표시(완화)는 유지 (T3).
 - **인쇄 모드에서는 항상 숨김** (guide-column 선례와 동일 — 가이드는 `printPostData`에 영향을 주지 않는 순수 표시 요소다).
 
-### 4.5 편집 표시의 알려진 의미론 (문서화 계약)
+### 4.5 편집 표시의 의미론 (내부 bleed 간격·가이드)
 
-- **거터 겹침 표시**: pages 모드에서 양쪽 면 모두 내부 bleed > 0이면, 두 면의 아트가 화면에서 거터에 **겹쳐 보인다**(DOM 순서상 앞 면이 위). 이것은 무선 제본의 실제 인쇄 결과(두 면 PDF가 각자 거터에 인쇄 → 제본 은폐)를 반영한 것이며, **화면이 한쪽만 보여주는 것이 오히려 거짓**이다. 제본 영역 표시(§4.3-3)로 사용자에게 고지한다.
+- **pages 모드 면 간격 (2×bleed)**: 출력이 `pages`(면 단위)이면 각 면이 **trim + bleed** 박스를 가진 별도 PDF 페이지가 된다. 따라서 편집 화면에서 **인접 두 면 사이에 bleed 영역 간격을 띄운다** — 간격 = 좌면의 inner 우측 bleed + 우면의 inner 좌측 bleed(동일 bleed면 2×bleed). 이는 걸침 프레임이 실제 PDF에서 각 면의 bleed 경계에서 잘려나가는 것을 화면에서도 볼 수 있게 하기 위함이다. `spreads`(통짜) 모드는 접힘이므로 간격이 없다(인접). **걸침 프레임의 기하·클립은 변경하지 않는다** — 레이아웃 간격만 띄운다(프레임은 간격을 가로질러 연속 표시). 이 간격은 `document.element.ts` `_layoutPageOrder`의 순수 표시용 레이아웃이며 `printPostData`·`data`·PDF 출력에 영향을 주지 않는다.
+- **bleed 가이드는 바깥 변에만**: 붙은 면 사이(거터)의 bleed 가이드는 그리지 않고 내부 bleed를 표시에서 0으로 클램프한다(표시용 유효 bleed, §4.3). 프레임 콘텐츠가 내부 bleed로 걸치면 인접 면 흰 배경 위에 그대로 보인다(가이드는 미표시).
 - **행 간 밴드**: `SPREAD_ROW_GAP_MM`(30mm) > 상하 bleed 합(≤ 12mm 권장)이므로 행 간 겹침이 없다. bleed 상하값이 15mm를 넘으면 warn한다.
 
 ### 4.6 문서·면 설정 편집 (layout-editor) — 출력 모드·bleed·피처 게이트
@@ -465,7 +462,7 @@ TIFF 분판은 press PDF 입력을 Ghostscript로 래스터화한다(`tiff.ts:31
 | `src/types/layout/index.ts` 등 barrels | export 정리 (RULES.md#barrels 준수) |
 | `src/engine/bleed.ts` (신설, DOM-free) | `resolveEffectiveBleed` (§3.3) — engine export에 추가 |
 | `src/components/layout/page.element.ts` | bleed 게터·세터·`_bleedActive`·`_refreshContainment` 단일 소스(§4.2)·가이드 요소(§4.3)·`bleedGuideVisible`·`setInnerBleedEdges` 프로퍼티 |
-| `src/components/layout/document.element.ts` | (필요 시) bleedGuideVisible 전파·`_layoutPageOrder`에서 제본 인접 경계 판정 주입(§4.3)·페이지 데이터 주입 경로에서 `_bleedActive` 갱신 훅 |
+| `src/components/layout/document.element.ts` | `_layoutPageOrder` — pages 모드 면 간격(2×bleed, §4.5)·bleedGuideVisible 전파·인접 경계 주입·페이지 데이터 주입 경로 `_bleedActive` 훅 |
 | `src/constants/defaults.ts` | 가이드 선 스타일(`BLEED_GUIDE_*_BORDER`)·z 상수 (RULES.md#z-index 등록) |
 | `scripts/verify-bleed-guide.mjs` (신설) | §8 |
 | `docs/ENGINE.md`·`docs/API.md`·`AGENTS.md` | §8 Phase 5 |
@@ -541,9 +538,9 @@ TIFF 분판은 press PDF 입력을 Ghostscript로 래스터화한다(`tiff.ts:31
 | S12 | API 필드 전파 (T1·T4·T10) | bleed·outputMode 설정 문서 저장 → 송고(`buildPreview`) → print-control JSON 판독 | `bleed*`·`outputMode`가 print JSON에 존재·값 일치 | 통합 테스트 (apps/cts/api) |
 | S13 | 다이얼로그 편집·미리보기 (T1·T3) | 기본 프로파일(개발 중 CTS 포함)에서 면추가·면설정 다이얼로그에 bleed 4면 입력 | 섹션 표시 · 미리보기(중첩 viewer)에 밴드·재단선이 값 입력마다 실시간 반영 · 확정 시 페이지 데이터에 bleed 기록(omit-when-zero) | 수동 관찰 + 데이터 검사 |
 | S14 | 피처 게이트 (T1) | `features={NEWSPAPER_PROFILE}`로 동일 다이얼로그 열기 | bleed 섹션·미리보기 밴드 **비노출**(조건부 렌더링) · 이미 기록된 bleed 데이터는 열람·렌더·인쇄에 그대로 유지(데이터 비게이트) | `features.test.ts` + 수동 관찰 |
-| S15 | 제본 영역 표시 (T3) | 제본(무선) 2면 스프레드(양면 인접 변 bleed > 0, 안내선 on) | 인접 변 bleed 바깥 경계가 **이중선**(제본), 바깥 변은 **점선**(재단), trim 실선은 양쪽 동일 | `verify-bleed-guide.mjs` (제본 인접/재단 바깥 border-style 검증) |
+| S15 | 내부 bleed 미표시 (InDesign 정합, T3) | 2면 스프레드(양면 bleed > 0, 안내선 on) | **바깥 변에만** bleed 가이드(점선)·trim 실선. **내부(거터) 변에는 가이드 없음**(내부 bleed 표시 0 클램프) | `verify-bleed-guide.mjs` (바깥 dashed / 내부 none 검증) |
 
-**판정 원칙**: S1~S15 전부 성립해야 목표 달성. 예: S3 실패 = "PDF가 여전히 trim 크기"(T4 파손), S6에서 중복 그리기 발견 = 스니펫 N회 배치(§6.3 위반), S12 실패 = 조립 경로에서 필드 소실(§9 API 전파 보증 위반), S14에서 데이터가 함께 숨겨짐 = 데이터 비게이트 위반(§4.6.3), S15에서 제본 변이 점선으로 그려지면 절단선 오인(§4.3 위반).
+**판정 원칙**: S1~S15 전부 성립해야 목표 달성. 예: S3 실패 = "PDF가 여전히 trim 크기"(T4 파손), S6에서 중복 그리기 발견 = 스니펫 N회 배치(§6.3 위반), S12 실패 = 조립 경로에서 필드 소실(§9 API 전파 보증 위반), S14에서 데이터가 함께 숨겨짐 = 데이터 비게이트 위반(§4.6.3), S15에서 내부 변에 bleed 가이드가 그려지면 InDesign 비정합(§4.3/§4.5 위반).
 
 ---
 
@@ -559,7 +556,7 @@ TIFF 분판은 press PDF 입력을 Ghostscript로 래스터화한다(`tiff.ts:31
 8. **마크·슬러그·별색 구현 금지** — 범위 밖 (§1.5).
 9. **bleed=0 문서의 byte 변경 금지** — omit-when-zero·기본 `pages`·기존 경로 무변경 (T8).
 10. **TIFF 코드 수정 금지** — PDF 상속으로 자동 (T9).
-11. **가이드에 채움(fill)·절단선 표현 금지** — 라인만, 제본 영역은 오해 없는 스타일로 (§4.3).
+11. **가이드에 채움(fill)·절단선 표현 금지** — 라인만, 내부(거터) 변에는 가이드를 그리지 않는다 (§4.3, InDesign 정합).
 12. **PrintControl 파이프라인 수정 금지** — 모드 때문에 면 단위 레코드·상태·`%P` 파일명을 바꾸지 않는다 (§1.3·T10).
 13. **호스트 스니핑 금지** — CTS/DTP 분기는 `features`(프로파일)로만 한다. 컴포넌트가 호스트 종류를 하드코딩으로 판별하지 않는다 (§4.6.3, FEATURES.md §4).
 14. **피처 OFF의 데이터 게이트 금지** — `features.bleed === false`는 편집 진입점 비노출만 담당한다. 이미 기록된 bleed의 렌더·가이드·인쇄를 숨기거나 소거하지 않는다 (§4.6.3, FEATURES.md 전수 원칙).
