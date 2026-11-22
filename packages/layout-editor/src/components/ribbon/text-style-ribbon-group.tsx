@@ -402,7 +402,7 @@ const TextStyleRibbonGroupImpl = ({
               options={displayStyleOptions}
               nullable={true}
               nullLabel="[스타일없음]"
-              placeholder={styleNameMixed ? '' : '스타일'}
+              placeholder={styleNameMixed ? '' : styleName === null ? '[스타일없음]' : '스타일'}
               disabled={textStyleDisabled}
               onOpenChange={handleSelectOpenChange}
               onMouseDown={preventFocus}

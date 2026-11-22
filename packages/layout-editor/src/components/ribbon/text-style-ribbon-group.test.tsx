@@ -1,0 +1,115 @@
+/**
+ * TextStyleRibbonGroup — 명명 스타일 콤보박스 4상태·오버라이드(+)·dangling(D′)·정규화 매칭 검증.
+ *
+ * 계획서(docs/named-style-system.md §6.1~§6.5, §7.5, S7·S10)의 리본 UI 계약을
+ * 컴포넌트 렌더링 수준에서 검증한다:
+ * - 상태 A(비활성): textStyle이 undefined면 스타일 콤보 disabled
+ * - 상태 B(참조 없음): styleName이 null이면 "[스타일없음]" 표시
+ * - 상태 C(참조): styleName이 레지스트리에 있으면 해당 이름 표시,
+ *   styleNameOverride=true면 "이름+" 표시 (§6.5)
+ * - 상태 D(혼합): styleNameMixed=true면 공백 placeholder 표시 (값 미선택)
+ * - 상태 D′(dangling): 레지스트리에 없는 styleName이면 "이름 ⚠ (찾을 수 없음)" 표시
+ * - §7.5 정규화 매칭: 프레임의 styleName이 "body"이고 옵션이 "Body"여도 매칭·"+" 부착
+ */
+import * as React from 'react';
+import { describe, it, expect, vi } from 'vitest';
+import { render, screen } from '@testing-library/react';
+import { TooltipProvider } from '@publix/ui';
+import { UnitProvider } from '../../contexts/unit-context';
+import { TextStyleRibbonGroup } from './text-style-ribbon-group';
+import type { TextStyle, ParagraphStyle } from 'layout-element/react';
+
+type RenderRibbonOptions = {
+  textStyle?: Partial<TextStyle>;
+  paragraphStyle?: Partial<ParagraphStyle>;
+  styleName?: string | null;
+  styleNameMixed?: boolean;
+  styleNameOverride?: boolean;
+  styleOptions?: { value: string; label: string }[];
+  onStyleNameChange?: (name: string | null) => void;
+};
+
+const DEFAULT_STYLE_OPTIONS: { value: string; label: string }[] = [
+  { value: '본문', label: '본문' },
+  { value: 'Body', label: 'Body' },
+];
+
+const renderRibbonGroup = (options: RenderRibbonOptions = {}): ReturnType<typeof render> => {
+  const hasTextStyle = 'textStyle' in options;
+  const textStyle = hasTextStyle ? options.textStyle : { fontSize: 4 };
+  const paragraphStyle = options.paragraphStyle ?? { lineGap: 1.5 };
+
+  return render(
+    <UnitProvider companyUid="test-company">
+      <TooltipProvider>
+        <TextStyleRibbonGroup
+          textStyle={textStyle}
+          onTextStyleChange={vi.fn()}
+          paragraphStyle={paragraphStyle}
+          onParagraphStyleChange={vi.fn()}
+          textFrameFrameCount={1}
+          selectionKey="frame-1"
+          fontOptions={[{ name: 'Myoungjo' }]}
+          colorOptions={[{ name: 'K100', cyan: 0, magenta: 0, yellow: 0, black: 255 }]}
+          styleOptions={options.styleOptions ?? DEFAULT_STYLE_OPTIONS}
+          styleName={options.styleName}
+          styleNameMixed={options.styleNameMixed ?? false}
+          styleNameOverride={options.styleNameOverride ?? false}
+          onStyleNameChange={options.onStyleNameChange ?? vi.fn()}
+        />
+      </TooltipProvider>
+    </UnitProvider>,
+  );
+};
+
+describe('TextStyleRibbonGroup — 명명 스타일 콤보박스 (§6.1~§6.5, §7.5)', () => {
+  it('상태 A (선택 없음): textStyle이 undefined면 스타일 콤보가 비활성화된다', () => {
+    const { container } = renderRibbonGroup({
+      textStyle: undefined,
+      styleName: undefined,
+    });
+    const styleCombo = container.querySelector('button.w-50');
+    expect(styleCombo).not.toBeNull();
+    expect(styleCombo?.hasAttribute('disabled') || styleCombo?.getAttribute('data-disabled') !== null).toBe(true);
+  });
+
+  it('상태 B (참조 없음): styleName이 null이면 "[스타일없음]"을 표시한다', () => {
+    renderRibbonGroup({ styleName: null });
+    expect(screen.getByText('[스타일없음]')).toBeTruthy();
+  });
+
+  it('상태 C (단일 참조, 오버라이드 없음): 스타일 이름을 그대로 표시한다', () => {
+    renderRibbonGroup({ styleName: '본문', styleNameOverride: false });
+    expect(screen.getByText('본문')).toBeTruthy();
+  });
+
+  it('상태 C + 오버라이드 (§6.5): styleNameOverride가 true면 "이름+"를 표시한다', () => {
+    renderRibbonGroup({ styleName: '본문', styleNameOverride: true });
+    expect(screen.getByText('본문+')).toBeTruthy();
+  });
+
+  it('§7.5 정규화 매칭: 대소문자만 다른 참조("body" vs 옵션 "Body")도 정상 매칭하고 오버라이드 "+"를 표시한다', () => {
+    renderRibbonGroup({ styleName: 'body', styleNameOverride: true });
+    expect(screen.getByText('Body+')).toBeTruthy();
+  });
+
+  it('상태 D (혼합): styleNameMixed가 true면 특정 스타일 이름을 표시하지 않고 공백 placeholder로 둔다', () => {
+    const { container } = renderRibbonGroup({
+      styleName: '본문',
+      styleNameMixed: true,
+      styleNameOverride: false,
+    });
+    const styleCombo = container.querySelector('button.w-50');
+    expect(styleCombo).not.toBeNull();
+    expect(styleCombo?.textContent?.trim()).toBe('');
+  });
+
+  it('상태 D′ (dangling 참조, §4.4·§6.1): 레지스트리에 없는 styleName이면 "[스타일없음]"으로 치환하지 않고 경고 라벨을 표시한다', () => {
+    renderRibbonGroup({
+      styleName: '삭제된스타일',
+      styleNameMixed: false,
+      styleNameOverride: false,
+    });
+    expect(screen.getByText('삭제된스타일 ⚠ (찾을 수 없음)')).toBeTruthy();
+  });
+});
