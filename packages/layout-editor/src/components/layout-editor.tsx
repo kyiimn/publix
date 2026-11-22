@@ -87,6 +87,7 @@ import {
   resolveToolbarModeFromModeState,
   ensureIdsDeep,
   applyRoleToDocumentData,
+  applyStyleResources,
   applyProgressiveRendering,
   resolveEditableRootId,
   extractColumnSetting,
@@ -216,6 +217,24 @@ export type LayoutEditorHandle = {
    * }
    */
   getEditorMetadata: () => EditorMetadata;
+
+  /**
+   * 편집 중 스타일셋(명명 스타일 정의·색)을 비파괴로 즉시 반영한다.
+   *
+   * `initialPageData` prop을 갈아끼우지 않으므로 `resetHistory()`(undo/redo)가
+   * 호출되지 않고, 포커스·커서·진행 중 편집도 보존된다. 엔진의
+   * `LayoutDocumentElement.updateStyleResources`에 위임해 `styles`/`colors`만
+   * 교체하고, React state(`pageData`)와 리본 선택/유효 스타일 표시를 즉시
+   * 재계산한다.
+   *
+   * @param styles - 새 명명 스타일 정의 목록
+   * @param colors - 새 CMYK 색상셋
+   * @returns 없음
+   *
+   * @example
+   * editorRef.current?.updateStyleResources(presetStyles, colorSet);
+   */
+  updateStyleResources: (styles: import('layout-element/react').NamedStyleDefinition[], colors: import('layout-element/react').CMYKColorSet) => void;
 };
 
 type LayoutEditorProps = {
@@ -343,6 +362,8 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
   const [pageData, setDocumentData] = React.useState<DocumentData>(() =>
     applyRoleToDocumentData(ensureIdsDeep(initialPageData), role),
   );
+  /** 스타일/색 리소스 갱신 버전 — EditorRibbon이 색·폰트 옵션을 재로드하게 한다. */
+  const [resourcesVersion, setResourcesVersion] = React.useState(0);
   /** 역할 적용 전 원본에서 사용자 잠금이던 프레임 id (주입 데이터와 같은 id 기준). */
   const userLockedFrameIdsRef = React.useRef<ReadonlySet<string>>(new Set());
   const layoutPageRef = React.useRef<LayoutDocumentElement>(null);
@@ -952,6 +973,9 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
     selectedLayoutsRef,
     selectionTextStyle,
     selectionParagraphStyle,
+    selectionStyleName,
+    selectionStyleNameMixed,
+    selectionStyleNameOverride,
     selectionFrameStyle,
     selectionImageStyle,
     selectionTdStyle,
@@ -964,7 +988,24 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
     recomputeSelectionFrameStyle,
     recomputeSelectionImageStyle,
     recomputeSelectionTdStyle,
+    recomputeStyleName,
+    recomputeAllStyles,
   } = useEditorSelectionStyle({ editManagerRef });
+
+  /**
+   * 콤보 스타일 옵션 — 문서 임베드 `styles`에서 파생(단일 소스 §6.1).
+   * `sort` 오름차순, 없으면 `name` 오름차순. 로더 목록을 직접 쓰지 않는다.
+   */
+  const styleOptions = React.useMemo(
+    () => {
+      const styles = pageData.styles ?? [];
+      const sorted = [...styles].sort(
+        (a, b) => (a.sort ?? 0) - (b.sort ?? 0) || a.name.localeCompare(b.name),
+      );
+      return sorted.map((s) => ({ value: s.name, label: s.name }));
+    },
+    [pageData.styles],
+  );
 
   const lockupActions = useLockupActions(editManagerRef, selectedLayouts);
 
@@ -1033,12 +1074,26 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
       };
       return metadata;
     },
-  }), [readElementDataSafe, role, zoomMode, customZoom, sidebarOpen, panelStates, snapEnabled, showPlaceholderBorders, showThreadConnectors, selectedLayoutsRef, pageFocusMode, activePageId, activePageNumber]);
+    updateStyleResources: (styles, colors): void => {
+      const element = layoutPageRef.current;
+      if (!element) return;
+      // 1. 엔진 + DOM — styles/colors만 교체하고 포커스/커서/undo를 보존한다.
+      element.updateStyleResources(styles, colors);
+      // 2. React pageData state — initialPageData 무관, resetHistory 없음.
+      //    리본 styleOptions 콤보 목록이 즉시 갱신된다.
+      setDocumentData((prev) => applyStyleResources(prev, styles, colors));
+      // 3. 선택/포커스 유효 스타일 재계산 — 리본 입력란 수치 즉시 반영.
+      recomputeAllStyles();
+      // 4. 리본 색상/폰트 옵션 재로드 트리거 (신규 색상 이름 등 반영).
+      setResourcesVersion((v) => v + 1);
+    },
+  }), [readElementDataSafe, role, zoomMode, customZoom, sidebarOpen, panelStates, snapEnabled, showPlaceholderBorders, showThreadConnectors, selectedLayoutsRef, pageFocusMode, activePageId, activePageNumber, recomputeAllStyles]);
 
   // ── Popover/툴바 change 핸들러 ─────────────────────────────────
   const {
     handlePopoverTextStyleChange,
     handleToolbarTextStyleChange,
+    handleStyleNameChange,
     handlePopoverParagraphStyleChange,
     handlePopoverColumnSettingChange,
     handlePopoverFrameStyleChange,
@@ -1054,6 +1109,7 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
     recomputeSelectionImageStyle,
     setSelectionTextStyle,
     setSelectionParagraphStyle,
+    recomputeStyleName,
     setSelectionColumnSetting,
     setSelectionEditableWidth,
     selectedTds,
@@ -2238,6 +2294,12 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
             paragraphStyle={selectionParagraphStyle}
             onParagraphStyleChange={handlePopoverParagraphStyleChange}
             textFrameFrameCount={textFrameFrameCount}
+            styleName={selectionStyleName}
+            styleNameMixed={selectionStyleNameMixed}
+            styleNameOverride={selectionStyleNameOverride}
+            onStyleNameChange={handleStyleNameChange}
+            styleOptions={styleOptions}
+            resourcesVersion={resourcesVersion}
             showThreadConnectors={showThreadConnectors}
             onToggleThreadConnectors={handleToggleThreadConnectors}
             threadCanUnlink={threadActionState.canUnlink}

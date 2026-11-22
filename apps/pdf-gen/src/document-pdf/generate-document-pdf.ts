@@ -3,6 +3,7 @@ import { stat } from 'node:fs/promises';
 import type { DocumentData } from 'layout-element/engine';
 import { loadFonts } from './load-fonts.js';
 import { loadColors, type ColorSet } from './load-colors.js';
+import { resolveColorSet } from './resolve-color-set.js';
 import { inlineImages } from './inline-images.js';
 import { extractPostData } from './extract-post-data.js';
 import { renderPdf } from './render-pdf.js';
@@ -87,7 +88,11 @@ export const generateDocumentPdf = async (input: DocumentPdfInput): Promise<Docu
   const { companyUid, pageData } = input;
 
   const fonts: FontEntry[] = input.fonts ?? await loadFonts(companyUid);
-  const colorSet: ColorSet = input.colorSet ?? await loadColors(companyUid);
+  const colorSet = await resolveColorSet(
+    pageData.colors,
+    input.colorSet,
+    () => loadColors(companyUid),
+  );
 
   // inlineImages는 pageData를 그 자리에서 변이해 base64 data URI를 주입하고
   // 같은 객체를 반환한다 — 문서 참조를 별도로 쥐지 않고(메모리 앵커 방지)

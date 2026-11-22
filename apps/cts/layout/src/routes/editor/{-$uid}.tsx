@@ -32,6 +32,7 @@ import {
 import { AppShell, MediaSelector } from '@/components/layout';
 import { NewPageLayoutDialog, OpenPageLayoutDialog, CopyLayoutDialog, type NewPageLayoutFormData, type EditionOption } from '@/components/page-layout';
 import { LayoutEditor, type LayoutEditorHandle, type ZoomMode } from '@publix/layout-editor';
+import { EditorResourceRegistry, applyStyleResources } from '@publix/layout-editor';
 import { ProofPrinterSelectDialog } from '@/components/printer-info';
 import { useWorkspace } from '@/contexts/workspace-context';
 import { EditorDialogProvider } from '@/contexts/editor-dialog-context';
@@ -43,7 +44,8 @@ import { fetchApi, ApiError, buildQueryString, getErrorMessage, createLogger } f
 import { setLock, clearLock, transitionLock, peekLock } from '@/lib/layout-lock';
 import { formatPubDate } from '@/lib/utils';
 import { shouldConnectLayoutSession } from '@publix/layout-editor';
-import type { DocumentData } from 'layout-element/react';
+import type { DocumentData, NamedStyleDefinition, CMYKColorSet } from 'layout-element/react';
+import { ColorRegistry } from 'layout-element';
 import { extractEditorMetadata, injectEditorMetadata, type EditorMetadata } from '@publix/layout-editor';
 import { migrateLegacyEditorMetadata } from '@/lib/editor-metadata-legacy';
 import { resolvePlaceGunItem } from '@/lib/place-gun-resolver';
@@ -110,6 +112,34 @@ export const Route = createFileRoute('/editor/{-$uid}')({
   component: EditorPage,
 });
 
+/**
+ * 문서 데이터에 호스트의 현재 스타일·색 리소스를 재주입한다 (host-wins, §7.2·§7.3).
+ *
+ * 지면 JSON을 여는 모든 경로(openLayout·개판 handleCopyToEdition)가 공용으로
+ * 호출해, 스타일 콤보의 단일 소스(`documentData.styles`)와 PDF 색 스냅샷이
+ * 일관되게 주입되도록 한다. 세션 중 재주입은 없다 — 저장은 메모리의 문서를 그대로 직렬화한다.
+ *
+ * @param pageData - 재주입 대상 문서 데이터 (변이하지 않음)
+ * @returns styles·colors가 기록된 새 문서 데이터
+ * @throws 없음 — 로더 실패는 빈 목록으로 안전 폴백
+ */
+const injectHostStyleResources = async (pageData: DocumentData): Promise<DocumentData> => {
+  const [presets, colorOptions] = await Promise.all([
+    EditorResourceRegistry.loadStylePresets(),
+    EditorResourceRegistry.loadColors(),
+  ]);
+  const styles: NamedStyleDefinition[] = presets.map((p) => ({
+    name: p.name,
+    ...(p.sort !== undefined && { sort: p.sort }),
+    textStyle: p.textStyle,
+    paragraphStyle: p.paragraphStyle,
+  }));
+  const colors: CMYKColorSet = Object.fromEntries(
+    colorOptions.map((c) => [c.name, { c: c.cyan, m: c.magenta, y: c.yellow, k: c.black }]),
+  );
+  return applyStyleResources(pageData, styles, colors);
+};
+
 function EditorPage(): React.ReactElement {
   const { mediaUid } = useWorkspace();
   const { user } = useAuth();
@@ -162,6 +192,48 @@ function EditorPage(): React.ReactElement {
     setPageStatus((prev) => (prev === null ? prev : (pressed ? 'PRESS' : 'EDIT')));
   }, []);
 
+  // ── 편집 중 스타일셋 실시간 반영 (탭 포커스 복귀/가시성) ──────────────────
+  // 어드민(다른 탭/창)에서 스타일·색을 수정하고 편집 탭으로 돌아오면 이를 감지해
+  // 비파괴로 재주입한다 (updateStyleResources — resetHistory/포커스/커서 보존).
+  React.useEffect(() => {
+    let cancelled = false;
+    const reloadStyleResources = async (): Promise<void> => {
+      if (cancelled || !editorRef.current) return;
+      try {
+        const [presets, colorOptions] = await Promise.all([
+          EditorResourceRegistry.loadStylePresets(),
+          EditorResourceRegistry.loadColors(),
+        ]);
+        if (cancelled) return;
+        const styles: NamedStyleDefinition[] = presets.map((p) => ({
+          name: p.name,
+          ...(p.sort !== undefined && { sort: p.sort }),
+          textStyle: p.textStyle,
+          paragraphStyle: p.paragraphStyle,
+        }));
+        const colors: CMYKColorSet = Object.fromEntries(
+          colorOptions.map((c) => [c.name, { c: c.cyan, m: c.magenta, y: c.yellow, k: c.black }]),
+        );
+        // :host 색 렌더링도 새 CMYK로 갱신한다 (로더의 meta 캐시로 무변경 시 재사용).
+        await ColorRegistry.getInstance().init();
+        editorRef.current?.updateStyleResources(styles, colors);
+      } catch (err) {
+        logger.warn('Failed to reload style resources', { error: err });
+      }
+    };
+    const onFocus = (): void => { void reloadStyleResources(); };
+    const onVisibility = (): void => {
+      if (document.visibilityState === 'visible') void reloadStyleResources();
+    };
+    window.addEventListener('focus', onFocus);
+    document.addEventListener('visibilitychange', onVisibility);
+    return () => {
+      cancelled = true;
+      window.removeEventListener('focus', onFocus);
+      document.removeEventListener('visibilitychange', onVisibility);
+    };
+  }, []);
+
   // ── 지면 열기 / 닫기 / 전환 (프로그래밍적 lock 관리) ────────────────────
   /**
    * 지면을 연다. 기존 편집 중인 지면이 있으면 close API로 lock을 해제한 후
@@ -191,8 +263,10 @@ function EditorPage(): React.ReactElement {
       }
       setEditingUid(uid);
       const pageData = openResult.pageData as DocumentData;
+      // host-wins 재주입(T8, §7.3): 로드 시 DB의 현재 스타일·색을 문서에 전면 기록한다.
+      const injectedPageData = await injectHostStyleResources(pageData);
       const metadata = migrateLegacyEditorMetadata(extractEditorMetadata(openResult.pageData));
-      setInjectedPageData(pageData);
+      setInjectedPageData(injectedPageData);
       setEditorMetadata(metadata);
       setIsDirty(false);
       setPageLayout(layoutResult);
@@ -398,7 +472,10 @@ function EditorPage(): React.ReactElement {
         setEditingUid(result.uid);
         if (openResult) {
           const openMetadata = migrateLegacyEditorMetadata(extractEditorMetadata(openResult.pageData));
-          setInjectedPageData(openResult.pageData as DocumentData);
+          // 개판 후 새 지면을 열 때도 host-wins 재주입을 적용한다 — openLayout과
+          // 동일한 단일 소스(`documentData.styles`/`colors`)를 보장한다 (§7.2).
+          const injected = await injectHostStyleResources(openResult.pageData as DocumentData);
+          setInjectedPageData(injected);
           setEditorMetadata(openMetadata);
           setIsDirty(false);
           setPageStatus(openResult.status);

@@ -21,6 +21,8 @@ export type RibbonFontOption = { name: string };
 export type RibbonStylePresetOption = {
   uid: string;
   name: string;
+  /** 표시 순서. 문서 주입 시 `NamedStyleDefinition.sort`로 복사된다 (해석 무관). */
+  sort?: number;
   textStyle: Partial<TextStyle>;
   paragraphStyle: Partial<ParagraphStyle>;
 };

@@ -4,8 +4,13 @@ import {
   collectUserLockedFrameIds,
   resolveEditableRootId,
   stripRoleForcedLocks,
+  recomputeSelectionStyleName,
+  applyStyleResources,
+  normalizeStyleNameForMatch,
+  styleNamesEqual,
 } from '../util/layout-editor-utils';
 import type { DocumentData, FrameData, PageData, FrameRole } from 'layout-element/react';
+import type { LayoutTextFrameElement } from 'layout-element';
 
 /**
  * 테스트용 프레임 픽스처.
@@ -271,5 +276,109 @@ describe('resolveEditableRootId — 다중 페이지 탐색', () => {
     const single = makeDoc([{ ...PAGE_BASE, pageNumber: 1, children: [makeFrame('f1')] }]);
 
     expect(resolveEditableRootId(single, 'layout')).toBe('doc-1');
+  });
+});
+
+describe('recomputeSelectionStyleName — 4상태 집계 (S10)', () => {
+  const tf = (styleName: string | undefined): LayoutTextFrameElement =>
+    ({ styleName }) as unknown as LayoutTextFrameElement;
+
+  it('선택 없음 → undefined + mixed false', () => {
+    expect(recomputeSelectionStyleName([])).toEqual({ styleName: undefined, mixed: false });
+  });
+
+  it('전원 참조 없음 → null + mixed false', () => {
+    expect(recomputeSelectionStyleName([tf(undefined), tf(undefined)])).toEqual({
+      styleName: null,
+      mixed: false,
+    });
+  });
+
+  it('전원 동일 참조 → 이름 + mixed false', () => {
+    expect(recomputeSelectionStyleName([tf('본문'), tf('본문')])).toEqual({
+      styleName: '본문',
+      mixed: false,
+    });
+  });
+
+  it('서로 다른 참조 → mixed true (혼합)', () => {
+    expect(recomputeSelectionStyleName([tf('본문'), tf('제목')])).toEqual({
+      styleName: '본문',
+      mixed: true,
+    });
+  });
+});
+
+describe('applyStyleResources — host-wins 전면 교체 (T8)', () => {
+  const makeDoc = (overrides: Partial<DocumentData> = {}): DocumentData => ({
+    id: 'doc-1',
+    width: 391,
+    height: 545,
+    columns: 6,
+    gap: 5,
+    paragraphStyle: {},
+    textStyle: {},
+    pages: [],
+    ...overrides,
+  });
+
+  it('스타일·색을 주입한다', () => {
+    const result = applyStyleResources(
+      makeDoc(),
+      [{ name: '본문', sort: 1, textStyle: { fontSize: 4 } }],
+      { K100: { c: 0, m: 0, y: 0, k: 255 } },
+    );
+    expect(result.styles).toHaveLength(1);
+    expect(result.styles?.[0]?.name).toBe('본문');
+    expect(result.colors?.K100?.k).toBe(255);
+  });
+
+  it('빈 배열/빈 객체는 키를 소거한다', () => {
+    const withExisting = makeDoc({
+      styles: [{ name: '구스타일', textStyle: {} }],
+      colors: { K100: { c: 0, m: 0, y: 0, k: 255 } },
+    });
+    const result = applyStyleResources(withExisting, [], {});
+    expect('styles' in result).toBe(false);
+    expect('colors' in result).toBe(false);
+  });
+
+  it('기존 styles/colors를 덮어쓴다 (host-wins)', () => {
+    const withExisting = makeDoc({
+      styles: [{ name: '구스타일', textStyle: {} }],
+      colors: { K100: { c: 0, m: 0, y: 0, k: 255 } },
+    });
+    const result = applyStyleResources(withExisting, [{ name: '신스타일', textStyle: {} }], {});
+    expect(result.styles?.[0]?.name).toBe('신스타일');
+  });
+
+  it('원본 객체를 변경하지 않는다', () => {
+    const original = makeDoc({ styles: [{ name: '유지', textStyle: {} }] });
+    applyStyleResources(original, [], {});
+    expect(original.styles?.[0]?.name).toBe('유지');
+  });
+});
+
+describe('styleNamesEqual — §7.5 이름 매칭 정규화', () => {
+  it('정확 일치', () => {
+    expect(styleNamesEqual('본문', '본문')).toBe(true);
+  });
+
+  it('trim + 라틴 case-fold 일치 ("Body" ≡ "body")', () => {
+    expect(styleNamesEqual('Body', 'body')).toBe(true);
+    expect(styleNamesEqual('  Body  ', 'body')).toBe(true);
+  });
+
+  it('CJK는 대소문자 fold 무의미 (정확 일치만)', () => {
+    expect(styleNamesEqual('본문', '제목')).toBe(false);
+  });
+
+  it('서로 다른 이름 → false', () => {
+    expect(styleNamesEqual('제목', '본문')).toBe(false);
+  });
+
+  it('normalizeStyleNameForMatch — trim + 소문자', () => {
+    expect(normalizeStyleNameForMatch('  Body  ')).toBe('body');
+    expect(normalizeStyleNameForMatch('본문')).toBe('본문');
   });
 });

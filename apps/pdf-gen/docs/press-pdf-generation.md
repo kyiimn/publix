@@ -212,6 +212,14 @@ for (const color of colorInfos) {
 }
 ```
 
+색 해석 우선순위는 **문서 임베드 스냅샷 우선**이다 (`generate-document-pdf.ts` `resolveColorSet`):
+
+1. `pageData.colors` — 저장 시점 색 스냅샷 (T6 시점 고정).
+2. `input.colorSet` — 사전 로드(배치 워커 재사용 편의).
+3. `loadColors(companyUid)` — DB (레거시 문서(`colors` 없음) 전용 폴백).
+
+문서 스냅샷이 있으면 DB를 읽지 않는다 — 저장 후 DB 색이 바뀌어도 PDF는 저장 시점 값을 낸다. 스타일은 로더를 두지 않고 엔진이 `pageData.styles`를 해석한다 (명명 스타일: `packages/layout-element/docs/NAMED_STYLE.md`).
+
 #### 2.4.3 Image Inlining
 
 `inlineImages(pageData, companyUid)` traverses the `PageData` and finds nodes whose `ImageData.url` is in the `IMAGE/{uid}` or `AD/{uid}` form. It processes these URLs in two ways.

@@ -14,7 +14,6 @@ import {
   ImageStyleRibbonGroup,
   type RibbonColorOption,
   type RibbonFontOption,
-  type RibbonStylePresetOption,
 } from '../ribbon';
 import type { FramePosition, FrameBorderStyle } from 'layout-element/react';
 import type { ZIndexOrder } from 'layout-element';
@@ -56,6 +55,14 @@ type EditorRibbonProps = {
   paragraphStyle: Partial<import('layout-element/react').ParagraphStyle> | undefined;
   onParagraphStyleChange: (partial: Partial<import('layout-element/react').ParagraphStyle>) => void;
   textFrameFrameCount: number;
+  // 명명 스타일
+  styleName: string | null | undefined;
+  styleNameMixed: boolean;
+  styleNameOverride: boolean;
+  onStyleNameChange: (name: string | null) => void;
+  styleOptions: { value: string; label: string }[];
+  /** 스타일/색 리소스 갱신 버전 — 증가 시 색·폰트 옵션을 재로드한다. */
+  resourcesVersion: number;
   // 스레드
   showThreadConnectors: boolean;
   onToggleThreadConnectors: () => void;
@@ -112,6 +119,7 @@ const EditorRibbonImpl = React.forwardRef<HTMLDivElement, EditorRibbonProps>(
       lockupSelected, lockupMemberSelected, canCreateLockup, onCreateLockup, onDisbandLockup,
       frameStyle, onFrameStyleChange,
       textStyle, onTextStyleChange, paragraphStyle, onParagraphStyleChange, textFrameFrameCount,
+      styleName, styleNameMixed, styleNameOverride, onStyleNameChange, styleOptions, resourcesVersion,
       imageStyle, onImageStyleChange, imageFrameCount,
       tdStyle, onTdStyleChange, selectionKey, cellBlockActive, tableContextActive,
       onInsertRowAbove, onInsertRowBelow, onInsertColLeft, onInsertColRight,
@@ -127,7 +135,6 @@ const EditorRibbonImpl = React.forwardRef<HTMLDivElement, EditorRibbonProps>(
     // ── 공유 상태 — 조건부 그룹이 언마운트되어도 유지 ──
     const [colorOptions, setColorOptions] = React.useState<RibbonColorOption[]>([]);
     const [fontOptions, setFontOptions] = React.useState<RibbonFontOption[]>([]);
-    const [stylePresetOptions, setStylePresetOptions] = React.useState<RibbonStylePresetOption[]>([]);
 
     React.useEffect(() => {
       let cancelled = false;
@@ -137,11 +144,8 @@ const EditorRibbonImpl = React.forwardRef<HTMLDivElement, EditorRibbonProps>(
       void EditorResourceRegistry.loadFonts()
         .then((items) => { if (!cancelled) setFontOptions(items); })
         .catch(() => { });
-      void EditorResourceRegistry.loadStylePresets()
-        .then((items) => { if (!cancelled) setStylePresetOptions(items); })
-        .catch(() => { });
       return () => { cancelled = true; };
-    }, []);
+    }, [resourcesVersion]);
 
     const [frameBrushWidth, setFrameBrushWidth] = React.useState<number>(0.5);
     const [tableBrushStyle, setTableBrushStyle] = React.useState<FrameBorderStyle>('solid');
@@ -207,7 +211,11 @@ const EditorRibbonImpl = React.forwardRef<HTMLDivElement, EditorRibbonProps>(
                 selectionKey={selectionKey}
                 fontOptions={fontOptions}
                 colorOptions={colorOptions}
-                stylePresetOptions={stylePresetOptions}
+                styleOptions={styleOptions}
+                styleName={styleName}
+                styleNameMixed={styleNameMixed}
+                styleNameOverride={styleNameOverride}
+                onStyleNameChange={onStyleNameChange}
                 onSelectClose={onSelectClose}
               />
               <ThreadRibbonGroup

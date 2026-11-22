@@ -16,6 +16,8 @@ import {
   type TableData,
   type TextStyle,
   type ParagraphStyle,
+  type NamedStyleDefinition,
+  type CMYKColorSet,
   type ImageObjectFit,
   type TextWrapMode,
   type LayoutElement,
@@ -476,6 +478,39 @@ export const applyRoleToDocumentData = (data: DocumentData, role: LayoutEditorRo
 };
 
 /**
+ * 문서 데이터에 호스트의 현재 스타일·색 리소스를 재주입한다 (host-wins 전면 교체, T8).
+ *
+ * 문서에 이미 `styles`/`colors`가 있어도 덮어쓴다 — 정의 편집은 어드민(DB)
+ * 소유이므로 문서 로컬 정의 편집은 존재하지 않는다. 빈 배열/빈 객체는 키를
+ * 소거한다 (omit-when-empty, byte-identity).
+ *
+ * 문서 조립(레거시 매핑 후)·`LayoutEditor` 전달 직전에 호출한다.
+ * 원본은 변경하지 않는다 (복사본 반환).
+ *
+ * @param data   - 문서 데이터 (변이하지 않음)
+ * @param styles - 명명 스타일 정의 목록 (빈 배열이면 styles 키 소거)
+ * @param colors - CMYK 색상셋 (빈 객체이면 colors 키 소거)
+ * @returns styles·colors가 기록된 새 문서 데이터
+ *
+ * @example
+ * ```ts
+ * const injected = applyStyleResources(pageData, presetStyles, colorSet);
+ * ```
+ */
+export const applyStyleResources = (
+  data: DocumentData,
+  styles: NamedStyleDefinition[],
+  colors: CMYKColorSet,
+): DocumentData => {
+  const result: DocumentData = { ...data };
+  if (styles.length > 0) result.styles = styles;
+  else delete result.styles;
+  if (Object.keys(colors).length > 0) result.colors = colors;
+  else delete result.colors;
+  return result;
+};
+
+/**
  * role 기준 편집 루트로 삼을 요소 id를 문서에서 찾는다.
  *
  * `'header'`/`'ad'` role은 해당 role의 프레임을 편집 루트로 사용한다.
@@ -551,6 +586,13 @@ export const mergeTextStyle = (textFrame: LayoutTextFrameElement): TextStyle => 
 };
 
 export const mergeParagraphStyle = (textFrame: LayoutTextFrameElement): ParagraphStyle => {
+  const model = textFrame.model;
+  if (model) {
+    // 엔진 우선: 명명 스타일 fold가 반영된 유효 문단 스타일을 소비한다 (§6.2
+    // "해석값 표시"). DOM의 미접합 `inheritStyle` + 주입 `paragraphStyle`만
+    // 병합하면 명명 스타일의 lineGap/textAlign 등이 표시에서 누락된다.
+    return { ...model.effectiveParagraphStyle };
+  }
   const sourceParagraphStyle = textFrame.paragraphStyle ?? {};
   const filtered: ParagraphStyle = Object.fromEntries(
     Object.entries(sourceParagraphStyle).filter(([, value]) => value !== undefined),
@@ -597,6 +639,61 @@ export const recomputeSelectionTextStyle = (textFrames: LayoutTextFrameElement[]
     }
   }
   return selectionTextStyle;
+};
+
+/**
+ * 선택된 단락들의 명명 스타일 참조를 집계한다 (4상태 모델, §6.1).
+ *
+ * - `undefined` = textFrame 선택 없음 (상태 A)
+ * - `null` = 전원 `styleName` 없음 (상태 B)
+ * - `string` = 전원 동일 `styleName` (상태 C)
+ * - 참조가 서로 다르면 `mixed: true` (상태 D — 표시값은 무의미)
+ *
+ * @param textFrames - 선택된 단락 요소 배열
+ * @returns 집계된 참조 이름과 혼합 여부
+ */
+export const recomputeSelectionStyleName = (
+  textFrames: LayoutTextFrameElement[],
+): { styleName: string | null | undefined; mixed: boolean } => {
+  if (textFrames.length === 0) return { styleName: undefined, mixed: false };
+  const first = textFrames[0]!.styleName ?? null;
+  let mixed = false;
+  for (let i = 1; i < textFrames.length; i++) {
+    if ((textFrames[i]!.styleName ?? null) !== first) {
+      mixed = true;
+      break;
+    }
+  }
+  return { styleName: first, mixed };
+};
+
+/**
+ * 스타일 이름 매칭 정규화 (trim + 라틴 계열 case-fold, §7.5).
+ *
+ * 유니코드 NFKC 정규화는 하지 않는다 (의도치 않은 결합 위험). CJK는
+ * `toLowerCase()`가 항등이므로 사실상 라틴 대소문자만 접힌다.
+ *
+ * @param name - 정규화할 스타일 이름
+ * @returns 정규화된 이름 (trim + 소문자)
+ */
+export const normalizeStyleNameForMatch = (name: string): string => name.trim().toLowerCase();
+
+/**
+ * 두 스타일 이름이 동일한지 §7.5 규칙으로 판정한다.
+ *
+ * 1. 정확 일치 → true.
+ * 2. 정규화 일치(trim + 라틴 case-fold) → true.
+ * 3. 그 외 → false.
+ *
+ * 콤보 dangling 판정과 import 어댑터가 공용으로 사용하는 단일 매칭 계약이다.
+ *
+ * @param a - 비교할 이름
+ * @param b - 비교할 이름
+ * @returns 동일 이름이면 true
+ */
+export const styleNamesEqual = (a: string, b: string): boolean => {
+  if (a === b) return true;
+  return normalizeStyleNameForMatch(a) === normalizeStyleNameForMatch(b);
 };
 
 /**

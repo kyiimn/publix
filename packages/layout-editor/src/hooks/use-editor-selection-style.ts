@@ -4,6 +4,7 @@ import {
   resolveTextFramesFromLayouts,
   recomputeSelectionTextStyle,
   recomputeSelectionParagraphStyle,
+  recomputeSelectionStyleName,
   recomputeSelectionColumnSetting,
   computeSelectionFrameStyle,
   computeSelectionImageStyle,
@@ -12,7 +13,7 @@ import {
   type ColumnSetting,
 } from '../components/index';
 import type { PartialFrameStyle, PartialImageStyle, PartialTdStyle } from '../components/dialog';
-import type { LayoutTableCellElement } from 'layout-element';
+import type { LayoutTableCellElement, LayoutTextFrameElement } from 'layout-element';
 
 /**
  * 두 부분 스타일 객체를 필드 단위로 비교한다.
@@ -44,6 +45,9 @@ export type UseEditorSelectionStyleResult = {
   selectedLayoutsRef: React.RefObject<readonly LayoutElement[]>;
   selectionTextStyle: Partial<TextStyle> | undefined;
   selectionParagraphStyle: Partial<ParagraphStyle> | undefined;
+  selectionStyleName: string | null | undefined;
+  selectionStyleNameMixed: boolean;
+  selectionStyleNameOverride: boolean;
   selectionColumnSetting: ColumnSetting | undefined;
   selectionEditableWidth: number | undefined;
   selectionFrameStyle: PartialFrameStyle | undefined;
@@ -60,6 +64,8 @@ export type UseEditorSelectionStyleResult = {
   recomputeSelectionFrameStyle: (layouts: readonly LayoutElement[]) => void;
   recomputeSelectionImageStyle: (layouts: readonly LayoutElement[]) => void;
   recomputeSelectionTdStyle: (layouts: readonly LayoutElement[]) => void;
+  recomputeStyleName: (textFrames: readonly LayoutTextFrameElement[]) => void;
+  recomputeAllStyles: () => void;
 };
 
 /**
@@ -91,6 +97,9 @@ export const useEditorSelectionStyle = ({
    */
   const [selectionTextStyle, setSelectionTextStyle] = React.useState<Partial<TextStyle> | undefined>(undefined);
   const [selectionParagraphStyle, setSelectionParagraphStyle] = React.useState<Partial<ParagraphStyle> | undefined>(undefined);
+  const [selectionStyleName, setSelectionStyleName] = React.useState<string | null | undefined>(undefined);
+  const [selectionStyleNameMixed, setSelectionStyleNameMixed] = React.useState<boolean>(false);
+  const [selectionStyleNameOverride, setSelectionStyleNameOverride] = React.useState<boolean>(false);
   /**
    * Selection-derived column setting for the selected textFrames.
    * `undefined` when no textFrame is selected (popover disabled).
@@ -141,6 +150,45 @@ export const useEditorSelectionStyle = ({
     [],
   );
 
+  const recomputeStyleName = React.useCallback(
+    (textFrames: readonly LayoutTextFrameElement[]): void => {
+      const { styleName, mixed } = recomputeSelectionStyleName(textFrames as LayoutTextFrameElement[]);
+      setSelectionStyleName(styleName);
+      setSelectionStyleNameMixed(mixed);
+      // "+" 판정(§6.5): 참조(styleName)가 있고, 로컬 오버라이드(주입
+      // textStyle/paragraphStyle 필드 존재)가 하나라도 있으면 오버라이드 표시.
+      // 참조가 없으면([스타일없음]/미지정) 오버라이드 판정 자체가 무의미하다.
+      const hasOverride = styleName !== undefined && styleName !== null && textFrames.some((tf) => (
+        Object.keys(tf.textStyle ?? {}).length > 0 || Object.keys(tf.paragraphStyle ?? {}).length > 0
+      ));
+      setSelectionStyleNameOverride(hasOverride);
+    },
+    [],
+  );
+
+  /**
+   * 현재 편집 대상(포커스 프레임 또는 선택 textFrame)에서 참조·오버라이드·유효
+   * 텍스트/문단 스타일을 전부 재계산한다. 스타일셋 실시간 갱신(updateStyleResources)이나
+   * 오버라이드 변경 시 리본 표시를 한 번에 동기화하는 단일 진입점이다.
+   */
+  const recomputeAllStyles = React.useCallback((): void => {
+    const manager = editManagerRef.current;
+    const focused = manager?.focusedTextFrame;
+    if (focused) {
+      recomputeStyleName([focused]);
+      const model = focused.model;
+      if (model) {
+        setSelectionTextStyle(model.getCommonStyleInRange(0, model.plainText.length));
+        setSelectionParagraphStyle({ ...model.effectiveParagraphStyle });
+      }
+      return;
+    }
+    const textFrames = resolveTextFramesFromLayouts(selectedLayoutsRef.current);
+    recomputeStyleName(textFrames);
+    setSelectionTextStyle(recomputeSelectionTextStyle(textFrames));
+    setSelectionParagraphStyle(recomputeSelectionParagraphStyle(textFrames));
+  }, [editManagerRef, recomputeStyleName, setSelectionTextStyle, setSelectionParagraphStyle]);
+
   React.useEffect(() => {
     selectedLayoutsRef.current = selectedLayouts;
   }, [selectedLayouts]);
@@ -160,6 +208,9 @@ export const useEditorSelectionStyle = ({
       if (textFrameLayouts.length < 1) {
         setSelectionTextStyle(undefined);
         setSelectionParagraphStyle(undefined);
+        setSelectionStyleName(undefined);
+        setSelectionStyleNameMixed(false);
+        setSelectionStyleNameOverride(false);
         setSelectionColumnSetting(undefined);
         setSelectionEditableWidth(undefined);
       } else {
@@ -170,6 +221,7 @@ export const useEditorSelectionStyle = ({
 
         setSelectionTextStyle(nextTextStyle);
         setSelectionParagraphStyle(nextParagraphStyle);
+        recomputeStyleName(textFrameLayouts);
         setSelectionColumnSetting(nextColumnSetting);
         setSelectionEditableWidth(nextEditableWidth);
       }
@@ -189,7 +241,7 @@ export const useEditorSelectionStyle = ({
     return () => {
       manager.removeEventListener('layoutSelectionChange', handleLayoutSelectionChange);
     };
-  }, [editManagerRef, recomputeSelectionFrameStyle, recomputeSelectionImageStyle, recomputeSelectionTdStyle]);
+  }, [editManagerRef, recomputeSelectionFrameStyle, recomputeSelectionImageStyle, recomputeSelectionTdStyle, recomputeStyleName]);
 
   React.useEffect(() => {
     if (!editManagerRef.current) return;
@@ -228,18 +280,30 @@ export const useEditorSelectionStyle = ({
     };
 
     /**
-     * 포커스가 사라지면 런 기반 표시는 무효가 된다 — 선택 상태를
-     * layoutSelectionChange 경로와 동일한 textFrame 기준 계산으로 되돌린다.
+     * 포커스가 바뀌면 frame 기반 참조(styleName)와 run 기반 표시를 재동기화한다.
+     *
+     * - 포커스 획득: 콤보는 포커스 프레임의 styleName을 표시한다 (§6.1 — 텍스트
+     *   편집 모드에서도 참조가 보여야 한다).
+     * - 포커스 해제: 선택 상태를 layoutSelectionChange 경로와 동일한 textFrame
+     *   기준 계산으로 되돌린다.
      */
     const handleFocusChange = (): void => {
-      if (manager.focusedTextFrame) return;
+      const focused = manager.focusedTextFrame;
+      if (focused) {
+        recomputeStyleName([focused]);
+        return;
+      }
       const textFrameLayouts = resolveTextFramesFromLayouts(selectedLayoutsRef.current);
       if (textFrameLayouts.length < 1) {
         setSelectionTextStyle(undefined);
         setSelectionParagraphStyle(undefined);
+        setSelectionStyleName(undefined);
+        setSelectionStyleNameMixed(false);
+        setSelectionStyleNameOverride(false);
       } else {
         setSelectionTextStyle(recomputeSelectionTextStyle(textFrameLayouts));
         setSelectionParagraphStyle(recomputeSelectionParagraphStyle(textFrameLayouts));
+        recomputeStyleName(textFrameLayouts);
       }
     };
 
@@ -249,7 +313,7 @@ export const useEditorSelectionStyle = ({
       manager.removeEventListener('styleChange', handleStyleChange);
       manager.removeEventListener('focusChange', handleFocusChange);
     };
-  }, [editManagerRef]);
+  }, [editManagerRef, recomputeStyleName]);
 
   /**
    * 이미지 편집 모드에서 드래그/리사이즈/속성 변경 시 선택된 이미지의
@@ -279,12 +343,46 @@ export const useEditorSelectionStyle = ({
     };
   }, [editManagerRef, recomputeSelectionImageStyle]);
 
+  /**
+   * applyStyleName이 발화하는 framePropertyChange { property: 'styleName' }를
+   * 구독해 선택된 단락들의 참조 표시를 즉시 재계산한다 — 콤보 표시가
+   * 값 복사가 아닌 실제 참조를 따라가게 한다 (T2).
+   */
+  React.useEffect(() => {
+    if (!editManagerRef.current) return;
+    const manager = editManagerRef.current;
+    const handleFramePropertyChange = (event: EditManagerEvent): void => {
+      if (event.framePropertyDetail?.property !== 'styleName') return;
+      const focused = manager.focusedTextFrame;
+      if (focused) {
+        // 포커스 모드: 포커스 프레임의 참조·오버라이드·유효 스타일을 모두 갱신.
+        recomputeStyleName([focused]);
+        const model = focused.model;
+        if (model) {
+          setSelectionTextStyle(model.getCommonStyleInRange(0, model.plainText.length));
+          setSelectionParagraphStyle({ ...model.effectiveParagraphStyle });
+        }
+        return;
+      }
+      const textFrameLayouts = resolveTextFramesFromLayouts(selectedLayoutsRef.current);
+      recomputeStyleName(textFrameLayouts);
+      // 참조 변경은 유효 스타일도 바꾼다 — 속성 입력란(글꼴·크기·행간)을 즉시 갱신 (§6.2).
+      setSelectionTextStyle(recomputeSelectionTextStyle(textFrameLayouts));
+      setSelectionParagraphStyle(recomputeSelectionParagraphStyle(textFrameLayouts));
+    };
+    manager.addEventListener('framePropertyChange', handleFramePropertyChange);
+    return () => manager.removeEventListener('framePropertyChange', handleFramePropertyChange);
+  }, [editManagerRef, recomputeStyleName]);
+
   return {
     selectedLayouts,
     setSelectedLayouts,
     selectedLayoutsRef,
     selectionTextStyle,
     selectionParagraphStyle,
+    selectionStyleName,
+    selectionStyleNameMixed,
+    selectionStyleNameOverride,
     selectionColumnSetting,
     selectionEditableWidth,
     selectionFrameStyle,
@@ -301,5 +399,7 @@ export const useEditorSelectionStyle = ({
     recomputeSelectionFrameStyle,
     recomputeSelectionImageStyle,
     recomputeSelectionTdStyle,
+    recomputeStyleName,
+    recomputeAllStyles,
   };
 };

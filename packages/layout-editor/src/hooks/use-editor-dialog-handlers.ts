@@ -77,6 +77,8 @@ type UseEditorDialogHandlersOptions = {
   setSelectionTextStyle: (value: Partial<TextStyle> | undefined) => void;
   /** selectionParagraphStyle 갱신 setter. */
   setSelectionParagraphStyle: (value: Partial<ParagraphStyle> | undefined) => void;
+  /** 명명 스타일 참조/오버라이드("+") 재계산 콜백 — 오버라이드 변경 직후 호출. */
+  recomputeStyleName: (textFrames: readonly import('layout-element').LayoutTextFrameElement[]) => void;
   /** selectionColumnSetting 갱신 setter. */
   setSelectionColumnSetting: (value: ColumnSetting | undefined) => void;
   /** selectionEditableWidth 갱신 setter. */
@@ -92,6 +94,8 @@ export type UseEditorDialogHandlersResult = {
   handlePopoverTextStyleChange: (partial: Partial<TextStyle>) => void;
   /** 상단 툴바에서 텍스트 스타일 변경 시 호출 (커서 상태면 pending style로 보관). */
   handleToolbarTextStyleChange: (partial: Partial<TextStyle>) => void;
+  /** 상단 툴바에서 명명 스타일 참조 변경 시 호출 (값 복사 금지 — applyStyleName 위임). */
+  handleStyleNameChange: (name: string | null) => void;
   /** Popover에서 단락 스타일 변경 시 호출. */
   handlePopoverParagraphStyleChange: (partial: Partial<ParagraphStyle>) => void;
   /** Popover에서 단 설정 변경 시 호출. */
@@ -144,6 +148,7 @@ export const useEditorDialogHandlers = ({
   recomputeSelectionImageStyle,
   setSelectionTextStyle,
   setSelectionParagraphStyle,
+  recomputeStyleName,
   setSelectionColumnSetting,
   setSelectionEditableWidth,
   selectedTds,
@@ -169,8 +174,8 @@ export const useEditorDialogHandlers = ({
        // _applyTextFrameLevelStyle이 hasOwnProperty로 명시적 전달을 감지한다.
        // pickDefined가 undefined 값을 제거하면 italic/underline/breakline/outline의
        // 토글 해제가 동작하지 않는다.
-       if (Object.keys(partial as Record<string, unknown>).length < 1) return;
-       manager.applyTextStyle(partial);
+        if (Object.keys(partial as Record<string, unknown>).length < 1) return;
+        manager.applyTextStyle(partial);
       syncPageDataFromElement();
       pushSnapshot();
       const focusedStyle = manager.currentStyle;
@@ -179,8 +184,17 @@ export const useEditorDialogHandlers = ({
           ? focusedStyle.textStyle
           : recomputeSelectionTextStyle(resolveTextFramesFromLayouts(selectedLayouts)),
       );
+      // 오버라이드가 추가/제거되면 "+"(selectionStyleNameOverride)도 즉시 갱신한다.
+      // 포커스 편집 모드(focusedTextFrame !== null)에서는 selectedLayouts가 비어
+      // 있으므로 포커스 프레임을 우선 참조한다 — 빈 배열로 재계산하면 콤보 표시가
+      // undefined로 초기화된다 (§2 경계 조건).
+      const styleTargets =
+        manager.focusedTextFrame !== null
+          ? [manager.focusedTextFrame]
+          : resolveTextFramesFromLayouts(selectedLayouts);
+      recomputeStyleName(styleTargets);
     },
-    [editManagerRef, selectedLayouts, syncPageDataFromElement, pushSnapshot, setSelectionTextStyle],
+    [editManagerRef, selectedLayouts, syncPageDataFromElement, pushSnapshot, setSelectionTextStyle, recomputeStyleName],
   );
 
   /**
@@ -224,6 +238,27 @@ export const useEditorDialogHandlers = ({
   );
 
   /**
+   * 상단 툴바에서 명명 스타일 참조를 변경한다.
+   *
+   * 값 복사가 아니라 `EditManager.applyStyleName`(참조 기록/소거)을 위임한다.
+   * 참조 변경은 프레임 속성이므로 런 맵·커서 상태와 무관하다 (T2).
+   *
+   * @param name - 스타일 이름. `null`이면 [스타일없음](참조 소거).
+   * @returns 반환값 없음 — 적용 결과는 framePropertyChange 구독으로 반영됨
+   * @throws 발생시키지 않음 — EditManager 미연결이면 조기 반환
+   */
+  const handleStyleNameChange = React.useCallback(
+    (name: string | null): void => {
+      const manager = editManagerRef.current;
+      if (!manager) return;
+      manager.applyStyleName(name);
+      syncPageDataFromElement();
+      pushSnapshot();
+    },
+    [editManagerRef, syncPageDataFromElement, pushSnapshot],
+  );
+
+  /**
    * Popover/툴바에서 단락 스타일 변경 시 호출된다.
    *
    * 툴바 동기화 소스는 텍스트 스타일 핸들러와 동일하게 포커스 여부로 결정한다:
@@ -240,7 +275,7 @@ export const useEditorDialogHandlers = ({
        if (!manager) return;
        // pickDefined 사용 금지 — 이유는 handlePopoverTextStyleChange와 동일
        if (Object.keys(partial as Record<string, unknown>).length < 1) return;
-       manager.applyTextStyle({}, partial);
+        manager.applyTextStyle({}, partial);
       syncPageDataFromElement();
       pushSnapshot();
       const focusedStyle = manager.currentStyle;
@@ -249,8 +284,15 @@ export const useEditorDialogHandlers = ({
           ? focusedStyle.paragraphStyle
           : recomputeSelectionParagraphStyle(resolveTextFramesFromLayouts(selectedLayouts)),
       );
+      // 문단 오버라이드(lineGap/textAlign 등)가 추가/제거되면 "+"도 즉시 갱신한다.
+      // 포커스 편집 모드에서는 selectedLayouts가 비므로 포커스 프레임을 우선 참조한다.
+      const styleTargets =
+        manager.focusedTextFrame !== null
+          ? [manager.focusedTextFrame]
+          : resolveTextFramesFromLayouts(selectedLayouts);
+      recomputeStyleName(styleTargets);
     },
-    [editManagerRef, selectedLayouts, syncPageDataFromElement, pushSnapshot, setSelectionParagraphStyle],
+    [editManagerRef, selectedLayouts, syncPageDataFromElement, pushSnapshot, setSelectionParagraphStyle, recomputeStyleName],
   );
 
   const handlePopoverColumnSettingChange = React.useCallback(
@@ -356,6 +398,7 @@ export const useEditorDialogHandlers = ({
   return {
     handlePopoverTextStyleChange,
     handleToolbarTextStyleChange,
+    handleStyleNameChange,
     handlePopoverParagraphStyleChange,
     handlePopoverColumnSettingChange,
     handlePopoverFrameStyleChange,

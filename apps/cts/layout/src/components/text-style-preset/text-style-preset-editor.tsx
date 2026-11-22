@@ -182,6 +182,13 @@ export function TextStylePresetEditor({
             {fieldErrors.name && (
               <p className="text-sm text-destructive">{fieldErrors.name.join(', ')}</p>
             )}
+            {mode === 'edit' && (
+              <p className="text-xs text-amber-600">
+                이름을 변경하면 이 이름을 참조하던 문서는 스타일 연결이 끊깁니다
+                (사실상 새 스타일 생성 + 기존 삭제). 문서를 다시 열어 스타일을
+                재적용해야 합니다.
+              </p>
+            )}
           </div>
           <div className="grid gap-2">
             <Label htmlFor="preset-sort">정렬 순서</Label>

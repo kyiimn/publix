@@ -299,7 +299,7 @@ function TextStylePresetPage(): React.ReactElement {
       } else if (mode === 'edit' && selectedUid) {
         await fetchApi<TextStylePresetResponse>(`/admin/text-style-preset/${selectedUid}`, {
           method: 'PATCH',
-          body: JSON.stringify({ data: payloadData, sort: form.sort, isUse: form.isUse }),
+          body: JSON.stringify({ name: form.name.trim(), data: payloadData, sort: form.sort, isUse: form.isUse }),
         });
       }
       await refreshData();

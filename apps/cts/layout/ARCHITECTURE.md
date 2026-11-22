@@ -86,6 +86,27 @@ Every component/icon directory exposes an `index.ts` barrel as its single import
 
 ---
 
+## Named Style (명명 스타일 — 호스트 소유분)
+
+명명 스타일의 엔진·편집기 계약은 `packages/layout-element/docs/NAMED_STYLE.md`가 단일 소스다. 이 앱은 호스트 소유분을 담당한다:
+
+### 재주입 (host-wins, 로드 시 1회)
+
+- `injectHostStyleResources(pageData)`(`src/routes/editor/{-$uid}.tsx`) — `EditorResourceRegistry.loadStylePresets()`/`loadColors()`를 로드해 `applyStyleResources(pageData, styles, colors)`로 문서에 전면 기록. `openLayout`과 개판(`handleCopyToEdition`) 양쪽이 공용 호출.
+- 프리셋 → 정의 매핑: `{ uid, name, sort, textStyle, paragraphStyle }` → `NamedStyleDefinition`(`uid`는 버린다). `layout-loader.ts`의 `loadStylePresets`가 `sort`를 포함한다.
+
+### 편집 중 실시간 반영 (focus/visibilitychange)
+
+- 어드민(다른 탭/창)에서 스타일·색을 수정하고 편집 탭으로 복귀하면, `window focus`/`visibilitychange` 감지 시 `loadStylePresets()`/`loadColors()` 재조회 + `ColorRegistry.getInstance().init()` 재로드 후 `editorRef.current?.updateStyleResources(styles, colors)` 호출.
+- `updateStyleResources`는 전체 재주입이 아니라 `styles`/`colors`만 교체하므로 undo/redo·포커스·커서가 보존된다(엔진 `LayoutDocumentElement.updateStyleResources` → 에디터 `LayoutEditorHandle.updateStyleResources`).
+
+### 어드민 이름 편집 경고 (§10.1)
+
+- 스타일 이름은 참조 토큰이라 **불변**이 원칙. `text-style-preset-editor.tsx` 편집 모드에서 이름 변경 시 "기존 문서의 스타일 연결이 끊긴다"는 경고 문구를 표시한다.
+- `routes/admin/text-style-preset/index.tsx`의 PATCH body에 `name: form.name.trim()` 포함(이름 수정이 서버에 전달되도록).
+
+---
+
 ## Decisions Log
 
 | Date | Decision | Reason |

@@ -189,6 +189,7 @@ export const registerLayoutLoaders = (): void => {
         ? data.items.map((p) => ({
             uid: p.uid,
             name: p.name,
+            sort: p.sort,
             textStyle: p.data.textStyle,
             paragraphStyle: p.data.paragraphStyle,
           }))

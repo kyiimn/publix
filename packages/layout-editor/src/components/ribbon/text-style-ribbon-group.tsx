@@ -24,6 +24,7 @@ import {
 } from '@publix/ui';
 import { useUnits } from '../../contexts/unit-context';
 import { getShortcutMetricSteps } from '../../lib/units';
+import { styleNamesEqual } from '../util/layout-editor-utils';
 import { DEFAULT_FONT_SIZE, type TextStyle, type ParagraphStyle, type TextAlign, type VerticalAlign } from 'layout-element/react';
 import {
   FormatAlignCenter,
@@ -42,7 +43,6 @@ import {
 } from '@mui/icons-material';
 import { FONT_WEIGHT_OPTIONS, extractHangingState, mergeHangingState } from '../text-style/text-style';
 import { getColorHex, type RibbonColorOption, type RibbonFontOption } from './shared';
-import type { RibbonStylePresetOption } from './shared';
 import {
   HangLineEndForcedIcon,
   HangLineEndNoneIcon,
@@ -212,36 +212,6 @@ function AdjustableTooltipContent({
   );
 }
 
-/**
- * 프리셋에 정의된 모든 필드가 현재 스타일과 일치하는지 검사한다.
- * 프리셋에 없는 필드는 비교에서 제외한다 — 프리셋은 부분 스타일이므로
- * "프리셋 ⊆ 현재 값"이면 매칭으로 본다. 정의된 필드가 없는 구분
- * (예: 프리셋의 `paragraphStyle: {}`)은 비교 대상이 아니므로 true다.
- *
- * 수치는 오차 허용(1e-6) 비교를 한다 — UI 입력을 거치며 부동소수점
- * 오차가 생길 수 있기 때문이다 (예: 16.93Q 변환 후 재변환 값).
- *
- * @param presetStyle - 프리셋 부분 스타일 (엔진 저장값)
- * @param currentStyle - 현재 스타일 (엔진 저장값, undefined 허용)
- * @returns 프리셋의 모든 정의 필드가 일치하면 true. 프리셋에 정의 필드가 없으면 true
- */
-const matchesPresetStyle = <T extends object>(
-  presetStyle: T | undefined,
-  currentStyle: T | undefined,
-): boolean => {
-  if (presetStyle === undefined) return true;
-  const keys = (Object.keys(presetStyle) as (keyof T)[]).filter((k) => presetStyle[k] !== undefined);
-  if (keys.length === 0) return true;
-  return keys.every((k) => {
-    const expected = presetStyle[k];
-    const actual = currentStyle?.[k];
-    if (typeof expected === 'number' && typeof actual === 'number') {
-      return Math.abs(expected - actual) < 1e-6;
-    }
-    return actual === expected;
-  });
-};
-
 type TextStyleRibbonGroupProps = {
   textStyle: PartialTextStyle | undefined;
   onTextStyleChange: (style: PartialTextStyle) => void;
@@ -254,8 +224,16 @@ type TextStyleRibbonGroupProps = {
   fontOptions: RibbonFontOption[];
   /** 공유 색상 옵션 (EditorRibbon에서 로드). */
   colorOptions: RibbonColorOption[];
-  /** 스타일 프리셋 옵션 (EditorRibbon에서 로드). 선택 시 전체 스타일이 일괄 적용된다. */
-  stylePresetOptions: RibbonStylePresetOption[];
+  /** 스타일 옵션 (문서 임베드 `styles`에서 파생 — 단일 소스 §6.1). 이름이 참조 토큰이다. */
+  styleOptions: { value: string; label: string }[];
+  /** 선택된 단락의 명명 스타일 참조 (4상태: undefined=선택없음, null=참조없음, string=동일 참조). */
+  styleName: string | null | undefined;
+  /** 선택 단락의 참조가 서로 다른지 여부 (혼합 — 공백 placeholder). */
+  styleNameMixed: boolean;
+  /** 참조된 프레임에 로컬 오버라이드(textStyle/paragraphStyle 필드)가 있는지 ("+" 표시). */
+  styleNameOverride: boolean;
+  /** 명명 스타일 참조를 기록/소거한다 (값 복사 금지 — T2). null이면 [스타일없음]. */
+  onStyleNameChange: (name: string | null) => void;
   /** Select 드롭다운 닫힘 시 편집 포커스 복원 콜백. 미지정 시 복원하지 않는다. */
   onSelectClose?: () => void;
 };
@@ -269,7 +247,11 @@ const TextStyleRibbonGroupImpl = ({
   selectionKey,
   fontOptions,
   colorOptions,
-  stylePresetOptions,
+  styleOptions,
+  styleName,
+  styleNameMixed,
+  styleNameOverride,
+  onStyleNameChange,
   onSelectClose,
 }: TextStyleRibbonGroupProps): React.ReactElement => {
   const unitContext = useUnits();
@@ -295,11 +277,40 @@ const TextStyleRibbonGroupImpl = ({
   const fontSizeUiStep = unitContext.fontSizeToUi(shortcutSteps.fontSize);
   const letterSpacingUiStep = unitContext.letterSpacingToUi(shortcutSteps.letterSpacing);
 
-  /** 현재 스타일과 매칭되는 프리셋 — 프리셋에 정의된 모든 필드가 일치하면 선택된 것으로 표시 */
-  const matchedPreset = React.useMemo(
-    () => stylePresetOptions.find((p) => matchesPresetStyle(p.textStyle, textStyleProp) && matchesPresetStyle(p.paragraphStyle, paragraphStyleProp)),
-    [stylePresetOptions, textStyleProp, paragraphStyleProp],
-  );
+  /**
+   * 콤보 표시 옵션 — 참조 이름에 오버라이드 시 "+"를 붙인다.
+   * D′(dangling): 참조 이름이 레지스트리에 없으면 원 이름을 유지하며
+   * 경고 라벨로 표시한다 (§4.4·§6.1 — placeholder 치환 금지).
+   * "+"·매칭은 §7.5 정규화(`styleNamesEqual`)를 써서 "Body" ≡ "body"가 일관된다.
+   */
+  const displayStyleOptions = React.useMemo(() => {
+    const base = styleOptions.map((o) => ({
+      value: o.value,
+      label: (styleNameOverride && styleName !== undefined && styleName !== null && styleNamesEqual(o.value, styleName)) ? `${o.label}+` : o.label,
+    }));
+    if (
+      styleName !== undefined
+      && styleName !== null
+      && !styleNameMixed
+      && !styleOptions.some((o) => styleNamesEqual(o.value, styleName))
+    ) {
+      base.push({ value: styleName, label: `${styleName} ⚠ (찾을 수 없음)` });
+    }
+    return base;
+  }, [styleOptions, styleNameOverride, styleName, styleNameMixed]);
+
+  /**
+   * 콤보 value — 정규화 매칭으로 레지스트리 옵션의 실제 value로 정규화한다.
+   * `RibbonComboBox`가 `o.value === value`(엄격 일치)로 찾으므로, 프레임의
+   * `styleName`이 대소문자/공백만 다른 경우(`"body"` vs `"Body"`)에도 옵션을
+   * 찾을 수 있게 한다 (§7.5).
+   */
+  const comboStyleValue = React.useMemo(() => {
+    if (styleNameMixed) return '';
+    if (styleName === undefined || styleName === null) return null;
+    const matched = styleOptions.find((o) => styleNamesEqual(o.value, styleName));
+    return matched?.value ?? styleName;
+  }, [styleOptions, styleName, styleNameMixed]);
 
   const [textTypingState, setTextTypingState] = React.useState<TextTypingState>(() =>
     extractTextTypingState(textStyleProp, unitContext),
@@ -383,22 +394,15 @@ const TextStyleRibbonGroupImpl = ({
       <RibbonGroup label="스타일">
         <RibbonStack>
           <RibbonRow>
-            {/* 스타일 프리셋 — 선택 시 프리셋의 전체 텍스트/문단 스타일 일괄 적용.
-                현재 값이 프리셋과 매칭되면 해당 프리셋이 선택된 것으로 표시된다.
-                프리셋이 없어도 항상 표시한다. */}
+            {/* 스타일 참조 콤보 — 문서 임베드 styles에서 파생(§6.1). [스타일없음]은
+                단일 선택이든 다중 선택이든 항상 선택 가능해야 한다 (S7). */}
             <RibbonComboBox
-              value={matchedPreset?.uid ?? null}
-              onValueChange={(v) => {
-                if (v === null) return;
-                const preset = stylePresetOptions.find((p) => p.uid === v);
-                if (!preset) return;
-                onTextStyleChange(preset.textStyle);
-                onParagraphStyleChange(preset.paragraphStyle);
-              }}
-              options={stylePresetOptions.map((p) => ({ value: p.uid, label: p.name }))}
-              nullable={showNullOption}
-              nullLabel="선택안함"
-              placeholder="스타일"
+              value={comboStyleValue}
+              onValueChange={(v) => onStyleNameChange(v)}
+              options={displayStyleOptions}
+              nullable={true}
+              nullLabel="[스타일없음]"
+              placeholder={styleNameMixed ? '' : '스타일'}
               disabled={textStyleDisabled}
               onOpenChange={handleSelectOpenChange}
               onMouseDown={preventFocus}
