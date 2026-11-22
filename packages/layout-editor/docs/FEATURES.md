@@ -13,16 +13,18 @@ export type LayoutEditorFeatures = {
   pages?: boolean;
   /** 걸침 프레임(cross-page span): 관련 UI + 엔진 crossPageSpan 플래그. */
   crossPageSpan?: boolean;
+  /** 재단 여백(bleed) 편집 UI — 면설정/면추가 다이얼로그 bleed 섹션·미리보기 밴드. */
+  bleed?: boolean;
 };
 
-/** 신문편집 프로파일 — DTP용 페이지·걸침 기능 OFF. */
-export const NEWSPAPER_PROFILE: LayoutEditorFeatures = { pages: false, crossPageSpan: false };
+/** 신문편집 프로파일 — DTP용 페이지·걸침·bleed 기능 OFF. */
+export const NEWSPAPER_PROFILE: LayoutEditorFeatures = { pages: false, crossPageSpan: false, bleed: false };
 
 /** DTP 프로파일 — 전체 기능 ON. */
-export const DTP_PROFILE: LayoutEditorFeatures = { pages: true, crossPageSpan: true };
+export const DTP_PROFILE: LayoutEditorFeatures = { pages: true, crossPageSpan: true, bleed: true };
 
 /** 기본값 — 현행 동작 유지(전부 ON). 호스트가 프로파일을 명시 전달할 때까지의 하위호환 기본값. */
-export const DEFAULT_FEATURES: LayoutEditorFeatures = { pages: true, crossPageSpan: true };
+export const DEFAULT_FEATURES: LayoutEditorFeatures = { pages: true, crossPageSpan: true, bleed: true };
 
 /** 수신 features를 기본값과 병합해 확정 피처 집합을 만든다 — 유일한 병합 지점. */
 export const resolveFeatures = (features?: LayoutEditorFeatures): Required<LayoutEditorFeatures> => ({
@@ -46,8 +48,11 @@ export const resolveFeatures = (features?: LayoutEditorFeatures): Required<Layou
 | `pages` | 사이드바 `'page'` 등록 탭·패널 | `features.pages === false`면 렌더에서 제외. 복원된 `sidebarTab === 'page'`가 없으면 기본 탭 폴백 ([`PANEL_REGISTRY.md`](./PANEL_REGISTRY.md) §3) |
 | `pages` | 면 추가·제거·순서변경·면번호 진입 UI(리본/컨텍스트 메뉴 버튼) | 해당 상태를 여는 **버튼/메뉴 아이템**만 비노출(다이얼로그 컴포넌트는 잔류) |
 | `crossPageSpan` | 걸침 생성/편집 진입 UI(컨텍스트 메뉴·리본) | 엔진 플래그를 안 읽는 진입 UI만 개별 게이팅 |
+| `bleed` | 면설정/면추가 다이얼로그 bleed 섹션 | `features.bleed === false`면 섹션 비노출. **데이터는 게이트하지 않는다** — 이미 기록된 bleed의 렌더·가이드·인쇄는 그대로 동작 |
 
 **전수 원칙**: 기능 OFF는 "진입점 비노출"로 충분하다(내부 함수·다이얼로그 코드는 잔류).
+단 `bleed`는 **엔진 플래그가 아니라 문서 데이터**다(`crossPageSpan`과 다름) — OFF는 편집
+진입점 비노출만 담당하고, 데이터·렌더·인쇄를 숨기거나 소거하지 않는다.
 
 ## 4. 게이팅 구현 규칙
 

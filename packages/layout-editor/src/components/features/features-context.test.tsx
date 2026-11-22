@@ -16,7 +16,7 @@ describe('useEditorFeatures', () => {
         <Probe />
       </FeaturesProvider>,
     );
-    expect(features).toEqual({ pages: false, crossPageSpan: true });
+    expect(features).toEqual({ pages: false, crossPageSpan: true, bleed: true });
   });
 
   it('returns defaults outside a provider without throwing', () => {
@@ -26,6 +26,6 @@ describe('useEditorFeatures', () => {
       return <span />;
     }
     render(<Probe />);
-    expect(features).toEqual({ pages: true, crossPageSpan: true });
+    expect(features).toEqual({ pages: true, crossPageSpan: true, bleed: true });
   });
 });

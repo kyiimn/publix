@@ -438,6 +438,7 @@ Before marking any endpoint implementation as complete, the implementing agent M
 | **Reserved — type label** | `99998` | Edit mode type label | `Z_INDEX_TYPE_LABEL` |
 | **Reserved — insert preview** | `99997` | Insert mode drag preview | `Z_INDEX_INSERT_PREVIEW` |
 | **Reserved — text editing textarea** | `9999` | Textarea for IME input | `Z_INDEX_TEXTAREA` |
+| **Layout data — bleed guide** | `0` | 페이지 배경 레벨 bleed 가이드 라인 (콘텐츠 아래) | `Z_INDEX_BLEED_GUIDE` |
 | **Unused** | `90001` ~ `99996` | Forbidden (reserved for future use) | — |
 | **Unused** | `100000+` | Forbidden | — |
 
@@ -450,6 +451,7 @@ export const Z_INDEX_RESIZE_HANDLE = 99999; // resize handle
 export const Z_INDEX_TYPE_LABEL = 99998;    // type label
 export const Z_INDEX_INSERT_PREVIEW = 99997; // insert preview overlay
 export const Z_INDEX_TEXTAREA = 9999;        // text editing textarea (IME)
+export const Z_INDEX_BLEED_GUIDE = 0;        // bleed 가이드 라인 (페이지 배경 레벨 — 콘텐츠 아래)
 ```
 
 ### Render z-index shift (단조 +1)

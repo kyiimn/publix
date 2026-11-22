@@ -82,6 +82,7 @@ describe('cross-page span print snippet rendering', () => {
     const snippet = (deltaXMm: number): PagePostData => ({
       widthMm: 190,
       heightMm: 260,
+      bleedMm: { left: 0, top: 0, right: 0, bottom: 0 },
       postData: [],
       crossPageSnippets: [{
         frameId: 'snippet-frame',
@@ -185,7 +186,9 @@ describe('cross-page span print — real document end-to-end', () => {
     });
 
     const collected: PagePostData[] = [];
-    for await (const pagePost of pages) collected.push(pagePost);
+    for await (const pagePost of pages) {
+      if (!('kind' in pagePost)) collected.push(pagePost);
+    }
 
     expect(collected).toHaveLength(2);
     const p1 = collected[0]!;
@@ -270,7 +273,9 @@ describe('cross-page span print — 회전 프레임은 descriptor 없이 걸침
 
     const { pages } = await extractPostData({ documentData, fonts: [FONT_ENTRY], colorSet: {} });
     const collected: PagePostData[] = [];
-    for await (const pagePost of pages) collected.push(pagePost);
+    for await (const pagePost of pages) {
+      if (!('kind' in pagePost)) collected.push(pagePost);
+    }
 
     expect(collected).toHaveLength(2);
     // b안(2026-11-10): 회전 프레임도 descriptor 기반 걸침으로 단일화 — descriptor 없는

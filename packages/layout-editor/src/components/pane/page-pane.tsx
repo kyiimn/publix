@@ -30,6 +30,10 @@ export type PagePaneProps = {
   pageStart: 'left' | 'right';
   /** 펼침면 구성 페이지 수 변경 핸들러 — 문서 spreadPages를 갱신한다. */
   onSpreadPagesChange: (spreadPages: number) => void;
+  /** 출력 모드 (문서 outputMode — 단일 소스, T10). */
+  outputMode: 'pages' | 'spreads';
+  /** 출력 모드 변경 핸들러 — 문서 outputMode를 갱신한다. */
+  onOutputModeChange: (mode: 'pages' | 'spreads') => void;
   /** 빈 슬롯(ghost) 셀의 종횡비(h/w). 문서 기준 크기에서 계산해 전달한다. */
   ghostAspect: number;
   /** 포커스 페이지 id. */
@@ -216,6 +220,8 @@ export const PagePane = ({
   spreadPages,
   pageStart,
   onSpreadPagesChange,
+  outputMode,
+  onOutputModeChange,
   ghostAspect,
   activePageId,
   selectedPageIds,
@@ -245,6 +251,14 @@ export const PagePane = ({
       .sort((a, b) => a - b)
       .map((value) => ({ value: String(value), label: value === 1 ? '단면' : `${value}면` }));
   }, [spreadPages]);
+
+  const outputModeItems = React.useMemo(
+    () => [
+      { value: 'pages', label: '면 단위' },
+      { value: 'spreads', label: '스프레드' },
+    ],
+    [],
+  );
 
   const rootRef = React.useRef<HTMLDivElement>(null);
 
@@ -559,6 +573,23 @@ export const PagePane = ({
             </SelectTrigger>
             <SelectContent>
               {spreadItems.map((item) => (
+                <SelectItem key={item.value} value={item.value}>
+                  {item.label}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+          <Label htmlFor="page-pane-output-mode" className="text-xs text-muted-foreground">출력</Label>
+          <Select
+            value={outputMode}
+            items={outputModeItems}
+            onValueChange={(value): void => onOutputModeChange(value as 'pages' | 'spreads')}
+          >
+            <SelectTrigger id="page-pane-output-mode" size="sm" className="h-6 w-[5.5rem]">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              {outputModeItems.map((item) => (
                 <SelectItem key={item.value} value={item.value}>
                   {item.label}
                 </SelectItem>

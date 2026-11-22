@@ -66,6 +66,10 @@ export type PageAddSpec = {
   paddingRight: number;
   paddingBottom: number;
   paddingLeft: number;
+  bleedTop: number;
+  bleedRight: number;
+  bleedBottom: number;
+  bleedLeft: number;
   columns: number[];
   gap: number;
   paragraphStyle: ParagraphStyle;
@@ -80,6 +84,10 @@ export type PageAddDefaults = {
   paddingRight: number;
   paddingBottom: number;
   paddingLeft: number;
+  bleedTop: number;
+  bleedRight: number;
+  bleedBottom: number;
+  bleedLeft: number;
   columns: number[];
   gap: number;
   paragraphStyle: ParagraphStyle;

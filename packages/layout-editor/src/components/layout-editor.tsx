@@ -48,7 +48,7 @@ import {
   PageNumberSingleDialog,
   PageRemoveConfirm,
 } from './dialog';
-import type { PageAddSpec, PageAddDefaults, PageNumberSingleTarget } from './dialog';
+import type { PageAddSpec, PageAddDefaults, PageNumberSingleTarget, BleedSetting } from './dialog';
 import type { ColumnSetting } from './frame/column-setting';
 import { computeEqualColumnWidths } from './frame/column-setting';
 import type { TextStyleSetting, ParagraphStyleSetting } from './text-style/text-style';
@@ -323,6 +323,10 @@ const buildPageAddDefaults = (doc: DocumentData): PageAddDefaults => {
     paddingRight: doc.paddingRight ?? 0,
     paddingBottom: doc.paddingBottom ?? 0,
     paddingLeft: doc.paddingLeft ?? 0,
+    bleedTop: doc.bleedTop ?? 0,
+    bleedRight: doc.bleedRight ?? 0,
+    bleedBottom: doc.bleedBottom ?? 0,
+    bleedLeft: doc.bleedLeft ?? 0,
     columns: Array.isArray(columns) ? [...columns] : computeEqualColumnWidths(contentWidth, columns, numericGap),
     gap: numericGap,
     paragraphStyle: doc.paragraphStyle,
@@ -426,6 +430,10 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
   const paddingBottom = pageData.paddingBottom ?? 0;
   const paddingLeft = pageData.paddingLeft ?? 0;
   const paddingRight = pageData.paddingRight ?? 0;
+  const bleedTop = pageData.bleedTop ?? 0;
+  const bleedRight = pageData.bleedRight ?? 0;
+  const bleedBottom = pageData.bleedBottom ?? 0;
+  const bleedLeft = pageData.bleedLeft ?? 0;
   const previewRef = React.useRef<HTMLDivElement>(null);
   const previewScrollRef = React.useRef<HTMLDivElement>(null);
   const toolbarRef = React.useRef<HTMLDivElement>(null);
@@ -439,6 +447,10 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
     paddingRight: number;
     paddingBottom: number;
     paddingLeft: number;
+    bleedTop: number;
+    bleedRight: number;
+    bleedBottom: number;
+    bleedLeft: number;
   } | null>(null);
   /**
    * 면 설정 다이얼로그의 적용 대상 페이지 id 목록.
@@ -1251,6 +1263,14 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
     manager.showPlaceholderBorders = showPlaceholderBorders;
   }, [showPlaceholderBorders]);
 
+  // "안내선 표시" 토글은 bleed 가이드 라인 표시도 함께 제어한다 (§4.4).
+  // off면 가이드 라인만 숨고 bleed 콘텐츠 표시(containment 완화)는 유지된다 (T3).
+  React.useEffect(() => {
+    const doc = layoutPageRef.current;
+    if (!doc) return;
+    doc.bleedGuideVisible = showPlaceholderBorders;
+  }, [showPlaceholderBorders]);
+
   React.useEffect(() => {
     if (!editManagerForProvider) return;
     editManagerForProvider.showThreadConnectors = showThreadConnectors;
@@ -1806,7 +1826,7 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
   }, []);
 
   const handlePageSettingConfirm = React.useCallback(
-    (column: ColumnSetting, text: TextStyleSetting, textFrame: ParagraphStyleSetting): void => {
+    (column: ColumnSetting, text: TextStyleSetting, textFrame: ParagraphStyleSetting, bleed: BleedSetting): void => {
       setColumnSetting(column);
       setTextStyle(text);
       setParagraphStyle(textFrame);
@@ -1836,6 +1856,10 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
         page.gap = column.gap;
         page.paragraphStyle = { ...textFrame } as ParagraphStyle;
         page.textStyle = { ...text } as TextStyle;
+        page.bleedTop = bleed.top;
+        page.bleedRight = bleed.right;
+        page.bleedBottom = bleed.bottom;
+        page.bleedLeft = bleed.left;
       }
 
       const currentData = readElementDataSafe(element);
@@ -1862,6 +1886,27 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
     if ((current.spreadPages ?? 1) === value) return;
     applyProgressiveRendering(element, current);
     element.data = { ...current, spreadPages: value };
+    const applied = readElementDataSafe(element);
+    lastSyncedElementDataRef.current = applied;
+    setDocumentData(applied);
+    pushSnapshot(applied);
+    onDirtyChange?.();
+  }, [readElementDataSafe, pushSnapshot, onDirtyChange]);
+
+  /**
+   * 문서 출력 모드(pages ↔ spreads) 변경 — 문서 속성 단일 소스(T10).
+   *
+   * `outputMode`는 렌더에 영향을 주지 않는 인쇄 전용 필드다. `spreadPages`
+   * 변경과 동일한 수렴 경로(flush-then-read → 재주입 → 재읽기 → pushSnapshot)를
+   * 따른다 — 재주입 후 `layout()` 재실행은 무해하며 별도 렌더 분기를 만들지 않는다.
+   */
+  const handleOutputModeChange = React.useCallback((mode: 'pages' | 'spreads'): void => {
+    const element = layoutPageRef.current;
+    if (!element) return;
+    const current = readElementDataSafe(element);
+    if ((current.outputMode ?? 'pages') === mode) return;
+    applyProgressiveRendering(element, current);
+    element.data = { ...current, outputMode: mode };
     const applied = readElementDataSafe(element);
     lastSyncedElementDataRef.current = applied;
     setDocumentData(applied);
@@ -1939,6 +1984,10 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
       paddingRight: spec.paddingRight,
       paddingBottom: spec.paddingBottom,
       paddingLeft: spec.paddingLeft,
+      ...(spec.bleedTop > 0 && { bleedTop: spec.bleedTop }),
+      ...(spec.bleedRight > 0 && { bleedRight: spec.bleedRight }),
+      ...(spec.bleedBottom > 0 && { bleedBottom: spec.bleedBottom }),
+      ...(spec.bleedLeft > 0 && { bleedLeft: spec.bleedLeft }),
       columns: spec.columns,
       gap: spec.gap,
       paragraphStyle: spec.paragraphStyle,
@@ -2170,14 +2219,17 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
     layoutPageRef.current = el;
     // 출시 배선: 걸침 프레임 피처를 피처 구성에 따라 활성화한다.
     // 플래그 OFF면 다중 면 걸침 렌더·편집·속성 UI가 전부 비활성화된다.
-    if (el) el.crossPageSpan = resolvedFeatures.crossPageSpan === true;
+    if (el) {
+      el.crossPageSpan = resolvedFeatures.crossPageSpan === true;
+      el.bleedGuideVisible = showPlaceholderBorders;
+    }
     const manager = el?.editManager ?? null;
     editManagerRef.current = manager;
     if (lastEditManagerRef.current !== manager) {
       lastEditManagerRef.current = manager;
       setEditManagerForProvider(manager);
     }
-  }, [resolvedFeatures.crossPageSpan]);
+  }, [resolvedFeatures.crossPageSpan, showPlaceholderBorders]);
   const handlePositionChange = React.useCallback(
     (position: FramePosition): void => {
       handlePopoverFrameStyleChange({ position });
@@ -2219,6 +2271,10 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
         paddingRight: pageDoc.paddingRight ?? 0,
         paddingBottom: pageDoc.paddingBottom ?? 0,
         paddingLeft: pageDoc.paddingLeft ?? 0,
+        bleedTop: pageDoc.bleedTop ?? 0,
+        bleedRight: pageDoc.bleedRight ?? 0,
+        bleedBottom: pageDoc.bleedBottom ?? 0,
+        bleedLeft: pageDoc.bleedLeft ?? 0,
       });
     }
     setPageSettingOpen(true);
@@ -2432,6 +2488,8 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
                 spreadPages: pageData.spreadPages ?? 1,
                 pageStart: pageData.pageStart ?? 'right',
                 onSpreadPagesChange: handleSpreadPagesChange,
+                outputMode: pageData.outputMode ?? 'pages',
+                onOutputModeChange: handleOutputModeChange,
                 ghostAspect: pageData.width > 0 ? pageData.height / pageData.width : 1,
                 activePageId,
                 selectedPageIds,
@@ -2478,6 +2536,10 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
             paddingBottom={pageSettingTarget?.paddingBottom ?? paddingBottom}
             paddingLeft={pageSettingTarget?.paddingLeft ?? paddingLeft}
             paddingRight={pageSettingTarget?.paddingRight ?? paddingRight}
+            bleedTop={pageSettingTarget?.bleedTop ?? bleedTop}
+            bleedRight={pageSettingTarget?.bleedRight ?? bleedRight}
+            bleedBottom={pageSettingTarget?.bleedBottom ?? bleedBottom}
+            bleedLeft={pageSettingTarget?.bleedLeft ?? bleedLeft}
           />
         )}
 

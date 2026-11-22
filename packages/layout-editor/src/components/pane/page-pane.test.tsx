@@ -32,6 +32,8 @@ const renderPane = (): HTMLElement => {
       spreadPages={1}
       pageStart="left"
       onSpreadPagesChange={(): void => undefined}
+      outputMode="pages"
+      onOutputModeChange={(): void => undefined}
       ghostAspect={1.41}
       activePageId="p1"
       selectedPageIds={['p1']}

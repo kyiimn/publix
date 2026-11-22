@@ -7,6 +7,7 @@ import {
   FontLoaderEngineImpl,
   ColorRegistryEngineImpl,
   normalizeDocumentData,
+  resolveEffectiveBleed,
   type DocumentData,
   type FrameData,
   type ImageData,
@@ -372,7 +373,7 @@ const extractPostDataLegacyPipeline = async (
     engine.childrenData = page.children ?? [];
     await engine.prepareImageDecoder();
     engine.layout();
-    result.push({ widthMm: page.width, heightMm: page.height, postData: engine.printPostData });
+    result.push({ widthMm: page.width, heightMm: page.height, bleedMm: resolveEffectiveBleed(page), postData: engine.printPostData });
   }
   return { pages: result };
 };
@@ -389,7 +390,7 @@ const collectPages = async (run: Promise<ExtractPostDataResult>): Promise<PagePo
   const { pages } = await run;
   const collected: PagePostData[] = [];
   for await (const page of pages) {
-    collected.push(page);
+    if (!('kind' in page)) collected.push(page);
   }
   return collected;
 };

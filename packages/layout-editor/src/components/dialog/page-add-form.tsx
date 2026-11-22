@@ -28,6 +28,7 @@ import {
   PAPER_SIZE_PRESETS,
   findPresetName,
 } from '../frame/paper-size';
+import { useEditorFeatures } from '../features/features-context';
 
 /** 페이지 추가 폼의 편집 상태. `columns` 배열은 단 수와 별도로 보존된다. */
 export type PageAddFormValues = {
@@ -39,6 +40,10 @@ export type PageAddFormValues = {
   paddingRight: number;
   paddingBottom: number;
   paddingLeft: number;
+  bleedTop: number;
+  bleedRight: number;
+  bleedBottom: number;
+  bleedLeft: number;
   gap: number;
   columnCount: number;
   columnWidths: number[];
@@ -71,6 +76,13 @@ const PADDING_FIELDS = [
   { key: 'paddingRight', label: '우측 여백', id: 'page-add-padding-right' },
 ] as const;
 
+const BLEED_FIELDS = [
+  { key: 'bleedTop', label: '상단 도련', id: 'page-add-bleed-top' },
+  { key: 'bleedBottom', label: '하단 도련', id: 'page-add-bleed-bottom' },
+  { key: 'bleedLeft', label: '좌측 도련', id: 'page-add-bleed-left' },
+  { key: 'bleedRight', label: '우측 도련', id: 'page-add-bleed-right' },
+] as const;
+
 /**
  * 페이지 추가 사양 입력 폼.
  *
@@ -95,6 +107,7 @@ export const PageAddForm = ({
   colorOptions,
   pageNumberError,
 }: PageAddFormProps): React.ReactElement => {
+  const { bleed: bleedEnabled } = useEditorFeatures();
   const presetLabel = preset === CUSTOM_PRESET_VALUE
     ? '사용자 정의'
     : (() => {
@@ -208,6 +221,25 @@ export const PageAddForm = ({
             </div>
           ))}
         </div>
+
+        {bleedEnabled ? (
+          <div className="grid grid-cols-2 gap-4">
+            {BLEED_FIELDS.map((field) => (
+              <div key={field.key} className="grid gap-2">
+                <Label htmlFor={field.id}>{field.label}</Label>
+                <UnitInput
+                  id={field.id}
+                  value={value[field.key]}
+                  onChange={(event) => onChange({ [field.key]: Number(event.target.value) })}
+                  unit="mm"
+                  step={0.1}
+                  min={0}
+                  showStepButtons
+                />
+              </div>
+            ))}
+          </div>
+        ) : null}
       </TabsContent>
 
       <TabsContent value="columns" className="flex flex-col gap-4">

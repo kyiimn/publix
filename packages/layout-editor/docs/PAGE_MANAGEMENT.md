@@ -63,6 +63,28 @@ auto 페이지를 explicit 페이지 사이에 삽입·드래그하거나, 역�
 | 마운트 재수렴 | `setDocumentData` → `src/hooks/use-page-mount-manager.ts`의 `structureKey`/`spreadGroups` 재계산 → `setGroups` + `refresh` |
 | 신규 페이지 | `pendingFocusPageIdRef` effect가 새 페이지가 `focusPages`에 반영되면 `ensureSpreadMounted`(스프레드 원자 마운트) + `focusPage` + `revealPage` |
 
+## 출력 모드 · bleed (다이얼로그 계약 — 설계 §4.6)
+
+출력 모드·bleed는 **문서 데이터 속성**이며 편집 소유는 여기(페이지 관리)와 면설정·면추가 다이얼로그다. 설계 원본 `docs/bleed-and-spread-output.md` §4.6.
+
+### 출력 모드 (§4.6.1)
+
+- 단일 소스는 `DocumentData.outputMode` (`'pages'` 기본 / `'spreads'`). 페이지 패널 문서 설정 영역에서 `pages ↔ spreads` 선택.
+- 적용 경로는 구조 연산과 동일한 수렴: `readElementDataSafe` → `{ ...current, outputMode }` → `applyProgressiveRendering` + `element.data` 재주입 → 재읽기 → `pushSnapshot` (1연산 = 1스냅샷). `pages` 배열을 건드리지 않는 문서 필드 갱신이지만 같은 트랜잭션 규율을 따른다.
+- `outputMode`는 인쇄 전용 필드 — 렌더에 영향 없음. 재주입 후 `layout()` 재실행은 무해(별도 렌더 분기 금지).
+
+### bleed (§4.6.2)
+
+- 편집 소유: 면설정(`page-setting-dialog.tsx`)·면추가(`page-add-dialog.tsx`) 다이얼로그의 "재단 여백(bleed)" 4면 입력. 초기값은 문서 기본 bleed(`DocumentData.bleed*`, padding 패턴).
+- 면설정: 타깃 면(`targetPageNumbers`) 일괄 수정. 컬럼 프리뷰를 `pages:[{...bleed 4면...}]` 형식으로 구성해 밴드를 표시하고, `<LayoutDocument bleedGuideVisible />`로 가이드(§4.3)를 재사용 — 별도 밴드 드로잉 경로 금지.
+- 면추가: `buildPageAddPreviewData`가 bleed를 `pages[0]`에 기록(omit-when-zero), 중첩 `LayoutEditor role="viewer"`가 문서 요소에 `bleedGuideVisible`을 전파해 실시간 반영.
+- 확정은 각 다이얼로그 기존 확인 경로(면추가: 생성 데이터 · 면설정: `commitPages` 수렴).
+
+### 노출 게이트 (§4.6.3)
+
+- `LayoutEditorFeatures.bleed?: boolean` — `DEFAULT_FEATURES.bleed=true`(개발 중 CTS 포함 노출) · `DTP_PROFILE.bleed=true` · `NEWSPAPER_PROFILE.bleed=false`(CTS 오프셋 기반).
+- **조건부 렌더링만**(CSS 숨김 금지), 판정은 `useEditorFeatures()` 단일 소스. 데이터는 게이트하지 않는다 — `features.bleed === false`여도 이미 기록된 bleed의 열람·렌더·인쇄는 그대로 동작.
+
 ## 금지 사항
 
 - `resolvePageEffectiveNumbers`를 엔진 밖에 재구현하지 않는다 — 반드시 `layout-element` export를 import(엔진 소스 변경 후 `pnpm build` dist 재빌드가 선행되어야 downstream이 export를 본다).

@@ -6,11 +6,15 @@ import {
   ColorRegistryEngineImpl,
   normalizeDocumentData,
   resolvePageEffectiveNumbers,
+  resolveEffectiveBleed,
+  buildRowTable,
   type DocumentData,
   type PageData,
   type PrintPostData,
   type CMYKColorSet,
   type Font,
+  type CrossPagePrintSnippet,
+  type RowPageEntry,
 } from 'layout-element/engine';
 import type { FontEntry } from './types.js';
 import { collectPageImageNodes } from './inline-images.js';
@@ -18,6 +22,21 @@ import { collectPageImageNodes } from './inline-images.js';
 const logger = createLogger('ExtractPostData');
 
 const DATA_URI_PREFIX = 'data:';
+
+/** bleed 상하값 경고 임계값(mm) — §4.5 편집 표시 계약과 동일. */
+const BLEED_EDGE_WARN_MM = 15;
+
+/** 한 면의 유효 bleed를 해석하고, 상하값이 임계값을 넘으면 경고한다 (M-3-2). */
+const resolveBleedWithWarn = (page: PageData): BleedMm => {
+  const bleed = resolveEffectiveBleed(page);
+  if (bleed.top > BLEED_EDGE_WARN_MM || bleed.bottom > BLEED_EDGE_WARN_MM) {
+    logger.warn('page bleed top/bottom exceeds 15mm — band may collide across spread rows', {
+      top: bleed.top,
+      bottom: bleed.bottom,
+    });
+  }
+  return bleed;
+};
 
 export type ExtractPostDataOptions = {
   documentData: DocumentData;
@@ -40,17 +59,53 @@ export type PageCrossPageSnippet = {
   items: PrintPostData[];
 };
 
+/** 면의 유효 bleed 4면 (mm) — `resolveEffectiveBleed` 산출값. 4면 전부 0이면 전부 0. */
+export type BleedMm = { left: number; top: number; right: number; bottom: number };
+
 /** 단일 페이지의 인쇄 데이터 (페이지 치수 + 요소별 렌더링 정보). */
 export type PagePostData = {
   widthMm: number;
   heightMm: number;
+  /** 유효 bleed 4면 (mm) — pages 모드에서 페이지 박스·오프셋 계산의 단일 소스 */
+  bleedMm: BleedMm;
   postData: PrintPostData[];
   /** 이 면에 그릴 걸침 프레임 스니펫 (없으면 생략 — 비걸침 문서 byte-identical) */
   crossPageSnippets?: PageCrossPageSnippet[];
 };
 
 export type ExtractPostDataResult = {
-  pages: AsyncIterable<PagePostData>;
+  pages: AsyncIterable<PagePostData | ExtractedSpreadRecord>;
+};
+
+/**
+ * spreads 출력 모드의 행 레코드 (§6.1).
+ *
+ * 출력 모드가 `'spreads'`면 스트림은 **행당 1레코드**를 yield 한다. 행은
+ * `buildRowTable`(layout-element engine)로 그룹화하며, 내부(스프레드 인접)
+ * 경계는 접힘이므로 bleed를 0으로 클램프한 뒤 바깥 bleed만 행 박스에 반영한다.
+ *
+ * @property kind - 판별자 ('spread')
+ * @property widthMm - 행 trim 폭 합 (Σ 페이지 trim 폭)
+ * @property heightMm - 행 내 최대 trim 높이
+ * @property bleedMm - 행 박스의 바깥 bleed (좌=첫 페이지·우=끝 페이지·상하=max)
+ * @property pages - 행 순서(슬롯)로 이어 붙인 페이지들 (origin·클램프 bleed·postData)
+ * @property crossPageSnippets - 소유 면 복사본 1개씩 (중복 배치 금지, §6.3)
+ * @property pageNumbers - 행에 속한 논리 페이지 번호 배열 (Phase 2 선택 메타)
+ */
+export type ExtractedSpreadRecord = {
+  kind: 'spread';
+  widthMm: number;
+  heightMm: number;
+  bleedMm: BleedMm;
+  pages: Array<{
+    /** 행 로컬 X 좌표 (`RowPageEntry.leftMm`) */
+    originXMm: number;
+    /** 내부 경계를 0으로 클램프한 유효 bleed (행 계산에는 쓰지 않는다) */
+    bleedMm: BleedMm;
+    postData: PrintPostData[];
+  }>;
+  crossPageSnippets: PageCrossPageSnippet[];
+  pageNumbers: number[];
 };
 
 /**
@@ -117,11 +172,123 @@ const createPageStream = (
       const pagePost: PagePostData = {
         widthMm: built.page.width,
         heightMm: built.page.height,
+        bleedMm: resolveBleedWithWarn(built.page),
         postData: built.engine.printPostData,
         ...(snippets && snippets.length > 0 ? { crossPageSnippets: snippets } : {}),
       };
       built = undefined;
       yield pagePost;
+    }
+  })();
+
+/**
+ * spreads 모드의 행별 지연 열거 스트림을 만든다 (§6.1).
+ *
+ * `buildRowTable`로 행·슬롯을 산출한 뒤 행 단위로 그룹화해, 행당 1레코드를
+ * yield 한다. 내부(스프레드 인접) 경계는 접힘이므로 `resolveEffectiveBleed`가
+ * bleed를 0으로 클램프하고, 행 박스는 바깥 bleed(좌=첫·우=끝·상하=max)만 쓴다.
+ * 스니펫은 소유 면 복사본 1개만 남겨 중복 배치를 막는다(§6.3).
+ *
+ * @param builtPages - 빌드된 면 배열 (행을 소진하며 참조를 해제한다)
+ * @param rawSnippets - 걸침 프레임 스니펫 원본 (소유 면 번호 포함)
+ * @param doc - 정규화된 문서 데이터 (spread·pageStart·기본 스타일 소스)
+ * @returns 행 순서를 보존한 ExtractedSpreadRecord 비동기 제너레이터
+ */
+const createSpreadStream = (
+  builtPages: (BuiltPage | undefined)[],
+  rawSnippets: CrossPagePrintSnippet[],
+  doc: DocumentData,
+): AsyncGenerator<ExtractedSpreadRecord> =>
+  (async function* spreadStream(): AsyncGenerator<ExtractedSpreadRecord> {
+    const table = buildRowTable({
+      width: doc.width,
+      height: doc.height,
+      ...(doc.spreadPages !== undefined && { spread: doc.spreadPages }),
+      ...(doc.pageStart !== undefined && { pageStart: doc.pageStart }),
+      paragraphStyle: doc.paragraphStyle ?? {},
+      textStyle: doc.textStyle ?? {},
+    }, builtPages.map((built) => (built as BuiltPage).page));
+
+    const rows = new Map<number, RowPageEntry[]>();
+    for (const entry of table.values()) {
+      const list = rows.get(entry.row) ?? [];
+      list.push(entry);
+      rows.set(entry.row, list);
+    }
+
+    for (const row of [...rows.keys()].sort((a, b) => a - b)) {
+      const entries = (rows.get(row) ?? []).sort((a, b) => a.pos - b.pos);
+      const first = entries[0];
+      const last = entries[entries.length - 1];
+      if (!first || !last) continue;
+
+      // 행 trim 폭 = 우측 끝(Σ trim 폭) — 표준 간행물은 동일 크기 전제.
+      const widthMm = last.leftMm + last.widthMm;
+      const heightMm = Math.max(...entries.map((e) => e.heightMm));
+      // 행 내 trim 높이가 서로 다르면 warn (§6.1 행 불변식 — 1차는 상단 정렬 + 최대 높이).
+      if (entries.some((e) => e.heightMm !== heightMm)) {
+        logger.warn('spread row has differing trim heights — using max (top-aligned)', { row, heightMm });
+      }
+
+      // 행 바깥 bleed: 좌=첫 페이지·우=끝 페이지·상하=max (값 불일치 시 warn).
+      const rawBleeds = entries.map((e) => resolveBleedWithWarn(e.pageData));
+      const topMax = Math.max(...rawBleeds.map((b) => b.top));
+      const bottomMax = Math.max(...rawBleeds.map((b) => b.bottom));
+      if (rawBleeds.some((b) => b.top !== topMax) || rawBleeds.some((b) => b.bottom !== bottomMax)) {
+        logger.warn('spread row has differing top/bottom bleed — using max', { row, topMax, bottomMax });
+      }
+      const rowBleed: BleedMm = {
+        left: rawBleeds[0]?.left ?? 0,
+        right: rawBleeds[rawBleeds.length - 1]?.right ?? 0,
+        top: topMax,
+        bottom: bottomMax,
+      };
+
+      // 페이지별 postData + 내부 bleed 클램프(접힘 → 0).
+      const pages = entries.map((entry, i) => {
+        const innerEdges: ('left' | 'right')[] = [];
+        if (i > 0) innerEdges.push('left');
+        if (i < entries.length - 1) innerEdges.push('right');
+        const clamped = resolveEffectiveBleed(entry.pageData, { spreadsMode: true, innerEdges });
+        return {
+          originXMm: entry.leftMm,
+          bleedMm: clamped,
+          postData: (builtPages[entry.pageIndex] as BuiltPage).engine.printPostData,
+        };
+      });
+
+      // 스니펫 — 소유 면 복사본 1개만(§6.3). deltaXMm = 소유 면 행 로컬 X.
+      const crossPageSnippets: PageCrossPageSnippet[] = [];
+      for (const snippet of rawSnippets) {
+        const ownerEntry = table.get(snippet.ownerPageNumber);
+        if (!ownerEntry || ownerEntry.row !== row) continue;
+        crossPageSnippets.push({
+          frameId: snippet.frameId,
+          widthMm: snippet.widthMm,
+          heightMm: snippet.heightMm,
+          ...(snippet.rotationDeg !== undefined ? { rotationDeg: snippet.rotationDeg } : {}),
+          zIndex: snippet.zIndex,
+          deltaXMm: ownerEntry.leftMm,
+          deltaYMm: 0,
+          items: snippet.items,
+        });
+      }
+
+      const record: ExtractedSpreadRecord = {
+        kind: 'spread',
+        widthMm,
+        heightMm,
+        bleedMm: rowBleed,
+        pages,
+        crossPageSnippets,
+        pageNumbers: entries.map((e) => e.pageNumber),
+      };
+
+      // 이 행의 면 엔진 참조를 해제한다 (소비 파이프라인 메모리 상한).
+      for (const entry of entries) {
+        builtPages[entry.pageIndex] = undefined;
+      }
+      yield record;
     }
   })();
 
@@ -229,19 +396,11 @@ export const extractPostData = async (options: ExtractPostDataOptions): Promise<
 
   // ④′ 걸침 프레임 인쇄 스니펫을 1회 추출한다(§12) — 소유 면 엔진이 스트리밍
   //    중 GC된 뒤에도 대상 면에서 그릴 수 있도록 아이템·배치를 미리 확정한다.
+  const rawSnippets: CrossPagePrintSnippet[] = docEngine.crossPagePrintSnippets;
+
+  // pages 모드: 관여 면마다 복사본(placement)을 배치한다.
   const snippetsByPage = new Map<number, PageCrossPageSnippet[]>();
-  const snippetSource = docEngine as unknown as {
-    crossPagePrintSnippets?: Array<{
-      frameId: string;
-      widthMm: number;
-      heightMm: number;
-      rotationDeg?: number;
-      zIndex: number;
-      items: PrintPostData[];
-      placements: Array<{ pageNumber: number; deltaXMm: number; deltaYMm: number }>;
-    }>;
-  };
-  for (const snippet of snippetSource.crossPagePrintSnippets ?? []) {
+  for (const snippet of rawSnippets) {
     for (const placement of snippet.placements) {
       const list = snippetsByPage.get(placement.pageNumber) ?? [];
       list.push({
@@ -265,9 +424,13 @@ export const extractPostData = async (options: ExtractPostDataOptions): Promise<
     built.engine.releaseImagePixels();
   }
 
-  // ⑥ 면별 지연 열거 반환 — 이 시점에 doc/docEngine 스코프 참조는 종료되고,
-  //    스트림은 builtPages만 캡처한다. 소비가 진행되며 면 엔진이 순차 해제된다.
-  logger.log('printPostData stream ready', { pageCount: builtPages.length });
+  // ⑥ 출력 모드에 따라 면별(pages) 또는 행별(spreads) 스트림을 반환한다.
+  //    모드는 문서 필드(`DocumentData.outputMode`)가 단일 소스다 (T10) — 호출부 인자 없음.
+  const mode = doc.outputMode ?? 'pages';
+  logger.log('printPostData stream ready', { pageCount: builtPages.length, mode });
+  if (mode === 'spreads') {
+    return { pages: createSpreadStream(builtPages, rawSnippets, doc) };
+  }
   const pageNumbers = resolvePageEffectiveNumbers(
     builtPages.map((built) => ({
       id: built.page.id ?? '',

@@ -29,7 +29,7 @@ import type { PrintPostData, PrintPostDataChar, FrameData, ImageData, TextFrameD
 import { overlayImageOnPdf } from '../lib/overlay-image.js';
 import type { FontEntry } from './types.js';
 import type { RealImageInfo } from './inline-images.js';
-import type { PageCrossPageSnippet, PagePostData } from './extract-post-data.js';
+import type { PageCrossPageSnippet, PagePostData, ExtractedSpreadRecord } from './extract-post-data.js';
 import { mergePdfs } from './merge-pdfs.js';
 import { storage } from '../lib/storage.js';
 
@@ -39,7 +39,7 @@ const MM_TO_PT = 72 / 25.4;
 const DEFAULT_BORDER_STYLE: FrameBorderStyle = 'solid';
 
 export type RenderPdfOptions = {
-  pages: AsyncIterable<PagePostData>;
+  pages: AsyncIterable<PagePostData | ExtractedSpreadRecord>;
   fonts: FontEntry[];
   realImages: Map<string, RealImageInfo>;
   outputDir: string;
@@ -246,6 +246,10 @@ type DrawPageContentOptions = {
   realImages: Map<string, RealImageInfo>;
   /** 이 면에 그릴 걸침 프레임 스니펫 (§12) */
   snippets?: PageCrossPageSnippet[];
+  /** bleed 좌측 오프셋 (mm) — 콘텐츠를 bleed 박스로 1회 평행이동 (bleed > 0일 때만) */
+  oxMm?: number;
+  /** bleed 상단 오프셋 (mm) — @see oxMm */
+  oyMm?: number;
 };
 
 /**
@@ -424,13 +428,17 @@ export const buildDrawUnits = (postData: PrintPostData[], snippets: PageCrossPag
  */
 const drawPageContent = async (options: DrawPageContentOptions): Promise<void> => {
   const snippets = options.snippets;
-  if (!snippets || snippets.length === 0) {
+  const ox = options.oxMm ?? 0;
+  const oy = options.oyMm ?? 0;
+  const hasOffset = ox !== 0 || oy !== 0;
+  // bleed·스니펫 모두 없으면 기존 직접 그리기 경로 (byte-identical, T8).
+  if ((!snippets || snippets.length === 0) && !hasOffset) {
     await drawItemsPasses(options);
     return;
   }
   const { pdfDoc, page, fontCache, realImages } = options;
-  const units = buildDrawUnits(options.postData, snippets);
-  const withSnippet = async (
+  const units = buildDrawUnits(options.postData, snippets ?? []);
+  const withOffset = async (
     snippet: PageCrossPageSnippet | null,
     draw: () => Promise<void>,
   ): Promise<void> => {
@@ -439,6 +447,8 @@ const drawPageContent = async (options: DrawPageContentOptions): Promise<void> =
       // 순서를 바꿔 translate 뒤에 clip을 걸면, clip 경로가 이동된 공간에서 평가되어
       // deltaX ≠ 0(건넌 면)일 때 장치 좌표 (deltaX, 0)-(deltaX+pageW, pageH)로
       // 어긋나 걸침 콘텐츠가 페이지 밖으로 클리핑된다 (B-45).
+      // clip은 page.getWidth()/getHeight()(= bleed 박스)를 그대로 쓰므로 박스 확장만으로
+      // bleed까지 잘리는 위치가 된다 (T5). translate에만 bleed 오프셋을 합성한다.
       page.pushOperators(
         pushGraphicsState(),
         moveTo(0, 0),
@@ -448,15 +458,67 @@ const drawPageContent = async (options: DrawPageContentOptions): Promise<void> =
         closePath(),
         clip(),
         endPath(),
-        translate(snippet.deltaXMm * MM_TO_PT, -snippet.deltaYMm * MM_TO_PT),
+        translate((snippet.deltaXMm + ox) * MM_TO_PT, -(snippet.deltaYMm + oy) * MM_TO_PT),
       );
+    } else if (hasOffset) {
+      // 메인 아이템: bleed 박스로 콘텐츠를 1회 평행이동한다 (T4).
+      page.pushOperators(pushGraphicsState(), translate(ox * MM_TO_PT, -oy * MM_TO_PT));
     }
     await draw();
-    if (snippet) page.pushOperators(popGraphicsState());
+    if (snippet || hasOffset) page.pushOperators(popGraphicsState());
   };
-  for (const unit of units) await withSnippet(unit.snippet, () => drawBackgroundItems(page, unit.items));
-  for (const unit of units) await withSnippet(unit.snippet, () => drawImageItems(pdfDoc, page, unit.items, realImages));
-  for (const unit of units) await withSnippet(unit.snippet, () => drawBorderTextItems(page, fontCache, unit.items));
+  for (const unit of units) await withOffset(unit.snippet, () => drawBackgroundItems(page, unit.items));
+  for (const unit of units) await withOffset(unit.snippet, () => drawImageItems(pdfDoc, page, unit.items, realImages));
+  for (const unit of units) await withOffset(unit.snippet, () => drawBorderTextItems(page, fontCache, unit.items));
+};
+
+/**
+ * spreads 모드의 한 행을 그린다 (§6.2·§6.4).
+ *
+ * 행 내 페이지들의 `buildDrawUnits` 결과를 행 순서로 이어 붙이고 스니펫
+ * 유닛(소유 면 복사본 1개)을 더해 안정 정렬한다 — z는 `renderZIndex` 규칙
+ * 그대로, 동률은 "페이지 순 → 프레임 순"(= DOM 순서). 내부 경계는 자르지
+ * 않으므로 명시적 클립을 하지 않는다(MediaBox가 행 바깥을 자른다). 각 유닛은
+ * 행 로컬 X(origin/snippet delta) + 행 bleed 좌측 오프셋으로 1회 평행이동한다.
+ *
+ * @param options - {@link DrawPageContentOptions} + spread 행 레코드
+ * @returns 없음
+ * @throws 이미지 합성 실패 시 그대로 전파된다
+ */
+const drawSpreadContent = async (
+  options: DrawPageContentOptions & { spread: ExtractedSpreadRecord },
+): Promise<void> => {
+  const { pdfDoc, page, fontCache, realImages, spread } = options;
+  const ox = spread.bleedMm.left;
+  const oy = spread.bleedMm.top;
+
+  // 페이지별 buildDrawUnits를 호출한 뒤 행 순서로 이어 붙인다(원본 postData를
+  // 미리 concat하면 lastType 캐리가 페이지 경계를 넘어 오염된다 — §6.2).
+  const units: Array<{ z: number; xOffsetMm: number; items: PrintPostData[] }> = [];
+  for (const p of spread.pages) {
+    for (const u of buildDrawUnits(p.postData, [])) {
+      units.push({ z: u.z, xOffsetMm: p.originXMm, items: u.items });
+    }
+  }
+  for (const snip of spread.crossPageSnippets) {
+    units.push({ z: snip.zIndex, xOffsetMm: snip.deltaXMm, items: snip.items });
+  }
+  units.sort((a, b) => a.z - b.z);
+
+  const withTranslate = async (
+    unit: (typeof units)[number],
+    draw: () => Promise<void>,
+  ): Promise<void> => {
+    page.pushOperators(
+      pushGraphicsState(),
+      translate((unit.xOffsetMm + ox) * MM_TO_PT, -oy * MM_TO_PT),
+    );
+    await draw();
+    page.pushOperators(popGraphicsState());
+  };
+  for (const unit of units) await withTranslate(unit, () => drawBackgroundItems(page, unit.items));
+  for (const unit of units) await withTranslate(unit, () => drawImageItems(pdfDoc, page, unit.items, realImages));
+  for (const unit of units) await withTranslate(unit, () => drawBorderTextItems(page, fontCache, unit.items));
 };
 
 /**
@@ -519,15 +581,31 @@ export const renderPdf = async (options: RenderPdfOptions): Promise<RenderPdfRes
       ({ pdfDoc, fontCache } = await createChunkDocument(fonts));
       chunkPageIndex = 0;
     }
-    const page = pdfDoc.addPage([pageData.widthMm * MM_TO_PT, pageData.heightMm * MM_TO_PT]);
-    await drawPageContent({
-      pdfDoc,
-      page,
-      postData: pageData.postData,
-      fontCache,
-      realImages,
-      ...(pageData.crossPageSnippets !== undefined ? { snippets: pageData.crossPageSnippets } : {}),
-    });
+    const bleed = pageData.bleedMm;
+    const hasBleed = bleed.left > 0 || bleed.top > 0 || bleed.right > 0 || bleed.bottom > 0;
+    const boxW = (pageData.widthMm + bleed.left + bleed.right) * MM_TO_PT;
+    const boxH = (pageData.heightMm + bleed.top + bleed.bottom) * MM_TO_PT;
+    const page = pdfDoc.addPage([boxW, boxH]);
+    if (hasBleed) {
+      // PDF 박스 모델 (§1.1): MediaBox=addPage 크기, BleedBox=MediaBox(마크 도입 시 분리),
+      // TrimBox=trim. bleed 0이면 메타를 추가하지 않아 byte-identical을 유지한다 (T8).
+      page.setTrimBox(bleed.left * MM_TO_PT, bleed.bottom * MM_TO_PT, pageData.widthMm * MM_TO_PT, pageData.heightMm * MM_TO_PT);
+      page.setBleedBox(0, 0, boxW, boxH);
+    }
+    if ('kind' in pageData) {
+      // spreads: 행 1개 = PDF 페이지 1개 — 내부 경계 무클립(연속), 바깥에만 bleed.
+      await drawSpreadContent({ pdfDoc, page, postData: [], fontCache, realImages, spread: pageData });
+    } else {
+      await drawPageContent({
+        pdfDoc,
+        page,
+        postData: pageData.postData,
+        fontCache,
+        realImages,
+        ...(hasBleed ? { oxMm: bleed.left, oyMm: bleed.top } : {}),
+        ...(pageData.crossPageSnippets !== undefined ? { snippets: pageData.crossPageSnippets } : {}),
+      });
+    }
     chunkPageIndex++;
     totalPageIndex++;
   }
