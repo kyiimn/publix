@@ -14,6 +14,7 @@ import {
   SelectItem,
   SelectTrigger,
   SelectValue,
+  Separator,
   Tabs,
   TabsContent,
   TabsList,
@@ -205,6 +206,8 @@ export const PageAddForm = ({
           </div>
         </div>
 
+        <Separator />
+
         <div className="grid grid-cols-2 gap-4">
           {PADDING_FIELDS.map((field) => (
             <div key={field.key} className="grid gap-2">
@@ -223,7 +226,9 @@ export const PageAddForm = ({
         </div>
 
         {bleedEnabled ? (
-          <div className="grid grid-cols-2 gap-4">
+          <>
+            <Separator />
+            <div className="grid grid-cols-2 gap-4">
             {BLEED_FIELDS.map((field) => (
               <div key={field.key} className="grid gap-2">
                 <Label htmlFor={field.id}>{field.label}</Label>
@@ -238,7 +243,8 @@ export const PageAddForm = ({
                 />
               </div>
             ))}
-          </div>
+            </div>
+          </>
         ) : null}
       </TabsContent>
 
