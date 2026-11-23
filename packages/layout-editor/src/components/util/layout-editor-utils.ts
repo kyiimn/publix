@@ -601,7 +601,7 @@ export const mergeParagraphStyle = (textFrame: LayoutTextFrameElement): Paragrap
  * 여러 단락에서 공통으로 겹치는 텍스트 스타일을 계산한다.
  * 값이 서로 다르면 해당 필드를 제거하여 "혼합" 상태를 표현한다.
  *
- * 비교 필드는 `TEXT_INLINE_STYLE_FIELDS`(엔진 인라인 14종)다 — indent는
+ * 비교 필드는 `TEXT_INLINE_STYLE_FIELDS`(엔진 인라인 14종)다 — 문단 필드는
  * ParagraphStyle 소속이므로 recomputeSelectionParagraphStyle이 감지한다.
  *
  * @param textFrames - 선택된 단락 요소 배열 (빈 배열이면 빈 TextStyle 반환)
@@ -716,7 +716,6 @@ export const recomputeSelectionParagraphStyle = (textFrames: LayoutTextFrameElem
   for (let i = 1; i < textFrames.length; i++) {
     const layoutParagraphStyle = mergeParagraphStyle(textFrames[i]!);
     if (selectionParagraphStyle.lineGap !== layoutParagraphStyle.lineGap) delete selectionParagraphStyle.lineGap;
-    if (selectionParagraphStyle.indent !== layoutParagraphStyle.indent) delete selectionParagraphStyle.indent;
     if (selectionParagraphStyle.textAlign !== layoutParagraphStyle.textAlign) delete selectionParagraphStyle.textAlign;
     if (selectionParagraphStyle.verticalAlign !== layoutParagraphStyle.verticalAlign) delete selectionParagraphStyle.verticalAlign;
     if (selectionParagraphStyle.spaceBefore !== layoutParagraphStyle.spaceBefore) delete selectionParagraphStyle.spaceBefore;

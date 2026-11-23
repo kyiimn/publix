@@ -95,7 +95,6 @@ export function PageSettingDialog({
   const [color, setColor] = React.useState(textStyleProp.color);
   const [letterSpacing, setLetterSpacing] = React.useState<number>(textStyleProp.letterSpacing * 100);
   const [widthRatio, setWidthRatio] = React.useState<number>(textStyleProp.widthRatio * 100);
-  const [indent, setIndent] = React.useState<number>(paragraphStyleProp.indent * 100);
   const [spaceRatio, setSpaceRatio] = React.useState<number>(textStyleProp.spaceRatio * 100);
   const [underline, setUnderline] = React.useState<boolean | undefined>(textStyleProp.underline);
   const [underlineColor, setUnderlineColor] = React.useState<string>(textStyleProp.underlineColor);
@@ -110,11 +109,11 @@ export function PageSettingDialog({
   const [verticalAlign, setVerticalAlign] = React.useState<VerticalAlign>(paragraphStyleProp.verticalAlign);
   const [hangingPunctuation, setHangingPunctuation] = React.useState<boolean | HangingPunctuationConfig>(paragraphStyleProp.hangingPunctuation);
   const [wordWrap, setWordWrap] = React.useState<boolean>(paragraphStyleProp.wordWrap);
-  const [spaceBefore, setSpaceBefore] = React.useState<number | undefined>(paragraphStyleProp.spaceBefore);
-  const [spaceAfter, setSpaceAfter] = React.useState<number | undefined>(paragraphStyleProp.spaceAfter);
-  const [leftIndent, setLeftIndent] = React.useState<number | undefined>(paragraphStyleProp.leftIndent);
-  const [rightIndent, setRightIndent] = React.useState<number | undefined>(paragraphStyleProp.rightIndent);
-  const [firstLineIndent, setFirstLineIndent] = React.useState<number | undefined>(paragraphStyleProp.firstLineIndent);
+  const [spaceBefore, setSpaceBefore] = React.useState<number>(paragraphStyleProp.spaceBefore);
+  const [spaceAfter, setSpaceAfter] = React.useState<number>(paragraphStyleProp.spaceAfter);
+  const [leftIndent, setLeftIndent] = React.useState<number>(paragraphStyleProp.leftIndent);
+  const [rightIndent, setRightIndent] = React.useState<number>(paragraphStyleProp.rightIndent);
+  const [firstLineIndent, setFirstLineIndent] = React.useState<number>(paragraphStyleProp.firstLineIndent);
   useSelectDefault(fontFamily, setFontFamily, fontOptions.map((f) => ({ value: f.name })));
   useSelectDefault(color, setColor, colorOptions.map((c) => ({ value: c.name })));
 
@@ -132,7 +131,6 @@ export function PageSettingDialog({
     setColor(textStyleProp.color);
     setLetterSpacing(textStyleProp.letterSpacing * 100);
     setWidthRatio(textStyleProp.widthRatio * 100);
-    setIndent(paragraphStyleProp.indent * 100);
     setSpaceRatio(textStyleProp.spaceRatio * 100);
     setUnderline(textStyleProp.underline);
     setUnderlineColor(textStyleProp.underlineColor);
@@ -236,7 +234,6 @@ export function PageSettingDialog({
     const paragraphStyleValue: ParagraphStyle = {
       lineGap,
       lineGapMode,
-      indent: indent / 100,
       textAlign,
       verticalAlign,
       hangingPunctuation,
@@ -272,7 +269,7 @@ export function PageSettingDialog({
         },
       }],
     });
-  }, [fontFamily, fontWeight, fontSize, fontStyle, color, letterSpacing, widthRatio, indent, spaceRatio, underline, underlineColor, breakline, breaklineColor, outline, outlineColor, lineGap, lineGapMode, textAlign, verticalAlign, hangingPunctuation, wordWrap]);
+  }, [fontFamily, fontWeight, fontSize, fontStyle, color, letterSpacing, widthRatio, spaceRatio, underline, underlineColor, breakline, breaklineColor, outline, outlineColor, lineGap, lineGapMode, textAlign, verticalAlign, hangingPunctuation, wordWrap, spaceBefore, spaceAfter, leftIndent, rightIndent, firstLineIndent]);
 
   const handleConfirm = React.useCallback(() => {
     const activeWidths = columnWidths.slice(0, columnCount);
@@ -298,20 +295,19 @@ export function PageSettingDialog({
     const paragraphResult: ParagraphStyleSetting = {
       lineGap,
       lineGapMode,
-      indent: indent / 100,
       textAlign,
       verticalAlign,
       hangingPunctuation,
       wordWrap,
-      ...(spaceBefore !== undefined && { spaceBefore }),
-      ...(spaceAfter !== undefined && { spaceAfter }),
-      ...(leftIndent !== undefined && { leftIndent }),
-      ...(rightIndent !== undefined && { rightIndent }),
-      ...(firstLineIndent !== undefined && { firstLineIndent }),
+      spaceBefore,
+      spaceAfter,
+      leftIndent,
+      rightIndent,
+      firstLineIndent,
     };
     onConfirm(columnResult, textResult, paragraphResult);
     onOpenChange(false);
-  }, [columnCount, columnWidths, gap, textStyleProp, fontFamily, fontSize, fontWeight, fontStyle, color, letterSpacing, widthRatio, indent, spaceRatio, underline, underlineColor, breakline, breaklineColor, outline, outlineColor, lineGap, lineGapMode, textAlign, verticalAlign, hangingPunctuation, wordWrap, spaceBefore, spaceAfter, leftIndent, rightIndent, firstLineIndent, onConfirm, onOpenChange]);
+  }, [columnCount, columnWidths, gap, textStyleProp, fontFamily, fontSize, fontWeight, fontStyle, color, letterSpacing, widthRatio, spaceRatio, underline, underlineColor, breakline, breaklineColor, outline, outlineColor, lineGap, lineGapMode, textAlign, verticalAlign, hangingPunctuation, wordWrap, spaceBefore, spaceAfter, leftIndent, rightIndent, firstLineIndent, onConfirm, onOpenChange]);
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -427,7 +423,6 @@ export function PageSettingDialog({
                 paragraphStyle={{
                   lineGap,
                   lineGapMode,
-                  indent: indent / 100,
                   textAlign,
                   verticalAlign,
                   hangingPunctuation,
@@ -458,16 +453,15 @@ export function PageSettingDialog({
                 onParagraphStyleChange={(patch) => {
                   if (patch.lineGap !== undefined) setLineGap(patch.lineGap);
                   if (patch.lineGapMode !== undefined) setLineGapMode(patch.lineGapMode);
-                  if (patch.indent !== undefined) setIndent(patch.indent * 100);
                   if (patch.textAlign !== undefined) setTextAlign(patch.textAlign);
                   if (patch.verticalAlign !== undefined) setVerticalAlign(patch.verticalAlign);
                   if (patch.hangingPunctuation !== undefined) setHangingPunctuation(patch.hangingPunctuation);
                   if (patch.wordWrap !== undefined) setWordWrap(patch.wordWrap);
-                  if ('spaceBefore' in patch) setSpaceBefore(patch.spaceBefore);
-                  if ('spaceAfter' in patch) setSpaceAfter(patch.spaceAfter);
-                  if ('leftIndent' in patch) setLeftIndent(patch.leftIndent);
-                  if ('rightIndent' in patch) setRightIndent(patch.rightIndent);
-                  if ('firstLineIndent' in patch) setFirstLineIndent(patch.firstLineIndent);
+                  if ('spaceBefore' in patch) setSpaceBefore(patch.spaceBefore ?? 0);
+                  if ('spaceAfter' in patch) setSpaceAfter(patch.spaceAfter ?? 0);
+                  if ('leftIndent' in patch) setLeftIndent(patch.leftIndent ?? 0);
+                  if ('rightIndent' in patch) setRightIndent(patch.rightIndent ?? 0);
+                  if ('firstLineIndent' in patch) setFirstLineIndent(patch.firstLineIndent ?? 0);
                 }}
                 fontOptions={fontOptions}
                 colorOptions={colorOptions}

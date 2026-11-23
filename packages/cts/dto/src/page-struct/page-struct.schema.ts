@@ -47,7 +47,6 @@ export type LineGapMode = z.infer<typeof lineGapModeSchema>;
 export const paragraphStyleSchema = z.object({
   lineGap: z.number().positive().optional(),
   lineGapMode: lineGapModeSchema.optional(),
-  indent: z.number().min(0).optional(),
   verticalAlign: z.enum(["top", "center", "bottom"]).optional(),
   textAlign: z.enum(["left", "right", "center", "justify"]).optional(),
   hangingPunctuation: z.union([

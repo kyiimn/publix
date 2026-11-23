@@ -5,7 +5,6 @@ import {
   DEFAULT_WIDTH_RATIO,
   DEFAULT_LETTER_SPACING,
   DEFAULT_SPACE_RATIO,
-  DEFAULT_INDENT,
   DEFAULT_LINE_GAP,
   DEFAULT_LINE_GAP_MODE,
   DEFAULT_TEXT_ALIGN,
@@ -147,7 +146,6 @@ export const STYLE_ENTRY_DEFINITIONS: readonly StyleEntryDefinition[] = [
   { group: 'text', key: 'color', label: '색상', control: 'select', options: { kind: 'color' } },
   // ── 문단 스타일 ────────────────────────────────────────────────
   { group: 'text-frame', key: 'lineGap', label: '행간', control: 'number', numberInput: { unitKind: 'lineGap', step: 1 }, defaultValue: { lineGap: DEFAULT_LINE_GAP, lineGapMode: DEFAULT_LINE_GAP_MODE } },
-  { group: 'text-frame', key: 'indent', label: '들여쓰기', control: 'number', numberInput: { min: 0, max: 100, step: 1 }, defaultValue: DEFAULT_INDENT },
   { group: 'text-frame', key: 'textAlign', label: '수평정렬', control: 'select', options: { kind: 'static', items: [{ value: 'left', label: '왼쪽' }, { value: 'right', label: '오른쪽' }, { value: 'center', label: '가운데' }, { value: 'justify', label: '양쪽' }] }, defaultValue: DEFAULT_TEXT_ALIGN },
   { group: 'text-frame', key: 'verticalAlign', label: '수직정렬', control: 'select', options: { kind: 'static', items: [{ value: 'top', label: '위' }, { value: 'center', label: '가운데' }, { value: 'bottom', label: '아래' }] }, defaultValue: DEFAULT_VERTICAL_ALIGN },
   { group: 'text-frame', key: 'hangingPunctuation', label: '걸침표', control: 'select', options: { kind: 'static', items: [{ value: 'off', label: '끔' }, { value: 'standard', label: '표준 걸침' }, { value: 'force', label: '강제 걸침' }, { value: 'standard-start', label: '표준(행두)' }] }, defaultValue: hangingKeyOf(DEFAULT_HANGING_PUNCTUATION) },
@@ -303,7 +301,7 @@ export const assembleStyleFromEntries = (entries: StyleEntry[]): {
 /**
  * 항목의 UI 표시값을 계산하는 포매터를 반환한다.
  * 단위 변환 계열(글자크기/행간/자간)은 업체 단위 설정(`useUnits`)을 적용하고,
- * 비율 계열(장평/공백비율/들여쓰기)은 % 스케일로 변환한다.
+ * 비율 계열(장평/공백비율)은 % 스케일로 변환한다.
  * 행간 표시의 기준 글자크기는 `entries`의 글자크기 항목(없으면 엔진 기본값)이다.
  *
  * @param entries - 현재 편집 중인 항목 리스트 (행간 기준 글자크기 산출용)

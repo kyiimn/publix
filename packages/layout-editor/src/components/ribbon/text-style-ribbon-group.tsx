@@ -31,7 +31,6 @@ import {
   FormatAlignJustify,
   FormatAlignLeft,
   FormatAlignRight,
-  FormatIndentIncrease,
   FormatItalic,
   FormatLineSpacing,
   FormatSize,
@@ -44,11 +43,16 @@ import {
 import { FONT_WEIGHT_OPTIONS, extractHangingState, mergeHangingState } from '../text-style/text-style';
 import { getColorHex, type RibbonColorOption, type RibbonFontOption } from './shared';
 import {
+  FirstLineIndentIcon,
   HangLineEndForcedIcon,
   HangLineEndNoneIcon,
   HangLineEndStandardIcon,
   HangLineStartOnIcon,
+  LeftIndentIcon,
   LetterSpacingIcon,
+  RightIndentIcon,
+  SpaceAfterIcon,
+  SpaceBeforeIcon,
   WordWrapIcon,
 } from '../../icons';
 import { BoldIcon, Strikethrough, TypeOutline, Underline, X } from 'lucide-react';
@@ -89,7 +93,6 @@ type TextTypingState = {
 
 type ParagraphTypingState = {
   lineGap: number | null;
-  indent: number | null;
   spaceBefore: number | null;
   spaceAfter: number | null;
   leftIndent: number | null;
@@ -102,8 +105,7 @@ type ParagraphTypingState = {
  *
  * fontSize/letterSpacing은 UnitContext 변환을 적용하고,
  * widthRatio/spaceRatio는 종래처럼 ×100 percent로 유지한다
- * (이 필드들은 UnitContext 관리 단위가 아니다). indent는 문단 스타일
- * 소속이므로 extractParagraphTypingState가 소유한다.
+ * (이 필드들은 UnitContext 관리 단위가 아니다).
  *
  * @param prop - 스타일 부분 객체 (엔진 저장값)
  * @param units - UnitContext 값 (변환 함수 바인딩)
@@ -136,12 +138,11 @@ const extractParagraphTypingState = (
   lineGap: prop?.lineGap != null
     ? units.lineGapToUi(prop.lineGap, prop.lineGapMode ?? 'ratio', fontSizeMm)
     : null,
-  indent: prop?.indent != null ? prop.indent * 100 : null,
-  spaceBefore: prop?.spaceBefore ?? null,
-  spaceAfter: prop?.spaceAfter ?? null,
-  leftIndent: prop?.leftIndent ?? null,
-  rightIndent: prop?.rightIndent ?? null,
-  firstLineIndent: prop?.firstLineIndent ?? null,
+  spaceBefore: prop !== undefined ? (prop.spaceBefore ?? 0) : null,
+  spaceAfter: prop !== undefined ? (prop.spaceAfter ?? 0) : null,
+  leftIndent: prop !== undefined ? (prop.leftIndent ?? 0) : null,
+  rightIndent: prop !== undefined ? (prop.rightIndent ?? 0) : null,
+  firstLineIndent: prop !== undefined ? (prop.firstLineIndent ?? 0) : null,
 });
 
 const setTextTypingField = (
@@ -840,29 +841,29 @@ const buildStyleComboModel = (
       <RibbonGroup label="문단">
         <RibbonStack>
           <RibbonRow>
-            {/* 들여쓰기 */}
+            {/* 첫 줄 들여쓰기 / 내어쓰기 */}
             <Tooltip>
               <TooltipTrigger
                 render={(props) => (
                   <div {...props} className="flex items-center gap-0.5">
-                    <FormatIndentIncrease fontSize="small" className="shrink-0 text-muted-foreground" />
+                    <FirstLineIndentIcon size={20} className="shrink-0 text-muted-foreground" />
                     <RibbonUnitInput
                       disabled={paragraphStyleDisabled}
-                      value={paragraphTypingState.indent}
+                      value={paragraphTypingState.firstLineIndent}
                       onValueChange={(v) => {
-                        setParagraphTypingState((prev) => setParagraphTypingField(prev, 'indent', v !== null ? Math.max(0, Math.min(100, v)) : null));
-                        handleParagraphStyleChange('indent', v !== null ? Math.max(0, Math.min(100, v)) / 100 : null);
+                        const clamped = v !== null ? Math.max(-100, v) : null;
+                        setParagraphTypingState((prev) => setParagraphTypingField(prev, 'firstLineIndent', clamped));
+                        handleParagraphStyleChange('firstLineIndent', clamped);
                       }}
-                      unit="%"
-                      step={1}
-                      min={0}
-                      max={100}
+                      unit="mm"
+                      step={0.5}
+                      min={-100}
                       className="w-20"
                     />
                   </div>
                 )}
               />
-              <TooltipContent>들여쓰기</TooltipContent>
+              <TooltipContent>첫 줄 들여쓰기 / 내어쓰기(음수) (mm)</TooltipContent>
             </Tooltip>
           </RibbonRow>
           <RibbonRow>
@@ -902,13 +903,12 @@ const buildStyleComboModel = (
           {(
             [
               [
-                { key: 'spaceBefore', short: '앞', tip: '문단 앞 간격 (mm)', min: 0 },
-                { key: 'leftIndent', short: '좌', tip: '좌측 들여쓰기 (mm)', min: 0 },
-                { key: 'firstLineIndent', short: '첫줄', tip: '첫 줄 들여쓰기 / 내어쓰기(음수) (mm)', min: -100 },
+                { key: 'spaceBefore', Icon: SpaceBeforeIcon, tip: '문단 앞 간격 (mm)', min: 0 },
+                { key: 'leftIndent', Icon: LeftIndentIcon, tip: '좌측 들여쓰기 (mm)', min: 0 },
               ],
               [
-                { key: 'spaceAfter', short: '뒤', tip: '문단 뒤 간격 (mm)', min: 0 },
-                { key: 'rightIndent', short: '우', tip: '우측 들여쓰기 (mm)', min: 0 },
+                { key: 'spaceAfter', Icon: SpaceAfterIcon, tip: '문단 뒤 간격 (mm)', min: 0 },
+                { key: 'rightIndent', Icon: RightIndentIcon, tip: '우측 들여쓰기 (mm)', min: 0 },
               ],
             ] as const
           ).map((row, rIdx) => (
@@ -918,7 +918,7 @@ const buildStyleComboModel = (
                   <TooltipTrigger
                     render={(props) => (
                       <div {...props} className="flex items-center gap-0.5">
-                        <span className="text-[10px] text-muted-foreground shrink-0">{ctrl.short}</span>
+                        <ctrl.Icon size={16} className="shrink-0 text-muted-foreground" />
                         <RibbonUnitInput
                           disabled={paragraphStyleDisabled}
                           value={paragraphTypingState[ctrl.key]}

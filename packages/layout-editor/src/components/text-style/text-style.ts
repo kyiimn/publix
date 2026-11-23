@@ -9,7 +9,6 @@ import {
   DEFAULT_SPACE_RATIO,
   DEFAULT_LETTER_SPACING,
   DEFAULT_WIDTH_RATIO,
-  DEFAULT_INDENT,
   DEFAULT_LINE_GAP,
   DEFAULT_LINE_GAP_MODE,
   DEFAULT_TEXT_ALIGN,
@@ -46,9 +45,9 @@ const DEFAULT_OUTLINE_COLOR = '';
 export type TextStyleSetting = {
   [K in keyof TextStyle]-?: NonNullable<TextStyle[K]>;
 };
-export type ParagraphStyleSetting =
-  Required<Omit<ParagraphStyle, 'spaceBefore' | 'spaceAfter' | 'leftIndent' | 'rightIndent' | 'firstLineIndent'>> &
-  Pick<ParagraphStyle, 'spaceBefore' | 'spaceAfter' | 'leftIndent' | 'rightIndent' | 'firstLineIndent'>;
+export type ParagraphStyleSetting = {
+  [K in keyof ParagraphStyle]-?: NonNullable<ParagraphStyle[K]>;
+};
 
 /**
  * 편집기에서 선택 가능한 최소 폰트 굵기.
@@ -101,12 +100,16 @@ export const DEFAULT_TEXT_STYLE_SETTING: TextStyleSetting = {
 
 export const DEFAULT_PARAGRAPH_STYLE_SETTING: ParagraphStyleSetting = {
   lineGap: DEFAULT_LINE_GAP,
-  indent: DEFAULT_INDENT,
   lineGapMode: DEFAULT_LINE_GAP_MODE,
   textAlign: DEFAULT_TEXT_ALIGN,
   verticalAlign: DEFAULT_VERTICAL_ALIGN,
   hangingPunctuation: DEFAULT_HANGING_PUNCTUATION,
   wordWrap: DEFAULT_WORD_WRAP,
+  spaceBefore: 0,
+  spaceAfter: 0,
+  leftIndent: 0,
+  rightIndent: 0,
+  firstLineIndent: 0,
 };
 
 /**

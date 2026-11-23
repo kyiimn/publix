@@ -42,7 +42,6 @@ import {
   FormatAlignLeft,
   FormatAlignRight,
   FormatBold,
-  FormatIndentIncrease,
   FormatItalic,
   FormatLineSpacing,
   FormatQuote,
@@ -56,12 +55,17 @@ import {
   WidthWide,
 } from '@mui/icons-material';
 import {
+  FirstLineIndentIcon,
   HangLineEndForcedIcon,
   HangLineEndNoneIcon,
   HangLineEndStandardIcon,
   HangLineStartNoneIcon,
   HangLineStartOnIcon,
+  LeftIndentIcon,
   LetterSpacingIcon,
+  RightIndentIcon,
+  SpaceAfterIcon,
+  SpaceBeforeIcon,
   WordWrapIcon,
 } from '../../icons';
 import { Strikethrough, TypeOutline, Underline, CaseSensitive } from 'lucide-react';
@@ -569,60 +573,42 @@ export function TextStylePanel({
 
       <Separator />
 
-      {/* 들여쓰기 | 자간 비율 */}
-      <div className="grid grid-cols-2 gap-4">
-        <div className="flex items-center gap-2">
-          <FormatIndentIncrease fontSize="small" className="shrink-0 text-muted-foreground" />
-          <UnitInput
-            disabled={paragraphStyleDisabled}
-            value={ps.indent != null ? ps.indent * 100 : null}
-            onChange={(e) => {
-              const v = Number(e.target.value);
-              onParagraphStyleChange({ indent: Number.isNaN(v) ? undefined : Math.max(0, Math.min(100, v)) / 100 });
-            }}
-            unit="%"
-            step={1}
-            min={0}
-            max={100}
-            showStepButtons2
-            className="flex-1"
-          />
-        </div>
-        <div className="flex items-center gap-2">
-          <SpaceBar fontSize="small" className="shrink-0 text-muted-foreground" />
-          <UnitInput
-            disabled={textStyleDisabled}
-            value={ts.spaceRatio != null ? ts.spaceRatio * 100 : null}
-            onChange={(e) => {
-              const v = Number(e.target.value);
-              onTextStyleChange({ spaceRatio: Number.isNaN(v) ? undefined : Math.max(5, Math.min(100, v)) / 100 });
-            }}
-            unit="%"
-            step={1}
-            min={5}
-            max={100}
-            showStepButtons2
-            className="flex-1"
-          />
-        </div>
+      {/* 공백 비율 */}
+      <div className="flex items-center gap-2">
+        <SpaceBar fontSize="small" className="shrink-0 text-muted-foreground" />
+        <UnitInput
+          disabled={textStyleDisabled}
+          value={ts.spaceRatio != null ? ts.spaceRatio * 100 : null}
+          onChange={(e) => {
+            const v = Number(e.target.value);
+            onTextStyleChange({ spaceRatio: Number.isNaN(v) ? undefined : Math.max(5, Math.min(100, v)) / 100 });
+          }}
+          unit="%"
+          step={1}
+          min={5}
+          max={100}
+          showStepButtons2
+          className="flex-1"
+        />
       </div>
 
       {/* 문단 여백 및 들여쓰기 (mm) */}
       <div className="grid grid-cols-2 gap-4">
         {(
           [
-            { key: 'spaceBefore', label: '문단 앞', min: 0 },
-            { key: 'spaceAfter', label: '문단 뒤', min: 0 },
-            { key: 'leftIndent', label: '좌 들여', min: 0 },
-            { key: 'rightIndent', label: '우 들여', min: 0 },
-            { key: 'firstLineIndent', label: '첫 줄', min: -100 },
+            { key: 'spaceBefore', label: '문단 앞 간격', Icon: SpaceBeforeIcon, min: 0 },
+            { key: 'spaceAfter', label: '문단 뒤 간격', Icon: SpaceAfterIcon, min: 0 },
+            { key: 'leftIndent', label: '좌측 들여쓰기', Icon: LeftIndentIcon, min: 0 },
+            { key: 'rightIndent', label: '우측 들여쓰기', Icon: RightIndentIcon, min: 0 },
+            { key: 'firstLineIndent', label: '첫 줄 들여쓰기 / 내어쓰기', Icon: FirstLineIndentIcon, min: -100 },
           ] as const
         ).map((item) => (
-          <div key={item.key} className="flex items-center gap-2">
-            <span className="text-xs text-muted-foreground w-12 shrink-0">{item.label}</span>
+          <div key={item.key} className="flex items-center gap-2" title={item.label}>
+            <item.Icon size={18} className="shrink-0 text-muted-foreground" />
             <UnitInput
+              aria-label={item.label}
               disabled={paragraphStyleDisabled}
-              value={ps[item.key] ?? null}
+              value={paragraphStyleDisabled ? null : (ps[item.key] ?? 0)}
               onChange={(e) => {
                 const raw = e.target.value;
                 if (raw === '') {

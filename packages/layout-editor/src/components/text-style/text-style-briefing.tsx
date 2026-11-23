@@ -83,7 +83,9 @@ export function TextStyleBriefing({ textStyle }: TextStyleBriefingProps): React.
       <BriefingRow label="색상" value={textStyle.color ?? '-'} />
       <Separator className="my-1" />
       <BriefingRow label="행간" value={formatPercent(textStyle.lineGap)} />
-      <BriefingRow label="들여쓰기" value={formatPercent(textStyle.indent)} />
+      <BriefingRow label="좌측 들여쓰기" value={formatMm(textStyle.leftIndent)} />
+      <BriefingRow label="우측 들여쓰기" value={formatMm(textStyle.rightIndent)} />
+      <BriefingRow label="첫 줄 들여쓰기" value={formatMm(textStyle.firstLineIndent)} />
       <BriefingRow label="행높이" value={lineHeightMm != null ? `${lineHeightMm.toFixed(1)}mm` : '-'} />
       <BriefingRow label="수평정렬" value={formatLabel(textStyle.textAlign, TEXT_ALIGN_LABELS)} />
       <BriefingRow label="수직정렬" value={formatLabel(textStyle.verticalAlign, VERTICAL_ALIGN_LABELS)} />
