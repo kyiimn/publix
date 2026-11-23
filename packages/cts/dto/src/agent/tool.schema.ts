@@ -4,6 +4,7 @@ import {
   TableEditSchema,
   TextWrapOffsetSchema,
 } from "@publix/dto";
+import { textStyleTypeSchema } from "../text-style-preset/text-style-preset.schema.js";
 
 /**
  * MCP tool input schemas exposed by the layout agent surface.
@@ -51,8 +52,10 @@ export const layoutFontsListSchema = z.object({});
 /** `layout.colors.list` — active color resources (code-module read contract). */
 export const layoutColorsListSchema = z.object({});
 
-/** `layout.styles.list` — active text style presets (code-module read contract). */
-export const layoutStylesListSchema = z.object({});
+/** `layout.styles.list` — active text style presets (optional `styleType` filter). */
+export const layoutStylesListSchema = z.object({
+  styleType: textStyleTypeSchema.optional(),
+});
 
 /** `layout.units.get` — company typesetting unit settings. */
 export const layoutUnitsGetSchema = z.object({});

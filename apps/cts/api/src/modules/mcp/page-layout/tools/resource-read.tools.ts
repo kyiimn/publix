@@ -241,17 +241,19 @@ export const registerResourceReadTools = (server: McpServer, ctx: McpToolContext
     "layout.styles.list",
     {
       description:
-        "List active text style presets — house styles to apply consistently via layout.text.style.",
+        "List active text style presets (styleType: PARAGRAPH | CHARACTER) — house styles usable via " +
+        "layout.text.style (inline characterStyleName or textStyle/paragraphStyle). Pass optional styleType to filter.",
       inputSchema: layoutStylesListSchema,
       annotations: { readOnlyHint: true },
     },
-    async () => {
+    async (input) => {
       try {
         assertAgentScope(ctx.agent, "layout:read");
         const { page: _page, limit: _limit, ...filter } =
           textStylePresetListQuerySchema.parse({});
         const { items, total } = await textStylePresetService.getAll(ctx.agent.companyUid, {
           ...filter,
+          ...(input.styleType !== undefined && { styleType: input.styleType }),
           isUse: true,
         });
         return toolContent({ ok: true, items, total });

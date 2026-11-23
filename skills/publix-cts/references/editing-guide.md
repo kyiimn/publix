@@ -193,10 +193,11 @@
 
 **텍스트 스타일 지정 (`text.style`)**:
 
-1. `styles.list`로 하우스 프리셋을 읽는다 — 프리셋의 `data.textStyle` /
+1. `styles.list`로 하우스 프리셋을 읽는다(`styleType: 'PARAGRAPH' | 'CHARACTER'` 선택 필터 가능) — 프리셋의 `data.textStyle` /
    `data.paragraphStyle`는 **엔진 즉시값**이다 (`fontFamily`, `fontSize`(mm),
-   `lineGap`(H·percent), `letterSpacing`(em) 등).
-2. 대상 문단의 현재 컨텐츠 모델을 `text.get`으로 읽는다 (run별 스타일 포함).
+   `lineGap`(H·percent), `letterSpacing`(em), `spaceBefore`/`spaceAfter`/`leftIndent`/`rightIndent`/`firstLineIndent`(mm) 등).
+   `CHARACTER` 스타일은 인라인 런 객체의 `characterStyleName`으로 참조할 수 있다(예: `{ content: "강조", characterStyleName: "강조" }`).
+2. 대상 문단의 현재 컨텐츠 모델을 `text.get`으로 읽는다 (run별 `characterStyleName`/`textInlineStyle` 및 `styleName`/`paragraphs` 포함).
 3. **기준값 선택**: 프리셋(하우스 표준으로 맞출 때) 또는 현재 run 스타일(부분 조정일 때).
 4. 변경하려는 속성만 수정해 **전체 컨텐츠 모델을 재구성**해 주입한다. 스타일 변경 시 원문 문자열은 그대로 둔다(문자열 수정은 사용자 명시 요청 시에만 — §3.2).
    예: 제목 크기를 프리셋 "제목 2단"값으로 — `fontSize: <preset.data.textStyle.fontSize>`.

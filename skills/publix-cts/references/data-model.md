@@ -154,3 +154,11 @@ pt → Q: ×1.411           Q → pt: ÷1.411
 자간(U/percent)을 어떤 단위로 다루는지 확인하라. 미설정(`configured: false`)이면
 `defaults`(mm/percent/percent)로 해석한다. `styles.list`의 프리셋 값과 `text.style`
 적용 시 이 단위 규칙을 따른다.
+
+### 1.10 명명 스타일·문단 블록(`\n`)·문자 스타일 (7층 우선순위)
+
+- **문서 스타일 레지스트리 (`DocumentData.styles`)**: `{ name, type?: 'paragraph' | 'character', basedOn?, textStyle?, paragraphStyle? }[]`. `(type ?? 'paragraph', name)` 복합 키로 문단 스타일과 문자 스타일이 격리된다. `'character'` 스타일은 `textStyle`만 해석한다(`paragraphStyle` 무시).
+- **문단 블록 (`TextFrameData.paragraphs`)**: `\n`으로 구분된 문단 블록별 `{ styleName?, paragraphStyle?, textStyle? }` 배열. 블록마다 별도의 문단 스타일·여백·들여쓰기를 가질 수 있으며 스레딩(`StoryData.paragraphs`) 시 다음 프레임으로 그대로 이어진다.
+- **문단 여백·들여쓰기 (`ParagraphStyle`, 단위 mm)**: `spaceBefore`(문단 앞 간격, 컬럼 첫 줄 생략), `spaceAfter`(문단 뒤 간격), `leftIndent`(왼쪽 들여쓰기), `rightIndent`(오른쪽 들여쓰기), `firstLineIndent`(첫 줄 들여쓰기, 음수=내어쓰기/hanging indent).
+- **문자 스타일 (`TextInlineData.characterStyleName`)**: 인라인 런 `{ content, characterStyleName?, textInlineStyle? }`이 `type: 'character'` 명명 스타일을 이름으로 참조한다.
+- **7층 유효 스타일 해석**: `inheritStyle`(문서/면 상속) → 프레임 `styleName` → 프레임 `textStyle`/`paragraphStyle` → 블록 `paragraphs[b].styleName` → 블록 `paragraphs[b].paragraphStyle`/`textStyle` → 런 `characterStyleName` → 런 `textInlineStyle`.

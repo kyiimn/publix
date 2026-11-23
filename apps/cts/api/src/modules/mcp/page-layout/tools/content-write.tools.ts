@@ -46,7 +46,8 @@ export const registerContentWriteTools = (server: McpServer, ctx: McpToolContext
     "layout.text.style",
     {
       description:
-        "Apply text/paragraph style changes by re-injecting the whole content model (D-11).",
+        "Apply text/paragraph style changes by re-injecting the whole content model (D-11). " +
+        "Inline run objects support textInlineStyle overrides and characterStyleName (CHARACTER preset name).",
       inputSchema: layoutTextStyleSchema,
     },
     async (input) => {

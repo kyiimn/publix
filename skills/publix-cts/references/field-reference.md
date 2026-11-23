@@ -18,7 +18,7 @@
 | `layouts.list`     | —                                 | lock 중 지면 후보                                                                                  |
 | `fonts.list`       | —                                 | 활성 폰트 자원 (코드 읽기 계약, isUse만)                                                           |
 | `colors.list`      | —                                 | 활성 색상 자원 (등록 CMYK명)                                                                       |
-| `styles.list`      | —                                 | 활성 텍스트 스타일 프리셋                                                                          |
+| `styles.list`      | `styleType?` (`PARAGRAPH`\|`CHARACTER`) | 활성 텍스트 스타일 프리셋 (문단·문자 스타일 구분 포함)                                           |
 | `units.get`        | —                                 | 회사 크기 단위 설정 (미설정 시 `defaults` 폴백)                                                    |
 | `editions.list`    | mediaUid \| layoutUid (1개 이상)   | 매체 소속 활성 판 코드 목록 (`uid`를 `editionUid` 조건에 사용)                                    |
 | `pages.list`       | mediaUid \| layoutUid (1개 이상)   | 매체 소속 활성 면 코드 목록                                                                        |
@@ -50,7 +50,7 @@
 | `frame.create`                | `parentId, type, rect, position?, role?, zIndex?, content?`                                                                                                                                                                                 | 〃 + `createdIds`     |
 | `frame.delete`                | `id` (사람 승인)                                                                                                                                                                                                                            | 〃 + `deletedIds`     |
 | `page.setProps`               | `id, width?, height?, columns?, gap?, padding*, pageNumber?, pageStart?, spreadPages?`                                                                                                                                                      | 〃                    |
-| `text.replace` / `text.style` | `id, content`                                                                                                                                                                                                                               | 〃                    |
+| `text.replace` / `text.style` | `id, content` (`content`는 문자열 또는 `{ content, characterStyleName?, textInlineStyle? }` 배열)                                                                                                                                      | 〃                    |
 | `text.setProps`               | `id, column?, gap?` (프레임 내부 단 그리드 — `PageData.columns`/`gap`과 동일 형식, column·gap 중 하나 이상 필수)                                                                                                                            | 〃                    |
 | `image.setProps`              | `id, x?, y?, width?, height?, dpi?, url?, zIndex?, textWrapMode?, textWrapOffset?, objectFit?`                                                                                                                                              | 〃                    |
 | `table.edit`                  | `id, edit{kind, ...}` — kind: `row.insert`·`row.delete`·`column.insert`·`column.delete`(index 기반) / `cell.merge`(cellIds)·`cell.unmerge`(cellId)·`cell.setContent`(cellId, content)                                                          | 〃                    |
