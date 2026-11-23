@@ -63,9 +63,9 @@ auto 페이지를 explicit 페이지 사이에 삽입·드래그하거나, 역�
 | 마운트 재수렴 | `setDocumentData` → `src/hooks/use-page-mount-manager.ts`의 `structureKey`/`spreadGroups` 재계산 → `setGroups` + `refresh` |
 | 신규 페이지 | `pendingFocusPageIdRef` effect가 새 페이지가 `focusPages`에 반영되면 `ensureSpreadMounted`(스프레드 원자 마운트) + `focusPage` + `revealPage` |
 
-## 출력 모드 · bleed (다이얼로그 계약 — 설계 §4.6)
+## 출력 모드 · bleed (다이얼로그 계약)
 
-출력 모드·bleed는 **문서 데이터 속성**이며 편집 소유는 여기(페이지 관리)와 면설정·면추가 다이얼로그다. 설계 원본 `docs/bleed-and-spread-output.md` §4.6.
+출력 모드·bleed는 **문서 데이터 속성**이며 편집 소유는 여기(페이지 관리)와 면설정·면추가 다이얼로그다. 엔진·데이터 계약은 `packages/layout-element/docs/ENGINE.md` §18.
 
 ### 출력 모드 (§4.6.1)
 

@@ -11,7 +11,7 @@ import type { DocumentData, FrameData } from "layout-element/engine";
  * `setDocumentChildren(pageDoc, lockAllChildren(cleanedChildren))` 중 신규
  * 필드를 보존해야 하는 지점(`normalizeDocumentData` 스프레드 + `setDocumentChildren`
  * `{ ...doc }` 스프레드)을 동일 순서로 호출해, 저장된 bleed·outputMode가
- * print JSON까지 소실되지 않음을 고정한다 (docs/bleed-and-spread-output.md §9).
+ * print JSON까지 소실되지 않음을 고정한다 (packages/layout-element/docs/ENGINE.md §18).
  */
 
 const STYLE = { paragraphStyle: {}, textStyle: {} };

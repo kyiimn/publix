@@ -126,7 +126,7 @@ Load only the relevant section anchor:
 | Frame rotation & cross-page span (회전·면 걸침) | `packages/layout-element/docs/ENGINE.md` § 13·§ 14 + `docs/FRAME_HISTORY.md` (이력) |
 | Frame lockup (프레임 묶음) | `packages/layout-element/docs/ENGINE.md` § 15 + `docs/EDITING_LAYOUT.md` § 14 + `docs/FRAME_HISTORY.md` § 5 |
 | Frame visibility (표시/숨김, visible) | `packages/layout-element/docs/ENGINE.md` §16 (데이터·인쇄·오버랩·스레딩) + `packages/layout-element/docs/EDITING_LAYOUT.md` §15 (편집·UI) — 이력 §9 |
-| 재단 여백(bleed) · 출력 모드 | `packages/layout-element/docs/ENGINE.md` §18 + `docs/bleed-and-spread-output.md`(설계) · pdf-gen `extract-post-data.ts`/`render-pdf.ts` · layout-editor `PAGE_MANAGEMENT.md` §4.6 |
+| 재단 여백(bleed) · 출력 모드 | `packages/layout-element/docs/ENGINE.md` §18 · pdf-gen `extract-post-data.ts`/`render-pdf.ts` · layout-editor `PAGE_MANAGEMENT.md` §4.6 |
 | EditManager events          | `packages/layout-element/docs/EDITING_EVENTS.md` |
 | 지면 편집기 공유 패키지 (LayoutEditor) | `packages/layout-editor/AGENTS.md` — 패널 레지스트리(D-1)·피처 구성(D-7) 계약 |
 | LayoutEditor 아키텍처·호스트 계약·편집기 UI 설계 | `packages/layout-editor/docs/` — ARCHITECTURE · HOST_INTEGRATION · PANEL_REGISTRY · FEATURES · THREAD_EDITING · LOCKUP · FRAME_TREE_PANEL · PAGE_MANAGEMENT · AGENT_SESSION |
