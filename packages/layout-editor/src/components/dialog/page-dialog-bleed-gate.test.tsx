@@ -20,8 +20,6 @@ vi.mock('layout-element/react', async (importOriginal) => {
 });
 
 import { PageAddForm, type PageAddFormValues } from './page-add-form';
-import { PageSettingDialog } from './page-setting-dialog';
-import { DEFAULT_TEXT_STYLE_SETTING, DEFAULT_PARAGRAPH_STYLE_SETTING } from '../text-style/text-style';
 
 /**
  * bleed 편집 섹션의 피처 게이트 (S14) — `features.bleed === false`면 조건부
@@ -71,32 +69,6 @@ const renderAddForm = (features: ReturnType<typeof resolveFeatures>): HTMLElemen
   return container;
 };
 
-const renderSettingDialog = (features: ReturnType<typeof resolveFeatures>): HTMLElement => {
-  const { container } = render(
-    <FeaturesProvider features={features}>
-      <PageSettingDialog
-        open
-        onOpenChange={(): void => undefined}
-        columnSetting={{ columnCount: 1, columnWidths: [100], gap: 0 }}
-        textStyle={DEFAULT_TEXT_STYLE_SETTING}
-        paragraphStyle={DEFAULT_PARAGRAPH_STYLE_SETTING}
-        onConfirm={vi.fn()}
-        pageWidth={100}
-        pageHeight={200}
-        paddingTop={0}
-        paddingBottom={0}
-        paddingLeft={0}
-        paddingRight={0}
-        bleedTop={3}
-        bleedRight={0}
-        bleedBottom={0}
-        bleedLeft={0}
-      />
-    </FeaturesProvider>,
-  );
-  return container;
-};
-
 afterEach(cleanup);
 
 describe('bleed 편집 섹션 피처 게이트 (S13/S14)', () => {
@@ -110,19 +82,6 @@ describe('bleed 편집 섹션 피처 게이트 (S13/S14)', () => {
     const container = renderAddForm(resolveFeatures(NEWSPAPER_PROFILE));
     expect(container.querySelector('#page-add-bleed-top')).toBeNull();
     expect(container.querySelector('#page-add-bleed-left')).toBeNull();
-  });
-
-  it('기본 프로파일에서 면 설정 bleed 섹션이 노출된다', () => {
-    renderSettingDialog(resolveFeatures());
-    // DialogContent는 portal(document.body)로 렌더되므로 document에서 조회한다.
-    expect(document.querySelector('#page-setting-bleed-top')).not.toBeNull();
-    expect(document.querySelector('#page-setting-bleed-left')).not.toBeNull();
-  });
-
-  it('NEWSPAPER_PROFILE에서 면 설정 bleed 섹션이 비노출된다', () => {
-    renderSettingDialog(resolveFeatures(NEWSPAPER_PROFILE));
-    expect(document.querySelector('#page-setting-bleed-top')).toBeNull();
-    expect(document.querySelector('#page-setting-bleed-left')).toBeNull();
   });
 
   it('DEFAULT_FEATURES.bleed는 true다 (개발 중 CTS 포함 노출 보장)', () => {

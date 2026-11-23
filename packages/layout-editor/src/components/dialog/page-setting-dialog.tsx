@@ -13,7 +13,6 @@ import {
   TabsContent,
   TabsList,
   TabsTrigger,
-  UnitInput,
 } from '@publix/ui';
 import { EditorResourceRegistry } from '../../lib/editor-resources';
 import {
@@ -32,10 +31,6 @@ import { clampFontWeight, DEFAULT_TEXT_STYLE_SETTING, type TextStyleSetting, typ
 import { TextStylePanel } from '../text-style/text-style-panel';
 import { ColumnSettingPanel } from '../frame/column-setting-panel';
 import { useSelectDefault } from '@publix/ui';
-import { useEditorFeatures } from '../features/features-context';
-
-/** bleed 4면 편집값 (mm). */
-export type BleedSetting = { top: number; right: number; bottom: number; left: number };
 
 const MM_TO_PX = 3.7795275591;
 
@@ -57,7 +52,6 @@ type PageSettingDialogProps = {
     columnSetting: ColumnSetting,
     textStyle: TextStyleSetting,
     paragraphStyle: ParagraphStyleSetting,
-    bleed: BleedSetting,
   ) => void;
   pageWidth: number;
   pageHeight: number;
@@ -65,10 +59,6 @@ type PageSettingDialogProps = {
   paddingBottom: number;
   paddingLeft: number;
   paddingRight: number;
-  bleedTop: number;
-  bleedRight: number;
-  bleedBottom: number;
-  bleedLeft: number;
   /** 대상 면 번호 목록 (제목 표기용). 비어 있으면 면 번호 표기를 생략한다. */
   targetPageNumbers?: ReadonlyArray<number>;
 };
@@ -86,19 +76,9 @@ export function PageSettingDialog({
   paddingBottom,
   paddingLeft,
   paddingRight,
-  bleedTop: bleedTopProp,
-  bleedRight: bleedRightProp,
-  bleedBottom: bleedBottomProp,
-  bleedLeft: bleedLeftProp,
   targetPageNumbers,
 }: PageSettingDialogProps): React.ReactElement {
   const editableWidth = computeEditableWidth(pageWidth, paddingLeft, paddingRight);
-  const { bleed: bleedEnabled } = useEditorFeatures();
-
-  const [bleedTop, setBleedTop] = React.useState(bleedTopProp);
-  const [bleedRight, setBleedRight] = React.useState(bleedRightProp);
-  const [bleedBottom, setBleedBottom] = React.useState(bleedBottomProp);
-  const [bleedLeft, setBleedLeft] = React.useState(bleedLeftProp);
 
   const [columnCount, setColumnCount] = React.useState(columnSetting.columnCount);
   const [columnWidths, setColumnWidths] = React.useState<number[]>(() =>
@@ -139,10 +119,6 @@ export function PageSettingDialog({
     setColumnCount(columnSetting.columnCount);
     setColumnWidths(padColumnWidths(columnSetting.columnWidths, columnSetting.columnCount, editableWidth, columnSetting.gap));
     setGap(columnSetting.gap);
-    setBleedTop(bleedTopProp);
-    setBleedRight(bleedRightProp);
-    setBleedBottom(bleedBottomProp);
-    setBleedLeft(bleedLeftProp);
 
     setFontFamily(textStyleProp.fontFamily);
     setFontWeight(clampFontWeight(textStyleProp.fontWeight) ?? textStyleProp.fontWeight);
@@ -189,7 +165,7 @@ export function PageSettingDialog({
         });
       })
       .catch(() => { });
-  }, [open, editableWidth, columnSetting, textStyleProp, paragraphStyleProp, bleedTopProp, bleedRightProp, bleedBottomProp, bleedLeftProp]);
+  }, [open, editableWidth, columnSetting, textStyleProp, paragraphStyleProp]);
 
   const totalUsedWidth = React.useMemo(() => {
     const totalGaps = columnCount > 1 ? gap * (columnCount - 1) : 0;
@@ -208,42 +184,27 @@ export function PageSettingDialog({
     return normalizeDocumentData({
       width: pageWidth,
       height: pageHeight,
+      paddingTop,
+      paddingRight,
+      paddingBottom,
+      paddingLeft,
       columns: activeWidths,
       gap,
       paragraphStyle: {},
       textStyle: {},
-      // pages 형식으로 만들어 bleed를 면(pages[0])에 기록해 미리보기 밴드가
-      // §4.3 가이드로 실시간 반영되게 한다 (레거시 children 루트는 bleed를
-      // pages[0]으로 복사하지 않는다 — §3.2 규칙 3).
-      pages: [{
-        width: pageWidth,
-        height: pageHeight,
-        paddingTop,
-        paddingRight,
-        paddingBottom,
-        paddingLeft,
-        ...(bleedTop > 0 && { bleedTop }),
-        ...(bleedRight > 0 && { bleedRight }),
-        ...(bleedBottom > 0 && { bleedBottom }),
-        ...(bleedLeft > 0 && { bleedLeft }),
-        columns: activeWidths,
-        gap,
-        paragraphStyle: {},
-        textStyle: {},
-        children: [],
-      }],
+      children: [],
     });
-  }, [pageWidth, pageHeight, paddingTop, paddingBottom, paddingLeft, paddingRight, columnWidths, columnCount, gap, bleedTop, bleedRight, bleedBottom, bleedLeft]);
+  }, [pageWidth, pageHeight, paddingTop, paddingBottom, paddingLeft, paddingRight, columnWidths, columnCount, gap]);
 
   const columnPreviewScale = React.useMemo(() => {
     const maxW = COLUMN_PREVIEW_WIDTH - COLUMN_PREVIEW_PADDING * 2;
     const maxH = COLUMN_PREVIEW_HEIGHT - COLUMN_PREVIEW_PADDING * 2;
-    const docPxW = (pageWidth + bleedLeft + bleedRight) * MM_TO_PX;
-    const docPxH = (pageHeight + bleedTop + bleedBottom) * MM_TO_PX;
+    const docPxW = pageWidth * MM_TO_PX;
+    const docPxH = pageHeight * MM_TO_PX;
     const scaleX = maxW / docPxW;
     const scaleY = maxH / docPxH;
     return Math.max(0.05, Math.min(scaleX, scaleY));
-  }, [pageWidth, pageHeight, bleedTop, bleedRight, bleedBottom, bleedLeft]);
+  }, [pageWidth, pageHeight]);
 
   const textPreviewData = React.useMemo((): DocumentData | null => {
     const textStyleValue: TextStyle = {
@@ -328,9 +289,9 @@ export function PageSettingDialog({
       hangingPunctuation,
       wordWrap,
     };
-    onConfirm(columnResult, textResult, paragraphResult, { top: bleedTop, right: bleedRight, bottom: bleedBottom, left: bleedLeft });
+    onConfirm(columnResult, textResult, paragraphResult);
     onOpenChange(false);
-  }, [columnCount, columnWidths, gap, textStyleProp, fontFamily, fontSize, fontWeight, fontStyle, color, letterSpacing, widthRatio, indent, spaceRatio, underline, underlineColor, breakline, breaklineColor, outline, outlineColor, lineGap, lineGapMode, textAlign, verticalAlign, hangingPunctuation, wordWrap, bleedTop, bleedRight, bleedBottom, bleedLeft, onConfirm, onOpenChange]);
+  }, [columnCount, columnWidths, gap, textStyleProp, fontFamily, fontSize, fontWeight, fontStyle, color, letterSpacing, widthRatio, indent, spaceRatio, underline, underlineColor, breakline, breaklineColor, outline, outlineColor, lineGap, lineGapMode, textAlign, verticalAlign, hangingPunctuation, wordWrap, onConfirm, onOpenChange]);
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -355,52 +316,28 @@ export function PageSettingDialog({
           <TabsContent value="column" className="m-0">
             <div className="grid grid-cols-[2fr_3fr] gap-6 py-2">
               <div className="flex flex-col gap-4">
-              <ColumnSettingPanel
-                columnCount={columnCount}
-                gap={gap}
-                columnWidths={columnWidths}
-                editableWidth={editableWidth}
-                onColumnCountChange={(newCount) => {
-                  setColumnCount(newCount);
-                  setColumnWidths(padColumnWidths(computeEqualColumnWidths(editableWidth, newCount, gap), newCount, editableWidth, gap));
-                }}
-                onGapChange={(newGap) => {
-                  setGap(newGap);
-                  setColumnWidths(padColumnWidths(computeEqualColumnWidths(editableWidth, columnCount, newGap), columnCount, editableWidth, newGap));
-                }}
-                onColumnWidthChange={(index, value) => {
-                  setColumnWidths((prev) => {
-                    const next = [...prev];
-                    next[index] = value;
-                    return next;
-                  });
-                }}
-                showSummary
-              />
-
-              {bleedEnabled ? (
-                <div className="flex flex-col gap-2">
-                  <Label className="text-sm font-medium">재단 여백(bleed)</Label>
-                  <div className="grid grid-cols-2 gap-3">
-                    <div className="grid gap-1.5">
-                      <Label htmlFor="page-setting-bleed-top" className="text-xs text-muted-foreground">상단 도련</Label>
-                      <UnitInput id="page-setting-bleed-top" value={bleedTop} onChange={(event) => setBleedTop(Number(event.target.value))} unit="mm" step={0.1} min={0} showStepButtons />
-                    </div>
-                    <div className="grid gap-1.5">
-                      <Label htmlFor="page-setting-bleed-bottom" className="text-xs text-muted-foreground">하단 도련</Label>
-                      <UnitInput id="page-setting-bleed-bottom" value={bleedBottom} onChange={(event) => setBleedBottom(Number(event.target.value))} unit="mm" step={0.1} min={0} showStepButtons />
-                    </div>
-                    <div className="grid gap-1.5">
-                      <Label htmlFor="page-setting-bleed-left" className="text-xs text-muted-foreground">좌측 도련</Label>
-                      <UnitInput id="page-setting-bleed-left" value={bleedLeft} onChange={(event) => setBleedLeft(Number(event.target.value))} unit="mm" step={0.1} min={0} showStepButtons />
-                    </div>
-                    <div className="grid gap-1.5">
-                      <Label htmlFor="page-setting-bleed-right" className="text-xs text-muted-foreground">우측 도련</Label>
-                      <UnitInput id="page-setting-bleed-right" value={bleedRight} onChange={(event) => setBleedRight(Number(event.target.value))} unit="mm" step={0.1} min={0} showStepButtons />
-                    </div>
-                  </div>
-                </div>
-              ) : null}
+                <ColumnSettingPanel
+                  columnCount={columnCount}
+                  gap={gap}
+                  columnWidths={columnWidths}
+                  editableWidth={editableWidth}
+                  onColumnCountChange={(newCount) => {
+                    setColumnCount(newCount);
+                    setColumnWidths(padColumnWidths(computeEqualColumnWidths(editableWidth, newCount, gap), newCount, editableWidth, gap));
+                  }}
+                  onGapChange={(newGap) => {
+                    setGap(newGap);
+                    setColumnWidths(padColumnWidths(computeEqualColumnWidths(editableWidth, columnCount, newGap), columnCount, editableWidth, newGap));
+                  }}
+                  onColumnWidthChange={(index, value) => {
+                    setColumnWidths((prev) => {
+                      const next = [...prev];
+                      next[index] = value;
+                      return next;
+                    });
+                  }}
+                  showSummary
+                />
               </div>
 
               <div className="flex flex-col gap-2">
@@ -417,23 +354,21 @@ export function PageSettingDialog({
                       <div
                         style={{
                           boxShadow: '0 0 1px #000000, 4px 4px 24px #00000040',
-                          position: 'relative',
-                          width: `${(pageWidth + bleedLeft + bleedRight) * columnPreviewScale}mm`,
-                          height: `${(pageHeight + bleedTop + bleedBottom) * columnPreviewScale}mm`,
+                          width: `${pageWidth * columnPreviewScale}mm`,
+                          height: `${pageHeight * columnPreviewScale}mm`,
+                          overflow: 'hidden',
                         }}
                       >
                         <div
+                          className="overflow-hidden"
                           style={{
-                            position: 'absolute',
-                            left: `${bleedLeft * columnPreviewScale}mm`,
-                            top: `${bleedTop * columnPreviewScale}mm`,
                             width: `${pageWidth}mm`,
                             height: `${pageHeight}mm`,
                             transform: `scale(${columnPreviewScale})`,
                             transformOrigin: 'top left',
                           }}
                         >
-                          <LayoutDocument data={columnPreviewData} bleedGuideVisible={bleedEnabled} />
+                          <LayoutDocument data={columnPreviewData} />
                         </div>
                       </div>
                     </div>

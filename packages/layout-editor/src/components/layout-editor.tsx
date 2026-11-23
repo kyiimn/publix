@@ -48,7 +48,7 @@ import {
   PageNumberSingleDialog,
   PageRemoveConfirm,
 } from './dialog';
-import type { PageAddSpec, PageAddDefaults, PageNumberSingleTarget, BleedSetting } from './dialog';
+import type { PageAddSpec, PageAddDefaults, PageNumberSingleTarget } from './dialog';
 import type { ColumnSetting } from './frame/column-setting';
 import { computeEqualColumnWidths } from './frame/column-setting';
 import type { TextStyleSetting, ParagraphStyleSetting } from './text-style/text-style';
@@ -1826,7 +1826,7 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
   }, []);
 
   const handlePageSettingConfirm = React.useCallback(
-    (column: ColumnSetting, text: TextStyleSetting, textFrame: ParagraphStyleSetting, bleed: BleedSetting): void => {
+    (column: ColumnSetting, text: TextStyleSetting, textFrame: ParagraphStyleSetting): void => {
       setColumnSetting(column);
       setTextStyle(text);
       setParagraphStyle(textFrame);
@@ -1856,10 +1856,6 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
         page.gap = column.gap;
         page.paragraphStyle = { ...textFrame } as ParagraphStyle;
         page.textStyle = { ...text } as TextStyle;
-        page.bleedTop = bleed.top;
-        page.bleedRight = bleed.right;
-        page.bleedBottom = bleed.bottom;
-        page.bleedLeft = bleed.left;
       }
 
       const currentData = readElementDataSafe(element);
@@ -2536,10 +2532,6 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
                 paddingBottom={pageSettingTarget?.paddingBottom ?? paddingBottom}
                 paddingLeft={pageSettingTarget?.paddingLeft ?? paddingLeft}
                 paddingRight={pageSettingTarget?.paddingRight ?? paddingRight}
-                bleedTop={pageSettingTarget?.bleedTop ?? bleedTop}
-                bleedRight={pageSettingTarget?.bleedRight ?? bleedRight}
-                bleedBottom={pageSettingTarget?.bleedBottom ?? bleedBottom}
-                bleedLeft={pageSettingTarget?.bleedLeft ?? bleedLeft}
               />
             )}
 
