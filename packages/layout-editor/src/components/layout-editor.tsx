@@ -376,10 +376,10 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
   const layoutSessionClientRef = React.useRef<LayoutSessionClient | null>(null);
   const revisionRef = React.useRef(0);
   const documentDataRef = React.useRef<DocumentData>(pageData);
-  const ensureMountedRef = React.useRef<(id: string) => void>(() => {});
+  const ensureMountedRef = React.useRef<(id: string) => void>(() => { });
   const attachResolverRef = React.useRef<((scope: LayoutSessionScope | null) => void) | null>(null);
   const proposalResolverRef = React.useRef<((approved: boolean) => void) | null>(null);
-  const undoRef = React.useRef<() => void>(() => {});
+  const undoRef = React.useRef<() => void>(() => { });
   const lastSnapshotRef = React.useRef<(() => { id: string; actor: string } | null)>(() => null);
   const [layoutSessionAttachRequest, setLayoutSessionAttachRequest] = React.useState<AttachApprovalRequest | null>(null);
   const [layoutSessionProposal, setLayoutSessionProposal] = React.useState<ProposalMessage | null>(null);
@@ -2309,488 +2309,488 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
 
   return (
     <FeaturesProvider features={resolvedFeatures}>
-    <PanelsStateProvider panelStates={panelStates} onPanelStateChange={handlePanelStateChange}>
-    <EditManagerProvider editManager={editManagerForProvider}>
-      <div
-        ref={rootRef}
-        data-layout-editor-root
-        data-role={role}
-        data-toolbar-mode={toolbarMode}
-        className={cn('w-full h-full flex flex-col overflow-hidden border', className)}
-      >
-        {!resourcesReady && (
-          <div className="absolute inset-0 z-100001 flex items-center justify-center bg-background">
-            <Loader2 className="size-8 animate-spin text-muted-foreground" />
-          </div>
-        )}
-        {!isViewer && (
-          <EditorRibbon
-            ref={toolbarRef}
-            canUndo={canUndo}
-            canRedo={canRedo}
-            onUndo={handleUndo}
-            onRedo={handleRedo}
-            canCopy={toolbarMode === 'text-edit' || selectedLayouts.some((layout) => layout instanceof LayoutFrameElement)}
-            onCopy={handleCopy}
-            onPaste={handlePaste}
-            positionValue={selectionFrameStyle?.position ?? null}
-            onPositionChange={handlePositionChange}
-            selectedLayoutCount={selectedLayouts.length}
-            onDeleteClick={handleDeleteClick}
-            onZIndexOrderChange={handleZIndexOrderChange}
-            lockupSelected={lockupActions.lockup !== null}
-            lockupMemberSelected={lockupActions.hasLockupMember}
-            canCreateLockup={lockupActions.canCreate}
-            onCreateLockup={lockupActions.create}
-            onDisbandLockup={lockupActions.disband}
-            frameStyle={selectionFrameStyle}
-            onFrameStyleChange={handlePopoverFrameStyleChange}
-            textStyle={selectionTextStyle}
-            onTextStyleChange={handleToolbarTextStyleChange}
-            paragraphStyle={selectionParagraphStyle}
-            onParagraphStyleChange={handlePopoverParagraphStyleChange}
-            textFrameFrameCount={textFrameFrameCount}
-            styleName={selectionStyleName}
-            styleNameMixed={selectionStyleNameMixed}
-            styleNameOverride={selectionStyleNameOverride}
-            onStyleNameChange={handleStyleNameChange}
-            styleOptions={styleOptions}
-            resourcesVersion={resourcesVersion}
-            showThreadConnectors={showThreadConnectors}
-            onToggleThreadConnectors={handleToggleThreadConnectors}
-            threadCanUnlink={threadActionState.canUnlink}
-            threadCanSplit={threadActionState.canSplit}
-            threadCanLinkSelected={threadActionState.canLinkSelected}
-            onThreadUnlink={handleThreadUnlink}
-            onThreadSplit={handleThreadSplit}
-            onThreadLinkSelected={handleThreadLinkSelected}
-            imageStyle={selectionImageStyle}
-            onImageStyleChange={handlePopoverImageStyleChange}
-            imageFrameCount={imageFrameCount}
-            tdStyle={selectionTdStyle}
-            onTdStyleChange={handlePopoverTdStyleChange}
-            selectionKey={selectionKey}
-            cellBlockActive={cellBlockActive}
-            tableContextActive={tableContextActive}
-            onInsertRowAbove={insertRowAbove}
-            onInsertRowBelow={insertRowBelow}
-            onInsertColLeft={insertColLeft}
-            onInsertColRight={insertColRight}
-            onDeleteRow={deleteTableRow}
-            onDeleteCol={deleteTableCol}
-            canMerge={canMerge}
-            canUnmerge={canUnmerge}
-            onMerge={mergeCells}
-            onUnmerge={unmergeCell}
-            canEqualize={canEqualize}
-            onEqualizeColWidth={equalizeColWidth}
-            onEqualizeRowHeight={equalizeRowHeight}
-            onFlipLayoutClick={handleFlipLayoutClick}
-            selectedCellCount={selectedCellCount}
-            onApplyTableBorder={handleApplyTableBorder}
-            onApplyTableDiagonal={handleApplyTableDiagonal}
-            onSelectClose={handleSelectCloseRestoreFocus}
-            frameDimensions={computeFrameDimensions(selectedLayouts)}
-            onFrameDimensionChange={handleFrameDimensionChange}
-            onPaddingChange={handlePaddingChange}
-          />
-        )}
-
-        <div className="flex-1 flex min-h-0">
-          {!isViewer && (
-            <EditorModeToolbar
-              mode={toolbarMode}
-              onModeChange={handleToolbarModeChange}
-              snapEnabled={snapEnabled}
-              onSnapEnabledChange={setSnapEnabled}
-              persistentDrawMode={persistentDrawMode}
-              onPersistentDrawModeChange={setPersistentDrawMode}
-              showPlaceholderBorders={showPlaceholderBorders}
-              onShowPlaceholderBordersChange={setShowPlaceholderBorders}
-              editorRole={role}
-              onPageSettingOpen={handlePageSettingOpen}
-            />
-          )}
-          <div ref={previewRef} className="relative flex-1 min-w-0 min-h-0 bg-muted/90">
-            <div
-              ref={previewScrollRef}
-              className="h-full overflow-auto p-4"
-              style={{ cursor: isPanning ? 'grabbing' : undefined, userSelect: isPanning ? 'none' : undefined }}
-              onMouseDown={handlePanMouseDown}
-            >
-              {/* 종이 그림자는 문서 요소가 스프레드별 backdrop로 렌더한다 —
-                  이 박스는 줌 스케일링 크기 확정만 담당한다. */}
-              <div style={{
-                width: `${contentWidthMm * previewScale}mm`,
-                height: `${contentHeightMm * previewScale}mm`,
-              }}
-              >
-                <div
-                  style={{
-                    width: `${contentWidthMm}mm`,
-                    height: `${contentHeightMm}mm`,
-                    transform: `scale(${previewScale})`,
-                    transformOrigin: 'top left',
-                  }}
-                >
-                  <LayoutProvider>
-                    <LayoutDocument ref={handleLayoutDocumentRef} />
-                  </LayoutProvider>
-                </div>
+      <PanelsStateProvider panelStates={panelStates} onPanelStateChange={handlePanelStateChange}>
+        <EditManagerProvider editManager={editManagerForProvider}>
+          <div
+            ref={rootRef}
+            data-layout-editor-root
+            data-role={role}
+            data-toolbar-mode={toolbarMode}
+            className={cn('w-full h-full flex flex-col overflow-hidden border', className)}
+          >
+            {!resourcesReady && (
+              <div className="absolute inset-0 z-100001 flex items-center justify-center bg-background">
+                <Loader2 className="size-8 animate-spin text-muted-foreground" />
               </div>
-            </div>
-
-            <ZoomBar
-              zoomMode={zoomMode}
-              onZoomModeChange={setZoomMode}
-              customZoom={customZoom}
-              onCustomZoomChange={setCustomZoom}
-              displayZoomPercent={displayZoomPercent}
-              autoFitScale={autoFitScale}
-              widthFitScale={widthFitScale}
-            />
-
-            {!isViewer && (
-              <ThreadStatusChip
-  manager={editManagerForProvider}
-  revision={threadRevision}
-  ensureSpreadMounted={ensureSpreadMounted}
-  resolveThreadPageId={resolveThreadPageId}
-/>
             )}
-
             {!isViewer && (
-              <AgentApprovalDialogs
-                attachRequest={layoutSessionAttachRequest}
-                onApproveAttach={handleApproveAttach}
-                onRejectAttach={handleRejectAttach}
-                proposal={layoutSessionProposal}
-                onProposalDecision={handleProposalDecision}
-                pageIds={documentPageIds}
-                frameIds={documentFrameIds}
+              <EditorRibbon
+                ref={toolbarRef}
+                canUndo={canUndo}
+                canRedo={canRedo}
+                onUndo={handleUndo}
+                onRedo={handleRedo}
+                canCopy={toolbarMode === 'text-edit' || selectedLayouts.some((layout) => layout instanceof LayoutFrameElement)}
+                onCopy={handleCopy}
+                onPaste={handlePaste}
+                positionValue={selectionFrameStyle?.position ?? null}
+                onPositionChange={handlePositionChange}
+                selectedLayoutCount={selectedLayouts.length}
+                onDeleteClick={handleDeleteClick}
+                onZIndexOrderChange={handleZIndexOrderChange}
+                lockupSelected={lockupActions.lockup !== null}
+                lockupMemberSelected={lockupActions.hasLockupMember}
+                canCreateLockup={lockupActions.canCreate}
+                onCreateLockup={lockupActions.create}
+                onDisbandLockup={lockupActions.disband}
+                frameStyle={selectionFrameStyle}
+                onFrameStyleChange={handlePopoverFrameStyleChange}
+                textStyle={selectionTextStyle}
+                onTextStyleChange={handleToolbarTextStyleChange}
+                paragraphStyle={selectionParagraphStyle}
+                onParagraphStyleChange={handlePopoverParagraphStyleChange}
+                textFrameFrameCount={textFrameFrameCount}
+                styleName={selectionStyleName}
+                styleNameMixed={selectionStyleNameMixed}
+                styleNameOverride={selectionStyleNameOverride}
+                onStyleNameChange={handleStyleNameChange}
+                styleOptions={styleOptions}
+                resourcesVersion={resourcesVersion}
+                showThreadConnectors={showThreadConnectors}
+                onToggleThreadConnectors={handleToggleThreadConnectors}
+                threadCanUnlink={threadActionState.canUnlink}
+                threadCanSplit={threadActionState.canSplit}
+                threadCanLinkSelected={threadActionState.canLinkSelected}
+                onThreadUnlink={handleThreadUnlink}
+                onThreadSplit={handleThreadSplit}
+                onThreadLinkSelected={handleThreadLinkSelected}
+                imageStyle={selectionImageStyle}
+                onImageStyleChange={handlePopoverImageStyleChange}
+                imageFrameCount={imageFrameCount}
+                tdStyle={selectionTdStyle}
+                onTdStyleChange={handlePopoverTdStyleChange}
+                selectionKey={selectionKey}
+                cellBlockActive={cellBlockActive}
+                tableContextActive={tableContextActive}
+                onInsertRowAbove={insertRowAbove}
+                onInsertRowBelow={insertRowBelow}
+                onInsertColLeft={insertColLeft}
+                onInsertColRight={insertColRight}
+                onDeleteRow={deleteTableRow}
+                onDeleteCol={deleteTableCol}
+                canMerge={canMerge}
+                canUnmerge={canUnmerge}
+                onMerge={mergeCells}
+                onUnmerge={unmergeCell}
+                canEqualize={canEqualize}
+                onEqualizeColWidth={equalizeColWidth}
+                onEqualizeRowHeight={equalizeRowHeight}
+                onFlipLayoutClick={handleFlipLayoutClick}
+                selectedCellCount={selectedCellCount}
+                onApplyTableBorder={handleApplyTableBorder}
+                onApplyTableDiagonal={handleApplyTableDiagonal}
+                onSelectClose={handleSelectCloseRestoreFocus}
+                frameDimensions={computeFrameDimensions(selectedLayouts)}
+                onFrameDimensionChange={handleFrameDimensionChange}
+                onPaddingChange={handlePaddingChange}
               />
             )}
 
-            {!isViewer && <PlaceGunPanel />}
-          </div>
+            <div className="flex-1 flex min-h-0">
+              {!isViewer && (
+                <EditorModeToolbar
+                  mode={toolbarMode}
+                  onModeChange={handleToolbarModeChange}
+                  snapEnabled={snapEnabled}
+                  onSnapEnabledChange={setSnapEnabled}
+                  persistentDrawMode={persistentDrawMode}
+                  onPersistentDrawModeChange={setPersistentDrawMode}
+                  showPlaceholderBorders={showPlaceholderBorders}
+                  onShowPlaceholderBordersChange={setShowPlaceholderBorders}
+                  editorRole={role}
+                  onPageSettingOpen={handlePageSettingOpen}
+                />
+              )}
+              <div ref={previewRef} className="relative flex-1 min-w-0 min-h-0 bg-muted/90">
+                <div
+                  ref={previewScrollRef}
+                  className="h-full overflow-auto p-14"
+                  style={{ cursor: isPanning ? 'grabbing' : undefined, userSelect: isPanning ? 'none' : undefined }}
+                  onMouseDown={handlePanMouseDown}
+                >
+                  {/* 종이 그림자는 문서 요소가 스프레드별 backdrop로 렌더한다 —
+                  이 박스는 줌 스케일링 크기 확정만 담당한다. */}
+                  <div style={{
+                    width: `${contentWidthMm * previewScale}mm`,
+                    height: `${contentHeightMm * previewScale}mm`,
+                  }}
+                  >
+                    <div
+                      style={{
+                        width: `${contentWidthMm}mm`,
+                        height: `${contentHeightMm}mm`,
+                        transform: `scale(${previewScale})`,
+                        transformOrigin: 'top left',
+                      }}
+                    >
+                      <LayoutProvider>
+                        <LayoutDocument ref={handleLayoutDocumentRef} />
+                      </LayoutProvider>
+                    </div>
+                  </div>
+                </div>
 
-          {!isViewer && (
-            <EditorSidebar
-              ref={sidebarRef}
-              open={sidebarOpen}
-              onToggle={handleSidebarToggle}
-              rootRef={rootRef}
-              panels={panels ?? BUILTIN_PANELS}
-              pageData={pageData}
-              initialActiveTab={initialEditorMetadata?.sidebarTab ?? defaultSidebarTab}
-              pagePane={{
-                pages: focusPages,
-                spreadPages: pageData.spreadPages ?? 1,
-                pageStart: pageData.pageStart ?? 'right',
-                onSpreadPagesChange: handleSpreadPagesChange,
-                outputMode: pageData.outputMode ?? 'pages',
-                onOutputModeChange: handleOutputModeChange,
-                ghostAspect: pageData.width > 0 ? pageData.height / pageData.width : 1,
-                activePageId,
-                selectedPageIds,
-                mode: pageFocusMode,
-                onModeChange: setPageFocusMode,
-                onPageClick: handlePageCellClick,
-                onPageDoubleClick: (pageId: string): void => {
-                  focusPage(pageId);
-                  revealPage(pageId);
-                },
-                onAddPage: handleAddPageOpen,
-                onRemovePages: requestRemovePages,
-                onReorderPages: handleReorderPages,
-                onEditPageNumber: handleEditPageNumber,
-              }}
-              frameTreePane={{
-                activePageId,
-                editorRole: role,
-                onDeleteRequest: handleDeleteClick,
-              }}
+                <ZoomBar
+                  zoomMode={zoomMode}
+                  onZoomModeChange={setZoomMode}
+                  customZoom={customZoom}
+                  onCustomZoomChange={setCustomZoom}
+                  displayZoomPercent={displayZoomPercent}
+                  autoFitScale={autoFitScale}
+                  widthFitScale={widthFitScale}
+                />
+
+                {!isViewer && (
+                  <ThreadStatusChip
+                    manager={editManagerForProvider}
+                    revision={threadRevision}
+                    ensureSpreadMounted={ensureSpreadMounted}
+                    resolveThreadPageId={resolveThreadPageId}
+                  />
+                )}
+
+                {!isViewer && (
+                  <AgentApprovalDialogs
+                    attachRequest={layoutSessionAttachRequest}
+                    onApproveAttach={handleApproveAttach}
+                    onRejectAttach={handleRejectAttach}
+                    proposal={layoutSessionProposal}
+                    onProposalDecision={handleProposalDecision}
+                    pageIds={documentPageIds}
+                    frameIds={documentFrameIds}
+                  />
+                )}
+
+                {!isViewer && <PlaceGunPanel />}
+              </div>
+
+              {!isViewer && (
+                <EditorSidebar
+                  ref={sidebarRef}
+                  open={sidebarOpen}
+                  onToggle={handleSidebarToggle}
+                  rootRef={rootRef}
+                  panels={panels ?? BUILTIN_PANELS}
+                  pageData={pageData}
+                  initialActiveTab={initialEditorMetadata?.sidebarTab ?? defaultSidebarTab}
+                  pagePane={{
+                    pages: focusPages,
+                    spreadPages: pageData.spreadPages ?? 1,
+                    pageStart: pageData.pageStart ?? 'right',
+                    onSpreadPagesChange: handleSpreadPagesChange,
+                    outputMode: pageData.outputMode ?? 'pages',
+                    onOutputModeChange: handleOutputModeChange,
+                    ghostAspect: pageData.width > 0 ? pageData.height / pageData.width : 1,
+                    activePageId,
+                    selectedPageIds,
+                    mode: pageFocusMode,
+                    onModeChange: setPageFocusMode,
+                    onPageClick: handlePageCellClick,
+                    onPageDoubleClick: (pageId: string): void => {
+                      focusPage(pageId);
+                      revealPage(pageId);
+                    },
+                    onAddPage: handleAddPageOpen,
+                    onRemovePages: requestRemovePages,
+                    onReorderPages: handleReorderPages,
+                    onEditPageNumber: handleEditPageNumber,
+                  }}
+                  frameTreePane={{
+                    activePageId,
+                    editorRole: role,
+                    onDeleteRequest: handleDeleteClick,
+                  }}
+                />
+              )}
+            </div>
+
+            {!isViewer && (
+              <PageSettingDialog
+                open={pageSettingOpen}
+                onOpenChange={setPageSettingOpen}
+                columnSetting={columnSetting}
+                textStyle={textStyle}
+                paragraphStyle={paragraphStyle}
+                onConfirm={handlePageSettingConfirm}
+                targetPageNumbers={(() => {
+                  if (pageSettingTargetIds.length === 0) {
+                    return activePageNumber !== null ? [activePageNumber] : [];
+                  }
+                  return pageSettingTargetIds
+                    .map((id) => focusPages.find((page) => page.id === id)?.pageNumber)
+                    .filter((n): n is number => n != null);
+                })()}
+                pageWidth={pageSettingTarget?.width ?? width}
+                pageHeight={pageSettingTarget?.height ?? height}
+                paddingTop={pageSettingTarget?.paddingTop ?? paddingTop}
+                paddingBottom={pageSettingTarget?.paddingBottom ?? paddingBottom}
+                paddingLeft={pageSettingTarget?.paddingLeft ?? paddingLeft}
+                paddingRight={pageSettingTarget?.paddingRight ?? paddingRight}
+                bleedTop={pageSettingTarget?.bleedTop ?? bleedTop}
+                bleedRight={pageSettingTarget?.bleedRight ?? bleedRight}
+                bleedBottom={pageSettingTarget?.bleedBottom ?? bleedBottom}
+                bleedLeft={pageSettingTarget?.bleedLeft ?? bleedLeft}
+              />
+            )}
+
+            {!isViewer && (
+              <PageAddDialog
+                open={pageAddOpen}
+                onOpenChange={setPageAddOpen}
+                defaults={pageAddDefaults ?? fallbackAddDefaults}
+                onSubmit={handleAddPage}
+              />
+            )}
+
+            {!isViewer && (
+              <PageNumberSingleDialog
+                open={pageNumberTarget !== null}
+                onOpenChange={(open): void => {
+                  if (!open) setPageNumberTarget(null);
+                }}
+                target={pageNumberTarget}
+                onSubmit={handlePageNumberConfirm}
+              />
+            )}
+
+            {!isViewer && (
+              <PageRemoveConfirm
+                open={pendingRemove !== null}
+                onOpenChange={(open): void => {
+                  if (!open) setPendingRemove(null);
+                }}
+                pageNumbers={pendingRemove?.pageNumbers ?? []}
+                hasCrossPage={pendingRemove?.hasCrossPage ?? false}
+                onConfirm={handleRemovePagesConfirm}
+              />
+            )}
+
+            {!isViewer && (
+              <AlertDialog
+                open={pendingReorder !== null}
+                onOpenChange={(open): void => {
+                  if (!open) setPendingReorder(null);
+                }}
+              >
+                <AlertDialogContent>
+                  <AlertDialogHeader>
+                    <AlertDialogTitle>다중 면 걸침 경고</AlertDialogTitle>
+                    <AlertDialogDescription>
+                      이동할 면은 다중 면 걸침 프레임을 포함하거나 걸침 대상입니다.
+                      이동하면 걸침 구성이 해제될 수 있습니다. 계속하시겠습니까?
+                    </AlertDialogDescription>
+                  </AlertDialogHeader>
+                  <AlertDialogFooter>
+                    <AlertDialogCancel>취소</AlertDialogCancel>
+                    <AlertDialogAction onClick={handleReorderConfirm}>
+                      이동
+                    </AlertDialogAction>
+                  </AlertDialogFooter>
+                </AlertDialogContent>
+              </AlertDialog>
+            )}
+
+            {!isViewer && (
+              <TableInsertDialog
+                open={tableInsertDialogOpen}
+                onOpenChange={setTableInsertDialogOpen}
+                onConfirm={(rows, cols, fillCells): void => {
+                  setTableRows(rows);
+                  setTableCols(cols);
+                  setTableFillCells(fillCells);
+                  setToolbarMode('draw-table');
+                }}
+              />
+            )}
+
+            {!isViewer && (
+              <AlertDialog open={deleteConfirmOpen} onOpenChange={setDeleteConfirmOpen}>
+                <AlertDialogContent>
+                  <AlertDialogHeader>
+                    <AlertDialogTitle>요소 삭제</AlertDialogTitle>
+                    <AlertDialogDescription>
+                      선택된 {selectedLayouts.length}개 요소를 삭제하시겠습니까? 이 작업은 되돌릴 수 없습니다.
+                    </AlertDialogDescription>
+                  </AlertDialogHeader>
+                  <AlertDialogFooter>
+                    <AlertDialogCancel>취소</AlertDialogCancel>
+                    <AlertDialogAction variant="destructive" onClick={handleDeleteSelectedLayouts}>
+                      삭제
+                    </AlertDialogAction>
+                  </AlertDialogFooter>
+                </AlertDialogContent>
+              </AlertDialog>
+            )}
+
+            <AlertDialog open={threadConfirm !== null} onOpenChange={(open) => { if (!open) setThreadConfirm(null); }}>
+              <AlertDialogContent>
+                <AlertDialogHeader>
+                  <AlertDialogTitle>대상 프레임에 텍스트가 있습니다</AlertDialogTitle>
+                  <AlertDialogDescription>
+                    연결하면 대상 프레임의 기존 텍스트가 삭제되고, 넘친 텍스트가 이어집니다. 계속할까요?
+                  </AlertDialogDescription>
+                </AlertDialogHeader>
+                <AlertDialogFooter>
+                  <AlertDialogCancel>취소</AlertDialogCancel>
+                  <AlertDialogAction variant="destructive" onClick={handleThreadConfirm}>
+                    연결
+                  </AlertDialogAction>
+                </AlertDialogFooter>
+              </AlertDialogContent>
+            </AlertDialog>
+
+            {!isViewer && (
+              <AlertDialog open={flipLayoutConfirmOpen} onOpenChange={setFlipLayoutConfirmOpen}>
+                <AlertDialogContent>
+                  <AlertDialogHeader>
+                    <AlertDialogTitle>좌우 반전</AlertDialogTitle>
+                  </AlertDialogHeader>
+                  <AlertDialogDescription>
+                    {selectedLayouts.length === 1 && selectedLayouts[0]?.id
+                      ? '선택된 요소를 좌우 반전하시겠습니까?'
+                      : '문서 전체를 좌우 반전하시겠습니까?'}
+                  </AlertDialogDescription>
+                  <AlertDialogFooter>
+                    <AlertDialogCancel>취소</AlertDialogCancel>
+                    <AlertDialogAction onClick={handleFlipLayoutConfirm}>
+                      반전
+                    </AlertDialogAction>
+                  </AlertDialogFooter>
+                </AlertDialogContent>
+              </AlertDialog>
+            )}
+
+            {!isViewer && (
+              <AlertDialog
+                open={editorContextMenu.tableDeleteConfirm !== null}
+                onOpenChange={(open) => { if (!open) editorContextMenu.onTableDeleteCancel(); }}
+              >
+                <AlertDialogContent>
+                  <AlertDialogHeader>
+                    <AlertDialogTitle>{editorContextMenu.tableDeleteConfirm?.type === 'row' ? '행 삭제' : '열 삭제'}</AlertDialogTitle>
+                    <AlertDialogDescription>
+                      {editorContextMenu.tableDeleteConfirm?.type === 'row' ? '해당 행을 삭제하시겠습니까?' : '해당 열을 삭제하시겠습니까?'}
+                    </AlertDialogDescription>
+                  </AlertDialogHeader>
+                  <AlertDialogFooter>
+                    <AlertDialogCancel>취소</AlertDialogCancel>
+                    <AlertDialogAction variant="destructive" onClick={editorContextMenu.onTableDeleteConfirm}>
+                      삭제
+                    </AlertDialogAction>
+                  </AlertDialogFooter>
+                </AlertDialogContent>
+              </AlertDialog>
+            )}
+
+            <EditorContextMenu
+              open={insertContextMenu.open}
+              anchorRect={insertContextMenu.anchorRect}
+              items={insertContextMenu.items}
+              onClose={insertContextMenu.onClose}
             />
-          )}
-        </div>
 
-        {!isViewer && (
-          <PageSettingDialog
-            open={pageSettingOpen}
-            onOpenChange={setPageSettingOpen}
-            columnSetting={columnSetting}
-            textStyle={textStyle}
-            paragraphStyle={paragraphStyle}
-            onConfirm={handlePageSettingConfirm}
-            targetPageNumbers={(() => {
-              if (pageSettingTargetIds.length === 0) {
-                return activePageNumber !== null ? [activePageNumber] : [];
-              }
-              return pageSettingTargetIds
-                .map((id) => focusPages.find((page) => page.id === id)?.pageNumber)
-                .filter((n): n is number => n != null);
-            })()}
-            pageWidth={pageSettingTarget?.width ?? width}
-            pageHeight={pageSettingTarget?.height ?? height}
-            paddingTop={pageSettingTarget?.paddingTop ?? paddingTop}
-            paddingBottom={pageSettingTarget?.paddingBottom ?? paddingBottom}
-            paddingLeft={pageSettingTarget?.paddingLeft ?? paddingLeft}
-            paddingRight={pageSettingTarget?.paddingRight ?? paddingRight}
-            bleedTop={pageSettingTarget?.bleedTop ?? bleedTop}
-            bleedRight={pageSettingTarget?.bleedRight ?? bleedRight}
-            bleedBottom={pageSettingTarget?.bleedBottom ?? bleedBottom}
-            bleedLeft={pageSettingTarget?.bleedLeft ?? bleedLeft}
-          />
-        )}
+            <EditorContextMenu
+              open={editorContextMenu.open}
+              anchorRect={editorContextMenu.anchorRect}
+              items={editorContextMenu.items}
+              onClose={editorContextMenu.onClose}
+            />
 
-        {!isViewer && (
-          <PageAddDialog
-            open={pageAddOpen}
-            onOpenChange={setPageAddOpen}
-            defaults={pageAddDefaults ?? fallbackAddDefaults}
-            onSubmit={handleAddPage}
-          />
-        )}
+            {editorContextMenu.patternDialog.type === 'element' && (
+              <ElementPatternDialog
+                open={editorContextMenu.patternDialog.open}
+                onOpenChange={(open) => { if (!open) editorContextMenu.closePatternDialog(); }}
+                onSubmit={editorContextMenu.submitElementPattern}
+                onCancel={editorContextMenu.closePatternDialog}
+                frameData={editorContextMenu.patternDialog.frameData}
+                position={editorContextMenu.patternDialog.position}
+                pageData={editorContextMenu.patternDialog.pageData}
+              />
+            )}
+            {editorContextMenu.patternDialog.type === 'style' && (
+              <StylePatternDialog
+                open={editorContextMenu.patternDialog.open}
+                onOpenChange={(open) => { if (!open) editorContextMenu.closePatternDialog(); }}
+                textStyle={editorContextMenu.patternDialog.textStyle}
+                paragraphStyle={editorContextMenu.patternDialog.paragraphStyle}
+                onSubmit={editorContextMenu.submitStylePattern}
+                onCancel={editorContextMenu.closePatternDialog}
+              />
+            )}
 
-        {!isViewer && (
-          <PageNumberSingleDialog
-            open={pageNumberTarget !== null}
-            onOpenChange={(open): void => {
-              if (!open) setPageNumberTarget(null);
-            }}
-            target={pageNumberTarget}
-            onSubmit={handlePageNumberConfirm}
-          />
-        )}
+            {!isViewer && (
+              <TextStyleDialog
+                textStyle={editorContextMenu.dialogSnapshot.textStyle}
+                onTextStyleChange={handlePopoverTextStyleChange}
+                paragraphStyle={editorContextMenu.dialogSnapshot.paragraphStyle}
+                onParagraphStyleChange={handlePopoverParagraphStyleChange}
+                textFrameFrameCount={editorContextMenu.dialogSnapshot.textFrameFrameCount}
+                open={editorContextMenu.textStyleDialogOpen}
+                onOpenChange={editorContextMenu.onTextStyleDialogOpenChange}
+                selectionKey={editorContextMenu.dialogSnapshot.selectionKey}
+              />
+            )}
 
-        {!isViewer && (
-          <PageRemoveConfirm
-            open={pendingRemove !== null}
-            onOpenChange={(open): void => {
-              if (!open) setPendingRemove(null);
-            }}
-            pageNumbers={pendingRemove?.pageNumbers ?? []}
-            hasCrossPage={pendingRemove?.hasCrossPage ?? false}
-            onConfirm={handleRemovePagesConfirm}
-          />
-        )}
+            {!isViewer && (
+              <ColumnSettingDialog
+                columnSetting={editorContextMenu.dialogSnapshot.columnSetting}
+                onColumnSettingChange={handlePopoverColumnSettingChange}
+                editableWidth={editorContextMenu.dialogSnapshot.editableWidth}
+                open={editorContextMenu.columnSettingDialogOpen}
+                onOpenChange={editorContextMenu.onColumnSettingDialogOpenChange}
+                selectionKey={editorContextMenu.dialogSnapshot.selectionKey}
+              />
+            )}
 
-        {!isViewer && (
-          <AlertDialog
-            open={pendingReorder !== null}
-            onOpenChange={(open): void => {
-              if (!open) setPendingReorder(null);
-            }}
-          >
-            <AlertDialogContent>
-              <AlertDialogHeader>
-                <AlertDialogTitle>다중 면 걸침 경고</AlertDialogTitle>
-                <AlertDialogDescription>
-                  이동할 면은 다중 면 걸침 프레임을 포함하거나 걸침 대상입니다.
-                  이동하면 걸침 구성이 해제될 수 있습니다. 계속하시겠습니까?
-                </AlertDialogDescription>
-              </AlertDialogHeader>
-              <AlertDialogFooter>
-                <AlertDialogCancel>취소</AlertDialogCancel>
-                <AlertDialogAction onClick={handleReorderConfirm}>
-                  이동
-                </AlertDialogAction>
-              </AlertDialogFooter>
-            </AlertDialogContent>
-          </AlertDialog>
-        )}
+            {!isViewer && (
+              <FrameStyleDialog
+                frameStyle={editorContextMenu.dialogSnapshot.frameStyle}
+                onFrameStyleChange={handlePopoverFrameStyleChange}
+                contentType={editorContextMenu.dialogSnapshot.frameContentType}
+                editorRole={role}
+                frameCount={editorContextMenu.dialogSnapshot.frameCount}
+                open={editorContextMenu.frameStyleDialogOpen}
+                onOpenChange={editorContextMenu.onFrameStyleDialogOpenChange}
+                selectionKey={editorContextMenu.dialogSnapshot.selectionKey}
+                lockupSelected={lockupActions.hasLockupMember}
+                showCrossPage={((editManagerForProvider?.pageEl as unknown as { crossPageSpan?: boolean } | undefined)?.crossPageSpan) === true}
+              />
+            )}
 
-        {!isViewer && (
-          <TableInsertDialog
-            open={tableInsertDialogOpen}
-            onOpenChange={setTableInsertDialogOpen}
-            onConfirm={(rows, cols, fillCells): void => {
-              setTableRows(rows);
-              setTableCols(cols);
-              setTableFillCells(fillCells);
-              setToolbarMode('draw-table');
-            }}
-          />
-        )}
+            {!isViewer && (
+              <ImageStyleDialog
+                imageStyle={editorContextMenu.dialogSnapshot.imageStyle}
+                onImageStyleChange={handlePopoverImageStyleChange}
+                imageFrameCount={editorContextMenu.dialogSnapshot.imageFrameCount}
+                open={editorContextMenu.imageStyleDialogOpen}
+                onOpenChange={editorContextMenu.onImageStyleDialogOpenChange}
+                selectionKey={editorContextMenu.dialogSnapshot.selectionKey}
+              />
+            )}
 
-        {!isViewer && (
-          <AlertDialog open={deleteConfirmOpen} onOpenChange={setDeleteConfirmOpen}>
-            <AlertDialogContent>
-              <AlertDialogHeader>
-                <AlertDialogTitle>요소 삭제</AlertDialogTitle>
-                <AlertDialogDescription>
-                  선택된 {selectedLayouts.length}개 요소를 삭제하시겠습니까? 이 작업은 되돌릴 수 없습니다.
-                </AlertDialogDescription>
-              </AlertDialogHeader>
-              <AlertDialogFooter>
-                <AlertDialogCancel>취소</AlertDialogCancel>
-                <AlertDialogAction variant="destructive" onClick={handleDeleteSelectedLayouts}>
-                  삭제
-                </AlertDialogAction>
-              </AlertDialogFooter>
-            </AlertDialogContent>
-          </AlertDialog>
-        )}
-
-        <AlertDialog open={threadConfirm !== null} onOpenChange={(open) => { if (!open) setThreadConfirm(null); }}>
-          <AlertDialogContent>
-            <AlertDialogHeader>
-              <AlertDialogTitle>대상 프레임에 텍스트가 있습니다</AlertDialogTitle>
-              <AlertDialogDescription>
-                연결하면 대상 프레임의 기존 텍스트가 삭제되고, 넘친 텍스트가 이어집니다. 계속할까요?
-              </AlertDialogDescription>
-            </AlertDialogHeader>
-            <AlertDialogFooter>
-              <AlertDialogCancel>취소</AlertDialogCancel>
-              <AlertDialogAction variant="destructive" onClick={handleThreadConfirm}>
-                연결
-              </AlertDialogAction>
-            </AlertDialogFooter>
-          </AlertDialogContent>
-        </AlertDialog>
-
-        {!isViewer && (
-          <AlertDialog open={flipLayoutConfirmOpen} onOpenChange={setFlipLayoutConfirmOpen}>
-            <AlertDialogContent>
-              <AlertDialogHeader>
-                <AlertDialogTitle>좌우 반전</AlertDialogTitle>
-              </AlertDialogHeader>
-              <AlertDialogDescription>
-                {selectedLayouts.length === 1 && selectedLayouts[0]?.id
-                  ? '선택된 요소를 좌우 반전하시겠습니까?'
-                  : '문서 전체를 좌우 반전하시겠습니까?'}
-              </AlertDialogDescription>
-              <AlertDialogFooter>
-                <AlertDialogCancel>취소</AlertDialogCancel>
-                <AlertDialogAction onClick={handleFlipLayoutConfirm}>
-                  반전
-                </AlertDialogAction>
-              </AlertDialogFooter>
-            </AlertDialogContent>
-          </AlertDialog>
-        )}
-
-        {!isViewer && (
-          <AlertDialog
-            open={editorContextMenu.tableDeleteConfirm !== null}
-            onOpenChange={(open) => { if (!open) editorContextMenu.onTableDeleteCancel(); }}
-          >
-            <AlertDialogContent>
-              <AlertDialogHeader>
-                <AlertDialogTitle>{editorContextMenu.tableDeleteConfirm?.type === 'row' ? '행 삭제' : '열 삭제'}</AlertDialogTitle>
-                <AlertDialogDescription>
-                  {editorContextMenu.tableDeleteConfirm?.type === 'row' ? '해당 행을 삭제하시겠습니까?' : '해당 열을 삭제하시겠습니까?'}
-                </AlertDialogDescription>
-              </AlertDialogHeader>
-              <AlertDialogFooter>
-                <AlertDialogCancel>취소</AlertDialogCancel>
-                <AlertDialogAction variant="destructive" onClick={editorContextMenu.onTableDeleteConfirm}>
-                  삭제
-                </AlertDialogAction>
-              </AlertDialogFooter>
-            </AlertDialogContent>
-          </AlertDialog>
-        )}
-
-        <EditorContextMenu
-          open={insertContextMenu.open}
-          anchorRect={insertContextMenu.anchorRect}
-          items={insertContextMenu.items}
-          onClose={insertContextMenu.onClose}
-        />
-
-        <EditorContextMenu
-          open={editorContextMenu.open}
-          anchorRect={editorContextMenu.anchorRect}
-          items={editorContextMenu.items}
-          onClose={editorContextMenu.onClose}
-        />
-
-        {editorContextMenu.patternDialog.type === 'element' && (
-          <ElementPatternDialog
-            open={editorContextMenu.patternDialog.open}
-            onOpenChange={(open) => { if (!open) editorContextMenu.closePatternDialog(); }}
-            onSubmit={editorContextMenu.submitElementPattern}
-            onCancel={editorContextMenu.closePatternDialog}
-            frameData={editorContextMenu.patternDialog.frameData}
-            position={editorContextMenu.patternDialog.position}
-            pageData={editorContextMenu.patternDialog.pageData}
-          />
-        )}
-        {editorContextMenu.patternDialog.type === 'style' && (
-          <StylePatternDialog
-            open={editorContextMenu.patternDialog.open}
-            onOpenChange={(open) => { if (!open) editorContextMenu.closePatternDialog(); }}
-            textStyle={editorContextMenu.patternDialog.textStyle}
-            paragraphStyle={editorContextMenu.patternDialog.paragraphStyle}
-            onSubmit={editorContextMenu.submitStylePattern}
-            onCancel={editorContextMenu.closePatternDialog}
-          />
-        )}
-
-        {!isViewer && (
-          <TextStyleDialog
-            textStyle={editorContextMenu.dialogSnapshot.textStyle}
-            onTextStyleChange={handlePopoverTextStyleChange}
-            paragraphStyle={editorContextMenu.dialogSnapshot.paragraphStyle}
-            onParagraphStyleChange={handlePopoverParagraphStyleChange}
-            textFrameFrameCount={editorContextMenu.dialogSnapshot.textFrameFrameCount}
-            open={editorContextMenu.textStyleDialogOpen}
-            onOpenChange={editorContextMenu.onTextStyleDialogOpenChange}
-            selectionKey={editorContextMenu.dialogSnapshot.selectionKey}
-          />
-        )}
-
-        {!isViewer && (
-          <ColumnSettingDialog
-            columnSetting={editorContextMenu.dialogSnapshot.columnSetting}
-            onColumnSettingChange={handlePopoverColumnSettingChange}
-            editableWidth={editorContextMenu.dialogSnapshot.editableWidth}
-            open={editorContextMenu.columnSettingDialogOpen}
-            onOpenChange={editorContextMenu.onColumnSettingDialogOpenChange}
-            selectionKey={editorContextMenu.dialogSnapshot.selectionKey}
-          />
-        )}
-
-        {!isViewer && (
-          <FrameStyleDialog
-            frameStyle={editorContextMenu.dialogSnapshot.frameStyle}
-            onFrameStyleChange={handlePopoverFrameStyleChange}
-            contentType={editorContextMenu.dialogSnapshot.frameContentType}
-            editorRole={role}
-            frameCount={editorContextMenu.dialogSnapshot.frameCount}
-            open={editorContextMenu.frameStyleDialogOpen}
-            onOpenChange={editorContextMenu.onFrameStyleDialogOpenChange}
-            selectionKey={editorContextMenu.dialogSnapshot.selectionKey}
-            lockupSelected={lockupActions.hasLockupMember}
-            showCrossPage={((editManagerForProvider?.pageEl as unknown as { crossPageSpan?: boolean } | undefined)?.crossPageSpan) === true}
-          />
-        )}
-
-        {!isViewer && (
-          <ImageStyleDialog
-            imageStyle={editorContextMenu.dialogSnapshot.imageStyle}
-            onImageStyleChange={handlePopoverImageStyleChange}
-            imageFrameCount={editorContextMenu.dialogSnapshot.imageFrameCount}
-            open={editorContextMenu.imageStyleDialogOpen}
-            onOpenChange={editorContextMenu.onImageStyleDialogOpenChange}
-            selectionKey={editorContextMenu.dialogSnapshot.selectionKey}
-          />
-        )}
-
-        {!isViewer && (
-          <TdStyleDialog
-            tdStyle={editorContextMenu.dialogSnapshot.tdStyle}
-            onTdStyleChange={handlePopoverTdStyleChange}
-            tdCount={editorContextMenu.dialogSnapshot.selectedTds.length}
-            open={editorContextMenu.tdStyleDialogOpen}
-            onOpenChange={editorContextMenu.onTdStyleDialogOpenChange}
-            selectionKey={editorContextMenu.dialogSnapshot.selectionKey}
-          />
-        )}
-      </div>
-    </EditManagerProvider>
-    </PanelsStateProvider>
+            {!isViewer && (
+              <TdStyleDialog
+                tdStyle={editorContextMenu.dialogSnapshot.tdStyle}
+                onTdStyleChange={handlePopoverTdStyleChange}
+                tdCount={editorContextMenu.dialogSnapshot.selectedTds.length}
+                open={editorContextMenu.tdStyleDialogOpen}
+                onOpenChange={editorContextMenu.onTdStyleDialogOpenChange}
+                selectionKey={editorContextMenu.dialogSnapshot.selectionKey}
+              />
+            )}
+          </div>
+        </EditManagerProvider>
+      </PanelsStateProvider>
     </FeaturesProvider>
   );
 });
