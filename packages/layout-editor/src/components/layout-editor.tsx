@@ -2414,7 +2414,7 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
               <div ref={previewRef} className="relative flex-1 min-w-0 min-h-0 bg-muted/90">
                 <div
                   ref={previewScrollRef}
-                  className="h-full overflow-auto p-14"
+                  className="h-full overflow-auto p-4"
                   style={{ cursor: isPanning ? 'grabbing' : undefined, userSelect: isPanning ? 'none' : undefined }}
                   onMouseDown={handlePanMouseDown}
                 >
