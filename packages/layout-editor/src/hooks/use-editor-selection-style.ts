@@ -48,6 +48,10 @@ export type UseEditorSelectionStyleResult = {
   selectionStyleName: string | null | undefined;
   selectionStyleNameMixed: boolean;
   selectionStyleNameOverride: boolean;
+  selectionCharacterStyleName: string | null | undefined;
+  selectionCharacterStyleNameMixed: boolean;
+  selectionCharacterStyleNameOverride: boolean;
+  hasTextSelection: boolean;
   selectionColumnSetting: ColumnSetting | undefined;
   selectionEditableWidth: number | undefined;
   selectionFrameStyle: PartialFrameStyle | undefined;
@@ -100,6 +104,10 @@ export const useEditorSelectionStyle = ({
   const [selectionStyleName, setSelectionStyleName] = React.useState<string | null | undefined>(undefined);
   const [selectionStyleNameMixed, setSelectionStyleNameMixed] = React.useState<boolean>(false);
   const [selectionStyleNameOverride, setSelectionStyleNameOverride] = React.useState<boolean>(false);
+  const [selectionCharacterStyleName, setSelectionCharacterStyleName] = React.useState<string | null | undefined>(undefined);
+  const [selectionCharacterStyleNameMixed, setSelectionCharacterStyleNameMixed] = React.useState<boolean>(false);
+  const [selectionCharacterStyleNameOverride, setSelectionCharacterStyleNameOverride] = React.useState<boolean>(false);
+  const [hasTextSelection, setHasTextSelection] = React.useState<boolean>(false);
   /**
    * Selection-derived column setting for the selected textFrames.
    * `undefined` when no textFrame is selected (popover disabled).
@@ -155,32 +163,36 @@ export const useEditorSelectionStyle = ({
       const { styleName, mixed } = recomputeSelectionStyleName(textFrames as LayoutTextFrameElement[]);
       setSelectionStyleName(styleName);
       setSelectionStyleNameMixed(mixed);
-      // "+" 판정(§6.5): 참조(styleName)가 있고, 로컬 오버라이드(주입
-      // textStyle/paragraphStyle 필드 존재)가 하나라도 있으면 오버라이드 표시.
-      // 참조가 없으면([스타일없음]/미지정) 오버라이드 판정 자체가 무의미하다.
-      const hasOverride = styleName !== undefined && styleName !== null && textFrames.some((tf) => (
-        Object.keys(tf.textStyle ?? {}).length > 0 || Object.keys(tf.paragraphStyle ?? {}).length > 0
-      ));
+      const hasOverride = styleName !== undefined && styleName !== null && textFrames.some((tf) => {
+        if (tf.model) {
+          return tf.model.getCommonBlockStyleNameInRange(0, tf.model.plainText.length).hasOverride;
+        }
+        return Object.keys(tf.textStyle ?? {}).length > 0 || Object.keys(tf.paragraphStyle ?? {}).length > 0;
+      });
       setSelectionStyleNameOverride(hasOverride);
     },
     [],
   );
 
-  /**
-   * 현재 편집 대상(포커스 프레임 또는 선택 textFrame)에서 참조·오버라이드·유효
-   * 텍스트/문단 스타일을 전부 재계산한다. 스타일셋 실시간 갱신(updateStyleResources)이나
-   * 오버라이드 변경 시 리본 표시를 한 번에 동기화하는 단일 진입점이다.
-   */
   const recomputeAllStyles = React.useCallback((): void => {
     const manager = editManagerRef.current;
     const focused = manager?.focusedTextFrame;
-    if (focused) {
-      recomputeStyleName([focused]);
-      const model = focused.model;
-      if (model) {
-        setSelectionTextStyle(model.getCommonStyleInRange(0, model.plainText.length));
-        setSelectionParagraphStyle({ ...model.effectiveParagraphStyle });
+    if (focused && manager?.currentStyle) {
+      const cur = manager.currentStyle;
+      setSelectionTextStyle(cur.textStyle);
+      setSelectionParagraphStyle(cur.paragraphStyle);
+      if ('paragraphStyleName' in cur) {
+        setSelectionStyleName(cur.paragraphStyleName);
+        setSelectionStyleNameMixed(cur.paragraphStyleNameMixed ?? false);
+        setSelectionStyleNameOverride(cur.paragraphStyleNameOverride ?? false);
       }
+      if ('characterStyleName' in cur) {
+        setSelectionCharacterStyleName(cur.characterStyleName);
+        setSelectionCharacterStyleNameMixed(cur.characterStyleNameMixed ?? false);
+        setSelectionCharacterStyleNameOverride(cur.characterStyleNameOverride ?? false);
+      }
+      const norm = manager.selection?.normalized();
+      setHasTextSelection(norm !== undefined && norm.start.textOffset < norm.end.textOffset);
       return;
     }
     const textFrames = resolveTextFramesFromLayouts(selectedLayoutsRef.current);
@@ -211,6 +223,10 @@ export const useEditorSelectionStyle = ({
         setSelectionStyleName(undefined);
         setSelectionStyleNameMixed(false);
         setSelectionStyleNameOverride(false);
+        setSelectionCharacterStyleName(undefined);
+        setSelectionCharacterStyleNameMixed(false);
+        setSelectionCharacterStyleNameOverride(false);
+        setHasTextSelection(false);
         setSelectionColumnSetting(undefined);
         setSelectionEditableWidth(undefined);
       } else {
@@ -222,6 +238,10 @@ export const useEditorSelectionStyle = ({
         setSelectionTextStyle(nextTextStyle);
         setSelectionParagraphStyle(nextParagraphStyle);
         recomputeStyleName(textFrameLayouts);
+        setSelectionCharacterStyleName(undefined);
+        setSelectionCharacterStyleNameMixed(false);
+        setSelectionCharacterStyleNameOverride(false);
+        setHasTextSelection(false);
         setSelectionColumnSetting(nextColumnSetting);
         setSelectionEditableWidth(nextEditableWidth);
       }
@@ -261,6 +281,28 @@ export const useEditorSelectionStyle = ({
      * 단축키 경로)는 pending 표시를 **새 pending 값으로 갱신**한다 — pending
      * 토글 자체가 툴바 표시 변경의 목적이므로 유지 로직을 우회한다.
      */
+    const syncFromCurrentStyle = (style: NonNullable<EditManagerEvent['style']>): void => {
+      setSelectionTextStyle((prev) =>
+        shallowEqualStyle(prev, style.textStyle) ? prev : style.textStyle,
+      );
+      setSelectionParagraphStyle((prev) =>
+        shallowEqualStyle(prev, style.paragraphStyle) ? prev : style.paragraphStyle,
+      );
+      if ('paragraphStyleName' in style) {
+        setSelectionStyleName(style.paragraphStyleName);
+        setSelectionStyleNameMixed(style.paragraphStyleNameMixed ?? false);
+        setSelectionStyleNameOverride(style.paragraphStyleNameOverride ?? false);
+      }
+      if ('characterStyleName' in style) {
+        setSelectionCharacterStyleName(style.characterStyleName);
+        setSelectionCharacterStyleNameMixed(style.characterStyleNameMixed ?? false);
+        setSelectionCharacterStyleNameOverride(style.characterStyleNameOverride ?? false);
+      }
+      const sel = manager.selection;
+      const norm = sel?.normalized();
+      setHasTextSelection(norm !== undefined && norm.start.textOffset < norm.end.textOffset);
+    };
+
     const handleStyleChange = (event: EditManagerEvent): void => {
       if (event.pendingStyle !== undefined) {
         setSelectionTextStyle((prev) =>
@@ -271,28 +313,32 @@ export const useEditorSelectionStyle = ({
       if (manager.pendingNextStyle !== undefined) return;
       const style = event.style;
       if (!style) return;
-      setSelectionTextStyle((prev) =>
-        shallowEqualStyle(prev, style.textStyle) ? prev : style.textStyle,
-      );
-      setSelectionParagraphStyle((prev) =>
-        shallowEqualStyle(prev, style.paragraphStyle) ? prev : style.paragraphStyle,
-      );
+      syncFromCurrentStyle(style);
     };
 
-    /**
-     * 포커스가 바뀌면 frame 기반 참조(styleName)와 run 기반 표시를 재동기화한다.
-     *
-     * - 포커스 획득: 콤보는 포커스 프레임의 styleName을 표시한다 (§6.1 — 텍스트
-     *   편집 모드에서도 참조가 보여야 한다).
-     * - 포커스 해제: 선택 상태를 layoutSelectionChange 경로와 동일한 textFrame
-     *   기준 계산으로 되돌린다.
-     */
+    const handleCursorMove = (): void => {
+      if (!manager.focusedController) return;
+      const sel = manager.selection;
+      const norm = sel?.normalized();
+      setHasTextSelection(norm !== undefined && norm.start.textOffset < norm.end.textOffset);
+      const cur = manager.currentStyle;
+      if (cur && manager.pendingNextStyle === undefined) {
+        syncFromCurrentStyle(cur);
+      }
+    };
+
     const handleFocusChange = (): void => {
       const focused = manager.focusedTextFrame;
       if (focused) {
-        recomputeStyleName([focused]);
+        const cur = manager.currentStyle;
+        if (cur) syncFromCurrentStyle(cur);
+        else recomputeStyleName([focused]);
         return;
       }
+      setSelectionCharacterStyleName(undefined);
+      setSelectionCharacterStyleNameMixed(false);
+      setSelectionCharacterStyleNameOverride(false);
+      setHasTextSelection(false);
       const textFrameLayouts = resolveTextFramesFromLayouts(selectedLayoutsRef.current);
       if (textFrameLayouts.length < 1) {
         setSelectionTextStyle(undefined);
@@ -308,9 +354,11 @@ export const useEditorSelectionStyle = ({
     };
 
     manager.addEventListener('styleChange', handleStyleChange);
+    manager.addEventListener('cursorMove', handleCursorMove);
     manager.addEventListener('focusChange', handleFocusChange);
     return () => {
       manager.removeEventListener('styleChange', handleStyleChange);
+      manager.removeEventListener('cursorMove', handleCursorMove);
       manager.removeEventListener('focusChange', handleFocusChange);
     };
   }, [editManagerRef, recomputeStyleName]);
@@ -354,13 +402,14 @@ export const useEditorSelectionStyle = ({
     const handleFramePropertyChange = (event: EditManagerEvent): void => {
       if (event.framePropertyDetail?.property !== 'styleName') return;
       const focused = manager.focusedTextFrame;
-      if (focused) {
-        // 포커스 모드: 포커스 프레임의 참조·오버라이드·유효 스타일을 모두 갱신.
-        recomputeStyleName([focused]);
-        const model = focused.model;
-        if (model) {
-          setSelectionTextStyle(model.getCommonStyleInRange(0, model.plainText.length));
-          setSelectionParagraphStyle({ ...model.effectiveParagraphStyle });
+      if (focused && manager.currentStyle) {
+        const cur = manager.currentStyle;
+        setSelectionTextStyle(cur.textStyle);
+        setSelectionParagraphStyle(cur.paragraphStyle);
+        if ('paragraphStyleName' in cur) {
+          setSelectionStyleName(cur.paragraphStyleName);
+          setSelectionStyleNameMixed(cur.paragraphStyleNameMixed ?? false);
+          setSelectionStyleNameOverride(cur.paragraphStyleNameOverride ?? false);
         }
         return;
       }
@@ -383,6 +432,10 @@ export const useEditorSelectionStyle = ({
     selectionStyleName,
     selectionStyleNameMixed,
     selectionStyleNameOverride,
+    selectionCharacterStyleName,
+    selectionCharacterStyleNameMixed,
+    selectionCharacterStyleNameOverride,
+    hasTextSelection,
     selectionColumnSetting,
     selectionEditableWidth,
     selectionFrameStyle,

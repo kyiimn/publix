@@ -100,10 +100,10 @@ Every component/icon directory exposes an `index.ts` barrel as its single import
 - 어드민(다른 탭/창)에서 스타일·색을 수정하고 편집 탭으로 복귀하면, `window focus`/`visibilitychange` 감지 시 `loadStylePresets()`/`loadColors()` 재조회 + `ColorRegistry.getInstance().init()` 재로드 후 `editorRef.current?.updateStyleResources(styles, colors)` 호출.
 - `updateStyleResources`는 전체 재주입이 아니라 `styles`/`colors`만 교체하므로 undo/redo·포커스·커서가 보존된다(엔진 `LayoutDocumentElement.updateStyleResources` → 에디터 `LayoutEditorHandle.updateStyleResources`).
 
-### 어드민 이름 편집 경고 (§10.1)
+### 어드민 이름 불변 정책 (§10.1)
 
-- 스타일 이름은 참조 토큰이라 **불변**이 원칙. `text-style-preset-editor.tsx` 편집 모드에서 이름 변경 시 "기존 문서의 스타일 연결이 끊긴다"는 경고 문구를 표시한다.
-- `routes/admin/text-style-preset/index.tsx`의 PATCH body에 `name: form.name.trim()` 포함(이름 수정이 서버에 전달되도록).
+- 스타일 이름은 참조 토큰이라 생성 후 **불변**이다. `text-style-preset-editor.tsx` 편집 모드(`mode === 'edit'`)에서 이름 입력은 `disabled`로 잠근다.
+- `routes/admin/text-style-preset/index.tsx`의 PATCH body에서 `name`을 제외해 `updateTextStylePresetSchema`와 일치시킨다.
 
 ---
 

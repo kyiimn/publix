@@ -58,6 +58,11 @@ export const paragraphStyleSchema = z.object({
     }),
   ]).optional(),
   wordWrap: z.boolean().optional(),
+  spaceBefore: z.number().min(0).optional(),
+  spaceAfter: z.number().min(0).optional(),
+  leftIndent: z.number().min(0).optional(),
+  rightIndent: z.number().min(0).optional(),
+  firstLineIndent: z.number().optional(),
 });
 
 /**

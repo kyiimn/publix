@@ -607,6 +607,41 @@ export function TextStylePanel({
         </div>
       </div>
 
+      {/* 문단 여백 및 들여쓰기 (mm) */}
+      <div className="grid grid-cols-2 gap-4">
+        {(
+          [
+            { key: 'spaceBefore', label: '문단 앞', min: 0 },
+            { key: 'spaceAfter', label: '문단 뒤', min: 0 },
+            { key: 'leftIndent', label: '좌 들여', min: 0 },
+            { key: 'rightIndent', label: '우 들여', min: 0 },
+            { key: 'firstLineIndent', label: '첫 줄', min: -100 },
+          ] as const
+        ).map((item) => (
+          <div key={item.key} className="flex items-center gap-2">
+            <span className="text-xs text-muted-foreground w-12 shrink-0">{item.label}</span>
+            <UnitInput
+              disabled={paragraphStyleDisabled}
+              value={ps[item.key] ?? null}
+              onChange={(e) => {
+                const raw = e.target.value;
+                if (raw === '') {
+                  onParagraphStyleChange({ [item.key]: undefined });
+                  return;
+                }
+                const v = Number(raw);
+                if (!Number.isNaN(v)) onParagraphStyleChange({ [item.key]: Math.max(item.min, v) });
+              }}
+              unit="mm"
+              step={0.5}
+              min={item.min}
+              maxDecimalDigits={2}
+              className="flex-1"
+            />
+          </div>
+        ))}
+      </div>
+
       <Separator />
 
       {/* 걸침표 — 행말 */}

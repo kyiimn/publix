@@ -10,12 +10,13 @@ const logger = createLogger("TextStylePresetService");
 
 export class TextStylePresetService {
   getAll = async (companyUid: string, query: TextStylePresetListQuery) => {
-    const { page, limit, sortBy, sortOrder, search, mediaUid, isUse } = query;
+    const { page, limit, sortBy, sortOrder, search, mediaUid, styleType, isUse } = query;
     const effectiveLimit = page ? (limit ?? DEFAULT_LIMIT) : undefined;
 
     const where = {
       media: { companyUid },
       ...(mediaUid !== undefined && { mediaUid }),
+      ...(styleType !== undefined && { styleType }),
       ...(search !== undefined && { name: { contains: search, mode: "insensitive" as const } }),
       ...(isUse !== undefined && { isUse }),
     };
@@ -53,6 +54,7 @@ export class TextStylePresetService {
       const entity = await prisma.textStylePresetInfo.create({
         data: {
           mediaUid: dto.mediaUid,
+          styleType: dto.styleType,
           name: dto.name,
           data: dto.data,
           sort: dto.sort,
@@ -68,9 +70,17 @@ export class TextStylePresetService {
   };
 
   update = async (companyUid: string, uid: string, dto: UpdateTextStylePresetRequest) => {
-    await this.getByUid(companyUid, uid);
+    const existing = await this.getByUid(companyUid, uid);
+    if (existing.styleType === "CHARACTER" && dto.data?.paragraphStyle !== undefined) {
+      throw new HttpError(400, "Character style cannot have paragraphStyle", ErrorCode.VALIDATION_ERROR);
+    }
+    const normalizedData = dto.data !== undefined
+      ? existing.styleType === "CHARACTER"
+        ? { textStyle: dto.data.textStyle ?? {} }
+        : { textStyle: dto.data.textStyle ?? {}, paragraphStyle: dto.data.paragraphStyle ?? {} }
+      : undefined;
     const data = {
-      ...(dto.data !== undefined && { data: dto.data }),
+      ...(normalizedData !== undefined && { data: normalizedData }),
       ...(dto.isUse !== undefined && { isUse: dto.isUse }),
       ...(dto.sort !== undefined && { sort: dto.sort }),
     };
@@ -114,7 +124,7 @@ export class TextStylePresetService {
     await assertMediaOwnership(companyUid, dto.mediaUid);
 
     const rows = await prisma.textStylePresetInfo.findMany({
-      where: { mediaUid: dto.mediaUid, uid: { in: dto.uids } },
+      where: { mediaUid: dto.mediaUid, styleType: dto.styleType, uid: { in: dto.uids } },
       select: { uid: true },
     });
     const foundUids = new Set(rows.map((r) => r.uid));
@@ -127,7 +137,7 @@ export class TextStylePresetService {
       const entities = await prisma.$transaction(async (tx) => {
         // 1차 패스: 전체를 음수 임시 sort로 이동 — 목표 범위(0..n-1)와 겹치지 않는다
         await tx.textStylePresetInfo.updateMany({
-          where: { mediaUid: dto.mediaUid, uid: { in: dto.uids } },
+          where: { mediaUid: dto.mediaUid, styleType: dto.styleType, uid: { in: dto.uids } },
           data: { sort: { decrement: 1_000_000 } },
         });
         // 2차 패스: 배열 인덱스 = 최종 sort

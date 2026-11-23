@@ -36,6 +36,8 @@ interface TextStylePresetItemDialogProps {
   onSubmit: (entry: StyleEntry) => void;
   fontOptions: FontOption[];
   colorOptions: ColorOption[];
+  /** 스타일 종류 — CHARACTER일 때 'text-frame' 구분을 숨긴다. */
+  styleType?: 'PARAGRAPH' | 'CHARACTER';
   /** 다이얼로그가 열릴 때 폼 초기값으로 복원할 기존 항목 (편집 시). undefined면 새 항목 추가 */
   initial?: StyleEntry | undefined;
   /** 이미 리스트에 추가된 항목들 — 중복 항목 방지용 */
@@ -66,6 +68,7 @@ export function TextStylePresetItemDialog({
   onSubmit,
   fontOptions,
   colorOptions,
+  styleType = 'PARAGRAPH',
   initial,
   existingEntries = [],
 }: TextStylePresetItemDialogProps): React.ReactElement {
@@ -204,7 +207,9 @@ export function TextStylePresetItemDialog({
               </SelectTrigger>
               <SelectContent>
                 <SelectItem value="text">텍스트 스타일</SelectItem>
-                <SelectItem value="text-frame">문단 스타일</SelectItem>
+                {styleType !== 'CHARACTER' && (
+                  <SelectItem value="text-frame">문단 스타일</SelectItem>
+                )}
               </SelectContent>
             </Select>
           </div>
@@ -256,7 +261,9 @@ function UnitInputDialogValue({
     ? labels.fontSize
     : definition.key === 'letterSpacing'
       ? labels.letterSpacing
-      : '%';
+      : definition.numberInput?.unitKind === 'mm'
+        ? 'mm'
+        : '%';
 
   const displayValue = React.useMemo<number | null>(() => {
     if (styleValue === null) return null;
@@ -279,6 +286,10 @@ function UnitInputDialogValue({
       styleValue = Math.max(1, fontSizeToStyle(uiNum));
     } else if (definition.key === 'letterSpacing') {
       styleValue = letterSpacingToStyle(uiNum);
+    } else if (definition.numberInput?.unitKind === 'mm') {
+      const min = definition.numberInput?.min ?? Number.NEGATIVE_INFINITY;
+      const max = definition.numberInput?.max ?? Number.POSITIVE_INFINITY;
+      styleValue = Math.max(min, Math.min(max, uiNum));
     } else {
       const min = definition.numberInput?.min ?? Number.NEGATIVE_INFINITY;
       const max = definition.numberInput?.max ?? Number.POSITIVE_INFINITY;

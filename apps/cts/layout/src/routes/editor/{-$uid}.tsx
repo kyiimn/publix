@@ -130,9 +130,10 @@ const injectHostStyleResources = async (pageData: DocumentData): Promise<Documen
   ]);
   const styles: NamedStyleDefinition[] = presets.map((p) => ({
     name: p.name,
+    ...(p.styleType === 'character' && { type: 'character' as const }),
     ...(p.sort !== undefined && { sort: p.sort }),
     textStyle: p.textStyle,
-    paragraphStyle: p.paragraphStyle,
+    ...(p.styleType !== 'character' && { paragraphStyle: p.paragraphStyle }),
   }));
   const colors: CMYKColorSet = Object.fromEntries(
     colorOptions.map((c) => [c.name, { c: c.cyan, m: c.magenta, y: c.yellow, k: c.black }]),
@@ -207,9 +208,10 @@ function EditorPage(): React.ReactElement {
         if (cancelled) return;
         const styles: NamedStyleDefinition[] = presets.map((p) => ({
           name: p.name,
+          ...(p.styleType === 'character' && { type: 'character' as const }),
           ...(p.sort !== undefined && { sort: p.sort }),
           textStyle: p.textStyle,
-          paragraphStyle: p.paragraphStyle,
+          ...(p.styleType !== 'character' && { paragraphStyle: p.paragraphStyle }),
         }));
         const colors: CMYKColorSet = Object.fromEntries(
           colorOptions.map((c) => [c.name, { c: c.cyan, m: c.magenta, y: c.yellow, k: c.black }]),

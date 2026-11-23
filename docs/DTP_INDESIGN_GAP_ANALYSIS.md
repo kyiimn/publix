@@ -39,8 +39,8 @@
 | 영역 | Adobe InDesign 표준 | 현재 `layout-element` / 생태계 | MVP 필수 보완 | 우선순위 |
 | :--- | :--- | :--- | :--- | :---: |
 | **페이지 구조** | 마스터(Parent) 페이지, 자동 쪽번호 변수, 섹션 번호 | 독립 `PageData[]`, 스프레드(`spreadPages`), 도련(`bleed*`), 가상화(`parked`) | 마스터 페이지 상속 + 동적 페이지 번호 토큰 | **P0** |
-| **문단 모델** | 1 프레임 내 문단별 스타일, 앞/뒤 간격, 내어쓰기 | `TextFrameData` 1개당 단일 `paragraphStyle`/`styleName`, 비율 `indent`만 지원 | 문단(`\n`)별 스타일 오버라이드 + `spaceBefore/After` + 내어쓰기 | **P0** |
-| **문자/폰트** | 패밀리 내 실체 TTF/OTF(Regular/Bold/Italic), 문자 스타일 | 패밀리당 단일 TTF + 합성(faux) bold/italic, 프레임 단위 `styleName` | `(family, weight, style)`별 실체 폰트 매핑 + 문자 스타일 | **P0** |
+| **문단 모델** | 1 프레임 내 문단별 스타일, 앞/뒤 간격, 내어쓰기 | `TextFrameData.paragraphs[]`(`\n` 블록별 `styleName`/`paragraphStyle`) + `spaceBefore/After` + `left/right/firstLineIndent` **구현 완료** | — | **완료** |
+| **문자/폰트** | 패밀리 내 실체 TTF/OTF(Regular/Bold/Italic), 문자 스타일 | 문자 스타일(`type: 'character'`, `TextInlineData.characterStyleName`) **구현 완료**, 폰트는 패밀리당 단일 TTF + 합성(faux) | `(family, weight, style)`별 실체 폰트 매핑 | **P0** |
 | **도형/프레임** | 사각형·타원·다각형·선·둥근 모서리·패스 | 사각형 프레임(회전 가능)만 지원 | 모서리 둥글기(`borderRadius`), 직선(`line`), 원/타원(`ellipse`) | **P0** |
 | **배치/정렬** | 눈금자, 가이드선, 스마트 스냅, 다중 정렬/분배 | 부모 컬럼/라인 그리드 스냅만 지원 | 다중 객체 정렬/분배, 형제·중심선 스마트 스냅, 가이드선/눈금자 | **P0** |
 | **색상/스타일** | 문서 내 스타일 생성/재정의/초기화, 자유 스와치(CMYK/RGB) | DB 어드민 편집 전제, `ColorRegistry` 등록 키만 허용 | 인앱 스타일 CRUD·Clear/Redefine, 직접 CMYK/HEX 피커, 자산 업로드 | **P0** |

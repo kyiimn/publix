@@ -56,6 +56,12 @@ const renderRibbonGroup = (options: RenderRibbonOptions = {}): ReturnType<typeof
           styleNameMixed={options.styleNameMixed ?? false}
           styleNameOverride={options.styleNameOverride ?? false}
           onStyleNameChange={options.onStyleNameChange ?? vi.fn()}
+          characterStyleOptions={[]}
+          characterStyleName={undefined}
+          characterStyleNameMixed={false}
+          characterStyleNameOverride={false}
+          characterStyleDisabled={true}
+          onCharacterStyleNameChange={vi.fn()}
         />
       </TooltipProvider>
     </UnitProvider>,
@@ -68,7 +74,7 @@ describe('TextStyleRibbonGroup — 명명 스타일 콤보박스 (§6.1~§6.5, �
       textStyle: undefined,
       styleName: undefined,
     });
-    const styleCombo = container.querySelector('button.w-50');
+    const styleCombo = container.querySelector('button.w-36');
     expect(styleCombo).not.toBeNull();
     expect(styleCombo?.hasAttribute('disabled') || styleCombo?.getAttribute('data-disabled') !== null).toBe(true);
   });
@@ -99,7 +105,7 @@ describe('TextStyleRibbonGroup — 명명 스타일 콤보박스 (§6.1~§6.5, �
       styleNameMixed: true,
       styleNameOverride: false,
     });
-    const styleCombo = container.querySelector('button.w-50');
+    const styleCombo = container.querySelector('button.w-36');
     expect(styleCombo).not.toBeNull();
     expect(styleCombo?.textContent?.trim()).toBe('');
   });
@@ -111,5 +117,49 @@ describe('TextStyleRibbonGroup — 명명 스타일 콤보박스 (§6.1~§6.5, �
       styleNameOverride: false,
     });
     expect(screen.getByText('삭제된스타일 ⚠ (찾을 수 없음)')).toBeTruthy();
+  });
+});
+
+describe('TextStyleRibbonGroup — 문자 스타일 콤보 & 문단 5필드', () => {
+  it('문자 스타일 콤보가 characterStyleOptions와 "+"/경고 라벨을 표시하고 선택 시 콜백을 호출한다', () => {
+    const onCharChange = vi.fn();
+    const { container } = render(
+      <UnitProvider companyUid="test-company">
+        <TooltipProvider>
+          <TextStyleRibbonGroup
+            textStyle={{ fontSize: 4 }}
+            onTextStyleChange={vi.fn()}
+            paragraphStyle={{ lineGap: 1.5, spaceBefore: 2, spaceAfter: 3, leftIndent: 4, rightIndent: 5, firstLineIndent: -2 }}
+            onParagraphStyleChange={vi.fn()}
+            textFrameFrameCount={1}
+            selectionKey="frame-2"
+            fontOptions={[{ name: 'Myoungjo' }]}
+            colorOptions={[{ name: 'K100', cyan: 0, magenta: 0, yellow: 0, black: 255 }]}
+            styleOptions={DEFAULT_STYLE_OPTIONS}
+            styleName="본문"
+            styleNameMixed={false}
+            styleNameOverride={false}
+            onStyleNameChange={vi.fn()}
+            characterStyleOptions={[{ value: '강조', label: '강조' }]}
+            characterStyleName="강조"
+            characterStyleNameMixed={false}
+            characterStyleNameOverride={true}
+            characterStyleDisabled={false}
+            onCharacterStyleNameChange={onCharChange}
+          />
+        </TooltipProvider>
+      </UnitProvider>,
+    );
+    expect(screen.getByText('강조+')).toBeTruthy();
+    const charCombo = container.querySelector('button.w-32');
+    expect(charCombo).not.toBeNull();
+    expect(charCombo?.hasAttribute('disabled')).toBe(false);
+    // 문단 여백·들여쓰기 5개 입력값이 렌더링됨
+    const values = Array.from(container.querySelectorAll('input')).map((el) => (el as HTMLInputElement).value);
+    expect(values).toContain('2');
+    expect(values).toContain('3');
+    expect(values).toContain('4');
+    expect(values).toContain('5');
+    expect(values).toContain('-2');
   });
 });

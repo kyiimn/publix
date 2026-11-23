@@ -90,6 +90,11 @@ type TextTypingState = {
 type ParagraphTypingState = {
   lineGap: number | null;
   indent: number | null;
+  spaceBefore: number | null;
+  spaceAfter: number | null;
+  leftIndent: number | null;
+  rightIndent: number | null;
+  firstLineIndent: number | null;
 };
 
 /**
@@ -132,6 +137,11 @@ const extractParagraphTypingState = (
     ? units.lineGapToUi(prop.lineGap, prop.lineGapMode ?? 'ratio', fontSizeMm)
     : null,
   indent: prop?.indent != null ? prop.indent * 100 : null,
+  spaceBefore: prop?.spaceBefore ?? null,
+  spaceAfter: prop?.spaceAfter ?? null,
+  leftIndent: prop?.leftIndent ?? null,
+  rightIndent: prop?.rightIndent ?? null,
+  firstLineIndent: prop?.firstLineIndent ?? null,
 });
 
 const setTextTypingField = (
@@ -234,6 +244,13 @@ type TextStyleRibbonGroupProps = {
   styleNameOverride: boolean;
   /** 명명 스타일 참조를 기록/소거한다 (값 복사 금지 — T2). null이면 [스타일없음]. */
   onStyleNameChange: (name: string | null) => void;
+  /** 문자 스타일 옵션 (`type === 'character'`). */
+  characterStyleOptions: { value: string; label: string }[];
+  characterStyleName: string | null | undefined;
+  characterStyleNameMixed: boolean;
+  characterStyleNameOverride: boolean;
+  characterStyleDisabled: boolean;
+  onCharacterStyleNameChange: (name: string | null) => void;
   /** Select 드롭다운 닫힘 시 편집 포커스 복원 콜백. 미지정 시 복원하지 않는다. */
   onSelectClose?: () => void;
 };
@@ -252,6 +269,12 @@ const TextStyleRibbonGroupImpl = ({
   styleNameMixed,
   styleNameOverride,
   onStyleNameChange,
+  characterStyleOptions,
+  characterStyleName,
+  characterStyleNameMixed,
+  characterStyleNameOverride,
+  characterStyleDisabled,
+  onCharacterStyleNameChange,
   onSelectClose,
 }: TextStyleRibbonGroupProps): React.ReactElement => {
   const unitContext = useUnits();
@@ -283,34 +306,45 @@ const TextStyleRibbonGroupImpl = ({
    * 경고 라벨로 표시한다 (§4.4·§6.1 — placeholder 치환 금지).
    * "+"·매칭은 §7.5 정규화(`styleNamesEqual`)를 써서 "Body" ≡ "body"가 일관된다.
    */
-  const displayStyleOptions = React.useMemo(() => {
-    const base = styleOptions.map((o) => ({
-      value: o.value,
-      label: (styleNameOverride && styleName !== undefined && styleName !== null && styleNamesEqual(o.value, styleName)) ? `${o.label}+` : o.label,
-    }));
-    if (
-      styleName !== undefined
-      && styleName !== null
-      && !styleNameMixed
-      && !styleOptions.some((o) => styleNamesEqual(o.value, styleName))
-    ) {
-      base.push({ value: styleName, label: `${styleName} ⚠ (찾을 수 없음)` });
-    }
-    return base;
-  }, [styleOptions, styleNameOverride, styleName, styleNameMixed]);
+const buildStyleComboModel = (
+  options: { value: string; label: string }[],
+  name: string | null | undefined,
+  mixed: boolean,
+  override: boolean,
+): { displayOptions: { value: string; label: string }[]; value: string | null } => {
+  const displayOptions = options.map((o) => ({
+    value: o.value,
+    label: (override && name !== undefined && name !== null && styleNamesEqual(o.value, name))
+      ? `${o.label}+`
+      : o.label,
+  }));
+  if (
+    name !== undefined &&
+    name !== null &&
+    !mixed &&
+    !options.some((o) => styleNamesEqual(o.value, name))
+  ) {
+    displayOptions.push({ value: name, label: `${name} ⚠ (찾을 수 없음)` });
+  }
+  let value: string | null = null;
+  if (mixed) {
+    value = '';
+  } else if (name !== undefined && name !== null) {
+    const matched = options.find((o) => styleNamesEqual(o.value, name));
+    value = matched?.value ?? name;
+  }
+  return { displayOptions, value };
+};
 
-  /**
-   * 콤보 value — 정규화 매칭으로 레지스트리 옵션의 실제 value로 정규화한다.
-   * `RibbonComboBox`가 `o.value === value`(엄격 일치)로 찾으므로, 프레임의
-   * `styleName`이 대소문자/공백만 다른 경우(`"body"` vs `"Body"`)에도 옵션을
-   * 찾을 수 있게 한다 (§7.5).
-   */
-  const comboStyleValue = React.useMemo(() => {
-    if (styleNameMixed) return '';
-    if (styleName === undefined || styleName === null) return null;
-    const matched = styleOptions.find((o) => styleNamesEqual(o.value, styleName));
-    return matched?.value ?? styleName;
-  }, [styleOptions, styleName, styleNameMixed]);
+  const { displayOptions: displayStyleOptions, value: comboStyleValue } = React.useMemo(
+    () => buildStyleComboModel(styleOptions, styleName, styleNameMixed, styleNameOverride),
+    [styleOptions, styleName, styleNameMixed, styleNameOverride],
+  );
+
+  const { displayOptions: displayCharStyleOptions, value: comboCharStyleValue } = React.useMemo(
+    () => buildStyleComboModel(characterStyleOptions, characterStyleName, characterStyleNameMixed, characterStyleNameOverride),
+    [characterStyleOptions, characterStyleName, characterStyleNameMixed, characterStyleNameOverride],
+  );
 
   const [textTypingState, setTextTypingState] = React.useState<TextTypingState>(() =>
     extractTextTypingState(textStyleProp, unitContext),
@@ -402,11 +436,23 @@ const TextStyleRibbonGroupImpl = ({
               options={displayStyleOptions}
               nullable={true}
               nullLabel="[스타일없음]"
-              placeholder={styleNameMixed ? '' : styleName === null ? '[스타일없음]' : '스타일'}
+              placeholder={styleNameMixed ? '' : styleName === null ? '[스타일없음]' : '문단 스타일'}
               disabled={textStyleDisabled}
               onOpenChange={handleSelectOpenChange}
               onMouseDown={preventFocus}
-              widthClass="w-50"
+              widthClass="w-36"
+            />
+            <RibbonComboBox
+              value={comboCharStyleValue}
+              onValueChange={(v) => onCharacterStyleNameChange(v)}
+              options={displayCharStyleOptions}
+              nullable={true}
+              nullLabel="[스타일없음]"
+              placeholder={characterStyleNameMixed ? '' : characterStyleName === null ? '[스타일없음]' : '문자 스타일'}
+              disabled={characterStyleDisabled}
+              onOpenChange={handleSelectOpenChange}
+              onMouseDown={preventFocus}
+              widthClass="w-32"
             />
           </RibbonRow>
           <RibbonRow>
@@ -851,6 +897,49 @@ const TextStyleRibbonGroupImpl = ({
               </TooltipContent>
             </Tooltip>
           </RibbonRow>
+        </RibbonStack>
+        <RibbonStack>
+          {(
+            [
+              [
+                { key: 'spaceBefore', short: '앞', tip: '문단 앞 간격 (mm)', min: 0 },
+                { key: 'leftIndent', short: '좌', tip: '좌측 들여쓰기 (mm)', min: 0 },
+                { key: 'firstLineIndent', short: '첫줄', tip: '첫 줄 들여쓰기 / 내어쓰기(음수) (mm)', min: -100 },
+              ],
+              [
+                { key: 'spaceAfter', short: '뒤', tip: '문단 뒤 간격 (mm)', min: 0 },
+                { key: 'rightIndent', short: '우', tip: '우측 들여쓰기 (mm)', min: 0 },
+              ],
+            ] as const
+          ).map((row, rIdx) => (
+            <RibbonRow key={rIdx}>
+              {row.map((ctrl) => (
+                <Tooltip key={ctrl.key}>
+                  <TooltipTrigger
+                    render={(props) => (
+                      <div {...props} className="flex items-center gap-0.5">
+                        <span className="text-[10px] text-muted-foreground shrink-0">{ctrl.short}</span>
+                        <RibbonUnitInput
+                          disabled={paragraphStyleDisabled}
+                          value={paragraphTypingState[ctrl.key]}
+                          onValueChange={(v) => {
+                            const clamped = v !== null ? Math.max(ctrl.min, v) : null;
+                            setParagraphTypingState((prev) => setParagraphTypingField(prev, ctrl.key, clamped));
+                            handleParagraphStyleChange(ctrl.key, clamped);
+                          }}
+                          unit="mm"
+                          step={0.5}
+                          min={ctrl.min}
+                          className="w-18"
+                        />
+                      </div>
+                    )}
+                  />
+                  <TooltipContent>{ctrl.tip}</TooltipContent>
+                </Tooltip>
+              ))}
+            </RibbonRow>
+          ))}
         </RibbonStack>
       </RibbonGroup>
       <RibbonGroup label="금칙처리">

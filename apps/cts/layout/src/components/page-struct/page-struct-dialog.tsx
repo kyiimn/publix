@@ -91,6 +91,11 @@ const pageStructFormSchema = z.object({
     indent: z.number().min(0).optional(),
     verticalAlign: z.enum(['top', 'center', 'bottom']).optional(),
     textAlign: z.enum(['left', 'right', 'center', 'justify']).optional(),
+    spaceBefore: z.number().min(0).optional(),
+    spaceAfter: z.number().min(0).optional(),
+    leftIndent: z.number().min(0).optional(),
+    rightIndent: z.number().min(0).optional(),
+    firstLineIndent: z.number().optional(),
   }).optional().default({}),
 });
 
@@ -178,6 +183,11 @@ export function PageStructDialog({
   const [psVerticalAlign, setPsVerticalAlign] = React.useState<VerticalAlign>(DEFAULT_PARAGRAPH_STYLE_SETTING.verticalAlign);
   const [psHangingPunctuation, setPsHangingPunctuation] = React.useState<boolean | HangingPunctuationConfig>(DEFAULT_PARAGRAPH_STYLE_SETTING.hangingPunctuation);
   const [psWordWrap, setPsWordWrap] = React.useState<boolean>(DEFAULT_PARAGRAPH_STYLE_SETTING.wordWrap);
+  const [psSpaceBefore, setPsSpaceBefore] = React.useState<number | undefined>(undefined);
+  const [psSpaceAfter, setPsSpaceAfter] = React.useState<number | undefined>(undefined);
+  const [psLeftIndent, setPsLeftIndent] = React.useState<number | undefined>(undefined);
+  const [psRightIndent, setPsRightIndent] = React.useState<number | undefined>(undefined);
+  const [psFirstLineIndent, setPsFirstLineIndent] = React.useState<number | undefined>(undefined);
 
   const setMediaUid = React.useCallback((value: React.SetStateAction<string>) => {
     setForm((prev) => ({ ...prev, mediaUid: typeof value === 'function' ? value(prev.mediaUid) : value }));
@@ -266,6 +276,11 @@ export function PageStructDialog({
           setPsVerticalAlign(freshParagraphStyle.verticalAlign);
           setPsHangingPunctuation(freshParagraphStyle.hangingPunctuation);
           setPsWordWrap(freshParagraphStyle.wordWrap);
+          setPsSpaceBefore(fresh.data.paragraphStyle?.spaceBefore);
+          setPsSpaceAfter(fresh.data.paragraphStyle?.spaceAfter);
+          setPsLeftIndent(fresh.data.paragraphStyle?.leftIndent);
+          setPsRightIndent(fresh.data.paragraphStyle?.rightIndent);
+          setPsFirstLineIndent(fresh.data.paragraphStyle?.firstLineIndent);
           setColumnWidths(padColumnWidths(initialColumns, initialColumns.length, editableWidth, fresh.data.gap));
           setPreset(findPresetName(fresh.data.width, fresh.data.height));
         } catch (err) {
@@ -321,6 +336,11 @@ export function PageStructDialog({
       setPsVerticalAlign(freshParagraphStyle.verticalAlign);
       setPsHangingPunctuation(freshParagraphStyle.hangingPunctuation);
       setPsWordWrap(freshParagraphStyle.wordWrap);
+      setPsSpaceBefore(undefined);
+      setPsSpaceAfter(undefined);
+      setPsLeftIndent(undefined);
+      setPsRightIndent(undefined);
+      setPsFirstLineIndent(undefined);
     }
     setFieldErrors({});
     setError(null);
@@ -373,6 +393,11 @@ export function PageStructDialog({
         verticalAlign: psVerticalAlign,
         hangingPunctuation: psHangingPunctuation,
         wordWrap: psWordWrap,
+        ...(psSpaceBefore !== undefined && { spaceBefore: psSpaceBefore }),
+        ...(psSpaceAfter !== undefined && { spaceAfter: psSpaceAfter }),
+        ...(psLeftIndent !== undefined && { leftIndent: psLeftIndent }),
+        ...(psRightIndent !== undefined && { rightIndent: psRightIndent }),
+        ...(psFirstLineIndent !== undefined && { firstLineIndent: psFirstLineIndent }),
       };
       setFieldErrors({});
       setError(null);
@@ -388,7 +413,7 @@ export function PageStructDialog({
         setSubmitting(false);
       }
     },
-    [form, tsFontFamily, tsFontSize, tsFontWeight, tsFontStyle, tsColor, tsLetterSpacing, tsWidthRatio, tsIndent, tsSpaceRatio, tsUnderline, tsUnderlineColor, tsBreakline, tsBreaklineColor, tsOutline, tsOutlineColor, psLineGap, psLineGapMode, psTextAlign, psVerticalAlign, psHangingPunctuation, psWordWrap, isEdit, pageStruct, onSaved, onOpenChange, onSubmit],
+    [form, tsFontFamily, tsFontSize, tsFontWeight, tsFontStyle, tsColor, tsLetterSpacing, tsWidthRatio, tsIndent, tsSpaceRatio, tsUnderline, tsUnderlineColor, tsBreakline, tsBreaklineColor, tsOutline, tsOutlineColor, psLineGap, psLineGapMode, psTextAlign, psVerticalAlign, psHangingPunctuation, psWordWrap, psSpaceBefore, psSpaceAfter, psLeftIndent, psRightIndent, psFirstLineIndent, isEdit, pageStruct, onSaved, onOpenChange, onSubmit],
   );
 
   const handleDelete = React.useCallback(async () => {
@@ -450,6 +475,11 @@ export function PageStructDialog({
       verticalAlign: psVerticalAlign,
       hangingPunctuation: psHangingPunctuation,
       wordWrap: psWordWrap,
+      ...(psSpaceBefore !== undefined && { spaceBefore: psSpaceBefore }),
+      ...(psSpaceAfter !== undefined && { spaceAfter: psSpaceAfter }),
+      ...(psLeftIndent !== undefined && { leftIndent: psLeftIndent }),
+      ...(psRightIndent !== undefined && { rightIndent: psRightIndent }),
+      ...(psFirstLineIndent !== undefined && { firstLineIndent: psFirstLineIndent }),
     };
     return normalizeDocumentData({
       width: form.width,
@@ -476,7 +506,7 @@ export function PageStructDialog({
         },
       }],
     });
-  }, [form.width, form.height, form.paddingTop, form.paddingBottom, form.paddingLeft, form.paddingRight, columnWidths, columnCount, form.gap, tsFontFamily, tsFontSize, tsFontWeight, tsFontStyle, tsColor, tsLetterSpacing, tsWidthRatio, tsIndent, tsSpaceRatio, tsUnderline, tsUnderlineColor, tsBreakline, tsBreaklineColor, tsOutline, tsOutlineColor, psLineGap, psLineGapMode, psTextAlign, psVerticalAlign, psHangingPunctuation, psWordWrap]);
+  }, [form.width, form.height, form.paddingTop, form.paddingBottom, form.paddingLeft, form.paddingRight, columnWidths, columnCount, form.gap, tsFontFamily, tsFontSize, tsFontWeight, tsFontStyle, tsColor, tsLetterSpacing, tsWidthRatio, tsIndent, tsSpaceRatio, tsUnderline, tsUnderlineColor, tsBreakline, tsBreaklineColor, tsOutline, tsOutlineColor, psLineGap, psLineGapMode, psTextAlign, psVerticalAlign, psHangingPunctuation, psWordWrap, psSpaceBefore, psSpaceAfter, psLeftIndent, psRightIndent, psFirstLineIndent]);
 
   const syncColumnWidthsOnPaddingOrWidthChange = React.useCallback(() => {
     const nextEditableWidth = computeEditableWidth(form.width, form.paddingLeft, form.paddingRight);
@@ -783,6 +813,11 @@ export function PageStructDialog({
                       verticalAlign: psVerticalAlign,
                       hangingPunctuation: psHangingPunctuation,
                       wordWrap: psWordWrap,
+                      spaceBefore: psSpaceBefore,
+                      spaceAfter: psSpaceAfter,
+                      leftIndent: psLeftIndent,
+                      rightIndent: psRightIndent,
+                      firstLineIndent: psFirstLineIndent,
                     }}
                     onTextStyleChange={(patch) => {
                       if ('fontFamily' in patch) setTsFontFamily(patch.fontFamily ?? '');
@@ -808,6 +843,11 @@ export function PageStructDialog({
                       if (patch.verticalAlign !== undefined) setPsVerticalAlign(patch.verticalAlign);
                       if (patch.hangingPunctuation !== undefined) setPsHangingPunctuation(patch.hangingPunctuation);
                       if (patch.wordWrap !== undefined) setPsWordWrap(patch.wordWrap);
+                      if ('spaceBefore' in patch) setPsSpaceBefore(patch.spaceBefore);
+                      if ('spaceAfter' in patch) setPsSpaceAfter(patch.spaceAfter);
+                      if ('leftIndent' in patch) setPsLeftIndent(patch.leftIndent);
+                      if ('rightIndent' in patch) setPsRightIndent(patch.rightIndent);
+                      if ('firstLineIndent' in patch) setPsFirstLineIndent(patch.firstLineIndent);
                     }}
                     fontOptions={fontOptions}
                     colorOptions={colorOptions}

@@ -19,10 +19,11 @@ import {
   useEntryDisplayValue,
 } from './text-style-preset-entries';
 import type { FontOption, ColorOption } from '@publix/layout-editor';
-import type { MediaResponse } from '@publix/cts-dto';
+import type { MediaResponse, TextStyleType } from '@publix/cts-dto';
 
 /** 폼 상태. 편집 중인 uid는 내부 관리용으로 별도 전달된다. */
 export type TextStylePresetEditorForm = {
+  styleType: TextStyleType;
   name: string;
   sort: number;
   isUse: boolean;
@@ -170,6 +171,32 @@ export function TextStylePresetEditor({
             )}
           </div>
           <div className="grid gap-2">
+            <Label htmlFor="preset-styleType">스타일 종류 <span className="text-destructive">*</span></Label>
+            <Select
+              value={form.styleType}
+              onValueChange={(val) => {
+                if (val === 'PARAGRAPH' || val === 'CHARACTER') {
+                  setForm((prev) => ({
+                    ...prev,
+                    styleType: val,
+                    entries: val === 'CHARACTER' ? prev.entries.filter((e) => e.group !== 'text-frame') : prev.entries,
+                  }));
+                }
+              }}
+              disabled={isReadOnly || submitting || mode === 'edit'}
+            >
+              <SelectTrigger id="preset-styleType" className="w-full">
+                <SelectValue>
+                  {form.styleType === 'CHARACTER' ? '문자 스타일' : '문단 스타일'}
+                </SelectValue>
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="PARAGRAPH">문단 스타일</SelectItem>
+                <SelectItem value="CHARACTER">문자 스타일</SelectItem>
+              </SelectContent>
+            </Select>
+          </div>
+          <div className="grid gap-2">
             <Label htmlFor="preset-name">이름 <span className="text-destructive">*</span></Label>
             <Input
               id="preset-name"
@@ -177,16 +204,14 @@ export function TextStylePresetEditor({
               onChange={(e) => setForm((prev) => ({ ...prev, name: e.target.value }))}
               placeholder="스타일 이름을 입력하세요"
               maxLength={128}
-              disabled={isReadOnly || submitting}
+              disabled={isReadOnly || submitting || mode === 'edit'}
             />
             {fieldErrors.name && (
               <p className="text-sm text-destructive">{fieldErrors.name.join(', ')}</p>
             )}
             {mode === 'edit' && (
-              <p className="text-xs text-amber-600">
-                이름을 변경하면 이 이름을 참조하던 문서는 스타일 연결이 끊깁니다
-                (사실상 새 스타일 생성 + 기존 삭제). 문서를 다시 열어 스타일을
-                재적용해야 합니다.
+              <p className="text-xs text-muted-foreground">
+                스타일 이름은 문서 참조 토큰이므로 생성 후 수정할 수 없습니다.
               </p>
             )}
           </div>
@@ -314,6 +339,7 @@ export function TextStylePresetEditor({
           if (!open) setItemEditIndex(undefined);
         }}
         onSubmit={itemEditIndex === undefined ? handleAddEntry : handleEditEntry}
+        styleType={form.styleType}
         initial={itemEditIndex === undefined ? undefined : form.entries[itemEditIndex]}
         existingEntries={form.entries}
         fontOptions={fontOptions}

@@ -16,51 +16,60 @@ import { paginationSchema, sortOrderSchema, searchSchema, booleanFilterSchema } 
  * // 빈 스타일도 허용
  * {}
  */
+export const textStyleTypeSchema = z.enum(["PARAGRAPH", "CHARACTER"]);
+export type TextStyleType = z.infer<typeof textStyleTypeSchema>;
+
 export const textStylePresetDataSchema = z.object({
   textStyle: textStyleSchema.optional().default({}),
   paragraphStyle: paragraphStyleSchema.optional().default({}),
 });
 
-/** `data` 필드에 저장되는 텍스트 스타일 프리셋 데이터의 타입. */
-export type TextStylePresetData = z.infer<typeof textStylePresetDataSchema>;
+export const updateTextStylePresetDataSchema = z.object({
+  textStyle: textStyleSchema.optional(),
+  paragraphStyle: paragraphStyleSchema.optional(),
+}).strict();
+
+/** `data` 필드에 저장되는 텍스트 스타일 프리셋 데이터의 타입 (스키마 단일 소스). */
+export type TextStylePresetData = z.infer<typeof updateTextStylePresetDataSchema>;
 
 /**
  * Schema for creating a text style preset within a media.
- * `name` is part of the unique key (mediaUid, name) and immutable after creation.
+ * `name` is part of the unique key (mediaUid, styleType, name) and immutable after creation.
  * `mediaUid` identifies the parent media.
  * `data` contains the style fields (textStyle, paragraphStyle) as a JSONB object.
- * `sort` is part of the unique key (mediaUid, sort) — it has no default because
+ * `sort` is part of the unique key (mediaUid, styleType, sort) — it has no default because
  * two presets created with the same implicit value would violate the constraint.
- *
- * @example
- * // 텍스트 스타일 프리셋 생성
- * {
- *   mediaUid: "a1b2c3d4-...",
- *   name: "본문 명조 4급",
- *   data: { textStyle: { fontFamily: "명조", fontSize: 4 }, paragraphStyle: { lineGap: 1.5 } },
- *   sort: 0,
- *   isUse: false
- * }
  */
 export const createTextStylePresetSchema = z.object({
   mediaUid: z.string().uuid(),
+  styleType: textStyleTypeSchema.default("PARAGRAPH"),
   name: z.string().min(1).max(128),
-  data: textStylePresetDataSchema,
+  data: updateTextStylePresetDataSchema,
   sort: z.number().int(),
   isUse: z.boolean().default(false),
-});
+}).superRefine((val, ctx) => {
+  if (val.styleType === "CHARACTER" && val.data.paragraphStyle !== undefined) {
+    ctx.addIssue({
+      code: "custom",
+      path: ["data", "paragraphStyle"],
+      message: "Character style cannot have paragraphStyle",
+    });
+  }
+}).transform((val) => ({
+  ...val,
+  data: val.styleType === "CHARACTER"
+    ? { textStyle: val.data.textStyle ?? {} }
+    : { textStyle: val.data.textStyle ?? {}, paragraphStyle: val.data.paragraphStyle ?? {} },
+}));
 
 /**
  * Schema for updating a text style preset.
- * `name` is intentionally omitted — it is part of the unique key and immutable.
- * `data` is optional; when provided, it replaces the entire style data object.
- *
- * @example
- * // 스타일 데이터 교체 + 사용 설정
- * { data: { textStyle: { fontFamily: "명조", fontSize: 4 } }, isUse: true }
+ * `name` and `styleType` are intentionally omitted — immutable after creation.
+ * `data` is optional; uses `updateTextStylePresetDataSchema` without `.default({})`
+ * so omitted `paragraphStyle` is not synthesized for CHARACTER presets.
  */
 export const updateTextStylePresetSchema = z.object({
-  data: textStylePresetDataSchema.optional(),
+  data: updateTextStylePresetDataSchema.optional(),
   sort: z.number().int().optional(),
   isUse: z.boolean().optional(),
 });
@@ -73,6 +82,7 @@ export const textStylePresetListQuerySchema = paginationSchema.extend({
   sortBy: z.enum(["sort", "name"]).default("sort"),
   sortOrder: sortOrderSchema.default("asc"),
   mediaUid: z.string().uuid().optional(),
+  styleType: textStyleTypeSchema.optional(),
   isUse: booleanFilterSchema,
 }).merge(searchSchema);
 
@@ -81,22 +91,13 @@ export type TextStylePresetListQuery = z.infer<typeof textStylePresetListQuerySc
 export type CreateTextStylePresetRequest = z.infer<typeof createTextStylePresetSchema>;
 export type UpdateTextStylePresetRequest = z.infer<typeof updateTextStylePresetSchema>;
 /**
- * Schema for reordering text style presets within a media.
- * `uids` is the full ordered list of preset uids for the media —
+ * Schema for reordering text style presets within a media and styleType.
+ * `uids` is the full ordered list of preset uids for `(mediaUid, styleType)` —
  * the array index becomes the new `sort` value.
- *
- * PostgreSQL does not support deferred unique constraints (Prisma
- * `setDeferredMode` is MySQL-only), so the service applies the updates in a
- * transaction by first shifting all rows into a negative offset range and
- * then writing the final values — this avoids P2002 on every intermediate
- * state, including direct swaps.
- *
- * @example
- * // 프리셋 순서 일괄 재정렬 (배열 인덱스가 새 sort)
- * { mediaUid: "a1b2c3d4-...", uids: ["uid-2", "uid-1", "uid-3"] }
  */
 export const reorderTextStylePresetSchema = z.object({
   mediaUid: z.string().uuid(),
+  styleType: textStyleTypeSchema.default("PARAGRAPH"),
   /** 전체 순서 목록 — 배열 인덱스 = 새 sort 값 */
   uids: z.array(z.string().uuid()).min(1),
 });

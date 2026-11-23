@@ -480,13 +480,14 @@ Unique: `(company_uid, name)`, (font만) `(company_uid, file_name, extension)` �
 |------|------|------|
 | uid | varchar PK | |
 | media_uid | varchar FK → media_info, Cascade | |
+| style_type | TextStyleType default PARAGRAPH | `PARAGRAPH` / `CHARACTER` |
 | name | varchar(128) | **immutable** |
-| data | json | 스타일 정의 |
+| data | json | 스타일 정의 (`CHARACTER`는 `paragraphStyle` 생략) |
 | is_use | boolean default false | |
 | sort | int default 0 | |
 | created_at / updated_at | timestamp | |
 
-Unique: `(media_uid, name)`, `(media_uid, sort)`
+Unique: `(media_uid, style_type, name)`, `(media_uid, style_type, sort)`
 
 **사용처**: `apps/cts/api/src/modules/admin/text-style-preset/text-style-preset.service.ts` — CRUD (name 제외 수정).
 

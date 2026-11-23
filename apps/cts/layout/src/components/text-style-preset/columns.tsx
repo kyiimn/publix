@@ -11,6 +11,14 @@ export const columns: ColumnDef<TextStylePresetResponse>[] = [
     ),
   },
   {
+    accessorKey: 'styleType',
+    enableSorting: false,
+    header: ({ column }) => (
+      <DataTableColumnHeader column={column} title="구분" />
+    ),
+    cell: ({ row }) => (row.getValue('styleType') === 'CHARACTER' ? '문자' : '문단'),
+  },
+  {
     accessorKey: 'name',
     header: ({ column }) => (
       <DataTableColumnHeader column={column} title="이름" />

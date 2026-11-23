@@ -96,6 +96,8 @@ export type UseEditorDialogHandlersResult = {
   handleToolbarTextStyleChange: (partial: Partial<TextStyle>) => void;
   /** 상단 툴바에서 명명 스타일 참조 변경 시 호출 (값 복사 금지 — applyStyleName 위임). */
   handleStyleNameChange: (name: string | null) => void;
+  /** 상단 툴바에서 명명 문자 스타일 참조 변경 시 호출. */
+  handleCharacterStyleNameChange: (name: string | null) => void;
   /** Popover에서 단락 스타일 변경 시 호출. */
   handlePopoverParagraphStyleChange: (partial: Partial<ParagraphStyle>) => void;
   /** Popover에서 단 설정 변경 시 호출. */
@@ -184,15 +186,9 @@ export const useEditorDialogHandlers = ({
           ? focusedStyle.textStyle
           : recomputeSelectionTextStyle(resolveTextFramesFromLayouts(selectedLayouts)),
       );
-      // 오버라이드가 추가/제거되면 "+"(selectionStyleNameOverride)도 즉시 갱신한다.
-      // 포커스 편집 모드(focusedTextFrame !== null)에서는 selectedLayouts가 비어
-      // 있으므로 포커스 프레임을 우선 참조한다 — 빈 배열로 재계산하면 콤보 표시가
-      // undefined로 초기화된다 (§2 경계 조건).
-      const styleTargets =
-        manager.focusedTextFrame !== null
-          ? [manager.focusedTextFrame]
-          : resolveTextFramesFromLayouts(selectedLayouts);
-      recomputeStyleName(styleTargets);
+      if (focusedStyle === null) {
+        recomputeStyleName(resolveTextFramesFromLayouts(selectedLayouts));
+      }
     },
     [editManagerRef, selectedLayouts, syncPageDataFromElement, pushSnapshot, setSelectionTextStyle, recomputeStyleName],
   );
@@ -212,29 +208,9 @@ export const useEditorDialogHandlers = ({
    */
   const handleToolbarTextStyleChange = React.useCallback(
     (partial: Partial<TextStyle>): void => {
-      const manager = editManagerRef.current;
-      if (!manager) return;
-      if (Object.keys(partial as Record<string, unknown>).length < 1) return;
-
-      // pending 모드: 포커스 + selection 없음(커서 상태) → 이후 입력에 적용
-      const pendingEligible = manager.focusedTextFrame !== null
-        && manager.selection === null;
-      if (pendingEligible) {
-        // 최초 설정(undefined 상태)이면 현재 커서 위치의 삽입점 유효 스타일로
-        // 시드한다 — pending은 "이후 입력의 전체 인라인 스타일"이므로, 새로
-        // 설정하는 값이 아닌 필드는 현재 위치의 유효 스타일을 유지해야
-        // 타이핑 연속성이 보존된다.
-        const base = manager.pendingNextStyle ?? manager.pendingBaseStyle;
-        const next = applyPendingPatch(base, partial);
-        manager.setPendingNextStyle(Object.keys(next).length > 0 ? next : undefined);
-        // 툴바 표시를 pending 값으로 전환한다 — 커서 위치 유효 스타일과 무관.
-        setSelectionTextStyle(next as Partial<TextStyle>);
-        return;
-      }
-
       handlePopoverTextStyleChange(partial);
     },
-    [editManagerRef, handlePopoverTextStyleChange, setSelectionTextStyle],
+    [handlePopoverTextStyleChange],
   );
 
   /**
@@ -252,6 +228,17 @@ export const useEditorDialogHandlers = ({
       const manager = editManagerRef.current;
       if (!manager) return;
       manager.applyStyleName(name);
+      syncPageDataFromElement();
+      pushSnapshot();
+    },
+    [editManagerRef, syncPageDataFromElement, pushSnapshot],
+  );
+
+  const handleCharacterStyleNameChange = React.useCallback(
+    (name: string | null): void => {
+      const manager = editManagerRef.current;
+      if (!manager) return;
+      manager.applyCharacterStyleName(name);
       syncPageDataFromElement();
       pushSnapshot();
     },
@@ -284,13 +271,9 @@ export const useEditorDialogHandlers = ({
           ? focusedStyle.paragraphStyle
           : recomputeSelectionParagraphStyle(resolveTextFramesFromLayouts(selectedLayouts)),
       );
-      // 문단 오버라이드(lineGap/textAlign 등)가 추가/제거되면 "+"도 즉시 갱신한다.
-      // 포커스 편집 모드에서는 selectedLayouts가 비므로 포커스 프레임을 우선 참조한다.
-      const styleTargets =
-        manager.focusedTextFrame !== null
-          ? [manager.focusedTextFrame]
-          : resolveTextFramesFromLayouts(selectedLayouts);
-      recomputeStyleName(styleTargets);
+      if (focusedStyle === null) {
+        recomputeStyleName(resolveTextFramesFromLayouts(selectedLayouts));
+      }
     },
     [editManagerRef, selectedLayouts, syncPageDataFromElement, pushSnapshot, setSelectionParagraphStyle, recomputeStyleName],
   );
@@ -399,6 +382,7 @@ export const useEditorDialogHandlers = ({
     handlePopoverTextStyleChange,
     handleToolbarTextStyleChange,
     handleStyleNameChange,
+    handleCharacterStyleNameChange,
     handlePopoverParagraphStyleChange,
     handlePopoverColumnSettingChange,
     handlePopoverFrameStyleChange,

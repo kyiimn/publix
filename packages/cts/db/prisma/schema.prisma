@@ -790,20 +790,26 @@ model OutputInfo {
   @@map("output_info")
 }
 
+enum TextStyleType {
+  PARAGRAPH
+  CHARACTER
+}
+
 model TextStylePresetInfo {
-  uid       String   @id @default(uuid())
-  mediaUid  String   @map("media_uid")
-  name      String   @map("name") @db.VarChar(128)
+  uid       String        @id @default(uuid())
+  mediaUid  String        @map("media_uid")
+  styleType TextStyleType @default(PARAGRAPH) @map("style_type")
+  name      String        @map("name") @db.VarChar(128)
   data      Json
-  isUse     Boolean  @default(false) @map("is_use")
-  sort      Int      @default(0)
-  createdAt DateTime @default(now()) @map("created_at")
-  updatedAt DateTime @updatedAt @map("updated_at")
+  isUse     Boolean       @default(false) @map("is_use")
+  sort      Int           @default(0)
+  createdAt DateTime      @default(now()) @map("created_at")
+  updatedAt DateTime      @updatedAt @map("updated_at")
 
   media MediaInfo @relation(fields: [mediaUid], references: [uid], onDelete: Cascade)
 
-  @@unique([mediaUid, name])
-  @@unique([mediaUid, sort])
+  @@unique([mediaUid, styleType, name])
+  @@unique([mediaUid, styleType, sort])
   @@map("text_style_preset_info")
 }
 

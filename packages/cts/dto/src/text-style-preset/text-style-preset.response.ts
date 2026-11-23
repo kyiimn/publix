@@ -1,4 +1,4 @@
-import type { TextStylePresetData } from "./text-style-preset.schema.js";
+import type { TextStylePresetData, TextStyleType } from "./text-style-preset.schema.js";
 
 /**
  * Response types for the text-style-preset domain.
@@ -12,6 +12,7 @@ export type TextStylePresetResponse = {
   companyUid: string;
   companyName: string;
   mediaName: string;
+  styleType: TextStyleType;
   name: string;
   data: TextStylePresetData;
   isUse: boolean;

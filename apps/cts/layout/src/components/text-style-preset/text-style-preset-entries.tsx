@@ -66,8 +66,8 @@ export type StyleEntryDefinition = {
     | { kind: 'static'; items: { value: string; label: string }[] };
   /** number일 때 UnitInput 제약 */
   numberInput?: {
-    /** UI 단위 라벨. 지정하지 않으면 % (비율 계열) */
-    unitKind?: 'fontSize' | 'lineGap' | 'letterSpacing';
+    /** UI 단위 라벨. 지정하지 않으면 % (비율 계열) 또는 mm */
+    unitKind?: 'fontSize' | 'lineGap' | 'letterSpacing' | 'mm';
     min?: number;
     max?: number;
     step?: number;
@@ -152,6 +152,11 @@ export const STYLE_ENTRY_DEFINITIONS: readonly StyleEntryDefinition[] = [
   { group: 'text-frame', key: 'verticalAlign', label: '수직정렬', control: 'select', options: { kind: 'static', items: [{ value: 'top', label: '위' }, { value: 'center', label: '가운데' }, { value: 'bottom', label: '아래' }] }, defaultValue: DEFAULT_VERTICAL_ALIGN },
   { group: 'text-frame', key: 'hangingPunctuation', label: '걸침표', control: 'select', options: { kind: 'static', items: [{ value: 'off', label: '끔' }, { value: 'standard', label: '표준 걸침' }, { value: 'force', label: '강제 걸침' }, { value: 'standard-start', label: '표준(행두)' }] }, defaultValue: hangingKeyOf(DEFAULT_HANGING_PUNCTUATION) },
   { group: 'text-frame', key: 'wordWrap', label: '워드랩', control: 'select', options: { kind: 'static', items: [{ value: 'off', label: '끔' }, { value: 'on', label: '켬' }] }, defaultValue: 'off' },
+  { group: 'text-frame', key: 'spaceBefore', label: '문단 앞 간격', control: 'number', numberInput: { unitKind: 'mm', min: 0, step: 0.5 }, defaultValue: 0 },
+  { group: 'text-frame', key: 'spaceAfter', label: '문단 뒤 간격', control: 'number', numberInput: { unitKind: 'mm', min: 0, step: 0.5 }, defaultValue: 0 },
+  { group: 'text-frame', key: 'leftIndent', label: '좌측 들여쓰기', control: 'number', numberInput: { unitKind: 'mm', min: 0, step: 0.5 }, defaultValue: 0 },
+  { group: 'text-frame', key: 'rightIndent', label: '우측 들여쓰기', control: 'number', numberInput: { unitKind: 'mm', min: 0, step: 0.5 }, defaultValue: 0 },
+  { group: 'text-frame', key: 'firstLineIndent', label: '첫 줄 들여쓰기/내어쓰기', control: 'number', numberInput: { unitKind: 'mm', min: -100, step: 0.5 }, defaultValue: 0 },
 ] as const;
 
 /**
@@ -332,6 +337,7 @@ export const useEntryDisplayValue = (
     if (Number.isNaN(num)) return String(value);
     if (def.key === 'fontSize') return `${fontSizeToUi(num)}${labels.fontSize}`;
     if (def.key === 'letterSpacing') return `${letterSpacingToUi(num)}${labels.letterSpacing}`;
+    if (def.numberInput?.unitKind === 'mm') return `${num}mm`;
     if (def.numberInput?.unitKind === undefined) return `${num}%`;
     return String(num);
   };

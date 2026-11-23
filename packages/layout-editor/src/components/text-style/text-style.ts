@@ -46,7 +46,9 @@ const DEFAULT_OUTLINE_COLOR = '';
 export type TextStyleSetting = {
   [K in keyof TextStyle]-?: NonNullable<TextStyle[K]>;
 };
-export type ParagraphStyleSetting = Required<ParagraphStyle>;
+export type ParagraphStyleSetting =
+  Required<Omit<ParagraphStyle, 'spaceBefore' | 'spaceAfter' | 'leftIndent' | 'rightIndent' | 'firstLineIndent'>> &
+  Pick<ParagraphStyle, 'spaceBefore' | 'spaceAfter' | 'leftIndent' | 'rightIndent' | 'firstLineIndent'>;
 
 /**
  * 편집기에서 선택 가능한 최소 폰트 굵기.

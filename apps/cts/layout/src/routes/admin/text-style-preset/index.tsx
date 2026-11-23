@@ -47,9 +47,11 @@ const MAX_LIST_RATIO = 0.8;
 const DEFAULT_LIST_RATIO = 4 / 7;
 
 type IsUseFilter = 'all' | 'active' | 'inactive';
+type StyleTypeFilter = 'all' | 'PARAGRAPH' | 'CHARACTER';
 
 const textStylePresetSearchSchema = z.object({
   mediaUid: z.string().default('').catch(''),
+  styleType: z.enum(['all', 'PARAGRAPH', 'CHARACTER']).default('all').catch('all'),
   search: z.string().default('').catch(''),
   page: z.coerce.number().int().min(1).default(1).catch(1),
   limit: z.coerce.number().int().min(1).max(100).default(20).catch(20),
@@ -63,6 +65,7 @@ export const Route = createFileRoute('/admin/text-style-preset/')({
 });
 
 const createEmptyForm = (): TextStylePresetEditorForm => ({
+  styleType: 'PARAGRAPH',
   name: '',
   sort: 0,
   isUse: true,
@@ -70,11 +73,11 @@ const createEmptyForm = (): TextStylePresetEditorForm => ({
 });
 
 const toEntries = (preset: TextStylePresetResponse): StyleEntry[] =>
-  disassembleStyleToEntries(preset.data.textStyle, preset.data.paragraphStyle);
+  disassembleStyleToEntries(preset.data.textStyle ?? {}, preset.data.paragraphStyle ?? {});
 
 function TextStylePresetPage(): React.ReactElement {
   useSaveRouteSearch();
-  const { mediaUid, search, page, limit, isUse, listPct } = Route.useSearch();
+  const { mediaUid, styleType, search, page, limit, isUse, listPct } = Route.useSearch();
   const navigate = useNavigate();
 
   const [medias, setMedias] = React.useState<MediaListResponse['items']>([]);
@@ -156,6 +159,7 @@ function TextStylePresetPage(): React.ReactElement {
         search: search || undefined,
         isUse: isUseApiParam,
         ...(mediaUid ? { mediaUid } : {}),
+        ...(styleType !== 'all' ? { styleType } : {}),
       });
       const result = await fetchApi<TextStylePresetListResponse>(`/admin/text-style-preset${qs}`);
       if (result) {
@@ -168,7 +172,7 @@ function TextStylePresetPage(): React.ReactElement {
           : '스타일 목록을 불러올 수 없습니다.';
       setError(message);
     }
-  }, [page, limit, sorting, search, isUseApiParam, mediaUid]);
+  }, [page, limit, sorting, search, isUseApiParam, mediaUid, styleType]);
 
   React.useEffect(() => {
     void refreshData();
@@ -180,37 +184,38 @@ function TextStylePresetPage(): React.ReactElement {
     const next = typeof updater === 'function' ? updater(page - 1) : updater;
     void navigate({
       to: '/admin/text-style-preset',
-      search: { mediaUid, search, page: next + 1, limit, isUse },
+      search: { mediaUid, styleType, search, page: next + 1, limit, isUse },
     });
-  }, [page, mediaUid, search, limit, isUse, navigate]);
+  }, [page, mediaUid, styleType, search, limit, isUse, navigate]);
 
   const handlePageSizeChange: OnChangeFn<number> = React.useCallback((updater) => {
     const next = typeof updater === 'function' ? updater(limit) : updater;
     void navigate({
       to: '/admin/text-style-preset',
-      search: { mediaUid, search, page: 1, limit: next, isUse },
+      search: { mediaUid, styleType, search, page: 1, limit: next, isUse },
     });
-  }, [mediaUid, search, limit, isUse, navigate]);
+  }, [mediaUid, styleType, search, limit, isUse, navigate]);
 
   const handleIsUseChange = React.useCallback((value: IsUseFilter) => {
     void navigate({
       to: '/admin/text-style-preset',
-      search: { mediaUid, search, page: 1, limit, isUse: value },
+      search: { mediaUid, styleType, search, page: 1, limit, isUse: value },
     });
-  }, [mediaUid, search, limit, navigate]);
+  }, [mediaUid, styleType, search, limit, navigate]);
 
   const handleMediaChange = React.useCallback((value: string | null) => {
     void navigate({
       to: '/admin/text-style-preset',
-      search: { mediaUid: value ?? '', search, page: 1, limit, isUse },
+      search: { mediaUid: value ?? '', styleType, search, page: 1, limit, isUse },
     });
-  }, [search, limit, isUse, navigate]);
+  }, [styleType, search, limit, isUse, navigate]);
 
   const openPreview = React.useCallback((preset: TextStylePresetResponse): void => {
     setSelectedUid(preset.uid);
     setMode('view');
     setFormMediaUid(preset.mediaUid);
     setForm({
+      styleType: preset.styleType ?? 'PARAGRAPH',
       name: preset.name,
       sort: preset.sort,
       isUse: preset.isUse,
@@ -239,6 +244,7 @@ function TextStylePresetPage(): React.ReactElement {
       setMode('edit');
       setFormMediaUid(fresh.mediaUid);
       setForm({
+        styleType: fresh.styleType ?? 'PARAGRAPH',
         name: fresh.name,
         sort: fresh.sort,
         isUse: fresh.isUse,
@@ -290,16 +296,25 @@ function TextStylePresetPage(): React.ReactElement {
     setSubmitting(true);
     try {
       const { textStyle, paragraphStyle } = assembleStyleFromEntries(form.entries);
-      const payloadData = { textStyle, paragraphStyle };
+      const payloadData = form.styleType === 'CHARACTER'
+        ? { textStyle }
+        : { textStyle, paragraphStyle };
       if (mode === 'create') {
         await fetchApi<TextStylePresetResponse>('/admin/text-style-preset', {
           method: 'POST',
-          body: JSON.stringify({ mediaUid: formMediaUid, name: form.name.trim(), data: payloadData, sort: form.sort, isUse: form.isUse }),
+          body: JSON.stringify({
+            mediaUid: formMediaUid,
+            styleType: form.styleType,
+            name: form.name.trim(),
+            data: payloadData,
+            sort: form.sort,
+            isUse: form.isUse,
+          }),
         });
       } else if (mode === 'edit' && selectedUid) {
         await fetchApi<TextStylePresetResponse>(`/admin/text-style-preset/${selectedUid}`, {
           method: 'PATCH',
-          body: JSON.stringify({ name: form.name.trim(), data: payloadData, sort: form.sort, isUse: form.isUse }),
+          body: JSON.stringify({ data: payloadData, sort: form.sort, isUse: form.isUse }),
         });
       }
       await refreshData();
@@ -400,6 +415,21 @@ function TextStylePresetPage(): React.ReactElement {
                   }}
                   className="max-w-40"
                 />
+                <Tabs
+                  value={styleType}
+                  onValueChange={(value) => {
+                    void navigate({
+                      to: '/admin/text-style-preset',
+                      search: { mediaUid, styleType: value as StyleTypeFilter, search, page: 1, limit, isUse },
+                    });
+                  }}
+                >
+                  <TabsList>
+                    <TabsTrigger value="all">전체</TabsTrigger>
+                    <TabsTrigger value="PARAGRAPH">문단</TabsTrigger>
+                    <TabsTrigger value="CHARACTER">문자</TabsTrigger>
+                  </TabsList>
+                </Tabs>
                 <Tabs value={isUse} onValueChange={(value) => handleIsUseChange(value as IsUseFilter)}>
                   <TabsList>
                     <TabsTrigger value="all">전체</TabsTrigger>

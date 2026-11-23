@@ -588,10 +588,7 @@ export const mergeTextStyle = (textFrame: LayoutTextFrameElement): TextStyle => 
 export const mergeParagraphStyle = (textFrame: LayoutTextFrameElement): ParagraphStyle => {
   const model = textFrame.model;
   if (model) {
-    // 엔진 우선: 명명 스타일 fold가 반영된 유효 문단 스타일을 소비한다 (§6.2
-    // "해석값 표시"). DOM의 미접합 `inheritStyle` + 주입 `paragraphStyle`만
-    // 병합하면 명명 스타일의 lineGap/textAlign 등이 표시에서 누락된다.
-    return { ...model.effectiveParagraphStyle };
+    return model.getCommonParagraphStyleInRange(0, model.plainText.length);
   }
   const sourceParagraphStyle = textFrame.paragraphStyle ?? {};
   const filtered: ParagraphStyle = Object.fromEntries(
@@ -656,12 +653,23 @@ export const recomputeSelectionStyleName = (
   textFrames: LayoutTextFrameElement[],
 ): { styleName: string | null | undefined; mixed: boolean } => {
   if (textFrames.length === 0) return { styleName: undefined, mixed: false };
-  const first = textFrames[0]!.styleName ?? null;
-  let mixed = false;
-  for (let i = 1; i < textFrames.length; i++) {
-    if ((textFrames[i]!.styleName ?? null) !== first) {
-      mixed = true;
-      break;
+  const getInfo = (tf: LayoutTextFrameElement): { name: string | null; mixed: boolean } => {
+    if (tf.model) {
+      const info = tf.model.getCommonBlockStyleNameInRange(0, tf.model.plainText.length);
+      return { name: info.name, mixed: info.mixed };
+    }
+    return { name: tf.styleName ?? null, mixed: false };
+  };
+  const firstInfo = getInfo(textFrames[0]!);
+  const first = firstInfo.name;
+  let mixed = firstInfo.mixed;
+  if (!mixed) {
+    for (let i = 1; i < textFrames.length; i++) {
+      const info = getInfo(textFrames[i]!);
+      if (info.mixed || info.name !== first) {
+        mixed = true;
+        break;
+      }
     }
   }
   return { styleName: first, mixed };
@@ -711,6 +719,11 @@ export const recomputeSelectionParagraphStyle = (textFrames: LayoutTextFrameElem
     if (selectionParagraphStyle.indent !== layoutParagraphStyle.indent) delete selectionParagraphStyle.indent;
     if (selectionParagraphStyle.textAlign !== layoutParagraphStyle.textAlign) delete selectionParagraphStyle.textAlign;
     if (selectionParagraphStyle.verticalAlign !== layoutParagraphStyle.verticalAlign) delete selectionParagraphStyle.verticalAlign;
+    if (selectionParagraphStyle.spaceBefore !== layoutParagraphStyle.spaceBefore) delete selectionParagraphStyle.spaceBefore;
+    if (selectionParagraphStyle.spaceAfter !== layoutParagraphStyle.spaceAfter) delete selectionParagraphStyle.spaceAfter;
+    if (selectionParagraphStyle.leftIndent !== layoutParagraphStyle.leftIndent) delete selectionParagraphStyle.leftIndent;
+    if (selectionParagraphStyle.rightIndent !== layoutParagraphStyle.rightIndent) delete selectionParagraphStyle.rightIndent;
+    if (selectionParagraphStyle.firstLineIndent !== layoutParagraphStyle.firstLineIndent) delete selectionParagraphStyle.firstLineIndent;
   }
   return selectionParagraphStyle;
 };

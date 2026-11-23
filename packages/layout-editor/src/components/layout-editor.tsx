@@ -988,6 +988,10 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
     selectionStyleName,
     selectionStyleNameMixed,
     selectionStyleNameOverride,
+    selectionCharacterStyleName,
+    selectionCharacterStyleNameMixed,
+    selectionCharacterStyleNameOverride,
+    hasTextSelection,
     selectionFrameStyle,
     selectionImageStyle,
     selectionTdStyle,
@@ -1008,13 +1012,17 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
    * 콤보 스타일 옵션 — 문서 임베드 `styles`에서 파생(단일 소스 §6.1).
    * `sort` 오름차순, 없으면 `name` 오름차순. 로더 목록을 직접 쓰지 않는다.
    */
-  const styleOptions = React.useMemo(
+  const { styleOptions, characterStyleOptions } = React.useMemo(
     () => {
       const styles = pageData.styles ?? [];
-      const sorted = [...styles].sort(
-        (a, b) => (a.sort ?? 0) - (b.sort ?? 0) || a.name.localeCompare(b.name),
-      );
-      return sorted.map((s) => ({ value: s.name, label: s.name }));
+      const sortFn = (a: { sort?: number; name: string }, b: { sort?: number; name: string }) =>
+        (a.sort ?? 0) - (b.sort ?? 0) || a.name.localeCompare(b.name);
+      const paragraphSorted = styles.filter((s) => s.type !== 'character').sort(sortFn);
+      const characterSorted = styles.filter((s) => s.type === 'character').sort(sortFn);
+      return {
+        styleOptions: paragraphSorted.map((s) => ({ value: s.name, label: s.name })),
+        characterStyleOptions: characterSorted.map((s) => ({ value: s.name, label: s.name })),
+      };
     },
     [pageData.styles],
   );
@@ -1106,6 +1114,7 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
     handlePopoverTextStyleChange,
     handleToolbarTextStyleChange,
     handleStyleNameChange,
+    handleCharacterStyleNameChange,
     handlePopoverParagraphStyleChange,
     handlePopoverColumnSettingChange,
     handlePopoverFrameStyleChange,
@@ -1147,8 +1156,12 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
     const textFrame = manager.focusedTextFrame;
     if (textFrame === null) return;
     const cursorOffset = manager.cursorOffset ?? 0;
+    const savedSelection = manager.selection;
     window.setTimeout(() => {
-      manager.focusTextFrame(textFrame, { cursorOffset });
+      manager.focusTextFrame(textFrame, {
+        cursorOffset,
+        ...(savedSelection !== null && { selection: savedSelection }),
+      });
     });
   }, [editManagerRef]);
 
@@ -2351,6 +2364,12 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
                 styleNameOverride={selectionStyleNameOverride}
                 onStyleNameChange={handleStyleNameChange}
                 styleOptions={styleOptions}
+                characterStyleName={selectionCharacterStyleName}
+                characterStyleNameMixed={selectionCharacterStyleNameMixed}
+                characterStyleNameOverride={selectionCharacterStyleNameOverride}
+                characterStyleDisabled={!hasTextSelection}
+                onCharacterStyleNameChange={handleCharacterStyleNameChange}
+                characterStyleOptions={characterStyleOptions}
                 resourcesVersion={resourcesVersion}
                 showThreadConnectors={showThreadConnectors}
                 onToggleThreadConnectors={handleToggleThreadConnectors}

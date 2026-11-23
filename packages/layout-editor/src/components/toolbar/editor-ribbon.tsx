@@ -61,6 +61,12 @@ type EditorRibbonProps = {
   styleNameOverride: boolean;
   onStyleNameChange: (name: string | null) => void;
   styleOptions: { value: string; label: string }[];
+  characterStyleName: string | null | undefined;
+  characterStyleNameMixed: boolean;
+  characterStyleNameOverride: boolean;
+  characterStyleDisabled: boolean;
+  onCharacterStyleNameChange: (name: string | null) => void;
+  characterStyleOptions: { value: string; label: string }[];
   /** 스타일/색 리소스 갱신 버전 — 증가 시 색·폰트 옵션을 재로드한다. */
   resourcesVersion: number;
   // 스레드
@@ -119,7 +125,9 @@ const EditorRibbonImpl = React.forwardRef<HTMLDivElement, EditorRibbonProps>(
       lockupSelected, lockupMemberSelected, canCreateLockup, onCreateLockup, onDisbandLockup,
       frameStyle, onFrameStyleChange,
       textStyle, onTextStyleChange, paragraphStyle, onParagraphStyleChange, textFrameFrameCount,
-      styleName, styleNameMixed, styleNameOverride, onStyleNameChange, styleOptions, resourcesVersion,
+      styleName, styleNameMixed, styleNameOverride, onStyleNameChange, styleOptions,
+      characterStyleName, characterStyleNameMixed, characterStyleNameOverride, characterStyleDisabled, onCharacterStyleNameChange, characterStyleOptions,
+      resourcesVersion,
       imageStyle, onImageStyleChange, imageFrameCount,
       tdStyle, onTdStyleChange, selectionKey, cellBlockActive, tableContextActive,
       onInsertRowAbove, onInsertRowBelow, onInsertColLeft, onInsertColRight,
@@ -216,6 +224,12 @@ const EditorRibbonImpl = React.forwardRef<HTMLDivElement, EditorRibbonProps>(
                 styleNameMixed={styleNameMixed}
                 styleNameOverride={styleNameOverride}
                 onStyleNameChange={onStyleNameChange}
+                characterStyleOptions={characterStyleOptions}
+                characterStyleName={characterStyleName}
+                characterStyleNameMixed={characterStyleNameMixed}
+                characterStyleNameOverride={characterStyleNameOverride}
+                characterStyleDisabled={characterStyleDisabled}
+                onCharacterStyleNameChange={onCharacterStyleNameChange}
                 onSelectClose={onSelectClose}
               />
               <ThreadRibbonGroup

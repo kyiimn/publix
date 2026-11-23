@@ -212,6 +212,11 @@ export function TextStyleDialog({
     collectTextFrameDelta('verticalAlign', localParagraphStyle.verticalAlign);
     collectTextFrameDelta('hangingPunctuation', localParagraphStyle.hangingPunctuation);
     collectTextFrameDelta('wordWrap', localParagraphStyle.wordWrap);
+    collectTextFrameDelta('spaceBefore', localParagraphStyle.spaceBefore);
+    collectTextFrameDelta('spaceAfter', localParagraphStyle.spaceAfter);
+    collectTextFrameDelta('leftIndent', localParagraphStyle.leftIndent);
+    collectTextFrameDelta('rightIndent', localParagraphStyle.rightIndent);
+    collectTextFrameDelta('firstLineIndent', localParagraphStyle.firstLineIndent);
 
     if (Object.keys(textPatch).length > 0) {
       onTextStyleChange(textPatch);
