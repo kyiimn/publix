@@ -272,7 +272,8 @@ private _refreshContainment(): void {
 
 ### 4.5 편집 표시의 의미론 (내부 bleed 간격·가이드)
 
-- **pages 모드 면 간격 (2×bleed)**: 출력이 `pages`(면 단위)이면 각 면이 **trim + bleed** 박스를 가진 별도 PDF 페이지가 된다. 따라서 편집 화면에서 **인접 두 면 사이에 bleed 영역 간격을 띄운다** — 간격 = 좌면의 inner 우측 bleed + 우면의 inner 좌측 bleed(동일 bleed면 2×bleed). 이는 걸침 프레임이 실제 PDF에서 각 면의 bleed 경계에서 잘려나가는 것을 화면에서도 볼 수 있게 하기 위함이다. `spreads`(통짜) 모드는 접힘이므로 간격이 없다(인접). **걸침 프레임의 기하·클립은 변경하지 않는다** — 레이아웃 간격만 띄운다(프레임은 간격을 가로질러 연속 표시). 이 간격은 `document.element.ts` `_layoutPageOrder`의 순수 표시용 레이아웃이며 `printPostData`·`data`·PDF 출력에 영향을 주지 않는다.
+- **pages 모드 면 간격 (2×bleed)**: 출력이 `pages`(면 단위)이면 각 면이 **trim + bleed** 박스를 가진 별도 PDF 페이지가 된다. 따라서 편집 화면에서 **인접 두 면 사이에 bleed 영역 간격을 띄운다** — 간격 = 좌면의 inner 우측 bleed + 우면의 inner 좌측 bleed(동일 bleed면 2×bleed). 이는 걸침 프레임이 실제 PDF에서 각 면의 bleed 경계에서 잘려나가는 것을 화면에서도 볼 수 있게 하기 위함이다. `spreads`(통짜) 모드는 접힘이므로 간격이 없다(인접). 걸침 프레임은 간격을 가로질러 연속 표시한다.
+  - **정정(span-view-geometry.md)**: 이 간격은 **순수 표시용이 아니다** — 편집 파이프라인이 DOM px 실측에서 mm를 유도하므로, 간격을 "표시용"으로 두고 기하를 무갭으로 유지하면 걸침 드래그·리사이즈·전환이 오동작한다. 따라서 **뷰/물리 좌표 분리**를 도입했다: 데이터·인코더(`buildRowTable`·`encodeSpan*`)·`crossPagePrintSnippets`·`pdf-gen`은 **무갭 물리**를 유지하고, 편집 화면 배치(`_layoutPageOrder`)와 편집기 스팬 렌더·foreign overlay(`DocumentEngine.viewGutterEnabled`, DOM 호스트만 `true`)·편집 브리지(px↔mm)만 **뷰 거터**(`pairGutterMm`)를 소비한다. 거터는 면 사이(inner) bleed만, 상하·바깥 좌우 bleed는 무관.
 - **bleed 가이드는 바깥 변에만**: 붙은 면 사이(거터)의 bleed 가이드는 그리지 않고 내부 bleed를 표시에서 0으로 클램프한다(표시용 유효 bleed, §4.3). 프레임 콘텐츠가 내부 bleed로 걸치면 인접 면 흰 배경 위에 그대로 보인다(가이드는 미표시).
 - **행 간 밴드**: `SPREAD_ROW_GAP_MM`(30mm) > 상하 bleed 합(≤ 12mm 권장)이므로 행 간 겹침이 없다. bleed 상하값이 15mm를 넘으면 warn한다.
 
