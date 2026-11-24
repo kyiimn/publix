@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { act, cleanup, render } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import type { PageListItem } from '../page/page-focus';
 import { PagePane } from './page-pane';
 
@@ -159,5 +159,57 @@ describe('PagePane 마스터 페이지 UI', () => {
     expect(p1Cell.querySelector('[data-testid="page-section-marker"]')?.textContent).toBe('§');
     const p2Cell = getCell(container, 'p2');
     expect(p2Cell.querySelector('[data-testid="page-master-badge"]')).toBeNull();
+  });
+
+  it('일반 페이지 우클릭 메뉴에 Wave 2 마스터 일괄 해제/재적용/모두 분리 메뉴를 노출하고 실행한다', () => {
+    const onOverrideAll = vi.fn();
+    const onReapply = vi.fn();
+    const onDetachAll = vi.fn();
+    const pagesWithMaster: PageListItem[] = [
+      { id: 'p1', pageNumber: 1, width: 100, height: 141, masterPrefix: 'A' },
+    ];
+    const { container } = render(
+      <PagePane
+        pages={pagesWithMaster}
+        spreadPages={1}
+        pageStart="left"
+        onSpreadPagesChange={(): void => undefined}
+        outputMode="pages"
+        onOutputModeChange={(): void => undefined}
+        ghostAspect={1.41}
+        activePageId="p1"
+        selectedPageIds={['p1']}
+        mode="auto"
+        onModeChange={(): void => undefined}
+        onPageClick={(): void => undefined}
+        onPageDoubleClick={(): void => undefined}
+        masters={[
+          {
+            id: 'm1',
+            prefix: 'A',
+            name: '기본 마스터',
+            pages: [{ width: 100, height: 141, columns: 2, gap: 5, paragraphStyle: {}, textStyle: {} }],
+          },
+        ]}
+        onApplyMasterToPages={(): void => undefined}
+        onOverrideAllMasterFrames={onOverrideAll}
+        onReapplyMasterLayout={onReapply}
+        onDetachAllMasterFrames={onDetachAll}
+        pageOverridableMap={new Map([['p1', true]])}
+        pageOverriddenMap={new Map([['p1', true]])}
+      />,
+    );
+
+    fireEvent.contextMenu(getCell(container, 'p1'), { clientX: 20, clientY: 20 });
+    fireEvent.click(screen.getByText('페이지의 모든 마스터 항목 잠금 해제'));
+    expect(onOverrideAll).toHaveBeenCalledWith(['p1']);
+
+    fireEvent.contextMenu(getCell(container, 'p1'), { clientX: 20, clientY: 20 });
+    fireEvent.click(screen.getByText('내용 유지한 채 마스터 레이아웃 재적용'));
+    expect(onReapply).toHaveBeenCalledWith(['p1']);
+
+    fireEvent.contextMenu(getCell(container, 'p1'), { clientX: 20, clientY: 20 });
+    fireEvent.click(screen.getByText('부모 마스터에서 모두 분리 (Detach All)'));
+    expect(onDetachAll).toHaveBeenCalledWith(['p1']);
   });
 });

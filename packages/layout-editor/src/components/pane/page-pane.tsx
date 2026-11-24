@@ -76,6 +76,16 @@ export type PagePaneProps = {
   onApplyMasterToPages?: (pageIds: string[], masterId: string | null) => void;
   /** 마스터 로컬 수정(Override) 초기화 핸들러 */
   onResetMasterOverrides?: (pageIds: string[]) => void;
+  /** 페이지의 모든 마스터 항목 잠금 해제 핸들러 */
+  onOverrideAllMasterFrames?: (pageIds: string[]) => void;
+  /** 내용 유지한 채 마스터 레이아웃 재적용 핸들러 */
+  onReapplyMasterLayout?: (pageIds: string[]) => void;
+  /** 페이지 내 모든 Override 프레임 마스터 연결 분리 핸들러 */
+  onDetachAllMasterFrames?: (pageIds: string[]) => void;
+  /** 연속 페이지 Primary Text Frame 스레드 연결 핸들러 */
+  onConnectPrimaryTextFlow?: (pageIds: string[]) => void;
+  /** 페이지별 잠금 해제 가능 항목 보유 여부 맵 */
+  pageOverridableMap?: ReadonlyMap<string, boolean>;
   /** 페이지별 로컬 Override 보유 여부 맵 */
   pageOverriddenMap?: ReadonlyMap<string, boolean>;
 };
@@ -306,6 +316,11 @@ export const PagePane = ({
   onDeleteMaster,
   onApplyMasterToPages,
   onResetMasterOverrides,
+  onOverrideAllMasterFrames,
+  onReapplyMasterLayout,
+  onDetachAllMasterFrames,
+  onConnectPrimaryTextFlow,
+  pageOverridableMap,
   pageOverriddenMap,
 }: PagePaneProps): React.ReactElement => {
   const { masterPages: masterPagesEnabled } = useEditorFeatures();
@@ -584,29 +599,61 @@ export const PagePane = ({
       });
     }
     if (masterPagesEnabled && typeof onApplyMasterToPages === 'function') {
+      const targetPageIds = selectedPageIds.includes(pageId) ? [...selectedPageIds] : [pageId];
+      const hasOverridable = targetPageIds.some((pid) => pageOverridableMap?.get(pid));
+      const hasOverridden = targetPageIds.some((pid) => pageOverriddenMap?.get(pid));
       items.push({ type: 'separator' });
       items.push({
         type: 'item',
         label: '마스터 해제 ([없음])',
-        onSelect: (): void => { setContextMenu(null); onApplyMasterToPages([pageId], null); },
+        onSelect: (): void => { setContextMenu(null); onApplyMasterToPages(targetPageIds, null); },
       });
       for (const m of masters) {
         items.push({
           type: 'item',
           label: `마스터 적용: ${m.prefix}-${m.name}`,
-          onSelect: (): void => { setContextMenu(null); onApplyMasterToPages([pageId], m.id); },
+          onSelect: (): void => { setContextMenu(null); onApplyMasterToPages(targetPageIds, m.id); },
         });
       }
-      if (typeof onResetMasterOverrides === 'function' && pageOverriddenMap?.get(pageId)) {
+      if (typeof onOverrideAllMasterFrames === 'function' && hasOverridable) {
+        items.push({
+          type: 'item',
+          label: '페이지의 모든 마스터 항목 잠금 해제',
+          shortcut: ['Ctrl', 'Alt', 'Shift', 'L'],
+          onSelect: (): void => { setContextMenu(null); onOverrideAllMasterFrames(targetPageIds); },
+        });
+      }
+      if (typeof onReapplyMasterLayout === 'function' && hasOverridden) {
+        items.push({
+          type: 'item',
+          label: '내용 유지한 채 마스터 레이아웃 재적용',
+          onSelect: (): void => { setContextMenu(null); onReapplyMasterLayout(targetPageIds); },
+        });
+      }
+      if (typeof onConnectPrimaryTextFlow === 'function' && targetPageIds.length >= 2) {
+        items.push({
+          type: 'item',
+          label: '선택 페이지 기본 텍스트 프레임 연결',
+          onSelect: (): void => { setContextMenu(null); onConnectPrimaryTextFlow(targetPageIds); },
+        });
+      }
+      if (typeof onDetachAllMasterFrames === 'function' && hasOverridden) {
+        items.push({
+          type: 'item',
+          label: '부모 마스터에서 모두 분리 (Detach All)',
+          onSelect: (): void => { setContextMenu(null); onDetachAllMasterFrames(targetPageIds); },
+        });
+      }
+      if (typeof onResetMasterOverrides === 'function' && hasOverridden) {
         items.push({
           type: 'item',
           label: '마스터 로컬 수정 초기화',
-          onSelect: (): void => { setContextMenu(null); onResetMasterOverrides([pageId]); },
+          onSelect: (): void => { setContextMenu(null); onResetMasterOverrides(targetPageIds); },
         });
       }
     }
     return items;
-  }, [contextMenu, onAddPage, onRemovePages, onEditPageNumber, pages, masterPagesEnabled, masters, onApplyMasterToPages, onResetMasterOverrides, pageOverriddenMap]);
+  }, [contextMenu, selectedPageIds, onAddPage, onRemovePages, onEditPageNumber, pages, masterPagesEnabled, masters, onApplyMasterToPages, onResetMasterOverrides, onOverrideAllMasterFrames, onReapplyMasterLayout, onDetachAllMasterFrames, onConnectPrimaryTextFlow, pageOverridableMap, pageOverriddenMap]);
 
   const masterContextMenuItems = React.useMemo<ContextMenuItemDescriptor[]>(() => {
     if (masterContextMenu === null) return [];

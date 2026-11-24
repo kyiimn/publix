@@ -470,4 +470,88 @@ describe('FrameTreePane', () => {
 
     expect(spies.reorderLayoutsToPosition).not.toHaveBeenCalled();
   });
+
+  it('Wave 2: 마스터 접두사 기반 오버라이드 배지, allowMasterOverride=false 잠금 표시, Primary 배지 및 Detach 액션을 지원한다', () => {
+    const { manager } = makeManager();
+    const onDetach = vi.fn();
+    const onOverride = vi.fn();
+    const docWithMaster: DocumentData = {
+      pages: [
+        {
+          id: 'p1',
+          pageNumber: 1,
+          width: 100,
+          height: 100,
+          columns: 2,
+          gap: 1,
+          paragraphStyle: {},
+          textStyle: {},
+          masterId: 'm1',
+          overriddenMasterFrameIds: ['mf-over'],
+          children: [
+            frame({ id: 'local-over', masterOriginId: 'mf-over', primaryFlow: 'text' }),
+          ],
+        },
+      ],
+      masters: [
+        {
+          id: 'm1',
+          prefix: 'A',
+          name: '기본 마스터',
+          pages: [
+            {
+              id: 'slot-0',
+              width: 100,
+              height: 100,
+              columns: 2,
+              gap: 1,
+              paragraphStyle: {},
+              textStyle: {},
+              children: [
+                frame({ id: 'mf-over', primaryFlow: 'text' }),
+                frame({ id: 'mf-locked', allowMasterOverride: false }),
+                frame({ id: 'mf-img', primaryFlow: 'image' }),
+              ],
+            },
+          ],
+        },
+      ],
+      width: 100,
+      height: 100,
+      columns: 2,
+      gap: 1,
+      paragraphStyle: {},
+      textStyle: {},
+    };
+
+    render(
+      <EditManagerProvider editManager={manager}>
+        <FrameTreePane
+          pageData={docWithMaster}
+          activePageId="p1"
+          isMasterEditing={false}
+          onOverrideMasterFrame={onOverride}
+          onDetachMasterFrame={onDetach}
+          onDeleteRequest={(): void => undefined}
+        />
+      </EditManagerProvider>,
+    );
+
+    // 오버라이드된 로컬 프레임에 'M-오버라이드'가 아닌 실제 마스터 접두사 'A-오버라이드'와 'P·T' 배지 표시
+    expect(screen.getByText('A-오버라이드')).toBeTruthy();
+    expect(screen.queryByText('M-오버라이드')).toBeNull();
+    expect(screen.getByText('P·T')).toBeTruthy();
+    expect(screen.getByText('A-기본이미지')).toBeTruthy();
+
+    // allowMasterOverride: false 인 투영 프레임은 잠금 해제 버튼이 없고 고정 잠금 표시
+    expect(screen.getByTitle('마스터에서 잠금 해제 금지됨')).toBeTruthy();
+
+    // Detach 버튼 클릭 시 onDetachMasterFrame('p1', 'local-over') 호출
+    fireEvent.click(screen.getByLabelText('부모 마스터에서 분리'));
+    expect(onDetach).toHaveBeenCalledWith('p1', 'local-over');
+
+    // 허용된 투영 프레임(mf-img) 잠금 해제 버튼 클릭 시 onOverrideMasterFrame('p1', 'mf-img') 호출
+    fireEvent.click(screen.getByLabelText('마스터 항목 잠금 해제'));
+    expect(onOverride).toHaveBeenCalledWith('p1', 'mf-img');
+  });
 });

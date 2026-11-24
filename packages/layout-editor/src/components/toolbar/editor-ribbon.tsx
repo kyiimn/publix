@@ -83,6 +83,7 @@ type EditorRibbonProps = {
   imageStyle: PartialImageStyle | undefined;
   onImageStyleChange: (partial: PartialImageStyle) => void;
   imageFrameCount: number;
+  selectedFrameContentType?: 'frame' | 'image' | 'text-frame' | 'table' | null | undefined;
   // 표
   tdStyle: PartialTdStyle | undefined;
   onTdStyleChange: (partial: PartialTdStyle) => void;
@@ -143,6 +144,7 @@ const EditorRibbonImpl = React.forwardRef<HTMLDivElement, EditorRibbonProps>(
       onThreadUnlink, onThreadSplit, onThreadLinkSelected,
       onInsertTextVariable,
       isMasterEditing = false,
+      selectedFrameContentType,
     } = props;
 
     // ── 공유 상태 — 조건부 그룹이 언마운트되어도 유지 ──
@@ -210,6 +212,7 @@ const EditorRibbonImpl = React.forwardRef<HTMLDivElement, EditorRibbonProps>(
                 onFrameDimensionChange={onFrameDimensionChange}
                 onPaddingChange={onPaddingChange}
                 isMasterEditing={isMasterEditing}
+                selectedFrameContentType={selectedFrameContentType}
               />
             </div>
           );

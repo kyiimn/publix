@@ -37,6 +37,8 @@ type UseEditorKeyboardOptions = {
   ensureSpreadMounted?: (pageId: string) => void;
   /** 문단 id → 소속 페이지 id 해석 함수 (스레드 체인 이동 시). */
   resolveThreadPageId?: (frameId: string) => string | null;
+  /** 활성 페이지의 모든 마스터 항목 잠금 해제 (Ctrl/Cmd+Alt+Shift+L). */
+  onOverrideAllMasterFrames?: () => void;
 };
 
 /**
@@ -93,11 +95,26 @@ export const useEditorKeyboard = ({
   onToggleThreadConnectors,
   ensureSpreadMounted,
   resolveThreadPageId,
+  onOverrideAllMasterFrames,
 }: UseEditorKeyboardOptions): void => {
   React.useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent): void => {
       if (e.key === 'Control') {
         setCtrlPressed(true);
+      }
+      if ((e.ctrlKey || e.metaKey) && e.altKey && e.shiftKey && e.key.toLowerCase() === 'l') {
+        const manager = editManagerRef.current;
+        const active = document.activeElement;
+        const inInput =
+          active instanceof HTMLInputElement ||
+          active instanceof HTMLTextAreaElement ||
+          active instanceof HTMLSelectElement ||
+          (active instanceof HTMLElement && active.isContentEditable);
+        if (!inInput && !manager?.focusedTextFrame && onOverrideAllMasterFrames) {
+          e.preventDefault();
+          onOverrideAllMasterFrames();
+          return;
+        }
       }
       if (e.key === 'Alt') {
         const active = document.activeElement;
@@ -337,5 +354,6 @@ export const useEditorKeyboard = ({
     handleZIndexOrderChange,
     setDeleteConfirmOpen,
     deleteConfirmOpen,
+    onOverrideAllMasterFrames,
   ]);
 };

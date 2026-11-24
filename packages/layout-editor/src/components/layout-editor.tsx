@@ -18,6 +18,8 @@ import {
   genUUID,
   type LayoutDocumentElement,
   type LayoutPageElement,
+  type LayoutTextFrameElement,
+  type LayoutImageElement,
   type DocumentData,
   type ParagraphStyle,
   type PlaceGunItem,
@@ -72,17 +74,27 @@ import {
 import {
   applyMasterToPages,
   buildMasterEditViewData,
+  buildRowTable,
+  connectPrimaryTextFlow,
   createMasterPage,
   deleteMasterPage,
+  detachAllMasterFramesOnPage,
+  detachMasterFrameOnPage,
   duplicateMasterPage,
+  hasOverridableMasterFramesOnPage,
+  hasOverriddenMasterFramesOnPage,
   mergeMasterCanvasData,
+  overrideAllMasterFramesOnPage,
   overrideMasterFrameOnPage,
+  reapplyMasterPreservingContent,
   removeMasterLocalOverrides,
+  resolvePageSlotPos,
+  resolvePageSlotPosMap,
   setPageSectionName,
   suggestNextMasterPrefix,
   updateMasterPage,
-} from './page/master-edit-ops';
-import { buildRowTable, type MasterPageData } from 'layout-element/react';
+  type MasterPageData,
+} from 'layout-element/react';
 import { EditorSidebar, PlaceGunPanel, type EditorSidebarHandle, type PagePaneProps } from './pane';
 import { ZoomBar, type ZoomMode } from './toolbar/zoom-bar';
 import { ThreadStatusChip } from './toolbar/thread-status-chip';
@@ -122,7 +134,7 @@ import {
 } from './util/layout-editor-utils';
 import { type LayoutEditorRole } from './frame/frame-role';
 import { EditorContextMenu } from './context-menu/editor-context-menu';
-import { isMutationBatching } from './util/mutation-batch';
+import { beginMutationBatch, endMutationBatch, isMutationBatching } from './util/mutation-batch';
 import { ElementPatternDialog } from './pattern/element-pattern-dialog';
 import { StylePatternDialog } from './pattern/style-pattern-dialog';
 import { TableInsertDialog } from './dialog/table-insert-dialog';
@@ -723,12 +735,13 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
       textDebounceTimerRef.current = null;
       textDebouncingRef.current = false;
     }
-    const currentData = readElementDataSafe(element);
+    const currentData = readMergedDocumentData(element);
+    documentDataRef.current = currentData;
     lastSyncedElementDataRef.current = currentData;
     setDocumentData(currentData);
     pushSnapshot(currentData);
     onDirtyChange?.();
-  }, [readElementDataSafe, pushSnapshot, onDirtyChange]);
+  }, [readMergedDocumentData, pushSnapshot, onDirtyChange]);
 
   React.useEffect(() => {
     documentDataRef.current = pageData;
@@ -750,6 +763,14 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
           ok: false,
           code: ErrorCode.SESSION_UNAVAILABLE,
           message: 'Editor is not ready',
+          revision: revisionRef.current,
+        };
+      }
+      if (editingContextRef.current.kind === 'master') {
+        return {
+          ok: false,
+          code: ErrorCode.OP_NOT_ALLOWED,
+          message: 'Cannot apply document agent ops while editing a master page',
           revision: revisionRef.current,
         };
       }
@@ -1505,6 +1526,25 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
   });
 
   const handleOverrideMasterFrameRef = React.useRef<(pageId: string, masterOriginId: string) => void>(() => { });
+  const handleOverrideAllMasterFramesRef = React.useRef<(pageId: string) => void>(() => { });
+  const handleDetachMasterFrameRef = React.useRef<(pageId: string, frameId: string) => void>(() => { });
+  const handleReapplyMasterLayoutRef = React.useRef<(pageIds: string[]) => void>(() => { });
+
+  const masterPageStatusMaps = React.useMemo(() => {
+    const overridable = new Map<string, boolean>();
+    const overridden = new Map<string, boolean>();
+    const slotPosByPageId = resolvePageSlotPosMap(pageData);
+    for (const page of pageData.pages ?? []) {
+      if (!page.id) continue;
+      if (hasOverridableMasterFramesOnPage(pageData, page.id, slotPosByPageId.get(page.id))) {
+        overridable.set(page.id, true);
+      }
+      if (hasOverriddenMasterFramesOnPage(page)) {
+        overridden.set(page.id, true);
+      }
+    }
+    return { overridable, overridden };
+  }, [pageData]);
 
   const editorContextMenu = useEditorContextMenu({
     editManager: editManagerRef,
@@ -1529,6 +1569,11 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
     ensureSpreadMounted,
     resolveThreadPageId,
     onOverrideMasterFrame: (pageId, masterOriginId) => handleOverrideMasterFrameRef.current(pageId, masterOriginId),
+    onOverrideAllMasterFrames: (pageId) => handleOverrideAllMasterFramesRef.current(pageId),
+    onDetachMasterFrame: (pageId, frameId) => handleDetachMasterFrameRef.current(pageId, frameId),
+    onReapplyMasterLayout: (pageId) => handleReapplyMasterLayoutRef.current([pageId]),
+    pageOverridableMap: masterPageStatusMaps.overridable,
+    pageOverriddenMap: masterPageStatusMaps.overridden,
     isMasterEditing: editingContext.kind === 'master',
   });
 
@@ -1708,6 +1753,10 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
     onToggleThreadConnectors: handleToggleThreadConnectors,
     ensureSpreadMounted,
     resolveThreadPageId,
+    onOverrideAllMasterFrames: () => {
+      if (editingContext.kind === 'master') return;
+      if (activePageId) handleOverrideAllMasterFramesRef.current(activePageId);
+    },
   });
 
   React.useEffect(() => {
@@ -2148,25 +2197,7 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
     const element = layoutPageRef.current;
     if (!element) return;
     const current = readElementDataSafe(element);
-    const pages = current.pages ?? [];
-    const pageIndex = pages.findIndex((p) => p.id === pageId);
-    if (pageIndex < 0) return;
-    const table = buildRowTable(
-      {
-        width: current.width,
-        height: current.height,
-        spread: current.spreadPages ?? 1,
-        pageStart: current.pageStart ?? 'right',
-      },
-      pages,
-    );
-    let slotPos = 0;
-    for (const entry of table.values()) {
-      if (entry.pageIndex === pageIndex) {
-        slotPos = entry.pos;
-        break;
-      }
-    }
+    const slotPos = resolvePageSlotPos(current, pageId);
     const res = overrideMasterFrameOnPage(current, pageId, masterOriginId, slotPos);
     if (!res) return;
     commitDocument(res.doc);
@@ -2175,7 +2206,67 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
     });
   }, [editingContext.kind, readElementDataSafe, commitDocument]);
 
+  const handleConnectPrimaryTextFlow = React.useCallback((pageIds: ReadonlyArray<string>): void => {
+    if (editingContext.kind === 'master' || pageIds.length < 2) return;
+    const element = layoutPageRef.current;
+    if (!element) return;
+    const current = readElementDataSafe(element);
+    const res = connectPrimaryTextFlow(current, pageIds);
+    if (!res.storyId) return;
+    commitDocument(res.doc);
+  }, [editingContext.kind, readElementDataSafe, commitDocument]);
+
+  const handleOverrideAllMasterFrames = React.useCallback((pageIdOrIds: string | ReadonlyArray<string>): void => {
+    if (editingContext.kind === 'master') return;
+    const element = layoutPageRef.current;
+    if (!element) return;
+    const pageIds = typeof pageIdOrIds === 'string' ? [pageIdOrIds] : pageIdOrIds;
+    if (pageIds.length === 0) return;
+    const current = readElementDataSafe(element);
+    const res = overrideAllMasterFramesOnPage(current, pageIds);
+    if (res.createdFrameIds.length === 0) return;
+    commitDocument(res.doc);
+    requestAnimationFrame(() => {
+      if (res.createdFrameIds[0]) {
+        editManagerRef.current?.selectLayoutExclusive(res.createdFrameIds[0]);
+      }
+    });
+  }, [editingContext.kind, readElementDataSafe, commitDocument]);
+
+  const handleDetachMasterFrame = React.useCallback((pageId: string, frameOrOriginId: string): void => {
+    if (editingContext.kind === 'master') return;
+    const element = layoutPageRef.current;
+    if (!element) return;
+    const current = readElementDataSafe(element);
+    const res = detachMasterFrameOnPage(current, pageId, frameOrOriginId);
+    if (!res) return;
+    commitDocument(res.doc);
+  }, [editingContext.kind, readElementDataSafe, commitDocument]);
+
+  const handleDetachAllMasterFrames = React.useCallback((pageIds: string[]): void => {
+    if (editingContext.kind === 'master') return;
+    const element = layoutPageRef.current;
+    if (!element) return;
+    const current = readElementDataSafe(element);
+    const res = detachAllMasterFramesOnPage(current, pageIds);
+    if (res.detachedCount === 0) return;
+    commitDocument(res.doc);
+  }, [editingContext.kind, readElementDataSafe, commitDocument]);
+
+  const handleReapplyMasterLayout = React.useCallback((pageIds: string[]): void => {
+    if (editingContext.kind === 'master') return;
+    const element = layoutPageRef.current;
+    if (!element) return;
+    const current = readElementDataSafe(element);
+    const res = reapplyMasterPreservingContent(current, pageIds);
+    if (res.doc === current) return;
+    commitDocument(res.doc);
+  }, [editingContext.kind, readElementDataSafe, commitDocument]);
+
   handleOverrideMasterFrameRef.current = handleOverrideMasterFrame;
+  handleOverrideAllMasterFramesRef.current = handleOverrideAllMasterFrames;
+  handleDetachMasterFrameRef.current = handleDetachMasterFrame;
+  handleReapplyMasterLayoutRef.current = handleReapplyMasterLayout;
 
   React.useEffect(() => {
     const manager = editManagerRef.current;
@@ -2187,11 +2278,87 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
         event.masterOverrideDetail.masterOriginId,
       );
     };
-    manager.addEventListener('masterOverrideRequest', onOverrideReq);
-    return () => {
-      manager.removeEventListener('masterOverrideRequest', onOverrideReq);
+    const onPrimaryActivateReq = (event: EditManagerEvent): void => {
+      const detail = event.masterPrimaryActivateDetail;
+      if (!detail || editingContextRef.current.kind === 'master') return;
+      const element = layoutPageRef.current;
+      if (!element) return;
+      const current = readElementDataSafe(element);
+      const slotPos = resolvePageSlotPos(current, detail.pageId);
+      const res = overrideMasterFrameOnPage(current, detail.pageId, detail.rootMasterOriginId, slotPos);
+      if (!res) return;
+      const targetCreatedId = res.originToCreatedIdMap.get(detail.targetMasterOriginId) ?? res.createdFrameId;
+      commitDocument(res.doc);
+      if (detail.kind === 'text') {
+        setToolbarMode('text-edit');
+      }
+      requestAnimationFrame(() => {
+        const createdEl = element.querySelector<LayoutFrameElement>(
+          `x-layout-frame[id="${targetCreatedId}"]`,
+        );
+        if (!createdEl) return;
+        const mgr = editManagerRef.current;
+        if (!mgr) return;
+        if (detail.kind === 'text') {
+          const tf = createdEl.querySelector<LayoutTextFrameElement>('x-layout-text-frame');
+          if (tf) {
+            mgr.textEditMode = true;
+            mgr.focusTextFrame(tf);
+            const controller = mgr.focusedController;
+            if (controller) {
+              const offset = controller.getOffsetFromPoint(detail.clientX, detail.clientY);
+              if (offset !== null) {
+                controller.setCursor({ textOffset: offset });
+              }
+            }
+            return;
+          }
+        }
+        mgr.selectLayoutExclusive(targetCreatedId);
+      });
     };
-  }, [resourcesReady]);
+    const onPlaceGunBefore = (): void => {
+      beginMutationBatch();
+    };
+    const onPlaceGunAfter = (event: EditManagerEvent): void => {
+      endMutationBatch();
+      if (!event.placeGunAfterDetail?.success) return;
+      syncPageDataFromElement();
+      pushSnapshot();
+    };
+    manager.setMasterAutoOverrideHandler((req) => {
+      if (editingContextRef.current.kind === 'master') return null;
+      const element = layoutPageRef.current;
+      if (!element) return null;
+      const current = readElementDataSafe(element);
+      const slotPos = resolvePageSlotPos(current, req.pageId);
+      const res = overrideMasterFrameOnPage(current, req.pageId, req.rootMasterOriginId, slotPos);
+      if (!res) return null;
+      // Place Gun 단일 Undo 계약: 여기서는 pushSnapshot 없이 DOM/엔진만 동기화한다.
+      // 후속 placeGunAfter(success=true)가 단일 스냅샷을 push한다.
+      const viewDoc = projectDocumentForElement(res.doc);
+      applyProgressiveRendering(element, viewDoc);
+      element.data = viewDoc;
+      const applied = readMergedDocumentData(element);
+      documentDataRef.current = applied;
+      lastSyncedElementDataRef.current = applied;
+      setDocumentData(applied);
+      onDirtyChange?.();
+      const targetCreatedId = res.originToCreatedIdMap.get(req.targetMasterOriginId) ?? res.createdFrameId;
+      return element.querySelector<LayoutFrameElement>(`x-layout-frame[id="${targetCreatedId}"]`);
+    });
+    manager.addEventListener('masterOverrideRequest', onOverrideReq);
+    manager.addEventListener('masterPrimaryActivateRequest', onPrimaryActivateReq);
+    manager.addEventListener('placeGunBefore', onPlaceGunBefore);
+    manager.addEventListener('placeGunAfter', onPlaceGunAfter);
+    return () => {
+      manager.setMasterAutoOverrideHandler(null);
+      manager.removeEventListener('masterOverrideRequest', onOverrideReq);
+      manager.removeEventListener('masterPrimaryActivateRequest', onPrimaryActivateReq);
+      manager.removeEventListener('placeGunBefore', onPlaceGunBefore);
+      manager.removeEventListener('placeGunAfter', onPlaceGunAfter);
+    };
+  }, [resourcesReady, readElementDataSafe, commitDocument, projectDocumentForElement, readMergedDocumentData, syncPageDataFromElement, pushSnapshot, onDirtyChange, setToolbarMode]);
 
   /** 페이지 추가 다이얼로그의 항상-마운트 기본값 (닫힘 상태 폴백). */
   const fallbackAddDefaults = React.useMemo<PageAddDefaults>(
@@ -2206,6 +2373,7 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
    * @throws 없음
    */
   const handleAddPageOpen = React.useCallback((): void => {
+    if (editingContextRef.current.kind === 'master') return;
     const element = layoutPageRef.current;
     if (!element) return;
     const current = readElementDataSafe(element);
@@ -2224,6 +2392,7 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
    * @throws 없음
    */
   const handleAddPage = React.useCallback((spec: PageAddSpec): void => {
+    if (editingContextRef.current.kind === 'master') return;
     const element = layoutPageRef.current;
     if (!element) return;
     const current = readElementDataSafe(element);
@@ -2260,6 +2429,7 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
    * @throws 없음
    */
   const requestRemovePages = React.useCallback((pageIds: string[]): void => {
+    if (editingContextRef.current.kind === 'master') return;
     const element = layoutPageRef.current;
     if (!element) return;
     const current = readElementDataSafe(element);
@@ -2291,6 +2461,10 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
    * @throws 없음
    */
   const handleRemovePagesConfirm = React.useCallback((): void => {
+    if (editingContextRef.current.kind === 'master') {
+      setPendingRemove(null);
+      return;
+    }
     if (pendingRemove === null) return;
     const ids = pendingRemove.ids;
     const element = layoutPageRef.current;
@@ -2340,6 +2514,7 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
    * @throws 없음
    */
   const handleReorderPages = React.useCallback((orderedIds: string[], draggedPageId: string): void => {
+    if (editingContextRef.current.kind === 'master') return;
     const element = layoutPageRef.current;
     if (!element) return;
     const current = readElementDataSafe(element);
@@ -2370,6 +2545,10 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
    * @throws 없음
    */
   const handleReorderConfirm = React.useCallback((): void => {
+    if (editingContextRef.current.kind === 'master') {
+      setPendingReorder(null);
+      return;
+    }
     if (pendingReorder === null) return;
     const { orderedIds, draggedPageId } = pendingReorder;
     const element = layoutPageRef.current;
@@ -2391,6 +2570,7 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
    * @throws 없음
    */
   const handleEditPageNumber = React.useCallback((pageId: string): void => {
+    if (editingContextRef.current.kind === 'master') return;
     const index = focusPages.findIndex((page) => page.id === pageId);
     if (index === -1) return;
     const pageNumber = focusPages[index]?.pageNumber ?? 1;
@@ -2405,6 +2585,7 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
   }, [focusPages]);
 
   const handlePageNumberConfirm = React.useCallback((pageId: string, pageNumber: number, sectionName?: string): void => {
+    if (editingContextRef.current.kind === 'master') return;
     const element = layoutPageRef.current;
     if (!element) return;
     const current = readElementDataSafe(element);
@@ -2627,6 +2808,7 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
                 onImageStyleChange={handlePopoverImageStyleChange}
                 onInsertTextVariable={(kind) => { editManagerRef.current?.insertTextVariable(kind); }}
                 imageFrameCount={imageFrameCount}
+                selectedFrameContentType={selectedLayouts.length === 1 ? (selectedLayouts[0]?.contentType ?? null) : null}
                 tdStyle={selectionTdStyle}
                 onTdStyleChange={handlePopoverTdStyleChange}
                 selectionKey={selectionKey}
@@ -2808,17 +2990,19 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
                       const current = layoutPageRef.current ? readElementDataSafe(layoutPageRef.current) : pageData;
                       commitDocument(removeMasterLocalOverrides(current, pageIds));
                     },
-                    pageOverriddenMap: new Map(
-                      (pageData.pages ?? [])
-                        .filter((p) => p.id && (p.overriddenMasterFrameIds?.length ?? 0) > 0)
-                        .map((p) => [p.id!, true] as const),
-                    ),
+                    onOverrideAllMasterFrames: handleOverrideAllMasterFrames,
+                    onReapplyMasterLayout: handleReapplyMasterLayout,
+                    onDetachAllMasterFrames: handleDetachAllMasterFrames,
+                    onConnectPrimaryTextFlow: handleConnectPrimaryTextFlow,
+                    pageOverridableMap: masterPageStatusMaps.overridable,
+                    pageOverriddenMap: masterPageStatusMaps.overridden,
                   }}
                   frameTreePane={{
                     activePageId,
                     editorRole: role,
                     isMasterEditing: editingContext.kind === 'master',
                     onOverrideMasterFrame: handleOverrideMasterFrame,
+                    onDetachMasterFrame: handleDetachMasterFrame,
                     onDeleteRequest: handleDeleteClick,
                   }}
                 />

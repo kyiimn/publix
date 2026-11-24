@@ -1,5 +1,6 @@
 import * as React from 'react';
 import { cn } from '@publix/ui';
+import { Unlink } from 'lucide-react';
 import type { FrameTreeNode } from './frame-tree-model';
 import {
   CONTENT_TYPE_ICON,
@@ -44,6 +45,8 @@ export type FrameTreeRowProps = {
   onToggleLock: (node: FrameTreeNode) => void;
   /** 마스터 상속 프레임 잠금 해제(Override) 요청 */
   onOverrideMasterFrame?: (node: FrameTreeNode) => void;
+  /** Override된 프레임 부모 마스터에서 분리(Detach) 요청 */
+  onDetachMasterFrame?: (node: FrameTreeNode) => void;
   /** §9.3 상태머신 진입 — 페인이 상태를 소유, 행은 이벤트만 보고 */
   onPointerDown: (node: FrameTreeNode, event: React.PointerEvent) => void;
   registerRef: (frameId: string, element: HTMLElement | null) => void;
@@ -81,6 +84,7 @@ export const FrameTreeRow = ({
   onToggleVisible,
   onToggleLock,
   onOverrideMasterFrame,
+  onDetachMasterFrame,
   onPointerDown,
   registerRef,
 }: FrameTreeRowProps): React.ReactElement => {
@@ -168,7 +172,11 @@ export const FrameTreeRow = ({
             disabled
             aria-pressed={true}
             aria-label="잠금 (해제 불가)"
-            title="이 편집 모드에서 잠금이 강제된 프레임입니다"
+            title={
+              node.kind === 'master-inherited' && node.allowMasterOverride === false
+                ? '마스터에서 잠금 해제 금지됨'
+                : '이 편집 모드에서 잠금이 강제된 프레임입니다'
+            }
             className="flex size-5 items-center justify-center text-muted-foreground/70"
           >
             <LockIcon className="size-3.5" />
@@ -223,7 +231,21 @@ export const FrameTreeRow = ({
         )}
         {node.kind === 'master-inherited' && (
           <span className={cn(BADGE_CLASS, 'rounded-xs bg-indigo-500/15 text-indigo-600 dark:text-indigo-400 px-1 py-0.5')}>
-            {node.masterPrefix ?? 'M'}-마스터
+            {node.primaryFlow === 'text'
+              ? `${node.masterPrefix ?? 'M'}-기본텍스트`
+              : node.primaryFlow === 'image'
+                ? `${node.masterPrefix ?? 'M'}-기본이미지`
+                : `${node.masterPrefix ?? 'M'}-마스터`}
+          </span>
+        )}
+        {node.isMasterOverridden && (
+          <span className={cn(BADGE_CLASS, 'rounded-xs bg-amber-500/15 text-amber-700 dark:text-amber-300 px-1 py-0.5')}>
+            {node.masterPrefix ?? 'M'}-오버라이드
+          </span>
+        )}
+        {node.primaryFlow && node.kind !== 'master-inherited' && (
+          <span className={cn(BADGE_CLASS, 'rounded-xs bg-indigo-500/20 text-indigo-700 dark:text-indigo-300 px-1 py-0.5 font-semibold')}>
+            {node.primaryFlow === 'text' ? 'P·T' : 'P·I'}
           </span>
         )}
         {node.kind === 'lockup' && (
@@ -234,7 +256,7 @@ export const FrameTreeRow = ({
       </span>
 
       <span className="flex items-center justify-center">
-        {node.kind === 'master-inherited' && onOverrideMasterFrame ? (
+        {node.kind === 'master-inherited' && onOverrideMasterFrame && node.allowMasterOverride !== false ? (
           <button
             type="button"
             aria-label="마스터 항목 잠금 해제"
@@ -247,6 +269,31 @@ export const FrameTreeRow = ({
           >
             <UnlockIcon className="size-3.5" />
           </button>
+        ) : node.isMasterOverridden && onDetachMasterFrame ? (
+          <div className="flex items-center">
+            <button
+              type="button"
+              aria-label="부모 마스터에서 분리"
+              title="부모 마스터에서 분리 (Detach)"
+              onClick={(e) => {
+                e.stopPropagation();
+                onDetachMasterFrame(node);
+              }}
+              className="flex size-5 items-center justify-center text-amber-600 dark:text-amber-400 opacity-0 transition-opacity group-hover:opacity-100 focus-visible:opacity-100"
+            >
+              <Unlink className="size-3" />
+            </button>
+            {!node.lock && (
+              <button
+                type="button"
+                aria-label="삭제"
+                onClick={handleDeleteClick}
+                className="flex size-5 items-center justify-center text-muted-foreground opacity-0 transition-opacity group-hover:opacity-100 hover:text-destructive focus-visible:opacity-100"
+              >
+                <DeleteIcon className="size-3.5" />
+              </button>
+            )}
+          </div>
         ) : !node.lock ? (
           <button
             type="button"

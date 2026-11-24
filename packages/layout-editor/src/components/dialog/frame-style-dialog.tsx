@@ -63,6 +63,10 @@ export type FrameStyle = {
   crossPageDestWidthMm?: number;
   /** 마스터 프레임 스태킹 레이어 (`'underlay'` 기본값 / `'overlay'` 전면). */
   masterLayer?: 'underlay' | 'overlay';
+  /** 일반 페이지에서 마스터 항목 잠금 해제(Override) 허용 여부 (기본 `true`). */
+  allowMasterOverride?: boolean;
+  /** 기본 텍스트/이미지 프레임 지정 (`'text' | 'image' | undefined`). */
+  primaryFlow?: 'text' | 'image';
 };
 
 /** 다중 선택 시 충돌 필드는 `undefined`로 표기되는 부분 프레임 스타일. */
@@ -260,13 +264,27 @@ export function FrameStyleDialog({
     if (isMasterEditing && localFrameStyle.masterLayer !== undefined) {
       patch.masterLayer = localFrameStyle.masterLayer;
     }
+    if (
+      isMasterEditing
+      && localFrameStyle.allowMasterOverride !== undefined
+      && localFrameStyle.allowMasterOverride !== frameStyleProp?.allowMasterOverride
+    ) {
+      patch.allowMasterOverride = localFrameStyle.allowMasterOverride;
+    }
+    if (
+      isMasterEditing
+      && 'primaryFlow' in localFrameStyle
+      && localFrameStyle.primaryFlow !== frameStyleProp?.primaryFlow
+    ) {
+      patch.primaryFlow = localFrameStyle.primaryFlow;
+    }
 
     if (Object.keys(patch).length > 0) {
       onFrameStyleChange(patch);
     }
 
     onOpenChange(false);
-  }, [typingState, localFrameStyle, onFrameStyleChange, onOpenChange, showCrossPage, isMasterEditing]);
+  }, [typingState, localFrameStyle, frameStyleProp, onFrameStyleChange, onOpenChange, showCrossPage, isMasterEditing]);
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange} modal>
@@ -640,6 +658,84 @@ export function FrameStyleDialog({
                   {showNullOption && <SelectItem value={NULL_VALUE}>선택안함</SelectItem>}
                   <SelectItem value="underlay">바탕 (일반 프레임 뒤)</SelectItem>
                   <SelectItem value="overlay">전면 (일반 프레임 위)</SelectItem>
+                </SelectContent>
+              </Select>
+            </div>
+          )}
+          {isMasterEditing && (
+            <div className="flex items-center gap-2">
+              <Layers className="size-3.5 shrink-0 text-muted-foreground" />
+              <span className="text-xs text-muted-foreground w-16 shrink-0">해제 허용</span>
+              <Select
+                disabled={disabled || localFrameStyle.primaryFlow !== undefined}
+                value={
+                  localFrameStyle.primaryFlow !== undefined
+                    ? 'true'
+                    : localFrameStyle.allowMasterOverride === undefined
+                      ? NULL_VALUE
+                      : localFrameStyle.allowMasterOverride
+                        ? 'true'
+                        : 'false'
+                }
+                onValueChange={(value) => {
+                  setLocalFrameStyle((prev) => ({
+                    ...prev,
+                    allowMasterOverride: value === NULL_VALUE ? undefined : value === 'true',
+                  }));
+                }}
+              >
+                <SelectTrigger className="flex-1">
+                  <SelectValue>
+                    {localFrameStyle.primaryFlow !== undefined
+                      ? '허용 (기본 흐름 고정)'
+                      : localFrameStyle.allowMasterOverride === false
+                        ? '차단 (페이지에서 해제 불가)'
+                        : localFrameStyle.allowMasterOverride === true
+                          ? '허용 (기본)'
+                          : '선택안함'}
+                  </SelectValue>
+                </SelectTrigger>
+                <SelectContent>
+                  {showNullOption && <SelectItem value={NULL_VALUE}>선택안함</SelectItem>}
+                  <SelectItem value="true">허용 (기본)</SelectItem>
+                  <SelectItem value="false">차단 (페이지에서 해제 불가)</SelectItem>
+                </SelectContent>
+              </Select>
+            </div>
+          )}
+          {isMasterEditing && frameCount === 1 && (contentType === 'text-frame' || contentType === 'image') && (
+            <div className="flex items-center gap-2">
+              <Tag className="size-3.5 shrink-0 text-muted-foreground" />
+              <span className="text-xs text-muted-foreground w-16 shrink-0">기본 흐름</span>
+              <Select
+                disabled={disabled}
+                value={localFrameStyle.primaryFlow ?? NULL_VALUE}
+                onValueChange={(value) => {
+                  const nextFlow = value === NULL_VALUE ? undefined : (value as 'text' | 'image');
+                  setLocalFrameStyle((prev) => ({
+                    ...prev,
+                    primaryFlow: nextFlow,
+                    ...(nextFlow !== undefined && { allowMasterOverride: true }),
+                  }));
+                }}
+              >
+                <SelectTrigger className="flex-1">
+                  <SelectValue>
+                    {localFrameStyle.primaryFlow === 'text'
+                      ? '기본 텍스트 (P·T)'
+                      : localFrameStyle.primaryFlow === 'image'
+                        ? '기본 이미지 (P·I)'
+                        : '없음'}
+                  </SelectValue>
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value={NULL_VALUE}>없음</SelectItem>
+                  {contentType === 'text-frame' && (
+                    <SelectItem value="text">기본 텍스트 (P·T)</SelectItem>
+                  )}
+                  {contentType === 'image' && (
+                    <SelectItem value="image">기본 이미지 (P·I)</SelectItem>
+                  )}
                 </SelectContent>
               </Select>
             </div>

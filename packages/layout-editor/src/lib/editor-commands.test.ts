@@ -1425,4 +1425,314 @@ describe("applyLayoutOps — master & section ops", () => {
     expect(outcome.code).toBe(ErrorCode.OP_INVALID);
     expect(deps.element.items[0]?.data.masterId).toBeUndefined();
   });
+
+  it("applies master.overrideAll, master.reapplyLayout, and master.detach, and respects allowMasterOverride=false", () => {
+    const deps = buildMasterDeps();
+    const docData = deps.element.data;
+    const pagesData = deps.element.items.map((p) => p.data);
+    deps.element.data = {
+      ...docData,
+      pages: pagesData,
+      masters: [
+        {
+          ...docData.masters![0]!,
+          pages: [
+            {
+              ...docData.masters![0]!.pages[0]!,
+              children: [
+                ...docData.masters![0]!.pages[0]!.children!,
+                {
+                  id: "mf-locked",
+                  type: "frame",
+                  position: "absolute",
+                  left: 10,
+                  top: 30,
+                  width: 40,
+                  height: 15,
+                  allowMasterOverride: false,
+                },
+              ],
+            },
+          ],
+        },
+      ],
+    };
+
+    // 1. allowMasterOverride: false 인 프레임은 master.override 및 master.detach 거부
+    const rejected = applyLayoutOps(
+      deps,
+      [
+        { op: "master.apply", pageIds: ["page-1"], masterId: "m-1" },
+        { op: "master.override", pageId: "page-1", masterOriginId: "mf-locked" },
+      ],
+      "차단된 오버라이드",
+      "ag_test",
+    );
+    expect(rejected.ok).toBe(false);
+    if (!rejected.ok) expect(rejected.code).toBe(ErrorCode.OP_NOT_ALLOWED);
+
+    const rejectedDetach = applyLayoutOps(
+      deps,
+      [
+        { op: "master.apply", pageIds: ["page-1"], masterId: "m-1" },
+        { op: "master.detach", pageId: "page-1", targetId: "mf-locked" },
+      ],
+      "차단된 분리",
+      "ag_test",
+    );
+    expect(rejectedDetach.ok).toBe(false);
+    if (!rejectedDetach.ok) expect(rejectedDetach.code).toBe(ErrorCode.OP_NOT_ALLOWED);
+
+    // 2. master.overrideAll 은 mf-locked 를 건너뛰고 mf-1 만 실체화
+    const allRes = applyLayoutOps(
+      deps,
+      [
+        { op: "master.apply", pageIds: ["page-1"], masterId: "m-1" },
+        { op: "master.overrideAll", pageIds: ["page-1"] },
+        { op: "master.reapplyLayout", pageIds: ["page-1"], syncPageGeometry: false },
+        { op: "master.detach", pageId: "page-1", targetId: "mf-1" },
+      ],
+      "일괄 오버라이드·재적용·분리",
+      "ag_test",
+    );
+    expect(allRes).toMatchObject({ ok: true });
+    if (!allRes.ok) return;
+    const page = deps.element.items[0]?.data;
+    expect(page?.overriddenMasterFrameIds).toBeUndefined();
+    expect(page?.detachedMasterFrameIds).toEqual(["mf-1"]);
+    expect(page?.children).toHaveLength(1);
+    expect(page?.children?.[0]?.masterOriginId).toBeUndefined();
+  });
+
+  it("supports placeGun.place targeting an allowed projected master frame and rejects disallowed ones", async () => {
+    const { projectMasterFramesForPage } = await import("layout-element/react");
+    const deps = buildMasterDeps();
+    const docData = deps.element.data;
+    const pagesData = deps.element.items.map((p) => p.data);
+    const nextDoc = {
+      ...docData,
+      pages: pagesData.map((p) => ({ ...p, masterId: "m-1" })),
+      masters: [
+        {
+          id: "m-1",
+          prefix: "A",
+          name: "마스터 A",
+          pages: [
+            {
+              id: "m1-slot-0",
+              width: 210,
+              height: 297,
+              columns: 2,
+              gap: 5,
+              paragraphStyle: {},
+              textStyle: {},
+              children: [
+                {
+                  id: "mf-body",
+                  type: "frame" as const,
+                  position: "absolute" as const,
+                  left: 10,
+                  top: 10,
+                  width: 80,
+                  height: 60,
+                  role: "body" as const,
+                  children: { type: "text-frame" as const, content: "" },
+                },
+                {
+                  id: "mf-locked-body",
+                  type: "frame" as const,
+                  position: "absolute" as const,
+                  left: 10,
+                  top: 80,
+                  width: 80,
+                  height: 40,
+                  role: "body" as const,
+                  allowMasterOverride: false,
+                  children: { type: "text-frame" as const, content: "" },
+                },
+              ],
+            },
+          ],
+        },
+      ],
+    };
+    deps.element.data = nextDoc;
+    const pageEl = deps.element.items[0]!;
+    for (const pf of projectMasterFramesForPage({
+      pageId: "page-1",
+      masterId: "m-1",
+      overriddenMasterFrameIds: undefined,
+      slotPos: 0,
+      masters: nextDoc.masters,
+    })) {
+      const fEl = document.createElement("x-layout-frame") as LayoutFrameElement;
+      if (pf.id) fEl.id = pf.id;
+      fEl.data = pf;
+      pageEl.appendChild(fEl);
+    }
+
+    const allowedItem = {
+      contentType: "text" as const,
+      subType: "article" as const,
+      sourceId: "art-99",
+      title: "자동 오버라이드 기사",
+      content: { uid: "art-99", title: "제목", body: "본문 내용", byline: "" },
+    };
+
+    // 1. allowMasterOverride: false 투영 프레임에 placeGun.place → OP_NOT_ALLOWED
+    const blockedOp = {
+      op: "placeGun.place" as const,
+      targetFrameId: "masterproj:page-1:mf-locked-body",
+      sourceUid: "art-99",
+      sourceKind: "article" as const,
+    };
+    const blockedRes = applyLayoutOps(
+      deps,
+      [blockedOp],
+      "차단된 PlaceGun",
+      "ag_test",
+      new Map([[blockedOp, allowedItem]]),
+    );
+    expect(blockedRes.ok).toBe(false);
+    if (!blockedRes.ok) expect(blockedRes.code).toBe(ErrorCode.OP_NOT_ALLOWED);
+
+    // 2. 허용된 투영 프레임에 placeGun.place → 자동 Override + 기사 주입
+    const allowedOp = {
+      op: "placeGun.place" as const,
+      targetFrameId: "masterproj:page-1:mf-body",
+      sourceUid: "art-99",
+      sourceKind: "article" as const,
+    };
+    const okRes = applyLayoutOps(
+      deps,
+      [allowedOp],
+      "투영 프레임 자동 오버라이드 PlaceGun",
+      "ag_test",
+      new Map([[allowedOp, allowedItem]]),
+    );
+    expect(okRes).toMatchObject({ ok: true });
+    if (!okRes.ok) return;
+    expect(okRes.result.createdIds).toHaveLength(1);
+    const createdId = okRes.result.createdIds[0]!;
+    const page = deps.element.items[0]?.data;
+    expect(page?.overriddenMasterFrameIds).toEqual(["mf-body"]);
+    const placedFrame = page?.children?.find((f) => f.id === createdId);
+    expect(placedFrame?.masterOriginId).toBe("mf-body");
+    const placedEl = deps.element.querySelector<LayoutFrameElement>(`x-layout-frame[id="${createdId}"]`);
+    expect(placedEl?.contentUid).toBe("art-99");
+  });
+
+  it("master.connectPrimaryTextFlow: 연속 페이지의 Primary Text Frame을 스레드로 연결하고 자동 증설을 처리한다", () => {
+    const doc = {
+      width: 210,
+      height: 297,
+      columns: 2,
+      gap: 5,
+      paragraphStyle: { lineGap: 1.2 },
+      textStyle: { fontFamily: "sans-serif", fontSize: 4 },
+      masters: [
+        {
+          id: "m-1",
+          prefix: "A",
+          name: "본문 마스터",
+          pages: [
+            {
+              id: "slot-0",
+              width: 210,
+              height: 297,
+              columns: 2,
+              gap: 5,
+              paragraphStyle: {},
+              textStyle: {},
+              children: [
+                {
+                  id: "mf-primary",
+                  type: "frame" as const,
+                  position: "absolute" as const,
+                  left: 10,
+                  top: 10,
+                  width: 190,
+                  height: 250,
+                  primaryFlow: "text" as const,
+                  children: {
+                    type: "text-frame" as const,
+                    content: "",
+                    column: [190],
+                    gap: [],
+                    paragraphStyle: {},
+                    textStyle: {},
+                  },
+                },
+              ],
+            },
+          ],
+        },
+      ],
+      pages: [
+        {
+          id: "page-1",
+          width: 210,
+          height: 297,
+          columns: 2,
+          gap: 5,
+          paragraphStyle: {},
+          textStyle: {},
+          masterId: "m-1",
+          pageNumber: 1,
+          sectionName: "1면",
+          children: [],
+        },
+        {
+          id: "page-2",
+          width: 210,
+          height: 297,
+          columns: 2,
+          gap: 5,
+          paragraphStyle: {},
+          textStyle: {},
+          masterId: "m-1",
+          children: [],
+        },
+      ],
+    };
+
+    const root = new LayoutDocumentElement();
+    root.data = doc;
+    const deps: ApplyOpsDeps = {
+      element: root,
+      manager: root.editManager,
+      pushSnapshot: vi.fn((): string | null => "h-flow-1"),
+      isRestoring: (): boolean => false,
+      focusedTextFrameId: null,
+      revision: 1,
+      getRevision: (): number => 2,
+      ensureMounted: vi.fn(),
+    };
+    const res = applyLayoutOps(
+      deps,
+      [
+        {
+          op: "master.connectPrimaryTextFlow",
+          pageIds: ["page-1", "page-2"],
+          autoAddPages: 1,
+        },
+      ],
+      "Primary Text Flow 스레드 연결",
+      "ag_test",
+    );
+
+    expect(res).toMatchObject({ ok: true });
+    if (!res.ok) return;
+    expect(res.result.createdIds).toHaveLength(1);
+    const addedPageId = res.result.createdIds[0]!;
+    expect(deps.element.items).toHaveLength(3);
+    expect(deps.element.stories).toHaveLength(1);
+    expect(deps.element.stories?.[0]?.textFrameIds).toHaveLength(3);
+    const addedPage = deps.element.items.find((p) => p.id === addedPageId)?.data;
+    expect(addedPage).toBeDefined();
+    expect(addedPage?.overriddenMasterFrameIds).toEqual(["mf-primary"]);
+    expect("detachedMasterFrameIds" in addedPage!).toBe(false);
+    expect(addedPage?.pageNumber).toBeUndefined();
+    expect(addedPage?.sectionName).toBeUndefined();
+  });
 });

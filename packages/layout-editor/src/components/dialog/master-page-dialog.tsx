@@ -17,11 +17,10 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@publix/ui';
-import type { MasterPageData, ParagraphStyle, TextStyle } from 'layout-element/react';
+import { collectDescendantMasterIds, type MasterGeometrySpec, type MasterPageData, type ParagraphStyle, type TextStyle } from 'layout-element/react';
 import { computeEditableWidth, computeEqualColumnWidths, padColumnWidths } from '../frame/column-setting';
 import { findPresetName } from '../frame/paper-size';
 import { DEFAULT_PARAGRAPH_STYLE_SETTING, DEFAULT_TEXT_STYLE_SETTING } from '../text-style/text-style';
-import type { MasterGeometrySpec } from '../page/master-edit-ops';
 import { PageAddForm, type PageAddFormValues } from './page-add-form';
 import { PageAddPreview } from './page-add-preview';
 import {
@@ -61,26 +60,6 @@ type MasterPageDialogProps = {
 };
 
 const NONE_VALUE = '__none__';
-
-const collectDescendants = (
-  masters: ReadonlyArray<MasterPageData>,
-  rootId: string | undefined,
-): Set<string> => {
-  const excluded = new Set<string>();
-  if (!rootId) return excluded;
-  excluded.add(rootId);
-  let added = true;
-  while (added) {
-    added = false;
-    for (const m of masters) {
-      if (m.basedOnMasterId && excluded.has(m.basedOnMasterId) && !excluded.has(m.id)) {
-        excluded.add(m.id);
-        added = true;
-      }
-    }
-  }
-  return excluded;
-};
 
 const toPageAddDefaults = (
   geom: MasterGeometrySpec,
@@ -226,7 +205,7 @@ export const MasterPageDialog = ({
   }, []);
 
   const excludedIds = React.useMemo(
-    () => (mode === 'edit' ? collectDescendants(masters, editingMasterId) : new Set<string>()),
+    () => (mode === 'edit' && editingMasterId ? collectDescendantMasterIds(masters, editingMasterId) : new Set<string>()),
     [mode, masters, editingMasterId],
   );
 

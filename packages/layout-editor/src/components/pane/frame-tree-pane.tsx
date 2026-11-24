@@ -45,6 +45,8 @@ export type FrameTreeHostProps = {
   isMasterEditing?: boolean;
   /** 마스터 상속 항목 잠금 해제(Override) 콜백 */
   onOverrideMasterFrame?: (pageId: string, masterOriginId: string) => void;
+  /** Override된 프레임 부모 마스터에서 분리(Detach) 콜백 */
+  onDetachMasterFrame?: (pageId: string, frameId: string) => void;
   /** 호스트 확인 다이얼로그 요청 — 실제 삭제는 호스트의 기존 확인 경로가 수행한다 */
   onDeleteRequest: () => void;
 };
@@ -145,6 +147,7 @@ export const FrameTreePane = ({
   editorRole,
   isMasterEditing,
   onOverrideMasterFrame,
+  onDetachMasterFrame,
   onDeleteRequest,
 }: FrameTreePaneProps): React.ReactElement => {
   const editManager = useEditManagerContext();
@@ -604,6 +607,13 @@ export const FrameTreePane = ({
                 onOverrideMasterFrame: (node) => {
                   if (activePageId && node.masterOriginId) {
                     onOverrideMasterFrame(activePageId, node.masterOriginId);
+                  }
+                },
+              })}
+              {...(onDetachMasterFrame !== undefined && {
+                onDetachMasterFrame: (node) => {
+                  if (activePageId && node.frameId) {
+                    onDetachMasterFrame(activePageId, node.frameId);
                   }
                 },
               })}

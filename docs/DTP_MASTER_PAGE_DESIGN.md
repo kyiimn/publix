@@ -1,7 +1,7 @@
 # 상용 DTP 마스터 페이지(Parent Page) 및 동적 텍스트 변수 토큰 상세 구현 설계서
 
-> **작성일:** 2026-11-24  
-> **현재 문서 상태:** **Wave 1 (Phase 1~5) ✅ 구현 완료** · **Wave 2 (Phase 6~10) 🚀 설계 확정 — 즉시 구현 착수 대상**  
+> **작성일:** 2026-11-24 · **최종 갱신:** 2026-11-25  
+> **현재 문서 상태:** **Wave 1 (Phase 1~5) ✅ 구현 완료** · **Wave 2 (Phase 6~10) ✅ 구현 완료**  
 > **대상 패키지:** `packages/layout-element` · `packages/layout-editor` · `packages/dto` · `apps/pdf-gen`  
 > **구현 에이전트 필독 지침 (혼동 방지):**
 > - **Part I (§3 ~ §10, Phase 1 ~ Phase 5)** 는 **이미 코드베이스에 100% 구현·검증 완료된 내용**이다. **절대 재구현하지 말고** 기존 아키텍처·타입·함수명의 배경 레퍼런스로만 참고하라.
@@ -1173,7 +1173,9 @@ export type PrimaryFlowKind = 'text' | 'image';
 
 ---
 
-## 14. [🚀 신규 구현] Phase 8: 순수 마스터 편집 연산 확장 (`packages/layout-editor/src/components/page/master-edit-ops.ts`)
+## 14. [✅ 구현 완료] Phase 8: 순수 마스터 편집 연산 확장 (`packages/layout-element/src/engine/master-ops.ts`)
+
+> **아키텍처 승격 반영:** 엔진 우선주의 원칙에 따라 마스터 순수 편집 연산을 `packages/layout-editor/src/components/page/master-edit-ops.ts`에서 **`packages/layout-element/src/engine/master-ops.ts`**로 승격 통합하였다 (`layout-element` 및 `layout-element/react`에서 재수출).
 
 모든 함수는 DOM에 의존하지 않는 순수 데이터 변환 함수로 작성한다.
 
@@ -1184,7 +1186,7 @@ export type PrimaryFlowKind = 'text' | 'image';
    - 새 `id = genUUID()`를 발급하고, 원본 `frame.id`가 있으면 `originToCreatedIdMap.set(frame.id, id)`에 기록한다.
    - **중첩 자식 프레임까지 `masterOriginId: frame.id`를 보존**한다 (`group-article` 안의 `title`·`body` 자식 프레임도 각자 자신의 원본 마스터 자식 ID를 `masterOriginId`로 기억!).
    - 복제본에서 `lock`, `lockupId`, `_masterProjected`, `masterLayer`, `allowMasterOverride` 키는 제거(`delete`)하되, `primaryFlow`는 보존한다.
-   - 단일 콘텐츠(`text-frame`, `image`, `table` 및 셀 내부 프레임)의 `id`는 `genUUID()`로 새로 발급한다.
+   - 단일 콘텐츠(`text-frame`, `image`, `table` 및 셀 내부 프레임)의 기존 `id`는 제거(`stripIdsDeep`)하여 마스터 ID와의 충돌을 방지한다(필요 시 `connectPrimaryTextFlow` 등에서 새 UUID 발급).
 3. **반환 시그니처 확장 (하위 호환)**:
    ```ts
    export const overrideMasterFrameOnPage = (
@@ -1368,7 +1370,7 @@ export const reapplyMasterPreservingContent = (
 
 ### 16.1 수정: `packages/dto/src/agent/layout-op.schema.ts`
 
-1. 신규 Zod 스키마 3종 추가 및 `LayoutOpSchema` 유니온·`layoutOpTargetIds`·타입 export에 편입:
+1. 신규 Zod 스키마 4종(`master.overrideAll`, `master.detach`, `master.reapplyLayout`, `master.connectPrimaryTextFlow`) 추가 및 `LayoutOpSchema` 유니온·`layoutOpTargetIds`·타입 export·`tool-catalog.ts`에 편입:
    ```ts
    /** Override all allowed master frames on one or more pages. */
    export const MasterOverrideAllOpSchema = z.object({

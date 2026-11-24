@@ -21,7 +21,7 @@ import {
   RibbonSliderInput,
   RibbonComboBox,
 } from '@publix/ui';
-import { Trash2, FlipHorizontal, Droplets, Layers, Pin, X, ArrowUpToLineIcon, ArrowRightToLineIcon, ArrowDownToLineIcon, ArrowLeftToLineIcon, Group as GroupIcon, Ungroup } from 'lucide-react';
+import { Trash2, FlipHorizontal, Droplets, Layers, Pin, X, ArrowUpToLineIcon, ArrowRightToLineIcon, ArrowDownToLineIcon, ArrowLeftToLineIcon, Group as GroupIcon, Ungroup, LockOpen, FileText, Image as ImageIcon } from 'lucide-react';
 import type { FramePosition, FrameBorderStyle } from 'layout-element/react';
 import {
   BringForward,
@@ -79,6 +79,7 @@ type FrameRibbonGroupProps = {
   onFrameDimensionChange?: (field: 'x' | 'y' | 'w' | 'h', value: number) => void;
   onPaddingChange?: (field: 'pt' | 'pr' | 'pb' | 'pl', value: number) => void;
   isMasterEditing?: boolean;
+  selectedFrameContentType?: 'frame' | 'image' | 'text-frame' | 'table' | null | undefined;
 };
 
 const FrameRibbonGroupImpl = ({
@@ -102,6 +103,7 @@ const FrameRibbonGroupImpl = ({
   onFrameDimensionChange,
   onPaddingChange,
   isMasterEditing = false,
+  selectedFrameContentType,
 }: FrameRibbonGroupProps): React.ReactElement => {
   const disabled = selectedLayoutCount === 0 || lockupMemberSelected;
   const zOrderDisabled = selectedLayoutCount === 0 || (lockupMemberSelected && !lockupSelected);
@@ -548,25 +550,92 @@ const FrameRibbonGroupImpl = ({
       </RibbonGroup>
       <RibbonGroup label="조작">
         {isMasterEditing && (
-          <Tooltip>
-            <TooltipTrigger
-              render={(props) => (
-                <RibbonLargeButton
-                  {...props}
-                  icon={<Layers className="size-6" />}
-                  label="전면"
-                  active={frameStyle?.masterLayer === 'overlay'}
-                  onClick={() =>
-                    onFrameStyleChange({
-                      masterLayer: frameStyle?.masterLayer === 'overlay' ? 'underlay' : 'overlay',
-                    })
-                  }
-                  disabled={disabled}
+          <>
+            <Tooltip>
+              <TooltipTrigger
+                render={(props) => (
+                  <RibbonLargeButton
+                    {...props}
+                    icon={<Layers className="size-6" />}
+                    label="전면"
+                    active={frameStyle?.masterLayer === 'overlay'}
+                    onClick={() =>
+                      onFrameStyleChange({
+                        masterLayer: frameStyle?.masterLayer === 'overlay' ? 'underlay' : 'overlay',
+                      })
+                    }
+                    disabled={disabled}
+                  />
+                )}
+              />
+              <TooltipContent>마스터 레이어 전환 (전면: 일반 프레임 위 / 바탕: 일반 프레임 뒤)</TooltipContent>
+            </Tooltip>
+            <Tooltip>
+              <TooltipTrigger
+                render={(props) => (
+                  <RibbonLargeButton
+                    {...props}
+                    icon={<LockOpen className="size-6" />}
+                    label="해제허용"
+                    active={frameStyle?.allowMasterOverride !== false}
+                    onClick={() =>
+                      onFrameStyleChange({
+                        allowMasterOverride: frameStyle?.allowMasterOverride === false ? true : false,
+                      })
+                    }
+                    disabled={disabled || frameStyle?.primaryFlow !== undefined}
+                  />
+                )}
+              />
+              <TooltipContent>
+                {frameStyle?.primaryFlow !== undefined
+                  ? '기본 흐름(Primary) 지정 프레임은 항상 잠금 해제 허용됩니다'
+                  : '일반 페이지에서 마스터 항목 잠금 해제(Override) 허용 여부'}
+              </TooltipContent>
+            </Tooltip>
+            {selectedFrameContentType === 'text-frame' && (
+              <Tooltip>
+                <TooltipTrigger
+                  render={(props) => (
+                    <RibbonLargeButton
+                      {...props}
+                      icon={<FileText className="size-6" />}
+                      label="기본 텍스트"
+                      active={frameStyle?.primaryFlow === 'text'}
+                      onClick={() =>
+                        onFrameStyleChange({
+                          primaryFlow: frameStyle?.primaryFlow === 'text' ? undefined : 'text',
+                        })
+                      }
+                      disabled={disabled}
+                    />
+                  )}
                 />
-              )}
-            />
-            <TooltipContent>마스터 레이어 전환 (전면: 일반 프레임 위 / 바탕: 일반 프레임 뒤)</TooltipContent>
-          </Tooltip>
+                <TooltipContent>기본 텍스트 프레임(Primary Text Frame)으로 지정/해제</TooltipContent>
+              </Tooltip>
+            )}
+            {selectedFrameContentType === 'image' && (
+              <Tooltip>
+                <TooltipTrigger
+                  render={(props) => (
+                    <RibbonLargeButton
+                      {...props}
+                      icon={<ImageIcon className="size-6" />}
+                      label="기본 이미지"
+                      active={frameStyle?.primaryFlow === 'image'}
+                      onClick={() =>
+                        onFrameStyleChange({
+                          primaryFlow: frameStyle?.primaryFlow === 'image' ? undefined : 'image',
+                        })
+                      }
+                      disabled={disabled}
+                    />
+                  )}
+                />
+                <TooltipContent>기본 이미지 프레임(Primary Image Frame)으로 지정/해제</TooltipContent>
+              </Tooltip>
+            )}
+          </>
         )}
         <DropdownMenu>
           <DropdownMenuTrigger

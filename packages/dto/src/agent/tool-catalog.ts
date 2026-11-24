@@ -12,7 +12,14 @@ import {
   LayoutOpSchema,
   LockupCreateOpSchema,
   LockupDisbandOpSchema,
+  MasterApplyOpSchema,
+  MasterConnectPrimaryTextFlowOpSchema,
+  MasterDetachOpSchema,
+  MasterOverrideAllOpSchema,
+  MasterOverrideOpSchema,
+  MasterReapplyLayoutOpSchema,
   PageSetPropsOpSchema,
+  PageSetSectionOpSchema,
   TableEditOpSchema,
   TextReplaceOpSchema,
   TextSetPropsOpSchema,
@@ -59,7 +66,7 @@ export type AuditPreviewRule =
   | { kind: "batchTextOp" };
 
 /** Optional feature gate matching `LayoutEditorFeatures` keys. */
-export type EditorFeatureFlag = "pages" | "crossPageSpan" | "bleed";
+export type EditorFeatureFlag = "pages" | "masterPages" | "crossPageSpan" | "bleed";
 
 type BaseToolSpec = {
   name: string;
@@ -178,6 +185,13 @@ export const ThreadUnlinkParamsSchema = ThreadUnlinkOpSchema.omit({ op: true });
 export const ThreadSplitParamsSchema = ThreadSplitOpSchema.omit({ op: true });
 export const LockupCreateParamsSchema = LockupCreateOpSchema.omit({ op: true });
 export const LockupDisbandParamsSchema = LockupDisbandOpSchema.omit({ op: true });
+export const MasterApplyParamsSchema = MasterApplyOpSchema.omit({ op: true });
+export const MasterOverrideParamsSchema = MasterOverrideOpSchema.omit({ op: true });
+export const MasterOverrideAllParamsSchema = MasterOverrideAllOpSchema.omit({ op: true });
+export const MasterDetachParamsSchema = MasterDetachOpSchema.omit({ op: true });
+export const MasterReapplyLayoutParamsSchema = MasterReapplyLayoutOpSchema.omit({ op: true });
+export const MasterConnectPrimaryTextFlowParamsSchema = MasterConnectPrimaryTextFlowOpSchema.omit({ op: true });
+export const PageSetSectionParamsSchema = PageSetSectionOpSchema.omit({ op: true });
 
 export const BatchApplyParamsSchema = z.object({
   ops: z.array(LayoutOpSchema).min(1),
@@ -379,6 +393,69 @@ export const EDITOR_TOOL_SPECS: readonly EditorToolSpec[] = [
     kind: "op",
     op: "lockup.disband",
     paramsSchema: LockupDisbandParamsSchema,
+  },
+
+  // ── Master page & section writes ──────────────────────────────────────────
+  {
+    name: "layout.master.apply",
+    description: "Apply a master page (or null to clear) to one or more document pages.",
+    kind: "op",
+    op: "master.apply",
+    paramsSchema: MasterApplyParamsSchema,
+    featureGate: "masterPages",
+  },
+  {
+    name: "layout.master.override",
+    description: "Override (unlock and materialize) one projected master frame on a page.",
+    kind: "op",
+    op: "master.override",
+    paramsSchema: MasterOverrideParamsSchema,
+    featureGate: "masterPages",
+  },
+  {
+    name: "layout.master.overrideAll",
+    description: "Override all overridable master frames on the given pages.",
+    kind: "op",
+    op: "master.overrideAll",
+    paramsSchema: MasterOverrideAllParamsSchema,
+    featureGate: "masterPages",
+  },
+  {
+    name: "layout.master.detach",
+    description: "Detach an overridden or projected master frame from its parent master.",
+    kind: "op",
+    op: "master.detach",
+    paramsSchema: MasterDetachParamsSchema,
+    featureGate: "masterPages",
+  },
+  {
+    name: "layout.master.reapplyLayout",
+    description: "Reapply master layout geometry/styles to overridden frames while preserving content.",
+    kind: "op",
+    op: "master.reapplyLayout",
+    paramsSchema: MasterReapplyLayoutParamsSchema,
+    featureGate: "masterPages",
+  },
+  {
+    name: "layout.master.connectPrimaryTextFlow",
+    description: "Connect Primary Text Frames across consecutive pages into a single text thread.",
+    kind: "op",
+    op: "master.connectPrimaryTextFlow",
+    paramsSchema: MasterConnectPrimaryTextFlowParamsSchema,
+    featureGate: "masterPages",
+    validation: {
+      kind: "exactlyOne",
+      fields: ["pageIds", "startPageId"],
+      message: "master.connectPrimaryTextFlow requires exactly one of pageIds or startPageId",
+    },
+  },
+  {
+    name: "layout.page.setSection",
+    description: "Set or clear a section name starting at a specific page.",
+    kind: "op",
+    op: "page.setSection",
+    paramsSchema: PageSetSectionParamsSchema,
+    featureGate: "pages",
   },
 
   // ── Flow control (batch + undo) ───────────────────────────────────────────

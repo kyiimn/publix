@@ -15,7 +15,20 @@ import {
   type TableRowData,
   type TextInlineData,
 } from "layout-element";
-import { buildRowTable, type DocumentData, type EditManager } from "layout-element/react";
+import {
+  applyMasterToPages,
+  collectEffectiveMasterFramesForSlot,
+  connectPrimaryTextFlow,
+  detachMasterFrameOnPage,
+  overrideAllMasterFramesOnPage,
+  overrideMasterFrameOnPage,
+  reapplyMasterPreservingContent,
+  resolvePageSlotPos,
+  resolveProjectedHierarchyFromElement,
+  setPageSectionName,
+  type DocumentData,
+  type EditManager,
+} from "layout-element/react";
 import { ErrorCode } from "@publix/core";
 import {
   layoutOpTargetIds,
@@ -32,7 +45,11 @@ import {
   type LockupCreateOp,
   type LockupDisbandOp,
   type MasterApplyOp,
+  type MasterConnectPrimaryTextFlowOp,
+  type MasterDetachOp,
+  type MasterOverrideAllOp,
   type MasterOverrideOp,
+  type MasterReapplyLayoutOp,
   type PageSetPropsOp,
   type PageSetSectionOp,
   type PlaceGunPlaceOp,
@@ -47,11 +64,6 @@ import {
 import { readPageDataFlushed } from "./read-page-data";
 import { beginMutationBatch, endMutationBatch } from "../components/util/mutation-batch";
 import { applyProgressiveRendering } from "../components/util/layout-editor-utils";
-import {
-  applyMasterToPages,
-  overrideMasterFrameOnPage,
-  setPageSectionName,
-} from "../components/page/master-edit-ops";
 import { PROTECTED_ROLES } from "../components/frame/frame-role";
 import type { SnapshotActor } from "../hooks/use-editor-history";
 
@@ -795,12 +807,21 @@ type PlannedOp =
   | { kind: "lockupDisband"; op: LockupDisbandOp }
   | { kind: "masterApply"; op: MasterApplyOp }
   | { kind: "masterOverride"; op: MasterOverrideOp }
+  | { kind: "masterOverrideAll"; op: MasterOverrideAllOp }
+  | { kind: "masterDetach"; op: MasterDetachOp }
+  | { kind: "masterReapplyLayout"; op: MasterReapplyLayoutOp }
+  | { kind: "masterConnectPrimaryTextFlow"; op: MasterConnectPrimaryTextFlowOp }
   | { kind: "pageSetSection"; op: PageSetSectionOp }
   | {
       kind: "placeGunPlace";
       op: PlaceGunPlaceOp;
       item: PlaceGunItem;
       plan: PlaceGunContentPlan;
+      projectedOverride?: {
+        pageId: string;
+        rootMasterOriginId: string;
+        targetMasterOriginId: string;
+      };
     };
 
 const readDocSnapshotForMaster = (element: LayoutDocumentElement): DocumentData => {
@@ -812,25 +833,6 @@ const readDocSnapshotForMaster = (element: LayoutDocumentElement): DocumentData 
     ...flushed,
     pages: element.items.map((p) => p.data),
   };
-};
-
-const resolvePageSlotPos = (doc: DocumentData, pageId: string): number => {
-  const pages = doc.pages ?? [];
-  const pageIndex = pages.findIndex((p) => p.id === pageId);
-  if (pageIndex < 0) return 0;
-  const table = buildRowTable(
-    {
-      width: doc.width,
-      height: doc.height,
-      spread: doc.spreadPages ?? 1,
-      pageStart: doc.pageStart ?? "right",
-    },
-    pages,
-  );
-  for (const entry of table.values()) {
-    if (entry.pageIndex === pageIndex) return entry.pos;
-  }
-  return 0;
 };
 
 /**
@@ -1285,7 +1287,27 @@ export const applyLayoutOps = (
             deps.revision,
           );
         }
-        if (isProtectedFrame(frame)) {
+        const isProjected = frame.hasAttribute("data-master-projected");
+        let projectedOverride: {
+          pageId: string;
+          rootMasterOriginId: string;
+          targetMasterOriginId: string;
+        } | undefined;
+        if (isProjected) {
+          const hierarchy = resolveProjectedHierarchyFromElement(frame);
+          if (!hierarchy || !hierarchy.allowOverride) {
+            return fail(
+              ErrorCode.OP_NOT_ALLOWED,
+              `Master frame disallows override: ${op.targetFrameId}`,
+              deps.revision,
+            );
+          }
+          projectedOverride = {
+            pageId: hierarchy.pageId,
+            rootMasterOriginId: hierarchy.rootMasterOriginId,
+            targetMasterOriginId: hierarchy.targetMasterOriginId,
+          };
+        } else if (isProtectedFrame(frame)) {
           return fail(
             ErrorCode.OP_NOT_ALLOWED,
             `Frame is locked or protected: ${op.targetFrameId}`,
@@ -1301,9 +1323,32 @@ export const applyLayoutOps = (
           );
         }
 
-        const plan = deps.manager.planPlaceGunItem(op.targetFrameId, item);
+        const plan = deps.manager.planPlaceGunItem(
+          op.targetFrameId,
+          item,
+          projectedOverride ? { ignoreProjectedLock: true } : undefined,
+        );
         if (!plan.ok) {
           return fail(ErrorCode.OP_NOT_ALLOWED, plan.message, deps.revision);
+        }
+
+        if (projectedOverride) {
+          const docSnap = getSimulatedMasterDoc();
+          const slotPos = resolvePageSlotPos(docSnap, projectedOverride.pageId);
+          const simRes = overrideMasterFrameOnPage(
+            docSnap,
+            projectedOverride.pageId,
+            projectedOverride.rootMasterOriginId,
+            slotPos,
+          );
+          if (simRes === null) {
+            return fail(
+              ErrorCode.OP_NOT_ALLOWED,
+              `Master frame disallows override on ${projectedOverride.pageId}: ${projectedOverride.rootMasterOriginId}`,
+              deps.revision,
+            );
+          }
+          simulatedMasterDoc = simRes.doc;
         }
 
         if (plan.kind === "text" || plan.kind === "image") {
@@ -1375,7 +1420,13 @@ export const applyLayoutOps = (
           }
         }
 
-        planned.push({ kind: "placeGunPlace", op, item, plan });
+        planned.push({
+          kind: "placeGunPlace",
+          op,
+          item,
+          plan,
+          ...(projectedOverride !== undefined && { projectedOverride }),
+        });
         break;
       }
       case "lockup.create":
@@ -1414,13 +1465,105 @@ export const applyLayoutOps = (
         const simRes = overrideMasterFrameOnPage(docSnap, op.pageId, op.masterOriginId, slotPos);
         if (simRes === null) {
           return fail(
-            ErrorCode.OP_INVALID,
-            `Master frame not found on page ${op.pageId}: ${op.masterOriginId}`,
+            ErrorCode.OP_NOT_ALLOWED,
+            `Master frame not found or disallows override on page ${op.pageId}: ${op.masterOriginId}`,
             deps.revision,
           );
         }
         simulatedMasterDoc = simRes.doc;
         planned.push({ kind: "masterOverride", op });
+        break;
+      }
+      case "master.overrideAll": {
+        const docSnap = getSimulatedMasterDoc();
+        const pages = docSnap.pages ?? [];
+        for (const pageId of op.pageIds) {
+          if (!pages.some((p) => p.id === pageId)) {
+            return fail(ErrorCode.OP_INVALID, `Unknown page target: ${pageId}`, deps.revision);
+          }
+        }
+        const simRes = overrideAllMasterFramesOnPage(docSnap, op.pageIds);
+        simulatedMasterDoc = simRes.doc;
+        planned.push({ kind: "masterOverrideAll", op });
+        break;
+      }
+      case "master.detach": {
+        const docSnap = getSimulatedMasterDoc();
+        const page = (docSnap.pages ?? []).find((p) => p.id === op.pageId);
+        if (!page) {
+          return fail(ErrorCode.OP_INVALID, `Unknown page target: ${op.pageId}`, deps.revision);
+        }
+        const slotPos = resolvePageSlotPos(docSnap, op.pageId);
+        const simRes = detachMasterFrameOnPage(docSnap, op.pageId, op.targetId, slotPos);
+        if (simRes === null) {
+          const masterFrame = page.masterId
+            ? collectEffectiveMasterFramesForSlot(docSnap.masters ?? [], page.masterId, slotPos)
+                .find((f) => f.id === op.targetId)
+            : undefined;
+          if (masterFrame?.allowMasterOverride === false) {
+            return fail(
+              ErrorCode.OP_NOT_ALLOWED,
+              `Master frame disallows override/detach on page ${op.pageId}: ${op.targetId}`,
+              deps.revision,
+            );
+          }
+          return fail(
+            ErrorCode.OP_INVALID,
+            `Master frame not found on page ${op.pageId}: ${op.targetId}`,
+            deps.revision,
+          );
+        }
+        simulatedMasterDoc = simRes.doc;
+        planned.push({ kind: "masterDetach", op });
+        break;
+      }
+      case "master.reapplyLayout": {
+        const docSnap = getSimulatedMasterDoc();
+        const pages = docSnap.pages ?? [];
+        for (const pageId of op.pageIds) {
+          if (!pages.some((p) => p.id === pageId)) {
+            return fail(ErrorCode.OP_INVALID, `Unknown page target: ${pageId}`, deps.revision);
+          }
+        }
+        simulatedMasterDoc = reapplyMasterPreservingContent(docSnap, op.pageIds, {
+          ...(op.syncPageGeometry !== undefined && { syncPageGeometry: op.syncPageGeometry }),
+        }).doc;
+        planned.push({ kind: "masterReapplyLayout", op });
+        break;
+      }
+      case "master.connectPrimaryTextFlow": {
+        const docSnap = getSimulatedMasterDoc();
+        const pages = docSnap.pages ?? [];
+        if (op.pageIds && op.pageIds.length > 0) {
+          for (const pageId of op.pageIds) {
+            if (!pages.some((p) => p.id === pageId)) {
+              return fail(ErrorCode.OP_INVALID, `Unknown page target: ${pageId}`, deps.revision);
+            }
+          }
+        } else if (op.startPageId) {
+          if (!pages.some((p) => p.id === op.startPageId)) {
+            return fail(ErrorCode.OP_INVALID, `Unknown startPageId: ${op.startPageId}`, deps.revision);
+          }
+        } else {
+          return fail(
+            ErrorCode.OP_INVALID,
+            "master.connectPrimaryTextFlow requires pageIds or startPageId",
+            deps.revision,
+          );
+        }
+        const target = op.pageIds ?? op.startPageId!;
+        const simRes = connectPrimaryTextFlow(docSnap, target, {
+          ...(op.autoAddPages !== undefined && { autoAddPages: op.autoAddPages }),
+        });
+        if (!simRes.storyId) {
+          return fail(
+            ErrorCode.OP_INVALID,
+            "Failed to connect Primary Text Flow (need at least 2 master pages with Primary Text Frame)",
+            deps.revision,
+          );
+        }
+        simulatedMasterDoc = simRes.doc;
+        planned.push({ kind: "masterConnectPrimaryTextFlow", op });
         break;
       }
       case "page.setSection": {
@@ -1555,6 +1698,8 @@ export const applyLayoutOps = (
               if (frame.paddingBottom !== undefined) prior.paddingBottom = frame.paddingBottom;
               if (frame.paddingLeft !== undefined) prior.paddingLeft = frame.paddingLeft;
               if (frame.position !== undefined) prior.convertPosition = frame.position;
+              if (op.allowMasterOverride !== undefined) prior.allowMasterOverride = frame.allowMasterOverride;
+              if (op.primaryFlow !== undefined) prior.primaryFlow = frame.primaryFlow ?? null;
               inverseOps.unshift(prior);
 
               const warnUnset = (field: string, priorValue: number | string | undefined): void => {
@@ -1569,6 +1714,8 @@ export const applyLayoutOps = (
               if (op.visible !== undefined) frame.visible = op.visible;
               if (op.lock !== undefined) frame.lock = op.lock;
               if (op.zIndex !== undefined) frame.zIndex = op.zIndex;
+              if (op.allowMasterOverride !== undefined) frame.allowMasterOverride = op.allowMasterOverride;
+              if (op.primaryFlow !== undefined) frame.primaryFlow = op.primaryFlow ?? undefined;
               if (op.rotation !== undefined) { warnUnset("rotation", frame.rotation); frame.rotation = op.rotation; }
               if (op.backgroundColor !== undefined) { warnUnset("backgroundColor", frame.backgroundColor); frame.backgroundColor = op.backgroundColor; }
               if (op.backgroundOpacity !== undefined) { warnUnset("backgroundOpacity", frame.backgroundOpacity); frame.backgroundOpacity = op.backgroundOpacity; }
@@ -1616,20 +1763,47 @@ export const applyLayoutOps = (
           break;
         }
         case "placeGunPlace": {
-          const result = deps.manager.placeGunItem(item.op.targetFrameId, item.item);
+          let targetFrameId = item.op.targetFrameId;
+          let activePlan = item.plan;
+          if (item.projectedOverride) {
+            const cur = readDocSnapshotForMaster(deps.element);
+            const slotPos = resolvePageSlotPos(cur, item.projectedOverride.pageId);
+            const overrideRes = overrideMasterFrameOnPage(
+              cur,
+              item.projectedOverride.pageId,
+              item.projectedOverride.rootMasterOriginId,
+              slotPos,
+            );
+            if (overrideRes === null) {
+              abort(
+                ErrorCode.OP_NOT_ALLOWED,
+                `Master frame disallows override: ${item.op.targetFrameId}`,
+              );
+              break;
+            }
+            applyProgressiveRendering(deps.element, overrideRes.doc);
+            deps.element.data = overrideRes.doc;
+            createdIds.push(overrideRes.createdFrameId);
+            inverseOps.unshift({ op: "frame.delete", id: overrideRes.createdFrameId });
+            targetFrameId =
+              overrideRes.originToCreatedIdMap.get(item.projectedOverride.targetMasterOriginId)
+              ?? overrideRes.createdFrameId;
+            activePlan = deps.manager.planPlaceGunItem(targetFrameId, item.item);
+          }
+          const result = deps.manager.placeGunItem(targetFrameId, item.item);
           if (!result.placed) {
             abort(ErrorCode.OP_INVALID, `Place Gun rejected target: ${result.mode}`);
             break;
           }
-          const verified = verifyPlacement(item.plan, item.item.sourceId);
+          const verified = verifyPlacement(activePlan, item.item.sourceId);
           if (!verified.ok) {
             abort(verified.code, verified.message);
             break;
           }
-          if (item.plan.ok && (item.plan.kind === "text" || item.plan.kind === "image")) {
-            const frames = item.plan.targets.map((target) => target.frame);
+          if (activePlan.ok && (activePlan.kind === "text" || activePlan.kind === "image")) {
+            const frames = activePlan.targets.map((target) => target.frame);
             for (const frame of frames) placedFrames.push(frame);
-          } else if (item.plan.ok && item.plan.kind === "element") {
+          } else if (activePlan.ok && activePlan.kind === "element") {
             for (const id of result.createdFrameIds) createdIds.push(id);
           }
           warnings.push(
@@ -2020,6 +2194,74 @@ export const applyLayoutOps = (
           inverseOps.unshift({ op: "frame.delete", id: res.createdFrameId });
           warnings.push(
             "master.override inverse deletes the materialized frame only; client history owns re-projection",
+          );
+          break;
+        }
+        case "masterOverrideAll": {
+          const cur = readDocSnapshotForMaster(deps.element);
+          const res = overrideAllMasterFramesOnPage(cur, item.op.pageIds);
+          if (res.createdFrameIds.length > 0) {
+            applyProgressiveRendering(deps.element, res.doc);
+            deps.element.data = res.doc;
+            for (const cid of res.createdFrameIds) {
+              createdIds.push(cid);
+              inverseOps.unshift({ op: "frame.delete", id: cid });
+            }
+            warnings.push(
+              "master.overrideAll inverse deletes materialized frames only; client history owns re-projection",
+            );
+          }
+          break;
+        }
+        case "masterDetach": {
+          const cur = readDocSnapshotForMaster(deps.element);
+          const slotPos = resolvePageSlotPos(cur, item.op.pageId);
+          const res = detachMasterFrameOnPage(cur, item.op.pageId, item.op.targetId, slotPos);
+          if (res === null) {
+            abort(
+              ErrorCode.OP_INVALID,
+              `Master detach rejected on ${item.op.pageId}: ${item.op.targetId}`,
+            );
+            break;
+          }
+          applyProgressiveRendering(deps.element, res.doc);
+          deps.element.data = res.doc;
+          warnings.push(
+            "master.detach inverse is not expressible as ops; client history owns rollback",
+          );
+          break;
+        }
+        case "masterReapplyLayout": {
+          const cur = readDocSnapshotForMaster(deps.element);
+          const nextDoc = reapplyMasterPreservingContent(cur, item.op.pageIds, {
+            ...(item.op.syncPageGeometry !== undefined && {
+              syncPageGeometry: item.op.syncPageGeometry,
+            }),
+          }).doc;
+          applyProgressiveRendering(deps.element, nextDoc);
+          deps.element.data = nextDoc;
+          warnings.push(
+            "master.reapplyLayout inverse is not expressible as ops; client history owns rollback",
+          );
+          break;
+        }
+        case "masterConnectPrimaryTextFlow": {
+          const cur = readDocSnapshotForMaster(deps.element);
+          const target = item.op.pageIds ?? item.op.startPageId!;
+          const res = connectPrimaryTextFlow(cur, target, {
+            ...(item.op.autoAddPages !== undefined && { autoAddPages: item.op.autoAddPages }),
+          });
+          if (!res.storyId) {
+            abort(ErrorCode.OP_INVALID, "Failed to connect Primary Text Flow");
+            break;
+          }
+          applyProgressiveRendering(deps.element, res.doc);
+          deps.element.data = res.doc;
+          for (const addedPid of res.addedPageIds) {
+            createdIds.push(addedPid);
+          }
+          warnings.push(
+            "master.connectPrimaryTextFlow inverse is not expressible as ops; client history owns rollback",
           );
           break;
         }

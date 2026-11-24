@@ -154,6 +154,13 @@ export type UseEditorContextMenuOptions = {
   /** 문단 id → 소속 페이지 id 해석 함수 (스레드 체인 이동 시). */
   resolveThreadPageId?: (frameId: string) => string | null;
   onOverrideMasterFrame?: (pageId: string, masterOriginId: string) => void;
+  onOverrideAllMasterFrames?: (pageId: string) => void;
+  onDetachMasterFrame?: (pageId: string, frameId: string) => void;
+  onReapplyMasterLayout?: (pageId: string) => void;
+  /** 페이지별 잠금 해제 가능 항목 보유 여부 맵 */
+  pageOverridableMap?: ReadonlyMap<string, boolean>;
+  /** 페이지별 로컬 Override 보유 여부 맵 */
+  pageOverriddenMap?: ReadonlyMap<string, boolean>;
   /** 마스터 편집 모드 여부 (프레임 우클릭 메뉴에 마스터 레이어 설정 노출). */
   isMasterEditing?: boolean;
 };
@@ -228,13 +235,18 @@ export const useEditorContextMenu = ({
   ensureSpreadMounted,
   resolveThreadPageId,
   onOverrideMasterFrame,
+  onOverrideAllMasterFrames,
+  onDetachMasterFrame,
+  onReapplyMasterLayout,
+  pageOverridableMap,
+  pageOverriddenMap,
   isMasterEditing = false,
 }: UseEditorContextMenuOptions): UseEditorContextMenuResult => {
   const enabled = role === 'layout' || role === 'template' || role === 'header';
   const [open, setOpen] = React.useState(false);
   const [anchorRect, setAnchorRect] = React.useState<DOMRect | null>(null);
   const targetRef = React.useRef<EditorContextMenuTarget>(null);
-  const masterOverrideRef = React.useRef<{ pageId: string; masterOriginId: string } | null>(null);
+  const masterOverrideRef = React.useRef<{ pageId: string; masterOriginId: string; allowMasterOverride: boolean } | null>(null);
   const [contentType, setContentType] = React.useState<'frame' | 'text-frame' | 'image' | 'table'>('frame');
   const [singleSelection, setSingleSelection] = React.useState(false);
   const [tableDeleteConfirm, setTableDeleteConfirm] = React.useState<{ type: 'row' | 'col'; td: HTMLElement } | null>(null);
@@ -286,8 +298,13 @@ export const useEditorContextMenu = ({
     const handleContextMenu = (event: EditManagerEvent): void => {
       const detail = event.contextMenuDetail;
       if (!detail) return;
-      if (detail.masterOriginId && detail.pageId && onOverrideMasterFrame) {
-        masterOverrideRef.current = { pageId: detail.pageId, masterOriginId: detail.masterOriginId };
+      const originId = detail.rootMasterOriginId ?? detail.masterOriginId;
+      if (originId && detail.pageId && onOverrideMasterFrame) {
+        masterOverrideRef.current = {
+          pageId: detail.pageId,
+          masterOriginId: originId,
+          allowMasterOverride: detail.allowMasterOverride !== false,
+        };
         targetRef.current = null;
         setAnchorRect(new DOMRect(detail.mouseX, detail.mouseY, 0, 0));
         setOpen(true);
@@ -410,6 +427,30 @@ export const useEditorContextMenu = ({
     recomputeSelectionFrameStyle(targets);
     close();
   }, [selectedLayoutsRef, syncPageDataFromElement, pushSnapshot, recomputeSelectionFrameStyle, close]);
+
+  const applyAllowMasterOverride = React.useCallback((allow: boolean): void => {
+    const target = targetRef.current;
+    if (!target) { close(); return; }
+    const targets = selectedLayoutsRef.current.length > 0 ? selectedLayoutsRef.current : [target];
+    for (const t of targets) {
+      if (!(t instanceof LayoutFrameElement)) continue;
+      t.allowMasterOverride = allow;
+    }
+    syncPageDataFromElement();
+    pushSnapshot();
+    recomputeSelectionFrameStyle(targets);
+    close();
+  }, [selectedLayoutsRef, syncPageDataFromElement, pushSnapshot, recomputeSelectionFrameStyle, close]);
+
+  const applyPrimaryFlow = React.useCallback((flow: 'text' | 'image' | undefined): void => {
+    const target = targetRef.current;
+    if (!target) { close(); return; }
+    target.primaryFlow = flow;
+    syncPageDataFromElement();
+    pushSnapshot();
+    recomputeSelectionFrameStyle([target]);
+    close();
+  }, [syncPageDataFromElement, pushSnapshot, recomputeSelectionFrameStyle, close]);
 
   /**
    * 선택된 프레임들을 부모 영역 기준으로 확장하거나 밀어 붙인다.
@@ -729,7 +770,30 @@ export const useEditorContextMenu = ({
     if (!open) return [];
     if (masterOverrideRef.current && onOverrideMasterFrame) {
       const info = masterOverrideRef.current;
-      return [
+      if (!info.allowMasterOverride) {
+        const blockedMenu: ContextMenuItemDescriptor[] = [
+          {
+            type: 'item',
+            label: '마스터에서 고정된 항목 (잠금 해제 불가)',
+            disabled: true,
+            onSelect: (): void => {},
+          },
+        ];
+        if (onOverrideAllMasterFrames && Boolean(pageOverridableMap?.get(info.pageId))) {
+          blockedMenu.push({
+            type: 'item',
+            label: '페이지의 모든 마스터 항목 잠금 해제',
+            shortcut: ['Ctrl', 'Alt', 'Shift', 'L'],
+            onSelect: (): void => {
+              onOverrideAllMasterFrames(info.pageId);
+              setOpen(false);
+            },
+          });
+        }
+        return blockedMenu;
+      }
+
+      const projectedMenu: ContextMenuItemDescriptor[] = [
         {
           type: 'item',
           label: '마스터 항목 잠금 해제(Override)',
@@ -739,6 +803,38 @@ export const useEditorContextMenu = ({
           },
         },
       ];
+      if (onDetachMasterFrame) {
+        projectedMenu.push({
+          type: 'item',
+          label: '마스터에서 즉시 분리 (Detach)',
+          onSelect: (): void => {
+            onDetachMasterFrame(info.pageId, info.masterOriginId);
+            setOpen(false);
+          },
+        });
+      }
+      if (onOverrideAllMasterFrames && Boolean(pageOverridableMap?.get(info.pageId))) {
+        projectedMenu.push({
+          type: 'item',
+          label: '페이지의 모든 마스터 항목 잠금 해제',
+          shortcut: ['Ctrl', 'Alt', 'Shift', 'L'],
+          onSelect: (): void => {
+            onOverrideAllMasterFrames(info.pageId);
+            setOpen(false);
+          },
+        });
+      }
+      if (onReapplyMasterLayout && pageOverriddenMap?.get(info.pageId)) {
+        projectedMenu.push({
+          type: 'item',
+          label: '내용 유지한 채 마스터 레이아웃 재적용',
+          onSelect: (): void => {
+            onReapplyMasterLayout(info.pageId);
+            setOpen(false);
+          },
+        });
+      }
+      return projectedMenu;
     }
     const baseOptions = getBaseRoleOptions(contentType);
     // 우클릭 메뉴에만 '선택 안함' 옵션을 맨 앞에 추가
@@ -946,6 +1042,62 @@ export const useEditorContextMenu = ({
             },
           ],
         });
+        const currentAllow = selected.length > 0
+          ? (selected.every((b) => b.allowMasterOverride === selected[0]!.allowMasterOverride) ? selected[0]!.allowMasterOverride : null)
+          : target.allowMasterOverride;
+        menuItems.push({
+          type: 'radio',
+          label: '일반 페이지에서 잠금 해제 허용',
+          checked: currentAllow !== false,
+          disabled: lockupState !== null || hasLockupMember || target.primaryFlow !== undefined,
+          onSelect: () => { applyAllowMasterOverride(currentAllow === false); },
+        });
+        if (singleSelection && (contentType === 'text-frame' || contentType === 'image')) {
+          if (contentType === 'text-frame') {
+            menuItems.push({
+              type: 'radio',
+              label: '기본 텍스트 프레임(Primary Text)으로 지정',
+              checked: target.primaryFlow === 'text',
+              disabled: lockupState !== null || hasLockupMember,
+              onSelect: () => { applyPrimaryFlow(target.primaryFlow === 'text' ? undefined : 'text'); },
+            });
+          } else {
+            menuItems.push({
+              type: 'radio',
+              label: '기본 이미지 프레임(Primary Image)으로 지정',
+              checked: target.primaryFlow === 'image',
+              disabled: lockupState !== null || hasLockupMember,
+              onSelect: () => { applyPrimaryFlow(target.primaryFlow === 'image' ? undefined : 'image'); },
+            });
+          }
+        }
+      }
+      if (!isMasterEditing && !td && singleSelection && target.data.masterOriginId) {
+        const pageEl = target.closest('x-layout-page') as HTMLElement | null;
+        const pageId = pageEl?.id;
+        if (pageId && (onDetachMasterFrame || onReapplyMasterLayout)) {
+          menuItems.push({ type: 'separator' });
+          if (onDetachMasterFrame) {
+            menuItems.push({
+              type: 'item',
+              label: '부모 마스터에서 분리 (Detach)',
+              onSelect: () => {
+                if (target.id) onDetachMasterFrame(pageId, target.id);
+                setOpen(false);
+              },
+            });
+          }
+          if (onReapplyMasterLayout) {
+            menuItems.push({
+              type: 'item',
+              label: '내용 유지한 채 마스터 레이아웃 재적용',
+              onSelect: () => {
+                onReapplyMasterLayout(pageId);
+                setOpen(false);
+              },
+            });
+          }
+        }
       }
       menuItems.push({ type: 'separator' });
       menuItems.push({ type: 'item', label: '삭제', destructive: true, shortcut: ['Del'], onSelect: handleDelete });
@@ -960,7 +1112,7 @@ export const useEditorContextMenu = ({
     }
 
     return menuItems;
-  }, [applyRole, applyPosition, applyExpandPush, applyMasterLayer, isMasterEditing, handleDelete, handleZIndexOrder, handleCreateLockup, handleDisbandLockup, handleMerge, handleUnmerge, handleEqualizeColWidth, handleEqualizeRowHeight, handleTableInsert, handleTableDeleteRequest, handleSaveElementPattern, handleSaveStylePattern, handleOpenTextStyleDialog, handleOpenColumnSettingDialog, handleOpenFrameStyleDialog, handleOpenImageStyleDialog, handleOpenTdStyleDialog, handleThreadUnlink, handleThreadSplit, handleThreadLinkSelected, handleThreadNavigate, canMerge, canUnmerge, canEqualize, contentType, singleSelection, open, selectedLayoutsRef, editManager]);
+  }, [applyRole, applyPosition, applyExpandPush, applyMasterLayer, applyAllowMasterOverride, applyPrimaryFlow, isMasterEditing, onOverrideMasterFrame, onOverrideAllMasterFrames, onDetachMasterFrame, onReapplyMasterLayout, pageOverridableMap, pageOverriddenMap, handleDelete, handleZIndexOrder, handleCreateLockup, handleDisbandLockup, handleMerge, handleUnmerge, handleEqualizeColWidth, handleEqualizeRowHeight, handleTableInsert, handleTableDeleteRequest, handleSaveElementPattern, handleSaveStylePattern, handleOpenTextStyleDialog, handleOpenColumnSettingDialog, handleOpenFrameStyleDialog, handleOpenImageStyleDialog, handleOpenTdStyleDialog, handleThreadUnlink, handleThreadSplit, handleThreadLinkSelected, handleThreadNavigate, canMerge, canUnmerge, canEqualize, contentType, singleSelection, open, selectedLayoutsRef, editManager]);
 
   return {
     open,

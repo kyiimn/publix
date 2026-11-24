@@ -80,8 +80,14 @@ export type FrameTreeNode = {
   ownerPageNumber?: number;
   /** master-inherited 전용 — 원본 마스터 프레임 id */
   masterOriginId?: string;
-  /** master-inherited 전용 — 적용된 마스터 접두사 */
+  /** master-inherited 또는 overridden 프레임의 마스터 접두사 */
   masterPrefix?: string;
+  /** master-inherited 전용 — Override 허용 여부 */
+  allowMasterOverride?: boolean;
+  /** 기본 텍스트/이미지 프레임 지정 */
+  primaryFlow?: 'text' | 'image';
+  /** 일반 frame 중 마스터에서 Override 실체화된 프레임 여부 */
+  isMasterOverridden?: boolean;
   /** DnD 드래그/앵커 가능 유닛 여부 */
   draggable: boolean;
   children: FrameTreeNode[];
@@ -358,6 +364,7 @@ const buildFrameNode = (
   ancestorForced: boolean,
   ancestorLocked: boolean,
   lockupUid?: string,
+  masterPrefix?: string,
 ): FrameTreeNode => {
   const role = frame.role;
   const contentType = deriveContentType(frame);
@@ -368,7 +375,7 @@ const buildFrameNode = (
   const roleForced = policy.all || (parentId === pageId && isForcedLockRole(policy, role));
   const lockForced = ancestorForced || roleForced || ancestorLocked;
   const children = Array.isArray(frame.children)
-    ? deriveUnits(frame.children, frame.id ?? parentId, pageId, lockupByUid, policy, lockForced, locked)
+    ? deriveUnits(frame.children, frame.id ?? parentId, pageId, lockupByUid, policy, lockForced, locked, masterPrefix)
     : [];
   const draggable = lockupUid === undefined
     && !locked
@@ -395,6 +402,9 @@ const buildFrameNode = (
     subtreeSig: '',
     ...(frame.lockupId !== undefined ? { lockupUid: frame.lockupId } : {}),
     ...(frame.crossPage !== undefined ? { destCount: frame.crossPage.destCount } : {}),
+    ...(frame.masterOriginId !== undefined ? { masterOriginId: frame.masterOriginId, isMasterOverridden: true } : {}),
+    ...(frame.masterOriginId !== undefined && masterPrefix !== undefined ? { masterPrefix } : {}),
+    ...(frame.primaryFlow !== undefined ? { primaryFlow: frame.primaryFlow } : {}),
   };
   node.subtreeSig = computeSubtreeSig(node);
   return node;
@@ -483,6 +493,7 @@ const deriveUnits = (
   policy: LockPolicy,
   ancestorForced: boolean,
   ancestorLocked: boolean,
+  masterPrefix?: string,
 ): FrameTreeNode[] => {
   const indexById = new Map<string, number>();
   children.forEach((child, index) => {
@@ -528,7 +539,7 @@ const deriveUnits = (
     if (unit.kind === 'lockup') {
       return buildLockupNode(unit, parentId, pageId, lockupByUid, policy, ancestorForced, ancestorLocked);
     }
-    const node = buildFrameNode(unit.anchor, parentId, pageId, lockupByUid, policy, ancestorForced, ancestorLocked);
+    const node = buildFrameNode(unit.anchor, parentId, pageId, lockupByUid, policy, ancestorForced, ancestorLocked, undefined, masterPrefix);
     node.domIndex = unit.domIndex;
     return node;
   });
@@ -660,7 +671,10 @@ export const buildFrameTreeModel = (input: BuildFrameTreeModelInput): FrameTreeM
   const pageId = page.id ?? focusedPageId ?? '';
   const pageChildren = page.children ?? [];
   const policy = buildLockPolicy(input.editorRole);
-  const roots = deriveUnits(pageChildren, pageId, pageId, lockupByUid, policy, false, false);
+  const resolvedMasterPrefix = page.masterId
+    ? pageData?.masters?.find((m) => m.id === page.masterId)?.prefix
+    : undefined;
+  const roots = deriveUnits(pageChildren, pageId, pageId, lockupByUid, policy, false, false, resolvedMasterPrefix);
 
   // 포커스 면의 유효 번호 — `inbound.ownerPageNumber`(엔진 유효 번호)와 매칭해야 한다.
   const pages = pageData?.pages ?? [];
@@ -695,10 +709,11 @@ export const buildFrameTreeModel = (input: BuildFrameTreeModelInput): FrameTreeM
       pageId,
       masterId: page.masterId,
       overriddenMasterFrameIds: page.overriddenMasterFrameIds,
+      detachedMasterFrameIds: page.detachedMasterFrameIds,
       slotPos,
       masters: pageData.masters,
     });
-    const masterPrefix = pageData.masters.find((m) => m.id === page.masterId)?.prefix ?? 'M';
+    const masterPrefix = resolvedMasterPrefix ?? 'M';
     projected.forEach((pf, idx) => {
       const children = pf.children;
       let contentType: FrameTreeContentType = 'empty';
@@ -724,6 +739,8 @@ export const buildFrameTreeModel = (input: BuildFrameTreeModelInput): FrameTreeM
         rotation: pf.rotation ?? 0,
         crossPageOwner: false,
         ...(pf.masterOriginId !== undefined && { masterOriginId: pf.masterOriginId }),
+        ...(pf.allowMasterOverride === false && { allowMasterOverride: false }),
+        ...(pf.primaryFlow !== undefined && { primaryFlow: pf.primaryFlow }),
         masterPrefix,
         draggable: false,
         children: [],

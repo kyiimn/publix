@@ -55,6 +55,8 @@ export const FrameSetPropsOpSchema = z.object({
   // Converts the frame's position mode via the engine's `convertPosition`,
   // recomputing left/top/width/height in the target unit system.
   convertPosition: z.enum(["static", "absolute"]).optional(),
+  allowMasterOverride: z.boolean().optional(),
+  primaryFlow: z.enum(["text", "image"]).nullable().optional(),
 });
 
 /** Repositions frames relative to an anchor frame within a parent (id-based z reorder). */
@@ -338,6 +340,43 @@ export const MasterOverrideOpSchema = z.object({
 });
 
 /**
+ * Override (unlock and materialize) all overridable master frames on one or more pages.
+ */
+export const MasterOverrideAllOpSchema = z.object({
+  op: z.literal("master.overrideAll"),
+  pageIds: z.array(z.string().min(1)).min(1),
+});
+
+/**
+ * Detach a master frame (overridden frame id or projected masterOriginId) from its parent master.
+ */
+export const MasterDetachOpSchema = z.object({
+  op: z.literal("master.detach"),
+  pageId: z.string().min(1),
+  targetId: z.string().min(1),
+});
+
+/**
+ * Reapply master layout geometry/styles to overridden frames while preserving content.
+ */
+export const MasterReapplyLayoutOpSchema = z.object({
+  op: z.literal("master.reapplyLayout"),
+  pageIds: z.array(z.string().min(1)).min(1),
+  syncPageGeometry: z.boolean().optional(),
+});
+
+/**
+ * Connect Primary Text Frames across consecutive pages into a single text thread,
+ * optionally adding extra pages based on the last template page.
+ */
+export const MasterConnectPrimaryTextFlowOpSchema = z.object({
+  op: z.literal("master.connectPrimaryTextFlow"),
+  pageIds: z.array(z.string().min(1)).min(1).optional(),
+  startPageId: z.string().min(1).optional(),
+  autoAddPages: z.number().int().min(0).max(50).optional(),
+});
+
+/**
  * Set or clear a section name starting at a specific page.
  */
 export const PageSetSectionOpSchema = z.object({
@@ -368,6 +407,10 @@ export const LayoutOpSchema = z.discriminatedUnion("op", [
   TextSetPropsOpSchema,
   MasterApplyOpSchema,
   MasterOverrideOpSchema,
+  MasterOverrideAllOpSchema,
+  MasterDetachOpSchema,
+  MasterReapplyLayoutOpSchema,
+  MasterConnectPrimaryTextFlowOpSchema,
   PageSetSectionOpSchema,
 ]);
 
@@ -431,10 +474,16 @@ export function layoutOpTargetIds(op: LayoutOp): string[] {
     case "thread.split":
       return [op.id];
     case "master.apply":
+    case "master.overrideAll":
+    case "master.reapplyLayout":
       return [...op.pageIds];
     case "master.override":
     case "page.setSection":
       return [op.pageId];
+    case "master.detach":
+      return [op.pageId];
+    case "master.connectPrimaryTextFlow":
+      return op.pageIds ? [...op.pageIds] : op.startPageId ? [op.startPageId] : [];
     default: {
       // Exhaustiveness guard: if the union grows, `op` is no longer `never`
       // and TypeScript fails here, forcing this switch to stay in sync.
@@ -478,6 +527,14 @@ export type TableEditOp = z.infer<typeof TableEditOpSchema>;
 export type ThreadLinkOp = z.infer<typeof ThreadLinkOpSchema>;
 /** Parsed `thread.unlink` op. */
 export type ThreadUnlinkOp = z.infer<typeof ThreadUnlinkOpSchema>;
+/** Parsed `master.overrideAll` op. */
+export type MasterOverrideAllOp = z.infer<typeof MasterOverrideAllOpSchema>;
+/** Parsed `master.detach` op. */
+export type MasterDetachOp = z.infer<typeof MasterDetachOpSchema>;
+/** Parsed `master.reapplyLayout` op. */
+export type MasterReapplyLayoutOp = z.infer<typeof MasterReapplyLayoutOpSchema>;
+/** Parsed `master.connectPrimaryTextFlow` op. */
+export type MasterConnectPrimaryTextFlowOp = z.infer<typeof MasterConnectPrimaryTextFlowOpSchema>;
 /** Parsed `thread.split` op. */
 export type ThreadSplitOp = z.infer<typeof ThreadSplitOpSchema>;
 /** Parsed `lockup.create` op. */
