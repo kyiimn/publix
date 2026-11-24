@@ -130,6 +130,7 @@ export * from "./editor/ai/fit-text.schema.js";
 
 // ── Agent (MCP layout session) ──────────────────────────────────────
 export * from "./agent/tool.schema.js";
+export * from "./agent/cts-tool-catalog.js";
 
 // ── OAuth 2.1 (MCP authorization) ───────────────────────────────────
 export * from "./oauth/scopes.js";

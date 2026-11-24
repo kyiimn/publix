@@ -31,7 +31,7 @@ import {
 } from '@publix/ui';
 import { AppShell, MediaSelector } from '@/components/layout';
 import { NewPageLayoutDialog, OpenPageLayoutDialog, CopyLayoutDialog, type NewPageLayoutFormData, type EditionOption } from '@/components/page-layout';
-import { LayoutEditor, type LayoutEditorHandle, type ZoomMode } from '@publix/layout-editor';
+import { LayoutEditor, type LayoutAgentExecutor, type LayoutEditorHandle, type ZoomMode } from '@publix/layout-editor';
 import { EditorResourceRegistry, applyStyleResources } from '@publix/layout-editor';
 import { ProofPrinterSelectDialog } from '@/components/printer-info';
 import { useWorkspace } from '@/contexts/workspace-context';
@@ -49,6 +49,7 @@ import { ColorRegistry } from 'layout-element';
 import { extractEditorMetadata, injectEditorMetadata, type EditorMetadata } from '@publix/layout-editor';
 import { migrateLegacyEditorMetadata } from '@/lib/editor-metadata-legacy';
 import { resolvePlaceGunItem } from '@/lib/place-gun-resolver';
+import { buildCtsWebMcpTools } from '@/lib/cts-web-mcp-tools';
 import {
   buildEditorPanels,
   buildDefaultSidebarTab,
@@ -805,6 +806,11 @@ function EditorPage(): React.ReactElement {
     ];
   }, [pageLayout]);
 
+  const webMcpExtraTools = React.useMemo(() => {
+    if (!pageLayout) return undefined;
+    return (executor: LayoutAgentExecutor) => buildCtsWebMcpTools({ pageLayout, executor });
+  }, [pageLayout]);
+
   return (
     <UnitProvider companyUid={user?.companyUid ?? ''}>
       <div className="flex h-svh overflow-hidden">
@@ -853,6 +859,8 @@ function EditorPage(): React.ReactElement {
                         panels={editorPanels}
                         defaultSidebarTab={editorDefaultTab}
                         resolvePlaceGunItem={resolvePlaceGunItem}
+                        webMcpEnabled={!isPressed}
+                        {...(webMcpExtraTools !== undefined && { webMcpExtraTools })}
                         {...(shouldConnectLayoutSession(isPressed, user?.mcpLimit !== MCP_LIMIT_DISABLED)
                           ? { layoutSessionLayoutUid: editingUid, layoutSessionResolveWsUrl }
                           : {})}

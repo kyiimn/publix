@@ -1,0 +1,97 @@
+import { describe, expect, it } from "vitest";
+import {
+  EDITOR_RESOURCE_TOOL_SPECS,
+  EDITOR_TOOL_SPECS,
+  buildOpFromCatalogInput,
+  exportToolCatalogManifest,
+  toWebMcpJsonSchema,
+  validateCatalogToolInput,
+} from "./tool-catalog.js";
+
+describe("@publix/dto tool-catalog", () => {
+  it("exposes 29 unique product-neutral editor tools and 4 resource tools", () => {
+    expect(EDITOR_TOOL_SPECS).toHaveLength(29);
+    expect(EDITOR_RESOURCE_TOOL_SPECS).toHaveLength(4);
+    const names = [...EDITOR_TOOL_SPECS, ...EDITOR_RESOURCE_TOOL_SPECS].map((s) => s.name);
+    expect(new Set(names).size).toBe(33);
+  });
+
+  it("builds a clean LayoutOp stripping remote envelope fields", () => {
+    const moveSpec = EDITOR_TOOL_SPECS.find((s) => s.name === "layout.frame.move");
+    expect(moveSpec?.kind).toBe("op");
+    if (moveSpec?.kind !== "op") throw new Error("expected op spec");
+
+    const op = buildOpFromCatalogInput(moveSpec, {
+      layoutUid: "layout-1",
+      sessionKey: "sk-1",
+      baseRevision: 4,
+      idempotencyKey: "idem-1",
+      intent: "move frame",
+      id: "frame-1",
+      left: 10,
+      top: 20,
+      rotation: undefined,
+    });
+
+    expect(op).toEqual({ op: "frame.move", id: "frame-1", left: 10, top: 20 });
+  });
+
+  it("validates declarative atLeastOne, exactlyOne, and intRange rules", () => {
+    const textPropsSpec = EDITOR_TOOL_SPECS.find((s) => s.name === "layout.text.setProps");
+    const spaceScanSpec = EDITOR_TOOL_SPECS.find((s) => s.name === "layout.space.scan");
+    const charRectsSpec = EDITOR_TOOL_SPECS.find((s) => s.name === "layout.text.charRects");
+    expect(textPropsSpec && spaceScanSpec && charRectsSpec).toBeDefined();
+    if (!textPropsSpec || !spaceScanSpec || !charRectsSpec) return;
+
+    expect(validateCatalogToolInput(textPropsSpec, { id: "t1" })).toEqual({
+      ok: false,
+      message: "text.setProps requires column or gap",
+    });
+    expect(validateCatalogToolInput(textPropsSpec, { id: "t1", column: 2 })).toEqual({ ok: true });
+
+    expect(validateCatalogToolInput(spaceScanSpec, { pageId: "p1", frameId: "f1" })).toEqual({
+      ok: false,
+      message: "exactly one of pageId or frameId must be provided",
+    });
+    expect(validateCatalogToolInput(spaceScanSpec, { pageId: "p1" })).toEqual({ ok: true });
+
+    expect(validateCatalogToolInput(charRectsSpec, { frameId: "f1", start: 0, end: 501 }).ok).toBe(
+      false,
+    );
+    expect(validateCatalogToolInput(charRectsSpec, { frameId: "f1", start: 5 })).toEqual({
+      ok: true,
+      range: { start: 5, end: 205 },
+    });
+  });
+
+  it("generates valid WebMCP JSON Schemas and serializable manifest for every spec", () => {
+    const moveSpec = EDITOR_TOOL_SPECS.find((s) => s.name === "layout.frame.move");
+    const getSpec = EDITOR_TOOL_SPECS.find((s) => s.name === "layout.frame.get");
+    expect(moveSpec && getSpec).toBeDefined();
+    if (!moveSpec || !getSpec) return;
+
+    const moveSchema = toWebMcpJsonSchema(moveSpec) as {
+      properties?: Record<string, unknown>;
+      required?: string[];
+    };
+    expect(moveSchema.properties).toHaveProperty("intent");
+    expect(moveSchema.properties).toHaveProperty("baseRevision");
+    expect(moveSchema.properties).not.toHaveProperty("layoutUid");
+    expect(moveSchema.properties).not.toHaveProperty("sessionKey");
+    expect(moveSchema.required).toContain("intent");
+    expect(moveSchema.required).not.toContain("baseRevision");
+
+    const getSchema = toWebMcpJsonSchema(getSpec) as {
+      properties?: Record<string, unknown>;
+    };
+    expect(getSchema.properties).toEqual({ frameId: expect.any(Object) });
+
+    const manifest = exportToolCatalogManifest(
+      [...EDITOR_TOOL_SPECS, ...EDITOR_RESOURCE_TOOL_SPECS],
+      "webmcp",
+    );
+    expect(manifest).toHaveLength(33);
+    expect(() => JSON.stringify(manifest)).not.toThrow();
+  });
+});
+

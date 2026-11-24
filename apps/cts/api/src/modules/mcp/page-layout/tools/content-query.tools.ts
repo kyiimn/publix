@@ -1,6 +1,7 @@
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { prisma } from "@publix/cts-db";
 import {
+  CTS_CONTENT_QUERY_TOOL_SPECS,
   layoutContentArticlesSchema,
   layoutContentImagesSchema,
   type ArticleConditionOverrides,
@@ -394,14 +395,13 @@ const resolvePaging = (input: {
 
 /** Registers content-query read tools (articles / images). */
 export const registerContentQueryTools = (server: McpServer, ctx: McpToolContext): void => {
+  const articlesMeta = CTS_CONTENT_QUERY_TOOL_SPECS.find((s) => s.contentKind === "articles");
+  const imagesMeta = CTS_CONTENT_QUERY_TOOL_SPECS.find((s) => s.contentKind === "images");
+
   server.registerTool(
-    "layout.content.articles",
+    articlesMeta?.name ?? "layout.content.articles",
     {
-      description:
-        "List articles matching the editor sidebar's default filters (preset 'layout': " +
-        "mediaUid, pubDate, editionUid, pageNumber, isFixed:false; regionUid and sectionUid omitted). " +
-        "conditions overrides the sidebar-scoped filters (pubDate/pageNumber/editionUid/regionUid/isFixed); " +
-        "null removes a filter. isFixed:true drops date/page/edition/region like the sidebar's fixed tab.",
+      description: articlesMeta?.description ?? "",
       inputSchema: layoutContentArticlesSchema,
       annotations: { readOnlyHint: true },
     },
@@ -443,12 +443,9 @@ export const registerContentQueryTools = (server: McpServer, ctx: McpToolContext
   );
 
   server.registerTool(
-    "layout.content.images",
+    imagesMeta?.name ?? "layout.content.images",
     {
-      description:
-        "List images matching the editor sidebar's default filters (preset 'layout': " +
-        "mediaUid, pubDate, editionUid, pageNumber, isFixed:false, imageType:'IMAGE'; regionUid and sectionUid omitted). " +
-        "Same sidebar-scoped overrides as articles plus imageType (null removes the filter). No binary content.",
+      description: imagesMeta?.description ?? "",
       inputSchema: layoutContentImagesSchema,
       annotations: { readOnlyHint: true },
     },

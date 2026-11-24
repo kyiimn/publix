@@ -1,34 +1,41 @@
 import { z } from "zod";
 import {
-  LayoutOpSchema,
-  TableEditSchema,
-  TextWrapOffsetSchema,
+  BatchApplyParamsSchema,
+  DocumentSummaryParamsSchema,
+  EmptyParamsSchema,
+  FrameCreateParamsSchema,
+  FrameCrossPageParamsSchema,
+  FrameDeleteParamsSchema,
+  FrameIdParamsSchema,
+  FrameMoveParamsSchema,
+  FrameReorderParamsSchema,
+  FrameResizeParamsSchema,
+  FrameSetPropsParamsSchema,
+  ImageSetPropsParamsSchema,
+  LockupCreateParamsSchema,
+  LockupDisbandParamsSchema,
+  PageIdParamsSchema,
+  PageSetPropsParamsSchema,
+  SpaceScanParamsSchema,
+  StylesListParamsSchema,
+  TableEditParamsSchema,
+  TextCharRectsParamsSchema,
+  TextReplaceParamsSchema,
+  TextSetPropsParamsSchema,
+  TextStyleParamsSchema,
+  ThreadLinkParamsSchema,
+  ThreadSplitParamsSchema,
+  ThreadUnlinkParamsSchema,
+  UndoParamsSchema,
+  WebMcpWriteEnvelopeSchema,
 } from "@publix/dto";
-import { textStyleTypeSchema } from "../text-style-preset/text-style-preset.schema.js";
 
 /**
  * MCP tool input schemas exposed by the layout agent surface.
  *
- * Read tools carry the session key so the client can validate the granted
- * scope (D-15). Write tools additionally require the optimistic-concurrency
- * preconditions (`baseRevision`, D-21) and an idempotency key so network
- * retries never duplicate a snapshot.
- *
- * @example
- * ```typescript
- * import { layoutFrameMoveSchema } from "@publix/cts-dto";
- *
- * const input = layoutFrameMoveSchema.parse({
- *   layoutUid: "layout-1",
- *   sessionKey: "sk-...",
- *   id: "frame-a",
- *   left: 12.5,
- *   top: 40,
- *   baseRevision: 131,
- *   idempotencyKey: "01J...",
- *   intent: "기사 프레임을 2단 위치로 이동",
- * });
- * ```
+ * Pure editor parameter schemas live in `@publix/dto` (`tool-catalog.ts`) and
+ * are composed here with CTS remote session/optimistic-concurrency envelopes
+ * (`layoutUid`, `sessionKey`, `baseRevision`, `idempotencyKey`, `intent`).
  */
 
 /** Base requirement for every tool call: the client-issued session key. */
@@ -43,22 +50,30 @@ export const WriteEnvelopeSchema = LayoutSessionEnvelopeSchema.extend({
   intent: z.string().min(1).max(200),
 });
 
-/** `layout.layouts.list` — no arguments; agent identity comes from auth. */
-export const layoutLayoutsListSchema = z.object({});
-
-/** `layout.fonts.list` — active font resources (code-module read contract). */
-export const layoutFontsListSchema = z.object({});
-
-/** `layout.colors.list` — active color resources (code-module read contract). */
-export const layoutColorsListSchema = z.object({});
-
-/** `layout.styles.list` — active text style presets (optional `styleType` filter). */
-export const layoutStylesListSchema = z.object({
-  styleType: textStyleTypeSchema.optional(),
+/** Remote MCP read envelope (`layoutUid` + `sessionKey`). */
+export const RemoteReadEnvelopeSchema = LayoutSessionEnvelopeSchema.extend({
+  layoutUid: z.string().min(1),
 });
 
+/** Remote MCP write envelope (`layoutUid` + `sessionKey` + `baseRevision` + `idempotencyKey` + `intent`). */
+export const RemoteWriteEnvelopeSchema = WriteEnvelopeSchema.extend({
+  layoutUid: z.string().min(1),
+});
+
+/** `layout.layouts.list` — no arguments; agent identity comes from auth. */
+export const layoutLayoutsListSchema = EmptyParamsSchema;
+
+/** `layout.fonts.list` — active font resources (code-module read contract). */
+export const layoutFontsListSchema = EmptyParamsSchema;
+
+/** `layout.colors.list` — active color resources (code-module read contract). */
+export const layoutColorsListSchema = EmptyParamsSchema;
+
+/** `layout.styles.list` — active text style presets (optional `styleType` filter). */
+export const layoutStylesListSchema = StylesListParamsSchema;
+
 /** `layout.units.get` — company typesetting unit settings. */
-export const layoutUnitsGetSchema = z.object({});
+export const layoutUnitsGetSchema = EmptyParamsSchema;
 
 /**
  * Media-scoped code list input (`editions`/`pages`/`regions`/`sections`).
@@ -73,6 +88,11 @@ export const MediaScopedCodeListSchema = z
   .refine((v) => v.mediaUid !== undefined || v.layoutUid !== undefined, {
     message: "either mediaUid or layoutUid must be provided",
   });
+
+/** WebMCP variant of media-scoped code list (uses active editor media when omitted). */
+export const WebMcpMediaCodeListSchema = z.object({
+  mediaUid: z.string().min(1).optional(),
+});
 
 /** `layout.editions.list` — active editions scoped by media. */
 export const layoutEditionsListSchema = MediaScopedCodeListSchema;
@@ -92,287 +112,145 @@ export const layoutSessionAttachSchema = z.object({
 });
 
 /** `layout.session.info` */
-export const layoutSessionInfoSchema = LayoutSessionEnvelopeSchema.extend({
-  layoutUid: z.string().min(1),
-});
+export const layoutSessionInfoSchema = RemoteReadEnvelopeSchema;
 
 /** `layout.document.summary` */
-export const layoutDocumentSummarySchema = LayoutSessionEnvelopeSchema.extend({
-  layoutUid: z.string().min(1),
-});
+export const layoutDocumentSummarySchema = RemoteReadEnvelopeSchema.extend(
+  DocumentSummaryParamsSchema.shape,
+);
 
 /** `layout.frame.get` */
-export const layoutFrameGetSchema = LayoutSessionEnvelopeSchema.extend({
-  layoutUid: z.string().min(1),
-  frameId: z.string().min(1),
-});
+export const layoutFrameGetSchema = RemoteReadEnvelopeSchema.extend(FrameIdParamsSchema.shape);
 
 /** `layout.text.get` */
-export const layoutTextGetSchema = LayoutSessionEnvelopeSchema.extend({
-  layoutUid: z.string().min(1),
-  frameId: z.string().min(1),
-});
+export const layoutTextGetSchema = RemoteReadEnvelopeSchema.extend(FrameIdParamsSchema.shape);
 
 /** `layout.text.charRects` — per-character mm rects for `[start, end)`. */
-export const layoutTextCharRectsSchema = LayoutSessionEnvelopeSchema.extend({
-  layoutUid: z.string().min(1),
-  frameId: z.string().min(1),
-  start: z.number().int().nonnegative().optional(),
-  end: z.number().int().positive().optional(),
-});
+export const layoutTextCharRectsSchema = RemoteReadEnvelopeSchema.extend(
+  TextCharRectsParamsSchema.shape,
+);
 
 /** `layout.page.get` */
-export const layoutPageGetSchema = LayoutSessionEnvelopeSchema.extend({
-  layoutUid: z.string().min(1),
-  pageId: z.string().min(1),
-});
+export const layoutPageGetSchema = RemoteReadEnvelopeSchema.extend(PageIdParamsSchema.shape);
 
 /** `layout.frame.move` */
-export const layoutFrameMoveSchema = WriteEnvelopeSchema.extend({
-  layoutUid: z.string().min(1),
-  id: z.string().min(1),
-  left: z.number(),
-  top: z.number(),
-});
+export const layoutFrameMoveSchema = RemoteWriteEnvelopeSchema.extend(FrameMoveParamsSchema.shape);
 
 /** `layout.frame.resize` */
-export const layoutFrameResizeSchema = WriteEnvelopeSchema.extend({
-  layoutUid: z.string().min(1),
-  id: z.string().min(1),
-  width: z.number().positive(),
-  height: z.number().positive(),
-});
+export const layoutFrameResizeSchema = RemoteWriteEnvelopeSchema.extend(
+  FrameResizeParamsSchema.shape,
+);
 
 /** `layout.frame.setProps` */
-export const layoutFrameSetPropsSchema = WriteEnvelopeSchema.extend({
-  layoutUid: z.string().min(1),
-  id: z.string().min(1),
-  role: z.string().optional(),
-  visible: z.boolean().optional(),
-  lock: z.boolean().optional(),
-  zIndex: z.number().int().min(0).max(90000).optional(),
-  rotation: z.number().optional(),
-  backgroundColor: z.string().optional(),
-  backgroundOpacity: z.number().min(0).max(1).optional(),
-  borderTopWidth: z.number().nonnegative().optional(),
-  borderRightWidth: z.number().nonnegative().optional(),
-  borderBottomWidth: z.number().nonnegative().optional(),
-  borderLeftWidth: z.number().nonnegative().optional(),
-  borderColor: z.string().optional(),
-  borderStyle: z.enum(["solid", "dotted", "dashed"]).optional(),
-  paddingTop: z.number().nonnegative().optional(),
-  paddingRight: z.number().nonnegative().optional(),
-  paddingBottom: z.number().nonnegative().optional(),
-  paddingLeft: z.number().nonnegative().optional(),
-  // Converts the frame's position mode via the engine's `convertPosition`.
-  convertPosition: z.enum(["static", "absolute"]).optional(),
-});
+export const layoutFrameSetPropsSchema = RemoteWriteEnvelopeSchema.extend(
+  FrameSetPropsParamsSchema.shape,
+);
 
 /** `layout.frame.reorder` */
-export const layoutFrameReorderSchema = WriteEnvelopeSchema.extend({
-  layoutUid: z.string().min(1),
-  frameIds: z.array(z.string().min(1)).min(1),
-  parentId: z.string().min(1),
-  anchor: z.object({
-    frameId: z.string().min(1),
-    position: z.enum(["before", "after"]),
-  }),
-});
+export const layoutFrameReorderSchema = RemoteWriteEnvelopeSchema.extend(
+  FrameReorderParamsSchema.shape,
+);
 
 /** `layout.frame.crossPage` */
-export const layoutFrameCrossPageSchema = WriteEnvelopeSchema.extend({
-  layoutUid: z.string().min(1),
-  frameIds: z.array(z.string().min(1)).min(1),
-  crossPageCount: z.number().int().nonnegative().optional(),
-  crossPageDestWidth: z.number().nonnegative().optional(),
-  crossPageDestWidthMm: z.number().nonnegative().optional(),
-  placement: z.enum(["front", "preserve"]).optional(),
-});
+export const layoutFrameCrossPageSchema = RemoteWriteEnvelopeSchema.extend(
+  FrameCrossPageParamsSchema.shape,
+);
 
 /** `layout.text.replace` — whole-content-model reconstruction (D-11). */
-export const layoutTextReplaceSchema = WriteEnvelopeSchema.extend({
-  layoutUid: z.string().min(1),
-  id: z.string().min(1),
-  content: z.unknown(),
-});
+export const layoutTextReplaceSchema = RemoteWriteEnvelopeSchema.extend(
+  TextReplaceParamsSchema.shape,
+);
 
 /** `layout.text.style` — same re-injection path as replace (D-11). */
-export const layoutTextStyleSchema = WriteEnvelopeSchema.extend({
-  layoutUid: z.string().min(1),
-  id: z.string().min(1),
-  content: z.unknown(),
-});
+export const layoutTextStyleSchema = RemoteWriteEnvelopeSchema.extend(TextStyleParamsSchema.shape);
 
 /** `layout.text.setProps` — edits the text frame's internal column grid. */
-export const layoutTextSetPropsSchema = WriteEnvelopeSchema.extend({
-  layoutUid: z.string().min(1),
-  id: z.string().min(1),
-  column: z
-    .union([z.number().int().positive(), z.array(z.number().positive()).min(1)])
-    .optional(),
-  gap: z.union([z.number().nonnegative(), z.array(z.number().nonnegative())]).optional(),
-});
+export const layoutTextSetPropsSchema = RemoteWriteEnvelopeSchema.extend(
+  TextSetPropsParamsSchema.shape,
+);
 
 /** `layout.image.setProps` */
-export const layoutImageSetPropsSchema = WriteEnvelopeSchema.extend({
-  layoutUid: z.string().min(1),
-  id: z.string().min(1),
-  x: z.number().optional(),
-  y: z.number().optional(),
-  width: z.number().positive().optional(),
-  height: z.number().positive().optional(),
-  dpi: z.number().positive().optional(),
-  url: z.string().optional(),
-  zIndex: z.number().int().min(0).max(90000).optional(),
-  textWrapMode: z.enum(["contour", "bounding-box", "none"]).optional(),
-  textWrapOffset: TextWrapOffsetSchema.optional(),
-  objectFit: z.enum(["cover", "fill", "contain", "none"]).optional(),
-});
+export const layoutImageSetPropsSchema = RemoteWriteEnvelopeSchema.extend(
+  ImageSetPropsParamsSchema.shape,
+);
 
 /** `layout.frame.create` */
-export const layoutFrameCreateSchema = WriteEnvelopeSchema.extend({
-  layoutUid: z.string().min(1),
-  parentId: z.string().min(1),
-  type: z.enum(["frame", "text-frame", "image", "table"]).default("frame"),
-  rect: z.object({
-    left: z.number(),
-    top: z.number(),
-    width: z.number().positive(),
-    height: z.number().positive(),
-  }),
-  position: z.enum(["static", "absolute"]).optional(),
-  role: z.string().optional(),
-  zIndex: z.number().int().min(0).max(90000).optional(),
-  content: z.unknown().optional(),
-});
+export const layoutFrameCreateSchema = RemoteWriteEnvelopeSchema.extend(
+  FrameCreateParamsSchema.shape,
+);
 
 /** `layout.frame.delete` (destructive — human approval enforced client-side) */
-export const layoutFrameDeleteSchema = WriteEnvelopeSchema.extend({
-  layoutUid: z.string().min(1),
-  id: z.string().min(1),
-});
+export const layoutFrameDeleteSchema = RemoteWriteEnvelopeSchema.extend(
+  FrameDeleteParamsSchema.shape,
+);
 
 /** `layout.page.setProps` */
-export const layoutPageSetPropsSchema = WriteEnvelopeSchema.extend({
-  layoutUid: z.string().min(1),
-  id: z.string().min(1),
-  width: z.number().positive().optional(),
-  height: z.number().positive().optional(),
-  columns: z
-    .union([z.number().int().positive(), z.array(z.number().positive()).min(1)])
-    .optional(),
-  gap: z.union([z.number().nonnegative(), z.array(z.number().nonnegative())]).optional(),
-  paddingTop: z.number().nonnegative().optional(),
-  paddingRight: z.number().nonnegative().optional(),
-  paddingBottom: z.number().nonnegative().optional(),
-  paddingLeft: z.number().nonnegative().optional(),
-  pageNumber: z.number().int().positive().optional(),
-  pageStart: z.enum(["left", "right"]).optional(),
-  spreadPages: z.number().int().positive().optional(),
-});
+export const layoutPageSetPropsSchema = RemoteWriteEnvelopeSchema.extend(
+  PageSetPropsParamsSchema.shape,
+);
 
 /**
  * `layout.table.edit`
  *
  * `edit` is the structural table edit descriptor; it is typed so the input is
- * self-describing in MCP tools/list (previously opaque `z.unknown()`).
+ * self-describing in MCP tools/list.
  */
-export const layoutTableEditSchema = WriteEnvelopeSchema.extend({
-  layoutUid: z.string().min(1),
-  id: z.string().min(1),
-  edit: TableEditSchema,
-});
+export const layoutTableEditSchema = RemoteWriteEnvelopeSchema.extend(TableEditParamsSchema.shape);
 
 /** `layout.thread.link` */
-export const layoutThreadLinkSchema = WriteEnvelopeSchema.extend({
-  layoutUid: z.string().min(1),
-  sourceId: z.string().min(1),
-  targetId: z.string().min(1),
-  position: z.enum(["after", "before"]).optional(),
-  force: z.boolean().optional(),
-});
+export const layoutThreadLinkSchema = RemoteWriteEnvelopeSchema.extend(
+  ThreadLinkParamsSchema.shape,
+);
 
 /** `layout.thread.unlink` */
-export const layoutThreadUnlinkSchema = WriteEnvelopeSchema.extend({
-  layoutUid: z.string().min(1),
-  frameIds: z.array(z.string().min(1)).min(1),
-});
+export const layoutThreadUnlinkSchema = RemoteWriteEnvelopeSchema.extend(
+  ThreadUnlinkParamsSchema.shape,
+);
 
 /** `layout.thread.split` */
-export const layoutThreadSplitSchema = WriteEnvelopeSchema.extend({
-  layoutUid: z.string().min(1),
-  id: z.string().min(1),
-  at: z.enum(["before", "after"]).default("after"),
-});
+export const layoutThreadSplitSchema = RemoteWriteEnvelopeSchema.extend(
+  ThreadSplitParamsSchema.shape,
+);
 
 /** `layout.lockup.create` */
-export const layoutLockupCreateSchema = WriteEnvelopeSchema.extend({
-  layoutUid: z.string().min(1),
-  frameIds: z.array(z.string().min(1)).min(2),
-});
+export const layoutLockupCreateSchema = RemoteWriteEnvelopeSchema.extend(
+  LockupCreateParamsSchema.shape,
+);
 
 /** `layout.lockup.disband` */
-export const layoutLockupDisbandSchema = WriteEnvelopeSchema.extend({
-  layoutUid: z.string().min(1),
-  frameIds: z.array(z.string().min(1)).default([]),
-  lockupId: z.string().min(1).optional(),
-});
+export const layoutLockupDisbandSchema = RemoteWriteEnvelopeSchema.extend(
+  LockupDisbandParamsSchema.shape,
+);
 
-/**
- * `layout.batch.apply` — multiple id-addressed ops in one atomic batch.
- *
- * `ops` is typed against the discriminated layout-op union so each entry is
- * self-describing in MCP tools/list (previously opaque `z.unknown()`).
- */
-export const layoutBatchApplySchema = WriteEnvelopeSchema.extend({
-  layoutUid: z.string().min(1),
-  ops: z.array(LayoutOpSchema).min(1),
-});
+/** `layout.batch.apply` — multiple id-addressed ops in one atomic batch. */
+export const layoutBatchApplySchema = RemoteWriteEnvelopeSchema.extend(
+  BatchApplyParamsSchema.shape,
+);
 
 /** `layout.image.get` */
-export const layoutImageGetSchema = LayoutSessionEnvelopeSchema.extend({
-  layoutUid: z.string().min(1),
-  frameId: z.string().min(1),
-});
+export const layoutImageGetSchema = RemoteReadEnvelopeSchema.extend(FrameIdParamsSchema.shape);
 
 /** `layout.table.get` */
-export const layoutTableGetSchema = LayoutSessionEnvelopeSchema.extend({
-  layoutUid: z.string().min(1),
-  frameId: z.string().min(1),
-});
+export const layoutTableGetSchema = RemoteReadEnvelopeSchema.extend(FrameIdParamsSchema.shape);
 
 /** `layout.thread.get` */
-export const layoutThreadGetSchema = LayoutSessionEnvelopeSchema.extend({
-  layoutUid: z.string().min(1),
-  frameId: z.string().min(1),
-});
+export const layoutThreadGetSchema = RemoteReadEnvelopeSchema.extend(FrameIdParamsSchema.shape);
 
 /** `layout.space.scan` — exactly one of pageId / frameId selects the scan target. */
-export const layoutSpaceScanSchema = LayoutSessionEnvelopeSchema.extend({
-  layoutUid: z.string().min(1),
-  pageId: z.string().min(1).optional(),
-  frameId: z.string().min(1).optional(),
-}).refine((value) => (value.pageId === undefined) !== (value.frameId === undefined), {
+export const layoutSpaceScanSchema = RemoteReadEnvelopeSchema.extend(
+  SpaceScanParamsSchema.shape,
+).refine((value) => (value.pageId === undefined) !== (value.frameId === undefined), {
   message: "exactly one of pageId or frameId must be provided",
 });
 
 /** `layout.undo` — client checks top-of-history ownership (D-17). */
-export const layoutUndoSchema = WriteEnvelopeSchema.extend({
-  layoutUid: z.string().min(1),
-  historyId: z.string().min(1).optional(),
-});
+export const layoutUndoSchema = RemoteWriteEnvelopeSchema.extend(UndoParamsSchema.shape);
 
 /**
  * `layout.content.articles` — 사이드바 리스트 필터 범위 내 override (CP-B4).
  *
  * `null`은 해당 필터 제거(사이드바에서 입력을 비우거나 제한을 해제하는 것과 동일).
  * `sectionUid`/`deptUid`/`search`/`isLock`/`baseCode`/`mediaUid`는 override 불가.
- *
- * @example
- * ```typescript
- * // 지면 조건 중 날짜만 다른 날짜로 바꾸고 판 필터는 제거한다.
- * ArticleConditionOverridesSchema.parse({ pubDate: "20261118", editionUid: null });
- * ```
  */
 export const ArticleConditionOverridesSchema = z.object({
   pubDate: z.string().length(8).nullable().optional(),
@@ -387,14 +265,8 @@ export const ImageConditionOverridesSchema = ArticleConditionOverridesSchema.ext
   imageType: z.enum(["IMAGE", "CUT", "GRAPHIC"]).nullable().optional(),
 });
 
-/**
- * `layout.content.articles` — UI 사이드바 기본 필터(preset `'layout'`) + override.
- *
- * 기본 조건은 UI 기사 패널과 동일하다 (`mediaUid`, `pubDate`, `editionUid`, `pageNumber`, `isFixed: false`).
- * `regionUid`·`sectionUid`는 UI 기본값과 같이 생략한다. 정렬 기본은 `page asc` (CP-B7).
- */
-export const layoutContentArticlesSchema = z.object({
-  layoutUid: z.string().min(1),
+/** Pure query parameters for `layout.content.articles` (shared by MCP and WebMCP). */
+export const ContentArticlesParamsSchema = z.object({
   preset: z.enum(["layout", "media", "fixed"]).default("layout"),
   conditions: ArticleConditionOverridesSchema.optional(),
   sortBy: z.enum(["pubDate", "title", "createdAt", "page"]).default("page"),
@@ -404,9 +276,8 @@ export const layoutContentArticlesSchema = z.object({
   includeContent: z.boolean().default(false),
 });
 
-/** `layout.content.images` — 동일 구조 (`includeContent` 없음, image override 사용). */
-export const layoutContentImagesSchema = z.object({
-  layoutUid: z.string().min(1),
+/** Pure query parameters for `layout.content.images` (shared by MCP and WebMCP). */
+export const ContentImagesParamsSchema = z.object({
   preset: z.enum(["layout", "media", "fixed"]).default("layout"),
   conditions: ImageConditionOverridesSchema.optional(),
   sortBy: z.enum(["pubDate", "title", "createdAt", "page"]).default("page"),
@@ -415,26 +286,18 @@ export const layoutContentImagesSchema = z.object({
   limit: z.number().int().positive().max(100).optional(),
 });
 
-/**
- * `layout.placeGun.place` — UID만 전달 (CP-B1).
- *
- * 정확히 `articleUid` XOR `imageUid` 중 하나여야 한다.
- *
- * @example
- * ```typescript
- * layoutPlaceGunPlaceSchema.parse({
- *   layoutUid: "layout-1",
- *   sessionKey: "sk-...",
- *   baseRevision: 12,
- *   idempotencyKey: "01J...",
- *   intent: "본문 프레임에 기사 배치",
- *   targetFrameId: "frame-body",
- *   articleUid: "article-123",
- * });
- * ```
- */
-export const layoutPlaceGunPlaceSchema = WriteEnvelopeSchema.extend({
+/** `layout.content.articles` — UI 사이드바 기본 필터(preset `'layout'`) + override. */
+export const layoutContentArticlesSchema = ContentArticlesParamsSchema.extend({
   layoutUid: z.string().min(1),
+});
+
+/** `layout.content.images` — 동일 구조 (`includeContent` 없음, image override 사용). */
+export const layoutContentImagesSchema = ContentImagesParamsSchema.extend({
+  layoutUid: z.string().min(1),
+});
+
+/** Pure domain parameters for `layout.placeGun.place` (without transport envelope). */
+export const PlaceGunPlaceParamsSchema = z.object({
   targetFrameId: z.string().min(1),
   articleUid: z.string().min(1).optional(),
   imageUid: z.string().min(1).optional(),
@@ -442,7 +305,17 @@ export const layoutPlaceGunPlaceSchema = WriteEnvelopeSchema.extend({
   overwrite: z.boolean().default(false),
   allowDuplicate: z.boolean().default(false),
   enforceConditions: z.boolean().default(true),
-}).refine((value) => (value.articleUid === undefined) !== (value.imageUid === undefined), {
+});
+
+/** WebMCP schema for `layout.placeGun.place` (`intent` + optional `baseRevision` + pure params). */
+export const WebMcpPlaceGunPlaceSchema = WebMcpWriteEnvelopeSchema.extend(
+  PlaceGunPlaceParamsSchema.shape,
+);
+
+/** `layout.placeGun.place` — UID만 전달 (CP-B1). 정확히 `articleUid` XOR `imageUid`. */
+export const layoutPlaceGunPlaceSchema = RemoteWriteEnvelopeSchema.extend(
+  PlaceGunPlaceParamsSchema.shape,
+).refine((value) => (value.articleUid === undefined) !== (value.imageUid === undefined), {
   message: "exactly one of articleUid or imageUid must be provided",
 });
 
@@ -530,3 +403,9 @@ export type LayoutContentImagesInput = z.infer<typeof layoutContentImagesSchema>
 export type LayoutPlaceGunPlaceInput = z.infer<typeof layoutPlaceGunPlaceSchema>;
 /** Parsed media-scoped code list input (`editions`/`pages`/`regions`/`sections`). */
 export type MediaScopedCodeListInput = z.infer<typeof MediaScopedCodeListSchema>;
+/** Parsed WebMCP `layout.placeGun.place` input. */
+export type WebMcpPlaceGunPlaceInput = z.infer<typeof WebMcpPlaceGunPlaceSchema>;
+/** Parsed WebMCP `layout.content.articles` input. */
+export type WebMcpContentArticlesInput = z.infer<typeof ContentArticlesParamsSchema>;
+/** Parsed WebMCP `layout.content.images` input. */
+export type WebMcpContentImagesInput = z.infer<typeof ContentImagesParamsSchema>;

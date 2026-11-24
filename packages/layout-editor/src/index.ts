@@ -14,6 +14,7 @@ export * from './components';
 
 // ── Editor hooks ────────────────────────────────────────────────────────────
 export * from './hooks/use-editor-history';
+export * from './hooks/use-web-mcp';
 export * from './hooks/use-editor-zoom';
 export * from './hooks/use-page-focus';
 export * from './hooks/use-page-mount-manager';
@@ -33,9 +34,12 @@ export * from './hooks/build-role-menu-items';
 export * from './lib/units';
 export * from './lib/editor-metadata';
 export * from './lib/editor-resources';
+export * from './lib/layout-agent-executor';
 export * from './lib/layout-session-client';
 export * from './lib/layout-session-policy';
 export * from './lib/place-gun-source-error';
+export * from './lib/web-mcp-types';
+export * from './lib/web-mcp-bridge';
 
 // ── Contexts ─────────────────────────────────────────────────────────────────
 export * from './contexts/edit-manager-context';

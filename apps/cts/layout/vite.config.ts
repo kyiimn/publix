@@ -137,6 +137,9 @@ export default defineConfig(({ mode }) => {
       },
     },
     server: {
+      fs: {
+        allow: [path.resolve(__dirname, '../../..')],
+      },
       proxy: {
         '/api': {
           target: 'http://localhost:3000',

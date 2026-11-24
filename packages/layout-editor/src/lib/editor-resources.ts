@@ -8,6 +8,7 @@
  * 호스트 앱(`apps/cts/layout`)은 `registerLayoutLoaders()`에서 엔진 로더와 함께
  * {@link EditorResourceRegistry.register}를 한 번 호출한다.
  */
+import type { LayoutGuideSection } from '@publix/dto';
 import type { CompanyUnitConfig } from './units';
 import type { ColorOption, FontOption } from '../components/text-style/text-style-panel';
 import type { RibbonStylePresetOption } from '../components/ribbon';
@@ -25,6 +26,8 @@ export type EditorResourceLoaders = {
   loadStylePresets?: () => Promise<RibbonStylePresetOption[]>;
   /** 업체별 조판 단위 설정을 로드한다. `undefined` 반환 시 기본값(mm/%/%)을 사용한다. */
   loadUnitConfig?: () => Promise<CompanyUnitConfig | undefined>;
+  /** WebMCP 에이전트 가이드 섹션 마크다운을 로드한다 (`layout.guide.get`). */
+  loadAgentGuide?: (section: LayoutGuideSection) => Promise<string | null>;
   /** `LayoutEditor` 언마운트 시 호스트 이미지 blob 캐시 등을 해제한다. */
   releaseImageCache?: () => void;
 };
@@ -102,6 +105,16 @@ export const EditorResourceRegistry = {
    */
   loadUnitConfig: async (): Promise<CompanyUnitConfig | undefined> =>
     registeredLoaders.loadUnitConfig ? registeredLoaders.loadUnitConfig() : undefined,
+
+  /**
+   * 등록된 에이전트 가이드 로더를 호출한다. 미등록 시 `null`을 반환한다.
+   *
+   * @param section - 조회할 가이드 섹션
+   * @returns 마크다운 본문 또는 `null`
+   * @throws 로더가 던진 예외 전파
+   */
+  loadAgentGuide: async (section: LayoutGuideSection): Promise<string | null> =>
+    registeredLoaders.loadAgentGuide ? registeredLoaders.loadAgentGuide(section) : null,
 
   /**
    * 등록된 이미지 캐시 해제 콜백을 호출한다. 미등록 시 no-op.

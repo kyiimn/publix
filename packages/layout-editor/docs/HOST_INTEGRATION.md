@@ -18,6 +18,7 @@
 | 플레이스건 조회 | `resolvePlaceGunItem` prop | `placeGun.place` op 사용 시 |
 | WS URL | `layoutSessionResolveWsUrl` prop | MCP 레이아웃 세션 사용 시 |
 | 지면 컨텍스트 | `<PageInfoProvider>` (호스트 소유 모듈) | desk 패널 사용 시 |
+| WebMCP 제어/확장 | `webMcpEnabled` · `webMcpExtraTools` props | 호스트 도메인 WebMCP 툴 추가 시 |
 
 ## 2. 리소스 로더 — `EditorResourceRegistry` (D-3)
 
@@ -31,6 +32,7 @@
 | `loadColors` | `() => Promise<ColorInfoResponse[]>` | `[]` | 리본 색상 선택, 면/프레임/표/td 스타일 다이얼로그 |
 | `loadStylePresets` | `() => Promise<TextStylePresetResponse[]>` | `[]` | 리본 스타일 프리셋 |
 | `loadUnitConfig` | `() => Promise<UnitConfigResponse \| null>` | `null` → `UnitProvider` 기본 단위 사용 | `unit-context` |
+| `loadAgentGuide` | `(section: LayoutGuideSection) => Promise<string \| null>` | `null` → 내장 기본 WebMCP 가이드 폴백 | WebMCP `layout.guide.get` |
 | `releaseImageCache` | `() => void` | no-op | `LayoutEditor` 언마운트 effect |
 
 **호스트 등록** (`apps/cts/layout/src/lib/layout-loader.ts`의 `registerLayoutLoaders`) — 엔진 로더와 함께 일괄 등록:
@@ -129,4 +131,10 @@ grep -rn "PageInfo\|pageInfo\|mediaUid" packages/layout-editor/src
 grep -rn "process.env" apps/cts/layout/src packages/layout-editor/src
 ```
 
-테스트: 패키지 `pnpm vitest run`(`editor-resources.test.ts` — 미등록 폴백·등록·부분 갱신·reset), 앱 `pnpm vitest run`(`image-cache.test.ts` — release/invalidate/reload/loader 캐싱).
+테스트: 패키지 `pnpm vitest run`(`editor-resources.test.ts` — 미등록 폴백·등록·부분 갱신·reset, `web-mcp-bridge.test.ts`), 앱 `pnpm vitest run`(`image-cache.test.ts` — release/invalidate/reload/loader 캐싱, `cts-web-mcp-tools.test.ts`).
+
+## 10. WebMCP 호스트 확장 (`webMcpEnabled` · `webMcpExtraTools`)
+
+- 편집기 코어 툴(`EDITOR_TOOL_SPECS`)과 리소스 툴(`EDITOR_RESOURCE_TOOL_SPECS` → `EditorResourceRegistry`)은 `@publix/layout-editor`의 `useWebMcp`가 `navigator.modelContext`에 자동 등록한다(편집 모드 기본 ON, `isViewer` 시 읽기 전용).
+- 호스트 도메인 전용 WebMCP 툴(예: 신문 코드 목록, 기사/화상 조회, Place Gun 조건 배치)은 `webMcpExtraTools` prop(배열 또는 `(executor: LayoutAgentExecutor) => WebMcpToolDefinition[]` 팩토리)으로 주입한다.
+- `apps/cts/layout`은 `src/lib/cts-web-mcp-tools.ts`의 `buildCtsWebMcpTools`로 이를 구성해 주입하며, `@publix/layout-editor`는 호스트 도메인 엔드포인트를 알지 않는다.

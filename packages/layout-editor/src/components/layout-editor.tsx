@@ -32,7 +32,10 @@ import type { LayoutOp, ProposalMessage, LayoutSessionScope, PlaceGunPlaceOp } f
 import { AgentApprovalDialogs } from './dialog/agent-approval-dialogs';
 import { applyLayoutOps } from '../lib/editor-commands';
 import { buildDocumentSummary, findPageIdOf } from '../lib/layout-summary';
+import { LayoutAgentExecutor } from '../lib/layout-agent-executor';
 import { LayoutSessionClient, type AttachApprovalRequest } from '../lib/layout-session-client';
+import { useWebMcp } from '../hooks/use-web-mcp';
+import type { WebMcpToolDefinition } from '../lib/web-mcp-types';
 import { BUILTIN_PANELS, type PanelRegistration } from './panel/panel-registry';
 import { PanelsStateProvider } from './panel/panels-state-context';
 import { resolveFeatures, type LayoutEditorFeatures } from './features/features';
@@ -299,6 +302,17 @@ type LayoutEditorProps = {
    * 사이드바 기본 활성 탭. 저장된 `sidebarTab`이 없을 때 사용하며, 역할별 기본값은 호스트가 전달한다.
    */
   defaultSidebarTab?: string;
+  /**
+   * 브라우저 WebMCP(`navigator.modelContext`) 툴 노출 여부.
+   * 미지정 시 편집 모드(`!isViewer`)에서 자동 활성화한다.
+   */
+  webMcpEnabled?: boolean;
+  /**
+   * 호스트 앱이 WebMCP에 추가 등록할 도메인 툴(예: 콘텐츠 조회, Place Gun) 목록 또는 팩토리.
+   */
+  webMcpExtraTools?:
+    | readonly WebMcpToolDefinition[]
+    | ((executor: LayoutAgentExecutor) => readonly WebMcpToolDefinition[]);
 };
 
 /**
@@ -349,6 +363,8 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
   resolvePlaceGunItem,
   features,
   defaultSidebarTab,
+  webMcpEnabled,
+  webMcpExtraTools,
 }, ref): React.ReactElement {
   const isViewer = role === 'viewer';
   const resolvedFeatures = React.useMemo(() => resolveFeatures(features), [features]);
@@ -729,39 +745,102 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
     setLayoutSessionProposal(null);
   }, []);
 
+  const applyAgentOpsRef = React.useRef(applyAgentOps);
+  applyAgentOpsRef.current = applyAgentOps;
+  const resolvePlaceGunItemRef = React.useRef(resolvePlaceGunItem);
+  resolvePlaceGunItemRef.current = resolvePlaceGunItem;
+
+  const agentExecutor = React.useMemo(
+    () =>
+      new LayoutAgentExecutor({
+        getElement: () => layoutPageRef.current,
+        getManager: () => editManagerRef.current,
+        getRevision: () => revisionRef.current,
+        getSummary: () => buildDocumentSummary(documentDataRef.current),
+        applyOps: (ops, intent, sessionKey, baseRevision, agentKey, resolvedPlaceGunItems) =>
+          applyAgentOpsRef.current(
+            ops,
+            intent,
+            sessionKey,
+            baseRevision,
+            agentKey,
+            resolvedPlaceGunItems,
+          ),
+        resolvePlaceGunItem: (op) => {
+          const resolver = resolvePlaceGunItemRef.current;
+          if (resolver === undefined) {
+            return Promise.reject(new Error('placeGun resolver is not configured'));
+          }
+          return resolver(op);
+        },
+        requestProposalApproval: (proposal): Promise<boolean> =>
+          new Promise((resolve) => {
+            proposalResolverRef.current?.(false);
+            proposalResolverRef.current = resolve;
+            setLayoutSessionProposal(proposal);
+          }),
+        undo: (): void => undoRef.current(),
+        getLastSnapshot: () => lastSnapshotRef.current(),
+        ensureMounted: (id: string): void => ensureMountedRef.current(id),
+      }),
+    [],
+  );
+
+  React.useEffect(
+    () => (): void => {
+      proposalResolverRef.current?.(false);
+      proposalResolverRef.current = null;
+    },
+    [],
+  );
+
+  useWebMcp({
+    enabled: webMcpEnabled ?? !isViewer,
+    executor: agentExecutor,
+    features: resolvedFeatures,
+    isViewer,
+    onAfterMutation: (): void => {
+      layoutSessionClientRef.current?.notifyEditorChanged();
+    },
+    ...(webMcpExtraTools !== undefined && { extraTools: webMcpExtraTools }),
+  });
+
   React.useEffect(() => {
     if (layoutSessionLayoutUid === undefined || layoutSessionLayoutUid === '' || isViewer) {
       return undefined;
     }
-    const client = new LayoutSessionClient({
-      layoutUid: layoutSessionLayoutUid,
-      ...(layoutSessionResolveWsUrl !== undefined && { resolveWsUrl: layoutSessionResolveWsUrl }),
-      getElement: () => layoutPageRef.current,
-      getManager: () => editManagerRef.current,
-      getRevision: () => revisionRef.current,
-      getMode: () => toolbarModeRef.current,
-      getSelection: () => editManagerRef.current?.selectedLayoutIds ?? [],
-      getFocusedTextFrameId: () => editManagerRef.current?.focusedTextFrame?.id ?? null,
-      getSummary: () => buildDocumentSummary(documentDataRef.current),
-      getActivePageId: () => activePageIdRef.current,
-      applyOps: applyAgentOps,
-      ...(resolvePlaceGunItem !== undefined && { resolvePlaceGunItem }),
-      requestAttachApproval: (request): Promise<LayoutSessionScope | null> =>
-        new Promise((resolve) => {
-          attachResolverRef.current?.(null);
-          attachResolverRef.current = resolve;
-          setLayoutSessionAttachRequest(request);
-        }),
-      requestProposalApproval: (proposal): Promise<boolean> =>
-        new Promise((resolve) => {
-          proposalResolverRef.current?.(false);
-          proposalResolverRef.current = resolve;
-          setLayoutSessionProposal(proposal);
-        }),
-      undo: (): void => undoRef.current(),
-      getLastSnapshot: () => lastSnapshotRef.current(),
-      ensureMounted: (id: string): void => ensureMountedRef.current(id),
-    });
+    const client = new LayoutSessionClient(
+      {
+        layoutUid: layoutSessionLayoutUid,
+        ...(layoutSessionResolveWsUrl !== undefined && { resolveWsUrl: layoutSessionResolveWsUrl }),
+        getElement: () => layoutPageRef.current,
+        getManager: () => editManagerRef.current,
+        getRevision: () => revisionRef.current,
+        getMode: () => toolbarModeRef.current,
+        getSelection: () => editManagerRef.current?.selectedLayoutIds ?? [],
+        getFocusedTextFrameId: () => editManagerRef.current?.focusedTextFrame?.id ?? null,
+        getSummary: () => buildDocumentSummary(documentDataRef.current),
+        getActivePageId: () => activePageIdRef.current,
+        applyOps: applyAgentOps,
+        ...(resolvePlaceGunItem !== undefined && { resolvePlaceGunItem }),
+        requestAttachApproval: (request): Promise<LayoutSessionScope | null> =>
+          new Promise((resolve) => {
+            attachResolverRef.current?.(null);
+            attachResolverRef.current = resolve;
+            setLayoutSessionAttachRequest(request);
+          }),
+        requestProposalApproval: (proposal): Promise<boolean> =>
+          new Promise((resolve) => {
+            proposalResolverRef.current?.(false);
+            proposalResolverRef.current = resolve;
+            setLayoutSessionProposal(proposal);
+          }),
+        undo: (): void => undoRef.current(),
+        getLastSnapshot: () => lastSnapshotRef.current(),
+        ensureMounted: (id: string): void => ensureMountedRef.current(id),
+      },
+      agentExecutor,
+    );
     layoutSessionClientRef.current = client;
     client.connect();
     return (): void => {
@@ -774,7 +853,15 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
       setLayoutSessionAttachRequest(null);
       setLayoutSessionProposal(null);
     };
-  }, [layoutSessionLayoutUid, layoutSessionResolveWsUrl, resolvePlaceGunItem, isViewer, applyAgentOps, toolbarModeRef]);
+  }, [
+    layoutSessionLayoutUid,
+    layoutSessionResolveWsUrl,
+    resolvePlaceGunItem,
+    isViewer,
+    applyAgentOps,
+    toolbarModeRef,
+    agentExecutor,
+  ]);
 
   const documentSummary = React.useMemo(() => buildDocumentSummary(pageData), [pageData]);
   const documentPageIds = React.useMemo(

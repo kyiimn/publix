@@ -1,6 +1,7 @@
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { prisma } from "@publix/cts-db";
 import {
+  CTS_MEDIA_CODE_TOOL_SPECS,
   DEFAULT_FONT_SIZE_UNIT,
   DEFAULT_LETTER_SPACING_UNIT,
   DEFAULT_LINE_GAP_UNIT,
@@ -11,9 +12,6 @@ import {
   layoutEditionsListSchema,
   layoutFontsListSchema,
   layoutLayoutsListSchema,
-  layoutPagesListSchema,
-  layoutRegionsListSchema,
-  layoutSectionsListSchema,
   layoutStylesListSchema,
   layoutUnitsGetSchema,
   pageListQuerySchema,
@@ -22,7 +20,7 @@ import {
   textStylePresetListQuerySchema,
   type MediaScopedCodeListInput,
 } from "@publix/cts-dto";
-import type { LockedLayoutCandidate } from "@publix/dto";
+import { EDITOR_RESOURCE_TOOL_SPECS, type LockedLayoutCandidate } from "@publix/dto";
 import { ErrorCode } from "@publix/core";
 import { HttpError } from "@/lib/http-error";
 import { FontInfoService } from "@/modules/admin/font-info/font-info.service";
@@ -80,52 +78,34 @@ type MediaCodeToolSpec = {
   ) => Promise<{ items: unknown[]; total: number }>;
 };
 
-const MEDIA_CODE_TOOLS: readonly MediaCodeToolSpec[] = [
-  {
-    name: "layout.editions.list",
-    description:
-      "List active edition codes (판) for a media (read-only /code/edition contract, isUse only). " +
-      "Pass mediaUid or layoutUid; use returned uid values as editionUid in layout.content.articles/images.",
-    inputSchema: layoutEditionsListSchema,
-    fetchByMedia: (companyUid, mediaUid) => {
-      const { page: _page, limit: _limit, ...filter } = editionListQuerySchema.parse({});
-      return editionService.getAll(companyUid, { ...filter, mediaUid, isUse: true });
-    },
+const MEDIA_CODE_FETCHERS: Record<
+  (typeof CTS_MEDIA_CODE_TOOL_SPECS)[number]["resource"],
+  (companyUid: string, mediaUid: string) => Promise<{ items: unknown[]; total: number }>
+> = {
+  editions: (companyUid, mediaUid) => {
+    const { page: _page, limit: _limit, ...filter } = editionListQuerySchema.parse({});
+    return editionService.getAll(companyUid, { ...filter, mediaUid, isUse: true });
   },
-  {
-    name: "layout.pages.list",
-    description:
-      "List active page codes (면) for a media (read-only /code/page contract, isUse only). " +
-      "Pass mediaUid or layoutUid.",
-    inputSchema: layoutPagesListSchema,
-    fetchByMedia: (companyUid, mediaUid) => {
-      const { page: _page, limit: _limit, ...filter } = pageListQuerySchema.parse({});
-      return pageService.getAll(companyUid, { ...filter, mediaUid, isUse: true });
-    },
+  pages: (companyUid, mediaUid) => {
+    const { page: _page, limit: _limit, ...filter } = pageListQuerySchema.parse({});
+    return pageService.getAll(companyUid, { ...filter, mediaUid, isUse: true });
   },
-  {
-    name: "layout.regions.list",
-    description:
-      "List active region codes (지역) for a media (read-only /code/region contract, isUse only). " +
-      "Pass mediaUid or layoutUid; use returned uid values as regionUid in layout.content.articles/images.",
-    inputSchema: layoutRegionsListSchema,
-    fetchByMedia: (companyUid, mediaUid) => {
-      const { page: _page, limit: _limit, ...filter } = regionListQuerySchema.parse({});
-      return regionService.getAll(companyUid, { ...filter, mediaUid, isUse: true });
-    },
+  regions: (companyUid, mediaUid) => {
+    const { page: _page, limit: _limit, ...filter } = regionListQuerySchema.parse({});
+    return regionService.getAll(companyUid, { ...filter, mediaUid, isUse: true });
   },
-  {
-    name: "layout.sections.list",
-    description:
-      "List active section codes (섹션) for a media (read-only /code/section contract, isUse only). " +
-      "Pass mediaUid or layoutUid.",
-    inputSchema: layoutSectionsListSchema,
-    fetchByMedia: (companyUid, mediaUid) => {
-      const { page: _page, limit: _limit, ...filter } = sectionListQuerySchema.parse({});
-      return sectionService.getAll(companyUid, { ...filter, mediaUid, isUse: true });
-    },
+  sections: (companyUid, mediaUid) => {
+    const { page: _page, limit: _limit, ...filter } = sectionListQuerySchema.parse({});
+    return sectionService.getAll(companyUid, { ...filter, mediaUid, isUse: true });
   },
-];
+};
+
+const MEDIA_CODE_TOOLS: readonly MediaCodeToolSpec[] = CTS_MEDIA_CODE_TOOL_SPECS.map((spec) => ({
+  name: spec.name,
+  description: spec.description,
+  inputSchema: spec.mcpInputSchema as typeof layoutEditionsListSchema,
+  fetchByMedia: MEDIA_CODE_FETCHERS[spec.resource],
+}));
 
 const UNIT_INFO_DEFAULTS = {
   fontSize: DEFAULT_FONT_SIZE_UNIT,
@@ -191,11 +171,13 @@ export const registerResourceReadTools = (server: McpServer, ctx: McpToolContext
     },
   );
 
+  const resourceMeta = (resource: "fonts" | "colors" | "styles" | "units") =>
+    EDITOR_RESOURCE_TOOL_SPECS.find((spec) => spec.resource === resource);
+
   server.registerTool(
-    "layout.fonts.list",
+    resourceMeta("fonts")?.name ?? "layout.fonts.list",
     {
-      description:
-        "List active font resources — font families usable in text styles (read-only code contract, isUse only).",
+      description: resourceMeta("fonts")?.description ?? "",
       inputSchema: layoutFontsListSchema,
       annotations: { readOnlyHint: true },
     },
@@ -215,10 +197,9 @@ export const registerResourceReadTools = (server: McpServer, ctx: McpToolContext
   );
 
   server.registerTool(
-    "layout.colors.list",
+    resourceMeta("colors")?.name ?? "layout.colors.list",
     {
-      description:
-        "List active color resources — registered CMYK color names usable for backgrounds and borders.",
+      description: resourceMeta("colors")?.description ?? "",
       inputSchema: layoutColorsListSchema,
       annotations: { readOnlyHint: true },
     },
@@ -238,11 +219,9 @@ export const registerResourceReadTools = (server: McpServer, ctx: McpToolContext
   );
 
   server.registerTool(
-    "layout.styles.list",
+    resourceMeta("styles")?.name ?? "layout.styles.list",
     {
-      description:
-        "List active text style presets (styleType: PARAGRAPH | CHARACTER) — house styles usable via " +
-        "layout.text.style (inline characterStyleName or textStyle/paragraphStyle). Pass optional styleType to filter.",
+      description: resourceMeta("styles")?.description ?? "",
       inputSchema: layoutStylesListSchema,
       annotations: { readOnlyHint: true },
     },
@@ -264,10 +243,9 @@ export const registerResourceReadTools = (server: McpServer, ctx: McpToolContext
   );
 
   server.registerTool(
-    "layout.units.get",
+    resourceMeta("units")?.name ?? "layout.units.get",
     {
-      description:
-        "Company typesetting unit settings (font size / line gap / letter spacing display units). Falls back to engine defaults when unconfigured.",
+      description: resourceMeta("units")?.description ?? "",
       inputSchema: layoutUnitsGetSchema,
       annotations: { readOnlyHint: true },
     },

@@ -1,6 +1,6 @@
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { ErrorCode } from "@publix/core";
-import { layoutPlaceGunPlaceSchema } from "@publix/cts-dto";
+import { CTS_PLACE_GUN_TOOL_SPEC, layoutPlaceGunPlaceSchema } from "@publix/cts-dto";
 import type { LayoutOp } from "@publix/dto";
 import { HttpError } from "@/lib/http-error";
 import {
@@ -22,12 +22,9 @@ import { resolveLayoutConditions, type LayoutConditions } from "./content-query.
  */
 export const registerPlaceGunTools = (server: McpServer, ctx: McpToolContext): void => {
   server.registerTool(
-    "layout.placeGun.place",
+    CTS_PLACE_GUN_TOOL_SPEC.name,
     {
-      description:
-        "Place one article/image (by uid) into a role-bearing frame using the Place Gun. " +
-        "The editor client fetches the content by uid; only the uid crosses the MCP boundary. " +
-        "Target must be a title/body (article) or image/caption (image) frame — inside a group or standalone.",
+      description: CTS_PLACE_GUN_TOOL_SPEC.description,
       inputSchema: layoutPlaceGunPlaceSchema,
     },
     async (input) => {

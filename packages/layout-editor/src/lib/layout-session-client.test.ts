@@ -2,6 +2,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Mock } from "vitest";
 import {
   LayoutSessionClient,
+  type LayoutSessionClientOptions,
+} from "./layout-session-client";
+import {
   buildTextCharRects,
   buildTextLayoutFacts,
   enrichScopeData,
@@ -9,8 +12,7 @@ import {
   readDocumentScope,
   resolveSpaceScanResult,
   resolveThreadTargetId,
-  type LayoutSessionClientOptions,
-} from "./layout-session-client";
+} from "./layout-agent-executor";
 import { PlaceGunSourceError } from "./place-gun-source-error";
 import type { ApplyOpsOutcome } from "./editor-commands";
 import type { DocumentData, EditManager, PlaceGunItem } from "layout-element/react";

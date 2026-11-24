@@ -28,6 +28,7 @@ import type {
 } from '@publix/cts-dto';
 import { fetchApi, fetchBlob, arrayBufferToBase64 } from '@publix/core';
 import { EditorResourceRegistry } from '@publix/layout-editor';
+import { loadCtsAgentGuide } from './cts-agent-guide';
 import { imageUrlLoader, releaseLayoutImageCache } from './image-cache';
 
 const getApiOrigin = (): string => import.meta.env.VITE_API_ORIGIN ?? '';
@@ -206,6 +207,7 @@ export const registerLayoutLoaders = (): void => {
           }
         : undefined;
     },
+    loadAgentGuide: loadCtsAgentGuide,
     releaseImageCache: () => {
       releaseLayoutImageCache();
     },

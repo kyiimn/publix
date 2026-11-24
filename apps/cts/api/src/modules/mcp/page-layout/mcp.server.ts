@@ -9,16 +9,11 @@ import { getLayoutSkillSections } from "./layout-skill.content";
 import { registerPrompts } from "./prompts";
 import { registerSessionResources } from "./session-resources";
 import type { McpToolContext } from "./tool-utils";
+import { registerEditorCatalogTools } from "./catalog-adapter";
 import { registerResourceReadTools } from "./tools/resource-read.tools";
 import { registerContentQueryTools } from "./tools/content-query.tools";
 import { registerPlaceGunTools } from "./tools/place-gun.tools";
 import { registerSessionTools } from "./tools/session.tools";
-import { registerReadTools } from "./tools/read.tools";
-import { registerFrameWriteTools } from "./tools/frame-write.tools";
-import { registerContentWriteTools } from "./tools/content-write.tools";
-import { registerStructureWriteTools } from "./tools/structure-write.tools";
-import { registerPageWriteTools } from "./tools/page-write.tools";
-import { registerFlowTools } from "./tools/flow.tools";
 
 /** Audit record emitted by the MCP layer (D-14 masking applied before logging). */
 export type AgentAuditEntry =
@@ -127,12 +122,7 @@ export const buildMcpServer = (
   registerContentQueryTools(server, ctx);
   registerPlaceGunTools(server, ctx);
   registerSessionTools(server, ctx);
-  registerReadTools(server, ctx);
-  registerFrameWriteTools(server, ctx);
-  registerContentWriteTools(server, ctx);
-  registerStructureWriteTools(server, ctx);
-  registerPageWriteTools(server, ctx);
-  registerFlowTools(server, ctx);
+  registerEditorCatalogTools(server, ctx);
   registerPrompts(server, ctx);
   registerSessionResources(server, ctx);
 

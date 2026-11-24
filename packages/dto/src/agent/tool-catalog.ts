@@ -1,0 +1,689 @@
+import { z } from "zod";
+import { DEFAULT_CHAR_RECT_RANGE, MAX_CHAR_RECT_RANGE } from "./limits.js";
+import {
+  FrameCreateOpSchema,
+  FrameCrossPageOpSchema,
+  FrameDeleteOpSchema,
+  FrameMoveOpSchema,
+  FrameReorderOpSchema,
+  FrameResizeOpSchema,
+  FrameSetPropsOpSchema,
+  ImageSetPropsOpSchema,
+  LayoutOpSchema,
+  LockupCreateOpSchema,
+  LockupDisbandOpSchema,
+  PageSetPropsOpSchema,
+  TableEditOpSchema,
+  TextReplaceOpSchema,
+  TextSetPropsOpSchema,
+  TextStyleOpSchema,
+  ThreadLinkOpSchema,
+  ThreadSplitOpSchema,
+  ThreadUnlinkOpSchema,
+  type LayoutOp,
+} from "./layout-op.schema.js";
+
+/**
+ * Declarative, product-neutral catalog of layout editor agent tools.
+ *
+ * This module is the single source of truth for tool names, descriptions,
+ * annotations, pure parameter schemas (without transport envelopes), and
+ * declarative validation/audit rules shared by:
+ * - Remote MCP server adapters (e.g. `apps/cts/api`, composing remote envelopes)
+ * - In-browser WebMCP adapters (`@publix/layout-editor` via `navigator.modelContext`)
+ * - Serializable JSON tool manifests (`exportToolCatalogManifest`)
+ */
+
+/** MCP / WebMCP tool behavioral hints. */
+export type ToolAnnotationSpec = {
+  readOnlyHint?: boolean;
+  destructiveHint?: boolean;
+};
+
+/** Declarative pre-execution validation rules (serializable, no callback functions). */
+export type ToolValidationRule =
+  | { kind: "atLeastOne"; fields: readonly string[]; message: string }
+  | { kind: "exactlyOne"; fields: readonly [string, string]; message: string }
+  | {
+      kind: "intRange";
+      startField: string;
+      endField: string;
+      defaultSpan: number;
+      maxSpan: number;
+    };
+
+/** Declarative audit text-preview extraction rules for write tools. */
+export type AuditPreviewRule =
+  | { kind: "field"; field: string }
+  | { kind: "tableCellContent" }
+  | { kind: "batchTextOp" };
+
+/** Optional feature gate matching `LayoutEditorFeatures` keys. */
+export type EditorFeatureFlag = "pages" | "crossPageSpan" | "bleed";
+
+type BaseToolSpec = {
+  name: string;
+  description: string;
+  paramsSchema: z.ZodObject<z.ZodRawShape>;
+  annotations?: ToolAnnotationSpec;
+  validation?: ToolValidationRule;
+  featureGate?: EditorFeatureFlag;
+};
+
+/** Tool spec that maps 1:1 to a `LayoutOp` dispatched through `cmd.apply`. */
+export type EditorOpToolSpec = BaseToolSpec & {
+  kind: "op";
+  op: LayoutOp["op"];
+  auditPreview?: AuditPreviewRule;
+};
+
+/** Tool spec that queries live editor state through `doc.get`. */
+export type EditorDocGetToolSpec = BaseToolSpec & {
+  kind: "doc.get";
+  scope: "frame" | "text" | "text.chars" | "page" | "space";
+  idFields: readonly string[];
+  annotations: { readOnlyHint: true };
+};
+
+/** Tool spec for document summary, thread graph, atomic batch apply, or agent undo. */
+export type EditorControlToolSpec = BaseToolSpec & {
+  kind: "summary" | "thread.get" | "batch" | "undo";
+  idField?: string;
+  auditPreview?: AuditPreviewRule;
+};
+
+/** Tool spec for editor resource lookup (`fonts`, `colors`, `styles`, `units`). */
+export type EditorResourceToolSpec = BaseToolSpec & {
+  kind: "resource";
+  resource: "fonts" | "colors" | "styles" | "units";
+  annotations: { readOnlyHint: true };
+};
+
+/** Any product-neutral editor tool specification in the catalog. */
+export type EditorToolSpec =
+  | EditorOpToolSpec
+  | EditorDocGetToolSpec
+  | EditorControlToolSpec;
+
+/** Any tool specification including editor resource queries. */
+export type AnyEditorCatalogSpec = EditorToolSpec | EditorResourceToolSpec | EditorGuideToolSpec;
+
+/** Sections available through `layout.guide.get`. */
+export const GuideSectionSchema = z.enum([
+  "overview",
+  "data-model",
+  "editing-guide",
+  "design-guide",
+  "field-reference",
+]);
+
+/** Parsed guide section identifier. */
+export type LayoutGuideSection = z.infer<typeof GuideSectionSchema>;
+
+/** Input schema for `layout.guide.get`. */
+export const LayoutGuideGetParamsSchema = z.object({
+  section: GuideSectionSchema.default("overview"),
+});
+
+/** Tool spec for reading the WebMCP agent skill / reference guide. */
+export type EditorGuideToolSpec = BaseToolSpec & {
+  kind: "guide";
+  annotations: { readOnlyHint: true };
+};
+
+/**
+ * WebMCP guide tool spec — exposes the domain skill and reference docs to
+ * browser agents that cannot access local `SKILL.md` files or MCP resources.
+ */
+export const LAYOUT_GUIDE_TOOL_SPEC: EditorGuideToolSpec = {
+  name: "layout.guide.get",
+  description:
+    "REQUIRED FIRST STEP before any layout editing. Read the layout editor domain skill & rules " +
+    "(지면 편집·신문 조판·오버셋 해소·기사/사진 배치·좌표계 static/absolute 규칙). " +
+    "Call with section='overview' first, then 'editing-guide', 'design-guide', 'data-model', or 'field-reference' as needed.",
+  kind: "guide",
+  paramsSchema: LayoutGuideGetParamsSchema,
+  annotations: { readOnlyHint: true },
+};
+
+/**
+ * WebMCP write envelope attached to in-browser write tools.
+ *
+ * `layoutUid`, `sessionKey`, and `idempotencyKey` are omitted because WebMCP
+ * executes directly inside the active editor tab; `baseRevision` is optional
+ * and enforced when supplied.
+ */
+export const WebMcpWriteEnvelopeSchema = z.object({
+  intent: z.string().min(1).max(200),
+  baseRevision: z.number().int().nonnegative().optional(),
+});
+
+// ── Pure parameter schemas (envelope-free) ───────────────────────────────────
+
+export const FrameMoveParamsSchema = FrameMoveOpSchema.omit({ op: true });
+export const FrameResizeParamsSchema = FrameResizeOpSchema.omit({ op: true });
+export const FrameSetPropsParamsSchema = FrameSetPropsOpSchema.omit({ op: true });
+export const FrameReorderParamsSchema = FrameReorderOpSchema.omit({ op: true });
+export const FrameCrossPageParamsSchema = FrameCrossPageOpSchema.omit({ op: true });
+export const FrameCreateParamsSchema = FrameCreateOpSchema.omit({ op: true });
+export const FrameDeleteParamsSchema = FrameDeleteOpSchema.omit({ op: true });
+export const ImageSetPropsParamsSchema = ImageSetPropsOpSchema.omit({ op: true });
+export const PageSetPropsParamsSchema = PageSetPropsOpSchema.omit({ op: true });
+export const TextReplaceParamsSchema = TextReplaceOpSchema.omit({ op: true });
+export const TextStyleParamsSchema = TextStyleOpSchema.omit({ op: true });
+export const TextSetPropsParamsSchema = TextSetPropsOpSchema.omit({ op: true });
+export const TableEditParamsSchema = TableEditOpSchema.omit({ op: true });
+export const ThreadLinkParamsSchema = ThreadLinkOpSchema.omit({ op: true });
+export const ThreadUnlinkParamsSchema = ThreadUnlinkOpSchema.omit({ op: true });
+export const ThreadSplitParamsSchema = ThreadSplitOpSchema.omit({ op: true });
+export const LockupCreateParamsSchema = LockupCreateOpSchema.omit({ op: true });
+export const LockupDisbandParamsSchema = LockupDisbandOpSchema.omit({ op: true });
+
+export const BatchApplyParamsSchema = z.object({
+  ops: z.array(LayoutOpSchema).min(1),
+});
+
+export const UndoParamsSchema = z.object({
+  historyId: z.string().min(1).optional(),
+});
+
+export const DocumentSummaryParamsSchema = z.object({});
+
+export const FrameIdParamsSchema = z.object({
+  frameId: z.string().min(1),
+});
+
+export const PageIdParamsSchema = z.object({
+  pageId: z.string().min(1),
+});
+
+export const TextCharRectsParamsSchema = z.object({
+  frameId: z.string().min(1),
+  start: z.number().int().nonnegative().optional(),
+  end: z.number().int().positive().optional(),
+});
+
+export const SpaceScanParamsSchema = z.object({
+  pageId: z.string().min(1).optional(),
+  frameId: z.string().min(1).optional(),
+});
+
+export const EmptyParamsSchema = z.object({});
+
+export const StylesListParamsSchema = z.object({
+  styleType: z.enum(["PARAGRAPH", "CHARACTER"]).optional(),
+});
+
+/**
+ * Product-neutral editor tools (29 tools: 18 ops + 2 flow + 9 reads).
+ *
+ * Consumed directly by the API MCP catalog adapter (with remote envelopes) and
+ * by `@publix/layout-editor` WebMCP bridge (in-browser).
+ */
+export const EDITOR_TOOL_SPECS: readonly EditorToolSpec[] = [
+  // ── Frame / Image writes ──────────────────────────────────────────────────
+  {
+    name: "layout.image.setProps",
+    description:
+      "Edit an image (by image or frame id): display rect, dpi, url, z-order, text-wrap mode/offset, object-fit.",
+    kind: "op",
+    op: "image.setProps",
+    paramsSchema: ImageSetPropsParamsSchema,
+  },
+  {
+    name: "layout.frame.move",
+    description:
+      "Move a frame to an absolute position (mm). Requires baseRevision. " +
+      "Check position (static=col/line vs absolute=mm) via frame.get first; never edit header/ad/locked frames.",
+    kind: "op",
+    op: "frame.move",
+    paramsSchema: FrameMoveParamsSchema,
+  },
+  {
+    name: "layout.frame.resize",
+    description:
+      "Resize a frame (mm). Requires baseRevision. " +
+      "Check position (static vs absolute) via frame.get first; never edit header/ad/locked frames.",
+    kind: "op",
+    op: "frame.resize",
+    paramsSchema: FrameResizeParamsSchema,
+  },
+  {
+    name: "layout.frame.setProps",
+    description:
+      "Update frame role/visibility/lock/zIndex/rotation/background/borders/border color+style/padding, or convert position mode. " +
+      "Requires baseRevision. Never edit header/ad/locked frames.",
+    kind: "op",
+    op: "frame.setProps",
+    paramsSchema: FrameSetPropsParamsSchema,
+  },
+  {
+    name: "layout.frame.reorder",
+    description: "Reposition frames relative to an anchor within a parent (id-based z reorder).",
+    kind: "op",
+    op: "frame.reorder",
+    paramsSchema: FrameReorderParamsSchema,
+  },
+  {
+    name: "layout.frame.crossPage",
+    description: "Create/expand/collapse a cross-page span for a frame (document mode).",
+    kind: "op",
+    op: "frame.crossPage",
+    paramsSchema: FrameCrossPageParamsSchema,
+    featureGate: "crossPageSpan",
+  },
+  {
+    name: "layout.frame.create",
+    description:
+      "Create a frame under a page, frame, or table cell. Returns createdIds for follow-up ops.",
+    kind: "op",
+    op: "frame.create",
+    paramsSchema: FrameCreateParamsSchema,
+    auditPreview: { kind: "field", field: "content" },
+  },
+  {
+    name: "layout.frame.delete",
+    description: "Delete a frame. Always requires human approval in the editor.",
+    kind: "op",
+    op: "frame.delete",
+    paramsSchema: FrameDeleteParamsSchema,
+    annotations: { destructiveHint: true },
+  },
+
+  // ── Page writes ───────────────────────────────────────────────────────────
+  {
+    name: "layout.page.setProps",
+    description:
+      "Update page geometry/columns/gap/padding, page number, pageStart and spreadPages by page id.",
+    kind: "op",
+    op: "page.setProps",
+    paramsSchema: PageSetPropsParamsSchema,
+  },
+
+  // ── Content writes ────────────────────────────────────────────────────────
+  {
+    name: "layout.text.replace",
+    description:
+      "Replace a text frame's whole content model (read with layout.text.get, then reconstruct). " +
+      "Preserve original article text unless the user explicitly requested text edits.",
+    kind: "op",
+    op: "text.replace",
+    paramsSchema: TextReplaceParamsSchema,
+    auditPreview: { kind: "field", field: "content" },
+  },
+  {
+    name: "layout.text.style",
+    description:
+      "Apply text/paragraph style changes by re-injecting the whole content model (D-11). " +
+      "Inline run objects support textInlineStyle overrides and characterStyleName (CHARACTER preset name).",
+    kind: "op",
+    op: "text.style",
+    paramsSchema: TextStyleParamsSchema,
+    auditPreview: { kind: "field", field: "content" },
+  },
+  {
+    name: "layout.text.setProps",
+    description:
+      "Edit a text frame's internal column grid: column count/widths and gap (same format as page columns/gap).",
+    kind: "op",
+    op: "text.setProps",
+    paramsSchema: TextSetPropsParamsSchema,
+    validation: {
+      kind: "atLeastOne",
+      fields: ["column", "gap"],
+      message: "text.setProps requires column or gap",
+    },
+  },
+  {
+    name: "layout.table.edit",
+    description:
+      "Edit a table by id: row/column insert/delete, cell merge/unmerge, cell content.",
+    kind: "op",
+    op: "table.edit",
+    paramsSchema: TableEditParamsSchema,
+    auditPreview: { kind: "tableCellContent" },
+  },
+
+  // ── Structure writes (threading + lockups) ────────────────────────────────
+  {
+    name: "layout.thread.link",
+    description: "Link two text frames into a text-threading story (paragraph ids).",
+    kind: "op",
+    op: "thread.link",
+    paramsSchema: ThreadLinkParamsSchema,
+  },
+  {
+    name: "layout.thread.unlink",
+    description: "Unlink text frames from their threading story.",
+    kind: "op",
+    op: "thread.unlink",
+    paramsSchema: ThreadUnlinkParamsSchema,
+  },
+  {
+    name: "layout.thread.split",
+    description: "Split a threading story before or after the given paragraph.",
+    kind: "op",
+    op: "thread.split",
+    paramsSchema: ThreadSplitParamsSchema,
+  },
+  {
+    name: "layout.lockup.create",
+    description: "Create a frame lockup from explicit frame ids (document mode only).",
+    kind: "op",
+    op: "lockup.create",
+    paramsSchema: LockupCreateParamsSchema,
+  },
+  {
+    name: "layout.lockup.disband",
+    description: "Disband a frame lockup by lockup id or member frame ids.",
+    kind: "op",
+    op: "lockup.disband",
+    paramsSchema: LockupDisbandParamsSchema,
+  },
+
+  // ── Flow control (batch + undo) ───────────────────────────────────────────
+  {
+    name: "layout.undo",
+    description:
+      "Undo the agent's own most recent edit. Rejected when a human or another agent owns the top of history.",
+    kind: "undo",
+    paramsSchema: UndoParamsSchema,
+  },
+  {
+    name: "layout.batch.apply",
+    description: "Apply multiple id-addressed ops atomically in one batch (one undo entry).",
+    kind: "batch",
+    paramsSchema: BatchApplyParamsSchema,
+    auditPreview: { kind: "batchTextOp" },
+  },
+
+  // ── Editor reads ──────────────────────────────────────────────────────────
+  {
+    name: "layout.document.summary",
+    description:
+      "Return the cached page/frame summary of the open document. " +
+      "Start here to inspect page/frame ids, roles, and positions; read layout.guide.get before editing.",
+    kind: "summary",
+    paramsSchema: DocumentSummaryParamsSchema,
+    annotations: { readOnlyHint: true },
+  },
+  {
+    name: "layout.frame.get",
+    description: "Return one frame node (geometry, role, visibility, lock) by id.",
+    kind: "doc.get",
+    scope: "frame",
+    idFields: ["frameId"],
+    paramsSchema: FrameIdParamsSchema,
+    annotations: { readOnlyHint: true },
+  },
+  {
+    name: "layout.text.get",
+    description:
+      "Return the full content model (text + run styles), the frame's injected paragraph/text style overrides, and the merged effective paragraph/text styles actually applied to a text frame.",
+    kind: "doc.get",
+    scope: "text",
+    idFields: ["frameId"],
+    paramsSchema: FrameIdParamsSchema,
+    annotations: { readOnlyHint: true },
+  },
+  {
+    name: "layout.text.charRects",
+    description:
+      "Return per-character mm bounding rects and visibility/overflow boundary for offset range [start, end) of a text frame (max 500 chars).",
+    kind: "doc.get",
+    scope: "text.chars",
+    idFields: ["frameId"],
+    paramsSchema: TextCharRectsParamsSchema,
+    annotations: { readOnlyHint: true },
+    validation: {
+      kind: "intRange",
+      startField: "start",
+      endField: "end",
+      defaultSpan: DEFAULT_CHAR_RECT_RANGE,
+      maxSpan: MAX_CHAR_RECT_RANGE,
+    },
+  },
+  {
+    name: "layout.page.get",
+    description: "Return one page (geometry, columns, gap, frames) by id.",
+    kind: "doc.get",
+    scope: "page",
+    idFields: ["pageId"],
+    paramsSchema: PageIdParamsSchema,
+    annotations: { readOnlyHint: true },
+  },
+  {
+    name: "layout.image.get",
+    description: "Return an image frame's URL/data plus geometry and text-wrap settings.",
+    kind: "doc.get",
+    scope: "frame",
+    idFields: ["frameId"],
+    paramsSchema: FrameIdParamsSchema,
+    annotations: { readOnlyHint: true },
+  },
+  {
+    name: "layout.table.get",
+    description: "Return a table frame's rows, cells, spans and borders.",
+    kind: "doc.get",
+    scope: "frame",
+    idFields: ["frameId"],
+    paramsSchema: FrameIdParamsSchema,
+    annotations: { readOnlyHint: true },
+  },
+  {
+    name: "layout.thread.get",
+    description: "Return the text-threading chain containing the given frame.",
+    kind: "thread.get",
+    idField: "frameId",
+    paramsSchema: FrameIdParamsSchema,
+    annotations: { readOnlyHint: true },
+  },
+  {
+    name: "layout.space.scan",
+    description:
+      "Return free (unoccupied) mm rectangles of a page — or inside a frame's subtree — for placing new frames. Exactly one of pageId/frameId. Each free rect is ordered largest-first and every list reports truncation.",
+    kind: "doc.get",
+    scope: "space",
+    idFields: ["pageId", "frameId"],
+    paramsSchema: SpaceScanParamsSchema,
+    annotations: { readOnlyHint: true },
+    validation: {
+      kind: "exactlyOne",
+      fields: ["pageId", "frameId"],
+      message: "exactly one of pageId or frameId must be provided",
+    },
+  },
+];
+
+/**
+ * Product-neutral editor resource tools (4 tools).
+ *
+ * Served by DB services in the API MCP server and by `EditorResourceRegistry`
+ * in the browser WebMCP bridge.
+ */
+export const EDITOR_RESOURCE_TOOL_SPECS: readonly EditorResourceToolSpec[] = [
+  {
+    name: "layout.fonts.list",
+    description:
+      "List active font resources — font families usable in text styles (read-only code contract, isUse only).",
+    kind: "resource",
+    resource: "fonts",
+    paramsSchema: EmptyParamsSchema,
+    annotations: { readOnlyHint: true },
+  },
+  {
+    name: "layout.colors.list",
+    description:
+      "List active color resources — registered CMYK color names usable for backgrounds and borders.",
+    kind: "resource",
+    resource: "colors",
+    paramsSchema: EmptyParamsSchema,
+    annotations: { readOnlyHint: true },
+  },
+  {
+    name: "layout.styles.list",
+    description:
+      "List active text style presets (styleType: PARAGRAPH | CHARACTER) — house styles usable via " +
+      "layout.text.style (inline characterStyleName or textStyle/paragraphStyle). Pass optional styleType to filter.",
+    kind: "resource",
+    resource: "styles",
+    paramsSchema: StylesListParamsSchema,
+    annotations: { readOnlyHint: true },
+  },
+  {
+    name: "layout.units.get",
+    description:
+      "Company typesetting unit settings (font size / line gap / letter spacing display units). Falls back to engine defaults when unconfigured.",
+    kind: "resource",
+    resource: "units",
+    paramsSchema: EmptyParamsSchema,
+    annotations: { readOnlyHint: true },
+  },
+];
+
+/** Result of validating catalog tool parameters against a declarative rule. */
+export type CatalogValidationResult =
+  | { ok: true; range?: { start: number; end: number } }
+  | { ok: false; message: string };
+
+/**
+ * Validates declarative `ToolValidationRule` constraints for an editor tool call.
+ *
+ * @param spec - Catalog tool specification.
+ * @param input - Parsed tool input object.
+ * @returns Validation outcome (with computed `[start, end)` for `intRange` rules).
+ */
+export const validateCatalogToolInput = (
+  spec: Pick<BaseToolSpec, "validation">,
+  input: Record<string, unknown>,
+): CatalogValidationResult => {
+  const rule = spec.validation;
+  if (rule === undefined) return { ok: true };
+
+  if (rule.kind === "atLeastOne") {
+    const hasAny = rule.fields.some((field) => input[field] !== undefined);
+    return hasAny ? { ok: true } : { ok: false, message: rule.message };
+  }
+
+  if (rule.kind === "exactlyOne") {
+    const [first, second] = rule.fields;
+    const hasFirst = input[first] !== undefined;
+    const hasSecond = input[second] !== undefined;
+    return hasFirst !== hasSecond ? { ok: true } : { ok: false, message: rule.message };
+  }
+
+  const rawStart = input[rule.startField];
+  const rawEnd = input[rule.endField];
+  const start = typeof rawStart === "number" ? rawStart : 0;
+  const end = typeof rawEnd === "number" ? rawEnd : start + rule.defaultSpan;
+  if (!Number.isInteger(start) || !Number.isInteger(end) || start < 0 || end <= start) {
+    return { ok: false, message: "end must be greater than start" };
+  }
+  if (end - start > rule.maxSpan) {
+    return {
+      ok: false,
+      message: `charRects range cannot exceed ${String(rule.maxSpan)} characters`,
+    };
+  }
+  return { ok: true, range: { start, end } };
+};
+
+/**
+ * Builds a validated `LayoutOp` from a declarative `op` tool spec and input
+ * by copying only the fields declared on `spec.paramsSchema` (omitting `undefined`
+ * keys and stripping transport envelope fields).
+ *
+ * @param spec - Declarative `op` tool spec.
+ * @param input - Tool input (may contain transport envelope fields).
+ * @returns Parsed `LayoutOp`.
+ */
+export const buildOpFromCatalogInput = (
+  spec: EditorOpToolSpec,
+  input: Record<string, unknown>,
+): LayoutOp => {
+  const raw: Record<string, unknown> = { op: spec.op };
+  for (const key of Object.keys(spec.paramsSchema.shape)) {
+    const value = input[key];
+    if (value !== undefined) {
+      raw[key] = value;
+    }
+  }
+  return LayoutOpSchema.parse(raw);
+};
+
+/**
+ * Resolves the target element id for `doc.get` / `thread.get` from `idFields`.
+ *
+ * @param idFields - Ordered candidate field names (e.g. `["pageId", "frameId"]`).
+ * @param input - Tool input record.
+ * @returns First non-empty string id found, or `undefined`.
+ */
+export const resolveCatalogTargetId = (
+  idFields: readonly string[],
+  input: Record<string, unknown>,
+): string | undefined => {
+  for (const field of idFields) {
+    const value = input[field];
+    if (typeof value === "string" && value.length > 0) {
+      return value;
+    }
+  }
+  return undefined;
+};
+
+/** Returns `true` when an `EditorToolSpec` performs document mutations. */
+export const isWriteEditorToolSpec = (spec: AnyEditorCatalogSpec): boolean =>
+  spec.kind === "op" || spec.kind === "batch" || spec.kind === "undo";
+
+/**
+ * Converts a Zod object schema into JSON Schema for WebMCP / JSON manifests.
+ *
+ * Uses Zod v4's built-in `z.toJSONSchema` with `unrepresentable: "any"` so
+ * fields typed as `z.unknown()` (such as rich text content models) serialize
+ * cleanly as `{}`.
+ */
+export const toToolJsonSchema = (schema: z.ZodType): Record<string, unknown> => {
+  const raw = z.toJSONSchema(schema, { unrepresentable: "any" }) as Record<string, unknown>;
+  const { $schema: _metaSchema, ...rest } = raw;
+  return rest;
+};
+
+/**
+ * Builds the WebMCP input JSON Schema for a catalog spec (omitting `layoutUid`,
+ * `sessionKey`, and `idempotencyKey`; adding `intent` and optional `baseRevision`
+ * for write tools).
+ */
+export const toWebMcpJsonSchema = (spec: AnyEditorCatalogSpec): Record<string, unknown> => {
+  if (!isWriteEditorToolSpec(spec)) {
+    return toToolJsonSchema(spec.paramsSchema);
+  }
+  return toToolJsonSchema(WebMcpWriteEnvelopeSchema.extend(spec.paramsSchema.shape));
+};
+
+/** Serializable JSON manifest entry derived from a catalog spec. */
+export type SerializedToolManifestEntry = {
+  name: string;
+  description: string;
+  kind: AnyEditorCatalogSpec["kind"];
+  annotations?: ToolAnnotationSpec;
+  featureGate?: EditorFeatureFlag;
+  inputJsonSchema: Record<string, unknown>;
+};
+
+/**
+ * Exports a JSON-serializable manifest of the tool catalog for documentation,
+ * skill sync, or external inspection.
+ */
+export const exportToolCatalogManifest = (
+  specs: readonly AnyEditorCatalogSpec[],
+  mode: "params" | "webmcp" = "params",
+): SerializedToolManifestEntry[] =>
+  specs.map((spec) => ({
+    name: spec.name,
+    description: spec.description,
+    kind: spec.kind,
+    ...(spec.annotations !== undefined && { annotations: spec.annotations }),
+    ...(spec.featureGate !== undefined && { featureGate: spec.featureGate }),
+    inputJsonSchema:
+      mode === "webmcp" ? toWebMcpJsonSchema(spec) : toToolJsonSchema(spec.paramsSchema),
+  }));

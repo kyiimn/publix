@@ -15,3 +15,4 @@ export * from "./agent/layout-session.schema.js";
 export * from "./agent/layout-op.response.js";
 export * from "./agent/summary.response.js";
 export * from "./agent/limits.js";
+export * from "./agent/tool-catalog.js";
