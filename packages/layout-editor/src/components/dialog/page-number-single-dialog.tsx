@@ -19,6 +19,7 @@ import {
   Input,
   Label,
 } from '@publix/ui';
+import { useEditorFeatures } from '../features/features-context';
 
 /** 다이얼로그가 수정하는 한 페이지의 상태. */
 export type PageNumberSingleTarget = {
@@ -28,6 +29,8 @@ export type PageNumberSingleTarget = {
   pageNumber: number;
   /** 허용 최소 번호(이전 페이지 유효 번호 + 1) — 미만이면 앞쪽 번호 오류. */
   minNumber: number;
+  /** 이 페이지에 지정된 섹션 이름 */
+  sectionName?: string;
 };
 
 type PageNumberSingleDialogProps = {
@@ -37,8 +40,8 @@ type PageNumberSingleDialogProps = {
   onOpenChange: (open: boolean) => void;
   /** 수정 대상 페이지 (닫힘/미선택 시 null). */
   target: PageNumberSingleTarget | null;
-  /** 확인 시 새 번호 전달 (실제 규칙 태움·커밋은 호스트가 수행). */
-  onSubmit: (pageId: string, pageNumber: number) => void;
+  /** 확인 시 새 번호 및 섹션 이름 전달 (실제 규칙 태움·커밋은 호스트가 수행). */
+  onSubmit: (pageId: string, pageNumber: number, sectionName?: string) => void;
 };
 
 /**
@@ -54,12 +57,15 @@ export const PageNumberSingleDialog = ({
   target,
   onSubmit,
 }: PageNumberSingleDialogProps): React.ReactElement => {
+  const { masterPages: masterPagesEnabled } = useEditorFeatures();
   const [value, setValue] = React.useState('');
+  const [sectionName, setSectionName] = React.useState('');
   const [error, setError] = React.useState<string | null>(null);
 
   React.useEffect(() => {
     if (!open || target === null) return;
     setValue(String(target.pageNumber));
+    setSectionName(target.sectionName ?? '');
     setError(null);
   }, [open, target]);
 
@@ -79,15 +85,16 @@ export const PageNumberSingleDialog = ({
       setError('앞쪽 번호는 사용할 수 없습니다. 뒷쪽 번호를 입력해 주세요.');
       return;
     }
-    onSubmit(target.id, parsed);
+    const trimmedSection = sectionName.trim();
+    onSubmit(target.id, parsed, masterPagesEnabled ? (trimmedSection.length > 0 ? trimmedSection : undefined) : undefined);
     onOpenChange(false);
-  }, [target, value, onSubmit, onOpenChange]);
+  }, [target, value, sectionName, masterPagesEnabled, onSubmit, onOpenChange]);
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="sm:max-w-sm">
         <DialogHeader>
-          <DialogTitle>페이지 번호 수정</DialogTitle>
+          <DialogTitle>{masterPagesEnabled ? '페이지 번호 / 섹션 수정' : '페이지 번호 수정'}</DialogTitle>
           <DialogDescription>
             {target !== null
               ? `현재 ${target.pageNumber}면 — 새 번호를 입력하면 이 페이지부터 뒤의 번호가 순서대로 재배열됩니다.`
@@ -114,6 +121,20 @@ export const PageNumberSingleDialog = ({
             className={error !== null ? 'border-destructive' : undefined}
           />
         </div>
+
+        {masterPagesEnabled && (
+          <div className="flex items-center gap-3">
+            <Label htmlFor="page-section-name" className="shrink-0">
+              챕터 / 섹션 이름 (선택)
+            </Label>
+            <Input
+              id="page-section-name"
+              placeholder="예: 제1장 서론"
+              value={sectionName}
+              onChange={(event) => setSectionName(event.target.value)}
+            />
+          </div>
+        )}
 
         {error !== null && <p className="text-sm text-destructive">{error}</p>}
 

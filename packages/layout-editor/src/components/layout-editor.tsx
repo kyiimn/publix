@@ -1,5 +1,6 @@
 import * as React from 'react';
 import {
+  Button,
   cn,
   AlertDialog,
   AlertDialogAction,
@@ -50,6 +51,8 @@ import {
   PageAddDialog,
   PageNumberSingleDialog,
   PageRemoveConfirm,
+  MasterPageDialog,
+  type MasterPageDialogResult,
 } from './dialog';
 import type { PageAddSpec, PageAddDefaults, PageNumberSingleTarget } from './dialog';
 import type { ColumnSetting } from './frame/column-setting';
@@ -66,6 +69,18 @@ import {
   setPageNumber,
   type PageData,
 } from './page/page-edit-ops';
+import {
+  applyMasterToPages,
+  createMasterPage,
+  deleteMasterPage,
+  duplicateMasterPage,
+  overrideMasterFrameOnPage,
+  removeMasterLocalOverrides,
+  setPageSectionName,
+  suggestNextMasterPrefix,
+  updateMasterPage,
+} from './page/master-edit-ops';
+import { buildRowTable, type MasterPageData } from 'layout-element/react';
 import { EditorSidebar, PlaceGunPanel, type EditorSidebarHandle, type PagePaneProps } from './pane';
 import { ZoomBar, type ZoomMode } from './toolbar/zoom-bar';
 import { ThreadStatusChip } from './toolbar/thread-status-chip';
@@ -481,6 +496,12 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
   const [pageAddDefaults, setPageAddDefaults] = React.useState<PageAddDefaults | null>(null);
   /** 단일 페이지 번호 수정 대상 (id·현재 번호·최소 허용 번호). */
   const [pageNumberTarget, setPageNumberTarget] = React.useState<PageNumberSingleTarget | null>(null);
+  const [editingContext, setEditingContext] = React.useState<
+    { kind: 'document' } | { kind: 'master'; masterId: string }
+  >({ kind: 'document' });
+  const [masterDialogState, setMasterDialogState] = React.useState<
+    { mode: 'create' } | { mode: 'edit'; masterId: string } | null
+  >(null);
   /** 제거 확인 대상 (ids·유효 면번호·걸침 경고 여부). */
   const [pendingRemove, setPendingRemove] = React.useState<{
     ids: string[];
@@ -2022,19 +2043,155 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
    * @returns 없음
    * @throws 없음
    */
-  const commitPages = React.useCallback((nextPages: PageData[]): void => {
+  const commitDocument = React.useCallback((nextDoc: DocumentData): void => {
     const element = layoutPageRef.current;
     if (!element) return;
-    const current = readElementDataSafe(element);
-    const next: DocumentData = { ...current, pages: nextPages };
-    applyProgressiveRendering(element, next);
-    element.data = next;
+    applyProgressiveRendering(element, nextDoc);
+    element.data = nextDoc;
     const applied = readElementDataSafe(element);
     lastSyncedElementDataRef.current = applied;
     setDocumentData(applied);
     pushSnapshot(applied);
     onDirtyChange?.();
   }, [readElementDataSafe, pushSnapshot, onDirtyChange]);
+
+  const commitPages = React.useCallback((nextPages: PageData[]): void => {
+    const element = layoutPageRef.current;
+    if (!element) return;
+    const current = readElementDataSafe(element);
+    if (editingContext.kind === 'master') {
+      const cleanedNextPages = nextPages.map((slot) => {
+        const { masterId: _mid, ...rest } = slot;
+        return rest;
+      });
+      const nextMasters = (pageData.masters ?? []).map((m) =>
+        m.id === editingContext.masterId ? { ...m, pages: cleanedNextPages } : m,
+      );
+      const nextDoc: DocumentData = { ...pageData, masters: nextMasters };
+      setDocumentData(nextDoc);
+      const activeMaster = nextMasters.find((m) => m.id === editingContext.masterId);
+      const projectedView: DocumentData = {
+        ...current,
+        pages: cleanedNextPages.map((slot) => ({
+          ...slot,
+          ...(activeMaster?.basedOnMasterId !== undefined && { masterId: activeMaster.basedOnMasterId }),
+        })),
+        masters: nextMasters,
+        ...(activeMaster !== undefined && {
+          _masterVariableContext: {
+            pageNumber: activeMaster.prefix,
+            pageCount: activeMaster.prefix,
+            sectionName: '<섹션 이름>',
+          },
+        }),
+      };
+      applyProgressiveRendering(element, projectedView);
+      element.data = projectedView;
+      lastSyncedElementDataRef.current = nextDoc;
+      pushSnapshot(nextDoc);
+      onDirtyChange?.();
+      return;
+    }
+    const next: DocumentData = { ...current, pages: nextPages };
+    commitDocument(next);
+  }, [readElementDataSafe, editingContext, pageData, commitDocument, pushSnapshot, onDirtyChange]);
+
+  const handleEnterMasterEdit = React.useCallback((masterId: string): void => {
+    const element = layoutPageRef.current;
+    if (!element) return;
+    const currentDoc = editingContext.kind === 'document' ? readElementDataSafe(element) : pageData;
+    const master = currentDoc.masters?.find((m) => m.id === masterId);
+    if (!master) return;
+    if (editingContext.kind === 'document') {
+      setDocumentData(currentDoc);
+    }
+    setEditingContext({ kind: 'master', masterId });
+    const projectedView: DocumentData = {
+      ...currentDoc,
+      pages: master.pages.map((slot) => ({ ...slot, ...(master.basedOnMasterId !== undefined && { masterId: master.basedOnMasterId }) })),
+      ...(master.lockups !== undefined && { lockups: master.lockups }),
+      _masterVariableContext: {
+        pageNumber: master.prefix,
+        pageCount: master.prefix,
+        sectionName: '<섹션 이름>',
+      },
+    };
+    applyProgressiveRendering(element, projectedView);
+    element.data = projectedView;
+  }, [editingContext.kind, readElementDataSafe, pageData]);
+
+  const handleExitMasterEdit = React.useCallback((): void => {
+    if (editingContext.kind !== 'master') return;
+    const element = layoutPageRef.current;
+    if (!element) return;
+    const masterCanvasData = readElementDataSafe(element);
+    const updatedMasters = (pageData.masters ?? []).map((m) => {
+      if (m.id !== editingContext.masterId) return m;
+      const cleanedPages = (masterCanvasData.pages ?? m.pages).map((slot) => {
+        const { masterId: _mid, ...rest } = slot;
+        return rest;
+      });
+      return {
+        ...m,
+        pages: cleanedPages,
+        ...(masterCanvasData.lockups && masterCanvasData.lockups.length > 0 && { lockups: masterCanvasData.lockups }),
+      };
+    });
+    const restoredDoc: DocumentData = { ...pageData, masters: updatedMasters };
+    setEditingContext({ kind: 'document' });
+    commitDocument(restoredDoc);
+  }, [editingContext, pageData, readElementDataSafe, commitDocument]);
+
+  const handleOverrideMasterFrame = React.useCallback((pageId: string, masterOriginId: string): void => {
+    if (editingContext.kind === 'master') return;
+    const element = layoutPageRef.current;
+    if (!element) return;
+    const current = readElementDataSafe(element);
+    const pages = current.pages ?? [];
+    const pageIndex = pages.findIndex((p) => p.id === pageId);
+    if (pageIndex < 0) return;
+    const table = buildRowTable(
+      {
+        width: current.width,
+        height: current.height,
+        spread: current.spreadPages ?? 1,
+        pageStart: current.pageStart ?? 'right',
+      },
+      pages,
+    );
+    let slotPos = 0;
+    for (const entry of table.values()) {
+      if (entry.pageIndex === pageIndex) {
+        slotPos = entry.pos;
+        break;
+      }
+    }
+    const res = overrideMasterFrameOnPage(current, pageId, masterOriginId, slotPos);
+    if (!res) return;
+    commitDocument(res.doc);
+    requestAnimationFrame(() => {
+      editManagerRef.current?.selectLayoutExclusive(res.createdFrameId);
+    });
+  }, [editingContext.kind, readElementDataSafe, commitDocument]);
+
+  const handleOverrideMasterFrameRef = React.useRef(handleOverrideMasterFrame);
+  handleOverrideMasterFrameRef.current = handleOverrideMasterFrame;
+
+  React.useEffect(() => {
+    const manager = editManagerRef.current;
+    if (!manager) return;
+    const onOverrideReq = (event: EditManagerEvent): void => {
+      if (!event.masterOverrideDetail) return;
+      handleOverrideMasterFrameRef.current(
+        event.masterOverrideDetail.pageId,
+        event.masterOverrideDetail.masterOriginId,
+      );
+    };
+    manager.addEventListener('masterOverrideRequest', onOverrideReq);
+    return () => {
+      manager.removeEventListener('masterOverrideRequest', onOverrideReq);
+    };
+  }, [resourcesReady]);
 
   /** 페이지 추가 다이얼로그의 항상-마운트 기본값 (닫힘 상태 폴백). */
   const fallbackAddDefaults = React.useMemo<PageAddDefaults>(
@@ -2088,6 +2245,7 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
       gap: spec.gap,
       paragraphStyle: spec.paragraphStyle,
       textStyle: spec.textStyle,
+      ...(spec.masterId !== undefined && { masterId: spec.masterId }),
       children: [],
     };
     commitPages(insertPage(current.pages ?? [], newPage, activePageIdRef.current));
@@ -2237,24 +2395,23 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
     if (index === -1) return;
     const pageNumber = focusPages[index]?.pageNumber ?? 1;
     const prevEffective = index === 0 ? 0 : (focusPages[index - 1]?.pageNumber ?? 0);
-    setPageNumberTarget({ id: pageId, pageNumber, minNumber: prevEffective + 1 });
+    const sectionName = focusPages[index]?.sectionName;
+    setPageNumberTarget({
+      id: pageId,
+      pageNumber,
+      minNumber: prevEffective + 1,
+      ...(sectionName !== undefined && { sectionName }),
+    });
   }, [focusPages]);
 
-  /**
-   * 단일 페이지 번호 수정 확정 — 순번 규칙을 태운 결과를 커밋한다.
-   *
-   * @param pageId - 수정할 페이지 id
-   * @param pageNumber - 새 면 번호
-   * @returns 없음
-   * @throws 없음
-   */
-  const handlePageNumberConfirm = React.useCallback((pageId: string, pageNumber: number): void => {
+  const handlePageNumberConfirm = React.useCallback((pageId: string, pageNumber: number, sectionName?: string): void => {
     const element = layoutPageRef.current;
     if (!element) return;
     const current = readElementDataSafe(element);
     const result = setPageNumber(current.pages ?? [], pageId, pageNumber);
     if (!result.ok) return;
-    commitPages(result.pages);
+    const withSection = setPageSectionName(result.pages, pageId, sectionName);
+    commitPages(withSection);
   }, [readElementDataSafe, commitPages]);
 
   // 페이지 추가·이동 후 focusPages에 반영되면 포커스·스크롤을 1회 수행한다.
@@ -2468,6 +2625,7 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
                 onThreadLinkSelected={handleThreadLinkSelected}
                 imageStyle={selectionImageStyle}
                 onImageStyleChange={handlePopoverImageStyleChange}
+                onInsertTextVariable={(kind) => { editManagerRef.current?.insertTextVariable(kind); }}
                 imageFrameCount={imageFrameCount}
                 tdStyle={selectionTdStyle}
                 onTdStyleChange={handlePopoverTdStyleChange}
@@ -2498,6 +2656,21 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
               />
             )}
 
+            {!isViewer && editingContext.kind === 'master' && (() => {
+              const activeMaster = (pageData.masters ?? []).find((m) => m.id === editingContext.masterId);
+              if (!activeMaster) return null;
+              return (
+                <div
+                  data-testid="master-edit-banner"
+                  className="flex items-center justify-between border-b bg-indigo-500/10 px-4 py-1.5 text-xs font-medium text-indigo-700 dark:text-indigo-300"
+                >
+                  <span>마스터 페이지 편집 중: {activeMaster.prefix}-{activeMaster.name}</span>
+                  <Button type="button" size="sm" variant="outline" className="h-6 text-xs" onClick={handleExitMasterEdit}>
+                    마스터 편집 종료
+                  </Button>
+                </div>
+              );
+            })()}
             <div className="flex-1 flex min-h-0">
               {!isViewer && (
                 <EditorModeToolbar
@@ -2606,10 +2779,48 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
                     onRemovePages: requestRemovePages,
                     onReorderPages: handleReorderPages,
                     onEditPageNumber: handleEditPageNumber,
+                    masters: pageData.masters ?? [],
+                    editingMasterId: editingContext.kind === 'master' ? editingContext.masterId : null,
+                    onEnterMasterEdit: handleEnterMasterEdit,
+                    onCreateMaster: () => setMasterDialogState({ mode: 'create' }),
+                    onDuplicateMaster: (masterId) => {
+                      const current = editingContext.kind === 'document' && layoutPageRef.current
+                        ? readElementDataSafe(layoutPageRef.current)
+                        : pageData;
+                      const res = duplicateMasterPage(current, masterId);
+                      if (res) commitDocument(res.doc);
+                    },
+                    onEditMasterOptions: (masterId) => setMasterDialogState({ mode: 'edit', masterId }),
+                    onDeleteMaster: (masterId) => {
+                      if (editingContext.kind === 'master' && editingContext.masterId === masterId) {
+                        setEditingContext({ kind: 'document' });
+                      }
+                      const current = editingContext.kind === 'document' && layoutPageRef.current
+                        ? readElementDataSafe(layoutPageRef.current)
+                        : pageData;
+                      commitDocument(deleteMasterPage(current, masterId));
+                    },
+                    onApplyMasterToPages: (pageIds, masterId) => {
+                      if (editingContext.kind === 'master') return;
+                      const current = layoutPageRef.current ? readElementDataSafe(layoutPageRef.current) : pageData;
+                      commitDocument(applyMasterToPages(current, pageIds, masterId));
+                    },
+                    onResetMasterOverrides: (pageIds) => {
+                      if (editingContext.kind === 'master') return;
+                      const current = layoutPageRef.current ? readElementDataSafe(layoutPageRef.current) : pageData;
+                      commitDocument(removeMasterLocalOverrides(current, pageIds));
+                    },
+                    pageOverriddenMap: new Map(
+                      (pageData.pages ?? [])
+                        .filter((p) => p.id && (p.overriddenMasterFrameIds?.length ?? 0) > 0)
+                        .map((p) => [p.id!, true] as const),
+                    ),
                   }}
                   frameTreePane={{
                     activePageId,
                     editorRole: role,
+                    isMasterEditing: editingContext.kind === 'master',
+                    onOverrideMasterFrame: handleOverrideMasterFrame,
                     onDeleteRequest: handleDeleteClick,
                   }}
                 />
@@ -2646,9 +2857,70 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
                 open={pageAddOpen}
                 onOpenChange={setPageAddOpen}
                 defaults={pageAddDefaults ?? fallbackAddDefaults}
+                masters={pageData.masters ?? []}
+                {...(pageData.defaultMasterId !== undefined && { defaultMasterId: pageData.defaultMasterId })}
                 onSubmit={handleAddPage}
               />
             )}
+
+            {!isViewer && masterDialogState !== null && (() => {
+              const masters = pageData.masters ?? [];
+              const editingMaster: MasterPageData | undefined =
+                masterDialogState.mode === 'edit'
+                  ? masters.find((m) => m.id === masterDialogState.masterId)
+                  : undefined;
+              const slot0 = editingMaster?.pages[0];
+              return (
+                <MasterPageDialog
+                  open={true}
+                  onOpenChange={(open) => {
+                    if (!open) setMasterDialogState(null);
+                  }}
+                  mode={masterDialogState.mode}
+                  masters={masters}
+                  initialPrefix={editingMaster?.prefix ?? suggestNextMasterPrefix(masters)}
+                  initialName={editingMaster?.name ?? '마스터'}
+                  {...(editingMaster?.basedOnMasterId !== undefined && { initialBasedOnMasterId: editingMaster.basedOnMasterId })}
+                  initialPageCount={editingMaster ? (editingMaster.pages.length >= 2 ? 2 : 1) : ((pageData.spreadPages ?? 1) >= 2 ? 2 : 1)}
+                  initialGeometry={{
+                    width: slot0?.width ?? pageData.width,
+                    height: slot0?.height ?? pageData.height,
+                    paddingTop: slot0?.paddingTop ?? pageData.paddingTop ?? 0,
+                    paddingRight: slot0?.paddingRight ?? pageData.paddingRight ?? 0,
+                    paddingBottom: slot0?.paddingBottom ?? pageData.paddingBottom ?? 0,
+                    paddingLeft: slot0?.paddingLeft ?? pageData.paddingLeft ?? 0,
+                    columns: slot0?.columns ?? pageData.columns,
+                    gap: slot0?.gap ?? pageData.gap,
+                  }}
+                  {...(editingMaster !== undefined && { editingMasterId: editingMaster.id })}
+                  onSubmit={(result: MasterPageDialogResult) => {
+                    const current = editingContext.kind === 'document' && layoutPageRef.current
+                      ? readElementDataSafe(layoutPageRef.current)
+                      : pageData;
+                    if (masterDialogState.mode === 'create') {
+                      const created = createMasterPage(current, {
+                        prefix: result.prefix,
+                        name: result.name,
+                        ...(result.basedOnMasterId !== null && { basedOnMasterId: result.basedOnMasterId }),
+                        pageCount: result.pageCount,
+                        ...result.geometry,
+                      });
+                      commitDocument(created.doc);
+                    } else {
+                      const updated = updateMasterPage(current, masterDialogState.masterId, {
+                        prefix: result.prefix,
+                        name: result.name,
+                        basedOnMasterId: result.basedOnMasterId,
+                        pageCount: result.pageCount,
+                        geometry: result.geometry,
+                        syncConnectedPages: result.syncConnectedPages,
+                      });
+                      commitDocument(updated);
+                    }
+                  }}
+                />
+              );
+            })()}
 
             {!isViewer && (
               <PageNumberSingleDialog

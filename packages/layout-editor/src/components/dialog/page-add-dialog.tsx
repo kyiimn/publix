@@ -15,8 +15,15 @@ import {
   DialogFooter,
   DialogHeader,
   DialogTitle,
+  Label,
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
 } from '@publix/ui';
-import type { ParagraphStyle, TextStyle } from 'layout-element/react';
+import type { MasterPageData, ParagraphStyle, TextStyle } from 'layout-element/react';
+import { useEditorFeatures } from '../features/features-context';
 import { computeEditableWidth, computeEqualColumnWidths, padColumnWidths } from '../frame/column-setting';
 import { DEFAULT_PARAGRAPH_STYLE_SETTING, DEFAULT_TEXT_STYLE_SETTING } from '../text-style/text-style';
 import { findPresetName } from '../frame/paper-size';
@@ -74,6 +81,7 @@ export type PageAddSpec = {
   gap: number;
   paragraphStyle: ParagraphStyle;
   textStyle: TextStyle;
+  masterId?: string;
 };
 
 /** 페이지 추가 다이얼로그의 초기값(현재 문서 사양). */
@@ -92,6 +100,7 @@ export type PageAddDefaults = {
   gap: number;
   paragraphStyle: ParagraphStyle;
   textStyle: TextStyle;
+  masterId?: string;
 };
 
 type PageAddDialogProps = {
@@ -101,6 +110,10 @@ type PageAddDialogProps = {
   onOpenChange: (open: boolean) => void;
   /** 현재 문서에서 복사할 초기 사양. */
   defaults: PageAddDefaults;
+  /** 문서의 마스터 페이지 목록 (masterPages 피처 활성 시 선택 UI 노출) */
+  masters?: ReadonlyArray<MasterPageData>;
+  /** 기본 적용 마스터 ID */
+  defaultMasterId?: string;
   /** 확인 시 새 페이지 사양을 전달한다. */
   onSubmit: (spec: PageAddSpec) => void;
 };
@@ -119,8 +132,12 @@ export const PageAddDialog = ({
   open,
   onOpenChange,
   defaults,
+  masters,
+  defaultMasterId,
   onSubmit,
 }: PageAddDialogProps): React.ReactElement => {
+  const { masterPages: masterPagesEnabled } = useEditorFeatures();
+  const [selectedMasterId, setSelectedMasterId] = React.useState<string>('__none__');
   const [form, setForm] = React.useState<PageAddFormValues>(() => createInitialValues(defaults));
   const [preset, setPreset] = React.useState<string>(() => findPresetName(defaults.width, defaults.height));
   const [textStyle, setTextStyle] = React.useState<TextStyle>(() => ({
@@ -137,6 +154,33 @@ export const PageAddDialog = ({
   defaultsRef.current = defaults;
   const editableWidth = computeEditableWidth(form.width, form.paddingLeft, form.paddingRight);
 
+  const applyMasterGeometry = React.useCallback((masterId: string) => {
+    if (masterId === '__none__' || !masters) return;
+    const master = masters.find((m) => m.id === masterId);
+    const slot = master?.pages[0];
+    if (!slot) return;
+    const colWidths = Array.isArray(slot.columns)
+      ? slot.columns
+      : computeEqualColumnWidths(
+          computeEditableWidth(slot.width, slot.paddingLeft ?? 0, slot.paddingRight ?? 0),
+          Math.max(1, slot.columns),
+          Array.isArray(slot.gap) ? (slot.gap[0] ?? 0) : slot.gap,
+        );
+    setForm((prev) => ({
+      ...prev,
+      width: slot.width,
+      height: slot.height,
+      paddingTop: slot.paddingTop ?? prev.paddingTop,
+      paddingRight: slot.paddingRight ?? prev.paddingRight,
+      paddingBottom: slot.paddingBottom ?? prev.paddingBottom,
+      paddingLeft: slot.paddingLeft ?? prev.paddingLeft,
+      gap: Array.isArray(slot.gap) ? (slot.gap[0] ?? prev.gap) : slot.gap,
+      columnCount: colWidths.length,
+      columnWidths: colWidths,
+    }));
+    setPreset(findPresetName(slot.width, slot.height));
+  }, [masters]);
+
   React.useEffect(() => {
     if (!open) return;
     const next = defaultsRef.current;
@@ -144,7 +188,14 @@ export const PageAddDialog = ({
     setPreset(findPresetName(next.width, next.height));
     setTextStyle({ ...DEFAULT_TEXT_STYLE_SETTING, ...next.textStyle });
     setParagraphStyle({ ...DEFAULT_PARAGRAPH_STYLE_SETTING, ...next.paragraphStyle });
-  }, [open]);
+    if (masterPagesEnabled && masters && masters.length > 0) {
+      const initialMaster = (defaultMasterId ? masters.find((m) => m.id === defaultMasterId) : undefined) ?? masters[0]!;
+      setSelectedMasterId(initialMaster.id);
+      applyMasterGeometry(initialMaster.id);
+    } else {
+      setSelectedMasterId('__none__');
+    }
+  }, [open, masterPagesEnabled, masters, defaultMasterId, applyMasterGeometry]);
 
   React.useEffect(() => {
     if (!open) return;
@@ -224,11 +275,21 @@ export const PageAddDialog = ({
     [form, textStyle, paragraphStyle],
   );
 
+  const handleMasterSelect = React.useCallback((masterId: string | null) => {
+    const nextId = masterId ?? '__none__';
+    setSelectedMasterId(nextId);
+    applyMasterGeometry(nextId);
+  }, [applyMasterGeometry]);
+
   const handleConfirm = React.useCallback(() => {
     if (validationError !== null) return;
-    onSubmit(buildPageAddSpec(form, textStyle, paragraphStyle));
+    const spec = buildPageAddSpec(form, textStyle, paragraphStyle);
+    onSubmit({
+      ...spec,
+      ...(masterPagesEnabled && selectedMasterId !== '__none__' && { masterId: selectedMasterId }),
+    });
     onOpenChange(false);
-  }, [validationError, form, paragraphStyle, textStyle, onSubmit, onOpenChange]);
+  }, [validationError, form, paragraphStyle, textStyle, masterPagesEnabled, selectedMasterId, onSubmit, onOpenChange]);
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -237,6 +298,32 @@ export const PageAddDialog = ({
           <DialogTitle>페이지 추가</DialogTitle>
           <DialogDescription>새 페이지의 규격과 스타일을 지정합니다.</DialogDescription>
         </DialogHeader>
+
+        {masterPagesEnabled && masters && masters.length > 0 && (
+          <div className="flex items-center gap-3 pb-1">
+            <Label className="shrink-0">적용할 마스터</Label>
+            <Select value={selectedMasterId} onValueChange={handleMasterSelect}>
+              <SelectTrigger className="w-56">
+                <SelectValue>
+                  {selectedMasterId === '__none__'
+                    ? '[없음]'
+                    : (() => {
+                        const found = masters.find((m) => m.id === selectedMasterId);
+                        return found ? `${found.prefix}-${found.name}` : '[없음]';
+                      })()}
+                </SelectValue>
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="__none__">[없음]</SelectItem>
+                {masters.map((m) => (
+                  <SelectItem key={m.id} value={m.id}>
+                    {m.prefix}-{m.name}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </div>
+        )}
 
         <div className="grid grid-cols-[2fr_3fr] gap-6 py-2">
           <PageAddForm

@@ -25,7 +25,8 @@ import {
 import { useUnits } from '../../contexts/unit-context';
 import { getShortcutMetricSteps } from '../../lib/units';
 import { styleNamesEqual } from '../util/layout-editor-utils';
-import { DEFAULT_FONT_SIZE, type TextStyle, type ParagraphStyle, type TextAlign, type VerticalAlign } from 'layout-element/react';
+import { DEFAULT_FONT_SIZE, type TextStyle, type ParagraphStyle, type TextAlign, type VerticalAlign, type TextVariableKind } from 'layout-element/react';
+import { useEditorFeatures } from '../features/features-context';
 import {
   FormatAlignCenter,
   FormatAlignJustify,
@@ -55,7 +56,7 @@ import {
   SpaceBeforeIcon,
   WordWrapIcon,
 } from '../../icons';
-import { BoldIcon, Strikethrough, TypeOutline, Underline, X } from 'lucide-react';
+import { BoldIcon, Hash, Strikethrough, TypeOutline, Underline, X } from 'lucide-react';
 
 const TEXT_ALIGN_OPTIONS: { value: TextAlign; label: string; icon: React.ReactElement; }[] = [
   { value: 'justify', label: '양쪽정렬', icon: <FormatAlignJustify fontSize="small" /> },
@@ -254,6 +255,8 @@ type TextStyleRibbonGroupProps = {
   onCharacterStyleNameChange: (name: string | null) => void;
   /** Select 드롭다운 닫힘 시 편집 포커스 복원 콜백. 미지정 시 복원하지 않는다. */
   onSelectClose?: () => void;
+  /** 동적 텍스트 변수 토큰 삽입 콜백 (`masterPages` 피처 활성 시 노출). */
+  onInsertTextVariable?: (kind: TextVariableKind) => void;
 };
 
 const TextStyleRibbonGroupImpl = ({
@@ -277,7 +280,9 @@ const TextStyleRibbonGroupImpl = ({
   characterStyleDisabled,
   onCharacterStyleNameChange,
   onSelectClose,
+  onInsertTextVariable,
 }: TextStyleRibbonGroupProps): React.ReactElement => {
+  const { masterPages: masterPagesEnabled } = useEditorFeatures();
   const unitContext = useUnits();
   const textStyleDisabled = textStyleProp === undefined;
   const paragraphStyleDisabled = paragraphStyleProp === undefined;
@@ -984,6 +989,31 @@ const buildStyleComboModel = (
           />
           <TooltipContent>워드랩 (영문·숫자 단위 줄바꿈)</TooltipContent>
         </Tooltip>
+        {masterPagesEnabled && onInsertTextVariable && (
+          <DropdownMenu>
+            <DropdownMenuTrigger
+              render={(props) => (
+                <RibbonLargeButton
+                  {...props}
+                  icon={<Hash className="size-5" />}
+                  label="변수 삽입"
+                  onMouseDown={preventFocus}
+                />
+              )}
+            />
+            <DropdownMenuContent align="start">
+              <DropdownMenuItem onSelect={() => onInsertTextVariable('pageNumber')}>
+                현재 페이지 번호 (#)
+              </DropdownMenuItem>
+              <DropdownMenuItem onSelect={() => onInsertTextVariable('pageCount')}>
+                전체 페이지 수 (##)
+              </DropdownMenuItem>
+              <DropdownMenuItem onSelect={() => onInsertTextVariable('sectionName')}>
+                챕터/섹션 이름 (§)
+              </DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenu>
+        )}
       </RibbonGroup>
     </>
   );

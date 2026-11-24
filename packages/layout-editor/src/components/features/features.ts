@@ -9,16 +9,18 @@ export type LayoutEditorFeatures = {
   crossPageSpan?: boolean;
   /** 재단 여백(bleed) 편집 UI — 면설정/면추가 다이얼로그 bleed 섹션·미리보기 밴드. */
   bleed?: boolean;
+  /** 마스터 페이지(Parent Page) 및 동적 텍스트 변수 토큰 UI */
+  masterPages?: boolean;
 };
 
-/** 신문편집 프로파일 — DTP용 페이지·걸침·bleed 기능 OFF. */
-export const NEWSPAPER_PROFILE: LayoutEditorFeatures = { pages: false, crossPageSpan: false, bleed: false };
+/** 신문편집 프로파일 — DTP용 페이지·걸침·bleed·마스터 기능 OFF. */
+export const NEWSPAPER_PROFILE: LayoutEditorFeatures = { pages: false, crossPageSpan: false, bleed: false, masterPages: false };
 
 /** DTP 프로파일 — 전체 기능 ON. */
-export const DTP_PROFILE: LayoutEditorFeatures = { pages: true, crossPageSpan: true, bleed: true };
+export const DTP_PROFILE: LayoutEditorFeatures = { pages: true, crossPageSpan: true, bleed: true, masterPages: true };
 
 /** 기본값 — 현행 동작 유지(전부 ON). 호스트가 프로파일을 명시 전달할 때까지의 하위호환 기본값이다. */
-export const DEFAULT_FEATURES: LayoutEditorFeatures = { pages: true, crossPageSpan: true, bleed: true };
+export const DEFAULT_FEATURES: LayoutEditorFeatures = { pages: true, crossPageSpan: true, bleed: true, masterPages: true };
 
 /**
  * 수신 features를 기본값과 병합해 확정 피처 집합을 만든다 — 유일한 병합 지점.

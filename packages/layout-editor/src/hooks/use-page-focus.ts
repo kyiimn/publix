@@ -109,7 +109,7 @@ export const usePageFocus = ({
   const selectionAnchorRef = React.useRef<string | null>(null);
   const initialPageFocusRef = React.useRef(initialPageFocus);
 
-  const pages = React.useMemo<PageListItem[]>(() => toPageListItems(pageData.pages), [pageData]);
+  const pages = React.useMemo<PageListItem[]>(() => toPageListItems(pageData.pages, pageData.masters), [pageData]);
 
   const applyFocusFromElement = React.useCallback((page: LayoutPageElement): void => {
     setFocus((prev) => {

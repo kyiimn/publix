@@ -209,10 +209,18 @@ export const inlineImages = async (
 ): Promise<{ pageData: DocumentData; realImages: Map<string, RealImageInfo> }> => {
   const realImages = new Map<string, RealImageInfo>();
 
-  const pages = normalizeDocumentData(pageData).pages ?? [];
+  const normalized = normalizeDocumentData(pageData);
+  const pages = normalized.pages ?? [];
   for (const page of pages) {
     for (const image of collectPageImageNodes(page)) {
       await processImageData(image, companyUid, realImages);
+    }
+  }
+  for (const master of normalized.masters ?? []) {
+    for (const slot of master.pages) {
+      for (const image of collectPageImageNodes(slot)) {
+        await processImageData(image, companyUid, realImages);
+      }
     }
   }
 

@@ -583,4 +583,36 @@ describe('잠금 토글 대상 파생 (layout-editor-utils.applyRoleToDocumentDa
     expect(lockupNode.lockForced).toBe(true);
     expect(lockupNode.draggable).toBe(false);
   });
+
+  it('마스터가 적용된 페이지에서 master-inherited 노드를 파생한다', () => {
+    const pageData = documentOf([
+      { ...page('p1', 1, [frame({ id: 'local-1' })]), masterId: 'm1' },
+    ]);
+    pageData.masters = [
+      {
+        id: 'm1',
+        prefix: 'A',
+        name: '마스터',
+        pages: [
+          {
+            width: 210,
+            height: 297,
+            columns: 2,
+            gap: 5,
+            paragraphStyle: {},
+            textStyle: {},
+            children: [frame({ id: 'master-f1' })],
+          },
+        ],
+      },
+    ];
+    const model = modelOf(pageData, 'p1');
+    const inherited = model.roots.find((r) => r.kind === 'master-inherited');
+    expect(inherited).toBeDefined();
+    expect(inherited?.masterOriginId).toBe('master-f1');
+    expect(inherited?.masterPrefix).toBe('A');
+    expect(inherited?.lock).toBe(true);
+    expect(inherited?.lockForced).toBe(true);
+    expect(inherited?.draggable).toBe(false);
+  });
 });

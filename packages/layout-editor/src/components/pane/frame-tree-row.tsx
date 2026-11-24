@@ -42,6 +42,8 @@ export type FrameTreeRowProps = {
   onToggleVisible: (node: FrameTreeNode) => void;
   /** 잠금 토글 — 강제 잠금(`lockForced`) 프레임은 호출하지 않는다 */
   onToggleLock: (node: FrameTreeNode) => void;
+  /** 마스터 상속 프레임 잠금 해제(Override) 요청 */
+  onOverrideMasterFrame?: (node: FrameTreeNode) => void;
   /** §9.3 상태머신 진입 — 페인이 상태를 소유, 행은 이벤트만 보고 */
   onPointerDown: (node: FrameTreeNode, event: React.PointerEvent) => void;
   registerRef: (frameId: string, element: HTMLElement | null) => void;
@@ -78,6 +80,7 @@ export const FrameTreeRow = ({
   onDelete,
   onToggleVisible,
   onToggleLock,
+  onOverrideMasterFrame,
   onPointerDown,
   registerRef,
 }: FrameTreeRowProps): React.ReactElement => {
@@ -218,6 +221,11 @@ export const FrameTreeRow = ({
         {spanBadge !== null && (
           <span className={cn(BADGE_CLASS, 'rounded-xs bg-muted px-1 py-0.5')}>{spanBadge}</span>
         )}
+        {node.kind === 'master-inherited' && (
+          <span className={cn(BADGE_CLASS, 'rounded-xs bg-indigo-500/15 text-indigo-600 dark:text-indigo-400 px-1 py-0.5')}>
+            {node.masterPrefix ?? 'M'}-마스터
+          </span>
+        )}
         {node.kind === 'lockup' && (
           <span className={cn(BADGE_CLASS, 'tabular-nums')} title="묶음 멤버 수">
             {node.children.length}
@@ -226,7 +234,20 @@ export const FrameTreeRow = ({
       </span>
 
       <span className="flex items-center justify-center">
-        {!node.lock && (
+        {node.kind === 'master-inherited' && onOverrideMasterFrame ? (
+          <button
+            type="button"
+            aria-label="마스터 항목 잠금 해제"
+            title="마스터 항목 잠금 해제 (이 페이지에서 개별 수정)"
+            onClick={(e) => {
+              e.stopPropagation();
+              onOverrideMasterFrame(node);
+            }}
+            className="flex size-5 items-center justify-center text-indigo-600 dark:text-indigo-400 opacity-70 transition-opacity hover:opacity-100 focus-visible:opacity-100"
+          >
+            <UnlockIcon className="size-3.5" />
+          </button>
+        ) : !node.lock ? (
           <button
             type="button"
             aria-label="삭제"
@@ -235,7 +256,7 @@ export const FrameTreeRow = ({
           >
             <DeleteIcon className="size-3.5" />
           </button>
-        )}
+        ) : null}
       </span>
     </div>
   );

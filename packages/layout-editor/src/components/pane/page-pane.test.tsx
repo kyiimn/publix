@@ -119,3 +119,45 @@ describe('PagePane 드래그 어포던스', () => {
     firePointer(window, 'pointerup', { clientX: 12, clientY: 10, button: 0 });
   });
 });
+
+describe('PagePane 마스터 페이지 UI', () => {
+  it('마스터 스트립과 페이지 셀의 masterPrefix 배지 및 sectionName 마커를 렌더한다', () => {
+    const pagesWithMaster: PageListItem[] = [
+      { id: 'p1', pageNumber: 1, width: 100, height: 141, masterPrefix: 'A', sectionName: '제1장' },
+      { id: 'p2', pageNumber: 2, width: 100, height: 141 },
+    ];
+    const { container } = render(
+      <PagePane
+        pages={pagesWithMaster}
+        spreadPages={1}
+        pageStart="left"
+        onSpreadPagesChange={(): void => undefined}
+        outputMode="pages"
+        onOutputModeChange={(): void => undefined}
+        ghostAspect={1.41}
+        activePageId="p1"
+        selectedPageIds={['p1']}
+        mode="auto"
+        onModeChange={(): void => undefined}
+        onPageClick={(): void => undefined}
+        onPageDoubleClick={(): void => undefined}
+        masters={[
+          {
+            id: 'm1',
+            prefix: 'A',
+            name: '기본 마스터',
+            pages: [{ width: 100, height: 141, columns: 2, gap: 5, paragraphStyle: {}, textStyle: {} }],
+          },
+        ]}
+      />,
+    );
+
+    expect(container.querySelector('[data-testid="master-pages-section"]')).not.toBeNull();
+    expect(container.textContent).toContain('A-기본 마스터');
+    const p1Cell = getCell(container, 'p1');
+    expect(p1Cell.querySelector('[data-testid="page-master-badge"]')?.textContent).toBe('A');
+    expect(p1Cell.querySelector('[data-testid="page-section-marker"]')?.textContent).toBe('§');
+    const p2Cell = getCell(container, 'p2');
+    expect(p2Cell.querySelector('[data-testid="page-master-badge"]')).toBeNull();
+  });
+});

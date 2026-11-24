@@ -2,6 +2,8 @@ import * as React from 'react';
 import { createPortal } from 'react-dom';
 import { Button, cn, Label, Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@publix/ui';
 import { Minus, Plus } from 'lucide-react';
+import type { MasterPageData } from 'layout-element/react';
+import { useEditorFeatures } from '../features/features-context';
 import {
   PAGE_FOCUS_MODE_OPTIONS,
   buildPageStripRows,
@@ -56,6 +58,26 @@ export type PagePaneProps = {
   onReorderPages?: (orderedPageIds: string[], draggedPageId: string) => void;
   /** 단일 페이지 면 번호 수정 다이얼로그 열기 핸들러 (우클릭 메뉴에서 호출). */
   onEditPageNumber?: (pageId: string) => void;
+  /** 문서의 마스터 페이지 목록 */
+  masters?: ReadonlyArray<MasterPageData>;
+  /** 현재 마스터 편집 중인 마스터 ID (없으면 null) */
+  editingMasterId?: string | null;
+  /** 마스터 편집 모드 진입 핸들러 */
+  onEnterMasterEdit?: (masterId: string) => void;
+  /** 새 마스터 생성 다이얼로그 열기 핸들러 */
+  onCreateMaster?: () => void;
+  /** 마스터 복제 핸들러 */
+  onDuplicateMaster?: (masterId: string) => void;
+  /** 마스터 옵션 수정 다이얼로그 열기 핸들러 */
+  onEditMasterOptions?: (masterId: string) => void;
+  /** 마스터 삭제 핸들러 */
+  onDeleteMaster?: (masterId: string) => void;
+  /** 마스터를 지정된 페이지들에 적용/해제(null)하는 핸들러 */
+  onApplyMasterToPages?: (pageIds: string[], masterId: string | null) => void;
+  /** 마스터 로컬 수정(Override) 초기화 핸들러 */
+  onResetMasterOverrides?: (pageIds: string[]) => void;
+  /** 페이지별 로컬 Override 보유 여부 맵 */
+  pageOverriddenMap?: ReadonlyMap<string, boolean>;
 };
 
 /** 셀 클릭 수정자 — InDesign Pages panel 관례(클릭 단일 선택, Ctrl 토글, Shift 범위). */
@@ -101,6 +123,7 @@ const PageCell = ({
   onDoubleClick,
   onPointerDown,
   onContextMenu,
+  onMasterDrop,
   dropIndicator,
   registerRef,
   registerGhostRef,
@@ -115,10 +138,12 @@ const PageCell = ({
   onDoubleClick: () => void;
   onPointerDown: (event: React.PointerEvent<HTMLButtonElement>) => void;
   onContextMenu: (event: React.MouseEvent<HTMLButtonElement>) => void;
+  onMasterDrop?: (masterId: string | null) => void;
   dropIndicator: 'before' | 'after' | null;
   registerRef: (pageId: string, element: HTMLButtonElement | null) => void;
   registerGhostRef: (key: string, element: HTMLDivElement | null) => void;
 }): React.ReactElement | null => {
+  const [masterDragOver, setMasterDragOver] = React.useState(false);
   if (cell === null) {
     const height = Math.max(1, CELL_WIDTH_PX * aspect);
     return (
@@ -131,17 +156,40 @@ const PageCell = ({
     );
   }
   const height = Math.max(1, CELL_WIDTH_PX * (cell.height / cell.width));
+  const titleText = cell.sectionName
+    ? `${cell.pageNumber}면 (${cell.sectionName}) — 클릭: 선택, 더블클릭: 화면 이동`
+    : `${cell.pageNumber}면 — 클릭: 선택, 더블클릭: 화면 이동`;
   return (
     <button
       type="button"
       ref={(element): void => registerRef(cell.id, element)}
       data-page-id={cell.id}
-      title={`${cell.pageNumber}면 — 클릭: 선택, 더블클릭: 화면 이동`}
+      title={titleText}
       onPointerDown={onPointerDown}
       onClick={(event): void => onClick({ ctrl: event.ctrlKey || event.metaKey, shift: event.shiftKey })}
       onDoubleClick={(): void => onDoubleClick()}
       onContextMenu={onContextMenu}
-      className="relative rounded-none p-0 focus-visible:outline-1 focus-visible:outline-ring"
+      onDragOver={(event) => {
+        if (!onMasterDrop) return;
+        if (event.dataTransfer.types.includes('application/x-publix-master-id')) {
+          event.preventDefault();
+          setMasterDragOver(true);
+        }
+      }}
+      onDragLeave={() => setMasterDragOver(false)}
+      onDrop={(event) => {
+        setMasterDragOver(false);
+        if (!onMasterDrop) return;
+        if (event.dataTransfer.types.includes('application/x-publix-master-id')) {
+          event.preventDefault();
+          const droppedMasterId = event.dataTransfer.getData('application/x-publix-master-id');
+          onMasterDrop(droppedMasterId.length > 0 ? droppedMasterId : null);
+        }
+      }}
+      className={cn(
+        'relative rounded-none p-0 focus-visible:outline-1 focus-visible:outline-ring',
+        masterDragOver && 'ring-2 ring-indigo-500',
+      )}
     >
       {/* 삽입선 = foreground(포커스 bg-primary와 분리) + halo(var(--background))로 윤곽 유지 — 계약 상세는 PageCell JSDoc. */}
       {dropIndicator !== null && (
@@ -156,7 +204,7 @@ const PageCell = ({
       )}
       <span
         className={cn(
-          'flex items-center justify-center text-[10px] leading-none font-medium tabular-nums transition-colors',
+          'relative flex items-center justify-center text-[10px] leading-none font-medium tabular-nums transition-colors',
           active
             ? 'border border-primary bg-primary text-primary-foreground'
             : selected
@@ -166,6 +214,22 @@ const PageCell = ({
         )}
         style={{ width: `${CELL_WIDTH_PX}px`, height: `${height}px` }}
       >
+        {cell.masterPrefix && (
+          <span
+            data-testid="page-master-badge"
+            className="pointer-events-none absolute top-0.5 left-0.5 text-[8px] font-bold leading-none opacity-80"
+          >
+            {cell.masterPrefix}
+          </span>
+        )}
+        {cell.sectionName && (
+          <span
+            data-testid="page-section-marker"
+            className="pointer-events-none absolute top-0.5 right-0.5 text-[8px] leading-none text-indigo-500"
+          >
+            §
+          </span>
+        )}
         {cell.pageNumber}
       </span>
     </button>
@@ -233,7 +297,19 @@ export const PagePane = ({
   onRemovePages,
   onReorderPages,
   onEditPageNumber,
+  masters = [],
+  editingMasterId = null,
+  onEnterMasterEdit,
+  onCreateMaster,
+  onDuplicateMaster,
+  onEditMasterOptions,
+  onDeleteMaster,
+  onApplyMasterToPages,
+  onResetMasterOverrides,
+  pageOverriddenMap,
 }: PagePaneProps): React.ReactElement => {
+  const { masterPages: masterPagesEnabled } = useEditorFeatures();
+  const [masterContextMenu, setMasterContextMenu] = React.useState<{ masterId: string; x: number; y: number } | null>(null);
   const modeItems = React.useMemo(
     () => PAGE_FOCUS_MODE_OPTIONS.map((option) => ({ value: option.value, label: option.label })),
     [],
@@ -501,13 +577,144 @@ export const PagePane = ({
     }
     if (typeof onEditPageNumber === 'function') {
       items.push({ type: 'separator' });
-      items.push({ type: 'item', label: '페이지 번호 수정', onSelect: (): void => { setContextMenu(null); onEditPageNumber(pageId); } });
+      items.push({
+        type: 'item',
+        label: masterPagesEnabled ? '페이지 번호 / 섹션 수정...' : '페이지 번호 수정',
+        onSelect: (): void => { setContextMenu(null); onEditPageNumber(pageId); },
+      });
+    }
+    if (masterPagesEnabled && typeof onApplyMasterToPages === 'function') {
+      items.push({ type: 'separator' });
+      items.push({
+        type: 'item',
+        label: '마스터 해제 ([없음])',
+        onSelect: (): void => { setContextMenu(null); onApplyMasterToPages([pageId], null); },
+      });
+      for (const m of masters) {
+        items.push({
+          type: 'item',
+          label: `마스터 적용: ${m.prefix}-${m.name}`,
+          onSelect: (): void => { setContextMenu(null); onApplyMasterToPages([pageId], m.id); },
+        });
+      }
+      if (typeof onResetMasterOverrides === 'function' && pageOverriddenMap?.get(pageId)) {
+        items.push({
+          type: 'item',
+          label: '마스터 로컬 수정 초기화',
+          onSelect: (): void => { setContextMenu(null); onResetMasterOverrides([pageId]); },
+        });
+      }
     }
     return items;
-  }, [contextMenu, onAddPage, onRemovePages, onEditPageNumber, pages]);
+  }, [contextMenu, onAddPage, onRemovePages, onEditPageNumber, pages, masterPagesEnabled, masters, onApplyMasterToPages, onResetMasterOverrides, pageOverriddenMap]);
+
+  const masterContextMenuItems = React.useMemo<ContextMenuItemDescriptor[]>(() => {
+    if (masterContextMenu === null) return [];
+    const mId = masterContextMenu.masterId;
+    const items: ContextMenuItemDescriptor[] = [];
+    if (typeof onEnterMasterEdit === 'function') {
+      items.push({ type: 'item', label: '마스터 편집', onSelect: (): void => { setMasterContextMenu(null); onEnterMasterEdit(mId); } });
+    }
+    if (typeof onCreateMaster === 'function') {
+      items.push({ type: 'item', label: '새 마스터...', onSelect: (): void => { setMasterContextMenu(null); onCreateMaster(); } });
+    }
+    if (typeof onDuplicateMaster === 'function') {
+      items.push({ type: 'item', label: '마스터 복제', onSelect: (): void => { setMasterContextMenu(null); onDuplicateMaster(mId); } });
+    }
+    if (typeof onEditMasterOptions === 'function') {
+      items.push({ type: 'item', label: '마스터 옵션...', onSelect: (): void => { setMasterContextMenu(null); onEditMasterOptions(mId); } });
+    }
+    if (typeof onApplyMasterToPages === 'function' && selectedPageIds.length > 0) {
+      items.push({ type: 'separator' });
+      items.push({
+        type: 'item',
+        label: '선택한 페이지에 마스터 적용',
+        onSelect: (): void => { setMasterContextMenu(null); onApplyMasterToPages([...selectedPageIds], mId); },
+      });
+    }
+    if (typeof onDeleteMaster === 'function') {
+      items.push({ type: 'separator' });
+      items.push({ type: 'item', label: '마스터 삭제', destructive: true, onSelect: (): void => { setMasterContextMenu(null); onDeleteMaster(mId); } });
+    }
+    return items;
+  }, [masterContextMenu, onEnterMasterEdit, onCreateMaster, onDuplicateMaster, onEditMasterOptions, onApplyMasterToPages, onDeleteMaster, selectedPageIds]);
 
   return (
     <div className="flex h-full flex-col gap-3 p-3">
+      {masterPagesEnabled && (
+        <div className="flex flex-col gap-1.5 border-b pb-2" data-testid="master-pages-section">
+          <div className="flex items-center justify-between">
+            <Label className="text-xs font-medium text-muted-foreground">마스터 페이지</Label>
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon"
+              className="size-6"
+              title="새 마스터 추가"
+              aria-label="새 마스터 추가"
+              onClick={onCreateMaster}
+              disabled={typeof onCreateMaster !== 'function'}
+            >
+              <Plus className="size-3.5" />
+            </Button>
+          </div>
+          <div className="flex flex-col gap-1 max-h-36 overflow-y-auto">
+            <div
+              draggable
+              onDragStart={(e) => {
+                e.dataTransfer.setData('application/x-publix-master-id', '');
+                e.dataTransfer.effectAllowed = 'copy';
+              }}
+              className="flex items-center gap-2 rounded px-1.5 py-1 text-xs hover:bg-muted cursor-grab select-none"
+              title="페이지로 드래그하여 마스터 적용 해제"
+            >
+              <span className="inline-flex h-5 w-4 items-center justify-center border border-dashed border-muted-foreground/50 text-[9px] text-muted-foreground">
+                ∅
+              </span>
+              <span className="truncate text-muted-foreground">[없음]</span>
+            </div>
+            {masters.map((master) => {
+              const isEditing = editingMasterId === master.id;
+              return (
+                <button
+                  key={master.id}
+                  type="button"
+                  draggable
+                  onDragStart={(e) => {
+                    e.dataTransfer.setData('application/x-publix-master-id', master.id);
+                    e.dataTransfer.effectAllowed = 'copy';
+                  }}
+                  onDoubleClick={() => onEnterMasterEdit?.(master.id)}
+                  onContextMenu={(e) => {
+                    e.preventDefault();
+                    setMasterContextMenu({ masterId: master.id, x: e.clientX, y: e.clientY });
+                  }}
+                  className={cn(
+                    'flex items-center gap-2 rounded px-1.5 py-1 text-left text-xs transition-colors select-none',
+                    isEditing ? 'bg-indigo-500/15 text-indigo-700 dark:text-indigo-300 font-medium' : 'hover:bg-muted',
+                  )}
+                  title="더블클릭: 마스터 편집, 드래그: 페이지에 적용"
+                >
+                  <span className="flex items-center gap-0.5 shrink-0">
+                    {master.pages.map((_, idx) => (
+                      <span
+                        key={idx}
+                        className={cn(
+                          'inline-flex h-5 w-4 items-center justify-center border text-[9px] font-semibold',
+                          isEditing ? 'border-indigo-500 bg-indigo-500 text-white' : 'border-border bg-background',
+                        )}
+                      >
+                        {master.prefix}
+                      </span>
+                    ))}
+                  </span>
+                  <span className="truncate">{master.prefix}-{master.name}</span>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      )}
       <div className="flex flex-col gap-1.5">
         <Label className="text-xs font-medium text-muted-foreground">페이지 포커스 추적 방식</Label>
         <Select
@@ -645,6 +852,11 @@ export const PagePane = ({
                     onContextMenu={(event): void => {
                       if (cell !== null) handleCellContextMenu(cell.id, event);
                     }}
+                    onMasterDrop={
+                      cell !== null && onApplyMasterToPages
+                        ? (masterId): void => onApplyMasterToPages([cell.id], masterId)
+                        : undefined
+                    }
                   />
                 ))}
               </div>
@@ -670,6 +882,12 @@ export const PagePane = ({
         anchorRect={contextMenu !== null ? new DOMRect(contextMenu.x, contextMenu.y, 0, 0) : null}
         items={contextMenuItems}
         onClose={(): void => setContextMenu(null)}
+      />
+      <EditorContextMenu
+        open={masterContextMenu !== null}
+        anchorRect={masterContextMenu !== null ? new DOMRect(masterContextMenu.x, masterContextMenu.y, 0, 0) : null}
+        items={masterContextMenuItems}
+        onClose={(): void => setMasterContextMenu(null)}
       />
     </div>
   );

@@ -390,6 +390,12 @@ export const extractPostData = async (options: ExtractPostDataOptions): Promise<
   // ③ stories 체인의 크로스 페이지 텍스트 분배 — 체인 후보가 없으면 no-op라
   //    기존(무스레드) 문서의 출력은 전환 전과 동일하다.
   docEngine.layout();
+  // ③′ 마스터 슬롯의 인라인 이미지 data URI는 docEngine.layout()에서 모든 일반 페이지 투영이 끝난 뒤 일괄 해제한다.
+  for (const master of doc.masters ?? []) {
+    for (const slot of master.pages) {
+      releaseInlinedImageUris(slot);
+    }
+  }
   // ④ 스레드 분배가 프레임 엔진에 남긴 pending 변경을 커밋한다 —
   //    printPostData는 dirty 상태에서 DirtyPendingError를 throw한다.
   docEngine.ensureCommitted();

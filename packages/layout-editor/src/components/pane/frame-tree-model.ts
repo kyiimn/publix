@@ -1,4 +1,9 @@
-import { resolvePageEffectiveNumbers } from 'layout-element/react';
+import {
+  Z_INDEX_MASTER_OVERLAY_BASE,
+  buildRowTable,
+  projectMasterFramesForPage,
+  resolvePageEffectiveNumbers,
+} from 'layout-element/react';
 import type {
   CrossPageInboundEntry,
   DocumentData,
@@ -28,7 +33,7 @@ import {
  */
 
 /** 트리 행 종류. */
-export type FrameRowKind = 'frame' | 'lockup' | 'span-inbound';
+export type FrameRowKind = 'frame' | 'lockup' | 'span-inbound' | 'master-inherited';
 
 /** 아이콘 판별용 콘텐츠 타입 (R3). */
 export type FrameTreeContentType = 'text-frame' | 'image' | 'table' | 'container' | 'empty';
@@ -73,6 +78,10 @@ export type FrameTreeNode = {
   destCount?: number;
   /** span-inbound 전용 — 소유 면 번호 */
   ownerPageNumber?: number;
+  /** master-inherited 전용 — 원본 마스터 프레임 id */
+  masterOriginId?: string;
+  /** master-inherited 전용 — 적용된 마스터 접두사 */
+  masterPrefix?: string;
   /** DnD 드래그/앵커 가능 유닛 여부 */
   draggable: boolean;
   children: FrameTreeNode[];
@@ -102,6 +111,8 @@ export type BuildFrameTreeModelInput = {
   inbound: readonly CrossPageInboundEntry[];
   /** 편집 모드 — 강제 잠금 판정 정책. 없으면 강제 잠금 없음 */
   editorRole?: LayoutEditorRole;
+  /** 마스터 편집 모드 여부 (true이면 마스터 상속 노드를 중복 파생하지 않음) */
+  isMasterEditing?: boolean;
 };
 
 /** 강제 잠금 정책 — 편집 모드에서 파생한 순수 판정기. */
@@ -668,9 +679,64 @@ export const buildFrameTreeModel = (input: BuildFrameTreeModelInput): FrameTreeM
       frameState.get(entry.frameId) ?? { visible: true, locked: false, lockForced: false },
     ));
 
+  const masterNodes: FrameTreeNode[] = [];
+  if (!input.isMasterEditing && page.masterId && pageData?.masters && pageData.masters.length > 0) {
+    const table = buildRowTable(
+      {
+        width: pageData.width,
+        height: pageData.height,
+        spread: pageData.spreadPages ?? 1,
+        pageStart: pageData.pageStart ?? 'right',
+      },
+      pages,
+    );
+    const slotPos = table.get(pageNumber)?.pos ?? 0;
+    const projected = projectMasterFramesForPage({
+      pageId,
+      masterId: page.masterId,
+      overriddenMasterFrameIds: page.overriddenMasterFrameIds,
+      slotPos,
+      masters: pageData.masters,
+    });
+    const masterPrefix = pageData.masters.find((m) => m.id === page.masterId)?.prefix ?? 'M';
+    projected.forEach((pf, idx) => {
+      const children = pf.children;
+      let contentType: FrameTreeContentType = 'empty';
+      if (Array.isArray(children) && children.length > 0) contentType = 'container';
+      else if (children && !Array.isArray(children)) {
+        if (children.type === 'text-frame' || children.type === 'text') contentType = 'text-frame';
+        else if (children.type === 'image') contentType = 'image';
+        else if (children.type === 'table') contentType = 'table';
+      }
+      const node: FrameTreeNode = {
+        kind: 'master-inherited',
+        frameId: pf.id ?? `master-${idx}`,
+        parentId: pageId,
+        frameData: pf,
+        contentType,
+        label: CONTENT_TYPE_LABEL[contentType],
+        role: pf.role ?? 'none',
+        renderZ: pf.masterLayer === 'overlay' ? Z_INDEX_MASTER_OVERLAY_BASE + (pf.zIndex ?? 0) : (pf.zIndex ?? 0),
+        domIndex: -1000 + idx,
+        lock: true,
+        lockForced: true,
+        visible: pf.visible !== false,
+        rotation: pf.rotation ?? 0,
+        crossPageOwner: false,
+        ...(pf.masterOriginId !== undefined && { masterOriginId: pf.masterOriginId }),
+        masterPrefix,
+        draggable: false,
+        children: [],
+        subtreeSig: '',
+      };
+      node.subtreeSig = computeSubtreeSig(node);
+      masterNodes.push(node);
+    });
+  }
+
   return {
     focusedPageId: page.id ?? focusedPageId,
-    roots: [...roots, ...inboundNodes].sort(compareNodes),
+    roots: [...roots, ...inboundNodes, ...masterNodes].sort(compareNodes),
   };
 };
 

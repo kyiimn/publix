@@ -153,6 +153,7 @@ export type UseEditorContextMenuOptions = {
   ensureSpreadMounted?: (pageId: string) => void;
   /** 문단 id → 소속 페이지 id 해석 함수 (스레드 체인 이동 시). */
   resolveThreadPageId?: (frameId: string) => string | null;
+  onOverrideMasterFrame?: (pageId: string, masterOriginId: string) => void;
 };
 
 export type UseEditorContextMenuResult = {
@@ -224,11 +225,13 @@ export const useEditorContextMenu = ({
   onEqualizeRowHeight,
   ensureSpreadMounted,
   resolveThreadPageId,
+  onOverrideMasterFrame,
 }: UseEditorContextMenuOptions): UseEditorContextMenuResult => {
   const enabled = role === 'layout' || role === 'template' || role === 'header';
   const [open, setOpen] = React.useState(false);
   const [anchorRect, setAnchorRect] = React.useState<DOMRect | null>(null);
   const targetRef = React.useRef<EditorContextMenuTarget>(null);
+  const masterOverrideRef = React.useRef<{ pageId: string; masterOriginId: string } | null>(null);
   const [contentType, setContentType] = React.useState<'frame' | 'text-frame' | 'image' | 'table'>('frame');
   const [singleSelection, setSingleSelection] = React.useState(false);
   const [tableDeleteConfirm, setTableDeleteConfirm] = React.useState<{ type: 'row' | 'col'; td: HTMLElement } | null>(null);
@@ -280,6 +283,14 @@ export const useEditorContextMenu = ({
     const handleContextMenu = (event: EditManagerEvent): void => {
       const detail = event.contextMenuDetail;
       if (!detail) return;
+      if (detail.masterOriginId && detail.pageId && onOverrideMasterFrame) {
+        masterOverrideRef.current = { pageId: detail.pageId, masterOriginId: detail.masterOriginId };
+        targetRef.current = null;
+        setAnchorRect(new DOMRect(detail.mouseX, detail.mouseY, 0, 0));
+        setOpen(true);
+        return;
+      }
+      masterOverrideRef.current = null;
       const target = detail.element;
       if (!target) return;
       if (target instanceof LayoutTableCellElement) {
@@ -323,7 +334,7 @@ export const useEditorContextMenu = ({
     return () => {
       manager.removeEventListener('contextMenu', handleContextMenu);
     };
-  }, [editManager, enabled]);
+  }, [editManager, enabled, onOverrideMasterFrame]);
 
   // ── 브라우저 기본 contextmenu 차단 ────────────────────────────────
   React.useEffect(() => {
@@ -699,6 +710,19 @@ export const useEditorContextMenu = ({
   // 멀티 선택이면 모든 프레임의 역할/position이 같을 때만 체크 표시한다.
   const items = React.useMemo<ContextMenuItemDescriptor[]>(() => {
     if (!open) return [];
+    if (masterOverrideRef.current && onOverrideMasterFrame) {
+      const info = masterOverrideRef.current;
+      return [
+        {
+          type: 'item',
+          label: '마스터 항목 잠금 해제(Override)',
+          onSelect: (): void => {
+            onOverrideMasterFrame(info.pageId, info.masterOriginId);
+            setOpen(false);
+          },
+        },
+      ];
+    }
     const baseOptions = getBaseRoleOptions(contentType);
     // 우클릭 메뉴에만 '선택 안함' 옵션을 맨 앞에 추가
     const options = [NONE_ROLE_OPTION, ...baseOptions];

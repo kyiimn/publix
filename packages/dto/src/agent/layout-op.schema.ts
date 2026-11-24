@@ -319,6 +319,33 @@ export const TextSetPropsOpSchema = z.object({
 });
 
 /** Any layout op accepted by `cmd.apply`. */
+/**
+ * Apply (or clear) a master page on one or more pages.
+ */
+export const MasterApplyOpSchema = z.object({
+  op: z.literal("master.apply"),
+  pageIds: z.array(z.string().min(1)).min(1),
+  masterId: z.string().min(1).nullable(),
+});
+
+/**
+ * Override (unlock and materialize) a master frame on a specific page.
+ */
+export const MasterOverrideOpSchema = z.object({
+  op: z.literal("master.override"),
+  pageId: z.string().min(1),
+  masterOriginId: z.string().min(1),
+});
+
+/**
+ * Set or clear a section name starting at a specific page.
+ */
+export const PageSetSectionOpSchema = z.object({
+  op: z.literal("page.setSection"),
+  pageId: z.string().min(1),
+  sectionName: z.string().optional(),
+});
+
 export const LayoutOpSchema = z.discriminatedUnion("op", [
   FrameMoveOpSchema,
   FrameResizeOpSchema,
@@ -339,6 +366,9 @@ export const LayoutOpSchema = z.discriminatedUnion("op", [
   TextReplaceOpSchema,
   TextStyleOpSchema,
   TextSetPropsOpSchema,
+  MasterApplyOpSchema,
+  MasterOverrideOpSchema,
+  PageSetSectionOpSchema,
 ]);
 
 /** Parsed layout op. */
@@ -400,6 +430,11 @@ export function layoutOpTargetIds(op: LayoutOp): string[] {
     case "text.setProps":
     case "thread.split":
       return [op.id];
+    case "master.apply":
+      return [...op.pageIds];
+    case "master.override":
+    case "page.setSection":
+      return [op.pageId];
     default: {
       // Exhaustiveness guard: if the union grows, `op` is no longer `never`
       // and TypeScript fails here, forcing this switch to stay in sync.
@@ -455,6 +490,12 @@ export type TextReplaceOp = z.infer<typeof TextReplaceOpSchema>;
 export type TextStyleOp = z.infer<typeof TextStyleOpSchema>;
 /** Parsed `text.setProps` op. */
 export type TextSetPropsOp = z.infer<typeof TextSetPropsOpSchema>;
+/** Parsed `master.apply` op. */
+export type MasterApplyOp = z.infer<typeof MasterApplyOpSchema>;
+/** Parsed `master.override` op. */
+export type MasterOverrideOp = z.infer<typeof MasterOverrideOpSchema>;
+/** Parsed `page.setSection` op. */
+export type PageSetSectionOp = z.infer<typeof PageSetSectionOpSchema>;
 
 /** Ops that require explicit human approval regardless of mode (D-8). */
 export const DESTRUCTIVE_OPS = [

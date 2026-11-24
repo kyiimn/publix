@@ -68,6 +68,8 @@ export type PageAddFormProps = {
   colorOptions: ColorOption[];
   /** 면번호 검증 오류 메시지. 없으면 null. */
   pageNumberError: string | null;
+  /** 면번호 입력 필드 숨김 여부 (마스터 페이지 다이얼로그 재사용 시 true). */
+  hidePageNumber?: boolean;
 };
 
 const PADDING_FIELDS = [
@@ -107,6 +109,7 @@ export const PageAddForm = ({
   fontOptions,
   colorOptions,
   pageNumberError,
+  hidePageNumber = false,
 }: PageAddFormProps): React.ReactElement => {
   const { bleed: bleedEnabled } = useEditorFeatures();
   const presetLabel = preset === CUSTOM_PRESET_VALUE
@@ -125,24 +128,26 @@ export const PageAddForm = ({
       </TabsList>
 
       <TabsContent value="basic" className="flex flex-col gap-4">
-        <div className="grid gap-2">
-          <Label htmlFor="page-add-number">면번호</Label>
-          <Input
-            id="page-add-number"
-            type="number"
-            inputMode="numeric"
-            min={1}
-            step={1}
-            value={value.pageNumber}
-            onChange={(event) => onChange({ pageNumber: event.target.value })}
-            placeholder="비우면 자동"
-          />
-          {pageNumberError !== null ? (
-            <p className="text-sm text-destructive">{pageNumberError}</p>
-          ) : (
-            <p className="text-xs text-muted-foreground">비우면 자동 번호가 부여됩니다.</p>
-          )}
-        </div>
+        {!hidePageNumber && (
+          <div className="grid gap-2">
+            <Label htmlFor="page-add-number">면번호</Label>
+            <Input
+              id="page-add-number"
+              type="number"
+              inputMode="numeric"
+              min={1}
+              step={1}
+              value={value.pageNumber}
+              onChange={(event) => onChange({ pageNumber: event.target.value })}
+              placeholder="비우면 자동"
+            />
+            {pageNumberError !== null ? (
+              <p className="text-sm text-destructive">{pageNumberError}</p>
+            ) : (
+              <p className="text-xs text-muted-foreground">비우면 자동 번호가 부여됩니다.</p>
+            )}
+          </div>
+        )}
 
         <div className="grid gap-2">
           <Label htmlFor="page-add-preset">용지 규격</Label>

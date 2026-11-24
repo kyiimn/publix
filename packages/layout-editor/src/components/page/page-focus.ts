@@ -10,8 +10,8 @@
  * 갱신할 수 있는가"만 결정한다 — 모드가 달라져도 페이지 패널의 수동 지정은
  * 항상 동작한다.
  */
-import { resolvePageEffectiveNumbers } from 'layout-element/react';
-import type { DocumentData, FrameData } from 'layout-element/react';
+import { resolvePageEffectiveNumbers, resolvePageEffectiveSections } from 'layout-element/react';
+import type { DocumentData, FrameData, MasterPageData } from 'layout-element/react';
 
 /**
  * 페이지 포커스 추적 방식.
@@ -33,6 +33,14 @@ export type PageListItem = {
   width: number;
   /** 페이지 높이(mm) — 스트립 셀 종횡비 계산에 사용 */
   height: number;
+  /** 적용된 마스터 접두사 (예: 'A', 'B'). 마스터 미적용 시 undefined */
+  masterPrefix?: string;
+  /** 적용된 마스터 ID */
+  masterId?: string;
+  /** 이 페이지에 지정된 시작 섹션 이름 (전방 상속 전 원본 값) */
+  sectionName?: string;
+  /** 전방 상속된 유효 섹션 이름 */
+  effectiveSectionName?: string;
 };
 
 /** `EditorMetadata`에 저장되는 페이지 포커스 상태. */
@@ -221,21 +229,37 @@ export const buildPageStripRows = (
  * ]);
  * // → [{ id: 'p1', pageNumber: 1, ... }, { id: 'p2', pageNumber: 5, ... }, { id: 'p3', pageNumber: 6, ... }]
  */
-export const toPageListItems = (pages: DocumentData['pages']): PageListItem[] => {
+export const toPageListItems = (
+  pages: DocumentData['pages'],
+  masters?: ReadonlyArray<MasterPageData>,
+): PageListItem[] => {
   const source = pages ?? [];
   const effective = resolvePageEffectiveNumbers(
     source.map((page) => ({ id: page.id ?? '', ...(page.pageNumber !== undefined && { pageNumber: page.pageNumber }) })),
   );
+  const effectiveSections = resolvePageEffectiveSections(
+    source.map((page) => ({
+      id: page.id ?? '',
+      ...(page.sectionName !== undefined && { sectionName: page.sectionName }),
+    })),
+  );
+  const masterPrefixById = new Map((masters ?? []).map((m) => [m.id, m.prefix]));
   const list: PageListItem[] = [];
   for (let index = 0; index < source.length; index++) {
     const page = source[index];
     const pageNumber = effective[index];
     if (!page || !page.id || pageNumber === undefined) continue;
+    const masterPrefix = page.masterId ? masterPrefixById.get(page.masterId) : undefined;
+    const effSection = effectiveSections[index];
     list.push({
       id: page.id,
       pageNumber,
       width: page.width,
       height: page.height,
+      ...(masterPrefix !== undefined && { masterPrefix }),
+      ...(page.masterId !== undefined && { masterId: page.masterId }),
+      ...(page.sectionName !== undefined && page.sectionName.length > 0 && { sectionName: page.sectionName }),
+      ...(effSection !== undefined && effSection.length > 0 && { effectiveSectionName: effSection }),
     });
   }
   return list;

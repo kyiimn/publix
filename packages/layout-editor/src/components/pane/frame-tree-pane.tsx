@@ -41,6 +41,10 @@ export type FrameTreeHostProps = {
   activePageId: string | null;
   /** 편집 모드 — 역할 기반 강제 잠금 판정에 사용한다 */
   editorRole?: LayoutEditorRole;
+  /** 마스터 편집 모드 여부 */
+  isMasterEditing?: boolean;
+  /** 마스터 상속 항목 잠금 해제(Override) 콜백 */
+  onOverrideMasterFrame?: (pageId: string, masterOriginId: string) => void;
   /** 호스트 확인 다이얼로그 요청 — 실제 삭제는 호스트의 기존 확인 경로가 수행한다 */
   onDeleteRequest: () => void;
 };
@@ -139,6 +143,8 @@ export const FrameTreePane = ({
   pageData,
   activePageId,
   editorRole,
+  isMasterEditing,
+  onOverrideMasterFrame,
   onDeleteRequest,
 }: FrameTreePaneProps): React.ReactElement => {
   const editManager = useEditManagerContext();
@@ -165,8 +171,8 @@ export const FrameTreePane = ({
   );
 
   const model = React.useMemo(
-    () => buildFrameTreeModel({ pageData, focusedPageId: activePageId, inbound, editorRole }),
-    [pageData, activePageId, inbound, editorRole],
+    () => buildFrameTreeModel({ pageData, focusedPageId: activePageId, inbound, editorRole, isMasterEditing }),
+    [pageData, activePageId, inbound, editorRole, isMasterEditing],
   );
 
   const visibleRows = React.useMemo(
@@ -594,6 +600,13 @@ export const FrameTreePane = ({
               onDelete={handleDelete}
               onToggleVisible={handleToggleVisible}
               onToggleLock={handleToggleLock}
+              {...(onOverrideMasterFrame !== undefined && {
+                onOverrideMasterFrame: (node) => {
+                  if (activePageId && node.masterOriginId) {
+                    onOverrideMasterFrame(activePageId, node.masterOriginId);
+                  }
+                },
+              })}
               onPointerDown={handlePointerDown}
               registerRef={registerRef}
             />

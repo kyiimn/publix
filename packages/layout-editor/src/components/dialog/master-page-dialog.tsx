@@ -1,0 +1,435 @@
+import * as React from 'react';
+import {
+  Button,
+  Checkbox,
+  Dialog,
+  DialogClose,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+  Input,
+  Label,
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@publix/ui';
+import type { MasterPageData, ParagraphStyle, TextStyle } from 'layout-element/react';
+import { computeEditableWidth, computeEqualColumnWidths, padColumnWidths } from '../frame/column-setting';
+import { findPresetName } from '../frame/paper-size';
+import { DEFAULT_PARAGRAPH_STYLE_SETTING, DEFAULT_TEXT_STYLE_SETTING } from '../text-style/text-style';
+import type { MasterGeometrySpec } from '../page/master-edit-ops';
+import { PageAddForm, type PageAddFormValues } from './page-add-form';
+import { PageAddPreview } from './page-add-preview';
+import {
+  buildPageAddPreviewData,
+  computeTotalUsedWidth,
+  createInitialValues,
+  getPageAddValidationError,
+} from './page-add-spec';
+import { usePageStyleOptions } from './use-page-style-options';
+import type { PageAddDefaults } from './page-add-dialog';
+
+export type MasterPageDialogResult = {
+  prefix: string;
+  name: string;
+  basedOnMasterId: string | null;
+  pageCount: 1 | 2;
+  geometry: MasterGeometrySpec;
+  syncConnectedPages: boolean;
+  textStyle?: TextStyle;
+  paragraphStyle?: ParagraphStyle;
+};
+
+type MasterPageDialogProps = {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  mode: 'create' | 'edit';
+  masters: ReadonlyArray<MasterPageData>;
+  initialPrefix: string;
+  initialName: string;
+  initialBasedOnMasterId?: string;
+  initialPageCount: 1 | 2;
+  initialGeometry: MasterGeometrySpec;
+  initialTextStyle?: TextStyle;
+  initialParagraphStyle?: ParagraphStyle;
+  editingMasterId?: string;
+  onSubmit: (result: MasterPageDialogResult) => void;
+};
+
+const NONE_VALUE = '__none__';
+
+const collectDescendants = (
+  masters: ReadonlyArray<MasterPageData>,
+  rootId: string | undefined,
+): Set<string> => {
+  const excluded = new Set<string>();
+  if (!rootId) return excluded;
+  excluded.add(rootId);
+  let added = true;
+  while (added) {
+    added = false;
+    for (const m of masters) {
+      if (m.basedOnMasterId && excluded.has(m.basedOnMasterId) && !excluded.has(m.id)) {
+        excluded.add(m.id);
+        added = true;
+      }
+    }
+  }
+  return excluded;
+};
+
+const toPageAddDefaults = (
+  geom: MasterGeometrySpec,
+  textStyle?: TextStyle,
+  paragraphStyle?: ParagraphStyle,
+): PageAddDefaults => {
+  const paddingLeft = geom.paddingLeft ?? 0;
+  const paddingRight = geom.paddingRight ?? 0;
+  const editableWidth = computeEditableWidth(geom.width, paddingLeft, paddingRight);
+  const gapVal = Array.isArray(geom.gap) ? (geom.gap[0] ?? 0) : geom.gap;
+  const cols = Array.isArray(geom.columns)
+    ? geom.columns
+    : computeEqualColumnWidths(editableWidth, Math.max(1, geom.columns), gapVal);
+
+  return {
+    width: geom.width,
+    height: geom.height,
+    paddingTop: geom.paddingTop ?? 0,
+    paddingRight,
+    paddingBottom: geom.paddingBottom ?? 0,
+    paddingLeft,
+    bleedTop: geom.bleedTop ?? 0,
+    bleedRight: geom.bleedRight ?? 0,
+    bleedBottom: geom.bleedBottom ?? 0,
+    bleedLeft: geom.bleedLeft ?? 0,
+    columns: cols,
+    gap: gapVal,
+    textStyle: textStyle ?? {},
+    paragraphStyle: paragraphStyle ?? {},
+  };
+};
+
+export const MasterPageDialog = ({
+  open,
+  onOpenChange,
+  mode,
+  masters,
+  initialPrefix,
+  initialName,
+  initialBasedOnMasterId,
+  initialPageCount,
+  initialGeometry,
+  initialTextStyle,
+  initialParagraphStyle,
+  editingMasterId,
+  onSubmit,
+}: MasterPageDialogProps): React.ReactElement => {
+  const defaults = React.useMemo(
+    () => toPageAddDefaults(initialGeometry, initialTextStyle, initialParagraphStyle),
+    [initialGeometry, initialTextStyle, initialParagraphStyle],
+  );
+
+  const [prefix, setPrefix] = React.useState(initialPrefix);
+  const [name, setName] = React.useState(initialName);
+  const [basedOn, setBasedOn] = React.useState<string>(initialBasedOnMasterId ?? NONE_VALUE);
+  const [pageCount, setPageCount] = React.useState<1 | 2>(initialPageCount);
+  const [form, setForm] = React.useState<PageAddFormValues>(() => createInitialValues(defaults));
+  const [preset, setPreset] = React.useState<string>(() => findPresetName(defaults.width, defaults.height));
+  const [textStyle, setTextStyle] = React.useState<TextStyle>(() => ({
+    ...DEFAULT_TEXT_STYLE_SETTING,
+    ...defaults.textStyle,
+  }));
+  const [paragraphStyle, setParagraphStyle] = React.useState<ParagraphStyle>(() => ({
+    ...DEFAULT_PARAGRAPH_STYLE_SETTING,
+    ...defaults.paragraphStyle,
+  }));
+  const [syncConnectedPages, setSyncConnectedPages] = React.useState(true);
+  const [metaError, setMetaError] = React.useState<string | null>(null);
+
+  const { fontOptions, colorOptions } = usePageStyleOptions(open);
+  const defaultsRef = React.useRef(defaults);
+  defaultsRef.current = defaults;
+
+  React.useEffect(() => {
+    if (!open) return;
+    const next = defaultsRef.current;
+    setPrefix(initialPrefix);
+    setName(initialName);
+    setBasedOn(initialBasedOnMasterId ?? NONE_VALUE);
+    setPageCount(initialPageCount);
+    setForm(createInitialValues(next));
+    setPreset(findPresetName(next.width, next.height));
+    setTextStyle({ ...DEFAULT_TEXT_STYLE_SETTING, ...next.textStyle });
+    setParagraphStyle({ ...DEFAULT_PARAGRAPH_STYLE_SETTING, ...next.paragraphStyle });
+    setSyncConnectedPages(true);
+    setMetaError(null);
+  }, [open, initialPrefix, initialName, initialBasedOnMasterId, initialPageCount]);
+
+  const editableWidth = computeEditableWidth(form.width, form.paddingLeft, form.paddingRight);
+
+  const patchForm = React.useCallback((patch: Partial<PageAddFormValues>) => {
+    setForm((prev) => {
+      const next = { ...prev, ...patch };
+      if (
+        patch.width !== undefined ||
+        patch.paddingLeft !== undefined ||
+        patch.paddingRight !== undefined
+      ) {
+        const nextEditable = computeEditableWidth(next.width, next.paddingLeft, next.paddingRight);
+        next.columnWidths = padColumnWidths(
+          computeEqualColumnWidths(nextEditable, next.columnCount, next.gap),
+          next.columnCount,
+          nextEditable,
+          next.gap,
+        );
+      }
+      return next;
+    });
+  }, []);
+
+  const handleColumnCountChange = React.useCallback((count: number) => {
+    setForm((prev) => ({
+      ...prev,
+      columnCount: count,
+      columnWidths: padColumnWidths(
+        computeEqualColumnWidths(editableWidth, count, prev.gap),
+        count,
+        editableWidth,
+        prev.gap,
+      ),
+    }));
+  }, [editableWidth]);
+
+  const handleGapChange = React.useCallback((gap: number) => {
+    setForm((prev) => ({
+      ...prev,
+      gap,
+      columnWidths: padColumnWidths(
+        computeEqualColumnWidths(editableWidth, prev.columnCount, gap),
+        prev.columnCount,
+        editableWidth,
+        gap,
+      ),
+    }));
+  }, [editableWidth]);
+
+  const handleColumnWidthChange = React.useCallback((index: number, width: number) => {
+    setForm((prev) => {
+      const next = [...prev.columnWidths];
+      next[index] = width;
+      return { ...prev, columnWidths: next };
+    });
+  }, []);
+
+  const excludedIds = React.useMemo(
+    () => (mode === 'edit' ? collectDescendants(masters, editingMasterId) : new Set<string>()),
+    [mode, masters, editingMasterId],
+  );
+
+  const basedOnOptions = React.useMemo(
+    () => masters.filter((m) => !excludedIds.has(m.id)),
+    [masters, excludedIds],
+  );
+
+  const basedOnLabel = React.useMemo(() => {
+    if (basedOn === NONE_VALUE) return '[없음]';
+    const found = basedOnOptions.find((m) => m.id === basedOn);
+    return found ? `${found.prefix}-${found.name}` : '[없음]';
+  }, [basedOn, basedOnOptions]);
+
+  const pageCountItems = React.useMemo(
+    () => [
+      { value: '1', label: '단면 (1면)' },
+      { value: '2', label: '펼침면 (2면)' },
+    ],
+    [],
+  );
+
+  const totalUsedWidth = computeTotalUsedWidth(form);
+  const validationError = getPageAddValidationError(form, editableWidth, totalUsedWidth);
+  const previewPageData = React.useMemo(
+    () => buildPageAddPreviewData(form, textStyle, paragraphStyle),
+    [form, textStyle, paragraphStyle],
+  );
+
+  const handleConfirm = React.useCallback(() => {
+    const trimmedPrefix = prefix.trim();
+    const trimmedName = name.trim();
+    if (trimmedPrefix.length === 0 || trimmedPrefix.length > 4) {
+      setMetaError('접두사는 1~4자로 입력해 주세요.');
+      return;
+    }
+    if (trimmedName.length === 0) {
+      setMetaError('마스터 이름을 입력해 주세요.');
+      return;
+    }
+    if (validationError !== null) return;
+
+    onSubmit({
+      prefix: trimmedPrefix,
+      name: trimmedName,
+      basedOnMasterId: basedOn === NONE_VALUE ? null : basedOn,
+      pageCount,
+      geometry: {
+        width: form.width,
+        height: form.height,
+        paddingTop: form.paddingTop,
+        paddingRight: form.paddingRight,
+        paddingBottom: form.paddingBottom,
+        paddingLeft: form.paddingLeft,
+        ...(form.bleedTop > 0 && { bleedTop: form.bleedTop }),
+        ...(form.bleedRight > 0 && { bleedRight: form.bleedRight }),
+        ...(form.bleedBottom > 0 && { bleedBottom: form.bleedBottom }),
+        ...(form.bleedLeft > 0 && { bleedLeft: form.bleedLeft }),
+        columns: form.columnWidths.slice(0, form.columnCount),
+        gap: form.gap,
+      },
+      syncConnectedPages,
+      textStyle,
+      paragraphStyle,
+    });
+    onOpenChange(false);
+  }, [
+    prefix,
+    name,
+    validationError,
+    basedOn,
+    pageCount,
+    form,
+    syncConnectedPages,
+    textStyle,
+    paragraphStyle,
+    onSubmit,
+    onOpenChange,
+  ]);
+
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent className="sm:max-w-4xl">
+        <DialogHeader>
+          <DialogTitle>{mode === 'create' ? '새 마스터 페이지' : '마스터 페이지 옵션'}</DialogTitle>
+          <DialogDescription>
+            {mode === 'create'
+              ? '새 마스터 페이지의 속성과 용지·단·스타일 규격을 설정합니다.'
+              : '마스터 페이지의 속성과 용지·단·스타일 규격을 수정합니다.'}
+          </DialogDescription>
+        </DialogHeader>
+
+        <div className="grid grid-cols-4 gap-3 pb-1 border-b">
+          <div className="space-y-1">
+            <Label htmlFor="master-prefix">접두사</Label>
+            <Input
+              id="master-prefix"
+              maxLength={4}
+              value={prefix}
+              onChange={(e) => {
+                setPrefix(e.target.value);
+                setMetaError(null);
+              }}
+            />
+          </div>
+          <div className="space-y-1">
+            <Label htmlFor="master-name">이름</Label>
+            <Input
+              id="master-name"
+              value={name}
+              onChange={(e) => {
+                setName(e.target.value);
+                setMetaError(null);
+              }}
+            />
+          </div>
+          <div className="space-y-1">
+            <Label>기준 마스터</Label>
+            <Select value={basedOn} onValueChange={(v) => setBasedOn(v ?? NONE_VALUE)}>
+              <SelectTrigger>
+                <SelectValue>{basedOnLabel}</SelectValue>
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value={NONE_VALUE}>[없음]</SelectItem>
+                {basedOnOptions.map((m) => (
+                  <SelectItem key={m.id} value={m.id}>
+                    {m.prefix}-{m.name}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </div>
+          <div className="space-y-1">
+            <Label>면 구성</Label>
+            <Select
+              value={String(pageCount)}
+              onValueChange={(v) => setPageCount(v === '2' ? 2 : 1)}
+              items={pageCountItems}
+            >
+              <SelectTrigger>
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                {pageCountItems.map((item) => (
+                  <SelectItem key={item.value} value={item.value}>
+                    {item.label}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </div>
+        </div>
+
+        <div className="grid grid-cols-[2fr_3fr] gap-6 py-2">
+          <div className="flex flex-col gap-3">
+            <PageAddForm
+              value={form}
+              onChange={patchForm}
+              preset={preset}
+              onPresetChange={setPreset}
+              editableWidth={editableWidth}
+              onColumnCountChange={handleColumnCountChange}
+              onGapChange={handleGapChange}
+              onColumnWidthChange={handleColumnWidthChange}
+              textStyle={textStyle}
+              paragraphStyle={paragraphStyle}
+              onTextStyleChange={(patch) => setTextStyle((prev) => ({ ...prev, ...patch }))}
+              onParagraphStyleChange={(patch) => setParagraphStyle((prev) => ({ ...prev, ...patch }))}
+              fontOptions={fontOptions}
+              colorOptions={colorOptions}
+              pageNumberError={null}
+              hidePageNumber={true}
+            />
+
+            {mode === 'edit' && (
+              <label className="flex items-center gap-2 text-xs text-muted-foreground pt-1">
+                <Checkbox
+                  checked={syncConnectedPages}
+                  onCheckedChange={(checked) => setSyncConnectedPages(checked === true)}
+                />
+                <span>연결된 페이지의 여백 및 단 설정 동기화</span>
+              </label>
+            )}
+
+            {metaError !== null && <p className="text-sm text-destructive">{metaError}</p>}
+          </div>
+
+          <PageAddPreview
+            previewPageData={previewPageData}
+            editableWidth={editableWidth}
+            columnCount={form.columnCount}
+            totalUsedWidth={totalUsedWidth}
+            validationError={validationError}
+          />
+        </div>
+
+        <DialogFooter>
+          <DialogClose render={<Button variant="outline" />}>취소</DialogClose>
+          <Button type="button" onClick={handleConfirm} disabled={validationError !== null}>
+            확인
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
+};

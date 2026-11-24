@@ -4,6 +4,7 @@ import {
   RibbonTabList,
   RibbonTab,
 } from '@publix/ui';
+import type { TextVariableKind } from 'layout-element/react';
 import { ChevronDown, ChevronUp } from 'lucide-react';
 import {
   FrameRibbonGroup,
@@ -108,6 +109,7 @@ type EditorRibbonProps = {
   frameDimensions?: FrameDimensions;
   onFrameDimensionChange?: (field: 'x' | 'y' | 'w' | 'h', value: number) => void;
   onPaddingChange?: (field: PaddingField, value: number) => void;
+  onInsertTextVariable?: (kind: TextVariableKind) => void;
 };
 
 const RIBBON_TABS: ReadonlyArray<{ value: RibbonTab; label: string }> = [
@@ -138,6 +140,7 @@ const EditorRibbonImpl = React.forwardRef<HTMLDivElement, EditorRibbonProps>(
       showThreadConnectors, onToggleThreadConnectors,
       threadCanUnlink, threadCanSplit, threadCanLinkSelected,
       onThreadUnlink, onThreadSplit, onThreadLinkSelected,
+      onInsertTextVariable,
     } = props;
 
     // ── 공유 상태 — 조건부 그룹이 언마운트되어도 유지 ──
@@ -231,6 +234,7 @@ const EditorRibbonImpl = React.forwardRef<HTMLDivElement, EditorRibbonProps>(
                 characterStyleDisabled={characterStyleDisabled}
                 onCharacterStyleNameChange={onCharacterStyleNameChange}
                 onSelectClose={onSelectClose}
+                onInsertTextVariable={onInsertTextVariable}
               />
               <ThreadRibbonGroup
                 showConnectors={showThreadConnectors}

@@ -8,19 +8,19 @@ import {
 
 describe('resolveFeatures', () => {
   it('returns all-ON defaults when called with no args', () => {
-    expect(resolveFeatures()).toEqual({ pages: true, crossPageSpan: true, bleed: true });
+    expect(resolveFeatures()).toEqual({ pages: true, crossPageSpan: true, bleed: true, masterPages: true });
   });
 
   it('overrides only the specified fields (partial override)', () => {
-    expect(resolveFeatures({ pages: false })).toEqual({ pages: false, crossPageSpan: true, bleed: true });
+    expect(resolveFeatures({ pages: false })).toEqual({ pages: false, crossPageSpan: true, bleed: true, masterPages: true });
   });
 
   it('resolves NEWSPAPER_PROFILE (all false) and DTP_PROFILE (all true)', () => {
-    expect(resolveFeatures(NEWSPAPER_PROFILE)).toEqual({ pages: false, crossPageSpan: false, bleed: false });
-    expect(resolveFeatures(DTP_PROFILE)).toEqual({ pages: true, crossPageSpan: true, bleed: true });
+    expect(resolveFeatures(NEWSPAPER_PROFILE)).toEqual({ pages: false, crossPageSpan: false, bleed: false, masterPages: false });
+    expect(resolveFeatures(DTP_PROFILE)).toEqual({ pages: true, crossPageSpan: true, bleed: true, masterPages: true });
   });
 
   it('exposes DEFAULT_FEATURES as all-ON', () => {
-    expect(DEFAULT_FEATURES).toEqual({ pages: true, crossPageSpan: true, bleed: true });
+    expect(DEFAULT_FEATURES).toEqual({ pages: true, crossPageSpan: true, bleed: true, masterPages: true });
   });
 });
