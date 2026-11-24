@@ -15,7 +15,7 @@ import {
   type TableRowData,
   type TextInlineData,
 } from "layout-element";
-import type { DocumentData, EditManager } from "layout-element/react";
+import { buildRowTable, type DocumentData, type EditManager } from "layout-element/react";
 import { ErrorCode } from "@publix/core";
 import {
   layoutOpTargetIds,
@@ -31,7 +31,10 @@ import {
   type LayoutOp,
   type LockupCreateOp,
   type LockupDisbandOp,
+  type MasterApplyOp,
+  type MasterOverrideOp,
   type PageSetPropsOp,
+  type PageSetSectionOp,
   type PlaceGunPlaceOp,
   type TableEditOp,
   type TextReplaceOp,
@@ -44,6 +47,11 @@ import {
 import { readPageDataFlushed } from "./read-page-data";
 import { beginMutationBatch, endMutationBatch } from "../components/util/mutation-batch";
 import { applyProgressiveRendering } from "../components/util/layout-editor-utils";
+import {
+  applyMasterToPages,
+  overrideMasterFrameOnPage,
+  setPageSectionName,
+} from "../components/page/master-edit-ops";
 import { PROTECTED_ROLES } from "../components/frame/frame-role";
 import type { SnapshotActor } from "../hooks/use-editor-history";
 
@@ -785,12 +793,45 @@ type PlannedOp =
   | { kind: "frameCrossPage"; op: FrameCrossPageOp }
   | { kind: "lockupCreate"; op: LockupCreateOp }
   | { kind: "lockupDisband"; op: LockupDisbandOp }
+  | { kind: "masterApply"; op: MasterApplyOp }
+  | { kind: "masterOverride"; op: MasterOverrideOp }
+  | { kind: "pageSetSection"; op: PageSetSectionOp }
   | {
       kind: "placeGunPlace";
       op: PlaceGunPlaceOp;
       item: PlaceGunItem;
       plan: PlaceGunContentPlan;
     };
+
+const readDocSnapshotForMaster = (element: LayoutDocumentElement): DocumentData => {
+  const flushed = readPageDataFlushed(element);
+  if ((flushed.pages?.length ?? 0) > 0 || element.items.length === 0) {
+    return flushed;
+  }
+  return {
+    ...flushed,
+    pages: element.items.map((p) => p.data),
+  };
+};
+
+const resolvePageSlotPos = (doc: DocumentData, pageId: string): number => {
+  const pages = doc.pages ?? [];
+  const pageIndex = pages.findIndex((p) => p.id === pageId);
+  if (pageIndex < 0) return 0;
+  const table = buildRowTable(
+    {
+      width: doc.width,
+      height: doc.height,
+      spread: doc.spreadPages ?? 1,
+      pageStart: doc.pageStart ?? "right",
+    },
+    pages,
+  );
+  for (const entry of table.values()) {
+    if (entry.pageIndex === pageIndex) return entry.pos;
+  }
+  return 0;
+};
 
 /**
  * Applies a batch of ops atomically from the editor's perspective: preflight
@@ -828,6 +869,13 @@ export const applyLayoutOps = (
   }
 
   const planned: PlannedOp[] = [];
+  let simulatedMasterDoc: DocumentData | null = null;
+  const getSimulatedMasterDoc = (): DocumentData => {
+    if (simulatedMasterDoc === null) {
+      simulatedMasterDoc = readDocSnapshotForMaster(deps.element);
+    }
+    return simulatedMasterDoc;
+  };
 
   // ── Preflight: resolve + validate everything before any mutation (atomic). ──
   for (const op of ops) {
@@ -1341,6 +1389,52 @@ export const applyLayoutOps = (
       case "lockup.disband":
         planned.push({ kind: "lockupDisband", op });
         break;
+      case "master.apply": {
+        const docSnap = getSimulatedMasterDoc();
+        const pages = docSnap.pages ?? [];
+        for (const pageId of op.pageIds) {
+          if (!pages.some((p) => p.id === pageId)) {
+            return fail(ErrorCode.OP_INVALID, `Unknown page target: ${pageId}`, deps.revision);
+          }
+        }
+        if (op.masterId !== null && !(docSnap.masters ?? []).some((m) => m.id === op.masterId)) {
+          return fail(ErrorCode.OP_INVALID, `Unknown master target: ${op.masterId}`, deps.revision);
+        }
+        simulatedMasterDoc = applyMasterToPages(docSnap, op.pageIds, op.masterId);
+        planned.push({ kind: "masterApply", op });
+        break;
+      }
+      case "master.override": {
+        const docSnap = getSimulatedMasterDoc();
+        const page = (docSnap.pages ?? []).find((p) => p.id === op.pageId);
+        if (!page) {
+          return fail(ErrorCode.OP_INVALID, `Unknown page target: ${op.pageId}`, deps.revision);
+        }
+        const slotPos = resolvePageSlotPos(docSnap, op.pageId);
+        const simRes = overrideMasterFrameOnPage(docSnap, op.pageId, op.masterOriginId, slotPos);
+        if (simRes === null) {
+          return fail(
+            ErrorCode.OP_INVALID,
+            `Master frame not found on page ${op.pageId}: ${op.masterOriginId}`,
+            deps.revision,
+          );
+        }
+        simulatedMasterDoc = simRes.doc;
+        planned.push({ kind: "masterOverride", op });
+        break;
+      }
+      case "page.setSection": {
+        const docSnap = getSimulatedMasterDoc();
+        if (!(docSnap.pages ?? []).some((p) => p.id === op.pageId)) {
+          return fail(ErrorCode.OP_INVALID, `Unknown page target: ${op.pageId}`, deps.revision);
+        }
+        simulatedMasterDoc = {
+          ...docSnap,
+          pages: setPageSectionName(docSnap.pages ?? [], op.pageId, op.sectionName),
+        };
+        planned.push({ kind: "pageSetSection", op });
+        break;
+      }
       default:
         return fail(ErrorCode.OP_INVALID, `Unsupported op: ${String(op)}`, deps.revision);
     }
@@ -1889,6 +1983,58 @@ export const applyLayoutOps = (
             break;
           }
           inverseOps.unshift({ op: "lockup.create", frameIds: memberIds });
+          break;
+        }
+        case "masterApply": {
+          const cur = readDocSnapshotForMaster(deps.element);
+          for (const pageId of item.op.pageIds) {
+            const prevMasterId = (cur.pages ?? []).find((p) => p.id === pageId)?.masterId ?? null;
+            inverseOps.unshift({
+              op: "master.apply",
+              pageIds: [pageId],
+              masterId: prevMasterId,
+            });
+          }
+          warnings.push(
+            "master.apply inverse restores masterId only; geometry/overrides require client history rollback",
+          );
+          const nextDoc = applyMasterToPages(cur, item.op.pageIds, item.op.masterId);
+          applyProgressiveRendering(deps.element, nextDoc);
+          deps.element.data = nextDoc;
+          break;
+        }
+        case "masterOverride": {
+          const cur = readDocSnapshotForMaster(deps.element);
+          const slotPos = resolvePageSlotPos(cur, item.op.pageId);
+          const res = overrideMasterFrameOnPage(cur, item.op.pageId, item.op.masterOriginId, slotPos);
+          if (res === null) {
+            abort(
+              ErrorCode.OP_INVALID,
+              `Master override rejected on ${item.op.pageId}: ${item.op.masterOriginId}`,
+            );
+            break;
+          }
+          applyProgressiveRendering(deps.element, res.doc);
+          deps.element.data = res.doc;
+          createdIds.push(res.createdFrameId);
+          inverseOps.unshift({ op: "frame.delete", id: res.createdFrameId });
+          warnings.push(
+            "master.override inverse deletes the materialized frame only; client history owns re-projection",
+          );
+          break;
+        }
+        case "pageSetSection": {
+          const cur = readDocSnapshotForMaster(deps.element);
+          const prevSection = (cur.pages ?? []).find((p) => p.id === item.op.pageId)?.sectionName;
+          const nextPages = setPageSectionName(cur.pages ?? [], item.op.pageId, item.op.sectionName);
+          const nextDoc: DocumentData = { ...cur, pages: nextPages };
+          applyProgressiveRendering(deps.element, nextDoc);
+          deps.element.data = nextDoc;
+          inverseOps.unshift({
+            op: "page.setSection",
+            pageId: item.op.pageId,
+            ...(prevSection !== undefined && { sectionName: prevSection }),
+          });
           break;
         }
         default:

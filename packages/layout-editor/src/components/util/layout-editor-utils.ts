@@ -840,6 +840,7 @@ export const computeSelectionFrameStyle = (layouts: readonly LayoutElement[]): P
     role: first.role,
     priority: first.priority,
     rotation: first.rotation ?? 0,
+    masterLayer: first.masterLayer,
   };
 
   const firstSpan = (first.data as unknown as FrameDataWithSpan).crossPage;
@@ -866,6 +867,7 @@ export const computeSelectionFrameStyle = (layouts: readonly LayoutElement[]): P
     if (next.role !== b.role) delete next.role;
     if (next.priority !== b.priority) delete next.priority;
     if (next.rotation !== (b.rotation ?? 0)) delete next.rotation;
+    if (next.masterLayer !== b.masterLayer) delete next.masterLayer;
     const bSpan = (b.data as unknown as FrameDataWithSpan).crossPage;
     if (next.crossPageCount !== (bSpan?.destCount ?? 0)) delete next.crossPageCount;
     if (next.crossPageDestWidth !== (bSpan?.destWidth ?? 1)) delete next.crossPageDestWidth;
@@ -989,6 +991,7 @@ export const applyPopoverFrameStyle = (
         case 'role': if (value !== undefined) frame.role = value as FrameRole; break;
         case 'priority': if (value !== undefined) frame.priority = value as number; break;
         case 'rotation': if (value !== undefined) frame.rotation = value as number; break;
+        case 'masterLayer': if (value !== undefined) frame.masterLayer = value as 'underlay' | 'overlay'; break;
         default: break;
       }
     }

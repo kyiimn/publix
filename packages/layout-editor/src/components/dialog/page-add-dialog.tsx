@@ -174,11 +174,21 @@ export const PageAddDialog = ({
       paddingRight: slot.paddingRight ?? prev.paddingRight,
       paddingBottom: slot.paddingBottom ?? prev.paddingBottom,
       paddingLeft: slot.paddingLeft ?? prev.paddingLeft,
+      bleedTop: slot.bleedTop ?? 0,
+      bleedRight: slot.bleedRight ?? 0,
+      bleedBottom: slot.bleedBottom ?? 0,
+      bleedLeft: slot.bleedLeft ?? 0,
       gap: Array.isArray(slot.gap) ? (slot.gap[0] ?? prev.gap) : slot.gap,
       columnCount: colWidths.length,
       columnWidths: colWidths,
     }));
     setPreset(findPresetName(slot.width, slot.height));
+    if (slot.textStyle) {
+      setTextStyle({ ...DEFAULT_TEXT_STYLE_SETTING, ...slot.textStyle });
+    }
+    if (slot.paragraphStyle) {
+      setParagraphStyle({ ...DEFAULT_PARAGRAPH_STYLE_SETTING, ...slot.paragraphStyle });
+    }
   }, [masters]);
 
   React.useEffect(() => {

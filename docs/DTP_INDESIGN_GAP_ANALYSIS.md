@@ -38,7 +38,7 @@
 
 | 영역 | Adobe InDesign 표준 | 현재 `layout-element` / 생태계 | MVP 필수 보완 | 우선순위 |
 | :--- | :--- | :--- | :--- | :---: |
-| **페이지 구조** | 마스터(Parent) 페이지, 자동 쪽번호 변수, 섹션 번호 | 독립 `PageData[]`, 스프레드(`spreadPages`), 도련(`bleed*`), 가상화(`parked`) | 마스터 페이지 상속 + 동적 페이지 번호 토큰 | **P0** |
+| **페이지 구조** | 마스터(Parent) 페이지, 자동 쪽번호 변수, 섹션 번호 | `DocumentData.masters[]`(다단계 상속·좌/우 슬롯) + `PageData.masterId`/`sectionName` + 동적 변수(`pageNumber`/`pageCount`/`sectionName`) **구현 완료** ([DTP_MASTER_PAGE_DESIGN.md](file:///home/kyiimn/Projects/publix/docs/DTP_MASTER_PAGE_DESIGN.md)) | — | **완료** |
 | **문단 모델** | 1 프레임 내 문단별 스타일, 앞/뒤 간격, 내어쓰기 | `TextFrameData.paragraphs[]`(`\n` 블록별 `styleName`/`paragraphStyle`) + `spaceBefore/After` + `left/right/firstLineIndent` **구현 완료** | — | **완료** |
 | **문자/폰트** | 패밀리 내 실체 TTF/OTF(Regular/Bold/Italic), 문자 스타일 | 문자 스타일(`type: 'character'`, `TextInlineData.characterStyleName`) **구현 완료**, 폰트는 패밀리당 단일 TTF + 합성(faux) | `(family, weight, style)`별 실체 폰트 매핑 | **P0** |
 | **도형/프레임** | 사각형·타원·다각형·선·둥근 모서리·패스 | 사각형 프레임(회전 가능)만 지원 | 모서리 둥글기(`borderRadius`), 직선(`line`), 원/타원(`ellipse`) | **P0** |
@@ -85,6 +85,8 @@ InDesign 관점에서 보았을 때, 일반적인 웹 디자인 툴(SVG/HTML 캔
 ## 3. MVP 오픈 필수 추가 기능 (P0)
 
 ### 3.1 마스터 페이지(Parent Page) 및 동적 페이지 번호 토큰
+
+> **구현 상태 (2026-11-24):** **구현 완료** — `packages/layout-element` · `packages/layout-editor` · `packages/dto` · `apps/pdf-gen` 전반 및 감사 보완 5건 반영 완료. 상세 설계 및 검증 결과는 [DTP_MASTER_PAGE_DESIGN.md §10](file:///home/kyiimn/Projects/publix/docs/DTP_MASTER_PAGE_DESIGN.md#10-구현-완료-현황-및-코드-점검-결과-audit) 참고.
 
 * **InDesign 기준 동작**
   - 문서당 하나 이상의 마스터(Parent) 페이지(`A-마스터`, `B-마스터` 등)를 정의하고, 마주보는 펼침면(좌/우 마스터) 기준으로 머리글·바닥글·페이지 번호 프레임·공통 배경 장식·컬럼/여백 가이드를 배치한다.

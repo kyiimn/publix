@@ -21,7 +21,7 @@ import {
   RibbonSliderInput,
   RibbonComboBox,
 } from '@publix/ui';
-import { Trash2, FlipHorizontal, Droplets, Pin, X, ArrowUpToLineIcon, ArrowRightToLineIcon, ArrowDownToLineIcon, ArrowLeftToLineIcon, Group as GroupIcon, Ungroup } from 'lucide-react';
+import { Trash2, FlipHorizontal, Droplets, Layers, Pin, X, ArrowUpToLineIcon, ArrowRightToLineIcon, ArrowDownToLineIcon, ArrowLeftToLineIcon, Group as GroupIcon, Ungroup } from 'lucide-react';
 import type { FramePosition, FrameBorderStyle } from 'layout-element/react';
 import {
   BringForward,
@@ -78,6 +78,7 @@ type FrameRibbonGroupProps = {
   frameDimensions?: FrameDimensions;
   onFrameDimensionChange?: (field: 'x' | 'y' | 'w' | 'h', value: number) => void;
   onPaddingChange?: (field: 'pt' | 'pr' | 'pb' | 'pl', value: number) => void;
+  isMasterEditing?: boolean;
 };
 
 const FrameRibbonGroupImpl = ({
@@ -100,6 +101,7 @@ const FrameRibbonGroupImpl = ({
   frameDimensions,
   onFrameDimensionChange,
   onPaddingChange,
+  isMasterEditing = false,
 }: FrameRibbonGroupProps): React.ReactElement => {
   const disabled = selectedLayoutCount === 0 || lockupMemberSelected;
   const zOrderDisabled = selectedLayoutCount === 0 || (lockupMemberSelected && !lockupSelected);
@@ -545,6 +547,27 @@ const FrameRibbonGroupImpl = ({
         </RibbonGrid>
       </RibbonGroup>
       <RibbonGroup label="조작">
+        {isMasterEditing && (
+          <Tooltip>
+            <TooltipTrigger
+              render={(props) => (
+                <RibbonLargeButton
+                  {...props}
+                  icon={<Layers className="size-6" />}
+                  label="전면"
+                  active={frameStyle?.masterLayer === 'overlay'}
+                  onClick={() =>
+                    onFrameStyleChange({
+                      masterLayer: frameStyle?.masterLayer === 'overlay' ? 'underlay' : 'overlay',
+                    })
+                  }
+                  disabled={disabled}
+                />
+              )}
+            />
+            <TooltipContent>마스터 레이어 전환 (전면: 일반 프레임 위 / 바탕: 일반 프레임 뒤)</TooltipContent>
+          </Tooltip>
+        )}
         <DropdownMenu>
           <DropdownMenuTrigger
             disabled={zOrderDisabled}

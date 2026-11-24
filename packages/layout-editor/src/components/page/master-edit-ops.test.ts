@@ -2,9 +2,11 @@ import { describe, expect, it } from 'vitest';
 import type { DocumentData, PageData } from 'layout-element/react';
 import {
   applyMasterToPages,
+  buildMasterEditViewData,
   createMasterPage,
   deleteMasterPage,
   duplicateMasterPage,
+  mergeMasterCanvasData,
   overrideMasterFrameOnPage,
   removeMasterLocalOverrides,
   setPageSectionName,
@@ -204,6 +206,76 @@ describe('master-edit-ops', () => {
 
     const cleared = setPageSectionName(withSec, 'p1', '   ');
     expect('sectionName' in cleared[0]!).toBe(false);
+  });
+
+  it('buildMasterEditViewData & mergeMasterCanvasData: 마스터 편집 중에도 일반 pages·lockups를 보존한다', () => {
+    let doc = baseDoc();
+    doc.lockups = [{ uid: 'doc-lu', parentId: 'p1', memberIds: ['df1', 'df2'] }];
+    const c1 = createMasterPage(doc, {
+      prefix: 'A',
+      name: '기본',
+      pageCount: 1,
+      width: 210,
+      height: 297,
+      columns: 2,
+      gap: 5,
+      bleedTop: 3,
+      textStyle: { fontSize: 5 },
+      paragraphStyle: { lineGap: 1.4 },
+    });
+    doc = c1.doc;
+    expect(doc.masters![0]!.pages[0]!.bleedTop).toBe(3);
+    expect(doc.masters![0]!.pages[0]!.textStyle).toEqual({ fontSize: 5 });
+    expect(doc.masters![0]!.pages[0]!.paragraphStyle).toEqual({ lineGap: 1.4 });
+
+    const view = buildMasterEditViewData(doc, c1.createdMasterId);
+    expect(view).not.toBeNull();
+    expect(view!.pages).toHaveLength(1);
+    expect(view!.lockups).toBeUndefined();
+    expect(view!._masterVariableContext?.pageNumber).toBe('A');
+
+    // 마스터 편집 캔버스에서 프레임 추가 후 병합해도 원본 doc.pages(2면)와 doc.lockups는 보존된다
+    const editedCanvas: DocumentData = {
+      ...view!,
+      pages: [
+        {
+          ...view!.pages![0]!,
+          children: [
+            { id: 'new-mf', type: 'frame', position: 'absolute', left: 10, top: 10, width: 30, height: 10, zIndex: 0, masterLayer: 'overlay' },
+          ],
+        },
+      ],
+    };
+    const merged = mergeMasterCanvasData(doc, c1.createdMasterId, editedCanvas);
+    expect(merged.pages).toHaveLength(2);
+    expect(merged.pages?.[0]?.id).toBe('p1');
+    expect(merged.pages?.[1]?.id).toBe('p2');
+    expect(merged.lockups).toEqual([{ uid: 'doc-lu', parentId: 'p1', memberIds: ['df1', 'df2'] }]);
+    expect(merged.masters?.[0]?.pages[0]?.children?.[0]?.id).toBe('new-mf');
+    expect(merged.masters?.[0]?.pages[0]?.children?.[0]?.masterLayer).toBe('overlay');
+  });
+
+  it('updateMasterPage: textStyle·paragraphStyle·bleed를 마스터 슬롯에 반영한다', () => {
+    let doc = baseDoc();
+    const c1 = createMasterPage(doc, {
+      prefix: 'A',
+      name: '스타일 마스터',
+      pageCount: 1,
+      width: 210,
+      height: 297,
+      columns: 2,
+      gap: 5,
+    });
+    doc = c1.doc;
+    const updated = updateMasterPage(doc, c1.createdMasterId, {
+      geometry: { bleedTop: 3, bleedRight: 3, bleedBottom: 3, bleedLeft: 3 },
+      textStyle: { fontSize: 6 },
+      paragraphStyle: { lineGap: 1.5 },
+    });
+    const slot = updated.masters![0]!.pages[0]!;
+    expect(slot.bleedTop).toBe(3);
+    expect(slot.textStyle).toEqual({ fontSize: 6 });
+    expect(slot.paragraphStyle).toEqual({ lineGap: 1.5 });
   });
 });
 

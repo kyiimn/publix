@@ -122,6 +122,7 @@ function restoreSnapshot(
   manager: EditManager,
   setToolbarMode: (mode: ToolbarMode) => void,
   scrollContainer: HTMLElement | null,
+  projectForElement?: (doc: DocumentData) => DocumentData,
 ): boolean {
   // 0. 텍스트 포커스 해제 — textFrame.data setter의 isEditingThis 가드를 해제한다.
   // 포커스 유지 상태에서 data 복원 시 _model.textContent(런 배열 포함) 반영이
@@ -130,8 +131,9 @@ function restoreSnapshot(
 
   // 1. pageData 복원 — data setter가 전체 트리 재구축 (런 배열 포함).
   //    주입 직전에 대형 문서 표시 패스 시분할을 토글한다.
-  applyProgressiveRendering(element, snapshot.pageData);
-  element.data = snapshot.pageData;
+  const targetData = projectForElement ? projectForElement(snapshot.pageData) : snapshot.pageData;
+  applyProgressiveRendering(element, targetData);
+  element.data = targetData;
 
   // 2. 툴바 모드 복원
   setToolbarMode(snapshot.toolbarMode);
@@ -238,6 +240,10 @@ type UseEditorHistoryOptions = {
   maxHistory?: number;
   /** 새 스냅샷이 실제로 push된 직후 호출된다 (baseline 포함). */
   onSnapshotPushed?: (snapshot: { id: string; actor: SnapshotActor; label?: string }) => void;
+  /** 마스터 편집 등 컨텍스트에 맞게 element.data를 전체 DocumentData로 병합해 읽는 선택적 리더. */
+  readDocumentData?: () => DocumentData;
+  /** undo/redo 복원 시 스냅샷의 전체 DocumentData를 현재 편집 컨텍스트의 element 뷰로 투영한다. */
+  projectForElement?: (doc: DocumentData) => DocumentData;
 };
 
 type UseEditorHistoryResult = {
@@ -308,6 +314,8 @@ export function useEditorHistory({
   toolbarModeRef,
   maxHistory = 50,
   onSnapshotPushed,
+  readDocumentData,
+  projectForElement,
 }: UseEditorHistoryOptions): UseEditorHistoryResult {
   const undoStackRef = React.useRef<EditorSnapshot[]>([]);
   const redoStackRef = React.useRef<EditorSnapshot[]>([]);
@@ -330,6 +338,8 @@ export function useEditorHistory({
     let currentData: DocumentData;
     if (preloadedData) {
       currentData = preloadedData;
+    } else if (readDocumentData) {
+      currentData = readDocumentData();
     } else {
       currentData = readPageDataFlushed(element);
     }
@@ -359,7 +369,7 @@ export function useEditorHistory({
       ...(snapshot.label !== undefined && { label: snapshot.label }),
     });
     return snapshot.id;
-  }, [elementRef, managerRef, scrollContainerRef, toolbarModeRef, maxHistory, updateFlags, onSnapshotPushed]);
+  }, [elementRef, managerRef, scrollContainerRef, toolbarModeRef, maxHistory, updateFlags, onSnapshotPushed, readDocumentData]);
 
   const getLastHistoryId = React.useCallback((): string | null => {
     const stack = undoStackRef.current;
@@ -393,7 +403,7 @@ export function useEditorHistory({
     const snapshot = undoStackRef.current[undoStackRef.current.length - 1]!;
 
     isRestoringRef.current = true;
-    restoreSnapshot(snapshot, element, manager, setToolbarMode, scrollContainerRef.current);
+    restoreSnapshot(snapshot, element, manager, setToolbarMode, scrollContainerRef.current, projectForElement);
 
     lastPushedDataRef.current = snapshot.pageData;
 
@@ -403,7 +413,7 @@ export function useEditorHistory({
       });
     });
     updateFlags();
-  }, [elementRef, managerRef, scrollContainerRef, toolbarModeRef, setToolbarMode, updateFlags]);
+  }, [elementRef, managerRef, scrollContainerRef, toolbarModeRef, setToolbarMode, updateFlags, projectForElement]);
 
   const redo = React.useCallback((): void => {
     if (redoStackRef.current.length === 0) return;
@@ -414,7 +424,7 @@ export function useEditorHistory({
     const snapshot = redoStackRef.current.pop()!;
 
     isRestoringRef.current = true;
-    restoreSnapshot(snapshot, element, manager, setToolbarMode, scrollContainerRef.current);
+    restoreSnapshot(snapshot, element, manager, setToolbarMode, scrollContainerRef.current, projectForElement);
     lastPushedDataRef.current = snapshot.pageData;
 
     undoStackRef.current.push(snapshot);
@@ -425,7 +435,7 @@ export function useEditorHistory({
       });
     });
     updateFlags();
-  }, [elementRef, managerRef, scrollContainerRef, toolbarModeRef, setToolbarMode, updateFlags]);
+  }, [elementRef, managerRef, scrollContainerRef, toolbarModeRef, setToolbarMode, updateFlags, projectForElement]);
 
   const resetHistory = React.useCallback((): void => {
     undoStackRef.current = [];
@@ -434,7 +444,7 @@ export function useEditorHistory({
     const element = elementRef.current;
     const manager = managerRef.current;
     if (element && manager) {
-      const currentData = readPageDataFlushed(element);
+      const currentData = readDocumentData ? readDocumentData() : readPageDataFlushed(element);
       const snapshot = captureSnapshot(
         currentData,
         manager,
@@ -447,7 +457,7 @@ export function useEditorHistory({
       onSnapshotPushed?.({ id: snapshot.id, actor: snapshot.actor });
     }
     updateFlags();
-  }, [elementRef, managerRef, scrollContainerRef, toolbarModeRef, updateFlags, onSnapshotPushed]);
+  }, [elementRef, managerRef, scrollContainerRef, toolbarModeRef, updateFlags, onSnapshotPushed, readDocumentData]);
 
   return {
     canUndo,

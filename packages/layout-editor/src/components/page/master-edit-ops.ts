@@ -7,6 +7,8 @@ import {
   type FrameData,
   type MasterPageData,
   type PageData,
+  type ParagraphStyle,
+  type TextStyle,
 } from 'layout-element/react';
 import { stripIdsDeep } from '../../lib/pattern-data';
 
@@ -31,6 +33,8 @@ export type CreateMasterPageSpec = {
   name: string;
   basedOnMasterId?: string;
   pageCount: 1 | 2;
+  textStyle?: TextStyle;
+  paragraphStyle?: ParagraphStyle;
 } & MasterGeometrySpec;
 
 export type UpdateMasterPagePatch = {
@@ -39,12 +43,14 @@ export type UpdateMasterPagePatch = {
   basedOnMasterId?: string | null;
   pageCount?: 1 | 2;
   geometry?: Partial<MasterGeometrySpec>;
+  textStyle?: TextStyle;
+  paragraphStyle?: ParagraphStyle;
   syncConnectedPages?: boolean;
 };
 
 const createEmptySlotPage = (
   doc: DocumentData,
-  spec: MasterGeometrySpec,
+  spec: MasterGeometrySpec & { textStyle?: TextStyle; paragraphStyle?: ParagraphStyle },
 ): PageData => ({
   id: genUUID(),
   width: spec.width,
@@ -59,8 +65,8 @@ const createEmptySlotPage = (
   ...(spec.bleedLeft !== undefined && spec.bleedLeft > 0 && { bleedLeft: spec.bleedLeft }),
   columns: spec.columns,
   gap: spec.gap,
-  paragraphStyle: doc.paragraphStyle ?? {},
-  textStyle: doc.textStyle ?? {},
+  paragraphStyle: spec.paragraphStyle ?? doc.paragraphStyle ?? {},
+  textStyle: spec.textStyle ?? doc.textStyle ?? {},
   children: [],
 });
 
@@ -234,9 +240,15 @@ export const updateMasterPage = (
     nextBasedOn = patch.basedOnMasterId;
   }
 
-  let nextPages = target.pages.map((slot) =>
-    patch.geometry ? applyGeometryToPage(slot, patch.geometry) : slot,
-  );
+  let nextPages = target.pages.map((slot) => {
+    const withGeom = patch.geometry ? applyGeometryToPage(slot, patch.geometry) : slot;
+    if (patch.textStyle === undefined && patch.paragraphStyle === undefined) return withGeom;
+    return {
+      ...withGeom,
+      ...(patch.textStyle !== undefined && { textStyle: patch.textStyle }),
+      ...(patch.paragraphStyle !== undefined && { paragraphStyle: patch.paragraphStyle }),
+    };
+  });
   if (patch.pageCount === 1 && nextPages.length > 1) {
     nextPages = [nextPages[0]!];
   } else if (patch.pageCount === 2 && nextPages.length === 1) {
@@ -256,6 +268,8 @@ export const updateMasterPage = (
         bleedRight: baseSlot.bleedRight,
         bleedBottom: baseSlot.bleedBottom,
         bleedLeft: baseSlot.bleedLeft,
+        textStyle: baseSlot.textStyle,
+        paragraphStyle: baseSlot.paragraphStyle,
       }),
     ];
   }
@@ -593,5 +607,68 @@ export const setPageSectionName = (
     }
     return next;
   });
+};
+
+/**
+ * 마스터 편집 뷰(`editingContext.kind === 'master'`)에서 `<LayoutDocument>`에 주입할
+ * 투영 문서 데이터를 생성한다. 일반 문서의 `pages`와 `lockups`를 마스터 슬롯 및 마스터
+ * 전용 `lockups`로 교체하고, 변수 토큰 미리보기용 `_masterVariableContext`를 부여한다.
+ */
+export const buildMasterEditViewData = (
+  doc: DocumentData,
+  masterId: string,
+): DocumentData | null => {
+  const master = doc.masters?.find((m) => m.id === masterId);
+  if (!master) return null;
+  const { lockups: _docLockups, _masterVariableContext: _mvc, ...docRest } = doc;
+  return {
+    ...docRest,
+    pages: master.pages.map((slot) => ({
+      ...slot,
+      ...(master.basedOnMasterId !== undefined && { masterId: master.basedOnMasterId }),
+    })),
+    ...(master.lockups !== undefined && master.lockups.length > 0 && { lockups: master.lockups }),
+    _masterVariableContext: {
+      pageNumber: master.prefix,
+      pageCount: master.prefix,
+      sectionName: '<섹션 이름>',
+    },
+  };
+};
+
+/**
+ * 마스터 편집 뷰 캔버스에서 읽은 `canvasData`를 원본 `fullDoc`에 병합한다.
+ * `fullDoc.pages`·`fullDoc.lockups`·`fullDoc.stories`·`fullDoc.defaultMasterId`를 보존하고,
+ * 대상 마스터의 `pages`와 `lockups`만 갱신한다.
+ */
+export const mergeMasterCanvasData = (
+  fullDoc: DocumentData,
+  masterId: string,
+  canvasData: DocumentData,
+): DocumentData => {
+  const cleanedSlots = (canvasData.pages ?? []).map((slot) => {
+    const { masterId: _mid, ...rest } = slot;
+    return rest;
+  });
+  const nextMasters = (fullDoc.masters ?? []).map((m) => {
+    if (m.id !== masterId) return m;
+    return {
+      id: m.id,
+      prefix: m.prefix,
+      name: m.name,
+      ...(m.basedOnMasterId !== undefined && { basedOnMasterId: m.basedOnMasterId }),
+      pages: cleanedSlots,
+      ...(canvasData.lockups && canvasData.lockups.length > 0 && { lockups: canvasData.lockups }),
+    };
+  });
+  return {
+    ...fullDoc,
+    ...(canvasData.styles !== undefined && { styles: canvasData.styles }),
+    ...(canvasData.colors !== undefined && { colors: canvasData.colors }),
+    ...(canvasData.spreadPages !== undefined && { spreadPages: canvasData.spreadPages }),
+    ...(canvasData.outputMode !== undefined && { outputMode: canvasData.outputMode }),
+    ...(canvasData.pageStart !== undefined && { pageStart: canvasData.pageStart }),
+    masters: nextMasters,
+  };
 };
 

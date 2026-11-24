@@ -110,6 +110,7 @@ type EditorRibbonProps = {
   onFrameDimensionChange?: (field: 'x' | 'y' | 'w' | 'h', value: number) => void;
   onPaddingChange?: (field: PaddingField, value: number) => void;
   onInsertTextVariable?: (kind: TextVariableKind) => void;
+  isMasterEditing?: boolean;
 };
 
 const RIBBON_TABS: ReadonlyArray<{ value: RibbonTab; label: string }> = [
@@ -141,6 +142,7 @@ const EditorRibbonImpl = React.forwardRef<HTMLDivElement, EditorRibbonProps>(
       threadCanUnlink, threadCanSplit, threadCanLinkSelected,
       onThreadUnlink, onThreadSplit, onThreadLinkSelected,
       onInsertTextVariable,
+      isMasterEditing = false,
     } = props;
 
     // ── 공유 상태 — 조건부 그룹이 언마운트되어도 유지 ──
@@ -207,6 +209,7 @@ const EditorRibbonImpl = React.forwardRef<HTMLDivElement, EditorRibbonProps>(
                 frameDimensions={frameDimensions}
                 onFrameDimensionChange={onFrameDimensionChange}
                 onPaddingChange={onPaddingChange}
+                isMasterEditing={isMasterEditing}
               />
             </div>
           );

@@ -154,6 +154,8 @@ export type UseEditorContextMenuOptions = {
   /** 문단 id → 소속 페이지 id 해석 함수 (스레드 체인 이동 시). */
   resolveThreadPageId?: (frameId: string) => string | null;
   onOverrideMasterFrame?: (pageId: string, masterOriginId: string) => void;
+  /** 마스터 편집 모드 여부 (프레임 우클릭 메뉴에 마스터 레이어 설정 노출). */
+  isMasterEditing?: boolean;
 };
 
 export type UseEditorContextMenuResult = {
@@ -226,6 +228,7 @@ export const useEditorContextMenu = ({
   ensureSpreadMounted,
   resolveThreadPageId,
   onOverrideMasterFrame,
+  isMasterEditing = false,
 }: UseEditorContextMenuOptions): UseEditorContextMenuResult => {
   const enabled = role === 'layout' || role === 'template' || role === 'header';
   const [open, setOpen] = React.useState(false);
@@ -393,6 +396,20 @@ export const useEditorContextMenu = ({
     recomputeSelectionFrameStyle(targets);
     close();
   }, [editManager, selectedLayoutsRef, syncPageDataFromElement, pushSnapshot, recomputeSelectionFrameStyle, close]);
+
+  const applyMasterLayer = React.useCallback((layer: 'underlay' | 'overlay'): void => {
+    const target = targetRef.current;
+    if (!target) { close(); return; }
+    const targets = selectedLayoutsRef.current.length > 0 ? selectedLayoutsRef.current : [target];
+    for (const t of targets) {
+      if (!(t instanceof LayoutFrameElement)) continue;
+      t.masterLayer = layer;
+    }
+    syncPageDataFromElement();
+    pushSnapshot();
+    recomputeSelectionFrameStyle(targets);
+    close();
+  }, [selectedLayoutsRef, syncPageDataFromElement, pushSnapshot, recomputeSelectionFrameStyle, close]);
 
   /**
    * 선택된 프레임들을 부모 영역 기준으로 확장하거나 밀어 붙인다.
@@ -906,6 +923,30 @@ export const useEditorContextMenu = ({
         disabled: lockupState !== null || hasLockupMember,
         onSelect: handleOpenFrameStyleDialog,
       });
+      if (isMasterEditing && !td) {
+        const currentLayer: 'underlay' | 'overlay' | null = selected.length > 0
+          ? (selected.every((b) => b.masterLayer === selected[0]!.masterLayer) ? selected[0]!.masterLayer : null)
+          : target.masterLayer;
+        menuItems.push({
+          type: 'submenu',
+          label: '마스터 레이어',
+          disabled: lockupState !== null || hasLockupMember,
+          items: [
+            {
+              type: 'radio',
+              label: '바탕 (일반 프레임 뒤)',
+              checked: currentLayer === 'underlay',
+              onSelect: () => { applyMasterLayer('underlay'); },
+            },
+            {
+              type: 'radio',
+              label: '전면 (일반 프레임 위)',
+              checked: currentLayer === 'overlay',
+              onSelect: () => { applyMasterLayer('overlay'); },
+            },
+          ],
+        });
+      }
       menuItems.push({ type: 'separator' });
       menuItems.push({ type: 'item', label: '삭제', destructive: true, shortcut: ['Del'], onSelect: handleDelete });
 
@@ -919,7 +960,7 @@ export const useEditorContextMenu = ({
     }
 
     return menuItems;
-  }, [applyRole, applyPosition, applyExpandPush, handleDelete, handleZIndexOrder, handleCreateLockup, handleDisbandLockup, handleMerge, handleUnmerge, handleEqualizeColWidth, handleEqualizeRowHeight, handleTableInsert, handleTableDeleteRequest, handleSaveElementPattern, handleSaveStylePattern, handleOpenTextStyleDialog, handleOpenColumnSettingDialog, handleOpenFrameStyleDialog, handleOpenImageStyleDialog, handleOpenTdStyleDialog, handleThreadUnlink, handleThreadSplit, handleThreadLinkSelected, handleThreadNavigate, canMerge, canUnmerge, canEqualize, contentType, singleSelection, open, selectedLayoutsRef, editManager]);
+  }, [applyRole, applyPosition, applyExpandPush, applyMasterLayer, isMasterEditing, handleDelete, handleZIndexOrder, handleCreateLockup, handleDisbandLockup, handleMerge, handleUnmerge, handleEqualizeColWidth, handleEqualizeRowHeight, handleTableInsert, handleTableDeleteRequest, handleSaveElementPattern, handleSaveStylePattern, handleOpenTextStyleDialog, handleOpenColumnSettingDialog, handleOpenFrameStyleDialog, handleOpenImageStyleDialog, handleOpenTdStyleDialog, handleThreadUnlink, handleThreadSplit, handleThreadLinkSelected, handleThreadNavigate, canMerge, canUnmerge, canEqualize, contentType, singleSelection, open, selectedLayoutsRef, editManager]);
 
   return {
     open,

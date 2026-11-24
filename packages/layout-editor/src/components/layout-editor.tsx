@@ -71,9 +71,11 @@ import {
 } from './page/page-edit-ops';
 import {
   applyMasterToPages,
+  buildMasterEditViewData,
   createMasterPage,
   deleteMasterPage,
   duplicateMasterPage,
+  mergeMasterCanvasData,
   overrideMasterFrameOnPage,
   removeMasterLocalOverrides,
   setPageSectionName,
@@ -499,6 +501,8 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
   const [editingContext, setEditingContext] = React.useState<
     { kind: 'document' } | { kind: 'master'; masterId: string }
   >({ kind: 'document' });
+  const editingContextRef = React.useRef(editingContext);
+  editingContextRef.current = editingContext;
   const [masterDialogState, setMasterDialogState] = React.useState<
     { mode: 'create' } | { mode: 'edit'; masterId: string } | null
   >(null);
@@ -609,6 +613,23 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
    * 컨텍스트 메뉴 등 명시적 편집 핸들러의 공통 관문이므로 여기서
    * `onDirtyChange`를 발화한다. 이벤트 기원(rAF/flush) 경로는 각자 발화한다.
    */
+  const readMergedDocumentData = React.useCallback((element: LayoutDocumentElement): DocumentData => {
+    const canvasData = readElementDataSafe(element);
+    const ctx = editingContextRef.current;
+    if (ctx.kind !== 'master') return canvasData;
+    return mergeMasterCanvasData(documentDataRef.current, ctx.masterId, canvasData);
+  }, [readElementDataSafe]);
+
+  const projectDocumentForElement = React.useCallback((fullDoc: DocumentData): DocumentData => {
+    const ctx = editingContextRef.current;
+    if (ctx.kind !== 'master') return fullDoc;
+    const view = buildMasterEditViewData(fullDoc, ctx.masterId);
+    if (view !== null) return view;
+    editingContextRef.current = { kind: 'document' };
+    setEditingContext({ kind: 'document' });
+    return fullDoc;
+  }, []);
+
   const syncPageDataFromElement = React.useCallback((): void => {
     const element = layoutPageRef.current;
     if (!element) return;
@@ -625,16 +646,23 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
       textDebouncingRef.current = false;
     }
     // 엔진이 dirty 상태면 extractData가 throw하므로 readElementDataSafe로 안전 읽기
-    const currentData = readElementDataSafe(element);
+    const currentData = readMergedDocumentData(element);
+    documentDataRef.current = currentData;
     lastSyncedElementDataRef.current = currentData;
     setDocumentData(currentData);
     onDirtyChange?.();
-  }, [readElementDataSafe, onDirtyChange]);
+  }, [readMergedDocumentData, onDirtyChange]);
 
   const handleSnapshotPushed = React.useCallback((): void => {
     revisionRef.current += 1;
     layoutSessionClientRef.current?.notifyEditorChanged();
   }, []);
+
+  const readHistoryDocumentData = React.useCallback((): DocumentData => {
+    const element = layoutPageRef.current;
+    if (!element) return documentDataRef.current;
+    return readMergedDocumentData(element);
+  }, [readMergedDocumentData]);
 
   const {
     canUndo,
@@ -652,6 +680,8 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
     setToolbarMode,
     toolbarModeRef,
     onSnapshotPushed: handleSnapshotPushed,
+    readDocumentData: readHistoryDocumentData,
+    projectForElement: projectDocumentForElement,
   });
 
   /**
@@ -1157,7 +1187,8 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
         textDebounceTimerRef.current = null;
         textDebouncingRef.current = false;
       }
-      const currentData = readElementDataSafe(element);
+      const currentData = readMergedDocumentData(element);
+      documentDataRef.current = currentData;
       lastSyncedElementDataRef.current = currentData;
       setDocumentData(currentData);
       // 다중 페이지 문서의 모든 페이지를 그대로 반환한다 — `pages[0]`만 반환하면
@@ -1473,6 +1504,8 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
     role,
   });
 
+  const handleOverrideMasterFrameRef = React.useRef<(pageId: string, masterOriginId: string) => void>(() => { });
+
   const editorContextMenu = useEditorContextMenu({
     editManager: editManagerRef,
     rootRef,
@@ -1495,6 +1528,8 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
     pageData,
     ensureSpreadMounted,
     resolveThreadPageId,
+    onOverrideMasterFrame: (pageId, masterOriginId) => handleOverrideMasterFrameRef.current(pageId, masterOriginId),
+    isMasterEditing: editingContext.kind === 'master',
   });
 
   const closeAllContextMenus = React.useCallback((): void => {
@@ -1724,7 +1759,8 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
     const scheduleDataSync = (): void => {
       const element = layoutPageRef.current;
       if (!element) return;
-      const currentData = readElementDataSafe(element);
+      const currentData = readMergedDocumentData(element);
+      documentDataRef.current = currentData;
       lastSyncedElementDataRef.current = currentData;
       setDocumentData(currentData);
       pushSnapshot(currentData);
@@ -1979,13 +2015,14 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
         page.textStyle = { ...text } as TextStyle;
       }
 
-      const currentData = readElementDataSafe(element);
+      const currentData = readMergedDocumentData(element);
+      documentDataRef.current = currentData;
       lastSyncedElementDataRef.current = currentData;
       setDocumentData(currentData);
       pushSnapshot(currentData);
       onDirtyChange?.();
     },
-    [getActivePageElement, pageSettingTargetIds, ensureSpreadsMounted, pushSnapshot, onDirtyChange, readElementDataSafe],
+    [getActivePageElement, pageSettingTargetIds, ensureSpreadsMounted, pushSnapshot, onDirtyChange, readMergedDocumentData],
   );
 
   /**
@@ -1999,16 +2036,19 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
   const handleSpreadPagesChange = React.useCallback((value: number): void => {
     const element = layoutPageRef.current;
     if (!element) return;
-    const current = readElementDataSafe(element);
+    const current = readMergedDocumentData(element);
     if ((current.spreadPages ?? 1) === value) return;
-    applyProgressiveRendering(element, current);
-    element.data = { ...current, spreadPages: value };
-    const applied = readElementDataSafe(element);
+    const nextDoc = { ...current, spreadPages: value };
+    const viewDoc = projectDocumentForElement(nextDoc);
+    applyProgressiveRendering(element, viewDoc);
+    element.data = viewDoc;
+    const applied = readMergedDocumentData(element);
+    documentDataRef.current = applied;
     lastSyncedElementDataRef.current = applied;
     setDocumentData(applied);
     pushSnapshot(applied);
     onDirtyChange?.();
-  }, [readElementDataSafe, pushSnapshot, onDirtyChange]);
+  }, [readMergedDocumentData, projectDocumentForElement, pushSnapshot, onDirtyChange]);
 
   /**
    * 문서 출력 모드(pages ↔ spreads) 변경 — 문서 속성 단일 소스(T10).
@@ -2020,16 +2060,19 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
   const handleOutputModeChange = React.useCallback((mode: 'pages' | 'spreads'): void => {
     const element = layoutPageRef.current;
     if (!element) return;
-    const current = readElementDataSafe(element);
+    const current = readMergedDocumentData(element);
     if ((current.outputMode ?? 'pages') === mode) return;
-    applyProgressiveRendering(element, current);
-    element.data = { ...current, outputMode: mode };
-    const applied = readElementDataSafe(element);
+    const nextDoc = { ...current, outputMode: mode };
+    const viewDoc = projectDocumentForElement(nextDoc);
+    applyProgressiveRendering(element, viewDoc);
+    element.data = viewDoc;
+    const applied = readMergedDocumentData(element);
+    documentDataRef.current = applied;
     lastSyncedElementDataRef.current = applied;
     setDocumentData(applied);
     pushSnapshot(applied);
     onDirtyChange?.();
-  }, [readElementDataSafe, pushSnapshot, onDirtyChange]);
+  }, [readMergedDocumentData, projectDocumentForElement, pushSnapshot, onDirtyChange]);
 
   /**
    * 페이지 배열을 새 배열로 교체해 재주입한다 (ARCHITECTURE.md "Page Management" 공통 절차).
@@ -2046,101 +2089,59 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
   const commitDocument = React.useCallback((nextDoc: DocumentData): void => {
     const element = layoutPageRef.current;
     if (!element) return;
-    applyProgressiveRendering(element, nextDoc);
-    element.data = nextDoc;
-    const applied = readElementDataSafe(element);
+    const viewDoc = projectDocumentForElement(nextDoc);
+    applyProgressiveRendering(element, viewDoc);
+    element.data = viewDoc;
+    const applied = readMergedDocumentData(element);
+    documentDataRef.current = applied;
     lastSyncedElementDataRef.current = applied;
     setDocumentData(applied);
     pushSnapshot(applied);
     onDirtyChange?.();
-  }, [readElementDataSafe, pushSnapshot, onDirtyChange]);
+  }, [projectDocumentForElement, readMergedDocumentData, pushSnapshot, onDirtyChange]);
 
   const commitPages = React.useCallback((nextPages: PageData[]): void => {
     const element = layoutPageRef.current;
     if (!element) return;
-    const current = readElementDataSafe(element);
-    if (editingContext.kind === 'master') {
+    const current = readMergedDocumentData(element);
+    if (editingContextRef.current.kind === 'master') {
+      const targetMasterId = editingContextRef.current.masterId;
       const cleanedNextPages = nextPages.map((slot) => {
         const { masterId: _mid, ...rest } = slot;
         return rest;
       });
-      const nextMasters = (pageData.masters ?? []).map((m) =>
-        m.id === editingContext.masterId ? { ...m, pages: cleanedNextPages } : m,
+      const nextMasters = (current.masters ?? []).map((m) =>
+        m.id === targetMasterId ? { ...m, pages: cleanedNextPages } : m,
       );
-      const nextDoc: DocumentData = { ...pageData, masters: nextMasters };
-      setDocumentData(nextDoc);
-      const activeMaster = nextMasters.find((m) => m.id === editingContext.masterId);
-      const projectedView: DocumentData = {
-        ...current,
-        pages: cleanedNextPages.map((slot) => ({
-          ...slot,
-          ...(activeMaster?.basedOnMasterId !== undefined && { masterId: activeMaster.basedOnMasterId }),
-        })),
-        masters: nextMasters,
-        ...(activeMaster !== undefined && {
-          _masterVariableContext: {
-            pageNumber: activeMaster.prefix,
-            pageCount: activeMaster.prefix,
-            sectionName: '<섹션 이름>',
-          },
-        }),
-      };
-      applyProgressiveRendering(element, projectedView);
-      element.data = projectedView;
-      lastSyncedElementDataRef.current = nextDoc;
-      pushSnapshot(nextDoc);
-      onDirtyChange?.();
+      commitDocument({ ...current, masters: nextMasters });
       return;
     }
-    const next: DocumentData = { ...current, pages: nextPages };
-    commitDocument(next);
-  }, [readElementDataSafe, editingContext, pageData, commitDocument, pushSnapshot, onDirtyChange]);
+    commitDocument({ ...current, pages: nextPages });
+  }, [readMergedDocumentData, commitDocument]);
 
   const handleEnterMasterEdit = React.useCallback((masterId: string): void => {
     const element = layoutPageRef.current;
     if (!element) return;
-    const currentDoc = editingContext.kind === 'document' ? readElementDataSafe(element) : pageData;
-    const master = currentDoc.masters?.find((m) => m.id === masterId);
-    if (!master) return;
-    if (editingContext.kind === 'document') {
-      setDocumentData(currentDoc);
-    }
+    const currentDoc = readMergedDocumentData(element);
+    const projectedView = buildMasterEditViewData(currentDoc, masterId);
+    if (!projectedView) return;
+    documentDataRef.current = currentDoc;
+    setDocumentData(currentDoc);
+    editingContextRef.current = { kind: 'master', masterId };
     setEditingContext({ kind: 'master', masterId });
-    const projectedView: DocumentData = {
-      ...currentDoc,
-      pages: master.pages.map((slot) => ({ ...slot, ...(master.basedOnMasterId !== undefined && { masterId: master.basedOnMasterId }) })),
-      ...(master.lockups !== undefined && { lockups: master.lockups }),
-      _masterVariableContext: {
-        pageNumber: master.prefix,
-        pageCount: master.prefix,
-        sectionName: '<섹션 이름>',
-      },
-    };
     applyProgressiveRendering(element, projectedView);
     element.data = projectedView;
-  }, [editingContext.kind, readElementDataSafe, pageData]);
+  }, [readMergedDocumentData]);
 
   const handleExitMasterEdit = React.useCallback((): void => {
-    if (editingContext.kind !== 'master') return;
+    if (editingContextRef.current.kind !== 'master') return;
     const element = layoutPageRef.current;
     if (!element) return;
-    const masterCanvasData = readElementDataSafe(element);
-    const updatedMasters = (pageData.masters ?? []).map((m) => {
-      if (m.id !== editingContext.masterId) return m;
-      const cleanedPages = (masterCanvasData.pages ?? m.pages).map((slot) => {
-        const { masterId: _mid, ...rest } = slot;
-        return rest;
-      });
-      return {
-        ...m,
-        pages: cleanedPages,
-        ...(masterCanvasData.lockups && masterCanvasData.lockups.length > 0 && { lockups: masterCanvasData.lockups }),
-      };
-    });
-    const restoredDoc: DocumentData = { ...pageData, masters: updatedMasters };
+    const restoredDoc = readMergedDocumentData(element);
+    editingContextRef.current = { kind: 'document' };
     setEditingContext({ kind: 'document' });
     commitDocument(restoredDoc);
-  }, [editingContext, pageData, readElementDataSafe, commitDocument]);
+  }, [readMergedDocumentData, commitDocument]);
 
   const handleOverrideMasterFrame = React.useCallback((pageId: string, masterOriginId: string): void => {
     if (editingContext.kind === 'master') return;
@@ -2174,7 +2175,6 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
     });
   }, [editingContext.kind, readElementDataSafe, commitDocument]);
 
-  const handleOverrideMasterFrameRef = React.useRef(handleOverrideMasterFrame);
   handleOverrideMasterFrameRef.current = handleOverrideMasterFrame;
 
   React.useEffect(() => {
@@ -2653,6 +2653,7 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
                 frameDimensions={computeFrameDimensions(selectedLayouts)}
                 onFrameDimensionChange={handleFrameDimensionChange}
                 onPaddingChange={handlePaddingChange}
+                isMasterEditing={editingContext.kind === 'master'}
               />
             )}
 
@@ -2784,20 +2785,17 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
                     onEnterMasterEdit: handleEnterMasterEdit,
                     onCreateMaster: () => setMasterDialogState({ mode: 'create' }),
                     onDuplicateMaster: (masterId) => {
-                      const current = editingContext.kind === 'document' && layoutPageRef.current
-                        ? readElementDataSafe(layoutPageRef.current)
-                        : pageData;
+                      const current = layoutPageRef.current ? readMergedDocumentData(layoutPageRef.current) : pageData;
                       const res = duplicateMasterPage(current, masterId);
                       if (res) commitDocument(res.doc);
                     },
                     onEditMasterOptions: (masterId) => setMasterDialogState({ mode: 'edit', masterId }),
                     onDeleteMaster: (masterId) => {
+                      const current = layoutPageRef.current ? readMergedDocumentData(layoutPageRef.current) : pageData;
                       if (editingContext.kind === 'master' && editingContext.masterId === masterId) {
+                        editingContextRef.current = { kind: 'document' };
                         setEditingContext({ kind: 'document' });
                       }
-                      const current = editingContext.kind === 'document' && layoutPageRef.current
-                        ? readElementDataSafe(layoutPageRef.current)
-                        : pageData;
                       commitDocument(deleteMasterPage(current, masterId));
                     },
                     onApplyMasterToPages: (pageIds, masterId) => {
@@ -2889,13 +2887,19 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
                     paddingRight: slot0?.paddingRight ?? pageData.paddingRight ?? 0,
                     paddingBottom: slot0?.paddingBottom ?? pageData.paddingBottom ?? 0,
                     paddingLeft: slot0?.paddingLeft ?? pageData.paddingLeft ?? 0,
+                    bleedTop: slot0?.bleedTop ?? pageData.bleedTop ?? 0,
+                    bleedRight: slot0?.bleedRight ?? pageData.bleedRight ?? 0,
+                    bleedBottom: slot0?.bleedBottom ?? pageData.bleedBottom ?? 0,
+                    bleedLeft: slot0?.bleedLeft ?? pageData.bleedLeft ?? 0,
                     columns: slot0?.columns ?? pageData.columns,
                     gap: slot0?.gap ?? pageData.gap,
                   }}
+                  initialTextStyle={slot0?.textStyle ?? pageData.textStyle}
+                  initialParagraphStyle={slot0?.paragraphStyle ?? pageData.paragraphStyle}
                   {...(editingMaster !== undefined && { editingMasterId: editingMaster.id })}
                   onSubmit={(result: MasterPageDialogResult) => {
-                    const current = editingContext.kind === 'document' && layoutPageRef.current
-                      ? readElementDataSafe(layoutPageRef.current)
+                    const current = layoutPageRef.current
+                      ? readMergedDocumentData(layoutPageRef.current)
                       : pageData;
                     if (masterDialogState.mode === 'create') {
                       const created = createMasterPage(current, {
@@ -2904,6 +2908,8 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
                         ...(result.basedOnMasterId !== null && { basedOnMasterId: result.basedOnMasterId }),
                         pageCount: result.pageCount,
                         ...result.geometry,
+                        ...(result.textStyle !== undefined && { textStyle: result.textStyle }),
+                        ...(result.paragraphStyle !== undefined && { paragraphStyle: result.paragraphStyle }),
                       });
                       commitDocument(created.doc);
                     } else {
@@ -2913,6 +2919,8 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
                         basedOnMasterId: result.basedOnMasterId,
                         pageCount: result.pageCount,
                         geometry: result.geometry,
+                        ...(result.textStyle !== undefined && { textStyle: result.textStyle }),
+                        ...(result.paragraphStyle !== undefined && { paragraphStyle: result.paragraphStyle }),
                         syncConnectedPages: result.syncConnectedPages,
                       });
                       commitDocument(updated);
@@ -3134,6 +3142,7 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
                 selectionKey={editorContextMenu.dialogSnapshot.selectionKey}
                 lockupSelected={lockupActions.hasLockupMember}
                 showCrossPage={((editManagerForProvider?.pageEl as unknown as { crossPageSpan?: boolean } | undefined)?.crossPageSpan) === true}
+                isMasterEditing={editingContext.kind === 'master'}
               />
             )}
 

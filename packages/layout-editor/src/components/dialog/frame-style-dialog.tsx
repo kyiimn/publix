@@ -61,6 +61,8 @@ export type FrameStyle = {
   crossPageDestWidth?: number;
   /** `position: 'absolute'` 전용 — 건넌 폭(mm). */
   crossPageDestWidthMm?: number;
+  /** 마스터 프레임 스태킹 레이어 (`'underlay'` 기본값 / `'overlay'` 전면). */
+  masterLayer?: 'underlay' | 'overlay';
 };
 
 /** 다중 선택 시 충돌 필드는 `undefined`로 표기되는 부분 프레임 스타일. */
@@ -150,6 +152,8 @@ export type FrameStyleDialogProps = {
   showCrossPage?: boolean;
   /** lockup 선택 시 개별 프레임 속성 편집을 비활성화한다. */
   lockupSelected?: boolean;
+  /** 마스터 편집 모드일 때 마스터 레이어(`underlay`/`overlay`) 선택을 노출한다. */
+  isMasterEditing?: boolean;
   /**
    * 선택 대상의 고유 키. 선택 대상이 바뀌거나 다이얼로그가 열릴 때
    * 로컬 상태를 prop과 동기화하는 데 사용된다.
@@ -178,6 +182,7 @@ export function FrameStyleDialog({
   selectionKey,
   showCrossPage = false,
   lockupSelected = false,
+  isMasterEditing = false,
 }: FrameStyleDialogProps): React.ReactElement {
   const disabled = frameStyleProp === undefined || lockupSelected;
   const showNullOption = frameCount !== 1;
@@ -252,12 +257,16 @@ export function FrameStyleDialog({
       }
     }
 
+    if (isMasterEditing && localFrameStyle.masterLayer !== undefined) {
+      patch.masterLayer = localFrameStyle.masterLayer;
+    }
+
     if (Object.keys(patch).length > 0) {
       onFrameStyleChange(patch);
     }
 
     onOpenChange(false);
-  }, [typingState, localFrameStyle, onFrameStyleChange, onOpenChange, showCrossPage]);
+  }, [typingState, localFrameStyle, onFrameStyleChange, onOpenChange, showCrossPage, isMasterEditing]);
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange} modal>
@@ -604,6 +613,37 @@ export function FrameStyleDialog({
               className="flex-1"
             />
           </div>
+          {isMasterEditing && (
+            <div className="flex items-center gap-2">
+              <Layers className="size-3.5 shrink-0 text-muted-foreground" />
+              <span className="text-xs text-muted-foreground w-16 shrink-0">마스터 레이어</span>
+              <Select
+                disabled={disabled}
+                value={localFrameStyle.masterLayer ?? NULL_VALUE}
+                onValueChange={(value) => {
+                  setLocalFrameStyle((prev) => ({
+                    ...prev,
+                    masterLayer: value === NULL_VALUE ? undefined : (value as 'underlay' | 'overlay'),
+                  }));
+                }}
+              >
+                <SelectTrigger className="flex-1">
+                  <SelectValue>
+                    {localFrameStyle.masterLayer === 'overlay'
+                      ? '전면 (일반 프레임 위)'
+                      : localFrameStyle.masterLayer === 'underlay'
+                        ? '바탕 (일반 프레임 뒤)'
+                        : '선택안함'}
+                  </SelectValue>
+                </SelectTrigger>
+                <SelectContent>
+                  {showNullOption && <SelectItem value={NULL_VALUE}>선택안함</SelectItem>}
+                  <SelectItem value="underlay">바탕 (일반 프레임 뒤)</SelectItem>
+                  <SelectItem value="overlay">전면 (일반 프레임 위)</SelectItem>
+                </SelectContent>
+              </Select>
+            </div>
+          )}
           {editorRole === 'template' && (
             <div className="flex items-center gap-2">
               <ShieldAlert className="size-3.5 shrink-0 text-muted-foreground" />

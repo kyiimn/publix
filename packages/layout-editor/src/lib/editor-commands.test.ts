@@ -1317,3 +1317,112 @@ describe("applyLayoutOps placeGun.place against the real engine", () => {
     expect(frameById(deps, "body").contentUid).toBe("article-1");
   });
 });
+
+describe("applyLayoutOps — master & section ops", () => {
+  const buildMasterDeps = (): ApplyOpsDeps => {
+    const root = new LayoutDocumentElement();
+    const data: DocumentData = {
+      width: 210,
+      height: 297,
+      columns: 2,
+      gap: 5,
+      paragraphStyle: {},
+      textStyle: {},
+      masters: [
+        {
+          id: "m-1",
+          prefix: "A",
+          name: "기본 마스터",
+          pages: [
+            {
+              id: "ms-1",
+              width: 210,
+              height: 297,
+              columns: 2,
+              gap: 5,
+              paragraphStyle: {},
+              textStyle: {},
+              children: [
+                {
+                  id: "mf-1",
+                  type: "frame",
+                  position: "absolute",
+                  left: 10,
+                  top: 10,
+                  width: 40,
+                  height: 15,
+                  children: { type: "text-frame", content: "머리글" },
+                },
+              ],
+            },
+          ],
+        },
+      ],
+      pages: [
+        {
+          id: "page-1",
+          pageNumber: 1,
+          width: 210,
+          height: 297,
+          columns: 2,
+          gap: 5,
+          paragraphStyle: {},
+          textStyle: {},
+          children: [],
+        },
+      ],
+    };
+    root.data = data;
+    const page = root.querySelector("x-layout-page") as LayoutPageElement;
+    return {
+      element: root,
+      manager: new EditManager(page),
+      pushSnapshot: vi.fn((): string | null => "h-m1"),
+      isRestoring: (): boolean => false,
+      focusedTextFrameId: null,
+      revision: 1,
+      getRevision: (): number => 2,
+      ensureMounted: vi.fn(),
+    };
+  };
+
+  it("applies master.apply, master.override, and page.setSection in sequence", () => {
+    const deps = buildMasterDeps();
+    const outcome = applyLayoutOps(
+      deps,
+      [
+        { op: "master.apply", pageIds: ["page-1"], masterId: "m-1" },
+        { op: "master.override", pageId: "page-1", masterOriginId: "mf-1" },
+        { op: "page.setSection", pageId: "page-1", sectionName: "제1장" },
+      ],
+      "마스터 적용 및 오버라이드",
+      "ag_test",
+    );
+
+    expect(outcome).toMatchObject({ ok: true });
+    if (!outcome.ok) return;
+    expect(outcome.result.appliedOps).toBe(3);
+    expect(outcome.result.createdIds).toHaveLength(1);
+    const page = deps.element.items[0]?.data;
+    expect(page?.masterId).toBe("m-1");
+    expect(page?.overriddenMasterFrameIds).toEqual(["mf-1"]);
+    expect(page?.sectionName).toBe("제1장");
+    expect(page?.children).toHaveLength(1);
+    expect(page?.children?.[0]?.masterOriginId).toBe("mf-1");
+  });
+
+  it("rejects unknown masterId in preflight without mutating the document", () => {
+    const deps = buildMasterDeps();
+    const outcome = applyLayoutOps(
+      deps,
+      [{ op: "master.apply", pageIds: ["page-1"], masterId: "missing-master" }],
+      "잘못된 마스터 적용",
+      "ag_test",
+    );
+
+    expect(outcome.ok).toBe(false);
+    if (outcome.ok) return;
+    expect(outcome.code).toBe(ErrorCode.OP_INVALID);
+    expect(deps.element.items[0]?.data.masterId).toBeUndefined();
+  });
+});
