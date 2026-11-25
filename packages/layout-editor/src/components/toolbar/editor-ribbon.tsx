@@ -13,6 +13,7 @@ import {
   TextStyleRibbonGroup,
   ThreadRibbonGroup,
   ImageStyleRibbonGroup,
+  MasterRibbonGroup,
   type RibbonColorOption,
   type RibbonFontOption,
 } from '../ribbon';
@@ -23,7 +24,7 @@ import type { TableBorderSide, TableBorderFaceValue, TableDiagonalSide } from '.
 import { EditorResourceRegistry } from '../../lib/editor-resources';
 import type { FrameDimensions } from '../util/layout-editor-utils';
 
-type RibbonTab = 'home' | 'text' | 'image' | 'table';
+type RibbonTab = 'home' | 'text' | 'image' | 'table' | 'master';
 
 type PaddingField = 'pt' | 'pr' | 'pb' | 'pl';
 
@@ -112,6 +113,10 @@ type EditorRibbonProps = {
   onPaddingChange?: (field: PaddingField, value: number) => void;
   onInsertTextVariable?: (kind: TextVariableKind) => void;
   isMasterEditing?: boolean;
+  onEditMasterOptions?: () => void;
+  onCreateMaster?: () => void;
+  onDuplicateMaster?: () => void;
+  onExitMasterEdit?: () => void;
 };
 
 const RIBBON_TABS: ReadonlyArray<{ value: RibbonTab; label: string }> = [
@@ -145,6 +150,10 @@ const EditorRibbonImpl = React.forwardRef<HTMLDivElement, EditorRibbonProps>(
       onInsertTextVariable,
       isMasterEditing = false,
       selectedFrameContentType,
+      onEditMasterOptions,
+      onCreateMaster,
+      onDuplicateMaster,
+      onExitMasterEdit,
     } = props;
 
     // ── 공유 상태 — 조건부 그룹이 언마운트되어도 유지 ──
@@ -172,8 +181,25 @@ const EditorRibbonImpl = React.forwardRef<HTMLDivElement, EditorRibbonProps>(
       if (colorOptions.length > 0 && tableBrushColor === null) setTableBrushColor(colorOptions[0]!.name);
     }, [colorOptions, tableBrushColor]);
 
-    const [activeTab, setActiveTab] = React.useState<RibbonTab>('home');
+    const [activeTab, setActiveTab] = React.useState<RibbonTab>(isMasterEditing ? 'master' : 'home');
     const [collapsed, setCollapsed] = React.useState(false);
+
+    const prevIsMasterEditingRef = React.useRef(isMasterEditing);
+    React.useEffect(() => {
+      const wasMaster = prevIsMasterEditingRef.current;
+      prevIsMasterEditingRef.current = isMasterEditing;
+      if (!wasMaster && isMasterEditing) {
+        setActiveTab('master');
+        setCollapsed(false);
+      } else if (wasMaster && !isMasterEditing) {
+        setActiveTab((prev) => (prev === 'master' ? 'home' : prev));
+      }
+    }, [isMasterEditing]);
+
+    const visibleTabs = React.useMemo(
+      () => (isMasterEditing ? [...RIBBON_TABS, { value: 'master' as const, label: '마스터' }] : RIBBON_TABS),
+      [isMasterEditing],
+    );
 
     const renderTabContent = (tab: RibbonTab): React.ReactElement => {
       switch (tab) {
@@ -211,8 +237,6 @@ const EditorRibbonImpl = React.forwardRef<HTMLDivElement, EditorRibbonProps>(
                 frameDimensions={frameDimensions}
                 onFrameDimensionChange={onFrameDimensionChange}
                 onPaddingChange={onPaddingChange}
-                isMasterEditing={isMasterEditing}
-                selectedFrameContentType={selectedFrameContentType}
               />
             </div>
           );
@@ -301,6 +325,23 @@ const EditorRibbonImpl = React.forwardRef<HTMLDivElement, EditorRibbonProps>(
               />
             </div>
           );
+        case 'master':
+          return (
+            <div className="flex items-stretch">
+              <MasterRibbonGroup
+                selectedLayoutCount={selectedLayoutCount}
+                lockupMemberSelected={lockupMemberSelected}
+                frameStyle={frameStyle}
+                onFrameStyleChange={onFrameStyleChange}
+                selectedFrameContentType={selectedFrameContentType}
+                onInsertTextVariable={onInsertTextVariable}
+                onEditMasterOptions={onEditMasterOptions}
+                onCreateMaster={onCreateMaster}
+                onDuplicateMaster={onDuplicateMaster}
+                onExitMasterEdit={onExitMasterEdit}
+              />
+            </div>
+          );
       }
     };
 
@@ -308,7 +349,7 @@ const EditorRibbonImpl = React.forwardRef<HTMLDivElement, EditorRibbonProps>(
       <div ref={ref} className="relative flex flex-col bg-card">
         <div className="flex items-end">
           <RibbonTabList aria-label="리본 탭" className="flex-1">
-            {RIBBON_TABS.map((tab) => (
+            {visibleTabs.map((tab) => (
               <RibbonTab
                 key={tab.value}
                 selected={activeTab === tab.value}

@@ -2836,6 +2836,19 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
                 onFrameDimensionChange={handleFrameDimensionChange}
                 onPaddingChange={handlePaddingChange}
                 isMasterEditing={editingContext.kind === 'master'}
+                onEditMasterOptions={() => {
+                  if (editingContext.kind === 'master') {
+                    setMasterDialogState({ mode: 'edit', masterId: editingContext.masterId });
+                  }
+                }}
+                onCreateMaster={() => setMasterDialogState({ mode: 'create' })}
+                onDuplicateMaster={() => {
+                  if (editingContext.kind !== 'master') return;
+                  const current = layoutPageRef.current ? readMergedDocumentData(layoutPageRef.current) : pageData;
+                  const res = duplicateMasterPage(current, editingContext.masterId);
+                  if (res) commitDocument(res.doc);
+                }}
+                onExitMasterEdit={handleExitMasterEdit}
               />
             )}
 
