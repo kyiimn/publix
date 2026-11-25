@@ -710,6 +710,84 @@ export const PagePane = ({
 
   return (
     <div className="flex h-full flex-col gap-2.5 p-3">
+      <div className="flex flex-col gap-2 border-b pb-2.5">
+        <div className="flex items-center justify-between gap-2">
+          {typeof onEditDocumentSpec === 'function' ? (
+            <Button
+              type="button"
+              variant="outline"
+              size="xs"
+              className="gap-1"
+              onClick={onEditDocumentSpec}
+              title="문서의 기본 용지 크기·여백·도련·단·텍스트 스타일 설정"
+            >
+              <Settings2 className="size-3" />
+              문서 규격
+            </Button>
+          ) : (
+            <span className="text-xs font-medium text-muted-foreground">문서 설정</span>
+          )}
+          <div className="flex items-center gap-1.5">
+            <Label htmlFor="page-pane-spread" className="text-xs text-muted-foreground">펼침</Label>
+            <Select
+              value={String(Math.max(1, Math.floor(spreadPages)))}
+              items={spreadItems}
+              onValueChange={(value): void => onSpreadPagesChange(Number(value))}
+            >
+              <SelectTrigger id="page-pane-spread" size="sm" className="h-6 w-[4rem]">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                {spreadItems.map((item) => (
+                  <SelectItem key={item.value} value={item.value}>
+                    {item.label}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+            <Label htmlFor="page-pane-output-mode" className="text-xs text-muted-foreground">출력</Label>
+            <Select
+              value={outputMode}
+              items={outputModeItems}
+              onValueChange={(value): void => onOutputModeChange(value as 'pages' | 'spreads')}
+            >
+              <SelectTrigger id="page-pane-output-mode" size="sm" className="h-6 w-[4.75rem]">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                {outputModeItems.map((item) => (
+                  <SelectItem key={item.value} value={item.value}>
+                    {item.label}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </div>
+        </div>
+
+        <div className="flex items-center justify-between gap-2" title={modeDescription}>
+          <Label htmlFor="page-pane-focus-mode" className="shrink-0 text-xs text-muted-foreground">
+            포커스 추적
+          </Label>
+          <Select
+            value={mode}
+            items={modeItems}
+            onValueChange={(value): void => onModeChange(value as PageFocusMode)}
+          >
+            <SelectTrigger id="page-pane-focus-mode" size="sm" className="h-6 flex-1">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              {modeItems.map((item) => (
+                <SelectItem key={item.value} value={item.value}>
+                  {item.label}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        </div>
+      </div>
+
       {masterPagesEnabled && (
         <div className="flex flex-col gap-1.5 border-b pb-2.5" data-testid="master-pages-section">
           <div className="flex items-center justify-between">
@@ -875,84 +953,6 @@ export const PagePane = ({
               ))}
             </div>
           )}
-        </div>
-      </div>
-
-      <div className="flex flex-col gap-2 border-t pt-2.5">
-        <div className="flex items-center justify-between gap-2">
-          {typeof onEditDocumentSpec === 'function' ? (
-            <Button
-              type="button"
-              variant="outline"
-              size="xs"
-              className="gap-1"
-              onClick={onEditDocumentSpec}
-              title="문서의 기본 용지 크기·여백·도련·단·텍스트 스타일 설정"
-            >
-              <Settings2 className="size-3" />
-              문서 규격
-            </Button>
-          ) : (
-            <span className="text-xs font-medium text-muted-foreground">문서 설정</span>
-          )}
-          <div className="flex items-center gap-1.5">
-            <Label htmlFor="page-pane-spread" className="text-xs text-muted-foreground">펼침</Label>
-            <Select
-              value={String(Math.max(1, Math.floor(spreadPages)))}
-              items={spreadItems}
-              onValueChange={(value): void => onSpreadPagesChange(Number(value))}
-            >
-              <SelectTrigger id="page-pane-spread" size="sm" className="h-6 w-[4rem]">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                {spreadItems.map((item) => (
-                  <SelectItem key={item.value} value={item.value}>
-                    {item.label}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-            <Label htmlFor="page-pane-output-mode" className="text-xs text-muted-foreground">출력</Label>
-            <Select
-              value={outputMode}
-              items={outputModeItems}
-              onValueChange={(value): void => onOutputModeChange(value as 'pages' | 'spreads')}
-            >
-              <SelectTrigger id="page-pane-output-mode" size="sm" className="h-6 w-[4.75rem]">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                {outputModeItems.map((item) => (
-                  <SelectItem key={item.value} value={item.value}>
-                    {item.label}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          </div>
-        </div>
-
-        <div className="flex items-center justify-between gap-2" title={modeDescription}>
-          <Label htmlFor="page-pane-focus-mode" className="shrink-0 text-xs text-muted-foreground">
-            포커스 추적
-          </Label>
-          <Select
-            value={mode}
-            items={modeItems}
-            onValueChange={(value): void => onModeChange(value as PageFocusMode)}
-          >
-            <SelectTrigger id="page-pane-focus-mode" size="sm" className="h-6 flex-1">
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              {modeItems.map((item) => (
-                <SelectItem key={item.value} value={item.value}>
-                  {item.label}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
         </div>
       </div>
       {dragPreview !== null &&
