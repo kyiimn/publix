@@ -114,6 +114,7 @@ type EditorRibbonProps = {
   onInsertTextVariable?: (kind: TextVariableKind) => void;
   isMasterEditing?: boolean;
   onEditMasterOptions?: () => void;
+  onEditMasterSpec?: () => void;
   onCreateMaster?: () => void;
   onDuplicateMaster?: () => void;
   onExitMasterEdit?: () => void;
@@ -151,6 +152,7 @@ const EditorRibbonImpl = React.forwardRef<HTMLDivElement, EditorRibbonProps>(
       isMasterEditing = false,
       selectedFrameContentType,
       onEditMasterOptions,
+      onEditMasterSpec,
       onCreateMaster,
       onDuplicateMaster,
       onExitMasterEdit,
@@ -336,6 +338,7 @@ const EditorRibbonImpl = React.forwardRef<HTMLDivElement, EditorRibbonProps>(
                 selectedFrameContentType={selectedFrameContentType}
                 onInsertTextVariable={onInsertTextVariable}
                 onEditMasterOptions={onEditMasterOptions}
+                onEditMasterSpec={onEditMasterSpec}
                 onCreateMaster={onCreateMaster}
                 onDuplicateMaster={onDuplicateMaster}
                 onExitMasterEdit={onExitMasterEdit}

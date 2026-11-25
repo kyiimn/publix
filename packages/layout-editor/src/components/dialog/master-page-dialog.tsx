@@ -41,7 +41,7 @@ export type MasterPageDialogResult = {
   prefix: string;
   name: string;
   basedOnMasterId: string | null;
-  pageCount: 1 | 2;
+  pageCount: number;
   geometry: MasterGeometrySpec;
   syncConnectedPages: boolean;
   textStyle?: TextStyle;
@@ -56,7 +56,7 @@ type MasterPageDialogProps = {
   initialPrefix: string;
   initialName: string;
   initialBasedOnMasterId?: string;
-  initialPageCount: 1 | 2;
+  initialPageCount: number;
   initialGeometry: MasterGeometrySpec;
   initialTextStyle?: TextStyle;
   initialParagraphStyle?: ParagraphStyle;
@@ -120,7 +120,7 @@ export const MasterPageDialog = ({
   const [prefix, setPrefix] = React.useState(initialPrefix);
   const [name, setName] = React.useState(initialName);
   const [basedOn, setBasedOn] = React.useState<string>(initialBasedOnMasterId ?? NONE_VALUE);
-  const [pageCount, setPageCount] = React.useState<1 | 2>(initialPageCount);
+  const [pageCount, setPageCount] = React.useState<number>(Math.max(1, Math.floor(initialPageCount)));
   const [form, setForm] = React.useState<PageAddFormValues>(() => createInitialValues(defaults));
   const [textStyle, setTextStyle] = React.useState<TextStyle>(() => ({
     ...DEFAULT_TEXT_STYLE_SETTING,
@@ -143,7 +143,7 @@ export const MasterPageDialog = ({
     setPrefix(initialPrefix);
     setName(initialName);
     setBasedOn(initialBasedOnMasterId ?? NONE_VALUE);
-    setPageCount(initialPageCount);
+    setPageCount(Math.max(1, Math.floor(initialPageCount)));
     setForm(createInitialValues(next));
     setTextStyle({ ...DEFAULT_TEXT_STYLE_SETTING, ...next.textStyle });
     setParagraphStyle({ ...DEFAULT_PARAGRAPH_STYLE_SETTING, ...next.paragraphStyle });
@@ -203,13 +203,17 @@ export const MasterPageDialog = ({
     return found ? `${found.prefix}-${found.name}` : '[없음]';
   }, [basedOn, basedOnOptions]);
 
-  const pageCountItems = React.useMemo(
-    () => [
-      { value: '1', label: '단면 (1면)' },
-      { value: '2', label: '펼침면 (2면)' },
-    ],
-    [],
-  );
+  const pageCountItems = React.useMemo(() => {
+    const current = Math.max(1, Math.floor(pageCount));
+    const values = [1, 2, 3, 4];
+    if (!values.includes(current)) values.push(current);
+    return values
+      .sort((a, b) => a - b)
+      .map((value) => ({
+        value: String(value),
+        label: value === 1 ? '단면 (1면)' : `${value}면`,
+      }));
+  }, [pageCount]);
 
   const totalUsedWidth = computeTotalUsedWidth(form);
   const validationError = getPageAddValidationError(form, editableWidth, totalUsedWidth);
@@ -337,8 +341,8 @@ export const MasterPageDialog = ({
                 <div className="grid gap-2">
                   <Label>면 구성</Label>
                   <Select
-                    value={String(pageCount)}
-                    onValueChange={(v) => setPageCount(v === '2' ? 2 : 1)}
+                    value={String(Math.max(1, Math.floor(pageCount)))}
+                    onValueChange={(v) => setPageCount(Math.max(1, Math.floor(Number(v) || 1)))}
                     items={pageCountItems}
                   >
                     <SelectTrigger className="w-full">

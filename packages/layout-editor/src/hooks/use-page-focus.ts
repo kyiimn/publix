@@ -33,6 +33,8 @@ type UsePageFocusOptions = {
   initialPageFocus?: Partial<PersistedPageFocus>;
   /** reveal 직전 대상 페이지의 마운트를 보장한다 (가상화 — parked 페이지는 items에 없다). */
   ensurePageMounted?: (pageId: string) => void;
+  /** true이면 자동 포커스 추적(선택·조작·보기)을 일시 중지한다 (예: 마스터 편집 모드). */
+  disabled?: boolean;
 };
 
 export type UsePageFocusResult = {
@@ -97,6 +99,7 @@ export const usePageFocus = ({
   previewScale,
   initialPageFocus,
   ensurePageMounted,
+  disabled = false,
 }: UsePageFocusOptions): UsePageFocusResult => {
   const [mode, setMode] = React.useState<PageFocusMode>(
     initialPageFocus?.mode ?? DEFAULT_PAGE_FOCUS_MODE,
@@ -134,7 +137,7 @@ export const usePageFocus = ({
 
   // 모드 'selection'/'auto' — 선택/삽입점 페이지 추적.
   React.useEffect(() => {
-    if ((mode !== 'selection' && mode !== 'auto') || editManager === null) return;
+    if (disabled || (mode !== 'selection' && mode !== 'auto') || editManager === null) return;
     const handle = (): void => {
       const source: Element | null = editManager.focusedTextFrame ?? editManager.selectedLayouts[0] ?? null;
       const page = source?.closest('x-layout-page') ?? null;
@@ -148,13 +151,13 @@ export const usePageFocus = ({
       editManager.removeEventListener('layoutSelectionChange', handle);
       editManager.removeEventListener('cursorMove', handle);
     };
-  }, [mode, editManager, applyFocusFromElement]);
+  }, [disabled, mode, editManager, applyFocusFromElement]);
 
   // 모드 'interaction'/'auto' — 마지막 좌클릭 페이지 추적.
   // 프리뷰 스크롤 영역에만 리스너를 건다(툴바·사이드바 클릭 제외),
   // pan 드래그(중간 버튼)도 제외한다.
   React.useEffect(() => {
-    if ((mode !== 'interaction' && mode !== 'auto') || editManager === null) return;
+    if (disabled || (mode !== 'interaction' && mode !== 'auto') || editManager === null) return;
     const container = previewScrollRef.current;
     if (!container) return;
     const handleMouseDown = (event: MouseEvent): void => {
@@ -166,13 +169,13 @@ export const usePageFocus = ({
     return () => {
       container.removeEventListener('mousedown', handleMouseDown);
     };
-  }, [mode, editManager, previewScrollRef, applyFocusFromElement]);
+  }, [disabled, mode, editManager, previewScrollRef, applyFocusFromElement]);
 
   // 모드 'view'/'auto' — 뷰포트 중심 페이지 추적(스크롤 settle 디바운스).
   // 페이지 구조·줌 배율이 바뀌면 즉시 재계산한다.
   // 'auto'에서는 활성 선택이 있을 때 뷰 신호를 양보한다(선택 우선 계층).
   React.useEffect(() => {
-    if (mode !== 'view' && mode !== 'auto') return;
+    if (disabled || (mode !== 'view' && mode !== 'auto')) return;
     const container = previewScrollRef.current;
     if (!container) return;
     let timer: number | null = null;
@@ -208,7 +211,7 @@ export const usePageFocus = ({
       container.removeEventListener('scroll', schedule);
       if (timer !== null) window.clearTimeout(timer);
     };
-  }, [mode, pages, previewScale, editManager, layoutPageRef, previewScrollRef, applyFocusFromElement]);
+  }, [disabled, mode, pages, previewScale, editManager, layoutPageRef, previewScrollRef, applyFocusFromElement]);
 
   const focusPage = React.useCallback((pageId: string): void => {
     const target = pages.find((page) => page.id === pageId);

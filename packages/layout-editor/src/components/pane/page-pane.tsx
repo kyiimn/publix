@@ -60,16 +60,14 @@ export type PagePaneProps = {
   masters?: ReadonlyArray<MasterPageData>;
   /** 현재 마스터 편집 중인 마스터 ID (없으면 null) */
   editingMasterId?: string | null;
+  /** 마스터 편집 중 현재 포커스된 마스터 슬롯 페이지 ID (없으면 null) */
+  editingMasterActivePageId?: string | null;
   /** 마스터 편집 모드 진입 핸들러 */
   onEnterMasterEdit?: (masterId: string) => void;
   /** 새 마스터 생성 다이얼로그 열기 핸들러 */
   onCreateMaster?: () => void;
   /** 마스터 복제 핸들러 */
   onDuplicateMaster?: (masterId: string) => void;
-  /** 마스터 옵션 수정 다이얼로그 열기 핸들러 */
-  onEditMasterOptions?: (masterId: string) => void;
-  /** 마스터 페이지 규격(용지 크기·여백·도련) 설정 다이얼로그 열기 핸들러 */
-  onEditMasterSpec?: (masterId: string) => void;
   /** 마스터 삭제 핸들러 */
   onDeleteMaster?: (masterId: string) => void;
   /** 마스터를 지정된 페이지들에 적용/해제(null)하는 핸들러 */
@@ -127,6 +125,7 @@ const PageCell = ({
   active,
   selected,
   dragging,
+  disabled = false,
   aspect,
   ghostKey,
   onClick,
@@ -142,6 +141,7 @@ const PageCell = ({
   active: boolean;
   selected: boolean;
   dragging: boolean;
+  disabled?: boolean;
   aspect: number;
   ghostKey: string;
   onClick: (modifiers: CellModifiers) => void;
@@ -172,6 +172,7 @@ const PageCell = ({
   return (
     <button
       type="button"
+      disabled={disabled}
       ref={(element): void => registerRef(cell.id, element)}
       data-page-id={cell.id}
       title={titleText}
@@ -305,11 +306,10 @@ export const PagePane = ({
   onEditDocumentSpec,
   masters = [],
   editingMasterId = null,
+  editingMasterActivePageId = null,
   onEnterMasterEdit,
   onCreateMaster,
   onDuplicateMaster,
-  onEditMasterOptions,
-  onEditMasterSpec,
   onDeleteMaster,
   onApplyMasterToPages,
   onResetMasterOverrides,
@@ -321,6 +321,7 @@ export const PagePane = ({
   pageOverriddenMap,
 }: PagePaneProps): React.ReactElement => {
   const { masterPages: masterPagesEnabled } = useEditorFeatures();
+  const isMasterEditing = editingMasterId !== null;
   const [masterContextMenu, setMasterContextMenu] = React.useState<{ masterId: string; x: number; y: number } | null>(null);
   const modeItems = React.useMemo(
     () => PAGE_FOCUS_MODE_OPTIONS.map((option) => ({ value: option.value, label: option.label })),
@@ -405,6 +406,7 @@ export const PagePane = ({
    * @throws 없음
    */
   const handlePagePointerDown = React.useCallback((pageId: string, event: React.PointerEvent<HTMLButtonElement>): void => {
+    if (isMasterEditing) return;
     if (event.button !== 0) return;
     if (typeof onReorderPages !== 'function') return;
     if (pagesRef.current.length < 2) return;
@@ -529,12 +531,12 @@ export const PagePane = ({
     window.addEventListener('pointermove', onMove);
     window.addEventListener('pointerup', onUp);
     window.addEventListener('pointercancel', onUp);
-  }, [onReorderPages, applyDragPreviewPosition]);
+  }, [isMasterEditing, onReorderPages, applyDragPreviewPosition]);
 
   // 편집영역 스크롤/클릭으로 포커스가 바뀔 때, 해당 셀이 스트립의 보이는
   // 영역 밖이면 사이드바를 자동 스크롤해 노출한다 (이미 보이면 이동하지 않는다).
   React.useEffect(() => {
-    if (!activePageId) return;
+    if (isMasterEditing || !activePageId) return;
     const root = rootRef.current;
     if (!root) return;
     const cell = root.querySelector<HTMLElement>(`[data-page-id="${CSS.escape(activePageId)}"]`);
@@ -557,8 +559,9 @@ export const PagePane = ({
 
   const handleCellContextMenu = React.useCallback((pageId: string, event: React.MouseEvent<HTMLButtonElement>): void => {
     event.preventDefault();
+    if (isMasterEditing) return;
     setContextMenu({ pageId, x: event.clientX, y: event.clientY });
-  }, []);
+  }, [isMasterEditing]);
 
   const contextMenuItems = React.useMemo<ContextMenuItemDescriptor[]>(() => {
     if (contextMenu === null) return [];
@@ -658,12 +661,6 @@ export const PagePane = ({
     if (typeof onDuplicateMaster === 'function') {
       items.push({ type: 'item', label: '마스터 복제', onSelect: (): void => { setMasterContextMenu(null); onDuplicateMaster(mId); } });
     }
-    if (typeof onEditMasterOptions === 'function') {
-      items.push({ type: 'item', label: '마스터 옵션...', onSelect: (): void => { setMasterContextMenu(null); onEditMasterOptions(mId); } });
-    }
-    if (typeof onEditMasterSpec === 'function') {
-      items.push({ type: 'item', label: '페이지 규격 설정...', onSelect: (): void => { setMasterContextMenu(null); onEditMasterSpec(mId); } });
-    }
     if (typeof onApplyMasterToPages === 'function' && selectedPageIds.length > 0) {
       items.push({ type: 'separator' });
       items.push({
@@ -677,7 +674,7 @@ export const PagePane = ({
       items.push({ type: 'item', label: '마스터 삭제', destructive: true, onSelect: (): void => { setMasterContextMenu(null); onDeleteMaster(mId); } });
     }
     return items;
-  }, [masterContextMenu, onEnterMasterEdit, onCreateMaster, onDuplicateMaster, onEditMasterOptions, onEditMasterSpec, onApplyMasterToPages, onDeleteMaster, selectedPageIds]);
+  }, [masterContextMenu, onEnterMasterEdit, onCreateMaster, onDuplicateMaster, onApplyMasterToPages, onDeleteMaster, selectedPageIds]);
 
   return (
     <div className="flex h-full flex-col gap-2.5 p-3">
@@ -736,17 +733,30 @@ export const PagePane = ({
                   title="더블클릭: 마스터 편집, 드래그: 페이지에 적용"
                 >
                   <span className="flex items-center gap-0.5 shrink-0">
-                    {master.pages.map((_, idx) => (
-                      <span
-                        key={idx}
-                        className={cn(
-                          'inline-flex h-5 w-4 items-center justify-center border text-[9px] font-semibold',
-                          isEditing ? 'border-indigo-500 bg-indigo-500 text-white' : 'border-border bg-background',
-                        )}
-                      >
-                        {master.prefix}
-                      </span>
-                    ))}
+                    {master.pages.map((slot, idx) => {
+                      const isSlotFocused = isEditing && (
+                        editingMasterActivePageId !== null
+                          ? slot.id === editingMasterActivePageId
+                          : idx === 0
+                      );
+                      return (
+                        <span
+                          key={slot.id ?? idx}
+                          data-testid={isEditing ? 'master-slot-cell' : undefined}
+                          data-focused={isSlotFocused ? 'true' : undefined}
+                          className={cn(
+                            'inline-flex h-5 w-4 items-center justify-center border text-[9px] font-semibold',
+                            isSlotFocused
+                              ? 'border-indigo-600 bg-indigo-600 text-white'
+                              : isEditing
+                                ? 'border-indigo-400 bg-indigo-500/20 text-indigo-700 dark:text-indigo-300'
+                                : 'border-border bg-background',
+                          )}
+                        >
+                          {master.prefix}
+                        </span>
+                      );
+                    })}
                   </span>
                   <span className="truncate">{master.prefix}-{master.name}</span>
                 </button>
@@ -756,7 +766,13 @@ export const PagePane = ({
         </div>
       )}
 
-      <div className="flex min-h-0 flex-1 flex-col gap-1.5 border-b pb-2.5">
+      <div
+        className={cn(
+          'flex min-h-0 flex-1 flex-col gap-1.5 border-b pb-2.5',
+          isMasterEditing && 'opacity-50',
+        )}
+        aria-disabled={isMasterEditing || undefined}
+      >
         <div className="flex items-center justify-between gap-2" title={modeDescription}>
           <Label htmlFor="page-pane-focus-mode" className="shrink-0 text-xs text-muted-foreground">
             포커스 추적
@@ -765,8 +781,9 @@ export const PagePane = ({
             value={mode}
             items={modeItems}
             onValueChange={(value): void => onModeChange(value as PageFocusMode)}
+            disabled={isMasterEditing}
           >
-            <SelectTrigger id="page-pane-focus-mode" size="sm" className="h-6 flex-1">
+            <SelectTrigger id="page-pane-focus-mode" size="sm" className="h-6 flex-1" disabled={isMasterEditing}>
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
@@ -792,7 +809,7 @@ export const PagePane = ({
               title="페이지 추가"
               aria-label="페이지 추가"
               onClick={onAddPage}
-              disabled={typeof onAddPage !== 'function'}
+              disabled={isMasterEditing || typeof onAddPage !== 'function'}
             >
               <Plus className="size-3.5" />
             </Button>
@@ -804,7 +821,7 @@ export const PagePane = ({
               title="선택한 페이지 삭제"
               aria-label="선택한 페이지 삭제"
               onClick={(): void => onRemovePages?.([...selectedPageIds])}
-              disabled={removeDisabled || typeof onRemovePages !== 'function'}
+              disabled={isMasterEditing || removeDisabled || typeof onRemovePages !== 'function'}
             >
               <Minus className="size-3.5" />
             </Button>
@@ -813,7 +830,11 @@ export const PagePane = ({
 
         <div
           ref={rootRef}
-          className={cn('min-h-0 flex-1 overflow-y-auto', dragPageId !== null && 'cursor-grabbing')}
+          className={cn(
+            'min-h-0 flex-1 overflow-y-auto',
+            dragPageId !== null && 'cursor-grabbing',
+            isMasterEditing && 'pointer-events-none',
+          )}
         >
           {pages.length === 0 ? (
             <p className="text-xs text-muted-foreground">페이지가 없습니다.</p>
@@ -828,9 +849,10 @@ export const PagePane = ({
                     <PageCell
                       key={cell?.id ?? `ghost-${rowIndex}-${cellIndex}`}
                       cell={cell}
-                      active={cell !== null && cell.id === activePageId}
-                      selected={cell !== null && selectedPageIds.includes(cell.id)}
+                      active={!isMasterEditing && cell !== null && cell.id === activePageId}
+                      selected={!isMasterEditing && cell !== null && selectedPageIds.includes(cell.id)}
                       dragging={cell !== null && cell.id === dragPageId}
+                      disabled={isMasterEditing}
                       aspect={ghostAspect}
                       ghostKey={`ghost-${rowIndex}-${cellIndex}`}
                       dropIndicator={
@@ -844,7 +866,7 @@ export const PagePane = ({
                         if (cell !== null) handlePagePointerDown(cell.id, event);
                       }}
                       onClick={(modifiers): void => {
-                        if (cell === null) return;
+                        if (isMasterEditing || cell === null) return;
                         if (suppressClickRef.current) {
                           suppressClickRef.current = false;
                           return;
@@ -852,13 +874,13 @@ export const PagePane = ({
                         onPageClick(cell.id, modifiers);
                       }}
                       onDoubleClick={(): void => {
-                        if (cell !== null) onPageDoubleClick(cell.id);
+                        if (!isMasterEditing && cell !== null) onPageDoubleClick(cell.id);
                       }}
                       onContextMenu={(event): void => {
                         if (cell !== null) handleCellContextMenu(cell.id, event);
                       }}
                       onMasterDrop={
-                        cell !== null && onApplyMasterToPages
+                        !isMasterEditing && cell !== null && onApplyMasterToPages
                           ? (masterId): void => onApplyMasterToPages([cell.id], masterId)
                           : undefined
                       }

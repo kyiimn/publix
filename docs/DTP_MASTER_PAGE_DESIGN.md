@@ -33,7 +33,8 @@
 15. [[🚀 신규 구현] Phase 9: `@publix/layout-editor` UI · 단축키 · 워크플로우 배선](#15--신규-구현-phase-9-publixlayout-editor-ui--단축키--워크플로우-배선)
 16. [[🚀 신규 구현] Phase 10: `packages/dto` 및 에이전트 명령(`editor-commands.ts`) 확장](#16--신규-구현-phase-10-packagesdto-및-에이전트-명령editor-commandsts-확장)
 17. [[🚀 신규 구현] Wave 2 구현 완료 검증 게이트 (Definition of Done)](#17--신규-구현-wave-2-구현-완료-검증-게이트-definition-of-done)
-18. [[🚀 신규 구현] Wave 2 사용자 기능 · 단축키 · 시나리오별 조작 가이드](#18--신규-구현-wave-2-사용자-기능--단축키--시나리오별-조작-가이드)
+18. [[✅ 구현 완료] Wave 2 사용자 기능 · 단축키 · 시나리오별 조작 가이드](#18--신규-구현-wave-2-사용자-기능--단축키--시나리오별-조작-가이드)
+19. [세션 후속 고도화 및 요구사항 검증 내역 (2026-11-25)](#19-세션-후속-고도화-및-요구사항-검증-내역-2026-11-25)
 
 ---
 
@@ -597,6 +598,8 @@ export const DEFAULT_FEATURES: LayoutEditorFeatures = {
    - `editingContext.kind === 'master'`일 때:
      - `activeMaster = documentData.masters?.find(m => m.id === editingContext.masterId)`
      - `<LayoutDocument>`에는 `activeMaster.pages`를 `pages`로, `activeMaster.lockups`를 `lockups`로, 그리고 `basedOnMasterId`가 있으면 부모 마스터만 `masters`에 담은 투영 `DocumentData`를 주입하며, 각 슬롯 페이지의 페이지 번호 변수 문맥이 `activeMaster.prefix`(`'A'`, `'B'`)로 표시되게 한다.
+     - **배치 규칙(`buildMasterEditViewData`)**: 마스터 편집 뷰에서는 문서의 `pageStart`/`spreadPages` 설정과 무관하게 **`pageStart: 'left'`**, **`spreadPages: Math.max(1, activeMaster.pages.length)`**로 고정 투영하여 단면 마스터(1면) 또는 다면 마스터(2면·3면·4면)가 항상 왼쪽부터 한 줄로 배치되도록 한다(`mergeMasterCanvasData`는 원본 문서의 `pageStart`·`spreadPages`를 그대로 보존).
+     - **포커스 추적 격리 및 마스터 슬롯 포커스**: `usePageFocus`에 `disabled: editingContext.kind === 'master'`를 전달해 마스터 편집 중 선택/클릭/스크롤 이벤트가 일반 페이지 포커스를 변경하지 않도록 차단하고, 별도의 `masterActivePageId`로 현재 마스터 캔버스 내 포커스된 슬롯(2면은 `(왼면)`/`(오른면)`, 3면 이상은 `(1면)`/`(2면)`/`(3면)`…)을 추적한다. 이 포커스 슬롯은 상단 배너·`PagePane` `[마스터]` 슬롯 셀 강조·`FrameTreePane`·`페이지 설정`(`PageSettingDialog`)에 연동된다.
      - 마스터 편집 중 발생하는 모든 프레임/텍스트/스타일 변경 및 `commitPages`는 `documentData.masters` 내 해당 `MasterPageData.pages`와 `lockups`를 갱신하고 `pushSnapshot`을 기록한다.
    - 상단 리본(`EditorRibbon`) 바로 아래에 `editingContext.kind === 'master'`일 때만 노출되는 고정 배너를 렌더링한다:
      - 배너 문구: `"마스터 페이지 편집 중: {activeMaster.prefix}-{activeMaster.name}"` + 우측 `[마스터 편집 종료]` 버튼(`onClick={() => setEditingContext({ kind: 'document' })}`).
@@ -625,8 +628,8 @@ export const DEFAULT_FEATURES: LayoutEditorFeatures = {
    ```
    - `toPageListItems(pages, masters)`에서 `masterPrefix`와 `sectionName`/`effectiveSectionName`을 함께 채운다.
 2. `PagePane` (`page-pane.tsx`) UI 확장 (`useEditorFeatures().masterPages === true`일 때만 마스터 섹션 노출):
-   - **상단 [마스터 페이지] 섹션**:
-     - 헤더: `"마스터 페이지"` 라벨 + `+`(새 마스터 추가) 버튼
+   - **상단 [마스터] 섹션**:
+     - 헤더: `"마스터"` 라벨 + `+`(새 마스터 추가) 버튼
      - 첫 행: `[없음]` 미니 셀 (드래그 가능 — 일반 페이지에 드롭 시 마스터 해제)
      - 마스터 목록: 각 `MasterPageData`를 좌/우 스프레드 미니 셀과 `"{prefix}-{name}"` 라벨로 표시 (`editingContext.kind === 'master' && editingContext.masterId === master.id`이면 활성 하이라이트).
      - 마스터 셀 더블클릭 → `onEnterMasterEdit(master.id)` 호출 (마스터 편집 모드 진입).
@@ -634,31 +637,42 @@ export const DEFAULT_FEATURES: LayoutEditorFeatures = {
        - `마스터 편집`
        - `새 마스터...`
        - `마스터 복제`
-       - `마스터 옵션...` (다이얼로그 열기)
        - `선택한 페이지에 마스터 적용`
        - `마스터 삭제`
-   - **하단 [일반 페이지] 섹션**:
+       - *(참고)* `마스터 옵션`과 `페이지 규격`은 좌/우 어느 면을 대상으로 하는지 명확한 마스터 편집 모드(`마스터` 리본 탭)에서 실행한다.
+   - **중앙 [포커스 추적 + 페이지] 섹션**:
+     - 상단에 `포커스 추적` 드롭다운, 그 아래에 `페이지` 헤더(`+` 추가 / `-` 삭제) 및 페이지 스트립을 배치한다.
+     - **마스터 편집 중 비활성화(`editingMasterId !== null`)**: InDesign의 Pages 패널과 동일하게 `포커스 추적` 셀렉트와 `페이지` 섹션(`+`/`-` 버튼, 페이지 셀 클릭·더블클릭·드래그·우클릭·마스터 드롭·활성/선택 하이라이트·자동 스크롤)을 모두 비활성화(`disabled`, `opacity-50`, `pointer-events-none`)하여 마스터 편집과 일반 페이지 상태가 섞이지 않게 한다.
      - 각 `PageCell` 미니 셀 좌상단에 `cell.masterPrefix` 배지(예: 작은 `'A'` 태그)를 표시하고, `cell.sectionName`이 지정된 시작 면에는 우상단 섹션 마커(`§`) 점/아이콘과 툴팁(`"{pageNumber}면 ({sectionName})"`)을 표시한다.
      - 상단 마스터 셀을 드래그해 하단 페이지 셀 위에 드롭하면 `onApplyMasterToPages([targetPageId], masterId)`를 호출한다.
-     - 일반 페이지 셀 우클릭 메뉴에 다음 항목 추가:
-       - `마스터 적용 ▸` (하위 목록 또는 다이얼로그)
-       - `마스터 로컬 수정 초기화` (`overriddenMasterFrameIds`가 있는 경우 활성)
-       - 기존 `페이지 번호 수정`을 `페이지 번호 / 섹션 수정...`으로 확장
+     - 일반 페이지 셀 우클릭 메뉴에 다음 항목 포함:
+       - `페이지 추가...` / `페이지 번호 / 섹션 수정...` / `페이지 규격 설정...` (`PageSpecDialog`)
+       - `마스터 해제 ([없음])` / `마스터 적용: {prefix}-{name}`
+       - `페이지의 모든 마스터 항목 잠금 해제` / `내용 유지한 채 마스터 레이아웃 재적용` / `선택 페이지 기본 텍스트 프레임 연결` / `부모 마스터에서 모두 분리 (Detach All)` / `마스터 로컬 수정 초기화`
+   - **하단 [문서 규격] 영역**:
+     - `문서 규격` 버튼(`onEditDocumentSpec`)을 두어 `DocumentSpecDialog`를 연다 (기존 `PagePane` 내 `펼침`/`출력` 셀렉트는 `DocumentSpecDialog`의 `기본 설정` 탭으로 이관됨).
 
-### 6.5 신설 및 수정: 다이얼로그 3종 (`packages/layout-editor/src/components/dialog/`)
+### 6.5 신설 및 수정: 다이얼로그 (`packages/layout-editor/src/components/dialog/`)
 
 1. **신설 `src/components/dialog/master-page-dialog.tsx` (`MasterPageDialog`)**:
-   - 생성 모드(`mode: 'create'`)와 수정 모드(`mode: 'edit'`) 겸용.
-   - 입력 필드:
+   - 생성 모드(`mode: 'create'`)와 수정 모드(`mode: 'edit'`) 겸용. 좌측 3개 탭(`기본 설정` / `단 설정` / `텍스트 스타일`) + 우측 실시간 미리보기(`PageAddPreview`) 2단 구조.
+   - `기본 설정` 탭:
      - `접두사(Prefix)` (1~4자, 필수)
      - `이름(Name)` (필수, 기본값 `'마스터'`)
      - `기준 마스터(Based on Master)`: `<Select>` (`[없음]` + 자기 자신 및 하위 마스터를 제외한 마스터 목록 — `RULES.md#select`에 따라 반드시 `SelectValue`에 라벨 표시)
-     - `면 구성`: `단면 (1면)` / `펼침면 (2면)` 라디오/셀렉트
-     - `용지 규격 / 너비·높이 / 여백(상하좌우) / 재단 여백(bleed) / 단 수·간격`: 기존 `PageAddDialog`의 입력 컴포넌트 재사용
-     - 수정 모드 전용 체크박스: `"연결된 페이지의 여백 및 단 설정 동기화"` (기본 체크 `true`)
-2. **수정 `src/components/dialog/page-add-dialog.tsx`**:
-   - `useEditorFeatures().masterPages === true`이고 문서에 마스터가 1개 이상 있으면 **"적용할 마스터"** `<Select>`(`[없음]` + 마스터 목록, 기본값 `doc.defaultMasterId ?? 첫 마스터`)를 노출하고, 마스터 선택 시 해당 마스터 슬롯의 여백·단·크기로 폼 초기값을 자동 세팅한다.
-3. **수정 `src/components/dialog/page-number-single-dialog.tsx`**:
+     - `면 구성`: `단면 (1면)` / `2면` / `3면` / `4면` (새 마스터 생성 시 문서 `spreadPages`를 기본값으로 계승)
+   - `단 설정` 탭: `ColumnSettingPanel` (단 수·간격·단 너비)
+   - `텍스트 스타일` 탭: `TextStylePanel` (기본 글꼴·문단 스타일)
+   - 수정 모드 전용 체크박스: `"연결된 페이지의 여백 및 단 설정 동기화"` (기본 체크 `true`)
+   - *(규격 분리)* 용지 규격·너비/높이·여백·도련(`bleed*`)은 `MasterPageDialog`에서 분리되어 마스터 우클릭 → `페이지 규격 설정...`(`PageSpecDialog`)에서 편집하며, 새 마스터 생성 시 초기 기하는 문서 기본 규격을 계승한다.
+2. **신설 `src/components/dialog/page-spec-dialog.tsx` (`PageSpecDialog`) & `page-spec-form.tsx` (`PageSpecForm`)**:
+   - 선택한 일반 페이지들(`pageIds`) 또는 마스터 페이지(`masterId`, 포커스된 슬롯 단위 또는 `"마스터의 모든 면에 동일 적용"` 체크박스 선택 시 전체 슬롯)의 **용지 규격 프리셋·너비/높이·여백(상하좌우)·도련(Bleed)** 을 전용으로 편집한다 (`PagePane` 우클릭 또는 `마스터` 리본 탭 → `페이지 규격`). 이를 통해 양면 마스터의 좌측/우측 페이지가 서로 다른 제본 여백·도련을 가질 수 있다.
+3. **신설 `src/components/dialog/document-spec-dialog.tsx` (`DocumentSpecDialog`)**:
+   - `PagePane` 하단 `문서 규격` 버튼으로 열리며, `DocumentData`의 기본 **용지 규격·여백·도련(`PageSpecForm`) + `펼침`(`spreadPages`: 단면/2면/3면/4면) + `출력`(`outputMode`: 면 단위/스프레드)**(`기본 설정` 탭), `단 설정`(`ColumnSettingPanel`), `텍스트 스타일`(`TextStylePanel`)을 통합 설정한다.
+4. **수정 `src/components/dialog/page-add-dialog.tsx` & `page-add-form.tsx`**:
+   - 용지 크기·여백·도련은 문서 또는 선택한 마스터에서 자동 계승하므로 폼에서 직접 편집하지 않는다.
+   - `기본 설정` 탭 상단에 `적용할 마스터` `<Select>`(`useEditorFeatures().masterPages === true`일 때 노출, `[없음]` + 마스터 목록)를 배치하고, 마스터 선택 시 해당 마스터 슬롯의 용지 크기·여백·도련·단·텍스트 스타일로 폼/미리보기 초기값을 자동 세팅한다. 함께 `면번호`와 `섹션명`(`sectionName`)을 입력받는다.
+5. **수정 `src/components/dialog/page-number-single-dialog.tsx`**:
    - `useEditorFeatures().masterPages === true`일 때 면 번호 입력 아래에 **"챕터 / 섹션 이름 (선택)"** 텍스트 입력란을 함께 제공하여, 확인 시 면 번호와 `sectionName`을 함께 커밋한다.
 
 ### 6.6 수정: 프레임 트리 및 리본 (`packages/layout-editor/src/components/pane/` & `toolbar/`)
@@ -670,11 +684,9 @@ export const DEFAULT_FEATURES: LayoutEditorFeatures = {
      ```
    - `BuildFrameTreeModelInput`의 `pageData`와 `focusedPageId`로부터(일반 문서 편집 모드일 때만) `projectMasterFramesForPage`로 현재 면의 투영 마스터 프레임들을 계산해 `'master-inherited'` 노드로 트리에 추가한다 (`draggable: false`, `lock: true`, `lockForced: true`, 배지: `"{prefix}-마스터"`, `masterOriginId` 보유).
    - `'master-inherited'` 행에는 우측에 **잠금 해제(Override) 아이콘 버튼**(툴팁: `"마스터 항목 잠금 해제 (이 페이지에서 개별 수정)"`)을 표시하고 클릭 시 `onOverrideMasterFrame(focusedPageId, node.masterOriginId)`를 호출한다.
-2. **`editor-ribbon.tsx` (또는 텍스트 스타일 리본 그룹)**:
-   - `useEditorFeatures().masterPages === true`이고 텍스트 편집 모드(`toolbarMode === 'text-edit'`)일 때 **"변수 삽입 ▾"** 드롭다운 버튼을 노출한다:
-     - `현재 페이지 번호 (#)` → `editManager.insertTextVariable('pageNumber')`
-     - `전체 페이지 수 (##)` → `editManager.insertTextVariable('pageCount')`
-     - `챕터/섹션 이름 (§)` → `editManager.insertTextVariable('sectionName')`
+2. **`editor-ribbon.tsx` & `src/components/ribbon/master-ribbon-group.tsx`**:
+   - 마스터 편집 모드(`isMasterEditing === true`) 진입 시 `EditorRibbon`에 **`마스터` 전용 탭**이 동적으로 추가·자동 활성화되며, `MasterRibbonGroup`을 통해 마스터 관리(`마스터 옵션`, `새 마스터`, `마스터 복제`, `편집 종료`), 마스터 레이어(`바탕`/`전면`/`해제 허용`), 기본 흐름(`기본 텍스트`/`기본 이미지`), 동적 변수(`쪽번호 #`, `전체 쪽수 ##`, `섹션명 §`)를 제공한다.
+   - 일반 텍스트 편집 중에는 `TextStyleRibbonGroup`의 **"변수 삽입 ▾"** 드롭다운 버튼을 통해서도 동일하게 동적 변수(`pageNumber`, `pageCount`, `sectionName`)를 삽입할 수 있다.
 3. **`src/components/dialog/index.ts` 및 관련 배럴**:
    - 신설한 `master-page-dialog.tsx`와 `master-edit-ops.ts`를 각 디렉터리 배럴(`index.ts`)에 등록한다.
 
@@ -753,10 +765,11 @@ grep -rn "PageInfo\|pageInfo\|mediaUid" packages/layout-editor/src
 
 | 조작 / 단축키 | 위치 | 동작 |
 | --- | --- | --- |
-| **마스터 셀 더블클릭** | 페이지 패널 상단 `[마스터 페이지]` | 해당 마스터 페이지 편집 모드로 진입 |
-| **마스터 셀 드래그 → 페이지 셀 드롭** | 페이지 패널 상단 → 하단 | 대상 일반 페이지에 해당 마스터 적용 (`[없음]` 드롭 시 마스터 해제) |
-| **마스터 셀 우클릭** | 페이지 패널 상단 `[마스터 페이지]` | 컨텍스트 메뉴 (`마스터 편집`, `새 마스터...`, `마스터 복제`, `마스터 옵션...`, `선택한 페이지에 마스터 적용`, `마스터 삭제`) |
-| **일반 페이지 셀 우클릭** | 페이지 패널 하단 `[일반 페이지]` | 마스터 적용/해제, `마스터 로컬 수정 초기화`, `페이지 번호 / 섹션 수정...` |
+| **마스터 셀 더블클릭** | 페이지 패널 상단 `[마스터]` | 해당 마스터 페이지 편집 모드로 진입 |
+| **마스터 셀 드래그 → 페이지 셀 드롭** | 페이지 패널 상단 → 중앙 `[페이지]` | 대상 일반 페이지에 해당 마스터 적용 (`[없음]` 드롭 시 마스터 해제) |
+| **마스터 셀 우클릭** | 페이지 패널 상단 `[마스터]` | 컨텍스트 메뉴 (`마스터 편집`, `새 마스터...`, `마스터 복제`, `선택한 페이지에 마스터 적용`, `마스터 삭제`) |
+| **일반 페이지 셀 우클릭** | 페이지 패널 중앙 `[페이지]` | `페이지 번호 / 섹션 수정...`, `페이지 규격 설정...`, 마스터 적용/해제, `마스터 로컬 수정 초기화` |
+| **문서 규격 버튼 클릭** | 페이지 패널 하단 `문서 규격` | `DocumentSpecDialog` 열기 (문서 기본 용지·여백·도련·`펼침`/`출력`·단·텍스트 스타일 설정) |
 | **`Ctrl + Shift + 클릭`** (macOS: `Cmd + Shift + 클릭`) | 캔버스 내 마스터 투영 프레임 | 마스터 항목 **잠금 해제(Override)** — 해당 페이지의 일반 프레임으로 분리·즉시 선택 |
 | **마스터 항목 우클릭 → `마스터 항목 잠금 해제(Override)`** | 캔버스 내 마스터 투영 프레임 | 위와 동일 (단축키 대체 경로) |
 | **프레임 트리 `잠금 해제` 아이콘 클릭** | 우측 `프레임` 패널 (`A-마스터` 행) | 위와 동일 (패널 기반 Override) |
@@ -767,28 +780,28 @@ grep -rn "PageInfo\|pageInfo\|mediaUid" packages/layout-editor/src
 ### 9.2 시나리오별 조작 방법
 
 #### 시나리오 A: 새 마스터 페이지 생성 및 규격·단·스타일 설정
-1. 우측 **페이지 패널** 상단 `[마스터 페이지]` 헤더의 **`+`** 버튼(또는 기존 마스터 우클릭 → **`새 마스터...`**)을 클릭합니다.
-2. **새 마스터 페이지 다이얼로그**에서 상단에 **접두사**(예: `A`, `B`), **이름**(예: `본문 레이아웃`), **기준 마스터**(상속할 부모 마스터 또는 `[없음]`), **면 구성**(`단면` / `펼침면`)을 입력합니다.
-3. 좌측 탭에서 용지 및 레이아웃을 설정하고, 우측 **실시간 미리보기**로 확인한 뒤 **`확인`**을 누릅니다.
-   - **기본 설정 탭**: 용지 규격 콤보(A4/B4 등 프리셋 또는 사용자 정의), 너비/높이, 상·하·좌·우 여백, 도련(Bleed)
+1. 우측 **페이지 패널** 상단 `[마스터]` 헤더의 **`+`** 버튼(또는 기존 마스터 우클릭 → **`새 마스터...`**)을 클릭합니다.
+2. **새 마스터 페이지 다이얼로그**에서 좌측 탭을 통해 속성과 레이아웃을 설정하고, 우측 **실시간 미리보기**로 확인한 뒤 **`확인`**을 누릅니다.
+   - **기본 설정 탭**: **접두사**(예: `A`, `B`), **이름**(예: `본문 레이아웃`), **기준 마스터**(상속할 부모 마스터 또는 `[없음]`), **면 구성**(`단면` / `펼침면`)
    - **단 설정 탭**: 단 수, 단 간격, 균등/개별 단 너비
    - **텍스트 스타일 탭**: 기본 글꼴, 크기, 색상, 행간 등
+3. 생성된 마스터의 용지 크기·여백·도련(Bleed)은 현재 문서 규격을 기본 계승하며, 별도로 바꾸려면 마스터 셀 우클릭 → **`페이지 규격 설정...`**(`PageSpecDialog`)에서 변경합니다.
 
 #### 시나리오 B: 마스터 페이지 편집 및 동적 텍스트 변수(`#`, `##`, `§`) 배치
 1. 페이지 패널 상단에서 편집할 마스터 셀(예: `A-본문 레이아웃`)을 **더블클릭**하거나 우클릭 → **`마스터 편집`**을 선택합니다.
-2. 리본 바로 아래에 **`마스터 페이지 편집 중: A-본문 레이아웃`** 배너가 표시되며, 캔버스에 마스터의 단면/펼침면 슬롯이 열립니다.
+2. 상단 리본에 **`마스터` 전용 탭**이 열리고 리본 아래에 **`마스터 페이지 편집 중: A-본문 레이아웃`** 배너가 표시되며, 캔버스에 마스터의 단면/펼침면 슬롯이 열립니다.
 3. 일반 페이지와 동일하게 텍스트 프레임·이미지·도형을 배치합니다.
-   - 텍스트 편집 모드에서 상단 리본의 **`변수 삽입 ▾`** 드롭다운을 통해 동적 토큰을 삽입할 수 있습니다:
+   - **`마스터` 리본 탭 → `동적 변수` 그룹**(`쪽번호`, `전체 쪽수`, `섹션명`) 또는 텍스트 편집 중 **`텍스트` 탭 → `변수 삽입 ▾`**을 통해 동적 토큰을 삽입할 수 있습니다:
      - **`현재 페이지 번호 (#)`**: 마스터 편집 화면에서는 마스터 접두사(`A`)로, 실제 면에서는 유효 페이지 번호(`1`, `2`, …)로 조판됩니다.
      - **`전체 페이지 수 (##)`**: 실제 면에서 문서 전체 페이지 수로 치환됩니다.
      - **`챕터/섹션 이름 (§)`**: 마스터 편집 화면에서는 `<섹션 이름>`으로, 실제 면에서는 해당 페이지의 유효 섹션명으로 치환됩니다.
-   - **전면/바탕 레이어**: 배경 요소 위에 쪽번호·머리글이 가려지지 않게 하려면 프레임의 `masterLayer`를 `'overlay'`로 지정합니다.
-4. 작업이 끝나면 상단 배너 우측의 **`[마스터 편집 종료]`** 버튼을 눌러 일반 문서 편집 모드로 복귀합니다.
+   - **전면/바탕 레이어**: 배경 요소 위에 쪽번호·머리글이 가려지지 않게 하려면 **`마스터` 리본 탭 → `마스터 레이어` 그룹**에서 **`전면`**(`overlay`)을 선택합니다.
+4. 작업이 끝나면 **`마스터` 리본 탭의 `편집 종료`** 또는 상단 배너 우측의 **`[마스터 편집 종료]`** 버튼을 눌러 일반 문서 편집 모드로 복귀합니다.
 
 #### 시나리오 C: 마스터를 일반 페이지에 적용 및 해제하기
-* **드래그 적용**: 페이지 패널 상단의 마스터 셀(또는 `[없음]`)을 하단의 일반 페이지 셀 위로 드래그해 놓습니다.
-* **일괄 적용**: 하단에서 여러 페이지를 선택(`Ctrl`/`Shift` 클릭)한 뒤 상단 마스터 셀 우클릭 → **`선택한 페이지에 마스터 적용`**을 클릭합니다.
-* **새 페이지 추가 시 적용**: **`페이지 추가`** 다이얼로그 상단의 **`적용할 마스터`** 드롭다운에서 마스터를 선택하면 해당 마스터의 용지·여백·단 설정이 자동으로 채워진 상태로 새 페이지가 생성됩니다.
+* **드래그 적용**: 페이지 패널 상단의 마스터 셀(또는 `[없음]`)을 중앙의 일반 페이지 셀 위로 드래그해 놓습니다.
+* **일괄 적용**: 중앙에서 여러 페이지를 선택(`Ctrl`/`Shift` 클릭)한 뒤 상단 마스터 셀 우클릭 → **`선택한 페이지에 마스터 적용`**을 클릭합니다.
+* **새 페이지 추가 시 적용**: **`페이지 추가`** 다이얼로그 `기본 설정` 탭 상단의 **`적용할 마스터`** 드롭다운에서 마스터를 선택하면 해당 마스터의 용지·여백·도련·단·스타일 설정이 자동으로 계승된 상태로 새 페이지가 생성됩니다.
 * 적용된 페이지 셀 좌상단에는 마스터 접두사 배지(예: `A`)가 표시됩니다.
 
 #### 시나리오 D: 특정 페이지에서만 마스터 항목 수정하기 (Override & 복원)
@@ -800,7 +813,7 @@ grep -rn "PageInfo\|pageInfo\|mediaUid" packages/layout-editor/src
 
 #### 시나리오 E: 다단계 마스터 상속 및 여백/단 일괄 동기화
 * **`B-챕터 마스터`**의 **기준 마스터**를 `A-기본 마스터`로 지정하면 `A`의 프레임 위에 `B`의 프레임이 합성됩니다.
-* 마스터 셀 우클릭 → **`마스터 옵션...`**에서 여백이나 단 설정을 수정할 때 **`연결된 페이지의 여백 및 단 설정 동기화`**(기본 체크)를 유지한 채 확인하면, 해당 마스터(및 하위 상속 마스터)가 적용된 모든 일반 페이지의 기하 설정이 일괄 갱신됩니다.
+* 마스터 셀 우클릭 → **`마스터 옵션...`**에서 단 설정을 수정할 때 **`연결된 페이지의 여백 및 단 설정 동기화`**(기본 체크)를 유지한 채 확인하면, 해당 마스터(및 하위 상속 마스터)가 적용된 모든 일반 페이지의 기하 설정이 일괄 갱신됩니다. 마스터 자체의 용지 크기·여백·도련을 변경할 때는 마스터 셀 우클릭 → **`페이지 규격 설정...`**을 사용합니다.
 
 #### 시나리오 F: 챕터/섹션 이름(`§`) 지정 및 전방 상속
 1. 페이지 패널에서 섹션이 시작되는 페이지 셀을 우클릭 → **`페이지 번호 / 섹션 수정...`**을 선택합니다.
@@ -826,11 +839,12 @@ grep -rn "PageInfo\|pageInfo\|mediaUid" packages/layout-editor/src
 1. **[해결] 마스터 편집 모드(`editingContext.kind === 'master'`) 중 상태 동기화 시 일반 `pages` 덮어쓰기 방지**
    - `master-edit-ops.ts`에 `buildMasterEditViewData`, `mergeMasterCanvasData` 순수 헬퍼를 신설하고, `LayoutEditor`의 `readMergedDocumentData`, `projectDocumentForElement`, `useEditorHistory`(`readDocumentData`, `projectForElement`), `getPageData`, `commitDocument`, `scheduleDataSync`, `syncPageDataFromElement`가 마스터 편집 중에도 원본 `documentData.pages`와 `lockups`를 보존하도록 통합 보완함.
    - 컨텍스트 메뉴 우클릭 Override(`onOverrideMasterFrame`) 누락 배선도 `LayoutEditor`에서 `useEditorContextMenu`로 연결함.
-2. **[해결] `masterLayer` (`'underlay'` / `'overlay'`) 지정 UI 구현**
+2. **[해결 → 후속 리팩터링] `masterLayer` (`'underlay'` / `'overlay'`) 지정 UI 구현**
    - `LayoutFrameElement.masterLayer` getter/setter 및 `FramePropertyName` `'masterLayer'` 이벤트 추가(`layout-element` 재빌드 반영).
-   - `FrameRibbonGroup`(`전면` 토글 버튼), `useEditorContextMenu`(`마스터 레이어` 라디오 서브메뉴), `FrameStyleDialog`(`마스터 레이어` 선택)에서 마스터 편집 모드일 때 `masterLayer`를 편집 가능하도록 연결함.
-3. **[해결] `MasterPageDialog`의 `textStyle`·`paragraphStyle`·`bleed*` 배선 완료**
-   - `CreateMasterPageSpec` / `UpdateMasterPagePatch`에 `textStyle`·`paragraphStyle` 지원 추가 및 `LayoutEditor`의 `MasterPageDialog` 입출력에 `bleed*`와 `textStyle`/`paragraphStyle`을 연결함.
+   - 초기에는 `FrameRibbonGroup`에 `전면` 버튼을 두었으나, 후속 커밋(`c4e3225e`)에서 **`마스터` 전용 리본 탭(`MasterRibbonGroup`)**으로 분리하여 `바탕`/`전면`/`해제 허용`/기본 흐름/동적 변수 버튼을 통합함. `useEditorContextMenu`(`마스터 레이어` 라디오 서브메뉴) 및 `FrameStyleDialog`(`마스터 레이어` 선택)에서도 동일하게 편집 가능.
+3. **[해결 → 후속 분리] `MasterPageDialog`·`PageSpecDialog`·`DocumentSpecDialog` 규격 다이얼로그 재구성**
+   - `CreateMasterPageSpec` / `UpdateMasterPagePatch`에 `textStyle`·`paragraphStyle` 지원 추가 및 `MasterPageDialog`에 `textStyle`/`paragraphStyle`을 연결함.
+   - 후속 커밋(`27ed5858`·`84b00361`)에서 용지 크기·여백·도련 편집을 `MasterPageDialog`와 `PageAddDialog`에서 분리하여 **`PageSpecDialog`**(페이지/마스터 규격 전용)와 **`DocumentSpecDialog`**(문서 기본 용지·여백·도련·`펼침`/`출력`·단·텍스트 스타일 통합)로 재편함.
 4. **[해결] `PageAddDialog` 마스터 선택 시 `bleed*`·`textStyle`·`paragraphStyle` 복사**
    - `applyMasterGeometry`에서 마스터 슬롯의 `bleedTop/Right/Bottom/Left`, `textStyle`, `paragraphStyle`도 함께 폼에 반영하도록 보완함.
 5. **[해결] 화살표 키 변수 토큰 원자 이동 및 에이전트 op 실행기 배선**
@@ -1300,11 +1314,13 @@ export const reapplyMasterPreservingContent = (
    - `FrameStyle` (`frame-style-dialog.tsx`)에 `allowMasterOverride?: boolean; primaryFlow?: 'text' | 'image' | null;` 추가 (`null`은 해제 표현용).
    - `computeSelectionFrameStyle` 및 `applyPopoverFrameStyle` (`layout-editor-utils.ts`)에 `allowMasterOverride`, `primaryFlow` 동기화 추가.
    - **주의 (`primaryFlow` 슬롯 단일성)**: 마스터 편집 모드에서 `primaryFlow`를 `'text'` 또는 `'image'`로 설정할 때 같은 슬롯(`LayoutPageElement`) 내 다른 프레임에 동일 `primaryFlow`가 설정되어 있으면 함께 `undefined`로 해제한다.
-2. **`FrameRibbonGroup` (`packages/layout-editor/src/components/ribbon/frame-ribbon-group.tsx`)**:
-   - `isMasterEditing === true`일 때 `조작` 그룹의 `전면` 버튼 옆에:
-     - **`잠금해제 허용`** 토글 버튼 (`Unlock` / `Lock` 아이콘, `active={frameStyle?.allowMasterOverride !== false}`, 클릭 시 `allowMasterOverride` 반전; 단 `frameStyle?.primaryFlow != null`이면 항상 활성·비활성화하여 해제 불가 안내).
-     - 선택된 단일 프레임이 텍스트 프레임(`textFrameFrameCount === 1` 또는 `frameContentType === 'text-frame'`)이면 **`기본 텍스트`** 토글 버튼 (`active={frameStyle?.primaryFlow === 'text'}`).
-     - 선택된 단일 프레임이 이미지 프레임(`imageFrameCount === 1`)이면 **`기본 이미지`** 토글 버튼 (`active={frameStyle?.primaryFlow === 'image'}`).
+2. **`MasterRibbonGroup` & `EditorRibbon` (`packages/layout-editor/src/components/ribbon/master-ribbon-group.tsx`, `toolbar/editor-ribbon.tsx`)**:
+   - `isMasterEditing === true`일 때 `EditorRibbon`에 **`마스터` 전용 탭**이 동적으로 추가되고 자동 선택된다(편집 종료 시 `home` 탭으로 복귀).
+   - `MasterRibbonGroup` 구성:
+     - `마스터 페이지` 그룹: `마스터 옵션` (`MasterPageDialog`), **`페이지 규격`** (`PageSpecDialog`), `새 마스터`, `마스터 복제`, `편집 종료`
+     - `마스터 레이어` 그룹: `바탕` (`underlay`), `전면` (`overlay`), **`해제 허용`** 토글 버튼 (`LockOpen` / `Lock` 아이콘, `active={!frameDisabled && allowOverride}`, `primaryFlow !== undefined`이면 비활성화하여 해제 불가 안내)
+     - `기본 흐름` 그룹: **`기본 텍스트`** 토글 버튼 (`selectedFrameContentType === 'text-frame'`일 때 활성), **`기본 이미지`** 토글 버튼 (`selectedFrameContentType === 'image'`일 때 활성)
+     - `동적 변수` 그룹: `쪽번호` (`#`), `전체 쪽수` (`##`), `섹션명` (`§`)
 3. **`useEditorContextMenu` (`packages/layout-editor/src/hooks/use-editor-context-menu.ts`) & `FrameStyleDialog`**:
    - 마스터 편집 모드 프레임 우클릭 메뉴의 `마스터 레이어` 아래에:
      - 체크 항목: `일반 페이지에서 잠금 해제 허용` (`checked: target.allowMasterOverride !== false`)
@@ -1488,6 +1504,96 @@ grep -rn "PageInfo\|pageInfo\|mediaUid" packages/layout-editor/src
 4. 반대로 특정 페이지의 프레임 하나만 완전히 독자적인 레이아웃으로 바꿨다면, 그 프레임을 우클릭 → **`마스터에서 분리 (Detach)`**해 두어 이후 레이아웃 재적용이나 초기화에서도 절대 영향받지 않게 보호합니다.
 
 #### 시나리오 J: 기본 텍스트 프레임(`Primary Text Frame`) & 기본 이미지 프레임(`Primary Image Frame`) 활용
-1. 마스터 편집 모드에서 본문 텍스트 프레임을 선택해 리본의 **`기본 텍스트`**(`P·T` 배지)를 켜고, 대표 사진 프레임에는 **`기본 이미지`**(`P·I` 배지)를 켭니다.
+1. 마스터 편집 모드에서 본문 텍스트 프레임을 선택해 **`마스터` 리본 탭(`기본 흐름` 그룹)**의 **`기본 텍스트`**를 켜고, 대표 사진 프레임에는 **`기본 이미지`**를 켭니다.
 2. 일반 페이지에서는 `Ctrl+Shift+Click` 없이 텍스트 도구로 본문 영역을 그냥 클릭(또는 선택 도구로 더블클릭)하기만 해도 즉시 잠금이 풀리며 타이핑을 시작할 수 있습니다.
 3. 또한 Place Gun에 기사나 이미지를 장전한 채 페이지의 빈 여백 어디나 클릭해도 해당 페이지의 비어 있는 기본 텍스트/이미지 프레임이 자동으로 선택·해제되어 콘텐츠를 받아들입니다.
+
+---
+
+## 19. 세션 후속 고도화 및 요구사항 검증 내역 (2026-11-25)
+
+> **목적:** `layout-editor` 최근 UI/다이얼로그 리팩터링(`c4e3225e`, `27ed5858`, `64bb6fe2`, `84b00361`) 반영 및 마스터 편집 사용성·가시성·규격 정합성 고도화 내역을 상세 기록한다.
+
+### 19.1 세션 변경 내역 상세
+
+1. **최근 커밋 기반 설계 문서 최신화 (§6.4, §6.5, §6.6, §9, §10.2, §15.1, §18.2)**
+   - **`PagePane` 3단 재구성**: 상단 `[마스터]` / 중앙 `포커스 추적 + 페이지` / 하단 `문서 규격` 버튼 구조로 반영.
+   - **다이얼로그 분리 정리**: `DocumentSpecDialog`(문서 용지·여백·도련 + `펼침`/`출력` + 단 + 텍스트 스타일), `PageSpecDialog`(용지·여백·도련 전용), `MasterPageDialog`(속성·기준 마스터·면 구성·단·텍스트 스타일), `PageAddDialog`(용지·여백·도련 계승, `적용할 마스터`·`면번호`·`섹션명`).
+   - **마스터 전용 리본 탭**: `MasterRibbonGroup` + `EditorRibbon`의 동적 `마스터` 탭(`마스터 페이지` · `마스터 레이어` · `기본 흐름` · `동적 변수`) 기준으로 정리.
+
+2. **마스터 편집 캔버스 왼쪽 정렬(`pageStart: 'left'`) 및 출력 모드(`pages`/`spreads`) 유지**
+   - `packages/layout-element/src/engine/master-ops.ts`:
+     - `buildMasterEditViewData`가 문서의 `pageStart`/`spreadPages` 설정과 무관하게 **`pageStart: 'left'`**, **`spreadPages: Math.max(1, master.pages.length)`**로 투영하도록 수정해, `pageStart: 'right'` 양면 문서에서도 2면 마스터가 `[왼면 | 오른면]` 한 줄로 배치되게 함(InDesign Parent 편집과 동일).
+     - `docRest.outputMode`(`'pages'` | `'spreads'`)는 그대로 유지되어 `document.element.ts`의 `pairGutterMm` 및 `page.element.ts`의 `_displayBleed()`가 마스터 편집 중에도 동일하게 동작함(`pages` 모드는 bleed > 0일 때 면 간 거터 및 4면 bleed 표시, `spreads` 모드는 내부 접힘 변 bleed 0 클램프).
+     - `mergeMasterCanvasData`에서 투영 뷰의 `spreadPages`/`pageStart`를 원본 `fullDoc`으로 역복사하던 경로를 제거해 원본 문서 설정을 100% 보존.
+
+3. **마스터 편집 중 일반 페이지 패널·포커스 추적 비활성화 및 마스터 슬롯 포커스 분리**
+   - `packages/layout-editor/src/hooks/use-page-focus.ts`: `disabled?: boolean` 옵션 추가. 마스터 편집 중(`editingContext.kind === 'master'`)에는 `disabled: true`를 전달해 일반 페이지 포커스 자동 추적을 정지.
+   - `packages/layout-editor/src/components/pane/page-pane.tsx`: `editingMasterId !== null`일 때 `포커스 추적` 셀렉트와 `페이지` 섹션(`+`/`-` 버튼, 페이지 셀 클릭·더블클릭·드래그·우클릭·마스터 드롭·활성/선택 하이라이트·자동 스크롤)을 모두 비활성화(`disabled`, `opacity-50`, `pointer-events-none`).
+   - `packages/layout-editor/src/components/layout-editor.tsx`:
+     - 별도 상태 `masterActivePageId`를 신설하여 마스터 편집 중 선택/커서 이동·클릭·스크롤에 따른 현재 마스터 슬롯(`왼면` / `오른면`) 포커스를 독립 추적.
+     - `effectiveActivePageId = editingContext.kind === 'master' ? masterActivePageId : activePageId`를 도입해 `getActivePageElement`와 `FrameTreePane`에 연동.
+     - 상단 마스터 편집 배너에 2면 마스터일 때 `(왼면)` / `(오른면)` 표시, `PagePane` `[마스터]` 섹션에 `editingMasterActivePageId`로 포커스된 슬롯 셀 강조(`data-focused="true"`).
+
+4. **`페이지 설정` (`PageSettingDialog`) 및 `페이지 규격` (`PageSpecDialog`) 마스터 편집 지원 · 좌/우 대칭 여백 보장**
+   - `packages/layout-editor/src/components/dialog/page-setting-dialog.tsx`: `targetLabel` prop을 추가하고 `<DialogTitle>`에 `페이지 설정 — {targetLabel}` 표시(마스터 편집 시 `마스터 {prefix}-{name} (왼면/오른면)`).
+   - `packages/layout-editor/src/components/ribbon/master-ribbon-group.tsx` & `toolbar/editor-ribbon.tsx`: `마스터` 리본 탭(`마스터 페이지` 그룹)에 **`페이지 규격`** 버튼(`onEditMasterSpec`) 추가.
+   - `packages/layout-editor/src/components/dialog/page-spec-dialog.tsx`:
+     - `<DialogTitle>`에도 `페이지 규격 설정 — {targetLabel}` 형식으로 일반면(`1면, 2면`) 및 마스터 슬롯(`마스터 A-양면 (왼면)`) 대상을 명시.
+     - `applyToAllLabel` / `defaultApplyToAll` 체크박스 추가: 마스터 편집 리본에서 열면 포커스된 슬롯만 기본 수정(`defaultApplyToAll: false`, 체크 시 양면 일괄 적용)하여 양면 마스터의 **좌/우 서로 다른 제본 여백·도련**을 설정 가능.
+     - `MasterPageDialog`(`마스터 옵션`) 수정 저장 시에도 기존 슬롯별 `width`/`height`/`padding*`/`bleed*`가 덮어쓰이지 않도록 보존하고, `syncConnectedPages` 시 `resolvePageSlotPosMap`으로 슬롯 위치에 맞춰 연결 페이지에 반영하도록 보완.
+   - `packages/layout-editor/src/components/pane/page-pane.tsx`: 마스터 셀 우클릭 메뉴는 좌/우 슬롯이 불분명하므로 `마스터 옵션...` 및 `페이지 규격 설정...` 항목을 제외.
+
+5. **`PageSpecDialog` 순수 기하 미리보기 전환**
+   - `packages/layout-editor/src/components/dialog/page-spec-dialog.tsx`: 기존 `PageAddPreview` 재사용으로 인해 편집하지 않는 단 수(`단 N개`), 단 너비(`총 사용 mm`), 샘플 텍스트가 바뀌어 보이던 문제를 제거하고, **용지 크기·여백(편집 영역)·도련(Bleed)** 만을 렌더링하는 `PageSpecPreview`로 교체.
+
+6. **편집 영역 여백(Margin) 점선 가이드 추가 (`layout-element`)**
+   - `packages/layout-element/src/constants/defaults.ts` & `src/components/layout/page.element.ts`:
+     - **색상 선택 근거**: Adobe InDesign이 여백(Margins) 가이드에 마젠타(Magenta) 계열을 사용하는 표준 관례에 따라, 현재 `publix`의 도련(`#e11d48` 로즈/레드)·마스터 투영 프레임(`#6366f1` 인디고)·빈 프레임(`#aaaaaa` 그레이)·줄 그리드(`#dddddd`)와 겹치지 않는 **`MARGIN_GUIDE_BORDER = '1px dashed #d946ef'`**을 채택.
+     - `_renderMarginGuide()`로 `paddingTop/Right/Bottom/Left` 안쪽 경계에 `[data-margin-guide]` 점선 가이드를 렌더링하며, `visibleGuide === false`(안내선 끄기) 또는 4면 여백이 모두 `0`이면 즉시 제거됨.
+
+   - **3면·4면 이상 다면 마스터 지원 및 슬롯 표기 일반화 (InDesign Multi-page Parent 방식)**
+     - `packages/layout-element/src/engine/master-ops.ts`: `CreateMasterPageSpec.pageCount` 및 `UpdateMasterPagePatch.pageCount`를 `1 | 2`에서 임의의 양의 정수 `number`로 확장하고, `updateMasterPage`가 2→3면 확장 및 3→2면 축소를 일반 처리하도록 개선.
+     - `packages/layout-editor/src/components/dialog/master-page-dialog.tsx` & `layout-editor.tsx`: `면 구성` 셀렉트를 `단면 (1면)` / `2면` / `3면` / `4면`(및 임의 면 수)으로 확장하고, 새 마스터 생성 시 문서의 현재 `spreadPages`를 초기 기본값으로 계승.
+     - **슬롯 라벨 일반화 (`formatMasterSlotSuffix`)**: 상단 마스터 편집 배너·`PageSettingDialog`·`PageSpecDialog` 제목에서 2면 마스터는 `(왼면)`/`(오른면)`으로, 3면 이상 마스터는 `(1면)`/`(2면)`/`(3면)`/`(4면)`… 형태로 표기.
+
+### 19.2 요구사항별 구현 검증 매트릭스
+
+| 요구사항 | 구현 위치 | 검증 방법 및 결과 |
+| --- | --- | --- |
+| 마스터 편집 중 `포커스 추적`/`페이지` 비활성화 및 연동 차단 | `use-page-focus.ts`(`disabled`), `page-pane.tsx`(`isMasterEditing`) | `page-pane.test.tsx` 단위 테스트 통과 |
+| 마스터 편집 영역 `pageStart` 무관 왼쪽부터 배치 | `master-ops.ts` (`buildMasterEditViewData`, `mergeMasterCanvasData`) | `master-page.test.ts` 단위 테스트 통과 (`layout-element` `dist/` 재빌드 완료) |
+| 마스터 편집 중 포커스 슬롯 식별·시각화 | `layout-editor.tsx` (`masterActivePageId`), `page-pane.tsx` (`editingMasterActivePageId`) | `page-pane.test.tsx` (`data-focused="true"`) + `tsc --noEmit` 통과 |
+| `페이지 설정`으로 포커스 마스터 슬롯 설정 | `layout-editor.tsx` (`handlePageSettingOpen`/`Confirm`), `page-setting-dialog.tsx` (`targetLabel`) | `tsc --noEmit` 및 `PageSettingDialog` 바인딩 검증 |
+| 마스터 `페이지 규격` 창구 제공 및 좌/우 슬롯별 여백·도련 설정 | `master-ribbon-group.tsx`, `page-spec-dialog.tsx` (`applyToAllLabel`), `layout-editor.tsx` | `master-ribbon-group.test.tsx`, `page-add-dialog.test.tsx` 통과 |
+| `PageSpecDialog` 미리보기에서 단/텍스트 제거(기하 전용) | `page-spec-dialog.tsx` (`PageSpecPreview`) | `page-add-dialog.test.tsx` (`총 사용` 미노출 / `편집 영역` 노출) 통과 |
+| 마스터 출력 방식(`pages`/`spreads`) 반영 | `master-ops.ts` (`outputMode` 유지), `document.element.ts`, `page.element.ts` | `master-page.test.ts` (`pagesView.outputMode`/`spreadsView.outputMode`) 통과 |
+| 편집 영역 여백 점선 가이드(`visibleGuide` 연동, 마젠타) | `defaults.ts` (`MARGIN_GUIDE_BORDER`), `page.element.ts` (`_renderMarginGuide`) | `page-add-dialog.test.tsx` (`[data-margin-guide]` 표시·숨김 JSDOM 테스트) 통과 |
+| 페이지 패널 마스터 우클릭에서 옵션/규격 제외 | `page-pane.tsx` (`masterContextMenuItems`), `layout-editor.tsx` | `page-pane.test.tsx`, `tsc --noEmit` 통과 |
+| `PageSpecDialog` 제목에 대상 면(일반 `N면` / 마스터 `왼면·오른면`·`N면`) 표기 | `page-spec-dialog.tsx` (`DialogTitle`), `layout-editor.tsx` (`formatMasterSlotSuffix`) | `page-add-dialog.test.tsx` 통과 |
+| 3면·4면 이상 다면 마스터 지원 및 슬롯 표기 일반화 | `master-ops.ts`, `master-page-dialog.tsx`, `layout-editor.tsx` | `master-page.test.ts`, `master-page-dialog.test.tsx` 통과 |
+
+### 19.3 미구현 설계 과제: 페이지 이동·재정렬 시 여백(`paddingLeft`/`paddingRight`) 처리 및 InDesign 비교
+
+> [!NOTE]
+> 본 항목은 현황 분석 및 향후 설계 기록으로, **현재 세션에서는 코드를 구현하지 않고 문서화만 수행**했다.
+
+1. **현재 동작 및 한계**
+   - 마스터 투영 프레임(`FrameData`)은 `PageData`에 저장되지 않고 매 레이아웃마다 `DocumentEngine`이 `resolvePageSlotPosMap`으로 현재 `slotPos`를 계산해 동적 투영하므로, 페이지 삽입·삭제·드래그 이동으로 `왼면 ↔ 오른면`이 바뀌면 투영 요소(쪽번호·머리글 등)는 **자동으로 새 슬롯에 맞춰 전환**된다.
+   - 반면 `paddingLeft`·`paddingRight`·`width`·`height`·`columns`·`gap`은 `PageData`가 **절대 방향(좌/우) 값 복사**로 보유한다. 페이지 구조 연산(`handleReorderPages`, `insertPage`, `removePages`)은 `pages` 배열 순서와 `pageNumber`만 갱신하므로, 양면 마스터의 좌/우 제본 여백이 서로 다를 때 페이지 위치 이동만으로는 `paddingLeft`/`paddingRight`가 자동 갱신되지 않는다(수동으로 `내용 유지한 채 마스터 레이아웃 재적용`을 실행해야 새 `slotPos` 여백이 반영됨).
+2. **Adobe InDesign의 처리 방식**
+   - **여백 모델(`Inside / Outside`)**: 양면(`Facing Pages`) 문서에서 여백은 물리적 좌/우(`Left/Right`)가 아니라 제본선 기준 **`Inside(안쪽) / Outside(바깥쪽)`**으로 정의되므로, 페이지가 왼면↔오른면으로 이동하면 개별 수정된 페이지조차 제본 여백이 자동으로 대칭 반전된다.
+   - **상속과 로컬 오버라이드**: `Margins and Columns`를 개별 수정하지 않은 페이지는 마스터 슬롯 여백을 계속 상속해 이동 후 새 슬롯 여백을 따르며, 직접 수정한 페이지만 로컬 여백 오버라이드 상태로 유지된다(`Apply Parent`로 재적용, 필요 시 `Adjust Layout`으로 프레임 좌표 보정).
+3. **향후 개선 방향**
+   - **방안 A (구조 연산 시 슬롯 여백 동기화)**: `masterId`가 연결된 페이지는 추가·삭제·이동으로 `slotPos`가 바뀔 때 새 슬롯(`pickMasterSlotPage`)의 `padding*`·`bleed*`를 자동 동기화(수동 `PageSpecDialog` 수정 페이지 보호용 로컬 오버라이드 플래그 병행 검토).
+   - **방안 B (`Inside / Outside` 모델 검토)**: 장기적으로 제본선 기준 여백 표현 도입 검토.
+
+### 19.4 세션 작업 검증 및 감사 결과
+
+- **전체 검증 게이트 통과 (`layout-element` 재빌드 포함)**:
+  - `layout-element`: `tsc --noEmit` 통과 · `vitest run` **9파일 128테스트 전부 통과** · `dist/` 빌드 갱신 완료
+  - `@publix/layout-editor`: `tsc --noEmit` 통과 · `vitest run` **29파일 407테스트 전부 통과**
+- **감사 항목 해소 완료**:
+  1. `MasterPageDialog` 수정 저장 시 `syncConnectedPages`가 `collectDescendantMasterIds`를 사용해 **하위 상속 마스터(`basedOnMasterId`)를 쓰는 페이지까지** `resolvePageSlotPosMap` 슬롯 위치별로 연쇄 동기화하도록 보완.
+  2. `page.element.ts` shadow DOM `<style>`에 `@media print { [data-margin-guide], [data-bleed-trim], [data-bleed-box] { display: none !important; } }` 규칙을 추가해 브라우저 인쇄 시에도 여백·도련 가이드가 출력되지 않도록 보장.
+  3. `outputMode: 'pages'` vs `'spreads'`의 시각적 차이는 `document.element.ts`(`pairGutterMm`) 계약상 인접 변 `bleed > 0`일 때 거터·내부 bleed로 표시되며, `bleed === 0`인 문서에서는 일반 페이지와 동일하게 거터 `0`으로 동작함을 확인.

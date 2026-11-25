@@ -19,6 +19,7 @@ import {
   Lock,
   LockOpen,
   LogOut,
+  Ruler,
   Settings,
 } from 'lucide-react';
 import type { TextVariableKind } from 'layout-element/react';
@@ -32,6 +33,7 @@ type MasterRibbonGroupProps = {
   selectedFrameContentType?: 'frame' | 'image' | 'text-frame' | 'table' | null | undefined;
   onInsertTextVariable?: ((kind: TextVariableKind) => void) | undefined;
   onEditMasterOptions?: (() => void) | undefined;
+  onEditMasterSpec?: (() => void) | undefined;
   onCreateMaster?: (() => void) | undefined;
   onDuplicateMaster?: (() => void) | undefined;
   onExitMasterEdit?: (() => void) | undefined;
@@ -49,6 +51,7 @@ const MasterRibbonGroupImpl = ({
   selectedFrameContentType,
   onInsertTextVariable,
   onEditMasterOptions,
+  onEditMasterSpec,
   onCreateMaster,
   onDuplicateMaster,
   onExitMasterEdit,
@@ -75,6 +78,20 @@ const MasterRibbonGroupImpl = ({
             )}
           />
           <TooltipContent>현재 마스터의 이름·접두사·기준 마스터·여백 및 단 설정 수정</TooltipContent>
+        </Tooltip>
+        <Tooltip>
+          <TooltipTrigger
+            render={(props) => (
+              <RibbonLargeButton
+                {...props}
+                icon={<Ruler className="size-6" />}
+                label="페이지 규격"
+                onClick={onEditMasterSpec}
+                disabled={!onEditMasterSpec}
+              />
+            )}
+          />
+          <TooltipContent>현재 마스터의 용지 크기·여백·도련 규격 수정</TooltipContent>
         </Tooltip>
         <Tooltip>
           <TooltipTrigger

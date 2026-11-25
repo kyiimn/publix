@@ -203,4 +203,83 @@ describe('PagePane 마스터 페이지 UI', () => {
     fireEvent.click(screen.getByText('부모 마스터에서 모두 분리 (Detach All)'));
     expect(onDetachAll).toHaveBeenCalledWith(['p1']);
   });
+
+  it('마스터 편집 중(editingMasterId !== null)에는 포커스 추적과 페이지 섹션 조작이 비활성화된다', () => {
+    const onPageClick = vi.fn();
+    const onAddPage = vi.fn();
+    const pages: PageListItem[] = [
+      { id: 'p1', pageNumber: 1, width: 100, height: 141, masterPrefix: 'A' },
+      { id: 'p2', pageNumber: 2, width: 100, height: 141 },
+    ];
+    const { container } = render(
+      <PagePane
+        pages={pages}
+        spreadPages={1}
+        pageStart="left"
+        ghostAspect={1.41}
+        activePageId="p1"
+        selectedPageIds={['p1']}
+        mode="auto"
+        onModeChange={(): void => undefined}
+        onPageClick={onPageClick}
+        onPageDoubleClick={(): void => undefined}
+        onAddPage={onAddPage}
+        onRemovePages={(): void => undefined}
+        masters={[
+          {
+            id: 'm1',
+            prefix: 'A',
+            name: '기본 마스터',
+            pages: [{ width: 100, height: 141, columns: 2, gap: 5, paragraphStyle: {}, textStyle: {} }],
+          },
+        ]}
+        editingMasterId="m1"
+      />,
+    );
+
+    const focusTrigger = document.getElementById('page-pane-focus-mode') as HTMLButtonElement;
+    expect(focusTrigger.disabled).toBe(true);
+    expect((screen.getByRole('button', { name: '페이지 추가' }) as HTMLButtonElement).disabled).toBe(true);
+    expect((screen.getByRole('button', { name: '선택한 페이지 삭제' }) as HTMLButtonElement).disabled).toBe(true);
+
+    const cell = getCell(container, 'p1') as HTMLButtonElement;
+    expect(cell.disabled).toBe(true);
+    fireEvent.click(cell);
+    expect(onPageClick).not.toHaveBeenCalled();
+  });
+
+  it('마스터 편집 중 editingMasterActivePageId에 해당하는 마스터 슬롯 셀이 포커스 강조된다', () => {
+    render(
+      <PagePane
+        pages={[]}
+        spreadPages={1}
+        pageStart="left"
+        ghostAspect={1.41}
+        activePageId={null}
+        selectedPageIds={[]}
+        mode="auto"
+        onModeChange={(): void => undefined}
+        onPageClick={(): void => undefined}
+        onPageDoubleClick={(): void => undefined}
+        masters={[
+          {
+            id: 'm1',
+            prefix: 'A',
+            name: '양면 마스터',
+            pages: [
+              { id: 'slot-l', width: 100, height: 141, columns: 1, gap: 0, paragraphStyle: {}, textStyle: {} },
+              { id: 'slot-r', width: 100, height: 141, columns: 1, gap: 0, paragraphStyle: {}, textStyle: {} },
+            ],
+          },
+        ]}
+        editingMasterId="m1"
+        editingMasterActivePageId="slot-r"
+      />,
+    );
+
+    const slotCells = screen.getAllByTestId('master-slot-cell');
+    expect(slotCells).toHaveLength(2);
+    expect(slotCells[0]!.getAttribute('data-focused')).toBeNull();
+    expect(slotCells[1]!.getAttribute('data-focused')).toBe('true');
+  });
 });

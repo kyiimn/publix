@@ -110,4 +110,39 @@ describe('MasterPageDialog', () => {
     expect(screen.getByText('마스터 페이지 옵션')).toBeTruthy();
     expect(screen.getByText('연결된 페이지의 여백 및 단 설정 동기화')).toBeTruthy();
   });
+
+  it('3면·4면 다면 마스터 구성을 표시하고 제출한다', () => {
+    const onSubmit = vi.fn();
+    renderWithUnits(
+      <MasterPageDialog
+        open={true}
+        onOpenChange={vi.fn()}
+        mode="create"
+        masters={[]}
+        initialPrefix="T"
+        initialName="3단 접지"
+        initialPageCount={3}
+        initialGeometry={{
+          width: 210,
+          height: 297,
+          paddingTop: 10,
+          paddingRight: 10,
+          paddingBottom: 10,
+          paddingLeft: 10,
+          columns: 1,
+          gap: 0,
+        }}
+        onSubmit={onSubmit}
+      />,
+    );
+
+    expect(screen.getByText('3면')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: '확인' }));
+    expect(onSubmit).toHaveBeenCalledTimes(1);
+    expect(onSubmit.mock.calls[0]?.[0]).toMatchObject({
+      prefix: 'T',
+      name: '3단 접지',
+      pageCount: 3,
+    });
+  });
 });

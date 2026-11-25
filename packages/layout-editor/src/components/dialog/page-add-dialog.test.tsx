@@ -2,6 +2,7 @@ import * as React from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import type { MasterPageData } from 'layout-element/react';
+import { LayoutPageElement } from 'layout-element/react';
 import { UnitProvider } from '../../contexts/unit-context';
 import { FeaturesProvider } from '../features/features-context';
 import { resolveFeatures } from '../features/features';
@@ -163,11 +164,13 @@ describe('PageSpecDialog', () => {
       </FeaturesProvider>,
     );
 
-    expect(screen.getByText('페이지 규격 설정')).toBeTruthy();
+    expect(screen.getByText(/페이지 규격 설정 — 1면, 2면/)).toBeTruthy();
     expect(screen.getByText('용지 규격')).toBeTruthy();
     expect(screen.getByTestId('page-dialog-preview')).toBeTruthy();
     expect(screen.queryByText('단 설정')).toBeNull();
     expect(screen.queryByText('텍스트 스타일')).toBeNull();
+    expect(screen.queryByText(/총 사용/)).toBeNull();
+    expect(screen.getByText(/편집 영역/)).toBeTruthy();
 
     const widthInput = screen.getByLabelText('폭');
     fireEvent.change(widthInput, { target: { value: '180' } });
@@ -181,6 +184,113 @@ describe('PageSpecDialog', () => {
       bleedTop: 3,
     });
     expect(onOpenChange).toHaveBeenCalledWith(false);
+  });
+
+  it('마스터 슬롯 편집 시 대상 라벨을 제목에 표시하고 전체 적용 체크박스 상태를 전달한다', () => {
+    const onSubmit = vi.fn();
+    const onOpenChange = vi.fn();
+    const origPointerEvent = window.PointerEvent;
+    if (!window.PointerEvent) {
+      (window as unknown as { PointerEvent: typeof MouseEvent }).PointerEvent = window.MouseEvent;
+    }
+
+    try {
+      render(
+        <FeaturesProvider features={resolveFeatures()}>
+          <UnitProvider companyUid="test-company">
+            <PageSpecDialog
+              open={true}
+              onOpenChange={onOpenChange}
+              initialGeometry={{
+                width: 210,
+                height: 297,
+                paddingTop: 10,
+                paddingRight: 20,
+                paddingBottom: 10,
+                paddingLeft: 10,
+                bleedTop: 0,
+                bleedRight: 0,
+                bleedBottom: 0,
+                bleedLeft: 0,
+              }}
+              targetLabel="마스터 A-양면 (왼면)"
+              applyToAllLabel="마스터의 모든 면에 동일 적용"
+              defaultApplyToAll={false}
+              onSubmit={onSubmit}
+            />
+          </UnitProvider>
+        </FeaturesProvider>,
+      );
+
+      expect(screen.getByText(/페이지 규격 설정 — 마스터 A-양면 \(왼면\)/)).toBeTruthy();
+      const checkbox = screen.getByRole('checkbox');
+      expect(checkbox.getAttribute('aria-checked')).toBe('false');
+
+      fireEvent.click(screen.getByRole('button', { name: '확인' }));
+      expect(onSubmit).toHaveBeenLastCalledWith(expect.objectContaining({ paddingRight: 20 }), false);
+
+      fireEvent.click(checkbox);
+      fireEvent.click(screen.getByRole('button', { name: '확인' }));
+      expect(onSubmit).toHaveBeenLastCalledWith(expect.objectContaining({ paddingRight: 20 }), true);
+    } finally {
+      if (origPointerEvent === undefined) {
+        delete (window as unknown as { PointerEvent?: typeof PointerEvent }).PointerEvent;
+      } else {
+        window.PointerEvent = origPointerEvent;
+      }
+    }
+  });
+});
+
+describe('LayoutPageElement 여백 점선 가이드', () => {
+  it('여백이 설정된 페이지에서 visibleGuide에 따라 data-margin-guide가 표시·숨김된다', () => {
+    const rectSpy = vi
+      .spyOn(HTMLElement.prototype, 'getBoundingClientRect')
+      .mockReturnValue({
+        x: 0,
+        y: 0,
+        top: 0,
+        left: 0,
+        right: 378,
+        bottom: 378,
+        width: 378,
+        height: 378,
+        toJSON: () => ({}),
+      } as DOMRect);
+    const pageEl = document.createElement('x-layout-page') as LayoutPageElement;
+    try {
+      document.body.appendChild(pageEl);
+      pageEl.data = {
+        id: 'margin-test-page',
+        width: 210,
+        height: 297,
+        paddingTop: 15,
+        paddingRight: 20,
+        paddingBottom: 15,
+        paddingLeft: 10,
+        columns: 1,
+        gap: 0,
+        paragraphStyle: {},
+        textStyle: {},
+      };
+
+      const marginGuide = pageEl.shadowRoot?.querySelector<HTMLElement>('[data-margin-guide]');
+      expect(marginGuide).not.toBeNull();
+      expect(marginGuide!.style.border).toContain('dashed');
+      expect(marginGuide!.style.left).toBe('10mm');
+      expect(marginGuide!.style.top).toBe('15mm');
+      expect(marginGuide!.style.width).toBe('180mm');
+      expect(marginGuide!.style.height).toBe('267mm');
+
+      pageEl.visibleGuide = false;
+      expect(pageEl.shadowRoot?.querySelector('[data-margin-guide]')).toBeNull();
+
+      pageEl.visibleGuide = true;
+      expect(pageEl.shadowRoot?.querySelector('[data-margin-guide]')).not.toBeNull();
+    } finally {
+      pageEl.remove();
+      rectSpy.mockRestore();
+    }
   });
 });
 

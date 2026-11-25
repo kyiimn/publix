@@ -7,6 +7,7 @@
 import * as React from 'react';
 import {
   Button,
+  Checkbox,
   Dialog,
   DialogClose,
   DialogContent,
@@ -14,34 +15,36 @@ import {
   DialogFooter,
   DialogHeader,
   DialogTitle,
+  Label,
 } from '@publix/ui';
-import type { ParagraphStyle, TextStyle } from 'layout-element/react';
-import { computeEditableWidth, computeEqualColumnWidths } from '../frame/column-setting';
+import { computeEditableWidth } from '../frame/column-setting';
 import { findPresetName } from '../frame/paper-size';
-import { DEFAULT_PARAGRAPH_STYLE_SETTING, DEFAULT_TEXT_STYLE_SETTING } from '../text-style/text-style';
-import { PageAddPreview } from './page-add-preview';
-import { buildPageAddPreviewData, computeTotalUsedWidth } from './page-add-spec';
 import { PageSpecForm, type PageSpecFormValues } from './page-spec-form';
 
 /** 페이지 규격 설정 결과/초기값. */
 export type PageGeometrySpec = PageSpecFormValues;
 
+const PREVIEW_BOX_WIDTH = 360;
+const PREVIEW_BOX_HEIGHT = 440;
+const PREVIEW_PADDING = 24;
+
 type PageSpecDialogProps = {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   initialGeometry: PageGeometrySpec;
-  previewColumns?: number[];
-  previewGap?: number;
-  previewTextStyle?: TextStyle;
-  previewParagraphStyle?: ParagraphStyle;
   /** 대상 설명 라벨 (예: "1면, 2면" 또는 "마스터 A-본문"). */
   targetLabel?: string;
-  onSubmit: (spec: PageGeometrySpec) => void;
+  /** 지정 시 좌측 폼 하단에 전체 적용 체크박스를 노출한다 (예: "마스터의 모든 면에 동일 적용"). */
+  applyToAllLabel?: string | undefined;
+  /** 전체 적용 체크박스의 초기 상태 (기본 false). */
+  defaultApplyToAll?: boolean | undefined;
+  onSubmit: (spec: PageGeometrySpec, applyToAll?: boolean) => void;
 };
 
 const getPageSpecValidationError = (
   form: PageSpecFormValues,
   editableWidth: number,
+  editableHeight: number,
 ): string | null => {
   if (form.width <= 0 || form.height <= 0) return '폭과 높이는 0보다 커야 합니다.';
   if (form.paddingTop < 0 || form.paddingRight < 0 || form.paddingBottom < 0 || form.paddingLeft < 0) {
@@ -51,7 +54,113 @@ const getPageSpecValidationError = (
     return '도련은 0 이상이어야 합니다.';
   }
   if (editableWidth <= 0) return '좌우 여백의 합이 지면 폭보다 큽니다.';
+  if (editableHeight <= 0) return '상하 여백의 합이 지면 높이보다 큽니다.';
   return null;
+};
+
+/**
+ * 용지 크기·여백·도련만을 시각화하는 순수 기하 미리보기.
+ * 단·텍스트 스타일 등 편집 대상이 아닌 요소는 표시하지 않아 혼동을 방지한다.
+ */
+const PageSpecPreview = ({
+  form,
+  editableWidth,
+  editableHeight,
+  validationError,
+}: {
+  form: PageSpecFormValues;
+  editableWidth: number;
+  editableHeight: number;
+  validationError: string | null;
+}): React.ReactElement => {
+  const totalWidth = Math.max(1, form.width + Math.max(0, form.bleedLeft) + Math.max(0, form.bleedRight));
+  const totalHeight = Math.max(1, form.height + Math.max(0, form.bleedTop) + Math.max(0, form.bleedBottom));
+  const scale = Math.min(
+    (PREVIEW_BOX_WIDTH - PREVIEW_PADDING * 2) / totalWidth,
+    (PREVIEW_BOX_HEIGHT - PREVIEW_PADDING * 2) / totalHeight,
+  );
+  const validGeom = form.width > 0 && form.height > 0;
+  const bleedW = Math.max(0, form.bleedLeft) * scale;
+  const bleedR = Math.max(0, form.bleedRight) * scale;
+  const bleedT = Math.max(0, form.bleedTop) * scale;
+  const bleedB = Math.max(0, form.bleedBottom) * scale;
+  const pageW = Math.max(1, form.width * scale);
+  const pageH = Math.max(1, form.height * scale);
+  const padL = Math.max(0, form.paddingLeft) * scale;
+  const padR = Math.max(0, form.paddingRight) * scale;
+  const padT = Math.max(0, form.paddingTop) * scale;
+  const padB = Math.max(0, form.paddingBottom) * scale;
+  const hasBleed = form.bleedTop > 0 || form.bleedRight > 0 || form.bleedBottom > 0 || form.bleedLeft > 0;
+
+  return (
+    <div className="flex flex-col gap-2">
+      <Label className="text-sm font-medium">미리보기</Label>
+      <div
+        data-testid="page-dialog-preview"
+        className="flex items-center justify-center rounded border bg-muted/50 p-4"
+        style={{ minHeight: `${PREVIEW_BOX_HEIGHT}px` }}
+      >
+        {validGeom ? (
+          <div
+            className="relative"
+            style={{
+              width: `${pageW + bleedW + bleedR}px`,
+              height: `${pageH + bleedT + bleedB}px`,
+            }}
+          >
+            {hasBleed && (
+              <div
+                aria-hidden
+                className="pointer-events-none absolute inset-0 border border-dashed border-rose-500/75"
+              />
+            )}
+            <div
+              className="absolute bg-white shadow-md ring-1 ring-border"
+              style={{
+                left: `${bleedW}px`,
+                top: `${bleedT}px`,
+                width: `${pageW}px`,
+                height: `${pageH}px`,
+              }}
+            >
+              {editableWidth > 0 && editableHeight > 0 && (
+                <div
+                  aria-hidden
+                  className="pointer-events-none absolute border border-dashed border-indigo-500/75 bg-indigo-500/5"
+                  style={{
+                    left: `${padL}px`,
+                    right: `${padR}px`,
+                    top: `${padT}px`,
+                    bottom: `${padB}px`,
+                  }}
+                />
+              )}
+            </div>
+          </div>
+        ) : (
+          <span className="text-sm text-muted-foreground">규격을 설정하세요</span>
+        )}
+      </div>
+      <div className="text-xs text-muted-foreground">
+        <div className="flex flex-wrap justify-between gap-3 px-2">
+          <span>
+            용지 <span className="font-mono">{form.width} × {form.height}</span>mm
+          </span>
+          <span>
+            편집 영역 <span className="font-mono">{Math.max(0, editableWidth).toFixed(1)} × {Math.max(0, editableHeight).toFixed(1)}</span>mm
+          </span>
+          {hasBleed && (
+            <span className="text-rose-600 dark:text-rose-400">
+              도련 <span className="font-mono">{form.bleedTop}/{form.bleedRight}/{form.bleedBottom}/{form.bleedLeft}</span>mm
+            </span>
+          )}
+        </div>
+        {validationError !== null && (
+          <p className="px-2 pt-1 text-destructive">{validationError}</p>
+        )}
+      </div>
+    </div>
+  );
 };
 
 /**
@@ -65,25 +174,27 @@ export const PageSpecDialog = ({
   open,
   onOpenChange,
   initialGeometry,
-  previewColumns,
-  previewGap = 0,
-  previewTextStyle,
-  previewParagraphStyle,
   targetLabel,
+  applyToAllLabel,
+  defaultApplyToAll = false,
   onSubmit,
 }: PageSpecDialogProps): React.ReactElement => {
   const [form, setForm] = React.useState<PageSpecFormValues>(() => ({ ...initialGeometry }));
   const [preset, setPreset] = React.useState<string>(() =>
     findPresetName(initialGeometry.width, initialGeometry.height),
   );
+  const [applyToAll, setApplyToAll] = React.useState(defaultApplyToAll);
   const initialRef = React.useRef(initialGeometry);
   initialRef.current = initialGeometry;
+  const defaultApplyToAllRef = React.useRef(defaultApplyToAll);
+  defaultApplyToAllRef.current = defaultApplyToAll;
 
   React.useEffect(() => {
     if (!open) return;
     const next = initialRef.current;
     setForm({ ...next });
     setPreset(findPresetName(next.width, next.height));
+    setApplyToAll(defaultApplyToAllRef.current);
   }, [open]);
 
   const patchForm = React.useCallback((patch: Partial<PageSpecFormValues>) => {
@@ -91,43 +202,23 @@ export const PageSpecDialog = ({
   }, []);
 
   const editableWidth = computeEditableWidth(form.width, form.paddingLeft, form.paddingRight);
-  const validationError = getPageSpecValidationError(form, editableWidth);
-
-  const previewFormValues = React.useMemo(() => {
-    const colCount = Math.max(1, previewColumns?.length ?? 1);
-    const columnWidths = computeEqualColumnWidths(Math.max(0, editableWidth), colCount, previewGap);
-    return {
-      pageNumber: '',
-      sectionName: '',
-      ...form,
-      gap: previewGap,
-      columnCount: colCount,
-      columnWidths,
-    };
-  }, [form, editableWidth, previewColumns, previewGap]);
-
-  const totalUsedWidth = computeTotalUsedWidth(previewFormValues);
-  const previewPageData = React.useMemo(
-    () =>
-      buildPageAddPreviewData(
-        previewFormValues,
-        { ...DEFAULT_TEXT_STYLE_SETTING, ...previewTextStyle },
-        { ...DEFAULT_PARAGRAPH_STYLE_SETTING, ...previewParagraphStyle },
-      ),
-    [previewFormValues, previewTextStyle, previewParagraphStyle],
-  );
+  const editableHeight = form.height - form.paddingTop - form.paddingBottom;
+  const validationError = getPageSpecValidationError(form, editableWidth, editableHeight);
 
   const handleConfirm = React.useCallback(() => {
     if (validationError !== null) return;
-    onSubmit({ ...form });
+    onSubmit({ ...form }, applyToAllLabel !== undefined ? applyToAll : undefined);
     onOpenChange(false);
-  }, [validationError, form, onSubmit, onOpenChange]);
+  }, [validationError, form, applyToAllLabel, applyToAll, onSubmit, onOpenChange]);
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="sm:max-w-4xl">
         <DialogHeader>
-          <DialogTitle>페이지 규격 설정</DialogTitle>
+          <DialogTitle>
+            페이지 규격 설정
+            {targetLabel !== undefined && targetLabel.length > 0 ? ` — ${targetLabel}` : null}
+          </DialogTitle>
           <DialogDescription>
             {targetLabel
               ? `${targetLabel}의 용지 크기·여백·도련 규격을 설정합니다.`
@@ -136,18 +227,31 @@ export const PageSpecDialog = ({
         </DialogHeader>
 
         <div className="grid grid-cols-[2fr_3fr] gap-6 py-2">
-          <PageSpecForm
-            value={form}
-            onChange={patchForm}
-            preset={preset}
-            onPresetChange={setPreset}
-          />
+          <div className="flex flex-col gap-3">
+            <PageSpecForm
+              value={form}
+              onChange={patchForm}
+              preset={preset}
+              onPresetChange={setPreset}
+            />
+            {applyToAllLabel !== undefined && (
+              <div className="flex items-center gap-2 text-xs text-muted-foreground pt-1">
+                <Checkbox
+                  id="page-spec-apply-all"
+                  checked={applyToAll}
+                  onCheckedChange={(checked) => setApplyToAll(checked === true)}
+                />
+                <label htmlFor="page-spec-apply-all" className="cursor-pointer select-none">
+                  {applyToAllLabel}
+                </label>
+              </div>
+            )}
+          </div>
 
-          <PageAddPreview
-            previewPageData={previewPageData}
+          <PageSpecPreview
+            form={form}
             editableWidth={editableWidth}
-            columnCount={previewFormValues.columnCount}
-            totalUsedWidth={totalUsedWidth}
+            editableHeight={editableHeight}
             validationError={validationError}
           />
         </div>
