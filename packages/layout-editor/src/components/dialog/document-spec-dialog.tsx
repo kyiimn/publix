@@ -14,6 +14,13 @@ import {
   DialogFooter,
   DialogHeader,
   DialogTitle,
+  Label,
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+  Separator,
   Tabs,
   TabsContent,
   TabsList,
@@ -51,6 +58,8 @@ export type DocumentSpec = {
   bleedLeft: number;
   columns: number[];
   gap: number;
+  spreadPages: number;
+  outputMode: 'pages' | 'spreads';
   paragraphStyle: ParagraphStyle;
   textStyle: TextStyle;
 };
@@ -59,6 +68,8 @@ type DocumentSpecDialogProps = {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   defaults: PageAddDefaults;
+  spreadPages: number;
+  outputMode: 'pages' | 'spreads';
   onSubmit: (spec: DocumentSpec) => void;
 };
 
@@ -73,6 +84,8 @@ export const DocumentSpecDialog = ({
   open,
   onOpenChange,
   defaults,
+  spreadPages: initialSpreadPages,
+  outputMode: initialOutputMode,
   onSubmit,
 }: DocumentSpecDialogProps): React.ReactElement => {
   const [form, setForm] = React.useState<PageAddFormValues>(() => createInitialValues(defaults));
@@ -85,10 +98,16 @@ export const DocumentSpecDialog = ({
     ...DEFAULT_PARAGRAPH_STYLE_SETTING,
     ...defaults.paragraphStyle,
   }));
+  const [spreadPages, setSpreadPages] = React.useState<number>(initialSpreadPages);
+  const [outputMode, setOutputMode] = React.useState<'pages' | 'spreads'>(initialOutputMode);
 
   const { fontOptions, colorOptions } = usePageStyleOptions(open);
   const defaultsRef = React.useRef(defaults);
   defaultsRef.current = defaults;
+  const spreadPagesRef = React.useRef(initialSpreadPages);
+  spreadPagesRef.current = initialSpreadPages;
+  const outputModeRef = React.useRef(initialOutputMode);
+  outputModeRef.current = initialOutputMode;
   const editableWidth = computeEditableWidth(form.width, form.paddingLeft, form.paddingRight);
 
   React.useEffect(() => {
@@ -98,6 +117,8 @@ export const DocumentSpecDialog = ({
     setPreset(findPresetName(next.width, next.height));
     setTextStyle({ ...DEFAULT_TEXT_STYLE_SETTING, ...next.textStyle });
     setParagraphStyle({ ...DEFAULT_PARAGRAPH_STYLE_SETTING, ...next.paragraphStyle });
+    setSpreadPages(spreadPagesRef.current);
+    setOutputMode(outputModeRef.current);
   }, [open]);
 
   React.useEffect(() => {
@@ -182,6 +203,23 @@ export const DocumentSpecDialog = ({
     [form, textStyle, paragraphStyle],
   );
 
+  const spreadItems = React.useMemo(() => {
+    const current = Math.max(1, Math.floor(spreadPages));
+    const values = [1, 2, 3, 4];
+    if (!values.includes(current)) values.push(current);
+    return values
+      .sort((a, b) => a - b)
+      .map((value) => ({ value: String(value), label: value === 1 ? '단면' : `${value}면` }));
+  }, [spreadPages]);
+
+  const outputModeItems = React.useMemo(
+    () => [
+      { value: 'pages', label: '면 단위' },
+      { value: 'spreads', label: '스프레드' },
+    ],
+    [],
+  );
+
   const handleConfirm = React.useCallback(() => {
     if (validationError !== null) return;
     onSubmit({
@@ -197,11 +235,13 @@ export const DocumentSpecDialog = ({
       bleedLeft: form.bleedLeft,
       columns: form.columnWidths.slice(0, form.columnCount),
       gap: form.gap,
+      spreadPages,
+      outputMode,
       paragraphStyle,
       textStyle,
     });
     onOpenChange(false);
-  }, [validationError, form, paragraphStyle, textStyle, onSubmit, onOpenChange]);
+  }, [validationError, form, paragraphStyle, textStyle, spreadPages, outputMode, onSubmit, onOpenChange]);
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -226,6 +266,47 @@ export const DocumentSpecDialog = ({
                 preset={preset}
                 onPresetChange={setPreset}
               />
+              <Separator />
+              <div className="grid grid-cols-2 gap-4">
+                <div className="grid gap-2">
+                  <Label htmlFor="document-spec-spread">펼침</Label>
+                  <Select
+                    value={String(Math.max(1, Math.floor(spreadPages)))}
+                    items={spreadItems}
+                    onValueChange={(value): void => setSpreadPages(Number(value))}
+                  >
+                    <SelectTrigger id="document-spec-spread" className="w-full">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {spreadItems.map((item) => (
+                        <SelectItem key={item.value} value={item.value}>
+                          {item.label}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
+                <div className="grid gap-2">
+                  <Label htmlFor="document-spec-output-mode">출력</Label>
+                  <Select
+                    value={outputMode}
+                    items={outputModeItems}
+                    onValueChange={(value): void => setOutputMode(value as 'pages' | 'spreads')}
+                  >
+                    <SelectTrigger id="document-spec-output-mode" className="w-full">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {outputModeItems.map((item) => (
+                        <SelectItem key={item.value} value={item.value}>
+                          {item.label}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
+              </div>
             </TabsContent>
 
             <TabsContent value="columns" className="flex flex-col gap-4">

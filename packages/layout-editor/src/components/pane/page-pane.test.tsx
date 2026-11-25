@@ -31,9 +31,6 @@ const renderPane = (): HTMLElement => {
       pages={pages}
       spreadPages={1}
       pageStart="left"
-      onSpreadPagesChange={(): void => undefined}
-      outputMode="pages"
-      onOutputModeChange={(): void => undefined}
       ghostAspect={1.41}
       activePageId="p1"
       selectedPageIds={['p1']}
@@ -131,9 +128,6 @@ describe('PagePane 마스터 페이지 UI', () => {
         pages={pagesWithMaster}
         spreadPages={1}
         pageStart="left"
-        onSpreadPagesChange={(): void => undefined}
-        outputMode="pages"
-        onOutputModeChange={(): void => undefined}
         ghostAspect={1.41}
         activePageId="p1"
         selectedPageIds={['p1']}
@@ -173,9 +167,6 @@ describe('PagePane 마스터 페이지 UI', () => {
         pages={pagesWithMaster}
         spreadPages={1}
         pageStart="left"
-        onSpreadPagesChange={(): void => undefined}
-        outputMode="pages"
-        onOutputModeChange={(): void => undefined}
         ghostAspect={1.41}
         activePageId="p1"
         selectedPageIds={['p1']}

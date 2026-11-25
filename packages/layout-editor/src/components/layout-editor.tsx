@@ -513,6 +513,9 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
   /** 문서 규격 설정 다이얼로그 열림 상태 및 초기값. */
   const [documentSpecOpen, setDocumentSpecOpen] = React.useState(false);
   const [documentSpecDefaults, setDocumentSpecDefaults] = React.useState<PageAddDefaults | null>(null);
+  /** 문서 규격 다이얼로그의 펼침면·출력 모드 초기값 (열릴 때 flush하여 채운다). */
+  const [documentSpecSpreadPages, setDocumentSpecSpreadPages] = React.useState(1);
+  const [documentSpecOutputMode, setDocumentSpecOutputMode] = React.useState<'pages' | 'spreads'>('pages');
   /** 단일 페이지 번호 수정 대상 (id·현재 번호·최소 허용 번호). */
   const [pageNumberTarget, setPageNumberTarget] = React.useState<PageNumberSingleTarget | null>(null);
   /** 페이지 규격 설정 다이얼로그 대상 (선택 페이지들 또는 마스터). */
@@ -2104,55 +2107,6 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
   );
 
   /**
-   * 페이지 패널에서 문서의 펼침면 구성 페이지 수(spreadPages)를 변경한다.
-   *
-   * flush-then-read 후 spreadPages만 교체해 재주입한다 — data setter의
-   * ID 기반 reconcile이 기존 페이지 요소를 재사용하고 `_layoutPageOrder`가
-   * 새 스프레드로 재배치한다. 변경분은 undo 스냅숏에 push되고 dirty 신호를
-   * 발화한다 (저장 대상).
-   */
-  const handleSpreadPagesChange = React.useCallback((value: number): void => {
-    const element = layoutPageRef.current;
-    if (!element) return;
-    const current = readMergedDocumentData(element);
-    if ((current.spreadPages ?? 1) === value) return;
-    const nextDoc = { ...current, spreadPages: value };
-    const viewDoc = projectDocumentForElement(nextDoc);
-    applyProgressiveRendering(element, viewDoc);
-    element.data = viewDoc;
-    const applied = readMergedDocumentData(element);
-    documentDataRef.current = applied;
-    lastSyncedElementDataRef.current = applied;
-    setDocumentData(applied);
-    pushSnapshot(applied);
-    onDirtyChange?.();
-  }, [readMergedDocumentData, projectDocumentForElement, pushSnapshot, onDirtyChange]);
-
-  /**
-   * 문서 출력 모드(pages ↔ spreads) 변경 — 문서 속성 단일 소스(T10).
-   *
-   * `outputMode`는 렌더에 영향을 주지 않는 인쇄 전용 필드다. `spreadPages`
-   * 변경과 동일한 수렴 경로(flush-then-read → 재주입 → 재읽기 → pushSnapshot)를
-   * 따른다 — 재주입 후 `layout()` 재실행은 무해하며 별도 렌더 분기를 만들지 않는다.
-   */
-  const handleOutputModeChange = React.useCallback((mode: 'pages' | 'spreads'): void => {
-    const element = layoutPageRef.current;
-    if (!element) return;
-    const current = readMergedDocumentData(element);
-    if ((current.outputMode ?? 'pages') === mode) return;
-    const nextDoc = { ...current, outputMode: mode };
-    const viewDoc = projectDocumentForElement(nextDoc);
-    applyProgressiveRendering(element, viewDoc);
-    element.data = viewDoc;
-    const applied = readMergedDocumentData(element);
-    documentDataRef.current = applied;
-    lastSyncedElementDataRef.current = applied;
-    setDocumentData(applied);
-    pushSnapshot(applied);
-    onDirtyChange?.();
-  }, [readMergedDocumentData, projectDocumentForElement, pushSnapshot, onDirtyChange]);
-
-  /**
    * 페이지 배열을 새 배열로 교체해 재주입한다 (ARCHITECTURE.md "Page Management" 공통 절차).
    *
    * flush-then-read 후 `pages`만 교체한 새 `DocumentData`를 구성하고,
@@ -2747,6 +2701,8 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
     const element = layoutPageRef.current;
     const current = element ? readMergedDocumentData(element) : pageData;
     setDocumentSpecDefaults(buildPageAddDefaults(current));
+    setDocumentSpecSpreadPages(current.spreadPages ?? 1);
+    setDocumentSpecOutputMode(current.outputMode ?? 'pages');
     setDocumentSpecOpen(true);
   }, [readMergedDocumentData, pageData]);
 
@@ -2768,6 +2724,8 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
       ...(spec.bleedLeft > 0 && { bleedLeft: spec.bleedLeft }),
       columns: spec.columns,
       gap: spec.gap,
+      spreadPages: spec.spreadPages,
+      outputMode: spec.outputMode,
       paragraphStyle: spec.paragraphStyle,
       textStyle: spec.textStyle,
     };
@@ -3137,9 +3095,6 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
                     pages: focusPages,
                     spreadPages: pageData.spreadPages ?? 1,
                     pageStart: pageData.pageStart ?? 'right',
-                    onSpreadPagesChange: handleSpreadPagesChange,
-                    outputMode: pageData.outputMode ?? 'pages',
-                    onOutputModeChange: handleOutputModeChange,
                     ghostAspect: pageData.width > 0 ? pageData.height / pageData.width : 1,
                     activePageId,
                     selectedPageIds,
@@ -3245,6 +3200,8 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
                 open={documentSpecOpen}
                 onOpenChange={setDocumentSpecOpen}
                 defaults={documentSpecDefaults ?? fallbackAddDefaults}
+                spreadPages={documentSpecSpreadPages}
+                outputMode={documentSpecOutputMode}
                 onSubmit={handleDocumentSpecConfirm}
               />
             )}

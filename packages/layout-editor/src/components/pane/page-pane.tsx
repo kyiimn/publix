@@ -30,12 +30,6 @@ export type PagePaneProps = {
   spreadPages: number;
   /** 첫 페이지 시작 방향 (문서 pageStart). */
   pageStart: 'left' | 'right';
-  /** 펼침면 구성 페이지 수 변경 핸들러 — 문서 spreadPages를 갱신한다. */
-  onSpreadPagesChange: (spreadPages: number) => void;
-  /** 출력 모드 (문서 outputMode — 단일 소스, T10). */
-  outputMode: 'pages' | 'spreads';
-  /** 출력 모드 변경 핸들러 — 문서 outputMode를 갱신한다. */
-  onOutputModeChange: (mode: 'pages' | 'spreads') => void;
   /** 빈 슬롯(ghost) 셀의 종횡비(h/w). 문서 기준 크기에서 계산해 전달한다. */
   ghostAspect: number;
   /** 포커스 페이지 id. */
@@ -261,9 +255,7 @@ const PageCell = ({
  *   Pages panel 배치).
  * - 선택: 클릭 단일 선택, Ctrl/Cmd+클릭 토글, Shift+클릭 범위 선택.
  *   더블클릭 = 포커스 + 해당 페이지로 화면 이동.
- * - 페이지 포커스 추적 방식 콤보박스 (자동/선택/조작/보기/수동).
- * - 펼침면 구성 페이지 수 선택(단면/2면/3면/4면) — 문서 spreadPages를
- *   변경하여 스트립과 편집영역 배치가 함께 갱신된다.
+ * - 페이지 포커스 추적 방식 콤보박스 (자동/선택/조작/보기/수동) — 페이지 블록 상단.
  * - 헤더 액션: 페이지 추가(Plus)·제거(Minus). 셀 우클릭 메뉴: 추가·삭제·번호 수정.
  * - 단일 페이지 드래그 순서변경(v1): 포인터 이동 ≥3px에서 드래그
  *   모드로 진입하며, 드래그 중에는 커서 추적 프리뷰(`dragPreview`)·소스 셀
@@ -281,7 +273,6 @@ const PageCell = ({
  *   pages={focus.pages}
  *   spreadPages={doc.spreadPages ?? 1}
  *   pageStart={doc.pageStart ?? 'right'}
- *   onSpreadPagesChange={(value) => { doc.spreadPages = value; }}
  *   ghostAspect={doc.height / doc.width}
  *   activePageId={focus.activePageId}
  *   selectedPageIds={focus.selectedPageIds}
@@ -299,9 +290,6 @@ export const PagePane = ({
   pages,
   spreadPages,
   pageStart,
-  onSpreadPagesChange,
-  outputMode,
-  onOutputModeChange,
   ghostAspect,
   activePageId,
   selectedPageIds,
@@ -343,23 +331,6 @@ export const PagePane = ({
     () => buildPageStripRows(pages, spreadPages, pageStart),
     [pages, spreadPages, pageStart],
   );
-  const spreadItems = React.useMemo(() => {
-    const current = Math.max(1, Math.floor(spreadPages));
-    const values = [1, 2, 3, 4];
-    if (!values.includes(current)) values.push(current);
-    return values
-      .sort((a, b) => a - b)
-      .map((value) => ({ value: String(value), label: value === 1 ? '단면' : `${value}면` }));
-  }, [spreadPages]);
-
-  const outputModeItems = React.useMemo(
-    () => [
-      { value: 'pages', label: '면 단위' },
-      { value: 'spreads', label: '스프레드' },
-    ],
-    [],
-  );
-
   const rootRef = React.useRef<HTMLDivElement>(null);
 
   // ── 드래그 상태 (로컬 프리뷰만 — 데이터/핸들러 호출 없음) ─────────────
@@ -710,84 +681,6 @@ export const PagePane = ({
 
   return (
     <div className="flex h-full flex-col gap-2.5 p-3">
-      <div className="flex flex-col gap-2 border-b pb-2.5">
-        <div className="flex items-center justify-between gap-2">
-          {typeof onEditDocumentSpec === 'function' ? (
-            <Button
-              type="button"
-              variant="outline"
-              size="xs"
-              className="gap-1"
-              onClick={onEditDocumentSpec}
-              title="문서의 기본 용지 크기·여백·도련·단·텍스트 스타일 설정"
-            >
-              <Settings2 className="size-3" />
-              문서 규격
-            </Button>
-          ) : (
-            <span className="text-xs font-medium text-muted-foreground">문서 설정</span>
-          )}
-          <div className="flex items-center gap-1.5">
-            <Label htmlFor="page-pane-spread" className="text-xs text-muted-foreground">펼침</Label>
-            <Select
-              value={String(Math.max(1, Math.floor(spreadPages)))}
-              items={spreadItems}
-              onValueChange={(value): void => onSpreadPagesChange(Number(value))}
-            >
-              <SelectTrigger id="page-pane-spread" size="sm" className="h-6 w-[4rem]">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                {spreadItems.map((item) => (
-                  <SelectItem key={item.value} value={item.value}>
-                    {item.label}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-            <Label htmlFor="page-pane-output-mode" className="text-xs text-muted-foreground">출력</Label>
-            <Select
-              value={outputMode}
-              items={outputModeItems}
-              onValueChange={(value): void => onOutputModeChange(value as 'pages' | 'spreads')}
-            >
-              <SelectTrigger id="page-pane-output-mode" size="sm" className="h-6 w-[4.75rem]">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                {outputModeItems.map((item) => (
-                  <SelectItem key={item.value} value={item.value}>
-                    {item.label}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          </div>
-        </div>
-
-        <div className="flex items-center justify-between gap-2" title={modeDescription}>
-          <Label htmlFor="page-pane-focus-mode" className="shrink-0 text-xs text-muted-foreground">
-            포커스 추적
-          </Label>
-          <Select
-            value={mode}
-            items={modeItems}
-            onValueChange={(value): void => onModeChange(value as PageFocusMode)}
-          >
-            <SelectTrigger id="page-pane-focus-mode" size="sm" className="h-6 flex-1">
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              {modeItems.map((item) => (
-                <SelectItem key={item.value} value={item.value}>
-                  {item.label}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-        </div>
-      </div>
-
       {masterPagesEnabled && (
         <div className="flex flex-col gap-1.5 border-b pb-2.5" data-testid="master-pages-section">
           <div className="flex items-center justify-between">
@@ -863,7 +756,29 @@ export const PagePane = ({
         </div>
       )}
 
-      <div className="flex min-h-0 flex-1 flex-col gap-1.5">
+      <div className="flex min-h-0 flex-1 flex-col gap-1.5 border-b pb-2.5">
+        <div className="flex items-center justify-between gap-2" title={modeDescription}>
+          <Label htmlFor="page-pane-focus-mode" className="shrink-0 text-xs text-muted-foreground">
+            포커스 추적
+          </Label>
+          <Select
+            value={mode}
+            items={modeItems}
+            onValueChange={(value): void => onModeChange(value as PageFocusMode)}
+          >
+            <SelectTrigger id="page-pane-focus-mode" size="sm" className="h-6 flex-1">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              {modeItems.map((item) => (
+                <SelectItem key={item.value} value={item.value}>
+                  {item.label}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        </div>
+
         <div className="flex items-center justify-between">
           <Label className="text-xs font-medium text-muted-foreground">
             페이지 {pages.length > 0 ? `(${pages.length}면)` : ''}
@@ -954,6 +869,24 @@ export const PagePane = ({
             </div>
           )}
         </div>
+      </div>
+
+      <div className="flex items-center justify-between gap-2">
+        {typeof onEditDocumentSpec === 'function' ? (
+          <Button
+            type="button"
+            variant="outline"
+            size="xs"
+            className="gap-1"
+            onClick={onEditDocumentSpec}
+            title="문서의 기본 용지 크기·여백·도련·단·텍스트 스타일 설정"
+          >
+            <Settings2 className="size-3" />
+            문서 규격
+          </Button>
+        ) : (
+          <span className="text-xs font-medium text-muted-foreground">문서 설정</span>
+        )}
       </div>
       {dragPreview !== null &&
         createPortal(

@@ -196,6 +196,8 @@ describe('DocumentSpecDialog', () => {
             open={true}
             onOpenChange={onOpenChange}
             defaults={baseDefaults}
+            spreadPages={1}
+            outputMode="pages"
             onSubmit={onSubmit}
           />
         </UnitProvider>

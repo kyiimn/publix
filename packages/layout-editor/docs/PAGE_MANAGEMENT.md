@@ -1,6 +1,6 @@
 # @publix/layout-editor — 페이지 관리 (페이지 탭)
 
-우측 사이드바의 "페이지" 탭. 다중 면 문서의 **페이지 구조 연산**(추가·제거·순서변경·면 번호 수정)을 소유한다. 페이지 스트립(스프레드 그리드 미니 셀)·포커스 추적 방식·펼침면 설정은 기존 PagePane 기능이며, 본 문서는 구조 연산 계약을 다룬다.
+우측 사이드바의 "페이지" 탭. 다중 면 문서의 **페이지 구조 연산**(추가·제거·순서변경·면 번호 수정)을 소유한다. 페이지 스트립(스프레드 그리드 미니 셀)·포커스 추적 방식은 PagePane 기능이며, 본 문서는 구조 연산 계약을 다룬다. 펼침면·출력 모드 설정은 문서 규격 다이얼로그(기본 설정 탭)가 소유한다.
 
 면 번호 데이터 모델(auto/explicit)의 단일 소스는 엔진 문서다 — `packages/layout-element/docs/API.md` "페이지 배치와 `pageNumber`" + `docs/ENGINE.md` § 14.1. 이력·근거는 `packages/layout-element/docs/FRAME_HISTORY.md` § 12.
 
@@ -69,7 +69,7 @@ auto 페이지를 explicit 페이지 사이에 삽입·드래그하거나, 역�
 
 ### 출력 모드 (§4.6.1)
 
-- 단일 소스는 `DocumentData.outputMode` (`'pages'` 기본 / `'spreads'`). 페이지 패널 문서 설정 영역에서 `pages ↔ spreads` 선택.
+- 단일 소스는 `DocumentData.outputMode` (`'pages'` 기본 / `'spreads'`). 문서 규격 다이얼로그(기본 설정 탭)에서 `pages ↔ spreads` 선택.
 - 적용 경로는 구조 연산과 동일한 수렴: `readElementDataSafe` → `{ ...current, outputMode }` → `applyProgressiveRendering` + `element.data` 재주입 → 재읽기 → `pushSnapshot` (1연산 = 1스냅샷). `pages` 배열을 건드리지 않는 문서 필드 갱신이지만 같은 트랜잭션 규율을 따른다.
 - `outputMode`는 인쇄 전용 필드 — 렌더에 영향 없음. 재주입 후 `layout()` 재실행은 무해(별도 렌더 분기 금지).
 
