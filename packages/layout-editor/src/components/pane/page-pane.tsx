@@ -1,7 +1,7 @@
 import * as React from 'react';
 import { createPortal } from 'react-dom';
 import { Button, cn, Label, Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@publix/ui';
-import { Minus, Plus } from 'lucide-react';
+import { Minus, Plus, Settings2 } from 'lucide-react';
 import type { MasterPageData } from 'layout-element/react';
 import { useEditorFeatures } from '../features/features-context';
 import {
@@ -58,6 +58,10 @@ export type PagePaneProps = {
   onReorderPages?: (orderedPageIds: string[], draggedPageId: string) => void;
   /** 단일 페이지 면 번호 수정 다이얼로그 열기 핸들러 (우클릭 메뉴에서 호출). */
   onEditPageNumber?: (pageId: string) => void;
+  /** 선택된 페이지들의 규격(용지 크기·여백·도련) 설정 다이얼로그 열기 핸들러. */
+  onEditPageSpec?: (pageIds: string[]) => void;
+  /** 문서 규격 설정 다이얼로그 열기 핸들러. */
+  onEditDocumentSpec?: () => void;
   /** 문서의 마스터 페이지 목록 */
   masters?: ReadonlyArray<MasterPageData>;
   /** 현재 마스터 편집 중인 마스터 ID (없으면 null) */
@@ -70,6 +74,8 @@ export type PagePaneProps = {
   onDuplicateMaster?: (masterId: string) => void;
   /** 마스터 옵션 수정 다이얼로그 열기 핸들러 */
   onEditMasterOptions?: (masterId: string) => void;
+  /** 마스터 페이지 규격(용지 크기·여백·도련) 설정 다이얼로그 열기 핸들러 */
+  onEditMasterSpec?: (masterId: string) => void;
   /** 마스터 삭제 핸들러 */
   onDeleteMaster?: (masterId: string) => void;
   /** 마스터를 지정된 페이지들에 적용/해제(null)하는 핸들러 */
@@ -307,12 +313,15 @@ export const PagePane = ({
   onRemovePages,
   onReorderPages,
   onEditPageNumber,
+  onEditPageSpec,
+  onEditDocumentSpec,
   masters = [],
   editingMasterId = null,
   onEnterMasterEdit,
   onCreateMaster,
   onDuplicateMaster,
   onEditMasterOptions,
+  onEditMasterSpec,
   onDeleteMaster,
   onApplyMasterToPages,
   onResetMasterOverrides,
@@ -590,12 +599,22 @@ export const PagePane = ({
     if (typeof onRemovePages === 'function' && pages.length > 1) {
       items.push({ type: 'item', label: '페이지 삭제', destructive: true, onSelect: (): void => { setContextMenu(null); onRemovePages([pageId]); } });
     }
-    if (typeof onEditPageNumber === 'function') {
+    if (typeof onEditPageNumber === 'function' || typeof onEditPageSpec === 'function') {
       items.push({ type: 'separator' });
+    }
+    if (typeof onEditPageNumber === 'function') {
       items.push({
         type: 'item',
         label: masterPagesEnabled ? '페이지 번호 / 섹션 수정...' : '페이지 번호 수정',
         onSelect: (): void => { setContextMenu(null); onEditPageNumber(pageId); },
+      });
+    }
+    if (typeof onEditPageSpec === 'function') {
+      const targetPageIds = selectedPageIds.includes(pageId) ? [...selectedPageIds] : [pageId];
+      items.push({
+        type: 'item',
+        label: '페이지 규격 설정...',
+        onSelect: (): void => { setContextMenu(null); onEditPageSpec(targetPageIds); },
       });
     }
     if (masterPagesEnabled && typeof onApplyMasterToPages === 'function') {
@@ -653,7 +672,7 @@ export const PagePane = ({
       }
     }
     return items;
-  }, [contextMenu, selectedPageIds, onAddPage, onRemovePages, onEditPageNumber, pages, masterPagesEnabled, masters, onApplyMasterToPages, onResetMasterOverrides, onOverrideAllMasterFrames, onReapplyMasterLayout, onDetachAllMasterFrames, onConnectPrimaryTextFlow, pageOverridableMap, pageOverriddenMap]);
+  }, [contextMenu, selectedPageIds, onAddPage, onRemovePages, onEditPageNumber, onEditPageSpec, pages, masterPagesEnabled, masters, onApplyMasterToPages, onResetMasterOverrides, onOverrideAllMasterFrames, onReapplyMasterLayout, onDetachAllMasterFrames, onConnectPrimaryTextFlow, pageOverridableMap, pageOverriddenMap]);
 
   const masterContextMenuItems = React.useMemo<ContextMenuItemDescriptor[]>(() => {
     if (masterContextMenu === null) return [];
@@ -671,6 +690,9 @@ export const PagePane = ({
     if (typeof onEditMasterOptions === 'function') {
       items.push({ type: 'item', label: '마스터 옵션...', onSelect: (): void => { setMasterContextMenu(null); onEditMasterOptions(mId); } });
     }
+    if (typeof onEditMasterSpec === 'function') {
+      items.push({ type: 'item', label: '페이지 규격 설정...', onSelect: (): void => { setMasterContextMenu(null); onEditMasterSpec(mId); } });
+    }
     if (typeof onApplyMasterToPages === 'function' && selectedPageIds.length > 0) {
       items.push({ type: 'separator' });
       items.push({
@@ -684,14 +706,14 @@ export const PagePane = ({
       items.push({ type: 'item', label: '마스터 삭제', destructive: true, onSelect: (): void => { setMasterContextMenu(null); onDeleteMaster(mId); } });
     }
     return items;
-  }, [masterContextMenu, onEnterMasterEdit, onCreateMaster, onDuplicateMaster, onEditMasterOptions, onApplyMasterToPages, onDeleteMaster, selectedPageIds]);
+  }, [masterContextMenu, onEnterMasterEdit, onCreateMaster, onDuplicateMaster, onEditMasterOptions, onEditMasterSpec, onApplyMasterToPages, onDeleteMaster, selectedPageIds]);
 
   return (
-    <div className="flex h-full flex-col gap-3 p-3">
+    <div className="flex h-full flex-col gap-2.5 p-3">
       {masterPagesEnabled && (
-        <div className="flex flex-col gap-1.5 border-b pb-2" data-testid="master-pages-section">
+        <div className="flex flex-col gap-1.5 border-b pb-2.5" data-testid="master-pages-section">
           <div className="flex items-center justify-between">
-            <Label className="text-xs font-medium text-muted-foreground">마스터 페이지</Label>
+            <Label className="text-xs font-medium text-muted-foreground">마스터</Label>
             <Button
               type="button"
               variant="ghost"
@@ -705,7 +727,7 @@ export const PagePane = ({
               <Plus className="size-3.5" />
             </Button>
           </div>
-          <div className="flex flex-col gap-1 max-h-36 overflow-y-auto">
+          <div className="flex flex-col gap-0.5 max-h-32 overflow-y-auto">
             <div
               draggable
               onDragStart={(e) => {
@@ -762,154 +784,176 @@ export const PagePane = ({
           </div>
         </div>
       )}
-      <div className="flex flex-col gap-1.5">
-        <Label className="text-xs font-medium text-muted-foreground">페이지 포커스 추적 방식</Label>
-        <Select
-          value={mode}
-          items={modeItems}
-          onValueChange={(value): void => onModeChange(value as PageFocusMode)}
-        >
-          <SelectTrigger size="sm">
-            <SelectValue />
-          </SelectTrigger>
-          <SelectContent>
-            {modeItems.map((item) => (
-              <SelectItem key={item.value} value={item.value}>
-                {item.label}
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
-        {modeDescription !== undefined && (
-          <p className="text-xs text-muted-foreground">{modeDescription}</p>
-        )}
-      </div>
 
-      <div className="flex items-center justify-between">
-        <div className="flex items-center gap-0.5">
+      <div className="flex min-h-0 flex-1 flex-col gap-1.5">
+        <div className="flex items-center justify-between">
           <Label className="text-xs font-medium text-muted-foreground">
             페이지 {pages.length > 0 ? `(${pages.length}면)` : ''}
           </Label>
-          <Button
-            type="button"
-            variant="ghost"
-            size="icon"
-            className="size-7"
-            title="페이지 추가"
-            aria-label="페이지 추가"
-            onClick={onAddPage}
-            disabled={typeof onAddPage !== 'function'}
-          >
-            <Plus className="size-4" />
-          </Button>
-          <Button
-            type="button"
-            variant="ghost"
-            size="icon"
-            className="size-7 text-destructive hover:text-destructive"
-            title="선택한 페이지 삭제"
-            aria-label="선택한 페이지 삭제"
-            onClick={(): void => onRemovePages?.([...selectedPageIds])}
-            disabled={removeDisabled || typeof onRemovePages !== 'function'}
-          >
-            <Minus className="size-4" />
-          </Button>
+          <div className="flex items-center gap-0.5">
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon"
+              className="size-6"
+              title="페이지 추가"
+              aria-label="페이지 추가"
+              onClick={onAddPage}
+              disabled={typeof onAddPage !== 'function'}
+            >
+              <Plus className="size-3.5" />
+            </Button>
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon"
+              className="size-6 text-destructive hover:text-destructive"
+              title="선택한 페이지 삭제"
+              aria-label="선택한 페이지 삭제"
+              onClick={(): void => onRemovePages?.([...selectedPageIds])}
+              disabled={removeDisabled || typeof onRemovePages !== 'function'}
+            >
+              <Minus className="size-3.5" />
+            </Button>
+          </div>
         </div>
-        <div className="flex items-center gap-1.5">
-          <Label htmlFor="page-pane-spread" className="text-xs text-muted-foreground">펼침면</Label>
-          <Select
-            value={String(Math.max(1, Math.floor(spreadPages)))}
-            items={spreadItems}
-            onValueChange={(value): void => onSpreadPagesChange(Number(value))}
-          >
-            <SelectTrigger id="page-pane-spread" size="sm" className="h-6 w-[4.25rem]">
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              {spreadItems.map((item) => (
-                <SelectItem key={item.value} value={item.value}>
-                  {item.label}
-                </SelectItem>
+
+        <div
+          ref={rootRef}
+          className={cn('min-h-0 flex-1 overflow-y-auto', dragPageId !== null && 'cursor-grabbing')}
+        >
+          {pages.length === 0 ? (
+            <p className="text-xs text-muted-foreground">페이지가 없습니다.</p>
+          ) : (
+            <div className="flex flex-col gap-2">
+              {rows.map((row, rowIndex) => (
+                <div
+                  key={rowIndex}
+                  className="flex items-start justify-center rounded border bg-muted/40 p-1"
+                >
+                  {row.map((cell, cellIndex) => (
+                    <PageCell
+                      key={cell?.id ?? `ghost-${rowIndex}-${cellIndex}`}
+                      cell={cell}
+                      active={cell !== null && cell.id === activePageId}
+                      selected={cell !== null && selectedPageIds.includes(cell.id)}
+                      dragging={cell !== null && cell.id === dragPageId}
+                      aspect={ghostAspect}
+                      ghostKey={`ghost-${rowIndex}-${cellIndex}`}
+                      dropIndicator={
+                        cell !== null && dropIndicator !== null && dropIndicator.pageId === cell.id
+                          ? dropIndicator.position
+                          : null
+                      }
+                      registerRef={registerRef}
+                      registerGhostRef={registerGhostRef}
+                      onPointerDown={(event): void => {
+                        if (cell !== null) handlePagePointerDown(cell.id, event);
+                      }}
+                      onClick={(modifiers): void => {
+                        if (cell === null) return;
+                        if (suppressClickRef.current) {
+                          suppressClickRef.current = false;
+                          return;
+                        }
+                        onPageClick(cell.id, modifiers);
+                      }}
+                      onDoubleClick={(): void => {
+                        if (cell !== null) onPageDoubleClick(cell.id);
+                      }}
+                      onContextMenu={(event): void => {
+                        if (cell !== null) handleCellContextMenu(cell.id, event);
+                      }}
+                      onMasterDrop={
+                        cell !== null && onApplyMasterToPages
+                          ? (masterId): void => onApplyMasterToPages([cell.id], masterId)
+                          : undefined
+                      }
+                    />
+                  ))}
+                </div>
               ))}
-            </SelectContent>
-          </Select>
-          <Label htmlFor="page-pane-output-mode" className="text-xs text-muted-foreground">출력</Label>
-          <Select
-            value={outputMode}
-            items={outputModeItems}
-            onValueChange={(value): void => onOutputModeChange(value as 'pages' | 'spreads')}
-          >
-            <SelectTrigger id="page-pane-output-mode" size="sm" className="h-6 w-[5.5rem]">
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              {outputModeItems.map((item) => (
-                <SelectItem key={item.value} value={item.value}>
-                  {item.label}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
+            </div>
+          )}
         </div>
       </div>
 
-      <div
-        ref={rootRef}
-        className={cn('min-h-0 flex-1 overflow-y-auto', dragPageId !== null && 'cursor-grabbing')}
-      >
-        {pages.length === 0 ? (
-          <p className="text-xs text-muted-foreground">페이지가 없습니다.</p>
-        ) : (
-          <div className="flex flex-col gap-2">
-            {rows.map((row, rowIndex) => (
-              <div
-                key={rowIndex}
-                className="flex items-start justify-center rounded border bg-muted/40 p-1"
-              >
-                {row.map((cell, cellIndex) => (
-                  <PageCell
-                    key={cell?.id ?? `ghost-${rowIndex}-${cellIndex}`}
-                    cell={cell}
-                    active={cell !== null && cell.id === activePageId}
-                    selected={cell !== null && selectedPageIds.includes(cell.id)}
-                    dragging={cell !== null && cell.id === dragPageId}
-                    aspect={ghostAspect}
-                    ghostKey={`ghost-${rowIndex}-${cellIndex}`}
-                    dropIndicator={
-                      cell !== null && dropIndicator !== null && dropIndicator.pageId === cell.id
-                        ? dropIndicator.position
-                        : null
-                    }
-                    registerRef={registerRef}
-                    registerGhostRef={registerGhostRef}
-                    onPointerDown={(event): void => {
-                      if (cell !== null) handlePagePointerDown(cell.id, event);
-                    }}
-                    onClick={(modifiers): void => {
-                      if (cell === null) return;
-                      if (suppressClickRef.current) {
-                        suppressClickRef.current = false;
-                        return;
-                      }
-                      onPageClick(cell.id, modifiers);
-                    }}
-                    onDoubleClick={(): void => {
-                      if (cell !== null) onPageDoubleClick(cell.id);
-                    }}
-                    onContextMenu={(event): void => {
-                      if (cell !== null) handleCellContextMenu(cell.id, event);
-                    }}
-                    onMasterDrop={
-                      cell !== null && onApplyMasterToPages
-                        ? (masterId): void => onApplyMasterToPages([cell.id], masterId)
-                        : undefined
-                    }
-                  />
+      <div className="flex flex-col gap-2 border-t pt-2.5">
+        <div className="flex items-center justify-between gap-2">
+          {typeof onEditDocumentSpec === 'function' ? (
+            <Button
+              type="button"
+              variant="outline"
+              size="xs"
+              className="gap-1"
+              onClick={onEditDocumentSpec}
+              title="문서의 기본 용지 크기·여백·도련·단·텍스트 스타일 설정"
+            >
+              <Settings2 className="size-3" />
+              문서 규격
+            </Button>
+          ) : (
+            <span className="text-xs font-medium text-muted-foreground">문서 설정</span>
+          )}
+          <div className="flex items-center gap-1.5">
+            <Label htmlFor="page-pane-spread" className="text-xs text-muted-foreground">펼침</Label>
+            <Select
+              value={String(Math.max(1, Math.floor(spreadPages)))}
+              items={spreadItems}
+              onValueChange={(value): void => onSpreadPagesChange(Number(value))}
+            >
+              <SelectTrigger id="page-pane-spread" size="sm" className="h-6 w-[4rem]">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                {spreadItems.map((item) => (
+                  <SelectItem key={item.value} value={item.value}>
+                    {item.label}
+                  </SelectItem>
                 ))}
-              </div>
-            ))}
+              </SelectContent>
+            </Select>
+            <Label htmlFor="page-pane-output-mode" className="text-xs text-muted-foreground">출력</Label>
+            <Select
+              value={outputMode}
+              items={outputModeItems}
+              onValueChange={(value): void => onOutputModeChange(value as 'pages' | 'spreads')}
+            >
+              <SelectTrigger id="page-pane-output-mode" size="sm" className="h-6 w-[4.75rem]">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                {outputModeItems.map((item) => (
+                  <SelectItem key={item.value} value={item.value}>
+                    {item.label}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
           </div>
-        )}
+        </div>
+
+        <div className="flex items-center justify-between gap-2" title={modeDescription}>
+          <Label htmlFor="page-pane-focus-mode" className="shrink-0 text-xs text-muted-foreground">
+            포커스 추적
+          </Label>
+          <Select
+            value={mode}
+            items={modeItems}
+            onValueChange={(value): void => onModeChange(value as PageFocusMode)}
+          >
+            <SelectTrigger id="page-pane-focus-mode" size="sm" className="h-6 flex-1">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              {modeItems.map((item) => (
+                <SelectItem key={item.value} value={item.value}>
+                  {item.label}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        </div>
       </div>
       {dragPreview !== null &&
         createPortal(

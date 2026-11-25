@@ -314,7 +314,7 @@ export function PageSettingDialog({
       <DialogContent className="sm:max-w-3xl">
         <DialogHeader>
           <DialogTitle>
-            면 설정
+            페이지 설정
             {targetPageNumbers !== undefined && targetPageNumbers.length === 1 && ` — ${targetPageNumbers[0]}면`}
             {targetPageNumbers !== undefined && targetPageNumbers.length > 1 && ` — ${targetPageNumbers.join('·')}면`}
           </DialogTitle>

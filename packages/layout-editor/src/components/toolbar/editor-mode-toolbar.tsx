@@ -336,14 +336,14 @@ export function EditorModeToolbar({
                   variant="ghost"
                   onClick={onPageSettingOpen}
                   className="flex h-auto w-8 flex-col items-center gap-1.5 py-1.5"
-                  aria-label="면설정"
+                  aria-label="페이지 설정"
                 >
                   <Settings2 className="size-4" />
-                  <span className="text-xs text-muted-foreground" style={{ writingMode: 'vertical-rl' }}>면설정</span>
+                  <span className="text-xs text-muted-foreground" style={{ writingMode: 'vertical-rl' }}>페이지 설정</span>
                 </Button>
               )}
             />
-            <TooltipContent side="right">면설정</TooltipContent>
+            <TooltipContent side="right">페이지 설정</TooltipContent>
           </Tooltip>
           <Separator />
         </>

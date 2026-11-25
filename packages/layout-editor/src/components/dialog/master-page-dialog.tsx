@@ -16,12 +16,17 @@ import {
   SelectItem,
   SelectTrigger,
   SelectValue,
+  Tabs,
+  TabsContent,
+  TabsList,
+  TabsTrigger,
 } from '@publix/ui';
 import { collectDescendantMasterIds, type MasterGeometrySpec, type MasterPageData, type ParagraphStyle, type TextStyle } from 'layout-element/react';
 import { computeEditableWidth, computeEqualColumnWidths, padColumnWidths } from '../frame/column-setting';
-import { findPresetName } from '../frame/paper-size';
+import { ColumnSettingPanel } from '../frame/column-setting-panel';
 import { DEFAULT_PARAGRAPH_STYLE_SETTING, DEFAULT_TEXT_STYLE_SETTING } from '../text-style/text-style';
-import { PageAddForm, type PageAddFormValues } from './page-add-form';
+import { TextStylePanel } from '../text-style/text-style-panel';
+import type { PageAddFormValues } from './page-add-form';
 import { PageAddPreview } from './page-add-preview';
 import {
   buildPageAddPreviewData,
@@ -117,7 +122,6 @@ export const MasterPageDialog = ({
   const [basedOn, setBasedOn] = React.useState<string>(initialBasedOnMasterId ?? NONE_VALUE);
   const [pageCount, setPageCount] = React.useState<1 | 2>(initialPageCount);
   const [form, setForm] = React.useState<PageAddFormValues>(() => createInitialValues(defaults));
-  const [preset, setPreset] = React.useState<string>(() => findPresetName(defaults.width, defaults.height));
   const [textStyle, setTextStyle] = React.useState<TextStyle>(() => ({
     ...DEFAULT_TEXT_STYLE_SETTING,
     ...defaults.textStyle,
@@ -141,7 +145,6 @@ export const MasterPageDialog = ({
     setBasedOn(initialBasedOnMasterId ?? NONE_VALUE);
     setPageCount(initialPageCount);
     setForm(createInitialValues(next));
-    setPreset(findPresetName(next.width, next.height));
     setTextStyle({ ...DEFAULT_TEXT_STYLE_SETTING, ...next.textStyle });
     setParagraphStyle({ ...DEFAULT_PARAGRAPH_STYLE_SETTING, ...next.paragraphStyle });
     setSyncConnectedPages(true);
@@ -149,26 +152,6 @@ export const MasterPageDialog = ({
   }, [open, initialPrefix, initialName, initialBasedOnMasterId, initialPageCount]);
 
   const editableWidth = computeEditableWidth(form.width, form.paddingLeft, form.paddingRight);
-
-  const patchForm = React.useCallback((patch: Partial<PageAddFormValues>) => {
-    setForm((prev) => {
-      const next = { ...prev, ...patch };
-      if (
-        patch.width !== undefined ||
-        patch.paddingLeft !== undefined ||
-        patch.paddingRight !== undefined
-      ) {
-        const nextEditable = computeEditableWidth(next.width, next.paddingLeft, next.paddingRight);
-        next.columnWidths = padColumnWidths(
-          computeEqualColumnWidths(nextEditable, next.columnCount, next.gap),
-          next.columnCount,
-          nextEditable,
-          next.gap,
-        );
-      }
-      return next;
-    });
-  }, []);
 
   const handleColumnCountChange = React.useCallback((count: number) => {
     setForm((prev) => ({
@@ -293,92 +276,114 @@ export const MasterPageDialog = ({
           <DialogTitle>{mode === 'create' ? '새 마스터 페이지' : '마스터 페이지 옵션'}</DialogTitle>
           <DialogDescription>
             {mode === 'create'
-              ? '새 마스터 페이지의 속성과 용지·단·스타일 규격을 설정합니다.'
-              : '마스터 페이지의 속성과 용지·단·스타일 규격을 수정합니다.'}
+              ? '새 마스터 페이지의 속성과 단·스타일 규격을 설정합니다.'
+              : '마스터 페이지의 속성과 단·스타일 규격을 수정합니다.'}
           </DialogDescription>
         </DialogHeader>
 
-        <div className="grid grid-cols-4 gap-3 pb-1 border-b">
-          <div className="space-y-1">
-            <Label htmlFor="master-prefix">접두사</Label>
-            <Input
-              id="master-prefix"
-              maxLength={4}
-              value={prefix}
-              onChange={(e) => {
-                setPrefix(e.target.value);
-                setMetaError(null);
-              }}
-            />
-          </div>
-          <div className="space-y-1">
-            <Label htmlFor="master-name">이름</Label>
-            <Input
-              id="master-name"
-              value={name}
-              onChange={(e) => {
-                setName(e.target.value);
-                setMetaError(null);
-              }}
-            />
-          </div>
-          <div className="space-y-1">
-            <Label>기준 마스터</Label>
-            <Select value={basedOn} onValueChange={(v) => setBasedOn(v ?? NONE_VALUE)}>
-              <SelectTrigger>
-                <SelectValue>{basedOnLabel}</SelectValue>
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value={NONE_VALUE}>[없음]</SelectItem>
-                {basedOnOptions.map((m) => (
-                  <SelectItem key={m.id} value={m.id}>
-                    {m.prefix}-{m.name}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          </div>
-          <div className="space-y-1">
-            <Label>면 구성</Label>
-            <Select
-              value={String(pageCount)}
-              onValueChange={(v) => setPageCount(v === '2' ? 2 : 1)}
-              items={pageCountItems}
-            >
-              <SelectTrigger>
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                {pageCountItems.map((item) => (
-                  <SelectItem key={item.value} value={item.value}>
-                    {item.label}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          </div>
-        </div>
-
         <div className="grid grid-cols-[2fr_3fr] gap-6 py-2">
           <div className="flex flex-col gap-3">
-            <PageAddForm
-              value={form}
-              onChange={patchForm}
-              preset={preset}
-              onPresetChange={setPreset}
-              editableWidth={editableWidth}
-              onColumnCountChange={handleColumnCountChange}
-              onGapChange={handleGapChange}
-              onColumnWidthChange={handleColumnWidthChange}
-              textStyle={textStyle}
-              paragraphStyle={paragraphStyle}
-              onTextStyleChange={(patch) => setTextStyle((prev) => ({ ...prev, ...patch }))}
-              onParagraphStyleChange={(patch) => setParagraphStyle((prev) => ({ ...prev, ...patch }))}
-              fontOptions={fontOptions}
-              colorOptions={colorOptions}
-              pageNumberError={null}
-              hidePageNumber={true}
-            />
+            <Tabs defaultValue="basic" className="flex flex-col">
+              <TabsList>
+                <TabsTrigger value="basic">기본 설정</TabsTrigger>
+                <TabsTrigger value="columns">단 설정</TabsTrigger>
+                <TabsTrigger value="style">텍스트 스타일</TabsTrigger>
+              </TabsList>
+
+              <TabsContent value="basic" className="flex flex-col gap-4">
+                <div className="grid grid-cols-2 gap-3">
+                  <div className="grid gap-2">
+                    <Label htmlFor="master-prefix">접두사</Label>
+                    <Input
+                      id="master-prefix"
+                      maxLength={4}
+                      value={prefix}
+                      onChange={(e) => {
+                        setPrefix(e.target.value);
+                        setMetaError(null);
+                      }}
+                    />
+                  </div>
+                  <div className="grid gap-2">
+                    <Label htmlFor="master-name">이름</Label>
+                    <Input
+                      id="master-name"
+                      value={name}
+                      onChange={(e) => {
+                        setName(e.target.value);
+                        setMetaError(null);
+                      }}
+                    />
+                  </div>
+                </div>
+
+                <div className="grid gap-2">
+                  <Label>기준 마스터</Label>
+                  <Select value={basedOn} onValueChange={(v) => setBasedOn(v ?? NONE_VALUE)}>
+                    <SelectTrigger className="w-full">
+                      <SelectValue>{basedOnLabel}</SelectValue>
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value={NONE_VALUE}>[없음]</SelectItem>
+                      {basedOnOptions.map((m) => (
+                        <SelectItem key={m.id} value={m.id}>
+                          {m.prefix}-{m.name}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
+
+                <div className="grid gap-2">
+                  <Label>면 구성</Label>
+                  <Select
+                    value={String(pageCount)}
+                    onValueChange={(v) => setPageCount(v === '2' ? 2 : 1)}
+                    items={pageCountItems}
+                  >
+                    <SelectTrigger className="w-full">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {pageCountItems.map((item) => (
+                        <SelectItem key={item.value} value={item.value}>
+                          {item.label}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
+              </TabsContent>
+
+              <TabsContent value="columns" className="flex flex-col gap-4">
+                <ColumnSettingPanel
+                  columnCount={form.columnCount}
+                  gap={form.gap}
+                  columnWidths={form.columnWidths}
+                  editableWidth={editableWidth}
+                  onColumnCountChange={handleColumnCountChange}
+                  onGapChange={handleGapChange}
+                  onColumnWidthChange={handleColumnWidthChange}
+                  showSummary={false}
+                />
+              </TabsContent>
+
+              <TabsContent value="style" className="flex flex-col gap-4">
+                <TextStylePanel
+                  textStyle={textStyle}
+                  paragraphStyle={paragraphStyle}
+                  onTextStyleChange={(patch) => setTextStyle((prev) => ({ ...prev, ...patch }))}
+                  onParagraphStyleChange={(patch) => setParagraphStyle((prev) => ({ ...prev, ...patch }))}
+                  fontOptions={fontOptions}
+                  colorOptions={colorOptions}
+                  decorationSeed={{
+                    underline: textStyle.underline,
+                    breakline: textStyle.breakline,
+                    outline: textStyle.outline,
+                  }}
+                />
+              </TabsContent>
+            </Tabs>
 
             {mode === 'edit' && (
               <label className="flex items-center gap-2 text-xs text-muted-foreground pt-1">

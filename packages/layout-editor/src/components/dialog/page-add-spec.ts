@@ -24,6 +24,7 @@ export const createInitialValues = (defaults: PageAddDefaults): PageAddFormValue
   const columns = defaults.columns.length > 0 ? [...defaults.columns] : [editableWidth];
   return {
     pageNumber: '',
+    sectionName: '',
     width: defaults.width,
     height: defaults.height,
     paddingTop: defaults.paddingTop,
@@ -165,8 +166,10 @@ export const buildPageAddSpec = (
   paragraphStyle: ParagraphStyle,
 ): PageAddSpec => {
   const raw = form.pageNumber.trim();
+  const trimmedSection = form.sectionName.trim();
   return {
     ...(raw !== '' ? { pageNumber: Number(raw) } : {}),
+    ...(trimmedSection !== '' ? { sectionName: trimmedSection } : {}),
     width: form.width,
     height: form.height,
     paddingTop: form.paddingTop,

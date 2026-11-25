@@ -51,12 +51,14 @@ import {
   ImageStyleDialog,
   TdStyleDialog,
   PageAddDialog,
+  DocumentSpecDialog,
+  PageSpecDialog,
   PageNumberSingleDialog,
   PageRemoveConfirm,
   MasterPageDialog,
   type MasterPageDialogResult,
 } from './dialog';
-import type { PageAddSpec, PageAddDefaults, PageNumberSingleTarget } from './dialog';
+import type { DocumentSpec, PageAddSpec, PageAddDefaults, PageGeometrySpec, PageNumberSingleTarget } from './dialog';
 import type { ColumnSetting } from './frame/column-setting';
 import { computeEqualColumnWidths } from './frame/column-setting';
 import type { TextStyleSetting, ParagraphStyleSetting } from './text-style/text-style';
@@ -508,8 +510,35 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
   const [pageAddOpen, setPageAddOpen] = React.useState(false);
   /** 페이지 추가 다이얼로그 초기값(현재 문서 사양) — 열릴 때 flush하여 채운다. */
   const [pageAddDefaults, setPageAddDefaults] = React.useState<PageAddDefaults | null>(null);
+  /** 문서 규격 설정 다이얼로그 열림 상태 및 초기값. */
+  const [documentSpecOpen, setDocumentSpecOpen] = React.useState(false);
+  const [documentSpecDefaults, setDocumentSpecDefaults] = React.useState<PageAddDefaults | null>(null);
   /** 단일 페이지 번호 수정 대상 (id·현재 번호·최소 허용 번호). */
   const [pageNumberTarget, setPageNumberTarget] = React.useState<PageNumberSingleTarget | null>(null);
+  /** 페이지 규격 설정 다이얼로그 대상 (선택 페이지들 또는 마스터). */
+  const [pageSpecTarget, setPageSpecTarget] = React.useState<
+    | {
+        kind: 'pages';
+        pageIds: string[];
+        initialGeometry: PageGeometrySpec;
+        previewColumns: number[];
+        previewGap: number;
+        previewTextStyle: TextStyle;
+        previewParagraphStyle: ParagraphStyle;
+        targetLabel: string;
+      }
+    | {
+        kind: 'master';
+        masterId: string;
+        initialGeometry: PageGeometrySpec;
+        previewColumns: number[];
+        previewGap: number;
+        previewTextStyle: TextStyle;
+        previewParagraphStyle: ParagraphStyle;
+        targetLabel: string;
+      }
+    | null
+  >(null);
   const [editingContext, setEditingContext] = React.useState<
     { kind: 'document' } | { kind: 'master'; masterId: string }
   >({ kind: 'document' });
@@ -2400,6 +2429,7 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
     const newPage: PageData = {
       id: newId,
       ...(spec.pageNumber !== undefined && { pageNumber: spec.pageNumber }),
+      ...(spec.sectionName !== undefined && spec.sectionName.length > 0 && { sectionName: spec.sectionName }),
       width: spec.width,
       height: spec.height,
       paddingTop: spec.paddingTop,
@@ -2594,6 +2624,155 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
     const withSection = setPageSectionName(result.pages, pageId, sectionName);
     commitPages(withSection);
   }, [readElementDataSafe, commitPages]);
+
+  const handleEditPageSpec = React.useCallback((pageIds: string[]): void => {
+    if (editingContextRef.current.kind === 'master') return;
+    const element = layoutPageRef.current;
+    if (!element || pageIds.length === 0) return;
+    const current = readElementDataSafe(element);
+    const pages = current.pages ?? [];
+    const targetSet = new Set(pageIds);
+    const first = pages.find((p) => p.id !== undefined && targetSet.has(p.id));
+    if (!first) return;
+    const listItems = toPageListItems(pages);
+    const label = listItems
+      .filter((item) => targetSet.has(item.id))
+      .map((item) => `${item.pageNumber}면`)
+      .join(', ');
+    const cols = Array.isArray(first.columns)
+      ? first.columns
+      : computeEqualColumnWidths(
+          Math.max(0, first.width - (first.paddingLeft ?? 0) - (first.paddingRight ?? 0)),
+          Math.max(1, first.columns),
+          Array.isArray(first.gap) ? (first.gap[0] ?? 0) : first.gap,
+        );
+    setPageSpecTarget({
+      kind: 'pages',
+      pageIds: [...pageIds],
+      initialGeometry: {
+        width: first.width,
+        height: first.height,
+        paddingTop: first.paddingTop ?? 0,
+        paddingRight: first.paddingRight ?? 0,
+        paddingBottom: first.paddingBottom ?? 0,
+        paddingLeft: first.paddingLeft ?? 0,
+        bleedTop: first.bleedTop ?? 0,
+        bleedRight: first.bleedRight ?? 0,
+        bleedBottom: first.bleedBottom ?? 0,
+        bleedLeft: first.bleedLeft ?? 0,
+      },
+      previewColumns: cols,
+      previewGap: Array.isArray(first.gap) ? (first.gap[0] ?? 0) : first.gap,
+      previewTextStyle: first.textStyle ?? current.textStyle ?? {},
+      previewParagraphStyle: first.paragraphStyle ?? current.paragraphStyle ?? {},
+      targetLabel: label,
+    });
+  }, [readElementDataSafe]);
+
+  const handleEditMasterSpec = React.useCallback((masterId: string): void => {
+    const current = layoutPageRef.current ? readMergedDocumentData(layoutPageRef.current) : pageData;
+    const master = (current.masters ?? []).find((m) => m.id === masterId);
+    const slot0 = master?.pages[0];
+    if (!master || !slot0) return;
+    const cols = Array.isArray(slot0.columns)
+      ? slot0.columns
+      : computeEqualColumnWidths(
+          Math.max(0, slot0.width - (slot0.paddingLeft ?? 0) - (slot0.paddingRight ?? 0)),
+          Math.max(1, slot0.columns),
+          Array.isArray(slot0.gap) ? (slot0.gap[0] ?? 0) : slot0.gap,
+        );
+    setPageSpecTarget({
+      kind: 'master',
+      masterId,
+      initialGeometry: {
+        width: slot0.width,
+        height: slot0.height,
+        paddingTop: slot0.paddingTop ?? 0,
+        paddingRight: slot0.paddingRight ?? 0,
+        paddingBottom: slot0.paddingBottom ?? 0,
+        paddingLeft: slot0.paddingLeft ?? 0,
+        bleedTop: slot0.bleedTop ?? 0,
+        bleedRight: slot0.bleedRight ?? 0,
+        bleedBottom: slot0.bleedBottom ?? 0,
+        bleedLeft: slot0.bleedLeft ?? 0,
+      },
+      previewColumns: cols,
+      previewGap: Array.isArray(slot0.gap) ? (slot0.gap[0] ?? 0) : slot0.gap,
+      previewTextStyle: slot0.textStyle ?? current.textStyle ?? {},
+      previewParagraphStyle: slot0.paragraphStyle ?? current.paragraphStyle ?? {},
+      targetLabel: `마스터 ${master.prefix}-${master.name}`,
+    });
+  }, [readMergedDocumentData, pageData]);
+
+  const handlePageSpecConfirm = React.useCallback((spec: PageGeometrySpec): void => {
+    if (!pageSpecTarget) return;
+    const applyGeometry = (page: PageData): PageData => {
+      const { bleedTop: _bt, bleedRight: _br, bleedBottom: _bb, bleedLeft: _bl, ...rest } = page;
+      return {
+        ...rest,
+        width: spec.width,
+        height: spec.height,
+        paddingTop: spec.paddingTop,
+        paddingRight: spec.paddingRight,
+        paddingBottom: spec.paddingBottom,
+        paddingLeft: spec.paddingLeft,
+        ...(spec.bleedTop > 0 && { bleedTop: spec.bleedTop }),
+        ...(spec.bleedRight > 0 && { bleedRight: spec.bleedRight }),
+        ...(spec.bleedBottom > 0 && { bleedBottom: spec.bleedBottom }),
+        ...(spec.bleedLeft > 0 && { bleedLeft: spec.bleedLeft }),
+      };
+    };
+
+    if (pageSpecTarget.kind === 'pages') {
+      const element = layoutPageRef.current;
+      if (!element) return;
+      const current = readElementDataSafe(element);
+      const targetSet = new Set(pageSpecTarget.pageIds);
+      const nextPages = (current.pages ?? []).map((p) =>
+        p.id !== undefined && targetSet.has(p.id) ? applyGeometry(p) : p,
+      );
+      commitPages(nextPages);
+    } else {
+      const current = layoutPageRef.current ? readMergedDocumentData(layoutPageRef.current) : pageData;
+      const nextMasters = (current.masters ?? []).map((m) =>
+        m.id === pageSpecTarget.masterId
+          ? { ...m, pages: m.pages.map(applyGeometry) }
+          : m,
+      );
+    commitDocument({ ...current, masters: nextMasters });
+    }
+  }, [pageSpecTarget, readElementDataSafe, readMergedDocumentData, pageData, commitPages, commitDocument]);
+
+  const handleOpenDocumentSpec = React.useCallback((): void => {
+    const element = layoutPageRef.current;
+    const current = element ? readMergedDocumentData(element) : pageData;
+    setDocumentSpecDefaults(buildPageAddDefaults(current));
+    setDocumentSpecOpen(true);
+  }, [readMergedDocumentData, pageData]);
+
+  const handleDocumentSpecConfirm = React.useCallback((spec: DocumentSpec): void => {
+    const element = layoutPageRef.current;
+    const current = element ? readMergedDocumentData(element) : pageData;
+    const { bleedTop: _bt, bleedRight: _br, bleedBottom: _bb, bleedLeft: _bl, ...rest } = current;
+    const nextDoc: DocumentData = {
+      ...rest,
+      width: spec.width,
+      height: spec.height,
+      paddingTop: spec.paddingTop,
+      paddingRight: spec.paddingRight,
+      paddingBottom: spec.paddingBottom,
+      paddingLeft: spec.paddingLeft,
+      ...(spec.bleedTop > 0 && { bleedTop: spec.bleedTop }),
+      ...(spec.bleedRight > 0 && { bleedRight: spec.bleedRight }),
+      ...(spec.bleedBottom > 0 && { bleedBottom: spec.bleedBottom }),
+      ...(spec.bleedLeft > 0 && { bleedLeft: spec.bleedLeft }),
+      columns: spec.columns,
+      gap: spec.gap,
+      paragraphStyle: spec.paragraphStyle,
+      textStyle: spec.textStyle,
+    };
+    commitDocument(nextDoc);
+  }, [readMergedDocumentData, pageData, commitDocument]);
 
   // 페이지 추가·이동 후 focusPages에 반영되면 포커스·스크롤을 1회 수행한다.
   React.useEffect(() => {
@@ -2975,6 +3154,8 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
                     onRemovePages: requestRemovePages,
                     onReorderPages: handleReorderPages,
                     onEditPageNumber: handleEditPageNumber,
+                    onEditPageSpec: handleEditPageSpec,
+                    onEditDocumentSpec: handleOpenDocumentSpec,
                     masters: pageData.masters ?? [],
                     editingMasterId: editingContext.kind === 'master' ? editingContext.masterId : null,
                     onEnterMasterEdit: handleEnterMasterEdit,
@@ -2985,6 +3166,7 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
                       if (res) commitDocument(res.doc);
                     },
                     onEditMasterOptions: (masterId) => setMasterDialogState({ mode: 'edit', masterId }),
+                    onEditMasterSpec: handleEditMasterSpec,
                     onDeleteMaster: (masterId) => {
                       const current = layoutPageRef.current ? readMergedDocumentData(layoutPageRef.current) : pageData;
                       if (editingContext.kind === 'master' && editingContext.masterId === masterId) {
@@ -3055,6 +3237,31 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
                 masters={pageData.masters ?? []}
                 {...(pageData.defaultMasterId !== undefined && { defaultMasterId: pageData.defaultMasterId })}
                 onSubmit={handleAddPage}
+              />
+            )}
+
+            {!isViewer && (
+              <DocumentSpecDialog
+                open={documentSpecOpen}
+                onOpenChange={setDocumentSpecOpen}
+                defaults={documentSpecDefaults ?? fallbackAddDefaults}
+                onSubmit={handleDocumentSpecConfirm}
+              />
+            )}
+
+            {!isViewer && pageSpecTarget !== null && (
+              <PageSpecDialog
+                open={true}
+                onOpenChange={(open) => {
+                  if (!open) setPageSpecTarget(null);
+                }}
+                initialGeometry={pageSpecTarget.initialGeometry}
+                previewColumns={pageSpecTarget.previewColumns}
+                previewGap={pageSpecTarget.previewGap}
+                previewTextStyle={pageSpecTarget.previewTextStyle}
+                previewParagraphStyle={pageSpecTarget.previewParagraphStyle}
+                targetLabel={pageSpecTarget.targetLabel}
+                onSubmit={handlePageSpecConfirm}
               />
             )}
 

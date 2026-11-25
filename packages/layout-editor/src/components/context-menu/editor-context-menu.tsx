@@ -1,4 +1,5 @@
 import * as React from 'react';
+import { createPortal } from 'react-dom';
 import { CheckIcon, ChevronRightIcon } from 'lucide-react';
 import { cn, Kbd, KbdGroup } from '@publix/ui';
 import type { ContextMenuItemDescriptor } from '../context-menu/context-menu';
@@ -292,6 +293,24 @@ export function EditorContextMenu({
   onClose,
 }: EditorContextMenuProps): React.ReactElement | null {
   const menuRef = React.useRef<HTMLDivElement>(null);
+  const [measuredSize, setMeasuredSize] = React.useState<{ width: number; height: number } | null>(null);
+
+  React.useLayoutEffect(() => {
+    if (!open || !anchorRect) {
+      setMeasuredSize(null);
+      return;
+    }
+    const el = menuRef.current;
+    if (!el) return;
+    const rect = el.getBoundingClientRect();
+    if (rect.width > 0 && rect.height > 0) {
+      setMeasuredSize((prev) =>
+        prev && prev.width === rect.width && prev.height === rect.height
+          ? prev
+          : { width: rect.width, height: rect.height },
+      );
+    }
+  }, [open, anchorRect, items]);
 
   React.useEffect(() => {
     if (!open) return;
@@ -333,21 +352,22 @@ export function EditorContextMenu({
 
   if (!open || !anchorRect || items.length === 0) return null;
 
-  const estimatedSize = estimateMenuSize(items);
-  const { left, top } = computeMenuPosition(anchorRect, estimatedSize);
+  const isMeasured = measuredSize !== null;
+  const { left, top } = isMeasured
+    ? computeMenuPosition(anchorRect, measuredSize)
+    : { left: anchorRect.left, top: anchorRect.top };
 
-  return (
+  const menuNode = (
     <div
       ref={menuRef}
       role="menu"
       aria-orientation="vertical"
       className={cn(
-        'fixed z-50 min-w-36 origin-top-left overflow-x-hidden overflow-y-auto',
+        'fixed z-100000 min-w-36 overflow-x-hidden overflow-y-auto',
         'bg-popover p-1 text-popover-foreground shadow-md',
         'ring-1 ring-foreground/10 outline-none',
-        'animate-in fade-in-0 zoom-in-95 duration-100',
       )}
-      style={{ left, top }}
+      style={isMeasured ? { left, top } : { left, top, visibility: 'hidden' }}
     >
       {items.map((item, index) => {
         if (item.type === 'separator') {
@@ -441,4 +461,6 @@ export function EditorContextMenu({
       })}
     </div>
   );
+
+  return typeof document !== 'undefined' ? createPortal(menuNode, document.body) : menuNode;
 }

@@ -26,7 +26,6 @@ import type { MasterPageData, ParagraphStyle, TextStyle } from 'layout-element/r
 import { useEditorFeatures } from '../features/features-context';
 import { computeEditableWidth, computeEqualColumnWidths, padColumnWidths } from '../frame/column-setting';
 import { DEFAULT_PARAGRAPH_STYLE_SETTING, DEFAULT_TEXT_STYLE_SETTING } from '../text-style/text-style';
-import { findPresetName } from '../frame/paper-size';
 import { PageAddForm, type PageAddFormValues } from './page-add-form';
 import { PageAddPreview } from './page-add-preview';
 import {
@@ -67,6 +66,8 @@ import { usePageStyleOptions } from './use-page-style-options';
 export type PageAddSpec = {
   /** 면번호. `undefined`(키 생략)이면 auto. */
   pageNumber?: number;
+  /** 섹션명. `undefined`(키 생략)이면 미지정. */
+  sectionName?: string;
   width: number;
   height: number;
   paddingTop: number;
@@ -139,7 +140,6 @@ export const PageAddDialog = ({
   const { masterPages: masterPagesEnabled } = useEditorFeatures();
   const [selectedMasterId, setSelectedMasterId] = React.useState<string>('__none__');
   const [form, setForm] = React.useState<PageAddFormValues>(() => createInitialValues(defaults));
-  const [preset, setPreset] = React.useState<string>(() => findPresetName(defaults.width, defaults.height));
   const [textStyle, setTextStyle] = React.useState<TextStyle>(() => ({
     ...DEFAULT_TEXT_STYLE_SETTING,
     ...defaults.textStyle,
@@ -182,7 +182,6 @@ export const PageAddDialog = ({
       columnCount: colWidths.length,
       columnWidths: colWidths,
     }));
-    setPreset(findPresetName(slot.width, slot.height));
     if (slot.textStyle) {
       setTextStyle({ ...DEFAULT_TEXT_STYLE_SETTING, ...slot.textStyle });
     }
@@ -195,7 +194,6 @@ export const PageAddDialog = ({
     if (!open) return;
     const next = defaultsRef.current;
     setForm(createInitialValues(next));
-    setPreset(findPresetName(next.width, next.height));
     setTextStyle({ ...DEFAULT_TEXT_STYLE_SETTING, ...next.textStyle });
     setParagraphStyle({ ...DEFAULT_PARAGRAPH_STYLE_SETTING, ...next.paragraphStyle });
     if (masterPagesEnabled && masters && masters.length > 0) {
@@ -309,38 +307,10 @@ export const PageAddDialog = ({
           <DialogDescription>새 페이지의 규격과 스타일을 지정합니다.</DialogDescription>
         </DialogHeader>
 
-        {masterPagesEnabled && masters && masters.length > 0 && (
-          <div className="flex items-center gap-3 pb-1">
-            <Label className="shrink-0">적용할 마스터</Label>
-            <Select value={selectedMasterId} onValueChange={handleMasterSelect}>
-              <SelectTrigger className="w-56">
-                <SelectValue>
-                  {selectedMasterId === '__none__'
-                    ? '[없음]'
-                    : (() => {
-                        const found = masters.find((m) => m.id === selectedMasterId);
-                        return found ? `${found.prefix}-${found.name}` : '[없음]';
-                      })()}
-                </SelectValue>
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="__none__">[없음]</SelectItem>
-                {masters.map((m) => (
-                  <SelectItem key={m.id} value={m.id}>
-                    {m.prefix}-{m.name}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          </div>
-        )}
-
         <div className="grid grid-cols-[2fr_3fr] gap-6 py-2">
           <PageAddForm
             value={form}
             onChange={patchForm}
-            preset={preset}
-            onPresetChange={setPreset}
             editableWidth={editableWidth}
             onColumnCountChange={handleColumnCountChange}
             onGapChange={handleGapChange}
@@ -352,6 +322,33 @@ export const PageAddDialog = ({
             fontOptions={fontOptions}
             colorOptions={colorOptions}
             pageNumberError={pageNumberError}
+            masterSelector={
+              masterPagesEnabled ? (
+                <div className="grid gap-2">
+                  <Label>적용할 마스터</Label>
+                  <Select value={selectedMasterId} onValueChange={handleMasterSelect}>
+                    <SelectTrigger className="w-full">
+                      <SelectValue>
+                        {selectedMasterId === '__none__'
+                          ? '[없음]'
+                          : (() => {
+                              const found = (masters ?? []).find((m) => m.id === selectedMasterId);
+                              return found ? `${found.prefix}-${found.name}` : '[없음]';
+                            })()}
+                      </SelectValue>
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="__none__">[없음]</SelectItem>
+                      {(masters ?? []).map((m) => (
+                        <SelectItem key={m.id} value={m.id}>
+                          {m.prefix}-{m.name}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
+              ) : undefined
+            }
           />
 
           <PageAddPreview

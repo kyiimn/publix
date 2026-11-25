@@ -5,6 +5,8 @@ export * from './image-style-dialog';
 export * from './td-style-dialog';
 export * from './text-style-dialog';
 export * from './page-add-dialog';
+export * from './document-spec-dialog';
+export * from './page-spec-dialog';
 export * from './page-number-single-dialog';
 export * from './page-remove-confirm';
 export * from './master-page-dialog';

@@ -49,7 +49,8 @@ describe('MasterPageDialog', () => {
     );
 
     expect(screen.getByText('새 마스터 페이지')).toBeTruthy();
-    expect(screen.getByText('용지 규격')).toBeTruthy();
+    expect(screen.getByText('기본 설정')).toBeTruthy();
+    expect(screen.queryByText('용지 규격')).toBeNull();
     expect(screen.getByText('단 설정')).toBeTruthy();
     expect(screen.getByText('텍스트 스타일')).toBeTruthy();
     expect(screen.getByTestId('master-page-preview')).toBeTruthy();
