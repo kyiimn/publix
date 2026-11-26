@@ -250,7 +250,7 @@ const ImageStyleRibbonGroupImpl = ({
       <RibbonGroup label="배치">
         <RibbonLargeComboBox
           disabled={disabled}
-          value={imageStyleProp?.objectFit ?? null}
+          value={disabled ? 'cover' : imageStyleProp?.objectFit ?? null}
           onValueChange={(v): void => handleChange('objectFit', v)}
           nullable={showNullOption}
           nullLabel="선택안함"
@@ -352,7 +352,7 @@ const ImageStyleRibbonGroupImpl = ({
       <RibbonGroup label="오버랩">
         <RibbonLargeComboBox
           disabled={disabled}
-          value={imageStyleProp?.textWrapMode ?? null}
+          value={disabled ? 'contour' : imageStyleProp?.textWrapMode ?? null}
           onValueChange={(v): void => handleChange('textWrapMode', v)}
           nullable={showNullOption}
           nullLabel="선택안함"

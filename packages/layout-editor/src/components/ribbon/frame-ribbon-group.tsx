@@ -21,7 +21,7 @@ import {
   RibbonSliderInput,
   RibbonComboBox,
 } from '@publix/ui';
-import { Trash2, FlipHorizontal, Droplets, Pin, X, ArrowUpToLineIcon, ArrowRightToLineIcon, ArrowDownToLineIcon, ArrowLeftToLineIcon, Group as GroupIcon, Ungroup } from 'lucide-react';
+import { Trash2, FlipHorizontal, Droplets, Pin, PinOff, X, ArrowUpToLineIcon, ArrowRightToLineIcon, ArrowDownToLineIcon, ArrowLeftToLineIcon, Group as GroupIcon, Ungroup } from 'lucide-react';
 import type { FramePosition, FrameBorderStyle } from 'layout-element/react';
 import {
   BringForward,
@@ -206,8 +206,8 @@ const FrameRibbonGroupImpl = ({
             render={(props) => (
               <RibbonLargeButton
                 {...props}
-                icon={<Pin className="size-6" />}
-                label="절대"
+                icon={positionValue === 'absolute' ? <PinOff className="size-6" /> : <Pin className="size-6" />}
+                label={positionValue === 'absolute' ? '절대' : '정적'}
                 active={positionValue === 'absolute'}
                 onClick={() => onPositionChange(positionValue === 'absolute' ? 'static' : 'absolute')}
                 disabled={selectedLayoutCount === 0}

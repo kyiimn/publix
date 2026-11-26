@@ -48,6 +48,7 @@ import {
   HangLineEndForcedIcon,
   HangLineEndNoneIcon,
   HangLineEndStandardIcon,
+  HangLineStartOffIcon,
   HangLineStartOnIcon,
   LeftIndentIcon,
   LetterSpacingIcon,
@@ -55,6 +56,7 @@ import {
   SpaceAfterIcon,
   SpaceBeforeIcon,
   WordWrapIcon,
+  WordWrapOffIcon,
 } from '../../icons';
 import { BoldIcon, Hash, Strikethrough, TypeOutline, Underline, X } from 'lucide-react';
 
@@ -312,35 +314,35 @@ const TextStyleRibbonGroupImpl = ({
    * 경고 라벨로 표시한다 (§4.4·§6.1 — placeholder 치환 금지).
    * "+"·매칭은 §7.5 정규화(`styleNamesEqual`)를 써서 "Body" ≡ "body"가 일관된다.
    */
-const buildStyleComboModel = (
-  options: { value: string; label: string }[],
-  name: string | null | undefined,
-  mixed: boolean,
-  override: boolean,
-): { displayOptions: { value: string; label: string }[]; value: string | null } => {
-  const displayOptions = options.map((o) => ({
-    value: o.value,
-    label: (override && name !== undefined && name !== null && styleNamesEqual(o.value, name))
-      ? `${o.label}+`
-      : o.label,
-  }));
-  if (
-    name !== undefined &&
-    name !== null &&
-    !mixed &&
-    !options.some((o) => styleNamesEqual(o.value, name))
-  ) {
-    displayOptions.push({ value: name, label: `${name} ⚠ (찾을 수 없음)` });
-  }
-  let value: string | null = null;
-  if (mixed) {
-    value = '';
-  } else if (name !== undefined && name !== null) {
-    const matched = options.find((o) => styleNamesEqual(o.value, name));
-    value = matched?.value ?? name;
-  }
-  return { displayOptions, value };
-};
+  const buildStyleComboModel = (
+    options: { value: string; label: string }[],
+    name: string | null | undefined,
+    mixed: boolean,
+    override: boolean,
+  ): { displayOptions: { value: string; label: string }[]; value: string | null } => {
+    const displayOptions = options.map((o) => ({
+      value: o.value,
+      label: (override && name !== undefined && name !== null && styleNamesEqual(o.value, name))
+        ? `${o.label}+`
+        : o.label,
+    }));
+    if (
+      name !== undefined &&
+      name !== null &&
+      !mixed &&
+      !options.some((o) => styleNamesEqual(o.value, name))
+    ) {
+      displayOptions.push({ value: name, label: `${name} ⚠ (찾을 수 없음)` });
+    }
+    let value: string | null = null;
+    if (mixed) {
+      value = '';
+    } else if (name !== undefined && name !== null) {
+      const matched = options.find((o) => styleNamesEqual(o.value, name));
+      value = matched?.value ?? name;
+    }
+    return { displayOptions, value };
+  };
 
   const { displayOptions: displayStyleOptions, value: comboStyleValue } = React.useMemo(
     () => buildStyleComboModel(styleOptions, styleName, styleNameMixed, styleNameOverride),
@@ -400,10 +402,11 @@ const buildStyleComboModel = (
 
   const hangingState = extractHangingState(paragraphStyleProp?.hangingPunctuation);
   const lineEndValue: 'none' | 'standard' | 'always' | null =
-    hangingState.lineEnd === 'always' ? 'always'
-      : hangingState.lineEnd === true ? 'standard'
-        : hangingState.lineEnd === false ? 'none'
-          : null;
+    paragraphStyleDisabled ? 'none'
+      : hangingState.lineEnd === 'always' ? 'always'
+        : hangingState.lineEnd === true ? 'standard'
+          : hangingState.lineEnd === false ? 'none'
+            : null;
 
   /** 행말걸침 값(combo 선택)을 반영한다. lineStart는 보존한다. */
   const handleLineEndChange = React.useCallback(
@@ -953,7 +956,11 @@ const buildStyleComboModel = (
             render={(props) => (
               <RibbonLargeButton
                 {...props}
-                icon={<HangLineStartOnIcon className="size-6" />}
+                icon={
+                  hangingState.lineStart === true
+                    ? <HangLineStartOnIcon className="size-6" />
+                    : <HangLineStartOffIcon className="size-6" />
+                }
                 label="행두걸침"
                 active={hangingState.lineStart === true}
                 onClick={handleLineStartToggle}
@@ -979,7 +986,11 @@ const buildStyleComboModel = (
             render={(props) => (
               <RibbonLargeButton
                 {...props}
-                icon={<WordWrapIcon className="size-6" />}
+                icon={
+                  paragraphStyleProp?.wordWrap === true
+                    ? <WordWrapIcon className="size-6" />
+                    : <WordWrapOffIcon className="size-6" />
+                }
                 label="워드랩"
                 active={paragraphStyleProp?.wordWrap === true}
                 onClick={handleWordWrapToggle}
