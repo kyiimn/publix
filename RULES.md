@@ -437,6 +437,8 @@ Before marking any endpoint implementation as complete, the implementing agent M
 | **Reserved — resize handle** | `99999` | Edit mode resize handle | `Z_INDEX_RESIZE_HANDLE` |
 | **Reserved — type label** | `99998` | Edit mode type label | `Z_INDEX_TYPE_LABEL` |
 | **Reserved — insert preview** | `99997` | Insert mode drag preview | `Z_INDEX_INSERT_PREVIEW` |
+| **Reserved — smart guide** | `99987` | Smart guide snap overlay (page-local) | `Z_INDEX_SMART_GUIDE` |
+| **Reserved — user guide** | `99986` | User guide line overlay (page-local) | `Z_INDEX_USER_GUIDE` |
 | **Reserved — text editing textarea** | `9999` | Textarea for IME input | `Z_INDEX_TEXTAREA` |
 | **Layout data — bleed guide** | `0` | 페이지 배경 레벨 bleed 가이드 라인 (콘텐츠 아래, 바깥 변만 — InDesign식) | `Z_INDEX_BLEED_GUIDE` |
 | **Unused** | `90001` ~ `99996` | Forbidden (reserved for future use) | — |
@@ -450,6 +452,8 @@ export const Z_INDEX_MAX_LAYOUT = 90000;    // max zIndex for layout elements
 export const Z_INDEX_RESIZE_HANDLE = 99999; // resize handle
 export const Z_INDEX_TYPE_LABEL = 99998;    // type label
 export const Z_INDEX_INSERT_PREVIEW = 99997; // insert preview overlay
+export const Z_INDEX_SMART_GUIDE = 99987;    // smart guide snap overlay (page-local)
+export const Z_INDEX_USER_GUIDE = 99986;     // user guide line overlay (page-local)
 export const Z_INDEX_TEXTAREA = 9999;        // text editing textarea (IME)
 export const Z_INDEX_BLEED_GUIDE = 0;        // bleed 가이드 라인 (페이지 배경 레벨 — 콘텐츠 아래)
 ```

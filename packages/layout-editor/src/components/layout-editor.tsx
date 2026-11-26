@@ -112,6 +112,15 @@ import { EditManagerProvider } from '../contexts/edit-manager-context';
 import { useUnits } from '../contexts/unit-context';
 import { useShortcutMetricSteps } from '../hooks/use-shortcut-metric-steps';
 import { EditorModeToolbar, type ToolbarMode } from './toolbar/editor-mode-toolbar';
+import {
+  CanvasRuler,
+  GuideContextMenuPopover,
+  GuideDragPreviewOverlay,
+  RULER_THICKNESS_PX,
+  computeRulerSegments,
+  useGuideInteraction,
+  type RulerSegment,
+} from './ruler';
 import { useEditorHistory } from '../hooks/use-editor-history';
 import { useEditorZoom, MM_TO_PX } from '../hooks/use-editor-zoom';
 import { usePageFocus } from '../hooks/use-page-focus';
@@ -628,6 +637,14 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
   const [showThreadConnectors, setShowThreadConnectors] = React.useState(
     initialEditorMetadata?.showThreadConnectors ?? true,
   );
+  const [showRulers, setShowRulers] = React.useState(
+    initialEditorMetadata?.showRulers ?? true,
+  );
+  const [dragSpanPageIds, setDragSpanPageIds] = React.useState<string[]>([]);
+  const [guideRevision, setGuideRevision] = React.useState(0);
+  const topRulerRef = React.useRef<HTMLDivElement>(null);
+  const leftRulerRef = React.useRef<HTMLDivElement>(null);
+  const [rulerSegments, setRulerSegments] = React.useState<{ x: RulerSegment[]; y: RulerSegment[] }>({ x: [], y: [] });
   // 스레드/오버셋 관련 파생 상태(리본 버튼·오버셋 칩)의 재계산 트리거.
   // 선택 변경이 아닌 threadChange/textChange/layoutResize/undo 후에도 반영되도록
   // 선택 키와 별도의 리비전 카운터로 구동한다.
@@ -1217,6 +1234,113 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
 
   const effectiveActivePageId = editingContext.kind === 'master' ? masterActivePageId : activePageId;
 
+  const rulersActive = resolvedFeatures.rulersAndGuides === true && showRulers && !isViewer;
+
+  const visibleRulerPageIds = React.useMemo(
+    () => (dragSpanPageIds.length > 0 ? dragSpanPageIds : (effectiveActivePageId !== null ? [effectiveActivePageId] : [])),
+    [dragSpanPageIds, effectiveActivePageId],
+  );
+
+  const recomputeRulers = React.useCallback(() => {
+    if (!rulersActive) {
+      setRulerSegments((prev) => (prev.x.length === 0 && prev.y.length === 0 ? prev : { x: [], y: [] }));
+      return;
+    }
+    const doc = layoutPageRef.current;
+    const topEl = topRulerRef.current;
+    const leftEl = leftRulerRef.current;
+    if (!doc || !topEl || !leftEl) return;
+
+    const pageEls = doc.items ?? [];
+    const pagesInput = pageEls.map((p) => ({
+      pageId: p.id,
+      rect: p.getBoundingClientRect(),
+      widthMm: p.width,
+      heightMm: p.height,
+      ppm: p.ppm,
+      bleedLeft: p.bleedLeft,
+      bleedRight: p.bleedRight,
+      bleedTop: p.bleedTop,
+      bleedBottom: p.bleedBottom,
+      guides: p.guides,
+    }));
+
+    const topRect = topEl.getBoundingClientRect();
+    const leftRect = leftEl.getBoundingClientRect();
+
+    setRulerSegments({
+      x: computeRulerSegments({
+        axis: 'x',
+        visiblePageIds: visibleRulerPageIds,
+        pages: pagesInput,
+        rulerRect: topRect,
+        previewScale,
+      }),
+      y: computeRulerSegments({
+        axis: 'y',
+        visiblePageIds: visibleRulerPageIds,
+        pages: pagesInput,
+        rulerRect: leftRect,
+        previewScale,
+      }),
+    });
+  }, [previewScale, rulersActive, visibleRulerPageIds]);
+
+  React.useEffect(() => {
+    recomputeRulers();
+  }, [recomputeRulers, guideRevision, pageData]);
+
+  React.useEffect(() => {
+    if (!rulersActive) return;
+    const scrollEl = previewScrollRef.current;
+    if (!scrollEl) return;
+    let rafId: number | null = null;
+    const schedule = (): void => {
+      if (rafId !== null) return;
+      rafId = requestAnimationFrame(() => {
+        rafId = null;
+        recomputeRulers();
+      });
+    };
+    scrollEl.addEventListener('scroll', schedule, { passive: true });
+    const observer = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(schedule) : null;
+    observer?.observe(scrollEl);
+    return () => {
+      scrollEl.removeEventListener('scroll', schedule);
+      observer?.disconnect();
+      if (rafId !== null) cancelAnimationFrame(rafId);
+    };
+  }, [recomputeRulers, rulersActive]);
+
+  const handleToggleRulers = React.useCallback(() => {
+    if (!resolvedFeatures.rulersAndGuides) return;
+    setShowRulers((prev) => !prev);
+  }, [resolvedFeatures.rulersAndGuides]);
+
+  const {
+    dragPreview: guideDragPreview,
+    contextMenu: guideContextMenu,
+    closeContextMenu: closeGuideContextMenu,
+    canvasCursor: guideCanvasCursor,
+    handleRulerPointerDown,
+    handleRulerContextMenu,
+    updateGuideOffset,
+    toggleGuideLock,
+    deleteGuide,
+    clearPageGuides,
+  } = useGuideInteraction({
+    enabled: resolvedFeatures.rulersAndGuides === true && !isViewer,
+    previewScrollRef,
+    docRef: layoutPageRef,
+    editManager: editManagerForProvider,
+    previewScale,
+    toolbarMode,
+    showPlaceholderBorders,
+    onShowPlaceholderBordersChange: setShowPlaceholderBorders,
+    horizontalSegments: rulerSegments.x,
+    verticalSegments: rulerSegments.y,
+  });
+
   /**
    * 패널 셀 클릭 수정자 해석 — InDesign Pages panel 관례.
    * 클릭 단일 선택, Ctrl/Cmd 토글, Shift 범위 선택.
@@ -1414,6 +1538,7 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
         absoluteInsertDefault,
         showPlaceholderBorders,
         showThreadConnectors,
+        showRulers,
       };
       return metadata;
     },
@@ -1430,7 +1555,7 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
       // 4. 리본 색상/폰트 옵션 재로드 트리거 (신규 색상 이름 등 반영).
       setResourcesVersion((v) => v + 1);
     },
-  }), [readElementDataSafe, role, zoomMode, customZoom, sidebarOpen, panelStates, snapEnabled, absoluteInsertDefault, showPlaceholderBorders, showThreadConnectors, selectedLayoutsRef, pageFocusMode, activePageId, activePageNumber, recomputeAllStyles]);
+  }), [readElementDataSafe, role, zoomMode, customZoom, sidebarOpen, panelStates, snapEnabled, absoluteInsertDefault, showPlaceholderBorders, showThreadConnectors, showRulers, selectedLayoutsRef, pageFocusMode, activePageId, activePageNumber, recomputeAllStyles]);
 
   // ── Popover/툴바 change 핸들러 ─────────────────────────────────
   const {
@@ -1611,6 +1736,11 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
     if (!editManagerForProvider) return;
     editManagerForProvider.showThreadConnectors = showThreadConnectors;
   }, [editManagerForProvider, showThreadConnectors]);
+
+  React.useEffect(() => {
+    if (!editManagerForProvider) return;
+    editManagerForProvider.smartGuidesEnabled = resolvedFeatures.rulersAndGuides === true;
+  }, [editManagerForProvider, resolvedFeatures.rulersAndGuides]);
 
   React.useEffect(() => {
     toolbarModeRef.current = toolbarMode;
@@ -1914,6 +2044,7 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
     setDeleteConfirmOpen,
     deleteConfirmOpen,
     onToggleThreadConnectors: handleToggleThreadConnectors,
+    onToggleRulers: handleToggleRulers,
     ensureSpreadMounted,
     resolveThreadPageId,
     onOverrideAllMasterFrames: () => {
@@ -2123,6 +2254,14 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
       }
     };
 
+    const handleDragPageSpanChange = (event: EditManagerEvent): void => {
+      setDragSpanPageIds(event.pageIds ?? []);
+    };
+    const handlePageGuidesChange = (): void => {
+      setGuideRevision((v) => v + 1);
+      scheduleDataSync();
+    };
+
     manager.addEventListener('textChange', handleTextChange);
     manager.addEventListener('layoutMove', handleMutation);
     manager.addEventListener('layoutResize', handleMutation);
@@ -2133,6 +2272,8 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
 
     manager.addEventListener('lockupChange', handleMutation);
     manager.addEventListener('zOrderChange', handleZOrderChange);
+    manager.addEventListener('dragPageSpanChange', handleDragPageSpanChange);
+    manager.addEventListener('pageGuidesChange', handlePageGuidesChange);
 
     return () => {
       manager.removeEventListener('textChange', handleTextChange);
@@ -2144,6 +2285,8 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
       manager.removeEventListener('threadChange', handleThreadChange);
       manager.removeEventListener('lockupChange', handleMutation);
       manager.removeEventListener('zOrderChange', handleZOrderChange);
+      manager.removeEventListener('dragPageSpanChange', handleDragPageSpanChange);
+      manager.removeEventListener('pageGuidesChange', handlePageGuidesChange);
       if (pendingSyncRafRef.current !== null) {
         cancelAnimationFrame(pendingSyncRafRef.current);
         pendingSyncRafRef.current = null;
@@ -2901,12 +3044,15 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
       el.bleedGuideVisible = showPlaceholderBorders;
     }
     const manager = el?.editManager ?? null;
+    if (manager) {
+      manager.smartGuidesEnabled = resolvedFeatures.rulersAndGuides === true;
+    }
     editManagerRef.current = manager;
     if (lastEditManagerRef.current !== manager) {
       lastEditManagerRef.current = manager;
       setEditManagerForProvider(manager);
     }
-  }, [resolvedFeatures.crossPageSpan, showPlaceholderBorders]);
+  }, [resolvedFeatures.crossPageSpan, resolvedFeatures.rulersAndGuides, showPlaceholderBorders]);
   const handlePositionChange = React.useCallback(
     (position: FramePosition): void => {
       handlePopoverFrameStyleChange({ position });
@@ -3134,56 +3280,117 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
                   onPersistentDrawModeChange={setPersistentDrawMode}
                   showPlaceholderBorders={showPlaceholderBorders}
                   onShowPlaceholderBordersChange={setShowPlaceholderBorders}
+                  showRulers={showRulers}
+                  onShowRulersChange={setShowRulers}
                   editorRole={role}
                   onPageSettingOpen={handlePageSettingOpen}
                 />
               )}
-              <div ref={previewRef} className="relative flex-1 min-w-0 min-h-0 bg-muted/90">
-                <div
-                  ref={previewScrollRef}
-                  className="h-full overflow-auto p-4"
-                  style={{ cursor: isPanning ? 'grabbing' : undefined, userSelect: isPanning ? 'none' : undefined }}
-                  onMouseDown={handlePanMouseDown}
-                >
-                  {/* 종이 그림자는 문서 요소가 스프레드별 backdrop로 렌더한다 —
-                  이 박스는 줌 스케일링 크기 확정만 담당한다. */}
-                  <div style={{
-                    width: `${contentWidthMm * previewScale}mm`,
-                    height: `${contentHeightMm * previewScale}mm`,
-                  }}
-                  >
+              <div
+                ref={previewRef}
+                className="relative flex-1 min-w-0 min-h-0 bg-muted/90"
+                style={
+                  rulersActive
+                    ? {
+                        display: 'grid',
+                        gridTemplateColumns: `${RULER_THICKNESS_PX}px 1fr`,
+                        gridTemplateRows: `${RULER_THICKNESS_PX}px 1fr`,
+                      }
+                    : undefined
+                }
+              >
+                {rulersActive && (
+                  <>
                     <div
-                      style={{
-                        width: `${contentWidthMm}mm`,
-                        height: `${contentHeightMm}mm`,
-                        transform: `scale(${previewScale})`,
-                        transformOrigin: 'top left',
-                      }}
+                      className="border-r border-b border-slate-300 bg-slate-100"
+                      style={{ width: RULER_THICKNESS_PX, height: RULER_THICKNESS_PX }}
+                    />
+                    <div ref={topRulerRef} className="min-w-0 overflow-hidden">
+                      <CanvasRuler
+                        axis="x"
+                        segments={rulerSegments.x}
+                        showGuides={showPlaceholderBorders}
+                        onPointerDown={handleRulerPointerDown}
+                        onContextMenu={handleRulerContextMenu}
+                      />
+                    </div>
+                    <div ref={leftRulerRef} className="min-h-0 overflow-hidden">
+                      <CanvasRuler
+                        axis="y"
+                        segments={rulerSegments.y}
+                        showGuides={showPlaceholderBorders}
+                        onPointerDown={handleRulerPointerDown}
+                        onContextMenu={handleRulerContextMenu}
+                      />
+                    </div>
+                  </>
+                )}
+                <div className={rulersActive ? 'relative min-w-0 min-h-0' : 'contents'}>
+                  <div
+                    ref={previewScrollRef}
+                    className="h-full overflow-auto p-4"
+                    style={{
+                      cursor: isPanning ? 'grabbing' : (guideCanvasCursor ?? undefined),
+                      userSelect: isPanning ? 'none' : undefined,
+                    }}
+                    onMouseDown={handlePanMouseDown}
+                  >
+                    {/* 종이 그림자는 문서 요소가 스프레드별 backdrop로 렌더한다 —
+                    이 박스는 줌 스케일링 크기 확정만 담당한다. */}
+                    <div style={{
+                      width: `${contentWidthMm * previewScale}mm`,
+                      height: `${contentHeightMm * previewScale}mm`,
+                    }}
                     >
-                      <LayoutProvider>
-                        <LayoutDocument ref={handleLayoutDocumentRef} />
-                      </LayoutProvider>
+                      <div
+                        style={{
+                          width: `${contentWidthMm}mm`,
+                          height: `${contentHeightMm}mm`,
+                          transform: `scale(${previewScale})`,
+                          transformOrigin: 'top left',
+                        }}
+                      >
+                        <LayoutProvider>
+                          <LayoutDocument ref={handleLayoutDocumentRef} />
+                        </LayoutProvider>
+                      </div>
                     </div>
                   </div>
+
+                  <ZoomBar
+                    zoomMode={zoomMode}
+                    onZoomModeChange={setZoomMode}
+                    customZoom={customZoom}
+                    onCustomZoomChange={setCustomZoom}
+                    displayZoomPercent={displayZoomPercent}
+                    autoFitScale={autoFitScale}
+                    widthFitScale={widthFitScale}
+                  />
+
+                  {!isViewer && (
+                    <ThreadStatusChip
+                      manager={editManagerForProvider}
+                      revision={threadRevision}
+                      ensureSpreadMounted={ensureSpreadMounted}
+                      resolveThreadPageId={resolveThreadPageId}
+                    />
+                  )}
                 </div>
 
-                <ZoomBar
-                  zoomMode={zoomMode}
-                  onZoomModeChange={setZoomMode}
-                  customZoom={customZoom}
-                  onCustomZoomChange={setCustomZoom}
-                  displayZoomPercent={displayZoomPercent}
-                  autoFitScale={autoFitScale}
-                  widthFitScale={widthFitScale}
-                />
-
-                {!isViewer && (
-                  <ThreadStatusChip
-                    manager={editManagerForProvider}
-                    revision={threadRevision}
-                    ensureSpreadMounted={ensureSpreadMounted}
-                    resolveThreadPageId={resolveThreadPageId}
-                  />
+                {resolvedFeatures.rulersAndGuides && (
+                  <>
+                    <GuideDragPreviewOverlay
+                      preview={guideDragPreview}
+                    />
+                    <GuideContextMenuPopover
+                      state={guideContextMenu}
+                      onClose={closeGuideContextMenu}
+                      onUpdateOffset={updateGuideOffset}
+                      onToggleLock={toggleGuideLock}
+                      onDelete={deleteGuide}
+                      onClearPage={clearPageGuides}
+                    />
+                  </>
                 )}
 
                 {!isViewer && (

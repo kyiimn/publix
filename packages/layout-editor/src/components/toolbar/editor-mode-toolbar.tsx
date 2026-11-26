@@ -28,7 +28,9 @@ import {
   Undo2,
   Redo2,
   Trash2,
+  Ruler,
 } from 'lucide-react';
+import { useEditorFeatures } from '../features/features-context';
 
 /**
  * 툴바 모드 — 모든 툴바 버튼은 라디오 그룹처럼 하나만 활성화된다.
@@ -97,6 +99,10 @@ type EditorModeToolbarProps = {
   showPlaceholderBorders: boolean;
   /** placeholder border 표시 토글 콜백. */
   onShowPlaceholderBordersChange: (enabled: boolean) => void;
+  /** 눈금자 표시 여부. */
+  showRulers?: boolean;
+  /** 눈금자 표시 토글 콜백. */
+  onShowRulersChange?: (enabled: boolean) => void;
   /** LayoutEditor의 역할. `'header'` 역할이면 면 설정 버튼 숨김. */
   editorRole: LayoutEditorRole | undefined;
   /** 면 설정 다이얼로그 열기 콜백. */
@@ -167,6 +173,8 @@ export function EditorModeToolbar({
   onPersistentDrawModeChange,
   showPlaceholderBorders,
   onShowPlaceholderBordersChange,
+  showRulers = true,
+  onShowRulersChange,
   editorRole,
   onPageSettingOpen,
   canUndo,
@@ -177,6 +185,7 @@ export function EditorModeToolbar({
   onDeleteClick,
 }: EditorModeToolbarProps): React.ReactElement {
   const showEditActions = onUndo !== undefined && onRedo !== undefined && onDeleteClick !== undefined;
+  const { rulersAndGuides: rulersEnabled } = useEditorFeatures();
 
   return (
     <div className="flex w-11 shrink-0 flex-col items-center gap-1 border-r bg-card py-2">
@@ -335,6 +344,32 @@ export function EditorModeToolbar({
         />
         <TooltipContent side="right">연속 그리기 (켜짐: 도구 유지 / 꺼짐: 그린 후 자동 전환)</TooltipContent>
       </Tooltip>
+      {rulersEnabled && onShowRulersChange && (
+        <Tooltip>
+          <TooltipTrigger
+            render={(props) => (
+              <Button
+                {...props}
+                type="button"
+                variant="ghost"
+                size="icon"
+                onClick={() => onShowRulersChange(!showRulers)}
+                className={cn('size-8', showRulers && 'bg-primary/15 text-primary')}
+                aria-label="눈금자 표시"
+                aria-pressed={showRulers}
+              >
+                <Ruler className="size-4" />
+              </Button>
+            )}
+          />
+          <TooltipContent side="right">
+            <div className="flex items-center gap-1.5">
+              <span>{showRulers ? '눈금자 숨기기' : '눈금자 표시'}</span>
+              <ShortcutKeys keys={['Ctrl', 'Alt', 'R']} />
+            </div>
+          </TooltipContent>
+        </Tooltip>
+      )}
       <Tooltip>
         <TooltipTrigger
           render={(props) => (
@@ -352,7 +387,7 @@ export function EditorModeToolbar({
             </Button>
           )}
         />
-        <TooltipContent side="right">안내선 표시 (켜짐: 보더 없는 요소에 점선 표시 / 꺼짐: 숨김)</TooltipContent>
+        <TooltipContent side="right">안내선 표시 (켜짐: 여백·도련·사용자 가이드선·빈 테두리 표시 / 꺼짐: 숨김)</TooltipContent>
       </Tooltip>
       <div className="flex-1" />
       {editorRole !== 'header' && (

@@ -33,6 +33,8 @@ type UseEditorKeyboardOptions = {
   deleteConfirmOpen: boolean;
   /** 스레드 연결선 표시 토글 핸들러 (Ctrl/Cmd+Alt+Y). */
   onToggleThreadConnectors?: () => void;
+  /** 눈금자 표시 토글 핸들러 (Ctrl/Cmd+Alt+R). */
+  onToggleRulers?: () => void;
   /** 스레드 체인 이동 시 가상화(parked)된 면을 마운트하는 함수. */
   ensureSpreadMounted?: (pageId: string) => void;
   /** 문단 id → 소속 페이지 id 해석 함수 (스레드 체인 이동 시). */
@@ -93,6 +95,7 @@ export const useEditorKeyboard = ({
   setDeleteConfirmOpen,
   deleteConfirmOpen,
   onToggleThreadConnectors,
+  onToggleRulers,
   ensureSpreadMounted,
   resolveThreadPageId,
   onOverrideAllMasterFrames,
@@ -240,9 +243,14 @@ export const useEditorKeyboard = ({
           }
         }
       }
-      // 스레드 단축키: Ctrl/Cmd+Alt+Y 연결선 토글, Ctrl/Cmd+Alt+PageUp/Down 체인 이동.
+      // 스레드/눈금자 단축키: Ctrl/Cmd+Alt+Y 연결선 토글, Ctrl/Cmd+Alt+R 눈금자 토글, Ctrl/Cmd+Alt+PageUp/Down 체인 이동.
       if ((e.ctrlKey || e.metaKey) && e.altKey) {
         const manager = editManagerRef.current;
+        if (e.key === 'r' || e.key === 'R') {
+          e.preventDefault();
+          onToggleRulers?.();
+          return;
+        }
         if (manager && (e.key === 'y' || e.key === 'Y')) {
           e.preventDefault();
           onToggleThreadConnectors?.();
@@ -354,6 +362,7 @@ export const useEditorKeyboard = ({
     handleZIndexOrderChange,
     setDeleteConfirmOpen,
     deleteConfirmOpen,
+    onToggleRulers,
     onOverrideAllMasterFrames,
   ]);
 };
