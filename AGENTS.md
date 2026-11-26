@@ -122,6 +122,7 @@ Load only the relevant section anchor:
 | Font & color management     | `packages/layout-element/docs/RESOURCE.md` |
 | Text editing mode           | `packages/layout-element/docs/EDITING_TEXT.md` |
 | Layout editing mode         | `packages/layout-element/docs/EDITING_LAYOUT.md` |
+| Rulers, user guides & smart snap | `packages/layout-element/docs/RULER_GUIDES_SMART_SNAP.md` |
 | Insert mode                 | `packages/layout-element/docs/EDITING_INSERT.md` |
 | Frame rotation & cross-page span (회전·면 걸침) | `packages/layout-element/docs/ENGINE.md` § 13·§ 14 + `docs/FRAME_HISTORY.md` (이력) |
 | Frame lockup (프레임 묶음) | `packages/layout-element/docs/ENGINE.md` § 15 + `docs/EDITING_LAYOUT.md` § 14 + `docs/FRAME_HISTORY.md` § 5 |
