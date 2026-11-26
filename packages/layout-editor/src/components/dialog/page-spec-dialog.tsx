@@ -17,6 +17,7 @@ import {
   DialogTitle,
   Label,
 } from '@publix/ui';
+import { toPhysicalMarginsAndBleed, type EdgeMode, type FacingSide } from 'layout-element/react';
 import { computeEditableWidth } from '../frame/column-setting';
 import { findPresetName } from '../frame/paper-size';
 import { PageSpecForm, type PageSpecFormValues } from './page-spec-form';
@@ -38,6 +39,10 @@ type PageSpecDialogProps = {
   applyToAllLabel?: string | undefined;
   /** 전체 적용 체크박스의 초기 상태 (기본 false). */
   defaultApplyToAll?: boolean | undefined;
+  /** 'physical'(기본): 좌/우 입력 · 'facing': 안쪽/바깥쪽 입력 */
+  edgeMode?: EdgeMode;
+  /** 미리보기에서 제본선(Spine) 위치를 시각화할 기준 방향 ('single' | 'left' | 'right') */
+  previewFacingSide?: FacingSide;
   onSubmit: (spec: PageGeometrySpec, applyToAll?: boolean) => void;
 };
 
@@ -45,6 +50,7 @@ const getPageSpecValidationError = (
   form: PageSpecFormValues,
   editableWidth: number,
   editableHeight: number,
+  edgeMode: EdgeMode = 'physical',
 ): string | null => {
   if (form.width <= 0 || form.height <= 0) return '폭과 높이는 0보다 커야 합니다.';
   if (form.paddingTop < 0 || form.paddingRight < 0 || form.paddingBottom < 0 || form.paddingLeft < 0) {
@@ -53,7 +59,11 @@ const getPageSpecValidationError = (
   if (form.bleedTop < 0 || form.bleedRight < 0 || form.bleedBottom < 0 || form.bleedLeft < 0) {
     return '도련은 0 이상이어야 합니다.';
   }
-  if (editableWidth <= 0) return '좌우 여백의 합이 지면 폭보다 큽니다.';
+  if (editableWidth <= 0) {
+    return edgeMode === 'facing'
+      ? '안쪽/바깥쪽 여백의 합이 지면 폭보다 큽니다.'
+      : '좌우 여백의 합이 지면 폭보다 큽니다.';
+  }
   if (editableHeight <= 0) return '상하 여백의 합이 지면 높이보다 큽니다.';
   return null;
 };
@@ -67,11 +77,17 @@ const PageSpecPreview = ({
   editableWidth,
   editableHeight,
   validationError,
+  edgeMode = 'physical',
+  previewFacingSide,
+  applyToAll = false,
 }: {
   form: PageSpecFormValues;
   editableWidth: number;
   editableHeight: number;
   validationError: string | null;
+  edgeMode?: EdgeMode;
+  previewFacingSide?: FacingSide | undefined;
+  applyToAll?: boolean;
 }): React.ReactElement => {
   const totalWidth = Math.max(1, form.width + Math.max(0, form.bleedLeft) + Math.max(0, form.bleedRight));
   const totalHeight = Math.max(1, form.height + Math.max(0, form.bleedTop) + Math.max(0, form.bleedBottom));
@@ -80,21 +96,53 @@ const PageSpecPreview = ({
     (PREVIEW_BOX_HEIGHT - PREVIEW_PADDING * 2) / totalHeight,
   );
   const validGeom = form.width > 0 && form.height > 0;
-  const bleedW = Math.max(0, form.bleedLeft) * scale;
-  const bleedR = Math.max(0, form.bleedRight) * scale;
-  const bleedT = Math.max(0, form.bleedTop) * scale;
-  const bleedB = Math.max(0, form.bleedBottom) * scale;
+  const effectiveSide: FacingSide =
+    edgeMode === 'facing'
+      ? (applyToAll || previewFacingSide === undefined || previewFacingSide === 'single'
+          ? 'right'
+          : previewFacingSide)
+      : 'single';
+  const physPreview = toPhysicalMarginsAndBleed(
+    {
+      top: Math.max(0, form.paddingTop),
+      bottom: Math.max(0, form.paddingBottom),
+      insideOrLeft: Math.max(0, form.paddingLeft),
+      outsideOrRight: Math.max(0, form.paddingRight),
+      bleedTop: Math.max(0, form.bleedTop),
+      bleedBottom: Math.max(0, form.bleedBottom),
+      bleedInsideOrLeft: Math.max(0, form.bleedLeft),
+      bleedOutsideOrRight: Math.max(0, form.bleedRight),
+    },
+    effectiveSide,
+  );
+  const bleedW = physPreview.bleedLeft * scale;
+  const bleedR = physPreview.bleedRight * scale;
+  const bleedT = physPreview.bleedTop * scale;
+  const bleedB = physPreview.bleedBottom * scale;
   const pageW = Math.max(1, form.width * scale);
   const pageH = Math.max(1, form.height * scale);
-  const padL = Math.max(0, form.paddingLeft) * scale;
-  const padR = Math.max(0, form.paddingRight) * scale;
-  const padT = Math.max(0, form.paddingTop) * scale;
-  const padB = Math.max(0, form.paddingBottom) * scale;
+  const padL = physPreview.paddingLeft * scale;
+  const padR = physPreview.paddingRight * scale;
+  const padT = physPreview.paddingTop * scale;
+  const padB = physPreview.paddingBottom * scale;
   const hasBleed = form.bleedTop > 0 || form.bleedRight > 0 || form.bleedBottom > 0 || form.bleedLeft > 0;
+  const showSpine = effectiveSide === 'left' || effectiveSide === 'right';
+  const showExampleNote =
+    edgeMode === 'facing' && (applyToAll || previewFacingSide === undefined || previewFacingSide === 'single');
 
   return (
     <div className="flex flex-col gap-2">
-      <Label className="text-sm font-medium">미리보기</Label>
+      <div className="flex items-center justify-between">
+        <Label className="text-sm font-medium">미리보기</Label>
+        {showSpine && (
+          <span
+            data-testid="page-spec-spine-badge"
+            className="rounded bg-indigo-50 px-1.5 py-0.5 text-[10px] font-medium text-indigo-700 dark:bg-indigo-950 dark:text-indigo-300"
+          >
+            제본선(안쪽): {effectiveSide === 'left' ? '우측' : '좌측'}
+          </span>
+        )}
+      </div>
       <div
         data-testid="page-dialog-preview"
         className="flex items-center justify-center rounded border bg-muted/50 p-4"
@@ -115,7 +163,13 @@ const PageSpecPreview = ({
               />
             )}
             <div
-              className="absolute bg-white shadow-md ring-1 ring-border"
+              className={`absolute bg-white shadow-md ring-1 ring-border ${
+                effectiveSide === 'left'
+                  ? 'border-r-2 border-r-indigo-600'
+                  : effectiveSide === 'right'
+                    ? 'border-l-2 border-l-indigo-600'
+                    : ''
+              }`}
               style={{
                 left: `${bleedW}px`,
                 top: `${bleedT}px`,
@@ -151,10 +205,13 @@ const PageSpecPreview = ({
           </span>
           {hasBleed && (
             <span className="text-rose-600 dark:text-rose-400">
-              도련 <span className="font-mono">{form.bleedTop}/{form.bleedRight}/{form.bleedBottom}/{form.bleedLeft}</span>mm
+              도련 <span className="font-mono">{physPreview.bleedTop}/{physPreview.bleedRight}/{physPreview.bleedBottom}/{physPreview.bleedLeft}</span>mm
             </span>
           )}
         </div>
+        {showExampleNote && (
+          <p className="px-2 pt-1 text-muted-foreground">안쪽/바깥쪽 기준 (오른면 예시)</p>
+        )}
         {validationError !== null && (
           <p className="px-2 pt-1 text-destructive">{validationError}</p>
         )}
@@ -177,6 +234,8 @@ export const PageSpecDialog = ({
   targetLabel,
   applyToAllLabel,
   defaultApplyToAll = false,
+  edgeMode = 'physical',
+  previewFacingSide,
   onSubmit,
 }: PageSpecDialogProps): React.ReactElement => {
   const [form, setForm] = React.useState<PageSpecFormValues>(() => ({ ...initialGeometry }));
@@ -203,7 +262,7 @@ export const PageSpecDialog = ({
 
   const editableWidth = computeEditableWidth(form.width, form.paddingLeft, form.paddingRight);
   const editableHeight = form.height - form.paddingTop - form.paddingBottom;
-  const validationError = getPageSpecValidationError(form, editableWidth, editableHeight);
+  const validationError = getPageSpecValidationError(form, editableWidth, editableHeight, edgeMode);
 
   const handleConfirm = React.useCallback(() => {
     if (validationError !== null) return;
@@ -233,6 +292,7 @@ export const PageSpecDialog = ({
               onChange={patchForm}
               preset={preset}
               onPresetChange={setPreset}
+              edgeMode={edgeMode}
             />
             {applyToAllLabel !== undefined && (
               <div className="flex items-center gap-2 text-xs text-muted-foreground pt-1">
@@ -253,6 +313,9 @@ export const PageSpecDialog = ({
             editableWidth={editableWidth}
             editableHeight={editableHeight}
             validationError={validationError}
+            edgeMode={edgeMode}
+            previewFacingSide={previewFacingSide}
+            applyToAll={applyToAll}
           />
         </div>
 

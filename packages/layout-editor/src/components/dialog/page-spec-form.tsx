@@ -15,6 +15,7 @@ import {
   Separator,
   UnitInput,
 } from '@publix/ui';
+import type { EdgeMode } from 'layout-element/react';
 import {
   CUSTOM_PRESET_VALUE,
   PAPER_SIZE_PRESETS,
@@ -42,20 +43,36 @@ export type PageSpecFormProps = {
   onChange: (patch: Partial<PageSpecFormValues>) => void;
   preset: string;
   onPresetChange: (preset: string) => void;
+  /** 'physical'(기본값): 좌측/우측 · 'facing': 안쪽/바깥쪽 */
+  edgeMode?: EdgeMode;
 };
 
-const PADDING_FIELDS = [
+const PADDING_FIELDS_PHYSICAL = [
   { key: 'paddingTop', label: '상단 여백', id: 'page-spec-padding-top' },
   { key: 'paddingBottom', label: '하단 여백', id: 'page-spec-padding-bottom' },
   { key: 'paddingLeft', label: '좌측 여백', id: 'page-spec-padding-left' },
   { key: 'paddingRight', label: '우측 여백', id: 'page-spec-padding-right' },
 ] as const;
 
-const BLEED_FIELDS = [
+const PADDING_FIELDS_FACING = [
+  { key: 'paddingTop', label: '상단 여백', id: 'page-spec-padding-top' },
+  { key: 'paddingBottom', label: '하단 여백', id: 'page-spec-padding-bottom' },
+  { key: 'paddingLeft', label: '안쪽 여백', id: 'page-spec-padding-left' },
+  { key: 'paddingRight', label: '바깥쪽 여백', id: 'page-spec-padding-right' },
+] as const;
+
+const BLEED_FIELDS_PHYSICAL = [
   { key: 'bleedTop', label: '상단 도련', id: 'page-spec-bleed-top' },
   { key: 'bleedBottom', label: '하단 도련', id: 'page-spec-bleed-bottom' },
   { key: 'bleedLeft', label: '좌측 도련', id: 'page-spec-bleed-left' },
   { key: 'bleedRight', label: '우측 도련', id: 'page-spec-bleed-right' },
+] as const;
+
+const BLEED_FIELDS_FACING = [
+  { key: 'bleedTop', label: '상단 도련', id: 'page-spec-bleed-top' },
+  { key: 'bleedBottom', label: '하단 도련', id: 'page-spec-bleed-bottom' },
+  { key: 'bleedLeft', label: '안쪽 도련', id: 'page-spec-bleed-left' },
+  { key: 'bleedRight', label: '바깥쪽 도련', id: 'page-spec-bleed-right' },
 ] as const;
 
 /**
@@ -70,8 +87,11 @@ export const PageSpecForm = ({
   onChange,
   preset,
   onPresetChange,
+  edgeMode = 'physical',
 }: PageSpecFormProps): React.ReactElement => {
   const { bleed: bleedEnabled } = useEditorFeatures();
+  const paddingFields = edgeMode === 'facing' ? PADDING_FIELDS_FACING : PADDING_FIELDS_PHYSICAL;
+  const bleedFields = edgeMode === 'facing' ? BLEED_FIELDS_FACING : BLEED_FIELDS_PHYSICAL;
   const presetLabel = preset === CUSTOM_PRESET_VALUE
     ? '사용자 정의'
     : (() => {
@@ -146,7 +166,7 @@ export const PageSpecForm = ({
       <Separator />
 
       <div className="grid grid-cols-2 gap-4">
-        {PADDING_FIELDS.map((field) => (
+        {paddingFields.map((field) => (
           <div key={field.key} className="grid gap-2">
             <Label htmlFor={field.id}>{field.label}</Label>
             <UnitInput
@@ -166,7 +186,7 @@ export const PageSpecForm = ({
         <>
           <Separator />
           <div className="grid grid-cols-2 gap-4">
-            {BLEED_FIELDS.map((field) => (
+            {bleedFields.map((field) => (
               <div key={field.key} className="grid gap-2">
                 <Label htmlFor={field.id}>{field.label}</Label>
                 <UnitInput

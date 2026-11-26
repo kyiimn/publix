@@ -8,10 +8,22 @@ import { FeaturesProvider } from '../features/features-context';
 import { resolveFeatures } from '../features/features';
 
 vi.mock('./page-add-preview', () => ({
-  PageAddPreview: ({ editableWidth, columnCount }: { editableWidth: number; columnCount: number }) => (
+  PageAddPreview: ({
+    editableWidth,
+    columnCount,
+    helperNote,
+    validationError,
+  }: {
+    editableWidth: number;
+    columnCount: number;
+    helperNote?: string;
+    validationError?: string | null;
+  }) => (
     <div data-testid="page-dialog-preview">
       <span>{editableWidth}</span>
       <span>{columnCount}</span>
+      {helperNote && <span data-testid="page-dialog-helper-note">{helperNote}</span>}
+      {validationError && <span data-testid="page-dialog-validation-error">{validationError}</span>}
     </div>
   ),
 }));
@@ -334,5 +346,545 @@ describe('DocumentSpecDialog', () => {
       gap: 5,
     });
     expect(onOpenChange).toHaveBeenCalledWith(false);
+  });
+
+  it('펼침을 단면(1) → 2면(2)으로 동적 전환 시 라벨 즉시 전환, 시작 면 노출, paddingLeft/Right 1:1 보존을 검증한다', () => {
+    const origPointerEvent = window.PointerEvent;
+    if (!window.PointerEvent) {
+      (window as unknown as { PointerEvent: typeof MouseEvent }).PointerEvent = window.MouseEvent;
+    }
+    try {
+      const onSubmit = vi.fn();
+      render(
+        <FeaturesProvider features={resolveFeatures()}>
+          <UnitProvider companyUid="test-company">
+            <DocumentSpecDialog
+              open={true}
+              onOpenChange={vi.fn()}
+              defaults={{ ...baseDefaults, paddingLeft: 24, paddingRight: 12, bleedLeft: 0, bleedRight: 3, columns: [174] }}
+              spreadPages={1}
+              pageStart="right"
+              outputMode="pages"
+              onSubmit={onSubmit}
+            />
+          </UnitProvider>
+        </FeaturesProvider>,
+      );
+
+      // 초기 단면 상태: 좌측/우측 여백·도련 및 시작 면 미노출
+      expect(screen.getByLabelText('좌측 여백')).toBeTruthy();
+      expect(screen.getByLabelText('우측 여백')).toBeTruthy();
+      expect(screen.getByLabelText('좌측 도련')).toBeTruthy();
+      expect(screen.getByLabelText('우측 도련')).toBeTruthy();
+      expect(screen.queryByLabelText('시작 면')).toBeNull();
+
+      // 펼침 셀렉트를 2면으로 동적 전환
+      const spreadTrigger = screen.getByLabelText('펼침');
+      fireEvent.click(spreadTrigger);
+      const option2 = screen.getByRole('option', { name: '2면' });
+      fireEvent.pointerDown(option2);
+      fireEvent.click(option2);
+
+      expect(screen.getByLabelText('안쪽 여백')).toBeTruthy();
+      expect(screen.getByLabelText('바깥쪽 여백')).toBeTruthy();
+      expect(screen.getByLabelText('안쪽 도련')).toBeTruthy();
+      expect(screen.getByLabelText('바깥쪽 도련')).toBeTruthy();
+      expect(screen.getByLabelText('시작 면')).toBeTruthy();
+      expect(screen.getByTestId('page-dialog-helper-note').textContent).toContain(
+        '안쪽/바깥쪽 여백·도련은 오른면(1면) 기준으로 미리보기되며',
+      );
+
+      fireEvent.click(screen.getByRole('button', { name: '확인' }));
+      expect(onSubmit).toHaveBeenCalledWith(
+        expect.objectContaining({
+          spreadPages: 2,
+          pageStart: 'right',
+          paddingLeft: 24,
+          paddingRight: 12,
+          bleedLeft: 0,
+          bleedRight: 3,
+        }),
+      );
+    } finally {
+      if (origPointerEvent === undefined) {
+        delete (window as unknown as { PointerEvent?: typeof PointerEvent }).PointerEvent;
+      } else {
+        window.PointerEvent = origPointerEvent;
+      }
+    }
+  });
+});
+
+describe('인디자인 대칭 여백·도련 (PageSpecDialog & PageAddDialog)', () => {
+  it('PageSpecDialog edgeMode=facing & previewFacingSide=left 시 안쪽/바깥쪽 라벨 및 제본선 배지를 표시한다', () => {
+    render(
+      <FeaturesProvider features={resolveFeatures()}>
+        <UnitProvider companyUid="test-company">
+          <PageSpecDialog
+            open={true}
+            onOpenChange={vi.fn()}
+            edgeMode="facing"
+            previewFacingSide="left"
+            initialGeometry={{
+              width: 210,
+              height: 297,
+              paddingTop: 15,
+              paddingRight: 10,
+              paddingBottom: 15,
+              paddingLeft: 22,
+              bleedTop: 3,
+              bleedRight: 3,
+              bleedBottom: 3,
+              bleedLeft: 0,
+            }}
+            onSubmit={vi.fn()}
+          />
+        </UnitProvider>
+      </FeaturesProvider>,
+    );
+
+    expect(screen.getByLabelText('안쪽 여백')).toBeTruthy();
+    expect(screen.getByLabelText('바깥쪽 여백')).toBeTruthy();
+    expect(screen.getByLabelText('안쪽 도련')).toBeTruthy();
+    expect(screen.getByLabelText('바깥쪽 도련')).toBeTruthy();
+    expect(screen.getByTestId('page-spec-spine-badge').textContent).toContain('제본선(안쪽): 우측');
+  });
+
+  it('PageAddDialog: 2면 마스터 선택 시 착지 슬롯(왼면 vs 오른면)에 맞는 마스터 슬롯 여백·도련을 승계한다', () => {
+    const facingMaster: MasterPageData = {
+      id: 'm-facing',
+      prefix: 'B',
+      name: '양면 마스터',
+      pages: [
+        {
+          // slot 0 (왼면): L=10(outside), R=25(inside)
+          width: 210,
+          height: 297,
+          paddingTop: 15,
+          paddingRight: 25,
+          paddingBottom: 15,
+          paddingLeft: 10,
+          bleedTop: 3,
+          bleedRight: 0,
+          bleedBottom: 3,
+          bleedLeft: 3,
+          columns: [175],
+          gap: 5,
+          paragraphStyle: {},
+          textStyle: {},
+          children: [],
+        },
+        {
+          // slot 1 (오른면): L=25(inside), R=10(outside)
+          width: 210,
+          height: 297,
+          paddingTop: 15,
+          paddingRight: 10,
+          paddingBottom: 15,
+          paddingLeft: 25,
+          bleedTop: 3,
+          bleedRight: 3,
+          bleedBottom: 3,
+          bleedLeft: 0,
+          columns: [175],
+          gap: 5,
+          paragraphStyle: {},
+          textStyle: {},
+          children: [],
+        },
+      ],
+    };
+
+    const existingPage1 = {
+      id: 'p1',
+      width: 210,
+      height: 297,
+      columns: 1,
+      gap: 0,
+      paragraphStyle: {},
+      textStyle: {},
+    };
+    const existingPage2 = { ...existingPage1, id: 'p2' };
+
+    // 1면 뒤에 추가 → 2면(왼면, slot 0)
+    const onSubmitLeft = vi.fn();
+    render(
+      <FeaturesProvider features={resolveFeatures()}>
+        <UnitProvider companyUid="test-company">
+          <PageAddDialog
+            open={true}
+            onOpenChange={vi.fn()}
+            defaults={baseDefaults}
+            masters={[facingMaster]}
+            defaultMasterId="m-facing"
+            spreadPages={2}
+            pageStart="right"
+            existingPages={[existingPage1]}
+            activePageId="p1"
+            onSubmit={onSubmitLeft}
+          />
+        </UnitProvider>
+      </FeaturesProvider>,
+    );
+    fireEvent.click(screen.getByRole('button', { name: '확인' }));
+    expect(onSubmitLeft.mock.calls[0]?.[0]).toMatchObject({
+      paddingLeft: 10,
+      paddingRight: 25,
+      bleedLeft: 3,
+      bleedRight: 0,
+    });
+
+    cleanup();
+
+    // 2면 뒤에 추가 → 3면(오른면, slot 1)
+    const onSubmitRight = vi.fn();
+    render(
+      <FeaturesProvider features={resolveFeatures()}>
+        <UnitProvider companyUid="test-company">
+          <PageAddDialog
+            open={true}
+            onOpenChange={vi.fn()}
+            defaults={baseDefaults}
+            masters={[facingMaster]}
+            defaultMasterId="m-facing"
+            spreadPages={2}
+            pageStart="right"
+            existingPages={[existingPage1, existingPage2]}
+            activePageId="p2"
+            onSubmit={onSubmitRight}
+          />
+        </UnitProvider>
+      </FeaturesProvider>,
+    );
+    fireEvent.click(screen.getByRole('button', { name: '확인' }));
+    expect(onSubmitRight.mock.calls[0]?.[0]).toMatchObject({
+      paddingLeft: 25,
+      paddingRight: 10,
+      bleedLeft: 0,
+      bleedRight: 3,
+    });
+  });
+
+  it('PageAddDialog: 열린 상태에서 면번호를 동적으로 타이핑해 착지 슬롯이 바뀌어도 입력값이 초기화되지 않고 슬롯 기하만 갱신된다', () => {
+    const facingMaster: MasterPageData = {
+      id: 'm-facing-dyn',
+      prefix: 'C',
+      name: '동적 마스터',
+      pages: [
+        {
+          // slot 0 (왼면): L=10, R=25
+          width: 210,
+          height: 297,
+          paddingTop: 15,
+          paddingRight: 25,
+          paddingBottom: 15,
+          paddingLeft: 10,
+          bleedTop: 3,
+          bleedRight: 0,
+          bleedBottom: 3,
+          bleedLeft: 3,
+          columns: [175],
+          gap: 5,
+          paragraphStyle: {},
+          textStyle: {},
+          children: [],
+        },
+        {
+          // slot 1 (오른면): L=25, R=10
+          width: 210,
+          height: 297,
+          paddingTop: 15,
+          paddingRight: 10,
+          paddingBottom: 15,
+          paddingLeft: 25,
+          bleedTop: 3,
+          bleedRight: 3,
+          bleedBottom: 3,
+          bleedLeft: 0,
+          columns: [175],
+          gap: 5,
+          paragraphStyle: {},
+          textStyle: {},
+          children: [],
+        },
+      ],
+    };
+
+    const existingPage1 = {
+      id: 'p1',
+      width: 210,
+      height: 297,
+      columns: 1,
+      gap: 0,
+      paragraphStyle: {},
+      textStyle: {},
+    };
+
+    const onSubmit = vi.fn();
+    render(
+      <FeaturesProvider features={resolveFeatures()}>
+        <UnitProvider companyUid="test-company">
+          <PageAddDialog
+            open={true}
+            onOpenChange={vi.fn()}
+            defaults={baseDefaults}
+            masters={[facingMaster]}
+            defaultMasterId="m-facing-dyn"
+            spreadPages={2}
+            pageStart="right"
+            existingPages={[existingPage1]}
+            activePageId="p1"
+            onSubmit={onSubmit}
+          />
+        </UnitProvider>
+      </FeaturesProvider>,
+    );
+
+    // 섹션명 입력 후, 면번호를 '3'(오른면, slot 1)으로 동적 변경
+    const sectionInput = screen.getByLabelText('섹션명') as HTMLInputElement;
+    const pageNumInput = screen.getByLabelText('면번호') as HTMLInputElement;
+    fireEvent.change(sectionInput, { target: { value: '제3장' } });
+    fireEvent.change(pageNumInput, { target: { value: '3' } });
+
+    // 폼이 초기화되지 않고 입력값이 유지됨
+    expect(sectionInput.value).toBe('제3장');
+    expect(pageNumInput.value).toBe('3');
+
+    fireEvent.click(screen.getByRole('button', { name: '확인' }));
+    expect(onSubmit).toHaveBeenCalledWith(
+      expect.objectContaining({
+        pageNumber: 3,
+        sectionName: '제3장',
+        paddingLeft: 25,
+        paddingRight: 10,
+        bleedLeft: 0,
+        bleedRight: 3,
+      }),
+    );
+  });
+
+  it('PageAddDialog: 마스터 미사용 상태로 왼면에 추가 시 문서 기본 여백·도련을 왼면 기준으로 대칭 반전한다', () => {
+    const existingPage1 = {
+      id: 'p1',
+      width: 210,
+      height: 297,
+      columns: 1,
+      gap: 0,
+      paragraphStyle: {},
+      textStyle: {},
+    };
+
+    const onSubmit = vi.fn();
+    render(
+      <FeaturesProvider features={resolveFeatures()}>
+        <UnitProvider companyUid="test-company">
+          <PageAddDialog
+            open={true}
+            onOpenChange={vi.fn()}
+            defaults={{
+              ...baseDefaults,
+              paddingLeft: 24,
+              paddingRight: 12,
+              bleedLeft: 0,
+              bleedRight: 3,
+              columns: [174],
+            }}
+            masters={[]}
+            spreadPages={2}
+            pageStart="right"
+            existingPages={[existingPage1]}
+            activePageId="p1"
+            onSubmit={onSubmit}
+          />
+        </UnitProvider>
+      </FeaturesProvider>,
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: '확인' }));
+    // p1(1면, 오른면) 뒤 → 2면(왼면): L=12, R=24, bleedL=3, bleedR=0
+    expect(onSubmit).toHaveBeenCalledWith(
+      expect.objectContaining({
+        paddingLeft: 12,
+        paddingRight: 24,
+        bleedLeft: 3,
+        bleedRight: 0,
+      }),
+    );
+  });
+
+  it('Bug 4·5 회귀: PageSpecDialog 혼합 선택(single) 시 오른면 예시 안내+제본선 배지 동시 표시 및 DocumentSpecDialog facing 검증 문구', () => {
+    render(
+      <FeaturesProvider features={resolveFeatures()}>
+        <UnitProvider companyUid="test-company">
+          <PageSpecDialog
+            open={true}
+            onOpenChange={vi.fn()}
+            edgeMode="facing"
+            previewFacingSide="single"
+            initialGeometry={{
+              width: 210,
+              height: 297,
+              paddingTop: 15,
+              paddingRight: 10,
+              paddingBottom: 15,
+              paddingLeft: 20,
+              bleedTop: 0,
+              bleedRight: 0,
+              bleedBottom: 0,
+              bleedLeft: 0,
+            }}
+            onSubmit={vi.fn()}
+          />
+        </UnitProvider>
+      </FeaturesProvider>,
+    );
+
+    expect(screen.getByTestId('page-spec-spine-badge').textContent).toContain('제본선(안쪽): 좌측');
+    expect(screen.getByText('안쪽/바깥쪽 기준 (오른면 예시)')).toBeTruthy();
+
+    cleanup();
+
+    render(
+      <FeaturesProvider features={resolveFeatures()}>
+        <UnitProvider companyUid="test-company">
+          <DocumentSpecDialog
+            open={true}
+            onOpenChange={vi.fn()}
+            defaults={{ ...baseDefaults, width: 100, paddingLeft: 60, paddingRight: 50 }}
+            spreadPages={2}
+            pageStart="right"
+            outputMode="spreads"
+            onSubmit={vi.fn()}
+          />
+        </UnitProvider>
+      </FeaturesProvider>,
+    );
+
+    expect(screen.getByTestId('page-dialog-validation-error').textContent).toBe(
+      '안쪽/바깥쪽 여백의 합이 지면 폭보다 큽니다.',
+    );
+  });
+
+  it('PageAddDialog: 면번호 입력 후 취소 → 재열림 시 초기 착지 슬롯(2면 왼면) 기하로 즉시 복원된다', () => {
+    const facingMaster: MasterPageData = {
+      id: 'm-reopen',
+      prefix: 'D',
+      name: '재열림',
+      pages: [
+        {
+          width: 210,
+          height: 297,
+          paddingTop: 15,
+          paddingRight: 25,
+          paddingBottom: 15,
+          paddingLeft: 10,
+          bleedTop: 3,
+          bleedRight: 0,
+          bleedBottom: 3,
+          bleedLeft: 3,
+          columns: [175],
+          gap: 5,
+          paragraphStyle: {},
+          textStyle: {},
+          children: [],
+        },
+        {
+          width: 210,
+          height: 297,
+          paddingTop: 15,
+          paddingRight: 10,
+          paddingBottom: 15,
+          paddingLeft: 25,
+          bleedTop: 3,
+          bleedRight: 3,
+          bleedBottom: 3,
+          bleedLeft: 0,
+          columns: [175],
+          gap: 5,
+          paragraphStyle: {},
+          textStyle: {},
+          children: [],
+        },
+      ],
+    };
+    const existingPage1 = {
+      id: 'p1',
+      width: 210,
+      height: 297,
+      columns: 1,
+      gap: 0,
+      paragraphStyle: {},
+      textStyle: {},
+    };
+    const onSubmit = vi.fn();
+    const onOpenChange = vi.fn();
+    const { rerender } = render(
+      <FeaturesProvider features={resolveFeatures()}>
+        <UnitProvider companyUid="test-company">
+          <PageAddDialog
+            open={true}
+            onOpenChange={onOpenChange}
+            defaults={baseDefaults}
+            masters={[facingMaster]}
+            defaultMasterId="m-reopen"
+            spreadPages={2}
+            pageStart="right"
+            existingPages={[existingPage1]}
+            activePageId="p1"
+            onSubmit={onSubmit}
+          />
+        </UnitProvider>
+      </FeaturesProvider>,
+    );
+
+    // 면번호 '3'(오른면) 입력 후 취소(close)
+    fireEvent.change(screen.getByLabelText('면번호'), { target: { value: '3' } });
+    rerender(
+      <FeaturesProvider features={resolveFeatures()}>
+        <UnitProvider companyUid="test-company">
+          <PageAddDialog
+            open={false}
+            onOpenChange={onOpenChange}
+            defaults={baseDefaults}
+            masters={[facingMaster]}
+            defaultMasterId="m-reopen"
+            spreadPages={2}
+            pageStart="right"
+            existingPages={[existingPage1]}
+            activePageId="p1"
+            onSubmit={onSubmit}
+          />
+        </UnitProvider>
+      </FeaturesProvider>,
+    );
+    // 재열림 → 초기 착지 슬롯(2면 왼면, slot 0: L=10, R=25)으로 복원
+    rerender(
+      <FeaturesProvider features={resolveFeatures()}>
+        <UnitProvider companyUid="test-company">
+          <PageAddDialog
+            open={true}
+            onOpenChange={onOpenChange}
+            defaults={baseDefaults}
+            masters={[facingMaster]}
+            defaultMasterId="m-reopen"
+            spreadPages={2}
+            pageStart="right"
+            existingPages={[existingPage1]}
+            activePageId="p1"
+            onSubmit={onSubmit}
+          />
+        </UnitProvider>
+      </FeaturesProvider>,
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: '확인' }));
+    expect(onSubmit).toHaveBeenCalledWith(
+      expect.objectContaining({
+        paddingLeft: 10,
+        paddingRight: 25,
+        bleedLeft: 3,
+        bleedRight: 0,
+      }),
+    );
   });
 });

@@ -1735,4 +1735,156 @@ describe("applyLayoutOps — master & section ops", () => {
     expect(addedPage?.pageNumber).toBeUndefined();
     expect(addedPage?.sectionName).toBeUndefined();
   });
+
+  it("page.setProps로 spreadPages: 2 전환 및 여백 수정 시 대칭 동기화와 marginOverridden을 반영한다", () => {
+    const doc: DocumentData = {
+      id: "doc-spread-ops",
+      width: 210,
+      height: 297,
+      paddingTop: 15,
+      paddingRight: 10,
+      paddingBottom: 15,
+      paddingLeft: 20,
+      columns: 2,
+      gap: 5,
+      spreadPages: 1,
+      pageStart: "right",
+      paragraphStyle: {},
+      textStyle: {},
+      masters: [
+        {
+          id: "m-1",
+          prefix: "A",
+          name: "기본",
+          pages: [
+            {
+              id: "m-slot-0",
+              width: 210,
+              height: 297,
+              paddingTop: 15,
+              paddingRight: 10,
+              paddingBottom: 15,
+              paddingLeft: 20,
+              columns: 2,
+              gap: 5,
+              paragraphStyle: {},
+              textStyle: {},
+              children: [],
+            },
+          ],
+        },
+      ],
+      pages: [
+        {
+          id: "page-1",
+          width: 210,
+          height: 297,
+          paddingTop: 15,
+          paddingRight: 10,
+          paddingBottom: 15,
+          paddingLeft: 20,
+          columns: 2,
+          gap: 5,
+          paragraphStyle: {},
+          textStyle: {},
+          masterId: "m-1",
+          children: [],
+        },
+        {
+          id: "page-2",
+          width: 210,
+          height: 297,
+          paddingTop: 15,
+          paddingRight: 10,
+          paddingBottom: 15,
+          paddingLeft: 20,
+          columns: 2,
+          gap: 5,
+          paragraphStyle: {},
+          textStyle: {},
+          children: [],
+        },
+      ],
+    };
+
+    const rectSpy = vi
+      .spyOn(HTMLElement.prototype, "getBoundingClientRect")
+      .mockReturnValue({
+        x: 0,
+        y: 0,
+        top: 0,
+        left: 0,
+        right: 378,
+        bottom: 378,
+        width: 378,
+        height: 378,
+        toJSON: () => ({}),
+      } as DOMRect);
+    const root = new LayoutDocumentElement();
+    root.data = doc;
+    document.body.appendChild(root);
+    try {
+      const deps: ApplyOpsDeps = {
+        element: root,
+        manager: root.editManager,
+        pushSnapshot: vi.fn((): string | null => "h-spread-1"),
+        isRestoring: (): boolean => false,
+        focusedTextFrameId: null,
+        revision: 1,
+        getRevision: (): number => 2,
+        ensureMounted: vi.fn(),
+      };
+
+      const res = applyLayoutOps(
+        deps,
+        [
+          {
+            op: "page.setProps",
+            id: "page-1",
+            spreadPages: 2,
+            paddingLeft: 28,
+          },
+        ],
+        "2면 펼침 전환 및 안쪽 여백 수정",
+        "ag_test",
+      );
+
+      expect(res).toMatchObject({ ok: true });
+      expect(deps.element.data.spreadPages).toBe(2);
+      // page-1 (오른면, 마스터 연결 + 여백 수정): paddingLeft=28, marginOverridden=true
+      expect(deps.element.items[0]?.data.paddingLeft).toBe(28);
+      expect(deps.element.items[0]?.data.marginOverridden).toBe(true);
+      // page-2 (왼면, 독립 페이지): 단면(L=20, R=10) → 왼면(L=10, R=20) 자동 대칭
+      expect(deps.element.items[1]?.data.paddingLeft).toBe(10);
+      expect(deps.element.items[1]?.data.paddingRight).toBe(20);
+
+      // pageNumber만 2로 변경(오른면 → 왼면) 시에도 syncDocumentSpreadMargins 실행
+      const res2 = applyLayoutOps(
+        deps,
+        [{ op: "page.setProps", id: "page-1", pageNumber: 2 }],
+        "면번호 변경으로 오른면→왼면 전환",
+        "ag_test",
+      );
+      expect(res2).toMatchObject({ ok: true });
+      expect(deps.element.items[0]?.data.paddingLeft).toBe(10);
+      expect(deps.element.items[0]?.data.paddingRight).toBe(28);
+
+      // page-2(왼면)에서 spreadPages: 1 → 2 전환과 paddingLeft/Right 수정을 동시 수행해도 명시 수정한 여백이 뒤집히지 않음
+      const res3 = applyLayoutOps(
+        deps,
+        [
+          { op: "page.setProps", id: "page-2", spreadPages: 1 },
+          { op: "page.setProps", id: "page-2", spreadPages: 2, paddingLeft: 28, paddingRight: 10 },
+        ],
+        "단면→2면 전환과 왼면 여백 동시 수정",
+        "ag_test",
+      );
+      expect(res3).toMatchObject({ ok: true });
+      expect(deps.element.items[1]?.data.paddingLeft).toBe(28);
+      expect(deps.element.items[1]?.data.paddingRight).toBe(10);
+    } finally {
+      root.remove();
+      rectSpy.mockRestore();
+    }
+  });
 });

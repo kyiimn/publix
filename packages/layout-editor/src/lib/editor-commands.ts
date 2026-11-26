@@ -26,6 +26,7 @@ import {
   resolvePageSlotPos,
   resolveProjectedHierarchyFromElement,
   setPageSectionName,
+  syncDocumentSpreadMargins,
   type DocumentData,
   type EditManager,
 } from "layout-element/react";
@@ -1589,6 +1590,8 @@ export const applyLayoutOps = (
   const deletedIds: string[] = [];
   const placedFrames: LayoutFrameElement[] = [];
   let docPatch: Pick<PageSetPropsOp, "pageStart" | "spreadPages"> = {};
+  let pageNumberChanged = false;
+  const explicitlyEditedMarginPageIds = new Set<string>();
 
   // Pre-batch snapshot for atomic rollback.
   const before = readPageDataFlushed(deps.element);
@@ -1835,6 +1838,14 @@ export const applyLayoutOps = (
           inverseOps.unshift(inversePage);
 
           page.engine?.ensureCommitted();
+          const paddingEdited =
+            op.paddingTop !== undefined ||
+            op.paddingRight !== undefined ||
+            op.paddingBottom !== undefined ||
+            op.paddingLeft !== undefined;
+          if (paddingEdited) {
+            explicitlyEditedMarginPageIds.add(op.id);
+          }
           page.data = {
             ...page.data,
             ...(op.width !== undefined && { width: op.width }),
@@ -1846,7 +1857,11 @@ export const applyLayoutOps = (
             ...(op.paddingBottom !== undefined && { paddingBottom: op.paddingBottom }),
             ...(op.paddingLeft !== undefined && { paddingLeft: op.paddingLeft }),
             ...(op.pageNumber !== undefined && { pageNumber: op.pageNumber }),
+            ...(paddingEdited && page.data.masterId !== undefined && { marginOverridden: true }),
           };
+          if (op.pageNumber !== undefined && op.pageNumber !== prior.pageNumber) {
+            pageNumberChanged = true;
+          }
           if (op.pageStart !== undefined) docPatch = { ...docPatch, pageStart: op.pageStart };
           if (op.spreadPages !== undefined) docPatch = { ...docPatch, spreadPages: op.spreadPages };
           break;
@@ -2284,13 +2299,22 @@ export const applyLayoutOps = (
       }
     }
 
-    if (firstFailure === null && (docPatch.pageStart !== undefined || docPatch.spreadPages !== undefined)) {
+    if (
+      firstFailure === null &&
+      (docPatch.pageStart !== undefined || docPatch.spreadPages !== undefined || pageNumberChanged)
+    ) {
       const current = readPageDataFlushed(deps.element);
-      deps.element.data = {
+      const nextDoc: DocumentData = {
         ...current,
         ...(docPatch.pageStart !== undefined && { pageStart: docPatch.pageStart }),
         ...(docPatch.spreadPages !== undefined && { spreadPages: docPatch.spreadPages }),
       };
+      deps.element.data = syncDocumentSpreadMargins(before, nextDoc, {
+        syncDocumentToggleToPages: true,
+        ...(explicitlyEditedMarginPageIds.size > 0 && {
+          skipPageIds: explicitlyEditedMarginPageIds,
+        }),
+      });
     }
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);

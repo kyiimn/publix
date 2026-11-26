@@ -11,23 +11,6 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from '@publix/ui';
-import {
-  LayoutDocument,
-  LayoutProvider,
-  EditManager,
-  genUUID,
-  type LayoutDocumentElement,
-  type LayoutPageElement,
-  type LayoutTextFrameElement,
-  type LayoutImageElement,
-  type DocumentData,
-  type ParagraphStyle,
-  type PlaceGunItem,
-  type TextStyle,
-  type FramePosition,
-  type EditManagerEvent,
-  type FrameData,
-} from 'layout-element/react';
 import { ColorRegistry, FontLoader, LayoutFrameElement } from 'layout-element';
 import { readPageDataFlushed } from '../lib/read-page-data';
 import { createLogger, ErrorCode } from '@publix/core';
@@ -75,7 +58,12 @@ import {
   type PageData,
 } from './page/page-edit-ops';
 import {
+  EditManager,
+  LayoutDocument,
+  LayoutProvider,
   applyMasterToPages,
+  applyPageSpecToMaster,
+  applyPageSpecToPages,
   buildMasterEditViewData,
   buildRowTable,
   collectDescendantMasterIds,
@@ -85,6 +73,7 @@ import {
   detachAllMasterFramesOnPage,
   detachMasterFrameOnPage,
   duplicateMasterPage,
+  genUUID,
   hasOverridableMasterFramesOnPage,
   hasOverriddenMasterFramesOnPage,
   mergeMasterCanvasData,
@@ -92,12 +81,28 @@ import {
   overrideMasterFrameOnPage,
   reapplyMasterPreservingContent,
   removeMasterLocalOverrides,
+  resolveMasterSpecTargetContext,
   resolvePageSlotPos,
   resolvePageSlotPosMap,
+  resolvePageSpecTargetContext,
   setPageSectionName,
   suggestNextMasterPrefix,
+  syncDocumentSpreadMargins,
   updateMasterPage,
+  type DocumentData,
+  type EdgeMode,
+  type EditManagerEvent,
+  type FacingSide,
+  type FrameData,
+  type FramePosition,
+  type LayoutDocumentElement,
+  type LayoutImageElement,
+  type LayoutPageElement,
+  type LayoutTextFrameElement,
   type MasterPageData,
+  type ParagraphStyle,
+  type PlaceGunItem,
+  type TextStyle,
 } from 'layout-element/react';
 import { EditorSidebar, PlaceGunPanel, type EditorSidebarHandle, type PagePaneProps } from './pane';
 import { ZoomBar, type ZoomMode } from './toolbar/zoom-bar';
@@ -528,6 +533,7 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
   const [documentSpecDefaults, setDocumentSpecDefaults] = React.useState<PageAddDefaults | null>(null);
   /** 문서 규격 다이얼로그의 펼침면·출력 모드 초기값 (열릴 때 flush하여 채운다). */
   const [documentSpecSpreadPages, setDocumentSpecSpreadPages] = React.useState(1);
+  const [documentSpecPageStart, setDocumentSpecPageStart] = React.useState<'left' | 'right'>('right');
   const [documentSpecOutputMode, setDocumentSpecOutputMode] = React.useState<'pages' | 'spreads'>('pages');
   /** 단일 페이지 번호 수정 대상 (id·현재 번호·최소 허용 번호). */
   const [pageNumberTarget, setPageNumberTarget] = React.useState<PageNumberSingleTarget | null>(null);
@@ -537,6 +543,8 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
         kind: 'pages';
         pageIds: string[];
         initialGeometry: PageGeometrySpec;
+        edgeMode: EdgeMode;
+        previewFacingSide: FacingSide;
         previewColumns: number[];
         previewGap: number;
         previewTextStyle: TextStyle;
@@ -550,6 +558,8 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
         applyToAllLabel?: string;
         defaultApplyToAll?: boolean;
         initialGeometry: PageGeometrySpec;
+        edgeMode: EdgeMode;
+        previewFacingSide: FacingSide;
         previewColumns: number[];
         previewGap: number;
         previewTextStyle: TextStyle;
@@ -2234,6 +2244,7 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
   const commitDocument = React.useCallback((nextDoc: DocumentData): void => {
     const element = layoutPageRef.current;
     if (!element) return;
+    documentDataRef.current = nextDoc;
     const viewDoc = projectDocumentForElement(nextDoc);
     applyProgressiveRendering(element, viewDoc);
     element.data = viewDoc;
@@ -2261,7 +2272,8 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
       commitDocument({ ...current, masters: nextMasters });
       return;
     }
-    commitDocument({ ...current, pages: nextPages });
+    const syncedDoc = syncDocumentSpreadMargins(current, { ...current, pages: nextPages });
+    commitDocument(syncedDoc);
   }, [readMergedDocumentData, commitDocument]);
 
   const handleEnterMasterEdit = React.useCallback((masterId: string): void => {
@@ -2697,12 +2709,11 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
     const element = layoutPageRef.current;
     if (!element || pageIds.length === 0) return;
     const current = readElementDataSafe(element);
-    const pages = current.pages ?? [];
+    const ctx = resolvePageSpecTargetContext(current, pageIds);
+    if (!ctx) return;
+    const first = ctx.targetPage;
     const targetSet = new Set(pageIds);
-    const first = pages.find((p) => p.id !== undefined && targetSet.has(p.id));
-    if (!first) return;
-    const listItems = toPageListItems(pages);
-    const label = listItems
+    const label = toPageListItems(current.pages ?? [])
       .filter((item) => targetSet.has(item.id))
       .map((item) => `${item.pageNumber}면`)
       .join(', ');
@@ -2716,18 +2727,9 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
     setPageSpecTarget({
       kind: 'pages',
       pageIds: [...pageIds],
-      initialGeometry: {
-        width: first.width,
-        height: first.height,
-        paddingTop: first.paddingTop ?? 0,
-        paddingRight: first.paddingRight ?? 0,
-        paddingBottom: first.paddingBottom ?? 0,
-        paddingLeft: first.paddingLeft ?? 0,
-        bleedTop: first.bleedTop ?? 0,
-        bleedRight: first.bleedRight ?? 0,
-        bleedBottom: first.bleedBottom ?? 0,
-        bleedLeft: first.bleedLeft ?? 0,
-      },
+      edgeMode: ctx.edgeMode,
+      previewFacingSide: ctx.previewFacingSide,
+      initialGeometry: ctx.initialGeometry,
       previewColumns: cols,
       previewGap: Array.isArray(first.gap) ? (first.gap[0] ?? 0) : first.gap,
       previewTextStyle: first.textStyle ?? current.textStyle ?? {},
@@ -2738,10 +2740,9 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
 
   const handleEditMasterSpec = React.useCallback((masterId: string, slotIndex?: number): void => {
     const current = layoutPageRef.current ? readMergedDocumentData(layoutPageRef.current) : pageData;
-    const master = (current.masters ?? []).find((m) => m.id === masterId);
-    const resolvedIdx = slotIndex !== undefined && master?.pages[slotIndex] !== undefined ? slotIndex : 0;
-    const slot = master?.pages[resolvedIdx] ?? master?.pages[0];
-    if (!master || !slot) return;
+    const ctx = resolveMasterSpecTargetContext(current, masterId, slotIndex);
+    if (!ctx) return;
+    const { master, resolvedSlotIndex, targetPage: slot } = ctx;
     const cols = Array.isArray(slot.columns)
       ? slot.columns
       : computeEqualColumnWidths(
@@ -2750,77 +2751,44 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
           Array.isArray(slot.gap) ? (slot.gap[0] ?? 0) : slot.gap,
         );
     const isMultiSlot = master.pages.length > 1;
-    const slotSide = slotIndex !== undefined ? formatMasterSlotSuffix(master.pages.length, resolvedIdx) : '';
+    const slotSideLabel = slotIndex !== undefined ? formatMasterSlotSuffix(master.pages.length, resolvedSlotIndex) : '';
     setPageSpecTarget({
       kind: 'master',
       masterId,
-      ...(slotIndex !== undefined && { slotIndex: resolvedIdx }),
+      ...(slotIndex !== undefined && { slotIndex: resolvedSlotIndex }),
       ...(isMultiSlot && {
         applyToAllLabel: '마스터의 모든 면에 동일 적용',
         defaultApplyToAll: slotIndex === undefined,
       }),
-      initialGeometry: {
-        width: slot.width,
-        height: slot.height,
-        paddingTop: slot.paddingTop ?? 0,
-        paddingRight: slot.paddingRight ?? 0,
-        paddingBottom: slot.paddingBottom ?? 0,
-        paddingLeft: slot.paddingLeft ?? 0,
-        bleedTop: slot.bleedTop ?? 0,
-        bleedRight: slot.bleedRight ?? 0,
-        bleedBottom: slot.bleedBottom ?? 0,
-        bleedLeft: slot.bleedLeft ?? 0,
-      },
+      edgeMode: ctx.edgeMode,
+      previewFacingSide: ctx.previewFacingSide,
+      initialGeometry: ctx.initialGeometry,
       previewColumns: cols,
       previewGap: Array.isArray(slot.gap) ? (slot.gap[0] ?? 0) : slot.gap,
       previewTextStyle: slot.textStyle ?? current.textStyle ?? {},
       previewParagraphStyle: slot.paragraphStyle ?? current.paragraphStyle ?? {},
-      targetLabel: `마스터 ${master.prefix}-${master.name}${slotSide}`,
+      targetLabel: `마스터 ${master.prefix}-${master.name}${slotSideLabel}`,
     });
   }, [readMergedDocumentData, pageData]);
 
   const handlePageSpecConfirm = React.useCallback((spec: PageGeometrySpec, applyToAll?: boolean): void => {
     if (!pageSpecTarget) return;
-    const applyGeometry = (page: PageData): PageData => {
-      const { bleedTop: _bt, bleedRight: _br, bleedBottom: _bb, bleedLeft: _bl, ...rest } = page;
-      return {
-        ...rest,
-        width: spec.width,
-        height: spec.height,
-        paddingTop: spec.paddingTop,
-        paddingRight: spec.paddingRight,
-        paddingBottom: spec.paddingBottom,
-        paddingLeft: spec.paddingLeft,
-        ...(spec.bleedTop > 0 && { bleedTop: spec.bleedTop }),
-        ...(spec.bleedRight > 0 && { bleedRight: spec.bleedRight }),
-        ...(spec.bleedBottom > 0 && { bleedBottom: spec.bleedBottom }),
-        ...(spec.bleedLeft > 0 && { bleedLeft: spec.bleedLeft }),
-      };
-    };
-
     if (pageSpecTarget.kind === 'pages') {
       const element = layoutPageRef.current;
       if (!element) return;
       const current = readElementDataSafe(element);
-      const targetSet = new Set(pageSpecTarget.pageIds);
-      const nextPages = (current.pages ?? []).map((p) =>
-        p.id !== undefined && targetSet.has(p.id) ? applyGeometry(p) : p,
-      );
+      const nextPages = applyPageSpecToPages(current, pageSpecTarget.pageIds, spec, pageSpecTarget.edgeMode);
       commitPages(nextPages);
     } else {
       const current = layoutPageRef.current ? readMergedDocumentData(layoutPageRef.current) : pageData;
-      const applyAllSlots = applyToAll === true || pageSpecTarget.slotIndex === undefined;
-      const nextMasters = (current.masters ?? []).map((m) =>
-        m.id === pageSpecTarget.masterId
-          ? {
-              ...m,
-              pages: m.pages.map((slot, idx) =>
-                applyAllSlots || idx === pageSpecTarget.slotIndex ? applyGeometry(slot) : slot,
-              ),
-            }
-          : m,
-      );
-      commitDocument({ ...current, masters: nextMasters });
+      const nextDoc = applyPageSpecToMaster(current, {
+        masterId: pageSpecTarget.masterId,
+        ...(pageSpecTarget.slotIndex !== undefined && { slotIndex: pageSpecTarget.slotIndex }),
+        ...(applyToAll !== undefined && { applyToAll }),
+        spec,
+        edgeMode: pageSpecTarget.edgeMode,
+      });
+      commitDocument(nextDoc);
     }
   }, [pageSpecTarget, readElementDataSafe, readMergedDocumentData, pageData, commitPages, commitDocument]);
 
@@ -2829,6 +2797,7 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
     const current = element ? readMergedDocumentData(element) : pageData;
     setDocumentSpecDefaults(buildPageAddDefaults(current));
     setDocumentSpecSpreadPages(current.spreadPages ?? 1);
+    setDocumentSpecPageStart(current.pageStart ?? 'right');
     setDocumentSpecOutputMode(current.outputMode ?? 'pages');
     setDocumentSpecOpen(true);
   }, [readMergedDocumentData, pageData]);
@@ -2852,11 +2821,13 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
       columns: spec.columns,
       gap: spec.gap,
       spreadPages: spec.spreadPages,
+      pageStart: spec.pageStart,
       outputMode: spec.outputMode,
       paragraphStyle: spec.paragraphStyle,
       textStyle: spec.textStyle,
     };
-    commitDocument(nextDoc);
+    const synced = syncDocumentSpreadMargins(current, nextDoc, { syncDocumentToggleToPages: true });
+    commitDocument(synced);
   }, [readMergedDocumentData, pageData, commitDocument]);
 
   // 페이지 추가·이동 후 focusPages에 반영되면 포커스·스크롤을 1회 수행한다.
@@ -3337,6 +3308,10 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
                 defaults={pageAddDefaults ?? fallbackAddDefaults}
                 masters={pageData.masters ?? []}
                 {...(pageData.defaultMasterId !== undefined && { defaultMasterId: pageData.defaultMasterId })}
+                spreadPages={pageData.spreadPages ?? 1}
+                pageStart={pageData.pageStart ?? 'right'}
+                existingPages={pageData.pages ?? []}
+                activePageId={activePageId}
                 onSubmit={handleAddPage}
               />
             )}
@@ -3347,6 +3322,7 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
                 onOpenChange={setDocumentSpecOpen}
                 defaults={documentSpecDefaults ?? fallbackAddDefaults}
                 spreadPages={documentSpecSpreadPages}
+                pageStart={documentSpecPageStart}
                 outputMode={documentSpecOutputMode}
                 onSubmit={handleDocumentSpecConfirm}
               />
@@ -3360,6 +3336,8 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
                 }}
                 initialGeometry={pageSpecTarget.initialGeometry}
                 targetLabel={pageSpecTarget.targetLabel}
+                edgeMode={pageSpecTarget.edgeMode}
+                previewFacingSide={pageSpecTarget.previewFacingSide}
                 {...(pageSpecTarget.kind === 'master' && pageSpecTarget.applyToAllLabel !== undefined && {
                   applyToAllLabel: pageSpecTarget.applyToAllLabel,
                   defaultApplyToAll: pageSpecTarget.defaultApplyToAll,
@@ -3422,77 +3400,20 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
                       });
                       commitDocument(created.doc);
                     } else {
-                      // MasterPageDialog는 단·텍스트 스타일·이름·면구성만 편집하므로
-                      // 기존 슬롯별 용지 크기·여백·도련(좌/우 대칭 여백 등)이 덮어쓰이지 않도록 보존한다.
                       const updated = updateMasterPage(current, masterDialogState.masterId, {
                         prefix: result.prefix,
                         name: result.name,
                         basedOnMasterId: result.basedOnMasterId,
                         pageCount: result.pageCount,
-                        geometry: result.geometry,
+                        geometry: {
+                          columns: result.geometry.columns,
+                          gap: result.geometry.gap,
+                        },
                         ...(result.textStyle !== undefined && { textStyle: result.textStyle }),
                         ...(result.paragraphStyle !== undefined && { paragraphStyle: result.paragraphStyle }),
-                        syncConnectedPages: false,
+                        syncConnectedPages: result.syncConnectedPages,
                       });
-                      const prevSlots = editingMaster?.pages ?? [];
-                      const preservedMasters = (updated.masters ?? []).map((m) => {
-                        if (m.id !== masterDialogState.masterId) return m;
-                        return {
-                          ...m,
-                          pages: m.pages.map((slot, idx) => {
-                            const orig = prevSlots[idx];
-                            if (!orig) return slot;
-                            return {
-                              ...slot,
-                              width: orig.width,
-                              height: orig.height,
-                              ...(orig.paddingTop !== undefined && { paddingTop: orig.paddingTop }),
-                              ...(orig.paddingRight !== undefined && { paddingRight: orig.paddingRight }),
-                              ...(orig.paddingBottom !== undefined && { paddingBottom: orig.paddingBottom }),
-                              ...(orig.paddingLeft !== undefined && { paddingLeft: orig.paddingLeft }),
-                              ...(orig.bleedTop !== undefined && { bleedTop: orig.bleedTop }),
-                              ...(orig.bleedRight !== undefined && { bleedRight: orig.bleedRight }),
-                              ...(orig.bleedBottom !== undefined && { bleedBottom: orig.bleedBottom }),
-                              ...(orig.bleedLeft !== undefined && { bleedLeft: orig.bleedLeft }),
-                            };
-                          }),
-                        };
-                      });
-                      let nextDoc: DocumentData = { ...updated, masters: preservedMasters };
-                      if (result.syncConnectedPages && nextDoc.pages) {
-                        const targetMaster = preservedMasters.find((m) => m.id === masterDialogState.masterId);
-                        if (targetMaster) {
-                          const affectedMasterIds = collectDescendantMasterIds(preservedMasters, masterDialogState.masterId);
-                          const slotMap = resolvePageSlotPosMap(nextDoc);
-                          nextDoc = {
-                            ...nextDoc,
-                            pages: nextDoc.pages.map((p) => {
-                              if (!p.masterId || !affectedMasterIds.has(p.masterId)) return p;
-                              const slotPos = slotMap.get(p.id ?? '') ?? 0;
-                              const matchedSlot = targetMaster.pages[slotPos] ?? targetMaster.pages[0];
-                              if (!matchedSlot) return p;
-                              return {
-                                ...p,
-                                width: matchedSlot.width,
-                                height: matchedSlot.height,
-                                columns: matchedSlot.columns,
-                                gap: matchedSlot.gap,
-                                ...(matchedSlot.paddingTop !== undefined && { paddingTop: matchedSlot.paddingTop }),
-                                ...(matchedSlot.paddingRight !== undefined && { paddingRight: matchedSlot.paddingRight }),
-                                ...(matchedSlot.paddingBottom !== undefined && { paddingBottom: matchedSlot.paddingBottom }),
-                                ...(matchedSlot.paddingLeft !== undefined && { paddingLeft: matchedSlot.paddingLeft }),
-                                ...(matchedSlot.bleedTop !== undefined && { bleedTop: matchedSlot.bleedTop }),
-                                ...(matchedSlot.bleedRight !== undefined && { bleedRight: matchedSlot.bleedRight }),
-                                ...(matchedSlot.bleedBottom !== undefined && { bleedBottom: matchedSlot.bleedBottom }),
-                                ...(matchedSlot.bleedLeft !== undefined && { bleedLeft: matchedSlot.bleedLeft }),
-                                ...(matchedSlot.textStyle !== undefined && { textStyle: matchedSlot.textStyle }),
-                                ...(matchedSlot.paragraphStyle !== undefined && { paragraphStyle: matchedSlot.paragraphStyle }),
-                              };
-                            }),
-                          };
-                        }
-                      }
-                      commitDocument(nextDoc);
+                      commitDocument(updated);
                     }
                   }}
                 />

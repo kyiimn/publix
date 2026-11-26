@@ -1573,20 +1573,25 @@ grep -rn "PageInfo\|pageInfo\|mediaUid" packages/layout-editor/src
 | `PageSpecDialog` 제목에 대상 면(일반 `N면` / 마스터 `왼면·오른면`·`N면`) 표기 | `page-spec-dialog.tsx` (`DialogTitle`), `layout-editor.tsx` (`formatMasterSlotSuffix`) | `page-add-dialog.test.tsx` 통과 |
 | 3면·4면 이상 다면 마스터 지원 및 슬롯 표기 일반화 | `master-ops.ts`, `master-page-dialog.tsx`, `layout-editor.tsx` | `master-page.test.ts`, `master-page-dialog.test.tsx` 통과 |
 
-### 19.3 미구현 설계 과제: 페이지 이동·재정렬 시 여백(`paddingLeft`/`paddingRight`) 처리 및 InDesign 비교
+### 19.3 미구현 설계 과제: 인디자인 표준 `안쪽/바깥쪽` 여백·도련 및 페이지 이동 시 대칭 동기화
 
 > [!NOTE]
-> 본 항목은 현황 분석 및 향후 설계 기록으로, **현재 세션에서는 코드를 구현하지 않고 문서화만 수행**했다.
+> 본 항목은 확정된 방향성 요약이며, 그린필드 에이전트가 즉시 구현에 착수할 수 있는 **상세 설계·구현 명세서**는 동일 경로의 [DTP_INDESIGN_MARGIN_BLEED_DESIGN.md](file:///home/kyiimn/Projects/publix/docs/DTP_INDESIGN_MARGIN_BLEED_DESIGN.md)에 별도 분리 작성되었다.
 
 1. **현재 동작 및 한계**
    - 마스터 투영 프레임(`FrameData`)은 `PageData`에 저장되지 않고 매 레이아웃마다 `DocumentEngine`이 `resolvePageSlotPosMap`으로 현재 `slotPos`를 계산해 동적 투영하므로, 페이지 삽입·삭제·드래그 이동으로 `왼면 ↔ 오른면`이 바뀌면 투영 요소(쪽번호·머리글 등)는 **자동으로 새 슬롯에 맞춰 전환**된다.
-   - 반면 `paddingLeft`·`paddingRight`·`width`·`height`·`columns`·`gap`은 `PageData`가 **절대 방향(좌/우) 값 복사**로 보유한다. 페이지 구조 연산(`handleReorderPages`, `insertPage`, `removePages`)은 `pages` 배열 순서와 `pageNumber`만 갱신하므로, 양면 마스터의 좌/우 제본 여백이 서로 다를 때 페이지 위치 이동만으로는 `paddingLeft`/`paddingRight`가 자동 갱신되지 않는다(수동으로 `내용 유지한 채 마스터 레이아웃 재적용`을 실행해야 새 `slotPos` 여백이 반영됨).
-2. **Adobe InDesign의 처리 방식**
-   - **여백 모델(`Inside / Outside`)**: 양면(`Facing Pages`) 문서에서 여백은 물리적 좌/우(`Left/Right`)가 아니라 제본선 기준 **`Inside(안쪽) / Outside(바깥쪽)`**으로 정의되므로, 페이지가 왼면↔오른면으로 이동하면 개별 수정된 페이지조차 제본 여백이 자동으로 대칭 반전된다.
-   - **상속과 로컬 오버라이드**: `Margins and Columns`를 개별 수정하지 않은 페이지는 마스터 슬롯 여백을 계속 상속해 이동 후 새 슬롯 여백을 따르며, 직접 수정한 페이지만 로컬 여백 오버라이드 상태로 유지된다(`Apply Parent`로 재적용, 필요 시 `Adjust Layout`으로 프레임 좌표 보정).
-3. **향후 개선 방향**
-   - **방안 A (구조 연산 시 슬롯 여백 동기화)**: `masterId`가 연결된 페이지는 추가·삭제·이동으로 `slotPos`가 바뀔 때 새 슬롯(`pickMasterSlotPage`)의 `padding*`·`bleed*`를 자동 동기화(수동 `PageSpecDialog` 수정 페이지 보호용 로컬 오버라이드 플래그 병행 검토).
-   - **방안 B (`Inside / Outside` 모델 검토)**: 장기적으로 제본선 기준 여백 표현 도입 검토.
+   - 반면 `paddingLeft`·`paddingRight`·`bleedLeft`·`bleedRight`는 `PageData`가 **물리적 절대 방향(좌/우) 값 복사**로 보유하며, 다이얼로그 UI(`PageSpecForm`)도 `spreadPages`와 무관하게 항상 `좌측/우측`으로만 입력받는다. 이로 인해 페이지 추가·삭제·이동·면번호 수정·다중 페이지 규격 편집 시 좌/우 여백과 도련이 자동 대칭 반전되지 않는다.
+2. **확정된 Adobe InDesign 표준 룰 (`publix` 기준)**
+   - **선택적 전환 (`spreadPages` 기준)**:
+     - `spreadPages === 1` (단면): **좌측 / 우측** 여백 및 도련 활성화
+     - `spreadPages >= 2` (양면 이상): **안쪽(Inside) / 바깥쪽(Outside)** 여백 및 도련 활성화
+     - 펼침 전환 시 값은 손실 없이 1:1 매핑된다 (`좌측 ↔ 안쪽`, `우측 ↔ 바깥쪽` — 1면이 오른면 기준인 인디자인 표준과 동일).
+   - **제본선(Spine) 기준 대칭 판정 (3면 이상 포함)**:
+     - 3면 이상 스프레드라도 중간 면 양쪽을 모두 `안쪽`으로 두지 않으며, 인디자인과 동일하게 각 면은 제본선 기준 **왼면(Verso: `우측=안쪽, 좌측=바깥쪽`)** 또는 **오른면(Recto: `좌측=안쪽, 우측=바깥쪽`)** 중 하나로 판정한다(`spreadPages === 2`이면 `pos 0 = 왼면, pos 1 = 오른면`; `spreadPages >= 3`이면 `pos < Math.floor(spreadPages / 2)` 기준). 예외가 필요한 3단 접지 등은 해당 슬롯/페이지만 개별 오버라이드한다.
+   - **상속과 로컬 오버라이드 보호**:
+     - `masterId`에 연결된 일반 페이지 중 개별 수정하지 않은 면은 셔플 시 새 슬롯의 마스터 기하를 상속하며, `PageSpecDialog`로 개별 수정한 면(`marginOverridden: true`)이나 마스터 미연결 면도 왼면↔오른면 이동 시 자신의 `(안쪽, 바깥쪽)` 여백·도련을 자동 대칭 반전한다.
+3. **논의 과정에서 추가 도출된 인디자인 정합 항목**
+   - **도련(Bleed) 동반 전환**, **`PageAddDialog` 착지 슬롯(`slotPos`) 기반 마스터 슬롯 승계**(`pages[0]` 고정 버그 해소), **다중 페이지 선택 `PageSpecDialog` 및 마스터 `모든 면에 동일 적용` 대칭 반영**, **`DocumentSpecDialog` `pageStart` 노출 및 기존 페이지·마스터 전환 동기화**, **1면 마스터의 양면 문서 대칭 투영**, **미리보기 제본선 맥락 표시**를 포함해 [DTP_INDESIGN_MARGIN_BLEED_DESIGN.md](file:///home/kyiimn/Projects/publix/docs/DTP_INDESIGN_MARGIN_BLEED_DESIGN.md)에 전 단계 구현 명세를 정의하였다.
 
 ### 19.4 세션 작업 검증 및 감사 결과
 

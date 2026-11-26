@@ -21,6 +21,8 @@ export type PageAddPreviewProps = {
   totalUsedWidth: number;
   /** 확인을 막는 검증 사유. 없으면 null. */
   validationError: string | null;
+  /** 제본선·대칭 적용 안내 문구 (선택). */
+  helperNote?: string | undefined;
 };
 
 /**
@@ -36,6 +38,7 @@ export const PageAddPreview = ({
   columnCount,
   totalUsedWidth,
   validationError,
+  helperNote,
 }: PageAddPreviewProps): React.ReactElement => {
   return (
     <div className="flex flex-col gap-2">
@@ -53,6 +56,9 @@ export const PageAddPreview = ({
           <span>단 <span className="font-mono">{columnCount}</span>개</span>
           <span>총 사용 <span className="font-mono">{totalUsedWidth.toFixed(1)}</span>mm</span>
         </div>
+        {helperNote !== undefined && helperNote.length > 0 && (
+          <p className="px-6 pt-1 text-muted-foreground">{helperNote}</p>
+        )}
         {validationError !== null && (
           <p className="px-6 pt-1 text-destructive">{validationError}</p>
         )}

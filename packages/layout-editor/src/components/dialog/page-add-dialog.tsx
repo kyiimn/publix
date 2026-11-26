@@ -22,7 +22,17 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@publix/ui';
-import type { MasterPageData, ParagraphStyle, TextStyle } from 'layout-element/react';
+import {
+  pickMasterSlotPage,
+  resolveDefaultSlotMargins,
+  resolveInsertedPageSlotPos,
+  resolveMasterSlotMarginsForTarget,
+  type FacingSide,
+  type MasterPageData,
+  type PageData,
+  type ParagraphStyle,
+  type TextStyle,
+} from 'layout-element/react';
 import { useEditorFeatures } from '../features/features-context';
 import { computeEditableWidth, computeEqualColumnWidths, padColumnWidths } from '../frame/column-setting';
 import { DEFAULT_PARAGRAPH_STYLE_SETTING, DEFAULT_TEXT_STYLE_SETTING } from '../text-style/text-style';
@@ -115,6 +125,14 @@ type PageAddDialogProps = {
   masters?: ReadonlyArray<MasterPageData>;
   /** 기본 적용 마스터 ID */
   defaultMasterId?: string;
+  /** 문서 펼침 수 (마스터 슬롯 매칭용, 기본 1) */
+  spreadPages?: number;
+  /** 문서 시작 면 (마스터 슬롯 매칭용, 기본 'right') */
+  pageStart?: 'left' | 'right';
+  /** 현재 문서 페이지 목록 (착지 슬롯 계산용) */
+  existingPages?: ReadonlyArray<PageData>;
+  /** 현재 활성 페이지 ID (착지 슬롯 계산용) */
+  activePageId?: string | null;
   /** 확인 시 새 페이지 사양을 전달한다. */
   onSubmit: (spec: PageAddSpec) => void;
 };
@@ -135,6 +153,10 @@ export const PageAddDialog = ({
   defaults,
   masters,
   defaultMasterId,
+  spreadPages = 1,
+  pageStart = 'right',
+  existingPages = [],
+  activePageId = null,
   onSubmit,
 }: PageAddDialogProps): React.ReactElement => {
   const { masterPages: masterPagesEnabled } = useEditorFeatures();
@@ -154,15 +176,39 @@ export const PageAddDialog = ({
   defaultsRef.current = defaults;
   const editableWidth = computeEditableWidth(form.width, form.paddingLeft, form.paddingRight);
 
-  const applyMasterGeometry = React.useCallback((masterId: string) => {
+  const parsedPageNumber = React.useMemo(() => {
+    const trimmed = form.pageNumber.trim();
+    if (trimmed.length === 0) return undefined;
+    const n = Number(trimmed);
+    return Number.isFinite(n) && n >= 1 ? Math.floor(n) : undefined;
+  }, [form.pageNumber]);
+
+  const insertedSlotInfo = React.useMemo(
+    () =>
+      resolveInsertedPageSlotPos({
+        pages: existingPages,
+        spreadPages,
+        pageStart,
+        activePageId,
+        ...(parsedPageNumber !== undefined && { requestedPageNumber: parsedPageNumber }),
+      }),
+    [existingPages, spreadPages, pageStart, activePageId, parsedPageNumber],
+  );
+
+  const applyMasterGeometry = React.useCallback((masterId: string, slotPosOverride?: number) => {
     if (masterId === '__none__' || !masters) return;
     const master = masters.find((m) => m.id === masterId);
-    const slot = master?.pages[0];
-    if (!slot) return;
+    if (!master) return;
+    const targetPos = slotPosOverride ?? insertedSlotInfo.slotPos;
+    const slot = pickMasterSlotPage(master, targetPos);
+    const marginSlot = resolveMasterSlotMarginsForTarget(master, targetPos, spreadPages) ?? slot;
+    if (!slot || !marginSlot) return;
+    const padLeft = marginSlot.paddingLeft ?? 0;
+    const padRight = marginSlot.paddingRight ?? 0;
     const colWidths = Array.isArray(slot.columns)
       ? slot.columns
       : computeEqualColumnWidths(
-          computeEditableWidth(slot.width, slot.paddingLeft ?? 0, slot.paddingRight ?? 0),
+          computeEditableWidth(slot.width, padLeft, padRight),
           Math.max(1, slot.columns),
           Array.isArray(slot.gap) ? (slot.gap[0] ?? 0) : slot.gap,
         );
@@ -170,14 +216,14 @@ export const PageAddDialog = ({
       ...prev,
       width: slot.width,
       height: slot.height,
-      paddingTop: slot.paddingTop ?? prev.paddingTop,
-      paddingRight: slot.paddingRight ?? prev.paddingRight,
-      paddingBottom: slot.paddingBottom ?? prev.paddingBottom,
-      paddingLeft: slot.paddingLeft ?? prev.paddingLeft,
-      bleedTop: slot.bleedTop ?? 0,
-      bleedRight: slot.bleedRight ?? 0,
-      bleedBottom: slot.bleedBottom ?? 0,
-      bleedLeft: slot.bleedLeft ?? 0,
+      paddingTop: marginSlot.paddingTop ?? prev.paddingTop,
+      paddingRight: marginSlot.paddingRight ?? prev.paddingRight,
+      paddingBottom: marginSlot.paddingBottom ?? prev.paddingBottom,
+      paddingLeft: marginSlot.paddingLeft ?? prev.paddingLeft,
+      bleedTop: marginSlot.bleedTop ?? 0,
+      bleedRight: marginSlot.bleedRight ?? 0,
+      bleedBottom: marginSlot.bleedBottom ?? 0,
+      bleedLeft: marginSlot.bleedLeft ?? 0,
       gap: Array.isArray(slot.gap) ? (slot.gap[0] ?? prev.gap) : slot.gap,
       columnCount: colWidths.length,
       columnWidths: colWidths,
@@ -188,22 +234,77 @@ export const PageAddDialog = ({
     if (slot.paragraphStyle) {
       setParagraphStyle({ ...DEFAULT_PARAGRAPH_STYLE_SETTING, ...slot.paragraphStyle });
     }
-  }, [masters]);
+  }, [masters, insertedSlotInfo.slotPos, spreadPages]);
+
+  const applyDefaultFacingMargins = React.useCallback((side: FacingSide) => {
+    const phys = resolveDefaultSlotMargins(defaultsRef.current, side);
+    setForm((prev) => ({
+      ...prev,
+      paddingTop: phys.paddingTop,
+      paddingRight: phys.paddingRight,
+      paddingBottom: phys.paddingBottom,
+      paddingLeft: phys.paddingLeft,
+      bleedTop: phys.bleedTop,
+      bleedRight: phys.bleedRight,
+      bleedBottom: phys.bleedBottom,
+      bleedLeft: phys.bleedLeft,
+    }));
+  }, []);
+
+  const applyMasterGeometryRef = React.useRef(applyMasterGeometry);
+  applyMasterGeometryRef.current = applyMasterGeometry;
+  const applyDefaultFacingMarginsRef = React.useRef(applyDefaultFacingMargins);
+  applyDefaultFacingMarginsRef.current = applyDefaultFacingMargins;
+  const initContextRef = React.useRef({
+    existingPages,
+    spreadPages,
+    pageStart,
+    activePageId,
+  });
+  initContextRef.current = { existingPages, spreadPages, pageStart, activePageId };
+
+  const prevSlotPosRef = React.useRef<number>(insertedSlotInfo.slotPos);
+  React.useEffect(() => {
+    if (!open) {
+      prevSlotPosRef.current = insertedSlotInfo.slotPos;
+      return;
+    }
+    if (prevSlotPosRef.current !== insertedSlotInfo.slotPos) {
+      prevSlotPosRef.current = insertedSlotInfo.slotPos;
+      if (selectedMasterId !== '__none__') {
+        applyMasterGeometry(selectedMasterId, insertedSlotInfo.slotPos);
+      } else {
+        applyDefaultFacingMargins(insertedSlotInfo.facingSide);
+      }
+    }
+  }, [open, insertedSlotInfo.slotPos, insertedSlotInfo.facingSide, selectedMasterId, applyMasterGeometry, applyDefaultFacingMargins]);
 
   React.useEffect(() => {
-    if (!open) return;
+    if (!open) {
+      // 닫힐 때 폼을 초기화해 다음 열림 시 이전 면번호 잔존으로 인한 2단계 effect 체인을 방지한다.
+      setForm(createInitialValues(defaultsRef.current));
+      return;
+    }
     const next = defaultsRef.current;
+    const initSlot = resolveInsertedPageSlotPos({
+      pages: initContextRef.current.existingPages,
+      spreadPages: initContextRef.current.spreadPages,
+      pageStart: initContextRef.current.pageStart,
+      activePageId: initContextRef.current.activePageId,
+    });
+    prevSlotPosRef.current = initSlot.slotPos;
     setForm(createInitialValues(next));
     setTextStyle({ ...DEFAULT_TEXT_STYLE_SETTING, ...next.textStyle });
     setParagraphStyle({ ...DEFAULT_PARAGRAPH_STYLE_SETTING, ...next.paragraphStyle });
     if (masterPagesEnabled && masters && masters.length > 0) {
       const initialMaster = (defaultMasterId ? masters.find((m) => m.id === defaultMasterId) : undefined) ?? masters[0]!;
       setSelectedMasterId(initialMaster.id);
-      applyMasterGeometry(initialMaster.id);
+      applyMasterGeometryRef.current(initialMaster.id, initSlot.slotPos);
     } else {
       setSelectedMasterId('__none__');
+      applyDefaultFacingMarginsRef.current(initSlot.facingSide);
     }
-  }, [open, masterPagesEnabled, masters, defaultMasterId, applyMasterGeometry]);
+  }, [open, masterPagesEnabled, masters, defaultMasterId]);
 
   React.useEffect(() => {
     if (!open) return;
@@ -286,8 +387,12 @@ export const PageAddDialog = ({
   const handleMasterSelect = React.useCallback((masterId: string | null) => {
     const nextId = masterId ?? '__none__';
     setSelectedMasterId(nextId);
-    applyMasterGeometry(nextId);
-  }, [applyMasterGeometry]);
+    if (nextId === '__none__') {
+      applyDefaultFacingMargins(insertedSlotInfo.facingSide);
+    } else {
+      applyMasterGeometry(nextId);
+    }
+  }, [applyMasterGeometry, applyDefaultFacingMargins, insertedSlotInfo.facingSide]);
 
   const handleConfirm = React.useCallback(() => {
     if (validationError !== null) return;
@@ -357,6 +462,13 @@ export const PageAddDialog = ({
             columnCount={form.columnCount}
             totalUsedWidth={totalUsedWidth}
             validationError={validationError}
+            helperNote={
+              insertedSlotInfo.facingSide === 'left'
+                ? '추가될 면 위치: 왼면 (안쪽=우측)'
+                : insertedSlotInfo.facingSide === 'right'
+                  ? '추가될 면 위치: 오른면 (안쪽=좌측)'
+                  : undefined
+            }
           />
         </div>
 

@@ -5,7 +5,7 @@
  * `page-add-dialog.tsx`의 크기를 250 LOC 이하로 유지한다.
  */
 import { normalizeDocumentData } from 'layout-element/react';
-import type { DocumentData, ParagraphStyle, TextStyle } from 'layout-element/react';
+import type { DocumentData, EdgeMode, ParagraphStyle, TextStyle } from 'layout-element/react';
 import { computeEditableWidth, padColumnWidths } from '../frame/column-setting';
 import type { PageAddSpec, PageAddDefaults } from './page-add-dialog';
 import type { PageAddFormValues } from './page-add-form';
@@ -82,6 +82,7 @@ export const getPageAddValidationError = (
   form: PageAddFormValues,
   editableWidth: number,
   totalUsedWidth: number,
+  edgeMode: EdgeMode = 'physical',
 ): string | null => {
   const pageNumberError = getPageNumberError(form);
   if (pageNumberError !== null) return pageNumberError;
@@ -89,7 +90,11 @@ export const getPageAddValidationError = (
   if (form.paddingTop < 0 || form.paddingRight < 0 || form.paddingBottom < 0 || form.paddingLeft < 0) {
     return '여백은 0 이상이어야 합니다.';
   }
-  if (editableWidth <= 0) return '좌우 여백의 합이 지면 폭보다 큽니다.';
+  if (editableWidth <= 0) {
+    return edgeMode === 'facing'
+      ? '안쪽/바깥쪽 여백의 합이 지면 폭보다 큽니다.'
+      : '좌우 여백의 합이 지면 폭보다 큽니다.';
+  }
   if (form.columnCount < 1) return '단은 1개 이상이어야 합니다.';
   if (totalUsedWidth > editableWidth + 0.001) {
     return `단과 간격의 총 사용 폭(${totalUsedWidth.toFixed(1)}mm)이 편집 가능 폭(${editableWidth.toFixed(1)}mm)을 초과합니다.`;

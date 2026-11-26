@@ -982,5 +982,84 @@ describe('master-edit-ops', () => {
     expect((p1Body.children as { id?: string }).id).toBe(res.textFrameIds[0]);
     expect((p2Body.children as { id?: string }).id).toBe(res.textFrameIds[1]);
   });
+
+  it('다중 페이지 대칭 여백 편집: 실제 applyPageSpecToPages·applyPageSpecToMaster로 각 면 방향 미러링 및 marginOverridden 설정 검증', async () => {
+    const { applyPageSpecToMaster, applyPageSpecToPages } = await import('layout-element/react');
+
+    let doc = baseDoc();
+    const { doc: withMaster, createdMasterId } = createMasterPage(doc, {
+      prefix: 'A',
+      name: '기본',
+      pageCount: 2,
+      width: 210,
+      height: 297,
+      columns: 2,
+      gap: 5,
+      paddingLeft: 15,
+      paddingRight: 15,
+    });
+    doc = applyMasterToPages(withMaster, ['p1', 'p2'], createdMasterId);
+
+    const editedPages = applyPageSpecToPages(
+      doc,
+      ['p1', 'p2'],
+      {
+        width: 210,
+        height: 297,
+        paddingTop: 15,
+        paddingRight: 10,
+        paddingBottom: 15,
+        paddingLeft: 25,
+        bleedTop: 0,
+        bleedRight: 3,
+        bleedBottom: 0,
+        bleedLeft: 0,
+      },
+      'facing',
+    );
+
+    // p1 (오른면): L=25, R=10, bleedR=3, marginOverridden=true
+    expect(editedPages[0]!.paddingLeft).toBe(25);
+    expect(editedPages[0]!.paddingRight).toBe(10);
+    expect(editedPages[0]!.bleedRight).toBe(3);
+    expect(editedPages[0]!.bleedLeft).toBeUndefined();
+    expect(editedPages[0]!.marginOverridden).toBe(true);
+
+    // p2 (왼면): L=10, R=25, bleedL=3, marginOverridden=true
+    expect(editedPages[1]!.paddingLeft).toBe(10);
+    expect(editedPages[1]!.paddingRight).toBe(25);
+    expect(editedPages[1]!.bleedLeft).toBe(3);
+    expect(editedPages[1]!.bleedRight).toBeUndefined();
+    expect(editedPages[1]!.marginOverridden).toBe(true);
+
+    // applyPageSpecToMaster: p1은 오버라이드, p2는 미오버라이드 상태에서 마스터 변경 시 p2만 동기화
+    const docMixed: DocumentData = {
+      ...doc,
+      pages: [editedPages[0]!, doc.pages![1]!],
+    };
+    const afterMasterSpec = applyPageSpecToMaster(docMixed, {
+      masterId: createdMasterId,
+      applyToAll: true,
+      edgeMode: 'facing',
+      spec: {
+        width: 210,
+        height: 297,
+        paddingTop: 15,
+        paddingRight: 14,
+        paddingBottom: 15,
+        paddingLeft: 30,
+        bleedTop: 0,
+        bleedRight: 2,
+        bleedBottom: 0,
+        bleedLeft: 0,
+      },
+    });
+    // p1(marginOverridden=true): 기존 25/10 유지
+    expect(afterMasterSpec.pages![0]!.paddingLeft).toBe(25);
+    // p2(미오버라이드, 왼면): 마스터 왼면 슬롯(L=14, R=30, bleedL=2) 동기화
+    expect(afterMasterSpec.pages![1]!.paddingLeft).toBe(14);
+    expect(afterMasterSpec.pages![1]!.paddingRight).toBe(30);
+    expect(afterMasterSpec.pages![1]!.bleedLeft).toBe(2);
+  });
 });
 
