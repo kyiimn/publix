@@ -133,10 +133,12 @@ export const useGuideInteraction = ({
         if (trackPx < seg.clipStartPx - RULER_MARKER_HIT_PX || trackPx > seg.clipEndPx + RULER_MARKER_HIT_PX) {
           continue;
         }
-        for (const guide of seg.guides) {
-          const posPx = seg.originPx + guide.offsetMm * seg.pxPerMm;
+        const entries = seg.guideEntries
+          ?? seg.guides.map((guide) => ({ pageId: seg.pageId, guide }));
+        for (const entry of entries) {
+          const posPx = seg.originPx + entry.guide.offsetMm * seg.pxPerMm;
           if (Math.abs(trackPx - posPx) <= RULER_MARKER_HIT_PX) {
-            return { pageId: seg.pageId, guide };
+            return { pageId: entry.pageId, guide: entry.guide };
           }
         }
       }

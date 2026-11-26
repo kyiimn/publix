@@ -33,7 +33,7 @@ export const GuideDragPreviewOverlay: React.FC<GuideDragPreviewOverlayProps> = (
 
   const isX = axis === 'x';
   return (
-    <div className="pointer-events-none fixed inset-0 z-50" aria-hidden="true">
+    <div className="pointer-events-none fixed inset-0 z-100000" aria-hidden="true">
       <div
         className="fixed bg-cyan-500/80"
         style={
@@ -107,7 +107,7 @@ export const GuideContextMenuPopover: React.FC<GuideContextMenuPopoverProps> = (
   return (
     <div
       data-guide-context-menu="true"
-      className="fixed z-50 min-w-44 rounded-md border bg-popover p-1 text-popover-foreground shadow-md"
+      className="fixed z-100000 min-w-44 rounded-md border bg-popover p-1 text-popover-foreground shadow-md"
       style={{ left: clientX, top: clientY }}
     >
       {editingOffset ? (

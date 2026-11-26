@@ -9,7 +9,7 @@ import { EditorModeToolbar } from '../toolbar/editor-mode-toolbar';
 import { CanvasRuler } from './canvas-ruler';
 import { GuideContextMenuPopover, GuideDragPreviewOverlay } from './guide-overlays';
 import { useGuideInteraction } from './use-guide-interaction';
-import type { RulerSegment } from './ruler-geometry';
+import { computeRulerSegments, type RulerSegment } from './ruler-geometry';
 import { useEditorHistory } from '../../hooks/use-editor-history';
 import { useEditorKeyboard } from '../../hooks/use-editor-keyboard';
 
@@ -420,5 +420,260 @@ describe('Ruler & Guides UI Integration', () => {
     expect(pageEl.guides[0]!.offsetMm).toBe(70);
 
     docEl.remove();
+  });
+
+  it('uses z-100000 on GuideDragPreviewOverlay and GuideContextMenuPopover (above Z_INDEX_RESIZE_HANDLE)', () => {
+    const { container, unmount } = render(
+      <>
+        <GuideDragPreviewOverlay
+          preview={{
+            axis: 'x',
+            pageId: 'p1',
+            offsetMm: 25,
+            pxPerMm: 2,
+            bleedLeft: 0,
+            bleedRight: 0,
+            bleedTop: 0,
+            bleedBottom: 0,
+            clientX: 150,
+            clientY: 150,
+            pageRect: new DOMRect(100, 100, 400, 600),
+          }}
+        />
+        <GuideContextMenuPopover
+          state={{
+            pageId: 'p1',
+            guide: { id: 'g1', axis: 'x', offsetMm: 25 },
+            clientX: 150,
+            clientY: 150,
+          }}
+          onClose={vi.fn()}
+          onUpdateOffset={vi.fn()}
+          onToggleLock={vi.fn()}
+          onDelete={vi.fn()}
+          onClearPage={vi.fn()}
+        />
+      </>,
+    );
+
+    const previewEl = container.querySelector('[aria-hidden="true"]') as HTMLElement | null;
+    const menuEl = container.querySelector('[data-guide-context-menu="true"]') as HTMLElement | null;
+    expect(previewEl?.className).toContain('z-100000');
+    expect(previewEl?.className).not.toContain('z-50');
+    expect(menuEl?.className).toContain('z-100000');
+    expect(menuEl?.className).not.toContain('z-50');
+    unmount();
+  });
+
+  it('targets the owning spread page when dragging or context-clicking a merged vertical ruler guide marker', () => {
+    stubLayoutElementEnv();
+    const docEl = new LayoutDocumentElement();
+    docEl.crossPageSpan = true;
+    document.body.appendChild(docEl);
+    docEl.data = {
+      width: 200,
+      height: 300,
+      spreadPages: 2,
+      pageStart: 'left',
+      columns: 2,
+      gap: 10,
+      paragraphStyle: { lineGap: 1.25 },
+      textStyle: { fontFamily: 'sans-serif', fontSize: 4 },
+      pages: [
+        makePageData('p-left', { guides: [{ id: 'g-left', axis: 'y', offsetMm: 30 }] }),
+        makePageData('p-right', { guides: [{ id: 'g-right', axis: 'y', offsetMm: 80 }] }),
+      ],
+    };
+
+    const [pLeft, pRight] = docEl.items as [LayoutPageElement, LayoutPageElement];
+    vi.spyOn(pLeft, 'ppm', 'get').mockReturnValue(2);
+    vi.spyOn(pRight, 'ppm', 'get').mockReturnValue(2);
+    vi.spyOn(pLeft, 'getBoundingClientRect').mockReturnValue(new DOMRect(100, 100, 400, 600));
+    vi.spyOn(pRight, 'getBoundingClientRect').mockReturnValue(new DOMRect(500, 100, 400, 600));
+
+    const manager = docEl.editManager;
+
+    function SpreadRulerHarness(): React.ReactElement {
+      const scrollRef = React.useRef<HTMLDivElement>(null);
+      const docRef = React.useRef<HTMLElement | null>(docEl);
+      const [, setTick] = React.useState(0);
+
+      React.useEffect(() => {
+        const onChange = (): void => setTick((t) => t + 1);
+        manager.addEventListener('pageGuidesChange', onChange);
+        return () => manager.removeEventListener('pageGuidesChange', onChange);
+      }, []);
+
+      const rulerRectY = { left: 80, top: 100, width: 20, height: 600 };
+      const segmentsY = computeRulerSegments({
+        axis: 'y',
+        visiblePageIds: ['p-left', 'p-right'],
+        pages: [
+          {
+            pageId: 'p-left',
+            rect: pLeft.getBoundingClientRect(),
+            widthMm: 200,
+            heightMm: 300,
+            ppm: 2,
+            guides: pLeft.guides,
+          },
+          {
+            pageId: 'p-right',
+            rect: pRight.getBoundingClientRect(),
+            widthMm: 200,
+            heightMm: 300,
+            ppm: 2,
+            guides: pRight.guides,
+          },
+        ],
+        rulerRect: rulerRectY,
+        previewScale: 1,
+      });
+
+      const {
+        contextMenu,
+        closeContextMenu,
+        handleRulerPointerDown,
+        handleRulerContextMenu,
+        updateGuideOffset,
+        toggleGuideLock,
+        deleteGuide,
+        clearPageGuides,
+      } = useGuideInteraction({
+        enabled: true,
+        previewScrollRef: scrollRef,
+        docRef,
+        editManager: manager,
+        previewScale: 1,
+        toolbarMode: 'select',
+        showPlaceholderBorders: true,
+        onShowPlaceholderBordersChange: vi.fn(),
+        horizontalSegments: [],
+        verticalSegments: segmentsY,
+      });
+
+      return (
+        <div>
+          <CanvasRuler
+            axis="y"
+            segments={segmentsY}
+            showGuides={true}
+            onPointerDown={handleRulerPointerDown}
+            onContextMenu={handleRulerContextMenu}
+          />
+          <div ref={scrollRef} data-testid="spread-scroll-area" />
+          <GuideContextMenuPopover
+            state={contextMenu}
+            onClose={closeContextMenu}
+            onUpdateOffset={updateGuideOffset}
+            onToggleLock={toggleGuideLock}
+            onDelete={deleteGuide}
+            onClearPage={clearPageGuides}
+          />
+        </div>
+      );
+    }
+
+    const { container } = render(<SpreadRulerHarness />);
+    const scrollArea = screen.getByTestId('spread-scroll-area');
+    vi.spyOn(scrollArea, 'getBoundingClientRect').mockReturnValue(new DOMRect(100, 100, 900, 800));
+    const leftRuler = container.querySelector('canvas[data-ruler-axis="y"]')!;
+    vi.spyOn(leftRuler, 'getBoundingClientRect').mockReturnValue(new DOMRect(80, 100, 20, 600));
+
+    // p-right의 y=80mm 마커 위치: clientY = 100 + 80 * 2 = 260
+    // 1. 우클릭 잠금 시 p-right만 업데이트되고 p-left는 불변이어야 한다
+    fireEvent.contextMenu(leftRuler, { clientX: 90, clientY: 260 });
+    fireEvent.click(screen.getByText('잠금'));
+    expect(pRight.guides).toEqual([{ id: 'g-right', axis: 'y', offsetMm: 80, locked: true }]);
+    expect(pLeft.guides).toEqual([{ id: 'g-left', axis: 'y', offsetMm: 30 }]);
+
+    // 잠금 해제 후 수직 눈금자 마커를 드래그해 y=120mm (clientY = 100 + 120 * 2 = 340, 우측 면 내부 clientX=550)로 이동
+    fireEvent.contextMenu(leftRuler, { clientX: 90, clientY: 260 });
+    fireEvent.click(screen.getByText('잠금 해제'));
+
+    act(() => {
+      leftRuler.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true, button: 0, clientX: 90, clientY: 260 }));
+    });
+    act(() => {
+      window.dispatchEvent(new MouseEvent('pointermove', { clientX: 550, clientY: 340 }));
+    });
+    act(() => {
+      window.dispatchEvent(new MouseEvent('pointerup', { clientX: 550, clientY: 340 }));
+    });
+
+    expect(pRight.guides).toEqual([{ id: 'g-right', axis: 'y', offsetMm: 120 }]);
+    expect(pLeft.guides).toEqual([{ id: 'g-left', axis: 'y', offsetMm: 30 }]);
+
+    docEl.remove();
+  });
+
+  it('CanvasRuler draws DPR-scaled ticks, labels, and guide markers at exact originPx + offsetMm * pxPerMm', () => {
+    const originalDpr = window.devicePixelRatio;
+    Object.defineProperty(window, 'devicePixelRatio', { configurable: true, value: 2 });
+
+    const fillTexts: Array<{ text: string; x: number; y: number }> = [];
+    const fillRects: Array<[number, number, number, number]> = [];
+    const moveTos: Array<[number, number]> = [];
+    const mockCtx = {
+      save: vi.fn(),
+      restore: vi.fn(),
+      scale: vi.fn(),
+      beginPath: vi.fn(),
+      rect: vi.fn(),
+      clip: vi.fn(),
+      fillRect: vi.fn((x: number, y: number, w: number, h: number) => fillRects.push([x, y, w, h])),
+      moveTo: vi.fn((x: number, y: number) => moveTos.push([x, y])),
+      lineTo: vi.fn(),
+      stroke: vi.fn(),
+      fill: vi.fn(),
+      closePath: vi.fn(),
+      translate: vi.fn(),
+      rotate: vi.fn(),
+      fillText: vi.fn((text: string, x: number, y: number) => fillTexts.push({ text, x, y })),
+      strokeStyle: '',
+      fillStyle: '',
+      lineWidth: 1,
+      font: '',
+      textBaseline: 'top',
+      textAlign: 'left',
+    };
+
+    const origGetContext = HTMLCanvasElement.prototype.getContext;
+    HTMLCanvasElement.prototype.getContext = vi.fn(() => mockCtx) as unknown as typeof HTMLCanvasElement.prototype.getContext;
+    const origRect = HTMLCanvasElement.prototype.getBoundingClientRect;
+    HTMLCanvasElement.prototype.getBoundingClientRect = () => new DOMRect(0, 0, 500, 20);
+
+    try {
+      const segments: RulerSegment[] = [
+        {
+          pageId: 'p-draw',
+          originPx: 40,
+          pxPerMm: 2,
+          startMm: 0,
+          endMm: 100,
+          clipStartPx: 40,
+          clipEndPx: 240,
+          trimLengthMm: 100,
+          guides: [{ id: 'g1', axis: 'x', offsetMm: 25 }],
+        },
+      ];
+      const { container } = render(<CanvasRuler axis="x" segments={segments} showGuides={true} />);
+      const canvas = container.querySelector('canvas[data-ruler-axis="x"]') as HTMLCanvasElement;
+
+      expect(canvas.width).toBe(1000);
+      expect(canvas.height).toBe(40);
+      expect(mockCtx.scale).toHaveBeenCalledWith(2, 2);
+      // 활성 세그먼트 배경 (clipStartPx=40, segLen=200)
+      expect(fillRects).toContainEqual([40, 0, 200, 20]);
+      // 메이저 라벨 (pxPerMm=2 -> majorMm=50: 0 at 40+2, 50 at 140+2, 100 at 240+2)
+      expect(fillTexts.map((t) => t.text)).toEqual(['0', '50', '100']);
+      expect(fillTexts[1]!.x).toBe(142);
+      // 가이드선 마커 삼각형 꼭짓점: posPx = 40 + 25*2 = 90 -> (86, 19), (94, 19), (90, 13)
+      expect(moveTos).toContainEqual([90 - 4, 19]);
+    } finally {
+      HTMLCanvasElement.prototype.getContext = origGetContext;
+      HTMLCanvasElement.prototype.getBoundingClientRect = origRect;
+      Object.defineProperty(window, 'devicePixelRatio', { configurable: true, value: originalDpr });
+    }
   });
 });

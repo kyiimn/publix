@@ -30,6 +30,12 @@ export type RulerPageInput = {
   guides?: ReadonlyArray<PageGuide>;
 };
 
+/** 눈금자 세그먼트 내 가이드선 + 출처 페이지 매핑 엔트리. */
+export type RulerGuideEntry = {
+  pageId: string;
+  guide: PageGuide;
+};
+
 /** 눈금자 트랙 내 단일 활성 페이지 세그먼트. */
 export type RulerSegment = {
   pageId: string;
@@ -49,6 +55,8 @@ export type RulerSegment = {
   trimLengthMm: number;
   /** 이 축에 해당하는 사용자 가이드선 목록 */
   guides: ReadonlyArray<PageGuide>;
+  /** 가이드선별 출처 페이지 매핑 (병합 세그먼트에서 개별 마커 소속 페이지 보존용) */
+  guideEntries?: ReadonlyArray<RulerGuideEntry>;
 };
 
 /**
@@ -107,6 +115,10 @@ export const computeRulerSegments = (params: {
     const startMm = (clipStartPx - originPx) / pxPerMm;
     const endMm = (clipEndPx - originPx) / pxPerMm;
     const axisGuides = (page.guides ?? []).filter((g) => g.axis === axis);
+    const guideEntries: RulerGuideEntry[] = axisGuides.map((guide) => ({
+      pageId: page.pageId,
+      guide,
+    }));
 
     rawSegments.push({
       pageId: page.pageId,
@@ -118,6 +130,7 @@ export const computeRulerSegments = (params: {
       clipEndPx,
       trimLengthMm,
       guides: axisGuides,
+      guideEntries,
     });
   }
 
@@ -125,7 +138,7 @@ export const computeRulerSegments = (params: {
     return rawSegments;
   }
 
-  // 수직 눈금자: 동일 Y행(좌/우 펼침면) 세그먼트 병합
+  // 수직 눈금자: 동일 Y행(좌/우 펼침면) 세그먼트 병합 (개별 마커의 출처 pageId 보존)
   const merged: RulerSegment[] = [];
   for (const seg of rawSegments) {
     const existing = merged.find(
@@ -134,15 +147,21 @@ export const computeRulerSegments = (params: {
         && Math.abs(m.trimLengthMm - seg.trimLengthMm) < 0.1,
     );
     if (existing) {
-      const seenGuideIds = new Set(existing.guides.map((g) => g.id));
-      const combinedGuides = [...existing.guides];
-      for (const g of seg.guides) {
-        if (!seenGuideIds.has(g.id)) {
-          seenGuideIds.add(g.id);
-          combinedGuides.push(g);
+      const existingEntries = existing.guideEntries
+        ?? existing.guides.map((guide) => ({ pageId: existing.pageId, guide }));
+      const nextEntries = seg.guideEntries
+        ?? seg.guides.map((guide) => ({ pageId: seg.pageId, guide }));
+      const seenKeys = new Set(existingEntries.map((e) => `${e.pageId}\0${e.guide.id}`));
+      const combinedEntries = [...existingEntries];
+      for (const entry of nextEntries) {
+        const key = `${entry.pageId}\0${entry.guide.id}`;
+        if (!seenKeys.has(key)) {
+          seenKeys.add(key);
+          combinedEntries.push(entry);
         }
       }
-      existing.guides = combinedGuides;
+      existing.guideEntries = combinedEntries;
+      existing.guides = combinedEntries.map((e) => e.guide);
       continue;
     }
     merged.push({ ...seg });

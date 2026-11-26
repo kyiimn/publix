@@ -78,10 +78,39 @@ describe('computeRulerSegments', () => {
       rulerRect: { left: 0, top: 20, width: 20, height: 500 },
       previewScale: 1,
     });
-    // 동일 Y행 좌우 면은 1개의 세그먼트로 병합되며 가이드선 마커는 합집합으로 유지된다
+    // 동일 Y행 좌우 면은 1개의 세그먼트로 병합되며 가이드선 마커와 출처 pageId 매핑이 보존된다
     expect(ySegs).toHaveLength(1);
     expect(ySegs[0]!.originPx).toBe(30);
     expect(ySegs[0]!.guides.map((g) => g.id)).toEqual(['g1', 'g2']);
+    expect(ySegs[0]!.guideEntries).toEqual([
+      { pageId: 'p1', guide: { id: 'g1', axis: 'y', offsetMm: 20 } },
+      { pageId: 'p2', guide: { id: 'g2', axis: 'y', offsetMm: 40 } },
+    ]);
+
+    // 서로 다른 면에 동일 guide id('g-dup')가 있어도 각각 출처 pageId별로 보존되어야 한다
+    const dupPages: RulerPageInput[] = [
+      makePage({
+        pageId: 'p1',
+        rect: { left: 100, top: 50, width: 200, height: 300 },
+        guides: [{ id: 'g-dup', axis: 'y', offsetMm: 20 }],
+      }),
+      makePage({
+        pageId: 'p2',
+        rect: { left: 300, top: 50, width: 200, height: 300 },
+        guides: [{ id: 'g-dup', axis: 'y', offsetMm: 45 }],
+      }),
+    ];
+    const dupYSegs = computeRulerSegments({
+      axis: 'y',
+      visiblePageIds: ['p1', 'p2'],
+      pages: dupPages,
+      rulerRect: { left: 0, top: 20, width: 20, height: 500 },
+      previewScale: 1,
+    });
+    expect(dupYSegs[0]!.guideEntries).toEqual([
+      { pageId: 'p1', guide: { id: 'g-dup', axis: 'y', offsetMm: 20 } },
+      { pageId: 'p2', guide: { id: 'g-dup', axis: 'y', offsetMm: 45 } },
+    ]);
   });
 
   it('scales pxPerMm and extends range for bleed', () => {
