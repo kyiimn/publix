@@ -676,4 +676,42 @@ describe('Ruler & Guides UI Integration', () => {
       Object.defineProperty(window, 'devicePixelRatio', { configurable: true, value: originalDpr });
     }
   });
+
+  it('CanvasRuler tracks mouse pointer position on horizontal/vertical rulers and hides on pointerleave', () => {
+    function PointerHarness(): React.ReactElement {
+      const trackRef = React.useRef<HTMLDivElement>(null);
+      return (
+        <div ref={trackRef} data-testid="ruler-track">
+          <CanvasRuler axis="x" segments={[]} showGuides={true} pointerTrackRef={trackRef} />
+          <CanvasRuler axis="y" segments={[]} showGuides={true} pointerTrackRef={trackRef} />
+        </div>
+      );
+    }
+
+    const { container } = render(<PointerHarness />);
+    const track = screen.getByTestId('ruler-track');
+    const xCanvas = container.querySelector('canvas[data-ruler-axis="x"]')!;
+    const yCanvas = container.querySelector('canvas[data-ruler-axis="y"]')!;
+    vi.spyOn(xCanvas, 'getBoundingClientRect').mockReturnValue(new DOMRect(20, 0, 500, 20));
+    vi.spyOn(yCanvas, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 20, 20, 400));
+
+    const xInd = container.querySelector('[data-ruler-pointer="x"]') as HTMLElement;
+    const yInd = container.querySelector('[data-ruler-pointer="y"]') as HTMLElement;
+    expect(xInd.style.display).toBe('none');
+    expect(yInd.style.display).toBe('none');
+
+    act(() => {
+      track.dispatchEvent(new MouseEvent('pointermove', { bubbles: true, clientX: 145, clientY: 220 }));
+    });
+    expect(xInd.style.display).toBe('block');
+    expect(xInd.style.transform).toBe('translate3d(125px, 0, 0)');
+    expect(yInd.style.display).toBe('block');
+    expect(yInd.style.transform).toBe('translate3d(0, 200px, 0)');
+
+    act(() => {
+      track.dispatchEvent(new MouseEvent('pointerleave', { bubbles: false }));
+    });
+    expect(xInd.style.display).toBe('none');
+    expect(yInd.style.display).toBe('none');
+  });
 });

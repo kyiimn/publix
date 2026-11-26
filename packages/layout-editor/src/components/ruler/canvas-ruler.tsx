@@ -11,14 +11,15 @@ type CanvasRulerProps = {
   axis: RulerAxis;
   segments: ReadonlyArray<RulerSegment>;
   showGuides: boolean;
+  pointerTrackRef?: React.RefObject<HTMLElement | null>;
   onPointerDown?: (axis: RulerAxis, event: React.PointerEvent<HTMLCanvasElement>) => void;
   onContextMenu?: (axis: RulerAxis, event: React.MouseEvent<HTMLCanvasElement>) => void;
   className?: string;
 };
 
-const BG_INACTIVE = '#f1f5f9';
+const BG_INACTIVE = '#cbd5e1';
 const BG_ACTIVE = '#ffffff';
-const BORDER_COLOR = '#cbd5e1';
+const BORDER_COLOR = '#94a3b8';
 const TICK_COLOR = '#64748b';
 const LABEL_COLOR = '#334155';
 const GUIDE_MARKER_COLOR = '#06b6d4';
@@ -33,11 +34,13 @@ export const CanvasRuler: React.FC<CanvasRulerProps> = ({
   axis,
   segments,
   showGuides,
+  pointerTrackRef,
   onPointerDown,
   onContextMenu,
   className,
 }) => {
   const canvasRef = React.useRef<HTMLCanvasElement | null>(null);
+  const pointerIndicatorRef = React.useRef<HTMLDivElement | null>(null);
   const [size, setSize] = React.useState<{ width: number; height: number }>({ width: 0, height: 0 });
 
   React.useEffect(() => {
@@ -195,22 +198,80 @@ export const CanvasRuler: React.FC<CanvasRulerProps> = ({
     ctx.restore();
   }, [axis, segments, showGuides, size]);
 
+  React.useEffect(() => {
+    const trackEl = pointerTrackRef?.current;
+    if (!trackEl) return;
+
+    const hideIndicator = (): void => {
+      const ind = pointerIndicatorRef.current;
+      if (ind) ind.style.display = 'none';
+    };
+
+    const onPointerMove = (event: PointerEvent): void => {
+      const canvas = canvasRef.current;
+      const ind = pointerIndicatorRef.current;
+      if (!canvas || !ind) return;
+      const rect = canvas.getBoundingClientRect();
+      const pos = axis === 'x' ? event.clientX - rect.left : event.clientY - rect.top;
+      const limit = axis === 'x' ? rect.width : rect.height;
+      if (pos < 0 || pos > limit) {
+        ind.style.display = 'none';
+        return;
+      }
+      ind.style.display = 'block';
+      if (axis === 'x') {
+        ind.style.transform = `translate3d(${pos}px, 0, 0)`;
+      } else {
+        ind.style.transform = `translate3d(0, ${pos}px, 0)`;
+      }
+    };
+
+    trackEl.addEventListener('pointermove', onPointerMove, { passive: true });
+    trackEl.addEventListener('pointerleave', hideIndicator, { passive: true });
+    window.addEventListener('blur', hideIndicator);
+    return () => {
+      trackEl.removeEventListener('pointermove', onPointerMove);
+      trackEl.removeEventListener('pointerleave', hideIndicator);
+      window.removeEventListener('blur', hideIndicator);
+      hideIndicator();
+    };
+  }, [axis, pointerTrackRef]);
+
   return (
-    <canvas
-      ref={canvasRef}
-      data-ruler-axis={axis}
-      onPointerDown={(e) => onPointerDown?.(axis, e)}
-      onContextMenu={(e) => onContextMenu?.(axis, e)}
+    <div
+      className="relative"
       style={
         axis === 'x'
           ? { height: RULER_THICKNESS_PX, width: '100%' }
           : { width: RULER_THICKNESS_PX, height: '100%' }
       }
-      className={cn(
-        'block select-none touch-none',
-        axis === 'x' ? 'cursor-s-resize' : 'cursor-e-resize',
-        className,
-      )}
-    />
+    >
+      <canvas
+        ref={canvasRef}
+        data-ruler-axis={axis}
+        onPointerDown={(e) => onPointerDown?.(axis, e)}
+        onContextMenu={(e) => onContextMenu?.(axis, e)}
+        style={
+          axis === 'x'
+            ? { height: RULER_THICKNESS_PX, width: '100%' }
+            : { width: RULER_THICKNESS_PX, height: '100%' }
+        }
+        className={cn(
+          'block select-none touch-none',
+          axis === 'x' ? 'cursor-s-resize' : 'cursor-e-resize',
+          className,
+        )}
+      />
+      <div
+        ref={pointerIndicatorRef}
+        data-ruler-pointer={axis}
+        aria-hidden="true"
+        className={cn(
+          'pointer-events-none absolute top-0 left-0 bg-blue-600/80',
+          axis === 'x' ? 'h-full w-px' : 'h-px w-full',
+        )}
+        style={{ display: 'none' }}
+      />
+    </div>
   );
 };

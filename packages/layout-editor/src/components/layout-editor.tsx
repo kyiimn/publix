@@ -3302,7 +3302,7 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
                 {rulersActive && (
                   <>
                     <div
-                      className="border-r border-b border-slate-300 bg-slate-100"
+                      className="border-r border-b border-slate-400 bg-slate-300"
                       style={{ width: RULER_THICKNESS_PX, height: RULER_THICKNESS_PX }}
                     />
                     <div ref={topRulerRef} className="min-w-0 overflow-hidden">
@@ -3310,6 +3310,7 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
                         axis="x"
                         segments={rulerSegments.x}
                         showGuides={showPlaceholderBorders}
+                        pointerTrackRef={previewRef}
                         onPointerDown={handleRulerPointerDown}
                         onContextMenu={handleRulerContextMenu}
                       />
@@ -3319,6 +3320,7 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
                         axis="y"
                         segments={rulerSegments.y}
                         showGuides={showPlaceholderBorders}
+                        pointerTrackRef={previewRef}
                         onPointerDown={handleRulerPointerDown}
                         onContextMenu={handleRulerContextMenu}
                       />
