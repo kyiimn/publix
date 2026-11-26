@@ -12,10 +12,12 @@
 2. [현재 `layout-element` 및 편집 생태계가 확보한 DTP 기반](#2-현재-layout-element-및-편집-생태계가-확보한-dtp-기반)
 3. [MVP 오픈 필수 추가 기능 (P0)](#3-mvp-오픈-필수-추가-기능-p0)
    - [3.1 폰트 패밀리 다중 웨이트/스타일 파일 매핑 (합성 Bold/Italic 탈피)](#31-폰트-패밀리-다중-웨이트스타일-파일-매핑-합성-bolditalic-탈피)
-   - [3.2 기본 도형(직선·원/타원) 및 모서리 둥글기(Corner Radius)](#32-기본-도형직선원타원-및-모서리-둥글기corner-radius)
-   - [3.3 객체 정렬·균등 분배, 스마트 가이드 및 사용자 가이드선/눈금자](#33-객체-정렬균등-분배-스마트-가이드-및-사용자-가이드선눈금자)
-   - [3.4 인앱 스타일·색상 편집 및 자유로운 CMYK/RGB·자산 업로드](#34-인앱-스타일색상-편집-및-자유로운-cmykrgb자산-업로드)
-   - [3.5 인쇄 재단선(Crop Marks)·웹용 내보내기·실시간 미리보기·Preflight](#35-인쇄-재단선crop-marks웹용-내보내기실시간-미리보기preflight)
+   - [3.2 기본 도형(직선·원/타원)](#32-기본-도형직선원타원)
+   - [3.3 모서리 둥글기(Corner Radius)](#33-모서리-둥글기corner-radius)
+   - [3.4 객체 정렬·균등 분배](#34-객체-정렬균등-분배)
+   - [3.5 스마트 가이드 및 사용자 가이드선/눈금자](#35-스마트-가이드-및-사용자-가이드선눈금자)
+   - [3.6 인앱 스타일·색상 편집 및 자유로운 CMYK/RGB·자산 업로드](#36-인앱-스타일색상-편집-및-자유로운-cmykrgb자산-업로드)
+   - [3.7 인쇄 재단선(Crop Marks)·웹용 내보내기·실시간 미리보기·Preflight](#37-인쇄-재단선crop-marks웹용-내보내기실시간-미리보기preflight)
 4. [오픈 직후 / 완성도 확보를 위한 준필수 기능 (P1)](#4-오픈-직후--완성도-확보를-위한-준필수-기능-p1)
    - [4.1 객체 전체 투명도(Opacity) 및 이미지 반전/개별 회전](#41-객체-전체-투명도opacity-및-이미지-반전개별-회전)
    - [4.2 찾기/바꾸기(Find & Replace)](#42-찾기바꾸기find--replace)
@@ -91,7 +93,7 @@ InDesign 관점에서 보았을 때, 일반적인 웹 디자인 툴(SVG/HTML 캔
 
 ## 3. MVP 오픈 필수 추가 기능 (P0)
 
-범용 DTP 웹서비스 오픈을 위해 **반드시 선행 보완해야 하는 5대 공백**이다.
+범용 DTP 웹서비스 오픈을 위해 **반드시 선행 보완해야 하는 7대 공백**이다.
 
 ### 3.1 폰트 패밀리 다중 웨이트/스타일 파일 매핑 (합성 Bold/Italic 탈피)
 
@@ -109,53 +111,78 @@ InDesign 관점에서 보았을 때, 일반적인 웹 디자인 툴(SVG/HTML 캔
 
 ---
 
-### 3.2 기본 도형(직선·원/타원) 및 모서리 둥글기(Corner Radius)
+### 3.2 기본 도형(직선·원/타원)
 
 * **InDesign 기준 동작**
   - 사각형 프레임 외에도 **선 도구(Line Tool)**로 수평·수직·대각선 구분선(실선/점선/파선, 화살표/선 끝 처리)을 그리고, **원/타원 도구(Ellipse Tool)**로 원형 배지나 원형 이미지 마스크 프레임을 만든다.
-  - 사각형 프레임의 4개 모서리에 **모서리 둥글기(Corner Radius)**를 개별 또는 일괄 지정해 카드형 박스, 둥근 버튼형 라벨, 라운드 사진을 제작한다.
 * **현재 `layout-element` 상태**
-  - [frame.type.ts](file:///home/kyiimn/Projects/publix/packages/layout-element/src/types/layout/frame.type.ts)는 직사각형 컨테이너만 정의하며 `borderRadius` 필드가 없다.
-  - 독립 선(Line) 요소나 타원(Ellipse)/다각형(Polygon) 요소 타입이 없다.
-  - 구분선을 그리려면 `height: 0.3mm`의 빈 프레임에 `borderTopWidth`를 주거나 배경색을 채우는 편법을 써야 하며, 원형 사진이나 둥근 모서리 박스는 외부에서 미리 PNG 누끼로 잘라와야 한다.
+  - [frame.type.ts](file:///home/kyiimn/Projects/publix/packages/layout-element/src/types/layout/frame.type.ts)는 직사각형 컨테이너만 정의하며, 독립 선(Line) 요소나 타원(Ellipse)/다각형(Polygon) 요소 타입이 없다.
+  - 구분선을 그리려면 `height: 0.3mm`의 빈 프레임에 `borderTopWidth`를 주거나 배경색을 채우는 편법을 써야 하며, 원형 사진은 외부에서 미리 PNG 누끼로 잘라와야 한다.
 * **DTP 웹서비스에서의 한계**
-  - 브로셔·리플렛·명함·포스터·매거진 등 거의 모든 상업 DTP 작업물에서 가장 빈번히 쓰는 **둥근 박스, 원형 프로필/제품 사진, 구분선**을 에디터 내에서 만들 수 없다.
+  - 브로셔·리플렛·명함·포스터·매거진 등 거의 모든 상업 DTP 작업물에서 가장 빈번히 쓰는 **원형 프로필/제품 사진, 구분선**을 에디터 내에서 만들 수 없다.
 * **MVP 최소 요구 스펙**
-  1. **모서리 둥글기 (`borderRadius`)**:
-     - `FrameData`에 `borderRadius?: number | { tl?: number; tr?: number; br?: number; bl?: number }` (mm, omit-when-zero 규약 준수)
-     - DOM 렌더(`border-radius` + 자식 이미지/배경 클리핑) 및 `apps/pdf-gen`(`pdf-lib` rounded rect path + `clip()` / stroke) 동시 지원
-  2. **원/타원 프레임 (`shape: 'ellipse'`)**:
+  1. **원/타원 프레임 (`shape: 'ellipse'`)**:
      - 프레임 내부 배경·테두리·이미지 클리핑을 타원으로 처리 (`border-radius: 50%` / PDF 4-arc cubic Bézier 타원 패스)
      - 선택적으로 텍스트 회피(`textWrapMode`) 시 타원 경계 기반 회피 지원
-  3. **독립 직선 요소 (`line`)**:
+  2. **독립 직선 요소 (`line`)**:
      - 시작점/끝점(또는 프레임 폭 + 회전각), 선 두께(mm), 선 색상(CMYK), 선 스타일(`solid`/`dotted`/`dashed`) 지원
      - 삽입 모드(`InsertController`)에 `line`, `ellipse` 추가
 
 ---
 
-### 3.3 객체 정렬·균등 분배, 스마트 가이드 및 사용자 가이드선/눈금자
+### 3.3 모서리 둥글기(Corner Radius)
+
+* **InDesign 기준 동작**
+  - 사각형 프레임의 4개 모서리에 **모서리 둥글기(Corner Radius)**를 개별 또는 일괄 지정해 카드형 박스, 둥근 버튼형 라벨, 라운드 사진을 제작한다.
+* **현재 `layout-element` 상태**
+  - [frame.type.ts](file:///home/kyiimn/Projects/publix/packages/layout-element/src/types/layout/frame.type.ts)는 직사각형 컨테이너만 정의하며 `borderRadius` 필드가 없다.
+  - 둥근 모서리 박스나 라운드 사진을 만들려면 외부에서 미리 PNG/이미지로 가공해 가져와야 한다.
+* **DTP 웹서비스에서의 한계**
+  - 카드형 박스, 둥근 배지·라벨, 라운드 사진 등 상업 DTP 작업물에서 기본으로 요구되는 **모서리 둥글기**를 에디터 내에서 지정하고 동일하게 인쇄 출력할 수 없다.
+* **MVP 최소 요구 스펙**
+  1. **데이터 모델 (`FrameData.borderRadius`)**:
+     - `FrameData`에 `borderRadius?: number | { tl?: number; tr?: number; br?: number; bl?: number }` (mm, omit-when-zero 규약 준수)
+  2. **DOM·PDF 패리티 렌더링**:
+     - DOM 렌더(`border-radius` + 자식 이미지/배경 클리핑) 및 `apps/pdf-gen`(`pdf-lib` rounded rect path + `clip()` / stroke) 동시 지원
+  3. **편집기 속성 UI**:
+     - 프레임 속성 패널/리본에서 4모서리 일괄·개별 반경 입력 UI 연동
+
+---
+
+### 3.4 객체 정렬·균등 분배
 
 * **InDesign 기준 동작**
   - 2개 이상의 프레임을 선택하면 **정렬 패널(Align)**로 선택 영역 기준 또는 페이지/여백 기준으로 좌/수평가운데/우, 상/수직가운데/하 정렬 및 수평·수직 균등 분배(Distribute)를 원클릭 실행한다.
+* **현재 `layout-element` 상태**
+  - 다중 선택 객체 정렬/분배 커맨드(`alignFrames`, `distributeFrames`) 및 편집기 정렬 UI가 구현되어 있지 않다.
+* **DTP 웹서비스에서의 한계**
+  - 카드 3장을 일정 간격으로 나란히 맞추거나 로고를 페이지·여백 정중앙에 맞추려면 사용자가 매번 X/Y 좌표를 계산기로 입력해야 한다.
+* **MVP 최소 요구 스펙**
+  1. **다중 객체 정렬/분배 API & 리본 UI**:
+     - `EditManager` 또는 편집기 커맨드(`alignFrames`, `distributeFrames`): 대상 프레임이 1개면 **페이지/여백 기준**, 2개 이상이면 **선택 바운딩 박스 또는 키 오브젝트 기준**으로 정렬(좌/중/우/상/중/하) 및 균등 분배(중심/간격) — 회전 프레임은 AABB 기준 처리, lockup 멤버는 단위 이동
+
+---
+
+### 3.5 스마트 가이드 및 사용자 가이드선/눈금자
+
+* **InDesign 기준 동작**
   - 캔버스 상단/좌측 **눈금자(Ruler, mm 단위)**에서 드래그해 임의 위치에 **사용자 가이드선(Guides)**을 끌어다 놓고, 자석(Snap)으로 맞춘다.
   - 객체를 드래그할 때 주변 형제 프레임의 엣지·중앙선·페이지 중앙선과 일치하면 **스마트 가이드(Smart Guides)**와 동일 간격 표시가 뜨며 자석처럼 붙는다.
 * **현재 `layout-element` 상태**
   - [layout-edit-controller.ts](file:///home/kyiimn/Projects/publix/packages/layout-element/src/edit/layout-edit-controller.ts#L2748-L2900)의 자석 스냅은 **`EditManager.snapEnabled` 기준 부모 그리드(컬럼·라인 경계) 스냅**(`_snapAbsolutePosition`, `_snapAbsoluteResize`)만 구현되어 있다.
-  - 형제 객체 간 엣지/센터 스냅(Smart Guides), 눈금자, 사용자 가이드선, 다중 선택 객체 정렬/분배 커맨드는 구현되어 있지 않다.
+  - 형제 객체 간 엣지/센터 스냅(Smart Guides), 눈금자, 사용자 가이드선은 구현되어 있지 않다.
 * **DTP 웹서비스에서의 한계**
-  - 신문(CTS)은 정해진 단(Column)과 행(Line) 그리드에 끼워 맞추므로 컬럼 스냅만으로 충분했으나, DTP는 `absolute` 자유 좌표 배치가 주류이다. 카드 3장을 일정 간격으로 나란히 맞추거나 로고를 페이지 정중앙에 맞추려면 사용자가 매번 X/Y 좌표를 계산기로 입력해야 한다.
+  - 신문(CTS)은 정해진 단(Column)과 행(Line) 그리드에 끼워 맞추므로 컬럼 스냅만으로 충분했으나, DTP는 `absolute` 자유 좌표 배치가 주류이다. 드래그/리사이즈 중 다른 객체나 임의 기준선에 시각적으로 맞춰 배치하는 보조 도구가 없으면 정밀 편집 속도가 크게 떨어진다.
 * **MVP 최소 요구 스펙**
-  1. **다중 객체 정렬/분배 API & 리본 UI**:
-     - `EditManager` 또는 편집기 커맨드(`alignFrames`, `distributeFrames`): 대상 프레임이 1개면 **페이지/여백 기준**, 2개 이상이면 **선택 바운딩 박스 또는 키 오브젝트 기준**으로 정렬(좌/중/우/상/중/하) 및 균등 분배(중심/간격) — 회전 프레임은 AABB 기준 처리, lockup 멤버는 단위 이동
-  2. **스마트 가이드(Smart Guides)**:
+  1. **스마트 가이드(Smart Guides)**:
      - 드래그/리사이즈 중 같은 페이지 내 비숨김(`visible !== false`) 형제 프레임들의 좌/중앙/우, 상/중앙/하 및 페이지 정중앙 좌표를 스냅 후보로 추가하고, 매칭된 정렬선을 캔버스 오버레이로 렌더링
-  3. **눈금자(Ruler) & 사용자 가이드선**:
+  2. **눈금자(Ruler) & 사용자 가이드선**:
      - `PageData.guides?: Array<{ axis: 'x' | 'y'; offsetMm: number }>`(및 문서/마스터 가이드) 모델 추가
      - 캔버스 외곽 mm 눈금자 및 가이드선 표시 토글 + 스냅 후보 편입
 
 ---
 
-### 3.4 인앱 스타일·색상 편집 및 자유로운 CMYK/RGB·자산 업로드
+### 3.6 인앱 스타일·색상 편집 및 자유로운 CMYK/RGB·자산 업로드
 
 * **InDesign 기준 동작**
   - 사용자는 외부 DB 관리자 페이지로 나가지 않고 편집 화면 우측의 **단락 스타일 패널 / 스와치(색상) 패널**에서 직접 새 스타일과 색상을 만들고 수정한다.
@@ -179,7 +206,7 @@ InDesign 관점에서 보았을 때, 일반적인 웹 디자인 툴(SVG/HTML 캔
 
 ---
 
-### 3.5 인쇄 재단선(Crop Marks)·웹용 내보내기·실시간 미리보기·Preflight
+### 3.7 인쇄 재단선(Crop Marks)·웹용 내보내기·실시간 미리보기·Preflight
 
 * **InDesign 기준 동작**
   - PDF 내보내기 시 **재단선(Crop Marks) / 도련 표시(Bleed Marks)** 포함 여부를 선택한다.
