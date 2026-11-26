@@ -20,6 +20,7 @@ import {
   ImagePlus,
   Image as ImageIcon,
   Table,
+  Pin,
   Magnet,
   PenTool,
   SquareDashed,
@@ -80,6 +81,10 @@ type EditorModeToolbarProps = {
   mode: ToolbarMode;
   /** 툴바 모드 변경 콜백. */
   onModeChange: (mode: ToolbarMode) => void;
+  /** 절대 모드(드로잉 기본 position) 활성 여부. */
+  absoluteInsertDefault: boolean;
+  /** 절대 모드 토글 콜백. */
+  onAbsoluteInsertDefaultChange: (enabled: boolean) => void;
   /** 그리드 스냅 활성 여부. */
   snapEnabled: boolean;
   /** 그리드 스냅 토글 콜백. */
@@ -154,6 +159,8 @@ function ShortcutKeys({ keys }: { keys: string[] }): React.ReactElement {
 export function EditorModeToolbar({
   mode,
   onModeChange,
+  absoluteInsertDefault,
+  onAbsoluteInsertDefaultChange,
   snapEnabled,
   onSnapEnabledChange,
   persistentDrawMode,
@@ -273,12 +280,35 @@ export function EditorModeToolbar({
               type="button"
               variant="ghost"
               size="icon"
+              onClick={() => onAbsoluteInsertDefaultChange(!absoluteInsertDefault)}
+              className={cn('size-8', absoluteInsertDefault && 'bg-primary/15 text-primary')}
+              aria-label="절대 모드"
+              aria-pressed={absoluteInsertDefault}
+            >
+              <Pin className={'size-4'} />
+            </Button>
+          )}
+        />
+        <TooltipContent side="right">
+          {absoluteInsertDefault
+            ? '절대 모드 켜짐 (그리면 절대 / Ctrl+그리면 정적) — 클릭하여 끄기'
+            : '절대 모드 꺼짐 (그리면 정적 / Ctrl+그리면 절대) — 클릭하여 켜기'}
+        </TooltipContent>
+      </Tooltip>
+      <Tooltip>
+        <TooltipTrigger
+          render={(props) => (
+            <Button
+              {...props}
+              type="button"
+              variant="ghost"
+              size="icon"
               onClick={() => onSnapEnabledChange(!snapEnabled)}
               className={cn('size-8', snapEnabled && 'bg-primary/15 text-primary')}
               aria-label={snapEnabled ? '스냅 끄기' : '스냅 켜기'}
               aria-pressed={snapEnabled}
             >
-              <Magnet className={cn('size-4', !snapEnabled && 'opacity-30')} />
+              <Magnet className={'size-4'} />
             </Button>
           )}
         />

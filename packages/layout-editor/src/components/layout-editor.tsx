@@ -614,6 +614,13 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
   const [snapEnabled, setSnapEnabled] = React.useState(
     initialEditorMetadata?.snapEnabled ?? true,
   );
+  const [absoluteInsertDefault, setAbsoluteInsertDefault] = React.useState(
+    initialEditorMetadata?.absoluteInsertDefault ?? resolvedFeatures.absoluteInsertDefault,
+  );
+  // modeChange 리스너가 토글 전환 직후 동기 발화되는 insertMode setter와 경합하지
+  // 않도록 항상 최신 값을 참조한다 (리렌더 시점에 즉시 갱신하는 latest-ref 패턴).
+  const absoluteInsertDefaultRef = React.useRef(absoluteInsertDefault);
+  absoluteInsertDefaultRef.current = absoluteInsertDefault;
   const [persistentDrawMode, setPersistentDrawMode] = React.useState(false);
   const [showPlaceholderBorders, setShowPlaceholderBorders] = React.useState(
     initialEditorMetadata?.showPlaceholderBorders ?? true,
@@ -1404,6 +1411,7 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
           pageNumber: activePageNumber,
         },
         snapEnabled,
+        absoluteInsertDefault,
         showPlaceholderBorders,
         showThreadConnectors,
       };
@@ -1422,7 +1430,7 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
       // 4. 리본 색상/폰트 옵션 재로드 트리거 (신규 색상 이름 등 반영).
       setResourcesVersion((v) => v + 1);
     },
-  }), [readElementDataSafe, role, zoomMode, customZoom, sidebarOpen, panelStates, snapEnabled, showPlaceholderBorders, showThreadConnectors, selectedLayoutsRef, pageFocusMode, activePageId, activePageNumber, recomputeAllStyles]);
+  }), [readElementDataSafe, role, zoomMode, customZoom, sidebarOpen, panelStates, snapEnabled, absoluteInsertDefault, showPlaceholderBorders, showThreadConnectors, selectedLayoutsRef, pageFocusMode, activePageId, activePageNumber, recomputeAllStyles]);
 
   // ── Popover/툴바 change 핸들러 ─────────────────────────────────
   const {
@@ -1614,14 +1622,14 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
   }, [initialPageData, resourcesReady, resetHistory]);
 
   React.useEffect(() => {
-    const { insertMode, layoutEditMode, textEditMode, imageEditMode } = resolveEditState(toolbarMode, ctrlPressed, tableRows, tableCols, tableFillCells);
+    const { insertMode, layoutEditMode, textEditMode, imageEditMode } = resolveEditState(toolbarMode, ctrlPressed, absoluteInsertDefault, tableRows, tableCols, tableFillCells);
     if (!editManagerRef.current) return;
     const manager = editManagerRef.current;
     manager.layoutEditMode = layoutEditMode;
     manager.textEditMode = textEditMode;
     manager.imageEditMode = imageEditMode;
     manager.insertMode = insertMode;
-  }, [toolbarMode, ctrlPressed, tableRows, tableCols, tableFillCells]);
+  }, [toolbarMode, ctrlPressed, absoluteInsertDefault, tableRows, tableCols, tableFillCells]);
 
   /**
    * `modeChange` 이벤트를 구독하여 툴바 외부 조작(단락 더블클릭으로 인한 텍스트
@@ -1638,7 +1646,7 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
     const handleModeChange = (event: EditManagerEvent): void => {
       const next = event.mode;
       if (!next) return;
-      const resolved = resolveToolbarModeFromModeState(next);
+      const resolved = resolveToolbarModeFromModeState(next, absoluteInsertDefaultRef.current);
       setToolbarMode((prev) => {
         if (prev === resolved.mode) return prev;
         return resolved.mode;
@@ -3118,6 +3126,8 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
                 <EditorModeToolbar
                   mode={toolbarMode}
                   onModeChange={handleToolbarModeChange}
+                  absoluteInsertDefault={absoluteInsertDefault}
+                  onAbsoluteInsertDefaultChange={setAbsoluteInsertDefault}
                   snapEnabled={snapEnabled}
                   onSnapEnabledChange={setSnapEnabled}
                   persistentDrawMode={persistentDrawMode}

@@ -113,6 +113,13 @@ export type EditorMetadata = {
   snapEnabled?: boolean;
 
   /**
+   * 절대 모드(드로잉 기본 position) 활성화 여부.
+   * - `true`: 그냥 그리면 절대(mm 좌표), Ctrl+그리면 정적(컬럼 그리드).
+   * - `false`/미지정: 그냥 그리면 정적, Ctrl+그리면 절대 (현행).
+   */
+  absoluteInsertDefault?: boolean;
+
+  /**
    * placeholder 테두리 표시 여부.
    */
   showPlaceholderBorders?: boolean;

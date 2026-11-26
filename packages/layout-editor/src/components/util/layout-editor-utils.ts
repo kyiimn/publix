@@ -79,10 +79,14 @@ export const applyProgressiveRendering = (
  * @param ctrlPressed - Ctrl 키 누름 여부
  *   - layout-edit 모드: reparent 모드 활성화
  *   - draw-* 모드: insert position (absolute vs static)
+ * @param absoluteInsertDefault - 절대 모드 토글 여부
+ *   - `false`(현행): Ctrl 미누름 정적 / 누름 절대
+ *   - `true`(반전): Ctrl 미누름 절대 / 누름 정적
  * @returns EditManager에 적용할 insertMode, layoutEditMode, textEditMode, imageEditMode
  */
 export const resolveEditState = (
   mode: ToolbarMode,  ctrlPressed: boolean,
+  absoluteInsertDefault: boolean,
   tableRows?: number,
   tableCols?: number,
   tableFillCells?: boolean,
@@ -107,23 +111,23 @@ export const resolveEditState = (
     case 'image-edit':
       return { insertMode: null, layoutEditMode: false, textEditMode: false, imageEditMode: true };
     case 'draw-frame': {
-      const position = ctrlPressed ? 'absolute' as const : 'static' as const;
+      const position = (ctrlPressed !== absoluteInsertDefault) ? 'absolute' as const : 'static' as const;
       return { insertMode: { type: 'frame', position }, layoutEditMode: false, textEditMode: false, imageEditMode: false };
     }
     case 'draw-title': {
-      const position = ctrlPressed ? 'absolute' as const : 'static' as const;
+      const position = (ctrlPressed !== absoluteInsertDefault) ? 'absolute' as const : 'static' as const;
       return { insertMode: { type: 'text', position }, layoutEditMode: false, textEditMode: false, imageEditMode: false };
     }
     case 'draw-body': {
-      const position = ctrlPressed ? 'absolute' as const : 'static' as const;
+      const position = (ctrlPressed !== absoluteInsertDefault) ? 'absolute' as const : 'static' as const;
       return { insertMode: { type: 'text-frame', position }, layoutEditMode: false, textEditMode: false, imageEditMode: false };
     }
     case 'draw-image': {
-      const position = ctrlPressed ? 'absolute' as const : 'static' as const;
+      const position = (ctrlPressed !== absoluteInsertDefault) ? 'absolute' as const : 'static' as const;
       return { insertMode: { type: 'image', position }, layoutEditMode: false, textEditMode: false, imageEditMode: false };
     }
     case 'draw-table': {
-      const position = ctrlPressed ? 'absolute' as const : 'static' as const;
+      const position = (ctrlPressed !== absoluteInsertDefault) ? 'absolute' as const : 'static' as const;
       return {
         insertMode: { type: 'table', position, tableRows, tableCols, tableFillCells },
         layoutEditMode: false,
@@ -145,32 +149,34 @@ export const resolveEditState = (
  * 매핑 규칙:
  * 1. `textEditMode === true` → `'text-edit'` (textEditMode가 우선)
  * 2. `insertMode !== null` → `type`에 따라 `'draw-frame'`/`'draw-title'`/`'draw-body'`/`'draw-image'`
- *    - `position === 'absolute'` → `ctrlPressed = true` (Ctrl 키 토글 상태로 반영)
+ *    - `ctrlPressed = (position === 'absolute') !== absoluteInsertDefault` (절대 모드 토글 반영)
  * 3. `layoutEditMode === true` → `'layout-edit'`
  *    - `layoutEditType === 'reparent'` → `ctrlPressed = true`
  * 4. 위 조건에 모두 해당하지 않으면 `'select'`
  *
  * @param state - `modeChange` 이벤트의 `mode` 필드
+ * @param absoluteInsertDefault - 절대 모드 토글 여부 (resolveEditState와 동일 의미)
  * @returns `ToolbarMode`와 그 모드를 활성화했을 때의 `ctrlPressed` 여부.
  *          `ctrlPressed`는 `undefined`일 수 있으며, 이 경우 기존 `ctrlPressed` state를 유지한다.
  *
  * @example
  * ```ts
  * // 단락 더블클릭 → textEditMode=true
- * resolveToolbarModeFromModeState({ textEditMode: true, layoutEditMode: false, layoutEditType: 'move', insertMode: null })
+ * resolveToolbarModeFromModeState({ textEditMode: true, layoutEditMode: false, layoutEditType: 'move', insertMode: null }, false)
  * // → { mode: 'text-edit', ctrlPressed: undefined }
  *
  * // ESC로 삽입 취소 → 모든 모드 off
- * resolveToolbarModeFromModeState({ textEditMode: false, layoutEditMode: false, layoutEditType: 'move', insertMode: null })
+ * resolveToolbarModeFromModeState({ textEditMode: false, layoutEditMode: false, layoutEditType: 'move', insertMode: null }, false)
  * // → { mode: 'select', ctrlPressed: undefined }
  *
  * // reparent 모드 (Ctrl + 레이아웃 편집)
- * resolveToolbarModeFromModeState({ textEditMode: false, layoutEditMode: true, layoutEditType: 'reparent', insertMode: null })
+ * resolveToolbarModeFromModeState({ textEditMode: false, layoutEditMode: true, layoutEditType: 'reparent', insertMode: null }, false)
  * // → { mode: 'layout-edit', ctrlPressed: true }
  * ```
  */
 export const resolveToolbarModeFromModeState = (
   state: EditModeState,
+  absoluteInsertDefault: boolean,
 ): { mode: ToolbarMode; ctrlPressed: boolean | undefined } => {
   if (state.imageEditMode) {
     return { mode: 'image-edit', ctrlPressed: undefined };
@@ -179,7 +185,7 @@ export const resolveToolbarModeFromModeState = (
     return { mode: 'text-edit', ctrlPressed: undefined };
   }
   if (state.insertMode) {
-    const ctrlPressed = state.insertMode.position === 'absolute';
+    const ctrlPressed = (state.insertMode.position === 'absolute') !== absoluteInsertDefault;
     switch (state.insertMode.type) {
       case 'frame': return { mode: 'draw-frame', ctrlPressed };
       case 'text': return { mode: 'draw-title', ctrlPressed };
