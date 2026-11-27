@@ -82,6 +82,27 @@ Type-check and test: run autonomously after implementation. Build/deploy: requir
 
 ---
 
+## PLAN IMPLEMENTATION CHECKLIST
+
+When implementing a written plan (`docs/*_IMPLEMENTATION_PLAN.md`, `.omo/plans/*.md`, etc.), apply these rules **before delegating** and **before declaring completion**. A plan's verification section is a binding acceptance contract, not optional guidance.
+
+### Before delegating
+
+1. **Map plan → acceptance criteria.** Extract every explicit deliverable: files to create/modify, and every named test file with its exact path, plus byte-identity / serialization contracts. Assign each plan-named test to exactly one work unit as a file-path deliverable — never absorb it into "existing tests still pass".
+2. **Topology preflight.** Map which packages consume each other via built `dist/` output vs. TypeScript source. If a downstream package depends on a rebuilt `dist/`, obtain build approval **up front** — or mark that downstream track `blocked/unverifiable`. Source edits are not "propagated" until the build runs.
+
+### Verification (definition of done)
+
+3. **"Existing tests pass" is never evidence for new code.** Every new code path needs a test that fails on a wrong implementation (geometry → assert numeric outputs; PDF → assert operator presence). Type-checking does not catch coordinate/sign errors.
+4. **Done = typecheck green AND every plan-mandated test exists and passes AND downstream consumers compile.** A track whose verification is blocked (e.g. stale `dist/`) is reported as **unverified**, never folded into a green result.
+
+### Higher-risk plan sections
+
+5. **Sections specified only at a high level (no exact code) are high-risk.** Require test-first, or manually review the derived math / coordinate systems, before accepting the result.
+6. **No duplicate implementation.** Instruct work units to search for and reuse already-exported utilities; never reimplement a function that a dependency already exports.
+
+---
+
 ## GIT CONVENTIONS
 
 - Branch: `feature/{task}` · `fix/{issue}` · `chore/{task}`
