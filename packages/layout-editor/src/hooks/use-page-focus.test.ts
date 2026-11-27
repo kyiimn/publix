@@ -1,4 +1,4 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import * as React from 'react';
 import { renderHook, act } from '@testing-library/react';
 import {
@@ -425,5 +425,80 @@ describe('buildPageSpreadGroups', () => {
   it('spreadPages=1 — 페이지별 1인 그룹 (단일 페이지 문서 no-op 대응)', () => {
     const groups = buildPageSpreadGroups([page('p1', 1), page('p2', 2)], 1, 'right');
     expect(groups).toEqual([['p1'], ['p2']]);
+  });
+});
+
+describe('usePageFocus — revealPage', () => {
+  const makeScrollHarness = (options?: { paddingTop?: string; scrollLeft?: number; scrollTop?: number }) => {
+    const scrollTo = vi.fn();
+    const container = document.createElement('div');
+    if (options?.paddingTop) container.style.paddingTop = options.paddingTop;
+    Object.defineProperty(container, 'scrollLeft', { value: options?.scrollLeft ?? 0, writable: true });
+    Object.defineProperty(container, 'scrollTop', { value: options?.scrollTop ?? 0, writable: true });
+    container.scrollTo = scrollTo;
+    vi.spyOn(container, 'getBoundingClientRect').mockReturnValue(new DOMRect(100, 100, 800, 600));
+
+    const pageEl = {
+      id: 'p2',
+      getBoundingClientRect: () => new DOMRect(300, 900, 400, 500),
+    };
+    const docEl = { items: [pageEl] } as unknown as LayoutDocumentElement;
+
+    const layoutPageRef: React.RefObject<LayoutDocumentElement | null> = { current: docEl };
+    const previewScrollRef: React.RefObject<HTMLDivElement | null> = { current: container };
+
+    const { result } = renderHook(() =>
+      usePageFocus({
+        pageData: makeDoc(PAGES_3),
+        editManager: null,
+        layoutPageRef,
+        previewScrollRef,
+        previewScale: 1,
+      }),
+    );
+
+    return { result, scrollTo, container, pageEl };
+  };
+
+  it('좌우는 중앙, 상하는 윗단에 맞춰 스크롤한다', () => {
+    const { result, scrollTo } = makeScrollHarness({ scrollLeft: 50, scrollTop: 200 });
+
+    act(() => {
+      result.current.revealPage('p2');
+    });
+
+    // targetLeft = 50 + (300 - 100) - (800 - 400) / 2 = 50 + 200 - 200 = 50
+    // targetTop = 200 + (900 - 100) - 0 = 1000
+    expect(scrollTo).toHaveBeenCalledWith({
+      left: 50,
+      top: 1000,
+      behavior: 'smooth',
+    });
+  });
+
+  it('스크롤 컨테이너의 상단 패딩만큼 여백을 유지하며 윗단에 맞춘다', () => {
+    const { result, scrollTo } = makeScrollHarness({ paddingTop: '16px', scrollLeft: 0, scrollTop: 200 });
+
+    act(() => {
+      result.current.revealPage('p2');
+    });
+
+    // targetTop = 200 + (900 - 100) - 16 = 984
+    expect(scrollTo).toHaveBeenCalledWith({
+      left: 0,
+      top: 984,
+      behavior: 'smooth',
+    });
+  });
+
+  it('이미 뷰포트 안에 완전히 보이는 페이지는 스크롤하지 않는다', () => {
+    const { result, scrollTo, pageEl } = makeScrollHarness();
+    vi.spyOn(pageEl, 'getBoundingClientRect').mockReturnValue(new DOMRect(150, 120, 400, 500));
+
+    act(() => {
+      result.current.revealPage('p2');
+    });
+
+    expect(scrollTo).not.toHaveBeenCalled();
   });
 });

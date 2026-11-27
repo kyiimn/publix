@@ -272,12 +272,13 @@ export const usePageFocus = ({
       && pageRect.left >= containerRect.left
       && pageRect.right <= containerRect.right;
     if (isFullyVisible) return;
+    const paddingTop = Number.parseFloat(window.getComputedStyle(container).paddingTop) || 0;
     const targetLeft = container.scrollLeft
       + (pageRect.left - containerRect.left)
       - (containerRect.width - pageRect.width) / 2;
     const targetTop = container.scrollTop
       + (pageRect.top - containerRect.top)
-      - (containerRect.height - pageRect.height) / 2;
+      - paddingTop;
     container.scrollTo({ left: Math.max(0, targetLeft), top: Math.max(0, targetTop), behavior: 'smooth' });
   }, [previewScrollRef, layoutPageRef, ensurePageMounted]);
 
