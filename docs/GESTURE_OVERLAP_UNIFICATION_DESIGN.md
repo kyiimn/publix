@@ -227,9 +227,11 @@ Phase 1이 구현·검증·커밋되어 있어야 한다.
 ### 5.3 변경 대상 파일
 - **신규:** `packages/layout-element/src/edit/frame-geometry-strategy.ts`
 - **신규:** `packages/layout-element/src/edit/frame-geometry-strategy.test.ts`
+- **수정:** `packages/layout-element/src/edit/index.ts`
 - **수정:** `packages/layout-element/src/components/layout/frame.element.ts`
 - **수정:** `packages/layout-element/src/edit/layout-edit-controller.ts`
 - **수정:** `packages/layout-element/src/edit/drag-escape-overlap.test.ts`
+- **수정:** `packages/layout-element/scripts/verify-engine-dom-free.mjs`
 
 ---
 
@@ -237,13 +239,15 @@ Phase 1이 구현·검증·커밋되어 있어야 한다.
 
 #### 작업 2-1. 순수 좌표·스냅 전략 모듈 신설 (`src/edit/frame-geometry-strategy.ts`)
 
-`LayoutEditController`의 `_computeNewPosition` (L2967~3133)과 `_computeNewSize` (L3400~3692)에 섞여 있던 `if (position === 'absolute') ... else ...` 순수 계산 로직을 분리한다.
+`LayoutEditController`의 `_computeNewPosition`과 `_computeNewSize`에 섞여 있던 `if (position === 'absolute') ... else ...` 순수 계산 로직을 분리한다.
 
-**모듈 설계 (DOM 직접 접근 최소화, `RULES.md` 준수):**
+**모듈 설계 (DOM 직접 접근 금지, `RULES.md` 준수):**
 
 ```typescript
+import { anchorDelta } from "@/engine";
 import type { GridCalculatorEngine } from "@/engine";
-import type { SnapCandidateSet, SnapGuideLine } from "./snap-engine";
+import { mmToColumns, mmToColumnsCeil } from "@/utils";
+import type { ActiveSmartGuide } from "./snap-engine";
 
 export type FramePositionMode = "static" | "absolute";
 
@@ -255,6 +259,15 @@ export type FrameGeometryRect = {
   width: number;
   height: number;
 };
+
+/** absolute 이동 스냅 콜백 — 컨트롤러의 `_snapAbsoluteMoveForFrame`을 주입한다. `guides`는 null이면 가이드 미갱신. */
+export type SnapMoveFn = (
+  left: number,
+  top: number,
+  width: number,
+  height: number,
+  thresholdMm: number,
+) => { left: number; top: number; guides: ActiveSmartGuide[] | null };
 
 export type MoveComputeInput = {
   position: FramePositionMode;
@@ -275,17 +288,33 @@ export type MoveComputeInput = {
   overhangW: number;
   overhangH: number;
   parentModel: GridCalculatorEngine | null;
-  /** absolute 스냅용 콜백(컨트롤러의 _getSnapContext 재사용) */
-  snapMove?: (left: number, top: number, w: number, h: number) => { left: number; top: number; guides: SnapGuideLine[] };
+  snapMove?: SnapMoveFn;
 };
 
 export type MoveComputeResult = {
   left: number;
   top: number;
   nextLockAxis: "x" | "y" | null;
-  guides: SnapGuideLine[];
+  guides: ActiveSmartGuide[] | null;
   clearGuides: boolean;
 };
+
+/** absolute 리사이즈 스냅 콜백 — 컨트롤러의 `_snapAbsoluteResizeForFrame`을 주입한다. `guides`는 null이면 가이드 미갱신. */
+export type SnapResizeFn = (
+  handle: ResizeHandle,
+  startRect: FrameGeometryRect,
+  currentRect: FrameGeometryRect,
+  opts: {
+    aspectRatio?: number;
+    minWidth: number;
+    minHeight: number;
+    maxLeft: number;
+    maxTop: number;
+    maxRight: number;
+    maxBottom: number;
+  },
+  thresholdMm: number,
+) => FrameGeometryRect & { guides: ActiveSmartGuide[] | null };
 
 export type ResizeComputeInput = {
   position: FramePositionMode;
@@ -305,35 +334,22 @@ export type ResizeComputeInput = {
   overhangW: number;
   overhangH: number;
   parentModel: GridCalculatorEngine | null;
-  snapResize?: (
-    handle: ResizeHandle,
-    startRect: FrameGeometryRect,
-    currentRect: FrameGeometryRect,
-    opts: {
-      aspectRatio?: number;
-      minWidth: number;
-      minHeight: number;
-      maxLeft: number;
-      maxTop: number;
-      maxRight: number;
-      maxBottom: number;
-    },
-  ) => { rect: FrameGeometryRect; guides: SnapGuideLine[] };
+  snapResize?: SnapResizeFn;
 };
 
 export type ResizeComputeResult = FrameGeometryRect & {
-  guides: SnapGuideLine[];
+  guides: ActiveSmartGuide[] | null;
   clearGuides: boolean;
 };
 ```
 
 공개 화살표 함수(모두 명시적 반환 타입):
 1. `resolveAxisLock(deltaMmX: number, deltaMmY: number, shiftKey: boolean, lockAxis: "x" | "y" | null): { dxMm: number; dyMm: number; nextLockAxis: "x" | "y" | null }`
-   - 현재 `_computeNewPosition`의 `absolute`/`static` 양쪽 분기에 **완전히 동일하게 중복**되어 있는 Shift 축 잠금 로직을 단일 함수로 추출.
+   - `_computeNewPosition`의 `absolute`/`static` 양쪽 분기 및 `_isLockupUnionInsideParent`에 동일하게 중복되어 있던 Shift 축 잠금 로직을 단일 함수로 추출.
 2. `computeMoveGeometry(input: MoveComputeInput): MoveComputeResult`
    - `input.position === "absolute"` / `"static"` 분기 처리 (기존 `isPageChild` 자유 이동, `overhangW/H` 클램핑, `editableTextHeight` 기반 `maxTop` 공식 `100%` 동일 보존).
 3. `computeResizeGeometry(input: ResizeComputeInput): ResizeComputeResult`
-   - `input.position === "absolute"` / `"static"` 분기 처리 (`_finalizeAbsoluteResize`의 `anchorDelta` + 재클램프, Shift 비율 유지, `effectiveMinCols/Lines`, `maxLines` 공식 `100%` 동일 보존).
+   - `input.position === "absolute"` / `"static"` 분기 처리 (`finalizeAbsoluteResize`의 `anchorDelta` + 재클램프, Shift 비율 유지, `effectiveMinCols/Lines`, `maxLines` 공식 `100%` 동일 보존).
 
 **컨트롤러 어댑터 유지:**
 - `LayoutEditController._computeNewPosition(...)`과 `LayoutEditController._computeNewSize(...)`는 메서드 이름과 시그니처를 그대로 유지하고, DOM/매니저에서 입력값을 모아 `computeMoveGeometry` / `computeResizeGeometry`에 위임한 뒤 가이드/축 잠금 상태만 반영한다.
@@ -341,16 +357,17 @@ export type ResizeComputeResult = FrameGeometryRect & {
 
 ---
 
-#### 작업 2-2. `frame.element.ts` 이중 rAF(`_dragRafId`) 제거 및 컨트롤러 단일 rAF 통합
+#### 작업 2-2. `frame.element.ts` 이중 rAF(`_dragRafId`) 제거 및 영향 문단 추적·수집 단일화
 
 **현재 상태와 주의점:**
 - `LayoutFrameElement.startDragTracking()` / `flushDragRerender()`는 두 곳에서 사용된다:
-  1. `LayoutEditController` (프레임 이동·리사이즈)
+  1. `LayoutEditController` (프레임 이동·리사이즈 — 단일 선택, 다중 선택, Lockup 유닛 포함)
   2. `ImageEditController` (`packages/layout-element/src/edit/image-edit-controller.ts` L188, L285, L344 — 프레임 내부의 이미지 위치/크기 조절 시 부모 프레임에 호출)
 - 또한 `drag-escape-overlap.test.ts` L164가 종료 후 `frame._dragAffectedTextFrames === null`을 검증한다.
+- 기존 `LayoutEditController`에는 과거 `frame.element.ts`에서 이관될 때 남은 DOM 픽셀(`getBoundingClientRect()`) 기반 `_collectAffectedTextFrames`, `_collectTextFrames`, `_renderAffectedTextFrames`, `_flushRerenderAffectedTextFrames`, `_getRectInParent`, `_aabbIntersects`, `_aabbUnion` 및 `state.affectedTextFrames`가 중복 존재했다.
 
 **안전한 통합 설계:**
-1. **`LayoutFrameElement` (`frame.element.ts`) 확장:**
+1. **`LayoutFrameElement` (`frame.element.ts`) 확장 및 영향 문단 추적 단일 소유:**
    - `startDragTracking`에 선택 옵션 추가 (기존 무인자 호출 100% 호환):
      ```typescript
      export type DragTrackingOptions = {
@@ -365,51 +382,63 @@ export type ResizeComputeResult = FrameGeometryRect & {
      ```
    - `private _externalDragRerender = false;` 필드 추가.
    - `startDragTracking(options?: DragTrackingOptions): void`:
-     - `this._dragAffectedTextFrames = new Set();`
+     - `this._dragAffectedTextFrames = this.collectAffectedTextFrames();`
+       - 드래그/리사이즈 시작 시점에 엔진 mm 기하(`checkTextWrapMm`) 기반으로 이미 겹쳐 있던 형제/자식 문단을 즉시 선제 누적한다. 단일 프레임뿐 아니라 다중 선택 동반 프레임·Lockup 전 멤버도 시작 시점 오버랩 문단을 빠짐없이 초기 추적한다.
      - `this._externalDragRerender = options?.externalRerender === true;`
    - `flushDragRerender(): void`:
-     - 기존대로 `_dragRafId` 취소 + `this.layout()` + `this._dragAffectedTextFrames` 최종 재렌더 + `this._dragAffectedTextFrames = null;`
-     - 추가로 `this._externalDragRerender = false;` 초기화.
-   - `set left / top / width / height` (및 padding setter):
+     - 기존대로 `_dragRafId` 취소 + `this._externalDragRerender = false;` 초기화 + `this.layout()`.
+     - `if (this._dragAffectedTextFrames)` 블록에서 최종(또는 ESC 복원) 위치의 `this.collectAffectedTextFrames()`까지 한 번 더 합집합으로 누적한 뒤 `this._renderAffectedTextFrames(this._dragAffectedTextFrames)`(`markStructureChangedAndFlushRender()`)로 최종 확정 렌더링하고 `this._dragAffectedTextFrames = null;`로 정리한다.
+       - 이를 통해 마지막 `mousemove`가 rAF 실행 전에 곧바로 `mouseup`이나 `Escape`로 이어진 경우에도 최종 위치의 영향 문단이 누락 없이 갱신된다.
+   - `set left / top / width / height` 및 4방향 `padding` setter (총 8곳):
+     - 공통 헬퍼 `_scheduleRerenderAfterGeometryChange()`로 단일화:
      ```typescript
-     if (this._externalDragRerender) {
-       // 컨트롤러 단일 rAF가 동기 재렌더를 수행하므로 중복 rAF/마이크로태스크 예약 생략
-     } else if (this._dragAffectedTextFrames !== null) {
-       this._scheduleDragRerender();
-     } else {
-       this.scheduleRerenderAffectedTextFrames();
+     private _scheduleRerenderAfterGeometryChange(): void {
+       if (this._externalDragRerender) {
+         // 컨트롤러 단일 rAF가 동기 재렌더를 수행하므로 중복 rAF/마이크로태스크 예약 생략
+       } else if (this._dragAffectedTextFrames !== null) {
+         this._scheduleDragRerender();
+       } else {
+         this.scheduleRerenderAffectedTextFrames();
+       }
      }
      ```
-   - 보조 메서드 `collectOverlapTextFrames(): Set<LayoutTextFrameElement>` (또는 기존 `private _collectAffectedTextFrames()`를 `public collectAffectedTextFrames()`로 승격) 추가.
+   - 공개 메서드 `collectAffectedTextFrames(): Set<LayoutTextFrameElement>`, `accumulateAffectedTextFrames(frames: ReadonlySet<LayoutTextFrameElement>): void`, `get accumulatedAffectedTextFrames(): ReadonlySet<LayoutTextFrameElement> | null` 제공.
 
-2. **`LayoutEditController` (`layout-edit-controller.ts`) 단일 rAF 동기화:**
-   - `_onMouseDown` (L904, L909)와 `_onResizeMouseDown` (L2714)에서 `frame.startDragTracking({ externalRerender: true })` (및 `target.startDragTracking({ externalRerender: true })`) 호출.
-   - 단일 면 이동(`_onDragMouseMove`) 및 단일 면 리사이즈(`_onResizeMouseMove` `else` 분기) rAF 안에서, `frame.left/top/width/height` 반영 직후 **동기적으로**:
-     1. `frame.collectAffectedTextFrames()` + `state.affectedTextFrames` 합집합을 `extraTextFrames`로 수집 (다중 선택 시 `dragTargets` 포함)
-     2. `this._syncGestureOverlapPreview(docEl, { extraTextFrames })`를 호출하여 **같은 페이지 형제 문단 + 타 면 foreign 문단을 단일 rAF 내에서 함께 `renderForDrag()`**
-   - 결과:
-     - `LayoutEditController`의 이동/리사이즈 중 `frame._dragRafId`는 **절대 예약되지 않는다**(`refreshCrossPageLayout`에서 `_dragRafId`를 뒤늦게 취소해야 하는 임시 방어 자체가 불필요해짐 — 방어 코드는 안전을 위해 유지 가능).
-     - `static`이든 `absolute`든, 단일 면이든 걸침이든 **컨트롤러 rAF 1회당 형제 + 타 면 오버랩 DOM 갱신이 1회로 정확히 동기화**된다.
-     - `mouseup`과 `ESC`에서는 기존대로 `_flushRerenderAffectedTextFrames` → `frame.flushDragRerender()` → `_syncGestureOverlapPreview`가 실행되어 `markStructureChangedAndRender()`로 최종 확정되고 `_dragAffectedTextFrames === null`로 정리된다.
+2. **`LayoutEditController` (`layout-edit-controller.ts`) 단일 rAF 동기화 및 레거시 중복 제거:**
+   - **참여 대상 전수 추적 헬퍼:**
+     - 드래그: `_getAllActiveDragFrames(anchorFrame)`로 활성 프레임 + 다중 선택 `dragTargets` + `_activeLockupDrag.members` + 혼합 선택 `_lockupDragUnits`의 모든 멤버를 중복 없이 수집하여 `target.startDragTracking({ externalRerender: true })`를 호출한다.
+     - 리사이즈: `_getResizeTargets(frame)`로 활성 프레임 + 동일 `position`의 다중 선택 프레임을 수집하고, 각 동반 프레임의 시작 기하를 `_getOrCreateResizeState(target)`로 기록한 뒤 `target.startDragTracking({ externalRerender: true })`를 호출한다.
+   - **rAF 내 동기 재렌더 (`_collectDragOverlapTextFrames`):**
+     - 단일 면 이동(`_onMouseMove` 내 `nonSpanTargets`) 및 단일 면 리사이즈(`_onResizeMouseMove` `else` 분기) rAF 안에서, 기하 반영 직후 **동기적으로**:
+       1. 각 대상의 `target.collectAffectedTextFrames()`를 `target.accumulateAffectedTextFrames(current)`에 누적하고, `target.accumulatedAffectedTextFrames` 전체 합집합을 `extraTextFrames`로 수집한다 (드래그 중 한 번 진입했다가 벗어난 문단도 매 rAF `renderForDrag()`로 갱신되어 회피 잔상이 남지 않음).
+       2. `this._syncGestureOverlapPreview(this._resolveDocHost(frame), { extraTextFrames })`를 호출하여 **같은 페이지 형제 문단 + 타 면 foreign 문단을 단일 rAF 내에서 함께 `renderForDrag()`**한다.
+   - **라이프사이클 정리 및 엣지 케이스 방어:**
+     - **단순 클릭(`!state.dragMoved` in `_onMouseUp`):** 이동 임계값(3px) 미달 클릭에서도 `_getAllActiveDragFrames(frame)` 전체에 `target.flushDragRerender()`를 호출해 `_externalDragRerender` 플래그가 잔류하지 않도록 해제한다 (미해제 시 이후 인스펙터 등에서 `frame.left/width` 변경 시 재렌더가 생략되는 회귀 방지).
+     - **다중 선택 리사이즈 ESC 취소(`_onResizeKeyDown`):** 활성 프레임뿐 아니라 `_getResizeTargets(frame)` 전체의 `left/top/width/height`를 각 `targetState.start*`로 원복하고 모든 타깃에 `target.flushDragRerender()`를 호출한다.
+     - **제스처 강제 중단(`_cancelAllDrags`):** 편집 모드 전환이나 detach 등으로 제스처가 강제 취소될 때도 활성 드래그/리사이즈 타깃 전체에 `target.flushDragRerender()`를 호출해 상태를 확정 정리한다.
+   - **컨트롤러 내 레거시 중복 코드 완전 제거:**
+     - `LayoutFrameElement`가 시작·중간·종료 시점의 영향 문단 수집과 누적을 엔진 mm 기하(`checkTextWrapMm`) 기반으로 단일 소유함에 따라, 컨트롤러에 중복 존재하던 DOM 픽셀 기반 `_getRectInParent`, `_aabbIntersects`, `_aabbUnion`, `_collectAffectedTextFrames`, `_collectTextFrames`, `_renderAffectedTextFrames`, `_flushRerenderAffectedTextFrames` 및 `FrameDragState.affectedTextFrames` / `FrameResizeState.affectedTextFrames`를 완전히 제거하여 이중 수집·이중 최종 렌더를 해소한다.
 
 ---
 
 ### 5.5 Phase 2 테스트 & 검증 계획
 
-1. **`frame-geometry-strategy.test.ts` (신규 단위 테스트):**
+1. **`frame-geometry-strategy.test.ts` (신규 단위 테스트 — 27개 테스트):**
    - `resolveAxisLock`: x/y 축 고정, 임계값(1mm) 미만 미결정, Shift 해제 시나리오
-   - `computeMoveGeometry`: `static` 그리드 스냅/클램프/자유배치 vs `absolute` 페이지 자식 무클램프/컨테이너 클램프/회전 오버행
-   - `computeResizeGeometry`: 8방향 핸들 × `static`/`absolute` × Shift 비율 유지 × 회전 `anchorDelta` 보정
-2. **`drag-escape-overlap.test.ts` (기존 + 통합 검증):**
-   - `LayoutEditController` 드래그/리사이즈 rAF 중 `frame._dragRafId`가 항상 `null`임을 검증(이중 rAF 미발생 확인)
-   - `mouseup` / `Escape` 후 `frame._dragAffectedTextFrames === null` 유지 확인
-   - `static` / `absolute` 매트릭스 테스트 전수 통과 확인
+   - `computeMoveGeometry`: `static` 그리드 스냅/클램프/자유배치 vs `absolute` 페이지 자식 무클램프/컨테이너 클램프(`contentHeight` 포함)/스냅 후 재클램프 및 가이드 반환
+   - `computeResizeGeometry`: 8방향 핸들 × `static`/`absolute` × Shift 비율 유지 × 회전 `anchorDelta` 보정 × `childMinRightMm`/`childMinBottomMm` 하한 클램프
+2. **`drag-escape-overlap.test.ts` (기존 + 통합 검증 — 19개 테스트):**
+   - `static` / `absolute` 매트릭스 테스트 (비걸침→타 면 `se` 리사이즈→단일 면 복귀→ESC, `left` 핸들 소유 면 전환 리사이즈, 면 경계 걸침 이동)
+   - `LayoutEditController` 드래그(`static`/`absolute`)/리사이즈 rAF 중 `frame._dragRafId`가 항상 `null`임을 검증(이중 rAF 미발생 확인)
+   - 단순 클릭(이동 없음), 다중 선택 리사이즈(완료 및 ESC 복원), Lockup 단위 드래그, 혼합 선택(일반 프레임 + 동반 Lockup 유닛) ESC 복원, `_cancelAllDrags()` 강제 취소 후 `_externalDragRerender === false` 및 `_dragAffectedTextFrames === null` 정리 확인
 3. **전체 검증 명령:**
    ```bash
    cd packages/layout-element
    pnpm tsc --noEmit
+   pnpm run verify:engine-dom-free
    pnpm vitest run
    pnpm build
+   node scripts/check-dist-stamp.mjs
    ```
    - `packages/layout-editor`에서도 타입체크/테스트로 호환성 재확인:
    ```bash
