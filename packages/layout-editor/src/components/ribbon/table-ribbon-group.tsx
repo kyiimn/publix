@@ -17,7 +17,7 @@ import {
   RibbonLargeButton,
   RibbonComboBox,
 } from '@publix/ui';
-import { TableCellsMerge, TableCellsSplit, AlignHorizontalDistributeCenter, AlignVerticalDistributeCenter, Droplets, Plus, Trash2, X } from 'lucide-react';
+import { TableCellsMerge, TableCellsSplit, AlignHorizontalDistributeCenter, AlignVerticalDistributeCenter, Droplets, Plus, Trash2, X, PenLine, Minus } from 'lucide-react';
 import type { FrameBorderStyle } from 'layout-element/react';
 import {
   ColumnMinusRightIcon,
@@ -263,35 +263,37 @@ const TableRibbonGroupImpl = ({
             <Tooltip>
               <TooltipTrigger
                 render={(props) => (
-                  <RibbonComboBox<FrameBorderStyle>
-                    {...props}
-                    value={brushStyle}
-                    onValueChange={(v) => {
-                      if (v !== null) onBrushStyleChange(v);
-                    }}
-                    options={TABLE_BORDER_STYLE_OPTIONS}
-                    disabled={disabled}
-                    className="h-[22px] w-20 justify-start px-1.5"
-                    renderTrigger={(opt) => {
-                      const Icon = STYLE_ICON_MAP[opt.value] ?? BorderStyleSolidIcon;
-                      return (
-                        <span className="flex items-center gap-1">
-                          <Icon width={16} height={16} />
-                          <span className="text-xs">{opt.label}</span>
-                        </span>
-                      );
-                    }}
-                    renderOption={(opt) => {
-                      const Icon = STYLE_ICON_MAP[opt.value] ?? BorderStyleSolidIcon;
-                      return (
-                        <span className="flex items-center gap-1.5">
-                          <Icon width={16} height={16} />
-                          <span className="text-xs">{opt.label}</span>
-                        </span>
-                      );
-                    }}
-                    columns={1}
-                  />
+                  <div {...props} className="flex items-center gap-0.5">
+                    <PenLine className="size-4 shrink-0 text-muted-foreground" />
+                    <RibbonComboBox<FrameBorderStyle>
+                      value={brushStyle}
+                      onValueChange={(v) => {
+                        if (v !== null) onBrushStyleChange(v);
+                      }}
+                      options={TABLE_BORDER_STYLE_OPTIONS}
+                      disabled={disabled}
+                      className="h-[22px] w-20 justify-start px-1.5"
+                      renderTrigger={(opt) => {
+                        const Icon = STYLE_ICON_MAP[opt.value] ?? BorderStyleSolidIcon;
+                        return (
+                          <span className="flex items-center gap-1">
+                            <Icon width={16} height={16} />
+                            <span className="text-xs">{opt.label}</span>
+                          </span>
+                        );
+                      }}
+                      renderOption={(opt) => {
+                        const Icon = STYLE_ICON_MAP[opt.value] ?? BorderStyleSolidIcon;
+                        return (
+                          <span className="flex items-center gap-1.5">
+                            <Icon width={16} height={16} />
+                            <span className="text-xs">{opt.label}</span>
+                          </span>
+                        );
+                      }}
+                      columns={1}
+                    />
+                  </div>
                 )}
               />
               <TooltipContent>테두리 스타일</TooltipContent>
@@ -301,17 +303,19 @@ const TableRibbonGroupImpl = ({
             <Tooltip>
               <TooltipTrigger
                 render={(props) => (
-                  <RibbonUnitInput
-                    {...props}
-                    disabled={disabled}
-                    value={brushWidth}
-                    onValueChange={(v) => onBrushWidthChange(v === null ? 0 : Math.max(0, v))}
-                    unit="mm"
-                    step={0.1}
-                    min={0}
-                    maxDecimalDigits={2}
-                    className="w-20"
-                  />
+                  <div {...props} className="flex items-center gap-0.5">
+                    <Minus className="size-4 shrink-0 text-muted-foreground" />
+                    <RibbonUnitInput
+                      disabled={disabled}
+                      value={brushWidth}
+                      onValueChange={(v) => onBrushWidthChange(v === null ? 0 : Math.max(0, v))}
+                      unit="mm"
+                      step={0.1}
+                      min={0}
+                      maxDecimalDigits={2}
+                      className="w-20"
+                    />
+                  </div>
                 )}
               />
               <TooltipContent>테두리 굵기</TooltipContent>

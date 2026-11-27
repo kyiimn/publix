@@ -21,7 +21,7 @@ import {
   RibbonSliderInput,
   RibbonComboBox,
 } from '@publix/ui';
-import { Trash2, FlipHorizontal, Droplets, Pin, PinOff, X, ArrowUpToLineIcon, ArrowRightToLineIcon, ArrowDownToLineIcon, ArrowLeftToLineIcon, Group as GroupIcon, Ungroup } from 'lucide-react';
+import { Trash2, FlipHorizontal, Droplets, Pin, PinOff, X, ArrowUpToLineIcon, ArrowRightToLineIcon, ArrowDownToLineIcon, ArrowLeftToLineIcon, Group as GroupIcon, Ungroup, PenLine, Minus, SquareRoundCorner } from 'lucide-react';
 import type { FramePosition, FrameBorderStyle } from 'layout-element/react';
 import {
   BringForward,
@@ -368,38 +368,40 @@ const FrameRibbonGroupImpl = ({
             <Tooltip>
               <TooltipTrigger
                 render={(props) => (
-                  <RibbonComboBox<FrameBorderStyle>
-                    {...props}
-                    value={brushStyle}
-                    onValueChange={(v) => {
-                      if (v !== null) {
-                        setBrushStyle(v);
-                        onFrameStyleChange({ borderStyle: v });
-                      }
-                    }}
-                    options={BOX_BORDER_STYLE_OPTIONS}
-                    disabled={disabled}
-                    className="h-[22px] w-20 justify-start px-1.5"
-                    renderTrigger={(opt) => {
-                      const Icon = STYLE_ICON_MAP[opt.value] ?? BorderStyleSolidIcon;
-                      return (
-                        <span className="flex items-center gap-1">
-                          <Icon width={16} height={16} />
-                          <span className="text-xs">{opt.label}</span>
-                        </span>
-                      );
-                    }}
-                    renderOption={(opt) => {
-                      const Icon = STYLE_ICON_MAP[opt.value] ?? BorderStyleSolidIcon;
-                      return (
-                        <span className="flex items-center gap-1.5">
-                          <Icon width={16} height={16} />
-                          <span className="text-xs">{opt.label}</span>
-                        </span>
-                      );
-                    }}
-                    columns={1}
-                  />
+                  <div {...props} className="flex items-center gap-0.5">
+                    <PenLine className="size-4 shrink-0 text-muted-foreground" />
+                    <RibbonComboBox<FrameBorderStyle>
+                      value={brushStyle}
+                      onValueChange={(v) => {
+                        if (v !== null) {
+                          setBrushStyle(v);
+                          onFrameStyleChange({ borderStyle: v });
+                        }
+                      }}
+                      options={BOX_BORDER_STYLE_OPTIONS}
+                      disabled={disabled}
+                      className="h-[22px] w-20 justify-start px-1.5"
+                      renderTrigger={(opt) => {
+                        const Icon = STYLE_ICON_MAP[opt.value] ?? BorderStyleSolidIcon;
+                        return (
+                          <span className="flex items-center gap-1">
+                            <Icon width={16} height={16} />
+                            <span className="text-xs">{opt.label}</span>
+                          </span>
+                        );
+                      }}
+                      renderOption={(opt) => {
+                        const Icon = STYLE_ICON_MAP[opt.value] ?? BorderStyleSolidIcon;
+                        return (
+                          <span className="flex items-center gap-1.5">
+                            <Icon width={16} height={16} />
+                            <span className="text-xs">{opt.label}</span>
+                          </span>
+                        );
+                      }}
+                      columns={1}
+                    />
+                  </div>
                 )}
               />
               <TooltipContent>테두리 스타일</TooltipContent>
@@ -409,16 +411,18 @@ const FrameRibbonGroupImpl = ({
             <Tooltip>
               <TooltipTrigger
                 render={(props) => (
-                  <RibbonUnitInput
-                    {...props}
-                    disabled={disabled}
-                    value={brushWidth}
-                    onValueChange={(v) => onBrushWidthChange(v === null ? 0 : Math.max(0, v))}
-                    unit="mm"
-                    step={0.1}
-                    min={0}
-                    className="w-20"
-                  />
+                  <div {...props} className="flex items-center gap-0.5">
+                    <Minus className="size-4 shrink-0 text-muted-foreground" />
+                    <RibbonUnitInput
+                      disabled={disabled}
+                      value={brushWidth}
+                      onValueChange={(v) => onBrushWidthChange(v === null ? 0 : Math.max(0, v))}
+                      unit="mm"
+                      step={0.1}
+                      min={0}
+                      className="w-20"
+                    />
+                  </div>
                 )}
               />
               <TooltipContent>테두리 굵기</TooltipContent>
@@ -429,7 +433,7 @@ const FrameRibbonGroupImpl = ({
               <TooltipTrigger
                 render={(props) => (
                   <div {...props} className="flex items-center gap-0.5">
-                    <span className="shrink-0 text-[11px] text-muted-foreground">둥글기</span>
+                    <SquareRoundCorner className="size-4 shrink-0 text-muted-foreground" />
                     <RibbonUnitInput
                       disabled={disabled}
                       value={toBulkRadius(frameStyle?.borderRadius)}
@@ -440,7 +444,7 @@ const FrameRibbonGroupImpl = ({
                       step={0.5}
                       min={0}
                       aria-label="모서리 둥글기"
-                      className="w-14"
+                      className="w-20"
                     />
                   </div>
                 )}
@@ -606,39 +610,26 @@ const FrameRibbonGroupImpl = ({
             render={(props) => (
               <RibbonLargeButton
                 {...props}
-                icon={<GroupIcon className="size-6" />}
+                icon={lockupSelected ? <GroupIcon className="size-6" /> : <Ungroup className="size-6" />}
                 label="묶음"
-                onClick={onCreateLockup}
-                disabled={!canCreateLockup}
+                active={lockupSelected}
+                onClick={lockupSelected ? onDisbandLockup : onCreateLockup}
+                disabled={lockupSelected ? false : !canCreateLockup}
               />
             )}
           />
           <TooltipContent>
-            묶음 만들기
+            {lockupSelected ? '묶음 풀기' : '묶음 만들기'}
             <KbdGroup>
               <Kbd>Ctrl</Kbd>
-              <Kbd>G</Kbd>
-            </KbdGroup>
-          </TooltipContent>
-        </Tooltip>
-        <Tooltip>
-          <TooltipTrigger
-            render={(props) => (
-              <RibbonLargeButton
-                {...props}
-                icon={<Ungroup className="size-6" />}
-                label="묶음 풀기"
-                onClick={onDisbandLockup}
-                disabled={!lockupSelected}
-              />
-            )}
-          />
-          <TooltipContent>
-            묶음 풀기
-            <KbdGroup>
-              <Kbd>Ctrl</Kbd>
-              <Kbd>Shift</Kbd>
-              <Kbd>G</Kbd>
+              {lockupSelected ? (
+                <>
+                  <Kbd>Shift</Kbd>
+                  <Kbd>G</Kbd>
+                </>
+              ) : (
+                <Kbd>G</Kbd>
+              )}
             </KbdGroup>
           </TooltipContent>
         </Tooltip>

@@ -74,7 +74,7 @@ describe('TextStyleRibbonGroup — 명명 스타일 콤보박스 (§6.1~§6.5, �
       textStyle: undefined,
       styleName: undefined,
     });
-    const styleCombo = container.querySelector('button.w-36');
+    const styleCombo = container.querySelector('button.w-28');
     expect(styleCombo).not.toBeNull();
     expect(styleCombo?.hasAttribute('disabled') || styleCombo?.getAttribute('data-disabled') !== null).toBe(true);
   });
@@ -105,7 +105,7 @@ describe('TextStyleRibbonGroup — 명명 스타일 콤보박스 (§6.1~§6.5, �
       styleNameMixed: true,
       styleNameOverride: false,
     });
-    const styleCombo = container.querySelector('button.w-36');
+    const styleCombo = container.querySelector('button.w-28');
     expect(styleCombo).not.toBeNull();
     expect(styleCombo?.textContent?.trim()).toBe('');
   });
@@ -151,7 +151,7 @@ describe('TextStyleRibbonGroup — 문자 스타일 콤보 & 문단 5필드', ()
       </UnitProvider>,
     );
     expect(screen.getByText('강조+')).toBeTruthy();
-    const charCombo = container.querySelector('button.w-32');
+    const charCombo = screen.getByText('강조+').closest('button');
     expect(charCombo).not.toBeNull();
     expect(charCombo?.hasAttribute('disabled')).toBe(false);
     // 문단 여백·들여쓰기 5개 입력값이 렌더링됨

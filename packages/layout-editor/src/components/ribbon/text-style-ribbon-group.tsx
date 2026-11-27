@@ -449,22 +449,8 @@ const TextStyleRibbonGroupImpl = ({
               disabled={textStyleDisabled}
               onOpenChange={handleSelectOpenChange}
               onMouseDown={preventFocus}
-              widthClass="w-36"
+              widthClass="w-28"
             />
-            <RibbonComboBox
-              value={comboCharStyleValue}
-              onValueChange={(v) => onCharacterStyleNameChange(v)}
-              options={displayCharStyleOptions}
-              nullable={true}
-              nullLabel="[스타일없음]"
-              placeholder={characterStyleNameMixed ? '' : characterStyleName === null ? '[스타일없음]' : '문자 스타일'}
-              disabled={characterStyleDisabled}
-              onOpenChange={handleSelectOpenChange}
-              onMouseDown={preventFocus}
-              widthClass="w-32"
-            />
-          </RibbonRow>
-          <RibbonRow>
             {/* 글꼴 */}
             <RibbonComboBox
               value={textStyleProp?.fontFamily ?? null}
@@ -476,9 +462,22 @@ const TextStyleRibbonGroupImpl = ({
               disabled={textStyleDisabled}
               onOpenChange={handleSelectOpenChange}
               onMouseDown={preventFocus}
-              widthClass="w-32"
+              widthClass="w-24"
             />
-
+          </RibbonRow>
+          <RibbonRow>
+            <RibbonComboBox
+              value={comboCharStyleValue}
+              onValueChange={(v) => onCharacterStyleNameChange(v)}
+              options={displayCharStyleOptions}
+              nullable={true}
+              nullLabel="[스타일없음]"
+              placeholder={characterStyleNameMixed ? '' : characterStyleName === null ? '[스타일없음]' : '문자 스타일'}
+              disabled={characterStyleDisabled}
+              onOpenChange={handleSelectOpenChange}
+              onMouseDown={preventFocus}
+              widthClass="w-28"
+            />
             {/* 크기 */}
             <Tooltip>
               <TooltipTrigger
@@ -531,7 +530,7 @@ const TextStyleRibbonGroupImpl = ({
                       disabled={textStyleDisabled}
                       onOpenChange={handleSelectOpenChange}
                       onMouseDown={preventFocus}
-                      widthClass="w-20"
+                      widthClass="w-16"
                     />
                   </div>
                 )}
@@ -564,7 +563,7 @@ const TextStyleRibbonGroupImpl = ({
                       min={0}
                       max={0.1}
                       maxDecimalDigits={3}
-                      className="w-20"
+                      className="w-16"
                     />
                   </div>
                 )}
@@ -657,7 +656,6 @@ const TextStyleRibbonGroupImpl = ({
           {/* 밑줄을 1행(굵기/이탤릭 행)에 고정하기 위한 빈 행(더미) */}
           <RibbonRow />
         </RibbonStack>
-        <RibbonSeparator />
         <DropdownMenu>
           <DropdownMenuTrigger
             disabled={textStyleDisabled}
@@ -775,7 +773,7 @@ const TextStyleRibbonGroupImpl = ({
                       unit={unitContext.labels.lineGap}
                       step={1}
                       maxDecimalDigits={2}
-                      className="w-20"
+                      className="w-16"
                     />
                   </div>
                 )}
@@ -798,7 +796,7 @@ const TextStyleRibbonGroupImpl = ({
                       unit={unitContext.labels.letterSpacing}
                       step={letterSpacingUiStep}
                       maxDecimalDigits={2}
-                      className="w-20"
+                      className="w-16"
                     />
                   </div>
                 )}
@@ -830,7 +828,7 @@ const TextStyleRibbonGroupImpl = ({
                       step={1}
                       min={10}
                       max={200}
-                      className="w-20"
+                      className="w-16"
                     />
                   </div>
                 )}
@@ -866,7 +864,7 @@ const TextStyleRibbonGroupImpl = ({
                       unit="mm"
                       step={0.5}
                       min={-100}
-                      className="w-20"
+                      className="w-16"
                     />
                   </div>
                 )}
@@ -892,7 +890,7 @@ const TextStyleRibbonGroupImpl = ({
                       step={1}
                       min={5}
                       max={100}
-                      className="w-20"
+                      className="w-16"
                     />
                   </div>
                 )}
@@ -938,7 +936,7 @@ const TextStyleRibbonGroupImpl = ({
                           unit="mm"
                           step={0.5}
                           min={ctrl.min}
-                          className="w-18"
+                          className="w-16"
                         />
                       </div>
                     )}
