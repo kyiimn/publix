@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import {
   collectCrossPageInvolvedPageIds,
+  collectCrossPageSpanGroupForPage,
   toPageListItems,
 } from '../page/page-focus';
 import type { DocumentData, FrameData, PageData } from 'layout-element/react';
@@ -132,5 +133,46 @@ describe('collectCrossPageInvolvedPageIds', () => {
       'left',
     );
     expect(result).toEqual(new Set(['p1', 'p2', 'p3']));
+  });
+});
+
+describe('collectCrossPageSpanGroupForPage', () => {
+  it('걸침 프레임이 없으면 포커스 페이지 단독 배열을 반환한다', () => {
+    const pages = [
+      { id: 'p1', pageNumber: 1, children: [plainFrame()] },
+      { id: 'p2', pageNumber: 2, children: [] },
+    ];
+    expect(collectCrossPageSpanGroupForPage(pages, 2, 'left', 'p1')).toEqual(['p1']);
+    expect(collectCrossPageSpanGroupForPage(pages, 2, 'left', 'p2')).toEqual(['p2']);
+  });
+
+  it('포커스 페이지에 걸침 프레임이 있거나(owner) 걸침 프레임이 지나가거나(target) 끝나는 페이지면 걸쳐 있는 모든 페이지를 반환한다', () => {
+    // 4면 스프레드에서 p1 -> p2 -> p3 (destCount: 2) 걸침 프레임이 있고 p4는 무관한 면
+    const pages = [
+      { id: 'p1', pageNumber: 1, children: [crossFrame(2)] },
+      { id: 'p2', pageNumber: 2, children: [] },
+      { id: 'p3', pageNumber: 3, children: [] },
+      { id: 'p4', pageNumber: 4, children: [] },
+    ];
+
+    // owner(p1) 포커스
+    expect(collectCrossPageSpanGroupForPage(pages, 4, 'left', 'p1')).toEqual(['p1', 'p2', 'p3']);
+    // 중간 지나가는 면(p2) 포커스
+    expect(collectCrossPageSpanGroupForPage(pages, 4, 'left', 'p2')).toEqual(['p1', 'p2', 'p3']);
+    // 끝 대상 면(p3) 포커스
+    expect(collectCrossPageSpanGroupForPage(pages, 4, 'left', 'p3')).toEqual(['p1', 'p2', 'p3']);
+    // 걸침과 무관한 같은 스프레드 내 면(p4) 포커스
+    expect(collectCrossPageSpanGroupForPage(pages, 4, 'left', 'p4')).toEqual(['p4']);
+  });
+
+  it('포커스 페이지가 이전 면의 걸침 대상이면서 동시에 다음 면으로 걸치는 프레임을 소유하면 양쪽 걸침 구간을 모두 포함한다', () => {
+    const pages = [
+      { id: 'p1', pageNumber: 1, children: [crossFrame(1)] }, // p1-p2
+      { id: 'p2', pageNumber: 2, children: [crossFrame(1)] }, // p2-p3
+      { id: 'p3', pageNumber: 3, children: [] },
+    ];
+    expect(collectCrossPageSpanGroupForPage(pages, 3, 'left', 'p1')).toEqual(['p1', 'p2']);
+    expect(collectCrossPageSpanGroupForPage(pages, 3, 'left', 'p2')).toEqual(['p1', 'p2', 'p3']);
+    expect(collectCrossPageSpanGroupForPage(pages, 3, 'left', 'p3')).toEqual(['p2', 'p3']);
   });
 });

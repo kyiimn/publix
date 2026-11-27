@@ -384,3 +384,85 @@ export const collectCrossPageInvolvedPageIds = (
 
   return result;
 };
+
+/**
+ * 포커스된 페이지에 걸침 프레임이 있거나(owner) 다른 페이지의 걸침 프레임이
+ * 포커스 페이지를 지나갈 때(target), 해당 걸침 프레임들이 걸쳐 있는 모든
+ * 페이지 ID 목록을 유효 면번호 순서로 반환한다.
+ *
+ * 포커스 페이지와 직접 맞물린 걸침 프레임(owner이거나 target 범위에 포커스 페이지가 포함된 프레임)만
+ * 합산하며, 걸침 프레임이 없으면 `[focusedPageId]`만 반환한다.
+ *
+ * @param pages - 문서 또는 마스터 슬롯 페이지 배열
+ * @param spreadPages - 펼침면 구성 페이지 수
+ * @param pageStart - 첫 페이지 시작 방향
+ * @param focusedPageId - 현재 포커스 페이지 ID
+ * @returns 눈금자에 표시할 페이지 ID 배열
+ */
+export const collectCrossPageSpanGroupForPage = (
+  pages: ReadonlyArray<{ id?: string; pageNumber?: number; children?: FrameData[] }>,
+  spreadPages: number,
+  pageStart: 'left' | 'right',
+  focusedPageId: string,
+): string[] => {
+  if (!focusedPageId) return [];
+  const validPages = pages.filter((p): p is { id: string; pageNumber?: number; children?: FrameData[] } => Boolean(p.id));
+  if (validPages.length === 0) return [focusedPageId];
+
+  const spread = Math.max(1, Math.floor(spreadPages));
+  const lead = pageStart === 'right' ? spread - 1 : 0;
+  const effective = resolvePageEffectiveNumbers(
+    validPages.map((page) => ({ id: page.id, ...(page.pageNumber !== undefined && { pageNumber: page.pageNumber }) })),
+  );
+
+  const rowGroups = new Map<number, Array<{ id: string; eff: number; children: FrameData[] }>>();
+  let focusedRow: number | null = null;
+  for (let i = 0; i < validPages.length; i++) {
+    const page = validPages[i];
+    const eff = effective[i];
+    if (!page || eff === undefined) continue;
+    const row = Math.floor((lead + eff - 1) / spread);
+    if (page.id === focusedPageId) {
+      focusedRow = row;
+    }
+    const group = rowGroups.get(row) ?? [];
+    group.push({ id: page.id, eff, children: page.children ?? [] });
+    rowGroups.set(row, group);
+  }
+
+  if (focusedRow === null) return [focusedPageId];
+  const group = rowGroups.get(focusedRow) ?? [];
+  group.sort((a, b) => a.eff - b.eff);
+
+  const focusedPos = group.findIndex((entry) => entry.id === focusedPageId);
+  if (focusedPos < 0) return [focusedPageId];
+
+  const includedIndices = new Set<number>([focusedPos]);
+
+  for (let ownerPos = 0; ownerPos < group.length; ownerPos++) {
+    const entry = group[ownerPos];
+    if (!entry) continue;
+    let maxDestCount = 0;
+    for (const frame of entry.children) {
+      const descriptor = frame.crossPage;
+      if (descriptor !== undefined && descriptor.direction === 'next' && descriptor.destCount >= 1) {
+        maxDestCount = Math.max(maxDestCount, Math.floor(descriptor.destCount));
+      }
+    }
+    if (maxDestCount === 0) continue;
+
+    const endPos = Math.min(group.length - 1, ownerPos + maxDestCount);
+    if (endPos <= ownerPos) continue;
+
+    // 이 걸침 프레임 구간 [ownerPos, endPos]에 포커스 페이지가 포함되어 있으면 구간 전체 페이지를 포함한다.
+    if (focusedPos >= ownerPos && focusedPos <= endPos) {
+      for (let pos = ownerPos; pos <= endPos; pos++) {
+        includedIndices.add(pos);
+      }
+    }
+  }
+
+  return [...includedIndices]
+    .sort((a, b) => a - b)
+    .map((pos) => group[pos]!.id);
+};

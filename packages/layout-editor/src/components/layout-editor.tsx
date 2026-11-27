@@ -47,6 +47,7 @@ import { computeEqualColumnWidths } from './frame/column-setting';
 import type { TextStyleSetting, ParagraphStyleSetting } from './text-style/text-style';
 import {
   collectCrossPageInvolvedPageIds,
+  collectCrossPageSpanGroupForPage,
   pickNearestCenterIndex,
   toPageListItems,
 } from './page/page-focus';
@@ -1236,10 +1237,32 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
 
   const rulersActive = resolvedFeatures.rulersAndGuides === true && showRulers && !isViewer;
 
-  const visibleRulerPageIds = React.useMemo(
-    () => (dragSpanPageIds.length > 0 ? dragSpanPageIds : (effectiveActivePageId !== null ? [effectiveActivePageId] : [])),
-    [dragSpanPageIds, effectiveActivePageId],
-  );
+  const visibleRulerPageIds = React.useMemo(() => {
+    if (dragSpanPageIds.length > 0) return dragSpanPageIds;
+    if (effectiveActivePageId === null) return [];
+    if (editingContext.kind === 'master') {
+      return collectCrossPageSpanGroupForPage(
+        activeMasterSlots,
+        Math.max(1, activeMasterSlots.length),
+        'left',
+        effectiveActivePageId,
+      );
+    }
+    return collectCrossPageSpanGroupForPage(
+      pageData.pages ?? [],
+      pageData.spreadPages ?? 1,
+      pageData.pageStart ?? 'right',
+      effectiveActivePageId,
+    );
+  }, [
+    activeMasterSlots,
+    dragSpanPageIds,
+    editingContext.kind,
+    effectiveActivePageId,
+    pageData.pageStart,
+    pageData.pages,
+    pageData.spreadPages,
+  ]);
 
   const recomputeRulers = React.useCallback(() => {
     if (!rulersActive) {

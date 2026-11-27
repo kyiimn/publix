@@ -180,6 +180,25 @@ export const CanvasRuler: React.FC<CanvasRulerProps> = ({
       }
 
       ctx.restore();
+
+      // 세그먼트 양쪽 끝 경계선
+      const startBorderPx = Math.round(seg.clipStartPx) + 0.5;
+      const endBorderPx = Math.round(seg.clipEndPx) - 0.5;
+      ctx.strokeStyle = BORDER_COLOR;
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      if (axis === 'x') {
+        ctx.moveTo(startBorderPx, 0);
+        ctx.lineTo(startBorderPx, height);
+        ctx.moveTo(endBorderPx, 0);
+        ctx.lineTo(endBorderPx, height);
+      } else {
+        ctx.moveTo(0, startBorderPx);
+        ctx.lineTo(width, startBorderPx);
+        ctx.moveTo(0, endBorderPx);
+        ctx.lineTo(width, endBorderPx);
+      }
+      ctx.stroke();
     }
 
     // 3. 경계선

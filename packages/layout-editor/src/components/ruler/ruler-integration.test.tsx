@@ -670,6 +670,9 @@ describe('Ruler & Guides UI Integration', () => {
       expect(fillTexts[1]!.x).toBe(142);
       // 가이드선 마커 삼각형 꼭짓점: posPx = 40 + 25*2 = 90 -> (86, 19), (94, 19), (90, 13)
       expect(moveTos).toContainEqual([90 - 4, 19]);
+      // 세그먼트 양쪽 끝 경계선: clipStartPx(40) + 0.5 = 40.5, clipEndPx(240) - 0.5 = 239.5
+      expect(moveTos).toContainEqual([40.5, 0]);
+      expect(moveTos).toContainEqual([239.5, 0]);
     } finally {
       HTMLCanvasElement.prototype.getContext = origGetContext;
       HTMLCanvasElement.prototype.getBoundingClientRect = origRect;
