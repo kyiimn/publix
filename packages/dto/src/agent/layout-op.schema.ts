@@ -31,6 +31,25 @@ export const FrameResizeOpSchema = z.object({
   height: z.number().positive(),
 });
 
+/**
+ * 프레임 모서리 둥글기 (단위: mm).
+ *
+ * - 단일 숫자: 네 모서리에 동일한 반경 적용
+ * - 객체: 각 모서리(tl: 좌상, tr: 우상, br: 우하, bl: 좌하)에 개별 반경 적용.
+ *   값이 없는 모서리는 직각(0)으로 해석된다.
+ */
+export const FrameBorderRadiusSchema = z.union([
+  z.number().nonnegative(),
+  z
+    .object({
+      tl: z.number().nonnegative().optional(),
+      tr: z.number().nonnegative().optional(),
+      br: z.number().nonnegative().optional(),
+      bl: z.number().nonnegative().optional(),
+    })
+    .strict(),
+]);
+
 /** Updates frame semantics; triggers `framePropertyChange` natively. */
 export const FrameSetPropsOpSchema = z.object({
   op: z.literal("frame.setProps"),
@@ -48,6 +67,7 @@ export const FrameSetPropsOpSchema = z.object({
   borderLeftWidth: z.number().nonnegative().optional(),
   borderColor: z.string().optional(),
   borderStyle: z.enum(["solid", "dotted", "dashed"]).optional(),
+  borderRadius: FrameBorderRadiusSchema.optional(),
   paddingTop: z.number().nonnegative().optional(),
   paddingRight: z.number().nonnegative().optional(),
   paddingBottom: z.number().nonnegative().optional(),
@@ -188,6 +208,7 @@ export const FrameCreateOpSchema = z.object({
   position: z.enum(["static", "absolute"]).optional(),
   role: z.string().optional(),
   zIndex: z.number().int().min(0).max(90000).optional(),
+  borderRadius: FrameBorderRadiusSchema.optional(),
   content: z.unknown().optional(),
 });
 

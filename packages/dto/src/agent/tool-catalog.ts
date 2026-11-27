@@ -265,7 +265,8 @@ export const EDITOR_TOOL_SPECS: readonly EditorToolSpec[] = [
   {
     name: "layout.frame.setProps",
     description:
-      "Update frame role/visibility/lock/zIndex/rotation/background/borders/border color+style/padding, or convert position mode. " +
+      "Update frame role/visibility/lock/zIndex/rotation/background/borders/border color+style/padding, " +
+      "모서리 둥글기(borderRadius), or convert position mode. " +
       "Requires baseRevision. Never edit header/ad/locked frames.",
     kind: "op",
     op: "frame.setProps",

@@ -429,6 +429,48 @@ describe("applyLayoutOps atomicity and history", () => {
       );
     }
   });
+
+  it("frame.setProps applies borderRadius and inverts the prior value", () => {
+    const { deps } = buildDeps();
+    const frame = deps.element.querySelector("#f1") as LayoutFrameElement;
+    frame.borderRadius = 5;
+
+    const outcome = applyLayoutOps(
+      deps,
+      [{ op: "frame.setProps", id: "f1", borderRadius: 3 }],
+      "test",
+      "ag_test",
+    );
+
+    expect(outcome.ok).toBe(true);
+    expect(frame.borderRadius).toBe(3);
+    if (outcome.ok) {
+      expect(outcome.result.inverseOps).toContainEqual(
+        expect.objectContaining({ op: "frame.setProps", id: "f1", borderRadius: 5 }),
+      );
+    }
+  });
+
+  it("frame.setProps clears borderRadius to square and inverts a partial corner object", () => {
+    const { deps } = buildDeps();
+    const frame = deps.element.querySelector("#f1") as LayoutFrameElement;
+    frame.borderRadius = { tl: 5 };
+
+    const outcome = applyLayoutOps(
+      deps,
+      [{ op: "frame.setProps", id: "f1", borderRadius: 0 }],
+      "test",
+      "ag_test",
+    );
+
+    expect(outcome.ok).toBe(true);
+    expect(frame.borderRadius).toBeUndefined();
+    if (outcome.ok) {
+      expect(outcome.result.inverseOps).toContainEqual(
+        expect.objectContaining({ op: "frame.setProps", id: "f1", borderRadius: { tl: 5 } }),
+      );
+    }
+  });
 });
 
 describe("applyLayoutOps table structural edits", () => {

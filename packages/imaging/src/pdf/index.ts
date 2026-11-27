@@ -20,6 +20,14 @@ export {
   type DrawBackgroundConfig,
 } from './draw-background.js';
 export {
+  buildRoundedRectPdfPathOps,
+  BEZIER_ARC_KAPPA,
+  swapTopBottomRadii,
+  cornerRadiiMmToPt,
+  type PdfCornerRadiiPt,
+  type CornerRadiiMm,
+} from './rounded-rect-path.js';
+export {
   drawTableBorderEdges,
   type DrawTableBorderEdgesConfig,
   type TableBorderEdge,

@@ -41,7 +41,7 @@ import {
 } from '../../icons';
 import type { ZIndexOrder } from 'layout-element';
 import { type RibbonColorOption, getColorHex } from './shared';
-import { type PartialFrameStyle, type FrameStyle } from '../dialog';
+import { type PartialFrameStyle, type FrameStyle, toBulkRadius } from '../dialog';
 import type { FrameDimensions } from '../util/layout-editor-utils';
 
 const BOX_BORDER_STYLE_OPTIONS: ReadonlyArray<{ value: FrameBorderStyle; label: string }> = [
@@ -422,6 +422,30 @@ const FrameRibbonGroupImpl = ({
                 )}
               />
               <TooltipContent>테두리 굵기</TooltipContent>
+            </Tooltip>
+          </RibbonRow>
+          <RibbonRow>
+            <Tooltip>
+              <TooltipTrigger
+                render={(props) => (
+                  <div {...props} className="flex items-center gap-0.5">
+                    <span className="shrink-0 text-[11px] text-muted-foreground">둥글기</span>
+                    <RibbonUnitInput
+                      disabled={disabled}
+                      value={toBulkRadius(frameStyle?.borderRadius)}
+                      onValueChange={(v) =>
+                        onFrameStyleChange({ borderRadius: v === null ? 0 : Math.max(0, v) })
+                      }
+                      unit="mm"
+                      step={0.5}
+                      min={0}
+                      aria-label="모서리 둥글기"
+                      className="w-14"
+                    />
+                  </div>
+                )}
+              />
+              <TooltipContent>모서리 둥글기</TooltipContent>
             </Tooltip>
           </RibbonRow>
         </RibbonStack>

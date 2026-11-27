@@ -349,8 +349,9 @@ const buildFrameData = (
     ...(op.position !== undefined && { position: op.position }),
     ...(op.role !== undefined && isFrameRole(op.role) ? { role: op.role } : {}),
     ...(op.zIndex !== undefined && { zIndex: op.zIndex }),
+    ...(op.borderRadius !== undefined && { borderRadius: op.borderRadius }),
     ...(children !== undefined && { children }),
-  };
+  } as FrameData;
   return { data };
 };
 
@@ -1700,6 +1701,7 @@ export const applyLayoutOps = (
               if (frame.paddingRight !== undefined) prior.paddingRight = frame.paddingRight;
               if (frame.paddingBottom !== undefined) prior.paddingBottom = frame.paddingBottom;
               if (frame.paddingLeft !== undefined) prior.paddingLeft = frame.paddingLeft;
+              if (op.borderRadius !== undefined) prior.borderRadius = frame.borderRadius ?? 0;
               if (frame.position !== undefined) prior.convertPosition = frame.position;
               if (op.allowMasterOverride !== undefined) prior.allowMasterOverride = frame.allowMasterOverride;
               if (op.primaryFlow !== undefined) prior.primaryFlow = frame.primaryFlow ?? null;
@@ -1732,6 +1734,7 @@ export const applyLayoutOps = (
               if (op.paddingRight !== undefined) { warnUnset("paddingRight", frame.paddingRight); frame.paddingRight = op.paddingRight; }
               if (op.paddingBottom !== undefined) { warnUnset("paddingBottom", frame.paddingBottom); frame.paddingBottom = op.paddingBottom; }
               if (op.paddingLeft !== undefined) { warnUnset("paddingLeft", frame.paddingLeft); frame.paddingLeft = op.paddingLeft; }
+              if (op.borderRadius !== undefined) frame.borderRadius = op.borderRadius;
               break;
             }
             default:

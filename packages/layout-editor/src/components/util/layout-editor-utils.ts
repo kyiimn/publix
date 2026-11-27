@@ -6,6 +6,7 @@ import {
   type FrameData,
   type FrameRole,
   type FrameBorderStyle,
+  type FrameBorderRadius,
   type FramePosition,
   type TextFrameData,
   type TextData,
@@ -839,6 +840,7 @@ export const computeSelectionFrameStyle = (layouts: readonly LayoutElement[]): P
     borderLeftWidth: first.borderLeftWidth,
     borderStyle: first.borderStyle,
     borderColor: first.borderColor,
+    borderRadius: first.borderRadius,
     backgroundColor: first.backgroundColor,
     backgroundOpacity: first.backgroundOpacity,
     position: first.position,
@@ -868,6 +870,7 @@ export const computeSelectionFrameStyle = (layouts: readonly LayoutElement[]): P
     if (next.borderLeftWidth !== b.borderLeftWidth) delete next.borderLeftWidth;
     if (next.borderStyle !== b.borderStyle) delete next.borderStyle;
     if (next.borderColor !== b.borderColor) delete next.borderColor;
+    if (JSON.stringify(next.borderRadius) !== JSON.stringify(b.borderRadius)) delete next.borderRadius;
     if (next.backgroundColor !== b.backgroundColor) delete next.backgroundColor;
     if (next.backgroundOpacity !== b.backgroundOpacity) delete next.backgroundOpacity;
     if (next.position !== b.position) delete next.position;
@@ -987,6 +990,7 @@ export const applyPopoverFrameStyle = (
         case 'borderLeftWidth': if (value !== undefined) frame.borderLeftWidth = value as number; break;
         case 'borderStyle': if (value !== undefined) frame.borderStyle = value as FrameBorderStyle; break;
         case 'borderColor': frame.borderColor = value as string | undefined; break;
+        case 'borderRadius': frame.borderRadius = value as FrameBorderRadius | undefined; break;
         case 'backgroundColor': frame.backgroundColor = value as string | undefined; break;
         case 'backgroundOpacity': frame.backgroundOpacity = value as number | undefined; break;
         case 'position': {

@@ -17,9 +17,9 @@ import {
   Separator,
 } from '@publix/ui';
 import { EditorResourceRegistry } from '../../lib/editor-resources';
-import type { FrameRole, FrameBorderStyle, FramePosition } from 'layout-element/react';
+import type { FrameRole, FrameBorderStyle, FrameBorderRadius, FramePosition } from 'layout-element/react';
 import { BOX_POSITION_OPTIONS } from '../frame/frame-position';
-import { Z_INDEX_MAX_LAYOUT } from 'layout-element';
+import { Z_INDEX_MAX_LAYOUT, normalizeBorderRadius, unpackBorderRadius } from 'layout-element';
 import { type LayoutEditorRole, getRoleOptions } from '../frame/frame-role';
 import {
   Layers,
@@ -29,6 +29,8 @@ import {
   Tag,
   ShieldAlert,
   Droplet,
+  Link2,
+  Unlink2,
 } from 'lucide-react';
 
 const NULL_VALUE = '__null__';
@@ -48,6 +50,8 @@ export type FrameStyle = {
   borderLeftWidth: number;
   borderStyle: FrameBorderStyle;
   borderColor: string;
+  /** 모서리 둥글기 (단위: mm) — 단일 숫자(일괄) 또는 모서리별 객체. */
+  borderRadius?: FrameBorderRadius;
   backgroundColor: string;
   backgroundOpacity: number;
   position: FramePosition;
@@ -99,6 +103,44 @@ function nullableUnitChange(handler: (value: number | null) => void): React.Chan
     }
   };
 }
+
+/**
+ * 특정 모서리 반경을 변경한 모서리 둥글기 객체를 반환한다.
+ * @param value - 기존 모서리 둥글기 값
+ * @param corner - 변경할 모서리
+ * @param next - 새 반경 (mm)
+ * @returns 네 모서리가 모두 채워진 객체
+ */
+export const setCornerRadius = (
+  value: FrameBorderRadius | undefined,
+  corner: 'tl' | 'tr' | 'br' | 'bl',
+  next: number,
+): FrameBorderRadius => {
+  const obj = unpackBorderRadius(value);
+  return {
+    tl: corner === 'tl' ? next : (obj.tl ?? 0),
+    tr: corner === 'tr' ? next : (obj.tr ?? 0),
+    br: corner === 'br' ? next : (obj.br ?? 0),
+    bl: corner === 'bl' ? next : (obj.bl ?? 0),
+  };
+};
+
+/**
+ * 모서리 둥글기 값을 일괄 입력 값으로 축약한다.
+ *
+ * `normalizeBorderRadius`가 네 모서리가 동일한 양수일 때만 단일 숫자로
+ * 정규화하므로, 그 결과가 `number`일 때만 일괄 값을 반환한다. 부분 모서리
+ * (`{ tl: 5 }` 등)는 객체로 정규화되므로 `null`(불균일)이 된다.
+ *
+ * @param value - 모서리 둥글기 값
+ * @returns 네 모서리가 균일하면 그 값, 그 외에는 null
+ */
+export const toBulkRadius = (
+  value: FrameBorderRadius | undefined,
+): number | null => {
+  const normalized = normalizeBorderRadius(value);
+  return typeof normalized === 'number' ? normalized : null;
+};
 
 type FrameTypingState = {
   paddingTop: number | null;
@@ -197,6 +239,9 @@ export function FrameStyleDialog({
   );
   // Select/Slider 컨트롤 상태 (localFrameStyle)
   const [localFrameStyle, setLocalFrameStyle] = React.useState<PartialFrameStyle>(() => ({ ...frameStyleProp ?? {} }));
+  // 모서리 둥글기 일괄/개별 편집 상태
+  const [radiusBulk, setRadiusBulk] = React.useState<boolean>(true);
+  const [radiusValue, setRadiusValue] = React.useState<number | null>(null);
 
   const prevOpenRef = React.useRef(open);
   const prevKeyRef = React.useRef(selectionKey);
@@ -212,6 +257,17 @@ export function FrameStyleDialog({
     prevFrameStyleRef.current = frameStyleProp;
     setTypingState(extractFrameTypingState(frameStyleProp));
     setLocalFrameStyle({ ...frameStyleProp ?? {} });
+    const radius = frameStyleProp?.borderRadius;
+    if (typeof radius === 'number') {
+      setRadiusBulk(true);
+      setRadiusValue(radius);
+    } else if (radius !== undefined) {
+      setRadiusBulk(false);
+      setRadiusValue(null);
+    } else {
+      setRadiusBulk(true);
+      setRadiusValue(null);
+    }
   }, [open, selectionKey, frameStyleProp]);
 
   // Dialog가 열릴 때 컬러 옵션을 한 번 가져온다.
@@ -238,6 +294,11 @@ export function FrameStyleDialog({
     if (typingState.borderRightWidth !== null) patch.borderRightWidth = Math.max(0, typingState.borderRightWidth);
     if (typingState.borderBottomWidth !== null) patch.borderBottomWidth = Math.max(0, typingState.borderBottomWidth);
     if (typingState.borderLeftWidth !== null) patch.borderLeftWidth = Math.max(0, typingState.borderLeftWidth);
+    const nextRadius = normalizeBorderRadius(localFrameStyle.borderRadius);
+    const prevRadius = normalizeBorderRadius(frameStyleProp?.borderRadius);
+    if (JSON.stringify(nextRadius) !== JSON.stringify(prevRadius)) {
+      patch.borderRadius = nextRadius ?? 0;
+    }
     if (typingState.zIndex !== null) patch.zIndex = Math.max(0, Math.min(typingState.zIndex, Z_INDEX_MAX_LAYOUT));
     if (typingState.priority !== null) patch.priority = typingState.priority;
 
@@ -458,6 +519,79 @@ export function FrameStyleDialog({
                 ))}
               </SelectContent>
             </Select>
+          </div>
+
+          {/* 모서리 둥글기 */}
+          <div className="flex flex-col gap-1.5">
+            <div className="flex items-center gap-2">
+              <span className="text-xs text-muted-foreground shrink-0">모서리 둥글기</span>
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon-xs"
+                disabled={disabled}
+                onClick={() => {
+                  if (!radiusBulk) {
+                    setRadiusValue(toBulkRadius(localFrameStyle.borderRadius));
+                  }
+                  setRadiusBulk(!radiusBulk);
+                }}
+                title={radiusBulk ? '모서리별 편집' : '일괄 편집'}
+              >
+                {radiusBulk ? <Unlink2 className="size-3.5" /> : <Link2 className="size-3.5" />}
+              </Button>
+            </div>
+            {radiusBulk ? (
+              <UnitInput
+                disabled={disabled}
+                value={radiusValue}
+                onChange={nullableUnitChange((v) => {
+                  const next = v === null ? 0 : Math.max(0, v);
+                  setRadiusValue(v === null ? null : next);
+                  setLocalFrameStyle((prev) => ({
+                    ...prev,
+                    borderRadius: next === 0 ? undefined : next,
+                  }));
+                })}
+                unit="mm"
+                step={0.5}
+                min={0}
+                showStepButtons2
+                className="w-28"
+              />
+            ) : (
+              <div className="grid grid-cols-2 gap-1.5">
+                {(
+                  [
+                    ['tl', '좌상'],
+                    ['tr', '우상'],
+                    ['bl', '좌하'],
+                    ['br', '우하'],
+                  ] as const
+                ).map(([corner, label]) => (
+                  <div key={corner} className="flex flex-col gap-0.5">
+                    <span className="text-[10px] text-muted-foreground">{label}</span>
+                    <UnitInput
+                      disabled={disabled}
+                      id={`corner-radius-${corner}`}
+                      value={unpackBorderRadius(localFrameStyle.borderRadius)[corner]}
+                      onChange={nullableUnitChange((v) => {
+                        const next = v === null ? 0 : Math.max(0, v);
+                        setLocalFrameStyle((prev) => ({
+                          ...prev,
+                          borderRadius: setCornerRadius(prev.borderRadius, corner, next),
+                        }));
+                      })}
+                      unit="mm"
+                      step={0.5}
+                      min={0}
+                      showStepButtons2
+                      className="w-full"
+                    />
+                  </div>
+                ))}
+              </div>
+            )}
           </div>
 
           <Separator />

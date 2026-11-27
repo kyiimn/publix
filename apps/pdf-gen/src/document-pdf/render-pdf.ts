@@ -26,6 +26,7 @@ import {
 } from 'pdf-lib';
 import fontkit from '@pdf-lib/fontkit';
 import type { PrintPostData, PrintPostDataChar, FrameData, ImageData, TextFrameData, TableCellData, TableData, FrameBorderStyle } from 'layout-element/engine';
+import { resolveEffectiveCornerRadii, hasNonZeroCornerRadius } from 'layout-element/engine';
 import { overlayImageOnPdf } from '../lib/overlay-image.js';
 import type { FontEntry } from './types.js';
 import type { RealImageInfo } from './inline-images.js';
@@ -275,13 +276,15 @@ const drawBackgroundItems = async (page: PDFPage, items: PrintPostData[]): Promi
         });
       }
     } else if (type === 'frame') {
-      const { rect, backgroundColor, backgroundOpacity, rotation } = postItem as PrintPostData<FrameData>;
+      const { data: frameData, rect, backgroundColor, backgroundOpacity, rotation } = postItem as PrintPostData<FrameData>;
       if (backgroundColor !== undefined) {
+        const effectiveRadii = resolveEffectiveCornerRadii(frameData.borderRadius, rect.width, rect.height);
         drawBackground(page, {
           color: backgroundColor,
           rect,
           ...(backgroundOpacity !== undefined && { opacity: backgroundOpacity }),
           ...(rotation !== undefined && { rotation }),
+          ...(hasNonZeroCornerRadius(effectiveRadii) && { borderRadius: effectiveRadii }),
         });
       }
     }
@@ -296,7 +299,7 @@ const drawImageItems = async (
 ): Promise<void> => {
   for (const postItem of items) {
     if (postItem.data.type !== 'image') continue;
-    const { data, rect, rotation } = postItem as PrintPostData<ImageData>;
+    const { data, rect, rotation, clipBorderRadius } = postItem as PrintPostData<ImageData>;
     if (data.id === undefined) continue;
     const realInfo = realImages.get(data.id);
     if (realInfo === undefined) continue;
@@ -321,6 +324,7 @@ const drawImageItems = async (
         height: data.height ?? 0,
       },
       ...(rotation !== undefined && { rotation }),
+      ...(clipBorderRadius !== undefined && { clipBorderRadius }),
       skipPathExtraction: realInfo.skipPathExtraction,
     });
   }
@@ -360,10 +364,12 @@ const drawBorderTextItems = async (
       const hasBorder = color !== undefined
         && (data.borderTopWidth || data.borderBottomWidth || data.borderLeftWidth || data.borderRightWidth);
       if (hasBorder) {
+        const effectiveRadii = resolveEffectiveCornerRadii(data.borderRadius, rect.width, rect.height);
         drawBorder(page, {
           color,
           rect,
           ...(rotation !== undefined && { rotation }),
+          ...(hasNonZeroCornerRadius(effectiveRadii) && { borderRadius: effectiveRadii }),
           style: data.borderStyle ?? DEFAULT_BORDER_STYLE,
           width: {
             top: data.borderTopWidth ?? 0,

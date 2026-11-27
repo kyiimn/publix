@@ -1,7 +1,8 @@
 import * as fs from 'node:fs';
 import type { PrintPostDataRect } from 'layout-element/engine';
-import { PDFDocument, PDFPage, pushGraphicsState, popGraphicsState, translate, rotateDegrees } from 'pdf-lib';
+import { PDFDocument, PDFPage, pushGraphicsState, popGraphicsState, translate, rotateDegrees, clip, endPath } from 'pdf-lib';
 import { createLogger } from '@publix/core';
+import { buildRoundedRectPdfPathOps, cornerRadiiMmToPt, type PdfCornerRadiiPt, type CornerRadiiMm } from '@publix/imaging';
 import { imageToPdfSnippet } from './image-to-pdf-snippet.js';
 
 const logger = createLogger('OverlayImage');
@@ -27,6 +28,12 @@ type OverlayConfig = {
   /** 유효 누적 회전 각도 (도, `[-180, 180)`). `undefined` = 회전 없음. */
   rotation?: number;
   skipPathExtraction?: boolean;
+  /**
+   * 이미지에 적용할 둥근 모서리 클리핑 반경 (mm).
+   * 소유 프레임의 콘텐츠 내측 반경(`contentCornerRadii`)을 전달받는다.
+   * 생략되거나 4모서리가 모두 `0`이면 기존(클리핑 없음) 경로를 사용한다.
+   */
+  clipBorderRadius?: CornerRadiiMm;
 };
 
 export const overlayImageOnPdf = async (config: OverlayConfig): Promise<void> => {
@@ -80,6 +87,10 @@ export const overlayImageOnPdf = async (config: OverlayConfig): Promise<void> =>
     // 해당한다 → rotate(−θ) 프레임에서 drawPage(0, −h).
     // translate 앵커는 rect 하단이 아니라 로컬 (0,0)의 P 좌표(H − y)다.
     // 회전 없으면 기존 drawPage 경로 (byte-identical).
+    const radiiPt: PdfCornerRadiiPt = cornerRadiiMmToPt(config.clipBorderRadius);
+    const hasClipRadius =
+      radiiPt.tl > 0 || radiiPt.tr > 0 || radiiPt.br > 0 || radiiPt.bl > 0;
+
     const rotationDeg = config.rotation;
     const rotated = rotationDeg !== undefined && Math.abs(rotationDeg) >= 1e-9;
     if (rotated) {
@@ -87,10 +98,31 @@ export const overlayImageOnPdf = async (config: OverlayConfig): Promise<void> =>
         pushGraphicsState(),
         translate(rectXPt, pdfHeightPt - rectYPt),
         rotateDegrees(-rotationDeg),
+        ...(hasClipRadius
+          ? [
+              ...buildRoundedRectPdfPathOps(0, -rectHPt, rectWPt, rectHPt, radiiPt),
+              clip(),
+              endPath(),
+            ]
+          : []),
       );
       page.drawPage(embeddedPage, {
         x: 0,
         y: -rectHPt,
+        width: rectWPt,
+        height: rectHPt,
+      });
+      page.pushOperators(popGraphicsState());
+    } else if (hasClipRadius) {
+      page.pushOperators(
+        pushGraphicsState(),
+        ...buildRoundedRectPdfPathOps(rectXPt, overlayYpt, rectWPt, rectHPt, radiiPt),
+        clip(),
+        endPath(),
+      );
+      page.drawPage(embeddedPage, {
+        x: rectXPt,
+        y: overlayYpt,
         width: rectWPt,
         height: rectHPt,
       });

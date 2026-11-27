@@ -1,7 +1,30 @@
-import { LineCapStyle } from 'pdf-lib';
-import { pushGraphicsState, popGraphicsState, translate, rotateDegrees, scale } from 'pdf-lib';
+import {
+  LineCapStyle,
+  pushGraphicsState,
+  popGraphicsState,
+  translate,
+  rotateDegrees,
+  scale,
+  setLineWidth,
+  setDashPattern,
+  setStrokingCmykColor,
+  setFillingCmykColor,
+  stroke,
+  clipEvenOdd,
+  endPath,
+  PDFOperator,
+  PDFOperatorNames,
+} from 'pdf-lib';
 import type { PDFPage } from 'pdf-lib';
 import { MM_TO_PT, toPdfCmyk } from './pdf-units.js';
+import {
+  buildRoundedRectPdfPathOps,
+  buildRoundedRectEdgePathOps,
+  swapTopBottomRadii,
+  cornerRadiiMmToPt,
+  type PdfCornerRadiiPt,
+  type CornerRadiiMm,
+} from './rounded-rect-path.js';
 
 /**
  * 테두리 두께(mm). 상/하/좌/우 각각 지정 가능.
@@ -46,6 +69,12 @@ export type DrawBorderConfig = {
   rotation?: number;
   style: BorderStyle;
   width: BorderWidth;
+  /**
+   * 프레임 모서리 둥글기 (mm, 클램핑된 유효 값).
+   * 생략되거나 4모서리가 모두 `0`이면 기존 4직선 스트로크 경로(byte-identical)를
+   * 사용하고, 하나라도 `> 0`이면 둥근 사각형 스트로크/링 채움 경로를 사용한다.
+   */
+  borderRadius?: CornerRadiiMm;
 };
 
 /**
@@ -56,6 +85,13 @@ export type DrawBorderConfig = {
  *
  * 테두리는 상/하/좌/우 4개의 선분으로 그려지며, `LineCapStyle.Butt`를
  * 사용한다. `style`이 `'dashed'` 또는 `'dotted'`면 `dashArray`를 설정한다.
+ *
+ * `borderRadius`가 하나라도 `> 0`이면:
+ * - 4변 두께가 동일한 경우(`t = tTop = tRight = tBottom = tLeft > 0`):
+ *   외곽 박스에서 `t/2`만큼 안쪽으로 들어간 중심선 둥근 사각형(반경 `max(0, r − t/2)`)을
+ *   `setLineWidth(t)` + dash 패턴으로 스트로크한다.
+ * - 변마다 두께가 다른 경우: 외곽 둥근 사각형과 내측 둥근 사각형(각 변 두께만큼
+ *   인셋, 반경 `max(0, r − min(인접 두께))`) 사이의 링을 even-odd fill(`f*`)로 채운다.
  *
  * @param page - 테두리를 그릴 PDF 페이지 (`pdf-lib` `PDFPage`)
  * @param config - {@link DrawBorderConfig}
@@ -98,6 +134,10 @@ export const drawBorder = (
   const rotationDeg = config.rotation;
   const rotated = rotationDeg !== undefined && Math.abs(rotationDeg) >= 1e-9;
 
+  const radiiPt: PdfCornerRadiiPt = cornerRadiiMmToPt(config.borderRadius);
+  const hasRadius =
+    radiiPt.tl > 0 || radiiPt.tr > 0 || radiiPt.br > 0 || radiiPt.bl > 0;
+
   // 회전 존재 (docs/ENGINE.md § 13.3): rect.x/y = 변환 적용 원점(T·로컬 (0,0)),
   // θ는 화면(y-down) 반시계 + 부호이므로 PDF(y-up)에서는 −θ가 된다.
   // 로컬 보더 오프셋은 화면 y-down 형태(원점 (0,0) = 로컬 좌상단, y는 아래로 +)로
@@ -106,14 +146,58 @@ export const drawBorder = (
   // translate 앵커는 rect의 좌하단(baseY = H − y − h)이 아니라 로컬 (0,0)의
   // P 좌표(baseY = H − y)다 — 축정렬 경로와 이 점이 다르다.
   // 회전 없으면 기존 경로 (byte-identical).
-  if (rotated) {
-    page.pushOperators(
-      pushGraphicsState(),
-      translate(baseX, pdfHeightPt - config.rect.y * MM_TO_PT),
-      rotateDegrees(-rotationDeg),
-      scale(1, -1),
-    );
-    const drawLineLocal = (start: { x: number; y: number }, end: { x: number; y: number }, thick: number): void => {
+  if (!hasRadius) {
+    if (rotated) {
+      page.pushOperators(
+        pushGraphicsState(),
+        translate(baseX, pdfHeightPt - config.rect.y * MM_TO_PT),
+        rotateDegrees(-rotationDeg),
+        scale(1, -1),
+      );
+      const drawLineLocal = (start: { x: number; y: number }, end: { x: number; y: number }, thick: number): void => {
+        if (thick <= 0) return;
+        const dash = getDash(thick);
+        const drawOptions: Parameters<typeof page.drawLine>[0] = {
+          start,
+          end,
+          thickness: thick,
+          color: borderColor,
+          lineCap: LineCapStyle.Butt,
+        };
+        if (dash.length > 0) {
+          drawOptions.dashArray = dash;
+        }
+        page.drawLine(drawOptions);
+      };
+
+      // 로컬 프레임(scale(1,−1) 후): 화면 로컬 y-down 오프셋 그대로 소비한다 —
+      // 상단 보더(화면 로컬 y≈0)는 로컬 y≈0, 하단 보더는 로컬 y≈H.
+      drawLineLocal(
+        { x: 0, y: tTop / 2 },
+        { x: baseW, y: tTop / 2 },
+        tTop,
+      );
+      drawLineLocal(
+        { x: 0, y: baseH - (tBottom / 2) },
+        { x: baseW, y: baseH - (tBottom / 2) },
+        tBottom,
+      );
+      drawLineLocal(
+        { x: tLeft / 2, y: tTop },
+        { x: tLeft / 2, y: baseH - tBottom },
+        tLeft,
+      );
+      drawLineLocal(
+        { x: baseW - (tRight / 2), y: tTop },
+        { x: baseW - (tRight / 2), y: baseH - tBottom },
+        tRight,
+      );
+
+      page.pushOperators(popGraphicsState());
+      return;
+    }
+
+    const drawLine = (start: { x: number; y: number }, end: { x: number; y: number }, thick: number): void => {
       if (thick <= 0) return;
       const dash = getDash(thick);
       const drawOptions: Parameters<typeof page.drawLine>[0] = {
@@ -129,70 +213,152 @@ export const drawBorder = (
       page.drawLine(drawOptions);
     };
 
-    // 로컬 프레임(scale(1,−1) 후): 화면 로컬 y-down 오프셋 그대로 소비한다 —
-    // 상단 보더(화면 로컬 y≈0)는 로컬 y≈0, 하단 보더는 로컬 y≈H.
-    drawLineLocal(
-      { x: 0, y: tTop / 2 },
-      { x: baseW, y: tTop / 2 },
+    drawLine(
+      { x: baseX, y: baseY + baseH - (tTop / 2) },
+      { x: baseX + baseW, y: baseY + baseH - (tTop / 2) },
       tTop,
     );
-    drawLineLocal(
-      { x: 0, y: baseH - (tBottom / 2) },
-      { x: baseW, y: baseH - (tBottom / 2) },
+
+    drawLine(
+      { x: baseX, y: baseY + (tBottom / 2) },
+      { x: baseX + baseW, y: baseY + (tBottom / 2) },
       tBottom,
     );
-    drawLineLocal(
-      { x: tLeft / 2, y: tTop },
-      { x: tLeft / 2, y: baseH - tBottom },
+
+    drawLine(
+      { x: baseX + (tLeft / 2), y: baseY + tBottom },
+      { x: baseX + (tLeft / 2), y: baseY + baseH - tTop },
       tLeft,
     );
-    drawLineLocal(
-      { x: baseW - (tRight / 2), y: tTop },
-      { x: baseW - (tRight / 2), y: baseH - tBottom },
+
+    drawLine(
+      { x: baseX + baseW - (tRight / 2), y: baseY + tBottom },
+      { x: baseX + baseW - (tRight / 2), y: baseY + baseH - tTop },
       tRight,
     );
-
-    page.pushOperators(popGraphicsState());
     return;
   }
 
-  const drawLine = (start: { x: number; y: number }, end: { x: number; y: number }, thick: number): void => {
-    if (thick <= 0) return;
-    const dash = getDash(thick);
-    const drawOptions: Parameters<typeof page.drawLine>[0] = {
-      start,
-      end,
-      thickness: thick,
-      color: borderColor,
-      lineCap: LineCapStyle.Butt,
+  // 둥근 모서리 테두리.
+  // 반경은 화면 기준으로 계산한 뒤, 회전(y-down)이면 상/하단을 교환해 경로 빌더에 넘긴다.
+  const uniform =
+    tTop > 0 && tTop === tRight && tRight === tBottom && tBottom === tLeft;
+
+  page.pushOperators(
+    pushGraphicsState(),
+    ...(rotated
+      ? [
+          translate(baseX, pdfHeightPt - config.rect.y * MM_TO_PT),
+          rotateDegrees(-rotationDeg),
+          scale(1, -1),
+        ]
+      : []),
+  );
+
+  if (uniform) {
+    // 균일 두께 — 중심선 둥근 사각형 스트로크 (dash 지원).
+    const inset = tTop / 2;
+    const strokeRadii: PdfCornerRadiiPt = {
+      tl: Math.max(0, radiiPt.tl - inset),
+      tr: Math.max(0, radiiPt.tr - inset),
+      br: Math.max(0, radiiPt.br - inset),
+      bl: Math.max(0, radiiPt.bl - inset),
     };
-    if (dash.length > 0) {
-      drawOptions.dashArray = dash;
+    const pathRadii = rotated ? swapTopBottomRadii(strokeRadii) : strokeRadii;
+    const dash = getDash(tTop);
+    const rectX = rotated ? inset : baseX + inset;
+    const rectY = rotated ? inset : baseY + inset;
+    const rectW = baseW - tTop;
+    const rectH = baseH - tTop;
+
+    if (rectW > 0 && rectH > 0) {
+      page.pushOperators(
+        setLineWidth(tTop),
+        setStrokingCmykColor(borderColor.cyan, borderColor.magenta, borderColor.yellow, borderColor.key),
+        ...(dash.length > 0 ? [setDashPattern(dash, 0)] : []),
+        ...buildRoundedRectPdfPathOps(rectX, rectY, rectW, rectH, pathRadii),
+        stroke(),
+      );
     }
-    page.drawLine(drawOptions);
-  };
+  } else {
+    // 비균일 두께 — 외곽/내측 둥근 사각형 사이의 링을 even-odd fill(f*)로 칠한다.
+    // (dash는 스트로크 전용이므로 비균일 둥근 테두리는 실선으로 채운다.)
+    const innerRadii: PdfCornerRadiiPt = {
+      tl: Math.max(0, radiiPt.tl - Math.min(tLeft, tTop)),
+      tr: Math.max(0, radiiPt.tr - Math.min(tRight, tTop)),
+      br: Math.max(0, radiiPt.br - Math.min(tRight, tBottom)),
+      bl: Math.max(0, radiiPt.bl - Math.min(tLeft, tBottom)),
+    };
+    const outerRadii = rotated ? swapTopBottomRadii(radiiPt) : radiiPt;
+    const pathInnerRadii = rotated ? swapTopBottomRadii(innerRadii) : innerRadii;
 
-  drawLine(
-    { x: baseX, y: baseY + baseH - (tTop / 2) },
-    { x: baseX + baseW, y: baseY + baseH - (tTop / 2) },
-    tTop,
-  );
+    // 내측 사각형(화면 기준 인셋) — 회전(y-down)과 비회전(y-up)에서 y 원점이 다르다.
+    const innerLeft = tLeft;
+    const innerRight = baseW - tRight;
+    const innerTop = tTop;
+    const innerBottom = baseH - tBottom;
+    const innerW = innerRight - innerLeft;
+    const innerH = innerBottom - innerTop;
+    const outerX = rotated ? 0 : baseX;
+    const outerY = rotated ? 0 : baseY;
+    const innerX = rotated ? innerLeft : baseX + innerLeft;
+    const innerY = rotated ? innerTop : baseY + tBottom;
 
-  drawLine(
-    { x: baseX, y: baseY + (tBottom / 2) },
-    { x: baseX + baseW, y: baseY + (tBottom / 2) },
-    tBottom,
-  );
+    const outerPathOps = [
+      ...buildRoundedRectPdfPathOps(outerX, outerY, baseW, baseH, outerRadii),
+      ...(innerW > 0 && innerH > 0
+        ? buildRoundedRectPdfPathOps(innerX, innerY, innerW, innerH, pathInnerRadii)
+        : []),
+    ];
 
-  drawLine(
-    { x: baseX + (tLeft / 2), y: baseY + tBottom },
-    { x: baseX + (tLeft / 2), y: baseY + baseH - tTop },
-    tLeft,
-  );
+    if (config.style === 'solid') {
+      page.pushOperators(
+        setFillingCmykColor(borderColor.cyan, borderColor.magenta, borderColor.yellow, borderColor.key),
+        ...outerPathOps,
+        PDFOperator.of(PDFOperatorNames.FillEvenOdd, []),
+      );
+    } else {
+      // 비균일 점선/파선: 외곽/내측 링으로 클리핑(W* n)한 뒤, 두께 > 0인 각 변을
+      // 해당 변의 두께/대시 패턴으로 개별 스트로크한다.
+      page.pushOperators(
+        ...outerPathOps,
+        clipEvenOdd(),
+        endPath(),
+        setStrokingCmykColor(borderColor.cyan, borderColor.magenta, borderColor.yellow, borderColor.key),
+      );
 
-  drawLine(
-    { x: baseX + baseW - (tRight / 2), y: baseY + tBottom },
-    { x: baseX + baseW - (tRight / 2), y: baseY + baseH - tTop },
-    tRight,
-  );
+      // 회전(y-down)에서는 경로 빌더의 'top'이 화면 하단, 'bottom'이 화면 상단이다.
+      const edges: Array<{ pathEdge: 'top' | 'right' | 'bottom' | 'left'; thick: number }> = [
+        { pathEdge: rotated ? 'bottom' : 'top', thick: tTop },
+        { pathEdge: 'right', thick: tRight },
+        { pathEdge: rotated ? 'top' : 'bottom', thick: tBottom },
+        { pathEdge: 'left', thick: tLeft },
+      ];
+      for (const { pathEdge, thick } of edges) {
+        if (thick <= 0) continue;
+        const inset = thick / 2;
+        const edgeW = baseW - thick;
+        const edgeH = baseH - thick;
+        if (edgeW <= 0 || edgeH <= 0) continue;
+        const edgeRadii: PdfCornerRadiiPt = {
+          tl: Math.max(0, radiiPt.tl - inset),
+          tr: Math.max(0, radiiPt.tr - inset),
+          br: Math.max(0, radiiPt.br - inset),
+          bl: Math.max(0, radiiPt.bl - inset),
+        };
+        const pathEdgeRadii = rotated ? swapTopBottomRadii(edgeRadii) : edgeRadii;
+        const edgeX = rotated ? inset : baseX + inset;
+        const edgeY = rotated ? inset : baseY + inset;
+        const dash = getDash(thick);
+        page.pushOperators(
+          setLineWidth(thick),
+          ...(dash.length > 0 ? [setDashPattern(dash, 0)] : []),
+          ...buildRoundedRectEdgePathOps(edgeX, edgeY, edgeW, edgeH, pathEdgeRadii, pathEdge),
+          stroke(),
+        );
+      }
+    }
+  }
+
+  page.pushOperators(popGraphicsState());
 };

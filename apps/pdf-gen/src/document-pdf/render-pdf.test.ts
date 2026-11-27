@@ -1,15 +1,17 @@
-import { readFileSync } from 'node:fs';
+import { readFileSync, writeFileSync } from 'node:fs';
 import { mkdtemp, readFile, rm, stat } from 'node:fs/promises';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { join, dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { inflateSync } from 'node:zlib';
 import { afterAll, describe, expect, it } from 'vitest';
-import { PDFDocument } from 'pdf-lib';
+import { PDFDocument, PDFArray, PDFContentStream, PDFStream, type PDFPage } from 'pdf-lib';
 import type { DocumentData } from 'layout-element/engine';
 import { extractPostData } from './extract-post-data.js';
 import { renderPdf } from './render-pdf.js';
 import { mergePdfs } from './merge-pdfs.js';
+import { overlayImageOnPdf } from '../lib/overlay-image.js';
 import type { FontEntry } from './types.js';
 
 const execFileAsync = promisify(execFile);
@@ -150,6 +152,72 @@ const extractTextViaGhostscript = async (pdfPath: string): Promise<string> => {
   return text.replace(/\s+/g, '');
 };
 
+const decodeRawContent = (raw: Uint8Array): string => {
+  try {
+    return Buffer.from(inflateSync(raw)).toString('utf8');
+  } catch {
+    return Buffer.from(raw).toString('utf8');
+  }
+};
+
+const readContentTokens = (page: PDFPage): string[] => {
+  const contents = page.node.Contents();
+  if (!contents) return [];
+  const streams: PDFStream[] = [];
+  if (contents instanceof PDFArray) {
+    for (let i = 0; i < contents.size(); i += 1) {
+      const el = contents.lookup(i);
+      if (el instanceof PDFStream) streams.push(el);
+    }
+  } else if (contents instanceof PDFStream) {
+    streams.push(contents);
+  }
+  return streams
+    .flatMap((s) => {
+      const text = s instanceof PDFContentStream
+        ? s.getContentsString()
+        : decodeRawContent(s.getContents());
+      return text.split(/\s+/);
+    })
+    .filter(Boolean);
+};
+
+const PIXEL_PNG_BASE64 = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
+
+const buildRoundedFrameDocument = (rotation?: number): DocumentData => ({
+  width: PAGE_WIDTH_MM,
+  height: PAGE_HEIGHT_MM,
+  columns: 6,
+  gap: 3,
+  paragraphStyle: PAGE_PARAGRAPH_STYLE,
+  textStyle: PAGE_TEXT_STYLE,
+  pages: [{
+    width: PAGE_WIDTH_MM,
+    height: PAGE_HEIGHT_MM,
+    columns: 6,
+    gap: 3,
+    paragraphStyle: PAGE_PARAGRAPH_STYLE,
+    textStyle: PAGE_TEXT_STYLE,
+    children: [{
+      type: 'frame',
+      id: 'rounded-frame',
+      position: 'absolute',
+      left: 10,
+      top: 10,
+      width: 120,
+      height: 60,
+      zIndex: 1,
+      borderColor: 'black',
+      borderTopWidth: 1,
+      borderRightWidth: 1,
+      borderBottomWidth: 1,
+      borderLeftWidth: 1,
+      borderRadius: 10,
+      ...(rotation !== undefined && { rotation }),
+    }],
+  }],
+});
+
 describe('renderPdf — 청크 렌더링 + 순수 Node xref 결합', () => {
   it('단일 청크: 기존과 동일한 통합 PDF로 저장된다 (면 수·치수)', async () => {
     const finalPdfPath = await renderDocument(buildMultiPageDocument());
@@ -207,5 +275,66 @@ describe('renderPdf — 청크 렌더링 + 순수 Node xref 결합', () => {
     await expect(
       mergePdfs({ inputPaths: [], outputPath: join(outputDir, 'x.pdf') }),
     ).rejects.toThrow('at least one input PDF');
+  });
+
+  it('둥근 모서리 프레임: 렌더된 PDF에 Cubic Bézier(c) 연산자가 포함된다', async () => {
+    const finalPdfPath = await renderDocument(buildRoundedFrameDocument());
+    const loaded = await PDFDocument.load(await readFile(finalPdfPath));
+    const tokens = readContentTokens(loaded.getPage(0));
+    expect(tokens).toContain('c');
+  });
+
+  it('둥근 모서리 이미지 클리핑: clip(W)+endPath(n) 연산자가 포함된다', async () => {
+    const dir = await mkdtemp(join(TEMP_BASE, 'render-test-'));
+    outputDirs.push(dir);
+    const pngPath = join(dir, 'pixel.png');
+    writeFileSync(pngPath, Buffer.from(PIXEL_PNG_BASE64, 'base64'));
+
+    const doc = await PDFDocument.create();
+    const page = doc.addPage([200, 200]);
+    await overlayImageOnPdf({
+      mainPdfDoc: doc,
+      targetPage: page,
+      imagePath: pngPath,
+      rect: { x: 10, y: 10, width: 50, height: 30 },
+      image: { x: 0, y: 0, width: 50, height: 30 },
+      clipBorderRadius: { tl: 5, tr: 5, br: 5, bl: 5 },
+      skipPathExtraction: true,
+    });
+    const tokens = readContentTokens(page);
+    expect(tokens).toContain('W');
+    expect(tokens).toContain('n');
+  });
+
+  it('회전된 둥근 모서리 이미지 클리핑: clip(W)+endPath(n) 연산자가 포함된다', async () => {
+    const dir = await mkdtemp(join(TEMP_BASE, 'render-test-'));
+    outputDirs.push(dir);
+    const pngPath = join(dir, 'pixel.png');
+    writeFileSync(pngPath, Buffer.from(PIXEL_PNG_BASE64, 'base64'));
+
+    const doc = await PDFDocument.create();
+    const page = doc.addPage([200, 200]);
+    await overlayImageOnPdf({
+      mainPdfDoc: doc,
+      targetPage: page,
+      imagePath: pngPath,
+      rect: { x: 10, y: 10, width: 50, height: 30 },
+      image: { x: 0, y: 0, width: 50, height: 30 },
+      rotation: 45,
+      clipBorderRadius: { tl: 5, tr: 5, br: 5, bl: 5 },
+      skipPathExtraction: true,
+    });
+    const tokens = readContentTokens(page);
+    expect(tokens).toContain('W');
+    expect(tokens).toContain('n');
+    expect(tokens).toContain('cm');
+  });
+
+  it('회전된 둥근 모서리 프레임: 렌더된 PDF에 Cubic Bézier(c) 연산자가 포함된다', async () => {
+    const finalPdfPath = await renderDocument(buildRoundedFrameDocument(30));
+    const loaded = await PDFDocument.load(await readFile(finalPdfPath));
+    const tokens = readContentTokens(loaded.getPage(0));
+    expect(tokens).toContain('c');
+    expect(tokens).toContain('cm');
   });
 });

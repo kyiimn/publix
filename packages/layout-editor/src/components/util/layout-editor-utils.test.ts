@@ -8,9 +8,11 @@ import {
   applyStyleResources,
   normalizeStyleNameForMatch,
   styleNamesEqual,
+  computeSelectionFrameStyle,
+  applyPopoverFrameStyle,
 } from '../util/layout-editor-utils';
 import type { DocumentData, FrameData, PageData, FrameRole } from 'layout-element/react';
-import type { LayoutTextFrameElement } from 'layout-element';
+import { LayoutFrameElement, type LayoutTextFrameElement } from 'layout-element';
 
 /**
  * 테스트용 프레임 픽스처.
@@ -380,5 +382,39 @@ describe('styleNamesEqual — §7.5 이름 매칭 정규화', () => {
   it('normalizeStyleNameForMatch — trim + 소문자', () => {
     expect(normalizeStyleNameForMatch('  Body  ')).toBe('body');
     expect(normalizeStyleNameForMatch('본문')).toBe('본문');
+  });
+});
+describe('computeSelectionFrameStyle borderRadius', () => {
+  it('returns borderRadius from a single selected frame', () => {
+    const frame = new LayoutFrameElement();
+    frame.borderRadius = 5;
+    const style = computeSelectionFrameStyle([frame]);
+    expect(style?.borderRadius).toBe(5);
+  });
+
+  it('removes borderRadius when multiple frames disagree', () => {
+    const f1 = new LayoutFrameElement();
+    const f2 = new LayoutFrameElement();
+    f1.borderRadius = 5;
+    f2.borderRadius = 3;
+    const style = computeSelectionFrameStyle([f1, f2]);
+    expect(style?.borderRadius).toBeUndefined();
+  });
+
+  it('keeps borderRadius when multiple frames agree', () => {
+    const f1 = new LayoutFrameElement();
+    const f2 = new LayoutFrameElement();
+    f1.borderRadius = 5;
+    f2.borderRadius = 5;
+    const style = computeSelectionFrameStyle([f1, f2]);
+    expect(style?.borderRadius).toBe(5);
+  });
+});
+
+describe('applyPopoverFrameStyle borderRadius', () => {
+  it('applies borderRadius to the selected frames', () => {
+    const frame = new LayoutFrameElement();
+    applyPopoverFrameStyle([frame], { borderRadius: 5 });
+    expect(frame.borderRadius).toBe(5);
   });
 });
