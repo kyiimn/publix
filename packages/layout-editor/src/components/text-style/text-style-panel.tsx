@@ -27,9 +27,6 @@ import {
   StyleToggleButton,
   Separator,
   Switch,
-  Tooltip,
-  TooltipContent,
-  TooltipTrigger,
 } from '@publix/ui';
 import { useUnits } from '../../contexts/unit-context';
 import { getShortcutMetricSteps } from '../../lib/units';
@@ -44,33 +41,20 @@ import {
   FormatAlignJustify,
   FormatAlignLeft,
   FormatAlignRight,
-  FormatBold,
   FormatItalic,
-  FormatLineSpacing,
-  FormatSize,
-  Palette,
-  SpaceBar,
-  Title,
   VerticalAlignBottom,
   VerticalAlignCenter,
   VerticalAlignTop,
-  WidthWide,
 } from '@mui/icons-material';
 import {
-  FirstLineIndentIcon,
   HangLineEndForcedIcon,
   HangLineEndNoneIcon,
   HangLineEndStandardIcon,
   HangLineStartNoneIcon,
   HangLineStartOnIcon,
-  LeftIndentIcon,
-  LetterSpacingIcon,
-  RightIndentIcon,
-  SpaceAfterIcon,
-  SpaceBeforeIcon,
   WordWrapIcon,
 } from '../../icons';
-import { Strikethrough, TypeOutline, Underline, CaseSensitive } from 'lucide-react';
+import { Strikethrough, TypeOutline, Underline } from 'lucide-react';
 
 type PartialTextStyle = Partial<TextStyle>;
 type PartialParagraphStyle = Partial<ParagraphStyle>;
@@ -119,31 +103,20 @@ const DECORATION_TOGGLE_OPTIONS: {
 /** 외곽선(outline) 토글 시 주입하는 두께 (em) — 리본(text-style-ribbon-group)와 동일 값 */
 const OUTLINE_TOGGLE_THICKNESS = 0.02;
 
-type IconLabelProps = {
-  /** 툴팁에 표시할 필드명 라벨. */
+type FieldLabelProps = {
+  /** 입력 컨트롤 왼쪽에 표시할 필드명 라벨 텍스트. */
   label: string;
-  /** 라벨을 대신하는 아이콘 요소. */
-  children: React.ReactNode;
 };
 
 /**
- * 아이콘 라벨 — 텍스트 라벨 대신 아이콘만 쓰는 필드명에 툴팁을 제공한다.
+ * 필드 라벨 — 입력 컨트롤 왼쪽에 표시할 텍스트 라벨.
  *
- * @param props - {@link IconLabelProps}
- * @returns 툴팁으로 감싼 아이콘 React 요소
+ * @param props - {@link FieldLabelProps}
+ * @returns 텍스트 라벨 React 요소
  * @throws 이 컴포넌트는 렌더링 중 예외를 던지지 않는다.
  */
-const IconLabel = ({ label, children }: IconLabelProps): React.ReactElement => (
-  <Tooltip>
-    <TooltipTrigger
-      render={(props) => (
-        <span {...props} className="flex shrink-0 items-center">
-          {children}
-        </span>
-      )}
-    />
-    <TooltipContent>{label}</TooltipContent>
-  </Tooltip>
+const FieldLabel = ({ label }: FieldLabelProps): React.ReactElement => (
+  <span className="text-xs text-muted-foreground shrink-0 whitespace-nowrap">{label}</span>
 );
 
 export interface TextStylePanelProps {
@@ -352,9 +325,7 @@ export function TextStylePanel({
       <div className="grid grid-cols-2 gap-4">
         <div>
           <div className="flex items-center gap-2">
-            <IconLabel label="글꼴">
-              <Title fontSize="small" className="text-muted-foreground" />
-            </IconLabel>
+            <FieldLabel label="글꼴" />
             <Select
               disabled={textStyleDisabled}
               value={ts.fontFamily ?? NULL_VALUE}
@@ -379,9 +350,7 @@ export function TextStylePanel({
           )}
         </div>
         <div className="flex items-center gap-2">
-          <IconLabel label="굵기">
-            <FormatBold fontSize="small" className="text-muted-foreground" />
-          </IconLabel>
+          <FieldLabel label="굵기" />
           <Select
             disabled={textStyleDisabled}
             value={ts.fontWeight !== undefined ? String(clampFontWeight(ts.fontWeight) ?? ts.fontWeight) : NULL_VALUE}
@@ -408,9 +377,7 @@ export function TextStylePanel({
       {/* 글꼴 크기 | 행간 */}
       <div className="grid grid-cols-2 gap-4">
         <div className="flex items-center gap-2">
-          <IconLabel label="글자크기">
-            <FormatSize fontSize="small" className="text-muted-foreground" />
-          </IconLabel>
+          <FieldLabel label="글자크기" />
           <UnitInput
             disabled={textStyleDisabled}
             value={ts.fontSize != null ? fontSizeToUi(ts.fontSize) : null}
@@ -434,9 +401,7 @@ export function TextStylePanel({
           />
         </div>
         <div className="flex items-center gap-2">
-          <IconLabel label="행간">
-            <FormatLineSpacing fontSize="small" className="text-muted-foreground" />
-          </IconLabel>
+          <FieldLabel label="행간" />
           <UnitInput
             disabled={paragraphStyleDisabled}
             value={ps.lineGap != null ? lineGapToUi(ps.lineGap, ps.lineGapMode ?? 'ratio', lineGapBaseFontSizeMm) : null}
@@ -463,9 +428,7 @@ export function TextStylePanel({
       {/* 자간 | 폭 비율 */}
       <div className="grid grid-cols-2 gap-4">
         <div className="flex items-center gap-2">
-          <IconLabel label="자간">
-            <LetterSpacingIcon size={20} className="text-muted-foreground" />
-          </IconLabel>
+          <FieldLabel label="자간" />
           <UnitInput
             disabled={textStyleDisabled}
             value={ts.letterSpacing != null ? letterSpacingToUi(ts.letterSpacing) : null}
@@ -487,9 +450,7 @@ export function TextStylePanel({
           />
         </div>
         <div className="flex items-center gap-2">
-          <IconLabel label="장평">
-            <WidthWide fontSize="small" className="text-muted-foreground" />
-          </IconLabel>
+          <FieldLabel label="장평" />
           <UnitInput
             disabled={textStyleDisabled}
             value={ts.widthRatio != null ? ts.widthRatio * 100 : null}
@@ -511,9 +472,7 @@ export function TextStylePanel({
 
       {/* 스타일 — 이텔릭 / 밑줄 / 취소선 / 외곽선 */}
       <div className="flex items-center gap-2">
-        <IconLabel label="스타일">
-          <CaseSensitive fontSize="small" className="text-muted-foreground" />
-        </IconLabel>
+        <FieldLabel label="스타일" />
         <ButtonGroup className="border">
           <Button
             className="py-4 border-0"
@@ -550,9 +509,7 @@ export function TextStylePanel({
 
       {/* 정렬 — 가로 / 세로 */}
       <div className="flex items-center gap-2">
-        <IconLabel label="정렬">
-          <FormatAlignJustify fontSize="small" className="text-muted-foreground" />
-        </IconLabel>
+        <FieldLabel label="정렬" />
         <ButtonGroup className="border">
           {TEXT_ALIGN_OPTIONS.map((opt) => (
             <Button
@@ -589,9 +546,7 @@ export function TextStylePanel({
 
       {/* 색상 */}
       <div className="flex items-center gap-2">
-        <IconLabel label="색상">
-          <Palette fontSize="small" className="text-muted-foreground" />
-        </IconLabel>
+        <FieldLabel label="색상" />
         <Select
           disabled={textStyleDisabled}
           value={ts.color ?? NULL_VALUE}
@@ -626,9 +581,7 @@ export function TextStylePanel({
       {/* 첫 줄 들여쓰기 | 공백 비율 */}
       <div className="grid grid-cols-2 gap-4">
         <div className="flex items-center gap-2">
-          <IconLabel label="첫 줄 들여쓰기 / 내어쓰기">
-            <FirstLineIndentIcon size={18} className="text-muted-foreground" />
-          </IconLabel>
+          <FieldLabel label="첫 줄 들여쓰기 / 내어쓰기" />
           <UnitInput
             aria-label="첫 줄 들여쓰기 / 내어쓰기"
             disabled={paragraphStyleDisabled}
@@ -650,9 +603,7 @@ export function TextStylePanel({
           />
         </div>
         <div className="flex items-center gap-2">
-          <IconLabel label="공백비율">
-            <SpaceBar fontSize="small" className="text-muted-foreground" />
-          </IconLabel>
+          <FieldLabel label="공백비율" />
           <UnitInput
             disabled={textStyleDisabled}
             value={ts.spaceRatio != null ? ts.spaceRatio * 100 : null}
@@ -674,16 +625,14 @@ export function TextStylePanel({
       <div className="grid grid-cols-2 gap-4">
         {(
           [
-            { key: 'spaceBefore', label: '문단 앞 간격', Icon: SpaceBeforeIcon, min: 0 },
-            { key: 'spaceAfter', label: '문단 뒤 간격', Icon: SpaceAfterIcon, min: 0 },
-            { key: 'leftIndent', label: '좌측 들여쓰기', Icon: LeftIndentIcon, min: 0 },
-            { key: 'rightIndent', label: '우측 들여쓰기', Icon: RightIndentIcon, min: 0 },
+            { key: 'spaceBefore', label: '문단 앞 간격', min: 0 },
+            { key: 'spaceAfter', label: '문단 뒤 간격', min: 0 },
+            { key: 'leftIndent', label: '좌측 들여쓰기', min: 0 },
+            { key: 'rightIndent', label: '우측 들여쓰기', min: 0 },
           ] as const
         ).map((item) => (
           <div key={item.key} className="flex items-center gap-2">
-            <IconLabel label={item.label}>
-              <item.Icon size={18} className="text-muted-foreground" />
-            </IconLabel>
+            <FieldLabel label={item.label} />
             <UnitInput
               aria-label={item.label}
               disabled={paragraphStyleDisabled}
@@ -712,9 +661,7 @@ export function TextStylePanel({
       {/* 걸침표 — 행두 | 행말 */}
       <div className="grid grid-cols-2 gap-4">
         <div className="flex items-center gap-2">
-          <IconLabel label="행두걸침 (행 시작 문장부호 걸침)">
-            <HangLineStartNoneIcon size={18} className="text-muted-foreground" />
-          </IconLabel>
+          <FieldLabel label="행두걸침 (행 시작 문장부호 걸침)" />
           <Select
             disabled={paragraphStyleDisabled}
             value={hangingState.lineStart === undefined ? NULL_VALUE : String(hangingState.lineStart)}
@@ -740,9 +687,7 @@ export function TextStylePanel({
           </Select>
         </div>
         <div className="flex items-center gap-2">
-          <IconLabel label="행말걸침 (행 끝 문장부호 걸침)">
-            <HangLineEndNoneIcon size={18} className="text-muted-foreground" />
-          </IconLabel>
+          <FieldLabel label="행말걸침 (행 끝 문장부호 걸침)" />
           <Select
             disabled={paragraphStyleDisabled}
             value={hangingState.lineEnd === undefined ? NULL_VALUE : String(hangingState.lineEnd)}
