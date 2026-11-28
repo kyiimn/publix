@@ -3,7 +3,7 @@ import { Popover as PopoverPrimitive } from '@base-ui/react/popover';
 import { ChevronDown } from 'lucide-react';
 import { cn } from '../../lib/utils';
 
-type RibbonComboBoxOption<T extends string> = { value: T; label: string };
+type RibbonComboBoxOption<T extends string> = { value: T; label: string; disabled?: boolean };
 
 type RibbonComboBoxProps<T extends string> = {
   /** 현재 선택 값 (nullable 시 null 가능). */
@@ -32,6 +32,8 @@ type RibbonComboBoxProps<T extends string> = {
   /** 트리거 mousedown 포커스 차단 핸들러. */
   onMouseDown?: (e: React.MouseEvent) => void;
   className?: string;
+  /** 트리거 접근성 라벨 (스크린리더). */
+  'aria-label'?: string;
 };
 
 /**
@@ -75,6 +77,7 @@ export function RibbonComboBox<T extends string>({
   onOpenChange,
   onMouseDown,
   className,
+  'aria-label': ariaLabel,
 }: RibbonComboBoxProps<T>): React.ReactElement {
   const [open, setOpen] = React.useState(false);
   const current = options.find((o) => o.value === value);
@@ -103,6 +106,7 @@ export function RibbonComboBox<T extends string>({
         data-slot="ribbon-combobox-trigger"
         disabled={disabled}
         onMouseDown={onMouseDown}
+        aria-label={ariaLabel}
         className={cn(
           isIconMode
             ? 'inline-flex size-[22px] items-center justify-center border border-input bg-background'
@@ -149,8 +153,10 @@ export function RibbonComboBox<T extends string>({
                   <button
                     key={option.value}
                     type="button"
+                    disabled={option.disabled === true}
                     className={cn(
                       'flex items-center justify-center px-2 py-1 text-xs transition-colors hover:bg-accent hover:text-accent-foreground',
+                      'disabled:pointer-events-none disabled:opacity-50',
                       isSelected && 'bg-accent text-accent-foreground',
                     )}
                     onClick={() => handleChange(option.value)}

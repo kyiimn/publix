@@ -228,6 +228,7 @@ const FrameRibbonGroupImpl = ({
               maxDecimalDigits={isStatic ? 0 : 2}
               disabled={dimDisabled}
               className="w-[72px]"
+              aria-label="X 위치"
             />
           </RibbonRow>
           <RibbonRow>
@@ -241,6 +242,7 @@ const FrameRibbonGroupImpl = ({
               maxDecimalDigits={isStatic ? 0 : 2}
               disabled={dimDisabled}
               className="w-[72px]"
+              aria-label="Y 위치"
             />
           </RibbonRow>
         </RibbonStack>
@@ -580,7 +582,7 @@ const FrameRibbonGroupImpl = ({
               <RibbonLargeButton
                 {...props}
                 icon={<BringToFront className="size-6" />}
-                label="정렬"
+                label="순서"
                 chevron
                 disabled={zOrderDisabled}
               />

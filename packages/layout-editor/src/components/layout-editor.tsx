@@ -129,6 +129,7 @@ import { usePageMountManager } from '../hooks/use-page-mount-manager';
 import { useEditorClipboard } from '../hooks/use-editor-clipboard';
 import { useEditorSelectionStyle } from '../hooks/use-editor-selection-style';
 import { useLockupActions } from '../hooks/use-lockup-actions';
+import { useAlignActions } from '../hooks/use-align-actions';
 import { useEditorTableActions } from '../hooks/use-editor-table-actions';
 import { useEditorDialogHandlers } from '../hooks/use-editor-dialog-handlers';
 import { useEditorKeyboard } from '../hooks/use-editor-keyboard';
@@ -1497,6 +1498,9 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
 
   const lockupActions = useLockupActions(editManagerRef, selectedLayouts);
 
+  const [alignRevision, setAlignRevision] = React.useState(0);
+  const alignActions = useAlignActions({ editManagerRef, selectedLayouts, alignRevision });
+
   /**
    * 외부 ref에게 노출되는 imperative handle.
    * 저장·교정출력·강판·개판 등 필요한 시점에 호출하면 최신 pageData를
@@ -1891,6 +1895,7 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
     pageOverridableMap: masterPageStatusMaps.overridable,
     pageOverriddenMap: masterPageStatusMaps.overridden,
     isMasterEditing: editingContext.kind === 'master',
+    alignActions,
   });
 
   const closeAllContextMenus = React.useCallback((): void => {
@@ -2277,6 +2282,18 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
       }
     };
 
+    const handleAlignChange = (event: EditManagerEvent): void => {
+      handleMutation(event);
+      const current = selectedLayoutsRef.current;
+      if (current.length > 0) {
+        recomputeSelectionFrameStyle(current);
+      }
+      setAlignRevision((v) => v + 1);
+    };
+    const handleAlignKeyObjectChange = (): void => {
+      setAlignRevision((v) => v + 1);
+    };
+
     const handleDragPageSpanChange = (event: EditManagerEvent): void => {
       setDragSpanPageIds(event.pageIds ?? []);
     };
@@ -2295,6 +2312,8 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
 
     manager.addEventListener('lockupChange', handleMutation);
     manager.addEventListener('zOrderChange', handleZOrderChange);
+    manager.addEventListener('alignChange', handleAlignChange);
+    manager.addEventListener('alignKeyObjectChange', handleAlignKeyObjectChange);
     manager.addEventListener('dragPageSpanChange', handleDragPageSpanChange);
     manager.addEventListener('pageGuidesChange', handlePageGuidesChange);
 
@@ -2308,6 +2327,8 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
       manager.removeEventListener('threadChange', handleThreadChange);
       manager.removeEventListener('lockupChange', handleMutation);
       manager.removeEventListener('zOrderChange', handleZOrderChange);
+      manager.removeEventListener('alignChange', handleAlignChange);
+      manager.removeEventListener('alignKeyObjectChange', handleAlignKeyObjectChange);
       manager.removeEventListener('dragPageSpanChange', handleDragPageSpanChange);
       manager.removeEventListener('pageGuidesChange', handlePageGuidesChange);
       if (pendingSyncRafRef.current !== null) {
@@ -3270,6 +3291,7 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
                   if (res) commitDocument(res.doc);
                 }}
                 onExitMasterEdit={handleExitMasterEdit}
+                alignActions={alignActions}
               />
             )}
 

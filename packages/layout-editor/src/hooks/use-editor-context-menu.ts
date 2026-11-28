@@ -33,6 +33,9 @@ import {
 } from '../components/index';
 import { buildRoleMenuItems, getBaseRoleOptions } from './build-role-menu-items';
 import { deriveLockupActionState } from '../lib/lockup-actions';
+import { useEditorFeatures } from '../components/features/features-context';
+import { ALIGN_REFERENCE_OPTIONS, isAlignReferenceDisabled, isDistributeActionDisabled } from '../components/ribbon/shared';
+import type { UseAlignActionsResult } from './use-align-actions';
 import type { PartialFrameStyle, PartialImageStyle, PartialTdStyle } from '../components/dialog';
 import { normalizePatternFrameData } from '../lib/pattern-data';
 import type { ZIndexOrder } from 'layout-element';
@@ -163,6 +166,8 @@ export type UseEditorContextMenuOptions = {
   pageOverriddenMap?: ReadonlyMap<string, boolean>;
   /** 마스터 편집 모드 여부 (프레임 우클릭 메뉴에 마스터 레이어 설정 노출). */
   isMasterEditing?: boolean;
+  /** 정렬·분배 액션 파사드 (useAlignActions). 미지정 시 기준 라디오 미노출. */
+  alignActions?: UseAlignActionsResult;
 };
 
 export type UseEditorContextMenuResult = {
@@ -241,8 +246,10 @@ export const useEditorContextMenu = ({
   pageOverridableMap,
   pageOverriddenMap,
   isMasterEditing = false,
+  alignActions,
 }: UseEditorContextMenuOptions): UseEditorContextMenuResult => {
   const enabled = role === 'layout' || role === 'template' || role === 'header';
+  const features = useEditorFeatures();
   const [open, setOpen] = React.useState(false);
   const [anchorRect, setAnchorRect] = React.useState<DOMRect | null>(null);
   const targetRef = React.useRef<EditorContextMenuTarget>(null);
@@ -911,6 +918,85 @@ export const useEditorContextMenu = ({
             ],
           },
         );
+
+        if (features.alignAndDistribute !== false) {
+          const alignCapability = editManager.current?.getAlignCapability();
+          const canAlign = alignCapability?.canAlign ?? false;
+          const canDistribute = alignCapability?.canDistribute ?? false;
+          const canDistributeSpacing = alignCapability?.canDistributeSpacing ?? false;
+          const canUseKeyObject = alignCapability?.canUseKeyObject ?? false;
+          const unitCount = alignCapability?.unitCount ?? 0;
+          const reference = alignActions?.reference ?? 'auto';
+          const spacingEnabled = alignActions?.spacingEnabled ?? false;
+          const spaceDisabled = spacingEnabled ? !canDistributeSpacing : !canDistribute;
+
+          const alignItem = (label: string, kind: 'left' | 'center-x' | 'right' | 'top' | 'center-y' | 'bottom'): ContextMenuItemDescriptor => ({
+            type: 'item',
+            label,
+            disabled: !canAlign || (reference === 'selection' && unitCount < 2),
+            onSelect: () => { if (alignActions) alignActions.align(kind); else editManager.current?.alignSelectedLayouts(kind); },
+          });
+          const distributeItem = (label: string, kind: 'center-x' | 'center-y' | 'space-x' | 'space-y', isSpace: boolean): ContextMenuItemDescriptor => ({
+            type: 'item',
+            label,
+            disabled: alignCapability
+              ? isDistributeActionDisabled(isSpace, reference, spacingEnabled, alignCapability)
+              : (isSpace ? spaceDisabled : !canDistribute),
+            onSelect: () => { if (alignActions) alignActions.distribute(kind); else editManager.current?.distributeSelectedLayouts(kind); },
+          });
+
+          const referenceItems: ContextMenuItemDescriptor[] = alignActions
+            ? ALIGN_REFERENCE_OPTIONS.map(option => ({
+                type: 'radio',
+                label: option.label,
+                checked: alignActions.reference === option.value,
+                disabled: isAlignReferenceDisabled(option.value, alignActions.capability),
+                onSelect: () => alignActions.setReference(option.value),
+              }))
+            : [];
+
+          menuItems.push(
+            { type: 'separator' },
+            {
+              type: 'submenu',
+              label: '정렬 및 분배',
+              disabled: !canAlign && !canDistribute,
+              items: [
+                alignItem('왼쪽 맞춤', 'left'),
+                alignItem('수평 가운데 맞춤', 'center-x'),
+                alignItem('오른쪽 맞춤', 'right'),
+                alignItem('위쪽 맞춤', 'top'),
+                alignItem('수직 가운데 맞춤', 'center-y'),
+                alignItem('아래쪽 맞춤', 'bottom'),
+                { type: 'separator' },
+                distributeItem('수평 가운데 분배', 'center-x', false),
+                distributeItem('수직 가운데 분배', 'center-y', false),
+                distributeItem('수평 간격 분배', 'space-x', true),
+                distributeItem('수직 간격 분배', 'space-y', true),
+                ...(referenceItems.length > 0 ? [{ type: 'separator' } as ContextMenuItemDescriptor, ...referenceItems] : []),
+              ],
+            },
+          );
+          if (canUseKeyObject && target) {
+            const unitId = target.lockupId ?? target.id ?? null;
+            const isKey = alignCapability?.keyObjectId != null && alignCapability.keyObjectId === unitId;
+            menuItems.push(
+              isKey
+                ? { type: 'item', label: '주요 오브젝트 해제', onSelect: () => { alignActions?.setKeyObject(null); } }
+                : {
+                    type: 'item',
+                    label: '주요 오브젝트로 지정',
+                    onSelect: () => {
+                      if (unitId) {
+                        alignActions?.setKeyObject(unitId);
+                        alignActions?.setReference('key-object');
+                      }
+                    },
+                  },
+            );
+          }
+        }
+
         if (lockupState) {
           menuItems.push(
             { type: 'separator' },

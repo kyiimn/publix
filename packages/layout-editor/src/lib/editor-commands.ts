@@ -34,9 +34,11 @@ import { ErrorCode } from "@publix/core";
 import {
   layoutOpTargetIds,
   type ApplyResult,
+  type FrameAlignOp,
   type FrameCreateOp,
   type FrameCrossPageOp,
   type FrameDeleteOp,
+  type FrameDistributeOp,
   type FrameMoveOp,
   type FrameReorderOp,
   type FrameResizeOp,
@@ -171,6 +173,97 @@ const resolveTextFrame = (
     return nested instanceof LayoutTextFrameElement ? nested : null;
   }
   return null;
+};
+
+/**
+ * frame.align/frame.distribute 공통 — 이전 `(left, top)`을 `frame.move` 역연산으로
+ * 역순 기록한다 (가장 마지막 대상이 가장 먼저 복원되도록 unshift).
+ *
+ * @param prevStates - 실행 전 대상 프레임의 left/top 스냅샷
+ * @param inverseOps - 역연산 누적 배열
+ * @returns 없음
+ * @throws 없음
+ */
+const recordFrameMoveInverses = (
+  prevStates: ReadonlyArray<{ id: string; left: number; top: number }>,
+  inverseOps: LayoutOp[],
+): void => {
+  for (let i = prevStates.length - 1; i >= 0; i -= 1) {
+    const s = prevStates[i]!;
+    inverseOps.unshift({ op: "frame.move", id: s.id, left: s.left, top: s.top });
+  }
+};
+
+/**
+ * convert-absolute 역연산 — `convertPosition: 'static'`으로 이전 position 모드를
+ * 복원한다. `frame.move`(컬럼/라인 복원)보다 앞에 배치되도록 unshift한다.
+ *
+ * @param prevStates - 실행 전 대상 프레임의 left/top 스냅샷
+ * @param inverseOps - 역연산 누적 배열
+ * @returns 없음
+ * @throws 없음
+ */
+const recordPositionRestoreInverses = (
+  prevStates: ReadonlyArray<{ id: string; position: "static" | "absolute"; isSpan: boolean }>,
+  inverseOps: LayoutOp[],
+): void => {
+  for (let i = prevStates.length - 1; i >= 0; i -= 1) {
+    const s = prevStates[i]!;
+    if (s.position === "static" && !s.isSpan) {
+      inverseOps.unshift({ op: "frame.setProps", id: s.id, convertPosition: "static" });
+    }
+  }
+};
+
+const executeAlignOrDistribute = (
+  deps: { element: LayoutDocumentElement; manager: EditManager },
+  frameIds: readonly string[],
+  staticPolicy: "snap-grid" | "convert-absolute" | undefined,
+  reference: "auto" | "selection" | "key-object" | "margin" | "page" | "spread" | undefined,
+  opLabel: "frame.align" | "frame.distribute",
+  run: () => boolean,
+  inverseOps: LayoutOp[],
+  warnings: string[],
+): void => {
+  const expandedIds = new Set<string>();
+  for (const frameId of frameIds) {
+    const lockup = deps.manager.getLockupOfFrame(frameId);
+    if (lockup) {
+      for (const mid of lockup.memberIds) expandedIds.add(mid);
+    } else {
+      expandedIds.add(frameId);
+    }
+  }
+  const prevStates = [...expandedIds].flatMap(frameId => {
+    const frame = resolveFrame(deps.element, frameId);
+    return frame
+      ? [{
+          id: frameId,
+          left: frame.left,
+          top: frame.top,
+          position: frame.position,
+          parentElement: frame.parentElement,
+          isSpan: frame.crossPage !== undefined && frame.crossPage.destCount >= 1,
+        }]
+      : [];
+  });
+  const ok = run();
+  // false는 no-op(이미 정렬) 또는 거부 — 역연산 없이 성공으로 간주한다.
+  if (ok) {
+    recordFrameMoveInverses(prevStates, inverseOps);
+    if (staticPolicy === "convert-absolute") {
+      recordPositionRestoreInverses(prevStates, inverseOps);
+    }
+    const reparented = prevStates.some(s => {
+      const current = resolveFrame(deps.element, s.id);
+      return current !== null && current.parentElement !== s.parentElement;
+    });
+    if (reference === "spread" || reparented || prevStates.some(s => s.isSpan)) {
+      warnings.push(
+        `${opLabel} inverse restores left/top only; crossPage/reparent changes require client history rollback`,
+      );
+    }
+  }
 };
 
 const resolvePage = (
@@ -805,6 +898,8 @@ type PlannedOp =
   | { kind: "threadSplit"; op: ThreadSplitOp }
   | { kind: "frameReorder"; op: FrameReorderOp }
   | { kind: "frameCrossPage"; op: FrameCrossPageOp }
+  | { kind: "frameAlign"; op: FrameAlignOp }
+  | { kind: "frameDistribute"; op: FrameDistributeOp }
   | { kind: "lockupCreate"; op: LockupCreateOp }
   | { kind: "lockupDisband"; op: LockupDisbandOp }
   | { kind: "masterApply"; op: MasterApplyOp }
@@ -1279,6 +1374,22 @@ export const applyLayoutOps = (
           }
         }
         planned.push({ kind: "frameCrossPage", op });
+        break;
+      case "frame.align":
+        for (const frameId of op.frameIds) {
+          if (resolveFrame(deps.element, frameId) === null) {
+            return fail(ErrorCode.OP_INVALID, `Unknown frame target: ${frameId}`, deps.revision);
+          }
+        }
+        planned.push({ kind: "frameAlign", op });
+        break;
+      case "frame.distribute":
+        for (const frameId of op.frameIds) {
+          if (resolveFrame(deps.element, frameId) === null) {
+            return fail(ErrorCode.OP_INVALID, `Unknown frame target: ${frameId}`, deps.revision);
+          }
+        }
+        planned.push({ kind: "frameDistribute", op });
         break;
       case "placeGun.place": {
         const frame = resolveFrame(deps.element, op.targetFrameId);
@@ -2147,6 +2258,41 @@ export const applyLayoutOps = (
           }
           warnings.push(
             "frame.crossPage inverse not expressible as op; client history owns rollback",
+          );
+          break;
+        }
+        case "frameAlign": {
+          executeAlignOrDistribute(
+            deps,
+            item.op.frameIds,
+            item.op.staticPolicy,
+            item.op.reference,
+            "frame.align",
+            () => deps.manager.alignFrames(item.op.frameIds, item.op.kind, {
+              ...(item.op.reference !== undefined && { reference: item.op.reference }),
+              ...(item.op.keyObjectId !== undefined && { keyObjectId: item.op.keyObjectId }),
+              ...(item.op.staticPolicy !== undefined && { staticPolicy: item.op.staticPolicy }),
+            }),
+            inverseOps,
+            warnings,
+          );
+          break;
+        }
+        case "frameDistribute": {
+          executeAlignOrDistribute(
+            deps,
+            item.op.frameIds,
+            item.op.staticPolicy,
+            item.op.reference,
+            "frame.distribute",
+            () => deps.manager.distributeFrames(item.op.frameIds, item.op.kind, {
+              ...(item.op.reference !== undefined && { reference: item.op.reference }),
+              ...(item.op.keyObjectId !== undefined && { keyObjectId: item.op.keyObjectId }),
+              ...(item.op.spacingMm !== undefined && { spacingMm: item.op.spacingMm }),
+              ...(item.op.staticPolicy !== undefined && { staticPolicy: item.op.staticPolicy }),
+            }),
+            inverseOps,
+            warnings,
           );
           break;
         }

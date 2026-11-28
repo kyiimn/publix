@@ -8,6 +8,8 @@ import {
   FrameReorderOpSchema,
   FrameResizeOpSchema,
   FrameSetPropsOpSchema,
+  FrameAlignOpSchema,
+  FrameDistributeOpSchema,
   ImageSetPropsOpSchema,
   LayoutOpSchema,
   LockupCreateOpSchema,
@@ -66,7 +68,7 @@ export type AuditPreviewRule =
   | { kind: "batchTextOp" };
 
 /** Optional feature gate matching `LayoutEditorFeatures` keys. */
-export type EditorFeatureFlag = "pages" | "masterPages" | "crossPageSpan" | "bleed";
+export type EditorFeatureFlag = "pages" | "masterPages" | "crossPageSpan" | "bleed" | "alignAndDistribute";
 
 type BaseToolSpec = {
   name: string;
@@ -172,6 +174,8 @@ export const FrameResizeParamsSchema = FrameResizeOpSchema.omit({ op: true });
 export const FrameSetPropsParamsSchema = FrameSetPropsOpSchema.omit({ op: true });
 export const FrameReorderParamsSchema = FrameReorderOpSchema.omit({ op: true });
 export const FrameCrossPageParamsSchema = FrameCrossPageOpSchema.omit({ op: true });
+export const FrameAlignParamsSchema = FrameAlignOpSchema.omit({ op: true });
+export const FrameDistributeParamsSchema = FrameDistributeOpSchema.omit({ op: true });
 export const FrameCreateParamsSchema = FrameCreateOpSchema.omit({ op: true });
 export const FrameDeleteParamsSchema = FrameDeleteOpSchema.omit({ op: true });
 export const ImageSetPropsParamsSchema = ImageSetPropsOpSchema.omit({ op: true });
@@ -229,7 +233,7 @@ export const StylesListParamsSchema = z.object({
 });
 
 /**
- * Product-neutral editor tools (29 tools: 18 ops + 2 flow + 9 reads).
+ * Product-neutral editor tools (31 tools: 20 ops + 2 flow + 9 reads).
  *
  * Consumed directly by the API MCP catalog adapter (with remote envelopes) and
  * by `@publix/layout-editor` WebMCP bridge (in-browser).
@@ -286,6 +290,24 @@ export const EDITOR_TOOL_SPECS: readonly EditorToolSpec[] = [
     op: "frame.crossPage",
     paramsSchema: FrameCrossPageParamsSchema,
     featureGate: "crossPageSpan",
+  },
+  {
+    name: "layout.frame.align",
+    description:
+      "Align multiple frames by edge/center against a reference (auto/selection/key-object/margin/page/spread).",
+    kind: "op",
+    op: "frame.align",
+    paramsSchema: FrameAlignParamsSchema,
+    featureGate: "alignAndDistribute",
+  },
+  {
+    name: "layout.frame.distribute",
+    description:
+      "Distribute multiple frames by edge/center/spacing, optionally with a fixed mm spacing.",
+    kind: "op",
+    op: "frame.distribute",
+    paramsSchema: FrameDistributeParamsSchema,
+    featureGate: "alignAndDistribute",
   },
   {
     name: "layout.frame.create",

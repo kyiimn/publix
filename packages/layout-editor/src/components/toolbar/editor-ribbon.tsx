@@ -14,9 +14,12 @@ import {
   ThreadRibbonGroup,
   ImageStyleRibbonGroup,
   MasterRibbonGroup,
+  AlignRibbonGroup,
   type RibbonColorOption,
   type RibbonFontOption,
 } from '../ribbon';
+import { useEditorFeatures } from '../features/features-context';
+import type { UseAlignActionsResult } from '../../hooks/use-align-actions';
 import type { FramePosition, FrameBorderStyle } from 'layout-element/react';
 import type { ZIndexOrder } from 'layout-element';
 import type { PartialFrameStyle, PartialImageStyle, PartialTdStyle } from '../dialog';
@@ -118,6 +121,8 @@ type EditorRibbonProps = {
   onCreateMaster?: () => void;
   onDuplicateMaster?: () => void;
   onExitMasterEdit?: () => void;
+  /** 정렬·분배 액션 파사드 (useAlignActions). 미지정 시 그룹 미렌더. */
+  alignActions?: UseAlignActionsResult;
 };
 
 const RIBBON_TABS: ReadonlyArray<{ value: RibbonTab; label: string }> = [
@@ -156,7 +161,10 @@ const EditorRibbonImpl = React.forwardRef<HTMLDivElement, EditorRibbonProps>(
       onCreateMaster,
       onDuplicateMaster,
       onExitMasterEdit,
+      alignActions,
     } = props;
+
+    const features = useEditorFeatures();
 
     // ── 공유 상태 — 조건부 그룹이 언마운트되어도 유지 ──
     const [colorOptions, setColorOptions] = React.useState<RibbonColorOption[]>([]);
@@ -240,6 +248,19 @@ const EditorRibbonImpl = React.forwardRef<HTMLDivElement, EditorRibbonProps>(
                 onFrameDimensionChange={onFrameDimensionChange}
                 onPaddingChange={onPaddingChange}
               />
+              {features.alignAndDistribute !== false && alignActions && (
+                <AlignRibbonGroup
+                  capability={alignActions.capability}
+                  reference={alignActions.reference}
+                  onReferenceChange={alignActions.setReference}
+                  spacingEnabled={alignActions.spacingEnabled}
+                  onSpacingEnabledChange={alignActions.setSpacingEnabled}
+                  spacingMm={alignActions.spacingMm}
+                  onSpacingMmChange={alignActions.setSpacingMm}
+                  onAlign={alignActions.align}
+                  onDistribute={alignActions.distribute}
+                />
+              )}
             </div>
           );
         case 'text':

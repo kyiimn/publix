@@ -28,6 +28,29 @@ if (typeof globalThis.CSS !== "object" || typeof globalThis.CSS?.escape !== "fun
 }
 
 /**
+ * jsdom lacks `PointerEvent` (Base UI Checkbox/Popover 내부에서 사용).
+ * `MouseEvent` 기반의 최소 폴리필을 제공한다.
+ */
+if (typeof globalThis.PointerEvent === "undefined") {
+  class MockPointerEvent extends MouseEvent {
+    pointerId: number;
+    pointerType: string;
+    isPrimary: boolean;
+    constructor(type: string, params: PointerEventInit = {}) {
+      super(type, params);
+      this.pointerId = params.pointerId ?? 0;
+      this.pointerType = params.pointerType ?? '';
+      this.isPrimary = params.isPrimary ?? false;
+    }
+  }
+  Object.defineProperty(globalThis, "PointerEvent", {
+    value: MockPointerEvent,
+    configurable: true,
+    writable: true,
+  });
+}
+
+/**
  * jsdom returns `null` for `HTMLStyleElement.sheet` inside ShadowRoot.
  * Provide a minimal in-memory CSSStyleSheet polyfill for DOM integration tests.
  */

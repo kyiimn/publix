@@ -5,6 +5,8 @@ import {
   FrameBorderRadiusSchema,
   FrameSetPropsOpSchema,
   FrameCreateOpSchema,
+  FrameAlignOpSchema,
+  FrameDistributeOpSchema,
 } from './layout-op.schema.js';
 
 describe('@publix/dto agent contract', () => {
@@ -48,5 +50,47 @@ describe('borderRadius on frame ops', () => {
       borderRadius: { tl: 3, br: 3 },
     });
     expect(op.borderRadius).toEqual({ tl: 3, br: 3 });
+  });
+});
+
+describe('frame.align / frame.distribute ops', () => {
+  it('parses frame.align and resolves target ids (frameIds + keyObjectId)', () => {
+    const op = LayoutOpSchema.parse({
+      op: 'frame.align',
+      frameIds: ['f1', 'f2'],
+      kind: 'left',
+      reference: 'key-object',
+      keyObjectId: 'f1',
+    });
+    expect(layoutOpTargetIds(op)).toEqual(['f1', 'f2', 'f1']);
+  });
+
+  it('parses frame.distribute with fixed spacing', () => {
+    const op = FrameDistributeOpSchema.parse({
+      op: 'frame.distribute',
+      frameIds: ['f1', 'f2', 'f3'],
+      kind: 'space-x',
+      spacingMm: 5,
+    });
+    expect(op.spacingMm).toBe(5);
+    expect(layoutOpTargetIds(op)).toEqual(['f1', 'f2', 'f3']);
+  });
+
+  it('parses frame.align with staticPolicy convert-absolute', () => {
+    const op = FrameAlignOpSchema.parse({
+      op: 'frame.align',
+      frameIds: ['f1', 'f2'],
+      kind: 'center-x',
+      staticPolicy: 'convert-absolute',
+    });
+    expect(op.staticPolicy).toBe('convert-absolute');
+  });
+
+  it('rejects frame.distribute with fewer than 2 frameIds', () => {
+    expect(() => LayoutOpSchema.parse({ op: 'frame.distribute', frameIds: ['f1'], kind: 'space-x' })).toThrow();
+  });
+
+  it('rejects invalid align kind', () => {
+    expect(() => LayoutOpSchema.parse({ op: 'frame.align', frameIds: ['f1'], kind: 'bogus' })).toThrow();
   });
 });

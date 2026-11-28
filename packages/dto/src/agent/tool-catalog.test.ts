@@ -9,11 +9,11 @@ import {
 } from "./tool-catalog.js";
 
 describe("@publix/dto tool-catalog", () => {
-  it("exposes 36 unique product-neutral editor tools and 4 resource tools", () => {
-    expect(EDITOR_TOOL_SPECS).toHaveLength(36);
+  it("exposes 38 unique product-neutral editor tools and 4 resource tools", () => {
+    expect(EDITOR_TOOL_SPECS).toHaveLength(38);
     expect(EDITOR_RESOURCE_TOOL_SPECS).toHaveLength(4);
     const names = [...EDITOR_TOOL_SPECS, ...EDITOR_RESOURCE_TOOL_SPECS].map((s) => s.name);
-    expect(new Set(names).size).toBe(40);
+    expect(new Set(names).size).toBe(42);
   });
 
   it("builds a clean LayoutOp stripping remote envelope fields", () => {
@@ -90,7 +90,7 @@ describe("@publix/dto tool-catalog", () => {
       [...EDITOR_TOOL_SPECS, ...EDITOR_RESOURCE_TOOL_SPECS],
       "webmcp",
     );
-    expect(manifest).toHaveLength(40);
+    expect(manifest).toHaveLength(42);
     expect(() => JSON.stringify(manifest)).not.toThrow();
   });
 });

@@ -1930,3 +1930,180 @@ describe("applyLayoutOps — master & section ops", () => {
     }
   });
 });
+
+describe("applyLayoutOps frame.align / frame.distribute", () => {
+  const mountDeps = () => {
+    const { deps } = buildDataDeps();
+    const rectSpy = vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) {
+      if (this.style?.width === "100mm") return new DOMRect(0, 0, 200, 10);
+      return new DOMRect(0, 0, 400, 600);
+    });
+    document.body.appendChild(deps.element);
+    return {
+      deps,
+      cleanup: () => {
+        deps.element.remove();
+        rectSpy.mockRestore();
+      },
+    };
+  };
+
+  it("aligns absolute frames in real DOM and reverts via inverseOps", () => {
+    const { deps, cleanup } = mountDeps();
+    try {
+      const f1 = deps.element.querySelector("#f1") as LayoutFrameElement;
+      const f2 = deps.element.querySelector("#f2") as LayoutFrameElement;
+      f1.convertPosition("absolute");
+      f2.convertPosition("absolute");
+      f1.left = 20;
+      f2.left = 80;
+
+      const outcome = applyLayoutOps(
+        deps,
+        [{ op: "frame.align", frameIds: ["f1", "f2"], kind: "left", reference: "key-object", keyObjectId: "f1" }],
+        "test",
+        "ag_test",
+      );
+      expect(outcome.ok).toBe(true);
+      if (!outcome.ok) throw new Error("expected ok");
+      expect(f1.left).toBeCloseTo(20, 3);
+      expect(f2.left).toBeCloseTo(20, 3);
+      expect(outcome.result.inverseOps).toEqual([
+        { op: "frame.move", id: "f1", left: 20, top: f1.top },
+        { op: "frame.move", id: "f2", left: 80, top: f2.top },
+      ]);
+
+      const rollback = applyLayoutOps(deps, outcome.result.inverseOps, "test", "ag_rollback");
+      expect(rollback.ok).toBe(true);
+      expect(f2.left).toBeCloseTo(80, 3);
+    } finally {
+      cleanup();
+    }
+  });
+
+  it("distributes frames with real spacingMm and reverts via inverseOps", () => {
+    const { deps, cleanup } = mountDeps();
+    try {
+      const f1 = deps.element.querySelector("#f1") as LayoutFrameElement;
+      const f2 = deps.element.querySelector("#f2") as LayoutFrameElement;
+      f1.convertPosition("absolute");
+      f2.convertPosition("absolute");
+      f1.left = 10;
+      f1.width = 20;
+      f2.left = 100;
+      f2.width = 20;
+
+      const outcome = applyLayoutOps(
+        deps,
+        [{ op: "frame.distribute", frameIds: ["f1", "f2"], kind: "space-x", spacingMm: 5 }],
+        "test",
+        "ag_test",
+      );
+      expect(outcome.ok).toBe(true);
+      if (!outcome.ok) throw new Error("expected ok");
+      expect(f1.left).toBeCloseTo(10, 3);
+      expect(f2.left).toBeCloseTo(35, 3);
+      expect(outcome.result.inverseOps.length).toBe(2);
+    } finally {
+      cleanup();
+    }
+  });
+
+  it("frame.align convert-absolute records position restore inverse", () => {
+    const { deps, cleanup } = mountDeps();
+    try {
+      const f1 = deps.element.querySelector("#f1") as LayoutFrameElement;
+      const f2 = deps.element.querySelector("#f2") as LayoutFrameElement;
+      const f1Left = f1.left;
+      const f1Top = f1.top;
+      const f2Left = f2.left;
+      const f2Top = f2.top;
+
+      const outcome = applyLayoutOps(
+        deps,
+        [{ op: "frame.align", frameIds: ["f1", "f2"], kind: "left", reference: "auto", staticPolicy: "convert-absolute" }],
+        "test",
+        "ag_test",
+      );
+      expect(outcome.ok).toBe(true);
+      if (!outcome.ok) throw new Error("expected ok");
+      expect(f1.position).toBe("absolute");
+      expect(f2.position).toBe("absolute");
+      expect(outcome.result.inverseOps).toEqual([
+        { op: "frame.setProps", id: "f1", convertPosition: "static" },
+        { op: "frame.setProps", id: "f2", convertPosition: "static" },
+        { op: "frame.move", id: "f1", left: f1Left, top: f1Top },
+        { op: "frame.move", id: "f2", left: f2Left, top: f2Top },
+      ]);
+
+      const rollback = applyLayoutOps(deps, outcome.result.inverseOps, "test", "ag_rollback");
+      expect(rollback.ok).toBe(true);
+      expect(f1.position).toBe("static");
+      expect(f2.position).toBe("static");
+    } finally {
+      cleanup();
+    }
+  });
+
+  it("rejects frame.align on unknown frame ids", () => {
+    const { deps } = buildDeps();
+    const outcome = applyLayoutOps(
+      deps,
+      [{ op: "frame.align", frameIds: ["nope"], kind: "left" }],
+      "test",
+      "ag_test",
+    );
+    expect(outcome).toMatchObject({ ok: false, code: ErrorCode.OP_INVALID });
+  });
+
+  it("frame.align no-op (already aligned) succeeds with empty inverseOps", () => {
+    const { deps, cleanup } = mountDeps();
+    try {
+      const f1 = deps.element.querySelector("#f1") as LayoutFrameElement;
+      const f2 = deps.element.querySelector("#f2") as LayoutFrameElement;
+      f1.convertPosition("absolute");
+      f2.convertPosition("absolute");
+      f1.left = 20;
+      f2.left = 20;
+
+      const outcome = applyLayoutOps(
+        deps,
+        [{ op: "frame.align", frameIds: ["f1", "f2"], kind: "left" }],
+        "test",
+        "ag_test",
+      );
+      expect(outcome.ok).toBe(true);
+      if (!outcome.ok) throw new Error("expected ok");
+      expect(outcome.result.inverseOps).toEqual([]);
+    } finally {
+      cleanup();
+    }
+  });
+
+  it("frame.align with convert-absolute only emits convertPosition inverse for originally static frames", () => {
+    const { deps, cleanup } = mountDeps();
+    try {
+      const f1 = deps.element.querySelector("#f1") as LayoutFrameElement;
+      const f2 = deps.element.querySelector("#f2") as LayoutFrameElement;
+      // f1 stays static; f2 is already absolute
+      f2.convertPosition("absolute");
+      f2.left = 80;
+
+      const outcome = applyLayoutOps(
+        deps,
+        [{ op: "frame.align", frameIds: ["f1", "f2"], kind: "left", reference: "selection", staticPolicy: "convert-absolute" }],
+        "test",
+        "ag_test",
+      );
+      expect(outcome.ok).toBe(true);
+      if (!outcome.ok) throw new Error("expected ok");
+      expect(f1.position).toBe("absolute");
+      const restoreOps = outcome.result.inverseOps.filter(
+        (op): op is Extract<typeof op, { op: "frame.setProps" }> => op.op === "frame.setProps",
+      );
+      expect(restoreOps).toEqual([{ op: "frame.setProps", id: "f1", convertPosition: "static" }]);
+    } finally {
+      cleanup();
+    }
+  });
+});

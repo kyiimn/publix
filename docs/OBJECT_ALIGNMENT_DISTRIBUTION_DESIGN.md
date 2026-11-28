@@ -77,7 +77,7 @@
    - [`packages/layout-element/package.json`](../packages/layout-element/package.json)의 `exports`는 `./dist/layout-element-react.mjs`, `./dist/layout-element-engine.mjs`, `./dist/*.d.ts`를 가리킨다.
    - `packages/layout-editor`와 `apps/cts/layout`은 `layout-element`의 `dist/` 산출물을 소비하므로, **Track 1·2 완료 직후 `packages/layout-element`에서 `pnpm build` 실행**(사용자 승인 포함)이 완료되어야 Track 3·4의 `tsc --noEmit` 및 `vitest run`이 통과한다.
 3. **`packages/ui`**:
-   - 필요한 리본 컴포넌트(`RibbonGroup`, `RibbonGrid`, `RibbonStack`, `RibbonRow`, `RibbonButton`, `RibbonComboBox`, `RibbonUnitInput`, `Popover`, `DropdownMenu`, `Tooltip`)는 이미 `@publix/ui`에 모두 존재하므로 **`packages/ui` 변경은 불필요**하다.
+   - 필요한 리본 컴포넌트(`RibbonGroup`, `RibbonGrid`, `RibbonStack`, `RibbonRow`, `RibbonButton`, `RibbonComboBox`, `RibbonUnitInput`, `Popover`, `DropdownMenu`, `Tooltip`)는 `@publix/ui`에 이미 존재하며, `RibbonComboBox`에만 옵션 비활성화(`option.disabled?: boolean`) 및 접근성 라벨(`'aria-label'?: string`)을 최소 확장한다.
 4. **코딩 규칙 ([`RULES.md`](../RULES.md))**:
    - `strict: true`, `any` 금지, 명시적 반환 타입, **type-first** (`interface`는 상속 시에만), **arrow-first**, 선택적 프로퍼티 조건부 스프레드(`{ ...(v !== undefined && { k: v }) }`), 디렉터리 `index.ts` 배럴 단일 진입(pass-through 재수출 금지), 프로덕션 `console.log` 금지(`@publix/core` 로거 또는 무로그).
 

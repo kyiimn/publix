@@ -100,6 +100,27 @@ export const FrameCrossPageOpSchema = z.object({
   placement: z.enum(["front", "preserve"]).optional(),
 });
 
+/** Aligns a set of frames by edge/center against a reference (id-addressed). */
+export const FrameAlignOpSchema = z.object({
+  op: z.literal("frame.align"),
+  frameIds: z.array(z.string().min(1)).min(1),
+  kind: z.enum(["left", "center-x", "right", "top", "center-y", "bottom"]),
+  reference: z.enum(["auto", "selection", "key-object", "margin", "page", "spread"]).optional(),
+  keyObjectId: z.string().min(1).optional(),
+  staticPolicy: z.enum(["snap-grid", "convert-absolute"]).optional(),
+});
+
+/** Distributes a set of frames by edge/center/spacing (id-addressed). */
+export const FrameDistributeOpSchema = z.object({
+  op: z.literal("frame.distribute"),
+  frameIds: z.array(z.string().min(1)).min(2),
+  kind: z.enum(["left", "center-x", "right", "top", "center-y", "bottom", "space-x", "space-y"]),
+  reference: z.enum(["auto", "selection", "key-object", "margin", "page", "spread"]).optional(),
+  keyObjectId: z.string().min(1).optional(),
+  spacingMm: z.number().finite().optional(),
+  staticPolicy: z.enum(["snap-grid", "convert-absolute"]).optional(),
+});
+
 /** Text-wrap padding around an image: uniform number or per-side millimetres. */
 export const TextWrapOffsetSchema = z.union([
   z.number(),
@@ -412,6 +433,8 @@ export const LayoutOpSchema = z.discriminatedUnion("op", [
   FrameSetPropsOpSchema,
   FrameReorderOpSchema,
   FrameCrossPageOpSchema,
+  FrameAlignOpSchema,
+  FrameDistributeOpSchema,
   ImageSetPropsOpSchema,
   PlaceGunPlaceOpSchema,
   FrameCreateOpSchema,
@@ -477,6 +500,9 @@ export function layoutOpTargetIds(op: LayoutOp): string[] {
     case "lockup.disband":
     case "frame.crossPage":
       return [...op.frameIds];
+    case "frame.align":
+    case "frame.distribute":
+      return [...op.frameIds, ...(op.keyObjectId ? [op.keyObjectId] : [])];
     case "frame.reorder":
       return [...op.frameIds, op.anchor.frameId];
     case "placeGun.place":
@@ -524,6 +550,10 @@ export type FrameSetPropsOp = z.infer<typeof FrameSetPropsOpSchema>;
 export type FrameReorderOp = z.infer<typeof FrameReorderOpSchema>;
 /** Parsed `frame.crossPage` op. */
 export type FrameCrossPageOp = z.infer<typeof FrameCrossPageOpSchema>;
+/** Parsed `frame.align` op. */
+export type FrameAlignOp = z.infer<typeof FrameAlignOpSchema>;
+/** Parsed `frame.distribute` op. */
+export type FrameDistributeOp = z.infer<typeof FrameDistributeOpSchema>;
 /** Parsed image text-wrap offset. */
 export type TextWrapOffset = z.infer<typeof TextWrapOffsetSchema>;
 /** Parsed `image.setProps` op. */
