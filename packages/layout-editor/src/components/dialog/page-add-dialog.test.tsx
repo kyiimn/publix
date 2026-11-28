@@ -28,6 +28,23 @@ vi.mock('./page-add-preview', () => ({
   ),
 }));
 
+vi.mock('layout-element/react', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('layout-element/react')>();
+  return {
+    ...actual,
+    LayoutDocument: (): React.ReactElement => React.createElement('div', { 'data-layout-document-preview': '' }),
+    LayoutProvider: ({ children }: { children?: React.ReactNode }): React.ReactElement => (
+      React.createElement(React.Fragment, null, children)
+    ),
+    useLayoutContext: () => ({
+      ready: true,
+      error: null,
+      colorRegistry: actual.ColorRegistry.getInstance(),
+      fontLoader: actual.FontLoader.getInstance(),
+    }),
+  };
+});
+
 import { PageAddDialog, type PageAddDefaults } from './page-add-dialog';
 import { DocumentSpecDialog } from './document-spec-dialog';
 import { PageSpecDialog } from './page-spec-dialog';

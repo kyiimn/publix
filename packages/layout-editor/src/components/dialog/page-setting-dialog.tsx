@@ -17,7 +17,9 @@ import {
 import { EditorResourceRegistry } from '../../lib/editor-resources';
 import {
   LayoutDocument,
+  LayoutProvider,
   normalizeDocumentData,
+  useLayoutContext,
   type DocumentData,
   type TextStyle,
   type ParagraphStyle,
@@ -195,15 +197,24 @@ export function PageSettingDialog({
     return normalizeDocumentData({
       width: pageWidth,
       height: pageHeight,
-      paddingTop,
-      paddingRight,
-      paddingBottom,
-      paddingLeft,
       columns: activeWidths,
       gap,
       paragraphStyle: {},
       textStyle: {},
-      children: [],
+      pages: [{
+        id: 'page-setting-column-preview-page',
+        width: pageWidth,
+        height: pageHeight,
+        paddingTop,
+        paddingRight,
+        paddingBottom,
+        paddingLeft,
+        columns: activeWidths,
+        gap,
+        paragraphStyle: {},
+        textStyle: {},
+        children: [],
+      }],
     });
   }, [pageWidth, pageHeight, paddingTop, paddingBottom, paddingLeft, paddingRight, columnWidths, columnCount, gap]);
 
@@ -250,26 +261,37 @@ export function PageSettingDialog({
     return normalizeDocumentData({
       width: TEXT_PREVIEW_PAGE_WIDTH,
       height: TEXT_PREVIEW_PAGE_HEIGHT,
-      paddingTop: 2,
-      paddingBottom: 2,
-      paddingLeft: 2,
-      paddingRight: 2,
       columns: 1,
       gap: 0,
       paragraphStyle: paragraphStyleValue,
       textStyle: textStyleValue,
-      children: [{
-        type: 'frame',
-        left: 0,
-        top: 0,
-        width: 1,
-        height: 100,
-        children: {
-          type: 'text-frame',
-          content: PREVIEW_TEXT,
-          paragraphStyle: paragraphStyleValue,
-          textStyle: textStyleValue,
-        },
+      pages: [{
+        id: 'page-setting-text-preview-page',
+        width: TEXT_PREVIEW_PAGE_WIDTH,
+        height: TEXT_PREVIEW_PAGE_HEIGHT,
+        paddingTop: 2,
+        paddingBottom: 2,
+        paddingLeft: 2,
+        paddingRight: 2,
+        columns: 1,
+        gap: 0,
+        paragraphStyle: paragraphStyleValue,
+        textStyle: textStyleValue,
+        children: [{
+          id: 'page-setting-text-preview-frame',
+          type: 'frame',
+          left: 0,
+          top: 0,
+          width: 1,
+          height: 100,
+          children: {
+            id: 'page-setting-text-preview-tf',
+            type: 'text-frame',
+            content: PREVIEW_TEXT,
+            paragraphStyle: paragraphStyleValue,
+            textStyle: textStyleValue,
+          },
+        }],
       }],
     });
   }, [fontFamily, fontWeight, fontSize, fontStyle, color, letterSpacing, widthRatio, spaceRatio, underline, underlineColor, breakline, breaklineColor, outline, outlineColor, lineGap, lineGapMode, textAlign, verticalAlign, hangingPunctuation, wordWrap, spaceBefore, spaceAfter, leftIndent, rightIndent, firstLineIndent]);
@@ -392,7 +414,9 @@ export function PageSettingDialog({
                             transformOrigin: 'top left',
                           }}
                         >
-                          <LayoutDocument data={columnPreviewData} />
+                          <LayoutProvider>
+                            <ReadyLayoutDocument data={columnPreviewData} visibleGuide />
+                          </LayoutProvider>
                         </div>
                       </div>
                     </div>
@@ -488,7 +512,9 @@ export function PageSettingDialog({
                         overflow: 'hidden',
                       }}
                     >
-                      <LayoutDocument data={textPreviewData} />
+                      <LayoutProvider>
+                        <ReadyLayoutDocument data={textPreviewData} />
+                      </LayoutProvider>
                     </div>
                   ) : (
                     <span className="text-sm text-muted-foreground">텍스트 스타일을 설정하세요</span>
@@ -509,3 +535,17 @@ export function PageSettingDialog({
     </Dialog>
   );
 }
+
+const ReadyLayoutDocument = ({
+  data,
+  visibleGuide,
+}: {
+  data: DocumentData;
+  visibleGuide?: boolean;
+}): React.ReactElement => {
+  const { ready } = useLayoutContext();
+  if (!ready) {
+    return <span className="text-sm text-muted-foreground">불러오는 중...</span>;
+  }
+  return <LayoutDocument data={data} {...(visibleGuide !== undefined && { visibleGuide })} />;
+};

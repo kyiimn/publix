@@ -128,6 +128,7 @@ export const buildPageAddPreviewData = (
     // §4.3 가이드로 실시간 반영되게 한다 (레거시 children 루트는 bleed를
     // pages[0]으로 복사하지 않는다 — §3.2 규칙 3).
     pages: [{
+      id: 'preview-page',
       width: form.width,
       height: form.height,
       paddingTop: form.paddingTop,
@@ -143,12 +144,13 @@ export const buildPageAddPreviewData = (
       paragraphStyle,
       textStyle,
       children: [{
+        id: 'preview-frame',
         type: 'frame',
         left: 0,
         top: 0,
         width: 1,
         height: 100,
-        children: { type: 'text-frame', content: PREVIEW_TEXT, paragraphStyle, textStyle },
+        children: { id: 'preview-text-frame', type: 'text-frame', content: PREVIEW_TEXT, paragraphStyle, textStyle },
       }],
     }],
   });

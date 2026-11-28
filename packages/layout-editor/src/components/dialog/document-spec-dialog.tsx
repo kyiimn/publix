@@ -26,15 +26,24 @@ import {
   TabsList,
   TabsTrigger,
 } from '@publix/ui';
-import { resolveEdgeMode, type ParagraphStyle, type TextStyle } from 'layout-element/react';
+import {
+  LayoutDocument,
+  LayoutProvider,
+  normalizeDocumentData,
+  resolveEdgeMode,
+  useLayoutContext,
+  type DocumentData,
+  type ParagraphStyle,
+  type TextStyle,
+} from 'layout-element/react';
 import { computeEditableWidth, computeEqualColumnWidths, padColumnWidths } from '../frame/column-setting';
+import { useEditorFeatures } from '../features/features-context';
 import { ColumnSettingPanel } from '../frame/column-setting-panel';
 import { findPresetName } from '../frame/paper-size';
 import { DEFAULT_PARAGRAPH_STYLE_SETTING, DEFAULT_TEXT_STYLE_SETTING } from '../text-style/text-style';
 import { TextStylePanel } from '../text-style/text-style-panel';
 import type { PageAddDefaults } from './page-add-dialog';
 import type { PageAddFormValues } from './page-add-form';
-import { PageAddPreview } from './page-add-preview';
 import {
   buildPageAddPreviewData,
   computeTotalUsedWidth,
@@ -43,6 +52,14 @@ import {
 } from './page-add-spec';
 import { PageSpecForm, type PageSpecFormValues } from './page-spec-form';
 import { usePageStyleOptions } from './use-page-style-options';
+
+const TEXT_PREVIEW_PAGE_WIDTH = 60;
+const TEXT_PREVIEW_PAGE_HEIGHT = 120;
+const PAGE_PREVIEW_WIDTH = 400;
+const PAGE_PREVIEW_HEIGHT = 500;
+const PAGE_PREVIEW_PADDING = 16;
+const MM_TO_PX = 3.7795275591;
+const TEXT_PREVIEW_TEXT = '과실이 대중을 오직 황금시대다. 뜨고. 굳세게 대한 그들의 불어 그와 오직 봄바람이다. 가치를 그림자는 그들의 이상을 풍부하게 할지라도 바이며, 실현에 황금시대를 할지니. 인생에 노년에게서 구하기 칼이다. 용기가 곧 주며. 것이다.\n관현악이며, 방황하였으며. 날카로우나 없는 그러므로 봄바람이다. 것이다. 곧 너의 가지에 넣는 품에 튼튼하며. 타오르고 미묘한 새 불어 것이다. 굳세게 부패뿐이다, 미인을 같은 역사를 속에 있는 듣는다.\n가치를 인간은 풀이 이상 하여도 없으면. 스며들어 이상 인간의 되는 크고 그것은 관현악이며, 피에 때까지 위하여서. 따뜻한 생생하며, 가진 끝까지 품고 만천하의 천지는 생생하며. 구하지 같은 노년에게서 열락의 이상의 있으며, 인간이 것이다. 품고 꽃이 수 싹이 이상이 쓸쓸하랴? 가치를 가치를 황금시대를 꾸며 작고 웅대한 것이다.';
 
 /** 문서 규격 설정 제출 사양. */
 export type DocumentSpec = {
@@ -104,6 +121,7 @@ export const DocumentSpecDialog = ({
   const [spreadPages, setSpreadPages] = React.useState<number>(initialSpreadPages);
   const [pageStart, setPageStart] = React.useState<'left' | 'right'>(initialPageStart);
   const [outputMode, setOutputMode] = React.useState<'pages' | 'spreads'>(initialOutputMode);
+  const [activeTab, setActiveTab] = React.useState<string>('basic');
 
   const { fontOptions, colorOptions } = usePageStyleOptions(open);
   const defaultsRef = React.useRef(defaults);
@@ -203,13 +221,66 @@ export const DocumentSpecDialog = ({
     });
   }, []);
 
+  const { bleed: bleedEnabled } = useEditorFeatures();
   const totalUsedWidth = computeTotalUsedWidth(form);
   const edgeMode = resolveEdgeMode(spreadPages);
   const validationError = getPageAddValidationError(form, editableWidth, totalUsedWidth, edgeMode);
-  const previewPageData = React.useMemo(
-    () => buildPageAddPreviewData(form, textStyle, paragraphStyle),
-    [form, textStyle, paragraphStyle],
+  const previewPageData = React.useMemo(() => {
+    const base = buildPageAddPreviewData(form, textStyle, paragraphStyle);
+    if (base === null) return null;
+    // 미리보기는 1면·왼쪽 시작을 강제해 펼침/시작면 오프셋 없이 단일 면으로 표시한다(제출값은 폼 상태 유지).
+    return { ...base, spreadPages: 1, pageStart: 'left' as const };
+  }, [form, textStyle, paragraphStyle]);
+
+  const textPreviewData = React.useMemo(
+    () => normalizeDocumentData({
+      width: TEXT_PREVIEW_PAGE_WIDTH,
+      height: TEXT_PREVIEW_PAGE_HEIGHT,
+      columns: 1,
+      gap: 0,
+      paragraphStyle,
+      textStyle,
+      pages: [{
+        id: 'doc-spec-text-preview-page',
+        width: TEXT_PREVIEW_PAGE_WIDTH,
+        height: TEXT_PREVIEW_PAGE_HEIGHT,
+        paddingTop: 2,
+        paddingBottom: 2,
+        paddingLeft: 2,
+        paddingRight: 2,
+        columns: 1,
+        gap: 0,
+        paragraphStyle,
+        textStyle,
+        children: [{
+          id: 'doc-spec-text-preview-frame',
+          type: 'frame',
+          left: 0,
+          top: 0,
+          width: 1,
+          height: 100,
+          children: {
+            id: 'doc-spec-text-preview-tf',
+            type: 'text-frame',
+            content: TEXT_PREVIEW_TEXT,
+            paragraphStyle,
+            textStyle,
+          },
+        }],
+      }],
+    }),
+    [textStyle, paragraphStyle],
   );
+
+  const pagePreviewScale = React.useMemo(() => {
+    const maxW = PAGE_PREVIEW_WIDTH - PAGE_PREVIEW_PADDING * 2;
+    const maxH = PAGE_PREVIEW_HEIGHT - PAGE_PREVIEW_PADDING * 2;
+    const totalW = form.width + (bleedEnabled ? Math.max(0, form.bleedLeft) + Math.max(0, form.bleedRight) : 0);
+    const totalH = form.height + (bleedEnabled ? Math.max(0, form.bleedTop) + Math.max(0, form.bleedBottom) : 0);
+    const docPxW = Math.max(1, totalW) * MM_TO_PX;
+    const docPxH = Math.max(1, totalH) * MM_TO_PX;
+    return Math.max(0.05, Math.min(maxW / docPxW, maxH / docPxH));
+  }, [form.width, form.height, form.bleedLeft, form.bleedRight, form.bleedTop, form.bleedBottom, bleedEnabled]);
 
   const spreadItems = React.useMemo(() => {
     const current = Math.max(1, Math.floor(spreadPages));
@@ -269,7 +340,7 @@ export const DocumentSpecDialog = ({
         </DialogHeader>
 
         <div className="grid grid-cols-[2fr_3fr] gap-6 py-2">
-          <Tabs defaultValue="basic" className="flex flex-col">
+          <Tabs value={activeTab} onValueChange={setActiveTab} className="flex flex-col">
             <TabsList>
               <TabsTrigger value="basic">기본 설정</TabsTrigger>
               <TabsTrigger value="columns">단 설정</TabsTrigger>
@@ -384,18 +455,22 @@ export const DocumentSpecDialog = ({
             </TabsContent>
           </Tabs>
 
-          <PageAddPreview
-            previewPageData={previewPageData}
-            editableWidth={editableWidth}
-            columnCount={form.columnCount}
-            totalUsedWidth={totalUsedWidth}
-            validationError={validationError}
-            helperNote={
-              spreadPages >= 2
-                ? '안쪽/바깥쪽 여백·도련은 오른면(1면) 기준으로 미리보기되며, 왼면에는 자동 대칭 적용됩니다.'
-                : undefined
-            }
-          />
+          <LayoutProvider>
+            <DocumentSpecPreview
+              isTextPreview={activeTab === 'style'}
+              textPreviewData={textPreviewData}
+              previewPageData={previewPageData}
+              pagePreviewScale={pagePreviewScale}
+              pageWidth={form.width}
+              pageHeight={form.height}
+              editableWidth={editableWidth}
+              columnCount={form.columnCount}
+              totalUsedWidth={totalUsedWidth}
+              validationError={validationError}
+              showHelperNote={spreadPages >= 2}
+              bleedGuideVisible={bleedEnabled}
+            />
+          </LayoutProvider>
         </div>
 
         <DialogFooter>
@@ -406,5 +481,131 @@ export const DocumentSpecDialog = ({
         </DialogFooter>
       </DialogContent>
     </Dialog>
+  );
+};
+
+type DocumentSpecPreviewProps = {
+  /** 텍스트 스타일 미리보기 여부. false면 페이지 규격 미리보기. */
+  isTextPreview: boolean;
+  /** 텍스트 스타일 미리보기 문서. */
+  textPreviewData: DocumentData;
+  /** 페이지 규격 미리보기 문서. 기하가 유효하지 않으면 null. */
+  previewPageData: DocumentData | null;
+  /** 페이지 규격 미리보기의 맞춤 배율. */
+  pagePreviewScale: number;
+  /** 페이지 폭(mm). */
+  pageWidth: number;
+  /** 페이지 높이(mm). */
+  pageHeight: number;
+  /** 좌우 여백을 제외한 편집 가능 폭(mm). */
+  editableWidth: number;
+  /** 활성 단 수. */
+  columnCount: number;
+  /** 단 너비 + 간격의 총 사용 폭(mm). */
+  totalUsedWidth: number;
+  /** 확인을 막는 검증 사유. */
+  validationError: string | null;
+  /** 제본선·대칭 적용 안내 문구 표시 여부. */
+  showHelperNote: boolean;
+  /** 도련 가이드 표시 여부. */
+  bleedGuideVisible: boolean;
+};
+
+/**
+ * 문서 규격 설정 우측 미리보기 패널.
+ *
+ * `LayoutProvider`가 폰트·색상 리소스를 초기화(`ready`)한 뒤에만 `LayoutDocument`를
+ * 렌더링해, 리소스 로드 전 빈 화면으로 남아 편집이 반영되지 않는 문제를 방지한다.
+ *
+ * @param props - {@link DocumentSpecPreviewProps}
+ * @returns 미리보기 React 요소
+ * @throws 이 컴포넌트는 렌더링 중 예외를 던지지 않는다.
+ */
+const DocumentSpecPreview = ({
+  isTextPreview,
+  textPreviewData,
+  previewPageData,
+  pagePreviewScale,
+  pageWidth,
+  pageHeight,
+  editableWidth,
+  columnCount,
+  totalUsedWidth,
+  validationError,
+  showHelperNote,
+  bleedGuideVisible,
+}: DocumentSpecPreviewProps): React.ReactElement => {
+  const { ready } = useLayoutContext();
+
+  if (isTextPreview) {
+    return (
+      <div className="flex flex-col gap-2">
+        <Label className="text-sm font-medium">미리보기</Label>
+        <div className="flex-1 rounded border bg-muted/50 p-3 flex items-center justify-center overflow-auto">
+          {ready ? (
+            <div
+              style={{
+                boxShadow: '0 0 1px #000000, 4px 4px 24px #00000040',
+                width: `${TEXT_PREVIEW_PAGE_WIDTH}mm`,
+                height: `${TEXT_PREVIEW_PAGE_HEIGHT}mm`,
+                overflow: 'hidden',
+              }}
+            >
+              <LayoutDocument data={textPreviewData} />
+            </div>
+          ) : (
+            <span className="text-sm text-muted-foreground">불러오는 중...</span>
+          )}
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <div className="flex flex-col gap-2" data-testid="page-dialog-preview">
+      <Label className="text-sm font-medium">미리보기</Label>
+      <div className="flex-1 rounded border bg-muted/50 p-3 flex items-center justify-center overflow-auto">
+        {previewPageData === null ? (
+          <span className="text-sm text-muted-foreground">규격을 설정하세요</span>
+        ) : !ready ? (
+          <span className="text-sm text-muted-foreground">불러오는 중...</span>
+        ) : (
+          <div
+            style={{
+              boxShadow: '0 0 1px #000000, 4px 4px 24px #00000040',
+              width: `${pageWidth * pagePreviewScale}mm`,
+              height: `${pageHeight * pagePreviewScale}mm`,
+              overflow: bleedGuideVisible ? 'visible' : 'hidden',
+            }}
+          >
+            <div
+              style={{
+                width: `${pageWidth}mm`,
+                height: `${pageHeight}mm`,
+                transform: `scale(${pagePreviewScale})`,
+                transformOrigin: 'top left',
+              }}
+            >
+              <LayoutDocument data={previewPageData} visibleGuide bleedGuideVisible={bleedGuideVisible} />
+            </div>
+          </div>
+        )}
+      </div>
+      <div className="text-xs text-muted-foreground">
+        <div className="flex justify-between px-6 gap-4">
+          <span>편집 가능 <span className="font-mono">{editableWidth.toFixed(1)}</span>mm</span>
+          <span>단 <span className="font-mono">{columnCount}</span>개</span>
+          <span>총 사용 <span className="font-mono">{totalUsedWidth.toFixed(1)}</span>mm</span>
+        </div>
+        {showHelperNote && (
+          <p className="px-6 pt-1 text-muted-foreground" data-testid="page-dialog-helper-note">
+            안쪽/바깥쪽 여백·도련은 오른면(1면) 기준으로 미리보기되며, 왼면에는 자동 대칭 적용됩니다.
+          </p>
+        )}
+        {validationError !== null && (
+          <p className="px-6 pt-1 text-destructive" data-testid="page-dialog-validation-error">{validationError}</p>
+        )}
+      </div>
+    </div>
   );
 };
