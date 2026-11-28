@@ -14,7 +14,6 @@ import {
   ThreadRibbonGroup,
   ImageStyleRibbonGroup,
   MasterRibbonGroup,
-  AlignRibbonGroup,
   type RibbonColorOption,
   type RibbonFontOption,
 } from '../ribbon';
@@ -247,20 +246,8 @@ const EditorRibbonImpl = React.forwardRef<HTMLDivElement, EditorRibbonProps>(
                 frameDimensions={frameDimensions}
                 onFrameDimensionChange={onFrameDimensionChange}
                 onPaddingChange={onPaddingChange}
+                alignActions={features.alignAndDistribute !== false ? alignActions : undefined}
               />
-              {features.alignAndDistribute !== false && alignActions && (
-                <AlignRibbonGroup
-                  capability={alignActions.capability}
-                  reference={alignActions.reference}
-                  onReferenceChange={alignActions.setReference}
-                  spacingEnabled={alignActions.spacingEnabled}
-                  onSpacingEnabledChange={alignActions.setSpacingEnabled}
-                  spacingMm={alignActions.spacingMm}
-                  onSpacingMmChange={alignActions.setSpacingMm}
-                  onAlign={alignActions.align}
-                  onDistribute={alignActions.distribute}
-                />
-              )}
             </div>
           );
         case 'text':

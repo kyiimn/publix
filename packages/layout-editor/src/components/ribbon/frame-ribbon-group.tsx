@@ -41,8 +41,10 @@ import {
 } from '../../icons';
 import type { ZIndexOrder } from 'layout-element';
 import { type RibbonColorOption, getColorHex } from './shared';
+import { AlignRibbonGroup } from './align-ribbon-group';
 import { type PartialFrameStyle, type FrameStyle, toBulkRadius } from '../dialog';
 import type { FrameDimensions } from '../util/layout-editor-utils';
+import type { UseAlignActionsResult } from '../../hooks/use-align-actions';
 
 const BOX_BORDER_STYLE_OPTIONS: ReadonlyArray<{ value: FrameBorderStyle; label: string }> = [
   { value: 'solid', label: '실선' },
@@ -78,6 +80,8 @@ type FrameRibbonGroupProps = {
   frameDimensions?: FrameDimensions;
   onFrameDimensionChange?: (field: 'x' | 'y' | 'w' | 'h', value: number) => void;
   onPaddingChange?: (field: 'pt' | 'pr' | 'pb' | 'pl', value: number) => void;
+  /** 정렬·분배 액션 파사드 (useAlignActions). 미지정 시 객체정렬 그룹 미렌더. */
+  alignActions?: UseAlignActionsResult;
 };
 
 const FrameRibbonGroupImpl = ({
@@ -100,6 +104,7 @@ const FrameRibbonGroupImpl = ({
   frameDimensions,
   onFrameDimensionChange,
   onPaddingChange,
+  alignActions,
 }: FrameRibbonGroupProps): React.ReactElement => {
   const disabled = selectedLayoutCount === 0 || lockupMemberSelected;
   const zOrderDisabled = selectedLayoutCount === 0 || (lockupMemberSelected && !lockupSelected);
@@ -574,6 +579,19 @@ const FrameRibbonGroupImpl = ({
           ))}
         </RibbonGrid>
       </RibbonGroup>
+      {alignActions && (
+        <AlignRibbonGroup
+          capability={alignActions.capability}
+          reference={alignActions.reference}
+          onReferenceChange={alignActions.setReference}
+          spacingEnabled={alignActions.spacingEnabled}
+          onSpacingEnabledChange={alignActions.setSpacingEnabled}
+          spacingMm={alignActions.spacingMm}
+          onSpacingMmChange={alignActions.setSpacingMm}
+          onAlign={alignActions.align}
+          onDistribute={alignActions.distribute}
+        />
+      )}
       <RibbonGroup label="조작">
         <DropdownMenu>
           <DropdownMenuTrigger
