@@ -581,7 +581,7 @@ export function TextStylePanel({
       {/* 첫 줄 들여쓰기 | 공백 비율 */}
       <div className="grid grid-cols-2 gap-4">
         <div className="flex items-center gap-2">
-          <FieldLabel label="첫 줄 들여쓰기 / 내어쓰기" />
+          <FieldLabel label="들여쓰기" />
           <UnitInput
             aria-label="첫 줄 들여쓰기 / 내어쓰기"
             disabled={paragraphStyleDisabled}
@@ -661,7 +661,7 @@ export function TextStylePanel({
       {/* 걸침표 — 행두 | 행말 */}
       <div className="grid grid-cols-2 gap-4">
         <div className="flex items-center gap-2">
-          <FieldLabel label="행두걸침 (행 시작 문장부호 걸침)" />
+          <FieldLabel label="행두걸침" />
           <Select
             disabled={paragraphStyleDisabled}
             value={hangingState.lineStart === undefined ? NULL_VALUE : String(hangingState.lineStart)}
@@ -687,7 +687,7 @@ export function TextStylePanel({
           </Select>
         </div>
         <div className="flex items-center gap-2">
-          <FieldLabel label="행말걸침 (행 끝 문장부호 걸침)" />
+          <FieldLabel label="행말걸침" />
           <Select
             disabled={paragraphStyleDisabled}
             value={hangingState.lineEnd === undefined ? NULL_VALUE : String(hangingState.lineEnd)}
@@ -719,8 +719,7 @@ export function TextStylePanel({
 
       {/* 워드랩 — 영문·숫자 단위 줄바꿈 */}
       <div className="flex items-center gap-2">
-        <WordWrapIcon size={20} className="shrink-0 text-muted-foreground" />
-        <span className="text-sm text-muted-foreground w-16 shrink-0">워드랩</span>
+        <span className="text-xs text-muted-foreground shrink-0">워드랩</span>
         <Switch
           size="default"
           disabled={paragraphStyleDisabled}
