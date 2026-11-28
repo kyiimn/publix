@@ -41,6 +41,7 @@ import { PageAddPreview } from './page-add-preview';
 import {
   buildPageAddPreviewData,
   buildPageAddSpec,
+  buildTextStylePreviewData,
   computeTotalUsedWidth,
   createInitialValues,
   getPageAddValidationError,
@@ -170,6 +171,7 @@ export const PageAddDialog = ({
     ...DEFAULT_PARAGRAPH_STYLE_SETTING,
     ...defaults.paragraphStyle,
   }));
+  const [activeTab, setActiveTab] = React.useState<string>('basic');
 
   const { fontOptions, colorOptions } = usePageStyleOptions(open);
   const defaultsRef = React.useRef(defaults);
@@ -296,6 +298,7 @@ export const PageAddDialog = ({
     setForm(createInitialValues(next));
     setTextStyle({ ...DEFAULT_TEXT_STYLE_SETTING, ...next.textStyle });
     setParagraphStyle({ ...DEFAULT_PARAGRAPH_STYLE_SETTING, ...next.paragraphStyle });
+    setActiveTab('basic');
     if (masterPagesEnabled && masters && masters.length > 0) {
       const initialMaster = (defaultMasterId ? masters.find((m) => m.id === defaultMasterId) : undefined) ?? masters[0]!;
       setSelectedMasterId(initialMaster.id);
@@ -383,6 +386,10 @@ export const PageAddDialog = ({
     () => buildPageAddPreviewData(form, textStyle, paragraphStyle),
     [form, textStyle, paragraphStyle],
   );
+  const textPreviewData = React.useMemo(
+    () => buildTextStylePreviewData(textStyle, paragraphStyle, 'page-add-text-preview'),
+    [textStyle, paragraphStyle],
+  );
 
   const handleMasterSelect = React.useCallback((masterId: string | null) => {
     const nextId = masterId ?? '__none__';
@@ -427,6 +434,8 @@ export const PageAddDialog = ({
             fontOptions={fontOptions}
             colorOptions={colorOptions}
             pageNumberError={pageNumberError}
+            activeTab={activeTab}
+            onActiveTabChange={setActiveTab}
             masterSelector={
               masterPagesEnabled ? (
                 <div className="grid gap-2">
@@ -458,6 +467,8 @@ export const PageAddDialog = ({
 
           <PageAddPreview
             previewPageData={previewPageData}
+            isTextPreview={activeTab === 'style'}
+            textPreviewData={textPreviewData}
             editableWidth={editableWidth}
             columnCount={form.columnCount}
             totalUsedWidth={totalUsedWidth}

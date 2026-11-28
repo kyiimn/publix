@@ -30,6 +30,7 @@ import type { PageAddFormValues } from './page-add-form';
 import { PageAddPreview } from './page-add-preview';
 import {
   buildPageAddPreviewData,
+  buildTextStylePreviewData,
   computeTotalUsedWidth,
   createInitialValues,
   getPageAddValidationError,
@@ -132,6 +133,7 @@ export const MasterPageDialog = ({
   }));
   const [syncConnectedPages, setSyncConnectedPages] = React.useState(true);
   const [metaError, setMetaError] = React.useState<string | null>(null);
+  const [activeTab, setActiveTab] = React.useState<string>('basic');
 
   const { fontOptions, colorOptions } = usePageStyleOptions(open);
   const defaultsRef = React.useRef(defaults);
@@ -149,6 +151,7 @@ export const MasterPageDialog = ({
     setParagraphStyle({ ...DEFAULT_PARAGRAPH_STYLE_SETTING, ...next.paragraphStyle });
     setSyncConnectedPages(true);
     setMetaError(null);
+    setActiveTab('basic');
   }, [open, initialPrefix, initialName, initialBasedOnMasterId, initialPageCount]);
 
   const editableWidth = computeEditableWidth(form.width, form.paddingLeft, form.paddingRight);
@@ -221,6 +224,10 @@ export const MasterPageDialog = ({
     () => buildPageAddPreviewData(form, textStyle, paragraphStyle),
     [form, textStyle, paragraphStyle],
   );
+  const textPreviewData = React.useMemo(
+    () => buildTextStylePreviewData(textStyle, paragraphStyle, 'master-page-text-preview'),
+    [textStyle, paragraphStyle],
+  );
 
   const handleConfirm = React.useCallback(() => {
     const trimmedPrefix = prefix.trim();
@@ -287,7 +294,7 @@ export const MasterPageDialog = ({
 
         <div className="grid grid-cols-[2fr_3fr] gap-6 py-2">
           <div className="flex flex-col gap-3">
-            <Tabs defaultValue="basic" className="flex flex-col">
+            <Tabs value={activeTab} onValueChange={setActiveTab} className="flex flex-col">
               <TabsList>
                 <TabsTrigger value="basic">기본 설정</TabsTrigger>
                 <TabsTrigger value="columns">단 설정</TabsTrigger>
@@ -404,6 +411,8 @@ export const MasterPageDialog = ({
 
           <PageAddPreview
             previewPageData={previewPageData}
+            isTextPreview={activeTab === 'style'}
+            textPreviewData={textPreviewData}
             editableWidth={editableWidth}
             columnCount={form.columnCount}
             totalUsedWidth={totalUsedWidth}

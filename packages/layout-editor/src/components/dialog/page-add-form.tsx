@@ -57,6 +57,10 @@ export type PageAddFormProps = {
   pageNumberError: string | null;
   /** 기본 설정 탭 상단에 렌더링할 적용할 마스터 선택 UI. */
   masterSelector?: React.ReactNode;
+  /** 활성 탭 (제어 모드). 생략 시 비제어('basic')로 동작한다. */
+  activeTab?: string;
+  /** 탭 변경 콜백. */
+  onActiveTabChange?: (tab: string) => void;
 };
 
 /**
@@ -81,9 +85,15 @@ export const PageAddForm = ({
   colorOptions,
   pageNumberError,
   masterSelector,
+  activeTab,
+  onActiveTabChange,
 }: PageAddFormProps): React.ReactElement => {
   return (
-    <Tabs defaultValue="basic" className="flex flex-col">
+    <Tabs
+      {...(activeTab !== undefined ? { value: activeTab } : { defaultValue: 'basic' })}
+      {...(onActiveTabChange !== undefined && { onValueChange: onActiveTabChange })}
+      className="flex flex-col"
+    >
       <TabsList>
         <TabsTrigger value="basic">기본 설정</TabsTrigger>
         <TabsTrigger value="columns">단 설정</TabsTrigger>

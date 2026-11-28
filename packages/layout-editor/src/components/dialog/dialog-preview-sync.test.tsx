@@ -16,8 +16,9 @@ import { DEFAULT_COLUMN_SETTING } from '../frame/column-setting';
 import { DEFAULT_PARAGRAPH_STYLE_SETTING, DEFAULT_TEXT_STYLE_SETTING } from '../text-style/text-style';
 import { EditorResourceRegistry } from '../../lib/editor-resources';
 import { DocumentSpecDialog } from './document-spec-dialog';
+import { MasterPageDialog } from './master-page-dialog';
+import { PageAddDialog, type PageAddDefaults } from './page-add-dialog';
 import { PageSettingDialog } from './page-setting-dialog';
-import type { PageAddDefaults } from './page-add-dialog';
 
 vi.mock('layout-element/react', async (importOriginal) => {
   const actual = await importOriginal<typeof import('layout-element/react')>();
@@ -237,6 +238,84 @@ describe('PageSettingDialog 미리보기 동기화', () => {
       expect(pages?.length).toBe(1);
       const pageEl = pages?.[0] as LayoutPageElement | undefined;
       expect(Array.isArray(pageEl?.data.columns) ? pageEl.data.columns.length : 0).toBe(3);
+    });
+  });
+});
+
+describe('PageAddDialog 텍스트 스타일 미리보기', () => {
+  it('텍스트 스타일 탭 선택 시 텍스트 미리보기를 렌더링한다', async () => {
+    stubResourceInit();
+
+    render(
+      <FeaturesProvider features={resolveFeatures()}>
+        <UnitProvider companyUid="test-company">
+          <PageAddDialog
+            open={true}
+            onOpenChange={vi.fn()}
+            defaults={baseDefaults}
+            onSubmit={vi.fn()}
+          />
+        </UnitProvider>
+      </FeaturesProvider>,
+    );
+
+    expect(screen.queryByTestId('page-dialog-text-preview')).toBeNull();
+    fireEvent.click(screen.getByRole('tab', { name: '텍스트 스타일' }));
+
+    const textPreview = await screen.findByTestId('page-dialog-text-preview');
+    const docEl = textPreview.querySelector('x-layout-document') as LayoutDocumentElement | null;
+    expect(docEl).not.toBeNull();
+    await waitFor(() => {
+      expect(docEl?.querySelectorAll('x-layout-page').length).toBe(1);
+      const pageEl = docEl?.querySelector('x-layout-page') as LayoutPageElement | null;
+      expect(pageEl?.data.width).toBe(60);
+      expect(pageEl?.data.height).toBe(120);
+    });
+  });
+});
+
+describe('MasterPageDialog 텍스트 스타일 미리보기', () => {
+  it('텍스트 스타일 탭 선택 시 텍스트 미리보기를 렌더링한다', async () => {
+    stubResourceInit();
+
+    render(
+      <FeaturesProvider features={resolveFeatures()}>
+        <UnitProvider companyUid="test-company">
+          <MasterPageDialog
+            open={true}
+            onOpenChange={vi.fn()}
+            mode="create"
+            masters={[]}
+            initialPrefix="A"
+            initialName="본문 마스터"
+            initialPageCount={1}
+            initialGeometry={{
+              width: 210,
+              height: 297,
+              paddingTop: 10,
+              paddingRight: 10,
+              paddingBottom: 10,
+              paddingLeft: 10,
+              columns: 1,
+              gap: 5,
+            }}
+            onSubmit={vi.fn()}
+          />
+        </UnitProvider>
+      </FeaturesProvider>,
+    );
+
+    expect(screen.queryByTestId('page-dialog-text-preview')).toBeNull();
+    fireEvent.click(screen.getByRole('tab', { name: '텍스트 스타일' }));
+
+    const textPreview = await screen.findByTestId('page-dialog-text-preview');
+    const docEl = textPreview.querySelector('x-layout-document') as LayoutDocumentElement | null;
+    expect(docEl).not.toBeNull();
+    await waitFor(() => {
+      expect(docEl?.querySelectorAll('x-layout-page').length).toBe(1);
+      const pageEl = docEl?.querySelector('x-layout-page') as LayoutPageElement | null;
+      expect(pageEl?.data.width).toBe(60);
+      expect(pageEl?.data.height).toBe(120);
     });
   });
 });
