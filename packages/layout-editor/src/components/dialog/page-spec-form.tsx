@@ -144,6 +144,7 @@ export const PageSpecForm = ({
             unit="mm"
             step={0.1}
             min={0}
+            showStepButtons2
           />
         </div>
         <div className="grid gap-2">
@@ -159,6 +160,7 @@ export const PageSpecForm = ({
             unit="mm"
             step={0.1}
             min={0}
+            showStepButtons2
           />
         </div>
       </div>
@@ -176,7 +178,7 @@ export const PageSpecForm = ({
               unit="mm"
               step={0.1}
               min={0}
-              showStepButtons
+              showStepButtons2
             />
           </div>
         ))}
@@ -196,7 +198,7 @@ export const PageSpecForm = ({
                   unit="mm"
                   step={0.1}
                   min={0}
-                  showStepButtons
+                  showStepButtons2
                 />
               </div>
             ))}
