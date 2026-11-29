@@ -99,5 +99,6 @@ No build step — consumed as TypeScript source via `main: ./src/index.ts`.
 | 아키텍처·핵심 원칙·추출 이력 | `docs/ARCHITECTURE.md`              |
 | 호스트 통합 계약 (리소스 로더·WS·도메인 주입·@source) | `docs/HOST_INTEGRATION.md` |
 | 사이드바 패널 레지스트리·상태 지속화·레거시 매핑 | `docs/PANEL_REGISTRY.md` |
+| 프리플라이트 엔진·검수 패널 (28규칙·프로파일·글자 단위 잘림) | `docs/PREFLIGHT.md` |
 | 피처 구성 (LayoutEditorFeatures·게이팅) | `docs/FEATURES.md` |
 | 편집기 UI 설계 (스레딩·묶음·프레임트리·페이지관리·에이전트세션) | `docs/THREAD_EDITING.md` · `docs/LOCKUP.md` · `docs/FRAME_TREE_PANEL.md` · `docs/PAGE_MANAGEMENT.md` · `docs/AGENT_SESSION.md` |
