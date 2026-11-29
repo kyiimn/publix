@@ -625,6 +625,7 @@ function HeaderFormPage(): React.ReactElement {
                 className="flex-1"
                 panels={buildEditorPanels('header')}
                 defaultSidebarTab={buildDefaultSidebarTab('header')}
+                features={{ styleAndColorEditing: process.env.NODE_ENV !== 'production' }}
               />
             </PageInfoProvider>
           ) : (

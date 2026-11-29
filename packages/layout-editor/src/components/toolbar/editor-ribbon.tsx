@@ -18,6 +18,7 @@ import {
   type RibbonFontOption,
 } from '../ribbon';
 import { useEditorFeatures } from '../features/features-context';
+import { useDocumentResources } from '../../contexts';
 import type { UseAlignActionsResult } from '../../hooks/use-align-actions';
 import type { FramePosition, FrameBorderStyle } from 'layout-element/react';
 import type { ZIndexOrder } from 'layout-element';
@@ -71,6 +72,10 @@ type EditorRibbonProps = {
   characterStyleDisabled: boolean;
   onCharacterStyleNameChange: (name: string | null) => void;
   characterStyleOptions: { value: string; label: string }[];
+  onClearParagraphOverrides?: () => void;
+  onRedefineParagraphStyle?: () => void;
+  onClearCharacterOverrides?: () => void;
+  onRedefineCharacterStyle?: () => void;
   /** 스타일/색 리소스 갱신 버전 — 증가 시 색·폰트 옵션을 재로드한다. */
   resourcesVersion: number;
   // 스레드
@@ -141,6 +146,7 @@ const EditorRibbonImpl = React.forwardRef<HTMLDivElement, EditorRibbonProps>(
       textStyle, onTextStyleChange, paragraphStyle, onParagraphStyleChange, textFrameFrameCount,
       styleName, styleNameMixed, styleNameOverride, onStyleNameChange, styleOptions,
       characterStyleName, characterStyleNameMixed, characterStyleNameOverride, characterStyleDisabled, onCharacterStyleNameChange, characterStyleOptions,
+      onClearParagraphOverrides, onRedefineParagraphStyle, onClearCharacterOverrides, onRedefineCharacterStyle,
       resourcesVersion,
       imageStyle, onImageStyleChange, imageFrameCount,
       tdStyle, onTdStyleChange, selectionKey, cellBlockActive, tableContextActive,
@@ -164,21 +170,26 @@ const EditorRibbonImpl = React.forwardRef<HTMLDivElement, EditorRibbonProps>(
     } = props;
 
     const features = useEditorFeatures();
+    const docResources = useDocumentResources();
 
     // ── 공유 상태 — 조건부 그룹이 언마운트되어도 유지 ──
-    const [colorOptions, setColorOptions] = React.useState<RibbonColorOption[]>([]);
+    const [fallbackColorOptions, setFallbackColorOptions] = React.useState<RibbonColorOption[]>([]);
     const [fontOptions, setFontOptions] = React.useState<RibbonFontOption[]>([]);
 
     React.useEffect(() => {
       let cancelled = false;
-      void EditorResourceRegistry.loadColors()
-        .then((items) => { if (!cancelled) setColorOptions(items); })
-        .catch(() => { });
+      if (!docResources.hasDocumentContext) {
+        void EditorResourceRegistry.loadColors()
+          .then((items) => { if (!cancelled) setFallbackColorOptions(items); })
+          .catch(() => { });
+      }
       void EditorResourceRegistry.loadFonts()
         .then((items) => { if (!cancelled) setFontOptions(items); })
         .catch(() => { });
       return () => { cancelled = true; };
-    }, [resourcesVersion]);
+    }, [resourcesVersion, docResources.hasDocumentContext]);
+
+    const colorOptions = docResources.hasDocumentContext ? docResources.colorOptions : fallbackColorOptions;
 
     const [frameBrushWidth, setFrameBrushWidth] = React.useState<number>(0.5);
     const [tableBrushStyle, setTableBrushStyle] = React.useState<FrameBorderStyle>('solid');
@@ -187,7 +198,11 @@ const EditorRibbonImpl = React.forwardRef<HTMLDivElement, EditorRibbonProps>(
     const [tableDiagonalWidth, setTableDiagonalWidth] = React.useState<number>(0.2);
 
     React.useEffect(() => {
-      if (colorOptions.length > 0 && tableBrushColor === null) setTableBrushColor(colorOptions[0]!.name);
+      if (colorOptions.length === 0) {
+        if (tableBrushColor !== null) setTableBrushColor(null);
+      } else if (tableBrushColor === null || !colorOptions.some((c) => c.name === tableBrushColor)) {
+        setTableBrushColor(colorOptions[0]!.name);
+      }
     }, [colorOptions, tableBrushColor]);
 
     const [activeTab, setActiveTab] = React.useState<RibbonTab>(isMasterEditing ? 'master' : 'home');
@@ -273,6 +288,10 @@ const EditorRibbonImpl = React.forwardRef<HTMLDivElement, EditorRibbonProps>(
                 characterStyleNameOverride={characterStyleNameOverride}
                 characterStyleDisabled={characterStyleDisabled}
                 onCharacterStyleNameChange={onCharacterStyleNameChange}
+                onClearParagraphOverrides={onClearParagraphOverrides}
+                onRedefineParagraphStyle={onRedefineParagraphStyle}
+                onClearCharacterOverrides={onClearCharacterOverrides}
+                onRedefineCharacterStyle={onRedefineCharacterStyle}
                 onSelectClose={onSelectClose}
                 onInsertTextVariable={onInsertTextVariable}
               />

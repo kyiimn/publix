@@ -21,6 +21,7 @@ import {
   Separator,
 } from '@publix/ui';
 import { EditorResourceRegistry } from '../../lib/editor-resources';
+import { useDocumentResources } from '../../contexts';
 import type { FrameBorderStyle } from 'layout-element/react';
 import { Palette, Droplet, Split, Ruler, MoveDiagonal, MoveDiagonal2 } from 'lucide-react';
 import { BorderStyleSolidIcon, BorderStyleDottedIcon, BorderStyleDashedIcon } from '../../icons';
@@ -145,8 +146,10 @@ export function TdStyleDialog({
   selectionKey,
 }: TdStyleDialogProps): React.ReactElement {
   const disabled = tdStyleProp === undefined;
+  const docResources = useDocumentResources();
 
-  const [colorOptions, setColorOptions] = React.useState<ColorOption[]>([]);
+  const [fallbackColorOptions, setFallbackColorOptions] = React.useState<ColorOption[]>([]);
+  const colorOptions = docResources.hasDocumentContext ? docResources.colorOptions : fallbackColorOptions;
   const [typingState, setTypingState] = React.useState<TdTypingState>(() =>
     extractTdTypingState(tdStyleProp),
   );
@@ -169,13 +172,13 @@ export function TdStyleDialog({
   }, [open, selectionKey, tdStyleProp]);
 
   React.useEffect(() => {
-    if (!open) return;
+    if (!open || docResources.hasDocumentContext) return;
     void EditorResourceRegistry.loadColors()
       .then((items) => {
-        setColorOptions(items);
+        setFallbackColorOptions(items);
       })
       .catch(() => { });
-  }, [open]);
+  }, [open, docResources.hasDocumentContext]);
 
   const handleConfirm = React.useCallback((): void => {
     const patch: PartialTdStyle = {};

@@ -32,7 +32,12 @@ import {
 import { AppShell, MediaSelector } from '@/components/layout';
 import { NewPageLayoutDialog, OpenPageLayoutDialog, CopyLayoutDialog, type NewPageLayoutFormData, type EditionOption } from '@/components/page-layout';
 import { LayoutEditor, type LayoutAgentExecutor, type LayoutEditorHandle, type ZoomMode } from '@publix/layout-editor';
-import { EditorResourceRegistry, applyStyleResources } from '@publix/layout-editor';
+import {
+  EditorResourceRegistry,
+  seedStyleResourcesIfMissing,
+  colorOptionsToCmykColorSet,
+  stylePresetsToDefinitions,
+} from '@publix/layout-editor';
 import { ProofPrinterSelectDialog } from '@/components/printer-info';
 import { useWorkspace } from '@/contexts/workspace-context';
 import { EditorDialogProvider } from '@/contexts/editor-dialog-context';
@@ -92,7 +97,7 @@ const today = (): string => {
  * @returns WebSocket URL (`wss://.../ws/layout` 또는 `ws://.../api/ws/layout`)
  */
 const layoutSessionResolveWsUrl = (): string => {
-  const origin = import.meta.env.VITE_API_ORIGIN || '';
+  const origin = process.env.VITE_API_ORIGIN || '';
   if (origin !== '') return `${origin.replace(/^http/, 'ws')}/ws/layout`;
   const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
   return `${protocol}//${window.location.host}/api/ws/layout`;
@@ -114,33 +119,34 @@ export const Route = createFileRoute('/editor/{-$uid}')({
 });
 
 /**
- * 문서 데이터에 호스트의 현재 스타일·색 리소스를 재주입한다 (host-wins, §7.2·§7.3).
+ * 문서 열기 시점에 문서 내에 저장된 명명 스타일(`styles`)이나 색상(`colors`)이
+ * 없는(0개) 항목에 한해서만 어드민(DB) 정의 값을 불러와 시드한다 (document-wins).
  *
- * 지면 JSON을 여는 모든 경로(openLayout·개판 handleCopyToEdition)가 공용으로
- * 호출해, 스타일 콤보의 단일 소스(`documentData.styles`)와 PDF 색 스냅샷이
- * 일관되게 주입되도록 한다. 세션 중 재주입은 없다 — 저장은 메모리의 문서를 그대로 직렬화한다.
+ * 이미 문서에 저장된 `styles` 또는 `colors`가 1개 이상 존재하면 어드민 값으로
+ * 덮어쓰지 않고 문서 값을 그대로 유지한다.
  *
- * @param pageData - 재주입 대상 문서 데이터 (변이하지 않음)
- * @returns styles·colors가 기록된 새 문서 데이터
+ * @param pageData - 시드 대상 문서 데이터 (변이하지 않음)
+ * @returns styles·colors가 조건부 시드된 새 문서 데이터
  * @throws 없음 — 로더 실패는 빈 목록으로 안전 폴백
  */
 const injectHostStyleResources = async (pageData: DocumentData): Promise<DocumentData> => {
+  const needStyles = !Array.isArray(pageData.styles) || pageData.styles.length === 0;
+  const needColors = !pageData.colors || Object.keys(pageData.colors).length === 0;
+
   const [presets, colorOptions] = await Promise.all([
-    EditorResourceRegistry.loadStylePresets(),
-    EditorResourceRegistry.loadColors(),
+    needStyles ? EditorResourceRegistry.loadStylePresets() : Promise.resolve([]),
+    needColors ? EditorResourceRegistry.loadColors() : Promise.resolve([]),
   ]);
-  const styles: NamedStyleDefinition[] = presets.map((p) => ({
-    name: p.name,
-    ...(p.styleType === 'character' && { type: 'character' as const }),
-    ...(p.sort !== undefined && { sort: p.sort }),
-    textStyle: p.textStyle,
-    ...(p.styleType !== 'character' && { paragraphStyle: p.paragraphStyle }),
-  }));
-  const colors: CMYKColorSet = Object.fromEntries(
-    colorOptions.map((c) => [c.name, { c: c.cyan, m: c.magenta, y: c.yellow, k: c.black }]),
-  );
-  return applyStyleResources(pageData, styles, colors);
+  const adminStyles = stylePresetsToDefinitions(presets);
+  const adminColors = colorOptionsToCmykColorSet(colorOptions);
+  const seeded = seedStyleResourcesIfMissing(pageData, adminStyles, adminColors);
+  await ColorRegistry.getInstance().init(seeded.colors ?? {});
+  return seeded;
 };
+
+const CTS_EDITOR_FEATURES = {
+  styleAndColorEditing: process.env.NODE_ENV !== 'production',
+} as const;
 
 function EditorPage(): React.ReactElement {
   const { mediaUid } = useWorkspace();
@@ -192,49 +198,6 @@ function EditorPage(): React.ReactElement {
 
   const setPressedState = React.useCallback((pressed: boolean): void => {
     setPageStatus((prev) => (prev === null ? prev : (pressed ? 'PRESS' : 'EDIT')));
-  }, []);
-
-  // ── 편집 중 스타일셋 실시간 반영 (탭 포커스 복귀/가시성) ──────────────────
-  // 어드민(다른 탭/창)에서 스타일·색을 수정하고 편집 탭으로 돌아오면 이를 감지해
-  // 비파괴로 재주입한다 (updateStyleResources — resetHistory/포커스/커서 보존).
-  React.useEffect(() => {
-    let cancelled = false;
-    const reloadStyleResources = async (): Promise<void> => {
-      if (cancelled || !editorRef.current) return;
-      try {
-        const [presets, colorOptions] = await Promise.all([
-          EditorResourceRegistry.loadStylePresets(),
-          EditorResourceRegistry.loadColors(),
-        ]);
-        if (cancelled) return;
-        const styles: NamedStyleDefinition[] = presets.map((p) => ({
-          name: p.name,
-          ...(p.styleType === 'character' && { type: 'character' as const }),
-          ...(p.sort !== undefined && { sort: p.sort }),
-          textStyle: p.textStyle,
-          ...(p.styleType !== 'character' && { paragraphStyle: p.paragraphStyle }),
-        }));
-        const colors: CMYKColorSet = Object.fromEntries(
-          colorOptions.map((c) => [c.name, { c: c.cyan, m: c.magenta, y: c.yellow, k: c.black }]),
-        );
-        // :host 색 렌더링도 새 CMYK로 갱신한다 (로더의 meta 캐시로 무변경 시 재사용).
-        await ColorRegistry.getInstance().init();
-        editorRef.current?.updateStyleResources(styles, colors);
-      } catch (err) {
-        logger.warn('Failed to reload style resources', { error: err });
-      }
-    };
-    const onFocus = (): void => { void reloadStyleResources(); };
-    const onVisibility = (): void => {
-      if (document.visibilityState === 'visible') void reloadStyleResources();
-    };
-    window.addEventListener('focus', onFocus);
-    document.addEventListener('visibilitychange', onVisibility);
-    return () => {
-      cancelled = true;
-      window.removeEventListener('focus', onFocus);
-      document.removeEventListener('visibilitychange', onVisibility);
-    };
   }, []);
 
   // ── 지면 열기 / 닫기 / 전환 (프로그래밍적 lock 관리) ────────────────────
@@ -858,6 +821,7 @@ function EditorPage(): React.ReactElement {
                         initialEditorMetadata={editorMetadata}
                         panels={editorPanels}
                         defaultSidebarTab={editorDefaultTab}
+                        features={CTS_EDITOR_FEATURES}
                         resolvePlaceGunItem={resolvePlaceGunItem}
                         webMcpEnabled={!isPressed}
                         {...(webMcpExtraTools !== undefined && { webMcpExtraTools })}

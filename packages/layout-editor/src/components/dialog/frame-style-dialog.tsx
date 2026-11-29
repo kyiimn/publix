@@ -17,6 +17,7 @@ import {
   Separator,
 } from '@publix/ui';
 import { EditorResourceRegistry } from '../../lib/editor-resources';
+import { useDocumentResources } from '../../contexts';
 import type { FrameRole, FrameBorderStyle, FrameBorderRadius, FramePosition } from 'layout-element/react';
 import { BOX_POSITION_OPTIONS } from '../frame/frame-position';
 import { Z_INDEX_MAX_LAYOUT, normalizeBorderRadius, unpackBorderRadius } from 'layout-element';
@@ -232,8 +233,10 @@ export function FrameStyleDialog({
 }: FrameStyleDialogProps): React.ReactElement {
   const disabled = frameStyleProp === undefined || lockupSelected;
   const showNullOption = frameCount !== 1;
+  const docResources = useDocumentResources();
 
-  const [colorOptions, setColorOptions] = React.useState<ColorOption[]>([]);
+  const [fallbackColorOptions, setFallbackColorOptions] = React.useState<ColorOption[]>([]);
+  const colorOptions = docResources.hasDocumentContext ? docResources.colorOptions : fallbackColorOptions;
   const [typingState, setTypingState] = React.useState<FrameTypingState>(() =>
     extractFrameTypingState(frameStyleProp),
   );
@@ -270,16 +273,16 @@ export function FrameStyleDialog({
     }
   }, [open, selectionKey, frameStyleProp]);
 
-  // Dialog가 열릴 때 컬러 옵션을 한 번 가져온다.
+  // Dialog가 열릴 때 컬러 옵션을 한 번 가져온다 (문서 컨텍스트 외부 단독 마운트 시에만).
   React.useEffect(() => {
-    if (!open) return;
+    if (!open || docResources.hasDocumentContext) return;
 
     void EditorResourceRegistry.loadColors()
       .then((items) => {
-        setColorOptions(items);
+        setFallbackColorOptions(items);
       })
       .catch(() => { });
-  }, [open]);
+  }, [open, docResources.hasDocumentContext]);
 
   // ── 확인: 로컬 편집 상태를 부모에 일괄 반영 ──
   const handleConfirm = React.useCallback((): void => {

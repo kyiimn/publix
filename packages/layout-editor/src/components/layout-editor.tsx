@@ -140,6 +140,13 @@ import {
   ensureIdsDeep,
   applyRoleToDocumentData,
   applyStyleResources,
+  seedStyleResourcesIfMissing,
+  cmykColorSetToOptions,
+  colorOptionsToCmykColorSet,
+  stylePresetsToDefinitions,
+  sanitizePartialStyle,
+  styleNamesEqual,
+  renameColorInDocumentData,
   applyProgressiveRendering,
   resolveEditableRootId,
   extractColumnSetting,
@@ -158,6 +165,10 @@ import { beginMutationBatch, endMutationBatch, isMutationBatching } from './util
 import { ElementPatternDialog } from './pattern/element-pattern-dialog';
 import { StylePatternDialog } from './pattern/style-pattern-dialog';
 import { TableInsertDialog } from './dialog/table-insert-dialog';
+import { NamedStyleDialog } from './dialog/named-style-dialog';
+import { CmykSwatchDialog } from './dialog/cmyk-swatch-dialog';
+import { DocumentResourcesProvider } from '../contexts';
+import type { NamedStyleDefinition, CMYKColorSet } from 'layout-element/react';
 import type { TableBorderSide, TableBorderFaceValue, TableDiagonalSide } from './frame/table-border-utils';
 import { Loader2 } from 'lucide-react';
 import { EditorResourceRegistry } from '../lib/editor-resources';
@@ -662,6 +673,12 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
 
   const [flipLayoutConfirmOpen, setFlipLayoutConfirmOpen] = React.useState(false);
   const flipTargetIdRef = React.useRef<string | undefined>(undefined);
+  const [namedStyleDialogState, setNamedStyleDialogState] = React.useState<{
+    open: boolean;
+    initialTab: 'paragraph' | 'character';
+    initialStyleName: string | null;
+  }>({ open: false, initialTab: 'paragraph', initialStyleName: null });
+  const [cmykSwatchDialogOpen, setCmykSwatchDialogOpen] = React.useState(false);
 
   /**
    * `initialPageData` prop이 변경되면 LayoutDocumentElement의 data를
@@ -691,7 +708,43 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
     element.data = applied;
     lastSyncedElementDataRef.current = applied;
     setDocumentData(applied);
-  }, [initialPageData, resourcesReady, role]);
+    if (applied.colors !== undefined) {
+      void ColorRegistry.getInstance().init(applied.colors);
+    }
+
+    // 문서 열기 시점에만 styles 또는 colors가 0개인 항목에 대해 어드민 기본값을 1회 시드한다.
+    const needStyles = !Array.isArray(applied.styles) || applied.styles.length === 0;
+    const needColors = !applied.colors || Object.keys(applied.colors).length === 0;
+    if (isViewer || (!needStyles && !needColors)) return;
+
+    let cancelled = false;
+    void (async () => {
+      try {
+        const [presets, colorOpts] = await Promise.all([
+          needStyles ? EditorResourceRegistry.loadStylePresets() : Promise.resolve([]),
+          needColors ? EditorResourceRegistry.loadColors() : Promise.resolve([]),
+        ]);
+        if (cancelled) return;
+        const adminStyles = stylePresetsToDefinitions(presets);
+        const adminColors = colorOptionsToCmykColorSet(colorOpts);
+        if (adminStyles.length === 0 && Object.keys(adminColors).length === 0) return;
+        const seeded = seedStyleResourcesIfMissing(applied, adminStyles, adminColors);
+        if (seeded.colors !== undefined) {
+          void ColorRegistry.getInstance().init(seeded.colors);
+        }
+        element.updateStyleResources(seeded.styles, seeded.colors);
+        lastSyncedElementDataRef.current = seeded;
+        documentDataRef.current = seeded;
+        setDocumentData(seeded);
+        setResourcesVersion((v) => v + 1);
+        resetHistoryRef.current?.();
+      } catch {
+        // 로더 실패 시 문서 상태 유지
+      }
+    })();
+
+    return () => { cancelled = true; };
+  }, [initialPageData, resourcesReady, role, isViewer]);
 
   /**
    * EditManager 이벤트로부터 LayoutDocumentElement의 현재 data를 읽어와
@@ -760,6 +813,7 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
     return readMergedDocumentData(element);
   }, [readMergedDocumentData]);
 
+  const resetHistoryRef = React.useRef<(() => void) | null>(null);
   const {
     canUndo,
     canRedo,
@@ -779,6 +833,7 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
     readDocumentData: readHistoryDocumentData,
     projectForElement: projectDocumentForElement,
   });
+  resetHistoryRef.current = resetHistory;
 
   /**
    * 대기 중인 rAF 배치 동기화와 textChange debounce를 즉시 확정(flush)하여
@@ -1495,6 +1550,143 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
     },
     [pageData.styles],
   );
+
+  const documentColorOptions = React.useMemo(
+    () => cmykColorSetToOptions(pageData.colors),
+    [pageData.colors],
+  );
+
+  const documentResourcesValue = React.useMemo(
+    () => ({
+      hasDocumentContext: true,
+      colorOptions: documentColorOptions,
+      colors: pageData.colors ?? {},
+      styles: pageData.styles ?? [],
+      openNamedStyleDialog: (initialTab: 'paragraph' | 'character' = 'paragraph', initialStyleName?: string): void => {
+        setNamedStyleDialogState({ open: true, initialTab, initialStyleName: initialStyleName ?? null });
+      },
+      openCmykSwatchDialog: (): void => {
+        setCmykSwatchDialogOpen(true);
+      },
+    }),
+    [documentColorOptions, pageData.colors, pageData.styles],
+  );
+
+  const commitStyleResourcesChange = React.useCallback(
+    (
+      nextStyles: NamedStyleDefinition[],
+      nextColors: CMYKColorSet,
+      options?: { skipFlush?: boolean; renamedColor?: { from: string; to: string } },
+    ): void => {
+      const element = layoutPageRef.current;
+      if (!element) return;
+      if (!options?.skipFlush) {
+        flushPendingMutations();
+      }
+      if (options?.renamedColor) {
+        const currentData = readMergedDocumentData(element);
+        const renamedData = renameColorInDocumentData(
+          currentData,
+          options.renamedColor.from,
+          options.renamedColor.to,
+        );
+        const updatedData = applyStyleResources(renamedData, renamedData.styles ?? nextStyles, nextColors);
+        element.data = updatedData;
+        documentDataRef.current = updatedData;
+        lastSyncedElementDataRef.current = updatedData;
+        setDocumentData(updatedData);
+        pushSnapshot(updatedData);
+      } else {
+        element.updateStyleResources(nextStyles, nextColors);
+        const currentData = readMergedDocumentData(element);
+        const updatedData = applyStyleResources(currentData, nextStyles, nextColors);
+        documentDataRef.current = updatedData;
+        lastSyncedElementDataRef.current = updatedData;
+        setDocumentData(updatedData);
+        pushSnapshot(updatedData);
+      }
+      recomputeAllStyles();
+      setResourcesVersion((v) => v + 1);
+      onDirtyChange?.();
+    },
+    [flushPendingMutations, readMergedDocumentData, pushSnapshot, recomputeAllStyles, onDirtyChange],
+  );
+
+  const cancelScheduledDataSync = React.useCallback((): void => {
+    if (pendingSyncRafRef.current !== null) {
+      cancelAnimationFrame(pendingSyncRafRef.current);
+      pendingSyncRafRef.current = null;
+    }
+    dirtyDataRef.current = false;
+  }, []);
+
+  const clearOverridesByType = React.useCallback((targetType: 'paragraph' | 'character'): void => {
+    const manager = editManagerRef.current;
+    if (!manager) return;
+    const cleared = targetType === 'paragraph'
+      ? manager.clearParagraphStyleOverrides()
+      : manager.clearCharacterStyleOverrides();
+    if (cleared) {
+      cancelScheduledDataSync();
+      syncPageDataFromElement();
+      pushSnapshot();
+      recomputeAllStyles();
+    }
+  }, [cancelScheduledDataSync, syncPageDataFromElement, pushSnapshot, recomputeAllStyles]);
+
+  const handleClearParagraphOverrides = React.useCallback((): void => {
+    clearOverridesByType('paragraph');
+  }, [clearOverridesByType]);
+
+  const handleClearCharacterOverrides = React.useCallback((): void => {
+    clearOverridesByType('character');
+  }, [clearOverridesByType]);
+
+  const redefineStyleFromSelection = React.useCallback((targetType: 'paragraph' | 'character'): void => {
+    const manager = editManagerRef.current;
+    if (!manager) return;
+    const payload = manager.extractStyleOverrideForRedefine(targetType);
+    if (!payload) return;
+    flushPendingMutations();
+    const currentStyles = pageData.styles ?? [];
+    const nextStyles = currentStyles.map((s) => {
+      const styleType = s.type ?? 'paragraph';
+      if (styleType !== targetType || !styleNamesEqual(s.name, payload.styleName)) {
+        return s;
+      }
+      const mergedText = sanitizePartialStyle({ ...(s.textStyle ?? {}), ...payload.textStylePatch } as Record<string, unknown>) as Partial<TextStyle> | undefined;
+      const mergedPara = targetType === 'paragraph'
+        ? sanitizePartialStyle({ ...(s.paragraphStyle ?? {}), ...payload.paragraphStylePatch } as Record<string, unknown>) as Partial<ParagraphStyle> | undefined
+        : undefined;
+      const { textStyle: _prevText, paragraphStyle: _prevPara, ...rest } = s;
+      return {
+        ...rest,
+        ...(mergedText !== undefined && { textStyle: mergedText }),
+        ...(mergedPara !== undefined && { paragraphStyle: mergedPara }),
+      };
+    });
+    beginMutationBatch();
+    try {
+      if (targetType === 'paragraph') {
+        manager.clearParagraphStyleOverrides();
+      } else {
+        manager.clearCharacterStyleOverrides();
+      }
+    } finally {
+      endMutationBatch();
+    }
+    // clear*Overrides가 예약한 중간 sync를 취소하고, 이미 선두에서 flush했으므로 skipFlush로 단일 Undo 스냅샷을 확정한다.
+    cancelScheduledDataSync();
+    commitStyleResourcesChange(nextStyles, pageData.colors ?? {}, { skipFlush: true });
+  }, [pageData.styles, pageData.colors, flushPendingMutations, cancelScheduledDataSync, commitStyleResourcesChange]);
+
+  const handleRedefineParagraphStyle = React.useCallback((): void => {
+    redefineStyleFromSelection('paragraph');
+  }, [redefineStyleFromSelection]);
+
+  const handleRedefineCharacterStyle = React.useCallback((): void => {
+    redefineStyleFromSelection('character');
+  }, [redefineStyleFromSelection]);
 
   const lockupActions = useLockupActions(editManagerRef, selectedLayouts);
 
@@ -3180,7 +3372,8 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
 
   return (
     <FeaturesProvider features={resolvedFeatures}>
-      <PanelsStateProvider panelStates={panelStates} onPanelStateChange={handlePanelStateChange}>
+      <DocumentResourcesProvider value={documentResourcesValue}>
+        <PanelsStateProvider panelStates={panelStates} onPanelStateChange={handlePanelStateChange}>
         <EditManagerProvider editManager={editManagerForProvider}>
           <div
             ref={rootRef}
@@ -3232,6 +3425,10 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
                 characterStyleDisabled={!hasTextSelection}
                 onCharacterStyleNameChange={handleCharacterStyleNameChange}
                 characterStyleOptions={characterStyleOptions}
+                onClearParagraphOverrides={handleClearParagraphOverrides}
+                onRedefineParagraphStyle={handleRedefineParagraphStyle}
+                onClearCharacterOverrides={handleClearCharacterOverrides}
+                onRedefineCharacterStyle={handleRedefineCharacterStyle}
                 resourcesVersion={resourcesVersion}
                 showThreadConnectors={showThreadConnectors}
                 onToggleThreadConnectors={handleToggleThreadConnectors}
@@ -3921,9 +4118,33 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
                 selectionKey={editorContextMenu.dialogSnapshot.selectionKey}
               />
             )}
+            {!isViewer && resolvedFeatures.styleAndColorEditing && (
+              <NamedStyleDialog
+                open={namedStyleDialogState.open}
+                onOpenChange={(open) => setNamedStyleDialogState((prev) => ({ ...prev, open }))}
+                styles={pageData.styles ?? []}
+                onStylesChange={(nextStyles) => commitStyleResourcesChange(nextStyles, pageData.colors ?? {})}
+                initialTab={namedStyleDialogState.initialTab}
+                initialStyleName={namedStyleDialogState.initialStyleName}
+              />
+            )}
+
+            {!isViewer && resolvedFeatures.styleAndColorEditing && (
+              <CmykSwatchDialog
+                open={cmykSwatchDialogOpen}
+                onOpenChange={setCmykSwatchDialogOpen}
+                colors={pageData.colors ?? {}}
+                onColorsChange={(nextColors, renamed) =>
+                  commitStyleResourcesChange(pageData.styles ?? [], nextColors, {
+                    ...(renamed !== undefined && { renamedColor: renamed }),
+                  })
+                }
+              />
+            )}
           </div>
         </EditManagerProvider>
       </PanelsStateProvider>
+      </DocumentResourcesProvider>
     </FeaturesProvider>
   );
 });

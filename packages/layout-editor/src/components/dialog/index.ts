@@ -10,3 +10,5 @@ export * from './page-spec-dialog';
 export * from './page-number-single-dialog';
 export * from './page-remove-confirm';
 export * from './master-page-dialog';
+export * from './named-style-dialog';
+export * from './cmyk-swatch-dialog';

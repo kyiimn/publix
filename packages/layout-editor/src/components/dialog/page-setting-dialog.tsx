@@ -15,6 +15,7 @@ import {
   TabsTrigger,
 } from '@publix/ui';
 import { EditorResourceRegistry } from '../../lib/editor-resources';
+import { useDocumentResources } from '../../contexts';
 import {
   LayoutDocument,
   LayoutProvider,
@@ -91,8 +92,10 @@ export function PageSettingDialog({
   );
   const [gap, setGap] = React.useState(columnSetting.gap);
 
+  const docResources = useDocumentResources();
   const [fontOptions, setFontOptions] = React.useState<{ name: string }[]>([]);
-  const [colorOptions, setColorOptions] = React.useState<{ name: string; cyan: number; magenta: number; yellow: number; black: number }[]>([]);
+  const [fallbackColorOptions, setFallbackColorOptions] = React.useState<{ name: string; cyan: number; magenta: number; yellow: number; black: number }[]>([]);
+  const colorOptions = docResources.hasDocumentContext ? docResources.colorOptions : fallbackColorOptions;
   const [fontFamily, setFontFamily] = React.useState(textStyleProp.fontFamily);
   const [fontWeight, setFontWeight] = React.useState<number>(clampFontWeight(textStyleProp.fontWeight) ?? textStyleProp.fontWeight);
   const [fontSize, setFontSize] = React.useState<number>(textStyleProp.fontSize);
@@ -167,18 +170,27 @@ export function PageSettingDialog({
       })
       .catch(() => { });
 
-    void EditorResourceRegistry.loadColors()
-      .then((items) => {
-        setColorOptions(items);
-        setColor((prev) => {
-          if (!prev || !items.some((c) => c.name === prev)) {
-            return items[0]?.name ?? '';
-          }
-          return prev;
-        });
-      })
-      .catch(() => { });
-  }, [open, editableWidth, columnSetting, textStyleProp, paragraphStyleProp]);
+    if (docResources.hasDocumentContext) {
+      setColor((prev) => {
+        if (!prev || !docResources.colorOptions.some((c) => c.name === prev)) {
+          return docResources.colorOptions[0]?.name ?? '';
+        }
+        return prev;
+      });
+    } else {
+      void EditorResourceRegistry.loadColors()
+        .then((items) => {
+          setFallbackColorOptions(items);
+          setColor((prev) => {
+            if (!prev || !items.some((c) => c.name === prev)) {
+              return items[0]?.name ?? '';
+            }
+            return prev;
+          });
+        })
+        .catch(() => { });
+    }
+  }, [open, editableWidth, columnSetting, textStyleProp, paragraphStyleProp, docResources.hasDocumentContext, docResources.colorOptions]);
 
   const totalUsedWidth = React.useMemo(() => {
     const totalGaps = columnCount > 1 ? gap * (columnCount - 1) : 0;

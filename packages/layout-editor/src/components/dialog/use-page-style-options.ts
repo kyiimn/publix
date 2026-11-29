@@ -10,6 +10,7 @@
  */
 import * as React from 'react';
 import { EditorResourceRegistry } from '../../lib/editor-resources';
+import { useDocumentResources } from '../../contexts';
 import type { ColorOption, FontOption } from '../text-style/text-style-panel';
 
 /** 페이지 스타일 다이얼로그가 소비하는 폰트/색상 옵션 묶음. */
@@ -31,8 +32,9 @@ export type PageStyleOptions = {
  * const { fontOptions, colorOptions } = usePageStyleOptions(open);
  */
 export const usePageStyleOptions = (open: boolean): PageStyleOptions => {
+  const docResources = useDocumentResources();
   const [fontOptions, setFontOptions] = React.useState<FontOption[]>([]);
-  const [colorOptions, setColorOptions] = React.useState<ColorOption[]>([]);
+  const [fallbackColorOptions, setFallbackColorOptions] = React.useState<ColorOption[]>([]);
 
   React.useEffect(() => {
     if (!open) return;
@@ -46,16 +48,21 @@ export const usePageStyleOptions = (open: boolean): PageStyleOptions => {
       })
       .catch(() => { /* 옵션 로드 실패는 무시 */ });
 
-    void EditorResourceRegistry.loadColors()
-      .then((items) => {
-        if (!cancelled) {
-          setColorOptions(items);
-        }
-      })
-      .catch(() => { /* 옵션 로드 실패는 무시 */ });
+    if (!docResources.hasDocumentContext) {
+      void EditorResourceRegistry.loadColors()
+        .then((items) => {
+          if (!cancelled) {
+            setFallbackColorOptions(items);
+          }
+        })
+        .catch(() => { /* 옵션 로드 실패는 무시 */ });
+    }
 
     return () => { cancelled = true; };
-  }, [open]);
+  }, [open, docResources.hasDocumentContext]);
 
-  return { fontOptions, colorOptions };
+  return {
+    fontOptions,
+    colorOptions: docResources.hasDocumentContext ? docResources.colorOptions : fallbackColorOptions,
+  };
 };

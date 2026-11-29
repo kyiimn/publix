@@ -6,10 +6,12 @@ import {
   Kbd,
   KbdGroup,
   cmykToHex,
+  Button,
   DropdownMenu,
   DropdownMenuTrigger,
   DropdownMenuContent,
   DropdownMenuItem,
+  DropdownMenuSeparator,
   RibbonGroup,
   RibbonRow,
   RibbonStack,
@@ -27,6 +29,9 @@ import { getShortcutMetricSteps } from '../../lib/units';
 import { styleNamesEqual } from '../util/layout-editor-utils';
 import { DEFAULT_FONT_SIZE, type TextStyle, type ParagraphStyle, type TextAlign, type VerticalAlign, type TextVariableKind } from 'layout-element/react';
 import { useEditorFeatures } from '../features/features-context';
+import { useDocumentResources } from '../../contexts';
+import { RibbonColorMenuItems } from './ribbon-color-menu-items';
+import { MoreHorizontal } from 'lucide-react';
 import {
   FormatAlignCenter,
   FormatAlignJustify,
@@ -255,6 +260,10 @@ type TextStyleRibbonGroupProps = {
   characterStyleNameOverride: boolean;
   characterStyleDisabled: boolean;
   onCharacterStyleNameChange: (name: string | null) => void;
+  onClearParagraphOverrides?: () => void;
+  onRedefineParagraphStyle?: () => void;
+  onClearCharacterOverrides?: () => void;
+  onRedefineCharacterStyle?: () => void;
   /** Select 드롭다운 닫힘 시 편집 포커스 복원 콜백. 미지정 시 복원하지 않는다. */
   onSelectClose?: () => void;
   /** 동적 텍스트 변수 토큰 삽입 콜백 (`masterPages` 피처 활성 시 노출). */
@@ -281,10 +290,16 @@ const TextStyleRibbonGroupImpl = ({
   characterStyleNameOverride,
   characterStyleDisabled,
   onCharacterStyleNameChange,
+  onClearParagraphOverrides,
+  onRedefineParagraphStyle,
+  onClearCharacterOverrides,
+  onRedefineCharacterStyle,
   onSelectClose,
   onInsertTextVariable,
 }: TextStyleRibbonGroupProps): React.ReactElement => {
-  const { masterPages: masterPagesEnabled } = useEditorFeatures();
+  const { masterPages: masterPagesEnabled, styleAndColorEditing: styleAndColorEditingFlag } = useEditorFeatures();
+  const docResources = useDocumentResources();
+  const styleAndColorEditing = styleAndColorEditingFlag !== false;
   const unitContext = useUnits();
   const textStyleDisabled = textStyleProp === undefined;
   const paragraphStyleDisabled = paragraphStyleProp === undefined;
@@ -451,6 +466,55 @@ const TextStyleRibbonGroupImpl = ({
               onMouseDown={preventFocus}
               widthClass="w-28"
             />
+            {styleAndColorEditing && (
+              <DropdownMenu>
+                <DropdownMenuTrigger
+                  render={(props) => (
+                    <Button
+                      {...props}
+                      type="button"
+                      variant="ghost"
+                      size="icon"
+                      className="h-6 w-5 shrink-0"
+                      data-testid="paragraph-style-actions-trigger"
+                      aria-label="문단 스타일 옵션"
+                      onMouseDown={preventFocus}
+                    >
+                      <MoreHorizontal className="size-3.5" />
+                    </Button>
+                  )}
+                />
+                <DropdownMenuContent align="start" side="bottom">
+                  <DropdownMenuItem
+                    data-testid="clear-paragraph-overrides-item"
+                    disabled={textStyleDisabled || !styleNameOverride}
+                    onClick={() => onClearParagraphOverrides?.()}
+                  >
+                    오버라이드 지우기
+                  </DropdownMenuItem>
+                  <DropdownMenuItem
+                    data-testid="redefine-paragraph-style-item"
+                    disabled={textStyleDisabled || !styleNameOverride || !styleName || styleNameMixed}
+                    onClick={() => onRedefineParagraphStyle?.()}
+                  >
+                    현재 서식으로 스타일 재정의
+                  </DropdownMenuItem>
+                  <DropdownMenuSeparator />
+                  <DropdownMenuItem
+                    data-testid="open-paragraph-style-manager-item"
+                    onClick={() => docResources.openNamedStyleDialog?.('paragraph', styleName ?? undefined)}
+                  >
+                    문단 스타일 관리...
+                  </DropdownMenuItem>
+                  <DropdownMenuItem
+                    data-testid="open-cmyk-swatch-from-style-item"
+                    onClick={() => docResources.openCmykSwatchDialog?.()}
+                  >
+                    색상(CMYK) 스와치 관리...
+                  </DropdownMenuItem>
+                </DropdownMenuContent>
+              </DropdownMenu>
+            )}
             {/* 글꼴 */}
             <RibbonComboBox
               value={textStyleProp?.fontFamily ?? null}
@@ -478,6 +542,49 @@ const TextStyleRibbonGroupImpl = ({
               onMouseDown={preventFocus}
               widthClass="w-28"
             />
+            {styleAndColorEditing && (
+              <DropdownMenu>
+                <DropdownMenuTrigger
+                  render={(props) => (
+                    <Button
+                      {...props}
+                      type="button"
+                      variant="ghost"
+                      size="icon"
+                      className="h-6 w-5 shrink-0"
+                      data-testid="character-style-actions-trigger"
+                      aria-label="문자 스타일 옵션"
+                      onMouseDown={preventFocus}
+                    >
+                      <MoreHorizontal className="size-3.5" />
+                    </Button>
+                  )}
+                />
+                <DropdownMenuContent align="start" side="bottom">
+                  <DropdownMenuItem
+                    data-testid="clear-character-overrides-item"
+                    disabled={characterStyleDisabled || !characterStyleNameOverride}
+                    onClick={() => onClearCharacterOverrides?.()}
+                  >
+                    문자 오버라이드 지우기
+                  </DropdownMenuItem>
+                  <DropdownMenuItem
+                    data-testid="redefine-character-style-item"
+                    disabled={characterStyleDisabled || !characterStyleNameOverride || !characterStyleName || characterStyleNameMixed}
+                    onClick={() => onRedefineCharacterStyle?.()}
+                  >
+                    현재 서식으로 문자 스타일 재정의
+                  </DropdownMenuItem>
+                  <DropdownMenuSeparator />
+                  <DropdownMenuItem
+                    data-testid="open-character-style-manager-item"
+                    onClick={() => docResources.openNamedStyleDialog?.('character', characterStyleName ?? undefined)}
+                  >
+                    문자 스타일 관리...
+                  </DropdownMenuItem>
+                </DropdownMenuContent>
+              </DropdownMenu>
+            )}
             {/* 크기 */}
             <Tooltip>
               <TooltipTrigger
@@ -679,24 +786,12 @@ const TextStyleRibbonGroupImpl = ({
             )}
           />
           <DropdownMenuContent align="start" side="bottom">
-            {showNullOption && (
-              <DropdownMenuItem onClick={() => handleTextStyleChange('color', null)}>
-                <span className="inline-block size-4 border border-dashed border-border" />
-                <span>없음</span>
-              </DropdownMenuItem>
-            )}
-            {colorOptions.map((c) => (
-              <DropdownMenuItem
-                key={c.name}
-                onClick={() => handleTextStyleChange('color', c.name)}
-              >
-                <span
-                  className="inline-block size-4 border border-border"
-                  style={{ backgroundColor: cmykToHex(c.cyan, c.magenta, c.yellow, c.black) }}
-                />
-                <span>{c.name}</span>
-              </DropdownMenuItem>
-            ))}
+            <RibbonColorMenuItems
+              colorOptions={colorOptions}
+              {...(showNullOption && { onClearColor: () => handleTextStyleChange('color', null) })}
+              onSelectColor={(name) => handleTextStyleChange('color', name)}
+              managerTestId="open-cmyk-swatch-manager-item"
+            />
           </DropdownMenuContent>
         </DropdownMenu>
       </RibbonGroup>

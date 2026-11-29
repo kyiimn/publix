@@ -2,6 +2,8 @@ import {
   genUUID,
   normalizeDocumentData,
   type DocumentData,
+  type PageData,
+  type StoryData,
   type LayoutDocumentElement,
   type FrameData,
   type FrameRole,
@@ -10,11 +12,13 @@ import {
   type FramePosition,
   type TextFrameData,
   type TextData,
+  type ParagraphBlockStyle,
   type ImageData,
   type InsertMode,
   type EditModeState,
   type LayoutEditModeInput,
   type TableData,
+  type BorderFace,
   type TextStyle,
   type ParagraphStyle,
   type NamedStyleDefinition,
@@ -36,6 +40,7 @@ import {
 } from '../frame/column-setting';
 import { DEFAULT_TEXT_STYLE_SETTING, DEFAULT_PARAGRAPH_STYLE_SETTING, type TextStyleSetting, type ParagraphStyleSetting } from '../text-style/text-style';
 import type { ToolbarMode } from '../toolbar/editor-mode-toolbar';
+import type { RibbonStylePresetOption } from '../ribbon/shared';
 import { normalizeTextWrapOffset, type PartialFrameStyle, type PartialImageStyle, type TextWrapOffset, type PartialTdStyle } from '../dialog';
 import { type LayoutEditorRole, PROTECTED_ROLES } from '../frame/frame-role';
 
@@ -515,6 +520,115 @@ export const applyStyleResources = (
   if (Object.keys(colors).length > 0) result.colors = colors;
   else delete result.colors;
   return result;
+};
+
+/**
+ * 문서 열기 시점에 문서 내 `styles` 또는 `colors`가 비어 있는(0개) 항목에 한해서만
+ * 어드민(호스트) 기본값을 시드(seed)한다 (document-wins with initial fallback).
+ *
+ * - `data.styles`가 이미 1개 이상이면 문서의 `data.styles`를 그대로 보존한다.
+ * - `data.colors`가 이미 1개 이상이면 문서의 `data.colors`를 그대로 보존한다.
+ * - 비어 있는 항목에 대해 시드할 어드민 값도 비어 있으면 키 자체를 생략한다(omit-when-empty).
+ *
+ * @param data - 원본 문서 데이터 (변이하지 않음)
+ * @param adminStyles - 어드민 명명 스타일 정의 목록
+ * @param adminColors - 어드민 CMYK 색상셋
+ * @returns 조건부 시드가 반영된 새 문서 데이터
+ */
+export const seedStyleResourcesIfMissing = (
+  data: DocumentData,
+  adminStyles: NamedStyleDefinition[],
+  adminColors: CMYKColorSet,
+): DocumentData => {
+  const result: DocumentData = { ...data };
+  const hasDocStyles = Array.isArray(data.styles) && data.styles.length > 0;
+  const hasDocColors = data.colors !== undefined && Object.keys(data.colors).length > 0;
+
+  if (hasDocStyles) {
+    result.styles = data.styles;
+  } else if (adminStyles.length > 0) {
+    result.styles = adminStyles;
+  } else {
+    delete result.styles;
+  }
+
+  if (hasDocColors) {
+    result.colors = data.colors;
+  } else if (Object.keys(adminColors).length > 0) {
+    result.colors = adminColors;
+  } else {
+    delete result.colors;
+  }
+
+  return result;
+};
+
+/**
+ * 문서의 `CMYKColorSet`(0~255)을 UI 컴포넌트용 `ColorOption[]`으로 변환한다.
+ */
+export const cmykColorSetToOptions = (
+  colors: CMYKColorSet | undefined,
+): { name: string; cyan: number; magenta: number; yellow: number; black: number }[] => {
+  if (!colors) return [];
+  return Object.entries(colors).map(([name, cmyk]) => ({
+    name,
+    cyan: cmyk.c,
+    magenta: cmyk.m,
+    yellow: cmyk.y,
+    black: cmyk.k,
+  }));
+};
+
+/**
+ * `ColorOption[]`을 문서 저장용 `CMYKColorSet`(0~255)으로 변환한다.
+ */
+export const colorOptionsToCmykColorSet = (
+  options: readonly { name: string; cyan: number; magenta: number; yellow: number; black: number }[],
+): CMYKColorSet =>
+  Object.fromEntries(
+    options.map((c) => [c.name, { c: c.cyan, m: c.magenta, y: c.yellow, k: c.black }]),
+  );
+
+/**
+ * 어드민 스타일 프리셋(`RibbonStylePresetOption[]`)을 문서 저장용 `NamedStyleDefinition[]`으로 변환한다.
+ */
+export const stylePresetsToDefinitions = (
+  presets: readonly RibbonStylePresetOption[],
+): NamedStyleDefinition[] =>
+  presets.map((p) => ({
+    name: p.name,
+    ...(p.styleType === 'character' && { type: 'character' as const }),
+    ...(p.sort !== undefined && { sort: p.sort }),
+    textStyle: p.textStyle,
+    ...(p.styleType !== 'character' && { paragraphStyle: p.paragraphStyle }),
+  }));
+
+/**
+ * UI 표시용 CMYK 퍼센트(0~100)를 엔진 저장용 바이트(0~255 정수)로 변환한다.
+ */
+export const cmykPercentToByte = (percent: number): number => {
+  const clamped = Math.max(0, Math.min(100, Number.isFinite(percent) ? percent : 0));
+  return Math.round((clamped / 100) * 255);
+};
+
+/**
+ * 엔진 저장용 CMYK 바이트(0~255)를 UI 표시용 퍼센트(0~100 정수)로 변환한다.
+ */
+export const cmykByteToPercent = (byte: number): number => {
+  const clamped = Math.max(0, Math.min(255, Number.isFinite(byte) ? byte : 0));
+  return Math.round((clamped / 255) * 100);
+};
+
+/**
+ * 부분 스타일 객체에서 값이 `undefined`인 키를 제거하고, 남은 키가 없으면 `undefined`를 반환한다.
+ */
+export const sanitizePartialStyle = <T extends Record<string, unknown>>(
+  style: T | undefined,
+): T | undefined => {
+  if (!style) return undefined;
+  const entries = Object.entries(style).filter(([, v]) => v !== undefined);
+  if (entries.length === 0) return undefined;
+  return Object.fromEntries(entries) as T;
 };
 
 /**
@@ -1325,5 +1439,200 @@ export const computeFrameDimensions = (
     pb: pbSet.size === 1 ? (first.paddingBottom ?? 0) : undefined,
     pl: plSet.size === 1 ? (first.paddingLeft ?? 0) : undefined,
     mixedPosition: false,
+  };
+};
+
+type ColorBearingTextStyle = {
+  color?: string;
+  underlineColor?: string;
+  breaklineColor?: string;
+  outlineColor?: string;
+};
+
+const replaceColorRef = (value: string | undefined, fromName: string, toName: string): string | undefined =>
+  value === fromName ? toName : value;
+
+const renameColorInTextStyle = <T extends ColorBearingTextStyle>(
+  style: T | undefined,
+  fromName: string,
+  toName: string,
+): T | undefined => {
+  if (!style) return undefined;
+  const color = replaceColorRef(style.color, fromName, toName);
+  const underlineColor = replaceColorRef(style.underlineColor, fromName, toName);
+  const breaklineColor = replaceColorRef(style.breaklineColor, fromName, toName);
+  const outlineColor = replaceColorRef(style.outlineColor, fromName, toName);
+  if (
+    color === style.color &&
+    underlineColor === style.underlineColor &&
+    breaklineColor === style.breaklineColor &&
+    outlineColor === style.outlineColor
+  ) {
+    return style;
+  }
+  return {
+    ...style,
+    ...(color !== undefined && { color }),
+    ...(underlineColor !== undefined && { underlineColor }),
+    ...(breaklineColor !== undefined && { breaklineColor }),
+    ...(outlineColor !== undefined && { outlineColor }),
+  };
+};
+
+const renameColorInTextContent = (
+  content: TextFrameData['content'] | undefined,
+  fromName: string,
+  toName: string,
+): TextFrameData['content'] | undefined => {
+  if (!Array.isArray(content)) return content;
+  return content.map((run) => {
+    if (typeof run === 'string' || !run.textInlineStyle) return run;
+    const nextInline = renameColorInTextStyle(run.textInlineStyle, fromName, toName);
+    return nextInline === run.textInlineStyle ? run : { ...run, textInlineStyle: nextInline };
+  });
+};
+
+const renameColorInParagraphs = (
+  paragraphs: ParagraphBlockStyle[] | undefined,
+  fromName: string,
+  toName: string,
+): ParagraphBlockStyle[] | undefined => {
+  if (!paragraphs) return undefined;
+  return paragraphs.map((blk) => {
+    if (!blk.textStyle) return blk;
+    const nextText = renameColorInTextStyle(blk.textStyle, fromName, toName);
+    return nextText === blk.textStyle ? blk : { ...blk, textStyle: nextText };
+  });
+};
+
+const renameColorInBorderFaces = (
+  grid: BorderFace[][],
+  fromName: string,
+  toName: string,
+): BorderFace[][] =>
+  grid.map((row) =>
+    row.map((face) => (face.color === fromName ? { ...face, color: toName } : face)),
+  );
+
+const renameColorInTable = (table: TableData, fromName: string, toName: string): TableData => ({
+  ...table,
+  ...(table.borders !== undefined && {
+    borders: {
+      h: renameColorInBorderFaces(table.borders.h, fromName, toName),
+      v: renameColorInBorderFaces(table.borders.v, fromName, toName),
+    },
+  }),
+  ...(table.children !== undefined && {
+    children: table.children.map((row) => ({
+      ...row,
+      children: row.children.map((td) => ({
+        ...td,
+        ...(td.backgroundColor !== undefined && {
+          backgroundColor: replaceColorRef(td.backgroundColor, fromName, toName),
+        }),
+        ...(td.diagonalColor !== undefined && {
+          diagonalColor: replaceColorRef(td.diagonalColor, fromName, toName),
+        }),
+        children: td.children.map((child) => renameColorInFrame(child, fromName, toName)),
+      })),
+    })),
+  }),
+});
+
+const renameColorInFrame = (frame: FrameData, fromName: string, toName: string): FrameData => {
+  let nextChildren = frame.children;
+  if (Array.isArray(nextChildren)) {
+    nextChildren = nextChildren.map((child) => renameColorInFrame(child, fromName, toName));
+  } else if (nextChildren?.type === 'text-frame') {
+    const nextTextStyle = renameColorInTextStyle(nextChildren.textStyle, fromName, toName);
+    const nextParagraphs = renameColorInParagraphs(nextChildren.paragraphs, fromName, toName);
+    const nextContent = renameColorInTextContent(nextChildren.content, fromName, toName);
+    nextChildren = {
+      ...nextChildren,
+      ...(nextTextStyle !== undefined && { textStyle: nextTextStyle }),
+      ...(nextParagraphs !== undefined && { paragraphs: nextParagraphs }),
+      ...(nextContent !== undefined && { content: nextContent }),
+    };
+  } else if (nextChildren?.type === 'table') {
+    nextChildren = renameColorInTable(nextChildren, fromName, toName);
+  }
+  return {
+    ...frame,
+    ...(frame.backgroundColor !== undefined && {
+      backgroundColor: replaceColorRef(frame.backgroundColor, fromName, toName),
+    }),
+    ...(frame.borderColor !== undefined && {
+      borderColor: replaceColorRef(frame.borderColor, fromName, toName),
+    }),
+    ...(nextChildren !== undefined && { children: nextChildren }),
+  };
+};
+
+const renameColorInStories = (
+  stories: StoryData[] | undefined,
+  fromName: string,
+  toName: string,
+): StoryData[] | undefined =>
+  stories?.map((story) => {
+    const nextContent = renameColorInTextContent(story.content, fromName, toName);
+    const nextParagraphs = renameColorInParagraphs(story.paragraphs, fromName, toName);
+    return {
+      ...story,
+      ...(nextContent !== undefined && { content: nextContent }),
+      ...(nextParagraphs !== undefined && { paragraphs: nextParagraphs }),
+    };
+  });
+
+const renameColorInPage = (page: PageData, fromName: string, toName: string): PageData => ({
+  ...page,
+  ...(page.textStyle !== undefined && {
+    textStyle: renameColorInTextStyle(page.textStyle, fromName, toName),
+  }),
+  ...(page.children !== undefined && {
+    children: page.children.map((frame) => renameColorInFrame(frame, fromName, toName)),
+  }),
+  ...(page.stories !== undefined && {
+    stories: renameColorInStories(page.stories, fromName, toName),
+  }),
+});
+
+/**
+ * CMYK 스와치 이름 변경 시 문서 내 모든 색상 참조(`styles`, `textStyle`, 프레임, 표, 스레드)를
+ * 새 이름으로 일괄 치환한다.
+ *
+ * @param doc - 원본 문서 데이터 (변이하지 않음)
+ * @param fromName - 변경 전 색상 이름
+ * @param toName - 변경 후 색상 이름
+ * @returns 참조가 갱신된 새 문서 데이터
+ */
+export const renameColorInDocumentData = (
+  doc: DocumentData,
+  fromName: string,
+  toName: string,
+): DocumentData => {
+  if (!fromName || !toName || fromName === toName) return doc;
+  return {
+    ...doc,
+    ...(doc.textStyle !== undefined && {
+      textStyle: renameColorInTextStyle(doc.textStyle, fromName, toName),
+    }),
+    ...(doc.styles !== undefined && {
+      styles: doc.styles.map((s) => {
+        const nextText = renameColorInTextStyle(s.textStyle, fromName, toName);
+        return nextText === s.textStyle ? s : { ...s, textStyle: nextText };
+      }),
+    }),
+    ...(doc.pages !== undefined && {
+      pages: doc.pages.map((p) => renameColorInPage(p, fromName, toName)),
+    }),
+    ...(doc.masters !== undefined && {
+      masters: doc.masters.map((m) => ({
+        ...m,
+        pages: m.pages.map((p) => renameColorInPage(p, fromName, toName)),
+      })),
+    }),
+    ...(doc.stories !== undefined && {
+      stories: renameColorInStories(doc.stories, fromName, toName),
+    }),
   };
 };

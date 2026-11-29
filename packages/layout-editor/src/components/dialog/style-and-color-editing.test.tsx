@@ -1,0 +1,495 @@
+// @vitest-environment jsdom
+import * as React from 'react';
+import { describe, expect, it, vi, beforeEach, afterEach } from 'vitest';
+import { render, screen, fireEvent, waitFor, cleanup, act } from '@testing-library/react';
+import { TooltipProvider } from '@publix/ui';
+import { CmykSwatchDialog } from './cmyk-swatch-dialog';
+import { NamedStyleDialog } from './named-style-dialog';
+import { TextStyleRibbonGroup } from '../ribbon/text-style-ribbon-group';
+import { LayoutEditor, type LayoutEditorHandle } from '../layout-editor';
+import { FeaturesProvider } from '../features/features-context';
+import { DTP_PROFILE, NEWSPAPER_PROFILE, resolveFeatures } from '../features/features';
+import { DocumentResourcesProvider } from '../../contexts';
+import { UnitProvider } from '../../contexts/unit-context';
+import { EditorResourceRegistry } from '../../lib/editor-resources';
+import { ColorRegistry, FontLoader, LayoutDocumentElement, LayoutFrameElement } from 'layout-element';
+import type { CMYKColorSet, DocumentData, NamedStyleDefinition } from 'layout-element/react';
+
+const renderWithProviders = (
+  ui: React.ReactElement,
+  features = resolveFeatures(DTP_PROFILE),
+  docColors: CMYKColorSet = { K100: { c: 0, m: 0, y: 0, k: 255 } },
+  docStyles: NamedStyleDefinition[] = [{ name: '본문', textStyle: { fontSize: 4 } }],
+): ReturnType<typeof render> => {
+  const colorOptions = Object.entries(docColors).map(([name, c]) => ({
+    name,
+    cyan: c.c,
+    magenta: c.m,
+    yellow: c.y,
+    black: c.k,
+  }));
+  return render(
+    <TooltipProvider>
+      <UnitProvider companyUid="test-company">
+        <FeaturesProvider features={features}>
+          <DocumentResourcesProvider
+            value={{
+              hasDocumentContext: true,
+              colorOptions,
+              colors: docColors,
+              styles: docStyles,
+              openNamedStyleDialog: vi.fn(),
+              openCmykSwatchDialog: vi.fn(),
+            }}
+          >
+            {ui}
+          </DocumentResourcesProvider>
+        </FeaturesProvider>
+      </UnitProvider>
+    </TooltipProvider>,
+  );
+};
+
+describe('WU-4/5: In-app NamedStyle & CMYK Swatch Editing + Feature Gating', () => {
+  afterEach(() => {
+    cleanup();
+  });
+
+  beforeEach(() => {
+    EditorResourceRegistry.register({
+      loadFonts: async () => [{ name: 'Noto Sans KR' }],
+      loadColors: async () => [{ name: 'AdminBlack', cyan: 0, magenta: 0, yellow: 0, black: 255 }],
+      loadStylePresets: async () => [
+        {
+          uid: 'p1',
+          name: '어드민본문',
+          styleType: 'paragraph',
+          sort: 1,
+          textStyle: { fontSize: 5 },
+          paragraphStyle: { textAlign: 'left' },
+        },
+      ],
+    });
+  });
+
+  it('CmykSwatchDialog creates/deletes swatches (0~100% -> 0~255), rejects "default", and does NOT auto-reload admin on 0 swatches', async () => {
+    const loadColorsSpy = vi.spyOn(EditorResourceRegistry, 'loadColors');
+    const onColorsChange = vi.fn();
+
+    const { rerender } = renderWithProviders(
+      <CmykSwatchDialog
+        open={true}
+        onOpenChange={() => {}}
+        colors={{ K100: { c: 0, m: 0, y: 0, k: 255 } }}
+        onColorsChange={onColorsChange}
+      />,
+    );
+
+    // 0. Swatch list renders CMYK percentage summary badge
+    expect(screen.getByText('C 0% · M 0% · Y 0% · K 100%')).not.toBeNull();
+
+    // 1. Delete the only swatch -> becomes 0 swatches, must NOT call loadColors automatically
+    fireEvent.click(screen.getByTestId('cmyk-swatch-delete-K100'));
+    expect(onColorsChange).toHaveBeenCalledWith({});
+    expect(loadColorsSpy).not.toHaveBeenCalled();
+
+    // Rerender with 0 swatches -> still no auto-load
+    rerender(
+      <TooltipProvider>
+        <UnitProvider companyUid="test-company">
+          <FeaturesProvider features={resolveFeatures(DTP_PROFILE)}>
+            <DocumentResourcesProvider
+              value={{ hasDocumentContext: true, colorOptions: [], colors: {}, styles: [] }}
+            >
+              <CmykSwatchDialog
+                open={true}
+                onOpenChange={() => {}}
+                colors={{}}
+                onColorsChange={onColorsChange}
+              />
+            </DocumentResourcesProvider>
+          </FeaturesProvider>
+        </UnitProvider>
+      </TooltipProvider>,
+    );
+    expect(loadColorsSpy).not.toHaveBeenCalled();
+
+    // 2. Reject reserved name 'default'
+    fireEvent.click(screen.getByTestId('cmyk-swatch-new-btn'));
+    fireEvent.change(screen.getByTestId('cmyk-swatch-name-input'), { target: { value: 'default' } });
+    fireEvent.click(screen.getByTestId('cmyk-swatch-save-btn'));
+    expect(screen.getByTestId('cmyk-swatch-error').textContent).toContain('default');
+
+    // 3. Create valid CMYK swatch (C:100%, M:50%, Y:0%, K:0% -> 255, 128, 0, 0)
+    fireEvent.change(screen.getByTestId('cmyk-swatch-name-input'), { target: { value: 'BrandBlue' } });
+    fireEvent.change(screen.getByTestId('cmyk-input-c'), { target: { value: '100' } });
+    fireEvent.change(screen.getByTestId('cmyk-input-m'), { target: { value: '50' } });
+    fireEvent.change(screen.getByTestId('cmyk-input-y'), { target: { value: '0' } });
+    fireEvent.change(screen.getByTestId('cmyk-input-k'), { target: { value: '0' } });
+    fireEvent.click(screen.getByTestId('cmyk-swatch-save-btn'));
+    expect(onColorsChange).toHaveBeenLastCalledWith({
+      BrandBlue: { c: 255, m: 128, y: 0, k: 0 },
+    }, undefined);
+
+    // 3.5 Rename existing swatch -> passes renamed { from, to }
+    fireEvent.change(screen.getByTestId('cmyk-swatch-name-input'), { target: { value: 'OceanBlue' } });
+    fireEvent.click(screen.getByTestId('cmyk-swatch-save-btn'));
+    expect(onColorsChange).toHaveBeenLastCalledWith(
+      { OceanBlue: { c: 255, m: 128, y: 0, k: 0 } },
+      { from: 'BrandBlue', to: 'OceanBlue' },
+    );
+
+    // 4. Explicit "어드민 기본값 불러오기" button triggers loadColors
+    fireEvent.click(screen.getByTestId('cmyk-swatch-load-admin-btn'));
+    await waitFor(() => {
+      expect(loadColorsSpy).toHaveBeenCalledTimes(1);
+      expect(onColorsChange).toHaveBeenLastCalledWith({
+        AdminBlack: { c: 0, m: 0, y: 0, k: 255 },
+      });
+    });
+  });
+
+  it('NamedStyleDialog creates/deletes styles, keeps 0 styles without auto-reloading, and supports explicit admin sync', async () => {
+    const loadPresetsSpy = vi.spyOn(EditorResourceRegistry, 'loadStylePresets');
+    const onStylesChange = vi.fn();
+
+    renderWithProviders(
+      <NamedStyleDialog
+        open={true}
+        onOpenChange={() => {}}
+        styles={[{ name: '본문', textStyle: { fontSize: 4 } }]}
+        onStylesChange={onStylesChange}
+      />,
+    );
+
+    // Delete the only style -> 0 styles, must NOT auto-reload admin
+    fireEvent.click(screen.getByTestId('named-style-delete-btn'));
+    expect(onStylesChange).toHaveBeenCalledWith([]);
+    expect(loadPresetsSpy).not.toHaveBeenCalled();
+
+    // Create a new style
+    fireEvent.click(screen.getByTestId('named-style-create-btn'));
+    fireEvent.change(screen.getByTestId('named-style-name-input'), { target: { value: '소제목' } });
+    fireEvent.click(screen.getByTestId('named-style-save-btn'));
+    expect(onStylesChange).toHaveBeenLastCalledWith([
+      { name: '본문', textStyle: { fontSize: 4 } },
+      { name: '소제목' },
+    ]);
+
+    // Explicit admin sync button
+    fireEvent.click(screen.getByTestId('named-style-load-admin-btn'));
+    await waitFor(() => {
+      expect(loadPresetsSpy).toHaveBeenCalledTimes(1);
+      expect(onStylesChange).toHaveBeenLastCalledWith([
+        {
+          name: '어드민본문',
+          sort: 1,
+          textStyle: { fontSize: 5 },
+          paragraphStyle: { textAlign: 'left' },
+        },
+      ]);
+    });
+  });
+
+  it('Gates style & color editing actions by features.styleAndColorEditing (NEWSPAPER_PROFILE vs DTP_PROFILE)', async () => {
+    const baseProps = {
+      textStyle: { fontSize: 4 },
+      onTextStyleChange: vi.fn(),
+      paragraphStyle: { textAlign: 'left' as const },
+      onParagraphStyleChange: vi.fn(),
+      textFrameFrameCount: 1,
+      selectionKey: 'sel-1',
+      fontOptions: [{ name: 'Noto Sans KR' }],
+      colorOptions: [{ name: 'K100', cyan: 0, magenta: 0, yellow: 0, black: 255 }],
+      styleOptions: [{ value: '본문', label: '본문' }],
+      styleName: '본문',
+      styleNameMixed: false,
+      styleNameOverride: true,
+      onStyleNameChange: vi.fn(),
+      characterStyleOptions: [{ value: '강조', label: '강조' }],
+      characterStyleName: '강조',
+      characterStyleNameMixed: false,
+      characterStyleNameOverride: true,
+      characterStyleDisabled: false,
+      onCharacterStyleNameChange: vi.fn(),
+      onClearParagraphOverrides: vi.fn(),
+      onRedefineParagraphStyle: vi.fn(),
+      onClearCharacterOverrides: vi.fn(),
+      onRedefineCharacterStyle: vi.fn(),
+    };
+
+    const { unmount } = renderWithProviders(
+      <TextStyleRibbonGroup {...baseProps} />,
+      resolveFeatures(NEWSPAPER_PROFILE),
+    );
+    expect(screen.queryByTestId('paragraph-style-actions-trigger')).toBeNull();
+    expect(screen.queryByTestId('character-style-actions-trigger')).toBeNull();
+    unmount();
+
+    renderWithProviders(
+      <TextStyleRibbonGroup {...baseProps} colorOptions={[]} />,
+      resolveFeatures(DTP_PROFILE),
+    );
+    expect(screen.getByTestId('paragraph-style-actions-trigger')).not.toBeNull();
+    expect(screen.getByTestId('character-style-actions-trigger')).not.toBeNull();
+
+    // 문단 스타일 옵션 메뉴 클릭 -> Clear Overrides / Redefine Style / 스타일 관리 호출 검증
+    fireEvent.click(screen.getByTestId('paragraph-style-actions-trigger'));
+    await waitFor(() => {
+      expect(screen.getByTestId('clear-paragraph-overrides-item')).not.toBeNull();
+    });
+    fireEvent.click(screen.getByTestId('clear-paragraph-overrides-item'));
+    expect(baseProps.onClearParagraphOverrides).toHaveBeenCalledTimes(1);
+
+    fireEvent.click(screen.getByTestId('paragraph-style-actions-trigger'));
+    await waitFor(() => {
+      expect(screen.getByTestId('redefine-paragraph-style-item')).not.toBeNull();
+    });
+    fireEvent.click(screen.getByTestId('redefine-paragraph-style-item'));
+    expect(baseProps.onRedefineParagraphStyle).toHaveBeenCalledTimes(1);
+
+    // 문자 스타일 옵션 메뉴 클릭 -> Clear Overrides / Redefine Style 호출 검증
+    fireEvent.click(screen.getByTestId('character-style-actions-trigger'));
+    await waitFor(() => {
+      expect(screen.getByTestId('clear-character-overrides-item')).not.toBeNull();
+    });
+    fireEvent.click(screen.getByTestId('clear-character-overrides-item'));
+    expect(baseProps.onClearCharacterOverrides).toHaveBeenCalledTimes(1);
+
+    fireEvent.click(screen.getByTestId('character-style-actions-trigger'));
+    await waitFor(() => {
+      expect(screen.getByTestId('redefine-character-style-item')).not.toBeNull();
+    });
+    fireEvent.click(screen.getByTestId('redefine-character-style-item'));
+    expect(baseProps.onRedefineCharacterStyle).toHaveBeenCalledTimes(1);
+
+    // 색상 0개일 때 글자색 드롭다운 열림 + 안내 문구 + 색상 관리 메뉴 검증
+    fireEvent.click(screen.getByText('글자색'));
+    await waitFor(() => {
+      expect(screen.getByText('등록된 색상이 없습니다')).not.toBeNull();
+      expect(screen.getByTestId('open-cmyk-swatch-manager-item')).not.toBeNull();
+    });
+  });
+
+  it('NamedStyleDialog supports duplicate, rename propagating basedOn, and character tab', () => {
+    const onStylesChange = vi.fn();
+    renderWithProviders(
+      <NamedStyleDialog
+        open={true}
+        onOpenChange={() => {}}
+        styles={[
+          { name: '본문', textStyle: { fontSize: 4 } },
+          { name: '인용', basedOn: '본문', textStyle: { fontSize: 3.5 } },
+          { name: '강조', type: 'character', textStyle: { fontWeight: 700 } },
+        ]}
+        onStylesChange={onStylesChange}
+      />,
+    );
+
+    // 복제 동작
+    fireEvent.click(screen.getByTestId('named-style-duplicate-btn'));
+    expect(onStylesChange).toHaveBeenLastCalledWith(
+      expect.arrayContaining([
+        expect.objectContaining({ name: '본문 사본', textStyle: { fontSize: 4 } }),
+      ]),
+    );
+
+    // '본문' 이름 변경 -> 자식 '인용'의 basedOn도 함께 갱신됨
+    fireEvent.click(screen.getByTestId('named-style-item-본문'));
+    fireEvent.change(screen.getByTestId('named-style-name-input'), { target: { value: '기본본문' } });
+    fireEvent.click(screen.getByTestId('named-style-save-btn'));
+    expect(onStylesChange).toHaveBeenLastCalledWith([
+      { name: '기본본문', textStyle: { fontSize: 4 } },
+      { name: '인용', basedOn: '기본본문', textStyle: { fontSize: 3.5 } },
+      { name: '강조', type: 'character', textStyle: { fontWeight: 700 } },
+    ]);
+
+    // 문자 스타일 탭 전환
+    fireEvent.click(screen.getByTestId('named-style-tab-character'));
+    expect(screen.getByTestId('named-style-item-강조')).not.toBeNull();
+  });
+
+  it('NamedStyleDialog loads fallback colorOptions when mounted standalone without DocumentResourcesProvider', async () => {
+    const loadColorsSpy = vi.spyOn(EditorResourceRegistry, 'loadColors');
+    render(
+      <TooltipProvider>
+        <UnitProvider companyUid="test-company">
+          <NamedStyleDialog
+            open={true}
+            onOpenChange={() => {}}
+            styles={[{ name: '본문', textStyle: { fontSize: 4 } }]}
+            onStylesChange={vi.fn()}
+          />
+        </UnitProvider>
+      </TooltipProvider>,
+    );
+    await waitFor(() => {
+      expect(loadColorsSpy).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  it('LayoutEditor E2E: Redefine Style updates document styles, clears local overrides, and reverts atomically with single Ctrl+Z', async () => {
+    const fl = FontLoader.getInstance();
+    vi.spyOn(fl, 'ready', 'get').mockReturnValue(true);
+    vi.spyOn(fl, 'init').mockResolvedValue([]);
+    vi.spyOn(fl, 'getParsedFont').mockReturnValue(null);
+    vi.spyOn(fl, 'getFontFamily').mockReturnValue('sans-serif');
+    const cr = ColorRegistry.getInstance();
+    vi.spyOn(cr, 'ready', 'get').mockReturnValue(true);
+    vi.spyOn(cr, 'init').mockResolvedValue([]);
+    vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null);
+    globalThis.IntersectionObserver = class {
+      readonly root = null;
+      readonly rootMargin = '';
+      readonly thresholds: ReadonlyArray<number> = [];
+      observe = (): void => {};
+      unobserve = (): void => {};
+      disconnect = (): void => {};
+      takeRecords = (): IntersectionObserverEntry[] => [];
+    } as unknown as typeof IntersectionObserver;
+    globalThis.ResizeObserver = class {
+      observe = (): void => {};
+      unobserve = (): void => {};
+      disconnect = (): void => {};
+    } as unknown as typeof ResizeObserver;
+    vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(
+      () => new DOMRect(0, 0, 400, 600),
+    );
+
+    const initialDoc: DocumentData = {
+      width: 210,
+      height: 297,
+      columns: 2,
+      gap: 5,
+      paragraphStyle: { lineGap: 1.25 },
+      textStyle: { fontFamily: 'sans-serif', fontSize: 4 },
+      styles: [
+        {
+          name: '본문',
+          type: 'paragraph',
+          textStyle: { fontSize: 4, color: 'K100' },
+          paragraphStyle: { textAlign: 'left' },
+        },
+      ],
+      colors: {
+        K100: { c: 0, m: 0, y: 0, k: 255 },
+      },
+      pages: [
+        {
+          id: 'p1',
+          width: 210,
+          height: 297,
+          columns: 2,
+          gap: 5,
+          paddingTop: 15,
+          paddingRight: 15,
+          paddingBottom: 15,
+          paddingLeft: 15,
+          paragraphStyle: { lineGap: 1.25 },
+          textStyle: { fontFamily: 'sans-serif', fontSize: 4 },
+          children: [
+            {
+              id: 'frame-1',
+              type: 'frame',
+              position: 'absolute',
+              left: 15,
+              top: 15,
+              width: 100,
+              height: 40,
+              zIndex: 0,
+              children: {
+                id: 'tf-1',
+                type: 'text-frame',
+                styleName: '본문',
+                textStyle: { fontSize: 10 },
+                paragraphStyle: { textAlign: 'center' },
+                content: 'Hello',
+              },
+            },
+          ],
+        },
+      ],
+    };
+
+    const editorRef = React.createRef<LayoutEditorHandle>();
+    const { container } = render(
+      <UnitProvider companyUid="test-company">
+        <LayoutEditor ref={editorRef} initialPageData={initialDoc} webMcpEnabled={false} />
+      </UnitProvider>,
+    );
+
+    const docEl = await waitFor(() => {
+      const el = container.querySelector<LayoutDocumentElement>('x-layout-document');
+      expect(el).toBeTruthy();
+      expect(el!.editManager).toBeTruthy();
+      return el!;
+    }, { timeout: 15000 });
+
+    const frame1 = await waitFor(() => {
+      const f = docEl.querySelector<LayoutFrameElement>('#frame-1');
+      expect(f).toBeTruthy();
+      return f!;
+    }, { timeout: 15000 });
+
+    act(() => {
+      docEl.editManager!.layoutEditMode = { type: 'move' };
+      docEl.editManager!.selectLayout([frame1]);
+    });
+
+    const beforeData = editorRef.current?.getPageData();
+    const beforeTf = beforeData?.pages?.[0]?.children?.[0]?.children as {
+      textStyle?: Record<string, unknown>;
+      paragraphStyle?: Record<string, unknown>;
+    };
+    expect(beforeTf.textStyle).toEqual({ fontSize: 10 });
+
+    fireEvent.click(screen.getByRole('tab', { name: '텍스트' }));
+
+    await waitFor(() => {
+      expect(screen.getByTestId('paragraph-style-actions-trigger')).not.toBeNull();
+    });
+
+    fireEvent.click(screen.getByTestId('paragraph-style-actions-trigger'));
+    await waitFor(() => {
+      const item = screen.getByTestId('redefine-paragraph-style-item');
+      expect(item.getAttribute('aria-disabled')).not.toBe('true');
+    });
+
+    fireEvent.click(screen.getByTestId('redefine-paragraph-style-item'));
+
+    await waitFor(() => {
+      const data = editorRef.current?.getPageData();
+      const bodyStyle = data?.styles?.find((s) => s.name === '본문');
+      expect(bodyStyle?.textStyle).toEqual({ fontSize: 10, color: 'K100' });
+      expect(bodyStyle?.paragraphStyle).toEqual({ textAlign: 'center' });
+      const tf = data?.pages?.[0]?.children?.[0]?.children as {
+        textStyle?: Record<string, unknown>;
+        paragraphStyle?: Record<string, unknown>;
+      };
+      expect(tf.textStyle ?? {}).toEqual({});
+      expect(tf.paragraphStyle ?? {}).toEqual({});
+    });
+
+    // 단일 Ctrl+Z로 스타일 정의와 로컬 오버라이드가 동시에 원복되어야 한다
+    await act(async () => {
+      fireEvent.keyDown(window, { key: 'z', ctrlKey: true });
+      await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+    });
+
+    await waitFor(() => {
+      const data = editorRef.current?.getPageData();
+      const bodyStyle = data?.styles?.find((s) => s.name === '본문');
+      expect(bodyStyle?.textStyle).toEqual({ fontSize: 4, color: 'K100' });
+      expect(bodyStyle?.paragraphStyle).toEqual({ textAlign: 'left' });
+      const tf = data?.pages?.[0]?.children?.[0]?.children as {
+        textStyle?: Record<string, unknown>;
+        paragraphStyle?: Record<string, unknown>;
+      };
+      expect(tf.textStyle).toEqual({ fontSize: 10 });
+      expect(tf.paragraphStyle).toEqual({ textAlign: 'center' });
+    });
+
+    vi.restoreAllMocks();
+    EditorResourceRegistry.reset();
+  });
+});

@@ -6,6 +6,12 @@ import {
   stripRoleForcedLocks,
   recomputeSelectionStyleName,
   applyStyleResources,
+  seedStyleResourcesIfMissing,
+  cmykColorSetToOptions,
+  colorOptionsToCmykColorSet,
+  cmykPercentToByte,
+  cmykByteToPercent,
+  renameColorInDocumentData,
   normalizeStyleNameForMatch,
   styleNamesEqual,
   computeSelectionFrameStyle,
@@ -361,6 +367,67 @@ describe('applyStyleResources — host-wins 전면 교체 (T8)', () => {
   });
 });
 
+describe('seedStyleResourcesIfMissing & CMYK conversion utils', () => {
+  const makeDoc = (overrides: Partial<DocumentData> = {}): DocumentData => ({
+    width: 210,
+    height: 297,
+    columns: 2,
+    gap: 5,
+    paragraphStyle: {},
+    textStyle: {},
+    pages: [],
+    ...overrides,
+  });
+
+  const adminStyles = [{ name: '어드민본문', textStyle: { fontSize: 4 } }];
+  const adminColors = { K100: { c: 0, m: 0, y: 0, k: 255 } };
+
+  it('styles/colors가 모두 없을 때만 어드민 값으로 시드한다', () => {
+    const seeded = seedStyleResourcesIfMissing(makeDoc(), adminStyles, adminColors);
+    expect(seeded.styles).toEqual(adminStyles);
+    expect(seeded.colors).toEqual(adminColors);
+  });
+
+  it('styles만 있고 colors가 없으면 styles는 보존하고 colors만 시드한다', () => {
+    const docStyles = [{ name: '문서스타일', textStyle: { fontSize: 6 } }];
+    const seeded = seedStyleResourcesIfMissing(makeDoc({ styles: docStyles }), adminStyles, adminColors);
+    expect(seeded.styles).toEqual(docStyles);
+    expect(seeded.colors).toEqual(adminColors);
+  });
+
+  it('colors만 있고 styles가 없으면 colors는 보존하고 styles만 시드한다', () => {
+    const docColors = { brand: { c: 255, m: 0, y: 0, k: 0 } };
+    const seeded = seedStyleResourcesIfMissing(makeDoc({ colors: docColors }), adminStyles, adminColors);
+    expect(seeded.styles).toEqual(adminStyles);
+    expect(seeded.colors).toEqual(docColors);
+  });
+
+  it('styles: [] / colors: {} (0개)일 때 열기 시점에서 어드민 값을 시드한다', () => {
+    const seeded = seedStyleResourcesIfMissing(makeDoc({ styles: [], colors: {} }), adminStyles, adminColors);
+    expect(seeded.styles).toEqual(adminStyles);
+    expect(seeded.colors).toEqual(adminColors);
+  });
+
+  it('문서와 어드민 모두 비어 있으면 키를 생략한다 (byte-identity)', () => {
+    const seeded = seedStyleResourcesIfMissing(makeDoc(), [], {});
+    expect('styles' in seeded).toBe(false);
+    expect('colors' in seeded).toBe(false);
+  });
+
+  it('CMYK 0~100% <-> 0~255 왕복 변환 및 ColorOption 변환이 정확하다', () => {
+    expect(cmykPercentToByte(0)).toBe(0);
+    expect(cmykPercentToByte(100)).toBe(255);
+    expect(cmykPercentToByte(50)).toBe(128);
+    expect(cmykByteToPercent(0)).toBe(0);
+    expect(cmykByteToPercent(255)).toBe(100);
+    expect(cmykByteToPercent(128)).toBe(50);
+
+    const opts = cmykColorSetToOptions(adminColors);
+    expect(opts).toEqual([{ name: 'K100', cyan: 0, magenta: 0, yellow: 0, black: 255 }]);
+    expect(colorOptionsToCmykColorSet(opts)).toEqual(adminColors);
+  });
+});
+
 describe('styleNamesEqual — §7.5 이름 매칭 정규화', () => {
   it('정확 일치', () => {
     expect(styleNamesEqual('본문', '본문')).toBe(true);
@@ -416,5 +483,124 @@ describe('applyPopoverFrameStyle borderRadius', () => {
     const frame = new LayoutFrameElement();
     applyPopoverFrameStyle([frame], { borderRadius: 5 });
     expect(frame.borderRadius).toBe(5);
+  });
+});
+
+describe('renameColorInDocumentData', () => {
+  it('propagates renamed color across styles, frames, inline runs, tables, and stories', () => {
+    const doc: DocumentData = {
+      width: 210,
+      height: 297,
+      columns: 2,
+      gap: 5,
+      paragraphStyle: { lineGap: 1.25 },
+      textStyle: { fontFamily: 'sans-serif', fontSize: 4, color: 'oldColor', underlineColor: 'oldColor' },
+      styles: [
+        { name: '본문', textStyle: { color: 'oldColor', outlineColor: 'keepColor' } },
+      ],
+      stories: [
+        {
+          id: 'story-1',
+          content: [{ content: 'Thread', textInlineStyle: { color: 'oldColor' } }],
+          paragraphs: [{ textStyle: { breaklineColor: 'oldColor' } }],
+        },
+      ],
+      pages: [
+        {
+          id: 'p1',
+          width: 210,
+          height: 297,
+          columns: 2,
+          gap: 5,
+          paddingTop: 15,
+          paddingRight: 15,
+          paddingBottom: 15,
+          paddingLeft: 15,
+          paragraphStyle: {},
+          textStyle: { color: 'oldColor' },
+          children: [
+            {
+              id: 'f1',
+              type: 'frame',
+              position: 'absolute',
+              left: 0,
+              top: 0,
+              width: 50,
+              height: 50,
+              zIndex: 0,
+              backgroundColor: 'oldColor',
+              borderColor: 'keepColor',
+              children: {
+                id: 'tf1',
+                type: 'text-frame',
+                textStyle: { color: 'oldColor' },
+                paragraphs: [{ textStyle: { underlineColor: 'oldColor' } }],
+                content: [{ content: 'Hi', textInlineStyle: { color: 'oldColor' } }],
+              },
+            },
+            {
+              id: 'f2',
+              type: 'frame',
+              position: 'absolute',
+              left: 60,
+              top: 0,
+              width: 50,
+              height: 50,
+              zIndex: 0,
+              children: {
+                id: 'tbl1',
+                type: 'table',
+                borders: {
+                  h: [[{ width: 0.2, color: 'oldColor', style: 'solid' }]],
+                  v: [[{ width: 0.2, color: 'keepColor', style: 'solid' }]],
+                },
+                children: [
+                  {
+                    type: 'tr',
+                    height: 10,
+                    children: [
+                      {
+                        type: 'td',
+                        backgroundColor: 'oldColor',
+                        diagonalColor: 'oldColor',
+                        children: [],
+                      },
+                    ],
+                  },
+                ],
+              },
+            },
+          ],
+        },
+      ],
+    };
+
+    const renamed = renameColorInDocumentData(doc, 'oldColor', 'newColor');
+    expect(renamed.textStyle?.color).toBe('newColor');
+    expect(renamed.textStyle?.underlineColor).toBe('newColor');
+    expect(renamed.styles?.[0]?.textStyle?.color).toBe('newColor');
+    expect(renamed.styles?.[0]?.textStyle?.outlineColor).toBe('keepColor');
+    expect(renamed.stories?.[0]?.paragraphs?.[0]?.textStyle?.breaklineColor).toBe('newColor');
+    const storyRun = renamed.stories?.[0]?.content?.[0];
+    expect(typeof storyRun !== 'string' && storyRun?.textInlineStyle?.color).toBe('newColor');
+    const page = renamed.pages?.[0];
+    expect(page?.textStyle?.color).toBe('newColor');
+    const f1 = page?.children?.[0];
+    expect(f1?.backgroundColor).toBe('newColor');
+    expect(f1?.borderColor).toBe('keepColor');
+    if (f1?.children && !Array.isArray(f1.children) && f1.children.type === 'text-frame') {
+      expect(f1.children.textStyle?.color).toBe('newColor');
+      expect(f1.children.paragraphs?.[0]?.textStyle?.underlineColor).toBe('newColor');
+      const run = Array.isArray(f1.children.content) ? f1.children.content[0] : undefined;
+      expect(typeof run !== 'string' && run?.textInlineStyle?.color).toBe('newColor');
+    }
+    const f2 = page?.children?.[1];
+    if (f2?.children && !Array.isArray(f2.children) && f2.children.type === 'table') {
+      expect(f2.children.borders?.h?.[0]?.[0]?.color).toBe('newColor');
+      expect(f2.children.borders?.v?.[0]?.[0]?.color).toBe('keepColor');
+      const td = f2.children.children?.[0]?.children?.[0];
+      expect(td?.backgroundColor).toBe('newColor');
+      expect(td?.diagonalColor).toBe('newColor');
+    }
   });
 });

@@ -796,6 +796,7 @@ function AdEditorPage(): React.ReactElement {
                         initialEditorMetadata={editorMetadata}
                         panels={adEditorPanels}
                         defaultSidebarTab={adEditorDefaultTab}
+                        features={{ styleAndColorEditing: process.env.NODE_ENV !== 'production' }}
                       />
                     </PageInfoProvider>
                   </div>

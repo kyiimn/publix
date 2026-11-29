@@ -41,6 +41,7 @@ import {
 } from '../../icons';
 import type { ZIndexOrder } from 'layout-element';
 import { type RibbonColorOption, getColorHex } from './shared';
+import { RibbonColorMenuItems } from './ribbon-color-menu-items';
 import { AlignRibbonGroup } from './align-ribbon-group';
 import { type PartialFrameStyle, type FrameStyle, toBulkRadius } from '../dialog';
 import type { FrameDimensions } from '../util/layout-editor-utils';
@@ -344,30 +345,17 @@ const FrameRibbonGroupImpl = ({
             )}
           />
           <DropdownMenuContent align="start" side="bottom">
-            <DropdownMenuItem
-              onClick={() => {
+            <RibbonColorMenuItems
+              colorOptions={colorOptions}
+              onClearColor={() => {
                 setBrushColor(null);
                 onFrameStyleChange({ borderColor: undefined });
               }}
-            >
-              <span className="inline-block size-4 border border-dashed border-border" />
-              <span>없음</span>
-            </DropdownMenuItem>
-            {colorOptions.map((c) => (
-              <DropdownMenuItem
-                key={c.name}
-                onClick={() => {
-                  setBrushColor(c.name);
-                  onFrameStyleChange({ borderColor: c.name });
-                }}
-              >
-                <span
-                  className="inline-block size-4 border border-border"
-                  style={{ backgroundColor: cmykToHex(c.cyan, c.magenta, c.yellow, c.black) }}
-                />
-                <span>{c.name}</span>
-              </DropdownMenuItem>
-            ))}
+              onSelectColor={(name) => {
+                setBrushColor(name);
+                onFrameStyleChange({ borderColor: name });
+              }}
+            />
           </DropdownMenuContent>
         </DropdownMenu>
         <RibbonStack>
@@ -485,30 +473,17 @@ const FrameRibbonGroupImpl = ({
             )}
           />
           <DropdownMenuContent align="start" side="bottom">
-            <DropdownMenuItem
-              onClick={() => {
+            <RibbonColorMenuItems
+              colorOptions={colorOptions}
+              onClearColor={() => {
                 setBgColor(null);
                 onFrameStyleChange({ backgroundColor: undefined, backgroundOpacity: undefined });
               }}
-            >
-              <span className="inline-block size-4 border border-dashed border-border" />
-              <span>없음</span>
-            </DropdownMenuItem>
-            {colorOptions.map((c) => (
-              <DropdownMenuItem
-                key={c.name}
-                onClick={() => {
-                  setBgColor(c.name);
-                  onFrameStyleChange({ backgroundColor: c.name, backgroundOpacity: bgOpacity / 100 });
-                }}
-              >
-                <span
-                  className="inline-block size-4 border border-border"
-                  style={{ backgroundColor: cmykToHex(c.cyan, c.magenta, c.yellow, c.black) }}
-                />
-                <span>{c.name}</span>
-              </DropdownMenuItem>
-            ))}
+              onSelectColor={(name) => {
+                setBgColor(name);
+                onFrameStyleChange({ backgroundColor: name, backgroundOpacity: bgOpacity / 100 });
+              }}
+            />
           </DropdownMenuContent>
         </DropdownMenu>
         <RibbonStack>

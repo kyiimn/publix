@@ -50,6 +50,7 @@ import {
 } from '../frame/table-border-utils';
 import type { PartialTdStyle } from '../dialog';
 import { getColorHex, type RibbonColorOption } from './shared';
+import { RibbonColorMenuItems } from './ribbon-color-menu-items';
 
 const TABLE_BORDER_STYLE_OPTIONS: ReadonlyArray<{ value: FrameBorderStyle; label: string }> = [
   { value: 'solid', label: '실선' },
@@ -232,30 +233,17 @@ const TableRibbonGroupImpl = ({
             )}
           />
           <DropdownMenuContent align="start" side="bottom">
-            <DropdownMenuItem
-              onClick={() => {
+            <RibbonColorMenuItems
+              colorOptions={colorOptions}
+              onClearColor={() => {
                 onBrushColorChange(null);
                 onTdStyleChange({ borderTopColor: undefined, borderRightColor: undefined, borderBottomColor: undefined, borderLeftColor: undefined });
               }}
-            >
-              <span className="inline-block size-4 border border-dashed border-border" />
-              <span>없음</span>
-            </DropdownMenuItem>
-            {colorOptions.map((c) => (
-              <DropdownMenuItem
-                key={c.name}
-                onClick={() => {
-                  onBrushColorChange(c.name);
-                  onTdStyleChange({ borderTopColor: c.name, borderRightColor: c.name, borderBottomColor: c.name, borderLeftColor: c.name });
-                }}
-              >
-                <span
-                  className="inline-block size-4 border border-border"
-                  style={{ backgroundColor: cmykToHex(c.cyan, c.magenta, c.yellow, c.black) }}
-                />
-                <span>{c.name}</span>
-              </DropdownMenuItem>
-            ))}
+              onSelectColor={(name) => {
+                onBrushColorChange(name);
+                onTdStyleChange({ borderTopColor: name, borderRightColor: name, borderBottomColor: name, borderLeftColor: name });
+              }}
+            />
           </DropdownMenuContent>
         </DropdownMenu>
         <RibbonStack>
@@ -347,22 +335,11 @@ const TableRibbonGroupImpl = ({
             )}
           />
           <DropdownMenuContent align="start" side="bottom">
-            <DropdownMenuItem onClick={() => onTdStyleChange({ backgroundColor: undefined })}>
-              <span className="inline-block size-4 border border-dashed border-border" />
-              <span>없음</span>
-            </DropdownMenuItem>
-            {colorOptions.map((c) => (
-              <DropdownMenuItem
-                key={c.name}
-                onClick={() => onTdStyleChange({ backgroundColor: c.name })}
-              >
-                <span
-                  className="inline-block size-4 border border-border"
-                  style={{ backgroundColor: cmykToHex(c.cyan, c.magenta, c.yellow, c.black) }}
-                />
-                <span>{c.name}</span>
-              </DropdownMenuItem>
-            ))}
+            <RibbonColorMenuItems
+              colorOptions={colorOptions}
+              onClearColor={() => onTdStyleChange({ backgroundColor: undefined })}
+              onSelectColor={(name) => onTdStyleChange({ backgroundColor: name })}
+            />
           </DropdownMenuContent>
         </DropdownMenu>
         <RibbonStack>
@@ -450,22 +427,11 @@ const TableRibbonGroupImpl = ({
             )}
           />
           <DropdownMenuContent align="start" side="bottom">
-            <DropdownMenuItem onClick={() => onTdStyleChange({ diagonalColor: undefined })}>
-              <span className="inline-block size-4 border border-dashed border-border" />
-              <span>없음</span>
-            </DropdownMenuItem>
-            {colorOptions.map((c) => (
-              <DropdownMenuItem
-                key={c.name}
-                onClick={() => onTdStyleChange({ diagonalColor: c.name })}
-              >
-                <span
-                  className="inline-block size-4 border border-border"
-                  style={{ backgroundColor: cmykToHex(c.cyan, c.magenta, c.yellow, c.black) }}
-                />
-                <span>{c.name}</span>
-              </DropdownMenuItem>
-            ))}
+            <RibbonColorMenuItems
+              colorOptions={colorOptions}
+              onClearColor={() => onTdStyleChange({ diagonalColor: undefined })}
+              onSelectColor={(name) => onTdStyleChange({ diagonalColor: name })}
+            />
           </DropdownMenuContent>
         </DropdownMenu>
         <RibbonStack>
