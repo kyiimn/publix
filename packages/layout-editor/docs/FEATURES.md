@@ -51,7 +51,7 @@ export const resolveFeatures = (features?: LayoutEditorFeatures): Required<Layou
 | `pages` | 면 추가·제거·순서변경·면번호 진입 UI(리본/컨텍스트 메뉴 버튼) | 해당 상태를 여는 **버튼/메뉴 아이템**만 비노출(다이얼로그 컴포넌트는 잔류) |
 | `crossPageSpan` | 걸침 생성/편집 진입 UI(컨텍스트 메뉴·리본) | 엔진 플래그를 안 읽는 진입 UI만 개별 게이팅 |
 | `bleed` | 면설정/면추가 다이얼로그 bleed 섹션 | `features.bleed === false`면 섹션 비노출. **데이터는 게이트하지 않는다** — 이미 기록된 bleed의 렌더·가이드·인쇄는 그대로 동작 |
-| `styleAndColorEditing` | 리본 문단/문자 스타일 관리·Clear Overrides·Redefine Style·색상(CMYK) 관리 진입점 및 인앱 다이얼로그 | `features.styleAndColorEditing === false`면 진입점 전부 비노출(운영 CTS 리본 UI 동일 유지). 호스트는 개발 모드(`process.env.NODE_ENV !== 'production'`)에서만 활성화 |
+| `styleAndColorEditing` | 리본 문단/문자 스타일 관리·Clear Overrides·Redefine Style·색상 관리 진입점 및 인앱 다이얼로그 | `features.styleAndColorEditing === false`면 진입점 전부 비노출(운영 CTS 리본 UI 동일 유지). 호스트는 개발 모드(`process.env.NODE_ENV !== 'production'`)에서만 활성화 |
 
 **전수 원칙**: 기능 OFF는 "진입점 비노출"로 충분하다(내부 함수·다이얼로그 코드는 잔류).
 단 `bleed`는 **엔진 플래그가 아니라 문서 데이터**다(`crossPageSpan`과 다름) — OFF는 편집

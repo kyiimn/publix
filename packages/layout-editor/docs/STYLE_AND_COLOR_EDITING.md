@@ -18,11 +18,12 @@
 
 2. **편집 중 자동 재주입 금지 (`No Auto-Reload During Editing`)**
    - 문서가 열린 뒤 편집 세션 중에는 스타일/색상이 0개가 되어도 어드민 값을 자동으로 불러오지 않는다.
-   - 기존 `apps/cts/layout`의 `window focus` / `document visibilitychange` 기반 자동 재주입(`reloadStyleResources`)은 제거되었다. 편집 중 어드민 값을 가져오는 유일한 경로는 다이얼로그의 **"어드민 기본값 불러오기"** 버튼뿐이다.
+   - 기존 `apps/cts/layout`의 `window focus` / `document visibilitychange` 기반 자동 재주입(`reloadStyleResources`)은 제거되었다. 편집 중 어드민 값을 가져오는 유일한 경로는 다이얼로그의 명시적 버튼(색상 다이얼로그 `초기화` / 스타일 다이얼로그 `어드민 기본값 불러오기`)뿐이다.
 
 3. **수동 어드민 동기화 (`Explicit Admin Sync`)**
-   - 명명 스타일/CMYK 스와치 다이얼로그의 "어드민 기본값 불러오기"는 각각 `loadStylePresets()` / `loadColors()`를 호출해 현재 문서의 `styles` / `colors`만 갱신한다(다른 리소스는 보존).
-   - 이 액션은 명시적 편집이므로 Undo/Redo 스냅샷(`pushSnapshot`)에 기록되고 `onDirtyChange`를 발화한다.
+   - 명명 스타일 다이얼로그의 "어드민 기본값 불러오기"는 `loadStylePresets()`로 문서 `styles`를 즉시 갱신·커밋한다.
+   - 색상 다이얼로그의 "초기화"는 `loadColors()`로 스테이징을 어드민 색상셋으로 교체하며, 문서 확정은 `저장`에서 수행한다(§7).
+   - 두 액션 모두 명시적 편집이므로 확정 시 Undo/Redo 스냅샷(`pushSnapshot`)에 기록되고 `onDirtyChange`를 발화한다.
 
 4. **문서 색상 단일 소스 (`Single Source of Truth`)**
    - `<LayoutEditor>` 내부의 모든 색상 선택 UI는 어드민 로더를 직접 호출하지 않고 **`pageData.colors`에서 파생된 `colorOptions`를 `DocumentResourcesContext`로 구독**한다(§4).
@@ -32,7 +33,7 @@
    - `DocumentData.colors`는 `0~255` 바이트 스케일의 `CMYKColorSet`(`Record<string, { c; m; y; k }>`)이다. UI는 `0~100%` 정수 퍼센트로 입력·표시하고 저장/표시 시 상호 변환한다(§5).
    - 문서 로드(`LayoutDocumentElement.data` setter), 인앱 수정(`updateStyleResources`), Undo/Redo 복원(`restoreSnapshot`) 모든 경로에서 `ColorRegistry.getInstance().init(colors)`가 문서 색상으로 즉시 동기화된다. 색상 이름은 같고 CMYK 값만 바뀐 경우에도 텍스트 장식선·캔버스·프레임/표 셀 배경·보더가 캐시 없이 즉시 재렌더링된다.
 
-6. **7층 해석 모델에 부합하는 Clear Overrides & Redefine Style** — §7. `NAMED_STYLE.md` §4.2/§9A.1의 7층 우선순위(`① inheritStyle → ② frame styleName → ③ frame textStyle/paragraphStyle → ④ block styleName → ⑤ block paragraphStyle/textStyle → ⑥ run characterStyleName → ⑦ run inlineStyle`)를 그대로 따른다.
+6. **7층 해석 모델에 부합하는 Clear Overrides & Redefine Style** — §8. `NAMED_STYLE.md` §4.2/§9A.1의 7층 우선순위(`① inheritStyle → ② frame styleName → ③ frame textStyle/paragraphStyle → ④ block styleName → ⑤ block paragraphStyle/textStyle → ⑥ run characterStyleName → ⑦ run inlineStyle`)를 그대로 따른다.
 
 7. **직렬화 Byte-Identity 및 `omit-when-empty`**
    - `styles`가 `[]`이거나 `colors`가 `{}`이면 직렬화에서 `styles`/`colors` 키 자체를 생략(`delete`)한다. `NamedStyleDefinition` 내부 `textStyle`/`paragraphStyle`도 `undefined` 필드 키를 제거하고, 전부 비면 키를 생략한다.
@@ -43,7 +44,7 @@
 
 ## 2. 피처 플래그 게이팅
 
-`LayoutEditorFeatures.styleAndColorEditing?: boolean` — 이 값이 `false`면 인앱 스타일/색상 편집 진입점(문단/문자 스타일 관리·Clear Overrides·Redefine Style·색상(CMYK) 관리)이 전부 비노출되어 기존 CTS 리본 UI와 100% 동일하게 유지된다.
+`LayoutEditorFeatures.styleAndColorEditing?: boolean` — 이 값이 `false`면 인앱 스타일/색상 편집 진입점(문단/문자 스타일 관리·Clear Overrides·Redefine Style·색상 관리)이 전부 비노출되어 기존 CTS 리본 UI와 100% 동일하게 유지된다.
 
 - `NEWSPAPER_PROFILE`: `styleAndColorEditing: false` (운영 CTS 비노출)
 - `DTP_PROFILE` / `DEFAULT_FEATURES`: `styleAndColorEditing: true`
@@ -95,7 +96,7 @@ type DocumentResourcesContextValue = {
 | `cmykByteToPercent(byte)` | `Math.round((byte / 255) * 100)` (0~255 클램프) |
 | `sanitizePartialStyle(style)` | `undefined` 값 키 제거, 빈 객체면 `undefined` |
 
-`cmykPercentToByte(50) === 128`, `cmykByteToPercent(128) === 50`의 왕복 관계를 가진다. UI는 순수 CMYK `0~100%` 슬라이더/수치 입력만 제공하며 RGB/HEX 피커는 없다.
+`cmykPercentToByte(50) === 128`, `cmykByteToPercent(128) === 50`의 왕복 관계를 가진다. UI는 `CmykColorPicker`(관리화면 공용, 내부 hex → CMYK 변환)·채널별 그라디언트 슬라이더·`0~100%` 수치 입력을 제공한다(§7). 독립 RGB/HEX 값 입력·이미지/폰트 자산 업로드는 범위 밖이다.
 
 ---
 
@@ -112,29 +113,46 @@ type DocumentResourcesContextValue = {
 
 ---
 
-## 7. Clear Overrides & Redefine Style
+## 7. 인앱 색상(CMYK) 관리 다이얼로그 — 2단계 편집 (`cmyk-swatch-dialog.tsx`)
+
+색상 편집은 **스테이징(staging) → 확정(commit)** 2단계로 동작한다. 우측 편집 폼의 `적용`은 좌측 목록(로컬 스테이징)에만 반영하고, 하단 `저장`이 스테이징 전체를 문서에 확정한다.
+
+- **편집 폼**: 관리화면(`/admin`)과 동일한 `CmykColorPicker`(내부 hex → CMYK 변환) + 채널별 그라디언트 슬라이더·`0~100%` 수치 입력. 미리보기 스와치는 `cmykToHex`로 실시간 표시한다.
+- **`적용`** (편집 영역, outline): 현재 드래프트(이름·CMYK)를 `stagedColors`에 upsert한다. 이름이 바뀌면 `{from, to}` rename을 누적 기록한다. 이 시점까지 문서는 변경되지 않는다.
+- **`저장`** (푸터, primary): `onColorsChange(stagedColors, renames[])`를 1회 호출해 문서에 확정한다(단일 Undo 스냅샷 + dirty 1회). 스테이징에 변경이 없으면 `disabled`.
+- **`초기화`** (푸터 좌측): `loadColors()`로 스테이징을 어드민 색상셋으로 교체한다(rename 기록 초기화, 확정은 `저장`에서).
+- **`삭제`**: 목록 행 삭제는 스테이징에만 반영되며, 관련 rename 기록도 함께 정리한다.
+- **닫기 확인**: 미저장 변경(스테이징 ≠ 문서 `colors`)이 있는 상태에서 닫기를 시도하면 `저장하지 않고 닫기 / 저장 / 취소` 확인창이 뜬다.
+
+### 7.1 이름 변경 참조 재기록 (다건)
+
+스와치 이름 변경은 세션 동안 `CmykColorRename[]`(`{from, to}`)으로 누적되어 `저장` 시 부모로 전달된다. 부모 `commitStyleResourcesChange`는 `renamedColors[]` 옵션으로 받아 `renameColorInDocumentData`를 **순차 적용**하므로 A→B→C 같은 연쇄 이름 변경도 문서 내 참조를 올바르게 재기록한다.
+
+---
+
+## 8. Clear Overrides & Redefine Style
 
 오버라이드 소거와 스타일 재정의는 `layout-element` 엔진의 공개 API로 수행되고, `layout-editor`가 Undo 스냅샷·선택 스타일 재계산과 연결한다.
 
-### 7.1 Clear Overrides (오버라이드 지우기)
+### 8.1 Clear Overrides (오버라이드 지우기)
 
 - **문단 오버라이드 소거**: 대상 프레임(레이아웃 선택 모드) 또는 대상 문단 블록 범위(텍스트 포커스 모드)의 로컬 `textStyle`·`paragraphStyle`과 인라인 런의 raw `TextInlineStyle` 오버라이드를 제거하되, `styleName`·`characterStyleName`·`variable`은 보존한다.
 - **문자 오버라이드 소거**: 포커스 선택 범위(또는 커서 소속 동일 `characterStyleName` 연속 런)의 인라인 `TextInlineStyle`만 제거하고 `characterStyleName`은 보존한다.
 
-### 7.2 Redefine Style (현재 서식으로 재정의)
+### 8.2 Redefine Style (현재 서식으로 재정의)
 
 선택된 프레임/문단 블록(또는 문자 런)의 누적 로컬 오버라이드 패치를 추출해 `DocumentData.styles`의 해당 `(type, styleName)` 정의에 병합한 뒤, 대상의 로컬 오버라이드를 소거하고 `updateStyleResources`를 호출한다.
 
 - 재정의 직후 대상의 렌더링 외형은 변하지 않으면서 `+` 오버라이드 표시가 사라지고, 같은 스타일을 참조하는 문서 내 다른 프레임/문단/런에 즉시 전파된다.
 - 단일 Undo(`Ctrl+Z`)로 스타일 정의와 로컬 오버라이드가 동시에 복원된다.
 
-### 7.3 편집기 연동
+### 8.3 편집기 연동
 
-`layout-editor.tsx`가 `handleClearParagraphOverrides` / `handleClearCharacterOverrides` / `handleRedefineParagraphStyle` / `handleRedefineCharacterStyle`을 제공하고, 각각 `syncPageDataFromElement` + `pushSnapshot` + `recomputeAllStyles`로 문서 상태·히스토리를 원자적으로 갱신한다. 인앱 스타일/색상 변경은 `commitStyleResourcesChange(nextStyles, nextColors)`가 `updateStyleResources` + `pushSnapshot` + `onDirtyChange`를 한 번에 수행한다.
+`layout-editor.tsx`가 `handleClearParagraphOverrides` / `handleClearCharacterOverrides` / `handleRedefineParagraphStyle` / `handleRedefineCharacterStyle`을 제공하고, 각각 `syncPageDataFromElement` + `pushSnapshot` + `recomputeAllStyles`로 문서 상태·히스토리를 원자적으로 갱신한다. 인앱 스타일/색상 변경은 `commitStyleResourcesChange(nextStyles, nextColors)`가 `updateStyleResources` + `pushSnapshot` + `onDirtyChange`를 한 번에 수행한다. 색상 이름 변경은 `renamedColors[]` 옵션으로 참조 재기록을 함께 수행한다(§7.1).
 
 ---
 
-## 8. 엔진 API 표면 (`layout-element`)
+## 9. 엔진 API 표면 (`layout-element`)
 
 인앱 편집이 소비하는 엔진 공개 API(수정은 `layout-element` 영역이며 별도 승인 규정):
 
@@ -159,7 +177,7 @@ type RedefineStylePayload = {
 
 ---
 
-## 9. 파일 맵
+## 10. 파일 맵
 
 | 영역 | 파일 |
 | --- | --- |
@@ -174,11 +192,11 @@ type RedefineStylePayload = {
 
 ---
 
-## 10. 유지 불변식 (DO NOT)
+## 11. 유지 불변식 (DO NOT)
 
 1. 편집 중 `pageData.colors`/`styles`가 비어 있다고 해서 `EditorResourceRegistry.loadColors()` / `loadStylePresets()`를 자동 호출해 채우지 않는다.
 2. 문서에 이미 1개 이상의 `styles`/`colors`가 저장되어 있으면 어드민 값으로 덮어쓰지 않는다(`document-wins`).
-3. 색상 편집은 순수 CMYK(`0~100%` ↔ `0~255`)만 구현하며 RGB/HEX 피커·이미지/폰트 자산 업로드는 범위 밖이다.
+3. 색상 편집은 순수 CMYK(`0~100%` ↔ `0~255`) 기준이다. `CmykColorPicker`는 시각 선택 편의를 위한 CMYK 래핑(내부 hex → CMYK 변환)이며, 독립 RGB/HEX 값 입력·이미지/폰트 자산 업로드는 범위 밖이다.
 4. Clear Overrides는 `characterStyleName`·`variable`을 날리는 단순 평탄화로 구현하지 않는다.
 5. Redefine Style은 로컬 오버라이드 소거와 다른 참조 프레임 재레이아웃 전파를 함께 수행해야 한다(반쪽 구현 금지).
 6. CMYK 값 변경 시 `ColorRegistry`·텍스트 프레임 캔버스/장식선 캐시를 갱신하지 않아 옛 색상이 남는 구현 금지.
